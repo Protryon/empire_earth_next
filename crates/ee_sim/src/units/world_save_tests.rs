@@ -972,8 +972,8 @@ fn improved_stats_preserve_damage_rounding_after_the_load_replays_the_levels() {
         }
         let key = w.register_upgrade(upgrade);
         let mut player = Box::new(Player::new());
-        player.objects.upgrades = vec![0; id.index() + 1];
-        player.objects.upgrades[id.index()] = key.raw_u64();
+        player.objects.upgrades = vec![None; id.index() + 1];
+        player.objects.upgrades[id.index()] = Some(key);
         w.set_player(seat, player);
         (w, key)
     };

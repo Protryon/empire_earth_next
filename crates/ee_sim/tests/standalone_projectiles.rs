@@ -557,9 +557,9 @@ fn match_installs_projectile_holds_only_when_the_turn_is_restored() {
         let row = w.unit_classes_mut().get_mut(class).unwrap();
         row.fields.mIsComplex = 1;
         row.fields.mUnitType = 1;
-        let upgrade = w.units().get(units[0].0).unwrap().unit.mStats.unwrap().raw_u64();
+        let upgrade = w.units().get(units[0].0).unwrap().unit.mStats;
         w.upgrade_mut(upgrade).unwrap().links.mUnitClass = Some(class);
-        w.player_mut(player).unwrap().objects.upgrades = vec![0, upgrade];
+        w.player_mut(player).unwrap().objects.upgrades = vec![None, upgrade];
         (w, units)
     };
     let roster = Roster { seats: vec![Seat::human(player)], teams: vec![vec![player]] };

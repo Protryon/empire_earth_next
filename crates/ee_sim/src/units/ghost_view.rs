@@ -252,7 +252,7 @@ mod tests {
         let stats = world.register_upgrade(upgrade);
         let mut owner = Box::new(Player::new());
         owner.rts.mPlayerID = 12;
-        owner.objects.upgrades = vec![0, stats.raw_u64()];
+        owner.objects.upgrades = vec![None, Some(stats)];
         let handle = world.register_unplaced_player(owner);
         let id = world.register_ghost(GhostObj::default());
         let cid = world.unit_classes().id_of_handle(class);

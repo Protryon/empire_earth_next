@@ -190,11 +190,9 @@ fn worker_content(world: &mut World, arrival: bool) {
 
 #[test]
 fn moving_citizen_rebinds_linked_actions_and_resumes_partial_route() {
-    use ee_sim::{
-        units::{
-            hidden::{EE_UNITS_HIDDEN_HIDDEN, EE_UNITS_HIDDEN_MOVED},
-            script,
-        },
+    use ee_sim::units::{
+        hidden::{EE_UNITS_HIDDEN_HIDDEN, EE_UNITS_HIDDEN_MOVED},
+        script,
     };
     use std::sync::atomic::Ordering::Relaxed;
     for name in [b"PrepareToMove".as_slice(), b"Advance"] {
@@ -898,12 +896,10 @@ fn heal_order_keeps_its_initial_position_and_timer_then_releases_the_patient() {
 }
 
 fn gather_order(same_storage: bool) -> ee_sim::world::game_hooks::WorldStore {
-    use ee_sim::{
-        units::{
-            goal_calls,
-            goals::{unit_set_goal_in, QueueEntry},
-            script,
-        },
+    use ee_sim::units::{
+        goal_calls,
+        goals::{unit_set_goal_in, QueueEntry},
+        script,
     };
     let store = attack_order(|w| worker_content(w, true));
     let (worker, resource) = store.inspect(|w| {
@@ -1221,8 +1217,8 @@ fn building_content(w: &mut World, time: i32) {
         stats.fields.mWorkRate = 50;
         let handle = w.register_upgrade(stats);
         let upgrades = &mut w.player_mut(unit.player().unwrap()).unwrap().objects.upgrades;
-        upgrades.resize(20, 0);
-        upgrades[kind as usize] = handle.raw_u64();
+        upgrades.resize(20, None);
+        upgrades[kind as usize] = Some(handle);
         if let Some(id) = w.units().id_by_saved(unit) {
             let row = w.units_mut().get_mut(id).unwrap();
             row.unit.mUnitClass = Some(class);
@@ -2101,9 +2097,7 @@ fn surface_ship_rebinds_movement_and_keeps_water_state_and_bob_phase() {
 
 #[test]
 fn resource_actions_resume_the_exact_decay_interval_on_the_destination_script() {
-    use ee_sim::{
-        units::{script, step::resources_rot},
-    };
+    use ee_sim::units::{script, step::resources_rot};
     for (name, time) in [(b"ResourcesRotting".as_slice(), 4000), (b"ResourcesDepleting", 0)] {
         let (mut source, key) = actor();
         worker_content(&mut source, true);
@@ -2242,8 +2236,8 @@ fn turret_angles_follow_installed_mounts_and_keep_the_native_file_count() {
         stats.fields.mMaxHitPoints = 100;
         let stats = world.register_upgrade(stats);
         let upgrades = &mut world.player_mut(owner()).unwrap().objects.upgrades;
-        upgrades.resize(19, 0);
-        upgrades[18] = stats.raw_u64();
+        upgrades.resize(19, None);
+        upgrades[18] = Some(stats);
         stats
     }
     let mut source = prepared_after(0);

@@ -676,7 +676,7 @@ mod tests {
         let upgrade = world.register_upgrade(UnitClassUpgrade::new(Some(class)));
         let mut player = Box::new(Player::new());
         let handle = world.name_player(&mut player);
-        player.objects.upgrades = vec![upgrade.raw_u64(); 3];
+        player.objects.upgrades = vec![Some(upgrade); 3];
         world.set_player(PlayerId::new(1).unwrap(), player);
         let portrait = |world: &crate::World, kind| dialog_portrait_for(world, kind, handle).map(|button| button.raw());
         assert_eq!(portrait(&world, 2), None);

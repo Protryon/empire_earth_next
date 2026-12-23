@@ -239,13 +239,16 @@ fn first_class(
 }
 
 /// Only the substitute upgrade propagates its read error.
-fn read_upgrade(real: u64, stand_in: u64, read: impl FnOnce(u64) -> i32) -> i32 {
-    if real == 0 {
-        read(stand_in)
-    } else {
-        read(real);
-        OK
+fn read_upgrade(
+    real: Option<crate::ids::StatsHandle>,
+    stand_in: Option<crate::ids::StatsHandle>,
+    read: impl FnOnce(Option<crate::ids::StatsHandle>) -> i32,
+) -> i32 {
+    if real.is_none() {
+        return read(stand_in);
     }
+    read(real);
+    OK
 }
 
 const TYPE_PATH_POINT: u32 = ee_data::known::unit::PATHPOINT as u32;
@@ -948,7 +951,7 @@ pub struct PlayerFile<W = (), Q = Option<EeUnitsQueued>> {
     queued: Q,
     player: PlayerHandle,
     file: SaveFile,
-    dummy: u64,
+    dummy: Option<crate::ids::StatsHandle>,
 }
 
 /// A section cannot outlive its world borrow or its archive's detached queue.

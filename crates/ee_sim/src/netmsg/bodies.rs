@@ -1894,9 +1894,7 @@ impl Simulation for View<'_> {
         self.0
             .units()
             .get_by_handle(unit)
-            .and_then(|u| {
-                Some(self.0.upgrade(crate::ids::StatsHandle::opt_raw(u.unit.mStats) as u64)?.fields.mMaxHitPoints)
-            })
+            .and_then(|u| Some(self.0.upgrade(u.unit.mStats)?.fields.mMaxHitPoints))
             .unwrap_or_default()
     }
     fn disband_source(&mut self, player: Option<PlayerHandle>, unit: Option<UnitHandle>) -> Option<DisbandSource> {

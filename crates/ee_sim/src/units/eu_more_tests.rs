@@ -93,7 +93,7 @@ fn copy_from_scales_the_health_fraction() {
     let mut h = Fixture::new();
     let mut owner = Box::new(Player::new());
     owner.rts.mPlayerID = 1;
-    owner.objects.upgrades = vec![0; 3];
+    owner.objects.upgrades = vec![None; 3];
     let [from, to] = [(1, 10), (2, 15)].map(|(idx, max)| {
         let mut class = UnitClass::new();
         class.fields.mUnitType = idx;
@@ -101,7 +101,7 @@ fn copy_from_scales_the_health_fraction() {
         h.world.unit_classes_mut().insert(id, class);
         let mut upgrade = UnitClassUpgrade::new(Some(id));
         upgrade.fields.mMaxHitPoints = max;
-        owner.objects.upgrades[idx as usize] = h.world.register_upgrade(upgrade).raw_u64();
+        owner.objects.upgrades[idx as usize] = Some(h.world.register_upgrade(upgrade));
         let mut u = Box::new(Unit::new(false));
         u.unit.mUnitClass = Some(id);
         u.rts.mPlayer = PlayerId::new(1);

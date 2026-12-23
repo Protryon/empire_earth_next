@@ -1357,8 +1357,8 @@ mod tests {
             });
             let seat = PlayerId::new(1).unwrap();
             let mut start = Box::new(Player::new());
-            start.objects.upgrades = vec![0; FOUNDATION_1 + 1];
-            start.objects.upgrades[FOUNDATION_1] = upgrades[0].raw_u64();
+            start.objects.upgrades = vec![None; FOUNDATION_1 + 1];
+            start.objects.upgrades[FOUNDATION_1] = Some(upgrades[0]);
             world.set_player(seat, start);
             let units = [false, true, false].map(|site| {
                 let mut unit = Box::new(Unit::new(true));

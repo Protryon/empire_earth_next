@@ -1,9 +1,9 @@
 //! Player-owned upgrades and class queries. The world owns the backing
 //! classes and upgrades, including staged players during a reload.
 
-/// `mUnitClassUpgrades[i]`, or zero for a missing slot.
-pub fn at(world: &crate::World, player: Option<PlayerHandle>, i: usize) -> u64 {
-    world.player_by_handle(player).and_then(|p| p.objects.upgrades.get(i)).copied().unwrap_or(0)
+/// `mUnitClassUpgrades[i]`, none for an empty or a missing slot.
+pub fn at(world: &crate::World, player: Option<PlayerHandle>, i: usize) -> Option<StatsHandle> {
+    world.player_by_handle(player).and_then(|p| p.objects.upgrades.get(i)).copied().flatten()
 }
 
 /// A save can refer to a hole in the class table. Bounds alone gate the
@@ -12,7 +12,7 @@ pub(super) struct ClassSlot {
     pub count: usize,
     pub handle: Option<UnitClassHandle>,
     pub details: Option<(u32, i32)>,
-    pub(super) upgrade: u64,
+    pub(super) upgrade: Option<StatsHandle>,
 }
 
 pub(super) struct SlotAt(pub usize);
@@ -25,9 +25,9 @@ impl PlayerQuery for SlotAt {
         let count = table.len();
         let class = u16::try_from(index).ok().and_then(|id| table.get(crate::ids::ClassId::new(id)));
         let upgrade = if player.is_some() && index < count {
-            world.player_by_handle(player).and_then(|p| p.objects.upgrades.get(index)).copied().unwrap_or(0)
+            world.player_by_handle(player).and_then(|p| p.objects.upgrades.get(index)).copied().flatten()
         } else {
-            0
+            None
         };
         ClassSlot {
             count,
@@ -39,7 +39,7 @@ impl PlayerQuery for SlotAt {
 }
 
 use super::player::{Class, Improvement, PlayerQuery};
-use crate::ids::{PlayerHandle, UnitClassHandle, UnitHandle};
+use crate::ids::{PlayerHandle, StatsHandle, UnitClassHandle, UnitHandle};
 
 /// ResearchAll skips empty class slots, but still drops queued improvements
 /// for classes without a player upgrade. Resolve both from the same world.
@@ -47,7 +47,7 @@ use crate::ids::{PlayerHandle, UnitClassHandle, UnitHandle};
 pub struct ResearchClass {
     pub index: usize,
     pub class: UnitClassHandle,
-    pub upgrade: u64,
+    pub upgrade: Option<StatsHandle>,
 }
 
 pub fn next_research_class(world: &crate::World, player: Option<PlayerHandle>, start: usize) -> Option<ResearchClass> {
@@ -62,7 +62,7 @@ pub fn next_research_class(world: &crate::World, player: Option<PlayerHandle>, s
 #[derive(Debug, Clone, Copy)]
 pub struct HealthUpgrade {
     pub index: usize,
-    pub upgrade: u64,
+    pub upgrade: StatsHandle,
     pub unit_type: u32,
     pub factor: f32,
 }
@@ -73,14 +73,14 @@ impl NextUpgrade {
         self,
         world: &crate::World,
         player: Option<PlayerHandle>,
-    ) -> Option<(usize, u64, Option<crate::ids::ClassId>)> {
+    ) -> Option<(usize, StatsHandle, Option<crate::ids::ClassId>)> {
         let upgrades = &world.player_by_handle(player)?.objects.upgrades;
         upgrades
             .iter()
             .take(world.class_count())
             .enumerate()
             .skip(self.0)
-            .find_map(|(index, &handle)| Some((index, handle, world.upgrade(handle)?.class_id())))
+            .find_map(|(index, &handle)| Some((index, handle?, world.upgrade(handle)?.class_id())))
     }
 }
 
@@ -214,9 +214,9 @@ impl PlayerQuery for UnitTechnology {
 
 pub(crate) struct UpgradeLink(pub usize);
 impl PlayerQuery for UpgradeLink {
-    type Output = (u64, Option<crate::ids::ClassId>);
+    type Output = (Option<StatsHandle>, Option<crate::ids::ClassId>);
     fn read(self, w: &crate::World, p: Option<crate::ids::PlayerHandle>) -> Self::Output {
-        let handle = w.player_by_handle(p).and_then(|p| p.objects.upgrades.get(self.0)).copied().unwrap_or(0);
+        let handle = w.player_by_handle(p).and_then(|p| p.objects.upgrades.get(self.0)).copied().flatten();
         let kind = w.upgrade(handle).and_then(|u| u.links.mUnitClass);
         (handle, kind)
     }
@@ -224,12 +224,17 @@ impl PlayerQuery for UpgradeLink {
 
 /// Resolve a unit, class and player together. The reload's explicit player
 /// can be staged alongside a different player occupying its numbered slot.
-pub(super) fn class_upgrade_in(world: &crate::World, unit: UnitHandle, player: Option<PlayerHandle>) -> Option<u64> {
+/// `None` without a unit of a known class, `Some(None)` when its player has no such upgrade.
+pub(super) fn class_upgrade_in(
+    world: &crate::World,
+    unit: UnitHandle,
+    player: Option<PlayerHandle>,
+) -> Option<Option<StatsHandle>> {
     let u = crate::units::rec::unit_in(world, unit)?;
     let class = u.unit.mUnitClass?;
     let ty = world.class(class)?.fields.mUnitType as usize;
     let owner = player.or_else(|| world.player_key(u.rts.mPlayer?));
-    Some(world.player_by_handle(owner).and_then(|p| p.objects.upgrades.get(ty)).copied().unwrap_or(0))
+    Some(world.player_by_handle(owner).and_then(|p| p.objects.upgrades.get(ty)).copied().flatten())
 }
 
 /// Health scales with the owning player's upgrade, including a staged
@@ -243,7 +248,7 @@ pub(super) fn max_hit_points_in(world: &crate::World, unit: UnitHandle) -> Optio
 /// previous player in the world's slot.
 pub(super) fn assign_stats_in(world: &mut crate::World, unit: UnitHandle, owner: Option<PlayerHandle>) -> Option<()> {
     let upgrade = class_upgrade_in(world, unit, owner)?;
-    crate::units::rec::unit_mut_in(world, unit)?.unit.mStats = crate::ids::StatsHandle::from_u64(upgrade);
+    crate::units::rec::unit_mut_in(world, unit)?.unit.mStats = upgrade;
     Some(())
 }
 

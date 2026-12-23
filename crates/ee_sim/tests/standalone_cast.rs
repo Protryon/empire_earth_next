@@ -1471,8 +1471,8 @@ fn hurricane_fixture(publish: bool) -> (Session, ClassId) {
         stats.fields.mScale = 1.;
         let upgrade = world.register_upgrade(stats);
         let player = world.player_mut(seat).unwrap();
-        player.objects.upgrades.resize(unit_type as usize + 1, 0);
-        player.objects.upgrades[unit_type as usize] = upgrade.raw_u64();
+        player.objects.upgrades.resize(unit_type as usize + 1, None);
+        player.objects.upgrades[unit_type as usize] = Some(upgrade);
         player.lists = Some(Box::default());
         player.rts.mNextUniqueID = 4;
         world.initialize_player_groups(seat);

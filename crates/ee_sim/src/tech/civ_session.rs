@@ -436,13 +436,8 @@ impl<'a> CivilizationEdit<'a> {
                     }
                 }
                 StatStep::HitPoints => {
-                    let upgrade = world
-                        .player_by_handle(player)?
-                        .objects
-                        .upgrades
-                        .get(unit as i32 as usize)
-                        .copied()
-                        .unwrap_or(0);
+                    let upgrade =
+                        world.player_by_handle(player)?.objects.upgrades.get(unit as i32 as usize).copied().flatten();
                     if let Some(post) = HealthUpgrade::begin(world, upgrade, i64::from(unit as i32), value, player) {
                         return Some(Resume::Health(post));
                     }
@@ -986,7 +981,7 @@ mod tests {
         let mut player = Box::new(Player::new());
         let old = world.register_upgrade(crate::world::UnitClassUpgrade::new(Some(id)));
         let new = world.register_upgrade(crate::world::UnitClassUpgrade::new(Some(id)));
-        player.objects.upgrades = vec![0, old.raw_u64()];
+        player.objects.upgrades = vec![None, Some(old)];
         let handle = world.register_unplaced_player(player);
         let changes = [CivApply { stat: K_CIV_STAT_ATTACK, mode: K_CIV_MODE_ADD, ..Default::default() }];
         let batch = civ_apply::StatBatch { units: &[1, 1, 1], value: LevelValue::Fixed(2.), changes: &changes };
@@ -996,7 +991,7 @@ mod tests {
         assert!(walk.pending());
         assert_eq!(world.upgrade(old).unwrap().fields.mAttack, 2.);
         assert!(world.take_outputs().is_some());
-        world.player_by_handle_mut(handle).unwrap().objects.upgrades[1] = new.raw_u64();
+        world.player_by_handle_mut(handle).unwrap().objects.upgrades[1] = Some(new);
         assert!(walk.advance(CivilizationEdit::new(&mut world, handle.into())).is_none());
         assert!(!walk.pending());
         assert_eq!(world.upgrade(new).unwrap().fields.mAttack, 4.);
@@ -1013,7 +1008,7 @@ mod tests {
         old.fields.mAttack = 5.;
         let old = w.register_upgrade(old);
         let mut p = Box::new(Player::new());
-        p.objects.upgrades = vec![0, old.raw_u64()];
+        p.objects.upgrades = vec![None, Some(old)];
         p.objects.mSelectedGroup = Some(crate::ids::GroupId::from_parts(73, 1));
         let handle = w.register_unplaced_player(p);
         let changes = [
@@ -1034,7 +1029,7 @@ mod tests {
         let mut new = crate::world::UnitClassUpgrade::new(Some(id));
         new.fields.mAttack = 20.;
         let new = w.register_upgrade(new);
-        w.player_by_handle_mut(handle).unwrap().objects.upgrades[1] = new.raw_u64();
+        w.player_by_handle_mut(handle).unwrap().objects.upgrades[1] = Some(new);
         assert!(walk.advance(CivilizationEdit::new(&mut w, handle.into())).is_none());
         assert!(!walk.pending());
         assert_eq!(w.player_by_handle(handle).unwrap().fields.mShareBonus, 2);

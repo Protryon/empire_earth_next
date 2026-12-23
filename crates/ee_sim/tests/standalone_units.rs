@@ -417,8 +417,8 @@ fn install_rebuilds_placed_units_without_a_preallocated_unit_list() {
     let bytes = UnitArchive::capture(&source).unwrap().encode().unwrap();
     let archive = UnitArchive::decode(&bytes).unwrap();
     let (mut target, mut player, _, upgrade) = content(true);
-    player.objects.upgrades.resize(92, 0);
-    player.objects.upgrades[91] = upgrade.unwrap().raw_u64();
+    player.objects.upgrades.resize(92, None);
+    player.objects.upgrades[91] = Some(upgrade.unwrap());
     target.set_player(seat(), player);
     assert!(archive.install(&mut target).is_err());
     assert_eq!(target.units().entries().count(), 0);
@@ -437,8 +437,8 @@ fn chain_only_actors_resume_without_tiles_or_extra_references() {
     assert_eq!(&bytes[..4], b"EEU4");
     let archive = UnitArchive::decode(&bytes).unwrap();
     let (mut target, mut owner, _, upgrade) = content(true);
-    owner.objects.upgrades.resize(92, 0);
-    owner.objects.upgrades[91] = upgrade.unwrap().raw_u64();
+    owner.objects.upgrades.resize(92, None);
+    owner.objects.upgrades[91] = Some(upgrade.unwrap());
     target.set_player(seat(), owner);
     archive.install(&mut target).unwrap();
     assert!(target.map().is_none());
@@ -545,8 +545,8 @@ fn roster_only_excludes_detached_objects_but_never_drops_a_member() {
     assert!(UnitArchive::capture(&source).is_err());
     let bytes = UnitArchive::capture_roster(&source).unwrap().encode().unwrap();
     let (mut target, mut player, _, upgrade) = content(false);
-    player.objects.upgrades.resize(92, 0);
-    player.objects.upgrades[91] = upgrade.unwrap().raw_u64();
+    player.objects.upgrades.resize(92, None);
+    player.objects.upgrades[91] = Some(upgrade.unwrap());
     target.set_player(seat(), player);
     let mut other = Box::new(Unit::new(false));
     other.rts.mUnitID = 88;
@@ -725,8 +725,8 @@ fn portable_roster_keeps_a_retained_last_attacker_outside_the_live_population() 
     *bytes.last_mut().unwrap() |= 32;
     let archive = UnitArchive::decode(&bytes).unwrap();
     let (mut replay, mut owner, _, upgrade) = content(true);
-    owner.objects.upgrades.resize(92, 0);
-    owner.objects.upgrades[91] = upgrade.unwrap().raw_u64();
+    owner.objects.upgrades.resize(92, None);
+    owner.objects.upgrades[91] = Some(upgrade.unwrap());
     replay.set_player(seat(), owner);
     archive.install(&mut replay).unwrap();
     archive.restore(&mut replay).unwrap();
@@ -823,8 +823,8 @@ fn behavior_slots_rebind_without_source_handles_and_reject_changed_content_befor
     assert!(UnitArchive::decode(&bytes[..bytes.len() - 1]).is_err());
 
     let (mut fresh, mut owner, _, upgrade) = content(true);
-    owner.objects.upgrades.resize(92, 0);
-    owner.objects.upgrades[91] = upgrade.unwrap().raw_u64();
+    owner.objects.upgrades.resize(92, None);
+    owner.objects.upgrades[91] = Some(upgrade.unwrap());
     fresh.set_player(seat(), owner);
     assert!(archive.install(&mut fresh).is_err());
     assert!(fresh.units().is_empty());
@@ -1216,8 +1216,8 @@ fn retained_dying_units_remain_readable_after_install() {
     let (mut live, _) = placed();
     assert!(archive.restore(&mut live).is_err());
     let (mut fresh, mut owner, _, stats) = content(true);
-    owner.objects.upgrades.resize(92, 0);
-    owner.objects.upgrades[91] = stats.unwrap().raw_u64();
+    owner.objects.upgrades.resize(92, None);
+    owner.objects.upgrades[91] = Some(stats.unwrap());
     fresh.set_player(seat(), owner);
     terrain(&mut fresh);
     archive.install(&mut fresh).unwrap();
@@ -1299,8 +1299,8 @@ fn retired_projectile_and_tree_keep_only_activity_and_resource_references() {
     assert!(UnitArchive::decode(&bad).is_err());
     let (mut target, mut owner, _, upgrade) = content(true);
     classes(&mut target);
-    owner.objects.upgrades.resize(92, 0);
-    owner.objects.upgrades[91] = upgrade.unwrap().raw_u64();
+    owner.objects.upgrades.resize(92, None);
+    owner.objects.upgrades[91] = Some(upgrade.unwrap());
     target.set_player(seat(), owner);
     assert!(archive.install(&mut target).is_err());
     assert!(target.units().is_empty());

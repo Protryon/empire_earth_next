@@ -177,7 +177,7 @@ fn install_upgrades(session: &Session) -> u64 {
             upgrade.fields.mMaxHitPoints = 120;
             upgrade.fields.mAttack = 15.;
             let stats = w.register_upgrade(upgrade);
-            w.player_mut(slot).unwrap().objects.upgrades = vec![0, 0, 0, stats.raw_u64()];
+            w.player_mut(slot).unwrap().objects.upgrades = vec![None, None, None, Some(stats)];
             let unit = &mut w.units_mut().get_mut(session.key).unwrap().unit;
             unit.mUnitClass = Some(class);
             unit.mStats = Some(stats);
@@ -357,7 +357,7 @@ fn dynamic_classes_validate_the_whole_roster_before_shuffle_and_rebuild_each_tim
         upgrade.fields.mAttack = 30.;
         let stats = world.register_upgrade(upgrade);
         world.units_mut().get_mut(second).unwrap().unit.mStats = Some(stats);
-        world.player_mut(slot).unwrap().objects.upgrades.push(stats.raw_u64());
+        world.player_mut(slot).unwrap().objects.upgrades.push(Some(stats));
         stats
     });
     assert_eq!(apply(&mut s), Ok(()));
@@ -597,8 +597,8 @@ fn install_path_point(world: &mut World, slot: PlayerId) {
     stats.fields.mScale = 0.25;
     let upgrade = world.register_upgrade(stats);
     let player = world.player_mut(slot).unwrap();
-    player.objects.upgrades.resize(id.index() + 1, 0);
-    player.objects.upgrades[id.index()] = upgrade.raw_u64();
+    player.objects.upgrades.resize(id.index() + 1, None);
+    player.objects.upgrades[id.index()] = Some(upgrade);
 }
 
 fn prepare_patrol_points(s: &mut Session, effect: ScenarioElementId, slot: PlayerId, action: u32) {
@@ -1211,8 +1211,8 @@ fn nature_creates_simple_blocking_mines_and_food_with_their_resource_amounts() {
             nature.rts.mPlayerID = 0;
             nature.rts.mNextUniqueID = 6;
             nature.lists = Some(Box::default());
-            nature.objects.upgrades.resize(class_id.index() + 1, 0);
-            nature.objects.upgrades[class_id.index()] = upgrade.raw_u64();
+            nature.objects.upgrades.resize(class_id.index() + 1, None);
+            nature.objects.upgrades[class_id.index()] = Some(upgrade);
             let tree = world.tech_mut().new_tree();
             nature.objects.mTechnologies = Some(tree);
             let epoch = world.tech_mut().prepare_epoch(tree, 0);
@@ -1768,8 +1768,8 @@ fn create_unit_in(mut s: Session, id: u16, category: ee_sim::unit_ids::EEUnitCat
         stats.fields.mScale = 1.;
         let upgrade = world.register_upgrade(stats);
         let upgrades = &mut world.player_mut(slot).unwrap().objects.upgrades;
-        upgrades.resize(class_id.index() + 1, 0);
-        upgrades[class_id.index()] = upgrade.raw_u64();
+        upgrades.resize(class_id.index() + 1, None);
+        upgrades[class_id.index()] = Some(upgrade);
     });
     assert_eq!(apply(&mut s, create), Err(EffectError::Unsupported { kind: 1, action: 0 }));
     s.owner.update(|world| {
@@ -2042,8 +2042,8 @@ fn assert_transfer(id: u16, category: ee_sim::unit_ids::EEUnitCategory, rebuild:
             stats.fields.mTerrainMask = 1 << ee_sim::game_ids::EETerrainType::kTerrainDeepWater as usize;
         }
         stats.fields.mScale = 1.;
-        player.objects.upgrades.resize(class.index() + 1, 0);
-        player.objects.upgrades[class.index()] = world.register_upgrade(stats).raw_u64();
+        player.objects.upgrades.resize(class.index() + 1, None);
+        player.objects.upgrades[class.index()] = Some(world.register_upgrade(stats));
         world.set_player(target, player);
         world.initialize_player_groups(target);
         let from = world.player(PlayerId::new(1).unwrap()).unwrap();
@@ -2836,8 +2836,8 @@ fn checkpoint_installs_scenario_aircraft_and_charges_only_their_own_controller_o
         upgrade.fields = stats;
         let key = dest.register_upgrade(upgrade);
         let upgrades = &mut dest.player_mut(slot).unwrap().objects.upgrades;
-        upgrades.resize(class_id.index() + 1, 0);
-        upgrades[class_id.index()] = key.raw_u64();
+        upgrades.resize(class_id.index() + 1, None);
+        upgrades[class_id.index()] = Some(key);
         let spare = dest.atcs_mut().insert(Default::default());
         let control = controller.map(|index| {
             assert!(archive.install(&mut dest).is_err());
@@ -3187,7 +3187,7 @@ fn patrol_checkpoint(category: ee_sim::unit_ids::EEUnitCategory) {
         let mut upgrade = UnitClassUpgrade::new(Some(class));
         upgrade.fields = stats;
         let upgrade = dest.register_upgrade(upgrade);
-        dest.player_mut(slot).unwrap().objects.upgrades[class.index()] = upgrade.raw_u64();
+        dest.player_mut(slot).unwrap().objects.upgrades[class.index()] = Some(upgrade);
         assert_eq!(archive.install(&mut dest), Err("missing worker physics"));
         assert_eq!(dest.unit_count(), 0);
         assert!(dest.patrol_groups().is_empty());

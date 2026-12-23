@@ -563,7 +563,10 @@ fn the_base_ring_empties_the_list_unless_appending() {
 #[test]
 fn upgrade_cursor_keeps_the_initial_bound_but_rechecks_reloaded_slots() {
     let mut cursor = UpgradeCursor::default();
-    assert_eq!(cursor.advance(4, &[0, 0x100, 0, 0x200]).unwrap().raw_u64(), 0x100);
+    assert_eq!(
+        cursor.advance(4, &[0, 0x100, 0, 0x200].map(crate::ids::StatsHandle::from_raw)),
+        crate::ids::StatsHandle::from_raw(0x100)
+    );
     let reloaded = [0, 0, 0x300, 0, 0x400];
     assert_eq!(cursor.advance(5, &reloaded).unwrap().raw_u64(), 0x300);
     assert!(cursor.advance(5, &reloaded).is_none());
@@ -590,7 +593,7 @@ fn an_upgrade_copies_its_class_then_reapplies() {
     let owner: &dyn crate::world::game_hooks::GameWorld = &session;
     let (player, upgrade, initial) = owner.update(|w| {
         w.unit_classes_mut().insert(ClassId::new(1), base);
-        assert_eq!(create_upgrade(w, ClassId::new(0)), 0);
+        assert_eq!(create_upgrade(w, ClassId::new(0)), None);
         let handle = create_upgrade(w, ClassId::new(1));
         let u = w.upgrade(handle).unwrap();
         assert_eq!(u.class_id(), Some(ClassId::new(1)));
@@ -602,7 +605,7 @@ fn an_upgrade_copies_its_class_then_reapplies() {
         assert_eq!(u.links.mSelectionSounds.map(|s| s.raw()), [25, 26]);
         let fields = u.fields;
         let mut p = Box::new(crate::world::Player::new());
-        p.objects.upgrades = vec![0, handle];
+        p.objects.upgrades = vec![None, handle];
         (w.register_unplaced_player(p), handle, fields)
     });
     owner.update(|world| {

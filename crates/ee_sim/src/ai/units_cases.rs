@@ -29,7 +29,7 @@ pub(super) fn improve_cost(
         return None;
     }
     let upgrade = world.data.upgrade_by_addr(class.links().mImprovements.raw())?;
-    let slot = player.objects.upgrades.get(ty).copied().unwrap_or(0);
+    let slot = player.objects.upgrades.get(ty).copied().flatten();
     let scale = world.upgrade(slot).map_or(0.0, |u| u.fields.mCostScale);
     let modifier = player.computer().map(|cp| cp.fields.cost_scale());
     let cost_factor = upgrade.mFactors[order.index as usize].mScale;

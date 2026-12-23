@@ -1187,7 +1187,7 @@ fn remembered_armed_filter_uses_known_types_before_applying_the_limit() {
             world.unit_classes_mut().insert(class, UnitClass::new());
             let mut upgrade = UnitClassUpgrade::new(Some(class));
             upgrade.fields.mAttack = attack;
-            upgrades.push(world.register_upgrade(upgrade).raw_u64());
+            upgrades.push(Some(world.register_upgrade(upgrade)));
         }
         world.player_by_handle_mut(player).unwrap().objects.upgrades = upgrades;
         let contact = units_save::EeAiUnitsRemembered { id: 42, player: 2, hit_points: 10, ..Default::default() };
@@ -1227,7 +1227,7 @@ fn portable_danger_grid_survives_between_scans_and_is_local_to_the_match() {
             let mut opponent = Box::new(Player::new());
             opponent.lists = Some(Box::default());
             opponent.rts.mPlayerID = 2;
-            opponent.objects.upgrades = vec![world.register_upgrade(upgrade).raw_u64()];
+            opponent.objects.upgrades = vec![Some(world.register_upgrade(upgrade))];
             world.set_player(PlayerId::new(2).unwrap(), opponent);
             world.initialize_player_groups(PlayerId::new(2).unwrap());
             let initial = units_save::UnitsSave {
@@ -1783,9 +1783,9 @@ fn citizen_fixture(
         citizen_stats.fields.mScale = 1.;
         let worker_stats = world.register_upgrade(citizen_stats);
         let owner = world.player_mut(me).unwrap();
-        owner.objects.upgrades.resize(47, 0);
-        owner.objects.upgrades[17] = worker_stats.raw_u64();
-        owner.objects.upgrades[32] = upgrade.raw_u64();
+        owner.objects.upgrades.resize(47, None);
+        owner.objects.upgrades[17] = Some(worker_stats);
+        owner.objects.upgrades[32] = Some(upgrade);
         owner.rts.mNextUniqueID = 2;
         owner.saved.mResourceCaps[3] = 7;
         owner.objects.mTechnologies = Some(tree);
@@ -2218,8 +2218,8 @@ fn installed_patrol_checks_every_point_before_creating_route_units() {
                 stats.fields.mScale = 0.25;
                 let upgrade = world.register_upgrade(stats);
                 let owner = world.player_mut(seat).unwrap();
-                owner.objects.upgrades.resize(id.index() + 1, 0);
-                owner.objects.upgrades[id.index()] = upgrade.raw_u64();
+                owner.objects.upgrades.resize(id.index() + 1, None);
+                owner.objects.upgrades[id.index()] = Some(upgrade);
                 owner.rts.mNextUniqueID = next;
             }
         });
@@ -2355,7 +2355,7 @@ fn installed_delete_refunds_only_a_paid_foundation() {
             let stats = world.player_by_handle(player).unwrap().objects.upgrades[32];
             let unit = world.units_mut().get_by_handle_mut(worker).unwrap();
             unit.unit.mUnitClass = Some(ClassId::new(32));
-            unit.unit.mStats = StatsHandle::from_u64(stats);
+            unit.unit.mStats = stats;
             unit.complex.mIsBuilt = false;
             unit.complex.mIsDeletable = true;
             unit.complex.mIsPaidFor = paid;
@@ -3175,9 +3175,9 @@ fn a_foundation_gets_the_model_of_its_class_with_the_first_work() {
         });
         let base = world.register_upgrade(ee_sim::world::UnitClassUpgrade::new(None));
         let objects = &mut world.player_mut(me).unwrap().objects;
-        objects.upgrades.resize(FOUNDATION_1 + 1, 0);
-        objects.upgrades[FOUNDATION_1] = base.raw_u64();
-        let pair = [base.raw_u64(), objects.upgrades[32]];
+        objects.upgrades.resize(FOUNDATION_1 + 1, None);
+        objects.upgrades[FOUNDATION_1] = Some(base);
+        let pair = [Some(base), objects.upgrades[32]];
         for (upgrade, (graphic, _)) in pair.into_iter().zip(graphics) {
             world.upgrade_mut(upgrade).unwrap().links.mModel = GraphicObjectHandle::from_raw(graphic as usize);
         }
@@ -3379,7 +3379,7 @@ fn lua_chooses_and_pays_for_an_improvement_from_installed_tech_records() {
             p.objects.mFirstUnit = ee_sim::ids::UnitHandle::from_u64(handle);
             p.objects.mLastUnit = p.objects.mFirstUnit;
             p.objects.mTechnologies = Some(tree);
-            p.objects.upgrades = vec![0, upgrade.raw_u64()];
+            p.objects.upgrades = vec![None, Some(upgrade)];
             p.saved.mResourceCaps[3] = 40;
         });
         play(store, 1, &mut ReplyReplay::default());
@@ -4178,9 +4178,9 @@ fn check_replant(ready: bool, robotic: Option<bool>, edge: bool, first: u32, exp
             let upgrade = world.register_upgrade(stats);
             let upgrades = &mut world.player_mut(seat).unwrap().objects.upgrades;
             if upgrades.len() <= farm.index() {
-                upgrades.resize(farm.index() + 1, 0);
+                upgrades.resize(farm.index() + 1, None);
             }
-            upgrades[farm.index()] = upgrade.raw_u64();
+            upgrades[farm.index()] = Some(upgrade);
         }
     });
     run_order_probe(&store, player, expected.is_some());
@@ -4237,7 +4237,7 @@ fn installed_pack_swaps_the_actor_and_scales_health_with_the_new_class() {
                 stats.fields.mTerrainMask = 1;
                 stats.fields.mScale = 1.;
                 let stats = world.register_upgrade(stats);
-                world.player_mut(seat).unwrap().objects.upgrades[packed.index()] = stats.raw_u64();
+                world.player_mut(seat).unwrap().objects.upgrades[packed.index()] = Some(stats);
             }
             let key = world.units().id_of_handle(worker).unwrap();
             let unit = world.units_mut().get_mut(key).unwrap();

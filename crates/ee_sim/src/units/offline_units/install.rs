@@ -252,6 +252,6 @@ impl Row {
         if stats.links.mUnitClass != Some(class.id) || stats.fields.mMaxHitPoints != max_hp {
             return Err("unit upgrade mismatch");
         }
-        StatsHandle::from_u64(handle).map(Some).ok_or("invalid unit upgrade")
+        Ok(handle)
     }
 }

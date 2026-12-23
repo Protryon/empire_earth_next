@@ -438,7 +438,7 @@ fn prepare_health_improvement(world: &mut World, buyer: PlayerId) {
     let upgrade = world.register_upgrade(UnitClassUpgrade::new(Some(class)));
     let player = world.player_mut(buyer).unwrap();
     player.objects.mTechnologies = Some(tree);
-    player.objects.upgrades = vec![0, upgrade.raw_u64()];
+    player.objects.upgrades = vec![None, Some(upgrade)];
     player.saved.mResourceCaps[WOOD] = 40;
 }
 

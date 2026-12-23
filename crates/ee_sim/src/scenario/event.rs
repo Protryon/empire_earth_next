@@ -240,8 +240,7 @@ impl EventMedia {
         model: Option<NonZeroUsize>,
         epoch: Option<i32>,
     ) -> Option<Self> {
-        let upgrade = *world.player_by_handle(player)?.objects.upgrades.get(class.unit_type as usize)?;
-        let upgrade = StatsHandle::from_u64(upgrade)?;
+        let upgrade = (*world.player_by_handle(player)?.objects.upgrades.get(class.unit_type as usize)?)?;
         let old_model = world.upgrade(upgrade).map_or(0, |u| u.model_handle());
         let owner = world.player_by_handle(player)?;
         let drawn = epoch.and_then(|epoch| world.drawn_as(owner, class.unit_type as i32, epoch));
@@ -974,7 +973,7 @@ impl ClassTarget {
         if index >= world.unit_classes().len() {
             return None;
         }
-        StatsHandle::from_u64(*world.player_by_handle(self.player)?.objects.upgrades.get(index)?)
+        *world.player_by_handle(self.player)?.objects.upgrades.get(index)?
     }
 }
 
@@ -1016,7 +1015,7 @@ impl EventEdits for crate::World {
         let fields = self.unit_classes().by_handle(class).map(|c| c.fields).unwrap_or_default();
         let slot =
             self.player_by_handle(player).and_then(|p| p.objects.upgrades.get(fields.mUnitType as usize)).copied();
-        (fields, slot.and_then(StatsHandle::from_u64))
+        (fields, slot.flatten())
     }
     fn change_max_hp(&mut self, upgrade: Option<StatsHandle>, base: i32, values: &EeTechEffectValues) -> (u32, i32) {
         let unit_type = self

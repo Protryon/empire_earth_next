@@ -458,7 +458,7 @@ fn the_tech_tree_reloads_through_a_memory_file() {
         let upgrade = crate::units::uc_rest::create_upgrade(&mut world, class);
         world.upgrade_mut(upgrade).unwrap().fields.mMaxHitPoints = 42;
         let mut pl = Box::new(crate::world::Player::new());
-        pl.objects.upgrades = vec![0, upgrade];
+        pl.objects.upgrades = vec![None, upgrade];
         pl.objects.mTechnologies = Some(tree);
         pl.fields.mPopulationLimitBonus = 7;
         let player = world.name_player(&mut pl);

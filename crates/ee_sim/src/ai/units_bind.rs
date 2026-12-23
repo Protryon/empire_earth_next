@@ -3226,7 +3226,7 @@ fn installed_pack(world: &crate::World, player: PlayerHandle, ids: &[i32], pack:
             || !map.tile(x.into(), y.into()).is_some_and(|t| t.has_unit(handle))
             || !installed_land_class(world, owner, class)
             || !installed_land_class(world, owner, next)
-            || unit.unit.mStats.map(|stats| stats.raw_u64()) != owner.objects.upgrades.get(class.id().index()).copied()
+            || unit.unit.mStats.map(Some) != owner.objects.upgrades.get(class.id().index()).copied()
         {
             return false;
         }

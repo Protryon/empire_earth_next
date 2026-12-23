@@ -196,8 +196,8 @@ fn training_ground(world: &mut World) {
         upgrade.fields.mTerrainMask = 1;
         let handle = world.register_upgrade(upgrade);
         let owner = world.player_mut(slot).unwrap();
-        owner.objects.upgrades.resize(53, 0);
-        owner.objects.upgrades[id as usize] = handle.raw_u64();
+        owner.objects.upgrades.resize(53, None);
+        owner.objects.upgrades[id as usize] = Some(handle);
     }
     let tree = world.player(slot).unwrap().objects.mTechnologies.unwrap();
     let node = world.tech().tree_get(tree, 1130).unwrap();
@@ -260,7 +260,7 @@ fn training_session() -> (std::rc::Rc<WorldStore>, u64) {
     unit.rts.mTileX = 7;
     unit.rts.mTileY = 6;
     unit.unit.mUnitClass = Some(ClassId::new(52));
-    unit.unit.mStats = StatsHandle::from_u64(owner.objects.upgrades[52]);
+    unit.unit.mStats = owner.objects.upgrades[52];
     unit.unit.mHitPoints = 100;
     unit.complex.mIsBuilt = true;
     unit.complex.mIsCommandable = true;

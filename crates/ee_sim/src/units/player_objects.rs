@@ -101,7 +101,7 @@ pub struct EeUnitsPlayerObjects {
     pub mShadeColor: GeColor,
     /// one stats object per unit class (`mUnitClassUpgrades[i]`, `EEUnitClassUpgrade*`; was a `std::vector`),
     /// resized by `Reset` and cleared on destroy.
-    pub upgrades: Vec<u64>,
+    pub upgrades: Vec<Option<crate::ids::StatsHandle>>,
 }
 
 /// `GEColor()`: (1, 1, 1)

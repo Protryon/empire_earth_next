@@ -117,15 +117,15 @@ pub(super) fn worker_definition(world: &mut World, slot: PlayerId) -> (ClassId, 
         other.fields = stats.fields;
         let upgrade = world.register_upgrade(other);
         let upgrades = &mut world.player_mut(PlayerId::new(2).unwrap()).unwrap().objects.upgrades;
-        upgrades.resize(id.index() + 1, 0);
-        upgrades[id.index()] = upgrade.raw_u64();
+        upgrades.resize(id.index() + 1, None);
+        upgrades[id.index()] = Some(upgrade);
     }
     world.unit_classes_mut().insert(id, class);
     let upgrade = world.register_upgrade(stats);
     let upgrades = &mut world.player_mut(slot).unwrap().objects.upgrades;
     let index = usize::from(id.raw());
-    upgrades.resize(index + 1, 0);
-    upgrades[index] = upgrade.raw_u64();
+    upgrades.resize(index + 1, None);
+    upgrades[index] = Some(upgrade);
     (id, upgrade)
 }
 

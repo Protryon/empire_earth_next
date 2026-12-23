@@ -86,7 +86,7 @@ impl CostSource {
                 None => world.player_key(crate::ids::PlayerId::from_index(self.player_index as usize)?),
             });
             let player = world.player_by_handle(owner);
-            let stats = player.and_then(|p| p.objects.upgrades.get(product as usize)).copied().unwrap_or(0);
+            let stats = player.and_then(|p| p.objects.upgrades.get(product as usize)).copied().flatten();
             if let Some(epoch) = self.wonder_epoch {
                 input.wonder_epoch_scaled = true;
                 input.epochs_since = self.current_epoch - epoch;
@@ -101,8 +101,8 @@ impl CostSource {
             if input.in_cost_set {
                 input.cost_set_factor = variant.mCostSetFactor;
             }
-            input.has_upgrade = stats != 0;
-            if stats != 0 {
+            input.has_upgrade = stats.is_some();
+            if stats.is_some() {
                 input.cost_scale = world.upgrade(stats).map_or(0.0, |s| s.fields.mCostScale);
             }
             let in_roster = match &roster {

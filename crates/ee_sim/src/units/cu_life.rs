@@ -48,10 +48,18 @@ pub struct UpgradeLimits {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum CopyStep {
     ProjectileStart,
-    State { same_size: bool },
+    State {
+        same_size: bool,
+    },
     Height,
-    Angles { turrets: usize },
-    Scaled { src_upgrade: u64, dst_upgrade: u64, copy_cloakable: bool },
+    Angles {
+        turrets: usize,
+    },
+    Scaled {
+        src_upgrade: Option<crate::ids::StatsHandle>,
+        dst_upgrade: Option<crate::ids::StatsHandle>,
+        copy_cloakable: bool,
+    },
     Movement,
     WaypointsAndBuildQueue,
     Production,
@@ -83,7 +91,7 @@ impl CopyStep {
         }
     }
 
-    fn limits(self, get: impl Fn(u64) -> UpgradeLimits) -> [UpgradeLimits; 2] {
+    fn limits(self, get: impl Fn(Option<crate::ids::StatsHandle>) -> UpgradeLimits) -> [UpgradeLimits; 2] {
         match self {
             Self::Scaled { src_upgrade, dst_upgrade, .. } => [get(src_upgrade), get(dst_upgrade)],
             _ => Default::default(),
@@ -327,12 +335,9 @@ impl CopyPair<'_> {
         let model = AnimationModel::read(world, unit);
         world.graphics().turret_count(model.handle)
     }
-    fn upgrades(&self) -> [u64; 2] {
-        [self.destination.handle, self.source].map(|handle| {
-            handle
-                .and_then(|unit| super::player_upgrades::class_upgrade_in(self.destination.world, unit, None))
-                .unwrap_or(0)
-        })
+    fn upgrades(&self) -> [Option<crate::ids::StatsHandle>; 2] {
+        [self.destination.handle, self.source]
+            .map(|unit| super::player_upgrades::class_upgrade_in(self.destination.world, unit?, None)?)
     }
 
     fn take_over_load(&mut self) {
@@ -640,8 +645,9 @@ impl<H: CuHost + ?Sized> RecordedPair<'_, H> {
     fn camouflage(&mut self, sim_world: &mut crate::World) -> u64 {
         self.host.read_record(self.pair[0], CamouflageSet, sim_world)
     }
-    fn upgrades(&mut self, sim_world: &mut crate::World) -> [u64; 2] {
-        self.pair.map(|target| self.host.unit_upgrade(self.pair[0], target, sim_world))
+    fn upgrades(&mut self, sim_world: &mut crate::World) -> [Option<crate::ids::StatsHandle>; 2] {
+        self.pair
+            .map(|target| crate::ids::StatsHandle::from_u64(self.host.unit_upgrade(self.pair[0], target, sim_world)))
     }
 }
 #[cfg(test)]

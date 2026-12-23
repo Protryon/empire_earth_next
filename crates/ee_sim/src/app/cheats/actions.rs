@@ -222,7 +222,7 @@ fn edit_unit(world: &mut World, action: CheatAction, unit: UnitHandle, local: Op
 fn research_all(world: &mut World, player: PlayerHandle, mut slot: ResearchClass, mut start: i32) -> Option<Pending> {
     loop {
         let unit_type = slot.index as u32;
-        if slot.upgrade != 0 {
+        if slot.upgrade.is_some() {
             for index in start..16 {
                 let order = ImprovementOrder { unit_type, index };
                 if !crate::units::player_econ::game::can_improve_in(world, Some(player), order) {

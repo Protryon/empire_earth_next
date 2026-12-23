@@ -1012,7 +1012,7 @@ fn names_graphics_and_casts_resolve_only_current_members() {
         unit.unit.mHitPoints = 0;
         let (id, handle) = world.units_mut().insert(unit, false);
         let mut player = Box::new(crate::world::Player::new());
-        player.objects.upgrades.push(upgrade.raw_u64());
+        player.objects.upgrades.push(Some(upgrade));
         player.buckets[7].first = crate::ids::UnitHandle::from_u64(handle);
         player.buckets[7].count = 1;
         header.rts.mNumPlayers = 2;

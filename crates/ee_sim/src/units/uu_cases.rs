@@ -67,10 +67,11 @@ impl crate::World {
         }
     }
 
-    pub(super) fn upgrade_max_hp(&mut self, upgrade: u64, factor: f32) -> Option<f32> {
-        if upgrade == 0 {
-            return None;
-        }
+    pub(super) fn upgrade_max_hp(
+        &mut self,
+        upgrade: impl crate::ids::HandleKey<crate::ids::StatsHandle>,
+        factor: f32,
+    ) -> Option<f32> {
         {
             let world = self;
             let (up, classes) = world.upgrade_and_class_table_mut(upgrade)?;
@@ -813,8 +814,8 @@ mod tests {
         v.complex.mGarrisonPopulation = 5;
         let hp = &mut w.upgrade_mut(stats).unwrap().fields.mMaxHitPoints;
         *hp = 50;
-        assert_eq!(w.upgrade_max_hp(0, 0.5), None);
-        assert_eq!(w.upgrade_max_hp(stats.raw_u64(), 0.5), Some(1.2));
+        assert_eq!(w.upgrade_max_hp(None::<crate::ids::StatsHandle>, 0.5), None);
+        assert_eq!(w.upgrade_max_hp(stats, 0.5), Some(1.2));
         assert_eq!(w.upgrade(stats).unwrap().fields.mMaxHitPoints, 60);
         assert!(!w.change_footprint([2, 3], 1, Some(b), false));
         assert!(w.change_footprint([2, 3], 1, Some(b), true));

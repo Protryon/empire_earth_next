@@ -926,9 +926,9 @@ fn the_class_graphic_follows_the_tile_size() {
         stats.links.mModel = GraphicObjectHandle::from_raw(index as usize);
         let slot = index as usize;
         if p.objects.upgrades.len() <= slot {
-            p.objects.upgrades.resize(slot + 1, 0);
+            p.objects.upgrades.resize(slot + 1, None);
         }
-        p.objects.upgrades[slot] = w.register_upgrade(stats).raw_u64();
+        p.objects.upgrades[slot] = Some(w.register_upgrade(stats));
     }
     w.set_player(id, p);
     let mut class = crate::world::UnitClass::new();

@@ -36,7 +36,7 @@ fn tables(world: &World) -> Result<(Seats, Vec<StatsHandle>), &'static str> {
         }
         let mut slots = Vec::with_capacity(table.len());
         for &handle in table {
-            let index = StatsHandle::from_u64(handle).map_or(0, |handle| {
+            let index = handle.map_or(0, |handle| {
                 *indices.entry(handle).or_insert_with(|| {
                     handles.push(handle);
                     handles.len() as u32

@@ -944,7 +944,7 @@ fn count_effect(first: bool) -> Change {
 fn next_effect(mut step: super::step::UnitStep<'_>, slots: &mut std::ops::Range<usize>) -> Option<AreaTemplate> {
     step.change(count_effect(slots.start == 0));
     let unit = step.world.units().get(step.key?)?;
-    let stats = crate::ids::StatsHandle::opt_u64(unit.unit.mStats);
+    let stats = unit.unit.mStats;
     slots.find_map(|slot| AreaTemplate::read(step.world, stats, slot))
 }
 

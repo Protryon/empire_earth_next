@@ -23,34 +23,34 @@ fn sections() -> MatchSections<'static> {
     MatchSections { units: MatchUnits::All, round: None, ai: false, terrain: false }
 }
 
-fn bind(world: &mut World) -> [u64; 2] {
+fn bind(world: &mut World) -> [StatsHandle; 2] {
     let handles = [5, 9].map(|kind| {
         let id = ClassId::new(kind);
         let mut class = UnitClass::new();
         class.fields.mUnitType = u32::from(kind);
         class.fields.mIsComplex = 1;
         world.unit_classes_mut().insert(id, class);
-        world.register_upgrade(UnitClassUpgrade::new(Some(id))).raw_u64()
+        world.register_upgrade(UnitClassUpgrade::new(Some(id)))
     });
     // One shared definition, one seat-specific record and sparse holes.
     for id in [player(1), player(3)] {
         let table = &mut world.player_mut(id).unwrap().objects.upgrades;
-        table.resize(10, 0);
-        table[5] = handles[0];
+        table.resize(10, None);
+        table[5] = Some(handles[0]);
         if id == player(3) {
-            table[9] = handles[1];
+            table[9] = Some(handles[1]);
         }
     }
     handles
 }
 
-fn fixture() -> (World, [u64; 2]) {
+fn fixture() -> (World, [StatsHandle; 2]) {
     fixture_after(0)
 }
 
 /// Two worlds number their records alike, so a destination leaves out the first serials: a handle of the source is then
 /// foreign to it.
-fn fixture_after(serial: u32) -> (World, [u64; 2]) {
+fn fixture_after(serial: u32) -> (World, [StatsHandle; 2]) {
     let mut world = World::new();
     world.skip_handles(serial);
     let mut first = Seat::human(player(1));
@@ -164,7 +164,7 @@ fn a_mismatched_last_class_or_alias_rejects_all_upgrades_before_installing() {
     dest.class_mut(ClassId::new(9)).unwrap().fields.mUnitType += 1;
     assert_eq!(archive.install_progress(&mut dest), Err("upgrade definition differs"));
     assert_eq!(dest.upgrade(a).unwrap().total_cost, 0);
-    dest.player_mut(player(3)).unwrap().objects.upgrades[5] = b;
+    dest.player_mut(player(3)).unwrap().objects.upgrades[5] = Some(b);
     assert_eq!(archive.install_progress(&mut dest), Err("upgrade table bindings differ"));
     assert_eq!(dest.upgrade(a).unwrap().total_cost, 0);
 }
@@ -198,7 +198,7 @@ fn legacy_match_sections_leave_prepared_tables_intact() {
     assert_eq!(world.upgrade(first).unwrap().total_cost, 9);
 }
 
-fn graphics(world: &mut World, spare: usize, media: [i32; 2]) -> [u64; 2] {
+fn graphics(world: &mut World, spare: usize, media: [i32; 2]) -> [StatsHandle; 2] {
     use ee_sim::geom::graphic_store::{GraphicDefinition, GraphicTable};
     let mut table = GraphicTable::default();
     let mut data = (**world.data()).clone();
@@ -237,8 +237,8 @@ fn upgraded_animation_uses_the_saved_slot_even_when_media_ids_repeat() {
     for seat in [player(1), player(3)] {
         let mut unit = Unit::new(true);
         let handle = dest.player(seat).unwrap().objects.upgrades[5];
-        assert_eq!(handle, shared);
-        unit.unit.mStats = StatsHandle::from_u64(handle);
+        assert_eq!(handle, Some(shared));
+        unit.unit.mStats = handle;
         let model = UnitGraphic::read(&dest, &unit).model();
         assert_eq!(model, second);
         assert_eq!(dest.graphics().fields(model).unwrap().mFrameTimes[0], 120);

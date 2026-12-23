@@ -174,7 +174,7 @@ fn hud_reads_over_the_views() {
     let group = ee_sim::world::game_hooks::with_world_mut(|w| {
         let group = ee_sim::units::group_obj::detached(w, &units);
         let me = w.player_mut(me_id).unwrap();
-        me.objects.upgrades = vec![stats_handle.raw_u64()];
+        me.objects.upgrades = vec![Some(stats_handle)];
         me.objects.mSelectedGroup = Some(group);
         me.objects.mSelectedViewedUnit = ee_sim::ids::UnitHandle::from_u64(airport_h);
         group

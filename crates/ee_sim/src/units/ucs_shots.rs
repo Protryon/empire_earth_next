@@ -211,10 +211,8 @@ fn projectile_input(
     let transform = u.physical_model.location;
     let Some(launcher) = u.complex.mLauncherClass.and_then(|id| world.class(id)) else { return (transform, None) };
     let player = crate::units::rec::player_key_in(world, u.rts.mPlayer);
-    let stats = world
-        .player_by_handle(player)
-        .and_then(|p| p.objects.upgrades.get(launcher.fields.mUnitType as usize))
-        .and_then(|&stats| crate::ids::StatsHandle::from_u64(stats));
+    let stats =
+        world.player_by_handle(player).and_then(|p| *p.objects.upgrades.get(launcher.fields.mUnitType as usize)?);
     let source = world.units().key_of_opt(u.complex.mOwner);
     (transform, Some(crate::units::uu_fill::ballistic_input(world, source, stats, position(&transform), to)))
 }

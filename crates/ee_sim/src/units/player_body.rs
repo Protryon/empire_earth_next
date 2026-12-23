@@ -501,8 +501,9 @@ fn reset_records(world: &mut crate::World, player: PlayerHandle) -> Option<super
     use super::player::PlayerMutation;
     super::players::reset_record(world, player);
     for index in 0..world.unit_classes().len() {
-        let upgrade =
-            u16::try_from(index).map_or(0, |id| super::uc_rest::create_upgrade(world, crate::ids::ClassId::new(id)));
+        let upgrade = u16::try_from(index)
+            .ok()
+            .and_then(|id| super::uc_rest::create_upgrade(world, crate::ids::ClassId::new(id)));
         world.player_by_handle_mut(player).expect("live player").objects.upgrades[index] = upgrade;
     }
     let tree = CreateTechTree(player).apply_in(world);
@@ -2958,8 +2959,8 @@ mod borrowed_player_tests {
         upgrade.fields.mTerrainMask = 1 | 2 | 0x1000;
         let mut pl = Box::new(Player::new());
         pl.rts.mPlayerID = 4;
-        pl.objects.upgrades.resize(TYPE_CITIZEN + 1, 0);
-        pl.objects.upgrades[TYPE_CITIZEN] = world.register_upgrade(upgrade).raw_u64();
+        pl.objects.upgrades.resize(TYPE_CITIZEN + 1, None);
+        pl.objects.upgrades[TYPE_CITIZEN] = Some(world.register_upgrade(upgrade));
         let player = world.register_unplaced_player(pl);
         world.teams = std::sync::Arc::new(vec![vec![1], vec![3, 4], vec![4]]);
         assert_eq!(team_index(&world, player), 1);
@@ -3152,7 +3153,7 @@ fn retirement_keeps_the_tree_during_delete_then_clears_current_slots() {
     assert_eq!(world.units().holders(id), Some(1));
     world.unit_classes_mut().insert(crate::ids::ClassId::new(1), crate::world::unit_class::UnitClass::new());
     let upgrade = world.register_upgrade(crate::world::UnitClassUpgrade::new(None));
-    world.player_by_handle_mut(player).unwrap().objects.upgrades = vec![0, upgrade.raw_u64()];
+    world.player_by_handle_mut(player).unwrap().objects.upgrades = vec![None, Some(upgrade)];
     assert!(phase.advance(&mut world, player).is_none());
     assert!(!world.is_live_upgrade(upgrade));
     let records = &world.player_by_handle(player).unwrap().objects;

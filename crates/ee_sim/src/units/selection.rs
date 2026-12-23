@@ -701,12 +701,16 @@ pub struct UpgradeCursor {
     end: Option<usize>,
 }
 impl UpgradeCursor {
-    pub(crate) fn advance(&mut self, count: usize, slots: &[u64]) -> Option<crate::ids::StatsHandle> {
+    pub(crate) fn advance(
+        &mut self,
+        count: usize,
+        slots: &[Option<crate::ids::StatsHandle>],
+    ) -> Option<crate::ids::StatsHandle> {
         let end = *self.end.get_or_insert(count);
         while self.next < end {
             let index = self.next;
             self.next += 1;
-            if let Some(handle) = slots.get(index).and_then(|&h| crate::ids::StatsHandle::from_u64(h)) {
+            if let Some(handle) = slots.get(index).copied().flatten() {
                 return Some(handle);
             }
         }

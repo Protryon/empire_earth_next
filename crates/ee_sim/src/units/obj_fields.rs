@@ -225,7 +225,7 @@ pub struct GhostSnapshot {
     pub transformation: ee_base::math::types::GeTransformation,
     pub class: super::ghost_body::Class,
     /// The displayed player's upgrade at the time this ghost was read.
-    pub upgrade: u64,
+    pub upgrade: Option<crate::ids::StatsHandle>,
 }
 
 /// A single generation check and class lookup serve both drawing and placement.
@@ -379,16 +379,16 @@ mod tests {
         class.fields.mUnitType = 1;
         w.unit_classes_mut().insert(slot, class);
         let mut player = Box::new(crate::world::Player::new());
-        player.objects.upgrades = vec![0, 41];
+        player.objects.upgrades = vec![None, crate::ids::StatsHandle::from_raw(41)];
         let owner = w.register_unplaced_player(player);
         let mut ghost = GhostObj::default();
         ghost.fields.mPlayer = Some(owner);
         ghost.fields.mUnitClass = Some(slot);
         let id = w.register_ghost(ghost);
         let first = GhostKey::Id(id).snapshot_in(&w).unwrap();
-        w.player_by_handle_mut(owner).unwrap().objects.upgrades[1] = 42;
-        assert_eq!(first.upgrade, 41);
-        assert_eq!(GhostKey::Id(id).snapshot_in(&w).unwrap().upgrade, 42);
+        w.player_by_handle_mut(owner).unwrap().objects.upgrades[1] = crate::ids::StatsHandle::from_raw(42);
+        assert_eq!(first.upgrade, crate::ids::StatsHandle::from_raw(41));
+        assert_eq!(GhostKey::Id(id).snapshot_in(&w).unwrap().upgrade, crate::ids::StatsHandle::from_raw(42));
     }
 
     #[test]

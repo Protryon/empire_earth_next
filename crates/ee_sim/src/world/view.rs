@@ -667,7 +667,7 @@ impl<'t> UnitView<'t> {
     }
     /// `mStats` (its player's upgrade of its class)
     pub fn stats(&self) -> Option<StatsView<'t>> {
-        StatsView::from_world_handle(self.world, crate::ids::StatsHandle::opt_raw(self.unit_fields().mStats) as u64)
+        StatsView::from_world_handle(self.world, self.unit_fields().mStats)
     }
     /// `mComplexUnit`'s [`crate::ids::UnitId`] (`None`: not a complex unit)
     pub fn complex_unit_id(&self) -> Option<crate::ids::UnitId> {
@@ -1109,9 +1109,6 @@ impl<'t> StatsView<'t> {
     /// Safe view of a unit-class upgrade in `world` by its handle (`None` for 0 or an unknown handle).
     pub fn from_world_handle(world: &'t crate::World, handle: impl HandleKey<StatsHandle>) -> Option<Self> {
         world.upgrade(handle).map(Self::from_upgrade)
-    }
-    pub fn handle(&self) -> u64 {
-        crate::ids::StatsHandle::opt_u64(self.upgrade.key)
     }
     /// The underlying [`UnitClassUpgrade`](crate::world::unit_class_upgrade::UnitClassUpgrade).
     pub fn upgrade(&self) -> &'t crate::world::unit_class_upgrade::UnitClassUpgrade {

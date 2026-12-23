@@ -1663,7 +1663,7 @@ pub(super) struct WonderHealth {
 }
 
 impl super::player::PlayerQuery for &mut WonderHealth {
-    type Output = Option<(u64, i64, f32)>;
+    type Output = Option<(Option<crate::ids::StatsHandle>, i64, f32)>;
     fn read(self, world: &crate::World, player: Option<crate::ids::PlayerHandle>) -> Self::Output {
         use super::player::WonderFactors;
         use super::player_upgrades::{UpgradeAt, UpgradeLink};
@@ -1704,7 +1704,7 @@ impl HealthBatch {
                 Self::Initial { player, next } => {
                     let item = super::player_upgrades::next_upgrade(world, *player, *next)?;
                     *next = item.index + 1;
-                    (*player, item.upgrade, i64::from(item.unit_type as i32), item.factor)
+                    (*player, Some(item.upgrade), i64::from(item.unit_type as i32), item.factor)
                 }
                 #[cfg(not(test))]
                 Self::Wonder { player, scan, add } => {
@@ -1783,7 +1783,7 @@ pub(crate) struct HealthUpgrade {
 impl HealthUpgrade {
     pub(crate) fn begin(
         world: &mut crate::World,
-        upgrade: u64,
+        upgrade: impl crate::ids::HandleKey<crate::ids::StatsHandle>,
         unit_type: i64,
         factor: f32,
         player: Option<PlayerHandle>,

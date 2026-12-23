@@ -730,7 +730,7 @@ impl FillHost for GameFill<'_> {
         let Some(scaffolding) = cls.links.mScaffoldingClass else { return NONE };
         let Some(pid) = ee_sim::ids::PlayerId::from_index(player as usize) else { return NONE };
         let Some(p) = self.world.player(pid) else { return NONE };
-        let upgrade = p.objects.upgrades.get(usize::from(scaffolding.raw())).copied().unwrap_or(0);
+        let upgrade = p.objects.upgrades.get(usize::from(scaffolding.raw())).copied().flatten();
         self.world.upgrade(upgrade).map_or(NONE, |u| u.links.mModel)
     }
     fn unit(&mut self, world: &ee_sim::World, id: i32) -> Option<UnitId> {
@@ -1118,8 +1118,8 @@ fn fill_ghost_records(
     } {
         let g = &obj.fields;
         let class = obj.class.handle;
-        let upgrade = obj.upgrade as P;
-        let source = sim_world.upgrade(upgrade as u64).expect("ghost stats").links.mModel;
+        let upgrade = obj.upgrade;
+        let source = sim_world.upgrade(upgrade).expect("ghost stats").links.mModel;
         record.unit.head.source = source;
         let player_color = super::pcolor(g.mPlayer, sim_world);
         let mut t = obj.transformation;
@@ -1147,7 +1147,7 @@ fn fill_ghost_records(
         });
         record.unit.head.source2 = GraphicObjectHandle::NONE;
         record.unit.head.is_fogged = false;
-        record.unit.head.scale = sim_world.upgrade(upgrade as u64).expect("ghost stats").fields.mScale;
+        record.unit.head.scale = sim_world.upgrade(upgrade).expect("ghost stats").fields.mScale;
         record.unit.head.can_place = (g.mCanPlace as i64) != 0;
         let uc = &sim_world.unit_classes().by_handle(class).expect("ghost class").fields;
         record.unit.head.grid_size = (uc.mTileSize as i64) as i32;

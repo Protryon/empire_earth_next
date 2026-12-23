@@ -592,7 +592,7 @@ fn standalone_conversion_targets_only_the_attached_seat_and_respects_retained_pu
     let mut player = Box::new(Player::new());
     player.rts.mPlayerID = 1;
     player.objects.mTechnologies = Some(tree);
-    player.objects.upgrades = vec![upgrade.raw_u64(), upgrade.raw_u64()];
+    player.objects.upgrades = vec![Some(upgrade), Some(upgrade)];
     world.set_player(slot, player);
     let actor = EventActor::from_tree(&world, tree, None);
     let change = EeScenarioEvEffect { mUnitClass: 0, mNewUnitClass: 1, ..effect(19, 0) };
@@ -618,7 +618,7 @@ fn conversion_uses_live_class_links_even_for_unplaced_players_and_stale_slots() 
     let class_handle = world.unit_classes_mut().insert(id, class);
     let handle = world.register_upgrade(UnitClassUpgrade::new(Some(id)));
     let mut player = Box::new(Player::new());
-    player.objects.upgrades = vec![handle.raw_u64(), handle.raw_u64()];
+    player.objects.upgrades = vec![Some(handle), Some(handle)];
     let player = world.register_unplaced_player(player);
     let source = ClassTarget { player, unit_type: 0 };
     assert_eq!(world.convert_levels(source, 1), (Some(class_handle), 203));
@@ -1145,7 +1145,7 @@ fn event_media_uses_the_class_type_slot_and_requires_a_player_tree() {
     let upgrade = world.register_upgrade(UnitClassUpgrade::new(Some(id)));
     let slot = crate::ids::PlayerId::new(1).unwrap();
     let mut player = Box::new(Player::new());
-    player.objects.upgrades = vec![0, 0, upgrade.raw_u64()];
+    player.objects.upgrades = vec![None, None, Some(upgrade)];
     world.set_player(slot, player);
     let handle = world.player_key(slot).unwrap();
     let effect = EeScenarioEvEffect { mUnitClass: 0, mKind: 6, ..Default::default() };
@@ -1174,7 +1174,7 @@ fn event_media_uses_the_class_type_slot_and_requires_a_player_tree() {
     assert!(matches!(run(&mut world, 6, 1), EventAction::UnitModel(_, m) if m.upgrade == upgrade));
     assert!(matches!(run(&mut world, 6, 0), EventAction::Return(9)));
     assert!(matches!(run(&mut world, 15, 1), EventAction::Return(9)));
-    world.player_mut(slot).unwrap().objects.upgrades[2] = 0;
+    world.player_mut(slot).unwrap().objects.upgrades[2] = None;
     assert!(target().read(&world, Some(handle)).is_none());
 }
 
@@ -1190,7 +1190,7 @@ fn class_edit_records_both_upgrade_snapshots_from_the_staged_player() {
     world.upgrade_mut(stats).unwrap().fields.mAttack = 12.;
     let before = upgrade_bytes(&world.upgrade(stats).unwrap().fields);
     let mut player = Box::new(Player::new());
-    player.objects.upgrades = vec![stats.raw_u64()];
+    player.objects.upgrades = vec![Some(stats)];
     let player = world.register_unplaced_player(player);
     let effect = EeScenarioEvEffect { mUnitClass: 0, mOffset: 3., ..effect(2, 1) };
     assert_eq!(world.attribute_classes(PlayerHandle::fixture(1), &effect), [Some(handle)]);
@@ -1220,7 +1220,7 @@ fn an_event_button_changes_the_node_and_finds_the_players_present_upgrade() {
     world.unit_classes_mut().insert(id, class);
     let [_, present] = [0, 1].map(|_| world.register_upgrade(crate::world::UnitClassUpgrade::new(Some(id))));
     let mut player = Box::new(crate::world::Player::new());
-    player.objects.upgrades = vec![0, present.raw_u64()];
+    player.objects.upgrades = vec![None, Some(present)];
     let player = world.register_unplaced_player(player);
     let store = world.tech_mut();
     let node = store.new_node(false);
