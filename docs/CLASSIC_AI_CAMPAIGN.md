@@ -30,14 +30,15 @@ and deposited 10,577 less. The change is experimental.
 
 ## Simulator timing
 
-On [four late saves](CLASSIC_REPLAY_TIMING.md), `855379d01a`
-improved simulation throughput 1.63% over `340e483175`.
-Speed rose from 28.01× to 28.47× real time and average
-peak memory fell from 189 to 165 MiB. The last step from
-`41d8679e1e` alone cost 0.85% in simulation throughput.
-Earlier simulator changes helped 31.7% on two longer games
-from minute 45. All 372,208 communication checks matched
-across the six comparisons.
+The [four late saves](CLASSIC_REPLAY_TIMING.md) ran
+17.14% faster on `e36e8e30d7` than on `855379d01a`.
+Speed rose from 28.38× to 33.25× real time. Including
+load and startup the gain was 13.79%. Mean peak memory
+rose from 165 to 176 MiB. On two longer games from minute
+45 the earlier change from `f540575408` to `855379d01a`
+saved 132 MiB and gained 34.61% in simulation. All
+559,824 communication checks matched across eight
+comparisons.
 
 ## Attacking a working mine
 
