@@ -73,7 +73,7 @@ pub enum BuildQueue {
 /// The cancel-mode button, the research buttons, the first command slot (0x4e), the airport's
 /// first timer button (0xd0).
 const CANCEL_UI_MODE: u32 = 244;
-const RESEARCH_BUTTONS: std::ops::Range<u32> = 0x6e..0xce;
+pub(super) const RESEARCH_BUTTONS: std::ops::Range<u32> = 0x6e..0xce;
 const ACTION_BUTTON: u32 = 0x4e;
 const TIMER_BUTTON: u32 = 0xd0;
 /// The behavior and formation buttons whose faces a command button takes: scout, stand ground, guard, aggressive
@@ -175,8 +175,8 @@ pub trait GroupHost {
 
     fn reset_queued(&mut self, control: u32);
     fn add_queued(&mut self, control: u32, count: i32);
-    /// The mods may give the button another number than its count.
-    fn number_button(&mut self, _unit: PanelUnit, _control: u32, _technology: i32, _world: &World) {}
+    /// The mods may give the research buttons other numbers than their counts.
+    fn number_buttons(&mut self, _unit: PanelUnit, _world: &World) {}
     /// The technology a control researches, `None` for a command.
     fn research_technology(&mut self, control: u32) -> Option<i32>;
 }
@@ -401,11 +401,7 @@ pub fn update(h: &mut impl GroupHost, unit: PanelUnit, world: &mut World) {
             }
             j += 1;
         }
-        for control in RESEARCH_BUTTONS {
-            if let Some(technology) = h.research_technology(control) {
-                h.number_button(unit, control, technology, world);
-            }
-        }
+        h.number_buttons(unit, world);
         if timers {
             show_special_buttons(h, unit, world);
         }

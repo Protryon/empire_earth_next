@@ -1747,7 +1747,8 @@ impl<M, R: crate::UiRenderer> Widget<M, iced_core::Theme, R> for HudUnitIconBar<
                 let Some(clip) = clip.intersection(&Rectangle { x, width, ..bounds }) else { break };
                 let text = iced_core::Text {
                     content: number.clone(),
-                    bounds: Size::new((icon_w - 4.0).max(1.0), bounds.height),
+                    // (at its left, on one line however narrow the icon is)
+                    bounds: Size::new(f32::INFINITY, bounds.height),
                     size: Pixels(size),
                     line_height: text::LineHeight::default(),
                     font,

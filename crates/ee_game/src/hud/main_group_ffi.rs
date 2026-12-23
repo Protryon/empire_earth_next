@@ -245,22 +245,25 @@ impl GroupHost for Panel {
     fn add_queued(&mut self, control: u32, count: i32) {
         hud_model::add_queued(control, count);
     }
-    fn number_button(&mut self, unit: PanelUnit, control: u32, technology: i32, world: &World) {
+    fn number_buttons(&mut self, unit: PanelUnit, world: &World) {
         if !presentation::hears(ViewEvent::ProductionNumber) {
             return;
         }
         let Some(record) = world.units().get_by_handle(unit.0) else { return };
-        let making = ee_sim::units::uu_reads::is_same_research(record.complex.mCurrentResearch as i32, technology);
-        let queued = hud_model::queued(control);
-        let args = [
-            world.script_unit(unit.0),
-            ScriptValue::Whole(technology.into()),
-            ScriptValue::Whole(queued.into()),
-            ScriptValue::YesNo(making),
-        ];
-        let own = if queued > 0 { queued } else { -1 };
-        let number = presentation::ask_whole(world, ViewEvent::ProductionNumber, &args, own);
-        hud_model::number_command(control, number);
+        for control in main_group::RESEARCH_BUTTONS {
+            let Some(technology) = hud_model::research_technology(control) else { continue };
+            let making = ee_sim::units::uu_reads::is_same_research(record.complex.mCurrentResearch as i32, technology);
+            let queued = hud_model::queued(control);
+            let args = [
+                world.script_unit(unit.0),
+                ScriptValue::Whole(technology.into()),
+                ScriptValue::Whole(queued.into()),
+                ScriptValue::YesNo(making),
+            ];
+            let own = if queued > 0 { queued } else { -1 };
+            let number = presentation::ask_whole(world, ViewEvent::ProductionNumber, &args, own);
+            hud_model::number_command(control, number);
+        }
     }
     fn research_technology(&mut self, control: u32) -> Option<i32> {
         hud_model::research_technology(control)
