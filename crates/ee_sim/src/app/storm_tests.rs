@@ -70,15 +70,22 @@ fn the_step_routes_moves_lingers_and_ends() {
     s.fields.mState = 2;
     s.route.goal = [10, 0];
     let tick = |storm: &mut StormState, time| {
-        owner.0.lock().unwrap().storms.add_state(1, 1, std::mem::take(storm));
+        owner.0.lock().unwrap().storms.add_state(crate::world::environment::weather_key(1), 1, std::mem::take(storm));
         let step = (owner as &dyn crate::world::game_hooks::GameWorld)
             .update(|sim_world| {
-                crate::world::environment::Storms::step_storms(owner, 1, time, recording, None, sim_world)
+                crate::world::environment::Storms::step_storms(
+                    owner,
+                    crate::world::environment::weather_key(1),
+                    time,
+                    recording,
+                    None,
+                    sim_world,
+                )
             })
             .pop()
             .unwrap();
         if !step.expired {
-            owner.0.lock().unwrap().storms.remove_storm(1, 0);
+            owner.0.lock().unwrap().storms.remove_storm(crate::world::environment::weather_key(1), 0);
         }
         *storm = step.state.clone();
         step

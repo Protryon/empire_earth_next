@@ -40,7 +40,7 @@ pub(crate) fn game_call<C: Cpp + ?Sized>(c: &mut C, request: LobbyCall, world: &
         FullPlayer(slot) => game::le_full_player(c, slot, world),
         DifficultyLevels(level) => game::le_difficulty_levels(c, level as i32),
         SendOption { option, value } => game::le_send_option(c, option as i32, value as i32),
-        StartServer { humans, players } => game::le_start_server(c, humans as u8, players as u8),
+        StartServer => game::le_start_server(c),
         SrandTime => game::srand_time(c),
         Rand => return Some(game::random(c)),
         StartLoading { humans, seed } => game::le_start_loading(c, humans as u8, seed as i32),
@@ -300,7 +300,6 @@ mod tests {
             let mut f = Fake::default();
             f.answer("lobby_header_options", &[24])
                 .answer("lobby_net", &[1])
-                .answer("lobby_info_flags", &[7])
                 .answer("find_generator", &[1])
                 .out("find_generator", 6)
                 .answer("rc_rand", &[123])
@@ -321,7 +320,7 @@ mod tests {
             FullPlayer(16),
             DifficultyLevels(u32::MAX),
             SendOption { option: 17, value: u32::MAX },
-            StartServer { humans: 0x102, players: 0x106 },
+            StartServer,
             SrandTime,
             Rand,
             StartLoading { humans: 0x101, seed: 0x8000_0001 },

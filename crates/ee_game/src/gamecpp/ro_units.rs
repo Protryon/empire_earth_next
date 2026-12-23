@@ -90,14 +90,15 @@ fn ru_units_effects(g: &mut System) {
 /// graphics system the caller holds (`g`).
 pub fn ee_gamecpp_ru_draw(
     g: &mut System,
+    owner: &crate::sim_world::WorldCell,
     frame: &Snapshot,
     session: &ee_sim::world::game_hooks::SharedWorld,
     labels: bool,
 ) {
     let camera = &g.renderer().media().camera.clone();
     let (grid_phase, camera_yaw) = {
-        let scene = super::render_object::scene_of(g);
-        (scene.grid_phase(), scene.environment(|e| e.env.camera_yaw))
+        let scene = g.renderer().game_scene();
+        (scene.clocks.grid_phase, scene.environment.env.camera_yaw)
     };
     let scene = EeGfxUnitsScene {
         viewport: &camera.frame,
@@ -128,16 +129,20 @@ pub fn ee_gamecpp_ru_draw(
         draw_effects: &ru_units_effects,
         models: super::ro_models::held::scene_models,
     };
-    super::ro_lists::with_view(Some(session.graphics.active()), |lists| {
-        super::gfxops_direct::draw_unit_lists(raster(), g, &lists, scene, labels)
-    });
+    let mut lists = owner.frame_lists.lock();
+    super::gfxops_direct::draw_unit_lists(raster(), g, &lists.view(Some(session.graphics.active())), scene, labels);
 }
 
 /// EEROUnits::FrameDone: the unit labels (not in cinematics), then the effects' pass 3, in the graphics system the
 /// caller holds (`g`).
-pub fn ee_gamecpp_ru_frame_done(g: &mut System, frame: &Snapshot, session: &ee_sim::world::game_hooks::SharedWorld) {
+pub fn ee_gamecpp_ru_frame_done(
+    g: &mut System,
+    owner: &crate::sim_world::WorldCell,
+    frame: &Snapshot,
+    session: &ee_sim::world::game_hooks::SharedWorld,
+) {
     if !frame.in_cinematic {
-        ee_gamecpp_ru_draw(g, frame, session, true);
+        ee_gamecpp_ru_draw(g, owner, frame, session, true);
     }
     super::effect_queues_draw_in(g, super::EffectQueue::Labels);
     // Flush any R3.7 floating labels (unit labels + queue 3 EEE3DGoal text).
@@ -155,10 +160,10 @@ pub fn ee_gamecpp_ru_load_media(l: &mut ee_render::gfx::draw_list::DrawList) {
 mod tests {
     #[test]
     fn the_lists_view_reads_the_rust_pools() {
-        // the pools are Rust's (ro_lists.rs): an unfilled frame has none used
-        super::super::ro_lists::with_view(None, |f| {
-            let lens = (f.units.len(), f.shadows.len(), f.ghosts.len(), f.lines.len(), f.picked_ids.len());
-            assert_eq!(lens, (0, 0, 0, 0, 0));
-        });
+        // an unfilled frame has none of its pools' entries used
+        let mut lists = super::super::ro_lists::FrameLists::default();
+        let f = lists.view(None);
+        let lens = (f.units.len(), f.shadows.len(), f.ghosts.len(), f.lines.len(), f.picked_ids.len());
+        assert_eq!(lens, (0, 0, 0, 0, 0));
     }
 }

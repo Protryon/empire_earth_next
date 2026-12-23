@@ -70,6 +70,11 @@ fn square(side: usize) -> World {
     source
 }
 
+/// The weather manager a test numbers so.
+fn weather_key(number: usize) -> ee_sim::ids::EnvironmentHandle {
+    ee_sim::ids::EnvironmentHandle::from_raw(number).expect("0 is no handle")
+}
+
 #[test]
 fn a_sector_with_two_subsectors_restores_both_paths_and_recaptures_identically() {
     let mut source = source_world();
@@ -257,7 +262,7 @@ fn released_lookup_grids_preserve_pending_path_hashes_and_sparse_queries() {
             assert_eq!(TerrainArchive::save(&target).unwrap(), bytes);
 
             target.set_standalone_rate(1, 1.);
-            target.storms.install_manager(1);
+            target.storms.install_manager(weather_key(1));
             let store = WorldStore::new(target);
             let request = store.update(|sim_world| {
                 pm::call(
@@ -276,7 +281,8 @@ fn released_lookup_grids_preserve_pending_path_hashes_and_sparse_queries() {
                 )
                 .request()
             });
-            let pending = StormSchedule::default().checkpoint_with_requests(&store, 1, &[(1, request)]).unwrap();
+            let pending =
+                StormSchedule::default().checkpoint_with_requests(&store, weather_key(1), &[(1, request)]).unwrap();
             assert_eq!(checkpoint.get_or_insert_with(|| pending.clone()), &pending);
         }
     }

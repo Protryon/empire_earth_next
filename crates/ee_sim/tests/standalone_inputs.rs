@@ -127,6 +127,11 @@ impl Session {
     }
 }
 
+/// The weather manager a test numbers so.
+fn weather_key(number: usize) -> ee_sim::ids::EnvironmentHandle {
+    ee_sim::ids::EnvironmentHandle::from_raw(number).expect("0 is no handle")
+}
+
 #[test]
 fn interleaved_sessions_apply_commands_at_their_own_selection_and_tick() {
     let mut first = Session::new();
@@ -1081,16 +1086,16 @@ fn weather_and_land_publish_together_without_graph_requests() {
     use ee_sim::astar::pm::{call, PathCall, PathReply};
 
     let (source, walker) = land_session();
-    source.store.update(|world| world.storms.install_manager(1));
+    source.store.update(|world| world.storms.install_manager(weather_key(1)));
     queue_land(&source.store, walker);
     let schedule = StormSchedule::default();
-    let bytes = schedule.checkpoint_with_routes(&source.store, 1, &[]).unwrap();
+    let bytes = schedule.checkpoint_with_routes(&source.store, weather_key(1), &[]).unwrap();
     let (target, restored) = land_session();
     let mut damaged = bytes.clone();
     damaged[20] ^= 1;
     assert!(target.store.update(|sim_world| StormSchedule::restore_checkpoint(
         &target.store,
-        2,
+        weather_key(2),
         schedule.max_storms,
         &damaged,
         sim_world
@@ -1105,9 +1110,10 @@ fn weather_and_land_publish_together_without_graph_requests() {
         PathReply::Goal(None)
     );
     let loaded = target.store.update(|sim_world| {
-        StormSchedule::restore_checkpoint(&target.store, 2, schedule.max_storms, &bytes, sim_world).unwrap()
+        StormSchedule::restore_checkpoint(&target.store, weather_key(2), schedule.max_storms, &bytes, sim_world)
+            .unwrap()
     });
-    assert_eq!(loaded.checkpoint_with_routes(&target.store, 2, &[]).unwrap(), bytes);
+    assert_eq!(loaded.checkpoint_with_routes(&target.store, weather_key(2), &[]).unwrap(), bytes);
     assert_eq!(
         target.store.update(|sim_world| call(
             &target.store,
@@ -1118,10 +1124,10 @@ fn weather_and_land_publish_together_without_graph_requests() {
     );
 
     let (occupied, other) = land_session();
-    occupied.store.update(|world| world.storms.install_manager(3));
+    occupied.store.update(|world| world.storms.install_manager(weather_key(3)));
     assert!(occupied.store.update(|sim_world| StormSchedule::restore_checkpoint(
         &occupied.store,
-        2,
+        weather_key(2),
         schedule.max_storms,
         &bytes,
         sim_world
@@ -1146,9 +1152,12 @@ fn mixed_graph_and_land_routes_resume_under_separate_budgets() {
     };
     let (a, first) = land_session();
     let (b, second) = land_session_after(9);
-    a.store.update(|world| world.storms.install_manager(1));
+    a.store.update(|world| world.storms.install_manager(weather_key(1)));
     let schedule = StormSchedule::default();
-    assert_eq!(schedule.checkpoint(&a.store, 1).unwrap(), schedule.checkpoint_with_routes(&a.store, 1, &[]).unwrap());
+    assert_eq!(
+        schedule.checkpoint(&a.store, weather_key(1)).unwrap(),
+        schedule.checkpoint_with_routes(&a.store, weather_key(1), &[]).unwrap()
+    );
     let graph = a.store.update(|sim_world| {
         pm::call(
             &a.store,
@@ -1168,22 +1177,29 @@ fn mixed_graph_and_land_routes_resume_under_separate_budgets() {
     });
     queue_land(&a.store, first);
     let requests = [(99, graph)];
-    assert!(schedule.checkpoint_with_requests(&a.store, 1, &requests).is_err());
-    let bytes = schedule.checkpoint_with_routes(&a.store, 1, &requests).unwrap();
+    assert!(schedule.checkpoint_with_requests(&a.store, weather_key(1), &requests).is_err());
+    let bytes = schedule.checkpoint_with_routes(&a.store, weather_key(1), &requests).unwrap();
     let mut damaged = bytes.clone();
     damaged[20] ^= 1;
     assert!(b.store.update(|sim_world| StormSchedule::restore_checkpoint_with_requests(
         &b.store,
-        2,
+        weather_key(2),
         schedule.max_storms,
         &damaged,
         sim_world
     )
     .is_err()));
     let (loaded, handles) = b.store.update(|sim_world| {
-        StormSchedule::restore_checkpoint_with_requests(&b.store, 2, schedule.max_storms, &bytes, sim_world).unwrap()
+        StormSchedule::restore_checkpoint_with_requests(
+            &b.store,
+            weather_key(2),
+            schedule.max_storms,
+            &bytes,
+            sim_world,
+        )
+        .unwrap()
     });
-    assert_eq!(loaded.checkpoint_with_routes(&b.store, 2, &[(99, handles[&99])]).unwrap(), bytes);
+    assert_eq!(loaded.checkpoint_with_routes(&b.store, weather_key(2), &[(99, handles[&99])]).unwrap(), bytes);
     for (store, walker) in [(&a.store, first), (&b.store, second)] {
         advance_land(store, walker);
         for _ in 0..12 {

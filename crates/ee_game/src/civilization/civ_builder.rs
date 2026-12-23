@@ -6,38 +6,31 @@
 
 use crate::civilization::civ_builder_model::{FileDialog, UpgradeList};
 use crate::civilization::civ_whole::{NameField, CTL_ACCEPT, FORM_LOAD};
+use crate::menu::menu_event::screen_events;
 
-// ---- the events (EEScreenEvent::mEvent; the builder is form 7)
-
-pub const EE_SCREENS_CB_SHOW_CHANGE_NAME: u32 = 0x0701;
-pub const EE_SCREENS_CB_ACCEPT_CHANGE_NAME: u32 = 0x0702;
-pub const EE_SCREENS_CB_SHOW_LOAD: u32 = 0x0703;
-pub const EE_SCREENS_CB_ACCEPT_LOAD: u32 = 0x0704;
-pub const EE_SCREENS_CB_SHOW_SAVE: u32 = 0x0705;
-/// The save, load and name dialogs' cancel buttons (one body in the original, three classes).
-pub const EE_SCREENS_CB_CANCEL_SAVE: u32 = 0x0706;
-pub const EE_SCREENS_CB_CANCEL_LOAD: u32 = 0x0707;
-pub const EE_SCREENS_CB_CANCEL_NAME: u32 = 0x0708;
-pub const EE_SCREENS_CB_ACCEPT_SAVE: u32 = 0x0709;
-pub const EE_SCREENS_CB_SAVE_NAME_SELECTED: u32 = 0x070a;
-pub const EE_SCREENS_CB_PURCHASED_SELECTED: u32 = 0x070b;
-pub const EE_SCREENS_CB_POTENTIAL_SELECTED: u32 = 0x070c;
-pub const EE_SCREENS_CB_PURCHASE: u32 = 0x070d;
-pub const EE_SCREENS_CB_RETURNED: u32 = 0x070e;
-pub const EE_SCREENS_CB_UPDATE_CONTROLS: u32 = 0x070f;
-pub const EE_SCREENS_CB_CANCEL_CHANGES: u32 = 0x0710;
-pub const EE_SCREENS_CB_ACCEPT_CHANGES: u32 = 0x0711;
-/// The load and save dialogs' delete buttons.
-pub const EE_SCREENS_CB_DELETE: u32 = 0x0712;
-/// The builder form's close event: the edited civilization deleted.
-pub const EE_SCREENS_CB_CLEAN_UP: u32 = 0x0713;
-/// The builder form's open event: this code plus its five flags (bit 0 the accept button shown, 1 exit, 2 load,
-/// 3 save, 4 the points hidden).
-pub const EE_SCREENS_CB_BUTTONS: u32 = 0x0720;
-
-pub fn is_civ_builder_event(event: u32) -> bool {
-    (EE_SCREENS_CB_SHOW_CHANGE_NAME..=EE_SCREENS_CB_CLEAN_UP).contains(&event)
-        || (EE_SCREENS_CB_BUTTONS..EE_SCREENS_CB_BUTTONS + 32).contains(&event)
+screen_events! {
+    /// An event of a control of the builder or of its load, save or name dialog.
+    pub enum CivBuilderEvent {
+        ShowChangeName = 0x0701,
+        AcceptChangeName = 0x0702,
+        ShowLoad = 0x0703,
+        AcceptLoad = 0x0704,
+        ShowSave = 0x0705,
+        CancelSave = 0x0706,
+        CancelLoad = 0x0707,
+        CancelName = 0x0708,
+        AcceptSave = 0x0709,
+        SaveNameSelected = 0x070a,
+        PurchasedSelected = 0x070b,
+        PotentialSelected = 0x070c,
+        Purchase = 0x070d,
+        Returned = 0x070e,
+        UpdateControls = 0x070f,
+        CancelChanges = 0x0710,
+        AcceptChanges = 0x0711,
+        /// The load and save dialogs' delete buttons.
+        Delete = 0x0712,
+    }
 }
 
 const ERROR_NOT_FOUND: i32 = 3;
@@ -53,9 +46,6 @@ pub enum BuilderButton {
 }
 
 impl BuilderButton {
-    /// In the order of the open event's flags 0..3.
-    const ALL: [Self; 4] = [Self::Accept, Self::Exit, Self::Load, Self::Save];
-
     /// Its control on the builder form.
     pub const fn control(self) -> i64 {
         match self {
@@ -65,6 +55,16 @@ impl BuilderButton {
             Self::Save => 211,
         }
     }
+}
+
+/// What the builder shows when it opens.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct OpenButtons {
+    pub accept: bool,
+    pub exit: bool,
+    pub load: bool,
+    pub save: bool,
+    pub hide_points: bool,
 }
 
 /// Why a file list names no file.
@@ -178,13 +178,13 @@ fn accept_save<H: CivBuilderHost>(h: &mut H, sim_world: &mut ee_sim::World) -> i
     }
 }
 
-/// `EEUIECBShowOrHideButtons`: the builder's accept, exit, load and save buttons shown or hidden, the points
-/// hidden with the fifth flag.
-fn show_or_hide_buttons<H: CivBuilderHost>(h: &mut H, flags: u32) {
-    for (bit, button) in BuilderButton::ALL.into_iter().enumerate() {
-        h.show_button(button, flags >> bit & 1 != 0);
-    }
-    if flags & 0x10 != 0 {
+/// The builder opened: its accept, exit, load and save buttons shown or hidden, and the points when asked.
+pub fn opened<H: CivBuilderHost>(h: &mut H, shown: OpenButtons) {
+    h.show_button(BuilderButton::Accept, shown.accept);
+    h.show_button(BuilderButton::Exit, shown.exit);
+    h.show_button(BuilderButton::Load, shown.load);
+    h.show_button(BuilderButton::Save, shown.save);
+    if shown.hide_points {
         h.hide_points();
     }
 }
@@ -210,40 +210,27 @@ fn delete<H: CivBuilderHost>(h: &mut H) -> i32 {
     }
 }
 
-/// One of the builder's events; `None` for another form's, else its `ProcessEvent` result.
-pub fn dispatch<H: CivBuilderHost>(h: &mut H, event: u32, sim_world: &mut ee_sim::World) -> Option<i32> {
-    if !is_civ_builder_event(event) {
-        return None;
+/// Runs one of the builder's events -> its result code, 0 for success.
+pub fn dispatch<H: CivBuilderHost>(h: &mut H, event: CivBuilderEvent, sim_world: &mut ee_sim::World) -> i32 {
+    use CivBuilderEvent as E;
+    match event {
+        E::ShowChangeName => h.show_name_dialog(sim_world),
+        E::AcceptChangeName => accept_change_name(h, sim_world),
+        E::ShowLoad => h.show_load(sim_world),
+        E::AcceptLoad => accept_load(h, sim_world),
+        E::ShowSave => h.show_save(sim_world),
+        E::CancelSave | E::CancelLoad | E::CancelName => h.close_form(),
+        E::AcceptSave => accept_save(h, sim_world),
+        E::SaveNameSelected => h.save_name_selected(),
+        E::PurchasedSelected if h.can_change(sim_world) => h.reset_selection(UpgradeList::Available),
+        E::PotentialSelected => h.reset_selection(UpgradeList::Bought),
+        E::Purchase if !h.is_locked() => h.buy(sim_world),
+        E::Returned if !h.is_locked() => h.return_upgrade(sim_world),
+        E::PurchasedSelected | E::Purchase | E::Returned | E::UpdateControls => 0,
+        E::CancelChanges => h.close(false, sim_world),
+        E::AcceptChanges => accept_changes(h, sim_world),
+        E::Delete => delete(h),
     }
-    Some(match event {
-        EE_SCREENS_CB_SHOW_CHANGE_NAME => h.show_name_dialog(sim_world),
-        EE_SCREENS_CB_ACCEPT_CHANGE_NAME => accept_change_name(h, sim_world),
-        EE_SCREENS_CB_SHOW_LOAD => h.show_load(sim_world),
-        EE_SCREENS_CB_ACCEPT_LOAD => accept_load(h, sim_world),
-        EE_SCREENS_CB_SHOW_SAVE => h.show_save(sim_world),
-        EE_SCREENS_CB_CANCEL_SAVE | EE_SCREENS_CB_CANCEL_LOAD | EE_SCREENS_CB_CANCEL_NAME => h.close_form(),
-        EE_SCREENS_CB_ACCEPT_SAVE => accept_save(h, sim_world),
-        EE_SCREENS_CB_SAVE_NAME_SELECTED => h.save_name_selected(),
-        EE_SCREENS_CB_PURCHASED_SELECTED if h.can_change(sim_world) => h.reset_selection(UpgradeList::Available),
-        EE_SCREENS_CB_POTENTIAL_SELECTED => h.reset_selection(UpgradeList::Bought),
-        EE_SCREENS_CB_PURCHASE if !h.is_locked() => h.buy(sim_world),
-        EE_SCREENS_CB_RETURNED if !h.is_locked() => h.return_upgrade(sim_world),
-        EE_SCREENS_CB_PURCHASED_SELECTED
-        | EE_SCREENS_CB_PURCHASE
-        | EE_SCREENS_CB_RETURNED
-        | EE_SCREENS_CB_UPDATE_CONTROLS => 0,
-        EE_SCREENS_CB_CANCEL_CHANGES => h.close(false, sim_world),
-        EE_SCREENS_CB_ACCEPT_CHANGES => accept_changes(h, sim_world),
-        EE_SCREENS_CB_DELETE => delete(h),
-        EE_SCREENS_CB_CLEAN_UP => {
-            h.clean_up();
-            0
-        }
-        _ => {
-            show_or_hide_buttons(h, event - EE_SCREENS_CB_BUTTONS);
-            0
-        }
-    })
 }
 
 #[cfg(test)]
@@ -255,8 +242,10 @@ mod tests {
 
     #[test]
     fn events() {
-        assert!(is_civ_builder_event(EE_SCREENS_CB_SHOW_CHANGE_NAME) && is_civ_builder_event(EE_SCREENS_CB_CLEAN_UP));
-        assert!(is_civ_builder_event(EE_SCREENS_CB_BUTTONS) && is_civ_builder_event(EE_SCREENS_CB_BUTTONS + 31));
-        assert!(!is_civ_builder_event(0x0700) && !is_civ_builder_event(0x0714) && !is_civ_builder_event(0x0740));
+        assert_eq!(CivBuilderEvent::from_number(0x0701), Some(CivBuilderEvent::ShowChangeName));
+        assert_eq!(CivBuilderEvent::from_number(0x0712), Some(CivBuilderEvent::Delete));
+        for number in [0x0700, 0x0713, 0x0714, 0x0720, 0x0740] {
+            assert_eq!(CivBuilderEvent::from_number(number), None);
+        }
     }
 }
