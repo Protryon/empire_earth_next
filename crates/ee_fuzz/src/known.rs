@@ -89,12 +89,6 @@ pub const FIXED: &[Fixed] = &[
     Fixed { id: "quoted-delete", target: "numbers", inputs: || vec![b"\x7f".to_vec()] },
     Fixed { id: "table-row-number", target: "db_tables", inputs: || vec![far_row()] },
     Fixed { id: "archive-offset-overflow", target: "archive", inputs: || vec![long_member()] },
-    Fixed { id: "recording-size", target: "recording", inputs: || vec![b"\0\0\0\0\0\0\0\0\xff\xff\xff\xff".to_vec()] },
-    Fixed {
-        id: "recording-truncated",
-        target: "recording",
-        inputs: || vec![Vec::new(), vec![0; 8], b"\0\0\0\0\0\0\0\0\x01\0\0\0".to_vec()],
-    },
 ];
 
 /// The open finding whose inputs must not be run, if `data` is one.

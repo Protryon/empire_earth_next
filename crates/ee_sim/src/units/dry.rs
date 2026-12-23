@@ -240,7 +240,7 @@ impl Member {
             if !u.complex.mIsCommandable || u.unit.mHitPoints <= 0 {
                 return false;
             }
-            let stats = u.unit.mStats.and_then(|stats| world.upgrade(stats.raw_u64()));
+            let stats = u.unit.mStats.and_then(|stats| world.upgrade(stats));
             stats.is_some_and(|stats| stats.fields.mMaxVelocity != 0.0)
                 || u.unit.mUnitClass.and_then(|class| world.class(class)).is_some_and(|class| {
                     class.fields.mUnitType == crate::unit_ids::EEUnitTypeID::kUnitTypeAirport as u32
@@ -1087,7 +1087,7 @@ impl<G: SweepReads> Host for DryHost<'_, G> {
         units: &mut std::vec::IntoIter<u32>,
         building_type: i64,
         sim_world: &crate::World,
-    ) -> Option<(u32, i64)> {
+    ) -> Option<(u32, bool)> {
         self.game.next_rally_member(units, building_type, sim_world)
     }
     fn unit_clear_goal_queue(&mut self, unit: u32, queue: i64, _sim_world: &mut crate::World) {

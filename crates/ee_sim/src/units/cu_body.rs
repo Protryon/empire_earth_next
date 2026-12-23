@@ -23,8 +23,6 @@ const UNIT_TYPE_GRANARY: i64 = ee_data::known::unit::B_GRANARY as i64;
 const UNIT_TYPE_GRANARY_IMPROVED: i64 = ee_data::known::unit::B_GRANARY_IMPROVED as i64;
 /// the building categories of the dead-unit statistics (building, building 19, gate, mining building, fortress)
 const BUILDING_CATEGORIES: [i64; 5] = [2, 0x13, 0x19, 0x18, 0x1d];
-/// `kUnitCategoryPlanetSpaceship`
-const CATEGORY_PLANET_SPACESHIP: i64 = 0x22;
 /// `kMovementSpace`
 const MOVEMENT_SPACE: i64 = 8;
 /// `kTechNone`
@@ -2478,9 +2476,7 @@ impl CommandPass {
                 self.recipient = Some(ActionRecipient::Order { id, linked });
                 let action = request.resolve(|| {
                     let stats = step.key.and_then(|key| step.world.units().get(key)).and_then(|u| u.unit.mStats);
-                    step.world
-                        .upgrade(crate::ids::StatsHandle::opt_u64(stats))
-                        .map_or(0., |stats| stats.fields.mMaxVelocity)
+                    step.world.upgrade(stats).map_or(0., |stats| stats.fields.mMaxVelocity)
                 }) as i32;
                 if linked {
                     actor = super::rec::complex_of(step.world, actor);
@@ -3188,7 +3184,7 @@ struct Layer {
     flies: bool,
     air: bool,
     domains: i64,
-    category: i64,
+    interplanetary: bool,
 }
 impl Layer {
     fn read(world: &crate::World, unit: Option<UnitHandle>, selected: Option<UnitClassHandle>) -> Self {
@@ -3200,15 +3196,14 @@ impl Layer {
             flies: super::cls_dispatch::flies_over(category as usize, domains as u8),
             air: read(ClassField::AirCategory) != 0,
             domains,
-            category,
+            interplanetary: read(ClassField::TravelsBetweenPlanets) != 0,
         }
     }
     fn overlaps(&self, peer: Self) -> bool {
         self.flies == peer.flies
             && self.air == peer.air
             && (self.domains ^ peer.domains) & 0xc == 0
-            && !(self.domains & MOVEMENT_SPACE != 0
-                && (self.category == CATEGORY_PLANET_SPACESHIP || peer.category == CATEGORY_PLANET_SPACESHIP))
+            && !(self.domains & MOVEMENT_SPACE != 0 && (self.interplanetary || peer.interplanetary))
     }
 }
 
@@ -3275,7 +3270,7 @@ pub mod game {
                 unit,
                 |u| {
                     let m = &u.physical_model.location.m;
-                    ([m[0][3], m[1][3], m[2][3]], crate::ids::StatsHandle::opt_u64(u.unit.mStats))
+                    ([m[0][3], m[1][3], m[2][3]], u.unit.mStats)
                 },
                 sim_world,
             )

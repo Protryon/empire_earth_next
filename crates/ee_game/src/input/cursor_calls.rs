@@ -18,11 +18,11 @@ pub(super) struct LiveCursor<'c, 'r, C: ?Sized> {
 
 impl<C: ?Sized> LiveCursor<'_, '_, C> {
     fn first_view<'w>(&self, world: &'w World) -> Option<UnitView<'w>> {
-        UnitView::from_world_handle(world, self.read.first_handle(world))
+        UnitView::from_world_handle(world, self.read.first_unit(world))
     }
 
     fn target<'w>(&self, world: &'w World) -> Option<UnitView<'w>> {
-        UnitView::from_world_handle(world, self.read.target_handle(world) as u64)
+        UnitView::from_world_handle(world, self.read.target_unit(world))
     }
 
     fn unit<'w>(&self, unit: u32, world: &'w World) -> Option<UnitView<'w>> {
@@ -187,6 +187,10 @@ impl<C: Cpp + ?Sized> CursorHost for LiveCursor<'_, '_, C> {
     }
     fn unit_type(&mut self, unit: u32, world: &World) -> i32 {
         unit_type(self.unit(unit, world))
+    }
+    fn unit_stores_missiles(&mut self, unit: u32, world: &World) -> bool {
+        let class = self.unit(unit, world).and_then(|u| u.class());
+        class.is_some_and(|c| c.unit_class().fields.has_role(ee_data::unit_roles::Role::StoresMissiles))
     }
     fn unit_is_air_base(&mut self, unit: u32, world: &World) -> bool {
         self.calls.cur_sel_air_base(self.read, unit, world)

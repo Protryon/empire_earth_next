@@ -8,7 +8,7 @@
 use crate::combat::captured::FormulaTrace;
 use crate::combat::decide::{can_convert as decide_can_convert, EeCombatCanConvertIn, EeCombatCanConvertOut};
 use crate::combat::EeCombatConversionIn;
-use crate::ids::{GoalId, PlayerHandle, UnitClassHandle, UnitHandle};
+use crate::ids::{GoalId, PlayerHandle, StatsHandle, UnitClassHandle, UnitHandle};
 use crate::units::cu_life::{PulseSample, PulseTint};
 use crate::units::rec::UnitRef;
 use crate::units::uc_body::*;
@@ -379,7 +379,7 @@ fn convert_target<H: ConversionHost + ?Sized>(
 struct ConversionArea {
     converted: Option<UnitHandle>,
     old_player: Option<PlayerHandle>,
-    stats: Option<u64>,
+    stats: Option<Option<StatsHandle>>,
     near: Vec<UnitHandle>,
 }
 
@@ -409,7 +409,7 @@ impl ConversionQuery<'_> {
             saved
         } else {
             let converted = rec::unit_in(world, area.converted);
-            let stats = crate::ids::StatsHandle::opt_u64(converted.and_then(|u| u.unit.mStats));
+            let stats = converted.and_then(|u| u.unit.mStats);
             area.stats = Some(stats);
             if player.as_ref().is_some_and(|p| p.player().fields.mAreaConversion) {
                 let radius = world.data.entry(EEWorldConstant::kWorldAreaConversionRadius as u32).mFloatValue;
@@ -478,7 +478,7 @@ fn claim_target(
 
 #[cfg(not(test))]
 struct ConversionSource {
-    stats: u64,
+    stats: Option<StatsHandle>,
     old_player: Option<PlayerHandle>,
 }
 

@@ -228,15 +228,19 @@ mod tests {
 
     #[test]
     fn a_header_reads_the_edits_made_since_it_was_taken() {
-        let mut rts = EeRtsWorldFields { mNumPlayers: 2, mMap: 51, ..Default::default() };
-        rts.mPlayers[1] = 41;
+        let mut rts =
+            EeRtsWorldFields { mNumPlayers: 2, mMap: crate::ids::MapHandle::from_raw(51), ..Default::default() };
+        rts.mPlayers[1] = crate::ids::PlayerHandle::from_raw(41);
         let fields = EeWorldFields { mScenarioManager: 61, ..Default::default() };
         let mut world = World::new();
         assert!(world.published().is_none());
         world.publish(PublishedWorld::standalone(rts, fields, Default::default(), Default::default()));
         let header = world.published().unwrap();
         let before = *header.of(&world).rts().get();
-        assert_eq!((before.mPlayers[1], before.mMap), (41, 51));
+        assert_eq!(
+            (before.mPlayers[1], before.mMap),
+            (crate::ids::PlayerHandle::from_raw(41), crate::ids::MapHandle::from_raw(51))
+        );
         assert_eq!(header.of(&world).fields().get().mScenarioManager, 61);
         world.rts_record.mNumPlayers = 3;
         world.world_record.mInCinematic = true;
@@ -303,19 +307,19 @@ mod tests {
         assert_ne!(first, active);
         let mut player = Box::new(Player::new());
         let player_id = world.name_player(&mut player);
-        let mut rts = EeRtsWorldFields { mMap: first.raw(), mNumPlayers: 2, ..Default::default() };
-        rts.mPlayers[1] = player_id.raw();
+        let mut rts = EeRtsWorldFields { mMap: Some(first), mNumPlayers: 2, ..Default::default() };
+        rts.mPlayers[1] = Some(player_id);
         let fields = EeWorldFields { mCurrentPlayer: 1, ..Default::default() };
         world.publish(PublishedWorld::standalone(rts, fields, Default::default(), Default::default()));
         world.set_player(crate::ids::PlayerId::new(1).unwrap(), player);
         let token = WorldRead::borrowed(&world);
         let live = token.arena_view().unwrap();
         assert_eq!(live.current_player().unwrap().key(), player_id);
-        assert_eq!(live.map().unwrap().as_map().key(), Some(first));
+        assert_eq!(live.map().unwrap().key(), Some(first));
         let header = WorldView::header_of(&world).unwrap();
         assert_eq!(header.current_player_handle(), Some(player_id.raw_u64()));
         assert_eq!(header.map_handle(), Some(first));
-        assert_eq!(header.in_arena(&world).map().unwrap().as_map().key(), Some(first));
+        assert_eq!(header.in_arena(&world).map().unwrap().key(), Some(first));
         let other = World::new();
         assert!(header.in_arena(&other).current_player().is_none());
         assert!(header.in_arena(&other).map().is_none());

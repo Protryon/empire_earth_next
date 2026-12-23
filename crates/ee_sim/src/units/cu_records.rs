@@ -79,8 +79,6 @@ pub(super) fn production_entry(technology: i64, flag: i64) -> EeUnitsProductionE
     EeUnitsProductionEntry { mTechnology: technology as i32, mFlag: i32::from(flag != 0) }
 }
 
-const CU_VIEW_CATEGORY_AIRPLANE: u32 = 3;
-const CU_VIEW_CATEGORY_PLANET_SPACESHIP: u32 = 34;
 const CU_VIEW_CATEGORY_SUBMERGED_NAVAL: u32 = 10;
 const CU_VIEW_CATEGORY_SEA_ANIMAL: u32 = 27;
 
@@ -92,6 +90,8 @@ pub enum ClassField {
     UnsignedType,
     Category,
     Circles,
+    UnloadsAnywhere,
+    TravelsBetweenPlanets,
     AirTrafficType,
     HasDeathSpawn,
     HasRemains,
@@ -120,8 +120,10 @@ impl ClassField {
             Self::UnitType => i64::from(cls.fields.mUnitType as i32),
             Self::UnsignedType => i64::from(cls.fields.mUnitType),
             Self::Category => i64::from(cls.fields.mCategory),
-            Self::Circles => {
-                i64::from(matches!(cls.fields.mCategory, CU_VIEW_CATEGORY_AIRPLANE | CU_VIEW_CATEGORY_PLANET_SPACESHIP))
+            Self::Circles => i64::from(cls.fields.has_role(ee_data::unit_roles::Role::Airplane)),
+            Self::UnloadsAnywhere => i64::from(cls.fields.has_role(ee_data::unit_roles::Role::UnloadsAnywhere)),
+            Self::TravelsBetweenPlanets => {
+                i64::from(cls.fields.has_role(ee_data::unit_roles::Role::TravelsBetweenPlanets))
             }
             Self::AirTrafficType => i64::from(cls.fields.mAirTrafficType),
             Self::HasDeathSpawn => i64::from(cls.links.mDeathSpawnClass.is_some()),
@@ -479,7 +481,7 @@ impl RecordQuery for FloatField {
     fn resolve(self, world: &World, unit: Option<UnitHandle>) -> f32 {
         let Some(u) = rec::unit_in(world, unit) else { return 0.0 };
         let class = || world.class(u.unit.mUnitClass?);
-        let stats = || world.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats)).map(|s| &s.fields);
+        let stats = || world.upgrade(u.unit.mStats).map(|s| &s.fields);
         match self {
             Self::Scale => stats().map_or(0.0, |s| s.mScale),
             Self::InnerSphere => class().map_or(0.0, |c| c.fields.mInnerCollisionSphere),
@@ -641,7 +643,7 @@ impl Query {
         };
         let cx = &x.complex;
         let complex = || x.unit.mComplexUnit.and_then(|id| units.get(id));
-        let stats = || world.upgrade(crate::ids::StatsHandle::opt_u64(x.unit.mStats)).map(|s| &s.fields);
+        let stats = || world.upgrade(x.unit.mStats).map(|s| &s.fields);
         let owner = || x.rts.mPlayer.and_then(|id| world.player(id));
         let other_owner = |handle| world.player(rec::unit_in(world, handle)?.rts.mPlayer?);
         let explicit = |handle: Option<PlayerHandle>| world.player(world.player_id_of_addr(handle?.raw())?);
@@ -1119,7 +1121,7 @@ impl Change {
             }
             Self::Stop => {
                 let stats = world.units().get(id).and_then(|x| x.unit.mStats);
-                let bc = world.upgrade(crate::ids::StatsHandle::opt_u64(stats)).map_or(0.0, |s| s.fields.mBC);
+                let bc = world.upgrade(stats).map_or(0.0, |s| s.fields.mBC);
                 if let Some(x) = world.units_mut().get_mut(id) {
                     crate::units::cu_inline::set_velocity(&mut x.complex, bc, 0.0);
                 }

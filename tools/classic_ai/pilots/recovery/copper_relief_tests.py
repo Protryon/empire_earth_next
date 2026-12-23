@@ -7,6 +7,7 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import copper_relief as relief
+import copper_four as four
 
 PREFIX = "EE-AI 91 p2 next next."
 STOCK = " | f=1911 w=0 s=65 g=725 i=130"
@@ -16,6 +17,24 @@ RECEIPT = (PREFIX + "print classic_lua relief.train class=inf02_spearman tech=20
 
 
 class Relief(unittest.TestCase):
+    def test_cap_reuses_the_first_four_payments(self):
+        receipts = []
+        relief.payments([BUY, RECEIPT], 2, receipts=receipts)
+        self.assertEqual(receipts[0][0], 91)
+        self.assertEqual(receipts[0][1][0], "inf02_spearman")
+        self.assertEqual(receipts[0][2], ("1911", "0", "65", "725", "130"))
+        original = [(k, *receipts[0][1:]) for k in range(91, 96)]
+        self.assertIsNone(four.change_time(receipts, receipts, True))
+        self.assertEqual(four.change_time(original, original[:4], True), 95)
+        self.assertEqual(four.change_time([], original[:4], False), 91)
+        for bad in (original[1:], original[:3], original):
+            with self.assertRaises(ValueError):
+                four.change_time(original, bad, True)
+        with self.assertRaises(ValueError):
+            four.change_time([], original, False)
+        with self.assertRaises(ValueError):
+            four.change_time(original, original[:4], False)
+
     def test_exact_payment_and_first_receipt(self):
         orders = [BUY, BUY.replace("p2", "p1"), RECEIPT, BUY.replace("91 p2", "92 p2"),
                   RECEIPT.replace("91 p2", "92 p2").replace("army=3", "army=1")]

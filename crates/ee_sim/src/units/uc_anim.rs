@@ -191,7 +191,7 @@ pub struct UnitGraphic<'w> {
 
 impl<'w> UnitGraphic<'w> {
     pub fn read(world: &'w crate::World, unit: &'w crate::world::Unit) -> Self {
-        let stats = unit.unit.mStats.and_then(|id| world.upgrade(id.raw_u64()));
+        let stats = unit.unit.mStats.and_then(|id| world.upgrade(id));
         Self { world, unit, stats }
     }
 
@@ -392,7 +392,7 @@ impl super::step::UnitStep<'_> {
         if !input.aim && !input.alive {
             return None;
         }
-        if let Some(stats) = unit.unit.mStats.and_then(|id| self.world.upgrade(id.raw_u64())) {
+        if let Some(stats) = unit.unit.mStats.and_then(|id| self.world.upgrade(id)) {
             input.scale = stats.fields.mScale;
             input.turn_rate = stats.fields.mTurretMaxAngularVelocity;
         }
@@ -701,7 +701,7 @@ impl super::step::UnitStep<'_> {
         tick_ms: Option<i32>,
     ) -> Option<crate::combat::EeCombatRegenerateIn> {
         let unit = self.key.and_then(|key| self.world.units().get(key));
-        let stats = unit.and_then(|u| self.world.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats)));
+        let stats = unit.and_then(|u| self.world.upgrade(u.unit.mStats));
         if garrison
             && (stats.is_none_or(|s| s.fields.mHealingPoints == 0) || unit.is_none_or(|u| u.complex.mCargo.is_empty()))
         {

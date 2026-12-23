@@ -116,13 +116,13 @@ fn form_node_class(rec: &FormCallHead, sim_world: &ee_sim::World) -> Option<usiz
 }
 
 pub(crate) fn mg_unit_complex(unit: UnitHandle, sim_world: &ee_sim::World) -> Option<UnitHandle> {
-    read_unit_in(UnitKey::of(unit), |world, unit| world.units().key_of(unit.unit.mComplexUnit?), sim_world)
+    records::complex_unit(unit, sim_world)
 }
 pub(crate) fn mg_unit_alive(unit: UnitHandle, sim_world: &ee_sim::World) -> bool {
     records::try_with_unit_in(unit, |u| u.unit.mHitPoints != 0, sim_world).unwrap_or(false)
 }
 pub(crate) fn sh_unit_has_complex(unit: impl UnitHandleKey, sim_world: &ee_sim::World) -> bool {
-    records::complex_of_in(unit, sim_world) != 0
+    records::complex_unit(unit, sim_world).is_some()
 }
 pub(crate) fn mg_unit_id(unit: UnitHandle, sim_world: &ee_sim::World) -> u32 {
     records::try_with_unit_in(unit, |u| u.rts.mUnitID, sim_world).unwrap_or(0)
@@ -136,7 +136,7 @@ pub(crate) fn mg_class_command(unit: UnitHandle, index: u32, sim_world: &ee_sim:
         .flatten()
         .map_or(0, |command| command as u32)
 }
-pub(crate) fn sh_unit_name_id(unit: usize, sim_world: &ee_sim::World) -> i64 {
+pub(crate) fn sh_unit_name_id(unit: impl UnitHandleKey, sim_world: &ee_sim::World) -> i64 {
     records::try_with_unit_class_in(unit, |c| c.fields.mNameStringID as i64, sim_world).unwrap_or(0)
 }
 pub(crate) fn mf_picked_is_wall(rec: &FormCallHead, sim_world: &ee_sim::World) -> bool {
@@ -351,13 +351,9 @@ pub(crate) fn cur_flags(ctx: &CursorRead, sim_world: &ee_sim::World) -> i32 {
 }
 /// `CR(ctx)->mTarget->mComplexUnit->mIsDisabled`.
 pub(crate) fn cur_t_disabled(ctx: &CursorRead, sim_world: &ee_sim::World) -> bool {
-    let target = ctx.target_handle(sim_world);
-    read_unit_in(
-        UnitKey::Handle(target),
-        |w, u| Some(w.units().get(u.unit.mComplexUnit?)?.complex.mIsDisabled),
-        sim_world,
-    )
-    .unwrap_or(false)
+    let target = ctx.target_unit(sim_world);
+    read_unit_in(UnitKey::of(target), |w, u| Some(w.units().get(u.unit.mComplexUnit?)?.complex.mIsDisabled), sim_world)
+        .unwrap_or(false)
 }
 
 pub(crate) fn ghost_can_place(rec: &FormCallHead, ghost: u32, sim_world: &ee_sim::World) -> bool {
@@ -384,13 +380,13 @@ pub(crate) fn ghost_tile_y(rec: &FormCallHead, ghost: u32, sim_world: &ee_sim::W
         })
         .map_or(0, |g| i64::from(g.fields.mTileY))
 }
-pub(crate) fn ghost_type(rec: &FormCallHead, ghost: u32, sim_world: &ee_sim::World) -> u32 {
+pub(crate) fn ghost_is_farm(rec: &FormCallHead, ghost: u32, sim_world: &ee_sim::World) -> bool {
     rec.owner
         .and_then(|_owner| {
             let world = &*sim_world;
             GhostKey::Index(ghost as usize).snapshot_in(world)
         })
-        .map_or(0, |g| g.class.kind as u32)
+        .is_some_and(|g| g.class.has_role(ee_data::unit_roles::Role::Farm))
 }
 
 // ---- gWorld's flags and counts, a unit's player and tile node, the form's mouse mode (the world's members the
@@ -449,11 +445,11 @@ pub(crate) fn map_dimensions(sim_world: &ee_sim::World) -> crate::hud::mini_map:
 
 /// The unit's `mPlayer`.
 pub(crate) fn mg_unit_player(unit: UnitHandle, sim_world: &ee_sim::World) -> Option<PlayerHandle> {
-    PlayerHandle::from_raw(records::unit_player_in(unit, sim_world))
+    records::owner_of(unit, sim_world)
 }
 /// `CR(ctx)->mTarget->mTileNode != NULL`.
 pub(crate) fn cur_t_on_tile(ctx: &CursorRead, sim_world: &ee_sim::World) -> bool {
-    let target = ctx.target_handle(sim_world);
+    let target = ctx.target_unit(sim_world);
     records::try_with_unit_in(target, |u| u.rts.mTileNode.is_some(), sim_world).unwrap_or(false)
 }
 
@@ -713,7 +709,7 @@ pub(crate) fn sc_mg_clear_ghosts(form: Option<FormKey>, sim_world: &mut ee_sim::
 
 /// `ee_units_uu_targetable(0, CR(ctx)->mTarget->mUnitClass, 0)` (false without a target).
 pub(crate) fn cur_t_targetable(ctx: &CursorRead, sim_world: &ee_sim::World) -> bool {
-    let target = ctx.target_handle(sim_world);
+    let target = ctx.target_unit(sim_world);
     ctx.owner
         .and_then(|_owner| {
             records::try_with_unit_class_in(target, ee_sim::units::uu_reads::targetable_class, sim_world)

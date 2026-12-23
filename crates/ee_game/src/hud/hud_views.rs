@@ -93,12 +93,10 @@ impl<'t> HudWorld<'t> {
         self.fields.mCurrentPlayer as i64
     }
     fn player(&self, index: usize) -> Option<PlayerView<'t>> {
-        let p = *self.rts.mPlayers.get(index)?;
-        PlayerView::from_world_handle(self.world, p as u64)
+        PlayerView::from_world_handle(self.world, *self.rts.mPlayers.get(index)?)
     }
     fn player_handle(&self, index: usize) -> Option<u64> {
-        let handle = *self.rts.mPlayers.get(index)? as u64;
-        (handle != 0).then_some(handle)
+        self.rts.mPlayers.get(index)?.map(ee_sim::ids::PlayerHandle::raw_u64)
     }
     fn current_player_handle(&self) -> Option<u64> {
         self.player_handle(self.current_player_index().try_into().ok()?)
@@ -545,7 +543,8 @@ pub(crate) fn hot_key_units(
                     r.selected = selected.contains(&c.key());
                     // the aircraft's fields (of the complex unit)
                     let cc = c.class();
-                    r.c_category = cc.map_or(0, |k| k.category() as u32);
+                    r.c_airplane =
+                        cc.is_some_and(|k| k.unit_class().fields.has_role(ee_data::unit_roles::Role::Airplane));
                     r.c_hit_points = c.hit_points() as i32;
                     r.c_commandable = c.commandable();
                     r.c_on_tile = c.tile_xy().0 != -10000;
@@ -660,7 +659,7 @@ pub(crate) fn world_state(sim_world: &ee_sim::World) -> WorldState {
     let current = usize::try_from(fields.mCurrentPlayer).ok();
     WorldState {
         current_player: fields.mCurrentPlayer,
-        has_player: current.and_then(|i| rts.mPlayers.get(i)).is_some_and(|p| *p != 0),
+        has_player: current.and_then(|i| rts.mPlayers.get(i)).is_some_and(Option::is_some),
         players: rts.mNumPlayers,
         ghosts: ee_sim::app::ghosts::count_in(sim_world) as u32,
         game_speed: rts.mGameSpeed,

@@ -127,7 +127,7 @@ impl HotKeyHost for World {
                     r.max_velocity = f32::from_bits(u.velocity);
                 }
                 r.selected = c.selected;
-                r.c_category = c.category;
+                r.c_airplane = matches!(c.category, 3 | 0x22);
                 r.c_hit_points = c.hp;
                 r.c_commandable = c.commandable;
                 r.c_on_tile = c.tile_x != -10000;

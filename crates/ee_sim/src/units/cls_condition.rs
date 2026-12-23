@@ -111,7 +111,7 @@ impl MapCheck {
 /// Trigger facts copied without retaining the unit's owned lists or class.
 #[derive(Clone, Copy)]
 pub struct CondUnit {
-    unit_type: u32,
+    sinks: bool,
     built: bool,
     open: f32,
     locked: bool,
@@ -131,7 +131,7 @@ impl CondUnit {
         class: Option<&EeUnitsUnitClassFields>,
     ) -> Self {
         Self {
-            unit_type: class.map_or(0, |c| c.mUnitType),
+            sinks: class.is_none_or(|c| c.has_role(ee_data::unit_roles::Role::SinksOnDeath)),
             built: cx.mIsBuilt,
             open: cx.mOpenFraction,
             locked: cx.mIsLocked,
@@ -385,19 +385,15 @@ impl TriggerState {
                     .is_none_or(|m| !m.rts.mIsValid || m.unit.mResourceAmount <= 0);
             }
             Focus::Contact => {
-                let base =
-                    u.unit.mStats.and_then(|id| world.upgrade(id.raw_u64())).map_or(0., |s| s.fields.mLineOfSight);
+                let base = u.unit.mStats.and_then(|id| world.upgrade(id)).map_or(0., |s| s.fields.mLineOfSight);
                 state.line_of_sight = base + cx.mSight;
                 let p = cx.mInitialContactLocation;
                 state.initial_contact = [p.x, p.y, p.z];
             }
             Focus::Attack => {
                 state.attack = cx.mGoalState.and_then(|id| attack_goal(world, u.key(), id));
-                state.crusader = u
-                    .unit
-                    .mUnitClass
-                    .and_then(|id| world.class(id))
-                    .is_some_and(|class| matches!(class.fields.mUnitType, 0x2e6..=0x2e9));
+                state.crusader =
+                    u.unit.mUnitClass.and_then(|id| world.class(id)).is_some_and(|class| class.fields.is_crusader());
             }
             Focus::Response(target) => {
                 let target = target.unwrap_or(state.last_attacker);
@@ -604,7 +600,7 @@ impl TriggerRecords for Records<'_> {
         let class = source.class_in(world);
         let armed = source
             .complex_unit_in(world)
-            .and_then(|u| world.upgrade(crate::ids::StatsHandle::opt_u64(u.unit_fields().mStats)))
+            .and_then(|u| world.upgrade(u.unit_fields().mStats))
             .is_some_and(|stats| stats.fields.mAttack != 0.);
         Combatant {
             class: class.as_ref().map(|c| c.handle()),
@@ -831,8 +827,7 @@ const GOAL_CAST_CALAMITY: u32 = 11;
 const FAMILY_BUILDING: u32 = 3;
 const TERRAIN_SPACE: i32 = 12;
 const UNIT_TYPE_CAPITOL: u32 = ee_data::known::unit::B_CAPITOL as u32;
-const UNIT_TYPE_SPACE_TURRET: u32 = ee_data::known::unit::B_SPACE_TURRET as u32;
-const UNIT_TYPE_ORBITAL_SPACE_STATION: u32 = ee_data::known::unit::W_ORBITAL_SPACE_STATION as u32;
+#[cfg(test)]
 const UNIT_TYPE_SPACE_DOCK: u32 = ee_data::known::unit::B_SPACE_DOCK as u32;
 /// the "no heading" marker of `mInitialContactHeading` (EEUnitAI.cpp `kUnitAINoHeading`)
 const NO_HEADING: f32 = -10000.0;
@@ -1288,12 +1283,7 @@ fn priest(r: &mut impl TriggerRecords, x: &Condition) -> Check {
 fn building(r: &mut impl TriggerRecords, x: &Condition) -> Check {
     let u = x.unit;
     let flag = match x.event {
-        TRIGGER_DYING_ANIMATION_FINISHED => {
-            matches!(
-                r.unit_snap(u).unit_type,
-                UNIT_TYPE_SPACE_TURRET | UNIT_TYPE_ORBITAL_SPACE_STATION | UNIT_TYPE_SPACE_DOCK
-            ) || r.altitude(u) < BUILDING_SUNK
-        }
+        TRIGGER_DYING_ANIMATION_FINISHED => !r.unit_snap(u).sinks || r.altitude(u) < BUILDING_SUNK,
         TRIGGER_ENEMY_UNIT_SPOTTED => {
             if r.unit_snap(u).built {
                 return Check::Base;

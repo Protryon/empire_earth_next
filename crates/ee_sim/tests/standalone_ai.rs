@@ -46,16 +46,29 @@ fn session_with_micro(
     micro: Option<&str>,
     test_spawn: bool,
 ) -> (Rc<WorldStore>, PlayerHandle) {
-    let module = micro.map(|body| {
+    session_with_module(header, micro_module(micro), test_spawn)
+}
+
+fn micro_module(micro: Option<&str>) -> Option<Vec<u8>> {
+    micro.map(|body| {
         format!("return {{step=function() return {{}} end, micro=function(info,memory) {body} end}}").into_bytes()
-    });
-    session_with_module(header, module, test_spawn)
+    })
 }
 
 fn session_with_module(
     header: Option<&mut Header>,
     module: Option<Vec<u8>>,
     test_spawn: bool,
+) -> (Rc<WorldStore>, PlayerHandle) {
+    session_offline(header, module, test_spawn, &[])
+}
+
+/// `offline`: the AIs that mods brought.
+fn session_offline(
+    header: Option<&mut Header>,
+    module: Option<Vec<u8>>,
+    test_spawn: bool,
+    offline: &[&[u8]],
 ) -> (Rc<WorldStore>, PlayerHandle) {
     let mut world = World::new();
     // Two worlds number their players alike. A test that restores into a session without a header leaves out the first
@@ -270,6 +283,7 @@ fn session_with_module(
             .to_vec()
         }),
     );
+    offline.iter().for_each(|ai| modules.keep_offline(ai.to_vec()));
     world.ai_session().configure_modules(modules);
     let mut seat = Box::new(Player::new_computer());
     let player = world.name_player(&mut seat);
@@ -280,7 +294,7 @@ fn session_with_module(
     if let Some(header) = header {
         seat.objects.mComputerPlayer = ComputerPlayerHandle::from_raw(player.raw());
         header.rts.mNumPlayers = 2;
-        header.rts.mPlayers[1] = world.name_player(&mut seat).raw();
+        header.rts.mPlayers[1] = Some(world.name_player(&mut seat));
         let publication = PublishedWorld::standalone(header.rts, header.fields, header.options, header.lobby);
         GameSession::publish(&mut world, publication);
     }
@@ -339,13 +353,13 @@ fn turn_with_log(store: &WorldStore, start: u32, log_open: bool) -> (TickComplet
     (end, ai.unwrap())
 }
 
+fn requests(store: &WorldStore) -> Vec<LlmRequestId> {
+    let outputs = store.update(World::take_outputs).unwrap_or_default().into_iter();
+    outputs.filter_map(|output| if let Output::Llm(request) = output { Some(request.id) } else { None }).collect()
+}
+
 fn request(store: &WorldStore) -> LlmRequestId {
-    store
-        .update(World::take_outputs)
-        .unwrap()
-        .into_iter()
-        .find_map(|output| if let Output::Llm(request) = output { Some(request.id) } else { None })
-        .expect("Lua submitted a request without a network worker")
+    *requests(store).first().expect("Lua submitted a request without a network worker")
 }
 
 fn record(tick: u64, id: LlmRequestId, answer: &[u8]) -> Vec<u8> {
@@ -398,6 +412,31 @@ fn installed_script_observes_dispatch_time_on_load_and_each_micro_call() {
         }
     }
     retire(&store, player);
+}
+
+/// A mod's computer player asks no language model: the script would name the address and the text.
+#[test]
+fn a_mods_computer_player_reaches_no_network() {
+    let script = r#"
+        memory.config = ai.llm({enabled = true, url = "http://127.0.0.1:1"})
+        memory.asked = ai.llm("a question") ~= nil
+    "#;
+    let catalog = [Entry { id: b"probe".to_vec(), script: b"probe".to_vec(), ..Default::default() }];
+    for of_mod in [false, true] {
+        let offline: &[&[u8]] = if of_mod { &[b"other", b"probe"] } else { &[b"other"] };
+        let (store, player) = session_offline(None, micro_module(Some(script)), false, offline);
+        let (end, ai) = turn(&store, 1000);
+        ai.replay(&store, &catalog, &Default::default(), &mut ReplyReplay::default()).unwrap();
+        store.update(|sim_world| end.finish(1001, sim_world));
+        let state = next_save::decode(&script_save(&store, player).strategy, 0).unwrap();
+        let mut at = 13;
+        let Value::Map(values) = lua_value::decode(&state.memory, &mut at).unwrap() else { panic!("no memory") };
+        for key in ["config", "asked"] {
+            assert!(values.contains(&(OwnedKey::Str(key.into()), Value::Bool(!of_mod))), "{values:?}");
+        }
+        assert_eq!(requests(&store).is_empty(), of_mod);
+        retire(&store, player);
+    }
 }
 
 #[test]
@@ -615,7 +654,7 @@ fn lua_chooses_a_human_tribute_recipient_from_the_active_roster() {
                 }
                 if published {
                     header.rts.mNumPlayers = 4;
-                    header.rts.mPlayers[id.index()] = world.name_player(&mut p).raw();
+                    header.rts.mPlayers[id.index()] = Some(world.name_player(&mut p));
                     world.rts_record = header.rts;
                 }
                 world.set_player(*id, p);
@@ -679,7 +718,7 @@ fn check_diplomacy(published: bool, ready: bool, wonder_with_rules: Option<bool>
         if published {
             p.objects.mComputerPlayer = ComputerPlayerHandle::from_raw(handle.raw());
             header.rts.mNumPlayers = 4;
-            header.rts.mPlayers[3] = world.name_player(&mut p).raw();
+            header.rts.mPlayers[3] = Some(world.name_player(&mut p));
             world.rts_record = header.rts;
         }
         world.set_player(receiver, p);
@@ -3691,7 +3730,7 @@ fn wonder_query_uses_current_victory_settings_and_hides_unexplored_tiles() {
             owner.objects.mTechnologies = Some(tree);
             if published {
                 header.rts.mNumPlayers = 5;
-                header.rts.mPlayers[4] = world.name_player(&mut owner).raw();
+                header.rts.mPlayers[4] = Some(world.name_player(&mut owner));
                 world.rts_record = header.rts;
             }
             world.set_player(slot, owner);

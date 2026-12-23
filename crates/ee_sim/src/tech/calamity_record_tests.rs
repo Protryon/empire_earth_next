@@ -430,7 +430,7 @@ fn cast_holds_the_caster_first_and_samples_the_live_target_afterwards() {
         key
     });
     header.rts.mNumPlayers = 2;
-    header.rts.mPlayers[1] = w.name_player(&mut player).raw();
+    header.rts.mPlayers[1] = Some(w.name_player(&mut player));
     w.set_player(seat, player);
     GameSession::publish(&mut w, WorldView::fixture(&header).fixture_records());
     let db = w.shared.environment.calamities.clone();
@@ -1942,7 +1942,7 @@ fn a_loaded_cast_keeps_its_dead_caster_from_the_saves_ghosts() {
     player.objects.upgrades[3] = world.register_upgrade(UnitClassUpgrade::new(Some(ClassId::new(3)))).raw_u64();
     let mut header = FakeWorld::default();
     header.rts.mNumPlayers = 2;
-    header.rts.mPlayers[1] = world.name_player(&mut player).raw();
+    header.rts.mPlayers[1] = Some(world.name_player(&mut player));
     world.set_player(seat, player);
     header.publish_in(&mut world);
     let class = ClassSnapshot {

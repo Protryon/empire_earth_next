@@ -360,7 +360,7 @@ pub fn update_land_continents(world: &mut crate::World) {
     let mut member = world.units().chain_first;
     while let Some(u) = member.and_then(|id| world.units().get(id)) {
         let units = world.units();
-        member = super::us_fill::tile_link(units, u).and_then(|link| units.id_of_handle(link.next as u64));
+        member = super::us_fill::tile_link(units, u).and_then(|link| units.id_of_handle(link.next));
         let Some(complex) = u.unit.mComplexUnit else { continue };
         let Some(class) = units.get(complex).and_then(|cx| cx.unit.mUnitClass).and_then(|id| world.class(id)) else {
             continue;
@@ -476,6 +476,7 @@ mod tests {
 
     #[test]
     fn planet_scan_skips_ineligible_members_and_follows_the_tile_list() {
+        use crate::ids::UnitHandle;
         use crate::ids::{ClassId, TileNodeHandle};
         use crate::world::{unit::RtsUnitLink, Unit, UnitClass};
         let mut world = crate::World::new();
@@ -487,7 +488,7 @@ mod tests {
             let (id, handle) = world.units_mut().insert(Box::new(Unit::new(true)), true);
             let u = world.units_mut().get_mut(id).unwrap();
             u.rts.mTileNode = TileNodeHandle::from_u64(id.to_raw());
-            u.tile_node = Some(RtsUnitLink { prev: 0, next: 0 });
+            u.tile_node = Some(RtsUnitLink::default());
             u.unit.mComplexUnit = Some(id);
             u.unit.mUnitClass = air.then_some(class);
             (id, handle)
@@ -500,8 +501,8 @@ mod tests {
         update_land_continents(&mut world);
         assert_eq!(world.units().get(first).unwrap().complex.mPlanetID, 4);
         world.units_mut().chain_first = Some(walk);
-        world.units_mut().get_mut(walk).unwrap().tile_node.as_mut().unwrap().next = a as usize;
-        world.units_mut().get_mut(first).unwrap().tile_node.as_mut().unwrap().next = b as usize;
+        world.units_mut().get_mut(walk).unwrap().tile_node.as_mut().unwrap().next = UnitHandle::from_u64(a);
+        world.units_mut().get_mut(first).unwrap().tile_node.as_mut().unwrap().next = UnitHandle::from_u64(b);
         update_land_continents(&mut world);
         assert_eq!(world.units().get(walk).unwrap().complex.mPlanetID, 8);
         assert_eq!(world.units().get(first).unwrap().complex.mPlanetID, 1);

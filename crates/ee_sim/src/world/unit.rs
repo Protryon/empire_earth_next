@@ -267,11 +267,29 @@ pub struct PendingComplexUnitRefs {
     pub citizen_build_queue: Vec<u32>,
 }
 
-/// Tile-chain link (`RTSUnitLink`: `mNext` and `mPrev` unit/head handles) owned by [`Unit`].
+/// What stands before a unit in the world's chain of placed units.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Before {
+    /// Nothing: the unit is the chain's first.
+    Head,
+    Unit(UnitHandle),
+}
+
+impl Before {
+    pub fn unit(self) -> Option<UnitHandle> {
+        match self {
+            Self::Head => None,
+            Self::Unit(unit) => Some(unit),
+        }
+    }
+}
+
+/// A unit's place in the chain (`RTSUnitLink`), owned by [`Unit`].
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct RtsUnitLink {
-    pub next: usize,
-    pub prev: usize,
+    pub next: Option<UnitHandle>,
+    /// `None` for a unit that is not in the chain.
+    pub prev: Option<Before>,
 }
 
 /// The level rotation that faces a direction. It follows from the direction alone, so nothing has to clear it.
@@ -1370,8 +1388,9 @@ mod tests {
         let mut units = Units::new();
         let (id, _) = units.insert(Box::new(Unit::new(false)), false);
         assert_eq!(units.get(id).unwrap().tile_node, None);
-        units.get_mut(id).unwrap().tile_node = Some(RtsUnitLink { next: 0x100, prev: 0x200 });
-        assert_eq!(units.get(id).unwrap().tile_node, Some(RtsUnitLink { next: 0x100, prev: 0x200 }));
+        let link = RtsUnitLink { next: UnitHandle::from_raw(0x100), prev: Some(Before::Head) };
+        units.get_mut(id).unwrap().tile_node = Some(link);
+        assert_eq!(units.get(id).unwrap().tile_node, Some(link));
         units.get_mut(id).unwrap().tile_node = None;
         assert_eq!(units.get(id).unwrap().tile_node, None);
     }

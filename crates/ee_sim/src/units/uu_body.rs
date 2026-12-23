@@ -6,6 +6,7 @@ use crate::ids::{GoalId, PlayerHandle, UnitClassHandle, UnitHandle};
 use crate::units::uu_note::{Note, OpenNote};
 use crate::world::outputs::Acquired;
 use crate::world::unit_class_fields::{GraphicEffectHandle, GraphicObjectHandle};
+use ee_data::unit_roles::{Role, Roles};
 
 // ---- the original's constants
 const UNIT_TYPE_SETTLEMENT: i64 = ee_data::known::unit::B_SETTLEMENT as i64;
@@ -35,6 +36,7 @@ const UNIT_TYPE_SPACE_FALLOW_FARM: i64 = ee_data::known::unit::SPACE_FALLOW_FARM
 const UNIT_TYPE_AIRPORT: i64 = ee_data::known::unit::B_AIRPORT as i64;
 const UNIT_TYPE_FOUNDATION6X6: i64 = ee_data::known::unit::FOUNDATION_6X6 as i64;
 const UNIT_TYPE_FOUNDATION_AIRPORT: i64 = ee_data::known::unit::FOUNDATION_AIRPORT as i64;
+#[cfg(test)]
 const UNIT_TYPE_FARM: i64 = ee_data::known::unit::B_FARM as i64;
 const UNIT_TYPE_GRANARY: i64 = ee_data::known::unit::B_GRANARY as i64;
 const UNIT_TYPE_GRANARY_IMPROVED: i64 = ee_data::known::unit::B_GRANARY_IMPROVED as i64;
@@ -43,8 +45,6 @@ const CIV_POWER_CRUSADERS: i64 = 0x29;
 const CIV_POWER_EMISSARIES: i64 = 0x2b;
 const CIV_POWER_ADAPTATION: i64 = 0x39;
 const CATEGORY_GATE: i64 = 0x19;
-const CATEGORY_AIRPLANE: i64 = 3;
-const CATEGORY_PLANET_SPACESHIP: i64 = 0x22;
 const CATEGORY_BUILDING: i64 = 2;
 const CATEGORY_BUILDING19: i64 = 0x13;
 const CATEGORY_MINING_BUILDING: i64 = 0x18;
@@ -315,7 +315,7 @@ pub struct TargetProfile {
 
 impl TargetProfile {
     fn read(w: &crate::World, u: &crate::world::Unit, class: Option<&crate::world::UnitClass>) -> Self {
-        let stats = w.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats));
+        let stats = w.upgrade(u.unit.mStats);
         let player = crate::units::rec::player_handle_in(w, u.rts.mPlayer);
         Self {
             tile: [u.rts.mTileX, u.rts.mTileY],
@@ -382,9 +382,14 @@ pub struct ClassSummary {
     pub(super) wall: bool,
     tower: bool,
     damage_effect: GraphicEffectHandle,
+    set_roles: Option<Roles>,
 }
 
 impl ClassSummary {
+    pub(super) fn has_role(&self, role: Role) -> bool {
+        role.is_of(self.set_roles, self.kind as i32, self.category as u32)
+    }
+
     pub(super) fn read(class: &crate::world::UnitClass) -> Self {
         let f = &class.fields;
         Self {
@@ -396,6 +401,7 @@ impl ClassSummary {
             wall: f.mIsWall,
             tower: f.mIsTower,
             damage_effect: class.links.mDamageEffect,
+            set_roles: f.mSetRoles,
         }
     }
 
@@ -528,9 +534,7 @@ impl Health {
         let Some(unit) = w.units().get_by_handle(handle) else { return Self::default() };
         Self {
             current: unit.unit.mHitPoints,
-            maximum: w
-                .upgrade(crate::ids::StatsHandle::opt_u64(unit.unit.mStats))
-                .map_or(0, |stats| stats.fields.mMaxHitPoints),
+            maximum: w.upgrade(unit.unit.mStats).map_or(0, |stats| stats.fields.mMaxHitPoints),
             built: unit
                 .unit
                 .mComplexUnit
@@ -947,12 +951,7 @@ pub fn convert_unit<H: ConstructionHost + ?Sized>(
             }
             Some(class.handle)
         } else {
-            let category = class.category;
-            let action = if category == CATEGORY_AIRPLANE || category == CATEGORY_PLANET_SPACESHIP {
-                ACTION_CIRCLE
-            } else {
-                ACTION_IDLE
-            };
+            let action = if class.has_role(Role::Airplane) { ACTION_CIRCLE } else { ACTION_IDLE };
             h.start_action(new, action, sim_world);
             None
         };
@@ -1308,7 +1307,7 @@ pub fn space_energy_wall<H: UbHost + ?Sized>(
 enum FoundationEvent<R> {
     Refresh(R),
     AddUnseen,
-    Ready(i64),
+    Ready(bool),
 }
 
 /// Initialize the site and airport parts together, resuming from the last
@@ -1319,7 +1318,7 @@ fn initialize_site(
     player: Option<PlayerHandle>,
     airport: bool,
     sim_world: &mut crate::World,
-) -> i64 {
+) -> bool {
     let mut first = true;
     let mut visibility = true;
     let mut part = unit;
@@ -1345,14 +1344,14 @@ fn initialize_site(
                         }
                     }
                 }
-                FoundationEvent::Ready(site.unit_class(unit).kind)
+                FoundationEvent::Ready(site.unit_class(unit).has_role(Role::Farm))
             },
             sim_world,
         );
         match event {
             FoundationEvent::Refresh(post) => h.refresh_health(post, sim_world),
             FoundationEvent::AddUnseen => h.add_unseen(unit, sim_world),
-            FoundationEvent::Ready(kind) => return kind,
+            FoundationEvent::Ready(farm) => return farm,
         }
     }
 }
@@ -1381,8 +1380,8 @@ pub fn make_building<H: ConstructionHost + ?Sized>(
     );
     let class = request.class;
     let unit = h.create(request, sim_world);
-    let t = initialize_site(h, unit, Some(player), unit_type == UNIT_TYPE_AIRPORT, sim_world);
-    let paid_site = (t != UNIT_TYPE_FARM && t != UNIT_TYPE_ROBOTIC_FARM).then(|| {
+    let farm = initialize_site(h, unit, Some(player), unit_type == UNIT_TYPE_AIRPORT, sim_world);
+    let paid_site = (!farm).then(|| {
         pay(h, player, class, sim_world);
         unit
     });
@@ -1909,9 +1908,7 @@ pub(crate) fn linked_graphic(
     if unit.unit.mComplexUnit.and_then(|id| world.units().get(id)).is_some_and(|u| u.complex.mIsFoundation) {
         foundation_graphic(world, unit.rts.mPlayer, class)
     } else {
-        world
-            .upgrade(crate::ids::StatsHandle::opt_u64(unit.unit.mStats))
-            .map_or(GraphicObjectHandle::NONE, |u| u.links.mModel)
+        world.upgrade(unit.unit.mStats).map_or(GraphicObjectHandle::NONE, |u| u.links.mModel)
     }
 }
 
@@ -2067,6 +2064,12 @@ pub mod game {
                 let purchased = ready.is_some();
                 if let Some(ready) = ready {
                     ready.apply_effects(self.owner, sim_world);
+                }
+                // (one of a mod's gives a trait)
+                if let Some(player) = grant.player.filter(|_| purchased) {
+                    if !sim_world.data().civilizations.categories.is_empty() {
+                        crate::tech::traits::apply(self.owner, player, true, sim_world);
+                    }
                 }
                 resumed = Some((acquired, purchased));
             }
@@ -2540,8 +2543,7 @@ pub mod game {
                 unit,
                 target,
                 |world| {
-                    let stats =
-                        rec::unit_in(world, unit).map_or(0, |u| crate::ids::StatsHandle::opt_u64(u.unit.mStats));
+                    let stats = rec::unit_in(world, unit).and_then(|u| u.unit.mStats);
                     (uu_fill::ArcParameters::read(world, unit, stats), line.active_capture(world))
                 },
                 sim_world,

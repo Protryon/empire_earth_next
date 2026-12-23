@@ -827,7 +827,7 @@ mod tests {
         let mut header = FakeWorld::default();
         let mut staged = Box::new(crate::world::Player::new());
         header.rts.mNumPlayers = 2;
-        header.rts.mPlayers[1] = w.name_player(&mut staged).raw();
+        header.rts.mPlayers[1] = Some(w.name_player(&mut staged));
         let player = w.register_unplaced_player(staged);
         // Slot one already has an installed player, but the save refers to the staged owner.
         w.set_player(crate::ids::PlayerId::new(1).unwrap(), Box::new(crate::world::Player::new()));
@@ -1006,12 +1006,12 @@ mod tests {
         let rts = &mut w.units_mut().get_mut(id).unwrap().rts;
         rts.mIsValid = true;
         rts.mTileNode = crate::ids::TileNodeHandle::from_u64(id.to_raw());
-        use crate::units::placement::{first_in, Change, HEAD};
+        use crate::units::placement::{first_in, Change};
         w.units_mut().get_mut(id).unwrap().tile_node = Some(Default::default());
-        Change::Link(HEAD).apply_in(&mut w, Some(unit));
-        assert_eq!(first_in(w.units()), unit.raw());
+        Change::Link(crate::world::unit::Before::Head).apply_in(&mut w, Some(unit));
+        assert_eq!(first_in(w.units()), Some(unit));
         assert_eq!(Invalidate(unit).advance(&mut w, None), Done);
-        assert_eq!(first_in(w.units()), 0);
+        assert_eq!(first_in(w.units()), None);
         assert!(!w.units().get(id).unwrap().rts.mIsValid);
     }
 }

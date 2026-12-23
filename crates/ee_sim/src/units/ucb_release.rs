@@ -37,8 +37,6 @@ const UNIT_TYPE_SPACE_DOCK: i64 = ee_data::known::unit::B_SPACE_DOCK as i64;
 const UNIT_TYPE_CAMERA_OBJECT: i64 = ee_data::known::unit::X_CAMERA_OBJECT as i64;
 const CATEGORY_NAVAL_BUILDING: i64 = 0x15;
 const CATEGORY_SPACE_BUILDING: i64 = 0x20;
-const CATEGORY_AIRPLANE: i64 = 3;
-const CATEGORY_PLANET_SPACESHIP: i64 = 0x22;
 /// `kBuildingLift` (a building sits just above the ground)
 const BUILDING_LIFT: f32 = 0.001;
 /// the yaws of the four map quarters (kQuarterYaws; the exiting unit's by its base's facing)
@@ -54,7 +52,7 @@ pub struct Passenger {
     detached: bool,
     goal: Option<GoalId>,
     family: i64,
-    category: i64,
+    airplane: bool,
     paratrooper: bool,
     unit_type: i64,
 }
@@ -177,7 +175,7 @@ fn family_queue(family: i64, paratrooper: bool) -> usize {
 }
 
 fn passenger_state(w: &crate::World, u: &crate::world::Unit, class: Option<&crate::world::UnitClass>) -> Passenger {
-    let stats = crate::ids::StatsHandle::opt_u64(u.unit.mStats);
+    let stats = u.unit.mStats;
     let hp = w.upgrade(stats).map_or(0, |stats| stats.fields.mMaxHitPoints as i64);
     let player = u.rts.mPlayer.and_then(|id| w.player(id));
     Passenger {
@@ -187,7 +185,7 @@ fn passenger_state(w: &crate::World, u: &crate::world::Unit, class: Option<&crat
         detached: u.complex.mIsDetachedFromAI,
         goal: u.complex.mGoalState,
         family: class.map_or(0, |c| i64::from(c.fields.mFamily)),
-        category: class.map_or(0, |c| i64::from(c.fields.mCategory)),
+        airplane: class.is_some_and(|c| c.fields.has_role(ee_data::unit_roles::Role::Airplane)),
         paratrooper: class.is_some_and(|c| c.fields.mIsParatrooperBomber),
         unit_type: class.map_or(0, |c| i64::from(c.fields.mUnitType)),
     }
@@ -501,7 +499,7 @@ impl ReleaseOrders {
             1
         } else if exit.unit_type == UNIT_TYPE_NAVY_YARD {
             2
-        } else if matches!(p.category, CATEGORY_AIRPLANE | CATEGORY_PLANET_SPACESHIP) {
+        } else if p.airplane {
             family_queue(p.family, p.paratrooper)
         } else {
             0
@@ -553,9 +551,7 @@ impl PassengerExit {
     fn read(world: &crate::World, unit: Option<UnitHandle>, id: u32) -> Option<Self> {
         let cargo = super::cu_records::LinkedUnit::Passenger(i64::from(id)).get(world, unit);
         let (passenger, class) = super::rec::unit_and_class_in(world, cargo)?;
-        let scale = |u: &crate::world::Unit| {
-            world.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats)).map(|s| s.fields.mScale)
-        };
+        let scale = |u: &crate::world::Unit| world.upgrade(u.unit.mStats).map(|s| s.fields.mScale);
         Some(Self {
             cargo,
             frame: passenger.physical_model.frame,

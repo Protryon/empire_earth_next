@@ -247,7 +247,7 @@ pub fn state(fixture_owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim
         let (map, lock_ready) = crate::sim_driver::sim_host::world_map_and_lock(sim_world);
         let keyboard = crate::input::input_direct::ui_has_keyboard();
         bit(fixture_owner.try_physics().is_some(), EE_FIXTURE_STATE_PHYSICS)
-            | bit(map != 0, EE_FIXTURE_STATE_MAP)
+            | bit(map.is_some(), EE_FIXTURE_STATE_MAP)
             | bit(lock_ready, EE_FIXTURE_STATE_LOCK)
             | bit(crate::rts::mouse::present(), EE_FIXTURE_STATE_MOUSE)
             | bit(keyboard, EE_FIXTURE_STATE_KEYBOARD)

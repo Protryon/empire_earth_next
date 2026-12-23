@@ -280,7 +280,8 @@ impl Pending<'_> {
             tech.tree_get(self.tree, id).and_then(|node| tech.node_data(node)).is_some_and(|d| d.fields.mKind == 5)
         });
         input.has_patrol_action = has_patrol_action;
-        let fields = crate::units::unit_class_fields::fill_from_bytes(&self.row.0, &input);
+        let mut fields = crate::units::unit_class_fields::fill_from_bytes(&self.row.0, &input);
+        fields.mSetRoles = world.data.set_roles.get(&(fields.mUnitType as i32)).copied();
         let table = world.unit_classes_mut();
         let handle = table.alloc_pending();
         let class = table.by_handle_mut(handle).expect("pending class");

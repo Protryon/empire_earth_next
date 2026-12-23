@@ -45,13 +45,11 @@ pub const EE_COMBAT_CLASS_MELEE: u32 = 8;
 
 // the constants the bodies compare with (ee/EEUnitClassIDs.h, ee/EEUnitAction.h, EEUnitClass.cpp)
 const TYPE_FLAMING_ARROW: u32 = ee_data::known::unit::FLAMING_ARROW as u32;
-const TYPE_SP15_CAPITAL_SHIP: i32 = ee_data::known::unit::SP15_CAPITAL_SHIP;
 #[cfg(test)]
 const TYPE_ROMAN_LEGIONNAIRE: u32 = ee_data::known::unit::X04_ROMAN_LEGIONNAIRE as u32;
 const TYPE_PILUM: u32 = ee_data::known::unit::PILUM as u32;
 const TYPE_ICBM: u32 = ee_data::known::unit::CP_ICBM as u32;
 const TYPE_METEOR: u32 = ee_data::known::unit::METEOR as u32;
-const TYPE_CAPITAL_SHIP_YAMATO: i32 = ee_data::known::unit::X_CAPITAL_SHIP_YAMATO;
 const TYPE_RES_FISH: u32 = ee_data::known::unit::RES_FISH as u32;
 const CATEGORY_BUILDING: u32 = 2;
 #[cfg(test)]
@@ -653,7 +651,6 @@ struct SearchTile {
 
 trait EnemyWalk {
     fn tile(&self, object: Option<UnitHandle>) -> SearchTile;
-    fn dummy(&self, object: Option<UnitHandle>) -> bool;
     fn sight(&self, unit: Option<UnitHandle>) -> f32;
     fn hostile(&self, player: Option<PlayerHandle>, other: Option<PlayerHandle>) -> bool;
     fn targetable_by(&self, unit: Option<UnitHandle>, candidate: Option<UnitHandle>) -> bool;
@@ -671,13 +668,10 @@ impl EnemyWalk for crate::World {
             player: r.player,
             hp: r.hit_points,
             complex: complex_in(self, object, r.complex),
-            previous: u.tile_node.and_then(|node| UnitHandle::from_raw(node.prev)),
-            next: u.tile_node.and_then(|node| UnitHandle::from_raw(node.next)),
+            previous: u.tile_node.and_then(|node| node.prev?.unit()),
+            next: u.tile_node.and_then(|node| node.next),
             timer: r.target_search_timer,
         }
-    }
-    fn dummy(&self, object: Option<UnitHandle>) -> bool {
-        crate::units::host_fwd::is_dummy_head(UnitHandle::opt_u64(object))
     }
     fn sight(&self, unit: Option<UnitHandle>) -> f32 {
         UnitView::from_world_handle(self, unit).map_or(0., |u| super::query_views::sight_range(self, &u))
@@ -721,10 +715,6 @@ fn enemy_in_range(w: &impl EnemyWalk, unit: Option<UnitHandle>) -> bool {
                 continue;
             }
             let forward = side == 0;
-            if forward && w.dummy(candidate) {
-                *link = None;
-                continue;
-            }
             let tile = w.tile(candidate);
             let dx = x.wrapping_sub(tile.xy.0);
             let distance = dx.wrapping_mul(dx) as f32;
@@ -776,9 +766,8 @@ pub struct EeCombatFacingIn {
     pub firing_arc: f32,
     pub facing_offset: f32,
     pub fires_broadside: i32,
-    /// the unit's `mUnitClass->GetUnitType()`, `mIsSpecialAttack`
-    pub unit_type: i32,
-    pub special_attack: i32,
+    /// the unit makes its special attack with its main gun
+    pub main_gun: bool,
     /// `GetModel()->GetNumParts()` (its `mTurretParts.size()`)
     pub turrets: i32,
     /// `mStats->GetScale()`
@@ -799,7 +788,7 @@ pub fn faces_point(i: &EeCombatFacingIn, turret: impl FnMut(i32) -> EeCombatTurr
     let location = matrix(&i.location);
     let position = Ge3DPoint { x: location.x(), y: location.y(), z: location.z() };
     let mut tolerance = i.firing_arc;
-    if (i.unit_type == TYPE_SP15_CAPITAL_SHIP || i.unit_type == TYPE_CAPITAL_SHIP_YAMATO) && i.special_attack != 0 {
+    if i.main_gun {
         tolerance = SPECIAL_ARC;
     }
     if i.turrets > 0 {

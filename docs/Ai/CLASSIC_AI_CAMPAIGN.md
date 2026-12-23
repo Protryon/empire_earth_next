@@ -2,6 +2,13 @@
 
 ## Retesting close decisions
 
+On one [Copper town under siege](CLASSIC_COPPER_TRAINING.md),
+limiting the Temple queue saved 725 gold in a single update.
+The town bought six Horsemen and reached Bronze. Ordering
+defenders earlier cut the number of observations with a threat
+and no soldiers from 18 to two across three affected rolls.
+One of those rolls lost more citizens. Both rules remain trials.
+
 On [eight stalled docks](CLASSIC_DOCK_LAUNCH.md), moving
 the first fishing boat briefly brought the second one out
 35 minutes sooner on average. Food gathered by minute 60
@@ -15,16 +22,20 @@ for the test of handing off the Canine Scout.
 
 In the [Stone tests](CLASSIC_STONE_RESCUES.md), two emergency
 defenders turned one early loss into four games still contested
-after 300 minutes. On another map the town spent scarce resources
-on 28 emergency orders and still lost in Stone. We are keeping
-the emergency rule experimental.
+after 300 minutes. On another map, [limiting emergency orders](CLASSIC_STONE_BUDGETS.md)
+to four let the town reach Copper on all four rolls. It
+eventually lost all four games. Keep the exception experimental.
 
 When [scouting for a third mine](CLASSIC_ROLL_REFINEMENTS.md)
 the idle explorer now checks whether a metal the town needs
 has fewer than three crews assigned. In the pilot this kept
 the gain on the selected shortage maps and left five of six
-well-supplied games unchanged. We are testing this rule,
-earlier defense and wall repair delays on 16 further maps.
+well-supplied games unchanged. In the [16-map comparison](CLASSIC_ROLL_PANEL.md),
+the survey improved iron staffing but the final army was smaller.
+Avoiding long repairs saved workers on those jobs and lost
+more elsewhere. The earlier guard call earned a test on both
+seats. It reduced enemy-attributed losses of farms and
+granaries by 185 over 64 games.
 
 The [scout handoff](CLASSIC_SCOUT_HANDOFF.md) eliminated every
 recorded attack naming the dog first. On 16 fresh maps Classic

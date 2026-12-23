@@ -12,14 +12,14 @@ use super::P;
 /// Apply a stance between two live player records.
 pub(crate) fn set_stance(
     owner: &dyn ee_sim::world::game_hooks::GameWorld,
-    player: P,
-    other: P,
+    player: PlayerHandle,
+    other: Option<PlayerHandle>,
     stance: u32,
     flag: bool,
     sim_world: &mut ee_sim::World,
 ) {
-    let refs = ee_sim::units::player::refs_of(owner, PlayerHandle::from_u64(player as u64)).expect("live player");
-    let Some(other) = PlayerHandle::from_raw(other) else { return };
+    let refs = ee_sim::units::player::refs_of(owner, Some(player)).expect("live player");
+    let Some(other) = other else { return };
     ee_sim::units::player_diplomacy::set_stance(
         owner,
         &refs,
@@ -67,8 +67,12 @@ fn run_regions(_owner: &crate::sim_world::WorldCell, mut job: RegionJob, sim_wor
 }
 
 /// `gContinentManager.Clear(map)`.
-pub(crate) fn continents_clear(owner: &crate::sim_world::WorldCell, map: P, sim_world: &mut ee_sim::World) {
-    run_regions(owner, RegionJob::clear(Some(ee_sim::ids::MapHandle::from_raw(map))), sim_world);
+pub(crate) fn continents_clear(
+    owner: &crate::sim_world::WorldCell,
+    map: Option<ee_sim::ids::MapHandle>,
+    sim_world: &mut ee_sim::World,
+) {
+    run_regions(owner, RegionJob::clear(Some(map)), sim_world);
 }
 
 /// `gWorld.mMap->mTerrainMesh->ReferenceTile(x, y)` (`dereference`: `DereferenceTile`).
@@ -108,8 +112,12 @@ pub(crate) fn path_manager_call(what: i32, sim_world: &mut ee_sim::World, world_
 }
 
 /// `gContinentManager.BuildRegions(map)`.
-pub(crate) fn continents_build_regions(owner: &crate::sim_world::WorldCell, map: P, sim_world: &mut ee_sim::World) {
-    run_regions(owner, RegionJob::build(Some(ee_sim::ids::MapHandle::from_raw(map))), sim_world);
+pub(crate) fn continents_build_regions(
+    owner: &crate::sim_world::WorldCell,
+    map: Option<ee_sim::ids::MapHandle>,
+    sim_world: &mut ee_sim::World,
+) {
+    run_regions(owner, RegionJob::build(Some(map)), sim_world);
 }
 
 /// `EEAIContinentManager::Shutdown()`.

@@ -24,6 +24,7 @@ use crate::units::cu_records::FinalRelease;
 use crate::units::dop_records::RecordUpdate;
 use crate::units::save_prim::SaveIo;
 use crate::units::shared_formations::SharedFormations;
+use crate::world::unit::Before;
 use std::fmt::Write as _;
 
 #[path = "native_header.rs"]
@@ -969,8 +970,8 @@ fn write_ids<F: SaveIo + ?Sized>(h: &mut F, ids: &[u32]) -> i32 {
 
 fn placed_units(world: &crate::World) -> impl Iterator<Item = Option<&crate::world::Unit>> {
     std::iter::successors(world.units().first_placed().map(Some), |unit| {
-        let next = unit.as_ref()?.tile_node?.next;
-        (next != 0).then(|| world.units().get_by_handle(next as u64))
+        let next = unit.as_ref()?.tile_node?.next?;
+        Some(world.units().get_by_handle(next))
     })
 }
 
@@ -1001,8 +1002,8 @@ pub fn restore_chain(world: &mut crate::World, saved: &[u32]) -> bool {
     let order = checked_chain(saved, |id| {
         let handle = restored_unit(world, id)?;
         let unit = world.units().get_by_handle(handle)?;
-        let placed =
-            unit.tile_node?.prev != 0 || world.units().first_placed().is_some_and(|head| head.key() == Some(handle));
+        let placed = unit.tile_node?.prev.is_some()
+            || world.units().first_placed().is_some_and(|head| head.key() == Some(handle));
         placed.then_some((handle, unit.rts.mTileX))
     });
     let Some(order) = order else { return false };
@@ -1011,10 +1012,10 @@ pub fn restore_chain(world: &mut crate::World, saved: &[u32]) -> bool {
 }
 
 fn link_chain(world: &mut crate::World, order: Vec<UnitHandle>) {
-    let mut previous = super::placement::HEAD;
+    let mut previous = Before::Head;
     for handle in order {
         super::placement::link_in(world, handle, previous);
-        previous = handle.raw();
+        previous = Before::Unit(handle);
     }
 }
 
@@ -1474,9 +1475,8 @@ impl Pending {
             let node = unit.tile_node?;
             (unit.rts.mIsValid
                 && unit.rts.mTileNode == crate::ids::TileNodeHandle::from_u64(key.to_raw())
-                && node.prev == 0
-                && node.next == 0)
-                .then_some((handle, unit.rts.mTileX))
+                && node == Default::default())
+            .then_some((handle, unit.rts.mTileX))
         })
         .ok_or("invalid native unit chain")?;
         if order.iter().copied().collect::<std::collections::BTreeSet<_>>().len() != order.len() {
@@ -1706,7 +1706,7 @@ impl GhostInit {
             return None;
         }
         let player = *view.rts().get().mPlayers.get(ghost.player as usize)?;
-        Self::new(*ghost, Some(class), PlayerHandle::from_raw(player))
+        Self::new(*ghost, Some(class), player)
     }
 
     pub(super) fn new(

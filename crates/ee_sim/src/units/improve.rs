@@ -270,7 +270,6 @@ pub fn ee_units_improve_cost(improvement: i32) -> i32 {
 
 /// `kUnitCategoryBomb`, `kUnitTypeX04RomanLegionnaire` (ee/EEUnitClassIDs.h)
 const CATEGORY_BOMB: u64 = 0xb;
-const UNIT_TYPE_X04_ROMAN_LEGIONNAIRE: u64 = ee_data::known::unit::X04_ROMAN_LEGIONNAIRE as u64;
 
 /// A `bool` member's value.
 fn flag(b: &bool) -> bool {
@@ -346,8 +345,7 @@ pub fn set_range(
     u.mLaunchSpeed = match projectile {
         Some(p) if u64::from(p.mCategory) == CATEGORY_BOMB => p.mMaxVelocity,
         Some(p) => {
-            let reach =
-                if u64::from(own.mUnitType) == UNIT_TYPE_X04_ROMAN_LEGIONNAIRE { own.mHealRange } else { value };
+            let reach = if own.has_role(ee_data::unit_roles::Role::ActsAtHealRange) { own.mHealRange } else { value };
             (p.mAcceleration * reach / (cosine * cosine * 2.0f32)).sqrt()
         }
         None => 0.0,

@@ -1,9 +1,11 @@
 //! The terrain palette is collected and sorted once per editor. Keep the database index of
 //! each visible colour type because a terrain references that index, not the displayed row.
 
+use crate::gamecpp::db_media::TerrainIndex;
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct Terrain {
-    pub table: usize,
+    pub table: TerrainIndex,
     pub id: i32,
     pub colour_type: i32,
 }
@@ -46,18 +48,12 @@ fn sorted_rows(mut rows: Vec<(Terrain, i32)>, mut lookup: impl FnMut(i32) -> Opt
     rows.into_iter().map(|row| row.0).collect()
 }
 
-/// A row's terrain (its `table` handle).
-#[cfg(not(test))]
-pub(crate) fn table(handle: usize) -> crate::gamecpp::db_media::TerrainIndex {
-    crate::gamecpp::db_media::TerrainIndex::from_handle(handle).expect("a terrain row")
-}
-
 /// The map tab and palette both skip missing entries and negative IDs.
 #[cfg(not(test))]
 pub(crate) fn terrain(index: usize) -> Option<Terrain> {
     let terrain = crate::gamecpp::db_media::terrain_slot(index)?;
     let t = crate::gamecpp::records::terrain_record(terrain);
-    (t.mID >= 0).then_some(Terrain { table: terrain.handle(), id: t.mID, colour_type: t.mColorType })
+    (t.mID >= 0).then_some(Terrain { table: terrain, id: t.mID, colour_type: t.mColorType })
 }
 
 #[cfg(not(test))]
@@ -72,7 +68,7 @@ pub(crate) fn load() -> Tables {
     let rows = (0..crate::gamecpp::db_media::terrains_len() as usize)
         .filter_map(terrain)
         .filter_map(|row| {
-            let t = crate::gamecpp::records::terrain_record(table(row.table));
+            let t = crate::gamecpp::records::terrain_record(row.table);
             t.mIsInEditor.then_some((row, t.mNameID))
         })
         .collect();

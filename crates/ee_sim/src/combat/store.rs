@@ -40,6 +40,7 @@ pub struct EeCombatStoredUnit {
     pub hit_points: i32,
     /// No class is distinct from a class with a full-width type ID.
     pub unit_type: Option<u32>,
+    pub set_roles: Option<ee_data::unit_roles::Roles>,
     pub category: u32,
     /// `mCommand ? mCommand->mType : 0`
     pub command: u32,
@@ -61,6 +62,12 @@ pub struct EeCombatStoredUnit {
     pub resource_amount: i32,
     /// `mStats` (the upgrade's handle): the stats table's key ([`stats_of_in`])
     pub stats: Option<StatsHandle>,
+}
+
+impl EeCombatStoredUnit {
+    pub(super) fn has_role(&self, role: ee_data::unit_roles::Role) -> bool {
+        self.unit_type.is_some_and(|unit_type| role.is_of(self.set_roles, unit_type as i32, self.category))
+    }
 }
 
 /// Stats used by combat, with floats represented by their bits.
@@ -95,10 +102,6 @@ pub struct EeCombatStoredPlayer {
     pub id: u32,
     pub enemies: [u32; 17],
 }
-
-/// `EEUnitClass::IsCrusader()`'s unit types (`kUnitTypeInf04ShortSwordCrusader` .. `kUnitTypeCav06KnightCrusader`).
-const CRUSADER_FIRST: u32 = ee_data::known::unit::INF04_SHORT_SWORD_CRUSADER as u32;
-const CRUSADER_LAST: u32 = ee_data::known::unit::CAV06_KNIGHT_CRUSADER as u32;
 
 /// The record of a unit object in `w` (`None` without one; in unit tests checks the fixture's overrides first).
 pub fn unit_of_in(w: &crate::World, object: Option<UnitHandle>) -> Option<EeCombatStoredUnit> {
@@ -135,11 +138,12 @@ pub(super) fn unit_record(w: &crate::World, u: &crate::world::Unit) -> EeCombatS
             let cf = &cls.fields;
             out.category = cf.mCategory;
             out.unit_type = Some(cf.mUnitType);
+            out.set_roles = cf.mSetRoles;
             out.domains = cf.mDomains;
             out.land_building = u8::from(cf.mIsLandBuildingClass);
             out.family = cf.mFamily;
             out.cloak_radius = cf.mCloakRadius;
-            out.crusader = u8::from((CRUSADER_FIRST..=CRUSADER_LAST).contains(&cf.mUnitType));
+            out.crusader = u8::from(cf.is_crusader());
             out.paratrooper_bomber = u8::from(cf.mIsParatrooperBomber);
             out.heal_threshold = cf.mHealThreshold.to_bits();
             out.class_flags = (if cf.mIsWall { crate::units::store::EE_UNIT_CLASS_WALL } else { 0 })
@@ -193,7 +197,7 @@ pub fn stats_of_in(w: &crate::World, stats: Option<StatsHandle>) -> Option<EeCom
     if let Some(s) = w.combat_records.stats.get(&stats).copied() {
         return Some(s);
     }
-    let s = &w.upgrade(stats.raw_u64())?.fields;
+    let s = &w.upgrade(stats)?.fields;
     Some(EeCombatStoredStats {
         scale: s.mScale.to_bits(),
         range: s.mRange.to_bits(),

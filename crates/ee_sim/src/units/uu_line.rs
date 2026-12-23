@@ -77,7 +77,7 @@ pub(super) fn stats<'a>(
     w: &'a crate::World,
     unit: Option<&crate::world::Unit>,
 ) -> Option<&'a crate::world::unit_class_upgrade::UnitClassUpgrade> {
-    w.upgrade(crate::ids::StatsHandle::opt_u64(unit?.unit.mStats))
+    w.upgrade(unit?.unit.mStats)
 }
 
 /// `EEGetTileLine(x1, y1, x2, y2, &tiles, ends, thin)`: the tiles (ee_combat's rasteriser); CBTL records them.

@@ -183,9 +183,9 @@ pub const EE_SCREENS_LE_SOURCE_HEADER: u32 = 2;
 /// The game type's copy of the options (random map: shown as the copy, which keeps a loaded game's map type).
 pub const EE_SCREENS_LE_SOURCE_COPY: u32 = 3;
 /// Rule tables queried by [`LobbyCall::Rule`].
-pub const EE_SCREENS_LE_RULE_UNIT_MINIMUM: u32 = 1;
-pub const EE_SCREENS_LE_RULE_UNIT_MAXIMUM: u32 = 2;
-pub const EE_SCREENS_LE_RULE_UNIT_STEP: u32 = 3;
+/// How many unit limits there are to choose from, and one of them.
+pub const EE_SCREENS_LE_RULE_UNIT_LIMITS: u32 = 1;
+pub const EE_SCREENS_LE_RULE_UNIT_LIMIT: u32 = 2;
 pub const EE_SCREENS_LE_RULE_WONDERS_MAXIMUM: u32 = 4;
 pub const EE_SCREENS_LE_RULE_MAP_SIZES: u32 = 5;
 pub const EE_SCREENS_LE_RULE_MAP_SIZE_NAME: u32 = 6;
@@ -209,9 +209,8 @@ pub(crate) fn le_rule(which: u32, arg: u32) -> u32 {
     let data = crate::gamecpp::database::data();
     let rules = &data.rules.game_options;
     match which {
-        EE_SCREENS_LE_RULE_UNIT_MINIMUM => crate::gamecpp::options::rule_long(&rules.unit_limit_minimum) as u32,
-        EE_SCREENS_LE_RULE_UNIT_MAXIMUM => crate::gamecpp::options::rule_long(&rules.unit_limit_maximum) as u32,
-        EE_SCREENS_LE_RULE_UNIT_STEP => rules.unit_limit_step as u32,
+        EE_SCREENS_LE_RULE_UNIT_LIMITS => crate::mods::unit_limits().len() as u32,
+        EE_SCREENS_LE_RULE_UNIT_LIMIT => crate::mods::unit_limits().get(arg as usize).copied().unwrap_or(0),
         EE_SCREENS_LE_RULE_WONDERS_MAXIMUM => crate::gamecpp::options::rule_long(&rules.wonders_maximum) as u32,
         EE_SCREENS_LE_RULE_MAP_SIZES => rules.map_sizes.len() as u32,
         EE_SCREENS_LE_RULE_MAP_SIZE_NAME => rules.map_sizes.get(arg as usize).map_or(0, |r| r.name_id as u32),
@@ -712,6 +711,11 @@ fn write_options<H: LobbyHost + ?Sized>(
 fn rule<H: LobbyHost + ?Sized>(h: &mut H, which: u32, arg: u32, sim_world: &mut ee_sim::World) -> u32 {
     h.call(LE_FORM_LOBBY, LobbyCall::Rule { table: which, index: arg }, sim_world)
 }
+/// The unit limits there are to choose from, from the least to the most.
+pub(crate) fn unit_limits<H: LobbyHost + ?Sized>(h: &mut H, sim_world: &mut ee_sim::World) -> Vec<u32> {
+    let count = rule(h, EE_SCREENS_LE_RULE_UNIT_LIMITS, 0, sim_world);
+    (0..count).map(|i| rule(h, EE_SCREENS_LE_RULE_UNIT_LIMIT, i, sim_world)).collect()
+}
 fn is_server<H: LobbyHost + ?Sized>(h: &mut H, sim_world: &mut ee_sim::World) -> bool {
     h.call(LE_FORM_LOBBY, LobbyCall::IsServer, sim_world) != 0
 }
@@ -1048,9 +1052,7 @@ pub fn show_game_options<H: LobbyHost + ?Sized>(
         map_found: found & 0x8000_0000 == 0,
         map_line: (found & 0x7fff_ffff) as u32,
         epoch_selected,
-        unit_limit: o.unit_limit as i32,
-        unit_minimum: rule(h, EE_SCREENS_LE_RULE_UNIT_MINIMUM, 0, sim_world) as u32,
-        unit_step: rule(h, EE_SCREENS_LE_RULE_UNIT_STEP, 0, sim_world) as i32 as i32,
+        unit_line: options::unit_limit_line(o.unit_limit, &unit_limits(h, sim_world)),
         wonders: o.wonders,
         flags,
         checked: [false; EE_SCREENS_LOBBY_FLAGS],
@@ -1367,13 +1369,8 @@ fn lobby_open<H: LobbyHost + ?Sized>(h: &mut H, s: &RefCell<LobbyForm>, sim_worl
         let text = h.string(titles.title_id(j) as u32);
         append(h, F, LE_EPOCH_END, &text, sim_world);
     }
-    let minimum = rule(h, EE_SCREENS_LE_RULE_UNIT_MINIMUM, 0, sim_world);
-    let maximum = rule(h, EE_SCREENS_LE_RULE_UNIT_MAXIMUM, 0, sim_world);
-    let step = rule(h, EE_SCREENS_LE_RULE_UNIT_STEP, 0, sim_world);
-    let mut j = minimum;
-    while j <= maximum {
-        append(h, F, LE_UNIT_LIMIT, &number(j as i32 as i64), sim_world);
-        j = j.wrapping_add(step);
+    for limit in unit_limits(h, sim_world) {
+        append(h, F, LE_UNIT_LIMIT, &number(limit.into()), sim_world);
     }
     let text = h.string(LE_IDS_OFF);
     append(h, F, LE_WONDERS, &text, sim_world);
@@ -1677,8 +1674,7 @@ fn change_option<H: LobbyHost + ?Sized>(h: &mut H, option: i32, selection: u32, 
     let state = EeScreensLobbyOptionState {
         current: current_options(&o),
         epoch_count: titles.count,
-        unit_minimum: rule(h, EE_SCREENS_LE_RULE_UNIT_MINIMUM, 0, sim_world) as u32,
-        unit_step: rule(h, EE_SCREENS_LE_RULE_UNIT_STEP, 0, sim_world) as i32 as i32,
+        unit_limits: unit_limits(h, sim_world),
     };
     let selectable = if option == EE_SCREENS_OPTION_VARIANT { selectable_variants(h, sim_world) } else { Vec::new() };
     let change = options::option_change(option, selection as u32, &state, &selectable);

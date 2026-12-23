@@ -34,6 +34,7 @@ pub struct ClassProfile {
     pub special_attack: bool,
     pub physics: bool,
     pub unit_type: i64,
+    pub orbits_planet: bool,
     pub domains: u8,
     pub pitch: bool,
     pub roll: bool,
@@ -71,6 +72,7 @@ impl ClassProfile {
             special_attack: k.mHasSpecialAttack,
             physics: record.links.mPhysicsModel.is_some(),
             unit_type: i64::from(k.mUnitType),
+            orbits_planet: k.has_role(ee_data::unit_roles::Role::OrbitsPlanet),
             domains: k.mDomains,
             pitch: k.mPitchesWithTerrain,
             roll: k.mRollsWithTerrain,
@@ -85,7 +87,7 @@ impl ClassProfile {
     }
 
     pub(super) fn reaches_planet(self) -> bool {
-        reaches_planet(i64::from(self.domains), self.unit_type)
+        i64::from(self.domains) & MOVEMENT_AIR != 0 || self.orbits_planet
     }
 }
 
@@ -248,13 +250,11 @@ impl CreationEvent {
 }
 
 const UNIT_TYPE_PATH_POINT: i64 = ee_data::known::unit::PATHPOINT as i64;
-const UNIT_TYPE_SPACE_DOCK: i64 = ee_data::known::unit::B_SPACE_DOCK as i64;
-const UNIT_TYPE_SPACE_TURRET: i64 = ee_data::known::unit::B_SPACE_TURRET as i64;
-const UNIT_TYPE_ORBITAL_SPACE_STATION: i64 = ee_data::known::unit::W_ORBITAL_SPACE_STATION as i64;
 const UNIT_TYPE_AIRPORT: i64 = ee_data::known::unit::B_AIRPORT as i64;
 const UNIT_TYPE_SP15_CAPITAL_SHIP: u32 = ee_data::known::unit::SP15_CAPITAL_SHIP as u32;
 const UNIT_TYPE_CAPITAL_SHIP_YAMATO: u32 = ee_data::known::unit::X_CAPITAL_SHIP_YAMATO as u32;
 const UNIT_TYPE_X04_ROMAN_LEGIONNAIRE: u32 = ee_data::known::unit::X04_ROMAN_LEGIONNAIRE as u32;
+#[cfg(test)]
 const UNIT_TYPE_CP_ICBM: u32 = ee_data::known::unit::CP_ICBM as u32;
 const UNIT_TYPE_ROBOTIC_FARM: u32 = ee_data::known::unit::B_ROBOTIC_FARM as u32;
 pub(super) const CATEGORY_BUILDING: i64 = 2;
@@ -368,13 +368,6 @@ fn is_building_category(category: i64) -> bool {
         || category == CATEGORY_FORTRESS
 }
 
-fn reaches_planet(domains: i64, unit_type: i64) -> bool {
-    domains & MOVEMENT_AIR != 0
-        || unit_type == UNIT_TYPE_SPACE_DOCK
-        || unit_type == UNIT_TYPE_SPACE_TURRET
-        || unit_type == UNIT_TYPE_ORBITAL_SPACE_STATION
-}
-
 /// `CreateUnitAtTile`'s and `CreateUnitAtPoint`'s body: a unit of `class` for `player` at `point` (tile `x`, `y`)
 /// with `heading`, grounded and levelled on `map` when one is given, queued in the player's pending units.
 #[allow(clippy::too_many_arguments)]
@@ -385,7 +378,7 @@ pub fn create_at_point<H: PlacementHost + ?Sized>(
     point: [f32; 3],
     x: i64,
     y: i64,
-    map: u64,
+    map: Option<crate::ids::MapHandle>,
     heading: f32,
     sim_world: &mut crate::World,
 ) -> Option<UnitHandle> {
@@ -405,7 +398,7 @@ pub(crate) fn place_pending_unit<H: PlacementHost + ?Sized>(
     player: Option<PlayerHandle>,
     point: [f32; 3],
     [x, y]: [i64; 2],
-    map: u64,
+    map: Option<crate::ids::MapHandle>,
     heading: f32,
     sim_world: &mut crate::World,
 ) -> Option<UnitHandle> {
@@ -414,15 +407,15 @@ pub(crate) fn place_pending_unit<H: PlacementHost + ?Sized>(
         unit = h.allocate_unit(
             class,
             player,
-            Placement::Tile { tile: [x as i32, y as i32], initialize: map != 0 },
+            Placement::Tile { tile: [x as i32, y as i32], initialize: map.is_some() },
             sim_world,
         );
     } else {
         let mut t = GeTransformation::IDENTITY;
         set_position(&mut t, point);
-        if map != 0 {
+        if map.is_some() {
             let mut ground = point;
-            h.ground_location(class, Some(map), &mut ground, sim_world);
+            h.ground_location(class, map, &mut ground, sim_world);
             set_position(&mut t, ground);
             if !is_building_category(kind.category) {
                 orient(h, kind, &mut t, map, heading, sim_world);
@@ -430,14 +423,14 @@ pub(crate) fn place_pending_unit<H: PlacementHost + ?Sized>(
         }
         let goal_count =
             if kind.pitch || kind.roll { h.class_profile(class, sim_world).goal_queues } else { kind.goal_queues };
-        if map != 0 {
+        if map.is_some() {
             let mut f = [t.m[2][3], 0.0, 0.0, 0.0];
             h.level_ground(class, map, [x as i32, y as i32], &mut f[0], sim_world);
             t.m[2][3] = f[0];
         }
         let complex = h.allocate_unit(class, player, Placement::Complex { matrix: t.m, queues: goal_count }, sim_world);
         unit = complex;
-        if map != 0 {
+        if map.is_some() {
             h.created(class, CreationEvent::ComplexCreated(complex), sim_world);
         }
     }
@@ -450,7 +443,7 @@ fn orient<H: UcHost + ?Sized>(
     h: &mut H,
     kind: ClassProfile,
     t: &mut GeTransformation,
-    map: u64,
+    map: Option<crate::ids::MapHandle>,
     heading: f32,
     sim_world: &crate::World,
 ) -> (f32, f32) {
@@ -604,7 +597,7 @@ pub fn base_create_unit<H: PlacementHost + ?Sized>(
         let goal_count =
             if kind.pitch || kind.roll { h.class_profile(class, sim_world).goal_queues } else { kind.goal_queues };
         let mut f = [t.m[2][3], 0.0, 0.0, 0.0];
-        h.level_ground(class, 0, [x as i32, y as i32], &mut f[0], sim_world);
+        h.level_ground(class, None, [x as i32, y as i32], &mut f[0], sim_world);
         t.m[2][3] = f[0];
         complex = h.allocate_unit(class, player, Placement::Complex { matrix: t.m, queues: goal_count }, sim_world);
         unit = complex;
@@ -1290,7 +1283,7 @@ impl super::step::UnitStep<'_> {
         let unit = self.key.and_then(|id| self.world.units().get(id));
         let launcher = self.world.unit_classes().by_handle(class);
         let projectile = launcher.and_then(|c| self.world.class(c.links.mProjectileClass?));
-        let stats = unit.and_then(|u| self.world.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats)));
+        let stats = unit.and_then(|u| self.world.upgrade(u.unit.mStats));
         Shot {
             projectile: projectile.map(|c| c.as_handle()),
             unit_type: unit.and_then(|u| self.world.class(u.unit.mUnitClass?)).map_or(0, |c| c.fields.mUnitType),
@@ -1575,7 +1568,7 @@ impl DeathMedia {
         if !after_effect {
             if super::rec::unit_and_class_in(world, unit)
                 .and_then(|(_, c)| c)
-                .is_some_and(|c| c.fields.mUnitType == UNIT_TYPE_CP_ICBM)
+                .is_some_and(|c| c.fields.has_role(ee_data::unit_roles::Role::DiesWithoutEffects))
             {
                 return Self::Done;
             }
