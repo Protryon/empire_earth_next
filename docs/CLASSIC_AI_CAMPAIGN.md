@@ -1,5 +1,14 @@
 # Classic AI campaign
 
+## Where guards can heal
+
+In 16 Prehistoric starts, guards used two of 110 hospitals
+started by their towns. [Checking the footprint near home](CLASSIC_HOSPITAL_SITES.md)
+and asking for one hospital put 102 guards into treatment.
+There were 65 visits ending at 90% health or higher, up from
+12. The result of every game stayed the same. Only eight towns
+deposited more, so the next check uses a fresh set of maps.
+
 ## The first step after a raid
 
 Of 929 soldiers lost on 251 raids, 165 died after orders to
