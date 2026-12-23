@@ -11,7 +11,7 @@ use ee_base::math::types::{Ge3DPlane, GeRectangle};
 use ee_base::string_ids::{IDS_HOST_IS_GONE, IDS_YOU_ARE_BEING_PROMOTED_TO_HOST};
 use ee_net::msgid::NESlot;
 use ee_sim::game_ids::{EEGraphicEffectID, EESoundID};
-use ee_sim::ids::{DoppelgangerId, PlayerHandle, PlayerId, UnitClassHandle, UnitHandle};
+use ee_sim::ids::{ClassId, DoppelgangerId, PlayerHandle, PlayerId, TileHandle, UnitClassHandle, UnitHandle};
 use ee_sim::message_ids::EEMessageID;
 use ee_sim::unit_ids::{EEUnitCategory, EEUnitKindFlag};
 use ee_sim::World;
@@ -22,20 +22,18 @@ use crate::sim_world::ReleasedWorld;
 
 /// A network message by its handle.
 pub type MessageRef = NonZeroUsize;
-/// A tile of the map by its handle.
-pub type TileKey = NonZeroUsize;
 
 /// The box selection and the click that selects.
 pub trait SelectHost {
     /// A record message (`new EEMRecord(kind, {values})`).
     fn record(&mut self, kind: EEMessageID, values: &[ActionValue]) -> MessageRef;
-    /// The selection message for the units in `rectangle` (copied into it), of one type unless `unit_type` is 0. A
+    /// The selection message for the units in `rectangle` (copied into it), of `class` or of all. A
     /// lasso too large for one message keeps the others in the action's `selection_tail`.
     fn select_units(
         &mut self,
         action: &mut EeScreensGaFields,
         rectangle: GeRectangle,
-        unit_type: i32,
+        class: Option<ClassId>,
         kind: EEMessageID,
         world: &mut World,
     ) -> Option<MessageRef>;
@@ -115,7 +113,7 @@ pub trait OrderHost: SelectHost {
     /// Whether the current player sees it now.
     fn is_seen(&mut self, unit: UnitHandle, world: &World) -> bool;
     fn footprint_visible(&mut self, unit: UnitHandle, world: &World) -> bool;
-    fn unit_tile(&mut self, unit: UnitHandle, world: &World) -> Option<TileKey>;
+    fn unit_tile(&mut self, unit: UnitHandle, world: &World) -> Option<TileHandle>;
     /// Its complex unit's place on the ground.
     fn location(&mut self, unit: UnitHandle, world: &World) -> [f32; 2];
     fn can_gather(&mut self, worker: UnitHandle, target: UnitHandle, world: &World) -> bool;
@@ -147,12 +145,12 @@ pub trait OrderHost: SelectHost {
     // the map
     /// The unit or tile under a screen point; `water` lets a point on water count.
     fn point_tile(&mut self, at: [f32; 2], water: bool, world: &World) -> PointedTile;
-    fn tile_visible(&mut self, tile: TileKey, world: &World) -> bool;
-    fn tile_unit(&mut self, tile: TileKey, index: usize, world: &World) -> Option<UnitHandle>;
+    fn tile_visible(&mut self, tile: TileHandle, world: &World) -> bool;
+    fn tile_unit(&mut self, tile: TileHandle, index: usize, world: &World) -> Option<UnitHandle>;
     /// The units players remember on a tile in the fog: how many, who remembers one, and which unit it is.
-    fn remembered_count(&mut self, tile: TileKey, world: &World) -> usize;
-    fn remembered_by(&mut self, tile: TileKey, index: usize, world: &World) -> Option<PlayerHandle>;
-    fn remembered_unit(&mut self, tile: TileKey, index: usize, world: &World) -> Option<UnitHandle>;
+    fn remembered_count(&mut self, tile: TileHandle, world: &World) -> usize;
+    fn remembered_by(&mut self, tile: TileHandle, index: usize, world: &World) -> Option<PlayerHandle>;
+    fn remembered_unit(&mut self, tile: TileHandle, index: usize, world: &World) -> Option<UnitHandle>;
     fn valid_tile(&mut self, tile: [i32; 2], world: &World) -> bool;
     fn mesh_z(&mut self, at: [f32; 2], world: &World) -> f32;
     /// The tile's height, `None` off the map.
@@ -164,7 +162,7 @@ pub trait OrderHost: SelectHost {
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct PointedTile {
     pub hit: bool,
-    pub tile: Option<TileKey>,
+    pub tile: Option<TileHandle>,
     pub at: [i32; 2],
 }
 
@@ -415,17 +413,17 @@ pub(super) fn migration_player(player: Option<ee_sim::world::PlayerView<'_>>, cu
 }
 
 /// The units remembered on a tile, one for each player that does.
-pub(super) fn remembered(tile: TileKey, world: &World) -> Vec<DoppelgangerId> {
-    crate::gamecpp::map::tile_doppelgangers(tile.get(), world)
+pub(super) fn remembered(tile: TileHandle, world: &World) -> Vec<DoppelgangerId> {
+    crate::gamecpp::map::tile_doppelgangers(tile, world)
 }
 
 /// Who remembers it. Fog orders match the viewer: the remembered fish itself belongs to Gaia.
-pub(super) fn remembered_by(tile: TileKey, index: usize, world: &World) -> Option<PlayerHandle> {
+pub(super) fn remembered_by(tile: TileHandle, index: usize, world: &World) -> Option<PlayerHandle> {
     let image = world.doppelganger(remembered(tile, world)[index])?;
     image.base.mPlayer.live()
 }
 
-pub(super) fn remembered_unit(tile: TileKey, index: usize, world: &World) -> Option<UnitHandle> {
+pub(super) fn remembered_unit(tile: TileHandle, index: usize, world: &World) -> Option<UnitHandle> {
     let image = world.doppelganger(remembered(tile, world)[index])?;
     image.base.mUnit.live()
 }
@@ -611,7 +609,7 @@ mod tests {
         }
         world.install_map(map);
 
-        let tile = TileKey::new(key as usize).unwrap();
+        let tile = TileHandle::from_u64(key).unwrap();
         assert_eq!(remembered(tile, &world).len(), 2);
         for (slot, viewer) in [(0, 11), (1, 22)] {
             assert_eq!(remembered_by(tile, slot, &world), PlayerHandle::from_raw(viewer));

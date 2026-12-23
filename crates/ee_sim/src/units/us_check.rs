@@ -24,20 +24,20 @@ fn checksum_parts(world: &crate::World, u: &crate::world::unit::Unit) -> [u32; 2
 /// The AI trace follows the link owned by each unit itself, independently
 /// of the tile-node field checked by the store diagnostic below.
 pub(crate) fn chain_hash(world: &crate::World) -> (u32, u32) {
-    let mut current = UnitHandle::from_raw(crate::units::placement::first_in(world.units()));
+    let mut current = crate::units::placement::first_in(world.units());
     let (mut count, mut sum) = (0u32, 0u32);
     while let Some(u) = current.and_then(|unit| world.units().get_by_handle(unit)) {
         let [tile, physics] = checksum_parts(world, u);
         sum = sum.wrapping_add(tile).wrapping_add(physics);
         count = count.wrapping_add(1);
-        current = u.tile_node.and_then(|link| UnitHandle::from_raw(link.next));
+        current = u.tile_node.and_then(|link| link.next);
     }
     (count, sum)
 }
 
 fn chain_entry(world: &crate::World, u: &crate::world::unit::Unit) -> (u32, [u32; 2], Option<UnitHandle>) {
     let flags = checksum_parts(world, u);
-    let next = crate::units::us_fill::tile_link(world.units(), u).and_then(|l| UnitHandle::from_raw(l.next));
+    let next = crate::units::us_fill::tile_link(world.units(), u).and_then(|l| l.next);
     (u.rts.mUnitID, flags, next)
 }
 
@@ -200,7 +200,7 @@ impl UsHost for crate::World {
         Some((self.units().get(entry.unit)?.rts.mUnitID, entry, next))
     }
     fn chain_first(&mut self) -> Option<UnitHandle> {
-        UnitHandle::from_raw(crate::units::placement::first_in(self.units()))
+        crate::units::placement::first_in(self.units())
     }
     fn chain_entry(&mut self, unit: UnitHandle) -> (u32, [u32; 2], Option<UnitHandle>) {
         self.units().get_by_handle(unit).map(|u| chain_entry(self, u)).unwrap_or_default()

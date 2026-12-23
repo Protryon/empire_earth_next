@@ -81,41 +81,14 @@ pub(crate) use live::read;
 #[cfg(not(test))]
 mod live {
     use super::{read_pair, MapElevation, SewElevation};
-    use crate::ui_host::fs_direct;
-    use ee_base::fs::FileHandle;
-
-    /// A file of the elevation maps' directory, open until it is dropped.
-    struct OpenFile(FileHandle);
-
-    impl OpenFile {
-        fn open(name: &[u8]) -> Option<Self> {
-            let spec = fs_direct::spec_new();
-            fs_direct::set_directory_startup(spec, b"data\\Scenarios\\Elevation Maps\\");
-            fs_direct::spec_set_file(spec, crate::ui_host::game_cpp::EeScreensShimText::of(name));
-            if fs_direct::spec_open_read(spec).is_err() {
-                fs_direct::spec_delete(spec);
-                return None;
-            }
-            Some(Self(spec))
-        }
-
-        /// Reads go through the owner: a closure that named the handle alone would copy it out and let the file close.
-        fn read(&mut self, buf: &mut [u8]) -> usize {
-            self.0.with(|f| f.as_file_mut().read(buf)).unwrap_or_default()
-        }
-    }
-
-    impl Drop for OpenFile {
-        fn drop(&mut self) {
-            fs_direct::spec_close(self.0);
-            fs_direct::spec_delete(self.0);
-        }
-    }
+    use ee_base::fs::spec::TempSpec;
 
     pub(crate) fn read(input: MapElevation) -> Option<SewElevation> {
         read_pair(input, |name| {
-            let mut file = OpenFile::open(name)?;
-            Some(move |buf: &mut [u8]| file.read(buf))
+            let mut file = TempSpec::startup_file(b"data\\Scenarios\\Elevation Maps\\", name);
+            file.0.open(ee_base::lle_enums::FileAccess::Read as u32).ok()?;
+            // the closure owns the file, which closes with it
+            Some(move |buf: &mut [u8]| file.0.read_bytes(buf).unwrap_or_default())
         })
     }
 }

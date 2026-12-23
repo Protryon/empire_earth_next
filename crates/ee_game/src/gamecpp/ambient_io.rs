@@ -19,7 +19,8 @@ use ee_base::fs::{FileHandle, FsFile};
 use ee_base::random::LcgRandom;
 use ee_data::era::Era;
 
-use super::P;
+use ee_sim::ids::UnitHandleKey;
+
 use ee_base::fs::ResultCode as _;
 use ee_sim::world::unit_class_fields::SoundObjectHandle;
 
@@ -236,9 +237,9 @@ pub fn is_attacker(goal_kind: Option<i64>, k: &EeUnitsUnitClassFields, era: Opti
 
 /// `EEAmbientWorldAnalyzer::CountUnit`: a visible unit counted (citizens, farms, goats, eagles, attackers), and an
 /// enemy bomber over one of the local player's towns (from the atomic epochs on) as an air raider.
-pub(super) fn count_unit(c: &mut EeAppAmbientCounts, u: P, sim_world: &ee_sim::World) {
-    let k =
-        crate::gamecpp::records::with_class(crate::gamecpp::records::unit_class(u, sim_world), |c| c.fields, sim_world);
+pub(super) fn count_unit(c: &mut EeAppAmbientCounts, u: impl UnitHandleKey, sim_world: &ee_sim::World) {
+    let u = u.key();
+    let k = super::records::try_with_unit_class_in(u, |c| c.fields, sim_world).expect("live unit class");
     count_class(c, &k);
     let goal = crate::gamecpp::records::with_unit(u, |rec| rec.complex.mGoalState, sim_world);
     let goal_kind = goal.map(|goal| crate::gamecpp::goal_kind(goal, sim_world) as i64);
@@ -248,8 +249,8 @@ pub(super) fn count_unit(c: &mut EeAppAmbientCounts, u: P, sim_world: &ee_sim::W
     if k.mFamily != FAMILY_BOMBER || k.mIsParatrooperBomber {
         return;
     }
-    let local = crate::gamecpp::map::local_player(sim_world);
-    let owner = crate::gamecpp::records::unit_player(u, sim_world);
+    let local = crate::gamecpp::map::local(sim_world);
+    let owner = crate::gamecpp::records::owner_of(u, sim_world);
     let id = super::records::player_id(owner, sim_world) as usize;
     let enemies = super::records::player_saved(local, sim_world).mEnemies;
     if owner == local || enemies[id] == 0 {
@@ -261,14 +262,10 @@ pub(super) fn count_unit(c: &mut EeAppAmbientCounts, u: P, sim_world: &ee_sim::W
         return;
     }
     if super::records::read_unit_in(
-        super::records::UnitKey::Handle(u),
+        super::records::UnitKey::of(u),
         |world, unit| {
             let point = ee_sim::astar::hull::EeHullPoint::new(unit.rts.mTileX, unit.rts.mTileY);
-            Some(ee_sim::units::player_lists::town_contains_in(
-                world,
-                ee_sim::ids::PlayerHandle::from_raw(local)?,
-                point,
-            ))
+            Some(ee_sim::units::player_lists::town_contains_in(world, local?, point))
         },
         sim_world,
     )
@@ -279,9 +276,9 @@ pub(super) fn count_unit(c: &mut EeAppAmbientCounts, u: P, sim_world: &ee_sim::W
 }
 
 /// `CountTree`: a visible wood resource counted as a tree.
-pub(super) fn count_tree(c: &mut EeAppAmbientCounts, u: P, sim_world: &ee_sim::World) {
+pub(super) fn count_tree(c: &mut EeAppAmbientCounts, u: impl UnitHandleKey, sim_world: &ee_sim::World) {
     super::records::read_unit_in(
-        super::records::UnitKey::Handle(u),
+        super::records::UnitKey::of(u),
         |world, unit| {
             let class = world.class(unit.unit.mUnitClass?)?;
             if class.fields.mResourceType == RESOURCE_WOOD {

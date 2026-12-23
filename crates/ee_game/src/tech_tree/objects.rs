@@ -4,7 +4,7 @@
 //! GetIsObsolete, GetCost, GetBuildTime, LoadMedia and UnloadMedia, its destructor) dispatch here on whether the node
 //! has an epoch's lists.
 
-use ee_sim::ids::{TechNodeId, TechTreeId};
+use ee_sim::ids::{PlayerHandle, PlayerKey, TechNodeId, TechTreeId};
 use ee_sim::tech::nodes::{EeTechNodeDataFields, EeTechNodeFields, EeTechTreeFields};
 use ee_sim::tech::tree_objects as to;
 
@@ -75,16 +75,12 @@ pub(crate) fn tree_data(tree: P, id: i32, sim_world: &ee_sim::World) -> EeTechNo
 }
 
 /// The player's tree (`mTechnologies`; 0 without one).
-pub(crate) fn player_tree(player: P, sim_world: &ee_sim::World) -> P {
-    if player == 0 {
-        return 0;
-    }
-    {
-        sim_world
-            .player_id_of_addr(player)
-            .and_then(|id| sim_world.player(id))
-            .map_or(0, |p| to::tree_raw(p.objects.mTechnologies))
-    }
+pub(crate) fn player_tree(player: impl PlayerKey, sim_world: &ee_sim::World) -> P {
+    player
+        .key()
+        .and_then(|player| sim_world.player_id_of_addr(player.raw()))
+        .and_then(|id| sim_world.player(id))
+        .map_or(0, |p| to::tree_raw(p.objects.mTechnologies))
 }
 
 /// The virtual `GetIsAvailable` (an epoch's answer is the walk's too).
@@ -136,8 +132,13 @@ pub(crate) fn class_at(i: i64, sim_world: &ee_sim::World) -> P {
 }
 
 /// `gWorld.GetPlayer(i)` (0: none).
-pub fn world_player(i: i64, sim_world: &ee_sim::World) -> P {
+pub(crate) fn published_player(i: i64, sim_world: &ee_sim::World) -> Option<PlayerHandle> {
     crate::gamecpp::records::PublishedWorld::from_world(sim_world).at(i)
+}
+
+/// [`published_player`] as a number, for the callers that other lanes are changing.
+pub fn world_player(i: i64, sim_world: &ee_sim::World) -> P {
+    PlayerHandle::opt_raw(published_player(i, sim_world))
 }
 
 /// The tree's `mCurrentEpoch`.

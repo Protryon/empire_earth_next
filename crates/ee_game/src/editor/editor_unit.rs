@@ -6,7 +6,7 @@
 //!
 //! Build and Cancel can reenter the tab. Release the model lock before calling the host.
 
-use ee_sim::ids::{PlayerId, SavedUnitId, UnitHandle};
+use ee_sim::ids::{ClassId, PlayerId, SavedUnitId, UnitHandle};
 use std::sync::Arc;
 
 pub mod build;
@@ -273,7 +273,7 @@ pub struct Picked {
 /// A unit class as the palettes filter it (`EE_SCREENS_SEUN_CLASS_*`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ClassEntry {
-    pub unit_type: i32,
+    pub class: ClassId,
     pub flags: i32,
 }
 
@@ -360,9 +360,10 @@ pub trait UnitHost {
     fn cargo_count(&mut self, carrier: i32, sim_world: &ee_sim::World) -> i32;
     fn cargo_row(&mut self, carrier: i32, index: i32, sim_world: &ee_sim::World) -> Option<(u32, Vec<u8>)>;
 
-    fn class_count(&mut self, sim_world: &ee_sim::World) -> i32;
-    fn class(&mut self, index: i32, sim_world: &ee_sim::World) -> Option<ClassEntry>;
-    fn class_row(&mut self, id: i32, sort: UnitSort, sim_world: &ee_sim::World) -> classes::ClassRow;
+    /// The slots of the class table; some are empty.
+    fn class_count(&mut self, sim_world: &ee_sim::World) -> usize;
+    fn class(&mut self, class: ClassId, sim_world: &ee_sim::World) -> Option<ClassEntry>;
+    fn class_row(&mut self, class: ClassId, sort: UnitSort, sim_world: &ee_sim::World) -> classes::ClassRow;
 }
 
 /// Whether a class with the flags `c` belongs to the palette `mode` (`RefreshUnitList`'s chain: heroes, air,
@@ -647,11 +648,11 @@ impl UnitTab {
         self.model.lock().player_selector.visible = layer != 0;
         let mut rows = Vec::new();
         let count = h.class_count(sim_world);
-        for k in 0..count {
-            let Some(class) = h.class(k, sim_world) else { continue };
-            let line = ListLine { class: class.unit_type, palette: mode, layer };
+        for class in (0..count).map_while(|k| u16::try_from(k).ok()).map(ClassId::new) {
+            let Some(class) = h.class(class, sim_world) else { continue };
+            let line = ListLine { class: class.class.raw().into(), palette: mode, layer };
             if placeable(class.flags, layer) && h.listed(line, in_palette(class.flags, mode), sim_world) {
-                rows.push(h.class_row(class.unit_type, filters.sort, sim_world));
+                rows.push(h.class_row(class.class, filters.sort, sim_world));
             }
         }
         let list = classes::UnitClasses::new(rows, filters.sort);
@@ -986,14 +987,14 @@ mod tests {
         fn cargo_row(&mut self, carrier: i32, index: i32, _: &ee_sim::World) -> Option<(u32, Vec<u8>)> {
             Some(((carrier * 10 + index) as u32, if carrier == 2 { b"Archer".to_vec() } else { b"Rider".to_vec() }))
         }
-        fn class_count(&mut self, _: &ee_sim::World) -> i32 {
-            self.classes.len() as i32
+        fn class_count(&mut self, _: &ee_sim::World) -> usize {
+            self.classes.len()
         }
-        fn class(&mut self, index: i32, _: &ee_sim::World) -> Option<ClassEntry> {
-            Some(ClassEntry { unit_type: index + 100, flags: self.classes[index as usize] })
+        fn class(&mut self, class: ClassId, _: &ee_sim::World) -> Option<ClassEntry> {
+            Some(ClassEntry { class: ClassId::new(class.raw() + 100), flags: self.classes[class.index()] })
         }
-        fn class_row(&mut self, id: i32, _: UnitSort, _: &ee_sim::World) -> classes::ClassRow {
-            classes::ClassRow { id, ..Default::default() }
+        fn class_row(&mut self, class: ClassId, _: UnitSort, _: &ee_sim::World) -> classes::ClassRow {
+            classes::ClassRow { class, name: Vec::new(), rank: 0 }
         }
     }
 
@@ -1078,10 +1079,10 @@ mod tests {
         let s = EE_SCREENS_SEUN_CLASS_SELECTABLE | EE_SCREENS_SEUN_CLASS_PLAYER;
         r.classes = vec![s | EE_SCREENS_SEUN_CLASS_LAND, s | EE_SCREENS_SEUN_CLASS_SEA];
         u.refresh_unit_list(&mut r, sim_world);
-        assert_eq!(u.model.lock().unit_classes.ids.as_ref(), [100]);
+        assert_eq!(u.model.lock().unit_classes.ids.as_ref(), [100].map(ClassId::new));
         u.model.lock().unit_palette = UnitPalette::Naval;
         u.refresh_unit_list(&mut r, sim_world);
-        assert_eq!(u.model.lock().unit_classes.ids.as_ref(), [101]);
+        assert_eq!(u.model.lock().unit_classes.ids.as_ref(), [101].map(ClassId::new));
         assert_eq!(other.model.lock().unit_palette, UnitPalette::Land);
     }
 
@@ -1113,7 +1114,7 @@ mod tests {
             vec![s | EE_SCREENS_SEUN_CLASS_LAND, s | EE_SCREENS_SEUN_CLASS_SEA, s, s | EE_SCREENS_SEUN_CLASS_LAND];
         r.log.clear();
         u.refresh_unit_list(&mut r, sim_world);
-        assert_eq!(u.model.lock().unit_classes.ids.as_ref(), [100, 103]);
+        assert_eq!(u.model.lock().unit_classes.ids.as_ref(), [100, 103].map(ClassId::new));
         assert_eq!(u.model.lock().unit_classes.selected, Some(0));
         assert_eq!(r.log, [Event::Lock(true), Event::ClearGhosts, Event::Lock(false)]);
         assert_eq!((u.state().layer, u.state().sort_mode, u.state().type_mode), (1, 0, 0));
@@ -1145,7 +1146,7 @@ mod tests {
         assert!(!u.state().placing);
         {
             let classes = &mut u.model.lock().unit_classes;
-            classes.ids = (0..5).collect();
+            classes.ids = (0..5).map(ClassId::new).collect();
             assert!(classes.select(4));
         }
         r.place = Some(PlaceChoice { player: PlayerId::new(3), placeable: false, kind: Placing::Unit });

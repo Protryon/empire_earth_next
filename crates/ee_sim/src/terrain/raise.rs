@@ -9,6 +9,7 @@
 //! water upkeep (`UpdateWater`), both virtuals of `EEMap`, asked through [`EeGeMapHost`]. The arithmetic is the
 //! original's in its order (RUST_PLAN 2.1): the editor's actions run in the simulation.
 
+use crate::ids::TileHandle;
 use crate::terrain::field::TerrainField;
 use crate::world::map_fields::EeUnitsRtsMapFields;
 use ee_base::math::types::{Ge3DLine, Ge3DPoint};
@@ -609,28 +610,32 @@ pub fn terrain_tile_flat(
 
 /// What a line pick asks of the map: its tiles and where the line meets the terrain.
 pub trait LinePicks {
-    /// `GetTile(x, y)` of a floored coordinate (a negative one wraps, off the map): 0 off the map
-    fn tile(&self, x: i32, y: i32) -> usize;
+    /// `GetTile(x, y)` of a floored coordinate (a negative one wraps, off the map): none off the map
+    fn tile(&self, x: i32, y: i32) -> Option<TileHandle>;
     /// `mTerrainMesh.Intersects(line, distance)`
     fn terrain_hit(&self, line: &Ge3DLine) -> Option<f32>;
 }
 
 /// The water surface's hit (z = 0 between the line's start and its end) on a tile: the parameter and the point.
-fn water_hit(map: &impl LinePicks, line: &Ge3DLine) -> Option<(f32, Ge3DPoint, usize)> {
+fn water_hit(map: &impl LinePicks, line: &Ge3DLine) -> Option<(f32, Ge3DPoint, TileHandle)> {
     let t = line.solve_for_z(0.0).filter(|t| *t >= 0.0 && *t <= 1.0)?;
     let point = line.point_at(t);
     let tile = map.tile(um::floor(point.x) as i32, um::floor(point.y) as i32);
-    (tile != 0).then_some((t, point, tile))
+    Some((t, point, tile?))
 }
 
 /// `GetTileOnLine(line, x, y, water)`: the tile the line meets the terrain on, or the water surface first when
-/// asked; the tile (0: none) and the coordinates written (the water's when it found a tile, else the terrain hit's,
+/// asked; the tile and the coordinates written (the water's when it found a tile, else the terrain hit's,
 /// written before its tile is looked up; None when neither wrote them).
-pub fn tile_on_line(map: &impl LinePicks, line: &Ge3DLine, hit_water: bool) -> (usize, Option<(i32, i32)>) {
+pub fn tile_on_line(
+    map: &impl LinePicks,
+    line: &Ge3DLine,
+    hit_water: bool,
+) -> (Option<TileHandle>, Option<(i32, i32)>) {
     let water = if hit_water { water_hit(map, line) } else { None };
     let (mut tile, mut at) = match water {
-        Some((_, point, tile)) => (tile, Some((um::floor(point.x) as i32, um::floor(point.y) as i32))),
-        None => (0, None),
+        Some((_, point, tile)) => (Some(tile), Some((um::floor(point.x) as i32, um::floor(point.y) as i32))),
+        None => (None, None),
     };
     let Some(distance) = map.terrain_hit(line) else { return (tile, at) };
     if water.is_none_or(|(t, _, _)| distance < t) {
@@ -643,11 +648,15 @@ pub fn tile_on_line(map: &impl LinePicks, line: &Ge3DLine, hit_water: bool) -> (
 }
 
 /// `GetLocationOnLine(line, location, water)`: as [`tile_on_line`] with the hit point written instead.
-pub fn location_on_line(map: &impl LinePicks, line: &Ge3DLine, hit_water: bool) -> (usize, Option<Ge3DPoint>) {
+pub fn location_on_line(
+    map: &impl LinePicks,
+    line: &Ge3DLine,
+    hit_water: bool,
+) -> (Option<TileHandle>, Option<Ge3DPoint>) {
     let water = if hit_water { water_hit(map, line) } else { None };
     let (mut tile, mut at) = match water {
-        Some((_, point, tile)) => (tile, Some(point)),
-        None => (0, None),
+        Some((_, point, tile)) => (Some(tile), Some(point)),
+        None => (None, None),
     };
     let Some(distance) = map.terrain_hit(line) else { return (tile, at) };
     if water.is_none_or(|(t, _, _)| distance < t) {
@@ -663,8 +672,8 @@ struct ReadLinePicks<'a, F> {
     tile: F,
 }
 
-impl<F: Fn(i32, i32) -> usize> LinePicks for ReadLinePicks<'_, F> {
-    fn tile(&self, x: i32, y: i32) -> usize {
+impl<F: Fn(i32, i32) -> Option<TileHandle>> LinePicks for ReadLinePicks<'_, F> {
+    fn tile(&self, x: i32, y: i32) -> Option<TileHandle> {
         (self.tile)(x, y)
     }
     fn terrain_hit(&self, line: &Ge3DLine) -> Option<f32> {
@@ -672,23 +681,23 @@ impl<F: Fn(i32, i32) -> usize> LinePicks for ReadLinePicks<'_, F> {
     }
 }
 
-/// `RTSMap::GetTileOnLine`: the tile (0: none) and coordinates when hit.
+/// `RTSMap::GetTileOnLine`: the tile and coordinates when hit.
 pub fn terrain_tile_on_line(
     mesh: &TerrainField,
-    tile: impl Fn(i32, i32) -> usize,
+    tile: impl Fn(i32, i32) -> Option<TileHandle>,
     line: &Ge3DLine,
     hit_water: bool,
-) -> (usize, Option<(i32, i32)>) {
+) -> (Option<TileHandle>, Option<(i32, i32)>) {
     tile_on_line(&ReadLinePicks { mesh, tile }, line, hit_water)
 }
 
-/// `RTSMap::GetLocationOnLine`: the tile (0: none) and hit point when hit.
+/// `RTSMap::GetLocationOnLine`: the tile and hit point when hit.
 pub fn terrain_location_on_line(
     mesh: &TerrainField,
-    tile: impl Fn(i32, i32) -> usize,
+    tile: impl Fn(i32, i32) -> Option<TileHandle>,
     line: &Ge3DLine,
     hit_water: bool,
-) -> (usize, Option<Ge3DPoint>) {
+) -> (Option<TileHandle>, Option<Ge3DPoint>) {
     location_on_line(&ReadLinePicks { mesh, tile }, line, hit_water)
 }
 

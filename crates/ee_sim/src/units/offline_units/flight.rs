@@ -62,7 +62,7 @@ impl Flight {
         let c = &class.fields;
         let cx = &u.complex;
         let max_time = if let Some(key) = u.unit.mStats {
-            world.upgrade(key.raw_u64()).ok_or("missing aircraft stats")?.fields.mFlightTime
+            world.upgrade(key).ok_or("missing aircraft stats")?.fields.mFlightTime
         } else {
             0
         };

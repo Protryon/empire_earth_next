@@ -1350,7 +1350,7 @@ fn visibility_copies_the_selected_players_byte_and_skips_grid_holes() {
 /// Copy visibility to the published terrain in column order under a single map borrow.
 pub fn refresh_terrain_visibility(world: &mut crate::World, player: PlayerHandle) {
     // Use the published RTS map, which can be behind an editor test map.
-    let Some(handle) = crate::world::WorldView::from_world(world).and_then(|v| v.map()).map(|m| m.handle()) else {
+    let Some(handle) = crate::world::WorldView::from_world(world).and_then(|v| v.map()).and_then(|m| m.key()) else {
         return;
     };
     let Some(index) = world.player_by_handle(player).map(|p| p.raw_id() as usize) else { return };
@@ -3076,7 +3076,7 @@ fn exploration_pulse_uses_the_player_bucket_and_keeps_the_original_target() {
     player.buckets[7].first = Some(source);
     player.buckets[7].count = 1;
     let handle = world.register_unplaced_player(player);
-    header.rts.mPlayers[1] = handle.raw();
+    header.rts.mPlayers[1] = Some(handle);
     header.rts.mNumPlayers = 2;
     crate::world::game_hooks::GameSession::publish(
         &mut world,

@@ -362,14 +362,7 @@ impl Work {
             }
             Self::Group(player, group, order) => {
                 let mut record = Record::new(message.kind, &mut message.fields);
-                crate::units::ffi::unit_order(
-                    store,
-                    player,
-                    group.map_or(0, crate::ids::GroupId::to_raw),
-                    order,
-                    sim_world,
-                )
-                .write_back(&mut record);
+                crate::units::ffi::unit_order(store, player, group, order, sim_world).write_back(&mut record);
             }
         }
         None
@@ -445,6 +438,9 @@ impl Message<'_> {
                     return Ok(super::UnitPass::Members(pass).advance(world).and_then(Work::unit));
                 }
                 if let Some(order) = decode_order(&record, self.kind) {
+                    if !order.is_near() {
+                        return Ok(None);
+                    }
                     return Ok(order
                         .route(&record)
                         .resolve(world, slot)

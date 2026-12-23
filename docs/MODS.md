@@ -500,11 +500,41 @@ Different from OpenEE64:
   `close`, `tick` and `command` are heard. A control on such a form is an error that names it; a handler of one of the
   game's own controls is left out, with a line in `mods.log`.
 - There, `frame_shown` cannot use `ee.ui`.
-- The functions of the interface's own bar (`alert`, `raise`, `top_button`, `show_item`) are not there yet.
 - Lists, combo boxes, movies and maps are no kinds of control on a mod's form.
 
 `ee_mods::ui` makes the forms and keeps what is open, `ee_game::iced_ui::mod_form` draws it, and
 `iced_ui::bridge::mod_form` joins the two on the interface's thread.
+
+### The game's panels
+
+A mod can put its own alerts and buttons on the panels of a running game, and hide resources:
+
+```lua
+ee.ui.alert("Raid", { art = "my_raid", rect = { 0, 0, 64, 64 }, tip = "my.raid" })       -- the scripts' first run
+ee.ui.top_button("Trade", { art = "my_buttons", rect = { 0, 0, 62, 34 }, tip = "my.trade" })
+
+ee.on("unit_killed", function() ee.ui.raise("Raid") end)
+ee.ui.on("Raid", "click", function() ee.ui.raise("Raid", false) end)
+ee.ui.on("Trade", "click", function() ee.ui.open("Market") end)
+ee.on("game_started", function() ee.ui.show_item("resources", "iron", false) end)
+```
+
+- An **alert** stands above the mini map, to the left of the game's own. It is hidden until `raise(alert, on)` shows it
+  blinking; `raise(alert, false)` takes it away.
+- A **top button** stands in the top bar, to the right of the civilization builder's, and always shows.
+- Both take `art` (a texture), `rect` (its place there, in pixels), `pressed_art` and `pressed_rect` (without them the
+  same picture) and `tip` (the key of a string). A top button without `art` looks like the civilization builder's.
+- Their events are `click`, `press`, `right_click`, `double_click`, `over` and `out`. `show` and `blink` work on them
+  too; the other functions are for the controls of forms.
+- `show_item(list, item, on)` hides an item of a list or shows it again. The one list is `resources`, with `food`,
+  `wood`, `stone`, `gold`, `iron` and `population`. The others close up toward the middle of the bar. The player still
+  has the resource: only the bar changes.
+- Every new or loaded game begins with no alert raised, every top button shown and every item there. So hide an item in
+  `game_started` and `game_loaded`, not once.
+- Four buttons of a line have the game's distance. More stand closer, and are smaller where they would touch.
+  (OpenEE64 lets them overlap.)
+
+`ee_mods::ui::hud` keeps what the mods changed, and `ee_game::iced_ui::hud_mods` puts it into the HUD.
 
 ## Computer players
 

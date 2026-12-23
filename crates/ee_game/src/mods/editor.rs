@@ -70,7 +70,7 @@ impl Editor for OpenEditor<'_> {
 
     fn is_on_map(&self, x: f32, y: f32) -> bool {
         let map = crate::gamecpp::map::map_in(self.0);
-        crate::gamecpp::map::map_tile(map, x.floor() as i64, y.floor() as i64, self.0) != 0
+        crate::gamecpp::map::map_tile(map, x.floor() as i64, y.floor() as i64, self.0).is_some()
     }
 
     fn ask(&self, request: EditorRequest) -> bool {
@@ -199,7 +199,7 @@ pub(crate) fn paints_tile(world: &World, [x, y]: [i32; 2]) -> bool {
     let corner = |x: i32, y: i32| terrain.z(x as u32, y as u32);
     let corners = [corner(x, y), corner(x + 1, y), corner(x, y + 1), corner(x + 1, y + 1)];
     let (low, high) = corners.iter().fold((f32::MAX, f32::MIN), |(low, high), z| (low.min(*z), high.max(*z)));
-    let map = world.map_by_handle(crate::gamecpp::map::map_in(world) as u64);
+    let map = world.map_by_handle(crate::gamecpp::map::map_in(world));
     let is_cliff = map.and_then(|map| map.tile(x.into(), y.into())).is_some_and(|tile| tile.terrain_type() == CLIFF);
     let height = terrain.mesh_z(x as f32 + 0.5, y as f32 + 0.5);
     let args = [whole(x), whole(y), number(height), number(high - low), ScriptValue::YesNo(is_cliff)];
@@ -305,6 +305,5 @@ fn scroll(x: i32, y: i32, world: &mut World) {
 
 fn place(places: Vec<UnitPlace>, world: &mut World) {
     let action = crate::gamecpp::editor_actions_host::sea_new(SewKind::PlaceUnitsAt { places }, world);
-    crate::commands::runtime::post(action);
-    crate::gamecpp::game_actions_cpp_host::release(action, world);
+    crate::commands::runtime::post_owned(action);
 }

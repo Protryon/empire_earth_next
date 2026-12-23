@@ -32,10 +32,6 @@ pub(crate) fn current_form_is_main_game() -> bool {
 // ---- the world's players and units through ee_sim's views (the builder's, the civilization capture's, the area
 // effects' hosts: the simulation or UI thread inside a call from C++, which holds the world)
 
-fn current_player_handle(sim_world: &ee_sim::World) -> usize {
-    WorldView::from_world(sim_world).and_then(|w| w.current_player()).map_or(0, |p| p.handle() as usize)
-}
-
 /// The save reader normalizes each flag to a Rust bool. Copy the requested value
 /// before the player view expires, using the original fallback for an empty slot.
 fn read_current_saved<R: Default>(sim_world: &ee_sim::World, read: impl FnOnce(&EeUnitsPlayerSaved) -> R) -> R {
@@ -47,7 +43,7 @@ fn read_current_saved<R: Default>(sim_world: &ee_sim::World, read: impl FnOnce(&
 
 /// `gWorld.GetCurrentPlayer()`.
 pub(crate) fn cbh_current_player(sim_world: &ee_sim::World) -> Option<ee_sim::ids::PlayerHandle> {
-    ee_sim::ids::PlayerHandle::from_raw(current_player_handle(sim_world))
+    WorldView::from_world(sim_world)?.current_player().map(|p| p.key())
 }
 
 /// `(unsigned char)gWorld.mCurrentPlayer`.

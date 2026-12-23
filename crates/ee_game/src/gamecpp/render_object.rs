@@ -712,7 +712,7 @@ impl FillHost for GameFill<'_> {
         });
     }
     fn stats_name(&mut self, unit: UnitId) -> Vec<u8> {
-        let stats = ee_sim::ids::StatsHandle::opt_u64(self.unit_rec(unit).unit.mStats);
+        let stats = self.unit_rec(unit).unit.mStats;
         // the held World's upgrade (no second World access from inside the fill)
         self.world.upgrade(stats).map_or_else(Vec::new, |u| u.name().bytes().to_vec())
     }
@@ -941,7 +941,7 @@ fn fill_live(
 }
 
 /// GetTileHasTree: whether any unit on a tile is a map object (its class has mIsTree).
-fn tile_has_tree(tile: P, sim_world: &ee_sim::World) -> bool {
+fn tile_has_tree(tile: Option<ee_sim::ids::TileHandle>, sim_world: &ee_sim::World) -> bool {
     super::map::tile_units(tile, sim_world)
         .any(|unit| super::records::try_with_unit_class_in(unit, |c| c.fields.mIsTree, sim_world).unwrap_or(false))
 }
@@ -1235,7 +1235,7 @@ enum Part {
 impl Part {
     fn anchor(self) -> UnitKey {
         match self {
-            Self::Outer(unit) => UnitKey::Handle(unit),
+            Self::Outer(unit) => UnitKey::of(unit),
             Self::After(id) => UnitKey::Id(id),
         }
     }
@@ -1273,7 +1273,7 @@ fn drawn_unit(
     lists: &FrameLists,
     owner: &crate::sim_world::WorldCell,
     part: Part,
-    tile: P,
+    tile: Option<ee_sim::ids::TileHandle>,
     drawn: &mut BTreeSet<P>,
     player: P,
     camera_yaw: f32,
@@ -1285,7 +1285,7 @@ fn drawn_unit(
         part.anchor(),
         |w, anchor| {
             let u = part.resolve(w, anchor)?;
-            let t = ee_sim::world::TileView::from_world_handle(w, tile as u64).expect("a tile");
+            let t = ee_sim::world::TileView::from_world_handle(w, tile).expect("a tile");
             let p = ee_sim::world::PlayerView::from_world_handle(w, player as u64).expect("a player");
             let facts = ee_render::gfx::fill::unit_drawn_facts(w, u, t, p, free_camera, units, objects);
             let complex = ee_sim::ids::UnitHandle::opt_raw(u.complex_key_in(w));
@@ -1356,7 +1356,7 @@ pub fn fill_render_lists(
         let editor = None::<ee_base::math::types::GeRectangle>;
         (editor, super::picker::PickScope::Pickable)
     };
-    lists.picked = rectangle.map_or_else(Vec::new, |r| super::picker::pick_ids(owner, &r, scope, 0, sim_world));
+    lists.picked = rectangle.map_or_else(Vec::new, |r| super::picker::pick_ids(owner, &r, scope, None, sim_world));
     info.fighting = 0.0;
     if !free_camera && super::ambient_io::game_count_frame() {
         info.ambient = Some(Default::default());
@@ -1373,7 +1373,7 @@ pub fn fill_render_lists(
     info.picked_unit = if !free_camera {
         let at = pointer_position();
         let unit = super::picker::pick_default_at(owner, [at.x, at.y], 1, false, sim_world);
-        UnitHandle::from_raw(unit).filter(|_| super::records::with_unit_in(unit, |u| u.unit.mHitPoints, sim_world) > 0)
+        unit.filter(|_| super::records::with_unit_in(unit, |u| u.unit.mHitPoints, sim_world) > 0)
     } else {
         None
     };
@@ -1388,7 +1388,7 @@ pub fn fill_render_lists(
                 continue;
             }
             for first in super::map::tile_units(tile, sim_world) {
-                let mut part = Part::Outer(first);
+                let mut part = Part::Outer(first.raw());
                 while let Some(candidate) =
                     drawn_unit(&lists, owner, part, tile, &mut drawn, player, info.scene.camera_yaw, sim_world)
                 {
@@ -1487,8 +1487,8 @@ pub(super) fn world_key(owner: &crate::sim_world::WorldCell, world: &ee_sim::Wor
     key.add(id(player.objects.mViewedUnit));
     key.add(id(player.objects.mSelectedViewedUnit));
     let header = ee_sim::world::WorldView::from_world(world).expect("RFIL header");
-    let map = world.map_by_handle(header.rts().get().mMap as u64).expect("published RFIL map");
-    let terrain = owner.terrain_views.read(header.rts().get().mMap as usize);
+    let map = world.map_by_handle(header.rts().get().mMap).expect("published RFIL map");
+    let terrain = owner.terrain_views.read(header.rts().get().mMap);
     for &[y, first, last] in terrain.visible_rows() {
         for x in first..=last {
             let tile = map.tile(i64::from(x as u32), i64::from(y as u32));

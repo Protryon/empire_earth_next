@@ -185,8 +185,8 @@ impl Host for MusicHost {
         }
         let _unlock = Unlock;
         self.owner.inspect(std::panic::Location::caller(), |sim_world| {
-            let player = crate::gamecpp::map::local_player(sim_world);
-            let tree = if player != 0 { crate::tech_tree::objects::player_tree(player, sim_world) } else { 0 };
+            let player = crate::gamecpp::map::local(sim_world);
+            let tree = crate::tech_tree::objects::player_tree(player, sim_world);
             if tree == 0 {
                 return None;
             }

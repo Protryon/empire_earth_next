@@ -23,6 +23,8 @@ class Orders(unittest.TestCase):
         self.assertEqual((110, 140), (row["scout_paid_ms"], row["scout_claim_ms"]))
 
     def test_clock_and_age_limit(self):
+        pair = SPEAR.replace("n=1", "n=2").replace("b=1", "b=2")
+        self.assertEqual(2, count([INVENTORY, pair], 1, 100, 300)["spear"])
         rows = [INVENTORY, SPEAR, SPEAR.replace("103", "600100"), SPEAR.replace("103", "600101")]
         self.assertEqual(1, count(rows, 1, 100, 700000)["spear"])
         self.assertEqual(0, count(rows, 1, 100, 700000, 103)["spear"])

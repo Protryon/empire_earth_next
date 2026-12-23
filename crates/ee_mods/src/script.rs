@@ -697,7 +697,7 @@ ops! {
     NoMember(s, a) { no_member(s, &a.text(1, "a member of ee")?, "ee", NOT_YET) }
     /// `ee.ui.<name>` that `ee.ui` does not hold.
     NoScreenMember(s, a) {
-        no_member(s, &a.text(1, "a member of ee.ui")?, "ee.ui", crate::ui::ops::NOT_YET)
+        no_member(s, &a.text(1, "a member of ee.ui")?, "ee.ui", &[])
     }
     FrozenGlobal(_s, a) {
         let name = a.value(1).text().unwrap_or_default();
