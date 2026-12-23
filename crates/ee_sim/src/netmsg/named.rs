@@ -59,6 +59,7 @@ mod tests {
     use super::*;
     use crate::ids::{PlayerId, UnitHandle};
     use crate::netmsg::records::EE_NETMSG_RECORD_BYTES;
+    use crate::units::game_over::Migration;
     use crate::world::Unit;
 
     /// Player 2 sends as slot 3. Player 1 is its friend, player 4 its enemy, and nobody has seat 3.
@@ -206,6 +207,21 @@ mod tests {
         let mut world = table();
         world.player_mut(PlayerId::new(1).unwrap()).unwrap().rts.mSlot = 0xff;
         assert!(plants(&world, SLOT_SERVER, ENEMYS));
+    }
+
+    /// The host left and player 2's machine runs the game: its messages carry the host's slot from then on.
+    #[test]
+    fn the_machine_that_took_the_game_over_plants_for_every_player() {
+        let mut world = table();
+        world.player_mut(PlayerId::new(1).unwrap()).unwrap().rts.mSlot = 0xff;
+        assert!(Migration { seat: 2, slot: SLOT_SERVER }.begin(&mut world).is_none());
+        for granary in [OWN, FRIENDS, ENEMYS] {
+            assert!(plants(&world, SLOT_SERVER, granary), "{granary:#x}");
+            assert!(!plants(&world, SLOT, granary), "{granary:#x}: nobody has that slot now");
+        }
+        // the player who stayed a guest
+        assert!(plants(&world, 5, ENEMYS));
+        assert!(!plants(&world, 5, OWN));
     }
 
     #[test]
