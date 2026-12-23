@@ -4,7 +4,6 @@
 #![allow(non_upper_case_globals, non_snake_case)]
 
 use core::mem::offset_of;
-use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::sync::LazyLock;
 
@@ -13,6 +12,8 @@ use ee_sim::wide_text::WideText;
 
 use crate::app::game_options::{EeAppOptionsFields, EeAppOptionsPlayerFields};
 use crate::app::settings::EeAppSettingsFields;
+
+use super::record::Record;
 
 /// A storage holds this many times its `EE_GAME_SIZE_*` bytes (ee/EEGlobalStorage.h's static_assert reads it).
 pub const EE_GAME_STORAGE_FACTOR: usize = 2;
@@ -343,49 +344,6 @@ pub fn settings_addr() -> usize {
 }
 pub fn default_settings() -> usize {
     FIRST_KEY + 2 * STRIDE
-}
-
-/// One record, or one family of them, and its lock. The lock keeps the threads apart. The cell catches a thread that
-/// comes back to a record it is changing, which panics instead of waiting for itself.
-struct Record<T> {
-    name: &'static str,
-    value: parking_lot::ReentrantMutex<RefCell<T>>,
-}
-
-impl<T> Record<T> {
-    const fn new(name: &'static str, value: T) -> Self {
-        Self { name, value: parking_lot::ReentrantMutex::new(RefCell::new(value)) }
-    }
-
-    /// Read in place, with the lock held: `f` takes a copy or a look, and asks for no other record.
-    fn read<R>(&self, f: impl FnOnce(&T) -> R) -> R {
-        let value = self.value.lock();
-        let Ok(value) = value.try_borrow() else {
-            panic!("{} was read while its mutable access is live on this thread", self.name)
-        };
-        f(&value)
-    }
-
-    /// A copy. Nothing is held while the caller uses it.
-    fn get(&self) -> T
-    where
-        T: Copy,
-    {
-        self.read(|value| *value)
-    }
-
-    fn edit<R>(&self, f: impl FnOnce(&mut T) -> R) -> R {
-        let value = self.value.lock();
-        let Ok(mut value) = value.try_borrow_mut() else {
-            panic!("{} written while another access to it is live on this thread", self.name)
-        };
-        f(&mut value)
-    }
-
-    #[cfg(test)]
-    fn is_busy(&self) -> bool {
-        self.value.try_lock().is_none()
-    }
 }
 
 /// gGamePreferences.mSettings' plain members.

@@ -1629,22 +1629,18 @@ mod tests {
     /// for its own lock there, with the World in hand.
     #[test]
     fn a_fill_that_has_the_pools_can_select_and_point_at_its_unit() {
-        let (done, filled) = std::sync::mpsc::channel();
-        std::thread::spawn(move || {
-            let world = ee_sim::World::new();
-            let slot = UnitSlot(7);
-            let mut host = GameFill::new(&world);
-            with_pools(|_| {
-                host.select();
-                host.point_at();
-            });
-            host.file(slot);
-            done.send(super::super::ro_lists::with_view(None, |f| {
-                (f.selected_units.contains(&slot), f.selected_unit == Some(slot))
-            }))
+        let world = ee_sim::World::new();
+        let slot = UnitSlot(7);
+        let mut host = GameFill::new(&world);
+        with_pools(|_| {
+            host.select();
+            host.point_at();
         });
-        let filled = filled.recv_timeout(std::time::Duration::from_secs(60));
-        assert_eq!(filled.expect("the fill waits for its own lock"), (true, true));
+        host.file(slot);
+        super::super::ro_lists::with_view(None, |f| {
+            assert!(f.selected_units.contains(&slot));
+            assert_eq!(f.selected_unit, Some(slot));
+        });
     }
 
     #[test]
