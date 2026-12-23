@@ -829,7 +829,7 @@ shims! {
     fn settings_window_mode() -> u32 = es_direct::settings_window_mode;
     fn window_set_fixed_size(window: GameWindow, fixed: i32) = es_direct::window_set_fixed_size;
     fn window_set_fullscreen(window: GameWindow, full: i32) = es_direct::window_set_fullscreen;
-    fn display_logical_size(width: EeScreensShimI32Out, height: EeScreensShimI32Out) -> i32 = es_direct::display_logical_size;
+    fn window_client_size(width: EeScreensShimI32Out, height: EeScreensShimI32Out) -> i32 = es_direct::window_client_size;
     fn window_set_size(window: GameWindow, size: [i32;2]) = es_direct::window_set_size;
     fn civ_clear_upgrades() = ui15a_direct::civ_clear_upgrades;
     fn civ_reset_points() = ui15a_direct::civ_reset_points;
@@ -1903,7 +1903,6 @@ shims! {
     fn civl_close(spec: FileHandle) = civ_direct2::civl_close;
     fn civl_delete(spec: FileHandle) = civ_direct2::civl_delete;
     fn civl_capture(name: EeScreensShimText, user: bool, result: i32, out_name: usize, upgrades: &[u32], owner: &ee_sim::app::capture::Recording) = civ_direct2::civl_capture;
-    fn disp_game_size(percent: u32, windowed: bool, width: EeScreensShimULongOut, height: EeScreensShimULongOut) = ui15a_direct::disp_game_size;
     // the status button's bodies (hud_more.rs, UI lane round 13)
     fn mff_read_bool(file: FileHandle, field: &mut bool) -> i64 = ui15a_direct::mff_read_bool;
     fn mff_write_bool(file: FileHandle, value: bool) -> i64 = ui15a_direct::mff_write_bool;

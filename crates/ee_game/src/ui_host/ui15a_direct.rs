@@ -421,17 +421,6 @@ pub(crate) fn ll_problems(
 
 // ---- display, screens calls, mouse entities, PDCS, debug sound, texts, editor start
 
-/// `GXGameSize(percent, windowed, width, height)`.
-pub(crate) fn disp_game_size(
-    percent: u32,
-    windowed: bool,
-    width: EeScreensShimULongOut,
-    height: EeScreensShimULongOut,
-) {
-    use ee_render::renderer::modes;
-    (*width.0, *height.0) = modes::game_size(&modes::display_info(), percent, windowed);
-}
-
 /// `gWorld.GetCurrentPlayer()->mSavedGroups.Reset(0x14, true)`.
 pub(crate) fn sc_hk_reset_saved(sim_world: &mut ee_sim::World) {
     ee_sim::units::player_stats::record_hotkey(sim_world);
