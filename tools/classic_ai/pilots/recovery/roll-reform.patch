@@ -1,0 +1,52 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -1613,4 +1613,8 @@
+ local function fill_requests(view, memory)
+     local mem = army(memory)
++    local hold = mem.reform
++    if hold and (view.threat_strength > 0 or view.time >= hold.limit or view.era > ERA.bronze) then
++        mem.reform, hold = nil, nil
++    end
+     local pool, list = free_pool(memory)
+     local used = {}
+@@ -1636,10 +1640,18 @@
+             else
+                 local ids, keep = {}, {}
++                local land = hold and g.mission == 2 and not g.sea and not g.air
+                 for _, s in ipairs(g.slots) do
+                     local got = nil
+                     for _, u in ipairs(list) do
+                         if not used[u.id] and u.type == s.c then
+-                            got = u.id
+-                            break
++                            if not land or not hold.members[u.id] then
++                                got = u.id
++                                break
++                            end
++                            if not hold.acted then
++                                hold.acted = true
++                                print(string.format("classic_lua party.held at=%d size=%d group=%d id=%d class=%s till=%d",
++                                    hold.at, hold.size, g.id, u.id, u.type, hold.limit))
++                            end
+                         end
+                     end
+@@ -4170,4 +4182,5 @@
+     end
+     a.raid_t = view.time
++    if a.reform and view.time >= (a.next_raid or 0) then a.reform = nil end
+     local g = G.role(a, "raid")
+     if g ~= nil then
+@@ -4193,4 +4206,13 @@
+                 g.raid_n or 0, alive, g.task ~= o.task and "fled" or (g.state == "arrived" and "nowhere"
+                 or (alive * 3 < (g.raid_n or 0) and "spent" or "time")), g.task))
++            -- Keep a party available for one normal launch check. A home
++            -- threat or a defense request can still take every soldier.
++            if g.escape_t and g.task == "retreat" and alive == g.raid_n and alive >= o.min
++                and view.era >= ERA.copper and view.era <= ERA.bronze and U.hire_for_jobs(memory)
++                and view.threat_strength == 0 and not a.push_hold and a.next_raid > view.time then
++                local ids = {}
++                for k = 1, o.min do ids[g.units[k]] = true end
++                a.reform = {members=ids, at=view.time, size=alive, limit=view.time + o.gap_ms}
++            end
+             G.disband(a, g, g.escape_t ~= nil and g.task == "retreat")
+             if not g.escape_t then a.next_raid = view.time + o.gap_ms end

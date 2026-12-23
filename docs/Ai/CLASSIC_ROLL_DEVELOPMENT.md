@@ -1149,3 +1149,190 @@ initial targets for two minutes, count recent metal workers
 and look at the effect on enemy deposits and army losses.
 Treat this as diagnosis on selected maps. Require evidence
 of broader use before any independent confirmation.
+
+## Repeat the half-crew rule away from the old raids
+
+All three maps where the half-crew rule changed orders
+saw fewer enemy metal deliveries. Only one of the five
+different initial decisions sent more attackers to recent
+metal workers. On another map the same change sent 14
+soldiers to five recent miners on two rolls and had opposite
+long-run effects. Check subsequent raid launches, time to
+a new raid and the source of the kill difference on that map.
+
+Test the unchanged half-crew rule on 1545–1552 in the same
+seats as the other pilots there. Use the ordinary controls,
+four Copper offsets, 150 minutes from Prehistoric and the
+ordinary one-sided extensions. Require real changes to
+orders. At the first change, measure attacks on recent miners,
+hits and kills on those target IDs and their deliveries in
+the next two minutes. Across the game measure enemy metal
+deliveries and miners killed by the active raids alongside
+civilian and military losses, ages, workers and the lead
+after losses. If there are fewer than four affected maps,
+extend to 1553–1560 before deciding whether the opportunity
+is common enough. Reserve independent maps for confirmation.
+
+## Follow survivors into the next party
+
+On 895 P1 offsets five and ten the half-crew rule
+made the same change at 48.44 minutes. The first two
+Copper raids returned the same number of soldiers.
+At minute 52 both armies had 34 units in three groups
+on each roll. On five the largest group had 25 and a new
+party soon took 23. On ten the largest had 15 and no
+party left for another thirteen minutes.
+
+Replay those two offsets with both policies up to 75
+minutes. Verify every tick and event through the replay,
+excluding exactly the new log lines. Trace the soldiers
+from the second party through the open orders in the main
+army. Measure the mix of classes requested, who took
+survivors, how many were available for a new raid and when
+the next one actually left. Use that evidence before trying
+to preserve a raiding force.
+
+## Losing known mines after Copper
+
+On 1595 P2 offset five the AI ended 150 minutes with
+14,031 food, 9,483 wood and 10 iron. Both former home iron
+sites were empty with a recent threat. The second full iron
+crew was working by minute 72. The land army fell from
+23 around then to two by minute 80. The known mines also
+emptied. A scout alone could not restore those jobs.
+
+Replay 1593 P1 and 1595 P2, the two of the first three
+new survey maps with the largest citizen losses. Use offsets
+0, 5 and 10 and the full passive army observer. Check each
+game against the complete unaltered run. At each sample
+after Copper, separate a completely idle army queue with
+no usable building, a missing resource, an alternate troop
+available, a reserve hold and the other reasons ordinary
+orders were absent. Look at the minutes before a mine went
+empty as well as the aftermath. Distinguish a town that
+knows no mines from a town under siege. Test the resulting
+decision first on the affected rolls.
+
+## Keep one intact party available until the next raid decision
+
+In the short 895 replays the main army filled eight or
+nine open slots with members of the second raid on three
+rolls, two on the fourth. The three smaller pools fell
+below the normal launch threshold of sixteen soldiers.
+
+From Copper through Bronze, when a retreat returns every
+member alive with at least sixteen soldiers, hold the first
+sixteen out of open requests for the main land attack
+until the next regular raid decision, at most a minute.
+Allow defenses to take them. Cancel the hold immediately
+for a home threat. Keep all other ways of forming attacks,
+the normal launch conditions, home reserve and orders.
+Do not renew an earlier hold unless another full party
+returns. Run ordinary Classic against this rule on 895
+P1 offsets five and ten. If the rule changes an order,
+repeat all four offsets, including zero, and test with
+the half-crew targeting rule on the original four maps.
+
+Compare departures after an intact return, the IDs reused,
+active raid damage and the main force's own attacks.
+Check whether faster dispatch simply repeats a retreat,
+whether the AI still protects its own workers and advances
+and whether the opponent actually loses metal or workers.
+A higher number of dispatches does not justify adoption.
+
+## Does the dock count as a land defender?
+
+On 1595 P2 offset five, a frigate appeared at the same dock
+in every production report from minute 109.76 to 150,
+with one accepted order. This counts as a busy military
+queue even if no soldiers are in training. When the town
+could not buy its requested unit, it also often had a free
+archery building and enough to pay for a different class.
+
+Run two separate pilots on 1593 P1 and 1595 P2, offsets
+zero, five and ten, using the frozen controls from the
+[metal study](CLASSIC_METAL_SUPPLY.md). Start in Prehistoric,
+follow through minute 150 and extend one-sided timeouts.
+Keep both players on ordinary rules through Copper. Check
+Bronze, where 49 of 52 observations with an idle land
+force, a stronger threat and an affordable unrequested
+alternative occurred.
+
+* In `landguard` apply the existing emergency budget only
+  when no land soldier is in production or waiting. Keep
+  every other check including the income protection, soldier
+  threshold and pending request. Ignore a warship or other
+  non-soldier for this decision only.
+* In `standin` retain normal emergency purchases. After all
+  regular orders, when outmatched with fewer than four in
+  the army, no land soldier in production or waiting and
+  pending requests for land troops that the available
+  buildings and budget cannot fill, allow a different regular
+  soldier from an idle producer. Use the ordinary budget,
+  reserve food for two citizens and choose the lowest total
+  price, then class name. Leave the original request alone.
+  Allow at most one at a time and respect population limits.
+
+Check the order that actually changed and whether the
+waiting force, class and price fit the rule. Count threats,
+land strength, empty iron sites, citizen and military losses,
+the adjusted deposit lead and the timing of the next age.
+Separate the first ten minutes of exposure from the later
+outcome. A queued unit can still be blocked from emerging.
+If a rule fires and produces real improvements for the
+defenders, check it on fresh maps before adoption.
+
+## Follow the emergency purchases on other coasts
+
+In six ordinary games on two exposed maps, `landguard`
+issued just one extra order. The town lost 31 fewer
+citizens in the first ten minutes but had fewer soldiers
+and saw far less enemy pressure. That one result cannot
+show that the soldier saved them. `standin` acted in
+three games. In the ten minutes after the first purchase
+20 more citizens died. Later on there were 40 fewer
+reports without a soldier under threat. The eventual
+citizen toll was 38 lower across both maps.
+
+Test each Bronze rule unchanged on 1553–1560, with the
+same seat and four offsets as the early defense trials.
+Use ordinary Classic as control. These maps were set aside
+for defense studies and had no part in choosing either
+production rule. Use the last shared sample through 150
+minutes on each map. Extend one-sided timeouts. Require
+the new order and cost to match a payment. Compare the
+first ten minutes and the rest of the game, worker deaths
+and continued iron production, pressure, army strength,
+the cost of casualties, age arrivals and the lead in
+deposits after losses. Check whether one map or offset
+accounts for any improvement.
+
+## Stop buying replacements when the town is safe
+
+Across 1545–1552 the additional spending helped in the
+first ten minutes. With the original income projection
+the army paid for 947 soldiers through the new rule by the
+common cutoffs. Only 144 of those payments came with fewer
+than eight soldiers on hand. The town lost fewer workers
+early and more overall.
+
+Try two restrictions separately on the original projection.
+Keep the full age reserve, projected wait and two-citizen
+food check, ordinary relief, military queue check, unit
+requests, producer and ordinary docks. From Bronze
+through Middle, `eight` stops these extra purchases at
+eight soldiers. `pressure` stops whenever the detected
+threat is no stronger than the current army. Record army
+size, strength, threat, the troop and its payment.
+
+Start on 1546–1549, offsets zero and five. Include the
+heavy losses on 1546, the weaker military exchange on
+1548 and two other maps. Continue only rules which
+change orders. Complete the same eight maps and offsets
+as the broad spending rule before choosing a candidate.
+Use the ordinary player in the same seat, 150 minutes
+and paired timeout extensions. Track the same first ten
+minutes, troop strength, citizen losses on both sides,
+mine staffing, enemy pressure, advance payments, age
+timing and adjusted deposit lead. Another fresh test is
+needed for any promising change.
