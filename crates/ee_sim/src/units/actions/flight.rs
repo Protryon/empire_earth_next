@@ -1,7 +1,6 @@
 //! A landing request can change the goal or restart ActionChanged. Keep
 //! the selected airport local to its caller, outside all nested requests.
 use super::{ActionNote, ActionReads};
-#[cfg(not(test))]
 use crate::ids::UnitHandle;
 #[cfg(not(test))]
 use crate::units::{uc_body::game::Game, uca_air as air};
@@ -30,7 +29,7 @@ impl ActionReads<'_> {
             air::take_off_from_carrier(&mut Game::for_owner(self.owner), pair, sim_world)
         }
     }
-    pub(super) fn find_nearest_airport(&mut self, sim_world: &crate::World) -> u64 {
+    pub(super) fn find_nearest_airport(&mut self, sim_world: &crate::World) -> Option<UnitHandle> {
         self.note(ActionNote::FindNearestAirport, 0, 0, sim_world);
         #[cfg(test)]
         {
@@ -39,17 +38,17 @@ impl ActionReads<'_> {
         #[cfg(not(test))]
         {
             let pair = (self.host.class, self.host.unit);
-            UnitHandle::opt_u64(air::find_nearest_airport(&mut Game::for_owner(self.owner), pair, sim_world))
+            air::find_nearest_airport(&mut Game::for_owner(self.owner), pair, sim_world)
         }
     }
-    pub(super) fn set_home_base_found(&mut self, airport: u64, sim_world: &mut crate::World) {
+    pub(super) fn set_home_base_found(&mut self, airport: Option<UnitHandle>, sim_world: &mut crate::World) {
         self.note(ActionNote::SetHomeBaseFound, 0, 0, sim_world);
         #[cfg(test)]
         let _ = airport;
         #[cfg(not(test))]
         {
             let pair = (self.host.class, self.host.unit);
-            air::set_home_base_found(&mut Game::for_owner(self.owner), pair, UnitHandle::from_u64(airport), sim_world)
+            air::set_home_base_found(&mut Game::for_owner(self.owner), pair, airport, sim_world)
         }
     }
     pub(super) fn approach_landing(&mut self, landing: bool, sim_world: &mut crate::World) {

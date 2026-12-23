@@ -124,7 +124,7 @@ fn moving_pair(xs: [i32; 2]) -> (std::cell::RefCell<crate::World>, [u64; 2]) {
         u.rts.mTileX = x;
         u.rts.mUnitID = if after == crate::units::placement::HEAD { 1 } else { 2 };
         u.tile_node = Some(Default::default());
-        crate::units::placement::link_in(&mut world, handle, after);
+        crate::units::placement::link_in(&mut world, UnitHandle::from_u64(handle).unwrap(), after);
         after = handle as usize;
         handle
     });

@@ -1690,7 +1690,7 @@ pub fn invalidate<H: CuHost + ?Sized>(h: &mut H, unit: Option<UnitHandle>, sim_w
         h.play_effect(unit, 100000, sim_world);
     }
     #[cfg(not(test))]
-    super::audio::VoiceChange::Invalidate.apply(h.world_owner(), UnitHandle::opt_u64(unit), sim_world);
+    super::audio::VoiceChange::Invalidate.apply(h.world_owner(), unit, sim_world);
     #[cfg(test)]
     {
         h.drop_path(unit, sim_world);
@@ -1764,11 +1764,7 @@ pub fn invalidate<H: CuHost + ?Sized>(h: &mut H, unit: Option<UnitHandle>, sim_w
     };
     if sound {
         #[cfg(not(test))]
-        super::audio::VoiceChange::StopAndClear { unless_looping: false }.apply(
-            h.world_owner(),
-            UnitHandle::opt_u64(unit),
-            sim_world,
-        );
+        super::audio::VoiceChange::StopAndClear { unless_looping: false }.apply(h.world_owner(), unit, sim_world);
         #[cfg(test)]
         {
             h.stop_sound(unit, false, sim_world);
@@ -2924,7 +2920,7 @@ fn animation_sound(
         return;
     }
     #[cfg(not(test))]
-    super::audio::VoiceChange::Frame(sound).apply(h.world_owner(), UnitHandle::opt_u64(unit), sim_world);
+    super::audio::VoiceChange::Frame(sound).apply(h.world_owner(), unit, sim_world);
     #[cfg(test)]
     {
         let mut f = [0.0; 4];

@@ -1584,7 +1584,7 @@ pub(super) fn carrier_in(world: &crate::World, unit: UnitHandle, u: &crate::worl
         range: class.as_ref().map_or(0.0, |c| c.unload_range()),
         tile: (x as i32, y as i32),
         count: u.cargo_len() as u32,
-        first: UnitHandle::opt_u64(u.cargo_id(0).and_then(|id| world.units().key_of(id))),
+        first: u.cargo_id(0).and_then(|id| world.units().key_of(id)),
     }
 }
 
@@ -1666,7 +1666,7 @@ impl UnloadHost for OpHost<'_> {
         return super::ucn_noted::can_unload_near(
             self.owner,
             crate::units::unit_queries::UnitQueries { class: carrier.class, unit: Some(carrier.unit) },
-            UnitHandle::from_u64(carrier.first),
+            carrier.first,
             tiles.map(Into::into),
             sim_world,
         );
@@ -3507,7 +3507,7 @@ mod work_site_tests {
         assert_eq!(before.unloading, super::super::ucx_transports::UnloadPlan::Transport { tower: false });
         assert_eq!(
             (before.unit, before.class, before.first, before.count),
-            (unit, Some(ship_class), passenger.raw_u64(), 1)
+            (unit, Some(ship_class), Some(passenger), 1)
         );
         assert_eq!(
             (before.range, before.kind, before.teleporter),
@@ -3526,7 +3526,7 @@ mod work_site_tests {
         assert_eq!(host.owner.update(|sim_world| host.transport_class(unit, sim_world)), None);
         assert_eq!(host.owner.update(|sim_world| host.departure(unit, sim_world)), Departure::Empty);
         let after = host.owner.update(|sim_world| host.carrier(unit, sim_world));
-        assert_eq!((after.count, after.first, after.kind), (0, 0, 0));
+        assert_eq!((after.count, after.first, after.kind), (0, None, 0));
     }
 
     #[test]

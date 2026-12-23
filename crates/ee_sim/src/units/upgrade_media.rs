@@ -1,6 +1,7 @@
 //! A player's unit class copy's media links (`EEUnitClassUpgrade`, EEUnitClassUpgrade.cpp): the named slots, and the
 //! turns its two selection and its two acknowledgement sounds take.
 
+use crate::ids::{GroupId, HandleKey, PlayerHandle, StatsHandle, UnitHandle};
 use crate::world::unit_class_fields::{ButtonHandle, GraphicObjectHandle};
 
 impl ButtonHandle {
@@ -68,7 +69,7 @@ impl SoundTurns {
 
 impl crate::World {
     /// Resolve the sound while the upgrade is live, before invoking the audio host.
-    pub fn upgrade_sound(&mut self, handle: u64, selection: bool, index: i32) -> u64 {
+    pub fn upgrade_sound(&mut self, handle: impl HandleKey<StatsHandle>, selection: bool, index: i32) -> u64 {
         let Some(links) = self.upgrade(handle).map(|u| u.links) else {
             return 0;
         };
@@ -78,9 +79,9 @@ impl crate::World {
 
 /// The source determines when a turn is consumed, including a silent or remote command.
 pub enum GroupCue {
-    Command { unit: u64, cue: super::selection::Sound },
-    SavedSelection(u64),
-    ScenarioOrder(u64),
+    Command { unit: Option<UnitHandle>, cue: super::selection::Sound },
+    SavedSelection(Option<UnitHandle>),
+    ScenarioOrder(GroupId),
 }
 
 impl GroupCue {
@@ -96,8 +97,7 @@ impl GroupCue {
                 // A command consumes its turn even for remote players or missing media.
                 let slot = world.sound_turns.next(selection);
                 let unit = world.units().get_by_handle(unit)?;
-                let stats = crate::ids::StatsHandle::opt_u64(unit.unit.mStats);
-                let sound = world.upgrade(stats)?.links.media_slot(slot);
+                let sound = world.upgrade(unit.unit.mStats)?.links.media_slot(slot);
                 return Some(sound);
             }
             Self::SavedSelection(unit) => {
@@ -106,11 +106,11 @@ impl GroupCue {
                 }
                 (unit, true)
             }
-            Self::ScenarioOrder(group) => ((*world.groups().get_raw(group)?.units.first()?).raw_u64(), false),
+            Self::ScenarioOrder(group) => (Some(*world.groups().get(group)?.units.first()?), false),
         };
         // Missing upgrades in saved groups and scenario orders do not consume a turn.
         let stats = world.units().get_by_handle(unit)?.unit.mStats;
-        Some(world.upgrade_sound(crate::ids::StatsHandle::opt_u64(stats), selection, -1))
+        Some(world.upgrade_sound(stats, selection, -1))
     }
 }
 
@@ -120,7 +120,8 @@ struct LocalCue {
 }
 
 impl LocalCue {
-    fn select(self, world: &mut crate::World, local: Option<u64>) -> Option<super::audio::Cue> {
+    /// `local` is the published view's player. Without a view it is `None`, without a player `Some(None)`.
+    fn select(self, world: &mut crate::World, local: Option<Option<PlayerHandle>>) -> Option<super::audio::Cue> {
         // Selection commands require a published local roster even to take
         // a turn. Other commands advance before checking who hears them.
         if local.is_none() && matches!(self.source, GroupCue::Command { cue: super::selection::Sound::Selection, .. }) {
@@ -128,14 +129,15 @@ impl LocalCue {
         }
         let sound = self.source.resolve(world)?;
         let local = local?;
-        (sound != 0 && self.player.resolve(world) == local).then(|| super::audio::Cue::new(world, sound))
+        (sound != 0 && PlayerHandle::from_u64(self.player.resolve(world)) == local)
+            .then(|| super::audio::Cue::new(world, sound))
     }
 }
 
 impl GroupCue {
     pub fn queue_in(self, world: &mut crate::World, player: impl Into<super::player_units::Roster>) {
         let local =
-            crate::world::WorldView::from_world(world).map(|view| view.current_player().map_or(0, |p| p.handle()));
+            crate::world::WorldView::from_world(world).map(|view| view.current_player().map(|p| p.player().handle()));
         let request = LocalCue { source: self, player: player.into() };
         if let Some(cue) = request.select(world, local) {
             cue.queue(world, super::audio::Playback::DefaultVolume);
@@ -146,7 +148,6 @@ impl GroupCue {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ids::UnitHandle;
 
     #[test]
     fn handles_come_from_the_tables_they_are_asked_of() {
@@ -168,43 +169,42 @@ mod tests {
     fn group_cues_preserve_remote_and_missing_upgrade_turns() {
         use crate::world::{Group, Unit, UnitClassUpgrade};
         let mut world = crate::World::new();
-        let (id, unit) = world.units_mut().insert(Box::new(Unit::new(true)), true);
-        let group =
-            world.groups_mut().alloc(Group { units: vec![UnitHandle::from_u64(unit).unwrap()], ..Default::default() });
-        assert_eq!(GroupCue::ScenarioOrder(group.to_raw()).resolve(&mut world), Some(0));
+        let (id, unit) = world.units_mut().insert_unit(Box::new(Unit::new(true)), true);
+        let group = world.groups_mut().alloc(Group { units: vec![unit], ..Default::default() });
+        assert_eq!(GroupCue::ScenarioOrder(group).resolve(&mut world), Some(0));
         let upgrade = world.register_upgrade(UnitClassUpgrade::new(None));
         let links = &mut world.upgrade_mut(upgrade).unwrap().links;
         links.set_media_slot(MediaSlot::AcknowledgeFirst, 101);
         links.set_media_slot(MediaSlot::AcknowledgeSecond, 102);
         links.set_media_slot(MediaSlot::SelectionFirst, 103);
         world.units_mut().get_mut(id).unwrap().unit.mStats = Some(upgrade);
-        assert_eq!(GroupCue::ScenarioOrder(group.to_raw()).resolve(&mut world), Some(101));
+        assert_eq!(GroupCue::ScenarioOrder(group).resolve(&mut world), Some(101));
         let remote = LocalCue {
-            source: GroupCue::Command { unit, cue: crate::units::selection::Sound::Acknowledgement },
+            source: GroupCue::Command { unit: Some(unit), cue: crate::units::selection::Sound::Acknowledgement },
             player: 77_u64.into(),
         };
-        assert!(remote.select(&mut world, Some(11)).is_none());
-        assert_eq!(GroupCue::ScenarioOrder(group.to_raw()).resolve(&mut world), Some(101));
+        assert!(remote.select(&mut world, Some(Some(PlayerHandle::fixture(11)))).is_none());
+        assert_eq!(GroupCue::ScenarioOrder(group).resolve(&mut world), Some(101));
         world.executing_local_selection = false;
-        assert_eq!(GroupCue::SavedSelection(unit).resolve(&mut world), None);
+        assert_eq!(GroupCue::SavedSelection(Some(unit)).resolve(&mut world), None);
         world.executing_local_selection = true;
-        assert_eq!(GroupCue::SavedSelection(unit).resolve(&mut world), Some(103));
-        let order = || LocalCue { source: GroupCue::ScenarioOrder(group.to_raw()), player: 11u64.into() };
-        assert!(order().select(&mut world, Some(77)).is_none());
-        let cue = order().select(&mut world, Some(11)).unwrap();
+        assert_eq!(GroupCue::SavedSelection(Some(unit)).resolve(&mut world), Some(103));
+        let order = || LocalCue { source: GroupCue::ScenarioOrder(group), player: 11u64.into() };
+        assert!(order().select(&mut world, Some(Some(PlayerHandle::fixture(77)))).is_none());
+        let cue = order().select(&mut world, Some(Some(PlayerHandle::fixture(11)))).unwrap();
         assert!(std::sync::Arc::ptr_eq(&cue.catalog, &world.shared.sounds));
         assert_eq!(cue.handle, 101);
         let selection = || LocalCue {
-            source: GroupCue::Command { unit, cue: crate::units::selection::Sound::Selection },
+            source: GroupCue::Command { unit: Some(unit), cue: crate::units::selection::Sound::Selection },
             player: 11u64.into(),
         };
         // No published world means no selection turn. The second slot
         // is silent, but still advances the next local command to the first.
         assert!(selection().select(&mut world, None).is_none());
-        assert!(selection().select(&mut world, Some(11)).is_none());
-        assert_eq!(selection().select(&mut world, Some(11)).unwrap().handle, 103);
+        assert!(selection().select(&mut world, Some(Some(PlayerHandle::fixture(11)))).is_none());
+        assert_eq!(selection().select(&mut world, Some(Some(PlayerHandle::fixture(11)))).unwrap().handle, 103);
         world.groups_mut().remove(group);
-        assert_eq!(GroupCue::ScenarioOrder(group.to_raw()).resolve(&mut world), None);
+        assert_eq!(GroupCue::ScenarioOrder(group).resolve(&mut world), None);
     }
 
     #[test]

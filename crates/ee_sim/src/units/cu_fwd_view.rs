@@ -254,7 +254,7 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game<'
         .unwrap_or_default()
     }
     fn sight_on_here(&mut self, unit: Option<UnitHandle>, sim_world: &mut crate::World) {
-        sight(self.world_owner(), UnitHandle::opt_u64(unit), None, true, sim_world);
+        sight(self.world_owner(), unit, None, true, sim_world);
     }
     fn dereference(&mut self, _unit: Option<UnitHandle>, other: Option<UnitHandle>, sim_world: &mut crate::World) {
         release_unit_ref_in(self.world_owner(), other, sim_world);
@@ -291,11 +291,7 @@ impl Relocation for OwnedLiveUnit<'_> {
             }
         }
         if let Some(from) = sight_origin {
-            super::cu_world::SightChange::Move { from, to: (x, y) }.run(
-                self.owner,
-                UnitHandle::opt_u64(unit),
-                sim_world,
-            );
+            super::cu_world::SightChange::Move { from, to: (x, y) }.run(self.owner, unit, sim_world);
         }
     }
     fn leave(&mut self, origin: &MoveOrigin, to: (i64, i64), sim_world: &mut crate::World) -> bool {
@@ -496,7 +492,7 @@ impl UnitLife for OwnedLiveUnit<'_> {
                         release.finish(self.owner, sim_world);
                     }
                     // Off-map removal can run a destructor before sight changes.
-                    sight(self.owner, UnitHandle::opt_u64(unit), None, false, sim_world);
+                    sight(self.owner, unit, None, false, sim_world);
                     Stage::Reveal(tile)
                 }
                 Pause::Hide(tile, prepared, at) => {
