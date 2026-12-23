@@ -99,7 +99,12 @@ pub(crate) fn call(
             0
         }
         EE_SCREENS_GAME_LE_LOCK => {
-            le_lock(c, a, sim_world);
+            match a {
+                0 => le_lock(c, OptionsLock::Read, sim_world),
+                1 => le_unlock(c, OptionsLock::Read, sim_world),
+                2 => le_lock(c, OptionsLock::Write, sim_world),
+                _ => le_unlock(c, OptionsLock::Write, sim_world),
+            }
             0
         }
         EE_SCREENS_GAME_LE_DIFFICULTY_LEVELS => {
@@ -118,7 +123,7 @@ pub(crate) fn call(
             le_full_player(c, a, sim_world);
             0
         }
-        EE_SCREENS_GAME_LE_FIND_GENERATOR => le_find_generator(c, a, sim_world),
+        EE_SCREENS_GAME_LE_FIND_GENERATOR => le_find_generator(c, LobbySource::from_number(a), sim_world),
         EE_SCREENS_GAME_GO_TO_EDITOR => {
             go_to_editor(c, world_cell);
             0
@@ -355,7 +360,7 @@ pub(crate) fn call(
             le_save_last_options(c, sim_world);
             0
         }
-        EE_SCREENS_GAME_LE_RULE => le_rule(c, a, b),
+        EE_SCREENS_GAME_LE_RULE => le_rule(c, LobbyRule::from_host(a, b).expect("a recorded rule")),
         EE_SCREENS_GAME_GO_REQUEST_PAUSE => {
             go_request_pause(c);
             0

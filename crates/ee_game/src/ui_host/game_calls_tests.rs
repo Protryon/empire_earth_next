@@ -222,7 +222,7 @@ fn the_small_ones() {
          options_set_difficulty(2)\noptions_write_unlock()"
     );
     let mut f = Fake::default();
-    run(&mut f, EE_SCREENS_GAME_LE_LOCK, EE_SCREENS_LE_WRITE_UNLOCK, 0, 0, sim_world);
+    run(&mut f, EE_SCREENS_GAME_LE_LOCK, 3, 0, 0, sim_world);
     assert_eq!(f.calls(), "options_write_unlock()");
     let mut f = Fake::default();
     run(&mut f, EE_SCREENS_GAME_VIEW, 0, 0, 0, sim_world);

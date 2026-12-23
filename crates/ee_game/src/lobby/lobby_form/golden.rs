@@ -277,17 +277,16 @@ impl World {
     fn send(&mut self) {
         self.line("  send 255 255".into());
     }
-    fn options_of(&self, source: u32) -> &Options {
+    fn options_of(&self, source: LobbySource) -> &Options {
         match source {
-            EE_SCREENS_LE_SOURCE_HEADER => &self.header.as_ref().unwrap().options,
-            EE_SCREENS_LE_SOURCE_COPY => &self.copy,
+            LobbySource::Header => &self.header.as_ref().unwrap().options,
+            LobbySource::Copy => &self.copy,
             _ => &self.options,
         }
     }
     /// EEOpenSaveGameFile, the header, the options check (the start's or the load screen's)
-    fn load(&mut self, text: &[u8], start: bool, load_type: u32) -> u32 {
-        let parts: Vec<&[u8]> = text.split(|&b| b == 0).collect();
-        let (file, directory) = (parts[0], parts[1]);
+    fn load(&mut self, file: &[u8], directory: &[u8], load: LobbyLoad) -> LoadOutcome {
+        let start = load == LobbyLoad::Start;
         let found = !hk(file, 0).is_multiple_of(5);
         self.line(format!("  opensave '{}' '{}' -> {}", s(file), s(directory), (!found) as i32));
         self.last_file = file.to_vec();
@@ -295,16 +294,19 @@ impl World {
             self.header = None;
         }
         if !found {
-            return EE_SCREENS_LE_LOAD_NOT_FOUND;
+            return LoadOutcome::NotFound;
         }
         let read = !hk(file, 1).is_multiple_of(4);
         self.line(format!("  header '{}' 12 34 -> {}", s(file), (!read) as i32));
         if !read {
-            return EE_SCREENS_LE_LOAD_READ_ERROR;
+            return LoadOutcome::ReadError;
         }
         let header = header_of(file);
         let ok = !hk(&self.last_file, 2).is_multiple_of(3);
-        let current = if start { self.options.r.load_type as u32 } else { load_type };
+        let current = match load {
+            LobbyLoad::Start => self.options.r.load_type,
+            LobbyLoad::Lobby(load_type) => load_type,
+        };
         self.line(format!(
             "  checksaved {} {} load {current} -> {}",
             start as i32,
@@ -315,31 +317,28 @@ impl World {
             self.header = Some(header);
         }
         if ok {
-            EE_SCREENS_LE_LOAD_OK
+            LoadOutcome::Loaded
         } else {
             self.missing = b"m1\nm2\n".to_vec();
-            EE_SCREENS_LE_LOAD_MISMATCH
+            LoadOutcome::Mismatch
         }
     }
-    fn rule(&self, which: u32, arg: u32) -> u32 {
-        match which {
-            EE_SCREENS_LE_RULE_UNIT_LIMITS => 6,
-            EE_SCREENS_LE_RULE_UNIT_LIMIT => 50 * (arg + 1),
-            EE_SCREENS_LE_RULE_WONDERS_MAXIMUM => 3,
-            EE_SCREENS_LE_RULE_MAP_SIZES => 5,
-            EE_SCREENS_LE_RULE_MAP_SIZE_NAME => 700 + arg,
-            EE_SCREENS_LE_RULE_DIFFICULTIES | EE_SCREENS_LE_RULE_SPEEDS => 4,
-            EE_SCREENS_LE_RULE_DIFFICULTY_NAME => 800 + arg,
-            EE_SCREENS_LE_RULE_SPEED_NAME => 900 + arg,
-            EE_SCREENS_LE_RULE_VARIANTS => 8,
-            EE_SCREENS_LE_RULE_VARIANT_SELECTABLE => (arg % 3 != 1) as u32,
-            EE_SCREENS_LE_RULE_VARIANT_NAME => 400 + arg,
-            EE_SCREENS_LE_RULE_RESOURCE_LEVELS => 6,
-            EE_SCREENS_LE_RULE_RESOURCE_LEVEL_NAME | EE_SCREENS_LE_RULE_STARTING_RESOURCES_NAME => 500 + arg,
-            EE_SCREENS_LE_RULE_GENERATORS => 4,
-            EE_SCREENS_LE_RULE_DEFAULT_COLOUR => [0, 1, 4, 9, 2, 15, 5, 6, 8, 9, 10, 11, 12, 13, 14, 15][arg as usize],
-            EE_SCREENS_LE_RULE_STARTING_CITIZENS => 3,
-            _ => panic!("rule {which}"),
+    fn rule(&self, rule: LobbyRule) -> u32 {
+        use LobbyRule::*;
+        match rule {
+            UnitLimits | ResourceLevels => 6,
+            UnitLimit(i) => 50 * (i + 1),
+            WondersMaximum | StartingCitizens => 3,
+            MapSizes => 5,
+            MapSizeName(i) => 700 + i,
+            Difficulties | Speeds | Generators => 4,
+            DifficultyName(i) => 800 + i,
+            SpeedName(i) => 900 + i,
+            Variants => 8,
+            VariantSelectable(i) => (i % 3 != 1) as u32,
+            VariantName(i) => 400 + i,
+            ResourceLevelName(i) => 500 + i,
+            DefaultColour(slot) => [0, 1, 4, 9, 2, 15, 5, 6, 8, 9, 10, 11, 12, 13, 14, 15][slot as usize],
         }
     }
 }
@@ -487,9 +486,9 @@ impl LobbyHost for World {
                 self.line(text);
                 self.send();
             }
-            EE_SCREENS_GAME_LE_RULE => return self.rule(a, b),
+            EE_SCREENS_GAME_LE_RULE => return self.rule(LobbyRule::from_host(a, b).unwrap()),
             EE_SCREENS_GAME_LE_FIND_GENERATOR => {
-                return match self.options_of(a).map.as_slice() {
+                return match self.options_of(LobbySource::from_number(a)).map.as_slice() {
                     [b'M', d @ b'0'..=b'3'] => (d - b'0') as u32,
                     _ => 77 | 0x8000_0000,
                 };
@@ -549,9 +548,9 @@ impl LobbyHost for World {
                 assert_eq!(arg >> 16, LE_LOAD_LIST);
                 self.list.2[(arg & 0xffff) as usize].clone()
             }
-            EE_SCREENS_TEXT_LE_MAP_TYPE => self.options_of(arg).map.clone(),
+            EE_SCREENS_TEXT_LE_MAP_TYPE => self.options_of(LobbySource::from_number(arg)).map.clone(),
             EE_SCREENS_TEXT_LE_GENERATOR_DISPLAY => format!("DM{arg}").into_bytes(),
-            EE_SCREENS_TEXT_LE_MAP_DISPLAY => [b"D", &self.options_of(arg).map[..]].concat(),
+            EE_SCREENS_TEXT_LE_MAP_DISPLAY => [b"D", &self.options_of(LobbySource::from_number(arg)).map[..]].concat(),
             EE_SCREENS_TEXT_LE_GENERATOR_NAME => format!("M{}", arg % 4).into_bytes(),
             EE_SCREENS_TEXT_LE_ENGINE => match arg {
                 2 => b"AI one".to_vec(),
@@ -564,7 +563,7 @@ impl LobbyHost for World {
             _ => panic!("text {which:#x}"),
         })
     }
-    fn put_text(&mut self, form: u32, target: TextTarget, text: &[u8], _sim_world: &mut ee_sim::World) -> u32 {
+    fn put_text(&mut self, form: u32, target: TextTarget, text: &[u8], _sim_world: &mut ee_sim::World) {
         let (which, arg) = target.host_fields();
         match which {
             EE_SCREENS_TEXT_LABEL => {
@@ -588,8 +587,6 @@ impl LobbyHost for World {
                 self.line(format!("  gameoption 2 {arg} '{}'", s(text)));
                 self.send();
             }
-            EE_SCREENS_TEXT_LE_CHECK_LOAD => return self.load(text, true, 0),
-            EE_SCREENS_TEXT_LE_OPEN_HEADER => return self.load(text, false, arg),
             EE_SCREENS_TEXT_LE_BOOT_QUESTION => {
                 let p = self.boot.clone().unwrap();
                 let line = format!(
@@ -618,7 +615,9 @@ impl LobbyHost for World {
             }
             _ => panic!("put {which:#x}"),
         }
-        0
+    }
+    fn check_file(&mut self, load: LobbyLoad, file: &[u8], directory: &[u8], _: &mut ee_sim::World) -> LoadOutcome {
+        self.load(file, directory, load)
     }
     fn string(&mut self, id: u32) -> Vec<u8> {
         format!("S{id}").into_bytes()
@@ -628,20 +627,20 @@ impl LobbyHost for World {
         let v = self.selections.get(&control).copied().unwrap_or(u32::MAX);
         (v != u32::MAX, v)
     }
-    fn player(&mut self, source: u32, index: u32, _sim_world: &ee_sim::World) -> LobbyPlayer {
+    fn player(&mut self, source: LobbySource, index: u32, _sim_world: &ee_sim::World) -> LobbyPlayer {
         match source {
-            EE_SCREENS_LE_SOURCE_BOOT => self.boot.clone().unwrap(),
-            EE_SCREENS_LE_SOURCE_HEADER => self.header.as_ref().unwrap().slots[index as usize].clone(),
+            LobbySource::Boot => self.boot.clone().unwrap(),
+            LobbySource::Header => self.header.as_ref().unwrap().slots[index as usize].clone(),
             _ => self.players[index as usize].clone(),
         }
     }
-    fn put_player(&mut self, source: u32, index: u32, player: &LobbyPlayer, _sim_world: &ee_sim::World) {
+    fn put_player(&mut self, source: LobbySource, index: u32, player: &LobbyPlayer, _sim_world: &ee_sim::World) {
         match source {
-            EE_SCREENS_LE_SOURCE_BOOT => self.boot = Some(player.clone()),
+            LobbySource::Boot => self.boot = Some(player.clone()),
             _ => self.players[index as usize] = player.clone(),
         }
     }
-    fn options(&mut self, source: u32, _sim_world: &ee_sim::World) -> EeScreensLobbyOptionsRecord {
+    fn options(&mut self, source: LobbySource, _sim_world: &ee_sim::World) -> EeScreensLobbyOptionsRecord {
         self.options_of(source).r
     }
 }

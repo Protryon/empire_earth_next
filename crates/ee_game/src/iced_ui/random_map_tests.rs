@@ -4,10 +4,7 @@
 
 use super::*;
 use crate::iced_ui::drop_list::{LIST_BEVEL, LIST_LINE_PITCH, LIST_MAX_LINES};
-use crate::lobby::lobby_form::{
-    EeScreensLobbyOptionsRecord, EeScreensLobbyPlayerRecord, LobbyPlayer, EE_SCREENS_LE_RULE_UNIT_LIMIT,
-    EE_SCREENS_LE_RULE_UNIT_LIMITS,
-};
+use crate::lobby::lobby_form::{EeScreensLobbyOptionsRecord, EeScreensLobbyPlayerRecord, LobbyPlayer};
 use iced_core::{Settings, Theme};
 use iced_test::simulator::Simulator;
 
@@ -183,29 +180,25 @@ impl LobbyHost for FakeLobbyHost {
         request: crate::lobby::lobby_form::LobbyCall,
         _sim_world: &mut ee_sim::World,
     ) -> u32 {
-        let (a, b) = match request {
+        use LobbyRule::*;
+        let rule = match request {
             LobbyCall::FindGenerator(_) => return 1,
-            LobbyCall::Rule { table, index } => (table, index),
+            LobbyCall::Rule(rule) => rule,
             _ => return 0,
         };
-        let rules: &[(u32, u32)] = &[
-            (EE_SCREENS_LE_RULE_MAP_SIZES, 3),
-            (EE_SCREENS_LE_RULE_MAP_SIZE_NAME, 100 + b),
-            (EE_SCREENS_LE_RULE_GENERATORS, 2),
-            (EE_SCREENS_LE_RULE_RESOURCE_LEVELS, 2),
-            (EE_SCREENS_LE_RULE_RESOURCE_LEVEL_NAME, 200 + b),
-            (EE_SCREENS_LE_RULE_UNIT_LIMITS, 4),
-            (EE_SCREENS_LE_RULE_UNIT_LIMIT, 50 + 50 * b),
-            (EE_SCREENS_LE_RULE_WONDERS_MAXIMUM, 3),
-            (EE_SCREENS_LE_RULE_VARIANTS, 3),
-            (EE_SCREENS_LE_RULE_VARIANT_SELECTABLE, u32::from(b != 1)),
-            (EE_SCREENS_LE_RULE_VARIANT_NAME, 400 + b),
-            (EE_SCREENS_LE_RULE_DIFFICULTIES, 3),
-            (EE_SCREENS_LE_RULE_DIFFICULTY_NAME, 500 + b),
-            (EE_SCREENS_LE_RULE_SPEEDS, 2),
-            (EE_SCREENS_LE_RULE_SPEED_NAME, 600 + b),
-        ];
-        rules.iter().find(|&&(k, _)| k == a).map_or(0, |&(_, v)| v)
+        match rule {
+            MapSizes | WondersMaximum | Variants | Difficulties => 3,
+            MapSizeName(i) => 100 + i,
+            Generators | ResourceLevels | Speeds => 2,
+            ResourceLevelName(i) => 200 + i,
+            UnitLimits => 4,
+            UnitLimit(i) => 50 + 50 * i,
+            VariantSelectable(i) => u32::from(i != 1),
+            VariantName(i) => 400 + i,
+            DifficultyName(i) => 500 + i,
+            SpeedName(i) => 600 + i,
+            DefaultColour(_) | StartingCitizens => 0,
+        }
     }
 
     fn close_form(&mut self) {
@@ -229,9 +222,17 @@ impl LobbyHost for FakeLobbyHost {
         _target: crate::lobby::lobby_form::TextTarget,
         _text: &[u8],
         _sim_world: &mut ee_sim::World,
-    ) -> u32 {
+    ) {
         self.mutations += 1;
-        0
+    }
+    fn check_file(
+        &mut self,
+        _load: crate::lobby::lobby_form::LobbyLoad,
+        _file: &[u8],
+        _directory: &[u8],
+        _sim_world: &mut ee_sim::World,
+    ) -> crate::lobby::lobby_form::LoadOutcome {
+        panic!("unexpected file check while reading snapshot")
     }
 
     fn string(&mut self, id: u32) -> Vec<u8> {
@@ -242,7 +243,7 @@ impl LobbyHost for FakeLobbyHost {
         (false, 0)
     }
 
-    fn player(&mut self, _source: u32, index: u32, _sim_world: &ee_sim::World) -> LobbyPlayer {
+    fn player(&mut self, _source: LobbySource, index: u32, _sim_world: &ee_sim::World) -> LobbyPlayer {
         if index == 0 {
             LobbyPlayer {
                 r: EeScreensLobbyPlayerRecord {
@@ -282,11 +283,11 @@ impl LobbyHost for FakeLobbyHost {
         }
     }
 
-    fn put_player(&mut self, _source: u32, _index: u32, _player: &LobbyPlayer, _sim_world: &ee_sim::World) {
+    fn put_player(&mut self, _source: LobbySource, _index: u32, _player: &LobbyPlayer, _sim_world: &ee_sim::World) {
         self.mutations += 1;
     }
 
-    fn options(&mut self, _source: u32, _sim_world: &ee_sim::World) -> EeScreensLobbyOptionsRecord {
+    fn options(&mut self, _source: LobbySource, _sim_world: &ee_sim::World) -> EeScreensLobbyOptionsRecord {
         EeScreensLobbyOptionsRecord {
             map_size: 2,
             resources: 1,

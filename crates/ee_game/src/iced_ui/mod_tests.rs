@@ -1286,8 +1286,16 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
             _target: crate::lobby::lobby_form::TextTarget,
             _text: &[u8],
             _sim_world: &mut ee_sim::World,
-        ) -> u32 {
-            0
+        ) {
+        }
+        fn check_file(
+            &mut self,
+            _load: crate::lobby::lobby_form::LobbyLoad,
+            _file: &[u8],
+            _directory: &[u8],
+            _sim_world: &mut ee_sim::World,
+        ) -> crate::lobby::lobby_form::LoadOutcome {
+            panic!("unexpected file check while reading snapshot")
         }
         fn string(&mut self, id: u32) -> Vec<u8> {
             self.resolve(id).into_bytes()
@@ -1297,7 +1305,7 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
         }
         fn player(
             &mut self,
-            _source: u32,
+            _source: crate::lobby::lobby_form::LobbySource,
             _index: u32,
             _sim_world: &ee_sim::World,
         ) -> crate::lobby::lobby_form::LobbyPlayer {
@@ -1305,7 +1313,7 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
         }
         fn put_player(
             &mut self,
-            _source: u32,
+            _source: crate::lobby::lobby_form::LobbySource,
             _index: u32,
             _player: &crate::lobby::lobby_form::LobbyPlayer,
             _sim_world: &ee_sim::World,
@@ -1313,7 +1321,7 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
         }
         fn options(
             &mut self,
-            _source: u32,
+            _source: crate::lobby::lobby_form::LobbySource,
             _sim_world: &ee_sim::World,
         ) -> crate::lobby::lobby_form::EeScreensLobbyOptionsRecord {
             crate::lobby::lobby_form::EeScreensLobbyOptionsRecord::default()

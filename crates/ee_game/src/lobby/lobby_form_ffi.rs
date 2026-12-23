@@ -237,7 +237,7 @@ impl LobbyHost for LobbyFormHost {
             LobbyText::GeneratorDisplay(index) => texts_calls::generator_display(&mut Ffi, index),
             LobbyText::GeneratorName(index) => texts_calls::generator_name(&mut Ffi, index),
             LobbyText::MapDisplay(source) => game_texts::map_display(&mut Ffi, source, sim_world),
-            LobbyText::MapType => game_view::map_type(&mut Ffi, EE_SCREENS_LE_SOURCE_LOBBY, sim_world),
+            LobbyText::MapType => game_view::map_type(&mut Ffi, LobbySource::Lobby, sim_world),
             LobbyText::MissingFiles => game_view::missing_files(&mut Ffi),
             LobbyText::SelectedFile(line) => crate::iced_ui::nav_event_screen()
                 .map_or_else(Vec::new, |screen| menus_ffi::on_model(screen, |m| m.list_line(LE_LOAD_LIST, line))),
@@ -247,7 +247,7 @@ impl LobbyHost for LobbyFormHost {
             LobbyText::ScenarioName => game_view::last_scenario(&mut Ffi),
         })
     }
-    fn put_text(&mut self, form: u32, target: TextTarget, text: &[u8], sim_world: &mut ee_sim::World) -> u32 {
+    fn put_text(&mut self, form: u32, target: TextTarget, text: &[u8], sim_world: &mut ee_sim::World) {
         match target {
             TextTarget::BootQuestion => {
                 if let Some(player) = self.boot.take() {
@@ -271,10 +271,6 @@ impl LobbyHost for LobbyFormHost {
             TextTarget::Message => Ffi.tp_message(EeScreensShimText::of(text), true),
             TextTarget::MapType => Ffi.tp_le_map_type(EeScreensShimText::of(text), sim_world),
             TextTarget::SendMapType(line) => Ffi.tp_le_send_map_type(line, EeScreensShimText::of(text)),
-            TextTarget::CheckLoad => return game_texts::check_load(&mut Ffi, text, sim_world),
-            TextTarget::OpenHeader(load_type) => {
-                return game_texts::open_lobby_header(&mut Ffi, load_type, text, sim_world);
-            }
             TextTarget::SavedName => Ffi.tp_load_saved_name(EeScreensShimText::of(name_of(text))),
             TextTarget::ScenarioName => Ffi.tp_load_scenario_name(EeScreensShimText::of(name_of(text))),
             TextTarget::FileList => {
@@ -285,7 +281,15 @@ impl LobbyHost for LobbyFormHost {
                 crate::menu::save_load_ffi::fill_files(ScreenId::InGameLoad, LE_LOAD_LIST, directory, extension, name);
             }
         }
-        0
+    }
+    fn check_file(
+        &mut self,
+        load: LobbyLoad,
+        file: &[u8],
+        directory: &[u8],
+        sim_world: &mut ee_sim::World,
+    ) -> LoadOutcome {
+        crate::lobby::lobby_calls::lobby_load(&mut Ffi, file, directory, load, sim_world)
     }
     fn string(&mut self, id: u32) -> Vec<u8> {
         game_calls::string(id)
@@ -297,20 +301,20 @@ impl LobbyHost for LobbyFormHost {
         // The file picker has a file list but no combo boxes.
         (false, 0)
     }
-    fn player(&mut self, source: u32, index: u32, sim_world: &ee_sim::World) -> LobbyPlayer {
-        if source == EE_SCREENS_LE_SOURCE_BOOT {
+    fn player(&mut self, source: LobbySource, index: u32, sim_world: &ee_sim::World) -> LobbyPlayer {
+        if source == LobbySource::Boot {
             return self.boot.clone().unwrap_or_default();
         }
         crate::lobby::lobby_calls::player(&mut Ffi, source, index, sim_world)
     }
-    fn put_player(&mut self, source: u32, index: u32, player: &LobbyPlayer, sim_world: &ee_sim::World) {
-        if source == EE_SCREENS_LE_SOURCE_BOOT {
+    fn put_player(&mut self, source: LobbySource, index: u32, player: &LobbyPlayer, sim_world: &ee_sim::World) {
+        if source == LobbySource::Boot {
             self.boot = Some(player.clone());
             return;
         }
         crate::lobby::lobby_calls::put_player(&mut Ffi, source, index, player, sim_world)
     }
-    fn options(&mut self, source: u32, sim_world: &ee_sim::World) -> EeScreensLobbyOptionsRecord {
+    fn options(&mut self, source: LobbySource, sim_world: &ee_sim::World) -> EeScreensLobbyOptionsRecord {
         crate::lobby::lobby_calls::options(&mut Ffi, source, sim_world)
     }
 }

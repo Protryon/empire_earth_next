@@ -1,8 +1,6 @@
 //! Direct screen operations shared by live controllers and recorded host tests.
 use crate::hud::main_form::{ControlGroup, UnitMenu};
-use crate::lobby::lobby_form::{
-    LobbyPlayer, EE_SCREENS_LE_READ_LOCK, EE_SCREENS_LE_READ_UNLOCK, EE_SCREENS_LE_WRITE_LOCK,
-};
+use crate::lobby::lobby_form::{LobbyPlayer, LobbyRule, LobbySource, OptionsLock};
 use crate::menu::menu_event::MenuEvent;
 use crate::rts::mouse::PointerShape;
 use crate::ui_host::game_cpp::{
@@ -271,12 +269,17 @@ pub(crate) fn cs_set_difficulty<C: Cpp + ?Sized>(c: &mut C, difficulty: i32, sim
     );
 }
 
-pub(crate) fn le_lock<C: Cpp + ?Sized>(c: &mut C, lock: u32, sim_world: &mut ee_sim::World) {
+pub(crate) fn le_lock<C: Cpp + ?Sized>(c: &mut C, lock: OptionsLock, sim_world: &mut ee_sim::World) {
     match lock {
-        EE_SCREENS_LE_READ_LOCK => c.options_read_lock(sim_world),
-        EE_SCREENS_LE_READ_UNLOCK => c.options_read_unlock(sim_world),
-        EE_SCREENS_LE_WRITE_LOCK => c.options_write_lock(sim_world),
-        _ => c.options_write_unlock(sim_world),
+        OptionsLock::Read => c.options_read_lock(sim_world),
+        OptionsLock::Write => c.options_write_lock(sim_world),
+    }
+}
+
+pub(crate) fn le_unlock<C: Cpp + ?Sized>(c: &mut C, lock: OptionsLock, sim_world: &mut ee_sim::World) {
+    match lock {
+        OptionsLock::Read => c.options_read_unlock(sim_world),
+        OptionsLock::Write => c.options_write_unlock(sim_world),
     }
 }
 
@@ -305,9 +308,9 @@ pub(crate) fn le_full_player<C: Cpp + ?Sized>(c: &mut C, slot: u32, sim_world: &
     }
 }
 
-pub(crate) fn le_find_generator<C: Cpp + ?Sized>(c: &mut C, index: u32, sim_world: &mut ee_sim::World) -> u32 {
+pub(crate) fn le_find_generator<C: Cpp + ?Sized>(c: &mut C, source: LobbySource, sim_world: &mut ee_sim::World) -> u32 {
     let mut line: u32 = 0;
-    let options = crate::lobby::lobby_calls::options_of(c, index, sim_world);
+    let options = crate::lobby::lobby_calls::options_of(c, source, sim_world);
     let found = c.find_generator(options, OutUL::of(&mut line)) == 0;
     (line & 0x7fff_ffff) | if found { 0 } else { 0x8000_0000 }
 }
@@ -697,8 +700,8 @@ pub(crate) fn le_save_last_options<C: Cpp + ?Sized>(c: &mut C, sim_world: &mut e
     c.rc_le_save_last_options(sim_world);
 }
 
-pub(crate) fn le_rule<C: Cpp + ?Sized>(c: &mut C, table: u32, index: u32) -> u32 {
-    c.rc_le_rule(table, index)
+pub(crate) fn le_rule<C: Cpp + ?Sized>(c: &mut C, rule: LobbyRule) -> u32 {
+    c.rc_le_rule(rule)
 }
 
 pub(crate) fn go_request_pause<C: Cpp + ?Sized>(c: &mut C) {

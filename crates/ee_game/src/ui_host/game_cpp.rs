@@ -204,7 +204,7 @@ use crate::civilization::civ_whole::CivQuestion;
 use crate::gamecpp::persist_parts::Header as SaveHeader;
 use crate::hud::hud_direct::{BoxCallHead, EeScreensCursorRead as CursorRead, FormCallHead};
 use crate::hud::hud_sends::Msg as HudMessage;
-use crate::lobby::lobby_form::{EeScreensLobbyOptionsRecord, LobbyPlayer};
+use crate::lobby::lobby_form::{EeScreensLobbyOptionsRecord, LobbyPlayer, LobbyRule};
 use ee_audio::sound::conductorobj::ConductorId;
 
 #[cfg(test)]
@@ -306,6 +306,7 @@ plain_args!(
     EditorKey,
     PlayerInformation,
     LobbyOption,
+    LobbyRule,
     PlayerKind,
     &HudMessage,
     [i32; 2],
@@ -1581,7 +1582,7 @@ shims! {
     @sim_world: &mut ee_sim::World; fn rc_campaign_update_checksum() = es_direct::rc_campaign_update_checksum;
     fn rc_le_disconnect() = es_direct::rc_le_disconnect;
     @sim_world: &ee_sim::World; fn rc_le_save_last_options() = crate::gamecpp::preferences::set_last_lobby_options;
-    fn rc_le_rule(which: u32, arg: u32) -> u32 = lobby_form::le_rule;
+    fn rc_le_rule(rule: LobbyRule) -> u32 = lobby_form::le_rule;
     fn rc_go_request_pause() = es_direct::rc_go_request_pause;
     @sim_world: &mut ee_sim::World; fn rc_go_exit() = cpp_direct::rc_go_exit;
     // EEUIFMainGame.cpp's host whole (main_form_calls.rs)

@@ -340,7 +340,7 @@ impl Sample {
             0x52 => intro_text(&mut intro(2, "gt_intro_history"), IntroPage::History),
             0x53 => campaign_name(&mut campaign(2, "gt_campaign_name")),
             0x57 => campaign_description(&mut campaign(3, "gt_campaign_form_description")),
-            0x60 => map_type(&mut self.nth((6, a), 0, "gt_map_type"), a, world),
+            0x60 => map_type(&mut self.nth((6, a), 0, "gt_map_type"), LobbySource::from_number(a), world),
             0x69 => missing_files(&mut settings(17, "gt_lobby_missing")),
             0x79 => current_player_name(&mut self.nth((3, CURRENT), 0, "gt_player_name_of"), world),
             0x7b => player_name(&mut self.nth((3, a), 0, "gt_player_name_of"), a, world),

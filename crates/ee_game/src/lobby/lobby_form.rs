@@ -147,89 +147,160 @@ pub const EE_SCREENS_TEXT_LE_GENERATOR_NAME: u32 = 0x65; // (line) a generator's
 #[cfg(test)]
 pub const EE_SCREENS_TEXT_LE_ENGINE: u32 = 0x66; // (choice) an engine's text (Classic, Random, an AI's name)
 #[cfg(test)]
-pub const EE_SCREENS_TEXT_LE_CHECK_LOAD: u32 = 0x67; // put (file, directory): the start's load check -> LE_LOAD_*
-#[cfg(test)]
-pub const EE_SCREENS_TEXT_LE_OPEN_HEADER: u32 = 0x68; // put (file, directory; load type): the load's -> LE_LOAD_*
-#[cfg(test)]
 pub const EE_SCREENS_TEXT_LE_MISSING: u32 = 0x69; // the last check's missing lines, each ended by a line break
 #[cfg(test)]
 pub const EE_SCREENS_TEXT_LE_BOOT_QUESTION: u32 = 0x6a; // put: the boot question on the slot copy
 #[cfg(test)]
 pub const EE_SCREENS_TEXT_LE_CHECK_LABEL: u32 = 0x6b; // (control) a check box's text label's first line; none: missing
-/// The lock's kinds.
-pub const EE_SCREENS_LE_READ_LOCK: u32 = 0;
-pub const EE_SCREENS_LE_READ_UNLOCK: u32 = 1;
-pub const EE_SCREENS_LE_WRITE_LOCK: u32 = 2;
-pub const EE_SCREENS_LE_WRITE_UNLOCK: u32 = 3;
-/// A load check's or header's outcome.
-pub const EE_SCREENS_LE_LOAD_NOT_FOUND: u32 = 0;
-pub const EE_SCREENS_LE_LOAD_READ_ERROR: u32 = 1;
-pub const EE_SCREENS_LE_LOAD_MISMATCH: u32 = 2;
-pub const EE_SCREENS_LE_LOAD_OK: u32 = 3;
-/// The slots a record comes from: the lobby options', the boot question's copy, the loaded header's.
-pub const EE_SCREENS_LE_SOURCE_LOBBY: u32 = 0;
-pub const EE_SCREENS_LE_SOURCE_BOOT: u32 = 1;
-pub const EE_SCREENS_LE_SOURCE_HEADER: u32 = 2;
-/// The game type's copy of the options (random map: shown as the copy, which keeps a loaded game's map type).
-pub const EE_SCREENS_LE_SOURCE_COPY: u32 = 3;
-/// Rule tables queried by [`LobbyCall::Rule`].
-/// How many unit limits there are to choose from, and one of them.
-pub const EE_SCREENS_LE_RULE_UNIT_LIMITS: u32 = 1;
-pub const EE_SCREENS_LE_RULE_UNIT_LIMIT: u32 = 2;
-pub const EE_SCREENS_LE_RULE_WONDERS_MAXIMUM: u32 = 4;
-pub const EE_SCREENS_LE_RULE_MAP_SIZES: u32 = 5;
-pub const EE_SCREENS_LE_RULE_MAP_SIZE_NAME: u32 = 6;
-pub const EE_SCREENS_LE_RULE_DIFFICULTIES: u32 = 7;
-pub const EE_SCREENS_LE_RULE_DIFFICULTY_NAME: u32 = 8;
-pub const EE_SCREENS_LE_RULE_SPEEDS: u32 = 9;
-pub const EE_SCREENS_LE_RULE_SPEED_NAME: u32 = 10;
-pub const EE_SCREENS_LE_RULE_VARIANTS: u32 = 11;
-pub const EE_SCREENS_LE_RULE_VARIANT_SELECTABLE: u32 = 12;
-pub const EE_SCREENS_LE_RULE_VARIANT_NAME: u32 = 13;
-pub const EE_SCREENS_LE_RULE_RESOURCE_LEVELS: u32 = 14;
-pub const EE_SCREENS_LE_RULE_RESOURCE_LEVEL_NAME: u32 = 15;
-pub const EE_SCREENS_LE_RULE_STARTING_RESOURCES_NAME: u32 = 16;
-pub const EE_SCREENS_LE_RULE_GENERATORS: u32 = 18;
-pub const EE_SCREENS_LE_RULE_DEFAULT_COLOUR: u32 = 20;
-pub const EE_SCREENS_LE_RULE_STARTING_CITIZENS: u32 = 21;
+/// The lock on the lobby's options.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OptionsLock {
+    Read,
+    Write,
+}
 
-/// One of the rules' values (EE_SCREENS_LE_RULE_*): gameoptions.yaml, db tables, generators, default colours, world constants.
+/// Where a slot or the options are read.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LobbySource {
+    /// The lobby's options.
+    Lobby,
+    /// The boot question's copy of a slot.
+    Boot,
+    /// The loaded header.
+    Header,
+    /// The game type's copy of the options (random map: shown as the copy, which keeps a loaded game's map type).
+    Copy,
+}
+
+/// The recording's numbers.
+#[cfg(test)]
+impl LobbySource {
+    pub(crate) fn from_number(number: u32) -> Self {
+        [Self::Lobby, Self::Boot, Self::Header, Self::Copy][number as usize]
+    }
+}
+
+/// Which file is checked, and against what.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum LobbyLoad {
+    /// The load screen's: against the lobby options with this load type. The lobby keeps the header.
+    Lobby(u32),
+    /// The start's check: against the lobby options.
+    Start,
+}
+
+/// What a load check found.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LoadOutcome {
+    NotFound,
+    ReadError,
+    /// The file is not of the lobby's options: [`LobbyText::MissingFiles`] says why.
+    Mismatch,
+    Loaded,
+}
+
+/// A value of the rules that the lobby shows or chooses from: how many there are, or one of them by its index.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LobbyRule {
+    UnitLimits,
+    UnitLimit(u32),
+    WondersMaximum,
+    MapSizes,
+    MapSizeName(u32),
+    Difficulties,
+    DifficultyName(u32),
+    Speeds,
+    SpeedName(u32),
+    Variants,
+    VariantSelectable(u32),
+    VariantName(u32),
+    ResourceLevels,
+    ResourceLevelName(u32),
+    Generators,
+    /// The colour a player's slot starts with.
+    DefaultColour(u32),
+    StartingCitizens,
+}
+
+/// The recording's numbers.
+#[cfg(test)]
+impl LobbyRule {
+    fn host_fields(self) -> [u32; 2] {
+        match self {
+            Self::UnitLimits => [1, 0],
+            Self::UnitLimit(index) => [2, index],
+            Self::WondersMaximum => [4, 0],
+            Self::MapSizes => [5, 0],
+            Self::MapSizeName(index) => [6, index],
+            Self::Difficulties => [7, 0],
+            Self::DifficultyName(index) => [8, index],
+            Self::Speeds => [9, 0],
+            Self::SpeedName(index) => [10, index],
+            Self::Variants => [11, 0],
+            Self::VariantSelectable(index) => [12, index],
+            Self::VariantName(index) => [13, index],
+            Self::ResourceLevels => [14, 0],
+            Self::ResourceLevelName(index) => [15, index],
+            Self::Generators => [18, 0],
+            Self::DefaultColour(slot) => [20, slot],
+            Self::StartingCitizens => [21, 0],
+        }
+    }
+
+    pub(crate) fn from_host(table: u32, index: u32) -> Option<Self> {
+        use LobbyRule::*;
+        [
+            UnitLimits,
+            UnitLimit(index),
+            WondersMaximum,
+            MapSizes,
+            MapSizeName(index),
+            Difficulties,
+            DifficultyName(index),
+            Speeds,
+            SpeedName(index),
+            Variants,
+            VariantSelectable(index),
+            VariantName(index),
+            ResourceLevels,
+            ResourceLevelName(index),
+            Generators,
+            DefaultColour(index),
+            StartingCitizens,
+        ]
+        .into_iter()
+        .find(|rule| rule.host_fields()[0] == table)
+    }
+}
+
+/// One of the rules' values: gameoptions.yaml, db tables, generators, default colours, world constants.
 #[cfg(not(test))]
-pub(crate) fn le_rule(which: u32, arg: u32) -> u32 {
+pub(crate) fn le_rule(rule: LobbyRule) -> u32 {
     let data = crate::gamecpp::database::data();
     let rules = &data.rules.game_options;
-    match which {
-        EE_SCREENS_LE_RULE_UNIT_LIMITS => crate::mods::unit_limits().len() as u32,
-        EE_SCREENS_LE_RULE_UNIT_LIMIT => crate::mods::unit_limits().get(arg as usize).copied().unwrap_or(0),
-        EE_SCREENS_LE_RULE_WONDERS_MAXIMUM => crate::gamecpp::options::rule_long(&rules.wonders_maximum) as u32,
-        EE_SCREENS_LE_RULE_MAP_SIZES => rules.map_sizes.len() as u32,
-        EE_SCREENS_LE_RULE_MAP_SIZE_NAME => rules.map_sizes.get(arg as usize).map_or(0, |r| r.name_id as u32),
-        EE_SCREENS_LE_RULE_DIFFICULTIES => rules.difficulties.len() as u32,
-        EE_SCREENS_LE_RULE_DIFFICULTY_NAME => rules.difficulties.get(arg as usize).map_or(0, |r| r.name_id as u32),
-        EE_SCREENS_LE_RULE_SPEEDS => rules.speeds.len() as u32,
-        EE_SCREENS_LE_RULE_SPEED_NAME => rules.speeds.get(arg as usize).map_or(0, |r| r.name_id as u32),
-        EE_SCREENS_LE_RULE_VARIANTS => data.variants.len() as u32,
-        EE_SCREENS_LE_RULE_VARIANT_SELECTABLE => {
-            data.game_variant(arg as usize).map_or(0, |row| row.mSelectable as u32)
+    match rule {
+        LobbyRule::UnitLimits => crate::mods::unit_limits().len() as u32,
+        LobbyRule::UnitLimit(i) => crate::mods::unit_limits().get(i as usize).copied().unwrap_or(0),
+        LobbyRule::WondersMaximum => crate::gamecpp::options::rule_long(&rules.wonders_maximum) as u32,
+        LobbyRule::MapSizes => rules.map_sizes.len() as u32,
+        LobbyRule::MapSizeName(i) => rules.map_sizes.get(i as usize).map_or(0, |r| r.name_id as u32),
+        LobbyRule::Difficulties => rules.difficulties.len() as u32,
+        LobbyRule::DifficultyName(i) => rules.difficulties.get(i as usize).map_or(0, |r| r.name_id as u32),
+        LobbyRule::Speeds => rules.speeds.len() as u32,
+        LobbyRule::SpeedName(i) => rules.speeds.get(i as usize).map_or(0, |r| r.name_id as u32),
+        LobbyRule::Variants => data.variants.len() as u32,
+        LobbyRule::VariantSelectable(i) => data.game_variant(i as usize).map_or(0, |row| row.mSelectable as u32),
+        LobbyRule::VariantName(i) => data.game_variant(i as usize).map_or(0, |row| row.mNameID as u32),
+        LobbyRule::ResourceLevels => data.starting_resources.len() as u32,
+        LobbyRule::ResourceLevelName(i) => data.starting_resources(i as usize).map_or(0, |row| row.mNameID as u32),
+        LobbyRule::Generators => crate::ui_runtime::ui_objects::map_generators().count(),
+        LobbyRule::DefaultColour(slot) => {
+            crate::app::game_options::DEFAULT_PLAYER_COLORS.get(slot as usize).map_or(0, |&colour| colour as u32)
         }
-        EE_SCREENS_LE_RULE_VARIANT_NAME => data.game_variant(arg as usize).map_or(0, |row| row.mNameID as u32),
-        EE_SCREENS_LE_RULE_RESOURCE_LEVELS => data.starting_resources.len() as u32,
-        EE_SCREENS_LE_RULE_RESOURCE_LEVEL_NAME | EE_SCREENS_LE_RULE_STARTING_RESOURCES_NAME => {
-            data.starting_resources(arg as usize).map_or(0, |row| row.mNameID as u32)
-        }
-        EE_SCREENS_LE_RULE_GENERATORS => crate::ui_runtime::ui_objects::map_generators().count(),
-        EE_SCREENS_LE_RULE_DEFAULT_COLOUR => {
-            if arg < 16 {
-                crate::app::game_options::DEFAULT_PLAYER_COLORS[arg as usize] as u32
-            } else {
-                0
-            }
-        }
-        EE_SCREENS_LE_RULE_STARTING_CITIZENS => {
+        LobbyRule::StartingCitizens => {
             data.entry(ee_data::world_constants::EEWorldConstant::kWorldStartingCitizensDefault as u32).mLongValue
                 as u32
         }
-        _ => 0,
     }
 }
 
@@ -393,8 +464,9 @@ pub enum LobbyCall {
     ComboSelect { control: u32, line: u32 },
     TriggerHere { control: u32, trigger: Fire, event: u32 },
     Trigger { form: u32, control: u32, trigger: Fire, event: u32 },
-    Lock(u32),
-    Rule { table: u32, index: u32 },
+    Lock(OptionsLock),
+    Unlock(OptionsLock),
+    Rule(LobbyRule),
     IsServer,
     PlayerInfo { field: SlotField, slot: u32, value: u32 },
     FormVisible(u32),
@@ -404,7 +476,7 @@ pub enum LobbyCall {
     TypeSelect { control: u32, line: u32 },
     ComboLines(u32),
     CurrentFormIs(u32),
-    FindGenerator(u32),
+    FindGenerator(LobbySource),
     Checkbox(u32),
     RemoveFirstLine(u32),
     FormListSelected { list_form: u32, control: u32 },
@@ -471,10 +543,16 @@ impl LobbyCall {
     /// The original recording includes game operations and boot answers too.
     pub(crate) fn host_fields(self) -> (u32, [u32; 4]) {
         match self {
-            Self::Lock(value) => (EE_SCREENS_GAME_LE_LOCK, [value, 0, 0, 0]),
-            Self::Rule { table, index } => (EE_SCREENS_GAME_LE_RULE, [table, index, 0, 0]),
+            Self::Lock(OptionsLock::Read) => (EE_SCREENS_GAME_LE_LOCK, [0, 0, 0, 0]),
+            Self::Unlock(OptionsLock::Read) => (EE_SCREENS_GAME_LE_LOCK, [1, 0, 0, 0]),
+            Self::Lock(OptionsLock::Write) => (EE_SCREENS_GAME_LE_LOCK, [2, 0, 0, 0]),
+            Self::Unlock(OptionsLock::Write) => (EE_SCREENS_GAME_LE_LOCK, [3, 0, 0, 0]),
+            Self::Rule(rule) => {
+                let [table, index] = rule.host_fields();
+                (EE_SCREENS_GAME_LE_RULE, [table, index, 0, 0])
+            }
             Self::PlayerInfo { field, slot, value } => (EE_SCREENS_GAME_LE_PLAYER_INFO, [field as u32, slot, value, 0]),
-            Self::FindGenerator(value) => (EE_SCREENS_GAME_LE_FIND_GENERATOR, [value, 0, 0, 0]),
+            Self::FindGenerator(source) => (EE_SCREENS_GAME_LE_FIND_GENERATOR, [source as u32, 0, 0, 0]),
             Self::SetOption { option, value } => (EE_SCREENS_GAME_LE_SET_OPTION, [option as u32, value, 0, 0]),
             Self::ApplySaved => (EE_SCREENS_GAME_LE_APPLY_SAVED, [0, 0, 0, 0]),
             Self::FullPlayer(value) => (EE_SCREENS_GAME_LE_FULL_PLAYER, [value, 0, 0, 0]),
@@ -502,7 +580,7 @@ pub enum LobbyText {
     Engine(u32),
     GeneratorDisplay(u32),
     GeneratorName(u32),
-    MapDisplay(u32),
+    MapDisplay(LobbySource),
     MapType,
     CheckLabel(u32),
     MissingFiles,
@@ -521,8 +599,8 @@ impl LobbyText {
             Self::Engine(index) => (EE_SCREENS_TEXT_LE_ENGINE, index),
             Self::GeneratorDisplay(index) => (EE_SCREENS_TEXT_LE_GENERATOR_DISPLAY, index),
             Self::GeneratorName(index) => (EE_SCREENS_TEXT_LE_GENERATOR_NAME, index),
-            Self::MapDisplay(source) => (EE_SCREENS_TEXT_LE_MAP_DISPLAY, source),
-            Self::MapType => (EE_SCREENS_TEXT_LE_MAP_TYPE, EE_SCREENS_LE_SOURCE_LOBBY),
+            Self::MapDisplay(source) => (EE_SCREENS_TEXT_LE_MAP_DISPLAY, source as u32),
+            Self::MapType => (EE_SCREENS_TEXT_LE_MAP_TYPE, LobbySource::Lobby as u32),
             Self::CheckLabel(control) => (EE_SCREENS_TEXT_LE_CHECK_LABEL, control),
             Self::MissingFiles => (EE_SCREENS_TEXT_LE_MISSING, 0),
             Self::SelectedFile(line) => (EE_SCREENS_TEXT_LIST_DATA, LE_LOAD_LIST << 16 | line),
@@ -543,8 +621,6 @@ pub enum TextTarget {
     Message,
     MapType,
     SendMapType(u32),
-    CheckLoad,
-    OpenHeader(u32),
     BootQuestion,
     SavedName,
     ScenarioName,
@@ -560,10 +636,8 @@ impl TextTarget {
             Self::Append(control) => (EE_SCREENS_TEXT_COMBO_APPEND, control),
             Self::Insert { control, line } => (EE_SCREENS_TEXT_COMBO_INSERT, control << 16 | line),
             Self::Message => (EE_SCREENS_TEXT_MESSAGE, 1),
-            Self::MapType => (EE_SCREENS_TEXT_LE_MAP_TYPE, EE_SCREENS_LE_SOURCE_LOBBY),
+            Self::MapType => (EE_SCREENS_TEXT_LE_MAP_TYPE, LobbySource::Lobby as u32),
             Self::SendMapType(line) => (EE_SCREENS_TEXT_LE_SEND_MAP_TYPE, line),
-            Self::CheckLoad => (EE_SCREENS_TEXT_LE_CHECK_LOAD, 0),
-            Self::OpenHeader(load_type) => (EE_SCREENS_TEXT_LE_OPEN_HEADER, load_type),
             Self::BootQuestion => (EE_SCREENS_TEXT_LE_BOOT_QUESTION, 0),
             Self::SavedName => (EE_SCREENS_TEXT_LOAD_SAVED_NAME, 0),
             Self::ScenarioName => (EE_SCREENS_TEXT_LOAD_SCENARIO_NAME, 0),
@@ -588,15 +662,23 @@ pub trait LobbyHost {
     }
     /// A text of the game, `None` when the host says it is missing.
     fn text_checked(&mut self, form: u32, field: LobbyText, sim_world: &mut ee_sim::World) -> Option<Vec<u8>>;
-    /// A text into the game; the host's answer.
-    fn put_text(&mut self, form: u32, target: TextTarget, text: &[u8], sim_world: &mut ee_sim::World) -> u32;
+    /// A text into the game.
+    fn put_text(&mut self, form: u32, target: TextTarget, text: &[u8], sim_world: &mut ee_sim::World);
+    /// A saved game or a scenario checked: its header, then its options against the lobby's.
+    fn check_file(
+        &mut self,
+        load: LobbyLoad,
+        file: &[u8],
+        directory: &[u8],
+        sim_world: &mut ee_sim::World,
+    ) -> LoadOutcome;
     /// A resource string.
     fn string(&mut self, id: u32) -> Vec<u8>;
     /// A combo box's `GetCurrentSelection`: whether it has one, and the value it wrote either way.
     fn selection(&mut self, form: u32, control: u32) -> (bool, u32);
-    fn player(&mut self, source: u32, index: u32, sim_world: &ee_sim::World) -> LobbyPlayer;
-    fn put_player(&mut self, source: u32, index: u32, player: &LobbyPlayer, sim_world: &ee_sim::World);
-    fn options(&mut self, source: u32, sim_world: &ee_sim::World) -> EeScreensLobbyOptionsRecord;
+    fn player(&mut self, source: LobbySource, index: u32, sim_world: &ee_sim::World) -> LobbyPlayer;
+    fn put_player(&mut self, source: LobbySource, index: u32, player: &LobbyPlayer, sim_world: &ee_sim::World);
+    fn options(&mut self, source: LobbySource, sim_world: &ee_sim::World) -> EeScreensLobbyOptionsRecord;
 }
 
 // ---- small helpers over the host
@@ -639,28 +721,14 @@ fn trigger<H: LobbyHost + ?Sized>(
         h.call(form, LobbyCall::Trigger { form, control, trigger: fire, event }, sim_world);
     }
 }
-/// Keep each lock paired with its release at the point where we enter
-/// the host. The numeric operation is local to this protocol boundary.
-enum OptionsLock {
-    Read,
-    Write,
-}
-
+/// Keep each lock paired with its release at the point where we enter the host.
 impl OptionsLock {
     fn acquire<H: LobbyHost + ?Sized>(self, h: &mut H, world: &mut ee_sim::World) {
-        let request = match self {
-            Self::Read => EE_SCREENS_LE_READ_LOCK,
-            Self::Write => EE_SCREENS_LE_WRITE_LOCK,
-        };
-        h.call(LE_FORM_LOBBY, LobbyCall::Lock(request), world);
+        h.call(LE_FORM_LOBBY, LobbyCall::Lock(self), world);
     }
 
     fn release<H: LobbyHost + ?Sized>(self, h: &mut H, world: &mut ee_sim::World) {
-        let request = match self {
-            Self::Read => EE_SCREENS_LE_READ_UNLOCK,
-            Self::Write => EE_SCREENS_LE_WRITE_UNLOCK,
-        };
-        h.call(LE_FORM_LOBBY, LobbyCall::Lock(request), world);
+        h.call(LE_FORM_LOBBY, LobbyCall::Unlock(self), world);
     }
 }
 pub(crate) fn read_options<H: LobbyHost + ?Sized, R>(
@@ -689,13 +757,13 @@ fn write_options<H: LobbyHost + ?Sized>(
         sim_world,
     );
 }
-fn rule<H: LobbyHost + ?Sized>(h: &mut H, which: u32, arg: u32, sim_world: &mut ee_sim::World) -> u32 {
-    h.call(LE_FORM_LOBBY, LobbyCall::Rule { table: which, index: arg }, sim_world)
+fn rule<H: LobbyHost + ?Sized>(h: &mut H, rule: LobbyRule, sim_world: &mut ee_sim::World) -> u32 {
+    h.call(LE_FORM_LOBBY, LobbyCall::Rule(rule), sim_world)
 }
 /// The unit limits there are to choose from, from the least to the most.
 pub(crate) fn unit_limits<H: LobbyHost + ?Sized>(h: &mut H, sim_world: &mut ee_sim::World) -> Vec<u32> {
-    let count = rule(h, EE_SCREENS_LE_RULE_UNIT_LIMITS, 0, sim_world);
-    (0..count).map(|i| rule(h, EE_SCREENS_LE_RULE_UNIT_LIMIT, i, sim_world)).collect()
+    let count = rule(h, LobbyRule::UnitLimits, sim_world);
+    (0..count).map(|i| rule(h, LobbyRule::UnitLimit(i), sim_world)).collect()
 }
 fn is_server<H: LobbyHost + ?Sized>(h: &mut H, sim_world: &mut ee_sim::World) -> bool {
     h.call(LE_FORM_LOBBY, LobbyCall::IsServer, sim_world) != 0
@@ -713,10 +781,10 @@ fn player_info<H: LobbyHost + ?Sized>(
     h.call(LE_FORM_LOBBY, LobbyCall::PlayerInfo { field, slot, value }, sim_world);
 }
 fn lobby_player<H: LobbyHost + ?Sized>(h: &mut H, index: u32, sim_world: &ee_sim::World) -> LobbyPlayer {
-    h.player(EE_SCREENS_LE_SOURCE_LOBBY, index as u32, sim_world)
+    h.player(LobbySource::Lobby, index as u32, sim_world)
 }
 fn put_lobby_player<H: LobbyHost + ?Sized>(h: &mut H, index: u32, p: &LobbyPlayer, sim_world: &ee_sim::World) {
-    h.put_player(EE_SCREENS_LE_SOURCE_LOBBY, index as u32, p, sim_world);
+    h.put_player(LobbySource::Lobby, index as u32, p, sim_world);
 }
 fn number(value: i64) -> Vec<u8> {
     value.to_string().into_bytes()
@@ -727,8 +795,8 @@ fn number_u(value: u32) -> Vec<u8> {
 }
 /// The game variants' selectable flags (the variant box's lines).
 fn selectable_variants<H: LobbyHost + ?Sized>(h: &mut H, sim_world: &mut ee_sim::World) -> Vec<bool> {
-    let n = rule(h, EE_SCREENS_LE_RULE_VARIANTS, 0, sim_world);
-    (0..n).map(|i| rule(h, EE_SCREENS_LE_RULE_VARIANT_SELECTABLE, i, sim_world) != 0).collect()
+    let n = rule(h, LobbyRule::Variants, sim_world);
+    (0..n).map(|i| rule(h, LobbyRule::VariantSelectable(i), sim_world) != 0).collect()
 }
 
 /// A slot and the lobby's context as the row decisions read them.
@@ -741,7 +809,7 @@ fn context_view<H: LobbyHost + ?Sized>(
     sim_world: &mut ee_sim::World,
 ) -> EeScreensLobbyContext {
     let server = is_server(h, sim_world);
-    let o = h.options(EE_SCREENS_LE_SOURCE_LOBBY, sim_world);
+    let o = h.options(LobbySource::Lobby, sim_world);
     EeScreensLobbyContext { server, multiplayer: o.multiplayer, load_type: o.load_type, host_ready: host.r.is_ready }
 }
 
@@ -980,13 +1048,13 @@ fn show_map_row<H: LobbyHost + ?Sized>(
 /// host before ready (random maps only) or labels; record games and victory stay hidden.
 pub fn show_game_options<H: LobbyHost + ?Sized>(
     h: &mut H,
-    source: u32,
+    source: LobbySource,
     host: &LobbyPlayer,
     sim_world: &mut ee_sim::World,
 ) {
     const F: u32 = LE_FORM_LOBBY;
     let o = &h.options(source, sim_world);
-    let g = h.options(EE_SCREENS_LE_SOURCE_LOBBY, sim_world);
+    let g = h.options(LobbySource::Lobby, sim_world);
     let ready = host.r.is_ready;
     let server = is_server(h, sim_world);
     if h.call(F, LobbyCall::CurrentFormIs(F), sim_world) == 0 {
@@ -1033,8 +1101,8 @@ pub fn show_game_options<H: LobbyHost + ?Sized>(
     show_option_row(h, plan.type_editable, LE_GAME_TYPE, LE_GAME_TYPE_LABEL, sim_world);
     select(h, F, LE_MAP_SIZE, o.map_size as u32, sim_world);
     let (_, size) = h.selection(F, LE_MAP_SIZE);
-    let sizes = rule(h, EE_SCREENS_LE_RULE_MAP_SIZES, 0, sim_world);
-    let id = rule(h, EE_SCREENS_LE_RULE_MAP_SIZE_NAME, if size < sizes { size } else { 0 }, sim_world);
+    let sizes = rule(h, LobbyRule::MapSizes, sim_world);
+    let id = rule(h, LobbyRule::MapSizeName(if size < sizes { size } else { 0 }), sim_world);
     let text = h.string(id);
     label(h, F, LE_MAP_SIZE_LABEL, &text, sim_world);
     show_map_row(h, plan.map_rows, LE_MAP_SIZE_LABEL0, LE_MAP_SIZE, LE_MAP_SIZE_LABEL, sim_world);
@@ -1052,7 +1120,7 @@ pub fn show_game_options<H: LobbyHost + ?Sized>(
     show(h, F, LE_SCENARIO_INFO_LABEL, plan.scenario_info, sim_world);
     let edit = plan.editable;
     select(h, F, LE_RESOURCES, o.resources as u32, sim_world);
-    let id = rule(h, EE_SCREENS_LE_RULE_STARTING_RESOURCES_NAME, o.resources as u32, sim_world);
+    let id = rule(h, LobbyRule::ResourceLevelName(o.resources as u32), sim_world);
     let text = h.string(id);
     label(h, F, LE_RESOURCES_LABEL, &text, sim_world);
     show_option_row(h, edit, LE_RESOURCES, LE_RESOURCES_LABEL, sim_world);
@@ -1075,24 +1143,20 @@ pub fn show_game_options<H: LobbyHost + ?Sized>(
     show_option_row(h, edit, LE_WONDERS, LE_WONDERS_LABEL, sim_world);
     let selectable = selectable_variants(h, sim_world);
     select(h, F, LE_VARIANT, options::variant_line(&selectable, o.variant) as u32, sim_world);
-    let id = rule(h, EE_SCREENS_LE_RULE_VARIANT_NAME, o.variant as u32, sim_world);
+    let id = rule(h, LobbyRule::VariantName(o.variant as u32), sim_world);
     let text = h.string(id);
     label(h, F, LE_VARIANT_LABEL, &text, sim_world);
     show_option_row(h, edit, LE_VARIANT, LE_VARIANT_LABEL, sim_world);
     select(h, F, LE_DIFFICULTY, o.difficulty as u32, sim_world);
-    let n = rule(h, EE_SCREENS_LE_RULE_DIFFICULTIES, 0, sim_world);
-    let id = rule(
-        h,
-        EE_SCREENS_LE_RULE_DIFFICULTY_NAME,
-        if (o.difficulty as u32) < n { o.difficulty as u32 } else { 0 },
-        sim_world,
-    );
+    let n = rule(h, LobbyRule::Difficulties, sim_world);
+    let id =
+        rule(h, LobbyRule::DifficultyName(if (o.difficulty as u32) < n { o.difficulty as u32 } else { 0 }), sim_world);
     let text = h.string(id);
     label(h, F, LE_DIFFICULTY_LABEL, &text, sim_world);
     show_option_row(h, edit, LE_DIFFICULTY, LE_DIFFICULTY_LABEL, sim_world);
     select(h, F, LE_SPEED, o.speed as u32, sim_world);
-    let n = rule(h, EE_SCREENS_LE_RULE_SPEEDS, 0, sim_world);
-    let id = rule(h, EE_SCREENS_LE_RULE_SPEED_NAME, if (o.speed as u32) < n { o.speed as u32 } else { 0 }, sim_world);
+    let n = rule(h, LobbyRule::Speeds, sim_world);
+    let id = rule(h, LobbyRule::SpeedName(if (o.speed as u32) < n { o.speed as u32 } else { 0 }), sim_world);
     let text = h.string(id);
     label(h, F, LE_SPEED_LABEL, &text, sim_world);
     show_option_row(h, edit, LE_SPEED, LE_SPEED_LABEL, sim_world);
@@ -1135,7 +1199,7 @@ pub fn update_game_options<H: LobbyHost + ?Sized>(h: &mut H, sim_world: &mut ee_
         h,
         |h, sim_world| {
             let host = lobby_player(h, 0, sim_world);
-            show_game_options(h, EE_SCREENS_LE_SOURCE_LOBBY, &host, sim_world);
+            show_game_options(h, LobbySource::Lobby, &host, sim_world);
         },
         sim_world,
     );
@@ -1151,7 +1215,7 @@ fn refresh<H: LobbyHost + ?Sized>(h: &mut H, s: &RefCell<LobbyForm>, sim_world: 
                 let p = lobby_player(h, i, sim_world);
                 show_player(h, s, &p, &host, None, sim_world);
             }
-            show_game_options(h, EE_SCREENS_LE_SOURCE_LOBBY, &host, sim_world);
+            show_game_options(h, LobbySource::Lobby, &host, sim_world);
         },
         sim_world,
     );
@@ -1197,7 +1261,7 @@ pub fn update_form<H: LobbyHost + ?Sized>(h: &mut H, s: &RefCell<LobbyForm>, sim
         |h, sim_world| {
             let titles = h.epoch_titles(sim_world);
             update_epoch_end(h, &titles, sim_world);
-            let o = h.options(EE_SCREENS_LE_SOURCE_LOBBY, sim_world);
+            let o = h.options(LobbySource::Lobby, sim_world);
             let mut end = o.epoch_end;
             if o.epoch_start != titles.count {
                 end = end.wrapping_sub(o.epoch_start);
@@ -1226,7 +1290,7 @@ fn set_player_events<H: LobbyHost + ?Sized>(
 ) {
     const F: u32 = LE_FORM_LOBBY;
     trigger(h, F, slot + LE_TYPE, Fire::Selection, EE_SCREENS_LE_PLAYER_TYPE, sim_world);
-    let colour = rule(h, EE_SCREENS_LE_RULE_DEFAULT_COLOUR, slot, sim_world);
+    let colour = rule(h, LobbyRule::DefaultColour(slot), sim_world);
     s.borrow_mut().colours[slot as usize] = colour as u32;
     trigger(h, F, slot + LE_COLOUR, Fire::ButtonUp, EE_SCREENS_LE_COLOR_UP, sim_world);
     trigger(h, F, slot + LE_COLOUR, Fire::RightUp, EE_SCREENS_LE_COLOR_DOWN, sim_world);
@@ -1298,20 +1362,20 @@ fn lobby_open<H: LobbyHost + ?Sized>(h: &mut H, s: &RefCell<LobbyForm>, sim_worl
             append(h, F, i, &number(j), sim_world);
         }
     }
-    let sizes = rule(h, EE_SCREENS_LE_RULE_MAP_SIZES, 0, sim_world);
+    let sizes = rule(h, LobbyRule::MapSizes, sim_world);
     for k in 0..sizes {
-        let id = rule(h, EE_SCREENS_LE_RULE_MAP_SIZE_NAME, k, sim_world);
+        let id = rule(h, LobbyRule::MapSizeName(k), sim_world);
         let text = h.string(id);
         append(h, F, LE_MAP_SIZE, &text, sim_world);
     }
-    let generators = rule(h, EE_SCREENS_LE_RULE_GENERATORS, 0, sim_world);
+    let generators = rule(h, LobbyRule::Generators, sim_world);
     for j in 0..generators {
         let text = h.text(F, LobbyText::GeneratorDisplay(j), sim_world);
         append(h, F, LE_MAP_TYPE, &text, sim_world);
     }
-    let levels = rule(h, EE_SCREENS_LE_RULE_RESOURCE_LEVELS, 0, sim_world);
+    let levels = rule(h, LobbyRule::ResourceLevels, sim_world);
     for j in 0..levels {
-        let id = rule(h, EE_SCREENS_LE_RULE_RESOURCE_LEVEL_NAME, j, sim_world);
+        let id = rule(h, LobbyRule::ResourceLevelName(j), sim_world);
         let text = h.string(id);
         append(h, F, LE_RESOURCES, &text, sim_world);
     }
@@ -1330,27 +1394,27 @@ fn lobby_open<H: LobbyHost + ?Sized>(h: &mut H, s: &RefCell<LobbyForm>, sim_worl
     }
     let text = h.string(LE_IDS_OFF);
     append(h, F, LE_WONDERS, &text, sim_world);
-    let wonders = rule(h, EE_SCREENS_LE_RULE_WONDERS_MAXIMUM, 0, sim_world);
+    let wonders = rule(h, LobbyRule::WondersMaximum, sim_world);
     for j in 1..=wonders {
         append(h, F, LE_WONDERS, &number(j as i64), sim_world);
     }
-    let variants = rule(h, EE_SCREENS_LE_RULE_VARIANTS, 0, sim_world);
+    let variants = rule(h, LobbyRule::Variants, sim_world);
     for j in 0..variants {
-        if rule(h, EE_SCREENS_LE_RULE_VARIANT_SELECTABLE, j, sim_world) != 0 {
-            let id = rule(h, EE_SCREENS_LE_RULE_VARIANT_NAME, j, sim_world);
+        if rule(h, LobbyRule::VariantSelectable(j), sim_world) != 0 {
+            let id = rule(h, LobbyRule::VariantName(j), sim_world);
             let text = h.string(id);
             append(h, F, LE_VARIANT, &text, sim_world);
         }
     }
-    let n = rule(h, EE_SCREENS_LE_RULE_DIFFICULTIES, 0, sim_world);
+    let n = rule(h, LobbyRule::Difficulties, sim_world);
     for k in 0..n {
-        let id = rule(h, EE_SCREENS_LE_RULE_DIFFICULTY_NAME, k, sim_world);
+        let id = rule(h, LobbyRule::DifficultyName(k), sim_world);
         let text = h.string(id);
         append(h, F, LE_DIFFICULTY, &text, sim_world);
     }
-    let n = rule(h, EE_SCREENS_LE_RULE_SPEEDS, 0, sim_world);
+    let n = rule(h, LobbyRule::Speeds, sim_world);
     for k in 0..n {
-        let id = rule(h, EE_SCREENS_LE_RULE_SPEED_NAME, k, sim_world);
+        let id = rule(h, LobbyRule::SpeedName(k), sim_world);
         let text = h.string(id);
         append(h, F, LE_SPEED, &text, sim_world);
     }
@@ -1379,15 +1443,14 @@ fn activate<H: LobbyHost + ?Sized>(h: &mut H, s: &RefCell<LobbyForm>, sim_world:
 /// `LobbyCheckStart`: whether the game may start (a loaded game's file opens and matches; the players, colours,
 /// teams and ready boxes), each reason shown.
 fn check_start<H: LobbyHost + ?Sized>(h: &mut H, sim_world: &mut ee_sim::World) -> bool {
-    let o = h.options(EE_SCREENS_LE_SOURCE_LOBBY, sim_world);
+    let o = h.options(LobbySource::Lobby, sim_world);
     let mut load_ok = true;
     if o.load_type != 0 {
         let directory: &[u8] = if o.load_type == 2 { b"Saved Games\\" } else { b"Scenarios\\" };
         let file = h.text(LE_FORM_LOBBY, LobbyText::MapType, sim_world);
-        let outcome =
-            h.put_text(LE_FORM_LOBBY, TextTarget::CheckLoad, &[&file[..], b"\0", directory].concat(), sim_world);
+        let outcome = h.check_file(LobbyLoad::Start, &file, directory, sim_world);
         load_problem(h, outcome, sim_world);
-        load_ok = outcome == EE_SCREENS_LE_LOAD_OK;
+        load_ok = outcome == LoadOutcome::Loaded;
     }
     let mut slots = [EeScreensLobbyStartSlot::default(); 16];
     for (i, slot) in slots.iter_mut().enumerate() {
@@ -1410,12 +1473,12 @@ fn check_start<H: LobbyHost + ?Sized>(h: &mut H, sim_world: &mut ee_sim::World) 
 }
 
 /// A load check's or header's problem shown: the file not found, a read error, the options' missing lines.
-fn load_problem<H: LobbyHost + ?Sized>(h: &mut H, outcome: u32, sim_world: &mut ee_sim::World) {
+fn load_problem<H: LobbyHost + ?Sized>(h: &mut H, outcome: LoadOutcome, sim_world: &mut ee_sim::World) {
     let text = match outcome {
-        EE_SCREENS_LE_LOAD_NOT_FOUND => h.string(LE_IDS_NOT_FOUND),
-        EE_SCREENS_LE_LOAD_READ_ERROR => h.string(LE_IDS_READ_ERROR),
-        EE_SCREENS_LE_LOAD_MISMATCH => h.text(LE_FORM_LOBBY, LobbyText::MissingFiles, sim_world),
-        _ => return,
+        LoadOutcome::NotFound => h.string(LE_IDS_NOT_FOUND),
+        LoadOutcome::ReadError => h.string(LE_IDS_READ_ERROR),
+        LoadOutcome::Mismatch => h.text(LE_FORM_LOBBY, LobbyText::MissingFiles, sim_world),
+        LoadOutcome::Loaded => return,
     };
     message(h, &text, sim_world);
 }
@@ -1444,14 +1507,9 @@ fn find_file<H: LobbyHost + ?Sized>(
             if selection != u32::MAX {
                 let picked = h.text(LE_FORM_LOAD, LobbyText::SelectedFile(selection), sim_world);
                 let file = [&picked[..], extension].concat();
-                let outcome = h.put_text(
-                    LE_FORM_LOBBY,
-                    TextTarget::OpenHeader(load_type),
-                    &[&file[..], b"\0", directory].concat(),
-                    sim_world,
-                );
+                let outcome = h.check_file(LobbyLoad::Lobby(load_type), &file, directory, sim_world);
                 match outcome {
-                    EE_SCREENS_LE_LOAD_OK => {
+                    LoadOutcome::Loaded => {
                         name = picked;
                         h.call(
                             LE_FORM_LOBBY,
@@ -1463,11 +1521,11 @@ fn find_file<H: LobbyHost + ?Sized>(
                         result = rebuild_players(h, s, sim_world);
                         done = true;
                     }
-                    EE_SCREENS_LE_LOAD_MISMATCH => {
+                    LoadOutcome::Mismatch => {
                         load_problem(h, outcome, sim_world);
                         result = LE_LOAD_ERROR;
                     }
-                    _ => load_problem(h, outcome, sim_world),
+                    LoadOutcome::NotFound | LoadOutcome::ReadError => load_problem(h, outcome, sim_world),
                 }
             }
         },
@@ -1524,11 +1582,11 @@ fn rebuild_players<H: LobbyHost + ?Sized>(h: &mut H, s: &RefCell<LobbyForm>, sim
         }
     }
     let mut out_of_slots = false;
-    let saved_game = h.options(EE_SCREENS_LE_SOURCE_LOBBY, sim_world).load_type == 2;
+    let saved_game = h.options(LobbySource::Lobby, sim_world).load_type == 2;
     if !humans.is_empty() {
         if saved_game {
             for j in 0..16 {
-                let saved = h.player(EE_SCREENS_LE_SOURCE_HEADER, j, sim_world);
+                let saved = h.player(LobbySource::Header, j, sim_world);
                 let human = saved.r.kind.is_person();
                 if human {
                     if let Some(k) = humans.iter().position(|p| name_eq(&p.name, &saved.name)) {
@@ -1556,14 +1614,14 @@ fn rebuild_players<H: LobbyHost + ?Sized>(h: &mut H, s: &RefCell<LobbyForm>, sim
                 put_lobby_player(h, p.r.slot, &p, sim_world);
             }
         } else {
-            let saved = h.player(EE_SCREENS_LE_SOURCE_HEADER, 0, sim_world);
+            let saved = h.player(LobbySource::Header, 0, sim_world);
             let mut p = humans.pop().unwrap();
             keep_human(&mut p, &saved);
             put_lobby_player(h, p.r.slot, &p, sim_world);
             let count = h.call(LE_FORM_LOBBY, LobbyCall::HeaderPlayers, sim_world) as i32;
             for j in 1..16i32 {
                 if j < count.wrapping_sub(1) {
-                    let saved = h.player(EE_SCREENS_LE_SOURCE_HEADER, j as u32, sim_world);
+                    let saved = h.player(LobbySource::Header, j as u32, sim_world);
                     if saved.r.b36 {
                         let Some(mut p) = others.pop() else {
                             out_of_slots = true;
@@ -1616,7 +1674,7 @@ fn name_eq(a: &[u8], b: &[u8]) -> bool {
 /// `LobbyIsColorUnique`: at most one human uses the colour (always for a loaded game).
 fn is_color_unique<H: LobbyHost + ?Sized>(h: &mut H, colour: u32, sim_world: &ee_sim::World) -> bool {
     let mut count = 0;
-    if h.options(EE_SCREENS_LE_SOURCE_LOBBY, sim_world).load_type == 0 {
+    if h.options(LobbySource::Lobby, sim_world).load_type == 0 {
         for i in 0..16 {
             let p = lobby_player(h, i, sim_world);
             if p.r.color == colour && p.r.kind == PlayerKind::Human {
@@ -1632,7 +1690,7 @@ fn is_color_unique<H: LobbyHost + ?Sized>(h: &mut H, colour: u32, sim_world: &ee
 /// An option event's change (ee_screens lobby_options.rs option_change): each message sent and its value stored,
 /// under the options' write lock (the caller's).
 fn change_option<H: LobbyHost + ?Sized>(h: &mut H, option: LobbyOption, selection: u32, sim_world: &mut ee_sim::World) {
-    let o = h.options(EE_SCREENS_LE_SOURCE_LOBBY, sim_world);
+    let o = h.options(LobbySource::Lobby, sim_world);
     let titles = h.epoch_titles(sim_world);
     let state =
         EeScreensLobbyOptionState { current: o, epoch_count: titles.count, unit_limits: unit_limits(h, sim_world) };
@@ -1770,7 +1828,7 @@ fn change_player_type<H: LobbyHost + ?Sized>(
                 }
                 if changed {
                     if ask {
-                        h.put_player(EE_SCREENS_LE_SOURCE_BOOT, 0, &p, sim_world);
+                        h.put_player(LobbySource::Boot, 0, &p, sim_world);
                         let text = h.string(LE_IDS_BOOT);
                         h.put_text(LE_FORM_LOBBY, TextTarget::BootQuestion, &text, sim_world);
                     } else {
@@ -1828,7 +1886,7 @@ fn change_ready<H: LobbyHost + ?Sized>(h: &mut H, control: u32, s: &RefCell<Lobb
                         show_player(h, s, &other, &p, None, sim_world);
                     }
                     show_player(h, s, &p, &p, None, sim_world);
-                    show_game_options(h, EE_SCREENS_LE_SOURCE_LOBBY, &p, sim_world);
+                    show_game_options(h, LobbySource::Lobby, &p, sim_world);
                 } else {
                     let other = lobby_player(h, 0, sim_world);
                     show_player(h, s, &p, &other, None, sim_world);
@@ -1844,17 +1902,17 @@ fn change_ready<H: LobbyHost + ?Sized>(h: &mut H, control: u32, s: &RefCell<Lobb
 /// The boot question answered yes: the slot's client booted, the slot reset (not ready, default citizens, no name or
 /// team, the classic engine) to the chosen type.
 fn boot_yes<H: LobbyHost + ?Sized>(h: &mut H, sim_world: &mut ee_sim::World) {
-    let mut p = h.player(EE_SCREENS_LE_SOURCE_BOOT, 0, sim_world);
+    let mut p = h.player(LobbySource::Boot, 0, sim_world);
     write_options(
         h,
         |h, sim_world| {
             p.r.is_ready = false;
-            p.r.citizens = rule(h, EE_SCREENS_LE_RULE_STARTING_CITIZENS, 0, sim_world) as u32;
+            p.r.citizens = rule(h, LobbyRule::StartingCitizens, sim_world) as u32;
             p.name.clear();
             p.r.ping = 0.0;
             p.r.team = 0;
             p.r.engine = 0; // port: kEECPChoiceClassic
-            h.put_player(EE_SCREENS_LE_SOURCE_BOOT, 0, &p, sim_world);
+            h.put_player(LobbySource::Boot, 0, &p, sim_world);
             h.call(LE_FORM_LOBBY, LobbyCall::BootRefuse(p.r.kind), sim_world);
             put_lobby_player(h, p.r.slot, &p, sim_world);
             h.call(LE_FORM_LOBBY, LobbyCall::BootFree, sim_world);
@@ -1865,7 +1923,7 @@ fn boot_yes<H: LobbyHost + ?Sized>(h: &mut H, sim_world: &mut ee_sim::World) {
 
 /// The boot question answered no: the slot's type box back on its first line.
 fn boot_no<H: LobbyHost + ?Sized>(h: &mut H, sim_world: &mut ee_sim::World) {
-    let p = h.player(EE_SCREENS_LE_SOURCE_BOOT, 0, sim_world);
+    let p = h.player(LobbySource::Boot, 0, sim_world);
     select(h, LE_FORM_LOBBY, (p.r.slot as u32).wrapping_add(LE_TYPE), 0, sim_world);
     h.call(LE_FORM_LOBBY, LobbyCall::BootFree, sim_world);
 }
@@ -2172,7 +2230,7 @@ pub fn dispatch<H: LobbyHost + ?Sized>(
                 |h, sim_world| {
                     let control = entity(h, sim_world);
                     let checked = h.call(LE_FORM_EVENT, LobbyCall::Checkbox(control), sim_world) != 0;
-                    if checked != h.options(EE_SCREENS_LE_SOURCE_LOBBY, sim_world).victory {
+                    if checked != h.options(LobbySource::Lobby, sim_world).victory {
                         h.call(
                             LE_FORM_LOBBY,
                             LobbyCall::SendOption { option: LobbyOption::Victory, value: checked as u32 },
@@ -2195,7 +2253,7 @@ pub fn dispatch<H: LobbyHost + ?Sized>(
                 write_options(
                     h,
                     |h, sim_world| {
-                        let load_type = h.options(EE_SCREENS_LE_SOURCE_LOBBY, sim_world).load_type;
+                        let load_type = h.options(LobbySource::Lobby, sim_world).load_type;
                         match options::game_type_action(selection as u32, load_type) {
                             Some(source @ (GameSource::Scenario | GameSource::SavedGame)) => {
                                 let open = if source == GameSource::Scenario {
@@ -2209,7 +2267,7 @@ pub fn dispatch<H: LobbyHost + ?Sized>(
                                     sim_world,
                                 );
                                 h.call(LE_FORM_EVENT, LobbyCall::Push(LE_FORM_LOAD), sim_world);
-                                let load_type = h.options(EE_SCREENS_LE_SOURCE_LOBBY, sim_world).load_type;
+                                let load_type = h.options(LobbySource::Lobby, sim_world).load_type;
                                 s.borrow_mut().cancel_load_type = load_type;
                             }
                             Some(GameSource::RandomMap) => {
@@ -2220,7 +2278,7 @@ pub fn dispatch<H: LobbyHost + ?Sized>(
                                 );
                                 h.call(LE_FORM_LOBBY, LobbyCall::RandomMapOptions, sim_world);
                                 let host = lobby_player(h, 0, sim_world);
-                                show_game_options(h, EE_SCREENS_LE_SOURCE_COPY, &host, sim_world);
+                                show_game_options(h, LobbySource::Copy, &host, sim_world);
                                 for i in 0..16 {
                                     let p = lobby_player(h, i, sim_world);
                                     show_player(h, s, &p, &host, None, sim_world);
