@@ -976,7 +976,7 @@ impl<'a> ScenarioRecords<'a> {
         PlayerChoice::read(kind, view.map_or(0, |view| view.num_players() as u32), |slot, human| {
             view.and_then(|view| view.player(slot as usize)).is_some_and(|p| {
                 if human {
-                    !p.player().objects.mHumanPlayer.is_null()
+                    p.player().objects.mHumanPlayer.is_some()
                 } else {
                     p.has_computer_player()
                 }

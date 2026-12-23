@@ -59,7 +59,7 @@ pub fn tree_raw(tree: Option<TechTreeId>) -> usize {
 /// tree. This needs neither terrain nor a published roster.
 pub(crate) fn attached_player_in(world: &crate::World, id: TechTreeId) -> Option<PlayerHandle> {
     let tree = world.tech().tree_fields(id);
-    let handle = PlayerHandle::from_raw(tree.mPlayer.raw());
+    let handle = tree.mPlayer;
     if handle.is_some() || !world.standalone_match() {
         return handle;
     }
@@ -218,14 +218,13 @@ mod tests {
     #[test]
     fn an_epoch_reads_its_explicit_owner_before_the_roster_is_installed() {
         use crate::units::player_kind::EeUnitsPlayerKindTag;
-        use crate::units::player_objects::HumanPlayerHandle;
         let mut w = crate::World::new();
         let mut human = Box::new(crate::world::Player::new());
         human.kind.mKind = EeUnitsPlayerKindTag::Human;
         let h = w.register_unplaced_player(human);
         let t = w.tech_mut().new_tree();
         let tree = w.tech_mut().tree_mut(t).unwrap();
-        tree.mPlayer = HumanPlayerHandle::from_raw(h.raw());
+        tree.mPlayer = Some(h);
         tree.mPlayerIndex = -1;
         let epoch = w.tech_mut().new_node(true);
         let data = w.tech_mut().new_data();
@@ -235,7 +234,7 @@ mod tests {
         fields.mData = Some(data);
         assert_eq!(TreeOwner(t).read(&w, None), Some(h));
         assert_eq!(build_time(&w, epoch), 321);
-        w.tech_mut().tree_mut(t).unwrap().mPlayer = HumanPlayerHandle::NONE;
+        w.tech_mut().tree_mut(t).unwrap().mPlayer = None;
         assert_eq!(TreeOwner(t).read(&w, None), None);
         assert_eq!(build_time(&w, epoch), 160);
     }

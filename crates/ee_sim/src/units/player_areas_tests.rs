@@ -482,7 +482,7 @@ fn area_sequences_are_world_owned_and_only_consume_valid_requests() {
     };
     let town = world.towns().get(handle).unwrap();
     assert_eq!(town.town.mTownID, i32::MIN);
-    assert_eq!(town.town.mPlayer.raw(), 77);
+    assert_eq!(town.town.mPlayer, PlayerHandle::from_raw(77));
     assert_eq!(town.town.mReach, 0x100);
     assert!(town.town.mPatrolGroup.is_none());
     assert_eq!(town.area.area.area_type, 5);

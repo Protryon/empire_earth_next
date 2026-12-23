@@ -1121,7 +1121,7 @@ fn fill_ghost_records(
         let upgrade = obj.upgrade as P;
         let source = sim_world.upgrade(upgrade as u64).expect("ghost stats").links.mModel;
         record.unit.head.source = source;
-        let player_color = player_color(g.mPlayer.raw(), sim_world);
+        let player_color = super::pcolor(g.mPlayer, sim_world);
         let mut t = obj.transformation;
         t.m[2][3] += 0.001;
         let unit_type = sim_world.unit_classes().by_handle(class).expect("ghost class").fields.mUnitType as i32 as i64;
@@ -1137,7 +1137,13 @@ fn fill_ghost_records(
         record.unit.head.animation = (g.mAnimation as i64) as i32;
         record.unit.head.texture = Gobj::of(owner.shared().graphics.active(), source).and_then(|graphic| {
             let own = graphic.texture(record.unit.head.animation as usize);
-            textures.drawn(sim_world, g.mPlayer.raw() as i32, unit_type as i32, &graphic, own)
+            textures.drawn(
+                sim_world,
+                ee_sim::ids::PlayerHandle::opt_raw(g.mPlayer) as i32,
+                unit_type as i32,
+                &graphic,
+                own,
+            )
         });
         record.unit.head.source2 = GraphicObjectHandle::NONE;
         record.unit.head.is_fogged = false;

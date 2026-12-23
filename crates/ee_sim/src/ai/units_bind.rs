@@ -475,7 +475,7 @@ impl<'t> Seat<'t> {
     /// differs from its kind. Installed matches own the controller kind.
     pub(super) fn human_controller(&self, player: &PlayerView<'_>) -> bool {
         if self.t.header().is_some() {
-            !player.player().objects.mHumanPlayer.is_null()
+            player.player().objects.mHumanPlayer.is_some()
         } else {
             player.player().is_human()
         }

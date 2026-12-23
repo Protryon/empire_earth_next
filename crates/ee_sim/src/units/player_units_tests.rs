@@ -181,11 +181,11 @@ impl PlayerHost for World {
     fn request_sharing(
         &mut self,
         _: &dyn crate::world::game_hooks::GameWorld,
-        other: u64,
+        other: PlayerHandle,
         add: bool,
         _sim_world: &mut crate::World,
     ) {
-        self.log.push(format!("request {other} {add}"));
+        self.log.push(format!("request {} {add}", other.raw()));
     }
     fn complex_sight(
         &mut self,

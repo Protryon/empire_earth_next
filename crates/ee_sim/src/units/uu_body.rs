@@ -244,10 +244,9 @@ impl AdaptationGrant {
             }
         };
         self.restore(world, purchased);
-        let viewer =
-            crate::world::WorldView::from_world(world).and_then(|v| v.current_player()).map_or(0, |p| p.handle());
+        let viewer = crate::world::WorldView::from_world(world).and_then(|v| v.current_player()).map(|p| p.key());
         let step = crate::units::step::UnitStep::for_tick(world, self.source);
-        if let Some((colour, name)) = self.sender(&step, PlayerHandle::from_u64(viewer)) {
+        if let Some((colour, name)) = self.sender(&step, viewer) {
             step.world.announce_adaptation(colour, name, acquired);
         }
         None
@@ -661,8 +660,8 @@ impl SiteData for crate::World {
         index: i64,
     ) -> (Option<PlayerHandle>, Purchases, ClassSummary) {
         use crate::units::player::PlayerQuery;
-        let target = super::rec::order_player(self, index as usize).map_or(0, |p| p.handle());
-        let (player, purchases, class) = ConversionSource(unit).read(self, PlayerHandle::from_u64(target));
+        let target = super::rec::order_player(self, index as usize).map(|p| p.key());
+        let (player, purchases, class) = ConversionSource(unit).read(self, target);
         (player, purchases.unwrap_or_default(), class)
     }
     fn purchases(&self, player: Option<PlayerHandle>) -> Purchases {

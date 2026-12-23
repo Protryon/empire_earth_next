@@ -129,8 +129,7 @@ impl LocalCue {
         }
         let sound = self.source.resolve(world)?;
         let local = local?;
-        (sound != 0 && PlayerHandle::from_u64(self.player.resolve(world)) == local)
-            .then(|| super::audio::Cue::new(world, sound))
+        (sound != 0 && self.player.resolve_key(world) == local).then(|| super::audio::Cue::new(world, sound))
     }
 }
 

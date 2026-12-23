@@ -959,7 +959,6 @@ fn two_worlds_keep_staged_players_reloaded_catalogs_tree_walks_and_tech_costs_is
     use crate::tech::civilization::UpgradeBudget;
     use crate::tech::pricing::PreparedCost;
     use crate::tech::tech_ids::DatabaseEntry;
-    use crate::units::player_objects::HumanPlayerHandle;
     use crate::units::player_save::SaveCtx;
     use crate::world::game_hooks::{GameWorld, WorldAccess};
     use crate::world::unit_class_fields::ButtonHandle;
@@ -1075,7 +1074,7 @@ fn two_worlds_keep_staged_players_reloaded_catalogs_tree_walks_and_tech_costs_is
         let staged_handle = world.register_unplaced_player(staged_box);
         let tf = world.tech_mut().tree_fields_mut(staged_tree);
         tf.mPlayerIndex = 1;
-        tf.mPlayer = HumanPlayerHandle::from_raw(staged_handle.raw());
+        tf.mPlayer = Some(staged_handle);
 
         let key = |handle| crate::ids::PlayerHandle::from_u64(handle).unwrap();
         (key(live_handle.raw_u64()), live_tree, key(staged_handle.raw_u64()), staged_tree)

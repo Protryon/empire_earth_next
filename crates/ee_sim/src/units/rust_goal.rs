@@ -1032,10 +1032,7 @@ impl StorageRequest {
 impl StorageAction {
     fn after_release(world: &crate::World, u: &crate::world::UnitView, command: u32) -> Self {
         if matches!(command, ACTION_FIND_STORAGE | ACTION_FIND_NEW_STORAGE) && !player_human_in(world, u) {
-            if let Some(cp) = u
-                .player_in(world)
-                .and_then(|p| world.player_by_handle(PlayerHandle::from_u64(p.computer_player_handle())))
-            {
+            if let Some(cp) = u.player_in(world).and_then(|p| world.player_by_handle(p.computer_player_key())) {
                 if let Some(group) =
                     cp.objects.mActiveGroup.filter(|&id| world.groups().get(id).is_some_and(|g| !g.units.is_empty()))
                 {
@@ -3303,7 +3300,6 @@ mod work_site_tests {
     #[test]
     fn storage_clears_only_nonempty_ai_groups_then_uses_the_current_order() {
         use crate::units::player_kind::EeUnitsPlayerKindTag;
-        use crate::units::player_objects::ComputerPlayerHandle;
         let mut world = crate::World::new();
         let owner = crate::ids::PlayerId::new(1).unwrap();
         let cp_id = crate::ids::PlayerId::new(2).unwrap();
@@ -3312,7 +3308,7 @@ mod work_site_tests {
         cp.objects.mActiveGroup = Some(group);
         let mut player = Box::new(crate::world::Player::new());
         player.kind.mKind = EeUnitsPlayerKindTag::Computer;
-        player.objects.mComputerPlayer = ComputerPlayerHandle::from_raw(world.name_player(&mut cp).raw());
+        player.objects.mComputerPlayer = Some(world.name_player(&mut cp));
         world.set_player(owner, player);
         world.set_player(cp_id, cp);
         let mut worker = Box::new(crate::world::Unit::new(true));

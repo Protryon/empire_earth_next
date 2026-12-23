@@ -34,7 +34,7 @@ pub struct EeTownFields {
     pub mNearWater: bool,
     pub mNearMapEdge: bool,
     /// +0x68 the owner (the constructor's)
-    pub mPlayer: crate::units::player_objects::HumanPlayerHandle,
+    pub mPlayer: Option<PlayerHandle>,
     /// +0x6c the town's patrol group (AddUnit makes one and registers it with mPlayer; Reset releases it)
     pub mPatrolGroup: Option<crate::ids::PatrolGroupId>,
 }
@@ -102,7 +102,7 @@ impl Default for EeTownFields {
             mReach: 0,
             mNearWater: false,
             mNearMapEdge: false,
-            mPlayer: crate::units::player_objects::HumanPlayerHandle::NONE,
+            mPlayer: None,
             mPatrolGroup: None,
         }
     }
@@ -398,7 +398,7 @@ impl<'h, H: TownHost + ?Sized> Town<'h, H> {
     /// continent inside the hull or within the reach of its closest hull point.
     pub fn can_take(&mut self, unit: UnitHandle) -> bool {
         let mut result = false;
-        let player = PlayerHandle::from_raw(self.f.mPlayer.raw());
+        let player = self.f.mPlayer;
         let u = self.h.unit(unit);
         if u.player == player && self.h.is_town_unit(unit) {
             result = !self.h.has_tiles();

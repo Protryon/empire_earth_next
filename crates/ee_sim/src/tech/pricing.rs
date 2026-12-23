@@ -45,7 +45,7 @@ impl CostSource {
             unit_class,
             product: d.fields.mMakesUnit.then_some(d.fields.mUnitClass),
             wonder_epoch: (d.fields.mKind == 4 && n.fields.mEpoch != 0).then_some(n.fields.mEpoch),
-            owner: crate::ids::PlayerHandle::from_raw(tree.mPlayer.raw()),
+            owner: tree.mPlayer,
             player_index: tree.mPlayerIndex,
             current_epoch: tree.mCurrentEpoch,
             epochs_advanced: n.is_epoch().then(|| tree.mCurrentEpoch.wrapping_sub(tree.mStartEpoch) as u32),

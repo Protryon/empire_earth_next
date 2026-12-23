@@ -235,10 +235,13 @@ impl UuOps for Mock {
     fn pay(&mut self, class: Option<UnitClassHandle>, _player: Option<PlayerHandle>, _sim_world: &mut crate::World) {
         self.record(Pay, UnitClassHandle::opt_u64(class), 0);
     }
-    fn finish_wall(&mut self, unit: Option<UnitHandle>, completed_by: Option<u64>, sim_world: &mut crate::World) {
-        if completed_by
-            .is_some_and(|player| self.read(|r| needs_energy_wall(r, unit, PlayerHandle::from_u64(player)), sim_world))
-        {
+    fn finish_wall(
+        &mut self,
+        unit: Option<UnitHandle>,
+        completed_by: Option<Option<PlayerHandle>>,
+        sim_world: &mut crate::World,
+    ) {
+        if completed_by.is_some_and(|player| self.read(|r| needs_energy_wall(r, unit, player), sim_world)) {
             self.record(SpaceEnergyWall, UnitHandle::opt_u64(unit), 0);
         }
         if completed_by.is_none() && self.read(|r| r.is_wall_not_tower(unit), sim_world) {

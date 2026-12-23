@@ -26,7 +26,7 @@ impl World {
         })
     }
     fn attackers(&self) -> u32 {
-        self.session().inspect(|w| rec::unit_in(w, UnitHandle::opt_u64(self.actors[2])).unwrap().complex.mNumAttackers)
+        self.session().inspect(|w| rec::unit_in(w, self.actors[2]).unwrap().complex.mNumAttackers)
     }
 }
 

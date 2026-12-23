@@ -693,13 +693,13 @@ impl Query {
             }
             Self::Friend(handle) => {
                 let mine = owner();
-                i64::from(mine.is_some_and(|p| p.as_handle() == PlayerHandle::opt_u64(handle)) || stance(mine, explicit(handle)) == 0)
+                i64::from(mine.is_some_and(|p| p.key() == handle) || stance(mine, explicit(handle)) == 0)
             }
             Self::ComplexDisabled => i64::from(complex().is_some_and(|u| u.complex.mIsDisabled)),
             Self::ComplexProtected => i64::from(
                 complex().is_some_and(|u| u.complex.mIsDisabled && matches!(u.complex.mDisabledReason, 0x1a | 0x1c)),
             ),
-            Self::HasComputer => i64::from(registered().is_some_and(|p| !p.objects.mComputerPlayer.is_null())),
+            Self::HasComputer => i64::from(registered().is_some_and(|p| p.objects.mComputerPlayer.is_some())),
             Self::IsHuman => i64::from(registered().is_some_and(Player::is_human)),
             Self::Selected => {
                 let selected = owner().and_then(|p| {

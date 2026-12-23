@@ -407,7 +407,7 @@ pub(super) fn migration_player(player: Option<ee_sim::world::PlayerView<'_>>, cu
     MigrationPlayer {
         slot: p.rts.mSlot,
         behind_firewall: p.fields.mBehindFirewall,
-        human: !p.objects.mHumanPlayer.is_null(),
+        human: p.objects.mHumanPlayer.is_some(),
         current,
     }
 }

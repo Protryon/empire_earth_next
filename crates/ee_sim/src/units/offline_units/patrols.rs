@@ -32,7 +32,7 @@ fn town_handle(world: &World, seat: PlayerId, id: i32) -> Result<TownHandle, &'s
         if town.mTownID != id {
             continue;
         }
-        if town.mPlayer.raw() as u64 != player.as_handle() || found.is_some() {
+        if town.mPlayer != player.key() || found.is_some() {
             return Err("ambiguous patrol town");
         }
         found = Some(handle);

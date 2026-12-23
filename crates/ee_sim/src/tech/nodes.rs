@@ -148,7 +148,7 @@ pub struct EeTechTreeFields {
     /// the player's index (`SetPlayerIndex`; the original RTSTechTree's +0x04)
     pub mPlayerIndex: i32,
     /// the player (`SetPlayer`; null: `GetPlayer` finds it by index)
-    pub mPlayer: crate::units::player_objects::HumanPlayerHandle,
+    pub mPlayer: Option<PlayerHandle>,
     /// the epochs, one per epoch of the tech tree file (ids into the world's tech store; None before the first;
     /// pointer-sized, None when zeroed: `gTechTree`'s storage)
     pub mEpochs: Option<Box<Vec<TechNodeId>>>,
@@ -166,7 +166,7 @@ impl Default for EeTechTreeFields {
             mIsLoaded: false,
             mSaved: None,
             mPlayerIndex: 0,
-            mPlayer: crate::units::player_objects::HumanPlayerHandle::NONE,
+            mPlayer: None,
             mEpochs: None,
         }
     }

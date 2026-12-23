@@ -71,11 +71,11 @@ fn restored_roster_rebinds_controllers_and_replays_stock_edits_independently() {
         assert_eq!(teams_ffi::players_in(world, 0), [2]);
         assert_eq!(teams_ffi::players_in(world, 1), [1]);
         let human = world.player(id(1)).unwrap();
-        assert_eq!(human.objects.mHumanPlayer.raw() as u64, human.as_handle());
+        assert_eq!(human.objects.mHumanPlayer, human.key());
         assert_eq!(human.rts.mSlot, 7);
         assert_eq!(human.saved.mResourceCaps[3], 17);
         let ai = world.player(id(2)).unwrap();
-        assert_eq!(ai.objects.mComputerPlayer.raw() as u64, ai.as_handle());
+        assert_eq!(ai.objects.mComputerPlayer, ai.key());
         let cp = ai.computer().unwrap();
         assert_eq!(cp.objects.placement.as_ref().unwrap().player, ai.handle());
         assert!(cp.fields.mLists.is_some());

@@ -556,8 +556,7 @@ fn tree_events_resolve_staged_players_and_reject_stale_units() {
     let mut player = Box::new(crate::world::Player::new());
     player.rts.mPlayerID = 2;
     let player = world.register_unplaced_player(player);
-    world.tech_mut().tree_fields_mut(tree).mPlayer =
-        crate::units::player_objects::HumanPlayerHandle::from_raw(player.raw());
+    world.tech_mut().tree_fields_mut(tree).mPlayer = Some(player);
     let (id, handle) = world.units_mut().insert(Box::new(crate::world::unit::Unit::new(false)), false);
     let pending = PendingEvent::prepare(&mut world, tree, 12, 17, Some(id));
     assert_eq!((pending.key.event, pending.key.id), (12, 17));

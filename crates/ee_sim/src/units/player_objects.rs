@@ -22,10 +22,6 @@ pub(crate) use crate::world::unit_class_fields::define_opaque_handle as define_p
 define_player_handle! {
     /// Opaque handle to the unit of an image: its handle, or its saved id while a game loads.
     UnitPtrHandle;
-    /// Opaque handle to a `EEComputerPlayer`.
-    ComputerPlayerHandle;
-    /// Opaque handle to a human `EEPlayer`.
-    HumanPlayerHandle;
     /// Opaque handle to the unit of an off-map record: its handle, or its saved id while a game loads.
     RtsUnitHandle;
     /// Opaque handle to the player's `mUnitClassUpgrades` array.
@@ -86,8 +82,8 @@ pub struct EeUnitsPlayerObjects {
     pub mGroups: [Option<crate::ids::GroupId>; EE_UNITS_PLAYER_HOT_KEY_GROUPS],
     /// non-null for a computer player (its `EEComputerPlayer`), for a human player (itself; player/tech round 9:
     /// EEHumanPlayer is folded into EEPlayer)
-    pub mComputerPlayer: ComputerPlayerHandle,
-    pub mHumanPlayer: HumanPlayerHandle,
+    pub mComputerPlayer: Option<crate::ids::PlayerHandle>,
+    pub mHumanPlayer: Option<crate::ids::PlayerHandle>,
     /// the selection the messages act on, the selected group
     pub mActiveGroup: Option<crate::ids::GroupId>,
     pub mSelectedGroup: Option<crate::ids::GroupId>,
@@ -118,8 +114,8 @@ impl Default for EeUnitsPlayerObjects {
             mFirstUnit: None,
             mLastUnit: None,
             mGroups: [None; EE_UNITS_PLAYER_HOT_KEY_GROUPS],
-            mComputerPlayer: ComputerPlayerHandle::NONE,
-            mHumanPlayer: HumanPlayerHandle::NONE,
+            mComputerPlayer: None,
+            mHumanPlayer: None,
             mActiveGroup: None,
             mSelectedGroup: None,
             mHealedUnitSet: None,
@@ -181,7 +177,7 @@ pub(crate) fn clear_statistics(pl: &mut crate::world::Player) {
 /// Debit a human directly. Return true when the caller should charge the
 /// computer player's installed slot within the same world edit.
 pub(crate) fn take_resource(pl: &mut crate::world::Player, resource: i64, amount: i32) -> bool {
-    if !pl.objects.mComputerPlayer.is_null() {
+    if pl.objects.mComputerPlayer.is_some() {
         return true;
     }
     pl.saved.mResourceCaps[resource as usize] -= amount;
@@ -248,7 +244,7 @@ mod tests {
         player.saved.mResourceCaps[2] = 43;
         assert!(!take_resource(&mut player, 2, 7));
         assert_eq!(player.saved.mResourceCaps[2], 36);
-        player.objects.mComputerPlayer = ComputerPlayerHandle::from_raw(1);
+        player.objects.mComputerPlayer = crate::ids::PlayerHandle::from_raw(1);
         assert!(take_resource(&mut player, 2, 7));
         assert_eq!(player.saved.mResourceCaps[2], 36);
     }
@@ -355,6 +351,6 @@ mod tests {
         assert_eq!(o.mColor, WHITE);
         assert_eq!(o.mShadeColor, WHITE);
         assert!(o.mFirstUnit.is_none());
-        assert!(o.mComputerPlayer.is_null());
+        assert!(o.mComputerPlayer.is_none());
     }
 }

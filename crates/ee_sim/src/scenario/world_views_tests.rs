@@ -702,8 +702,7 @@ fn published_slot_identity_survives_without_binding_a_different_players_records(
     let mut other = Box::new(crate::world::Player::new());
     other.rts.mPlayerID = 2;
     second.set_player(slot, other);
-    first.player_mut(slot).unwrap().objects.mComputerPlayer =
-        crate::units::player_objects::ComputerPlayerHandle::from_raw(0x1234);
+    first.player_mut(slot).unwrap().objects.mComputerPlayer = crate::ids::PlayerHandle::from_raw(0x1234);
     header.fields.mCurrentPlayer = 2;
     header.rts.mNumPlayers = 3;
     let published = header.publish_in(&mut first);

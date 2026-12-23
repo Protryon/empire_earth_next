@@ -1591,8 +1591,8 @@ pub fn players_digest(
                 h(owner, O::OptionsPlayerB36, 0, &[p as i64 - 1], sim_world)
             );
         }
-        let c = crate::gamecpp::records::with_player(q, |p| p.objects.mComputerPlayer, sim_world).raw();
-        if c != 0 {
+        let c = crate::gamecpp::records::with_player(q, |p| p.objects.mComputerPlayer, sim_world);
+        if c.is_some() {
             let f = gc::records::with_player(c, |p| p.computer().expect("computer player").fields.clone(), sim_world);
             let flags: String = [
                 f.mActive,

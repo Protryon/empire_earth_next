@@ -389,7 +389,7 @@ impl SessHost for session_objs::Frame {
         super::records::player_rts(player, sim_world).mSlot
     }
     fn has_human(&mut self, player: PlayerHandle, sim_world: &ee_sim::World) -> bool {
-        !super::records::with_player(player, |p| p.objects.mHumanPlayer, sim_world).is_null()
+        super::records::with_player(player, |p| p.objects.mHumanPlayer, sim_world).is_some()
     }
     fn player_id(&mut self, player: PlayerHandle, sim_world: &ee_sim::World) -> u32 {
         super::records::player_rts(player, sim_world).mPlayerID

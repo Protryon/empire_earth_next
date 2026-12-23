@@ -8,7 +8,6 @@
 #![allow(non_snake_case)]
 
 use crate::ids::{ClassId, DoppelgangerId, GhostId, PlayerHandle, TileHandle, UnitHandle};
-use crate::units::player_objects::HumanPlayerHandle;
 use crate::world::unit_class_fields::GraphicObjectHandle;
 
 /// `EEGhostUnit`'s plain members (first field of [`GhostObj`], followed by `transformation`).
@@ -21,7 +20,7 @@ pub struct EeUnitsGhostFields {
     pub mFrame: i32,
     /// 7 after Reset
     pub mAnimation: i32,
-    pub mPlayer: HumanPlayerHandle,
+    pub mPlayer: Option<PlayerHandle>,
     /// `gUnitClassTable[inUnitClass]`
     pub mUnitClass: Option<ClassId>,
     pub mUnitSet: i32,
@@ -104,7 +103,7 @@ impl Default for EeUnitsGhostFields {
             mTileY: 0,
             mFrame: 0,
             mAnimation: 0,
-            mPlayer: HumanPlayerHandle::NONE,
+            mPlayer: None,
             mUnitClass: None,
             mUnitSet: 0,
             mFootprint: [[false; 12]; 12],
@@ -240,11 +239,7 @@ pub(super) struct GhostView<'w> {
 impl GhostView<'_> {
     pub(super) fn snapshot(self) -> GhostSnapshot {
         let class = self.class.unwrap_or_default();
-        let upgrade = super::player_upgrades::at(
-            self.world,
-            crate::ids::PlayerHandle::from_raw(self.ghost.fields.mPlayer.raw()),
-            class.kind as u32 as usize,
-        );
+        let upgrade = super::player_upgrades::at(self.world, self.ghost.fields.mPlayer, class.kind as u32 as usize);
         GhostSnapshot { upgrade, fields: self.ghost.fields, transformation: self.ghost.transformation, class }
     }
 }
@@ -315,7 +310,7 @@ mod tests {
     #[test]
     fn the_defaults_are_zero_and_null() {
         let (g, d) = (EeUnitsGhostFields::default(), EeUnitsComplexDopFields::default());
-        assert!(g.mPlayer.is_null() && g.mUnitClass.is_none() && d.mModel.is_null());
+        assert!(g.mPlayer.is_none() && g.mUnitClass.is_none() && d.mModel.is_null());
         assert!(g.mHeights.iter().all(|h| *h == 0.0) && !g.mFootprint[11][11] && d.mPackedHitPoints == 0);
     }
 
@@ -387,7 +382,7 @@ mod tests {
         player.objects.upgrades = vec![0, 41];
         let owner = w.register_unplaced_player(player);
         let mut ghost = GhostObj::default();
-        ghost.fields.mPlayer = HumanPlayerHandle::from_raw(owner.raw());
+        ghost.fields.mPlayer = Some(owner);
         ghost.fields.mUnitClass = Some(slot);
         let id = w.register_ghost(ghost);
         let first = GhostKey::Id(id).snapshot_in(&w).unwrap();

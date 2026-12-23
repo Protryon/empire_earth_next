@@ -815,8 +815,7 @@ impl RosterRepair {
     /// Check again after the player's own repair, just before replacing it.
     pub fn needs_replacement(world: &crate::World, player: PlayerHandle) -> bool {
         let seat = world.player_by_handle(player).expect("loaded roster player");
-        !seat.objects.mComputerPlayer.is_null()
-            && seat.computer().expect("linked computer player").fields.mReplaceOnLoad
+        seat.objects.mComputerPlayer.is_some() && seat.computer().expect("linked computer player").fields.mReplaceOnLoad
     }
 
     pub fn new(world: &crate::World, version: (u32, u32), players: &[PlayerHandle]) -> Self {
@@ -1161,7 +1160,7 @@ impl MapRules for crate::World {
     fn is_local(&mut self, player: PlayerHandle) -> bool {
         let participant = self.player_by_handle(player).map(crate::world::PlayerView::from_player);
         let publication = crate::world::view::WorldPublication::for_player(participant);
-        publication.view_in(self).and_then(|view| view.current_player_handle()) == Some(player.raw_u64())
+        publication.view_in(self).and_then(|view| view.current_player_key()) == Some(player)
     }
     fn restrict_docks(&mut self, player: PlayerHandle, dock: Dock) -> bool {
         let forbidden = super::rec::order_map(self).is_some_and(|map| match dock {
@@ -1393,7 +1392,7 @@ pub(crate) fn record_damage(world: &mut crate::World, player: PlayerHandle, from
         }
         None => return,
     };
-    if attacker.as_ref().is_some_and(|other| other.handle() == player.raw_u64()) {
+    if attacker.as_ref().is_some_and(|other| other.key() == player) {
         return;
     }
     let index = attacker.map_or(0, |other| other.id()) as usize;
@@ -1432,13 +1431,12 @@ pub enum NewKind {
 }
 
 fn prepare_controller(pl: &mut crate::world::Player, kind: NewKind) {
-    use super::player_objects::{ComputerPlayerHandle, HumanPlayerHandle};
-    pl.objects.mComputerPlayer = ComputerPlayerHandle::NONE;
-    pl.objects.mHumanPlayer = HumanPlayerHandle::NONE;
+    pl.objects.mComputerPlayer = None;
+    pl.objects.mHumanPlayer = None;
     if kind == NewKind::Human {
         pl.kind.mKind = super::player_kind::EeUnitsPlayerKindTag::Human;
         pl.names.mHumanName.assign_str("");
-        pl.objects.mHumanPlayer = HumanPlayerHandle::from_raw(pl.as_handle() as usize);
+        pl.objects.mHumanPlayer = pl.key();
     }
 }
 
@@ -1530,7 +1528,7 @@ impl InstallPlayer {
 
 struct TreeOwner {
     tree: crate::ids::TechTreeId,
-    player: super::player_objects::HumanPlayerHandle,
+    player: Option<PlayerHandle>,
     index: i32,
 }
 
@@ -1538,7 +1536,7 @@ impl TreeOwner {
     fn of(player: &crate::world::Player) -> Self {
         Self {
             tree: player.objects.mTechnologies.expect("player has a technology tree"),
-            player: super::player_objects::HumanPlayerHandle::from_raw(player.as_handle() as usize),
+            player: player.key(),
             index: player.raw_id() as i32,
         }
     }
@@ -2192,7 +2190,7 @@ mod selection_transaction_tests {
         world.tech_mut().tree_fields_mut(tree).mPlayerIndex = 9;
         FinishReset { handle, target: ResetTarget::Economy, bind_tree: true }.finish(&mut world);
         let player = world.player_by_handle(handle).unwrap();
-        assert_eq!(player.objects.mHumanPlayer.raw(), handle.raw());
+        assert_eq!(player.objects.mHumanPlayer, Some(handle));
         assert_eq!(player.fields.mPopulationLimitBonus, 0);
         assert_eq!(player.fields.mTributeFee, crate::units::player::EE_UNITS_PLAYER_TRIBUTE_FEE);
         assert_eq!(world.tech().tree_fields(tree).mPlayerIndex, 5);
@@ -2215,7 +2213,7 @@ mod selection_transaction_tests {
         assert!(old.is_none());
         assert_eq!(bound, Some(tree));
         let record = world.tech().tree_fields(tree);
-        assert_eq!(record.mPlayer.raw(), handle.raw());
+        assert_eq!(record.mPlayer, Some(handle));
         assert_eq!(record.mPlayerIndex, 7);
         assert_eq!(world.player_key(slot), Some(handle));
         let clear = InstallPlayer { slot: Some(slot), handle: None, binding: TreeBinding::Keep };
@@ -2285,9 +2283,9 @@ mod selection_transaction_tests {
         let p = RegisterPlayer(player).install(&mut world);
         let pl = world.player_by_handle_mut(p).unwrap();
         prepare_controller(pl, NewKind::Human);
-        assert_eq!(pl.objects.mHumanPlayer.raw(), p.raw());
+        assert_eq!(pl.objects.mHumanPlayer, Some(p));
         prepare_controller(pl, NewKind::Computer);
-        assert_eq!(pl.objects.mHumanPlayer.raw(), 0);
+        assert_eq!(pl.objects.mHumanPlayer, None);
         pl.group_lists.as_mut().unwrap().running.push(crate::ids::GroupId::from_parts(9, 1));
         pl.lists.as_deref_mut().unwrap().pending.push(UnitHandle::fixture(7));
         let retired = RetirePlayer(p).detach(&mut world).unwrap();
@@ -2993,7 +2991,6 @@ mod borrowed_player_tests {
 #[test]
 fn scenario_claims_control_the_entire_rosters_manager_timing() {
     use super::player_kind::EeUnitsPlayerKindTag;
-    use super::player_objects::ComputerPlayerHandle;
     use crate::wide_text::WideText;
     use crate::world::Player;
 
@@ -3005,7 +3002,7 @@ fn scenario_claims_control_the_entire_rosters_manager_timing() {
     let mut computer = Box::new(Player::new_computer());
     computer.kind.mKind = EeUnitsPlayerKindTag::Computer;
     computer.names.mName = WideText::new();
-    computer.objects.mComputerPlayer = ComputerPlayerHandle::from_raw(world.name_player(&mut computer).raw());
+    computer.objects.mComputerPlayer = Some(world.name_player(&mut computer));
     let computer = world.register_unplaced_player(computer);
     let players = [human, computer];
 

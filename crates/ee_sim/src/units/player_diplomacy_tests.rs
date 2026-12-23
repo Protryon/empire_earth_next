@@ -30,7 +30,7 @@ impl PlayerHost for World {
     fn request_sharing(
         &mut self,
         _: &dyn crate::world::game_hooks::GameWorld,
-        other: u64,
+        other: PlayerHandle,
         add: bool,
         _sim_world: &mut crate::World,
     ) {

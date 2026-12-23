@@ -104,7 +104,7 @@ impl ArchiveTree {
                 let tree = p.objects.mTechnologies.expect("live tech tree");
                 let fields = world.tech_mut().tree_fields_mut(tree);
                 fields.mPlayerIndex = index;
-                fields.mPlayer = crate::units::player_objects::HumanPlayerHandle::from_raw(player.raw());
+                fields.mPlayer = Some(player);
                 Some(tree)
             }
         }

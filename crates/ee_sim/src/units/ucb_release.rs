@@ -279,7 +279,7 @@ impl Garrison for &crate::World {
     fn computer(&self, unit: Option<UnitHandle>) -> bool {
         crate::world::UnitView::from_world_handle(self, unit)
             .and_then(|u| u.player_in(self))
-            .is_some_and(|p| p.computer_player_handle() != 0)
+            .is_some_and(|p| p.has_computer_player())
     }
     fn rally_ready(&mut self, unit: Option<UnitHandle>, queue: usize) -> bool {
         super::goals::with_queue_in(self, unit, queue, |q| {

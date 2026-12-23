@@ -100,7 +100,7 @@ pub fn cloaked_enemy_in(world: &crate::World, unit: &crate::world::Unit, viewer:
     let Some(owner) = unit.rts.mPlayer.and_then(|id| crate::world::PlayerView::from_slot_in(world, id)) else {
         return false;
     };
-    let same = owner.handle() == viewer.as_handle();
+    let same = Some(owner.key()) == viewer.key();
     let (cloakable, cloaked) = unit
         .unit
         .mComplexUnit
@@ -119,7 +119,7 @@ pub fn cloaked_enemy_in(world: &crate::World, unit: &crate::world::Unit, viewer:
 pub(super) fn cloaked_from_viewer(world: &crate::World, unit: &crate::world::Unit) -> bool {
     crate::world::WorldView::from_world(world)
         .and_then(|w| w.current_player())
-        .is_some_and(|viewer| cloaked_enemy_in(world, unit, PlayerHandle::from_u64(viewer.handle())))
+        .is_some_and(|viewer| cloaked_enemy_in(world, unit, Some(viewer.key())))
 }
 
 /// Return the published slot's lead unit, preserving the distinct

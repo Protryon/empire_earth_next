@@ -136,7 +136,7 @@ impl View<'_> {
             return None;
         }
         let radius = crate::units::unit_geom::line_of_sight(&unit);
-        (radius > 0.).then_some((PlayerHandle::from_u64(player.handle()), radius))
+        (radius > 0.).then_some((Some(player.key()), radius))
     }
     pub(super) fn gate_side_part(&self, a: Option<UnitHandle>) -> bool {
         unit_in(self.0, a).is_some_and(|u| {
@@ -422,7 +422,7 @@ impl UnitGraphic {
 #[cfg(not(test))]
 enum Installation {
     Graphic(UnitGraphic),
-    Wall { completed_by: Option<u64> },
+    Wall { completed_by: Option<Option<PlayerHandle>> },
 }
 
 #[cfg(not(test))]
@@ -442,13 +442,7 @@ impl Installation {
                 let graphic = match self {
                     Self::Graphic(graphic) => Some(graphic),
                     Self::Wall { completed_by } => completed_by
-                        .filter(|&player| {
-                            super::uu_world_ops::needs_energy_wall(
-                                &mut View(world),
-                                unit,
-                                PlayerHandle::from_u64(player),
-                            )
-                        })
+                        .filter(|&player| super::uu_world_ops::needs_energy_wall(&mut View(world), unit, player))
                         .map(|_| UnitGraphic::EnergyWall { gate: false }),
                 };
                 if let Some(graphic) = graphic {
@@ -628,7 +622,12 @@ mod game {
                 host_fwd::pay_class(self.0, player, class, sim_world);
             }
         }
-        fn finish_wall(&mut self, unit: Option<UnitHandle>, completed_by: Option<u64>, sim_world: &mut crate::World) {
+        fn finish_wall(
+            &mut self,
+            unit: Option<UnitHandle>,
+            completed_by: Option<Option<PlayerHandle>>,
+            sim_world: &mut crate::World,
+        ) {
             Installation::Wall { completed_by }.run(self.0, unit, sim_world);
         }
         fn shape_new_wall(

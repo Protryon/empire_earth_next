@@ -208,10 +208,7 @@ impl TownTable {
     }
 
     pub fn alloc_town(&mut self, player: impl PlayerKey) -> (AreaId, TownHandle) {
-        let town = EeTownFields {
-            mPlayer: crate::units::player_objects::HumanPlayerHandle::from_raw(PlayerHandle::opt_raw(player.key())),
-            ..EeTownFields::default()
-        };
+        let town = EeTownFields { mPlayer: player.key(), ..EeTownFields::default() };
         let obj = Box::new(EeCpTownObj { area: EeAStarAreaObj::default(), town });
         let handle = self.keys.issue();
         let id = self.towns.insert(obj);
@@ -494,10 +491,7 @@ impl AreaTable {
 #[cfg(test)]
 impl TownTable {
     pub(crate) fn insert_town_for_test(&mut self, handle: TownHandle, player: impl PlayerKey) -> AreaId {
-        let town = EeTownFields {
-            mPlayer: crate::units::player_objects::HumanPlayerHandle::from_raw(PlayerHandle::opt_raw(player.key())),
-            ..EeTownFields::default()
-        };
+        let town = EeTownFields { mPlayer: player.key(), ..EeTownFields::default() };
         let mut area = EeAStarAreaObj::default();
         area.area.area_type = 5;
         let id = self.towns.insert(Box::new(EeCpTownObj { area, town }));

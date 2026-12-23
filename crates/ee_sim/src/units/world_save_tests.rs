@@ -483,10 +483,7 @@ fn the_unit_order_relinks_the_chain_and_sets_the_stepped_lists() {
     assert_eq!(chain_ids(&w), [2, 5, 9]);
     assert_eq!(StepList::SAVE_ORDER.map(|list| active_ffi::active_list_in(&w, list)), [vec![5, 9], vec![], vec![2]]);
     assert_eq!(
-        [5, 2, 9].map(|id| w
-            .units()
-            .holders(w.unit_id_of_handle(UnitHandle::opt_u64(restored_unit(&w, id))).unwrap())
-            .unwrap()),
+        [5, 2, 9].map(|id| w.units().holders(w.unit_id_of_handle(restored_unit(&w, id)).unwrap()).unwrap()),
         [3, 2, 3]
     );
     assert!(w.active_lists.active.contains(&9));

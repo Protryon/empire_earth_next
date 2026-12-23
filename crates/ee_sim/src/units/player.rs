@@ -162,12 +162,12 @@ pub trait PlayerHost {
     fn request_sharing(
         &mut self,
         owner: &dyn crate::world::game_hooks::GameWorld,
-        other: u64,
+        other: PlayerHandle,
         add: bool,
         sim_world: &mut crate::World,
     ) {
         let h = self.live();
-        if let Some(refs) = refs_of(owner, Some(h.resolve(PlayerHandle::from_u64(other)))) {
+        if let Some(refs) = refs_of(owner, Some(h.resolve(Some(other)))) {
             with_ref(&refs, |p| p.sight_sharer(owner, h.handle(), add, sim_world));
         }
     }
@@ -300,8 +300,8 @@ pub trait PlayerHost {
         self.live().owner.inspect(|w| with_player_in(w, self.live().handle(), |pl| pl.raw_id())).unwrap_or(0)
     }
     #[cfg(test)]
-    fn player_at(&mut self, index: u32) -> u64 {
-        PlayerHandle::opt_u64(self.live().read(super::player_views::PlayerAt(index)))
+    fn player_at(&mut self, index: u32) -> Option<PlayerHandle> {
+        self.live().read(super::player_views::PlayerAt(index))
     }
     #[cfg(test)]
     fn counts_death(&mut self, unit: UnitHandle) -> bool {

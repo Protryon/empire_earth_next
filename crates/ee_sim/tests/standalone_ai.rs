@@ -15,7 +15,6 @@ use ee_sim::{
     units::{
         player_body::game::PlayerRetirement,
         player_econ::PopulationRules,
-        player_objects::ComputerPlayerHandle,
         tick_driver::{ai::AiTick, CivilizationInputs, TickCompletion, TickDriver},
     },
     world::{
@@ -278,7 +277,7 @@ fn session_with_module(
     seat.rts.mPlayerID = 1;
     let published = header.is_some();
     if let Some(header) = header {
-        seat.objects.mComputerPlayer = ComputerPlayerHandle::from_raw(player.raw());
+        seat.objects.mComputerPlayer = Some(player);
         header.rts.mNumPlayers = 2;
         header.rts.mPlayers[1] = Some(world.name_player(&mut seat));
         let publication = PublishedWorld::standalone(header.rts, header.fields, header.options, header.lobby);
@@ -585,7 +584,7 @@ fn offline_admission_rejects_missing_scripts_before_advancing_micro() {
 
 #[test]
 fn lua_chooses_a_human_tribute_recipient_from_the_active_roster() {
-    use ee_sim::units::{player_kind::EeUnitsPlayerKindTag, player_objects::HumanPlayerHandle};
+    use ee_sim::units::player_kind::EeUnitsPlayerKindTag;
     let script = r#"
         local seats = ai.players()
         for i = 1, #seats do
@@ -611,7 +610,7 @@ fn lua_chooses_a_human_tribute_recipient_from_the_active_roster() {
                 if *id == slots[1] {
                     p.kind.mKind = EeUnitsPlayerKindTag::Human;
                 } else {
-                    p.objects.mHumanPlayer = HumanPlayerHandle::from_raw(world.name_player(&mut p).raw());
+                    p.objects.mHumanPlayer = Some(world.name_player(&mut p));
                 }
                 if published {
                     header.rts.mNumPlayers = 4;
@@ -677,7 +676,7 @@ fn check_diplomacy(published: bool, ready: bool, wonder_with_rules: Option<bool>
         p.saved.mResourceCaps[2] = 0;
         let handle = world.name_player(&mut p);
         if published {
-            p.objects.mComputerPlayer = ComputerPlayerHandle::from_raw(handle.raw());
+            p.objects.mComputerPlayer = Some(handle);
             header.rts.mNumPlayers = 4;
             header.rts.mPlayers[3] = Some(world.name_player(&mut p));
             world.rts_record = header.rts;

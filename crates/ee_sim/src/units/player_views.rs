@@ -67,7 +67,7 @@ impl PlayerQuery for TotalPopulation {
         let mut total = player.saved.mPopulationCount;
         let view = crate::world::PlayerView::from_player(player);
         // Pending placements count only after the player occupies its slot.
-        if self.pending && w.players().any(|(_, installed)| installed.as_handle() == PlayerHandle::opt_u64(p)) {
+        if self.pending && w.players().any(|(_, installed)| installed.key() == p) {
             for &unit in view.pending_units() {
                 if let Some(class) = UnitView::from_world_handle(w, unit).and_then(|u| u.class_in(w)) {
                     total = total.wrapping_add(population(&class));

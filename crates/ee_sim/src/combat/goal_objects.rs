@@ -87,14 +87,13 @@ impl AttackActivity {
         if !self.counts(family) {
             return;
         }
-        let Some(player) =
-            UnitView::from_world_id(world, attacker).and_then(|u| u.player_in(world)).map(|p| p.handle())
+        let Some(player) = UnitView::from_world_id(world, attacker).and_then(|u| u.player_in(world)).map(|p| p.key())
         else {
             return;
         };
         crate::units::player::with_player_mut_in(
             world,
-            crate::units::player::PlayerLookup::SlotOf(PlayerHandle::from_u64(player)),
+            crate::units::player::PlayerLookup::SlotOf(Some(player)),
             |pl| {
                 if self == Self::End {
                     pl.fields.mNumAttacks = pl.fields.mNumAttacks.wrapping_sub(1);

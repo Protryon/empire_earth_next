@@ -2092,7 +2092,7 @@ pub(crate) mod tests {
             self.host.work_reach
         }
         fn beside(&mut self, worker: UnitHandle, _site: (Option<UnitClassHandle>, UnitHandle)) -> bool {
-            let worker = *self.host.unit(worker.raw_u64());
+            let worker = *self.host.unit(worker);
             self.host.surrounding.contains(&(worker.tile_x, worker.tile_y))
         }
         fn gate_side_part(&self, _target: UnitHandle) -> bool {
@@ -2147,7 +2147,7 @@ pub(crate) mod tests {
             self.host.log.push(format!("pay {p:x} {n:x} {f}"));
         }
         fn set_hit_points(&mut self, u: UnitHandle, h: i32) -> Option<IconRefresh> {
-            self.host.unit(u.raw_u64()).hit_points = h;
+            self.host.unit(u).hit_points = h;
             self.host.log.push(format!("hit points {u:x} {h}"));
             None
         }

@@ -282,7 +282,7 @@ pub(crate) fn construct_at_difficulty(
     computer.objects.placement = Some(std::sync::Arc::new(super::placement::EeCpPlacementObj::new(player)));
     pl.kind.mKind = crate::units::player_kind::EeUnitsPlayerKindTag::Computer;
     pl.computer = Some(computer);
-    pl.objects.mComputerPlayer = crate::units::player_objects::ComputerPlayerHandle::from_raw(player.raw());
+    pl.objects.mComputerPlayer = Some(player);
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -884,7 +884,7 @@ pub(crate) enum DamageResponse {
 impl DamageTaken {
     pub(crate) fn begin_in(world: &mut crate::World, unit: UnitHandle, hit: (u32, i32)) -> Option<Self> {
         let (attacker, amount) = (hit.0 as i32, hit.1);
-        let (player, computer) = pk::Recipient::Unit(unit.raw_u64()).select_in(world)?;
+        let (player, computer) = pk::Recipient::Unit(unit).select_in(world)?;
         let Some(computer) = computer else {
             if let Some(player) = player {
                 crate::units::player_body::record_damage(world, player, hit.0 as usize, amount);

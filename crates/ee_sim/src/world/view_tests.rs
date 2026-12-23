@@ -647,7 +647,7 @@ fn the_world_by_address_the_class_table_and_the_lane_s_members() {
     w.fields.mTeamsLocked = true;
     w.rts.mNumPlayers = 3;
     let mut p = Box::<FakePlayer>::default();
-    p.head.objects.mComputerPlayer = crate::units::player_objects::ComputerPlayerHandle::from_raw(0x1234);
+    p.head.objects.mComputerPlayer = crate::ids::PlayerHandle::from_raw(0x1234);
     let mut arena = crate::World::new();
     w.rts.mPlayers[1] = Some(arena.register_unplaced_player(Box::new(p.head)));
     let (classes_guard, classes) =

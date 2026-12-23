@@ -38,7 +38,7 @@ impl Placement {
     fn from_view(view: GhostView<'_>) -> Self {
         let GhostView { world: w, ghost: o, class } = view;
         let f = &o.fields;
-        let player = PlayerHandle::from_raw(f.mPlayer.raw());
+        let player = f.mPlayer;
         let owner = w.player_by_handle(player);
         let upgrade = class.and_then(|c| owner?.objects.upgrades.get(c.kind as u32 as usize).copied());
         Self {
@@ -212,7 +212,7 @@ mod live {
 mod tests {
     use super::*;
 
-    use crate::units::{obj_fields::GhostObj, player_objects::HumanPlayerHandle};
+    use crate::units::obj_fields::GhostObj;
 
     #[test]
     fn invalid_ghost_has_no_placement() {
@@ -258,7 +258,7 @@ mod tests {
         let cid = world.unit_classes().id_of_handle(class);
         world.ghost_mut(id).unwrap().fields.mUnitClass = cid;
         assert!(Placement::read(&world, id).unwrap().model.is_none());
-        world.ghost_mut(id).unwrap().fields.mPlayer = HumanPlayerHandle::from_raw(handle.raw());
+        world.ghost_mut(id).unwrap().fields.mPlayer = Some(handle);
         let p = Placement::read(&world, id).unwrap();
         assert_eq!(p.model, Some(47));
         assert_eq!(p.player_id, Some(12));
