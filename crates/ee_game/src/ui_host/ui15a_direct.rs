@@ -429,9 +429,13 @@ pub(crate) fn sc_mg_set_ui_state(
 }
 
 /// `MGF(form)->SetEntityGroup(group)`.
-pub(crate) fn sc_mg_entity_group(form: usize, group: u32, sim_world: &mut ee_sim::World) {
+pub(crate) fn sc_mg_entity_group(
+    form: usize,
+    group: crate::hud::main_form::ControlGroup,
+    sim_world: &mut ee_sim::World,
+) {
     crate::ui_host::ui14a_direct::with_form_call(crate::sim_world::WorldScope::outputs(sim_world), form, |call| {
-        main_form_ffi::ee_screens_main_form_entity_group(call, group as i32 as i64, sim_world);
+        main_form_ffi::ee_screens_main_form_entity_group(call, group, sim_world);
     });
 }
 

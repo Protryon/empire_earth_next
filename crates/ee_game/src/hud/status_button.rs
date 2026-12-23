@@ -9,6 +9,7 @@ use ee_sim::World;
 use crate::hud::command_panel::{
     self, command_mode, ButtonIcon, ButtonTest, Command, EeScreensButtonFacts, EeScreensButtonUnit, TechName,
 };
+use crate::hud::main_form::UnitMenu;
 use crate::input::mouse_modes::MouseMode;
 
 /// A market trade: 100 of a resource (`mResourceCaps`' index) bought or sold for gold.
@@ -177,7 +178,7 @@ pub trait ButtonHost {
     fn send(&mut self, message: ButtonMessage, world: &mut World);
     fn play_sound(&mut self, sound: i64, world: &mut World);
     /// A panel of the command group and its background.
-    fn show_panel(&mut self, group: i64, background: i64, shown: bool, world: &mut World);
+    fn show_menu(&mut self, menu: UnitMenu, shown: bool, world: &mut World);
     /// Refill the main panel's unit, its flag set or cleared.
     fn refill_main_group(&mut self, flag: bool);
     /// Rebuild the command panel at the next refresh.
@@ -283,8 +284,8 @@ pub fn command_with_modifiers(h: &mut impl ButtonHost, modifiers: ClickModifiers
         Command::Explore => h.send(ButtonMessage::Explore, world),
         Command::Lock => h.send(ButtonMessage::Lock(true), world),
         Command::Unlock => h.send(ButtonMessage::Lock(false), world),
-        Command::Behaviors => h.show_panel(9, 0x97, true, world),
-        Command::Formations => h.show_panel(8, 0x98, true, world),
+        Command::Behaviors => h.show_menu(UnitMenu::Behaviors, true, world),
+        Command::Formations => h.show_menu(UnitMenu::Formations, true, world),
         Command::Pack => h.send(ButtonMessage::Pack(true), world),
         Command::Unpack => h.send(ButtonMessage::Pack(false), world),
         Command::Fanaticism => h.send(ButtonMessage::GoFanatic, world),
@@ -416,8 +417,8 @@ pub fn copy_data(h: &mut impl ButtonHost, world: &mut World) {
 /// A left press: a command, or a tech node (build, wall, gate, research with Shift's five, research, or a calamity a
 /// selected unit can pay).
 pub fn button_up_with_modifiers(h: &mut impl ButtonHost, modifiers: ClickModifiers, world: &mut World) {
-    h.show_panel(9, 0x97, false, world);
-    h.show_panel(8, 0x98, false, world);
+    h.show_menu(UnitMenu::Behaviors, false, world);
+    h.show_menu(UnitMenu::Formations, false, world);
     if h.is_command() {
         command_with_modifiers(h, modifiers, world);
     } else {

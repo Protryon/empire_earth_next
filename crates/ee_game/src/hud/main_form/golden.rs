@@ -3,7 +3,8 @@
 //! each method answered from its recorded call.
 
 use crate::hud::main_form::{
-    ChatHost, ClockMode, FormAction, FormHost, HeldUnit, HotKeyMode, MessageSound, Picked, Retired, StatusHost,
+    ChatHost, ClockMode, ControlGroup, FormAction, FormHost, HeldUnit, HotKeyMode, MainPanel, MessageSound, Picked,
+    Retired, StatusHost,
 };
 use crate::hud::main_form::{FormHotKey, HudControl, CHAT_LINES, EE_SCREENS_MF_ERROR_LINES};
 use crate::iced_ui::hud::{CTL_CHAT_LINE_FIRST, CTL_CONTROL_GROUP_FIRST};
@@ -356,6 +357,7 @@ impl<T: Trace> FormHost for T {
             Retired::CreateErrorLock => {
                 self.a(Op::CreateErrorLock, 0);
             }
+            Retired::ClearEntityGroupSet => self.set_field(Field::EntityGroupSet, 0),
             Retired::ClearLogChanged => self.set_field(Field::StringsChanged, 0),
             Retired::AppendLogLine => {
                 self.a(Op::LogAppend, 0);
@@ -494,21 +496,19 @@ impl<T: Trace> FormHost for T {
     fn set_tooltip_shadow(&mut self, shadow: bool) {
         self.set_field(Field::TooltipShadow, shadow.into())
     }
-    fn entity_group(&mut self) -> Option<i64> {
-        (self.field(Field::EntityGroupSet) != 0).then(|| self.field(Field::EntityGroup))
+    fn entity_group(&mut self) -> Option<ControlGroup> {
+        (self.field(Field::EntityGroupSet) != 0)
+            .then(|| ControlGroup::from_number(self.field(Field::EntityGroup)).unwrap())
     }
-    fn set_entity_group_field(&mut self, group: i64) {
+    fn set_entity_group_field(&mut self, group: ControlGroup) {
         self.set_field(Field::EntityGroupSet, 1);
-        self.set_field(Field::EntityGroup, group);
+        self.set_field(Field::EntityGroup, group as i64);
     }
     fn clear_entity_group(&mut self) {
         self.set_field(Field::EntityGroup, 0)
     }
-    fn clear_entity_group_set(&mut self) {
-        self.set_field(Field::EntityGroupSet, 0)
-    }
-    fn set_current_group(&mut self, group: u32) {
-        self.set_field(Field::CurrentGroup, group.into())
+    fn set_main_panel(&mut self, panel: MainPanel) {
+        self.set_field(Field::CurrentGroup, panel as i64)
     }
     fn set_media_id(&mut self, media: i32) {
         self.set_field(Field::MediaId, media.into())
@@ -774,11 +774,11 @@ impl<T: Trace> FormHost for T {
     fn enable_hot_keys(&mut self, group: usize, enabled: bool) {
         self.ab(Op::HotKeyGroup, group as i64, enabled.into());
     }
-    fn enable_entity_group(&mut self, group: i64, enabled: bool) {
-        self.ab(Op::EntityGroup, group, enabled.into());
+    fn enable_entity_group(&mut self, group: ControlGroup, enabled: bool) {
+        self.ab(Op::EntityGroup, group as i64, enabled.into());
     }
-    fn enable_main_entity_group(&mut self, group: i64, enabled: bool) {
-        self.ab(Op::MainEntityGroup, group, enabled.into());
+    fn enable_main_entity_group(&mut self, group: ControlGroup, enabled: bool) {
+        self.ab(Op::MainEntityGroup, group as i64, enabled.into());
     }
     fn show_background(&mut self, id: u32, shown: bool) {
         self.ab(Op::Background, id.into(), shown.into());
@@ -1080,11 +1080,11 @@ impl<T: Trace> MouseHost for T {
     fn cancel_placement(&mut self, _: &mut World) {
         self.ab(Op::MdUiState, 0, 1);
     }
-    fn entity_group_enabled(&mut self, group: i64) -> bool {
-        self.a(Op::MdEntityEnabled, group) != 0
+    fn entity_group_enabled(&mut self, group: ControlGroup) -> bool {
+        self.a(Op::MdEntityEnabled, group as i64) != 0
     }
-    fn select_entity_group(&mut self, group: i64, _: &mut World) {
-        self.a(Op::MdSetEntityGroup, group);
+    fn select_entity_group(&mut self, group: ControlGroup, _: &mut World) {
+        self.a(Op::MdSetEntityGroup, group as i64);
     }
     fn clear_camera_targets(&mut self, _: &mut World) {
         self.a(Op::MdCamera, 0);

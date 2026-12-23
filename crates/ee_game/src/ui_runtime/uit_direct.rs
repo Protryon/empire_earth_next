@@ -65,8 +65,8 @@ pub(crate) fn call_form(rec: &FormCallHead) -> usize {
     rec.o.mForm
 }
 
-pub(crate) fn mf_current_group(rec: &FormCallHead) -> u32 {
-    with_fields(call_form(rec), |r| r.mCurrentGroup as u32).unwrap_or_default()
+pub(crate) fn mf_current_group(rec: &FormCallHead) -> crate::hud::main_form::MainPanel {
+    with_fields(call_form(rec), |r| r.mCurrentGroup).unwrap_or_default()
 }
 pub(crate) fn mf_picked_clear(rec: &mut FormCallHead) {
     rec.o.mPicked = None
@@ -761,6 +761,6 @@ mod record_tests {
         assert_eq!(build(), 0);
         assert!(!md_is_caster(&call, sim_world));
         build_set_queued(&call, false);
-        assert_eq!(mf_current_group(&call), 0);
+        assert_eq!(mf_current_group(&call), crate::hud::main_form::MainPanel::Unit);
     }
 }

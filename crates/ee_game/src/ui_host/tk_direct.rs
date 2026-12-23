@@ -150,8 +150,8 @@ pub(crate) fn mf_set_tooltip_shadow(rec: &FormCallHead, value: bool) {
     }
 }
 /// Mouse modes inspect the same panel visibility as the HUD renderer.
-pub(crate) fn md_entity_enabled(_rec: &FormCallHead, group: i64) -> bool {
-    crate::iced_ui::hud_model::group_enabled(group as u32)
+pub(crate) fn md_entity_enabled(_rec: &FormCallHead, group: crate::hud::main_form::ControlGroup) -> bool {
+    crate::iced_ui::hud_model::group_enabled(group)
 }
 /// `AddHotKey(key, modifiers, the four events, group, always fire)`.
 #[allow(clippy::too_many_arguments)]

@@ -156,15 +156,6 @@ fn the_pick_and_the_panel_groups() {
         f.calls(),
         "mf_current_group(form)\nmf_current_group(form)\nmf_current_group(form)\nrefresh_statistics()\nmf_current_group(form)\nselect_statistics()"
     );
-    for kind in 2..=5 {
-        let mut f = Fake::default();
-        f.answer("mf_current_group", &[kind, kind]);
-        run(&mut f, |h, world| {
-            h.refresh_group(world);
-            h.select_group(world);
-        });
-        assert_eq!(f.calls(), "mf_current_group(form)\nmf_current_group(form)");
-    }
 }
 
 #[test]
@@ -254,8 +245,8 @@ fn the_rest_of_the_form() {
         ("md_preview(form)", calls(|h, world| h.preview_ghosts(world))),
         ("md_calamity_check(form, 1.0, 2.0)", calls(|h, world| h.check_calamity(AT, world))),
         ("md_in_game_view(form, 1.0, 2.0)", calls(|h, _| h.in_game_view(AT))),
-        ("md_entity_enabled(form, 1)", calls(|h, _| h.entity_group_enabled(1))),
-        ("md_set_entity_group(form, 1)", calls(|h, world| h.select_entity_group(1, world))),
+        ("md_entity_enabled(form, Unit)", calls(|h, _| h.entity_group_enabled(ControlGroup::Unit))),
+        ("md_set_entity_group(form, Unit)", calls(|h, world| h.select_entity_group(ControlGroup::Unit, world))),
         ("md_gate_clear(form)", calls(|h, world| h.clear_gate_ghosts(world))),
         ("mf_poll(form)", calls(|h, _| h.poll())),
         ("mf_scroll(form)", calls(|h, world| h.scroll_at_edges(world))),

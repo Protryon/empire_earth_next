@@ -86,9 +86,7 @@ fn the_main_game() {
     run(&mut f, EE_SCREENS_GAME_MG_SET_FORMATION, 3, 0, 0, 0, sim_world);
     let calls = f.calls();
     let (sent, pending) = calls
-        .split_once(
-            "\nmain_form_group_disable(8)\nmain_form_background_visible(152, false)\nselected_group_take_formation(",
-        )
+        .split_once("\nmain_form_close_menu(Formations)\nselected_group_take_formation(")
         .expect("post before closing the menu and handing off the formation");
     assert_eq!(sent.strip_prefix("send_change_formation("), Some(pending));
     assert!(pending.contains("mType: 3,"));

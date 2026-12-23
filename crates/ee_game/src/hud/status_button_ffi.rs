@@ -8,7 +8,7 @@ use ee_sim::World;
 use super::command_panel::{ButtonIcon, Command};
 use super::hud_direct::FormCallHead;
 use super::hud_views as views;
-use super::main_form::{self, FormHost};
+use super::main_form::{self, FormHost, UnitMenu};
 use super::main_form_calls::Host;
 use super::status_button::*;
 use super::status_button_calls as calls;
@@ -220,10 +220,10 @@ impl ButtonHost for LiveHost<'_, '_> {
     fn play_sound(&mut self, sound: i64, _: &mut World) {
         self.form(|form| form.play_sound(sound));
     }
-    fn show_panel(&mut self, group: i64, background: i64, shown: bool, _: &mut World) {
+    fn show_menu(&mut self, menu: UnitMenu, shown: bool, _: &mut World) {
         self.form(|form| {
-            form.enable_main_entity_group(group, shown);
-            form.show_main_background(background as u32, shown);
+            form.enable_main_entity_group(menu.controls(), shown);
+            form.show_main_background(menu.background(), shown);
         });
     }
     fn refill_main_group(&mut self, flag: bool) {

@@ -173,13 +173,12 @@ pub struct EeScreensMainFormFields {
     pub mUIState: MouseMode,
     /// the background media (-1: none)
     pub mMediaID: i32,
-    /// the enabled entity group and the index into the panel groups
-    pub mEntityGroup: i32,
-    pub mCurrentGroup: u32,
+    /// the controls the main panel shows, and which panel that is
+    pub mEntityGroup: Option<crate::hud::main_form::ControlGroup>,
+    pub mCurrentGroup: crate::hud::main_form::MainPanel,
     /// the poll's elapsed time
     pub mElapsed: u32,
     pub mHotKeyMode: crate::hud::main_form::HotKeyMode,
-    pub mEntityGroupSet: bool,
     pub mIsCursorLocked: bool,
     pub mRefreshGroup: bool,
     pub mB5F0: bool,

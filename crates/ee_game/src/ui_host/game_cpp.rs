@@ -2,7 +2,7 @@
 //! Tests use a recording fake generated from the same list of signatures.
 
 use crate::hud::command_panel::PanelMode;
-use crate::hud::main_form::HotKeyMode;
+use crate::hud::main_form::{ControlGroup, HotKeyMode, MainPanel, UnitMenu};
 use crate::rts::mouse::PointerShape;
 use crate::ui_runtime::cpp_events::ScreenEvent;
 use core::fmt;
@@ -160,6 +160,16 @@ impl ShimRet for PanelMode {
 impl ShimRet for HotKeyMode {
     fn from_fake(v: i64) -> Self {
         Self::from_number(v).unwrap()
+    }
+}
+#[cfg(test)]
+impl ShimArg for ControlGroup {}
+#[cfg(test)]
+impl ShimArg for UnitMenu {}
+#[cfg(test)]
+impl ShimRet for MainPanel {
+    fn from_fake(v: i64) -> Self {
+        [Self::Unit, Self::Statistics][v as usize]
     }
 }
 #[cfg(test)]
@@ -909,8 +919,7 @@ shims! {
     @sim_world: &ee_sim::World; fn unit_has_complex(unit: UnitHandle) -> bool = uit_direct::sh_unit_has_complex;
     @sim_world: &ee_sim::World; fn unit_class_command(unit: UnitHandle, index: u32) -> u32 = scr_rec::unit_class_command;
     fn send_change_formation(formation: &ee_sim::formations::units::Formation) = es_direct::send_change_formation;
-    fn main_form_group_disable(group: u32) = scr_direct::main_form_group_disable;
-    fn main_form_background_visible(id: u32, visible: bool) = scr_direct::main_form_background_visible;
+    fn main_form_close_menu(menu: UnitMenu) = scr_direct::main_form_close_menu;
     @sim_world: &mut ee_sim::World; fn selected_group_take_formation(formation: ee_sim::formations::units::Formation) = ui15a_direct::selected_group_take_formation;
     fn pgs_campaign_first_from_civ() = es_direct::pgs_campaign_first_from_civ;
     fn pgs_campaign_description() = es_direct::pgs_campaign_description;
@@ -1061,7 +1070,7 @@ shims! {
     @sim_world: &mut ee_sim::World; fn mf_gate_update(rec: &FormCallHead) = ui15a_direct::mf_gate_update;
     fn mf_group_reset(rec: &FormCallHead) = ui14a_direct::mf_group_reset;
     @sim_world: &mut ee_sim::World; fn mf_group_refresh(rec: &FormCallHead) = ui14a_direct::mf_group_refresh;
-    fn mf_current_group(rec: &FormCallHead) -> u32 = uit_direct::mf_current_group;
+    fn mf_current_group(rec: &FormCallHead) -> MainPanel = uit_direct::mf_current_group;
     @sim_world: &ee_sim::World; fn refresh_statistics() = crate::hud::statistics::refresh;
     @sim_world: &ee_sim::World; fn select_statistics() = crate::hud::statistics::select;
     @sim_world: &mut ee_sim::World; fn mf_group_wants_refresh(rec: &FormCallHead) -> bool = ui14a_direct::mf_group_wants_refresh;
@@ -1474,7 +1483,7 @@ shims! {
     @sim_world: &mut ee_sim::World; fn sc_mg_set_ui_state(form: usize, mode: MouseMode) = ui15a_direct::sc_mg_set_ui_state;
     fn sc_mg_pointer(pointer: PointerShape) = crate::rts::mouse::set_pointer;
     fn sc_mg_show_dialog() -> u32 = cpp_direct::sc_mg_show_dialog;
-    @sim_world: &mut ee_sim::World; fn sc_mg_entity_group(form: usize, group: u32) = ui15a_direct::sc_mg_entity_group;
+    @sim_world: &mut ee_sim::World; fn sc_mg_entity_group(form: usize, group: ControlGroup) = ui15a_direct::sc_mg_entity_group;
     fn sc_mg_set_hidden_mode(mode: u32) = es_direct::sc_mg_set_hidden_mode;
     @sim_world: &mut ee_sim::World; @world_cell: &crate::sim_world::WorldCell; fn sc_mg_set_camera_mode(mode: u32) = scr_rec::sc_mg_set_camera_mode;
     @world_cell: &crate::sim_world::WorldCell; fn sc_mg_zoom_style() = scr_rec::sc_mg_zoom_style;
@@ -1661,8 +1670,8 @@ shims! {
     @sim_world: &mut ee_sim::World; fn md_preview(rec: &FormCallHead) = ui15a_direct::md_preview;
     @sim_world: &mut ee_sim::World; fn md_calamity_check(rec: &FormCallHead, x: f32, y: f32) -> i64 = ui14a_direct::md_calamity_check;
     fn md_in_game_view(rec: &FormCallHead, x: f32, y: f32) -> bool = ui14a_direct::md_in_game_view;
-    fn md_entity_enabled(rec: &FormCallHead, group: i64) -> bool = tk_direct::md_entity_enabled;
-    @sim_world: &mut ee_sim::World; fn md_set_entity_group(rec: &FormCallHead, group: i64) = ui14a_direct::md_set_entity_group;
+    fn md_entity_enabled(rec: &FormCallHead, group: ControlGroup) -> bool = tk_direct::md_entity_enabled;
+    @sim_world: &mut ee_sim::World; fn md_set_entity_group(rec: &FormCallHead, group: ControlGroup) = ui14a_direct::md_set_entity_group;
     @sim_world: &mut ee_sim::World; fn md_gate_clear(rec: &FormCallHead) = uit_direct::md_gate_clear;
     // EEUIShell.cpp's (shell_calls.rs)
     fn sh_editor_selected_count() -> u32 = ui15a_direct::sh_editor_selected_count;

@@ -173,8 +173,8 @@ pub(crate) fn lock_cursor(form: usize, locked: bool) {
     crate::hud::main_form_fields::with_fields(form, |r| r.mIsCursorLocked = locked);
 }
 
-pub(crate) fn set_current_group(form: usize, group: u32) {
-    crate::hud::main_form_fields::with_fields(form, |r| r.mCurrentGroup = group);
+pub(crate) fn set_main_panel(form: usize, panel: crate::hud::main_form::MainPanel) {
+    crate::hud::main_form_fields::with_fields(form, |r| r.mCurrentGroup = panel);
 }
 
 // ------------------------------------------------------------------------------------------------ the cursor

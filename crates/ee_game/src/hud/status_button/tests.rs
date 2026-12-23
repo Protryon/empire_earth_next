@@ -223,8 +223,8 @@ impl<T: Numbered> ButtonHost for T {
     fn play_sound(&mut self, sound: i64, _: &mut World) {
         self.a(SOUND, sound);
     }
-    fn show_panel(&mut self, group: i64, background: i64, shown: bool, _: &mut World) {
-        self.op(3, group, background, shown.into());
+    fn show_menu(&mut self, menu: UnitMenu, shown: bool, _: &mut World) {
+        self.op(3, menu.controls() as i64, menu.background().into(), shown.into());
     }
     fn refill_main_group(&mut self, flag: bool) {
         self.a(4, i64::from(!flag));

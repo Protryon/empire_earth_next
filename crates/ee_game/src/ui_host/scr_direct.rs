@@ -69,14 +69,9 @@ pub(crate) fn civf_in_scenario_editor() -> bool {
     ui_objects::in_scenario_editor()
 }
 
-/// Hide the formation controls when a new formation is selected.
-pub(crate) fn main_form_group_disable(group: u32) {
-    crate::iced_ui::hud_model::record_group(group, false);
-}
-
-/// Update the formation panel in the HUD model.
-pub(crate) fn main_form_background_visible(id: u32, visible: bool) {
-    crate::iced_ui::hud_model::record_background(id, visible);
+/// `menu` closed in the HUD model.
+pub(crate) fn main_form_close_menu(menu: crate::hud::main_form::UnitMenu) {
+    crate::iced_ui::hud_model::close_menu(menu);
 }
 
 // ---- the screens' message boxes and questions (LLE/UI round 12: were EEScreens.cpp's shims): ee/EEUIManager.h's
