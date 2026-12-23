@@ -29,8 +29,10 @@ pub(super) enum Launch {
 }
 
 impl Launch {
-    pub(super) fn prepare(world: &mut crate::World, target: u64) -> Self {
-        let Some((key, unit)) = UnitKey::ComplexOf(target).resolve(world) else { return Self::Missing };
+    pub(super) fn prepare(world: &mut crate::World, target: Option<UnitHandle>) -> Self {
+        let Some((key, unit)) = UnitKey::ComplexOf(UnitHandle::opt_u64(target)).resolve(world) else {
+            return Self::Missing;
+        };
         if unit.unit.mHitPoints <= 0 {
             return Self::Dead;
         }
@@ -56,8 +58,7 @@ pub(super) fn start(step: &mut UnitSpell<'_>, launch: Launch, sim_world: &mut cr
         if let Some(recipient) = change {
             cu_misc::finish_disabled(game, recipient, TIME_WARP, sim_world);
         }
-        let target = step.links.mTargetUnit as u64;
-        if !cu_misc::halt_complex(game, crate::ids::UnitHandle::from_u64(target), sim_world) {
+        if !cu_misc::halt_complex(game, step.links.mTargetUnit, sim_world) {
             return false;
         }
     }
@@ -120,7 +121,7 @@ pub(super) enum Phase {
 pub(super) enum Event {
     Tint(fx::Pose),
     Flash(Option<fx::Pose>),
-    OffMap(u64),
+    OffMap(UnitHandle),
     Observe(OrderObservation),
     Place(travel::Return),
 }
@@ -132,7 +133,7 @@ impl Phase {
         step: &mut UnitSpell<'_>,
         elapsed: f32,
     ) -> Option<Event> {
-        let target = UnitKey::ComplexOf(step.links.mTargetUnit as u64);
+        let target = UnitKey::ComplexOf(UnitHandle::opt_u64(step.links.mTargetUnit));
         loop {
             *self = match *self {
                 Phase::Check => {
@@ -284,12 +285,12 @@ fn resume_action(category: u32) -> crate::unit_ids::EEUnitActionID {
 /// Stop runs after the Stopping observer. Resolve the current complex
 /// generation while borrowing the active cast and remove its tint before
 /// clearing orders. A dead or missing target has no callbacks left here.
-pub(super) fn prepare_stop(world: &mut crate::World, step: &mut UnitSpell<'_>) -> Option<u64> {
-    let target = UnitKey::ComplexOf(step.links.mTargetUnit as u64);
+pub(super) fn prepare_stop(world: &mut crate::World, step: &mut UnitSpell<'_>) -> Option<UnitHandle> {
+    let target = UnitKey::ComplexOf(UnitHandle::opt_u64(step.links.mTargetUnit));
     if let Some((id, _)) = target.resolve(world).filter(|(_, unit)| unit.unit.mHitPoints > 0) {
         let live = world.units_mut().get_mut(id).expect("resolved warp target");
         live.complex.mIsTinted = false;
-        return Some(live.as_handle());
+        return live.key();
     }
     step.fields.mIntPlaceHolder2 = -1;
     step.commit_in(world);
@@ -297,9 +298,9 @@ pub(super) fn prepare_stop(world: &mut crate::World, step: &mut UnitSpell<'_>) -
 }
 
 #[cfg(not(test))]
-pub(super) fn stop(step: &mut UnitSpell<'_>, complex: u64, sim_world: &mut crate::World) {
+pub(super) fn stop(step: &mut UnitSpell<'_>, complex: UnitHandle, sim_world: &mut crate::World) {
     let owner = step.owner;
-    let target = step.links.mTargetUnit as u64;
+    let target = step.links.mTargetUnit;
     contagion_functor::clear_orders(owner, complex, sim_world);
     // Clearing the queues can change the class and relink the target part.
     let next = rec::with_world_unit_in(
@@ -308,18 +309,13 @@ pub(super) fn stop(step: &mut UnitSpell<'_>, complex: u64, sim_world: &mut crate
         |world, _, unit| {
             let category =
                 unit.unit.mUnitClass.and_then(|id| world.class(id)).map_or(0, |class| class.fields.mCategory);
-            (rec::complex_handle_in(world, target), resume_action(category))
+            (rec::complex_of(world, target), resume_action(category))
         },
         sim_world,
     );
-    if let Some((unit, action)) = next.filter(|(unit, _)| *unit != 0) {
-        cu_body::start_action(
-            &mut Game::for_owner(owner),
-            crate::ids::UnitHandle::from_u64(unit),
-            action as i64,
-            sim_world,
-        );
-        uck_kinds::game::current_action(owner, unit, false, sim_world);
+    if let Some((unit @ Some(_), action)) = next {
+        cu_body::start_action(&mut Game::for_owner(owner), unit, action as i64, sim_world);
+        uck_kinds::game::current_action(owner, UnitHandle::opt_u64(unit), false, sim_world);
     }
     destroy_effect(step, sim_world);
 }
@@ -327,6 +323,7 @@ pub(super) fn stop(step: &mut UnitSpell<'_>, complex: u64, sim_world: &mut crate
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ids::CastHandle;
     use crate::unit_ids::{EEUnitActionID as Action, EEUnitCategory as Category};
     use crate::world::{game_hooks::TestOwner, heads::CalamityHead, Unit};
 
@@ -335,7 +332,7 @@ mod tests {
     }
 
     fn begin(step: &mut UnitSpell<'_>, sim_world: &mut crate::World) -> bool {
-        let launch = step.owner.update(|world| Launch::prepare(world, step.links.mTargetUnit as u64));
+        let launch = step.owner.update(|world| Launch::prepare(world, step.links.mTargetUnit));
         start(step, launch, sim_world)
     }
 
@@ -343,18 +340,18 @@ mod tests {
     fn start_checks_the_linked_unit_before_disabling_it() {
         let sim_world = &mut crate::World::new();
         let mut world = crate::World::new();
-        let (key, _) = world.units_mut().insert(Box::new(Unit::new(true)), false);
+        let (key, _) = world.units_mut().insert_unit(Box::new(Unit::new(true)), false);
         let mut part = Box::new(Unit::new(false));
         part.unit.mComplexUnit = Some(key);
-        let (_, target) = world.units_mut().insert(part, false);
+        let (_, target) = world.units_mut().insert_unit(part, false);
         let owner = TestOwner(std::sync::Mutex::new(world));
         let class = warp();
         let head = CalamityHead::empty();
-        let mut step = UnitSpell::read(&owner, class, 1, &head, false);
+        let mut step = UnitSpell::read(&owner, class, CastHandle::fixture(1), &head, false);
         assert!(!begin(&mut step, sim_world));
         assert_eq!(step.fields.mIntPlaceHolder2, 0);
 
-        step.links.mTargetUnit = target as usize;
+        step.links.mTargetUnit = Some(target);
         owner.0.lock().unwrap().units_mut().get_mut(key).unwrap().unit.mHitPoints = 0;
         assert!(!begin(&mut step, sim_world));
         assert_eq!(step.fields.mIntPlaceHolder2, -1);
@@ -372,18 +369,18 @@ mod tests {
     fn long_tick_rechecks_the_return_target_but_blinks_only_the_observed_generation() {
         let owner = TestOwner::default();
         let mut world = crate::World::new();
-        let (id, first) = world.units_mut().insert(Box::new(Unit::new(true)), false);
+        let (id, first) = world.units_mut().insert_unit(Box::new(Unit::new(true)), false);
         let unit = world.units_mut().get_mut(id).unwrap();
         unit.unit.mHitPoints = 1;
         unit.rts.mTileX = 1;
         let mut part = Box::new(Unit::new(false));
         part.unit.mComplexUnit = Some(id);
-        let (part_id, handle) = world.units_mut().insert(part, false);
+        let (part_id, handle) = world.units_mut().insert_unit(part, false);
         let mut head = CalamityHead::empty();
-        head.links.mTargetUnit = handle as usize;
+        head.links.mTargetUnit = Some(handle);
         head.fields.mTimeAlive = 7000.;
         let class = warp();
-        let mut step = UnitSpell::read(&owner, class, 1, &head, true);
+        let mut step = UnitSpell::read(&owner, class, CastHandle::fixture(1), &head, true);
         let mut phase = Phase::Check;
         crate::app::capture::tests::recorded_on("warp transitions", world.shared.recording.clone(), |_| {
             let Some(Event::Tint(_pose)) = phase.advance(&mut world, &mut step, 7000.) else { panic!("tint") };
@@ -395,7 +392,7 @@ mod tests {
                 phase.advance(&mut world, &mut step, 7000.),
                 Some(Event::Observe(OrderObservation::WarpReturn))
             ));
-            let (second_id, second) = world.units_mut().insert(Box::new(Unit::new(true)), false);
+            let (second_id, second) = world.units_mut().insert_unit(Box::new(Unit::new(true)), false);
             world.units_mut().get_mut(part_id).unwrap().unit.mComplexUnit = Some(second_id);
             assert!(
                 matches!(phase.advance(&mut world,&mut step,7000.),Some(Event::Place(request)) if request.complex==second)
@@ -407,7 +404,7 @@ mod tests {
             ));
             assert!(step.fields.mFloatPlaceHolder1 <= 0.);
             world.units_mut().remove(second_id).unwrap();
-            let (replacement, _) = world.units_mut().insert(Box::new(Unit::new(true)), false);
+            let (replacement, _) = world.units_mut().insert_unit(Box::new(Unit::new(true)), false);
             world.units_mut().get_mut(part_id).unwrap().unit.mComplexUnit = Some(replacement);
             let before = world.units().get(replacement).unwrap().complex.mColor;
             assert!(phase.advance(&mut world, &mut step, 7000.).is_none());

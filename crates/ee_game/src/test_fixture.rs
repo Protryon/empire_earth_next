@@ -10,7 +10,7 @@ use crate::fixture::host::{EeFixtureCall, EeFixtureOp};
 use crate::gamecpp as gc;
 use crate::sim_driver::sed_host::EeSimDriverSed;
 use crate::sim_driver::sim_ops::EeSimDriverSim;
-use ee_sim::ids::{GoalId, PlayerHandle};
+use ee_sim::ids::{GoalId, PlayerHandle, UnitHandle};
 
 /// `kActionGetNextPatrolPoint` (unit_ids.h).
 const K_ACTION_GET_NEXT_PATROL_POINT: i32 = 8020;
@@ -116,7 +116,12 @@ pub fn fixture_direct(
                 c.f[0] = 0.0;
                 return Some(0);
             }
-            c.f[0] = ee_sim::units::uc_rest::game::distance_3d(owner, c.h, [c.f[0], c.f[1], c.f[2]], sim_world);
+            c.f[0] = ee_sim::units::uc_rest::game::distance_3d(
+                owner,
+                ee_sim::ids::UnitHandle::from_u64(c.h),
+                [c.f[0], c.f[1], c.f[2]],
+                sim_world,
+            );
             0
         }
         Op::PatrolAction => rec::read_unit_in(
@@ -236,19 +241,21 @@ pub fn fixture_direct(
         }
         Op::FxGoalKind => GoalId::from_raw(c.h).map_or(0, |goal| gc::goal_kind(goal, sim_world) as i64),
         Op::FxGoalGatherResource | Op::FxGoalPatrolTarget | Op::FxGoalPatrolGroup if c.h == 0 => 0,
-        Op::FxGoalGatherResource => ee_sim::units::gather::gather_units_in(sim_world, GoalId::from_raw(c.h)).0 as i64,
+        Op::FxGoalGatherResource => {
+            UnitHandle::opt_u64(ee_sim::units::gather::gather_units_in(sim_world, GoalId::from_raw(c.h)).0) as i64
+        }
         Op::FxGoalPatrolTarget => goal_obj::invoke_in(
             owner,
             GoalId::from_raw(c.h),
             ee_sim::units::rust_goal::GoalAction::PatrolTarget,
-            (0, 0),
+            ee_sim::units::rust_goal::GoalArgs::None,
             sim_world,
         ),
         Op::FxGoalPatrolGroup => goal_obj::invoke_in(
             owner,
             GoalId::from_raw(c.h),
             ee_sim::units::rust_goal::GoalAction::PatrolGroup,
-            (0, 0),
+            ee_sim::units::rust_goal::GoalArgs::None,
             sim_world,
         ),
         Op::FxGoalLocationAt => {

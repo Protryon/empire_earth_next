@@ -4,6 +4,7 @@
 use super::{calamity_class::ClassSnapshot, calamity_placement, calamity_record::EeCalamityTile};
 #[cfg(not(test))]
 use super::{calamity_record::EeCalamityFields, calamity_warp_fx};
+use crate::ids::UnitHandle;
 use crate::units::{
     cls_move::k::{MV_MOVEMENT_AIR, MV_MOVEMENT_SEA},
     rec, uck_dispatch, unit_geom,
@@ -31,7 +32,7 @@ fn ground_at(world: &World, x: f32, y: f32) -> Option<f32> {
 pub(super) enum Departure {
     Absent,
     Finished,
-    Away { complex: u64, position: Ge3DPoint, height: f32, yaw: f32 },
+    Away { complex: UnitHandle, position: Ge3DPoint, height: f32, yaw: f32 },
 }
 
 /// The caller publishes the saved values before taking the unit off the map.
@@ -41,7 +42,7 @@ pub(super) fn depart(world: &mut World, target: rec::UnitKey) -> Departure {
     if unit.rts.mTileX == -10000 || unit.unit.mHitPoints <= 0 {
         return Departure::Finished;
     }
-    let complex = unit.as_handle();
+    let Some(complex) = unit.key() else { return Departure::Absent };
     let yaw = unit.physical_model.location.orientation().yaw;
     world.units_mut().get_mut(key).unwrap().complex.mIsTinted = false;
     let [x, y, z] = unit_geom::position_of_in(world, complex);
@@ -69,7 +70,7 @@ fn adjust_height(world: &World, class: &UnitClass, transform: &mut GeTransformat
 #[must_use]
 pub(super) struct Arrival {
     pub(super) effect: Option<u32>,
-    complex: u64,
+    complex: UnitHandle,
     transform: GeTransformation,
     yaw: f32,
 }
@@ -84,7 +85,7 @@ impl Arrival {
 
 pub(super) struct Return {
     key: crate::ids::UnitId,
-    pub(super) complex: u64,
+    pub(super) complex: UnitHandle,
     placement: Option<crate::units::uc_produce::FindPlacement>,
 }
 
@@ -95,7 +96,7 @@ pub(super) fn prepare_return(
     tile: EeCalamityTile,
 ) -> Option<Return> {
     let (key, unit) = target.resolve(world)?;
-    let complex = unit.as_handle();
+    let complex = unit.key()?;
     world.units_mut().get_mut(key)?.complex.mIsTinted = true;
     let placement = calamity_placement::search(world, class, world.units().get(key)?, [tile.mX, tile.mY]);
     Some(Return { key, complex, placement })
@@ -113,7 +114,7 @@ pub(super) fn return_target(
     let Some(mut transform) =
         placement.and_then(|request| calamity_placement::find_placement(owner, &request, sim_world))
     else {
-        crate::units::unit_calls::game::kill_for(owner, complex, true, false, false, sim_world);
+        crate::units::unit_calls::game::kill_for(owner, complex.raw_u64(), true, false, false, sim_world);
         return None;
     };
     // Placement can run unit callbacks. Read the live class on resumption.
@@ -164,13 +165,13 @@ mod tests {
     #[test]
     fn return_tints_the_current_generation_before_placement_even_when_its_class_is_missing() {
         let mut world = terrain();
-        let (key, complex) = world.units_mut().insert(Box::new(Unit::new(true)), false);
+        let (key, complex) = world.units_mut().insert_unit(Box::new(Unit::new(true)), false);
         let mut part = Box::new(Unit::new(false));
         part.unit.mComplexUnit = Some(key);
-        let (_, part) = world.units_mut().insert(part, false);
+        let (_, part) = world.units_mut().insert_unit(part, false);
         let class = ClassSnapshot::default();
         let tile = EeCalamityTile { mX: 4, mY: 7 };
-        let target = rec::UnitKey::ComplexOf(part);
+        let target = rec::UnitKey::ComplexOf(part.raw_u64());
         let pending = prepare_return(&mut world, target, &class, tile).unwrap();
         assert_eq!((pending.key, pending.complex), (key, complex));
         assert!(pending.placement.is_none());
@@ -190,16 +191,16 @@ mod tests {
         let mut t = placement(5.);
         t.set_orientation(RotationOrder::Ypr, 1., 0., 0.);
         unit.physical_model.location = t;
-        let (id, complex) = world.units_mut().insert(unit, false);
+        let (id, complex) = world.units_mut().insert_unit(unit, false);
         let mut part = Box::new(Unit::new(false));
         part.unit.mComplexUnit = Some(id);
-        let (_, target) = world.units_mut().insert(part, false);
+        let (_, target) = world.units_mut().insert_unit(part, false);
         let owner = TestOwner(std::sync::Mutex::new(world));
         let depart =
             |owner: &TestOwner, unit| super::depart(&mut owner.0.lock().unwrap(), rec::UnitKey::ComplexOf(unit));
         assert_eq!(depart(&owner, 0), Departure::Absent);
         assert_eq!(
-            depart(&owner, target),
+            depart(&owner, target.raw_u64()),
             Departure::Away { complex, position: Ge3DPoint::new(4.5, 4.5, 5.), height: 3., yaw: t.yaw() }
         );
         assert!(!owner.0.lock().unwrap().units().get(id).unwrap().complex.mIsTinted);
@@ -211,7 +212,7 @@ mod tests {
                 unit.unit.mHitPoints = hp;
                 unit.complex.mIsTinted = true;
             }
-            assert_eq!(depart(&owner, target), Departure::Finished);
+            assert_eq!(depart(&owner, target.raw_u64()), Departure::Finished);
             assert!(owner.0.lock().unwrap().units().get(id).unwrap().complex.mIsTinted);
         }
     }

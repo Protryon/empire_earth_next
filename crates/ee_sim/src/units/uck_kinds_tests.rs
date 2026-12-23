@@ -1,4 +1,5 @@
 use super::*;
+use crate::ids::CalamityClassHandle;
 
 #[test]
 fn priest_update_uses_the_live_foundation_and_freezes_the_original_frame() {
@@ -43,9 +44,10 @@ fn building_update_reads_its_own_calamities_after_dispatch() {
     use crate::tech::{calamity_class::ClassSnapshot, calamity_update::kind};
     use crate::world::heads::CalamityHead;
     let activate = |world: &mut crate::World| {
-        let class = ClassSnapshot { handle: 1, kind: kind::CLOAKING, ..Default::default() };
+        let class =
+            ClassSnapshot { handle: Some(CalamityClassHandle::fixture(1)), kind: kind::CLOAKING, ..Default::default() };
         let mut head = Box::new(CalamityHead::empty());
-        head.links.mClass = class.handle as usize;
+        head.links.mClass = class.handle;
         world.active_casts.activate_order(head, &class);
     };
     activate(&mut other);

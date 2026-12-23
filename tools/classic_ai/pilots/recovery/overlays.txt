@@ -624,3 +624,57 @@ capassign caproom +
 capmatch capassign +
 capready - civ@855379d01a +
 capshortcrew - civ@cede6555d2 +capready
+returnleg postcenter +
+returntown returnleg +
+returnfight postcenter +
+returnpack postcenter +
+returnwatch postcenter +
+legtrace returnleg +returnwatch
+towntrace returntown +returnwatch
+turncopper postcenter +
+capdirect capready +
+legtrack - army@855379d01a +
+turntrack turncopper +legtrack
+turnlast turncopper +
+turnlasttrack turnlast +legtrack
+turnlong turncopper +
+turnlongtrack turnlong +legtrack
+turnslow turncopper +
+turnslowtrack turnslow +legtrack
+turnsolid turncopper +
+turnsolidtrack turnsolid +legtrack
+turnfinal turncopper +
+turnfinaltrack turnfinal +legtrack
+turnhome postcenter +
+turncentroid turncopper +
+turnmean turnhome +
+turnprecise turnhome +
+raidleg postcenter +
+raidtown raidleg +
+raidescape raidleg +
+raidcopper postcenter +
+homedirect turnprecise civ@855379d01a +capready +capdirect
+turnstall turnprecise +
+stallcrew turnstall civ@855379d01a +capready +capdirect
+pushtrace postcenter +
+pushwide postcenter +
+pushrank postcenter +
+earlycall - militia@855379d01a +
+earlyidle - militia@855379d01a +
+earlysight - militia@855379d01a +
+earlygroup earlycall +
+earlybalance earlycall +
+earlystand earlycall +
+earlyanchor earlycall +
+earlybusy earlycall +
+earlyclose earlycall +
+crewtrip capdirect +
+earlydetail earlyanchor +
+earlyready earlyanchor +
+earlyenough earlyanchor +
+earlyreserve earlygroup +
+earlythin earlyanchor +
+earlysevere earlyanchor +
+earlyspace earlyanchor +
+earlyhold earlyanchor +
+earlycover earlyanchor +

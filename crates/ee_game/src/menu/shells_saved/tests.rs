@@ -6,9 +6,7 @@ fn simulation_and_hotkeys_publish_the_first_unit_portrait_without_a_live_button(
     let sim_world = &mut ee_sim::World::new();
     let mut f = Fake::default();
     f.answer("current_player", &[1, 1, 1])
-        .answer("player_group", &[6, 0])
-        .answer("group_count", &[2])
-        .answer("group_first_unit", &[7])
+        .answer("saved_group_first_unit", &[7, 0])
         .answer("selected_first_unit", &[12])
         .answer("unit_stats_button", &[9, 10])
         .answer("mg_object_id", &[101, 202]);
@@ -78,7 +76,7 @@ fn hud_group_uses_its_slot_and_captured_shift_without_mouse_dispatch() {
     assert!(!occupied);
     assert_eq!(
         f.calls(),
-        "current_player()\nselected_first_unit()\nunit_stats_button(22)\nmf_play_sound(519)\nsend_saved_group_create(9)\n\
+        "current_player()\nselected_first_unit()\nunit_stats_button(UnitHandle(22))\nmf_play_sound(519)\nsend_saved_group_create(9)\n\
          current_player()\nmf_play_sound(519)\nsend_saved_group_add_selection(9)\n\
          current_player()\nmf_play_sound(519)\nsend_saved_group_select(9, false)\n\
          send_saved_group_clear(9)\nmf_play_sound(520)\nmf_play_sound(520)"

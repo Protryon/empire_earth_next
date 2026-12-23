@@ -158,8 +158,7 @@ fn slots(world: &crate::World, player: PlayerHandle) -> &[u64] {
 /// update the town record, so the player's slot order stays fixed.
 pub(super) fn restart(world: &mut crate::World, player: PlayerHandle) {
     for index in (0..slots(world, player).len()).rev() {
-        let town = slots(world, player)[index];
-        if town != 0 {
+        if let Some(town) = TownHandle::from_u64(slots(world, player)[index]) {
             crate::cp::town_world::update_near_water_in(world, town);
         }
     }

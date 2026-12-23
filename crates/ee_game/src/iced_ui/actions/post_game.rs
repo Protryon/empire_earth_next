@@ -2,12 +2,13 @@
 
 use super::ScreenAction;
 use crate::iced_ui::post_game;
+use crate::menu::post_game::PostGameEvent;
 
 /// The post-game summary's action, run by `bridge::post_game::run_post_game_action`.
 #[derive(Debug, PartialEq)]
 pub(crate) enum PostGameAction {
     /// The summary's event (`menu::post_game_ffi::dispatch`).
-    Event(u32),
+    Event(PostGameEvent),
 }
 
 impl PostGameAction {

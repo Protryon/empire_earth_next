@@ -267,3 +267,57 @@ December 23, on `rust-ops2`.
 The locks of `ui_runtime` went from 5 to 4. The six tables that are left (`LIVE`, `HOT_KEYS`, `FORMS`, `STATE`, `UI`, `MANAGER`) all change while the game runs, so they cannot be built once at the start and handed down.
 
 The `EE_*` constants went from 885 to 821 (`7b5928825a` to this round).
+
+## Eighth round: modes, controls and pointer shapes
+
+December 23, on `rust-ops2-codes`.
+
+- The pointer's shapes, the HUD's modes and bars and the main form's controls (`HudControl`) have names. The control numbers of forms that no longer exist are gone.
+- The unit hack is removed in a commit of its own, the last of the branch, so that it can be left out. The commit says why it could never place a unit.
+- `ee_game` has 1,382 lines with `const EE_` instead of 1,414 (`2f7977d870` to this round, unit hack removed).
+
+The iced tour's box selections waited for a tick that a halted simulation never reaches, since `562dbecea1`. `c56c6b1f90` fixes that in the harness.
+
+### The tour's pictures against the frozen ones
+
+The iced tour of build `00ea0aa488` passed (26 forms, 88 clicks). It ran on Linux with a software renderer (llvmpipe). This compares its pictures with the frozen iced captures in `tests/iced_references`, with the gate's own functions, regions and tolerance. It is not the gate: there was no run with blank glyphs. The frozen pictures are not touched.
+
+29 of the 70 pictures are over a drift limit (0.1 % for what is not text, 0.2 % for text). On December 18 the gate on Windows had two of these 70, `diplomacy` and `editor-terrain-tab` ([the investigation](iced-r4-investigation.md)). A picture can have several causes. Sizes are in pixels that differ, places are x 0-1023, y 0-767. Commits are named from reading them and the pictures: nothing was rebuilt without them.
+
+**Changed on purpose**
+
+| Pictures | Difference | Commit |
+| --- | --- | --- |
+| `main-menu`, `single-player`, `campaign-picker`, `game-tools` | One button had the yellow focus colour and is white now: 1,179, 1,604, 1,579 and 1,672 | `57396d167a`, `3951dc8d5c` |
+| `main-menu` | The tool tip is at the pointer, not at the bottom left: about 2,400 at each place | `06179182ec` |
+| `settings-interface` | The Language list: 3,165 at x 368-656, y 464-528 | `032b2ca8d6` |
+| `diplomacy` | The AI choice of a computer player: 2,526 at x 105-320, y 144-176 | `520b8dc671` |
+| `editor-terrain-tab` | The terrain's pictures: 4,151 at x 576-656, y 640-720 and 1,273 at x 240-272. The original shows them, the frozen iced capture has empty squares | `e177705ef9` |
+| `editor-hidden-ui` | The view's outline on the mini map is taller: 168 at x 912-960, y 640-688. Hiding the interface makes the view larger, and the ground in the picture equals that of `editor`. The frozen outline was still that of the trigger tab's smaller view | `88e0358008` |
+| `load-game`, `scenario-picker`, `in-game-load`, `save-game`, `scenario-intro` and its three tabs, `custom-campaign`, `civ-choice`, `pause-menu` | Corners and edges of the frames, up to one pixel: 230 to 320 at each corner, no channel more than 65 apart | `2a3086b7a2` |
+
+`2a3086b7a2` puts pictures on whole pixels, against gaps at sizes such as 2560x1440. At 1024x768 it has a price. A corner of the load screen's frame differed from the original in 4 pixels before and in 233 now. The unit pictures at the bottom left of the HUD moved in the same way (below the limit).
+
+**Only the 3D ground**
+
+| Pictures | Difference |
+| --- | --- |
+| `editor`, `editor-elevation-tab`, `editor-map-tab`, `editor-terrain-tab`, `editor-hidden-ui`, `editor-units-tab` | 104,603 to 136,779, the whole ground |
+| `editor-triggers-tab`, `-areas`, `-conditions`, `-effects`, `-objects` | 69,847, the whole ground |
+| `chat-input`; also part of `diplomacy` and `pause-menu` | about 1,250, 3,900 and less than 3,700: the ground around or behind the dialog |
+
+The ground lies in the same place with the same textures. Single pixels differ, more of them in the distance, by at most 65. On December 18 the Windows gate had no differing pixel in five of these editor pictures. So it is either this machine's software renderer or a change of the renderer since then. The pictures here cannot tell which, a run of the gate on Windows can.
+
+**Not intended, or not explained**
+
+| Picture | Difference | What is known |
+| --- | --- | --- |
+| `diplomacy` | The HUD's texts shone through the panel: "Ancient Greece" (331, x 48-160, y 555-575), "+ 0" (33) and "5000/5000" (260, x 90-160, y 618-634) | A bug, fixed in `83097cac25`: all three places equal the frozen picture again. The HUD cut its texts only under dialogs with a form of the old toolkit, and diplomacy has had none since `49b2ae4a3f` |
+| `diplomacy` | The Capitol's picture is red where the frozen one is green: 369 at x 36-58, y 594-638 | Not explained, low priority. The original's capture is red as well |
+
+**From the run, not the game**
+
+- The pointer stands where the harness last put it (851,728 after Hide UI, 240,672 in the game), not in the middle: about 300 at each place, and the button under it is highlighted (475). Alone this stays below the limits. Why the Windows run had it in the middle is not known.
+- The version number in `main-menu`: 142.
+
+**The population 5/1000 instead of 5/250** is a rule. `2259d7aa25` (December 21) raised `unit_limit_default` in `data/db/dbworld.csv` from 500 to 2,000 and the largest choice from 1,200 to 5,000. The limit is shared by the players, here two. It is below the limit in every picture of the HUD (290), and it is also why the editor's options page and the random map page show other numbers.

@@ -1,6 +1,7 @@
 //! The save protocol over mock I/O and first-tick repairs on live simulation records.
 
 use super::*;
+use crate::ids::UnitHandle;
 use crate::units::save_prim::Primitive;
 use std::collections::VecDeque;
 
@@ -545,6 +546,31 @@ fn ghost_creation_requires_a_live_class_and_player() {
 }
 
 #[test]
+fn ghost_keeps_its_last_tile_for_sight_without_occupying_it() {
+    let mut world = crate::World::new();
+    let mut map = Box::new(crate::world::Map::new(1.0));
+    map.rts.mSize = 4;
+    map.reserve_tiles(1);
+    map.reset_grid(16);
+    let (slot, _) = map.take_next_tile(0.0).unwrap();
+    map.set_grid_slot(2, 1, Some(slot));
+    world.install_map(map);
+    let pos = Some(crate::ids::TilePos::new(2, 1));
+    for (id, is_complex, tile_x, tile_y, expected) in
+        [(42, true, 2, 1, pos), (43, false, 2, 1, pos), (44, true, -10000, -10000, None), (45, true, 1, 2, None)]
+    {
+        let u = Box::new(crate::world::Unit::new(is_complex));
+        let (_, handle) = world.units_mut().insert(u, false);
+        let record = EeUnitsWorldGhost { id, is_complex, tile_x, tile_y, ..Default::default() };
+        record.apply(&mut world, handle);
+        let u = world.units().get_by_handle(handle).unwrap();
+        assert_eq!(u.rts.mTile, expected, "ghost {id}");
+        assert!(!u.rts.mIsValid);
+    }
+    assert!(world.map().unwrap().tile(2, 1).unwrap().is_units_empty());
+}
+
+#[test]
 fn made_ghost_stays_resolvable_and_preserves_legacy_resources() {
     let mut world = crate::World::new();
     let mut u = Box::new(crate::world::unit::Unit::new(true));
@@ -595,13 +621,13 @@ fn goal_target_prefers_live_units_and_only_falls_back_for_a_missing_kind() {
     let goal = world.goals_mut().alloc(gather::GOAL_GATHER, false, 0);
     for target in [SavedTarget::Resource(42), SavedTarget::Storage(42)] {
         assert!(
-            matches!(RestoreTarget{goal: Some(goal),target}.prepare_in(&mut world),TargetRestore::Installed(handle) if handle==ghost)
+            matches!(RestoreTarget{goal: Some(goal),target}.prepare_in(&mut world),TargetRestore::Installed(handle) if handle==UnitHandle::from_u64(ghost))
         );
     }
-    assert_eq!(gather::gather_units_in(&world, goal), (ghost, ghost));
+    assert_eq!(gather::gather_units_in(&world, goal), (UnitHandle::from_u64(ghost), UnitHandle::from_u64(ghost)));
     let clear = RestoreTarget { goal: Some(goal), target: SavedTarget::Storage(41) };
-    assert!(matches!(clear.prepare_in(&mut world), TargetRestore::Installed(0)));
-    assert_eq!(gather::gather_units_in(&world, goal), (ghost, 0));
+    assert!(matches!(clear.prepare_in(&mut world), TargetRestore::Installed(None)));
+    assert_eq!(gather::gather_units_in(&world, goal), (UnitHandle::from_u64(ghost), None));
 }
 
 #[test]

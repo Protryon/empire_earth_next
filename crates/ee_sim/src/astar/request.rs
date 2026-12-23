@@ -409,8 +409,10 @@ pub(crate) fn probe_exploration(
             candidate.admit(world)?;
             let input = world.path_manager.as_ref().and_then(|m| m.queues()).map(|_| {
                 let u = crate::world::UnitView::from_world_handle(world, unit).expect("a live unit");
-                let flags =
-                    EePathAsgFlags { player: 0, flags: crate::units::gather_spot::unit_terrain_flags_in(world, unit) };
+                let flags = EePathAsgFlags {
+                    player: 0,
+                    flags: crate::units::gather_spot::unit_terrain_flags_in(world, unit.raw_u64()),
+                };
                 let player = u.player_in(world).map_or(0, |p| i64::from(p.id()));
                 (
                     super::pm::PathCall::RequestPath {

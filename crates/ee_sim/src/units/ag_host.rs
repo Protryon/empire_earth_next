@@ -3,7 +3,7 @@
 #![cfg(not(test))]
 
 use super::goals::QueueEntry;
-use crate::ids::{GoalId, PlayerHandle, UnitClassHandle, UnitHandle, UnitHandleKey};
+use crate::ids::{CalamityClassHandle, GoalId, PlayerHandle, UnitClassHandle, UnitHandle, UnitHandleKey};
 use crate::units::uc_body::{EditTarget, UnitEdit};
 use crate::world::game_hooks::GameWorld;
 
@@ -100,8 +100,8 @@ impl ag::AgRecords for crate::World {
     }
     fn can_cast(&self, u: UnitHandle, (calamity, node): (u64, u64)) -> bool {
         let Some((unit, class)) = super::rec::unit_and_class_in(self, u.raw_u64()) else { return false };
-        let cost =
-            self.calamity_classes.class(crate::tech::calamity_class::ClassKey::Handle(calamity)).map_or(0, |c| c.cost);
+        let calamity = crate::tech::calamity_class::ClassKey::Handle(CalamityClassHandle::from_u64(calamity));
+        let cost = self.calamity_classes.class(calamity).map_or(0, |c| c.cost);
         unit.complex.mPower >= cost
             && class.is_some_and(|ty| {
                 crate::ids::TechNodeId::from_raw(node)
@@ -133,7 +133,7 @@ impl ag::AgRecords for crate::World {
         Some(match &record.state {
             crate::world::goal::GoalKind::Gather(g) => {
                 let (resource, storage) = g.handles();
-                (UnitHandle::from_u64(resource), UnitHandle::from_u64(storage))
+                (resource, storage)
             }
             _ => (None, None),
         })
@@ -142,7 +142,7 @@ impl ag::AgRecords for crate::World {
         self.unit_classes().by_handle(class).is_some_and(|c| super::script::class_action(self, c, action) != 0)
     }
     fn patrol_point(&self, goal: Option<GoalId>) -> Option<UnitHandle> {
-        UnitHandle::from_u64(super::patrol::order_point(self, goal))
+        super::patrol::order_point(self, goal)
     }
 }
 
@@ -375,11 +375,7 @@ impl AgHost for AgGame<'_> {
                         .map_or([0.; 3], |unit| unit.location());
                     GoalSeed::Location(ag::SplitGoal::movement(point, aim, leader).into())
                 }
-                ag::SplitGoal::Attack { target, .. } => GoalSeed::Attack {
-                    attacker: UnitHandle::opt_u64(first),
-                    target: UnitHandle::opt_u64(target),
-                    convert: false,
-                },
+                ag::SplitGoal::Attack { target, .. } => GoalSeed::Attack { attacker: first, target, convert: false },
             };
             let goal = seed.insert_in(world, true).expect("split goals accept absent targets");
             let queued = ag::AgRecords::group(&*world, g).queued != 0;
@@ -462,7 +458,7 @@ impl AgHost for AgGame<'_> {
         cu_misc::set_gathered_resource(&mut ComplexUnitGame::for_owner(self.owner), Some(u), None, sim_world);
     }
     fn set_special_attack(&mut self, u: UnitHandle, v: bool, sim_world: &mut crate::World) {
-        EditTarget::Direct(u.raw_u64()).edit(
+        EditTarget::Direct(Some(u)).edit(
             &mut super::eu_more::Game::for_owner(self.owner),
             UnitEdit::SpecialAttack(v),
             sim_world,
@@ -513,7 +509,7 @@ impl AgHost for AgGame<'_> {
         sim_world: &mut crate::World,
     ) -> (Option<GoalId>, bool) {
         let (copy, append) =
-            super::goal_obj::clone_order_for_owner(self.owner, goal, false, Some((unit.raw_u64(), 2)), sim_world);
+            super::goal_obj::clone_order_for_owner(self.owner, goal, false, Some((unit, 2)), sim_world);
         (copy, append)
     }
     fn clone_goal(&mut self, goal: Option<GoalId>, sim_world: &mut crate::World) -> Option<GoalId> {
@@ -530,8 +526,13 @@ impl AgHost for AgGame<'_> {
         crate::units::goal_calls::unload_in(self.owner, true, u.raw_u64(), [x, y], sim_world)
     }
     fn can_unload_at_destination(&mut self, goal: GoalId, sim_world: &mut crate::World) -> bool {
-        super::goal_obj::invoke_in(self.owner, goal, super::rust_goal::GoalAction::UnloadCanUnload, (0, 0), sim_world)
-            != 0
+        super::goal_obj::invoke_in(
+            self.owner,
+            goal,
+            super::rust_goal::GoalAction::UnloadCanUnload,
+            crate::units::rust_goal::GoalArgs::None,
+            sim_world,
+        ) != 0
     }
     fn prepare_formation_goal(
         &mut self,
@@ -551,7 +552,7 @@ impl AgHost for AgGame<'_> {
             self.owner,
             goal,
             super::rust_goal::GoalAction::GatherSetStorage,
-            (storage.raw_u64(), 0),
+            crate::units::rust_goal::GoalArgs::Unit(Some(storage)),
             sim_world,
         );
     }
@@ -559,8 +560,13 @@ impl AgHost for AgGame<'_> {
         crate::combat::goal_attack::set_attacker(self.owner, goal, None, sim_world);
     }
     fn suits(&mut self, goal: Option<GoalId>, u: UnitHandle, sim_world: &mut crate::World) -> bool {
-        super::goal_obj::invoke_in(self.owner, goal, super::rust_goal::GoalAction::Suits, (u.raw_u64(), 0), sim_world)
-            != 0
+        super::goal_obj::invoke_in(
+            self.owner,
+            goal,
+            super::rust_goal::GoalAction::Suits,
+            crate::units::rust_goal::GoalArgs::Unit(Some(u)),
+            sim_world,
+        ) != 0
     }
     fn set_explore_tile(&mut self, goal: Option<GoalId>, [x, y]: [i32; 2], sim_world: &mut crate::World) {
         let mut io = EeUnitsGoalIo::default();
@@ -570,7 +576,7 @@ impl AgHost for AgGame<'_> {
             self.owner,
             goal,
             super::rust_goal::GoalAction::ExploreSetTile,
-            (0, 0),
+            crate::units::rust_goal::GoalArgs::None,
             &mut io,
             sim_world,
         );

@@ -98,10 +98,7 @@ impl Pulse {
         let (elapsed, factor, continent) = match *self {
             Self::Begin { elapsed, open_cracks } => {
                 let factor = damage_factor(world);
-                let continent = crate::astar::cm_inline::unit_non_space_region(
-                    world,
-                    crate::ids::UnitHandle::from_u64(step.links.mCasterUnit as u64),
-                );
+                let continent = crate::astar::cm_inline::unit_non_space_region(world, step.links.mCasterUnit);
                 if open_cracks {
                     *self = Self::AfterCracks { elapsed, factor, continent };
                     return PulseResult::OpenCracks;

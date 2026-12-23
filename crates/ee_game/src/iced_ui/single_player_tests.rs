@@ -3,7 +3,6 @@
 //! the golden hashes in `crates/ee_game/snapshots/`.
 
 use super::*;
-use crate::menu::menus::event_for_control;
 use iced_core::{Point, Rectangle, Settings, Theme};
 use iced_test::simulator::Simulator;
 
@@ -83,7 +82,7 @@ fn new_texts_drop_the_help_and_refresh_player_name() {
 #[test]
 fn the_buttons_send_the_toolkit_forms_events() {
     for (b, id) in BUTTONS.iter().zip(TOOLKIT_EVENTS) {
-        assert_eq!(b.command.event(), event_for_control(id), "{}", b.key);
+        assert_eq!(MenuCommand::of_control(id), Some(b.command), "{}", b.key);
     }
 }
 

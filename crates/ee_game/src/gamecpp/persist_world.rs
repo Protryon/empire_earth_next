@@ -16,6 +16,7 @@ use ee_sim::astar::cm_file;
 use ee_sim::astar::cm_io;
 use ee_sim::astar::pm::{CFile, LoadedPaths, SavedPart};
 use ee_sim::cp::player_game::{experiment_timers, resource_state};
+use ee_sim::ids::UnitHandle;
 use ee_sim::save_versions::*;
 use ee_sim::units::group_host::{ee_units_groups_save_active, read_active_groups};
 use ee_sim::units::world_save::*;
@@ -257,26 +258,24 @@ pub(super) fn save(
 
 /// Install world settings now. Teams travel with the launch until startup
 /// has installed the players and cleared the previous world.
-pub(super) fn restore_world(saved: SavedWorld, state: super::state::StagedGame) -> ee_sim::app::teams::Teams {
-    let st = state.address();
+pub(super) fn restore_world(saved: SavedWorld, sim_world: &mut ee_sim::World) -> ee_sim::app::teams::Teams {
     let f = saved.fields;
-    crate::gamecpp::records::edit_state_options(st, |o| {
+    crate::gamecpp::records::edit_state_options(|o| {
         o.mWondersForVictory = f.mNumberOfWondersToWin;
         o.mUnitLimit = f.mPopulationLimit;
         o.mVictory = f.mVictoryEnabled;
         o.mCheatCodes = f.mCheatsEnabled;
     });
-    crate::gamecpp::records::edit_state(st, |t| {
-        t.mTimeOfDay = f.mTimeOfDay;
-        t.mC4FA = f.mC36;
-        t.mZoom = f.mZoom;
-        t.mGameSpeed = f.mGameSpeed;
-        t.mUnitImprovementsAllowed = f.mUnitImprovementsAllowed;
-        t.mTeamsLocked = f.mTeamsLocked;
-        t.mTownIDCounter = f.mTownIDCounter;
-        t.mHerdIDCounter = f.mHerdIDCounter as i16;
-        t.mUsingCarbon = f.mUsingCarbon;
-    });
+    let staged = &mut sim_world.staged_game.fields;
+    staged.mTimeOfDay = f.mTimeOfDay;
+    staged.mC4FA = f.mC36;
+    staged.mZoom = f.mZoom;
+    staged.mGameSpeed = f.mGameSpeed;
+    staged.mUnitImprovementsAllowed = f.mUnitImprovementsAllowed;
+    staged.mTeamsLocked = f.mTeamsLocked;
+    staged.mTownIDCounter = f.mTownIDCounter;
+    staged.mHerdIDCounter = f.mHerdIDCounter as i16;
+    staged.mUsingCarbon = f.mUsingCarbon;
     std::sync::Arc::unwrap_or_clone(saved.teams)
 }
 
@@ -659,7 +658,7 @@ fn gather_ghosts(owner: &dyn ee_sim::world::game_hooks::GameWorld, sim_world: &e
                     let attack = super::goal_cast(owner, goal, 2, sim_world);
                     if attack.is_some() {
                         add_held_ghost(
-                            ee_sim::ids::UnitHandle::opt_raw(
+                            UnitHandle::opt_raw(
                                 ee_sim::combat::goal_attack::attack_of_for(owner, attack, sim_world).target,
                             ),
                             &mut dead,
@@ -681,8 +680,8 @@ fn gather_ghosts(owner: &dyn ee_sim::world::game_hooks::GameWorld, sim_world: &e
         }
     }
     for cast in sim_world.active_casts.iter() {
-        add_held_ghost(cast.links.mCasterUnit as P, &mut dead, &mut simple, sim_world);
-        add_held_ghost(cast.links.mTargetUnit as P, &mut dead, &mut simple, sim_world);
+        add_held_ghost(UnitHandle::opt_raw(cast.links.mCasterUnit), &mut dead, &mut simple, sim_world);
+        add_held_ghost(UnitHandle::opt_raw(cast.links.mTargetUnit), &mut dead, &mut simple, sim_world);
     }
     (dead, simple)
 }

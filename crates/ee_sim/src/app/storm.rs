@@ -60,7 +60,7 @@ pub struct EeAppStormFields {
 #[path = "storm_state.rs"]
 mod state;
 pub(crate) use state::{StormAction, StormInput};
-pub use state::{StormOutput, StormState};
+pub use state::{StormOutput, StormState, StormVisual};
 
 /// `GetTypeName`.
 pub fn type_name(kind: i32) -> &'static CStr {

@@ -469,10 +469,28 @@ local function fill_garrison(view, memory, id)
         end
     end
     if #ids > 0 then
-        ai.garrison(ids, id)
+        -- Choosing a Settlement, choosing a Town Center and routing
+        -- reinforcements can each run before the next unit update.
+        -- Keep the first accepted destination for a crew this step.
+        local assigned
+        if view.era >= ERA.bronze and U.hire_for_jobs(memory) then
+            assigned = R.memo("garrison_crews", function() return {} end)
+            for _, cid in ipairs(ids) do
+                if assigned[cid] and assigned[cid] ~= id then return end
+            end
+        end
+        local status, _, sent = ai.garrison(ids, id)
+        if assigned then
+            if status ~= "ok" or sent == 0 then return end
+            for _, cid in ipairs(ids) do assigned[cid] = id end
+        end
         local rm = R.state(memory)
+        -- Once the whole crew has orders to enter, a removal for
+        -- promotion cannot be evidence of an unsafe wood line.
+        local reassigned = status == "ok" and sent == #ids
         for _, cid in ipairs(ids) do
             R.remove_gatherer(rm, cid)
+            if reassigned and rm.cutting then rm.cutting[cid] = nil end
         end
     end
     -- the room left: AddGarrison(count + room) with no citizens (the classic's garrison cheat: the manifest's
@@ -480,6 +498,10 @@ local function fill_garrison(view, memory, id)
     -- (only with citizens on their way: their arrival fills the garrison and starts the upgrade; with none the
     -- garrison would stand full with no one to finish it)
     if #ids > 0 and room > #ids and memory.t.fills_garrison and ai.garrison_fill ~= nil then
+        -- The grant adds the existing count again in an occupied
+        -- center. Leave space for an arrival to trigger the upgrade.
+        if (u.garrisoned or 0) > 0 and u.type == C.town_center and view.era >= ERA.bronze
+                and U.hire_for_jobs(memory) then return end
         ai.garrison_fill(id, room - #ids)
     end
 end

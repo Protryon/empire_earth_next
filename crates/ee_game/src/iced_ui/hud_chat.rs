@@ -66,22 +66,17 @@ impl Display<'_> {
     }
 }
 
-fn index(control: u32) -> usize {
-    slot(control).expect("a chat control")
-}
-
 // Cut, length and rest all use the same UTF-8 byte offsets.
 impl ChatHost for Display<'_> {
-    fn line_used(&mut self, line: u32) -> bool {
-        self.chat.lines[index(line)].expires > self.now
+    fn line_used(&mut self, line: usize) -> bool {
+        self.chat.lines[line].expires > self.now
     }
-    fn copy_next_line(&mut self, line: u32) {
-        let i = index(line);
-        self.chat.lines[i] = self.chat.lines[i + 1].clone();
+    fn copy_next_line(&mut self, line: usize) {
+        self.chat.lines[line] = self.chat.lines[line + 1].clone();
     }
-    fn show_on_line(&mut self, line: u32) -> usize {
+    fn show_on_line(&mut self, line: usize) -> usize {
         let cut = self.cut();
-        self.chat.lines[index(line)] = Line {
+        self.chat.lines[line] = Line {
             name: self.line.name.clone(),
             text: self.line.text[..cut].trim_end_matches(['\r', '\n']).into(),
             color: self.line.color,

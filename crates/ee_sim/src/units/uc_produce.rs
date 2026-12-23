@@ -38,10 +38,10 @@ pub struct FindPlacement {
 }
 
 impl FindPlacement {
-    fn for_order(unit: u64, point: [f32; 3], sphere: f32, [x, y]: [i32; 2]) -> Self {
+    fn for_order(unit: Option<UnitHandle>, point: [f32; 3], sphere: f32, [x, y]: [i32; 2]) -> Self {
         Self {
             point,
-            unit: UnitHandle::from_u64(unit),
+            unit,
             class: None,
             x: x as u32,
             y: y as u32,
@@ -90,7 +90,7 @@ pub struct TrafficLoad {
 }
 
 impl TrafficLoad {
-    fn read(world: &crate::World, producer: u64, traffic: i32) -> Self {
+    fn read(world: &crate::World, producer: Option<UnitHandle>, traffic: i32) -> Self {
         let control = world
             .units()
             .get_by_handle(producer)
@@ -117,7 +117,7 @@ impl Boarding {
         }
     }
 
-    fn read(world: &crate::World, unit: u64, product: Option<&crate::world::UnitClass>) -> Option<Self> {
+    fn read(world: &crate::World, unit: Option<UnitHandle>, product: Option<&crate::world::UnitClass>) -> Option<Self> {
         let product = product?;
         let producer = crate::units::rec::unit_and_class_in(world, unit);
         let base = producer.and_then(|(_, class)| class);
@@ -182,7 +182,7 @@ pub struct ProductionSite {
 impl ProductionSite {
     fn ground(
         &self,
-        producer: u64,
+        producer: Option<UnitHandle>,
         made: Option<UnitClassHandle>,
         point: [f32; 3],
         face: bool,
@@ -198,7 +198,7 @@ impl ProductionSite {
             size: self.size,
             rings,
             flags: [!self.human, false, face, false],
-            target: UnitHandle::from_u64(producer),
+            target: producer,
         }
     }
     fn read(world: &crate::World, producer: UnitQueries, made: Option<UnitClassHandle>) -> Self {
@@ -234,7 +234,7 @@ impl ProductionRoute {
         if population.wrapping_add(weight) > limit {
             return None;
         }
-        if let Some(boarding) = Boarding::read(world, UnitHandle::opt_u64(unit), product) {
+        if let Some(boarding) = Boarding::read(world, unit, product) {
             let fits = boarding.fits(weight, free);
             return fits.then_some(Self::Aboard);
         }
@@ -256,7 +256,7 @@ impl ProductionRoute {
 #[derive(Debug, PartialEq)]
 pub enum Inheritance {
     Finished(Option<u32>),
-    Build(u64),
+    Build(Option<UnitHandle>),
     Board(Option<GoalId>),
     Approach([f32; 3]),
     Copy(Option<GoalId>),
@@ -267,12 +267,12 @@ pub enum Inheritance {
 impl Inheritance {
     /// BuildFields and LoadFields only return held handles and populate scratch IO.
     /// Read those targets with the order, after Suits has finished.
-    fn suitable(world: &crate::World, queued: Option<GoalId>, created: u64) -> Self {
+    fn suitable(world: &crate::World, queued: Option<GoalId>, created: Option<UnitHandle>) -> Self {
         let Some(order) = world.goals().get(queued) else { return Self::Copy(queued) };
         match order.kind {
             GOAL_BUILD_REPAIR => Self::Build(match &order.state {
                 crate::world::GoalKind::Build(build) => build.target(),
-                _ => 0,
+                _ => None,
             }),
             GOAL_LOAD_GARRISON => {
                 if crate::units::rec::unit_and_class_in(world, created)
@@ -281,7 +281,7 @@ impl Inheritance {
                     return Self::Board(queued);
                 }
                 match &order.state {
-                    crate::world::GoalKind::Load(load) if load.container() != 0 => {
+                    crate::world::GoalKind::Load(load) if load.container().is_some() => {
                         Self::Approach(crate::units::unit_geom::position_of_in(world, load.container()))
                     }
                     _ => Self::Skip,
@@ -296,7 +296,7 @@ impl Inheritance {
 /// callback may replace the goal, so check its current kind after placement.
 pub enum OrderStep<'a> {
     Inspect([f32; 3]),
-    Place { producer: u64, to: [i32; 2], adjusted: &'a mut [[f32; 4]; 4] },
+    Place { producer: Option<UnitHandle>, to: [i32; 2], adjusted: &'a mut [[f32; 4]; 4] },
 }
 
 pub enum Adjustment {
@@ -328,12 +328,7 @@ impl SpawnAlignment {
         let player = unit.player_in(world).map_or(0, |p| p.id());
         if world
             .area_effects
-            .spawn_cloak_in(
-                world,
-                UnitHandle::opt_u64(created),
-                player,
-                ee_base::math::types::Ge2DPoint { x: x as f32, y: y as f32 },
-            )
+            .spawn_cloak_in(world, created?, player, ee_base::math::types::Ge2DPoint { x: x as f32, y: y as f32 })
             .covered_in(world)
         {
             crate::units::player_rest::CloakChange::Cloakable(true)
@@ -382,7 +377,7 @@ pub trait Production: UcRust + crate::units::uc_body::UnitActionHost {
         &mut self,
         point: [f32; 3],
         class: Option<UnitClassHandle>,
-        unit: u64,
+        unit: Option<UnitHandle>,
         face: bool,
         facing_only: bool,
         m: &mut [[f32; 4]; 4],
@@ -390,11 +385,11 @@ pub trait Production: UcRust + crate::units::uc_body::UnitActionHost {
 
     fn create_for_producer(
         &mut self,
-        unit: u64,
+        unit: Option<UnitHandle>,
         class: Option<UnitClassHandle>,
         m: [[f32; 4]; 4],
         sim_world: &mut crate::World,
-    ) -> u64;
+    ) -> Option<UnitHandle>;
     fn finish_placement(
         &mut self,
         product: UnitQueries,
@@ -419,26 +414,36 @@ pub trait Production: UcRust + crate::units::uc_body::UnitActionHost {
         placement: &mut [[f32; 4]; 4],
         sim_world: &mut crate::World,
     ) -> bool;
-    fn creation_sound(&mut self, producer: u64, created: u64, sim_world: &mut crate::World);
+    fn creation_sound(
+        &mut self,
+        producer: Option<UnitHandle>,
+        created: Option<UnitHandle>,
+        sim_world: &mut crate::World,
+    );
     fn next_order(
         &mut self,
-        producer: u64,
+        producer: Option<UnitHandle>,
         queue: usize,
         index: &mut usize,
-        created: u64,
+        created: Option<UnitHandle>,
         sim_world: &mut crate::World,
     ) -> Inheritance;
-    fn inherit_build_target(&mut self, created: u64, target: u64, sim_world: &mut crate::World);
+    fn inherit_build_target(
+        &mut self,
+        created: Option<UnitHandle>,
+        target: Option<UnitHandle>,
+        sim_world: &mut crate::World,
+    );
     fn copy_order(
         &mut self,
         queued: Option<GoalId>,
-        created: u64,
+        created: Option<UnitHandle>,
         board: bool,
         sim_world: &mut crate::World,
     ) -> Option<GoalId>;
     fn adjust_order(
         &mut self,
-        created: u64,
+        created: Option<UnitHandle>,
         goal: Option<GoalId>,
         step: OrderStep<'_>,
         sim_world: &mut crate::World,
@@ -449,14 +454,14 @@ pub trait Production: UcRust + crate::units::uc_body::UnitActionHost {
         made: Option<UnitClassHandle>,
         sim_world: &mut crate::World,
     ) -> Option<ProductionRoute>;
-    fn load_aircraft(&mut self, unit: u64, created: u64, sim_world: &mut crate::World);
-    fn create_carrier_aircraft(&mut self, carrier: u64, sim_world: &mut crate::World);
+    fn load_aircraft(&mut self, unit: Option<UnitHandle>, created: Option<UnitHandle>, sim_world: &mut crate::World);
+    fn create_carrier_aircraft(&mut self, carrier: Option<UnitHandle>, sim_world: &mut crate::World);
 }
 /// `ProduceUnit(unit, made, arg)` of class `class`: whether `made` was produced (see the module).
 pub fn produce_unit<H: Production + ?Sized>(
     h: &mut H,
     class: Option<UnitClassHandle>,
-    unit: u64,
+    unit: Option<UnitHandle>,
     made: Option<UnitClassHandle>,
     arg: bool,
     sim_world: &mut crate::World,
@@ -465,7 +470,7 @@ pub fn produce_unit<H: Production + ?Sized>(
     let mut adjusted = identity();
     let mut goal_point = [0.0f32; 3];
     let mut goal_position = [0.0f32; 3];
-    let producer = UnitQueries { unit: UnitHandle::from_u64(unit), class };
+    let producer = UnitQueries { unit, class };
     let Some(route) = h.production_route(producer, made, sim_world) else {
         return false;
     };
@@ -508,12 +513,7 @@ pub fn produce_unit<H: Production + ?Sized>(
             return false;
         }
         let created = h.create_for_producer(unit, made, placement, sim_world);
-        h.finish_placement(
-            UnitQueries { unit: UnitHandle::from_u64(created), class: made },
-            placement,
-            &mut adjusted,
-            sim_world,
-        );
+        h.finish_placement(UnitQueries { unit: created, class: made }, placement, &mut adjusted, sim_world);
         created
     } else {
         placement[0][3] = -10000.;
@@ -523,7 +523,7 @@ pub fn produce_unit<H: Production + ?Sized>(
         h.create_carrier_aircraft(created, sim_world);
         created
     };
-    if created == 0 {
+    if created.is_none() {
         return false;
     }
     let live_queue = match route {
@@ -595,7 +595,7 @@ pub fn produce_unit<H: Production + ?Sized>(
 
 /// Give a new human fishing boat one initial job when its dock has no
 /// rally orders. This is a launch decision, so Stop and move remain final.
-fn default_fishing_order(world: &mut crate::World, created: u64) -> Option<GoalId> {
+fn default_fishing_order(world: &mut crate::World, created: Option<UnitHandle>) -> Option<GoalId> {
     let (boat, class) = rec::unit_and_class_in(world, created)?;
     if i64::from(class?.fields.mCategory) != CATEGORY_NAVAL_CITIZEN
         || !world.player(boat.rts.mPlayer?)?.is_human()
@@ -603,7 +603,7 @@ fn default_fishing_order(world: &mut crate::World, created: u64) -> Option<GoalI
     {
         return None;
     }
-    goal_obj::GoalSeed::Gather { resource: 0, storage: 0 }.insert_in(world, false)
+    goal_obj::GoalSeed::Gather { resource: None, storage: None }.insert_in(world, false)
 }
 
 use crate::units::{goal_obj, rec, rust_goal::GoalAction};
@@ -617,10 +617,10 @@ impl QueueStep {
     /// and selecting the created unit's initial action.
     fn read(
         world: &crate::World,
-        producer: u64,
+        producer: Option<UnitHandle>,
         queue: usize,
         index: usize,
-        created: u64,
+        created: Option<UnitHandle>,
         accepted: Option<Option<GoalId>>,
     ) -> Self {
         if let Some(goal) = accepted {
@@ -655,7 +655,11 @@ pub(crate) mod game {
         (order.base?.kind == GOAL_LOAD_GARRISON).then(|| order.prepare(Some(active), GoalAction::LoadAddUnit).2)
     }
 
-    fn gather_target(world: &crate::World, created: u64, order: goal_obj::GoalRecord<'_>) -> Option<u64> {
+    fn gather_target(
+        world: &crate::World,
+        created: Option<UnitHandle>,
+        order: goal_obj::GoalRecord<'_>,
+    ) -> Option<Option<UnitHandle>> {
         let (_, class) = rec::unit_and_class_in(world, created)?;
         if !matches!(i64::from(class?.fields.mCategory), CATEGORY_LAND_CITIZEN | CATEGORY_NAVAL_CITIZEN) {
             return None;
@@ -664,8 +668,8 @@ pub(crate) mod game {
         let target = UnitHandle::opt_u64(attack.target);
         let record = rec::unit_in(world, target)?;
         let tile = (i64::from(record.rts.mTileX), i64::from(record.rts.mTileY));
-        crate::units::eu_body::gather_class_in(world, (created, target), tile, (false, true))?;
-        Some(target)
+        crate::units::eu_body::gather_class_in(world, (UnitHandle::opt_u64(created), target), tile, (false, true))?;
+        Some(UnitHandle::from_u64(target))
     }
     fn place(world: &crate::World, request: FindPlacement, matrix: &mut [[f32; 4]; 4]) -> bool {
         let mut transform = ee_base::math::types::GeTransformation { m: *matrix };
@@ -675,7 +679,12 @@ pub(crate) mod game {
         found
     }
 
-    fn order_placement(world: &crate::World, producer: u64, created: u64, to: [i32; 2]) -> Option<FindPlacement> {
+    fn order_placement(
+        world: &crate::World,
+        producer: Option<UnitHandle>,
+        created: Option<UnitHandle>,
+        to: [i32; 2],
+    ) -> Option<FindPlacement> {
         use crate::units::uu::PlacementReader;
         let view = &mut crate::units::uu_cases::View(world);
         let from = rec::unit_in(view.0, created).map_or([0; 2], |u| [u.rts.mTileX, u.rts.mTileY]);
@@ -691,7 +700,7 @@ pub(crate) mod game {
         let map = view.map_handle();
         let at = order_tile(line, |point| {
             let tile = view.tile_handle(map, point);
-            crate::units::uu_ffi::stand_check(view, point, UnitHandle::from_u64(created), tile, world)
+            crate::units::uu_ffi::stand_check(view, point, created, tile, world)
         })?;
         let radius = rec::unit_and_class_in(view.0, created)
             .and_then(|(_, class)| class)
@@ -719,7 +728,7 @@ pub(crate) mod game {
                     let site = ProductionSite::read(world, producer, made);
                     let domains = i64::from(site.domains);
                     if domains & (MOVEMENT_SEA | MOVEMENT_SPACE) == 0 {
-                        let request = site.ground(UnitHandle::opt_u64(producer.unit), made, point, face, rings);
+                        let request = site.ground(producer.unit, made, point, face, rings);
                         return place(world, request, placement);
                     }
                     crate::units::uu_ffi::dock_ship_placement_in(
@@ -736,12 +745,18 @@ pub(crate) mod game {
 
         fn create_for_producer(
             &mut self,
-            unit: u64,
+            unit: Option<UnitHandle>,
             class: Option<UnitClassHandle>,
             m: [[f32; 4]; 4],
             sim_world: &mut crate::World,
-        ) -> u64 {
-            crate::units::uck_dispatch::game::produce_at(self.records.owner, unit, class, m, sim_world)
+        ) -> Option<UnitHandle> {
+            UnitHandle::from_u64(crate::units::uck_dispatch::game::produce_at(
+                self.records.owner,
+                UnitHandle::opt_u64(unit),
+                class,
+                m,
+                sim_world,
+            ))
         }
         fn finish_placement(
             &mut self,
@@ -757,43 +772,51 @@ pub(crate) mod game {
                 self.records.records(|world| alignment.advance(world, product, placement), sim_world)
             {
                 *adjusted = transform;
-                self.apply_transform(UnitHandle::opt_u64(created), adjusted, sim_world);
+                self.apply_transform(created, adjusted, sim_world);
             }
         }
-        fn creation_sound(&mut self, producer: u64, created: u64, sim_world: &mut crate::World) {
+        fn creation_sound(
+            &mut self,
+            producer: Option<UnitHandle>,
+            created: Option<UnitHandle>,
+            sim_world: &mut crate::World,
+        ) {
             use crate::units::audio::{self, Playback};
             use crate::units::cu_records::RecordQuery;
             #[derive(Clone, Copy)]
-            struct LocalCreation(u64);
+            struct LocalCreation(Option<UnitHandle>);
             impl RecordQuery for LocalCreation {
                 type Value = Option<audio::Cue>;
                 fn resolve(self, world: &crate::World, producer: Option<UnitHandle>) -> Self::Value {
                     let local = crate::units::cu_view::LocalOwnership.resolve(world, producer);
-                    (local.owner == local.viewer)
-                        .then(|| audio::UnitCue::Creation.resolve(world, UnitHandle::from_u64(self.0)))
+                    (local.owner == local.viewer).then(|| audio::UnitCue::Creation.resolve(world, self.0))
                 }
             }
-            if let Some(cue) = LocalCreation(created)
-                .live_in(self.records.owner, UnitHandle::from_u64(producer), sim_world)
-                .filter(|cue| cue.handle != 0)
+            if let Some(cue) =
+                LocalCreation(created).live_in(self.records.owner, producer, sim_world).filter(|cue| cue.handle != 0)
             {
                 cue.play(self.records.owner, Playback::DefaultVolume, sim_world);
             }
         }
-        fn inherit_build_target(&mut self, created: u64, target: u64, sim_world: &mut crate::World) {
+        fn inherit_build_target(
+            &mut self,
+            created: Option<UnitHandle>,
+            target: Option<UnitHandle>,
+            sim_world: &mut crate::World,
+        ) {
             crate::units::cu_cargo::add_build_target(
                 &mut crate::units::cu_body::game::Game::for_owner(self.records.owner),
-                UnitHandle::from_u64(created),
-                UnitHandle::from_u64(target),
+                created,
+                target,
                 sim_world,
             );
         }
         fn next_order(
             &mut self,
-            producer: u64,
+            producer: Option<UnitHandle>,
             queue: usize,
             index: &mut usize,
-            created: u64,
+            created: Option<UnitHandle>,
             sim_world: &mut crate::World,
         ) -> Inheritance {
             let owner = self.records.owner;
@@ -806,11 +829,15 @@ pub(crate) mod game {
                 match phase {
                     QueueStep::Assign(order) => return order,
                     QueueStep::Start(call) => {
-                        return Inheritance::Finished(Some(call.invoke_in(owner, (0, 0), sim_world) as u32))
+                        return Inheritance::Finished(Some(call.invoke_in(
+                            owner,
+                            crate::units::rust_goal::GoalArgs::None,
+                            sim_world,
+                        ) as u32))
                     }
                     QueueStep::Test(goal, suits) => {
                         *index += 1;
-                        if suits.invoke_in(owner, (created, 0), sim_world) == 0 {
+                        if suits.invoke_in(owner, crate::units::rust_goal::GoalArgs::Unit(created), sim_world) == 0 {
                             return Inheritance::Move(goal);
                         }
                         accepted = Some(goal);
@@ -821,7 +848,7 @@ pub(crate) mod game {
         fn copy_order(
             &mut self,
             queued: Option<GoalId>,
-            created: u64,
+            created: Option<UnitHandle>,
             board: bool,
             sim_world: &mut crate::World,
         ) -> Option<GoalId> {
@@ -847,14 +874,14 @@ pub(crate) mod game {
                     sim_world,
                 );
                 if let Some(call) = call {
-                    call.invoke_in(self.records.owner, (created, 0), sim_world);
+                    call.invoke_in(self.records.owner, crate::units::rust_goal::GoalArgs::Unit(created), sim_world);
                 }
             }
             goal
         }
         fn adjust_order(
             &mut self,
-            created: u64,
+            created: Option<UnitHandle>,
             goal: Option<GoalId>,
             step: OrderStep<'_>,
             sim_world: &mut crate::World,
@@ -882,7 +909,7 @@ pub(crate) mod game {
                         }
                         Some(GOAL_ATTACK_UNIT) => {
                             let gather = gather_target(world, created, order).map(|resource| {
-                                goal_obj::GoalSeed::Gather { resource, storage: 0 }
+                                goal_obj::GoalSeed::Gather { resource, storage: None }
                                     .insert_in(world, true)
                                     .expect("a gather goal accepts absent targets")
                             });
@@ -929,29 +956,34 @@ pub(crate) mod game {
                 sim_world,
             )
         }
-        fn load_aircraft(&mut self, unit: u64, created: u64, sim_world: &mut crate::World) {
+        fn load_aircraft(
+            &mut self,
+            unit: Option<UnitHandle>,
+            created: Option<UnitHandle>,
+            sim_world: &mut crate::World,
+        ) {
             crate::units::cu_cargo::load_cargo(
                 &mut crate::units::cu_body::game::Game::for_owner(self.records.owner),
-                UnitHandle::from_u64(unit),
-                UnitHandle::from_u64(created),
+                unit,
+                created,
                 true,
                 false,
                 sim_world,
             );
         }
-        fn create_carrier_aircraft(&mut self, carrier: u64, sim_world: &mut crate::World) {
+        fn create_carrier_aircraft(&mut self, carrier: Option<UnitHandle>, sim_world: &mut crate::World) {
             let plan = self.map_records(
                 |world| {
                     let (_, class) = rec::unit_and_class_in(world, carrier)?;
                     class?
                         .fields
                         .mIsParatrooperBomber
-                        .then(|| crate::units::uca_air::CarrierLoad::read(world, carrier, -1))
+                        .then(|| crate::units::uca_air::CarrierLoad::read(world, UnitHandle::opt_u64(carrier), -1))
                 },
                 sim_world,
             );
             if let Some(plan) = plan {
-                crate::units::uca_air::carrier_aircraft(self, carrier, plan, sim_world);
+                crate::units::uca_air::carrier_aircraft(self, UnitHandle::opt_u64(carrier), plan, sim_world);
             }
         }
     }

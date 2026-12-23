@@ -9,6 +9,7 @@
 use crate::ui_host::game_cpp::PlayerInformation;
 use core::sync::atomic::{AtomicUsize, Ordering};
 
+use ee_audio::sound::managerobj::{InstanceId, SampleId};
 use ee_base::fs::FileHandle;
 use ee_base::ustring::{save_wide_text, until_nul};
 
@@ -21,26 +22,26 @@ use ee_base::fs::ResultCode as _;
 
 use crate::ui_runtime::ui_objects::UiSignal;
 
-// ---- the lobby options' lock (`gWorld.mLobbyOptions.mLock` / `gWorld.GetLobbyOptions().mLock`)
+// ---- the lobby options' lock
 
 /// `->WriteLock()`.
-pub fn options_write_lock(sim_world: &ee_sim::World) {
-    crate::gamecpp::entry_options_write_lock(true, &sim_world.shared)
+pub fn options_write_lock(_: &ee_sim::World) {
+    records::user_interface().owner.lobby_lock.write_lock()
 }
 
 /// `->WriteUnlock()`.
-pub fn options_write_unlock(sim_world: &ee_sim::World) {
-    crate::gamecpp::entry_options_write_lock(false, &sim_world.shared)
+pub fn options_write_unlock(_: &ee_sim::World) {
+    records::user_interface().owner.lobby_lock.write_unlock()
 }
 
 /// `->ReadLock()`.
-pub fn options_read_lock(sim_world: &ee_sim::World) {
-    crate::gamecpp::msg_direct::lobby_read_lock(sim_world)
+pub fn options_read_lock(_: &ee_sim::World) {
+    records::user_interface().owner.lobby_lock.read_lock()
 }
 
 /// `->ReadUnlock()`.
-pub fn options_read_unlock(sim_world: &ee_sim::World) {
-    crate::gamecpp::msg_direct::lobby_read_unlock(sim_world)
+pub fn options_read_unlock(_: &ee_sim::World) {
+    records::user_interface().owner.lobby_lock.read_unlock()
 }
 
 pub fn lobby_options_write_lock(sim_world: &ee_sim::World) {
@@ -122,12 +123,12 @@ pub fn gv_zoom_enabled() -> bool {
 
 /// `gGameStateLoadType = type`.
 pub fn set_game_state_load_type(load_type: i32) {
-    crate::gamecpp::records::edit_g_state_options(|r| r.mLoadType = load_type as u32);
+    crate::gamecpp::records::edit_state_options(|r| r.mLoadType = load_type as u32);
 }
 
 /// `gGameState.mGameOptions.SetIsMultiplayer(false)`.
 pub fn game_state_single() {
-    crate::gamecpp::records::edit_g_state_options(|r| r.mIsMultiplayer = false);
+    crate::gamecpp::records::edit_state_options(|r| r.mIsMultiplayer = false);
 }
 
 /// The current sound manager's handle (0: none).
@@ -532,7 +533,8 @@ pub fn sound_set_latency(milliseconds: u32) {
 
 /// `gSoundManager->RegisterOneShotSound(sample, id)`.
 pub fn sound_register_one_shot(sample: u32, id: u32) {
-    if let Some(manager) = ee_audio::sound::managerobj::current() {
+    let ids = SampleId::from_raw(sample).zip(InstanceId::from_raw(id));
+    if let (Some(manager), Some((sample, id))) = (ee_audio::sound::managerobj::current(), ids) {
         manager.register_one_shot(sample, id);
     }
 }
@@ -603,12 +605,6 @@ pub fn uh_is_campaign(sim_world: &ee_sim::World) -> bool {
 /// `gWorld.mScenarioManager != NULL`.
 pub fn uh_has_scenario(sim_world: &ee_sim::World) -> bool {
     sim_world.world_record.mScenarioManager != 0
-}
-
-/// `(EEUnit*)gWorld.mUnits.mFirst`.
-pub fn sc_units_first(sim_world: &ee_sim::World) -> usize {
-    records::read_unit_in(records::UnitKey::FirstPlaced, |_, u| Some(u.as_handle() as usize), sim_world)
-        .unwrap_or_default()
 }
 
 // ---- the mixer's conductor, the rasterizers, the output devices

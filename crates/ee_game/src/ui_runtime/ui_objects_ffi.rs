@@ -1,8 +1,10 @@
 //! UI thread registration, posting, and dispatch.
+use crate::ui_runtime::world_form::FormKey;
 use std::sync::atomic::Ordering;
 
+use crate::civilization::CivSource;
+use crate::ui_runtime::ui_game::BuilderRequest;
 use crate::ui_runtime::world_stack;
-use ee_base::ts::{Event, SCHEDULER};
 
 use crate::ui_runtime::ui_objects::{self, EeScreensUserInterfaceFields, UiSignal, UI};
 
@@ -11,18 +13,14 @@ pub fn ee_screens_ui_construct(
     generators: ee_sim::rmap::object::GeneratorCatalog,
     session: &std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>,
 ) {
-    let thread = SCHEDULER.current();
-    let mut rec = ui_objects::construct(owner, thread, ee_base::time::current_time(), generators, session.clone());
-    rec.mMessageQueueDone = Some(Box::new(Event::new(true)));
+    let rec = ui_objects::construct(owner, ee_base::time::current_time(), generators, session.clone());
     let posts = rec.posts.clone();
     UI.register(rec);
     owner.ui.register(&posts);
 }
 
 pub fn ee_screens_ui_destroy(rec: &EeScreensUserInterfaceFields, sim_world: &mut ee_sim::World) {
-    for queue in 0..3 {
-        crate::commands::runtime::clear(queue, sim_world);
-    }
+    crate::commands::runtime::clear(sim_world);
     if let Some(owner) = UI.matching(rec) {
         owner.owner.ui.unregister(&owner.posts);
     }
@@ -38,14 +36,13 @@ pub fn ee_screens_ui_resume_graphics() {
     }
 }
 
-/// Editor tools post the form identity. Resolve its inline civilization only
-/// at dispatch, once the UI has checked that the same form is still open.
-pub(crate) fn post_editor_civ_builder(form: usize) -> i32 {
-    ui_objects::UiSignal::CivilizationBuilder { source: form, editor: true }.post();
-    0
+/// Editor tools post the form's key. Its civilization is resolved only at
+/// dispatch, once the UI has checked that the same form is still open.
+pub(crate) fn post_editor_civ_builder(form: FormKey) {
+    UiSignal::CivilizationBuilder(BuilderRequest::Create(CivSource::Editor(form))).post();
 }
 
-/// `EEUserInterface::SetLoadProgress(fraction)` (0x27965e): the percentage to the UI thread (0x40a); in a game of
+/// `EEUserInterface::SetLoadProgress(fraction)` (0x27965e): the percentage to the UI thread; in a game of
 /// several humans also `EEMLoadPercent(mLocalPlayer, percent)` at every new 20 percent step.
 pub fn ee_screens_ui_set_load_progress(rec: &EeScreensUserInterfaceFields, fraction: f32) {
     const MSG_LOAD_PERCENT: u8 = 0x94;
@@ -102,5 +99,5 @@ pub(crate) fn open_main_game() {
 }
 
 pub(crate) fn open_civ_builder() {
-    UiSignal::GameCivilizationBuilder.post();
+    UiSignal::CivilizationBuilder(BuilderRequest::Player).post();
 }

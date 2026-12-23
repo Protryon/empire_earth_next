@@ -15,7 +15,7 @@ use crate::ui_host::game_cpp::Fake;
 fn replay_chat_keys(c: &mut crate::ui_host::game_cpp::Fake, form: usize, a: u32) {
     const KEY_RETURN: u32 = 0x1c;
     let key = c.hot_key_new();
-    let event = Some(c.screen_event_new(crate::ui_runtime::cpp_events::ScreenEvent::Screen(a)));
+    let event = Some(c.screen_event_new(crate::ui_runtime::cpp_events::ScreenEvent::Screen(a.into())));
     c.hot_key_set_key(key, KEY_RETURN);
     c.hot_key_set_just_pressed(key, event.clone());
     c.chat_set_enter_trigger(form, event);
@@ -187,7 +187,7 @@ pub(crate) fn call(
             0
         }
         EE_SCREENS_GAME_MG_POINTER => {
-            mg_pointer(c, a as i32);
+            mg_pointer(c, crate::rts::mouse::PointerShape::from_slot(a).unwrap());
             0
         }
         EE_SCREENS_GAME_MG_SHOW_DIALOG => mg_show_dialog(c),
@@ -197,10 +197,6 @@ pub(crate) fn call(
         }
         EE_SCREENS_GAME_MG_SET_HIDDEN_MODE => {
             mg_set_hidden_mode(c, a);
-            0
-        }
-        EE_SCREENS_GAME_MG_MARK_HIDDEN_MOVED => {
-            mg_mark_hidden_moved(c, sim_world);
             0
         }
         EE_SCREENS_GAME_MG_SET_CAMERA_MODE => {
@@ -383,21 +379,6 @@ mod tests {
 
     fn run(f: &mut Fake, op: u32, a: u32, b: u32, cc: u32, sim_world: &mut ee_sim::World) -> Option<u32> {
         call(f, 0x10, op, a, b, cc, 0, sim_world, crate::sim_world::cell())
-    }
-
-    #[test]
-    fn the_hidden_units_are_marked_along_the_world_list() {
-        let sim_world = &mut ee_sim::World::new();
-        let mut f = Fake::default();
-        f.answer("sc_units_first", &[1]).answer("sc_unit_next", &[2, 3, 0]);
-        f.answer("sc_unit_complex", &[0x11, 0, 0x13]).answer("sc_complex_can_be_hidden", &[1, 0]);
-        assert_eq!(run(&mut f, EE_SCREENS_GAME_MG_MARK_HIDDEN_MOVED, 0, 0, 0, sim_world), Some(0));
-        assert_eq!(
-            f.calls(),
-            "sc_units_first()\nsc_unit_complex(1)\nsc_complex_can_be_hidden(17)\nsc_complex_mark_moved(17)\n\
-             sc_unit_next(1)\nsc_unit_complex(2)\nsc_unit_next(2)\nsc_unit_complex(3)\nsc_complex_can_be_hidden(19)\n\
-             sc_unit_next(3)"
-        );
     }
 
     #[test]

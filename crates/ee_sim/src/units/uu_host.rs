@@ -118,7 +118,7 @@ impl super::uu::SearchTerrain for super::uu_cases::View<'_> {
         if virtual_call {
             super::ucn_noted::surrounding_tiles_in(world, (class, UnitHandle::opt_u64(target)), &mut tiles, 1, false);
         } else {
-            super::uc_rest::game::base_ring(world, (class, UnitHandle::opt_u64(target)), 1, false, &mut tiles);
+            super::uc_rest::game::base_ring(world, (class, target), 1, false, &mut tiles);
         }
         tiles
     }
@@ -127,7 +127,7 @@ impl super::uu::SearchTerrain for super::uu_cases::View<'_> {
         let Some((u, class)) = rec::unit_and_class_in(self.0, container) else { return 0 };
         let cls = class.map(crate::world::UnitClass::as_handle);
         let cx = self.0.units().handle_of_opt(u.unit.mComplexUnit);
-        crate::units::uc_rest::container_continent(self, cls, cx, UnitHandle::opt_u64(unit))
+        crate::units::uc_rest::container_continent(self, cls, UnitHandle::from_u64(cx), unit)
     }
     fn linked(&mut self, a: u64, b: u64) -> bool {
         let number =

@@ -41,16 +41,11 @@ pub(crate) fn ug_sight_on(sim_world: &mut ee_sim::World) {
 pub(crate) fn ghost_count(rec: &crate::hud::hud_direct::FormCallHead, sim_world: &ee_sim::World) -> u32 {
     rec.owner.map_or(0, |_owner| ee_sim::app::ghosts::count_in(sim_world) as u32)
 }
-pub(crate) fn pt_node_build_time(node: usize, sim_world: &ee_sim::World) -> i64 {
-    let node = crate::tech_tree::objects::live(node);
-    ({
-        let world = sim_world;
-        ee_sim::tech::tree_objects::build_time(world, node)
-    }) as i64
-}
-pub(crate) fn sbt_node_hot_key(node: usize, sim_world: &ee_sim::World) -> Option<crate::input::hotkeyobj::HotKey> {
-    use crate::tech_tree::objects::{live, nd};
-    crate::input::hotkeyobj::database_key(nd(live(node), sim_world).mHotKey)
+pub(crate) fn sbt_node_hot_key(
+    node: ee_sim::ids::TechNodeId,
+    sim_world: &ee_sim::World,
+) -> Option<crate::input::hotkeyobj::HotKey> {
+    crate::input::hotkeyobj::database_key(crate::tech_tree::objects::nd(node, sim_world).mHotKey)
 }
 /// `order_at_cursor(&GE2DPoint(x, y), NULL)`.
 pub(crate) fn md_order_at_none(x: f32, y: f32, sim_world: &mut ee_sim::World) {
@@ -81,29 +76,4 @@ pub(crate) fn ug_is_client() -> bool {
 }
 pub(crate) fn sbt_game_clock(world: &ee_sim::World) -> f32 {
     world.saved_physics().mGameClock
-}
-
-use crate::menu::dialog::request::Answer;
-
-pub(crate) fn uim_error_has_callback(data: usize) -> bool {
-    crate::ui_runtime::ui_objects::ui().is_some_and(|ui| ui.has_answer(data))
-}
-
-pub(crate) fn uim_error_callback(data: usize, sim_world: &mut ee_sim::World) {
-    // Remove the answer first. A callback can pop a nested dialog or destroy the UI.
-    match crate::ui_runtime::ui_objects::ui().and_then(|ui| ui.take_answer(data)) {
-        Some(Answer::RestartClient(owner)) => {
-            crate::menu::single_player_ffi::ee_screens_join_restart_client(&[], owner)
-        }
-        Some(Answer::Handler(handler, text)) => handler(&text),
-        Some(Answer::Question(question)) => crate::menu::question_answers_ffi::dispatch(question, sim_world),
-        Some(Answer::Boot { player, accepted }) => {
-            crate::lobby::lobby_form_ffi::answer_boot(player, accepted, sim_world)
-        }
-        Some(Answer::Localization(job)) => crate::editor::editor_selt_ffi::post_localization(job, sim_world),
-        Some(Answer::Screen(action)) => crate::ui_host::scr_direct::screen_answer(action, sim_world),
-        Some(Answer::Save(save)) => crate::menu::question_answers_ffi::submit_save(save, sim_world),
-        Some(Answer::Delete(target)) => crate::menu::save_load_ffi::delete_answered(target),
-        None => {}
-    }
 }
