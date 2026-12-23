@@ -38,6 +38,10 @@ pub(crate) trait MessageHost {
     /// Pause the graphics thread for a message.
     fn pause_graphics(&mut self);
     fn resume_graphics(&mut self);
+    /// The start of loading waits until a joining player's lobby is hidden: whether it does.
+    fn defer_join_loading(&mut self) -> bool {
+        false
+    }
     /// Ask the graphics thread to pause: whether it was asked.
     fn post_graphics_pause(&mut self) -> bool;
     fn post_graphics_resume(&mut self);
@@ -184,6 +188,8 @@ fn splash_status(h: &mut impl MessageHost, player: i32, value: i32) {
 pub(crate) fn handle_signal(h: &mut impl MessageHost, signal: UiSignal, world: &mut World) {
     match signal {
         UiSignal::Quit => h.quit(),
+        // (a joining player's lobby is still shown: hiding it posts the signal again)
+        UiSignal::StartLoading if h.defer_join_loading() => {}
         UiSignal::StartLoading => {
             h.pause_graphics();
             h.resize_to_game(world);

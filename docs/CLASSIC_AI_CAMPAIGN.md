@@ -1,5 +1,86 @@
 # Classic AI campaign
 
+## Workers near an attack offshore
+
+Classic now checks [the ship's range](CLASSIC_COASTAL_CREWS.md)
+before recalling a distant worker after a hit on a boat. In 16 maps,
+the first changed orders left 59 workers on the job. Over ten minutes
+they deposited 3,258 resources instead of 2,763 and lost one worker
+instead of two. Full games added 37 workers and 18,292 deposits but
+cost eight more citizens and 65 more soldiers. One win slipped past
+the 150-minute cutoff to 158:02.
+
+## Buying one substitute defender
+
+In three selected towns, [a cheaper backup unit](CLASSIC_BACKUP_DEFENDERS.md)
+helped two players avoid heavy losses. On 16 new maps Classic paid
+for all 32 additional requests, yet the observations with no soldiers
+under threat barely changed, from 142 to 141. The same two towns
+won. Citizen combat deaths rose by 20. We left this policy off.
+Ranking individual replacements by time to earn their price again
+changed only one of 141 observed choices.
+
+## Keeping workers on the job under tower cover
+
+From Copper, [towers can handle a small raid](CLASSIC_TOWER_CREWS.md)
+when they can reach and damage every attacker. Soldiers still
+intercept. In the first changed fights across 16 new games, the
+30 workers spared from combat deposited 1,077 resources instead
+of 809 over the next ten minutes or until the cutoff. The towns
+lost 22 citizens in that time, down from 52. By the end they
+had lost five fewer citizens and 41 fewer soldiers overall.
+The opponent's deposits rose by more than ours, military exchange
+fell by 13,495 and the sole defeat came sooner. Outcomes were
+unchanged. We kept the dispatch change for its immediate benefit.
+
+## Assaults on exposed towers
+
+[Pricing only the nearest tower and its covering defenses](CLASSIC_TOWER_ASSAULTS.md)
+turned a timeout into a win on 1046. Across four extended games it
+cost 118 extra soldiers. With the newer Classic, a previous win on
+1073 became a timeout. Earlier withdrawal also lost the win on 1046.
+We kept all three experiments off. In a separate test, giving siege
+weapons individual firing positions helped one Catapult finish four
+towers 23 seconds sooner. Only two of ten parties had a ranged siege
+weapon with them.
+
+## Estimating enemy strength
+
+Classic now [uses the visible enemy's attack](CLASSIC_VISIBLE_WEAPONS.md)
+when judging town battles and checking remembered soldiers before a
+launch. Seven Horsemen on 1062 had 17 attack each. Classic had been
+using its own 21. This changed the timing of one attack by ten seconds
+across twelve selected positions. All 16 fresh pairs had identical
+simulation traces. The correction improves the estimate and has no
+demonstrated win benefit.
+
+## Keeping citizens out of large battles
+
+Classic now uses [the army size already used for combat odds](CLASSIC_MILITIA_COUNTS.md)
+to decide whether workers should fight. Previously one visible target
+could draw 34 citizens into a battle with 21 enemies. In 16 new starts,
+six games changed. Of the citizens originally sent at the first changed
+decision, eight died within a minute before the change and five after.
+The towns ended the matched comparisons with 53 more workers and 73
+more soldiers. Combat deaths among citizens fell by six overall and
+rose outside the core. One losing town lasted 31 minutes longer.
+
+[Together with the upgrade change](CLASSIC_MILITIA_COUNTS.md#both-changes-together),
+16 further starts had 62 fewer citizen deaths, 45 fewer soldier
+losses and 24,942 more deposits. One town gained 44,492 deposits
+and finished three ages ahead of its previous run. All 16 reached
+the time limit either way.
+
+## Getting more from a large army
+
+From Copper on, Classic can [buy a first level of attack or hit points](CLASSIC_ARMY_PRICES.md)
+when the engine refuses an unpriced attribute. The price limit depends
+on how many of that class are already in play. In 16 new games there
+were nine such purchases through the matched cutoffs. Seven games
+changed. Two towns accounted for most of the 59 fewer citizen deaths
+and 34,603 extra deposits. Both sides still had four wins and four
+losses, and two of those wins took over nine minutes longer.
+
 ## Keeping fields clear of armed buildings
 
 Classic now tries a different Granary site when it knows an armed

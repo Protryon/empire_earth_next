@@ -14,6 +14,7 @@ use crate::commands::game_actions::ActionValue;
 use crate::hud::icon_bar::Order;
 use crate::hud::main_game::MainGameMessage;
 use crate::hud::portrait::Cancellation;
+use crate::hud::resource::Resource;
 use crate::hud::status_button::ButtonMessage;
 use crate::input::hot_keys::{GroupAction, Selection};
 use crate::input::mouse_modes::AirportCommand;
@@ -83,8 +84,8 @@ pub(crate) fn chat_type(recipient: u32) -> Msg {
 }
 
 /// `amount` of `resource` added to `player`'s store or taken from it.
-pub(crate) fn change_resource(player: u32, resource: u32, amount: u32, add: bool) -> Msg {
-    let values = vec![int(amount.into()), int(player.into()), long(resource.into()), byte(add.into())];
+pub(crate) fn change_resource(player: u32, resource: Resource, amount: u32, add: bool) -> Msg {
+    let values = vec![int(amount.into()), int(player.into()), long(resource as i64), byte(add.into())];
     Msg { kind: message::ADD_REMOVE_RESOURCES, values }
 }
 
@@ -167,9 +168,10 @@ pub(crate) fn status_button(message: ButtonMessage) -> Option<Msg> {
         ButtonMessage::Pack(pack) => (message::PACK_UNPACK, vec![flag(pack.into())]),
         ButtonMessage::GoFanatic => (message::GO_FANATIC, vec![]),
         ButtonMessage::JustInTime => (message::JIT_MANUFACTURING, vec![]),
-        ButtonMessage::Exchange { trade, shift } => {
-            (message::EXCHANGE_RESOURCES, vec![flag(trade.sell.into()), long(trade.resource), flag(shift.into())])
-        }
+        ButtonMessage::Exchange { trade, shift } => (
+            message::EXCHANGE_RESOURCES,
+            vec![flag(trade.sell.into()), long(trade.resource as i64), flag(shift.into())],
+        ),
         ButtonMessage::Unload | ButtonMessage::Research { .. } | ButtonMessage::CancelResearch { .. } => {
             return None;
         }

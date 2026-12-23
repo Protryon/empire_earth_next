@@ -429,7 +429,7 @@ pub struct EditorPending {
 impl EditorPending {
     pub fn queue_in(self, w: &mut crate::World) {
         if let Some(unit) = pending_unit(w, self.player, self.index) {
-            super::placement::Change::Queue(0).apply_in(w, unit.raw_u64());
+            super::placement::Change::Queue(None).apply_in(w, Some(unit));
         }
     }
 }
@@ -456,7 +456,7 @@ impl PlayerStartup {
             self.tree.initialize_range(world, start, end);
         }
         if let Some(unit) = self.after_effects.take() {
-            super::placement::queue_in(world, unit.raw_u64(), 0);
+            super::placement::queue_in(world, Some(unit), None);
         }
         self.after_effects = self.pending.queue_in(world, map, effects);
         self.after_effects
@@ -499,7 +499,7 @@ impl PendingPlacements {
             if effects && next.linked {
                 return Some(next.unit);
             }
-            super::placement::Change::Queue(0).apply_in(w, next.unit.raw_u64());
+            super::placement::Change::Queue(None).apply_in(w, Some(next.unit));
         }
         None
     }

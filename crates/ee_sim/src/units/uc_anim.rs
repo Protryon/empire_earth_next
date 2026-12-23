@@ -308,7 +308,7 @@ pub fn animate<H: UnitActionHost + ?Sized>(
         #[cfg(not(test))]
         super::audio::VoiceChange::StopAndClear { unless_looping: true }.apply(
             h.action_owner(),
-            UnitHandle::opt_u64(unit),
+            UnitHandle::from_u64(unit),
             sim_world,
         );
         #[cfg(test)]
@@ -334,13 +334,16 @@ pub fn animate<H: UnitActionHost + ?Sized>(
     if !same && audio.current.is_some() {
         super::audio::VoiceChange::StopAndClear { unless_looping: true }.apply(
             h.action_owner(),
-            UnitHandle::opt_u64(unit),
+            UnitHandle::from_u64(unit),
             sim_world,
         );
     }
-    let params =
-        if audio.catalog.unheard() { [0.; 3] } else { h.sound_parameters(UnitSound { class, unit, sound }, sim_world) };
-    audio.animation(same, sound as usize, params).apply(h.action_owner(), UnitHandle::opt_u64(unit), sim_world);
+    let params = if audio.catalog.unheard() {
+        [0.; 3]
+    } else {
+        h.sound_parameters(UnitSound { class, unit: UnitHandle::from_u64(unit), sound }, sim_world)
+    };
+    audio.animation(same, sound as usize, params).apply(h.action_owner(), UnitHandle::from_u64(unit), sim_world);
     steps
 }
 

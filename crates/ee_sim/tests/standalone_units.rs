@@ -286,7 +286,7 @@ fn linked(tiles: [bool; 2]) -> (World, [UnitId; 2]) {
         u.tile_node = Some(Default::default());
         let handle = u.as_handle();
         let complex = u.is_complex_alloc();
-        link_in(&mut world, handle, after);
+        link_in(&mut world, UnitHandle::from_u64(handle).unwrap(), after);
         after = handle as usize;
         if !tiled {
             continue;

@@ -32,17 +32,17 @@ fn the_window_mode() {
         f.calls(),
         "game_window()\nsettings_window_mode()\nwindow_set_fixed_size(GameWindow(9), 0)\nwindow_set_fullscreen(GameWindow(9), 1)"
     );
-    // windowed: four fifths of the display, then fixed
+    // windowed: its own size, then fixed
     let mut f = Fake::default();
-    f.answer("game_window", &[9]).answer("settings_window_mode", &[1]).answer("display_logical_size", &[1]);
-    f.out("display_logical_size", 1920).out("display_logical_size", 1080);
+    f.answer("game_window", &[9]).answer("settings_window_mode", &[1]).answer("window_client_size", &[1]);
+    f.out("window_client_size", 1536).out("window_client_size", 864);
     run(&mut f, EE_SCREENS_GAME_WINDOW_MODE, 0, 0, 0, sim_world);
     assert_eq!(
         f.log[2..],
         [
             "window_set_fullscreen(GameWindow(9), 0)",
             "window_set_fixed_size(GameWindow(9), 0)",
-            "display_logical_size(out, out)",
+            "window_client_size(out, out)",
             "window_set_size(GameWindow(9), [1536, 864])",
             "window_set_fixed_size(GameWindow(9), 1)"
         ]
@@ -261,8 +261,13 @@ fn random_map_hands_off_one_write_lock_to_fill_or_end() {
         assert_eq!(run(&mut f, EE_SCREENS_GAME_LOBBY_BEGIN, 0, 0, 0, sim_world), Some(0));
         assert_eq!(f.calls(), "lobby_options_write_lock()\noptions_from_last_game()");
         if valid {
-            let slots = crate::menu::single_player::random_map_slots();
-            crate::lobby::lobby_calls::fill(&mut f, &slots, b"Me", b"CPU", sim_world);
+            crate::lobby::lobby_calls::fill(
+                &mut f,
+                &crate::menu::single_player::RANDOM_MAP_SLOTS,
+                b"Me",
+                b"CPU",
+                sim_world,
+            );
         } else {
             assert_eq!(run(&mut f, EE_SCREENS_GAME_LOBBY_END, 0, 0, 0, sim_world), Some(0));
         }

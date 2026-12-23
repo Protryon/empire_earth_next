@@ -1,0 +1,54 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -1428,4 +1428,34 @@
+ end
+
++-- A class may have a quote for an attribute it cannot improve.
++-- After a refusal with no price, try one first level of attack or
++-- health. Value the improvement at 15% of the troops already fielded.
++local function improve_line(view, unit, class, failed, list, count)
++    local function price(cost)
++        return cost.food + cost.wood + cost.stone + cost.gold + cost.iron
++    end
++    local quote = ai.improve_cost(class, failed)
++    if not quote or price(quote) ~= 0 then return false end
++    local info = ai.class(class)
++    if not info or info.category ~= "soldier" or not info.cost then return false end
++    local used = {}
++    for k = 1, count do used[list[k]] = true end
++    local n = #ai.units{type = class}
++    local limit = price(info.cost) * n * 15 // 100
++    local citizen = ai.class(C.citizen)
++    if not citizen or not citizen.cost then return false end
++    for _, what in ipairs({1, 9}) do
++        local q = not used[what] and ai.improve_cost(class, what)
++        if q and q.level == 1 and q.max >= 1 and price(q) > 0 and price(q) <= limit
++                and view.stock.food >= 2 * citizen.cost.food + q.food then
++            if ai.improve(unit, what) ~= "ok" then return false end
++            print(string.format("classic_lua army.upgrade class=%s units=%d attribute=%d replaced=%d price=%d limit=%d",
++                class, n, what, failed, price(q), limit))
++            return true
++        end
++    end
++    return false
++end
++
+ -- CreateGroup (MakePlan, PlaceSubGroups): a sub-group of the selection, its held units taken, its slots requested
+ -- through Personnel. Returns the group, or nil
+@@ -1464,7 +1494,14 @@
+             end
+             shuffle(list)
+-            for i = 1, math.min(b.num_improved_attributes or 0, #list) do
+-                for _ = 1, i do
++            local count = math.min(b.num_improved_attributes or 0, #list)
++            local extra = false
++            for i = 1, count do
++                for attempt = 1, i do
+                     if ai.improve(unit, list[i]) ~= "ok" then
++                        if attempt == 1 and not extra and view.era >= ERA.copper and U.hire_for_jobs(memory)
++                                and improve_line(view, unit, classes[j], list[i], list, count) then
++                            extra = true
++                            bought = bought + 1
++                        end
+                         break
+                     end

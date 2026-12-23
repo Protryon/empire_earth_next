@@ -553,7 +553,7 @@ fn attack_order(configure: fn(&mut World)) -> ee_sim::world::game_hooks::WorldSt
     enemy.unit.mComplexUnit = Some(victim);
     enemy.rts.mTileNode = TileNodeHandle::from_u64(victim.to_raw());
     enemy.tile_node = Some(Default::default());
-    link_in(&mut source, target, HEAD);
+    link_in(&mut source, UnitHandle::from_u64(target).unwrap(), HEAD);
     let seat = source.player_mut(victim_id().player().unwrap()).unwrap();
     seat.rts.mUnitCount = 1;
     seat.objects.mFirstUnit = ee_sim::ids::UnitHandle::from_u64(target);
@@ -2056,7 +2056,7 @@ fn surface_ship_rebinds_movement_and_keeps_water_state_and_bob_phase() {
         unit.rts.mTileY = 3;
         unit.rts.mTileNode = TileNodeHandle::from_u64(key.to_raw());
         unit.tile_node = Some(Default::default());
-        link_in(&mut source, original, HEAD);
+        link_in(&mut source, UnitHandle::from_u64(original).unwrap(), HEAD);
         source.units_mut().add_holder(key);
         let map = source.map_mut().unwrap();
         map.tile_mut(3, 3).unwrap().add_unit_raw(UnitHandle::from_u64(original).unwrap());

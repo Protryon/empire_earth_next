@@ -37,7 +37,7 @@ fn spawn(
         step.fields.mPlayerNumber as i32,
         sim_world,
     )?;
-    Some((created.class, UnitHandle::from_u64(created.unit)?))
+    Some((created.class, created.unit?))
 }
 
 /// The timer is visible before creation. Test the retained target in

@@ -1,0 +1,15 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -4525,5 +4525,5 @@
+         elseif #h > o.trend_n and h[1] > 0 and (h[1] - own) * 100 >= h[1] * o.trend_pct and foe * 2 >= own then
+             back = "attrition"
+-        elseif own * 100 < (g.push_str or 0) * o.bleed_pct then
++        elseif own * 100 < (g.push_str or 0) * (g.breach and 80 or o.bleed_pct) then
+             back = "bled"
+         elseif view.time - (g.push_sent or 0) >= o.out_ms then
+@@ -4609,4 +4609,5 @@
+     G.add(a, g, take)
+     g.cover_max = breach or o.cover_max
++    g.breach = breach
+     g.route, g.route_avoid = true, RAID_ROUTE_AVOID   -- (lib.groups: the legs by ai.route round the known towers)
+     local cols = ai.get(take, {"hp", "attack"})

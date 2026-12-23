@@ -1,0 +1,9 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -4711,5 +4711,5 @@
+ local function spare_defender(view, memory)
+     if view.era < ERA.copper or not U.hire_for_jobs(memory)
+-        or view.army_count >= 12 or view.threat_strength <= view.army_strength
++        or view.army_count >= 12 or view.army_count >= 6 and view.threat_strength <= view.army_strength
+         or view.time % 15000 >= 1000 or G.over_share(730) then return end
+     if view.population >= view.population_cap or U.workers(view, memory) < 12

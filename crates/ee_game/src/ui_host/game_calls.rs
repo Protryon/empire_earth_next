@@ -1,4 +1,5 @@
 //! Direct screen operations shared by live controllers and recorded host tests.
+use crate::hud::main_form::{ControlGroup, UnitMenu};
 use crate::lobby::lobby_form::{
     LobbyPlayer, EE_SCREENS_LE_READ_LOCK, EE_SCREENS_LE_READ_UNLOCK, EE_SCREENS_LE_WRITE_LOCK,
 };
@@ -188,8 +189,8 @@ pub(crate) fn window_mode<C: Cpp + ?Sized>(c: &mut C) {
         let (mut width, mut height) = (0i32, 0i32);
         c.window_set_fullscreen(window, 0);
         c.window_set_fixed_size(window, 0);
-        if c.display_logical_size(OutI32::of(&mut width), OutI32::of(&mut height)) != 0 && width > 0 {
-            c.window_set_size(window, [width * 4 / 5, height * 4 / 5]);
+        if c.window_client_size(OutI32::of(&mut width), OutI32::of(&mut height)) != 0 {
+            c.window_set_size(window, [width, height]);
         }
         c.window_set_fixed_size(window, 1);
     }
@@ -455,8 +456,7 @@ pub(crate) fn mg_set_formation<C: Cpp + ?Sized>(c: &mut C, formation_id: i32, si
     // the selected group's formation, posted; the formation menu closed
     let formation = ee_sim::formations::units::Formation::new(formation_id).expect("valid menu formation");
     c.send_change_formation(&formation);
-    c.main_form_group_disable(8);
-    c.main_form_background_visible(0x98, false);
+    c.main_form_close_menu(UnitMenu::Formations);
     c.selected_group_take_formation(formation, sim_world);
 }
 
@@ -542,7 +542,7 @@ pub(crate) fn mg_show_dialog<C: Cpp + ?Sized>(c: &mut C) -> u32 {
 pub(crate) fn mg_entity_group<C: Cpp + ?Sized>(
     c: &mut C,
     form: Option<FormKey>,
-    group: u32,
+    group: ControlGroup,
     sim_world: &mut ee_sim::World,
 ) {
     c.sc_mg_entity_group(form, group, sim_world);

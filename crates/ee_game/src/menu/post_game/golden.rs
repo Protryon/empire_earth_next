@@ -134,8 +134,8 @@ impl PostGameHost for Replay {
     fn page(&mut self) -> u32 {
         self.call(EE_SCREENS_GAME_PGS_PAGE, 0, 0, 0, 0)
     }
-    fn set_page(&mut self, page: u32) {
-        self.call(EE_SCREENS_GAME_PGS_SET_PAGE, page, 0, 0, 0);
+    fn set_page(&mut self, page: Tab) {
+        self.call(EE_SCREENS_GAME_PGS_SET_PAGE, page.page(), 0, 0, 0);
     }
     fn save_preferences(&mut self) {
         self.call(EE_SCREENS_GAME_PGS_SAVE, 0, 0, 0, 0);

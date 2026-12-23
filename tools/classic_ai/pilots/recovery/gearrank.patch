@@ -1,0 +1,9 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -1467,5 +1467,5 @@
+             local fallback
+             if view.era >= ERA.copper and U.hire_for_jobs(memory) and R.class_of(classes[j]).category == "soldier"
+-                    and #ai.units{type = classes[j], limit = 8} == 8 then
++                    and #ai.units{type = classes[j], limit = 4} == 4 then
+                 for at = 1, count do
+                     local quote = ai.improve_cost(classes[j], list[at])

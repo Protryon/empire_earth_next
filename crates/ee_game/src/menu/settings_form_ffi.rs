@@ -280,7 +280,8 @@ impl SettingsHost for SettingsSession {
         crate::menu::display_modes::current_mode(screen)
     }
     fn game_size(&mut self, percent: u32, windowed: bool) -> (u32, u32) {
-        crate::menu::display_modes::game_size(&mut Ffi, percent, windowed)
+        let pinned = crate::gamecpp::records::with_settings(|s| crate::app::settings::pinned_window_size(s, windowed));
+        pinned.unwrap_or_else(|| crate::menu::display_modes::game_size(&mut Ffi, percent, windowed))
     }
 }
 
@@ -394,5 +395,22 @@ impl SettingsActions for SettingsSession {
     }
     fn master_volume(&mut self, _: &mut ee_sim::World) -> f32 {
         game_view::master_volume(&mut Ffi)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The settings' OK once gave the game 80% of the display instead of its pinned window's size.
+    #[test]
+    fn a_pinned_window_is_the_game_s_size_after_the_settings_too() {
+        use crate::gamecpp::records::with_settings_mut;
+        let pin = |size| with_settings_mut(|s| (s.mWindowWidth, s.mWindowHeight) = size);
+        let mut session = SettingsSession { graphics: None, effects: None };
+        pin((1000, 700));
+        let size = session.game_size(100, true);
+        pin((0, 0));
+        assert_eq!(size, (1000, 700));
     }
 }

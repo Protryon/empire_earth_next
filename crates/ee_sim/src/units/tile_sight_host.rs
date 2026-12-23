@@ -4,7 +4,7 @@
 
 use super::player::PlayerQuery;
 use crate::app::sight_capture::{map_recording, Scope, Sight};
-use crate::ids::PlayerHandle;
+use crate::ids::{PlayerHandle, TileHandle};
 use crate::units::dm_body;
 use crate::units::dop_records::RecordUpdate;
 use crate::units::rec::MapSource;
@@ -71,7 +71,7 @@ impl OwnedGame<'_> {
         }
     }
 
-    fn sweep(&self, player: u64, sweep: Sweep, sim_world: &mut crate::World) {
+    fn sweep(&self, player: Option<PlayerHandle>, sweep: Sweep, sim_world: &mut crate::World) {
         let tiles = sweep.tiles().map(|at| Visibility::Tile(Change::player(sweep.on, true, player, None, at)));
         self.apply(tiles, Some(SweepView::new(player)), sim_world);
     }
@@ -142,8 +142,8 @@ impl<I: Iterator<Item = Visibility>> RecordUpdate<Option<Header>> for &mut Visib
 
 #[derive(Clone, Copy)]
 enum InstalledRecipient {
-    Sharer(u64),
-    Owner(u64),
+    Sharer(PlayerHandle),
+    Owner(PlayerHandle),
     Slot(crate::ids::PlayerId),
 }
 
@@ -168,10 +168,12 @@ impl Visibility {
             let change = match recipient {
                 InstalledRecipient::Sharer(player) => {
                     let tile = tile_sight::tile_at(world, None, at);
-                    Change::count_only(on, tile, player)
+                    Change::count_only(on, tile, Some(player))
                 }
-                InstalledRecipient::Owner(player) => Change::player(on, true, player, None, at),
-                InstalledRecipient::Slot(slot) => Change::player(on, true, world.player(slot)?.as_handle(), None, at),
+                InstalledRecipient::Owner(player) => Change::player(on, true, Some(player), None, at),
+                InstalledRecipient::Slot(slot) => {
+                    Change::player(on, true, Some(world.player(slot)?.handle()), None, at)
+                }
             };
             *self = Self::Tile(change);
         }
@@ -186,10 +188,17 @@ impl Visibility {
             let resume = display || !change.done();
             if change.on {
                 let [x, y] = change.at;
-                if let Some(images) = dm_body::ShownTile::prepare(world, tile, player, (i64::from(x), i64::from(y))) {
+                if let Some(images) = dm_body::ShownTile::prepare(
+                    world,
+                    tile.raw_u64(),
+                    PlayerHandle::opt_u64(player),
+                    (i64::from(x), i64::from(y)),
+                ) {
                     return Some(Notification::Show { images, resume });
                 }
-            } else if let Some(images) = dm_body::HiddenTile::prepare(world, tile, player) {
+            } else if let Some(images) =
+                dm_body::HiddenTile::prepare(world, tile.raw_u64(), PlayerHandle::opt_u64(player))
+            {
                 return Some(Notification::Hide { images, resume });
             }
         }
@@ -208,7 +217,7 @@ enum Notification {
 /// Only the roster and map extent are fixed across image callbacks.
 pub(super) struct NativeReveal {
     size: i32,
-    players: Vec<u64>,
+    players: Vec<PlayerHandle>,
 }
 
 impl NativeReveal {
@@ -217,7 +226,7 @@ impl NativeReveal {
             return None;
         }
         let size = world.map()?.size() as i32;
-        let players = world.players().filter(|(id, _)| id.index() != 0).map(|(_, player)| player.as_handle()).collect();
+        let players = world.players().filter(|(id, _)| id.index() != 0).map(|(_, player)| player.handle()).collect();
         Some(Self { size, players })
     }
 
@@ -225,7 +234,9 @@ impl NativeReveal {
         let tiles = (0..self.size).flat_map(|y| (0..self.size).map(move |x| [x, y]));
         let edits = tiles.flat_map(|at| {
             self.players.iter().flat_map(move |&player| {
-                [true, false].into_iter().map(move |on| Visibility::Tile(Change::player(on, false, player, None, at)))
+                [true, false]
+                    .into_iter()
+                    .map(move |on| Visibility::Tile(Change::player(on, false, Some(player), None, at)))
             })
         });
         let token = crate::world::view::WorldPublication::for_player(None).read_for(owner);
@@ -247,23 +258,29 @@ impl super::player::PlayerQuery for SightPublication {
 /// allies' visibility. No player reference crosses the callbacks.
 fn with_player_in(
     owner: &dyn GameWorld,
-    player: u64,
+    player: Option<PlayerHandle>,
     f: impl FnOnce(&mut OwnedGame<'_>, &mut crate::World),
     sim_world: &mut crate::World,
 ) {
-    let publication = if player == 0 {
+    let publication = if player.is_none() {
         crate::world::view::WorldPublication::for_player(None)
     } else {
-        SightPublication.read(sim_world, PlayerHandle::from_u64(player))
+        SightPublication.read(sim_world, player)
     };
     let token = publication.read_for(owner);
     f(&mut OwnedGame { owner, token: &token }, sim_world);
 }
 
-pub(super) fn tile(g: &mut OwnedGame<'_>, on: bool, tile: u64, player: u64, sim_world: &mut crate::World) {
+pub(super) fn tile(
+    g: &mut OwnedGame<'_>,
+    on: bool,
+    tile: Option<TileHandle>,
+    player: Option<PlayerHandle>,
+    sim_world: &mut crate::World,
+) {
     let sight = if on { Sight::TileAdd } else { Sight::TileRemove };
     let token = g.token;
-    Scope::tile(sight, PlayerHandle::from_u64(player), tile, [-1, -1]).run(
+    Scope::tile(sight, player, TileHandle::opt_u64(tile), [-1, -1]).run(
         token,
         map_recording(token.view_in(sim_world).map(|v| v.in_arena(sim_world))).as_deref(),
         sim_world,
@@ -275,8 +292,8 @@ pub(super) fn tile(g: &mut OwnedGame<'_>, on: bool, tile: u64, player: u64, sim_
 
 pub(super) fn player_change(
     g: &mut OwnedGame<'_>,
-    player: u64,
-    tile: u64,
+    player: Option<PlayerHandle>,
+    tile: Option<TileHandle>,
     at: [i32; 2],
     shared: bool,
     add: bool,
@@ -289,7 +306,7 @@ pub(super) fn player_change(
         (false, false) => Sight::OwnRemove,
     };
     let token = g.token;
-    Scope::tile(sight, PlayerHandle::from_u64(player), tile, if add { at } else { [-1, -1] }).run(
+    Scope::tile(sight, player, TileHandle::opt_u64(tile), if add { at } else { [-1, -1] }).run(
         token,
         map_recording(token.view_in(sim_world).map(|v| v.in_arena(sim_world))).as_deref(),
         sim_world,
@@ -301,8 +318,8 @@ pub(super) fn player_change(
 
 pub fn player_sight_in(
     owner: &dyn GameWorld,
-    player: u64,
-    tile: u64,
+    player: Option<PlayerHandle>,
+    tile: Option<TileHandle>,
     at: [i32; 2],
     shared: bool,
     add: bool,
@@ -315,12 +332,12 @@ pub fn player_sight_in(
 pub(super) fn circle(
     g: &mut OwnedGame<'_>,
     sight: Sight,
-    player: u64,
+    player: Option<PlayerHandle>,
     [x0, y0, x1, y1, radius]: [f32; 5],
     sim_world: &mut crate::World,
 ) {
     let token = g.token;
-    Scope::circle(sight, PlayerHandle::from_u64(player), [x0, y0, x1, y1, radius]).run(
+    Scope::circle(sight, player, [x0, y0, x1, y1, radius]).run(
         token,
         map_recording(token.view_in(sim_world).map(|v| v.in_arena(sim_world))).as_deref(),
         sim_world,
@@ -358,12 +375,7 @@ impl RecordUpdate<Option<Header>> for MapPass {
         let seat = world.player_by_handle(player).map(PlayerView::from_player);
         let header = crate::world::view::WorldPublication::for_player(seat).header();
         self.run(world, header);
-        crate::app::sight_capture::record_pass(
-            world,
-            header.map(|header| header.of(world)),
-            kind,
-            PlayerHandle::from_u64(player),
-        );
+        crate::app::sight_capture::record_pass(world, header.map(|header| header.of(world)), kind, player);
     }
 }
 
@@ -372,16 +384,16 @@ pub fn prepare_save_in(owner: &dyn GameWorld, token: &WorldRead, sim_world: &mut
     MapPass::PrepareSave.commit_in(owner, token.header(), sim_world)
 }
 
-pub fn fog_seen_in(owner: &dyn GameWorld, player: u64, sim_world: &mut crate::World) {
+pub fn fog_seen_in(owner: &dyn GameWorld, player: Option<PlayerHandle>, sim_world: &mut crate::World) {
     MapPass::Fog(player).commit_in(owner, None, sim_world)
 }
 
 pub fn explore_unseen_in(owner: &dyn GameWorld, player: crate::ids::PlayerHandle, sim_world: &mut crate::World) {
-    MapPass::Explore(player.raw_u64()).commit_in(owner, None, sim_world)
+    MapPass::Explore(Some(player)).commit_in(owner, None, sim_world)
 }
 
-pub(crate) fn explore_unseen(world: &mut crate::World, player: u64) {
-    MapPass::Explore(player).apply(world, None)
+pub(crate) fn explore_unseen(world: &mut crate::World, player: PlayerHandle) {
+    MapPass::Explore(Some(player)).apply(world, None)
 }
 
 /// Hold only handles across player changes. Each terrain borrow ends before the next
@@ -389,7 +401,7 @@ pub(crate) fn explore_unseen(world: &mut crate::World, player: u64) {
 struct Nearby<'a, 't> {
     game: &'a mut OwnedGame<'t>,
     source: crate::units::rec::MapSource,
-    player: u64,
+    player: Option<PlayerHandle>,
 }
 
 struct WaterSearch<'a> {
@@ -399,7 +411,7 @@ struct WaterSearch<'a> {
 }
 
 impl super::player::PlayerQuery for WaterSearch<'_> {
-    type Output = Option<(u64, [i32; 2])>;
+    type Output = Option<(Option<TileHandle>, [i32; 2])>;
     fn read(self, w: &crate::World, player: Option<crate::ids::PlayerHandle>) -> Self::Output {
         let Self { scan, source, view } = self;
         scan.prepare(|[x, y], radius, shared| {
@@ -412,7 +424,7 @@ impl super::player::PlayerQuery for WaterSearch<'_> {
             };
             *source = MapSource::Installed(map);
             let local = tile_sight::local_player(w, view);
-            let visible = local == PlayerHandle::opt_u64(player)
+            let visible = local == player
                 || (shared
                     && w.player_by_handle(local)
                         .zip(w.player_by_handle(player))
@@ -440,14 +452,21 @@ impl crate::app::map::SightMap for Nearby<'_, '_> {
         &mut self,
         scan: &mut crate::app::map::SightScan,
         sim_world: &crate::World,
-    ) -> Option<(u64, [i32; 2])> {
+    ) -> Option<(Option<TileHandle>, [i32; 2])> {
         {
             let world = sim_world;
             WaterSearch { scan, source: &mut self.source, view: self.game.token.view_in(world) }
-                .read(world, PlayerHandle::from_u64(self.player))
+                .read(world, self.player)
         }
     }
-    fn sight_at(&mut self, tile: u64, at: [i32; 2], add: bool, shared: bool, sim_world: &mut crate::World) {
+    fn sight_at(
+        &mut self,
+        tile: Option<TileHandle>,
+        at: [i32; 2],
+        add: bool,
+        shared: bool,
+        sim_world: &mut crate::World,
+    ) {
         player_change(self.game, self.player, tile, at, shared, add, sim_world);
     }
     fn show(&mut self, [x, y]: [i32; 2], on: bool, sim_world: &mut crate::World) {
@@ -457,7 +476,7 @@ impl crate::app::map::SightMap for Nearby<'_, '_> {
 
 pub fn sight_near_in(
     owner: &dyn GameWorld,
-    player: u64,
+    player: Option<PlayerHandle>,
     [x, y]: [f32; 2],
     radius: f32,
     shared: bool,
@@ -469,15 +488,10 @@ pub fn sight_near_in(
         player,
         |game, sim_world| {
             let rec = map_recording(game.token.view_in(sim_world).map(|v| v.in_arena(sim_world)));
-            Scope::near(PlayerHandle::from_u64(player), [x, y], radius, shared, add).run(
-                game.token,
-                rec.as_deref(),
-                sim_world,
-                |sim_world| {
-                    let mut near = Nearby { game, source: MapSource::Active(0), player };
-                    crate::app::map::sight(&mut near, x, y, radius, shared, add, sim_world);
-                },
-            )
+            Scope::near(player, [x, y], radius, shared, add).run(game.token, rec.as_deref(), sim_world, |sim_world| {
+                let mut near = Nearby { game, source: MapSource::Active(0), player };
+                crate::app::map::sight(&mut near, x, y, radius, shared, add, sim_world);
+            })
         },
         sim_world,
     );
@@ -512,7 +526,7 @@ mod tests {
         unit_id: UnitId,
         unit: u64,
         tile: u64,
-        player: u64,
+        player: PlayerHandle,
     }
 
     fn build_sight_world(hit_points: i32) -> (TestOwner, SightFixture) {
@@ -561,7 +575,7 @@ mod tests {
 
         (
             TestOwner(Mutex::new(WorldAccess::new(world)), AtomicUsize::new(0)),
-            SightFixture { unit_id, unit, tile, player: player.raw_u64() },
+            SightFixture { unit_id, unit, tile, player },
         )
     }
 
@@ -594,7 +608,7 @@ mod tests {
             session.update(|sim_world| {
                 with_player_in(
                     session,
-                    a.player,
+                    Some(a.player),
                     |g, sim_world| g.installed_footprint(footprint, who, sim_world),
                     sim_world,
                 )
@@ -636,7 +650,7 @@ mod tests {
             session.update(|sim_world| {
                 with_player_in(
                     session,
-                    a.player,
+                    Some(a.player),
                     |g, sim_world| {
                         g.installed_footprint(
                             Footprint { origin: [0, 0], size: 1, on },
@@ -652,7 +666,7 @@ mod tests {
             assert!(dm_body::has_doppelganger_of(w, a.tile, a.unit, 1));
             assert!(!dm_body::has_doppelganger_of(w, a.tile, a.unit, 0));
             assert_eq!(w.units().holders(a.unit_id), Some(held + 1));
-            dm_body::ImageSweep::prepare(w, a.player)
+            dm_body::ImageSweep::prepare(w, a.player.raw_u64())
         });
         session.update(|sim_world| sweep.apply(&mut dm_body::game::Game::for_owner(session), sim_world));
         session.inspect(|w| {
@@ -667,8 +681,8 @@ mod tests {
         (&owner as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| {
             with_player_in(
                 &owner,
-                a.player,
-                |g, sim_world| g.sweep(a.player, Sweep::circle(true, [0.5, 0.5], 2.0), sim_world),
+                Some(a.player),
+                |g, sim_world| g.sweep(Some(a.player), Sweep::circle(true, [0.5, 0.5], 2.0), sim_world),
                 sim_world,
             )
         });
@@ -677,8 +691,8 @@ mod tests {
         (&owner as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| {
             with_player_in(
                 &owner,
-                a.player,
-                |g, sim_world| g.sweep(a.player, Sweep::circle(false, [0.5, 0.5], 2.0), sim_world),
+                Some(a.player),
+                |g, sim_world| g.sweep(Some(a.player), Sweep::circle(false, [0.5, 0.5], 2.0), sim_world),
                 sim_world,
             )
         });
@@ -707,7 +721,9 @@ mod tests {
         });
         assert!(dm_body::game::Game::for_owner(session).read(|w| has_doppelganger(w, a.tile, a.unit)));
 
-        session.update(|sim_world| player_sight_in(session, a.player, a.tile, [0, 0], false, true, sim_world));
+        session.update(|sim_world| {
+            player_sight_in(session, Some(a.player), TileHandle::from_u64(a.tile), [0, 0], false, true, sim_world)
+        });
         session.update(|sim_world| NativeReveal::prepare(sim_world).unwrap().run(session, sim_world));
         assert_eq!(dm_body::game::Game::for_owner(session).read(|w| w.visibility(a.tile, 1)), 2);
     }
@@ -715,8 +731,9 @@ mod tests {
     #[test]
     fn shared_reveal_without_images_finishes_in_one_write() {
         let (owner, a) = build_sight_world(150);
-        (&owner as &dyn crate::world::game_hooks::GameWorld)
-            .update(|sim_world| player_sight_in(&owner, a.player, a.tile, [0, 0], true, true, sim_world));
+        (&owner as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| {
+            player_sight_in(&owner, Some(a.player), TileHandle::from_u64(a.tile), [0, 0], true, true, sim_world)
+        });
         assert_eq!(owner.1.load(Ordering::Relaxed), 1);
         assert_eq!(dm_body::game::Game::for_owner(&owner).read(|w| w.visibility(a.tile, 1)), 2);
     }
@@ -728,8 +745,9 @@ mod tests {
         assert_eq!(a.unit_id, b.unit_id);
 
         // Revealing tile (0, 0) for player 1 in world A raises sight and records first sighting only in world A.
-        (&owner_a as &dyn crate::world::game_hooks::GameWorld)
-            .update(|sim_world| player_sight_in(&owner_a, a.player, a.tile, [0, 0], false, true, sim_world));
+        (&owner_a as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| {
+            player_sight_in(&owner_a, Some(a.player), TileHandle::from_u64(a.tile), [0, 0], false, true, sim_world)
+        });
         assert_eq!(dm_body::game::Game::for_owner(&owner_a).read(|w| w.visibility(a.tile, 1)), 2);
         assert_eq!(dm_body::game::Game::for_owner(&owner_b).read(|w| w.visibility(b.tile, 1)), 0);
         let explored_a = (&owner_a as &dyn GameWorld)
@@ -739,8 +757,9 @@ mod tests {
         assert_eq!((explored_a, explored_b), (1, 0));
 
         // Dropping sight in world A transitions tile (0, 0) to explored (1) and leaves a doppelganger only in world A.
-        (&owner_a as &dyn crate::world::game_hooks::GameWorld)
-            .update(|sim_world| player_sight_in(&owner_a, a.player, a.tile, [0, 0], false, false, sim_world));
+        (&owner_a as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| {
+            player_sight_in(&owner_a, Some(a.player), TileHandle::from_u64(a.tile), [0, 0], false, false, sim_world)
+        });
         assert_eq!(dm_body::game::Game::for_owner(&owner_a).read(|w| w.visibility(a.tile, 1)), 1);
         assert!(dm_body::game::Game::for_owner(&owner_a).read(|w| has_doppelganger(w, a.tile, a.unit)));
         assert!(!dm_body::game::Game::for_owner(&owner_b).read(|w| has_doppelganger(w, b.tile, b.unit)));
@@ -748,13 +767,15 @@ mod tests {
         // Exploring unseen tiles in world B transitions world B's tile to explored (1),
         // then showing and hiding it spawns world B's own doppelganger ID 1.
         (&owner_b as &dyn crate::world::game_hooks::GameWorld)
-            .update(|sim_world| explore_unseen_in(&owner_b, PlayerHandle::from_u64(b.player).unwrap(), sim_world));
+            .update(|sim_world| explore_unseen_in(&owner_b, b.player, sim_world));
         assert_eq!(dm_body::game::Game::for_owner(&owner_b).read(|w| w.visibility(b.tile, 1)), 1);
-        (&owner_b as &dyn crate::world::game_hooks::GameWorld)
-            .update(|sim_world| player_sight_in(&owner_b, b.player, b.tile, [0, 0], false, true, sim_world));
+        (&owner_b as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| {
+            player_sight_in(&owner_b, Some(b.player), TileHandle::from_u64(b.tile), [0, 0], false, true, sim_world)
+        });
         assert_eq!(dm_body::game::Game::for_owner(&owner_b).read(|w| w.visibility(b.tile, 1)), 2);
-        (&owner_b as &dyn crate::world::game_hooks::GameWorld)
-            .update(|sim_world| player_sight_in(&owner_b, b.player, b.tile, [0, 0], false, false, sim_world));
+        (&owner_b as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| {
+            player_sight_in(&owner_b, Some(b.player), TileHandle::from_u64(b.tile), [0, 0], false, false, sim_world)
+        });
         assert_eq!(dm_body::game::Game::for_owner(&owner_b).read(|w| w.visibility(b.tile, 1)), 1);
         let dop_a = dm_body::game::Game::for_owner(&owner_a).read(|w| w.slot(a.tile, 0).unwrap());
         let dop_b = dm_body::game::Game::for_owner(&owner_b).read(|w| w.slot(b.tile, 0).unwrap());
@@ -770,13 +791,14 @@ mod tests {
 
         // Re-showing tile (0, 0) in world A clears world A's doppelganger while leaving world B's intact;
         // fog_seen_in then returns world A's visibility back to explored (1) without touching world B.
-        (&owner_a as &dyn crate::world::game_hooks::GameWorld)
-            .update(|sim_world| player_sight_in(&owner_a, a.player, a.tile, [0, 0], false, true, sim_world));
+        (&owner_a as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| {
+            player_sight_in(&owner_a, Some(a.player), TileHandle::from_u64(a.tile), [0, 0], false, true, sim_world)
+        });
         assert_eq!(dm_body::game::Game::for_owner(&owner_a).read(|w| w.visibility(a.tile, 1)), 2);
         assert!(!dm_body::game::Game::for_owner(&owner_a).read(|w| has_doppelganger(w, a.tile, a.unit)));
         assert!(dm_body::game::Game::for_owner(&owner_b).read(|w| has_doppelganger(w, b.tile, b.unit)));
         (&owner_a as &dyn crate::world::game_hooks::GameWorld)
-            .update(|sim_world| fog_seen_in(&owner_a, a.player, sim_world));
+            .update(|sim_world| fog_seen_in(&owner_a, Some(a.player), sim_world));
         assert_eq!(dm_body::game::Game::for_owner(&owner_a).read(|w| w.visibility(a.tile, 1)), 1);
         assert!(dm_body::game::Game::for_owner(&owner_b).read(|w| has_doppelganger(w, b.tile, b.unit)));
     }

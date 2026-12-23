@@ -74,7 +74,15 @@ fn create_at(
     world: &mut World,
 ) -> u64 {
     let player = player.raw().into();
-    ee_sim::units::uck_dispatch::game::create_unit_at(owner, class, 0, Some(at), player, 0, world) as u64
+    UnitHandle::opt_u64(ee_sim::units::uck_dispatch::game::create_unit_at(
+        owner,
+        class,
+        None,
+        Some(at),
+        player,
+        0,
+        world,
+    ))
 }
 
 impl PlacementHost for Host<'_> {

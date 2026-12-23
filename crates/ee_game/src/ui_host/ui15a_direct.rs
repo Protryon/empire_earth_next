@@ -441,9 +441,13 @@ pub(crate) fn sc_mg_set_ui_state(
 }
 
 /// `MGF(form)->SetEntityGroup(group)`.
-pub(crate) fn sc_mg_entity_group(form: Option<FormKey>, group: u32, sim_world: &mut ee_sim::World) {
+pub(crate) fn sc_mg_entity_group(
+    form: Option<FormKey>,
+    group: crate::hud::main_form::ControlGroup,
+    sim_world: &mut ee_sim::World,
+) {
     crate::ui_host::ui14a_direct::with_form_call(crate::sim_world::WorldScope::outputs(sim_world), form, |call| {
-        main_form_ffi::ee_screens_main_form_entity_group(call, group as i32 as i64, sim_world);
+        main_form_ffi::ee_screens_main_form_entity_group(call, group, sim_world);
     });
 }
 
@@ -858,8 +862,9 @@ pub(crate) fn cur_can_gather(ctx: &CursorRead, flags: u32, sim_world: &ee_sim::W
 pub(crate) fn cur_convert(ctx: &CursorRead, index: u32, sim_world: &mut ee_sim::World) -> bool {
     let target_cx = r::complex_of(ctx.target_handle(sim_world), sim_world);
     let owner = ctx.owner.unwrap_or_else(|| r::user_interface().owner);
-    let u = ctx.members(sim_world).get(index as usize).map_or(0, |unit| unit.raw_u64());
-    let (result, shielded) = ee_sim::units::ucp_people::game::conversion(owner, u, target_cx as u64, sim_world);
+    let u = ctx.members(sim_world).get(index as usize).copied();
+    let target = UnitHandle::from_raw(target_cx);
+    let (result, shielded) = ee_sim::units::ucp_people::game::conversion(owner, u, target, sim_world);
     if let Some(value) = shielded {
         crate::ui_host::obj_direct::cur_set_shielded(value);
     }
@@ -1219,11 +1224,12 @@ pub(crate) fn md_can_convert(call: &FormCallHead, unit: i64, sim_world: &mut ee_
     let owner = call.owner.or(call.scope.owner).expect("live conversion owner");
     let u = crate::gamecpp::message::with_selected_members(
         pl,
-        |members| members.get(unit as u32 as usize).map_or(0, |unit| unit.raw_u64()),
+        |members| members.get(unit as u32 as usize).copied(),
         sim_world,
     );
     let picked_cx = r::complex_of(r::unit_handle_opt(call.o.mPicked, sim_world), sim_world);
-    let (result, in_range) = ee_sim::units::ucp_people::game::conversion(owner, u, picked_cx as u64, sim_world);
+    let (result, in_range) =
+        ee_sim::units::ucp_people::game::conversion(owner, u, UnitHandle::from_raw(picked_cx), sim_world);
     if let Some(value) = in_range {
         crate::ui_host::obj_direct::md_in_range_set(value);
     }

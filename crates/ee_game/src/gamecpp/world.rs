@@ -164,7 +164,7 @@ fn progress(step: usize) {
 /// The queued placements' units dereferenced and the queue emptied.
 fn drop_queued(owner: &dyn ee_sim::world::game_hooks::GameWorld, sim_world: &mut ee_sim::World) {
     for (u, _) in ee_sim::units::placement::take_queued(sim_world) {
-        super::unit_dereference(owner, u as P, sim_world);
+        super::unit_dereference(owner, u.raw(), sim_world);
     }
 }
 
@@ -255,7 +255,7 @@ fn world_clear(owner: &crate::sim_world::WorldCell, w: P, sim_world: &mut ee_sim
         let world = &mut *sim_world;
         ee_sim::units::ffi::set_clearing_in(world, true)
     };
-    if !ee_base::util::system::shutdown_in_progress() && map(sim_world) != 0 {
+    if !sim_world.shared.shutting_down() && map(sim_world) != 0 {
         super::world_stats::record_statistics(w, sim_world);
         super::picker::reset(owner);
     }
@@ -836,9 +836,10 @@ pub(crate) fn start_game(
                             super::app_direct::mesh_reference_tile(sim_world, x, y, true);
                             for p in 1..num_players(sim_world) {
                                 use ee_sim::units::tile_sight_host as ts;
-                                let pl = player(p, sim_world) as u64;
-                                ts::player_sight_in(owner, pl, tile as u64, [x, y], false, true, sim_world);
-                                ts::player_sight_in(owner, pl, tile as u64, [x, y], false, false, sim_world);
+                                let pl = PlayerHandle::from_raw(player(p, sim_world));
+                                let tile = ee_sim::ids::TileHandle::from_raw(tile);
+                                ts::player_sight_in(owner, pl, tile, [x, y], false, true, sim_world);
+                                ts::player_sight_in(owner, pl, tile, [x, y], false, false, sim_world);
                             }
                             x += 1;
                         }
@@ -1056,7 +1057,7 @@ fn world_create_players(owner: &crate::sim_world::WorldCell, w: P, sim_world: &m
             && (super::records::player_rts(pl, sim_world).mPlayerID as i64)
                 < map_players(sim_world.staged_game.fields.mMap as P, sim_world)
         {
-            ee_sim::units::tile_sight_host::fog_seen_in(owner, pl as u64, sim_world);
+            ee_sim::units::tile_sight_host::fog_seen_in(owner, PlayerHandle::from_raw(pl), sim_world);
         }
         #[cfg(not(test))]
         startup.apply_saved(owner, sim_world.world_record.mLoadingSavedGame, sim_world);

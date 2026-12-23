@@ -1,0 +1,35 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -1464,6 +1464,30 @@
+             end
+             shuffle(list)
+-            for i = 1, math.min(b.num_improved_attributes or 0, #list) do
+-                for _ = 1, i do
++            local count = math.min(b.num_improved_attributes or 0, #list)
++            local fallback
++            if view.era >= ERA.copper and U.hire_for_jobs(memory) and R.class_of(classes[j]).category == "soldier"
++                    and #ai.units{type = classes[j], limit = 8} == 8 then
++                for at = 1, count do
++                    local quote = ai.improve_cost(classes[j], list[at])
++                    if quote and quote.food + quote.wood + quote.stone + quote.gold + quote.iron == 0 then
++                        -- Most such slots select an attribute the class cannot improve.
++                        -- Try one first level on a large existing force instead.
++                        for _, what in ipairs({11, 1, 9, 14}) do
++                            local duplicate = false
++                            for k = 1, count do
++                                if list[k] == what then duplicate = true end
++                            end
++                            local q = not duplicate and ai.improve_cost(classes[j], what)
++                            if q and q.level == 1 and q.max >= 1 and q.food + q.wood + q.stone + q.gold + q.iron > 0 then
++                                list[at], fallback = what, at
++                                break
++                            end
++                        end
++                        break
++                    end
++                end
++            end
++            for i = 1, count do
++                for _ = 1, i == fallback and 1 or i do
+                     if ai.improve(unit, list[i]) ~= "ok" then
+                         break

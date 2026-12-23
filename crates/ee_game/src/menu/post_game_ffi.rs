@@ -1,6 +1,6 @@
 //! The post-game summary reads statistics and dispatches game effects without a toolkit form.
 
-use crate::menu::post_game::{EeScreensPgsHistory, EeScreensPgsRecord, PostGameEvent, PostGameHost, StatsServer};
+use crate::menu::post_game::{EeScreensPgsHistory, EeScreensPgsRecord, PostGameEvent, PostGameHost, StatsServer, Tab};
 use crate::menu::post_game_calls;
 use crate::ui_host::game_cpp::{Cpp, EeScreensShimText, Ffi};
 use crate::ui_host::{game_calls, sgvw};
@@ -34,8 +34,8 @@ impl PostGameHost for GameHost {
     fn page(&mut self) -> u32 {
         sgvw::value("summary_page", 0, || Ffi.gv_pgs_page() as u32)
     }
-    fn set_page(&mut self, page: u32) {
-        game_calls::pgs_set_page(&mut Ffi, page as i32);
+    fn set_page(&mut self, page: Tab) {
+        game_calls::pgs_set_page(&mut Ffi, page.page() as i32);
     }
     fn save_preferences(&mut self) {
         game_calls::pgs_save(&mut Ffi);

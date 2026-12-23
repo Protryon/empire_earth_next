@@ -1,0 +1,86 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -4404,4 +4404,50 @@
+ end
+
++-- Examine the nearest armed building on our side of the enemy town.
++-- Treat every other known defense within weapon range plus two tiles
++-- as a second threat. Keep the original estimate for enemy troops.
++local function exposed_tower(view, e, bx, by, ids, o)
++    local keep = math.max(o.keep_min, #ids * o.keep_pct // 100)
++    local n = math.min(o.max, #ids - keep)
++    if n < o.min then return end
++    local edge, distance
++    local armed = {}
++    local limit = d2(view.town_x, view.town_y, bx, by)
++    for _, m in ipairs(ai.memory{buildings = true, near = {bx, by, o.town_r + 20}}) do
++        local c = ai.class(m.type)
++        if c and (c.attack or 0) > 0 and (c.range or 0) > 100 then
++            local d = d2(view.town_x, view.town_y, m.x, m.y)
++            local tower = {x = m.x, y = m.y, r = c.range // 100 + G.PUSH_COVER,
++                value = m.hp * c.attack // o.tower_k, id = m.id, type = m.type}
++            armed[#armed + 1] = tower
++            if m.player == e.player and d < limit and m.type:find("tower")
++                    and d2(bx, by, m.x, m.y) <= o.town_r * o.town_r
++                    and (not edge or d < distance or (d == distance and m.id < edge.id)) then
++                edge, distance = tower, d
++            end
++        end
++    end
++    if not edge or not ai.reach(view.town_x, view.town_y, edge.x, edge.y) then return end
++    local cover, risk = 0, edge.value
++    for _, other in ipairs(armed) do
++        if other.id ~= edge.id and d2(edge.x, edge.y, other.x, other.y) <= other.r * other.r then
++            cover, risk = cover + 1, risk + other.value
++        end
++    end
++    local cols = ai.get(ids, {"hp", "attack", "type"})
++    local power, samson, engines, ranged = 0, 0, 0, 0
++    for k = 1, n do
++        local name = cols.type[k]
++        local c = name and cls(name)
++        power = power + (cols.hp[k] or 0) * (cols.attack[k] or 0)
++        if name == "inf02_sampson" then samson = samson + 1 end
++        if c and (c.ai_kind == KIND_SIEGE or c.ai_kind == KIND_ARTILLERY) then
++            engines = engines + 1
++            if TAC.SIEGE[name] then ranged = ranged + 1 end
++        end
++    end
++    return edge, cover, risk, n, power, samson, engines, ranged
++end
++
+ local function push_step(view, memory)
+     local a = army(memory)
+@@ -4526,4 +4572,32 @@
+     local tower_foe = foe_strength(towers, o.tower_k)
+     local ahead = own * 100 >= (army_foe + tower_foe) * o.ratio
++    if not ahead and view.era >= ERA.bronze and U.hire_for_jobs(memory)
++            and view.epoch >= (e.epoch or 0) + 2 and view.threat_strength == 0
++            and e.town_x and e.town_x >= 0 and tower_foe > 0 and own >= 2 * army_foe then
++        local edge, cover, risk, n, power, samson, engines, ranged = exposed_tower(view, e, bx, by, ids, o)
++        if edge and a.gun_epoch ~= view.epoch and view.population_cap > view.population then
++            local choice
++            for _, name in ipairs(ai.keys(TAC.SIEGE)) do
++                if #ai.units{type = name} > 0 or U.in_production(view, name) or U.is_requested(memory, name) then
++                    choice = nil
++                    break
++                end
++                local t = U.class_tech(view, name)
++                if t and t.epoch <= view.epoch and not t.obsolete and t.available and t.producible
++                        and U.can_afford(view, memory, U.cost(name), 1, name) then
++                    for _, shop in ipairs(U.producers(view, name, true)) do
++                        if shop.queue == 0 and not shop.producing then choice = name end
++                    end
++                end
++            end
++            if choice then
++                U.request(view, memory, choice, 1)
++                if U.is_requested(memory, choice) then
++                    a.gun_epoch = view.epoch
++                    print(string.format("classic_lua push.artillery class=%s age=%d", choice, view.epoch))
++                end
++            end
++        end
++    end
+     if view.time % 60000 < o.check_ms then
+         print(string.format("classic_lua army.push look n=%d own=%d army=%d towers=%d ratio=%d cit=%d/%d epoch=%d/%d%s",

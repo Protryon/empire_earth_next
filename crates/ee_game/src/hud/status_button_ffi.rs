@@ -9,8 +9,9 @@ use ee_sim::World;
 use super::command_panel::{ButtonIcon, Command};
 use super::hud_direct::FormCallHead;
 use super::hud_views as views;
-use super::main_form::{self, FormHost};
+use super::main_form::{self, FormHost, UnitMenu};
 use super::main_form_calls::Host;
+use super::resource::Resource;
 use super::status_button::*;
 use super::status_button_calls as calls;
 use crate::iced_ui::hud::CommandFace;
@@ -162,9 +163,8 @@ impl ButtonHost for LiveHost<'_, '_> {
     fn can_produce_quietly(&mut self, world: &mut World) -> bool {
         self.research().is_some_and(|r| game::can_produce_quiet(self.call, r, world))
     }
-    fn resource(&mut self, resource: i64, world: &mut World) -> i64 {
-        // (the form counts the resources from the second)
-        self.form(|form| form.resource(resource - 2, world)).into()
+    fn resource(&mut self, resource: Resource, world: &mut World) -> i64 {
+        self.form(|form| form.resource(resource, world)).into()
     }
     fn trade_price(&mut self, trade: Trade, world: &World) -> i64 {
         Ffi.sbt_trade_price(trade.resource, trade.sell, world)
@@ -215,13 +215,13 @@ impl ButtonHost for LiveHost<'_, '_> {
             }
         }
     }
-    fn play_sound(&mut self, sound: i64, _: &mut World) {
+    fn play_sound(&mut self, sound: ee_sim::game_ids::EESoundID, _: &mut World) {
         self.form(|form| form.play_sound(sound));
     }
-    fn show_panel(&mut self, group: i64, background: i64, shown: bool, _: &mut World) {
+    fn show_menu(&mut self, menu: UnitMenu, shown: bool, _: &mut World) {
         self.form(|form| {
-            form.enable_main_entity_group(group, shown);
-            form.show_main_background(background as u32, shown);
+            form.enable_main_entity_group(menu.controls(), shown);
+            form.show_main_background(menu.background(), shown);
         });
     }
     fn refill_main_group(&mut self, flag: bool) {

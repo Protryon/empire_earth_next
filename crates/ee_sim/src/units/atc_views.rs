@@ -140,7 +140,7 @@ pub(super) fn reroute(owner: &dyn GameWorld, plane: UnitId, target: UnitId, sim_
         sim_world,
     );
     // The action change can enqueue the plane at its new airport.
-    crate::units::uck_kinds::game::current_action(owner, crate::ids::UnitHandle::opt_u64(u), false, sim_world);
+    crate::units::uck_kinds::game::current_action(owner, crate::ids::UnitHandle::from_u64(u), false, sim_world);
 }
 
 #[cfg(test)]

@@ -1,7 +1,7 @@
 //! A build order retains its site. Only workers that have actually begun
 //! work contribute to that site's builder count and second-tick adjustment.
 use super::UnitArchive;
-use crate::ids::{PlayerHandle, UnitClassHandle};
+use crate::ids::{PlayerHandle, TechNodeId, UnitClassHandle};
 use crate::{
     ids::{ClassId, SavedUnitId},
     units::{
@@ -31,7 +31,7 @@ pub(super) struct Construction {
 struct Site {
     player: PlayerHandle,
     class: UnitClassHandle,
-    node: u64,
+    node: TechNodeId,
     time: i32,
 }
 
@@ -52,7 +52,7 @@ impl Construction {
         if data.mID != self.technology || w.tech().node(node).is_none_or(|n| n.is_epoch()) {
             return Err("invalid building technology");
         }
-        Ok(Site { player, class: class.as_handle(), node: node.to_raw(), time: data.mBuildTime })
+        Ok(Site { player, class: class.as_handle(), node, time: data.mBuildTime })
     }
 
     pub fn capture(w: &World, ids: &UnitsById, owner: SavedUnitId, g: Build) -> Result<Self, &'static str> {
@@ -73,7 +73,7 @@ impl Construction {
             repair: g.repair,
         };
         let site = order.site(w, owner, id)?;
-        if (g.player, g.class, g.node) != (Some(site.player), Some(site.class), site.node) {
+        if (g.player, g.class, g.node) != (Some(site.player), Some(site.class), site.node.to_raw()) {
             return Err("stale building links");
         }
         order.build_time = site.time;
@@ -114,7 +114,7 @@ impl Construction {
             player: Some(site.player),
             target: Held::Object(handle),
             class: Some(site.class),
-            node: site.node,
+            node: site.node.to_raw(),
             technology: self.technology,
             target_type: self.target_type,
             scale: self.scale,

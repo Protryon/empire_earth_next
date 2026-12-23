@@ -624,7 +624,8 @@ impl Speaker {
             });
         }
         let unit = UnitHandle::opt_u64(self.resolve(world));
-        crate::units::upgrade_media::GroupCue::Command { unit, cue }.queue_in(world, player.raw_u64());
+        crate::units::upgrade_media::GroupCue::Command { unit: UnitHandle::from_u64(unit), cue }
+            .queue_in(world, player.raw_u64());
     }
 
     pub(super) fn play(self, h: &mut impl SelectionHost, player: PlayerHandle, sim_world: &mut crate::World) {

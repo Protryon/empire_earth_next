@@ -666,7 +666,7 @@ pub(crate) fn pl_gate_highlight(
 ) {
     ee_sim::units::ucb_gate::highlight_gate_walls(
         &mut ee_sim::units::ucb_gate::game::OwnedGate(owner),
-        r::player_at(sim_world, player as usize) as u64,
+        PlayerHandle::from_raw(r::player_at(sim_world, player as usize)),
         i64::from(wall_type),
         sim_world,
     )
@@ -679,7 +679,7 @@ pub(crate) fn pl_gate_unhighlight(
 ) {
     ee_sim::units::ucb_gate::clear_gate_highlights(
         &mut ee_sim::units::ucb_gate::game::OwnedGate(owner),
-        r::player_at(sim_world, player as usize) as u64,
+        PlayerHandle::from_raw(r::player_at(sim_world, player as usize)),
         i64::from(wall_type),
         sim_world,
     )
@@ -762,8 +762,11 @@ pub(crate) fn with_form_args<R>(
     })
 }
 
-pub(crate) fn md_set_entity_group(rec: &FormCallHead, group: i64, sim_world: &mut ee_sim::World) {
-    let group = group as i32 as i64;
+pub(crate) fn md_set_entity_group(
+    rec: &FormCallHead,
+    group: crate::hud::main_form::ControlGroup,
+    sim_world: &mut ee_sim::World,
+) {
     with_form_call(crate::sim_world::WorldScope::outputs(sim_world), form(rec), |call| {
         main_form_ffi::ee_screens_main_form_entity_group(call, group, sim_world)
     })
@@ -859,7 +862,7 @@ pub(crate) fn mf_calamity_target_kind(rec: &FormCallHead, sim_world: &ee_sim::Wo
         CalamityClassHandle::from_raw(calamity.get()).and_then(|class| sim_world.calamity_class_records.get(class));
     class.map_or(0, |class| ee_sim::tech::calamity_class::target_kind(class.fields.mClassEnum) as i32 as i64)
 }
-pub(crate) fn sbt_trade_price(resource: i64, buy: bool, sim_world: &ee_sim::World) -> i64 {
+pub(crate) fn sbt_trade_price(resource: crate::hud::resource::Resource, buy: bool, sim_world: &ee_sim::World) -> i64 {
     let player = es_direct::current_player(sim_world);
     i64::from(ee_sim::netmsg::execute::ffi::player_trade_price_in(sim_world, player, resource as i32, buy))
 }

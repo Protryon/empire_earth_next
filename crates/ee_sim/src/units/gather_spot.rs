@@ -337,12 +337,7 @@ mod game {
             sim_world,
         );
         class.is_some_and(|class| {
-            ucn_noted::has_gather_point(
-                owner,
-                UnitQueries { class, unit: Some(unit) },
-                UnitHandle::opt_u64(resource),
-                sim_world,
-            )
+            ucn_noted::has_gather_point(owner, UnitQueries { class, unit: Some(unit) }, resource, sim_world)
         })
     }
 }

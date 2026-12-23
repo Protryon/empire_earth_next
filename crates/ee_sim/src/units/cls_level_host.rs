@@ -22,21 +22,13 @@ impl RunwayHost for ClsGame<'_> {
         let unit = crate::units::uck_dispatch::game::create_unit(
             self.owner,
             class,
-            UnitHandle::opt_u64(creator),
+            creator,
             [x as i32, y as i32],
             player as i32,
             foundation,
             sim_world,
         );
-        UnitHandle::from_u64(
-            crate::units::rec::with_unit_in(
-                self.owner,
-                crate::units::rec::UnitKey::ComplexOf(UnitHandle::from_u64(unit as u64)),
-                crate::world::Unit::as_handle,
-                sim_world,
-            )
-            .unwrap_or_default(),
-        )
+        crate::units::rec::complex_of(sim_world, unit)
     }
     fn finish(&mut self, chain: super::cls_level::RunwayChain, sim_world: &mut crate::World) {
         Construction::Runway(chain.construction()).run(self.owner, sim_world);

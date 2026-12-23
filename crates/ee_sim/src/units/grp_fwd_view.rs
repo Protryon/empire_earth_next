@@ -59,14 +59,14 @@ impl crate::units::uh_body::UnitOrders for crate::units::uh_body::game::UhGame<'
     }
     fn create_building(&mut self, kind: i32, player: i32, tile: [i32; 2], sim_world: &mut crate::World) -> u64 {
         let Ok(slot) = u16::try_from(kind) else { return 0 };
-        crate::units::uck_dispatch::game::create_from_slot(
+        let created = crate::units::uck_dispatch::game::create_from_slot(
             self.0,
             crate::ids::ClassId::new(slot),
             tile,
             player,
             sim_world,
-        )
-        .unwrap_or(0) as u64
+        );
+        crate::ids::UnitHandle::opt_u64(created.flatten())
     }
     fn add_build_target(&mut self, id: u32, target: u32, sim_world: &mut crate::World) {
         super::cu_cargo::BuildOrder::Linked { part: id, target }.append(self.0, sim_world);
