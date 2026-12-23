@@ -8,11 +8,7 @@
 // `c_ulong` and `c_long` are 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use crate::scenario::stream::{ScenarioElementKind, Seq, Stream};
-
-/// The manager's string slots in its stream: `mExportFileName`, `mLastChatText`.
-pub const EE_SCENARIO_MANAGER_EXPORT_NAME: u32 = 0;
-pub const EE_SCENARIO_MANAGER_LAST_CHAT: u32 = 1;
+use crate::scenario::stream::{SavedText, ScenarioElementKind, Seq, Stream};
 
 /// `EEScenarioManager`'s numbers, in the class's order.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -237,8 +233,8 @@ pub fn load<S: Stream>(
     if q.ok() {
         q.r = q.s.messages(false);
     }
-    q.string(EE_SCENARIO_MANAGER_EXPORT_NAME);
-    q.string(EE_SCENARIO_MANAGER_LAST_CHAT);
+    q.string(SavedText::ExportName);
+    q.string(SavedText::LastChat);
     q.r
 }
 
@@ -332,8 +328,8 @@ pub fn save<S: Stream>(s: &mut S, f: &EeScenarioManagerFields, timed: &[EeScenar
             if q.ok() {
                 q.r = q.s.messages(true);
             }
-            q.put_string(EE_SCENARIO_MANAGER_EXPORT_NAME);
-            q.put_string(EE_SCENARIO_MANAGER_LAST_CHAT);
+            q.put_string(SavedText::ExportName);
+            q.put_string(SavedText::LastChat);
         }
         r = q.r;
     }
@@ -452,7 +448,7 @@ mod tests {
         let mut b = Bytes::default();
         // the built-ins first: one condition, effect and object, two areas
         b.elements = [vec![10, 11], vec![0, 20], vec![0, 30, 31], vec![0], vec![0, 1, 40], vec![50]];
-        b.strings = vec![b"export".to_vec(), b"chat".to_vec()];
+        b.set_strings([(SavedText::ExportName, b"export"), (SavedText::LastChat, b"chat")]);
         b.media = 0x77;
         b.messages = 0x66;
         (f, timed, b)

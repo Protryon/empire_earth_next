@@ -209,7 +209,7 @@ impl ActionHost for Host<'_> {
         Some(MapPlayer {
             observer: crate::ui_runtime::uit_direct::mg_player_observer(player, world),
             human: kind_of(world, player) == EeUnitsPlayerKindTag::Human,
-            start_epoch: crate::editor::editor_tech::start_epoch(player.raw(), world),
+            start_epoch: crate::editor::editor_tech::start_epoch(player, world),
         })
     }
     fn random_map(&mut self, plan: &RandomMapPlan, world: &mut World) -> [f32; 3] {

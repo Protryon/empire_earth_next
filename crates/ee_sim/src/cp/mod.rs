@@ -222,7 +222,7 @@ mod access_tests {
             crate::ids::PlayerHandle::from_u64(world.register_unplaced_player(Box::new(Player::new())).raw_u64())
                 .unwrap();
         let slot = crate::ids::PlayerId::from_index(2).unwrap();
-        world.stage_player(slot, player.raw());
+        world.stage_player(slot, player);
         assert_eq!(Owner::Player(player).select_in(&world).unwrap().handle(), player);
         assert!(Owner::Slot(2).select_in(&world).is_none());
         assert!(Owner::Installed(player).select_in(&world).is_none());

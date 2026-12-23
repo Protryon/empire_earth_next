@@ -1,7 +1,7 @@
 //! Scenario changes to a player's technology tree and computer-player behavior.
 
-use super::aivar::{EeScenarioAiWrite, EE_SCENARIO_AI_CALL_NEXT_ATTACK_TIME_NOW, EE_SCENARIO_AI_KIND_CALL};
-use super::effect_types::{AiToggle, Favorite};
+use super::aivar::AiWrite;
+use super::{effect_types::Favorite, kinds::AiToggle};
 use crate::cp::fields::EeCpFields;
 use crate::ids::{ScenarioElementId, ScenarioManagerId};
 use crate::tech::nodes::{active_tree, BoundTree};
@@ -22,7 +22,7 @@ pub trait TechnologyEffects {
 pub enum ComputerEffect<'a> {
     Toggle(AiToggle, bool),
     Favorites([(Favorite, i32); 3]),
-    Variables { writes: &'a [EeScenarioAiWrite], deferred: bool },
+    Variables { writes: &'a [AiWrite], deferred: bool },
 }
 
 // The production world route had no EpochCount handler and returned zero.
@@ -79,7 +79,7 @@ fn update_favorite(fields: &mut EeCpFields, slot: Favorite, class: u32) {
 enum ComputerEdit {
     Toggle(AiToggle, bool),
     Favorites([(Favorite, Option<u32>); 3]),
-    Variable(EeScenarioAiWrite),
+    Variable(AiWrite),
 }
 
 impl ComputerEdit {
@@ -93,7 +93,7 @@ impl ComputerEdit {
                     }
                 }
             }
-            Self::Variable(write) => super::ai_store::store(fields, &write, &mut || {}),
+            Self::Variable(write) => write.store(fields),
         }
     }
 
@@ -149,12 +149,8 @@ impl ComputerEffect<'_> {
 }
 
 /// Scheduling an attack also reads the world clock, game options and AI random stream.
-fn variable_edit(write: EeScenarioAiWrite) -> Option<ComputerEdit> {
-    if write.kind == EE_SCENARIO_AI_KIND_CALL && write.field == EE_SCENARIO_AI_CALL_NEXT_ATTACK_TIME_NOW {
-        None
-    } else {
-        Some(ComputerEdit::Variable(write))
-    }
+fn variable_edit(write: AiWrite) -> Option<ComputerEdit> {
+    (!matches!(write, AiWrite::NextAttackNow)).then_some(ComputerEdit::Variable(write))
 }
 
 /// Preserve the temporary effect's allocation and lifetime. The pending list
@@ -326,7 +322,7 @@ mod live {
                         &mut crate::units::uu_body::game::Game::for_owner(owner),
                         handle,
                         class,
-                        100000,
+                        crate::tech_tree_ids::EETechTreeTechID::kTechNone as _,
                         sim_world,
                     )
                 },
@@ -386,17 +382,8 @@ impl<T: super::host::Host> TechnologyEffects for T {
                     }
                 }
                 ComputerEffect::Variables { writes, deferred } => {
-                    for write in writes {
-                        self.record(
-                            Trace::AiStore,
-                            &[
-                                i64::from(player),
-                                i64::from(write.kind),
-                                i64::from(write.field),
-                                i64::from(write.long_value),
-                                i64::from(write.float_value.to_bits()),
-                            ],
-                        );
+                    for _ in writes {
+                        self.record(Trace::AiStore, &[i64::from(player)]);
                     }
                     if deferred {
                         let id = self.read(ScenarioRead::PlayerId(player), sim_world);
@@ -411,7 +398,7 @@ impl<T: super::host::Host> TechnologyEffects for T {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::scenario::{aivar, lists::ScenarioElementKind, store::ScenarioStore};
+    use crate::scenario::{lists::ScenarioElementKind, store::ScenarioStore};
 
     #[test]
     fn borrowed_grant_preserves_the_obsolete_walk_capture_bytes() {
@@ -557,20 +544,10 @@ mod tests {
     #[test]
     fn attack_time_uses_the_clock_without_borrowing_fields() {
         let mut fields = EeCpFields::default();
-        let value = EeScenarioAiWrite {
-            kind: aivar::EE_SCENARIO_AI_KIND_LONG,
-            field: aivar::long::MAX_FLAME_THROWERS,
-            long_value: 12,
-            ..Default::default()
-        };
+        let value = AiWrite::Long(|fields| &mut fields.mMaxFlameThrowers, 12);
         variable_edit(value).unwrap().apply(&mut fields);
         assert_eq!(fields.mMaxFlameThrowers, 12);
-        let now = EeScenarioAiWrite {
-            kind: EE_SCENARIO_AI_KIND_CALL,
-            field: EE_SCENARIO_AI_CALL_NEXT_ATTACK_TIME_NOW,
-            ..Default::default()
-        };
-        assert!(variable_edit(now).is_none());
+        assert!(variable_edit(AiWrite::NextAttackNow).is_none());
     }
 
     #[test]

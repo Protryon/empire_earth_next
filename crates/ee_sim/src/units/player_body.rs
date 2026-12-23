@@ -484,7 +484,7 @@ pub(super) fn clear_reset_groups<H: PlayerBodyHost>(h: &mut H, p: PlayerHandle, 
     h.replace_view(p, None, sim_world);
 }
 
-pub(crate) struct CreateTechTree(pub u64);
+pub(crate) struct CreateTechTree(pub PlayerHandle);
 impl super::player::PlayerMutation for CreateTechTree {
     type Output = crate::ids::TechTreeId;
     fn apply_in(self, world: &mut crate::World) -> Self::Output {
@@ -504,7 +504,7 @@ fn reset_records(world: &mut crate::World, player: PlayerHandle) -> Option<super
             u16::try_from(index).map_or(0, |id| super::uc_rest::create_upgrade(world, crate::ids::ClassId::new(id)));
         world.player_by_handle_mut(player).expect("live player").objects.upgrades[index] = upgrade;
     }
-    let tree = CreateTechTree(player.raw_u64()).apply_in(world);
+    let tree = CreateTechTree(player).apply_in(world);
     assert!(world.tech_mut().begin_copy(tree).is_none(), "a fresh tree has no nodes to release");
     super::atc::initialize_player(world, player);
     let starting = world.data.entry(WORLD_STARTING_CITIZENS).mLongValue;
@@ -2467,8 +2467,8 @@ mod selection_transaction_tests {
                 let handle = w.name_player(&mut pl);
                 w.set_player(slot, pl);
 
-                w.towns_mut().insert_town_for_test(TOWN_A, handle.raw_u64());
-                w.towns_mut().insert_town_for_test(TOWN_B, handle.raw_u64());
+                w.towns_mut().insert_town_for_test(TOWN_A, handle);
+                w.towns_mut().insert_town_for_test(TOWN_B, handle);
                 w.towns_mut().get_mut(TOWN_A).unwrap().town.mValue = town_val;
                 w.towns_mut().get_mut(TOWN_B).unwrap().town.mValue = town_val + 1;
                 w.areas_mut().insert_herd_for_test(HERD, 9);

@@ -37,7 +37,7 @@ fn init_stats_are_the_given_players_while_a_reload_shares_the_id() {
         w.unit_classes_mut().insert(class, c);
         w.set_player(id, player(OLD_UPGRADE));
         let loaded_handle = w.register_unplaced_player(loaded);
-        w.stage_player(id, loaded_handle.raw()); // occupied: the old player still answers the id
+        w.stage_player(id, loaded_handle); // occupied: the old player still answers the id
         let (uid, handle) = w.units_mut().insert(Box::new(Unit::new(true)), true);
         let u = w.units_mut().get_mut(uid).unwrap();
         u.rts.mPlayer = Some(id);
@@ -55,7 +55,7 @@ fn init_stats_are_the_given_players_while_a_reload_shares_the_id() {
     assert_eq!(with_world_mut(|w| assign_stats_in(w, UnitHandle::from_u64(unit).unwrap(), None)), Some(()));
     assert_eq!(stats(unit), OLD_UPGRADE);
     with_world_mut(|w| {
-        let _ = w.take_player_by_addr(loaded_handle.raw());
+        let _ = w.take_player_by_addr(loaded_handle);
         w.clear();
     });
 }

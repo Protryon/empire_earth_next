@@ -7,7 +7,7 @@ use crate::editor::editor_players::{CAPPED_RESOURCES, EE_SCREENS_SEPL_AI_COUNT};
 use crate::sim_world::WorldCell;
 use crate::tech_tree::objects as to;
 use ee_sim::cp::fields::EeCpFields;
-use ee_sim::ids::PlayerId;
+use ee_sim::ids::{PlayerHandle, PlayerId, UnitHandleKey};
 use ee_sim::tech::nodes::EeTechTreeFields;
 use ee_sim::units::player::{with_player_in, with_player_mut_in};
 use ee_sim::units::player_units::Roster;
@@ -16,7 +16,11 @@ use ee_sim::world::Player;
 use std::panic::Location;
 
 /// Runs `f` on `player->GetTechTree()`'s record.
-fn with_player_tree<R>(player: usize, f: impl FnOnce(&EeTechTreeFields) -> R, sim_world: &ee_sim::World) -> R {
+fn with_player_tree<R>(
+    player: Option<PlayerHandle>,
+    f: impl FnOnce(&EeTechTreeFields) -> R,
+    sim_world: &ee_sim::World,
+) -> R {
     to::with_tree(to::player_tree(player, sim_world), f, sim_world)
 }
 
@@ -53,7 +57,7 @@ pub(crate) struct TreeEpochs {
 
 pub(crate) fn epochs(player: PlayerId, sim_world: &ee_sim::World) -> TreeEpochs {
     let read = |t: &EeTechTreeFields| TreeEpochs { current: t.mCurrentEpoch as u32, end: t.mEndEpoch as u32 };
-    with_player_tree(to::world_player(player.raw().into(), sim_world) as usize, read, sim_world)
+    with_player_tree(to::published_player(player.raw().into(), sim_world), read, sim_world)
 }
 
 pub(crate) fn set_epochs(
@@ -62,7 +66,7 @@ pub(crate) fn set_epochs(
     epochs: std::ops::RangeInclusive<u32>,
     sim_world: &mut ee_sim::World,
 ) {
-    let player = to::world_player(player.raw().into(), sim_world);
+    let player = to::published_player(player.raw().into(), sim_world);
     crate::tech_tree::host::tree(owner, to::player_tree(player, sim_world)).reset_epoch_range(
         *epochs.start() as i32,
         *epochs.end() as i32,
@@ -125,17 +129,17 @@ pub(crate) fn set_ai_flag(player: PlayerId, flag: usize, on: bool, sim_world: &m
     });
 }
 
-pub(crate) fn owner_id(handle: usize, sim_world: &ee_sim::World) -> i32 {
+pub(crate) fn owner_id(unit: impl UnitHandleKey, sim_world: &ee_sim::World) -> i32 {
     crate::hud::hud_views::unit_owner(
-        crate::gamecpp::records::UnitKey::of(handle),
+        crate::gamecpp::records::UnitKey::of(unit),
         |_, _, player| Some(player.id() as i32),
         sim_world,
     )
     .unwrap_or(0)
 }
 
-pub(crate) fn start_epoch(player: usize, sim_world: &ee_sim::World) -> i32 {
-    with_player_tree(player, |tree| tree.mStartEpoch, sim_world) as i32
+pub(crate) fn start_epoch(player: PlayerHandle, sim_world: &ee_sim::World) -> i32 {
+    with_player_tree(Some(player), |tree| tree.mStartEpoch, sim_world) as i32
 }
 
 #[cfg(test)]

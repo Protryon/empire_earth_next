@@ -15,7 +15,7 @@
 //! - [`objeval`]: `EESMObject::Evaluate`, the object's units rebuilt and filtered (the list the C++'s).
 //! - [`trigger`]: `EESMTrigger::Evaluate` with its condition chain (`EESMTConditionWrapper::Evaluate`), duration
 //!   and the timed effects it schedules.
-//! - [`ids`]: the named kinds the triggers store (once `ee/EEScenarioIDs.h`).
+//! - [`kinds`]: what the conditions and effects do, as enums; the records store their numbers.
 //! - [`fields`]: the effect's, condition's and object's numbers as records the C++ classes derive from (their
 //!   defaults and index upkeep); [`save`]: their `Load` and `Save` over [`stream`], the `FSFile` calls by operation.
 //! - [`manager`]: the manager's own numbers as a record the C++ class derives from, its timed effects' queue, and
@@ -36,13 +36,11 @@
 //! - [`effect`]: trigger execution with direct player, unit, technology, media and calamity effects.
 //!   [`task`] issues group and transport orders. [`effect_ai`] handles military effects.
 //! - [`event`]: the data-driven events' effects (`EEEvent::Trigger`, `RunEffect` and its handlers, `LoadEvents`).
-//! - [`ffi`]: the C ABI the C++ classes call.
 //! - [`entry`]: the C++ methods that were glue around a Rust call (capture wrappers, host and stream tables, the
 //!   elements' saves and copies, the area's methods, the manager's list entries), whole in Rust.
 //! - [`area_fields`]: `EESMArea`'s numbers as a record the C++ class derives from; `BuildRegions`' area inputs.
 //! - [`sm_capture`]: TEST ONLY, the simulation capture's scenario records (SMCE .. SMCU) over the C++ reads.
 
-pub mod ai_store;
 pub mod aivar;
 pub mod area;
 pub mod area_fields;
@@ -62,12 +60,11 @@ pub mod entry;
 pub mod event;
 #[cfg(not(test))]
 pub mod event_native;
-pub mod ffi;
 pub mod fields;
 pub mod host;
 #[cfg(not(test))]
 pub mod host_native;
-pub mod ids;
+pub mod kinds;
 pub mod lists;
 pub mod manager;
 pub mod manager_compose;

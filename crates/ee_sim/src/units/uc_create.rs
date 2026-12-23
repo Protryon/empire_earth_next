@@ -895,10 +895,8 @@ impl super::rec::ClassUnit<'_> {
     pub(super) fn remains(self) -> Option<RemainsSite> {
         use crate::units::player_kind::EeUnitsPlayerKindTag;
         let class = self.world.class(self.class.links.mRemainsClass?)?.as_handle();
-        let owner = self
-            .unit
-            .and_then(|u| u.rts.mPlayer)
-            .and_then(|id| self.world.player_by_handle(self.world.player_handle(id)));
+        let owner =
+            self.unit.and_then(|u| u.rts.mPlayer).and_then(|id| self.world.player_by_handle(self.world.player_key(id)));
         Some(RemainsSite {
             class,
             transform: self
