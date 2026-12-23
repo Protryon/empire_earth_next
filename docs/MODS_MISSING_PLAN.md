@@ -23,7 +23,7 @@ A mod that uses one of these is refused by name, so nothing here fails silently.
 | `lobby_key_needed`, `ee.net`, `ee.machine` | NeoEE's CD key service | NeoEE |
 | Native modules, function overrides | Replacing the engine's C++ | none of the script mods |
 
-Two gaps are our own, not OpenEE64's:
+Two gaps were our own, not OpenEE64's (closed by stage 9):
 
 - **The rules documents** (`combat.yaml`, `gameoptions.yaml`, `aipersonalities.yaml`, `civpowers.yaml`, ...) hold rules
   that OpenEE64 keeps in C++. A mod cannot change them: only entries that name a row it removed are taken out. Empire
@@ -38,8 +38,8 @@ message, M about stage 3 (media), L about stage 5 (events), XL more than any sta
 | Stage | Delivers | Size | Needs | Done when |
 |---|---|---|---|---|
 | 8 | **Maps**: a mod's random map scripts and `ee.map_size` | M | - | NeoEE's maps are in the list and each one generates; two machines make the same map |
-| 9 | **Rules documents** and **computer players** from a mod | M | - | `ee.leave_out_maps` is a use of the general way, and Classic's tables and documents stay the same |
-| 10 | **API version and drift check** | S | - | `eedata.py check` fails when a field, string key or original row number changes |
+| 9 (done) | **Rules documents** and **computer players** from a mod | M | - | `ee.leave_out_maps` is a use of the general way, and Classic's tables and documents stay the same |
+| 10 (done) | **API version and drift check** | S | - | `eedata.py check` fails when a field, string key or original row number changes |
 | 11 | **Presentation**: a third script state, the 9 events, camera, retexture, sound counts, `ee.store` | L | - | A cosmetic mod with every event leaves the simulation's checksum trace unchanged |
 | 12 | **Texture layers** | M | - | One model shows two colours for two civilizations, at the original and the 4x size |
 | 13 | **Commands and screens**: `ee.command`, then a first part of `ee.ui` | XL | 11 | A mod's screen spends a player's resources in a LAN game without a desync |
@@ -61,6 +61,13 @@ message, M about stage 3 (media), L about stage 5 (events), XL more than any sta
   tests `if ee.rules then`.
 - A mod's `Data/ai` adds personalities to `ais.json`'s list and cannot replace the game's own. Their hash goes into the
   join check, as they run in the simulation.
+- Done as said, but for the check: a write goes through the game's own reader of the document, which knows more than
+  the schema (docs/MODS.md "Rules", "Computer players").
+
+### Stage 10: API version and drift check
+
+Done: `ee_mods::API_VERSION`, and `tools/eedata/mod_names.txt` with part (d) of `eedata.py check` (docs/MODS.md "The
+API's version"). Not on the list: the members of `ee` and of its handles, which the tests of `ee_mods` use by name.
 
 ### Stage 11: presentation
 
