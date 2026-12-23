@@ -107,6 +107,13 @@ across these four games killed 171 citizens against 150, of
 whom 24 against 19 were active or recent miners. They also
 killed 41 fewer soldiers and lost 43 fewer of their own.
 
+The [metal denial test](CLASSIC_METAL_RAIDS.md) looks at
+receipts as well as kills. Enemy gold and iron deposits fell by
+3,783 on 899 but **rose by 4,207** on 902. Across the four maps
+the enemy gave up 704 metal while our side gave up 2,080. The
+large fall in enemy deposits overall (16,051) mostly came from
+other resources. The military exchange improved by 4,425.
+
 On 899 the first mixed choice came at 2,814,186 ms, with one
 likely miner among two citizens. The first different check in
 a fresh run was at 2,815,151 ms. Group 6 had already left before
