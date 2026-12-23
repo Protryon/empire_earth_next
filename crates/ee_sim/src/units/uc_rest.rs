@@ -307,7 +307,7 @@ impl Helicopter {
             target,
             snap: false,
         }
-        .apply(owner, UnitHandle::opt_u64(unit), sim_world);
+        .apply(owner, unit, sim_world);
     }
 }
 

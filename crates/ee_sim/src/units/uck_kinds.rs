@@ -644,7 +644,7 @@ pub mod game {
         );
         match check {
             Arrival::Decided(result) => result,
-            Arrival::Transport => cls_host::naval_transport_arrived(world, unit, value),
+            Arrival::Transport => cls_host::naval_transport_arrived(world, UnitHandle::from_u64(unit), value),
             Arrival::OffshoreBuilding | Arrival::Naval | Arrival::Submerged => water_arrival(world, u, check, value),
         }
     }
