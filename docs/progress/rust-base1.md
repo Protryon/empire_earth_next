@@ -239,3 +239,12 @@ Left:
 - The panel asked for a button by its handle and then for the handle's position; it asks for the button's position. The
   research list is one call, not a count and a call for each entry.
 - The group itself is still named by an integer (`main_group_key`).
+
+## The build buttons did nothing
+
+A click on a building's button played its sound and changed nothing, and the cursor over a unit never changed. A
+panel's call carries a scope made for outputs, which keeps no `World`. The reads of the current player asked that scope
+and found nobody. The unit tests did not see it: they put a fake world beside the scope.
+
+The HUD's reads of the current player (`hud_views`) take the `World` itself now, so a scope cannot be passed.
+`a_panels_call_finds_the_local_players_unit` publishes a real `World` and loads a unit through such a call.
