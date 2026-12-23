@@ -562,7 +562,15 @@ fn a_unit_by_id_is_the_stores_object() {
     let object = f.soldier_addr as u64;
     crate::world::game_hooks::with_world_mut(|world| {
         let unit = world.units().id_of_handle(object).unwrap();
-        world.insert_listing(id, crate::units::store::Listing { unit, object, owner: 0, player: 0 });
+        world.insert_listing(
+            id,
+            crate::units::store::Listing {
+                unit,
+                object: UnitHandle::from_u64(object).unwrap(),
+                owner: 0,
+                player: None,
+            },
+        );
     });
     let t = read_token();
     assert_eq!(t.with_unit(crate::ids::SavedUnitId::new(id), |u| u.handle()), Some(object));
@@ -785,14 +793,14 @@ fn bucket_cast_checks_the_entry_not_its_complex_link_or_allocation() {
     let mut record = FakeWorld::default();
     let mut owner = crate::World::new();
     let id = 0x0100_0007;
-    let (part, handle) = owner.units_mut().insert(Box::new(Unit::new(true)), false);
+    let (part, handle) = owner.units_mut().insert_unit(Box::new(Unit::new(true)), false);
     let (root, _) = owner.units_mut().insert(Box::new(Unit::new(true)), false);
     let u = owner.units_mut().get_mut(part).unwrap();
     u.rts.mUnitID = id;
     u.rts.mObjectKind.mValue = kinds::EE_OBJECT_UNIT;
     u.unit.mComplexUnit = Some(root);
     let mut player = Box::new(crate::world::Player::new());
-    player.buckets[7].first = handle as usize;
+    player.buckets[7].first = handle.raw();
     player.buckets[7].count = 1;
     record.rts.mPlayers[1] = owner.register_unplaced_player(player).raw();
     record.rts.mNumPlayers = 2;
@@ -1011,12 +1019,9 @@ fn live_read_binds_once_and_rechecks_units_and_groups_in_the_bound_store() {
         store.update(|world| {
             let mut unit = Box::new(Unit::new(true));
             unit.rts.mUnitID = saved;
-            let (id, handle) = world.units_mut().insert(unit, true);
-            let group = world.groups_mut().alloc(crate::world::Group {
-                units: vec![UnitHandle::from_u64(handle).unwrap()],
-                ..Default::default()
-            });
-            (id, UnitHandle::from_u64(handle), group)
+            let (id, handle) = world.units_mut().insert_unit(unit, true);
+            let group = world.groups_mut().alloc(crate::world::Group { units: vec![handle], ..Default::default() });
+            (id, handle, group)
         })
     };
     let (id, first, group) = setup(&owner.stores[0], 100);
@@ -1025,13 +1030,13 @@ fn live_read_binds_once_and_rechecks_units_and_groups_in_the_bound_store() {
 
     let token = WorldRead::unpublished_for(&owner);
     let members = GroupView::of(&token, group).unwrap();
-    assert_eq!(members.first_unit_key(), first);
+    assert_eq!(members.first_unit_key(), Some(first));
     assert_eq!(token.with_unit(id, |u| u.id()).unwrap(), 100);
     assert_eq!(owner.selections.load(Ordering::Relaxed), 1);
     super::view::RecordRead::scope_for(&owner, |records| {
         assert_eq!(records.with_unit(other_id, |u| u.id()).unwrap(), 200);
-        assert_eq!(GroupView::of(records, group).unwrap().first_unit_key(), second);
-        assert!(members.contains(first.unwrap()));
+        assert_eq!(GroupView::of(records, group).unwrap().first_unit_key(), Some(second));
+        assert!(members.contains(first));
     });
     owner.stores[0].update(|world| {
         world.groups_mut().remove(group);

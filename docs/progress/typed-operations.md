@@ -350,3 +350,17 @@ December 23, on `rust-editor-keys`.
 - What is left in `editor/`: unit classes and terrains are plain type numbers, and the edge scroll's action is held by number.
 
 The Units tab ran live on `04ab73a31a`, with real button presses: placing, lasso, click selection, moving, turning, a wall, leaving the tab while placing, another player's unit and a second editor.
+
+## Tenth round: the screens' events
+
+December 23, on `rust-ops2-menus`, `rust-ops2-scen`, `rust-ops2-hud` and `rust-ops2-kinds`.
+
+- A screen's event is a value of its screen's own enum, and `MenuEvent` (`menu/menu_event.rs`) holds any of them: the front menus, options, settings, chat, chat log, diplomacy, load and save, campaigns, scenario introduction, campaign editor, post-game summary and sound debug panel. A question keeps the event of each answer the same way. The macro `screen_events!` writes an enum with its numbers.
+- The lobby and the scenario editor still send numbers (`MenuEvent::Numbered`). When they have enums too, that variant and `From<u32>` can go. The numbers themselves stay at the edges: the live tests' commands, EE-SIM and the recorded cases.
+- The interface builds its messages with the simulation's list of message kinds. It had its own copy of 37.
+- The mouse cursor's unit kinds (`UnitKinds`), the main form's groups of controls (`ControlGroup`), its two menus over the unit's panel (`UnitMenu`), how hidden units show, the camera's zoom mode and a player's resources (`Resource`) have types.
+- So do the settings' lists of values (`ValueList`), the slots a random map starts with (`StartSlot`), the summary's tab kept in the preferences and the sounds of the HUD's buttons (`EESoundID`).
+
+The replay of the main form leaves out 26 of its 54 group cases and runs 28. They set groups 4 to 7, which no control of the form is in. The original set only 1 and 2, and neither the game's calls nor a save nor a message can set another. Where only the group before was such a number, a group the form has takes its place in the recording, in the two calls that name it: 4 of the group cases and 14 of the form's `Open`.
+
+`const EE_` lines in `ee_game`: from 1,379 to 1,296 with the first branch, and from 1,270 (`landing-b17`) to 1,164 with the others.

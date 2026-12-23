@@ -663,6 +663,12 @@
      "default": true,
      "dump": "defeat_without_recovery",
      "doc": "new: a player with no citizens, no other units, and no built town centre or capitol with a citizen's cost in\nstock is defeated (it cannot come back; random maps); false: the original rule, every vital unit and building\ngone (EEWorld::CheckGameOver)"
+    },
+    {
+     "cpp": "mMapsLeftOut",
+     "type": "string_list",
+     "dump": "maps_left_out",
+     "doc": "new: the random maps that are not offered, by their scripts' names"
     }
    ]
   },

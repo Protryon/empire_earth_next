@@ -1,7 +1,7 @@
 //! Main game events from the HUD, hot keys and posted requests.
 //! Actions run on the originating form and borrow the world held for the event.
 
-use crate::hud::main_form::{ClockMode, HotKeyMode};
+use crate::hud::main_form::{ClockMode, ControlGroup, HotKeyMode, MainPanel};
 use crate::hud::main_group::Behavior;
 use crate::input::mouse_modes::MouseMode;
 
@@ -198,6 +198,47 @@ pub enum MainGameMessage {
     SetBehavior(Behavior),
 }
 
+/// How a building that hides a unit is drawn.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HiddenUnits {
+    /// Always opaque.
+    Opaque = 0,
+    /// See-through while a unit is behind it.
+    Normal = 1,
+    /// Always see-through.
+    Transparent = 2,
+}
+
+impl HiddenUnits {
+    /// The setting's number. The game goes from any other to the first, as from the last.
+    pub fn from_number(number: u32) -> Self {
+        match number {
+            0 => Self::Opaque,
+            1 => Self::Normal,
+            _ => Self::Transparent,
+        }
+    }
+}
+
+/// The camera's zoom mode.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ZoomMode {
+    Normal = 0,
+    Epic = 1,
+    Isometric = 2,
+}
+
+impl ZoomMode {
+    /// The camera's number. The game goes from any other to the first, as from the last.
+    pub fn from_number(number: u32) -> Self {
+        match number {
+            0 => Self::Normal,
+            1 => Self::Epic,
+            _ => Self::Isometric,
+        }
+    }
+}
+
 /// What the events read and do: the session, the world, the main game's form and the HUD's controls.
 pub trait MainGameHost {
     fn is_server(&mut self, world: &ee_sim::World) -> bool;
@@ -209,8 +250,8 @@ pub trait MainGameHost {
     fn has_player(&mut self, world: &ee_sim::World) -> bool;
     fn airport_selected(&mut self, world: &ee_sim::World) -> bool;
     fn hot_key_mode(&mut self, world: &ee_sim::World) -> HotKeyMode;
-    fn hidden_mode(&mut self, world: &ee_sim::World) -> u32;
-    fn camera_mode(&mut self, world: &ee_sim::World) -> u32;
+    fn hidden_mode(&mut self, world: &ee_sim::World) -> HiddenUnits;
+    fn camera_mode(&mut self, world: &ee_sim::World) -> ZoomMode;
     fn speed_locked(&mut self, world: &ee_sim::World) -> bool;
     fn game_speed(&mut self, world: &ee_sim::World) -> f32;
     fn speed_entry(&mut self, entry: SpeedEntry, world: &ee_sim::World) -> f32;
@@ -226,8 +267,8 @@ pub trait MainGameHost {
     /// The button that leaves the current mouse mode.
     fn show_cancel(&mut self, shown: bool);
     fn refresh_group(&mut self);
-    fn set_current_group(&mut self, group: u32);
-    fn set_entity_group(&mut self, group: u32, world: &mut ee_sim::World);
+    fn set_main_panel(&mut self, panel: MainPanel);
+    fn set_entity_group(&mut self, group: ControlGroup, world: &mut ee_sim::World);
 
     fn clock_mode(&mut self) -> ClockMode;
     fn set_clock_mode(&mut self, mode: ClockMode);
@@ -248,17 +289,17 @@ pub trait MainGameHost {
     fn send(&mut self, message: MainGameMessage, world: &mut ee_sim::World) -> i32;
     fn set_formation(&mut self, formation: i32, world: &mut ee_sim::World);
     fn set_shift(&mut self, pressed: bool, world: &mut ee_sim::World);
-    fn post_user_pause(&mut self, world: &mut ee_sim::World);
+    fn post_user_pause(&mut self);
     fn enter_editor(&mut self, world: &mut ee_sim::World) -> i32;
     fn quick_save(&mut self, world: &mut ee_sim::World);
     /// Loads that save; the text is shown when its file is missing.
     fn quick_load(&mut self, save: QuickSave, not_found: &[u8]);
     fn dump_media(&mut self, replace: bool, leaks: bool, world: &mut ee_sim::World) -> i32;
 
-    fn set_hidden_mode(&mut self, mode: u32, world: &mut ee_sim::World);
+    fn set_hidden_mode(&mut self, mode: HiddenUnits, world: &mut ee_sim::World);
     fn mark_hidden_moved(&mut self, world: &mut ee_sim::World);
     fn follow_lead(&mut self, world: &mut ee_sim::World);
-    fn set_camera_mode(&mut self, mode: u32, world: &mut ee_sim::World);
+    fn set_camera_mode(&mut self, mode: ZoomMode, world: &mut ee_sim::World);
     fn save_zoom_style(&mut self, world: &mut ee_sim::World);
 }
 
@@ -384,8 +425,8 @@ pub fn dispatch<H: MainGameHost + ?Sized>(h: &mut H, event: MainGameEvent, sim_w
         MainGameEvent::DumpMedia { replace, leaks } => result = h.dump_media(replace, leaks, sim_world),
         MainGameEvent::ScenarioDialog => result = h.show_dialog(sim_world),
         MainGameEvent::Statistics => {
-            h.set_current_group(1);
-            h.set_entity_group(2, sim_world);
+            h.set_main_panel(MainPanel::Statistics);
+            h.set_entity_group(ControlGroup::Statistics, sim_world);
         }
         MainGameEvent::CivBuilder => result = h.open_civ_builder(),
         MainGameEvent::Chat | MainGameEvent::Diplomacy => {
@@ -414,7 +455,7 @@ pub fn dispatch<H: MainGameHost + ?Sized>(h: &mut H, event: MainGameEvent, sim_w
         MainGameEvent::QuickLoad(save) => load_and_save(h, Some(save), sim_world),
         MainGameEvent::Pause => {
             if h.ticks_processed(sim_world) > 0 && h.is_server(sim_world) {
-                h.post_user_pause(sim_world);
+                h.post_user_pause();
             }
         }
         MainGameEvent::Escape => {
@@ -446,13 +487,13 @@ pub fn dispatch<H: MainGameHost + ?Sized>(h: &mut H, event: MainGameEvent, sim_w
         }
         MainGameEvent::ToggleHidden => {
             let (next, id) = match h.hidden_mode(sim_world) {
-                0 => (1, IDS_NORMAL_HIDDEN_UNITS_MODE),
-                1 => (2, IDS_BUILDINGS_ALWAYS_TRANSPARENT),
-                _ => (0, IDS_BUILDINGS_ALWAYS_OPAQUE),
+                HiddenUnits::Opaque => (HiddenUnits::Normal, IDS_NORMAL_HIDDEN_UNITS_MODE),
+                HiddenUnits::Normal => (HiddenUnits::Transparent, IDS_BUILDINGS_ALWAYS_TRANSPARENT),
+                HiddenUnits::Transparent => (HiddenUnits::Opaque, IDS_BUILDINGS_ALWAYS_OPAQUE),
             };
             h.set_hidden_mode(next, sim_world);
             let text = h.string(id, sim_world);
-            if next == 1 {
+            if next == HiddenUnits::Normal {
                 h.mark_hidden_moved(sim_world);
             }
             h.chat_log(&text);
@@ -462,9 +503,9 @@ pub fn dispatch<H: MainGameHost + ?Sized>(h: &mut H, event: MainGameEvent, sim_w
         }
         MainGameEvent::Perspective => {
             let (next, id) = match h.camera_mode(sim_world) {
-                0 => (1, IDS_EPIC_ZOOM_MODE),
-                1 => (2, IDS_ISOMETRIC_ZOOM_MODE),
-                _ => (0, IDS_NORMAL_ZOOM_MODE),
+                ZoomMode::Normal => (ZoomMode::Epic, IDS_EPIC_ZOOM_MODE),
+                ZoomMode::Epic => (ZoomMode::Isometric, IDS_ISOMETRIC_ZOOM_MODE),
+                ZoomMode::Isometric => (ZoomMode::Normal, IDS_NORMAL_ZOOM_MODE),
             };
             h.set_camera_mode(next, sim_world);
             let text = h.string(id, sim_world);

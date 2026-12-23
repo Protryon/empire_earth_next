@@ -21,10 +21,10 @@ fn with_host<'scope, R>(call: &mut FormCallHead<'scope>, act: impl FnOnce(&mut H
 /// The world stack has already registered the HUD when these callbacks run.
 pub(crate) fn lifecycle(form: &WorldForm, slot: Slot, world: &mut World) -> isize {
     if slot == Slot::Destroy {
-        crate::hud::hud_bodies_ffi::ee_screens_mfb_destroy(form.key().get());
+        crate::hud::hud_bodies_ffi::ee_screens_mfb_destroy(Some(form.key()));
         return 0;
     }
-    with_form_call(WorldScope::outputs(world), form.key().get(), |call| {
+    with_form_call(WorldScope::outputs(world), Some(form.key()), |call| {
         match slot {
             Slot::Activate => with_host(call, |host| main_form::activate(host, world)),
             Slot::Deactivate => with_host(call, |host| main_form::deactivate(host, world)),
@@ -58,25 +58,25 @@ pub fn ee_screens_main_form_show_information(call: &mut FormCallHead, world: &mu
 
 pub(crate) fn construct(form: FormKey, world: &mut World) {
     crate::input::camera_ffi::reset_grab(crate::input::camera::View::Game);
-    with_form_call(WorldScope::outputs(world), form.get(), |call| {
+    with_form_call(WorldScope::outputs(world), Some(form), |call| {
         with_host(call, |host| main_form::construct(host, world))
     });
 }
 
 /// Set the HUD's current interaction mode.
-pub(crate) fn set_ui_state_of(form: usize, mode: MouseMode, world: &mut World) {
+pub(crate) fn set_ui_state_of(form: Option<FormKey>, mode: MouseMode, world: &mut World) {
     with_form_call(WorldScope::outputs(world), form, |call| {
         with_host(call, |host| main_form::set_ui_state(host, mode, world))
     });
 }
 
 /// Each update gets an independent form call, including nested callbacks.
-pub(crate) fn apply_update(form: usize, update: main_form::HudUpdate, world: &mut World) {
+pub(crate) fn apply_update(form: Option<FormKey>, update: main_form::HudUpdate, world: &mut World) {
     with_form_call(WorldScope::outputs(world), form, |call| with_host(call, |host| update.apply(host, world)))
 }
 
 pub(crate) fn update_input(form: &WorldForm, pass: WorldInput, world: &mut World) {
-    let form = form.key().get();
+    let form = Some(form.key());
     with_form_call(WorldScope::outputs(world), form, |call| match pass {
         WorldInput::Keyboard => {
             let mode = crate::hud::main_form_fields::with_fields(form, |record| record.mUIState).unwrap_or_default();
@@ -87,7 +87,7 @@ pub(crate) fn update_input(form: &WorldForm, pass: WorldInput, world: &mut World
 }
 
 /// `EEUIFMainGame::SetEntityGroup(group)`.
-pub fn ee_screens_main_form_entity_group(call: &mut FormCallHead, group: i64, world: &mut World) {
+pub fn ee_screens_main_form_entity_group(call: &mut FormCallHead, group: main_form::ControlGroup, world: &mut World) {
     with_host(call, |host| main_form::set_entity_group(host, group, world));
 }
 

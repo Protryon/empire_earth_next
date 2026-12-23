@@ -1018,7 +1018,7 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
         fn page(&mut self) -> u32 {
             0
         }
-        fn set_page(&mut self, _: u32) {}
+        fn set_page(&mut self, _: crate::menu::post_game::Tab) {}
         fn save_preferences(&mut self) {}
         fn rejoin(&mut self) {}
         fn stats_server(&mut self) -> Option<crate::menu::post_game::StatsServer> {
@@ -1108,7 +1108,7 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
         fn apply(&mut self, _: crate::menu::menus::MenuEffect, _sim_world: &mut ee_sim::World) {}
         fn lobby_fill(
             &mut self,
-            _slots: &[crate::menu::single_player::EeScreensSinglePlayerSlot; 16],
+            _slots: &[crate::menu::single_player::StartSlot; 16],
             _h: &[u8],
             _c: &[u8],
             _sim_world: &ee_sim::World,
@@ -1207,7 +1207,7 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
         fn set_toggle_event(&mut self, _: u32, _: crate::menu::diplomacy::DiplomacyEvent) {}
         fn set_click_event(&mut self, _: u32, _: crate::menu::diplomacy::DiplomacyEvent) {}
         fn set_right_click_event(&mut self, _: u32, _: crate::menu::diplomacy::DiplomacyEvent) {}
-        fn change_resource(&mut self, _: u32, _: u32, _: u32, _: bool) {}
+        fn change_resource(&mut self, _: u32, _: crate::hud::resource::Resource, _: u32, _: bool) {}
         fn send_stance(&mut self, _: u32, _: bool) {}
         fn send_custom_chat(&mut self, _: u32, _: bool) {}
         fn close_screen(&mut self) {}
@@ -1241,7 +1241,7 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
     impl crate::menu::main_game_options::OptionsHost for RealStringHost {
         fn pause(&mut self) {}
         fn return_to_editor(&mut self) {}
-        fn toggle_user_pause(&mut self, _: &mut ee_sim::World) {}
+        fn toggle_user_pause(&mut self) {}
         fn request_pause(&mut self) {}
         fn open_scenario_load(&mut self, _: &mut ee_sim::World) {}
         fn show_briefing(&mut self, _: &mut ee_sim::World) {}

@@ -491,15 +491,14 @@ fn port_show_quality<H: SettingsHost>(host: &mut H, state: &RefCell<SettingsForm
     state.borrow_mut().quality_guard = false;
 }
 
-fn port_select<H: SettingsHost>(host: &mut H, control: u32, table_kind: u32, value: i32) {
-    let line = table(table_kind).map_or(0, |t| nearest_line(t, value));
-    host.combo_select(control, line);
+fn port_select<H: SettingsHost>(host: &mut H, control: u32, list: ValueList, value: i32) {
+    host.combo_select(control, nearest_line(list.values(), value));
 }
 
-fn port_read<H: SettingsHost>(host: &mut H, control: u32, table_kind: u32, value: &mut i32) {
+fn port_read<H: SettingsHost>(host: &mut H, control: u32, list: ValueList, value: &mut i32) {
     let (result, selection) = host.combo_selection(control);
     if result == GS_ERROR_OK {
-        if let Some(v) = table(table_kind).and_then(|t| line_value(t, selection)) {
+        if let Some(v) = line_value(list.values(), selection) {
             *value = v;
         }
     }
@@ -529,12 +528,12 @@ fn port_show_video<H: SettingsHost>(host: &mut H, state: &RefCell<SettingsForm>,
         host.show(control, false);
     }
     port_show_quality(host, state);
-    port_select(host, GS_WINDOW_MODE_BOX, EE_SCREENS_TABLE_WINDOW_MODE, s.window_mode);
-    port_select(host, GS_UI_SCALE_BOX, EE_SCREENS_TABLE_UI_SCALE, s.ui_scale);
-    port_select(host, GS_RENDER_RESOLUTION_BOX, EE_SCREENS_TABLE_RENDER_RESOLUTION, s.render_resolution);
-    port_select(host, GS_FRAME_RATE_BOX, EE_SCREENS_TABLE_FRAME_RATE, s.frame_rate_limit);
-    port_select(host, GS_TEXTURE_FILTERING_BOX, EE_SCREENS_TABLE_TEXTURE_FILTERING, s.texture_filtering);
-    port_select(host, GS_BRIGHTNESS_BOX, EE_SCREENS_TABLE_BRIGHTNESS, s.brightness);
+    port_select(host, GS_WINDOW_MODE_BOX, ValueList::WindowMode, s.window_mode);
+    port_select(host, GS_UI_SCALE_BOX, ValueList::UiScale, s.ui_scale);
+    port_select(host, GS_RENDER_RESOLUTION_BOX, ValueList::RenderResolution, s.render_resolution);
+    port_select(host, GS_FRAME_RATE_BOX, ValueList::FrameRate, s.frame_rate_limit);
+    port_select(host, GS_TEXTURE_FILTERING_BOX, ValueList::TextureFiltering, s.texture_filtering);
+    port_select(host, GS_BRIGHTNESS_BOX, ValueList::Brightness, s.brightness);
 }
 
 fn port_show_audio<H: SettingsHost>(
@@ -567,7 +566,7 @@ fn port_show_interface<H: SettingsHost>(host: &mut H, s: &EeScreensSettingsRecor
     for control in 107..=GS_ADAPTER_BOX {
         host.show(control, false);
     }
-    port_select(host, GS_ZOOM_OUT_BOX, EE_SCREENS_TABLE_ZOOM_OUT, s.maximum_zoom_out);
+    port_select(host, GS_ZOOM_OUT_BOX, ValueList::ZoomOut, s.maximum_zoom_out);
 }
 
 /// Reads the port's controls into the settings and puts them into effect; whether the window mode, the UI scale or
@@ -578,13 +577,13 @@ fn port_apply<H: SettingsActions>(
     s: &mut EeScreensSettingsRecord,
 ) -> bool {
     let (window_mode, ui_scale, render_resolution) = (s.window_mode, s.ui_scale, s.render_resolution);
-    port_read(host, GS_WINDOW_MODE_BOX, EE_SCREENS_TABLE_WINDOW_MODE, &mut s.window_mode);
-    port_read(host, GS_UI_SCALE_BOX, EE_SCREENS_TABLE_UI_SCALE, &mut s.ui_scale);
-    port_read(host, GS_RENDER_RESOLUTION_BOX, EE_SCREENS_TABLE_RENDER_RESOLUTION, &mut s.render_resolution);
-    port_read(host, GS_FRAME_RATE_BOX, EE_SCREENS_TABLE_FRAME_RATE, &mut s.frame_rate_limit);
-    port_read(host, GS_TEXTURE_FILTERING_BOX, EE_SCREENS_TABLE_TEXTURE_FILTERING, &mut s.texture_filtering);
-    port_read(host, GS_BRIGHTNESS_BOX, EE_SCREENS_TABLE_BRIGHTNESS, &mut s.brightness);
-    port_read(host, GS_ZOOM_OUT_BOX, EE_SCREENS_TABLE_ZOOM_OUT, &mut s.maximum_zoom_out);
+    port_read(host, GS_WINDOW_MODE_BOX, ValueList::WindowMode, &mut s.window_mode);
+    port_read(host, GS_UI_SCALE_BOX, ValueList::UiScale, &mut s.ui_scale);
+    port_read(host, GS_RENDER_RESOLUTION_BOX, ValueList::RenderResolution, &mut s.render_resolution);
+    port_read(host, GS_FRAME_RATE_BOX, ValueList::FrameRate, &mut s.frame_rate_limit);
+    port_read(host, GS_TEXTURE_FILTERING_BOX, ValueList::TextureFiltering, &mut s.texture_filtering);
+    port_read(host, GS_BRIGHTNESS_BOX, ValueList::Brightness, &mut s.brightness);
+    port_read(host, GS_ZOOM_OUT_BOX, ValueList::ZoomOut, &mut s.maximum_zoom_out);
     s.master_volume = host.range(GS_MASTER_VOLUME);
     s.mute_in_background = host.checkbox(GS_MUTE_IN_BACKGROUND);
     let (result, device) = host.combo_selection(GS_OUTPUT_DEVICE_BOX);

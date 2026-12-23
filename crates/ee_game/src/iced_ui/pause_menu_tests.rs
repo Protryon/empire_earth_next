@@ -55,7 +55,7 @@ impl OptionsHost for FakeOptionsHost {
     fn return_to_editor(&mut self) {
         unreachable!("opening the options form cannot invoke return_to_editor");
     }
-    fn toggle_user_pause(&mut self, _world: &mut ee_sim::World) {
+    fn toggle_user_pause(&mut self) {
         unreachable!("opening the options form cannot invoke toggle_user_pause");
     }
     fn request_pause(&mut self) {

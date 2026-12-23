@@ -98,7 +98,7 @@ fn digest(keys: &[Option<HotKeyRef>; 2]) -> isize {
     let mut h = Fnv(2166136261);
     for slot in keys {
         let (key, modifiers, events, form, mod_state, key_count, enabled, always_fire) =
-            slot.as_ref().map_or((0, [0; 3], [0; 4], 0, 0, 0, false, false), |k| k.snapshot());
+            slot.as_ref().map_or((0, [0; 3], [0; 4], None, 0, 0, false, false), |k| k.snapshot());
         h.mix(key as u64);
         for m in modifiers {
             h.mix(m as u64);
@@ -106,7 +106,7 @@ fn digest(keys: &[Option<HotKeyRef>; 2]) -> isize {
         for e in events {
             h.mix(e as u64);
         }
-        h.mix(form as u64);
+        h.mix(FormKey::word(form) as u64);
         h.mix(mod_state as u64);
         h.mix(key_count as u64);
         h.mix(enabled as u64 | (always_fire as u64) << 1);
@@ -128,7 +128,7 @@ fn dispatch(keys: &[Option<HotKeyRef>; 2], call: u32, a: isize, b: isize, sim_wo
         }
         92 => {
             if let Some(k) = keys[b as usize].as_ref() {
-                k.set_form(a as usize);
+                k.set_form(FormKey::from_word(a as usize));
             }
         }
         99 => return digest(keys),
@@ -201,7 +201,8 @@ fn replay(golden: &str, sim_world: &mut ee_sim::World) -> usize {
             "new" => keys[0] = Some(EeUiHotKey::new_detached(&Trace(host_current))),
             "copy" => {
                 let src = keys[0].as_ref().expect("source hotkey");
-                keys[1] = Some(EeUiHotKey::copy_detached(&Trace(host_current), src, number(1) as usize));
+                keys[1] =
+                    Some(EeUiHotKey::copy_detached(&Trace(host_current), src, FormKey::from_word(number(1) as usize)));
             }
             "free" => {
                 // Release the events, retaining both snapshots for the next digest as the driver did.
@@ -295,7 +296,7 @@ fn database_slots_and_copies_have_separate_lifetimes() {
     assert_eq!(src.key(), 1037);
     assert_eq!(src.modifier(0), 1042);
     assert_eq!(src.key_count(), 2);
-    let copy = EeUiHotKey::create_copy(&Trace(keyboard), &src, 0);
+    let copy = EeUiHotKey::create_copy(&Trace(keyboard), &src, None);
     delete_all();
     assert_eq!(database_key(1), None);
     assert!(hotkey(key).is_none());
@@ -328,9 +329,9 @@ fn temporary_key_is_registered_with_its_form_and_binding() {
             _ => panic!("unexpected {op:?}"),
         }
     }
-    let handle = EeUiHotKey::create_bound(&Trace(keyboard), 23, ScanCode(37));
+    let handle = EeUiHotKey::create_bound(&Trace(keyboard), FormKey::from_word(23), ScanCode(37));
     let key = hotkey(handle).unwrap();
-    assert_eq!((key.form(), key.key(), key.key_count()), (23, 1037, 1));
+    assert_eq!((key.form(), key.key(), key.key_count()), (FormKey::from_word(23), 1037, 1));
     assert!(!key.always_fire());
     key.set_always_fire(true);
     assert!(key.always_fire());

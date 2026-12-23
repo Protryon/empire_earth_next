@@ -369,8 +369,7 @@ impl ClassEffects for crate::scenario::host::EeScenarioHost<'_> {
         while let Some(action) =
             self.scene.edit(|edit| edit.change_class(slot, ty, change, phase, record.as_mut()), sim_world)
         {
-            phase = action
-                .resume(|unit, on| crate::units::unit_calls::game::sight_here_in(owner, unit.raw_u64(), on, sim_world));
+            phase = action.resume(|unit, on| crate::units::unit_calls::game::sight_here_in(owner, unit, on, sim_world));
         }
         if let Some((seed, record)) = seed.zip(record) {
             let args = capture_args(change, record.id, record.unit_type);

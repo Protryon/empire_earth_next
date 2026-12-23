@@ -3,6 +3,7 @@
 //! and cannot run here.
 
 use super::{carries, UnitEdit, UnitId};
+use crate::ids::UnitHandle;
 use crate::units::player_lists::PlayerList;
 use crate::units::world_save::{self, GhostInit, GhostRequest};
 use crate::units::{dop_records::RecordUpdate, kinds, uu_cases};
@@ -35,7 +36,7 @@ pub(in crate::units) fn stage_cargo(world: &mut World, id: UnitId) -> Result<(),
     {
         return Err("invalid native cargo or citizen queue");
     }
-    let handle = unit.as_handle();
+    let handle = unit.key().ok_or("missing native unit")?;
     CitizensAndCargo.apply(world, handle);
     Ok(())
 }
@@ -51,7 +52,7 @@ pub(in crate::units) fn stage_parts(world: &mut World, id: UnitId) -> Result<(),
     {
         return Err("missing native part or carrier");
     }
-    let handle = unit.as_handle();
+    let handle = unit.key().ok_or("missing native unit")?;
     if Parts.apply(world, handle) {
         return Err("invalid native carrier membership");
     }
@@ -67,7 +68,7 @@ pub(in crate::units) fn stage_held(world: &mut World, id: UnitId) -> Result<(), 
     {
         return Err("missing native holder or held unit");
     }
-    let handle = unit.as_handle();
+    let handle = unit.key().ok_or("missing native unit")?;
     Held.apply(world, handle);
     Ok(())
 }
@@ -76,7 +77,7 @@ pub(super) struct CitizensAndCargo;
 
 impl RecordUpdate for CitizensAndCargo {
     type Output = ();
-    fn apply(self, world: &mut World, target: u64) {
+    fn apply(self, world: &mut World, target: UnitHandle) {
         let Some(id) = world.units().id_of_handle(target) else { return };
         let count = world.units().get(id).unwrap().complex.mCitizenBuildQueue.len();
         for i in 0..count {
@@ -121,7 +122,7 @@ pub(super) struct Parts;
 
 impl RecordUpdate for Parts {
     type Output = bool;
-    fn apply(self, world: &mut World, target: u64) -> bool {
+    fn apply(self, world: &mut World, target: UnitHandle) -> bool {
         let Some(id) = world.units().id_of_handle(target) else { return false };
         let pending = world.units().get(id).unwrap().pending_load_refs();
         let [previous, next, home, carrier] = pending
@@ -159,7 +160,7 @@ pub(super) struct Held;
 
 impl RecordUpdate for Held {
     type Output = ();
-    fn apply(self, world: &mut World, target: u64) {
+    fn apply(self, world: &mut World, target: UnitHandle) {
         let Some(id) = world.units().id_of_handle(target) else { return };
         let unit = world.units_mut().get_mut(id).unwrap();
         UnitEdit::Herd(None).apply(unit);
@@ -199,7 +200,7 @@ pub(in crate::units) fn stage_owner_and_mine(world: &mut World, id: UnitId) -> R
     if refs.mine != u32::MAX && (unit.unit.mUnitClass.is_none() || ee_unit(world, refs.mine).is_none()) {
         return Err("missing native mine");
     }
-    let handle = unit.as_handle();
+    let handle = unit.key().ok_or("missing native unit")?;
     let owner = refs.owner;
     if owner != 0 && owner != u32::MAX && complex(world, owner).is_none() {
         world_save::native_target(world, crate::ids::SavedUnitId::new(owner), true)?;
@@ -214,12 +215,12 @@ pub(in crate::units) fn stage_owner_and_mine(world: &mut World, id: UnitId) -> R
 /// the player's roster. Resolve the archived owner before binding any links.
 /// The temporary ghost hold lasts until the first tick.
 #[cfg(not(test))]
-pub(super) fn missing_owner(world: &World, target: u64) -> Option<u32> {
+pub(super) fn missing_owner(world: &World, target: UnitHandle) -> Option<u32> {
     let owner = world.units().get_by_handle(target)?.pending_load_refs()?.owner;
     (owner != 0 && owner != u32::MAX && complex(world, owner).is_none()).then_some(owner)
 }
 
-fn owner_and_mine(world: &mut World, target: u64) -> bool {
+fn owner_and_mine(world: &mut World, target: UnitHandle) -> bool {
     let Some(unit) = world.units().get_by_handle(target) else { return false };
     let (owner, mine) = unit.pending_load_refs().map(|p| (p.owner, p.mine)).unwrap_or_default();
     let expected = owner != 0 && owner != u32::MAX;
@@ -266,7 +267,7 @@ impl Resource {
             Self::Gathered => refs.gathered_resource,
             Self::Last => refs.last_resource,
         };
-        let handle = unit.as_handle();
+        let handle = unit.key().ok_or("missing native unit")?;
         if saved != u32::MAX && ee_unit(world, saved).is_none() {
             // The save can still contain a worker's reference to an exhausted
             // resource no longer on its owner's list. Without a ghost of it
@@ -288,7 +289,7 @@ impl Resource {
 
 impl RecordUpdate for Resource {
     type Output = ();
-    fn apply(self, world: &mut World, target: u64) {
+    fn apply(self, world: &mut World, target: UnitHandle) {
         let Some(unit) = world.units_mut().get_by_handle_mut(target) else { return };
         // Discard the serialized link, never release it as a live holder.
         let saved = match self {
@@ -317,9 +318,8 @@ impl RecordUpdate for Resource {
         }
         match self {
             Self::Gathered => {
-                let handle = resource.as_handle();
-                crate::units::step::UnitStep::for_tick(world, target)
-                    .acquire_resource(crate::ids::UnitHandle::from_u64(handle));
+                let handle = resource.key();
+                crate::units::step::UnitStep::for_tick(world, target).acquire_resource(handle);
             }
             Self::Last => {
                 let units = world.units_mut();
@@ -330,7 +330,7 @@ impl RecordUpdate for Resource {
     }
 }
 
-fn bind_attacker(world: &mut World, target: u64, peer: Option<UnitId>) {
+fn bind_attacker(world: &mut World, target: UnitHandle, peer: Option<UnitId>) {
     let units = world.units_mut();
     let Some(unit) = units.get_by_handle_mut(target) else { return };
     unit.complex.mLastAttacker = peer;
@@ -347,7 +347,7 @@ pub(super) struct References {
 
 impl RecordUpdate for References {
     type Output = ControlFlow<GhostInit, bool>;
-    fn apply(self, world: &mut World, target: u64) -> Self::Output {
+    fn apply(self, world: &mut World, target: UnitHandle) -> Self::Output {
         let Some(unit) = world.units().get_by_handle(target) else { return ControlFlow::Continue(false) };
         let saved = unit.pending_load_refs().map_or(0, |p| p.last_attacker);
         let peer = complex(world, saved);
@@ -366,13 +366,13 @@ impl RecordUpdate for References {
 }
 
 pub(super) struct CreatedAttacker {
-    pub unit: u64,
+    pub unit: UnitHandle,
     pub init: GhostInit,
 }
 
 impl RecordUpdate for CreatedAttacker {
     type Output = bool;
-    fn apply(self, world: &mut World, target: u64) -> bool {
+    fn apply(self, world: &mut World, target: UnitHandle) -> bool {
         let ghost = self.init.apply(world, self.unit);
         let peer = world.units().id_of_handle(ghost.complex);
         bind_attacker(world, target, peer);
@@ -408,7 +408,7 @@ mod tests {
             refs.next_part = u32::MAX;
             refs.previous_part = u32::MAX;
             refs.home_base = u32::MAX;
-            let (key, _) = world.units_mut().insert(unit, false);
+            let (key, _) = world.units_mut().insert_unit(unit, false);
             world.units_mut().register_saved_id(crate::ids::SavedUnitId::new(saved), key);
             key
         };
@@ -455,7 +455,7 @@ mod tests {
         source.rts.mPlayer = Some(player);
         source.pending_load_refs_mut().cargo.extend([57, 57]);
         source.complex.mCargo.push(None);
-        let (id, handle) = world.units_mut().insert(source, false);
+        let (id, handle) = world.units_mut().insert_unit(source, false);
         CitizensAndCargo.apply(&mut world, handle);
         let restored = world.units().get(id).unwrap();
         assert!(restored.complex.mCargo.is_empty());
@@ -465,13 +465,13 @@ mod tests {
     #[test]
     fn a_carrier_needs_capacity_and_a_live_or_pending_passenger() {
         let mut world = World::new();
-        let (passenger, _) = world.units_mut().insert(Box::new(Unit::new(true)), false);
+        let (passenger, _) = world.units_mut().insert_unit(Box::new(Unit::new(true)), false);
         world.units_mut().get_mut(passenger).unwrap().rts.mUnitID = 17;
         let mut transport = Box::new(Unit::new(true));
         let class = crate::ids::ClassId::new(2);
         transport.unit.mUnitClass = Some(class);
         transport.pending_load_refs_mut().cargo.push(17);
-        let (carrier, _) = world.units_mut().insert(transport, false);
+        let (carrier, _) = world.units_mut().insert_unit(transport, false);
         let count = world.units().holders(carrier).unwrap();
         assert!(!restore_container(&mut world, passenger, None));
         assert!(restore_container(&mut world, passenger, Some(carrier)));
@@ -498,12 +498,12 @@ mod tests {
         source.rts.mUnitID = 0;
         source.rts.mObjectKind.mValue = kinds::EE_OBJECT_UNIT;
         source.unit.mResourceType = 2;
-        let (resource, _) = world.units_mut().insert(source, false);
+        let (resource, _) = world.units_mut().insert_unit(source, false);
         world.units_mut().register_saved_id(crate::ids::SavedUnitId::new(0), resource);
         let mut owner = Box::new(Unit::new(true));
         owner.rts.mUnitID = 1;
         owner.rts.mObjectKind.mValue = kinds::EE_OBJECT_COMPLEX_UNIT;
-        let (building, _) = world.units_mut().insert(owner, false);
+        let (building, _) = world.units_mut().insert_unit(owner, false);
         world.units_mut().register_saved_id(crate::ids::SavedUnitId::new(1), building);
         let mut worker = Box::new(Unit::new(true));
         worker.unit.mUnitClass = Some(crate::ids::ClassId::new(32));
@@ -512,7 +512,7 @@ mod tests {
         refs.mine = 0;
         refs.gathered_resource = 0;
         refs.last_resource = 99;
-        let (id, _) = world.units_mut().insert(worker, false);
+        let (id, _) = world.units_mut().insert_unit(worker, false);
         assert!(Resource::Last.stage(&mut world, id).is_err());
         let mut gaia = Box::new(crate::world::Player::new());
         gaia.rts.mNextUniqueID = 99;
@@ -544,12 +544,12 @@ mod tests {
             actor.rts.mUnitID = 0x0100_0042;
             actor.rts.mObjectKind.mValue = kinds::EE_OBJECT_COMPLEX_UNIT;
             Link::BlockingUnit.save_id(&mut actor, saved);
-            let (id, target) = world.units_mut().insert(actor, true);
+            let (id, target) = world.units_mut().insert_unit(actor, true);
             world.units_mut().register_saved_id(crate::ids::SavedUnitId::new(0x0100_0042), id);
             let mut other = Box::new(Unit::new(true));
             other.rts.mUnitID = 0x0200_00ed;
             other.rts.mObjectKind.mValue = kinds::EE_OBJECT_COMPLEX_UNIT;
-            let (peer, _) = world.units_mut().insert(other, true);
+            let (peer, _) = world.units_mut().insert_unit(other, true);
             world.units_mut().register_saved_id(crate::ids::SavedUnitId::new(0x0200_00ed), peer);
             let count = world.units().holders(peer).unwrap();
             assert!(!owner_and_mine(&mut world, target));
@@ -572,8 +572,8 @@ mod tests {
         let mut resource = Box::new(Unit::new(true));
         resource.rts.mObjectKind.mValue = kinds::EE_OBJECT_COMPLEX_UNIT;
         resource.rts.mUnitID = saved;
-        let (id, handle) = world.units_mut().insert(resource, true);
-        player.buckets[1].first = handle as usize;
+        let (id, handle) = world.units_mut().insert_unit(resource, true);
+        player.buckets[1].first = handle.raw();
         player.buckets[1].count = 1;
         GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
         world.set_player(crate::ids::PlayerId::new(1).unwrap(), player);
@@ -583,7 +583,7 @@ mod tests {
         links.gathered_resource = saved;
         links.last_resource = saved;
         links.owner = 42;
-        let (_, target) = world.units_mut().insert(worker, true);
+        let (_, target) = world.units_mut().insert_unit(worker, true);
         let count = world.units().holders(id).unwrap();
         let repair = super::super::AfterGoals { status: 0, allow_ghosts: false };
         assert!(matches!(repair.apply(&mut world, target), (false, ControlFlow::Continue(true))));
@@ -592,13 +592,13 @@ mod tests {
         let worker = &world.units().get_by_handle(target).unwrap().complex;
         assert_eq!((worker.mGatheredResource, worker.mLastResource), (Some(id), Some(id)));
         assert_eq!(world.units().holders(id), Some(count + 2));
-        assert_eq!(world.units_mut().resource_users(handle), 1);
+        assert_eq!(world.units_mut().resource_users(handle.raw_u64()), 1);
     }
 
     #[test]
     fn missing_attacker_clears_old_link_before_reporting_missing_owner() {
         let mut world = World::new();
-        let (id, target) = world.units_mut().insert(Box::new(Unit::new(true)), false);
+        let (id, target) = world.units_mut().insert_unit(Box::new(Unit::new(true)), false);
         let unit = world.units_mut().get_mut(id).unwrap();
         unit.complex.mLastAttacker = Some(id);
         unit.pending_load_refs_mut().last_attacker = 81;
@@ -610,11 +610,17 @@ mod tests {
     #[test]
     fn projectile_keeps_its_removed_launcher_alive_across_restore() {
         let mut world = World::new();
-        let (owner, handle) = world.units_mut().insert(Box::new(Unit::new(true)), false);
-        let (id, target) = world.units_mut().insert(Box::new(Unit::new(true)), false);
+        let (owner, handle) = world.units_mut().insert_unit(Box::new(Unit::new(true)), false);
+        let (id, target) = world.units_mut().insert_unit(Box::new(Unit::new(true)), false);
         world.units_mut().get_mut(owner).unwrap().rts.mObjectKind.mValue = kinds::EE_OBJECT_COMPLEX_UNIT;
         let record = world_save::EeUnitsWorldGhost { id: 42, is_complex: true, ..Default::default() };
-        GhostInit::new(record, Some(crate::ids::UnitClassHandle::fixture(12)), 7).unwrap().apply(&mut world, handle);
+        GhostInit::new(
+            record,
+            Some(crate::ids::UnitClassHandle::fixture(12)),
+            Some(crate::ids::PlayerHandle::fixture(7)),
+        )
+        .unwrap()
+        .apply(&mut world, handle);
         world.units_mut().get_mut(id).unwrap().pending_load_refs_mut().owner = 42;
         let count = world.units().holders(owner).unwrap();
         assert!(!owner_and_mine(&mut world, target));
@@ -625,21 +631,27 @@ mod tests {
     #[test]
     fn ghost_attacker_acquires_one_reference_and_late_repairs_ignore_stale_targets() {
         let mut world = World::new();
-        let (attacker, handle) = world.units_mut().insert(Box::new(Unit::new(true)), false);
-        let (id, target) = world.units_mut().insert(Box::new(Unit::new(true)), false);
+        let (attacker, handle) = world.units_mut().insert_unit(Box::new(Unit::new(true)), false);
+        let (id, target) = world.units_mut().insert_unit(Box::new(Unit::new(true)), false);
         let count = world.units().holders(attacker).unwrap();
         world.units_mut().get_mut(attacker).unwrap().rts.mObjectKind.mValue = kinds::EE_OBJECT_COMPLEX_UNIT;
         let record = world_save::EeUnitsWorldGhost { id: 42, is_complex: true, ..Default::default() };
-        let init = GhostInit::new(record, Some(crate::ids::UnitClassHandle::fixture(12)), 7).unwrap();
+        let init = GhostInit::new(
+            record,
+            Some(crate::ids::UnitClassHandle::fixture(12)),
+            Some(crate::ids::PlayerHandle::fixture(7)),
+        )
+        .unwrap();
         assert!(!CreatedAttacker { unit: handle, init }.apply(&mut world, target));
         assert_eq!(world.units().get(id).unwrap().complex.mLastAttacker, Some(attacker));
-        assert!(matches!(References { allow_ghosts: true }.apply(&mut world, 0), ControlFlow::Continue(false)));
+        let missing = UnitHandle::fixture(999_999);
+        assert!(matches!(References { allow_ghosts: true }.apply(&mut world, missing), ControlFlow::Continue(false)));
         assert_eq!(world.units().holders(attacker), Some(count + 1));
-        CitizensAndCargo.apply(&mut world, 0);
-        Held.apply(&mut world, 0);
-        assert!(!Parts.apply(&mut world, 0));
-        assert!(!owner_and_mine(&mut world, 0));
-        Resource::Gathered.apply(&mut world, 0);
-        Resource::Last.apply(&mut world, 0);
+        CitizensAndCargo.apply(&mut world, missing);
+        Held.apply(&mut world, missing);
+        assert!(!Parts.apply(&mut world, missing));
+        assert!(!owner_and_mine(&mut world, missing));
+        Resource::Gathered.apply(&mut world, missing);
+        Resource::Last.apply(&mut world, missing);
     }
 }

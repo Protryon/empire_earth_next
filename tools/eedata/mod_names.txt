@@ -1,0 +1,1235 @@
+# What mods may name in the game's data: written by eedata.py modnames, compared by eedata.py check (modnames.py says how).
+api 1.0
+words unit=dbobjects technology=dbtechtree button=dbbuttons graphic=dbgraphics sound=dbsounds calamity=dbcalamity
+  unit_set=dbunitset control=dbuicontrols world_value=dbworld effect=dbeffects event=dbevents
+  graphic_effect=dbgfxeffects family=dbfamily terrain=dbterrain terrain_type=dbterraintype background=dbuiback
+  player_color=dbcolortable premade_civ=dbpremadecivs upgrade=dbupgrade ambient_sound=dbambientsounds
+  area_effect=dbareaeffect hotkey=dbuihotkey ai_behavior=dbcpbehavior civ_attribute=dbcivilization animal=dbanimals
+  form=dbuiforms control_event=dbuicontrolevents form_event=dbuiformevents ai_targeting=dbaiunittargeting
+  cliff_terrain=dbcliffterrain game_variant=dbgamevariant music=dbmusic starting_resources=dbstartingresources
+  to_hit=dbweapontohit unit_behavior=dbunitbehavior font=dbuifonts civ_power=dbcivpowers
+events unit_placed unit_completed unit_removed unit_killed unit_damaged unit_converted unit_action_changing
+  unit_action_changed research_queued research_cancelled research_completed epoch_advanced shot_fired projectile_hit
+  cargo_loaded cargo_unloaded players_created civilization_applied player_tick game_started game_loaded game_saving
+  tick_end damage_dealt conversion_chance tech_cost payment can_afford can_convert age_gate command_marker
+fields dbaiunittargeting label mAttackerBonus mInRangeBonus mFasterTargetBonus mStrongerTargetBonus mPreferredUnitType
+  mToHitWeight mProximityWeight mImmobileTargetBonus mMaxValue
+rows dbaiunittargeting 0: 6fb1e6d1 bea82fa1 4cb72997
+fields dbambientsounds label mIndex mSoundID mMaximumVolume mStartVolume mFadeUp mFadeDown mProbability mIntervalSeconds
+rows dbambientsounds 0: 6a833413 1ff3a541 5fdce3a4 614e8801 931d30c3 11317e42 e2cd67ad 8c956856 7e883316 e45cf83c
+  1baaa594 be4156f5 e2042cda dcb4ab75 882c90f6 912b22be 036a503a 73cbc0af 0ef967f9 8fb4b176 5144b265 e038cbc8 8917942a
+  8a1495d0 09ffafbf ccdbc47a 3cd88c6b 7bc5e59a
+fields dbanimals label mAnimalID mUnitType mMinHerdSize mMaxHerdSize mBreeds mMinBirthInterval mMaxBirthInterval
+  mHasLeader mMinHuntInterval mMaxHuntInterval mMinRoamMargin mMaxRoamMargin mMinGrazeTime mMaxGrazeTime mIsPredator
+  mHasParentalVengeance mHasGroupAttack mHasGroupFlee mNewbornGrowth mGrowthStep mGrowInterval mHerdRadius
+  mMinRestInterval mMaxRestInterval mMinFollowInterval mMaxFollowInterval mMedia mSound1 mSound2 mSound3
+rows dbanimals 0: 68096116 9de8799e 51ea8149 157dd623 3d314956 9c6176a6 f1be1777 dc075cc9 73e96bff 87089be6 b67f0201
+  219ee4c9 0a5a5a53 4311219b
+fields dbareaeffect mName mID mKind mShape mGraphicEffect mUnitSet mMode mGraphicEffect18 mMedia mMaxLevel mLevel
+  mRadius mRed mGreen mBlue mAlpha
+rows dbareaeffect 0: d2c1b47a e8f0e6db f0c7b2b6 f3be33d2 729ce0e5 0701e8ea 22dcf23d 7204e64f 3ca57c8d 131916ed ef9505ff
+  b16995c1 21d343b6 - a772e737 - - da4b88ba 5e1346b1 ff6bdd2c c91c58dc 8ca73cda 11f79aa2 da665751 de4e3515 f0f70e6b
+  93e34225 1e39fdd1 6ff4a475 0fdaab78 - fece6f8e f2fd2650 3c349fa6 4a2fc16a b0c16a4f 836f1e26 cd12488d 44025f82 a2c889be
+  56ff21b8 2e8a78f6 a5b62dbe d9e0f593 22298982 3142a115 f4598169 abdf7627 9f381158 1b974983
+fields dbbuttons label mFileName mID mRow mColumn mPosition mHotKey
+rows dbbuttons 0: 25f4fdb2 - c911fec8 53dfd115 05fa790c 52b1e81c 5e44dd28 05a26cd9 d6c4df7c f9f07976 c414049a 2b351b2c
+  cd9407e3 6b428553 5a5282c7 b15c12cd c77ce295 64bde78c 906c179a 24eb26c4 e279214f - 79bb6250 ef276439 27a4deb2 37f2394f
+  0e611361 5ba89ce7 571211af edac986e 42769faa c57e3afe e312dd0c 7635a02d a8f8f508 cccae670 - - e0b28b24 - 91366efa
+  e6a74557 3bc4796e - - - - - - - - 494767f3 3323ff80 a5046c87 628c25c9 13144db9 1bd3aaf6 b0c6c6fa 3058ee2a 6de9df57
+  c802d861 028784d4 eed9b55d 96b3b7b4 ffba8e48 - 60b15532 de1b42dc 009d163b 69a31dce d0cce802 c3bc4404 fe5b0a87 85450670
+  64820a5c 4e51009d d5258475 059f2eb9 5734d4ee 9d7055a1 e3797014 72982097 4c02e3d2 5cc6e668 992d645e f0dfba74 1ac4b803
+  be177e4c 0f5ae4d9 ffb453cd a7afad5e d98c8ca8 9c266d2a 34fc0c9f 0f1227aa 7eda9d33 67985a3d 57ac3492 06530fc0 7ab11b69
+  6b45ce9e 0ecd4bbc c454ff9a 83e69f61 3e008155 b53e8c4d 78163cc8 601b36cb bd1b1e65 12a40082 c15e8f62 944850bf 4d3039d9
+  b498a491 356f079e 1c427541 5d6b072d 3fdd2468 70fe01d9 d0509975 fe12662e d1ccaf7c a8206bf6 c97d872b 1eae5245 - -
+  a6e5b2e8 b0efd99e 62a3b499 - c984c4b4 176ca561 fedae619 ab94433d d1f1237f 4699758f 149: d2af4299 370bf2a4 a0a94668
+  95252777 b0a33030 b0449634 a3b58b19 5d1debb5 833acc8e 5c6d16ab ac01e5b8 7a35b705 76e08d68 182a7859 e33f8dc4 299759ff
+  3ae99359 97f21c84 28e62485 11570e0c 1f2a6596 84e9c55d f78ad55f a9e0463c 26b59498 312070c7 71726e57 73ccea70 72ac9b4d
+  201d551e aeac7409 02bb2732 04efd342 d5523a86 6ad0c70c c8d820ab 54db0c5b b1a16588 f48c8da0 b264abdf 5f5f5378 aa6af85e
+  1fcf5bc1 960572e2 ce7bf072 5600ea7e 7f1964eb 97606d5d 39117626 04eafa31 b5089d8b 66a08b1d 9f16af35 5b14ef5c 8e9e3c2f
+  fcd2f1b5 f1eee3ab 9a76e1ba 2f25bf07 a21e09fe 48afd395 d37c1b81 61b4e807 3190c033 42a53add 3efbe67d 08dc398f 982a2ca9
+  acfca9c6 6eb96ced 8a9331e8 ae932832 c2fe6bf9 e398057e 4daf5992 52e5e64f 50a49436 0ba342cc 9bef7219 78bdfa7c 433f343a
+  b5b9a397 f15c9309 7fd8ad03 209df6d0 dff75ffb 9ddf4cfb 96e8264f b3642859 e7745718 e9ebbbae 5a4536cf cf752192 0aeb7af6
+  26547ec2 c7d643b2 7dbdf378 19fd5ddb 3241a059 e2f731db c055cbcc 02528bb3 27668677 ce8b67bb a46ea9e7 37e8c298 f7df6882
+  8e90fd9b 00822dcf 26c2937d c9310871 8af84ff1 d32d7382 496ee09c 7eaf1687 54617001 b95dcbfa 860ed66d 1383fd4c e09608df
+  cbfdf959 c5cfcf7f 3b7eb7ae e7420f3a 101b1771 ce9df444 7cbf8678 cd340149 837b9d21 bf8fe226 3878e4cf 6d22639d 13d7b2de
+  60f2e037 6cdbddb4 272659ed 0f10f3f0 b82ef3bf 5b65cceb 7f2fdece 50d8b72a bfbb7016 23c622eb d09e8f09 b1f719e0 5b066a3a
+  274ddf98 a1a45d6a aee698df e5f3de4e bc411504 0b0e832b 2c18bc9e e49e1e14 040d74d0 72cd9418 9cd46660 29d21a7c 46fb770d
+  d6ed20b7 0280a235 0d95dd00 f6d74c49 d57d57a5 0e7226cd a33d0472 bf4cf72e 90a04d47 4c828b22 6a538b7d f0b10209 1004ffd5
+  b9809dde e505db96 33476750 426b6947 c6182453 0ac34da6 747eab32 aa951758 8411e869 d7f1a4f7 0ec1176d - 918c7b83 3e293fa4
+  f6fdf736 645321b1 d491211d be104e57 2a9ae141 4cadcd82 92de02c0 c6bc3227 e0e1e06f 11e2d94e c708d964 21e5a925 c4f1b83b
+  54a49c17 482eff66 aafd3a32 b6ef3045 a6b147a1 d1e80d9d 16420e77 5f2a5ab4 504a4428 daf3e912 69250763 37898d3a 0e3c4209
+  12bf95f5 e4350dce beeac4b3 2efeed32 6d018b3c 1b756422 3b2d110d a7903f69 beb29ea8 f17cc2b1 074ab512 965ed305 093a1255
+  0ce399f4 491696fb d3178ac0 7585574e 3d097ef2 b9beefd4 46cec4fc be187e8e d41ef6da 150e2b0a 564c31e7 8268d0a6 44f0ff5d
+  9b2261b2 c8f36b9f aebf4d0e 1b38954f a0e7aac1 2c8030ea 7e0eaab1 c08ceda4 d55d7b68 b0e2bde5 8351283c 1ad0161f 6ea87c39
+  b65a564b 7e2a0380 d4bccdef 699bdada 5025e296 7cac1b17 89589c7c 0530290f 9c2b1ab3 92895c41 d4834193 c51680f1 255aea7f
+  f322967b 645ce611 218e3633 ec8f789d f6b9787e b1b26f33 f410d439 3a254fa9 323a30be e945bb14 3ad2f63a 3d929302 f10edc10
+  b2857dd6 60d7caab ce42956c a280ac83 dcb473ee 48740a8f 5a1c6296 f855f231 c93cfe98 b7e1e324 2cda3a3f 9f231afc 74fe540d
+  3a10c1ac 7d49f512 646be6e4 88689cb1 6bc24ef0 b37ab92e 1b1b2eb7 dfb379d5 5dd8acac 15bf643c 0aa9ea9c 07487b4d 0cb5cf8e
+  d618a4ee 19a9b539 0fbec756 1134322e 7e3fd5fd 3001484b 52268a10 40c84fd8 306d0581 584e4657 341e2cec 54bff7ae 83ff77f9
+  305d54c1 f49bed48 9776ab56 c2bb65ba 1e6b8358 590477b0 c41f0669 8a2a150a be85d69c 951db64f f62efad5 d3b45198 0534cb9e
+  7fe61ca7 90c7e596 80fc3e10 26ddf20f b133c52e e896f8b9 - - - - fcbe2f2d 155017e0 d8effbf0 - - 8d5bde4e - - 6530f67e - -
+  - - 2e26dc55 325838d3 7e319bc4 - - - ef6bab8a 2a6b3fa9 761e399b 1ee795bc 5af0a79a 7ae006f2 cbb3b002 b8d7b856 530a0124
+  ad26cc23 4fd59bbc a51a31b9 0c24965f e5504185 f5831aab bbf43814 b361ed89 c6a1f33b 0afaba1f bb5c3ecb b518d44a - 8835bdec
+  6e197fe7 - - - a52336b8 f090d1bb e902ca31 - - - - 0d3b8838 560: 4df9312b 09e7a45d - f51bfd37 - - - - - - - - 26aa17c3
+  589: b40686ab cc5d5d93 66ce673d b9a121a1 3435f390 f5e81dfe 93759afa 0ef967f9 316c5882 c3737de0 366d9e2b 005ba274
+  36fd56dd 811d6c39 7dfe8c3b 9b975a28 bb747850 a81725cf 3c925de7 e46935f8 49ad1181 85a7dc7e 5c1dc910 f221425c - fbce197b
+  008c695d e1338627 d5deb06b 767f8a85 c84f31d7 dbeb3a3e 103c6a14 f52fa073 2d44e50c 236cc381 994a539c b7af758d dc14a158
+  7637f759 - f5d3d37c 32fcf22c 898d8d8a 17c85992 - - e62d1ed3 a502aaf3 091144af 163a768f 2eaec77f 2b576c05 f1a982a3
+  c8c313d5 3c8de235 1812f2d5 d2e735a1 9f0da44d bd2b3047 bc986b56 648fae71 c072f879 67d9b83e e5bd8733 a11f331a 8d00a264
+  73a5141c 5925ef29 a9094534 27de9dc6 8855372f f10817be 877b9578 d6aab1f9 b0ba5947 77db4b2c 2214064b ae1b4b7e 6abc09e0
+  afc91b5a ba4ada76 dcaae919 56f9ad04 c7d0e049 ed185e91 bfef918b bd5b9a99 9b51ce78 - d3bfa8bd 161e907c 0091de9b 45e3caca
+  9edcc9fa fc2b0612 dfb17c5f 44932355 bedd35ea c9503b52 7beaf294 e43549df 2e97d4bc 3c1a8d5d 9102380c 85e204f1 c46f687e
+  d262ecbc 69bca525 891f52bc bf45f5cc e82e8e1e 92cd29b8 3041205d 3a81d7f1 f4b30de6 d6a8d4f2 e50bbbbb 427bb9e2 3653e0a0
+  5d8663c1 53372233 00887f9d f5a8dd3b ecaa88f7 b946a727 1c87e1ac 7ed5e8e8 7853f96a d3344b0f 7c73fb32 ceacc0b4 37c53782
+  467a5b7f a93eecd1 087153be 50728f62 88d56402 9f467707 0d6a7601 d7be5e3e 1610429e 909c1b37 7dd32bee d5849ae1 3217db73 -
+  7ee1def9 35be3be5 38b979ad 6d907e62 c67bf4b8 e2460a79 ee4ff610 ad0efd95 b19e68c6 6b8ec3d1 1532776e 5416bd80 24af0687
+  5bb18b6f - 448ef7f9 54b57694 1694f895 f4eba411 f646e1e5 16062b1e 2c5c6b0e 684257af 91e8ae7d 003a62bd 51f5b927 -
+  b0a1b8d5 88cd9bb0 332224d1 7f878d64 0358d487 3b058714 0bcd31a1 c4d23417 9734bd15 df39502c d49526e1 17207363 699006f1
+  a68c3b73 d91017c4 3e3a41e1 4fb4d2f6 a8bf4dcc 0596922b cda42815 - ed6c19f1 7770a9e8 00972492 4615a119 2aae00bb 1795d95d
+  e17ff681 fb1ef74b ee17ca83 a436d7a2 e7d99b4b dcb57dfb f492866f 5da5b609 cf7fdc3c 214cee49 a7954ab0 36af5cde 3636f7b6
+  fadc68c1 6a8256df 930f78c6 606c08a8 a117d7a0 5f0d8ba8 ab7a5874 d25171ed 0caacb0a dfeba35e d7d4abf6 fef59a31 3a60c2ea
+  2de227ee e1e7f4c8 f7a6a16a d386ba11 cd04593e 0d4c9c39 da9db68e 0db4bb74 ef5fd23f 33821540 5353b056 8c6c2a97 2cc00f76 -
+  a83df0c0 7a43cb99 20689772 a6f3e64d 71ca81d6 1b7c90a4 a51f978d 4750d2ac - - 6474988a be362337 37bb5792 4fc0462b
+  3cd218de 02d36925 3e3aee81 4121ce08 55434078 5f001cf4 - 3f04f8c0 a0c18a7f 077d7fdb badc5ddb eea6cdd7 30b6c9df 6ba22890
+  eb91d947 0c912190 9cb20346 5c3119aa 540bbe23 eb520644 26a10746 47685d8f 0dfe2057 b97f0308 aa680172 - f1dae9eb - - - -
+  1c96e024 8e095013 63ebd948 fb2fb2d8 4e47bb3d 3fc4318c 2993ee56 5a626b23 d7448791 27e1d9e8 318112a4 b9ee61f9 498b71ee
+  e7b81c1e e776b412 ee9517ad 8fbd32eb 091d221a 95d53a45 a380e00e 33cf7801 b3d40ba0 c1e930d9 e6cc2c83 8798ca4a dd10f1a6
+  96ded1bf 5e7c8c56 34c87ae3 4db43b85 0fc6dcaf 6d0fa1a6 37fe856a f96e0d9b 6fd495df 4388f9bc 005065fd 0316c18f d85b17f0
+  882c90f6 d8099b48 60a2f84f 73607efd b246409c 856b4078 71c71520 2cf0d25b c6521380 ce02daa5 10614c03 53916f00 17e74bd4
+  fc085f04 c0f2673d - 23ae942f 66e8113b 70c1c5d5 56411f0b 3c0fcd19 6f1a767f 5ce6b519 3e6ed358 d98fb927 643d5555 3fd500b5
+  a8ff6fb9 aefd2450 388c0621 8431cb1b abbb7e75 beb635bf e67fee3b af060b3e 45b228bc 2fbff11e 0d9f4f8d 0dd1d9fa 5299ab98
+  3d0bbe0d c8975176 1e53b743 296ed7ad 72ce297e 5f144175 3a834c1a 5444b11f - 472e330f - 6b6e5b1b - - - - - - d4708016 -
+  0208b688 - - 0345bab5 eac0f2c5 9813e2f2 36b41ca4 22afe6fd 96b4159c 8ac14a58 e08a398e fe8dd339 fd8f76ee 45918bc3 -
+  ffb2da41 535b3aa4 775027f3 a8a28455 83303de6 55c50cae f81cc010 28a368fe cfd42feb fd3eb4d7 7061ea1e b6f0c4cf b076ad0c
+  ec4bce0b a3b9e7d3 281c2d7d 6a2df72e - - 46315fd3 b9b56ea4 a3c5bf23 ab4a51a5 d56a0709 8a677306 1143: 9717eed0 bbef521b
+  e9258af3 2aca9826 3b7c6536 27a9d8b6 0baa2570 837ec40b f05c9cc0 114bcf5c 4a4f0543 efadbaf9 32e1e005 149c3505 11efaa5e
+  abf655b0 a71acb0a c5c33372 b0d0dd4e fb7f5a76 1dda0ab0 cc84bbf0 6fc0fc51 dfe5646e 78e13490 b35c0f8e 7de45a13 1f1173dd
+  8535b182 391ce88e c71d0d9b 730fc238 f606ecc6 134db2d4 515897da 6c144250 ef047437 3ca402bc df98a26c 94b22dcf 59db23a2
+  5dedc14c 5e44c057 fb014970 - f03f67b7 af98dc10 ce46fa17 575d23eb d7d9458e e506bf05 ec328fc5 97d4d87e e0cdcc2d 35cec402
+  335ab1dc 01d2a2b9 2d711be6 25f66055 1d38e3e1 60037931 4ef65800 c1b421e1 ed156875 bf49e75e bf2095c6 ad6ea263 33a4b9e3
+  250d9cbc 09bec325 c1d50a93 b54cfebd 52cb3743 0a592de3 400e0955 c04cfa48 64581068 6d22f5ae d45d148b be050620 ab36ec12
+  aa763929 2c7ae00e d4c5193b d1f68249 8a2338a6 7f695e81 96813cc0 352d2c4a 9708b134 517c2f25 8a2d3d08 6402a4cb 73926a67
+  37fbab37 87d01783 0c5edb72 098c2dcb 1217cf3e 2a5c17a6 - - - d8a9eddb 7bcb980e 5392db96 1a449ae8 d24ffa59 43723122
+  62cced31 1603cd43 a4dfcece 5e8c2377 973b8ebc 84341fa2 83337257 6713157e 2f92b9b7 313cb921 a98d4ee6 7f0128fa f599b6d7
+  0cd9a681 62bc65f8 1277: ae971eea e0d408cf 4e7c0d20 9de07972 97d72f34 894de993 601847eb 14a6885e 3cab8475 cc8a96e1
+  8f428499 f5767619 061775bc fc05c7cb 2f6daa10 8e301c7d 89e9fea1 e03b2219 2a939307 435110d2 732a6b38 ac368571 83f17f79
+  97ac523e a8a345eb 29fb3d8b 8e44d385 b02ad17c f2b7b1a4 fdea342d 9b305bf8 827b417b - cb95ab3e c572475a f03951e0 65d9b79e
+  9660f647 - 711f9ccc 2f536c78 e4060208 87171ba2 6f5334f1 ac995040 dfed471c a92d9222 c1950a93 ef2f8c7e 364da856 12333fe0
+  66be5492 6b2bb741 3bdc15bd 248f01fa d02799d7 bfdd7f8b - 074bdb02 45b61f27 80f42967 99944102 df9c98c6 274db80c 00fd7add
+  84110605 9fae4dd3 13ed4932 5fd364d3 959c6358 241011cc 9040beff f7fc86fe 4a6cae2e c4e6216e 274c8d02 8308a362 e8cc4aac
+  f9af7f72 697645a0 dca4c6ef 9471a229 bcee6fe8 871c7961 24a2ca78 051339ea 238e14d7 1500: 82f373af 71d6f152 0d094a6a
+  b75ea563 613d87fa a60d55c0 21ffd2a0 2d637c45 8cd0f32c 78639bf9 ff9663ee 58dff2cd 208078bc 74f4f5ec 0e23158a 2603d514
+  91d41724 d5b5d945 f3c58106 0c2dfb3d 01c1dea5 d1c917b3 9429c687 2ebad9c0 ea0cb978 9e92a064 43a355de 2e2aca43 ccd7d228
+  9484accf bfae2e13 04291b64 531bdc19 ce51b87f 436be2be fb9bb31a 49d899f6 0ae224a9 35042056 d01499c8 277300f4 34b0de22
+  060f0fc8 c001afea 5912c38c b85cb337 ac7796c0 04aa6d42 bacb2ef5
+fields dbcalamity label mFloatParam1 mFloatParam2 mQuakeMinimumStrength mQuakeStrength mRange mID mClassEnum mLifeTime
+  mGraphicEffectID1 mGraphicEffectID2 mGraphicEffectID3 mGraphicEffectID4 mUnitClassIndex mIntParam1 mIntParam2
+  mIntParam3 mIntParam4 mIntParam5 mIntParam6 mBoolParam1 mIsCastByAllSelected mIsBlockedByImmunity mSoundID
+  mSecondarySoundID mCost mUnitSet mNameID
+rows dbcalamity 0: f647bbe4 3b6bc4ae b8e018de 994a539c b7af758d 112a5fd6 539f5db6 e1338627 40fa3fa8 dc14a158 dc8b9ca9
+  db96ebef 236cc381 55c50cae 3e6fa5b2 28a368fe cfd42feb 7999761e a3c5bf23 00fc4916 49ccaa71 0d41db38 7b359bb8 c572475a
+  f8e4acbb 922932f0 eb520644 274db80c 9fae4dd3 de09a4be da91eb61 8a95e075 ff9663ee ae2b9738 797af0ae 1d6de794
+fields dbcivilization mDatabaseID mIndex label mNameID mCost mUnitSet mLevels
+rows dbcivilization 1: 8e751d5b 21154796 6e1548dd d46d8b52 b72233ee ab5bd878 59a2bf2c efeb8879 46f9c132 5226304d
+  f5c6514f 05f54233 - 3945b170 fb01becb 600a3e16 c45d0991 745432a6 e6a2a9b5 19532473 e3a194ff 2a21ccca c6acdd88 2581a59a
+  096293aa 9db7d4da 23d286ac 3ada4eba
+fields dbcivpowers label mID mBonus mUnitSet mTechnology mMiningLimit mChance mAmount mUnitType
+rows dbcivpowers 0: c572475a 8ed5b72a 12333fe0 c916f57a 65b45a54 d405f83b 72a67636 2de5d531 d85d54f6 dd7c4024 ddeb6cad
+  0422f7e1 cb95ab3e 4cbfed06 a0dda6df 24a2ca78 364da856 dac80f21 8a95e075 1a033bf6 62fe2d3b 19210e91 3faf15f3
+fields dbcliffterrain mName mIndex mFirstTerrain mLastTerrain
+rows dbcliffterrain 0: 03478296 faeb1263 078900ef
+fields dbcolortable label mColorRed mColorGreen mColorBlue mColor2Red mColor2Green mColor2Blue mColor4Red mColor4Green
+  mColor4Blue
+rows dbcolortable 0: a943aab6 010af22f 9dcc6f1e 0c1b6be3 6b790229 95cce7d3 ba6a641a c268bf10 8d8f073b 89c92937 78395b70
+  c1b17640 24725344 44f57063 1e86473e 9be4bf30 422d1687 830052e6 25a6dbef 0080bc66 dc8ecbce 526b85e8 b15b7473 f8a9f18e
+  47736971 00296476 45b9ae54 dbf621b8 d5cdf606 875597ab dbb8416d 59c59dee e59614fa 2924ed6e 89b923ec 2510b01a ab2eeb93
+  1f145a23 d15682ce 6c30ec3b 5899cc56 38a943a2 0a5153aa 04a4e8e3 395dbba3 e2da3040 40efc3ec 10d6ee8b 441dd507 7814a404
+  aa05ad01 6a28b1a7 022dfdce ddd8dbf3 4e272460 834015d9 bbf43814 550c3716 3a50e39c febd1401 570fe15b 4115d3e3 c0251bb9
+  9d91b4de ac5af760 83303de6 2ac2b6cb 103c6a14 ad75e984
+fields dbcpbehavior mIndex mIntValue1Min mIntValue1Max mIntValue1 mIntValue2Min mIntValue2Max mIntValue2 mFloatSliderMin
+  mFloatSliderMax mFloatSliderScale mFloatValue mIsSettable
+rows dbcpbehavior 0: 65e07287 a2534e81 e414e1ee 15f4d45c f471d4a1 469b9995 5b347348 c4b35256 06363309 f9c3f915 5e6b4731
+  426efab7 211fd8cd 9202bdf2 0445f4a8 c9fd7ba1 48591600 c1fa21ac 946401c1 3f4dd533 b4571c18 e3a5884c 42065473 e235f6ef
+  26a820d5 9cb72731 cd62e09c 31ea226f 3d5cd631 03fc9e03 e5b31354 f4c463ed 7d02b13f e5caeb1e 644bc2d6 ea22e8b7 3532f003
+  c4b0b41a 2986c6a6 19568027 494ca6ba 23d02032 b0dbf874 d531c870 13916479 36037605 449116ff 958f21ba e5c8c6d9 47612d64
+  1a73c12d 71d28acb 43ff6705 5ebdba99 85756837 e9456ea4 98dde485 34d56ec5 246a4f89 ecfcff50 5f94a409 d550eacb fad255d3
+  24cd27f4 2947f3a6 ac3495af 0146ed48 243c1594 c3464a98 a55b9e9c e790fac2 d70cb7a6 6408e81a 2898a2d5 184cb607 12bd7410
+  d2be3eb0 2cc45a90 f9ed2495 fefaa24e 4c7f41dc 8fbf8811 f4d634e5 78c1c25b 85b2b258 8cc40ca9 5face504 28fffbc9 79e58e95
+  37ff5822 bd095d73 16aa48d1 ff79dd69 61202dc4 27db849c 72fd9ce2 503e40bc 60968d7a 9324b1d3 1d325645 6dc62cb3 bbda99ed
+  ad643d6b 589a9f38 282a5e5a b59fa9bf f9f427e9 bd5f7ab7 c94a5ab8 5f6fd56e e960ba2b a3ccad0f 1afa0433 145a3c9e 78ec6b61
+  65d8250d 6f24bc52 6b4cff3f e854f8a4 438d4d38 546bdd2d 3c764167 42526270 c0c99558 9e2cd7e5 290c0974
+fields dbeffects mValue mOffset mFactor mUnitClass mNewUnitClass mUnitSet mKind mMediaIndex mTechnology mAttribute
+  mSoundID mButton mAreaEffect mTerrainType mRunOnLoad
+rows dbeffects 1: ff81ab05 4caa1502 2a21a9fb 4d24a9ff 45d02bd1 aea4aef2 038490b7 10fbf0dd 1fa36d8a 71e0d687 98d59b26
+  3c8b1553 183ba4d0 034afb0b d35bea98 450288ca 5ee04c30 e9f0aeff 7696ef6e 6336b11e 330568b8 3c77c5a6 efd40ce8 bddad35a
+  4fc4157c 51311bdb 53a67899 c399cc24 c0a236d2 ca6ad29a 6f4f51ca 914eca88 3a708bba 09287f43 f851f23c eeeeed87 4194fc15
+  2766e49e 832529e4 e85fc9ec f7f2f91e 7cdbc8bb - 0150c13f 363f8ae0 d60153d1 - d724afca f3b753b6 978dafc6 574bf326
+  8cc57680 - - - - - - - - ec7ec8c0 7de806c8 a6f34fb7 f97b8789 - bcb607d2 37ef40a0 - 071e95e5 bab3e33e b59e57cf 39fdb895
+  3224721c 282b87a5 b0fb8f74 d032018a a569795a d350011f a74730a6 71124171 ff8ebd71 23dd9f57 a6ed7d1c f57b3ab8 014d4ef1
+  607c363c 31d3ce66 ab757526 - 0e45f4ab 563d2e5b 263ca72f acb14a51 5ec775d7 e8764edc 01061607 33d4bf61 62051898 2b06c65a
+  a5c4f27e d2ed2f42 fe6dc8f0 690fa25b 95337123 b8c11030 2b2f713a 604d3b55 0fc46f52 93810fec bd51c6f8 8f0df7c4 - 2685f24f
+  1713af1c 7a9aab0f - - 8dd9d46f - 69b5891e 52f3def0 27745b14 fe738bb4 9f762032 96878509 - - 80debc33 e183221a a48345ad
+  4c3fbe8c 2d6b94df 5409f5de caf58e13 4187725b 451dcac0 c0ac5ab1 a76342ca 5010f3b5 967a9046 0e653d79 c91bf38e b49e8fe0
+  e0b6b704 75666f16 94071dde - - 4d39a0d7 430cd39c c85b37b0 1a839deb 032c35a7 c3c75472 - 3892e00c 628d2859 339c37c4
+  2e07dfaf 8336c2f6 4cfa81b9 e7dc377e 3789001a e232fedd - - - - - - 9e3ab2fe 1fb5d549 8f62b2f7 fb8e8b85 9fb550ba
+  49065ece - - - c45c6771 90730259 261a7f23 bd35c2cf 87d0aa7e a086040a 102d717b 0579f5c2 235: 7de003f8 9393ea93 0f156475
+  3f1bac51 b3caa7bd b896ba40 a865e589 91a568b2 - - 2dc29e17 b1d895cb 51504e7f 70944d8a 4186e7ea 94f35e3f - - d99ab342
+  7911dc31 abe7ca22 965bb736 d3eec317 aeb78599 43d7b7a4 2c18cff5 0c21152e 5b49c849 f65b68c6 d29f2ee2 - - 53f29422
+  e9d7761e - 83962c85 62d62bdc 3838eef9 38560ec0 eddaabb3 5fe69e23 9985d180 77cf9ef0 73612a56 0780f72f 59e33560 dc3e5a00
+  e8b84619 - 36009539 2f73d2bd - 456583ca e4898488 - ace95fb2 2e6d37e8 9c481c88 dda1f51c 07e36c49 cfbe7ca2 3bc592f6 -
+  4c738c1e 308: e5380169 6daf7091 - 20a07de4 - eb015f5d d440ca16 6751fc62 cd87ff09 - 4f9c4672 - e88ca5b2 331: 058aae88
+  345: 4df54044 - 28fe0bbd - - e1988b0f 366: febaec3d d62c1cb6 faff9830 43ed9bf3 - - 1983cace - - da677384 690b0b37
+  8974033d - - - 02fa28c0 e91d8ab8 6d2b89d5 32bd884c 009420a8 a01f445e 777c05af - - - 188126c6 9b6a5197 35c5773d
+  a610ebdb - - - - - - - - efffb424 73b039c3 24833106 d99f7820 acb641a9 700fcb77 3f4dd685 a4a8f4d0 ec8a0521 10f30934
+  c8b0bab5 c99b8502 b6bf16d9 d4094f45 452a4eed 97c17249 - 37507fd5 61fd3813 aeeeb7cd 4655c644 e40838f9 26445dce 88be211f
+  22f57ba1 - 368170b0 3f0ce32e 4772c71b 9d91b2ba ed3f9d1a dfcf5549 4fd4cd86 2ad78cc4 1ddd2ebb 9d523753 61309702 18e483f7
+  5e5d122b 09c79162 adcdc09c 58a3448c c64e1617 9a527996 f6196d27 - 0697e35c 3981904e a04a08ae 9158990c 3aef85ad 046fa7ac
+  113aa4e3 d8a5a0eb fb5153d0 afb1308d e0c69e1a - 4bf291a0 dec7882b - 8072b7af 62a13333 - 470441be 375fb685 08be485c
+  61cf335e d0d14187 - 6c127304 32c4105e 5487f242 d3dc431d 68c42b8b d3a8548d 38f57f1d 52a7ad59 f7eba285 8c553e1b 81dc988e
+  6bacdc22 543149f0 77d0f265 2b7351cb da4a1ea2 277c3e70 7ced2ea7 6269b08f 51dd84b4 e6e43caf 5f558988 e301ea6e eb39d40c
+  32201403 1db7fd6f cae514cc f6098036 8691e181 b802a434 9c073f67 2b39d718 c25d793c 85952ac5 42fb7ab6 d05fed60 954d94f6
+  fdcfc800 2dad8532 41fc5549 - 40eff2ac f0b58c82 0f2f2d52 eb09d6a7 726228bb 70eb8ffe 415c17a3 1de912f1 337d780f 0ee0bb32
+  c19a0368 86937b6c 0c863e03 ea388055 da05e794 55f2e158 3ec34a73 8a39b296 182fc9e0 09eec836 5e27f362 - 8a314fb7 -
+  ac40b063 c9f4031b b53d66bf - 4f0adc61 f2ce1ce8 - 061b622d 65e30d1d - dd261407 7f346ed4 da93ab59 915d44fc 07a5620e -
+  f643af58 df87b74d - 28ba2b39 d203f2c2 - 605fa5c6 9dc601b0 09a7bbf2 eb64978b ebb98e9e d241237a c8a79073 0c2714a3 -
+  e9b51cf5 c5f86f9a - d3379a0d 5d71655b - 6578fb62 66ea3b81 - fdf9d0f7 97bf5d06 - 8b679a24 1bb26fdd - 67d18502 be07db4e
+  - 04c9e0f6 60168d40 - a25e6475 d018d4d6 - 04303d47 ad4a0bd4 - - 16cd811a - 14d529e3 - - d3cffbf8 cfe0180f 9edaa9b1
+  610ca759 2042d254 703ddf5c 5765481e 044fdab4 c1462ee0 58404970 ba054858 bccea97a 3af25c02 bb997b44 edfa3812 fc290306
+  4d64cc1f ceb29801 fbacdd1d e0a653f2 d3eb9a59 09b757dc f80f75e1 889577dd d5aaea77 db227f36 19037582 fc8f107d 9827fd00
+  ed9e896f 0ea573a9 411b3d24 5978bd2d e63755f9 90353780 9267b9f2 63965fbe e2c15ee8 6df2b5dd dae50a85 9c669449 7266658b
+  750d4fc0 b46d583c 3fcfee93 b556a20a 7e34ea36 1ee07b48 9f980106 cbda3eda 3d7abd82 aefe0fd3 ce87d38b 8ceaa97f 0b0e4c4e
+  c5ca5c03 4c67bcc4 7dae1a19 2a53a66f - 039229ac 5fdd5367 61a5ffee c6b766d6 02c754fa 1a5dd207 bce85276 2e9ae08f f096a734
+  - 4bf4a417 c4444e95 865d86f4 b7466f72 7f349bf4 1ab970dd 63264594 e92cd797 d9683eab 78dcd5bd 09b4797c - e1d849cf
+  d4cbc954 e75cedbf a2883c43 e51da5b6 3e52b11e 911281d0 e9b80232 c7a86b5a 5cf74124 - d4d77fa9 745: 309f34a6 a5135406
+  29b1e06c - 0b8ad008 20cf5431 - a895b4c2 5463f2ab 5858d564 78f20784 39cc14d6 5a138d21 7b3f80e7 0bd3e921 eaa4e42b
+  0fc1a57b 6b95e937 e41ca9ea 9c6b49b3 483a051c ec164fb5 80104c70 52535a9a 79e8c95c 8316ce4b 78af045d 41302fe3 86769644
+  ebb41171 1dc299e6 8ac7cc5e b3e9224b 00d059dc - 8b4dafbf - - - - 6a08b867 c29da3bf 9dd36bfd dd1da8e5 d533403b fb15e089
+  22591b67 86ebee82 7d58ec50 2d295f63 b1f8ea14 95614310 e40d3e81 2f762c9d 4a9fc752 2786b266 dbb95d53 babf10d6 1cf65da9
+  c1205150 d6e94344 054d6328 - - 85cf024c 5d9bb38a - - 63863107 9512595d - - d53d5167 456c379e - dee54006 - bd51be72
+  758b90a6 - - - 47351191 ca37829c 8d6fc551 1d123ac0 a826b95a 66ad4ff0 - - - - - - - 1f7eee87 cea986e8 f01e8a71 a3106064
+  8287f0dc 200220e1 264e81ad daa05d17 - 643af065 - d918ebfe - - 232792a0 6889c8f9 ef4e11f4 - bd0c53d6 - 7c251a62
+  d538dd84 - 5232f6bc e03420cb 8d43d29c ecedbb9a a97af993 f0f6bb53 e5cee82c 875362d7 ef6f5b30 bf7da07a e9be3978 515dc01a
+  dcb9b8e9 5a1cf70b c72849e3 691f5c2a 29dfcb09 5f31d002 c8e201ee fdf511c4 3feb6e6a dc59dad2 9a9c9f1b eb0d7cae 961a16f5
+  bc47d857 e94f7628 56d66cf5 2d1b8973 9551dd23 2fc3dba8 e3058daa fd799ed5 a5bec138 b7efa2ef 7c009312 814dc199 142b56b1
+  bfbe5d85 6d8ec13f 6ec79aa5 db1b83ba 54e5bcc2 c2014fcd 76fafa36 11dc5cc5 215de83a - 320c0e11 4b187fc8 - - - - - - -
+  ddc7aa5a a93619ff 5a2c2b7c 8c8a6e2d a2bfb186 bee38790 dc13442a 3ef26112 35de5f9c 0d3fb937 c1a3d49e 6695ecce 4c3654cd -
+  e6cca56f eac7fa6b a99d16cf 405bc4a2 51a717fe - eec14f5c eb410ef5 2211db45 26feff96 77211511 55000a4b - - - - - - -
+  1a3220e9 a0602246 5dc9f2ac 9dd2210c e49bf5a3 55cc5db7 153ab5a6 210cc098 ec1f62fa 47d726d6 918556b7 9923eb54 73de4ae1
+  2a7bd29b afd6765d b274a7f5 cd70c1ee 09281924 2656e335 b2cd29ce b07cdad1 9427ccd4 90e38165 588cd8fe 0e3c08de e4982c4a
+  7d8c525b bd33ecc2 27357aa8 04dbb29f 1de8a135 3bc8de04 3a637529 852889cb 5552ebe7 0e6a5015 89b29103 7a702fe5 1e5df5dc
+  74475127 a5bf9654 f51daee2 846e8355 d24b8491 983fcfd7 a19a78de c7323189 16bc311f 6651662b aa45c3bd - c944e7a3 81cd85f6
+  71ead51f bc0888ba - 418a7000 a3b9ad2e f6b0319f 09cafc45 0ee7895f 79333213 1cc4a56d 456177e5 a853b7c8 6cec0d7d 5bcec33c
+  320e9356 - - - f02b2a1c 22a0d284 - d590d9a7 - - 9c101955 e33ce003 c84ff470 475b2429 e4c2e88c 6908a9ac 823defc7
+  1cfb08fb e6c33334 e659e108 272d0ccc 2db6464d ea6d1728 - - - 2a6c52e5 34848fc2 20b2b9fb 5b2fa856 34f44abe a8d90d19
+  843ddafd 48e97e24 4a821938 835862dc 1847b183 da80a09d a0954f42 c10ce461 3e5575e6 1ad77e2a - - - ba18d656 e86a0bd2
+  8da687df eaa760c4 e36e2870 2a8e767e 39f13e06 d4e16bc3 e2b37b03 ddb46fd0 775d77ee ee31a408 2e2a3ae5 6b6e2974 5b3ac897
+  1db3d4e3 205b3279 7b1ebdca 49f2c32b c9e6d591 4ff10763 affcb224 68a05847 32e19a8c 3b8164d6 79b344e1 1101: c3872dea
+  1113: a7f71f79 b0757ce5 5f86d18e fecb9fdf 197ed796 83a4a94e 411e8e12 a58d692f 207cf32f 8ab7aad0 2b68ba4b c224a816
+  14c54718 e778d537 b46659f8 e3e7c968 70f74dda 69bc4493 974edef0 f11ff153 58e37192 f4438dba 43301d60 830bb3e6 02aae06c -
+  - - 4ddb82fc 98cc9942 a8f7a9c6 - cda8df2e f2617f30 f46ad59b 9cc661a9 83730c10 2d61e239 6f15a9c0 - - 92677a41 -
+  66a2dd06 9d97b762 77051fbf b37f37df 3aa5a206 - - - 24a37e45 a981cdae bedcd05c f955108c e2c81f4e 850ddcac 6fdb2bf2
+  61249355 34f70950 a32ff43d bec59106 91f5ce4b 47207501 - 7ca9db4c cfbe5a07 454a86a9 64e63246 7bbd53cc 0e709e7c be884352
+  5e8606f3 689d3140 cc4025e1 dddd83bd ec5d7d71 30d0cecc 7f671a5c d3fcf04c b879224a 9f5b6343 3d0d1325 b4d6d954 f60aa6f0
+  533ec19c 79f14907 6cb65077 793ff93d de6111b0 59055175 b003b66a 179b6f37 461d3547 6c5bc8e5 dc799712 b8cd5d83 bb056b41
+  9d0277c2 7e6a25e1 dee1ae47 df8e4dc8 ca7111c1 8cac7d46 b7f089d5 53d176f0 5a399b9e 2ab19d16 9d16e287 8a478559 3abc2263
+  19fa566e 37f977b3 24efe091 4a74952c c47d52a4 f8171bfb d47111d4 5433c849 4455447c 853998c0 9e0ba56f 08793064 fbde5cfa
+  c11f9b84 ced4b879 7ee2f569 46e26022 839a908c ae8bd7c8 b0036c4b 16c8cd48 fe6b4df2 f0a133ef cd13de57 4d1bb3b5 4693b122
+  3114dc48 0e309f9c 9696181a d8fdc4f5 a35c1813 69bc2602 9330786a f036591f 99d67e46 fcbf5d50 ffb0970f e66eb009 00bc245f
+  cd534daa 7b2774ec e054f019 7082b8bd e6bc12bd fc1d65b5 7ff8b3c1 c64c316e 281154e2 daae63b0 186bebc8 d606a8a3 7e7a2bdf
+  882525e6 79fe3d1f 4e3fe0cb fd606777 68c24eb5 51972240 b311bf34 f39f60fb 89b37b64 146f1cae f5062a52 afc50b31 472003b6
+  a11eb70d 1ef056a3 f6ec8ddf cbba349e 175a763c 6165d546 2b55be12 bbff2834 6f2a2353 079c886d 044ed16b b9fcfc1f bb2df3cc
+  e46a3d46 8a29c4ee 179caa43 8d9f476a b5b2319e 54a90f03 94e17397 aab08554 b6866e0d 5b1ebd38 6b05a036 d28fa440 5bda29b0
+  db110f80 0a158dc9 5c49d21a 1b096e3e 33df821d 143ebb8f 63371421 6434b0c4 3eb8bcdd 427186c5 a725430a ccc654a2 c2d9e4b2
+  4e5c4c78 ae7d1ebf 70b0b458 41cbbb66 c1875037 8b96998b 0bbd0334 ba090126 b12b3a97 6ba922e0 456a0261 9e1c8d19 1334f765
+  e2967d15 b4b5e929 b9e93f56 4a247de8 fb1c5587 83c5a5cc 9872a5fa 0b79b7d4 25cf7b13 5e437b2c 39d0c5f1 49007fc2 3b2b9acd
+  32fd807f 5bc76ba2 f09cc6da ca2b40f7 cd1f474c 9707e8b9 5c9d16b1 2bf9b41a fcf4cd26 1b661c19 b03c371f 77b62896 c04847ab
+  6604649d 5b38e373 877f03b0 154402eb 3b623573 15fb4d5b 5042fadd 04cfd795 47cf5291 7c754d91 2b28ef62 c5ad1c9b 2e76714f
+  00d4d64b 757a4593 ba935f60 b88087ee dc31238b bf5c8985 d4cd48fd 4967070a 8432754b - df49b59e c2835e04 4b8cd5b8 d976c115
+  4eec286e 3de7f4af bf4b1da3 f5f78e75 92ac1317 fb737b92 dfb818b2 3311a1e5 7ef3703e 98811f3b c31fa6ae c60cff4e ab6c9eb4
+  30a4348a 2598ec78 4438c07f b8f55bd3 2b7407a6 563c8f60 63f7c4b0 7973e8e8 b4006e67 cfa59b21 54894af6 b311d122 3f1f2fd6 -
+  c664e5db 663be3fa 29353465 7d9502fd 8e5fb9d2 22145855 1437: d858f306 46915b48 a4ca7a44 04e3757b faa98656 11761a48
+  d48d9634 0886d027 3451eb4c 66186829 602408a6 42935d7f ae472399 f0071fee 8f90212c 42edbd04 bee8f501 396053d3 cda889d3
+  44769fe5 7b0e718a cc4bde7f 1c7b741a cb9d19cf 95ca287f 39fd6746 f68476f6 66f2c970 213715fd 5775ef22 f1a88ab0 e8844c0f
+  38799808 - bf7e03eb 771e1f16 4136668c 6472c098 67a310e4 2b4404dc 1d7b8025 a917b4cf c8a47409 ec84734e 9f9a0454 8f25c725
+  db2d8f86 a05ba940 fbdc62d9 b77615bc 23650346 - 9d94fcbc 01c3e3e6 4dbeeb77 8e8febec aa430f9b 807de735 9ee71ea9 2e55cdfa
+  72906a70 - - - - e00e42fa 617ff427 - 2e6810db cbf96786 6eb2f5ca 4fa258a9 6c72a1fa af529fc5 8fdaa494 5f6b31f5 1b42d9f0
+  - - - - cb3bc39f c0b704f9 e2f38b53 f16e0ddd e900ab93 2f8ce254 dd29a363 3d36e17f e0b992bd d7352df2 46d75630 1539:
+  5e2eb29c ae805db4 c2e358d9 de1ec565 640d341e 30dedb6a da37d8c0 c44c1d09 b88afe63 aa966563 5d5b0653 556f3bf7 77dfc47f
+  bd2c454e fc42c80d 63f94d2d 50087d7c eb123845 2ec8f977 fc739e14 b392e77b 218e82ba 9991f08a fd56b85a 934502f2 5d544b87
+  8ef997a8
+fields dbevents label effects
+rows dbevents 1: e22cccbb 4e180758 22d34db4 53bdd133 d5885830 d5563906 8200ed5f 1d5c9a5a 4c9f823c 2936b0ba d1106d14 - -
+  - - 3f2fd2c8 - - 99005dcd 39d5291e 12a786de 023345c9 6ada0875 - - - - c5e0fb09 - - - - - - c67dbed1 - e1338627
+  52442cca 57: d8cb4d5d 9baf1d04 b27c615a a2a98e3d aa92f469 75ec0e6c 82d82351 bb163c16 13b33c00 597cac35 2dd9c8b9
+  6adb1701 5c76763b 9058486e - - - - - b54083d3 87: 5a7643b6 102: 47be2659 21c7074f - - - - - - - 0e6472fc - - 43acc9d7
+  - 564f562d - - - - - - - - 737c3665 - - - - - cb4ee01c 144: 059f0f01 - - 5d2396e8 - - - - - c678f33d 962b4206 - - - -
+  - 0277b118 - - - 3ecbaed9 - - - f82d6892 - - - - - - - 72f7e30b - 073073f3 6ad79c52 - - - - - c3669b1a 199: 7519c37a
+  aa3a6b02 - - - bf7642ea 217: 0c4e9ba9 - ea1909b4 - - - - - - 39498e17 bd54911d - dd81a758 240: 7791e75d c3a3aff7 - -
+  9a6cee07 5287a1b6 266: 0c484ba3 ca5eed08 a4ab0271 - d0285c5c - f4465425 286: 337a394f 436f9d05 - - - 45d33f6c dbeb3a3e
+  - 2c648662 - 994a539c b7af758d dc14a158 - - afd428f2 - 12d00603 - 391746ec - d36cc31c - cf8ddaf5 - 421a69ba - 8e7caa9b
+  - 4af3a45b - d17c5d57 - 923b5326 - 3c4936c0 - 39df707f - 77a08551 - 15add08a - a59ac2c6 - 389e1a4e - ddfebf95 -
+  4db6c783 - 3142a015 - 7541525d - 4db81423 - 1de9d571 - 9a83dc9c - af591aa4 - 921690f2 - 006a9bee - 5ce0f3be - 0fb51bf4
+  - 3f02ea40 - 04840e1f - 2956c21d - f32f33e5 - de1830ac - c1dcbd15 - a72b3bad - a091de08 - 8d265e0d - - - - - a0d5b07c
+  - 8cfdddc7 - afec6dae - 85d5f0e2 - f9333222 - ab31a113 - e9e26da3 - 104625d4 - 77756b16 - d364e6ab - 0a8b3aa2 -
+  19efd6ae - e03b07eb - 8ad6d043 - 26510a22 - 18de0c3d - 37a58687 - 53bdaa49 - 3e23fc95 - 4e6e9c8d - 0e6beb8e - 2a7e916d
+  - 0769506a - - - 029dc41d - e9d9a98b - 10bfe66a deb04062 447: c62905ca - 5eb2d625 - 886e7d0f - fa1bcca7 - a4eeb2d7 -
+  5bfd80a4 - c11f1b29 - d4ef6cbf 480: 338ebd42 d0e765f4 b496cab1 67e125ad 8c0d9e4e 888904c0 5e589871 f3fa53db 87f58f99 -
+  - 1b04c4ab bba1cf82 49e0bfe6 a6b1b5d3 89987edc - a23d1891 - 5f053b0d f97bbbf3 640a8866 95fa8074 a3b05620 6605ab3d
+  f4ae148a - - 3135aef0 8332df2c - 0ade362f - f832f2c7 226e2d4c 51a9c54d 99dd6670 974b1e98 a6b5cd9e 5974095a e8966c63
+  26f09613 d7fd9a45 16689faa f30b2a71 ed0af3fe c7e4edf7 a42b6b25 2b4c2817 10f27c1d 13606ec6 3353a4fb f23a0e3e 43e0d249
+  65518aa1 e3ec1ee1 fedc628d f9ca24fd 4c9fdbfb 6684077a be21300f 0c456d70 24374d1f 171970cc 070656a8 c0bfd38d - 7942e9fe
+  09935c9c 47975492 74ca4b0f 661166a8 e1ab91c6 9066c039 43d63ce6 89d5ba2e 27e35405 53e7526f 63b3e006 725e9dc8 5baee492 -
+  98884501 feeb6374 - 7948a846 66658420 - 0bc0b682 33559585 358968c5 e07d50c7 22931bbd - d151b625 0ecfac51 8eb0f2f0
+  c7c3fc07 f7b6673e 468ea204 386947fa - fb77736b 23c511da - e7136286 7fdfbc83 b60cbea4 - dec91c34 27de465e 141e04c2
+  6ef79306 a17e3797 f1e1ddff 5cd1cfc2 cbb89934 eb72811b 0a0340e8 d7286c6c 3bad039f 61d4fd80 226eb4da 9508bf2f 0e2666fb
+  20a27dee 40b99174 7b7bab1b 1822e34d b4b7b464 1268f8ed 15851ba2 c0563918 122334ed 480bb685 43b519c7 d81c544d 89303008
+  0edfdd80 a537a9cd 34163a08 4d81a138 eaf82f8c b33f08a4 601e30ff 053332cd 34fcf776 38191233 a29413d2 6aa40dc5 11eec83b
+  6134c650 793c156c 23c176fa c9561468 968be7bf aabffa53 f00d1f06 73ce5317 880b26bd abe628bf 7988dcd3 4d9e666d dda7f3bd -
+  42d2eea0 659c4195 f4507c16 4dc10a57 a4cf69a6 53b2ca8d e7da55cc c8170f97 a548f5d1 c261b49e - - 5eddae68 ff9663ee
+  62e959ec f71a34a7 e1e1c9ce e3f6bcb2 2e97d99b
+fields dbfamily label mDamage
+rows dbfamily 0: 44aecb66 509bcede 59d0fcf2 a1bb44dc 114e354a ff714534 d40be201 be0fc1ff e9c1f37c cb668b0e e33142bc
+  dd54e45f a97b4270 e2f3e60b 0e6e2561 23c622eb 2359cc15 b246409c 103c6a14 989220ae 70cbe249 322e3c87 12111585 6780e57b
+  8af0c5ed a8784cc4 ab35094c c6c5376f 1e564d3a 7160e243 f93e5669 4dd35898 068b14b7 9da0c66a 56c38e2d 4115d3e3 c500ea03
+  122894f3 ae8b4371 b6aaacb3 e264ab22 eb8a92c5 4d9f2f24 b909e685 d51945b1 aa763929 726c77cc 2fdfa474 7f2fdece a52336b8
+  2c325600 37e411f8 26c2937d e398057e 3b7eb7ae 859a042b 1f16df40 99944102 bfdd7f8b bab6e6c6
+fields dbgamevariant label mIndex mFactor0 mSet0 mFactor1 mSet1 mFactor2 mSet2 mFactor3 mSet3 mFactor4 mSet4 mFactor5
+  mSet5 mFactor6 mSet6 mFactor7 mSet7 mFactor8 mSet8 mFactor9 mSet9 mDepositFactor mEpochCostFactor mWorkTimeFactor
+  mMoraleBonus mNameID mFirstEpochCostFactor mSecondEpochCostFactor mCostSetFactor mCostSet mEarthquakeDamageFactor
+  mSelectable
+rows dbgamevariant 0: be80735e 363a89e4 49d19313
+fields dbgfxeffects label mID mKind mTagPointKind mMediaIndex mStartSize mHeight mAlpha mTime1 mTime2 mDuration
+  mIntParam1 mIntParam2 mIntParam3 mLinkedEffectIndex1 mLinkedEffectIndex2 mLinkedEffectIndex3 mNameStringId mParam1
+  mParam2 mParam3 mParam4 mParam5 mParam6 mParam7 mParam8 mParam9 mParam10 mParam11 mEmitPositionSpread mFlag1 mFlag2
+  mIsScenarioListed mIsEmitFlat mEndsWithUnitOrDuration mDetailLevel
+rows dbgfxeffects 0: 2fe821d3 536cd86d 657ec779 0df4f848 b81c9a6e 968fc0ac 3544de5a 640caa4b 9429c865 dc410a38 ffed707f
+  da6eaad5 15996a27 da1e3bb9 - 3f340402 2ee83d32 bfb0c4b9 2ac23f6f 27ab1ccf 963b8440 a1a5a5fc 3b233f8d 9676e70a e33f1181
+  7bcc71dd 6ece5a0d 0667e206 b1e54247 259f5b64 764c6e09 8d16d756 5f4d6462 265ea369 14710f85 f6eb4722 e573fd26 03966b2e
+  4266351f b4dc1130 650176fe 97037e56 1319ce38 d26dd1b5 9d84933c 1b6488b9 8f49959b 82f9a276 26256b00 a81d2920 119d0411
+  6052a0a3 0b77a86b 31db8f17 d2d7c0e8 06140caa f5cd9008 20530bf0 4c6b6cca 61df10d0 ed02b93a f3f2cb50 efd399f5 89417fde
+  abadfd4f 479f65db c0a7075a 0445532d 5e1346b1 c91c58dc c4f52055 15ca1968 11f79aa2 de4e3515 6c872828 a92d03a8 a3a6421a
+  0ae17650 6d8907d1 14c9c9c7 87d5aa6c 1068b74d f679a5ab ddd9c541 d3a82afa 600f3339 0835e24e 6f9977f0 4233112b 07ad244f
+  757a35ab d5427887 52bde9df 20dc7908 7ecc0835 f7aec746 e6c27193 fac545e1 a0625b02 51678961 5a152e9e af643b81 9b10d138
+  c2804319 604cec18 c8e85681 - aba62b46 79b8adce 99b83817 7a4ec3df c1e085db f29fd240 d39a0534 c46aa299 023d8d6f 7d2b8e25
+  c7c4a651 92cd7048 c3123fe2 a29d475b 212a5691 4c83b35f 5c4cea6b f0a15b38 f98681ce 342116e2 76481c55 6a1ca392 4dc616ec
+  3ef3c553 96dd135b d97fcd4d 7787a661 1d161c70 b7b6e192 5dc15550 cb3ebcab 8a0d7eff d1a05d3e 9a4d2e5f e0f46d88 ecf56131
+  7db77cd4 a7e29567 e0d7e548 f29b25a3 6441ceba 2a414e80 e4798bca 94c68200 bd354e4d d6e3d078 da2a5c04 9544f4ab ed7df9c3
+  254c3560 f5d12710 7af5019d b6f4b367 c13f7381 e5563c4b 271e27d4 61c1540d 8cd181d4 688499a5 c4c1028f 560bc1d9 3cae29d0
+  d3dd0783 6abd6a74 6b94813a f2b92569 48c0846b 65e0adda a956388d 05865ba8 13699a4a f4e09c65 d129bfac df23cb98 2e49ca26
+  a2887028 d3708e20 7111be99 cf86de2e fedf0793 e9c2c802 239837d2 e91b887f f0309640 6ac8be63 2549c815 6431e9cc a235f154
+  1a9b600f c5b62613 15a9b917 a523e2aa a6ea2c9a ad219476 a958fb0f 057b8415 aea3e64d 65f0751e 9a1f0c69 b1e91f6a d4272cca
+  d5cb0804 9d3d82ec 600b2134 c71478a4 65fda219 fb29262d 5ac697ff 29b47225 f7b15ab6 7d3c60b1 75bac652 2c2455de d860c180
+  48317bbf d0ca6f9f 920177ca 4bc7d596 ceafa77b 68954217 05f8fb65 9e5c04c2 83d3ea5f 0898bcbb 459cf9e9 8cca5e3b 32b9b1cc
+  5f97e754 f0bd5c08 51f1b0f7 d6e77a65 0843e3a7 b70f6df9 94e4a2c3 a572f033 99df4752 dcfbe52c fa5137e4 66f0b685 68062fa4
+  5d335ed4 19618e40 bee7a3fc 80250f1e 0ccc342e ffe7aa36 aafbe65c c97018ad 69271e63 e80abe4d 0fb63826 0cad4cfb 407de32b
+  c8d4336b 8c5afdaa f739febc - - 31d21a30 de2c35d3 58110fd2 20580838 b1a2f55a c6629bdf d7f7105a 6b3388ca 7bdf6cb0
+  fec97bcc 21fbe2c1 11e4c27b cca729bd 9334954f 435d1010 d1b4ee76 53929116 af4b1d97 7890d3a3 602188d9 78d182f6 c6c61a6a
+  30842a50 a4925b94 ddb12f0f d449d3b3 0e7a5cf6
+fields dbgraphics rowName mFileName mTextureName mTextureNames mModelNames mShadowModelName mShadowTextureName label
+  mMediaIndex mIsDrawn mSharesFrames0 mFirstFrame0 mLastFrame0 mFrameTime0 mLoops0 mSound1Frame0 mSound2Frame0
+  mSound1Index0 mSound2Index0 mIsSpeedScaled0 mSharesFrames13 mFirstFrame13 mLastFrame13 mFrameTime13 mLoops13
+  mHoldTime13 mSound1Frame13 mSound2Frame13 mSound1Index13 mSound2Index13 mIsSpeedScaled13 mSharesFrames7 mFirstFrame7
+  mLastFrame7 mFrameTime7 mLoops7 mHoldTime7 mSound1Frame7 mSound2Frame7 mSound1Index7 mSound2Index7 mIsSpeedScaled7
+  mSharesFrames8 mFirstFrame8 mLastFrame8 mFrameTime8 mLoops8 mHoldTime8 mSound1Frame8 mSound2Frame8 mSound1Index8
+  mSound2Index8 mIsSpeedScaled8 mSharesFrames4 mFirstFrame4 mLastFrame4 mFrameTime4 mLoops4 mHoldTime4 mIsSpeedScaled4
+  mSharesFrames5 mFirstFrame5 mLastFrame5 mFrameTime5 mLoops5 mHoldTime5 mIsSpeedScaled5 mSharesFrames12 mFirstFrame12
+  mLastFrame12 mFrameTime12 mLoops12 mHoldTime12 mSound1Frame12 mSound2Frame12 mSound1Index12 mSound2Index12
+  mIsSpeedScaled12 mSharesFrames11 mFirstFrame11 mLastFrame11 mFrameTime11 mLoops11 mHoldTime11 mSound1Frame11
+  mSound2Frame11 mSound1Index11 mSound2Index11 mIsSpeedScaled11 mSharesFrames9 mFirstFrame9 mLastFrame9 mFrameTime9
+  mLoops9 mHoldTime9 mSound1Frame9 mSound2Frame9 mSound1Index9 mSound2Index9 mIsSpeedScaled9 mSharesFrames10
+  mFirstFrame10 mLastFrame10 mFrameTime10 mLoops10 mHoldTime10 mSound1Frame10 mSound2Frame10 mSound1Index10
+  mSound2Index10 mIsSpeedScaled10 mSharesFrames6 mFirstFrame6 mLastFrame6 mFrameTime6 mLoops6 mHoldTime6 mSound1Frame6
+  mSound2Frame6 mSound1Index6 mSound2Index6 mIsSpeedScaled6 mSharesFrames3 mFirstFrame3 mLastFrame3 mFrameTime3 mLoops3
+  mHoldTime3 mSound1Frame3 mSound2Frame3 mSound1Index3 mSound2Index3 mIsSpeedScaled3 mSharesFrames1 mFirstFrame1
+  mLastFrame1 mFrameTime1 mLoops1 mHoldTime1 mSound1Frame1 mSound2Frame1 mSound1Index1 mSound2Index1 mIsSpeedScaled1
+  mSharesFrames2 mFirstFrame2 mLastFrame2 mFrameTime2 mLoops2 mHoldTime2 mSound1Frame2 mSound2Frame2 mSound1Index2
+  mSound2Index2 mIsSpeedScaled2 mAlphaReference mKind mHasAlpha mOpacity mMipMapBias mNumMipLevelsToDrop
+  mMaxMipLevelsToDrop mCreateMipMaps
+rows dbgraphics 1: 313c7655 0f0bf84d f5abab99 42afd4f2 6dc3b18e 44f0ff5d a5d9c675 aebf4d0e ec7045f9 699bdada 6c94163a
+  54db0c5b 5964bec6 a0d97bc7 0ddecf2e 58e6dc42 6ca65b06 bf0f9453 8e90fd9b e398057e ea442198 e09930c4 fe7af135 de0986d8
+  3b523163 e7f0322c 09c45491 8a603154 b1a16588 f48c8da0 5f5f5378 5b2caec5 cbb3b002 0ecde4c8 97565792 43885c5a fd5ff537
+  403ce3b3 656c3b5b b95dcbfa e5be3cf8 c8f36b9f 074ab512 b264abdf aa6af85e 54189fc8 2b515cc9 be0b3726 b24e12dc 6eb96ced
+  c072f879 df10db6e c5cfcf7f 7320340e e2fa2fe8 3fc2f847 26c2937d c055cbcc e7420f3a e5f3de4e 8c2f5499 d58968da 001e3487
+  3014904c 9c81048e 8f07b468 3e1a0144 522db9b8 440580c3 b0e197a7 95aa4ed8 2efeed32 79c1ae56 - ae5c9a94 1e2d5ab2 488d35a0
+  e71d1944 44b03f6f f6d91674 fb89d97a 01af7a6d 0e7ac104 960572e2 56dc4e88 fca49b10 4f78c111 b9beefd4 d3178ac0 bc986b56 -
+  13c00cc3 2ffd4846 cb4390b7 - - ce02daa5 e73b6baf 99b8b311 9cbcc539 71710003 ccc05da2 3a254fa9 f6b9787e f410d439
+  323a30be 9ad6cbfd 7f2fdece afc91b5a 63ddf419 c11c8652 15a5b376 a2128084 f9d139d0 b85bee01 7d2a0696 6d961e9c 51064228
+  189a60cb 52ee3a3a 851abdaf 448ef7f9 ce7bf072 e945bb14 e1fd6c59 ef6bab8a 8d681d52 eba4211a e0235db6 d32d7382 7e319bc4
+  23bc5b99 965ed305 beea7aed 70c90bc9 56f9ad04 dcaae919 36a75343 f86357a6 6aaa0498 88d001be aa518596 0527a69f 9bb2a818
+  48740a8f f43ae874 7061ea1e 2602f5eb 1812f2d5 - 761e399b b7e1e324 2cda3a3f 9f231afc b8d7b856 53ac3d09 - - - b82ef3bf
+  fcd2f1b5 c1e8d656 d41ef6da 4f12021a 3a10c1ac b35c0f8e 1acd0c3d 698dde7e 7d49f512 b37ab92e 1b1b2eb7 bd2b3047 0a89f513
+  6bc24ef0 8ed33c37 08dc398f 1e5a1832 - - 6a64cb57 387b3686 21e1e8d8 4dc61997 abb4ef01 cef742e2 29a80578 72697dfb
+  afbd3cfe 30cb69bb 20689772 5ca4d731 f4795fe2 a52336b8 57699965 18c6a3ed - bfbb7016 0987060a b24c947e f658933b f2aee1ce
+  6abc09e0 1cf54da2 b6ff125d cf752192 27668677 17ad3df5 4b17bd51 6546ebf6 19048034 9b634f75 e1499e33 97606d5d 39117626
+  259a0ad6 97945ed0 fcfee17d ee7eae9b 00aaa487 3ab4772f 237e251c 0168c485 0aa9ea9c 4daf5992 2db44677 a5e03675 042db61a
+  de049820 07487b4d 0cb5cf8e 8af84ff1 90a1cd74 00822dcf 3001484b 871be696 89cb52eb b5089d8b 0aeb7af6 fde4eb22 7585574e
+  56e3735b ce8b67bb 6cfa7900 5218a479 3aabc566 706670a1 b1f719e0 5b066a3a 2829575e fb014970 94b22dcf a64d2347 9d1c338d
+  acd74e51 375133b3 b1f8fb67 b3e5a402 f1a982a3 5f8c466c d462c8d2 f93e5669 8ab7cb9e a360b555 0f10f3f0 53506161 2b9fc12f
+  9a79f6f4 d48495cf 8fcb367c 8c781d3d 0bfde292 2f1fab34 cbfdf959 c8d820ab 98171a65 02528bb3 52551220 9f16af35 80fb87ca
+  52268a10 779e8c44 a2f779f7 a48da2d8 f5d3d37c 32fcf22c 0c249508 54617001 32fbf62a ff65df4a 9504fdd0 d65775ec 4442d0b7
+  306d0581 9f0da44d 91dd62c9 3a9f65ee 4c735e90 aeb3f59a f49bed48 eb2b53da e953c108 341e2cec 21c63085 621fa959 f56c0900
+  79986882 1d788540 873ea73b 28cba624 0157fa31 d7ed5cb7 4a0d47d3 a47a8015 4d6055aa cb97a6ca c7da04cf caf77bf5 8a9331e8
+  abffb4ef ea615b0f 0ce399f4 57711b92 591367f0 712ee55b 09e2a875 5b14ef5c d3b45198 b4311478 0534cb9e d2909c75 564c31e7
+  4ec47348 1ee795bc 26ddf20f 5a26311a e896f8b9 5af0a79a 9589fc2d 9b2261b2 58d07254 - - f0a0dc5e ac5b1edb ec5b5aca
+  3dc71860 922d773c 5fff89e8 b5c65864 4373a851 6ae4d1e2 f090d1bb f6f29655 e2bd3f94 5d4d58c7 167b7c7c 9e2e4039 f9853ab6
+  1ecfb7db 09ff7e8a dc14a158 e1fbecd4 b884fcfb cfa1c95c 04144dd8 0a2b5fe1 d2e735a1 dca3c3ab bae279cc 498fef98 b5290cb4
+  7a3fe03c f18e718e 830e3fee 6988adda 6d04dd5c 856b4078 71c71520 da856209 2dee8753 97138f36 0209f66a 9ec46fc3 428cab87
+  a6f3e64d fcea2278 5f96543c 17c85992 baf91424 306b9758 e2460a79 3da473bf d0b9b27a 15268358 8686e0db 648fae71 67d9b83e
+  99712845 74b19cdb bfef918b 103c6a14 6d000cb6 f77a72f7 5809e3c0 257fecae 60eff811 86345691 fabb0881 723bb994 7d560c63
+  83ad6acc 00c658fc ed185e91 cf66c924 2eaec77f bdffaebb e5bd8733 5dd8acac e2637732 bce1ce64 9a2aefe3 fc623320 5844ba79
+  e5504185 44d22098 2335752f c37dda7c 7a8378d5 81cd4ae8 83818e1a b994779f 202ab348 6c949d34 aec25b2d f2a95037 c487ef2e
+  aed89650 28a62cd6 6fb3de50 67afe265 8a5be0f5 a06e84d7 6b7672b4 5a558e72 c2cd9a0b 2179c803 2a54a84d 9eb215a0 a33925cc
+  e3cd6ac4 5b3f92ab 9bb24155 b845ecf4 c444a92a 0a4bd65f 6c65a274 4ec07bda 8c18b6c4 ed51f945 f085d561 0664aa01 d0b8417a
+  275f4364 994a539c d416628d da84f825 4fc0462b 766fa6e9 - - - - - - 1c553bfa 90ada73d 2f399615 3888dcfa - - - 0eb431fc
+  250db404 31aa461e 1012d662 efbf0626 ef2ec82f 41d031a5 4266351f f39eeee2 72ad4623 fcfb9e60 90668175 4133d3ac ad26cc23
+  b7af758d cc7e1a44 2768e7ba 218d9a0f 67760192 a8d00062 e6e0277a 3efbe67d e3857854 70189e40 1a6b7ccc 56d573c9 99b4c9be
+  4a99e435 b0ba5947 e8e9da41 c8d607f6 8b4a5f68 ce03291d 42a53add 14f537f3 a93eecd1 8e76b241 24af0687 bb37993b ceed253d
+  15575469 4afa4ecb 15f48aa0 8e4e1d7e 23ddb11f 4d751aee 23e981b6 9a11c607 ee17ca83 9e6b1f60 da3ff586 f6a91235 46e1385a
+  26ce1a53 8a6087e3 36af5cde 5170c7de 6592af47 892cda15 f1ef6ece 570d0e67 3313a760 f1914460 e382e102 0f5e58a9 d3778c02
+  cb048fdc 077d7fdb eaa93c8a 6d4cd191 a526a118 6740dc68 bc7ce2df 96c59572 dc61fd9b 41623a58 8eeca30b 2903493c 88948e0e
+  7796f357 13bfd234 e3dcf0f2 a95ae936 71f5bc34 fb2187cc 83b00730 d2088045 5d1669e5 78737ada ac91f6e6 fe2777ab cc1f3401
+  9c944f07 d5620e24 e62e5662 7b6bca79 63aaabde d782849e 3f4fcd86 41fe4847 4cd02e05 70905645 3e286576 15180b0f b133c52e
+  4fd59bbc aa680172 7cb4fb37 f5b00434 318112a4 436dc79c b9ee61f9 d05c4207 d7448791 27e1d9e8 8cb1ecc1 1370ac90 2b917e7a
+  016bf4a1 38ddb2d2 53341786 c98dfa64 c2fc04e7 17fec9cf 1cc34d74 6ab66afc 858875e9 5b660a8c fc68f7e9 acff1e9a c7fb2e33
+  0e615e84 aecda8aa 70deb092 2c7ae00e d4272cca 83fd40a2 63079524 c8c5dafc f94f0682 099c8d07 a9d720a6 da173a75 7d0cb5a3
+  0dc0f57a b76d9f79 e699393f 882c90f6 bdc44818 4ecfa4f4 d8099b48 73607efd 12992b5a cef05b7e 4e41dd7b 48753076 57ee11e2
+  ffe4049d f69707a5 7e8cfd27 dd8675c6 d8cb4fa4 e212216e 4048dca5 b14d8637 5cfdc606 a469614e aabc2ced f572f946 914f1c11
+  ff64368a 6e91477b 652c2fe6 5c4e0c05 590a4619 bf447a05 96958a13 c53cf417 f6aeebb5 e2c1bc21 c691b953 d4750ef2 d40e77f2
+  dedaecf3 6cdead03 a95fa4da 7930c62e 0e363055 d1bb5fe9 9b4d408b cf2f60f1 fe663faf 4cbc8022 f855f231 4cb1ceac e136696b
+  9a5aab7f 80804c19 b25bd29e 975a2008 9c14f10c 0981e320 4351ce0c 597b9cd1 9f564433 50b40177 a71acb0a c5c33372 07ae071c
+  c1172cb0 970febc0 db92d139 f591988d 17c7332b 4875bf71 dfe5646e e15cdc4c 352646b5 5e8484f8 5324b027 ffb2da41 5f9f0ac0
+  6048ea6b 5813baa6 a0c18a7f 3f04f8c0 b69d8ccd 21795f9a 861c84f1 388c3370 a0c7f61f 07fc345e fc97a670 272c402f 4adfb639
+  3ff15aca ec4bce0b eea6cdd7 937553fd dc97a2ec 69e341e5 d56a0709 13e95c02 46315fd3 84ee0bf3 1999014c 8ab8bd19 bcfbde66
+  c71d0d9b 2fe89a37 324eda58 520dfaa1 0ba342cc 57ca8806 d487c756 6c144250 cfef53eb 8618b84a 8f5076e2 9c130648 bb97406c
+  4fbffe43 5bb18b6f bc05460d 7ce3f0f1 85ae9143 04cb374d 209df6d0 9ddf4cfb 7fd8ad03 b5b9a397 f15c9309 dff75ffb b3642859
+  e9ebbbae 134db2d4 ae1b4b7e 919a3bd5 c88ca699 59db23a2 5dedc14c 3ad3e3e0 3d40d1ed ce46fa17 575d23eb 010db25c d7d9458e
+  af98dc10 61ffdec1 bcc2f9f3 19f34b86 66f0b685 6392885a 49e34dc4 3411ac39 9580cae5 dccfe79a 15acbd5d 4c14995e a6bed595
+  c6a1f33b 1b9343f9 1217cf3e c41f02e0 55c50cae 17807318 1cbb0bec 9894ac35 ffd6218f 90edc59d c8b34ade 25e7a257 caa65744
+  a523e2aa 49bd6beb 4d5ff691 6431e9cc 8797ec28 dcb473ee 1441fd4d a958fb0f 403f4788 057b8415 349e6485 fc8d8be2 badc5ddb
+  bb865c07 e55116ad 2b096e04 ce68894c b7ed41a0 0b03199b 951c730f 091144af ad966db7 669108a6 4ed4ead8 65fda219 fb29262d
+  5ac697ff 2f88c993 218e3633 973b8ebc 333b3474 20bae36b 601847eb 12c6d8f2 304688ee 8bc456ff e89c10f8 b265502d ca9d14be
+  93601103 d4c5193b a9e966e8 603259ac c895b2ed aa763929 e0671748 645d956c e4b1c83b fa1eba50 a146aa33 0be06fa4 e8babb3d
+  6e9551d7 59acb929 7688e4a3 24b67970 80fc3e10 1abf3974 dfaa7b27 95e60cc9 ee102edf baa29edc 260fc714 9d054ad8 65d9b79e
+  da4fbbd7 e4060208 6f5334f1 87171ba2 ac995040 d040333b a92d9222 e748b060 ef2f8c7e 5912c38c 34b0de22 ce51b87f 436be2be
+  364da856 12333fe0 6123bf11 248f01fa 6b2bb741 f13b745f d02799d7 45b61f27 68062fa4 c001afea bfdd7f8b 99944102 a46ea9e7
+  cc028437 c001db8c 23cca3c1 19618e40 b1349d39 b5999394 c1842d8b dc0a330f 92c8ff77 241011cc b7cb8df5 5c5818b8 df9c98c6
+  4a6cae2e 00e35364 0684acde fffa11d6 6ffa0b66 f9af7f72 0cad4cfb 97af31bc 6c2e58e6 5c5fe9f4 e3621228 4be1d838 5609b3ad
+  9471a229 88e39c13 bcf14e51 15445b05 88df9fb5 9dbfe20b 7b6d3353 c5d16353 47ed14ed 648d02a4 871c7961 a2499ee4 fa47e596
+  6b1fd68c 24a2ca78 8cd0f32c 5c4800c1 78639bf9 fc2dca7e fa7c42b7 58dff2cd 208078bc 74f4f5ec 0290a8a7 e2d529bb ce327177
+  ffbd6a9b 7e44ca7d 12c8f279 0c2dfb3d 01c1dea5 f39c6d7a 876056b0 9130b817 7a26cf9d 2e2aca43 034b8f40 e14bbbc5 c221ab31
+  67a00f6d bfae2e13 26436044 6a071a61 fcd9d5dd cd1f31e8 8dfc7953 7a2af78d 3df900fd 9b1fd37d 531bdc19 d01499c8 bacb2ef5
+  e2c61630 235204a4 642d921c a6be4627 76bace5d c135085d b0685002 48e4a926 cecbf80a 3eaf7428 53929116 3f50131b 49c1b3cd
+  ca1d9a99 d023185c 9668662c e9892fcb af4b1d97 cd187b5f e97b1303 9faeadcf abcbfc1c 262f1da2 dfbf5439 ac7796c0 66be5492
+  6fab1483
+fields dbmusic label mFileName mReverbGain mReverbHighFreqRTRatio mReverbMix mReverbTime mInEpoch
+rows dbmusic 1: e47ba1e8 1fe2a904 89d6853f 3330e981 5ba8ff2b f5a9d9bf 3924daa0 dd7562c1
+fields dbobjects mName mFamily mEpoch mUnitType mHitPoints mWaterKind mMinRange mRange mLineOfSight mReloadTime
+  mAreaEffect mMaxVelocity mAcceleration mAngularAcceleration mMaxAngularVelocity mTurretMaxAngularVelocity mCanFly
+  mFlightTime mFacingOffset mFiringArc mFiresBroadside mWeapon mAttack mShockArmor mArrowArmor mPierceArmor mGunArmor
+  mLaserArmor mMissileArmor mProjectileType mAmmoType mIsEnabled mScale mAIScriptName mCategory mButton mGraphic
+  mWorkRate mIronGatherTime mFarmGatherTime mGoldGatherTime mStoneGatherTime mWoodGatherTime mHuntGatherTime
+  mForageGatherTime mCreationSound mAcknowledgeSound1 mAcknowledgeSound2 mSelectionSound1 mSelectionSound2 mDeathSound
+  mRepairRate mCommand0 mCommand1 mCommand2 mCommand3 mCommand4 mCommand5 mCommand6 mCommand7 mCommand8 mTileSize
+  mResourceType mResourceAmount mFacesCamera mRottingTime mTransportSize mTransportCapacity mCanUpgradeAreaEffect
+  mCanUpgradeRepair mCanUpgradeShockArmor mCanUpgradePierceArmor mCanUpgradeArrowArmor mCanUpgradeLaserArmor
+  mCanUpgradeGunArmor mCanUpgradeMissileArmor mCanUpgradeRange mLeadership mPitchesWithTerrain mRollsWithTerrain
+  mMaxRoll mCruiseAltitude mNameStringID mTargetSearchInterval mHealingPoints mRegeneration mCanEnterLandTransports
+  mCanEnterAirTransports mCanEnterSeaTransports mFiresWhileMoving mSelectionSize mShadowScale mOuterCollisionSphere
+  mInnerCollisionSphere mIsCollidable mMissileDelayTime mLaunchPitch mAmmunition mUsesAmmunition mCanFireOverWalls
+  mIsAffectedByGravity mShootsHigh mAIKind mCounterKind1 mCounterKind2 mCounterKind3 mCanSetRallyPoint
+  mUpgradeTableIndex mConversionRate mConversionResistance mIsPlayerPlaceable mIsGaiaPlaceable mIsVital mIsDeletable
+  mIsDecoration mDeathEffect mDamageEffect mMuzzleFlashEffect mTrailEffect mRippleEffect mSplashEffect mHealEffect
+  mImpactSparksEffect mImpactBloodEffect mAttachedEffect mCreationEffect mSpecialAttackEffect mShotEffect mLeprosyEffect
+  mPlagueEffect mMoraleEffect mPulseCannonEffect mBattleCryEffect mShellHoleEffect mBloodStainEffect mBobPitch
+  mCanMoveOnLand mCanMoveOnDeepWater mCanMoveOnRock mCanMoveOnTerrainType3 mCanMoveOnMud mCanEnterFortresses
+  mCanMoveOnRoughGrass mCanMoveOnTerrainType7 mCanMoveOnPavement mCanMoveOnCliffs mCanMoveOnShallowWater mCanMoveOnSand
+  mCanMoveInSpace mIsAttackUnit mIsDefenseUnit mAreaEffectTemplate0 mAreaEffectTemplate1 mAreaEffectTemplate2
+  mAreaEffectTemplate3 mCarryAmount mMaxObjectCarry mIsScenarioSelectable mBuildsOnElevation mScaffoldingType mDeathType
+  mCloakRadius mMiniMapColor mGarrisonCapacity mInitialGarrisonCount mGarrisonTechnology mAirTrafficType mOverlapUnitSet
+  mWonderBonus mWonderUnitSet mSlopeSpeedPenalty mBobHeight mFriendlyDamageFactor mGarrisonBonus mIsInactive mInfluence
+  mNumAttributes mTechnology mBlocksTile mIsCloakable mIsExpansionUnit mCanEnterAirports mCanEnterCarriers mCanGarrison
+  mDeathSpawnType mPower mPowerRegeneration mBehavior mMinConversionTime mHealDelay mHealRange mHealThreshold mLoadRange
+  mUnloadRange mCanCrossForest mCanDisband mIsObstacle mCanAttackGround mIsMelee mPackedType mRemainsType mAttributes
+  mHasSpecialAttack
+rows dbobjects 1: d40be201 8896a033 18851ff5 fcb61caf 00208ddb e51a8f33 34df6a70 d5b655d2 76f84232 e4abef19 cfaa87ff
+  a8469b91 ca513e92 225664e5 d79c6a2c 26b8f8c4 d53e9647 0040ef40 c2b07183 df05df79 eaae5b07 a520895c f13d1791 aae9eea6
+  df732587 37577260 322eb344 35c2d51c 3e9a116d 39d3d03c d0fd9c77 c500ea03 c3627728 88e343db 40d4104e 6ff11e15 3eb6cda6
+  ae90c8c2 ce487fb4 939c190c 54e51aa2 75c7b9fc 16c678ee 0ca88d71 - - 5a0793d4 59fa726e e37d8141 afa76e1b a1e03f7b
+  44c3668d - 8aad6d95 f8373a32 e7299bf9 f71888fc 389bf8df e6f37123 662a328f - 990e7ccc 9d8bb8f8 a1c4acaf e04f46c6
+  c9d664e5 87f11cef 48eb99c7 6fce1ca8 2784f5f7 9aa84e5c c28735fe cda87b1c 829cb68e e09156f0 daa21ea7 9bacc449 5cebbf03
+  144a39bf f0d03159 cc930620 c8e043d0 966c8771 a95fddf1 7d48ac49 814fbba7 6e8da992 a2a04dcd a0cea4f8 67f5fa74 35fa630a
+  54cbd671 d445c848 e7697192 2e0f35f6 b97a9ac7 0a215a98 498fef98 - 7a3fe03c f3a03255 8e2122e7 de0ec33d 59480b1a 58b36cd3
+  b1dd63ee ca6fc674 42264a96 dd37cb51 a01f5f81 29e48b23 c039c8e4 5eb1c217 28876100 a54b4762 9b0d7023 bde767f2 98e5fa20
+  3f326ba7 f6d1eed9 ef2a94b0 9aeb86d5 b83a48da 1307b49d 665bdbfe 42cf25d5 b8e35e23 bf9ad5e5 - 41762106 9922dbfd 0f66901a
+  8c587d71 749a987d 46ad5a93 58078f06 abe79e1e 188fe7f3 7a5a4c89 8486f80c a20db4e1 265ddc50 5025039f 1e04771b 0a8f7ba2
+  5ba8fdd3 8cd5dcf2 5bf9ec88 2e46aa73 f45b4f59 95d38caf 875d8320 c37cba56 ef402d6e cc76c8f3 30664076 e9622b5e efc2783e
+  9fea0dbb 674da8c9 b5b9a397 5f8c466c d8b46485 16dfb3d1 7a70f4af 4038d5dd 5b9ba091 e9ebbbae f1e28bf3 f441428b a2131347
+  4ccfe9c6 cfcc9652 3a377cd9 - b825115e 886549bd e9d6d17a 787f92f5 2316d696 542240ad b7af758d 24c34825 bd509987 8a7bd356
+  77f994f0 1fe7dad4 - 128b903f 77640a16 5ca763e8 f317431d 793750d2 3946f9f3 75501ba9 fbe6037b a8833f54 33dfc5d1 0a3002bc
+  caade772 d7cf9617 - 2c1c13f5 bc849235 610434a6 2f9197ed 9d81c3e7 177f4b6f cd1126f1 55b9e475 bfa88e7b - a2fc62fa
+  ac67c8ed 25229fcb 7c185003 312c804c 41f28566 827dda0a f67f0030 938e9bd6 745444c4 ea2aec3d 57a3c938 859a042b db3fb298
+  b9bbec02 090c51b6 - 209df6d0 c5081fc9 5d0c0eb7 5c74119b 53c2033a f30cc85c a740ebdb 9cbcc539 0f160a0b d3c4abc5 5b7755ce
+  f5cfcaf7 85fb3483 2ed48ec4 71710003 52c14ae1 e1747ed6 3a1029bb fdacf3a0 bb9db468 d06a2d7e 6788c31a 109f3b9c 87140859
+  28636f26 4397f0b5 0cbbf59a fbaa62a1 eb323db3 7fd8ad03 4d544e03 68096116 fd933a37 2a18c4db 2b3e9852 c0dcb2a6 3f2d3406
+  ae1b4b7e fffe135b f15c9309 6d46f5c1 - - 29d009fd 901de508 1b0046b1 dff75ffb 73fe0da7 2af2ecf2 79ccc6a9 119885aa
+  1495406e 1d07358d b95348b8 314ff66b ffe87e2d df83ab0a c78a73d8 dca3c3ab 4d9b1926 176c3fd2 87089be6 73e96bff 011dc2f8
+  fb6899cc dc075cc9 b8146334 0daa9b20 63acc308 0b768b1b f2035143 f1be1777 822cbef7 134db2d4 2807b0a3 aed5dc9d 7af21aec
+  f0852744 9a9786c2 f675df04 4c859672 2cebaccc 5b97549d e4839dad b67f0201 aeb0079f ae20b18a 2a7715ed 97226668 de7722c2
+  0b4e81e0 443c9aed 07ea412f 62f0f471 9705afb5 9c6176a6 3d314956 0a5a5a53 e8d49f26 705637da 0d115a03 c0300e25 1564c142
+  f461a93a b28d08ab 68020aca 5d62dd25 0c4f410b 4d85a2cd 0cbab1ad d5d67dd9 27730cf1 0e604008 f8d8d1b4 3dc076fe 468fcd05
+  730be1fa c3ba53b3 84b690a2 4311219b 9dd8d007 ccedd1da fe23d3a6 3e783e55 6917355a 55192dee c0efd372 3eec6226 a910d693
+  740d4636 48615fa6 378eaa3e 1a78c097 fa54b8ee 8bb6216c 00fb8b6b dc14a158 e113f293 8ad4642a 950b93ed 157dd623 - 51ea8149
+  9de8799e ab45fc99 5c04fa7d 872667a6 97a5c976 fd3eb4d7 096e53a3 42747e4c a6786f56 2f1c8984 cd66f645 c2dd7199 c1b3160a
+  8a3b01ab 6286f1f1 71482fb5 428228e4 9edff0fd 12c6d8f2 6ed98fc5 23ddb11f 608f69fb cf92153c 12e11a85 eeb954ea a0df90dd
+  25f5803a cb99af20 0b557a5f 926fb854 46e1385a d31dcd39 0baed2a5 - 7649f06d 53b0c55c 20132bc8 b2188148 5443a756 e2b0d37c
+  01536467 20a1a97c 78cd077a 3edea2f7 e5e30a05 03a096d2 186eb9bd 070367cc d2f60ea7 21dcd1ba 02d105a9 e6c6573f a9a7fc70
+  be6bf0f9 0b99bf4e df0f0b0b 438: 89d1c1e9 7ebdb477 a553a90f e136696b fb7b6da7 f8855735 11ebe0fb 4c78aa8d - - - - -
+  b0f41574 dbb1a3ff 13b8a1ca 2f230260 a3d389bd 1f66a3bd 62e1ac1d 6d36a3ea d2b0dc23 95602fdf ca9dd9e1 bc885c96 72998566
+  b009f5f8 6ef4c703 b9c49d8d 156c7674 29189f68 d1ab5cc6 cfbfd402 ac0d19bf 840f05e1 ce535726 - 1dddad38 f5b00434 7cb4fb37
+  ad077324 15943c16 c6700d0c - - - - - - - d743fbf2 88e2eb66 fffb2dde - - 136b96a9 ba2ad168 efc72c56 c99aa930 23f7a99b
+  97640d93 - a1d868a8 a5278335 83fd40a2 ffd3d945 506bf073 40c4d4c2 - - - bf03b49f 17e52aab 6061e427 03b79cb3 41d317d9 -
+  - e2c1bc21 ed77cc95 6951f703 9ae6f11c 542b9387 050c4991 0ca6fd40 02e34239 6ac4c9b0 - - - 4cbc8022 f9906445 ae659cc3
+  6956fca2 3ffda2ec - d7d9458e abfe1fe9 c16822af af98dc10 531f8f57 5e8484f8 fd59fe14 18a326e3 ad0eef13 9adc8057 4b86b523
+  d2f6792f d5cb8c9f 8e134929 143f68bf b7c560f9 71b7086b 720f02ee b5871fe2 d50d819f 72bf0e28 716e8a97 f6a6a520 - - -
+  d45b8eb3 3e58a92f c7b5377d 6a4d5b3c 8fc1da7a - - - - - 5e46fb5b a03e36c9 4f631360 8eb9d2a0 388ef9bd d9d6f84c - - - -
+  f422bba4 7a5f90e4 f5b3436b b03e470a 4f131ca5 3ddd1fc0 56a44cb6 e97b1303 9faeadcf 600: ce46fa17 e8b98936 c87c96ae
+  209e35ae - e49bfebc 07ae071c 3e4c345b a8cc796b 478bd1fb 0545a0f4 95e40eb6 f09f6991 cd18855d 363c8dc1 5fcfcf37 b54ad2b5
+  cd663cfa 484ce5b8 ca895f60 a0c7f61f 07fc345e fc97a670 272c402f 4adfb639 12da9621 ca9bc18f c2743adc c92de19b ac4490bd
+  656: d01f21bc 900ef66e de83e4e5 - a3c5bf23 219ee4c9 711dddc3 c7037d62 - c71d0d9b cd60cf64 046b6928 7e242595 b11f6974 -
+  - f7477cff d99764b6 2ac2f6b5 b3b17acc 58e01f31 d9672575 14f8871b 0af1cf0d c6a8ee32 8f0ab888 d3c7e1b7 24a109d4 048aa798
+  9315443e 3b5bfae4 5dd04bf1 acddcc1a d44bb167 458fb19b 3d9a43c7 d1c4c7cc 394bc926 04cb10cb e36038d0 b6340df9 645d956c
+  d20fd602 67e99602 81b48608 983d5b92 5272b3e1 1ec352f6 14b0bb56 89996dac 9c0ed6f9 bae279cc 36a75343 e15cdc4c 192a0289
+  7e318ab7 - 23371750 c1d6b33b 400fff55 358a3ce8 59acb929 75de0fe0 247dd9d2 66e3c5f3 9244ec55 dfaa7b27 95e60cc9 71faa3f1
+  6123bf11 2e045f8b 8c999704 ddcdbc6f 961c28df 330f1421 2a3d3ebb 4e0de0e2 2e0e69c9 cde6884a fa2af589 4e160968 7e582835
+  d95a529a 00b7fcc4 32fcf22c d14b4be2 59b867b7 0b9e4b8e c9561faa 4a303f2d 3a521d3e 90dbeaed 9dd3eef6 949a39e0 3993d92a
+  f0eb922a e250c104 - 987e58ba acd2eb79 c9659929 0de9ab6e 2e80a9e4 - - c135085d 202fcd5b f13b745f 7484c1d8 ca4c8202
+  66c88943 b2b3d07e aac1fdd9 34e2dd08 24e11a72 2bbc6307 dee78442 e42a0de6 b1349d39 b5999394 924a19f3 5a659da4 753cbe4e -
+  2513901e 8222404f 65408940 1f85dfa9 2dcea191 77861624 04885766 56ba54ec 3ec08265 753b1ba4 cfa5d1b5 39c9b881 29947e5c
+  6334a430 0e755fd0 dd84c7e3 49b4bd60 80494087 f546a790 93d365ea d26fd5ad 514ac227 3e7dc39e c032c6a8 cfb6f7ee 66ccd3ae
+  58dff2cd 208078bc fbc700cf 0290a8a7 e2d529bb 2c5529c5 354c80f0 0e8e6bd8 294f389c 53a0cdc2 858420cd e6c8352c 1f796cf4
+  e722640f da4965fc d02aae40 36615f3a c538d05f 9046b25b 6ab26d91 6e4ba838 5a43ba03 49e601bd 0d06a0c8 d01499c8 66c6b0b0
+  3f50131b 49c1b3cd ca1d9a99 e9892fcb d023185c 9668662c - 346ecdcf cd187b5f 76bace5d 99217093 09f57730 430dd05f 24dc3bea
+  4c2d3996 cecbf80a
+fields dbpremadecivs mIndex mFileName mChecksum mNameID mEraNameID
+rows dbpremadecivs 0: 8236e5e5 0dfcfe9c dd07145e 93e8a07b 0e4c7112 4311eb2f b061e4fb 7b1df28e aa0065d9 8bd2a331 adbb4f9e
+  389b4b94 e6b042f5 6bca499a 1b21b840 f9d98f40 f35d15c0 d4014399 fcdfd250 66897409 0401143f 4ad9711f 795119ee
+fields dbsounds mSampleName label mMaxInstances mCategory mLooping mVolume
+rows dbsounds 1: a1706f63 194115c7 2d55c29a dcdf3418 d55feccc 45ad35df dcf94c51 1eff3ece 3fa78fd5 64e43644 b8263b68
+  72e3cd6f 3d52d859 76192270 - - - e733574d - - - a1aa714b b630bb39 - e30f0aca - a47394f5 8b2f9294 - - 093a1255 430849ac
+  68d6cb81 a84a473a 09895358 c0a4c200 15996a27 - ed0b7b3d eef776eb 8d3b5bf4 e1e31ca5 - 4764584b 14c092f6 - c5c2f625 -
+  761c89d9 - - 624562d7 e9e83802 83c1e9cd 70760598 - 8ad55fce - - - - - - - 458835a4 - - - - 5035f522 1bba1096 46fb4390
+  - fee81199 - aa0cf73c - 02542ee2 - - - - 3e722a2a 22bcbe0c e1e5250e 5a1caa8d - f5509f98 - - - - - - 2913b82c 6988adda
+  - - - 111f5fad c69fe762 1cdd1565 970e3f65 baacee46 498fef98 - - f8228fa3 f04d741b - 7ef1eaa0 79249351 - - - - ac46ad24
+  d44c1c1e - - 0d7448cb - - - 0b14fbf3 394bf6ba - - - 264cedb3 4eb08daa - 09672d79 f9f4481e 0eef4ab3 - - - - c99eafa4
+  9e6ab0b5 - - 33893e62 6ed52155 - - 49021369 1365facd - 4ab68bc5 - - - - - - - - 6eb1bacf 7032bfb6 71a3e17d - -
+  2e95d83e fa87cf40 7af0f5b2 48cd4a7d 85eaef71 cbe842dc 64bde78c b465e512 - - 2061540f - - b0973ff1 - - - 3ee0c189
+  c2031593 0810303e db6fa348 8b6b549b 201: 4e59ef74 - f387fca8 - - c4d392b1 - - - - - - 4642f39a - 7d3b581b - b0cb6bcd
+  ced8cab7 c1d08790 d780359b - 45324aa6 - - 586b4f81 85bd740a 0d2f2c02 - - 3a5ee736 4bb52eb6 - - a1f6a517 159c3121
+  fc284805 396bbc1f 22af13ab 398074a9 042f7e69 4edb0d36 - - 7eb2dce9 7c8fc9c9 98f2c716 73f80062 bc1dfdfa 48379261
+  c2183837 - b3248fa7 dc6b6f79 fce2b351 e6f6feef 22712f37 - 504285e6 a5e37eef - 8e5aaa5c 14ed0fce 4551c7a4 9598039c
+  c22ce139 f75c49dc acd3e8c8 6feedcd4 ce9212f1 6f020044 b5f5384d - 9beba293 3c15fd4e e798c762 - - 1a99e9f8 690676cd
+  266370f1 e411184b db789f4f - 292b5d9f - cbf6056d - - 07578bf2 98c2c980 e2a8286f - 30e95214 9b9fbbf2 8dd83e74 98f205de
+  57949218 25674650 - - - - 7c5f5d01 e0f9abbd 9cbb4d8b 46128909 6bc9c2ee 5866fc8a - 2ae521d7 d187973d - - - - 8e07cf66 -
+  8217ba9c - a4533643 - 89c49ee0 99c53424 211248b1 4d7b6fb0 84bf3f67 - - - - 3b0de38e - 92212a6f dfc52d83 fc8cef66
+  a1c45f51 87c42e1c 2cff0bd3 f34ca394 374fae1e 1f9730c9 ec14910e 84280445 036a2b70 16cb8988 - de2c9d83 ead2e27a 48d17d28
+  5682cc85 - f7e321ee 98215970 42cf5acc 9ad7d7b4 2494bed1 - - - - - - 3ca46dd2 23d8a33b - ab061fb1 24e3cace 064314e7
+  c7e017c2 e41867b9 d7efb937 4dc2c682 1cb95af8 a3a24533 44469c54 ba4ada76 fd3eb4d7 850772b1 7cd5c246 4f6a9812 9457cb42
+  d0cbd781 0c425744 7d17c8f1 a45467ac 8f1233d5 3f5752c3 f7fcc004 c9eca79c bf22a9c6 b844e4c7 614e8801 c1bfed85 e6e1879b
+  a0672109 524ba038 18669ffc f5b43406 611232d6 c2137ad8 55c565dc 74b30235 40b2e70c 204aefcc 0e316276 4d611176 f518c122
+  c0f90323 c61ed960 60a399b5 b81f990b 34e63736 75e0384b 8beacf77 246ad0ec 211e32d2 427: e2042cda e45cf83c 1baaa594
+  1aa7a54d 42094b7d 8d6c5f66 - 67df0688 1a9ef725 33ed95b4 004b3b30 75d82cd0 37796c10 d3a82afa 2510a517 08a12d5c 2bc36da0
+  60a77321 e18d257b - 2803aade 644042a8 - - - 577d24ff e903df7a 0cec5735 5a1fe493 10a42f00 6b0d6e8c fb46d87c 1bb67f7b
+  727b41f4 dfcb0dfb e897b9e3 ed1f9788 7c07e75a - 450da99c dbdbc37c 57a3ee5b e89fb813 6387f936 929368eb - - - 94533442 -
+  bffd9df0 601fde01 ba2e6811 e279214f 7ae006f2 8576587c 724ba2c8 20ac92f9 27270623 c19ab26d ee5bb69e 0c9ce882 39898f59
+  cfa10c94 532cae65 f5bdd421 b714dc80 0a74610c 45badb64 166568d4 e7c4c91f 41dc7d1c b7af758d 737dfdfa 07f5a92f a3d44dea
+  512b11df 3433e3c7 40ce5a0e 1a5132aa 7342dca4 bc6e63df db056655 f6dd102f aebe244b 0f0693ce ab4b733a 7e43d51f f81cc010
+  cfd42feb 7999761e 55c50cae 8a10d41a a834b147 - f1d383a8 17d5a6f7 707ccb05 5bea424b cab32b6b 42b44e9a cccef9f5 5d89ab17
+  d59bac7e d186e5b5 cb6e27c7 0455c8d4 1f64ebb1 37585cfc 26fce574 75a641ac 51277b8a 076503d1 b24be78f 96dc308a 4e99fd9e
+  8ff7248a 7918790f 641ee7c7 92a2c2b6 bb2bc76a 61d9581a 50928e97 e9deee4e fdd69fc4 a1f61b4a 966fb851 c3f591df 7b7e1d87
+  c3b72949 01a6bd12 e3e1fa71 785e9d1d 63bfa5b7 895013fc 118d6b59 f7d73d48 5e4f69e1 605f1186 54b47736 7bef7f44 f1fedaae
+  7f82dd4a 729ef7bd 37f78008 be317c8a 64313b73 986a64b9 f789a9fd a8450af0 26127969 446faf2c 934eb52a f613478e 050ba5b3
+  a240eaae 2b52ae4e d28285d8 a8b32e54 d5d98ec4 ba7f8aed fcddb3d5 73f41dc0 91292b5a 7a0b0aa6 7e7f7fa5 ffa45295 339dc7f7
+  bd5e3989 fcadcc01 804ede03 4be5dc2b df2dd1ca 9ecb9f53 3dfb5947 9940c1d7 df60bfce 35c7890c b404016e ff8fde37 6c598969
+  366ff467 2abbd244 bc742cb5 feeff959 c85c4383 100a6887 5976d17f 78440901 f1fb7739 c05b92ab 73b4ac65 760ad781 76168044
+  5fdb17da 66526779 ac2d3863 283f6730 f158a357 12789239 7e783052 9d4f1adb 0ce340c5 eaba0f24 3304b3e4 bf6ed244 1a03057a
+  de208ea1 6f73e3b8 79877ae1 b19bb493 1b0266ae ff7bbce6 c2de3c4b 15cd87aa 83d6d604 1f62cb5c 79b7f63e b6863e6b d327b5f7
+  8a2a6fe7 9fa295aa - 0f11a066 3d7f7bfc - - - - 71d10d8d 6d955097 384d115c 92676733 - c3a09aa5 - 42d2c142 1f489571 -
+  0f0c7b96 5b9d0559 3c2aa16b e21ca0ab 655097b2 2a60fc56 71f921df d9b756a1 87d9be45 e9cca74f b6f997d7 e904e225 - 4d21af2b
+  - 29462b3d 04430034 16952b41 6bc4f475 3481dd6f - 8f034ff0 0b67b44c d2ff18a9 - b1795512 50bbcad4 002ad1c3 - dd1b6f49
+  de882dfa 31bc54fd - 8ca04a25 b4caa510 d69ca064 6395aa0d - e9a073f1 0130cb92 17f798d4 - 2806cc60 4f77aa06 974427ba -
+  4c3da638 34b28214 70f2a70f d55d70b3 a918a05a f6d245a2 802135d3 caeac5f2 b8fff5d9 66554156 02a2c2ba c6bc84fd d8040f5a
+  13f0b069 fd992b82 a13838ea 748efa97 9392d90f d14725e6 9b138ce5 d48f6205 0be980a6 dfd5dfcc 737e18d4 96e47f7f bb039fe7
+  b8da62f7 1f2a7ac4 23e7be72 0608ea86 0e823501 7f09e63c ac1eda74 6a9e7bb6 35686cab 3bc5343a eec4055d e38f54b4 d9b87ac3
+  6f3bf81e ffff95ea 7178ee38 14bdf325 4ffd3357 bd08d2ef 5e71c9f5 81c52779 4dbe9c40 923eb44a c414949c a26e7489 856b60a4
+  5f2378b8 f2b663a2 7c6ebc82 - 433b30cd 8db8f2db b2cb7fc7 d16c4594 bff8f653 fdea2a84 af8c9d21 2b8a0704 2035f503 1ff36774
+  4c17b3e5 5ca0d306 5b61e046 8ee22025 543b9288 1fa0da34 920b2040 df9c9422 c9ae3ebc b28bc9eb 86db660e 7df5df3c 04ca7aa7
+  9c739c3a 167c25e2 e979e88c ea0a19f2 4216bf6d a7942696 6777124e 86314c8b fa439676 7c5098f3 da817045 19926b20 f0b363cf
+  9421092b 1a410990 58c418ef ff2fabfc 5e1c295c 2ef9b1f1 fd4cd483 3d2e0c85 3fef17d0 a9ce356e 2facd2fb 9da564a6 abe35953
+  32571a2a - - b0840dd3 6e54e655 4f7307b5 a28be763 d2bc57e8 - 29f21f4f 925ba60e - - 9954c94d 86e9d568 16128193 -
+  4b627e7f 444b4485 073a3706 3aaf5f26 a3577520 c9549b62 16b4771e deb829cc 21b0f7fa 318750ec 9162b175 3f1b2087 64065e47
+  d82cc205 8faf0149 - 905b7b3a ea4e242a 918fd23c a9f38df0 - 35a0f9b6 3ea75be0 9b3500c1 d697360a 8f16382c 176810db
+  3ba234f1 ae05bfb0 66b5c2fb c432ccf3 c91a0dda 6d81f3e5 283e5671 fd3ec759 - 0e05e5dc 1699a22e bc561391 - 03b09ded
+  e91fb54c 1f6cde8f 963428ce 8cbc7dcf 73edf975 ce9007f0 ee86b3ba be1b0c5a 3f9dd111 ffd504a5 323d1ccc 621e28ec b165cad6
+  68d6149f 0d6eb6ef 757bc9d2 3665490a 55ce7c21 cf3059eb e7d45107 72a7aa64 05b9e47d 9f8aa283 e1c759dc 34877b2e - - - -
+  2a9e52da 44985395 ead40cec 97e8632c 032e7c00 a3c5bf23 09b0b6da 07b0cb4d d5b5b749 9cf48997 5a864e96 d9663b9c 08b6f9ed
+  298c004f 1ee32069 27c14b94 bfa29dbd bb177ff0 79ab194e 8ecef298 60a624eb 2a81d89a cd75b3d6 9551ec42 70ac45a6 9ccb7149
+  00edb032 4b2ee6dc 0152a2f9 4907a8d5 b1c4edcb 5448bfab e42e9953 aae4eaa3 726f0844 5ba346e3 669fe7e5 0cf0f145 e76c485c
+  3d27d038 78e26008 a708b856 a56c54c6 064e6893 e18c1c39 fba7a090 f62fcb3c 5dd38813 b4f9cc5b 0cbba0e8 7046e4bb 1cdff383
+  15a4d1db 5e45d25e a47b3c6a 8020b35d 66472ce5 c4db2746 61b4efe2 a41a551f fdd43836 - - 780e227e 1d6041c9 d6462d89
+  309866ce b950c984 59d614c5 131b0ae4 6d401c04 6963205a dcdf7b26 67d0f996 0b61309b 2dc437e3 b9e71e86 cbd7753c 8f2f1efa
+  d12141af 1ee24948 edc8c173 e4b62d61 28de7de7 c14b44ac 800bb7de 9a01a1c9 cfc9ada0 edad505d 70c97c54 74a000bd c7614ffa
+  93cb84de ea01118a 386a10e4 2e462bcb 0a972602 6e34cb91 52e9a699 6020cd5b 0c40e443 6d2d08d5 a2df0e7c b4d96c78 f753521c
+  661620fe 750f6455 eb7dcc0d 13f49f0e f9382647 294be536 75602586 4c635b9b 7ecf9460 79da203b f6f8e74d dde25a3b 627b4eff
+  e4f36457 08b9c137 1abc8f2a 94fa0956 bab30cfc 1afa07ee e41de6b5 447d84b0 124d9873 5abaaa88 065ee797 7a693ed8 3ae61797
+  17b009b7 57a8557f 20988933 4c749122 71799f61 7cdc82a0 4b2aca77 b51716cb b9d16947 45387c96 c1d062fd fa74d2df 6c43b951
+  74d095a1 22b2d199 2dda0084 66ccd3ae 83be3405 9fae4dd3 bf4b7f98 69288b31 5b89aacf 7016ffd0 8ed5b72a 223f2c6a d7fa036f
+  cd17b9ba 3fdf3095 8c045f24 - 7c88ae3e 8a1495d0 09ffafbf ccdbc47a 2025e8c1 f410efbf b7f2e88b 783bd62f e5903aff a22011f5
+  38a1f971 89f039ad da1848dd 458e6706 3043023d 087109ef 496b9866 935c14ae cc754a60 539505fe 44ccee28 dc394d25
+fields dbstartingresources label mIndex mNameID mFood mWood mStone mGold mIron
+rows dbstartingresources 0: 61a74007 172d793d 16c85c5f 06d142e8 bc6144b9 341b11e2
+fields dbtechtree label mID mEpoch mObsoleteEpoch mResearchedEvent mObsoleteEvent mCost3 mCost4 mCost5 mCost6 mCost2
+  mBuildTime mPrerequisite1 mPrerequisite2 mPrerequisite3 mPrerequisite4 mUnitClass mButton mMakesUnit
+  mCountsTowardEpoch mNameID mKind mCostResource mRequiredStatistic mRequiredStatisticValue mCalamity mHotKey mTitleID
+  mFactor1 mFactor2 mFactor3 mFactor4 mShowInEditor mObsoletedByDefault mAvailableWithEpoch mResearchedWithEpoch
+  mNextEpoch mRequiredSOL mFirstNodeID mDefaultUnitClass parents
+rows dbtechtree 0: c26ab1dc a87e1f5c e548a63a b3810a6a 63c4cbf8 a31a5e27 94b31b02 a7f797b7 04e4e7ea 41b55533 a230c131
+  1c6d323a 3514a815 2111b49d b32aa73f 1004: 676c7ee4 3190c033 - 0eb4bb64 - - 958f1b8d 716f9260 28eb1e66 dad0d01b - -
+  b1fec964 cfab0f67 f40f0e82 d4f927d4 - - 9d6f92d7 - - 40d4104e 740d4636 089caa0d 16c678ee 1039: 084dd36f 85c4e014
+  1c45b50d 6693f2a0 - 6af963cf c572475a b29d2a08 b857ee09 - bdbe6a65 d92bfd5d 12333fe0 43264567 da085702 9c6c196e
+  eb58fa56 2e385b17 9d7ab896 e4da87c4 76d9de24 1069: 3eb6cda6 - 88e343db - df05df79 c500ea03 ce487fb4 7f1bc8b5 7c185003
+  19777c26 3058ee2a - - 88cbdaf5 29db5c8a b78fa8e5 f32465d6 - 327685a8 acc6021b ff9663ee 1103: 3d4da927 d2f26d50
+  597df28d - - ba172d7e 2f61a892 c4337d61 d4220974 757ec219 32447f6e c7365719 6f1234e6 6fac84c4 - 44b2a9d0 3ded1a55
+  f7115031 57e18a0c 15b51f1b ca4fda01 b74fbb37 0b508ccb cf7168e0 2e4ea15b 0f927e44 ea46fd28 0929b222 3fe8dc38 bcaa985a
+  aec97eb2 ecbe54d4 a1625c6a efc9ae77 1200: 247dd9d2 e515e48a 76422118 1307: 408b93f1 39971d84 2c0733b0 1401: b5b99ede
+  04224858 1449f1f7 2566f94c fdd8a278 - - - - ef996a75 b32231ae - - - 0c7f9813 f5830009 - - db614238 - 03af63c5 - - -
+  acb1f66f 5060aa56 e1d08ba5 - - - - - 84de2597 - - - 9b9626ad e04c4b17 c377bde6 74efd14c - - f1ec06e3 - ef72387c
+  b0327d53 3cc5d388 - 5c9b348f - c6700d0c 1600: c5edb353 71f01c2b e52c106a ac4490bd bea7901d 1900: c6fcfdf6 2173b9af
+  43328012 083fb6bd 24669402 882ec2c7 33b5f9f6 b9e636b0 cf47a264 87ec4325 babc79b2 c74dfe39 8617a24a f81cc010 55c50cae
+  ab4a51a5 cfd42feb 28a368fe a3c5bf23 b9b56ea4 bd9c919f 2a6fd29d 4170b6c9 ce3d3b7a 09f57730 00c38fba d6bfbba8 9c326c55
+  1b45b805 2000: 83e6b649 b30025cb ab1ecb61 926fb854 9602321a - - - - 12f9fc5a 2023: 6ff11e15 aae9eea6 2050: b9a121a1
+  6de9df57 c802d861 028784d4 8aad6d95 3001: d26fd5ad - - - - - 7da3dcf9 - - - eaae5b07 - - a1c4acaf - 75c7b9fc -
+  e4abef19 2e045f8b 58078f06 3032: ecbd7ca4 - - - - - 20368d05 dbc5a676 5afe2078 aec738a8 c585a9cd c9c8a1ac - 0968d547
+  91789030 f84423f1 ac5021a5 - - 209da699 4c02e3d2 415f75b3 b77cc5ca 366d9e2b 662a328f - - 054261c9 0cd7b597 9e55657d
+  3435f390 - 45b228bc - - - - - eed9b55d 96b3b7b4 f7477cff - - - - - - - d3bfa8bd 69bca525 90eb589d 74877b25 d44ce1f3
+  2776d05b 57679436 6e2dba6d 3100: ac634e3a 990e7ccc - - ca5c9252 59491631 3a521d3e 34e2dd08 0c2dfb3d 3200: 34295fe0
+  4001: 34676ff4 b8146334 - - ba3fc08d 1eae5245 - 2fbff11e c46f687e 50cc5f9d ffba8e48 - - - - - - - - 90fca37e -
+  892d95a6 a520895c 73fe0da7 ee1ac2c6 add80e1b 485f10f1 c02af9b8 df732587 59b867b7 - - 9d8bb8f8 - 3b9bb378 0ed02da8
+  a651a304 d9b96fb1 61e70a95 ca513e92 - - - - - - - - 7b76df34 - - a8469b91 - - 79c0296b b16184a8 cdc1ba12 - 316c5882
+  60b15532 99a04d8c 3fdaeca9 0fa8cd2a 8f0bc58f - - - - - - 095cdd0f 60037931 - - - - - - - a84d38cc 161e907c 45e3caca
+  3a81d7f1 f5a8dd3b b24ef232 - - - - 154a8c75 f5e81dfe ff66e40e 3ea6d835 858460e0 - - - - - 5534ce00 - - - - - -
+  633ed71c 5aa34684 891f52bc 3842e381 5005: 62ae9194 0dd1d9fa - c3733e7a - - - - de1b42dc - eb3e0ad6 - - - - cc5d5d93
+  d811717b - - - 188fe7f3 - - - - - d79c6a2c 961c28df dab43e06 252c6708 282b39d0 b97a9ac7 f9415c1d 26b8f8c4 742e1ab9
+  f3731201 5050: 2daf5b48 b0efd99e - - - - - - - - 009d163b 69a31dce 5080: 2e97d4bc 6fb64881 9102380c f4b30de6 2f1cffce
+  d7be5e3e c4917feb ec328fc5 a7903f69 - 2988d88e 882f9b25 - - 41d317d9 - - - - - 78b4259f - - - - - - 4ef65800 c1b421e1
+  5200: e5f06da1 2a0d161f 6001: 7e419663 a6e5b2e8 7a75b524 - - - - e515192e - - - - - - - f13d1791 0b9e4b8e c3bc4404 -
+  d53e9647 2e0e69c9 37577260 a0d6952b 7a5a4c89 4a303f2d - - - 6ce7e216 - - - - 2e764634 - cfaa87ff 3a1b6479 c146e373
+  f55f3773 ed156875 bf49e75e - - - - - - - - 9b975a28 495639fc 054230b0 88f7bec3 bcd7ca02 - - - - - d0cce802 fe5b0a87
+  84baf14e 34e2c10b - - - - - - 5cc6e668 - - - - - - - 8bf2d9db 76561dcb 3c1a8d5d 0091de9b 9edcc9fa 85e204f1 d6a8d4f2
+  d8967af5 37c53782 7dd32bee 7ee1def9 38b979ad c67bf4b8 e2460a79 ee4ff610 fba05bbc 36fcc440 - - - - - a36698a4 6900:
+  4a865c6f 7000: 7f8723ad - c8975176 - d76d248f 7014: 69b4f414 - 35c2d51c - - - 00eb8bd4 dd65c333 - ad611c97 95ea70c4 -
+  - - - 2cebaccc bf2095c6 ad6ea263 7060: dab827f9 4e51009d c74d3140 d6e62fa7 bb747850 7080: e50bbbbb b946a727 1610429e
+  a974e5fd e3fab890 c368c46d 3d0bbe0d 7100: ca56fd42 e2bdc767 f2b7c325 8005: 1e53b743 296ed7ad ff264be0 - - - a81725cf
+  c984c4b4 176ca561 - - f27b1ac8 - - - db059abb - 3e9a116d - - - ff9dabce - - - - - - 68a18bae 65288691 - - - - -
+  33a4b9e3 250d9cbc - - - - - - - - 0df5a53a 8060: d5258475 5734d4ee 3a36ab65 dd3e04d1 - - - - - - baf3d62a 028e41ff
+  e615884b - c71d0d9b 7dfe8c3b 58e01f31 beb29ea8 126fb340 - d85bddb9 bf45f5cc dfb17c5f 427bb9e2 1c87e1ac 059f2eb9
+  86443a99 59db23a2 0ca88d71 - daa28c5a 2e95f2fd 2fdfc94c 9000: e46935f8 d7e0e049 96bff31a - - - - - - - 5f144175
+  4dc61997 ab94433d 9dec1501 - - - 2567fe52 39d3d03c c38c6d9d 8435423e 1f93b81e 992d645e - - - - 1a6a0483 99d709d6
+  a3f1f04c 70b8a7b1 - - - e26db2d7 6340742f 9060: 18934c9d 9d7055a1 72ce297e 894173f9 f16613bb 9080: 44932355 5d8663c1
+  7ed5e8e8 909c1b37 d5849ae1 - ad0efd95 b19e68c6 b86cacb3 - 09bec325 c1d50a93 0af1cf0d beeb6dd5 a3a14e64 10000: d1f1237f
+  e0cdcc2d 496ee09c 895c5fa0 71482fb5 40ed91d8 48eb99c7 e04f46c6 c9d664e5 a40eea35 2935f4f1 0ff89a08 d8b46485 - 6b9c80fb
+  0e7226cd 6c95356b ef2a94b0 a2c61b53 07ae071c c37cba56 335ab1dc b58c0114 - - c18da70e 1532776e e82e8e1e cc2fcde3
+  906455fe 51f5b927 cdd377b1 76a0b1a6 - - - b320943b 06c539fe - - - 6b6e5b1b 5536fa4d - - - - - - 23915523 d9a65ab8
+  793750d2 739706a7 3e955efc 9b5780cd 2cf5f5bf 5139e4b3 4a4f0543 0a84ff7e 58491414 72982097 5444b11f 5dedc14c 5e44c057
+  fa83b7ed 29976c78 fbce197b - - - - - - - dfe5646e aebed94e 10090: b54cfebd 52cb3743 2e261508 - - - - - - - add9746c
+  89b0a28c 140f0018 42582985 f0eb922a 2bbc6307 13ed4932 060f0fc8 10200: c1035494 baa478dc - 6520c0da 875c64b3 11000:
+  0844547d 0ddd604f - - c64605e3 4502afa4 79d49b5c f9491625 8698ad7b 431eef99 f989cf3f - - - 47b9b09e - - bbe2a145 - - -
+  - - - 494767f3 - - - - - 62f25153 d699c383 c3737de0 85a7dc7e - 55a1c7d9 - - - - d76a14e4 e1747ed6 - 53372233 7853f96a
+  f4f3234d 8836fc6c 88cd9bb0 0358d487 cd974961 d0fd9c77 d491211d - - c4d23417 699006f1 9734bd15 a68c3b73 2f92b9b7
+  313cb921 - 02d36925 3323ff80 3e3a41e1 7770a9e8 - - - - - - 44217758 - - - - - - - 6f0bd363 - 9c326023 - 0ebe6c86 -
+  abf1200c 76675da7 - - - 5d3cd4bf f062dbae 8b8f1299 d16162d1 4f2847e3 dfed471c e0b28b24 11912: 8e7bc41b 9ac7c5eb
+  c4aa2ca5 d48d1513 ee6807f1 77b74d71 201ffc7c 531bdc19 77b6cce0 12000: 8e952d20 7f81e622 2c0dcd70 648b440e fd9fa327
+  4699758f 3848877a - - 2795aef6 8f950f3d e43549df f0dfba74 - - 426b7252 b34482bc 2f07d233 bdc44818 332224d1 0441de11
+  a502f05b 855c324b - - 684257af 3681956d d49526e1 a7fe3333 - b058bcb2 d5035565 12051: a5046c87 087153be 87aad373
+  35be3be5 e0d408cf - ad687690 01d2a2b9 f221425c 3e3aee81 1c2767ce d91017c4 12110: bde62c1f 8c22ad9b c2b07183 13000:
+  ce75ad0f - - c3225818 - fedae619 - e9d366c5 ba6ade6e 85ee2091 30f3438b - f45b4f59 79752a95 f15c9309 e154e74f 2a5c17a6
+  b9b7ffbf 949a39e0 3993d92a - - - - - 3cc42817 fa5f9b7c - d233f539 fd0a8767 698fae97 - - - f64f0192 - - - - fda61031
+  8695d03b 00887f9d d3344b0f - 7f878d64 5b5e6796 - dd51edff 6a69e406 - c981f0ab 3a0fe0e3 feb4837e c69d8e29 c96fd2e3
+  88d56402 15bf5719 a8bf4dcc 3517f2d6 fb556d5e 4121ce08 10614c03 0e2e61f6 - - - - - - - - 628c25c9 0a592de3 400e0955
+  ed6c19f1 19e441e2 4041700f d8a9eddb 6cebca70 - 42bced70 - 467a5b7f - - bb11ed5c d52eb328 - - 5416bd80 e2b7219b
+  00972492 14c583c3 6c144250 2887ecc0 6d15ce4f 1938abc6 4ff4841e 12be6ae8 ab36ec12 209df6d0 ae1b4b7e 98158ac0 13201:
+  9ddf4cfb e9ebbbae 0652c8f0 db2ec434 ef2f8c7e a1c98603 61e0bd27 963a0c78 7226ce25 14000: 13144db9 3c37792e 1ac4b803
+  134db2d4 dff75ffb 7f94e5ce - a1636612 - - - 346a88f0 - deca8ab2 - - - - - - 45eef30d - ce41ba07 - - - - - 26aa17c3
+  201acb44 - b3642859 - - c3bfdd0f - - - - - 323750ae 9f467707 f9e5f5fb 7720158f - - - - - - eb520644 a9f2039c - - - - -
+  - - - c04cfa48 64581068 14080: 03c7073f - - - 50728f62 8ea4e0a0 9cca989d - - d2be9868 de0d591e 14101: 95d38caf 14204:
+  3d40d1ed e08a398e fe8dd339 fd8f76ee 45918bc3 - - ce46fa17 575d23eb d7d9458e 472276a4 - - af98dc10 71e9a837 cecbf80a
+  14300: f57709ec 15000: 4c671480 ef2c0eb5 f27cf983 ecec6600 364da856 7ac4f236 ce898cc9 191c43ee - 4158ecd1 f0cdb4d7
+  6a50811a 729ca901 43e52183 a31b67bc 0ad49d81 27a1fdf5 5fd364d3 - - 49fa3efc 4a6cae2e c4e6216e 274c8d02 9acd1eb5
+  e8cc4aac 56ba54ec 3ec08265 e41fc3fb e80f81ed 08c3a77d - bf8d2b41 866d6b65 ca7c4498 178a36ae 051339ea 98198dad a9df35c4
+fields dbterrain mTextureName mName mID mTextureID mNameID mTextureTileCoverage mTerrainType mColumns mRows mIsWater
+  mHasAlpha mIsInEditor mColorType mFirst mLast mAmbientUnitChance mWaterAnimationPeriod mWaterDepth mRed mGreen mBlue
+  mIsAmbientsOnly
+rows dbterrain 2: 3317a18d 69fb38e6 15: 02481a76 453dd41e bd8fdac5 0f00e617 b186acdb c22ce2aa 6c46d71c 978d5949 963f3281
+  c6607f05 dbc00f9a 9c370882 a5f63ceb be1c7452 ff7a5cfa f3794a9f 5de956cc f8525f63 0a7b2333 9e613bc0 fb467288 e188b4b6
+  55f79ab0 33ab5a12 3560e380 6db9bd62 602fa02b 61e2a311 - - - 5ee1b75c d5492490 15128c0b efec4cef f88b929f 252ed581
+  cb06fa93 c2b1dc8d c81380f7 23c1a437 a485f59b e61e8e24 ecafeb53 9683fb36 6a03b8de bddb73b5 9613bdbd 848cb2b9 c779f46e
+  2586bfee 38fbabdd f2b92569 10bed07c 147ad5a8 84a4b12b 677aee9f 83ffbd78 08058029 36daf650 9d608b49 ccbaa1f4 32eb0e30
+  09001df9 687c8057 8e8397f9 cb44bca6 bad23d0d 9412adef 4ac97108 2b5f5832 28812c5f ba0def34 b1cb3c82 ad8ba3a3 41a04417
+  53f67eb5 ae4c3e8c
+fields dbterraintype label mID mFirstColor mLastColor mNameID mIsInEditor
+rows dbterraintype 0: 69fb38e6 02481a76 fd3eb4d7 38fbabdd c22ce2aa 10bed07c bd8fdac5 e09397d3 aca93b10 dbc00f9a cb06fa93
+  e61e8e24 f3794a9f 5de956cc 8c88b3a9 0a7b2333 3bec8acd a5f63ceb 453dd41e 3560e380 1c47fe76 fd4a2599 e699dfe5 49c64407
+  7a003a79 b4d7fa3d bb957323 e59b0e72 ac17b487 471dd119 de03333f 81fbeb34 baae4ba2 327314c8 8fef775e 6c2cfc12 55b5f0e0
+  ae4785d0 6945a27d 1df2e31d 132a5d9e aa8bad94 dd3d2d8e 6c0e0d9e 5a4d0709 d976396e 886d2c2a 73c70bbf a485f59b c779f46e
+  10f72978 5ee1b75c f2b92569 6c46d71c 8e8397f9 cb44bca6 bad23d0d 9412adef 4ac97108 2b5f5832 28812c5f ba0def34 b1cb3c82
+  ad8ba3a3 41a04417 53f67eb5 ae4c3e8c 687c8057
+fields dbuiback mName mTextureFile mTopOffset mBottomOffset mLeftOffset mRightOffset mTileWidthPercent
+  mTileHeightPercent mOpacity mID mBackgroundID mFormID mTextureTop mTextureLeft mTextureBottom mTextureRight
+  mBackgroundType mTopOffsetType mBottomOffsetType mLeftOffsetType mRightOffsetType mNumCols mNumRows mDrawPriority mRed
+  mGreen mBlue mVisible mHasAlpha mAttribute1 mAttribute2 mAttribute3
+rows dbuiback 14: b8a0c26f 69e68933 24ccae1f b88decdc e1f43611 c5181cfa 5fbe289c 34: 7e341a0e 71d19076 37a7a7d5 41788ac1
+  6ec94eeb 3426a11b f62672bd 4117e741 a3a9af41 5beef76a 65311a88 69: 0858009b 6d334ce4 22241874 e146d518 371ccf50
+  e06a8ac4 615e179d - ec49fa3c 100: 133fb083 479011be be7d1055 2b482445 f6461e2f 126edd66 86801092 d476ec24 f80a9519
+  7bef6770 408ee5d1 d15907d7 f8796df8 e8795886 2312bfd5 b33d9f46 0a781156 40b785f4 7fe25cf8 5bf13fd2 ca86cedc af786f0b
+  319f3fe4 6036f13d d51ebe2e 07db9e6f 51ee2f41 9417372e dc49b218 c75b015f 30e52ac7 7da19245 643c7d96 c3c94bf1 f043eab7
+  c6c97b63 ef93305b 6c4903f1 - 1611b5ef 54f408b8 c36d23cd ed825dcf 8cf2afe5 0a9c636f 1a4f8ade 19afc2b1 e5b26563 9aa244a1
+  8c987195 a050d5cf 384a9b16 7bb95722 222c006b 08c26c47 172384f4 1dec62b1 9da02c7c e66a0c91 ad6c91c4 1934c6a0 8979fc60
+  dad7b7ea 49c2592a 07e4e4c7 1d1790de eb75d9b1
+fields dbuicontrolevents label mEventID mOwnerID mEventType
+rows dbuicontrolevents 11: 245d3a34 cd2a0912 1e4e4d59 05a405b2 da543c7b 5e86b8e2 9cc0c80b ca5edf4d eddd5ef8 5edf18f2 -
+  c80fdecf 4878574a 37aeac0d acece8ee 60dc7761 4e53cb1d 903f9e24 - e8312019 0269ea90 2454e6e3 4bd8b9a1 - fde70317
+  3193fb64 3dc706e6 82fe6ae6 e23c5d54 3aa37b5e a8aa5912 d4092ab1 b1a897bd ed7eb773 bfe19898 9465319a 5f54902d f6b51e37
+  534cd474 c13682cb 22b010fa 797f9efc 3ab3d954 e8b56285 9e8840b3 fc39da3a bbdc6231 ca67acef b9db398f 92a4a5e9 49d99203
+  fcf50697 8466fbfa 8a995fbd 5950a921 52cfcfad 482e15f8 03d15af1 2600098c 64b4405d 2866c8a3 04b77765 5ee60c45 918a4942
+  3ea9e596 33e09789 c6e6a75e 4b06b552 679289cc c0b04d3d 68488fc3 3fcbd202 cc5e3fff dcdc997e 196d67d0 14b24f3d 89c87611
+  09814315 f034f824 b8a46ed8 - 5237cecf eaccf346 a2c4a47d 39ff7465 e96e24b1 a8da8f2d 58c3ea0d 71e45360 2e539e73 dc4373e4
+  dbfed2ea ba64049d 9e91362b 6604219b 46e2092d a0161c83 58fe17af 5c909bca 081f1ed5 f122d918 19bcc8f0 cd8a79d4 acaa7a1b
+  62947c9d 22ae4166 70a2f9de f17be1ff 1e7c5e2f 356431a7 ee4bc072 8d5c05e2 1ac5f664 974ac1e2 23764f0d 96823ca2 a55ce4b1
+  551db5d2 efc9660a 87f8a89b bec8ca70 ffcd70e4 3c3f750a fe487257 cb3d9d8e d82f9f0f 3a21b3df 051e2b0c a5e4fbf3 60a05755
+  9ea9853c 4b6086a5 409631d8 117906a1 5cd81dee fb36a371 b63fe3ec ebc74738 c3091e9c cd9c797e 13a72b0b 2f824451 76678975
+  2503792e 786f8921 36a15a1d 7080f5dd 89ed5d0c b4960a00 451d8559 baba4022 f2625f67 ae485f33 b893ffaa 8064ea70 5136f0d0
+  ab056666 aa9908a7 6b72d1e2 bd614a63 f2d6c3f3 b4730f4b bfd382fc b4b9d81e 11e561d4 38c9d1a3 80869297 9730bb0a 3197b5c2
+  b0c3eff9 fb8fd842 a6d5f30a b8b7b563 e8328339 825e2114 5ca29534 1f4df188 347857bf 46a35e0f 53a0a29f d4ce3239 facf7ca3
+  32c7129f aaec3724 005dbcb0 1d07b590 9aa687ac 7b76ffdc 1258bbf6 10a0fc5d bc627d09 de41bc0d - f2b5ead4 23d5ea98 b073f73d
+  eac83631 - 368ee6df - c3cda2d8 0ba52ff4 11680337 d6d873ea 55df161e fa76f665 79bfc399 8a80e811 6d74d3c3 ebe07b87
+  cc0bcc9d 67aa0d47 6bcdb35e dd09493f 33e2b22b 48b92ea7 315b807f fe53d59e e380ae2d a17cbe78 780c4b63 162022aa 3239b290
+  83840567 2a27aa99 ca98ecdc af6c8192 f21a410e 6e5097c7 81087d7a 73ead463 c6452640 e2f77b28 0de2210b 726c3d4f 50524db1
+  77e77241 09ec60e5 b4415c49 7a39686c 95429ba8
+fields dbuicontrols label mNormalFileName mPressedFileName mFocusedFileName mButtonDownSound mButtonUpSound
+  mBackgroundOpacity mTextBoxOpacity mScrollBarBgOpacity mLeftOffset mRightOffset mBottomOffset mTopOffset mID mFormID
+  mGroup mControlType mFormIndex mBorderThickness mLeftOffsetType mRightOffsetType mTopOffsetType mBottomOffsetType
+  mBackgroundRed mBackgroundGreen mBackgroundBlue mStringTableBegin mStringTableEnd mFontTableIndex mTextForegroundRed
+  mTextForegroundGreen mTextForegroundBlue mTextAlignment mNormalLeft mNormalRight mNormalTop mNormalBottom mPressedLeft
+  mPressedRight mPressedTop mPressedBottom mFocusedLeft mFocusedRight mFocusedTop mFocusedBottom mMaxChars
+  mSelectedListBoxRed mSelectedListBoxGreen mSelectedListBoxBlue mStartCurrentSelection mFocusedLineRed
+  mFocusedLineGreen mFocusedLineBlue mStartRange mEndRange mCurrentRange mPageSize mStringTableID mBlinkRate mIsVisible
+  mStartChecked mListBoxAlwaysDirty mSortListBox mFocusedHasAlpha mPressedHasAlpha mNormalHasAlpha mAlwaysDirty
+  mFitRectToText mScaleToControl mLoopMovie
+rows dbuicontrols 131: dcb7396a dc09ec8a 4c9d5d0c 077961ca 7c6aef04 6129c389 8bbb9f48 cf52dd93 6ef6d5be f5b1218d
+  9e16add4 ce083a17 a14f698f a152a331 edbe3756 5209d303 0cfe7923 ebd1eca1 - 44a729ac 0a74e0ba 9fbcd7cb 57d51476 ad830d6f
+  11ef4fb1 0071dbf9 f058b78b b1cb3cb6 c8945865 7a87dbdc eaf11be1 e7f72fe2 6f3cb2a1 950168e9 - f5424e5c 34c45495 - - - -
+  937c9a24 5655e0ca 8b466280 27834784 a858c5eb afcaa884 ab95df7c 35e26999 82580b60 a88648ce e877eb44 150207a4 ee206d1d
+  cfd5ac5a 404daa24 92614737 - bd7fb9b8 10c3d3d1 af43f4b3 059680bd - - - 66db1074 cc2b6be3 7e3fe5ae 1c0836b4 8baa23f5
+  c51593a8 40d2ecf2 1ab4e237 af0bc7e6 b536fe4d 763b17db e796632e eed9fb35 16246811 fd92a890 7bebb1cd 944449ca 91349d7d -
+  - - d457491f 87bc8054 5384b776 82bfc009 35484a5f 78285639 ed2b3ff2 5d27ef35 ac02f6b3 c479ef92 0fce3162 b584e4c0
+  03ed23f0 - 73951b27 39a7d929 42937782 6fa315fa db5164d4 e7a7e8c3 e3806b2a afc88929 2ef7fe37 9ba950a5 781e1918 ba4fd927
+  6dd957fd 2227bf9f b7c18547 2fde6708 bc78700f acd72c91 97b2403f 86ff3b82 - b53cd271 a0aa3f8c 88df3d2f 4239bbfb c621691e
+  92197b0d 695f4c3f 217d1c65 c2e33f0a f3345609 8afc4eb5 16b1f98e 0f10e7a9 b5f8fcac 17c2165a 4283f128 57280981 9c83b668
+  3624d372 6e742f6d 5455e55f 364a51ff 22bbd4f1 297: 22313259 167d8696 58945e3d a32753fc 56c41a21 dd02e2cb bd27373d
+  0560f87e 60c626d7 ff6d6ae5 3a7f05a4 b411d010 b33f607e 4ee65291 070d9e32 5fdb4ea9 f1ad3c96 8b542105 2e9cfe8c b05b3df8
+  80127872 e46e81ca 756910d0 40b856ea c3485252 6c4fce4f ec4262eb dc111816 eb462c79 95e41e54 7506f55b bb4e0b1b 6a0b2dce
+  087627ed b1bf605c b62deefe 393ade20 fff885cb bc6dd7c5 425b880f 916db401 f380b3a6 350: 2609868c a2c43acf 3c9cb45b
+  5612a2c1 96c289a5 e87d3161 473684e2 892d91e4 1f423077 1936af1f c6c1ab92 8d2d271b b0772b6c 6cdeb6ee 388: a48a852d
+  375d0494 b5933061 5f0b8741 90a40530 88592cc3 60f4be58 0c5c515c e3f2036f 15ff34ce 6ad1b44c 34f52d95 2be5c254 - b3035225
+  a3c210f7 e7cfa664 86fcffd6 e53e67a3 3f29f46c 8209a230 3fcf4ae0 480e490b a376f6f8 b7159baf 355c939d c2fd1a53 ac0b697b
+  8590b80f fb78fc49 57b75d7d 4e94274f 8c5fc08a 1cc89864 77a68dc6 f83e3fcf 0f51d584 083df962 f3520fe8 71251642 03944c9f
+  d2b94725 7697f397 305f5f5d d326e124 b5e02178 8439e420 cc96a653 - - - - - - - 13783e3d 008ac346 d2db3c50 6b515917
+  072f13d7 9700fe46 3c0b0375 550: 41fa49fe 0835d1c1 20a54134 f6e3512c 20f3d0fa f815c0d4 dd25a1aa 3d4ed7c5 63956552
+  59d0bc0d ace6ca11 960ca5d7 988279f0 f4ac2f82 34c243a8 f1bd931c bfc36652 577: ef4bc044 9870a69d 892d6381 1fd9a700
+  c1f3a6b8 27006e0c 81e7d63c 1a902baa bbaa9df6 bfebda04 18953388 2cbe6dcc e52cd006 bed0952f 80928276 6fc25646 f407df4b
+  8eb5d8a7 4c493947 2b41d096 92de9b65 9d38cdc5 09842505 0d2ddc04 0666fd01 6b2e3f3a fae30314 0658a4b9 70a57d12 8aeccfb5
+  ff0e2f7f 700: 2d8a9d83 5b057a54 8382dad9 57db9781 e1f89146 c3146fe5 7c20d615 9f30a3eb 4745ec78 4050d651 8c4d15af
+  02add4e0 5b82c496 e0f568cd 373f3743 f035af5c 712c4fd8 f174c621 4c354e83 2500cfd8 92ec37ad dbd08268 4f6e1d98 c182e797
+  fcac1c50 d0d619cd c12cbc07 e38ac1e3 63c8e1d0 87315eb8 4a4b47f9 b81495e7 09bfb4a7 cd11e794 62a02389 d839c018 e1416200
+  2c650a28 8c7d8aa6 5a2b9001 7a58c1dd 374770b6 085c6c50 6e6d62f8 6e45a5fc 9ceb52b7 662d2425 03fdde1a dd42c579 70c41e95
+  5b3422ae 14ca7278 bb2decca eccd5b05 5b0fdb26 8973b7f1 5b8486c1 5dc5ba7a 99769801 82685085 293f0034 9afbb6d1 643ed59c
+  8115e415 d104a10f 217d785b c967afba 83b4e76a ac30a8c8 6f6ba5a1 57f894ef 96f9d724 68878777 26a0fdec edf7677b 264eef20
+  548ff302 94d75d64 1a6e0a43 cab87626 61c09373 eeb9f4c5 39a99922 f78926bc 7d0d149f 8a00c928 7ffe5e9a a6d53f3f 8c1e8695
+  1e7c28a3 bcda0d61 bd949d8e a2e4de7c 454aaa45 a125fa6f 36830c94 - 63a57920 e3d2f925 772fce12 45f9e4e3 f169aef3 342572be
+  875f42bc c647e02a 6f2139e9 a24d4917 2f596b9c 6690f4d3 ea405400 dbda5cf8 f10c7a3c a899de4d e4f20353 6e72c45c 1a5aae89
+  90b119a1 296d5d34 afd4db15 8f179ad4 2e5ad4c6 a8ae260a 4e0818ac d7a6d82f 0e214b5f 4d4dfa39 321624f1 4cb0a31a 7fa928d9
+  6e1372be e5f8a205 a6fd9583 d530f33b 41ff06bd fd83abf1 1c8e985b 56bcade8 6715ea91 c3f7d0b2 d797ad6a a736ce28 fd81d06f
+  0ae55557 cce56d9d bf5f58be cf92f989 d88558aa 77cc520b 77896ad1 3342ad39 7b446fdf 86ca6033 a02609a4 90edb167 5091bc61
+  56ce62a7 c2d6b3f6 3706dd53 c9ba1d88 8b7c540c 693e4316 b6534e8e d36af346 db33243d a37d1a4e 112a6a2c 0467993f 60af906d
+  fe244e41 4f93cf74 2eafbcdc a86bc26b c5a21d7f 6c87a5ce 25c3f748 76b8b6a8 0534f8e6 7684ddb8 41321800 d1f8b530 0c44a657
+  3f7421ef f649fb18 c88db738 f95ac985 f62bbfaf 44212e9d 5761b8d6 dfdbbc71 5f0fdc3a 706ba81d a2b9587b 9eb43461 c9f9af41
+  e04392f7 db72a69e d64a0df9 c2383145 622ddd19 1a2ba443 395d9431 2ccd5e7c 3630597f d609cf33 6d4abeb2 5c47d8c1 05794bd3
+  948f302a 48a9607c b1581092 1b6ecf10 48595923 cdb7b63c 3154cd70 aea8bd00 160ae206 1782822d c438e4ae 9c40f70e 2f824451
+  ed8080fa 76678975 2b962f4e 2503792e 879d8387 786f8921 33535458 36a15a1d b5be07ea 7080f5dd 5a3b5d78 89ed5d0c 8d805a9b
+  b4960a00 90b4d742 451d8559 df335635 baba4022 ea6361a6 f2625f67 8e6451e3 ae485f33 e8f07ab0 b893ffaa ddd2b724 8064ea70
+  748b78a0 5136f0d0 eb0b53c5 ab056666 117906a1 10cbc43e fb36a371 b63fe3ec ebc74738 c3091e9c cd9c797e 305eb8f2 e8328339
+  d311835b 55b2004d 7f3c2a13 45aae456 28fa7736 e50be7da 4390725b 6128190e 982: 665e8f8f 998: 2c4261af 1014: 92532c91
+  1030: c8708412 1046: ac3cf7cc 1062: 46f64443 8b906a02 a6e50b13 846dd071 0fc7ca47 3a2b2ef8 681fcab9 2fd1b354 1085:
+  39d14d21 1101: 67011a32 1117: 768249ab 1133: 7a840491 1149: fb5c7cae 1165: aeb10911 1181: 23d1a0ec e47edb18 6b82ee8f
+  ba925099 84eddbbc 905e14c6 cc0956d2 1203: 41474aab 1219: c151161c 1235: 74647c75 1251: 4c8e76c2 1267: 5483c6d9 1283:
+  ee113554 ffa113a4 6ac5e7cf bd777b0c 2d98ec67 1303: d272b3f0 1319: a050fb39 1335: 504b406e 1351: 74f55945 58f31555
+  1d97729b 04c3e5f6 87218129 9dec9cc7 1372: f333521e 1388: 7fd32571 1404: 5be8f3cd 1420: b5863af4 1436: ed957e6a
+  cddef4e9 831ba219 30a0103e 04c398ce 043700b6 64489a14 81ee4051 cdcecf70 b17d986a 7a1a28df efa33734 97f8ef9c 10e3c721
+  fcb2f834 1466: beed041d 1482: ceb4df45 1498: 615d61ee 1514: bf892993 1530: 7d4e44de 1546: 21e9bf5d 1562: 9eed7129
+  1578: 2cab36d0 1594: 334dbb60 1610: f40ff56a 1626: e2991d92 1642: d126e62c 1658: d36da245 1674: efea3c85 1690:
+  41f384c9 0b1d344e 2498: e953c63f da5fe6b5 8ed6af24 89346cbd ed2cd238 5c79ce1a 9c0626f0 4f99ec6f 980520ca 30854679
+  63956785 24e34449 588e8951 6eab5ef6 89ee62ef f8194352 8319fef2 c64f6880 3e5466ef 04821401 50969fc8 000eb0cb 459fc42b
+  f28db810 25b9b450 fa40b73f 66cb8fd3 df8427fb f193ba48 795809d3 a1f8347e c5c48c51 58cc415b 67d11b78 a200242d 0a6c1cf8
+  e9816743 9220863e 736fa4f0 54697876 4e757967 9b0ca63e 604cb66c 4c818867 bbef3690 1ebcad97 c5ab52c0 21891b1d caafc3db
+  d7726f18 8c9f6233 2a62aa8f 42940b1c c77e9c24 2177e4cc ffa68d54 f2438dbd da18d996 979eaed7 07a90827 0f6244c7 0584c89e
+  86ddf2a4 1017492f 56d20924 a82f5966 93e674eb c5b21663 5a0f3fd0 b938f591 20044aa5 2efffaf8 e4deea7a b777e214 fdcdfe70
+  2895c370 7aee473e 6e89d010 31e4d5ca 6cab32e0 aae26995 f728e238 175fa4f2 1972e9fb 3be3a583 1a366851 735e6b77 e0141eff
+  1d4b6bd1 2e5720b2 d138c5c1 cb4370ef e6e54d72 ae573b99 f5876177 c65bceb9 17e6185a 74285b21 6a836315 692113cc 5864d6a7
+  492ed223 8b8ec761 b3c733d2 05b70e21 294a4537 05b9f6ce 9eff7bac - d93cd045 2479c338 18d32f35 e962aeea 8fd89e6c 659824ea
+  d23ca541 383e37cd 70495fde fee7d663 0e492c67 73062349 7475827e 0198fd4e 7fec2f75 1c2bd450 8febebdb 85379b58 facce9a9
+  fe93cbd2 25036a23 1ff26a09 3bbc5797 2b82c4d2 4c54c7c6 86af5126 2e1fb5f8 380091ce 9dbb6235 7b5841e9 2508ba4f 62c6266f
+  bef27931 49ac54c9 ec3a65a9 4bab1d92 91e06828 068608ce 13ef6397 48df509d a53e9f43 eb195f71 16a036a3 30f51c13 ce48d989
+  244d95e8 9059872f 3ac536bc 9845dc95 0146f044 c3a09d52 09f1840d 15c09749 b0cc820d 96127c17 45c5024f 689bd2e1 847fc1ca
+  d95ae4f3 b938b313 15e2e1d1 3526493c 955fc5d2 77ab310d da060fd5 e9e0a812 e002c534 b05001dd 6f3d1c83 1acc7f99 ae06eabf
+  04aee2d3 d1f246c4 42111da4 721624df 53258c2a 2c2f92c9 b28ee3f2 52ff38be e9eff6ae 5fc25c1c 0e545fc4 38d39e98 5edbb4e5
+  1b082e28 57b464d2 bf7f20d7 5ba58447 77f64565 175ddcfe 297c935d f0b23320 fa8222e6 d7395eb6 2a46a14d a784e8f0 9eb67cb8
+  8b565af9 a9e75d0b 0086ef93 ee983813 cb46efcf 100c4dec 8eaad306 bb94f02c ed8a0c6f 39e9b9e7 99658cf9 f338a471 a15a4ebf
+  458b15d9 4464bfb9 a258f14d edcc567c 7581b699 cc64ae03 bda171cc 79c9e211 c0b6402c 05251be0 f1be4418 af2d622b 19b7dd72
+  be07bc28 939e234d cbdc4991 2d04138d 0c92fa73 990666a0 ee9ff3c4 f030f7df dc0e7be7 85f09503 b94dafa1 d2d19651 c7648300
+  94f09c07 894e0e50 14f66681 78b48676 72aae1cc 9d5884ea 9c4e4e78 00eb0d78 48281efd edc30f7b e8a7da9a 00251450 b2b14e59
+  d25dd46f 9fb780d3 f42776ad 86e0c174 d99d4d87 47edbdbe 9b3b09ff 9ccab539 697d1519 ea9ebec8 49ec5d6e 291f0d3f d468ef86
+  a8390361 3650b205 e7f2c5d8 0e46b81d 0b180760 ba79ba7d ef1c8b99 1aac29e4 45e179ea 277c8e00 f1066ffb 037bd281 c0920425
+  fcba1b44 79cdd586 cb556f52 ba34b2cd 8b6e3411 9977ed58 f34e917b 3cf5f029 5ef74a50 b7545594 e9542646 bd88781a 7fac79b3
+  ded6f500 0b7cf04e d46a6f74 a15d0583 2ba35cd9 d226e62f bf781d6c 09a8341f f64fe934 1032fb11 ccb9da72 75350fc7 11c8fd9f
+  1a0f0f4a 4ddfcba2 e6a36bd1 dab1c66b 0e3da7d0 b1a99f69 04b05d12 0c8775e4 449fe00f 1ecb747b 71f9ce93 ef8774f7 0a33e225
+  06e6a6c8 7cc53879 6b1cd80a 30847b55 32d2d0f2 51f50b21 a282bfed 3baccc85 a19e2be2 99dc2925 1043819d 3b2ebf26 677805b5
+  5e746c97 9f274934 e93f78b5 234e8c24 13608a25 e26065e5 e4b316ec 5358c9e7 34df4e97 1f844498 3cda042f 3c619334 6f8896c9
+  cfb9aed4 e4e17487 c5df9f9e b2964a8f d6092d8d c66bc16d bf9ded87 a252a5f4 921584a1 ccf796f3 65a2088a 5c009727 91424655
+  8bbcfaa2 e8f01c27 b42f2929 a49fbc23 332ef8d0 77ff5fda 783e381b 015b9a55 68a91dd6 a954fba8 5e2221a9 a1ae8a4d decb1b9f
+  80933fec 99927216 58d4484d 08136657 2f42927f 271f873a 63e50a83 72db3843 494576b6 373baa0f a7724c17 b850f821 ee578966
+  dcb542e0 37d9a436 0c7965bc a2b91ead 4b28758b 4356ba3b 86980799 789854bf dafff245 0187487d ffedac0b c951af27 2f69c77e
+  10ecb185 b70ae168 10948f33 0c8f1e01 c9f0a4c7 455b50c1 80de0ec4 4f9393b5 b35744df 0d674601 118e8435 56f20d82 df8a80f4
+  a479676d fe399124 a443db14 526c1b8e 8babc9f6 67952362 cb43fbc3 31e50a0a 4db3d9d9 a9d93fc0 f75d9509 e06c186c 739c7c86
+  4a0dc6b2 88d42b7f 76637216 accc69a6 927e0837 83c3d250 1cc05e8a f1d8228d 4f17edc0 968d3496 f5ab3f0c 0167433b f00fe22a
+  190937f1 20492ed5 d54e8262 de9675a2 aba7e28c e9e49f18 ae119c71 580b307c 723e6a02 0dbb34b3 ee370cc0 b6a3d55b 69a8b48f
+  63d86731 e7e3bd9c 76970c8d ef007eb6 9d3886a2 c1981c04 dbc1087a 0ee12eb2 a4a61e91 92dccdcd 34acd8bd 4283adca 27ae932f
+  80dc6903 5474054a 24ce142d f9eecbd7 04ab14f6 402169c6 9c7b33eb 5ac7c05b 096ecab9 2802f917 bc4ba181 e7a3c4a2 279e7371
+  9d928246 7b991f3a b510f74f 8fc95347 5dec73e2 6507607b ea4bd153 5c254750 a2479081 488b2ed0 456f230e 8ae567ec 55cffdc6
+  3771a33c 9717a9f6 2acb3a74 a5978513 8cfcbcd9 e4e94471 3d7a2a55 20d638f4 c24b7841 7ec2ec14 55851103 e408773f 132a711b
+  6d80fe4f b1add743 df072023 0cde8fc1 a0604b01 1b51f142 5e0a53fc 47fa15ba 4da8e7bc 3974db70 0e80a54d 2ecb6ef8 f464c32f
+  74d57c08 57e7dc01 379ce3e5 c6380c3e 0a890491 fb521959 ff497078 e30b44c8 d7c0484d 1e534d64 b4df487d bc6f41a0 87911883
+  b93dd0de d22571b3 75849268 ba863076 782965d6 be6de070 7dc47e7f a0a716dc 529d7bf9 206fa0e6 0a852b30 fc4264eb f8fbf05e
+  2aac138d 7aa2e648 7daebab4 d74f511c 312dfc8d 07753b9a f52d42c5 1053a266 f14c85d2 60dacb84 6d56d9db 30210492 39711041
+  fc3bd467 400463d1 8997359a 026f031e 24d6b8d9 c510c174 d810238b 70f3cf02 db6e35bd f36d7d28 a345da7d 56d72d10 f53461ae
+  76d75689 23f89ba3 28c09222 b7554621 3e4d4950 d52956e5 cf6e4e70 5227878a 27c2fbe7 58710fe9 c5a9e96c 08fab1a0 7185944a
+  77781759 79b51f04 975f2f09 4ca3604b 6b697b13 7e282267 ed02a93d 405eb4c4 664a46b7 340865ff 8c001cd0 312daad2 b58edcdc
+  796883f6 7e3c292a 50f2149f 72096421 f367187d 3f395553 a5c53cc8 a887fe5f 808abe60 bb54255d 8de460a2 1a13eb46 56904704
+  aac3ade2 473af564 82b9a8dc 9e2f33b6 f274a2fa 7d67c683 350e2ac0 b37b1f94 2463b304 561785f7 3fd85048 7ceaa240 83929e42
+  df39d261 310cdfe1 261c290c c4d08d67 b1b4dc0e 335667e5 de59d5ad b93d2c34 120e61fa 4d9b1cec 2e7b80d0 f04b85f1 217f25bc
+  e4d1055b 3226: ca2fd682 44ad2222 64e65287 e8ea85d0 a614cf77 8878087b af683c13 d3299d4e 20ba7e3e 03b3b26a e6ebc04b
+  8cbe1621 8041a79f 39a59dfd 06fbceee 22cd3d2a 79296c3c 80c50e7c 2e3fbb59 30ccb4d0 48b00378 59f1fa88 227b6c91 6462ff6f
+  93a4c718 ba5d16be ed8c94b3 a73fe449 9a4c2939 f722b9f3 22a10989 05dafb1d 0ae03da5 44cda9be 99630141 b2fcbea0 5bff4730
+  bbe3557a 6b294d7a a4270b77 31e10451 57a2a377 333de8e7 6b617bc5 4bb8a536 3388344f 5228d1c5 d1973416 0824808a 9a4db3b7
+  44fb2485 241c37ac 322f662e 626db96e 5d9cf876 ccd460d8 dd9a43b9 755b5ff1 cfdbd139 dcc9ec96 151a0cd4 ecbf0ae1 50dd1a1a
+  ba2e394d bffabee5 4251d5d7 0dfc2a41 5c973299 4b361bb7 2f911256 823cb9ee - - - 46580c35 a7b2b072 0b86f727 ff3261c5
+  bf1a8a79 4801ec10 3350: 6f1b99e7 94250504 0f51f9a8 d8ed038a ded59162 bd94c4ad ecec8ef4 6b603ce4 4ad24cca e992067b
+  4853ded1 5cfd1bdf 4966adb0 6ca78a0d 58b89b98 2882aff0 9f7aa69e cb64971b ae6a5d49 cfbf2054 9ac44461 52476e04 0dd8c5e7
+  a48e4d7b 42b0167b 3af8b98e 3400: 53d3c93c
+fields dbuifonts mFontName mStringID mSize mQuality mBold mItalic mUnderline mStyle10 mStyle08
+rows dbuifonts 0: c0103980 e1141028 47231be7 ee3a69a0 b3d8f384 - 22417b96 - 853323e7 0baa18f4 5c25678f 10aa1661 62f3ddfd
+  - - 38828940 471c0e4e 8d8330e9 5dd46d3e ef23d58c 41c414f7 95578f59 6080b587 3ba536a4 f8e72800 48f09371 fc3c2fa4
+  a5d2e4e2 8768bd7c e169dc75 af4c067a c266edef 6a8a5b1a bb1b662a 8294216d 3ba515e5 0e904c02 eab6dcdd a3bbd27e 80988cc1
+  61e22e73 cae3b75e c78d0ea0 27c437d7 ffd35f88 3965b45c a15308bc b799473f 753cca09 cb14e553 2a982c28 a33ca56e e3756d67
+  dd143b6f 5cfef2ef 36bf1106 55ac59da 46a7a96d 5eba9d0a a1027cd3 a4430172
+fields dbuiformevents label mEventID mOwnerID mEventType
+rows dbuiformevents 0: cff20449 d8e5987b 3303ede5 5ac90bb0 29ac3d50 2a6708ab 1aa11d3b f7898a09 1aa85e4a f578fac9
+  c84fc0d1 40db18ee 773943b3 3af58801 f8d8978c c9e24205 833428d0 97498854 9f333f87 c26b872f 96913aae
+fields dbuiforms label mMusicFile mFormID mControlCount mControlGroupCount mLeftOffset mRightOffset mBottomOffset
+  mTopOffset mDesignedWidth mDesignedHeight mHelpTextTimeDelay mLeftOffsetType mRightOffsetType mTopOffsetType
+  mBottomOffsetType mTabbingOn mUseToolTips mUseExclusiveCoords
+rows dbuiforms 2: 06aa6d20 13d2d386 e3393443 c77709cb caa7f447 e1539f0d 7b53f937 53e8c315 3e5904f8 372d1770 dbf2aa8a
+  a52f452a 8e88bc62 15cef33c bd717582 e55b1872 34dc50a5 9b2c6148 79f50f8b 5a079388 5cc82b0a a9067011 cfe5ec91 3e4e9b25
+  0bb13855 48ad5d85 39533931 246fadb7 e1e55120 5aa291cf 4419c7b9 08b3030f 7f21327a 40784450 ead6b6a5 5814c22b 17605447
+  2766ad10
+fields dbuihotkey mID label mModifiers mKey
+rows dbuihotkey 0: 3f3e96fb 438d8b10 2a2e9187 00c394fd 3a1ae11f f241a71d 2b322493 d07ec2d0 ef127888 d7e5d355 8ee86ac3
+  a90502ee b01f66c4 48425c2d f36d0f7c 9e2545a8 3f40e763 61d0c686 dc589463 4cb24830 508ce5fd 9f08da0b 323ecf7d 155d3334
+  0298d9da 20583cd5 de1064a6 b8f4601c ad3d40aa 132d5289 841b2dad 9096a838
+fields dbunitbehavior label mIndex mCanMoveFreely mCanPursuePastInitialContactLOS mCanTargetEnemies
+  mReturnsToInitialContactLocation mCanFlee mMeleeCanMoveFreely mRangedCanMoveFreely
+rows dbunitbehavior 0: 8c92fe0a c6caa8f0 960332ac a184990f a19cdd57 063de9e8 c43c1ef6 cf4bc4fc
+fields dbunitset mName mID mFamilies mUnitTypes mIncludedSet mExcludedSet mShowInEditor
+rows dbunitset 1: f52e315f bbb2603b f6041d34 bd8ca275 e87604be 2ac2b6cb db2a749a 003953ff 1dc1b33d 37ef5287 89899dc9
+  a79c5294 e7e52778 421a2fd7 c48d88c9 50edba90 020e64fc b8ec3d7d 8105c32f 42a56c25 40f1ba53 257601f4 459e181f bd04f613
+  2873fc97 717c7199 61593cc5 5273f518 0cf0b968 b1506e0e afb91017 71e25db1 8d924221 bd08f339 491ae9ab 4ef1b126 add1abf7
+  8928dc07 cf47aab5 9a26a288 8ed0c221 9cdd7cda f087428d 704bd154 fff86e68 e0ff02b7 e180f118 966a3ce9 602ce086 b918be67
+  05008cb9 2cb1903b 1dfd6188 6e0cc979 b174209a 020bea06 e14aaa4e e79eb4f7 d71a6cf9 01cd247e 8a4e6e8b a4afcc41 4acf78a3
+  ef8d96ac 06380e0f dbe6ef06 1658abe3 75947cbd 6a2712b4 0d733f62 68fb0b3b 0d0c0f6f ebe4bf53 9a988567 bf0e5bb0 f76efd5c
+  875eea5d c2b14ddc 6205c5a0 b9ef512d 01b2887b f591ac2f db58b1f8 fa62ec09 4c916a11 3fe1cddd bffa320c e08a95e6 3a589c8a
+  97dff37e b6929946 7045bb3e 1eee3b2b d90076e1 80538595 b0f330a2 8c15184a 1cd25371 2faf03df 1de13797 7f57ff2c 5577b8bc
+  c8e01436 5c324374 3a170197 9490d9ee 51dbf75a 122894f3 103c6a14 982c0134 84a12d08 95d6f22d 5c56e1bc d7c21de0 e667017c
+  a9ba8154 5e46c0f5 232127f5 e4b4b78f 397cfcdf cea65a31 8a86b447 baa21692 aaf3b80f ecea63d5 983bf4d6 f9ed74e7 89892476
+  3bc0f09d 6549ad70 5092a3e5 a0758927 a4bd4bbe 5b4a51ba 66f4a3dc 6c04eac3 44df76e5 9ead3b80 5780870b 0964a967 4b931bc5
+  ce5d62b4 05d7cac7 1a566224 cebd57c5 174a7177 - - 317b039c 2076cf7d 4f3b17ec 9a0ef72c c8623e18 23d286ac 3ada4eba
+  19210e91 f0a76119 8d716376 c20d3bd4 838a4a7d d5145af6 3a4750a2 0f53f450 8e83f407 17b036c0 4e4317ff 3be4e714 48eb97bf
+  3eb1d141 83a7052f 6da514f8 7ea6f753
+fields dbupgrade label mAttackStep mHitPointsStep mSpeedStep mRangeStep mShockArmorStep mArrowArmorStep mPierceArmorStep
+  mGunArmorStep mLaserArmorStep mMissileArmorStep mFlightTimeStep mLeadershipStep mAreaEffectStep mTransportStep
+  mAttackCost mHitPointsCost mSpeedCost mRangeCost mShockArmorCost mArrowArmorCost mPierceArmorCost mGunArmorCost
+  mLaserArmorCost mMissileArmorCost mFlightTimeCost mLeadershipCost mRepairCost mAreaEffectCost mTransportCost mMaxLevel
+  mIndex mHasRepairStep
+rows dbupgrade 1: cc6e847d dcf94c51 e62ac460 e4b0ebf0 fdc225cb 9d44111b 799e75e5 0e18710c d25474c2 5eb158f1 2df3a3e7
+  47788566 c7646f7c d94dd59d 02528bb3 0332e491 32fcf22c cc5baa2c 5218a479 367c9fdd 06db1752 45a92b83 448ef7f9 6b7897cf
+  25bbe53d 8af84ff1 7eaf1687 54617001 23796c0b 9ddf4cfb b5b9a397 88eb88bf ccce5e5a 50a49436 008c695d 46db9770 d7f37a07
+  ce2f5915 5364d0fd d97ac16b dff75ffb ab5bd878 8dd9dd4a 7f2fdece 3b7eb7ae a79a4718 0d09ff54 f0534112 c1f0436c cebceaa3
+  ff100f99 c54e6243 bf9ad5e5 2ebcf7bd 14798898 42afd4f2 5bc9b05d 9abe8dca b9809dde e2f731db a1bb44dc 1066cab9 c412c8e7
+  7f664a5b a5503142 4d9f2f24 e693bcfc b76d9f79 0ed34290 c5e4ddcf 680dc0e8 54392516 2dcc5254 364da856 ef2f8c7e
+fields dbweapontohit label mPercents
+rows dbweapontohit 0: 7c784bea 498fef98 4b26f8f1 fe528c85 d485be03 f18e718e
+fields dbworld mFloatValue mFloatValue2 mLongValue mLongValue2
+rows dbworld 21: 60817c00 d8e0c223 - - aaf4dd18 97741a0f 2597275c - - - - - - 8b4e0b23 d390699e 119a426f b2a63e1b - - -
+  - d4d3e97e 3c83a92d 01443e48 805a6a5f 99359c5e f8ec374b 0def9a67 16406658 951609d1 79d8f375 97e784db 9d2b8947 cb4ec3c3
+  b2f0dfcf 5627e926 1f851edb 83480207 920fe5f7 fb51c784 927a676e 84625132 aa6a6dee b5e22cdb cfadcf67 58030a00 dd64972a
+  41ab01fb 5c9764ab 2f4afcc0 876565f9 ae2405be - 90f45dc2 446f890f 6fae120a d350eb48 f60ffd24 2bf6dcff 4b5f7c5f 6d1ad806
+  d6e5caaa 08fc3ce4 8a3ca747 48b2b02e 8a814e95 63c31925 a2e77a21 e174d3aa 03514406 b9d46712 53495372 8f36f05c 6d06f0de
+rows epochs 0: c26ab1dc a87e1f5c e548a63a b3810a6a 63c4cbf8 a31a5e27 94b31b02 a7f797b7 04e4e7ea 41b55533 a230c131
+  1c6d323a 3514a815 2111b49d b32aa73f
+strings 0: 8d50c2fe 6fc0ee45 5a7c6c13 5b154fb3 f9c984df 19982c3a bbd81b30 acf47145 - - - ea3495a3 f1ed4815 59d2cf1c -
+  c0d4f082 - - - - - - b38f738d ff00e782 - - - - - - - 0e16f330 - 4f59c5b1 - - - 2a8a9038 50: 8b2b96ab 8ffb568d 806ec2d1
+  b555f260 bbaeb666 031a28df 75: b546a75a 100: 66a9f8fd 0c08dbd4 124322dc 212f3714 035d4f4e 9358a1d1 b79bf675 a10a33ef
+  c2055e75 541b9b5b bd29af3b 5920e501 e33b63b3 6357f72f 9d80c316 0f6f8fa1 e04d61f3 56d9cf15 df428d2c b6db6b30 20fbf435
+  7db4bdc4 698a77e8 1236ee5c f84f9dc3 4ee6bfb9 d9bcdc14 e335bf07 fe9dd88d b28f3010 ce6a15e2 9a88fc5a 9d7ef287 57065da6
+  f86f1c0d 810ce3d8 ce4c6f1e 43c332c9 81112237 fe65643c 1beeea76 169e9d3d b11951d0 144902a5 82eeae83 c5dcc2e8 88c55832
+  a6006dcd 1237e391 140b3db7 9d4ae2fd bdb996c3 b5e0e387 cf957708 57df558e 5a7d54d2 5e793708 528360f0 67232533 e10425c0
+  82aeaa7e a681d606 e8fd7092 7557de59 8bee66e9 afac79d1 99c044cc 34cf575e 9d792778 dbf652ee 9390a8ed 54eecfeb 51861b8f
+  e16f42b9 5c471d9b ee3cbb49 2644f33a 0cfaf8c1 daa5e5e3 ac9ef9a4 dc668010 08e6e20d 2c237664 e7d627d9 753890e4 bda947ba
+  d69aaf46 fdc2a9d2 1cfebd50 d19867c3 acc6ecc0 e22c19c3 b8d6808d 44892428 81008971 8c4f5676 563bf8cf 611c89cd 48d46fd7
+  37a62c8b cca63a39 dc6cc36e b7c0bf52 58354616 f7c56c4c c142b77f 683905fa 62c62229 12236a92 a981b4a4 28cc2fd3 c8e2b255
+  7fe4d705 23b32cf3 f043166e d5002bc5 619b66e4 319764ed 6eb38686 400699dd 98d99b68 1000: 618c6051 82b22cab b3c5e1ad
+  ec3076cd 91af86b5 fce45d5c 8fa63ed1 4e3aa61e 90d2650f 1ae3c7e4 dfc2097d b3cf28f6 7dc003c4 3c895b9d 0dbf1dd5 c54376ba
+  8b9e94d4 f02c6cd3 f2a443ca 5c78a6ad 5ba10753 cc4b17ed 045751f8 ca345f20 237081ae b80dd3cb 700dfc41 6035c36a 305b9ae4
+  27444c24 c13aafd2 dcfc9204 9398a144 f9d63eaf d210fd61 513244eb 8096a188 6fe881bc 3a587805 36963ba3 08ea1f7d b97d2698
+  c9122568 1667c542 8e30d572 ba799cea 5f0d11e5 2a057296 ef2d871c 060a0af8 df93f259 384d6fc8 fcaf0e3b b1db8693 573fc0d8
+  fd873da1 e72645c3 c5a5bd40 87620793 f3ecb0b1 2cdb049a aa318f31 376cbb4a ccc465f5 dbe96656 2dcf81a6 947ce8a9 83a05db5
+  e6554434 5d59295f 3e35e72a d7a2d6ad 1326d219 1d64edd4 4033b6fc 83cc3c3e 5df65de3 23e5e236 94ca9822 4a62c943 a97bf078
+  5c143e37 bfb29365 0615a3cf d69926b4 26da6143 a62c0a7a 06d7e296 6351b9da 73b5b28d a773451c 1fa03dac f7c36df3 a870ecff
+  775b94e8 5579416a d28ccfce - 1de3755e 786feb1d 726abb1b bbb556a9 5e02f740 b9e488d1 c4f5573a 338529fa 23f850f4 4fd52960
+  dbea964b d70e3f5c e8d69568 - a1ea8a49 072e5caa c659125f 6e5bf7cf 88be8ba7 bda2a216 5a4e554d 9193529b 8de91627 c6666abc
+  2bc96b58 05657826 98c93d8e 15e3684d f10385a4 57e89e0e 975d652c 9514bfa2 649fa602 d11a0697 e9ae5aab 09c5bbdc e1a81ada
+  cb1115a4 8211b061 7c6b7430 36284974 86671339 6bafaddd 9cc05507 830a3d86 290b7474 dd1ab91a 878ba168 c3d0a42f 457ca3b2
+  7c429313 d88b4ea6 c564a00f 88637166 b0363aea cf1917f0 018d2d9b 34c20a3f 86e04a53 103646d1 7dba791e 6a442b2c 237c8320
+  4d3a40b3 dff61bc3 0545f134 e6f03049 7f376f16 364301c6 33181118 38b1cabd eda73062 b1f94e7a 60097368 5b262524 f89bc8d5
+  ad144be7 ced55154 83a9e24a 0000fb8c b8d2a328 fb62921f 1a43d31b d16e89e1 d5238c8a de957599 5ba9ffe3 4d197466 99c02458
+  4c651eca 697de35d 9c59ed9f f3b7ebae 8b6cef75 e07af7e8 2678c520 7191ee70 72be20f0 0d9394b8 ff30ab84 b31a4b9e a614db7d
+  91aec77e 43b1a386 6bd0bf23 3074c3fa 0be87d8a 5dc1d23a f0f05bea 6a42b4e2 b1310843 ac360e93 0a364dac e2203e0a bb56ffd0
+  6c0add58 3375a129 62df512f c1f9e371 f7a817bd e57c30c9 54b5dd88 3528f4f3 1ff39eba 7b83ab3c d0cee4dc 009ec7cd ce174584
+  72102282 a0878a4c e9efdbf5 9fe97baf 4b147928 47e2e500 496f6df3 6c2e2229 c7e61151 1c90e106 11bd8ded 961dfa1d 5e22df28
+  7b857894 e3968c4f 93d243c0 035a58a3 - - - - cd032f6b 411cbdc9 95c0c248 1a5ee271 - - 29a1bc91 5818ed79 a7498137
+  e98d9c10 c7752fab - - - 72abdef5 4334305b b1f690d3 97f49814 41b1cf09 246e6d68 bec68141 d693e57e 930f99f2 bf3e2dcf
+  8e1c22f3 758292c3 2be99f71 57097cd3 91499ff4 103841af c4f34d8e 35c5d5e1 d0a1e98c 3c0d01bb a944c784 753826f3 359792f4
+  8cebe448 1b417846 f5bc23af e1600f5d 9e2a0a05 6049b6da 5db08af7 2b10c4bb e3977b59 3bad9e61 8ac63f2a 80f1e830 4bd74e59
+  23b6d74a 3a1f0aaf 6dc55819 2876c746 94e8e1b7 1f49274f 0a627700 2f034780 bb58858b eec4794e 719eff6f 3b1456fa 5f2ad571
+  7099e0e7 fa8e3063 d5ca7cd6 2dc89112 38a1277a f2a94c14 139951d3 d5f02d23 67e9ed67 bc25cc5a decc4140 8ee78e60 694dcedc
+  5e833107 02c1b3ef 6fc9b4d0 860217c3 fd602c56 936aa3bc 961c788a 2f7c0bb7 bb4e87a8 e0233973 af7b311f 0866df7e c13fb08e
+  9be6e32a 9eac7f4f 52327269 c9449e3c 2000: 6691b66d 7ac17e4b 0d4f9143 f7a257fa d5a8c44f 2e60bac0 734500a9 4de0c6d7
+  37cc7bab bd58b8d2 fff70982 1bfaf248 a9e6d09e b50e68a7 cce00c7b 72689e5e 10e64ba3 5639ff07 21c6000f 963e33de 2086f268
+  8db317f8 e0043854 31d2b7e4 fc2cad66 19338ad7 9e62d899 1ea7447d 50d77da5 dfdb7959 ef402ad8 8f214531 daaf7bfc 9070995c
+  fc434726 f25c923b 44df4b0c 313c468f a827065a 564ea0e6 162eecb3 dbca15e0 4233026a 80279bb7 4f07da73 fe059fe1 b790f8ff
+  9776ce24 d408d9f3 007ebb3f fd03edc1 630a51d9 b32f2353 5b47e6ce d2a2352b 6eba10f2 23015dc3 d016375b 2efe84f2 b8a0b692
+  c812d3a9 61a3e0e0 c59f139a eb113885 3e8d568c 15843819 b2b68db6 45c02b14 cbf636a5 27b59fbf ebd7f1a8 fface4b2 34b58869
+  6ca96501 084eca71 62c3f502 4b47ac60 d06769b9 5b4a478b 05fc5a32 5a5c90aa 81d9d209 ff651afa ce59d8ea 1309abf8 910775f3
+  2faed2aa 57d4d2ee 2929915b af934bb3 90363331 41275958 375a66b8 6b2a38b5 b67ccdbe 06541405 3eaac0b6 a15d5819 c2089336
+  82eb1c5c 483f999e 1de2c7f9 c5ab8f0d 9db4e4e7 db9c8861 dea52999 c785229c c7b57f87 faf5fcfa ecb8dcc6 0e7fad24 96efa52c
+  be3ccfef 86ee04fe 6af61011 5d5c3a75 e7a9aad8 1cdff6a8 3000: defe3e6a 1e23275b 9770867c bd10103b 3025: 63ee1940
+  5b219e48 c55df349 bd31e42b d79c8386 1c2a22bf 1410bb1b 32383a24 f05e4d37 c4fbf9e7 0179b068 f281ec55 2c9d8377 9a85c205
+  3500: 7b956b43 c76285a8 9844c065 2a67a52c 4f5adbe6 f7fc863b 2145879c 2e996a5e ce4b6c4f 4f9dad57 7c06481b 617d9293
+  89ab45b2 5ee3912f b8cbbaba a5406006 632e2edb 1d4fda8e 8d68b924 63279935 4000: 13bf9d85 22113299 fc079e92 02ab4de2 - -
+  cebd8adb f789e367 - - - - 04624677 4233173f - 0494b783 - - deb5f77e 81c60c12 - 9a83c73a - - ecfde273 7fe656ec -
+  a7c61f32 - - 6c68c2f6 c0565da0 - 625543fe - - 38456964 608547ca - 3dafd846 - - 72b907f5 4bf24846 - 9f3bf4c5 - -
+  7e20dcbe - 993db055 - - - bbe6fe72 69fc0a8a 2bf039d2 - - ee6ae556 1e67652d c26c6fee - 6e5ea9af - - 0dd7b6f9 54a88fec -
+  5af9bd82 200191c5 8acb1d8e ab6feca6 4fec94f5 de25e1f7 228964a8 b64c5a0f ea0c8ea2 5da74c22 7b8020f4 18cf08c2 f5515477
+  780f9b5c e28b094d cb050c2a 028cde9c ab6db775 f96246e9 29b04e4c 0e353764 3db1e0da 8209d1b4 ec65e940 de916be4 9a3ff4ab
+  7d0b751e 82be1512 27936460 - - 8d1954a4 337df686 00164bbc 466af5d2 d9b135f0 c8a27fdc 25e18bb0 87b1589e 26361bd9
+  f24c2996 0afa3c94 a699fa90 e2f8986e 2a6d740f 928ddc5c b902fe97 091ff333 edabeab0 8c457858 70654b91 d1d3dad0 63cf1358
+  36de9d3f 4a44e0f6 290168d7 43f4cfe0 84aef799 9cf95d0c d23f2964 21013273 293d3db3 49e9e8ed ee1a4f22 f0cf91fe a4390a5a
+  cac494e2 cc8fdfdc 634dfa8e 7270b8ed 88b5b8b2 a07869ed 5b287280 71def9c1 b7599785 a93e54ef 128ba20c 41f77b9c 8032623c
+  f6726f25 45a44dfc 0fde5b75 726e8c78 7c2ff0ad 2d38a4d1 2d6b06e7 3e8eecdd 630ca7f1 2eeb657e b28042e0 1a97b2f4 6362906e
+  f1948d05 6c00c39d 08486e61 3ee9b9d7 5691406e ca6aff23 931bccbe 8b88ec6f f7a77911 057d87e4 e940d152 77b59c89 e849e176
+  f3c5f991 6c07c732 ee26a91b 2f1841c7 6d7d8756 3b7ae216 513f28db 0f198830 902aff35 c38c0c4f b69e9831 8cf6a9ab f812a416
+  924b4a06 8c83f396 2808e5e0 30d9f75a d0e44d51 9fbe8cde 36c58fbc 4500: f42d979a 9a44e9c8 b7a24454 6645d23d 4931b96a
+  ca337ff6 f8626e9a 809c7413 e60d4af1 4d697ad9 88892e5a da26e3ca c671bea2 c442decf 09025c38 f08deef2 db9cd7c7 2d259d0c
+  63d29cdf e4674ec8 4ad5482f ec7186b4 6ffe3567 a59f6de1 6b7b6af5 25a29e80 5bbc844d 47b0030c 51b0b39e a580bbba 056a6f49
+  fb6d7ee2 a150b2dc 6df81ccd d547921a fbf75852 05d8a784 c0734c62 633ed21a d2f1bd3b 156cf552 78da8026 6697210a bd458e08
+  09a2bfa3 a8b70f6d e444fc1e 4fb706d8 edf05919 e4d306c4 4ac38703 b4384290 3553f425 8ab3b09b c0ba127d ad33e3d2 25ff0679
+  759d0c57 60a74347 3bc54c6f a5d1da74 bc16a04d 4199ba8e 18bcebc2 49ed24d8 31ada154 84cd84b2 a6f32a3d 884ff2d3 a9ecf89c
+  74191642 264490b2 cb354944 fce49ef4 6e8e88c6 bb218cb4 e5a9f658 75d255cd ee1ff80d f11bd649 0947b597 c250f944 0d7620eb
+  832e37fe 844453d9 741226d8 b104a2fe 83a60f55 0149e94e 05bb85d2 5000: 5387d0d8 44f93151 b97853fd bf5cb828 7d6712ff
+  68a83ef2 18078ad2 b6eb3280 - 6c49be9e 4ff69d3f 518e175e d6f0f1de 96d35382 8fbcf65c 38a95d7a 88e4cc9d ed6e7c0c e09227fa
+  d2181585 ab84cd76 c365a910 45eaa904 a13be3b0 eb05545a 44621042 828f497e ca268675 636f0afd e0a67a77 260951b7 9984e67b
+  fff9337c 5380c1b1 7bd02b23 325ce0bf 9996c995 3bf832a4 9d7c44ef 4004041b 3bba9fb1 9ce75d02 90f9d655 711e4197 989bafbf
+  01918ca2 2a797759 3656cd1a 5100: d87624eb 1bd96a0c af70082d db0bdd90 585f6822 a4109f63 2e997113 888dda76 ae7fe119
+  5200: 00082eb7 7426d774 344ab286 eb94f980 3fe9e95f 8b4c3cfb b7763516 ea37dded 2669ac1d 0a92a5c3 5500: f40d2fe2
+  15ed3653 fd2086c8 ffda7466 31df9cba 230df0c2 1f64fb5a 1d5a7496 853bc968 ea69cdc7 4915483a 9fe35d13 ac058337 abcf626a
+  d983d924 1f75947f a979c41c 8c8bba0e 7ce931fe f87f02d4 a202bf95 7d942815 89944aa3 8dae60d6 0c1122ef 3b08cecf 0392b819
+  c4695296 a3e4be9e 92728790 88d5b97e ca12ded5 976820bd 3acadd6d c9c9fa13 f2d8955b 0185e003 ea5ebfa2 68c26518 858fe5ba
+  2f0b1dcc de5152bc 39dee0e3 24179b32 3c8bb27b ad02a989 5800: 6ce87a0b 7ce49bb5 ef876d8e ce7f3249 888257bc d967413b
+  a2e753dd 293406a5 233ebcac bf189286 cd3cf03d a817d0d7 58281854 8e6c91ed 5850: 306abc66 088c8ffe be34c212 38f05c0c - -
+  - - - - d83eaa7f 5ef54592 f563a33d 53f89e93 51f421de 574d9ee4 611f5d6a 6000: 66ab6da7 fa50eb12 159ff594 b1c3c6e3
+  6c45cb72 361abdfb ae078ca7 a8edee02 20a88fde a999add9 742d3984 660ea034 652ec895 13b01702 22ffd6d6 506d35d0 1c66c756
+  0cf6855c 44575cf5 c8f1c54a 2dcac4e5 c4757967 f8c16b06 6ca873d3 dd83d865 3e0f37c1 0c030586 787600eb 905f1845 662ce67f
+  88567f3d 6454b0e7 45d31171 e0861018 - 599f8341 633c0eb3 50b1e241 17e98cbc 16835bd5 98569e27 a1b1669c ae3a01a2 f2c92ef6
+  7000: 410f978c 157dca92 a651ae93 cdc8b2cf b1861945 cb383177 0cab1c96 6ed8919c c796d37c 6a8ad794 c9db755a d1209547
+  bf03635f 7279ceff 828ad7c2 a3c617e3 8f4375ec 4a189871 57eb5aed 5d6ea287 8f5f4da4 b3cbf9f1 8980a561 9d7252fa 90c2aebb
+  38e317af 528d7ad1 708f39b8 9348447f d5a034fd 7374de6c c782d378 b9d5412e abeffaeb 9f82f7b3 7e28d5a5 5395d7df b0bc6315
+  5e9888e6 d0abee79 f5d2102a 1a87c19d 7a4c3d21 e4e34256 4315a596 e08c342f b7fe0973 2ee05d8f 81214c5b 6f4031fa d2ddc16d
+  177b5fe5 64c873fb 8c7fb0c0 5a269c37 5905617e 8c01d8ff 2f23e841 33e50f81 0dc2d004 3532dd1f 171ed5c8 b6ca4f1f 3c482346
+  55fdb209 a0356db4 5c9eb557 ca8e83b1 e3d0126c 75c1570a c606a84b ad77cb7b 85e53536 228a1d5a 3cc98170 0ced9146 cec39b94
+  f7dde388 c2c65e07 b7a8b92c dc2cf64a 83dae3cb ac69b8e8 c08bed21 99feb8d6 8315b65c 9bde92b6 fcab7b32 7ba2acbe 12836405
+  964cabfb 75a288c0 908aec45 5d141778 b24d6d33 5f220b4a 758d61f2 54d2ba88 0607ab6f 5e30d36e f8baa438 8d92911b c8d8657f
+  eeb86ef1 e62d404c 665c08c0 dd08601b 1ee21b8d 922fb968 2bfc04df 4cef2b5f 0f4dbe2d 8e963442 da89e057 2e4d3863 c7afecac
+  67c633ec 26a4365a aee23941 d17e17f0 0888c3fe ca261846 7929f4b2 8526a806 cb90e6b0 5f01a3d3 06156b44 9b2a320e 70cd7d4b
+  8b7d55b2 06028c97 bfa3e02e 7690920e b32948b7 8c96e65b fa07f293 65ab5dd2 2f369d36 9560b017 737d14d1 4db88ca3 73e33db8
+  7d2dee42 fafa1f76 15fa97b5 f33719ed 18e0f613 bd569900 5e997f08 4606afbc 7c04d94e b3a11a49 44a9618b 8db200db 44f95086
+  049ade2e 201e2532 d716b686 89839361 b629f7c8 eedb562a 46aee0f7 fb914a4f 914112bc e7279470 5bf30698 ca11447d 7f4997b3
+  d5dee0f7 5fd6a235 2ce5f82b c642a095 4e42eaf3 77683ae6 fce20461 b8e8abf0 9db43dcc 7de449a3 f6406e24 f1affaa9 a19bd3ee
+  55900575 2095bd83 7a5a5122 167eeda0 a759a463 2b849e2b d4847e22 acf66023 00b9e662 0b209235 b9db6976 7b09fa59 ad80eae4
+  5e705db3 7ebf1800 f1cd3b13 8ac3cb78 45f5af51 26ed49e1 045bce3d c39919cb 57ff186a 5470c9d6 4606754c 22faf337 143d30d9
+  b3eacd33 bc2178d2 770e5402 8000: 39d6af1c 727d9621 ed0a1ca3 e7fb13ae 497ba3f2 1833d4d4 94fdaacd 7c3e8f1b 8a3661f9
+  f5c47c67 ffb5c54d f85c8114 77c75e4d 7ab1fe9e 272d9190 27c4f9d5 259b05c0 de56928d 4804a4f5 5f1e7663 c7a4fcb7 873cb445
+  c9f1eddd 91de0d75 2f9cba4e 0f5ea2d8 79e63617 35445970 b1cd647c 5e173f89 4f2059e8 32f463b3 f1900434 74d30016 f46df51e
+  54c1bf0f 34f107b0 e0abab31 fbf6a6e8 acfdc014 2a28d64f cb210f40 2d051b00 0a8e1bb0 06b38319 6fecc100 b335f223 b42e9284
+  e75e9acf 7da094e5 f1f03527 c8f4d43c 44ac0dc5 9772ea38 225a7425 c790fd20 01a86c59 2a4d80fc fd833fed 799a6d54 c841c0bb
+  9fb0e351 6708c488 570d552a 63b98b62 bd2faa93 5841dd74 b725a0a3 3ae2eaf4 892f2f10 0f9a2780 5051168f 49040f5f 2ae4f586
+  cecd86fb afbe2d04 d830e8cb a9731d4a f9dd4ae2 949867f7 1a7acced 5500a3dc e360c63c ec449469 7a937a3b 6448128d 71c78734
+  e4b52497 29674719 4bff9de1 cc5551d1 24e48ca4 1078c035 4de9e25c d2c63706 d45e05df 6a686682 6656c4f5 2c86b5f1 868118c2
+  aac92fec 506853f6 42f4a795 5bb5d584 2e687e44 d760f6be 9956196c c2bb8052 3cd275e3 a614ef18 556cfba6 5905d789 065b9df3
+  844bad9b a9e4365f a3bd6565 70a0dccf 9013b884 9304a0b4 86e069f3 501f53af a952070f 45aa6a69 a57fa33c 95faf7f8 645d90ce
+  3325f16c c7b9e9e6 1e08e9f9 e1c41ae6 453f8796 8cd7c3d8 3907c7df 25904f8a 2d2448da 6553e60b dc51b2ba cd3dc228 d3197c26
+  32127da8 6701497c e571ee60 8a06dfca 18c09081 db10e23d 7886f02c 33fe2ad8 811cd1e0 3ce37a8e 0230f74e 35853da6 c50c5a5e
+  917db078 969f4d6b 5e3bcbbf 3ff61d4f fba863f5 4060c806 2a03fd04 8500: 8b7ea05a 1c8d0192 06b3ebf1 096de7ec e60854b8
+  4c00377a e430e9cd 43d3f290 a4985870 22dec82c 51936fd3 e596899f 04f6c9fa 92c35ffb 9f86d081 66d4228d 299bcf54 dcc2f2ec
+  bf2f7896 9c38874c 5dff539c 5f9f1778 cac899af beaa054d dedfc978 30d0ba4d 08154b00 b51a8430 12271c6c 392d2ade e96351b6
+  d42dc46e 192cf308 7816d9bf 3ae5c937 5ef07524 bec49a71 b8bd0a94 2dd48864 05a4e75e 2ba6c285 87c72dc5 f876b4aa 39cf24b2
+  6d72e987 b12d7000 3fd0c01c daf48720 211facbb c3962641 909e0c00 25667f94 8641a38a b01e65a2 123d86d9 d3dde9d7 14ccad16
+  ff30aab7 88e62a65 f5c11187 146ad895 279adf71 303cad57 e04fdf6a 092c8f60 077a8c7f f87528e8 a5bbcfa5 fe63771c 453a1e18
+  8530546b 7428d41a 692d5f15 9fda3cef d94f867c 92575d5c 9e9d9d09 60dc9b7b 136bea35 ffd54d64 9ac91d9b 3248568d daed697c
+  17a0178c 70e4ac86 db737a86 a38098f1 c75f85a3 443d96fd 97118381 fd5de538 b5086b93 bd429b96 bfad3979 2ad325ba 329c4e94
+  e82b0c7e 18e0064a 35ca093f 3c2968e8 fb85e42e 0929f3e7 a4999983 9c888a09 a313991f 7451c48b 72192fa8 859efb5f e48be552
+  0c5fc00e 2cc2fb6d acde944c 7ab087a5 ffb29103 6c7f1923 7b73f815 9f6f7a19 9fbaa0c5 75b04e8f e7a3c60a ec377887 a9a32254
+  0047ee44 e62ac47a 8700: 2b4e60d1 233a89a6 0111e861 00630e6f d9578c65 93936287 a9104d71 9498520e 45d69a16 e170fe67
+  100fcb56 8b540699 767f5d99 0cd134ae cea1f96f fd9d4f54 26b59ea6 e3c64def 273d2949 aaf58423 720782ac efd4474d 2ae824c5
+  c3c2f113 173f8257 7dd89a5c f6f310cc f0ae309e 3f54e54a 3fb312f8 b220e38f f5fdff48 de4d45fc b3cd5db9 385df641 a8c59fb3
+  ee15a55a b17dc270 6662ca16 b94e5bc2 28e38f22 2ac8837c 56a83ed0 64fb30eb f7a4854b d825a5e4 bb568622 b2794094 6a74224b
+  319b44c5 e8f4a4f4 a746222f 10082a2c b669d498 975febc0 8f2407ab 2007c5de 04bbf882 a44feb34 80bc44fc 95af3438 148907a9
+  5638ae77 4ffa09f6 6069325f 968d20fc e83ab7c7 697be86b cb8c92c0 15e425f8 9968e960 3e74987f - 213d0856 3ddbf1be 34345956
+  6a2b8441 87a7a1e6 a9a9558d 89701e00 a268766d 3e9e26c9 85468adf 08c680b6 27071a69 b84e410d bb1b45aa 19e850ca 116c8b72
+  bdce9b09 56d7484a a2cb9419 e26c454b 56940fca bb2a2977 dbd5306f ab88946a 3ce773b4 87889898 1fa0a598 252f8b89 1dad7594
+  642096b6 62906671 7131425e 72dbbd60 b5f5b69a 8b546f3e 5c7185b3 7ba74d54 7dc70b33 c56cb25b 97ab5caa 326da6e1 bab53d0d
+  da5b9e84 a6c07fd4 dc9e9dc5 9000: 8a9e0f08 748bb454 b96235ef c83e0845 c2363d2b 8fbb0f9e 737a0fd9 a4085fdd e1a68578
+  c912737e 784d8c3c 351ade55 340cb3ae f484857b 2faabe9f c637df11 2f7f34c2 64e9472e 42fd5e61 a6f16272 69d398e5 2a845f5d
+  4f2c8247 d98a783f 26887f4e 4310b43b 55269fdc ce6a319a 8e4714a5 ce402f09 108ae793 8ccd0b5b 977b742b f84f8535 835d5666
+  f9922c9e 977d4983 955cd813 fbd4a37a 19ad021e 70cdacbf 3d622467 b74005e4 631688ed 111c1c7b 4a653f19 635f36ef f8700a5b
+  babfbd14 646eb602 5aa3e6ae 54ddd7a8 8d9c7acb 50675abf c65aa07c 4d5a32e1 60c4bd4b 98d0a456 b51527c6 503f335b 3c258807
+  1b1488dc d332cab4 bb47b08a - 2a2b6102 0124dd11 f05f91ea d2d46c09 07231ceb 8f9e43d4 6cc2f285 4baf7c68 - d45d6126
+  51524763 01678bd6 0fcb9583 779a41d7 6cd5372e d46d51ef a7f41a81 5cdabd83 52189984 49418620 43edb6da 47a2d59b e7cc0958
+  6454f1d6 54a23187 14427741 aa75d27a 8e1f852a a99f6cc6 2b915eda 9ea0bec0 b5da26e1 98a43fae 54516053 cb436d4e 5f51908c
+  23782e93 536f661a 2142022f 7af1bfac 7a4d2092 5a9ce8ce a17fd39d 111b1236 8528b63b 8f5a972b 38b9912e 49cec3bf 512528d1
+  dfde8b32 8f80aa19 048e8c6a 92a3eb30 d2c8acbd af52e02e 11999452 87ded930 a68690e5 f3464590 6d74ce5b ccb631b8 e98381eb
+  7b30d6b5 d9b91dd0 793bf668 3c08008e 58845ad3 e11f55c2 0a5508c5 3f758c7f e9312708 4044f4f8 eed136bb 58e3816e b66579e2
+  f2e1c22b d37414d3 386afc75 1b54e3b3 30f952a2 74095488 c2ab20e4 ab684718 25467d5f 1fdbb24e 47a6dc17 4252fd57 242e85be
+  03bed357 fe74d075 0f8fa98a 03dcf6cc d7a2ed8e 3745d291 8647f553 f27dff8d 6fc52294 206e506d 2c29cf5f 560e1806 3552e8cc
+  828d1869 bf00a6ea 043d2b61 7f8f2abe f681cddc f172f96e 4f0581ef 877eebbd 9e570a36 52c45961 dd2aff00 f5ac3161 b102a9d9
+  5bc0bfb0 a8251d8d 0d7d3c30 cc7de780 f8bb932b 255a018a 0e58788a 16f3ffed d5ea4576 2e2fdc93 44990bd1 a648875d 9ebf979f
+  bd3f3db4 49760f3d 6f6d78bd d1a8ee61 a155474c 900906be 2e7829e3 d8cc3793 4c5b6096 ccffd905 e512d213 89873142 5394de2f
+  5ed7a969 2aae1a64 7928c98e 2183e4aa 65f9e48d 6539f154 a0f270f2 ca6f620e c21cfaba a61521fb 39e0e5e7 4e7c9983 4ea8e1b8
+  8cd8836d 28cfbbdc 78fa88e9 c8fc4b46 499fbb9f 487435e6 7e527b9b 5f012469 943ea384 60062c32 ce093ebc c2d11e09 65ce9b63
+  68deca05 389359ca 47de14c8 be2fda8a 6ba92d86 8f9f745c ee040f3f 1017af6e 9300: 2064ebea 9500: b269018a 49733c66
+  b26bc457 ca663dbb 963ef4ec b35172af 0f306f8d dca409c1 306a1709 16cc490a e0d67e76 2fdbef0c df4b7e05 3ecacdce 129d57a4
+  249a87b4 7e0003a0 842e7cef 9ae31429 78d77c27 9da74f5f 04aef55c 5b804c8d fe17c632 f004b374 d96902cc c2544bb4 248bbf4b
+  24f5eb2b f0c556f7 0cb5cec0 ebab4ef7 028431a6 a8ed36cb 79c48772 a84fa6ee e3083537 d2a930dd 657d0bbe ded3b94f 69eb62d9
+  779eb110 ab089b3e a4103445 66612804 72d02b03 a92dc5ba f1c105ca 3cff22b1 555b5a4f 7c818e8b c502f993 ecf4012f 0c118e1f
+  847a0860 2a5dd32e 45b4eb7a 9900: ffd44008 10000: 18a1706a 86753ec7 519c6898 49a3ae27 e6979ee5 50e704f2 2cf27834
+  8f72273a deef0b41 a42b7fe8 a5a7f72f f607bf30 d1f00c6b a8f45cec 5d8c7edf 48dc60d4 32344dc2 f83514b7 86780733 ddae0946
+  95ffed6e 99c88694 ce953d58 5130f9b0 fd426bd5 9d857b00 505ce8e2 93b75568 179b7213 7667a5ee e7dffb04 6a26dcfc 92f2da01
+  af16e1b8 42e28dbd 94b44105 18779c2b 0551cf44 73bbc52f 20c60be7 161ffaaa bfd8b18b 1e576cab 7029f809 95e982c4 8c5fcf3e
+  d5b6a593 ae354efa 5ac6825e 61746930 89ddb716 d948cc95 af78b76e d070d097 2edec151 ebd7857e dba43515 d6e262ca f688ce81
+  c842f207 932fc533 117a2ec5 b7a19f2f d3e0ca5e 9b556b3a 1f22dfff 888baf2d 0a0b0500 72b484ef 11000: 9a7ab8d7 bebb02e7
+  611f8383 0948ad34 40c093c8 bc12511e 431e26fd 431130c8 fd0f4808 f9dbdd1f a76d7664 12000: 76404981 43acb04f e69b8a89
+  8780ac94 489fba2b 75a8925a 0550ec5a 9344993b 7b2dce79 28096ddd 12100: 2c5f39f1 fdf75f0c aa74ef74 9d1bf439 fa2dfe75
+  2dc2b23b 011cbeb3 325660ed f042e0b9 bd2b5a54 12200: ce084adb 9a80915a 14f2f05e 30b2b1fe 2471e6ba 63396075 60f3a22d
+  b744b3b4 4e00f594 fce09221 12300: 5a05d251 b89d3970 aed44064 0cb644a6 bc654b8c 4d9c4e0b aaa7c771 21209f97 2f861dc6
+  41497924 12330: 3317ed1f bfbbb484 f094c5fb 2a62c9b8 8b948fd3 a5bc574c 660d9bb4 ae16bfe7 bfa22d7c d50043ad 12360:
+  10816831 04c41fae 1180d39c b36100dd f6f6bccb 1967795b 40a7dadd 23dd5383 72e5735e 18dd2214 12390: 734cc9e2 de44c23c
+  d43d4583 b2e0c53b 1c87cfab f2c81699 b55bc246 dc1975ee 0ed57c06 6f4fac84 4a1aff47 41905cff df901c84 687dafdd 64d2f97a
+  0ef46f7d 66dacbe2 1ff373c4 f24be743 1db81863 12430: 49b6a836 4ae26132 b2ea3d6b 558ed841 acdd29b1 1781fb86 ea4e3f7c
+  2f2cf718 69f66098 961f4de5 12500: 560e28c8 eddf35b5 71410897 cc3c90a6 36cca6b2 9b884320 18d89c64 c6aaf108 ece81874
+  932379c4 13000: 07d13283 140bedbf 6f5a6034 ad5aabc9 670f3e0e 3d3202bc d0528988 c7822e3e 67e56573 16959: f2bf6fb8
+  19000: 4b3296c4 c0cbd910 dadda066 cc98e712 3d3dd6c7 1787af8f b138e588 19500: 324540f5 fd1a9ef4 d820a259 71e9c0db
+  0dce7ed4 850a5bc8 f5a7f611 05de5242 65d6a941 fd80fc43 20000: 2d110b8d 826104ca 1d1be6dc 9628d775 54f170de ff71cf74
+  a441b15f 19b25856 8318d628 86fd2bef - - 93887c88 a05f0af4 - - 4805d294 dce2cd97 e2ab0439 c21f7fec 4a69f19c 0081779c
+  20500: 194945ec d9efed68 eee09cb0 608ba849 020f8875 2b59ab38 - - 1afaf219 5f40adce e74a03b0 a57fe328 383e15ea dc23a50f
+  544d6be4 f89aabfd 4ee7abe2 d7743185 5a530511 c49897ff e0534f7f 38159c73 49bbdee6 5d6f29af 46e5e611 8bd2cdbe 98079403
+  5055fa00 139d5649 849939d4 6c02acba 158314b9 a861d05f 4a14b0b5 ee3170d0 34ff0681 8ed3f6ad 4c85302f d34a569a 82cc5ef1
+  3322532d 64696494 74aa4f0f a0256e61 8a6ba32c fffa5ef7 68bc229f 6bd3c5c0 210e737d 4603140e bf648e31 b10e4c75 a3e52c77
+  a7491645 839dcc26 a544e09f 170bdbba 7be4caf2 de98dc75 ffa5403b 71a37814 bf4452e5 35686213 d245dba0 e2f0f53d f82cf197
+  f42d0f9e c2a0dd65 6ea0fb09 e7ada8f8 9f4883ba 6db66a3d 0d49ea1e 1c27324f 20999: 94853f68 b8fd3163 3a2c73b8 5674c342
+  fb76a31e fc4491c4 6c7d218d 6d46cd16 a49a56aa bb7835e9 e674fa73 d9e51092 f25bb96c 933919fe 79f8081c 614ae8c3 8d12ec12
+  2a78b1da 1605a022 9127ecc2 592c2426 65d6212d d097b4c0 991412a3 ec9c9f03 3d144ebc ad077156 1c9e93cb b9986f15 2c8aa76f
+  4e6f7373 b2f93204 82d3ba2d 4c5444df 45b5ec9e 4bea43da 195cc815 ae35dff9 cd113aaf cc8b8fd3 d4eef002 e0a284f8 ac8f829d
+  90b9d6ec 874cb4d1 0176f663 03048839 2a008c81 3d8c6ba1 125b361a 6e00ea1e 633fc8fd f720401b df5a15a0 10ce554f cc60268c
+  1ab4a383 6dbb362c cfd9c0a0 6cf3ada8 8349383f ef521a87 fedbdfe1 dcb1f3dd 29c1f7d0 eef3ad34 2f073da4 8f47a493 7d7d1eea
+  5c48197a 03a3a38e ea6162af 6cd48d72 605c0b42 1af85d50 2b4b8a8c 88639e6b a8703313 523039c5 351c581e 85547537 dab44b6f
+  cf37770e da9bcb5e e276adac 26163f42 4127f048 9662a093 22000: 5a6791a2 9f5726f9 76724cd5 460d7be7 52a6d907 96bbd2b4
+  a7256442 7c17f398 750c27c2 4e409f52 2f44ddf0 dea6d44b cd25d43f e0dc3def dda8f632 d673555e 170b4bb6 32c9933f 84f1a51e
+  4e533c92 9e93052e 49444d9a d5ffedc9 1648ce02 e0919b83 23000: a6a40244 e99ed1c7 26000: 217f7e92 27000: ad21acb8
+  e48ad272 880206ad a9d9d563 af8d6e38 4472cd11 92fbde13 bee3c3e9 f0c3f762 a970959f 08b8c588 2cfc8c71 28000: 1b103bda
+  0c136b0f 37a51dcf 36df99fb eb839c3d fbf9c839 74c81ed1 9dacf7f9 1015a12f 75231352 65f3413b 3c030de5 - - 48b6bbfa
+  46a9fc61 - - - 73782144 6ce2d7a2 2b8df111 - - f4e61076 c2f94b5e 3184f069 4c6f65e4 69ec8e90 a7a6bfd7 aebfc485 fb5117d1
+  c7b28469 2fc831c0 7e9697ba fe49f237 74cb555f b554fd60 a4e9e609 0aa59247 b2d902ee e3506781 a604e74e b9953126 969de9b7
+  1f68214c 5ce2c57c e0174336 f93f0547 d9318f99 b19bda04 2230c861 c674d96e f448e16e ec91a3bf 28067: beaade50 - - 494a1aa2
+  7f541b20 fab4892b - - - - 0a5b1e9d 8fb1b4e9 - - - b87166c9 - - - - 6cef5849 3a1ac335 8463fff4 867a85d2 3bf25c8a - - -
+  741ff543 82e8d7a8 0f64879d 810966cb 817fb4fd 2f491343 3d7185e2 - 3390654a 22af5f36 - 453edfd6 - 54c9237b d502b229
+  e46b2206 39b9cbb8 83262f91 44d39bfe 12439b4d 0cdde68d 661368ad - bb911c10 e4df2154 52727af7 da96176b b5f4ffc4 cd2194ad
+  28500: a13badaf 07385145 9f7a7d4d 2d552f3e fc60f1ed b54b956c 868edd52 b90f8f76 a86bf9b9 7f773edc 74a05b0c a7359740 - -
+  6c5b09d6 c853f2ce - - - 91fa1a3f 427b75e5 9aa5d82d - ca25ce24 832432fd 69888e07 56fc4ca7 8fe59aae 71bdb74d a08e26c4
+  2290696a 847e5418 e471084b f63aae28 1bbddcd5 45539354 24996c7f f57136fb bca0f62c a5d6117f 0b2fb7a5 25a53b7e 001ba9fc
+  a59b854e e204368d bdc71d1d ed581138 bdae4bd0 c811e154 d4e963ad a6f056bf 8f382e27 60439d73 e50259b0 b9fe5198 28567:
+  d71d969f - - 512034b7 3661d744 67c9e7c0 - - - - 34a9c2a3 a572aa5e - - - fb0eaf23 - - - - 8bcf66cb 06e1fe7c 34be37d9
+  232846c5 6eded4da - - - f53d6983 bb552faf b89c6501 f99847b8 a27b5776 9266c7ca ddd55cc9 - ab827e8b 82c25d56 - 16b3bfba
+  - 7a3ad6f3 e2a4c313 cb1f3bb7 ac7e8ea4 970ab429 2907cfc3 74bd093d 8bd4b0a2 e6c729bb - 7663d35a e98ad6e8 38a0766f
+  bfed4217 d3e6cead 35b8a6f2 29000: b6a8f11d e6517929 106bf8af 46ba3477 29050: 16732a4f 839ce9d4 04be90fc 246e10f2
+  b3762feb 8e1c31ee 653de17f 6abc6355 29100: c38e329f 4be099de 8e29c59f b54542b2 08722687 52c0419f 4acb1487 ac1cdc1f
+  41b38720 0826a600 ff0f6692 0008d43d 14d7165e aba73aa8 0ce773e4 3dc434e6 ca217c32 b91968ff f7263c97 a00d23ae 137c73e8
+  7d0d2210 dba18436 624a03de 105a11da 6144f86b 477d1e66 83aaee38 64840e13 467b9998 cdc93156 a3ef59af 8dfbbf0a 7cd89ccc
+  9872c294 3e4246c0 ca7aa3ed f9fdef5e 363f94e1 44cbce35 42c28860 bbdbad38 03cf2fec 749ec99d d3928f17 5755743d a45e2c28
+  cb2f0026 20223b43 34dd0be5 51e4d8d0 dd13e6e7 0f1358f2 32708cac 7c14dffb 0a384a24 b19b0d69 3caf0537 098009bb 1cf8b16e
+  80d30204 d05ae8df 89af41bf db96bba8 d4e46ef5 452e8daf 120b60a8 f2f9f874 a997b192 e0cf7842 d5628b2e 01be1dee 2a9d3b62
+  6810f3fe e724b6be 29296: 4d0023ca ee62b92d 6dda4a23 - c0234e76 9ee30b5f de1fd585 1b9d8235 45817a68 53b19254 - - - -
+  1a7623c2 355b6217 4f9f7898 733cb1e6 9ef3cb67 - - - - - - ec2b8d67 5ce92836 e036b56c 4ae8082b 4c320d07 32e83e92 29350:
+  b2362734 12dd9774 908ee184 2bda9b4d 0e795a7e 82fbf706 2eb63784 f5aff7c5 d9e02956 78ae5649 9398bd83 ebd7630b 43a13d7f
+  29375: 317b32c1 22759fac bb2aa516 6019dde2 81a5f6b8 144be736 29452: f4a08c88 b3664732 5fff5b4e b5ae5e44 3f50b898
+  f525fc7f b3bbda00 321a2d2d 2e3459c1 468b79a6 aea2e970 cdb197de 29475: 43405507 4fb62348 887fc55e fb0e11db 0419fe11
+  3608e4bd 5aa73450 a9d4034d 6bc972d6 7f0c68cb 42eddc67 29500: 13d00cb8 0e78e627 346ae166 - - - - - - - 21bd015e
+  4311c7b9 - 4c448a40 8f383ccd 29525: 2bf11d85 9098ff70 1cb68503 ce8f1414 29550: 37bb6d40 238fa28a c3400204 29575:
+  781fee28 29dbc950 351973c4 fcad7e41 fb55ee76 424d1f86 b8698a65 - - - - - - - - e20a548f b2dc971f 24065231 - - - - - -
+  - 4b196b08 3893c29d 53997790 fa7835fc b936c483 b2a7b69f f1f718f4 2af3dec4 a0f0934b 06612c28 dc9f28b1 96bca6a3 d8864644
+  29625: a6613cb9 6707f8a6 57e495d2 57d4914f 3d4c5299 22aa9bec 1809dde9 d0cfae71 29650: e181dacc 255e4296 84448fd2
+  c03ff5c2 29665: 3db34569 7f75dd4d 9104b600 - - 746e6e2b e718177f e73bb5e2 b902d710 d95797e5 2a26ae4a ccc7df79 89f3f51a
+  429bdfa9 66a41074 9e2f59f0 cadc5a13 1cc96166 590954b3 fa611ae5 06083db2 495de617 - - - d88e0ee4 cb803dba 818797c0
+  4c964a61 de63954e 6d408f60 555e98ca - - - bd20e8c8 5ddedfee 76fb984a e97261e3 ae6f08a2 de917bf0 29716: 28eccdd9
+  98ccd4ba e921de51 8215d573 a5ced5dd b9d22183 3a3c8c3c 1e56db89 3abd0578 eb3e4847 ce64888e 569074be 41e6aa38 24334c10
+  3a428668 8f710366 4095aab8 b0120ab4 ac1d78ba 40e7bb8e 8b605da7 4dd4c52f e3b20e11 b88bad1e 8f83197c be6b46bb 75f5f3ab
+  6543e883 7656749e 099495ee a0ef9c46 85de9254 15f70565 c9475c77 d8efcde9 8fd6f137 f48db380 741acc6c - - - - - - -
+  16970d11 be3d0710 22cde780 6f76bc3a 83d0fd83 b92c44ac 286cb75b 19d17a43 aa8e1aa0 fbcdb87f 13f5eec8 72349339 77b2cb34
+  9a735fb5 ec5a5e08 749a16d3 397bca12 cfe91042 - 4ff77eed 173d6cbf 076c9832 f6fcd621 9e01042e 9e84869d bab32422 52380c35
+  37f6a95d 92f3f881 814b6d25 52509c78 064c6792 e309ea36 de466943 a3945362 - - - - af1c7b4d e1958650 406effb1 a32876c6
+  1258b2d4 8812f203 61a17948 1ced81ff 4d72a7d6 891117b9 29999: 7f1e8b4b 773a2715 6b4c78ac f8ce3ad6 6694ea80 - ea08510d
+  f54f902f d3531517 74cac794 9c0e1061 864ea39f 3eed0f33 3fa1d3c4 94d8fe2c 1ee65372 9e720e53 af168470 2b93b177 718b3ba4
+  e2792d30 22c1100f 641ad174 022b83dd da35cc69 f96e1f72 30114: 0b3dc8df 73d2c0e3 02112dff f060667a 967be141 710058df
+  d6a7fea2 28d79d50 30144: 612dd8a8 c9d69bed aabc3725 2a21f4bb a1223752 4dbf28fc 7bb36574 356696a1 7f33f0f3 0d769478
+  090eee35 b3005081 dd74f22d 9dfe50fc b3c6940b 42534889 253d9be8 30198: f608338c - 7824a228 2d39f94f 9824c173 5cf953da
+  2202e9b6 a959158d b7563d4c 42882135 c19a8b42 b2b5e023 16bce34e 1f38764f cb2307ca cc4c18cc - - 6b0a6fe2 5dfa2224
+  1cf0b11b 17179d50 f147319b 1ca9aae4 836a94a3 306f3a3d caddedaf f3571925 4740ae63 58393216 2557b048 8032cddc f0c749d7
+  1803b952 c54a061d 5f911eef c32e4f61 b38d9d16 5ca4f385 047d7e55 e2fcaa86 f3117826 2348f998 aa973021 c3eefb58 853961f4
+  49e5cef8 1e1be17b 270a3df7 0744f70c 84c07e85 35210956 74e892c9 4f8e2105 1673d1f5 fc5a9ddf 70afa12a ef457d4a 6644f681
+  8a425ec4 bd996e05 bed9fc5d efd25194 8ec3df1e f5af9d72 f1fe94a0 b9525b38 b7bbfbda 53fef199 45efe922 3022077a e89f646a
+  c1af2e9c 5667ef73 944c27e5 176473d7 2ede29ef d79cd921 b671cd8e 7baf2f90 c7cc597d 8d40adb3 f0aab7f0 87e9d320 d48f4a56
+  ae1fe6d6 dfd01318 5d3b60bd 21ef8790 71fcfbb3 8a798890 9390298f 1e6a6ee9 3fe2f491 186c581b 11d92e7f 5c44db11 8baa1133
+  cdf3d0fb e62aa55d a3f8861d e1619534 596d40a4 dcb57642 eed6a5e3 4a91ee5f 1fc9e0e4 e24a5a32 31659bd8 33105d98 38a85122
+  50af4d56 76e58524 0889113e 3b184b73 d47e06a8 80bc57f1 73c76d56 5c158f65 4f68977f a754e4d6 f4f55768 e0563140 6814a659
+  f9a99cf8 6744ccee 2f02a4f7 5d9d1e30 55d9a4e5 40aa8508 8306fe9e 3beeb91d abdaf30a 59838959 0cfdcb72 1241626e 043a7187
+  cf38d95c 983a0f29 26165844 4649a6b7 b3501658 d8b3e737 e91fadf2 16d528f7 001c7c64 fa51fd49 eef6518d bdaac4bc 272b8d76
+  0b59a96f 31740fca 52bb64b9 f6992523 81cb6a45 872aaff5 bd938c68 663ea1bf aa5d0017 225f446c cd42404d 6457c551 4fb9768a
+  ed61273c 6f2603c0 a4a00c84 b1d6b91b 483a2610 d71d4293 de4a8d92 ab530a13 963e9219 65bd2206 913a4cb9 d69b0882 3c1cd05a
+  4dabeea7 cd65ad92 cfc05963 375bc010 2d1a831e 59f006d6 e06a861a 300e350b ee492497 91f50bf9 4ba69735 1fa0fb3b 935f6831
+  21af6f12 254bb97b 6e16db10 6201111b 7175517a 3cb4d5bd b2e6dfa1 5aed577d 2327634a 0ab2dd2f f183aef3 75e30902 5e8e294a
+  2ab15b9d 7762b346 b97aa603 ec291525 8766ae92 db9e7fae 8d94d621 a761f2f9 7ef77566 c80f2fa5 1ddbaa8b f6d88aa2 b7e05648
+  a031d3c4 33ebbd6a de81d37d 5739a427 11870bab 0feb9aae 83b8853f 30670f1a 3ac9aeb4 95a79166 dba0bd44 c75bd27f 745d1f60
+  edf435eb a8530247 08a32455 fa0cb9f9 00f211b4 fce8748e 788fbce2 85323a65 46467005 84fafb49 3c9ea2f2 39b9ffc2 6b87e5dd
+  fc904e89 dffbf577 c9c4eec8 5530161c ce49bcc7 ab579f33 71b0fa6c 3fd312d2 65552711 325c73ab 069244a6 47a91215 3d4634bc
+  3b41b5e3 16f7fdd7 ddfa94c9 68ab84f7 f905b195 a4d26868 8e74c813 ce462280 8c0edd95 3c8c4bd8 83302334 6b483434 037b7e01
+  a1601875 920b77b4 522cd3fd d88b9094 abcf11e3 4bb2df2f d942f648 d46aee08 b8c18daf 92022e33 95734764 4d8c496c d12142ee
+  a9d055bf e2b8c8fc b1387c3b 6ee0eb49 19cb5217 b72419ad b8619138 89447996 1e7281c8 3b676173 fa6db6d1 1c66c65b 233fa189
+  3196dfaf 6fcecb3f 0022f274 30600: e16a9d4d d4c224c7 265c77d1 cc78ed14 d4b863d1 78fd0fa0 abfbe982 ebfe6e5e 8f672509
+  70d7ce2c 4541a596 34aea3ed 0fd2ff68 dbe896fa 33a43aff 5e0bd539 7f4576ad 83b31903 57737a52 56579e56 7d8ec42c ad775dc7
+  5c1bb028 6b9e0fb1 69856408 04981168 fe31dae5 1ee025e3 3aafedef 775b2233 3a00cb53 b49c8d16 bd667967 e2e2381d 4b1d5739
+  a362bd98 7acde7ce c9894bde 72679f7f b3dc1365 08ea3e61 - 301f064d 6681e8d3 d4b5518c f398a428 9dec5b4e 9e8ae1b8 ea6f9c4d
+  2b2a43ba 9a5de039 34475439 8dd7089f a3ce0b61 2bb8bf72 ae177875 b9d6beb7 5ffc1e31 4c6a4839 4920007f 3f0e21a4 a61e1484
+  439ac4e7 b4a070a2 f0889b3f b285719d 840f2339 5c4ae1e3 035d1762 fd46c423 d5297475 cf9fd87c 30700: fe1900b8 37c4e024
+  93f8181c 31000: 3eb95cbe 115dc360 544e2d61 - - 4fa90598 0ee7db15 478cf36e 87fc6c8f 4ff5c9e5 0d7ed0d9 92264fab bf15a1a4
+  31100: 6f5610f6 31200: d5594622 7ff769c5 0ffb8cff 53ab8d35 cd514c24 564b5239 831eecab daff38a0 592a352a 9c678da3
+  d564b797 b61b8443 d97ea8f0 17de3195 bcd9aab2 2e387e3a d25dad2a e803b198 df68e951 319b5339 edab5d19 f95e9366 116d13df
+  1938a52b d52125cc 185455ee 2f30d83f 5aa19bb4 ec928703 c13d32f9 49878266 7ac6943e 5c9436b5 f0d700e2 9791e222 4f9edc4d
+  da6c58c2 761b7ad8 94d192b3 71d75756 6fda2b82 8c66b5dc 0f5eae21 9c32429c bd21059c d391fb13 1ec96c99 d356a573 d0ed97a2
+  5f318632 1843cf54 5325dba8 c8575523 50c063b9 fe6d3468 817ddd72 49a70bd1 d862c882 99ffadb2 ba1fd7b0 dca56995 de7d1b72
+  5d7f4944 f5557d4f 0ab30682 4c94485e c0ff93ea c1d29062 bd7b0708 ed171375 2d711642 17057013 cdca5ece 44927729 a7bcf958
+  490ddef2 fdfd309b db5955d6 a375fb21 bbe63d60 33289ecd 1b16b1df 949fdb66 7211dd96 8d50742e 31500: f58677c8 77d3dd37
+  1bf76b5c 1fbd38cf 3676d20a 10a02236 47bb5a7e 7d397a28 ed2a8cef 49dc3bb7 8ea70f8f 76de84fd 6b11ba0f fc3f5b41 5332ed3d
+  d3b177ee c3d71831 0205fc5b 163df815 7ba8c947 a1fe089f 510b19ed 26637912 2abe9341 6a8026ac 76ea37a2 808f02e1 b41134f6
+  31550: 5e73d9c8 - ab85ce15 31600: f788ec18 3631f161 179c6d63 31700: 7e9087d3 9265c6b5 7afbb334 13eb0374 318c5ad5
+  f48eb8ea 5c62617b 20eaa4b6 008af19c 98f69c33 3f93609e 6b118464 6ba501ba bab47702 31750: 59ae856c 76201e78 31800:
+  d3913da5 d18fa566 09115bd2 6ce5f754 1a9c030e 9495c700 f972b3ec f4fc2166 a0b39caa 46bac1e9 74fe902d cd8b13b9 f65ceb4b
+  39337304 371ec6ae 4a112543 38a71e32 45862aa1 d20d20c2 8c112b37 9fe3b18c 1bb6d753 71127337 bd1188aa ba2e5f12 50c0152c
+  1bff0501 d56d0ff6 2c598436 b0f9feb1 b2c01c8a 173f10a0 93ff074c 04ef3cb9 b0b80c9b 6422cc38 3650f63f 285d81b5 90a6d53d
+  4c799454 303f2a20 0b9b290f 1db3ad7c 5e428fa7 d5173671 a9576a68 d49690e0 15c0fd91 8202c811 7a91d0fe b74bbaa3 f3c45b5d
+  5ef44c6a fdc8a5a8 27604e5e b5ce5919 2ff09e41 a42db629 88a7d7f5 ecf0f8e0 4a6ae066 db325f22 8c5c1eae 20826488 ab3af43e
+  b8cb18ef d0b3300b f4dc602d ade68630 8f88e678 69eea1da d744eb25 ad89fb4a 2aebaa67 19848ec7 3a10ae33 ea9ec758 158e97eb
+  3943146a 2130c842 cfb224f7 1267fe4c 6c73dc71 0b595369 7441793e d58f28df 093cce0b 2a80ff3c f0d837a5 71d56704 ec53b4e1
+  b10eda85 b1a449d9 31950: 46155060 7e4657c4 7702046b ad136f97 04830928 08e79711 78e132f5 c2248af7 473bee0b 0d934f46
+  3cae84b3 c0753325 013a5fa9 39710188 2c6a42b2 341fe19e c205a0d3 6441ea17 5de95319 281a3747 5167e967 61bd9f17 d10149ee
+  0fc4816b 3a48c244 ae6c79d1 e5d5b971 ecf690ec 5709ff28 528e069c a641ff96 3edaa6e3 1bf0b810 cbde8317 ab91a82d b474a99a
+  2d3ff445 a51280f9 be809ced f170b5e6 5799d917 3276c5d5 4261a0ad f8b97bcc 441d3ec4 1c3052b6 b9cd46f3 a631f448 d94ad715
+  46058ce8 32e4587b 6cce986b 31d18c0d 6e5f6170 183e1b1c 08e108fb e0390f0a 98dfd7b0 338a9fa1 2f6e1496 a9e6e39d 5fbffcac
+  f748d0c7 ac0f9754 af28e675 bf254ce6 28712bd3 3d8be4b8 e6474aa1 7d08780a 74222983 43566c1f 19e5f727 c2c002ca 7337847d
+  9ac2dd0e 0b17743d e11a7db6 01f11a69 7eda560a 3fc0d260 03e3ed86 a9d0513c 01c7fe84 73a5d2b3 e68258de 866da9a4 eb1abefe
+  a3f0cc32 83205f7f af467644 1e327b25 5ca994e7 3eab8cc7 36f80d0c 61f901bc 26c6e99a 5d638b72 54e736fb 4fbc19da 6e699d8c
+  bfaf9463 08840552 dec6f690 685a209e dd5a2cda d4032683 9dfa3dfe f69f62c9 6b9b98d5 02cc5651 4439373c 83320969 d3a9ec0c
+  4279fca1 031fe6dc 13a36aa4 96dfe885 32780: 2c722919 32800: fa3cd32d 715dc849 01734f41 a2b5278e 6e4c37ec 932e98ad
+  20f549bb db20c19a 236fc535 d0b27719 8a64e900 3bc9cdf9 7dc55528 0d9a83f9 10e8238d ffe77a54 dad92933 b186ede2 2ce5fb42
+  c0c0d83f c9d6690f a7d25602 e178d68c 83ad9884 1c6f6840 64e8937a 1d082330 3af30a03 26dc4e3a d51bb674 fe501981 efc33e54
+  13fe3cd2 e4d693d2 b11df821 899c7405 d241d585 2fe1d615 522a96f3 9fa2f765 ad2edb53 32850: 02f45831 32900: e9178b81
+  32950: 18203e63 c0453817 812bca03 86cfb869 ad946736 829f534e a7a41267 a45ef64c c831a906 944ed3c3 fa977e23 a66a3c79
+  2ea18500 fd95fad1 ac3d8334 0d532614 c206f80b 25a65275 84ff310a 95ba0e01 99717d1f d7982c18 edefb90f 33000: 2d331feb
+  bceb010f 8750839f 87ea396c e0a870d9 0036fb56 33180: ec0002c8 a4ef304b 38becc82 79671408 496ca6bd de405fb0 5856bf1a
+  695073cb a512197a 1414b630 e1112df3 1d3e417c 2dc4bb67 f18e0ec3 86ac13da 29727f51
+rules combat combat.damage combat.damage.minimum combat.damage.fanatic_factor combat.damage.elevation_step
+  combat.damage.ally_factor combat.damage.herd_ally_factor combat.damage.dead_food_share combat.damage.trample_damage
+  combat.damage.trample_threshold combat.elevation combat.elevation.attackers combat.elevation.launchers
+  combat.elevation.targets combat.morale combat.morale.positive_factor combat.morale.negative_factor
+  combat.morale.buildings combat.ticks combat.ticks.regeneration combat.ticks.power_regeneration
+rules gameoptions gameoptions.map_sizes gameoptions.map_sizes[].id gameoptions.map_sizes[].name
+  gameoptions.map_sizes[].tiles gameoptions.map_sizes[].script_size gameoptions.map_size_default gameoptions.speeds
+  gameoptions.speeds[].id gameoptions.speeds[].name gameoptions.speeds[].factor gameoptions.speed_default
+  gameoptions.difficulties gameoptions.difficulties[].id gameoptions.difficulties[].name
+  gameoptions.difficulties[].ai_level gameoptions.difficulties[].damage_scale_human_target
+  gameoptions.difficulties[].damage_scale_human_attacker gameoptions.difficulties[].ai_cheats gameoptions.unit_limit
+  gameoptions.unit_limit.minimum gameoptions.unit_limit.maximum gameoptions.unit_limit.step
+  gameoptions.unit_limit.default gameoptions.wonders_for_victory gameoptions.wonders_for_victory.maximum
+  gameoptions.wonders_for_victory.default gameoptions.defeat_without_recovery gameoptions.maps_left_out
+rules civbuilder civbuilder.attributes civbuilder.attributes[].id civbuilder.attributes[].level
+  civbuilder.attributes[].name civbuilder.attributes[].applies civbuilder.attributes[].applies[].stat
+  civbuilder.attributes[].applies[].slot civbuilder.attributes[].applies[].except_category
+  civbuilder.attributes[].applies[].only_category civbuilder.attributes[].applies[].power civbuilder.powers_category
+  civbuilder.powers_category.id civbuilder.powers_category.name civbuilder.powers_category.unit_set
+  civbuilder.powers_category.cost civbuilder.powers_category.level_value
+rules civpowers civpowers.powers civpowers.powers[].power civpowers.powers[].effects civpowers.powers[].effects[].do
+  civpowers.powers[].effects[].if_researched civpowers.powers[].effects[].tech civpowers.powers[].effects[].sound
+  civpowers.powers[].effects[].effect civpowers.powers[].effects[].unit_type
+rules aipersonalities aipersonalities.personalities aipersonalities.personalities[].id
+  aipersonalities.personalities[].epoch_pressure aipersonalities.personalities[].epoch_pressure.start
+  aipersonalities.personalities[].epoch_pressure.full aipersonalities.personalities[].epoch_pressure.stone_span
+  aipersonalities.personalities[].epoch_pressure.safe_bonus aipersonalities.personalities[].economy
+  aipersonalities.personalities[].economy.surplus aipersonalities.personalities[].economy.surplus_cut
+  aipersonalities.personalities[].economy.low_stock aipersonalities.personalities[].economy.floor
+  aipersonalities.personalities[].economy.floor.food aipersonalities.personalities[].economy.floor.wood
+  aipersonalities.personalities[].economy.floor.stone aipersonalities.personalities[].economy.floor.gold
+  aipersonalities.personalities[].economy.floor.iron aipersonalities.personalities[].economy.max_citizen_share
+  aipersonalities.personalities[].economy.wood_slots aipersonalities.personalities[].economy.moves_per_cycle
+  aipersonalities.personalities[].economy.demand_split aipersonalities.personalities[].economy.coast_fishing
+  aipersonalities.personalities[].economy.forage_patches aipersonalities.personalities[].economy.claim_needed
+  aipersonalities.personalities[].economy.early_town_centers aipersonalities.personalities[].economy.early_trainers
+  aipersonalities.personalities[].economy.patch_expand aipersonalities.personalities[].military
+  aipersonalities.personalities[].military.standing_army aipersonalities.personalities[].military.army_floor
+  aipersonalities.personalities[].military.militia aipersonalities.personalities[].military.militia_towers
+  aipersonalities.personalities[].military.prehistoric_army aipersonalities.personalities[].military.prehistoric_attacks
+  aipersonalities.personalities[].military.stone_attacks aipersonalities.personalities[].military.naval_flee
+  aipersonalities.assign

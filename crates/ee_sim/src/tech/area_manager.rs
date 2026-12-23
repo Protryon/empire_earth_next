@@ -165,7 +165,7 @@ mod live {
                 *self = match self {
                     Self::Clear(pass, resume) => {
                         while let Some((unit, index)) = resume.take().or_else(|| pass.next(world).map(|u| (u, 0))) {
-                            if let Some((next, dot)) = host_fwd::restore_cloaks(world, unit.raw_u64(), index) {
+                            if let Some((next, dot)) = host_fwd::restore_cloaks(world, unit, index) {
                                 *resume = Some((unit, next));
                                 return Some(Callback::Show(dot));
                             }
@@ -178,11 +178,7 @@ mod live {
                     Self::Apply(pass, cursor) => {
                         loop {
                             if let Some((target, graphic)) = cursor.as_mut().and_then(|c| c.advance(world)) {
-                                world.emit_effect(host_fwd::unit_request(
-                                    crate::ids::UnitHandle::opt_u64(target),
-                                    graphic.raw() as u64,
-                                    false,
-                                ));
+                                world.emit_effect(host_fwd::unit_request(target, graphic.raw() as u64, false));
                                 return Some(Callback::Publish);
                             }
                             let Some(unit) = pass.next(world) else { break };

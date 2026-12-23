@@ -5,7 +5,9 @@ use crate::hud::main_group::golden;
 use crate::ui_host::game_cpp::Fake;
 use ee_data::keys::IssuedKey as _;
 
-const GROUP: usize = 0x80;
+fn panel_key() -> PanelKey {
+    PanelKey::numbered(0x80)
+}
 
 #[derive(Default)]
 struct Panel(Vec<(u32, i64, i64, i64)>);
@@ -54,12 +56,12 @@ fn the_hot_keys() {
     let mut f = Fake::default();
     f.answer("mg_hot_key_copy", &[50]).answer("screen_event_new", &[61, 62]);
     let key = crate::input::hotkeyobj::HotKey::from_issued(std::num::NonZeroUsize::new(40).unwrap());
-    hot_key(&mut f, GROUP, key, 30, HotKeyStep::AddShifted);
+    hot_key(&mut f, panel_key(), key, 30, HotKeyStep::AddShifted);
     assert_eq!(
         f.calls(),
-        "mg_hot_key_copy(128, HotKey(40))\nmg_hot_key_shift(HotKey(50))\nscreen_event_new(Command { button: 30, pressed: true })\n\
+        "mg_hot_key_copy(PanelKey(128), HotKey(40))\nmg_hot_key_shift(HotKey(50))\nscreen_event_new(Command { button: 30, pressed: true })\n\
          mg_hot_key_pressed_event(HotKey(50), Some(Numbered(61)))\nscreen_event_new(Command { button: 30, pressed: false })\n\
-         mg_hot_key_unpressed_event(HotKey(50), Some(Numbered(62)))\nmg_add_hot_key(128, HotKey(50))\nmg_hot_key_delete(HotKey(50))"
+         mg_hot_key_unpressed_event(HotKey(50), Some(Numbered(62)))\nmg_add_hot_key(PanelKey(128), HotKey(50))\nmg_hot_key_delete(HotKey(50))"
     );
     let mut f = Fake::default();
     hot_key_event(&mut f, 30, true, sim_world);
@@ -73,7 +75,7 @@ fn show_commands_hides_everything_without_a_unit() {
     let mut f = Fake::default();
     f.answer("mg_current_player", &[3]);
     let mut members = Panel::default();
-    show_commands(&mut f, GROUP, None, &mut members, sim_world);
+    show_commands(&mut f, panel_key(), None, &mut members, sim_world);
     // 96 + 9 command bindings hidden, the three rallies hidden, then the gate fails
     assert_eq!(f.log.iter().filter(|l| l.starts_with("mg_hide(")).count(), 96 + 9 + 3);
     assert!(!f.log.iter().any(|l| l.starts_with("mg_button(")));
@@ -90,7 +92,7 @@ fn show_commands_lays_out_a_unit() {
     f.answer("mg_cancel_hidden", &[1]).answer("mg_player_human", &[1]).answer("mg_mode", &[0]);
     f.answer("mg_complex_airport", &[1]);
     let mut members = Panel::default();
-    show_commands(&mut f, GROUP, unit(9), &mut members, sim_world);
+    show_commands(&mut f, panel_key(), unit(9), &mut members, sim_world);
     assert!(f.log.contains(&"mg_class_command(UnitHandle(9), 8)".to_string()));
     assert_eq!(members.0.last(), Some(&(golden::op::AIRPORT, 9, 0, 0)));
 }
@@ -105,7 +107,7 @@ fn rally_buttons_share_the_player_power_snapshot() {
         f.answer("mg_cancel_hidden", &[1]).answer("mg_player_human", &[1]).answer("mg_mode", &[1]);
         f.answer("mg_rally_powers", &[powers]);
         let mut panel = Panel::default();
-        show_commands(&mut f, GROUP, unit(9), &mut panel, sim_world);
+        show_commands(&mut f, panel_key(), unit(9), &mut panel, sim_world);
         assert_eq!(f.log.iter().filter(|op| *op == "mg_rally_powers(PlayerHandle(3), UnitHandle(9))").count(), 1);
         let shown = |button| panel.0.contains(&(golden::op::BUTTON_OBJECT, button, 0, 0));
         assert_eq!(shown(0x28), fanaticism);

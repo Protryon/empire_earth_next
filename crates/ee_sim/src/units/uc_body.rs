@@ -100,9 +100,8 @@ impl ProductionTick<super::tech_cases::CompletionPlan> {
             UnitEdit::ProductionTime(left).apply_in(world, unit);
             Self::Running
         } else {
-            Self::Expired(
-                super::tech_cases::Completion::Queued.plan(world, UnitHandle::opt_u64(unit)).unwrap_or_default(),
-            )
+            let plan = unit.and_then(|unit| super::tech_cases::Completion::Queued.plan(world, unit));
+            Self::Expired(plan.unwrap_or_default())
         }
     }
 }
@@ -1280,7 +1279,7 @@ pub trait UcHost {
         #[cfg(not(test))]
         crate::units::u12a_small::set_transformation(
             &mut crate::units::cu_body::game::Game::for_owner(self.action_owner()),
-            UnitHandle::opt_u64(unit),
+            unit,
             m,
             true,
             sim_world,
@@ -1641,13 +1640,7 @@ pub trait UcHost {
     }
     fn attach_effect(&mut self, unit: Option<UnitHandle>, effect: u64, keep: bool, sim_world: &mut crate::World) {
         #[cfg(not(test))]
-        crate::units::host_fwd::emit_unit_effect(
-            self.action_owner(),
-            UnitHandle::opt_u64(unit),
-            effect,
-            keep,
-            sim_world,
-        );
+        crate::units::host_fwd::emit_unit_effect(self.action_owner(), unit, effect, keep, sim_world);
         #[cfg(test)]
         panic!("unexpected attachment {effect} on {unit:?} (keep={keep})");
     }
@@ -2099,11 +2092,13 @@ pub fn update_building<H: BuildingHost + ?Sized>(
         }
         ProductionTick::Expired(None) => {
             #[cfg(not(test))]
-            super::tech_cases::ResearchChange::FinishProduction { technology: None }.run(
-                h.action_owner(),
-                UnitHandle::opt_u64(unit),
-                sim_world,
-            );
+            if let Some(unit) = unit {
+                super::tech_cases::ResearchChange::FinishProduction { technology: None }.run(
+                    h.action_owner(),
+                    unit,
+                    sim_world,
+                );
+            }
             #[cfg(test)]
             {
                 h.stop_unit_effect(unit, sim_world);
@@ -2272,10 +2267,9 @@ pub(crate) mod game {
                 Placement::Tile { tile, initialize } => {
                     let (unit, refresh) = self.records.records(
                         |world| {
-                            let unit =
-                                crate::units::eu_more::create_simple(world, class, tile, PlayerHandle::opt_u64(player));
+                            let unit = crate::units::eu_more::create_simple(world, class, tile, player);
                             let refresh = if initialize {
-                                crate::units::uck_dispatch::game::initialize_simple(world, class, unit)
+                                crate::units::uck_dispatch::game::initialize_simple(world, class, unit.raw_u64())
                             } else {
                                 None
                             };
@@ -2289,18 +2283,16 @@ pub(crate) mod game {
                             self.edit_unit(unit, UnitEdit::ResourceFrom(class), sim_world);
                         }
                     }
-                    UnitHandle::from_u64(unit)
+                    Some(unit)
                 }
-                Placement::Complex { matrix, queues } => {
-                    UnitHandle::from_u64(crate::units::u12a_small::game::cu_create_init(
-                        self.placement_owner(),
-                        class,
-                        &matrix,
-                        PlayerHandle::opt_u64(player),
-                        queues,
-                        sim_world,
-                    ))
-                }
+                Placement::Complex { matrix, queues } => crate::units::u12a_small::game::cu_create_init(
+                    self.placement_owner(),
+                    class,
+                    &matrix,
+                    player,
+                    queues,
+                    sim_world,
+                ),
             }
         }
         fn placement_world(

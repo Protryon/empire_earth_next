@@ -1,6 +1,7 @@
 //! The request lives with one dialog. Only the chosen answer crosses the UI thread's close queue.
 
 use super::Reply;
+use crate::civilization::civ_whole::CivQuestion;
 use crate::iced_ui::nav::DeleteFile;
 use crate::lobby::lobby_form::LobbyPlayer;
 use crate::menu::campaign_editor::CampaignEditorEvent;
@@ -25,7 +26,7 @@ pub(crate) enum Question {
     Options(OptionsEvent),
     Campaign(CampaignEditorEvent),
     Scenario(u32),
-    Civilization { which: i64, form: usize },
+    Civilization { question: CivQuestion, form: i64 },
 }
 
 pub(crate) enum Answer {
@@ -120,7 +121,7 @@ mod tests {
 
     #[test]
     fn civilization_question_retains_the_specific_form_only_on_yes() {
-        let question = Question::Civilization { which: 1, form: 77 };
+        let question = Question::Civilization { question: CivQuestion::Delete, form: 77 };
         for pressed in [Some(CTL_OK), Some(CTL_NO), None] {
             let r = Request::new(b"Delete?".to_vec(), [Some(Answer::Question(question)), None]);
             let answer = r.finish(Display::Question.reply(pressed), || unreachable!());
