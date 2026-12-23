@@ -268,7 +268,9 @@ mod tests {
         let mut unit = Box::new(crate::world::Unit::new(true));
         unit.complex.mCloaked = u32::MAX;
         let (_, handle) = world.units_mut().insert(unit, false);
-        for (index, values) in [(3, vec![handle, 0]), (2, vec![0])] {
+        let handle = UnitHandle::from_u64(handle).unwrap();
+        let gone = UnitHandle::fixture(0xdead);
+        for (index, values) in [(3, vec![handle, gone]), (2, vec![gone])] {
             let mut p = Box::new(crate::world::player::Player::new());
             p.lists.get_or_insert_with(Default::default).wonders = values;
             world.set_player(crate::ids::PlayerId::new(index).unwrap(), p);

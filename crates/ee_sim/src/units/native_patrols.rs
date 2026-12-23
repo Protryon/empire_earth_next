@@ -138,14 +138,14 @@ mod tests {
         assert_eq!(world.patrol_groups().cursor(), 12);
         let groups = &world.player(seat).unwrap().lists.as_deref().unwrap().patrols;
         assert_eq!(groups.len(), 2);
-        for (&raw, mut expected) in groups.iter().zip(routes) {
-            let route = world.patrol_groups().get(crate::ids::PatrolGroupId::from_raw(raw).unwrap()).unwrap();
+        for (&group, mut expected) in groups.iter().zip(routes) {
+            let route = world.patrol_groups().get(group).unwrap();
             expected.next_id = 12;
             assert_eq!(route.snapshot(&world), expected);
             assert_eq!(route.references(), 1 + expected.ids.len() as u64);
             for id in expected.ids {
                 let key = world.units().id_by_saved(SavedUnitId::new(id)).unwrap();
-                assert_eq!(world.units().get(key).unwrap().complex.mPatrolGroup.unwrap().to_raw(), raw);
+                assert_eq!(world.units().get(key).unwrap().complex.mPatrolGroup, Some(group));
                 assert_eq!(world.units().holders(key), Some(1));
             }
         }

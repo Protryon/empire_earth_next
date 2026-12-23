@@ -134,7 +134,7 @@ fn herds_skip_missing_and_inactive_slots_and_recheck_after_update() {
         let replacement = herd(0, true, after);
         world.unit_ids.register(17, 91);
         world.player_by_handle_mut(player).unwrap().lists.as_mut().unwrap().herds =
-            vec![due.raw_u64(), ended.raw_u64(), inactive.raw_u64(), 0];
+            vec![Some(due), Some(ended), Some(inactive), None];
         let mut sweep = PlayerSweep::new(TICK, None, &world);
         let Some((_, PlayerAction::KillHerd { index, members })) =
             sweep.advance(&mut world, PlayerResume::Validate(PlayerHandle::from_u64(player).unwrap()))
@@ -155,7 +155,7 @@ fn herds_skip_missing_and_inactive_slots_and_recheck_after_update() {
             world.areas_mut().herd_fields_mut(due).unwrap().mNumYoung = 2;
         });
         assert_ne!(world.areas().herd_fields(due).unwrap().mBirthTimer, 4321);
-        world.player_by_handle_mut(player).unwrap().lists.as_mut().unwrap().herds[None] = Some(replacement);
+        world.player_by_handle_mut(player).unwrap().lists.as_mut().unwrap().herds[0] = Some(replacement);
         let action = sweep
             .advance(
                 &mut world,

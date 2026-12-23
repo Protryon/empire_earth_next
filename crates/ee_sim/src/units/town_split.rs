@@ -19,8 +19,8 @@ pub trait TownSplitHost {
     fn delete(&mut self, town: u64);
     fn register_area(&mut self, town: u64);
     fn file(&mut self) -> impl FilePrims + SaveIo;
-    fn read_towns<R>(&self, player: PlayerHandle, read: impl FnOnce(&[u64]) -> R) -> R;
-    fn edit_towns(&mut self, player: PlayerHandle, edit: impl FnOnce(&mut Vec<u64>));
+    fn read_towns<R>(&self, player: PlayerHandle, read: impl FnOnce(&[Option<TownHandle>]) -> R) -> R;
+    fn edit_towns(&mut self, player: PlayerHandle, edit: impl FnOnce(&mut Vec<Option<TownHandle>>));
 }
 
 /// Created towns stay private until every saved area has been restored.
@@ -78,7 +78,7 @@ impl<H: TownSplitHost> TownSplit<H> {
 
     fn handle(&mut self, player: u32, index: usize) -> u64 {
         let p = self.h.player(player).expect("a town's player");
-        self.h.read_towns(p, |towns| towns.get(index).copied().unwrap_or(0))
+        self.h.read_towns(p, |towns| towns.get(index).copied().flatten().map_or(0, TownHandle::raw_u64))
     }
 }
 #[cfg(test)]
@@ -100,7 +100,7 @@ impl<H: TownSplitHost> FilePrims for TownSplit<H> {
 impl<H: TownSplitHost> TownHost for TownSplit<H> {
     fn occupied(&mut self, player: u32) -> Vec<usize> {
         let Some(p) = self.h.player(player) else { return Vec::new() };
-        self.h.read_towns(p, |towns| towns.iter().enumerate().filter_map(|(i, &t)| (t != 0).then_some(i)).collect())
+        self.h.read_towns(p, |towns| towns.iter().enumerate().filter_map(|(i, t)| t.map(|_| i)).collect())
     }
     fn snapshot(&mut self, player: u32, index: usize) -> SavedTown {
         self.h.snapshot(self.h.player(player).expect("a town's player"), index)
@@ -127,7 +127,7 @@ impl<H: TownSplitHost> TownHost for TownSplit<H> {
         let p = self.h.player(player).expect("a town's player");
         for t in self.made.drain(..) {
             self.h.register_area(t);
-            self.h.edit_towns(p, |towns| towns.push(t));
+            self.h.edit_towns(p, |towns| towns.push(TownHandle::from_u64(t)));
         }
     }
     fn restore(&mut self, player: u32, index: usize, saved: &SavedTown) {
@@ -140,7 +140,7 @@ impl<H: TownSplitHost> TownHost for TownSplit<H> {
     fn reorder(&mut self, player: u32, order: &[usize]) {
         let p = self.h.player(player).expect("a town's player");
         self.h.edit_towns(p, |towns| {
-            *towns = order.iter().map(|&i| towns.get(i).copied().unwrap_or(0)).collect();
+            *towns = order.iter().map(|&i| towns.get(i).copied().flatten()).collect();
         });
     }
     fn debug(&mut self, text: &str) {

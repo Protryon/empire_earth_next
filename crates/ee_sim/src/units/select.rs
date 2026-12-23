@@ -49,7 +49,7 @@ mod tests {
         EeUnitRecord {
             id,
             owner: id >> 24,
-            player: PlayerHandle::from_u64(P),
+            player: P,
             object_kind: EE_OBJECT_COMPLEX_UNIT,
             complex: EE_UNIT_COMPLEX_SELF,
             valid: 1,

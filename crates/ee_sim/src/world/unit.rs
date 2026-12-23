@@ -1087,6 +1087,7 @@ mod tests {
         let mut vehicle = Box::new(Unit::new(true));
         vehicle.complex.mCargo = vec![None, Some(id)];
         let (_, carrier) = world.units_mut().insert(vehicle, false);
+        let carrier = UnitHandle::from_u64(carrier);
         let key = UnitKey::Cargo { carrier, index: 1 };
         assert_eq!(key.resolve(&world).unwrap().0, id);
         for index in [0, 2] {
@@ -1102,13 +1103,13 @@ mod tests {
         let mut units = Units::default();
         let (id, handle) = units.insert(Box::new(Unit::new(true)), false);
         let (_, other) = units.insert(Box::new(Unit::new(true)), false);
-        let resolved = UnitRef { handle, id: Some(id) };
+        let resolved = UnitRef { handle: UnitHandle::from_u64(handle), id: Some(id) };
         assert_eq!((resolved.id_in(&units), UnitRef::from(handle).id_in(&units)), (Some(id), Some(id)));
         units.remove(id);
         units.insert(Box::new(Unit::new(true)), false);
         assert!(resolved.get_in(&units).is_none());
         // The id decides, even when the handle names a live unit.
-        assert!(UnitRef { handle: other, id: Some(id) }.get_in(&units).is_none());
+        assert!(UnitRef { handle: UnitHandle::from_u64(other), id: Some(id) }.get_in(&units).is_none());
         assert!(UnitRef::from(other).get_in(&units).is_some());
     }
 

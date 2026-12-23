@@ -301,7 +301,7 @@ pub fn animate<H: UnitActionHost + ?Sized>(
         (i, idle)
     };
     #[cfg(test)]
-    let i = animation_fields(h, class, UnitHandle::from_u64(unit), sim_world);
+    let i = animation_fields(h, class, unit, sim_world);
     let o = animate_clock(&i);
     h.apply_clock(row, &o, sim_world);
     if o.stop_sound {
@@ -312,7 +312,7 @@ pub fn animate<H: UnitActionHost + ?Sized>(
             sim_world,
         );
         #[cfg(test)]
-        assert!(h.unit_audio(UnitHandle::from_u64(unit)).current.is_none(), "unexpected sound stop on {unit}");
+        assert!(h.unit_audio(unit).current.is_none(), "unexpected sound stop on {unit:?}");
     }
     if o.idle_pick {
         #[cfg(not(test))]

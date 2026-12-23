@@ -171,7 +171,7 @@ mod tests {
         let (id, handle) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(false)), false);
         let (part, _) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), false);
         world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(part);
-        let key = UnitKey::ComplexOf(handle.raw_u64());
+        let key = UnitKey::ComplexOf(Some(handle));
         assert_eq!(key.resolve(&world).unwrap().0, part);
         world.units_mut().remove(part);
         let (replacement, _) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), false);
@@ -188,7 +188,7 @@ mod tests {
         unit.physical_model.location.m[0][3] = 7.25;
         let (part, _) = w.units_mut().insert_unit(unit, false);
         w.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(part);
-        let key = UnitKey::ComplexOf(handle.raw_u64());
+        let key = UnitKey::ComplexOf(Some(handle));
         assert_eq!(position_of_in(&w, key)[0], 7.25);
         w.units_mut().remove(part);
         let _ = w.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), false).0;

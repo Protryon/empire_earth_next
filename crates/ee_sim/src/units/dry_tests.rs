@@ -13,11 +13,11 @@ fn command_player_ids_are_frozen_with_the_selection() {
     player.rts.mPlayerID = 7;
     let handle = world.register_unplaced_player(player);
     world.stage_player(slot, handle.raw());
-    assert!(!SweepInputs::read(&world, std::iter::empty()).players.contains_key(&handle.raw_u64()));
+    assert!(!SweepInputs::read(&world, std::iter::empty()).players.contains_key(&handle));
     world.install_player_from_handle(slot, handle);
     let snapshot = SweepInputs::read(&world, std::iter::empty());
     world.take_player(slot);
-    assert_eq!(snapshot.players.get(&handle.raw_u64()), Some(&7));
+    assert_eq!(snapshot.players.get(&handle), Some(&7));
 }
 
 #[test]
@@ -359,11 +359,11 @@ fn dry_inputs_keep_the_registered_tile_goal_and_route_after_the_world_changes() 
     world.patrol_groups_mut().remove(group);
     let row = &inputs.live[&41];
     assert_eq!((row.tile, row.goal), ((3, 7), 9));
-    assert_eq!(inputs.route_words(group.to_raw()), [3, 41]);
-    assert_eq!(inputs.route_words(0), [0, EE_UNIT_ID_NONE]);
+    assert_eq!(inputs.route_words(Some(group)), [3, 41]);
+    assert_eq!(inputs.route_words(None), [0, EE_UNIT_ID_NONE]);
     let later = SweepInputs::read(&world, [41].into_iter());
     assert_eq!(later.live[&41].tile, (3, 99));
-    assert_eq!(later.route_words(group.to_raw()), [1, EE_UNIT_ID_NONE]);
+    assert_eq!(later.route_words(Some(group)), [1, EE_UNIT_ID_NONE]);
 }
 
 #[test]

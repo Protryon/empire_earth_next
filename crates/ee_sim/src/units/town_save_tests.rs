@@ -306,7 +306,7 @@ fn borrowed_archive_skips_empty_slots_and_stages_areas_before_registration() {
     assert_eq!(list.len(), 1);
     let restored = list[0];
     let record = world.towns().get(restored).unwrap();
-    assert_eq!(manager.tables().area(record.area.area.serial).map(crate::ids::AreaRef::raw_u64), Some(restored));
+    assert_eq!(manager.tables().area(record.area.area.serial), restored.map(crate::ids::AreaRef::Town));
     assert_eq!((record.town.mTownID, record.town.mContinent, record.town.mNumWonders), (42, 7, 3));
     world.towns_mut().get_mut(restored).unwrap().town.mTownID = 11;
     assert_eq!(repair_in(&mut world, player, true), (true, None));

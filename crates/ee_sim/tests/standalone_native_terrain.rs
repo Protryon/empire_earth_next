@@ -437,7 +437,7 @@ fn chunks(path: &std::path::Path, save: &[u8], catalog: Option<&Catalog>, source
             for (&group, saved) in patrols.iter().zip(&state.patrols) {
                 for &point in &saved.ids {
                     let unit = linked.unit(ee_sim::ids::SavedUnitId::new(point)).unwrap();
-                    assert_eq!(unit.complex.mPatrolGroup.unwrap().to_raw(), group);
+                    assert_eq!(unit.complex.mPatrolGroup, Some(group));
                 }
             }
             let id = state.staged.player.player;

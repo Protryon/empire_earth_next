@@ -469,10 +469,7 @@ mod tests {
         world.units_mut().get_mut(part).unwrap().complex.mNextPart = Some(tail);
         kill_chain(&mut UnitStep::for_tick(&mut world, a));
         kill_chain(&mut UnitStep::for_tick(&mut world, a));
-        assert_eq!(
-            world.player(player).unwrap().lists.as_deref().unwrap().killed,
-            [a.raw_u64(), b.raw_u64(), c.raw_u64()]
-        );
+        assert_eq!(world.player(player).unwrap().lists.as_deref().unwrap().killed, [a, b, c]);
         assert!([root, part, tail].iter().all(|&id| world.units().get(id).unwrap().rts.mIsQueuedForDelete));
     }
 

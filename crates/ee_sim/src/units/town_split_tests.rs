@@ -6,7 +6,7 @@ use std::collections::HashMap;
 #[derive(Default)]
 struct World {
     context_player: u64,
-    towns: Vec<u64>,
+    towns: Vec<Option<TownHandle>>,
     fields: HashMap<u64, EeTownFields>,
     registered: Vec<u64>,
     deleted: Vec<u64>,
@@ -56,7 +56,7 @@ impl TownSplitHost for &mut World {
     fn debug(&mut self, _: &str) {}
     fn snapshot(&self, owner: PlayerHandle, index: usize) -> SavedTown {
         assert_eq!(owner.raw(), 0x100);
-        saved_town(&self.fields[&self.towns[index]], vec![(5, 6)])
+        saved_town(&self.fields[&self.towns[index].unwrap().raw_u64()], vec![(5, 6)])
     }
     fn edit_fields(&mut self, town: u64, edit: impl FnOnce(&mut EeTownFields)) {
         edit(self.fields.get_mut(&town).unwrap());
@@ -81,19 +81,23 @@ impl TownSplitHost for &mut World {
     fn file(&mut self) -> impl FilePrims + SaveIo {
         NoFile
     }
-    fn read_towns<R>(&self, p: PlayerHandle, read: impl FnOnce(&[u64]) -> R) -> R {
+    fn read_towns<R>(&self, p: PlayerHandle, read: impl FnOnce(&[Option<TownHandle>]) -> R) -> R {
         assert_eq!(p.raw(), 0x100);
         read(&self.towns)
     }
-    fn edit_towns(&mut self, p: PlayerHandle, edit: impl FnOnce(&mut Vec<u64>)) {
+    fn edit_towns(&mut self, p: PlayerHandle, edit: impl FnOnce(&mut Vec<Option<TownHandle>>)) {
         assert_eq!(p.raw(), 0x100);
         edit(&mut self.towns)
     }
 }
 
+fn town_slots<const N: usize>(towns: [u64; N]) -> Vec<Option<TownHandle>> {
+    towns.map(TownHandle::from_u64).to_vec()
+}
+
 #[test]
 fn a_town_is_read_by_slot_of_the_world_player() {
-    let mut w = World { towns: vec![0x10, 0], ..Default::default() };
+    let mut w = World { towns: town_slots([0x10, 0]), ..Default::default() };
     w.fields.insert(0x10, EeTownFields { mTownID: 42, mNumWonders: 9, mNearWater: true, ..Default::default() });
     let mut s = TownSplit::new(&mut w);
     assert_eq!(s.occupied(1), [0]);
@@ -107,7 +111,7 @@ fn a_town_is_read_by_slot_of_the_world_player() {
 
 #[test]
 fn repairing_a_saved_slot_replaces_counters_but_keeps_its_continent() {
-    let mut w = World { context_player: 0x100, towns: vec![1], ..Default::default() };
+    let mut w = World { context_player: 0x100, towns: town_slots([1]), ..Default::default() };
     w.fields.insert(1, EeTownFields { mContinent: 7, ..Default::default() });
     let mut s = TownSplit::new(&mut w);
     let counters = [-1, 12, 13, 14, 15, 16, 17, 18];
@@ -129,7 +133,7 @@ fn made_towns_are_committed_in_order_or_discarded() {
     assert!(s.stage(0, &io));
     s.commit(0);
     assert!(s.made.is_empty());
-    assert_eq!(s.h.towns, vec![1, 2]);
+    assert_eq!(s.h.towns, town_slots([1, 2]));
     assert_eq!(s.h.registered, [1, 2]);
     assert_eq!(s.h.fields[&1].mContinent, 3);
     assert_eq!(s.h.fields[&2].mValue, 11);
@@ -140,10 +144,10 @@ fn made_towns_are_committed_in_order_or_discarded() {
 
 #[test]
 fn the_order_is_the_slots_and_the_primitives_are_the_file() {
-    let mut w = World { context_player: 0x100, towns: vec![0x10, 0x20, 0x30], ..Default::default() };
+    let mut w = World { context_player: 0x100, towns: town_slots([0x10, 0x20, 0x30]), ..Default::default() };
     let mut s = TownSplit::new(&mut w);
     s.reorder(0, &[2, 0]);
-    assert_eq!(s.h.towns, vec![0x30, 0x10]);
+    assert_eq!(s.h.towns, town_slots([0x30, 0x10]));
     assert_eq!(s.read_long(&mut 0), 7);
     let mut read = 0;
     assert_eq!(s.read_bytes(&mut [0; 4], &mut read), 0);

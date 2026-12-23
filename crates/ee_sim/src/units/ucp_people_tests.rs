@@ -112,9 +112,9 @@ impl CitizenHost for Citizen {
             CitizenStage::Start => {
                 if self.research == TECH_NONE
                     || !research_due(
-                        self.base.production_time(UnitHandle::from_u64(unit), sim_world),
+                        self.base.production_time(unit, sim_world),
                         self.base.clock.ms,
-                        self.instant_build(UnitHandle::from_u64(unit), sim_world),
+                        self.instant_build(unit, sim_world),
                     )
                 {
                     return CitizenAction::Done;
@@ -129,7 +129,7 @@ impl CitizenHost for Citizen {
             }
             _ => unreachable!(),
         };
-        let stop = self.living(UnitHandle::from_u64(unit), sim_world).then(|| {
+        let stop = self.living(unit, sim_world).then(|| {
             let stop = self.goals.iter().copied().rev().any(idle_for_goal);
             self.edit_unit(unit, UnitEdit::ClearResourceAmount, sim_world);
             stop

@@ -658,7 +658,7 @@ fn flare_keeps_ally_order_across_callbacks_and_reserves_live_lists() {
     };
     let (sender, first, second) = (player(), player(), player());
     let allies = &mut world.player_by_handle_mut(sender).unwrap().lists.as_mut().unwrap().allies;
-    allies.extend([first.raw_u64(), 0, second.raw_u64(), first.raw_u64()]);
+    allies.extend([first, second, first]);
     let flare = Flare { sender, tile: (5, 3), allies: None, notify: None };
     let (Some((ListAccess::Queued, add)), Some(mut flare)) = flare.reserve(&mut world) else { panic!("sender event") };
     assert_eq!(add.player, sender);

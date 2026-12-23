@@ -774,7 +774,7 @@ fn recompute_area_effects_skips_the_pending_list() {
     crate::units::uc_body::UnitEdit::AddGeneratedEffect(effect).apply_in(&mut world, handle).unwrap();
     let mut owner = Box::new(crate::world::Player::new());
     let mut lists = Box::<EeUnitsPlayerLists>::default();
-    lists.pending.push(handle);
+    lists.pending.push(UnitHandle::from_u64(handle).unwrap());
     owner.lists = Some(lists);
     let player = world.register_unplaced_player(owner);
     mark_generated(&mut world, Some(player));

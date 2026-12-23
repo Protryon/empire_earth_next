@@ -457,12 +457,12 @@ fn patrol_goals_move_before_releasing_both_old_groups() {
             .to_vec(),
         ..Default::default()
     };
-    w.repatrol(10, &[route(61), route(62)], sim_world);
+    w.repatrol(TownHandle::fixture(10), &[route(61), route(62)], sim_world);
     assert!(w.log.is_empty());
     w.groups.push((10, 70));
     w.towns.push(10);
     w.refresh_towns(TownRefresh::Assigned, sim_world);
-    w.repatrol(10, &[route(61), route(62)], sim_world);
+    w.repatrol(TownHandle::fixture(10), &[route(61), route(62)], sim_world);
     assert_eq!(w.log, ["set 100 70", "set 102 70", "release 61", "release 62"]);
 }
 #[test]

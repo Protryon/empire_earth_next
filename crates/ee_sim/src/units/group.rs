@@ -929,7 +929,7 @@ mod tests {
         host.mobile = vec![0x0100_0001, 0x0100_0003];
         host.draws = vec![1];
         explore(&mut host, player, selection, sim_world);
-        let g = |n: usize| GroupRef::numbered(0x1000 + n);
+        let g = |n: usize| r::<GroupRef>(0x1000 + n);
         let mut expected = Vec::new();
         for slot in 1..6 {
             let group = g(slot as usize);

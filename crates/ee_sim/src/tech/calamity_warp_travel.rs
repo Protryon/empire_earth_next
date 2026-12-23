@@ -198,9 +198,9 @@ mod tests {
         let owner = TestOwner(std::sync::Mutex::new(world));
         let depart =
             |owner: &TestOwner, unit| super::depart(&mut owner.0.lock().unwrap(), rec::UnitKey::ComplexOf(unit));
-        assert_eq!(depart(&owner, 0), Departure::Absent);
+        assert_eq!(depart(&owner, None), Departure::Absent);
         assert_eq!(
-            depart(&owner, target.raw_u64()),
+            depart(&owner, Some(target)),
             Departure::Away { complex, position: Ge3DPoint::new(4.5, 4.5, 5.), height: 3., yaw: t.yaw() }
         );
         assert!(!owner.0.lock().unwrap().units().get(id).unwrap().complex.mIsTinted);
@@ -212,7 +212,7 @@ mod tests {
                 unit.unit.mHitPoints = hp;
                 unit.complex.mIsTinted = true;
             }
-            assert_eq!(depart(&owner, target.raw_u64()), Departure::Finished);
+            assert_eq!(depart(&owner, Some(target)), Departure::Finished);
             assert!(owner.0.lock().unwrap().units().get(id).unwrap().complex.mIsTinted);
         }
     }

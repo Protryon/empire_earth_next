@@ -55,7 +55,7 @@ struct World {
     // the player's bodies (player_body.rs)
     body_answers: BTreeMap<&'static str, VecDeque<i64>>,
     complex_order: Vec<u64>,
-    lists: EeUnitsPlayerLists,
+    player_lists: EeUnitsPlayerLists,
 }
 
 impl Removal {
@@ -1989,7 +1989,7 @@ impl crate::units::player_body::PlayerBodyHost for World {
     fn swap_player_lists(&mut self, swap: super::player_lists::PlayerListSwap, _sim_world: &mut crate::World) {
         let super::player_lists::PlayerListSwap { old, new, .. } = swap;
         self.log.push(format!("body unbuilt_wall {:#x} 0 0", new.raw()));
-        if self.answer("unbuilt_wall") != 0 && !self.lists.sites.contains(&new) {
+        if self.answer("unbuilt_wall") != 0 && !self.player_lists.sites.contains(&new) {
             self.edit_units(HeldUnits::Sites, ListOp::Add(new));
         }
         self.edit_units(HeldUnits::Wonders, ListOp::Replace(old, new));
@@ -2019,7 +2019,7 @@ impl crate::units::player_body::PlayerBodyHost for World {
         result
     }
     fn lists(&mut self) -> &mut EeUnitsPlayerLists {
-        &mut self.lists
+        &mut self.player_lists
     }
     fn keep_mobile(&mut self, group: crate::ids::GroupId, _sim_world: &mut crate::World) {
         self.log.push(format!("body keep_mobile {:#x} 0 0", group.to_raw()));
@@ -2071,14 +2071,14 @@ impl crate::units::player_body::PlayerBodyHost for World {
     fn clear_routes(&mut self, _player: PlayerHandle, _sim_world: &mut crate::World) {
         self.log.push("clear off map".to_string());
         self.log.push("list clear Patrols".to_string());
-        self.lists.clear_patrols(&mut Vec::new());
+        self.player_lists.clear_patrols(&mut Vec::new());
     }
 }
 
 impl World {
     fn edit_units(&mut self, list: HeldUnits, op: ListOp) {
         self.log.push(format!("list {list:?} {op:?}"));
-        self.lists.apply(&mut Vec::new(), list, op);
+        self.player_lists.apply(&mut Vec::new(), list, op);
     }
     fn repair_links(
         &mut self,
@@ -2113,8 +2113,8 @@ impl crate::units::player_body::RepairRecords for World {
 
     fn restore_placements(&mut self, _player: PlayerHandle) {
         let ids = [
-            (std::mem::take(&mut self.lists.site_ids), HeldUnits::Sites),
-            (std::mem::take(&mut self.lists.wonder_ids), HeldUnits::Wonders),
+            (std::mem::take(&mut self.player_lists.site_ids), HeldUnits::Sites),
+            (std::mem::take(&mut self.player_lists.wonder_ids), HeldUnits::Wonders),
         ];
         for (ids, destination) in ids {
             for id in ids {
@@ -2133,7 +2133,7 @@ impl crate::units::player_body::RepairRecords for World {
         _player: PlayerHandle,
         _routes: &mut crate::units::player_body::Routes,
     ) -> Option<(UnitHandle, crate::ids::PatrolGroupId)> {
-        for group in &self.lists.patrols {
+        for group in &self.player_lists.patrols {
             self.log.push(format!("patrol repair {:#x}", group.to_raw()));
         }
         None
@@ -2153,7 +2153,7 @@ impl crate::units::player_body::RepairRecords for World {
             self.log.push(format!("body atc_repair 0x0 {} 0", index));
             status = self.answer("atc_repair") as i32;
         }
-        self.lists.loaded_ids.clear();
+        self.player_lists.loaded_ids.clear();
         crate::units::player_body::TrafficRepair { status, restore_towns: self.player_id(player.raw_u64()) >= 1 }
     }
     fn next_player_unit(&mut self, _player: PlayerHandle, previous: Option<UnitHandle>) -> Option<UnitHandle> {
@@ -2187,10 +2187,10 @@ impl crate::units::player_body::RepairRecords for World {
         adopt: bool,
         scan: &mut crate::units::player_rest::PatrolScan,
     ) -> Option<TownHandle> {
-        let cursor = scan.remaining.get_or_insert(self.lists.towns.len());
+        let cursor = scan.remaining.get_or_insert(self.player_lists.towns.len());
         while *cursor != 0 {
             *cursor -= 1;
-            let Some(town) = self.lists.towns[*cursor] else { continue };
+            let Some(town) = self.player_lists.towns[*cursor] else { continue };
             self.log.push(format!("body town_patrol {:#x} 0 0", town.raw()));
             if self.answer("town_patrol") != 0 {
                 continue;
@@ -2399,10 +2399,10 @@ fn repair_pointers_answers_the_air_traffic_then_the_events() {
     let site = w.unit(0x40, 9, 7, 0);
     w.u(site).has_tile_node = true;
     w.u(site).complex = Some(UnitHandle::fixture(0x40));
-    w.lists.site_ids = vec![9, 77];
+    w.player_lists.site_ids = vec![9, 77];
     w.body_answers.insert("atc_repair", [0, 0, 0, 3].into());
     w.body_answers.insert("events_repair", [7].into());
-    w.lists.towns = [0x50, 0x60].map(|town| Some(TownHandle::fixture(town))).to_vec();
+    w.player_lists.towns = [0x50, 0x60].map(|town| Some(TownHandle::fixture(town))).to_vec();
     w.body_answers.insert("town_patrol", [0, 1].into());
     // the player's id (PLAYER >> 8) is past 0: its towns come back as saved
     w.body_answers.insert("make_saved_towns", [1].into());

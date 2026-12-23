@@ -2237,7 +2237,7 @@ fn installed_patrol_checks_every_point_before_creating_route_units() {
             assert_eq!(routes.len(), 1);
             let positions: Vec<_> = world
                 .patrol_groups()
-                .get(ee_sim::ids::PatrolGroupId::from_raw(routes[0]).unwrap())
+                .get(routes[0])
                 .unwrap()
                 .points()
                 .iter()
@@ -3595,7 +3595,7 @@ fn wonder_query_uses_current_victory_settings_and_hides_unexplored_tiles() {
             // An offline round ends the match when no active human remains.
             owner.kind.mKind = ee_sim::units::player_kind::EeUnitsPlayerKindTag::Human;
             owner.lists = Some(Box::default());
-            owner.lists.as_deref_mut().unwrap().wonders.push(handle);
+            owner.lists.as_deref_mut().unwrap().wonders.push(ee_sim::ids::UnitHandle::from_u64(handle).unwrap());
             owner.objects.mFirstUnit = ee_sim::ids::UnitHandle::from_u64(handle);
             owner.objects.mLastUnit = owner.objects.mFirstUnit;
             owner.objects.mTechnologies = Some(tree);

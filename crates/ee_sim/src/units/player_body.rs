@@ -2288,7 +2288,7 @@ mod selection_transaction_tests {
         prepare_controller(pl, NewKind::Computer);
         assert_eq!(pl.objects.mHumanPlayer.raw(), 0);
         pl.group_lists.as_mut().unwrap().running.push(crate::ids::GroupId::from_parts(9, 1));
-        pl.lists.as_deref_mut().unwrap().pending.push(7);
+        pl.lists.as_deref_mut().unwrap().pending.push(UnitHandle::fixture(7));
         let retired = RetirePlayer(p).detach(&mut world).unwrap();
         assert_eq!(retired.handle(), p);
         assert!(world.player_by_handle(p).is_none());
@@ -2428,10 +2428,10 @@ mod selection_transaction_tests {
                 }
                 Unused
             }
-            fn read_towns<R>(&self, player: PlayerHandle, read: impl FnOnce(&[u64]) -> R) -> R {
+            fn read_towns<R>(&self, player: PlayerHandle, read: impl FnOnce(&[Option<TownHandle>]) -> R) -> R {
                 self.owner.inspect(|w| read(&w.player_by_handle(player).unwrap().lists.as_ref().unwrap().towns))
             }
-            fn edit_towns(&mut self, player: PlayerHandle, edit: impl FnOnce(&mut Vec<u64>)) {
+            fn edit_towns(&mut self, player: PlayerHandle, edit: impl FnOnce(&mut Vec<Option<TownHandle>>)) {
                 self.owner.update(|w| {
                     edit(&mut w.player_by_handle_mut(player).unwrap().lists.as_mut().unwrap().towns);
                 });
@@ -2553,7 +2553,7 @@ mod selection_transaction_tests {
                 w.tech().fields(node2).mIsAllowed,
                 w.player_by_handle(p2).unwrap().lists.as_ref().unwrap().towns.clone(),
             )),
-            (80, 0, 7, true, vec![TOWN_A.raw_u64(), TOWN_B.raw_u64()])
+            (80, 0, 7, true, vec![Some(TOWN_A), Some(TOWN_B)])
         );
     }
 }
@@ -2915,14 +2915,21 @@ mod borrowed_player_tests {
         unit.complex.mIsBuilt = false;
         let (id, new) = world.units_mut().insert_unit(unit, false);
         let player = RegisterPlayer(Box::new(Player::new())).install(&mut world);
-        world.player_by_handle_mut(player).unwrap().lists.as_mut().unwrap().wonders.extend([21, 21]);
+        world
+            .player_by_handle_mut(player)
+            .unwrap()
+            .lists
+            .as_mut()
+            .unwrap()
+            .wonders
+            .extend([21, 21].map(UnitHandle::fixture));
         let [old, missing] = [21, 22].map(UnitHandle::fixture);
         let unit = new;
         assert!(swap_player_lists(&mut world, PlayerListSwap { player, old, new: unit }));
         assert!(!swap_player_lists(&mut world, PlayerListSwap { player, old: missing, new: unit }));
         let lists = world.player_by_handle(player).unwrap().lists.as_deref().unwrap();
         assert_eq!(lists.sites, [new]);
-        assert_eq!(lists.wonders, [new, 21]);
+        assert_eq!(lists.wonders, [new, old]);
         assert_eq!(world.units().holders(id), Some(2));
     }
 
@@ -2936,14 +2943,7 @@ mod borrowed_player_tests {
             world.units_mut().insert_unit(u, false).1
         });
         let player = RegisterPlayer(Box::new(Player::new())).install(&mut world);
-        world
-            .player_by_handle_mut(player)
-            .unwrap()
-            .lists
-            .as_mut()
-            .unwrap()
-            .sites
-            .extend([far, first, second].map(UnitHandle::raw_u64));
+        world.player_by_handle_mut(player).unwrap().lists.as_mut().unwrap().sites.extend([far, first, second]);
         assert_eq!(nearest_construction_site(&world, player, center), Some(first));
         world.player_by_handle_mut(player).unwrap().lists.as_mut().unwrap().sites.truncate(1);
         assert_eq!(nearest_construction_site(&world, player, center), None);

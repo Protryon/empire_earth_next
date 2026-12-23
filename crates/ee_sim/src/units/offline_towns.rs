@@ -182,7 +182,7 @@ fn towns_restore_slot_geometry_and_counter_before_region_links() {
     assert_eq!(capture(&target).unwrap(), bytes);
     assert!(install(&mut target, &bytes).is_err());
     let slots = &target.player(seat).unwrap().lists.as_ref().unwrap().towns;
-    assert_eq!([slots[0], slots[2]], [0, 0]);
+    assert_eq!([slots[0], slots[2]], [None, None]);
     let town = target.towns().get(slots[1]).unwrap();
     assert_eq!(town.town.mPlayer.raw() as u64, target.player_handle(seat));
     assert_ne!(target.player_handle(seat), owner);

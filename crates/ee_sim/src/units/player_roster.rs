@@ -764,7 +764,7 @@ mod tests {
         w.units_mut().remove(a).unwrap();
         w.units_mut().add_holder(b);
         let pending = &mut w.player_by_handle_mut(player).unwrap().lists.as_mut().unwrap().pending;
-        assert_eq!(pending.as_slice(), &[first.raw_u64()]);
+        assert_eq!(pending.as_slice(), &[first]);
         pending.push(last);
         assert_eq!(Pending(cursor).advance(&mut w, Some(player)), Done);
         assert_eq!(w.units().holders(b), Some(1));

@@ -438,9 +438,9 @@ fn load_uses_each_staged_players_own_sight_setting_and_archive_order() {
     w.player_by_handle_mut(c).unwrap().saved.mEnemies[2] = 1;
     super::restore_shared_sight(&mut w, &[c, a, b]);
     let allies = |p| &w.player_by_handle(p).unwrap().lists.as_deref().unwrap().allies;
-    assert_eq!(allies(a), &[c.raw_u64(), b.raw_u64()]);
+    assert_eq!(allies(a), &[c, b]);
     assert!(allies(b).is_empty());
-    assert_eq!(allies(c), &[a.raw_u64()]);
+    assert_eq!(allies(c), &[a]);
 }
 
 #[test]

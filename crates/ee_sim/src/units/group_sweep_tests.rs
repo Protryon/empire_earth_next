@@ -193,7 +193,7 @@ fn detached_sweep_reads_the_owners_tech_records_and_emits_after_the_borrow() {
         world.tech_mut().data_mut(data).unwrap().fields.mKind = 4;
         sweep
     });
-    assert_eq!(sample.inputs.route_words(0), [0, crate::units::host::EE_UNIT_ID_NONE]);
+    assert_eq!(sample.inputs.route_words(None), [0, crate::units::host::EE_UNIT_ID_NONE]);
     assert_eq!(sample.facts.resource.map(|r| r.0), Some(0x0100_0001));
     let row = &sample.players[0];
     assert_eq!(row.facts.build_techs, [0, NONE, NONE]);
@@ -206,7 +206,7 @@ fn detached_sweep_reads_the_owners_tech_records_and_emits_after_the_borrow() {
         .visit(|player, index, case, units| {
             if count == 0 {
                 assert_eq!(index, 1);
-                assert_eq!(player, f.player_addr as u64);
+                assert_eq!(player.raw(), f.player_addr as usize);
                 assert_eq!(case.body, SWEEP_ATTACK_GROUND);
                 assert_eq!(units, [0x0100_0002]);
                 crate::world::game_hooks::with_world(|w| assert!(w.player_by_handle(player).is_some()));

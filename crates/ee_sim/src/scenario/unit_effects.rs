@@ -983,7 +983,7 @@ fn member_callbacks_recheck_live_ids_for_freeze_and_the_held_unit_for_kill() {
     });
     assert_eq!(calls, 3);
     arena.update(|world| {
-        assert_eq!(world.player(slot).unwrap().lists.as_deref().unwrap().killed, [held]);
+        assert_eq!(world.player(slot).unwrap().lists.as_deref().unwrap().killed, [UnitHandle::from_u64(held).unwrap()]);
         world.take_player(slot);
     });
 }

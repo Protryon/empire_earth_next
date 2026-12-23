@@ -426,7 +426,7 @@ fn loaded(ids: &[u32]) -> crate::World {
         previous = Some(key);
         let b = &mut player.buckets[id as usize & 127];
         if b.count == 0 {
-            b.first = h.raw();
+            b.first = Some(h);
         }
         b.count += 1;
         crate::units::placement::link_in(&mut w, h.raw_u64(), after);

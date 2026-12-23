@@ -947,30 +947,28 @@ pub trait UcHost {
     ) -> u32 {
         let unit = unit.handle;
         if let Some(class) = sound_class {
-            if let Some(SoundSchedule { tick, id, audio }) = self.sound_schedule(UnitHandle::from_u64(unit)) {
-                if refresh_due(id, tick, || self.sound_in_view(UnitHandle::from_u64(unit))) {
+            if let Some(SoundSchedule { tick, id, audio }) = self.sound_schedule(unit) {
+                if refresh_due(id, tick, || self.sound_in_view(unit)) {
                     let sample = self.playing_sample(&audio);
-                    let sounds = self.model_sounds(UnitHandle::from_u64(unit), None);
+                    let sounds = self.model_sounds(unit, None);
                     if let Some(sound) =
                         sounds.into_iter().find(|&s| s != 0 && self.sample_id(&audio.catalog, s) == sample)
                     {
-                        self.adjust_sound(UnitSound { class, unit: UnitHandle::from_u64(unit), sound }, sim_world);
+                        self.adjust_sound(UnitSound { class, unit: unit, sound }, sim_world);
                     }
                 }
             }
         }
         let Some(policy) = command else { return 0 };
         if let CommandTick::Priest { class } = policy {
-            self.regenerate_power(class, UnitHandle::from_u64(unit));
+            self.regenerate_power(class, unit);
         }
-        let command = self.unit_command(UnitHandle::from_u64(unit), sim_world);
+        let command = self.unit_command(unit, sim_world);
         match command {
             ACTION_UNIT_ROTTING => {
-                self.advance_rot(UnitHandle::from_u64(unit));
+                self.advance_rot(unit);
             }
-            ACTION_RESOURCES_ROTTING if matches!(policy, CommandTick::BodyOrResources) => {
-                self.decay_resources(UnitHandle::from_u64(unit))
-            }
+            ACTION_RESOURCES_ROTTING if matches!(policy, CommandTick::BodyOrResources) => self.decay_resources(unit),
             _ => {}
         }
         command
@@ -1115,7 +1113,7 @@ pub trait UcHost {
             crate::units::uc_anim::RippleStep::read(self.action_owner(), class, unit, projectile, sim_world)
         }
         #[cfg(test)]
-        panic!("unexpected ripple timing for {class:?}, {} (projectile={projectile})", unit.handle)
+        panic!("unexpected ripple timing for {class:?}, {:?} (projectile={projectile})", unit.handle)
     }
     #[cfg(test)]
     fn emit_ripple(&mut self, graphic_effect: u64, at: &ee_base::math::types::GeTransformation) {

@@ -448,7 +448,10 @@ mod tests {
         let next = (&store as &dyn crate::world::game_hooks::GameWorld)
             .update(|sim_world| first_pause.resume(&store, sim_world));
         store.update(|w| {
-            assert_eq!(w.player(first).unwrap().lists.as_ref().unwrap().sight_sharers, [player]);
+            assert_eq!(
+                w.player(first).unwrap().lists.as_ref().unwrap().sight_sharers,
+                [PlayerHandle::from_u64(player).unwrap()]
+            );
             w.player_mut(owner).unwrap().saved.mEnemies[last.index()] = 0;
             assert!(next.advance(w).is_none());
             assert!(w.player(last).unwrap().lists.is_none());

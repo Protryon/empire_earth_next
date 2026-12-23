@@ -714,7 +714,7 @@ impl Query {
             }),
             #[cfg(test)]
             Self::TownAt(index) => lists().map_or(0, |l| {
-                l.towns.get(index).copied().flatten().map_or(0, |town| Some(town) as i64)
+                l.towns.get(index).copied().flatten().map_or(0, |town| town.raw_u64() as i64)
             }),
             Self::SamePlayer(other) => {
                 i64::from(player(other) == x.rts.mPlayer.map_or(0, |id| world.player_handle(id)))

@@ -1504,7 +1504,7 @@ fn hurricane_spawns_one_built_storm_and_tracks_it_without_a_renderer() {
         assert_eq!(pending.len(), 1);
         let (key, unit) =
             world.units().iter().find(|(_, unit)| unit.unit.mUnitClass == Some(id)).expect("spawned hurricane");
-        assert_eq!(pending[0], unit.as_handle());
+        assert_eq!(pending[0].raw_u64(), unit.as_handle());
         assert_eq!(unit.rts.mPlayer, Some(seat));
         assert_eq!(unit.unit.mComplexUnit, Some(key));
         assert!(unit.complex.mIsBuilt);

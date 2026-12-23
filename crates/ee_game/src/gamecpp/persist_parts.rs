@@ -1277,7 +1277,7 @@ mod tests {
         owner.inspect(std::panic::Location::caller(), |world| {
             for (me, other) in [(first, second), (second, first)] {
                 let lists = world.player_by_handle(me as u64).unwrap().lists.as_ref().unwrap();
-                assert_eq!(lists.allies, PlayerHandle::from_raw(other).as_slice());
+                assert_eq!(lists.allies, ee_sim::ids::PlayerHandle::from_raw(other).as_slice());
             }
         });
     }

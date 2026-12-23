@@ -327,9 +327,9 @@ fn town_repair_adopts_the_first_free_matching_route_and_retains_it_once() {
     world.towns_mut().get_mut(other).unwrap().town.mPatrolGroup = Some(routes[1]);
     let lists = pl.lists.get_or_insert_with(Default::default);
     lists.towns.extend([Some(town), Some(other)]);
-    lists.patrols.extend(routes.map(|id| id));
+    lists.patrols.extend(routes);
     let player = world.register_unplaced_player(pl);
-    assert_eq!(town_needing_refresh(&mut world, player, 0, false), Some(town.raw_u64()));
+    assert_eq!(town_needing_refresh(&mut world, player, 0, false), Some(town));
     assert_eq!(town_needing_refresh(&mut world, player, 0, true), None);
     assert_eq!(world.towns().get(town).unwrap().town.mPatrolGroup, Some(routes[2]));
     assert_eq!(town_needing_refresh(&mut world, player, 0, true), None);

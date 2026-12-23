@@ -83,7 +83,7 @@ impl UcHost for Flight {
         match &edit {
             UnitEdit::Commandable(v) => self.events.push(Commandable(*v)),
             UnitEdit::Orientation(_) => self.events.push(Orientation),
-            UnitEdit::FlightTime(ms) => self.events.push(FlightTime(unit, *ms)),
+            UnitEdit::FlightTime(ms) => self.events.push(FlightTime(UnitHandle::opt_u64(unit), *ms)),
             UnitEdit::FlightHeight(v) => self.events.push(Height(*v)),
             _ => {}
         }

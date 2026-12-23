@@ -231,7 +231,7 @@ mod tests {
         assert_eq!(world.units().holders(key), Some(1));
         install(&mut world, seat, &[], &[a, record(u32::MAX, 0), b]).unwrap();
         let entries = &world.player(seat).unwrap().lists.as_ref().unwrap().off_map;
-        let resolved = crate::ids::UnitHandle::from_u64(handle);
+        let resolved = crate::units::player_objects::RtsUnitHandle::from_raw(handle as usize);
         assert_eq!(entries, &[EeUnitsOffMapInfo { mUnit: resolved, ..a }, EeUnitsOffMapInfo { mUnit: resolved, ..b }]);
         assert_eq!(world.units().holders(key), Some(3));
     }

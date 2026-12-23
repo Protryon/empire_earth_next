@@ -221,7 +221,7 @@ mod tests {
         let mut sweep = UnitSweep::default();
         while !sweep.finished() {
             let (id, unit, _) = sweep.next(&mut owner.0.try_lock().unwrap()).unwrap();
-            seen.push((id, unit.handle as usize));
+            seen.push((id, UnitHandle::opt_raw(unit.handle)));
             if id == second {
                 let mut world = owner.0.try_lock().unwrap();
                 world.unit_ids.register(first, replacement);

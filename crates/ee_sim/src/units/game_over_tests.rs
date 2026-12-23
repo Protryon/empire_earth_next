@@ -164,7 +164,7 @@ fn a_wonder_win_precedes_individual_defeats() {
     wonder.complex.mCloaked = 12_000;
     let (_, handle) = world.units_mut().insert(wonder, false);
     let winner = seat(&mut world, 2);
-    winner.lists.get_or_insert_with(Default::default).wonders.push(handle);
+    winner.lists.get_or_insert_with(Default::default).wonders.push(crate::ids::UnitHandle::from_u64(handle).unwrap());
     winner.saved.mEndOfGameCount = 0;
     assert_eq!(wonder_countdowns(&world, 1, 41_999), [(1, 2, 1)]);
     let mut check = VictoryCheck::new(VictoryInput { wonders: 1, ..input() });

@@ -588,7 +588,7 @@ fn technology_orders_distinguish_the_saved_caster_and_live_split_target() {
         unit: 42,
         target: EE_UNIT_ID_NONE,
         tile: [-1, 2],
-        class: u64::MAX,
+        class: crate::ids::CalamityClassHandle::from_u64(u64::MAX),
         technology: 0,
         scope: CastScope::Group,
     };
@@ -888,7 +888,7 @@ mod tests {
             unit: OrderMember::Unit(1),
             target: EE_UNIT_ID_NONE,
             tile: [-1, 2],
-            class: 51,
+            class: crate::ids::CalamityClassHandle::from_u64(51),
             technology: 900,
             scope: CastScope::Group,
         };
