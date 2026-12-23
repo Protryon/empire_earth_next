@@ -113,7 +113,8 @@ pub(super) struct FrameInfo {
     pub(super) yaw: f32,
     pub(super) fighting: f32,
     pub(super) frame: u32,
-    pub(super) ambient: bool,
+    /// What the ambient sounds hear of the frame; `None` when no update of them is due.
+    pub(super) ambient: Option<crate::app::ambient::EeAppAmbientCounts>,
 }
 
 fn now() -> u32 {
@@ -864,11 +865,11 @@ fn fill_live(
         with_pools(|p| p.units[index as usize].head.opacity = seen.opacity);
         (index, Layer::drawn(seen.translucent))
     };
-    if info.ambient {
+    if let Some(counts) = &mut info.ambient {
         if candidate.tree || complex == 0 {
-            super::ambient_io::game_count_tree(owner, unit, sim_world);
+            super::ambient_io::count_tree(counts, unit, sim_world);
         } else {
-            super::ambient_io::game_count_unit(complex, sim_world);
+            super::ambient_io::count_unit(counts, complex, sim_world);
         }
     }
     let source = crate::gamecpp::gameops_direct::unit_model_in(unit, sim_world);
@@ -989,7 +990,7 @@ fn fill_doppelganger_object(
     image: &dop::Image,
     x: i32,
     y: i32,
-    info: &FrameInfo,
+    info: &mut FrameInfo,
     sim_world: &ee_sim::World,
 ) {
     let unit = image.object.base.mUnit.raw();
@@ -1045,8 +1046,8 @@ fn fill_doppelganger_object(
             head.fraction = 0.0;
         }
     });
-    if info.ambient {
-        super::ambient_io::game_count_tree(owner, unit, sim_world);
+    if let Some(counts) = &mut info.ambient {
+        super::ambient_io::count_tree(counts, unit, sim_world);
     }
     let slot = ObjectSlot(object_count());
     insert_object(Layer::Solid, graphic.texture(0), slot);
@@ -1355,7 +1356,7 @@ pub fn fill_render_lists(
     let mut drawn: BTreeSet<P> = BTreeSet::new();
     let mut doppelgangers: BTreeSet<ee_sim::ids::DoppelgangerId> = BTreeSet::new();
     let player = crate::gamecpp::map::local_player(sim_world);
-    let mut info = FrameInfo { picked_unit: None, yaw: 0.0, fighting: 0.0, frame: 0, ambient: false };
+    let mut info = FrameInfo { picked_unit: None, yaw: 0.0, fighting: 0.0, frame: 0, ambient: None };
     let mut count = 0.0f32;
     let time = now();
     if session.camera.lists_current() {
@@ -1399,10 +1400,8 @@ pub fn fill_render_lists(
         }
     }
     info.fighting = 0.0;
-    if !free_camera {
-        info.ambient = super::ambient_io::game_count_frame();
-    } else {
-        info.ambient = false;
+    if !free_camera && super::ambient_io::game_count_frame() {
+        info.ambient = Some(Default::default());
     }
     let direction = camera_direction(sim_world);
     info.yaw = um::um_arctan2(-direction.x, direction.y) - RO_YAW_OFFSET;
@@ -1458,7 +1457,7 @@ pub fn fill_render_lists(
                         let layer = Layer::drawn(obstacle);
                         fill_doppelganger_unit(owner, camera, &image, layer, x, y, &info, sim_world);
                     } else {
-                        fill_doppelganger_object(owner, camera, &image, x, y, &info, sim_world);
+                        fill_doppelganger_object(owner, camera, &image, x, y, &mut info, sim_world);
                     }
                 }
             }
@@ -1491,8 +1490,8 @@ pub fn fill_render_lists(
         let current = super::music_io::current_intensity();
         super::music_io::request_intensity(ee_render::gfx::walk::music_intensity(current, info.fighting, count));
     }
-    if info.ambient {
-        super::ambient_io::game_update(sim_world);
+    if let Some(counts) = &info.ambient {
+        super::ambient_io::game_update(counts, sim_world);
     }
 }
 

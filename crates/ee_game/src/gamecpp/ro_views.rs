@@ -716,7 +716,7 @@ pub(super) fn rc_fill(
     let world_transformation = sim_world.rts_record.mTransformation;
     let flags = (if camera.free() { 1 } else { 0 })
         | (if super::orthographic() { 2 } else { 0 })
-        | (if info.ambient { 4 } else { 0 });
+        | (if info.ambient.is_some() { 4 } else { 0 });
 
     // Snapshot list identities before borrowing the simulation. Resolving
     // model names and writing the record may acquire unrelated locks.
