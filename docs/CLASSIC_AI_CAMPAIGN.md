@@ -46,7 +46,12 @@ saved 124 citizens on the third playtest map and 55 across
 four pressured Low starts. In 16 new starts the tested seats
 already held a substantial advantage. The early response
 gained a win, lost ten more citizens and cut deposits by
-1.8%. These pilots remain experimental.
+1.8%. [Changing seats](CLASSIC_RESPONSE_CREWS.md) saved
+28 citizens and finished with 107 more soldiers in the
+weaker towns. Only 48 of 130 soldiers in five traced
+fights were idle when called. Limiting the response to
+larger threats is the most promising of the narrower
+rules in six full games. These pilots remain experimental.
 
 ## How large a town attack?
 
