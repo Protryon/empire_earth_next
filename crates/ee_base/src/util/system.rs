@@ -3,8 +3,6 @@
 //! [`shutdown`] runs the registered closures last first, each removed before it runs, so one may register another.
 
 #[cfg(not(test))]
-use std::sync::atomic::{AtomicBool, Ordering};
-#[cfg(not(test))]
 use std::sync::Mutex;
 
 /// A registered shutdown closure. It receives whether the shutdown is forced.
@@ -12,17 +10,14 @@ type ShutdownFn = Box<dyn FnOnce(bool) + Send>;
 
 #[cfg(not(test))]
 static SHUTDOWN: Mutex<Vec<ShutdownFn>> = Mutex::new(Vec::new());
-#[cfg(not(test))]
-static IN_PROGRESS: AtomicBool = AtomicBool::new(false);
 
-// This crate's tests: a list and a flag per thread. The tests of the other systems register their shutdowns (the
+// This crate's tests: a list per thread. The tests of the other systems register their shutdowns (the
 // Input System's, the Time Manager's, the Thread System's) from their own test threads; with one list, the test of
 // the list here ran them all, among them the input shutdown while the Input System's tests were using its devices
 // (PORT_LEARNINGS "The ee_base heap corruption").
 #[cfg(test)]
 thread_local! {
     static SHUTDOWN: std::cell::RefCell<Vec<ShutdownFn>> = const { std::cell::RefCell::new(Vec::new()) };
-    static IN_PROGRESS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 /// Runs `body` over the list (never while a registered function runs: one may register another).
@@ -38,23 +33,11 @@ pub fn register_shutdown(function: impl FnOnce(bool) + Send + 'static) {
     with_list(|list| list.push(Box::new(function)));
 }
 
-/// Runs the registered closures, last first, and marks the shutdown as in progress.
+/// Runs the registered closures, last first.
 pub fn shutdown(forced: bool) {
-    #[cfg(not(test))]
-    IN_PROGRESS.store(true, Ordering::SeqCst);
-    #[cfg(test)]
-    IN_PROGRESS.set(true);
     while let Some(function) = with_list(Vec::pop) {
         function(forced);
     }
-}
-
-/// Whether [`shutdown`] has started.
-pub fn shutdown_in_progress() -> bool {
-    #[cfg(not(test))]
-    return IN_PROGRESS.load(Ordering::SeqCst);
-    #[cfg(test)]
-    IN_PROGRESS.get()
 }
 
 /// The system's language id (a Win32 LANGID).
@@ -95,12 +78,10 @@ mod tests {
 
     #[test]
     fn shutdown_runs_last_first() {
-        assert!(!shutdown_in_progress());
         register_shutdown(first);
         register_shutdown(second);
         shutdown(true);
         assert_eq!(CALLS.load(Ordering::SeqCst), 3);
-        assert!(shutdown_in_progress());
     }
 
     /// A shutdown run by one test must not run what another test's thread registered: that freed the Input System's
@@ -114,7 +95,6 @@ mod tests {
         register_shutdown(mine);
         std::thread::spawn(|| shutdown(false)).join().unwrap();
         assert_eq!(RAN.load(Ordering::SeqCst), 0);
-        assert!(!shutdown_in_progress());
         shutdown(false);
         assert_eq!(RAN.load(Ordering::SeqCst), 1);
     }

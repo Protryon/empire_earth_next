@@ -255,7 +255,7 @@ fn world_clear(owner: &crate::sim_world::WorldCell, w: P, sim_world: &mut ee_sim
         let world = &mut *sim_world;
         ee_sim::units::ffi::set_clearing_in(world, true)
     };
-    if !ee_base::util::system::shutdown_in_progress() && map(sim_world) != 0 {
+    if !sim_world.shared.shutting_down() && map(sim_world) != 0 {
         super::world_stats::record_statistics(w, sim_world);
         crate::gamecpp::sim_calls::picker_reset(owner);
     }
