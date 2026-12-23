@@ -49003,3 +49003,10 @@ first, its stack walk can fault again before ASan can resolve the original acces
 - **Seen:** `echo "$(date) tests exit $?"` after a failed `cargo test` printed 0.
 - **Why:** the shell runs `$(date)` first, and `$?` is then the exit code of `date`.
 - **Fix:** save it at once (`r=$?`), and read the test output's own `test result` lines as well.
+
+## A new host that left while players were still coming back did not get out of its game (2026-12-23)
+
+- **Seen:** a test that stopped a server during that wait hung. A game's new host waits up to 20 s for the others.
+- **Why:** the server's main thread took the event that tells it to end and, in that state only, did nothing with it. The
+  event was gone then, and `Server::stop_threads` waits for the thread without a limit.
+- **Fix:** the thread ends in every state. Its other thread, the client's two and the lag simulator's have no such state.
