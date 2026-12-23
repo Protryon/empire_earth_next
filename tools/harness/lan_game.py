@@ -845,6 +845,29 @@ def choose_saved_game(host, path):
     return rows
 
 
+def add_computer(a, host, summary):
+    """--computer: the host picks an entry of the third slot's menu (open, each computer at each difficulty, closed)."""
+    entry, _, summary['computer'] = a.computer.partition('=')
+    host.iclick('ws_slot_kind_2', 'the menu of the third slot')
+    host.capture('computer-menu')
+    host.iclick('ws_slot_kind_2', 'the menu of the third slot closed')
+    host.ichoose('ws_slot_kind_2', int(entry), 'a computer player in the third slot')
+    host.capture('computer')
+
+
+def check_computer(summary, stages):
+    """The computer player of --computer played, and the machines did not part. (Both write a game log named by the
+    second into one stage: of two that start in the same one, one log is left.)"""
+    engines = [p.get('engine') for path in summary['game_logs'] for p in
+               fixture_driver.game_log_of(pathlib.Path(path))['players'].values() if p.get('kind') == 'computer']
+    summary['engines'] = engines
+    if not engines or any(e != summary['computer'] for e in engines):
+        raise RuntimeError(f'the computer players are {engines}, not {summary["computer"]}')
+    dumps = [str(p) for stage in stages for p in pathlib.Path(stage).rglob('OOS *.log')]
+    if dumps:
+        raise RuntimeError(f'the machines did not agree: {dumps}')
+
+
 def ready_and_launch(a, host, joiner, launches):
     """The joiner ready, the game started (this process' launch number `launches`) and loading at both ends."""
     before = host.wait_net(lambda s: s['staging'] >= 2, 'both in the room', 60)['ready']
@@ -1019,6 +1042,8 @@ def exercise_lobby(a, host, joiner, ends, out, summary, password, saves=None):
     if a.chat_smoke:
         net_staging_chat(host, joiner)
         summary['chat_smoke'] = True
+    if a.computer:
+        add_computer(a, host, summary)
     before = st['ready']
     joiner.iclick('ws_ready', 'Ready')
     host.wait_net(lambda s: s['ready'] > before, 'the joiner ready', 30)
@@ -1133,6 +1158,10 @@ def exercise_lan(a, info=None):
             fixture_driver.copy_game_logs(fixture_game.STAGE, out)
             if joiner_stage is not None:
                 fixture_driver.copy_game_logs(joiner_stage, out)
+            if a.computer and summary['result'] == 'PASS':
+                check_computer(summary, [fixture_game.STAGE])
+        except RuntimeError as error:
+            summary.update(result='FAIL', error=str(error))
         except OSError as error:
             summary['game_log_error'] = str(error)
         summary['log'] = sum((g.log_lines for g in ends), [])
@@ -1183,6 +1212,9 @@ def main():
     ap.add_argument('--mods', type=pathlib.Path, help='a folder of mods for both ends (each on by its DefaultOn=1)')
     ap.add_argument('--mod-command', action='store_true',
                     help='a small mod for both ends, whose command each player sends once the game runs')
+    ap.add_argument('--computer', metavar='ENTRY=AI',
+                    help="the host fills the third slot with this entry of its menu (0 is Open), whose computer player "
+                         "must be the AI of this id on both machines")
     ap.add_argument('--joiner-without-mods', action='store_true',
                     help='only the host has the --mods: the join must be refused')
     ap.add_argument('--return-via-summary', action='store_true',
@@ -1205,6 +1237,8 @@ def main():
         ap.error('--share-file needs a played LAN match')
     if a.joiner_without_mods and (not a.mods or a.share_file):
         ap.error('--joiner-without-mods needs --mods, and no --share-file')
+    if a.computer and (a.lobby_only or a.share_file):
+        ap.error('--computer needs a played LAN match, and no --share-file')
     if a.launch_holds and not a.lobby_only:
         ap.error('--launch-holds needs --lobby-only')
     if not a.exe.exists():
