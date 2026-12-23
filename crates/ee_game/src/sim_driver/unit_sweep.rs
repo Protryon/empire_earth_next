@@ -85,6 +85,17 @@ fn create(
     })
 }
 
+/// A finished unit of `class` for `player` on a tile, as the sweep makes its producers -> its id (0: none).
+pub(crate) fn create_finished(
+    owner: &dyn GameWorld,
+    class: UnitClassHandle,
+    player: PlayerHandle,
+    tile: (i64, i64),
+    sim_world: &mut ee_sim::World,
+) -> i64 {
+    create(&mut UnitSweepHost(owner), owner, class, player, tile, sim_world)
+}
+
 /// Production can transfer or remove the producer before the pending list is flushed.
 fn produce(
     h: &mut UnitSweepHost<'_>,

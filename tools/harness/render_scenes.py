@@ -8,6 +8,12 @@ Map) and its steps, run in order:
                                         the game started; abs=(X, Y) for a point of the map instead), the zoom P
                                         percent (100 the original's farthest); the frame captured as NAME.bmp
   dict(cast=CALAMITY, offset=N)         a calamity cast N tiles east of the camera's focus (fixture `cast`)
+  dict(effects=[(ROW, SITE, DX, DY)..]) graphic effects made DX, DY tiles from the session's home (in the editor: of
+                                        the map's corner), all in the tick the simulation is halted at (fixture
+                                        `effect`; its sites are PLACED ..); a fifth number is the kind to make instead
+                                        of the row's own, for the kinds that no row has
+  dict(units=[(OBJECT, DX, DY)..])      finished units of dbobjects.csv's rows for the player, on the tiles DX, DY from
+                                        the session's home (fixture `unit`)
 Every capture is taken with the simulation halted and the graphics thread's clock frozen (fixture `freeze`), with
 the pointer held at PARK: the same build and seed give the same frame from run to run, and two renderers can be
 compared pixel for pixel.
@@ -33,6 +39,18 @@ FRAME_SECONDS = 90
 
 # zoom levels: 100 the original's farthest, the camera.maximum_zoom_out default 200
 NEAR, MID, FAR, FARTHEST = 40, 70, 100, 200
+
+# where an effect is made (crates/ee_game/src/fixture/effect.rs)
+PLACED, ON_UNIT, TO_POINT, BETWEEN_UNITS, WEATHER, BETWEEN_POINTS, LINE = range(7)
+
+
+def effect_steps(name, start, effects, ages=(2, 10, 30), at=(0, 0), zoom=NEAR):
+    """The effects made at PT `start`, and a shot of them at each age (in PTs of 50 ms)."""
+    steps = [dict(halt=start), dict(effects=effects)]
+    for age in ages:
+        steps += [dict(halt=start + age), dict(shot=f'{name}-{age}', at=at, zoom=zoom)]
+    return steps
+
 
 SETS = {
     # the reference set: seed 7's Small Continental map (home at about 91.5, 56.5 of 116 tiles; water at the top
@@ -168,6 +186,62 @@ SETS = {
             dict(shot='pm-farm-near', abs=(41, 39), zoom=NEAR),
             dict(shot='pm-farm-mid', abs=(41, 39), zoom=MID),
         ]),
+    ],
+    # every kind of graphic effect the fixture can make, each at least once (docs/progress/rust-dx1.md has the list, and
+    # the kinds that are missing): rows of dbgfxeffects.csv
+    'effects': [
+        dict(name='effects', lobby={}, lobby_check={215: 1}, ai_players=1, steps=(
+            # indicator, sparks, lightning, smoke, shockwave, 3D explosion, water splash, ripple
+            effect_steps('fx-placed', 60, [
+                (94, PLACED, -4, -4), (15, PLACED, -1, -4), (21, PLACED, 2, -4), (36, PLACED, 5, -4),
+                (63, PLACED, -4, 4), (203, PLACED, -1, 4), (2, PLACED, 2, 4), (13, PLACED, 5, 4)], zoom=MID)
+            # smoke generator, 2D particle, decal, 3D particle, emitter, multi-effect, waypoint
+            + effect_steps('fx-parts', 400, [
+                (90, PLACED, -4, -4), (108, PLACED, -1, -4), (259, PLACED, 2, -4), (119, PLACED, 5, -4),
+                (117, PLACED, -4, 4), (123, PLACED, 0, 4), (130, PLACED, 4, 4)], zoom=MID)
+            # line of smoke, flies between points, earthquake, order line, vortex (no row: the first smoke's)
+            + effect_steps('fx-lines', 800, [
+                (99, LINE, -4, -4), (42, BETWEEN_POINTS, 2, -4), (37, BETWEEN_POINTS, -4, 0),
+                (96, BETWEEN_POINTS, 3, 0), (36, PLACED, -2, 4, 0x31)], zoom=MID)
+            # missile trail, explosion, fire, blood, glow, hoop, fire damage, teleport, time warp (no row: a teleport's)
+            + effect_steps('fx-units', 1200, [
+                (17, ON_UNIT, -4, -4), (10, ON_UNIT, 4, -4), (8, ON_UNIT, -4, 4), (16, ON_UNIT, 4, 4),
+                (107, ON_UNIT, 0, 6), (1, ON_UNIT, 6, 0), (175, ON_UNIT, 0, 0), (149, ON_UNIT, -6, 0),
+                (149, ON_UNIT, 0, -6, 0x44)])
+            # pulse ball, square and circle icon, destruction smoke, leprosy, fireball, vehicle's smoke
+            + effect_steps('fx-carried', 1600, [
+                (20, ON_UNIT, 4, -4), (52, ON_UNIT, 0, 0), (55, ON_UNIT, 0, 0), (100, ON_UNIT, -4, 4),
+                (40, ON_UNIT, 4, 4), (50, ON_UNIT, 0, 6), (91, ON_UNIT, 6, 0)])
+            # pulse cannon, nano virus, hurricane
+            + effect_steps('fx-storms', 2000, [
+                (157, ON_UNIT, -4, -4), (190, ON_UNIT, 4, 4), (41, ON_UNIT, 0, 6)], zoom=MID)
+            # breath, tracers, shells, beam, citizen's beam, confirmation, pulse cannon ball (no row: an explosion's)
+            + effect_steps('fx-shots', 2600, [
+                (86, BETWEEN_UNITS, 4, -4), (19, BETWEEN_UNITS, -4, 4), (48, BETWEEN_UNITS, 4, 4),
+                (150, BETWEEN_UNITS, 6, 0), (271, TO_POINT, 3, -3), (184, TO_POINT, 3, 3),
+                (203, TO_POINT, -3, 3, 0x43)], zoom=MID)
+            + effect_steps('fx-rain', 3000, [(84, WEATHER, 0, 0)], zoom=MID)
+            + effect_steps('fx-snow', 3400, [(172, WEATHER, 0, 0)], zoom=MID)
+            + effect_steps('fx-nuclear', 3800, [(64, ON_UNIT, 0, 0)], zoom=MID)
+            + effect_steps('fx-flash', 4200, [(285, ON_UNIT, 0, 0)], zoom=MID)
+        )),
+        # the kinds made for one sort of building: venting, shield battery, cloaked capitol
+        dict(name='effects-buildings', lobby={}, lobby_check={215: 1}, ai_players=1, steps=(
+            effect_steps('fx-buildings', 60, [
+                (278, ON_UNIT, 0, 0), (153, ON_UNIT, 0, 0), (254, ON_UNIT, 0, 0)], zoom=MID)
+        )),
+        # the kinds that need a weapon (muzzle flash and smoke, the calamities' shots), a farm's ground and crops, a
+        # space gate's energy wall between its posts and the next wall pieces, and the volcano's effect alone
+        dict(name='effects-armed', lobby={}, lobby_check={215: 1}, ai_players=1, steps=[
+            dict(halt=60),
+            dict(units=[(29, -6, -3), (154, 6, -3), (42, -5, 5), (766, 2, 7), (767, 5, 7), (766, 8, 7)]),
+            dict(halt=80),
+            dict(shot='fx-farm-gate', at=(0, 4), zoom=NEAR)]
+            + effect_steps('fx-weapons', 100, [
+                (5, ON_UNIT, -6, -3), (205, ON_UNIT, 6, -3), (81, TO_POINT, -6, -3), (83, BETWEEN_UNITS, 6, -3),
+                (156, TO_POINT, 6, -3), (151, BETWEEN_UNITS, -6, -3)], zoom=MID)
+            + effect_steps('fx-volcano', 400, [(35, PLACED, 6, 0)], ages=(10, 60), zoom=MID)
+        ),
     ],
     # a first look: where things are (the home, the zooms) for a new seed or map type
     'survey': [

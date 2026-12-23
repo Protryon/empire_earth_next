@@ -645,6 +645,10 @@ fn execute(
     } else if op == "cast" && five && on_form && b > 0 && c < 1000 {
         std::thread::spawn(move || super::cast::run(worker, b as i64, c as i64));
         result = "cast-started";
+    } else if op == "effect" && on_form {
+        result = super::effect::run(line, worker, sim_world);
+    } else if op == "unit" && on_form {
+        result = super::effect::run_unit(line, worker, sim_world);
     } else if op == "order" && on_form {
         hold_release();
         result = super::orders::start(seq, b, worker, sim_world);

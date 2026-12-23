@@ -2409,6 +2409,7 @@ def scenes(g, a, summary):
             raise RuntimeError(f'halt at PT {pt}: the simulation is at PT {ticks}')
         g.note(f'SCENE halted at PT {pt} (game ms {st["telemetry"].get("game_ms")})')
 
+    refused = []   # effects (row, site) the game did not make
     for step in session['steps']:
         fixture_driver.dismiss(g, g.state())
         if 'halt' in step and 'box_select' not in step and 'order' not in step:
@@ -2435,6 +2436,17 @@ def scenes(g, a, summary):
             enum = fixture_driver.CALAMITIES[step['cast']]
             command(f'cast {form} {enum} {step.get("offset", 4)}', ('cast-started',))
             time.sleep(1.0)
+        elif 'units' in step:
+            for row, dx, dy in step['units']:
+                x, y = round((home['tx'] + dx) * 100), round((home['ty'] + dy) * 100)
+                command(f'unit {form} {row} {x} {y}', ('unit-made',))
+        elif 'effects' in step:
+            for row, site, dx, dy, *kind in step['effects']:
+                x, y = round((home['tx'] + dx) * 100), round((home['ty'] + dy) * 100)
+                seq = command(' '.join(map(str, ('effect', form, row, site, x, y, *kind))),
+                              ('effect-made', 'effect-refused'))
+                if g.verdict(seq) != 'effect-made':
+                    refused.append((row, site))
         elif 'screenevent' in step:
             command(f'screenevent {form} {step["screenevent"]}', ('screen-event',))
             time.sleep(step.get('sleep', 0.5))
@@ -2576,6 +2588,8 @@ def scenes(g, a, summary):
             results.append(row)
             g.note(f'SCENE {step["shot"]}: {fixture_driver._fmt(cam)} steady {first == again}')
     summary['shots'] = shots
+    if refused:
+        raise RuntimeError(f'SCENE effects not made (row, site): {refused}')
     command(f'freeze {form} 0 0', ('frozen',))
     command(f'halt {form} 0 0', ('halted',))
     summary['result'] = 'PASS'
