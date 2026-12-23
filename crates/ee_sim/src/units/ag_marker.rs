@@ -92,7 +92,7 @@ impl MarkerOrder {
         let formation = crate::units::group_obj::marker_formation(world, self.group);
         let has_marker = marker_rule(formation, members.units.len());
         let units = members.units.iter().enumerate().map(|(i, &unit)| {
-            let slot = world.units().get_by_handle(unit).map_or(u32::MAX, |u| u.complex.mFormationSlot as u32);
+            let slot = world.units().get_by_handle(unit).map_or(u32::MAX, |u| u.complex.mFormationSlot);
             (world.script_unit(unit), has_marker(slot, i))
         });
         let units: Vec<_> = units.collect();
@@ -120,7 +120,7 @@ impl MarkerOrder {
         for (i, &handle) in members.units.iter().enumerate() {
             let Some(id) = world.units().id_of_handle(handle) else { continue };
             let Some(unit) = world.units().get(id) else { continue };
-            let own = || has_marker(unit.complex.mFormationSlot as u32, i);
+            let own = || has_marker(unit.complex.mFormationSlot, i);
             if !asked.map_or_else(own, |asked| asked.get(i).copied().unwrap_or(false)) {
                 continue;
             }

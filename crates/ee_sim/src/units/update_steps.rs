@@ -1,6 +1,6 @@
 //! The simulation operations that run during each class update.
 #![cfg(not(test))]
-use crate::ids::{UnitClassHandle, UnitHandle};
+use crate::ids::{ClassId, UnitClassHandle, UnitHandle, UnitId};
 use crate::units::uc_anim::*;
 
 use crate::units::uc_rest::*;
@@ -14,6 +14,8 @@ use super::rec::UnitRef;
 use super::unit_queries::UnitQueries;
 use super::update::{MiningTick, Read, TickData, UpdateSequence, UpdateSteps};
 use super::update_views::{UnitStore, UpdateTrace};
+use crate::world::stats_fields::EeUnitsUnitClassUpgradeFields;
+use crate::world::{PlayerView, Unit, UnitClass};
 
 use crate::units::ucp_people::game as people;
 
@@ -35,7 +37,7 @@ impl Sequence {
     pub(super) fn run(&self, owner: &dyn crate::world::game_hooks::GameWorld, sim_world: &mut crate::World) {
         let mut read = Read::Begin;
         loop {
-            let mut tick = LiveTick { world: sim_world, queries: self.queries(), capture: self.capture };
+            let mut tick = LiveTick::new(sim_world, self.queries(), self.capture);
             let action = read.prepare(self.kind, &mut tick);
             let mut effects =
                 LiveUpdate { owner, queries: self.queries(), capture: self.capture, conversion_due: false };
@@ -62,15 +64,33 @@ struct LiveTick<'w> {
     world: &'w mut crate::World,
     queries: UnitQueries<UnitRef>,
     capture: bool,
+    /// The unit and its class, if it is a complex unit with a class. No callback runs during a read, and its own
+    /// edits change neither, so one lookup serves the whole read.
+    row: Option<(UnitId, ClassId)>,
 }
 
-impl LiveTick<'_> {
-    /// Resolve fresh class and unit views on every read, including after reentrant callbacks.
-    fn inspect_class<R>(
-        &self,
-        f: impl FnOnce(&crate::World, crate::world::UnitView<'_>, crate::world::ClassView<'_>) -> Option<R>,
-    ) -> Option<R> {
-        self.queries.resolve(self.world).inspect_class(f)
+impl<'w> LiveTick<'w> {
+    fn new(world: &'w mut crate::World, queries: UnitQueries<UnitRef>, capture: bool) -> Self {
+        let row = queries.resolve(world).inspect_class(|_, unit, _| Some((unit.unit_id()?, unit.class_id()?)));
+        Self { world, queries, capture, row }
+    }
+
+    fn unit(&self) -> Option<&Unit> {
+        self.world.units().get(self.row?.0)
+    }
+
+    fn unit_class(&self) -> Option<&UnitClass> {
+        self.world.class(self.row?.1)
+    }
+
+    fn stats(&self) -> Option<&EeUnitsUnitClassUpgradeFields> {
+        Some(&self.world.upgrade(self.unit()?.unit.mStats?.raw_u64())?.fields)
+    }
+
+    /// The dispatching class, for a unit that has a class of its own.
+    fn dispatch(&self) -> Option<&UnitClass> {
+        self.row?;
+        self.world.unit_classes().by_handle(self.queries.class)
     }
 
     fn timer_note(&self, op: i32) {
@@ -125,94 +145,88 @@ impl TickData for LiveTick<'_> {
             .is_some_and(|u| u.complex.mProductionTime == 0 && !u.complex.mBuildQueue.is_empty())
     }
     fn animal_on_map(&self) -> bool {
-        self.inspect_class(|_, _, _| Some(())).is_some()
-            && self
-                .queries
-                .resolve(self.world)
-                .unit()
-                .is_some_and(|u| crate::cp::herd_world::game::is_placed_animal(self.world, u))
+        self.unit().is_some_and(|u| crate::cp::herd_world::game::is_placed_animal(self.world, u))
     }
     fn physics_model(&self) -> bool {
         let w = &*self.world;
         w.unit_classes().by_handle(self.queries.class).is_some_and(|c| c.links.mPhysicsModel.is_some())
     }
     fn medic(&self) -> bool {
-        self.queries.resolve(self.world).inspect_dispatch(|host| host.unit_class().fields.mIsMedic).unwrap_or_default()
+        self.dispatch().is_some_and(|c| c.fields.mIsMedic)
     }
     fn regenerates(&self) -> bool {
-        self.inspect_class(|_, u, _| Some(u.stats()?.upgrade().fields.mRegeneration > 0)).unwrap_or_default()
+        self.stats().is_some_and(|s| s.mRegeneration > 0)
     }
     fn herd(&self) -> bool {
-        self.inspect_class(|_, u, _| Some(u.herd_handle() != 0)).unwrap_or_default()
+        self.unit().is_some_and(|u| u.complex.mHerd.is_some())
     }
     fn owner(&self) -> u32 {
-        self.inspect_class(|w, u, _| Some(u.player_in(w)?.id())).unwrap_or_default()
+        let player = self.unit().and_then(|u| PlayerView::from_slot_in(self.world, u.rts.mPlayer?));
+        player.map_or(0, |p| p.id())
     }
     fn tile_x(&self) -> i32 {
-        self.inspect_class(|_, u, _| Some(u.rts_fields().mTileX)).unwrap_or_default()
+        self.unit().map_or(0, |u| u.rts.mTileX)
     }
     fn command(&self) -> u32 {
-        self.inspect_class(|_, u, _| Some(u.command_type())).unwrap_or_default()
+        self.unit().map_or(0, |u| crate::units::script::command_kind(self.world, u.complex.mCommand))
     }
     fn goal_kind(&self) -> i32 {
-        self.inspect_class(|w, u, _| Some(u.goal_in(w).map_or(-1, |g| i32::from(g.0)))).unwrap_or_default()
+        let goals = self.world.goals();
+        self.unit().map_or(0, |u| u.complex.mGoalState.map_or(-1, |id| i32::from(goals.kind_id(id).0)))
     }
     fn unit_type(&self) -> u32 {
-        self.inspect_class(|_, _, class| Some(class.unit_class().fields.mUnitType)).unwrap_or_default()
+        self.unit_class().map_or(0, |c| c.fields.mUnitType)
     }
     fn hit_points(&self) -> i32 {
-        self.inspect_class(|_, u, _| Some(u.unit_fields().mHitPoints)).unwrap_or_default()
+        self.unit().map_or(0, |u| u.unit.mHitPoints)
     }
     fn family(&self) -> u32 {
-        self.inspect_class(|_, _, class| Some(class.unit_class().fields.mFamily)).unwrap_or_default()
+        self.unit_class().map_or(0, |c| c.fields.mFamily)
     }
     fn built(&self) -> bool {
-        self.inspect_class(|_, u, _| Some(u.is_built())).unwrap_or_default()
+        self.unit().is_some_and(|u| u.complex.mIsBuilt)
     }
     fn flight_time(&self) -> i32 {
-        self.inspect_class(|_, u, _| Some(u.complex_fields().mFlightTime)).unwrap_or_default()
+        self.unit().map_or(0, |u| u.complex.mFlightTime)
     }
     fn conversion_start(&self) -> u32 {
-        self.inspect_class(|_, u, _| Some(u.complex_fields().mConversionStartTime)).unwrap_or_default()
+        self.unit().map_or(0, |u| u.complex.mConversionStartTime)
     }
     fn cinematic(&self) -> bool {
-        self.inspect_class(|w, _, _| Some(w.in_cinematic())).unwrap_or_default()
+        self.row.is_some() && self.world.in_cinematic()
     }
     fn tick_ms(&self) -> i32 {
-        self.inspect_class(|w, _, _| Some(w.unit_clock()?.mTickTimeMs)).unwrap_or_default()
+        self.row.and_then(|_| self.world.unit_clock()).map_or(0, |clock| clock.mTickTimeMs)
     }
     fn physics_order(&self) -> u32 {
-        self.inspect_class(|_, u, _| Some(u.complex_fields().mCurrentPhysicsOrder)).unwrap_or_default()
+        self.unit().map_or(0, |u| u.complex.mCurrentPhysicsOrder)
     }
     fn physics_action(&self) -> u32 {
-        self.inspect_class(|_, u, _| Some(u.complex_fields().mCurrentPhysicsAction)).unwrap_or_default()
+        self.unit().map_or(0, |u| u.complex.mCurrentPhysicsAction)
     }
     fn position_z(&self) -> f32 {
-        self.inspect_class(|_, u, _| Some(crate::units::unit_geom::position(&u)[2])).unwrap_or_default()
+        self.unit().map_or(0., |u| u.physical_model.location.m[2][3])
     }
     fn class_unarmed(&self) -> bool {
-        self.queries
-            .resolve(self.world)
-            .inspect_dispatch(|host| host.unit_class().fields.mAttack == 0)
-            .unwrap_or_default()
+        self.dispatch().is_some_and(|c| c.fields.mAttack == 0)
     }
     fn is_priest(&self) -> bool {
         crate::units::uc_is::is_priest(self.queries.class, self.world)
     }
     fn stats_power(&self) -> i32 {
-        self.inspect_class(|_, u, _| Some(u.stats()?.upgrade().fields.mPower)).unwrap_or_default()
+        self.stats().map_or(0, |s| s.mPower)
     }
     fn game_time(&self) -> u32 {
-        self.inspect_class(|w, _, _| Some(w.game_time_ms())).unwrap_or_default()
+        self.row.map_or(0, |_| self.world.game_time_ms())
     }
     fn graze_time(&self) -> u32 {
-        self.inspect_class(|_, u, _| Some(u.complex_fields().mGrazeTime)).unwrap_or_default()
+        self.unit().map_or(0, |u| u.complex.mGrazeTime)
     }
     fn gather_time_2(&self) -> i32 {
-        self.inspect_class(|_, u, _| Some(u.stats()?.upgrade().fields.mGatherTimes[2])).unwrap_or_default()
+        self.stats().map_or(0, |s| s.mGatherTimes[2])
     }
     fn grazing_rate(&self) -> (i32, f32) {
-        let ticks = self.inspect_class(|_, u, _| Some(u.stats()?.upgrade().fields.mGatherTimes[6])).unwrap_or_default();
+        let ticks = self.stats().map_or(0, |s| s.mGatherTimes[6]);
         (ticks, crate::world::view::game_variant(self.world).unwrap_or_default().mWorkTimeFactor)
     }
     fn mining_tick(&self) -> MiningTick {
@@ -251,11 +265,10 @@ impl TickData for LiveTick<'_> {
         u.and_then(|u| w.units().get(u.complex.mMine?)).map_or(0, |mine| mine.unit.mResourceType as i32)
     }
     fn gate_opening(&self) -> Option<f32> {
-        self.inspect_class(|w, u, _| {
-            let gate = u.complex_fields();
-            (w.units().handle_of_opt(gate.mPreviousPart) == 0 && w.units().handle_of_opt(gate.mNextPart) != 0)
-                .then_some(gate.mOpenFraction)
-        })
+        let gate = &self.unit()?.complex;
+        let units = self.world.units();
+        (units.handle_of_opt(gate.mPreviousPart) == 0 && units.handle_of_opt(gate.mNextPart) != 0)
+            .then_some(gate.mOpenFraction)
     }
     fn combat_timers(&mut self) {
         self.timer_note(26);

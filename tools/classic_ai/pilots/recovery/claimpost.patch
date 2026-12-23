@@ -1,0 +1,16 @@
+--- a/classic_lua/lib/groups.lua
++++ b/classic_lua/lib/groups.lua
+@@ -970,5 +970,12 @@
+         end
+     end
+-    local cands = candidates(g, cx, cy, g.task == "defend" and 6 or M.ENGAGE)
++    local radius = g.task == "defend" and 6 or M.ENGAGE
++    -- At its exact post a guard uses one search for both circles.
++    -- Include the whole assigned area even when it exceeds six tiles.
++    if home_range and g.task == "defend" and (g.role == "army" or g.role == "pool") and not g.sea
++        and cx == g.x and cy == g.y and g.radius > radius then
++        radius = g.radius
++    end
++    local cands = candidates(g, cx, cy, radius)
+     if home_range then home_targets(g, cands, tx, ty, home_range) end
+     local fighting, land = fight(g, recs, cands)
