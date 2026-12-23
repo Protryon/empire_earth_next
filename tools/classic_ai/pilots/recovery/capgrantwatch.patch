@@ -1,0 +1,65 @@
+--- a/classic_lua/civ.lua
++++ b/classic_lua/civ.lua
+@@ -470,4 +470,7 @@
+     end
+     if #ids > 0 then
++        if u.type == C.town_center and view.era >= ERA.bronze and U.hire_for_jobs(memory) then
++            print(string.format("classic_lua capital.fill id=%d x=%d y=%d room=%d sent=%d", id, u.x, u.y, room, #ids))
++        end
+         ai.garrison(ids, id)
+         local rm = R.state(memory)
+@@ -544,4 +547,40 @@
+ end
+
++-- Compare the existing draw with the busiest possible metal site.
++-- The simulation tests storage distance against the last resource.
++local function near_metal(candidates, original)
++    local jobs = ai.gatherers()
++    -- Simple resource objects report tile positions only.
++    local patches = {}
++    for _, kind in ipairs({"iron", "gold"}) do
++        local ids = ai.resources{kind=kind}
++        if #ids > 0 then
++            local c = ai.get(ids, {"px", "py", "x", "y", "amount"})
++            for i, id in ipairs(ids) do
++                if c.x[i] and (jobs[id] or 0) > 0 and (c.amount[i] or 0) > 0 then
++                    patches[#patches + 1] = {x=c.px[i] or c.x[i] * 100, y=c.py[i] or c.y[i] * 100, n=jobs[id]}
++                end
++            end
++        end
++    end
++    local best, high, old, active = original, 0, 0, 0
++    local c = ai.get(candidates, {"px", "py", "x", "y"})
++    for i, id in ipairs(candidates) do
++        local crew = 0
++        if c.x[i] then
++            local x, y = c.px[i] or c.x[i] * 100, c.py[i] or c.y[i] * 100
++            for _, m in ipairs(patches) do
++                if R.d2(x, y, m.x, m.y) <= 200000 then crew = crew + m.n end
++            end
++        end
++        if crew > 0 then active = active + 1 end
++        if id == original then old = crew end
++        if crew > high or (id == original and crew == high) then
++            best, high = id, crew
++        end
++    end
++    return best, high, old, active
++end
++
+ local function choose_fortress(view, memory)
+     local civ = M.state(memory)
+@@ -567,4 +606,13 @@
+     local id = candidates[ai.random(1, #candidates)]
+     local u = R.unit(id)
++    if view.era >= ERA.bronze and U.hire_for_jobs(memory) then
++        local best, high, crew, active = near_metal(candidates, id)
++        local use = id
++        print(string.format("classic_lua capital.select original=%d crew=%d active=%d options=%d best=%d best_crew=%d"
++            .. " use=%d threat=%d land=%d", id, crew, active, #candidates, best, high, use,
++            view.threat_strength, U.workers(view, memory) - view.boats))
++        if use == 0 then return end
++        id, u = use, R.unit(use)
++    end
+     local room = (R.class_of(C.town_center).garrison or 0) - (u.garrisoned or 0)
+     local needed = room * 5 // 2

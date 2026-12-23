@@ -150,7 +150,7 @@ pub(super) fn citizen_target<'w>(world: &'w crate::World, citizen: &UnitView<'_>
     let goal = world.goals().get(citizen.complex_fields().mActiveGoal?)?;
     let target = match (goal.kind, &goal.state) {
         (GOAL_GATHER, _) => crate::units::gather::resource_of_in(world, citizen.active_goal_id()),
-        (GOAL_ATTACK_UNIT, crate::world::GoalKind::AttackUnit(a)) => crate::ids::UnitHandle::opt_u64(a.target),
+        (GOAL_ATTACK_UNIT, crate::world::GoalKind::AttackUnit(a)) => a.target,
         _ => return None,
     };
     UnitView::from_world_handle(world, target)

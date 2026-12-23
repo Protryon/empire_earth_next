@@ -12,6 +12,15 @@
 //! - **WP-D (Goals & groups):** `Arena<GoalId, Goal>`, `Arena<GroupId, Group>`.
 //! - **WP-E (Units & effects):** `Arena<UnitId, Unit>`, `BTreeMap<SavedUnitId, UnitId>`, `Arena<EffectId, Effect>`.
 
+/// The players of a game that is being made or loaded, until the World starts with them.
+#[derive(Debug, Default)]
+pub struct StagedRoster {
+    /// By slot.
+    pub players: Vec<Option<PlayerHandle>>,
+    /// A loaded game's players past its slots. The start deletes them.
+    pub closed: Vec<PlayerHandle>,
+}
+
 use crate::ai::units_state::{UnitsState, UnitsStateId};
 use crate::arena::Arena;
 use crate::astar::objects::{Area, AreaTable, TownTable};
@@ -72,6 +81,10 @@ pub struct World {
     /// Handles of the players staged in `EEGameState` during map generation or save loading,
     /// before `set_player` transfers ownership into `players`.
     staging_players: [Option<PlayerHandle>; PlayerId::MAX_SLOTS],
+    /// Kept by [`World::clear`]: a load stages its players while the game before it is still here.
+    pub staged_roster: StagedRoster,
+    /// Kept by [`World::clear`] too: one is the staged game's.
+    pub calamity_helpers: crate::tech::calamity_helper::CalamityHelpers,
     /// Kept by [`World::clear`], so no player or map gets the handle of an earlier one.
     player_keys: crate::ids::KeyIssuer<crate::ids::PlayerHandle>,
     map_keys: crate::ids::KeyIssuer<crate::ids::MapHandle>,
@@ -328,6 +341,8 @@ impl World {
             players: std::array::from_fn(|_| None),
             unplaced_players: Vec::new(),
             staging_players: [None; PlayerId::MAX_SLOTS],
+            staged_roster: Default::default(),
+            calamity_helpers: Default::default(),
             player_keys: Default::default(),
             map_keys: Default::default(),
             cp_timers: crate::cp::timers::State::new(),

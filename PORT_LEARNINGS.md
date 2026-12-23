@@ -48957,3 +48957,15 @@ first, its stack walk can fault again before ASan can resolve the original acces
 - **Seen:** a game under Xvfb grew by 11 MB a second, up to 10 GB. Mesa 22.3's lavapipe folds a uniform that a branch
   depends on into a copy of the shader each time the uniform is set, and frees the copies only with the pipeline.
 - **Fix:** no branch on a uniform in a shader drawn every frame: compute both values and `select` one.
+
+## The HUD's texts showed through the dialogs that had left the old toolkit (2026-12-23)
+
+- **Seen:** with Diplomacy open, the selected unit's nation and hit points shone through the panel. Neither the original
+  nor the frozen iced picture shows them.
+- **Why:** a text of the HUD is cut where a dialog lies over it (the original's `DrawClippedText`). The areas came from
+  the dialogs' toolkit forms. When a dialog moved to iced alone (Diplomacy and the chat in `49b2ae4a3f`) it had no form,
+  gave no area, and nothing said so.
+- **Fix:** each screen names the area it covers (`ScreenId::area`), in a match without a wildcard, so that a new screen
+  has to answer.
+- **When a thing loses its old form, look for what still asks the form.** An empty answer from a lookup that used to
+  find something is a lost behaviour, not a case to skip.

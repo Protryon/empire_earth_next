@@ -1,5 +1,6 @@
 //! Minimap control state and input handling.
 
+use crate::rts::mouse::PointerShape;
 use ee_base::math::types::{Ge2DPoint, GeRectangle};
 
 use crate::commands::queue::MinimapAction;
@@ -36,7 +37,7 @@ pub(crate) fn hud_target(
     let local = Ge2DPoint { x: event.u.clamp(0.0, 1.0) * w, y: event.v.clamp(0.0, 1.0) * h };
     let scale = ee_render::gfx::minimap::map_scale(width, height, w, h);
     let order = event.button == ee_iced::MinimapButton::Right;
-    if !order && c.mm_pointer() == FLARE_POINTER {
+    if !order && c.mm_pointer() == PointerShape::Flare {
         if event.drag {
             return None;
         }

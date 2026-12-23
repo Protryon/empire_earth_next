@@ -260,7 +260,14 @@ impl PreparedImpact {
             ImpactPhase::Ready(result) => result,
             ImpactPhase::Locate { goal, request } => {
                 let mut io = rust_goal::EeUnitsGoalIo::default();
-                goal_obj::invoke_io_in(owner, goal, rust_goal::GoalAction::Location, (0, 0), &mut io, sim_world);
+                goal_obj::invoke_io_in(
+                    owner,
+                    goal,
+                    rust_goal::GoalAction::Location,
+                    crate::units::rust_goal::GoalArgs::None,
+                    &mut io,
+                    sim_world,
+                );
                 h.map_records(|world| request.resolve(world, Some([io.f[0], io.f[1], io.f[2]])), sim_world)
             }
         };

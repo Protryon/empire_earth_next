@@ -73,42 +73,90 @@ pub fn position() -> ee_base::math::types::Ge2DPoint {
     with(MouseSignals::position).unwrap_or_default()
 }
 
-/// The engine's ten pointer pictures (`sPointerFiles`, slots 0..10).
-const POINTER_FILES: [&str; 10] = [
-    "Textures\\Normal Pointer.png",
-    "Textures\\Attack Pointer.png",
-    "Textures\\Invalid Target Pointer.png",
-    "Textures\\Target Too Close Pointer.png",
-    "Textures\\Gather Pointer.png",
-    "Textures\\Build Pointer.png",
-    "Textures\\Blank Pointer.png",
-    "Textures\\No LOS.png",
-    "Textures\\Plus Pointer.png",
-    "Textures\\Blank Pointer.png",
-];
+/// The game pointer's picture. The order is the renderer's slots.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub enum PointerShape {
+    #[default]
+    Normal,
+    Attack,
+    /// An armed unit that cannot attack the target.
+    InvalidTarget,
+    /// The target is nearer than the minimum range.
+    TooClose,
+    Gather,
+    Build,
+    /// Nothing shown: the lobby and the scenario intro have their own pointer.
+    Hidden,
+    /// The target is out of sight.
+    NoSight,
+    /// The overlay of a Shift order.
+    Plus,
+    /// The renderer's empty slot.
+    Blank,
+    Convert,
+    Board,
+    LeaveTransport,
+    Calamity,
+    InvalidCalamity,
+    Rally,
+    ProtectedConversion,
+    ProtectedCalamity,
+    Heal,
+    InvalidHeal,
+    Patrol,
+    Garrison,
+    Flare,
+    AttackGround,
+}
 
-/// The fourteen game-specific pointer pictures (slots 10..24).
-const EXTRA_POINTER_FILES: [&str; 14] = [
-    "Textures\\Convert Pointer.png",
-    "Textures\\Board Transport Pointer.png",
-    "Textures\\Leave Transport Pointer.png",
-    "Textures\\Calamity Pointer.png",
-    "Textures\\Invalid Calamity Pointer.png",
-    "Textures\\Rally Point Pointer.png",
-    "Textures\\Protected Conversion Pointer.png",
-    "Textures\\Protected Calamity Pointer.png",
-    "Textures\\Heal.png",
-    "Textures\\Invalid Heal.png",
-    "Textures\\Patrol Pointer.png",
-    "Textures\\Garrison Pointer.png",
-    "Textures\\Flare Pointer.png",
-    "Textures\\Attack Ground Pointer.png",
-];
+impl PointerShape {
+    /// Every shape with its picture, by slot.
+    const PICTURES: [(Self, &'static str); 24] = [
+        (Self::Normal, "Textures\\Normal Pointer.png"),
+        (Self::Attack, "Textures\\Attack Pointer.png"),
+        (Self::InvalidTarget, "Textures\\Invalid Target Pointer.png"),
+        (Self::TooClose, "Textures\\Target Too Close Pointer.png"),
+        (Self::Gather, "Textures\\Gather Pointer.png"),
+        (Self::Build, "Textures\\Build Pointer.png"),
+        (Self::Hidden, "Textures\\Blank Pointer.png"),
+        (Self::NoSight, "Textures\\No LOS.png"),
+        (Self::Plus, "Textures\\Plus Pointer.png"),
+        (Self::Blank, "Textures\\Blank Pointer.png"),
+        (Self::Convert, "Textures\\Convert Pointer.png"),
+        (Self::Board, "Textures\\Board Transport Pointer.png"),
+        (Self::LeaveTransport, "Textures\\Leave Transport Pointer.png"),
+        (Self::Calamity, "Textures\\Calamity Pointer.png"),
+        (Self::InvalidCalamity, "Textures\\Invalid Calamity Pointer.png"),
+        (Self::Rally, "Textures\\Rally Point Pointer.png"),
+        (Self::ProtectedConversion, "Textures\\Protected Conversion Pointer.png"),
+        (Self::ProtectedCalamity, "Textures\\Protected Calamity Pointer.png"),
+        (Self::Heal, "Textures\\Heal.png"),
+        (Self::InvalidHeal, "Textures\\Invalid Heal.png"),
+        (Self::Patrol, "Textures\\Patrol Pointer.png"),
+        (Self::Garrison, "Textures\\Garrison Pointer.png"),
+        (Self::Flare, "Textures\\Flare Pointer.png"),
+        (Self::AttackGround, "Textures\\Attack Ground Pointer.png"),
+    ];
+
+    pub(crate) fn from_slot(slot: u32) -> Option<Self> {
+        Self::PICTURES.get(slot as usize).map(|&(shape, _)| shape)
+    }
+}
+
+/// Shows `shape` (without a mouse nothing).
+pub(crate) fn set_pointer(shape: PointerShape) {
+    with(|m| m.set_pointer(shape as i32));
+}
+
+/// The pointer shown, the normal one without a mouse.
+pub(crate) fn pointer() -> PointerShape {
+    let slot = with(MouseSignals::pointer).unwrap_or_default();
+    u32::try_from(slot).ok().and_then(PointerShape::from_slot).unwrap_or_default()
+}
 
 /// The pointer picture of slot `index` (0..24), drawn by the renderer's pointer pass.
 pub fn pointer_file(index: u32) -> Option<&'static str> {
-    let index = index as usize;
-    POINTER_FILES.get(index).or_else(|| EXTRA_POINTER_FILES.get(index.checked_sub(POINTER_FILES.len())?)).copied()
+    PointerShape::PICTURES.get(index as usize).map(|&(_, file)| file)
 }
 
 /// Initialize the cursor before sharing it with the renderer.
