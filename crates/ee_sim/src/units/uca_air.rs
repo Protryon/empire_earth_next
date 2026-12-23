@@ -712,7 +712,9 @@ pub(super) fn landable_created(
     use crate::units::eu_more::UnitRecords;
     h.records.records(
         |world| {
-            crate::units::atc::register_plane_weight(world, UnitHandle::opt_u64(unit));
+            if let Some(unit) = unit {
+                crate::units::atc::register_plane_weight(world, unit);
+            }
             let _ = UnitEdit::FlightHeight(0.).apply_in(world, unit);
         },
         sim_world,

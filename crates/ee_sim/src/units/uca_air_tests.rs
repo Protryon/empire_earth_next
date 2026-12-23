@@ -673,11 +673,14 @@ fn the_opacity_chain_stops_at_a_part_already_set() {
 fn an_airport_slot_uses_the_current_container_after_each_home_change() {
     use crate::units::atc;
     let mut world = crate::World::new();
-    let mut insert = || world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+    let mut insert = || {
+        let (id, _) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+        (id, world.units().key_of(id))
+    };
     let (a, first) = insert();
     let (b, second) = insert();
     let (plane, aircraft) = insert();
-    let [first, second, aircraft] = [first, second, aircraft].map(UnitHandle::from_u64);
+    let aircraft = aircraft.unwrap();
     let slots = [a, b].map(atc::Slot::new);
     let control = world.atcs_mut().insert(atc::EeUnitsAtc { slots: slots.into(), ..Default::default() });
     world.units_mut().get_mut(plane).unwrap().complex.mContainer = Some(a);

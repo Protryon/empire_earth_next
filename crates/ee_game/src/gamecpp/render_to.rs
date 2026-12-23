@@ -354,6 +354,24 @@ pub(crate) fn render_to(
 mod tests {
     use super::*;
 
+    /// The locks of a capture work in a test only with the World's lock ready on its thread, and one capture at a time.
+    fn capturing() -> (std::sync::MutexGuard<'static, ()>, impl Drop) {
+        let alone = crate::frame::LOCK_TESTS.lock().unwrap_or_else(|e| e.into_inner());
+        (alone, crate::sim_world::ready_on_this_thread())
+    }
+
+    /// Tries again while another test has the World's gate, as the graphics thread does.
+    fn when_free<T>(mut attempt: impl FnMut() -> Option<T>) -> T {
+        let end = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        loop {
+            if let Some(done) = attempt() {
+                return done;
+            }
+            assert!(std::time::Instant::now() < end, "the locks stay taken");
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+    }
+
     #[test]
     fn a_capture_draws_with_the_world_free() {
         let owner = WorldCell::isolated();
@@ -372,7 +390,7 @@ mod tests {
 
     #[test]
     fn a_capture_is_put_off_while_another_thread_has_the_frame() {
-        let _alone = crate::frame::LOCK_TESTS.lock().unwrap_or_else(|e| e.into_inner());
+        let _capturing = capturing();
         let owner = WorldCell::isolated();
         let view = || super::super::rast::game_viewport().view_rectangle;
         let before = view();
@@ -396,26 +414,32 @@ mod tests {
         assert_eq!(view(), before);
         drop(release);
         other.join().unwrap();
+        // the frame's lock was the reason
+        let capture = ScreenCapture { width: -1, interface: false };
+        when_free(|| render_to(&owner, capture, &owner.shared(), |_| true).ok());
     }
 
     #[test]
     fn a_captures_frames_are_drawn_as_it_was_asked_for() {
-        let _alone = crate::frame::LOCK_TESTS.lock().unwrap_or_else(|e| e.into_inner());
+        let _capturing = capturing();
         let owner = WorldCell::isolated();
         for interface in [true, false] {
             let mut frames = Vec::new();
-            let picture = render_to(&owner, ScreenCapture { width: -1, interface }, &owner.shared(), |shown| {
-                frames.push(shown);
-                true
+            when_free(|| {
+                let capture = ScreenCapture { width: -1, interface };
+                render_to(&owner, capture, &owner.shared(), |shown| {
+                    frames.push(shown);
+                    true
+                })
+                .ok()
             });
-            assert!(picture.is_ok());
             assert_eq!(frames, [interface]);
         }
     }
 
     #[test]
     fn only_a_capture_without_the_interface_is_drawn_over_the_whole_window() {
-        let _alone = crate::frame::LOCK_TESTS.lock().unwrap_or_else(|e| e.into_inner());
+        let _capturing = capturing();
         let owner = WorldCell::isolated();
         let view = || super::super::rast::game_viewport().view_rectangle;
         let before = view();
@@ -424,11 +448,14 @@ mod tests {
         assert_ne!(whole_window(), game);
         for (interface, drawn) in [(true, game), (false, whole_window())] {
             let mut views = Vec::new();
-            let picture = render_to(&owner, ScreenCapture { width: -1, interface }, &owner.shared(), |_| {
-                views.push(view());
-                true
+            when_free(|| {
+                let capture = ScreenCapture { width: -1, interface };
+                render_to(&owner, capture, &owner.shared(), |_| {
+                    views.push(view());
+                    true
+                })
+                .ok()
             });
-            assert!(picture.is_ok());
             assert_eq!((views, view()), (vec![drawn], game));
         }
         super::super::viewport_set_view_rect(&owner.camera, &before);
@@ -436,9 +463,9 @@ mod tests {
 
     #[test]
     fn a_maps_tiles_keep_the_locks_but_leave_the_world_unborrowed() {
-        let _alone = crate::frame::LOCK_TESTS.lock().unwrap_or_else(|e| e.into_inner());
+        let _capturing = capturing();
         let owner = WorldCell::isolated();
-        let guards = ViewGuards::try_hold().unwrap();
+        let guards = when_free(ViewGuards::try_hold);
         assert!(!std::thread::spawn(|| FrameGuard::try_hold().is_some()).join().unwrap());
         owner.command(|_| ());
         owner.inspect(std::panic::Location::caller(), |_| ());

@@ -168,6 +168,7 @@ fn worker_content(world: &mut World, arrival: bool) {
         b"TurnToFaceHealee",
         b"MoveToResource",
         b"GatherResource",
+        b"FindStorage",
         b"CheckPreviousResource",
         b"ReacquireGoal",
         b"LookForEnemies",
@@ -1078,6 +1079,125 @@ fn active_gatherer_restores_capacity_and_last_resource_once_then_releases_both()
     });
 }
 
+/// A citizen of the Nano Age mines with a beam. It keeps the beam's handle, so the beam ends when the citizen starts
+/// on the next load, turns to wood, looks for a storage, dies or goes off the map.
+#[test]
+fn a_mining_citizen_never_has_more_than_one_beam_and_leaves_none_behind() {
+    use ee_sim::{
+        game_ids::EEGraphicEffectID::kGraphicEffectSpaceCitizenMiningBeam,
+        ids::ActionHandle,
+        tech_tree_ids::EETechTreeTechID,
+        units::{
+            cu_body,
+            cu_body::game::Game,
+            cu_misc,
+            goal_calls::goal_call3_in,
+            rust_goal::{GoalAction, GoalArgs},
+            script,
+        },
+        world::{graphic_effects::EffectRow, outputs::Output},
+    };
+    const NANO: i32 = 13;
+    const ORE: ClassId = ClassId::new(20);
+    const WOOD: i32 = 3;
+    const GOLD: i32 = 5;
+    #[derive(Clone, Copy, Debug)]
+    enum Leave {
+        Storage,
+        Death,
+        OffMap,
+    }
+    for epoch in [NANO - 1, NANO] {
+        for leave in [Leave::Storage, Leave::Death, Leave::OffMap] {
+            let store = gather_order(false);
+            let row = EffectRow {
+                fields: ee_data::tables::EeDataGraphicEffectFields { mKind: 51, ..Default::default() },
+                object: 0,
+                linked: [0; 3],
+            };
+            let beam = kGraphicEffectSpaceCitizenMiningBeam as usize;
+            store.shared().graphic_effects.replace((0..beam).map(|_| None).chain([Some(row)]).collect());
+            let (worker, resource, goal) = store.update(|w| {
+                let tree = w.tech_mut().new_tree();
+                // The player asks the citizen's technology when a unit dies.
+                let first = w.tech_mut().prepare_epoch(tree, 0);
+                let node = w.tech_mut().prepare_node(first);
+                w.tech_mut().node_data_mut(node).unwrap().fields.mID = EETechTreeTechID::kTechCitizen as i32;
+                w.tech_mut().index_database_node(first, 0, node);
+                w.tech_mut().tree_mut(tree).unwrap().mCurrentEpoch = epoch;
+                w.player_mut(owner()).unwrap().objects.mTechnologies = Some(tree);
+                let mut ore = UnitClass::new();
+                ore.fields.mUnitType = 20;
+                w.unit_classes_mut().insert(ORE, ore);
+                let resource = w.units().id_by_saved(victim_id()).unwrap();
+                let resource = w.units_mut().get_mut(resource).unwrap();
+                resource.unit.mUnitClass = Some(ORE);
+                let resource = resource.as_handle();
+                let worker = w.units().get_by_saved(saved()).unwrap();
+                let found = (worker.as_handle(), resource, worker.complex.mActiveGoal.unwrap());
+                // No heal and no conversion, as a game's units start.
+                let effects = &mut w.units_mut().get_by_handle_mut(found.0).unwrap().complex;
+                (effects.mHealEffect.mValue, effects.mConversionEffect.mValue) = (u32::MAX, u32::MAX);
+                drop(w.take_outputs());
+                found
+            });
+            let mut beams = std::collections::BTreeSet::new();
+            // The unit's beam and the beams alive after the events so far.
+            let mut settle = || {
+                store.update(|w| {
+                    let graphic = w.shared.graphic_effects.get(beam as u32) as u64;
+                    for event in w.take_outputs().unwrap_or_default() {
+                        match event {
+                            Output::Effect { request, reserved } if request.graphic_effect == graphic => {
+                                let handle = reserved.expect("nobody can end a beam without a handle");
+                                assert!(beams.insert(handle.0));
+                            }
+                            Output::DestroyEffect(handle) => {
+                                assert!(beams.remove(&handle.0), "{handle:?} is not one of {beams:?}")
+                            }
+                            _ => {}
+                        }
+                    }
+                    let kept = w.units().get_by_handle(worker).unwrap().complex.mFireEffect.mValue;
+                    (kept, beams.iter().copied().collect::<Vec<_>>())
+                })
+            };
+            let step = |name: &[u8], kind: i32| {
+                store.update(|w| {
+                    w.units_mut().get_by_handle_mut(resource).unwrap().unit.mResourceType = kind as u32;
+                    let action = script::class_action(w, w.class(ClassId::new(18)).unwrap(), script::action_id(name));
+                    w.units_mut().get_by_handle_mut(worker).unwrap().complex.mCommand =
+                        Some(ActionHandle::from_u64(action).unwrap());
+                    let unit = GoalArgs::Unit(UnitHandle::from_u64(worker));
+                    goal_call3_in(&store, GoalAction::Step, goal, unit, [0; 3], w);
+                });
+            };
+            let mut last = 0;
+            for kind in [GOLD, GOLD, WOOD, GOLD, GOLD] {
+                step(b"GatherResource", kind);
+                let (kept, live) = settle();
+                if epoch < NANO || kind == WOOD {
+                    assert_eq!((kept, live), (0, vec![]), "{leave:?} in epoch {epoch}");
+                } else {
+                    assert_ne!(kept, last, "every load has its own beam");
+                    assert_eq!(live, [kept]);
+                    last = kept;
+                }
+            }
+            match leave {
+                Leave::Storage => step(b"FindStorage", GOLD),
+                Leave::Death => store.update(|w| {
+                    cu_body::kill(&mut Game::for_owner(&store), UnitHandle::from_u64(worker), true, false, false, w);
+                }),
+                Leave::OffMap => store.update(|w| {
+                    cu_misc::take_off_map(&mut Game::for_owner(&store), UnitHandle::from_u64(worker), w);
+                }),
+            }
+            assert_eq!(settle(), (0, vec![]), "{leave:?} in epoch {epoch}");
+        }
+    }
+}
+
 fn building_content(w: &mut World, time: i32) {
     use ee_sim::world::UnitClassUpgrade;
     worker_content(w, true);
@@ -1158,7 +1278,7 @@ fn active_builder_rebinds_technology_and_resumes_work_without_double_counting() 
             &source,
             goal,
             GoalAction::Work,
-            ee_sim::units::rust_goal::GoalArgs::Unit(ee_sim::ids::UnitHandle::from_u64(worker)),
+            ee_sim::units::rust_goal::GoalArgs::Unit(UnitHandle::from_u64(worker)),
             sim_world,
         )
     });
@@ -1206,7 +1326,7 @@ fn active_builder_rebinds_technology_and_resumes_work_without_double_counting() 
             &source,
             goal,
             GoalAction::Work,
-            ee_sim::units::rust_goal::GoalArgs::Unit(ee_sim::ids::UnitHandle::from_u64(worker)),
+            ee_sim::units::rust_goal::GoalArgs::Unit(UnitHandle::from_u64(worker)),
             sim_world,
         )
     });
@@ -1735,7 +1855,11 @@ fn loaded_transport_can_move_and_release_its_own_passengers_after_riding_another
                 world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
                 (key, h)
             });
-            with_ref(&refs, |p| source.update(|sim_world| p.add_unit(&source, handle, true, sim_world)));
+            with_ref(&refs, |p| {
+                source.update(|sim_world| {
+                    p.add_unit(&source, ee_sim::ids::UnitHandle::from_u64(handle).unwrap(), true, sim_world)
+                })
+            });
             source.update(|w| {
                 w.units_mut().release_holder(key).unwrap();
             });
@@ -1772,7 +1896,9 @@ fn loaded_transport_can_move_and_release_its_own_passengers_after_riding_another
     assert_eq!(dest.units().holders(inner), Some(5));
     let store = WorldStore::new(dest);
     let mut game = Game::for_owner(&store);
-    store.update(|sim_world| set_location_xy(&mut game, a, 16., 25., true, sim_world));
+    store.update(|sim_world| {
+        set_location_xy(&mut game, ee_sim::ids::UnitHandle::from_u64(a), 16., 25., true, sim_world)
+    });
     store.inspect(|w| {
         let moved = w.units().get(outer).unwrap();
         assert_eq!((moved.rts.mTileX, moved.rts.mTileY), (16, 25));
@@ -1783,7 +1909,9 @@ fn loaded_transport_can_move_and_release_its_own_passengers_after_riding_another
     store.update(|sim_world| {
         release_cargo(&mut game, ee_sim::ids::UnitHandle::from_u64(a), ee_sim::ids::UnitHandle::from_u64(b), sim_world)
     });
-    store.update(|sim_world| set_location_xy(&mut game, b, 17., 25., true, sim_world));
+    store.update(|sim_world| {
+        set_location_xy(&mut game, ee_sim::ids::UnitHandle::from_u64(b), 17., 25., true, sim_world)
+    });
     store.inspect(|w| {
         assert_eq!(w.units().holders(outer), Some(3));
         assert_eq!(w.units().get(outer).unwrap().complex.mCargoRoom, 8);

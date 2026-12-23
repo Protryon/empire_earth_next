@@ -67,9 +67,8 @@ impl crate::units::player::PlayerQuery for SavedPatrols {
         let lists = world.player_by_handle(player).and_then(|p| p.lists.as_deref()).expect("live player for mLists");
         lists[PlayerList::Patrols]
             .iter()
-            .copied()
-            .filter(|&handle| handle != 0)
-            .map(|handle| world.patrol_groups().get_raw(handle).map(|g| g.snapshot(world)).unwrap_or_default())
+            .filter_map(|&raw| crate::ids::PatrolGroupId::from_raw(raw))
+            .map(|id| world.patrol_groups().get(id).map(|g| g.snapshot(world)).unwrap_or_default())
             .collect()
     }
 }
@@ -883,13 +882,13 @@ pub fn save<H: PlayerArchive>(h: &mut H, major: u32, minor: u32, sim_world: &mut
 /// needed to emit its header and the matching record before the nested save.
 pub(super) struct SavedUnit {
     pub(super) snapshot: Box<super::unit_save::UnitSnapshot>,
-    pub handle: u64,
+    pub handle: crate::ids::UnitHandle,
     unit_type: u32,
     complex: bool,
 }
 
 impl SavedUnit {
-    pub(super) fn read(world: &crate::World, handle: u64) -> Self {
+    pub(super) fn read(world: &crate::World, handle: crate::ids::UnitHandle) -> Self {
         let u = world.units().get_by_handle(handle).expect("saved unit");
         let class = u.unit.mUnitClass.and_then(|id| world.class(id)).expect("saved unit class");
         Self {

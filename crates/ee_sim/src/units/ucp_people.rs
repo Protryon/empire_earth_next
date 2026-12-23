@@ -106,11 +106,13 @@ fn finish_citizen<H: CitizenHost + ?Sized>(
     sim_world: &mut crate::World,
 ) {
     #[cfg(not(test))]
-    super::tech_cases::ResearchChange::FinishProduction { technology: technology.map(|id| id as i32) }.run(
-        h.action_owner(),
-        UnitHandle::opt_u64(unit),
-        sim_world,
-    );
+    if let Some(unit) = unit {
+        super::tech_cases::ResearchChange::FinishProduction { technology: technology.map(|id| id as i32) }.run(
+            h.action_owner(),
+            unit,
+            sim_world,
+        );
+    }
     #[cfg(test)]
     {
         h.stop_unit_effect(unit, sim_world);
@@ -272,7 +274,7 @@ fn take_due_research(world: &mut crate::World, unit: UnitRef) -> Option<(i64, bo
         return None;
     }
     UnitEdit::ProductionTime(0).apply_in(world, unit)?;
-    crate::units::tech_cases::due_research(world, unit.handle)
+    crate::units::tech_cases::due_research(world, UnitHandle::from_u64(unit.handle)?)
 }
 
 /// `UpdateCitizen(unit)`: the work timer (the gather or repair goal worked when it runs out), then a due unit
@@ -1141,11 +1143,9 @@ pub mod game {
                     |world| {
                         if warn {
                             let batch = events.get_or_insert_with(|| {
-                                EventBatch::unit(
-                                    world,
-                                    UnitHandle::opt_u64(target),
-                                    UnitAlert::Conversion(UnitHandle::opt_u64(unit)),
-                                )
+                                target.zip(unit).map_or_else(Default::default, |(target, unit)| {
+                                    EventBatch::unit(world, target, UnitAlert::Conversion(unit))
+                                })
                             });
                             if let Some(boundary) = batch.advance(world) {
                                 return Continue(boundary);

@@ -4,6 +4,7 @@
 use crate::hud::main_form_fields::with_unit_hack_slot;
 use crate::hud::unit_hack::{HackKey, HackList, UnitHack, UnitHackHost};
 use crate::ui_host::game_cpp::Cpp;
+use crate::ui_runtime::world_form::FormKey;
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct UnitHackState {
@@ -12,7 +13,11 @@ pub(crate) struct UnitHackState {
 }
 
 /// A nested call sees no active tool. Keep any replacement installed by a callback.
-pub(crate) fn with_hack<C: Cpp + ?Sized>(form: usize, c: &mut C, f: impl FnOnce(&UnitHack, &mut FormHost<'_, C>)) {
+pub(crate) fn with_hack<C: Cpp + ?Sized>(
+    form: Option<FormKey>,
+    c: &mut C,
+    f: impl FnOnce(&UnitHack, &mut FormHost<'_, C>),
+) {
     if let Some(mut state) = with_unit_hack_slot(form, Option::take).flatten() {
         f(&state.units, &mut FormHost { player: 0, c, lists: &mut state.lists });
         with_unit_hack_slot(form, |slot| {
@@ -127,7 +132,7 @@ mod tests {
             crate::sim_world::cell(),
             Default::default(),
         );
-        let address = form.get();
+        let address = Some(form);
         let mut state = Box::<UnitHackState>::default();
         state.units.names.push(b"Market".to_vec());
         state.units.class_ids.push(11);

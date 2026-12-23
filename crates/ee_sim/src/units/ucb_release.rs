@@ -1115,7 +1115,9 @@ pub(crate) mod game {
                 false,
                 sim_world,
             );
-            crate::units::atc::cancel_takeoff(self.records.owner, UnitHandle::opt_u64(cargo), sim_world);
+            if let Some(cargo) = cargo {
+                crate::units::atc::cancel_takeoff(self.records.owner, cargo, sim_world);
+            }
         }
     }
 

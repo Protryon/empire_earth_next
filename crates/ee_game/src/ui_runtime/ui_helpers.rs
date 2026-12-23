@@ -75,8 +75,7 @@ pub(crate) fn display_scenario_intro<C: Cpp + ?Sized>(c: &mut C, sim_world: &mut
     }
     c.intro_set_flag(IntroFlag::LoadingFromGame, false);
     c.intro_set_flag(IntroFlag::InGame, true);
-    let server = c.server_dynamic();
-    c.server_pause(server);
+    c.server_pause();
     let intro = EEFormID::kFormScenarioIntro as u32;
     if c.uh_current_form_is(EEFormID::kFormGameOptions as u32) {
         c.uh_open_form(intro, sim_world);
@@ -193,13 +192,13 @@ mod tests {
         let mut f = Fake::default();
         f.answer("gv_is_server", &[1]).answer("uh_comms_started", &[1]);
         f.answer("uh_has_scenario", &[1]).answer("uh_is_campaign", &[1]).answer("uh_intro_has_media", &[1]);
-        f.answer("server_dynamic", &[77]).answer("uh_current_form_is", &[1]);
+        f.answer("uh_current_form_is", &[1]);
         display_scenario_intro(&mut f, sim_world);
         assert_eq!(
             f.calls(),
             "gv_is_server()\nuh_comms_started()\nuh_comms_multiplayer()\nuh_has_scenario()\n\
              uh_intro_media_copy()\nuh_is_campaign()\nintro_prefix_media()\nuh_intro_has_media()\n\
-             intro_set_flag(LoadingFromGame, false)\nintro_set_flag(InGame, true)\nserver_dynamic()\nserver_pause(77)\n\
+             intro_set_flag(LoadingFromGame, false)\nintro_set_flag(InGame, true)\nserver_pause()\n\
              uh_current_form_is(28)\nuh_open_form(19)\npost_pause_information(true)"
         );
         // no scenario manager, media kept from before, another form current: switched to

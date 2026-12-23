@@ -7,6 +7,7 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::hud::command_panel::*;
+use crate::hud::main_form_fields::PanelKey;
 use crate::hud::main_group::*;
 use crate::hud::status_button::{CommandTarget, Research, TRADES};
 use crate::iced_ui::hud::{CTL_ACTION_FIRST, CTL_RALLY_ATOMIC, CTL_RALLY_BOMBER, CTL_RALLY_FIGHTER};
@@ -34,7 +35,7 @@ pub(crate) fn show_timer(c: &mut impl Cpp, control: u32, time: u32, world: &ee_s
 }
 
 /// `EEMainGroupHotKey`: one step for the hot key `key` of the status button `button`.
-pub(crate) fn hot_key(c: &mut impl Cpp, group: usize, key: HotKey, button: usize, step: HotKeyStep) {
+pub(crate) fn hot_key(c: &mut impl Cpp, group: PanelKey, key: HotKey, button: usize, step: HotKeyStep) {
     match step {
         HotKeyStep::Press => {
             c.mg_hot_key_always_fire(key);
@@ -83,7 +84,7 @@ pub(crate) trait CommandPanel: GroupHost {
 /// Nested command and timer updates use the same panel host as the refresh.
 pub(crate) fn show_commands(
     c: &mut impl Cpp,
-    group: usize,
+    group: PanelKey,
     shown: Option<PanelUnit>,
     host: &mut impl CommandPanel,
     sim_world: &mut ee_sim::World,

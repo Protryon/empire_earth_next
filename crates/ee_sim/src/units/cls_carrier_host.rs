@@ -32,13 +32,7 @@ impl CarrierHost for ClsGame<'_> {
         scratch.m[0][3] = p.x;
         scratch.m[1][3] = p.y;
         scratch.m[2][3] = p.z;
-        crate::units::u12a_small::game::set_transformation_of(
-            self.owner,
-            UnitHandle::opt_u64(unit),
-            &scratch.m,
-            true,
-            sim_world,
-        );
+        crate::units::u12a_small::game::set_transformation_of(self.owner, unit, &scratch.m, true, sim_world);
     }
     fn set_scale(&mut self, unit: Option<UnitHandle>, s: f32, sim_world: &mut crate::World) {
         use crate::units::uc_body::{UcHost, UnitEdit};

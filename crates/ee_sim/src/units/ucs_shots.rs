@@ -35,7 +35,8 @@ impl LaunchSnapshot {
     fn read(world: &crate::World, unit: Option<UnitHandle>) -> Self {
         let transform =
             crate::units::rec::unit_in(world, unit).map_or(GeTransformation::IDENTITY, |u| u.physical_model.location);
-        let launcher = crate::units::player_upgrades::launcher_in(world, UnitHandle::opt_u64(unit)).unwrap_or_default();
+        let launcher =
+            unit.and_then(|unit| crate::units::player_upgrades::launcher_in(world, unit)).unwrap_or_default();
         Self { transform, launcher }
     }
 }

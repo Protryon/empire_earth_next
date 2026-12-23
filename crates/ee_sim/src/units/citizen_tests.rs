@@ -2,7 +2,6 @@
 //! logged.
 
 use super::*;
-use crate::ids::GoalId;
 use std::collections::BTreeMap;
 
 #[derive(Default)]
@@ -28,11 +27,19 @@ fn tile_xy(t: u64) -> (i32, i32) {
     ((t >> 16) as i32 - 1000, (t & 0xffff) as i32 - 1000)
 }
 
+fn handle(unit: u64) -> UnitHandle {
+    UnitHandle::from_u64(unit).unwrap()
+}
+
+fn handles(units: &[u64]) -> Vec<UnitHandle> {
+    units.iter().copied().map(handle).collect()
+}
+
 impl Mock {
     fn put(&mut self, obj: u64, x: i32, y: i32, f: impl FnOnce(&mut EeUnitsCzUnit)) {
         let mut u = EeUnitsCzUnit {
-            obj,
-            complex: obj,
+            obj: UnitHandle::from_u64(obj),
+            complex: UnitHandle::from_u64(obj),
             tile_x: x,
             tile_y: y,
             hit_points: 10,
@@ -49,7 +56,7 @@ impl Mock {
 }
 
 impl CitizenRecords for Mock {
-    fn can_gather(&mut self, _: u64, _: u64, tile: CzTile) -> bool {
+    fn can_gather(&mut self, _: UnitHandle, _: UnitHandle, tile: CzTile) -> bool {
         self.gathered.push(tile);
         true
     }
@@ -62,8 +69,8 @@ impl CitizenRecords for Mock {
     fn square_ring(&mut self, x: i32, y: i32, w: i32, _h: i32, tiles: &mut Vec<CzTile>) {
         tiles.extend([[x + w, y], [x - 1, y], [x, y + 1]]);
     }
-    fn unit(&mut self, u: u64) -> EeUnitsCzUnit {
-        self.units.get(&u).copied().unwrap_or_default()
+    fn unit(&mut self, u: UnitHandle) -> EeUnitsCzUnit {
+        self.units.get(&u.raw_u64()).copied().unwrap_or_default()
     }
     fn map_size(&mut self) -> (u32, u32) {
         (64, 64)
@@ -80,7 +87,11 @@ impl CitizenRecords for Mock {
         if let Some(overlap) = self.overlaps.get(&[x, y]) {
             return overlap.clone();
         }
-        self.units.values().filter(|u| u.tile_x == x && u.tile_y == y && u.on_map != 0).map(|u| u.obj).collect()
+        self.units
+            .values()
+            .filter(|u| u.tile_x == x && u.tile_y == y && u.on_map != 0)
+            .map(|u| UnitHandle::opt_u64(u.obj))
+            .collect()
     }
     fn tile_terrain(&mut self, tile: u64) -> i32 {
         *self.terrain.get(&tile_xy(tile)).unwrap_or(&0)
@@ -88,52 +99,48 @@ impl CitizenRecords for Mock {
     fn tile_height(&mut self, tile: u64) -> f32 {
         tile_xy(tile).0 as f32 / 10.0
     }
-    fn distance_2d(&mut self, u: u64, x: f32, y: f32) -> f32 {
-        let s = self.units[&u];
+    fn distance_2d(&mut self, u: UnitHandle, x: f32, y: f32) -> f32 {
+        let s = self.units[&u.raw_u64()];
         let dx = s.tile_x as f32 - x;
         let dy = s.tile_y as f32 - y;
         dx * dx + dy * dy
     }
-    fn tile_distance(&mut self, u: u64, c: u64) -> f32 {
-        let (a, b) = (self.units[&u], self.units[&c]);
+    fn tile_distance(&mut self, u: UnitHandle, c: UnitHandle) -> f32 {
+        let (a, b) = (self.units[&u.raw_u64()], self.units[&c.raw_u64()]);
         ((a.tile_x - b.tile_x).pow(2) + (a.tile_y - b.tile_y).pow(2)) as f32
     }
     fn path_area(&mut self, _x: i32, _y: i32) -> u16 {
         1
     }
-    fn gather_units(&mut self, g: Option<GoalId>) -> (u64, u64) {
+    fn gather_units(&mut self, g: Option<GoalId>) -> (Option<UnitHandle>, Option<UnitHandle>) {
         let (storage, resource, _) = self.goals[&g];
-        (resource, storage)
+        (UnitHandle::from_u64(resource), UnitHandle::from_u64(storage))
     }
-    fn active_resource(&mut self, g: Option<GoalId>) -> u64 {
+    fn active_resource(&mut self, g: Option<GoalId>) -> Option<UnitHandle> {
         let (_, resource, active) = self.goals[&g];
-        if active {
-            resource
-        } else {
-            0
-        }
+        UnitHandle::from_u64(resource).filter(|_| active)
     }
     fn wall_type(&mut self, g: Option<GoalId>) -> Option<u32> {
         self.walls.get(&g).copied()
     }
-    fn can_take(&mut self, storage: u64, kind: u32) -> bool {
-        self.takes || self.units[&storage].resource_type == kind
+    fn can_take(&mut self, storage: Option<UnitHandle>, kind: u32) -> bool {
+        self.takes || self.units[&UnitHandle::opt_u64(storage)].resource_type == kind
     }
-    fn distance_to_unit(&mut self, a: u64, b: u64) -> f32 {
-        let (a, b) = (self.units[&a], self.units[&b]);
+    fn distance_to_unit(&mut self, a: UnitHandle, b: UnitHandle) -> f32 {
+        let (a, b) = (self.units[&a.raw_u64()], self.units[&b.raw_u64()]);
         ((a.tile_x - b.tile_x).pow(2) + (a.tile_y - b.tile_y).pow(2)) as f32
     }
-    fn distance_to(&mut self, a: u64, b: u64) -> f32 {
+    fn distance_to(&mut self, a: UnitHandle, b: UnitHandle) -> f32 {
         self.distance_to_unit(a, b)
     }
-    fn player_units(&mut self, _p: u64) -> Vec<u64> {
-        self.player_list.clone()
+    fn player_units(&mut self, _p: Option<PlayerHandle>) -> Vec<UnitHandle> {
+        handles(&self.player_list)
     }
 }
 impl StorageRecords for Mock {
-    fn empty_load(&mut self, u: u64, t: u32) {
-        self.log.push(format!("empty {u} {t}"));
-        self.units.get_mut(&u).unwrap().resource_type = t;
+    fn empty_load(&mut self, u: UnitHandle, t: u32) {
+        self.log.push(format!("empty {} {t}", u.raw()));
+        self.units.get_mut(&u.raw_u64()).unwrap().resource_type = t;
     }
 }
 impl WoodSite for Mock {
@@ -146,10 +153,10 @@ impl WoodSite for Mock {
     fn tile_continent(&mut self, x: i32, _y: i32) -> u16 {
         (x >= 0) as u16
     }
-    fn unit_continent(&mut self, _u: u64) -> u16 {
+    fn unit_continent(&mut self, _u: UnitHandle) -> u16 {
         1
     }
-    fn block_takes(&mut self, _u: u64, _t: i32, x: i32, _y: i32, _s: i32) -> bool {
+    fn block_takes(&mut self, _u: UnitHandle, _t: i32, x: i32, _y: i32, _s: i32) -> bool {
         x > 12
     }
 }
@@ -159,9 +166,9 @@ fn wood_site_is_the_first_ring_tile_on_the_continent_that_takes_the_building() {
     let mut m = Mock::default();
     m.put(1, 10, 10, |_| {});
     // rings 2..: (12, 10) is refused, (8, 10) refused, radius 3: (13, 10) taken
-    assert_eq!(find_wood_site(&mut m, 1, 0x2b), Some([13.0, 10.0]));
+    assert_eq!(find_wood_site(&mut m, handle(1), 0x2b), Some([13.0, 10.0]));
     m.put(2, -20, 10, |_| {});
-    assert_eq!(find_wood_site(&mut m, 2, 0x2b), None);
+    assert_eq!(find_wood_site(&mut m, handle(2), 0x2b), None);
 }
 
 #[test]
@@ -183,17 +190,17 @@ fn gather_point_is_the_nearest_free_ring_tile_else_the_corner() {
     m.put(1, 12, 10, |_| {});
     // the ring of (10, 10) 1x1: (11, 10), (9, 10), (10, 11); (11, 10) is held
     m.put(5, 11, 10, |u| u.category = 2);
-    let p = find_gather_point(&mut m, 1, 10, 10, 1, 1);
+    let p = find_gather_point(&mut m, handle(1), 10, 10, 1, 1);
     assert_eq!(p, [10.5, 11.5, 1.0]);
     // a farm and a foundation do not hold a tile; a cliff is dropped
     m.units.get_mut(&5).unwrap().unit_type = UNIT_TYPE_FARM;
-    assert_eq!(find_gather_point(&mut m, 1, 10, 10, 1, 1), [11.5, 10.5, 1.1]);
+    assert_eq!(find_gather_point(&mut m, handle(1), 10, 10, 1, 1), [11.5, 10.5, 1.1]);
     m.terrain.insert((11, 10), TERRAIN_CLIFF);
     m.terrain.insert((10, 11), TERRAIN_CLIFF);
     m.terrain.insert((9, 10), TERRAIN_CLIFF);
-    assert_eq!(find_gather_point(&mut m, 1, 10, 10, 1, 1), [10.0, 10.0, 1.0]);
+    assert_eq!(find_gather_point(&mut m, handle(1), 10, 10, 1, 1), [10.0, 10.0, 1.0]);
     // unit 5's ring from (12, 10): (12, 10) is the citizen's own tile (held), (11, 11) the nearest free one
-    assert!(has_gather_point(&mut m, 1, 5));
+    assert!(has_gather_point(&mut m, handle(1), handle(5)));
 }
 
 #[test]
@@ -210,9 +217,9 @@ fn a_scouting_fishing_boat_can_use_a_school_surrounded_by_water() {
             m.terrain.insert((x, y), TERRAIN_DEEP_WATER);
         }
     }
-    assert!(has_gather_point(&mut m, 1, 2));
+    assert!(has_gather_point(&mut m, handle(1), handle(2)));
     m.units.get_mut(&1).unwrap().goal_kind = GOAL_BUILD_REPAIR;
-    assert!(!has_gather_point(&mut m, 1, 2));
+    assert!(!has_gather_point(&mut m, handle(1), handle(2)));
 }
 
 #[test]
@@ -224,12 +231,12 @@ fn gather_point_adds_the_corners_for_a_non_gather_goal_on_water() {
     m.terrain.insert((9, 10), TERRAIN_DEEP_WATER);
     m.terrain.insert((10, 11), TERRAIN_SHALLOW_WATER);
     // the corners (9, 9) and (11, 11) are land: the nearest to (0, 0) wins
-    assert_eq!(find_gather_point(&mut m, 1, 10, 10, 1, 1), [9.5, 9.5, 0.9]);
+    assert_eq!(find_gather_point(&mut m, handle(1), 10, 10, 1, 1), [9.5, 9.5, 0.9]);
     // a wall build drops the tiles of its own pieces
     m.walls.insert(Some(GoalId::fixture(77)), 0x99);
     m.put(9, 9, 9, |u| (u.unit_type, u.foundation) = (0x99, 0));
     m.units.get_mut(&9).unwrap().category = CATEGORY_AMBIENT;
-    assert_eq!(find_gather_point(&mut m, 1, 10, 10, 1, 1), [11.5, 11.5, 1.1]);
+    assert_eq!(find_gather_point(&mut m, handle(1), 10, 10, 1, 1), [11.5, 11.5, 1.1]);
 }
 
 fn search(m: &mut Mock, range: i32, taken: &[u64]) -> u64 {
@@ -237,9 +244,9 @@ fn search(m: &mut Mock, range: i32, taken: &[u64]) -> u64 {
         m,
         ResourceRequest {
             category: CATEGORY_LAND_CITIZEN,
-            worker: 1,
-            center: 1,
-            wanted: 0,
+            worker: handle(1),
+            center: Some(handle(1)),
+            wanted: None,
             range,
             kind: 3,
             taken,
@@ -255,7 +262,7 @@ fn search(m: &mut Mock, range: i32, taken: &[u64]) -> u64 {
             search.rank(m, candidate);
         }
     }
-    search.result
+    UnitHandle::opt_u64(search.result)
 }
 
 #[test]
@@ -270,9 +277,9 @@ fn search_keeps_the_tile_list_but_rechecks_eligibility_after_pathfinding() {
         &mut m,
         ResourceRequest {
             category: CATEGORY_LAND_CITIZEN,
-            worker: 1,
-            center: 1,
-            wanted: 0,
+            worker: handle(1),
+            center: Some(handle(1)),
+            wanted: None,
             range: 1,
             kind: 3,
             taken: &[],
@@ -280,10 +287,10 @@ fn search_keeps_the_tile_list_but_rechecks_eligibility_after_pathfinding() {
         },
     );
     assert!(search.next_ring(&mut m));
-    assert_eq!(search.candidate(&mut m).unwrap().handle, 10);
+    assert_eq!(search.candidate(&mut m).unwrap().handle, handle(10));
     m.overlaps.insert([6, 5], Vec::new());
     m.units.get_mut(&11).unwrap().resource_type = 4;
-    assert_eq!(search.candidate(&mut m).unwrap().handle, 12);
+    assert_eq!(search.candidate(&mut m).unwrap().handle, handle(12));
     assert!(search.candidate(&mut m).is_none());
 }
 
@@ -316,13 +323,14 @@ fn resource_search_checks_the_scanned_tile_but_paths_to_the_origin() {
 }
 
 fn find_storage(m: &mut Mock, u: u64, any: bool) -> u64 {
-    match storage_search(m, u, any) {
+    let found = match storage_search(m, handle(u), any) {
         StoragePhase::Found(result) => result,
         StoragePhase::Farm(search) => {
-            let sites = m.drop_sites.clone();
+            let sites = handles(&m.drop_sites);
             search.finish(m, sites)
         }
-    }
+    };
+    UnitHandle::opt_u64(found)
 }
 
 #[test]
@@ -335,10 +343,10 @@ fn farm_storage_rechecks_sites_after_the_utility_callback() {
     m.put(31, 3, 0, |_| {});
     m.put(32, 4, 0, |_| {});
     m.goals.insert(Some(GoalId::fixture(50)), (0, 30, true));
-    let StoragePhase::Farm(search) = storage_search(&mut m, 1, false) else { panic!("expected farm") };
-    assert_eq!(search.farm, 30);
+    let StoragePhase::Farm(search) = storage_search(&mut m, handle(1), false) else { panic!("expected farm") };
+    assert_eq!(search.farm, Some(handle(30)));
     m.units.get_mut(&31).unwrap().disabled = 1;
-    assert_eq!(search.finish(&mut m, vec![31, 32]), 32);
+    assert_eq!(search.finish(&mut m, handles(&[31, 32])), Some(handle(32)));
 }
 
 #[test]

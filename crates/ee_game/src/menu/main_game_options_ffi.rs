@@ -43,8 +43,8 @@ impl OptionsHost for Form {
         let owner = crate::ui_runtime::ui_objects::ui().expect("active menu interface").owner;
         game_calls::go_to_editor(&mut Ffi, owner);
     }
-    fn toggle_user_pause(&mut self, world: &mut ee_sim::World) {
-        game_calls::go_user_pause(&mut Ffi, world);
+    fn toggle_user_pause(&mut self) {
+        game_calls::go_user_pause(&mut Ffi);
     }
     fn request_pause(&mut self) {
         game_calls::go_request_pause(&mut Ffi);

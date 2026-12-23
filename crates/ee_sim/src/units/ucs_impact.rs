@@ -160,8 +160,10 @@ impl ImpactRequest {
             }
             if !water {
                 input.flight_time = actor.map_or(0, |u| u.complex.mFlightTime);
-                let launcher =
-                    super::player_upgrades::launcher_in(world, UnitHandle::opt_u64(unit)).unwrap_or_default().unit_type;
+                let launcher = unit
+                    .and_then(|unit| super::player_upgrades::launcher_in(world, unit))
+                    .unwrap_or_default()
+                    .unit_type;
                 input.launcher_cp_base = i32::from(launcher == 749);
                 input.launcher_missile_base = i32::from(launcher == 67);
             }
@@ -335,11 +337,13 @@ impl ImpactActions for super::uc_body::game::SessionGame<'_> {
         crate::units::uc_host_fwd::erupt_at(self.records.owner, unit, point, sim_world);
     }
     fn decal(&mut self, unit: Option<UnitHandle>, [x, y, z]: [f32; 3], sim_world: &mut crate::World) {
-        crate::units::pm_host::SurfaceImpact::Decal(ee_base::math::types::Ge3DPoint { x, y, z }).apply(
-            self.records.owner,
-            UnitHandle::opt_u64(unit),
-            sim_world,
-        );
+        if let Some(unit) = unit {
+            crate::units::pm_host::SurfaceImpact::Decal(ee_base::math::types::Ge3DPoint { x, y, z }).apply(
+                self.records.owner,
+                unit,
+                sim_world,
+            );
+        }
     }
     fn place(&mut self, unit: Option<UnitHandle>, point: [f32; 3], sim_world: &mut crate::World) {
         use super::eu_more::UnitRecords;

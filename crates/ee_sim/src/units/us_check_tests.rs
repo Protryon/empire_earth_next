@@ -1,10 +1,20 @@
 use super::*;
+use crate::ids::{PlayerHandle, UnitHandle};
+
+const PLAYER: PlayerHandle = PlayerHandle::fixture(104);
+const FIRST: UnitHandle = UnitHandle::fixture(11);
+const SECOND: UnitHandle = UnitHandle::fixture(12);
+
+/// The unit behind this one in the lists.
+fn after(unit: UnitHandle) -> Option<UnitHandle> {
+    (unit == FIRST).then_some(SECOND)
+}
 
 /// A world of one player (handle 104, id 1) with units 11, 12 listed, the chain 11 -> 12, every checksum 3; the store
 /// agrees unless told otherwise.
 #[derive(Default)]
 struct Mock {
-    filled: Vec<(u64, u32, u64)>,
+    filled: Vec<(UnitHandle, u32, Option<PlayerHandle>)>,
     records: Vec<Record>,
     off_map: u32,
     store_flags: [u32; 2],
@@ -14,43 +24,45 @@ impl UsHost for Mock {
     fn roster(&mut self, slot: usize) -> Option<Roster> {
         let mut enemies = [0; 17];
         enemies[0] = 9;
-        (slot == 1).then_some(Roster { player: 104, owner: 1, first: 11, enemies })
+        (slot == 1).then_some(Roster { player: Some(PLAYER), owner: 1, first: Some(FIRST), enemies })
     }
-    fn listing(&mut self, object: u64, list: Option<(u32, u64)>) -> Option<(u32, Listing, u64)> {
-        if object == 0 {
-            return None;
-        }
-        let unit = crate::ids::UnitId::from_parts(object as u32, 1);
+    fn listing(
+        &mut self,
+        object: UnitHandle,
+        list: Option<(u32, Option<PlayerHandle>)>,
+    ) -> Option<(u32, Listing, Option<UnitHandle>)> {
+        let id = object.raw() as u32;
+        let unit = crate::ids::UnitId::from_parts(id, 1);
         let (owner, player) = list?;
         self.filled.push((object, owner, player));
-        Some((object as u32, Listing { unit, object, owner, player }, if object == 11 { 12 } else { 0 }))
+        Some((id, Listing { unit, object, owner, player }, after(object)))
     }
-    fn chain_first(&mut self) -> u64 {
-        11
+    fn chain_first(&mut self) -> Option<UnitHandle> {
+        Some(FIRST)
     }
-    fn chain_entry(&mut self, unit: u64) -> (u32, [u32; 2], u64) {
-        (unit as u32, [3, 3], if unit == 11 { 12 } else { 0 })
+    fn chain_entry(&mut self, unit: UnitHandle) -> (u32, [u32; 2], Option<UnitHandle>) {
+        (unit.raw() as u32, [3, 3], after(unit))
     }
     fn update_order(&mut self) -> Vec<u32> {
         vec![11, 12]
     }
-    fn store_check(&mut self, objects: &[(u32, Listing)]) -> (EeUnitStoreCheck, Vec<u64>) {
+    fn store_check(&mut self, objects: &[(u32, Listing)]) -> (EeUnitStoreCheck, Vec<UnitHandle>) {
         (EeUnitStoreCheck { compared: objects.len() as u32, ..Default::default() }, vec![])
     }
     fn store_check_unlisted(&mut self, _objects: &[Listing]) -> u32 {
         0
     }
-    fn store_check_on_map(&mut self, chain: &[(u32, u64)]) -> u32 {
-        assert_eq!(chain, &[(11, 11), (12, 12)]);
+    fn store_check_on_map(&mut self, chain: &[(u32, UnitHandle)]) -> u32 {
+        assert_eq!(chain, &[(11, FIRST), (12, SECOND)]);
         self.off_map
     }
     fn store_checksum_flags(&mut self) -> [u32; 2] {
         self.store_flags
     }
-    fn player_check(&mut self, players: &[(u64, PlayerRecord)]) -> u32 {
+    fn player_check(&mut self, players: &[(PlayerHandle, PlayerRecord)]) -> u32 {
         assert_eq!(players.len(), 1);
         let (handle, player) = players[0];
-        assert_eq!((handle, player.id, player.enemies.len(), player.enemies[0]), (104, 1, 17, 9));
+        assert_eq!((handle, player.id, player.enemies.len(), player.enemies[0]), (PLAYER, 1, 17, 9));
         0
     }
     fn order_check(&mut self, ids: &[u32]) -> OrderCheck {
@@ -79,7 +91,7 @@ fn the_usck_tag_is_the_combat_tags_order() {
 fn a_consistent_world_records_usck_and_goes_on() {
     let mut h = Mock { store_flags: [6, 6], ..Default::default() };
     assert_eq!(inspect(&mut h).publish(&mut h, 7), Ok(2));
-    assert_eq!(h.filled, vec![(11, 1, 104), (12, 1, 104)]);
+    assert_eq!(h.filled, vec![(FIRST, 1, Some(PLAYER)), (SECOND, 1, Some(PLAYER))]);
     assert_eq!(h.records.len(), 1);
     assert_eq!(h.records[0].tag, USCK);
     assert_eq!(h.records[0].data, [7u32, 2, 0].iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<u8>>());
@@ -97,7 +109,7 @@ fn a_checksum_difference_is_returned_after_recording() {
 fn chain_checksums_wrap_separately_and_use_the_linked_complex_record() {
     use crate::world::unit::Unit;
     let mut w = crate::World::new();
-    let (id, _) = w.units_mut().insert(Box::new(Unit::new(true)), false);
+    let (id, _) = w.units_mut().insert_unit(Box::new(Unit::new(true)), false);
     let linked = w.units_mut().get_mut(id).unwrap();
     linked.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     linked.complex.mTimesUpdated = u32::MAX;
@@ -105,7 +117,7 @@ fn chain_checksums_wrap_separately_and_use_the_linked_complex_record() {
     for i in 0..3 {
         linked.physical_model.location.m[i][3] = f32::from_bits((i + 1) as u32);
     }
-    let (parent, _) = w.units_mut().insert(Box::new(Unit::new(false)), false);
+    let (parent, _) = w.units_mut().insert_unit(Box::new(Unit::new(false)), false);
     let u = w.units_mut().get_mut(parent).unwrap();
     u.unit.mComplexUnit = Some(id);
     u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
@@ -115,14 +127,14 @@ fn chain_checksums_wrap_separately_and_use_the_linked_complex_record() {
     u.unit.mHitPoints = -7;
     u.rts.mTileNode = crate::ids::TileNodeHandle::from_u64(parent.to_raw());
     u.tile_node = Some(crate::world::unit::RtsUnitLink { prev: 1, next: 8 });
-    assert_eq!(chain_entry(&w, w.units().get(parent).unwrap()), (73, [u32::MAX, 0x8000_0005], 8));
+    assert_eq!(chain_entry(&w, w.units().get(parent).unwrap()), (73, [u32::MAX, 0x8000_0005], UnitHandle::from_u64(8)));
     // AI reads the owned link, even with a null tile-node field.
     w.units_mut().chain_first = Some(parent);
     w.units_mut().get_mut(parent).unwrap().rts.mTileNode = None;
     assert_eq!(chain_hash(&w), (1, 0x8000_0004));
     w.units_mut().get_mut(parent).unwrap().rts.mTileNode = crate::ids::TileNodeHandle::from_u64(parent.to_raw());
     w.units_mut().get_mut(parent).unwrap().rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_UNIT;
-    assert_eq!(chain_entry(&w, w.units().get(parent).unwrap()), (73, [0; 2], 8));
+    assert_eq!(chain_entry(&w, w.units().get(parent).unwrap()), (73, [0; 2], UnitHandle::from_u64(8)));
 }
 
 #[test]
@@ -136,11 +148,11 @@ fn inspection_uses_only_the_supplied_world_and_checks_its_diplomacy() {
     let handle = w.name_player(&mut p);
     w.set_player(id, p);
     assert_eq!(inspect(&mut w).check.mismatches, 1);
-    crate::units::us_fill::publish_player(&mut w, handle.raw_u64());
+    crate::units::us_fill::publish_player(&mut w, handle);
     assert_eq!(inspect(&mut w).check.mismatches, 0);
     w.player_mut(id).unwrap().saved.mEnemies[2] = 0;
     assert_eq!(inspect(&mut w).check.mismatches, 1);
-    crate::units::us_fill::publish_player(&mut w, handle.raw_u64());
+    crate::units::us_fill::publish_player(&mut w, handle);
     assert_eq!(inspect(&mut w).check.mismatches, 0);
     assert_eq!(inspect(&mut other).check.mismatches, 0);
 }

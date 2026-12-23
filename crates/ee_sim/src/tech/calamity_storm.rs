@@ -100,7 +100,7 @@ pub(super) fn bind_target(step: &mut DisasterStep<'_>, mut state: Target, sim_wo
         };
         let pause = step.owner.update_in(sim_world, |world| {
             if let Some(unit) = reset.take() {
-                crate::units::waypoints::drop_path(world, unit.raw_u64());
+                crate::units::waypoints::drop_path(world, unit);
                 return Pause::Idle(unit);
             }
             if publish_timer {

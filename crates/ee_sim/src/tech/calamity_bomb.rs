@@ -56,9 +56,9 @@ impl Disable {
                 if let Some(change) = UnitStep::retained(world, key).disable(LOGIC_BOMB) {
                     return Some(Callback::Disabled(head, change));
                 }
-                (head, wonders::Pending::disabled(world, head.unit.raw_u64()))
+                (head, wonders::Pending::disabled(world, head.unit))
             }
-            Disable::Remove(head) => (head, wonders::Pending::disabled(world, head.unit.raw_u64())),
+            Disable::Remove(head) => (head, wonders::Pending::disabled(world, head.unit)),
             Disable::Resume(head, pending) => (head, Some(pending)),
             Disable::Open(head) => {
                 // The gate action can relink both moving sections.
@@ -139,7 +139,7 @@ impl Restore {
                 let unit = part.unit.mComplexUnit.and_then(|id| world.units().key_of(id));
                 return Some(RestorePause::Action(class, unit));
             }
-            Restore::Wonder => wonders::Pending::restored(world, target.raw_u64())?,
+            Restore::Wonder => wonders::Pending::restored(world, target)?,
             Restore::Resume(pending) => pending,
         };
         pending.advance(world).map(RestorePause::Wonder)

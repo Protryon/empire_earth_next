@@ -8,8 +8,7 @@ fn simulation_and_hotkeys_publish_the_first_unit_portrait_without_a_live_button(
     f.answer("current_player", &[1, 1, 1])
         .answer("saved_group_first_unit", &[7, 0])
         .answer("selected_first_unit", &[12])
-        .answer("unit_stats_button", &[9, 10])
-        .answer("mg_object_id", &[101, 202]);
+        .answer("unit_stats_icon", &[101, 202]);
     let mut model = crate::iced_ui::hud_model::HudModel::default();
     for (selection, expected) in [(false, Some(101)), (true, Some(202)), (false, None)] {
         assert!(refresh(
@@ -76,7 +75,7 @@ fn hud_group_uses_its_slot_and_captured_shift_without_mouse_dispatch() {
     assert!(!occupied);
     assert_eq!(
         f.calls(),
-        "current_player()\nselected_first_unit()\nunit_stats_button(UnitHandle(22))\nmf_play_sound(519)\nsend_saved_group_create(9)\n\
+        "current_player()\nselected_first_unit()\nunit_stats_icon(UnitHandle(22))\nmf_play_sound(519)\nsend_saved_group_create(9)\n\
          current_player()\nmf_play_sound(519)\nsend_saved_group_add_selection(9)\n\
          current_player()\nmf_play_sound(519)\nsend_saved_group_select(9, false)\n\
          send_saved_group_clear(9)\nmf_play_sound(520)\nmf_play_sound(520)"

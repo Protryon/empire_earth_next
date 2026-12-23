@@ -660,10 +660,10 @@ pub mod game {
             let complex = rec::with_unit_in(
                 self.0,
                 rec::UnitKey::ComplexOf(UnitHandle::opt_u64(piece)),
-                crate::world::Unit::as_handle,
+                crate::world::Unit::key,
                 sim_world,
             )
-            .unwrap_or_default();
+            .flatten();
             u12a_small::game::cu_set_location(self.0, complex, point[0], point[1], point[2], true, sim_world);
         }
         fn set_health(&mut self, piece: Option<UnitHandle>, health: f32, sim_world: &mut crate::World) {
@@ -718,7 +718,7 @@ pub mod game {
                 },
                 sim_world,
             );
-            u12a_small::game::set_transformation_of(self.0, UnitHandle::opt_u64(piece), &t.m, true, sim_world);
+            u12a_small::game::set_transformation_of(self.0, piece, &t.m, true, sim_world);
             cu_body::set_animation(&mut Game::for_owner(self.0), piece, action.into(), -1, false, sim_world);
             self.face(piece, WallFacing::Turned(direction as u32), sim_world);
         }

@@ -900,7 +900,7 @@ pub mod game {
             (x as i32, y as i32)
         }
         fn pursuing(&mut self, t: Option<UnitHandle>, unit: Option<UnitHandle>, include_gather: bool) -> bool {
-            host_fwd::pursuing_in(self.0, UnitHandle::opt_u64(t), UnitHandle::opt_u64(unit), include_gather)
+            t.zip(unit).is_some_and(|(t, unit)| host_fwd::pursuing_in(self.0, t, unit, include_gather))
         }
         fn complex(&mut self, unit: Option<UnitHandle>) -> Option<UnitHandle> {
             rec::complex_of(self.0, unit)
