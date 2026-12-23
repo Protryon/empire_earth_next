@@ -29,15 +29,15 @@ impl PlacementHost for UnitSweepHost<'_> {
         (x, y): (i64, i64),
         sim_world: &mut ee_sim::World,
     ) -> u64 {
-        ee_sim::units::uck_dispatch::game::create_unit(
+        ee_sim::ids::UnitHandle::opt_u64(ee_sim::units::uck_dispatch::game::create_unit(
             self.0,
             Some(class),
-            0,
+            None,
             [x as i32, y as i32],
             player_id,
             false,
             sim_world,
-        ) as u64
+        ))
     }
     fn add_pending(&mut self, player: u64, sim_world: &mut ee_sim::World) {
         if let Some(player) = ee_sim::ids::PlayerHandle::from_u64(player) {
@@ -90,7 +90,7 @@ fn create(
         let world = &*sim_world;
         UnitView::from_world_handle(world, unit)
             .filter(UnitView::has_tile_node)
-            .map(|u| u.complex_unit_handle_in(world))
+            .map(|u| ee_sim::ids::UnitHandle::opt_u64(u.complex_key_in(world)))
     };
     if let Some(producer) = placed {
         h.finish(producer, sim_world);

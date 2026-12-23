@@ -391,7 +391,7 @@ impl UcHost for Mock {
         _sim_world: &mut crate::World,
     ) {
         let unit = unit.into().handle;
-        self.edits.push((unit, edit));
+        self.edits.push((UnitHandle::opt_u64(unit), edit));
     }
 }
 

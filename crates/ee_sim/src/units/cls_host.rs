@@ -96,7 +96,7 @@ impl tr::TransportMap for TransportView<'_> {
     fn surrounding_tiles(&mut self, unit: Option<UnitHandle>) -> Vec<Tile> {
         let class = crate::units::rec::unit_class_handle_in(self.world, unit);
         let mut tiles = Vec::new();
-        super::ucn_noted::surrounding_tiles_in(self.world, (class, UnitHandle::opt_u64(unit)), &mut tiles, 0, false);
+        super::ucn_noted::surrounding_tiles_in(self.world, (class, unit), &mut tiles, 0, false);
         tiles
     }
     fn line_blocked(&mut self, [x1, y1]: Tile, [x2, y2]: Tile, sim_world: &crate::World) -> bool {
@@ -129,7 +129,7 @@ impl tr::TransportMap for TransportView<'_> {
     }
     fn tile_visible_to(&mut self, tile: u64, player: Option<PlayerHandle>) -> bool {
         use crate::units::player::PlayerQuery;
-        crate::units::tile_sight::VisibleTile(tile).query_in(self.world, player)
+        crate::units::tile_sight::VisibleTile(crate::ids::TileHandle::from_u64(tile)).query_in(self.world, player)
     }
     fn tile_location(&mut self, x: i32, y: i32) -> Ge3DPoint {
         point(self.world.map().and_then(|m| m.tile_location(x, y)).unwrap_or_default())
@@ -406,7 +406,7 @@ impl FlightHost for ClsGame<'_> {
         crate::units::uca_air::fly_to_goal(
             &mut crate::units::uc_body::game::Game::for_owner(self.owner),
             class,
-            UnitHandle::opt_u64(unit),
+            unit,
             [point.x, point.y, point.z],
             sim_world,
         );
@@ -491,11 +491,9 @@ impl ConditionAction {
                 ConditionEffect::Attack(request.goal, plan.map(|plan| Box::new(plan.prepare(step))))
             }
             Self::Launch(clearance) => ConditionEffect::Launch(step.departure(clearance)),
-            Self::Select(class) => ConditionEffect::Select(super::ucn_noted::Selection::prepare(
-                step.world,
-                class,
-                UnitHandle::opt_u64(unit),
-            )),
+            Self::Select(class) => {
+                ConditionEffect::Select(super::ucn_noted::Selection::prepare(step.world, class, unit))
+            }
         }
     }
     pub(super) fn run(self, h: &mut ClsGame<'_>, unit: Option<UnitHandle>, sim_world: &mut crate::World) -> bool {
@@ -508,7 +506,7 @@ impl ConditionAction {
                 unit.is_some_and(|unit| uai_cond::attack_nearby(h, unit, goal, result, sim_world))
             }
             ConditionEffect::Launch(next) => next.finish(h.owner, unit, sim_world),
-            ConditionEffect::Select(next) => next.finish(h.owner, UnitHandle::opt_u64(unit), sim_world),
+            ConditionEffect::Select(next) => next.finish(h.owner, unit, sim_world),
         }
     }
 }
@@ -584,13 +582,7 @@ impl CondHost for ClsGame<'_> {
         target: Option<UnitHandle>,
         sim_world: &mut crate::World,
     ) -> bool {
-        crate::units::ucp_people::game::conversion(
-            self.owner,
-            UnitHandle::opt_u64(unit),
-            UnitHandle::opt_u64(target),
-            sim_world,
-        )
-        .0
+        crate::units::ucp_people::game::conversion(self.owner, unit, target, sim_world).0
     }
     fn sunk_top_z(&mut self, unit: Option<UnitHandle>, sim_world: &crate::World) -> f32 {
         UnitQueries { unit, class: None }

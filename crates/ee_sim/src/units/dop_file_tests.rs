@@ -17,7 +17,7 @@ fn contact_rebuild_skips_replaced_units_and_retains_each_complex_peer_once() {
         }
         let (_, handle) = world.units_mut().insert_unit(record, true);
         let bucket = &mut player.buckets[index as usize];
-        bucket.first = handle.raw();
+        bucket.first = Some(handle);
         bucket.count = 1;
         handle
     });

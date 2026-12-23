@@ -152,9 +152,8 @@ pub(crate) fn initialize_mixers() -> Result<(), MixerError> {
     mixers::initialize_mixers(&mut Walk)
 }
 
-/// `SEInitialize`: [`delete_all`] registered with the engine's shutdown list (ee_util), then the mixers.
+/// `SEInitialize`: the mixers. The game's shutdown calls [`delete_all`].
 pub fn initialize() -> Result<(), MixerError> {
-    sys::ee_util_register_shutdown(|_forced| delete_all());
     initialize_mixers()
 }
 

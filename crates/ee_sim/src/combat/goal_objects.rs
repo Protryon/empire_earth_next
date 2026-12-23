@@ -292,8 +292,8 @@ pub(crate) fn load_point(file: &mut impl GoalFile, point: &mut [u32; 3]) -> i32 
 
 /// Resolve both links in one snapshot. A stale arena id is not a live part.
 pub(super) fn linked_parts(w: &crate::World, u: &crate::world::Unit) -> u8 {
-    u8::from(w.units().handle_of_opt(u.complex.mNextPart) != 0)
-        | (u8::from(w.units().handle_of_opt(u.complex.mPreviousPart) != 0) << 1)
+    u8::from(w.units().key_of_opt(u.complex.mNextPart).is_some())
+        | (u8::from(w.units().key_of_opt(u.complex.mPreviousPart).is_some()) << 1)
 }
 
 impl GoalHost for TableHost<'_> {

@@ -570,13 +570,7 @@ impl<H: MsgHost + ?Sized> Body<'_, '_, H> {
     ) -> OrderResult {
         #[cfg(not(test))]
         {
-            crate::units::ffi::unit_order(
-                self.owner,
-                PlayerHandle::opt_u64(player),
-                group.map_or(0, GroupId::to_raw),
-                order,
-                sim_world,
-            )
+            crate::units::ffi::unit_order(self.owner, player, group.map_or(0, GroupId::to_raw), order, sim_world)
         }
         #[cfg(test)]
         {
@@ -2809,7 +2803,7 @@ mod tests {
         unit.unit.mUnitClass = Some(class_id);
         let (key, handle) = world.units_mut().insert(unit, false);
         let mut staged = Box::new(Player::new());
-        staged.buckets[7].first = handle as usize;
+        staged.buckets[7].first = crate::ids::UnitHandle::from_u64(handle);
         staged.buckets[7].count = 1;
         let source = world.register_unplaced_player(staged);
         let mut header = crate::world::view_tests::FakeWorld::default();

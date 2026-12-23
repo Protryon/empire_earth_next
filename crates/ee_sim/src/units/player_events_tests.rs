@@ -649,7 +649,6 @@ fn shared_alert_sight_immediately_updates_only_the_published_terrain() {
 
 #[test]
 fn flare_keeps_ally_order_across_callbacks_and_reserves_live_lists() {
-    use crate::units::player_lists::PlayerList;
     let mut world = crate::World::new();
     let mut player = || {
         let mut p = Box::new(crate::world::Player::new());
@@ -658,12 +657,12 @@ fn flare_keeps_ally_order_across_callbacks_and_reserves_live_lists() {
         world.register_unplaced_player(p)
     };
     let (sender, first, second) = (player(), player(), player());
-    let allies = &mut world.player_by_handle_mut(sender).unwrap().lists.as_mut().unwrap()[PlayerList::Allies];
-    allies.extend([first.raw_u64(), 0, second.raw_u64(), first.raw_u64()]);
+    let allies = &mut world.player_by_handle_mut(sender).unwrap().lists.as_mut().unwrap().allies;
+    allies.extend([first, second, first]);
     let flare = Flare { sender, tile: (5, 3), allies: None, notify: None };
     let (Some((ListAccess::Queued, add)), Some(mut flare)) = flare.reserve(&mut world) else { panic!("sender event") };
     assert_eq!(add.player, sender);
-    world.player_by_handle_mut(sender).unwrap().lists.as_mut().unwrap()[PlayerList::Allies].clear();
+    world.player_by_handle_mut(sender).unwrap().lists.as_mut().unwrap().allies.clear();
     for expected in [first, second, first] {
         let (Some((ListAccess::Queued, add)), Some(next)) = flare.reserve(&mut world) else { panic!("ally event") };
         assert_eq!((add.player, add.tile, add.force), (expected, (5, 3), true));

@@ -271,7 +271,7 @@ mod tests {
     #[test]
     fn global_pass_follows_the_roster_across_simple_units_and_checks_built_state() {
         use crate::app::unit_sets;
-        use crate::units::{kinds::EE_OBJECT_COMPLEX_UNIT, player_objects::UnitPtrHandle};
+        use crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
 
         let mut world = crate::World::new();
         let mut row = vec![0u8; unit_sets::ee_unit_sets_record_size()];
@@ -302,7 +302,7 @@ mod tests {
         }
         let pid = crate::ids::PlayerId::new(1).unwrap();
         let mut p = Box::new(crate::world::Player::new());
-        p.objects.mFirstUnit = UnitPtrHandle::from_raw(head as usize);
+        p.objects.mFirstUnit = crate::ids::UnitHandle::from_u64(head);
         world.set_player(pid, p);
         let player = world.player_handle(pid);
         let collection =

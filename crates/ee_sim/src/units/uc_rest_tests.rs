@@ -228,7 +228,7 @@ fn a_new_helicopter_priest_takes_its_height() {
     crate::units::ucx_transports::Lift::Aircraft.create(
         &mut h,
         Some(UnitClassHandle::fixture(1)),
-        2,
+        UnitHandle::from_raw(2),
         pose,
         |host| {
             host.rest.height_at = Some(host.log.len());

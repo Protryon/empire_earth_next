@@ -5,7 +5,7 @@
 use super::host::OrderMember;
 use crate::ids::PlayerHandle;
 use crate::units::group::{unit_type, world_complex_unit, world_unit, EE_ACTION_PREPARE_TO_MOVE};
-use crate::units::host::{EeGoalSpec, Formation, GoalHandle, GroupRef, Host, PlayerRef, EE_UNIT_ID_NONE};
+use crate::units::host::{EeGoalSpec, Formation, GoalHandle, GroupRef, Host, EE_UNIT_ID_NONE};
 
 /// `kUnitTypeCapitol`, `kUnitTypeGranary`, `kUnitTypeGranaryImproved` (ee/EEUnitClassIDs.h)
 pub const EE_UNIT_TYPE_CAPITOL: i32 = ee_data::known::unit::B_CAPITOL;
@@ -37,7 +37,7 @@ pub(super) struct BuildingTechnology(pub i32);
 impl super::player::PlayerQuery for BuildingTechnology {
     type Output = Option<(i32, i32)>;
 
-    fn read(self, world: &crate::World, player: Option<crate::ids::PlayerHandle>) -> Self::Output {
+    fn read(self, world: &crate::World, player: Option<PlayerHandle>) -> Self::Output {
         let player = world.player_by_handle(player)?;
         let tech = world.tech();
         let node = tech.tree_get(player.objects.mTechnologies?, self.0)?;
@@ -53,7 +53,7 @@ pub(super) struct SplitTarget {
 }
 impl super::player::PlayerQuery for SplitTarget {
     type Output = (u64, Option<crate::ids::UnitHandle>);
-    fn read(self, world: &crate::World, player: Option<crate::ids::PlayerHandle>) -> Self::Output {
+    fn read(self, world: &crate::World, player: Option<PlayerHandle>) -> Self::Output {
         let node =
             super::player::PlayerQuery::read(crate::tech::nodes::PlayerTechnology(self.technology), world, player);
         (
@@ -78,7 +78,7 @@ pub struct CastRequest<T = u32> {
     pub(super) unit: T,
     pub(super) target: u32,
     pub(super) tile: [i32; 2],
-    class: u64,
+    class: Option<crate::ids::CalamityClassHandle>,
     technology: i32,
     scope: CastScope,
 }
@@ -112,26 +112,24 @@ impl CastRequest {
 }
 
 impl CastChecks for &crate::World {
-    type Player = u64;
+    type Player = Option<PlayerHandle>;
     fn target_matches(&mut self, request: CastRequest) -> bool {
         use super::ffi::UnitLookup;
         let units = [request.unit, request.target]
             .map(|id| crate::ids::UnitHandle::from_raw(self.unit_ids.resolve(id, UnitLookup::Live)));
-        let class = crate::ids::CalamityClassHandle::from_u64(request.class);
-        crate::tech::calamity_cast_world::Cast::prepare(self, class, units)
+        crate::tech::calamity_cast_world::Cast::prepare(self, request.class, units)
             .is_some_and(|cast| cast.check(&[0.; 3], request.tile.map(|v| v as u32), true) == 0)
     }
 
-    fn eligible(&mut self, player: u64, caster: Caster, _sim_world: &crate::World) -> bool {
-        super::player::PlayerQuery::read(caster, self, PlayerHandle::from_u64(player))
-            .is_some_and(|status| status.allowed())
+    fn eligible(&mut self, player: Option<PlayerHandle>, caster: Caster, _sim_world: &crate::World) -> bool {
+        super::player::PlayerQuery::read(caster, self, player).is_some_and(|status| status.allowed())
     }
 }
 
 impl super::player::PlayerQuery for CastRequest {
     type Output = bool;
-    fn read(self, world: &crate::World, player: Option<crate::ids::PlayerHandle>) -> bool {
-        self.allowed(&mut &*world, PlayerHandle::opt_u64(player), world)
+    fn read(self, world: &crate::World, player: Option<PlayerHandle>) -> bool {
+        self.allowed(&mut &*world, player, world)
     }
 }
 
@@ -140,9 +138,9 @@ impl super::player::PlayerQuery for CastRequest {
 #[derive(Clone, Copy, Debug)]
 pub enum CastCheck {
     RejectedTarget,
-    Single(u64),
+    Single(Option<crate::ids::CalamityClassHandle>),
     All,
-    Split(u64),
+    Split(Option<crate::ids::CalamityClassHandle>),
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -169,7 +167,7 @@ pub(super) struct Caster {
 impl super::player::PlayerQuery for Caster {
     type Output = Option<Eligibility>;
 
-    fn read(self, world: &crate::World, player: Option<crate::ids::PlayerHandle>) -> Self::Output {
+    fn read(self, world: &crate::World, player: Option<PlayerHandle>) -> Self::Output {
         let saved = if self.unit == EE_UNIT_ID_NONE {
             None
         } else {
@@ -204,8 +202,7 @@ impl super::player::PlayerQuery for Caster {
                 .and_then(|node| tech.node_data(node))
                 .is_some_and(|data| data.contains_class(kind as i32))
         };
-        let price = |class: u64| {
-            let class = crate::ids::CalamityClassHandle::from_u64(class);
+        let price = |class: Option<crate::ids::CalamityClassHandle>| {
             let power = saved.map_or(0, |u| u.complex.mPower);
             let cost = world
                 .calamity_classes
@@ -287,7 +284,7 @@ impl BuildJob<'_> {
 #[allow(clippy::too_many_arguments)]
 pub fn build_unit(
     host: &mut impl crate::units::host::ConstructionHost,
-    player: PlayerRef,
+    player: Option<PlayerHandle>,
     selection: GroupRef,
     technology: i32,
     x: i64,
@@ -350,7 +347,7 @@ pub fn build_unit(
 /// To Move). One unit, drawn, acknowledges. The group then goes to the player's pending groups and finishes.
 pub fn smart_farmers(
     host: &mut impl Host,
-    player: PlayerRef,
+    player: Option<PlayerHandle>,
     selection: GroupRef,
     target_id: u32,
     sim_world: &mut crate::World,
@@ -440,7 +437,7 @@ fn cast_goal(
 #[allow(clippy::too_many_arguments)]
 pub fn cast_calamity(
     host: &mut impl Host,
-    player: PlayerRef,
+    player: Option<PlayerHandle>,
     selection: GroupRef,
     caster_id: u32,
     target_id: i32,
@@ -461,7 +458,7 @@ pub fn cast_calamity(
         EE_UNIT_ID_NONE
     };
     let mut ids = Vec::new();
-    let request = |unit, scope| CastRequest { unit, target, tile: [x, y], class: class.raw(), technology, scope };
+    let request = |unit, scope| CastRequest { unit, target, tile: [x, y], class, technology, scope };
     if class_enum == EE_CALAMITY_CLASS_GROUP_CAST {
         if !matches!(
             host.cast_member(player, request(OrderMember::Unit(caster), CastScope::Group), sim_world),
@@ -581,14 +578,17 @@ fn technology_orders_distinguish_the_saved_caster_and_live_split_target() {
         ..Default::default()
     })]);
     let read = |check| Caster { unit: 22, technology: 0, check }.read(&world, Some(owner));
-    assert_eq!(read(CastCheck::Single(5)), Some(Eligibility { kind: 3, contains: true, power: Some((11, 12)) }));
+    assert_eq!(
+        read(CastCheck::Single(Some(crate::ids::CalamityClassHandle::fixture(5)))),
+        Some(Eligibility { kind: 3, contains: true, power: Some((11, 12)) })
+    );
     assert!(read(CastCheck::All).unwrap().allowed());
-    assert!(read(CastCheck::Split(5)).is_none());
+    assert!(read(CastCheck::Split(Some(crate::ids::CalamityClassHandle::fixture(5)))).is_none());
     let request = CastRequest {
         unit: 42,
         target: EE_UNIT_ID_NONE,
         tile: [-1, 2],
-        class: u64::MAX,
+        class: crate::ids::CalamityClassHandle::from_u64(u64::MAX),
         technology: 0,
         scope: CastScope::Group,
     };
@@ -606,8 +606,8 @@ mod tests {
     use crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     use crate::units::store::EeUnitRecord;
 
-    fn r<T: From<usize>>(raw: usize) -> T {
-        raw.into()
+    fn r<T: crate::units::host::Numbered>(tag: usize) -> T {
+        T::numbered(tag)
     }
 
     fn complex(id: u32) -> EeUnitRecord {
@@ -888,7 +888,7 @@ mod tests {
             unit: OrderMember::Unit(1),
             target: EE_UNIT_ID_NONE,
             tile: [-1, 2],
-            class: 51,
+            class: crate::ids::CalamityClassHandle::from_u64(51),
             technology: 900,
             scope: CastScope::Group,
         };

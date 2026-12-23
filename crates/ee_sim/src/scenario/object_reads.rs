@@ -31,7 +31,7 @@ pub(super) fn selected_by(
         .get_raw(p.objects.mActiveGroup.map_or(0, crate::ids::GroupId::to_raw))
         .zip(complex)
         .is_some_and(|(group, complex)| group.units.contains(&complex))
-        || p.objects.mViewedUnit.raw() as u64 == UnitHandle::opt_u64(unit)
+        || p.objects.mViewedUnit == unit
 }
 
 pub(super) fn dry_tile(terrain: Option<i32>) -> bool {

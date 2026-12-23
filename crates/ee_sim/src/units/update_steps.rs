@@ -101,7 +101,7 @@ impl<'w> LiveTick<'w> {
 }
 impl LiveUpdate<'_> {
     fn by_handle(&self) -> UnitQueries {
-        UnitQueries { unit: UnitHandle::from_u64(self.queries.unit.handle), class: self.queries.class }
+        UnitQueries { unit: self.queries.unit.handle, class: self.queries.class }
     }
 
     fn note(&self, op: i32, a: i64, b: i64, world: &crate::World) {
@@ -233,7 +233,7 @@ impl TickData for LiveTick<'_> {
         let world = &*self.world;
         let unit = self.queries.resolve(world).unit();
         let Some(unit) = unit else { return MiningTick::default() };
-        let mine = unit.complex.mMine.map(|id| world.units().handle_of(id).unwrap_or(0));
+        let mine = unit.complex.mMine.map(|id| world.units().key_of(id));
         if unit.rts.mObjectKind.mValue != crate::units::kinds::EE_OBJECT_COMPLEX_UNIT
             || unit.unit.mUnitClass.and_then(|id| world.class(id)).is_none()
         {
@@ -256,7 +256,7 @@ impl TickData for LiveTick<'_> {
     }
     fn record_farm_food(&mut self) {
         self.timer_note(56);
-        let player = crate::units::player_units::Roster::OwnerOf(UnitHandle::from_u64(self.queries.unit.handle));
+        let player = crate::units::player_units::Roster::OwnerOf(self.queries.unit.handle);
         crate::units::player_stats::series(player, 7).raise_in(self.world, 1);
     }
     fn mine_resource_type(&self) -> i32 {
@@ -267,7 +267,7 @@ impl TickData for LiveTick<'_> {
     fn gate_opening(&self) -> Option<f32> {
         let gate = &self.unit()?.complex;
         let units = self.world.units();
-        (units.handle_of_opt(gate.mPreviousPart) == 0 && units.handle_of_opt(gate.mNextPart) != 0)
+        (units.key_of_opt(gate.mPreviousPart).is_none() && units.key_of_opt(gate.mNextPart).is_some())
             .then_some(gate.mOpenFraction)
     }
     fn combat_timers(&mut self) {
@@ -339,8 +339,7 @@ impl TickData for LiveTick<'_> {
         if self.capture {
             self.world.unit_notes().update(52, i64::from(opacity.to_bits()), 0);
         }
-        super::player_rest::CloakChange::Opacity(opacity)
-            .apply_in(self.world.units_mut(), crate::ids::UnitHandle::from_u64(self.queries.unit.handle));
+        super::player_rest::CloakChange::Opacity(opacity).apply_in(self.world.units_mut(), self.queries.unit.handle);
     }
 }
 
@@ -366,23 +365,19 @@ impl UpdateSteps for LiveUpdate<'_> {
         self.note(45, 0, 0, sim_world);
         crate::units::cu_world::release_conversion_effect(
             &mut crate::units::cu_body::game::Game::for_owner(self.owner),
-            crate::ids::UnitHandle::from_u64(self.queries.unit.handle),
+            self.queries.unit.handle,
             sim_world,
         );
     }
     fn start_production(&mut self, sim_world: &mut crate::World) {
         crate::units::cu_body::start_production(
             &mut crate::units::cu_body::game::Game::for_owner(self.owner),
-            crate::ids::UnitHandle::from_u64(self.queries.unit.handle),
+            self.queries.unit.handle,
             sim_world,
         );
     }
     fn goal_work(&mut self, heal: Self::Heal, sim_world: &mut crate::World) {
-        heal.invoke_in(
-            self.owner,
-            crate::units::rust_goal::GoalArgs::Unit(crate::ids::UnitHandle::from_u64(self.queries.unit.handle)),
-            sim_world,
-        );
+        heal.invoke_in(self.owner, crate::units::rust_goal::GoalArgs::Unit(self.queries.unit.handle), sim_world);
     }
     fn refresh_sound(&mut self, sim_world: &mut crate::World) {
         self.note(30, 0, 0, sim_world);
@@ -395,8 +390,7 @@ impl UpdateSteps for LiveUpdate<'_> {
     }
     fn turrets(&mut self, sim_world: &mut crate::World) {
         self.note(22, 0, 0, sim_world);
-        crate::units::uc_body::game::Game::for_owner(self.owner)
-            .update_turrets(UnitHandle::from_u64(self.queries.unit.handle), sim_world);
+        crate::units::uc_body::game::Game::for_owner(self.owner).update_turrets(self.queries.unit.handle, sim_world);
     }
 
     fn physics_step(&mut self, sim_world: &mut crate::World) {
@@ -433,7 +427,7 @@ impl UpdateSteps for LiveUpdate<'_> {
         crate::units::cls_status_host::ee_units_st_camouflage_in(
             self.owner,
             self.queries.class,
-            UnitHandle::from_u64(self.queries.unit.handle),
+            self.queries.unit.handle,
             sim_world,
         );
     }
@@ -452,7 +446,7 @@ impl UpdateSteps for LiveUpdate<'_> {
         fire_on_attack_frame(
             &mut crate::units::uc_body::game::Game::for_owner(self.owner),
             self.queries.class,
-            UnitHandle::from_u64(self.queries.unit.handle),
+            self.queries.unit.handle,
             steps,
             frame,
             sim_world,
@@ -463,7 +457,7 @@ impl UpdateSteps for LiveUpdate<'_> {
         regenerate(
             &mut crate::units::uc_body::game::Game::for_owner(self.owner),
             self.queries.class,
-            UnitHandle::from_u64(self.queries.unit.handle),
+            self.queries.unit.handle,
             sim_world,
         );
     }
@@ -472,7 +466,7 @@ impl UpdateSteps for LiveUpdate<'_> {
         crate::units::uc_body::update_animal(
             &mut crate::units::uc_body::game::Game::for_owner(self.owner),
             self.queries.class,
-            UnitHandle::from_u64(self.queries.unit.handle),
+            self.queries.unit.handle,
             sim_world,
         );
     }
@@ -481,7 +475,7 @@ impl UpdateSteps for LiveUpdate<'_> {
         crate::units::uc_body::update_building(
             &mut crate::units::uc_body::game::Game::for_owner(self.owner),
             self.queries.class,
-            UnitHandle::from_u64(self.queries.unit.handle),
+            self.queries.unit.handle,
             sim_world,
         );
     }
@@ -507,8 +501,8 @@ impl UpdateSteps for LiveUpdate<'_> {
             sim_world,
         );
     }
-    fn deplete_mine(&mut self, mine: u64, sim_world: &mut crate::World) {
+    fn deplete_mine(&mut self, mine: Option<crate::ids::UnitHandle>, sim_world: &mut crate::World) {
         self.note(60, 0, 0, sim_world);
-        crate::units::eu_body::game::deplete_resource_in(self.owner, mine, 1, sim_world);
+        crate::units::eu_body::game::deplete_resource_in(self.owner, UnitHandle::opt_u64(mine), 1, sim_world);
     }
 }
