@@ -1105,15 +1105,24 @@ impl PlayerOrder {
             Self::ChatTarget { sender } => {
                 world.player_by_handle_mut(sender)?.saved.mSendChatMessage[record.i32(1) as usize] = record.bool(2);
             }
-            Self::Tribute { message, from, to, amounts, ref order } => {
+            Self::Tribute { message, from, to, mut amounts, ref order } => {
+                // (no such player: nothing leaves the form)
+                to?;
                 for &r in order {
+                    let paid = from.map_or(0, |p| accepted::pay_from_held(world, p, i32::from(r), amounts[r as usize]));
+                    amounts[r as usize] = paid;
+                    if paid == 0 {
+                        continue;
+                    }
                     let transfer = crate::units::player_stats::Tribute {
                         resource: i32::from(r),
                         amount: amounts[r as usize] as i32,
                     };
                     transfer.transfer_in(world, from, to);
                 }
-                return Some(PlayerNotice::Tribute { message, from, to, amounts });
+                if amounts.iter().any(|&amount| amount > 0) {
+                    return Some(PlayerNotice::Tribute { message, from, to, amounts });
+                }
             }
         }
         None
@@ -2554,6 +2563,9 @@ mod tests {
             .on(Question::Sender, from as i64)
             .on(Question::ByIndex, to.raw_u64() as i64)
             .on(Question::Current, to.raw_u64() as i64);
+        h.simulation_owner().update(|world| {
+            world.player_by_handle_mut(from).unwrap().fields.mTributeHeld = [21, 35, 44, 52, 63];
+        });
         let mut r = record(
             t::PAY_TRIBUTE,
             &[
@@ -2658,7 +2670,15 @@ mod tests {
         let stores = |world: &crate::World| {
             [1, 2].map(|i| world.player(crate::ids::PlayerId::new(i).unwrap()).unwrap().saved.mResourceCaps[2])
         };
-        for (index, add, left) in [(1i32, 1, [300, 300]), (1, 0, [300, 300]), (2, 0, [300, 100]), (2, 1, [300, 300])] {
+        let orders = [
+            (1i32, 1, [300, 300]),
+            (1, 0, [300, 300]),
+            (2, 0, [300, 100]),
+            (2, 1, [300, 300]),
+            // nothing is held any more
+            (2, 1, [300, 300]),
+        ];
+        for (index, add, left) in orders {
             let fields: [(u32, &[u8]); 4] =
                 [(1, &200u32.to_le_bytes()), (2, &index.to_le_bytes()), (3, &2i32.to_le_bytes()), (4, &[add])];
             let mut r = record(t::ADD_REMOVE_RESOURCES, &fields);
@@ -2674,6 +2694,50 @@ mod tests {
                 assert_eq!(stores(&world), [300, 300], "resource {resource}, add {add}");
             }
         }
+    }
+
+    /// A form with a fee of 0.4: 100 food (140 with the fee) taken for a tribute, one of 60 paid, the rest given back.
+    #[test]
+    fn a_tribute_pays_and_gives_back_only_what_its_form_holds() {
+        let mut world = crate::World::new();
+        let [from, to] = [(1, 3), (2, 4)].map(|(index, slot)| {
+            let mut player = Box::new(crate::world::Player::new());
+            player.rts.mSlot = slot;
+            player.fields.mTributeFee = 0.4;
+            player.saved.mResourceCaps[2] = 300;
+            let handle = world.name_player(&mut player);
+            assert!(world.set_player(crate::ids::PlayerId::new(index).unwrap(), player).is_none());
+            handle
+        });
+        let food = |world: &crate::World| [from, to].map(|p| world.player_by_handle(p).unwrap().saved.mResourceCaps[2]);
+        fn stock(world: &mut crate::World, resource: i32, amount: u32, add: u8) {
+            let fields: [(u32, &[u8]); 4] =
+                [(1, &amount.to_le_bytes()), (2, &1i32.to_le_bytes()), (3, &resource.to_le_bytes()), (4, &[add])];
+            let mut r = record(t::ADD_REMOVE_RESOURCES, &fields);
+            AcceptedCommand::decode(3, t::ADD_REMOVE_RESOURCES, &mut r).unwrap().apply_in(world);
+        }
+        let pay = |world: &mut crate::World, amount: u32| {
+            let amounts = [0, 0, amount, 0, 0, 0, 0];
+            let order = PlayerOrder::Tribute { message: 0, from: Some(from), to: Some(to), amounts, order: vec![2] };
+            let mut r = record(t::PAY_TRIBUTE, &[]);
+            order.apply_in(world, &Record::new(t::PAY_TRIBUTE, &mut r)).is_some()
+        };
+        // nothing is held yet: neither paid nor given back; more than there is: not taken
+        assert!(!pay(&mut world, 100));
+        stock(&mut world, 2, 100, 1);
+        stock(&mut world, 2, 301, 0);
+        stock(&mut world, 2, 301, 1);
+        assert_eq!(food(&world), [300, 300]);
+        stock(&mut world, 2, 140, 0);
+        assert!(pay(&mut world, 60));
+        assert_eq!(food(&world), [160, 360]);
+        stock(&mut world, 2, 140, 1);
+        assert_eq!(food(&world), [216, 360]);
+        assert!(!pay(&mut world, 1));
+        // more than the form holds: what it holds is paid
+        stock(&mut world, 2, 50, 0);
+        assert!(pay(&mut world, u32::MAX));
+        assert_eq!(food(&world), [166, 410]);
     }
 
     #[test]
