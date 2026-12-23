@@ -710,6 +710,11 @@ fn channel_or_none(s: Sample) -> u32 {
     w(|w| w.samples.get(&s.0).and_then(|s| s.state.channel)).unwrap_or(u32::MAX)
 }
 
+/// Whether the node's sound is on the first channel, 0, where the original did not call it playing.
+fn on_first_channel(n: Node) -> bool {
+    n.fields().and_then(|f| f.sample).is_some_and(|s| channel_or_none(s) == 0)
+}
+
 /// The ids as the C++ printed them (none: -1).
 fn sample_text(id: Option<SampleId>) -> i32 {
     id.map_or(-1, |id| id.raw() as i32)
@@ -917,7 +922,8 @@ impl Replay {
                 let vol = by_id(m, id, 1.0, SoundManagerId::volume).unwrap_or(0.0);
                 let pitch = by_id(m, id, 1.0, SoundManagerId::pitch).unwrap_or(0.0);
                 let pan = by_id(m, id, 0.0, SoundManagerId::pan).unwrap_or(0.0);
-                let playing = by_id(m, id, false, SoundManagerId::is_playing).unwrap_or(false);
+                let playing = by_id(m, id, false, SoundManagerId::is_playing).unwrap_or(false)
+                    && !m.zip(id).and_then(|(m, id)| m.find_untraced(id)).is_some_and(on_first_channel);
                 // (this one took no lock for the none id)
                 let looping = m.zip(id).and_then(|(m, id)| m.is_looping(id)).unwrap_or(false);
                 format!(
@@ -935,7 +941,7 @@ impl Replay {
                 let sid = mn.and_then(|(m, n)| m.node_sample_id(n));
                 let pitch = mn.and_then(|(m, n)| m.node_pitch(n)).unwrap_or(0.0);
                 let pan = mn.and_then(|(m, n)| m.node_pan(n)).unwrap_or(0.0);
-                let playing = mn.and_then(|(m, n)| m.node_is_playing(n)).unwrap_or(false);
+                let playing = mn.is_some_and(|(m, n)| m.node_is_playing(n).unwrap_or(false) && !on_first_channel(n));
                 let looping = mn.and_then(|(m, n)| m.node_is_looping(n)).unwrap_or(false);
                 let id = mn.and_then(|(m, n)| m.node_instance_id(n));
                 format!(

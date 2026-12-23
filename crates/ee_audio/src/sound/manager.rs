@@ -229,8 +229,8 @@ pub trait Host {
     fn sample_set_volume(&mut self, s: Sample, v: f32) -> Result<(), MixerCode>;
     fn sample_set_pan(&mut self, s: Sample, v: f32) -> Result<(), MixerCode>;
     fn sample_set_pitch(&mut self, s: Sample, v: f32) -> Result<(), MixerCode>;
-    /// Whether the sample is on a mixer channel (0 does not count, as in C++).
-    fn sample_is_on_a_channel(&self, s: Sample) -> bool;
+    /// The mixer channel the sample is on.
+    fn sample_channel(&self, s: Sample) -> Option<u32>;
     /// `SESample::SetMixerChannel(-1)`: the sample's own mark, without a change to the channel.
     fn sample_forget_channel(&mut self, s: Sample);
     fn sample_length(&self, s: Sample) -> u32;
@@ -1257,9 +1257,10 @@ impl SoundManager {
         self.find_instance(h, instance_id).is_some_and(|n| Self::node_is_looping(h, n))
     }
 
-    /// `GetIsPlaying(node)`: its sample is on a mixer channel ([`Host::sample_is_on_a_channel`]).
+    /// `GetIsPlaying(node)`: its sample is on a mixer channel. (The original did not count the first channel, 0: an
+    /// alarm playing there did not keep the next one from playing over it.)
     pub fn node_is_playing(h: &impl Host, n: Node) -> bool {
-        h.node(n).sample.is_some_and(|s| h.sample_is_on_a_channel(s))
+        h.node(n).sample.is_some_and(|s| h.sample_channel(s).is_some())
     }
 
     pub fn is_playing(&self, h: &impl Host, instance_id: InstanceId) -> bool {
@@ -1429,6 +1430,19 @@ mod tests {
         assert_eq!(m.load(&mut h, b"a.wav", CategoryId(0), 1), Some(SampleId(0)));
         assert_eq!(m.sounds[0].load_count, 2);
         assert_eq!(h.live_nodes(), 4);
+    }
+
+    #[test]
+    fn a_sound_on_the_first_channel_is_playing() {
+        let mut h = Fake::default();
+        let mut m = SoundManager::new(1, 4);
+        let s = loaded(&mut h, &mut m, "a.wav", 0, 1, 100);
+        let n = m.play(&mut h, s, 0.5, 0.0, 1.0, false).unwrap();
+        assert_eq!(h.node(n).place, Place::On(0));
+        assert!(SoundManager::node_is_playing(&h, n));
+        let id = h.node(n).instance_id.unwrap();
+        m.stop(&mut h, id, false);
+        assert!(!SoundManager::node_is_playing(&h, n));
     }
 
     #[test]

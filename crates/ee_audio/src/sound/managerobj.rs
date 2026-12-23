@@ -195,8 +195,8 @@ impl Host for Objects<'_> {
     fn sample_set_pitch(&mut self, s: Sample, v: f32) -> Result<(), MixerCode> {
         self.mixer.set_sample_pitch(s, v)
     }
-    fn sample_is_on_a_channel(&self, s: Sample) -> bool {
-        self.sample(s, false, |s| s.channel.is_some_and(|c| c != 0))
+    fn sample_channel(&self, s: Sample) -> Option<u32> {
+        self.sample(s, None, |s| s.channel)
     }
     fn sample_forget_channel(&mut self, s: Sample) {
         self.mixer.forget_sample_channel(s)
@@ -429,6 +429,14 @@ impl SoundManagerId {
     /// The decisions under the manager's lock (`None`: no such manager).
     fn locked<R>(self, f: impl FnOnce(&mut SoundManager, &mut Objects) -> R) -> Option<R> {
         self.get().map(|me| me.locked(f))
+    }
+
+    /// The instance's node, for a replay's own look: without a trace of the lock.
+    #[cfg(test)]
+    pub(super) fn find_untraced(self, id: InstanceId) -> Option<Node> {
+        let me = self.get()?;
+        let state = me.state.untraced();
+        state.find_instance(&Objects { mixer: &*me.mixer, path: &me.path }, id)
     }
 
     /// The manager's mixer (`None`: no such manager).
