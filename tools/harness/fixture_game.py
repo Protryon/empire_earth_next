@@ -2401,7 +2401,7 @@ def scenes(g, a, summary):
         )
 
     def halt_at(pt):
-        command(f'halt {form} 0 {pt}', ('halted',))
+        command(f'halt {form} {int(session.get("paced", False))} {pt}', ('halted',))
         st = g.wait(lambda s: s['telemetry'].get('ticks', 0) >= pt, f'PT {pt}', 600)
         time.sleep(1.0)
         ticks = g.state()['telemetry'].get('ticks')

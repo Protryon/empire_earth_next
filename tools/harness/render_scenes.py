@@ -2,7 +2,8 @@
 fixture_game.py --exercise scenes --scenes NAME and compared by tools/render_compare.py.
 
 A set is a list of sessions; a session is one random-map game (its lobby: map type, start epoch, computers, Reveal
-Map) and its steps, run in order:
+Map; paced=True: every tick up to a halt is drawn once, for what moves on in each drawn frame) and its steps, run in
+order:
   dict(halt=PT)                         the simulation runs to physics tick PT and stops there (fixture `halt`)
   dict(shot=NAME, at=(DX, DY), zoom=P)  the camera's focus DX, DY tiles from the session's home (the focus when
                                         the game started; abs=(X, Y) for a point of the map instead), the zoom P
@@ -190,7 +191,7 @@ SETS = {
     # every kind of graphic effect the fixture can make, each at least once (docs/progress/rust-dx1.md has the list, and
     # the kinds that are missing): rows of dbgfxeffects.csv
     'effects': [
-        dict(name='effects', lobby={}, lobby_check={215: 1}, ai_players=1, steps=(
+        dict(name='effects', paced=True, lobby={}, lobby_check={215: 1}, ai_players=1, steps=(
             # indicator, sparks, lightning, smoke, shockwave, 3D explosion, water splash, ripple
             effect_steps('fx-placed', 60, [
                 (94, PLACED, -4, -4), (15, PLACED, -1, -4), (21, PLACED, 2, -4), (36, PLACED, 5, -4),
@@ -226,13 +227,13 @@ SETS = {
             + effect_steps('fx-flash', 4200, [(285, ON_UNIT, 0, 0)], zoom=MID)
         )),
         # the kinds made for one sort of building: venting, shield battery, cloaked capitol
-        dict(name='effects-buildings', lobby={}, lobby_check={215: 1}, ai_players=1, steps=(
+        dict(name='effects-buildings', paced=True, lobby={}, lobby_check={215: 1}, ai_players=1, steps=(
             effect_steps('fx-buildings', 60, [
                 (278, ON_UNIT, 0, 0), (153, ON_UNIT, 0, 0), (254, ON_UNIT, 0, 0)], zoom=MID)
         )),
         # the kinds that need a weapon (muzzle flash and smoke, the calamities' shots), a farm's ground and crops, a
         # space gate's energy wall between its posts and the next wall pieces, and the volcano's effect alone
-        dict(name='effects-armed', lobby={}, lobby_check={215: 1}, ai_players=1, steps=[
+        dict(name='effects-armed', paced=True, lobby={}, lobby_check={215: 1}, ai_players=1, steps=[
             dict(halt=60),
             dict(units=[(29, -6, -3), (154, 6, -3), (42, -5, 5), (766, 2, 7), (767, 5, 7), (766, 8, 7)]),
             dict(halt=80),

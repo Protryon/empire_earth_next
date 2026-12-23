@@ -556,6 +556,15 @@ pub fn render<C: GraphicsCpp>(
     // Read the pointer and enter the world before taking the graphics system.
     #[cfg(not(test))]
     let pointer = draw_mouse.then(super::frame::pointer).flatten();
+    #[cfg(not(test))]
+    let paced_tick = worker.session.as_ref().filter(|_| crate::fixture::scene::paced()).map(|(owner, _)| {
+        owner.inspect(std::panic::Location::caller(), |world| u64::from(world.saved_physics().mNumTicksDone))
+    });
+    #[cfg(not(test))]
+    if paced_tick.is_some_and(crate::fixture::scene::frame_waits) {
+        REDRAW.request();
+        return false;
+    }
     #[cfg(all(feature = "test_profile", not(test)))]
     let before_world = std::time::Instant::now();
     #[cfg(not(test))]
@@ -634,6 +643,10 @@ pub fn render<C: GraphicsCpp>(
         }
         #[cfg(not(test))]
         super::frame::end(system);
+        #[cfg(not(test))]
+        if let Some(tick) = paced_tick.filter(|_| drawn) {
+            crate::fixture::scene::frame_drawn(tick);
+        }
     });
     true
 }

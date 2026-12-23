@@ -449,3 +449,6 @@ effects made by the fixture's commands `effect` and `unit` (`crates/ee_game/src/
 - One row, sometimes two, stands for its kind. The other rows differ in media, numbers and flags; where a flag chooses
   another branch of the code, that branch may be missing from the pictures.
 - The hurricane covers much of the pictures after `fx-storms`; what stands under it is compared less well.
+- `paced=True` (the halt command's second number): on the way to a halt every tick is drawn exactly once. Particles, the
+  nuclear cloud's texture and what is carried by a unit move on in each drawn frame, so without it a run's pictures
+  depend on how many frames the machine drew.

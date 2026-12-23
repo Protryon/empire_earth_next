@@ -656,7 +656,7 @@ fn execute(
         hold_release();
         result = super::orders::pick_select(b, worker, sim_world);
     } else if op == "halt" && five && on_form {
-        super::scene::halt(c);
+        super::scene::halt(c, b != 0);
         result = "halted";
     } else if op == "freeze" && five && on_form && c <= u64::from(u32::MAX) {
         super::scene::freeze((b != 0).then_some(c as u32));
