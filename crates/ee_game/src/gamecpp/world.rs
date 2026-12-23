@@ -26,7 +26,7 @@ use ee_base::math::{
     transform::RotationOrder,
     types::{GeTransformation, GeVector},
 };
-use ee_sim::ids::PlayerHandle;
+use ee_sim::ids::{CalamityHelperHandle, PlayerHandle};
 use ee_sim::tech::calamity_helper::CalamityHelper;
 use ee_sim::units::player_body as pb;
 
@@ -184,8 +184,8 @@ pub fn init(sim_world: &mut ee_sim::World) {
     sim_world.world_record.mWindYaw = 0.0;
     sim_world.world_record.mEffectManager = 0;
     sim_world.world_record.mUB80 = 0;
-    sim_world.world_record.mEnvironmentManager = 0;
-    sim_world.world_record.mCalamityHelper = 0;
+    sim_world.world_record.mEnvironmentManager = None;
+    sim_world.world_record.mCalamityHelper = None;
     set_time_of_day(0.35, sim_world);
     for i in 0..10 {
         sim_world.world_record.mUB30[i] = 1;
@@ -257,7 +257,7 @@ fn world_clear(owner: &crate::sim_world::WorldCell, w: P, sim_world: &mut ee_sim
     };
     if !sim_world.shared.shutting_down() && map(sim_world) != 0 {
         super::world_stats::record_statistics(w, sim_world);
-        crate::gamecpp::sim_calls::picker_reset(owner);
+        super::picker::reset(owner);
     }
     if crate::ui_runtime::ui_objects::ready_manager().is_some() && super::editor_form().is_some() {
         super::ui_editor_clear_selection(sim_world);
@@ -275,11 +275,9 @@ fn world_clear(owner: &crate::sim_world::WorldCell, w: P, sim_world: &mut ee_sim
         let _guard = owner.ghost_section.lock();
         clear_ghosts(owner, sim_world);
     }
-    let env = sim_world.world_record.mEnvironmentManager as P;
-    if env != 0 {
-        super::weather::set_weather(owner, env, false, sim_world);
+    if let Some(manager) = sim_world.world_record.mEnvironmentManager {
+        super::weather::set_weather(owner, manager, false, sim_world);
         delete_environment(owner, sim_world);
-        sim_world.world_record.mEnvironmentManager = 0;
     }
     super::app_direct::path_manager_call(4, sim_world, owner);
     let effects = sim_world.world_record.mEffectManager as P;
@@ -312,7 +310,7 @@ fn world_clear(owner: &crate::sim_world::WorldCell, w: P, sim_world: &mut ee_sim
     super::app_direct::path_manager_call(2, sim_world, owner);
     session.local_player_out.store(false, std::sync::atomic::Ordering::Release);
     reset_active(owner, ee_sim::app::active::ActiveReset::default(), sim_world);
-    set_calamity_helper(owner, 0, sim_world);
+    set_calamity_helper(None, sim_world);
     sim_world.clear_influence_table();
     sim_world.world_record.mLagStatus = 0;
     if let Some(sm) = ee_audio::sound::managerobj::current() {
@@ -511,7 +509,7 @@ pub fn dump_media(
     leaks: bool,
     sim_world: &mut ee_sim::World,
 ) {
-    crate::preload_media::dump_graphic_objects(file);
+    crate::preload_media::dump_graphic_objects(file, sim_world);
     crate::preload_media::dump_sounds(file);
     super::db_media::terrain_dump(file, sim_world);
     super::app_direct::dump_models(owner, file);
@@ -779,7 +777,9 @@ pub(crate) fn start_game(
     sim_world.world_record.mScenarioManager = state.mScenarioManager;
     delete_environment(owner, sim_world);
     sim_world.world_record.mEnvironmentManager = state.mEnvironmentManager;
-    super::weather::install_manager(owner, sim_world.world_record.mEnvironmentManager as P, sim_world);
+    if let Some(manager) = state.mEnvironmentManager {
+        super::weather::install_manager(owner, manager, sim_world);
+    }
     let options = crate::gamecpp::records::state_options();
     sim_world.world_record.mTeamsLocked = options.mLockTeams;
     sim_world.world_record.mUnitImprovementsAllowed = state.mUnitImprovementsAllowed;
@@ -859,14 +859,14 @@ pub(crate) fn start_game(
     }
     super::app_direct::path_manager_call(2, sim_world, owner);
     progress(25);
-    if (sim_world.world_record.mEnvironmentManager as P) != 0 {
+    if let Some(manager) = sim_world.world_record.mEnvironmentManager {
         let enabled =
             super::records::with_settings(|s| s.mDisplayWeatherEffects) && !super::cheats::multiplayer_session();
-        super::weather::set_weather(owner, sim_world.world_record.mEnvironmentManager as P, enabled, sim_world);
+        super::weather::set_weather(owner, manager, enabled, sim_world);
     }
-    set_calamity_helper(owner, sim_world.staged_game.fields.mCalamityHelper as P, sim_world);
+    set_calamity_helper(sim_world.staged_game.fields.mCalamityHelper, sim_world);
     // Installing the loaded casts reaches the world, so they are out of it meanwhile.
-    let helper = sim_world.world_record.mCalamityHelper;
+    let helper = sim_world.world_record.mCalamityHelper.expect("the calamities of the game being started");
     let record = sim_world.calamity_helpers.get_mut(helper).expect("live calamity helper");
     record.owner = Some(environment.clone());
     if let Some(mut list) = record.calamities.take() {
@@ -883,7 +883,7 @@ pub(crate) fn start_game(
     // load response can immediately take that writer and wait for a graphics
     // pause. A queued scene edit ahead of the pause would need the same writer.
     super::render_object::initialise_scene(owner, &owner.camera);
-    crate::gamecpp::sim_calls::picker_reset(owner);
+    super::picker::reset(owner);
     super::app_direct::path_manager_call(5, sim_world, owner);
     progress(27);
     for i in 1..num_players(sim_world) {
@@ -1157,12 +1157,11 @@ pub fn reset(world: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World)
         }
     }
     let helper = sim_world.calamity_helpers.insert(CalamityHelper::new(owner));
-    set_calamity_helper(world, helper, sim_world);
+    set_calamity_helper(Some(helper), sim_world);
     world_remove_all_units(world, sim_world);
     super::app_direct_ops::w_delete_scenario(sim_world);
     sim_world.world_record.mScenarioManager = 0;
     delete_environment(world, sim_world);
-    sim_world.world_record.mEnvironmentManager = 0;
     rts::reset(world, w, sim_world);
 }
 
@@ -1315,7 +1314,9 @@ fn dump_file_bytes(file: ee_base::fs::FileHandle, bytes: &[u8], sim_world: &mut 
 }
 
 fn delete_environment(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) {
-    super::delete_environment(owner, sim_world.world_record.mEnvironmentManager as P, sim_world);
+    if let Some(manager) = sim_world.world_record.mEnvironmentManager.take() {
+        super::delete_environment(owner, manager, sim_world);
+    }
 }
 
 fn ui_post_update_background() {
@@ -1490,14 +1491,17 @@ pub(crate) mod direct {
 }
 
 /// `EEWorld::SetCalamityHelper` (0x13c1ad): the old chunk deleted unless it is the new one.
-fn set_calamity_helper(_owner: &crate::sim_world::WorldCell, helper: P, sim_world: &mut ee_sim::World) {
-    if helper != sim_world.world_record.mCalamityHelper {
-        drop(sim_world.calamity_helpers.remove(sim_world.world_record.mCalamityHelper));
-        sim_world.contagions = if helper == 0 {
-            Default::default()
-        } else {
-            sim_world.calamity_helpers.get_mut(helper).expect("live calamity helper").take_contagions()
-        };
-        sim_world.world_record.mCalamityHelper = helper;
+fn set_calamity_helper(helper: Option<CalamityHelperHandle>, sim_world: &mut ee_sim::World) {
+    let old = sim_world.world_record.mCalamityHelper;
+    if helper == old {
+        return;
     }
+    if let Some(old) = old {
+        sim_world.calamity_helpers.remove(old);
+    }
+    sim_world.contagions = match helper {
+        None => Default::default(),
+        Some(new) => sim_world.calamity_helpers.get_mut(new).expect("live calamity helper").take_contagions(),
+    };
+    sim_world.world_record.mCalamityHelper = helper;
 }

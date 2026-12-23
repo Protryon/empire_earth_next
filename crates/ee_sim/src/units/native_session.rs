@@ -45,7 +45,8 @@ impl NativeSession {
         }
         saved.install_catalog_world(&mut world)?;
         let store = Rc::new(WorldStore::new(world));
-        let weather = (1, StormSchedule::default().max_storms);
+        let manager = crate::ids::EnvironmentHandle::from_raw(1).expect("not zero");
+        let weather = (manager, StormSchedule::default().max_storms);
         let (server, round) = saved
             .resume(&store, Some(weather), None)
             .and_then(|(server, round)| round.map(|round| (server, round)).ok_or("missing native scenario"))

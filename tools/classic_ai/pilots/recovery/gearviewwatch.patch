@@ -1,0 +1,20 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -1467,7 +1467,15 @@
+                 for _ = 1, i do
+                     local quote = ai.improve_cost(classes[j], list[i])
+-                    if ai.improve(unit, list[i]) ~= "ok" then
+-                        break
++                    local answer = ai.improve(unit, list[i])
++                    if view.era >= ERA.copper then
++                        local total = 0
++                        if quote then
++                            for _, r in ipairs(R.RES) do total = total + (quote[r] or 0) end
++                        end
++                        print(string.format("classic_lua army.offer class=%s attribute=%d level=%d max=%d amount=%d"
++                            .. " slot=%d units=%d result=%s", classes[j], list[i], quote and quote.level or -1,
++                            quote and quote.max or -1, total, i, #ai.units{type = classes[j]}, answer))
+                     end
++                    if answer ~= "ok" then break end
+                     if view.era >= ERA.copper and quote then
+                         local share, goal = U.reserve_share(view, memory)

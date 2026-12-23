@@ -1,0 +1,17 @@
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -224,4 +224,6 @@
+         if n ~= nil and n > 0 then
+             rhp, rat = ahp, aat
++            -- Use the same head count as the strength estimate for the
++            -- decision to commit workers. Keep targeting visible units.
+             if targeted_retreat(memory) then force = math.max(force, n) end
+         end
+@@ -229,4 +231,7 @@
+     if #raiders == 0 then
+         return
++    end
++    if #raiders <= MAX_RAIDERS and force > MAX_RAIDERS then
++        print(string.format("classic_lua militia.count at=%d,%d visible=%d force=%d", x, y, #raiders, force))
+     end
+     -- Don't pull the main force away from town to defend a remote mine.

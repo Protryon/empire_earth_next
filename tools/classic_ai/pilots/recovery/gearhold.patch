@@ -1,0 +1,35 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -1453,4 +1453,20 @@
+     end
+     shuffle(classes)
++    -- Army plans can buy several improvements in one step. Charge each
++    -- accepted quote before deciding what the next one can spend.
++    local share, goal, paid
++    if view.era >= ERA.copper and U.hire_for_jobs(memory) then
++        share, goal = U.reserve_share(view, memory)
++        if share == 1000 and goal then
++            paid = R.memo("army_improvements", function() return {} end)
++        end
++    end
++    local function draws(quote)
++        for _, r in ipairs(R.RES) do
++            if (quote[r] or 0) > 0 and (goal[r] or 0) > 0
++                    and view.stock[r] - (paid[r] or 0) - quote[r] < goal[r] then return true end
++        end
++        return false
++    end
+     local bought = 0
+     for j = 1, math.min(b.num_improved_unit_types or 0, #classes) do
+@@ -1466,6 +1482,11 @@
+             for i = 1, math.min(b.num_improved_attributes or 0, #list) do
+                 for _ = 1, i do
++                    local quote = paid and ai.improve_cost(classes[j], list[i])
++                    if quote and draws(quote) then break end
+                     if ai.improve(unit, list[i]) ~= "ok" then
+                         break
++                    end
++                    if quote then
++                        for _, r in ipairs(R.RES) do paid[r] = (paid[r] or 0) + (quote[r] or 0) end
+                     end
+                     bought = bought + 1

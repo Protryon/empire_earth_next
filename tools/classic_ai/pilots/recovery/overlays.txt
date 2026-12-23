@@ -723,3 +723,24 @@ fieldwatch centerwatch +
 netwatch fishsea build@47154a0c78 +netlook +centerwatch +fieldwatch
 netfixed netclear +
 plotfixed - build@47154a0c78 +netclear +netfixed
+gearwatch - army@47154a0c78 +
+gearhold - army@47154a0c78 +
+gearsmall gearhold +
+gearviewwatch gearwatch +
+gearpick - army@47154a0c78 +
+gearrank gearpick +
+gearyield - army@47154a0c78 +
+gearline - army@47154a0c78 +
+rallyfirewatch - militia@47154a0c78 +
+rallysizewatch rallyfirewatch +
+rallysize - militia@47154a0c78 +
+rallyfocus rallysize +
+rallyhome rallysize +
+rallycount rallysize +
+rallyreach rallycount +
+steelguard gearline militia@47154a0c78 +rallysize +rallycount
+enemywatch - army@47154a0c78 +
+sightfight - army@47154a0c78 +
+sightboth sightfight +
+sightunitwatch enemywatch +
+seenguard steelguard +sightfight +sightboth

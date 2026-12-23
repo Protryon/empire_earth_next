@@ -194,10 +194,10 @@ impl GraphicEffects {
     }
 
     /// Number this table's rows in a catalog of their own, so their keys differ from every other catalog's. It must
-    /// happen before the first row. The catalog in use is returned.
-    pub fn enter_catalog(&self, catalog: u16) -> u16 {
+    /// happen before the first row. `next` numbers a new one. The catalog in use is returned.
+    pub fn enter_catalog(&self, next: impl FnOnce() -> u16) -> u16 {
         if self.rows.iter().next().is_none() {
-            self.catalog.get_or_init(|| catalog);
+            self.catalog.get_or_init(next);
         }
         self.catalog.get().copied().unwrap_or_default()
     }
