@@ -1079,7 +1079,7 @@ fn active_gatherer_restores_capacity_and_last_resource_once_then_releases_both()
 }
 
 fn building_content(w: &mut World, time: i32) {
-    use ee_sim::ids::world::UnitClassUpgrade;
+    use ee_sim::world::UnitClassUpgrade;
     worker_content(w, true);
     let mut site = UnitClass::new();
     site.fields.mIsComplex = 1;
