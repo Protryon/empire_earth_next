@@ -284,11 +284,12 @@ that runs the tick, "UI" the UI thread, "loaders" the threads that load a sessio
 |---|---|---|---|
 | `Graphics::system` (`renderer/system.rs`), `Mutex` | graphics, for a whole frame; loaders and UI between frames | the same | One GPU device, and media are loaded beside it. The holder below stops a second lock by the same thread |
 | `Holder` (`holder.rs`), `AtomicUsize` | whoever takes `Graphics::system` or the texture tables | the same | Turns a thread waiting for itself into a panic with a name |
-| `TextureLibrary::tables` (`renderer/textures.rs`), `Mutex` | loaders, graphics | the same | Loaders add textures while frames look them up. Held only for a lookup or an insertion, below 0.1 ms measured |
+| `TextureLibrary::tables` (`renderer/textures.rs`), `Mutex` | loaders, the "graphic media" thread, graphics | the same | Loaders add textures while frames look them up. Held only for a lookup or an insertion, below 0.1 ms measured |
 | `BuiltCounts` (`renderer/built_models.rs`), `Mutex` | sim and loaders queue the changes of a model's use; graphics applies them | graphics | A model's holders are dropped on threads that may not wait for the renderer |
 | `GameMedia::scene_started` (`media.rs`), `AtomicBool` | the start and the end of a scene | the preload thread, which waits for it | One flag, no lock |
-| `ModelCache` (`model_cache.rs`), three `Mutex`, one `RwLock` | loaders, sim, graphics | the same | Not looked into: the fuzz lane works there |
-| `GraphicMedia::loader`, `loaded` (`gfx/gobj_media.rs`), `Mutex` | loaders | sim, graphics | The same |
+| `ModelCache` (`model_cache.rs`), three `Mutex`, one `RwLock` | loaders, the "graphic media" thread, graphics | the same | Models are loaded while a frame draws others. Not looked into further: the fuzz lane works there |
+| `GraphicMedia::loader`, `loaded` (`gfx/gobj_media.rs`), `Mutex`; `asked`, `AtomicBool` | loaders, the "graphic media" thread | graphics | The first drawing of a graphic asks for it, another thread loads it. Not held during a load |
+| `TICKING`, `TOLD` (`media.rs`), `thread_local` | the thread that runs a tick | the same | Refuses a tick that waits for one of the renderer's tables |
 | `LiveEffects::arena`, `regions` (`gfx/effect_arena.rs`), `Mutex` | sim; loaders of a saved game | sim, graphics | The sim makes and moves effects while a frame walks the last tick's |
 | An effect's cell (`gfx/effect_arena.rs`), `ReentrantMutex<RefCell>` | sim | graphics | Locked one effect at a time, so a frame that draws one does not stop the others |
 | `LiveEffects::queues` (`gfx/effect_arena.rs`), `Mutex` | graphics; whoever ends a scene empties them | graphics | Whoever ends a scene holds the World and must not wait for the renderer, so the renderer cannot own them |

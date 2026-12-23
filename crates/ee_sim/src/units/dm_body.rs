@@ -56,7 +56,7 @@ pub struct Viewer {
 }
 
 /// Immutable views are scoped to one query. In particular, drop the read
-/// guard before updating the minimap, referencing a unit or loading media.
+/// guard before updating the minimap, or referencing a unit.
 pub trait Records {
     fn image(&self, image: u64) -> Image;
     fn source(&self, unit: u64) -> Source;
@@ -85,7 +85,7 @@ pub trait DmHost {
     fn dispose(&mut self, image: u64, sim_world: &mut crate::World);
 }
 
-pub trait ImageManager: super::dm_dop::ImageRecord {
+pub trait ImageManager: DmHost {
     fn publish(&mut self, walk: ImageWalk, sim_world: &mut crate::World);
     fn remove_image(&mut self, image: u64, footprint: Footprint, next: Removal<'_>, sim_world: &mut crate::World);
     fn add_marker(&mut self, image: u64, unit: u64, wall: bool, sim_world: &mut crate::World);
@@ -478,19 +478,16 @@ impl ShownTile {
         Footprint { origin: Origin::At(self.at.0, self.at.1), runways: self.wall, add: false }
     }
 
-    /// Native images hold a source but no loaded model or media. Only
+    /// Native images hold a source but no renderer. Only
     /// retirement of a source still held by the roster is valid here.
     pub(super) fn retire_native(mut self, world: &mut crate::World) -> Result<(), &'static str> {
         use super::dop_records::RecordUpdate;
-        use retirement::{Delivery, Retirement};
+        use retirement::Retirement;
         while self.image != 0 {
             let image = self.image;
             let mut removal = Retirement::new(Some(self.footprint()), Some(Removal::Tile(&mut self)));
-            while let Some(delivery) = (&mut removal).apply(world, image) {
-                match delivery {
-                    Delivery::Media(_) => {} // Simple images never acquired presentation media.
-                    Delivery::Final(_) | Delivery::Model(..) => return Err("unexpected native image release"),
-                }
+            if (&mut removal).apply(world, image).is_some() {
+                return Err("unexpected native image release");
             }
         }
         Ok(())
@@ -634,24 +631,12 @@ pub mod game {
             next: Option<Removal<'_>>,
             sim_world: &mut crate::World,
         ) {
-            use retirement::{Delivery, Retirement};
-            let mut removal = Retirement::new(footprint, next);
-            while let Some(delivery) = (&mut removal).commit_in(self.owner, image, sim_world) {
-                match delivery {
-                    Delivery::Media(media) => self.media(media, false, sim_world),
-                    Delivery::Final(last) => {
-                        #[cfg(not(test))]
-                        last.finish(self.owner, sim_world);
-                        #[cfg(test)]
-                        let _ = last;
-                    }
-                    Delivery::Model(assets, model) => {
-                        #[cfg(not(test))]
-                        assets.object_media(self.owner, model.raw(), false, sim_world);
-                        #[cfg(test)]
-                        let _ = (assets, model);
-                    }
-                }
+            let mut removal = retirement::Retirement::new(footprint, next);
+            while let Some(last) = (&mut removal).commit_in(self.owner, image, sim_world) {
+                #[cfg(not(test))]
+                last.finish(self.owner, sim_world);
+                #[cfg(test)]
+                let _ = last;
             }
         }
     }
@@ -707,20 +692,7 @@ pub mod game {
             self.retire(image, None, None, sim_world)
         }
     }
-    use crate::units::{
-        dm_dop::{ImageMedia, ImageRecord},
-        dop_records::RecordUpdate,
-    };
-    impl ImageRecord for Game<'_> {
-        fn media(&mut self, media: ImageMedia, load: bool, sim_world: &mut crate::World) {
-            if let Some((assets, model)) = media.model {
-                #[cfg(not(test))]
-                assets.object_media(self.owner, model, load, sim_world);
-                #[cfg(test)]
-                let _ = (assets, model, load);
-            }
-        }
-    }
+    use crate::units::dop_records::RecordUpdate;
 }
 
 #[cfg(test)]
@@ -812,7 +784,7 @@ mod multi_world_tests {
     }
 
     #[test]
-    fn simple_images_retain_after_media_and_link_after_the_marker() {
+    fn simple_images_retain_their_source_and_link_after_the_marker() {
         let (cell, h) = build_session(120);
         let owner: &dyn GameWorld = &cell;
         let before = owner.update(|world| {
@@ -829,18 +801,8 @@ mod multi_world_tests {
             airport: false,
         });
         use crate::units::dop_records::RecordUpdate;
-        let Some(publication::Event::Media { media, image, place }) =
+        let Some(publication::Event::Marker { image, unit, airport }) =
             owner.update(|sim_world| (&mut walk).commit_in(owner, PublicationStep::Create, sim_world))
-        else {
-            panic!("source media must be loaded first")
-        };
-        assert_eq!(media.unit, h.unit);
-        owner.inspect(|world| {
-            assert_eq!(world.units().holders(h.unit_id), Some(before));
-            assert_eq!(world.slot(h.tile, 0), None);
-        });
-        let Some(publication::Event::Marker { image, unit, airport }) = owner
-            .update(|sim_world| (&mut walk).commit_in(owner, PublicationStep::AfterMedia { image, place }, sim_world))
         else {
             panic!("missing minimap notification")
         };

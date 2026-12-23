@@ -1,10 +1,8 @@
 //! The media use count of the database objects that load their media on first use and release it with the last
-//! user: `EEButtonObject`, `EESoundObject`, `EEGraphicObject`, `EETerrainTable` (its mesh textures), `EEMusicObject`
-//! (its score) and `EEUnitClassUpgrade` (its media and its buttons). Each class repeated the same pattern around its
-//! unit's database lock; here it is once.
+//! user: the terrain table (its mesh textures), the sounds (their samples) and the songs (their scores).
 //!
 //! - **acquire**: under the lock, the first user sets the count to 1 and the loading flag, leaves the lock and loads;
-//!   a failed load may reset the count (the buttons, the scores); back under the lock the `after` step runs (the
+//!   a failed load may reset the count (the scores); back under the lock the `after` step runs (the
 //!   terrain attaches its textures to the mesh) and the flag clears. A later user counts itself and waits (polling the
 //!   flag, a 1 ms sleep each time) until the first load is done, then passes through the lock once.
 //! - **release**: waits for a load to end, then under the lock the last user's `unload` step runs (it may keep the
@@ -78,53 +76,19 @@ pub fn acquire<E>(
     after: impl FnOnce(),
     reset_on_failure: bool,
 ) -> Result<(), E> {
-    match begin_acquire(usage, lock) {
-        Acquired::Later => {
-            wait_loaded(usage, lock);
-            Ok(())
-        }
-        Acquired::First => finish_acquire(usage, lock, load(), after, reset_on_failure),
+    let guard = lock.hold();
+    let users = usage.count();
+    usage.set_count(users.wrapping_add(1));
+    if users != 0 {
+        drop(guard);
+        usage.wait(lock);
+        // Synchronize with the loader's final unlock before returning.
+        drop(lock.hold());
+        return Ok(());
     }
-}
-
-/// Whether the caller owns the load or shares another user's load.
-#[must_use = "a first user must finish the load before other users can proceed"]
-#[derive(Debug, PartialEq, Eq)]
-pub enum Acquired {
-    /// The first user: the count is 1 and the loading flag set; it loads, then calls [`finish_acquire`].
-    First,
-    /// A later user, counted: [`wait_loaded`] waits for the first user's load.
-    Later,
-}
-
-/// Reserve a use under the lock. The first caller marks the medium as loading and must call
-/// [`finish_acquire`] once the I/O completes. A later caller waits via [`wait_loaded`] before use.
-pub fn begin_acquire(usage: &MediaUse, lock: &impl MediaLock) -> Acquired {
-    let _guard = lock.hold();
-    if usage.count() != 0 {
-        usage.set_count(usage.count().wrapping_add(1));
-        return Acquired::Later;
-    }
-    usage.set_count(1);
     usage.set_loading(true);
-    Acquired::First
-}
-
-/// A later user's wait for the first user's load, then one pass through the lock.
-pub fn wait_loaded(usage: &MediaUse, lock: &impl MediaLock) {
-    usage.wait(lock);
-    // Synchronize with the loader's final unlock before returning.
-    drop(lock.hold());
-}
-
-/// Finish the first user's load. Run `after` under the lock before clearing the flag for waiting users.
-pub fn finish_acquire<E>(
-    usage: &MediaUse,
-    lock: &impl MediaLock,
-    result: Result<(), E>,
-    after: impl FnOnce(),
-    reset_on_failure: bool,
-) -> Result<(), E> {
+    drop(guard);
+    let result = load();
     if result.is_err() && reset_on_failure {
         let _guard = lock.hold();
         usage.set_count(0);
@@ -272,29 +236,6 @@ mod tests {
         take();
         release(&u, &l, keep);
         assert_eq!((take().as_str(), u.count()), ("enter keep leave", 1));
-    }
-
-    #[test]
-    fn a_split_acquire_counts_at_once_and_loads_later() {
-        let _g = GUARD.lock().unwrap();
-        take();
-        let u = MediaUse::default();
-        let l = lock();
-        assert_eq!(begin_acquire(&u, &l), Acquired::First);
-        assert_eq!((take().as_str(), u.count(), u.is_loading()), ("enter leave", 1, true));
-        // a later use while the load is still to come: counted, no load of its own
-        assert_eq!(begin_acquire(&u, &l), Acquired::Later);
-        assert_eq!((take().as_str(), u.count(), u.is_loading()), ("enter leave", 2, true));
-        assert_eq!(finish_acquire(&u, &l, ok(), after, false), Ok(()));
-        assert_eq!((take().as_str(), u.count(), u.is_loading()), ("load enter after leave", 2, false));
-        wait_loaded(&u, &l);
-        assert_eq!(take(), "enter leave");
-        // a failed deferred load resets the count when asked, as acquire's
-        let u = MediaUse::default();
-        assert_eq!(begin_acquire(&u, &l), Acquired::First);
-        assert_eq!(finish_acquire(&u, &l, fail(), || {}, true), Err(9));
-        assert_eq!((u.count(), u.is_loading()), (0, false));
-        take();
     }
 
     #[test]

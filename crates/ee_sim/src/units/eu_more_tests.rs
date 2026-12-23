@@ -7,7 +7,6 @@ enum Event {
     ComplexReset,
     Free(u8),
     Removed,
-    Media(bool, bool),
     Deactivate,
     Invalidate,
 }
@@ -46,10 +45,9 @@ impl Lifecycle for Fixture {
     fn free_node(&mut self, u: u64) {
         self.log.push(Free(self.unit(u).rts.mObjectKind.mValue))
     }
-    fn removal_media(&mut self, unit: u64, complex: bool, _sim_world: &mut crate::World) {
+    fn removed(&mut self, unit: u64, _sim_world: &mut crate::World) {
         self.log.push(Removed);
-        let background = removal_media(&mut self.world, unit, complex, 81);
-        self.log.push(Media(false, background))
+        crate::units::uc_rest::unit_removed(&mut self.world, crate::ids::UnitHandle::from_u64(unit), || 81);
     }
     fn invalidate(&mut self, u: u64, _sim_world: &mut crate::World) {
         deactivate(&mut self.world, u);
@@ -64,15 +62,13 @@ impl Lifecycle for Fixture {
     }
 }
 #[test]
-fn remove_unloads_in_the_background_unless_shutting_down() {
+fn a_removed_complex_unit_is_deactivated_before_it_is_invalidated() {
     let sim_world = &mut crate::World::new();
     let mut h = Fixture::new();
     let (_, u) = h.add();
-    h.world.units_mut().get_by_handle_mut(u).unwrap().complex.mIsFoundation = true;
-    remove(&mut h, u, true, sim_world);
-    assert_eq!(h.log, [Removed, Media(false, true), Invalidate]);
+    remove(&mut h, u, sim_world);
+    assert_eq!(h.log, [Removed, Invalidate]);
     h.log.clear();
-    h.world.shared.begin_shutdown();
     let class = crate::ids::ClassId::new(1);
     h.world.unit_classes_mut().insert(class, crate::world::UnitClass::new());
     h.world.class_mut(class).unwrap().fields.mNumUnits = 2;
@@ -81,12 +77,12 @@ fn remove_unloads_in_the_background_unless_shutting_down() {
     unit.rts.mUnitID = u32::MAX;
     UnitEdit::ComplexSelf.apply_in(&mut h.world, u);
     UnitEdit::HitPoints(5).apply_in(&mut h.world, u);
-    remove(&mut h, u, true, sim_world);
-    assert_eq!(h.log, [Removed, Media(false, false), Deactivate, Invalidate]);
+    remove(&mut h, u, sim_world);
+    assert_eq!(h.log, [Removed, Deactivate, Invalidate]);
     h.log.clear();
-    remove(&mut h, u, false, sim_world);
+    remove(&mut h, u, sim_world);
     assert_eq!(h.world.class(class).unwrap().fields.mLastUnitGoneTime, 81);
-    assert_eq!(h.log, [Removed, Media(false, false), Deactivate, Invalidate]);
+    assert_eq!(h.log, [Removed, Deactivate, Invalidate]);
 }
 
 #[test]

@@ -180,7 +180,7 @@ fn draw<H: Effect3DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &m
     x.model_transform(model, &t);
     x.model_frame(model, draw_frame);
     x.model_scale(model, g.size * draw_scale);
-    turn_orbitals(r, x);
+    turn_orbitals(r, h, x);
     let texture = h.texture();
     x.model_own_texture(model, texture);
     let result = x.model_draw(model, 1.0);

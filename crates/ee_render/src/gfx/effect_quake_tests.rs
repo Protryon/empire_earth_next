@@ -9,6 +9,8 @@ use crate::gfx::raster::{EeGfxTexture, LogRaster};
 #[derive(Default)]
 struct Host {
     calls: Vec<String>,
+    /// The graphic's media is not loaded yet.
+    loading: bool,
     space: Option<(u32, u32)>,
 }
 
@@ -32,6 +34,9 @@ impl Effect3DHost for Host {
     fn load_media(&mut self) -> i32 {
         self.calls.push("media".into());
         0
+    }
+    fn media_loaded(&mut self) -> bool {
+        !self.loading
     }
     fn model(&mut self) -> EeGfxModel {
         EeGfxModel::NULL
@@ -69,6 +74,11 @@ fn call(op: EeGfxEffect3DOp, r: &mut EeGfxEffectRecord, h: &mut Host, x: &mut Lo
     x.drawn(op.draws(), |l| effect3d(op, r, &facts(), h, l))
 }
 
+/// What the simulation keeps of a crack: all but the queue's model.
+fn simulated(r: &EeGfxEffectRecord) -> EeGfxEffectQuake {
+    EeGfxEffectQuake { model: EeGfxModel::NULL, ..r.quake }
+}
+
 /// A crack 2.5 long along y from (10, 20), set up.
 fn made() -> (EeGfxEffectRecord, Host, LogRaster) {
     let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_EARTHQUAKE);
@@ -83,7 +93,9 @@ fn made() -> (EeGfxEffectRecord, Host, LogRaster) {
 
 #[test]
 fn the_crack_has_a_segment_per_unit_of_length() {
-    let (r, _, x) = made();
+    let (mut r, mut h, mut x) = made();
+    assert!(x.made.is_empty(), "the simulation builds no model");
+    assert_eq!(call(EeGfxEffect3DOp::Queue, &mut r, &mut h, &mut x), 0);
     let q = r.quake;
     assert_eq!((q.length, q.segment_count, q.speed), (2.5, 3, 2.5 / 3000.0));
     assert!(q.growing && !q.closing);
@@ -93,10 +105,24 @@ fn the_crack_has_a_segment_per_unit_of_length() {
     let m = x.model(q.model);
     assert_eq!(m.name, "earthquake model");
     assert_eq!((m.points.len(), m.triangles.len()), (20, 24));
-    // the first row lies across the start on the ground, the rest wait at the origin
+    // the first row lies across the start on the ground, the rest at the front, which has not moved
     assert_eq!(m.points[0], Ge3DPoint { x: -2.0, y: 0.0, z: 0.5 });
-    assert_eq!(m.points[7], Ge3DPoint::default());
+    assert_eq!(m.points[7], Ge3DPoint { x: 0.0, y: 0.0, z: 0.51 });
     assert_eq!(m.triangles[8], [10, 5, 11]);
+}
+
+#[test]
+fn the_crack_is_built_once_its_texture_can_be_read() {
+    let (mut r, mut h, mut x) = made();
+    h.loading = true;
+    h.calls.clear();
+    assert_eq!(call(EeGfxEffect3DOp::Queue, &mut r, &mut h, &mut x), NOT_SHOWN);
+    assert!(r.quake.model.is_null() && x.calls.is_empty() && h.calls.is_empty());
+    h.loading = false;
+    for _ in 0..2 {
+        assert_eq!(call(EeGfxEffect3DOp::Queue, &mut r, &mut h, &mut x), 0);
+    }
+    assert_eq!(x.made, [r.quake.model]);
 }
 
 #[test]
@@ -123,7 +149,7 @@ fn space_stops_the_front_on_the_same_step_even_off_screen() {
         for _ in 0..2 {
             call(EeGfxEffect3DOp::Queue, &mut visible, &mut h, &mut x);
         }
-        assert_eq!(visible.quake, hidden.quake);
+        assert_eq!(simulated(&visible), simulated(&hidden));
         assert_eq!(hidden.quake.growing, step == 1);
         if step == 2 {
             let q = hidden.quake;
@@ -210,5 +236,6 @@ fn a_saved_crack_loads_and_rebuilds() {
     assert_eq!((l.quake.distance, l.quake.length, l.quake.segment_count), (1.25, 2.5, 3));
     assert_eq!(call(EeGfxEffect3DOp::Repair, &mut l, &mut h, &mut x), 0);
     assert_eq!(l.quake.speed, r.quake.speed);
+    assert_eq!(call(EeGfxEffect3DOp::Queue, &mut l, &mut h, &mut x), 0);
     assert!(!l.quake.model.is_null());
 }
