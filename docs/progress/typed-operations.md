@@ -321,3 +321,16 @@ The ground lies in the same place with the same textures. Single pixels differ, 
 - The version number in `main-menu`: 142.
 
 **The population 5/1000 instead of 5/250** is a rule. `2259d7aa25` (December 21) raised `unit_limit_default` in `data/db/dbworld.csv` from 500 to 2,000 and the largest choice from 1,200 to 5,000. The limit is shared by the players, here two. It is below the limit in every picture of the HUD (290), and it is also why the editor's options page and the random map page show other numbers.
+
+## Ninth round: the screens' events
+
+December 23, on `rust-ops2-menus`, `rust-ops2-scen` and `rust-ops2-hud`.
+
+- A screen's event is a value of its screen's own enum, and `MenuEvent` (`menu/menu_event.rs`) holds any of them: the front menus, options, settings, chat, chat log, diplomacy, load and save, campaigns, scenario introduction, campaign editor, post-game summary and sound debug panel. A question keeps the event of each answer the same way. The macro `screen_events!` writes an enum with its numbers.
+- The civilization choice and builder, the lobby and the scenario editor still send numbers (`MenuEvent::Numbered`). When they have enums too, that variant and `From<u32>` can go. The numbers themselves stay at the edges: the live tests' commands, EE-SIM and the recorded cases.
+- The interface builds its messages with the simulation's list of message kinds. It had its own copy of 37.
+- The mouse cursor's unit kinds (`UnitKinds`), the main form's groups of controls (`ControlGroup`), its two menus over the unit's panel (`UnitMenu`), how hidden units show, the camera's zoom mode and a player's resources (`Resource`) have types.
+
+The replay of the main form leaves out 30 of its 54 group cases and runs 24. They set groups that no control is in, which neither the game's calls nor a save nor a message can.
+
+`const EE_` lines in `ee_game`: 1,379 before the round, 1,204 after it.
