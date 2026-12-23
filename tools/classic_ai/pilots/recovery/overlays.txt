@@ -545,3 +545,16 @@ twobush anybush spears@eaf883cd64 +
 safeberries - resource@1ca5909581 +anybush
 worklast focusone +
 guardlast focusone +
+probeonce darkfocus +
+probeperage darkfocus +
+raidcoverwatch safesweep +
+raidclock safesweep +
+raidfit safesweep +
+raidsafe safesweep +
+raidcover safesweep +
+raidhalf safesweep +
+newraidfit focusone +raidfit
+newraidsafe focusone +raidsafe
+newraidhalf focusone +raidhalf
+newraidcoverwatch focusone +raidcoverwatch
+nearhalf focusone +

@@ -97,7 +97,7 @@ pub(super) fn bind_target(step: &mut DisasterStep<'_>, mut state: Target, sim_wo
             Target::Created(unit) => unit,
             _ => previous,
         };
-        let pause = (|world: &mut crate::World| {
+        let pause = step.owner.update_in(sim_world, |world| {
             if let Some(unit) = reset.take() {
                 crate::units::waypoints::drop_path(world, unit);
                 return Pause::Idle(unit);
@@ -132,7 +132,7 @@ pub(super) fn bind_target(step: &mut DisasterStep<'_>, mut state: Target, sim_wo
             } else {
                 0
             })
-        })(sim_world);
+        });
         match pause {
             Pause::Resume => continue,
             Pause::Skip => return 0,

@@ -3330,7 +3330,7 @@ impl PhysicsStep {
         use std::ops::ControlFlow;
         let mut recording = None;
         loop {
-            let next = self.advance(sim_world, unit, &mut recording);
+            let next = owner.update_in(sim_world, |world| self.advance(world, unit, &mut recording));
             match next {
                 None => return,
                 Some(ControlFlow::Break(note)) => {
