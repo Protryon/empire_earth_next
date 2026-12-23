@@ -6,7 +6,7 @@
 #![allow(clippy::unnecessary_cast)]
 
 use core::num::NonZeroUsize;
-use ee_sim::ids::{PlayerHandle, UnitHandle};
+use ee_sim::ids::{PlayerHandle, TechNodeId, UnitClassHandle, UnitHandle, UnitHandleKey};
 
 use ee_base::time::TimePoll;
 use ee_base::ustring::ByteText;
@@ -59,7 +59,7 @@ fn class_of(unit: usize, sim_world: &ee_sim::World) -> usize {
     r::unit_class(unit, sim_world)
 }
 /// `unit->mComplexUnit` (`GetComplexUnit()`).
-fn complex_of(unit: usize, sim_world: &ee_sim::World) -> usize {
+fn complex_of(unit: impl UnitHandleKey, sim_world: &ee_sim::World) -> usize {
     r::complex_of(unit, sim_world)
 }
 /// `unit->mUnitID` as a message value (an `unsigned long`).
@@ -323,14 +323,11 @@ pub(crate) fn sb_complex_unit_type(call: &BoxCallHead, sim_world: &ee_sim::World
 }
 // ---- the command buttons' (EEUIFMGStatusButton.cpp)
 
-pub(crate) fn sbt_unit_get_power(unit: usize, sim_world: &ee_sim::World) -> i64 {
-    crate::gamecpp::records::with_unit(unit, |rec| rec.complex.mPower, sim_world) as i64
+pub(crate) fn sbt_unit_cloaked(unit: UnitHandle, sim_world: &ee_sim::World) -> bool {
+    r::try_with_unit_in(unit, |rec| rec.complex.mCloaked > 0, sim_world).unwrap_or(false)
 }
-pub(crate) fn sbt_unit_cloaked(unit: usize, sim_world: &ee_sim::World) -> bool {
-    crate::gamecpp::records::with_unit(unit, |rec| rec.complex.mCloaked, sim_world) > 0
-}
-pub(crate) fn sbt_unit_is_priest(unit: usize, sim_world: &ee_sim::World) -> bool {
-    uc_is::is_priest(ee_sim::ids::UnitClassHandle::from_raw(class_of(unit, sim_world)), sim_world)
+pub(crate) fn sbt_unit_is_priest(unit: UnitHandle, sim_world: &ee_sim::World) -> bool {
+    uc_is::is_priest(r::class_of(unit, sim_world), sim_world)
 }
 pub(crate) fn sbt_first_category(rec: &FormCallHead, sim_world: &ee_sim::World) -> i64 {
     crate::gamecpp::records::with_class(
@@ -363,16 +360,16 @@ pub(crate) fn send_remove_research(unit: u32, technology: i32, shift: bool) {
     send(M::kMessageRemoveTechnology, &values);
 }
 /// `gUnitClassTable[index]`.
-pub(crate) fn sbt_class(rec: &FormCallHead, index: i64, sim_world: &ee_sim::World) -> usize {
-    rec.class_at(index, |c| c.as_handle().raw(), sim_world).unwrap_or(0)
+pub(crate) fn sbt_class(rec: &FormCallHead, index: i64, sim_world: &ee_sim::World) -> Option<UnitClassHandle> {
+    rec.class_at(index, |c| c.as_handle(), sim_world)
 }
 /// `class->IsLandBuilding()` (the class kinds' dispatch).
-pub(crate) fn sbt_class_is_land_building(class: usize, sim_world: &ee_sim::World) -> bool {
-    ee_sim::units::cls_dispatch::class_is_land_building(ee_sim::ids::UnitClassHandle::from_raw(class), sim_world)
+pub(crate) fn sbt_class_is_land_building(class: UnitClassHandle, sim_world: &ee_sim::World) -> bool {
+    ee_sim::units::cls_dispatch::class_is_land_building(Some(class), sim_world)
 }
 /// `class->GetPopulationCost()` (`mWeight`).
-pub(crate) fn sbt_class_population(class: usize, sim_world: &ee_sim::World) -> i64 {
-    crate::gamecpp::records::with_class(class, |rec| rec.fields.mWeight, sim_world) as i64
+pub(crate) fn sbt_class_population(class: UnitClassHandle, sim_world: &ee_sim::World) -> i64 {
+    r::with_class(class.raw(), |rec| rec.fields.mWeight, sim_world) as i64
 }
 /// `gUnitSetManager.GetSet(0x2f)->Contains(unit)` (false without the set).
 pub(crate) fn sbt_in_fanatic_set(rec: &FormCallHead, unit: i64, sim_world: &ee_sim::World) -> bool {
@@ -390,7 +387,7 @@ pub(crate) fn sbt_main_group_reset() {
 
 // ---- the main panel group's (EEUIFMGMainGroup.cpp)
 
-pub(crate) fn mg_player_human(player: usize, sim_world: &ee_sim::World) -> bool {
+pub(crate) fn mg_player_human(player: PlayerHandle, sim_world: &ee_sim::World) -> bool {
     crate::ui_runtime::ui_objects::ui().is_some_and(|_ui| r::player_is_human(player, sim_world))
 }
 
@@ -521,8 +518,12 @@ fn button_at(index: u32) -> usize {
     crate::gamecpp::database::data().button_handle(index as usize)
 }
 use crate::ui_runtime::uit_direct::button_fields;
-pub(crate) fn mg_button_object(index: u32) -> usize {
-    button_at(index as u32)
+pub(crate) fn mg_button_exists(index: u32) -> bool {
+    button_at(index) != 0
+}
+/// The button's place on the panel (0 without the button).
+pub(crate) fn mg_button_position(index: u32) -> i64 {
+    button_fields(button_at(index)).map_or(0, |button| button.mPosition as i64)
 }
 pub(crate) fn mg_object_has_hot_key(index: u32) -> bool {
     mg_object_hot_key(index).is_some()
@@ -845,10 +846,11 @@ pub(crate) fn mf_can_produce(rec: &mut FormCallHead, technology: i64, sim_world:
     let owner = rec.owner.or(rec.scope.owner).expect("production query requires world");
     rec.text.with_wide(|text| can_produce(owner, technology as i32, class, 1, Some(text), sim_world)) as i64
 }
-/// `calamity->GetCost()` (an `EECalamityClass*`).
-pub(crate) fn sbt_calamity_cost(calamity: usize, sim_world: &ee_sim::World) -> i64 {
-    crate::gamecpp::calamity_objects::calamity_class_fields(&sim_world.calamity_classes, calamity as u64)
-        .map_or(0, |class| class.mCost as i64)
+/// The cost of a calamity class (0 without the class).
+pub(crate) fn sbt_calamity_cost(calamity: u32, sim_world: &ee_sim::World) -> i64 {
+    use crate::gamecpp::calamity_objects::{calamity_class_fields, ee_gamecpp_calamity_class_of};
+    let class = ee_gamecpp_calamity_class_of(&sim_world.calamity_classes, calamity);
+    calamity_class_fields(&sim_world.calamity_classes, class as u64).map_or(0, |class| class.mCost as i64)
 }
 pub(crate) fn mf_calamity_target_kind(rec: &FormCallHead, sim_world: &ee_sim::World) -> i64 {
     let Some(calamity) = rec.o.mCalamity else { return 0 };
@@ -868,27 +870,25 @@ use crate::tech_tree::objects as tt;
 fn current_tree(sim_world: &ee_sim::World) -> usize {
     tt::player_tree(es_direct::current_player(sim_world), sim_world)
 }
-pub(crate) fn mg_node_available(node: usize, sim_world: &ee_sim::World) -> bool {
-    tt::is_available(tt::live(node), sim_world)
+pub(crate) fn mg_node_available(node: TechNodeId, sim_world: &ee_sim::World) -> bool {
+    tt::is_available(node, sim_world)
 }
-fn current_node(_rec: &FormCallHead, technology: i32, sim_world: &ee_sim::World) -> Option<ee_sim::ids::TechNodeId> {
+pub(crate) fn current_node(
+    _rec: &FormCallHead,
+    technology: i32,
+    sim_world: &ee_sim::World,
+) -> Option<ee_sim::ids::TechNodeId> {
     (|world: &ee_sim::World| {
         let player = ee_sim::world::WorldView::from_world(world)?.current_player_in(world)?;
         world.tech().tree_get(player.player().objects.mTechnologies?, technology)
     })(sim_world)
 }
-pub(crate) fn research_node(rec: &FormCallHead, technology: i32, sim_world: &ee_sim::World) -> usize {
-    tt::handle_of(current_node(rec, technology, sim_world))
-}
 pub(crate) fn mf_node_load(rec: &mut FormCallHead, technology: i64, sim_world: &ee_sim::World) {
     rec.o.mNode = current_node(rec, technology as i32, sim_world);
 }
 /// `node->Contains(unit)`.
-pub(crate) fn sbt_node_contains(node: usize, unit: i64, sim_world: &ee_sim::World) -> bool {
-    {
-        let world = sim_world;
-        world.tech().node_data(tt::live(node)).expect("a loaded tech node's data").contains_class(unit as i32)
-    }
+pub(crate) fn sbt_node_contains(node: TechNodeId, unit: i64, sim_world: &ee_sim::World) -> bool {
+    sim_world.tech().node_data(node).expect("a loaded tech node's data").contains_class(unit as i32)
 }
 /// The current tree's node of a technology (the buttons and the shell ask for the tree's own).
 fn tree_node(tree: usize, technology: i64, sim_world: &ee_sim::World) -> ee_sim::ids::TechNodeId {
@@ -937,7 +937,7 @@ pub(crate) fn mf_text_epoch_title(rec: &mut FormCallHead, sim_world: &ee_sim::Wo
     rec.text.with_wide(|text| load_string(id as i32 as i64, text))
 }
 pub(crate) fn hud_node_cost(rec: &mut FormCallHead, r: crate::hud::status_button::Research, sim_world: &ee_sim::World) {
-    let node = tt::live(research_node(rec, r.technology, sim_world));
+    let node = current_node(rec, r.technology, sim_world).expect("live technology node");
     rec.text.with_wide(|text| crate::tech_tree::host::write_tech_cost(node, r.unit_type as i32, 1.0, text, sim_world))
 }
 pub(crate) fn improvement_cost(
@@ -1014,15 +1014,11 @@ pub(crate) fn ib_send(message: usize) {
 // ---- the main panel group's and the portrait's unit reads
 
 /// `unit->GetComplexUnit()->mCitizenBuildQueue.len()`.
-pub(crate) fn mg_queue_size(unit: usize, sim_world: &ee_sim::World) -> i64 {
-    crate::gamecpp::records::with_unit(
-        complex_of(unit, sim_world),
-        |rec| rec.complex.mCitizenBuildQueue.len(),
-        sim_world,
-    ) as i64
+pub(crate) fn mg_queue_size(unit: UnitHandle, sim_world: &ee_sim::World) -> i64 {
+    r::with_unit(complex_of(unit, sim_world), |rec| rec.complex.mCitizenBuildQueue.len(), sim_world) as i64
 }
 /// `unit->GetComplexUnit()->GetCitizenBuildTarget(index)->GetClass()->GetTechnology()`.
-pub(crate) fn mg_queue_key(unit: usize, index: u32, sim_world: &ee_sim::World) -> i64 {
+pub(crate) fn mg_queue_key(unit: UnitHandle, index: u32, sim_world: &ee_sim::World) -> i64 {
     let target = r::unit_handle_opt(
         crate::gamecpp::records::with_unit(
             complex_of(unit, sim_world),
@@ -1033,18 +1029,14 @@ pub(crate) fn mg_queue_key(unit: usize, index: u32, sim_world: &ee_sim::World) -
     );
     crate::gamecpp::records::with_class(class_of(target, sim_world), |rec| rec.fields.mTechnology, sim_world) as i64
 }
-pub(crate) fn mg_remove_cloak(unit: usize, sim_world: &mut ee_sim::World) {
+pub(crate) fn mg_remove_cloak(unit: UnitHandle, sim_world: &mut ee_sim::World) {
     if let Some(ui) = crate::ui_runtime::ui_objects::ui() {
-        ee_sim::units::uu_cloak::remove_cloak_effect(
-            ui.owner,
-            ee_sim::ids::UnitHandle::from_u64(unit as u64),
-            sim_world,
-        )
+        ee_sim::units::uu_cloak::remove_cloak_effect(ui.owner, Some(unit), sim_world)
     }
 }
-pub(crate) fn mg_add_cloak(unit: usize, sim_world: &mut ee_sim::World) {
+pub(crate) fn mg_add_cloak(unit: UnitHandle, sim_world: &mut ee_sim::World) {
     if let Some(ui) = crate::ui_runtime::ui_objects::ui() {
-        ee_sim::units::uu_cloak::add_cloak_effect(ui.owner, ee_sim::ids::UnitHandle::from_u64(unit as u64), sim_world)
+        ee_sim::units::uu_cloak::add_cloak_effect(ui.owner, Some(unit), sim_world)
     }
 }
 
@@ -1397,9 +1389,9 @@ pub(crate) fn mf_form_gate_create_ghost(rec: &FormCallHead, sim_world: &mut ee_s
         gate_ghost(rec, &gate, sim_world);
     }
 }
-pub(crate) fn mg_time_left(unit: usize, queue: i64, sim_world: &ee_sim::World) -> i64 {
+pub(crate) fn mg_time_left(unit: UnitHandle, queue: i64, sim_world: &ee_sim::World) -> i64 {
     r::read_unit_in(
-        r::UnitKey::Handle(unit),
+        r::UnitKey::of(unit),
         |world, owner| {
             let complex = world.units().get(owner.unit.mComplexUnit?)?;
             Some(i64::from(ee_sim::units::goals::queue_time_left(world, complex, queue as usize)))

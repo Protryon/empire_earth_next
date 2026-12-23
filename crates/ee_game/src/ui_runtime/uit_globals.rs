@@ -41,9 +41,11 @@ pub(crate) fn ug_sight_on(sim_world: &mut ee_sim::World) {
 pub(crate) fn ghost_count(rec: &crate::hud::hud_direct::FormCallHead, sim_world: &ee_sim::World) -> u32 {
     rec.owner.map_or(0, |_owner| ee_sim::app::ghosts::count_in(sim_world) as u32)
 }
-pub(crate) fn sbt_node_hot_key(node: usize, sim_world: &ee_sim::World) -> Option<crate::input::hotkeyobj::HotKey> {
-    use crate::tech_tree::objects::{live, nd};
-    crate::input::hotkeyobj::database_key(nd(live(node), sim_world).mHotKey)
+pub(crate) fn sbt_node_hot_key(
+    node: ee_sim::ids::TechNodeId,
+    sim_world: &ee_sim::World,
+) -> Option<crate::input::hotkeyobj::HotKey> {
+    crate::input::hotkeyobj::database_key(crate::tech_tree::objects::nd(node, sim_world).mHotKey)
 }
 /// `order_at_cursor(&GE2DPoint(x, y), NULL)`.
 pub(crate) fn md_order_at_none(x: f32, y: f32, sim_world: &mut ee_sim::World) {

@@ -217,7 +217,7 @@ fn hud_reads_over_the_views() {
     // the main panel group
     ee_sim::world::game_hooks::with_world(|world| {
         assert!(in_cinematic(world));
-        let panel = |handle: i64| PanelUnit::from_handle(handle as usize).unwrap();
+        let panel = |handle: i64| PanelUnit(UnitHandle::from_u64(handle as u64).unwrap());
         let (citizen, airport) = (panel(c), panel(p));
         assert_eq!(viewed_unit(world), Some(airport));
         assert_eq!(citizen.hit_points(world), 19);

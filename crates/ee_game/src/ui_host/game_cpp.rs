@@ -13,7 +13,7 @@ use crate::input::mouse_modes::MouseMode;
 use crate::menu::file_archive::ArchiveKey;
 use crate::ui_runtime::game_event::UiEvent;
 use crate::ui_runtime::ui_objects::ManagerKey;
-use ee_sim::ids::{PlayerHandle, TechNodeId, UnitHandle};
+use ee_sim::ids::{PlayerHandle, TechNodeId, UnitClassHandle, UnitHandle};
 use ee_sim::world::unit_class_fields::SoundObjectHandle;
 
 /// A borrow of the caller's bytes, including any embedded NULs.
@@ -273,6 +273,9 @@ plain_args!(
     HotKey,
     UnitHandle,
     Option<UnitHandle>,
+    UnitClassHandle,
+    PlayerHandle,
+    TechNodeId,
     CivSource,
     &[u32],
     &[Vec<u8>],
@@ -290,6 +293,8 @@ impl ShimArg for &mut Vec<u8> {
 }
 
 impl ShimArg for &mut Vec<u32> {}
+
+impl ShimArg for &mut Vec<i32> {}
 
 impl ShimArg for &mut Vec<Vec<u8>> {
     #[cfg(test)]
@@ -489,6 +494,14 @@ impl ShimRet for Option<UnitHandle> {
 impl ShimRet for Option<PlayerHandle> {
     fn from_fake(v: i64) -> Self {
         PlayerHandle::from_u64(v as u64)
+    }
+}
+
+/// The fake's answer is the handle's number (0: none).
+#[cfg(test)]
+impl ShimRet for Option<UnitClassHandle> {
+    fn from_fake(v: i64) -> Self {
+        UnitClassHandle::from_raw(v as usize)
     }
 }
 
@@ -1157,12 +1170,11 @@ shims! {
     @sim_world: &ee_sim::World; fn sb_complex_unit_type(call: &BoxCallHead) -> i64 = ui14a_direct::sb_complex_unit_type;
     @sim_world: &ee_sim::World; fn sb_count_queued(call: &BoxCallHead, improvement: i64, kind: i64) -> i64 = ui14a_direct::sb_count_queued;
     // EEUIFMGStatusButton.cpp's (status_button_calls.rs)
-    @sim_world: &ee_sim::World; fn sbt_unit(index: i64) -> usize = uit_world::sbt_unit;
-    @sim_world: &ee_sim::World; fn sbt_unit_get_power(unit: usize) -> i64 = ui14a_direct::sbt_unit_get_power;
-    @sim_world: &ee_sim::World; fn sbt_unit_power(unit: usize) -> i64 = uit_direct::sbt_unit_power;
-    @sim_world: &ee_sim::World; fn sbt_unit_cloaked(unit: usize) -> bool = ui14a_direct::sbt_unit_cloaked;
-    @sim_world: &ee_sim::World; fn sbt_unit_is_priest(unit: usize) -> bool = ui14a_direct::sbt_unit_is_priest;
-    @sim_world: &ee_sim::World; fn sbt_conversion_cost(unit: usize) -> i64 = ui15a_direct::sbt_conversion_cost;
+    @sim_world: &ee_sim::World; fn sbt_unit(index: u32) -> Option<UnitHandle> = uit_world::sbt_unit;
+    @sim_world: &ee_sim::World; fn sbt_unit_power(unit: UnitHandle) -> i64 = uit_direct::sbt_unit_power;
+    @sim_world: &ee_sim::World; fn sbt_unit_cloaked(unit: UnitHandle) -> bool = ui14a_direct::sbt_unit_cloaked;
+    @sim_world: &ee_sim::World; fn sbt_unit_is_priest(unit: UnitHandle) -> bool = ui14a_direct::sbt_unit_is_priest;
+    @sim_world: &ee_sim::World; fn sbt_conversion_cost(unit: UnitHandle) -> i64 = ui15a_direct::sbt_conversion_cost;
     @sim_world: &ee_sim::World; fn sbt_first_category(rec: &FormCallHead) -> i64 = ui14a_direct::sbt_first_category;
     @sim_world: &ee_sim::World; fn sbt_first_type(rec: &FormCallHead) -> i64 = ui14a_direct::sbt_first_type;
     @sim_world: &ee_sim::World; fn sbt_send_unload(rec: &FormCallHead) = ui14a_direct::sbt_send_unload;
@@ -1171,49 +1183,48 @@ shims! {
     fn sbt_world_long(constant: i64) -> i64 = uit_lobby::sbt_world_long;
     fn sbt_chat_add_string(id: i64) = tk_direct::sbt_chat_add_string;
     fn sbt_shift() -> bool = obj_direct::sbt_shift;
-    @sim_world: &ee_sim::World; fn sbt_calamity_class(calamity: i64) -> usize = ui15a_direct::sbt_calamity_class;
-    @sim_world: &ee_sim::World; fn sbt_calamity_cost(calamity: usize) -> i64 = ui14a_direct::sbt_calamity_cost;
-    @sim_world: &ee_sim::World; fn sbt_class(rec: &FormCallHead, index: i64) -> usize = ui14a_direct::sbt_class;
-    @sim_world: &ee_sim::World; fn sbt_class_is_land_building(class: usize) -> bool = ui14a_direct::sbt_class_is_land_building;
+    @sim_world: &ee_sim::World; fn sbt_calamity_cost(calamity: u32) -> i64 = ui14a_direct::sbt_calamity_cost;
+    @sim_world: &ee_sim::World; fn sbt_class(rec: &FormCallHead, index: i64) -> Option<UnitClassHandle> = ui14a_direct::sbt_class;
+    @sim_world: &ee_sim::World; fn sbt_class_is_land_building(class: UnitClassHandle) -> bool = ui14a_direct::sbt_class_is_land_building;
     @sim_world: &ee_sim::World; fn sbt_class_naval_building(rec: &FormCallHead, index: i64) -> bool = uit_direct::sbt_class_naval_building;
-    @sim_world: &ee_sim::World; fn sbt_class_upgrade_named(class: usize) -> bool = ui15a_direct::sbt_class_upgrade_named;
-    @sim_world: &ee_sim::World; fn sbt_class_population(class: usize) -> i64 = ui14a_direct::sbt_class_population;
+    @sim_world: &ee_sim::World; fn sbt_class_upgrade_named(class: UnitClassHandle) -> bool = ui15a_direct::sbt_class_upgrade_named;
+    @sim_world: &ee_sim::World; fn sbt_class_population(class: UnitClassHandle) -> i64 = ui14a_direct::sbt_class_population;
     @sim_world: &ee_sim::World; fn sbt_in_fanatic_set(rec: &FormCallHead, unit: i64) -> bool = ui14a_direct::sbt_in_fanatic_set;
     fn sbt_text_string(rec: &mut FormCallHead, id: i64) = ui14a_direct::sbt_text_string;
-    @sim_world: &ee_sim::World; fn sbt_node_hot_key(node: usize) -> Option<HotKey> = uit_globals::sbt_node_hot_key;
+    @sim_world: &ee_sim::World; fn sbt_node_hot_key(node: TechNodeId) -> Option<HotKey> = uit_globals::sbt_node_hot_key;
     @sim_world: &ee_sim::World; fn sbt_text_upgrade_name(rec: &mut FormCallHead, class: i64) = ui15a_direct::sbt_text_upgrade_name;
     @sim_world: &ee_sim::World; fn sbt_trade_price(resource: i64, buy: bool) -> i64 = ui14a_direct::sbt_trade_price;
     fn sbt_main_group_l1c(value: i64) = ui14a_direct::sbt_main_group_l1c;
     fn sbt_main_group_reset() = ui14a_direct::sbt_main_group_reset;
     // EEUIFMGMainGroup.cpp's (main_group_calls.rs)
     fn mg_remove_hot_keys(group: usize) = ui15a_direct::mg_remove_hot_keys;
-    fn mg_hide(group: usize, control: u32) = tk_direct::mg_hide;
-    fn mg_show(group: usize, control: u32) = tk_direct::mg_show;
-    fn mg_cancel_hidden(group: usize) -> bool = tk_direct::mg_cancel_hidden;
+    fn mg_hide(control: u32) = tk_direct::mg_hide;
+    fn mg_show(control: u32) = tk_direct::mg_show;
+    fn mg_cancel_hidden() -> bool = tk_direct::mg_cancel_hidden;
     fn mg_mode(group: usize) -> i64 = ui15a_direct::mg_mode;
-    @sim_world: &ee_sim::World; fn mg_unit_complex(unit: usize) -> usize = uit_direct::mg_unit_complex;
-    @sim_world: &ee_sim::World; fn mg_unit_alive(unit: usize) -> bool = uit_direct::mg_unit_alive;
-    @sim_world: &ee_sim::World; fn mg_unit_player(unit: usize) -> usize = uit_direct::mg_unit_player;
-    @sim_world: &ee_sim::World; fn mg_unit_class_type(unit: usize) -> u32 = uit_direct::mg_unit_class_type;
-    @sim_world: &ee_sim::World; fn mg_unit_id(unit: usize) -> u32 = uit_direct::mg_unit_id;
-    @sim_world: &ee_sim::World; fn mg_class_command(unit: usize, index: u32) -> u64 = uit_direct::mg_class_command;
-    @sim_world: &ee_sim::World; fn mg_research_count(unit: usize) -> i64 = ui15a_direct::mg_research_count;
-    @sim_world: &ee_sim::World; fn mg_research_tech(unit: usize, index: i64) -> i64 = ui15a_direct::mg_research_tech;
-    @sim_world: &ee_sim::World; fn mg_complex_built(complex: usize) -> bool = uit_direct::mg_complex_built;
-    @sim_world: &ee_sim::World; fn mg_complex_commandable(complex: usize) -> bool = uit_direct::mg_complex_commandable;
-    @sim_world: &ee_sim::World; fn mg_complex_airport(complex: usize) -> bool = uit_direct::mg_complex_airport;
-    @sim_world: &ee_sim::World; fn mg_research_queued(complex: usize, node: usize) -> bool = ui15a_direct::mg_research_queued;
-    @sim_world: &ee_sim::World; fn mg_current_player() -> usize = uit_world::mg_current_player;
-    @sim_world: &ee_sim::World; fn mg_player_observer(player: usize) -> bool = uit_direct::mg_player_observer;
-    @sim_world: &ee_sim::World; fn mg_player_human(player: usize) -> bool = ui14a_direct::mg_player_human;
-    @sim_world: &ee_sim::World; fn mg_rally_powers(player: usize, unit: usize) -> RallyPowers = uit_direct::mg_rally_powers;
-    @sim_world: &ee_sim::World; fn mg_player_node(player: usize, technology: i64) -> usize = tech_direct::mg_player_node;
-    fn mg_button_object(index: u32) -> usize = ui14a_direct::mg_button_object;
-    fn mg_object_position(object: usize) -> i64 = uit_direct::mg_object_position;
+    @sim_world: &ee_sim::World; fn mg_unit_complex(unit: UnitHandle) -> Option<UnitHandle> = uit_direct::mg_unit_complex;
+    @sim_world: &ee_sim::World; fn mg_unit_alive(unit: UnitHandle) -> bool = uit_direct::mg_unit_alive;
+    @sim_world: &ee_sim::World; fn mg_unit_player(unit: UnitHandle) -> Option<PlayerHandle> = uit_direct::mg_unit_player;
+    @sim_world: &ee_sim::World; fn mg_unit_class_type(unit: UnitHandle) -> u32 = uit_direct::mg_unit_class_type;
+    @sim_world: &ee_sim::World; fn mg_unit_id(unit: UnitHandle) -> u32 = uit_direct::mg_unit_id;
+    @sim_world: &ee_sim::World; fn mg_class_command(unit: UnitHandle, index: u32) -> u32 = uit_direct::mg_class_command;
+    @sim_world: &ee_sim::World; fn mg_research(unit: UnitHandle, out: &mut Vec<i32>) = ui15a_direct::mg_research;
+    @sim_world: &ee_sim::World; fn mg_complex_built(complex: UnitHandle) -> bool = uit_direct::mg_complex_built;
+    @sim_world: &ee_sim::World; fn mg_complex_commandable(complex: UnitHandle) -> bool = uit_direct::mg_complex_commandable;
+    @sim_world: &ee_sim::World; fn mg_complex_airport(complex: UnitHandle) -> bool = uit_direct::mg_complex_airport;
+    @sim_world: &ee_sim::World; fn mg_research_queued(complex: UnitHandle, node: TechNodeId) -> bool = ui15a_direct::mg_research_queued;
+    @sim_world: &ee_sim::World; fn mg_current_player() -> Option<PlayerHandle> = uit_world::mg_current_player;
+    @sim_world: &ee_sim::World; fn mg_player_observer(player: PlayerHandle) -> bool = uit_direct::mg_player_observer;
+    @sim_world: &ee_sim::World; fn mg_player_human(player: PlayerHandle) -> bool = ui14a_direct::mg_player_human;
+    @sim_world: &ee_sim::World; fn mg_rally_powers(player: PlayerHandle, unit: UnitHandle) -> RallyPowers = uit_direct::mg_rally_powers;
+    @sim_world: &ee_sim::World; fn mg_player_node(player: PlayerHandle, technology: i32) -> Option<TechNodeId> = tech_direct::mg_player_node;
+    fn mg_button_exists(index: u32) -> bool = ui14a_direct::mg_button_exists;
+    fn mg_button_position(index: u32) -> i64 = ui14a_direct::mg_button_position;
     fn mg_object_id(object: usize) -> i64 = uit_direct::mg_object_id;
-    @sim_world: &ee_sim::World; fn mg_node_object(node: usize) -> usize = uit_direct::mg_node_object;
-    @sim_world: &ee_sim::World; fn mg_node_available(node: usize) -> bool = ui14a_direct::mg_node_available;
-    @sim_world: &ee_sim::World; fn mg_node_allowed(node: usize) -> bool = uit_direct::mg_node_allowed;
+    @sim_world: &ee_sim::World; fn mg_node_position(node: TechNodeId) -> i64 = uit_direct::mg_node_position;
+    @sim_world: &ee_sim::World; fn mg_node_command(node: TechNodeId) -> i64 = uit_direct::mg_node_command;
+    @sim_world: &ee_sim::World; fn mg_node_available(node: TechNodeId) -> bool = ui14a_direct::mg_node_available;
+    @sim_world: &ee_sim::World; fn mg_node_allowed(node: TechNodeId) -> bool = uit_direct::mg_node_allowed;
     fn mg_hot_key_always_fire(key: HotKey) = tk_direct::mg_hot_key_always_fire;
     fn mg_add_hot_key(group: usize, key: HotKey) = ui15a_direct::mg_add_hot_key;
     fn mg_hot_key_copy(group: usize, key: HotKey) -> HotKey = ui15a_direct::mg_hot_key_copy;
@@ -1226,24 +1237,24 @@ shims! {
     @sim_world: &mut ee_sim::World; fn ev_timer_expired() -> i32 = crate::civilization::civ_whole_ffi::ee_screens_cb_timer_expired;
     @sim_world: &ee_sim::World; fn ev_end_cinematic() = ui14a_direct::ev_end_cinematic;
     @sim_world: &mut ee_sim::World; fn mg_saved_groups_reset() = ui15a_direct::mg_saved_groups_reset;
-    @sim_world: &mut ee_sim::World; fn mg_remove_cloak(unit: usize) = ui14a_direct::mg_remove_cloak;
-    @sim_world: &mut ee_sim::World; fn mg_add_cloak(unit: usize) = ui14a_direct::mg_add_cloak;
-    @sim_world: &ee_sim::World; fn mg_box_fill(group: usize, unit: usize) = ui15a_direct::mg_box_fill;
-    @sim_world: &ee_sim::World; fn mg_box_refresh(group: usize, unit: usize) = ui15a_direct::mg_box_refresh;
+    @sim_world: &mut ee_sim::World; fn mg_remove_cloak(unit: UnitHandle) = ui14a_direct::mg_remove_cloak;
+    @sim_world: &mut ee_sim::World; fn mg_add_cloak(unit: UnitHandle) = ui14a_direct::mg_add_cloak;
+    @sim_world: &ee_sim::World; fn mg_box_fill(group: usize, unit: Option<UnitHandle>) = ui15a_direct::mg_box_fill;
+    @sim_world: &ee_sim::World; fn mg_box_refresh(group: usize, unit: UnitHandle) = ui15a_direct::mg_box_refresh;
     @sim_world: &ee_sim::World; fn mg_box_hide(group: usize) = ui15a_direct::mg_box_hide;
-    @sim_world: &ee_sim::World; fn mg_box_queued(group: usize, unit: usize) = ui15a_direct::mg_box_queued;
+    @sim_world: &ee_sim::World; fn mg_box_queued(group: usize, unit: UnitHandle) = ui15a_direct::mg_box_queued;
     @sim_world: &ee_sim::World; fn hud_icon_bar_update() -> bool = hud_model::refresh_icons;
-    @sim_world: &ee_sim::World; fn mg_unit_behavior_is(unit: usize, behavior: i64) -> bool = ui15a_direct::mg_unit_behavior_is;
+    @sim_world: &ee_sim::World; fn mg_unit_behavior_is(unit: UnitHandle, behavior: i64) -> bool = ui15a_direct::mg_unit_behavior_is;
     fn mg_object_has_hot_key(index: u32) -> bool = ui14a_direct::mg_object_has_hot_key;
     fn mg_object_hot_key(index: u32) -> Option<HotKey> = ui14a_direct::mg_object_hot_key;
     @sim_world: &ee_sim::World; fn mg_minutes_seconds(time: u32, minutes: EeScreensShimULongOut, seconds: EeScreensShimULongOut) = uit_globals::mg_minutes_seconds;
-    fn mg_timer_text(group: usize, control: u32, text: EeScreensShimText) = ui15a_direct::mg_timer_text;
-    @sim_world: &ee_sim::World; fn mg_world_unit(id: u32) -> usize = uit_world::mg_world_unit;
+    fn mg_timer_text(control: u32, text: EeScreensShimText) = ui15a_direct::mg_timer_text;
+    @sim_world: &ee_sim::World; fn mg_world_unit(id: u32) -> Option<UnitHandle> = uit_world::mg_world_unit;
     @sim_world: &ee_sim::World; fn mg_formation_type() -> i64 = es_direct::mg_formation_type;
     fn mg_verify(line: i64) = ui15a_direct::mg_verify;
-    @sim_world: &ee_sim::World; fn mg_time_left(unit: usize, queue: i64) -> i64 = ui14a_direct::mg_time_left;
-    @sim_world: &ee_sim::World; fn mg_queue_size(unit: usize) -> i64 = ui14a_direct::mg_queue_size;
-    @sim_world: &ee_sim::World; fn mg_queue_key(unit: usize, index: u32) -> i64 = ui14a_direct::mg_queue_key;
+    @sim_world: &ee_sim::World; fn mg_time_left(unit: UnitHandle, queue: i64) -> i64 = ui14a_direct::mg_time_left;
+    @sim_world: &ee_sim::World; fn mg_queue_size(unit: UnitHandle) -> i64 = ui14a_direct::mg_queue_size;
+    @sim_world: &ee_sim::World; fn mg_queue_key(unit: UnitHandle, index: u32) -> i64 = ui14a_direct::mg_queue_key;
     // EEUIMiniMap.cpp's (mini_map_calls.rs)
     fn mm_modifiers() -> u32 = input_direct::mm_modifiers;
     fn mm_window_width() -> u32 = obj_direct::mm_window_width;

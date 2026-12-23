@@ -245,19 +245,19 @@ pub(crate) fn in_cinematic(world: &ee_sim::World) -> bool {
 /// The current player's `mSelectedViewedUnit`.
 pub(crate) fn viewed_unit(world: &ee_sim::World) -> Option<PanelUnit> {
     let scope = WorldScope::borrowed(world, None);
-    PanelUnit::from_handle(current(&scope)?.selected_viewed_unit_handle() as usize)
+    UnitHandle::from_u64(current(&scope)?.selected_viewed_unit_handle()).map(PanelUnit)
 }
 
 /// The current player's unit with this saved ID.
 pub(crate) fn player_unit(id: u32, world: &ee_sim::World) -> Option<PanelUnit> {
     let (handle, _) = local_unit(&WorldScope::borrowed(world, None), id, world)?;
-    PanelUnit::from_handle(handle as usize)
+    UnitHandle::from_u64(handle).map(PanelUnit)
 }
 
 /// The main panel group's reads of a unit. A unit that is gone reads as nothing.
 impl PanelUnit {
     fn view(self, world: &ee_sim::World) -> Option<UnitView<'_>> {
-        UnitView::from_world_handle(world, self.handle() as u64)
+        UnitView::from_world_handle(world, self.0.raw_u64())
     }
 
     fn complex_view(self, world: &ee_sim::World) -> Option<UnitView<'_>> {
@@ -275,7 +275,7 @@ impl PanelUnit {
     pub(crate) fn traits(self, world: &ee_sim::World) -> UnitTraits {
         let local = current_handle(&WorldScope::borrowed(world, None));
         crate::gamecpp::records::read_unit_in(
-            crate::gamecpp::records::UnitKey::Handle(self.handle()),
+            crate::gamecpp::records::UnitKey::of(self.0),
             |world, u| {
                 let owner = u.rts.mPlayer.map_or(0, |id| world.player_handle(id));
                 let class = u.unit.mUnitClass.and_then(|id| world.class(id));

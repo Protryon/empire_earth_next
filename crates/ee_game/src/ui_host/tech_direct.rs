@@ -6,7 +6,9 @@
 
 #![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
 
-use crate::tech_tree::objects::{get, handle_of, player_tree, tree_data, with_tree};
+use ee_sim::ids::{PlayerHandle, TechNodeId};
+
+use crate::tech_tree::objects::{get, player_tree, tree_data, with_tree};
 
 use crate::gamecpp::map::local_player as current_player;
 use crate::tech_tree::objects::world_player as player_at;
@@ -37,11 +39,11 @@ pub(crate) fn mf_player_media_id(sim_world: &ee_sim::World) -> i64 {
 }
 
 /// `player->GetTechTree()->Get(technology)`.
-pub(crate) fn mg_player_node(player: usize, technology: i64, sim_world: &ee_sim::World) -> usize {
-    handle_of(get(player_tree(player, sim_world), technology as i32, sim_world))
+pub(crate) fn mg_player_node(player: PlayerHandle, technology: i32, sim_world: &ee_sim::World) -> Option<TechNodeId> {
+    get(player_tree(player.raw(), sim_world), technology, sim_world)
 }
 
 /// `gWorld.GetCurrentPlayer()->GetTechTree()->Get(technology)` (the upgrade button's and the portrait's).
-pub(crate) fn up_node(technology: i64, sim_world: &ee_sim::World) -> Option<ee_sim::ids::TechNodeId> {
+pub(crate) fn up_node(technology: i64, sim_world: &ee_sim::World) -> Option<TechNodeId> {
     get(player_tree(current_player(sim_world), sim_world), technology as i32, sim_world)
 }
