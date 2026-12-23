@@ -992,7 +992,7 @@ fn the_short_turn_of_a_fish_leaves_what_the_full_one_does() {
     const FOOD: i32 = 300;
 
     /// The phases of three ticks, and all they can change: both units, the random draws and the outputs.
-    fn play(recorded: bool, action: EEUnitActionID, change: fn(&mut Unit)) -> (usize, String) {
+    fn play(recorded: bool, swims: bool, action: EEUnitActionID, change: fn(&mut Unit)) -> (usize, String) {
         let driver = Driver::new(123);
         let store = driver.store.as_ref();
         let shared = store.shared();
@@ -1008,6 +1008,7 @@ fn the_short_turn_of_a_fish_leaves_what_the_full_one_does() {
             fish.links.mAIScript = commands.install(world, b"fish");
             let command = ActionHandle::from_u64(script::class_action(world, &fish, action as i32));
             world.unit_classes_mut().insert(class, fish);
+            active_set_list_in(world, StepList::Update, &AMBIENT);
             for id in AMBIENT {
                 let id = world.units().id_by_saved(SavedUnitId::new(id)).unwrap();
                 let unit = world.units_mut().get_mut(id).unwrap();
@@ -1021,6 +1022,11 @@ fn the_short_turn_of_a_fish_leaves_what_the_full_one_does() {
                 change(unit);
             }
         });
+        let units = || {
+            let unit = |id| store.inspect(|w| format!("{:?}", w.units().get_by_saved(SavedUnitId::new(id)).unwrap()));
+            AMBIENT.map(unit)
+        };
+        let start = units();
         let mut phases = 0;
         for tick in 1..=3 {
             set_fixture_clock(store, |clock| {
@@ -1036,8 +1042,10 @@ fn the_short_turn_of_a_fish_leaves_what_the_full_one_does() {
             store.inspect(|world| updates.finish(world.saved_physics().mNumTicksDone, world)).unwrap();
         }
         drop(records);
+        let units = units();
+        // Two turns that did nothing would also be equal.
+        assert!(!swims || units.iter().zip(&start).all(|(now, start)| now != start), "a unit had no turn");
         let state = store.update(|world| {
-            let units = AMBIENT.map(|id| format!("{:?}", world.units().get_by_saved(SavedUnitId::new(id)).unwrap()));
             let outputs = world.take_outputs().map_or(0, |outputs| outputs.len());
             format!("{units:?} seed {} label {} outputs {outputs}", world.gameplay_seed(), world.draw_label())
         });
@@ -1057,8 +1065,8 @@ fn the_short_turn_of_a_fish_leaves_what_the_full_one_does() {
         ("disabled", false, kActionIdle, |fish| fish.complex.mIsDisabled = true),
     ];
     for (name, short, action, change) in cases {
-        let (full_phases, full) = play(true, action, change);
-        let (phases, state) = play(false, action, change);
+        let (full_phases, full) = play(true, short, action, change);
+        let (phases, state) = play(false, short, action, change);
         assert_eq!(state, full, "{name}");
         assert_eq!(phases < full_phases, short, "{name}: {phases} phases, {full_phases} in full");
     }
