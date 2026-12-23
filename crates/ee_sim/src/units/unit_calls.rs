@@ -141,7 +141,7 @@ pub mod game {
             if self.complex {
                 cu_body::invalidate(&mut Complex::for_owner(owner), Some(self.handle), sim_world)
             } else {
-                eu_more::remove(&mut eu_more::Game::for_owner(owner), self.handle.raw_u64(), false, sim_world)
+                eu_more::remove(&mut eu_more::Game::for_owner(owner), self.handle, false, sim_world)
             }
         }
 

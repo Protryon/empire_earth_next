@@ -22,11 +22,11 @@ impl UnitRecords for crate::World {
 
 pub(super) trait Lifecycle: UnitRecords {
     #[cfg(test)]
-    fn reset_complex(&mut self, unit: u64);
+    fn reset_complex(&mut self, unit: UnitHandle);
     #[cfg(test)]
-    fn free_node(&mut self, unit: u64);
-    fn removal_media(&mut self, unit: u64, complex: bool, sim_world: &mut crate::World);
-    fn invalidate(&mut self, unit: u64, sim_world: &mut crate::World);
+    fn free_node(&mut self, unit: UnitHandle);
+    fn removal_media(&mut self, unit: UnitHandle, complex: bool, sim_world: &mut crate::World);
+    fn invalidate(&mut self, unit: UnitHandle, sim_world: &mut crate::World);
 }
 
 /// RTSUnit::Reset preserves dynamic kind and store membership.
@@ -157,7 +157,7 @@ fn publish(
 }
 
 #[cfg(test)]
-fn finish_complex(h: &mut impl Lifecycle, unit: u64, sim_world: &mut crate::World) {
+fn finish_complex(h: &mut impl Lifecycle, unit: UnitHandle, sim_world: &mut crate::World) {
     h.reset_complex(unit);
     h.records(|w| zero_holders(w, unit), sim_world);
 }
@@ -256,11 +256,11 @@ pub(super) fn clear(record: &mut crate::world::Unit) {
 }
 
 #[cfg(test)]
-fn last_dereference(h: &mut impl Lifecycle, unit: u64, sim_world: &mut crate::World) {
+fn last_dereference(h: &mut impl Lifecycle, unit: UnitHandle, sim_world: &mut crate::World) {
     h.free_node(unit);
     assert!(h.records(|world| BaseDestruction::after_free(world, unit), sim_world).finish().is_none());
 }
-fn removal_media(world: &mut crate::World, unit: u64, complex: bool, now: i32) -> bool {
+fn removal_media(world: &mut crate::World, unit: UnitHandle, complex: bool, now: i32) -> bool {
     let foundation = complex && rec::unit_in(world, unit).is_some_and(|u| u.complex.mIsFoundation);
     crate::units::uc_rest::unit_removed(world, unit, || now);
     foundation
@@ -268,18 +268,17 @@ fn removal_media(world: &mut crate::World, unit: u64, complex: bool, now: i32) -
         && !crate::world::WorldView::from_world(world).is_some_and(|v| v.clearing())
 }
 
-pub(super) fn remove(h: &mut impl Lifecycle, unit: u64, complex: bool, sim_world: &mut crate::World) {
+pub(super) fn remove(h: &mut impl Lifecycle, unit: UnitHandle, complex: bool, sim_world: &mut crate::World) {
     h.removal_media(unit, complex, sim_world);
     h.invalidate(unit, sim_world)
 }
 
 /// After media callbacks, resolve the current complex link when invalidating
 /// the roster entry. Queue the deactivation before any validity warning.
-pub(super) fn deactivate(world: &mut crate::World, unit: u64) {
+pub(super) fn deactivate(world: &mut crate::World, unit: UnitHandle) {
     UnitEdit::HitPoints(0).apply_in(world, unit);
     if let Some(complex) = rec::unit_in(world, unit).and_then(|u| u.unit.mComplexUnit) {
-        let handle = world.units().handle_of_opt(Some(complex));
-        crate::app::active_ffi::queue_unit_in(world, handle, false);
+        crate::app::active_ffi::queue_unit_in(world, world.units().handle_of_opt(Some(complex)), false);
     }
 }
 
@@ -287,11 +286,11 @@ fn scaled_health(points: i32, source_max: i32, target_max: i32) -> i32 {
     let fraction = points as f32 / source_max as f32;
     lrintf(target_max as f32 * fraction)
 }
-pub(super) fn copy_from(w: &mut crate::World, unit: u64, other: u64) {
+pub(super) fn copy_from(w: &mut crate::World, unit: UnitHandle, other: Option<UnitHandle>) {
     let other = rec::unit_in(w, other).filter(|x| x.rts.mObjectKind.mValue >= EE_OBJECT_UNIT);
-    let (source, points, kind, amount) = other
-        .map_or((0, 0, 0, 0), |u| (u.as_handle(), u.unit.mHitPoints, u.unit.mResourceType, u.unit.mResourceAmount));
-    let source_max = player_upgrades::max_hit_points_in(w, source).unwrap_or_default();
+    let (points, kind, amount) =
+        other.map_or((0, 0, 0), |u| (u.unit.mHitPoints, u.unit.mResourceType, u.unit.mResourceAmount));
+    let source_max = other.and_then(|u| player_upgrades::max_hit_points_in(w, u.key()?)).unwrap_or_default();
     let target_max = player_upgrades::max_hit_points_in(w, unit).unwrap_or_default();
     if let Some(dst) = rec::unit_mut_in(w, unit) {
         dst.unit.mResourceType = kind;
@@ -425,12 +424,12 @@ pub mod game {
 
     pub(crate) use super::{Game, OwnedGame};
     impl Lifecycle for OwnedGame<'_> {
-        fn removal_media(&mut self, unit: u64, complex: bool, sim_world: &mut crate::World) {
+        fn removal_media(&mut self, unit: UnitHandle, complex: bool, sim_world: &mut crate::World) {
             let deferred = self.records(
                 |world| {
                     let now = world.shared.clock.presentation_ms() as i32;
                     removal_media(world, unit, complex, now)
-                        .then(|| crate::world::preload::PreloadPost::class(world, unit, false))
+                        .then(|| crate::world::preload::PreloadPost::class(world, unit.raw_u64(), false))
                 },
                 sim_world,
             );
@@ -439,16 +438,14 @@ pub mod game {
             } else {
                 crate::units::upgrade_media::game::unit_class_media(
                     self.owner,
-                    unit,
+                    unit.raw_u64(),
                     crate::units::upgrade_media::Request::Unload,
                     sim_world,
                 );
             }
         }
-        fn invalidate(&mut self, unit: u64, sim_world: &mut crate::World) {
-            if let Some(unit) = crate::ids::UnitHandle::from_u64(unit) {
-                crate::units::player_roster::invalidate(self.owner, unit, sim_world);
-            }
+        fn invalidate(&mut self, unit: UnitHandle, sim_world: &mut crate::World) {
+            crate::units::player_roster::invalidate(self.owner, unit, sim_world);
         }
     }
 }

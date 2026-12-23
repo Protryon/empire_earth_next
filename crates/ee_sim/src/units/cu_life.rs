@@ -245,7 +245,7 @@ impl super::step::UnitStep<'_> {
         use crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         let dst = self.world.units().get(self.key?)?;
         if dst.rts.mObjectKind.mValue != EE_OBJECT_COMPLEX_UNIT {
-            super::eu_more::copy_from(self.world, UnitHandle::opt_u64(self.handle), UnitHandle::opt_u64(source));
+            super::eu_more::copy_from(self.world, self.handle?, source);
             return None;
         }
         if !super::rec::unit_in(self.world, source)
@@ -383,7 +383,7 @@ impl CopyPair<'_> {
             return Some(release);
         }
         super::goals::refresh_both_in(step.world, UnitHandle::opt_u64(step.handle));
-        super::eu_more::copy_from(step.world, UnitHandle::opt_u64(step.handle), UnitHandle::opt_u64(rts));
+        super::eu_more::copy_from(step.world, step.handle?, rts);
         None
     }
 

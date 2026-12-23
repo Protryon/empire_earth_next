@@ -345,7 +345,7 @@ impl Action {
 
     fn invalidate(w: &mut World, unit: UnitHandle, deactivated: bool) -> Self {
         if !deactivated {
-            super::eu_more::deactivate(w, unit.raw_u64());
+            super::eu_more::deactivate(w, unit);
             if !w.units().get_by_handle(unit).expect("unit").rts.mIsValid {
                 return Self::InvalidUnit(unit);
             }
