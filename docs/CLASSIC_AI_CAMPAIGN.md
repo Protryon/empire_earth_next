@@ -38,6 +38,15 @@ stalemate into an 85-minute win. It also delayed two wins.
 On eight further maps it changed no simulation checks through
 minute 105. Keep the ordinary targets.
 
+## Training with spare resources
+
+In one [town with idle Barracks](CLASSIC_ALTERNATIVE_TROOPS.md),
+all 181 requests needed gold. Asking for a different unit
+while protecting the next advance saved 29 citizens. The
+same policy turned another capped game into a loss. Waiting
+for four eligible observations still cost 17 citizens across
+six trials. Check the local matchup before changing orders.
+
 ## Defenders during an age advance
 
 In nine towns under attack, [paying for reinforcements](CLASSIC_DEFENSE_FUNDING.md)
