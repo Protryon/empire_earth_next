@@ -8,12 +8,10 @@ use crate::World;
 
 /// Whether the sender in `slot` may give this order. The world alone decides, so every machine answers alike.
 pub fn is_for_its_sender(world: &World, slot: u8, record: &Record<'_>) -> bool {
-    #[allow(unused)]
     let own_seat = |index: i32| {
         let named = usize::try_from(index).ok().and_then(|index| seat(world, index));
         named.is_some() && named == sender(world, slot).map(Player::handle)
     };
-    #[allow(unused)]
     let own_unit = |id: u32| {
         let owner = owner(world, id);
         owner.is_some() && owner == sender(world, slot).map(Player::handle)
@@ -21,6 +19,7 @@ pub fn is_for_its_sender(world: &World, slot: u8, record: &Record<'_>) -> bool {
     match record.message_type {
         t::BUILD_WALL => own_seat(record.i32(4)),
         t::BUILD_GATE => own_seat(record.gate_order().player),
+        t::IMPROVE_UNIT => own_unit(record.u32(1)),
         _ => true,
     }
 }
@@ -101,6 +100,13 @@ mod tests {
     fn a_gate_is_built_for_the_sender() {
         for (index, runs) in SEATS {
             check(t::BUILD_GATE, 4, index.cast_unsigned(), runs);
+        }
+    }
+
+    #[test]
+    fn the_sender_improves_only_own_units() {
+        for (unit, runs) in UNITS {
+            check(t::IMPROVE_UNIT, 1, unit, runs);
         }
     }
 }
