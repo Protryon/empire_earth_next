@@ -87,6 +87,7 @@ pub(crate) fn local_address() -> Vec<u8> {
 // ---- the user interface
 
 use crate::ui_runtime::ui_objects::UiSignal;
+use crate::ui_runtime::ui_thread::LobbyUpdate;
 
 /// `gUserInterface->PostCancelGame()` (0x412).
 pub(crate) fn ui_cancel_game() {
@@ -100,7 +101,7 @@ pub(crate) fn ui_host_migrated() {
 
 /// `gUserInterface->PostLobbyUpdateForm()` (0x438).
 pub(crate) fn ui_lobby_form() {
-    UiSignal::LobbyForm.post();
+    UiSignal::Lobby(LobbyUpdate::Form).post();
 }
 
 /// `gUserInterface->OpenForm(gUIManager->GetFormByID(id))` (0x40d).

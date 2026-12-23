@@ -1,13 +1,15 @@
-//! The live host of the UI thread's messages (`ui_thread.rs`) over the one-statement shims.
+//! The live host of the UI thread's signals (`ui_thread.rs`) over the one-statement shims.
 
 use crate::hud::main_form::HudUpdate;
 use crate::iced_ui;
 use crate::menu::chat_log::ChatLogEntry;
+use crate::menu::dialog::request::Answer;
 use crate::ui_host::game_cpp::Cpp;
 use crate::ui_host::ui_calls;
+use crate::ui_runtime::game_event::Record;
 use crate::ui_runtime::ui_game::{self, BuilderRequest, StartHost};
 use crate::ui_runtime::ui_game_calls::GameHost;
-use crate::ui_runtime::ui_objects::{self, EeScreensUserInterfaceFields, UI};
+use crate::ui_runtime::ui_objects::{self, EeScreensUserInterfaceFields, QueuedDialog, UI};
 use crate::ui_runtime::ui_thread::{LobbyUpdate, MessageHost, UiLock};
 use crate::ui_runtime::world_form::{self, FormKey};
 use crate::ui_runtime::world_stack;
@@ -40,7 +42,7 @@ impl<'a, C: Cpp> Messages<'a, C> {
     }
 }
 
-/// Message 0x41b: the screen capture `capture`, drawn by the graphics thread and waited for, then freed. `plain`: the
+/// The screen capture `capture`, drawn by the graphics thread and waited for, then freed. `plain`: the
 /// screen as it is shown; otherwise the user interface is left out of the picture. Call it with no World held: the
 /// graphics thread enters the World for the capture's frames.
 pub(crate) fn take_capture<C: Cpp + ?Sized>(c: &mut C, capture: usize, plain: bool) {
@@ -93,7 +95,7 @@ impl<C: Cpp> MessageHost for Messages<'_, C> {
     fn sleep(&mut self) {
         self.0.c.sleep(1);
     }
-    fn change_rasterizer(&mut self, _rasterizer: i32, _screen: i32, world: &mut World) {
+    fn change_rasterizer(&mut self, world: &mut World) {
         ui_calls::change_rasterizer(self.0.c, world);
     }
 
@@ -143,12 +145,6 @@ impl<C: Cpp> MessageHost for Messages<'_, C> {
         }
         world_stack::pop_to(Some(form), world);
     }
-    fn on_stack(&mut self, form: Option<FormKey>) -> bool {
-        world_stack::on_stack(form)
-    }
-    fn delete_form(&mut self, form: FormKey, world: &mut World) {
-        self.0.c.uim_delete_form(FormKey::word(Some(form)), world);
-    }
     fn redraw(&mut self) {
         crate::frame::request_redraw();
     }
@@ -164,10 +160,10 @@ impl<C: Cpp> MessageHost for Messages<'_, C> {
     fn set_bar(&mut self, id: u32, bar: u32, value: i32) {
         iced_ui::with_nav_model(id, |model| model.set_bar_value(bar, value));
     }
-    fn show_loading_text(&mut self, text: i64) {
+    fn show_loading_text(&mut self, text: i32) {
         self.0.c.uim_show_loading_text(text);
     }
-    fn select_editor_tab(&mut self, tab: u8, page: i64, world: &mut World) {
+    fn select_editor_tab(&mut self, tab: u8, page: i32, world: &mut World) {
         self.0.c.uim_select_tab(tab, page, world);
     }
 
@@ -195,28 +191,14 @@ impl<C: Cpp> MessageHost for Messages<'_, C> {
         crate::menu::shells_saved::refresh(self.0.c, control, false, record, world);
     }
 
-    fn show_information(&mut self, key: usize, world: &mut World) {
-        if let Some(dialog) = self.0.ui.queued_dialog(key) {
-            self.0.c.uim_show_information(ui_objects::main_game_word(), key, dialog, world);
-        }
+    fn show_information(&mut self, key: usize, dialog: &QueuedDialog, world: &mut World) {
+        self.0.c.uim_show_information(ui_objects::main_game_word(), key, dialog.clone(), world);
     }
-    fn log_dialog(&mut self, key: usize) {
-        crate::menu::chat_log_ffi::log_dialog(self.0.ui, key);
+    fn log_dialog(&mut self, dialog: &QueuedDialog) {
+        crate::menu::chat_log_ffi::log_dialog(self.0.ui.owner, &dialog.message);
     }
-    fn delete_dialog(&mut self, key: usize) {
-        self.0.ui.release_dialog(key);
-    }
-    fn has_error_callback(&mut self, key: usize) -> bool {
-        self.0.c.uim_error_has_callback(key)
-    }
-    fn call_error_callback(&mut self, key: usize, world: &mut World) {
-        self.0.c.uim_error_callback(key, world);
-    }
-    fn delete_error_data(&mut self, key: usize) {
-        self.0.c.uim_delete_error_data(key);
-    }
-    fn take_chat(&mut self, key: usize) -> Option<ChatLogEntry> {
-        self.0.ui.owner.ui.take_chat(key)
+    fn run_answer(&mut self, answer: Answer, world: &mut World) {
+        crate::menu::question_answers_ffi::run(answer, world);
     }
     fn show_chat(&mut self, line: &ChatLogEntry) {
         if self.main_form() != 0 {
@@ -229,19 +211,16 @@ impl<C: Cpp> MessageHost for Messages<'_, C> {
         crate::menu::chat_log_ffi::add(self.0.ui.owner, line);
     }
 
-    fn process_event(&mut self, key: usize, world: &mut World) {
-        if let Some(event) = UI.matching(self.0.ui).and_then(|ui| ui.take_event(key)) {
-            event.process(0, None, world);
-        }
+    fn process_event(&mut self, event: &Record, world: &mut World) {
+        event.process(0, None, world);
     }
-    fn quick_load(&mut self, key: usize, world: &mut World) {
+    fn quick_load(&mut self, world: &mut World) {
         // The editor owns the shared quick-save file. Loading reads from
         // disk and must not change the flags of an already queued save.
         let c = &mut *self.0.c;
         let load = c.new_editor_quick_load();
         c.post_action(load, world);
         c.action_dereference(load, world);
-        c.action_dereference(key, world);
     }
     fn quit(&mut self) {
         if let Some(ui) = UI.matching(self.0.ui) {
@@ -250,9 +229,7 @@ impl<C: Cpp> MessageHost for Messages<'_, C> {
     }
     fn queue_done(&mut self) {
         if let Some(ui) = UI.matching(self.0.ui) {
-            if let Some(event) = &ui.mMessageQueueDone {
-                event.set();
-            }
+            ui.mMessageQueueDone.set();
         }
     }
 
@@ -267,18 +244,6 @@ impl<C: Cpp> MessageHost for Messages<'_, C> {
     }
     fn load_from_editor(&mut self, world: &mut World) {
         ui_game::start_loading_from_editor(&mut self.0, world);
-    }
-    fn host_gone(&mut self, world: &mut World) {
-        let c = &mut *self.0.c;
-        c.set_quit_flag();
-        let action = c.boot_client_host_gone_new();
-        c.post_action(action, world);
-        c.action_dereference(action, world);
-        c.client_disconnect();
-        if c.communications() != 0 {
-            c.delete_communications();
-        }
-        ui_calls::new_client(c, self.0.ui.owner);
     }
     fn show_civilization_builder(&mut self, request: BuilderRequest, world: &mut World) {
         // The editor's civilization is held while the builder reads it. An editor that closed since the post has none.
@@ -354,21 +319,12 @@ mod tests {
     }
 
     #[test]
-    fn a_gone_host_boots_the_client() {
-        assert_eq!(
-            asked(Fake::default(), |h, w| h.host_gone(w)).1,
-            "set_quit_flag()\nboot_client_host_gone_new()\npost_action(0)\naction_dereference(0)\nclient_disconnect()\n\
-             communications()\nnew_client()\nclient_start_threads()"
-        );
-    }
-
-    #[test]
-    fn quick_load_posts_a_distinct_action_and_releases_both_references() {
+    fn quick_load_posts_its_own_action() {
         let mut fake = Fake::default();
         fake.answer("new_editor_quick_load", &[73]);
         assert_eq!(
-            asked(fake, |h, w| h.quick_load(91, w)).1,
-            "new_editor_quick_load()\npost_action(73)\naction_dereference(73)\naction_dereference(91)"
+            asked(fake, |h, w| h.quick_load(w)).1,
+            "new_editor_quick_load()\npost_action(73)\naction_dereference(73)"
         );
     }
 
@@ -377,15 +333,13 @@ mod tests {
         let mut fake = Fake::default();
         fake.answer("uim_gfx_paused", &[1]);
         assert!(asked(fake, |h, _| h.graphics_paused()).0);
-        // one released since its post is logged as an empty line
         let logged = |h: &mut Messages<'_, Fake>, _: &mut World| {
             crate::menu::chat_log_ffi::clear(h.0.ui.owner);
-            h.log_dialog(8);
+            let message = std::sync::Arc::new(ee_sim::scenario::elements::EESMDialogMessage::new());
+            h.log_dialog(&QueuedDialog { message, worker: Default::default() });
             crate::menu::chat_log_ffi::count(h.0.ui.owner)
         };
         assert_eq!(asked(Fake::default(), logged), (1, String::new()));
-        // a dialog released since its post shows nothing
-        assert_eq!(asked(Fake::default(), |h, w| h.show_information(8, w)).1, "");
     }
 
     /// The builder of an editor that closed since the post never opens.

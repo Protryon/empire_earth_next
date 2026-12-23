@@ -1,13 +1,14 @@
-//! The UI thread's message switch (`EEUserInterface::HandleMessage`, the 0x401..0x450 thread messages;
-//! `User Interface Thread/EEUserInterface.cpp`). The window's events are in `window_events.rs`.
+//! What the UI thread does for each signal of its queue (`EEUserInterface::HandleMessage`; `User Interface
+//! Thread/EEUserInterface.cpp`). The window's events are in `window_events.rs`.
 //!
 //! It is decisions over host calls ([`MessageHost`]): the forms, the graphics thread, the locks and the thread object
-//! are asked in the original's order, as often as the original asked them. The message codes and the two words of a
-//! message are the queue's; each arm reads its words into what its call takes. The live host is in
-//! `ui_message_calls.rs`.
+//! are asked in the original's order, as often as the original asked them. The live host is in `ui_message_calls.rs`.
 
 use crate::menu::chat_log::ChatLogEntry;
+use crate::menu::dialog::request::Answer;
+use crate::ui_runtime::game_event::Record;
 use crate::ui_runtime::ui_game::BuilderRequest;
+use crate::ui_runtime::ui_objects::{QueuedDialog, UiSignal};
 use crate::ui_runtime::world_form::FormKey;
 use ee_sim::World;
 
@@ -43,8 +44,7 @@ pub(crate) trait MessageHost {
     fn graphics_paused(&mut self) -> bool;
     /// A millisecond's sleep.
     fn sleep(&mut self);
-    /// `ChangeRasterizer(rasterizer, screen)`.
-    fn change_rasterizer(&mut self, rasterizer: i32, screen: i32, world: &mut World);
+    fn change_rasterizer(&mut self, world: &mut World);
 
     // ---- the screens
 
@@ -66,8 +66,6 @@ pub(crate) trait MessageHost {
     /// Close the top screen.
     fn pop(&mut self, world: &mut World);
     fn pop_to(&mut self, form: FormKey, world: &mut World);
-    fn on_stack(&mut self, form: Option<FormKey>) -> bool;
-    fn delete_form(&mut self, form: FormKey, world: &mut World);
     fn redraw(&mut self);
     /// The game screen at the game window's size.
     fn resize_to_game(&mut self, world: &mut World);
@@ -78,8 +76,8 @@ pub(crate) trait MessageHost {
     /// The status bar `bar` of the form `id`'s screen.
     fn set_bar(&mut self, id: u32, bar: u32, value: i32);
     /// The string `text` on the loading screen while it is the current one.
-    fn show_loading_text(&mut self, text: i64);
-    fn select_editor_tab(&mut self, tab: u8, page: i64, world: &mut World);
+    fn show_loading_text(&mut self, text: i32);
+    fn select_editor_tab(&mut self, tab: u8, page: i32, world: &mut World);
 
     // ---- the main game form
 
@@ -97,26 +95,20 @@ pub(crate) trait MessageHost {
 
     // ---- the dialogs and the chat
 
-    /// The queued dialog `key` as the main form's information.
-    fn show_information(&mut self, key: usize, world: &mut World);
-    /// The queued dialog's text into the chat log.
-    fn log_dialog(&mut self, key: usize);
-    fn delete_dialog(&mut self, key: usize);
-    /// The error box's answer `key` has a callback.
-    fn has_error_callback(&mut self, key: usize) -> bool;
-    fn call_error_callback(&mut self, key: usize, world: &mut World);
-    fn delete_error_data(&mut self, key: usize);
-    /// A payload is consumed even if the receiving HUD has closed.
-    fn take_chat(&mut self, key: usize) -> Option<ChatLogEntry>;
+    /// The dialog `key` as the main form's information.
+    fn show_information(&mut self, key: usize, dialog: &QueuedDialog, world: &mut World);
+    /// The dialog's text into the chat log.
+    fn log_dialog(&mut self, dialog: &QueuedDialog);
+    /// What the closed message box's answer asks for.
+    fn run_answer(&mut self, answer: Answer, world: &mut World);
     fn show_chat(&mut self, line: &ChatLogEntry);
     fn log_chat(&mut self, line: ChatLogEntry);
 
     // ---- the thread and its queue
 
-    /// The posted event `key` taken from the queue and run.
-    fn process_event(&mut self, key: usize, world: &mut World);
-    /// A quick load action posted for the queued save `key`, which is released.
-    fn quick_load(&mut self, key: usize, world: &mut World);
+    fn process_event(&mut self, event: &Record, world: &mut World);
+    /// A quick load action posted.
+    fn quick_load(&mut self, world: &mut World);
     fn quit(&mut self);
     /// Release the poster that waits for the queue's end.
     fn queue_done(&mut self);
@@ -128,17 +120,10 @@ pub(crate) trait MessageHost {
     fn save_and_test_scenario(&mut self, world: &mut World);
     fn test_scenario(&mut self, world: &mut World);
     fn load_from_editor(&mut self, world: &mut World);
-    /// The host has gone: the client booted, disconnected and made anew.
-    fn host_gone(&mut self, world: &mut World);
     fn show_civilization_builder(&mut self, request: BuilderRequest, world: &mut World);
     fn update_lobby(&mut self, update: LobbyUpdate, world: &mut World);
     fn show_lag_status(&mut self, player: u32, lagging: bool, world: &mut World);
 }
-
-/// `SwitchToForm` or `OpenForm` of a model-backed screen (`iced_ui::nav`): it has no form for the message to carry,
-/// so the request waits on the screen stack's queue and the message has no parameter; the UI thread runs it as 0x414
-/// and 0x40d ran theirs.
-pub const EE_SCREENS_UI_MSG_SCREEN_REQUEST: u32 = 0x450;
 
 // the forms by id (`ee/EEUIManager.h`)
 const FORM_SINGLE_PLAYER_LOAD: u32 = 13;
@@ -147,7 +132,7 @@ const FORM_SPLASH: u32 = 23;
 const FORM_LOBBY: u32 = 26;
 /// The splash form's load status bar (`kSplashLoadStatus`), and the bar of the first loading player.
 const SPLASH_LOAD_STATUS: u32 = 2;
-const SPLASH_PLAYER_STATUS: i64 = 0x14;
+const SPLASH_PLAYER_STATUS: i32 = 0x14;
 /// The main game form's first saved group button.
 const SAVED_GROUP_FIRST: i64 = 0xd3;
 
@@ -185,22 +170,21 @@ fn paused_ui_read<H: MessageHost>(h: &mut H, run: impl FnOnce(&mut H)) {
     h.resume_graphics();
 }
 
-/// The bar of the loading player `player` set to `value` when the splash form is visible (0x443).
-fn splash_status(h: &mut impl MessageHost, player: i64, value: i64) {
+/// The bar of the loading player `player` set to `value` when the splash form is visible.
+fn splash_status(h: &mut impl MessageHost, player: i32, value: i32) {
     locked(h, &[UiLock::Frame], |h| {
         if h.screen_visible(FORM_SPLASH) {
-            h.set_bar(FORM_SPLASH, player.wrapping_add(SPLASH_PLAYER_STATUS) as u32, value as i32);
+            h.set_bar(FORM_SPLASH, player.wrapping_add(SPLASH_PLAYER_STATUS) as u32, value);
         }
     });
 }
 
-/// `EEUserInterface::HandleMessage(message, p1, p2)`: one UI thread message, inside a World edit. The messages that stop
-/// the running game (0x408, 0x410, 0x411, 0x412, 0x428) and the screen capture (0x41b) never come here: the loop takes
-/// them with the World released (`ui_game::run`).
-pub(crate) fn handle_message(h: &mut impl MessageHost, message: u32, p1: i64, p2: i64, world: &mut World) {
-    let form = FormKey::from_word(p1 as usize);
-    match message {
-        0x407 => {
+/// One signal handled inside a World edit. The signals that stop the running game and the screen capture never come
+/// here: the loop takes them with the World released (`ui_game::run`).
+pub(crate) fn handle_signal(h: &mut impl MessageHost, signal: UiSignal, world: &mut World) {
+    match signal {
+        UiSignal::Quit => h.quit(),
+        UiSignal::StartLoading => {
             h.pause_graphics();
             h.resize_to_game(world);
             let swap = h.current_form_is(FORM_LOBBY)
@@ -213,170 +197,141 @@ pub(crate) fn handle_message(h: &mut impl MessageHost, message: u32, p1: i64, p2
             }
             locked(h, &[UiLock::WorldWrite], |h| h.activate_game_screen(world));
             h.post_load();
-            // gUIManager->FnE123D(): an empty body
             h.resume_graphics();
         }
-        0x404 => h.show_epoch_name(world),
-        0x403 => locked(h, &[UiLock::Frame, UiLock::WorldRead], |h| h.update_background_media(world)),
-        // WM_QUIT, kThreadMessageQuit
-        0x12 | 0x401 => h.quit(),
-        0x40e => {
+        UiSignal::LoadFromEditor => h.load_from_editor(world),
+        UiSignal::ShowEpochName => h.show_epoch_name(world),
+        UiSignal::BackgroundMedia => {
+            locked(h, &[UiLock::Frame, UiLock::WorldRead], |h| h.update_background_media(world))
+        }
+        UiSignal::Event(event) => {
             h.pause_graphics();
-            locked(h, &[UiLock::WorldRead], |h| h.process_event(p1 as usize, world));
+            locked(h, &[UiLock::WorldRead], |h| h.process_event(&event, world));
             h.resume_graphics();
         }
-        0x40d => paused_ui_read(h, |h| h.swap_form(form, world)),
-        0x40c => {
+        UiSignal::OpenForm(form) => paused_ui_read(h, |h| h.swap_form(form, world)),
+        UiSignal::PushForm(form) => paused_ui_read(h, |h| h.push_form(form, world)),
+        UiSignal::CloseForm(form) => paused_ui_read(h, |h| match form {
+            None => h.pop(world),
+            Some(form) => h.pop_to(form, world),
+        }),
+        UiSignal::ScreenRequest => paused_ui_read(h, |h| h.run_screen_request(world)),
+        // the save is released with the signal
+        UiSignal::QuickLoad(_save) => {
             if pause_graphics_thread(h) {
-                h.quick_load(p1 as usize, world);
+                h.quick_load(world);
             }
         }
-        0x40b => h.show_loading_text(p1),
-        0x40a => locked(h, &[UiLock::Frame], |h| {
+        UiSignal::LoadingText(text) => h.show_loading_text(text),
+        UiSignal::LoadPercent(percent) => locked(h, &[UiLock::Frame], |h| {
             if h.has_manager() && h.current_form_is(FORM_SPLASH) {
-                h.set_bar(FORM_SPLASH, SPLASH_LOAD_STATUS, p1 as i32);
+                h.set_bar(FORM_SPLASH, SPLASH_LOAD_STATUS, percent as i32);
             }
         }),
-        0x40f => h.save_and_test_scenario(world),
-        0x413 => h.load_from_editor(world),
-        0x415 => h.test_scenario(world),
-        0x416 => {
+        UiSignal::SaveAndTest => h.save_and_test_scenario(world),
+        UiSignal::TestScenario => h.test_scenario(world),
+        UiSignal::RefreshGroup => {
             if h.has_main_form() {
                 h.refresh_group();
             }
         }
-        0x419 => paused_ui_read(h, |h| match form {
-            None => h.pop(world),
-            Some(form) => h.pop_to(form, world),
-        }),
-        0x414 => paused_ui_read(h, |h| h.push_form(form, world)),
-        EE_SCREENS_UI_MSG_SCREEN_REQUEST => paused_ui_read(h, |h| h.run_screen_request(world)),
-        0x417 => {
-            let error = p2 as usize;
+        UiSignal::Answer(answer) => {
             h.pause_graphics();
-            locked(h, &[UiLock::Frame], |h| {
-                if h.on_stack(form) {
-                    return;
-                }
-                if h.has_error_callback(error) {
-                    locked(h, &[UiLock::WorldRead], |h| h.call_error_callback(error, world));
-                }
-                if let Some(form) = form {
-                    h.delete_form(form, world);
-                }
-                h.delete_error_data(error);
-            });
+            locked(h, &[UiLock::Frame, UiLock::WorldRead], |h| h.run_answer(answer, world));
             h.resume_graphics();
         }
-        0x418 => {
-            let visible = has_main(h);
-            let Some(line) = h.take_chat(p1 as usize) else { return };
-            if visible {
+        UiSignal::Chat(line) => {
+            if has_main(h) {
                 locked(h, &[UiLock::Frame], |h| h.show_chat(&line));
                 if line.kind != 2 {
                     h.log_chat(line);
                 }
             }
         }
-        0x422 => {
-            let dialog = p1 as usize;
+        UiSignal::Dialog { key, dialog } => {
             if has_main(h) {
-                locked(h, &[UiLock::Frame], |h| h.show_information(dialog, world));
+                locked(h, &[UiLock::Frame], |h| h.show_information(key, &dialog, world));
             }
-            h.log_dialog(dialog);
-            if dialog != 0 {
-                h.delete_dialog(dialog);
-            }
+            h.log_dialog(&dialog);
         }
-        0x429 => {
+        UiSignal::DisplayChanged => {
             h.pause_graphics();
             h.resize_to_game(world);
             locked(h, &[UiLock::WorldRead], |h| h.pop(world));
             h.resume_graphics();
         }
-        0x430 => {
+        UiSignal::LoadErrorDismissed => {
             h.pause_graphics();
             h.resize_to_menu(world);
-            if p2 <= 0 {
-                h.pop(world);
-            } else {
-                h.host_gone(world);
-            }
+            h.pop(world);
             h.resume_graphics();
         }
-        0x424 => {
+        UiSignal::IconBar => {
             if has_main(h) {
                 locked(h, &[UiLock::Frame, UiLock::WorldRead], |h| h.update_icon_bar(world));
             }
         }
-        0x41e => {
+        UiSignal::ChangeRasterizer => {
             if !pause_graphics_thread(h) {
                 return;
             }
-            h.change_rasterizer(p1 as i32, p2 as i32, world);
+            h.change_rasterizer(world);
             h.post_graphics_resume();
             while h.graphics_paused() {
                 h.sleep();
             }
             h.redraw();
         }
-        0x427 => {
+        UiSignal::PauseInformation(paused) => {
             if has_main(h) {
-                // `(unsigned long)inParameter1 > 0`: the low 32 bits
-                locked(h, &[UiLock::Frame], |h| h.pause_information(p1 as u32 != 0, world));
+                locked(h, &[UiLock::Frame], |h| h.pause_information(paused, world));
             }
         }
-        0x420 => {
-            let request = BuilderRequest::Civilization { civ: p1 as usize, editor: p2 as u8 != 0 };
-            h.show_civilization_builder(request, world);
-        }
-        0x432 => {
+        UiSignal::CivilizationBuilder(request) => h.show_civilization_builder(request, world),
+        UiSignal::HideMessages => {
             if h.has_main_form() {
                 h.hide_messages(world);
             }
         }
-        0x421 => {
+        UiSignal::SelectTab { tab, page } => {
             if !h.has_editor_form() {
                 return;
             }
             h.pause_graphics();
-            locked(h, &[UiLock::WorldWrite], |h| h.select_editor_tab(p1 as u8, p2, world));
+            locked(h, &[UiLock::WorldWrite], |h| h.select_editor_tab(tab, page, world));
             h.resume_graphics();
         }
         // the main game form's FnE123D (an empty body) when it is the current form
-        0x426 => locked(h, &[UiLock::Frame], |_| {}),
-        0x435 => {
+        UiSignal::HostMigrated => locked(h, &[UiLock::Frame], |_| {}),
+        UiSignal::SavedGroup(group) => {
             if !has_main(h) {
                 return;
             }
             locked(h, &[UiLock::Frame, UiLock::WorldRead], |h| {
                 if h.main_form_visible() {
-                    h.refresh_saved_group(p1.wrapping_add(SAVED_GROUP_FIRST) as u32, world);
+                    h.refresh_saved_group(group.wrapping_add(SAVED_GROUP_FIRST) as u32, world);
                 }
             });
         }
-        0x41f => h.show_civilization_builder(BuilderRequest::Player, world),
-        0x436..=0x438 => {
-            let update = match message {
-                0x436 => LobbyUpdate::Player { slot: p1 as i32, flags: p2 as i32 },
-                0x437 => LobbyUpdate::Options,
-                _ => LobbyUpdate::Form,
-            };
-            locked(h, &[UiLock::Frame], |h| h.update_lobby(update, world));
-        }
-        // 0x442 falls into 0x443, which falls into 0x431
-        0x442 => {
-            h.show_lag_status(u32::from(p1 as u16), p2 as u32 != 0, world);
-            splash_status(h, p1, p2);
+        UiSignal::Lobby(update) => locked(h, &[UiLock::Frame], |h| h.update_lobby(update, world)),
+        // The lag, the percentage and the queue's end: each did the next one's work too.
+        UiSignal::LagStatus { lag, active } => {
+            h.show_lag_status(u32::from(lag), active, world);
+            splash_status(h, i32::from(lag), i32::from(active));
             h.queue_done();
         }
-        0x443 => {
-            splash_status(h, p1, p2);
+        UiSignal::PlayerLoadPercent { player, percent } => {
+            splash_status(h, player, percent as i32);
             h.queue_done();
         }
-        // `UiSignal::QueueDone`: EE-SIM's driver waits for it
-        0x431 => h.queue_done(),
-        _ => {}
+        UiSignal::QueueDone => h.queue_done(),
+        // the loop's own
+        UiSignal::LoadSavedGame(_)
+        | UiSignal::CloseEditor
+        | UiSignal::EnterEditor { .. }
+        | UiSignal::CancelGame
+        | UiSignal::Capture { .. }
+        | UiSignal::Restart => {}
     }
 }
 

@@ -47,7 +47,7 @@ impl game_event::Event for EditorEvent {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ui_runtime::ui_objects::EeScreensUserInterfaceFields;
+    use crate::ui_runtime::ui_objects::{EeScreensUserInterfaceFields, UiSignal};
 
     #[test]
     fn queued_viewports_keep_their_own_state_after_the_sender_releases_them() {
@@ -56,17 +56,16 @@ mod tests {
             EditorEvent::Viewport { rectangle: [0., 0., 1024., 606.], hidden: true },
             EditorEvent::Viewport { rectangle: [0., 0., 1024., 447.], hidden: false },
         ];
-        let keys = changes.map(|change| {
+        for change in changes {
             let handle = change.into_handle();
-            let key = ui.queue_event(handle).unwrap();
+            UiSignal::Event(game_event::lookup(handle).unwrap()).post_to(&ui);
             game_event::release(handle);
-            key
-        });
-        for (key, expected) in keys.into_iter().zip(changes) {
-            let queued = ui.take_event(key).unwrap();
-            assert_eq!(queued.handler::<EditorEvent>(), Some(&expected));
-            assert!(ui.take_event(key).is_none());
         }
+        for expected in changes {
+            let Some(UiSignal::Event(queued)) = ui.posts.next() else { panic!("a queued viewport") };
+            assert_eq!(queued.handler::<EditorEvent>(), Some(&expected));
+        }
+        assert!(ui.posts.next().is_none());
     }
 
     #[test]

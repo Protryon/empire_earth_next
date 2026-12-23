@@ -735,12 +735,6 @@ pub(crate) fn ug_resize_menu(a: bool, b: bool, sim_world: &mut ee_sim::World) {
 pub(crate) fn menu_height() -> u32 {
     crate::gamecpp::posix_main::menu_height() as u32
 }
-pub(crate) fn uim_delete_error_data(data: usize) {
-    if let Some(ui) = crate::ui_runtime::ui_objects::ui() {
-        drop(ui.take_answer(data));
-    }
-}
-
 // ---- the main game form's members on a call record of the form alone (`EEUIFMGFormCall(form)`)
 
 /// Each HUD action owns its temporary text and starts with no picked object.
@@ -996,11 +990,6 @@ pub(crate) fn server_set_humans(humans: u32) {
 }
 pub(crate) fn server_set_multiplayer(multiplayer: bool) {
     comms().set(EeNetCommsField::IsMultiplayerSession, multiplayer as u32)
-}
-pub(crate) fn client_disconnect() {
-    if let Some(c) = comms().client {
-        c.disconnect().ok();
-    }
 }
 pub(crate) fn client_start_threads() {
     if let Some(c) = comms().client {

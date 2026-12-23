@@ -1,11 +1,12 @@
-//! Non-owning access to the UI's TS queue, for the game's threads and for what the
+//! The UI thread's queue of signals and non-owning access to it, for the game's threads and for what the
 //! simulation posts (`Output::Ui`).
 use crate::menu::chat_log::ChatLog;
+use crate::ui_runtime::ui_objects::UiSignal;
 use crate::ui_runtime::window_events::WindowState;
-use ee_base::ts::MessageThread;
 use ee_sim::world::ui_posts::UiPost;
+use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-use std::sync::{Arc, Mutex, RwLock, Weak};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, RwLock, Weak};
 
 /// A chat log line (`EEChatLogEntry`).
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -51,29 +52,13 @@ impl From<ChatMessage<'_>> for ChatLogEntry {
     }
 }
 
-/// The UI queue and chat producers exchange only nonzero keys. Retain the
-/// payload until dispatch consumes it, even across a UI replacement.
-#[derive(Debug, Default)]
-struct PendingChat {
-    display_ms: u32,
-    last: usize,
-    entries: std::collections::BTreeMap<usize, ChatLogEntry>,
-}
-
-impl PendingChat {
-    fn insert(&mut self, line: ChatLogEntry) -> usize {
-        self.last = self.last.checked_add(1).expect("chat entry IDs");
-        self.entries.insert(self.last, line);
-        self.last
-    }
-}
-
 /// Only the game retains the endpoint for the lifetime of a UI. A post may
 /// complete during teardown, but must not enter the replacement UI's queue.
 #[derive(Debug, Default)]
 pub struct UiRegistration {
     target: RwLock<Weak<UiPosts>>,
-    pending: Mutex<PendingChat>,
+    /// How long a chat line shows, in milliseconds.
+    chat_ms: AtomicU32,
     /// The lines shown last, saved with the game.
     pub(crate) chat_log: Mutex<ChatLog>,
     group: RwLock<Weak<PanelReset>>,
@@ -114,11 +99,11 @@ impl UiRegistration {
     /// Chat can arrive while the game holds a World borrow, so the one display
     /// setting stays beside the UI queue. The game sets it with the database.
     pub(crate) fn set_chat_time(&self, data: &ee_data::tables::SimulationData) {
-        self.pending.lock().unwrap().display_ms = chat_time(data);
+        self.chat_ms.store(chat_time(data), Ordering::Relaxed);
     }
 
     pub fn chat_time(&self) -> u32 {
-        self.pending.lock().unwrap().display_ms
+        self.chat_ms.load(Ordering::Relaxed)
     }
 
     pub fn register_panel(&self, reset: &Arc<PanelReset>) {
@@ -131,18 +116,10 @@ impl UiRegistration {
         }
     }
 
-    /// Consume this delivery once. The pending lock is never held while
-    /// showing the line, appending it to the saved log or calling the UI.
-    pub fn take_chat(&self, key: usize) -> Option<ChatLogEntry> {
-        self.pending.lock().unwrap().entries.remove(&key)
-    }
-
     pub fn post_chat(&self, message: ChatMessage<'_>) {
-        let Some(ui) = self.current().filter(|ui| ui.thread.is_some()) else { return };
-        let line = ChatLogEntry::from(message);
-        let key = self.pending.lock().unwrap().insert(line);
-        // Release all payload and registration locks before taking the queue lock.
-        ui.post(0x418, key);
+        if let Some(ui) = self.current() {
+            ui.post(UiSignal::Chat(message.into()));
+        }
     }
 
     pub fn register(&self, posts: &Arc<UiPosts>) {
@@ -156,7 +133,7 @@ impl UiRegistration {
         }
     }
 
-    /// Release the registration lock before acquiring either TS queue lock.
+    /// The registration is unlocked again before the queue is locked.
     pub fn current(&self) -> Option<Arc<UiPosts>> {
         self.target.read().unwrap_or_else(|e| e.into_inner()).upgrade()
     }
@@ -179,34 +156,38 @@ impl UiRegistration {
     }
 }
 
+/// The signals to one UI's thread, in the order they were posted.
 #[derive(Default)]
 pub struct UiPosts {
-    thread: Option<Arc<MessageThread>>,
+    queue: Mutex<VecDeque<UiSignal>>,
     icon_pending: AtomicBool,
 }
 
 impl UiPosts {
-    pub fn new(thread: Option<Arc<MessageThread>>) -> Self {
-        Self { thread, icon_pending: AtomicBool::new(false) }
+    fn queue(&self) -> MutexGuard<'_, VecDeque<UiSignal>> {
+        self.queue.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    fn post(&self, message: u32, arg: usize) {
-        if let Some(thread) = &self.thread {
-            thread.post(message, arg, 0, true);
-        }
+    pub(crate) fn post(&self, signal: UiSignal) {
+        self.queue().push_back(signal);
+    }
+
+    /// The oldest signal, for the UI's thread.
+    pub(crate) fn next(&self) -> Option<UiSignal> {
+        self.queue().pop_front()
     }
 
     /// JIT manufacturing and player changes post group refreshes in queue order.
     pub fn refresh_group(&self) {
-        self.post(0x416, 0);
+        self.post(UiSignal::RefreshGroup);
     }
 
     pub fn saved_group(&self, group: i64) {
-        self.post(0x435, group as usize);
+        self.post(UiSignal::SavedGroup(group));
     }
 
     pub fn background_media(&self) {
-        self.post(0x403, 0);
+        self.post(UiSignal::BackgroundMedia);
     }
 
     /// The game and all simulation producers compete for one outstanding refresh.
@@ -214,7 +195,7 @@ impl UiPosts {
         if self.icon_pending.swap(true, Ordering::AcqRel) {
             return false;
         }
-        self.post(0x424, 0);
+        self.post(UiSignal::IconBar);
         true
     }
 
@@ -226,7 +207,6 @@ impl UiPosts {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ee_base::ts::Scheduler;
 
     #[test]
     fn reset_follows_the_panel_and_never_keeps_it_alive() {
@@ -247,29 +227,29 @@ mod tests {
     }
 
     #[test]
-    fn posts_share_game_order_parameter_width_and_acknowledgement() {
-        let scheduler = Scheduler::new();
-        let thread = scheduler.register_current();
-        let game = Arc::new(UiPosts::new(Some(thread.clone())));
+    fn posts_share_game_order_and_acknowledgement() {
+        let game = Arc::new(UiPosts::default());
         let ui = UiRegistration::default();
         ui.register(&game);
         ui.deliver(UiPost::SavedGroup(-1));
-        thread.post(0x427, 0, 0, true);
+        game.post(UiSignal::PauseInformation(false));
         ui.deliver(UiPost::RefreshGroup);
         ui.deliver(UiPost::RefreshGroup);
         ui.deliver(UiPost::BackgroundMedia);
         ui.deliver(UiPost::IconBar);
         assert!(!game.icon_bar_once());
         ui.deliver(UiPost::SavedGroup(7));
-        for (id, arg) in [(0x435, usize::MAX), (0x427, 0), (0x416, 0), (0x416, 0), (0x403, 0), (0x424, 0), (0x435, 7)] {
-            let posted = thread.receive(&scheduler).unwrap();
-            assert_eq!((posted.message, posted.first), (id, arg));
-            assert_eq!(posted.second, 0);
-        }
+        assert!(matches!(game.next(), Some(UiSignal::SavedGroup(-1))));
+        assert!(matches!(game.next(), Some(UiSignal::PauseInformation(false))));
+        assert!(matches!(game.next(), Some(UiSignal::RefreshGroup)));
+        assert!(matches!(game.next(), Some(UiSignal::RefreshGroup)));
+        assert!(matches!(game.next(), Some(UiSignal::BackgroundMedia)));
+        assert!(matches!(game.next(), Some(UiSignal::IconBar)));
+        assert!(matches!(game.next(), Some(UiSignal::SavedGroup(7))));
+        assert!(game.next().is_none());
         game.acknowledge_icon_bar();
         ui.deliver(UiPost::IconBar);
-        assert_eq!(thread.receive(&scheduler).unwrap().message, 0x424);
-        scheduler.shutdown();
+        assert!(matches!(game.next(), Some(UiSignal::IconBar)));
     }
 
     #[test]
@@ -286,17 +266,10 @@ mod tests {
     }
 
     #[test]
-    fn posted_chat_is_owned_until_dispatch_and_not_allocated_without_a_thread() {
+    fn a_chat_line_goes_to_the_ui_it_was_posted_to() {
         let ui = UiRegistration::default();
         ui.post_chat(ChatMessage::insurance([1.0; 3], b"unregistered"));
-        let inactive = Arc::new(UiPosts::default());
-        ui.register(&inactive);
-        ui.post_chat(ChatMessage::insurance([1.0; 3], b"no thread"));
-        assert!(ui.pending.lock().unwrap().entries.is_empty());
-
-        let scheduler = Scheduler::new();
-        let thread = scheduler.register_current();
-        let game = Arc::new(UiPosts::new(Some(thread.clone())));
+        let game = Arc::new(UiPosts::default());
         ui.register(&game);
         let colour = [0.1, 0.2, 0.3];
         std::thread::scope(|scope| {
@@ -305,25 +278,16 @@ mod tests {
                 ui.post_chat(ChatMessage::insurance(colour, b"insurance"));
             });
         });
-        // A replacement endpoint must neither discard the old queue's
-        // payload nor allow an already consumed key to be replayed.
+        // A replacement neither takes nor discards what waits for the UI before it.
         let replacement = Arc::new(UiPosts::default());
         ui.register(&replacement);
-        assert!(ui.take_chat(0).is_none());
         for expected in [
             ChatLogEntry { colour, name: b"Ann".to_vec(), text: b"adapted".to_vec(), time: 12000, kind: 0 },
             ChatLogEntry { colour, name: Vec::new(), text: b"insurance".to_vec(), time: 5000, kind: 2 },
         ] {
-            let post = thread.receive(&scheduler).unwrap();
-            assert_eq!(post.message, 0x418);
-            assert_eq!(post.second, 0);
-            let key = post.first;
-            assert_ne!(key, 0);
-            assert_eq!(ui.take_chat(key), Some(expected));
-            assert!(ui.take_chat(key).is_none());
+            assert!(matches!(game.next(), Some(UiSignal::Chat(line)) if line == expected));
         }
-        assert!(ui.pending.lock().unwrap().entries.is_empty());
-        scheduler.shutdown();
+        assert!(game.next().is_none() && replacement.next().is_none());
     }
 
     #[test]

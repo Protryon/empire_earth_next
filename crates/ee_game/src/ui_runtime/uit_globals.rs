@@ -82,28 +82,3 @@ pub(crate) fn ug_is_client() -> bool {
 pub(crate) fn sbt_game_clock(world: &ee_sim::World) -> f32 {
     world.saved_physics().mGameClock
 }
-
-use crate::menu::dialog::request::Answer;
-
-pub(crate) fn uim_error_has_callback(data: usize) -> bool {
-    crate::ui_runtime::ui_objects::ui().is_some_and(|ui| ui.has_answer(data))
-}
-
-pub(crate) fn uim_error_callback(data: usize, sim_world: &mut ee_sim::World) {
-    // Remove the answer first. A callback can pop a nested dialog or destroy the UI.
-    match crate::ui_runtime::ui_objects::ui().and_then(|ui| ui.take_answer(data)) {
-        Some(Answer::RestartClient(owner)) => {
-            crate::menu::single_player_ffi::ee_screens_join_restart_client(&[], owner)
-        }
-        Some(Answer::Handler(handler, text)) => handler(&text),
-        Some(Answer::Question(question)) => crate::menu::question_answers_ffi::dispatch(question, sim_world),
-        Some(Answer::Boot { player, accepted }) => {
-            crate::lobby::lobby_form_ffi::answer_boot(player, accepted, sim_world)
-        }
-        Some(Answer::Localization(job)) => crate::editor::editor_selt_ffi::post_localization(job, sim_world),
-        Some(Answer::Screen(action)) => crate::ui_host::scr_direct::screen_answer(action, sim_world),
-        Some(Answer::Save(save)) => crate::menu::question_answers_ffi::submit_save(save, sim_world),
-        Some(Answer::Delete(target)) => crate::menu::save_load_ffi::delete_answered(target),
-        None => {}
-    }
-}

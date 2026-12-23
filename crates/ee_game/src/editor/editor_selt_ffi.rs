@@ -2,6 +2,7 @@
 
 use crate::editor::editor_form::FormCommand;
 use crate::editor::editor_selt::*;
+use crate::gamecpp::game_actions_cpp_host::GameAction;
 use crate::sim_world::WorldScope;
 use crate::ui_runtime::game_event::EventKey;
 use crate::ui_runtime::ui_objects::{self, UiSignal};
@@ -356,9 +357,8 @@ impl LoadHost for Worker<'_> {
 
     fn show_loaded(&mut self, object: usize) {
         self.owner.command(|_| {
-            if let Some(ui) = ui_objects::ui().filter(|ui| ui.mThread.is_some()) {
-                crate::gamecpp::game_actions_cpp_host::retain(object);
-                UiSignal::QuickLoad(object).post_to(&ui);
+            if let Some(ui) = ui_objects::ui() {
+                UiSignal::QuickLoad(GameAction::held(object)).post_to(&ui);
             }
         });
     }

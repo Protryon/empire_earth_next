@@ -6,8 +6,7 @@ use crate::sim_world::{ReleasedWorld, WorldCell};
 use crate::ui_host::game_cpp::{Cpp, Ffi};
 use crate::ui_runtime::ui_game::{lag_status, publish_lag_status, run, LoopHost};
 use crate::ui_runtime::ui_game_calls::GameHost;
-use crate::ui_runtime::ui_objects::{self, EeScreensUserInterfaceFields, UI};
-use ee_base::ts::Posted;
+use crate::ui_runtime::ui_objects::{self, UiSignal, UI};
 use ee_sim::World;
 
 /// `gContinentManager.Clear(map)`.
@@ -75,29 +74,22 @@ impl LoopHost for GameHost<'_, Ffi> {
         UI.matching(self.ui).is_none_or(|ui| ui.mIsQuitting.load(Ordering::Acquire))
     }
     fn updating(&mut self) -> bool {
-        UI.matching(self.ui).is_some_and(|ui| ui.mIsUpdating.load(Ordering::Acquire) != 0)
+        UI.matching(self.ui).is_some_and(|ui| ui.is_updating())
     }
     fn headless(&mut self) -> bool {
         self.c.ug_sim_run()
     }
-    fn lock_queue(&mut self) {
-        with_queue(self.ui, |queue| queue.enter());
+    fn receive(&mut self) -> Option<UiSignal> {
+        self.ui.posts.next()
     }
-    fn unlock_queue(&mut self) {
-        with_queue(self.ui, |queue| queue.leave());
-    }
-    fn receive(&mut self) -> Option<Posted> {
-        self.ui.mThread.as_ref()?.receive(&ee_base::ts::SCHEDULER).ok()
-    }
-
     fn begin_message(&mut self) {
         self.ui.session.clock.set_presentation_ms(ee_base::time::current_time());
     }
     fn take_capture(&mut self, capture: usize, plain: bool, _: &mut ReleasedWorld<'_>) {
         crate::ui_runtime::ui_message_calls::take_capture(self.c, capture, plain);
     }
-    fn dispatch(&mut self, message: Posted, world: &mut World) {
-        crate::ui_runtime::ui_thread_ffi::ee_screens_ui_message(self.ui, message, world);
+    fn dispatch(&mut self, signal: UiSignal, world: &mut World) {
+        crate::ui_runtime::ui_thread_ffi::handle(self.ui, signal, world);
     }
     fn update_interface(&mut self, world: &mut ReleasedWorld<'_>) {
         self.ui.session.clock.set_presentation_ms(ee_base::time::current_time());
@@ -110,12 +102,6 @@ impl LoopHost for GameHost<'_, Ffi> {
         crate::gamecpp::with_world_read_lock(|| {
             crate::gamecpp::camera_host::update(self.ui.owner, &self.ui.session, seconds, world)
         });
-    }
-}
-
-fn with_queue(ui: &EeScreensUserInterfaceFields, run: impl FnOnce(&ee_base::ts::ReentrantMutex)) {
-    if let Some(thread) = UI.matching(ui).as_ref().and_then(|ui| ui.mThread.as_ref()) {
-        run(thread.message_lock());
     }
 }
 

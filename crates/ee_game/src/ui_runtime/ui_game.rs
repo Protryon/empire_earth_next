@@ -7,8 +7,8 @@
 //! The live hosts are in `ui_game_calls.rs` and `ui_game_ffi.rs`. The replays check each host call and its order.
 
 use crate::sim_world::ReleasedWorld;
+use crate::ui_runtime::ui_objects::UiSignal;
 use ee_base::fs::FileHandle;
-use ee_base::ts::Posted;
 use ee_sim::World;
 
 /// What a loaded file is, as the game options' load type.
@@ -133,8 +133,6 @@ pub(crate) trait StartHost {
     /// ScenDefault loaded: whether it was.
     fn load_default_scenario(&mut self, world: &mut World) -> bool;
     fn show_load_error(&mut self);
-    /// The saved game a request to load it left with the interface.
-    fn take_saved_game(&mut self) -> Option<FileHandle>;
     /// The saved game's header read: whether this version can load it.
     fn header_loads(&mut self, file: FileHandle, world: &mut World) -> bool;
     /// The file's name has the scenarios' extension.
@@ -323,42 +321,36 @@ pub(crate) trait LoopHost: StartHost {
     fn updating(&mut self) -> bool;
     /// The headless simulation runs.
     fn headless(&mut self) -> bool;
-    fn lock_queue(&mut self);
-    fn unlock_queue(&mut self);
-    /// Receive a message and both parameters while the loop owns the queue lock.
-    fn receive(&mut self) -> Option<Posted>;
-    /// The next message starts: the session's presentation clock moves to now.
+    /// The oldest signal of the queue.
+    fn receive(&mut self) -> Option<UiSignal>;
+    /// The next signal starts: the session's presentation clock moves to now.
     fn begin_message(&mut self);
-    /// The screen capture of message 0x41b, waited for here: the graphics thread enters the World to draw it.
+    /// The screen capture, waited for here: the graphics thread enters the World to draw it.
     fn take_capture(&mut self, capture: usize, plain: bool, world: &mut ReleasedWorld<'_>);
-    /// Queue lock released. Dispatch through the same owner that supplied the message.
-    fn dispatch(&mut self, message: Posted, world: &mut World);
+    /// The signal handled by the interface it was posted to.
+    fn dispatch(&mut self, signal: UiSignal, world: &mut World);
     fn update_interface(&mut self, world: &mut ReleasedWorld<'_>);
     fn free_camera(&mut self) -> bool;
     fn update_camera(&mut self, seconds: f32, world: &mut World);
 }
 
-/// One queued message, taken before the World: a message that stops the running game does so with the World released,
-/// any other one is dispatched inside one World edit.
-fn dispatch_queued(h: &mut impl LoopHost, message: Posted, world: &mut ReleasedWorld<'_>) {
+/// One queued signal, taken before the World: one that stops the running game does so with the World released, any
+/// other is handled inside one World edit.
+fn dispatch_queued(h: &mut impl LoopHost, signal: UiSignal, world: &mut ReleasedWorld<'_>) {
     h.begin_message();
-    match message.message {
-        0x408 => {
-            if let Some(file) = h.take_saved_game() {
-                load_saved_game(h, file, world);
-            }
-        }
-        0x410 => close_scenario_editor(h, world),
-        0x411 => enter_editor_request(h, message.first as i64 > 0, world),
-        0x412 => cancel_game(h, world),
-        0x41b => h.take_capture(message.first, message.second as i64 > 0, world),
-        0x428 => restart_game(h, world),
-        _ => world.command(|world| h.dispatch(message, world)),
+    match signal {
+        UiSignal::LoadSavedGame(file) => load_saved_game(h, FileHandle::own(file), world),
+        UiSignal::CloseEditor => close_scenario_editor(h, world),
+        UiSignal::EnterEditor { already_open } => enter_editor_request(h, already_open, world),
+        UiSignal::CancelGame => cancel_game(h, world),
+        UiSignal::Capture { request, plain } => h.take_capture(request, plain, world),
+        UiSignal::Restart => restart_game(h, world),
+        signal => world.command(|world| h.dispatch(signal, world)),
     }
 }
 
 /// `EEUserInterface::Run` (0x2779b8): the UI thread until it quits (its result 0). Each pass takes every queued
-/// message under the queue's lock, handles them in order, updates the interface (when updating and not quitting)
+/// signal, handles them in order, updates the interface (when updating and not quitting)
 /// and the free camera (by the real time since the last pass), then sleeps 1 ms (20 under the headless simulation).
 pub(crate) fn run(h: &mut impl LoopHost, owner: &crate::sim_world::WorldCell) -> i64 {
     // (the original's function static, set on its first call: the thread runs once)
@@ -369,23 +361,21 @@ pub(crate) fn run(h: &mut impl LoopHost, owner: &crate::sim_world::WorldCell) ->
         return 0;
     }
     owner.command(|_| h.start_graphics());
-    let mut messages = Vec::new();
+    let mut signals = Vec::new();
     while !h.quitting() {
-        h.lock_queue();
         loop {
-            let message = h.receive();
+            let signal = h.receive();
             h.round_to_nearest();
-            let Some(message) = message else { break };
-            messages.push(message);
+            let Some(signal) = signal else { break };
+            signals.push(signal);
             h.sleep(1);
         }
-        h.unlock_queue();
-        for message in messages.drain(..) {
+        for signal in signals.drain(..) {
             // Hold local sends until the command has released both the world
             // borrow and the writer guarding it. The server can be waiting for
             // that writer while dispatching a communications tick.
             crate::gamecpp::net::before_local_delivery(|| {
-                dispatch_queued(h, message, &mut ReleasedWorld::new(owner));
+                dispatch_queued(h, signal, &mut ReleasedWorld::new(owner));
             });
         }
         h.round_to_nearest();

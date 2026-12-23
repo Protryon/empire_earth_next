@@ -968,7 +968,7 @@ mod tests {
     fn loading_seeds_only_the_receiving_game_and_its_interface() {
         let owner: &'static _ = Box::leak(Box::new(crate::sim_world::WorldCell::isolated()));
         let shared = owner.shared();
-        let ui = crate::ui_runtime::ui_objects::construct(owner, None, 5, Default::default(), shared.clone());
+        let ui = crate::ui_runtime::ui_objects::construct(owner, 5, Default::default(), shared.clone());
         let other = crate::sim_world::WorldCell::isolated();
         let seed = |cell: &crate::sim_world::WorldCell| {
             (cell as &dyn ee_sim::world::game_hooks::GameWorld).inspect(|world| world.gameplay_seed())

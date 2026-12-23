@@ -191,3 +191,14 @@ Left:
   `ee_render::gfx`.
 - `ArchiveFile::create_walk` and `extract_all`, `FileSpec::set_length` and `delete_directory` are used only by the
   goldens `golden_archive.rs` and `golden_spec.rs`, which compile only on Windows.
+
+## The UI thread's signals
+
+- **The UI thread's queue holds named signals.** A message to it was a number and two integers; what did not fit (events,
+  dialogs, answers, saved games, chat lines) waited in maps on the UI's record and the message carried the key. A
+  `UiSignal` owns what it needs, so it drops with a UI that never handles it, and the maps are gone. Of the 34
+  numbered arms of `ui_thread.rs`, those left are `handle_signal`'s, checked for completeness by the compiler.
+- **Gone with the numbers**: the message box's form and callback words (the answer itself is posted), the window size
+  and screen of "change the rasterizer", and "the host has gone", which nothing ever posted, in the original either.
+- The golden replay of the original's switch still runs: its test turns each recorded message into the signal that
+  replaced it and leaves out, with the reason, the calls that went.

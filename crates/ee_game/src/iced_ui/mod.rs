@@ -697,11 +697,11 @@ pub(crate) fn request_screen(form: u32, open: bool) -> bool {
     true
 }
 
-/// Keep the same UI alive from the thread check through the modal wakeup.
+/// The UI that gets the box is also the one woken for it.
 #[cfg(not(test))]
 pub(crate) fn request_modal(model: crate::menu::dialog::model::Model) {
     use crate::ui_runtime::ui_objects::{self, UiSignal};
-    let Some(ui) = ui_objects::ui().filter(|ui| ui.mThread.is_some()) else { return };
+    let Some(ui) = ui_objects::ui() else { return };
     mailbox(|m| {
         m.screen_requests.push_back(nav::ScreenRequest::Modal(Box::new(model)));
         UiSignal::ScreenRequest.post_to(&ui);

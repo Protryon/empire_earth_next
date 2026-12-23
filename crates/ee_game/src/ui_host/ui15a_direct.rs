@@ -6,6 +6,7 @@
 
 use crate::input::hotkeyobj::HotKey;
 use crate::ui_host::scratch::geometry;
+use crate::ui_runtime::ui_game::BuilderRequest;
 use crate::ui_runtime::ui_objects::UiSignal;
 use ee_audio::sound::managerobj::{InstanceId, SampleId};
 use ee_base::fs::cppobj::archive_find_file;
@@ -175,7 +176,7 @@ pub(crate) fn civ_set_points_and_max(points: i32) {
 }
 
 pub(crate) fn open_civ_builder() {
-    UiSignal::CivilizationBuilder { source: MENU_CIV, editor: false }.post();
+    UiSignal::CivilizationBuilder(BuilderRequest::Civilization { civ: MENU_CIV, editor: false }).post();
 }
 
 // ---- options, sound load, communications, actions, media, cheats, campaign, network
@@ -220,10 +221,6 @@ pub(crate) fn new_client(owner: &'static crate::sim_world::WorldCell) {
     crate::gamecpp::entry_new_client(owner);
 }
 
-pub(crate) fn uim_delete_form(form: usize, sim_world: &mut ee_sim::World) {
-    crate::ui_runtime::ui_make::drop_form(form, sim_world);
-}
-
 /// `EEPreviewWall(tiles, technology, player)` (was EEGraphics.cpp's `ee_screenscpp_preview_wall`).
 pub(crate) fn preview_wall_rust(
     owner: &crate::sim_world::WorldCell,
@@ -252,19 +249,11 @@ pub(crate) fn preview_wall_rust(
     );
 }
 
-fn boot_action(id: i32, no_pop: bool) -> usize {
+pub(crate) fn boot_client_new(id: i32) -> usize {
     crate::gamecpp::game_actions_cpp_host::ga_new_with(crate::commands::game_actions::ActionKind::Boot, |act| {
         act.mStringID = id;
-        act.mNoPop = no_pop;
+        act.mNoPop = true;
     }) as usize
-}
-
-pub(crate) fn boot_client_new(id: i32) -> usize {
-    boot_action(id, true)
-}
-
-pub(crate) fn boot_client_host_gone_new() -> usize {
-    boot_action(ee_base::string_ids::IDS_HOST_OF_THIS_GAME_HAS_GONE as i32, false)
 }
 
 pub(crate) fn mf_preview_wall_call(rec: &FormCallHead, tiles: &[[i32; 2]], sim_world: &mut ee_sim::World) {
@@ -299,9 +288,7 @@ pub(crate) fn parse_cheat(
 
 /// Retain the destination while copying and posting the saved game.
 pub(crate) fn post_load_saved_game(spec: FileHandle) {
-    let Some(ui) = crate::ui_runtime::ui_objects::ui().filter(|ui| ui.mThread.is_some()) else { return };
-    let copy = spec.with(|source| TempSpec::clone_from(source.spec()));
-    ui.post_saved_game(copy);
+    UiSignal::LoadSavedGame(spec.with(|source| TempSpec::clone_from(source.spec()))).post();
 }
 
 /// `gUserInterface->PostLoadSavedGame(EEScreensScenario())`.
@@ -1680,7 +1667,7 @@ pub(crate) fn uim_show_information(
 }
 
 /// `gUIManager->GetScenarioEditorForm()->SelectTab(tab, b)`.
-pub(crate) fn uim_select_tab(tab: u8, page: i64, sim_world: &mut ee_sim::World) {
+pub(crate) fn uim_select_tab(tab: u8, page: i32, sim_world: &mut ee_sim::World) {
     if let Ok(index) = usize::try_from(page) {
         crate::editor::editor_form_ffi::select_group(tab.into(), index, sim_world);
     }

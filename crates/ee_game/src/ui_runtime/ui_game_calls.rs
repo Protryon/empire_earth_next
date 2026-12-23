@@ -254,9 +254,6 @@ impl<C: Cpp> StartHost for GameHost<'_, C> {
     fn show_load_error(&mut self) {
         self.message(IDS_THERE_WAS_ERROR_TRYING_TO_LOAD);
     }
-    fn take_saved_game(&mut self) -> Option<FileHandle> {
-        self.ui.take_saved_game().map(FileHandle::own)
-    }
     fn header_loads(&mut self, file: FileHandle, world: &mut World) -> bool {
         let header = self.c.header_new(world);
         self.c.header_set_versions(&header);
