@@ -32,24 +32,14 @@ end
 
 local TREE_MS = 30000
 local FLAGS = {"researched", "available", "obsolete", "producible", "affordable"}
-local sTree = {epoch = -1}
+local sTree = {epoch = -1, list = {}}
 local sMemory = nil
 
 function M.bind_tree(memory)
     sMemory = memory
 end
 
-local function pack_tech(t)
-    local flags = 0
-    for i, name in ipairs(FLAGS) do
-        if t[name] then flags = flags | 1 << (i - 1) end
-    end
-    local out = {t.id, flags, t.obsolete_epoch or -1}
-    for _, r in ipairs(RES) do out[#out + 1] = t.cost[r] or 0 end
-    return table.concat(out, ",")
-end
-
--- false when the copy is not of this list of techs (the tables changed since the save)
+-- (the copy as ai.techs packs it; false when it is not of this list of techs: the tables changed since the save)
 local function unpack_techs(list, saved)
     local rows = {}
     for row in saved:gmatch("[^;]+") do
@@ -73,21 +63,23 @@ end
 function M.tree(view)
     if sTree.epoch ~= view.epoch or sTree.time == nil or view.time - sTree.time >= TREE_MS then
         local before = ai.used()
-        local byClass, byId, list = {}, {}, ai.techs{epoch = view.epoch_count - 1}
-        local time = view.time
+        -- (the records are kept and brought up to date in place: nothing may hold one past its step)
+        local list, packed, same = ai.techs{epoch = view.epoch_count - 1, into = sTree.list}
+        local byClass, byId, time = sTree.byClass, sTree.byId, view.time
         local saved = sMemory and sMemory.tree
         if sTree.time == nil and saved and saved.epoch == view.epoch and view.time - saved.time < TREE_MS
                 and unpack_techs(list, saved.techs) then
             time = saved.time
         elseif sMemory then
-            local rows = {}
-            for i, t in ipairs(list) do rows[i] = pack_tech(t) end
-            sMemory.tree = {epoch = view.epoch, time = time, techs = table.concat(rows, ";")}
+            sMemory.tree = {epoch = view.epoch, time = time, techs = packed}
         end
-        for _, t in ipairs(list) do
-            byId[t.id] = t
-            if t.makes ~= nil and byClass[t.makes] == nil then
-                byClass[t.makes] = t
+        if not same or byId == nil then
+            byClass, byId = {}, {}
+            for _, t in ipairs(list) do
+                byId[t.id] = t
+                if t.makes ~= nil and byClass[t.makes] == nil then
+                    byClass[t.makes] = t
+                end
             end
         end
         sTree = {epoch = view.epoch, time = time, built = view.time, byClass = byClass, byId = byId, list = list,

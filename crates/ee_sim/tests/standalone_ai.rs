@@ -3396,6 +3396,96 @@ fn lua_chooses_and_pays_for_an_improvement_from_installed_tech_records() {
     retire(&restored, other);
 }
 
+/// `ai.techs{into = list}` against a list read anew, field by field, and its text against one the script packs itself.
+#[test]
+fn a_kept_technology_list_equals_one_read_anew() {
+    use ee_data::tables::{EeDataGameVariantFields, SimulationData};
+    use ee_sim::{ids::ClassId, world::UnitClass};
+    const SCRIPT: &str = r#"
+        local keep, turn = {}, 0
+        local function equal(a, b)
+            if type(a) ~= "table" or type(b) ~= "table" then return a == b end
+            for k, v in pairs(a) do if not equal(v, b[k]) then return false end end
+            for k in pairs(b) do if a[k] == nil then return false end end
+            return true
+        end
+        local function pack(list)
+            local rows = {}
+            for i, t in ipairs(list) do
+                local flags = 0
+                for k, name in ipairs({"researched", "available", "obsolete", "producible", "affordable"}) do
+                    if t[name] then flags = flags | 1 << (k - 1) end
+                end
+                local c = t.cost
+                rows[i] = table.concat({t.id, flags, t.obsolete_epoch, c.food, c.wood, c.stone, c.gold, c.iron}, ",")
+            end
+            return table.concat(rows, ";")
+        end
+        return {step = function() return {} end, micro = function(info, memory)
+            turn = turn + 1
+            if turn == 4 then keep[3] = {id = 122} end
+            local fresh, first = ai.techs{epoch = 0}, keep[1]
+            local list, text, same = ai.techs{epoch = 0, into = keep}
+            memory.count, memory.text = #list, text
+            memory.right = list == keep and equal(list, fresh) and text == pack(fresh)
+            memory.same, memory.held = same, list[1] == first
+        end}"#;
+    let mut header = Box::<Header>::default();
+    let (store, player) = session_with_module(Some(&mut header), Some(SCRIPT.into()), false);
+    let node = store.update(|world| {
+        let mut data = SimulationData::default();
+        data.variants.push(EeDataGameVariantFields { mFirstEpochCostFactor: 1., ..Default::default() });
+        world.install_data(data.into());
+        let tech = world.tech_mut();
+        let tree = tech.new_tree();
+        let epoch = tech.prepare_epoch(tree, 0);
+        tech.node_data_mut(epoch).unwrap().fields.mID = 0;
+        let [made, _] = [(120, true), (121, false)].map(|(id, makes)| {
+            let node = tech.prepare_node(epoch);
+            let data = tech.node_data_mut(node).unwrap();
+            data.fields.mID = id;
+            data.fields.mMakesUnit = makes;
+            data.fields.mUnitClass = 1;
+            data.fields.mCosts[3] = 7;
+            data.classes.classes.push(1);
+            tech.index_database_node(epoch, 0, node);
+            node
+        });
+        tech.finish_database(tree, 1);
+        for id in [1, 2] {
+            let mut kind = UnitClass::new();
+            kind.fields.mUnitType = id.into();
+            kind.fields.mTechnology = 120;
+            world.unit_classes_mut().insert(ClassId::new(id), kind);
+        }
+        world.player_mut(PlayerId::new(1).unwrap()).unwrap().objects.mTechnologies = Some(tree);
+        made
+    });
+    let mut texts = vec![];
+    for (turn, same, held) in [(1, false, false), (2, true, true), (3, false, false), (4, false, true)] {
+        store.update(|world| match turn {
+            2 => {
+                world.tech_mut().fields_mut(node).mIsResearched = true;
+                world.tech_mut().fields_mut(node).mObsoleteEpoch = 5;
+                world.tech_mut().node_data_mut(node).unwrap().fields.mCosts[3] = 9;
+            }
+            3 => world.tech_mut().node_data_mut(node).unwrap().fields.mUnitClass = 2,
+            _ => {}
+        });
+        play(&store, turn, &mut ReplyReplay::default());
+        let state = next_save::decode(&script_save(&store, player).strategy, 0).unwrap();
+        let Value::Map(values) = lua_value::decode(&state.memory, &mut 13).unwrap() else { panic!("missing memory") };
+        let value =
+            |name: &[u8]| values.iter().find(|(key, _)| *key == OwnedKey::Str(name.to_vec())).map(|(_, v)| v.clone());
+        assert_eq!(value(b"right"), Some(Value::Bool(true)), "turn {turn}: {:?}", value(b"text"));
+        assert_eq!(value(b"count"), Some(Value::Int(2)));
+        assert_eq!((value(b"same"), value(b"held")), (Some(Value::Bool(same)), Some(Value::Bool(held))), "turn {turn}");
+        texts.push(value(b"text"));
+    }
+    assert_ne!(texts[0], texts[1]);
+    retire(&store, player);
+}
+
 #[test]
 fn installed_orders_hold_live_units_and_restore_selection_after_locking_gates() {
     use ee_sim::{
