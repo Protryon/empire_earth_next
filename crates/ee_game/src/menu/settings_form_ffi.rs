@@ -7,7 +7,7 @@ use crate::iced_ui::with_settings;
 use crate::menu::settings::EeScreensVideoMode;
 use crate::menu::settings_form::*;
 use crate::menu::settings_ids::{SettingsId, SettingsTab};
-use crate::menu::settings_model::Trigger;
+use crate::menu::settings_model::{SettingsControls, Trigger};
 use crate::ui_host::game_cpp::{Cpp, EeScreensShimText, Ffi};
 use crate::ui_host::{game_calls, game_texts, game_view, texts_calls};
 use crate::ui_runtime::ui_objects::UiSignal;
@@ -100,7 +100,7 @@ pub(crate) fn set_open_event(event: SettingsEvent) {
 /// made the form once), then its open event, as the toolkit's push ran it.
 pub(crate) fn opened(sim_world: &mut ee_sim::World) {
     build();
-    if let Some(event) = with_settings(|m| m.open_event) {
+    if let Some(event) = with_settings(SettingsControls::opening) {
         dispatch(event, sim_world);
     }
 }

@@ -187,8 +187,14 @@ impl SettingsControls {
             c.triggers.extend(s.events);
             self.controls.insert(s.index, c);
         }
-        self.music = FORM_MUSIC.to_vec();
         self.built = true;
+    }
+
+    /// The form is opened: its music is its row's again (the end of a game closes the form without its Cancel or OK,
+    /// which would undo the silence it has in a game) -> its open event.
+    pub fn opening(&mut self) -> Option<SettingsEvent> {
+        self.music = FORM_MUSIC.to_vec();
+        self.open_event
     }
 
     pub fn control(&mut self, index: SettingsId) -> &mut SettingsControl {

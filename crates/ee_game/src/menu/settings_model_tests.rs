@@ -184,5 +184,14 @@ fn the_form_as_its_rows_and_the_port_make_it() {
     assert_eq!((m.control(Id::MuteInBackground).kind, m.control(Id::MuteInBackground).checked), (Kind::Check, true));
     assert_eq!(m.controls[&119].text, b"S33147");
     assert!(m.control(Id::MasterVolume).triggers.is_empty());
-    assert_eq!(m.music, FORM_MUSIC);
+}
+
+#[test]
+fn the_form_has_its_music_again_after_a_game_that_ended_under_it() {
+    let mut m = SettingsControls { open_event: Some(SettingsEvent::OpenInGame), ..Default::default() };
+    assert_eq!((m.opening(), &m.music[..]), (Some(SettingsEvent::OpenInGame), FORM_MUSIC));
+    // the open event silences it in a game; neither Cancel nor OK follows
+    m.music.clear();
+    m.open_event = Some(SettingsEvent::OpenInMenu);
+    assert_eq!((m.opening(), &m.music[..]), (Some(SettingsEvent::OpenInMenu), FORM_MUSIC));
 }
