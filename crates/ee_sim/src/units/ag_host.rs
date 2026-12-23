@@ -634,7 +634,7 @@ fn ag_unit_fields(world: &crate::World, unit: impl UnitHandleKey) -> EeUnitsAgUn
     let (x, y) = u.tile_xy();
     let mut o = EeUnitsAgUnit {
         class_obj: class.map(|c| c.handle()),
-        complex: UnitHandle::from_u64(u.complex_unit_handle_in(world)),
+        complex: u.complex_key_in(world),
         player: u.player_in(world).map(|p| p.key()),
         tile_x: x as i32,
         tile_y: y as i32,

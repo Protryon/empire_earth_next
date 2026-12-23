@@ -74,7 +74,7 @@ impl Records for crate::World {
         let mut info = Source {
             tile: u.tile_in(self).map_or(0, |t| t.handle()),
             player: u.player_in(self).map_or(0, |p| p.handle()),
-            complex: u.complex_unit_handle_in(self),
+            complex: crate::ids::UnitHandle::opt_u64(u.complex_key_in(self)),
             at: u.tile_xy(),
             alive: u.hit_points() > 0,
             cloakable: u.complex_unit_in(self).is_some_and(|c| c.is_complex() && c.cloakable()),

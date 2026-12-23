@@ -61,7 +61,7 @@ impl PlaneRecords for Planes {
         complex(world, unit)?.home_base_id()
     }
     fn in_container(&self, world: &crate::World, unit: UnitId) -> bool {
-        complex(world, unit).is_some_and(|u| u.container_handle() != 0)
+        complex(world, unit).is_some_and(|u| u.container_key().is_some())
     }
     fn position(&self, world: &crate::World, unit: UnitId) -> [f32; 3] {
         complex(world, unit).map(|u| u.location()).unwrap_or_default()

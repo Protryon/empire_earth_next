@@ -1324,7 +1324,7 @@ fn drawn_unit(
             let t = ee_sim::world::TileView::from_world_handle(w, tile as u64).expect("a tile");
             let p = ee_sim::world::PlayerView::from_world_handle(w, player as u64).expect("a player");
             let facts = ee_render::gfx::fill::unit_drawn_facts(w, u, t, p, free_camera, units, objects);
-            let complex = u.complex_unit_handle_in(w) as P;
+            let complex = ee_sim::ids::UnitHandle::opt_raw(u.complex_key_in(w));
             let physical = u.unit_fields().mComplexUnit.and_then(|id| w.units().get(id)).map(|c| {
                 let pm = &c.physical_model;
                 let placed = ee_render::model_cache::PlacedModel {

@@ -267,7 +267,7 @@ impl OrderHost for CommandContext<'_> {
         unit_view(unit, world).and_then(|unit| unit.player()).map_or(0, |player| player.id())
     }
     fn complex_unit(&mut self, unit: UnitHandle, world: &World) -> Option<UnitHandle> {
-        handle(unit_view(unit, world)?.complex_unit_handle())
+        unit_view(unit, world)?.complex_key()
     }
     fn on_tile(&mut self, unit: UnitHandle, world: &World) -> bool {
         unit_view(unit, world).is_some_and(|unit| unit.has_tile_node())
@@ -545,7 +545,7 @@ impl ViewHost for CommandContext<'_> {
         next.flatten().map(<[i32; 2]>::from)
     }
     fn container(&mut self, unit: UnitHandle, world: &World) -> Option<UnitHandle> {
-        handle(unit_view(unit, world)?.container_handle())
+        unit_view(unit, world)?.container_key()
     }
     fn position(&mut self, unit: UnitHandle, world: &World) -> [f32; 3] {
         unit_view(unit, world).map_or([0.0; 3], |unit| unit.location())

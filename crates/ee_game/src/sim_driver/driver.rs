@@ -1798,7 +1798,7 @@ fn sample_player(
     crate::gamecpp::records::visit_player_units(
         player,
         |_, unit| {
-            if unit.complex_unit_handle() == 0 || unit.hit_points() <= 0 {
+            if unit.complex_key().is_none() || unit.hit_points() <= 0 {
                 return;
             }
             let Some(class) = unit.class() else { return };

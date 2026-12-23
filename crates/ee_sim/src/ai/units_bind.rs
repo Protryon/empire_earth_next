@@ -549,7 +549,7 @@ impl<'t> CommandSeat<'t> {
     fn pending_in<'w>(&self, world: &'w crate::World, id: i32) -> Option<UnitView<'w>> {
         let me = self.me.view(world)?;
         (0..me.pending_units_len())
-            .filter_map(|i| UnitView::from_world_handle(world, me.pending_unit_handle(i)))
+            .filter_map(|i| UnitView::from_world_handle(world, me.pending_unit_key(i)))
             .find(|u| u.id() as i32 == id)
     }
 
@@ -571,7 +571,7 @@ impl<'t> CommandSeat<'t> {
             unit
         } else {
             if let Some(p) = self.pending_in(world, forwarded) {
-                if p.class_in(world).is_some() && p.complex_unit_handle_in(world) != 0 {
+                if p.class_in(world).is_some() && p.complex_key_in(world).is_some() {
                     return Some(KnownUnit { unit: p, gaia }); // The player's own foundation may still lack an owner.
                 }
             }
@@ -2718,7 +2718,7 @@ impl PlayerMutation for ClaimFoundation<'_, '_> {
         let me = g.me.view(world).expect("registered player");
         while best == 0 && k < me.pending_units_len() {
             // A null pending slot ends the search.
-            let Some(u) = UnitView::from_world_handle(world, me.pending_unit_handle(k)) else { break };
+            let Some(u) = UnitView::from_world_handle(world, me.pending_unit_key(k)) else { break };
             let (ux, uy) = u.tile_xy();
             if u.class_in(world).is_some_and(|c| c.unit_type() as i32 == unit_type) && ux == x as i64 && uy == y as i64
             {
@@ -3569,7 +3569,7 @@ fn lua_enemy_force(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
             scanned += 1;
             let Some(st) = u.stats() else { continue };
             let Some(class) = u.class_in(world) else { continue };
-            if u.complex_unit_handle_in(world) == 0 || !(u.hit_points() > 0) || attack_of(&st) == 0.0 {
+            if u.complex_key_in(world).is_none() || !(u.hit_points() > 0) || attack_of(&st) == 0.0 {
                 continue;
             }
             if crate::units::player_views::land_building(&class) {

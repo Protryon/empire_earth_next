@@ -2190,7 +2190,7 @@ pub mod game {
         type Output = Option<UnitHandle>;
         fn read(self, w: &crate::World, _: Option<crate::ids::PlayerHandle>) -> Self::Output {
             let unit = crate::world::UnitView::from_world_handle(w, self.unit)?;
-            let complex = UnitHandle::from_u64(unit.complex_unit_handle_in(w))?;
+            let complex = unit.complex_key_in(w)?;
             let kind = unit.class_in(w).map_or(0, |c| c.unit_type() as u32);
             if !crate::app::unit_sets::contains_handle_in(w, self.set, kind) {
                 return None;

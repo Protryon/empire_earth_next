@@ -167,7 +167,7 @@ fn unit_by_id(id: i64, world: &ee_sim::World) -> Option<UnitView<'_>> {
     UnitView::from_world_handle(world, crate::gamecpp::map::world_unit(id, world) as u64)
 }
 fn own_complex(id: i64, world: &ee_sim::World) -> Option<UnitView<'_>> {
-    unit_by_id(id, world).filter(|u| u.complex_unit_handle() == u.handle())
+    unit_by_id(id, world).filter(|u| u.complex_key() == Some(u.key()))
 }
 
 fn category(u: &UnitView) -> u64 {
@@ -188,7 +188,7 @@ fn is_living(u: &UnitView) -> bool {
 
 fn is_transport_in_container(u: &UnitView) -> bool {
     matches!(category(u), EE_FIXTURE_CATEGORY_AIRPLANE | EE_FIXTURE_CATEGORY_PLANET_SPACESHIP)
-        && u.container_handle() != 0
+        && u.container_key().is_some()
 }
 
 fn is_mobile(u: &UnitView) -> bool {
@@ -678,9 +678,8 @@ fn selected(worker: &'static crate::sim_world::WorldCell, ids: &[i64]) -> bool {
                 WorldView::from_world(world).and_then(|w| w.current_player()).and_then(|p| p.selected_group(&token))
             {
                 for i in 0..g.len() {
-                    let h = g.unit_handle(i);
-                    if h != 0 {
-                        group.push(id_of(&token, h));
+                    if let Some(unit) = g.unit_key(i) {
+                        group.push(id_of(&token, unit.raw_u64()));
                     }
                 }
             }

@@ -764,7 +764,8 @@ pub(super) fn doppelganger(
     let Some(tile) = view.map().and_then(|m| m.tile(i64::from(x as u32), i64::from(y as u32))) else { return false };
     let source = match source {
         Silhouette::ComplexUnit(unit) => ee_sim::world::UnitView::from_world_handle(world, unit.raw_u64())
-            .map_or(0, |u| u.complex_unit_handle_in(world)),
+            .and_then(|u| u.complex_key_in(world))
+            .map_or(0, UnitHandle::raw_u64),
         Silhouette::Unit(unit) => unit.raw_u64(),
     };
     ee_sim::units::dm_body::has_doppelganger_of(world, tile.handle(), source, view.current_player_index())

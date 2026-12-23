@@ -1474,8 +1474,8 @@ pub mod game {
         }
         fn group_remove_unit(&mut self, group: GroupRef, unit: u32, sim_world: &mut crate::World) {
             // `UnitOf(unit)->GetComplexUnit()`
-            let complex = self.view_of(unit, |world, u| u.complex_unit_handle_in(world), sim_world);
-            if let Some(complex) = complex.and_then(crate::ids::UnitHandle::from_u64) {
+            let complex = self.view_of(unit, |world, u| u.complex_key_in(world), sim_world);
+            if let Some(complex) = complex.flatten() {
                 go::remove_unit(&mut GameGroups::for_owner(self.owner), group.id(), complex, sim_world)
             }
         }

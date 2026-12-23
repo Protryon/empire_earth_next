@@ -160,7 +160,10 @@ fn hud_reads_over_the_views() {
     {
         ee_sim::world::game_hooks::with_world(|w| {
             let v = UnitView::from_world_id(w, citizen_id).expect("arena citizen view");
-            assert_eq!((v.id(), v.hit_points(), v.complex_unit_handle()), (77, 19, citizen_h));
+            assert_eq!(
+                (v.id(), v.hit_points(), v.complex_key()),
+                (77, 19, ee_sim::ids::UnitHandle::from_u64(citizen_h))
+            );
             assert_eq!(v.complex_unit_in(w).map(|u| u.id()), Some(77));
         });
     }
@@ -307,13 +310,13 @@ fn hud_reads_over_the_views() {
             assert!(own_live(c as usize, world));
             assert!(!own_live(p as usize, world));
             let scope = &WorldScope::borrowed(world, None);
-            let has_complex = |handle| unit(scope, handle).is_some_and(|u| u.complex_unit_handle() != 0);
+            let has_complex = |handle| unit(scope, handle).is_some_and(|u| u.complex_key().is_some());
             assert!(has_complex(c));
             assert!(!has_complex(p));
             assert!(selection_takes_facing(world));
             let selected = super::group(scope).unwrap();
             assert_eq!(selected.len(), 2);
-            let category = |i| category(&unit(scope, selected.unit_handle(i) as i64).unwrap());
+            let category = |i| category(&unit(scope, selected.unit_key(i).unwrap().raw_u64() as i64).unwrap());
             assert_eq!(category(0) as i64, CATEGORY_LAND_CITIZEN as i64);
             assert_eq!(category(1) as i64, CATEGORY_GATE as i64);
         });

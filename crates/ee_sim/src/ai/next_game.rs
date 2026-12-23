@@ -1757,7 +1757,7 @@ fn killer_in(world: &crate::World, c: &UnitView<'_>, x: i32, y: i32) -> (i32, i3
             }
         } else if kclass.category() == CAT_LAND_CITIZEN {
             'c'
-        } else if k.complex_unit_handle_in(world) != 0 && hp(k) > 0 && soldier_class(k, &kclass) {
+        } else if k.complex_key_in(world).is_some() && hp(k) > 0 && soldier_class(k, &kclass) {
             's'
         } else if domains(&kclass) & MOVEMENT_SEA != 0 {
             'n'

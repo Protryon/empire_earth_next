@@ -137,7 +137,7 @@ impl PlayerMutation for CitizenHit<'_> {
                 let Some(k) = u.class_in(world) else {
                     continue;
                 };
-                if u.complex_unit_handle_in(world) == 0
+                if u.complex_key_in(world).is_none()
                     || hp(&u) <= 0
                     || !armed(&u)
                     || is_land_building(&k)
@@ -209,7 +209,7 @@ fn sq(ax: i32, ay: i32, bx: i32, by: i32) -> i32 {
 /// `EECPRMIsSoldier`: a living land soldier that is not a land building
 fn rm_soldier(world: &crate::World, u: &UnitView<'_>) -> bool {
     let Some(k) = u.class_in(world) else { return false };
-    if u.complex_unit_handle_in(world) == 0 || hp(u) <= 0 || !armed(u) || is_land_building(&k) {
+    if u.complex_key_in(world).is_none() || hp(u) <= 0 || !armed(u) || is_land_building(&k) {
         return false;
     }
     matches!(k.category(), CAT_LAND | CAT_HERO)

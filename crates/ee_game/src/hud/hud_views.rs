@@ -167,7 +167,7 @@ pub(crate) fn cursor_selection<'t>(
     let selected = player.selected_group(&token)?;
     let player = ee_sim::ids::PlayerId::from_index(player.id() as usize);
     let group = ee_sim::ids::GroupId::from_raw(selected.handle());
-    let first = sim_world.units().id_of_handle(selected.first_unit_handle());
+    let first = sim_world.units().id_of_handle(selected.first_unit_key());
     Some(crate::hud::hud_direct::EeScreensCursorRead { owner, player, group, first, target: None })
 }
 
@@ -239,7 +239,7 @@ pub(crate) fn in_cinematic(world: &ee_sim::World) -> bool {
 
 /// The current player's `mSelectedViewedUnit`.
 pub(crate) fn viewed_unit(world: &ee_sim::World) -> Option<PanelUnit> {
-    UnitHandle::from_u64(current(world)?.selected_viewed_unit_handle()).map(PanelUnit)
+    current(world)?.selected_viewed_unit_key().map(PanelUnit)
 }
 
 /// The current player's unit with this saved ID.
@@ -341,7 +341,7 @@ pub(crate) fn icon_count(world: &ee_sim::World) -> usize {
 
 pub(crate) fn selected_icon(index: usize, world: &ee_sim::World) -> Option<IconUnit> {
     let scope = WorldScope::borrowed(world, None);
-    UnitHandle::from_u64(group(&scope)?.unit_handle(index)).map(IconUnit)
+    group(&scope)?.unit_key(index).map(IconUnit)
 }
 
 impl IconUnit {
@@ -354,7 +354,7 @@ impl IconUnit {
     }
 
     pub(crate) fn cargo(self, index: usize, world: &ee_sim::World) -> Option<Self> {
-        UnitHandle::from_u64(self.view(world)?.cargo_handle(index)).map(Self)
+        self.view(world)?.cargo_key(index).map(Self)
     }
 
     pub(crate) fn unit_type(self, world: &ee_sim::World) -> u64 {
@@ -401,7 +401,7 @@ pub(crate) fn group_count(t: &WorldScope) -> Option<u32> {
 
 /// The type of the selected group's unit; `None` when it is gone.
 pub(crate) fn group_unit_type(t: &WorldScope, index: u32) -> Option<i64> {
-    let unit = unit(t, group(t)?.unit_handle(index as usize) as i64)?;
+    let unit = unit(t, group(t)?.unit_key(index as usize)?.raw_u64() as i64)?;
     Some(unit_type(&unit) as i64)
 }
 
@@ -458,7 +458,7 @@ impl<'a> Targets<'a, '_> {
         self.first().is_some_and(|u| u.hit_points() > 0)
     }
     pub(crate) fn first_has_complex(&self) -> bool {
-        self.first().is_some_and(|u| u.complex_unit_handle() != 0)
+        self.first().is_some_and(|u| u.complex_key().is_some())
     }
     pub(crate) fn first_can_rally(&self) -> bool {
         self.first().and_then(|u| u.class()).is_some_and(|c| c.unit_class().fields.mCanSetRallyPoint)
@@ -559,7 +559,7 @@ pub(crate) fn hot_key_units(
                     r.c_on_tile = c.tile_xy().0 != -10000;
                     r.c_contained = c.container_id().is_some();
                     r.c_disabled = c.complex_fields().mIsDisabled;
-                    r.c_has_previous_part = c.previous_part_handle() != 0;
+                    r.c_has_previous_part = c.previous_part_key().is_some();
                     r.c_goal_kind = c.goal().map(|(kind, _)| kind as u32);
                     r.c_family = cc.map_or(0, |k| k.family() as u32);
                     r.c_ammo = cc.map_or(0, |k| k.unit_class().fields.mAmmoType as u32);

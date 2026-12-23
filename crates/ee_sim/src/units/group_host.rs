@@ -53,7 +53,7 @@ mod live {
             tile_x: x,
             tile_y: y,
             player: v.player_in(world).map(|p| p.key()),
-            complex: UnitHandle::from_u64(if v.is_unit() { v.complex_unit_handle_in(world) } else { 0 }),
+            complex: if v.is_unit() { v.complex_key_in(world) } else { None },
             ..GroupUnit::default()
         };
         if v.is_complex() {

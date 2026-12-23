@@ -181,7 +181,7 @@ fn the_class_attribute_reads_on_handles_and_the_world_s() {
         assert_eq!(owner.id(), 1);
         let tree = owner.first_unit_in(w).unwrap();
         assert_eq!(tree.handle(), f.tree_addr as u64);
-        assert_eq!(tree.complex_unit_handle_in(w), 0);
+        assert_eq!(tree.complex_key_in(w), None);
         let soldier = tree.next_in(w).unwrap();
         assert_eq!(soldier.handle(), f.soldier_addr as u64);
         assert_eq!(soldier.class_in(w).unwrap().handle(), UnitClassHandle::from_u64(f.class_addr as u64).unwrap());

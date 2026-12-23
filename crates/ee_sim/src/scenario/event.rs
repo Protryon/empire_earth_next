@@ -494,7 +494,7 @@ impl EventRoster for crate::World {
     }
     fn pending(&self, player: PlayerHandle, index: usize) -> Option<UnitHandle> {
         let p = crate::world::PlayerView::from_player(self.player_by_handle(player)?);
-        (index < p.pending_units_len()).then(|| p.pending_unit_handle(index)).and_then(UnitHandle::from_u64)
+        (index < p.pending_units_len()).then(|| p.pending_unit_key(index)).flatten()
     }
     fn model_progress(
         &self,

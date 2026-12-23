@@ -675,17 +675,9 @@ impl<'t> UnitView<'t> {
             id => world.units().key_of(id),
         }
     }
-    /// [`Self::complex_key_in`] as an integer (0: none), for the callers that still pass one.
-    pub fn complex_unit_handle_in(&self, world: &crate::World) -> u64 {
-        crate::ids::UnitHandle::opt_u64(self.complex_key_in(world))
-    }
-    /// `mComplexUnit`'s handle (0: none; the unit itself for every complex unit on the map)
-    pub fn complex_unit_handle(&self) -> u64 {
-        match self.unit_fields().mComplexUnit {
-            None => 0,
-            Some(id) if self.unit_id == id => self.object.raw_u64(),
-            Some(id) => self.handle_of_opt(Some(id)),
-        }
+    /// [`Self::complex_key_in`] in this view's own world
+    pub fn complex_key(&self) -> Option<crate::ids::UnitHandle> {
+        self.complex_key_in(self.world)
     }
     /// `mComplexUnit`
     pub fn complex_unit(&self) -> Option<UnitView<'t>> {
@@ -805,9 +797,8 @@ impl<'t> UnitView<'t> {
     pub fn herd_handle(&self) -> u64 {
         crate::ids::HerdHandle::opt_u64(self.complex_fields().mHerd)
     }
-    fn handle_of_opt(&self, id: Option<crate::ids::UnitId>) -> u64 {
-        let Some(id) = id else { return 0 };
-        self.world.units().handle_of(id).unwrap_or(0)
+    fn key_of(&self, id: Option<crate::ids::UnitId>) -> Option<crate::ids::UnitHandle> {
+        self.world.units().key_of(id?)
     }
 
     fn view_of_id(&self, id: Option<crate::ids::UnitId>) -> Option<Self> {
@@ -823,9 +814,9 @@ impl<'t> UnitView<'t> {
     pub fn container_id(&self) -> Option<crate::ids::UnitId> {
         self.complex_fields().mContainer
     }
-    /// `mContainer`'s handle (0: none)
-    pub fn container_handle(&self) -> u64 {
-        self.handle_of_opt(self.complex_fields().mContainer)
+    /// `mContainer`'s handle
+    pub fn container_key(&self) -> Option<crate::ids::UnitHandle> {
+        self.key_of(self.complex_fields().mContainer)
     }
     /// `mContainer` (an airport holding an aircraft, a transport its cargo)
     pub fn container(&self) -> Option<UnitView<'t>> {
@@ -835,9 +826,9 @@ impl<'t> UnitView<'t> {
     pub fn previous_part_id(&self) -> Option<crate::ids::UnitId> {
         self.complex_fields().mPreviousPart
     }
-    /// `mPreviousPart`'s handle (0: none, the first part of a linked group or a single unit)
-    pub fn previous_part_handle(&self) -> u64 {
-        self.handle_of_opt(self.complex_fields().mPreviousPart)
+    /// `mPreviousPart`'s handle (none: the first part of a linked group or a single unit)
+    pub fn previous_part_key(&self) -> Option<crate::ids::UnitHandle> {
+        self.key_of(self.complex_fields().mPreviousPart)
     }
     /// `mPreviousPart`
     pub fn previous_part(&self) -> Option<UnitView<'t>> {
@@ -847,9 +838,9 @@ impl<'t> UnitView<'t> {
     pub fn next_part_id(&self) -> Option<crate::ids::UnitId> {
         self.complex_fields().mNextPart
     }
-    /// `mNextPart`'s handle (0: none)
-    pub fn next_part_handle(&self) -> u64 {
-        self.handle_of_opt(self.complex_fields().mNextPart)
+    /// `mNextPart`'s handle
+    pub fn next_part_key(&self) -> Option<crate::ids::UnitHandle> {
+        self.key_of(self.complex_fields().mNextPart)
     }
     /// `mCurrentResearch`
     pub fn current_research(&self) -> i64 {
@@ -875,9 +866,9 @@ impl<'t> UnitView<'t> {
     pub fn cargo_id(&self, i: usize) -> Option<crate::ids::UnitId> {
         self.complex_fields().mCargo.get(i).copied().flatten()
     }
-    /// `mCargo[i]`'s handle (0 past the end or for a NULL entry)
-    pub fn cargo_handle(&self, i: usize) -> u64 {
-        self.handle_of_opt(self.cargo_id(i))
+    /// `mCargo[i]`'s handle (none past the end or for a NULL entry)
+    pub fn cargo_key(&self, i: usize) -> Option<crate::ids::UnitHandle> {
+        self.key_of(self.cargo_id(i))
     }
     /// `mCargo[i]` resolved against `world` without re-entering the global world lock.
     pub fn cargo_in(&self, world: &'t crate::World, i: usize) -> Option<UnitView<'t>> {
@@ -904,47 +895,26 @@ impl<'t> UnitView<'t> {
     pub fn home_base_id(&self) -> Option<crate::ids::UnitId> {
         self.complex_fields().mHomeBase
     }
-    pub fn home_base_handle(&self) -> u64 {
-        self.handle_of_opt(self.complex_fields().mHomeBase)
-    }
     pub fn gathered_resource_id(&self) -> Option<crate::ids::UnitId> {
         self.complex_fields().mGatheredResource
-    }
-    pub fn gathered_resource_handle(&self) -> u64 {
-        self.handle_of_opt(self.complex_fields().mGatheredResource)
     }
     pub fn last_attacker_id(&self) -> Option<crate::ids::UnitId> {
         self.complex_fields().mLastAttacker
     }
-    pub fn last_attacker_handle(&self) -> u64 {
-        self.handle_of_opt(self.complex_fields().mLastAttacker)
-    }
     pub fn owner_id(&self) -> Option<crate::ids::UnitId> {
         self.complex_fields().mOwner
-    }
-    pub fn owner_handle(&self) -> u64 {
-        self.handle_of_opt(self.complex_fields().mOwner)
     }
     pub fn mine_id(&self) -> Option<crate::ids::UnitId> {
         self.complex_fields().mMine
     }
-    pub fn mine_handle(&self) -> u64 {
-        self.handle_of_opt(self.complex_fields().mMine)
-    }
     pub fn holder_id(&self) -> Option<crate::ids::UnitId> {
         self.complex_fields().mHolder
-    }
-    pub fn holder_handle(&self) -> u64 {
-        self.handle_of_opt(self.complex_fields().mHolder)
     }
     pub fn behavior_id(&self) -> Option<crate::ids::BehaviorId> {
         self.complex_fields().mBehavior
     }
     pub fn last_resource_id(&self) -> Option<crate::ids::UnitId> {
         self.complex_fields().mLastResource
-    }
-    pub fn last_resource_handle(&self) -> u64 {
-        self.handle_of_opt(self.complex_fields().mLastResource)
     }
     /// `mHeldUnits`' [`crate::ids::UnitId`]s
     pub fn held_unit_ids(&self) -> &[Option<crate::ids::UnitId>] {
@@ -1203,13 +1173,13 @@ impl<'t> GroupView<'t> {
     pub fn is_empty(&self) -> bool {
         self.len() == 0
     }
-    /// `GetUnit(i)`'s handle (an `EEComplexUnit*`; 0 past the end, where the C++ read past it)
-    pub fn unit_handle(&self, i: usize) -> u64 {
-        UnitHandle::opt_u64(self.token.inspect(|w| w.groups().get_raw(self.handle)?.units.get(i).copied()))
+    /// `GetUnit(i)`'s handle (an `EEComplexUnit*`; none past the end, where the C++ read past it)
+    pub fn unit_key(&self, i: usize) -> Option<UnitHandle> {
+        self.token.inspect(|w| w.groups().get_raw(self.handle)?.units.get(i).copied())
     }
-    /// `GetFirstUnit()`'s handle (0 when empty)
-    pub fn first_unit_handle(&self) -> u64 {
-        self.unit_handle(0)
+    /// `GetFirstUnit()`'s handle (none when empty)
+    pub fn first_unit_key(&self) -> Option<UnitHandle> {
+        self.unit_key(0)
     }
     /// `Contains(unit)` (`EEGroup`'s: the first equal pointer in `mUnits`)
     pub fn contains(&self, unit: u64) -> bool {
@@ -1300,13 +1270,13 @@ impl<'t> PlayerView<'t> {
     pub fn selected_group(&self, token: &'t RecordRead<'t>) -> Option<GroupView<'t>> {
         GroupView::of(token, self.selected_group_handle())
     }
-    /// `mViewedUnit`'s handle (an `RTSUnit*`, 0: none)
-    pub fn viewed_unit_handle(&self) -> u64 {
-        self.player().objects.mViewedUnit.raw() as u64
+    /// `mViewedUnit`'s handle (an `RTSUnit*`)
+    pub fn viewed_unit_key(&self) -> Option<UnitHandle> {
+        UnitHandle::from_raw(self.player().objects.mViewedUnit.raw())
     }
-    /// `mSelectedViewedUnit`'s handle (an `RTSUnit*`, 0: none)
-    pub fn selected_viewed_unit_handle(&self) -> u64 {
-        self.player().objects.mSelectedViewedUnit.raw() as u64
+    /// `mSelectedViewedUnit`'s handle (an `RTSUnit*`)
+    pub fn selected_viewed_unit_key(&self) -> Option<UnitHandle> {
+        UnitHandle::from_raw(self.player().objects.mSelectedViewedUnit.raw())
     }
     /// `mComputerPlayer != NULL`
     pub fn has_computer_player(&self) -> bool {
@@ -1373,8 +1343,8 @@ impl<'t> PlayerView<'t> {
     pub fn pending_units_len(&self) -> usize {
         self.list(PlayerList::Pending).len()
     }
-    pub fn pending_unit_handle(&self, i: usize) -> u64 {
-        self.list_at(PlayerList::Pending, i)
+    pub fn pending_unit_key(&self, i: usize) -> Option<UnitHandle> {
+        UnitHandle::from_u64(self.list_at(PlayerList::Pending, i))
     }
     /// `mTowns`, `mHerds`: their sizes and entries' handles (`EETown*`, `EEHerd*`)
     pub fn towns_len(&self) -> usize {

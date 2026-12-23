@@ -357,8 +357,8 @@ fn a_unit_view_reads_its_records_and_pointer_members() {
         assert_eq!(s.complex_unit().map(|u| u.handle()), Some(s.handle()));
         assert_eq!(s.container_id(), Some(crate::ids::UnitId::from_parts(1, 1)));
         assert_eq!(
-            (s.cargo_len(), s.cargo(0).map(|u| u.id()), s.cargo_handle(1), s.cargo_handle(2)),
-            (2, Some(0x0100_0003), 0, 0)
+            (s.cargo_len(), s.cargo(0).map(|u| u.id()), s.cargo_key(1), s.cargo_key(2)),
+            (2, Some(0x0100_0003), None, None)
         );
         let c = s.class().unwrap();
         assert_eq!((c.category(), c.unit_type(), c.family(), c.range(), c.unload_range()), (6, 0x2e7, 9, 4.5, 2.0));
@@ -475,7 +475,10 @@ fn players_world_map_and_tiles() {
             (p.color(), p.selected_group_handle(), p.enemy(2), p.enemy(3), p.enemy(99)),
             ([0.25, 0.5, 0.75], crate::ids::GroupId::from_parts(0x77, 1).to_raw(), 1, 0, 0)
         );
-        assert_eq!((p.viewed_unit_handle(), p.selected_viewed_unit_handle()), (0x55, 0x66));
+        assert_eq!(
+            (p.viewed_unit_key(), p.selected_viewed_unit_key()),
+            (UnitHandle::from_u64(0x55), UnitHandle::from_u64(0x66))
+        );
         let ids: Vec<u32> = {
             let world = arena;
             let ids = p.units_in(world).map(|u| u.id()).collect();
@@ -690,13 +693,13 @@ fn group_and_stats_links() {
     assert_eq!(group.handle(), g.to_raw());
     assert_eq!(group.len(), 2);
     assert!(!group.is_empty());
-    assert_eq!(group.first_unit_handle(), 0x1000);
-    assert_eq!(group.unit_handle(1), 0x2000);
-    assert_eq!(group.unit_handle(2), 0);
+    assert_eq!(group.first_unit_key(), UnitHandle::from_u64(0x1000));
+    assert_eq!(group.unit_key(1), UnitHandle::from_u64(0x2000));
+    assert_eq!(group.unit_key(2), None);
     assert!(group.contains(0x2000) && !group.contains(0x3000));
     let group = GroupView::of(&t, empty.to_raw()).unwrap();
     assert!(group.is_empty());
-    assert_eq!(group.first_unit_handle(), 0);
+    assert_eq!(group.first_unit_key(), None);
     let stats = super::view::StatsView::from_upgrade(&s);
     let owner = stats.upgrade().class_id().unwrap();
     assert_eq!(owner, id);
@@ -1030,12 +1033,12 @@ fn live_read_binds_once_and_rechecks_units_and_groups_in_the_bound_store() {
 
     let token = WorldRead::unpublished_for(&owner);
     let members = GroupView::of(&token, group).unwrap();
-    assert_eq!(members.first_unit_handle(), first.raw_u64());
+    assert_eq!(members.first_unit_key(), Some(first));
     assert_eq!(token.with_unit(id, |u| u.id()).unwrap(), 100);
     assert_eq!(owner.selections.load(Ordering::Relaxed), 1);
     super::view::RecordRead::scope_for(&owner, |records| {
         assert_eq!(records.with_unit(other_id, |u| u.id()).unwrap(), 200);
-        assert_eq!(GroupView::of(records, group).unwrap().first_unit_handle(), second.raw_u64());
+        assert_eq!(GroupView::of(records, group).unwrap().first_unit_key(), Some(second));
         assert!(members.contains(first.raw_u64()));
     });
     owner.stores[0].update(|world| {

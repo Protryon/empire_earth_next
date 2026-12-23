@@ -79,10 +79,10 @@ fn unit(f: &mut Fold, world: &crate::World, u: &UnitView) {
         }
         None => f.word(NONE),
     }
-    let complex = u.complex_unit_handle_in(world);
-    f.word(if complex == 0 {
+    let complex = u.complex_key_in(world);
+    f.word(if complex.is_none() {
         0
-    } else if complex == u.handle() {
+    } else if complex == Some(u.key()) {
         1
     } else {
         2

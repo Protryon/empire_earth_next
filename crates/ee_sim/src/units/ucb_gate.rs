@@ -858,7 +858,7 @@ pub mod game {
             )
         }
         fn is_head(&mut self, unit: u64, sim_world: &crate::World) -> bool {
-            self.inspect_unit(unit, |_, u| u.previous_part_handle() == 0 && u.next_part_handle() != 0, sim_world)
+            self.inspect_unit(unit, |_, u| u.previous_part_key().is_none() && u.next_part_key().is_some(), sim_world)
                 .unwrap_or(false)
         }
     }
