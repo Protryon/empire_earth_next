@@ -17,13 +17,13 @@ use crate::world::game_hooks::GameWorld;
 const LOGIC_BOMB: i32 = 0x1c;
 
 pub(super) fn protected(world: &crate::World, target: Option<UnitHandle>) -> bool {
-    UnitKey::ComplexOf(UnitHandle::opt_u64(target))
+    UnitKey::ComplexOf(target)
         .resolve(world)
         .is_some_and(|(_, unit)| unit.complex.mIsDisabled && matches!(unit.complex.mDisabledReason, 0x1a | 0x1c))
 }
 
 pub(super) fn dead(world: &crate::World, target: Option<UnitHandle>) -> bool {
-    UnitKey::ComplexOf(UnitHandle::opt_u64(target)).resolve(world).is_some_and(|(_, unit)| unit.unit.mHitPoints <= 0)
+    UnitKey::ComplexOf(target).resolve(world).is_some_and(|(_, unit)| unit.unit.mHitPoints <= 0)
 }
 
 /// Only the initial disable requires a living unit. Even if the flag was
@@ -48,7 +48,7 @@ impl Disable {
     pub(super) fn advance(self, world: &mut crate::World, target: Option<UnitHandle>) -> Option<Callback> {
         let (head, pending) = match self {
             Disable::Begin => {
-                let (key, complex) = UnitKey::ComplexOf(UnitHandle::opt_u64(target)).resolve(world)?;
+                let (key, complex) = UnitKey::ComplexOf(target).resolve(world)?;
                 if complex.unit.mHitPoints <= 0 {
                     return None;
                 }

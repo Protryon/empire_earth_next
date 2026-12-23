@@ -2459,7 +2459,7 @@ pub mod game {
             use crate::units::rec::UnitKey;
             if let Some(complex) = self.read_site(
                 |w| {
-                    UnitKey::ComplexOf(UnitHandle::opt_u64(unit))
+                    UnitKey::ComplexOf(unit)
                         .resolve(w)
                         .and_then(|(_, u)| (u.unit.mHitPoints > 0).then(|| u.as_handle()))
                 },

@@ -213,7 +213,7 @@ pub(super) fn jump(
         let tile = point.map(|v| ee_base::math::um::floor(v) as u32);
         let attempt = rec::with_world_unit_in(
             owner,
-            rec::UnitKey::ComplexOf(UnitHandle::opt_u64(caster)),
+            rec::UnitKey::ComplexOf(caster),
             |world, key, unit| {
                 let fallback = &unit.complex.mU0DC;
                 (key, [fallback.x, fallback.y], calamity_placement::search(world, class, unit, tile))

@@ -388,7 +388,7 @@ pub struct AttackTarget {
 
 impl AttackTarget {
     pub(super) fn read(world: &crate::World, unit: Option<UnitHandle>) -> Self {
-        if let Some((_, body)) = crate::world::unit::UnitKey::ComplexOf(UnitHandle::opt_u64(unit)).resolve(world) {
+        if let Some((_, body)) = crate::world::unit::UnitKey::ComplexOf(unit).resolve(world) {
             let t = &body.physical_model.location;
             let planet = body
                 .unit
@@ -2351,7 +2351,7 @@ impl CollisionUnits for ContactUnits<'_> {
         self.row(unit).map_or(0., |r| super::pm_flight::rates_in(self.world, r).linear.max)
     }
     fn inspected_goal(&mut self, unit: UnitHandle) -> MotionGoal {
-        let unit = UnitRef { handle: unit.raw_u64(), id: self.id(unit) };
+        let unit = UnitRef { handle: Some(unit), id: self.id(unit) };
         let target = super::unit_queries::UnitQueries { unit, class: None }.resolve(self.world);
         MotionGoal::read(target, MotionAim::Inspect).0
     }
@@ -3086,7 +3086,7 @@ impl StepStart {
         sim_world: &mut crate::World,
     ) -> Option<PhysicsStep> {
         let mut host = super::pm_host::Game { owner, recording, unit, aircraft: None, ending: None };
-        let obj = UnitHandle::from_u64(unit.handle)?;
+        let obj = unit.handle?;
         let kind = origin.kind;
         match self {
             // Neither flight model has an AfterStep operation.

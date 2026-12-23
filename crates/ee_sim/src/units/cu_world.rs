@@ -1861,14 +1861,13 @@ impl UnitTransition for Contacts {
                 _ => self.drain = step.detach_contacts(),
             }
         }
-        if let Some(last) = self.drain.as_mut().and_then(|batch| batch.advance(step.world, UnitHandle::from_u64(unit)))
-        {
+        if let Some(last) = self.drain.as_mut().and_then(|batch| batch.advance(step.world, unit)) {
             return ControlFlow::Continue(Pause::Release(last));
         }
         let animation = match self.change {
             ContactChange::Move { .. } => self.movement.expect("started movement").after_contacts(step),
             ContactChange::Place => {
-                super::cu_body::find_contacts_in(step.world, UnitHandle::from_u64(unit));
+                super::cu_body::find_contacts_in(step.world, unit);
                 None
             }
             _ => None,

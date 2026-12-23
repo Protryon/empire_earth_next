@@ -127,7 +127,7 @@ impl<'w> UnitStep<'w> {
         let row = unit.id_in(world.units()).and_then(|id| Some((id, world.units().get(id)?)));
         let id = row.map_or(0, |(_, u)| u.rts.mUnitID);
         let key = row.map(|(key, _)| key);
-        Self { world, handle: UnitHandle::from_u64(unit.handle), key, id, capture }
+        Self { world, handle: unit.handle, key, id, capture }
     }
 
     /// The step of a unit named by its handle, or resolved earlier in its update. A resolved unit that has gone
@@ -139,7 +139,7 @@ impl<'w> UnitStep<'w> {
 
     /// This step's unit for a later phase, or for a query under the same borrow.
     pub(crate) fn unit(&self) -> UnitRef {
-        UnitRef { handle: UnitHandle::opt_u64(self.handle), id: self.key }
+        UnitRef { handle: self.handle, id: self.key }
     }
 
     pub(crate) fn retained(world: &'w mut crate::World, key: crate::ids::UnitId) -> Self {

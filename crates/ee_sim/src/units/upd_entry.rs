@@ -46,11 +46,7 @@ impl ActionEntry {
         sim_world: &mut crate::World,
     ) {
         let target = self.target.expect("a live unit");
-        let host = crate::units::unit_queries::ActionQueries {
-            unit: crate::ids::UnitHandle::from_u64(target.unit.handle),
-            class,
-            owner,
-        };
+        let host = crate::units::unit_queries::ActionQueries { unit: target.unit.handle, class, owner };
         let Some(session) = self.session.upgrade() else { return };
         let capture = self.capture;
         action_scope(

@@ -783,9 +783,7 @@ pub mod game {
             rec::unit_in(self.0, t).map_or((0, 0), |u| (u.rts.mTileX, u.rts.mTileY))
         }
         fn position(&self, t: Option<UnitHandle>) -> (f32, f32) {
-            let (_, u) = rec::UnitKey::ComplexOf(UnitHandle::opt_u64(t))
-                .resolve(self.0)
-                .expect("a candidate with a complex unit");
+            let (_, u) = rec::UnitKey::ComplexOf(t).resolve(self.0).expect("a candidate with a complex unit");
             let p = &u.physical_model.location;
             (p.x(), p.y())
         }

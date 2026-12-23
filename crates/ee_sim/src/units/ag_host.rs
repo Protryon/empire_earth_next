@@ -84,7 +84,7 @@ impl ag::AgRecords for crate::World {
         attack_class(self, u.raw_u64(), class)
     }
     fn num_cargo(&self, u: UnitHandle) -> u32 {
-        super::rec::UnitKey::ComplexOf(u.raw_u64()).resolve(self).map_or(0, |(_, cx)| cx.complex.mCargo.len() as u32)
+        super::rec::UnitKey::ComplexOf(Some(u)).resolve(self).map_or(0, |(_, cx)| cx.complex.mCargo.len() as u32)
     }
     fn tile_units(&self, x: i32, y: i32) -> Vec<UnitHandle> {
         super::rec::MapSource::Active(0)

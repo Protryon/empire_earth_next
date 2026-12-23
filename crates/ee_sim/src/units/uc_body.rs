@@ -1549,8 +1549,7 @@ pub trait UcHost {
         sim_world: &mut crate::World,
     ) -> Option<(u64, crate::units::audio::UnitAudio)> {
         let sound = match output.sound {
-            1 | 2 => self.model_sounds(UnitHandle::from_u64(unit.handle), Some(input.state as usize))
-                [output.sound as usize - 1],
+            1 | 2 => self.model_sounds(unit.handle, Some(input.state as usize))[output.sound as usize - 1],
             _ => 0,
         };
         if !input.paused {
@@ -1560,7 +1559,7 @@ pub trait UcHost {
                 sim_world,
             );
         }
-        (sound != 0).then(|| (sound, self.unit_audio(UnitHandle::from_u64(unit.handle))))
+        (sound != 0).then(|| (sound, self.unit_audio(unit.handle)))
     }
     #[cfg(test)]
     fn unit_audio(&self, unit: Option<UnitHandle>) -> crate::units::audio::UnitAudio {

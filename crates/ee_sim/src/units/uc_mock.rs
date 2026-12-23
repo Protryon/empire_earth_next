@@ -769,7 +769,7 @@ impl UcHost for Mock {
         self.wake_reads.push(unit.handle);
         Some(RippleStep {
             timer: self.wake,
-            rate: self.group_inverse.unwrap_or(0.25) * self.unit_velocity(UnitHandle::from_u64(unit.handle), sim_world),
+            rate: self.group_inverse.unwrap_or(0.25) * self.unit_velocity(unit.handle, sim_world),
             interval: self.ripple_interval,
             tick: self.clock.ms,
         })

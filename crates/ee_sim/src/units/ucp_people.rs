@@ -268,7 +268,7 @@ fn take_due_research(world: &mut crate::World, unit: UnitRef) -> Option<(i64, bo
         return None;
     }
     UnitEdit::ProductionTime(0).apply_in(world, unit)?;
-    crate::units::tech_cases::due_research(world, UnitHandle::from_u64(unit.handle)?)
+    crate::units::tech_cases::due_research(world, unit.handle?)
 }
 
 /// `UpdateCitizen(unit)`: the work timer (the gather or repair goal worked when it runs out), then a due unit

@@ -220,7 +220,7 @@ impl UnitTransition for BlockerChange {
 impl Game<'_> {
     /// The stepped unit's own id when `obj` names it.
     fn row(&self, obj: UnitHandle) -> UnitRef {
-        if obj.raw_u64() == self.unit.handle {
+        if Some(obj) == self.unit.handle {
             self.unit
         } else {
             Some(obj).into()

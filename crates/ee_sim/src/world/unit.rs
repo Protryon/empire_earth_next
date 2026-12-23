@@ -68,14 +68,14 @@ impl UnitsById {
 /// may fall back to the plain-state store. A retained ID never does.
 #[derive(Clone, Copy)]
 pub enum UnitKey {
-    Handle(u64),
+    Handle(Option<UnitHandle>),
     /// Published player slot and hash bucket, including staged reloads.
     PlayerBucket(u32),
     /// Resolve the parent and follow its generational link in the same arena.
-    ComplexOf(u64),
+    ComplexOf(Option<UnitHandle>),
     /// Resolve a passenger in the carrier's current cargo list, including holes.
     Cargo {
-        carrier: u64,
+        carrier: Option<UnitHandle>,
         index: usize,
     },
     /// A building image points to its source unit through the image arena.
@@ -86,19 +86,19 @@ pub enum UnitKey {
 
 impl From<u64> for UnitKey {
     fn from(handle: u64) -> Self {
-        Self::Handle(handle)
+        Self::Handle(UnitHandle::from_u64(handle))
     }
 }
 
 impl From<UnitHandle> for UnitKey {
     fn from(handle: UnitHandle) -> Self {
-        Self::Handle(handle.raw_u64())
+        Self::Handle(Some(handle))
     }
 }
 
 impl From<Option<UnitHandle>> for UnitKey {
     fn from(handle: Option<UnitHandle>) -> Self {
-        Self::Handle(UnitHandle::opt_u64(handle))
+        Self::Handle(handle)
     }
 }
 
@@ -113,25 +113,25 @@ impl From<UnitId> for UnitKey {
 /// a callback. A bare handle converts to a reference that is searched for at each use.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct UnitRef {
-    pub handle: u64,
+    pub handle: Option<UnitHandle>,
     pub id: Option<UnitId>,
 }
 
 impl From<u64> for UnitRef {
     fn from(handle: u64) -> Self {
-        Self { handle, id: None }
+        UnitHandle::from_u64(handle).into()
     }
 }
 
 impl From<UnitHandle> for UnitRef {
     fn from(handle: UnitHandle) -> Self {
-        Self::from(handle.raw_u64())
+        Some(handle).into()
     }
 }
 
 impl From<Option<UnitHandle>> for UnitRef {
     fn from(handle: Option<UnitHandle>) -> Self {
-        UnitHandle::opt_u64(handle).into()
+        Self { handle, id: None }
     }
 }
 

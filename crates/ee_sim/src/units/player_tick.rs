@@ -642,7 +642,7 @@ mod sweep {
                     return true;
                 }
                 Work::Unit(id, unit, turn) => {
-                    sim_world.label_draws(if unit.handle == 0 { 0 } else { id });
+                    sim_world.label_draws(if unit.handle.is_none() { 0 } else { id });
                     match turn {
                         UnitTurn::Ai => (id, ActiveAi::begin(id, unit).finish(owner, None, sim_world)),
                         UnitTurn::Class(class) => (id, class),

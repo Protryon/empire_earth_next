@@ -171,7 +171,7 @@ mod tests {
         let (_, part) = world.units_mut().insert_unit(part, false);
         let class = ClassSnapshot::default();
         let tile = EeCalamityTile { mX: 4, mY: 7 };
-        let target = rec::UnitKey::ComplexOf(part.raw_u64());
+        let target = rec::UnitKey::ComplexOf(Some(part));
         let pending = prepare_return(&mut world, target, &class, tile).unwrap();
         assert_eq!((pending.key, pending.complex), (key, complex));
         assert!(pending.placement.is_none());

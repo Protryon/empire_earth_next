@@ -607,7 +607,7 @@ pub fn update_ripples<H: UnitActionHost + ?Sized>(
 ) {
     let unit = unit.into();
     if let Some(step) = h.ripple_step(class, unit, false, sim_world) {
-        step.advance(h, class, UnitHandle::from_u64(unit.handle), sim_world);
+        step.advance(h, class, unit.handle, sim_world);
     }
 }
 
