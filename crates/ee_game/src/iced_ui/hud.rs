@@ -1217,8 +1217,8 @@ pub trait HudHost {
     fn control_help_id(&mut self, control: u32) -> u32;
     /// Live minimap pixels/texture and camera viewport trapezoid lines.
     fn minimap(&mut self, rect_w: f32, rect_h: f32) -> MinimapSnapshot;
-    /// Rectangles `[left, top, right, bottom]` (in form pixels) of visible forms stacked above form 11,
-    /// used to clip HUD text underneath translucent dialogs (`UIForm::DrawClippedText`).
+    /// The areas `[left, top, right, bottom]`, as fractions of the frame, of the screens open over the HUD: no text
+    /// of the HUD shows through a translucent dialog (`UIForm::DrawClippedText`).
     fn covering_rects(&mut self) -> Vec<[f32; 4]> {
         Vec::new()
     }
@@ -1279,7 +1279,7 @@ pub struct Snapshot {
     pub dialog: DialogFrame,
     pub chat: [Option<ChatLine>; CTL_CHAT_LINE_COUNT],
     pub portrait_help: [String; 2],
-    /// Normalized `[x0, y0, x1, y1]` rectangles of visible dialogs stacked above form 11 (`DrawClippedText`).
+    /// The areas of the screens open over the HUD ([`HudHost::covering_rects`]).
     pub text_clip_rects: Vec<[f32; 4]>,
 }
 
@@ -1406,19 +1406,6 @@ impl Snapshot {
             });
         }
 
-        let text_clip_rects = host
-            .covering_rects()
-            .into_iter()
-            .filter_map(|px| {
-                (fw > 1.0 && fh > 1.0 && px[2] > px[0] && px[3] > px[1]).then_some([
-                    px[0] / fw,
-                    px[1] / fh,
-                    px[2] / fw,
-                    px[3] / fh,
-                ])
-            })
-            .collect();
-
         Snapshot {
             backgrounds,
             controls,
@@ -1428,7 +1415,7 @@ impl Snapshot {
             dialog: host.dialog(),
             chat: std::array::from_fn(|i| host.chat_line(CTL_CHAT_LINE_FIRST + i as u32)),
             portrait_help: host.portrait_help(),
-            text_clip_rects,
+            text_clip_rects: host.covering_rects(),
         }
     }
 

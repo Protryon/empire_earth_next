@@ -157,7 +157,7 @@ impl ShimRet for PanelMode {
 #[cfg(test)]
 impl ShimRet for HotKeyMode {
     fn from_fake(v: i64) -> Self {
-        Self::from_number(v)
+        Self::from_number(v).unwrap()
     }
 }
 #[cfg(test)]

@@ -13,6 +13,9 @@ use crate::menu::{
     menus::MenuHost,
 };
 
+/// The area of the panel, which draws no background of its own (`dbuiforms` row 22).
+pub(super) const RECT_FORM: [f32; 4] = [0.23779725, 0.23372287, 0.76220274, 0.76627713];
+
 /// Form 22's controls in form-index order. Control 0 closes the panel, then each
 /// sound has a vertical slider, a name and a numeric label (dbuicontrols).
 const RECTS: [[f32; 4]; 31] = [

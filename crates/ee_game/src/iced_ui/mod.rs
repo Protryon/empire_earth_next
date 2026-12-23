@@ -402,6 +402,48 @@ impl ScreenId {
         )
     }
 
+    /// The part of the frame the screen lies over: `[left, top, right, bottom]` as fractions of it. A new screen has
+    /// to name its own, since the HUD hides its texts there.
+    const fn area(self) -> [f32; 4] {
+        match self {
+            ScreenId::PauseMenu => pause_menu::PANEL_RECT,
+            ScreenId::ChatLog => chat_log::PANEL_RECT,
+            ScreenId::Diplomacy => diplomacy::RECT_FORM,
+            ScreenId::CustomCampaign => custom_campaign::RECT_PANEL,
+            ScreenId::ChatInput => chat_input::RECT_PANEL,
+            ScreenId::ModalDialog => modal_dialog::RECT_PANEL,
+            ScreenId::DebugSound => debug_sound::RECT_FORM,
+            ScreenId::MainMenu
+            | ScreenId::SinglePlayer
+            | ScreenId::Settings
+            | ScreenId::RandomMap
+            | ScreenId::Campaign
+            | ScreenId::LoadSave
+            | ScreenId::InGameLoad
+            | ScreenId::ScenarioPicker
+            | ScreenId::PostGame
+            | ScreenId::CivBuilder
+            | ScreenId::CivName
+            | ScreenId::CivSave
+            | ScreenId::CivLoad
+            | ScreenId::Hud
+            | ScreenId::SaveGame
+            | ScreenId::GameTools
+            | ScreenId::ScenarioIntro
+            | ScreenId::ScenarioEditor
+            | ScreenId::CampaignScenario
+            | ScreenId::CivChoice
+            | ScreenId::Splash
+            | ScreenId::EditorSubscreens
+            | ScreenId::CampaignEditor
+            | ScreenId::EditorTriggers
+            | ScreenId::LanLobby
+            | ScreenId::LobbyInternet
+            | ScreenId::LobbyDialogs
+            | ScreenId::LobbyStaging => [0.0, 0.0, 1.0, 1.0],
+        }
+    }
+
     /// What the overlay draws the screen over.
     fn backdrop(self) -> ee_iced::overlay::Backdrop {
         if self.covers_frame() {
@@ -1268,14 +1310,7 @@ fn pump_pass(sim_world: &mut ee_sim::World) {
                 form_id_of(form)
             }
         });
-        // The stack already contains each visible form above the HUD in draw order. Only
-        // toolkit forms have a clipping rectangle. Model-backed dialogs supply no form key.
-        if let Some(hud) = ids.iter().position(|&id| id == ScreenId::Hud) {
-            let covers = stack[hud + 1..]
-                .iter()
-                .filter_map(|&(_, form)| form.and_then(crate::ui_runtime::world_form::get).map(|f| f.rectangle()))
-                .map(|r| [r.left, r.top, r.right, r.bottom])
-                .collect();
+        if let Some(covers) = areas_over_hud(&ids) {
             mailbox(|m| m.hud.covering_rects = covers);
         }
         let (was, modal_changed) = mailbox(|m| (m.stack.clone(), std::mem::take(&mut m.modal_changed)));
@@ -1351,6 +1386,12 @@ fn iced_stack() -> Vec<(ScreenId, Option<FormKey>)> {
         m.nav.drawn(&toolkit)
     });
     nav::merge(&toolkit_iced, &drawn, None)
+}
+
+/// The areas of the screens open over the HUD, `ids` being the stack from the bottom up. None without the HUD.
+fn areas_over_hud(ids: &[ScreenId]) -> Option<Vec<[f32; 4]>> {
+    let hud = ids.iter().position(|&id| id == ScreenId::Hud)?;
+    Some(ids[hud + 1..].iter().map(|id| id.area()).collect())
 }
 
 /// The active scenario editor tab selects the shell, a sub-dialog, or the trigger page.

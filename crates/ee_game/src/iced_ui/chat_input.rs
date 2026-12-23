@@ -31,7 +31,7 @@ const IDS_ENEMY: u32 = 7069;
 const IDS_CUSTOM: u32 = 7070;
 
 /// Fractional rectangles from `dbuiback.csv` and `dbuicontrols.csv`.
-const RECT_PANEL: [f32; 4] = [0.23028786, 0.6327212, 0.76971215, 0.72621036];
+pub(super) const RECT_PANEL: [f32; 4] = [0.23028786, 0.6327212, 0.76971215, 0.72621036];
 const RECT_TITLE: [f32; 4] = [0.23779725, 0.6427379, 0.32415518, 0.6828047];
 pub(crate) const RECT_EDIT: [f32; 4] = [0.3266583, 0.6427379, 0.76220274, 0.6828047];
 const RECT_RADIOS: [[f32; 4]; 4] = [

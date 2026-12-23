@@ -208,6 +208,15 @@ fn sleep_ms(ms: u64) {
     std::thread::sleep(Duration::from_millis(ms));
 }
 
+/// The simulation clock is absolute. Wall time only covers play since loading.
+pub(super) fn realtime_factor(start_ms: i32, end_ms: i32, wall_seconds: f64) -> f64 {
+    if end_ms > start_ms && wall_seconds > 0.0 {
+        (f64::from(end_ms) - f64::from(start_ms)) / 1000.0 / wall_seconds
+    } else {
+        0.0
+    }
+}
+
 fn new_run() -> Run {
     Run { standing_since: -1, volcano_cast_ms: -1, ..Run::default() }
 }
@@ -1421,7 +1430,7 @@ impl Driver {
             }
             (count, current)
         };
-        if loaded {
+        let start_ms = if loaded {
             if !options.load_save.is_empty() {
                 if let Some(local) = session_cell.inspect(std::panic::Location::caller(), |world| {
                     scope.view_in(world).and_then(|v| v.current_player_handle())
@@ -1457,6 +1466,7 @@ impl Driver {
                     });
                 }
             }
+            p.game_ms
         } else {
             // the idle human as the harness's civilization pre-empt leaves it, out of the fighting unless
             // --keep-human
@@ -1473,7 +1483,8 @@ impl Driver {
                 }
             }
             lock(&self.run).results = vec![0; count];
-        }
+            0
+        };
         drop(scope);
         self.note(&format!("GAME players {count} local {current}: running"));
         self.phase("loading");
@@ -1514,7 +1525,7 @@ impl Driver {
                 "SIM {}: PT {pt} game s {} units{units}; {game:.1} wall s in game ({:.0}x real time)",
                 run.outcome,
                 ms / 1000,
-                if last.is_some() && game > 0.0 { ms as f64 / 1000.0 / game } else { 0.0 }
+                realtime_factor(start_ms, ms, game)
             )
         };
         self.note(&line);
