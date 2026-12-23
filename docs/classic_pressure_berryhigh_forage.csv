@@ -1,0 +1,3 @@
+seed,seat,policy,through_ms,order_ms,player,action,first,target,result,first_ms,minute_20_ms,low_crew_samples,food_minutes,wood_minutes,workers_10,gather_food_10,food_10,wood_10,stock_food_10,army_10,workers_20,gather_food_20,food_20,wood_20,stock_food_20,army_20,stone_ms,copper_ms,bronze_ms,own_last_sample_ms,own_last_epoch,own_last_workers,own_last_army,opponent_last_workers,opponent_last_army
+1323416794,2,control,7200014,,,,,,,56,1200004,0,299.492,107.995,26,22,555,45,15,4,32,18,1797,540,1107,4,1286283,3033241,5067245,7200014,4,99,17,157,104
+1323416794,2,safeberries,7200014,,,,,,,56,1200004,0,299.492,107.995,26,22,555,45,15,4,32,18,1797,540,1107,4,1286283,3033241,5067245,7200014,4,99,17,157,104
