@@ -118,10 +118,26 @@ fn parse(bytes: &[u8], title: &str, log: &mut Vec<String>) -> Lines {
     lines
 }
 
+/// The keys of the game's strings and their numbers.
+fn game_ids() -> BTreeMap<String, i64> {
+    let key = |name: &str| name.strip_prefix("IDS_").unwrap_or(name).to_ascii_lowercase();
+    string_ids::ALL.iter().map(|(name, id)| (key(name), *id as i64)).collect()
+}
+
+/// The key of a string as it is here.
+fn own_key(key: &str) -> String {
+    let key = key.to_ascii_lowercase();
+    OTHER_KEYS.iter().find(|(other, _)| *other == key).map_or(key, |(_, own)| own.to_string())
+}
+
+/// The number of one of the game's own strings.
+pub fn game_string(key: &str) -> Option<i64> {
+    game_ids().get(&own_key(key)).copied()
+}
+
 impl Strings {
     pub fn new(language: u16, game_text: GameText) -> Strings {
-        let key = |name: &str| name.strip_prefix("IDS_").unwrap_or(name).to_ascii_lowercase();
-        let game_ids: BTreeMap<String, i64> = string_ids::ALL.iter().map(|(n, id)| (key(n), *id as i64)).collect();
+        let game_ids = game_ids();
         let game_keys: BTreeMap<i64, String> = game_ids.iter().map(|(k, id)| (*id, k.clone())).collect();
         Strings {
             language,
@@ -138,9 +154,8 @@ impl Strings {
     }
 
     pub fn find(&self, key: &str) -> Option<i64> {
-        let key = key.to_ascii_lowercase();
-        let own = OTHER_KEYS.iter().find(|(other, _)| *other == key).map_or(key.as_str(), |(_, own)| own);
-        self.game_ids.get(own).or_else(|| self.new_ids.get(own)).copied()
+        let own = own_key(key);
+        self.game_ids.get(&own).or_else(|| self.new_ids.get(&own)).copied()
     }
 
     pub fn key(&self, id: i64) -> Option<&str> {

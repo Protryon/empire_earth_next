@@ -2516,7 +2516,7 @@ fn order_tiles(world: &crate::World, g: &CommandSeat<'_>, tiles: &[(i32, i32)]) 
     for &(x, y) in tiles {
         map.tile(i64::from(x), i64::from(y))?;
     }
-    map.as_map().key()
+    map.key()
 }
 
 /// `ai.move(ids, x, y, {queue, forced, formation})`

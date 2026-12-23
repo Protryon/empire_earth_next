@@ -124,7 +124,7 @@ fn impact_distinguishes_missing_publication_from_two_off_map_tiles() {
     let (index, _) = map.take_next_tile(0.0).unwrap();
     map.set_grid_slot(0, 0, Some(index));
     world.install_map(map);
-    let published = world.map().unwrap().as_handle();
+    let published = world.map().unwrap().key();
     let mut u = crate::world::Unit::new(false);
     u.complex.mFlightTime = 320;
     u.complex.mProjectileStart.z = 1.25;
