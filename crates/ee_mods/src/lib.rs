@@ -56,6 +56,13 @@ use std::sync::Arc;
 use strings::{GameText, ModString, Strings};
 use things::Things;
 
+/// What mods may rely on: the names of `ee`, of the kinds and their fields, of rows, strings, rules and events. The
+/// second number goes up when something is added, the first when something is taken away or means another thing
+/// (`eedata.py modnames` keeps the names of the data; docs/MODS.md "The API's version").
+pub const API_VERSION: &str = "1.0";
+/// The state of OpenEE64's own API that this one follows: its `develop` branch.
+pub const API_FOLLOWS: &str = "OpenEE64 3bbb546d, 2026-12-18";
+
 /// Which mods to run, and for whom.
 #[derive(Clone)]
 pub struct Options {
@@ -121,7 +128,7 @@ impl Loaded {
 pub fn load(base: &Source, options: &Options) -> Result<Loaded, String> {
     let mut log = Vec::new();
     let found = manifest::apply_order(manifest::find_mods(&options.mods, &mut log), &options.order);
-    log.insert(0, format!("{} mod folder(s) found", found.len()));
+    log.insert(0, format!("{} mod folder(s) found (mod API {API_VERSION}, after {API_FOLLOWS})", found.len()));
     for m in found.iter().filter(|m| !m.enabled) {
         log.push(format!("  off  {} ({} {})", m.folder, m.id, m.version));
     }

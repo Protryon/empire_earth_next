@@ -294,6 +294,21 @@ At its start the game writes what it needs to `Mods/.imported/<folder>`: each mo
 with the model it came from, and each picture as PNG. This is done again only when the mod's files change. The folder can
 be deleted at any time.
 
+## The API's version
+
+The first line of `Mods/mods.log` has it: `mod API 1.0, after OpenEE64 3bbb546d, 2026-12-18`. The second part is the
+state of OpenEE64's `develop` branch whose words we follow: what it had then and we have not is refused by name.
+
+- The first number goes up when something that a mod may name is taken away or means another thing, the second when
+  something is added. Both are `ee_mods::API_VERSION`.
+- `python -I tools/eedata/eedata.py check` keeps the data's side of it. `tools/eedata/mod_names.txt` has every table
+  word, field, row (by its number), string key, rules key and event that a mod may name; the check fails when one is
+  removed, renamed or gets another number. So a new row goes to the end of its table, and a new technology takes a new
+  number.
+- After adding some: `eedata.py modnames` freezes them too. A break on purpose: raise the first number, run
+  `eedata.py modnames --accept-breaks`, and say here what goes. `tools/eedata/modnames.py` says how to freeze another
+  kind of name.
+
 ## How it works
 
 1. `manifest` finds the mods and puts them in order: the player's, with each mod after those it requires.
