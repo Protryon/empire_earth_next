@@ -45,6 +45,23 @@ without one is not drawn and nothing hits it. The first version of this work dro
 requests: the units of a new match, a loaded game or an editor's file, and a foundation at its first work. The capitols
 of the Prehistoric pictures were missing, but no test failed. Each place has its call again, and two tests check them.
 
+## Measured
+
+Against the build before this work (slice 3, `0b381dec46`), one run of each build, 2026-12-23. The newer build also has
+the other work merged since.
+
+| Resident memory | Before | After |
+|---|---:|---:|
+| Main menu | 270 MB | 372 MB |
+| End of a game with 3 computer players, about 12 minutes of game time | 504 MB | 712 MB |
+
+- The core pictures of `render_compare.py` are the same in every scene of the editor, the map and the Prehistoric age.
+  In the six home scenes of the Middle, Industrial and Nano ages 0.06% to 1.06% of the pixels differ: the citizens are
+  at another animation frame, the same in each run. The likely cause is the model event below, not proved.
+- A game with each of the eight calamities had no tick that waited for a renderer table, and no graphic of a unit or an
+  effect was loaded at its first drawing. In the editor's scenes four trees were, in 5 to 20 ms: the editor places
+  objects that no list can name before.
+
 ## What is gone
 
 The use counts of units, buttons, effects and animals, the media requests of a tick and their queues, and the wait for

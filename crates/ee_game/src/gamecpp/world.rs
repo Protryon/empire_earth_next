@@ -1397,11 +1397,9 @@ mod tests {
             let graphics = [(0, b"foundation".as_slice()), (1, b"capitol")].map(|(index, name)| {
                 let mut graphic = GraphicDefinition::default();
                 graphic.fields.mMediaIndex = index as i32 + 1;
-                let parts = [name; ee_data::tables::EE_DATA_GRAPHIC_STATES];
-                for key in row_models(b"", parts, &graphic.fields).1.into_iter().flatten() {
-                    models.add_model(key, ModelTree::from_cem(&mesh, &[]));
-                }
-                models.add_row(index, b"", parts, &graphic.fields);
+                let parts = [b"".as_slice(); ee_data::tables::EE_DATA_GRAPHIC_STATES];
+                models.add_model(row_models(name, parts, &graphic.fields).0, ModelTree::from_cem(&mesh, &[]));
+                models.add_row(index, name, parts, &graphic.fields);
                 table.push(graphic)
             });
             table.install_models(models.finish().into());
@@ -1441,8 +1439,8 @@ mod tests {
             }
             world.player_mut(seat).unwrap().objects.mFirstUnit = UnitPtrHandle::from_raw(units[0].1 as usize);
 
-            let start = player(1, world);
-            install_unit_models(owner, start, world);
+            let start = world.player_handle(seat);
+            install_unit_models(owner, start as P, world);
             let shown = units.map(|(id, _)| world.units().get(id).unwrap().physical_model.model);
             assert_eq!(shown, [capitol, foundation, capitol]);
         });

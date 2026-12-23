@@ -538,7 +538,7 @@ fn spawned_completion_resolves_the_current_complex_generation_before_building() 
     assert!(!world.units().get(replacement).unwrap().complex.mIsBuilt);
     world.units_mut().get_mut(part).unwrap().unit.mComplexUnit = Some(replacement);
     let mut completion = begin();
-    assert_eq!(completion.resume(&mut world), PartAction::Publish);
+    assert_eq!(completion.resume(&mut world), PartAction::Done);
     assert_eq!(completion.part, UnitHandle::from_u64(live));
     assert!(world.units().get(replacement).unwrap().complex.mIsBuilt);
 }
@@ -876,8 +876,12 @@ fn insurance_credits_live_totals_and_resumes_after_each_notice() {
 }
 
 #[test]
-fn completion_pays_existing_parts_together_and_reloads_the_link_after_buttons() {
+fn completion_pays_existing_parts_together_and_reloads_the_link_after_a_part_publishes() {
     let mut world = crate::World::new();
+    let granary = crate::ids::ClassId::new(UNIT_TYPE_GRANARY as u16);
+    let mut class = crate::world::UnitClass::new();
+    class.fields.mUnitType = UNIT_TYPE_GRANARY as u32;
+    world.unit_classes_mut().insert(granary, class);
     let (first, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
     let (second, _) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
     let (third, last) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
@@ -887,9 +891,10 @@ fn completion_pays_existing_parts_together_and_reloads_the_link_after_buttons() 
         part.mNextPart = Some(next);
         part.mIsPaidFor = false;
     }
-    let fresh = &mut world.units_mut().get_mut(third).unwrap().complex;
-    fresh.mIsBuilt = false;
-    fresh.mIsPaidFor = false;
+    let fresh = world.units_mut().get_mut(third).unwrap();
+    fresh.unit.mUnitClass = Some(granary);
+    fresh.complex.mIsBuilt = false;
+    fresh.complex.mIsPaidFor = false;
     let mut walk = Completion { part: UnitHandle::from_u64(unit), phase: PartPhase::Inspect, update_sight: false };
     assert_eq!(walk.resume(&mut world), PartAction::Publish);
     assert_eq!(walk.part, UnitHandle::from_u64(last));
@@ -899,7 +904,9 @@ fn completion_pays_existing_parts_together_and_reloads_the_link_after_buttons() 
     assert!(!world.units().get(third).unwrap().complex.mIsPaidFor);
 
     let (extra, extra_handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
-    world.units_mut().get_mut(extra).unwrap().complex.mIsBuilt = false;
+    let unbuilt = world.units_mut().get_mut(extra).unwrap();
+    unbuilt.unit.mUnitClass = Some(granary);
+    unbuilt.complex.mIsBuilt = false;
     world.units_mut().get_mut(third).unwrap().complex.mNextPart = Some(extra);
     assert_eq!(walk.resume(&mut world), PartAction::Publish);
     assert_eq!(walk.part, UnitHandle::from_u64(extra_handle));

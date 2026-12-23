@@ -1738,6 +1738,7 @@ fn citizen_fixture(
     let (store, player) = session_with_micro(None, micro, test_spawn);
     let me = PlayerId::new(1).unwrap();
     let worker = store.update(|world| {
+        install_test_graphics(world, [b"foundation", b"wall"]);
         let mut map = Box::new(Map::new(1.));
         map.rts.mSize = width as i32;
         map.terrain.create_flat_mesh(map.rts.mSize / 2, map.rts.mSize / 2);
@@ -3094,11 +3095,8 @@ fn check_wall_order(funded: bool) {
     retire(&store, player);
 }
 
-/// Install one graphic per name, each with its own model for every animation; the graphics and their models.
-fn install_test_graphics<const N: usize>(
-    world: &mut World,
-    names: [&[u8]; N],
-) -> [(u64, ee_sim::geom::catalog::ModelId); N] {
+/// Install one graphic per name, each with its own model. A world with a map refuses them.
+fn install_test_graphics<const N: usize>(world: &mut World, names: [&[u8]; N]) {
     use ee_sim::geom::{
         catalog::CatalogBuilder,
         graphic::row_models,
@@ -3113,14 +3111,12 @@ fn install_test_graphics<const N: usize>(
     };
     let mut models = CatalogBuilder::default();
     let mut table = GraphicTable::default();
-    let handles = std::array::from_fn(|index| {
+    let handles: [usize; N] = std::array::from_fn(|index| {
         let mut graphic = GraphicDefinition::default();
         graphic.fields.mMediaIndex = index as i32 + 1;
-        let parts = [names[index]; ee_data::tables::EE_DATA_GRAPHIC_STATES];
-        for key in row_models(b"", parts, &graphic.fields).1.into_iter().flatten() {
-            models.add_model(key, ModelTree::from_cem(&mesh, &[]));
-        }
-        models.add_row(index, b"", parts, &graphic.fields);
+        let parts = [b"".as_slice(); ee_data::tables::EE_DATA_GRAPHIC_STATES];
+        models.add_model(row_models(names[index], parts, &graphic.fields).0, ModelTree::from_cem(&mesh, &[]));
+        models.add_row(index, names[index], parts, &graphic.fields);
         table.push(graphic)
     });
     table.install_models(models.finish().into());
@@ -3128,7 +3124,6 @@ fn install_test_graphics<const N: usize>(
     let mut data = (**world.data()).clone();
     data.media = handles.to_vec();
     world.install_data(data.into());
-    handles.map(|handle| (handle as u64, world.graphics().model(handle as u64, 0).expect("a model")))
 }
 
 #[test]
@@ -3138,7 +3133,10 @@ fn a_foundation_gets_the_model_of_its_class_with_the_first_work() {
     let (store, player, _) = citizen_session(10, true);
     let me = PlayerId::new(1).unwrap();
     let [(_, foundation), (_, wall)] = store.update(|world| {
-        let graphics = install_test_graphics(world, [b"foundation", b"wall"]);
+        let graphics = [0, 1].map(|index| {
+            let graphic = world.data().media_handle(index) as u64;
+            (graphic, world.graphics().model(graphic, 0).expect("a model"))
+        });
         let base = world.register_upgrade(ee_sim::world::UnitClassUpgrade::new(None));
         let objects = &mut world.player_mut(me).unwrap().objects;
         objects.upgrades.resize(FOUNDATION_1 + 1, 0);
