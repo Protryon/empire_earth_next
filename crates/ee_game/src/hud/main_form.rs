@@ -16,29 +16,60 @@ use crate::input::camera::*;
 use crate::input::hot_keys::*;
 use crate::input::mouse_modes::MouseMode;
 use crate::ui_runtime::cpp_events::ScreenEvent;
-use crate::ui_runtime::ui_ids::EEMainGameControl;
 use ee_base::math::types::Ge2DPoint;
 use ee_base::math::um::lrintf;
 use ee_sim::World;
 
 // ---- the form's controls (`EEUIManager.h`'s kMainGame*), the states and the strings
 
-/// The first resource label (`GetControl(i + 6)`).
-pub const EE_SCREENS_MF_CTL_RESOURCE: u32 = 6;
-pub(crate) const EE_SCREENS_MF_CTL_WIN_LOSE: u32 = EEMainGameControl::kMainGameWinLose as u32;
-/// The first wonder countdown label (to 0x12).
-pub const EE_SCREENS_MF_CTL_WONDER: u32 = 0x0e;
-pub(crate) const EE_SCREENS_MF_CTL_POPULATION: u32 = EEMainGameControl::kMainGamePopulation as u32;
-pub(crate) const EE_SCREENS_MF_CTL_MINI_MAP: u32 = EEMainGameControl::kMainGameMiniMap as u32;
-pub(crate) const EE_SCREENS_MF_CTL_CHAT_LINE1: u32 = EEMainGameControl::kMainGameChatLine1 as u32;
-pub(crate) const EE_SCREENS_MF_CTL_CHAT_LINE7: u32 = EEMainGameControl::kMainGameChatLine7 as u32;
-pub(crate) const EE_SCREENS_MF_CTL_GAME_CLOCK: u32 = EEMainGameControl::kMainGameGameClock as u32;
-pub(crate) const EE_SCREENS_MF_CTL_BRIEFING: u32 = EEMainGameControl::kMainGameGameInfoBriefing as u32;
-pub(crate) const EE_SCREENS_MF_CTL_DIALOG_PORTRAIT: u32 = EEMainGameControl::kMainGameDialogPortrait as u32;
-pub(crate) const EE_SCREENS_MF_CTL_BRIEFING_ALERT: u32 = EEMainGameControl::kMainGameLargeScenBriefingAlert as u32;
-/// The last lag icon (player 8); player 1's is 0xfc.
-pub const EE_SCREENS_MF_CTL_LAG_LAST: u32 = 0xf5;
-pub(crate) const EE_SCREENS_MF_CTL_PREVIOUS_MESSAGES: u32 = EEMainGameControl::kMainGamePreviousMessages as u32;
+/// The controls the form shows, hides or writes. The screen keeps them by [`HudControl::id`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum HudControl {
+    /// The count of a resource, 0 to 4.
+    Resource(u32),
+    /// The game's result, or that it is paused.
+    Result,
+    /// A team's time left until its wonders win, 0 to 4.
+    WonderCountdown(u32),
+    Population,
+    MiniMap,
+    /// The game time or the frame rate.
+    Clock,
+    Briefing,
+    /// The large button that blinks while a briefing waits.
+    BriefingAlert,
+    DialogMessage,
+    DialogPortrait,
+    /// The button that leaves a mouse mode.
+    CancelMode,
+    /// A lagging player's icon, 0 for player 1.
+    LagIcon(u32),
+    PreviousMessages,
+}
+
+impl HudControl {
+    /// The control's place in the form.
+    pub(crate) fn id(self) -> u32 {
+        use crate::iced_ui::hud::*;
+        match self {
+            Self::Resource(resource) => CTL_FOOD + resource,
+            Self::Result => CTL_WIN_LOSE,
+            Self::WonderCountdown(row) => CTL_WONDER_FIRST + row,
+            Self::Population => CTL_POPULATION,
+            Self::MiniMap => CTL_MINIMAP,
+            Self::Clock => CTL_GAME_CLOCK,
+            Self::Briefing => CTL_BRIEFING,
+            Self::BriefingAlert => CTL_LARGE_SCEN_BRIEFING_ALERT,
+            Self::DialogMessage => CTL_DIALOG_MESSAGE,
+            Self::DialogPortrait => CTL_DIALOG_PORTRAIT,
+            Self::CancelMode => CTL_CANCEL_UI_MODE,
+            // Player 1's icon is the last.
+            Self::LagIcon(player) => CTL_LAG_ICON_FIRST + 7 - player,
+            Self::PreviousMessages => CTL_PREV_MESSAGES,
+        }
+    }
+}
+
 /// The error log's lines (`mStrings`).
 #[cfg(test)]
 pub const EE_SCREENS_MF_ERROR_LINES: i64 = 0x24;
@@ -112,14 +143,17 @@ pub struct MessageSound {
     pub length: u32,
 }
 
-/// The seven chat lines (controls `EE_SCREENS_MF_CTL_CHAT_LINE1` to `LINE7`) and the message being shown on them.
+/// The rows of the form's chat.
+pub(crate) const CHAT_LINES: usize = 7;
+
+/// The chat lines, from the top, and the message being shown on them.
 pub trait ChatHost {
     /// The line shows a message.
-    fn line_used(&mut self, line: u32) -> bool;
+    fn line_used(&mut self, line: usize) -> bool;
     /// The line takes over the next line's message.
-    fn copy_next_line(&mut self, line: u32);
+    fn copy_next_line(&mut self, line: usize);
     /// As much of the message as fits is shown on the line: its length.
-    fn show_on_line(&mut self, line: u32) -> usize;
+    fn show_on_line(&mut self, line: usize) -> usize;
     /// The message's length, in the units of [`Self::show_on_line`].
     fn message_length(&mut self) -> usize;
     /// The message loses the part already shown (and the line feed after it) and its sender.
@@ -152,20 +186,20 @@ pub(crate) trait FormHost {
     /// The held text = the current player's epoch's title.
     fn hold_epoch_title(&mut self, world: &mut World);
     /// `atoi` of the label's text.
-    fn label_number(&mut self, label: u32) -> i32;
-    fn set_label_number(&mut self, label: u32, value: i32);
+    fn label_number(&mut self, label: HudControl) -> i32;
+    fn set_label_number(&mut self, label: HudControl, value: i32);
     /// The label's text differs from the held text.
-    fn label_differs(&mut self, label: u32) -> bool;
+    fn label_differs(&mut self, label: HudControl) -> bool;
     /// The label shows the held text.
-    fn show_text(&mut self, label: u32);
+    fn show_text(&mut self, label: HudControl);
     /// `SetStatusText(held text)`: the title label.
     fn show_title(&mut self);
     /// The label's text takes the player's colour.
-    fn color_label(&mut self, label: u32, player: i64, world: &mut World);
+    fn color_label(&mut self, label: HudControl, player: i64, world: &mut World);
     /// The lag icon takes the colour of the player at `index` in the world's table.
-    fn color_lag_icon(&mut self, icon: u32, index: i64, world: &mut World);
+    fn color_lag_icon(&mut self, icon: HudControl, index: i64, world: &mut World);
     /// The control's `SetDisplayMode`.
-    fn set_shown(&mut self, control: u32, shown: bool);
+    fn set_shown(&mut self, control: HudControl, shown: bool);
 
     // ---- the local player and the selection
 
@@ -359,8 +393,8 @@ pub(crate) trait FormHost {
     fn pause_message(&mut self, paused: bool);
     /// `SetChatTop(top)`.
     fn move_chat(&mut self, top: i64, world: &mut World);
-    /// The chat line's `SetShadowOffset(offset)` when it exists.
-    fn set_chat_offset(&mut self, line: u32, offset: i64);
+    /// Every chat line's `SetShadowOffset(offset)`.
+    fn set_chat_offset(&mut self, offset: i64);
     /// `HideMessages()`.
     fn hide_messages(&mut self, world: &mut World);
     /// `gPhysics->PostShowDialogMessage()`.
@@ -397,7 +431,7 @@ pub(crate) trait FormHost {
         self.show_background(id, shown);
     }
     /// The saved-group button's `Refresh()`.
-    fn refresh_saved_group(&mut self, control: u32, world: &mut World);
+    fn refresh_saved_group(&mut self, group: u32, world: &mut World);
     /// The icon bar's `Update()`.
     fn update_icon_bar(&mut self, world: &mut World);
 
@@ -490,7 +524,7 @@ pub enum Retired {
     DamageBottomPanel,
     DamageWindow,
     /// The control's `SetDirty(true)`.
-    SetDirty(u32),
+    SetDirty(HudControl),
     /// `mMouseModes` and `mKeyboardModes` filled: what each state's mouse and keyboard did.
     ModeTables,
     WheelZoom,
@@ -600,7 +634,7 @@ pub(crate) fn refresh_status(h: &mut impl StatusHost, world: &mut World) {
     // the five resources, set when the label's number differs
     for i in 0..5 {
         let value = h.resource(i64::from(i), world);
-        let label = EE_SCREENS_MF_CTL_RESOURCE + i;
+        let label = HudControl::Resource(i);
         if value != h.label_number(label) {
             h.set_label_number(label, value);
         }
@@ -609,14 +643,14 @@ pub(crate) fn refresh_status(h: &mut impl StatusHost, world: &mut World) {
     let population = h.population(world);
     let limit = h.population_limit(world);
     h.set_text(format!("{population}/{limit}").as_bytes());
-    if h.label_differs(EE_SCREENS_MF_CTL_POPULATION) {
-        h.show_text(EE_SCREENS_MF_CTL_POPULATION);
+    if h.label_differs(HudControl::Population) {
+        h.show_text(HudControl::Population);
     }
     if h.victory_enabled(world) {
         wonder_countdowns(h, world);
     }
     // the clock or the frame rate
-    let clock = EE_SCREENS_MF_CTL_GAME_CLOCK;
+    let clock = HudControl::Clock;
     if !h.in_cinematic(world) {
         match h.clock_mode() {
             ClockMode::GameTime => {
@@ -642,8 +676,8 @@ pub(crate) fn refresh_status(h: &mut impl StatusHost, world: &mut World) {
     // pause, then the game's result
     if h.has_communications() && h.game_paused() && h.has_teams(world) {
         h.hold_string(EE_SCREENS_MF_IDS_GAME_PAUSED);
-        h.show_text(EE_SCREENS_MF_CTL_WIN_LOSE);
-        h.set_shown(EE_SCREENS_MF_CTL_WIN_LOSE, true);
+        h.show_text(HudControl::Result);
+        h.set_shown(HudControl::Result, true);
         h.set_muted(true);
     } else {
         let result = h.game_result(world);
@@ -651,7 +685,7 @@ pub(crate) fn refresh_status(h: &mut impl StatusHost, world: &mut World) {
             h.set_muted(true);
             h.show_result(result == 1, world);
         } else {
-            h.set_shown(EE_SCREENS_MF_CTL_WIN_LOSE, false);
+            h.set_shown(HudControl::Result, false);
             if h.muted() {
                 h.set_muted(false);
             }
@@ -660,13 +694,12 @@ pub(crate) fn refresh_status(h: &mut impl StatusHost, world: &mut World) {
     if h.elapsed() > 2 {
         // The HUD refreshes the minimap every frame.
         #[cfg(test)]
-        h.retired(Retired::SetDirty(EE_SCREENS_MF_CTL_MINI_MAP));
+        h.retired(Retired::SetDirty(HudControl::MiniMap));
         h.set_elapsed(0);
     }
-    // the lag icons: player 1's 0xfc down to player 8's 0xf5
     let mask = h.lag_status(world);
     for player in 0..8u32 {
-        let icon = EE_SCREENS_MF_CTL_LAG_LAST + 7 - player;
+        let icon = HudControl::LagIcon(player);
         let lagging = mask & (1 << player) != 0;
         if lagging {
             h.color_lag_icon(icon, i64::from(player) + 1, world);
@@ -674,24 +707,24 @@ pub(crate) fn refresh_status(h: &mut impl StatusHost, world: &mut World) {
         h.set_shown(icon, lagging);
     }
     if h.has_instructions(world) {
-        h.set_shown(EE_SCREENS_MF_CTL_BRIEFING, true);
+        h.set_shown(HudControl::Briefing, true);
     } else {
-        h.set_shown(EE_SCREENS_MF_CTL_BRIEFING, false);
-        h.set_shown(EE_SCREENS_MF_CTL_BRIEFING_ALERT, false);
+        h.set_shown(HudControl::Briefing, false);
+        h.set_shown(HudControl::BriefingAlert, false);
     }
     let entries = h.log_entries();
-    h.set_shown(EE_SCREENS_MF_CTL_PREVIOUS_MESSAGES, entries > 0);
+    h.set_shown(HudControl::PreviousMessages, entries > 0);
     if !h.cursor_locked() {
         h.update_cursor(world);
     }
 }
 
 /// The wonder countdowns: each team's winner and time left, shortest first (a stable sort: `std::sort`'s insertion
-/// sort for so few rows), in labels 0xe..0x12; the labels left over hidden.
+/// sort for so few rows); the labels left over hidden.
 fn wonder_countdowns(h: &mut impl StatusHost, world: &mut World) {
     let mut rows = h.wonder_countdowns(world);
     rows.sort_by_key(|r| r.1);
-    let labels = EE_SCREENS_MF_CTL_WONDER..EE_SCREENS_MF_CTL_WONDER + 5;
+    let labels = (0..5).map(HudControl::WonderCountdown);
     for (&(winner, seconds), label) in rows.iter().zip(labels.clone()) {
         h.set_shown(label, true);
         h.color_label(label, winner, world);
@@ -706,15 +739,14 @@ fn wonder_countdowns(h: &mut impl StatusHost, world: &mut World) {
 /// `EEUIFMainGame::DisplayChatLine` (0x2649a2) of the host's message: the next free chat line (the lines scrolled up
 /// when all seven are used), the rest of a long text on further lines (the original's recursion, a loop here).
 pub fn display_chat_line(h: &mut impl ChatHost) {
-    const FIRST: u32 = EE_SCREENS_MF_CTL_CHAT_LINE1;
-    const LAST: u32 = EE_SCREENS_MF_CTL_CHAT_LINE7;
+    const LAST: usize = CHAT_LINES - 1;
     loop {
         let line = if !h.line_used(LAST) {
             // below the first used line from the bottom, else the first line
-            (FIRST..LAST).rev().find(|&i| h.line_used(i)).map_or(FIRST, |used| used + 1)
+            (0..LAST).rev().find(|&i| h.line_used(i)).map_or(0, |used| used + 1)
         } else {
             // all seven used: the lines from the last free one (or all) scrolled up, the text on the last
-            let from = (FIRST..LAST).rev().find(|&i| !h.line_used(i)).unwrap_or(FIRST);
+            let from = (0..LAST).rev().find(|&i| !h.line_used(i)).unwrap_or(0);
             for i in from..LAST {
                 h.copy_next_line(i);
             }
@@ -740,7 +772,7 @@ pub(crate) fn show_information(h: &mut impl FormHost, world: &mut World) {
         if h.message_has_button(world) {
             h.show_message_portrait(world);
         } else {
-            h.set_shown(EE_SCREENS_MF_CTL_DIALOG_PORTRAIT, false);
+            h.set_shown(HudControl::DialogPortrait, false);
         }
     }
     let sound = h.load_message_sound();
@@ -758,8 +790,6 @@ pub(crate) fn show_information(h: &mut impl FormHost, world: &mut World) {
 
 // ---- the form's construction and modes: the panel group's select, the tests, the hot keys
 
-/// The cancel-mode button (`kMainGameCancelUIMode`).
-pub(crate) const EE_SCREENS_MF_CTL_CANCEL_UI_MODE: u32 = EEMainGameControl::kMainGameCancelUIMode as u32;
 /// `kSoundButton1`, `kSoundButton2`.
 pub const EE_SCREENS_MF_SOUND_BUTTON1: i64 = 0x207;
 pub const EE_SCREENS_MF_SOUND_BUTTON2: i64 = 0x208;
@@ -1135,7 +1165,7 @@ pub(crate) fn start_calamity(h: &mut impl FormHost, tech: i64, world: &mut World
         return;
     }
     set_ui_state(h, MouseMode::Calamity, world);
-    h.set_shown(EE_SCREENS_MF_CTL_CANCEL_UI_MODE, true);
+    h.set_shown(HudControl::CancelMode, true);
     if tech == EE_SCREENS_MF_TECH_VOLCANO {
         h.ghost_of_calamity(world);
     }
@@ -1150,7 +1180,7 @@ pub(crate) fn start_targeting(h: &mut impl FormHost, mode: MouseMode, world: &mu
     }
     set_ui_state(h, mode, world);
     h.play_sound(EE_SCREENS_MF_SOUND_BUTTON1);
-    h.set_shown(EE_SCREENS_MF_CTL_CANCEL_UI_MODE, true);
+    h.set_shown(HudControl::CancelMode, true);
     h.refresh_main_form();
 }
 
@@ -1186,11 +1216,6 @@ impl HudUpdate {
     }
 }
 
-/// The title label (`kMainGameTitle`), the information's scrolling text.
-pub const EE_SCREENS_MF_CTL_TITLE: u32 = 25;
-pub const EE_SCREENS_MF_CTL_DIALOG_MESSAGE: u32 = 211;
-/// The saved-group buttons (0xd4..=0xdd).
-pub const EE_SCREENS_MF_CTL_SAVED_GROUP1: u32 = 0xd4;
 /// `IDS_YOU_ARE_VICTORIOUS`, `IDS_YOU_HAVE_BEEN_DEFEATED`.
 pub const EE_SCREENS_MF_IDS_VICTORIOUS: i64 = 30401;
 pub const EE_SCREENS_MF_IDS_DEFEATED: i64 = 30402;
@@ -1255,7 +1280,7 @@ pub(crate) fn open(h: &mut impl FormHost, world: &mut World) {
     h.retired(Retired::FillUnitHack);
     h.open_main_group(world);
     update_background_media(h, false, world);
-    h.set_shown(EE_SCREENS_MF_CTL_MINI_MAP, true);
+    h.set_shown(HudControl::MiniMap, true);
     h.set_current_group(0);
     set_entity_group(h, 1, world);
     h.enable_entity_group(3, true);
@@ -1354,12 +1379,12 @@ pub(crate) fn hide_all_backgrounds(h: &mut impl FormHost) {
 pub(crate) fn hide_messages(h: &mut impl FormHost) {
     if h.has_message_text() {
         h.stop_message();
-        h.set_shown(EE_SCREENS_MF_CTL_DIALOG_MESSAGE, false);
+        h.set_shown(HudControl::DialogMessage, false);
     } else {
         h.post_show_dialog();
     }
     if h.has_message_portrait() {
-        h.set_shown(EE_SCREENS_MF_CTL_DIALOG_PORTRAIT, false);
+        h.set_shown(HudControl::DialogPortrait, false);
     }
     set_chat_top(h, 0);
 }
@@ -1367,8 +1392,8 @@ pub(crate) fn hide_messages(h: &mut impl FormHost) {
 /// `EEUIFMainGame::SetPauseText` (0x26572f): the win/lose label shows the victory (true) or defeat text.
 pub(crate) fn set_pause_text(h: &mut impl FormHost, victory: bool) {
     h.hold_string(if victory { EE_SCREENS_MF_IDS_VICTORIOUS } else { EE_SCREENS_MF_IDS_DEFEATED });
-    h.show_text(EE_SCREENS_MF_CTL_WIN_LOSE);
-    h.set_shown(EE_SCREENS_MF_CTL_WIN_LOSE, true);
+    h.show_text(HudControl::Result);
+    h.set_shown(HudControl::Result, true);
 }
 
 /// `EEUIFMainGame::PauseInformation` (0x2662d7, `pause`) and `ResumeInformation` (0x266367): the information's
@@ -1379,17 +1404,15 @@ pub(crate) fn pause_information(h: &mut impl FormHost, pause: bool) {
     }
 }
 
-/// `EEUIFMainGame::SetChatTop` (0x26676e): each chat line's (0x65..0x6b) shadow offset.
+/// `EEUIFMainGame::SetChatTop` (0x26676e): how far the chat lines are moved.
 pub(crate) fn set_chat_top(h: &mut impl FormHost, top: i64) {
-    for line in EE_SCREENS_MF_CTL_CHAT_LINE1..=EE_SCREENS_MF_CTL_CHAT_LINE7 {
-        h.set_chat_offset(line, top);
-    }
+    h.set_chat_offset(top);
 }
 
 /// `EEUIFMainGame::RefreshSavedGroups` (0x26716e): the ten saved-group buttons.
 pub(crate) fn refresh_saved_groups(h: &mut impl FormHost, world: &mut World) {
-    for button in EE_SCREENS_MF_CTL_SAVED_GROUP1..EE_SCREENS_MF_CTL_SAVED_GROUP1 + 10 {
-        h.refresh_saved_group(button, world);
+    for group in 0..10 {
+        h.refresh_saved_group(group, world);
     }
 }
 

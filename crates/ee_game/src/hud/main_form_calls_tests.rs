@@ -214,7 +214,7 @@ fn the_held_units_nodes_and_media() {
     assert_eq!(f.calls(), "mf_node_load(form, 5)\nmf_has_node(form)\nmf_has_node(form)\nmf_node_class_exists(form)");
     let mut f = Fake::default();
     f.answer("current_player", &[1]);
-    run(&mut f, |h, world| h.refresh_saved_group(215, world));
+    run(&mut f, |h, world| h.refresh_saved_group(3, world));
     assert_eq!(f.calls(), "current_player()\nplayer_group(3)");
 }
 
@@ -260,8 +260,11 @@ fn the_rest_of_the_form() {
         ("mf_poll(form)", calls(|h, _| h.poll())),
         ("mf_scroll(form)", calls(|h, world| h.scroll_at_edges(world))),
         ("mf_population()", calls(|h, world| h.population(world))),
-        ("mf_lag_color(form, 1, 2)", calls(|h, world| h.color_lag_icon(1, 2, world))),
-        ("mf_label_player_color(form, 1, 2)", calls(|h, world| h.color_label(1, 2, world))),
+        ("mf_lag_color(form, 252, 2)", calls(|h, world| h.color_lag_icon(HudControl::LagIcon(0), 2, world))),
+        (
+            "mf_label_player_color(form, 14, 2)",
+            calls(|h, world| h.color_label(HudControl::WonderCountdown(0), 2, world)),
+        ),
         ("mf_play_sound(1)", calls(|h, _| h.play_sound(1))),
         ("mf_media_get(form, 1)\nmf_has_media(form)", calls(|h, _| h.hold_media(1))),
         ("mf_media_old_load(form)\nmf_has_media_old(form)", calls(|h, _| h.hold_old_media())),

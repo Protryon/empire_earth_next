@@ -9,21 +9,11 @@
 use crate::hud::command_panel::*;
 use crate::hud::main_group::*;
 use crate::hud::status_button::{CommandTarget, Research, TRADES};
+use crate::iced_ui::hud::{CTL_ACTION_FIRST, CTL_RALLY_ATOMIC, CTL_RALLY_BOMBER, CTL_RALLY_FIGHTER};
 use crate::iced_ui::hud_model::bind_command;
 use crate::input::hotkeyobj::HotKey;
 use crate::ui_host::game_cpp::{Cpp, EeScreensShimText, EeScreensShimULongOut};
 use crate::ui_runtime::cpp_events::ScreenEvent;
-use crate::ui_runtime::ui_ids::EEMainGameControl;
-
-/// `kMainGameActionButton1`: the stop button's control.
-pub(crate) const EE_SCREENS_MGC_ACTION_BUTTON1: u32 = EEMainGameControl::kMainGameActionButton1 as u32;
-/// The timed rally buttons (`kMainGameTimedFighterRally`, `kMainGameTimedBomberRally`,
-/// `kMainGameTimedAtomicBomberRally`).
-pub(crate) const EE_SCREENS_MGC_TIMED_RALLIES: [u32; 3] = [
-    EEMainGameControl::kMainGameTimedFighterRally as u32,
-    EEMainGameControl::kMainGameTimedBomberRally as u32,
-    EEMainGameControl::kMainGameTimedAtomicBomberRally as u32,
-];
 
 /// The unit's complex unit's behavior, asked in the order of the faces.
 pub(crate) fn behavior(c: &mut impl Cpp, unit: PanelUnit, world: &ee_sim::World) -> Option<Behavior> {
@@ -104,7 +94,7 @@ pub(crate) fn show_commands(
     for control in (0x6e..0xce).chain(0x4e..0x57) {
         c.mg_hide(group, control);
     }
-    for control in EE_SCREENS_MGC_TIMED_RALLIES {
+    for control in [CTL_RALLY_FIGHTER, CTL_RALLY_BOMBER, CTL_RALLY_ATOMIC] {
         c.mg_hide(group, control);
     }
     let local = c.mg_current_player(sim_world);
@@ -180,8 +170,8 @@ pub(crate) fn show_commands(
                 continue;
             }
             PanelAction::Stop => {
-                bind_command(EE_SCREENS_MGC_ACTION_BUTTON1, CommandTarget::Command(Command::Stop));
-                c.mg_show(group, EE_SCREENS_MGC_ACTION_BUTTON1);
+                bind_command(CTL_ACTION_FIRST, CommandTarget::Command(Command::Stop));
+                c.mg_show(group, CTL_ACTION_FIRST);
                 continue;
             }
             PanelAction::Research(m) => m,
