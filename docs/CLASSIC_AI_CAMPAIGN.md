@@ -1,5 +1,34 @@
 # Classic AI campaign
 
+## One hospital near the guard
+
+In regular games Classic now requests one hospital and tries to
+build it near town. Across 32 maps visits ending at 90% health
+rose from 40 to 113 with 183 fewer starts. Armies were smaller
+at the shared cutoffs. The [decision and follow-up games](CLASSIC_TOWN_DEFENDERS.md)
+cover the tradeoffs and why the extra emergency purchases remain
+experimental.
+
+## Paid ships and an undefended town
+
+In [eight endangered towns](CLASSIC_EMERGENCY_QUEUES.md) a
+second price check below four troops prevented long stretches
+with nobody on defense. Citizens killed in combat fell from
+618 to 533 and deposits rose 16,429. In 16 fresh games only
+1198 changed. On the High map a pair of frigates at one dock
+also held up land replacements. Ignoring ships for that check
+allowed eight extra orders in the one-hospital replay.
+
+## Independent hospital and raid tests
+
+In [16 new games and six extensions](CLASSIC_HOME_HOSPITALS.md)
+the home hospital again brought more guards back to 90% HP.
+With a limit of one, 48 visits ended healthy, up from 28, while
+starts fell from 104 to 17. Two apparent outcome changes went
+away with more time. On 1200 the win took 43 minutes longer.
+Across 32 maps the short first move out of a raid left exactly
+as many soldiers dead after recall. Keep normal routing.
+
 ## Where guards can heal
 
 In 16 Prehistoric starts, guards used two of 110 hospitals
