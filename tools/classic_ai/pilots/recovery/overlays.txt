@@ -768,3 +768,10 @@ bladesix bladealt +sparesix
 seenspare seenguard +spareblade
 seensparewatch seenguard +forcewatch
 shadealt guardshot +spareblade
+coasthitwatch steelguard +
+coastboats steelguard +
+coastshot steelguard +
+coastguard coastshot +
+shoreline seenguard +
+shorelinewatch seenguard +coasthitwatch
+beachcrew guardshot +shoreline
