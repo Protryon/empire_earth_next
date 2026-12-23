@@ -909,7 +909,7 @@ impl EditorHost for CommandContext<'_> {
     fn improvement_level(&mut self, unit: UnitHandle, improvement: i32, world: &World) -> i32 {
         let level = || {
             let unit = world.units().get_by_handle(unit.raw_u64())?;
-            let stats = ee_sim::ids::StatsHandle::opt_u64(unit.unit.mStats);
+            let stats = unit.unit.mStats;
             world.upgrade(stats)?.levels().get(usize::try_from(improvement).ok()?).copied()
         };
         level().unwrap_or(0)

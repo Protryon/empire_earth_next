@@ -412,7 +412,7 @@ impl super::player::PlayerQuery for WaterSearch<'_> {
                 return None;
             }
             let map = match view.and_then(|v| v.in_arena(w).map()) {
-                Some(m) => m.as_map().key(),
+                Some(m) => m.key(),
                 None => w.map().and_then(crate::world::Map::key),
             };
             *source = MapSource::Installed(map);

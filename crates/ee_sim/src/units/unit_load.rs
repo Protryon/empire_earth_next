@@ -1013,7 +1013,7 @@ impl super::step::UnitStep<'_> {
         if unit.unit.mUnitClass.and_then(|class| self.world.class(class)).is_none() {
             return;
         }
-        let Some(stats) = self.world.upgrade(crate::ids::StatsHandle::opt_u64(unit.unit.mStats)) else { return };
+        let Some(stats) = self.world.upgrade(unit.unit.mStats) else { return };
         let max_hp = stats.fields.mMaxHitPoints;
         let unit = self.world.units_mut().get_mut(id).expect("resolved unit");
         finish_hit_points(&mut unit.unit, max_hp);

@@ -705,7 +705,7 @@ impl FillHost for GameFill<'_> {
         });
     }
     fn stats_name(&mut self, unit: UnitId) -> Vec<u8> {
-        let stats = ee_sim::ids::StatsHandle::opt_u64(self.unit_rec(unit).unit.mStats);
+        let stats = self.unit_rec(unit).unit.mStats;
         // the held World's upgrade (no second World access from inside the fill)
         self.world.upgrade(stats).map_or_else(Vec::new, |u| u.name().bytes().to_vec())
     }

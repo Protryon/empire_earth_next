@@ -75,7 +75,7 @@ fn write_launch_out(r: &mut Record, v: &EeCombatLaunchOut) {
 pub fn ballistic_pitch<H: LfHost + ?Sized>(
     h: &mut H,
     unit: Option<UnitHandle>,
-    stats: u64,
+    stats: Option<crate::ids::StatsHandle>,
     from: [f32; 3],
     to: [f32; 3],
     sim_world: &crate::World,
@@ -87,7 +87,7 @@ pub fn ballistic_pitch<H: LfHost + ?Sized>(
 pub(super) fn ballistic_input(
     w: &crate::World,
     unit: Option<UnitHandle>,
-    stats: u64,
+    stats: Option<crate::ids::StatsHandle>,
     from: [f32; 3],
     to: [f32; 3],
 ) -> EeCombatBallisticIn {
@@ -102,7 +102,7 @@ pub(super) struct ArcParameters {
     pub(super) clears_walls: bool,
 }
 impl ArcParameters {
-    pub(super) fn read(w: &crate::World, unit: Option<UnitHandle>, stats: u64) -> Self {
+    pub(super) fn read(w: &crate::World, unit: Option<UnitHandle>, stats: Option<crate::ids::StatsHandle>) -> Self {
         let u = unit_in(w, unit);
         let class = u.and_then(|u| w.class(u.unit.mUnitClass?));
         let upgrade = w.upgrade(stats);
