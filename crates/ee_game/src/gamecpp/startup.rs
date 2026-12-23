@@ -476,7 +476,7 @@ pub fn start_workers(
     sim_world: &mut ee_sim::World,
 ) {
     let shared = sim_world.shared.clone();
-    super::music_io::create(owner);
+    let music = super::music_io::create(owner);
     super::app_direct_ops::new_graphics(owner, &shared);
     let graphics = crate::rts::graphics::GraphicsId::current();
     verify(graphics.is_some(), 2018);
@@ -488,7 +488,7 @@ pub fn start_workers(
     sim_world.publish_clock();
     physics.rts.mStartThreadMainLoop.get().expect("physics start event").set();
     let preload = owner.preload.clone();
-    shutdown.register(move || shut_down_workers(owner, &preload, physics));
+    shutdown.register(move || shut_down_workers(owner, &preload, physics, music));
     crate::sim_world::set_enforce_guard(owner, true);
 }
 
@@ -529,8 +529,8 @@ fn video_mode_changed_text(mode: &VideoMode) -> String {
 }
 
 /// EEStopAllSounds: the music, the ambient sounds (disabled) and every one-shot sound stopped.
-pub fn stop_sounds() {
-    super::music_io::request_stop();
+pub fn stop_sounds(owner: &crate::sim_world::WorldCell) {
+    owner.music.stop();
     super::ambient_io::stop_sounds();
     super::ambient_io::set_enabled(false);
     if let Some(sm) = ee_audio::sound::managerobj::current() {
@@ -616,10 +616,11 @@ fn shut_down_physics(quit_thread: impl FnOnce(), detach: impl FnOnce(), delete: 
 ///
 /// Each of these threads may need the World before it reads its quit message, so no wait for one holds it (holding it
 /// deadlocked Quit Game); only the deletions do.
-pub fn shut_down_workers(
+pub(crate) fn shut_down_workers(
     owner: &'static crate::sim_world::WorldCell,
     preload: &crate::preload_queue::PreloadQueue,
     physics: std::sync::Arc<crate::physics::EePhysicsObject>,
+    music: super::music_io::Manager,
 ) {
     stop_physics_timer(owner);
     super::comm_delete(false);
@@ -633,7 +634,7 @@ pub fn shut_down_workers(
             done.wait();
         },
         || owner.detach_physics(&retiring),
-        move || stop_workers(owner, preload, physics, &mut ReleasedWorld::new(owner)),
+        move || stop_workers(owner, preload, physics, music, &mut ReleasedWorld::new(owner)),
     );
 }
 
@@ -642,6 +643,7 @@ fn stop_workers(
     owner: &crate::sim_world::WorldCell,
     preload: &crate::preload_queue::PreloadQueue,
     physics: std::sync::Arc<crate::physics::EePhysicsObject>,
+    music: super::music_io::Manager,
     world: &mut ReleasedWorld<'_>,
 ) {
     world.command(|sim_world| physics.destroy(sim_world));
@@ -652,7 +654,7 @@ fn stop_workers(
         crate::rts::graphics::shutdown_direct(graphics);
     }
     world.command(super::gfx_delete);
-    super::music_io::shutdown();
+    drop(music); // its thread ends
     world.command(super::app_direct_ops::user_interface_delete);
     super::picker::reset(owner);
     crate::sim_world::set_enforce_guard(owner, false);

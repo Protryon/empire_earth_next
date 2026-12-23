@@ -321,7 +321,9 @@ impl EditorStage for Stage {
         crate::editor::editor_calls::with_players(Some(players), |tab, h| tab.refresh(h, sim_world));
     }
     fn pause_sounds(&mut self) {
-        Ffi.music_pause();
+        if let Some(owner) = owner_or_ui() {
+            owner.music.pause();
+        }
         crate::gamecpp::ambient_io::stop_sounds();
         crate::gamecpp::ambient_io::pause();
     }

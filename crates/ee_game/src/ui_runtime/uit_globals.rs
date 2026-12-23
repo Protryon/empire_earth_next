@@ -62,8 +62,8 @@ pub(crate) fn civ_builder_button_blinking(blinking: bool, sim_world: &mut ee_sim
 }
 
 /// `gMusicManager->Start()`.
-pub(crate) fn ug_music() {
-    crate::gamecpp::music_io::request_start()
+pub(crate) fn ug_music(owner: &crate::sim_world::WorldCell) {
+    owner.music.start()
 }
 pub(crate) fn ug_is_client() -> bool {
     crate::gamecpp::net::global().is_client()

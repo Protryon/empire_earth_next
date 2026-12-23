@@ -115,7 +115,7 @@ deadlock, only cost time.
 | `SETTINGS`, `TEXTS`, `OPTIONS` | `gamecpp/global_objects.rs` | UI; P, N, G | records with a check (a second use on one thread stops the game instead of hanging). The settings and texts belong to UI with a published copy; the options to the World and the session |
 | `MANAGERS` | `gamecpp/fx_world.rs` | the World, by a number; G | a field of the session: there is one effect manager a game |
 | (gone) `MANAGER` | `gamecpp/ambient_io.rs` | G plays; UI switches it on and off | done: a field of `GraphicsWorker`, switched by the message `AMBIENT_SOUNDS`; the sounds' records are in `DATABASE` |
-| `MANAGER` | `gamecpp/music_io.rs` | UI; G and M | copy: the music thread's signals. A field of the `WorldCell`, set once |
+| (gone) `MANAGER` | `gamecpp/music_io.rs` | UI; G and M | done: the signals are `WorldCell::music`, set once; the thread is a value of the shutdown that ends it |
 | `GAME_VIEWPORT` | `gamecpp/rast.rs` | G writes each frame; UI and P read | copy. Published with the frame's camera |
 | `DATABASE` | `gamecpp/database.rs` | UI and Lo; all read | copy. Stays: the published tables |
 | `DATA_PATH`, `GAME_WINDOW` | `gamecpp/startup.rs`, `gamecpp/mod.rs` | UI; all read | copy. Stay |

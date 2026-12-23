@@ -228,6 +228,7 @@ pub struct WorldCell {
     physics: Mutex<Option<std::sync::Arc<crate::physics::EePhysicsObject>>>,
     pub(crate) graphics_run: crate::graphics_owner::RunGraphics,
     pub(crate) voices: std::sync::Arc<crate::preload_media::Voices>,
+    pub(crate) music: crate::gamecpp::music_io::MusicRequests,
     #[cfg(not(test))]
     pub(crate) llm: crate::ai_host::LlmInbox,
     pub(crate) terrain_views: crate::gamecpp::rast::TerrainViews,
@@ -367,6 +368,7 @@ impl WorldCell {
             camera: graphics.media().camera.clone(),
             graphics_run: crate::graphics_owner::RunGraphics::new(graphics),
             voices: Default::default(),
+            music: Default::default(),
             physics: Default::default(),
             dialog: Default::default(),
             ghost_section: Default::default(),
@@ -409,6 +411,7 @@ impl WorldCell {
         let shared = access.shared();
         Self {
             voices: Default::default(),
+            music: Default::default(),
             physics: Default::default(),
             dialog: Default::default(),
             ghost_section: Default::default(),

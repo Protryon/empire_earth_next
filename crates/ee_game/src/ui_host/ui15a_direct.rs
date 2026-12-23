@@ -1659,8 +1659,8 @@ pub(crate) fn options_map_type_from_file(file: FileHandle, sim_world: &ee_sim::W
 }
 
 /// `gMusicManager->Pause()`.
-pub(crate) fn music_pause() {
-    crate::gamecpp::music_io::request_pause();
+pub(crate) fn music_pause(owner: &crate::sim_world::WorldCell) {
+    owner.music.pause();
 }
 
 /// The running scenario's media strings, for the introduction.

@@ -1035,7 +1035,7 @@ shims! {
     @world_cell: &'static crate::sim_world::WorldCell; fn new_client() = ui15a_direct::new_client;
     fn client_start_threads() = ui14a_direct::client_start_threads;
     fn post_boot_client(message: Option<u32>) = ui15a_direct::post_boot_client;
-    fn music_pause() = ui15a_direct::music_pause;
+    @world_cell: &crate::sim_world::WorldCell; fn music_pause() = ui15a_direct::music_pause;
     fn ambient_stop_sounds() = crate::gamecpp::ambient_io::stop_sounds;
     fn ambient_pause() = crate::gamecpp::ambient_io::pause;
     @sim_world: &mut ee_sim::World; fn civ_builder_button_blinking(blinking: bool) = uit_globals::civ_builder_button_blinking;
@@ -1827,11 +1827,11 @@ shims! {
     @sim_world: &mut ee_sim::World; fn ug_resize_menu(a: bool, b: bool) = ui14a_direct::ug_resize_menu;
     @world_cell: &crate::sim_world::WorldCell; fn ug_physics_post(message: u64) = ui15a_direct::ug_physics_post;
     @sim_world: &mut ee_sim::World; @world_cell: &crate::sim_world::WorldCell; fn ug_prepare_save() = cpp_direct::ug_prepare_save;
-    fn ug_music() = uit_globals::ug_music;
+    @world_cell: &crate::sim_world::WorldCell; fn ug_music() = uit_globals::ug_music;
     @sim_world: &mut ee_sim::World; fn ug_save_scenario() -> i64 = ui15a_direct::ug_save_scenario;
     fn ug_save_error() = ui15a_direct::ug_save_error;
     @world_cell: &crate::sim_world::WorldCell; fn ug_timer_running() -> bool = uit_direct::ug_timer_running;
-    fn ug_stop_sounds() = crate::gamecpp::startup::stop_sounds;
+    @world_cell: &crate::sim_world::WorldCell; fn ug_stop_sounds() = crate::gamecpp::startup::stop_sounds;
     @sim_world: &ee_sim::World; fn ug_options_defaults() = uit_world::ug_options_defaults;
     fn ug_file_is_scenario(file: FileHandle) -> bool = ui15a_direct::ug_file_is_scenario;
     fn ug_delete_file(file: FileHandle) = fs_direct::spec_delete;

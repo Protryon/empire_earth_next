@@ -305,7 +305,7 @@ fn world_clear(owner: &crate::sim_world::WorldCell, w: P, sim_world: &mut ee_sim
     if crate::ui_runtime::ui_objects::ui().is_some() {
         ui_post_update_background();
     }
-    super::startup::stop_sounds();
+    super::startup::stop_sounds(owner);
     crate::rts::minimap::remove(&owner.minimap, sim_world);
     super::app_direct::path_manager_call(2, sim_world, owner);
     session.local_player_out.store(false, std::sync::atomic::Ordering::Release);
@@ -875,9 +875,9 @@ pub(crate) fn start_game(
         sim_world.calamity_helpers.get_mut(helper).expect("live calamity helper").calamities = Some(list);
     }
     progress(26);
-    super::music_io::request_intensity(1);
+    owner.music.intensity(1);
     #[cfg(not(test))]
-    super::music_io::request_start();
+    owner.music.start();
     super::ambient_io::set_enabled_by_preference();
     super::ambient_io::restart();
     // Complete scene setup before releasing the startup writer. The LAN

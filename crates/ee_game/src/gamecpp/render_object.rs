@@ -1408,8 +1408,8 @@ pub(crate) fn fill_render_lists(
     };
     if music_due {
         g.renderer().game_scene_mut().clocks.music_last = time;
-        let current = super::music_io::current_intensity();
-        super::music_io::request_intensity(ee_render::gfx::walk::music_intensity(current, info.fighting, count));
+        let current = owner.music.current_intensity();
+        owner.music.intensity(ee_render::gfx::walk::music_intensity(current, info.fighting, count));
     }
     if let Some(counts) = &info.ambient {
         ambient.update(counts, sim_world);
