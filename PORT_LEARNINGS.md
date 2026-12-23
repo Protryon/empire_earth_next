@@ -48887,3 +48887,17 @@ first, its stack walk can fault again before ASan can resolve the original acces
 - **A `#[cfg]` belongs to the line below it.** A script that put a `use` between the two gave the attribute to the new
   line: the game built, and only the test build failed. After a scripted edit, look for removed attributes:
   `git diff -U0 | grep '^-.*#\['`.
+
+## A new page in an old screen, and a type check for Windows on Linux (2026-12-23)
+
+- **A label's font has the size its control's height gives it.** Text of several lines laid out in one tall control
+  came out three times too big; no test saw it, a picture of the running game did. Lay out each line in the height of
+  one (`settings/mods_page.rs`, `Painter::lines`).
+- **In a stack, "entered" can come before "left".** iced asks the topmost layer first, so the pointer moving from a row
+  onto a control above it sent the control's "entered" and then the row's "left", which cleared the help just set. Say
+  which row is left, and clear only that one.
+- **An action that closes the screen ends its batch.** What has to happen beside it goes in front of it.
+- **Windows code can be type-checked on Linux:** `cargo check -p ee_game --target x86_64-pc-windows-msvc` with its own
+  `--target-dir`. Only `ring`'s build script needs a C compiler; as nothing is linked, a script that writes the empty
+  files it is asked for (`-o`, `-Fo`, `-out:`) will do, named by `CC_x86_64_pc_windows_msvc` and
+  `AR_x86_64_pc_windows_msvc`. It proves that the code compiles, not that it runs.
