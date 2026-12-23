@@ -388,6 +388,28 @@ fn a_handler_that_fails_is_told_once_and_the_simulation_opens_nothing() {
 }
 
 #[test]
+fn the_form_in_front_closes_alone_and_says_so_once() {
+    let lua = format!(
+        r#"{MARKET}
+        ee.ui.form("Stall", {{ based_on = "Diplomacy Screen" }})
+        for _, form in ipairs {{ "Market", "Stall" }} do
+            ee.ui.on(form, "close", function(name, what) ee.log(name .. " " .. what) end)
+        end
+        ee.on("command_buttons", function() ee.ui.open("Market") ee.ui.open("Stall") end)
+        "#
+    );
+    let loaded = run("front", "", &lua);
+    let handlers = present(&loaded);
+    handlers.show(None, ViewEvent::CommandButtons, &[ScriptValue::Nil]);
+    assert_eq!(handlers.open_forms(), 2);
+    for (left, said) in [(1, vec!["one: Stall close"]), (0, vec!["one: Market close"]), (0, vec![])] {
+        handlers.close_front_form(None);
+        handlers.run_screens(None, 1);
+        assert_eq!((handlers.open_forms(), handlers.take_log()), (left, said.into_iter().map(String::from).collect()));
+    }
+}
+
+#[test]
 fn forms_that_open_and_close_each_other_come_to_an_end() {
     let lua = format!(
         r#"{MARKET}

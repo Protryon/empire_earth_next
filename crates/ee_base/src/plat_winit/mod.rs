@@ -244,6 +244,11 @@ pub fn poll_event() -> Option<Event> {
     INPUT.lock().unwrap().poll()
 }
 
+/// Queues an input event as if the window had it (the live tests' keys).
+pub fn queue_event(event: Event) {
+    INPUT.lock().unwrap().push(event);
+}
+
 /// Allows IME composition in the game window.
 pub fn start_text_input() {
     on_main(|_, s| {
