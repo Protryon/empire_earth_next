@@ -58,7 +58,7 @@ fn restore(world: &mut World, id: SavedUnitId, complex: bool) -> Result<GhostHan
     {
         return Err("incompatible native ghost class");
     }
-    let init = GhostInit::new(record, Some(class.as_handle()), owner.as_handle()).ok_or("unbound native ghost")?;
+    let init = GhostInit::new(record, Some(class.as_handle()), Some(owner.handle())).ok_or("unbound native ghost")?;
     Ok(match init.begin(world) {
         GhostRequest::Ready(ghost) => ghost,
         GhostRequest::Create(init) => {

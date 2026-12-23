@@ -306,7 +306,7 @@ mod live {
         fn set_group_path(&mut self, unit: UnitHandle, points: &[[f32; 3]], sim_world: &mut crate::World) {
             // `unit->SetGroupPathGoals(points)` (waypoints.rs)
             #[cfg(not(test))]
-            crate::units::waypoints::group_path_goals(self.world_owner(), unit.raw_u64(), points, sim_world);
+            crate::units::waypoints::group_path_goals(self.world_owner(), unit, points, sim_world);
             #[cfg(test)]
             let _ = (unit, points);
         }

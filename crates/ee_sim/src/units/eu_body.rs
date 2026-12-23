@@ -147,7 +147,7 @@ pub(super) trait Relocation {
     fn refresh_visibility(&mut self, visibility: MoveVisibility, to: (i64, i64), sim_world: &mut crate::World);
     fn leave(&mut self, origin: &MoveOrigin, to: (i64, i64), sim_world: &mut crate::World) -> bool;
     /// A leaf edit only. No movement callbacks while the world is borrowed.
-    fn relocate(&mut self, world: &mut crate::World, unit: u64, to: (i64, i64)) -> Option<bool> {
+    fn relocate(&mut self, world: &mut crate::World, unit: UnitHandle, to: (i64, i64)) -> Option<bool> {
         write_position(world, unit, to)
     }
     fn enter_region(&mut self, class: Option<UnitClassHandle>, to: (i64, i64), sim_world: &mut crate::World);
@@ -200,7 +200,7 @@ enum MoveStage {
 }
 
 impl MoveEdit {
-    fn apply(self, world: &mut crate::World, h: &mut impl Relocation, unit: u64, to: (i64, i64)) -> MoveStage {
+    fn apply(self, world: &mut crate::World, h: &mut impl Relocation, unit: UnitHandle, to: (i64, i64)) -> MoveStage {
         match self {
             Self::Begin { update } => {
                 return begin_move(world, unit, to, update).map_or(MoveStage::Done, MoveStage::Origin)
@@ -225,10 +225,7 @@ impl MoveEdit {
                 // Adding tiles only retains references. Within a region
                 // no callback separates that edit from activation and sort.
                 let class = super::rec::unit_class_handle_in(world, unit);
-                super::uck_dispatch::add_to_tiles(
-                    world,
-                    super::unit_queries::UnitQueries { unit: UnitHandle::from_u64(unit), class },
-                );
+                super::uck_dispatch::add_to_tiles(world, super::unit_queries::UnitQueries { unit: Some(unit), class });
                 if !same_region {
                     return MoveStage::Enter { class, after };
                 }
@@ -243,7 +240,7 @@ impl MoveEdit {
 fn update_move(
     owner: &mut impl super::eu_more::UnitRecords,
     h: &mut impl Relocation,
-    unit: u64,
+    unit: UnitHandle,
     mut stage: MoveStage,
     to: (i64, i64),
     sim_world: &mut crate::World,

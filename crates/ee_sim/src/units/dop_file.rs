@@ -1,7 +1,7 @@
 //! Complex doppelgangers and first-tick contact restoration.
 //! The saved tail follows the base record and transform; pre-0xe6 saves omit the foundation byte.
 
-use crate::units::dop_records::{Appearance, Observation, RecordEdit, RecordUpdate};
+use crate::units::dop_records::{Appearance, ImageEdit, Observation, RecordUpdate};
 use crate::units::obj_fields::EeUnitsComplexDopFields;
 use crate::units::rec;
 use crate::world::unit_class_fields::GraphicObjectHandle;

@@ -39,7 +39,7 @@ impl PlayerQuery for SlotAt {
 }
 
 use super::player::{Class, Improvement, PlayerQuery};
-use crate::ids::{PlayerHandle, UnitClassHandle};
+use crate::ids::{PlayerHandle, UnitClassHandle, UnitHandle};
 
 /// ResearchAll skips empty class slots, but still drops queued improvements
 /// for classes without a player upgrade. Resolve both from the same world.

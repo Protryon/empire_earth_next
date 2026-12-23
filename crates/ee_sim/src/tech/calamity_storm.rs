@@ -100,7 +100,7 @@ pub(super) fn bind_target(step: &mut DisasterStep<'_>, mut state: Target, sim_wo
         let pause = step.owner.update_in(sim_world, |world| {
             if let Some(unit) = reset.take() {
                 crate::units::waypoints::drop_path(world, unit);
-                return Pause::Idle(unit);
+                return Pause::Idle(unit.raw_u64());
             }
             if publish_timer {
                 step.commit_in(world);
@@ -146,7 +146,9 @@ pub(super) fn bind_target(step: &mut DisasterStep<'_>, mut state: Target, sim_wo
                     None => Target::Failed,
                 };
             }
-            Pause::Move(action) => reset = action.deliver(step.owner, sim_world),
+            Pause::Move(action) => {
+                reset = action.deliver(step.owner, sim_world).and_then(crate::ids::UnitHandle::from_u64)
+            }
             Pause::Idle(unit) => volcano::Move::idle(step.owner, unit, sim_world),
             Pause::Release(last) => last.finish(step.owner, sim_world),
             Pause::Bound(result) => {

@@ -331,7 +331,7 @@ impl Action {
             }
             Self::Removing { unit, id, index, .. } => {
                 remove(w, player, unit, id);
-                w.remove_stored_unit(unit.raw_u64());
+                w.remove_stored_unit(unit);
                 Self::after_removal(w, player, (unit, index), 0)
             }
             Self::ClearQueue { unit, index, queue } => Self::after_removal(w, player, (unit, index), queue + 1),

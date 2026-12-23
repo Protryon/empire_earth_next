@@ -68,7 +68,7 @@ pub(super) fn load_unit(
     sim_world: &mut crate::World,
 ) -> i32 {
     let mut ctx = Context::new(owner, unit, archive);
-    let status = load_with(&mut ctx, &mut OwnedGame { owner }, unit, &input(archive), sim_world);
+    let status = load_with(&mut ctx, &mut OwnedGame { owner }, unit.raw_u64(), &input(archive), sim_world);
     if let Some(mut spare) = ctx.spare {
         spare.clear_owned(&mut crate::units::goals::ScopedGoals(owner), sim_world);
     }
@@ -203,7 +203,7 @@ impl Context<'_> {
     fn save_path(&mut self, sim_world: &mut crate::World) -> i32 {
         let goal = match crate::astar::pm::call(
             self.owner,
-            crate::astar::pm::PathCall::PathGoal { unit: crate::ids::UnitHandle::from_u64(self.unit) },
+            crate::astar::pm::PathCall::PathGoal { unit: Some(self.unit) },
             sim_world,
         ) {
             crate::astar::pm::PathReply::Goal(goal) => goal,
@@ -315,13 +315,8 @@ impl Restore for Context<'_> {
 
 impl Loader for Context<'_> {
     fn restore_pose(&mut self, pose: SavedPose, sim_world: &mut crate::World) {
-        if let Some(value) = pose.commit_in(self.owner, (self.unit, self.source), sim_world) {
-            crate::units::cu_body::start_action(
-                &mut Game::for_owner(self.owner),
-                crate::ids::UnitHandle::from_u64(self.unit),
-                value,
-                sim_world,
-            );
+        if let Some(value) = pose.commit_in(self.owner, (self.unit.raw_u64(), self.source), sim_world) {
+            crate::units::cu_body::start_action(&mut Game::for_owner(self.owner), Some(self.unit), value, sim_world);
         }
     }
     fn release_attacker(&mut self, sim_world: &mut crate::World) {
@@ -338,12 +333,7 @@ impl Loader for Context<'_> {
             (r.code(), pair)
         });
         if let Some([x, y]) = pending {
-            crate::astar::pm::restore_pending(
-                self.owner,
-                crate::ids::UnitHandle::from_u64(self.unit),
-                (x, y),
-                sim_world,
-            );
+            crate::astar::pm::restore_pending(self.owner, Some(self.unit), (x, y), sim_world);
         }
         r
     }
@@ -389,7 +379,7 @@ impl Loader for Context<'_> {
                 let q = match queue {
                     Some(queue) => queue,
                     None => ctx.spare.get_or_insert_with(|| crate::units::goals::EeUnitsGoalQueue {
-                        unit: UnitHandle::from_u64(ctx.unit),
+                        unit: Some(ctx.unit),
                         ..Default::default()
                     }),
                 };

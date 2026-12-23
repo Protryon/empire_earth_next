@@ -1,5 +1,6 @@
 //! Resolve only the requested records. Collection snapshots own their
 //! contents so the World is released before the first primitive write.
+use crate::ids::UnitHandle;
 use crate::units::dop_records::{RecordUpdate, UnitEdit};
 use crate::units::save_prim::SaveIo;
 use crate::units::unit_save::*;

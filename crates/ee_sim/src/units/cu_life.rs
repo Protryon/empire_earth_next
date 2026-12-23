@@ -813,7 +813,7 @@ impl PendingModelRelease {
             return Ok(false);
         }
         cleared.install(step.world.units_mut().get_mut(self.key).expect("live unit"));
-        super::eu_more::release_node(step.world, UnitHandle::opt_u64(step.handle), None)?;
+        super::eu_more::release_node(step.world, step.handle.expect("live unit"), None)?;
         if last {
             step.world.units_mut().set_holders(self.key, 0);
         }
@@ -1028,8 +1028,8 @@ impl UnitReset {
         loop {
             let (unit, pending) = records.records(
                 |world| {
-                    let unit =
-                        *handle.get_or_insert_with(|| UnitHandle::from_u64(super::eu_more::publish_complex(world)));
+                    let unit = *handle
+                        .get_or_insert_with(|| UnitHandle::from_u64(super::eu_more::publish_complex(world).raw_u64()));
                     (unit, self.advance(world, unit, stage))
                 },
                 sim_world,

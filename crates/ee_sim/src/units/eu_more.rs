@@ -47,7 +47,7 @@ fn reset_rts(u: &mut crate::world::Unit) {
     u.tile_node = None;
 }
 
-fn initialize_rts(w: &mut crate::World, unit: u64, linked: bool) {
+fn initialize_rts(w: &mut crate::World, unit: UnitHandle, linked: bool) {
     let id = rec::unit_id_in(w, unit).expect("live unit");
     let u = w.units_mut().get_mut(id).expect("live unit");
     reset_rts(u);
@@ -62,11 +62,11 @@ fn initialize_rts(w: &mut crate::World, unit: u64, linked: bool) {
 /// A failed check can reenter and replace the unit. Only retry on the same generation.
 pub(super) fn release_node(
     w: &mut crate::World,
-    unit: u64,
+    unit: UnitHandle,
     verified: Option<crate::ids::UnitId>,
 ) -> Result<(), crate::ids::UnitId> {
     let id = if let Some(id) = verified {
-        if w.units().handle_of(id) != Some(unit) {
+        if w.units().key_of(id) != Some(unit) {
             return Ok(());
         }
         id
@@ -79,7 +79,7 @@ pub(super) fn release_node(
     }
     let key = record.rts.mUnitID;
     if key != u32::MAX {
-        w.unit_ids.unregister(key, unit as usize);
+        w.unit_ids.unregister(key, unit.raw());
     }
     w.remove_stored_unit(unit);
     let u = w.units_mut().get_mut(id).expect("live unit");
@@ -95,9 +95,9 @@ pub(super) fn verify_invalid_node() {
 
 /// If the verification callback reused the slot, the replacement must keep
 /// both its node and its holders. Check the generation before changing either.
-pub(super) fn release_verified(world: &mut crate::World, unit: u64, id: crate::ids::UnitId, last: bool) -> bool {
+pub(super) fn release_verified(world: &mut crate::World, unit: UnitHandle, id: crate::ids::UnitId, last: bool) -> bool {
     release_node(world, unit, Some(id)).expect("already verified");
-    !last || (world.units().handle_of(id) == Some(unit) && world.units_mut().set_holders(id, 0))
+    !last || (world.units().key_of(id) == Some(unit) && world.units_mut().set_holders(id, 0))
 }
 
 fn reset_unit(u: &mut crate::world::Unit) {
@@ -116,7 +116,7 @@ pub(super) fn reset_base(u: &mut crate::world::Unit) {
     reset_unit(u);
 }
 
-fn zero_holders(w: &mut crate::World, unit: u64) -> Option<crate::ids::UnitId> {
+fn zero_holders(w: &mut crate::World, unit: UnitHandle) -> Option<crate::ids::UnitId> {
     let id = rec::unit_id_in(w, unit)?;
     w.units_mut().set_holders(id, 0);
     Some(id)
@@ -165,7 +165,7 @@ fn finish_complex(h: &mut impl Lifecycle, unit: u64, sim_world: &mut crate::Worl
 /// Final store removal and unlinking must operate on the same generation.
 /// Return the entry to let its owned fields drop outside the world borrow.
 fn detach(w: &mut crate::World, id: crate::ids::UnitId) -> Option<crate::world::unit::UnitEntry> {
-    let unit = w.units().handle_of(id)?;
+    let unit = w.units().key_of(id)?;
     w.remove_stored_unit(unit);
     unlink_unit(w.units_mut(), id)
 }
@@ -180,7 +180,7 @@ impl BaseDestruction {
         Self(Retirement::Begin(id).advance(world))
     }
 
-    pub(super) fn after_free(world: &mut crate::World, unit: u64) -> Self {
+    pub(super) fn after_free(world: &mut crate::World, unit: UnitHandle) -> Self {
         Self(Retirement::AfterFree(unit).advance(world))
     }
 
@@ -195,13 +195,13 @@ impl BaseDestruction {
 
 pub(super) struct BaseNode {
     id: crate::ids::UnitId,
-    handle: u64,
+    handle: UnitHandle,
 }
 
 /// The base kind has no model callback. Release its node, clear the kind
 /// and detach in one borrow unless verification must run outside it.
 pub(super) enum Retirement {
-    AfterFree(u64),
+    AfterFree(UnitHandle),
     Begin(crate::ids::UnitId),
     RetryNode(BaseNode),
     RetryDetach(crate::ids::UnitId),
@@ -217,12 +217,13 @@ impl Retirement {
             Self::Begin(id) => {
                 let Some(record) = world.units_mut().get_mut(id) else { return Ok(None) };
                 record.rts.mObjectKind.mValue = EE_OBJECT_UNIT;
-                (BaseNode { id, handle: record.as_handle() }, false)
+                let Some(handle) = record.key() else { return Ok(None) };
+                (BaseNode { id, handle }, false)
             }
             Self::RetryNode(base) => (base, true),
             Self::RetryDetach(id) => return Ok(detach(world, id)),
         };
-        if world.units().handle_of(base.id) != Some(base.handle) {
+        if world.units().key_of(base.id) != Some(base.handle) {
             return Ok(None);
         }
         if release_node(world, base.handle, verified.then_some(base.id)).is_err() {

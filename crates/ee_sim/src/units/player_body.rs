@@ -701,7 +701,7 @@ fn restore_old_off_map(world: &mut crate::World, player: PlayerHandle) {
         }
         let y = u.rts.mTileY;
         let Some(lists) = world.player_by_handle_mut(player).and_then(|p| p.lists.as_deref_mut()) else { return };
-        lists.off_map_add(&mut changes, unit.raw_u64(), OFF_MAP, y, time);
+        lists.off_map_add(&mut changes, unit, OFF_MAP, y, time);
         for change in changes.drain(..) {
             let RefChange::Retain(ListReference::Unit(handle)) = change else { unreachable!("off-map retain") };
             if let Some(id) = world.units().id_of_handle(handle) {

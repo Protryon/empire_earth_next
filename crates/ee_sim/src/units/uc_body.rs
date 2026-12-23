@@ -2187,7 +2187,7 @@ pub(crate) mod game {
                                 PlayerHandle::from_u64(player),
                             );
                             let refresh = if initialize {
-                                crate::units::uck_dispatch::game::initialize_simple(world, class, unit)
+                                crate::units::uck_dispatch::game::initialize_simple(world, class, unit.raw_u64())
                             } else {
                                 None
                             };
@@ -2201,7 +2201,7 @@ pub(crate) mod game {
                             self.edit_unit(unit, UnitEdit::ResourceFrom(class), sim_world);
                         }
                     }
-                    unit
+                    unit.raw_u64()
                 }
                 Placement::Complex { matrix, queues } => {
                     UnitHandle::opt_u64(crate::units::u12a_small::game::cu_create_init(

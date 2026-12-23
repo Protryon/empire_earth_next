@@ -140,7 +140,7 @@ fn repair_goal(world: &mut World, goal: Option<crate::ids::GoalId>, version: (u3
             let mut attack = *order;
             let target = attack.saved.map(|saved| saved.target).filter(|&id| id != u32::MAX);
             let target = target.ok_or("missing native attack target")?;
-            attack.target = UnitHandle::from_u64(super::native_target(world, SavedUnitId::new(target), false)?);
+            attack.target = Some(super::native_target(world, SavedUnitId::new(target), false)?);
             let restore = crate::combat::goal_attack::RestoreAttack {
                 goal: Some(goal),
                 live: crate::save_versions::EESaveHasLiveState(version.0, version.1),
@@ -164,7 +164,7 @@ fn repair_goal(world: &mut World, goal: Option<crate::ids::GoalId>, version: (u3
                     continue;
                 }
                 let handle = super::native_target(world, SavedUnitId::new(id), complex)?;
-                target.link(UnitHandle::from_u64(handle)).apply_in(world.goals_mut(), goal);
+                target.link(Some(handle)).apply_in(world.goals_mut(), goal);
                 crate::units::step::UnitStep::for_tick(world, handle)
                     .retain()
                     .ok_or("unresolved native gather target")?;

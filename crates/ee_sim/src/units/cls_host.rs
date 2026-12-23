@@ -532,7 +532,8 @@ impl CondHost for ClsGame<'_> {
         }
     }
     fn waypoint_step(&mut self, unit: u64, check: WaypointCheck, sim_world: &mut crate::World) -> bool {
-        crate::units::waypoints::waypoint_step(self.owner, unit, check, sim_world)
+        crate::ids::UnitHandle::from_u64(unit)
+            .is_some_and(|unit| crate::units::waypoints::waypoint_step(self.owner, unit, check, sim_world))
     }
     fn in_reach(&mut self, unit: u64, target: u64, sim_world: &mut crate::World) -> bool {
         crate::units::u12a_small::is_in_reach(

@@ -187,7 +187,12 @@ fn carries(carrier: &Unit, passenger: UnitId, id: u32) -> bool {
 fn research_post(world: &crate::World, unit: UnitHandle) -> Option<crate::world::preload::PreloadPost> {
     let tech = super::rec::unit_in(world, unit)?.complex.mCurrentResearch;
     (tech != TECH_NONE).then(|| {
-        crate::world::preload::PreloadPost::read(world, unit, crate::world::preload::MediaPost::LoadTechnology, tech)
+        crate::world::preload::PreloadPost::read(
+            world,
+            unit.raw_u64(),
+            crate::world::preload::MediaPost::LoadTechnology,
+            tech,
+        )
     })
 }
 
@@ -308,7 +313,7 @@ impl RecordUpdate for Repaired {
                     world.goals_mut().set_kind_state(goal, GoalKind::AttackUnit(attack));
                 }
             }
-            FollowUp::Repatrol => super::player_rest::add_to_repatrol(world, unit),
+            FollowUp::Repatrol => super::player_rest::add_to_repatrol(world, unit.raw_u64()),
             FollowUp::CheckWaypoint => return super::goal_calls::location_goal_of_in(world, goal).auto_waypoint,
             FollowUp::ResumeBuild => {
                 let tech = super::build::technology_in(world, goal);
@@ -483,7 +488,7 @@ impl RepairTail {
         use crate::tech::{area_effect::UnitEffectList, area_records::AreaLinks};
         let record = world.units().get_by_handle(unit).expect("live effect owner");
         if record.unit.mHitPoints < 1 {
-            return Self::Expired(AreaLinks::clear_unit(world, unit, UnitEffectList::Generated));
+            return Self::Expired(AreaLinks::clear_unit(world, unit.raw_u64(), UnitEffectList::Generated));
         }
         let saved = crate::save_versions::EESaveHasRunningState(version.major, version.minor)
             .then_some(record.complex.mNumAreaEffects);

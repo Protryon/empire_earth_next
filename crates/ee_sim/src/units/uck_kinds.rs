@@ -622,7 +622,7 @@ pub mod game {
         use super::super::group::{EE_MOVEMENT_SEA, EE_MOVEMENT_SPACE};
         if value <= 2.5
             && c.is_some_and(|c| matches!(c.fields.mDomains, EE_MOVEMENT_SEA | EE_MOVEMENT_SPACE))
-            && crate::units::waypoints::near_fleet_waypoint(world, unit, u, value)
+            && u.key().is_some_and(|key| crate::units::waypoints::near_fleet_waypoint(world, key, u, value))
         {
             return true;
         }

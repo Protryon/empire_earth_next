@@ -3214,7 +3214,7 @@ fn installed_pack(world: &crate::World, player: PlayerHandle, ids: &[i32], pack:
         let x = i32::from(tile.x);
         let y = i32::from(tile.y);
         if unit.rts.mPlayer != Some(seat)
-            || world.units().handle_of_opt(unit.unit.mComplexUnit) != handle
+            || unit.unit.mComplexUnit.and_then(|id| world.units().key_of(id)) != Some(handle)
             || unit.complex.mPreviousPart.is_some()
             || unit.complex.mNextPart.is_some()
             || unit.complex.mIsFoundation
@@ -3223,7 +3223,7 @@ fn installed_pack(world: &crate::World, player: PlayerHandle, ids: &[i32], pack:
             || unit.rts.mTileX != x
             || unit.rts.mTileY != y
             || !map.terrain.is_valid_tile(tile.x.into(), tile.y.into())
-            || !map.tile(x.into(), y.into()).is_some_and(|t| t.has_unit(handle))
+            || !map.tile(x.into(), y.into()).is_some_and(|t| t.has_unit(handle.raw_u64()))
             || !installed_land_class(world, owner, class)
             || !installed_land_class(world, owner, next)
             || unit.unit.mStats.map(|stats| stats.raw_u64()) != owner.objects.upgrades.get(class.id().index()).copied()

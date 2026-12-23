@@ -414,7 +414,7 @@ impl Departure {
             Self::Refreshed => return Some(DepartureAction::TakeOff(complex)),
         };
         if !matches!(self, Self::Detached { .. }) {
-            if let Some(airport) = Airport::resolve(world, handle) {
+            if let Some(airport) = UnitHandle::from_u64(handle).and_then(|unit| Airport::resolve(world, unit)) {
                 return Some(DepartureAction::Remove(airport, mobile));
             }
         }
@@ -507,7 +507,7 @@ fn finish_move(world: &mut crate::World, handle: u64, state: &mut EeScenarioRunS
             }
         }
     }
-    if let Some(airport) = Airport::resolve(world, handle) {
+    if let Some(airport) = UnitHandle::from_u64(handle).and_then(|unit| Airport::resolve(world, unit)) {
         airport.register(world);
     }
     let Some(unit) = crate::world::UnitView::from_world_handle(world, handle) else { return (0, 5000) };

@@ -614,7 +614,13 @@ mod tests {
         let (id, target) = world.units_mut().insert(Box::new(Unit::new(true)), false);
         world.units_mut().get_mut(owner).unwrap().rts.mObjectKind.mValue = kinds::EE_OBJECT_COMPLEX_UNIT;
         let record = world_save::EeUnitsWorldGhost { id: 42, is_complex: true, ..Default::default() };
-        GhostInit::new(record, Some(crate::ids::UnitClassHandle::fixture(12)), 7).unwrap().apply(&mut world, handle);
+        GhostInit::new(
+            record,
+            Some(crate::ids::UnitClassHandle::fixture(12)),
+            Some(crate::ids::PlayerHandle::fixture(7)),
+        )
+        .unwrap()
+        .apply(&mut world, handle);
         world.units_mut().get_mut(id).unwrap().pending_load_refs_mut().owner = 42;
         let count = world.units().holders(owner).unwrap();
         assert!(!owner_and_mine(&mut world, target));
@@ -630,7 +636,12 @@ mod tests {
         let count = world.units().holders(attacker).unwrap();
         world.units_mut().get_mut(attacker).unwrap().rts.mObjectKind.mValue = kinds::EE_OBJECT_COMPLEX_UNIT;
         let record = world_save::EeUnitsWorldGhost { id: 42, is_complex: true, ..Default::default() };
-        let init = GhostInit::new(record, Some(crate::ids::UnitClassHandle::fixture(12)), 7).unwrap();
+        let init = GhostInit::new(
+            record,
+            Some(crate::ids::UnitClassHandle::fixture(12)),
+            Some(crate::ids::PlayerHandle::fixture(7)),
+        )
+        .unwrap();
         assert!(!CreatedAttacker { unit: handle, init }.apply(&mut world, target));
         assert_eq!(world.units().get(id).unwrap().complex.mLastAttacker, Some(attacker));
         assert!(matches!(References { allow_ghosts: true }.apply(&mut world, 0), ControlFlow::Continue(false)));

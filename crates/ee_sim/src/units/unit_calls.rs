@@ -97,12 +97,10 @@ impl NodeRelease {
         {
             return Self::Model(super::cu_life::PendingModelRelease::free_parts(step));
         }
-        match super::eu_more::release_node(step.world, crate::ids::UnitHandle::opt_u64(unit), None) {
+        let unit = unit.expect("live unit");
+        match super::eu_more::release_node(step.world, unit, None) {
             Err(id) => Self::Verify(id),
-            Ok(()) if last => Self::Base(super::eu_more::BaseDestruction::after_free(
-                step.world,
-                crate::ids::UnitHandle::opt_u64(unit),
-            )),
+            Ok(()) if last => Self::Base(super::eu_more::BaseDestruction::after_free(step.world, unit)),
             Ok(()) => Self::Done,
         }
     }

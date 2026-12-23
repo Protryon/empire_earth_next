@@ -1367,14 +1367,18 @@ pub fn kill<H: CuHost + ?Sized>(
         }
     }
     #[cfg(not(test))]
-    super::waypoints::cancel_and_drop(h.world_owner(), UnitHandle::opt_u64(unit), sim_world);
+    if let Some(unit) = unit {
+        super::waypoints::cancel_and_drop(h.world_owner(), unit, sim_world);
+    }
     #[cfg(test)]
     {
         h.cancel_paths(unit);
         h.drop_path(unit, sim_world);
     }
     #[cfg(not(test))]
-    super::atc::lose_unit(h.world_owner(), UnitHandle::opt_u64(unit), sim_world);
+    if let Some(unit) = unit {
+        super::atc::lose_unit(h.world_owner(), unit, sim_world);
+    }
     #[cfg(test)]
     {
         let traffic = h.read_record(unit, Query::Class(ClassField::AirTrafficType), sim_world);

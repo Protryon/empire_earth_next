@@ -802,9 +802,7 @@ impl ContactMove {
         let position = key.and_then(|id| world.units().get(id)?.rts.mTile);
         let tile = super::rec::tile_handle_in(world, position);
         if tile != self.old_tile {
-            if let Some((point, _)) =
-                super::waypoints::list_in(world, UnitHandle::opt_u64(unit)).and_then(|path| path.path_start())
-            {
+            if let Some((point, _)) = super::waypoints::list_in(world, unit).and_then(|path| path.path_start()) {
                 if follows_height(|field| Query::Class(field).get(world, unit)) {
                     let class = super::rec::unit_class_handle_in(world, unit);
                     let height = super::ucn_noted::height_at_in(world, class, UnitHandle::opt_u64(unit), point);

@@ -225,14 +225,17 @@ impl AirportScan {
     fn new(choice: AirportChoice) -> Self {
         Self { choice, index: 0, done: false }
     }
-    fn select(&mut self, mut slot: impl FnMut(u32) -> Option<(u64, u64)>) -> Option<u64> {
+    fn select(
+        &mut self,
+        mut slot: impl FnMut(u32) -> Option<(Option<UnitHandle>, Option<UnitHandle>)>,
+    ) -> Option<Option<UnitHandle>> {
         while !self.done {
             let Some((base, container)) = slot(self.index) else {
                 self.done = true;
                 return None;
             };
             self.index += 1;
-            if matches!(self.choice, AirportChoice::Holding) || (self.index == 1 && container == 0) {
+            if matches!(self.choice, AirportChoice::Holding) || (self.index == 1 && container.is_none()) {
                 self.done = true;
                 return Some(base);
             }
@@ -663,7 +666,9 @@ pub(super) fn landable_created(
     use crate::units::eu_more::UnitRecords;
     h.records.records(
         |world| {
-            crate::units::atc::register_plane_weight(world, unit);
+            if let Some(unit) = UnitHandle::from_u64(unit) {
+                crate::units::atc::register_plane_weight(world, unit);
+            }
             let _ = UnitEdit::FlightHeight(0.).apply_in(world, unit);
         },
         sim_world,
