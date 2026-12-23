@@ -288,11 +288,7 @@ def run_game(a, server, out, stages, summary):
             tel = {g.label: fixture_driver.wait_running(g, timeout=240) for g in ends}
             if tel['host']['world_players'] != tel['joiner']['world_players']:
                 raise RuntimeError(f'the ends see different player counts: {tel}')
-            for label, t in tel.items():
-                # a player the host's server did not seat is dropped at the start: an observer who cannot leave
-                dropped = [p['index'] for p in t.get('players', []) if p['index'] > 0 and p.get('observer')]
-                if dropped:
-                    raise RuntimeError(f'[{label}] players {dropped} start as observers (dropped at the start)')
+            fixture_driver.check_all_play(tel)
             return tel
 
         def play(seconds, tel, samples_name):
@@ -317,6 +313,7 @@ def run_game(a, server, out, stages, summary):
                     raise RuntimeError(f'[{g.label}] no physics tick during the play')
                 if not final[g.label].get('multiplayer'):
                     raise RuntimeError(f'[{g.label}] the communications are not a multiplayer session')
+            fixture_driver.check_all_play(final)   # the drop can come just after the start
             return final
 
         def share_saved_game():

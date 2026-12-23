@@ -11,7 +11,7 @@ use ee_sim::scenario::lists::ScenarioElementKind;
 
 use super::digest::{hex, Hash};
 use super::sed_host::{self as x, h, ht, num, EeSimDriverSed as O};
-use ee_render::gx::cformat::format_g;
+use ee_render::cformat::format_g;
 use ee_sim::scenario::fields::{EeScenarioConditionFields, EeScenarioEffectFields};
 use ee_sim::scenario::trigger_members::TriggerList;
 
@@ -1613,8 +1613,8 @@ pub fn players_digest(
         }
         out.push(line);
     }
-    let w = gc::records::world_fields(&sim_world.shared);
-    let rts = gc::records::world_rts(&sim_world.shared);
+    let w = sim_world.world_record;
+    let rts = sim_world.rts_record;
     with_game_options(
         |o| {
             out.push(format!(

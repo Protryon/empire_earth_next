@@ -1088,8 +1088,8 @@ pub struct RefundPrice {
 }
 
 impl RefundPrice {
-    fn finish(mut self) -> BuildStep {
-        let cost = self.pricing.resource(self.resource, 1.);
+    fn finish(mut self, world: &crate::World) -> BuildStep {
+        let cost = self.pricing.resource(world, self.resource, 1.);
         self.refund.credit = Some((self.resource, self.computer.map_or(cost, |scale| scale.apply(cost))));
         BuildStep::Refund(self.refund)
     }
@@ -1252,7 +1252,7 @@ pub fn step(goal: GoalId, unit: u64, host: &mut dyn BuildHost, sim_world: &mut c
                 host.location_goal(unit, point, sim_world);
             }
             BuildAction::Price(price) => {
-                next = price.finish();
+                next = price.finish(sim_world);
                 continue;
             }
             BuildAction::Gather(resource) => {
@@ -2535,7 +2535,7 @@ pub(crate) mod tests {
         for resource in 2..7 {
             let Some(BuildAction::Price(quote)) = next.prepare_in(&mut world) else { panic!("expected price") };
             assert_eq!(quote.resource, resource);
-            next = quote.finish();
+            next = quote.finish(&world);
             if resource == 2 {
                 world.units_mut().get_mut(key).unwrap().rts.mPlayer = Some(second);
                 world.tech_mut().data_mut(data).unwrap().fields.mCosts[3] = 25;

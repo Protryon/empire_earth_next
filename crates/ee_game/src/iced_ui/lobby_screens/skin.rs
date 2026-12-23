@@ -340,7 +340,7 @@ fn load_lobby_png(rel: &str) -> Result<Rgba, String> {
     decode_png(&path, &bytes)
 }
 
-pub(super) fn decode_png(path: &Path, bytes: &[u8]) -> Result<Rgba, String> {
+fn decode_png(path: &Path, bytes: &[u8]) -> Result<Rgba, String> {
     let png = ee_base::png::png_to_texture(&[bytes])
         .map_err(|e| format!("{}: {}", path.display(), String::from_utf8_lossy(&e.0)))?;
     let frame = png.frames.first().ok_or_else(|| format!("{}: no frame", path.display()))?;
@@ -356,7 +356,7 @@ fn load_lobby_jpg(rel: &str) -> Result<Rgba, String> {
     decode_jpg(&path, &bytes)
 }
 
-pub(super) fn decode_jpg(path: &Path, bytes: &[u8]) -> Result<Rgba, String> {
+fn decode_jpg(path: &Path, bytes: &[u8]) -> Result<Rgba, String> {
     let mut input = ee_base::jpeg::SliceInput { data: bytes, pos: 0 };
     let (w, h, px) = ee_base::jpeg::decode_argb(&mut input)
         .map_err(|e| format!("{}: jpeg decode failed ({e:?})", path.display()))?;
@@ -2233,7 +2233,7 @@ fn lobby_root_chrome_tabs_slice<'a, M: Clone + 'a, R: UiRenderer + 'a>(
     stack = stack.push(place_native(banner_frame_rect, SunkenFrame3D { thickness: 1.0, fill: Some(Color::BLACK) }));
     stack = stack.push(place_native(
         banner_rect,
-        iced_widget::image(super::banner::image(&skin.default_banner))
+        iced_widget::image(skin.default_banner.clone())
             .width(Length::Fill)
             .height(Length::Fill)
             .filter_method(image::FilterMethod::Nearest)

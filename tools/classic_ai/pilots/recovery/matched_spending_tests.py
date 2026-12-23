@@ -34,6 +34,33 @@ class Spending(unittest.TestCase):
             with self.assertRaises(ValueError):
                 ms.spending([*self.plans, *events], 1, 60000)
 
+    def test_legacy_workforce_requires_targets_and_rejects_job_records(self):
+        old = [self.plans[1], payment(56), payment(30836)]
+        with self.assertRaisesRegex(ValueError, "worker target"):
+            ms.spending(old, 1, 60000)
+        with self.assertRaisesRegex(ValueError, "job reports"):
+            ms.spending([self.plans[0], *old], 1, 60000, pre_jobs=True)
+        with self.assertRaisesRegex(ValueError, "workforce trace"):
+            ms.spending(old[1:], 1, 60000, pre_jobs=True)
+        with self.assertRaisesRegex(ValueError, "spending trace"):
+            ms.spending(old[:-1], 1, 60000, pre_jobs=True)
+        other = self.plans[0].replace("p1 ", "p2 ")
+        t, r = ms.spending([other, *old], 1, 60000, pre_jobs=True)
+        self.assertEqual((t, r["total"]), ([56, 30836], 200))
+
+    def test_legacy_status_applies_only_to_the_selected_side(self):
+        pair = [(dict(seed=5, seat=1, policy=p, last_sample_ms=60000), []) for p in ("control", "other")]
+        old = [self.plans[1], payment(56), payment(30836)]
+        new = [self.plans[0], *old]
+        for side, logs in (("control", [old, new]), ("trial", [new, old])):
+            with patch.object(ms.granary_pairs, "compare", return_value=pair), \
+                    patch.object(ms.game_log, "path_lines", side_effect=logs):
+                rows = list(ms.compare(Path("a"), Path("b"), {}, "other", ["econ.lua"], pre_jobs=side))
+                self.assertEqual([r["total"] for r in rows], [200, 200])
+            with patch.object(ms.granary_pairs, "compare", return_value=pair), \
+                    patch.object(ms.game_log, "path_lines", side_effect=logs[::-1]), self.assertRaises(ValueError):
+                list(ms.compare(Path("a"), Path("b"), {}, "other", ["econ.lua"], pre_jobs=side))
+
     def test_same_number_of_reports_on_different_clocks(self):
         pair = [(dict(seed=5, seat=1, policy=p, last_sample_ms=60000), []) for p in ("control", "other")]
         logs = [[*self.plans, payment(56), payment(t)] for t in (30736, 30836)]

@@ -74,7 +74,7 @@ pub(crate) fn unit_frame(owner: &dyn crate::world::game_hooks::GameWorld, unit: 
 }
 /// The model and its current animation are consumed together by sound and tag queries.
 pub(crate) struct UnitModel {
-    pub graphics: std::sync::Arc<crate::geom::graphic_store::GraphicLibrary>,
+    pub graphics: std::sync::Arc<crate::geom::graphic_store::GraphicTable>,
     pub handle: u64,
     pub animation: usize,
     pub weapon_tag: usize,
@@ -96,7 +96,7 @@ impl UnitModel {
 
     pub(super) fn from_record(world: &crate::World, record: Option<&crate::world::Unit>, handle: u64) -> Self {
         Self {
-            graphics: world.shared.graphics.clone(),
+            graphics: world.graphics().clone(),
             handle,
             animation: record.map_or(0, |u| u.complex.mAnimation as usize),
             weapon_tag: record.map_or(0, |u| u.complex.mWeaponTagPoint as usize),
@@ -232,10 +232,8 @@ enum ModelAsset {
 pub(super) struct ModelTarget {
     id: crate::ids::UnitId,
     handle: u64,
-    current: Option<crate::geom::model_handle::ModelHandle>,
     asset: ModelAsset,
-    graphics: std::sync::Arc<crate::geom::graphic_store::GraphicLibrary>,
-    models: crate::geom::model_library::ModelReader,
+    graphics: std::sync::Arc<crate::geom::graphic_store::GraphicTable>,
 }
 
 impl super::cu_records::RecordQuery for ModelSource {
@@ -261,14 +259,7 @@ impl super::cu_records::RecordQuery for ModelSource {
                 ModelAsset::Main(super::uu_body::foundation_graphic(world, u.rts.mPlayer, class()).raw() as u64)
             }
         };
-        Some(ModelTarget {
-            id,
-            handle,
-            current: u.physical_model.model,
-            asset,
-            graphics: world.shared.graphics.clone(),
-            models: world.shared.models.clone(),
-        })
+        Some(ModelTarget { id, handle, asset, graphics: world.graphics().clone() })
     }
 }
 impl ModelSource {
@@ -295,8 +286,7 @@ impl ModelSource {
         }
     }
 }
-/// The graphics catalog and collision model are resolved before publication.
-/// Recheck the handle after those operations release the previous model.
+/// The model is resolved before the unit is edited.
 struct ModelInstall {
     id: crate::ids::UnitId,
     placement: super::cu_small::ModelPlacement,
@@ -327,7 +317,6 @@ impl ModelTarget {
     ) {
         let handle = self.handle;
         // A full animated model load also initializes the moving parts.
-        // Resolve those after collision cleanup, outside the unit arena.
         let animated = match (&self.asset, &change) {
             (ModelAsset::Part(graphic, _), ModelChange::Placement) => Some((self.graphics.clone(), *graphic)),
             _ => None,
@@ -337,20 +326,18 @@ impl ModelTarget {
         ModelInstall { id, placement, change, parts }.commit_in(owner, handle, sim_world);
     }
 
-    /// Resolve graphics and release the previous model outside the arena.
     /// The next edit rechecks the generation before publishing placement.
     pub(super) fn replace(self) -> (crate::ids::UnitId, super::cu_small::ModelPlacement) {
-        let Self { id, current, asset, graphics, models, .. } = self;
+        let Self { id, asset, graphics, .. } = self;
         let model = match asset {
             ModelAsset::Main(graphic) => graphics.main(graphic),
             ModelAsset::Part(graphic, part) => graphics.model(graphic, part),
-            ModelAsset::Direct(raw) => crate::geom::model_handle::ModelHandle::from_raw(raw),
+            ModelAsset::Direct(raw) => crate::geom::catalog::ModelId::from_raw(raw),
         };
-        (id, super::cu_small::ModelPlacement::replace(&models, current, model))
+        (id, super::cu_small::ModelPlacement { model })
     }
 }
-/// Read the complex owner and its old model together. Releasing that model
-/// can reenter gameplay, so publish scale and geometry only to the original generation.
+/// Read the complex owner and publish scale and geometry only to that generation.
 pub fn place_farm(
     owner: &dyn crate::world::game_hooks::GameWorld,
     unit: u64,

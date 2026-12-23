@@ -97,8 +97,8 @@ impl Default for SavedWorld {
 impl SavedWorld {
     pub(super) fn capture(zoom: f32, sim_world: &ee_sim::World) -> Self {
         let snapshot = ee_sim::app::teams_ffi::snapshot_with_wonders(sim_world, 0);
-        let world = crate::gamecpp::records::world_fields(&sim_world.shared);
-        let rts = crate::gamecpp::records::world_rts(&sim_world.shared);
+        let world = sim_world.world_record;
+        let rts = sim_world.rts_record;
         Self {
             teams: snapshot.teams,
             pending_replants: Vec::new(),
@@ -302,6 +302,7 @@ fn predicate(feature: SaveFeature) -> fn(u32, u32) -> bool {
         SaveFeature::PlayerRules => EESaveHasPlayerRules,
         SaveFeature::SharedFormations => EESaveHasSharedFormations,
         SaveFeature::ImprovedStats => EESaveHasImprovedStats,
+        SaveFeature::Mods => EESaveHasModState,
     }
 }
 
@@ -520,7 +521,12 @@ impl WorldHost for PwCtx<'_> {
         part(self, false, section, false, sim_world);
     }
     fn after_load(&mut self, pending: Pending, sim_world: &mut ee_sim::World) {
-        if matches!(pending, Pending::PlayerRules(_)) && !self.saved_game {
+        if matches!(pending, Pending::PlayerRules(_) | Pending::Mods(_)) && !self.saved_game {
+            return;
+        }
+        // The game that goes on from the save takes it as it begins, before its first tick.
+        if let Pending::Mods(saved) = pending {
+            sim_world.mods.stage(saved);
             return;
         }
         ({
@@ -922,6 +928,7 @@ mod tests {
             (PlayerRules, 298),
             (SharedFormations, 299),
             (ImprovedStats, 300),
+            (Mods, 301),
         ] {
             let mut ctx = PwCtx::new(FileHandle::NULL, 0, minor - 1, crate::sim_world::cell());
             assert!(!ctx.has(feature), "{feature:?}");

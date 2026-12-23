@@ -1,7 +1,7 @@
 {
  "comment": [
   "The rules documents (docs/DATA_FORMATS.md 8.8) as data: the machine-readable schema both languages generate from.",
-  "Hand-edited; tools/eedata/rulesgen.py writes the Rust (ee_data rules_gen.rs), whose #[repr(C)] records and enums cbindgen emits as the C++ ones (include/rust/data/generated.h; EECombatRules' Is* members: rust/cbindgen.toml [export.body]); eedata.py check verifies it is current."
+  "Hand-edited; tools/eedata/rulesgen.py writes the Rust (ee_data rules_gen.rs); eedata.py check verifies it is current."
  ],
  "enums": {
   "unit_category": {
@@ -46,7 +46,6 @@
    "doc": "unit category names (the data's category ids): kUnitCategory* by value"
   },
   "stat": {
-   "cpp_enum": "EECivStat",
    "cpp_prefix": "kCivStat",
    "cpp_count": "kCivStatCount",
    "names": [
@@ -92,7 +91,6 @@
    "doc": "What a civilization builder attribute raises (EECivilizationManager::ApplyUpgradeLevel). The stat and the mode are\nC++ primitives; the data picks and combines them."
   },
   "mode": {
-   "cpp_enum": "EECivMode",
    "cpp_prefix": "kCivMode",
    "cpp_count": "kCivModeCount",
    "names": [
@@ -112,7 +110,6 @@
    ]
   },
   "action": {
-   "cpp_enum": "EECivPowerAction",
    "cpp_prefix": "kPower",
    "cpp_count": "kPowerActionCount",
    "names": [
@@ -148,10 +145,8 @@
    "doc": "What granting a civ power does after researching its technology (EECivPowersManager::ApplyPower). C++ primitives."
   },
   "ai_cheat": {
-   "cpp_enum": "EEAICheat",
    "cpp_prefix": "kAICheat",
    "bits": true,
-   "cpp_all": "kAICheatAll",
    "cpp_count": "kEEAICheatCount",
    "names": [
     "cost",
@@ -1192,36 +1187,6 @@
      "doc": "positions in mPersonalities; computer player n takes mAssign[(n - 1) % size]"
     }
    ]
-  }
- ],
- "top": [
-  {
-   "cpp": "mCombat",
-   "type": "struct:EECombatRules"
-  },
-  {
-   "cpp": "mGameOptions",
-   "type": "struct:EEGameOptionRules"
-  },
-  {
-   "cpp": "mCivBuilder",
-   "type": "struct:EECivBuilderRules"
-  },
-  {
-   "cpp": "mCivPowers",
-   "type": "struct:EECivPowerRules"
-  },
-  {
-   "cpp": "mAIPersonalities",
-   "type": "struct:EEAIPersonalityRules"
-  },
-  {
-   "cpp": "mEpochs",
-   "type": "list:EEEpochMedia"
-  },
-  {
-   "cpp": "mEpochMusicFromText",
-   "type": "bool"
   }
  ],
  "list_defaults": {

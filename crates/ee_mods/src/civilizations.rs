@@ -335,6 +335,16 @@ impl Things {
         Ok(())
     }
 
+    /// A declared trait's name among all mods': the mod's own of that name, or `other mod's id/name`.
+    pub fn trait_key(&self, mod_id: &str, name: &str) -> Option<String> {
+        let key = |t: &Declared| format!("{}/{}", t.owner, tag_key(&t.name));
+        let of = |owner: &str, name: &str| {
+            let named = |t: &&Declared| !t.of_tag && t.owner.eq_ignore_ascii_case(owner);
+            self.declared.traits.iter().filter(named).find(|t| tag_key(&t.name) == tag_key(name)).map(key)
+        };
+        of(mod_id, name).or_else(|| name.split_once('/').and_then(|(owner, name)| of(owner, name)))
+    }
+
     fn named_row(&mut self, kind: KindId, value: &Arg, what: &str) -> Done<RowRef> {
         let place = self.named(kind, value, what)?;
         self.row_ref(kind, place)
@@ -640,8 +650,8 @@ fn read_file(m: &Mod, value: &Arg) -> Done<Upgrades> {
     let found = find_file(&m.directory, &format!("Data/Civilizations/{name}"));
     let bytes = found.and_then(|p| fs::read(p).ok()).ok_or_else(|| format!("{wrong}: there is no \"{name}\""))?;
     if bytes.starts_with(b"eedata") || bytes.first() == Some(&b'#') {
-        let (_, keys) =
-            ee_data::ffi::civ_read(&bytes, name.as_bytes()).map_err(|e| String::from_utf8_lossy(&e).into_owned())?;
+        let (_, keys) = ee_data::civ_text::civ_read(&bytes, name.as_bytes())
+            .map_err(|e| String::from_utf8_lossy(&e).into_owned())?;
         return Ok(Upgrades::Keyed(keys.iter().map(|(key, _)| String::from_utf8_lossy(key).into_owned()).collect()));
     }
     let word = |at: usize| bytes.get(at..at + 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]));

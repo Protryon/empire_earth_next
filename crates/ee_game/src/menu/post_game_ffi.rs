@@ -54,7 +54,7 @@ impl PostGameHost for GameHost {
     }
 
     fn clear_scenario(&mut self) {
-        game_calls::pgs_sci_delete(&mut Ffi);
+        Ffi.intro_delete_files();
     }
     fn campaign_name(&mut self) -> Vec<u8> {
         sgvw::text("summary_campaign", 0, || post_game_calls::name(&self.archive.campaign_name))

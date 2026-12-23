@@ -1,46 +1,17 @@
-//! Sim-owned collision geometry store (`CollisionStore` / `CollisionModel`) implementing [`Models`].
+//! The triangles the simulation hits: plain data decoded with each model ([`crate::geom::catalog::ModelCatalog`] holds
+//! them), so hit tests (`line_walk`, `scaled_walk`, `model_walk`) and the UI's picking read no model of the renderer.
 //!
-//! Plain, safe simulation data owned by [`crate::World`] and populated once at model load from the
-//! decoded glTF/`CemModel` hierarchy so `ee_sim` hit-tests (`line_walk`, `scaled_walk`, `model_walk`)
-//! and UI picking never read `ee_render`'s live `GEModel` objects at runtime.
-//!
-//! # Coverage & Mutation Invariants
-//!
-//! - **Decoded models only:** `CollisionStore` is populated exclusively from decoded `.cem`/glTF
-//!   models in the model cache's store (ee_render `model_cache.rs`) and freed individually when its node goes. Persistent
-//!   models outlive a single game, so `World::clear` does not clear `CollisionStore`.
-//! - **Procedural models:** A farm's ground and crops are not in the store: its unit holds them until the farm ends
+//! - A farm's ground and crops are not in the catalog: its unit holds them until the farm ends
 //!   ([`crate::geom::farm::FieldMesh`]). Other generated meshes are visual only.
-//! - **No runtime mutation propagation:** Runtime mutations to a renderer `GEModel` (such as
-//!   `set_transform(Internal)` or direct vertex writes) do **not** propagate to `CollisionStore`.
+//! - What the renderer changes on a model it draws does not reach these triangles.
 
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeBoundingBox, GeTransformation, GeVector};
 
+use crate::geom::catalog::{ModelCatalog, ModelId};
 use crate::geom::farm::FieldMesh;
 use crate::geom::physical_walk::{line_walk, scaled_walk, GePhysicalMaterial, Models, Placed, TriangleKey};
 use crate::world::unit::Unit;
 use std::sync::Arc;
-
-/// Typed generational handle identifying a [`CollisionModel`] inside [`CollisionStore`].
-///
-/// Generation `0` is reserved for [`CollisionModelId::NULL`] and is never allocated by
-/// [`CollisionStore::insert`].
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-pub struct CollisionModelId {
-    pub index: u32,
-    pub generation: u32,
-}
-
-impl CollisionModelId {
-    /// Sentinel null handle (no collision model).
-    pub const NULL: Self = Self { index: 0, generation: 0 };
-
-    /// Returns `true` when this handle is [`Self::NULL`].
-    #[inline]
-    pub const fn is_null(self) -> bool {
-        self.generation == 0
-    }
-}
 
 /// One material's collision ranges: vertex offset and per-LOD `(polygon_start, polygon_length)`.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -59,8 +30,6 @@ pub struct CollisionFrame {
     pub vertex_slot: Option<usize>,
 }
 
-/// Geometry arrays can be shared across standalone sessions. Only the
-/// child IDs belong to a particular registry.
 #[derive(Clone, Debug, PartialEq)]
 pub struct CollisionModel {
     pub has_parent: bool,
@@ -72,181 +41,6 @@ pub struct CollisionModel {
     /// Unique vertex-position arrays (one per non-shared frame).
     pub vertex_arrays: Arc<[Vec<Ge3DPoint>]>,
     pub frames: Arc<[CollisionFrame]>,
-    pub sub_models: Vec<CollisionModelId>,
-}
-
-#[derive(Clone, Debug)]
-struct Slot {
-    generation: u32,
-    model: Option<CollisionModel>,
-}
-
-#[derive(Clone, Debug, Default)]
-struct CollisionInner {
-    slots: Vec<Slot>,
-    free: Vec<u32>,
-    len: usize,
-}
-
-/// Sim-owned generational registry of loaded [`CollisionModel`]s indexed by [`CollisionModelId`].
-///
-/// Entries live for the lifetime of their owning model cache node (`insert_or_replace` at its store, `remove` when
-/// it goes) and are retained across `World::clear`
-/// because persistent unit/building models outlive a single game. Stale handles from removed models
-/// fail generation checks and behave as null. [`Self::clear`] is reserved for explicit test resets.
-///
-/// Synchronized internally so on-demand model loads during Graphics Pass 0 (under a shared `&World`
-/// read guard) can register decoded glTF collision geometry without racing concurrent UI picking reads.
-#[derive(Debug, Default)]
-pub struct CollisionStore {
-    inner: std::sync::Arc<std::sync::RwLock<CollisionInner>>,
-}
-
-/// A frame can refer to the registry that issued its model IDs without keeping
-/// the geometry alive after the world and model cache have released it.
-#[derive(Default)]
-pub struct WeakCollisionStore {
-    inner: std::sync::Weak<std::sync::RwLock<CollisionInner>>,
-}
-
-impl WeakCollisionStore {
-    pub fn upgrade(&self) -> Option<CollisionStore> {
-        self.inner.upgrade().map(|inner| CollisionStore { inner })
-    }
-}
-
-impl Clone for CollisionStore {
-    fn clone(&self) -> Self {
-        let g = self.inner.read().unwrap_or_else(|e| e.into_inner());
-        Self { inner: std::sync::Arc::new(std::sync::RwLock::new(g.clone())) }
-    }
-}
-
-impl CollisionStore {
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    pub fn downgrade(&self) -> WeakCollisionStore {
-        WeakCollisionStore { inner: std::sync::Arc::downgrade(&self.inner) }
-    }
-
-    /// Collision IDs are local to a registry, even when their index and generation match.
-    pub fn shares_storage(&self, other: &Self) -> bool {
-        std::sync::Arc::ptr_eq(&self.inner, &other.inner)
-    }
-
-    /// Returns an `O(1)` shared handle to this store so callers (such as unit picking) can release
-    /// their `&World` borrow before invoking host callbacks while still observing live model loads.
-    pub fn shared(&self) -> Self {
-        Self { inner: std::sync::Arc::clone(&self.inner) }
-    }
-
-    /// Inserts `model` and returns its newly allocated generational [`CollisionModelId`].
-    pub fn insert(&self, model: CollisionModel) -> CollisionModelId {
-        let mut inner = self.inner.write().unwrap_or_else(|e| e.into_inner());
-        Self::insert_inner(&mut inner, model)
-    }
-
-    fn insert_inner(inner: &mut CollisionInner, model: CollisionModel) -> CollisionModelId {
-        if let Some(index) = inner.free.pop() {
-            let slot = &mut inner.slots[index as usize];
-            debug_assert!(slot.model.is_none(), "free CollisionStore slot {index} still occupied");
-            slot.model = Some(model);
-            inner.len += 1;
-            CollisionModelId { index, generation: slot.generation }
-        } else {
-            let index = u32::try_from(inner.slots.len()).expect("CollisionStore slot count exceeds u32::MAX");
-            inner.slots.push(Slot { generation: 1, model: Some(model) });
-            inner.len += 1;
-            CollisionModelId { index, generation: 1 }
-        }
-    }
-
-    /// Updates `existing` in place if it is still live and its generation matches (keeping the same
-    /// [`CollisionModelId`] so existing unit references never go stale); otherwise inserts `model` as
-    /// a new entry.
-    pub fn insert_or_replace(&self, existing: CollisionModelId, model: CollisionModel) -> CollisionModelId {
-        let mut inner = self.inner.write().unwrap_or_else(|e| e.into_inner());
-        if !existing.is_null() {
-            if let Some(slot) = inner.slots.get_mut(existing.index as usize) {
-                if slot.generation == existing.generation && slot.model.is_some() {
-                    slot.model = Some(model);
-                    return existing;
-                }
-            }
-        }
-        Self::insert_inner(&mut inner, model)
-    }
-
-    /// Removes `id` if it is live and its generation matches, invalidating `id` for all future lookups.
-    pub fn remove(&self, id: CollisionModelId) -> Option<CollisionModel> {
-        if id.is_null() {
-            return None;
-        }
-        let mut inner = self.inner.write().unwrap_or_else(|e| e.into_inner());
-        let slot = inner.slots.get_mut(id.index as usize)?;
-        if slot.generation != id.generation || slot.model.is_none() {
-            return None;
-        }
-        let removed = slot.model.take();
-        slot.generation = next_generation(slot.generation);
-        inner.free.push(id.index);
-        inner.len -= 1;
-        removed
-    }
-
-    /// Runs `f` with shared access to `id`'s model if it is live and its generation matches.
-    pub fn with_model<R>(&self, id: CollisionModelId, f: impl FnOnce(&CollisionModel) -> R) -> Option<R> {
-        if id.is_null() {
-            return None;
-        }
-        let inner = self.inner.read().unwrap_or_else(|e| e.into_inner());
-        let slot = inner.slots.get(id.index as usize)?;
-        if slot.generation == id.generation {
-            slot.model.as_ref().map(f)
-        } else {
-            None
-        }
-    }
-
-    /// Returns whether `id` currently refers to a live model in this store.
-    pub fn contains(&self, id: CollisionModelId) -> bool {
-        self.with_model(id, |_| ()).is_some()
-    }
-
-    /// Removes every live model and bumps every slot's generation so all previously issued
-    /// [`CollisionModelId`]s become stale.
-    pub fn clear(&self) {
-        let mut inner = self.inner.write().unwrap_or_else(|e| e.into_inner());
-        inner.free.clear();
-        let n = inner.slots.len();
-        for i in 0..n {
-            if inner.slots[i].model.take().is_some() {
-                inner.slots[i].generation = next_generation(inner.slots[i].generation);
-            }
-        }
-        inner.free.extend(0..n as u32);
-        inner.len = 0;
-    }
-
-    pub fn len(&self) -> usize {
-        self.inner.read().unwrap_or_else(|e| e.into_inner()).len
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.len() == 0
-    }
-}
-
-#[inline]
-fn next_generation(gen: u32) -> u32 {
-    let next = gen.wrapping_add(1);
-    if next == 0 {
-        1
-    } else {
-        next
-    }
 }
 
 /// Where a walk finds its collision models. Every fact of a model that is gone is empty.
@@ -257,35 +51,17 @@ pub trait ModelSource {
     fn child(&self, id: Self::Id, index: u32) -> Self::Id;
 }
 
-impl ModelSource for CollisionStore {
-    type Id = CollisionModelId;
-
-    fn with_model<R>(&self, id: CollisionModelId, f: impl FnOnce(&CollisionModel) -> R) -> Option<R> {
-        CollisionStore::with_model(self, id, f)
-    }
-
-    fn child_count(&self, id: CollisionModelId) -> u32 {
-        CollisionStore::with_model(self, id, |cm| cm.sub_models.len() as u32).unwrap_or(0)
-    }
-
-    fn child(&self, id: CollisionModelId, index: u32) -> CollisionModelId {
-        CollisionStore::with_model(self, id, |cm| cm.sub_models.get(index as usize).copied())
-            .flatten()
-            .unwrap_or(CollisionModelId::NULL)
-    }
-}
-
 /// A model of a walk that can meet a farm.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WalkModel {
-    Loaded(CollisionModelId),
+    Loaded(Option<ModelId>),
     Ground,
     Crops,
 }
 
 /// The loaded models and the one farm field a walk meets (none once its farm ended).
 pub struct WalkModels<'a> {
-    pub loaded: &'a CollisionStore,
+    pub loaded: &'a ModelCatalog,
     pub field: Option<&'a FieldMesh>,
 }
 
@@ -312,7 +88,7 @@ impl ModelSource for WalkModels<'_> {
         match id {
             WalkModel::Loaded(id) => WalkModel::Loaded(self.loaded.child(id, index)),
             WalkModel::Ground if index == 0 && self.field.is_some() => WalkModel::Crops,
-            _ => WalkModel::Loaded(CollisionModelId::NULL),
+            _ => WalkModel::Loaded(None),
         }
     }
 }
@@ -412,9 +188,9 @@ impl<S: ModelSource> Models for S {
 }
 
 /// Combat unit-vs-unit physical intersection test (`EEComplexUnit::mPhysicalModel.Intersects(...)`)
-/// backed directly by the [`crate::World`]-owned [`CollisionStore`].
+/// over the models of the graphic table.
 pub fn units_scaled_walk(
-    store: &CollisionStore,
+    models: &ModelCatalog,
     a_unit: &Unit,
     b_unit: &Unit,
     line: Option<&[f32; 6]>,
@@ -423,16 +199,6 @@ pub fn units_scaled_walk(
 ) -> bool {
     let a = &a_unit.physical_model;
     let b = &b_unit.physical_model;
-    debug_assert!(
-        a.model.is_none() || !a.collision_model.is_null(),
-        "unit A has a loaded model ({:?}) without a registered CollisionModelId",
-        a.model
-    );
-    debug_assert!(
-        b.model.is_none() || !b.collision_model.is_null(),
-        "unit B has a loaded model ({:?}) without a registered CollisionModelId",
-        b.model
-    );
     let l = line.map_or(
         Ge3DLine { start: Ge3DPoint { x: 0.0, y: 0.0, z: 0.0 }, direction: GeVector { x: 0.0, y: 0.0, z: 0.0 } },
         |f| Ge3DLine {
@@ -440,13 +206,11 @@ pub fn units_scaled_walk(
             direction: GeVector { x: f[3], y: f[4], z: f[5] },
         },
     );
-    let this =
-        Placed { location: a.location, model: WalkModel::Loaded(a.collision_model), scale: a.scale, frame: a.frame };
+    let this = Placed { location: a.location, model: WalkModel::Loaded(a.model), scale: a.scale, frame: a.frame };
     let field = b.built.as_ref().and_then(|built| built.mesh.as_deref());
-    let (model, frame) =
-        if b.built.is_some() { (WalkModel::Ground, 0) } else { (WalkModel::Loaded(b.collision_model), b.frame) };
+    let (model, frame) = if b.built.is_some() { (WalkModel::Ground, 0) } else { (WalkModel::Loaded(b.model), b.frame) };
     scaled_walk(
-        &WalkModels { loaded: store, field },
+        &WalkModels { loaded: models, field },
         &this,
         &b.location,
         model,
@@ -465,7 +229,7 @@ mod tests {
     use super::*;
     use crate::geom::physical_walk::model_walk;
 
-    fn unit_cube_model(has_parent: bool, sub_models: Vec<CollisionModelId>) -> CollisionModel {
+    fn unit_cube_model(has_parent: bool) -> CollisionModel {
         // Two triangles forming the z = 0 face of a [-1, 1] x [-1, 1] x [-1, 1] box.
         let verts = vec![
             Ge3DPoint::new(-1.0, -1.0, 0.0),
@@ -501,28 +265,27 @@ mod tests {
                 },
             ]
             .into(),
-            sub_models,
         }
     }
 
     #[test]
     fn projectile_tests_the_generated_farm_mesh_at_its_tile_scale() {
-        let store = CollisionStore::new();
+        let store = ModelCatalog::of_nodes(vec![(None, unit_cube_model(false))]);
         let mut projectile = Unit::new(true);
-        projectile.physical_model.collision_model = store.insert(unit_cube_model(false, vec![]));
+        projectile.physical_model.model = ModelId::from_raw(1);
         projectile.physical_model.location.m[2][3] = 4.0;
         let mut farm = Unit::new(true);
         farm.physical_model.scale = 2.0;
         // Start outside the scaled sphere and cross the triangle plane.
         let shot = [0.0, 0.0, 4.0, 0.0, 0.0, -8.0];
         assert!(!units_scaled_walk(&store, &projectile, &farm, Some(&shot), 2, 1.0));
-        let mesh = unit_cube_model(false, vec![]);
+        let mesh = unit_cube_model(false);
         let volumes = crate::world::unit::ModelVolumes {
             center: mesh.center,
             radius: mesh.frames[0].radius,
             bbox: mesh.frames[0].bbox,
         };
-        let mut crops = unit_cube_model(true, vec![]);
+        let mut crops = unit_cube_model(true);
         Arc::make_mut(&mut crops.frames)[0].internal_transform.m[1][3] = 3.0;
         let field = Arc::new(FieldMesh { ground: mesh, crops });
         farm.physical_model.built = Some(crate::world::unit::BuiltModel { volumes, mesh: Some(field) });
@@ -542,8 +305,8 @@ mod tests {
 
     #[test]
     fn line_walk_hits_and_misses_triangles_and_shared_frames() {
-        let store = CollisionStore::new();
-        let id = store.insert(unit_cube_model(false, vec![]));
+        let store = ModelCatalog::of_nodes(vec![(None, unit_cube_model(false))]);
+        let id = ModelId::from_raw(1);
 
         // Ray straight through origin from z = 2 to z = -2 (length 4 -> hit at t = 0.5).
         let ray = Ge3DLine { start: Ge3DPoint::new(0.0, 0.0, 2.0), direction: GeVector::new(0.0, 0.0, -4.0) };
@@ -565,11 +328,10 @@ mod tests {
 
     #[test]
     fn line_walk_traverses_sub_models() {
-        let store = CollisionStore::new();
-        let mut child = unit_cube_model(true, vec![]);
+        let mut child = unit_cube_model(true);
         Arc::make_mut(&mut child.frames)[0].internal_transform.m[0][3] = 10.0;
-        let child_id = store.insert(child);
-        let parent_id = store.insert(unit_cube_model(false, vec![child_id]));
+        let parent_id = ModelId::from_raw(1);
+        let store = ModelCatalog::of_nodes(vec![(None, unit_cube_model(false)), (parent_id, child)]);
 
         // Ray misses parent at x=0, hits child at x=10.
         let ray = Ge3DLine { start: Ge3DPoint::new(10.0, 0.0, 2.0), direction: GeVector::new(0.0, 0.0, -4.0) };
@@ -580,9 +342,8 @@ mod tests {
 
     #[test]
     fn scaled_walk_and_model_walk_match_overlap_and_retry_line() {
-        let store = CollisionStore::new();
-        let a_id = store.insert(unit_cube_model(false, vec![]));
-        let b_id = store.insert(unit_cube_model(false, vec![]));
+        let store = ModelCatalog::of_nodes(vec![(None, unit_cube_model(false)), (None, unit_cube_model(false))]);
+        let (a_id, b_id) = (ModelId::from_raw(1), ModelId::from_raw(2));
 
         let this = Placed { location: GeTransformation::IDENTITY, model: a_id, scale: 1.0, frame: 0 };
         let zero_line = Ge3DLine::default();
@@ -610,96 +371,5 @@ mod tests {
         // Separated by x=20, but exact=true with a line passing through b at x=20 -> retry_line hits!
         let hit_b_line = Ge3DLine { start: Ge3DPoint::new(20.0, 0.0, 2.0), direction: GeVector::new(0.0, 0.0, -4.0) };
         assert!(scaled_walk(&store, &this, &far, b_id, 0, &hit_b_line, true, 2, 1.0, 1.0, 1.0));
-    }
-
-    #[test]
-    fn generational_ids_invalidate_on_remove_reuse_and_clear() {
-        let store = CollisionStore::new();
-        let id1 = store.insert(unit_cube_model(false, vec![]));
-        assert_eq!(id1, CollisionModelId { index: 0, generation: 1 });
-        assert!(store.contains(id1));
-        assert!(!store.is_null(id1));
-        assert_eq!(store.len(), 1);
-
-        assert!(store.remove(id1).is_some());
-        assert!(store.remove(id1).is_none());
-        assert!(!store.contains(id1));
-        assert!(store.is_null(id1));
-        assert!(store.is_empty());
-
-        // Reusing slot 0 allocates a bumped generation so stale id1 cannot alias or remove id2.
-        let id2 = store.insert(unit_cube_model(false, vec![]));
-        assert_eq!(id2, CollisionModelId { index: 0, generation: 2 });
-        assert!(!store.contains(id1));
-        assert!(store.contains(id2));
-        assert!(store.remove(id1).is_none());
-        assert!(store.contains(id2));
-
-        // clear() invalidates id2 and bumps generation again for subsequent inserts.
-        store.clear();
-        assert!(store.is_empty());
-        assert!(!store.contains(id2));
-        let id3 = store.insert(unit_cube_model(false, vec![]));
-        assert_eq!(id3, CollisionModelId { index: 0, generation: 3 });
-        assert!(!store.contains(id2));
-        assert!(store.contains(id3));
-
-        // Stale and NULL handles are safe in walks.
-        let ray = Ge3DLine { start: Ge3DPoint::new(0.0, 0.0, 2.0), direction: GeVector::new(0.0, 0.0, -4.0) };
-        let mut dist = 0.0f32;
-        assert!(!line_walk(&store, 1.0, &GeTransformation::IDENTITY, id1, 0, &ray, 2, &mut dist, true));
-        assert!(!line_walk(&store, 1.0, &GeTransformation::IDENTITY, id2, 0, &ray, 2, &mut dist, true));
-        assert!(!line_walk(
-            &store,
-            1.0,
-            &GeTransformation::IDENTITY,
-            CollisionModelId::NULL,
-            0,
-            &ray,
-            2,
-            &mut dist,
-            true,
-        ));
-    }
-
-    #[test]
-    fn frame_observes_live_collision_updates_without_retaining_the_registry() {
-        let store = CollisionStore::new();
-        let frame = store.downgrade();
-        let id = store.insert(unit_cube_model(false, vec![]));
-        assert!(frame.upgrade().unwrap().contains(id));
-        store.remove(id).unwrap();
-        assert!(!frame.upgrade().unwrap().contains(id));
-        let replacement = CollisionStore::new();
-        assert_eq!(replacement.insert(unit_cube_model(false, vec![])), id);
-        drop(store);
-        assert!(frame.upgrade().is_none());
-    }
-
-    #[test]
-    fn insert_or_replace_preserves_live_id_and_world_clear_retains_entries() {
-        let mut world = crate::World::new();
-        let m1 = unit_cube_model(false, vec![]);
-        let id = world.collision().insert_or_replace(CollisionModelId::NULL, m1);
-        assert!(world.collision().contains(id));
-
-        // Re-running store_loaded updates the live slot in place so existing unit handles stay valid.
-        let mut m2 = unit_cube_model(false, vec![]);
-        m2.center = Ge3DPoint::new(1.0, 2.0, 3.0);
-        let id_replaced = world.collision().insert_or_replace(id, m2);
-        assert_eq!(id_replaced, id);
-        assert_eq!(world.collision().with_model(id, |m| m.center), Some(Ge3DPoint::new(1.0, 2.0, 3.0)));
-        assert_eq!(world.collision().len(), 1);
-
-        // World::clear retains persistent CollisionStore entries (freed individually on EeGeModel::destroy).
-        world.clear();
-        assert!(world.collision().contains(id));
-        assert_eq!(world.collision().len(), 1);
-
-        // Removing frees the entry; a subsequent insert_or_replace with the stale id allocates a fresh generation.
-        assert!(world.collision().remove(id).is_some());
-        let id_fresh = world.collision().insert_or_replace(id, unit_cube_model(false, vec![]));
-        assert_ne!(id_fresh, id);
-        assert!(world.collision().contains(id_fresh));
     }
 }

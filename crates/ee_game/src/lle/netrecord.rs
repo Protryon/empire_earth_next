@@ -129,7 +129,7 @@ pub fn build(data: &[u8], recording: Option<&ee_sim::app::capture::Recording>) -
 
 /// Whether a message is a list of other messages: the communications tick and its response.
 fn carries_inputs(t: u8) -> bool {
-    matches!(t, 0x20..=0x3c)
+    matches!(t, 0x20..=0x3a)
         && (0..ee_netmsg_ne_type(t).wire_fields).any(|i| field(t, i).kind == EE_NETMSG_NE_FIELD_INPUTS)
 }
 
@@ -208,13 +208,12 @@ pub(crate) fn integer(record: usize, index: u32, size: usize) -> u64 {
     })
 }
 
-/// Scalar fields and input counts only. Transfer blocks are copied while the record is live.
+/// Scalar fields and input counts only.
 pub fn value(record: usize, index: u32) -> usize {
     let f = field(nemsg::message_type(record), index);
     if f.kind == EE_NETMSG_NE_FIELD_INPUTS {
         return input_count(record);
     }
-    assert!(f.size <= 8, "block requested as a scalar message field");
     integer(record, index, f.size as usize) as usize
 }
 
@@ -272,7 +271,7 @@ pub fn player_input(record: usize, index: u32) -> Option<usize> {
 /// Borrow the record and any nested exports only while the codec is running.
 pub(super) fn with_outgoing<R>(record: usize, encode: bool, run: impl FnOnce(u32, &Outgoing<'_>) -> R) -> R {
     // Never hold the registry lock while exporting nested inputs or running
-    // the codec. Transfer blocks are shared until a writer changes them.
+    // the codec. The fixed members are shared until a writer changes them.
     let (header, fields, strings, inputs) =
         RECORDS.with(record, |r| (r.header.clone(), r.record.clone(), r.strings.clone(), r.player_inputs.clone()));
     let buffers: Vec<_> = inputs
@@ -370,7 +369,7 @@ mod tests {
     #[test]
     fn every_engine_layout_round_trips_with_owned_fields() {
         let mut checked = 0;
-        for t in 0x20..=0x3c {
+        for t in 0x20..=0x3a {
             let ty = ee_netmsg_ne_type(t);
             if ty.class_id == u32::MAX {
                 continue;
@@ -398,7 +397,7 @@ mod tests {
             nemsg::release(copy);
             checked += 1;
         }
-        assert_eq!(checked, 28);
+        assert_eq!(checked, 26);
     }
 
     #[test]
@@ -453,25 +452,6 @@ mod tests {
         assert_eq!(input_count(rebuilt), 1);
         assert_eq!(nemsg::export_msg_bytes(input_at(rebuilt, 0)), known);
         nemsg::release(rebuilt);
-    }
-
-    #[test]
-    fn transfer_copy_preserves_the_tail_and_rejects_oversize_chunks() {
-        let t = ee_net::msgid::NEMessageID::kNetMessageXferMessage as u8;
-        let m = new_filled(t, &[], &[]);
-        let size = field(t, 2).size as usize;
-        nemsg::copy_xfer_block(m, &vec![0x55; size]);
-        nemsg::copy_xfer_block(m, &[1, 2, 3, 4]);
-        assert!(std::panic::catch_unwind(|| value(m, 2)).is_err());
-        let snapshot = nemsg::transfer_data(m);
-        assert_eq!(u32::from_le_bytes(snapshot[..4].try_into().unwrap()), 0x04030201);
-        assert_eq!(u32::from_le_bytes(snapshot[4..8].try_into().unwrap()), 0x55555555);
-        assert!(std::panic::catch_unwind(|| nemsg::copy_xfer_block(m, &vec![1; size + 1])).is_err());
-        assert_eq!(nemsg::transfer_data(m), snapshot);
-        nemsg::copy_xfer_block(m, &[9]);
-        nemsg::release(m);
-        assert_eq!(&snapshot[..4], &[1, 2, 3, 4]);
-        assert!(snapshot[4..].iter().all(|&b| b == 0x55));
     }
 
     #[test]

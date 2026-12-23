@@ -1,0 +1,8 @@
+--- a/classic_lua/spears.lua
++++ b/classic_lua/spears.lua
+@@ -75,4 +75,5 @@
+ -- end up cutting wood. Bank the food for Stone when wood is plentiful.
+ function M.free_workers(view, memory)
++    if #R.state(memory).lists.food <= 6 then return 18 end
+     if view.stock.wood >= 400 and #R.state(memory).lists.food <= 12 then return 20 end
+     return 30

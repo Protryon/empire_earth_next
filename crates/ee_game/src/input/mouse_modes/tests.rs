@@ -382,7 +382,7 @@ fn nested_placement_updates_release_the_lock_before_callbacks() {
         assert_eq!(before.state, 0);
     });
     assert_eq!(wall.snapshot().state, 1);
-    assert_eq!(wall.editor_tab(), None);
+    assert!(!wall.get(|w| w.editor));
 }
 
 #[test]

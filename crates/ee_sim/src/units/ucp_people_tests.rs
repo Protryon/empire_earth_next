@@ -203,7 +203,7 @@ fn work_callbacks_restart_the_timer_before_color_and_research() {
         world.install_legacy_physics(crate::units::physics_save::EeUnitsPhysicsSaved {
             mTickTimeMs: tick,
             mGameTime: 0,
-            ..world.shared.clock.saved()
+            ..world.saved_physics()
         });
         world.publish_clock();
         world.fanaticism_colors.time = u32::MAX;
@@ -372,7 +372,7 @@ impl ConversionHost for Priest {
                 },
                 trace: Default::default(),
             }
-            .resolve(|| panic!("conversion is not due"))
+            .resolve(|_| panic!("conversion is not due"))
             .unwrap(),
         )
     }
@@ -421,6 +421,7 @@ impl ConversionHost for Priest {
         };
         self.conversion_checks.push(target);
         ConversionProgress::Continue(ConversionCheck {
+            units: [ee_data::mod_events::ScriptValue::Nil; 2],
             other,
             input: EeCombatCanConvertIn { target_hit_points: target as i32, ..Default::default() },
             trace: Default::default(),
@@ -511,13 +512,13 @@ fn conversion_uses_the_dispatch_class_and_the_owning_world_clock_across_wrap() {
     world.install_legacy_physics(crate::units::physics_save::EeUnitsPhysicsSaved {
         mGameTime: 1,
         mTickSeconds: 0.25,
-        ..world.shared.clock.saved()
+        ..world.saved_physics()
     });
     world.publish_clock();
     assert!(ConversionStep::prepare(query.resolve(&world), 0).is_none());
     world.install_legacy_physics(crate::units::physics_save::EeUnitsPhysicsSaved {
         mGameTime: 2,
-        ..world.shared.clock.saved()
+        ..world.saved_physics()
     });
     let step = ConversionStep::prepare(query.resolve(&world), 0).unwrap();
     assert_eq!(step.input.work_timer, 731);
@@ -540,7 +541,7 @@ fn conversion_draws_once_when_due_and_accepts_the_exact_threshold() {
             },
             trace: Default::default(),
         }
-        .resolve(|| Some(sample))
+        .resolve(|chance| Some(sample <= chance))
         .unwrap()
     };
     let hit = attempt(0.5);

@@ -21,7 +21,7 @@ use ee_render::renderer::terrain_state::TerrainRender;
 use ee_sim::terrain::TerrainField;
 use ee_sim::world::map_fields::EeMapColoredRectangle;
 
-use super::rast::{frame_viewport, rast, scene_in};
+use super::rast::{frame_viewport, scene_in};
 use super::render_object::apply_lighting;
 use super::ro_lists::Layer;
 use super::ro_raster::raster_table as raster;
@@ -76,7 +76,7 @@ pub fn ui_scene_starting(g: &mut System, camera: &ee_render::camera::GameCamera)
         right: zero.right,
         bottom: zero.bottom,
     };
-    rast().clear_z_on(&mut g.gx(), 0.0, &rectangle);
+    g.clear_depth(&rectangle, 0.0);
     if !RU_UNIT_PANEL_ACTIVE.load(Ordering::Relaxed) {
         return;
     }
@@ -84,7 +84,7 @@ pub fn ui_scene_starting(g: &mut System, camera: &ee_render::camera::GameCamera)
     rectangle.top = height * GU_PANEL_TOP;
     rectangle.right = width * GU_UNIT_PANEL_RIGHT;
     rectangle.bottom = zero.bottom;
-    rast().clear_z_on(&mut g.gx(), 0.0, &rectangle);
+    g.clear_depth(&rectangle, 0.0);
 }
 
 // ---- EEROWater
@@ -213,7 +213,7 @@ fn gs_lists(frame: &rfil::EeGfxRfilFrame<'_>, shadows: &mut Vec<EeGfxShadow>, un
 /// `quad` is the shadows' model ([`ee_render::gfx::shadows::shadow_model`], read before the system is held).
 pub fn ground_shadows_render_scene(
     g: &mut System,
-    graphics: &ee_sim::geom::graphic_store::GraphicLibrary,
+    graphics: &ee_sim::geom::graphic_store::GraphicTable,
     quad: ee_render::gfx::raster::EeGfxModel,
 ) {
     let mut shadows = Vec::new();
@@ -661,12 +661,12 @@ fn orthographic() -> bool {
 
 /// EETakeRenderSnapshot: the camera, its yaw and pitch, the cinematic, the terrain mesh and the space map, as the
 /// render phase reads them after the world's lock is released.
-pub fn take_render_snapshot(view: ee_sim::world::WorldView<'_>, sim_world: &ee_sim::World) {
-    let rts = *view.rts().get();
+pub fn take_render_snapshot(sim_world: &ee_sim::World) {
+    let rts = &sim_world.rts_record;
     let camera = rts.mTransformation;
     let yaw = rts.mCameraYaw;
     let pitch = rts.mCameraPitch;
-    let fields = *view.fields().get();
+    let fields = &sim_world.world_record;
     let map = rts.mMap as usize;
     let mut s = snapshot();
     s.camera = camera;
@@ -735,7 +735,7 @@ pub(super) fn rc_fill(
         return;
     }
     let ticks = owner.try_physics().map_or(0, |physics| physics.worker().rts.mTicksRun.get());
-    let world_transformation = crate::gamecpp::records::world_rts(&sim_world.shared).mTransformation;
+    let world_transformation = sim_world.rts_record.mTransformation;
     let flags = (if camera.free() { 1 } else { 0 })
         | (if super::orthographic() { 2 } else { 0 })
         | (if info.ambient { 4 } else { 0 });
@@ -762,7 +762,7 @@ pub(super) fn rc_fill(
         (picked, world_key, rfil::ClassNames::capture(world, handles))
     };
     let session = owner.shared();
-    super::ro_lists::with_view(Some(&session.graphics), |lists| {
+    super::ro_lists::with_view(Some(session.graphics.active()), |lists| {
         let f = rfil::EeGfxRfilFrame {
             frame: info.frame,
             ticks,

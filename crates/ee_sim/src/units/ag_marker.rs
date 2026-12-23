@@ -7,6 +7,7 @@ use crate::units::{goal_calls::visual_location_in, goals::MarkerQueue, rec::MapS
 use crate::world::{GoalKind, Unit};
 use crate::World;
 use ee_base::math::types::Ge3DPoint;
+use ee_data::mod_events::{ScriptValue, SimEvent};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct GroupMarker {
@@ -76,12 +77,35 @@ pub(crate) struct MarkerOrder {
 
 impl MarkerOrder {
     pub(crate) fn publish(self, world: &mut World) {
-        for marker in self.collect(world) {
+        let asked = self.ask_mods(world);
+        for marker in self.collect(world, asked.as_deref()) {
             world.show_group_marker(marker);
         }
     }
 
-    fn collect(self, world: &World) -> Vec<GroupMarker> {
+    /// The mods' word on each unit of the group, when one has a say.
+    fn ask_mods(self, world: &mut World) -> Option<Vec<bool>> {
+        if !world.hears(SimEvent::CommandMarker) {
+            return None;
+        }
+        let members = world.groups().get(self.group).filter(|members| members.formation != 0)?;
+        let formation = crate::units::group_obj::marker_formation(world, self.group);
+        let has_marker = marker_rule(formation, members.units.len());
+        let units = members.units.iter().enumerate().map(|(i, &unit)| {
+            let slot = world.units().get_by_handle(unit).map_or(u32::MAX, |u| u.complex.mFormationSlot as u32);
+            (world.script_unit(unit), has_marker(slot, i))
+        });
+        let units: Vec<_> = units.collect();
+        // the kinds of commands: 0 a move, 1 an attack, 2 a target, 3 an unloading
+        let command = ScriptValue::Whole((self.command - crate::units::group::EE_GROUP_COMMAND_MOVE).into());
+        let mut ask = |unit, shown| {
+            let answer = ScriptValue::YesNo(shown);
+            world.ask_mods(SimEvent::CommandMarker, &[unit, command], answer) == ScriptValue::YesNo(true)
+        };
+        Some(units.into_iter().map(|(unit, shown)| ask(unit, shown)).collect())
+    }
+
+    fn collect(self, world: &World, asked: Option<&[bool]>) -> Vec<GroupMarker> {
         let Self { group, target, player_id, command, queue } = self;
         use MarkerPlacement::*;
         let mut out = Vec::new();
@@ -90,21 +114,14 @@ impl MarkerOrder {
             return out;
         }
         let formation = crate::units::group_obj::marker_formation(world, group);
-        // Dense formations show one marker for each five percent of the group.
-        let step = (members.units.len() as f32 * 0.05f32).ceil().max(1.) as usize;
         let mut selection = MarkerQueue { index: queue as u32, latest: 0 };
         let mut fallback = true;
+        let has_marker = marker_rule(formation, members.units.len());
         for (i, &handle) in members.units.iter().enumerate() {
             let Some(id) = world.units().id_of_handle(handle) else { continue };
             let Some(unit) = world.units().get(id) else { continue };
-            let slot = unit.complex.mFormationSlot;
-            let show = match formation {
-                0 => slot < 15,
-                1..=5 => slot < 20,
-                6 | 7 => i.is_multiple_of(step),
-                _ => false,
-            };
-            if !show {
+            let own = || has_marker(unit.complex.mFormationSlot as u32, i);
+            if !asked.map_or_else(own, |asked| asked.get(i).copied().unwrap_or(false)) {
                 continue;
             }
             // Aircraft and space carriers and airports choose the newest nonempty queue.
@@ -179,6 +196,17 @@ impl MarkerOrder {
     }
 }
 
+/// Which units of a group of `count` show a marker, by their formation slot and their place in the group. Dense
+/// formations show one for each five percent of the group.
+fn marker_rule(formation: i32, count: usize) -> impl Fn(u32, usize) -> bool {
+    move |slot, place| match formation {
+        0 => slot < 15,
+        1..=5 => slot < 20,
+        6 | 7 => place.is_multiple_of((count as f32 * 0.05f32).ceil().max(1.) as usize),
+        _ => false,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -210,7 +238,8 @@ mod tests {
         let current = world.groups_mut().alloc(group);
         assert_eq!(stale.index(), current.index());
         assert_ne!(stale.gen(), current.gen());
-        let markers = |group| MarkerOrder { group, target: 0, player_id: 4, command: 0xba, queue: 1 }.collect(&world);
+        let markers =
+            |group| MarkerOrder { group, target: 0, player_id: 4, command: 0xba, queue: 1 }.collect(&world, None);
         assert!(markers(stale).is_empty());
         assert_eq!(markers(current).len(), 1);
     }
@@ -244,7 +273,8 @@ mod tests {
     #[test]
     fn delayed_target_cannot_follow_a_reused_unit_slot() {
         let (mut world, group, id, handle, _) = fixture();
-        let markers = MarkerOrder { group, target: handle, player_id: 7, command: 0xba, queue: 1 }.collect(&world);
+        let markers =
+            MarkerOrder { group, target: handle, player_id: 7, command: 0xba, queue: 1 }.collect(&world, None);
         let MarkerPlacement::TargetUnit(target) = markers[0].placement else { panic!("target marker") };
         assert_eq!(world.units().handle_of(target), Some(handle));
         world.units_mut().remove(id);
@@ -257,7 +287,7 @@ mod tests {
         let (mut world, group, id, handle, _) = fixture();
         world.groups_mut().get_mut(group).unwrap().units = vec![handle; 12];
         assert_eq!(
-            MarkerOrder { group, target: 0, player_id: 3, command: 0xbb, queue: 1 }.collect(&world),
+            MarkerOrder { group, target: 0, player_id: 3, command: 0xbb, queue: 1 }.collect(&world, None),
             vec![
                 GroupMarker {
                     player_id: 3,
@@ -268,6 +298,8 @@ mod tests {
             ]
         );
         world.units_mut().get_mut(id).unwrap().complex.mFormationSlot = 15;
-        assert!(MarkerOrder { group, target: 0, player_id: 3, command: 0xbb, queue: 1 }.collect(&world).is_empty());
+        assert!(MarkerOrder { group, target: 0, player_id: 3, command: 0xbb, queue: 1 }
+            .collect(&world, None)
+            .is_empty());
     }
 }

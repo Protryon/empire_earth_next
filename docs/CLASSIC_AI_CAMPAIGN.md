@@ -1,5 +1,41 @@
 # Classic AI campaign
 
+## Two berry bushes at one drop site
+
+Classic [checks every bush in a resource group](CLASSIC_SHARED_FORAGE.md).
+Previously six workers at the first could hide 2,500 food at
+the second. On seven food-poor starts the new crews gathered
+34% more food by minute 20. On 16 fresh maps the change
+affected four games. The two wins came sooner, the one loss
+reached the time limit and deposits rose 3.1%. Land combat
+deaths fell by 88 while the military exchange worsened by
+6,570 resources. On 879 the surviving town had only two
+soldiers left against 93.
+
+## Repeated losses on the way to wood
+
+Classic now [tries a different stand](CLASSIC_CUTTER_LOSSES.md)
+after losing two recently assigned cutters at the same tree
+or on its approach. Of the same 70 workers in saved-game
+tests, 17 brought wood back before reassignment instead of
+six. Across 24 full Low starts the changed seats lost 193
+fewer citizens in land combat and deposited 28,369 more.
+The last eight starts were worse for both measures, including
+25 extra citizen deaths on 864. A safer route to the
+alternative remains an open question.
+
+## Replaying the third playtest matchup
+
+The [two-seat comparison](CLASSIC_PLAYTEST_RECHECK.md) puts the
+Game 3 opponent and `7abc1c2273` on the same simulator. The
+newer scripts finished three games ahead and one behind on
+16 Low maps played from both seats. The other 28 hit minute
+150. In the same seats against a fixed opponent they lost
+1,430 fewer citizens in land combat. Wood accounts for 96%
+of the fall in deposits. The original High setup also showed
+better recovery after minute 91, though Classic in the
+player's seat still banked over twice as much.
+
 ## A last visible target
 
 An intact party reaching an empty town can now attack the

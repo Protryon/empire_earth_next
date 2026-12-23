@@ -1,185 +1,20 @@
-//! The rasterizer's render states set by Rust directly (game core lane, round 13): the Graphics Thread's host
-//! cases that only called a `GERasterizer` member forwarding to the rasterizer's Rust objects (lle/GERasterizer.h:
-//! `SetFog`, `SetLighting`, `SetZBuffer`, ..., `ClearZBuffer`, `Clear`, `GetFog`) are calls of those objects'
-//! functions here. [`rast`] asks the host once for the current rasterizer's two objects and the screen
-//! (`gRasterizer`, `gScreenIndex`); each method is the member's one statement. Only a game with a window draws (the
-//! tour).
+//! The 3D scene's draw state, the game's viewport and the maps' drawing resources, as the render objects and the
+//! camera reach them.
 
-use ee_base::math::types::GeRectangle;
-use ee_render::dx7::rastobj::EeDx7Rasterizer;
-use ee_render::ge::cppobj;
-use ee_render::ge::rastobj::{EeGeRastScreen, EeGeRasterizer, RasterizerId, RasterizerRecord};
 use ee_render::geval::viewport::GeViewport;
 use ee_render::renderer::scene_state::SceneState;
 use ee_render::renderer::terrain_state::TerrainRender;
 use ee_render::renderer::Renderer;
-use std::sync::atomic::{AtomicUsize, Ordering};
-
-/// The current rasterizer's Rust objects (`mDX7`, `mRust`) and the current screen.
-#[derive(Clone, Copy)]
-pub(crate) struct Rast {
-    record: Option<&'static RasterizerRecord>,
-    screen: u32,
-}
-
-/// `gRasterizer`: the rasterizer the start-up or the settings selected (its record's address; 0 for none).
-static CURRENT: AtomicUsize = AtomicUsize::new(0);
-
-/// `gRasterizer` (None before the start-up selects one).
-pub(crate) fn current() -> Option<RasterizerId> {
-    RasterizerId::from_address(CURRENT.load(Ordering::Relaxed))
-}
-
-/// `gRasterizer = rasterizer`.
-pub(crate) fn select(rasterizer: Option<RasterizerId>) {
-    CURRENT.store(rasterizer.map_or(0, RasterizerId::address), Ordering::Relaxed);
-}
 
 /// `gScreenIndex` (a reference to the preferences' `mScreenID`: global_objects.rs).
 pub(crate) fn screen_index() -> u32 {
     super::records::with_settings(|s| s.mScreenID) as u32
 }
 
-/// `gRasterizer` on `gScreenIndex`.
-pub(crate) fn rast() -> Rast {
-    rast_on(screen_index())
-}
-
-/// A rasterizer (one of `GERasterizer::GetRasterizer`'s) on a screen.
-pub(crate) fn rast_of(rasterizer: Option<RasterizerId>, screen: u32) -> Rast {
-    Rast { record: rasterizer.map(|id| id.record().expect("a rasterizer of the start-up's")), screen }
-}
-
-/// `gRasterizer` on a screen.
-pub(crate) fn rast_on(screen: u32) -> Rast {
-    rast_of(current(), screen)
-}
-
-impl Rast {
-    fn with_dx7<R>(self, f: impl FnOnce(&mut EeDx7Rasterizer) -> R) -> R {
-        self.record.expect("rasterizer not initialized").with_dx7(f)
-    }
-
-    pub(crate) fn with_pair<R>(self, f: impl FnOnce(&mut EeGeRasterizer, &mut EeDx7Rasterizer) -> R) -> R {
-        self.record.expect("rasterizer not initialized").with_pair(f)
-    }
-
-    /// The GE rasterizer, borrowed for one call (a screen record borrowed from it cannot outlive the call nor be
-    /// kept across a deactivation).
-    fn with_base<R>(self, f: impl FnOnce(&mut EeGeRasterizer) -> R) -> R {
-        self.record.expect("rasterizer not initialized").with_base(f)
-    }
-
-    /// Copy just the requested field of the screen's record.
-    fn read_screen<T: Copy>(self, field: fn(&EeGeRastScreen) -> T) -> T {
-        self.with_base(|base| field(base.screen(self.screen)))
-    }
-    #[cfg(not(test))]
-    pub(crate) fn frames_per_second(self) -> f32 {
-        self.read_screen(|state| state.frames_per_second)
-    }
-    pub(crate) fn window_handle(self) -> usize {
-        self.read_screen(|state| state.window.map_or(0, cppobj::WindowShell::handle))
-    }
-    /// `GetPrimarySurface(screen)`: the screen's primary surface (none before its activation).
-    pub(crate) fn primary_surface(self) -> Option<cppobj::SurfaceShell> {
-        self.read_screen(|state| state.primary_surface)
-    }
-    /// `GetSecondarySurface(screen)`: the screen's secondary surface (none before its activation).
-    #[cfg_attr(test, allow(dead_code))] // (won_glue.rs's game host, not built for the tests)
-    pub(crate) fn secondary_surface(self) -> Option<cppobj::SurfaceShell> {
-        self.read_screen(|state| state.secondary_surface)
-    }
-    /// `SetWaitForVSync` (only recorded in the screen's state).
-    pub(crate) fn set_wait_for_vsync(self, state: bool) {
-        self.with_base(|base| base.screen_mut(self.screen).wait_for_vsync = state)
-    }
-    /// `ShowScene` on the GX of a caller that holds the graphics system.
-    pub(crate) fn show_scene_on(self, gx: &mut impl ee_render::dx7::api::Gx) -> i32 {
-        self.with_pair(|base, d| d.show_scene(gx, base, self.screen))
-    }
-    /// `BeginScene(secondary)`: the scene on the screen's secondary surface.
-    #[cfg(not(test))]
-    pub(crate) fn begin_scene(self, gx: &mut impl ee_render::dx7::api::Gx) -> i32 {
-        self.with_pair(|base, d| d.begin_scene(gx, base, self.screen))
-    }
-    /// `Activate`.
-    pub(crate) fn activate(self, gx: &mut dyn ee_render::dx7::api::Gx) -> i64 {
-        self.with_base(|base| base.activate(gx)) as i64
-    }
-    /// `EndScene`.
-    #[cfg(not(test))]
-    pub(crate) fn end_scene(self, gx: &mut impl ee_render::dx7::api::Gx) -> i32 {
-        self.with_dx7(|d| d.end_scene(gx, self.screen))
-    }
-    /// `Deactivate`.
-    pub(crate) fn deactivate(self, mut gx: &mut dyn ee_render::dx7::api::Gx) {
-        self.with_pair(|base, d| d.deactivate(&mut gx, base));
-    }
-    /// `GetIsActivated`.
-    pub(crate) fn is_activated(self) -> bool {
-        self.with_base(|base| base.is_activated())
-    }
-    /// `GetScreenCount`.
-    pub(crate) fn screen_count(self) -> u32 {
-        self.with_base(|base| base.screen_count() as u32)
-    }
-    /// `GetName()`: the rasterizer's name (its bytes).
-    pub(crate) fn name(self) -> Vec<u8> {
-        self.with_name(|name| name.as_bytes().to_vec())
-    }
-    /// `GetName()`, lent to `f`.
-    pub(crate) fn with_name<R>(self, f: impl FnOnce(&str) -> R) -> R {
-        self.with_base(|base| f(base.name()))
-    }
-    /// `GetScreen(screen)`: the screen.
-    #[cfg(not(test))]
-    fn screen_shell(self) -> cppobj::ScreenShell {
-        self.read_screen(|state| state.screen)
-    }
-    /// Borrow only the display owned by this rasterizer slot. Never retain it
-    /// after returning or across reconfiguration of the rasterizer.
-    #[cfg(not(test))]
-    pub(crate) fn with_display<R>(
-        self,
-        visit: impl FnOnce(&mut ee_render::dx7::scrobj::EeDx7Screen) -> R,
-    ) -> Option<R> {
-        self.screen_shell().get().dx7.as_deref_mut().map(visit)
-    }
-    /// `GetRenderTarget(screen)`: the screen's render target (none before its activation).
-    #[cfg_attr(test, allow(dead_code))]
-    pub(crate) fn render_target(self) -> Option<cppobj::SurfaceShell> {
-        self.read_screen(|state| state.render_target)
-    }
-    /// `SetScreenID`.
-    pub(crate) fn set_screen_id(self, id: u32) {
-        self.with_base(|base| base.set_screen_id(id));
-    }
-    /// `ClearZBuffer(z, rectangle)`.
-    /// `ClearZBuffer(z, rectangle)` on the GX of a caller that holds the graphics system.
-    pub(crate) fn clear_z_on(self, gx: &mut impl ee_render::dx7::api::Gx, z: f32, rectangle: &GeRectangle) {
-        self.with_dx7(|d| d.clear_z(gx, clear_rect(rectangle), z, self.screen));
-    }
-    /// `Clear(GEColor(0, 0, 0), rectangle)` on the GX of a caller that holds the graphics system.
-    pub(crate) fn clear_black_on(self, gx: &mut impl ee_render::dx7::api::Gx, rectangle: &GeRectangle) {
-        self.with_dx7(|d| d.clear(gx, clear_rect(rectangle), [0.0, 0.0, 0.0], self.screen));
-    }
-    /// `SetViewport(viewport)` in the graphics system the caller holds (the raster table's replay).
-    pub(crate) fn set_viewport_in(self, g: &mut ee_render::renderer::system::System, viewport: &GeViewport) {
-        self.with_pair(|base, d| d.set_viewport(&mut g.gx(), base, viewport, self.screen));
-    }
-    /// Copy the active screen bounds for pointer hit testing.
-    #[cfg_attr(test, allow(dead_code))]
-    pub(crate) fn view_rectangle(self) -> GeRectangle {
-        self.read_screen(|state| state.viewport.view_rectangle)
-    }
-}
-
 // ---- the 3D scene's draw state (the renderer's: R4 step 5 part 2)
 
 /// The 3D scene's draw state, to read or set: the render states, ambient, fog, viewport and water clock the 3D draws
 /// set (the lighting set-ups, the render objects' scenes, the command units' arrow) and the renderer's recorders read.
-/// The `Rast` setters above write GE's screen records and DX7's device: the old UI's 2D draws' state.
 pub(crate) fn scene<R>(graphics: &ee_render::renderer::system::Graphics, f: impl FnOnce(&mut SceneState) -> R) -> R {
     graphics.access(|g| scene_in(g, f))
 }
@@ -189,9 +24,11 @@ pub(crate) fn scene_in<R>(g: &mut ee_render::renderer::system::System, f: impl F
     f(g.renderer().scene_state_mut())
 }
 
-/// A viewport set for the 3D scene (its view rectangle and depth range), as `SetViewport` sets it on the rasterizer.
-pub(crate) fn scene_viewport(r: &mut Renderer, viewport: &GeViewport) {
-    r.scene_state_mut().set_viewport(viewport.view_rectangle, viewport.near_depth, viewport.far_depth);
+/// A viewport set for the 3D scene (its view rectangle and depth range) and, its rectangle, for the frame's clears.
+pub(crate) fn scene_viewport(g: &mut ee_render::renderer::system::System, viewport: &GeViewport) {
+    g.set_view(viewport.view_rectangle);
+    let (near, far) = (viewport.near_depth, viewport.far_depth);
+    scene_in(g, |s| s.set_viewport(viewport.view_rectangle, near, far));
 }
 
 /// `Light(mesh)`: the lights the visible terrain's `visible_rows` tile rows are lit with (None with none).
@@ -232,11 +69,6 @@ pub(crate) fn update_game_viewport<R>(change: impl FnOnce(&mut GeViewport) -> R)
 /// Copy the frame's settings without holding its lock across draw calls.
 pub(crate) fn frame_viewport(g: &mut ee_render::renderer::system::System) -> GeViewport {
     g.renderer().media().camera.frame.snapshot()
-}
-
-/// A `GERectangle` (bottom, left, right, top) as the rasterizer's clears take it: left, top, right, bottom.
-pub(crate) fn clear_rect(r: &GeRectangle) -> [f32; 4] {
-    [r.left, r.top, r.right, r.bottom]
 }
 
 /// Publish the game viewport immediately after each change. The frame
@@ -282,8 +114,6 @@ impl TerrainViews {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-
     #[test]
     fn states_are_the_headers() {
         use ee_render::gestate::{BlendFactor, CompareFunction, CullMode, ZBufferMode};
@@ -291,22 +121,5 @@ mod tests {
         assert_eq!(CompareFunction::LessEqual as u32, 2);
         assert_eq!(CullMode::None as u32, 0);
         assert_eq!((BlendFactor::SrcAlpha as u32, BlendFactor::InvSrcAlpha as u32), (4, 5));
-    }
-
-    #[test]
-    fn a_clear_takes_the_rectangle_as_left_top_right_bottom() {
-        // the rasterizer's Clear and ClearZBuffer (ee_render dx7 raster.rs) take [left, top, right, bottom]; a
-        // GERectangle's members are bottom, left, right, top (the editor's view was never cleared in the order of
-        // the members)
-        let r = GeRectangle { bottom: 600.0, left: 10.0, right: 1024.0, top: 20.0 };
-        assert_eq!(clear_rect(&r), [10.0, 20.0, 1024.0, 600.0]);
-    }
-
-    #[test]
-    fn the_screen_clear_is_the_whole_screen() {
-        // rts::ge_direct raster_clear_rect (the boxed WON lobby's letterbox): GERectangle(0, 0, inRight, inBottom),
-        // not the zero-height [bottom, 0, right, 0] that the direct call took after ee_dx7r_clear's reorder went
-        let screen = GeRectangle { bottom: 480.0, left: 0.0, right: 640.0, top: 0.0 };
-        assert_eq!(clear_rect(&screen), [0.0, 0.0, 640.0, 480.0]);
     }
 }

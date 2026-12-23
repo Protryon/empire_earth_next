@@ -1,0 +1,21 @@
+--- a/classic_lua/spears.lua
++++ b/classic_lua/spears.lua
+@@ -129,5 +129,6 @@
+     local who = idle[1]
+     local tile = ai.tile(who.x, who.y)
+-    local x, y = ai.unexplored(tx, ty, {land = tile and tile.continent or 0, grid = 4})
++    local x, y = ai.unexplored(tx, ty, {land = tile and tile.continent or 0, grid = 4,
++        skip = extended and plan.scouted or nil})
+     if x and R.d2(x, y, tx, ty) <= (extended and 20^2 or 12^2) and not R.enemy_near(x, y) and not R.danger_at(memory, x, y)
+         and ai.move({who.id}, x, y) == "ok" then
+@@ -136,4 +137,10 @@
+         table.remove(idle, 1)
+         plan.next_scout = view.time + 12000
++        if extended then
++            local last = plan.scouted or {}
++            plan.scouted = last
++            last[#last + 1] = {x, y}
++            if #last > 5 then table.remove(last, 1) end
++        end
+         print(string.format("classic_lua home.scout x=%d y=%d", x, y))
+     end

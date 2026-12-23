@@ -1,5 +1,5 @@
 //! The game's Graphics Thread and camera (docs/RUST_PLAN.md R4.4), moving to Rust leaf by leaf behind their C++
-//! classes as plans and values the C++ executes: it keeps every GE/GX call, the render objects, the locks and the
+//! classes as plans and values the C++ executes: it keeps every engine call, the render objects, the locks and the
 //! world. So far: the camera's math (`camera.rs`, `EECameraControl.cpp`), the pointer's (`mouse.rs`,
 //! `RTSMouse.cpp`), the units' screen point, bars and selection rings (`units.rs`, `EEROUnits.cpp`), the picker's
 //! ray and ranking (`pick.rs`, `EEUnitPicker.cpp`), the mini map's transforms and view trapezoid (`minimap.rs`,
