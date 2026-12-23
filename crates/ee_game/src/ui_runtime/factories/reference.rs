@@ -6,7 +6,7 @@ use crate::menu::campaign_editor::{EE_SCREENS_CE_CLOSE, EE_SCREENS_CE_OPEN};
 use crate::menu::chat::{ChatEvent, ChatLogEvent};
 use crate::menu::debug_sound;
 use crate::menu::diplomacy::DiplomacyEvent;
-use crate::menu::menus::EE_SCREENS_MAIN_OPEN;
+use crate::menu::menus::MenuCommand;
 use crate::menu::post_game::PostGameEvent;
 use crate::menu::save_load::{EE_SCREENS_SCL_OPEN, EE_SCREENS_SPL_OPEN};
 use crate::menu::scenario_screens::{EE_SCREENS_SI_CLOSE, EE_SCREENS_SI_OPEN};
@@ -62,7 +62,7 @@ pub fn control_event_for(id: u32, screen_active: bool, in_editor: bool) -> u32 {
         &|| crate::menu::settings_form::event_for_control(id),
         &|| save_load_event_for(small, screen_active, in_editor),
         &|| main_game_event_for(small),
-        &|| crate::menu::menus::event_for_control(id),
+        &|| MenuCommand::of_control(id).map_or(0, MenuCommand::number),
         &|| PostGameEvent::of_control(id).map_or(0, PostGameEvent::number),
         &|| crate::menu::scenario_screens::scenario_intro_event_for(small),
         &|| crate::menu::save_load::scenario_load_event_for(small),
@@ -75,7 +75,7 @@ pub fn control_event_for(id: u32, screen_active: bool, in_editor: bool) -> u32 {
 /// The form-event factory (`EECreateFormEvent`).
 pub fn form_event_for(id: u32) -> u32 {
     match id {
-        1 => EE_SCREENS_MAIN_OPEN,
+        1 => MenuCommand::MainOpened.number(),
         3 => ChatEvent::Open.number(),
         4 => ChatEvent::Close.number(),
         5 | 6 => ChatEvent::Cancel.number(),

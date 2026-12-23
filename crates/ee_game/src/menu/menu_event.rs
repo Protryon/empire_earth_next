@@ -4,6 +4,7 @@ use crate::menu::chat::{ChatEvent, ChatLogEvent};
 use crate::menu::debug_sound;
 use crate::menu::diplomacy::DiplomacyEvent;
 use crate::menu::main_game_options::OptionsEvent;
+use crate::menu::menus::MenuCommand;
 use crate::menu::post_game::PostGameEvent;
 
 /// A screen's events and their numbers.
@@ -34,6 +35,8 @@ pub(crate) use screen_events;
 /// An event of a menu.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MenuEvent {
+    /// Of the main menu, the single player menu, the game tools and the campaign picker.
+    Menu(MenuCommand),
     Options(OptionsEvent),
     Chat(ChatEvent),
     ChatLog(ChatLogEvent),
@@ -47,6 +50,7 @@ pub enum MenuEvent {
 impl MenuEvent {
     pub(crate) fn number(self) -> u32 {
         match self {
+            Self::Menu(command) => command.number(),
             Self::Options(event) => event.number(),
             Self::Chat(event) => event.number(),
             Self::ChatLog(event) => event.number(),
@@ -64,10 +68,11 @@ impl From<u32> for MenuEvent {
         let chat_log = || ChatLogEvent::from_number(number).map(Self::ChatLog);
         let diplomacy = || DiplomacyEvent::from_number(number).map(Self::Diplomacy);
         let options = OptionsEvent::from_number(number).map(Self::Options);
+        let menu = || MenuCommand::from_number(number).map(Self::Menu);
         let post_game = || PostGameEvent::from_number(number).map(Self::PostGame);
         let debug_sound = || debug_sound::Command::from_number(number).map(Self::DebugSound);
         let named = options.or_else(chat).or_else(chat_log).or_else(diplomacy).or_else(post_game).or_else(debug_sound);
-        named.unwrap_or(Self::Numbered(number))
+        named.or_else(menu).unwrap_or(Self::Numbered(number))
     }
 }
 
@@ -81,6 +86,7 @@ macro_rules! from_screen {
     };
 }
 from_screen!(
+    Menu(MenuCommand),
     Options(OptionsEvent),
     Chat(ChatEvent),
     ChatLog(ChatLogEvent),
@@ -101,6 +107,8 @@ mod tests {
             assert_eq!(MenuEvent::from(number).number(), number);
         }
         for (number, event) in [
+            (0x0605, MenuCommand::LoadGame.into()),
+            (0x0c01, MenuCommand::MainOpened.into()),
             (0x1c01, OptionsEvent::ReturnToGame.into()),
             (0x1c14, OptionsEvent::LoadScenarioPosted.into()),
             (0x1201, ChatEvent::Open.into()),

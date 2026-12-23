@@ -68,12 +68,24 @@ impl crate::menu::menus::MenuHost for RealAuditHost {
     fn push(&mut self, _form: u32, _sim_world: &mut ee_sim::World) {}
     fn pop(&mut self, _sim_world: &mut ee_sim::World) {}
     fn switch_to(&mut self, _form: u32, _sim_world: &mut ee_sim::World) {}
-    fn set_open_event(&mut self, _form: u32, _event: u32, _sim_world: &mut ee_sim::World) {}
+    fn set_open_event(
+        &mut self,
+        _form: u32,
+        _event: crate::menu::menu_event::MenuEvent,
+        _sim_world: &mut ee_sim::World,
+    ) {
+    }
     fn edit_text(&mut self, _control: u32) -> Vec<u8> {
         b"Augustus".to_vec()
     }
     fn set_edit_text(&mut self, _control: u32, _text: &[u8]) {}
-    fn set_close_event(&mut self, _form: u32, _event: u32, _sim_world: &mut ee_sim::World) {}
+    fn set_close_event(
+        &mut self,
+        _form: u32,
+        _event: crate::menu::menu_event::MenuEvent,
+        _sim_world: &mut ee_sim::World,
+    ) {
+    }
     fn open_form(&mut self, _form: u32, _sim_world: &mut ee_sim::World) {}
     fn string(&mut self, id: u32, _sim_world: &mut ee_sim::World) -> Vec<u8> {
         self.real_str(id).into_bytes()

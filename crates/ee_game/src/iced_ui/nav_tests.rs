@@ -242,26 +242,26 @@ fn the_controls_events_of_the_model_backed_screens() {
     assert_eq!(
         main,
         [
-            Some(EE_SCREENS_MAIN_SINGLE_PLAYER),
-            Some(EE_SCREENS_MAIN_MULTI_PLAYER),
-            Some(EE_SCREENS_EDITORS_OPEN),
-            Some(EE_SCREENS_MAIN_GAME_SETTINGS),
-            Some(EE_SCREENS_MAIN_EXIT),
+            Some(MenuCommand::SinglePlayer.number()),
+            Some(MenuCommand::Multiplayer.number()),
+            Some(MenuCommand::GameTools.number()),
+            Some(MenuCommand::Settings.number()),
+            Some(MenuCommand::Quit.number()),
             None,
-            Some(EE_SCREENS_MAIN_TEST),
+            Some(MenuCommand::TestButton.number()),
             None
         ]
     );
     assert_eq!(control_event(ScreenId::GameTools, 0), None);
-    assert_eq!(control_event(ScreenId::GameTools, 1), Some(EE_SCREENS_EDITORS_CIV_BUILDER));
-    assert_eq!(control_event(ScreenId::GameTools, 4), Some(EE_SCREENS_EDITORS_MAIN_MENU));
-    assert_eq!(event_control(ScreenId::GameTools, EE_SCREENS_EDITORS_SCENARIO_EDITOR), Some(2));
-    assert_eq!(event_control(ScreenId::MainMenu, EE_SCREENS_EDITORS_OPEN), Some(2));
-    assert_eq!(event_control(ScreenId::MainMenu, EE_SCREENS_SP_OPEN), None);
+    assert_eq!(control_event(ScreenId::GameTools, 1), Some(MenuCommand::CivilizationBuilder.number()));
+    assert_eq!(control_event(ScreenId::GameTools, 4), Some(MenuCommand::LeaveTools.number()));
+    assert_eq!(event_control(ScreenId::GameTools, MenuCommand::ScenarioEditor.number()), Some(2));
+    assert_eq!(event_control(ScreenId::MainMenu, MenuCommand::GameTools.number()), Some(2));
+    assert_eq!(event_control(ScreenId::MainMenu, MenuCommand::SinglePlayerOpened.number()), None);
     // form 6's buttons, controls 1..6 (its title and name box: none)
     assert_eq!(control_event(ScreenId::SinglePlayer, 0), None);
-    assert_eq!(control_event(ScreenId::SinglePlayer, 1), Some(EE_SCREENS_SP_RANDOM_MAP));
-    assert_eq!(control_event(ScreenId::SinglePlayer, 6), Some(EE_SCREENS_SP_MAIN_MENU));
+    assert_eq!(control_event(ScreenId::SinglePlayer, 1), Some(MenuCommand::RandomMap.number()));
+    assert_eq!(control_event(ScreenId::SinglePlayer, 6), Some(MenuCommand::LeaveSinglePlayer.number()));
     assert_eq!(control_event(ScreenId::SinglePlayer, 8), None);
     // form 33's Start and Back, controls 7 and 8 (its lists and difficulty box: none)
     use crate::menu::scenario_screens::{EE_SCREENS_CS_BACK, EE_SCREENS_CS_START};
@@ -389,11 +389,11 @@ fn the_campaign_screen_is_drawn_under_the_custom_campaign_dialog() {
     assert!(nav.drawn(&[33]).is_empty());
     assert!(!covers(34) && !covers(28) && covers(33) && covers(26));
     // its buttons: controls 3, 4, 5 (the campaigns), 7, 8, 9
-    assert_eq!(control_event(ScreenId::Campaign, 3), Some(EE_SCREENS_PC_CAMPAIGN_1));
+    assert_eq!(control_event(ScreenId::Campaign, 3), Some(MenuCommand::Play(BuiltInCampaign::Roman).number()));
     assert_eq!(control_event(ScreenId::Campaign, 6), None);
-    assert_eq!(control_event(ScreenId::Campaign, 7), Some(EE_SCREENS_PC_CUSTOM));
-    assert_eq!(control_event(ScreenId::Campaign, 9), Some(EE_SCREENS_PC_BACK));
-    assert_eq!(event_control(ScreenId::Campaign, EE_SCREENS_SP_LOAD_GAME), Some(8));
+    assert_eq!(control_event(ScreenId::Campaign, 7), Some(MenuCommand::CustomCampaign.number()));
+    assert_eq!(control_event(ScreenId::Campaign, 9), Some(MenuCommand::LeaveCampaign.number()));
+    assert_eq!(event_control(ScreenId::Campaign, MenuCommand::LoadGame.number()), Some(8));
 }
 
 #[test]

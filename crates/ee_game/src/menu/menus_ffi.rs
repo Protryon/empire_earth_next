@@ -165,8 +165,8 @@ impl MenuHost for Form {
     fn switch_to(&mut self, form: u32, _world: &mut ee_sim::World) {
         crate::ui_runtime::ui_objects_ffi::switch_to(form);
     }
-    fn set_open_event(&mut self, form: u32, event: u32, _: &mut ee_sim::World) {
-        crate::iced_ui::set_open_event(form, event);
+    fn set_open_event(&mut self, form: u32, event: MenuEvent, _: &mut ee_sim::World) {
+        crate::iced_ui::set_open_event(form, event.number());
     }
     fn edit_text(&mut self, control: u32) -> Vec<u8> {
         crate::iced_ui::nav_edit_text(control)
@@ -175,7 +175,7 @@ impl MenuHost for Form {
         crate::iced_ui::nav_set_edit_text(control, text);
     }
     // (a screen's close event is fixed in the navigation)
-    fn set_close_event(&mut self, _: u32, _: u32, _: &mut ee_sim::World) {}
+    fn set_close_event(&mut self, _: u32, _: MenuEvent, _: &mut ee_sim::World) {}
     fn open_form(&mut self, form: u32, sim_world: &mut ee_sim::World) {
         crate::ui_runtime::ui_objects_ffi::open_form(form, sim_world);
     }
@@ -270,6 +270,10 @@ impl MenuHost for Form {
 pub(crate) fn ee_screens_event(event: MenuEvent, form: Option<FormKey>, sim_world: &mut ee_sim::World) -> i32 {
     let mut host = Form(form);
     let event = match event {
+        MenuEvent::Menu(command) => {
+            MENUS.with(|state| execute(&mut host, state, command, sim_world));
+            return 0;
+        }
         MenuEvent::Options(event) => {
             return crate::menu::main_game_options_ffi::dispatch(&mut host, event, sim_world);
         }
@@ -319,7 +323,6 @@ pub(crate) fn ee_screens_event(event: MenuEvent, form: Option<FormKey>, sim_worl
     if let Some(result) = crate::civilization::civ_builder_ffi::dispatch(event, sim_world) {
         return result;
     }
-    MENUS.with(|state| dispatch(&mut host, state, event, sim_world));
     0
 }
 
