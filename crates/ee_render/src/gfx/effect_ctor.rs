@@ -17,9 +17,10 @@ use ee_sim::ids::UnitHandle;
 use ee_sim::world::UnitView;
 
 use crate::gfx::effect_obj::{self as obj, EffectArg, EffectRef};
-use crate::gfx::effect_reads::{self, Gobj};
+use crate::gfx::effect_reads;
 use crate::gfx::effect_rising::EeGfxEffect3DOp;
 use crate::gfx::effect_state::{EeGfxAmbientNew, EeGfxEffectRecord};
+use crate::gfx::effect_world;
 use crate::gfx::manager_obj::EeGfxEffectArgs;
 use ee_sim::world::effect_store::{
     launch::{self, WeaponSite},
@@ -130,15 +131,6 @@ pub(crate) fn geometry(
     }
 }
 
-fn graphic(
-    token: EffectScope<'_>,
-    e: EffectRef<'_>,
-    unit: Option<UnitHandle>,
-    sim_world: &ee_sim::World,
-) -> Option<Gobj> {
-    Gobj::of(token.session.graphics.active(), (e.world().unit_graphic)(obj::effect_units(e), unit, sim_world))
-}
-
 fn launch_projectile(
     token: EffectScope<'_>,
     e: EffectRef<'_>,
@@ -203,7 +195,7 @@ fn start_particle(
     sim_world: &ee_sim::World,
 ) {
     e.set_position(at);
-    let now = (e.world().tick)(token, sim_world).game_clock;
+    let now = effect_world::tick(token, sim_world).game_clock;
     let duration = token.graphic(obj::graphic_effect_of(e)).fields().mDuration as f32;
     edit(e, |r| {
         r.particle.draw_position = at;
@@ -359,8 +351,8 @@ fn between_units(
     attach(token, e, None, g, kind, false, sim_world);
     if let Geometry::Breath { physical, animation, unit_type, moving } = geometry {
         let mut t = physical.location;
-        let mouths =
-            graphic(token, e, from, sim_world).and_then(|g| g.tag_points(animation, effect_reads::TagKind::MOUTH));
+        let mouths = effect_world::unit_object(token, from, sim_world)
+            .and_then(|g| g.tag_points(animation, effect_reads::TagKind::MOUTH));
         crate::gfx::tags::scale(&mut t, physical.scale);
         let at = match mouths.as_ref() {
             Some(list) => list.at(0, physical.frame, &t, None),
@@ -386,7 +378,8 @@ fn between_units(
         sim_world,
     );
     crate::gfx::tags::scale(&mut t, target.scale);
-    let mut end = t.apply_point(graphic(token, e, to, sim_world).map(|g| g.default_point()).unwrap_or_default());
+    let mut end =
+        t.apply_point(effect_world::unit_object(token, to, sim_world).map(|g| g.default_point()).unwrap_or_default());
     if high_arc {
         end.z += TARGET_LIFT;
     }
@@ -409,7 +402,7 @@ pub(crate) fn construct<'a>(
     sim_world: &mut ee_sim::World,
 ) -> (EffectRef<'a>, Option<Projectile>) {
     let kind = EffectKind(fields.mKind as i32);
-    let e = EffectRef::new((token.effects().world().regions)(sim_world), units, token.graphics);
+    let e = EffectRef::new(effect_world::regions(sim_world), units, token.graphics);
     let g = a.graphic_effect;
     if let Geometry::Launch(launch) = geometry {
         return (e, Some(launch_projectile(token, e, a, fields, launch, sim_world)));

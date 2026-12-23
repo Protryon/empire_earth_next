@@ -743,7 +743,7 @@ fn fill_live(
             super::ambient_io::count_unit(counts, complex, sim_world);
         }
     }
-    let source = crate::gamecpp::gameops_direct::unit_model_in(unit, sim_world);
+    let source = ee_sim::units::uu_body::unit_graphic(sim_world, UnitHandle::from_raw(unit));
     let Some(graphic) = Gobj::of(owner.shared().graphics.active(), source) else { return };
     // It appears in the first frame after its load.
     if !graphic.is_loaded() {
@@ -1111,7 +1111,7 @@ impl DrawnHost for DrawnAsk<'_> {
     fn model_in_view(&mut self, x: f32, y: f32, sim_world: &ee_sim::World) -> bool {
         let z = terrain_in(sim_world).mesh_z(x, y);
         let t = placed(self.camera_yaw, x, y, z);
-        let graphic = crate::gamecpp::gameops_direct::unit_model_in(self.unit, sim_world);
+        let graphic = ee_sim::units::uu_body::unit_graphic(sim_world, UnitHandle::from_raw(self.unit));
         let model = self.owner.shared().graphics.active().model(graphic.raw() as u64, 0);
         model_in_view(self.owner, model, &t, self.scale)
     }

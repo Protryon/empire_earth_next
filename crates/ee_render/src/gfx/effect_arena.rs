@@ -13,8 +13,8 @@ use std::cell::RefCell;
 use std::num::NonZeroU64;
 use std::sync::Arc;
 
-use crate::gfx::effect_obj::{EeGfxEffectWorld, Effect, RegionTables, RenderQueue};
-use crate::gfx::manager_obj::EeGfxManagerWorld;
+use crate::gfx::effect_game::EffectGame;
+use crate::gfx::effect_obj::{Effect, RegionTables, RenderQueue};
 
 /// An effect's handle in the arena: its slot and the slot's generation when it was made.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -48,11 +48,11 @@ struct Arena {
     free: Vec<u32>,
 }
 
-/// The live effects, their map regions and their render queues, and the game's answers to them.
+/// The live effects, their map regions and their render queues, and the game around them.
 #[derive(Default)]
 pub struct LiveEffects {
     /// none in tests that ask nothing
-    game: Option<(EeGfxEffectWorld, EeGfxManagerWorld)>,
+    game: Option<Box<dyn EffectGame>>,
     arena: parking_lot::Mutex<Arena>,
     /// the maps' effect regions
     pub(super) regions: parking_lot::Mutex<RegionTables>,
@@ -85,24 +85,16 @@ impl EffectLink {
 }
 
 impl LiveEffects {
-    pub fn new(world: EeGfxEffectWorld, manager: EeGfxManagerWorld) -> Self {
-        Self { game: Some((world, manager)), ..Self::default() }
+    pub fn new(game: Box<dyn EffectGame>) -> Self {
+        Self { game: Some(game), ..Self::default() }
     }
 
-    /// The game's answers to the effects.
+    /// The game around the effects.
     ///
     /// # Panics
     /// When the effects were made without a game.
-    pub(crate) fn world(&self) -> &EeGfxEffectWorld {
-        &self.game.as_ref().expect("the effects' game").0
-    }
-
-    /// The game's answers to the effect manager.
-    ///
-    /// # Panics
-    /// When the effects were made without a game.
-    pub(crate) fn manager_world(&self) -> &EeGfxManagerWorld {
-        &self.game.as_ref().expect("the effects' game").1
+    pub(crate) fn game(&self) -> &dyn EffectGame {
+        &**self.game.as_ref().expect("the effects' game")
     }
 
     /// The effect `id` names here.
@@ -131,9 +123,9 @@ impl LiveEffects {
 }
 
 impl<'a> EffectRef<'a> {
-    /// The game's answers to the effects.
-    pub(crate) fn world(self) -> &'a EeGfxEffectWorld {
-        self.effects.world()
+    /// The game around the effects.
+    pub(crate) fn game(self) -> &'a dyn EffectGame {
+        self.effects.game()
     }
 
     pub fn id(self) -> EffectId {

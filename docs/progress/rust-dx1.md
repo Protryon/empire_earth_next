@@ -394,8 +394,9 @@ pictures, and each commit says what a mod could do or no longer do after it.
 3. Done. The raster table (`EeGfxRaster`, 16 function pointers) is gone: a draw list's replay calls the recorders. The
    view's projection, the units' lighting and the zoom lock are values of the frame (`SceneSettings`), and the texture
    library knows its own source of pictures (`TextureSource`, `gamecpp/pictures.rs`).
-4. The effects' answer tables (`EeGfxEffectWorld`, the 3D and 2D answers, `EeGfxManagerWorld`): what only reads the World
-   reads it directly, the rest becomes one small trait.
+4. Done. The effects' answer tables (`EeGfxEffectWorld`, the 3D and 2D answers, `EeGfxManagerWorld`) are gone: what only
+   reads the World reads it (`gfx/effect_world.rs`, `goal_reads.rs`), and the rest, sounds, the player's settings and the
+   pictures, is one trait of 13 functions, `EffectGame` (`gfx/effect_game.rs`), which `ee_game` implements once.
 5. A draw carries its whole state. First a test that records the state each draw really gets now, then every kind says
    it, then the shared `SceneState` between the effects goes.
 6. An effect is an enum of its kinds, each with its own state and functions. The save format stays.

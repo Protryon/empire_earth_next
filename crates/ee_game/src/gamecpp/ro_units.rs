@@ -10,10 +10,9 @@ use ee_render::gfx::fill::OpacityHost;
 use ee_render::gfx::ro_units::{self, EeGfxUnitsScene};
 use ee_render::renderer::system::System;
 use ee_render::renderer::RecordTarget;
-use ee_sim::ids::UnitId;
+use ee_sim::ids::{UnitHandle, UnitId};
 
 use super::ro_views::Snapshot;
-use super::P;
 
 // ---- the units' opacity (ee_gfx fill.rs OpacityHost; was EERenderObject.cpp's EEOpacity*)
 
@@ -26,10 +25,8 @@ struct Opacity<'a> {
 impl Opacity<'_> {
     /// `unit->GetModel()`.
     fn unit_graphic(&self, unit: UnitId, sim_world: &ee_sim::World) -> Option<ee_render::gfx::effect_reads::Gobj> {
-        let handle =
-            super::records::read_unit_in(super::records::UnitKey::Id(unit), |_, u| Some(u.as_handle()), sim_world)
-                .expect("a unit");
-        let object = crate::gamecpp::gameops_direct::unit_model_in(handle as P, sim_world);
+        let unit = sim_world.units().get(unit).expect("a unit").as_handle();
+        let object = ee_sim::units::uu_body::unit_graphic(sim_world, UnitHandle::from_u64(unit));
         ee_render::gfx::effect_reads::Gobj::of(self.owner.shared().graphics.active(), object)
     }
 }

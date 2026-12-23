@@ -13,9 +13,6 @@ mod stubs {
     pub(crate) fn unit_position(_: P, _: &ee_sim::World) -> ee_base::math::types::Ge3DPoint {
         unreachable!("no C++ in the tests")
     }
-    pub(crate) fn unit_model_in(_: P, _: &ee_sim::World) -> ee_sim::world::unit_class_fields::GraphicObjectHandle {
-        unreachable!("no C++ in the tests")
-    }
     pub(crate) fn verify(_: bool, _: i64) {
         unreachable!("no C++ in the tests")
     }
@@ -110,30 +107,6 @@ mod imp {
             y: r.mTileY as f32 + 0.5,
             z: map::tile_height(rec::unit_tile(u, sim_world), sim_world),
         }
-    }
-
-    /// `EEUnit::GetModel`: a complex foundation's is its player's foundation graphic, else its upgrade's model.
-    pub(crate) fn unit_model_in(
-        u: P,
-        sim_world: &ee_sim::World,
-    ) -> ee_sim::world::unit_class_fields::GraphicObjectHandle {
-        let cx = complex_cast(u, sim_world);
-        if cx != 0 && crate::gamecpp::records::with_unit(cx, |rec| rec.complex.mIsFoundation, sim_world) {
-            return rec::read_unit_in(
-                rec::UnitKey::Handle(u),
-                |world, unit| {
-                    let class = unit.unit.mUnitClass.and_then(|id| world.class(id));
-                    Some(ee_sim::units::uu_body::foundation_graphic(world, unit.rts.mPlayer, class))
-                },
-                sim_world,
-            )
-            .unwrap_or_default();
-        }
-        crate::gamecpp::records::with_upgrade(
-            ee_sim::ids::StatsHandle::opt_raw(crate::gamecpp::records::with_unit(u, |rec| rec.unit.mStats, sim_world)),
-            |rec| rec.links.mModel,
-            sim_world,
-        )
     }
 
     fn sound_manager() -> Option<ee_audio::sound::managerobj::SoundManagerId> {

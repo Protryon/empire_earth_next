@@ -805,7 +805,7 @@ fn can_attack_class(ctx: &CursorRead, index: u32, cargo: Option<u32>, sim_world:
 /// A missing model has no aim point.
 fn cursor_model(ctx: &CursorRead, sim_world: &ee_sim::World) -> Option<Ge3DPoint> {
     let target = ctx.target_handle(sim_world);
-    let object = crate::gamecpp::gameops_direct::unit_model_in(target, sim_world);
+    let object = ee_sim::units::uu_body::unit_graphic(sim_world, UnitHandle::from_raw(target));
     crate::preload_media::graphic_default_point(object.raw(), sim_world)
 }
 

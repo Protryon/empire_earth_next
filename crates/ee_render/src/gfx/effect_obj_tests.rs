@@ -8,13 +8,14 @@ use ee_base::fs::MemoryBuffer;
 use std::sync::{Mutex, MutexGuard};
 
 use super::*;
+use crate::gfx::effect_game::{EffectVisibility, NoMedia};
 use crate::gfx::effect_reads::tests::push_loaded;
+use crate::gfx::effects::EeGfxColor;
 use crate::gfx::geffect_table::TestEffect;
 use crate::gfx::gobj_media::LoadedGraphic;
 
 static LOCK: Mutex<()> = Mutex::new(());
 static LOG: Mutex<Vec<String>> = Mutex::new(Vec::new());
-static TILES: Mutex<bool> = Mutex::new(true);
 
 fn log(s: String) {
     LOG.lock().unwrap().push(s);
@@ -66,23 +67,44 @@ impl MockEffectOwner for MockUnits {
         }
     }
 }
-fn sound_release(n: SoundNode) {
-    log(format!("sound- {:x}", n.0));
-}
 fn sound(n: usize) -> Option<SoundNode> {
     std::num::NonZeroUsize::new(n).map(SoundNode)
 }
 
-/// A World whose header names an empty map: a particle asks its terrain for the ground.
-fn world_with_a_map() -> ee_sim::World {
+/// The side of [`world_with_a_map`]'s map.
+const MAP_SIZE: i64 = 40;
+
+/// A World whose current player 0 sees all of a map of 40 x 40 tiles in the regions of [`stage`]: water under x 9,
+/// then dry land.
+pub(crate) fn world_with_a_map() -> ee_sim::World {
     use ee_sim::world::game_hooks::GameSession;
     use ee_sim::world::view::PublishedWorld;
     let mut world = ee_sim::World::new();
-    let map = world.install_map(Box::new(ee_sim::world::Map::new(1.0)));
-    let rts = ee_sim::records::EeRtsWorldFields { mMap: map as _, ..Default::default() };
+    let mut map = Box::new(ee_sim::world::Map::new(1.0));
+    map.rts.mSize = MAP_SIZE as _;
+    let side = MAP_SIZE as usize;
+    map.reserve_tiles(side * side);
+    map.reset_grid(side * side);
+    for (x, y) in (0..side).flat_map(|y| (0..side).map(move |x| (x, y))) {
+        let (index, _) = map.take_next_tile(if x < 9 { -1.0 } else { 1.0 }).unwrap();
+        map.set_grid_slot(x, y, Some(index));
+    }
+    map.set_effect_regions(regions());
+    let map = world.install_map(map);
+    let mut player = Box::new(ee_sim::world::Player::new());
+    player.rts.mSeesAll = true;
+    let player = world.register_unplaced_player(player);
+    let mut rts = ee_sim::records::EeRtsWorldFields { mMap: map as _, mNumPlayers: 1, ..Default::default() };
+    rts.mPlayers[0] = player.raw_u64() as _;
     let records = PublishedWorld::standalone(rts, Default::default(), Default::default(), Default::default());
     GameSession::publish(&mut world, records);
     world
+}
+
+/// Whether the current player sees the tiles of [`world_with_a_map`].
+fn see_all(world: &mut ee_sim::World, sees: bool) {
+    let player = world.rts_record.mPlayers[0] as u64;
+    world.player_by_handle_mut(player).unwrap().rts.mSeesAll = sees;
 }
 
 /// The unit a test's own number stands for.
@@ -96,7 +118,7 @@ fn regions() -> Option<EffectRegionsId> {
 
 /// A graphics owner with regions of 4 x 4 regions of 10 tiles ([`regions`]).
 pub(crate) fn stage() -> Arc<crate::renderer::system::Graphics> {
-    let effects = LiveEffects::new(game(), crate::gfx::manager_obj::tests::game());
+    let effects = LiveEffects::new(Box::new(LoggedGame));
     let graphics = Arc::new(crate::renderer::system::Graphics::new(crate::media::GameMedia {
         effects: Arc::new(effects),
         ..Default::default()
@@ -109,57 +131,56 @@ pub(crate) fn stage() -> Arc<crate::renderer::system::Graphics> {
 fn effects(graphics: &crate::renderer::system::Graphics) -> &LiveEffects {
     &graphics.media().effects
 }
-fn tile_seen([x, y]: [i64; 2], _: &ee_sim::World) -> Option<bool> {
-    (x >= 0 && y >= 0).then(|| *TILES.lock().unwrap())
-}
+/// A game that logs the sounds it stops, and plays none.
+struct LoggedGame;
 
-fn doppelganger(_: [i64; 2], _: Silhouette, _: &ee_sim::World) -> bool {
-    false
-}
-
-fn in_view(_: &Ge3DPoint, radius: f32) -> bool {
-    radius < 100.0
-}
-fn tick(_: EffectScope<'_>, _: &ee_sim::World) -> EeGfxEffectTick {
-    EeGfxEffectTick::default()
-}
-fn screen(_: bool) -> u32 {
-    0
-}
-
-fn game() -> EeGfxEffectWorld {
-    EeGfxEffectWorld {
-        sound_release,
-        regions: |_| regions(),
-        tile_seen,
-        doppelganger,
-        in_view,
-        tick,
-        screen,
-        unit_graphic: crate::gfx::effect_reads::tests::unit_graphic,
-        storm: crate::gfx::effect_common::EeGfxStormHost { is_water: |_, _, _| never(), ground_z: |_, _, _| never() },
-        answers3d: EeGfxEffectAnswers3D {
-            animation_sound: |_, _, _, _| never(),
-            wall_gate_posts: |_, _| never(),
-            wall_piece: |_, _, _, _| never(),
-            volcano_build: |_, _, _, _, _| never(),
-            farm_drop_site: |_, _| never(),
-            farm_set_variant: |_, _, _| never(),
-            farm_doppelganger_any: |_, _| never(),
-            farm_doppelganger: |_, _| never(),
-            farm_opacity: |_, _, _, _| never(),
-            ground_point: |_, _| never(),
-            rain_sounds: |_, _, _, _, _| never(),
-            emitter_sound: |_, _, _, _, _| never(),
-        },
-        answers2d: EeGfxEffectAnswers2D {
-            confirm_goal: |_, _, _, _| never(),
-            animation_sound: |_, _, _, _, _, _| never(),
-            effect_visibility: || never(),
-            tile_blocked: |_, x, _| x < 9,
-            ground_point: |_, _| never(),
-            glow_area: |_, _| never(),
-        },
+impl EffectGame for LoggedGame {
+    fn play_animation(
+        &self,
+        _: &Ge3DPoint,
+        _: GraphicObjectHandle,
+        _: Option<SoundNode>,
+        _: u32,
+        _: bool,
+        _: &ee_sim::World,
+    ) -> Option<SoundNode> {
+        never()
+    }
+    fn play_sound(&self, _: u32) -> std::result::Result<Option<SoundNode>, NoMedia> {
+        never()
+    }
+    fn set_sound_level(&self, _: SoundNode, _: f32, _: f32, _: f32) {
+        never()
+    }
+    fn reference_sound(&self, _: SoundNode) {
+        never()
+    }
+    fn dereference_sound(&self, _: SoundNode) {
+        never()
+    }
+    fn stop_sound(&self, sound: SoundNode) {
+        log(format!("sound- {:x}", sound.0));
+    }
+    fn visibility(&self) -> EffectVisibility {
+        EffectVisibility { blood: true, battlefield: true }
+    }
+    fn in_view(&self, _: &Ge3DPoint, radius: f32) -> bool {
+        radius < 100.0
+    }
+    fn screen(&self) -> usize {
+        0
+    }
+    fn volcano_picture(&self, _: usize) -> std::result::Result<Vec<u32>, i32> {
+        never()
+    }
+    fn terrain_color(&self, _: u32) -> EeGfxColor {
+        never()
+    }
+    fn terrain_light(&self, _: u32) -> EeGfxColor {
+        never()
+    }
+    fn manager(&self, _: &ee_sim::World) -> Option<Arc<crate::gfx::manager_obj::EeGfxEffectManager>> {
+        None
     }
 }
 
@@ -167,7 +188,6 @@ fn game() -> EeGfxEffectWorld {
 pub(crate) fn setup() -> (MutexGuard<'static, ()>, TestEffect, Box<LoadedGraphic>) {
     let guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
     take();
-    *TILES.lock().unwrap() = true;
     let o = Box::<LoadedGraphic>::default();
     let g = TestEffect::new(
         &ee_sim::world::game_hooks::test_shared().graphic_effects,
@@ -194,7 +214,7 @@ fn facts(
     op: EeGfxEffect3DOp,
     sim_world: &ee_sim::World,
 ) -> EeGfxGraphicFacts {
-    let tick = (token.effects().world().tick)(token, sim_world);
+    let tick = effect_world::tick(token, sim_world);
     fx(e, |o| facts_at(token, o.head.graphic_effect, attached_unit(token, &o.head), o.record.kind, op, tick, sim_world))
 }
 
@@ -522,7 +542,7 @@ fn repeated_icon_frames_keep_the_loaded_texture_and_physics_seed() {
 #[test]
 fn the_base_queue_skips_unseen_off_map_and_out_of_view_effects() {
     let graphics = &stage();
-    let sim_world = &mut ee_sim::World::new();
+    let sim_world = &mut world_with_a_map();
     let session = ee_sim::world::game_hooks::SharedWorld::default();
     let owner: &dyn ee_sim::world::game_hooks::GameWorld = &crate::gfx::effect_reads::tests::TestArena::new();
     let token = EffectScope {
@@ -553,12 +573,12 @@ fn the_base_queue_skips_unseen_off_map_and_out_of_view_effects() {
     t.m[0][3] = 5.0;
     fx(e, |o| o.record.transformation = t);
     assert_eq!(base_queue(token, e, true, sim_world), Ok(()));
-    *TILES.lock().unwrap() = false;
+    see_all(sim_world, false);
     assert_eq!(base_queue(token, e, true, sim_world), Err(Stop::Unseen), "an unseen tile without a free camera");
     token.session.camera.set_free(true);
     assert_eq!(base_queue(token, e, true, sim_world), Ok(()), "the session's free camera can see unseen tiles");
     token.session.camera.set_free(false);
-    *TILES.lock().unwrap() = true;
+    see_all(sim_world, true);
     fx(e, |o| o.record.bounding_radius = 200.0);
     assert_eq!(base_queue(token, e, true, sim_world), Err(Stop::Unseen), "out of view");
     fx(e, |o| o.record.transformation.m[0][3] = -3.0);
@@ -798,7 +818,7 @@ fn a_plain_step_matches_the_whole_operation() {
                 wind: Ge3DPoint { x: 0.25, y: -0.5, z: 0.125 },
                 ..Default::default()
             };
-            let short = fx(plain, |fx| plain_step(token, plain, fx, &tick, sim_world)).expect("a plain kind");
+            let short = fx(plain, |fx| plain_step(token, fx, &tick, sim_world)).expect("a plain kind");
             let long = call_at(token, whole, EeGfxEffect3DOp::Step, EffectArg::None, tick, None, sim_world);
             assert_eq!((short, None), long, "{k:?} step {steps}");
             assert_eq!(save(plain, sim_world), save(whole, sim_world), "{k:?} step {steps}");
