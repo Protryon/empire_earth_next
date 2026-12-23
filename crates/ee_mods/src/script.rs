@@ -647,6 +647,10 @@ ops! {
         let (row, field) = a.list()?;
         s.things.list_len(row, field).map(|n| Out::Whole(n as i64))
     }
+    ListFind(s, a) {
+        let (row, field) = a.list()?;
+        Ok(s.things.list_find(row, field, a.value(1))?.map_or(Out::Nil, |at| Out::Whole(at as i64)))
+    }
     RuleGet(s, a) {
         let path = a.rule(s)?;
         Ok(match s.things.rule_get(&path, a.value(1))? {
@@ -731,11 +735,11 @@ ops! {
     }
     ListAppend(s, a) {
         let (row, field) = a.list()?;
-        s.things.list_change(row, field, a.number(1, "a list's value")?, true).map(|()| Out::Nil)
+        s.things.list_change(row, field, a.value(1), true).map(|()| Out::Nil)
     }
     ListRemove(s, a) {
         let (row, field) = a.list()?;
-        s.things.list_change(row, field, a.number(1, "a list's value")?, false).map(|()| Out::Nil)
+        s.things.list_change(row, field, a.value(1), false).map(|()| Out::Nil)
     }
     /// `ee.rules.combat.damage { minimum = 2 }`
     RuleCall(s, a) {
@@ -980,6 +984,18 @@ impl<Get: Op, Append: Op, Remove: Op> Callback for ListMember<Get, Append, Remov
     }
 }
 
+/// A list of a table's row has `find` too.
+struct TableListMember;
+impl Callback for TableListMember {
+    fn invoke(l: Context<'_>) -> i32 {
+        if l.type_of(2) == LUA_TSTRING && l.str_eq(2, c"find") {
+            l.push_cfunction(function::<ListFind>());
+            return 1;
+        }
+        ListMember::<ListGet, ListAppend, ListRemove>::invoke(l)
+    }
+}
+
 /// `ee.log(...)` and `print(...)`: a line of the log, the values with tabs between them.
 struct Log;
 impl Callback for Log {
@@ -1095,7 +1111,7 @@ fn set_up(l: Context<'_>) {
         (
             c"ee.list",
             &[
-                (get, Function::new::<ListMember<ListGet, ListAppend, ListRemove>>()),
+                (get, Function::new::<TableListMember>()),
                 (set, function::<ListSet>()),
                 (c"__len", function::<ListLen>()),
             ],
