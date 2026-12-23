@@ -107,7 +107,7 @@ const RO_CLIFF_TEXTURES: [&CStr; 13] = [
     c"textures\\cliffedge_5",
 ];
 
-/// `EERenderFrameInfo` (ee/EERenderLists.h), member for member: FillRenderLists' frame state.
+/// What one filling of the render lists knows of its frame (`EERenderFrameInfo`).
 pub(super) struct FrameInfo {
     pub(super) picked_unit: Option<UnitHandle>,
     pub(super) yaw: f32,
@@ -1595,7 +1595,6 @@ pub fn light_fade(owner: &crate::sim_world::WorldCell, down: bool, frames: u32) 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::mem::{offset_of, size_of};
 
     #[test]
     fn multipart_walk_starts_at_the_carrier_and_checks_each_link_generation() {
@@ -1640,13 +1639,6 @@ mod tests {
             assert!(f.selected_units.contains(&slot));
             assert_eq!(f.selected_unit, Some(slot));
         });
-    }
-
-    #[test]
-    fn the_frame_info_mirrors_the_cpp() {
-        assert_eq!(offset_of!(FrameInfo, yaw), size_of::<usize>());
-        assert_eq!(offset_of!(FrameInfo, frame), size_of::<usize>() + 8);
-        assert_eq!(offset_of!(FrameInfo, ambient), size_of::<usize>() + 8 + size_of::<u32>());
     }
 
     #[test]

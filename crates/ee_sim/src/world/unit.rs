@@ -270,6 +270,22 @@ pub struct RtsUnitLink {
     pub prev: usize,
 }
 
+/// The level rotation that faces a direction. It follows from the direction alone, so nothing has to clear it.
+#[derive(Clone, Copy, Debug)]
+struct Turn {
+    way: [f32; 2],
+    rotation: [[f32; 3]; 3],
+}
+
+impl Turn {
+    fn towards(way: [f32; 2]) -> Self {
+        let mut pose = ee_base::math::types::GeTransformation::IDENTITY;
+        let yaw = ee_base::math::um::um_arctan2(-way[0], way[1]);
+        pose.set_orientation(ee_base::math::transform::RotationOrder::Ypr, yaw, 0.0, 0.0);
+        Self { way, rotation: [0, 1, 2].map(|row: usize| [pose.m[row][0], pose.m[row][1], pose.m[row][2]]) }
+    }
+}
+
 /// Owned simulation unit (`EEUnit` or `EEComplexUnit`) stored in [`Units`].
 #[derive(Debug)]
 pub struct Unit {
@@ -290,6 +306,8 @@ pub struct Unit {
     pub waypoints: Option<Box<crate::units::waypoints::EeUnitsWaypoints>>,
     /// Embedded `GEPhysicalModel` (`location`, `model`, `scale`, `frame`).
     pub physical_model: UnitPhysicalModel,
+    /// The last turn on the spot, which a worker repeats every tick (not saved).
+    last_turn: Option<Turn>,
     /// Temporary saved unit IDs loaded before `RepairPointers` resolves them to [`UnitId`]s.
     pub pending_load_refs: Option<Box<PendingComplexUnitRefs>>,
     /// Goal queues of a complex unit.
@@ -310,6 +328,16 @@ impl Unit {
         self.key
     }
 
+    /// Turn level on the spot, towards `way` from here.
+    pub(crate) fn turn(&mut self, way: [f32; 2]) {
+        let same = |last: &Turn| last.way.map(f32::to_bits) == way.map(f32::to_bits);
+        let turn = self.last_turn.filter(same).unwrap_or_else(|| Turn::towards(way));
+        self.last_turn = Some(turn);
+        for (row, turned) in self.physical_model.location.m.iter_mut().zip(&turn.rotation) {
+            row[..3].copy_from_slice(turned);
+        }
+    }
+
     /// Creates a fresh default-initialized `Unit` with `reference_count = 1` and identity physical model.
     pub fn new(is_complex_alloc: bool) -> Self {
         let complex = EeUnitsComplexUnitFields {
@@ -326,6 +354,7 @@ impl Unit {
             complex,
             waypoints: None,
             physical_model: UnitPhysicalModel::new(),
+            last_turn: None,
             pending_load_refs: None,
             owned_goal_queues: Vec::new(),
             contacts: Vec::new(),
@@ -1022,6 +1051,25 @@ impl Units {
 mod tests {
     use super::*;
     use crate::ids::PlayerId;
+
+    /// A remembered turn gives the rotation of the full placement, also after the unit was turned otherwise.
+    #[test]
+    fn a_repeated_turn_is_the_full_rotation() {
+        use ee_base::math::transform::RotationOrder;
+        let mut unit = Unit::new(true);
+        for way in [[1.5, -2.0], [1.5, -2.0], [-0.0, 3.0], [0.0, 3.0], [0.0, 0.0], [1.5, -2.0]] {
+            let mut full = unit.physical_model.location;
+            full.m[0][3] = 7.25;
+            unit.physical_model.location = full;
+            full.set_orientation(RotationOrder::Ypr, ee_base::math::um::um_arctan2(-way[0], way[1]), 0.0, 0.0);
+            unit.turn(way);
+            assert_eq!(
+                unit.physical_model.location.m.map(|r| r.map(f32::to_bits)),
+                full.m.map(|r| r.map(f32::to_bits))
+            );
+            unit.physical_model.location.set_orientation(RotationOrder::Ypr, 0.3, 0.2, 0.1);
+        }
+    }
 
     #[test]
     fn cargo_selection_keeps_holes_and_requires_the_passenger_generation() {

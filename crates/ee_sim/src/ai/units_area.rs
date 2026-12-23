@@ -351,8 +351,8 @@ mod tests {
         assert_eq!(lookup(&areas, 1), AreaHandle::from_raw(12));
         assert_eq!(lookup(&areas, 2), AreaHandle::from_raw(usize::MAX));
     }
-    const LAND: AreaHandle = AreaHandle::fixture(0x8500);
-    const SEA: AreaHandle = AreaHandle::fixture(0x8501);
+    const LAND: AreaHandle = AreaHandle::issued(0x8500);
+    const SEA: AreaHandle = AreaHandle::issued(0x8501);
 
     fn fixture(x: i32) -> (crate::World, EeAStarCmRecord) {
         let mut world = crate::World::new();

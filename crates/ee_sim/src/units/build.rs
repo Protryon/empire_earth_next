@@ -2424,8 +2424,9 @@ pub(crate) mod tests {
         let (key, worker) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
         world.goals_mut().enable_fixture_orders();
         let worker = UnitHandle::from_u64(worker).unwrap();
-        let site = world.units_mut().insert(Box::new(crate::world::Unit::new(false)), false).1;
-        let target = UnitHandle::from_u64(site).unwrap();
+        let mut site = Box::new(crate::world::Unit::new(false));
+        site.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_UNIT;
+        let target = UnitHandle::from_u64(world.units_mut().insert(site, false).1).unwrap();
         let new_order =
             |world: &mut crate::World| GoalSeed::BuildByWorker { worker, target }.insert_in(world, true).unwrap();
         let missing = new_order(&mut world);

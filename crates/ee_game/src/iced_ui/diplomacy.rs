@@ -113,7 +113,7 @@ const RES_ICON_UVS: [[u32; 4]; 5] = [
 ];
 
 /// Fractional rectangles from `dbuiforms.csv`, `dbuiback.csv`, and `dbuicontrols.csv` (form 27).
-const RECT_FORM: [f32; 4] = [0.04398827, 0.06518905, 0.95796674, 0.84745765];
+pub(super) const RECT_FORM: [f32; 4] = [0.04398827, 0.06518905, 0.95796674, 0.84745765];
 const RECT_PANEL: [f32; 4] = [0.042033236, 0.06258149, 0.9599218, 0.84745765];
 const RECT_TITLE: [f32; 4] = [0.05376344, 0.06518905, 0.9481916, 0.11734029];
 

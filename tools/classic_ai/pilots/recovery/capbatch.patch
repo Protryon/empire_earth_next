@@ -1,0 +1,31 @@
+--- a/classic_lua/civ.lua
++++ b/classic_lua/civ.lua
+@@ -434,4 +434,17 @@
+         return
+     end
++    -- Let the last group reach its post before diverting more
++    -- workers. Drop an old reservation if travel failed.
++    local civ, batch
++    if u.type == C.town_center and view.era >= ERA.bronze and U.hire_for_jobs(memory) then
++        civ = M.state(memory)
++        batch = civ.capitol_batch
++        if batch and batch.id == id and view.time - batch.since < 18000 then
++            room = math.min(room, batch.left)
++            if room <= 0 then return end
++        else
++            batch = {id=id, since=view.time}
++        end
++    end
+     local island = memory.t.island or memory.t.planets
+     if island and u.type == C.town_center then
+@@ -473,5 +486,9 @@
+             print(string.format("classic_lua capital.fill id=%d x=%d y=%d room=%d sent=%d", id, u.x, u.y, room, #ids))
+         end
+-        ai.garrison(ids, id)
++        local result = ai.garrison(ids, id)
++        if batch and result == "ok" then
++            batch.left = room - #ids
++            civ.capitol_batch = batch
++        end
+         local rm = R.state(memory)
+         for _, cid in ipairs(ids) do

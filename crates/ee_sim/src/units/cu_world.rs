@@ -35,8 +35,8 @@ const MOVEMENT_SPACE: i64 = 8;
 /// the sight's off-map tile
 const OFF_MAP: i64 = -10000;
 /// the walk and swim animations
-const ANIMATION_WALK: i64 = 2;
-const ANIMATION_SWIM: i64 = 0xd;
+pub(super) const ANIMATION_WALK: i64 = 2;
+pub(super) const ANIMATION_SWIM: i64 = 0xd;
 
 struct S<'h, H: CuHost + ?Sized> {
     h: &'h mut H,

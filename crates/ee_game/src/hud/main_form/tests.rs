@@ -227,6 +227,7 @@ const GOLDEN_MODES: &str = include_str!("../golden_main_form_modes.txt");
 fn golden_main_form_modes() {
     let world = &mut World::new();
     let mut kinds = std::collections::BTreeMap::new();
+    let mut dropped = 0;
     for (k, line) in GOLDEN_MODES.lines().enumerate() {
         let mut fields = line.split('|');
         let head: Vec<&str> = fields.next().unwrap().split(' ').collect();
@@ -237,7 +238,15 @@ fn golden_main_form_modes() {
             "K" => construct(&mut h, world),
             "E" => set_entity_group(&mut h, a, world),
             "U" => set_ui_state(&mut h, state_mode(a), world),
-            "H" => set_hot_key_mode(&mut h, HotKeyMode::from_number(a)),
+            "H" => {
+                // The recording also sets mode 3, which left both groups as they were. The game only ever set mode 0.
+                let Some(mode) = HotKeyMode::from_number(a) else {
+                    assert_eq!(a, 3, "line {}", k + 1);
+                    dropped += 1;
+                    continue;
+                };
+                set_hot_key_mode(&mut h, mode);
+            }
             "B" => build_unit(&mut h, a, b, world),
             "G" => start_gate(&mut h, a, world),
             "W" => start_wall(&mut h, a, world),
@@ -248,6 +257,7 @@ fn golden_main_form_modes() {
         assert_eq!(h.at, h.calls.len(), "line {}: calls missing", k + 1);
         *kinds.entry(kind.to_string()).or_insert(0) += 1;
     }
+    assert_eq!((dropped, kinds["H"]), (12, 47));
     for kind in ["K", "E", "U", "H", "B", "G", "W", "A", "F", "P"] {
         assert!(kinds.get(kind).copied().unwrap_or(0) >= 20, "{kinds:?}");
     }
