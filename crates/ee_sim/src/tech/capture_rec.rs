@@ -11,8 +11,6 @@ use crate::tech::nodes::{EeTechNodeDataFields, EeTechNodeFields, EeTechTreeField
 
 /// The bytes of a node's state ([`capture_node`])
 pub const EE_TECH_CAPTURE_NODE_SIZE: u32 = 17 * 4;
-/// The bytes an epoch adds to its node's state ([`ee_tech_capture_epoch`])
-pub const EE_TECH_CAPTURE_EPOCH_SIZE: u32 = 3 * 4;
 /// The bytes of a tree's state ([`capture_tree`])
 pub const EE_TECH_CAPTURE_TREE_SIZE: u32 = 5 * 4;
 

@@ -27,7 +27,6 @@ pub const EE_GAME_SIZE_gScenarioExtension: usize = 8;
 pub const EE_GAME_SIZE_gU530B88: usize = 8;
 pub const EE_GAME_SIZE_gCampaignExtension: usize = 8;
 pub const EE_GAME_SIZE_gGamePreferences: usize = 2096;
-pub const EE_GAME_SIZE_gWorld: usize = 3712;
 pub const EE_GAME_SIZE_gTechTree: usize = 88;
 pub const EE_GAME_SIZE_gPathManager: usize = 16;
 pub const EE_GAME_SIZE_gGameState: usize = 1680;
