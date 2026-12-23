@@ -326,7 +326,7 @@ fn find_unit(
         return Some(hit);
     }
     let mut k = owner.picker.lock();
-    let Some(models) = k.models.upgrade() else { return None };
+    let models = k.models.upgrade()?;
     let view = EeGfxPickView {
         viewport: k.viewport,
         orthographic: k.orthographic,
