@@ -1,0 +1,24 @@
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -219,8 +219,9 @@
+     -- (with the manifest's sees_all the odds count every raider, seen or not, as the classic's: ai.enemy_force; the
+     -- fighters still go for the raiders seen)
++    local force = 0
+     if memory.t.sees_all and ai.enemy_force ~= nil then
+         local n, ahp, aat = ai.enemy_force(attacker_player, x, y, MILITIA_RANGE)
+         if n ~= nil and n > 0 then
+-            rhp, rat = ahp, aat
++            rhp, rat, force = ahp, aat, n
+         end
+     end
+@@ -346,8 +347,8 @@
+             end
+             print(string.format("classic_lua militia.rally victim=%d xy=%d,%d raiders=%d classes=%s towers=%d"
+-                .. " covered=%d mobile=%d soldiers=%d nearby=%d sent=%d only=%d",
++                .. " covered=%d mobile=%d soldiers=%d nearby=%d sent=%d only=%d force=%d hp=%d attack=%d",
+                 victim.id, x, y, #raiders, table.concat(detail, "/"), towers, in_range,
+                 (hp - added_hp) * (at - added_at) * 1000 >= required and 1 or 0,
+-                #soldiers, #citizens, #mobilized, army_only and 1 or 0))
++                #soldiers, #citizens, #mobilized, army_only and 1 or 0, force, rhp, rat))
+         end
+         R.add_idle_batch(rm, mobilized)

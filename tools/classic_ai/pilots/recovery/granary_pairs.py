@@ -316,6 +316,31 @@ def check_garrisons(before, after, seat):
         raise ValueError("incomplete garrison comparison")
 
 
+def check_militia(before, after, seat):
+    """A larger raid may lower the reported odds for the same withdrawal."""
+    prefix = rf"EE-AI (\d+) p{seat} (?:next|-) next\.print classic_lua militia"
+    count = re.compile(prefix + r"\.count at=\d+,\d+ visible=([12]) force=(\d+) \| f=\d+ w=\d+ s=\d+ g=\d+ i=\d+")
+    odds = re.compile(prefix + r" (?:run|fight) citizens=\d+ soldiers=\d+ raiders=([12]) odds=(\d+\.\d{2}) ")
+    expected = iter(before)
+    last = None
+    for line in after:
+        event = count.fullmatch(line.rstrip())
+        if event:
+            if int(event[3]) <= 2 or last and last[0] == event[1]:
+                raise ValueError(f"invalid militia count at {event[1]}")
+            last = event[1], event[2]
+            continue
+        old = next(expected, None)
+        if old == line:
+            continue
+        a, b = odds.match(old or ""), odds.match(line)
+        if (not a or not b or last != (b[1], b[2]) or float(a[3]) < float(b[3])
+                or old != line[:b.start(3)] + a[3] + line[b.end(3):]):
+            raise ValueError(f"unexpected militia change on identical ticks: {old!r} vs {line!r}")
+    if next(expected, None) is not None:
+        raise ValueError("missing decisions on identical ticks")
+
+
 def first_change(a, b, audit_seat=None, refill_seat=None, blocked=False, army_seat=None, audit_army=None,
                  cutter_seat=None, forage_seat=None, garrison_seat=None, handoff_seat=None):
     def decisions(root):
@@ -336,6 +361,9 @@ def first_change(a, b, audit_seat=None, refill_seat=None, blocked=False, army_se
             return None, None
         if audit_army is not None:
             after = decisions(b)
+            if audit_army == "militia":
+                check_militia(decisions(a), after, army_seat)
+                return None, None
             if audit_army in ("assembly", "both"):
                 after = without_assembly_reports(after, army_seat)
             if audit_army in ("retire", "both"):
@@ -450,7 +478,7 @@ if __name__ == "__main__":
                        help="on identical ticks check skipped blocked-plot requests and their cooldown reports")
     audit.add_argument("--audit-refills", action="store_true",
                        help="on identical ticks check commands and allow only the unpaid citizen ledger to differ")
-    audit.add_argument("--audit-army", choices=("retire", "assembly", "both"),
+    audit.add_argument("--audit-army", choices=("retire", "assembly", "both", "militia"),
                        help="on identical ticks check commands and allow the specified army reports")
     audit.add_argument("--audit-cutters", action="store_true",
                        help="on identical ticks allow only the changed seat's extra cutter reports")

@@ -218,20 +218,27 @@ local function militia(memory, victim, attacker_player, time)
     local raiders, rhp, rat = soldiers_of(ai.seen{player = attacker_player, near = {x, y, MILITIA_RANGE}})
     -- (with the manifest's sees_all the odds count every raider, seen or not, as the classic's: ai.enemy_force; the
     -- fighters still go for the raiders seen)
+    local force = #raiders
     if memory.t.sees_all and ai.enemy_force ~= nil then
         local n, ahp, aat = ai.enemy_force(attacker_player, x, y, MILITIA_RANGE)
         if n ~= nil and n > 0 then
             rhp, rat = ahp, aat
+            -- Use the same head count as the strength estimate for the
+            -- decision to commit workers. Keep targeting visible units.
+            if targeted_retreat(memory) then force = math.max(force, n) end
         end
     end
     if #raiders == 0 then
         return
     end
+    if #raiders <= MAX_RAIDERS and force > MAX_RAIDERS then
+        print(string.format("classic_lua militia.count at=%d,%d visible=%d force=%d", x, y, #raiders, force))
+    end
     -- Don't pull the main force away from town to defend a remote mine.
     -- From Copper onward, leave large raids to the army. A tower's hit
     -- points cannot absorb the damage being dealt to field workers.
     local remote = remote_raid(memory, victim)
-    local army_only = memory.cp and memory.cp.era >= ERA.copper and #raiders > MAX_RAIDERS
+    local army_only = memory.cp and memory.cp.era >= ERA.copper and force > MAX_RAIDERS
     -- A lone warship can bombard the shore. Citizens sent to fight
     -- it bunch up at the water's edge. Keep them out of the attack
     -- and out of the strength estimate, even with a tower in range.
@@ -263,7 +270,7 @@ local function militia(memory, victim, attacker_player, time)
         for _, id in ipairs(ai.units{category = "building", built = true, near = {x, y, DEFEND_RANGE}}) do
             local u = ai.unit(id)
             if u ~= nil and (u.attack or 0) > 0 and u.type:find("tower") ~= nil then
-                if #raiders <= MAX_RAIDERS and near(u, x, y, MILITIA_TOWER_RANGE) then
+                if force <= MAX_RAIDERS and near(u, x, y, MILITIA_TOWER_RANGE) then
                     hp, at = hp + (u.hp or 0), at + u.attack
                 end
                 local dd = R.d2(u.x, u.y, victim.x, victim.y)

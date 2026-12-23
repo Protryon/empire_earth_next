@@ -12,12 +12,14 @@
 
 use crate::hud::main_game::*;
 use crate::hud::main_group::Behavior;
+use crate::hud::resource::Resource;
 use crate::input::camera::*;
 use crate::input::hot_keys::*;
 use crate::input::mouse_modes::MouseMode;
 use crate::ui_runtime::cpp_events::ScreenEvent;
 use ee_base::math::types::Ge2DPoint;
 use ee_base::math::um::lrintf;
+use ee_sim::game_ids::EESoundID;
 use ee_sim::World;
 
 // ---- the form's controls (`EEUIManager.h`'s kMainGame*), the states and the strings
@@ -26,7 +28,7 @@ use ee_sim::World;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum HudControl {
     /// The count of a resource, 0 to 4.
-    Resource(u32),
+    Resource(Resource),
     /// The game's result, or that it is paused.
     Result,
     /// A team's time left until its wonders win, 0 to 4.
@@ -52,7 +54,7 @@ impl HudControl {
     pub(crate) fn id(self) -> u32 {
         use crate::iced_ui::hud::*;
         match self {
-            Self::Resource(resource) => CTL_FOOD + resource,
+            Self::Resource(resource) => CTL_FOOD + resource.index() as u32,
             Self::Result => CTL_WIN_LOSE,
             Self::WonderCountdown(row) => CTL_WONDER_FIRST + row,
             Self::Population => CTL_POPULATION,
@@ -85,6 +87,53 @@ pub enum ClockMode {
     FrameRate,
 }
 
+/// The form's controls that are shown and hidden together (`dbuicontrols`' `mGroup`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ControlGroup {
+    /// The resources and the epoch, the map's and the menus' buttons.
+    Always = 0,
+    /// The selected unit's panel.
+    Unit = 1,
+    Statistics = 2,
+    /// The chat lines, the clock and the game's result.
+    Messages = 3,
+    Formations = 8,
+    Behaviors = 9,
+}
+
+/// What the form's main panel shows.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum MainPanel {
+    #[default]
+    Unit,
+    Statistics,
+}
+
+/// A menu that opens over the selected unit's panel.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum UnitMenu {
+    Behaviors,
+    Formations,
+}
+
+impl UnitMenu {
+    pub const ALL: [Self; 2] = [Self::Behaviors, Self::Formations];
+
+    pub fn controls(self) -> ControlGroup {
+        match self {
+            Self::Behaviors => ControlGroup::Behaviors,
+            Self::Formations => ControlGroup::Formations,
+        }
+    }
+
+    pub fn background(self) -> u32 {
+        match self {
+            Self::Behaviors => crate::iced_ui::hud::BG_UNIT_BEHAVIOR,
+            Self::Formations => crate::iced_ui::hud::BG_FORMATION,
+        }
+    }
+}
+
 /// Which of the form's two hot key groups listen.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum HotKeyMode {
@@ -104,6 +153,16 @@ impl ClockMode {
             // The original hid the clock for every other number, and its next change showed the game's time.
             _ => Self::Hidden,
         }
+    }
+}
+
+#[cfg(test)]
+impl ControlGroup {
+    /// None for a number no control of the form has.
+    pub fn from_number(number: i64) -> Option<Self> {
+        [Self::Always, Self::Unit, Self::Statistics, Self::Messages, Self::Formations, Self::Behaviors]
+            .into_iter()
+            .find(|&group| group as i64 == number)
     }
 }
 
@@ -211,8 +270,8 @@ pub(crate) trait FormHost {
 
     /// `gWorld.GetCurrentPlayer() != NULL`.
     fn has_player(&mut self, world: &mut World) -> bool;
-    /// The current player's `mResourceCaps[resource + 2]`.
-    fn resource(&mut self, resource: i64, world: &mut World) -> i32;
+    /// How much of `resource` the current player has.
+    fn resource(&mut self, resource: Resource, world: &mut World) -> i32;
     fn population(&mut self, world: &mut World) -> i32;
     fn population_limit(&mut self, world: &mut World) -> i32;
     /// The current player's `mGameResult`: 0 none yet, 1 won.
@@ -248,14 +307,11 @@ pub(crate) trait FormHost {
     fn set_button_blinking(&mut self, blinking: bool);
     /// `mDrawToolTipShadow`.
     fn set_tooltip_shadow(&mut self, shadow: bool);
-    /// `mEntityGroup`, `None` before one was set (`mEntityGroupSet`).
-    fn entity_group(&mut self) -> Option<i64>;
-    fn set_entity_group_field(&mut self, group: i64);
-    /// `mEntityGroup = 0` alone, and `mEntityGroupSet = false`: the constructor's.
+    /// The controls the main panel shows, `None` before some were set.
+    fn entity_group(&mut self) -> Option<ControlGroup>;
+    fn set_entity_group_field(&mut self, group: ControlGroup);
     fn clear_entity_group(&mut self);
-    fn clear_entity_group_set(&mut self);
-    /// `mCurrentGroup`: the index into the panel groups.
-    fn set_current_group(&mut self, group: u32);
+    fn set_main_panel(&mut self, panel: MainPanel);
     /// `mMediaID`, -1 for none.
     fn set_media_id(&mut self, media: i32);
     /// `mB5F0`.
@@ -369,7 +425,7 @@ pub(crate) trait FormHost {
     /// `SetMasterVolume(gMasterVolume)`.
     fn apply_master_volume(&mut self);
     /// `gSoundManager->Play(EESoundObject::Get(sound)->GetSampleID(), ...)`.
-    fn play_sound(&mut self, sound: i64);
+    fn play_sound(&mut self, sound: EESoundID);
     /// `GetTotalPlayTimeInMilli(sample)`.
     fn play_time(&mut self, sample: u32) -> i32;
 
@@ -429,9 +485,9 @@ pub(crate) trait FormHost {
     /// `SetHotKeyGroupEnabled(group, enabled)`.
     fn enable_hot_keys(&mut self, group: usize, enabled: bool);
     /// `GetEntityGroup(group)->Enable()` or `Disable()`.
-    fn enable_entity_group(&mut self, group: i64, enabled: bool);
+    fn enable_entity_group(&mut self, group: ControlGroup, enabled: bool);
     /// The same on `gUIManager->GetMainGameForm()`.
-    fn enable_main_entity_group(&mut self, group: i64, enabled: bool) {
+    fn enable_main_entity_group(&mut self, group: ControlGroup, enabled: bool) {
         self.enable_entity_group(group, enabled);
     }
     /// `GetBackgroundByID(id)->SetVisibility(shown)`.
@@ -527,6 +583,7 @@ pub enum Retired {
     CopyDataStart,
     /// `mErrorCriticalSection` made.
     CreateErrorLock,
+    ClearEntityGroupSet,
     /// `mStringsChanged = false`.
     ClearLogChanged,
     AppendLogLine,
@@ -633,9 +690,9 @@ fn preview_wall(h: &mut impl FormHost, world: &mut World) {
 /// `EEUIFMainGame::RefreshStatus` (0x266a3b).
 pub(crate) fn refresh_status(h: &mut impl StatusHost, world: &mut World) {
     // the five resources, set when the label's number differs
-    for i in 0..5 {
-        let value = h.resource(i64::from(i), world);
-        let label = HudControl::Resource(i);
+    for resource in Resource::ALL {
+        let value = h.resource(resource, world);
+        let label = HudControl::Resource(resource);
         if value != h.label_number(label) {
             h.set_label_number(label, value);
         }
@@ -791,9 +848,6 @@ pub(crate) fn show_information(h: &mut impl FormHost, world: &mut World) {
 
 // ---- the form's construction and modes: the panel group's select, the tests, the hot keys
 
-/// `kSoundButton1`, `kSoundButton2`.
-pub const EE_SCREENS_MF_SOUND_BUTTON1: i64 = 0x207;
-pub const EE_SCREENS_MF_SOUND_BUTTON2: i64 = 0x208;
 /// The volcano's tech (its calamity mode shows a volcano ghost).
 pub const EE_SCREENS_MF_TECH_VOLCANO: i64 = 0x3f9;
 
@@ -1023,7 +1077,7 @@ pub(crate) fn construct(h: &mut impl FormHost, world: &mut World) {
     h.set_cursor_locked(false);
     h.set_ui_state_field(MouseMode::Normal);
     h.clear_entity_group();
-    h.set_current_group(0);
+    h.set_main_panel(MainPanel::Unit);
     for index in 0..6 {
         h.create_group(index);
     }
@@ -1036,14 +1090,15 @@ pub(crate) fn construct(h: &mut impl FormHost, world: &mut World) {
         h.create_action(action);
     }
     h.set_media_id(-1);
-    h.clear_entity_group_set();
+    #[cfg(test)]
+    h.retired(Retired::ClearEntityGroupSet);
     #[cfg(test)]
     h.retired(Retired::ClearLogChanged);
     h.set_clock_mode(ClockMode::Hidden);
-    h.enable_entity_group(0, true);
-    set_entity_group(h, 1, world);
-    h.enable_entity_group(9, false);
-    h.enable_entity_group(8, false);
+    h.enable_entity_group(ControlGroup::Always, true);
+    set_entity_group(h, ControlGroup::Unit, world);
+    h.enable_entity_group(ControlGroup::Behaviors, false);
+    h.enable_entity_group(ControlGroup::Formations, false);
     // Only the recorded constructor trace fills the mode tables and registers toolkit mouse events.
     #[cfg(test)]
     {
@@ -1088,7 +1143,7 @@ pub(crate) fn set_ui_state(h: &mut impl FormHost, mode: MouseMode, world: &mut W
 
 /// `EEUIFMainGame::SetEntityGroup` (0x2655da): the old entity group off (once one was set), the new one on, the
 /// current panel group selected, mode 0, the bottom panel redrawn.
-pub(crate) fn set_entity_group(h: &mut impl FormHost, group: i64, world: &mut World) {
+pub(crate) fn set_entity_group(h: &mut impl FormHost, group: ControlGroup, world: &mut World) {
     if let Some(old) = h.entity_group() {
         h.enable_entity_group(old, false);
     }
@@ -1110,12 +1165,12 @@ pub(crate) fn build_unit(h: &mut impl FormHost, unit: i64, tech: i64, world: &mu
         return;
     }
     if h.can_produce(tech, world) {
-        h.play_sound(EE_SCREENS_MF_SOUND_BUTTON1);
+        h.play_sound(EESoundID::kSoundButton1);
         h.set_build_technology(tech);
         set_ui_state(h, MouseMode::Build, world);
         h.ghost_of_node(world);
     } else {
-        h.play_sound(EE_SCREENS_MF_SOUND_BUTTON2);
+        h.play_sound(EESoundID::kSoundButton2);
         h.log_held_text();
     }
 }
@@ -1134,7 +1189,7 @@ pub(crate) fn start_gate(h: &mut impl FormHost, tech: i64, world: &mut World) {
     h.set_build_technology(tech);
     h.begin_gate(tech, world);
     set_ui_state(h, MouseMode::Gate, world);
-    h.play_sound(EE_SCREENS_MF_SOUND_BUTTON1);
+    h.play_sound(EESoundID::kSoundButton1);
 }
 
 /// `EEUIFMainGame::StartWall` (0x266594): the wall placement (mode 6) of a tech whose node has a unit class.
@@ -1145,7 +1200,7 @@ pub(crate) fn start_wall(h: &mut impl FormHost, tech: i64, world: &mut World) {
     h.set_build_technology(tech);
     h.begin_wall(tech, world);
     set_ui_state(h, MouseMode::Wall, world);
-    h.play_sound(EE_SCREENS_MF_SOUND_BUTTON1);
+    h.play_sound(EESoundID::kSoundButton1);
 }
 
 /// `EEUIFMainGame::StartCalamity` (0x26662d): a tech's calamity with the selection's first unit as its caster, cast
@@ -1179,7 +1234,7 @@ pub(crate) fn start_targeting(h: &mut impl FormHost, mode: MouseMode, world: &mu
         return;
     }
     set_ui_state(h, mode, world);
-    h.play_sound(EE_SCREENS_MF_SOUND_BUTTON1);
+    h.play_sound(EESoundID::kSoundButton1);
     h.set_shown(HudControl::CancelMode, true);
     h.refresh_main_form();
 }
@@ -1280,9 +1335,9 @@ pub(crate) fn open(h: &mut impl FormHost, world: &mut World) {
     h.open_main_group(world);
     update_background_media(h, false, world);
     h.set_shown(HudControl::MiniMap, true);
-    h.set_current_group(0);
-    set_entity_group(h, 1, world);
-    h.enable_entity_group(3, true);
+    h.set_main_panel(MainPanel::Unit);
+    set_entity_group(h, ControlGroup::Unit, world);
+    h.enable_entity_group(ControlGroup::Messages, true);
     if h.has_player(world) && h.has_technologies(world) {
         h.hold_epoch_title(world);
     } else {
@@ -1294,12 +1349,11 @@ pub(crate) fn open(h: &mut impl FormHost, world: &mut World) {
     unit_panels_off(h);
 }
 
-/// The main game form's two unit panels off: entity group 9 and background 0x97, entity group 8 and background
-/// 0x98 (`gUIManager->GetMainGameForm()`'s).
+/// The main game form's two unit menus closed (`gUIManager->GetMainGameForm()`'s).
 pub(crate) fn unit_panels_off(h: &mut impl FormHost) {
-    for (group, background) in [(9, 0x97), (8, 0x98)] {
-        h.enable_main_entity_group(group, false);
-        h.show_main_background(background, false);
+    for menu in UnitMenu::ALL {
+        h.enable_main_entity_group(menu.controls(), false);
+        h.show_main_background(menu.background(), false);
     }
 }
 
@@ -1346,7 +1400,7 @@ pub(crate) fn update_background_media(h: &mut impl FormHost, only_if_visible: bo
 }
 
 /// `EEUIFMainGame::ShowAllBackgrounds` (0x26568e): the backgrounds 0x67..0x7c but 0x6b and the unit panels'
-/// (0x6f..0x71), then 0x65, 0x90, 0x8f, 0x91 shown, entity groups 0 and 1 on, everything redrawn.
+/// (0x6f..0x71), then 0x65, 0x90, 0x8f, 0x91 shown, the standing and the unit's controls on, everything redrawn.
 pub(crate) fn show_all_backgrounds(h: &mut impl FormHost) {
     for id in 0x67..0x7d {
         if id != 0x6b && !(0x6f..=0x71).contains(&id) {
@@ -1356,19 +1410,19 @@ pub(crate) fn show_all_backgrounds(h: &mut impl FormHost) {
     for id in [0x65, 0x90, 0x8f, 0x91] {
         h.show_background(id, true);
     }
-    for group in 0..2 {
+    for group in [ControlGroup::Always, ControlGroup::Unit] {
         h.enable_entity_group(group, true);
     }
     h.redraw_all();
 }
 
 /// `EEUIFMainGame::HideAllBackgrounds` (0x266960): the backgrounds 0x67..0x7c, then 0x64, 0x65, 0x90, 0x8f, 0x91
-/// hidden, entity groups 0 to 2 off.
+/// hidden, the standing, the unit's and the statistics' controls off.
 pub(crate) fn hide_all_backgrounds(h: &mut impl FormHost) {
     for id in (0x67..0x7d).chain([0x64, 0x65, 0x90, 0x8f, 0x91]) {
         h.show_background(id, false);
     }
-    for group in 0..3 {
+    for group in [ControlGroup::Always, ControlGroup::Unit, ControlGroup::Statistics] {
         h.enable_entity_group(group, false);
     }
 }

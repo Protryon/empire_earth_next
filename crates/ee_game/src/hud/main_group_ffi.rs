@@ -94,10 +94,8 @@ impl GroupHost for Panel {
         hud_model::record_visible(control, shown);
     }
     fn close_unit_panels(&mut self) {
-        // the behaviors' (9, background 0x97) and the formations' (8, 0x98)
-        for (group, background) in [(9, 0x97), (8, 0x98)] {
-            hud_model::record_group(group, false);
-            hud_model::record_background(background, false);
+        for menu in crate::hud::main_form::UnitMenu::ALL {
+            hud_model::close_menu(menu);
         }
     }
 
