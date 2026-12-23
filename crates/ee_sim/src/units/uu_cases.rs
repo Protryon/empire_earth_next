@@ -1006,4 +1006,30 @@ mod tests {
         assert_eq!(site(&owner_a, UnitHandle::from_u64(u_a)), (UnitHandle::from_u64(res_a), 111, Some(uid_a)));
         assert_eq!(site(&owner_b, UnitHandle::from_u64(u_b)), (UnitHandle::from_u64(res_b), 222, Some(uid_b)));
     }
+
+    #[test]
+    fn a_tile_list_entry_whose_unit_is_gone_is_left_out() {
+        let mut world = World::new();
+        let mut unit = || world.units_mut().insert_unit(Box::new(Unit::new(true)), true);
+        let ((_, first), (gone, stale), (_, last)) = (unit(), unit(), unit());
+        let mut map = Box::new(crate::world::map::Map::new(1.0));
+        map.rts.mSize = 1;
+        map.rts.mU19561C = 1;
+        map.reserve_tiles(1);
+        map.reset_grid(1);
+        let (index, _) = map.take_next_tile(0.0).unwrap();
+        map.set_grid_slot(0, 0, Some(index));
+        for unit in [last, stale, first] {
+            map.tile_mut(0, 0).unwrap().add_unit_raw(unit);
+        }
+        world.install_map(map);
+        world.units_mut().remove(gone);
+        let mut units = Vec::new();
+        assert_eq!(super::super::uu::units_on_tiles_in(&mut View(&world), &[[0, 0]], &mut units), 2);
+        assert_eq!(units, [first, last]);
+        units.clear();
+        let area = [0.25, 0.25, 0.75, 0.75];
+        assert_eq!(super::super::uu_note::units_in_rectangle_in(&mut View(&world), area, &mut units), 2);
+        assert_eq!(units, [first, last]);
+    }
 }

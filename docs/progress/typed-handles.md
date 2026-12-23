@@ -383,7 +383,23 @@ The chain of placed units links `UnitHandle`s, a unit order names its group by `
 | A chain change for no unit | Ran on unit 0 and changed nothing | Does nothing |
 | Resorting a unit that is not in the chain | Looked its neighbours up | Returns at once |
 
-Tests hold each of the three: `a_preview_whose_class_is_missing_makes_no_ghost` and `a_class_the_world_does_not_have_gets_no_ghost`, and the last part of `the_tile_chain_links_after_a_head_or_a_unit`.
+### Where units/ does something else than before, and the test that says so
+
+The declared changes of `rust-handles2` to `rust-handles5` in the tables above, each with its test.
+
+| Case | Test |
+|---|---|
+| A preview whose class is missing makes no ghost | `ghost_make_tests.rs` `a_preview_whose_class_is_missing_makes_no_ghost`; over the game's host, `ghost_preview.rs` `a_class_the_world_does_not_have_gets_no_ghost` |
+| A chain change for no unit does nothing | `placement.rs` `the_tile_chain_links_after_a_head_or_a_unit` |
+| Resorting a unit that is not in the chain returns at once | The same test |
+| A tile's entry whose unit is gone is left out | `uu_cases.rs` `a_tile_list_entry_whose_unit_is_gone_is_left_out` |
+| A contact that names no unit changes nothing | `cu_records.rs` `a_contact_that_names_no_unit_changes_nothing` |
+| A cheat's building without a complex unit is not completed | `uh_body_tests.rs` `the_cheats_units`: the host answers no complex unit, and completing panics |
+| A loaded image has no unit and no player until the repair | `obj_fields.rs` `tile_lookup_checks_both_the_owner_and_dense_slot` |
+| The editor lifts or moves no unit | No test: `editor_place_host.rs` is not built in tests. `eu_body::game::move_to_in` takes a `UnitHandle`, so it cannot be called without a unit |
+| A 0 among the players who share a building's sight | No test: the list is a `Vec<PlayerHandle>`, which cannot hold a 0 |
+
+The older declared changes ("units/ without a unit", "the player's lists", "goals without a unit", "calls without a player", "calls without a unit, town or herd") are not in this list. Nobody has checked which of them have a test.
 
 ## The game crate: players, units and classes
 

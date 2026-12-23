@@ -1876,6 +1876,24 @@ mod tests {
     }
 
     #[test]
+    fn a_contact_that_names_no_unit_changes_nothing() {
+        let mut world = World::new();
+        let (id, unit) = world.units_mut().insert_unit(Box::new(Unit::new(true)), true);
+        let (peer_id, peer) = world.units_mut().insert_unit(Box::new(Unit::new(true)), true);
+        crate::units::cu_cargo::add_contact_in(&mut world, Some(unit), Some(peer));
+        let state = |world: &World| {
+            let holders = [id, peer_id].map(|id| world.units().holders(id));
+            (world.units().get(id).unwrap().contacts().to_vec(), holders)
+        };
+        let before = state(&world);
+        assert_eq!(before.0, [peer]);
+        crate::units::cu_cargo::add_contact_in(&mut world, Some(unit), None);
+        assert_eq!(state(&world), before);
+        assert!(!Change::Field(Field::RemoveContact(peer)).apply(&mut world, None));
+        assert_eq!(state(&world), before);
+    }
+
+    #[test]
     fn passenger_lookup_and_clearance_use_the_first_matching_unsigned_id() {
         let mut world = World::new();
         let mut passenger = Box::new(Unit::new(true));
