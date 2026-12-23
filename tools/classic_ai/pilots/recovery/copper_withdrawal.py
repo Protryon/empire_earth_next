@@ -78,7 +78,7 @@ def window(records, start, seconds):
         raise ValueError("no balance in decision window")
     data = dict(gold=last[3], iron=last[4], troops=sum(paid[t] for t in town.TROOPS),
                 temple=sum(paid[t] for t in town.TEMPLE))
-    data.update({v: paid[k] for k, v in town.TROOPS.items()})
+    data.update(town.orders.troops_by_class(paid))
     for r in ("iron", "gold"):
         data["deposited_"+r] = deliveries[r]
         data["first_"+r+"_ms"] = first.get(r)

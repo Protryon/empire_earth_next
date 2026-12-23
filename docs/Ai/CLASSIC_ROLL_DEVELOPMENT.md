@@ -784,3 +784,155 @@ hold and there is no major outcome regression, reserve
 1577–1592 for both seats and all four offsets before
 shipping. If a failure suggests a different rule, test
 the change on known failures before using new maps.
+
+## Build up fishing during Copper
+
+On the [first 16 maps](CLASSIC_ROLL_PANEL.md), 15 candidate
+towns made it to Copper. On each map pick the highest
+and lowest score in deposits after losses at the shared
+clock. At ten minutes into Copper the higher-scoring roll
+had more boats on four maps, fewer on none. At 30 minutes
+it had more citizens on 12 maps, fewer on two. Both
+comparisons are retrospective. Boat counts can go up
+because an enemy attack failed.
+
+On 1240 P1 the strong roll went from nine boats to 22 in
+ten minutes. The weakest roll kept nine despite a large
+wood surplus. During Copper the normal request for a
+fishing boat depends on having an idle citizen on land
+and a shortage of workers assigned to food. Compare two
+changes, separately, from the same four offsets and frozen
+controls used in the panel.
+
+* `busy` keeps the food assignment test and lets the dock
+  request one more boat even when all citizens have jobs.
+* `oars` tries the same request when wood covers four boat
+  purchases. It can also act when the current food assignments
+  reach the target. Leave the normal request alone if eligible.
+
+In both cases limit the extra request to Copper on the default
+early economy, only when there is already an active fishing boat,
+none available for reassignment, a built dock, known capacity
+for more boats and at least the price in wood. Never start a
+second request while a boat is wanted or in production.
+Retain the normal price, cadence and population limit.
+
+Start with the two extreme rolls on 1228 (10 and 5), 1233
+(0 and 10), 1235 (5 and 0) and 1240 (0 and 5), including
+the stronger controls in case they lose ground. Count requests,
+paid boats, lost boats and actual fish deposits. Compare
+workers, deliveries, metal crews, army, raids, deaths, Bronze
+payment and arrival, and deposits after losses. A policy that
+buys additional boats and raises fishing income without
+repeatedly diverting workers and wood from better uses can
+advance to all four offsets on the development panel. Use
+a new block of 16 maps for any further test. Do not add the
+Stone launch rule to this comparison.
+
+## Protecting the dock after a delayed launch
+
+[Two exposed coasts](CLASSIC_DOCK_COSTS.md) account for
+93 of 101 boats lost without a first delivery in the old
+three-minute launch trials. Try the [two historical producer
+filters](CLASSIC_COASTAL_DEFENSE.md#when-the-dock-itself-is-under-attack)
+again on 949 P2 and 1044 P2, offsets 0, 1, 5 and 10.
+Keep the three-minute maneuver in both arms and their
+control. Begin the production checks in Copper to preserve
+the entire opening, and only for towns using this opening.
+
+* `portfire` applies `dockfire` to each potential producer.
+  Exclude a dock when a visible armed enemy that can damage
+  fishing boats can hit within three tiles of it.
+* `porthold` applies `yardhold`. Exclude a dock when the AI's
+  own danger reports cover it.
+
+In both cases retain the existing request and consider all
+other producers. Military training and already paid boats
+are unchanged. Compare accepted orders, first exclusions,
+losses without delivery, losses to ships, actual fishing
+income and wood use at the same clock as well as both towns'
+army, workers, casualties, economy, advancement and result.
+Check that nothing changes before the first exclusion.
+If either filter prevents empty losses while maintaining
+deliveries on both coasts, examine it on independent maps.
+These two maps cannot confirm a change for ordinary games.
+Keep this test separate from the unselected launch study.
+
+## Which direction does the first frigate explore?
+
+On 1240 P1 the first Copper frigate received the same
+exploration command at minute 71.6 on the two extreme rolls.
+Its first recorded hits were near (33,41) on the stronger
+roll and (79,69) on the weaker one. The [passive demand
+observer](../../tools/classic_ai/pilots/recovery/roll-demand.patch)
+shows the weak roll had nine working boats and enough
+wood. Its known local fish justified just two to four
+boats through minute 85. Verify all eight demand replays
+against the same controls as the previous fishing test.
+
+Try one move using the exploration manager's own idle ship.
+On a mainland Copper opening with at least four fishing boats
+and no unmet local demand, move once to a known water tile
+of the same sea on the unexplored edge near town. Prefer
+a wider view of unexplored tiles. Skip recent danger and
+known armed enemies near the destination. Then leave
+exploration on its ordinary schedule. No extra ship or
+changes to production.
+
+Try `soundings` on the same eight selected starts. Keep
+the passive observer on both sides. Record the move and
+the first change in the local target, additional fishing
+payments, actual food, and military costs. Assess within
+five and ten minutes of the order as well as at 30 minutes
+after Copper and the shared cutoff. If the town discovers
+useful fish sooner and delivers more food on multiple
+maps, repeat all four rolls on the panel and check for
+delayed attacks and lost ships before testing fresh maps.
+
+## Include shallow water in the survey
+
+The original survey required the destination water tile
+to have no land region. In both 1240 replays the first
+frigate could see 95 charted water samples near home and
+none passed that test on its sea. [Shallows can belong to
+both regions](../../crates/ee_sim/src/astar/path_area_kind.rs).
+Retest the same eight starts as `shoals` changing only that
+check. Keep the requirement for a known tile on the same
+nonzero sea and an unexplored edge. Check the accepted move
+against its receipt, then verify fishing demand, income
+and the later game as before.
+
+## When a withdrawal changes direction twice
+
+On 1545–1560, duplicate suppression removed most immediate
+repeats but workers received more orders that turned back
+toward an earlier retreat destination. Collapse consecutive
+orders for the same tile on both sides. Within each chain of
+withdrawals up to twelve seconds apart, count a return to A
+after A, B, including A, B, B, A. Another job ends the chain.
+The first ten minutes after the change improved from 116 to
+81 such orders. Later the count rose from 490 to 714.
+
+Check whether the group can stay on course when ordered
+back to A. Track the last two distinct accepted group
+destinations. Respect the existing twelve-second limit on
+each leg. Leave the current victim free to redirect, allow
+a new one-way change, and never keep a moving worker on
+course to a destination where the AI knows of recent danger.
+When targets differ by at most twelve tiles, permit the
+ordinary redirect.
+
+* `course` skips these long returns and leaves requests for
+  the same destination alone.
+* `holdcourse` applies the same check alongside the suppression
+  of repeated destinations in `remember`.
+
+The three maps below include large reversals under either
+policy. Begin with offsets 5 and 10 on 1546 and 1557 and
+1 and 10 on 1549. Keep `home` and `remember` as separate
+references. Look for fewer people ordered back, survival
+in the first affected group and the first two and ten minutes,
+the worst later losses, recruitment, army, deliveries and
+the full outcome. If the direct effect holds, retain all
+four rolls on these maps. Keep any new maps separate from
+this diagnosis.

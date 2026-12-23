@@ -24,6 +24,20 @@ Q = "dock.queue id=21 queue=2 training=true requested=false"
 
 
 class Fishing(unittest.TestCase):
+    def test_payments_and_deposits_across_all_five_ages_of_fishing_boats(self):
+        lines = [train(i).replace("a=2000", f"a={tech}") for i, tech in
+                 enumerate((2000, 4005, 8090, 11090, 13098, 4009, 3007), 1)]
+        lines.extend(drop(11, i, cls) for i, cls in enumerate((108, 109, 365, 211, 332, 37)))
+        counts = fishing.fleet(lines, 2, 4_000_000)
+        self.assertEqual((counts["paid"], counts["fish_60"], counts["fish_workers_60"]), (5, 100, 5))
+
+    def test_boat_death_is_logged_on_the_worker_stream(self):
+        death = "EE-AI 35 p2 next next.death unit=boat x=14 y=48 d=24 killer=1:s03_copper_frigate:n id=50"
+        lines = [death, death.replace("p2", "p1"), death.replace("35 p2", "36 p2"),
+                 death.replace("unit=boat", "unit=citizen"), death.replace("x=14 y=48", "x=-10000 y=-10000"),
+                 "EE-AI 35 p2 cp unit.death unit=s02_fishing_boat_stone x=14 y=48 id=50"]
+        self.assertEqual(fishing.fleet(lines, 2, 35)["lost_boats"], 1)
+
     def test_observer(self):
         rows = [note(1, SHORE, 1), note(1, Q, 1), note(2, SHORE.replace("want=0", "want=2")),
                 note(3, SHORE.replace("gather", "idle")), note(4, SHORE),
@@ -46,7 +60,7 @@ class Fishing(unittest.TestCase):
         lines = [train(1, 0, "fail"), train(5), train(7).replace("2000", "2001"),
                  note(9, "dock.active have=1 want=3"), train(11), train(11),
                  drop(20, 1), drop(21, 3, 480), drop(22, 1), drop(1_800_001, 2, 211),
-                 "EE-AI 2000000 p2 cp unit.death unit=boat_fishing_boat_a x=5 y=8 |", train(3_000_000)]
+                 "EE-AI 2000000 p2 next next.death unit=boat x=5 y=8 |", train(3_000_000)]
         r = fishing.fleet(lines, 2, 2_700_000)
         self.assertEqual((r["asked_ms"], r["have"], r["want"]), (9, 1, 3))
         self.assertEqual((r["first_paid_ms"], r["second_paid_ms"], r["paid"], r["lost_boats"]), (5, 11, 3, 1))
