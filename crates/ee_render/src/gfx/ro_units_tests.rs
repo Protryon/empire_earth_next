@@ -97,10 +97,10 @@ impl<'a> Frame<'a> {
             objects0: &[],
             objects1: &[],
             selected_objects: &[],
-            selected_unit: -1,
-            selected_object: -1,
+            selected_unit: None,
+            selected_object: None,
             ghosts: &[],
-            debug_unit: -1,
+            debug_unit: None,
             debug_text: &[],
             draw_effects: &no_effects,
             models: no_models,
@@ -284,7 +284,7 @@ fn labels_are_a_blank_led_command_name_or_the_debug_label() {
     d.player_color = c(0.25, 0.0, 0.0);
     let mut f = Frame::new(vec![a, b, d, unit()]);
     let mut s = f.scene();
-    s.debug_unit = 2;
+    s.debug_unit = Some(2);
     s.debug_text = debug;
     let mut x = LogRaster::default();
     x.drawn(false, |l| draw_labels(l, &s));

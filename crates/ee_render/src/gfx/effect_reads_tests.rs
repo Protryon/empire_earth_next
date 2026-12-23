@@ -384,7 +384,7 @@ fn without_tag_points_the_readers_take_the_units_own_place() {
     assert_eq!(a.spawn_point(TagKind::VENT, sim_world), Ge3DPoint { x: 10.0, y: 20.0, z: 1.0 });
     assert_eq!(w.session.effect_random.random_seed(), seed, "no random draw without points");
     assert_eq!(a.tag_count(TagKind::VENT, sim_world), 0);
-    assert_eq!(ask(&w, &r, 1).tag_count(TagKind::VENT, sim_world), -1);
+    assert_eq!(ask(&w, &r, 1).tag_count(TagKind::VENT, sim_world), 0);
     assert_eq!(a.vent_count(sim_world), 0);
     assert_eq!(a.spawn_count(), 0);
     // the emitter follows its unit (flag 1) without a list: its position in its unscaled location

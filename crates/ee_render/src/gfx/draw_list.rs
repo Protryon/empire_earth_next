@@ -25,7 +25,7 @@ use crate::gfx::mesh::{EeGfxMeshTriangle, EeGfxMeshVertex};
 use crate::gfx::raster::System;
 use crate::gfx::raster::{
     EeGfxFogAttributes, EeGfxLabel, EeGfxModel, EeGfxRaster, EeGfxScreenLine, EeGfxTexture, EeGfxTextureLoad,
-    EE_GFX_SPRITE_BLENDED, EE_GFX_SPRITE_GLOW, EE_GFX_SPRITE_GROUND,
+    LabelFont, EE_GFX_SPRITE_BLENDED, EE_GFX_SPRITE_GLOW, EE_GFX_SPRITE_GROUND,
 };
 #[cfg(test)]
 use crate::gfx::raster_direct;
@@ -325,7 +325,7 @@ pub enum DrawItem {
         x: f32,
         y: f32,
         color: EeGfxColor,
-        font: u32,
+        font: LabelFont,
         view: GeRectangle,
         strip: GeRectangle,
         bottom: f32,
@@ -722,7 +722,7 @@ impl DrawList<'_> {
         x: f32,
         y: f32,
         color: EeGfxColor,
-        font: u32,
+        font: LabelFont,
         view: &GeRectangle,
         strip: &GeRectangle,
         bottom: f32,
@@ -1134,7 +1134,7 @@ impl DrawItem {
             DrawItem::BarDraw(slot) => format!("bar {} draw", slot.index()),
             DrawItem::ScreenLines { lines, start_u, end_u } => format!("lines {} {start_u} {end_u}", lines.len()),
             DrawItem::Label { text, x, y, color, font, bottom, .. } => {
-                format!("label {} {x} {y} {} {font} {bottom}", String::from_utf8_lossy(text), color.red)
+                format!("label {} {x} {y} {} {} {bottom}", String::from_utf8_lossy(text), color.red, font.height())
             }
             DrawItem::Sprite(s) => {
                 let (p, k) = (s.position, s.color);

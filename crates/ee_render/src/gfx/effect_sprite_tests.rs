@@ -16,7 +16,7 @@ struct Host {
     calls: Vec<String>,
     base: Option<Stop>,
     media: Option<Error>,
-    tags: i32,
+    tags: u32,
     complex: bool,
     blood: bool,
     blocked: bool,
@@ -76,7 +76,7 @@ impl Effect2DHost for Host {
         self.calls.push(format!("texture {index}"));
         EeGfxTexture::NONE
     }
-    fn tag_count(&mut self, kind: TagKind) -> i32 {
+    fn tag_count(&mut self, kind: TagKind) -> u32 {
         self.calls.push(format!("tags {}", kind.0));
         self.tags
     }

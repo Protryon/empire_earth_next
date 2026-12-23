@@ -145,12 +145,10 @@ fn wa_water_frame(g: &mut System, mesh: &TerrainRender) {
 
 // ---- EEROGroundShadows
 
-/// The snapshot mesh's water information at a tile (-1 off the map).
-fn gs_tile_water(s: &Snapshot, x: u32, y: u32) -> i32 {
-    s.water
-        .get(y as usize)
-        .and_then(|(start, row)| row.get(x.wrapping_sub(*start) as usize))
-        .map_or(-1, |v| i32::from(*v))
+/// The snapshot mesh's water information at a tile (none off the map).
+fn gs_tile_water(s: &Snapshot, x: u32, y: u32) -> Option<u8> {
+    let (start, row) = s.water.get(y as usize)?;
+    row.get(x.wrapping_sub(*start) as usize).copied()
 }
 
 fn gs_effects(g: &mut System) {

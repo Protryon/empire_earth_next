@@ -917,19 +917,19 @@ impl Ask<'_> {
             None => position(&t),
         }
     }
-    /// The unit's tag points of `kind` at its animation: -1 without a complex unit (`EEE2DImpact::PickTagPoint`)
-    pub fn tag_count(&self, kind: TagKind, sim_world: &ee_sim::World) -> i32 {
+    /// The unit's tag points of `kind` at its animation, none without a complex unit (`EEE2DImpact::PickTagPoint`)
+    pub fn tag_count(&self, kind: TagKind, sim_world: &ee_sim::World) -> u32 {
         if self.unit.handle.is_none() {
-            return -1;
+            return 0;
         }
         let Some((c, a)) = self
             .unit
             .read(sim_world, |w, u| u.complex_unit_in(w).map(|c| (UnitHandle::from_u64(c.handle()), animation(&c))))
         else {
-            return -1;
+            return 0;
         };
         let graphic = self.graphic_of(c, sim_world);
-        count(graphic.as_ref().and_then(|g| g.tag_points(a, kind)).as_ref()) as i32
+        count(graphic.as_ref().and_then(|g| g.tag_points(a, kind)).as_ref()) as u32
     }
     /// Tag point `index` of `kind` at the unit's frame in its scaled location (`EEE2DImpact::UpdatePosition`)
     pub fn tag_point(&self, kind: TagKind, index: u32, sim_world: &ee_sim::World) -> EeGfx2DPoint {

@@ -114,8 +114,8 @@ pub trait Effect2DHost {
         EeGfxTexture::NONE
     }
     /// the sprites' (the tests' other hosts answer nothing)
-    fn tag_count(&mut self, _kind: TagKind) -> i32 {
-        -1
+    fn tag_count(&mut self, _kind: TagKind) -> u32 {
+        0
     }
     fn tag_point(&mut self, _kind: TagKind, _index: u32) -> EeGfx2DPoint {
         EeGfx2DPoint::default()
@@ -273,7 +273,7 @@ impl Effect2DHost for EeGfxEffect2DHost<'_> {
     fn object_texture(&mut self, index: u32) -> EeGfxTexture {
         self.ask().texture_at(index)
     }
-    fn tag_count(&mut self, kind: TagKind) -> i32 {
+    fn tag_count(&mut self, kind: TagKind) -> u32 {
         self.ask().tag_count(kind, self.world)
     }
     fn tag_point(&mut self, kind: TagKind, index: u32) -> EeGfx2DPoint {

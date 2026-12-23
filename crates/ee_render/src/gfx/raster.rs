@@ -229,6 +229,26 @@ pub struct EeGfxRaster {
     pub lighting_inputs: fn(&crate::renderer::Renderer) -> EeGfxLightingInputs,
 }
 
+/// The labels' font, Tahoma at one of three sizes.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum LabelFont {
+    #[default]
+    Tahoma10,
+    Tahoma12,
+    Tahoma16,
+}
+
+impl LabelFont {
+    /// Its height in pixels.
+    pub fn height(self) -> u8 {
+        match self {
+            LabelFont::Tahoma10 => 10,
+            LabelFont::Tahoma12 => 12,
+            LabelFont::Tahoma16 => 16,
+        }
+    }
+}
+
 /// A unit's label as the raster table's `label` draws it: the UTF-8 `text` in the labels' `font` and `color` at
 /// (`x`, `y`), the clip targets `view` and `strip` and the bottom edge `label_targets` reads.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -237,7 +257,7 @@ pub struct EeGfxLabel<'a> {
     pub x: f32,
     pub y: f32,
     pub color: EeGfxColor,
-    pub font: u32,
+    pub font: LabelFont,
     pub view: &'a GeRectangle,
     pub strip: &'a GeRectangle,
     pub bottom: f32,

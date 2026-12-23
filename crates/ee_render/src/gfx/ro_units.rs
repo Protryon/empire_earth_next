@@ -187,13 +187,13 @@ pub struct EeGfxUnitsScene<'a> {
     pub objects0: &'a [u32],
     pub objects1: &'a [u32],
     pub selected_objects: &'a [u32],
-    /// `mSelectedUnit`, `mSelectedObject` (-1: none)
-    pub selected_unit: i32,
-    pub selected_object: i32,
+    /// `mSelectedUnit`, `mSelectedObject` (none: no bars)
+    pub selected_unit: Option<usize>,
+    pub selected_object: Option<usize>,
     /// `mGhostRecords`
     pub ghosts: &'a [EeGfxGhostRecord<'a>],
-    /// the unit with the debug label (`gU529044`; -1: none) and that label (`gU529030`, without NUL)
-    pub debug_unit: i32,
+    /// the unit with the debug label (`gU529044`) and that label (`gU529030`, without NUL)
+    pub debug_unit: Option<usize>,
     pub debug_text: &'a [u8],
     /// the effects of render queue 3, batched per texture (`DrawPass5`), in the held graphics system
     pub draw_effects: &'a dyn Fn(&mut System),
@@ -750,11 +750,11 @@ fn draw_bars(x: &mut DrawList, s: &EeGfxUnitsScene, l: &Lists) {
     for &i in l.selected_objects {
         draw_object_bars(x, s, &sizes, &l.objects[i as usize]);
     }
-    if s.selected_unit >= 0 {
-        draw_unit_bars(x, s, &sizes, &l.units[s.selected_unit as usize]);
+    if let Some(i) = s.selected_unit {
+        draw_unit_bars(x, s, &sizes, &l.units[i]);
     }
-    if s.selected_object >= 0 {
-        draw_object_bars(x, s, &sizes, &l.objects[s.selected_object as usize]);
+    if let Some(i) = s.selected_object {
+        draw_object_bars(x, s, &sizes, &l.objects[i]);
     }
 }
 
@@ -836,7 +836,7 @@ pub fn draw_labels(x: &mut DrawList, s: &EeGfxUnitsScene<'_>) {
                 continue;
             }
             (name, screen_point(&vp, s.orthographic, position(&u.transformation)))
-        } else if s.debug_unit == i as i32 {
+        } else if s.debug_unit == Some(i) {
             color = u.player_color;
             let p = label_point(&vp, s.orthographic, &u.transformation, u.bar, u.scale, u.health_bars.len() as u64);
             (s.debug_text, p)

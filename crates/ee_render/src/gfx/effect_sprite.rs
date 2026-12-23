@@ -310,7 +310,7 @@ fn impact<H: Effect2DHost>(
             if g.has_unit {
                 let count = h.tag_count(TagKind::IMPACT);
                 if count > 0 {
-                    r.sprite.tag_index = g.game_time_bits % count as u32;
+                    r.sprite.tag_index = g.game_time_bits % count;
                     impact_follow(r, g, h);
                 }
             } else {

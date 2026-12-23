@@ -351,3 +351,54 @@ error (`Error::code`) for the save's messages. A save writes the same values in 
 Left as numbers: a goal marker's effect handle (0 when none was made: the destruction queue is saved with it), an
 effect's region (-1, in saves), the scenes' records (`gfx/rfil.rs`: a file format), `MouseSignals`' pictures (the
 owner of the pointers' list is `ee_game`).
+
+### Checks of the results, states and ids
+
+At a6b911c930 (landing-b20 931f3da5e6 merged), on Linux: `ee_render` 684 tests, `ee_sim`'s for storm, weather, effects
+and environment 332, `ee_game`'s for `gamecpp`, preload, input and the fixture 436 (1 ignored), clippy of the workspace
+without warnings. PICTURES_PENDING
+
+## The volcano's puffs vary by themselves
+
+`stone-volcano-later` is the one core frame that differs between runs of the same program. All of the difference is in
+two smoke puffs over the crater; every other pixel was the same in all 15 runs looked at (2026-12-23).
+
+| Program | Runs | Lower puff: form A | form B |
+|---|---|---|---|
+| landing-b17 at the set's speed (4x), three of them with a frame limit of 12, 25 and 60 | 6 | 6 | 0 |
+| landing-b17 at half speed | 2 | 0 | 2 |
+| the locks' slice merged with it, 4x | 3 | 1 | 2 |
+| the same at half speed | 2 | 1 | 1 |
+| two older builds, 4x | 2 | 2 | 0 |
+
+The upper puff had 10 forms in the 15 runs. The largest difference of a colour byte over all 105 pairs is 6, below
+`render_compare.py`'s tolerance of 8.
+
+- Ruled out: the drawing rate as such. A run at 12 frames a second gave the same bytes as one without a limit. The locks'
+  slice is not the cause either: the older program makes both forms.
+- Not shown: that both forms are equally frequent at 4x, where the older program made only A.
+- The cause is not known. Not looked into: a particle joins its map region when a drawn frame has moved it
+  (`particle_step` in `gfx/effect_state.rs`, `move_to_region` in `gfx/effect_obj.rs`), so the order in which puffs
+  over each other are drawn may depend on timing.
+- So compare this frame by several runs of each program, not by one.
+
+## Next: the old style inside `gfx/`
+
+The folders are gone; what is left is how the draws reach the renderer. One step a batch, each against its own base's
+pictures, and each commit says what a mod could do or no longer do after it.
+
+1. `gestate.rs`: `SurfaceType` goes, `StageOperation` becomes the texture load's own type, `TextAlignment` moves to its
+   users.
+2. The recorders of `ee_game`'s `ro_models.rs` (`held`), which only exist outside the tests, move into `ee_render` with
+   tests that run them.
+3. The raster table (`EeGfxRaster`, 16 function pointers) goes: a draw list's replay calls the recorders. The
+   orthographic view and the viewport become values of the frame.
+4. The effects' answer tables (`EeGfxEffectWorld`, the 3D and 2D answers, `EeGfxManagerWorld`): what only reads the World
+   reads it directly, the rest becomes one small trait.
+5. A draw carries its whole state. First a test that records the state each draw really gets now, then every kind says
+   it, then the shared `SceneState` between the effects goes.
+6. An effect is an enum of its kinds, each with its own state and functions. The save format stays.
+7. The render objects (`ro_units`, `ro_terrain`, `shadows`, `units`, `scene`, `fill`): a new survey after 6.
+
+Before 5, `render_compare.py` gets a set of its own for the effects: each kind once, a fixed seed, a frame at a fixed
+tick, and first the spread of the old program over a few runs. A kind the fixture cannot place is listed here.

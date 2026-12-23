@@ -189,13 +189,13 @@ pub mod held {
         x: f32,
         y: f32,
         color: [f32; 3],
-        font_kind: u8,
+        font: ee_render::gfx::raster::LabelFont,
         clips: &[ee_base::math::types::GeRectangle],
     ) {
         #[cfg(not(test))]
-        super::live::record_label(g, text, x, y, color, font_kind, clips);
+        super::live::record_label(g, text, x, y, color, font, clips);
         #[cfg(test)]
-        let _ = (g, text, x, y, color, font_kind, clips);
+        let _ = (g, text, x, y, color, font, clips);
     }
 }
 
@@ -576,14 +576,9 @@ mod live {
         x: f32,
         y: f32,
         color: [f32; 3],
-        font_kind: u8,
+        font: ee_render::gfx::raster::LabelFont,
         clips: &[ee_base::math::types::GeRectangle],
     ) {
-        let font_height = match font_kind {
-            1 => 12,
-            2 => 16,
-            _ => 10,
-        };
         let label_text = String::from_utf8_lossy(text).into_owned();
         if label_text.is_empty() {
             return;
@@ -597,7 +592,7 @@ mod live {
             x,
             y,
             color: ee_render::renderer::frame::Rgba::new(color[0], color[1], color[2], 1.0),
-            font_height,
+            font_height: i32::from(font.height()),
             bold: false,
             shadow: true,
             align: ee_render::renderer::world2d::World2dAlign::Center,
