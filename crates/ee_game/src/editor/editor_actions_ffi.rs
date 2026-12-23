@@ -95,9 +95,19 @@ impl SeaHost for Host<'_> {
     }
     fn paint(&mut self, r: SeaRect, t: i32, x: i32, world: &mut World) {
         let area = [r.left, r.right, r.top, r.bottom];
-        crate::gamecpp::map_more::paint_rect(self.owner(), map(world), area, t, x, world);
+        let mut left_out = std::collections::BTreeSet::new();
+        if crate::mods::editor::asks_paint_tile(world) {
+            let tiles = (r.bottom..=r.top).rev().flat_map(|y| (r.left..=r.right).map(move |x| [x, y]));
+            let refused =
+                |tile: &[i32; 2]| self.has_tile(*tile, world) && !crate::mods::editor::paints_tile(world, *tile);
+            left_out.extend(tiles.filter(refused));
+        }
+        crate::gamecpp::map_more::paint_rect(self.owner(), map(world), area, t, x, &left_out, world);
     }
     fn plant(&mut self, class: ClassId, tile: [i32; 2], world: &mut World) {
+        if crate::mods::editor::asks_paint_tile(world) && !crate::mods::editor::paints_tile(world, tile) {
+            return;
+        }
         let player = player_in(world, 0);
         if ee_sim::units::uu_ffi::can_build_at(self.owner(), player, class.raw().into(), tile, false, world) {
             let player = crate::gamecpp::player_id(player, world) as i32;

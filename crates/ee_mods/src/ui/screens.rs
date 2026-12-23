@@ -90,6 +90,8 @@ pub(crate) enum Target {
     /// By its place among [`Made::followed`].
     GameForm(usize),
     Control(usize),
+    /// A control that a mod gave the scenario editor, by its place among them.
+    Editor(usize),
     /// A button in a line of the game's panels.
     LineButton(usize),
 }
@@ -440,7 +442,7 @@ impl Screens {
         match target {
             Target::Form(form) => self.is_open(form),
             Target::GameForm(form) => self.game_open.iter().any(|o| o.form == form),
-            Target::Control(_) | Target::LineButton(_) => false,
+            Target::Control(_) | Target::Editor(_) | Target::LineButton(_) => false,
         }
     }
 
