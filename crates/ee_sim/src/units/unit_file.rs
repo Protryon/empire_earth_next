@@ -28,7 +28,7 @@ use ee_base::math::types::{Ge3DPoint, GeColor, GeOrientation, U2DPointFloat};
 /// version and the complex unit's stand-in goal queue (a load's queues past its own).
 struct Context<'a> {
     owner: &'a dyn GameWorld,
-    unit: u64,
+    unit: UnitHandle,
     file: SaveCtx,
     major: u32,
     minor: u32,
@@ -48,7 +48,7 @@ fn input(archive: SaveFile) -> EeUnitsUnitSaveIn {
 }
 
 impl<'a> Context<'a> {
-    fn new(owner: &'a dyn GameWorld, unit: u64, archive: SaveFile) -> Self {
+    fn new(owner: &'a dyn GameWorld, unit: UnitHandle, archive: SaveFile) -> Self {
         Self {
             owner,
             unit,
@@ -61,7 +61,12 @@ impl<'a> Context<'a> {
     }
 }
 
-pub(super) fn load_unit(owner: &dyn GameWorld, unit: u64, archive: SaveFile, sim_world: &mut crate::World) -> i32 {
+pub(super) fn load_unit(
+    owner: &dyn GameWorld,
+    unit: UnitHandle,
+    archive: SaveFile,
+    sim_world: &mut crate::World,
+) -> i32 {
     let mut ctx = Context::new(owner, unit, archive);
     let status = load_with(&mut ctx, &mut OwnedGame { owner }, unit, &input(archive), sim_world);
     if let Some(mut spare) = ctx.spare {
@@ -180,7 +185,7 @@ impl SavePause {
     pub(super) fn run(
         self,
         owner: &dyn GameWorld,
-        unit: u64,
+        unit: UnitHandle,
         archive: SaveFile,
         sim_world: &mut crate::World,
     ) -> Resume {

@@ -41,11 +41,11 @@ trait PlayerRecordIo {
         player: PlayerHandle,
         plan: UnitPlan,
         sim_world: &mut crate::World,
-    ) -> (u64, i32);
+    ) -> (UnitHandle, i32);
     fn repair_stand_in(
         &mut self,
         owner: &dyn GameWorld,
-        unit: u64,
+        unit: UnitHandle,
         repair: Option<PendingRepair>,
         sim_world: &mut crate::World,
     );
@@ -107,7 +107,7 @@ fn unit_header(h: &mut impl PlayerRecordIo, major: u32, minor: u32) -> ee_base::
 enum UnitPlan {
     Class(Option<crate::ids::UnitClassHandle>),
     ComplexStandIn,
-    SimpleStandIn(u64),
+    SimpleStandIn(UnitHandle),
 }
 
 impl UnitPlan {
@@ -125,7 +125,7 @@ impl UnitPlan {
 
     /// Re-resolve the transferred unit even on a short read. A stand-in's
     /// saved ID must be recorded before repair can reenter the simulation.
-    fn finish(self, world: &mut crate::World, player: PlayerHandle, unit: u64) -> Option<u64> {
+    fn finish(self, world: &mut crate::World, player: PlayerHandle, unit: UnitHandle) -> Option<UnitHandle> {
         let loaded = world.units().get_by_handle(unit);
         match self {
             Self::Class(_) => {
@@ -149,7 +149,7 @@ impl UnitPlan {
 
 enum LoadAction {
     Unit(UnitPlan),
-    Repair(u64, Option<PendingRepair>),
+    Repair(UnitHandle, Option<PendingRepair>),
     AddPending,
     Done(i32),
 }
@@ -161,7 +161,7 @@ struct RosterLoad<'a, S> {
     buckets: u32,
     remaining: u32,
     count: u32,
-    loaded: Option<(UnitPlan, u64)>,
+    loaded: Option<(UnitPlan, UnitHandle)>,
     pending_added: bool,
     result: i32,
 }
@@ -372,7 +372,7 @@ impl PlayerRecordIo for PlayerRecord {
         player: PlayerHandle,
         plan: UnitPlan,
         sim_world: &mut crate::World,
-    ) -> (u64, i32) {
+    ) -> (UnitHandle, i32) {
         let unit = match plan {
             UnitPlan::Class(class) => {
                 let off = (-10000i32 as u32) as f32 + 0.5;
@@ -396,7 +396,7 @@ impl PlayerRecordIo for PlayerRecord {
     fn repair_stand_in(
         &mut self,
         owner: &dyn GameWorld,
-        unit: u64,
+        unit: UnitHandle,
         repair: Option<PendingRepair>,
         sim_world: &mut crate::World,
     ) {
@@ -404,7 +404,7 @@ impl PlayerRecordIo for PlayerRecord {
             repair.finish(owner, sim_world);
         }
         super::unit_calls::game::clear(owner, unit, sim_world);
-        super::cu_fwd_view::release_unit_ref_in(owner, crate::ids::UnitHandle::from_u64(unit), sim_world);
+        super::cu_fwd_view::release_unit_ref_in(owner, Some(unit), sim_world);
     }
     type Pause = super::unit_file::SavePause;
     type Resume = super::unit_file::Resume;
@@ -731,7 +731,7 @@ mod tests {
             player: PlayerHandle,
             plan: UnitPlan,
             sim_world: &mut crate::World,
-        ) -> (u64, i32) {
+        ) -> (UnitHandle, i32) {
             let unit = {
                 let world = &mut *sim_world;
                 {
@@ -745,7 +745,7 @@ mod tests {
                     } else {
                         assert!(matches!(plan, UnitPlan::Class(_)));
                     }
-                    world.units_mut().insert(u, false).1
+                    UnitHandle::from_u64(world.units_mut().insert(u, false).1).unwrap()
                 }
             };
             self.log.push(LoadUnit);
@@ -755,7 +755,7 @@ mod tests {
         fn repair_stand_in(
             &mut self,
             _owner: &dyn GameWorld,
-            unit: u64,
+            unit: UnitHandle,
             repair: Option<PendingRepair>,
             sim_world: &mut crate::World,
         ) {

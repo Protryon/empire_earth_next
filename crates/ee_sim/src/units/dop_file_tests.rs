@@ -183,7 +183,7 @@ fn simple_image_waits_for_media_before_reference_and_tile() {
     map.reserve_tiles(1);
     let (_, tile) = map.take_next_tile(0.0).unwrap();
     world.install_map(map);
-    let mut allocated = NewImage::Saved(false).apply(&mut world, 0);
+    let mut allocated = NewImage::Saved(false).apply(&mut world, None);
     allocated.tile = tile;
     let target = allocated.id;
     let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);

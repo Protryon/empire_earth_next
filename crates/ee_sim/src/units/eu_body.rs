@@ -90,7 +90,9 @@ pub(super) fn movement_map_ready(world: &crate::World) -> bool {
 /// The hidden-unit test must observe the new coordinates and the old tile.
 pub(super) fn write_position(world: &mut crate::World, unit: u64, to: (i64, i64)) -> Option<bool> {
     if crate::units::cu_records::Change::MoveCoordinates(to).apply(world, crate::ids::UnitHandle::from_u64(unit)) {
-        crate::units::hidden::update_hidden_in(world, unit);
+        if let Some(unit) = crate::ids::UnitHandle::from_u64(unit) {
+            crate::units::hidden::update_hidden_in(world, unit);
+        }
     }
     crate::units::rec::unit_in(world, unit)?;
     if !movement_map_ready(world) {

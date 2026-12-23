@@ -102,7 +102,8 @@ impl Threat {
     }
 
     fn install(&self, world: &mut crate::World) {
-        super::eu_more::record::UnitEdit::LastAttacker(self.attacker).apply_in(world, self.defender);
+        super::eu_more::record::UnitEdit::LastAttacker(crate::ids::UnitHandle::from_u64(self.attacker))
+            .apply_in(world, self.defender);
         let _ = super::step::UnitStep::for_tick(world, self.attacker).retain();
     }
 }

@@ -1,7 +1,7 @@
 //! EEUnit construction and lifetime. Only record-only work happens inside
 //! the same world borrow. Callbacks and RNG draws remain in simulation order.
 
-use crate::ids::{PlayerHandle, UnitClassHandle};
+use crate::ids::{PlayerHandle, UnitClassHandle, UnitHandle};
 use crate::units::{
     kinds::{EE_OBJECT_COMPLEX_UNIT, EE_OBJECT_UNIT},
     player_upgrades, rec,
@@ -134,7 +134,7 @@ fn publish(
     mut record: Box<crate::world::Unit>,
     complex: bool,
     run_constructors: bool,
-) -> (crate::ids::UnitId, u64) {
+) -> (crate::ids::UnitId, UnitHandle) {
     if run_constructors {
         record.rts.mObjectKind.mValue = EE_OBJECT_UNIT;
     } else if complex {
@@ -153,7 +153,7 @@ fn publish(
             reset_base(record);
         }
     }
-    (id, unit)
+    (id, UnitHandle::from_u64(unit).expect("a new unit has a handle"))
 }
 
 #[cfg(test)]
@@ -299,7 +299,13 @@ pub(super) fn copy_from(w: &mut crate::World, unit: u64, other: u64) {
     }
 }
 
-fn init_start(w: &mut crate::World, unit: u64, class: Option<UnitClassHandle>, player: u64, linked: bool) {
+fn init_start(
+    w: &mut crate::World,
+    unit: UnitHandle,
+    class: Option<UnitClassHandle>,
+    player: Option<PlayerHandle>,
+    linked: bool,
+) {
     initialize_rts(w, unit, linked);
     reset_unit(rec::unit_mut_in(w, unit).expect("live unit"));
     if let Some(id) = rec::unit_id_in(w, unit) {
@@ -313,7 +319,7 @@ fn init_start(w: &mut crate::World, unit: u64, class: Option<UnitClassHandle>, p
         UnitEdit::ComplexSelf.apply_in(w, unit)
     }
     if class.is_some() {
-        player_upgrades::assign_stats_in(w, unit, PlayerHandle::from_u64(player));
+        player_upgrades::assign_stats_in(w, unit, player);
     }
     if linked {
         let u = rec::unit_mut_in(w, unit).expect("live unit");
@@ -323,7 +329,12 @@ fn init_start(w: &mut crate::World, unit: u64, class: Option<UnitClassHandle>, p
     }
 }
 
-pub(super) fn init_complex(world: &mut crate::World, unit: u64, class: Option<UnitClassHandle>, player: u64) {
+pub(super) fn init_complex(
+    world: &mut crate::World,
+    unit: UnitHandle,
+    class: Option<UnitClassHandle>,
+    player: Option<PlayerHandle>,
+) {
     let class = if class.is_none() { rec::unit_class_handle_in(world, unit) } else { class };
     init_start(world, unit, class, player, true)
 }
@@ -334,8 +345,8 @@ pub(super) fn create_simple(
     world: &mut crate::World,
     class: Option<UnitClassHandle>,
     [x, y]: [i32; 2],
-    player: u64,
-) -> u64 {
+    player: Option<PlayerHandle>,
+) -> UnitHandle {
     let unit = publish_simple(world);
     init_start(world, unit, class, player, false);
     super::eu_body::begin_move(world, unit, (i64::from(x), i64::from(y)), false);
@@ -354,17 +365,17 @@ fn new_record(complex: bool) -> Box<crate::world::Unit> {
 }
 /// Bare simulation tests allocate the same arena storage without live resets.
 #[cfg(test)]
-pub(super) fn allocate_unit(complex: bool, sim_world: &mut crate::World) -> u64 {
+pub(super) fn allocate_unit(complex: bool, sim_world: &mut crate::World) -> UnitHandle {
     Game.records(|w| publish(w, new_record(complex), complex, false).1, sim_world)
 }
 
 /// Publish an unlinked, uninitialized simple unit for placement or load.
-pub fn publish_simple(world: &mut crate::World) -> u64 {
+pub fn publish_simple(world: &mut crate::World) -> UnitHandle {
     publish(world, new_record(false), false, true).1
 }
 
 /// A complex unit enters its first reset in the edit that publishes it.
-pub(super) fn publish_complex(world: &mut crate::World) -> u64 {
+pub(super) fn publish_complex(world: &mut crate::World) -> UnitHandle {
     publish(world, new_record(true), true, true).1
 }
 

@@ -137,7 +137,7 @@ pub(super) struct Observation {
     pub appearance: Appearance,
 }
 
-impl RecordUpdate for Observation {
+impl RecordUpdate<u64> for Observation {
     type Output = Option<GraphicObjectHandle>;
     fn apply(self, world: &mut World, target: u64) -> Self::Output {
         let Self { unit, model, appearance } = self;
@@ -179,7 +179,7 @@ pub(super) struct FoundationMedia {
     pub kind: u32,
 }
 
-fn finish_fractions(world: &mut World, unit: u64, legacy: bool) -> Option<FoundationMedia> {
+fn finish_fractions(world: &mut World, unit: UnitHandle, legacy: bool) -> Option<FoundationMedia> {
     let u = rec::unit_in(world, unit)?;
     let stats = world.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats));
     let class = u.unit.mUnitClass.and_then(|id| world.class(id));
@@ -209,10 +209,14 @@ pub(super) enum ModelView {
     Unloaded,
 }
 
-pub(super) enum RecordEdit {
-    Unit(UnitEdit),
+/// An edit of a complex image, whose handle is the target.
+pub(super) enum ImageEdit {
     PackAmount(u64),
     Model(ModelView),
+}
+
+pub(super) enum RecordEdit {
+    Unit(UnitEdit),
     FinishFractions { legacy: bool },
     LauncherClass(u32),
     Scale { saved: f32, source: LoadSource },
@@ -222,7 +226,7 @@ pub(super) enum RecordEdit {
 /// Ordinary edits target a handle. Sight updates use the published map
 /// view so an editor map remains distinct from the active map. Return
 /// only owned work for callbacks after releasing the arena.
-pub(super) trait RecordUpdate<Target = u64>: Sized {
+pub(super) trait RecordUpdate<Target = UnitHandle>: Sized {
     type Output;
     fn apply(self, world: &mut World, target: Target) -> Self::Output;
     fn commit_in(
@@ -242,7 +246,7 @@ pub(super) struct RestorePatrol(pub i32);
 impl RecordUpdate for RestorePatrol {
     type Output = i32;
 
-    fn apply(self, world: &mut World, target: u64) -> i32 {
+    fn apply(self, world: &mut World, target: UnitHandle) -> i32 {
         use super::player::PlayerQuery;
         use super::player_body::PatrolById;
         let Some(unit) = rec::unit_in(world, target) else { return 3 };
@@ -274,9 +278,9 @@ pub(super) struct CreatedImage {
     pub tile: u64,
     pub complex: u64,
 }
-impl RecordUpdate for NewImage {
+impl RecordUpdate<Option<UnitHandle>> for NewImage {
     type Output = CreatedImage;
-    fn apply(self, world: &mut World, unit: u64) -> CreatedImage {
+    fn apply(self, world: &mut World, unit: Option<UnitHandle>) -> CreatedImage {
         let (large, tile, complex) = match self {
             Self::Saved(large) => (large, 0, 0),
             Self::Live => {
@@ -310,7 +314,7 @@ pub(super) fn queue_loaded_image(world: &mut World, target: u64, tile: u64) -> O
     Some(id)
 }
 
-impl RecordUpdate for super::dm_dop::Links {
+impl RecordUpdate<u64> for super::dm_dop::Links {
     type Output = super::dm_dop::LinkedImage;
     fn apply(self, w: &mut World, target: u64) -> Self::Output {
         use crate::units::player_objects::{HumanPlayerHandle, UnitPtrHandle};
@@ -337,7 +341,7 @@ pub(super) enum RetireImage {
     Unlink,
     AfterUnload,
 }
-impl RecordUpdate for RetireImage {
+impl RecordUpdate<u64> for RetireImage {
     type Output = Option<GraphicObjectHandle>;
     fn apply(self, world: &mut World, target: u64) -> Self::Output {
         if let Self::Unlink = self {
@@ -351,15 +355,10 @@ impl RecordUpdate for RetireImage {
     }
 }
 
-impl RecordUpdate for RecordEdit {
-    type Output = Option<FoundationMedia>;
-    fn apply(self, world: &mut World, target: u64) -> Self::Output {
+impl RecordUpdate<u64> for ImageEdit {
+    type Output = ();
+    fn apply(self, world: &mut World, target: u64) {
         match self {
-            Self::Unit(edit) => {
-                if let Some(u) = rec::unit_mut_in(world, target) {
-                    edit.apply(u);
-                }
-            }
             Self::PackAmount(source) => {
                 let amount = rec::unit_in(world, source).map_or(0, |u| {
                     let class = u.unit.mUnitClass.and_then(|id| world.class(id));
@@ -383,13 +382,27 @@ impl RecordUpdate for RecordEdit {
                     ModelView::Decoded(fields) => Some(fields),
                     ModelView::Unloaded => None,
                 };
-                let target = &mut world.doppelganger_mut(doppelganger_id(target)?)?.complex;
+                let Some(image) = doppelganger_id(target).and_then(|id| world.doppelganger_mut(id)) else { return };
+                let target = &mut image.complex;
                 if let Some(view) = view {
                     *target = view;
                 } else if matches!(source, ModelView::Unloaded) {
                     target.reset();
                 } else {
                     *target = EeUnitsComplexDopFields { mTransformation: target.mTransformation, ..Default::default() };
+                }
+            }
+        }
+    }
+}
+
+impl RecordUpdate for RecordEdit {
+    type Output = Option<FoundationMedia>;
+    fn apply(self, world: &mut World, target: UnitHandle) -> Self::Output {
+        match self {
+            Self::Unit(edit) => {
+                if let Some(u) = rec::unit_mut_in(world, target) {
+                    edit.apply(u);
                 }
             }
             Self::FinishFractions { legacy } => return finish_fractions(world, target, legacy),
@@ -436,7 +449,7 @@ mod tests {
         map.take_next_tile(0.).unwrap();
         let (index, tile) = map.take_next_tile(0.).unwrap();
         w.install_map(map);
-        let image = NewImage::Saved(true).apply(&mut w, 0);
+        let image = NewImage::Saved(true).apply(&mut w, None);
         let id = doppelganger_id(image.id).unwrap();
         w.restorables.push(Restorable::Effects(3));
         assert_eq!(queue_loaded_image(&mut w, 0, tile), None);
@@ -459,10 +472,10 @@ mod tests {
         let live = NewImage::Live.apply(&mut w, handle);
         assert_eq!((live.tile, live.complex), (0, handle));
         assert!(w.doppelganger(doppelganger_id(live.id).unwrap()).unwrap().base.mIsComplex);
-        let empty = NewImage::Saved(false).apply(&mut w, 0);
+        let empty = NewImage::Saved(false).apply(&mut w, None);
         assert_eq!(RetireImage::Unlink.apply(&mut w, empty.id), None);
         assert!(w.doppelganger(doppelganger_id(empty.id).unwrap()).is_none());
-        let saved = NewImage::Saved(true).apply(&mut w, 0);
+        let saved = NewImage::Saved(true).apply(&mut w, None);
         let id = doppelganger_id(saved.id).unwrap();
         let obj = w.doppelganger_mut(id).unwrap();
         assert_eq!(obj.complex.mTileX, -10000);
@@ -471,7 +484,7 @@ mod tests {
         obj.base.mUnit = crate::units::player_objects::UnitPtrHandle::from_raw(handle as usize);
         assert_eq!(RetireImage::Unlink.apply(&mut w, saved.id), Some(model));
         assert_eq!(w.remove_doppelganger(id).unwrap().base.mUnit.raw(), 0);
-        let other = NewImage::Saved(false).apply(&mut w, 0);
+        let other = NewImage::Saved(false).apply(&mut w, None);
         assert!(RetireImage::AfterUnload.apply(&mut w, saved.id).is_none());
         assert!(w.doppelganger(doppelganger_id(other.id).unwrap()).is_some());
     }

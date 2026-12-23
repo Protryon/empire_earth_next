@@ -5,7 +5,7 @@ pub(crate) const CU_VIEW_RESOURCE_NONE: u32 = 0;
 // callbacks may re-enter the world and must run after releasing it.
 #[derive(Clone, Copy)]
 pub(crate) enum UnitEdit {
-    Player(u64),
+    Player(Option<crate::ids::PlayerHandle>),
     Tile(u32, u32),
     HitPoints(i32),
     Height(f32),
@@ -13,7 +13,7 @@ pub(crate) enum UnitEdit {
     TakeResource(i32),
     Class(Option<crate::ids::UnitClassHandle>),
     ComplexSelf,
-    LastAttacker(u64),
+    LastAttacker(Option<crate::ids::UnitHandle>),
     SurvivedHit(i32),
     FinishCollisionPass,
     QueueShiftBuild,
@@ -27,10 +27,10 @@ pub(crate) enum UnitEdit {
 impl UnitEdit {
     pub(in crate::units) fn apply_in(self, w: &mut crate::World, unit: impl Into<rec::UnitRef>) {
         // Stage the new owner before assigning the slot, even during a reload.
-        let owner = if let Self::Player(handle) = self {
-            w.player_id_of_addr(handle as usize).or_else(|| {
+        let owner = if let Self::Player(Some(handle)) = self {
+            w.player_id_of_addr(handle.raw()).or_else(|| {
                 let id = w.player_by_handle(handle)?.player_id()?;
-                w.stage_player(id, handle as usize);
+                w.stage_player(id, handle.raw());
                 Some(id)
             })
         } else {

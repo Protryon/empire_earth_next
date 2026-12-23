@@ -18,7 +18,7 @@ impl EeUnitsComplexDopFields {
 /// A retain only increments the holder count. Resolve both saved links and
 /// the tile together, then deliver media after releasing the world.
 struct RestoreImage;
-impl RecordUpdate for RestoreImage {
+impl RecordUpdate<u64> for RestoreImage {
     type Output = (Option<GraphicObjectHandle>, super::dm_dop::RestoredImage);
     fn apply(self, world: &mut crate::World, d: u64) -> Self::Output {
         use super::dm_body::Records;
@@ -81,12 +81,12 @@ pub(super) fn install_native(
             return Err("invalid native image footprint");
         }
     }
-    let d = NewImage::Saved(appearance.is_some()).apply(world, 0).id;
+    let d = NewImage::Saved(appearance.is_some()).apply(world, None).id;
     super::dm_dop::Links { tile: Some(anchor), ..Default::default() }.apply(world, d);
     bind_source(world, d, unit);
     bind_viewer(world, d, player);
     if let Some(state) = appearance {
-        RecordEdit::Model(ModelView::Decoded(state)).apply(world, d);
+        ImageEdit::Model(ModelView::Decoded(state)).apply(world, d);
         PlaceModel { model: GraphicObjectHandle::NONE, last: u32::MAX }
             .apply(world, d)
             .ok_or("missing native image")?;
@@ -97,7 +97,7 @@ pub(super) fn install_native(
 /// Read both serialized links while clearing the saved model index. A failed
 /// repair must never unload an integer index as if it were a live model.
 struct TakeImage;
-impl RecordUpdate for TakeImage {
+impl RecordUpdate<u64> for TakeImage {
     type Output = SavedImage;
     fn apply(self, world: &mut crate::World, target: u64) -> SavedImage {
         let Some(d) = doppelganger_id(target).and_then(|id| world.doppelganger_mut(id)) else {
@@ -119,7 +119,7 @@ struct PlaceModel {
     last: u32,
 }
 
-impl RecordUpdate for PlaceModel {
+impl RecordUpdate<u64> for PlaceModel {
     type Output = Option<(bool, i32, i32)>;
     fn apply(self, world: &mut crate::World, target: u64) -> Self::Output {
         let d = world.doppelganger_mut(doppelganger_id(target)?)?;

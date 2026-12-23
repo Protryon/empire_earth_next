@@ -143,8 +143,8 @@ fn copy_retains_source_once_and_preserves_target_kind() {
     map.reserve_tiles(1);
     let (_, tile) = map.take_next_tile(0.0).unwrap();
     world.install_map(map);
-    let target = NewImage::Saved(true).apply(&mut world, 0).id;
-    let other = NewImage::Saved(false).apply(&mut world, 0).id;
+    let target = NewImage::Saved(true).apply(&mut world, None).id;
+    let other = NewImage::Saved(false).apply(&mut world, None).id;
     let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
     let before = world.units().holders(id).unwrap();
     Links { unit: Some(unit), tile: Some(tile), player: None }.apply(&mut world, other);

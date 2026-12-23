@@ -2155,11 +2155,13 @@ impl RepairedCasts {
         };
         let live = player
             .and_then(|player| crate::units::player_units::player_unit_in(world, player, id))
-            .map(|unit| unit.as_handle());
-        let handle = live.unwrap_or_else(|| crate::units::world_save::held_ghost(world, id));
-        let Some(key) = world.units().id_of_handle(handle) else { return 0 };
+            .and_then(|unit| unit.key());
+        let handle = live.or_else(|| crate::units::world_save::held_ghost(world, id));
+        let Some((handle, key)) = handle.and_then(|handle| Some((handle, world.units().id_of_handle(handle)?))) else {
+            return 0;
+        };
         world.units_mut().add_holder(key).expect("saved unit holder");
-        handle
+        handle.raw_u64()
     }
 
     pub fn handles(&self) -> Vec<u64> {

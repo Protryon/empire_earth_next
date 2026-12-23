@@ -52,7 +52,7 @@ impl<'a> Retirement<'a> {
     }
 }
 
-impl RecordUpdate for &mut Retirement<'_> {
+impl RecordUpdate<u64> for &mut Retirement<'_> {
     type Output = Option<Delivery>;
 
     fn apply(self, world: &mut crate::World, target: u64) -> Self::Output {
@@ -71,7 +71,7 @@ impl RecordUpdate for &mut Retirement<'_> {
                     }
                 }
                 Stage::ResetModel => {
-                    RecordEdit::Model(ModelView::Unloaded).apply(world, target);
+                    ImageEdit::Model(ModelView::Unloaded).apply(world, target);
                     if let Some(media) = self.begin_pass(world, target, Pass::Destructor) {
                         return Some(media);
                     }

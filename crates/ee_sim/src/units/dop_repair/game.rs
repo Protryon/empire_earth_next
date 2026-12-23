@@ -38,12 +38,12 @@ enum Work {
 
 impl Repair {
     // Repair uses the stats graphic, even while the linked model is a foundation.
-    fn stats_model(world: &crate::World, handle: u64) -> host_fwd::UnitModel {
+    fn stats_model(world: &crate::World, handle: UnitHandle) -> host_fwd::UnitModel {
         let record = rec::unit_in(world, handle);
         let model = record.and_then(|u| world.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats)));
         host_fwd::UnitModel::from_record(world, record, model.map_or(0, |stats| stats.links.mModel.raw() as u64))
     }
-    fn repair_model(world: &mut crate::World, unit: u64) -> Option<i64> {
+    fn repair_model(world: &mut crate::World, unit: UnitHandle) -> Option<i64> {
         let model = host_fwd::UnitModel::linked(world, rec::unit_in(world, unit));
         let parts = model.graphics.turret_count(model.handle);
         if let Some(u) = rec::unit_mut_in(world, unit) {
@@ -58,7 +58,7 @@ impl Repair {
         (last <= model.frame).then_some(i64::from(start))
     }
 
-    fn restore_behavior(&self, world: &mut crate::World, unit: u64) {
+    fn restore_behavior(&self, world: &mut crate::World, unit: UnitHandle) {
         let Some((u, class)) = rec::unit_and_class_in(world, unit) else {
             return;
         };
@@ -79,13 +79,13 @@ impl Repair {
         }
     }
 
-    fn restore_links(&self, world: &mut crate::World, unit: u64) {
+    fn restore_links(&self, world: &mut crate::World, unit: UnitHandle) {
         links::Held.apply(world, unit);
         if self.stranded {
-            let player = crate::units::player_units::Roster::OwnerOf(crate::ids::UnitHandle::from_u64(unit))
+            let player = crate::units::player_units::Roster::OwnerOf(Some(unit))
                 .resolve_key(world)
                 .expect("live player for mLists");
-            player_lists::append_stranded(world, player, vec![unit]);
+            player_lists::append_stranded(world, player, vec![unit.raw_u64()]);
         }
         self.restore_behavior(world, unit);
         links::Resource::Last.apply(world, unit);
@@ -97,7 +97,7 @@ impl Repair {
 impl RecordUpdate for (&mut Repair, Stage) {
     type Output = Option<Work>;
 
-    fn apply(self, world: &mut crate::World, unit: u64) -> Self::Output {
+    fn apply(self, world: &mut crate::World, unit: UnitHandle) -> Self::Output {
         let (repair, mut stage) = self;
         let version = repair.walk.version;
         loop {
@@ -163,7 +163,7 @@ impl PendingRepair {
         }
         if crate::save_versions::EESaveHasGhosts(version.major, version.minor) {
             use crate::units::world_save::{request_ghost, GhostRequest};
-            if let Some(id) = links::missing_owner(sim_world, unit.raw_u64()) {
+            if let Some(id) = links::missing_owner(sim_world, unit) {
                 if let GhostRequest::Create(init) = request_ghost(sim_world, id) {
                     let handle = crate::units::u12a_small::game::create_unit(owner, sim_world);
                     init.apply(sim_world, handle);
@@ -172,7 +172,7 @@ impl PendingRepair {
         }
         let mut repair = Repair { walk: GoalRepairs::new(version, phase), stranded: false };
         let mut stage = Stage::Goals(Returned::Start);
-        while let Some(work) = (&mut repair, stage).commit_in(owner, unit.raw_u64(), sim_world) {
+        while let Some(work) = (&mut repair, stage).commit_in(owner, unit, sim_world) {
             stage = match work {
                 Work::RepairGoal(goal, call) => {
                     let status = call.invoke_in(

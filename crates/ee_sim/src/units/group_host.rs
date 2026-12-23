@@ -174,7 +174,7 @@ mod live {
         fn terrain_flags(&self, unit: impl UnitHandleKey) -> [u8; 17] {
             #[cfg(not(test))]
             {
-                crate::units::gather_spot::unit_terrain_flags_in(self, UnitHandle::opt_u64(unit.key())).map(u8::from)
+                crate::units::gather_spot::unit_terrain_flags_in(self, unit.key().expect("a live unit")).map(u8::from)
             }
             #[cfg(test)]
             {

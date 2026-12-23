@@ -6,7 +6,7 @@
 
 use crate::astar::pm::{PathCall, WaypointProbe};
 use crate::astar::pm_host::PathDelivery;
-use crate::ids::GoalId;
+use crate::ids::{GoalId, UnitHandle};
 use crate::units::{
     goal_obj::{GoalCall, GoalLink},
     rust_goal::GoalAction,
@@ -83,7 +83,12 @@ fn clear_leg(from: (i32, i32), to: (i32, i32), mut clear: impl FnMut([i32; 2]) -
     (sx.min(tx)..=sx.max(tx)).all(|x| (sy.min(ty)..=sy.max(ty)).all(|y| (x, y) == from || clear([x, y])))
 }
 
-pub(super) fn near_fleet_waypoint(world: &crate::World, handle: u64, unit: &crate::world::Unit, distance: f32) -> bool {
+pub(super) fn near_fleet_waypoint(
+    world: &crate::World,
+    handle: UnitHandle,
+    unit: &crate::world::Unit,
+    distance: f32,
+) -> bool {
     let Some(path) = unit.waypoints.as_deref() else { return false };
     let Some(next) = path.get(1) else { return false };
     let Some(view) = crate::world::UnitView::from_world_handle(world, handle) else { return false };
@@ -110,7 +115,7 @@ pub(super) fn near_fleet_waypoint(world: &crate::World, handle: u64, unit: &crat
     let [tx, ty, _] = next.location.map(um::floor);
     let from = (unit.rts.mTileX, unit.rts.mTileY);
     let mut reader = super::uu_cases::View(world);
-    clear_leg(from, (tx, ty), |pt| super::uu::can_stand_at(&mut reader, pt, crate::ids::UnitHandle::from_u64(handle)))
+    clear_leg(from, (tx, ty), |pt| super::uu::can_stand_at(&mut reader, pt, Some(handle)))
 }
 
 // A clipped search can end on the last navigable row. Look for a
@@ -385,7 +390,7 @@ impl Swimming {
 /// deliberately resume on the current goal instead.
 fn publish_route(
     owner: &dyn crate::world::game_hooks::GameWorld,
-    unit: u64,
+    unit: UnitHandle,
     delivery: PathDelivery<'_>,
     sim_world: &mut crate::World,
 ) -> Option<GoalCall> {
@@ -806,7 +811,7 @@ pub(crate) enum WaypointSource {
 /// Each inserted goal may change the unit's current command. Resolve its
 /// argument afresh. Group paths recheck the original goal on each insertion,
 /// while individual paths retain the flag from the start of the request.
-fn waypoint_flags(world: &crate::World, unit: u64, source: WaypointSource) -> (bool, bool) {
+fn waypoint_flags(world: &crate::World, unit: UnitHandle, source: WaypointSource) -> (bool, bool) {
     let goals = world.goals();
     let arg = world
         .units()
@@ -826,7 +831,12 @@ fn waypoint_flags(world: &crate::World, unit: u64, source: WaypointSource) -> (b
 
 /// Resolve the live queue flag and allocate its location together. The
 /// caller must publish the goal before preparing the following waypoint.
-pub(crate) fn auto_waypoint_in(world: &mut crate::World, unit: u64, source: WaypointSource, at: [f32; 3]) -> GoalId {
+pub(crate) fn auto_waypoint_in(
+    world: &mut crate::World,
+    unit: UnitHandle,
+    source: WaypointSource,
+    at: [f32; 3],
+) -> GoalId {
     let (arg, forced_move) = waypoint_flags(world, unit, source);
     let record = crate::units::location::EeUnitsLocationGoal {
         location: at,
@@ -874,7 +884,7 @@ fn distance_squared(a: (i64, i64), b: (i64, i64)) -> i64 {
 
 impl crate::units::dop_records::RecordUpdate for GroupPath<'_> {
     type Output = Option<Route>;
-    fn apply(self, world: &mut crate::World, unit: u64) -> Option<Route> {
+    fn apply(self, world: &mut crate::World, unit: UnitHandle) -> Option<Route> {
         use crate::units::location::{PathEdit, GOAL_LOCATION};
         let view = crate::world::UnitView::from_world_handle(world, unit).expect("a live unit");
         let (tx, ty) = view.tile_xy();
@@ -925,7 +935,7 @@ struct ResumeRoute {
 }
 impl crate::units::dop_records::RecordUpdate for ResumeRoute {
     type Output = bool;
-    fn apply(self, world: &mut crate::World, unit: u64) -> bool {
+    fn apply(self, world: &mut crate::World, unit: UnitHandle) -> bool {
         use crate::units::location::{movement_of, PathEdit, GOAL_LOCATION};
         let current = crate::units::goals::refresh_both_in(world, unit);
         if self.replaced {
@@ -964,7 +974,7 @@ enum Delivery {
 
 impl crate::units::dop_records::RecordUpdate for &mut GroupDelivery<'_> {
     type Output = Delivery;
-    fn apply(self, world: &mut crate::World, unit: u64) -> Delivery {
+    fn apply(self, world: &mut crate::World, unit: UnitHandle) -> Delivery {
         if let GroupDelivery::Start(path) = self {
             let Some(route) = (GroupPath { path }).apply(world, unit) else {
                 crate::units::goals::refresh_both_in(world, unit);
@@ -1095,17 +1105,17 @@ enum AfterPath {
     Unit(Refresh),
 }
 
-pub(super) fn auto_waypoint_queued(world: &crate::World, unit: u64) -> bool {
+pub(super) fn auto_waypoint_queued(world: &crate::World, unit: Option<UnitHandle>) -> bool {
     let Some(u) = crate::units::rec::unit_in(world, unit) else { return false };
     u.complex.mGoalState.is_some_and(|goal| super::goals::auto_waypoint_in(world.goals(), goal))
         && u.owned_goal_queue(0).is_some_and(|q| q.len() > 1)
 }
 
-pub(crate) fn list_in(world: &crate::World, unit: u64) -> Option<&EeUnitsWaypoints> {
+pub(crate) fn list_in(world: &crate::World, unit: Option<UnitHandle>) -> Option<&EeUnitsWaypoints> {
     crate::units::rec::unit_in(world, unit)?.waypoints.as_deref()
 }
 
-fn can_advance(world: &crate::World, unit: u64) -> bool {
+fn can_advance(world: &crate::World, unit: Option<UnitHandle>) -> bool {
     let Some(list) = list_in(world, unit) else {
         return false;
     };
@@ -1143,13 +1153,11 @@ impl UnitStep<'_> {
         use WaypointResult::{Answer, Last, Wait};
         match check {
             WaypointCheck::Advance => {
-                if !auto_waypoint_queued(self.world, crate::ids::UnitHandle::opt_u64(self.handle)) {
+                if !auto_waypoint_queued(self.world, self.handle) {
                     return Answer(false);
                 }
                 match WaypointProbe::Advance.check(&mut self) {
-                    Some(ready) => {
-                        Answer(ready && can_advance(self.world, crate::ids::UnitHandle::opt_u64(self.handle)))
-                    }
+                    Some(ready) => Answer(ready && can_advance(self.world, self.handle)),
                     None => Wait(PathCall::IsPathDone { unit: self.handle }, AfterPath::CheckAuto),
                 }
             }
@@ -1213,9 +1221,7 @@ impl AfterPath {
                 WaypointResult::Wait(PathCall::HasAutoPath { unit: step.handle }, Self::CheckRoute)
             }
             Self::CheckAuto => WaypointResult::Answer(false),
-            Self::CheckRoute => {
-                WaypointResult::Answer(!flag && can_advance(step.world, crate::ids::UnitHandle::opt_u64(step.handle)))
-            }
+            Self::CheckRoute => WaypointResult::Answer(!flag && can_advance(step.world, step.handle)),
             Self::Auto if flag => WaypointResult::Wait(PathCall::IsPathDone { unit: step.handle }, Self::Done),
             Self::Done if flag => WaypointResult::Answer(
                 step.edit_path(PathEdit::ClearCollision(CollisionReset::Empty { refreshed: false })),
@@ -1231,7 +1237,7 @@ impl AfterPath {
 /// and release of the path manager's capture references.
 pub fn waypoint_step(
     owner: &dyn crate::world::game_hooks::GameWorld,
-    unit: u64,
+    unit: UnitHandle,
     check: crate::units::cls_condition::WaypointCheck,
     sim_world: &mut crate::World,
 ) -> bool {
@@ -1267,12 +1273,7 @@ pub fn waypoint_step(
         match result {
             WaypointResult::Answer(value) => return value,
             WaypointResult::Last => {
-                return pm::call(
-                    owner,
-                    PathCall::IsPathDone { unit: crate::ids::UnitHandle::from_u64(unit) },
-                    sim_world,
-                )
-                .flag()
+                return pm::call(owner, PathCall::IsPathDone { unit: Some(unit) }, sim_world).flag()
             }
             wait @ WaypointResult::Wait(..) => pending = Some(wait),
         }
@@ -1285,12 +1286,12 @@ mod game {
     use crate::astar::pm;
     use crate::units::dop_records::RecordUpdate;
 
-    pub fn cancel_paths(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, sim_world: &mut crate::World) {
-        pm::call(
-            owner,
-            PathCall::CancelPaths { unit: crate::ids::UnitHandle::from_u64(unit), auto_paths: true },
-            sim_world,
-        );
+    pub fn cancel_paths(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        unit: UnitHandle,
+        sim_world: &mut crate::World,
+    ) {
+        pm::call(owner, PathCall::CancelPaths { unit: Some(unit), auto_paths: true }, sim_world);
     }
 
     /// `SetGroupPathGoals(path)`: a group path given to the unit as auto-waypoint location goals (replacing its
@@ -1298,7 +1299,7 @@ mod game {
     /// moving.
     pub fn group_path_goals(
         owner: &dyn crate::world::game_hooks::GameWorld,
-        unit: u64,
+        unit: UnitHandle,
         path: &[[f32; 3]],
         sim_world: &mut crate::World,
     ) {
@@ -1315,7 +1316,7 @@ mod game {
                     }
                 }
                 Delivery::Move => {
-                    crate::units::cu_body::prepare_to_move_in(owner, crate::ids::UnitHandle::from_u64(unit), sim_world);
+                    crate::units::cu_body::prepare_to_move_in(owner, Some(unit), sim_world);
                     goals::refresh_both_for(owner, unit, sim_world);
                     return;
                 }
@@ -1324,15 +1325,19 @@ mod game {
         }
     }
 
-    pub fn drop_path(world: &mut crate::World, unit: u64) {
+    pub fn drop_path(world: &mut crate::World, unit: UnitHandle) {
         UnitStep::for_tick(world, unit).drop_path();
     }
 
     /// Kill cancels the searches before clearing any route left by callbacks.
-    pub fn cancel_and_drop(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, sim_world: &mut crate::World) {
+    pub fn cancel_and_drop(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        unit: UnitHandle,
+        sim_world: &mut crate::World,
+    ) {
         pm::call_then(
             owner,
-            |_| (PathCall::CancelPaths { unit: crate::ids::UnitHandle::from_u64(unit), auto_paths: true }, ()),
+            |_| (PathCall::CancelPaths { unit: Some(unit), auto_paths: true }, ()),
             |world, _| drop_path(world, unit),
             sim_world,
         );
@@ -1342,16 +1347,12 @@ mod game {
     /// location may replace the path or the goal before the snap.
     pub(crate) fn deliver_path(
         owner: &dyn crate::world::game_hooks::GameWorld,
-        unit: u64,
+        unit: UnitHandle,
         delivery: PathDelivery<'_>,
         sim_world: &mut crate::World,
     ) {
         if let Some(call) = publish_route(owner, unit, delivery, sim_world) {
-            call.invoke_in(
-                owner,
-                crate::units::rust_goal::GoalArgs::Unit(crate::ids::UnitHandle::from_u64(unit)),
-                sim_world,
-            );
+            call.invoke_in(owner, crate::units::rust_goal::GoalArgs::Unit(Some(unit)), sim_world);
         }
     }
 }
