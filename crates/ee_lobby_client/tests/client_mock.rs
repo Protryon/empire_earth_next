@@ -252,6 +252,7 @@ async fn the_event_stream_reconnects_with_last_event_id() {
         .iter()
         .map(|item| match item {
             EventItem::Event { seq, event } => format!("{seq} {}", event.name()),
+            EventItem::Opened => "opened".to_owned(),
             EventItem::Reconnected => "reconnected".to_owned(),
             EventItem::ResyncNeeded => "resync".to_owned(),
             EventItem::Disconnected(_) => "disconnected".to_owned(),
@@ -261,6 +262,7 @@ async fn the_event_stream_reconnects_with_last_event_id() {
     assert_eq!(
         summary,
         [
+            "opened",
             "1 announcement",
             "2 announcement",
             "disconnected",
