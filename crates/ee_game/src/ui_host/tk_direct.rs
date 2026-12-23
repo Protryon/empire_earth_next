@@ -26,8 +26,12 @@ pub(crate) fn pick_at_mouse(owner: &crate::sim_world::WorldCell, flags: u32, sim
     let p = crate::rts::mouse::position();
     pick_at(owner, p.x, p.y, flags, sim_world)
 }
-pub(crate) fn su_pick(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) -> usize {
-    pick_at_mouse(owner, 0, sim_world)
+/// The unit under the pointer.
+pub(crate) fn su_pick(
+    owner: &crate::sim_world::WorldCell,
+    sim_world: &mut ee_sim::World,
+) -> Option<ee_sim::ids::UnitHandle> {
+    ee_sim::ids::UnitHandle::from_raw(pick_at_mouse(owner, 0, sim_world))
 }
 /// `R(rec)->mPicked = gUnitPicker.PickUnit(gMouse->mPosition, 0)`.
 pub(crate) fn mf_pick(rec: &mut FormCallHead, sim_world: &mut ee_sim::World) -> usize {

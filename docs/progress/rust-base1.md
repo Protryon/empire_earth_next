@@ -217,3 +217,11 @@ Left:
 - The capture asked the game through eleven one-line `ui_host` functions with integers for units; it takes the `&World`
   it already had and walks the players' units. The functions, their table and `commands/ae_direct.rs` are gone; the
   recorded bytes are the same.
+
+## Units by handle in the portrait, the forms and the camera
+
+- The portrait's host names units and technologies by their typed ids, and what is cancelled is
+  `Cancellation::{Research, Improvement}`, not a number and a flag.
+- The game calls of the screens (follow the lead unit, the same type on screen, the unit under the pointer) take and
+  answer `UnitHandle` or `None`. "Mark the hidden units as moved" is one loop over the World's placed units in
+  place of six functions called per unit from outside; its test plays it on a World.

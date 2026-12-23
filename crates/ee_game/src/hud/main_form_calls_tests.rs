@@ -199,7 +199,7 @@ fn the_held_units_nodes_and_media() {
     let mut f = Fake::default();
     f.answer("mf_unit", &[5]).answer("unit_has_complex", &[1]);
     assert_eq!(run(&mut f, |h, world| h.hold_unit(3, world)), HeldUnit::Complex);
-    assert_eq!(f.calls(), "mf_unit_load(form, 3)\nmf_unit(form)\nunit_has_complex(5)");
+    assert_eq!(f.calls(), "mf_unit_load(form, 3)\nmf_unit(form)\nunit_has_complex(UnitHandle(5))");
     let mut f = Fake::default();
     f.answer("selected_count", &[2]).answer("mf_has_caster", &[1]);
     assert!(run(&mut f, |h, world| h.hold_caster(world)));

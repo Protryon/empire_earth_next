@@ -149,7 +149,7 @@ impl MainGameHost for Form {
         game_calls::mg_set_hidden_mode(&mut Ffi, mode);
     }
     fn mark_hidden_moved(&mut self, world: &mut ee_sim::World) {
-        game_calls::mg_mark_hidden_moved(&mut Ffi, world);
+        crate::ui_host::scr_rec::mark_hidden_moved(world);
     }
     fn follow_lead(&mut self, world: &mut ee_sim::World) {
         game_calls::mg_follow_lead(&mut Ffi, false, world, event_owner());

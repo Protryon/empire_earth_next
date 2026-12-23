@@ -41,12 +41,7 @@ pub(crate) fn mg_player_node(player: usize, technology: i64, sim_world: &ee_sim:
     handle_of(get(player_tree(player, sim_world), technology as i32, sim_world))
 }
 
-/// `gWorld.GetCurrentPlayer()->GetTechTree()->Get(technology)` (the upgrade button's).
+/// `gWorld.GetCurrentPlayer()->GetTechTree()->Get(technology)` (the upgrade button's and the portrait's).
 pub(crate) fn up_node(technology: i64, sim_world: &ee_sim::World) -> Option<ee_sim::ids::TechNodeId> {
     get(player_tree(current_player(sim_world), sim_world), technology as i32, sim_world)
-}
-
-/// `gWorld.GetCurrentPlayer()->GetTechTree()->Get(id)` (the portrait's).
-pub(crate) fn pt_node(id: i64, sim_world: &ee_sim::World) -> usize {
-    handle_of(get(player_tree(current_player(sim_world), sim_world), id as i32, sim_world))
 }

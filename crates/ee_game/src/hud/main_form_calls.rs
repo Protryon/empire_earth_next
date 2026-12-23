@@ -578,13 +578,10 @@ impl<C: Cpp> FormHost for Host<'_, '_, C> {
     }
     fn hold_unit(&mut self, unit: i64, world: &mut World) -> HeldUnit {
         self.c.mf_unit_load(self.rec, unit as u32, world);
-        let unit = self.c.mf_unit(self.rec, world);
-        if unit == 0 {
-            HeldUnit::Missing
-        } else if self.c.unit_has_complex(unit, world) {
-            HeldUnit::Complex
-        } else {
-            HeldUnit::Simple
+        match self.c.mf_unit(self.rec, world) {
+            None => HeldUnit::Missing,
+            Some(unit) if self.c.unit_has_complex(unit, world) => HeldUnit::Complex,
+            Some(_) => HeldUnit::Simple,
         }
     }
     fn can_produce(&mut self, technology: i64, world: &mut World) -> bool {

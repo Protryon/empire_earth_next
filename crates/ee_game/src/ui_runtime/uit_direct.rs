@@ -28,9 +28,9 @@ pub(crate) fn manager_unlock_for_copy() {
 use crate::hud::main_form_fields::{action, with_fields};
 
 /// A cancellation must target a living unit on the map.
-pub(crate) fn portrait_unit_alive(unit: usize, sim_world: &ee_sim::World) -> bool {
+pub(crate) fn portrait_unit_alive(unit: UnitHandle, sim_world: &ee_sim::World) -> bool {
     read_unit_in(
-        UnitKey::Handle(unit),
+        UnitKey::of(unit),
         |w, u| {
             Some(u.unit.mHitPoints > 0 && u.rts.mTileNode.is_some() && w.units().get(u.unit.mComplexUnit?).is_some())
         },
@@ -75,8 +75,8 @@ pub(crate) fn mf_caster_clear(rec: &mut FormCallHead) {
     rec.o.mCaster = None
 }
 /// The status box call's unit (`(int64_t)mUnit`).
-pub(crate) fn status_box_unit(call: &BoxCallHead, sim_world: &ee_sim::World) -> i64 {
-    crate::gamecpp::records::unit_handle_opt_in(call.o.mUnit, sim_world) as i64
+pub(crate) fn status_box_unit(call: &BoxCallHead, sim_world: &ee_sim::World) -> Option<UnitHandle> {
+    sim_world.units().key_of(call.o.mUnit?)
 }
 // ---- the engine's subsystems' records (graphics, mouse and simulation: each class's plain members, a base the
 // RTS class's shim `ee_rts*cpp_fields` upcasts to; the globals are their owners')
@@ -155,7 +155,7 @@ pub(crate) fn mg_unit_class_type(unit: usize, sim_world: &ee_sim::World) -> u32 
     records::try_with_unit_class_in(unit, |c| c.fields.mUnitType as u32, sim_world).unwrap_or(0)
 }
 /// `mUnitClass->mCommands[index]` (0 past the nine).
-pub(crate) fn mg_class_command(unit: usize, index: u32, sim_world: &ee_sim::World) -> u64 {
+pub(crate) fn mg_class_command(unit: impl UnitHandleKey, index: u32, sim_world: &ee_sim::World) -> u64 {
     records::try_with_unit_class_in(unit, |c| c.fields.mCommands.get(index as usize).copied(), sim_world)
         .flatten()
         .map_or(0, |v| v as u64)
@@ -228,10 +228,13 @@ pub(crate) fn sb_stats_armor(call: &BoxCallHead, index: i64, sim_world: &ee_sim:
 }
 /// The portrait queries the technology and its owner's upgrade in one world snapshot.
 /// A zero build scale is distinct from missing data or a non-production technology.
-pub(crate) fn portrait_build_scale(unit: usize, node: usize, sim_world: &ee_sim::World) -> Option<f32> {
-    let node = tt::node_of_handle(node)?;
+pub(crate) fn portrait_build_scale(
+    unit: UnitHandle,
+    node: ee_sim::ids::TechNodeId,
+    sim_world: &ee_sim::World,
+) -> Option<f32> {
     crate::hud::hud_views::unit_owner(
-        UnitKey::Handle(unit),
+        UnitKey::of(unit),
         |w, _, owner| {
             let data = &w.tech().node_data(node)?.fields;
             if !data.mMakesUnit {
@@ -487,8 +490,8 @@ pub(crate) fn mf_first_clear(rec: &mut FormCallHead) {
 pub(crate) fn mf_has_first(rec: &FormCallHead) -> bool {
     rec.o.mFirst.is_some()
 }
-pub(crate) fn mf_unit(rec: &FormCallHead, sim_world: &ee_sim::World) -> usize {
-    crate::gamecpp::records::unit_handle_opt_in(rec.o.mUnit, sim_world)
+pub(crate) fn mf_unit(rec: &FormCallHead, sim_world: &ee_sim::World) -> Option<UnitHandle> {
+    sim_world.units().key_of(rec.o.mUnit?)
 }
 pub(crate) fn mf_has_caster(rec: &FormCallHead) -> bool {
     rec.o.mCaster.is_some()

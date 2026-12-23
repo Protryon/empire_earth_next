@@ -41,13 +41,6 @@ pub(crate) fn ug_sight_on(sim_world: &mut ee_sim::World) {
 pub(crate) fn ghost_count(rec: &crate::hud::hud_direct::FormCallHead, sim_world: &ee_sim::World) -> u32 {
     rec.owner.map_or(0, |_owner| ee_sim::app::ghosts::count_in(sim_world) as u32)
 }
-pub(crate) fn pt_node_build_time(node: usize, sim_world: &ee_sim::World) -> i64 {
-    let node = crate::tech_tree::objects::live(node);
-    ({
-        let world = sim_world;
-        ee_sim::tech::tree_objects::build_time(world, node)
-    }) as i64
-}
 pub(crate) fn sbt_node_hot_key(node: usize, sim_world: &ee_sim::World) -> Option<crate::input::hotkeyobj::HotKey> {
     use crate::tech_tree::objects::{live, nd};
     crate::input::hotkeyobj::database_key(nd(live(node), sim_world).mHotKey)

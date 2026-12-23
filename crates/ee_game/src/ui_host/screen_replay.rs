@@ -202,10 +202,6 @@ pub(crate) fn call(
             mg_set_hidden_mode(c, a);
             0
         }
-        EE_SCREENS_GAME_MG_MARK_HIDDEN_MOVED => {
-            mg_mark_hidden_moved(c, sim_world);
-            0
-        }
         EE_SCREENS_GAME_MG_SET_CAMERA_MODE => {
             mg_set_camera_mode(c, a, sim_world, world_cell);
             0
@@ -386,21 +382,6 @@ mod tests {
 
     fn run(f: &mut Fake, op: u32, a: u32, b: u32, cc: u32, sim_world: &mut ee_sim::World) -> Option<u32> {
         call(f, 0x10, op, a, b, cc, 0, sim_world, crate::sim_world::cell())
-    }
-
-    #[test]
-    fn the_hidden_units_are_marked_along_the_world_list() {
-        let sim_world = &mut ee_sim::World::new();
-        let mut f = Fake::default();
-        f.answer("sc_units_first", &[1]).answer("sc_unit_next", &[2, 3, 0]);
-        f.answer("sc_unit_complex", &[0x11, 0, 0x13]).answer("sc_complex_can_be_hidden", &[1, 0]);
-        assert_eq!(run(&mut f, EE_SCREENS_GAME_MG_MARK_HIDDEN_MOVED, 0, 0, 0, sim_world), Some(0));
-        assert_eq!(
-            f.calls(),
-            "sc_units_first()\nsc_unit_complex(1)\nsc_complex_can_be_hidden(17)\nsc_complex_mark_moved(17)\n\
-             sc_unit_next(1)\nsc_unit_complex(2)\nsc_unit_next(2)\nsc_unit_complex(3)\nsc_complex_can_be_hidden(19)\n\
-             sc_unit_next(3)"
-        );
     }
 
     #[test]

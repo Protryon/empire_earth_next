@@ -607,12 +607,6 @@ pub fn uh_has_scenario(sim_world: &ee_sim::World) -> bool {
     sim_world.world_record.mScenarioManager != 0
 }
 
-/// `(EEUnit*)gWorld.mUnits.mFirst`.
-pub fn sc_units_first(sim_world: &ee_sim::World) -> usize {
-    records::read_unit_in(records::UnitKey::FirstPlaced, |_, u| Some(u.as_handle() as usize), sim_world)
-        .unwrap_or_default()
-}
-
 // ---- the mixer's conductor, the rasterizers, the output devices
 
 /// The active mixer's conductor's handle (0: none).

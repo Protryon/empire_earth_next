@@ -14,6 +14,7 @@
 
 use crate::app::game_options::{EeAppOptionsFields, EeAppOptionsPlayerFields};
 use crate::gamecpp::{global_objects, records};
+use ee_sim::ids::UnitHandle;
 
 // ---- the game options (`GOPT(o)`: the lobby's or the game's; `gWorld.mLobbyOptions`; gGameState's)
 
@@ -204,23 +205,22 @@ pub(crate) fn sc_mg_set_camera_mode(mode: u32, sim_world: &mut ee_sim::World, ow
 }
 // ---- the units
 
-pub(crate) fn unit_has_class(unit: usize, sim_world: &ee_sim::World) -> bool {
-    records::try_with_unit_class_in(unit, |_| (), sim_world).is_some()
-}
 /// `(uint32_t)mUnitClass->mCommands[index]` (0 past the nine).
-pub(crate) fn unit_class_command(unit: usize, index: u32, sim_world: &ee_sim::World) -> u32 {
+pub(crate) fn unit_class_command(unit: UnitHandle, index: u32, sim_world: &ee_sim::World) -> u32 {
     crate::ui_runtime::uit_direct::mg_class_command(unit, index, sim_world) as u32
 }
-pub(crate) fn sc_complex_can_be_hidden(complex: usize, sim_world: &ee_sim::World) -> bool {
-    records::try_with_unit_in(complex, |c| c.complex.mCanBeHidden, sim_world).unwrap_or(false)
-}
-/// `hidden_flags |= kHiddenFlagMoved` (the complex unit's see-through flag).
-pub(crate) fn sc_complex_mark_moved(complex: usize, sim_world: &ee_sim::World) {
-    records::try_with_unit_in(
-        complex,
-        |c| c.hidden_flags.fetch_or(ee_sim::units::hidden::EE_UNITS_HIDDEN_MOVED, std::sync::atomic::Ordering::Relaxed),
-        sim_world,
-    );
+
+/// Every unit on the map that can hide (a complex one) is marked moved: its see-through flag.
+pub(crate) fn mark_hidden_moved(sim_world: &ee_sim::World) {
+    let units = sim_world.units();
+    let next = |unit: &&ee_sim::world::unit::Unit| units.get_by_handle(unit.tile_node.as_ref()?.next);
+    for unit in std::iter::successors(units.first_placed(), next) {
+        if let Some(complex) = unit.unit.mComplexUnit.and_then(|id| units.get(id)).filter(|c| c.complex.mCanBeHidden) {
+            complex
+                .hidden_flags
+                .fetch_or(ee_sim::units::hidden::EE_UNITS_HIDDEN_MOVED, std::sync::atomic::Ordering::Relaxed);
+        }
+    }
 }
 
 // ---- the main game form's flags
@@ -232,11 +232,35 @@ pub(crate) fn sci_set_info_blinking(form: usize, blinking: bool) {
 // ---- the lead unit's (ee_sim's), called directly (LLE/UI round 4, fork D)
 
 /// Resolve the current player and selected unit against the same published session.
-pub(crate) fn current_lead_unit_id(sim_world: &ee_sim::World) -> u64 {
-    if ee_sim::world::WorldView::from_world(sim_world).is_none() {
-        return u64::MAX;
+pub(crate) fn current_lead_unit(sim_world: &ee_sim::World) -> Option<UnitHandle> {
+    let id = ee_sim::units::uu_reads::current_lead_unit_id(sim_world);
+    UnitHandle::from_raw(crate::rts::world::g_world_unit(id as u32, sim_world))
+}
+
+#[test]
+fn only_the_units_on_the_map_that_can_hide_are_marked_moved() {
+    use ee_sim::units::hidden::EE_UNITS_HIDDEN_MOVED;
+    use ee_sim::world::unit::Unit;
+    let mut world = ee_sim::World::new();
+    // on the map: one that can hide, one that cannot, a simple unit; off it: one that can hide
+    let units = [(true, true), (true, false), (false, true), (true, true)].map(|(complex, hides)| {
+        let mut unit = Box::new(Unit::new(true));
+        unit.complex.mCanBeHidden = hides;
+        let (id, handle) = world.units_mut().insert(unit, false);
+        world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = complex.then_some(id);
+        (id, handle)
+    });
+    let mut after = ee_sim::units::placement::HEAD;
+    for &(_, unit) in &units[..3] {
+        ee_sim::units::placement::link_in(&mut world, unit, after);
+        after = unit as usize;
     }
-    ee_sim::units::uu_reads::current_lead_unit_id(sim_world) as u64
+    mark_hidden_moved(&world);
+    let flags = units.map(|(id, _)| {
+        let flags = &world.units().get(id).unwrap().hidden_flags;
+        flags.load(std::sync::atomic::Ordering::Relaxed) & EE_UNITS_HIDDEN_MOVED != 0
+    });
+    assert_eq!(flags, [true, false, false, false]);
 }
 
 #[test]

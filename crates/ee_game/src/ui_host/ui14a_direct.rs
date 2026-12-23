@@ -1049,12 +1049,6 @@ pub(crate) fn mg_add_cloak(unit: usize, sim_world: &mut ee_sim::World) {
         ee_sim::units::uu_cloak::add_cloak_effect(ui.owner, unit as u64, sim_world)
     }
 }
-pub(crate) fn pt_researched(unit: usize, sim_world: &ee_sim::World) -> i64 {
-    crate::hud::hud_views::portrait_queue(unit, sim_world).0.unwrap_or(0x10) as i32 as i64
-}
-pub(crate) fn pt_progress(unit: usize, sim_world: &ee_sim::World) -> f32 {
-    crate::hud::hud_views::portrait_queue(unit, sim_world).1
-}
 
 // ---- the map's tiles
 
@@ -1177,7 +1171,7 @@ pub(crate) fn trigger_remove(
 }
 pub(crate) fn trigger_add_visible_type(
     owner: &'static crate::sim_world::WorldCell,
-    unit: usize,
+    unit: UnitHandle,
     sim_world: &mut ee_sim::World,
 ) {
     crate::ui_host::ui15a_direct::select_visible_type(
@@ -1321,16 +1315,15 @@ pub(crate) fn update_selection(
             return;
         }
         Gesture::SameType => {
-            let unit = tk_direct::su_pick(owner, sim_world);
-            if unit != 0 {
-                if crate::hud::hud_views::own_live(unit, sim_world) {
+            if let Some(unit) = tk_direct::su_pick(owner, sim_world) {
+                if crate::hud::hud_views::own_live(unit.raw(), sim_world) {
                     dispatch_action(
                         form,
                         |o| &mut o.mLasso,
                         |a| crate::ui_host::ui15a_direct::select_visible_type(owner, a, unit, mode as i64, sim_world),
                     );
                 }
-                crate::gamecpp::unit_dereference(owner, unit, sim_world);
+                crate::gamecpp::unit_dereference(owner, unit.raw(), sim_world);
             }
         }
         Gesture::Box(_, rect) => {

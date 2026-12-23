@@ -266,6 +266,7 @@ plain_args!(
     [Option<EventKey>; 4],
     HotKey,
     UnitHandle,
+    Option<UnitHandle>,
     &[u32],
     &[Vec<u8>],
     &[[i32; 2]],
@@ -849,13 +850,11 @@ shims! {
     fn preferences_save() -> bool = cpp_direct::preferences_save;
     fn send_save_to_all(name: EeScreensShimText) = es_direct::send_save_to_all;
     @sim_world: &ee_sim::World; fn current_player() -> usize = es_direct::current_player;
-    @sim_world: &ee_sim::World; fn current_lead_unit_id() -> u64 = scr_rec::current_lead_unit_id;
-    @sim_world: &ee_sim::World; fn world_unit(id: u64) -> usize = es_direct::world_unit;
-    @sim_world: &mut ee_sim::World; @world_cell: &crate::sim_world::WorldCell; fn camera_follow(unit: usize, follow: bool) = crate::gamecpp::camera_io::ee_screenscpp_camera_follow;
-    @sim_world: &mut ee_sim::World; fn main_group_selected_unit() -> usize = ui15a_direct::main_group_selected_unit;
-    @sim_world: &ee_sim::World; fn unit_has_complex(unit: usize) -> bool = uit_direct::sh_unit_has_complex;
-    @sim_world: &ee_sim::World; fn unit_has_class(unit: usize) -> bool = scr_rec::unit_has_class;
-    @sim_world: &ee_sim::World; fn unit_class_command(unit: usize, index: u32) -> u32 = scr_rec::unit_class_command;
+    @sim_world: &ee_sim::World; fn current_lead_unit() -> Option<UnitHandle> = scr_rec::current_lead_unit;
+    @sim_world: &mut ee_sim::World; @world_cell: &crate::sim_world::WorldCell; fn camera_follow(unit: Option<UnitHandle>, follow: bool) = crate::gamecpp::camera_io::ee_screenscpp_camera_follow;
+    @sim_world: &mut ee_sim::World; fn main_group_selected_unit() -> Option<UnitHandle> = ui15a_direct::main_group_selected_unit;
+    @sim_world: &ee_sim::World; fn unit_has_complex(unit: UnitHandle) -> bool = uit_direct::sh_unit_has_complex;
+    @sim_world: &ee_sim::World; fn unit_class_command(unit: UnitHandle, index: u32) -> u32 = scr_rec::unit_class_command;
     fn send_change_formation(formation: &ee_sim::formations::units::Formation) = es_direct::send_change_formation;
     fn main_form_group_disable(group: u32) = scr_direct::main_form_group_disable;
     fn main_form_background_visible(id: u32, visible: bool) = scr_direct::main_form_background_visible;
@@ -1041,7 +1040,7 @@ shims! {
     fn mf_calamity_new(rec: &FormCallHead) = ui14a_direct::mf_calamity_new;
     fn mf_add_hot_key(rec: &FormCallHead, key: u32, modifier1: u32, modifier2: u32, modifier3: u32, events: [Option<EventKey>; 4], id: u32, flag: bool) = tk_direct::mf_add_hot_key;
     @sim_world: &ee_sim::World; fn mf_unit_load(rec: &mut FormCallHead, unit: u32) = ui15a_direct::mf_unit_load;
-    @sim_world: &ee_sim::World; fn mf_unit(rec: &FormCallHead) -> usize = uit_direct::mf_unit;
+    @sim_world: &ee_sim::World; fn mf_unit(rec: &FormCallHead) -> Option<UnitHandle> = uit_direct::mf_unit;
     @sim_world: &mut ee_sim::World; fn mf_ghost_of_node(rec: &FormCallHead) = ui15a_direct::mf_ghost_of_node;
     @sim_world: &mut ee_sim::World; fn mf_ghost_of_calamity(rec: &FormCallHead) = ui15a_direct::mf_ghost_of_calamity;
     fn mf_gate_set_technology(rec: &FormCallHead, technology: i32) = uit_direct::mf_gate_set_technology;
@@ -1430,11 +1429,6 @@ shims! {
     fn sc_mg_show_dialog() -> u32 = cpp_direct::sc_mg_show_dialog;
     @sim_world: &mut ee_sim::World; fn sc_mg_entity_group(form: usize, group: u32) = ui15a_direct::sc_mg_entity_group;
     fn sc_mg_set_hidden_mode(mode: u32) = es_direct::sc_mg_set_hidden_mode;
-    @sim_world: &ee_sim::World; fn sc_units_first() -> usize = es_direct::sc_units_first;
-    @sim_world: &ee_sim::World; fn sc_unit_next(unit: usize) -> usize = ui15a_direct::sc_unit_next;
-    @sim_world: &ee_sim::World; fn sc_unit_complex(unit: usize) -> usize = uit_direct::mg_unit_complex;
-    @sim_world: &ee_sim::World; fn sc_complex_can_be_hidden(complex: usize) -> bool = scr_rec::sc_complex_can_be_hidden;
-    @sim_world: &ee_sim::World; fn sc_complex_mark_moved(complex: usize) = scr_rec::sc_complex_mark_moved;
     @sim_world: &mut ee_sim::World; @world_cell: &crate::sim_world::WorldCell; fn sc_mg_set_camera_mode(mode: u32) = scr_rec::sc_mg_set_camera_mode;
     @world_cell: &crate::sim_world::WorldCell; fn sc_mg_zoom_style() = scr_rec::sc_mg_zoom_style;
     fn sc_cam_freeze(frozen: bool) = scr_rec::sc_cam_freeze;

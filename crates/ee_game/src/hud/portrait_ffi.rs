@@ -1,14 +1,15 @@
 //! Adapter between the simulation and the iced unit portrait.
 use crate::hud::{
     hud_sends, hud_views,
-    portrait::{self, Bar, Cancellation, ComplexUnit, PortraitHost, State, TechNode},
+    portrait::{self, Bar, Cancellation, PortraitHost, State},
 };
-use crate::ui_host::{str_direct::PortraitHelp, tech_direct, ui14a_direct, ui15a_direct};
-use crate::ui_runtime::{uit_direct, uit_globals, uit_lobby, uit_sound};
+use crate::ui_host::{str_direct::PortraitHelp, tech_direct, ui15a_direct};
+use crate::ui_runtime::{uit_direct, uit_lobby, uit_sound};
+use ee_sim::ids::{TechNodeId, UnitHandle};
 
 struct HudPortrait<'a> {
     world: &'a ee_sim::World,
-    unit: usize,
+    unit: UnitHandle,
     state: State,
     top: bool,
     widths: [f32; 2],
@@ -16,13 +17,12 @@ struct HudPortrait<'a> {
 }
 
 impl<'a> HudPortrait<'a> {
-    fn new(unit: usize, top: bool, world: &'a ee_sim::World) -> Self {
+    fn new(unit: UnitHandle, top: bool, world: &'a ee_sim::World) -> Self {
         Self { unit, top, world, state: State::default(), widths: [0.; 2], help: String::new() }
     }
 
-    fn research_name(&self, node: TechNode) -> Option<&'static [u8]> {
-        let id = crate::tech_tree::objects::node_of_handle(node.0)?;
-        let data = &self.world.tech().node_data(id)?.fields;
+    fn research_name(&self, node: TechNodeId) -> Option<&'static [u8]> {
+        let data = &self.world.tech().node_data(node)?.fields;
         let name = if data.mMakesUnit {
             crate::gamecpp::records::with_class_at_in(self.world, data.mUnitClass as usize, |class| {
                 class.fields().get().mNameStringID as i64
@@ -35,7 +35,7 @@ impl<'a> HudPortrait<'a> {
 
     fn improvement_name(&self) -> Option<Vec<u8>> {
         hud_views::unit_owner(
-            crate::gamecpp::records::UnitKey::Handle(self.unit),
+            crate::gamecpp::records::UnitKey::of(self.unit),
             |world, unit, owner| {
                 let stats = world.upgrade(unit.unit.mStats?.raw() as u64)?;
                 let base = world.class(stats.class_id()?)?;
@@ -55,47 +55,41 @@ impl PortraitHost for HudPortrait<'_> {
     fn set_state(&mut self, state: State) {
         self.state = state;
     }
-    fn complex(&mut self) -> ComplexUnit {
-        ComplexUnit(uit_direct::mg_unit_complex(self.unit, self.world))
+    fn complex(&mut self) -> Option<UnitHandle> {
+        UnitHandle::from_raw(crate::gamecpp::records::complex_of_in(self.unit, self.world))
     }
-    fn local(&mut self, unit: ComplexUnit) -> bool {
-        hud_views::portrait_local(unit.0 as i64, self.world)
+    fn local(&mut self, unit: UnitHandle) -> bool {
+        hud_views::portrait_local(unit, self.world)
     }
-    fn production(&mut self, unit: ComplexUnit) -> i32 {
-        hud_views::portrait_production(unit.0 as i64, self.world)
+    fn production(&mut self, unit: UnitHandle) -> i32 {
+        hud_views::portrait_production(unit, self.world)
     }
-    fn research(&mut self, unit: ComplexUnit) -> i64 {
-        hud_views::portrait_research(unit.0 as i64, self.world)
+    fn research(&mut self, unit: UnitHandle) -> i32 {
+        hud_views::portrait_research(unit, self.world)
     }
-    fn improvement(&mut self, unit: ComplexUnit) -> i64 {
-        ui14a_direct::pt_researched(unit.0, self.world)
+    fn improvement(&mut self, unit: UnitHandle) -> Option<u32> {
+        hud_views::portrait_queue(unit, self.world).0
     }
-    fn cost(&mut self, unit: ComplexUnit) -> u32 {
-        ui15a_direct::pt_total_cost(unit.0, self.world) as u32
+    fn cost(&mut self, unit: UnitHandle) -> u32 {
+        ui15a_direct::pt_total_cost(unit, self.world)
     }
     fn max_points(&mut self) -> u32 {
-        uit_lobby::pt_points_max() as u32
+        uit_lobby::pt_points_max()
     }
-    fn node(&mut self, technology: i64) -> Option<TechNode> {
-        let node = tech_direct::pt_node(technology, self.world);
-        (node != 0).then_some(TechNode(node))
+    fn node(&mut self, technology: i32) -> Option<TechNodeId> {
+        tech_direct::up_node(technology.into(), self.world)
     }
-    fn build_scale(&mut self, node: TechNode) -> Option<f32> {
-        uit_direct::portrait_build_scale(self.unit, node.0, self.world)
+    fn build_scale(&mut self, node: TechNodeId) -> Option<f32> {
+        uit_direct::portrait_build_scale(self.unit, node, self.world)
     }
-    fn build_time(&mut self, node: TechNode) -> i32 {
-        uit_globals::pt_node_build_time(node.0, self.world) as i32
+    fn build_time(&mut self, node: TechNodeId) -> i32 {
+        ee_sim::tech::tree_objects::build_time(self.world, node)
     }
-    fn improvement_time(&mut self, unit: ComplexUnit, improvement: i64) -> i32 {
-        let level = ui15a_direct::pt_improvement_level(unit.0, improvement, self.world);
-        if level as i32 == 1 {
-            ui15a_direct::pt_improvement_time(improvement) as i32
-        } else {
-            ui15a_direct::pt_improvement_time2(improvement) as i32
-        }
+    fn improvement_time(&mut self, unit: UnitHandle, improvement: u32) -> i32 {
+        ui15a_direct::pt_improvement_time(unit, improvement, self.world)
     }
-    fn progress(&mut self, unit: ComplexUnit) -> f32 {
-        ui14a_direct::pt_progress(unit.0, self.world)
+    fn progress(&mut self, unit: UnitHandle) -> f32 {
+        hud_views::portrait_queue(unit, self.world).1
     }
     fn rect(&mut self) -> [f32; 4] {
         [0., 0., 1., 1.]
@@ -116,24 +110,27 @@ impl PortraitHost for HudPortrait<'_> {
     fn alive(&mut self) -> bool {
         uit_direct::portrait_unit_alive(self.unit, self.world)
     }
-    fn research_help(&mut self, node: TechNode) {
+    fn research_help(&mut self, node: TechNodeId) {
         self.help = PortraitHelp::Research.format(self.research_name(node).unwrap_or_default());
     }
     fn improvement_help(&mut self) {
         self.help = PortraitHelp::Improvement.format(self.improvement_name().as_deref().unwrap_or_default());
     }
-    fn cancel(&mut self, unit: ComplexUnit, action: Cancellation) {
-        let id = ee_sim::ids::SavedUnitId::new(hud_views::unit_id(unit.0 as i64, self.world) as u32);
+    fn cancel(&mut self, unit: UnitHandle, action: Cancellation) {
+        let id = ee_sim::ids::SavedUnitId::new(hud_views::unit_id(unit, self.world));
         let message = hud_sends::portrait(id, action);
         hud_sends::send(&message);
         uit_sound::pt_sound();
     }
 }
 
-pub(crate) fn hud_portrait(unit: usize, sim_world: &ee_sim::World) -> crate::iced_ui::hud_model::SelectedPortrait {
+pub(crate) fn hud_portrait(
+    unit: Option<UnitHandle>,
+    sim_world: &ee_sim::World,
+) -> crate::iced_ui::hud_model::SelectedPortrait {
     use crate::iced_ui::hud::{PortraitFace, PortraitProgress};
-    let Some(handle) = ee_sim::ids::UnitHandle::from_raw(unit) else { return Default::default() };
-    let button = uit_direct::unit_stats_button(handle, sim_world);
+    let Some(unit) = unit else { return Default::default() };
+    let button = uit_direct::unit_stats_button(unit, sim_world);
     let icon_id = (button != 0).then(|| uit_direct::mg_object_id(button) as i32);
     let mut host = HudPortrait::new(unit, false, sim_world);
     portrait::update(&mut host);
@@ -150,20 +147,15 @@ pub(crate) fn hud_portrait(unit: usize, sim_world: &ee_sim::World) -> crate::ice
         }
     }
     crate::iced_ui::hud_model::SelectedPortrait {
-        unit_id: Some(hud_views::unit_id(unit as i64, sim_world) as u32),
+        unit_id: Some(hud_views::unit_id(unit, sim_world)),
         face: PortraitFace { icon_id, progress },
         help,
     }
 }
 
 pub(crate) fn cancel_hud(_owner: &crate::sim_world::WorldCell, id: u32, top: bool, sim_world: &ee_sim::World) {
-    let unit = {
-        let w = sim_world;
-        ee_sim::units::ffi::UnitLookup::Live.resolve_in(w, id)
-    };
-    if unit == 0 {
-        return;
-    }
+    let unit = UnitHandle::from_raw(ee_sim::units::ffi::UnitLookup::Live.resolve_in(sim_world, id));
+    let Some(unit) = unit else { return };
     let mut host = HudPortrait::new(unit, top, sim_world);
     portrait::update(&mut host);
     portrait::mouse_down(&mut host);

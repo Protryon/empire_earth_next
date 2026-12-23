@@ -190,9 +190,9 @@ pub(crate) fn computer_player(index: u32, sim_world: &ee_sim::World) -> Option<e
 }
 
 /// The timer can still be nonzero after the final improvement leaves the queue.
-pub(crate) fn portrait_queue(handle: usize, sim_world: &ee_sim::World) -> (Option<u32>, f32) {
+pub(crate) fn portrait_queue(handle: UnitHandle, sim_world: &ee_sim::World) -> (Option<u32>, f32) {
     unit_owner(
-        crate::gamecpp::records::UnitKey::Handle(handle),
+        crate::gamecpp::records::UnitKey::of(handle),
         |world, unit, owner| {
             let key = unit.unit.mUnitClass.and_then(|id| world.class(id)).map_or(0, |c| c.fields.mUnitType as u32);
             let (timer, items) = owner.player().fields.mQueued.map.get(&key)?;
@@ -233,9 +233,9 @@ pub(crate) fn current_player_index(scope: &WorldScope) -> i64 {
 }
 
 /// The unit `handle`'s `GetUnitID()` (0 for none).
-pub(crate) fn unit_id(handle: i64, sim_world: &ee_sim::World) -> i64 {
-    let t = &WorldScope::borrowed(sim_world, None);
-    unit(t, handle).map_or(0, |u| u.id() as i64)
+/// A unit's id (0: gone).
+pub(crate) fn unit_id(unit: UnitHandle, sim_world: &ee_sim::World) -> u32 {
+    UnitView::from_world_handle(sim_world, unit.raw_u64()).map_or(0, |u| u.id())
 }
 
 pub(crate) fn in_cinematic(world: &ee_sim::World) -> bool {
@@ -388,19 +388,17 @@ impl IconUnit {
 }
 
 /// The portrait resolves the selected complex unit on each read.
-pub(crate) fn portrait_local(handle: i64, world: &ee_sim::World) -> bool {
+pub(crate) fn portrait_local(handle: UnitHandle, world: &ee_sim::World) -> bool {
     let scope = WorldScope::borrowed(world, None);
-    unit(&scope, handle).is_some_and(|u| is_local(&scope, &u))
+    unit(&scope, handle.raw() as i64).is_some_and(|u| is_local(&scope, &u))
 }
 
-pub(crate) fn portrait_production(handle: i64, world: &ee_sim::World) -> i32 {
-    let scope = WorldScope::borrowed(world, None);
-    unit(&scope, handle).map_or(0, |u| u.complex_fields().mProductionTime as i32)
+pub(crate) fn portrait_production(handle: UnitHandle, world: &ee_sim::World) -> i32 {
+    UnitView::from_world_handle(world, handle.raw_u64()).map_or(0, |u| u.complex_fields().mProductionTime as i32)
 }
 
-pub(crate) fn portrait_research(handle: i64, world: &ee_sim::World) -> i64 {
-    let scope = WorldScope::borrowed(world, None);
-    unit(&scope, handle).map_or(0, |u| u.current_research())
+pub(crate) fn portrait_research(handle: UnitHandle, world: &ee_sim::World) -> i32 {
+    UnitView::from_world_handle(world, handle.raw_u64()).map_or(0, |u| u.current_research() as i32)
 }
 
 /// The selected group's size; `None` without a group.
@@ -720,13 +718,18 @@ pub(crate) fn civilization_chosen(sim_world: &ee_sim::World) -> bool {
 
 /// `EEStatusBoxView`: the unit `handle`'s values the status box shows (`two_bars`: the box has its third and fourth
 /// bars; `fill`: the owner's friendliness is read, only when the class carries or garrisons).
-pub(crate) fn status_box_view(handle: i64, two_bars: bool, fill: bool, sim_world: &ee_sim::World) -> EeScreensHudUnit {
+pub(crate) fn status_box_view(
+    unit: Option<UnitHandle>,
+    two_bars: bool,
+    fill: bool,
+    sim_world: &ee_sim::World,
+) -> EeScreensHudUnit {
     use crate::gamecpp::records::{read_unit_in, UnitKey};
     {
         let t = &WorldScope::borrowed(sim_world, None);
         let published = ScreenWorld::new(t).hud();
         read_unit_in(
-            UnitKey::Handle(handle as usize),
+            UnitKey::of(unit),
             |world, u| {
                 let class = world.class(u.unit.mUnitClass?)?;
                 let stats = world.upgrade(u.unit.mStats?.raw() as u64)?;

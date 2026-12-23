@@ -149,17 +149,12 @@ fn hud_reads_over_the_views() {
         group
     });
     {
-        use crate::tech_tree::objects as tt;
         use crate::ui_runtime::uit_direct::{portrait_build_scale, portrait_unit_alive};
-        let unit = citizen_h as usize;
+        let [unit, airport] = [citizen_h, airport_h].map(|unit| UnitHandle::from_u64(unit).unwrap());
         assert!(ee_sim::world::game_hooks::with_world(|sim_world| portrait_unit_alive(unit, sim_world)));
-        assert!(!ee_sim::world::game_hooks::with_world(|sim_world| portrait_unit_alive(airport_h as usize, sim_world)));
+        assert!(!ee_sim::world::game_hooks::with_world(|sim_world| portrait_unit_alive(airport, sim_world)));
         let id = ee_sim::world::game_hooks::with_world_mut(|w| w.tech_mut().new_node(false));
-        let node = tt::handle_of(Some(id));
-        assert_eq!(
-            ee_sim::world::game_hooks::with_world(|sim_world| portrait_build_scale(unit, node, sim_world)),
-            None
-        );
+        assert_eq!(ee_sim::world::game_hooks::with_world(|sim_world| portrait_build_scale(unit, id, sim_world)), None);
         ee_sim::world::game_hooks::with_world_mut(|w| {
             let s = w.tech_mut();
             let data = s.new_data();
@@ -168,21 +163,14 @@ fn hud_reads_over_the_views() {
             d.fields.mUnitClass = 0;
             d.fields.mMakesUnit = false;
         });
-        assert_eq!(
-            ee_sim::world::game_hooks::with_world(|sim_world| portrait_build_scale(unit, node, sim_world)),
-            None
-        );
+        assert_eq!(ee_sim::world::game_hooks::with_world(|sim_world| portrait_build_scale(unit, id, sim_world)), None);
         ee_sim::world::game_hooks::with_world_mut(|w| w.tech_mut().node_data_mut(id).unwrap().fields.mMakesUnit = true);
         assert_eq!(
-            ee_sim::world::game_hooks::with_world(|sim_world| portrait_build_scale(unit, node, sim_world)),
+            ee_sim::world::game_hooks::with_world(|sim_world| portrait_build_scale(unit, id, sim_world)),
             Some(0.0)
         );
         assert_eq!(
-            ee_sim::world::game_hooks::with_world(|sim_world| portrait_build_scale(
-                airport_h as usize,
-                node,
-                sim_world
-            )),
+            ee_sim::world::game_hooks::with_world(|sim_world| portrait_build_scale(airport, id, sim_world)),
             None
         );
         ee_sim::world::game_hooks::with_world_mut(|w| {
@@ -190,11 +178,9 @@ fn hud_reads_over_the_views() {
             s.delete_data(id);
             s.remove_node(id);
         });
-        assert_eq!(
-            ee_sim::world::game_hooks::with_world(|sim_world| portrait_build_scale(unit, node, sim_world)),
-            None
-        );
+        assert_eq!(ee_sim::world::game_hooks::with_world(|sim_world| portrait_build_scale(unit, id, sim_world)), None);
     }
+    let citizen_unit = UnitHandle::from_u64(citizen_h).unwrap();
     let c = citizen_h as i64;
     let p = airport_h as i64;
 
@@ -210,18 +196,21 @@ fn hud_reads_over_the_views() {
     assert_eq!(ee_sim::world::game_hooks::with_world(|sim_world| computer_player(1, sim_world)), None);
     assert_eq!(ee_sim::world::game_hooks::with_world(|sim_world| computer_player(u32::MAX, sim_world)), None);
     assert_eq!(
-        ee_sim::world::game_hooks::with_world(|sim_world| portrait_queue(citizen_h as usize, sim_world)),
+        ee_sim::world::game_hooks::with_world(|sim_world| portrait_queue(citizen_unit, sim_world)),
         (Some(17), 0.25)
     );
     assert_eq!(
-        ee_sim::world::game_hooks::with_world(|sim_world| portrait_queue(airport_h as usize, sim_world)),
+        ee_sim::world::game_hooks::with_world(|sim_world| portrait_queue(
+            UnitHandle::from_u64(airport_h).unwrap(),
+            sim_world
+        )),
         (None, 0.0)
     );
     ee_sim::world::game_hooks::with_world_mut(|w| {
         w.player_mut(me_id).unwrap().fields.mQueued.map.get_mut(&7).unwrap().1.clear();
     });
     assert_eq!(
-        ee_sim::world::game_hooks::with_world(|sim_world| portrait_queue(citizen_h as usize, sim_world)),
+        ee_sim::world::game_hooks::with_world(|sim_world| portrait_queue(citizen_unit, sim_world)),
         (None, 0.25)
     );
 
@@ -260,9 +249,9 @@ fn hud_reads_over_the_views() {
         assert_eq!(citizen.icon(world), (0xb00, 19.0 / 40.0));
     });
     ee_sim::world::game_hooks::with_world(|world| {
-        assert!(portrait_local(c, world));
-        assert_eq!(portrait_production(c, world), 1234);
-        assert_eq!(portrait_research(c, world), -1);
+        assert!(portrait_local(citizen_unit, world));
+        assert_eq!(portrait_production(citizen_unit, world), 1234);
+        assert_eq!(portrait_research(citizen_unit, world), -1);
     });
     assert_eq!(ee_sim::world::game_hooks::with_world(|w| selected_icon(0, w)).unwrap().0.raw_u64(), citizen_h);
     assert_eq!(ee_sim::world::game_hooks::with_world(icon_count), 2);
@@ -323,7 +312,8 @@ fn hud_reads_over_the_views() {
     }
 
     // the status box's view: the class's, the stats', the stats' class's values; the enemy is not friendly
-    let v = ee_sim::world::game_hooks::with_world(|sim_world| status_box_view(c, true, true, sim_world));
+    let v =
+        ee_sim::world::game_hooks::with_world(|sim_world| status_box_view(Some(citizen_unit), true, true, sim_world));
     assert_eq!((v.category, v.unit_type, v.class_hit_points, v.hit_points), (6, 7, 25, 19));
     assert_eq!((v.max_hit_points, v.stats_attack, v.stats_class_attack, v.stats_class_range), (40, 3.25, 9, 1.5));
     assert_eq!(v.upgrades_armor, [false, false, false, true, false, false]);
@@ -342,12 +332,17 @@ fn hud_reads_over_the_views() {
             false,
         )
     });
-    let e =
-        ee_sim::world::game_hooks::with_world(|sim_world| status_box_view(enemy_box_h as i64, false, true, sim_world));
+    let e = ee_sim::world::game_hooks::with_world(|sim_world| {
+        status_box_view(UnitHandle::from_u64(enemy_box_h as u64), false, true, sim_world)
+    });
     assert!(!e.friendly && !e.complex && !e.two_bars);
     assert!(
-        ee_sim::world::game_hooks::with_world(|sim_world| status_box_view(enemy_box_h as i64, false, false, sim_world))
-            == EeScreensHudUnit { friendly: false, ..e }
+        ee_sim::world::game_hooks::with_world(|sim_world| status_box_view(
+            UnitHandle::from_u64(enemy_box_h as u64),
+            false,
+            false,
+            sim_world
+        )) == EeScreensHudUnit { friendly: false, ..e }
     );
     // the read view's airport question: player 2 has none selected, player 1 has the airport in its selection
     {
@@ -483,8 +478,11 @@ fn hud_reads_over_the_views() {
     assert_eq!(
         (
             current_player_index(form.scope),
-            ee_sim::world::game_hooks::with_world(|sim_world| unit_id(c, sim_world)),
-            ee_sim::world::game_hooks::with_world(|sim_world| unit_id(0, sim_world))
+            ee_sim::world::game_hooks::with_world(|sim_world| unit_id(citizen_unit, sim_world)),
+            ee_sim::world::game_hooks::with_world(|sim_world| unit_id(
+                UnitHandle::from_u64(u64::MAX).unwrap(),
+                sim_world
+            ))
         ),
         (1, 77, 0)
     );
@@ -510,7 +508,7 @@ fn hud_reads_over_the_views() {
     assert_eq!(ee_sim::world::game_hooks::with_world(|world| Targets { call: &form, world }.picked_id()), 0);
     ee_sim::world::game_hooks::with_world_mut(|w| w.remove_upgrade(stats_handle)).unwrap();
     assert!(
-        ee_sim::world::game_hooks::with_world(|sim_world| status_box_view(c, true, true, sim_world))
+        ee_sim::world::game_hooks::with_world(|sim_world| status_box_view(Some(citizen_unit), true, true, sim_world))
             == EeScreensHudUnit::default()
     );
     drop(selection);

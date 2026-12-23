@@ -327,9 +327,9 @@ pub(crate) fn world_move_player_to_editor(sim_world: &mut ee_sim::World) {
 }
 
 /// The unit shown in the command panel.
-pub(crate) fn main_group_selected_unit(sim_world: &mut ee_sim::World) -> usize {
+pub(crate) fn main_group_selected_unit(sim_world: &mut ee_sim::World) -> Option<UnitHandle> {
     let group = crate::hud::main_form_fields::main_group_key(crate::ui_runtime::ui_objects::main_game_word());
-    crate::hud::main_group_ffi::selected_unit(group, sim_world).map_or(0, crate::hud::main_group::PanelUnit::handle)
+    crate::hud::main_group_ffi::selected_unit(group, sim_world).and_then(|unit| UnitHandle::from_raw(unit.handle()))
 }
 
 /// The group selected after posting takes the menu's initial reference.
@@ -431,11 +431,6 @@ pub(crate) fn sc_mg_entity_group(form: usize, group: u32, sim_world: &mut ee_sim
     crate::ui_host::ui14a_direct::with_form_call(crate::sim_world::WorldScope::outputs(sim_world), form, |call| {
         main_form_ffi::ee_screens_main_form_entity_group(call, group as i32 as i64, sim_world);
     });
-}
-
-/// `static_cast<EEUnit*>(unit->mTileNode->mNext)`.
-pub(crate) fn sc_unit_next(unit: usize, sim_world: &ee_sim::World) -> usize {
-    r::unit_tile_next(unit, sim_world)
 }
 
 fn dsu_model_sound(second: bool, index: usize, sim_world: &ee_sim::World) {
@@ -714,55 +709,46 @@ pub(crate) fn arrow_mesh_model(graphics: &ee_render::renderer::system::Graphics)
         model
     })
 }
-pub(crate) fn pt_improvement_level(unit: usize, kind: i64, sim_world: &ee_sim::World) -> i64 {
-    r::read_unit_in(
-        r::UnitKey::Handle(unit),
-        |world, u| {
-            let upgrade = world.upgrade(ee_sim::ids::StatsHandle::opt_u64(u.unit.mStats))?;
-            upgrade.levels().get(kind as i32 as usize).copied()
-        },
-        sim_world,
-    )
-    .map_or(0, i64::from)
+/// The time an improvement takes: its first one of the unit's type, or a later one.
+pub(crate) fn pt_improvement_time(unit: UnitHandle, improvement: u32, sim_world: &ee_sim::World) -> i32 {
+    let level = read_stats(unit, |stats| stats.levels().get(improvement as usize).copied(), sim_world).flatten();
+    let row = ee_data::world_constants::EEWorldConstant::kWorldImprovementTimeAreaEffect as u32 + improvement;
+    let times = crate::gamecpp::database::data().entry(row);
+    if level == Some(1) {
+        times.mLongValue
+    } else {
+        times.mLongValue2 as i32
+    }
 }
 
-pub(crate) fn pt_improvement_time(kind: i64) -> i64 {
-    let row =
-        (ee_data::world_constants::EEWorldConstant::kWorldImprovementTimeAreaEffect as i64 + kind as i32 as i64) as u32;
-    crate::gamecpp::database::data().entry(row).mLongValue as u32 as i64
+/// What the unit's improvements cost.
+pub(crate) fn pt_total_cost(unit: UnitHandle, sim_world: &ee_sim::World) -> u32 {
+    read_stats(unit, |stats| stats.total_cost as u32, sim_world).unwrap_or(0)
 }
 
-pub(crate) fn pt_improvement_time2(kind: i64) -> i64 {
-    let row =
-        (ee_data::world_constants::EEWorldConstant::kWorldImprovementTimeAreaEffect as i64 + kind as i32 as i64) as u32;
-    crate::gamecpp::database::data().entry(row).mLongValue2 as u32 as i64
+fn read_stats<R>(
+    unit: UnitHandle,
+    read: impl FnOnce(&ee_sim::world::unit_class_upgrade::UnitClassUpgrade) -> R,
+    sim_world: &ee_sim::World,
+) -> Option<R> {
+    r::read_unit_in(r::UnitKey::of(unit), |world, u| world.upgrade(u.unit.mStats?.raw() as u64).map(read), sim_world)
 }
 
-pub(crate) fn pt_total_cost(unit: usize, sim_world: &ee_sim::World) -> i64 {
-    r::read_unit_in(
-        r::UnitKey::Handle(unit),
-        |world, u| Some(world.upgrade(ee_sim::ids::StatsHandle::opt_u64(u.unit.mStats))?.total_cost as i64),
-        sim_world,
-    )
-    .unwrap_or_default()
-}
-
-pub(crate) fn portrait_unit_building(unit: usize, sim_world: &ee_sim::World) -> bool {
-    let uc = r::unit_class_in(unit, sim_world);
-    let cat = crate::gamecpp::records::with_class(uc, |rec| rec.fields.mCategory, sim_world) as usize;
-    ee_sim::units::cls_dispatch::is_building(cat)
+pub(crate) fn portrait_unit_building(unit: UnitHandle, sim_world: &ee_sim::World) -> bool {
+    r::try_with_unit_class_in(unit, |class| class.fields.mCategory, sim_world)
+        .is_some_and(|category| ee_sim::units::cls_dispatch::is_building(category as usize))
 }
 
 pub(super) fn select_visible_type(
     owner: &'static crate::sim_world::WorldCell,
     lasso: &mut crate::commands::game_actions::EeScreensGaFields,
-    unit: usize,
+    unit: UnitHandle,
     mode: i64,
     sim_world: &mut ee_sim::World,
 ) {
     let rect = crate::gamecpp::rast::game_viewport().view_rectangle;
     let Some((unit_type, unit_id)) = r::read_unit_in(
-        r::UnitKey::Handle(unit),
+        r::UnitKey::of(unit),
         |world, unit| {
             let ty = world.class(unit.unit.mUnitClass?)?.fields.mUnitType;
             Some((crate::commands::game_actions::lasso_type(ty, world.class_count()), unit.rts.mUnitID as i32))
