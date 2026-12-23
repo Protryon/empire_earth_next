@@ -622,6 +622,79 @@ def box_state(text):
     return out
 
 
+def focus_xvfb_game(x, dpy, pid):
+    """Supply the missing FocusIn on bare Xvfb before injecting native keys.
+
+    Without a window manager X11 can leave focus at PointerRoot even when the
+    pointer is inside the game. Winit discards keys until it receives FocusIn.
+    Leave explicit focus alone and identify the game by its own process ID.
+    """
+    import ctypes as ct
+    ptr, win = ct.c_void_p, ct.c_ulong
+    x.XGetInputFocus.argtypes = [ptr, ptr, ptr]
+    focus = win()
+    x.XGetInputFocus(dpy, ct.byref(focus), ct.byref(ct.c_int()))
+    if focus.value != 1:  # PointerRoot
+        return
+    x.XDefaultRootWindow.argtypes = [ptr]
+    x.XDefaultRootWindow.restype = win
+    x.XQueryTree.argtypes = [ptr, win, ptr, ptr, ptr, ptr]
+    x.XInternAtom.argtypes = [ptr, ct.c_char_p, ct.c_int]
+    x.XInternAtom.restype = win
+    x.XGetWindowProperty.argtypes = [ptr, win, win, ct.c_long, ct.c_long, ct.c_int, win, ptr, ptr, ptr, ptr, ptr]
+    x.XFree.argtypes = [ptr]
+    x.XSetInputFocus.argtypes = [ptr, win, ct.c_int, win]
+    prop = x.XInternAtom(dpy, b'_NET_WM_PID', 1)
+
+    def owned(wid):
+        kind, fmt, count, rest = win(), ct.c_int(), win(), win()
+        value = ct.POINTER(win)()
+        status = x.XGetWindowProperty(dpy, wid, prop, 0, 1, 0, 6,  # XA_CARDINAL
+                                      ct.byref(kind), ct.byref(fmt), ct.byref(count), ct.byref(rest), ct.byref(value))
+        try:
+            return (status == 0 and kind.value == 6 and fmt.value == 32 and count.value == 1
+                    and not rest.value and value[0] == pid)
+        finally:
+            if value:
+                x.XFree(value)
+
+    children, count = ct.POINTER(win)(), ct.c_uint()
+    if not prop or not x.XQueryTree(dpy, x.XDefaultRootWindow(dpy), ct.byref(win()), ct.byref(win()),
+                                    ct.byref(children), ct.byref(count)):
+        raise RuntimeError('X11 focus: cannot identify the X11 game window')
+    try:
+        matches = [wid for wid in children[:count.value] if owned(wid)]
+    finally:
+        if children:
+            x.XFree(children)
+    if len(matches) != 1:
+        raise RuntimeError(f'X11 focus: expected one X11 window for game pid {pid}, found {matches}')
+    x.XSetInputFocus(dpy, matches[0], 2, 0)  # RevertToParent, CurrentTime
+    x.XGetInputFocus(dpy, ct.byref(focus), ct.byref(ct.c_int()))
+    if focus.value != matches[0]:
+        raise RuntimeError(f'X11 focus: game window did not get focus ({focus.value} != {matches[0]})')
+
+
+def focus_game(g):
+    """The game's window focused on a bare Xvfb: until then winit gives the game no key and no mouse button."""
+    if not sys.platform.startswith('linux') or getattr(g, 'proc', None) is None:
+        return
+    import ctypes as ct
+    x = ct.CDLL('libX11.so.6')
+    x.XOpenDisplay.restype = ct.c_void_p
+    x.XOpenDisplay.argtypes = [ct.c_char_p]
+    x.XSync.argtypes = [ct.c_void_p, ct.c_int]
+    x.XCloseDisplay.argtypes = [ct.c_void_p]
+    dpy = x.XOpenDisplay(None)
+    if not dpy:
+        return   # no X11 display: the game's own platform gives it the focus
+    try:
+        focus_xvfb_game(x, dpy, g.proc.pid)
+        x.XSync(dpy, 0)
+    finally:
+        x.XCloseDisplay(dpy)
+
+
 BOX_MODES = {'select': 0, 'add': 1, 'dead': 2}
 
 
@@ -637,6 +710,7 @@ def box_drag(g, form, name, mode, box):
     """The box's press, drag and release (boxselect) -> its command's seq once the fixture released it; raises when the
     fixture refuses it. The selection message is the simulation's to apply: with the simulation halted (halt) it
     waits for the next tick, so a caller can drag at a held tick and let the simulation run to a set one after."""
+    focus_game(g)
     x0, y0, x1, y1 = (int(v) for v in box)
     seq = g.command(f'boxselect {form} {BOX_MODES[mode]} {x0} {y0} {x1} {y1}')
     # the fixture waits for each stage the UI thread must reach (up to 20 s each), never for a time
