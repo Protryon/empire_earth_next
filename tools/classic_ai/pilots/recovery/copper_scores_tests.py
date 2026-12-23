@@ -119,6 +119,40 @@ class Comparisons(unittest.TestCase):
                 row["value"] = 10 if row["seed"] == 1 else 9
         self.assertEqual(1, stats.summarize(stats.blocks(self.rows, "base", "test"), "value", 50)["sign_flips"])
 
+    def test_weaker_roll_can_move(self):
+        for row in self.rows:
+            if row["policy"] == "test":
+                row["value"] = (20, -1, 11)[row["offset"]] + row["seed"]
+        summary = stats.summarize(stats.blocks(self.rows, "base", "test"), "value", 50)
+        self.assertEqual(0.5, summary["delta_min"])
+        self.assertEqual(1.5, summary["delta_max"])
+        self.assertEqual((0, 1), (summary["omit_min_low"], summary["omit_min_high"]))
+        self.assertEqual((1, 2), (summary["omit_low"], summary["omit_high"]))
+
+    def test_budget_uses_distinct_rolls_within_each_map(self):
+        groups = [[-3, 3], [-3, 3]]
+        self.assertEqual(0, stats.budget_sd(groups, 2))
+        self.assertEqual(0.75, stats.budget_sd(groups, 1))
+        self.assertEqual(2, stats.budget_sd([[1, 1], [5, 5]], 2, budget=2))
+        for count in (0, 3, 4):
+            with self.assertRaises(ValueError):
+                stats.budget_sd(groups, count)
+
+    def test_gold_requires_both_food_and_gold_and_an_iron_shortage(self):
+        prefix = "EE-AI 100 p2 next next.print classic_lua rng."
+        base = "inf03_maceman"
+        horse = "cav03_horseman"
+        price = prefix+"price iron=30 food=60 gold=60 |"
+        for f, g, i, expected in ((60, 60, 29, horse), (60, 60, 30, base), (59, 60, 0, base), (60, 59, 0, base)):
+            def pick(used):
+                return (prefix+f"land rolled={base} used={used} choices={base},{horse} "
+                        f"| f={f} w=400 s=0 g={g} i={i}")
+            args = ("sparegold", 100, 2, 1194, 0, {}, "test")
+            self.assertEqual((base, expected), audit.favorite([price, pick(expected)], *args))
+            for bad in ([price, pick(horse if expected == base else base)], [pick(expected)]):
+                with self.assertRaises(ValueError):
+                    audit.favorite(bad, *args)
+
     def test_rejects_incomplete_pairs(self):
         for rows in (self.rows[1:], self.rows[2:], self.rows+self.rows[:1], self.rows[:6]):
             with self.assertRaises(ValueError):

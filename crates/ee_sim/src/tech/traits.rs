@@ -88,6 +88,11 @@ impl crate::World {
         self.mods.given(u8::try_from(player.raw_id()).ok().and_then(crate::ids::PlayerId::new)?)
     }
 
+    /// The traits a player has, in the order the mods declared them.
+    pub fn player_traits(&self, player: &Player) -> Vec<&Trait> {
+        traits_of(&self.data.civilizations, player, self.given_to(player))
+    }
+
     /// The units the player has in the place of others, in the order they were replaced.
     pub(crate) fn replaced_units(&self, player: impl crate::ids::PlayerKey) -> &[ReplacedUnit] {
         self.player_by_handle(player).map_or(&[], |p| &p.civilization.mReplacedUnits)

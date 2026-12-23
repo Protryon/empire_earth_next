@@ -1,5 +1,5 @@
--- The town's answer to raids on its citizens, over the per-unit interface (docs/AI_LUA_UNITS.md §3, §11;
--- docs/AI_RESEARCH.md §8.41). require("lib.defence"). Generic: any script may use it; the numbers are options.
+-- The town's answer to raids on its citizens, over the per-unit interface (docs/Ai/AI_LUA_UNITS.md §3, §11;
+-- docs/Ai/AI_RESEARCH.md §8.41). require("lib.defence"). Generic: any script may use it; the numbers are options.
 --
 --   D.setup(opts)           once (the script's init): the options; the engine's militia and danger-zone reflexes off
 --                           (ai.reflex), since this module does both

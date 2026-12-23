@@ -323,6 +323,9 @@ impl OrderHost for CommandContext<'_> {
                 world,
             )
     }
+    fn may_gather(&mut self, target: UnitHandle, world: &World) -> bool {
+        crate::mods::presentation::gathers(world, target)
+    }
     fn can_heal(&mut self, healer: Option<UnitHandle>, patient: Option<UnitHandle>, world: &World) -> bool {
         use ee_sim::units::uu_fill::game::ee_units_lf_can_heal;
         let (healer, patient) = (UnitHandle::opt_u64(healer), UnitHandle::opt_u64(patient));

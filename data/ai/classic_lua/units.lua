@@ -279,7 +279,7 @@ end
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- EEComputerPlayer::CanAfford (the classic engine's override; a Lua seat's engine check is the plain one, so the port
--- makes the classic's checks before it orders: docs/AI_LUA_UNITS.md decision 1)
+-- makes the classic's checks before it orders: docs/Ai/AI_LUA_UNITS.md decision 1)
 
 local RECOVERY = 12   -- kCPRecoveryCitizens
 -- New (AI_RESEARCH 8.85): citizens are trained past the epoch reserve while the player has fewer workers than this

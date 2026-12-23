@@ -102,4 +102,4 @@ profile) and the saveload rows are those of the old Lua. See the gates.
 - A Linux and a macOS build and an ASan `ai-game` on the Mac (CLAUDE.md "macOS"): not possible on this machine.
 - `^` and the locale-dependent classes are open to a script again. A check at `require` (refusing `^` in a chunk)
   or a locale-free string library would close them; neither is needed by `data/ai`.
-- `docs/AI_RESEARCH.md` and `docs/AI_LUA_PLAN.md` §7 still discuss "Lua 5.4" as a choice: history, left as it is.
+- `docs/Ai/AI_RESEARCH.md` and `docs/Ai/AI_LUA_PLAN.md` §7 still discuss "Lua 5.4" as a choice: history, left as it is.
