@@ -1,5 +1,10 @@
-"""Measure orders in the opening of Copper, and observe what happens to a paid scout."""
+"""Measure Copper recruitment, metal crews and attacks near a changed order."""
+from pathlib import Path
 import re
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+import supply
 
 # mID in data/db/dbtechtree.csv for the standard ruleset.
 ORDERS = {1074: "citizen", 2024: "spear", 3011: "mace", 3018: "bow", 3020: "horse"}
@@ -69,12 +74,54 @@ ACTIONS = {
 DEPOSIT = re.compile(r"- deposit .*?\bres=(\d+) .*?\bamount=(\d+)")
 
 
+def sites(lines, seat):
+    """Count new sites in the mine reports after the opening census of each metal.
+
+    This tracks what Classic reported, not the exact moment fog lifted. A
+    truncated opening census cannot establish that a later site is new.
+    """
+    reports = {"gold": {}, "iron": {}}
+    for ms, kind, data in supply.records(lines, seat):
+        if kind != "supply.mines":
+            continue
+        resource = data["kind"]
+        group = reports[resource]
+        mines = list(supply.mines([(ms, kind, data)]))
+        if not group:
+            group.update(first=ms, known={r["patch"] for r in mines},
+                         full=sum(r["status"] == "full" for r in mines),
+                         incomplete=int(data.get("omitted", 0)) > 0,
+                         found=set(), staffed=set(), first_new=None, first_full=None)
+        for r in mines:
+            if r["patch"] in group["known"]:
+                continue
+            group["found"].add(r["patch"])
+            if group["first_new"] is None:
+                group["first_new"] = ms
+            if r["status"] == "full":
+                group["staffed"].add(r["patch"])
+                if group["first_full"] is None:
+                    group["first_full"] = ms
+    result = {}
+    for resource, group in reports.items():
+        complete = bool(group) and not group["incomplete"]
+        result[resource+"_report_ms"] = group.get("first")
+        result[resource+"_initial"] = len(group["known"]) if complete else None
+        result[resource+"_initial_full"] = group.get("full") if complete else None
+        result[resource+"_new_30"] = len(group["found"]) if complete else None
+        result[resource+"_new_full_30"] = len(group["staffed"]) if complete else None
+        result[resource+"_new_ms"] = group.get("first_new") if complete else None
+        result[resource+"_new_full_ms"] = group.get("first_full") if complete else None
+    return result
+
+
 def observations(lines, seat, begin, limit, event=None):
     """One player's first half hour of Copper and, optionally, one decision window."""
     stop = min(limit, begin + 1_800_000)
     result = dict.fromkeys(ACTIONS, 0)
     result.update(metal_ms=stop-begin, iron_30=0, gold_30=0, deposits_30=0,
-                  dead=0, kills=0, deposits=0, enemy_deposits=0)
+                  dead=0, dead_2=0, kills=0, deposits=0, enemy_deposits=0, raids=0, enemy_raids=0)
+    reports = []
     cutoff = min(limit, event + 600_000) if event is not None else begin
     for line in lines:
         if not line.startswith("EE-AI ") or not any(s in line for s in
@@ -85,13 +132,17 @@ def observations(lines, seat, begin, limit, event=None):
         if who not in ("p1", "p2") or not begin <= ms < limit:
             continue
         own = who == f"p{seat}"
+        in_window = event is not None and event <= ms < cutoff
         if body.startswith("next next.print "):
+            if in_window and "army.raid sent=" in body:
+                result["raids" if own else "enemy_raids"] += 1
             if own:
+                if ms < stop and "supply.mines " in body:
+                    reports.append(line)
                 for key, tag in ACTIONS.items():
                     if tag in body and (key != "holds" or " wait=1 " in body):
                         result[key] += 1
             continue
-        in_window = event is not None and event <= ms < cutoff
         if body.startswith("- deposit "):
             receipt = DEPOSIT.match(body)
             if not receipt:
@@ -106,7 +157,9 @@ def observations(lines, seat, begin, limit, event=None):
         elif (in_window and " x=-10000 y=-10000 " not in body
               and f" killer={3-int(who[1])}:" in body):
             result["dead" if own else "kills"] += 1
-    return result
+            if own and ms - event < 120_000:
+                result["dead_2"] += 1
+    return result | sites(reports, seat)
 
 
 def window(candidate, control, seat, begin, end, changed):
@@ -117,7 +170,7 @@ def window(candidate, control, seat, begin, end, changed):
     own = observations(candidate, seat, begin, end, event)
     baseline = observations(control, seat, begin, end, event) if event is not None else {}
     result = dict(effect_ms=min(end-event, 600_000) if event is not None else None)
-    for k in ("dead", "kills", "deposits", "enemy_deposits"):
+    for k in ("dead", "dead_2", "kills", "deposits", "enemy_deposits", "raids", "enemy_raids"):
         n = own.pop(k)
         result["before_"+k] = baseline.get(k)
         result["after_"+k] = n if event is not None else None

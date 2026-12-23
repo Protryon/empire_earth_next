@@ -8,6 +8,7 @@ to its own [result tables](results/).
 
 * [Run a local duel](CLASSIC_LOCAL_DUEL.md) from Prehistoric or replay a verified position.
 * [Compare strategies across maps and rolls](CLASSIC_ROLL_PROTOCOL.md).
+* [Revisit home defense, raids and wall repairs](CLASSIC_ROLL_RETESTS.md).
 * [See what one extra random draw changes](CLASSIC_RANDOM_DRAWS.md).
 * [Compare hospitals on 16 maps](CLASSIC_ROLL_COMPARISONS.md) and [test why some rolls do better](CLASSIC_ROLL_STRATEGIES.md).
 * [Read the third playtest](CLASSIC_GAME_3.md) and [what changed afterward](CLASSIC_SINCE_GAME3.md).
