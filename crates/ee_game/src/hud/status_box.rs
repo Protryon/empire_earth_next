@@ -6,7 +6,7 @@
 
 use ee_sim::World;
 
-use crate::hud::attributes::{self as hud, EeScreensHudIcon, EeScreensHudUnit};
+use crate::hud::attributes::{self as hud, ComplexBar, EeScreensHudIcon, EeScreensHudUnit};
 
 #[cfg(test)]
 mod golden;
@@ -169,8 +169,6 @@ pub const EE_SCREENS_BOX_IDS_GARRISON: i64 = 30023;
 
 /// The background panels `fill` and `hide_backgrounds` show or hide (the last, 124, is always shown).
 const BACKGROUNDS: [u32; 5] = [100, 111, 112, 113, 124];
-/// The bars after the hit points', by the number in a plan.
-const BARS: [BoxBar; 3] = [BoxBar::Middle, BoxBar::Third, BoxBar::Fourth];
 const ICONS: u32 = 9;
 
 /// The name label (and the civilization's, when the box has it), set for a new selection or, on a refresh, when
@@ -310,12 +308,11 @@ fn fill_unit<H: StatusBoxHost + ?Sized>(h: &mut H, world: &World) {
     h.set_count(IconCount::All, icons.next as u32);
     h.show(BoxControl::Portrait, true);
     h.show_portrait(world);
-    if bars.kind == 1 {
+    if bars.complex == Some(ComplexBar::FlightTime) {
         let bar = BoxBar::Middle;
         let face = BarFace { cell: 26, color: Some(BarColor::Green), max: bars.max, current: bars.current };
         fill_bar(h, bar, face, EE_SCREENS_BOX_IMPROVEMENT_FLIGHT_OR_POWER, true);
-    } else if bars.kind == 2 {
-        let bar = BARS[bars.bar as usize];
+    } else if let Some(ComplexBar::Power(bar)) = bars.complex {
         let face = BarFace { cell: 42, color: Some(BarColor::Blue), max: bars.max, current: bars.current };
         fill_bar(h, bar, face, EE_SCREENS_BOX_IMPROVEMENT_FLIGHT_OR_POWER, true);
         h.set_help(bar, EE_SCREENS_BOX_IDS_GARRISON);
@@ -383,8 +380,11 @@ pub fn refresh<H: StatusBoxHost + ?Sized>(h: &mut H, world: &World) {
         if let Some(icon) = h.attribute_icon(12) {
             h.set_cost(BoxControl::Icon(icon), BoxText::Pair(plan.cargo[0], plan.cargo[1]));
         }
-        if plan.kind != 0 {
-            let bar = BARS[plan.bar as usize];
+        if let Some(complex) = plan.complex {
+            let bar = match complex {
+                ComplexBar::FlightTime => BoxBar::Middle,
+                ComplexBar::Power(bar) => bar,
+            };
             bar_texts(h, bar, plan.bar_text, BoxText::Bonus(plan.bar_bonus), plan.bar_max, plan.bar_current);
         }
         if plan.garrison {

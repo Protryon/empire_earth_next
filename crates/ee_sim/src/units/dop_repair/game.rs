@@ -179,7 +179,11 @@ impl PendingRepair {
         while let Some(work) = (&mut repair, stage).commit_in(owner, unit, sim_world) {
             stage = match work {
                 Work::RepairGoal(goal, call) => {
-                    let status = call.invoke_in(owner, (version.major.into(), version.minor.into()), sim_world) as i32;
+                    let status = call.invoke_in(
+                        owner,
+                        crate::units::rust_goal::GoalArgs::Version(version.major, version.minor),
+                        sim_world,
+                    ) as i32;
                     Stage::Goals(Returned::Goal { goal, status })
                 }
                 Work::Clear(queue) => {

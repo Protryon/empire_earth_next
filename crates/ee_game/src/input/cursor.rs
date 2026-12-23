@@ -6,9 +6,10 @@
 //! (the target), the local player's selected group (by index), an air base's cargo (by selected index and cargo
 //! index). The predicates with a cost of their own (the pick, `EEIsSeenBy`, `EEUUGetIsUnitClassTargetable`,
 //! `CanGather`, `CanAttackClass`, `EECanHeal`, `EECanConvert`, the release) are asked exactly when the original asked
-//! them; plain field reads are asked where the original read them. The returned value is the cursor kind written to
-//! `gMouse->mPointer`.
+//! them; plain field reads are asked where the original read them. The answer is the
+//! pointer to show.
 
+use crate::rts::mouse::PointerShape;
 use ee_base::math::types::Ge3DPoint;
 use ee_sim::World;
 
@@ -142,44 +143,44 @@ pub fn can_enter_unit(flags: u32, other: u32) -> bool {
         || pair(KIND_FORTRESS, KIND_CAN_ENTER_FORTRESSES)
 }
 
-/// `UpdateCursorKind` (0x666f8b): the cursor kind for the unit under the mouse.
-pub fn cursor_kind(h: &mut (impl CursorHost + ?Sized), world: &mut World) -> i32 {
-    let mut result = 0;
+/// `UpdateCursorKind` (0x666f8b): the pointer for the unit under the mouse.
+pub fn cursor_kind(h: &mut (impl CursorHost + ?Sized), world: &mut World) -> PointerShape {
+    let mut result = PointerShape::Normal;
     let first = h.first(world);
     let flags = h.flags(world);
     if h.mouse_ok() && first == FirstUnit::Alive && flags != 0 && h.in_view() && h.pick(flags & KIND_CITIZEN, world) {
         let allow_dead = !h.seen(world);
         let command = h.target_kind(world);
         if h.target_disabled(world) {
-            result = 2;
+            result = PointerShape::InvalidTarget;
         } else if command != 0 {
             if flags & KIND_BUILDING != 0 {
                 let next = attack_stance(h, command, allow_dead, world);
-                if next != 0 {
+                if next != PointerShape::Normal {
                     result = next;
                 }
             }
             if flags & KIND_PRIEST != 0 || h.first_is_medic(world) {
                 let next = transport_command(h, command, flags, allow_dead, world);
-                if next != 0 {
+                if next != PointerShape::Normal {
                     result = next;
                 }
             }
             if flags & KIND_NAVAL_CITIZEN == KIND_NAVAL_CITIZEN {
                 let next = repair_command(h, world);
-                if next != 0 {
+                if next != PointerShape::Normal {
                     result = next;
                 }
             }
             if flags & KIND_CITIZEN == KIND_CITIZEN {
                 let next = command_on_unit(h, command, flags, allow_dead, world);
-                if next != 0 {
+                if next != PointerShape::Normal {
                     result = next;
                 }
             }
             if flags & KIND_MILITARY == KIND_MILITARY {
                 let next = military_command(h, command, flags, allow_dead, world);
-                if next != 0 {
+                if next != PointerShape::Normal {
                     result = next;
                 }
             }
@@ -190,7 +191,12 @@ pub fn cursor_kind(h: &mut (impl CursorHost + ?Sized), world: &mut World) -> i32
 }
 
 /// `GetAttackStance` (0x665791): the attack cursor for a selection holding armed buildings over an enemy.
-fn attack_stance(h: &mut (impl CursorHost + ?Sized), command: u32, _allow_dead: bool, world: &mut World) -> i32 {
+fn attack_stance(
+    h: &mut (impl CursorHost + ?Sized),
+    command: u32,
+    _allow_dead: bool,
+    world: &mut World,
+) -> PointerShape {
     let count = h.unit_count(world);
     let (mut any, mut first, mut healthy) = (false, false, false);
     for i in 0..count {
@@ -208,14 +214,14 @@ fn attack_stance(h: &mut (impl CursorHost + ?Sized), command: u32, _allow_dead: 
     }
     if any && h.target_owner(world) == TargetOwner::Enemy && command != 0 && command != 8 {
         if first {
-            1
+            PointerShape::Attack
         } else if healthy {
-            2
+            PointerShape::InvalidTarget
         } else {
-            0
+            PointerShape::Normal
         }
     } else {
-        0
+        PointerShape::Normal
     }
 }
 
@@ -226,13 +232,13 @@ fn command_on_unit(
     flags: u32,
     allow_dead: bool,
     world: &mut World,
-) -> i32 {
-    let mut result = 0;
+) -> PointerShape {
+    let mut result = PointerShape::Normal;
     let count = h.unit_count(world);
     if h.target_targetable(world) {
         let owner = h.target_owner(world);
         if h.can_gather(KIND_CITIZEN, world) {
-            result = 4;
+            result = PointerShape::Gather;
         } else if owner == TargetOwner::LocalPlayer {
             let t = h.target_type(world);
             let repairable = command & KIND_BUILDING != 0
@@ -243,12 +249,12 @@ fn command_on_unit(
                 || h.target_is_tower(world);
             let hp = h.target_hit_points(world);
             if repairable && (allow_dead || hp > 0 && hp < h.target_max_hit_points(world)) {
-                result = 5;
+                result = PointerShape::Build;
             } else if can_enter_unit(flags, command) && h.target_enterable(world) {
                 if h.target_category(world) == CATEGORY_FORTRESS && hp != h.target_max_hit_points(world) {
-                    result = 5;
+                    result = PointerShape::Build;
                 } else {
-                    result = 0xb;
+                    result = PointerShape::Board;
                 }
             }
         } else if owner == TargetOwner::Enemy && h.target_hit_points(world) > 0 {
@@ -257,7 +263,7 @@ fn command_on_unit(
                     continue;
                 }
                 if h.unit_can_attack(i, world) {
-                    result = 1;
+                    result = PointerShape::Attack;
                 }
                 break;
             }
@@ -266,12 +272,17 @@ fn command_on_unit(
     result
 }
 
-/// `EEGetAttackRangeKind` (0x665a4f): 1 the selection (or an air base's aircraft) can attack the target from beyond
-/// its minimum range, 3 only too close, 2 only an armed unit that cannot attack it, 0 none.
-fn attack_range_kind(h: &mut (impl CursorHost + ?Sized), command: u32, allow_dead: bool, world: &mut World) -> i32 {
+/// `EEGetAttackRangeKind` (0x665a4f): `Attack` when the selection (or an air base's aircraft) can attack the target
+/// from beyond its minimum range, `TooClose`, `InvalidTarget` for an armed unit that cannot attack it, else `Normal`.
+fn attack_range_kind(
+    h: &mut (impl CursorHost + ?Sized),
+    command: u32,
+    allow_dead: bool,
+    world: &mut World,
+) -> PointerShape {
     let count = h.unit_count(world);
     if command == 8 || !allow_dead && h.target_hit_points(world) < 1 {
-        return 0;
+        return PointerShape::Normal;
     }
     let aim = h.target_aim(world);
     let (mut can_attack, mut in_range, mut healthy) = (false, false, false);
@@ -315,14 +326,14 @@ fn attack_range_kind(h: &mut (impl CursorHost + ?Sized), command: u32, allow_dea
     }
     if can_attack {
         if in_range {
-            1
+            PointerShape::Attack
         } else {
-            3
+            PointerShape::TooClose
         }
     } else if healthy {
-        2
+        PointerShape::InvalidTarget
     } else {
-        0
+        PointerShape::Normal
     }
 }
 
@@ -333,21 +344,21 @@ fn military_command(
     flags: u32,
     allow_dead: bool,
     world: &mut World,
-) -> i32 {
-    let mut result = 0;
+) -> PointerShape {
+    let mut result = PointerShape::Normal;
     if h.target_targetable(world) {
         match h.target_owner(world) {
             TargetOwner::LocalPlayer => {
                 if can_enter_unit(flags, command) && h.target_enterable(world) {
-                    result = 0xb;
+                    result = PointerShape::Board;
                 } else if command == 0x20 {
-                    result = 0x14;
+                    result = PointerShape::Patrol;
                 }
             }
             TargetOwner::Enemy => {
                 result = attack_range_kind(h, command, allow_dead, world);
-                if result == 1 && allow_dead && flags & KIND_LONG_RANGE == KIND_LONG_RANGE {
-                    result = 7;
+                if result == PointerShape::Attack && allow_dead && flags & KIND_LONG_RANGE == KIND_LONG_RANGE {
+                    result = PointerShape::NoSight;
                 }
             }
             TargetOwner::Other => {}
@@ -357,11 +368,11 @@ fn military_command(
 }
 
 /// `GetRepairCommand` (0x665e35): a fishing boat selection's gather cursor.
-fn repair_command(h: &mut (impl CursorHost + ?Sized), world: &mut World) -> i32 {
+fn repair_command(h: &mut (impl CursorHost + ?Sized), world: &mut World) -> PointerShape {
     if h.target_targetable(world) && h.can_gather(KIND_NAVAL_CITIZEN, world) {
-        4
+        PointerShape::Gather
     } else {
-        0
+        PointerShape::Normal
     }
 }
 
@@ -372,16 +383,16 @@ fn transport_command(
     flags: u32,
     allow_dead: bool,
     world: &mut World,
-) -> i32 {
-    let mut result = 0;
+) -> PointerShape {
+    let mut result = PointerShape::Normal;
     if h.target_targetable(world) {
         let owner = h.target_owner(world);
         if owner != TargetOwner::Enemy {
             if h.can_heal(world) {
-                result = 0x12;
+                result = PointerShape::Heal;
             }
             if owner == TargetOwner::LocalPlayer && can_enter_unit(flags, command) && h.target_enterable(world) {
-                result = 0xb;
+                result = PointerShape::Board;
             }
         } else if h.target_is_complex(world) {
             let (mut convert, mut shielded) = (false, false);
@@ -402,9 +413,9 @@ fn transport_command(
                 i += 1;
             }
             result = if convert {
-                10
+                PointerShape::Convert
             } else if shielded {
-                0x10
+                PointerShape::ProtectedConversion
             } else {
                 attack_range_kind(h, command, allow_dead, world)
             };

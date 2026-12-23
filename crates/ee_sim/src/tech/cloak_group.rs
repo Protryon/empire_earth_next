@@ -41,7 +41,11 @@ impl Event {
             Self::Order(member, order) => {
                 order.finish(owner, sim_world);
                 let table = EeUnitsGoalHost::default();
-                OpHost::with_owner(&table, owner).start_action(member, EE_ACTION_CALAMITY_PRE_CAST.into(), sim_world);
+                OpHost::with_owner(&table, owner).start_action(
+                    crate::ids::UnitHandle::from_u64(member).expect("a group's member"),
+                    EE_ACTION_CALAMITY_PRE_CAST.into(),
+                    sim_world,
+                );
             }
         }
     }

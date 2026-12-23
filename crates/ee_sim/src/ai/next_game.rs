@@ -12,6 +12,7 @@ use super::units_bind::{CommandSeat, Seat};
 use crate::astar::cm_query::PathRegion;
 use crate::cp::player_game::Cp;
 use crate::cp::Selection;
+use crate::ids::UnitHandle;
 use crate::units::player::PlayerMutation;
 use std::collections::BTreeMap;
 use std::ffi::{CStr, CString};
@@ -560,26 +561,38 @@ pub(super) struct Assignments(BTreeMap<u64, i32>);
 
 impl Assignments {
     pub(super) fn collect(world: &crate::World, me: PlayerView<'_>) -> Self {
-        Self::collect_for(world, me, |_| true)
-    }
-
-    /// What [`Self::count`] and [`Self::has_room`] of this one resource need: a forage bush shares its patch's room.
-    pub(super) fn for_resource(world: &crate::World, me: PlayerView<'_>, resource: u64) -> Self {
-        let class = UnitView::from_world_handle(world, resource).and_then(|u| u.class_in(world));
-        let bush = class.is_some_and(|k| k.unit_type() == TYPE_FORAGE_BUSH);
-        Self::collect_for(world, me, |target| bush || target == resource)
-    }
-
-    fn collect_for(world: &crate::World, me: PlayerView<'_>, wanted: impl Fn(u64) -> bool) -> Self {
         let mut counts = Self::default();
         for (u, c) in living(world, me) {
             if u.class_in(world).is_some_and(|k| k.category() == CAT_LAND_CITIZEN)
                 && c.active_goal_in(world).is_some_and(|(kind, _)| kind == GOAL_GATHER)
             {
-                let resource = crate::units::gather::resource_of_in(world, c.active_goal_id());
-                if wanted(resource) && world.units().get_by_handle(resource).is_some() {
-                    counts.add(resource);
+                let Some(resource) = crate::units::gather::resource_of_in(world, c.active_goal_id()) else { continue };
+                if world.units().get_by_handle(resource).is_some() {
+                    counts.add(resource.raw_u64());
                 }
+            }
+        }
+        counts
+    }
+
+    /// What [`Self::count`] and [`Self::has_room`] of this one resource need: a forage bush shares its patch's room.
+    pub(super) fn for_resource(world: &crate::World, me: PlayerView<'_>, resource: u64) -> Self {
+        let mut counts = Self::default();
+        let Some(unit) = UnitView::from_world_handle(world, resource) else { return counts };
+        if unit.class_in(world).is_some_and(|k| k.unit_type() == TYPE_FORAGE_BUSH) {
+            return Self::collect(world, me);
+        }
+        // The goals lie side by side in memory, the units do not. Often no goal names the resource.
+        let Some(handle) = UnitHandle::from_u64(resource) else { return counts };
+        let goals: Vec<_> = crate::units::gather::goals_for(world, handle).collect();
+        if goals.is_empty() {
+            return counts;
+        }
+        for (u, c) in living(world, me) {
+            if c.active_goal_id().is_some_and(|goal| goals.contains(&goal))
+                && u.class_in(world).is_some_and(|k| k.category() == CAT_LAND_CITIZEN)
+            {
+                counts.add(resource);
             }
         }
         counts
@@ -594,7 +607,7 @@ impl Assignments {
     }
 
     pub(super) fn has_room(&self, world: &mut crate::World, me: CpHandle, limit: i32, resource: u64) -> bool {
-        let (users, kind) = crate::units::gather_world::workers_and_type(world, resource);
+        let (users, kind) = crate::units::gather_world::workers_and_type(world, UnitHandle::from_u64(resource));
         if users >= limit || self.count(resource) >= limit {
             return false;
         }

@@ -481,8 +481,12 @@ impl MotionGoal {
                     .unwrap_or_default();
                 out.heal = Some(Ge3DPoint::new(pose.x(), pose.y(), 0.));
             }
-            GoalKind::Gather(_) if record.kind == GOAL_GATHER => out.work_target = goal.gather_resource(),
-            GoalKind::Build(build) if record.kind == GOAL_BUILD_REPAIR => out.work_target = build.target(),
+            GoalKind::Gather(_) if record.kind == GOAL_GATHER => {
+                out.work_target = UnitHandle::opt_u64(goal.gather_resource())
+            }
+            GoalKind::Build(build) if record.kind == GOAL_BUILD_REPAIR => {
+                out.work_target = UnitHandle::opt_u64(build.target())
+            }
             _ => {}
         }
         if record.kind == crate::units::location::GOAL_LOCATION || goal.is_kind(EEUnitGoalKind::kGoalHealUnit) {
