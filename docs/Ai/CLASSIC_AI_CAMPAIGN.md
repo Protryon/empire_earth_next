@@ -2,6 +2,12 @@
 
 ## Retesting close decisions
 
+In the [Stone tests](CLASSIC_STONE_RESCUES.md), two emergency
+defenders turned one early loss into four games still contested
+after 300 minutes. On another map the town spent scarce resources
+on 28 emergency orders and still lost in Stone. We are keeping
+the emergency rule experimental.
+
 When [scouting for a third mine](CLASSIC_ROLL_REFINEMENTS.md)
 the idle explorer now checks whether a metal the town needs
 has fewer than three crews assigned. In the pilot this kept

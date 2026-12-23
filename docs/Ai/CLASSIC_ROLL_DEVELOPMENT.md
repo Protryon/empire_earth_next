@@ -323,3 +323,51 @@ fish near a working dock, test a small fleet based on actual
 fishing there. Keep the first boat, the cap on the fleet,
 food for citizens and island behavior intact. Check wasted
 boats, wood and delivery times as well as age timing.
+
+## Confirm dock access on old maps
+
+On 1264 P1, the handoff game spent over 40 minutes on one
+fishing boat. At minute 24 fish 209 was less than nine tiles
+from the dock and over 34 from town. It was being worked.
+On 1263 P2 instead, two paid boats were still in the queue.
+These call for different checks.
+
+The [working boat pilot](../../tools/classic_ai/pilots/recovery/roll-catch.patch)
+applies only in the ordinary Stone land opening. When the
+town wants no boats but already has one fishing, count live
+fish with at least one active boat within 30 tiles of a built
+dock. Use the existing three boats per patch, total cap of
+nine, single pending order and maximum batch of three.
+On 1264 this sent two more boats. It did not change 1263.
+
+For an independent set of stress tests we searched earlier
+runs for stretches of one boat in Stone. At the first pass
+through 220 archives, eight positions had at least 24 minutes
+on one boat with at most three minutes of gaps. These are
+1212, 1210, 1075, 1044, 949, 971, 1090 and 1088 in seat
+two except 1090 P1. Replay them at offset zero with current
+hospital Classic against itself, without changing the dog.
+Compare the pilot to the ordinary seat for 150 minutes, with
+a passive [dock queue check](../../tools/classic_ai/pilots/recovery/roll-harbor.patch)
+on the ordinary seat for 75 minutes. Require matching ticks
+and events throughout each observer's run. Record both accepted
+purchases and food delivered by distinct boats. Measure early
+wood stock, military losses and age times. Include every game
+even if the old problem disappeared. A farm or metal crew can
+also change following the first boat purchase.
+
+## What else spends the gold?
+
+On 264 P1 the Temple limits cut the three paid Prophets
+to one or zero, but at that same update the two paid Slingers
+became 16 or 19. Extend the idle producer limit to every
+unit that costs gold. Compare a second variant which defers
+even the first such unit while the existing force is at least
+eight and stronger than visible opposition. Neither rule
+changes the food or iron checks. Both still require a full
+Copper reserve, a gold shortage and no assigned gold miners.
+Start on 264 P1, then use the same historical openings if
+either triggers. Count all accepted units, end-of-update
+stock, how quickly mining resumes, actual Copper purchases
+and losses. An inactive Temple limit need not imply that
+nobody else spent the gold.
