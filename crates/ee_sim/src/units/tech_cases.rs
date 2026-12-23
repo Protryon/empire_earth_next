@@ -33,7 +33,7 @@ struct PlayerTechAvailable(i32);
 impl PlayerQuery for PlayerTechAvailable {
     type Output = bool;
     fn read(self, world: &crate::World, player: Option<crate::ids::PlayerHandle>) -> bool {
-        crate::tech::nodes::PlayerTechnology(self.0).read(world, player).is_some_and(|n| world.tech().is_available(n))
+        crate::tech::nodes::PlayerTechnology(self.0).read(world, player).is_some_and(|n| world.tech_available(n))
     }
 }
 
@@ -216,7 +216,7 @@ impl RecordQuery for ProductionFront {
         let node = crate::tech::nodes::PlayerTechnology(tech as i32)
             .query_in(world, Roster::OwnerOf(crate::ids::UnitHandle::opt_u64(unit)))
             .expect("live node");
-        Some(Front { tech, flags, node: node.to_raw(), available: world.tech().is_available(node) })
+        Some(Front { tech, flags, node: node.to_raw(), available: world.tech_available(node) })
     }
     #[cfg(test)]
     fn recorded(self, peer: Option<u64>, mut read: impl FnMut(Trace, u64, i64) -> i64) -> Self::Value {
@@ -392,7 +392,8 @@ impl ResearchChange {
         use std::ops::ControlFlow::*;
         let mut stage = ResearchStage::Start;
         loop {
-            let next = self.advance(super::step::UnitStep::for_tick(sim_world, unit), stage);
+            let next =
+                owner.update_in(sim_world, |world| self.advance(super::step::UnitStep::for_tick(world, unit), stage));
             stage = ResearchStage::Released;
             match next {
                 Continue(ResearchUnload::Deferred(post)) => post.post(sim_world),
@@ -564,7 +565,7 @@ impl super::player::PlayerQuery for GateResearch {
 
 #[cfg(not(test))]
 pub(crate) fn space_gates(world: &crate::World, node: TechNodeId, class: Option<UnitClassHandle>) -> bool {
-    world.tech().is_available(node)
+    world.tech_available(node)
         && world
             .unit_classes()
             .by_handle(class)
@@ -582,7 +583,7 @@ pub(super) fn carrier_fighter(world: &crate::World, player: i32) -> Option<usize
     let tech = world.tech();
     UCA_FIGHTERS.into_iter().find_map(|technology| {
         let node = tech.tree_get(tree, technology)?;
-        (tech.is_available(node) && tech.fields(node).mIsAllowed)
+        (world.tech_available(node) && tech.fields(node).mIsAllowed)
             .then(|| tech.node_data(node).map_or(0, |d| d.fields.mUnitClass as usize))
     })
 }
@@ -631,7 +632,7 @@ pub(crate) fn garrison_upgrade(world: &crate::World, unit: u64, technology: i32)
         .and_then(|handle| crate::world::ClassView::from_world_handle(world, handle))
         .map(|class| world.technology_of(world.player_by_handle(owner.player), class.unit_class()))
         .and_then(|technology| owner.technology(world, technology))
-        .is_some_and(|id| world.tech().is_available(id));
+        .is_some_and(|id| world.tech_available(id));
     Some((upgrade, available))
 }
 

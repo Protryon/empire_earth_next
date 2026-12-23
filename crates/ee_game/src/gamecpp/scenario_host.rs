@@ -76,7 +76,7 @@ pub(crate) fn present_camera(
                     let world = &*sim_world;
                     ee_sim::units::uu_cases::world_unit_in(world, unit.raw())
                 }) as usize;
-                let offset = owner.camera.edit_fields(|fields| fields.mEndOffset);
+                let offset = owner.camera.edit_fields(|fields| fields.end_offset);
                 let focus = super::camera_host::unit_point_in(owner, super::records::UnitKey::Handle(unit), sim_world);
                 let key = ee_sim::scenario::media_effects::camera_key(
                     offset,
@@ -87,13 +87,13 @@ pub(crate) fn present_camera(
                 camera_io::add_key(
                     owner,
                     crate::app::camera::EeAppCameraKey {
-                        mT00: key.view_turn,
-                        mT40: key.offset_turn,
-                        mOffset: key.offset,
-                        mFocus: key.focus,
-                        mWait: key.wait,
-                        mRate: key.rate,
-                        mChanged: key.changed,
+                        view_turn: key.view_turn,
+                        offset_turn: key.offset_turn,
+                        offset: key.offset,
+                        focus: key.focus,
+                        wait: key.wait,
+                        rate: key.rate,
+                        changed: key.changed,
                     },
                 );
             }
@@ -266,7 +266,7 @@ fn move_camera_to_start(
     manager: ee_sim::ids::ScenarioManagerId,
     sim_world: &mut ee_sim::World,
 ) {
-    let start = crate::gamecpp::records::world_rts(&sim_world.shared).mLine.start;
+    let start = sim_world.rts_record.mLine.start;
     let zoom = camera_io::scenario_controls(owner).map_or(0., |camera| camera.zoom());
     let speed = gobj::with_settings(|p| p.mSideScrollSpeed);
     let moved = {
@@ -275,7 +275,7 @@ fn move_camera_to_start(
         ee_sim::scenario::manager_compose::move_camera_to_start(&mut m.fields, [start.x, start.y], zoom, speed)
     };
     if let Some([x, y]) = moved {
-        let mut location = crate::gamecpp::records::world_rts(&sim_world.shared).mLine.start;
+        let mut location = sim_world.rts_record.mLine.start;
         location.x = x;
         location.y = y;
         camera_io::CameraIoHost::new(sim_world, owner, &owner.camera).set_location(location, false, true, sim_world);
@@ -302,7 +302,7 @@ pub(crate) fn update_manager(
         owner,
         shared,
         header.of(sim_world).game_speed(),
-        shared.clock.saved().mTickSeconds,
+        sim_world.saved_physics().mTickSeconds,
     )
     .with_physics(scenario_physics(owner))
     .with_sound_prefix(&prefix);
@@ -328,7 +328,7 @@ pub(crate) fn release_media(
     } {
         crate::gamecpp::player_class_media(
             owner,
-            player_at(&sim_world.shared, media.mPlayer as u32 as usize),
+            player_at(sim_world, media.mPlayer as u32 as usize),
             media.mUnitClass,
             ee_sim::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_UNLOAD,
             sim_world,
@@ -384,14 +384,18 @@ pub(crate) fn present_graphic(
     action: ee_sim::world::outputs::ScenarioGraphic,
     sim_world: &mut ee_sim::World,
 ) {
+    use ee_sim::ids::UnitHandle;
     use ee_sim::world::outputs::ScenarioGraphic::*;
     let (graphic, site) = match action {
         Load(id) => return crate::preload_media::effect_media(environment, id.handle(), true),
         Unload(id) => return crate::preload_media::effect_media(environment, id.handle(), false),
         Weather(id, ref tiles) => (id, EffectSite::Weather(tiles)),
         Placed(id, point) => (id, EffectSite::Placed(point)),
-        Between(id, [from, to]) => (id, EffectSite::BetweenUnits { from, to }),
-        Unit(id, unit) => (id, EffectSite::Unit { unit, keeps_unit: false, goal_index: 0 }),
+        Between(id, units) => {
+            let [from, to] = units.map(UnitHandle::from_u64);
+            (id, EffectSite::BetweenUnits { from, to })
+        }
+        Unit(id, unit) => (id, EffectSite::Unit { unit: UnitHandle::from_u64(unit), keeps_unit: false, goal_index: 0 }),
     };
     super::fx_world::create(Some(graphic), site, sim_world);
 }

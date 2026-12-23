@@ -265,9 +265,8 @@ pub fn initialize_services(
         initialize_graphics(cell, sim_world);
         fp::round_to_nearest();
         // ISInitialize(gInstance, gGameWindow, gResource, 100, 250): the keys named by the resource strings from 100
-        let window = crate::ui_host::obj_direct::game_window_os(crate::ui_host::obj_direct::game_window());
         let key_names = Some(100);
-        ee_base::input::system::initialize(window != 0, key_names, 250);
+        ee_base::input::system::initialize(super::game_window().is_some(), key_names, 250);
         fp::round_to_nearest();
         if !ee_gamecpp_startup_sounds(cell) {
             super::window_os_op(0);
@@ -322,7 +321,7 @@ fn shutdown_persistents(_: bool) {
 
 /// CreatePlaneModels: the effects' plane models, made with the render objects' rasterizer.
 pub(super) fn create_plane_models(graphics: &ee_render::renderer::system::Graphics) {
-    super::ro_raster::media(graphics, ee_render::gfx::effect_batch::create_planes);
+    super::ro_raster::media(graphics, |l| ee_render::gfx::effect_batch::create_planes(l, &graphics.media().scene));
 }
 
 /// EELoadGameMedia: the status box's icons, the mini map's, the effects', the units', the sky's and the ground
@@ -331,7 +330,7 @@ pub fn load_media(graphics: &ee_render::renderer::system::Graphics) {
     #[cfg(not(test))]
     crate::iced_ui::minimap_flare::load();
     super::ro_raster::media(graphics, |l| {
-        ee_render::gfx::effect_batch::create_planes(l);
+        ee_render::gfx::effect_batch::create_planes(l, &graphics.media().scene);
         super::ro_units::ee_gamecpp_ru_load_media(l);
         super::ro_views::create_sky_model(l, &graphics.media().scene);
         ee_render::gfx::shadows::create_shadow_model(l);
@@ -343,7 +342,7 @@ pub fn unload_media(graphics: &ee_render::renderer::system::Graphics) {
     #[cfg(not(test))]
     crate::iced_ui::minimap_flare::unload();
     super::ro_raster::media(graphics, |l| {
-        ee_render::gfx::effect_batch::release_planes(l);
+        ee_render::gfx::effect_batch::release_planes(l, &graphics.media().scene);
         ee_render::gfx::ro_units::release_media(l);
         super::ro_views::release_sky_models(l, &graphics.media().scene);
         ee_render::gfx::shadows::release_shadow_model(l);
@@ -546,8 +545,8 @@ pub fn clear_game(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::W
     crate::gamecpp::app_direct::world_write_lock(w, true);
     super::world::clear_g_world(owner, sim_world);
     crate::gamecpp::sim_calls::game_state_clear(owner, sim_world);
-    owner.physics().post_init();
-    crate::gamecpp::records::with_world_fields_mut(&sim_world.shared, |r| r.mGameScreenActive = false);
+    owner.physics().init(sim_world);
+    sim_world.world_record.mGameScreenActive = false;
     crate::gamecpp::app_direct::world_write_lock(w, false);
 }
 
@@ -588,7 +587,6 @@ pub fn shutdown_graphics(graphics: &ee_render::renderer::system::Graphics, sim_w
     graphics.access(|g| g.close_display());
     *HEIGHTS.lock().unwrap() = LayoutHeights::default();
     super::app_direct_ops::delete_game_window(sim_world);
-    ee_render::gfx::effect_batch::release_vertices();
     // (was `delete gModelManager`: its destructor's `RemoveAllModels`; the model cache is the renderer's)
     let _ = graphics.media().models.remove_all();
 }
@@ -660,7 +658,6 @@ pub fn change_screen(
     sim_world: &mut ee_sim::World,
 ) {
     let graphics = owner.graphics();
-    ee_render::gfx::effect_batch::release_vertices();
     graphics.access(|g| g.close_display());
     open_display(&graphics);
     set_video_mode(&graphics, [width, height], sim_world);
@@ -1090,7 +1087,7 @@ fn sort_effect_media(session: &ee_sim::world::game_hooks::SharedWorld, handles: 
     let rows: Vec<_> = handles
         .into_iter()
         .map(|handle| {
-            let kind = session.graphics.lookup(handle).map(|row| row.storage.lock().unwrap().record.fields.mKind);
+            let kind = session.graphics.active().lookup(handle).map(|row| row.definition.fields.mKind);
             (handle, kind)
         })
         .collect();
@@ -1125,7 +1122,7 @@ fn load_database(
     load_table(k, |file, _sim_world| crate::preload_media::load_sounds(shared, file), 925, sim_world);
     load_table(
         k + 1,
-        |file, _sim_world| crate::preload_media::load_graphic_objects(shared, file, cell.graphics().media().clone()),
+        |file, sim_world| crate::preload_media::load_graphic_objects(file, cell.graphics().media().clone(), sim_world),
         933,
         sim_world,
     );
@@ -1190,7 +1187,7 @@ fn load_database(
     // Complete all gameplay inputs before premade civilizations and units.
     publish_data(sim_world);
     load_table(k, |f, sim_world| load_civ_table(f, CivFile::Premade, sim_world), 1138, sim_world);
-    if !crate::mods::active().civilizations.is_empty() {
+    if crate::mods::active().needs_premades() {
         // (again, with the premade civilizations' files)
         publish_data(sim_world);
     }
@@ -1316,7 +1313,7 @@ fn delete_database(
     super::db_media::button_unload();
     let shared = cell.shared();
     crate::preload_media::unload_effects(&shared);
-    crate::preload_media::delete_media_table(&shared);
+    crate::preload_media::delete_media_table(sim_world);
     crate::preload_media::clear_songs();
     crate::preload_media::unload_sounds(&shared);
     super::db_media::terrain_unload();
@@ -1402,23 +1399,19 @@ mod tests {
 
     #[test]
     fn startup_indexes_effects_in_the_session_that_owns_the_graphics() {
-        use ee_sim::geom::graphic_store::{GraphicAllocation, GraphicTable};
+        use ee_sim::geom::graphic_store::{GraphicDefinition, GraphicTable};
         use ee_sim::world::graphic_effects::GraphicKind;
-        let session = ee_sim::World::new();
+        let mut session = ee_sim::World::new();
         let other = ee_sim::World::new();
         let mut table = GraphicTable::default();
         for index in 1..=2 {
-            let mut row = GraphicAllocation {
-                record: Default::default(),
-                names: Box::new(std::array::from_fn(|_| Box::default())),
-                parts: Default::default(),
-            };
-            row.record.fields.mMediaIndex = index;
-            row.record.fields.mKind = 7;
-            table.push(row, &session.shared.collision);
+            let mut row = GraphicDefinition::default();
+            row.fields.mMediaIndex = index;
+            row.fields.mKind = 7;
+            table.push(row);
         }
         let handles: Vec<_> = table.handles().collect();
-        drop(session.shared.graphics.replace(table, |_| {}));
+        session.install_graphics(table);
         let input = [handles[1], 0, handles[0]];
         sort_effect_media(&other.shared, input);
         sort_effect_media(&session.shared, input);

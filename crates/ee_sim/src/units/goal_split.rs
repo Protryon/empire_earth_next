@@ -1,5 +1,5 @@
 //! Goal decisions that need two or more records from the same simulation tick.
-use crate::ids::{PlayerHandle, UnitHandle};
+use crate::ids::UnitHandle;
 use crate::world::game_hooks::GameWorld;
 use ee_base::math::types::Ge3DPoint;
 

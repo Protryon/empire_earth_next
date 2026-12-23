@@ -274,9 +274,9 @@ pub(crate) fn campaign_load_file(
 pub(crate) fn urandom_int(rng: &mut ee_base::random::LcgRandom, lo: i32, hi: i32) -> i32 {
     rng.generate_int(lo, hi)
 }
-/// Loads or unloads an `EEMedia` handle (an `EEGraphicObject` or `EEGraphicEffect`).
-pub(crate) fn media_load(p: P, load: bool) -> i32 {
-    crate::preload_media::media_load_inner(p, load)
+/// Loads or unloads a graphic object's media.
+pub(crate) fn media_load(object: ee_sim::world::unit_class_fields::GraphicObjectHandle, load: bool) -> i32 {
+    crate::preload_media::media_load_inner(object.raw(), load)
 }
 
 /// Loads or unloads a sound object by sound-table index.
@@ -483,11 +483,11 @@ pub(crate) fn entry_client_start_threads() {
 /// Replaces `world.mMap`, deleting any previous map.
 pub(crate) fn world_set_map(owner: &crate::sim_world::WorldCell, w: P, map: P, sim_world: &mut ee_sim::World) {
     let _ = w;
-    let old = records::world_rts(&sim_world.shared).mMap as P;
+    let old = sim_world.rts_record.mMap as P;
     if old != 0 {
         app_direct_ops::st_delete_map(owner, old, sim_world);
     }
-    records::with_world_rts_mut(&sim_world.shared, |r| r.mMap = map);
+    sim_world.rts_record.mMap = map;
 }
 
 pub(crate) use weather::delete_manager as delete_environment;
@@ -602,7 +602,7 @@ pub(crate) fn game_window() -> Option<ee_render::window::SharedWindow> {
 
 /// Read both published dimensions without borrowing the window during a platform call.
 pub(crate) fn published_window_size() -> Option<(u32, u32)> {
-    ee_render::window::window_client_size(game_window()?.key())
+    Some(game_window()?.client_size())
 }
 
 /// The previous window is returned to the caller for teardown.

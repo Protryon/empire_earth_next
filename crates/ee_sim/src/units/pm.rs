@@ -547,6 +547,24 @@ pub struct PushInputs {
 }
 
 impl PushInputs {
+    /// Whether the contact ends without an effect: a small peer can only be pushed, and only when it overlaps.
+    fn near_miss(own: &crate::world::Unit, peer: &crate::world::Unit) -> bool {
+        let [radius, other_radius] = [own, peer].map(|u| u.complex.mCollisionRadius);
+        let [at, other_at] = [own, peer].map(|u| &u.physical_model.location);
+        other_radius < MINIMUM_SPEED && Overlap::apart(at, other_at, (other_radius + radius) * 0.5)
+    }
+
+    /// The contacts of `own` from the first one that is not a near miss. Most of a walk's contacts are near misses.
+    pub(super) fn after_near_misses<'c>(
+        world: &crate::World,
+        own: &crate::world::Unit,
+        contacts: &'c [u64],
+    ) -> &'c [u64] {
+        let units = world.units();
+        let near = |&peer: &u64| units.get_by_handle(peer).is_some_and(|peer| Self::near_miss(own, peer));
+        &contacts[contacts.iter().take_while(|&peer| near(peer)).count()..]
+    }
+
     fn contact_allowed(mover: &super::unit_queries::Target<'_>, peer: &super::unit_queries::Target<'_>) -> bool {
         const GATE_OPEN_COMMAND: u32 = 0x3a99;
         let mut allowed = true;
@@ -574,14 +592,6 @@ impl PushInputs {
     ) -> Option<Self> {
         let world = mover.world;
         let peer = super::unit_queries::UnitQueries { unit: other.into(), class: None }.resolve(world);
-        // Most contacts of a walk are near misses. A small peer can only be pushed, and only when it overlaps.
-        if let (PushSource::Contact, Some(own), Some(peer)) = (source, mover.unit(), peer.unit()) {
-            let [radius, other_radius] = [own, peer].map(|u| u.complex.mCollisionRadius);
-            let [at, other_at] = [own, peer].map(|u| &u.physical_model.location);
-            if other_radius < MINIMUM_SPEED && Overlap::apart(at, other_at, (other_radius + radius) * 0.5) {
-                return None;
-            }
-        }
         if source == PushSource::Contact && !Self::contact_allowed(&mover, &peer) {
             return None;
         }
@@ -819,7 +829,12 @@ pub trait PmHost {
         shuffle
     }
     /// Collision radius and contact handles in prepend order, detached from the world before collision callbacks.
+    /// Near misses may be left out in front.
     fn contact_snapshot(&mut self, obj: u64, sim_world: &crate::World) -> (f32, Vec<u64>);
+    /// The rest of a snapshot, near misses left out in front.
+    fn next_contacts<'c>(&mut self, _obj: u64, contacts: &'c [u64], _sim_world: &crate::World) -> &'c [u64] {
+        contacts
+    }
     fn step_tile(&mut self, obj: u64, tile: [i32; 2], sim_world: &crate::World) -> StepTile;
     /// Preserve tile order and release the arena before collision callbacks.
     fn occupants(&mut self, x: i32, y: i32, sim_world: &crate::World) -> Vec<u64>;
@@ -2014,7 +2029,7 @@ impl super::step::UnitStep<'_> {
         let Some(key) = self.key else { return on_ground.then(|| position(&GeTransformation::default())) };
         let frame = started_shuffle.then(|| {
             let model = super::cu_body::AnimationModel::read(self.world, self.handle);
-            self.world.shared.graphics.fields(model.handle).map_or(0, |g| g.mFrameTimes[13] as u32)
+            self.world.graphics().fields(model.handle).map_or(0, |g| g.mFrameTimes[13] as u32)
         });
         if let Some(u) = self.world.units_mut().get_mut(key) {
             finish_push(&mut u.complex, frame, elapsed);
@@ -2212,10 +2227,13 @@ impl AfterMotion {
 /// else `Push`) until one is handled; closed gates and citizens working elsewhere skipped.
 pub(crate) fn collide_base(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit, sim_world: &mut crate::World) {
     let (radius, contacts) = c.h.contact_snapshot(u.obj, sim_world);
-    for other in contacts {
-        if Contact::run(c, u.obj, other, ContactStage::Walk(k, radius), sim_world) {
+    let mut rest = contacts.as_slice();
+    while let [other, after @ ..] = rest {
+        if Contact::run(c, u.obj, *other, ContactStage::Walk(k, radius), sim_world) {
             return;
         }
+        // The contact can move any of the units, so look at the rest only now.
+        rest = c.h.next_contacts(u.obj, after, sim_world);
     }
 }
 
@@ -3317,7 +3335,7 @@ impl PhysicsStep {
         use std::ops::ControlFlow;
         let mut recording = None;
         loop {
-            let next = self.advance(sim_world, unit, &mut recording);
+            let next = owner.update_in(sim_world, |world| self.advance(world, unit, &mut recording));
             match next {
                 None => return,
                 Some(ControlFlow::Break(note)) => {

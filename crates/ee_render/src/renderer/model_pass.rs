@@ -20,7 +20,7 @@ use super::models::{
 use super::sky::scaled_viewport;
 use super::targets::{FrameTargets, DEPTH_FORMAT};
 use super::terrain::TerrainSampler;
-use super::textures::Textures;
+use super::textures::TextureLibrary;
 
 const SHADER: &str = r#"
 struct Frame { camera_inverse: mat4x4<f32>, camera_to_clip: mat4x4<f32>, pixel: vec4<f32> };
@@ -532,7 +532,7 @@ impl ModelPass {
         draws: &ModelDraws,
         sampler: TerrainSampler,
         meshes: &mut MeshTable,
-        textures: &mut Textures,
+        textures: &TextureLibrary,
         targets: &FrameTargets<'_>,
     ) -> u64 {
         self.draw_range(draws, 0..draws.pieces.len(), sampler, meshes, textures, targets)
@@ -545,7 +545,7 @@ impl ModelPass {
         piece_range: std::ops::Range<usize>,
         sampler: TerrainSampler,
         meshes: &mut MeshTable,
-        textures: &mut Textures,
+        textures: &TextureLibrary,
         targets: &FrameTargets<'_>,
     ) -> u64 {
         let (device, queue) = (targets.device, targets.queue);
@@ -608,17 +608,18 @@ impl ModelPass {
                 wgpu::BindGroupEntry { binding: 2, resource: self.states_gpu.binding(self.state_bytes.len()) },
             ],
         });
+        let views = textures.views(device, queue, runs.iter().map(|r| pieces[r.start as usize].texture));
         let mut groups: HashMap<(Option<super::textures::TextureId>, AddressMode), wgpu::BindGroup> = HashMap::new();
         for r in &runs {
             let p = &pieces[r.start as usize];
             let key = (p.texture, p.address_mode);
             groups.entry(key).or_insert_with(|| {
-                let view = p.texture.and_then(|id| textures.view(device, queue, id).cloned()).unwrap_or(white.clone());
+                let view = views.get(p.texture).unwrap_or(&white);
                 device.create_bind_group(&wgpu::BindGroupDescriptor {
                     label: Some("renderer models material"),
                     layout: material_layout,
                     entries: &[
-                        wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&view) },
+                        wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(view) },
                         wgpu::BindGroupEntry {
                             binding: 1,
                             resource: wgpu::BindingResource::Sampler(&samplers_by_mode[&p.address_mode]),

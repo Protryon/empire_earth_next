@@ -12,6 +12,7 @@ use super::tech_cases::{queued_node, CurrentResearch};
 use crate::ids::{UnitClassHandle, UnitHandle};
 use crate::units::cu_body::{CuHost, ProductionNotice};
 use crate::units::cu_records::{Change, ClassField, DeathSwap, Field, FloatField, Link, LinkedUnit, Query};
+use ee_data::mod_events::SimEvent;
 
 /// `kTechNone`, `kAIKindHero`, the unit types, categories and actions the bodies test
 const TECH_NONE: i64 = 100000;
@@ -644,7 +645,8 @@ struct QueueTrace {
 
 #[cfg(not(test))]
 impl ProductionQueue {
-    fn buy(mut step: UnitStep<'_>, technology: i64, front: bool) -> Option<ProductionNotice> {
+    /// None when it cannot be bought; else what the panels are told, if anything.
+    fn buy(mut step: UnitStep<'_>, technology: i64, front: bool) -> Option<Option<ProductionNotice>> {
         let unit = step.handle;
         use super::cu_records::RecordQuery;
         use super::player::PlayerQuery;
@@ -677,10 +679,11 @@ impl ProductionQueue {
             crate::cp::player_game::pay_in(step.world, player, offer.node, offer.kind, 1.);
         }
         let node = super::tech_cases::nd(offer.node).expect("live node");
-        finish_paid_research(step.world, node).then_some(notice)
+        Some(finish_paid_research(step.world, node).then_some(notice))
     }
 
-    fn settle(&mut self, step: UnitStep<'_>) -> (Outcome, Option<QueueTrace>) {
+    /// `told`: the technologies that the mods hear of, once the queue and the payments are settled.
+    fn settle(&mut self, step: UnitStep<'_>, told: &mut Vec<(SimEvent, i32)>) -> (Outcome, Option<QueueTrace>) {
         use std::ops::ControlFlow::{Break, Continue};
         let mut trace = None;
         let unit = step.handle;
@@ -698,7 +701,11 @@ impl ProductionQueue {
                         );
                         trace = Some(prefix);
                     }
-                    break Outcome::Done(Self::buy(step, *technology, *front));
+                    let bought = Self::buy(step, *technology, *front);
+                    if bought.is_some() {
+                        told.push((SimEvent::ResearchQueued, long(*technology)));
+                    }
+                    break Outcome::Done(bought.flatten());
                 }
                 Self::Jit(jit) => match jit.advance(step) {
                     Continue(node) => RefundTarget::Queued(node),
@@ -710,6 +717,10 @@ impl ProductionQueue {
                 },
             };
             let (RefundTarget::Queued(node) | RefundTarget::Current(node)) = refund;
+            if let (Self::Cancel(Cancellation::Matching { .. }), RefundTarget::Queued(_)) = (&*self, &refund) {
+                let id = super::tech_cases::nd(node).and_then(|n| world.tech().node_data(n)).map(|d| d.fields.mID);
+                told.extend(id.map(|id| (SimEvent::ResearchCancelled, id)));
+            }
             super::cu_body::refund_order(world, unit, node, 1.);
             if matches!(refund, RefundTarget::Current(_)) {
                 break Outcome::StopResearch(UnitHandle::opt_u64(unit));
@@ -732,7 +743,12 @@ impl ProductionQueue {
         sim_world: &mut crate::World,
     ) {
         let owner = h.world_owner();
-        let (outcome, trace) = self.settle(UnitStep::resolve(sim_world, source));
+        let (producer, told, outcome, trace) = owner.update_in(sim_world, |world| {
+            let step = UnitStep::resolve(world, source);
+            let (producer, mut told) = (step.handle, Vec::new());
+            let (outcome, trace) = self.settle(step, &mut told);
+            (producer, told, outcome, trace)
+        });
         match outcome {
             Outcome::Done(Some(notice)) => h.post_jit(notice, sim_world),
             Outcome::Done(None) => {}
@@ -745,6 +761,9 @@ impl ProductionQueue {
             // from the original producer handle after that callback.
             record.u32(size.unwrap_or_else(|| h.read_record(unit, Query::QueueSize, sim_world) as u32));
             record.commit();
+        }
+        for (event, technology) in told {
+            sim_world.announce_unit(event, producer, &[ee_data::mod_events::ScriptValue::Whole(technology.into())]);
         }
     }
 }
@@ -975,6 +994,14 @@ pub fn load_cargo<H: CuHost + ?Sized>(
     0
 }
 
+/// Tells the mods what a carrier took aboard or set down. Cargo that is lost with it, or dies aboard, is not set down.
+fn announce_cargo(event: SimEvent, unit: Option<UnitHandle>, cargo: Option<UnitHandle>, sim_world: &mut crate::World) {
+    if sim_world.hears(event) {
+        let cargo = sim_world.script_unit(cargo);
+        sim_world.announce_unit(event, unit, &[cargo]);
+    }
+}
+
 enum AdmissionRequest {
     Ready(Admission),
     /// Resolve the new base object’s aircraft link during the capacity check.
@@ -1055,6 +1082,7 @@ fn finish_load(
         h.cargo_added(unit, cargo, arg3, sim_world);
         h.notice_if_selected(unit, cargo, sim_world);
     }
+    announce_cargo(SimEvent::CargoLoaded, unit, cargo, sim_world);
 }
 
 /// `GarrisonUnit(cargo)`: when its weight fits the garrison, it joins (weight and population), leaves the map
@@ -1661,7 +1689,10 @@ impl TransferStep {
                     }
                     continue;
                 }
-                Self::ReleaseUnloaded { cargo, retained } => (cargo, Self::Unloaded(retained.then_some(cargo))),
+                Self::ReleaseUnloaded { cargo, retained } => {
+                    announce_cargo(SimEvent::CargoUnloaded, step.handle, cargo, step.world);
+                    (cargo, Self::Unloaded(retained.then_some(cargo)))
+                }
                 Self::Unloaded(retained) => {
                     if let TransferEnd::Land { yaw, orders } = end {
                         **orders = super::ucb_release::ReleaseOrders::landed(
@@ -1739,12 +1770,14 @@ pub(super) fn release_passenger<H: CuHost + ?Sized>(
     sim_world: &mut crate::World,
 ) {
     #[cfg(not(test))]
-    TransferStep::Remove { transport, cargo, kind: Removal::Release }.run(
-        h.world_owner(),
-        transport.unwrap_or(cargo),
-        TransferEnd::Plain,
-        sim_world,
-    );
+    {
+        TransferStep::Remove { transport, cargo, kind: Removal::Release }.run(
+            h.world_owner(),
+            transport.unwrap_or(cargo),
+            TransferEnd::Plain,
+            sim_world,
+        );
+    }
     #[cfg(test)]
     {
         let Some((unit, _)) = Removal::Release.finish(h, transport, cargo, sim_world) else { return };
@@ -2350,7 +2383,7 @@ impl Transfer {
         let mut pass = CargoPass { manifest, phase, events: None };
         let mut matrix = identity();
         loop {
-            let call = pass.advance(sim_world, unit, &mut end);
+            let call = owner.update_in(sim_world, |world| pass.advance(world, unit, &mut end));
             let callback = match call {
                 Break(result) => return result,
                 Continue(callback) => callback,
@@ -2764,7 +2797,9 @@ impl BuildOrder {
 
     #[cfg(not(test))]
     fn run(mut self, h: &mut (impl CuHost + ?Sized), mut action: BuildAction, sim_world: &mut crate::World) {
-        while let Some(Repair { worker, target, finished }) = self.issue(sim_world, action) {
+        while let Some(Repair { worker, target, finished }) =
+            h.world_owner().update_in(sim_world, |world| self.issue(world, action))
+        {
             // Callbacks can replace either saved ID. Keep the resolved
             // handles, but re-read queue contents after each interruption.
             self = Self::Direct { unit: worker, target };

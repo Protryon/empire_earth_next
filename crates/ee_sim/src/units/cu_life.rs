@@ -327,7 +327,7 @@ impl CopyPair<'_> {
     fn parts(&self, unit: Option<UnitHandle>) -> usize {
         let world = &*self.destination.world;
         let model = AnimationModel::read(world, unit);
-        world.shared.graphics.turret_count(model.handle)
+        world.graphics().turret_count(model.handle)
     }
     fn upgrades(&self) -> [u64; 2] {
         [self.destination.handle, self.source].map(|handle| {
@@ -529,7 +529,7 @@ pub fn copy_from<H: CuHost + ?Sized>(
     let mut other = rts;
     let mut phase = CopyPhase::Frame;
     loop {
-        let call = phase.advance(sim_world, [unit, other], rts);
+        let call = h.world_owner().update_in(sim_world, |world| phase.advance(world, [unit, other], rts));
         phase = match call {
             CopyCall::Replace { source, frame, model } => {
                 other = source;
@@ -789,14 +789,10 @@ pub(super) fn reset_behavior(
     (if has_class { class } else { Some(BEHAVIOR_DEFAULT) }).filter(available)
 }
 
-/// Snapshot the previous model after resetting the record or freeing its parts.
-/// Model release runs outside both unit borrows and may retire the unit.
+/// The unit whose model goes after its record was reset or its parts were freed.
 #[cfg_attr(test, derive(Debug, PartialEq))]
 pub(super) struct PendingModelRelease {
-    #[cfg(not(test))]
-    models: crate::geom::model_library::ModelReader,
     pub(super) key: crate::ids::UnitId,
-    previous: Option<crate::geom::model_handle::ModelHandle>,
 }
 
 impl PendingModelRelease {
@@ -804,12 +800,7 @@ impl PendingModelRelease {
         let key = step.key.expect("live unit");
         let unit = step.world.units_mut().get_mut(key).expect("live unit");
         LifeUpdate::FreeParts.apply(&mut unit.complex);
-        Self {
-            key,
-            previous: unit.physical_model.model,
-            #[cfg(not(test))]
-            models: step.world.shared.models.clone(),
-        }
+        Self { key }
     }
 
     pub(super) fn finish_free_node(
@@ -829,22 +820,12 @@ impl PendingModelRelease {
         Ok(true)
     }
 
-    #[cfg(not(test))]
-    pub(super) fn clear_model(&self) -> super::cu_small::ModelPlacement {
-        super::cu_small::ModelPlacement::replace(&self.models, self.previous, None)
-    }
-
     fn begin(mut step: super::step::UnitStep<'_>, input: EeUnitsComplexResetIn, has_class: bool) -> Option<Self> {
         let key = step.key?;
         let unit = step.world.units_mut().get_mut(key)?;
         LifeUpdate::ResetRecord(input).apply(&mut unit.complex);
         step.change(Change::ResetLinks { has_class });
-        Some(Self {
-            key,
-            previous: step.world.units().get(key)?.physical_model.model,
-            #[cfg(not(test))]
-            models: step.world.shared.models.clone(),
-        })
+        step.world.units().get(key).map(|_| Self { key })
     }
 
     fn finish(
@@ -1089,8 +1070,7 @@ impl UnitReset {
                     ResetStage::Record { has_class, has_stats, heading: draw * TWO_PI }
                 }
                 ResetBoundary::Model(reset) => {
-                    let cleared = reset.clear_model();
-                    ResetStage::Appearance(reset, cleared)
+                    ResetStage::Appearance(reset, super::cu_small::ModelPlacement::cleared())
                 }
             };
         }
@@ -1314,7 +1294,7 @@ pub struct AnimationProgress {
     pub(crate) state: u32,
     pub(crate) frame: u32,
     #[cfg(not(test))]
-    pub(crate) graphics: std::sync::Arc<crate::geom::graphic_store::GraphicLibrary>,
+    pub(crate) graphics: std::sync::Arc<crate::geom::graphic_store::GraphicTable>,
     #[cfg(not(test))]
     target: Option<super::host_fwd::ModelTarget>,
 }
@@ -1328,7 +1308,7 @@ impl AnimationProgress {
             state: record.map_or(0, |u| u.complex.mAnimation),
             frame: record.map_or(0, |u| u.physical_model.frame),
             #[cfg(not(test))]
-            graphics: world.shared.graphics.clone(),
+            graphics: world.graphics().clone(),
             #[cfg(not(test))]
             target: {
                 use super::cu_records::RecordQuery;

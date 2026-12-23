@@ -427,14 +427,14 @@ macro_rules! world_query {
 }
 
 /// `gWorld.mGameScreenActive = active` (the world's record).
-fn set_game_screen_active(active: bool, sim_world: &ee_sim::World) {
-    crate::gamecpp::records::with_world_fields_mut(&sim_world.shared, |r| r.mGameScreenActive = active);
+fn set_game_screen_active(active: bool, sim_world: &mut ee_sim::World) {
+    sim_world.world_record.mGameScreenActive = active;
 }
 
-pub(crate) fn ug_screen_active(active: bool, sim_world: &ee_sim::World) {
+pub(crate) fn ug_screen_active(active: bool, sim_world: &mut ee_sim::World) {
     set_game_screen_active(active, sim_world)
 }
-pub(crate) fn uim_screen_active(sim_world: &ee_sim::World) {
+pub(crate) fn uim_screen_active(sim_world: &mut ee_sim::World) {
     set_game_screen_active(true, sim_world)
 }
 

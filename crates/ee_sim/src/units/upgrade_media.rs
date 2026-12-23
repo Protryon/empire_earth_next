@@ -14,15 +14,13 @@ use std::sync::Arc;
 #[cfg(not(test))]
 impl crate::tech::area_records::AreaRecords {
     pub(crate) fn object_media(&self, owner: &dyn GameWorld, handle: usize, load: bool, sim_world: &mut crate::World) {
-        load_object(owner, &self.graphics, &self.graphic_effects, &self.sounds, handle, load, sim_world)
+        load_object(owner, &self.graphic_effects, &self.sounds, handle, load, sim_world)
     }
 }
 
-/// Resolve graphics, sound samples and graphic effects in the owning
-/// catalogs. Release each library lock before I/O.
+/// Resolve graphics, sound samples and graphic effects in the owning catalogs.
 pub(crate) fn load_object(
     owner: &dyn GameWorld,
-    graphics: &crate::geom::graphic_store::GraphicLibrary,
     effects: &crate::world::graphic_effects::GraphicEffects,
     sounds: &crate::units::audio::Sounds,
     handle: usize,
@@ -32,10 +30,10 @@ pub(crate) fn load_object(
     if handle == 0 {
         return;
     }
-    if let Some(graphic) = graphics.lookup(handle) {
+    if let Some(graphic) = sim_world.graphics().lookup(handle).cloned() {
         graphic.load_media(owner, load, sim_world);
     } else if !sounds.try_load_media(owner, handle, load, sim_world) {
-        effects.load(owner, graphics, handle, load, false, sim_world);
+        effects.load(owner, handle, load, false, sim_world);
     }
 }
 
@@ -685,7 +683,7 @@ impl UpgradeRequest {
             // delivers its sound before advancing to the next slot.
             owner.flush_before_transaction(sim_world);
             let mut driver = UpgradeDriver::new(self);
-            while let Some(work) = driver.advance(sim_world) {
+            while let Some(work) = owner.update_in(sim_world, |world| driver.advance(world)) {
                 driver.deliver(owner, work, sim_world);
             }
         }

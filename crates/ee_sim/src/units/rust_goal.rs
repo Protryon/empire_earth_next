@@ -165,7 +165,7 @@ impl GoalPhase {
     fn run(mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: UnitHandle, sim_world: &mut crate::World) {
         use super::world::{GatherCall, GatherStep};
         loop {
-            let Some(call) = self.advance(sim_world, unit) else { return };
+            let Some(call) = owner.update_in(sim_world, |world| self.advance(world, unit)) else { return };
             self = match call {
                 #[cfg(not(test))]
                 GoalPause::Search { goal, state, search } => {
@@ -3023,7 +3023,6 @@ impl crate::units::gather_world::GatherWorldHost for OpHost<'_> {
 #[cfg(test)]
 mod work_site_tests {
     use super::*;
-    use crate::ids::UnitHandle;
 
     #[test]
     fn shift_queue_skips_current_and_automatic_waypoints_but_facing_counts_every_slot() {
@@ -3456,7 +3455,7 @@ mod work_site_tests {
             StorageAction::Search(Some(UnitClassHandle::fixture(73)), true)
         );
         assert_eq!(next(&world, ACTION_FIND_STORAGE), StorageAction::Search(None, true));
-        world.groups_mut().get_mut(group).unwrap().units.push(UnitHandle::from_u64(unit).unwrap());
+        world.groups_mut().get_mut(group).unwrap().units.push(crate::ids::UnitHandle::from_u64(unit).unwrap());
         assert_eq!(next(&world, ACTION_FIND_STORAGE), StorageAction::Clear(group));
         // A group callback may reselect units. Never clear the group twice.
         assert_eq!(

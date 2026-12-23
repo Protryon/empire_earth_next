@@ -14,7 +14,7 @@ use crate::app::capture_record;
 use crate::units::eu_hit::game::run_take_hit;
 use crate::units::pm::{
     AircraftContact, CarrierDeck, CollisionCandidate, EeUnitsPmClass, EeUnitsPmStats, EeUnitsPmTile, EeUnitsPmUnit,
-    MotionGoal, PmHost, StepTile, SurfaceHit,
+    MotionGoal, PmHost, PushInputs, StepTile, SurfaceHit,
 };
 use crate::units::pm_flight::{self, FlightHost};
 use crate::units::rec::{self, UnitRef};
@@ -59,10 +59,10 @@ pub(super) enum SurfaceImpact {
 }
 
 impl SurfaceImpact {
-    pub(super) fn apply(self, _owner: &dyn GameWorld, unit: u64, sim_world: &mut crate::World) {
+    pub(super) fn apply(self, owner: &dyn GameWorld, unit: u64, sim_world: &mut crate::World) {
         let mut pending = Some(self);
         while let Some(impact) = pending {
-            pending = impact.advance(sim_world, unit);
+            pending = owner.update_in(sim_world, |world| impact.advance(world, unit));
         }
     }
 
@@ -136,7 +136,7 @@ pub(super) fn swim_state(w: &crate::World, u: &crate::world::Unit) -> Option<boo
         return None;
     }
     let model = crate::units::host_fwd::UnitModel::linked(w, Some(u));
-    if model.graphics.with_fields(model.handle, |g| g.mFrameCounts[2])? <= 1 {
+    if model.graphics.fields(model.handle)?.mFrameCounts[2] <= 1 {
         return None;
     }
     const TERRAIN_DEEP_WATER: i64 = 1;
@@ -258,13 +258,12 @@ impl PmHost for Game<'_> {
         }
         // The movement algorithm can edit either participant after a
         // collision or a capture callback. Resolve it only at this write.
-        {
-            let world = &mut *sim_world;
+        self.owner.update_in(sim_world, |world| {
             let id = self.row(obj).id_in(world.units());
             if let Some(unit) = id.and_then(|id| world.units_mut().get_mut(id)) {
                 f(&mut unit.complex);
             }
-        };
+        });
     }
     fn rts_summary(&mut self, obj: u64, sim_world: &crate::World) -> (u32, i32, i32) {
         read_unit(
@@ -410,7 +409,7 @@ impl PmHost for Game<'_> {
             |world, unit, class| {
                 let has_parts = source == super::pm::TurnSource::Braking && {
                     let model = super::uu_body::linked_graphic(world, unit, class);
-                    world.shared.graphics.turret_count(model.raw() as u64) > 0
+                    world.graphics().turret_count(model.raw() as u64) > 0
                 };
                 super::pm::TurnSample {
                     input: pm_flight::turn_input_in(world, unit, class, facing),
@@ -515,9 +514,8 @@ impl PmHost for Game<'_> {
         let units = [self.row(pair.u), pair.o.into()].map(|u| UnitRef { id: u.id_in(sim_world.units()), ..u });
         sim_world.prepare_update(|world| {
             let [mover, peer] = units;
-            let inputs = |source| {
-                super::pm::PushInputs::read(UnitQueries { unit: mover, class: None }.resolve(world), peer, source)
-            };
+            let inputs =
+                |source| PushInputs::read(UnitQueries { unit: mover, class: None }.resolve(world), peer, source);
             let edit = pair.prepare(stage, inputs)?;
             Continue(move |world: &mut crate::World| {
                 pair.apply(&mut super::pm::ContactUnits { world, pair: units }, edit)
@@ -556,8 +554,15 @@ impl PmHost for Game<'_> {
         )
     }
     fn contact_snapshot(&mut self, obj: u64, sim_world: &crate::World) -> (f32, Vec<u64>) {
-        read_unit(self.owner, self.row(obj), |u| (u.complex.mCollisionRadius, u.contacts().to_vec()), sim_world)
-            .unwrap_or_default()
+        let Some(unit) = self.row(obj).get_in(sim_world.units()) else { return Default::default() };
+        let contacts = PushInputs::after_near_misses(sim_world, unit, unit.contacts());
+        (unit.complex.mCollisionRadius, contacts.to_vec())
+    }
+    fn next_contacts<'c>(&mut self, obj: u64, contacts: &'c [u64], sim_world: &crate::World) -> &'c [u64] {
+        match self.row(obj).get_in(sim_world.units()) {
+            Some(unit) if !contacts.is_empty() => PushInputs::after_near_misses(sim_world, unit, contacts),
+            _ => contacts,
+        }
     }
     fn occupants(&mut self, x: i32, y: i32, sim_world: &crate::World) -> Vec<u64> {
         rec::MapSource::Active(0)

@@ -40,7 +40,7 @@ fn read_focus(world: &ee_sim::World, unit: &ee_sim::world::unit::Unit) -> Option
     let pm = &complex.physical_model;
     let stats = world.upgrade(ee_sim::ids::StatsHandle::opt_u64(unit.unit.mStats))?;
     Some(Focus::Model {
-        model: pm.model.and_then(|id| world.shared.models.info(id)),
+        model: pm.model.and_then(|id| world.graphics().models().info(id).cloned()),
         volumes: pm.built_volumes(),
         scale: pm.scale,
         focus: stats.fields.mCameraFocus,
@@ -89,9 +89,9 @@ pub(super) fn unit_point_in(
 fn set_world_camera(
     _owner: &dyn ee_sim::world::game_hooks::GameWorld,
     view: &ee_base::math::types::GeTransformation,
-    sim_world: &ee_sim::World,
+    sim_world: &mut ee_sim::World,
 ) -> bool {
-    let manager = crate::gamecpp::records::world_fields(&sim_world.shared).mScenarioManager as P;
+    let manager = sim_world.world_record.mScenarioManager as P;
     if let Some(mid) = ee_sim::ids::ScenarioManagerId::from_raw(manager as u64) {
         if sim_world.scenario().manager(mid).map(|mgr| mgr.fields.mIsMovingCamera).unwrap_or(false) {
             return false;
@@ -100,13 +100,11 @@ fn set_world_camera(
     let direction = view.apply_vector(ee_base::math::types::GeVector { x: 0.0, y: 1.0, z: 0.0 });
     let yaw = ee_base::math::um::um_arctan2(-direction.x, direction.y);
     let pitch = ee_base::math::um::um_arccos(-direction.z) - 1.570_796_4_f32;
-    crate::gamecpp::records::with_world_rts_mut(&sim_world.shared, |w| {
-        w.mTransformation = *view;
-        w.mLine.start = Ge3DPoint::new(view.x(), view.y(), view.z());
-        w.mLine.direction = direction;
-        w.mCameraYaw = yaw;
-        w.mCameraPitch = pitch;
-    });
+    sim_world.rts_record.mTransformation = *view;
+    sim_world.rts_record.mLine.start = Ge3DPoint::new(view.x(), view.y(), view.z());
+    sim_world.rts_record.mLine.direction = direction;
+    sim_world.rts_record.mCameraYaw = yaw;
+    sim_world.rts_record.mCameraPitch = pitch;
     true
 }
 
@@ -125,7 +123,7 @@ pub(crate) fn update(
     let mut size = 0f32;
     let (action, view) = host.apply(|f, h| {
         let action = camera::update(f, h, elapsed, &mut size, sim_world);
-        (action, f.mView)
+        (action, f.view)
     });
     if action != EE_APP_CAMERA_UPDATE_DONE {
         let camera_set = set_world_camera(owner, &view, sim_world);
@@ -171,7 +169,7 @@ fn matrix(r: &mut Record, value: &ee_base::math::types::GeTransformation) {
 
 /// The record's flags: changed, following unit B, locked.
 pub fn camera_flags(c: &EeAppCameraFields) -> u32 {
-    (c.mChanged as u32) | (c.mIsFollowingUnitB as u32) << 1 | (c.mLocked as u32) << 2
+    (c.changed as u32) | (c.follows_unit_b as u32) << 1 | (c.locked as u32) << 2
 }
 
 /// The fixed CAMU header and pose precede the variable-length path.
@@ -179,23 +177,23 @@ fn camera_pose(session: &SharedWorld, c: &EeAppCameraFields, phase: u32, elapsed
     let mut r = Record::for_recording(u32::from_le_bytes(*b"CAMU"), session.recording.clone());
     r.u32(phase);
     r.f32(elapsed);
-    quaternion(&mut r, &c.mQ014);
-    quaternion(&mut r, &c.mQ024);
-    point(&mut r, &c.mStartOffset);
-    point(&mut r, &c.mStartFocus);
-    quaternion(&mut r, &c.mQ04C);
-    quaternion(&mut r, &c.mQ05C);
-    point(&mut r, &c.mEndOffset);
-    point(&mut r, &c.mEndFocus);
-    matrix(&mut r, &c.mView);
-    point(&mut r, &c.mTargetPoint);
+    quaternion(&mut r, &c.start_view_turn);
+    quaternion(&mut r, &c.start_offset_turn);
+    point(&mut r, &c.start_offset);
+    point(&mut r, &c.start_focus);
+    quaternion(&mut r, &c.end_view_turn);
+    quaternion(&mut r, &c.end_offset_turn);
+    point(&mut r, &c.end_offset);
+    point(&mut r, &c.end_focus);
+    matrix(&mut r, &c.view);
+    point(&mut r, &c.target_point);
     r.u32(session.camera.unit(0));
     r.u32(session.camera.unit(1));
-    for f in [c.mFraction, c.mRate, c.mZoom, c.mWait, c.mWaited, c.mTurnYaw, c.mTurnPitch] {
+    for f in [c.fraction, c.rate, c.zoom, c.wait, c.waited, c.turn_yaw, c.turn_pitch] {
         r.f32(f);
     }
-    r.i32(c.mMode as i32);
-    r.i32(c.mPathIndex as i32);
+    r.i32(c.mode as i32);
+    r.i32(c.path_index as i32);
     r.u32(camera_flags(c));
     r
 }
@@ -217,13 +215,13 @@ fn capture(
     let keys = camera.keys().clone();
     r.u32(keys.len() as u32);
     for k in keys {
-        matrix(&mut r, &k.mT00);
-        matrix(&mut r, &k.mT40);
-        point(&mut r, &k.mOffset);
-        point(&mut r, &k.mFocus);
-        r.f32(k.mWait);
-        r.f32(k.mRate);
-        r.u32(k.mChanged as u32);
+        matrix(&mut r, &k.view_turn);
+        matrix(&mut r, &k.offset_turn);
+        point(&mut r, &k.offset);
+        point(&mut r, &k.focus);
+        r.f32(k.wait);
+        r.f32(k.rate);
+        r.u32(k.changed as u32);
     }
     let vp = super::rast::game_viewport();
     r.f32(vp.front_clipping_distance);
@@ -240,7 +238,7 @@ mod tests {
     fn camu_uses_the_recording_sessions_targets_at_the_original_offsets() {
         let session = SharedWorld::default();
         let other = SharedWorld::default();
-        let fields = EeAppCameraFields { mZoom: 0.75, mLocked: true, ..Default::default() };
+        let fields = EeAppCameraFields { zoom: 0.75, locked: true, ..Default::default() };
         session.camera.set_unit(0, 11);
         session.camera.set_unit(1, 42);
         other.camera.set_unit(1, 57);

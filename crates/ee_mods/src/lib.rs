@@ -13,6 +13,8 @@
 //!   upgrade_line    the technologies, effects and buttons of a line of upgrades
 //!   civilizations   the traits, tags and civilizations that scripts declare
 //!   script          the Lua state over `things`
+//!   handlers        the handlers of a game's events, in states of its own
+//!   game, ops       the running game as handlers see it, and what they do with it
 //!   emit            the changed tables as text
 //!   media, texture  its models, pictures and sounds in the forms the game reads
 #![forbid(unsafe_code)]
@@ -20,10 +22,13 @@
 mod civilizations;
 mod database;
 mod emit;
+mod game;
+mod handlers;
 pub mod ini;
 mod kinds;
 pub mod manifest;
 pub mod media;
+mod ops;
 mod script;
 pub mod strings;
 mod table;
@@ -34,12 +39,15 @@ mod upgrade_line;
 use civilizations::Declarations;
 use database::Database;
 pub use database::Source;
+use ee_data::mod_events::{EventSet, Property};
 use ee_data::traits::CivilizationMods;
 pub use emit::Texts;
+pub use game::{Change, Game, GameKind, PlayerFacts, PlayerNumber, Resource, TechnologyFacts};
+pub use handlers::{Handlers, Scripts};
 use manifest::Mod;
 use script::Session;
 use std::path::PathBuf;
-use std::rc::Rc;
+use std::sync::Arc;
 use strings::{GameText, ModString, Strings};
 use things::Things;
 
@@ -73,11 +81,15 @@ pub struct RunningMod {
 #[derive(Default)]
 pub struct Loaded {
     /// The changed tables' texts by name.
-    pub texts: Rc<Texts>,
+    pub texts: Arc<Texts>,
     /// The strings the mods gave a text.
     pub strings: Vec<ModString>,
     /// What the mods say of civilizations.
     pub civilizations: CivilizationMods,
+    /// The scripts, for the games to come: None when no mod has a handler or a property.
+    pub scripts: Option<Scripts>,
+    /// What the mods keep in a game, in the order that a [`Game`] knows them by.
+    pub properties: Vec<Property>,
     /// The mods that run, in their order.
     pub running: Vec<RunningMod>,
     /// Every mod found, in the player's order.
@@ -137,11 +149,12 @@ pub fn load(base: &Source, options: &Options) -> Result<Loaded, String> {
         } else {
             let things = &session.things;
             let before = (things.db.snapshot(), things.strings.clone(), things.declared.clone());
+            let asked = (session.handlers.len(), session.properties.len());
             session.things.strings.read(&m.directory, &m.folder, m.cosmetic, &mut session.log);
             let changed = session.things.db.take_changed();
             let (after, result) = script::run(session);
             session = after;
-            let result = result.and_then(|()| check(&session.things.db, &m)).and_then(|()| {
+            let result = result.and_then(|_| check(&session.things.db, &m)).and_then(|()| {
                 let Some(into) = &options.media else { return Ok(None) };
                 let mut said = Vec::new();
                 let folders: Vec<_> = std::iter::once(&m.directory).chain(&session.layers[at]).cloned().collect();
@@ -153,6 +166,8 @@ pub fn load(base: &Source, options: &Options) -> Result<Loaded, String> {
                 session.things.db.restore(before.0);
                 session.things.strings = before.1;
                 session.things.declared = before.2;
+                session.handlers.truncate(asked.0);
+                session.properties.truncate(asked.1);
             }
             session.things.db.add_changed(&changed);
             result
@@ -169,10 +184,11 @@ pub fn load(base: &Source, options: &Options) -> Result<Loaded, String> {
             }
         }
     }
-    let Session { mut things, mut log, .. } = session;
+    let Session { mut things, mut log, sources, handlers, mut properties, .. } = session;
+    properties.sort_by(property_order);
     let added = things.resolve_civilizations(&mut log)?;
     let Things { mut db, strings, declared } = things;
-    let texts = Rc::new(emit::emit(&mut db)?);
+    let texts = Arc::new(emit::emit(&mut db)?);
     emit::verify(&db, base, &texts)?;
     let civilizations = civilizations::resolve(&db, &declared, added, &mut log);
     for name in texts.keys() {
@@ -185,7 +201,26 @@ pub fn load(base: &Source, options: &Options) -> Result<Loaded, String> {
             log.push(format!("WARNING: unit \"{name}\" is at place {i} and has the unit type {unit_type}"));
         }
     }
-    Ok(Loaded { texts, strings: strings.given(), civilizations, running, found, left_out, log })
+    let given = strings.given();
+    let mut events = EventSet::default();
+    handlers.iter().for_each(|h| events.insert(h.event));
+    let scripts = (!events.is_empty() || !properties.is_empty()).then(|| Scripts {
+        base: base.clone(),
+        options: options.clone(),
+        mods: running.iter().map(|m| m.info.clone()).collect(),
+        sources,
+        tables: db.snapshot(),
+        strings,
+        declared,
+        properties: properties.clone(),
+        events,
+    });
+    Ok(Loaded { texts, strings: given, civilizations, scripts, properties, running, found, left_out, log })
+}
+
+/// The properties' order: the same on every machine, whatever order the scripts declare them in.
+fn property_order(a: &Property, b: &Property) -> std::cmp::Ordering {
+    (&a.owner, a.of, &a.name).cmp(&(&b.owner, b.of, &b.name))
 }
 
 /// What a mod's scripts may not leave behind; the tables marked as changed are the ones they changed.

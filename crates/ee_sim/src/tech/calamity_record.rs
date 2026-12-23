@@ -506,14 +506,9 @@ impl ClassSnapshot {
         use cc::ClassAsset;
         for asset in self.assets() {
             match asset {
-                ClassAsset::Effect(effect) => shared.graphic_effects.load(
-                    owner,
-                    &shared.graphics,
-                    effect as usize,
-                    true,
-                    phase == AssetPhase::Cast,
-                    sim_world,
-                ),
+                ClassAsset::Effect(effect) => {
+                    shared.graphic_effects.load(owner, effect as usize, true, phase == AssetPhase::Cast, sim_world)
+                }
                 ClassAsset::Sound(sound) => shared.sounds.load_media(owner, sound as usize, true, sim_world),
                 ClassAsset::Unit(index) => {
                     let request = match phase {
@@ -545,10 +540,9 @@ impl ClassSnapshot {
         // A Lua callback can also release a cast. Pin only its media
         // catalogs across delivery, even when the VM outlives the tick.
         use crate::world::game_hooks::Access;
-        let catalogs = |s: &crate::world::game_hooks::SharedWorld| {
-            (s.graphic_effects.clone(), s.graphics.clone(), s.sounds.clone())
-        };
-        let (effects, graphics, sounds) = match owner.access(std::panic::Location::caller()) {
+        let catalogs = |s: &crate::world::game_hooks::SharedWorld| (s.graphic_effects.clone(), s.sounds.clone());
+        let graphics = sim_world.graphics().clone();
+        let (effects, sounds) = match owner.access(std::panic::Location::caller()) {
             Access::Standalone(store) => catalogs(&store.shared()),
             Access::Connected(host) => catalogs(host.session()),
             Access::ScriptCommand(command) => catalogs(command.resources()),
@@ -1435,7 +1429,7 @@ where
     /// A registered cast can be observed again during the next effect.
     pub(super) fn commit(&self, sim_world: &mut crate::World) {
         if self.active.is_some() {
-            self.commit_in(sim_world);
+            self.owner.update_in(sim_world, |world| self.commit_in(world));
         }
     }
 
@@ -1687,7 +1681,7 @@ impl Calamities {
             }
             #[cfg(not(test))]
             let mut spell = None;
-            let next = (|world: &mut crate::World| {
+            let next = owner.update_in(sim_world, |world| {
                 #[cfg(not(test))]
                 if let Some((handle, mut change)) = sight.take() {
                     change.apply_in(world);
@@ -1761,7 +1755,7 @@ impl Calamities {
                 }
                 scope.finish(&world.calamity_classes, &mut world.active_casts);
                 Break(true)
-            })(sim_world);
+            });
             match next {
                 Break(found) => return found,
                 #[cfg(not(test))]

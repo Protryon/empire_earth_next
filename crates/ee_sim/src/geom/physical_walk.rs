@@ -400,8 +400,7 @@ mod tests {
 
     #[test]
     fn a_missing_model_has_no_lower_detail_levels_to_search() {
-        use crate::geom::collision::{CollisionModelId, CollisionStore};
-        assert_eq!(reduced_lod(&CollisionStore::new(), CollisionModelId::NULL), 0);
+        assert_eq!(reduced_lod(&crate::geom::catalog::ModelCatalog::default(), None), 0);
     }
 
     #[test]

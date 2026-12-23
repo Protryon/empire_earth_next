@@ -3,7 +3,7 @@
 #![cfg(not(test))]
 
 use super::{audio::Cue, cu_records::RecordQuery, rec};
-use crate::ids::{PlayerHandle, UnitHandle};
+use crate::ids::UnitHandle;
 use crate::world::game_hooks::GameWorld;
 
 pub(super) use super::goal_split::RESOURCE_ANY;

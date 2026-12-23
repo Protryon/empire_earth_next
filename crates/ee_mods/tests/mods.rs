@@ -6,11 +6,11 @@ use ee_data::spec::table;
 use ee_mods::{load, strings, Loaded, Options, Source};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::rc::Rc;
+use std::sync::Arc;
 
 fn game_data() -> Source {
     let db = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/db");
-    Rc::new(move |name| ["yaml", "csv"].iter().find_map(|ext| fs::read(db.join(format!("{name}.{ext}"))).ok()))
+    Arc::new(move |name| ["yaml", "csv"].iter().find_map(|ext| fs::read(db.join(format!("{name}.{ext}"))).ok()))
 }
 
 /// A Mods folder of its own for each test: each mod's folder, the lines of its mod.ini and its main.lua.
@@ -31,7 +31,7 @@ fn options(mods: PathBuf) -> Options {
         mods,
         order: Vec::new(),
         language: strings::ENGLISH,
-        game_text: Rc::new(|_| None),
+        game_text: Arc::new(|_| None),
         media: None,
         skip_unsupported: false,
     }
@@ -200,13 +200,13 @@ fn mistakes_are_told_and_undone() {
         ("no_string", r#"technology("Gas Lamp").name_id = "no_such_key""#, "there is no string \"no_such_key\""),
         ("removed_epoch", "ee.epochs.dark:remove()", "cannot leave an epoch out yet"),
         ("text", r#"unit("s08 Imperial Battleship").hit_points = "many""#, "hit_points"),
-        ("event", "ee.on('tick', print)", "ee.on: this game does not have it yet"),
+        ("event", "ee.on('tick', print)", "there is no event \"tick\" (the events: unit_placed"),
         ("no_member", "ee.txet('a', 'b')", "there is no ee.txet"),
         ("files", "io.open('x')", "io: there is no such name"),
         ("loads", "load('x = 1')", "load: there is no such name"),
         ("random", "local x = math.random(3)", "random"),
-        ("endless", "while true do end", "do not end"),
-        ("endless_caught", "while true do pcall(function() while true do end end) end", "do not end"),
+        ("endless", "while true do end", "does not end"),
+        ("endless_caught", "while true do pcall(function() while true do end end) end", "does not end"),
         ("no_file", "ee.include('other.lua')", "the mod has no file"),
         ("outside", "ee.include('../fine/main.lua')", "the mod has no file"),
     ];

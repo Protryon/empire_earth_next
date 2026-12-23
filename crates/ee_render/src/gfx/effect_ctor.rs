@@ -13,9 +13,10 @@ use crate::gfx::effect_reads::{EffectScope, GraphicEffectId};
 
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeTransformation};
 use ee_data::tables::EeDataGraphicEffectFields;
+use ee_sim::ids::UnitHandle;
 use ee_sim::world::UnitView;
 
-use crate::gfx::effect_obj::{self as obj, world, EffectArg, EffectId};
+use crate::gfx::effect_obj::{self as obj, EffectArg, EffectRef};
 use crate::gfx::effect_reads::{self, Gobj};
 use crate::gfx::effect_rising::EeGfxEffect3DOp;
 use crate::gfx::effect_state::{EeGfxAmbientNew, EeGfxEffectRecord};
@@ -47,18 +48,18 @@ const DECAL: EffectKind = EffectKind(0x32);
 const TARGET_LIFT: f32 = 15.0;
 
 /// `f` over the new effect's record.
-fn edit<R>(e: EffectId, f: impl FnOnce(&mut EeGfxEffectRecord) -> R) -> R {
+fn edit<R>(e: EffectRef<'_>, f: impl FnOnce(&mut EeGfxEffectRecord) -> R) -> R {
     obj::with_record(e, f).expect("a live effect")
 }
 
-fn call(token: EffectScope<'_>, e: EffectId, op: EeGfxEffect3DOp, arg: EffectArg, sim_world: &mut ee_sim::World) {
+fn call(token: EffectScope<'_>, e: EffectRef<'_>, op: EeGfxEffect3DOp, arg: EffectArg, sim_world: &mut ee_sim::World) {
     obj::call_op(token, e, op, arg, sim_world);
 }
 
 fn attach(
     token: EffectScope<'_>,
-    e: EffectId,
-    unit: u64,
+    e: EffectRef<'_>,
+    unit: Option<UnitHandle>,
     g: Option<GraphicEffectId>,
     kind: EffectKind,
     keeps_unit: bool,
@@ -129,13 +130,18 @@ pub(crate) fn geometry(
     }
 }
 
-fn graphic(token: EffectScope<'_>, e: EffectId, unit: u64, sim_world: &ee_sim::World) -> Option<Gobj> {
-    Gobj::of(&token.session.graphics, (world().unit_graphic)(obj::effect_units(e), unit, sim_world) as usize)
+fn graphic(
+    token: EffectScope<'_>,
+    e: EffectRef<'_>,
+    unit: Option<UnitHandle>,
+    sim_world: &ee_sim::World,
+) -> Option<Gobj> {
+    Gobj::of(token.session.graphics.active(), (e.world().unit_graphic)(obj::effect_units(e), unit, sim_world))
 }
 
 fn launch_projectile(
     token: EffectScope<'_>,
-    e: EffectId,
+    e: EffectRef<'_>,
     args: &EeGfxEffectArgs,
     fields: &EeDataGraphicEffectFields,
     launch: ProjectileLaunch,
@@ -148,16 +154,19 @@ fn launch_projectile(
         ProjectileLaunch::Beam { .. } => {
             attach(token, e, from, g, kind, false, sim_world);
             if args.entry == EffectEntry::BetweenUnits {
-                let target_id =
-                    obj::effect_units(e).retain_effect_unit(ee_sim::ids::UnitHandle::from_u64(to), sim_world);
-                crate::gfx::effect_arena::with(e, |fx| fx.head.target = obj::EffectUnitSlot::held(to, target_id));
+                let target_id = obj::effect_units(e).retain_effect_unit(to, sim_world);
+                e.with(|fx| fx.head.target = obj::EffectUnitSlot::held(to, target_id));
             }
         }
         ProjectileLaunch::Shot { .. } => attach(token, e, to, g, kind, false, sim_world),
     }
     let place = match args.entry {
-        EffectEntry::BetweenUnits => EffectPlace::BetweenUnits { from, to },
-        EffectEntry::UnitToPoint => EffectPlace::UnitToPoint { unit: from, at: args.at, goal_index: args.goal_index },
+        EffectEntry::BetweenUnits => {
+            EffectPlace::BetweenUnits { from: UnitHandle::opt_u64(from), to: UnitHandle::opt_u64(to) }
+        }
+        EffectEntry::UnitToPoint => {
+            EffectPlace::UnitToPoint { unit: UnitHandle::opt_u64(from), at: args.at, goal_index: args.goal_index }
+        }
         _ => unreachable!("projectile entry"),
     };
     let request = EffectRequest { graphic_effect: effect_reads::graphic_handle(g) as u64, place };
@@ -179,15 +188,26 @@ fn launch_projectile(
     projectile
 }
 
-fn weapon_point(token: EffectScope<'_>, unit: u64, site: WeaponSite, sim_world: &ee_sim::World) -> (Ge3DPoint, bool) {
+fn weapon_point(
+    token: EffectScope<'_>,
+    unit: Option<UnitHandle>,
+    site: WeaponSite,
+    sim_world: &ee_sim::World,
+) -> (Ge3DPoint, bool) {
     effect_reads::EffectUnit { token, handle: unit, id: None }
         .read(sim_world, |world, unit| launch::weapon_point(world, &unit, site))
 }
 
 /// The 2D particle's start at a point, moving along `velocity` when given, for its graphic effect's duration from now.
-fn start_particle(token: EffectScope<'_>, e: EffectId, at: Ge3DPoint, velocity: Option<Ge3DPoint>) {
+fn start_particle(
+    token: EffectScope<'_>,
+    e: EffectRef<'_>,
+    at: Ge3DPoint,
+    velocity: Option<Ge3DPoint>,
+    sim_world: &ee_sim::World,
+) {
     e.set_position(at);
-    let now = (world().tick)(token).game_clock;
+    let now = (e.world().tick)(token, sim_world).game_clock;
     let duration = token.graphic(obj::graphic_effect_of(e)).fields().mDuration as f32;
     edit(e, |r| {
         r.particle.draw_position = at;
@@ -201,10 +221,10 @@ fn start_particle(token: EffectScope<'_>, e: EffectId, at: Ge3DPoint, velocity: 
 
 /// At a point: the 2D particle's start; the battlefield decal's size and corners on the terrain; the others' point
 /// for their class (a 2D kind's `sprite.start`, a 3D kind's `aged.location`).
-fn place_at(token: EffectScope<'_>, e: EffectId, at: Ge3DPoint, sim_world: &mut ee_sim::World) {
+fn place_at(token: EffectScope<'_>, e: EffectRef<'_>, at: Ge3DPoint, sim_world: &mut ee_sim::World) {
     let kind = edit(e, |r| r.kind);
     if kind == PARTICLE_2D {
-        start_particle(token, e, at, None);
+        start_particle(token, e, at, None, sim_world);
         return;
     }
     if kind == DECAL {
@@ -231,7 +251,7 @@ fn place_at(token: EffectScope<'_>, e: EffectId, at: Ge3DPoint, sim_world: &mut 
 /// follows tag point `tag`.
 fn on_unit(
     token: EffectScope<'_>,
-    e: EffectId,
+    e: EffectRef<'_>,
     args: &EeGfxEffectArgs,
     graphic: &EeDataGraphicEffectFields,
     geometry: Geometry,
@@ -241,7 +261,7 @@ fn on_unit(
     let (unit, g, keeps, tag, goal) =
         (args.unit, args.graphic_effect, args.keeps_unit, args.tag_point, args.goal_index);
     if let Geometry::Smoke { at, radius } = geometry {
-        attach(token, e, 0, g, kind, false, sim_world);
+        attach(token, e, None, g, kind, false, sim_world);
         place_at(token, e, at, sim_world);
         edit(e, |r| r.smoke.radius = radius);
         return;
@@ -257,10 +277,10 @@ fn on_unit(
                 Ge3DPoint { x, y, z }
             }
         };
-        start_particle(token, e, at, None);
+        start_particle(token, e, at, None, sim_world);
         return;
     }
-    attach(token, e, if kind == MULTI_EFFECT { 0 } else { unit }, g, kind, kind == LIGHT_GLOW && keeps, sim_world);
+    attach(token, e, if kind == MULTI_EFFECT { None } else { unit }, g, kind, kind == LIGHT_GLOW && keeps, sim_world);
     if kind == CONFIRMATION {
         edit(e, |r| r.confirm.goal_index = goal);
     }
@@ -274,7 +294,7 @@ fn on_unit(
 /// point; the pulse cannon ball from its weapon point, the citizen beam towards it.
 fn unit_to_point(
     token: EffectScope<'_>,
-    e: EffectId,
+    e: EffectRef<'_>,
     args: &EeGfxEffectArgs,
     graphic: &EeDataGraphicEffectFields,
     sim_world: &mut ee_sim::World,
@@ -282,7 +302,7 @@ fn unit_to_point(
     let kind = EffectKind(graphic.mKind as i32);
     let (unit, target, g, goal) = (args.unit, args.at, args.graphic_effect, args.goal_index);
     if kind == SMOKE_MUZZLE_BLAST || kind == PROJECTILE_2D {
-        attach(token, e, 0, g, kind, false, sim_world);
+        attach(token, e, None, g, kind, false, sim_world);
         let (start, _) = weapon_point(
             token,
             unit,
@@ -332,7 +352,7 @@ fn mouth_point(unit_type: u64, t: &GeTransformation) -> Ge3DPoint {
 /// point on its scaled location, the blast's 15 higher for a high-arc shooter.
 fn between_units(
     token: EffectScope<'_>,
-    e: EffectId,
+    e: EffectRef<'_>,
     args: &EeGfxEffectArgs,
     fields: &EeDataGraphicEffectFields,
     geometry: Geometry,
@@ -340,7 +360,7 @@ fn between_units(
 ) {
     let kind = EffectKind(fields.mKind as i32);
     let (from, to, g) = (args.unit, args.to_unit, args.graphic_effect);
-    attach(token, e, 0, g, kind, false, sim_world);
+    attach(token, e, None, g, kind, false, sim_world);
     if let Geometry::Breath { physical, animation, unit_type, moving } = geometry {
         let mut t = physical.location;
         let mouths =
@@ -384,16 +404,16 @@ fn between_units(
 /// velocity, the velocity particle, the 3D particle and the emitter at its start moving along it, the multi-effect's
 /// linked effects along it; rain and snow over the tiles, centred on them; the water ripple at a transformation, the
 /// battlefield decal at its point.
-pub(crate) fn construct(
+pub(crate) fn construct<'a>(
     units: &'static obj::SharedOwner,
-    token: EffectScope<'_>,
+    token: EffectScope<'a>,
     a: &EeGfxEffectArgs,
     fields: &EeDataGraphicEffectFields,
     geometry: Geometry,
     sim_world: &mut ee_sim::World,
-) -> (EffectId, Option<Projectile>) {
+) -> (EffectRef<'a>, Option<Projectile>) {
     let kind = EffectKind(fields.mKind as i32);
-    let e = obj::EffectId::new((world().regions)(sim_world), units, token.graphics.clone());
+    let e = EffectRef::new((token.effects().world().regions)(sim_world), units, token.graphics);
     let g = a.graphic_effect;
     if let Geometry::Launch(launch) = geometry {
         return (e, Some(launch_projectile(token, e, a, fields, launch, sim_world)));
@@ -403,11 +423,11 @@ pub(crate) fn construct(
         EffectEntry::BetweenUnits => between_units(token, e, a, fields, geometry, sim_world),
         EffectEntry::UnitToPoint => unit_to_point(token, e, a, fields, sim_world),
         EffectEntry::Placed => {
-            attach(token, e, 0, g, kind, false, sim_world);
+            attach(token, e, None, g, kind, false, sim_world);
             place_at(token, e, a.at, sim_world);
         }
         EffectEntry::Transformation => {
-            attach(token, e, 0, g, kind, false, sim_world);
+            attach(token, e, None, g, kind, false, sim_world);
             if kind == DECAL {
                 place_at(token, e, position(&a.transformation), sim_world);
             } else {
@@ -416,12 +436,12 @@ pub(crate) fn construct(
             }
         }
         EffectEntry::Line => {
-            attach(token, e, 0, g, kind, false, sim_world);
+            attach(token, e, None, g, kind, false, sim_world);
             let line: Ge3DLine = a.line;
             let d = line.direction;
             let velocity = Ge3DPoint { x: d.x, y: d.y, z: d.z };
             if kind == PARTICLE_2D {
-                start_particle(token, e, line.start, Some(velocity));
+                start_particle(token, e, line.start, Some(velocity), sim_world);
                 return (e, None);
             }
             if kind == VELOCITY_PARTICLE {
@@ -438,7 +458,7 @@ pub(crate) fn construct(
             call(token, e, EeGfxEffect3DOp::CreateLine, EffectArg::Line(line), sim_world);
         }
         EffectEntry::Between => {
-            attach(token, e, 0, g, kind, false, sim_world);
+            attach(token, e, None, g, kind, false, sim_world);
             if kind == MARCHING_LINE {
                 edit(e, |r| r.march.from = a.at);
                 edit(e, |r| r.march.to = a.to);
@@ -449,7 +469,7 @@ pub(crate) fn construct(
             }
         }
         EffectEntry::Weather => {
-            attach(token, e, 0, g, kind, false, sim_world);
+            attach(token, e, None, g, kind, false, sim_world);
             edit(e, |r| r.init_storm(a.tiles));
             call(token, e, EeGfxEffect3DOp::Create, EffectArg::None, sim_world);
         }

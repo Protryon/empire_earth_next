@@ -11,7 +11,7 @@
 
 use super::place_capture;
 use crate::app::capture::Recording;
-use crate::ids::{PlayerHandle, UnitHandle};
+use crate::ids::PlayerHandle;
 use std::sync::Arc;
 
 /// After path cancellation, the event's unit ID and the retained kill-list
@@ -995,7 +995,11 @@ mod tests {
         let (last, c) = insert(&mut w);
         let mut roster = [first, removed, miss, last].into_iter();
         assert_eq!(
-            next_idle_passenger(&w, &mut roster, &[UnitHandle::from_u64(a).unwrap(), UnitHandle::from_u64(b).unwrap()]),
+            next_idle_passenger(
+                &w,
+                &mut roster,
+                &[crate::ids::UnitHandle::from_u64(a).unwrap(), crate::ids::UnitHandle::from_u64(b).unwrap()]
+            ),
             Some(a)
         );
         w.units_mut().remove(removed);
@@ -1004,11 +1008,11 @@ mod tests {
             next_idle_passenger(
                 &w,
                 &mut roster,
-                &[UnitHandle::from_u64(replacement).unwrap(), UnitHandle::from_u64(c).unwrap()]
+                &[crate::ids::UnitHandle::from_u64(replacement).unwrap(), crate::ids::UnitHandle::from_u64(c).unwrap()]
             ),
             Some(c)
         );
-        assert_eq!(next_idle_passenger(&w, &mut roster, &[UnitHandle::from_u64(b).unwrap()]), None);
+        assert_eq!(next_idle_passenger(&w, &mut roster, &[crate::ids::UnitHandle::from_u64(b).unwrap()]), None);
     }
 
     #[test]

@@ -160,7 +160,7 @@ impl StatusTick {
         }
     }
     fn run(mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, sim_world: &mut crate::World) {
-        while let Some(pause) = self.advance(sim_world, unit) {
+        while let Some(pause) = owner.update_in(sim_world, |world| self.advance(world, unit)) {
             self = match pause {
                 StatusPause::Camouflage(class, next, out) => {
                     match *out {

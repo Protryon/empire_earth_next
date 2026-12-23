@@ -5,7 +5,7 @@
 
 #![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
 
-use crate::ids::{PlayerHandle, UnitHandle};
+use crate::ids::PlayerHandle;
 use crate::units::rust_goal::GoalAction;
 
 use super::more::EeAiUnitsTuning;

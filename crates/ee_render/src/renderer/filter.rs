@@ -4,8 +4,8 @@
 //! Golden: `golden_filter.txt`, printed by a scratch copy of the C++ loop (`DX7Surface.cpp`, the two functions, with
 //! the `GEPixelFormat` table of `Graphics Engine.cpp`), compiled with clang-cl -O1.
 
-use crate::ge::pixel;
-use crate::geval::vertarr::round_to_int;
+use crate::renderer::vertex_color::round_to_int;
+use ee_data::pixel;
 
 /// `GEUnpack*` and `GEPackColor` for one pixel format.
 pub trait PixelOps {
@@ -34,7 +34,7 @@ impl PixelOps for FormatOps {
     }
     fn pack(&self, red: i32, green: i32, blue: i32, alpha: i32) -> u32 {
         // `GEPackColor(format, (unsigned long)(long)red, ...)`
-        pixel::pack(self.0, red as u32, green as u32, blue as u32, alpha as u32)
+        pixel::pack_channels(self.0, [red as u32, green as u32, blue as u32, alpha as u32])
     }
 }
 

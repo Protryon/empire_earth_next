@@ -11,7 +11,7 @@
 //! Reentrancy: a host call may come back into this goal (the settlements' search sets the storage through the goal's
 //! accessor), so every body reads and writes the record around its host calls instead of holding a copy across them.
 
-use crate::ids::{GoalId, PlayerHandle, UnitHandle};
+use crate::ids::{GoalId, UnitHandle};
 use crate::units::rust_goal::{GoalAction, GoalArgs};
 use ee_base::math::types::Ge3DPoint;
 
@@ -929,6 +929,57 @@ pub fn evaluate(
     evaluate_state(state(host, goal, sim_world), unit, event, host, sim_world)
 }
 
+impl Gather {
+    /// The answers that need only the goal and the fields of the units it names.
+    fn read_answer(
+        &self,
+        unit: UnitHandle,
+        event: i64,
+        mut read: impl FnMut(UnitHandle) -> GatherUnit,
+    ) -> Option<bool> {
+        let (r, s) = (self.resource.object(), self.storage.object());
+        Some(match event {
+            TRIGGER_RESOURCE_CAPACITY_FILLED => {
+                let u = read(unit);
+                u.resource_amount >= u.carry_amount
+            }
+            TRIGGER_RESOURCE_CAPACITY_EMPTY => read(unit).resource_amount == 0,
+            TRIGGER_NEW_RESOURCE_FOUND => r.is_some(),
+            TRIGGER_RESOURCE_DEPLETED => r.is_none_or(|r| {
+                let u = read(r);
+                !u.valid || u.resource_amount == 0
+            }),
+            TRIGGER_STORAGE_FOUND => s.is_some(),
+            TRIGGER_STORAGE_DESTROYED => s.is_none_or(|s| {
+                let u = read(s);
+                !u.valid || u.hit_points == 0 || u.disabled
+            }),
+            TRIGGER_RESOURCE_TARGET_IS_TREE => r.is_some_and(|r| read(r).resource_type == RESOURCE_WOOD),
+            TRIGGER_IM_A_FARMER => r.is_some_and(|r| read(r).unit_type == UNIT_TYPE_FARM),
+            TRIGGER_FARM_NOT_FOUND => true,
+            TRIGGER_GOAL_IS_RESOURCE => self.gathering,
+            TRIGGER_GOAL_IS_STORAGE => !self.gathering && !self.waiting,
+            TRIGGER_GOAL_IS_WAITING_AREA => self.waiting,
+            TRIGGER_BLOCKED_BY_WALL
+            | TRIGGER_RESOURCE_IN_RANGE
+            | TRIGGER_STORAGE_IN_RANGE
+            | TRIGGER_RESOURCE_ACCESSIBLE
+            | TRIGGER_WAITING_AREA_IN_RANGE
+            | TRIGGER_OPEN_POSITION_AVAILABLE
+            | TRIGGER_CAN_USE_THIS_TILE_AS_WAITING_AREA
+            | TRIGGER_CANNOT_PATH_TO_TARGET => return None,
+            _ => base_condition(event),
+        })
+    }
+
+    pub(super) fn known_answer(&self, world: &crate::World, unit: &crate::world::Unit, event: i64) -> Option<bool> {
+        self.read_answer(unit.key().expect("a live unit"), event, |handle| {
+            let view = crate::world::UnitView::from_world_handle(world, handle).expect("a unit handle");
+            GatherUnit::read(world, &view)
+        })
+    }
+}
+
 fn evaluate_state(
     g: Gather,
     unit: UnitHandle,
@@ -936,24 +987,14 @@ fn evaluate_state(
     host: &mut dyn GatherHost,
     sim_world: &mut crate::World,
 ) -> bool {
+    if let Some(answer) = g.read_answer(unit, event, |handle| host.gather_unit(Some(handle), sim_world)) {
+        return answer;
+    }
     let (r, s) = (g.resource.object(), g.storage.object());
     match event {
         TRIGGER_BLOCKED_BY_WALL => {
             let target = if g.gathering { r } else { s };
             target.is_some_and(|target| host.line_to_unit_blocked(unit, target, sim_world))
-        }
-        TRIGGER_RESOURCE_CAPACITY_FILLED => {
-            let u = host.gather_unit(Some(unit), sim_world);
-            u.resource_amount >= u.carry_amount
-        }
-        TRIGGER_RESOURCE_CAPACITY_EMPTY => host.gather_unit(Some(unit), sim_world).resource_amount == 0,
-        TRIGGER_NEW_RESOURCE_FOUND => r.is_some(),
-        TRIGGER_RESOURCE_DEPLETED => {
-            if r.is_none() {
-                return true;
-            }
-            let u = host.gather_unit(r, sim_world);
-            !u.valid || u.resource_amount == 0
         }
         TRIGGER_RESOURCE_IN_RANGE => {
             r.is_some_and(|r| host.gather_unit(Some(r), sim_world).valid && host.at_resource(unit, r, sim_world))
@@ -961,27 +1002,13 @@ fn evaluate_state(
         TRIGGER_STORAGE_IN_RANGE => {
             s.is_some_and(|s| host.gather_unit(Some(s), sim_world).valid && host.at_storage(unit, s, sim_world))
         }
-        TRIGGER_STORAGE_FOUND => s.is_some(),
-        TRIGGER_STORAGE_DESTROYED => {
-            if s.is_none() {
-                return true;
-            }
-            let u = host.gather_unit(s, sim_world);
-            !u.valid || u.hit_points == 0 || u.disabled
-        }
         TRIGGER_RESOURCE_ACCESSIBLE => host.accessible(unit, r, sim_world),
         TRIGGER_WAITING_AREA_IN_RANGE => {
             let (x, y) = host.unit_tile(unit, sim_world);
             x == i64::from(um_floor(g.waiting_area[0])) && y == i64::from(um_floor(g.waiting_area[1]))
         }
-        TRIGGER_RESOURCE_TARGET_IS_TREE => r.is_some() && host.gather_unit(r, sim_world).resource_type == RESOURCE_WOOD,
         TRIGGER_OPEN_POSITION_AVAILABLE => host.gather_room(unit, r, None, sim_world),
-        TRIGGER_IM_A_FARMER => r.is_some() && host.gather_unit(r, sim_world).unit_type == UNIT_TYPE_FARM,
-        TRIGGER_FARM_NOT_FOUND => true,
         TRIGGER_CAN_USE_THIS_TILE_AS_WAITING_AREA => host.at_resource_spot(unit, r, sim_world),
-        TRIGGER_GOAL_IS_RESOURCE => g.gathering,
-        TRIGGER_GOAL_IS_STORAGE => !g.gathering && !g.waiting,
-        TRIGGER_GOAL_IS_WAITING_AREA => g.waiting,
         TRIGGER_CANNOT_PATH_TO_TARGET => {
             let tile = if g.gathering && r.is_some() {
                 let u = host.gather_unit(r, sim_world);
@@ -996,7 +1023,7 @@ fn evaluate_state(
             };
             host.path_length(unit, tile, sim_world) == NO_PATH_DISTANCE
         }
-        _ => base_condition(event),
+        _ => unreachable!("answered from the records"),
     }
 }
 
@@ -2082,7 +2109,7 @@ mod tests {
         // the storage taken over by another player: dropped
         replace_unit(g, Some(B), Some(S2), &mut w, sim_world);
         assert_eq!(get(g, sim_world).storage, Held::Object(S2));
-        w.unit(R2).player = Some(PlayerHandle::fixture(0x51));
+        w.unit(R2).player = Some(crate::ids::PlayerHandle::fixture(0x51));
         replace_unit(g, Some(S2), Some(R2), &mut w, sim_world);
         assert_eq!(get(g, sim_world).storage, Held::None);
         assert_eq!((w.refs[&B], w.refs[&S2]), (0, 0));

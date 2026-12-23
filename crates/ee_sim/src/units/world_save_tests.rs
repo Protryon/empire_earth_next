@@ -779,7 +779,7 @@ fn saved_deadline_controls_standalone_regrowth_and_tile_removal() {
     for time in [87, 88] {
         world.install_legacy_physics(crate::units::physics_save::EeUnitsPhysicsSaved {
             mGameTime: time,
-            ..world.shared.clock.saved()
+            ..world.saved_physics()
         });
         assert_eq!(Regrowth::begin(&mut world, crate::ids::UnitHandle::from_u64(tree), None).is_some(), time == 88);
         assert_eq!(world.gameplay_seed() == 1, time == 87);
@@ -851,6 +851,98 @@ fn a_players_changed_rules_return_after_the_loads_own_passes() {
             let f = &mut w.player_mut(PlayerId::from_index(slot).unwrap()).unwrap().fields;
             (f.mShareBonus, f.mMiningLimit, f.mInstantBuild) = value;
         }
+    }
+}
+
+/// Seed 804, 8,232,398 ms. The Composite Bow had two attack improvements when the player reached the Dark Age.
+/// Replaying its levels on load rounded one hit against a Longbow down to 14 instead of 15.
+#[test]
+fn improved_stats_preserve_damage_rounding_after_the_load_replays_the_levels() {
+    use crate::combat::{damage, EeCombatDamageIn, DAMAGE_DIRECT};
+    use crate::ids::{ClassId, PlayerId};
+    use crate::world::{Player, UnitClass, UnitClassUpgrade};
+    let id = ClassId::new(15);
+    let seat = PlayerId::from_index(2).unwrap();
+    let build = |played: bool| {
+        let mut w = crate::World::new();
+        let mut class = UnitClass::new();
+        class.fields.mMaxVelocity = 0.5;
+        class.fields.mAcceleration = 2.;
+        w.unit_classes_mut().insert(id, class);
+        let mut upgrade = UnitClassUpgrade::new(Some(id));
+        upgrade.levels[1] = 3;
+        upgrade.levels[2] = 2;
+        upgrade.fields.mAttack = if played { 19.500002 } else { 19.5 };
+        if played {
+            upgrade.fields.mArmor = [0., 3., 7., 0., 0., 0.];
+            upgrade.fields.mMaxVelocity = 0.75;
+            upgrade.fields.mRange = 6.;
+            upgrade.fields.mLineOfSight = 9.;
+        } else {
+            // The same class gets another handle in the receiving world.
+            w.register_upgrade(UnitClassUpgrade::new(None));
+        }
+        let key = w.register_upgrade(upgrade);
+        let mut player = Box::new(Player::new());
+        player.objects.upgrades = vec![0; id.index() + 1];
+        player.objects.upgrades[id.index()] = key;
+        w.set_player(seat, player);
+        (w, key)
+    };
+    let hit = |attack| {
+        damage(&EeCombatDamageIn {
+            form: DAMAGE_DIRECT,
+            attack,
+            attack_factor: 1.,
+            weapon_factor: 1.,
+            armor: 5.,
+            elevation: 1.,
+            ..Default::default()
+        })
+        .amount
+    };
+    let (mut played, original) = build(true);
+    let stats = played.upgrade(original).unwrap().fields;
+    assert_eq!(hit(stats.mAttack), 15);
+    for (feature, kept) in [(SaveFeature::SharedFormations, false), (SaveFeature::ImprovedStats, true)] {
+        let mut file = sample();
+        file.has_upto = Some(feature);
+        save_live(&mut file, &mut played);
+        let (mut loaded, key) = build(false);
+        assert_ne!(original, key);
+        load_live(&mut file, &mut loaded);
+        assert!(file.file.is_empty());
+        assert_eq!(hit(loaded.upgrade(key).unwrap().fields.mAttack), 14);
+        for pending in file.after.drain(..).filter(|p| matches!(p, Pending::PlayerRules(_))) {
+            assert!(pending.apply(&mut loaded).is_none());
+        }
+        let f = &loaded.upgrade(key).unwrap().fields;
+        assert_eq!(hit(f.mAttack), if kept { 15 } else { 14 });
+        if kept {
+            assert_eq!(f.mAttack.to_bits(), stats.mAttack.to_bits());
+            assert_eq!(f.mArmor, stats.mArmor);
+            assert_eq!((f.mRange, f.mLineOfSight), (6., 9.));
+            assert_eq!((f.mMaxVelocity, f.mAcceleration), (0.75, 3.));
+        }
+    }
+}
+
+#[test]
+fn improved_stats_reject_unknown_class_numbers_nonfinite_values_and_short_records() {
+    let valid = [15, 0, 19.500002f32.to_bits(), 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+    let read = |words: &[u32]| {
+        let mut file = sample();
+        file.file.extend(words.iter().copied().map(i64::from));
+        ImprovedStats::load(&mut file)
+    };
+    assert!(read(&valid).is_ok());
+    for n in 0..valid.len() {
+        assert!(read(&valid[..n]).is_err());
+    }
+    for (offset, value) in [(0, 65536), (2, f32::NAN.to_bits()), (12, f32::INFINITY.to_bits())] {
+        let mut bad = valid;
+        bad[offset] = value;
+        assert!(read(&bad).is_err());
     }
 }
 

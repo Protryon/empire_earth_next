@@ -26,7 +26,6 @@ use super::render_object::apply_lighting;
 use super::ro_lists::Layer;
 use super::ro_raster::raster_table as raster;
 use super::ro_units::RU_UNIT_PANEL_ACTIVE;
-use super::P;
 use ee_render::renderer::system::System;
 
 /// The panel corners of the UI's z-buffer clears (.rdata 0x441c00..: the unit panel's right, the panels' top, the
@@ -188,7 +187,7 @@ fn gs_lists(frame: &rfil::EeGfxRfilFrame<'_>, shadows: &mut Vec<EeGfxShadow>, un
         if u.category == GS_SUBMERGED_NAVAL || !(u.shadow_scale > 0.0) {
             continue;
         }
-        let Some(object) = frame.graphics.and_then(|g| ee_render::gfx::effect_reads::Gobj::of(g, u.source as P)) else {
+        let Some(object) = frame.graphics.and_then(|g| ee_render::gfx::effect_reads::Gobj::of(g, u.source)) else {
             continue;
         };
         units.push(EeGfxUnitShadow {
@@ -210,7 +209,7 @@ fn gs_lists(frame: &rfil::EeGfxRfilFrame<'_>, shadows: &mut Vec<EeGfxShadow>, un
 /// `quad` is the shadows' model ([`ee_render::gfx::shadows::shadow_model`], read before the system is held).
 pub fn ground_shadows_render_scene(
     g: &mut System,
-    graphics: &ee_sim::geom::graphic_store::GraphicLibrary,
+    graphics: &ee_sim::geom::graphic_store::GraphicTable,
     quad: ee_render::gfx::raster::EeGfxModel,
 ) {
     let mut shadows = Vec::new();
@@ -658,12 +657,12 @@ fn orthographic() -> bool {
 
 /// EETakeRenderSnapshot: the camera, its yaw and pitch, the cinematic, the terrain mesh and the space map, as the
 /// render phase reads them after the world's lock is released.
-pub fn take_render_snapshot(view: ee_sim::world::WorldView<'_>, sim_world: &ee_sim::World) {
-    let rts = *view.rts().get();
+pub fn take_render_snapshot(sim_world: &ee_sim::World) {
+    let rts = &sim_world.rts_record;
     let camera = rts.mTransformation;
     let yaw = rts.mCameraYaw;
     let pitch = rts.mCameraPitch;
-    let fields = *view.fields().get();
+    let fields = &sim_world.world_record;
     let map = rts.mMap as usize;
     let mut s = snapshot();
     s.camera = camera;
@@ -728,11 +727,13 @@ pub(super) fn rc_fill(
     unit_count: f32,
     sim_world: &ee_sim::World,
 ) {
-    if !rfil::active() {
+    let graphics = owner.graphics();
+    let media = graphics.media();
+    if !media.fill_capture.active() {
         return;
     }
     let ticks = owner.try_physics().map_or(0, |physics| physics.worker().rts.mTicksRun.get());
-    let world_transformation = crate::gamecpp::records::world_rts(&sim_world.shared).mTransformation;
+    let world_transformation = sim_world.rts_record.mTransformation;
     let flags = (if camera.free() { 1 } else { 0 })
         | (if super::orthographic() { 2 } else { 0 })
         | (if info.ambient { 4 } else { 0 });
@@ -742,24 +743,22 @@ pub(super) fn rc_fill(
     let handles = super::ro_lists::with_pools(|p| {
         p.units[..p.unit_count as usize]
             .iter()
-            .map(|u| u.head.info)
-            .chain(p.ghosts.iter().map(|g| g.unit.head.info))
+            .filter_map(|u| u.head.info)
+            .chain(p.ghosts.iter().filter_map(|g| g.unit.head.info))
             .collect::<Vec<_>>()
     });
     use ee_sim::units::group_obj::GroupRecords;
     let (picked, world_key, classes) = {
         let world = sim_world;
         let (player, group) = world.current_selection().expect("RFIL player");
-        let picked = if info.picked_unit == 0 {
-            -1
-        } else {
-            world.units().get_by_handle(info.picked_unit as u64).expect("live picked unit").rts.mUnitID as i32
-        };
+        let picked = info.picked_unit.map_or(-1, |unit| {
+            world.units().get_by_handle(unit.raw_u64()).expect("live picked unit").rts.mUnitID as i32
+        });
         let world_key = super::render_object::world_key(owner, world, player.raw_u64(), group);
         (picked, world_key, rfil::ClassNames::capture(world, handles))
     };
     let session = owner.shared();
-    super::ro_lists::with_view(Some(&session.graphics), |lists| {
+    super::ro_lists::with_view(Some(session.graphics.active()), |lists| {
         let f = rfil::EeGfxRfilFrame {
             frame: info.frame,
             ticks,
@@ -773,7 +772,7 @@ pub(super) fn rc_fill(
             unit_count,
             ..lists
         };
-        rfil::write(&owner.graphics().media().models, &classes, &f);
+        media.fill_capture.write(&media.models, &classes, &f);
     });
 }
 

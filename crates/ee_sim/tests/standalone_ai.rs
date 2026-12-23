@@ -21,7 +21,7 @@ use ee_sim::{
     world::{
         game_hooks::{GameSession, WorldStore},
         outputs::Output,
-        view::{PublishedWorld, WorldRecords},
+        view::PublishedWorld,
         Player,
     },
     World,
@@ -37,7 +37,7 @@ struct Header {
     lobby: EeAppOptionsFields,
 }
 
-fn session(header: Option<&mut Header>) -> (Rc<WorldStore>, PlayerHandle, Option<PublishedWorld>) {
+fn session(header: Option<&mut Header>) -> (Rc<WorldStore>, PlayerHandle) {
     session_with_micro(header, None, false)
 }
 
@@ -45,7 +45,7 @@ fn session_with_micro(
     header: Option<&mut Header>,
     micro: Option<&str>,
     test_spawn: bool,
-) -> (Rc<WorldStore>, PlayerHandle, Option<PublishedWorld>) {
+) -> (Rc<WorldStore>, PlayerHandle) {
     let module = micro.map(|body| {
         format!("return {{step=function() return {{}} end, micro=function(info,memory) {body} end}}").into_bytes()
     });
@@ -56,7 +56,7 @@ fn session_with_module(
     header: Option<&mut Header>,
     module: Option<Vec<u8>>,
     test_spawn: bool,
-) -> (Rc<WorldStore>, PlayerHandle, Option<PublishedWorld>) {
+) -> (Rc<WorldStore>, PlayerHandle) {
     let mut world = World::new();
     // Two worlds number their players alike. A test that restores into a session without a header leaves out the first
     // serials there, so that a handle of the source is foreign to it.
@@ -276,17 +276,14 @@ fn session_with_module(
     seat.computer_mut().unwrap().fields.mActive = true;
     seat.lists = Some(Box::default());
     seat.rts.mPlayerID = 1;
-    let publication = header.map(|header| {
+    let published = header.is_some();
+    if let Some(header) = header {
         seat.objects.mComputerPlayer = ComputerPlayerHandle::from_raw(player.raw());
         header.rts.mNumPlayers = 2;
         header.rts.mPlayers[1] = world.name_player(&mut seat).raw();
-        let publication = PublishedWorld::new(
-            WorldRecords::standalone(header.rts, header.fields, header.options, header.lobby),
-            &world.shared,
-        );
-        GameSession::publish(&mut world, publication.clone());
-        publication
-    });
+        let publication = PublishedWorld::standalone(header.rts, header.fields, header.options, header.lobby);
+        GameSession::publish(&mut world, publication);
+    }
     world.set_player(PlayerId::new(1).unwrap(), seat);
     world.initialize_player_groups(PlayerId::new(1).unwrap());
     let cp = CpHandle::from(player);
@@ -297,7 +294,7 @@ fn session_with_module(
         ..Default::default()
     };
     assert!(units_bind::units_load(&mut world, cp, &units_save::encode(&units)));
-    if publication.is_some() {
+    if published {
         world.set_physics_rate(2, 1.);
         world.publish_clock();
     } else {
@@ -310,7 +307,7 @@ fn session_with_module(
     lua_value::encode(&Value::Map(vec![]), &mut memory);
     let save = next_save::NextSave { started: true, script: b"probe".to_vec(), memory, ..Default::default() };
     assert!(store.update(|sim_world| next_game::next_load(store.as_ref(), cp, &next_save::encode(&save), sim_world)));
-    (store, player, publication)
+    (store, player)
 }
 
 fn turn(store: &WorldStore, start: u32) -> (TickCompletion<'_>, AiTick<'_>) {
@@ -319,7 +316,7 @@ fn turn(store: &WorldStore, start: u32) -> (TickCompletion<'_>, AiTick<'_>) {
 
 fn turn_with_log(store: &WorldStore, start: u32, log_open: bool) -> (TickCompletion<'_>, AiTick<'_>) {
     store.update(|world| {
-        world.install_legacy_physics(EeUnitsPhysicsSaved { mTicksToProcess: 1, ..world.shared.clock.saved() })
+        world.install_legacy_physics(EeUnitsPhysicsSaved { mTicksToProcess: 1, ..world.saved_physics() })
     });
     let admitted = TickDriver::begin(store, start).unwrap();
     let (tick, capture) = store.update(|sim_world| {
@@ -336,8 +333,9 @@ fn turn_with_log(store: &WorldStore, start: u32, log_open: bool) -> (TickComplet
             .update_units(None, sim_world)
     });
     capture.unwrap();
-    let (end, ai) =
-        store.update(|sim_world| tick.after_effects().after_calamities(sim_world).after_log(log_open, &0, sim_world));
+    let (end, ai) = store.update(|sim_world| {
+        tick.after_effects(sim_world).after_calamities(sim_world).after_log(log_open, &0, sim_world)
+    });
     (end, ai.unwrap())
 }
 
@@ -376,7 +374,7 @@ fn installed_script_observes_dispatch_time_on_load_and_each_micro_call() {
             end
         }
     "#;
-    let (store, player, _) = session_with_module(None, Some(module.to_vec()), false);
+    let (store, player) = session_with_module(None, Some(module.to_vec()), false);
     let catalog = [Entry { id: b"probe".to_vec(), script: b"probe".to_vec(), ..Default::default() }];
     for now in [777, 1555] {
         let (end, ai) = turn(&store, 0);
@@ -415,7 +413,7 @@ fn installed_micro_matches_published_inbox_and_metadata_edits() {
     let mut header = Box::<Header>::default();
     let catalog = [Entry { id: b"probe".to_vec(), script: b"probe".to_vec(), ..Default::default() }];
     let dispatch = |header: Option<&mut Header>| {
-        let (store, player, _) = session_with_micro(header, Some(script), false);
+        let (store, player) = session_with_micro(header, Some(script), false);
         store.update(|world| ee_sim::ai::chat::push(world, 7, b"hold"));
         let (end, ai) = turn(&store, 1000);
         ai.replay(&store, &catalog, &Default::default(), &mut ReplyReplay::default()).unwrap();
@@ -444,8 +442,7 @@ fn installed_micro_matches_published_inbox_and_metadata_edits() {
 #[test]
 fn restored_micro_consumes_only_the_admitted_turns_reply() {
     let mut header = Box::<Header>::default();
-    let (store, player, publication) = session(Some(&mut header));
-    let mut publication = publication.unwrap();
+    let (store, player) = session(Some(&mut header));
     let catalog = [Entry { id: b"probe".to_vec(), script: b"probe".to_vec(), ..Default::default() }];
     let files = Default::default();
     let (end, ai) = turn(&store, 1000);
@@ -488,9 +485,8 @@ fn restored_micro_consumes_only_the_admitted_turns_reply() {
             3000 => supplied[0].sees_all = true,
             4000 => store.update(World::note_tick),
             5000 => {
-                publication.records =
-                    WorldRecords::standalone(header.rts, header.fields, header.options, header.options);
-                store.update(|world| GameSession::publish(world, publication.clone()));
+                let publication = PublishedWorld::standalone(header.rts, header.fields, header.options, header.options);
+                store.update(|world| GameSession::publish(world, publication));
             }
             _ => {}
         }
@@ -542,7 +538,7 @@ fn play(store: &Rc<WorldStore>, tick: u32, replies: &mut ReplyReplay) -> Vec<Llm
     let catalog = [Entry { id: b"probe".to_vec(), script: b"probe".to_vec(), ..Default::default() }];
     use ee_sim::units::tick_driver::offline::{advance, Inputs as TickInputs, Scripts};
     store.update(|world| {
-        world.install_legacy_physics(EeUnitsPhysicsSaved { mTicksToProcess: 1, ..world.shared.clock.saved() })
+        world.install_legacy_physics(EeUnitsPhysicsSaved { mTicksToProcess: 1, ..world.saved_physics() })
     });
     let scripts = Scripts { catalog: &catalog, civilizations: &Default::default(), replies };
     let input = TickInputs { scripts: Some(scripts), ..Default::default() };
@@ -559,8 +555,8 @@ fn play(store: &Rc<WorldStore>, tick: u32, replies: &mut ReplyReplay) -> Vec<Llm
 #[test]
 fn offline_admission_matches_a_separately_sampled_turn() {
     let body = "memory.time = ai.time(); memory.draw = ai.random(1000)";
-    let (first, player, _) = session_with_micro(None, Some(body), false);
-    let (second, other, _) = session_with_micro(None, Some(body), false);
+    let (first, player) = session_with_micro(None, Some(body), false);
+    let (second, other) = session_with_micro(None, Some(body), false);
     let catalog = [Entry { id: b"probe".to_vec(), script: b"probe".to_vec(), ..Default::default() }];
     let mut replies = ReplyReplay::default();
     for tick in 1..=2 {
@@ -577,7 +573,7 @@ fn offline_admission_matches_a_separately_sampled_turn() {
 #[test]
 fn offline_admission_rejects_missing_scripts_before_advancing_micro() {
     use ee_sim::units::tick_driver::offline::{advance, Error, Inputs};
-    let (store, player, _) = session_with_micro(None, Some("memory.draw = ai.random(1000)"), false);
+    let (store, player) = session_with_micro(None, Some("memory.draw = ai.random(1000)"), false);
     store.update(|world| {
         world.install_legacy_physics(EeUnitsPhysicsSaved { mTicksToProcess: 1, ..world.saved_physics() })
     });
@@ -601,8 +597,7 @@ fn lua_chooses_a_human_tribute_recipient_from_the_active_roster() {
     "#;
     for published in [false, true] {
         let mut header = Box::<Header>::default();
-        let (store, player, publication) =
-            session_with_micro(published.then_some(header.as_mut()), Some(script), false);
+        let (store, player) = session_with_micro(published.then_some(header.as_mut()), Some(script), false);
         let slots = [1, 2, 3].map(|slot| PlayerId::new(slot).unwrap());
         store.update(|world| {
             world.player_mut(slots[0]).unwrap().saved.mResourceCaps[2] = 20;
@@ -621,7 +616,7 @@ fn lua_chooses_a_human_tribute_recipient_from_the_active_roster() {
                 if published {
                     header.rts.mNumPlayers = 4;
                     header.rts.mPlayers[id.index()] = world.name_player(&mut p).raw();
-                    publication.as_ref().unwrap().records.replace_standalone_rts(header.rts);
+                    world.rts_record = header.rts;
                 }
                 world.set_player(*id, p);
                 world.initialize_player_groups(*id);
@@ -660,7 +655,7 @@ fn diplomacy_with_a_population_wonder_requires_match_rules_or_a_live_header() {
 
 fn check_diplomacy(published: bool, ready: bool, wonder_with_rules: Option<bool>) {
     let mut header = Box::<Header>::default();
-    let (store, player, publication) = session(published.then_some(header.as_mut()));
+    let (store, player) = session(published.then_some(header.as_mut()));
     let sender = PlayerId::new(1).unwrap();
     let receiver = PlayerId::new(3).unwrap();
     let target = store.update(|world| {
@@ -685,7 +680,7 @@ fn check_diplomacy(published: bool, ready: bool, wonder_with_rules: Option<bool>
             p.objects.mComputerPlayer = ComputerPlayerHandle::from_raw(handle.raw());
             header.rts.mNumPlayers = 4;
             header.rts.mPlayers[3] = world.name_player(&mut p).raw();
-            publication.as_ref().unwrap().records.replace_standalone_rts(header.rts);
+            world.rts_record = header.rts;
         }
         world.set_player(receiver, p);
         world.initialize_player_groups(receiver);
@@ -719,7 +714,7 @@ fn check_diplomacy(published: bool, ready: bool, wonder_with_rules: Option<bool>
 
 #[test]
 fn headerless_micro_rejects_a_mismatched_player_before_taking_the_reply() {
-    let (store, player, _) = session(None);
+    let (store, player) = session(None);
     let request = play(&store, 1, &mut ReplyReplay::default()).remove(0);
     let (end, ai) = turn(&store, 2000);
     let slot = ai.input_tick();
@@ -737,7 +732,7 @@ fn headerless_micro_rejects_a_mismatched_player_before_taking_the_reply() {
 #[test]
 fn scripted_replay_continues_in_a_fresh_world_with_a_pending_reply() {
     let mut header = Box::<Header>::default();
-    let (live, player, _) = session(Some(&mut header));
+    let (live, player) = session(Some(&mut header));
     let first = play(&live, 1, &mut ReplyReplay::default());
     assert_eq!(first.len(), 1);
     let id = first[0].id;
@@ -754,13 +749,13 @@ fn scripted_replay_continues_in_a_fresh_world_with_a_pending_reply() {
     let checkpoint = ReplyCheckpoint::decode(&bytes).unwrap();
     assert_eq!(checkpoint.encode().unwrap(), bytes);
     let saved = script_save(&live, player);
-    let clock = live.shared().clock.saved();
+    let clock = live.inspect(|world| world.saved_physics());
     let seed = live.inspect(|world| world.gameplay_seed());
 
     // A different arena installs the content independently. Restore the
     // production player save blocks, never the original Lua interpreter.
     // The restored store owns only the simulation player, no RTS header.
-    let (resumed, other, _) = session(None);
+    let (resumed, other) = session(None);
     assert!(resumed.inspect(|world| ee_sim::world::WorldView::from_world(world).is_none()));
     assert_ne!(player, other);
     resumed.update(|world| world.install_legacy_physics(clock));
@@ -825,7 +820,7 @@ fn scripted_replay_continues_in_a_fresh_world_with_a_pending_reply() {
 fn unstarted_seat(scenario: bool) -> (Rc<WorldStore>, PlayerHandle) {
     use ee_sim::{ai::next_game::schedule, cp::placement::EeCpPlacementObj, world::Map};
     let slot = PlayerId::new(1).unwrap();
-    let (store, player, _) = session(None);
+    let (store, player) = session(None);
     store.update(|world| {
         let mut data = ee_data::tables::SimulationData::default();
         data.rules.game_options.difficulties.resize(2, Default::default());
@@ -959,8 +954,8 @@ fn restored_strategy_uses_installed_resources_and_commits_the_same_actions() {
     header.options.mEpochEnd = 1;
     header.options.mResources = 4;
     header.rts.mPlayerPopulationLimit = 30;
-    let (live, player, _) = session(Some(&mut header));
-    let (restored, other, _) = session(None);
+    let (live, player) = session(Some(&mut header));
+    let (restored, other) = session(None);
     restored.update(|world| {
         world.population_rules = Some(POPULATION);
         world.standalone_options = Some(header.options);
@@ -1127,7 +1122,7 @@ fn install_resource(world: &mut World) -> u64 {
 #[test]
 fn installed_resource_queries_respect_exploration_and_read_gaia_from_slot_zero() {
     use ee_sim::world::Map;
-    let (store, player, _) = session(None);
+    let (store, player) = session(None);
     store.update(|world| {
         let me = world.player_mut(PlayerId::new(1).unwrap()).unwrap().computer_mut().unwrap();
         me.fields.mLists = Some(Box::default());
@@ -1175,7 +1170,7 @@ fn remembered_armed_filter_uses_known_types_before_applying_the_limit() {
     };
     // The contacts have gone out of sight. There are no live enemy units
     // to query, only the saved types and the observer's own class data.
-    let (store, player, _) = session_with_micro(
+    let (store, player) = session_with_micro(
         None,
         Some(
             r#"
@@ -1224,7 +1219,7 @@ fn portable_danger_grid_survives_between_scans_and_is_local_to_the_match() {
         world::{Map, UnitClass, UnitClassUpgrade},
     };
     fn match_with_attack(attack: f32) -> (Rc<WorldStore>, PlayerHandle) {
-        let (store, player, _) = session(None);
+        let (store, player) = session(None);
         store.update(|world| {
             let mut map = Box::new(Map::new(1.));
             map.rts.mSize = 8;
@@ -1297,7 +1292,7 @@ fn portable_danger_grid_survives_between_scans_and_is_local_to_the_match() {
     let (resumed, restored) = match_with_attack(8.);
     let cp = CpHandle::from(restored);
     assert!(resumed.update(|sim_world| next_game::next_load(resumed.as_ref(), cp, &saved.strategy, sim_world)));
-    resumed.update(|world| world.install_legacy_physics(original.shared().clock.saved()));
+    resumed.update(|world| world.install_legacy_physics(original.inspect(|world| world.saved_physics())));
     resumed.update(|world| world.restore_gameplay_seed(original.inspect(|world| world.gameplay_seed())));
     resumed.update(|world| {
         let before = checkpoint::save(world, slot).unwrap();
@@ -1345,7 +1340,7 @@ fn installed_enemy_near_respects_permission_diplomacy_health_and_search_timer() 
         world::{Map, Unit, UnitClass, UnitClassUpgrade},
     };
     for sees_all in [false, true] {
-        let (store, player, _) = session(None);
+        let (store, player) = session(None);
         let me = PlayerId::new(1).unwrap();
         let key = store.update(|world| {
             let other = PlayerId::new(2).unwrap();
@@ -1673,7 +1668,7 @@ fn wall_route_survives_a_save_between_completion_and_lua_collection() {
     assert_eq!(live.inspect(|w| checkpoint::save_player(live.as_ref(), w, CpHandle::from(player))).unwrap(), bytes);
     let saved = script_save(&live, player);
     let legacy = saved.units;
-    let clock = live.shared().clock.saved();
+    let clock = live.inspect(|world| world.saved_physics());
     retire(&live, player);
 
     let (restored, other) = wall_route_session(script);
@@ -1740,7 +1735,7 @@ fn citizen_fixture(
         },
         world::{Map, Unit, UnitClass, UnitClassUpgrade},
     };
-    let (store, player, _) = session_with_micro(None, micro, test_spawn);
+    let (store, player) = session_with_micro(None, micro, test_spawn);
     let me = PlayerId::new(1).unwrap();
     let worker = store.update(|world| {
         let mut map = Box::new(Map::new(1.));
@@ -2855,7 +2850,7 @@ fn installed_citizen_hit_uses_current_diplomacy_and_the_script_danger_switch() {
     });
     let hit = |time, hostile, danger| {
         store.update(|world| {
-            world.install_legacy_physics(EeUnitsPhysicsSaved { mGameTime: time, ..world.shared.clock.saved() });
+            world.install_legacy_physics(EeUnitsPhysicsSaved { mGameTime: time, ..world.saved_physics() });
             world.player_by_handle_mut(player).unwrap().saved.mEnemies[5] = u32::from(hostile);
             let state = units_save::UnitsSave { reflex_danger: danger, reflex_militia: false, ..Default::default() };
             assert!(units_bind::units_load(world, CpHandle::from(player), &units_save::encode(&state)));
@@ -2925,7 +2920,7 @@ fn installed_warship_hit_orders_a_retreat_and_respects_the_match_clock() {
     });
     for (time, expected) in [(1100, &[1100][..]), (1200, &[1100][..]), (5100, &[1100, 5100][..])] {
         store.update(|world| {
-            world.install_legacy_physics(EeUnitsPhysicsSaved { mGameTime: time, ..world.shared.clock.saved() })
+            world.install_legacy_physics(EeUnitsPhysicsSaved { mGameTime: time, ..world.saved_physics() })
         });
         store.update(|sim_world| run_take_hit(store.as_ref(), (worker, 0), 1, 5, 2, sim_world));
         store.inspect(|world| {
@@ -3125,7 +3120,7 @@ fn computer_epoch_payment_uses_installed_difficulty_until_the_lobby_is_published
     for live in [false, true] {
         let mut header = Box::<Header>::default();
         header.lobby.mDifficulty = 0;
-        let (store, player, _) = session(live.then_some(&mut header));
+        let (store, player) = session(live.then_some(&mut header));
         let slot = PlayerId::new(1).unwrap();
         let (epoch, research) = store.update(|world| {
             let mut data = SimulationData::default();
@@ -3177,7 +3172,7 @@ fn computer_epoch_payment_uses_installed_difficulty_until_the_lobby_is_published
 #[test]
 fn production_rechecks_cost_and_honors_the_live_controller_before_charging() {
     use ee_sim::units::player_kind::{can_produce, EeUnitsPlayerKindTag};
-    let (store, player, _) = session(None);
+    let (store, player) = session(None);
     let slot = PlayerId::new(1).unwrap();
     let node = store.update(|world| {
         let tech = world.tech_mut();
@@ -3232,8 +3227,8 @@ fn lua_chooses_and_pays_for_an_improvement_from_installed_tech_records() {
         world::{unit_class_fields::UpgradeDataHandle, Unit, UnitClass, UnitClassUpgrade},
     };
     let mut header = Box::<Header>::default();
-    let (live, player, _) = session(Some(&mut header));
-    let (restored, other, _) = session(None);
+    let (live, player) = session(Some(&mut header));
+    let (restored, other) = session(None);
     let slot = PlayerId::new(1).unwrap();
     for store in [&live, &restored] {
         store.update(|world| {
@@ -3314,8 +3309,8 @@ fn installed_orders_hold_live_units_and_restore_selection_after_locking_gates() 
         world::{Unit, UnitClass},
     };
     let mut header = Box::<Header>::default();
-    let (live, player, _) = session(Some(&mut header));
-    let (restored, other, _) = session(None);
+    let (live, player) = session(Some(&mut header));
+    let (restored, other) = session(None);
     let slot = PlayerId::new(1).unwrap();
     let sessions = [&live, &restored].map(|store| {
         let units = store.update(|world| {
@@ -3409,7 +3404,7 @@ fn offline_match_restores_lua_cooldown_and_market_after_the_first_purchase() {
 
     fn step(store: &Rc<WorldStore>, opponent: &mut Opponent, tick: u32) -> Vec<u32> {
         store.update(|world| {
-            world.install_legacy_physics(EeUnitsPhysicsSaved { mTicksToProcess: 1, ..world.shared.clock.saved() })
+            world.install_legacy_physics(EeUnitsPhysicsSaved { mTicksToProcess: 1, ..world.saved_physics() })
         });
         let inputs = offline::Inputs { scripts: Some(opponent.scripts()), ..Default::default() };
         offline::advance(store, inputs).unwrap().unwrap();
@@ -3433,7 +3428,7 @@ fn offline_match_restores_lua_cooldown_and_market_after_the_first_purchase() {
     let seats = live.inspect(Roster::capture).unwrap().encode().unwrap();
     assert!(offline::AiCheckpoint::decode(&bytes[..bytes.len() - 1]).is_err());
     let resumed = roster(Some(&seats));
-    resumed.update(|world| world.install_legacy_physics(live.shared().clock.saved()));
+    resumed.update(|world| world.install_legacy_physics(live.inspect(|world| world.saved_physics())));
     resumed.update(|world| world.restore_gameplay_seed(live.inspect(|world| world.gameplay_seed())));
     let saved = offline::AiCheckpoint::decode(&bytes).unwrap();
     let mut restored = Opponent::install(&resumed, Some(&saved)).unwrap();
@@ -3461,7 +3456,7 @@ fn wonder_query_uses_current_victory_settings_and_hides_unexplored_tiles() {
         let mut header = Box::<Header>::default();
         header.fields.mVictoryEnabled = true;
         header.fields.mNumberOfWondersToWin = 5;
-        let (store, player, publication) = session(published.then_some(header.as_mut()));
+        let (store, player) = session(published.then_some(header.as_mut()));
         let manager = store.update(|world| {
             world.standalone_options =
                 Some(EeAppOptionsFields { mVictory: true, mWondersForVictory: 4, ..Default::default() });
@@ -3514,7 +3509,7 @@ fn wonder_query_uses_current_victory_settings_and_hides_unexplored_tiles() {
             if published {
                 header.rts.mNumPlayers = 5;
                 header.rts.mPlayers[4] = world.name_player(&mut owner).raw();
-                publication.as_ref().unwrap().records.replace_standalone_rts(header.rts);
+                world.rts_record = header.rts;
             }
             world.set_player(slot, owner);
             world.initialize_player_groups(slot);
@@ -3527,7 +3522,7 @@ fn wonder_query_uses_current_victory_settings_and_hides_unexplored_tiles() {
         let scripts =
             Scripts { catalog: &catalog, civilizations: &Default::default(), replies: &mut ReplyReplay::default() };
         store.update(|world| {
-            world.install_legacy_physics(EeUnitsPhysicsSaved { mTicksToProcess: 1, ..world.shared.clock.saved() })
+            world.install_legacy_physics(EeUnitsPhysicsSaved { mTicksToProcess: 1, ..world.saved_physics() })
         });
         let input = TickInputs { scripts: Some(scripts), round: Some(&mut round), ..Default::default() };
         assert_eq!(advance(&store, input).unwrap().unwrap().result, Some(0));
@@ -3579,7 +3574,7 @@ fn hidden_enemy_reports_require_the_manifest_permission_even_on_an_installed_ros
         world::{Unit, UnitClass, UnitClassUpgrade},
     };
     for sees_all in [false, true] {
-        let (store, player, _) = session(None);
+        let (store, player) = session(None);
         let (end, ai) = turn(&store, 0);
         store.update(|world| {
             let slot = PlayerId::new(5).unwrap();
@@ -3870,13 +3865,12 @@ fn installed_citizen_walks_after_a_scripted_move() {
         prepare_walker(world, worker);
         world.set_standalone_rate(10, 1.);
     });
-    let clock = &store.shared().clock;
     let mut replies = ReplyReplay::default();
     let mut changes = Vec::new();
     let mut idle = None;
     for tick in 1..=60 {
         play(&store, tick, &mut replies);
-        let now = clock.saved().mGameTime;
+        let now = store.inspect(|world| world.saved_physics()).mGameTime;
         assert_eq!(now, tick as i32 * 100);
         store.inspect(|world| {
             let unit = world.units().get_by_handle(worker).unwrap();
@@ -4524,7 +4518,7 @@ fn ai_resignation_removes_only_its_seat_and_announces_once() {
     let catalog = [Entry { id: b"probe".to_vec(), script: b"probe".to_vec(), ..Default::default() }];
     for published in [false, true] {
         let mut header = Box::<Header>::default();
-        let (store, player, _) = session_with_micro(published.then_some(header.as_mut()), Some(script), false);
+        let (store, player) = session_with_micro(published.then_some(header.as_mut()), Some(script), false);
         store.update(|world| {
             world.player_mut(PlayerId::new(1).unwrap()).unwrap().rts.mSlot = 7;
             ee_sim::app::teams_ffi::set_team_in(world, 0, &[1]);

@@ -507,7 +507,7 @@ pub(super) fn lua_techs(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
                     producers,
                     first,
                     *store.fields(id),
-                    store.is_available(id),
+                    world.tech_available(id),
                     store.is_obsolete(id),
                 ))
             })
@@ -607,7 +607,7 @@ pub(super) fn lua_epoch(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
                 *store.fields(epoch),
                 node,
                 store.node_data(node).map_or(-1, |d| d.fields.mID),
-                store.is_available(node),
+                world.tech_available(node),
                 store.fields(node).mIsResearched,
             ))
         })

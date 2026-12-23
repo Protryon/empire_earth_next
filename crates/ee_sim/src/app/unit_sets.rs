@@ -4,7 +4,6 @@
 //! builder, the tech tree and the scenario editor ask. The C++ classes are inline readers (ee/EEUnitSetManager.h): an
 //! `EEUnitSet*` is this module's set, boxed (its address is stable until the table is cleared).
 
-use crate::ids::UnitHandle;
 use crate::world::unit_class::UnitClassTable;
 use std::collections::BTreeSet;
 
@@ -401,6 +400,7 @@ pub fn unit_types_in(w: &crate::World, index: usize) -> Vec<u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ids::UnitHandle;
 
     #[test]
     fn native_depth_includes_cached_children_in_both_directions() {

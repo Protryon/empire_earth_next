@@ -486,11 +486,10 @@ fn the_work_heals_each_full_second_over_the_stores_reads() {
     use crate::combat::store::{EeCombatStoredStats, EeCombatStoredUnit};
     let mut records = crate::World::new();
     let mut header = crate::world::view_tests::FakeWorld::default();
-    let header_records = crate::world::WorldView::fixture(&header).fixture_records().records;
-    let published = crate::world::view::PublishedWorld::new(header_records, &records.shared);
+    let published = crate::world::WorldView::fixture(&header).fixture_records();
     records.install_legacy_physics(crate::units::physics_save::EeUnitsPhysicsSaved {
         mTickTimeMs: 400,
-        ..records.shared.clock.saved()
+        ..records.saved_physics()
     });
     records.publish_clock();
     crate::world::game_hooks::GameSession::publish(&mut records, published);
@@ -598,11 +597,8 @@ fn the_work_heals_each_full_second_over_the_stores_reads() {
     );
     // in a cinematic: nothing, the capture still made
     header.fields.mInCinematic = true;
-    let header_records = crate::world::WorldView::fixture(&header).fixture_records().records;
-    w.session().update(|w| {
-        let published = crate::world::view::PublishedWorld::new(header_records, &w.shared);
-        crate::world::game_hooks::GameSession::publish(w, published)
-    });
+    let published = crate::world::WorldView::fixture(&header).fixture_records();
+    w.session().update(|w| crate::world::game_hooks::GameSession::publish(w, published));
     (w.session.clone().as_ref() as &dyn crate::world::game_hooks::GameWorld)
         .update(|sim_world| work(&mut w, goal, crate::ids::UnitHandle::from_u64(healer), sim_world));
     assert_eq!(

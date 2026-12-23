@@ -7,6 +7,7 @@ use crate::combat::ceil;
 #[cfg(test)]
 use crate::ids::PlayerHandle;
 use crate::ids::{AreaHandle, UnitClassHandle, UnitHandle};
+use ee_data::mod_events::SimEvent;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AttackPath {
@@ -886,7 +887,7 @@ pub(super) fn weapon_tags(world: &crate::World, unit: Option<UnitHandle>) -> (u3
     let Some(record) = world.units().get_by_handle(unit) else { return (0, 0) };
     let class = record.unit.mUnitClass.and_then(|id| world.class(id));
     let graphic = crate::units::uu_body::linked_graphic(world, record, class);
-    let count = world.shared.graphics.weapon_count(graphic.raw() as u64, record.complex.mAnimation as usize);
+    let count = world.graphics().weapon_count(graphic.raw() as u64, record.complex.mAnimation as usize);
     let tag = super::query_views::class_value(world, unit, true, |u, _| u.complex_fields().mWeaponTagPoint)
         .unwrap_or_default();
     (count.unwrap_or_default(), tag)
@@ -1139,15 +1140,14 @@ impl<H: WorldHost> ShotHost for Stored<'_, H> {
         let class = self.combat_class();
         let mut events = events.peekable();
         while events.peek().is_some() {
-            let sample = {
-                let world = &mut *sim_world;
+            let sample = self.action_session().update_in(sim_world, |world| {
                 let mut step = crate::units::step::UnitStep::for_tick(world, unit);
                 if ShotEvent::advance(&mut step, class, &mut events) && step.capture {
                     ActionSample::read(step.world, unit, shot_target_in(step.world, unit))
                 } else {
                     None
                 }
-            };
+            });
             if let Some(sample) = sample {
                 sample.commit(EE_COMBAT_XA_FIRE_SHOT, 0);
             }
@@ -1243,6 +1243,10 @@ fn fire_shot<H: ShotHost>(h: &mut H, unit: Option<UnitHandle>, tags: Option<u32>
         done = true;
     } else {
         h.apply_hit(unit, target, HitKind::Direct, sim_world);
+    }
+    if sim_world.hears(SimEvent::ShotFired) {
+        let target = sim_world.script_unit(target);
+        sim_world.announce_unit(SimEvent::ShotFired, unit, &[target]);
     }
     let flash = (count != 0 && class.muzzle_flash).then_some(ShotEvent::Muzzle);
     let trail = (count != 0 && class.shot_effect && !done).then_some(ShotEvent::Trail { target, point });

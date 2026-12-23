@@ -294,7 +294,7 @@ mod live {
         let r_ = viewport.view_rectangle;
         let pixels = ee_render::renderer::sky::viewport_pixels([r_.left, r_.top, r_.right, r_.bottom]);
         let (camera_inverse, camera_to_clip) = scene_matrices(&viewport, orthographic);
-        let (_, _, Some(f)) = r.models_parts() else { return };
+        let Some(f) = r.frame_mut() else { return };
         match target {
             RecordTarget::Shadows => {
                 (f.shadows.draws.camera_inverse, f.shadows.draws.camera_to_clip) = (camera_inverse, camera_to_clip);
@@ -347,18 +347,20 @@ mod live {
             .material()
             .and_then(|m| r.texture_library().animated().resolve(m))
             .unwrap_or((None, TextureStage::default()));
-        let (_, _, frame) = r.models_parts();
-        let Some(frame) = frame else { return };
+        let Some(frame) = r.frame_mut() else { return };
         let TextureStage { mip_map_bias, address_mode, color_mode, alpha_mode } = stage;
         frame.effects.push_quad_batch(batch, verts, tex_id, state, mip_map_bias, address_mode, color_mode, alpha_mode);
     }
 
-    /// [`super::load_animated`].
+    /// [`super::load_animated`]. The headless simulation draws no model: only the renderer reads their textures.
     pub(super) fn load_animated(
         library: &ee_render::renderer::textures::TextureLibrary,
         name: &str,
         load: &EeGfxTextureLoad,
     ) -> Option<AnimatedTextureId> {
+        if ee_base::plat_core::sim::SIM_MODE.get() {
+            return None;
+        }
         let stage =
             TextureStage::from_ge(load.color_mode as u32, load.alpha_mode as u32, load.addressing, load.mip_bias);
         let request = TextureRequest {
@@ -464,7 +466,7 @@ mod live {
         let state = r.model_state();
         let r_ = viewport.view_rectangle;
         let pixels = ee_render::renderer::sky::viewport_pixels([r_.left, r_.top, r_.right, r_.bottom]);
-        if let (_, _, Some(f)) = r.models_parts() {
+        if let Some(f) = r.frame_mut() {
             (f.models.camera_inverse, f.models.camera_to_clip) = scene_matrices(&viewport, orthographic);
             f.models.viewport = pixels;
             f.model_sampler = sampler;
@@ -497,7 +499,7 @@ mod live {
         let sampler = current_sampler();
         let r_ = viewport.view_rectangle;
         let pixels = ee_render::renderer::sky::viewport_pixels([r_.left, r_.top, r_.right, r_.bottom]);
-        if let (_, _, Some(f)) = g.renderer().models_parts() {
+        if let Some(f) = g.renderer().frame_mut() {
             (f.models.camera_inverse, f.models.camera_to_clip) = scene_matrices(&viewport, orthographic);
             f.models.viewport = pixels;
             f.model_sampler = sampler;
@@ -537,9 +539,12 @@ mod live {
         let r_ = rast::frame_viewport(g).view_rectangle;
         let pixels = ee_render::renderer::sky::viewport_pixels([r_.left, r_.top, r_.right, r_.bottom]);
         let load = ee_render::renderer::textures::TextureLoad { drop_levels: 0, mip_maps: false, opaque: true };
-        if let (_, mut textures, Some(frame)) = g.renderer().models_parts() {
+        let r = g.renderer();
+        let textures = r.texture_library().clone();
+        if let Some(frame) = r.frame_mut() {
             frame.world2d.viewport = Some(pixels);
-            let tex = textures.named("textures\\DottedLine", load, || model_texture_png("textures\\DottedLine"));
+            let tex =
+                textures.textures().named("textures\\DottedLine", load, || model_texture_png("textures\\DottedLine"));
             for l in lines {
                 let color = ee_render::renderer::frame::Rgba::new(l.color.red, l.color.green, l.color.blue, 1.0);
                 frame.world2d.push_placement_line(

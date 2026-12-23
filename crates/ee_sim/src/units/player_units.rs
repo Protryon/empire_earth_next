@@ -31,6 +31,8 @@ pub(crate) mod wonders;
 use crate::ids::PlayerHandle;
 use crate::units::player::PlayerMutation;
 pub use crate::world::player_fields::EeUnitsPlayerWonders;
+#[cfg(not(test))]
+use ee_data::mod_events::SimEvent;
 
 use crate::units::player::{trunc_long, EeUnitsPlayerFields, Player, PlayerHost};
 use crate::units::player_save::EeUnitsPlayerSaved;
@@ -1441,7 +1443,7 @@ impl RosterEdit {
             clearance: Default::default(),
         };
         loop {
-            match walk.advance(sim_world, player, unit) {
+            match owner.update_in(sim_world, |world| walk.advance(world, player, unit)) {
                 #[cfg(not(test))]
                 RosterResult::Pulse { player, camouflage } => {
                     let mut changes = super::player::refs_of(owner, player).expect("completion owner");
@@ -1722,7 +1724,11 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
             }
         }
         #[cfg(not(test))]
-        crate::astar::cm_unit::update_wall(owner, crate::ids::UnitHandle::from_u64(x), WallUpdate::Placed, sim_world);
+        {
+            let unit = crate::ids::UnitHandle::from_u64(x);
+            crate::astar::cm_unit::update_wall(owner, unit, WallUpdate::Placed, sim_world);
+            sim_world.unit_arrives(unit);
+        }
         #[cfg(test)]
         if !self.h.foundation(x) {
             let u = self.unit(x);
@@ -1743,6 +1749,8 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
         sim_world: &mut crate::World,
     ) {
         use super::player::PlayerBacking;
+        #[cfg(not(test))]
+        sim_world.unit_leaves(x);
         let mut edit = RosterEdit::Remove(Removal::Population { swapped });
         loop {
             let call = match &self.backing {
@@ -1866,6 +1874,8 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
                 _ => PlacementWork::Skip,
             }
         };
+        #[cfg(not(test))]
+        sim_world.announce_unit(SimEvent::UnitCompleted, c, &[]);
         match work {
             PlacementWork::Skip => return,
             PlacementWork::Roster => self.h.changes().join_town(owner, c, sim_world),

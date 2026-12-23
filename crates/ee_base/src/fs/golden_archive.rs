@@ -299,10 +299,10 @@ fn line_of(r: &mut Replay, w: &[&str]) -> String {
             if j != k {
                 let (dst, src) = if k < j {
                     let (lo, hi) = r.archives.split_at_mut(j);
-                    (&mut lo[k], &*hi[0])
+                    (&mut lo[k], &hi[0])
                 } else {
                     let (lo, hi) = r.archives.split_at_mut(k);
-                    (&mut hi[0], &*lo[j])
+                    (&mut hi[0], &lo[j])
                 };
                 dst.assign(src);
             }

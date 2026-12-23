@@ -2,8 +2,8 @@
 //! order.
 
 use crate::ini::{Ini, Section};
-use std::fs;
 use std::path::{Path, PathBuf};
+use std::{fs, io};
 
 /// The Art of Conquest, which this game has built in: a mod that asks for it or requires it finds it running.
 pub const AOC: &str = "unearthed.aoc";
@@ -88,6 +88,37 @@ impl OptionKind {
             OptionKind::Header { .. } => String::new(),
         }
     }
+
+    /// How many steps a slider has on the screen; 0 for another kind.
+    pub fn steps(&self) -> i32 {
+        match self {
+            OptionKind::Slider { min, max, step } if *step > 0.0 => {
+                ((max - min) / step + 0.5).clamp(1.0, 1000.0) as i32
+            }
+            OptionKind::Slider { .. } => 100,
+            _ => 0,
+        }
+    }
+
+    /// The step of a slider that shows `value`.
+    pub fn step_of(&self, value: &str) -> i32 {
+        match (self, value.parse::<f64>()) {
+            (OptionKind::Slider { min, max, .. }, Ok(n)) if max > min => {
+                ((n - min) / (max - min) * f64::from(self.steps())).round() as i32
+            }
+            _ => 0,
+        }
+    }
+
+    /// The value at a slider's step.
+    pub fn value_at(&self, step: i32) -> String {
+        match self {
+            OptionKind::Slider { min, max, .. } => {
+                setting_number(min + (max - min) * f64::from(step) / f64::from(self.steps()))
+            }
+            _ => String::new(),
+        }
+    }
 }
 
 impl ModOption {
@@ -125,6 +156,17 @@ impl ModOption {
             default,
             kind,
         }
+    }
+
+    /// Takes a value as far as the setting can hold it; one it cannot leaves it as it is.
+    pub fn set(&mut self, value: &str) {
+        if let Some(value) = self.kind.accept(value) {
+            self.value = value;
+        }
+    }
+
+    pub fn is_header(&self) -> bool {
+        matches!(self.kind, OptionKind::Header { .. })
     }
 }
 
@@ -179,6 +221,31 @@ impl Mod {
     pub fn option(&self, key: &str) -> Option<&ModOption> {
         self.options.iter().find(|o| o.key.eq_ignore_ascii_case(key))
     }
+}
+
+/// Writes the player's values of a mod's settings to `<folder>.ini`, beside the mod's folder. The file's other sections
+/// stay: they are the mod's own.
+pub fn save_settings(mods: &Path, m: &Mod) -> io::Result<()> {
+    let path = mods.join(format!("{}.ini", m.folder));
+    let mut ini = match fs::read(&path) {
+        Ok(bytes) => Ini::parse(&bytes),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ini::default(),
+        Err(e) => return Err(e),
+    };
+    m.options.iter().filter(|o| !o.is_header()).for_each(|o| ini.set("Settings", &o.key, &o.value));
+    let new = mods.join(format!("{}.ini.new", m.folder));
+    fs::write(&new, ini.write(&format!("{}: this player's settings (the game writes this file)", m.name)))?;
+    fs::rename(&new, &path)
+}
+
+/// The mods that this list would run, in their order, each with its settings' values: two lists that are equal here
+/// start the same game.
+pub fn would_run(mods: &[Mod]) -> Vec<(String, Vec<(String, String)>)> {
+    let values = |m: &Mod| {
+        let options = m.options.iter().filter(|o| !o.is_header());
+        options.map(|o| (o.key.clone(), o.value.clone())).collect()
+    };
+    resolve(mods).iter().filter(|m| m.problem.is_none()).map(|m| (m.folder.clone(), values(m))).collect()
 }
 
 /// The mods of a Mods folder, by folder name. A folder that cannot be read has none.
@@ -343,5 +410,72 @@ mod tests {
         assert_eq!(OptionKind::Toggle.accept("2"), None);
         assert_eq!(setting_number(-0.0), "0");
         assert_eq!(setting_number(0.25), "0.25");
+    }
+
+    #[test]
+    fn a_slider_s_steps_and_values_agree() {
+        let slider = OptionKind::Slider { min: 0.5, max: 2.0, step: 0.1 };
+        assert_eq!(slider.steps(), 15);
+        for step in 0..=15 {
+            let value = slider.accept(&slider.value_at(step)).unwrap();
+            assert_eq!(slider.step_of(&value), step, "{value}");
+        }
+        assert_eq!(slider.value_at(15), "2");
+        let still = OptionKind::Slider { min: 3.0, max: 3.0, step: 1.0 };
+        assert_eq!((still.steps(), still.step_of("3"), still.value_at(1)), (1, 0, "3".to_string()));
+        assert_eq!(OptionKind::Slider { min: 0.0, max: 1.0, step: 0.0 }.steps(), 100);
+        assert_eq!(OptionKind::Slider { min: 0.0, max: 1e9, step: 1.0 }.steps(), 1000);
+    }
+
+    #[test]
+    fn a_list_that_runs_the_same_mods_is_the_same() {
+        let speed = |value: &str| ModOption {
+            key: "Speed".into(),
+            label: "Speed".into(),
+            help: String::new(),
+            kind: OptionKind::Slider { min: 0.0, max: 9.0, step: 1.0 },
+            startup: false,
+            cosmetic: false,
+            default: "1".into(),
+            value: value.into(),
+        };
+        let mut mods = vec![made("a", &[]), made("b", &[]), made("off", &[])];
+        mods[2].enabled = false;
+        mods[0].options.push(speed("1"));
+        let start = would_run(&mods);
+        assert_eq!(start.len(), 2);
+        // a mod that is off, wherever it is and whatever its settings, starts nothing
+        mods[2].options.push(speed("3"));
+        mods.swap(1, 2);
+        assert_eq!(would_run(&mods), start);
+        mods[0].options[0].set("4");
+        assert_ne!(would_run(&mods), start);
+        mods[0].options[0].set("nothing");
+        assert_eq!(mods[0].options[0].value, "4");
+        mods[0].options[0].set("1");
+        mods.swap(0, 2);
+        assert_ne!(would_run(&mods), start);
+    }
+
+    #[test]
+    fn settings_are_written_beside_the_mod_and_read_back() {
+        let mods = std::env::temp_dir().join(format!("ee-mod-settings-{}", std::process::id()));
+        let folder = mods.join("Test");
+        fs::create_dir_all(&folder).unwrap();
+        fs::write(folder.join("mod.ini"), "[Mod]\nId = t\nName = A Test\n").unwrap();
+        let config =
+            "[Rules]\nType = header\n[Speed]\nMax = 9\nDefault = 2\n[Size]\nType = choice\nChoices = Low, High\n";
+        fs::write(folder.join("config.ini"), config).unwrap();
+        fs::write(mods.join("Test.ini"), "[Own]\nkept = yes\n").unwrap();
+        let read = || find_mods(&mods, &mut Vec::new()).remove(0);
+        let mut m = read();
+        assert_eq!((m.options[1].value.as_str(), m.options[2].value.as_str()), ("2", "Low"));
+        m.options[1].set("7");
+        m.options[2].set("high");
+        save_settings(&mods, &m).unwrap();
+        assert_eq!(read(), m);
+        let text = fs::read_to_string(mods.join("Test.ini")).unwrap();
+        assert!(text.contains("[Own]\nkept = yes\n") && !text.contains("Rules"), "{text}");
+        fs::remove_dir_all(mods).unwrap();
     }
 }

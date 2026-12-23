@@ -1,7 +1,7 @@
 //! A build order retains its site. Only workers that have actually begun
 //! work contribute to that site's builder count and second-tick adjustment.
 use super::UnitArchive;
-use crate::ids::{PlayerHandle, UnitClassHandle, UnitHandle};
+use crate::ids::{PlayerHandle, UnitClassHandle};
 use crate::{
     ids::{ClassId, SavedUnitId},
     units::{

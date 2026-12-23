@@ -1013,5 +1013,5 @@ fn absent_active_group_skips_membership_without_blocking_view_changes() {
     assert!(SelectionMembers::Join(UnitHandle::fixture(1)).resolve(0, &world, &world, player).is_none());
     assert!(ViewReplacement::new(player, None).advance(&mut world).unwrap().is_none());
     assert!(go::SelectionCopy::for_player(&world, &world, player).is_none());
-    assert!(go::GroupSource::Saved { player: player, index: -1 }.resolve(&world).is_none());
+    assert!(go::GroupSource::Saved { player, index: -1 }.resolve(&world).is_none());
 }

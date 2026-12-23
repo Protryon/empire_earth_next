@@ -1,0 +1,12 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -3757,4 +3757,9 @@
+         return
+     end
++    if view.citizens >= 6 and #ai.units{type = {C.capitol, C.town_center}, built = true, limit = 1} > 0 then
++        print(string.format("classic_lua army.rebuild buildings=%d citizens=%d", n, view.citizens))
++        a.next_raid_check = view.time + 300000
++        return
++    end
+     local enemy = random_enemy()
+     if enemy == nil or enemy == 0 then

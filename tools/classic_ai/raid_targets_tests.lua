@@ -16,6 +16,7 @@ local view = {time = 3000000, epoch = 2, era = ERA.copper, town_x = 5, town_y = 
               enemies = {{player = 2, town_x = 65, town_y = 64}}, threat_strength = 0}
 local promoted = false
 ai = {
+    me = function() return 1 end,
     keys = function(t)
         local out = {}
         for k in pairs(t) do out[#out + 1] = k end
@@ -43,11 +44,11 @@ ai = {
 
 local function ready(n)
     local spots = {{x = 20, y = 9, t = 70}, {x = 30, y = 8, t = 90}, {x = 40, y = 7, t = 100}}
-    local a = {spots_t = view.time, gspots = {[2] = spots}}
+    local a = {spots_t = view.time, gspots = {[2] = spots}, hits = {}}
     local pool = G.create(a, {role = "pool", task = "defend"})
     for i = 1, n do pool.units[i] = i end
     pool.state = "arrived"
-    return {army = a, me = 1, spears = true}, pool
+    return {army = a, me = 1, spears = true, t = {personality = {}}}, pool
 end
 
 -- Site 40 has a tower. The most recent unguarded site at 30
@@ -98,5 +99,25 @@ view.threat_strength, view.army_strength = 250, 250
 memory, pool = ready(30)
 raid(view, memory)
 assert(G.role(memory.army, "raid") == nil and #pool.units == 30)
+if arg[2] == "guard" then
+    view.threat_strength = 0
+    local function departure(n, d, age, sent, deathmatch)
+        local m, home = ready(n)
+        m.t.deathmatch = deathmatch
+        m.army.hits[601] = {x=view.town_x + d, y=view.town_y, t=view.time - age}
+        m.army.hits[602] = {x=view.town_x, y=view.town_y, t=view.time - 60000}
+        raid(view, m)
+        local party = G.role(m.army, "raid")
+        assert(party and #party.units == sent and #home.units == n - sent)
+    end
+    departure(16, 24, 59999, 7)
+    departure(17, 12, 0, 7)
+    departure(44, 1, 1000, 20)
+    departure(16, 25, 0, 14)
+    departure(16, 24, 60000, 14)
+    departure(16, 8, 1, 14, true)
+    view.era, view.epoch = ERA.stone, 1
+    departure(10, 5, 10, 7)
+end
 print = say
 print("Classic land raid and roster checks passed")

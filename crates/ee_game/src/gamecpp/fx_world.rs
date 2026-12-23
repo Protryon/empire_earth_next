@@ -8,12 +8,15 @@
 
 use ee_base::fs::FileHandle;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
+use ee_render::gfx::effect_arena::LiveEffects;
 use ee_render::gfx::effect_common::EeGfxEffectFile;
-use ee_render::gfx::effect_obj::{register_effect_world, EeGfxEffectTick, EeGfxEffectWorld};
-use ee_render::gfx::effect_reads::{EeGfxObjectLayout, GraphicEffectId};
+use ee_render::gfx::effect_obj::{EeGfxEffectTick, EeGfxEffectWorld};
+use ee_render::gfx::effect_reads::GraphicEffectId;
 use ee_render::gfx::effect_state::SaveVersion;
-use ee_render::gfx::manager_obj::{register_manager_world, EeGfxEffectArgs, EeGfxEffectManager, EeGfxManagerWorld};
+use ee_render::gfx::manager_obj::{EeGfxEffectArgs, EeGfxEffectManager, EeGfxManagerWorld};
+use ee_sim::ids::UnitHandle;
 use ee_sim::world::effect_store::EffectEntry;
+use ee_sim::world::unit_class_fields::GraphicObjectHandle;
 
 use super::effect_host;
 use super::persistent::Pf;
@@ -21,14 +24,14 @@ use super::P;
 
 use ee_sim::world::game_hooks::GameWorld;
 
-fn media_load(o: u64) -> i32 {
-    super::media_load(o as P, true)
+fn media_load(o: GraphicObjectHandle) -> i32 {
+    super::media_load(o, true)
 }
-fn media_unload(o: u64) {
-    super::media_load(o as P, false);
+fn media_unload(o: GraphicObjectHandle) {
+    super::media_load(o, false);
 }
 fn loading_saved_game(sim_world: &ee_sim::World) -> bool {
-    crate::gamecpp::records::world_fields(&sim_world.shared).mLoadingSavedGame
+    sim_world.world_record.mLoadingSavedGame
 }
 fn regions(world: &ee_sim::World) -> Option<ee_render::gfx::effect_obj::EffectRegionsId> {
     ee_sim::world::WorldView::from_world(world)?.map()?.as_map().effect_regions()
@@ -38,19 +41,24 @@ fn in_view(point: &Ge3DPoint, radius: f32) -> bool {
     ee_render::gfx::view::effect_in_view(&vp, super::global_objects::with_settings(|p| p.mB5D6), *point, radius)
 }
 
-// Creation and queue construction run outside the admitted update. Read
-// the manager's own session here, including while loading a staged game.
-fn tick(scope: ee_render::gfx::effect_reads::EffectScope<'_>) -> EeGfxEffectTick {
-    scope.session.clock.effect_tick().map(|timing| with_display(timing, scope.world)).unwrap_or_default()
+// Creation and queue construction run outside the admitted update. The manager reads the clock of its own session's
+// World, including while a staged game loads. One that outlives its session has no time left.
+fn tick(scope: ee_render::gfx::effect_reads::EffectScope<'_>, world: &ee_sim::World) -> EeGfxEffectTick {
+    let own = std::ptr::eq(&**world.shared.effect_resources(), scope.session);
+    if own {
+        with_display(world.effect_tick(), world)
+    } else {
+        Default::default()
+    }
 }
 
-pub(crate) fn with_display(timing: EeGfxEffectTick, world: &ee_sim::world::WorldRead<'_>) -> EeGfxEffectTick {
+pub(crate) fn with_display(timing: EeGfxEffectTick, world: &ee_sim::World) -> EeGfxEffectTick {
     let (w, viewer) = {
-        let fields = *world.view().expect("effect world").fields().get();
+        let fields = world.world_record;
         (fields.mWindDirection, fields.mCurrentPlayer)
     };
     let wind = Ge3DPoint { x: w.x, y: w.y, z: w.z };
-    let world_speed = world.view().expect("effect world").rts().get().mGameSpeed;
+    let world_speed = world.rts_record.mGameSpeed;
     effect_frame(timing, viewer, wind, world_speed)
 }
 
@@ -66,8 +74,8 @@ fn screen(preferences: bool) -> u32 {
 pub(super) fn terrain(world: &ee_sim::World) -> &ee_sim::terrain::TerrainField {
     &ee_sim::world::WorldView::from_world(world).and_then(|view| view.map()).expect("effect map").as_map().terrain
 }
-fn unit_graphic(_owner: &dyn GameWorld, u: u64, sim_world: &ee_sim::World) -> u64 {
-    crate::gamecpp::gameops_direct::unit_model_in(u as P, sim_world) as u64
+fn unit_graphic(_owner: &dyn GameWorld, u: Option<UnitHandle>, sim_world: &ee_sim::World) -> GraphicObjectHandle {
+    crate::gamecpp::gameops_direct::unit_model_in(UnitHandle::opt_raw(u), sim_world)
 }
 
 fn world() -> EeGfxEffectWorld {
@@ -85,7 +93,6 @@ fn world() -> EeGfxEffectWorld {
         in_view,
         tick,
         screen,
-        terrain,
         raster: super::ro_raster::raster_table(),
         unit_graphic,
         storm: effect_host::storms(),
@@ -110,7 +117,7 @@ pub(crate) fn free_slot(world: &ee_sim::world::WorldRead, slot: P, sim_world: &m
 }
 /// The game's manager (`gWorld.mEffectManager`'s; none between games).
 pub(crate) fn current(sim_world: &ee_sim::World) -> Option<std::sync::Arc<EeGfxEffectManager>> {
-    manager_in(super::records::world_fields(&sim_world.shared).mEffectManager as P)
+    manager_in(sim_world.world_record.mEffectManager as P)
 }
 fn memory_file() -> EeGfxEffectFile {
     file(ee_base::fs::path_obj::new_memory_file(ee_base::fs::MemoryBuffer::new(1000, true, 1)))
@@ -125,7 +132,7 @@ fn memory_file_free(file: FileHandle) {
 fn manager_world() -> EeGfxManagerWorld {
     EeGfxManagerWorld {
         damaged_tick: effect_host::damaged_tick,
-        current: |world| manager_in(world.view()?.fields().get().mEffectManager as P),
+        current,
         goals: &effect_host::Markers,
         memory_file,
         memory_file_data: |file| super::with_mem_bytes(file, <[u8]>::to_vec),
@@ -138,23 +145,9 @@ fn manager_world() -> EeGfxManagerWorld {
     }
 }
 
-/// Registers the effects' layout, world and manager world (was EEGraphics.cpp's `EEGfxObjectLayoutRegister`).
-/// Called once from `init` right after `EEWorldLayoutRegister`.
-pub(crate) fn register_gfx_layout() {
-    use ee_sim::world::stats_fields::EeUnitsUnitClassUpgradeLinks as UpLinks;
-    use ee_sim::world::unit::Unit;
-    use ee_sim::world::unit_fields::EeUnitsComplexUnitFields as CuF;
-    use ee_sim::world::UnitClassUpgrade as Up;
-    use std::mem::{offset_of, size_of};
-
-    let layout = EeGfxObjectLayout {
-        size: size_of::<EeGfxObjectLayout>() as u64,
-        complex_turret_angles: (offset_of!(Unit, complex) + offset_of!(CuF, mTurretAngles)) as u64,
-        stats_model: (offset_of!(Up, links) + offset_of!(UpLinks, mModel)) as u64,
-    };
-    layout.install();
-    register_effect_world(Box::leak(Box::new(world())));
-    register_manager_world(Box::leak(Box::new(manager_world())));
+/// No effects yet, answered by the game's adapters here.
+pub(crate) fn live_effects() -> LiveEffects {
+    LiveEffects::new(world(), manager_world())
 }
 
 // ---- the effects' file over an FSFile (each the FSFile call of that type)
@@ -272,11 +265,11 @@ pub struct Made {
 #[derive(Clone, Copy, Debug)]
 pub enum EffectSite<'a> {
     /// CreateUnitEffect: on a unit (`keeps_unit`: the light glow's; `goal_index`: the confirmation's goal queue).
-    Unit { unit: u64, keeps_unit: bool, goal_index: u32 },
+    Unit { unit: Option<UnitHandle>, keeps_unit: bool, goal_index: u32 },
     /// CreateEffectBetweenUnits: from a unit to a unit.
-    BetweenUnits { from: u64, to: u64 },
+    BetweenUnits { from: Option<UnitHandle>, to: Option<UnitHandle> },
     /// CreateEffect: from a unit to a point.
-    UnitToPoint { unit: u64, at: Ge3DPoint, goal_index: u32 },
+    UnitToPoint { unit: Option<UnitHandle>, at: Ge3DPoint, goal_index: u32 },
     /// CreatePlacedEffect: at a point.
     Placed(Ge3DPoint),
     /// Weather over tile pairs (copied synchronously).
@@ -311,18 +304,13 @@ pub fn destroy(handle: u32, sim_world: &ee_sim::World) {
     }
 }
 
-/// FindEffect: the live effect with `handle`.
-pub fn find(handle: u32, sim_world: &ee_sim::World) -> Option<ee_render::gfx::effect_obj::EffectId> {
-    current(sim_world)?.find(handle)
-}
-
 /// Attach presentation to a slot already reserved by the storm simulation.
 /// A low-detail session leaves the slot without a visual effect.
 pub(super) fn create_storm(
     shape: &ee_sim::app::storm::StormFootprint,
     graphic: Option<GraphicEffectId>,
     sim_world: &mut ee_sim::World,
-) -> Option<ee_render::gfx::effect_obj::EffectId> {
+) -> Option<ee_render::gfx::effect_obj::EffectLink> {
     let manager = current(sim_world)?;
     let args = weather_args(&shape.tiles, Some(graphic?));
     let slot = ee_sim::world::effects::EffectHandle(shape.handle);
@@ -341,10 +329,10 @@ fn weather_args(tiles: &[[i32; 2]], graphic: Option<GraphicEffectId>) -> EeGfxEf
     }
 }
 
-/// EEEffect::SetLocalTo on the effect [`find`] returned: shown only to `player`, not saved.
-pub fn set_local(effect: Option<ee_render::gfx::effect_obj::EffectId>, player: i32) {
-    if let Some(e) = effect {
-        ee_render::gfx::manager_obj::set_local_to(e, player);
+/// EEEffect::SetLocalTo on the live effect with `handle`: shown only to `player`, not saved.
+pub fn set_local(handle: u32, player: i32, sim_world: &ee_sim::World) {
+    if let Some(manager) = current(sim_world) {
+        manager.set_local(handle, player);
     }
 }
 
@@ -362,10 +350,9 @@ mod tests {
             mTickSeconds: 0.125,
             ..Default::default()
         });
-        let resources = world.shared.effect_resources().clone();
-        assert_eq!(resources.clock.effect_tick().unwrap().speed, 1.);
+        assert_eq!(world.effect_tick().speed, 1.);
         world.shared.clock.set_timer_seconds(1.5);
-        let admitted = resources.clock.effect_tick().unwrap();
+        let admitted = world.effect_tick();
         world.shared.clock.set_timer_seconds(2.);
         world.install_legacy_physics(EeUnitsPhysicsSaved {
             mGameTime: 201,
@@ -375,7 +362,7 @@ mod tests {
         });
         let wind = Ge3DPoint::new(1., 2., 3.);
         let frame = effect_frame(admitted, 2, wind, 1.25);
-        let created = effect_frame(resources.clock.effect_tick().unwrap(), 3, Ge3DPoint::default(), 1.);
+        let created = effect_frame(world.effect_tick(), 3, Ge3DPoint::default(), 1.);
         assert_eq!((created.speed, created.world_speed), (2., 1.));
         assert_eq!((frame.game_time, frame.game_time_bits, frame.game_clock), (-1, u32::MAX, 50.25));
         assert_eq!(
@@ -396,7 +383,7 @@ mod tests {
         assert!(weather_args(&[], None).tiles.is_empty());
         assert_eq!(a.graphic_effect, ee_render::gfx::effect_reads::GraphicEffectId::from_handle(0x10));
         assert_eq!(a.transformation.m, [[0.0; 4]; 4]);
-        assert!(a.unit == 0 && !a.keeps_unit);
+        assert!(a.unit.is_none() && !a.keeps_unit);
     }
 
     #[test]

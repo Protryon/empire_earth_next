@@ -217,14 +217,14 @@ impl View<'_> {
 
 impl Records for View<'_> {
     fn top_point(&mut self, unit: u64) -> Option<[f32; 3]> {
-        self.0.shared.graphics.top_point(self.graphic_handle(unit))
+        self.0.graphics().top_point(self.graphic_handle(unit))
     }
     fn box_top(&mut self, unit: u64) -> [f32; 3] {
         let handle = self.graphic_handle(unit);
         let complex = self.complex_record(unit);
         let animation = complex.map_or(0, |u| u.complex.mAnimation as usize);
         let frame = complex.map_or(0, |u| u.physical_model.frame);
-        self.0.shared.graphics.lookup(handle as usize).map_or([0.; 3], |row| row.box_top(animation, frame))
+        self.0.graphics().lookup(handle as usize).map_or([0.; 3], |row| row.box_top(animation, frame))
     }
     fn tile_visibility(&mut self, unit: u64, player: u64) -> u32 {
         use crate::units::player::PlayerQuery;
@@ -424,10 +424,10 @@ enum Installation {
 impl Installation {
     /// Reserve the graphic with the wall eligibility check. A created effect
     /// can replace the unit during delivery, so commit its handle by generation.
-    fn run(self, _owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, sim_world: &mut crate::World) {
+    fn run(self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, sim_world: &mut crate::World) {
         let mut first = true;
         let mut pending: Option<(Attachment, super::uc_body::UnitEdit)> = None;
-        while (|world: &mut crate::World| {
+        while owner.update_in(sim_world, |world| {
             if std::mem::take(&mut first) {
                 let graphic = match self {
                     Self::Graphic(graphic) => Some(graphic),
@@ -456,8 +456,7 @@ impl Installation {
                 UnitStep::for_tick(world, unit).ensure_paid();
             }
             false
-        })(sim_world)
-        {}
+        }) {}
     }
 }
 

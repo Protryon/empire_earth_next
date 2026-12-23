@@ -474,6 +474,11 @@ pub(super) fn run_menu_action(action: MenuAction, sim_world: &mut ee_sim::World)
         }
         MenuAction::SetEditText { control, text } => super::super::nav_set_edit_text(control, text.as_bytes()),
         MenuAction::Settings(action) => crate::menu::settings_form_ffi::act(action.control, action.act, sim_world),
+        MenuAction::Click => {}
+        MenuAction::Restart => {
+            crate::restart::ask();
+            run_menu_command(crate::menu::menus::MenuCommand::Quit, sim_world);
+        }
         MenuAction::SaveLoadEvent(event) => run_save_load_event(event, sim_world),
         MenuAction::Press(control) => {
             // (a model-backed screen's button: the event its opener hung on it, else its form's)

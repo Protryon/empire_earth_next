@@ -718,6 +718,13 @@ function M.on_events(memory, events, time)
     -- in that time, the herd there is given up
     memory.tower_hits = memory.tower_hits or {}
     for _, e in ipairs(events) do
+        if memory.rm and memory.rm.cutting then
+            if e.kind == "died" then
+                R.cutter_lost(memory.rm, e.unit, e.killer, time)
+            elseif e.kind == "swapped" or e.kind == "converted" then
+                memory.rm.cutting[e.unit] = nil
+            end
+        end
         -- A lethal first hit can remove the worker before ai.unit returns it.
         if e.kind == "died" and e.killer and (e.type == "citizen" or e.type == "female_citizen") then
             local a = ai.unit(e.killer)
@@ -930,11 +937,12 @@ function M.flee(view, memory)
     end
     local run = {}
     for _, r in ipairs(R.RES) do
-        for _, id in ipairs(rm.lists[r]) do
-            local u = ai.unit(id)
-            if u ~= nil and u.category == "citizen" and u.inside == nil then
+        local ids = rm.lists[r]
+        local c = ai.get(ids, {"category", "inside", "x", "y"})
+        for k, id in ipairs(ids) do
+            if c.category[k] == "citizen" and c.inside[k] == nil then
                 for _, z in ipairs(rm.danger) do
-                    if R.d2(u.x, u.y, z.x, z.y) <= (z.flee_radius2 or FLEE_RANGE * FLEE_RANGE) then
+                    if R.d2(c.x[k], c.y[k], z.x, z.y) <= (z.flee_radius2 or FLEE_RANGE * FLEE_RANGE) then
                         run[#run + 1] = id
                         break
                     end

@@ -50,12 +50,7 @@ pub fn ee_gamecpp_gfx_frame_starting(owner: &'static crate::sim_world::WorldCell
     let camera = owner.shared().camera.clone();
     camera.set_scene_current(false);
     camera.set_lists_current(false);
-    owner.inspect(std::panic::Location::caller(), |sim_world| {
-        super::ro_views::take_render_snapshot(
-            crate::sim_world::WorldScope::session(owner).view().expect("graphics world"),
-            sim_world,
-        )
-    });
+    owner.inspect(std::panic::Location::caller(), super::ro_views::take_render_snapshot);
     engine_pass(system, g, RenderPass::FrameStarting);
     let mode = lock_mode(g);
     if mode == 0 {
@@ -162,7 +157,7 @@ fn screenshot(
             break;
         }
     }
-    let frame = || super::render_to::render_frame(g);
+    let frame = |interface| super::render_to::render_frame(g, interface);
     if let Some(picture) = super::render_to::render_to(owner, &mut capture, session, frame) {
         use ee_render::openformats::screenshot::{save_screenshot, ScreenshotFormat};
         let jpg = super::global_objects::with_settings(|p| p.mTakeJPGScreenshots) || capture.post_game;
