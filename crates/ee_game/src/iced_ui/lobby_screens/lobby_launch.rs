@@ -225,13 +225,10 @@ fn write_game_file(load_type: u32, name: &str, bytes: &[u8]) -> Result<(), Strin
     let folder = internet::file_folder(load_type).ok_or("not a scenario or saved game")?;
     let name = internet::safe_file_name(name).ok_or("not a plain file name")?;
     let directory = std::path::Path::new("Data").join(folder);
-    let path = directory.join(name);
-    // the host's own file (it shared it from there): nothing to write
-    if std::fs::read(&path).is_ok_and(|held| held == bytes) {
-        return Ok(());
+    if let Some(kept) = internet::write_shared_file(&directory, name, bytes).map_err(|e| e.to_string())? {
+        eprintln!("lobby: the host's {folder} file {name} is another than yours; yours is now called {kept}");
     }
-    std::fs::create_dir_all(&directory).map_err(|e| e.to_string())?;
-    std::fs::write(path, bytes).map_err(|e| e.to_string())
+    Ok(())
 }
 
 /// Once a pump (the UI thread): the next step of the launch.

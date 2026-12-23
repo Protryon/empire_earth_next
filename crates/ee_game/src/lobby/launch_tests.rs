@@ -78,6 +78,50 @@ fn only_plain_file_names_are_written() {
 }
 
 #[test]
+fn a_shared_file_leaves_the_player_s_own_of_that_name() {
+    let root = std::env::temp_dir().join(format!("ee_shared_file_{}", std::process::id()));
+    let folder = root.join("Scenarios");
+    let files = || {
+        let text = |e: std::fs::DirEntry| {
+            (e.file_name().into_string().unwrap(), std::fs::read_to_string(e.path()).unwrap_or_default())
+        };
+        let mut files: Vec<_> = std::fs::read_dir(&folder).unwrap().map(|e| text(e.unwrap())).collect();
+        files.sort();
+        files
+    };
+    let list = |list: &[(&str, &str)]| list.iter().map(|(n, t)| (n.to_string(), t.to_string())).collect::<Vec<_>>();
+    let write = |bytes: &str| write_shared_file(&folder, "Isle 1.5.scn", bytes.as_bytes());
+    assert_eq!(write("mine").unwrap(), None);
+    let changed = std::fs::metadata(folder.join("Isle 1.5.scn")).unwrap().modified().unwrap();
+    assert_eq!(write("mine").unwrap(), None);
+    assert_eq!(files(), list(&[("Isle 1.5.scn", "mine")]));
+
+    std::fs::write(folder.join("Isle 1.5 (2).scn"), "older").unwrap();
+    assert_eq!(write("host's").unwrap().as_deref(), Some("Isle 1.5 (3).scn"));
+    let kept = [("Isle 1.5 (2).scn", "older"), ("Isle 1.5 (3).scn", "mine"), ("Isle 1.5.scn", "host's")];
+    assert_eq!(files(), list(&kept));
+    assert_eq!(std::fs::metadata(folder.join("Isle 1.5 (3).scn")).unwrap().modified().unwrap(), changed);
+
+    // The host's file cannot be written: the player's stays under its name.
+    std::fs::create_dir(folder.join("Isle 1.5.scn.tmp")).unwrap();
+    assert!(write("another").is_err());
+    let blocked = [&kept[..], &[("Isle 1.5.scn.tmp", "")]].concat();
+    assert_eq!(files(), list(&blocked));
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn a_free_name_is_a_plain_one_too() {
+    assert_eq!(numbered_name("Isle.scn", 2), "Isle (2).scn");
+    assert_eq!(numbered_name("Isle", 12), "Isle (12)");
+    let long = format!("{}.scn", "\u{e9}".repeat(118));
+    assert_eq!(safe_file_name(&long), Some(long.as_str()));
+    let free = numbered_name(&long, 100);
+    assert_eq!(safe_file_name(&free), Some(free.as_str()));
+    assert!(free.ends_with("\u{e9} (100).scn"), "{free}");
+}
+
+#[test]
 fn players_host_first_by_name() {
     let s = staging(
         json!([
