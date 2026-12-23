@@ -2,6 +2,13 @@
 
 ## Retesting close decisions
 
+On [16 fresh maps](CLASSIC_RETREAT_FRESH.md) remembering a
+retreat destination saved 24 citizens in the first ten
+minutes after it acted but lost 35 more later. Even after
+collapsing repeated orders the workers got 189 more
+instructions to turn back. Test a narrower response to
+changes of direction before promoting this rule.
+
 [The fleet audit](CLASSIC_DOCK_COSTS.md) found that the
 three-minute launch rule brought in 32,831 more fishing
 food across 32 games on known stalls. It also cost
