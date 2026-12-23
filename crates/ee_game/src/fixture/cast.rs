@@ -6,6 +6,7 @@
 //! calamity <enum> alive <ms>", and "TEST UI calamity <enum> ended" (or "... timeout" after 90 s).
 
 use crate::gamecpp::records::{read_unit_in, visit_player_units_in, UnitKey};
+use ee_sim::ids::UnitHandle;
 use ee_sim::tech::calamity_class::{target_kind, ClassKey, EE_CALAMITY_TARGET_LOCATION, EE_CALAMITY_TARGET_UNIT};
 use ee_sim::tech::calamity_record::{CastOrder, CastTarget};
 use ee_sim::world::WorldView;
@@ -13,14 +14,14 @@ use ee_sim::world::WorldView;
 use super::host::{self, Call, EeFixtureOp as Op};
 
 /// The local player's first living unit, the caster.
-fn caster(_owner: &crate::sim_world::WorldCell, world: &WorldView, sim_world: &ee_sim::World) -> Option<usize> {
+fn caster(_owner: &crate::sim_world::WorldCell, world: &WorldView, sim_world: &ee_sim::World) -> Option<UnitHandle> {
     let p = world.in_arena(sim_world).current_player()?;
     let mut first = None;
     visit_player_units_in(
         &p,
         |_, u| {
             if first.is_none() && u.complex_key().is_some() && u.hit_points() > 0 {
-                first = Some(u.handle() as usize);
+                first = Some(u.key());
             }
         },
         sim_world,

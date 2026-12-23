@@ -312,8 +312,7 @@ pub fn unit_ref(owner: &'static crate::sim_world::WorldCell, word: &str, sim_wor
     let tile = crate::gamecpp::map::map_tile(crate::gamecpp::map::map_in(sim_world), tx as i64, ty as i64, sim_world);
     let mut id: u32 = 0xffff_ffff;
     for u in gc::map::tile_units(tile, sim_world) {
-        let p = h(owner, O::NodeUnitPlayer, u.raw(), &[], sim_world) as usize;
-        if p != 0 && gc::player_id(p, sim_world) != 0 {
+        if gc::records::owner_of(u, sim_world).is_some_and(|player| gc::player_id(player, sim_world) != 0) {
             id = gc::unit_id(u, sim_world) as u32;
         }
     }
@@ -668,7 +667,7 @@ fn with_command(
                     out.push(format!(
                         "  unit {} type={} player={i} tile={},{}",
                         gc::unit_id(u, sim_world) as u32,
-                        super::dump::unit_type_raw(u.raw(), sim_world) as i32,
+                        super::dump::unit_type_raw(u, sim_world) as i32,
                         (crate::gamecpp::records::with_unit(u, |rec| rec.rts.mTileX, sim_world) as i64) as i32,
                         (crate::gamecpp::records::with_unit(u, |rec| rec.rts.mTileY, sim_world) as i64) as i32
                     ));
