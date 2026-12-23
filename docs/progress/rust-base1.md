@@ -41,7 +41,11 @@ What changed beside the statics:
 
 - **Ids are types.** A loaded sound is a `SampleId`, a played one an `InstanceId`, a category a `CategoryId`; all three were
   `u32`, as the counts beside them, with `u32::MAX` for none. None is `None` now, a sample's mixer channel included. The
-  game's older interfaces (`ui_host`, the civilization builder) still pass raw numbers and convert at the call.
+  civilization builder, the `ui_host` calls and the scenario's intro take them too.
+- **A playing sound is a `Node`, never 0.** The game's records kept it as a number, 0 for none; they hold `Option<Node>`.
+  The simulation, which does not know `ee_audio`, keeps a calamity's as `Option<SoundNode>`.
+- **The civilization builder opens without sounds.** Without a sound manager, or when its button's sound was the first
+  sample ever loaded (number 0), it gave up and left its lists empty (`the_builder_opens_without_its_sounds`).
 
 The goldens (`golden_*.txt`, `mixer/golden.txt`) are unchanged. Events only the C++ had (the pool's own lock, the dead
 plug-in entries) are printed by the replay itself and marked "gone" there. The test of the reentrant section went with
@@ -52,20 +56,20 @@ it.
 
 ### The locks of ee_audio
 
-Read from the code, outside tests. "Game threads" are the UI, the simulation and the loader; "device thread" is the audio
-callback's.
+Read from the code, outside tests; "gone" says what the lane then did. "Game threads" are the UI, the simulation and
+the loader; "device thread" is the audio callback's.
 
 | Lock | Guards | Taken by | Verdict |
 |---|---|---|---|
 | `Engine.mixers`, `.managers`, `.nodes` (3) | the tables behind the handles | game threads, music | belongs; short, never held across a call |
 | `Manager.state` | channels, samples, plays | game threads, the sample loader, the scavenger | belongs. Held while a sound file is read and decoded, so a play can wait for that |
-| `Manager.menu_music` | the menu's music | the UI, by its callers | belongs, unless the UI comes to own it |
+| `Manager.menu_music` | the menu's music | the UI, by its callers | belongs: every caller finds it through the current manager, so the UI could own it only in a thread's global |
 | `Manager.path` | how a sound file is found | set by `set_data_paths`, read at loads | belongs: the path can change |
-| `Manager.thread` | the scavenger's handle | who makes and who destroys the manager | can go: into the managers' table |
-| `Pace::GameClock` | game time since the last pass | the simulation, headless only | can go: the same table |
+| `Manager.thread` | the scavenger's handle | who makes and who destroys the manager | gone: in the managers' table |
+| `Pace::GameClock` | game time since the last pass | the simulation, headless only | gone: the same table |
 | `SoundConductor.playback` | scores, loader, performance | UI, loader, music | belongs. Held while a score file loads |
 | `SoundConductor.fields` | a copy of the volume, the state and so on | the same | belongs: the UI reads it without waiting for that load |
-| `SoundConductor.folder` | the music folder | always under `playback`, but for a getter only a test uses | can go: the engine's own value |
+| `SoundConductor.folder` | the music folder | always under `playback`, but for a getter only a test uses | gone: the engine's own value, passed to each load |
 | `Performance` | the playing music | the conductor's callers, the device thread | belongs: really shared |
 | `Mixer.state` | channels, samples, limiter | game threads, the scavenger, the device thread | belongs: really shared |
 | `Mixer.sources` | the music source | the conductor's callers, the device thread | belongs: replacing it waits until the device is out of it |
@@ -73,9 +77,9 @@ callback's.
 | `OutputSettings.device` | the chosen device's name | settings, the mixer's start | belongs |
 | `OutputMixer.device` | the open device | start and stop; the simulation when headless | belongs |
 | the device thread's `shared` | hands the mix back if no stream opens | that thread, the audio callback | belongs; never contended while playing |
-| `Instrument.collection` | an instrument's sounds, set once | the loader writes, the device thread reads | can go: `OnceLock` |
-| `Segment.messages` | a score's events; the first play fills in some times | the conductor's callers and the device thread, both under `Performance` | to look at: with the times filled in at use it is plain data |
-| the loader's `resolvers`, `styles`, `collections` (3) | its caches | only under `playback` | can go: `&mut self` |
+| `Instrument.collection` | an instrument's sounds, set once | the loader writes, the device thread reads | gone: `OnceLock` |
+| `Segment.messages` | a score's events; the first play fills in some times | the conductor's callers and the device thread, both under `Performance` | gone: the times are filled in when the file is read, so the device thread writes nothing |
+| the loader's `resolvers`, `styles`, `collections` (3) | its caches | only under `playback` | gone: `&mut self` |
 
 ## ee_net and ee_net_tcp
 
