@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::gfx::effect_beam::EeGfxBeamUnit;
+use crate::gfx::effect_file_mock::WordFile;
 use crate::gfx::effect_rising::{effect3d, effect3d_file};
 use crate::gfx::effect_state::EeGfxEffectRecord;
 use crate::gfx::effect_state::SaveVersion;
@@ -144,55 +145,6 @@ impl Host {
     fn field(&self) -> std::sync::Arc<farm::FieldMesh> {
         let built = self.installed.as_ref().expect("collision must be installed before the first tick");
         built.mesh.clone().expect("a live farm keeps its mesh")
-    }
-}
-
-#[derive(Default)]
-struct Mem {
-    items: Vec<u32>,
-    at: usize,
-}
-
-impl EffectFile for Mem {
-    fn is_open(&mut self) -> bool {
-        true
-    }
-    fn read_u32(&mut self, v: &mut u32) -> i32 {
-        let Some(&x) = self.items.get(self.at) else { return 3 };
-        self.at += 1;
-        *v = x;
-        0
-    }
-    fn read_i32(&mut self, v: &mut i32) -> i32 {
-        let mut x = 0;
-        let res = self.read_u32(&mut x);
-        *v = x as i32;
-        res
-    }
-    fn read_f32(&mut self, v: &mut f32) -> i32 {
-        let mut x = 0;
-        let res = self.read_u32(&mut x);
-        *v = f32::from_bits(x);
-        res
-    }
-    fn read_bool(&mut self, v: &mut bool) -> i32 {
-        let mut x = 0;
-        let res = self.read_u32(&mut x);
-        *v = x != 0;
-        res
-    }
-    fn write_u32(&mut self, v: u32) -> i32 {
-        self.items.push(v);
-        0
-    }
-    fn write_i32(&mut self, v: i32) -> i32 {
-        self.write_u32(v as u32)
-    }
-    fn write_f32(&mut self, v: f32) -> i32 {
-        self.write_u32(v.to_bits())
-    }
-    fn write_bool(&mut self, v: bool) -> i32 {
-        self.write_u32(v as u32)
     }
 }
 
@@ -357,10 +309,10 @@ fn the_queue_stores_the_field_and_the_draw_follows_it() {
 fn a_saved_farm_loads_and_repairs() {
     let (mut r, mut h, mut x) = made();
     r.farm.bb4 = true;
-    let mut f = Mem::default();
-    assert_eq!(effect3d_file(EeGfxEffect3DOp::Save, 0, &mut r, &mut f, SaveVersion::new(1, 0), &mut h), 0);
+    let mut f = WordFile::default();
+    assert_eq!(effect3d_file(EeGfxEffect3DOp::Save, Ok(()), &mut r, &mut f, SaveVersion::new(1, 0), &mut h), Ok(()));
     let mut l = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_FARM);
-    assert_eq!(effect3d_file(EeGfxEffect3DOp::Load, 0, &mut l, &mut f, SaveVersion::new(1, 0), &mut h), 0);
+    assert_eq!(effect3d_file(EeGfxEffect3DOp::Load, Ok(()), &mut l, &mut f, SaveVersion::new(1, 0), &mut h), Ok(()));
     assert_eq!(l.farm.area, r.farm.area);
     assert!(l.farm.rebuild && !l.farm.bb4);
     h.unit.built = true;
@@ -409,13 +361,13 @@ fn reloaded_crops_match_collision_and_draw_before_and_after_the_next_step() {
             step(&mut r, &mut h, &mut x);
         }
         assert_eq!(r.farm.sway.frame, frame);
-        let mut f = Mem::default();
-        assert_eq!(effect3d_file(EeGfxEffect3DOp::Save, OK, &mut r, &mut f, version, &mut h), OK);
+        let mut f = WordFile::default();
+        assert_eq!(effect3d_file(EeGfxEffect3DOp::Save, Ok(()), &mut r, &mut f, version, &mut h), Ok(()));
         let mut back = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_FARM);
         let mut other = Host::default();
         other.unit.built = true;
         let mut y = LogRaster::default();
-        assert_eq!(effect3d_file(EeGfxEffect3DOp::Load, OK, &mut back, &mut f, version, &mut other), OK);
+        assert_eq!(effect3d_file(EeGfxEffect3DOp::Load, Ok(()), &mut back, &mut f, version, &mut other), Ok(()));
         assert_eq!(f.at, f.items.len());
         assert_eq!(call(EeGfxEffect3DOp::Repair, &mut back, &mut other, &mut y), OK);
         for _ in 0..5 {
@@ -447,12 +399,12 @@ fn repaired_farms_keep_their_own_heights_when_adjacent_terrain_changes() {
         assert_ne!(before[0][0].z, before[0][1].z);
         for minor in [292, 293] {
             let version = SaveVersion::minor(minor);
-            let mut f = Mem::default();
-            assert_eq!(farm_file(false, &mut r, &mut f, version, &mut h), OK);
+            let mut f = WordFile::default();
+            assert_eq!(farm_file(false, &mut r, &mut f, version, &mut h), Ok(()));
             let mut back = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_FARM);
             let mut other = Host { unit: h.unit, ..Host::default() };
             let mut y = LogRaster::default();
-            assert_eq!(farm_file(true, &mut back, &mut f, version, &mut other), OK);
+            assert_eq!(farm_file(true, &mut back, &mut f, version, &mut other), Ok(()));
             assert_eq!(f.at, f.items.len());
             assert_eq!(call(EeGfxEffect3DOp::Repair, &mut back, &mut other, &mut y), OK);
             assert!(back.farm.pending_heights.is_none());
@@ -489,25 +441,25 @@ fn farm_height_records_reject_truncation_nonfinite_data_and_wrong_layouts() {
     let (mut r, mut h, mut x) = made();
     h.unit.built = true;
     call(EeGfxEffect3DOp::Step, &mut r, &mut h, &mut x);
-    let mut old = Mem::default();
-    assert_eq!(farm_file(false, &mut r, &mut old, SaveVersion::minor(292), &mut h), OK);
-    let mut f = Mem::default();
-    assert_eq!(farm_file(false, &mut r, &mut f, version, &mut h), OK);
+    let mut old = WordFile::default();
+    assert_eq!(farm_file(false, &mut r, &mut old, SaveVersion::minor(292), &mut h), Ok(()));
+    let mut f = WordFile::default();
+    assert_eq!(farm_file(false, &mut r, &mut f, version, &mut h), Ok(()));
     let start = old.items.len();
     assert_eq!(old.items, f.items[..start]);
     for end in start..f.items.len() {
-        let mut short = Mem { items: f.items[..end].to_vec(), at: 0 };
-        assert_ne!(farm_file(true, &mut r, &mut short, version, &mut h), OK);
+        let mut short = WordFile { items: f.items[..end].to_vec(), at: 0 };
+        assert_ne!(farm_file(true, &mut r, &mut short, version, &mut h), Ok(()));
     }
     for (index, value) in
         [(start, u32::MAX), (start + 1, f32::INFINITY.to_bits()), (f.items.len() - 1, f32::NAN.to_bits())]
     {
-        let mut broken = Mem { items: f.items.clone(), at: 0 };
+        let mut broken = WordFile { items: f.items.clone(), at: 0 };
         broken.items[index] = value;
-        assert_ne!(farm_file(true, &mut r, &mut broken, version, &mut h), OK);
+        assert_ne!(farm_file(true, &mut r, &mut broken, version, &mut h), Ok(()));
     }
     let mut back = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_FARM);
-    assert_eq!(farm_file(true, &mut back, &mut f, version, &mut h), OK);
+    assert_eq!(farm_file(true, &mut back, &mut f, version, &mut h), Ok(()));
     h.unit.tile_size = 3;
     assert_ne!(call(EeGfxEffect3DOp::Repair, &mut back, &mut h, &mut x), OK);
 }
@@ -517,12 +469,12 @@ fn farm_archive_keeps_legacy_boundaries_and_rejects_bad_motion_records() {
     let (mut r, mut h, mut x) = made();
     h.unit.built = true;
     call(EeGfxEffect3DOp::Step, &mut r, &mut h, &mut x);
-    let mut f = Mem::default();
+    let mut f = WordFile::default();
     let legacy = SaveVersion::minor(288);
-    assert_eq!(farm_file(false, &mut r, &mut f, legacy, &mut h), OK);
+    assert_eq!(farm_file(false, &mut r, &mut f, legacy, &mut h), Ok(()));
     let fields = f.items.len();
     f.items.push(0xdeadbeef);
-    assert_eq!(farm_file(true, &mut r, &mut f, legacy, &mut h), OK);
+    assert_eq!(farm_file(true, &mut r, &mut f, legacy, &mut h), Ok(()));
     assert_eq!(f.at, fields);
     assert_eq!(r.farm.sway, farm::Sway::default());
     let current = SaveVersion::minor(289);
@@ -530,17 +482,17 @@ fn farm_archive_keeps_legacy_boundaries_and_rejects_bad_motion_records() {
         f.at = 0;
         f.items.truncate(fields);
         f.items.extend_from_slice(extra);
-        assert_ne!(farm_file(true, &mut r, &mut f, current, &mut h), OK);
+        assert_ne!(farm_file(true, &mut r, &mut f, current, &mut h), Ok(()));
     }
 }
 
 #[test]
 fn previewing_a_move_cannot_change_the_saved_field_or_the_next_step() {
     fn saved(r: &mut EeGfxEffectRecord, h: &mut Host) -> Vec<u32> {
-        let mut file = Mem::default();
-        assert_eq!(crate::gfx::effect_state::save_base(r, &mut file, 3, 4), OK);
-        assert_eq!(crate::gfx::effect_state::save_3d(r, &mut file), OK);
-        assert_eq!(effect3d_file(EeGfxEffect3DOp::Save, 0, r, &mut file, SaveVersion::new(1, 0), h), OK);
+        let mut file = WordFile::default();
+        assert_eq!(crate::gfx::effect_state::save_base(r, &mut file, 3, 4), Ok(()));
+        assert_eq!(crate::gfx::effect_state::save_3d(r, &mut file), Ok(()));
+        assert_eq!(effect3d_file(EeGfxEffect3DOp::Save, Ok(()), r, &mut file, SaveVersion::new(1, 0), h), Ok(()));
         file.items
     }
 

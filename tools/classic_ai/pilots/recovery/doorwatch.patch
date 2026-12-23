@@ -1,0 +1,13 @@
+--- a/classic_lua/civ.lua
++++ b/classic_lua/civ.lua
+@@ -479,4 +479,10 @@
+                 if assigned[cid] and assigned[cid] ~= id then return end
+             end
++        end
++        if view.era >= ERA.copper then
++            local c = R.unit(ids[1])
++            print(string.format("classic_lua promote.offer id=%d type=%s pos=%d,%d hp=%d built=%d room=%d held=%d n=%d first=%d old=%s from=%d,%d target=%d",
++                id, u.type, u.x, u.y, u.hp, u.built and 1 or 0, room, u.garrisoned or 0, #ids, c.id,
++                c.action or "none", c.x, c.y, c.target or -1))
+         end
+         local status, _, sent = ai.garrison(ids, id)

@@ -233,7 +233,7 @@ pub(crate) fn in_cinematic(world: &ee_sim::World) -> bool {
 
 /// The current player's `mSelectedViewedUnit`.
 pub(crate) fn viewed_unit(world: &ee_sim::World) -> Option<PanelUnit> {
-    UnitHandle::from_u64(current(world)?.selected_viewed_unit_handle()).map(PanelUnit)
+    current(world)?.selected_viewed_unit_key().map(PanelUnit)
 }
 
 /// The current player's unit with this saved ID.
@@ -268,7 +268,7 @@ impl PanelUnit {
                 let owner = u.rts.mPlayer.map_or(0, |id| world.player_handle(id));
                 let class = u.unit.mUnitClass.and_then(|id| world.class(id));
                 Some(UnitTraits {
-                    complex: world.units().handle_of_opt(u.unit.mComplexUnit) != 0,
+                    complex: world.units().key_of_opt(u.unit.mComplexUnit).is_some(),
                     local: owner == local,
                     land_citizen: class.is_some_and(|c| c.fields.mCategory as u64 == CATEGORY_LAND_CITIZEN),
                     market: class.is_some_and(|c| c.fields.mUnitType as u64 == TYPE_MARKET_CP),
@@ -346,7 +346,7 @@ impl IconUnit {
     }
 
     pub(crate) fn cargo(self, index: usize, world: &ee_sim::World) -> Option<Self> {
-        UnitHandle::from_u64(self.view(world)?.cargo_handle(index)).map(Self)
+        self.view(world)?.cargo_key(index).map(Self)
     }
 
     pub(crate) fn unit_type(self, world: &ee_sim::World) -> u64 {
@@ -450,7 +450,7 @@ impl<'a> Targets<'a, '_> {
         self.first().is_some_and(|u| u.hit_points() > 0)
     }
     pub(crate) fn first_has_complex(&self) -> bool {
-        self.first().is_some_and(|u| u.complex_unit_handle() != 0)
+        self.first().is_some_and(|u| u.complex_key().is_some())
     }
     pub(crate) fn first_can_rally(&self) -> bool {
         self.first().and_then(|u| u.class()).is_some_and(|c| c.unit_class().fields.mCanSetRallyPoint)
@@ -506,13 +506,13 @@ pub(crate) fn hot_key_units(
     complexes.clear();
     {
         let Some(player) = current(sim_world) else { return Vec::new() };
-        let first = player.player().objects.mFirstUnit.raw();
+        let first = player.player().objects.mFirstUnit;
         let group = player.selected_group_id();
         let target = Ge3DPoint { x: target[0], y: target[1], z: 0.0 };
         // The selection, unit chain and all related views belong to one world.
         // No host calls or world reacquisition during the walk.
         read_unit_in(
-            UnitKey::Handle(first),
+            UnitKey::of(first),
             |world, head| {
                 let selected = group.and_then(|id| world.groups().get(id)).map_or(&[][..], |g| g.units.as_slice());
                 let mut out = Vec::new();
@@ -551,7 +551,7 @@ pub(crate) fn hot_key_units(
                     r.c_on_tile = c.tile_xy().0 != -10000;
                     r.c_contained = c.container_id().is_some();
                     r.c_disabled = c.complex_fields().mIsDisabled;
-                    r.c_has_previous_part = c.previous_part_handle() != 0;
+                    r.c_has_previous_part = c.previous_part_key().is_some();
                     r.c_goal_kind = c.goal().map(|(kind, _)| kind as u32);
                     r.c_family = cc.map_or(0, |k| k.family() as u32);
                     r.c_ammo = cc.map_or(0, |k| k.unit_class().fields.mAmmoType as u32);

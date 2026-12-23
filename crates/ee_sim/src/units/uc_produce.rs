@@ -159,14 +159,13 @@ impl Orientation {
         let Some(crate::world::GoalKind::AttackUnit(attack)) = world.goals().kind_state(first) else {
             return Self::None;
         };
-        let target = UnitHandle::opt_u64(attack.target);
-        if target == 0 {
+        let Some(target) = attack.target else {
             return Self::None;
-        }
-        let complex = super::rec::complex_handle_in(world, target);
+        };
+        let complex = super::rec::complex_of(world, Some(target));
         let container = super::rec::unit_in(world, complex)
             .and_then(|u| u.complex.mContainer)
-            .and_then(|id| world.units().handle_of(id));
+            .and_then(|id| world.units().key_of(id));
         Self::Attack(super::unit_geom::position_of_in(world, container.unwrap_or(target)))
     }
 }
@@ -664,11 +663,11 @@ pub(crate) mod game {
             return None;
         }
         let crate::world::GoalKind::AttackUnit(attack) = order.kind? else { return None };
-        let target = UnitHandle::opt_u64(attack.target);
+        let target = attack.target;
         let record = rec::unit_in(world, target)?;
         let tile = (i64::from(record.rts.mTileX), i64::from(record.rts.mTileY));
-        crate::units::eu_body::gather_class_in(world, (UnitHandle::opt_u64(created), target), tile, (false, true))?;
-        Some(UnitHandle::from_u64(target))
+        crate::units::eu_body::gather_class_in(world, (created, target), tile, (false, true))?;
+        Some(target)
     }
     fn place(world: &crate::World, request: FindPlacement, matrix: &mut [[f32; 4]; 4]) -> bool {
         let mut transform = ee_base::math::types::GeTransformation { m: *matrix };
@@ -749,13 +748,7 @@ pub(crate) mod game {
             m: [[f32; 4]; 4],
             sim_world: &mut crate::World,
         ) -> Option<UnitHandle> {
-            UnitHandle::from_u64(crate::units::uck_dispatch::game::produce_at(
-                self.records.owner,
-                UnitHandle::opt_u64(unit),
-                class,
-                m,
-                sim_world,
-            ))
+            crate::units::uck_dispatch::game::produce_at(self.records.owner, unit, class, m, sim_world)
         }
         fn finish_placement(
             &mut self,
@@ -977,12 +970,12 @@ pub(crate) mod game {
                     class?
                         .fields
                         .mIsParatrooperBomber
-                        .then(|| crate::units::uca_air::CarrierLoad::read(world, UnitHandle::opt_u64(carrier), -1))
+                        .then(|| crate::units::uca_air::CarrierLoad::read(world, carrier, -1))
                 },
                 sim_world,
             );
             if let Some(plan) = plan {
-                crate::units::uca_air::carrier_aircraft(self, UnitHandle::opt_u64(carrier), plan, sim_world);
+                crate::units::uca_air::carrier_aircraft(self, carrier, plan, sim_world);
             }
         }
     }

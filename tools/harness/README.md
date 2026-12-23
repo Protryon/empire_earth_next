@@ -182,7 +182,7 @@ the discovery browser, the Internet's staging room, and the launch over the LAN 
 offset, no relay). Pass: `RESULT PASS lan-game`; evidence `build/lan_game/<time>[-s<K>]/`.
 
 ```
-python -I tools/harness/slot.py run --owner <branch> -- python -I tools/harness/lan_game.py --data TREE [--return-via-summary] [--chat-smoke] [--direct-join] [--password-join] [--share-file saved] [--mods DIR [--joiner-without-mods]]
+python -I tools/harness/slot.py run --owner <branch> -- python -I tools/harness/lan_game.py --data TREE [--return-via-summary] [--chat-smoke] [--direct-join] [--password-join] [--share-file saved] [--mods DIR [--joiner-without-mods]] [--mod-command]
 ```
 
 - The run: the host opens the LAN page (its Direct Connect tab and Add dialog, Options with the lobby's name
@@ -193,8 +193,10 @@ python -I tools/harness/slot.py run --owner <branch> -- python -I tools/harness/
   page, out of the game (its LAN session ended). `--chat-smoke`: a staging chat line each way.
   `--password-join`: a wrong password first (the refusal's message box), then the right one.
   `--share-file saved`: after the play the host saves the game (`GateShare`), both leave through the summary, and the
-  host hosts a second game that plays the save. The joiner, on a second stage and with its own copy deleted, gets the
-  file from the host's pocket lobby; after the launch its file must equal the host's, and both play again.
+  host hosts a second game that plays the save. The joiner, on a second stage and with another file of that name, gets
+  the file from the host's pocket lobby; after the launch its file must equal the host's, its own must be there as
+  `GateShare (2).ees`, and both play again. `--joiner-orders`: the joiner's units gather and walk before the play, and
+  both ends' game logs must hold the same orders, all the joiner's.
 - `--ai-players N`: the host adds N computers through the staging room's slot lists. `--time-factor F` runs both ends
   F x real time, `--max-game-seconds S` plays to that game time.
 - `--checksums`: both ends write the simulation's checksums after every physics tick (`EE_TEST_CHECKSUMS=<file>`, taken

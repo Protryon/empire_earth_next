@@ -256,7 +256,13 @@ pub(crate) fn preview_wall_rust(
     let mut corners = vec![0 as i32; long_tiles.len()];
     let world = sim_world.rts_record;
     let world_player = world.mPlayers[player as usize];
-    sys::ee_units_uu_pick_wall_pieces(owner, world.mMap as usize as u64, &long_tiles, &mut corners, sim_world);
+    sys::ee_units_uu_pick_wall_pieces(
+        owner,
+        ee_sim::ids::MapHandle::from_raw(world.mMap),
+        &long_tiles,
+        &mut corners,
+        sim_world,
+    );
     ee_sim::units::ghost_make::build_wall_ghosts(
         &mut crate::gamecpp::ghost_preview::footprint(owner, &session.ghost_units),
         &long_tiles,
@@ -495,23 +501,30 @@ pub(crate) fn tt_engine_ai_name(ai: usize, out: EeScreensShimOut) {
 
 use crate::editor::editor_whole::SewKind;
 fn sea_new_and_release(kind: SewKind, sim_world: &mut ee_sim::World) {
-    let action = crate::gamecpp::editor_actions_host::sea_new(kind, sim_world);
-    crate::gamecpp::game_actions_cpp_host::release(action, sim_world);
+    crate::gamecpp::editor_actions_host::sea_new(kind, sim_world).release(sim_world);
 }
 
 /// Live camera bounds in editor coordinate order.
 pub(crate) fn editor_scroll_edges() -> [f32; 4] {
-    let scroll = crate::editor::editor_form_ffi::shown_edge_scroll();
-    crate::gamecpp::game_actions_cpp_host::with_fields(scroll, |r| {
-        let e = r.data.edges;
-        [e.left, e.top, e.right, e.bottom]
-    })
-    .unwrap_or_default()
+    crate::editor::editor_form_ffi::shown_edge_scroll()
+        .and_then(|scroll| {
+            crate::gamecpp::game_actions_cpp_host::with_fields(scroll.handle(), |r| {
+                let e = r.data.edges;
+                [e.left, e.top, e.right, e.bottom]
+            })
+        })
+        .unwrap_or_default()
 }
 
 /// `EEARust::mEdges = GERectangle(left, top, right, bottom)`.
-pub(crate) fn ga_set_edges(action: usize, left: f32, top: f32, right: f32, bottom: f32) {
-    crate::gamecpp::game_actions_cpp_host::with_fields(action, |r| {
+pub(crate) fn ga_set_edges(
+    scroll: &crate::gamecpp::game_actions_cpp_host::GameAction,
+    left: f32,
+    top: f32,
+    right: f32,
+    bottom: f32,
+) {
+    crate::gamecpp::game_actions_cpp_host::with_fields(scroll.handle(), |r| {
         r.data.edges = ee_base::math::types::GeRectangle { bottom, left, right, top };
     });
 }
@@ -847,7 +860,7 @@ pub(crate) fn cur_can_gather(ctx: &CursorRead, flags: u32, sim_world: &ee_sim::W
             Some(
                 ee_sim::units::eu_body::gather_class_in(
                     world,
-                    (UnitHandle::opt_u64(worker), target as u64),
+                    (worker, UnitHandle::from_raw(target)),
                     tile,
                     (false, false),
                 )
@@ -862,8 +875,9 @@ pub(crate) fn cur_can_gather(ctx: &CursorRead, flags: u32, sim_world: &ee_sim::W
 pub(crate) fn cur_convert(ctx: &CursorRead, index: u32, sim_world: &mut ee_sim::World) -> bool {
     let target_cx = r::complex_of(ctx.target_handle(sim_world), sim_world);
     let owner = ctx.owner.unwrap_or_else(|| r::user_interface().owner);
-    let u = ctx.members(sim_world).get(index as usize).map_or(0, |unit| unit.raw_u64());
-    let (result, shielded) = ee_sim::units::ucp_people::game::conversion(owner, u, target_cx as u64, sim_world);
+    let u = ctx.members(sim_world).get(index as usize).copied();
+    let target = UnitHandle::from_raw(target_cx);
+    let (result, shielded) = ee_sim::units::ucp_people::game::conversion(owner, u, target, sim_world);
     if let Some(value) = shielded {
         crate::ui_host::obj_direct::cur_set_shielded(value);
     }
@@ -925,11 +939,9 @@ pub(crate) fn mf_first_selected(call: &mut FormCallHead, sim_world: &ee_sim::Wor
 
 pub(crate) fn first_distance_squared(call: &FormCallHead, x: f32, y: f32, z: f32, sim_world: &ee_sim::World) -> f32 {
     let owner = call.owner.or(call.scope.owner).expect("selected unit requires world owner");
-    let cx = (|w: &ee_sim::World| {
-        let Some(first) = call.o.mFirst.and_then(|id| w.units().get(id)) else { return 0 };
-        w.units().handle_of_opt(first.unit.mComplexUnit)
-    })(sim_world);
-    ee_sim::units::uc_rest::game::distance_3d(owner, UnitHandle::from_u64(cx), [x, y, z], sim_world)
+    let units = sim_world.units();
+    let cx = call.o.mFirst.and_then(|id| units.key_of_opt(units.get(id)?.unit.mComplexUnit));
+    ee_sim::units::uc_rest::game::distance_3d(owner, cx, [x, y, z], sim_world)
 }
 
 pub(crate) fn player_add_event(x: i64, y: i64, kind: i32, sim_world: &mut ee_sim::World) {
@@ -1042,9 +1054,8 @@ pub(crate) fn mf_info_load_sound(call: &FormCallHead, sample: EeScreensShimULong
 
 pub(crate) fn mf_scroll_set_edges(call: &FormCallHead, left: f32, top: f32, right: f32, bottom: f32) {
     let form = call.o.mForm;
-    let Some(scroll) = crate::hud::main_form_fields::with_scroll(form, |slot| slot.handle()) else { return };
-    if scroll != 0 {
-        ga_set_edges(scroll, left, top, right, bottom);
+    if let Some(scroll) = crate::hud::main_form_fields::with_scroll(form, |slot| slot.share()) {
+        ga_set_edges(&scroll, left, top, right, bottom);
     }
 }
 
@@ -1223,11 +1234,12 @@ pub(crate) fn md_can_convert(call: &FormCallHead, unit: i64, sim_world: &mut ee_
     let owner = call.owner.or(call.scope.owner).expect("live conversion owner");
     let u = crate::gamecpp::message::with_selected_members(
         pl,
-        |members| members.get(unit as u32 as usize).map_or(0, |unit| unit.raw_u64()),
+        |members| members.get(unit as u32 as usize).copied(),
         sim_world,
     );
     let picked_cx = r::complex_of(r::unit_handle_opt(call.o.mPicked, sim_world), sim_world);
-    let (result, in_range) = ee_sim::units::ucp_people::game::conversion(owner, u, picked_cx as u64, sim_world);
+    let (result, in_range) =
+        ee_sim::units::ucp_people::game::conversion(owner, u, UnitHandle::from_raw(picked_cx), sim_world);
     if let Some(value) = in_range {
         crate::ui_host::obj_direct::md_in_range_set(value);
     }

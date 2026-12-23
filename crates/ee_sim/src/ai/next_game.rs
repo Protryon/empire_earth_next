@@ -17,7 +17,7 @@ use crate::units::player::PlayerMutation;
 use std::collections::BTreeMap;
 use std::ffi::{CStr, CString};
 
-use crate::ai::personality::trace_on;
+use crate::ai::personality::{trace_hash_on, trace_on};
 use crate::ai::CpHandle;
 use crate::ai::Session;
 use std::rc::Rc;
@@ -834,7 +834,7 @@ fn scan(world: &crate::World, g: &Seat<'_>, s: &mut NextState, now: i32) {
         for (u, c) in living(world, o) {
             if !u.tile_in(world).is_some_and(seen)
                 || u.stats().is_none()
-                || world.units().handle_of_opt(c.complex_fields().mContainer) != 0
+                || world.units().key_of_opt(c.complex_fields().mContainer).is_some()
             {
                 continue;
             }
@@ -1757,7 +1757,7 @@ fn killer_in(world: &crate::World, c: &UnitView<'_>, x: i32, y: i32) -> (i32, i3
             }
         } else if kclass.category() == CAT_LAND_CITIZEN {
             'c'
-        } else if k.complex_unit_handle_in(world) != 0 && hp(k) > 0 && soldier_class(k, &kclass) {
+        } else if k.complex_key_in(world).is_some() && hp(k) > 0 && soldier_class(k, &kclass) {
             's'
         } else if domains(&kclass) & MOVEMENT_SEA != 0 {
             'n'
@@ -1791,7 +1791,7 @@ fn around(
         }
         for (u, c) in living(world, o) {
             if u.stats().is_none()
-                || world.units().handle_of_opt(c.complex_fields().mContainer) != 0
+                || world.units().key_of_opt(c.complex_fields().mContainer).is_some()
                 || xy(&u).0 == NO_TILE
             {
                 continue;
@@ -2086,7 +2086,7 @@ fn new_host(
                 print(owner.expect("a gameplay script prints in its World").owner(), me, text)
             }) as lua_host::WriteFn
         }),
-        check_memory: true,
+        check_memory: false, // only at the steps `NextState::memory_check_due` names
         world: publication,
         open: scripts.map(|_| (crate::ai::units_bind::ee_ai_units_open as lua_host::OpenFn, me)),
     };
@@ -2229,6 +2229,7 @@ fn run_orders(host: &dyn TickHost, session: &Session, me: CpHandle, orders: &Val
 struct StepInputs {
     lua: LuaHost,
     started: bool,
+    check_memory: bool,
     results: Vec<next_save::OrderResult>,
 }
 
@@ -2237,6 +2238,7 @@ impl StepInputs {
         Self {
             lua: s.lua.take().expect("ready strategy"),
             started: std::mem::replace(&mut s.started, true),
+            check_memory: s.memory_check_due(),
             results: std::mem::take(&mut s.results),
         }
     }
@@ -2274,7 +2276,7 @@ fn strategy_step(
     turn: ScriptTurn,
     host: &dyn TickHost,
 ) {
-    let StepInputs { mut lua, started, results } = match turn {
+    let StepInputs { mut lua, started, check_memory, results } = match turn {
         ScriptTurn::Missing(message) => {
             error(session, sample(host, me), "load", STATUS_NO_FILE, message.as_bytes());
             return;
@@ -2299,7 +2301,7 @@ fn strategy_step(
     let mut orders = Value::Nil;
     let mut found = false;
     if !started {
-        if !lua.entry(Some(owner), c"init", true, &input, 0, &mut orders, &mut found) {
+        if !(lua.entry(Some(owner), c"init", true, &input, 0, &mut orders, &mut found) && lua.check_memory()) {
             let (st, e) = last_error(&lua);
             script_error(session, host, me, "init", st, &e);
         } else {
@@ -2313,6 +2315,18 @@ fn strategy_step(
         end_turn(session, host, me, lua);
         script_error(session, host, me, "step", st, &e);
         return;
+    }
+    if (check_memory || trace_hash_on(session)) && !lua.check_memory() {
+        let (st, mut e) = last_error(&lua);
+        if check_memory {
+            let since = format!(" (put there since the last good check; every {MEMORY_CHECK_STEPS}th step is checked)");
+            e.extend_from_slice(since.as_bytes());
+            end_turn(session, host, me, lua);
+            script_error(session, host, me, "memory", st, &e);
+            return;
+        }
+        // The trace names the step at once, but fails nothing: only one machine may be tracing.
+        error(session, sample(host, me), "memory", st, &e);
     }
     end_turn(session, host, me, lua);
     let has_shadow = edit_state(host, me, |s| s.shadow.is_some());

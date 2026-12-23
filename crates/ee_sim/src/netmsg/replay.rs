@@ -364,7 +364,7 @@ impl Work {
                 let mut record = Record::new(message.kind, &mut message.fields);
                 crate::units::ffi::unit_order(
                     store,
-                    PlayerHandle::opt_u64(player),
+                    player,
                     group.map_or(0, crate::ids::GroupId::to_raw),
                     order,
                     sim_world,
@@ -395,6 +395,7 @@ impl Message<'_> {
             Some(AcceptedEdit::Player(order)) => return Ok(order.apply_in(world).map(Work::Player)),
             Some(AcceptedEdit::Daylight(command)) => pending.push(command),
             Some(AcceptedEdit::Cheat(order)) => return Ok(order.resolve(world, rules.cheats_enabled).map(Work::Cheat)),
+            Some(AcceptedEdit::Mod(command)) => command.apply(world),
             Some(AcceptedEdit::EndCinematic) => {
                 crate::scenario::round::end_cinematic(world, rules.victory.ok_or(())?).map_err(|_| ())?;
             }

@@ -100,9 +100,7 @@ pub fn plan(
             GoalPlan::new(GOAL_HEAL_UNIT, b1c, GoalAction::NewHeal, GoalArgs::Unit(Some(unit(target)?)))
         }
         Patrol { b1c } => GoalPlan::new(GOAL_PATROL, b1c, GoalAction::PatrolNewEmpty, GoalArgs::None),
-        PatrolRoute { route, target, b1c } => {
-            GoalPlan::patrol_route(b1c, PatrolGroupId::from_raw(route.0), unit(target))
-        }
+        PatrolRoute { route, target, b1c } => GoalPlan::patrol_route(b1c, route, unit(target)),
         Location { point, forced, rotating, facing, group_movement } => {
             let mut p = location(true, forced, rotating, point, facing);
             p.group_movement = Some(group_movement);
@@ -141,7 +139,7 @@ pub fn plan(
 /// through the host here would re-enter the world for each goal argument.
 fn plan_in(w: &crate::World, spec: &EeGoalSpec) -> Option<GoalPlan> {
     let units = w.units();
-    let unit = |id| UnitHandle::from_raw(w.unit_ids.resolve(id, crate::units::ffi::UnitLookup::Live));
+    let unit = |id| w.unit_ids.resolve(id, crate::units::ffi::UnitLookup::Live);
     let complex_of = |u: UnitHandle| units.get_by_handle(u).and_then(|unit| units.key_of(unit.unit.mComplexUnit?));
     let player_of = |u: UnitHandle| units.get_by_handle(u).and_then(|unit| w.player_key(unit.rts.mPlayer?));
     plan(spec, &unit, &complex_of, &player_of)

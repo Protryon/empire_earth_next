@@ -85,7 +85,7 @@ impl Repair {
             let player = crate::units::player_units::Roster::OwnerOf(Some(unit))
                 .resolve_key(world)
                 .expect("live player for mLists");
-            player_lists::append_stranded(world, player, vec![unit.raw_u64()]);
+            player_lists::append_stranded(world, player, vec![unit]);
         }
         self.restore_behavior(world, unit);
         links::Resource::Last.apply(world, unit);

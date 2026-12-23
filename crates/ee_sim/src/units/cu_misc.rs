@@ -83,13 +83,13 @@ impl super::cu_records::RecordQuery for ViewerScan {
             |w, index| (index < count).then(|| Query::PlayerAt(index as u16).get(w, unit)),
             |w, player| {
                 with_player_in(w, PlayerLookup::SlotOf(PlayerHandle::from_u64(player as u64)), |p| {
-                    p.objects.mViewedUnit.raw() as u64 == UnitHandle::opt_u64(self.part)
+                    p.objects.mViewedUnit == self.part
                 })
                 .unwrap_or(false)
             },
             |w, player| {
                 with_player_in(w, PlayerLookup::SlotOf(PlayerHandle::from_u64(player as u64)), |p| {
-                    p.objects.mSelectedViewedUnit.raw() as u64 == UnitHandle::opt_u64(self.part)
+                    p.objects.mSelectedViewedUnit == self.part
                 })
                 .unwrap_or(false)
             },
@@ -232,7 +232,7 @@ impl Cleanup {
                     return CleanupCall::Move(part, z);
                 }
                 Self::Deactivate(part) => {
-                    crate::app::active_ffi::queue_unit_in(step.world, UnitHandle::opt_u64(part), false);
+                    crate::app::active_ffi::queue_unit_in(step.world, part, false);
                     let next = LinkedUnit::NextPart.get(step.world, part);
                     if next.is_some() {
                         *self = Self::Move(next);
@@ -278,7 +278,7 @@ impl Cleanup {
                 }
                 Self::ClearCloak(key) => {
                     // The callback can replace the unit at the same address.
-                    if let Some(handle) = step.world.units().handle_of(key) {
+                    if let Some(handle) = step.world.units().key_of(key) {
                         super::uc_body::UnitEdit::Cloaked(0).apply_in(step.world, handle);
                     }
                     *self = Self::Finish;
@@ -543,7 +543,7 @@ impl super::step::UnitStep<'_> {
             if class.is_none() {
                 return;
             }
-            let Some(tile) = super::rec::TileSource::Unit(UnitHandle::opt_u64(self.handle)).in_world(self.world) else {
+            let Some(tile) = super::rec::TileSource::Unit(self.handle).in_world(self.world) else {
                 return;
             };
             if !water_or_space(tile.terrain_type()) {
@@ -889,7 +889,7 @@ pub fn set_gathered_resource<H: CuHost + ?Sized>(
 
 struct WaitingSearch {
     old: Option<UnitHandle>,
-    units: Vec<u64>,
+    units: Vec<UnitHandle>,
     sample: f32,
 }
 
@@ -1358,7 +1358,7 @@ impl PartLink {
                 Self::Install => {
                     attach_part(&mut step, previous);
                     if deactivate {
-                        crate::app::active_ffi::queue_unit_in(step.world, UnitHandle::opt_u64(step.handle), false);
+                        crate::app::active_ffi::queue_unit_in(step.world, step.handle, false);
                     }
                     return None;
                 }

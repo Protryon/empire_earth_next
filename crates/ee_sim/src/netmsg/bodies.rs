@@ -321,6 +321,8 @@ pub mod t {
     pub const EXCHANGE_RESOURCES: u8 = 0xae;
     /// port: `EEMComputerAI`
     pub const COMPUTER_AI: u8 = 0xaf;
+    /// port: a mod's command
+    pub const MOD_COMMAND: u8 = 0xb0;
 }
 
 /// A unit order: the units lane's body (ee_units' `ee_units_*`) with the message's members.
@@ -568,13 +570,7 @@ impl<H: MsgHost + ?Sized> Body<'_, '_, H> {
     ) -> OrderResult {
         #[cfg(not(test))]
         {
-            crate::units::ffi::unit_order(
-                self.owner,
-                PlayerHandle::opt_u64(player),
-                group.map_or(0, GroupId::to_raw),
-                order,
-                sim_world,
-            )
+            crate::units::ffi::unit_order(self.owner, player, group.map_or(0, GroupId::to_raw), order, sim_world)
         }
         #[cfg(test)]
         {
@@ -646,6 +642,9 @@ fn accepted_edit<'r>(
     }
     if message_type == t::CHEAT_CODE {
         return Some(AcceptedEdit::Cheat(AcceptedCheat { slot, code: record.i32(1), parameter: record.i32(2) }));
+    }
+    if message_type == t::MOD_COMMAND {
+        return Some(AcceptedEdit::Mod(AcceptedModCommand { slot, bytes: list.to_vec() }));
     }
     if message_type == t::RESIGN {
         return Some(AcceptedEdit::Resign(AcceptedResignation { slot }));
@@ -1226,6 +1225,21 @@ pub enum AcceptedEdit<'r> {
     Daylight(DaylightCommand),
     Resign(AcceptedResignation),
     Cheat(AcceptedCheat),
+    /// port: a mod's command, for the mods' handlers
+    Mod(AcceptedModCommand),
+}
+
+/// A mod's command. The slot is the one the message came from; what the bytes say is checked when it runs.
+pub struct AcceptedModCommand {
+    pub slot: u8,
+    pub bytes: Vec<u8>,
+}
+
+impl AcceptedModCommand {
+    pub fn apply(&self, world: &mut crate::World) {
+        let player = accepted::sender(world, self.slot).map(crate::world::Player::raw_id);
+        world.run_mod_command(player.and_then(|id| crate::ids::PlayerId::new(u8::try_from(id).ok()?)), &self.bytes);
+    }
 }
 
 /// The transport already accepted this frame. Check the sender and
@@ -2789,7 +2803,7 @@ mod tests {
         unit.unit.mUnitClass = Some(class_id);
         let (key, handle) = world.units_mut().insert(unit, false);
         let mut staged = Box::new(Player::new());
-        staged.buckets[7].first = handle as usize;
+        staged.buckets[7].first = crate::ids::UnitHandle::from_u64(handle);
         staged.buckets[7].count = 1;
         let source = world.register_unplaced_player(staged);
         let mut header = crate::world::view_tests::FakeWorld::default();

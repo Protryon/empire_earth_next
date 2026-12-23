@@ -19,7 +19,7 @@ pub const FORM_DIPLOMACY: u32 = 27;
 
 /// Snapshot reads can run while another dialog covers diplomacy.
 fn model(nav: &mut super::nav::Nav) -> Option<&mut super::nav::Model> {
-    nav.model_of(FORM_DIPLOMACY)
+    nav.model_of(crate::iced_ui::ScreenId::Diplomacy)
 }
 
 #[cfg(not(test))]

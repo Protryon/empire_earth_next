@@ -163,7 +163,7 @@ pub trait UnitAddress: Copy {
 }
 impl UnitAddress for super::rec::UnitRef {
     fn handle(self, _: &crate::World) -> Option<UnitHandle> {
-        UnitHandle::from_u64(self.handle)
+        self.handle
     }
     fn id(self, world: &crate::World, _: Option<UnitHandle>) -> Option<crate::ids::UnitId> {
         self.id_in(world.units())
@@ -186,7 +186,7 @@ impl UnitAddress for u64 {
 }
 impl UnitAddress for OrderId {
     fn handle(self, world: &crate::World) -> Option<UnitHandle> {
-        UnitHandle::from_raw(super::ffi::UnitLookup::Live.resolve_in(world, self.0))
+        super::ffi::UnitLookup::Live.resolve_in(world, self.0)
     }
 }
 impl UnitQueries {

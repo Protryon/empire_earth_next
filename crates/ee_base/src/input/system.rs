@@ -116,10 +116,9 @@ pub fn key_names(first_id: u32) -> Vec<Vec<u8>> {
 /// `ISInitialize`: the devices, the system keyboard and the system mouse; a second call replaces them.
 /// `key_names_from` names the keys from the resource strings starting at that id ([`key_names`]; `None`: the English
 /// table); `has_window` lets the mouse take the window's pointer into relative mode; `double_press_delay` is the
-/// longest time in ms between two presses of a double press. [`shutdown`] is registered to run at the game's shutdown.
+/// longest time in ms between two presses of a double press. The game's shutdown calls [`shutdown`].
 pub fn initialize(has_window: bool, key_names_from: Option<u32>, double_press_delay: u32) {
     let names = key_names_from.map(key_names);
-    crate::util::system::register_shutdown(|_forced| shutdown());
     let (mut keyboard_device, mut mouse_device) = (Device::new(), Device::new());
     let keyboard = Keyboard::new(names.as_deref(), Some(&mut keyboard_device), now(), double_press_delay);
     if has_window {

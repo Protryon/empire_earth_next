@@ -1,0 +1,16 @@
+--- a/classic_lua/econ.lua
++++ b/classic_lua/econ.lua
+@@ -1056,5 +1056,5 @@
+             local u = idle[k]
+             local d = R.d2(u.x, u.y, job.x, job.y)
+-            if d * 2 < old and (not dd or d < dd) and not R.tower_risk(memory, u, job, true)
++            if d <= 36 and (not dd or d < dd) and not R.tower_risk(memory, u, job, true)
+                     and ai.reach(u.x, u.y, job.x, job.y) then
+                 best, dd = k, d
+@@ -1185,5 +1185,5 @@
+                         if R.gatherers(target.id) < T.b(memory, "mining_limit") then
+                             if R.tower_risk(memory, idle[1], target) then break end
+-                            local u = table.remove(idle, nearer(target, r, false))
++                            local u = table.remove(idle, nearer(target, r, true))
+                             R.send_to_gather(memory, u.id, target)
+                             n = n - 1

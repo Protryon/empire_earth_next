@@ -428,7 +428,8 @@ impl TargetSite {
     fn read(world: &crate::World, handle: Option<UnitHandle>) -> Self {
         let units = world.units();
         let Some(unit) = units.get_by_handle(handle) else { return Self::Single([0; 2]) };
-        if units.handle_of_opt(unit.complex.mPreviousPart) == 0 && units.handle_of_opt(unit.complex.mNextPart) == 0 {
+        if units.key_of_opt(unit.complex.mPreviousPart).is_none() && units.key_of_opt(unit.complex.mNextPart).is_none()
+        {
             return Self::Single([unit.rts.mTileX, unit.rts.mTileY]);
         }
         let head = crate::units::cu_inline::outermost_carrier(units, unit);
@@ -622,7 +623,7 @@ impl SiteData for crate::World {
     }
 
     fn live_unit(&self, id: u32) -> Option<UnitHandle> {
-        UnitHandle::from_u64(super::ffi::UnitLookup::Live.resolve_in(self, id) as u64)
+        super::ffi::UnitLookup::Live.resolve_in(self, id)
     }
     fn calamity_cast(&self, unit: Option<UnitHandle>) -> Option<Cast> {
         let goal = super::unit_queries::UnitQueries { unit, class: None }.resolve(self).current_goal();
@@ -639,7 +640,7 @@ impl SiteData for crate::World {
     }
     fn part_left_out(&self, unit: Option<UnitHandle>) -> bool {
         let class = super::rec::unit_class_handle_in(self, unit);
-        super::uck_dispatch::part_left_out_in(self, class, UnitHandle::opt_u64(unit))
+        super::uck_dispatch::part_left_out_in(self, class, unit)
     }
     fn target_site(&self, unit: Option<UnitHandle>) -> TargetSite {
         TargetSite::read(self, unit)
@@ -724,7 +725,7 @@ pub trait SiteEdit: SiteData {
 impl SiteEdit for crate::World {
     type Refresh = crate::world::ui_posts::IconRefresh;
     fn set_hit_points(&mut self, unit: Option<UnitHandle>, value: i32) -> Option<Self::Refresh> {
-        super::eu_body::set_points_in(self, UnitHandle::opt_u64(unit), i64::from(value))
+        super::eu_body::set_points_in(self, unit, i64::from(value))
     }
     fn raise_stat(&mut self, player: Option<PlayerHandle>, series: i32) {
         crate::units::player_stats::series(player, series).raise_in(self, 1);
@@ -824,7 +825,7 @@ pub trait UbHost {
         &mut self,
         player: Option<PlayerHandle>,
         unit_type: u32,
-        units: &mut Vec<u64>,
+        units: &mut Vec<UnitHandle>,
         sim_world: &crate::World,
     ) -> bool;
     fn replace_research(&mut self, unit: Option<UnitHandle>, change: [i32; 2], sim_world: &mut crate::World);
@@ -1413,7 +1414,7 @@ pub fn replace_queued_technology<H: UbHost + ?Sized>(
     for unit_type in producers {
         if h.append_units(player, unit_type, &mut units, sim_world) {
             for &unit in &units {
-                h.replace_research(UnitHandle::from_u64(unit), [id, new_technology as i32], sim_world);
+                h.replace_research(Some(unit), [id, new_technology as i32], sim_world);
             }
         }
     }
@@ -1631,14 +1632,14 @@ impl WaitingWorkers for super::uu_cases::View<'_> {
 pub fn waiting_gatherer<H: WaitingWorkers + ?Sized>(
     h: &mut H,
     unit: Option<UnitHandle>,
-    mut units: Vec<u64>,
+    mut units: Vec<UnitHandle>,
     random: f32,
 ) -> Option<UnitHandle> {
     crate::combat::search::permute(&mut units, ee_base::math::um::lrintf(random));
     units
         .into_iter()
         .find_map(|candidate| {
-            let (complex, resource) = h.waiting_resource(UnitHandle::from_u64(candidate))?;
+            let (complex, resource) = h.waiting_resource(Some(candidate))?;
             (resource == unit).then_some(complex)
         })
         .unwrap_or(None)
@@ -1827,7 +1828,7 @@ impl HealthWalk {
             if kind != self.unit_type || hp <= 0 || foundation {
                 continue;
             }
-            let handle = complex.as_handle();
+            let handle = complex.key();
             let scaled = ee_base::math::um::lrintf(hp as f32 * self.ratio).max(1);
             if let Some(ui) = crate::units::eu_body::set_points_in(w, handle, i64::from(scaled)) {
                 return Some(HealthUpgrade { walk: self, ui });
@@ -1841,7 +1842,7 @@ impl HealthWalk {
 /// same arena supplies the next link, complex part and effect table.
 pub(crate) fn mark_generated(world: &mut crate::World, player: Option<PlayerHandle>) {
     let Some(owner) = world.player_by_handle(player) else { return };
-    let first = owner.objects.mFirstUnit.raw() as u64;
+    let first = owner.objects.mFirstUnit;
     let (areas, units) = world.effects_and_units();
     let mut current = units.get_by_handle(first);
     while let Some(unit) = current {
@@ -1989,8 +1990,7 @@ pub mod game {
                 };
                 if matches!(movement, TileMove::Snapped) {
                     if let Some((class, point)) = TileUpdate::flight_waypoint(step.world, unit) {
-                        let height =
-                            crate::units::ucn_noted::height_at_in(step.world, class, UnitHandle::opt_u64(unit), point);
+                        let height = crate::units::ucn_noted::height_at_in(step.world, class, unit, point);
                         crate::units::eu_more::record::UnitEdit::Height(height).apply_in(step.world, unit);
                     }
                     let tile = update.tile;
@@ -2018,13 +2018,7 @@ pub mod game {
                 }
                 TileMove::Snap(origin) => {
                     let [x, y] = update.tile;
-                    crate::units::eu_body::game::finish_move(
-                        owner,
-                        UnitHandle::opt_u64(unit),
-                        origin,
-                        (x.into(), y.into()),
-                        sim_world,
-                    );
+                    crate::units::eu_body::game::finish_move(owner, unit, origin, (x.into(), y.into()), sim_world);
                     pending = Some(update);
                 }
                 TileMove::Snapped => unreachable!("a snapped move has returned"),
@@ -2034,15 +2028,15 @@ pub mod game {
 
     impl ConstructionHost for OwnedGame<'_> {
         fn create(&mut self, request: Creation, sim_world: &mut crate::World) -> Option<UnitHandle> {
-            UnitHandle::from_u64(crate::units::uck_dispatch::game::create_unit(
+            crate::units::uck_dispatch::game::create_unit(
                 self.owner,
                 request.class,
-                0,
+                None,
                 request.tile,
                 request.player,
                 request.foundation,
                 sim_world,
-            ) as u64)
+            )
         }
 
         fn begin_conversion(
@@ -2125,8 +2119,8 @@ pub mod game {
                 crate::units::ucb_gate::game::on_replaced(
                     self.owner,
                     gate,
-                    UnitHandle::opt_u64(new),
-                    |request, sim_world| UnitHandle::opt_u64(replace(self, request, false, sim_world)),
+                    new,
+                    |request, sim_world| replace(self, request, false, sim_world),
                     sim_world,
                 );
             }
@@ -2284,11 +2278,9 @@ pub mod game {
 
         fn add_unseen(&mut self, unit: Option<UnitHandle>, sim_world: &mut crate::World) {
             use crate::units::dm_body;
-            dm_body::add_for_unseen_unit(
-                &mut dm_body::game::Game::for_owner(self.owner),
-                UnitHandle::opt_u64(unit),
-                sim_world,
-            );
+            if let Some(unit) = unit {
+                dm_body::add_for_unseen_unit(&mut dm_body::game::Game::for_owner(self.owner), unit, sim_world);
+            }
         }
 
         fn start_action(&mut self, unit: Option<UnitHandle>, action: i64, sim_world: &mut crate::World) {
@@ -2300,13 +2292,13 @@ pub mod game {
             unit: Option<UnitHandle>,
             sim_world: &mut crate::World,
         ) {
-            crate::units::uck_kinds::game::action_for_owner(self.owner, class, UnitHandle::opt_u64(unit), sim_world)
+            crate::units::uck_kinds::game::action_for_owner(self.owner, class, unit, sim_world)
         }
         fn restart_action(&mut self, unit: Option<UnitHandle>, action: i64, sim_world: &mut crate::World) {
             self.start_action(unit, action, sim_world);
             // Starting the action may change the unit's class. Resolve the
             // class and its notification dispatch from one fresh snapshot.
-            crate::units::uck_kinds::game::current_action(self.owner, UnitHandle::opt_u64(unit), false, sim_world);
+            crate::units::uck_kinds::game::current_action(self.owner, unit, false, sim_world);
         }
         fn assign_farm(
             &mut self,
@@ -2412,7 +2404,7 @@ pub mod game {
             &mut self,
             player: Option<PlayerHandle>,
             unit_type: u32,
-            units: &mut Vec<u64>,
+            units: &mut Vec<UnitHandle>,
             sim_world: &crate::World,
         ) -> bool {
             crate::units::uu_ffi::units_of_player(
@@ -2428,7 +2420,7 @@ pub mod game {
             use crate::units::rec::UnitKey;
             if let Some(complex) = self.read_site(
                 |w| {
-                    UnitKey::ComplexOf(UnitHandle::opt_u64(unit))
+                    UnitKey::ComplexOf(unit)
                         .resolve(w)
                         .and_then(|(_, u)| (u.unit.mHitPoints > 0).then(|| u.as_handle()))
                 },
@@ -2576,7 +2568,7 @@ pub mod game {
                 sim_world,
             )
             .unwrap_or(false)
-            && ucp_people::game::conversion(owner, UnitHandle::opt_u64(unit), UnitHandle::opt_u64(target), sim_world).0
+            && ucp_people::game::conversion(owner, unit, target, sim_world).0
     }
 
     /// Pack or unpack a building. Its child replacements must use the same

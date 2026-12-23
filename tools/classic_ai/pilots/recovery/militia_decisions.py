@@ -114,7 +114,7 @@ def follow(lines, seat, ms, end, roster):
             if d["result"] != "ok" or int(d["n"]) != workers:
                 raise ValueError(f"withdrawal receipt mismatch at {ms}")
             moved = workers
-        if verb == "next.death" and body.startswith("unit=citizen "):
+        if verb == "next.death" and body.startswith("unit=citizen ") and not game_log.off_map_citizen(body):
             d = game_log.kv(body)
             killer = int(d["killer"].split(":")[0])
             if killer > 0 and killer != seat and int(d["id"]) in roster:
@@ -188,6 +188,67 @@ def direct(position, original, changed):
                 mobilized=event["sent"], withdrew=pulled, observed_ms=limit-ms, original_deaths=a, trial_deaths=b)
 
 
+def nearby_results(lines, seat, ms, end, roster):
+    """Worker losses and deposits after the dispatch, through the same cutoff on each side."""
+    deaths = deposits = crew_deposits = calls = 0
+    last_call = None
+    for t, verb, body in metal_crews.events(lines, seat, end):
+        if t < ms:
+            continue
+        if verb == "next.death" and body.startswith("unit=citizen ") and not game_log.off_map_citizen(body):
+            deaths += f" killer={3-seat}:" in body
+        elif verb == "deposit":
+            entry = game_log.kv(body)
+            amount = int(entry["amount"])
+            deposits += amount
+            if int(entry["unit"]) in roster:
+                crew_deposits += amount
+        elif verb == "next.print" and body.startswith("classic_lua militia.cover "):
+            calls += 1
+            last_call = t
+    return dict(losses=deaths, deposits=deposits, crew_deposits=crew_deposits, calls=calls, last_call=last_call)
+
+
+def coverage(before, after, seat, ms, end, report):
+    """Follow the original attack roster when towers take over from citizens."""
+    old, current = {}, {}
+    launch, = rallies(before, seat, ms, old, dispatch_ms=ms)
+    trial, = rallies(after, seat, ms, current, dispatch_ms=ms)
+    n, workers, soldiers = (int(report[k]) for k in ("raiders", "crew", "soldiers"))
+    if (n not in (1, 2) or any(r["raiders"] != n or r["soldiers"] != soldiers for r in (launch, trial))
+            or not 0 < launch["sent"] <= workers or trial["sent"] or not current.get(ms, set()) <= old[ms]):
+        raise ValueError(f"inconsistent covered dispatch at {ms}")
+    original = old[ms] - current.get(ms, set())
+    limit = min(ms + 60_000, end)
+    deaths, _ = follow(before, seat, ms, limit, original)
+    changed, _ = follow(after, seat, ms, limit, original)
+    summary = {}
+    for key, rows in (("original", before), ("trial", after)):
+        for k, v in nearby_results(rows, seat, ms, end, original).items():
+            summary[f"{key}_{k}"] = v
+    return dict(xy=report["at"], raiders=n, eligible=workers, soldiers=soldiers,
+                spared=launch["sent"], observed_ms=limit - ms, original_deaths=deaths, trial_deaths=changed,
+                town_ms=end - ms, **summary)
+
+
+def covered(position, original, changed):
+    seed, seat = int(position["seed"]), int(position["seat"])
+    first = int(position["first_changed_tick_ms"])
+    old, log = (root / str(seed) / "game.log" for root in (original, changed))
+    (ms, body), = ((t, text) for t, verb, text in metal_crews.events(game_log.path_lines(log), seat, first)
+                   if first - t <= 1000 and verb == "next.print" and text.startswith("classic_lua militia.cover "))
+    end = min(ms + 600_000, int(position["last_sample_ms"]))
+    if end < ms:
+        raise ValueError(f"coverage after the matched window on {seed}")
+
+    def part(filename):
+        return [line for line in game_log.path_lines(filename)
+                if line.startswith("EE-AI ") and ms <= int(line.split(maxsplit=2)[1]) <= end]
+
+    data = coverage(part(old), part(log), seat, ms, end, game_log.kv(body))
+    return dict(seed=seed, seat=seat, ms=ms, first_change_ms=first, **data)
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("observers", type=Path, nargs="*")
@@ -195,13 +256,16 @@ if __name__ == "__main__":
                         help="follow the first affected roster in two games")
     parser.add_argument("--direct", type=Path, nargs=3, metavar=("POSITIONS", "BEFORE", "AFTER"),
                         help="trace the first change in pairs of complete games")
+    parser.add_argument("--covered", type=Path, nargs=3, metavar=("POSITIONS", "BEFORE", "AFTER"),
+                        help="trace workers kept out of a fight covered by towers")
     args = parser.parse_args()
-    if sum(map(bool, (args.pair, args.observers, args.direct))) != 1:
+    if sum(map(bool, (args.pair, args.observers, args.direct, args.covered))) != 1:
         parser.error("choose one of observers, matched pairs or complete games")
-    if args.direct:
-        positions, before, after = args.direct
+    if args.direct or args.covered:
+        positions, before, after = args.direct or args.covered
+        read = direct if args.direct else covered
         with positions.open(newline="") as stream:
-            rows = [direct(r, before, after) for r in csv.DictReader(stream)
+            rows = [read(r, before, after) for r in csv.DictReader(stream)
                     if r["policy"] != "control" and r["first_changed_tick_ms"]]
     else:
         runs = args.pair or [(f, None) for f in args.observers]

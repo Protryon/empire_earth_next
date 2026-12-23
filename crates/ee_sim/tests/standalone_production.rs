@@ -8,7 +8,6 @@ use ee_sim::{
         cu_body::{game::Game, start_production},
         cu_cargo::{queue_research, remove_research},
         kinds::EE_OBJECT_COMPLEX_UNIT,
-        player_objects::UnitPtrHandle,
         tick_driver::offline::{Roster, Seat, UnitArchive},
     },
     world::{game_hooks::WorldStore, Unit, UnitClass},
@@ -75,9 +74,9 @@ fn paid_research_resumes_in_order_and_refunds_each_reservation_once() {
     owner.saved.mResourceCaps[3] = 20;
     owner.rts.mUnitCount = 1;
     owner.rts.mNextUniqueID = 8;
-    owner.objects.mFirstUnit = UnitPtrHandle::from_raw(handle.raw());
+    owner.objects.mFirstUnit = Some(handle);
     owner.objects.mLastUnit = owner.objects.mFirstUnit;
-    owner.buckets[7].first = handle.raw();
+    owner.buckets[7].first = Some(handle);
     owner.buckets[7].count = 1;
     let store = WorldStore::new(source);
     let mut host = Game::for_owner(&store);
@@ -126,13 +125,11 @@ fn paid_research_resumes_in_order_and_refunds_each_reservation_once() {
     assert_eq!(cx.mBuildQueue[0].mFlag, 1);
     assert_eq!(cx.mBuildQueue[1].mTechnology, 1131);
     assert!(nodes.iter().all(|&n| !dest.tech().fields(n).mIsAllowed));
-    let handle = dest.units().handle_of(key).unwrap();
+    let handle = dest.units().key_of(key).unwrap();
     let restored = WorldStore::new(dest);
     let mut host = Game::for_owner(&restored);
     for (tech, balance) in [(1131, 10), (1130, 17), (1132, 20), (1132, 20)] {
-        restored.update(|sim_world| {
-            remove_research(&mut host, ee_sim::ids::UnitHandle::from_u64(handle), tech, 0, sim_world)
-        });
+        restored.update(|sim_world| remove_research(&mut host, Some(handle), tech, 0, sim_world));
         restored.inspect(|world| assert_eq!(world.player(slot).unwrap().saved.mResourceCaps[3], balance));
     }
     restored.inspect(|world| {

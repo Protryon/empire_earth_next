@@ -1,0 +1,72 @@
+--- a/classic_lua/lib/groups.lua
++++ b/classic_lua/lib/groups.lua
+@@ -503,7 +503,27 @@
+ end
+
++-- A guard can keep chasing a worker after a soldier enters
++-- striking distance. Keep close pursuits and fights with soldiers.
++local function close_guard_target(u, old, cands)
++    local reach = u.range or 0
++    if d2(u.x, u.y, old.x, old.y) * 10000 <= (reach + 200) * (reach + 200) then return end
++    local best, distance
++    -- Melee can engage from an adjacent tile, including diagonals.
++    local limit = math.max(20000, reach * reach)
++    for _, c in ipairs(cands) do
++        local enemy = c.u
++        if enemy.category == "soldier" and (enemy.attack or 0) > 0 then
++            local d = d2(u.x, u.y, enemy.x, enemy.y)
++            if d * 10000 <= limit and (not distance or d < distance) and ai.can_hurt(u.type, enemy.type) then
++                best, distance = c, d
++            end
++        end
++    end
++    return best
++end
++
+ -- gives each member a target among the candidates: a unit keeps its aim while it is still a candidate; melee units
+ -- never take a ship or boat. Returns the members fighting, and whether a land target exists
+-local function fight(g, recs, cands, home)
++local function fight(g, recs, cands, guard)
+     -- A target running into cover can still have a live attack order.
+     -- Only cancel the raid's own pursuit, using the soldier's current id.
+@@ -547,24 +567,10 @@
+                 end
+             end
+-            if home and keep and u.category == "soldier" and (u.attack or 0) > 0 and #cands > 1 then
+-                local reach = u.range or 0
+-                local distance = d2(u.x, u.y, keep.u.x, keep.u.y)
+-                if distance * 10000 > (reach + 200) * (reach + 200) then
+-                    local best, ds
+-                    local limit = math.max(20000, reach * reach)
+-                    for _, c in ipairs(cands) do
+-                        if c.u.category == "soldier" and (c.u.attack or 0) > 0 then
+-                            local d = d2(u.x, u.y, c.u.x, c.u.y)
+-                            if d * 10000 <= limit and (not ds or d < ds) then
+-                                best, ds = c, d
+-                            end
+-                        end
+-                    end
+-                    if best and keep.kind ~= "soldier" then
+-                        print(string.format("classic_lua guard.near id=%d class=%s action=%s at=%d,%d reach=%d old=%d was=%s far=%d now=%d enemy=%s near=%d live=%d subject=%d",
+-                            u.id, u.type, u.action or "none", u.x, u.y, reach, keep.u.id, keep.u.type, distance,
+-                            best.u.id, best.u.type, ds, u.target or -1, best.u.target or -1))
+-                        keep = best
+-                    end
++            if guard and keep and keep.kind ~= "soldier" and #cands > 1 and u.category == "soldier"
++                    and (u.attack or 0) > 0 then
++                local foe = close_guard_target(u, keep.u, cands)
++                if foe then
++                    print(string.format("classic_lua guard.switch id=%d old=%d enemy=%d", u.id, keep.u.id, foe.u.id))
++                    keep = foe
+                 end
+             end
+@@ -991,7 +997,7 @@
+     end
+     local cands = candidates(g, cx, cy, radius)
+-    local home = full_post and g.task == "defend" and (g.role == "army" or g.role == "pool")
++    local guard = full_post and g.task == "defend" and (g.role == "army" or g.role == "pool")
+         and not g.sea and not g.air and not g.tether and not g.can_hurt
+-    local fighting, land = fight(g, recs, cands, home)
++    local fighting, land = fight(g, recs, cands, guard)
+     if fighting > 0 then
+         set_state(g, "fighting")

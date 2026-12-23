@@ -140,6 +140,9 @@ def stage(a, tree):
         shutil.rmtree(STAGE)
     STAGE.mkdir(parents=True)
     shutil.copy(a.exe, STAGE / EXE)
+    pdb = pathlib.Path(a.exe).with_suffix('.pdb')
+    if pdb.is_file():   # Windows: the names in a fault report
+        shutil.copy(pdb, STAGE / pdb.name)
     exe_boot.stage_tree(tree, STAGE)
     # the stage's Data/ai, Data/lang and Data/db are this checkout's data/ai, data/lang and data/db, whatever the tree holds (a shared tree
     # can lag: one built before the "classic" key left the lobby's Classic without an AI, and the computers stood

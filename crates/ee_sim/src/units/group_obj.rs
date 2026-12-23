@@ -19,14 +19,15 @@ use crate::world::ui_posts::UiPost;
 use std::collections::BTreeMap;
 
 use crate::ids::{
-    FormationHandle, GoalId, GroupId, PlayerHandle, PlayerKey, UnitClassHandle, UnitHandle, UnitHandleKey,
+    FormationHandle, GoalId, GroupId, PathRequestId, PlayerHandle, PlayerKey, UnitClassHandle, UnitHandle,
+    UnitHandleKey,
 };
 
 /// A group path request (`EEGroupPathRequest`): the path manager's request (referenced), the ids of the units that
 /// follow it, the units' flags (zero but for a loaded request) and a word (0 but for a loaded request).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct PathRequest {
-    pub path: u64,
+    pub path: Option<PathRequestId>,
     pub unit_ids: Vec<i32>,
     pub flags_player: i32,
     pub flags: [u8; 17],
@@ -349,7 +350,7 @@ impl Membership {
         }
     }
     /// Finish all group bookkeeping before a path cancellation can reenter.
-    pub(super) fn apply(self, world: &mut World, id: u32) -> Option<u64> {
+    pub(super) fn apply(self, world: &mut World, id: u32) -> Option<PathRequestId> {
         match self {
             Self::Join(group) => {
                 let gr = world.groups_mut().get_mut(group).expect("live group handle");
@@ -359,11 +360,11 @@ impl Membership {
             Self::Remove(group) => {
                 world.groups_mut().get_mut(group).expect("live group handle").destinations.remove(&id);
                 update_group_speeds(world, group);
-                let path = remove_path_member(world, group, id).filter(|&path| path != 0)?;
+                let path = remove_path_member(world, group, id)?;
                 // The saved map key can differ from the restored path ID.
                 // Cancel by the live ID, as CancelPathRequest does.
                 let key = i64::from(request::get_in(world, path).expect("live path request").r.id);
-                TakeRequest(group, key).apply_in(world).map(|r| r.path)
+                TakeRequest(group, key).apply_in(world)?.path
             }
             Self::Clear => None,
         }
@@ -371,7 +372,7 @@ impl Membership {
 }
 
 impl super::step::UnitStep<'_> {
-    pub(super) fn change_membership(&mut self, change: Membership) -> Option<u64> {
+    pub(super) fn change_membership(&mut self, change: Membership) -> Option<PathRequestId> {
         if let Some(unit) = self.key.and_then(|id| self.world.units_mut().get_mut(id)) {
             unit.complex.mActiveGroup = change.link();
         }
@@ -765,7 +766,7 @@ pub trait GroupHost: super::group_host::GroupWorld {
         batch: &mut ClusterBatch,
         sim_world: &mut crate::World,
     ) -> Option<PathDelivery>;
-    fn cancel_and_release(&mut self, path: u64, sim_world: &mut crate::World);
+    fn cancel_and_release(&mut self, path: PathRequestId, sim_world: &mut crate::World);
     /// the unit's `SetGroupPathGoals(points)`
     fn set_group_path(&mut self, unit: UnitHandle, points: &[[f32; 3]], sim_world: &mut crate::World);
     /// `gUserInterface->PostMessage424Once()`
@@ -971,8 +972,8 @@ pub(super) fn destroy<H: GroupHost>(h: &mut H, clear: ClearGroup, sim_world: &mu
     let mut retirement = RetireGroup::Drain { group, kind };
     while let Some((requests, formation)) = apply_group_mutation(h, retirement, sim_world) {
         for r in requests.into_values() {
-            if r.path != 0 {
-                h.cancel_and_release(r.path, sim_world);
+            if let Some(path) = r.path {
+                h.cancel_and_release(path, sim_world);
             }
         }
         retirement = RetireGroup::Release { group, formation };
@@ -1523,7 +1524,7 @@ enum RemoveCall {
     Saved(i32),
     Release(super::cu_records::FinalRelease),
     Destroy(ClearGroup),
-    Cancel(u64),
+    Cancel(PathRequestId),
     Selection,
     Publish,
 }
@@ -1614,7 +1615,7 @@ impl<'a> RemovePass<'a> {
                 Unlink(unit) => {
                     self.phase = DropHold(unit);
                     let mut step = UnitStep::for_tick(world, unit);
-                    if let Some(path) = step.change_membership(Membership::Remove(self.group)).filter(|&p| p != 0) {
+                    if let Some(path) = step.change_membership(Membership::Remove(self.group)) {
                         return Some(RemoveCall::Cancel(path));
                     }
                 }
@@ -1738,11 +1739,11 @@ pub fn remove_unit<H: GroupHost>(h: &mut H, g: GroupId, unit: UnitHandle, sim_wo
     h.remove_member(g, RemovalSource::Unit(unit), sim_world).expect("explicit member");
 }
 
-pub(super) fn remove_path_member(world: &mut World, group: GroupId, member_id: u32) -> Option<u64> {
+pub(super) fn remove_path_member(world: &mut World, group: GroupId, member_id: u32) -> Option<PathRequestId> {
     for request in live_group(world, group).requests.values_mut() {
         if let Some(pos) = request.unit_ids.iter().position(|&id| id == member_id as i32) {
             request.unit_ids.remove(pos);
-            return request.unit_ids.is_empty().then_some(request.path);
+            return request.path.filter(|_| request.unit_ids.is_empty());
         }
     }
     None
@@ -1784,13 +1785,13 @@ pub fn find_path_request(world: &World, g: GroupId, id: u32) -> Option<i64> {
 }
 
 /// The path of the request carrying `id` (`FindPathRequest(unit)->mPath`, 0 for none).
-pub fn path_of_unit(world: &World, g: GroupId, id: u32) -> u64 {
+pub fn path_of_unit(world: &World, g: GroupId, id: u32) -> Option<PathRequestId> {
     let gr = group_in(world, g);
     path_for_member(gr, id)
 }
 
-pub(super) fn path_for_member(group: &Group, id: u32) -> u64 {
-    group.requests.values().find(|r| r.unit_ids.contains(&(id as i32))).map_or(0, |r| r.path)
+pub(super) fn path_for_member(group: &Group, id: u32) -> Option<PathRequestId> {
+    group.requests.values().find(|r| r.unit_ids.contains(&(id as i32)))?.path
 }
 
 /// The path requests in key order.
@@ -2124,7 +2125,7 @@ fn copy_members(h: &mut impl GroupHost, g: GroupId, source: GroupId, end: CopyEn
 /// empty path when none was found. Path centres are local and never change a shared formation.
 pub struct PathDelivery {
     key: i64,
-    path: u64,
+    path: PathRequestId,
     units: Vec<UnitHandle>,
     paths: Vec<Vec<[f32; 3]>>,
 }
@@ -2188,7 +2189,8 @@ impl PathDelivery {
             .filter(|unit| group.units.contains(unit))
             .collect::<Vec<_>>();
         let mut paths = vec![Vec::new(); units.len()];
-        let route = request::get_in(world, r.path).expect("live path request");
+        let path = r.path.expect("a found path");
+        let route = request::get_in(world, path).expect("live path request");
         if !units.is_empty() && route.path.len() > 2 {
             let steps = route.path[1..route.path.len() - 1]
                 .iter()
@@ -2218,7 +2220,7 @@ impl PathDelivery {
                 }
             }
         }
-        Self { key, path: r.path, units, paths }
+        Self { key, path, units, paths }
     }
 
     fn deliver(self, h: &mut impl GroupHost, sim_world: &mut crate::World) {
@@ -2235,19 +2237,18 @@ use crate::units::load::um_floor;
 /// since callbacks may remove entries or install later ones.
 pub enum PathWork {
     Reply(PathRequest),
-    Delivered(u64),
-    Poll { previous: Option<(i64, u64)> },
+    Delivered(PathRequestId),
+    Poll { previous: Option<(i64, PathRequestId)> },
 }
 
 impl PathWork {
     pub(super) fn take(self, world: &mut World, g: GroupId) -> Option<(i64, PathRequest)> {
         use std::ops::Bound::{Excluded, Unbounded};
         match self {
-            // With no path manager RequestPath returns zero. Advance to the
+            // With no path manager RequestPath returns no request. Advance to the
             // next cluster without installing a request that can never complete.
-            Self::Reply(request) if request.path == 0 => None,
             Self::Reply(request) => {
-                let record = request::get_in(world, request.path).expect("live path request");
+                let record = request::get_in(world, request.path?).expect("live path request");
                 let key = i64::from(record.r.id);
                 if record.r.done {
                     return Some((key, request));
@@ -2267,7 +2268,9 @@ impl PathWork {
                     Unbounded
                 };
                 let key = group_in(world, g).requests.range((from, Unbounded)).find_map(|(&key, r)| {
-                    (r.path != 0 && request::get_in(world, r.path).expect("live path request").r.done).then_some(key)
+                    r.path
+                        .is_some_and(|path| request::get_in(world, path).expect("live path request").r.done)
+                        .then_some(key)
                 })?;
                 Some((key, TakeRequest(g, key).apply_in(world)?))
             }
@@ -2378,7 +2381,7 @@ impl ClusterRequest {
         }
     }
 
-    pub(super) fn reply(self, path: u64) -> PathWork {
+    pub(super) fn reply(self, path: Option<PathRequestId>) -> PathWork {
         PathWork::Reply(PathRequest { path, unit_ids: self.ids, ..Default::default() })
     }
 
@@ -2623,7 +2626,7 @@ fn first_invalid_in(world: &World, group: &Group, start: usize) -> Option<(usize
                 facts.category =
                     unit.unit.mUnitClass.and_then(|id| world.class(id)).map_or(0, |c| c.fields.mCategory as i32 as i64);
                 if unit.rts.mObjectKind.mValue == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT {
-                    facts.container = UnitHandle::from_u64(world.units().handle_of_opt(unit.complex.mContainer));
+                    facts.container = world.units().key_of_opt(unit.complex.mContainer);
                 }
             }
             _ => {}
@@ -3615,10 +3618,15 @@ pub fn destinations(world: &World, g: GroupId) -> Vec<(u32, [f32; 3])> {
 
 /// Transfer the rebuilt path to its waiting group, or remove a failed
 /// request. Only destruction of the group's final reference can reenter.
-pub(crate) fn path_resolved(world: &mut World, g: GroupId, key: i64, request: u64) -> Option<RestorePause> {
+pub(crate) fn path_resolved(
+    world: &mut World,
+    g: GroupId,
+    key: i64,
+    request: Option<PathRequestId>,
+) -> Option<RestorePause> {
     let requests = &mut live_group(world, g).requests;
-    let release = if request == 0 {
-        requests.remove(&key).map_or(0, |old| old.path)
+    let release = if request.is_none() {
+        requests.remove(&key).and_then(|old| old.path)
     } else if let Some(old) = requests.get_mut(&key) {
         std::mem::replace(&mut old.path, request)
     } else {
@@ -3738,10 +3746,9 @@ impl ActiveSave {
         let requests = gr
             .requests
             .iter()
-            .filter(|(_, r)| r.path != 0)
-            .map(|(&key, r)| {
-                let path = request::get_in(world, r.path).expect("live path request");
-                (key, r.clone(), path.record())
+            .filter_map(|(&key, r)| {
+                let path = request::get_in(world, r.path?).expect("live path request");
+                Some((key, r.clone(), path.record()))
             })
             .collect();
         ActiveSave {
@@ -3973,7 +3980,7 @@ enum RestorePhase {
 pub(crate) enum RestorePause {
     Destroy(ClearGroup),
     #[cfg(test)]
-    Observe(request::Observer, u64),
+    Observe(request::Observer, Option<PathRequestId>),
 }
 
 impl RestorePause {
@@ -4048,7 +4055,7 @@ impl GroupRestore {
                         let pending = (!r.request.r.done).then_some(i64::from(r.request.r.id));
                         let path = request::from_record_in(world, std::mem::take(&mut r.request));
                         let request = PathRequest {
-                            path,
+                            path: Some(path),
                             unit_ids: std::mem::take(&mut r.unit_ids),
                             flags_player: r.flags_player,
                             flags: r.flags.map(u8::from),
@@ -4058,7 +4065,7 @@ impl GroupRestore {
                         if let Some(id) = pending {
                             HoldGroup { group, finished: false }.apply_in(world);
                             if let Some(pause) =
-                                request::displace(world, id).and_then(|previous| previous.resolve_in(world, 0))
+                                request::displace(world, id).and_then(|previous| previous.resolve_in(world, None))
                             {
                                 self.phase = RestorePhase::Register { group, next, id, key };
                                 return Some(pause);
@@ -4626,7 +4633,7 @@ fn membership_moves_retain_the_group_and_clear_only_the_unit_destination() {
     group.destinations.insert(421, [2.; 3]);
     // Releasing the old reference precedes the membership change.
     group.references -= 1;
-    group.requests.insert(7, PathRequest { path, unit_ids: vec![420], ..Default::default() });
+    group.requests.insert(7, PathRequest { path: Some(path), unit_ids: vec![420], ..Default::default() });
     assert_eq!(UnitStep::new(&mut world, handle, false).change_membership(Membership::Remove(key)), Some(path));
     assert!(world.groups().get(key).unwrap().requests.is_empty());
     assert_eq!(world.units().get(id).unwrap().complex.mActiveGroup, None);
@@ -4653,21 +4660,22 @@ fn flight_rescale_rounds_up_and_keeps_nonpositive_results_unchanged() {
 fn path_edits_preserve_duplicate_keys_and_consume_the_first_member_in_key_order() {
     let mut world = World::new();
     let group = world.groups_mut().alloc(Group::default());
-    let install = |key, path, ids, restoring| InstallRequest {
+    let path = |index| Some(PathRequestId::from_parts(index, 1));
+    let install = |key, index, ids, restoring| InstallRequest {
         group,
         key,
-        request: PathRequest { path, unit_ids: ids, ..Default::default() },
+        request: PathRequest { path: path(index), unit_ids: ids, ..Default::default() },
         restoring,
     };
     install(4, 29, vec![20], false).apply_in(&mut world);
     install(2, 17, vec![20, 20], false).apply_in(&mut world);
     install(2, 88, vec![20], false).apply_in(&mut world);
     assert_eq!(remove_path_member(&mut world, group, 20), None);
-    assert_eq!(remove_path_member(&mut world, group, 20), Some(17));
-    assert_eq!(remove_path_member(&mut world, group, 20), Some(29));
+    assert_eq!(remove_path_member(&mut world, group, 20), path(17));
+    assert_eq!(remove_path_member(&mut world, group, 20), path(29));
     install(2, 66, vec![21], true).apply_in(&mut world);
     let restored = TakeRequest(group, 2).apply_in(&mut world).unwrap();
-    assert_eq!((restored.path, restored.unit_ids), (66, vec![21]));
+    assert_eq!((restored.path, restored.unit_ids), (path(66), vec![21]));
     assert!(TakeRequest(group, 2).apply_in(&mut world).is_none());
 }
 

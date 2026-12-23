@@ -667,7 +667,6 @@ mod tests {
 
     #[test]
     fn player_dump_preserves_slot_gaps_and_separates_unit_chains() {
-        use ee_sim::units::player_objects::UnitPtrHandle;
         let mut world = ee_sim::World::new();
         let mut p = Box::new(ee_sim::world::Player::new());
         let tree = world.tech_mut().new_tree();
@@ -679,7 +678,7 @@ mod tests {
         let mut u = Box::new(ee_sim::world::Unit::new(false));
         u.rts.mUnitID = u32::MAX;
         let head = world.units_mut().insert(u, false).1;
-        p.objects.mFirstUnit = UnitPtrHandle::from_raw(head as usize);
+        p.objects.mFirstUnit = ee_sim::ids::UnitHandle::from_u64(head);
         let first = world.register_unplaced_player(p);
         world.install_player_from_handle(ee_sim::ids::PlayerId::new(1).unwrap(), first);
         let last = world.register_unplaced_player(Box::new(ee_sim::world::Player::new()));
@@ -706,13 +705,14 @@ mod tests {
         let mut units = Units::new();
         let mut target = Box::new(Unit::new(true));
         target.rts.mUnitID = u32::MAX;
-        let (_, handle) = units.insert(target, false);
+        let (_, handle) = units.insert_unit(target, false);
+        let [gone, other] = [1, 2].map(|n| ee_sim::ids::UnitHandle::from_raw(handle.raw() + n).unwrap());
         let mut source = Unit::new(true);
         let mut line = String::new();
         append_contacts(&mut line, &units, &source);
         assert!(line.is_empty());
-        for other in [0, handle, 1, handle] {
-            source.add_contact_head(other);
+        for contact in [gone, handle, other, handle] {
+            source.add_contact_head(contact);
         }
         append_contacts(&mut line, &units, &source);
         assert_eq!(line, "4294967295,0,4294967295,0,");

@@ -158,7 +158,6 @@ fn place_unit(world: &mut World, size: u32) -> ee_sim::ids::UnitId {
         units::{
             kinds::EE_OBJECT_UNIT,
             placement::{link_in, HEAD},
-            player_objects::UnitPtrHandle,
         },
         world::Unit,
     };
@@ -175,13 +174,13 @@ fn place_unit(world: &mut World, size: u32) -> ee_sim::ids::UnitId {
     let u = world.units_mut().get_mut(key).unwrap();
     u.rts.mTileNode = TileNodeHandle::from_u64(key.to_raw());
     u.tile_node = Some(Default::default());
-    link_in(world, handle, HEAD);
+    link_in(world, UnitHandle::from_u64(handle).unwrap(), HEAD);
     world.units_mut().add_holder(key);
     let seat = world.player_mut(slot).unwrap();
-    seat.objects.mFirstUnit = UnitPtrHandle::from_raw(handle as usize);
+    seat.objects.mFirstUnit = ee_sim::ids::UnitHandle::from_u64(handle);
     seat.objects.mLastUnit = seat.objects.mFirstUnit;
     seat.rts.mUnitCount = 1;
-    seat.buckets[1].first = handle as usize;
+    seat.buckets[1].first = ee_sim::ids::UnitHandle::from_u64(handle);
     seat.buckets[1].count = 1;
     let map = world.map_mut().unwrap();
     map.tile_mut(11, 2).unwrap().add_unit_raw(UnitHandle::from_u64(handle).unwrap());
@@ -412,18 +411,17 @@ fn diamond_rejects_holes_corner_aliases_and_noncanonical_array_order() {
 #[test]
 fn sparse_images_preserve_order_aliases_and_one_hold_per_distinct_image() {
     use ee_sim::units::{
-        obj_fields::{DoppelgangerObj, EeUnitsDopFields},
-        player_objects::{HumanPlayerHandle, UnitPtrHandle},
+        obj_fields::{DoppelgangerObj, EeUnitsDopFields, ImageLink},
         tick_driver::offline::UnitArchive,
     };
     let source = generated();
     let (old, bytes, unit_bytes) = source.update(|world| {
         let key = place_unit(world, 4);
-        let unit = world.units().get(key).unwrap().as_handle();
-        let viewer = world.player(PlayerId::new(2).unwrap()).unwrap().as_handle();
+        let unit = world.units().key_of(key);
+        let viewer = world.player(PlayerId::new(2).unwrap()).unwrap().handle();
         let base = EeUnitsDopFields {
-            mUnit: UnitPtrHandle::from_raw(unit as usize),
-            mPlayer: HumanPlayerHandle::from_raw(viewer as usize),
+            mUnit: ImageLink::to(unit),
+            mPlayer: ImageLink::Live(viewer),
             mTile: Some(9),
             mIsComplex: true,
         };
@@ -472,8 +470,8 @@ fn sparse_images_preserve_order_aliases_and_one_hold_per_distinct_image() {
     assert_eq!(list(143), &[*first]);
     let restored = target.doppelganger(*first).unwrap();
     let unit = target.units().first_placed().unwrap();
-    assert_eq!(restored.base.mUnit.raw() as u64, unit.as_handle());
-    assert_eq!(restored.base.mPlayer.raw() as u64, target.player(slot).unwrap().as_handle());
+    assert_eq!(restored.base.mUnit.live().unwrap().raw_u64(), unit.as_handle());
+    assert_eq!(restored.base.mPlayer, ImageLink::Live(target.player(slot).unwrap().handle()));
     assert_eq!(restored.base.mTile, Some(9));
     assert_eq!(restored.complex.mFrame, 42);
     assert!(restored.complex.mIsFoundation);
@@ -493,7 +491,7 @@ fn sparse_images_preserve_order_aliases_and_one_hold_per_distinct_image() {
     target.set_standalone_rate(4, 1.);
     let store = WorldStore::new(target);
     use ee_sim::units::dm_body::{game::Game, ImageSweep};
-    let sweep = store.inspect(|w| ImageSweep::prepare(w, w.player_handle(slot)));
+    let sweep = store.inspect(|w| ImageSweep::prepare(w, w.player_key(slot)));
     store.update(|sim_world| sweep.apply(&mut Game::for_owner(&store), sim_world));
     store.inspect(|w| {
         assert!(w.doppelganger(first).is_none() && w.doppelganger(second).is_none());
@@ -510,10 +508,7 @@ fn sparse_images_preserve_order_aliases_and_one_hold_per_distinct_image() {
 fn terrain_images_rebind_observed_graphics_by_slot_and_media_id() {
     use ee_sim::{
         geom::graphic_store::GraphicDefinition,
-        units::{
-            obj_fields::{DoppelgangerObj, EeUnitsDopFields},
-            player_objects::{HumanPlayerHandle, UnitPtrHandle},
-        },
+        units::obj_fields::{DoppelgangerObj, EeUnitsDopFields, ImageLink},
         world::unit_class_fields::GraphicObjectHandle,
     };
 
@@ -536,10 +531,8 @@ fn terrain_images_rebind_observed_graphics_by_slot_and_media_id() {
         let key = place_unit(world, 4);
         let mut image = DoppelgangerObj {
             base: EeUnitsDopFields {
-                mUnit: UnitPtrHandle::from_raw(world.units().get(key).unwrap().as_handle() as usize),
-                mPlayer: HumanPlayerHandle::from_raw(
-                    world.player(PlayerId::new(2).unwrap()).unwrap().as_handle() as usize
-                ),
+                mUnit: ImageLink::to(world.units().key_of(key)),
+                mPlayer: ImageLink::Live(world.player(PlayerId::new(2).unwrap()).unwrap().handle()),
                 mTile: Some(9),
                 mIsComplex: true,
             },

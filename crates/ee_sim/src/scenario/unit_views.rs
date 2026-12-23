@@ -66,7 +66,7 @@ impl<'a> SavedUnit<'a> {
         let Some((unit, [x, y])) = self.target_tile() else { return false };
         crate::units::eu_body::gather_class_in(
             self.world,
-            (UnitHandle::opt_u64(worker), unit.raw_u64()),
+            (worker, Some(unit)),
             (i64::from(x), i64::from(y)),
             (true, false),
         )
@@ -93,19 +93,20 @@ impl<'a> SavedUnit<'a> {
     pub(super) fn prepare_transport(
         &self,
         group: crate::ids::GroupId,
-        load: &mut Vec<u64>,
-    ) -> (Option<crate::ids::UnitClassHandle>, u64) {
+        load: &mut Vec<Option<UnitHandle>>,
+    ) -> (Option<crate::ids::UnitClassHandle>, Option<UnitHandle>) {
         let Self { world, handle } = *self;
         if let Some(group) = world.groups().get(group) {
-            load.extend(group.units.iter().filter(|&&unit| Some(unit) != handle).map(|unit| unit.raw_u64()));
+            load.extend(group.units.iter().map(|&unit| Some(unit)).filter(|&unit| unit != handle));
         }
-        let Some(unit) = world.units().get_by_handle(handle) else { return (None, 0) };
+        let Some(unit) = world.units().get_by_handle(handle) else { return (None, None) };
         let class = unit.unit.mUnitClass.and_then(|id| world.class(id)).filter(|c| {
             crate::units::kinds::EE_UNIT_CLASS_KINDS
                 .get(c.fields.mCategory as usize)
                 .is_some_and(|bits| *bits & crate::units::kinds::EE_CLASS_KIND_TRANSPORT != 0)
         });
-        (class.map(crate::world::UnitClass::as_handle), world.units().handle_of_opt(unit.unit.mComplexUnit))
+        let transport = world.units().key_of_opt(unit.unit.mComplexUnit);
+        (class.map(crate::world::UnitClass::as_handle), transport)
     }
 }
 
@@ -128,10 +129,7 @@ impl SavedUnit<'_> {
     }
     pub(super) fn nearest_tile(&self, other: u32) -> (i32, i32) {
         let other = Self::resolve(self.world, other);
-        let (_, x, y) = crate::units::eu_body::game::nearest_tile_in(
-            self.world,
-            (UnitHandle::opt_u64(self.handle), UnitHandle::opt_u64(other.handle)),
-        );
+        let (_, x, y) = crate::units::eu_body::game::nearest_tile_in(self.world, (self.handle, other.handle));
         (x as i32, y as i32)
     }
     pub(super) fn town_patrol(&self) -> Option<(crate::ids::PatrolGroupId, Option<crate::ids::UnitHandle>)> {
@@ -236,7 +234,7 @@ mod tests {
                 assert!(!missing.can_gather(None));
                 assert_eq!(
                     missing.prepare_transport(crate::ids::GroupId::from_parts(9, 1), &mut Vec::new()),
-                    (None, 0)
+                    (None, None)
                 );
                 assert_eq!(missing.attribute(33, true), 0);
             },
@@ -257,7 +255,7 @@ mod tests {
             assert_eq!(target.living_handle(), None);
             assert!(target.complex_handle().is_some());
             let load = target.prepare_transport(crate::ids::GroupId::from_parts(9, 1), &mut Vec::new());
-            assert_eq!(load, (None, UnitHandle::opt_u64(target.complex_handle())));
+            assert_eq!(load, (None, target.complex_handle()));
         });
     }
 

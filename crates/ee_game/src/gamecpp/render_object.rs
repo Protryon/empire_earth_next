@@ -610,8 +610,8 @@ impl<'a> GameFill<'a> {
     /// The complex unit's handle, as the selected groups hold it.
     fn complex_handle(&self, unit: UnitId) -> u64 {
         let units = self.world.units();
-        let complex = self.unit_rec(unit).unit.mComplexUnit.and_then(|id| units.handle_of(id));
-        complex.or_else(|| units.handle_of(unit)).expect("live unit")
+        let complex = self.unit_rec(unit).unit.mComplexUnit.and_then(|id| units.key_of(id));
+        complex.or_else(|| units.key_of(unit)).expect("live unit").raw_u64()
     }
     fn player_rec(&self, player: PlayerHandle) -> Option<&'a ee_sim::world::player::Player> {
         self.world.player_by_handle(player)
@@ -938,7 +938,7 @@ fn fill_doppelganger_object(
     info: &mut FrameInfo,
     sim_world: &ee_sim::World,
 ) {
-    let unit = image.object.base.mUnit.raw();
+    let unit = UnitHandle::opt_raw(image.object.base.mUnit.live());
     let class = image.class.expect("live image class");
     let scale = class.scale;
     let id = super::unit_id(unit, sim_world) as i32;
@@ -1013,7 +1013,7 @@ fn fill_doppelganger_unit(
     info: &FrameInfo,
     sim_world: &ee_sim::World,
 ) {
-    let unit = image.object.base.mUnit.raw();
+    let unit = UnitHandle::opt_raw(image.object.base.mUnit.live());
     let class = image.class.expect("live image class");
     let scale = image.object.complex_fields().map_or(class.scale, |c| c.mScale);
     let mut t;
@@ -1261,7 +1261,7 @@ fn drawn_unit(
             let t = ee_sim::world::TileView::from_world_handle(w, tile as u64).expect("a tile");
             let p = ee_sim::world::PlayerView::from_world_handle(w, player as u64).expect("a player");
             let facts = ee_render::gfx::fill::unit_drawn_facts(w, u, t, p, free_camera, units, objects);
-            let complex = u.complex_unit_handle_in(w) as P;
+            let complex = ee_sim::ids::UnitHandle::opt_raw(u.complex_key_in(w));
             let physical = u.unit_fields().mComplexUnit.and_then(|id| w.units().get(id)).map(|c| {
                 let pm = &c.physical_model;
                 let placed = ee_render::model_cache::PlacedModel {
@@ -1321,7 +1321,7 @@ pub fn fill_render_lists(
         let editor = None::<ee_base::math::types::GeRectangle>;
         (editor, super::picker::PickScope::Pickable)
     };
-    lists.picked = rectangle.map_or_else(Vec::new, |r| super::picker::pick_ids(owner, &r, scope, 0, sim_world));
+    lists.picked = rectangle.map_or_else(Vec::new, |r| super::picker::pick_ids(owner, &r, scope, None, sim_world));
     info.fighting = 0.0;
     if !free_camera && super::ambient_io::game_count_frame() {
         info.ambient = Some(Default::default());
@@ -1369,7 +1369,9 @@ pub fn fill_render_lists(
             if !sight.seen(tile, sim_world) && !free_camera {
                 for d in super::map::tile_doppelgangers(tile, sim_world) {
                     let image = dop::image(sim_world, d);
-                    if image.object.base.mPlayer.raw() != player || (image.live_foundation && image.owner != player) {
+                    if PlayerHandle::opt_raw(image.object.base.mPlayer.live()) != player
+                        || (image.live_foundation && image.owner != player)
+                    {
                         continue;
                     }
                     let class = image.class.expect("live remembered unit");
@@ -1443,16 +1445,12 @@ pub(super) fn world_key(owner: &crate::sim_world::WorldCell, world: &ee_sim::Wor
     let mut key = Fnv::new();
     let player = world.player_by_handle(player).expect("published RFIL player");
     let selected = world.groups().get_raw(group).map_or(&[][..], |g| g.units.as_slice());
-    let id = |handle: usize| {
-        if handle == 0 {
-            0
-        } else {
-            world.units().get_by_handle(handle as u64).expect("live viewed unit").rts.mUnitID
-        }
+    let id = |unit: Option<ee_sim::ids::UnitHandle>| {
+        unit.map_or(0, |unit| world.units().get_by_handle(unit).expect("live viewed unit").rts.mUnitID)
     };
     key.add(player.raw_id());
-    key.add(id(player.objects.mViewedUnit.raw()));
-    key.add(id(player.objects.mSelectedViewedUnit.raw()));
+    key.add(id(player.objects.mViewedUnit));
+    key.add(id(player.objects.mSelectedViewedUnit));
     let header = ee_sim::world::WorldView::from_world(world).expect("RFIL header");
     let map = world.map_by_handle(header.rts().get().mMap as u64).expect("published RFIL map");
     let terrain = owner.terrain_views.read(header.rts().get().mMap as usize);

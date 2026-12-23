@@ -6,7 +6,6 @@ use ee_sim::{
     ids::{ClassId, PlayerId, SavedUnitId, StatsHandle, UnitId},
     units::{
         kinds::{EE_OBJECT_COMPLEX_UNIT, EE_OBJECT_UNIT},
-        player_objects::UnitPtrHandle,
         tick_driver::offline::UnitArchive,
     },
     world::{Player, Unit, UnitClass, UnitClassUpgrade},
@@ -65,7 +64,7 @@ fn roster(reverse: bool, complex: bool) -> (World, [UnitId; 2]) {
         if idle {
             world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
         }
-        player.buckets[seq as usize].first = h as usize;
+        player.buckets[seq as usize].first = ee_sim::ids::UnitHandle::from_u64(h);
         player.buckets[seq as usize].count = 1;
         if seq == 2 {
             world.units_mut().register_saved_id(id, key);
@@ -78,8 +77,8 @@ fn roster(reverse: bool, complex: bool) -> (World, [UnitId; 2]) {
     let [a, b] = keys;
     world.units_mut().get_mut(a).unwrap().rts.mNext = Some(b);
     world.units_mut().get_mut(b).unwrap().rts.mPrevious = Some(a);
-    player.objects.mFirstUnit = UnitPtrHandle::from_raw(world.units().handle_of(a).unwrap() as usize);
-    player.objects.mLastUnit = UnitPtrHandle::from_raw(world.units().handle_of(b).unwrap() as usize);
+    player.objects.mFirstUnit = world.units().key_of(a);
+    player.objects.mLastUnit = world.units().key_of(b);
     player.rts.mUnitCount = 2;
     world.set_player(seat(), player);
     (world, keys)
@@ -106,7 +105,7 @@ fn properties_rebind_by_saved_id_without_moving_the_destination_roster() {
     let saved = UnitArchive::decode(&bytes).unwrap();
     let (mut target, [a, b]) = installed(true);
     assert_ne!(second, b);
-    let handle = target.units().handle_of(b);
+    let handle = target.units().key_of(b);
     let stats = target.units().get(b).unwrap().unit.mStats;
     assert_ne!(stats, source.units().get(second).unwrap().unit.mStats);
     saved.restore(&mut target).unwrap();
@@ -115,7 +114,7 @@ fn properties_rebind_by_saved_id_without_moving_the_destination_roster() {
     assert_eq!(restored.unit.mHitPoints, 67_108_865);
     assert_eq!(restored.rts.mPrevious, Some(a));
     assert_eq!(restored.unit.mStats, stats);
-    assert_eq!(target.units().handle_of(b), handle);
+    assert_eq!(target.units().key_of(b), handle);
     assert_eq!(restored.physical_model.location.m[2][3], -3.);
     assert_eq!(UnitArchive::capture(&target).unwrap().encode().unwrap(), bytes);
 }
@@ -287,7 +286,7 @@ fn linked(tiles: [bool; 2]) -> (World, [UnitId; 2]) {
         u.tile_node = Some(Default::default());
         let handle = u.as_handle();
         let complex = u.is_complex_alloc();
-        link_in(&mut world, handle, after);
+        link_in(&mut world, UnitHandle::from_u64(handle).unwrap(), after);
         after = handle as usize;
         if !tiled {
             continue;
@@ -315,18 +314,15 @@ fn restore_keeps_chain_tile_and_region_order_with_new_handles() {
     terrain(&mut target);
     saved.restore(&mut target).unwrap();
     saved.restore(&mut target).unwrap();
-    let first = target.units().handle_of(a).unwrap();
-    let second = target.units().handle_of(b).unwrap();
-    assert_eq!(target.units().first_placed().unwrap().as_handle(), first);
-    assert_eq!(target.units().get(a).unwrap().tile_node.unwrap().next as u64, second);
-    assert_eq!(target.units().get(b).unwrap().tile_node.unwrap().prev as u64, first);
+    let first = target.units().key_of(a).unwrap();
+    let second = target.units().key_of(b).unwrap();
+    assert_eq!(target.units().first_placed().unwrap().key(), Some(first));
+    assert_eq!(target.units().get(a).unwrap().tile_node.unwrap().next, second.raw());
+    assert_eq!(target.units().get(b).unwrap().tile_node.unwrap().prev, first.raw());
     assert_eq!(target.units().get(b).unwrap().complex.mReloadTimer, 472);
     let map = target.map().unwrap();
-    assert_eq!(map.tile(2, 1).unwrap().units(), ee_sim::ids::UnitHandle::list(vec![second, first]));
-    assert_eq!(
-        map.unit_regions_ref().unwrap().region(1, 0).unwrap().as_slice(),
-        &[None, ee_sim::ids::UnitHandle::from_u64(second)]
-    );
+    assert_eq!(map.tile(2, 1).unwrap().units(), &[second, first]);
+    assert_eq!(map.unit_regions_ref().unwrap().region(1, 0).unwrap().as_slice(), &[None, Some(second)]);
     assert_eq!(target.units().holders(b), Some(2));
     assert_eq!(UnitArchive::capture(&target).unwrap().encode().unwrap(), bytes);
 
@@ -346,14 +342,14 @@ fn building_regions_cover_the_class_square_across_terrain_holes() {
 
     let (mut source, [_, key]) = placed();
     building(&mut source, 2);
-    let handle = source.units().handle_of(key).unwrap();
+    let handle = source.units().key_of(key).unwrap();
     // The class square fits in a single large region. Existing EEU3
     // records for this case must still restore and re-save unchanged.
     let map = source.map_mut().unwrap();
     map.init_unit_regions(1, 4);
     let regions = map.unit_regions_mut().unwrap();
     regions.add(0, 0, None);
-    regions.add(0, 0, ee_sim::ids::UnitHandle::from_u64(handle));
+    regions.add(0, 0, Some(handle));
     let single = UnitArchive::capture(&source).unwrap().encode().unwrap();
     assert_eq!(&single[..4], b"EEU3");
     UnitArchive::decode(&single).unwrap().restore(&mut source).unwrap();
@@ -363,13 +359,13 @@ fn building_regions_cover_the_class_square_across_terrain_holes() {
     map.init_unit_regions(2, 2);
     let regions = map.unit_regions_mut().unwrap();
     regions.add(1, 0, None);
-    regions.add(1, 0, ee_sim::ids::UnitHandle::from_u64(handle));
+    regions.add(1, 0, Some(handle));
     // At (2,1) the class square reaches region (1,1), even though
     // only the origin tile exists. The model is not the tile anchor.
     let unit = source.units_mut().get_mut(key).unwrap();
     unit.physical_model.location.m[1][3] = 2.25;
     assert!(UnitArchive::capture(&source).is_err());
-    source.map_mut().unwrap().unit_regions_mut().unwrap().add(1, 1, ee_sim::ids::UnitHandle::from_u64(handle));
+    source.map_mut().unwrap().unit_regions_mut().unwrap().add(1, 1, Some(handle));
     let bytes = UnitArchive::capture(&source).unwrap().encode().unwrap();
     assert_eq!(&bytes[..4], b"EEUH");
     let saved = UnitArchive::decode(&bytes).unwrap();
@@ -406,12 +402,11 @@ fn reject_stale_placements_and_missing_terrain_before_writing() {
     assert!(target.units().first_placed().is_none());
     assert_eq!(target.units().holders(first), Some(1));
 
-    let second = source.units().handle_of(b).unwrap();
-    source.map_mut().unwrap().tile_mut(2, 1).unwrap().add_unit_raw(UnitHandle::from_u64(second).unwrap());
+    let second = source.units().key_of(b).unwrap();
+    source.map_mut().unwrap().tile_mut(2, 1).unwrap().add_unit_raw(second);
     assert!(UnitArchive::capture(&source).is_err());
-    source.map_mut().unwrap().tile_mut(2, 1).unwrap().remove_unit_raw(UnitHandle::from_u64(second).unwrap());
-    source.units_mut().get_mut(b).unwrap().tile_node.as_mut().unwrap().next =
-        source.units().handle_of(a).unwrap() as usize;
+    source.map_mut().unwrap().tile_mut(2, 1).unwrap().remove_unit_raw(second);
+    source.units_mut().get_mut(b).unwrap().tile_node.as_mut().unwrap().next = source.units().key_of(a).unwrap().raw();
     assert!(UnitArchive::capture(&source).is_err());
 }
 
@@ -475,22 +470,19 @@ fn a_mixed_chain_restores_only_tiled_members_to_the_combat_region() {
     terrain(&mut target);
     archive.restore(&mut target).unwrap();
     archive.restore(&mut target).unwrap();
-    let handle = target.units().handle_of(second).unwrap();
-    assert_eq!(target.units().get(first).unwrap().tile_node.unwrap().next as u64, handle);
+    let handle = target.units().key_of(second).unwrap();
+    assert_eq!(target.units().get(first).unwrap().tile_node.unwrap().next, handle.raw());
     assert!(target.units().get(first).unwrap().rts.mTile.is_none());
     assert_eq!(target.units().holders(first), Some(1));
     assert_eq!(target.units().holders(second), Some(2));
     let map = target.map().unwrap();
-    assert_eq!(map.tile(2, 1).unwrap().units(), ee_sim::ids::UnitHandle::list(vec![handle]));
-    assert_eq!(
-        map.unit_regions_ref().unwrap().region(1, 0).unwrap().as_slice(),
-        &[ee_sim::ids::UnitHandle::from_u64(handle)]
-    );
+    assert_eq!(map.tile(2, 1).unwrap().units(), &[handle]);
+    assert_eq!(map.unit_regions_ref().unwrap().region(1, 0).unwrap().as_slice(), &[Some(handle)]);
     assert_eq!(UnitArchive::capture(&target).unwrap().encode().unwrap(), bytes);
-    let actor = source.units().handle_of(a).unwrap();
-    source.map_mut().unwrap().tile_mut(2, 1).unwrap().add_unit_raw(UnitHandle::from_u64(actor).unwrap());
+    let actor = source.units().key_of(a).unwrap();
+    source.map_mut().unwrap().tile_mut(2, 1).unwrap().add_unit_raw(actor);
     assert!(UnitArchive::capture(&source).is_err());
-    source.map_mut().unwrap().tile_mut(2, 1).unwrap().remove_unit_raw(UnitHandle::from_u64(actor).unwrap());
+    source.map_mut().unwrap().tile_mut(2, 1).unwrap().remove_unit_raw(actor);
     source.units_mut().add_holder(a);
     assert!(UnitArchive::capture(&source).is_err());
 }
@@ -535,9 +527,9 @@ fn roster_registration_is_republished_with_the_destination_handle() {
     let mut target = empty(9);
     archive.install(&mut target).unwrap();
     archive.restore(&mut target).unwrap();
-    let live = UnitLookup::Live.resolve_in(&target, id.raw()) as u64;
-    assert_ne!(live, handle.raw_u64());
-    assert_eq!(target.units().get_by_saved(id).unwrap().as_handle(), live);
+    let live = UnitLookup::Live.resolve_in(&target, id.raw());
+    assert!(live.is_some() && live != Some(handle));
+    assert_eq!(target.units().get_by_saved(id).unwrap().key(), live);
     assert!(target.units().get_by_handle(live).unwrap().rts.mInUnitStore);
     assert_eq!(UnitArchive::capture(&target).unwrap().encode().unwrap(), bytes);
 }
@@ -694,8 +686,8 @@ fn resource_footprint_rebinds_tile_only_occupants_without_fabricating_regions() 
     assert_eq!(UnitArchive::capture(&target).unwrap().encode().unwrap(), bytes);
     source.units_mut().release_holder(keys[1]);
     assert!(UnitArchive::capture(&source).is_err());
-    let h = source.units().handle_of(keys[1]).unwrap();
-    source.map_mut().unwrap().tile_mut(3, 1).unwrap().remove_unit_raw(UnitHandle::from_u64(h).unwrap());
+    let h = source.units().key_of(keys[1]).unwrap();
+    source.map_mut().unwrap().tile_mut(3, 1).unwrap().remove_unit_raw(h);
     assert!(UnitArchive::capture(&source).is_err());
 }
 
@@ -743,7 +735,7 @@ fn portable_roster_keeps_a_retained_last_attacker_outside_the_live_population() 
     assert_eq!(ghost.rts.mUnitID, attacker.raw());
     assert_eq!(ghost.reference_count, 1);
     assert!(!ghost.rts.mIsValid && ghost.tile_node == Some(Default::default()));
-    assert_eq!(UnitLookup::Live.resolve_in(&replay, attacker.raw()), ghost.as_handle() as usize);
+    assert_eq!(UnitLookup::Live.resolve_in(&replay, attacker.raw()), ghost.key());
     assert!(replay.units().first_placed().is_none());
     assert!(replay.units().get_by_saved(attacker).is_none());
     assert_eq!(replay.player(seat()).unwrap().rts.mUnitCount, 2);
@@ -773,7 +765,7 @@ fn collision_lists_rebind_in_order_and_repeated_restore_keeps_one_holder_per_edg
     }
     let (mut source, actor, peers) = fixture(false);
     for key in peers {
-        let handle = source.units().handle_of(key).unwrap();
+        let handle = source.units().key_of(key).unwrap();
         source.units_mut().get_mut(actor).unwrap().add_contact_head(handle);
         source.units_mut().add_holder(key);
     }
@@ -781,7 +773,7 @@ fn collision_lists_rebind_in_order_and_repeated_restore_keeps_one_holder_per_edg
     assert_eq!(&bytes[..4], b"EEUF");
     let archive = UnitArchive::decode(&bytes).unwrap();
     let (mut target, other, [first, second]) = fixture(true);
-    let expected = [second, first].map(|key| target.units().handle_of(key).unwrap());
+    let expected = [second, first].map(|key| target.units().key_of(key).unwrap());
     for _ in 0..2 {
         archive.restore(&mut target).unwrap();
         assert_eq!(target.units().get(other).unwrap().contacts(), expected);
@@ -870,7 +862,7 @@ fn complex_roster(reverse: bool) -> (World, [UnitId; 3]) {
         let (key, h) = world.units_mut().insert(u, false);
         world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
         world.units_mut().register_saved_id(id, key);
-        player.buckets[seq as usize].first = h as usize;
+        player.buckets[seq as usize].first = ee_sim::ids::UnitHandle::from_u64(h);
         player.buckets[seq as usize].count = 1;
         key
     });
@@ -881,8 +873,8 @@ fn complex_roster(reverse: bool) -> (World, [UnitId; 3]) {
         world.units_mut().get_mut(pair[0]).unwrap().rts.mNext = Some(pair[1]);
         world.units_mut().get_mut(pair[1]).unwrap().rts.mPrevious = Some(pair[0]);
     }
-    player.objects.mFirstUnit = UnitPtrHandle::from_raw(world.units().handle_of(keys[0]).unwrap() as usize);
-    player.objects.mLastUnit = UnitPtrHandle::from_raw(world.units().handle_of(keys[2]).unwrap() as usize);
+    player.objects.mFirstUnit = world.units().key_of(keys[0]);
+    player.objects.mLastUnit = world.units().key_of(keys[2]);
     player.rts.mUnitCount = 3;
     world.set_player(seat(), player);
     (world, keys)
@@ -1317,7 +1309,7 @@ fn retired_projectile_and_tree_keep_only_activity_and_resource_references() {
     archive.restore(&mut target).unwrap();
     for (id, count, complex) in [(tree, 1, false), (shot, 3, true)] {
         let handle = UnitLookup::Live.resolve_in(&target, id.raw());
-        let unit = target.units().get_by_handle(handle as u64).unwrap();
+        let unit = target.units().get_by_handle(handle).unwrap();
         assert_eq!(unit.reference_count, count);
         if complex {
             assert_eq!(script::registered_command(&target, unit.complex.mCommand), Some(kActionDead as u32));
@@ -1333,7 +1325,7 @@ fn retired_projectile_and_tree_keep_only_activity_and_resource_references() {
     let store = WorldStore::new(target);
     store.update(|sim_world| update_active_units(&store, sim_world));
     store.inspect(|world| {
-        assert_eq!(UnitLookup::Live.resolve_in(world, shot.raw()), 0);
-        assert_ne!(UnitLookup::Live.resolve_in(world, tree.raw()), 0);
+        assert_eq!(UnitLookup::Live.resolve_in(world, shot.raw()), None);
+        assert!(UnitLookup::Live.resolve_in(world, tree.raw()).is_some());
     });
 }

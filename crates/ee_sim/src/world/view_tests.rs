@@ -146,14 +146,14 @@ pub(crate) fn fixture_with_category(category: u32, sim_world: &mut crate::World)
     sim_player.saved.mResourceCaps[3] = 500;
     sim_player.fields.mTributeFee = 0.4;
     sim_player.objects.mSelectedGroup = Some(crate::ids::GroupId::from_parts(0x77, 1));
-    sim_player.objects.mViewedUnit = crate::units::player_objects::RtsUnitHandle::from_raw(0x55);
-    sim_player.objects.mSelectedViewedUnit = crate::units::player_objects::RtsUnitHandle::from_raw(0x66);
-    sim_player.objects.mFirstUnit = crate::units::player_objects::UnitPtrHandle::from_raw(tree_h as usize);
+    sim_player.objects.mViewedUnit = crate::ids::UnitHandle::from_raw(0x55);
+    sim_player.objects.mSelectedViewedUnit = crate::ids::UnitHandle::from_raw(0x66);
+    sim_player.objects.mFirstUnit = crate::ids::UnitHandle::from_u64(tree_h);
     let player_addr = crate::world::game_hooks::with_world_mut(|w| w.name_player(&mut sim_player)).raw();
 
     let map_addr = crate::world::game_hooks::with_world_mut(|w| {
         w.set_player(crate::ids::PlayerId::new(1).unwrap(), sim_player);
-        w.install_map(map) as usize
+        w.install_map(map).raw()
     });
 
     let mut f = Fixture {
@@ -246,9 +246,9 @@ pub(crate) fn fixture_with_category(category: u32, sim_world: &mut crate::World)
     f.player.head.saved.mResourceCaps[3] = 500;
     f.player.head.fields.mTributeFee = 0.4;
     f.player.head.objects.mSelectedGroup = Some(crate::ids::GroupId::from_parts(0x77, 1));
-    f.player.head.objects.mViewedUnit = crate::units::player_objects::RtsUnitHandle::from_raw(0x55);
-    f.player.head.objects.mSelectedViewedUnit = crate::units::player_objects::RtsUnitHandle::from_raw(0x66);
-    f.player.head.objects.mFirstUnit = crate::units::player_objects::UnitPtrHandle::from_raw(tree_addr);
+    f.player.head.objects.mViewedUnit = crate::ids::UnitHandle::from_raw(0x55);
+    f.player.head.objects.mSelectedViewedUnit = crate::ids::UnitHandle::from_raw(0x66);
+    f.player.head.objects.mFirstUnit = crate::ids::UnitHandle::from_raw(tree_addr);
     // the world: slot 1 and the map
     f.world.rts.mPlayers[1] = f.player_addr;
     f.world.rts.mMap = f.map_addr;
@@ -269,7 +269,7 @@ fn published_influence_is_replaced_without_reusing_other_sessions() {
     let mut world = crate::World::new();
     let mut map = Box::new(crate::world::Map::new(1.));
     map.rts.mSize = 18;
-    header.rts.mMap = world.install_map(map) as usize;
+    header.rts.mMap = world.install_map(map).raw();
     header.rts.mNumPlayers = 2;
     world.publish(WorldView::fixture(&header).fixture_records());
     world.create_influence_table();
@@ -357,8 +357,8 @@ fn a_unit_view_reads_its_records_and_pointer_members() {
         assert_eq!(s.complex_unit().map(|u| u.handle()), Some(s.handle()));
         assert_eq!(s.container_id(), Some(crate::ids::UnitId::from_parts(1, 1)));
         assert_eq!(
-            (s.cargo_len(), s.cargo(0).map(|u| u.id()), s.cargo_handle(1), s.cargo_handle(2)),
-            (2, Some(0x0100_0003), 0, 0)
+            (s.cargo_len(), s.cargo(0).map(|u| u.id()), s.cargo_key(1), s.cargo_key(2)),
+            (2, Some(0x0100_0003), None, None)
         );
         let c = s.class().unwrap();
         assert_eq!((c.category(), c.unit_type(), c.family(), c.range(), c.unload_range()), (6, 0x2e7, 9, 4.5, 2.0));
@@ -475,7 +475,10 @@ fn players_world_map_and_tiles() {
             (p.color(), p.selected_group_id(), p.enemy(2), p.enemy(3), p.enemy(99)),
             ([0.25, 0.5, 0.75], Some(crate::ids::GroupId::from_parts(0x77, 1)), 1, 0, 0)
         );
-        assert_eq!((p.viewed_unit_handle(), p.selected_viewed_unit_handle()), (0x55, 0x66));
+        assert_eq!(
+            (p.viewed_unit_key(), p.selected_viewed_unit_key()),
+            (UnitHandle::from_u64(0x55), UnitHandle::from_u64(0x66))
+        );
         let ids: Vec<u32> = {
             let world = arena;
             let ids = p.units_in(world).map(|u| u.id()).collect();
@@ -605,7 +608,7 @@ fn unit_view_reads_arena_unit_by_id_saved_id_and_dying_h6() {
         u.physical_model.location.m[0][3] = 10.0;
         u.physical_model.location.m[1][3] = 20.0;
         u.physical_model.location.m[2][3] = 3.0;
-        u.add_contact_head(0x5000);
+        u.add_contact_head(crate::ids::UnitHandle::fixture(0x5000));
         u.push_owned_goal_queue(Box::default());
         let (id, h) = units.insert(u, true);
         units.register_saved_id(saved, id);
@@ -621,7 +624,7 @@ fn unit_view_reads_arena_unit_by_id_saved_id_and_dying_h6() {
     assert_eq!(v.model_scale_in(&world), 1.5);
     assert_eq!(v.model_frame_in(&world), 7);
     assert_eq!(v.location_in(&world), [10.0, 20.0, 3.0]);
-    assert_eq!(v.contacts_in(&world), (1, vec![0x5000]));
+    assert_eq!(v.contacts_in(&world), (1, vec![crate::ids::UnitHandle::fixture(0x5000)]));
     assert_eq!(v.goal_queue_count_in(&world), 1);
 
     // SavedUnitId lookup resolves directly to the arena unit.
@@ -800,7 +803,7 @@ fn bucket_cast_checks_the_entry_not_its_complex_link_or_allocation() {
     u.rts.mObjectKind.mValue = kinds::EE_OBJECT_UNIT;
     u.unit.mComplexUnit = Some(root);
     let mut player = Box::new(crate::world::Player::new());
-    player.buckets[7].first = handle.raw();
+    player.buckets[7].first = Some(handle);
     player.buckets[7].count = 1;
     record.rts.mPlayers[1] = owner.register_unplaced_player(player).raw();
     record.rts.mNumPlayers = 2;
@@ -953,7 +956,6 @@ fn player_view_validates_staged_slots_before_install() {
 #[test]
 fn rebuilding_regions_uses_published_slots_and_reverse_herd_then_town_order() {
     use crate::astar::cm::EeAStarCmRecord;
-    use crate::units::player_lists::PlayerList;
     let mut owner = crate::World::new();
     let mut record = FakeWorld::default();
     let (_, h1) = owner.areas_mut().alloc_herd(1);
@@ -963,10 +965,10 @@ fn rebuilding_regions_uses_published_slots_and_reverse_herd_then_town_order() {
     let (_, h3) = owner.areas_mut().alloc_herd(1);
     let mut first = Box::new(crate::world::Player::new());
     let lists = first.lists.get_or_insert_with(Default::default);
-    lists[PlayerList::Herds] = vec![h1.raw_u64(), 0, h2.raw_u64()];
-    lists[PlayerList::Towns] = vec![t1.raw_u64(), t2.raw_u64()];
+    lists.herds = vec![Some(h1), None, Some(h2)];
+    lists.towns = vec![Some(t1), Some(t2)];
     let mut second = Box::new(crate::world::Player::new());
-    second.lists.get_or_insert_with(Default::default)[PlayerList::Herds] = vec![h3.raw_u64()];
+    second.lists.get_or_insert_with(Default::default).herds = vec![Some(h3)];
     record.rts.mPlayers[2] = owner.register_unplaced_player(second).raw();
     record.rts.mPlayers[0] = owner.register_unplaced_player(first).raw();
     record.rts.mNumPlayers = 3;

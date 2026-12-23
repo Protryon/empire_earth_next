@@ -1,5 +1,5 @@
 use super::*;
-use crate::ids::UnitClassHandle;
+use crate::ids::{UnitClassHandle, UnitHandle};
 
 #[test]
 fn only_the_outermost_note_records_and_a_later_tick_writes_the_record() {
@@ -33,8 +33,8 @@ fn nothing_records_without_the_capture() {
 struct Notes;
 
 impl NoteWorld for Notes {
-    fn unit_id(&self, unit: u64) -> u32 {
-        100 + unit as u32
+    fn unit_id(&self, unit: Option<UnitHandle>) -> u32 {
+        100 + UnitHandle::opt_u64(unit) as u32
     }
     fn class_type(&self, class: Option<UnitClassHandle>) -> u32 {
         if class == Some(UnitClassHandle::fixture(7)) {
@@ -43,23 +43,23 @@ impl NoteWorld for Notes {
             0
         }
     }
-    fn path(&self, _unit: u64) -> Vec<[f32; 5]> {
+    fn path(&self, _unit: Option<UnitHandle>) -> Vec<[f32; 5]> {
         vec![[1.0, 2.0, 3.0, 4.0, 5.0], [6.0, 7.0, 8.0, 9.0, 10.0]]
     }
-    fn location(&self, _unit: u64) -> [f32; 3] {
+    fn location(&self, _unit: Option<UnitHandle>) -> [f32; 3] {
         [0.5, 1.5, 2.5]
     }
-    fn goal(&self, unit: u64) -> Option<(u8, Option<[f32; 3]>)> {
-        match unit {
+    fn goal(&self, unit: Option<UnitHandle>) -> Option<(u8, Option<[f32; 3]>)> {
+        match UnitHandle::opt_u64(unit) {
             1 => Some((1, Some([3.0, 4.0, 0.0]))),
             2 => Some((6, None)),
             _ => None,
         }
     }
-    fn home_base(&self, unit: u64) -> u64 {
-        unit + 1
+    fn home_base(&self, unit: Option<UnitHandle>) -> Option<UnitHandle> {
+        UnitHandle::from_u64(UnitHandle::opt_u64(unit) + 1)
     }
-    fn resource(&self, _unit: u64) -> (i32, u32) {
+    fn resource(&self, _unit: Option<UnitHandle>) -> (i32, u32) {
         (250, 2)
     }
 }
@@ -75,40 +75,54 @@ fn bits(v: f32) -> u32 {
 #[test]
 fn a_note_writes_the_wrappers_words_in_order() {
     let mut n = on(10);
-    n.c(&Notes, Some(UnitClassHandle::fixture(7))).u(&Notes, 2).u(&Notes, 0).c(&Notes, None).i(-3).f(1.5).t([2, -4]);
+    n.c(&Notes, Some(UnitClassHandle::fixture(7)))
+        .u(&Notes, UnitHandle::from_raw(2))
+        .u(&Notes, None)
+        .c(&Notes, None)
+        .i(-3)
+        .f(1.5)
+        .t([2, -4]);
     assert_eq!(
         n.words(),
         [10, 0x42, 102, (-2i32) as u32, (-2i32) as u32, (-3i32) as u32, bits(1.5), 2, (-4i32) as u32]
     );
     let mut n = on(4);
-    n.ts(&[[3, 4], [-1, 5]]).ul(&Notes, &[1, 0, 3]).home(&Notes, 2).resource(&Notes, 1);
+    n.ts(&[[3, 4], [-1, 5]])
+        .ul(&Notes, &[1, 0, 3].map(UnitHandle::from_raw))
+        .home(&Notes, UnitHandle::from_raw(2))
+        .resource(&Notes, UnitHandle::from_raw(1));
     assert_eq!(n.words(), [4, 2, 3, 4, (-1i32) as u32, 5, 3, 101, (-2i32) as u32, 103, 103, 250, 2]);
 }
 
 #[test]
 fn a_units_state_is_its_path_location_goal_and_point() {
     let mut n = on(19);
-    n.s(&Notes, 1);
+    n.s(&Notes, UnitHandle::from_raw(1));
     let mut want = vec![19, 2];
     want.extend([1.0f32, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0, 0.5, 1.5, 2.5].map(bits));
     want.push(1);
     want.extend([3.0f32, 4.0, 0.0].map(bits));
     assert_eq!(n.words(), want);
     let mut n = on(19);
-    n.s(&Notes, 2);
+    n.s(&Notes, UnitHandle::from_raw(2));
     assert_eq!(*n.words().last().unwrap(), 6);
     let mut n = on(19);
-    n.s(&Notes, 3);
+    n.s(&Notes, UnitHandle::from_raw(3));
     assert_eq!(*n.words().last().unwrap(), (-1i32) as u32);
     let mut n = on(19);
-    n.s(&Notes, 0);
+    n.s(&Notes, None);
     assert_eq!(n.words(), [19, (-2i32) as u32]);
 }
 
 #[test]
 fn an_off_note_reads_nothing_and_keeps_no_words() {
     let mut n = Note::begin(None, 0);
-    n.i(1).c(&Notes, Some(UnitClassHandle::fixture(7))).u(&Notes, 1).s(&Notes, 1).ts(&[]).ul(&Notes, &[1]);
+    n.i(1)
+        .c(&Notes, Some(UnitClassHandle::fixture(7)))
+        .u(&Notes, UnitHandle::from_raw(1))
+        .s(&Notes, UnitHandle::from_raw(1))
+        .ts(&[])
+        .ul(&Notes, &[UnitHandle::fixture(1)]);
     assert!(n.words().is_empty() && !n.is_on());
 }
 
@@ -163,9 +177,9 @@ fn note_words_read_the_live_path_then_observe_removal() {
     unit.waypoints = Some(path);
     let (id, handle) = world.units_mut().insert(unit, false);
     let mut n = on(19);
-    n.u(&world, handle).s(&world, handle);
+    n.u(&world, UnitHandle::from_u64(handle)).s(&world, UnitHandle::from_u64(handle));
     world.units_mut().remove(id).unwrap();
-    n.u(&world, handle).u(&world, 0);
+    n.u(&world, UnitHandle::from_u64(handle)).u(&world, None);
     assert_eq!(
         n.words(),
         [19, 17, 1, bits(2.0), bits(3.0), bits(4.0), bits(5.0), bits(1.0), 0, 0, 0, u32::MAX, 0, (-2i32) as u32]

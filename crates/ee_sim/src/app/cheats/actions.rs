@@ -99,7 +99,7 @@ impl CheatAction {
         };
         match self {
             Self::Kill { .. } | Self::Heal | Self::RestorePower | Self::Refuel => {
-                let first = UnitHandle::from_raw(world.player_by_handle(pl)?.objects.mFirstUnit.raw())?;
+                let first = world.player_by_handle(pl)?.objects.mFirstUnit?;
                 walk_units(world, self, first, local)
             }
             Self::Explore => Some(Pending::Explore(pl)),
@@ -176,7 +176,7 @@ fn edit_unit(world: &mut World, action: CheatAction, unit: UnitHandle, local: Op
         if !all {
             if let Some(p) = local.and_then(|h| world.player_by_handle(h)) {
                 let active = p.objects.mActiveGroup.and_then(|id| world.groups().get(id));
-                if p.objects.mViewedUnit.raw() == unit.raw()
+                if p.objects.mViewedUnit == Some(unit)
                     || complex.is_some_and(|cx| active.is_some_and(|g| g.units.contains(&cx)))
                 {
                     return None;
@@ -196,7 +196,7 @@ fn edit_unit(world: &mut World, action: CheatAction, unit: UnitHandle, local: Op
     match action {
         CheatAction::Heal => {
             let points = i64::from(stats.mMaxHitPoints);
-            crate::units::eu_body::set_points_in(world, unit.raw_u64(), points).map(Pause::Heal)
+            crate::units::eu_body::set_points_in(world, Some(unit), points).map(Pause::Heal)
         }
         CheatAction::RestorePower => {
             let power = stats.mPower;

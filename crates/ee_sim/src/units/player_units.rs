@@ -28,7 +28,7 @@
 #[path = "player_wonders.rs"]
 pub(crate) mod wonders;
 
-use crate::ids::{PlayerHandle, UnitHandle};
+use crate::ids::{MapHandle, PlayerHandle, UnitHandle};
 use crate::units::player::PlayerMutation;
 pub use crate::world::player_fields::EeUnitsPlayerWonders;
 #[cfg(not(test))]
@@ -296,7 +296,7 @@ pub(crate) fn next_unit_in(
 ) -> Option<UnitHandle> {
     let units = world.units();
     let next = if previous.is_none() {
-        let head = world.player_by_handle(player)?.objects.mFirstUnit.raw() as u64;
+        let head = world.player_by_handle(player)?.objects.mFirstUnit;
         units.id_of_handle(head)
     } else {
         units.get_by_handle(previous)?.rts.mNext
@@ -309,7 +309,7 @@ use crate::units::player_objects::EeRtsUnitBucket;
 /// Resolve the head once, then follow generational links with no additional
 /// world accesses. The following bucket can be linked directly to this one.
 pub fn find_bucket_unit(units: &crate::world::unit::Units, bucket: EeRtsUnitBucket, wanted: u32) -> Option<UnitHandle> {
-    let mut current = units.get_by_handle(bucket.first as u64);
+    let mut current = units.get_by_handle(bucket.first);
     for _ in 0..bucket.count {
         let Some(unit) = current else { break };
         if unit.rts.mUnitID == wanted {
@@ -405,19 +405,14 @@ pub fn player_unit_in(world: &crate::World, player: PlayerHandle, id: u32) -> Op
 }
 
 fn pending_at(player: &crate::world::Player, index: usize) -> Option<UnitHandle> {
-    UnitHandle::from_u64(*player.lists.as_deref()?[crate::units::player_lists::PlayerList::Pending].get(index)?)
+    player.lists.as_deref()?.pending.get(index).copied()
 }
 
-/// The next pending unit from `index` on, which moves behind it. An entry without a unit is passed over.
+/// The pending unit at `index`, which moves behind it.
 pub(super) fn next_pending(player: &crate::world::Player, index: &mut usize) -> Option<UnitHandle> {
-    let units = &player.lists.as_deref()?[crate::units::player_lists::PlayerList::Pending];
-    while let Some(&entry) = units.get(*index) {
-        *index += 1;
-        if let Some(unit) = UnitHandle::from_u64(entry) {
-            return Some(unit);
-        }
-    }
-    None
+    let unit = pending_at(player, *index)?;
+    *index += 1;
+    Some(unit)
 }
 
 pub fn pending_unit(world: &crate::World, player: PlayerHandle, index: usize) -> Option<UnitHandle> {
@@ -434,7 +429,7 @@ pub struct EditorPending {
 impl EditorPending {
     pub fn queue_in(self, w: &mut crate::World) {
         if let Some(unit) = pending_unit(w, self.player, self.index) {
-            super::placement::Change::Queue(0).apply_in(w, unit.raw_u64());
+            super::placement::Change::Queue(None).apply_in(w, Some(unit));
         }
     }
 }
@@ -456,12 +451,12 @@ impl PlayerStartup {
 
     /// Run area effects for the returned unit before resuming. Those
     /// callbacks can append pending units or change the player's epoch.
-    pub fn resume_in(&mut self, world: &mut crate::World, map: u64, effects: bool) -> Option<UnitHandle> {
+    pub fn resume_in(&mut self, world: &mut crate::World, map: Option<MapHandle>, effects: bool) -> Option<UnitHandle> {
         if let Some((start, end)) = self.epochs.take() {
             self.tree.initialize_range(world, start, end);
         }
         if let Some(unit) = self.after_effects.take() {
-            super::placement::queue_in(world, unit.raw_u64(), 0);
+            super::placement::queue_in(world, Some(unit), None);
         }
         self.after_effects = self.pending.queue_in(world, map, effects);
         self.after_effects
@@ -499,17 +494,17 @@ impl PendingPlacements {
     /// Update tiles on the supplied map and retain each queued unit. Stop
     /// before queuing any linked unit that needs area effects. The caller
     /// runs those effects and queues that unit before resuming the walk.
-    pub fn queue_in(&mut self, w: &mut crate::World, map: u64, effects: bool) -> Option<UnitHandle> {
+    pub fn queue_in(&mut self, w: &mut crate::World, map: Option<MapHandle>, effects: bool) -> Option<UnitHandle> {
         while let Some(next) = self.next_in(w, map) {
             if effects && next.linked {
                 return Some(next.unit);
             }
-            super::placement::Change::Queue(0).apply_in(w, next.unit.raw_u64());
+            super::placement::Change::Queue(None).apply_in(w, Some(next.unit));
         }
         None
     }
 
-    fn next_in(&mut self, w: &mut crate::World, map: u64) -> Option<PendingPlacement> {
+    fn next_in(&mut self, w: &mut crate::World, map: Option<MapHandle>) -> Option<PendingPlacement> {
         let player = w.player_by_handle(self.player).filter(|p| p.lists.is_some()).expect("live player for mLists");
         let unit = next_pending(player, &mut self.index)?;
         let linked = update_tile_in(w, unit, map);
@@ -521,7 +516,7 @@ impl PendingPlacements {
 /// same map. The camera object never needs the editor's scratch registers.
 struct CameraPlacement {
     unit: UnitHandle,
-    map: u64,
+    map: Option<MapHandle>,
     point: ee_base::math::types::Ge3DPoint,
 }
 
@@ -539,13 +534,13 @@ impl CameraPlacement {
 pub fn place_editor_camera(
     world: &mut crate::World,
     unit: UnitHandle,
-    map: u64,
+    map: Option<MapHandle>,
     point: ee_base::math::types::Ge3DPoint,
 ) {
     CameraPlacement { unit, map, point }.place(world);
 }
 
-pub(super) fn update_tile_in(w: &mut crate::World, unit: UnitHandle, map: u64) -> bool {
+pub(super) fn update_tile_in(w: &mut crate::World, unit: UnitHandle, map: Option<MapHandle>) -> bool {
     const OFF_MAP: i32 = -10000;
     let u = w.units().get_by_handle(unit).expect("live unit");
     let (x, y) = (u.rts.mTileX, u.rts.mTileY);
@@ -590,14 +585,13 @@ pub(super) fn queue_kill_key(
     key: crate::ids::UnitId,
     force: bool,
 ) -> Option<()> {
-    use super::player_lists::PlayerList;
     let player = player.into().resolve_key(world);
     world.player_by_handle(player)?.lists.as_deref()?;
     let unit = world.units_mut().get_mut(key)?;
     if !unit.rts.mIsQueuedForDelete || force {
         unit.rts.mIsQueuedForDelete = true;
-        let handle = unit.as_handle();
-        world.player_by_handle_mut(player)?.lists.as_deref_mut()?[PlayerList::Killed].push(handle);
+        let handle = unit.key()?;
+        world.player_by_handle_mut(player)?.lists.as_deref_mut()?.killed.push(handle);
     }
     Some(())
 }
@@ -621,7 +615,6 @@ impl StrandedCleanup {
     }
 
     pub(super) fn advance(&mut self, world: &mut crate::World) -> Option<StrandedAction> {
-        use super::player_lists::PlayerList;
         if let Some(unit) = self.killed.take() {
             queue_kill_in(world, self.player, unit, false);
             if let Some(last) = super::cu_records::FinalRelease::take(world, Some(unit)) {
@@ -632,17 +625,13 @@ impl StrandedCleanup {
             .player_by_handle_mut(self.player)
             .and_then(|p| p.lists.as_deref_mut())
             .expect("live player for mLists");
-        while let Some(unit) = self.walk.next(&lists[PlayerList::Stranded]) {
-            if let Some(unit) = UnitHandle::from_u64(unit) {
-                self.killed = Some(unit);
-                return Some(StrandedAction::Kill(super::unit_calls::LifecycleUnit::read(
-                    unit,
-                    world.units().get_by_handle(unit),
-                )));
-            }
+        if let Some(unit) = self.walk.next(&lists.stranded) {
+            self.killed = Some(unit);
+            let unit = super::unit_calls::LifecycleUnit::read(unit, world.units().get_by_handle(unit));
+            return Some(StrandedAction::Kill(unit));
         }
         // The individual releases above already consumed the list's holders.
-        lists.clear(&mut Vec::new(), PlayerList::Stranded, false);
+        lists.stranded.clear();
         None
     }
 }
@@ -696,7 +685,7 @@ impl PendingCursor {
                 PendingPass::Add { release: false } => return None,
                 PendingPass::Release => {
                     if let Some(lists) = pl.lists.as_deref_mut() {
-                        lists[super::player_lists::PlayerList::Pending].clear();
+                        lists.pending.clear();
                     }
                     return None;
                 }
@@ -921,7 +910,7 @@ impl Removal {
     ) -> Option<RosterCall> {
         use super::player::PlayerQuery;
         if matches!(self, Self::Population { swapped: false }) {
-            world.shared.log.unit_lost(world, PlayerHandle::opt_u64(player), unit.raw_u64());
+            world.shared.log.unit_lost(world, player, unit);
         }
         let state = crate::world::WorldView::from_world(world);
         let info = RemovalFacts {
@@ -1146,11 +1135,11 @@ impl Population {
         let Some(p) = w.player_by_handle(player) else {
             return result;
         };
-        if p.objects.mLastUnit.raw() == 0 {
+        if p.objects.mLastUnit.is_none() {
             return result;
         }
         let units = w.units();
-        let mut link = units.id_of_handle(p.objects.mFirstUnit.raw() as u64);
+        let mut link = units.id_of_handle(p.objects.mFirstUnit);
         // As in NextComplexUnit, skip non-complex units and continue from
         // the resolved complex unit, which can differ from the source.
         while let Some(unit) = link.and_then(|id| units.get(id)) {

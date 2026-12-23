@@ -25,7 +25,7 @@ pub(crate) struct AgGame<'a> {
 
 impl ag::AgRecords for crate::World {
     fn live_handle(&self, id: u32) -> Option<UnitHandle> {
-        UnitHandle::from_raw(super::ffi::UnitLookup::Live.resolve_in(self, id))
+        super::ffi::UnitLookup::Live.resolve_in(self, id)
     }
     fn cast_target(&self, order: ag::CastOrder) -> (u64, Option<UnitHandle>) {
         super::player::PlayerQuery::read(
@@ -68,26 +68,26 @@ impl ag::AgRecords for crate::World {
         })
     }
     fn nearest_footprint(&self, u: UnitHandle, target: UnitHandle) -> (i32, i32) {
-        let (_, x, y) = crate::units::eu_body::game::nearest_tile_in(self, (u.raw_u64(), target.raw_u64()));
+        let (_, x, y) = crate::units::eu_body::game::nearest_tile_in(self, (Some(u), Some(target)));
         (x as i32, y as i32)
     }
     fn has_tile(&self, x: i32, y: i32) -> bool {
-        super::rec::MapSource::Active(0).select(self).is_some_and(|m| m.tile(i64::from(x), i64::from(y)).is_some())
+        super::rec::MapSource::Active(None).select(self).is_some_and(|m| m.tile(i64::from(x), i64::from(y)).is_some())
     }
     fn tile_at(&self, p: [f32; 3]) -> Option<(f32, i32)> {
         let (x, y) = (ee_base::math::um::floor_unsigned(p[0]), ee_base::math::um::floor_unsigned(p[1]));
-        let map = super::rec::MapSource::Active(0).select(self)?;
+        let map = super::rec::MapSource::Active(None).select(self)?;
         let tile = map.tile(i64::from(x), i64::from(y))?;
         Some((tile.height(), tile.terrain_type()))
     }
     fn can_attack_class(&self, u: UnitHandle, class: Option<UnitClassHandle>) -> bool {
-        attack_class(self, u.raw_u64(), class)
+        attack_class(self, Some(u), class)
     }
     fn num_cargo(&self, u: UnitHandle) -> u32 {
-        super::rec::UnitKey::ComplexOf(u.raw_u64()).resolve(self).map_or(0, |(_, cx)| cx.complex.mCargo.len() as u32)
+        super::rec::UnitKey::ComplexOf(Some(u)).resolve(self).map_or(0, |(_, cx)| cx.complex.mCargo.len() as u32)
     }
     fn tile_units(&self, x: i32, y: i32) -> Vec<UnitHandle> {
-        super::rec::MapSource::Active(0)
+        super::rec::MapSource::Active(None)
             .select(self)
             .and_then(|m| m.tile(i64::from(x), i64::from(y)).map(|t| t.unit_snapshot()))
             .unwrap_or_default()
@@ -95,9 +95,9 @@ impl ag::AgRecords for crate::World {
     fn passable_by(&self, obj: UnitHandle, by: UnitHandle) -> bool {
         super::unit_calls::game::is_passable_by_in(self, obj, Some(by))
     }
-    fn can_cast(&self, u: UnitHandle, (calamity, node): (u64, u64)) -> bool {
+    fn can_cast(&self, u: UnitHandle, (calamity, node): (Option<CalamityClassHandle>, u64)) -> bool {
         let Some((unit, class)) = super::rec::unit_and_class_in(self, u.raw_u64()) else { return false };
-        let calamity = crate::tech::calamity_class::ClassKey::Handle(CalamityClassHandle::from_u64(calamity));
+        let calamity = crate::tech::calamity_class::ClassKey::Handle(calamity);
         let cost = self.calamity_classes.class(calamity).map_or(0, |c| c.cost);
         unit.complex.mPower >= cost
             && class.is_some_and(|ty| {
@@ -158,7 +158,7 @@ impl MarkerSource {
                 (target, world.player_by_handle(player).map_or(0, crate::world::Player::raw_id), 0)
             }
             Self::Player { player, target, queue } => {
-                let unit = UnitHandle::from_raw(crate::units::ffi::UnitLookup::Live.resolve_in(world, target));
+                let unit = crate::units::ffi::UnitLookup::Live.resolve_in(world, target);
                 let id = crate::world::PlayerView::from_world_handle(world, player).map_or(0, |p| p.id());
                 (unit, id, queue)
             }
@@ -272,7 +272,7 @@ impl AgGame<'_> {
         let (phase, pending) = match start {
             GroupStart::Replace => (AssignmentPhase::Retire(None), None),
             GroupStart::ResetPaths => (AssignmentPhase::Reset(None), None),
-            GroupStart::Publish(player) => (AssignmentPhase::Install(None), PlayerHandle::from_u64(player.raw())),
+            GroupStart::Publish(player) => (AssignmentPhase::Install(None), player),
         };
         let mut plan = ag::Plan::new(group);
         self.advance_order(&mut plan, Some(Assignment { goal, action, queued, pending, phase }), sim_world);
@@ -434,7 +434,7 @@ impl AgHost for AgGame<'_> {
             i64::from(action),
             sim_world,
         );
-        super::uck_kinds::game::current_action(self.owner, u.raw_u64(), true, sim_world);
+        super::uck_kinds::game::current_action(self.owner, Some(u), true, sim_world);
     }
     fn squadron(
         &mut self,
@@ -482,7 +482,7 @@ impl AgHost for AgGame<'_> {
     }
     fn can_convert(&mut self, u: UnitHandle, target: UnitHandle, sim_world: &mut crate::World) -> bool {
         // Group planning only uses eligibility. The cursor also consumes the shield state.
-        super::ucp_people::game::conversion(self.owner, u.raw_u64(), target.raw_u64(), sim_world).0
+        super::ucp_people::game::conversion(self.owner, Some(u), Some(target), sim_world).0
     }
     fn seen_by(&mut self, target: Option<UnitHandle>, player: Option<PlayerHandle>, sim_world: &crate::World) -> bool {
         // `EECombatIsSeenBy(target, player, true)` (cg_query.rs)
@@ -631,7 +631,7 @@ fn ag_unit_fields(world: &crate::World, unit: impl UnitHandleKey) -> EeUnitsAgUn
     let (x, y) = u.tile_xy();
     let mut o = EeUnitsAgUnit {
         class_obj: class.map(|c| c.handle()),
-        complex: UnitHandle::from_u64(u.complex_unit_handle_in(world)),
+        complex: u.complex_key_in(world),
         player: u.player_in(world).map(|p| p.key()),
         tile_x: x as i32,
         tile_y: y as i32,

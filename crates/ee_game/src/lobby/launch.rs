@@ -19,6 +19,9 @@
 //! - civilizations: a game player record (`EEGameOptionsPlayer`) has no civilization; the game's own civilization
 //!   choice at the start (custom civilizations allowed or not) stands, as on the LAN.
 
+use std::io::{self, Write};
+use std::path::Path;
+
 use ee_lobby_api::{GameMode, Id, SlotKind, Staging};
 
 use crate::iced_ui::lobby_staging::GameSettings as ScreenSettings;
@@ -151,11 +154,71 @@ pub fn file_folder(load_type: u32) -> Option<&'static str> {
     }
 }
 
-/// `name` when it is a plain file name (no folder, nothing hidden or empty): a host's file name is written as is.
+/// `name` when it is a plain file name on every system, and not a hidden one: a host's file name is written as is.
 pub fn safe_file_name(name: &str) -> Option<&str> {
-    let plain =
-        !name.is_empty() && !name.starts_with('.') && !name.contains(['/', '\\', ':', '\0']) && name.trim() == name;
+    let plain = ee_base::fs::is_plain_file_name(name.as_bytes()) && !name.starts_with('.') && name.trim() == name;
     plain.then_some(name)
+}
+
+/// Writes the host's file `name` into `directory`. A different file the player has under that name is kept under a free
+/// one, which is returned: `Island.scn` as `Island (2).scn`. The player's file has a whole copy under one of the two
+/// names at every moment, whatever fails.
+pub fn write_shared_file(directory: &Path, name: &str, bytes: &[u8]) -> io::Result<Option<String>> {
+    let path = directory.join(name);
+    let own = match std::fs::read(&path) {
+        // (the host's own file too: it shared it from there)
+        Ok(held) if held == bytes => return Ok(None),
+        Ok(held) => Some(held),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => None,
+        Err(e) => return Err(e),
+    };
+    std::fs::create_dir_all(directory)?;
+    let unfinished = directory.join(format!("{name}.tmp"));
+    let written = std::fs::write(&unfinished, bytes).and_then(|()| {
+        let kept = own.map(|own| keep_own(directory, name, &own)).transpose()?;
+        std::fs::rename(&unfinished, &path)?;
+        Ok(kept)
+    });
+    if written.is_err() {
+        let _ = std::fs::remove_file(&unfinished);
+    }
+    written
+}
+
+/// The player's file `name` of these contents copied to the first free name. Only a file made here is ever written.
+fn keep_own(directory: &Path, name: &str, own: &[u8]) -> io::Result<String> {
+    let changed = std::fs::metadata(directory.join(name)).and_then(|meta| meta.modified());
+    for n in 2..10_000 {
+        let free = numbered_name(name, n);
+        let path = directory.join(&free);
+        let mut file = match std::fs::File::create_new(&path) {
+            Ok(file) => file,
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e),
+        };
+        if let Err(e) = file.write_all(own).and_then(|()| file.sync_all()) {
+            drop(file);
+            let _ = std::fs::remove_file(path);
+            return Err(e);
+        }
+        if let Ok(changed) = changed {
+            let _ = file.set_modified(changed); // the lists of files show it
+        }
+        return Ok(free);
+    }
+    Err(io::ErrorKind::AlreadyExists.into())
+}
+
+/// `Island.scn` as `Island (2).scn`: a plain file name when `name` is one, so a long name loses its end.
+fn numbered_name(name: &str, n: u32) -> String {
+    let (stem, extension) = name.rfind('.').map_or((name, ""), |dot| name.split_at(dot));
+    let mut stem = stem.to_owned();
+    loop {
+        let numbered = format!("{stem} ({n}){extension}");
+        if ee_base::fs::is_plain_file_name(numbered.as_bytes()) || stem.pop().is_none() {
+            return numbered;
+        }
+    }
 }
 
 /// The session of `staging` for the account `me` (`None`: `me` is not seated). The room's player slots in index
@@ -212,56 +275,17 @@ pub fn plan(staging: &Staging, me: &Id) -> Option<Plan> {
 #[path = "launch_tests.rs"]
 mod tests;
 
-/// A joining player's start of loading may arrive before its own launch has hidden the lobby: the splash is posted
-/// then, once the lobby is hidden ([`finish_join_loading`]), so the game form does not open under the lobby.
-#[derive(Debug, PartialEq, Eq)]
-enum JoinLoad {
-    Idle,
-    Connecting,
-    Pending,
-}
-
-impl JoinLoad {
-    fn defer(&mut self) -> bool {
-        if *self == Self::Idle {
-            return false;
-        }
-        *self = Self::Pending;
-        true
-    }
-
-    fn finish(&mut self) -> bool {
-        std::mem::replace(self, Self::Idle) == Self::Pending
-    }
-}
-
-fn join_load() -> std::sync::MutexGuard<'static, JoinLoad> {
-    static LOAD: std::sync::Mutex<JoinLoad> = std::sync::Mutex::new(JoinLoad::Idle);
-    LOAD.lock().unwrap_or_else(|e| e.into_inner())
-}
-
-/// The start of loading arrived: true when it waits for the lobby to hide (a client still connecting).
-pub(crate) fn defer_join_loading() -> bool {
-    join_load().defer()
-}
-
-/// The lobby is hidden: a start of loading that waited is posted now.
-#[cfg(not(test))]
-pub(crate) fn finish_join_loading() {
-    if join_load().finish() {
-        crate::ui_runtime::ui_objects::ui_post_start_loading();
-    }
-}
-
 /// The session made on the game's UI thread, over the relay `relay_host::install` chose for the next session (an
 /// Internet game) or `tokio_host`'s LAN sockets (a LAN or Direct Connect game).
 #[cfg(not(test))]
 pub(crate) mod session {
-    use super::{join_load, JoinLoad, Options, Plan, Player};
+    use super::{Options, Plan, Player};
     use crate::gamecpp::global_objects as gobj;
     use crate::gamecpp::records::{edit_options_player, lobby_options_ptr, options_player};
+    use crate::lobby::shell::{self, JoinLoad};
     use crate::ui_host::game_cpp::{Cpp, Ffi};
     use ee_net::net::ffi_server::{EeNetSvGet, EeNetSvSet};
+    use ee_net::net::relay_host::HeldPeers;
 
     /// The game's player name (the account's, or the LAN name).
     fn set_player_name(name: &str) {
@@ -278,7 +302,7 @@ pub(crate) mod session {
         if crate::gamecpp::net::present() {
             Ffi.delete_communications();
             // a cancelled connection cannot start loading on a later launch
-            *join_load() = JoinLoad::Idle;
+            shell::set_join_load(JoinLoad::Idle);
             crate::gamecpp::session_objs::clear_communications();
         }
     }
@@ -399,9 +423,10 @@ pub(crate) mod session {
     /// The options and players are filled before the server's threads start: a client connects as soon as the
     /// launch reaches it, and one seated into the defaults would lose its ready mark to `fill_players` (the host
     /// then waits for a player who is already connected). The host's own connection request is sent after this edit,
-    /// so on the LAN a client can be seated before the host.
+    /// so on the LAN a client can be seated before the host. A relay's clients are `held` back until then.
     pub(crate) fn host_game(
         plan: &Plan,
+        held: Option<HeldPeers>,
         sim_world: &ee_sim::World,
         world_cell: &'static crate::sim_world::WorldCell,
     ) -> bool {
@@ -426,8 +451,9 @@ pub(crate) mod session {
             return false;
         }
         net.local_input(Request::new(&plan.name).into_message(), 0xff).ok();
-        // the clients' frames, held by the relay until now
-        ee_net::net::relay_host::admit_peers();
+        if let Some(peers) = held {
+            peers.admit();
+        }
         true
     }
 
@@ -448,7 +474,7 @@ pub(crate) mod session {
         let Some(client) = net.client else { return false };
         client.start_threads().ok();
         write_options(|| {}, sim_world);
-        *join_load() = JoinLoad::Connecting;
+        shell::set_join_load(JoinLoad::Connecting);
         if client.connect_text(address.as_bytes(), b"EEService", b"").is_err() {
             return false;
         }
@@ -507,22 +533,5 @@ pub(crate) mod session {
         crate::editor::es_direct::guaranteed_local(crate::gamecpp::mrecord::new_record(id, &values));
         crate::gamecpp::preferences::set_last_lobby_options(sim_world);
         lock.read_unlock();
-    }
-}
-
-#[cfg(test)]
-mod join_load_tests {
-    use super::JoinLoad;
-
-    #[test]
-    fn join_loading_posts_once_in_either_order() {
-        let mut early = JoinLoad::Connecting;
-        assert!(early.defer());
-        assert!(early.finish());
-        assert!(!early.finish());
-
-        let mut late = JoinLoad::Connecting;
-        assert!(!late.finish());
-        assert!(!late.defer());
     }
 }

@@ -341,6 +341,27 @@ def check_militia(before, after, seat):
         raise ValueError("missing decisions on identical ticks")
 
 
+def check_weapons(before, after, seat):
+    """On identical ticks only the printed strength and its ratio may change."""
+    prefix = rf"EE-AI \d+ p{seat} next next\.print classic_lua army\.push "
+    look = re.compile(prefix + r"look n=\d+ own=(\d+) army=(\d+) towers=(\d+) ratio=(\d+) ")
+    sent = re.compile(prefix + r"sent=\d+ enemy=\d+ at=\d+,\d+ town=(?:true|false) own=\d+ army=(\d+) ")
+    back = re.compile(prefix + r"back why=\w+ ms=\d+ sent=\d+ alive=\d+ own=\d+ foe=(\d+) ")
+
+    def masked(line):
+        if m := look.match(line):
+            own, army, towers, ratio = map(int, m.groups())
+            if ratio != (100 * own) // max(1, army + towers):
+                raise ValueError(f"inconsistent army ratio: {line!r}")
+            return line[:m.start(2)] + line[m.end(2):m.start(4)] + line[m.end(4):]
+        m = sent.match(line) or back.match(line)
+        return line[:m.start(1)] + line[m.end(1):] if m else line
+
+    for a, b in zip_longest(before, after):
+        if a != b and (a is None or b is None or masked(a) != masked(b)):
+            raise ValueError(f"unexpected attack change on identical ticks: {a!r} vs {b!r}")
+
+
 def first_change(a, b, audit_seat=None, refill_seat=None, blocked=False, army_seat=None, audit_army=None,
                  cutter_seat=None, forage_seat=None, garrison_seat=None, handoff_seat=None):
     def decisions(root):
@@ -363,6 +384,9 @@ def first_change(a, b, audit_seat=None, refill_seat=None, blocked=False, army_se
             after = decisions(b)
             if audit_army == "militia":
                 check_militia(decisions(a), after, army_seat)
+                return None, None
+            if audit_army == "weapons":
+                check_weapons(decisions(a), after, army_seat)
                 return None, None
             if audit_army in ("assembly", "both"):
                 after = without_assembly_reports(after, army_seat)
@@ -478,7 +502,7 @@ if __name__ == "__main__":
                        help="on identical ticks check skipped blocked-plot requests and their cooldown reports")
     audit.add_argument("--audit-refills", action="store_true",
                        help="on identical ticks check commands and allow only the unpaid citizen ledger to differ")
-    audit.add_argument("--audit-army", choices=("retire", "assembly", "both", "militia"),
+    audit.add_argument("--audit-army", choices=("retire", "assembly", "both", "militia", "weapons"),
                        help="on identical ticks check commands and allow the specified army reports")
     audit.add_argument("--audit-cutters", action="store_true",
                        help="on identical ticks allow only the changed seat's extra cutter reports")

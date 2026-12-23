@@ -140,7 +140,7 @@ impl UnitPlan {
                     .player_by_handle_mut(player)
                     .and_then(|p| p.lists.as_deref_mut())
                     .expect("live player for mLists");
-                lists[super::player_lists::PlayerList::LoadedIds].push(u64::from(id));
+                lists.loaded_ids.push(id);
                 Some(unit)
             }
         }
@@ -238,9 +238,7 @@ fn save_header(h: &mut impl PlayerRecordIo, player: &Player) -> ee_base::fs::Res
 /// The head's save can change the links. Resolve them after that callback,
 /// staying inside the bucket even when the chain continues into another.
 fn bucket_tail(world: &crate::World, player: PlayerHandle, bucket: EeRtsUnitBucket) -> Option<UnitHandle> {
-    (1..bucket.count).fold(UnitHandle::from_raw(bucket.first), |unit, _| {
-        super::player_units::next_unit_in(world, player, Some(unit?))
-    })
+    (1..bucket.count).fold(bucket.first, |unit, _| super::player_units::next_unit_in(world, player, Some(unit?)))
 }
 
 /// The head is saved first. The tail and each preceding link are read
@@ -307,7 +305,7 @@ impl<S: PlayerRecordIo> RosterSave<'_, S> {
             let bucket = pl.map(|pl| pl.buckets[self.next_bucket]).unwrap_or_default();
             self.next_bucket += 1;
             h.write_ulong(bucket.count).map_err(Error::code)?;
-            if let Some(first) = UnitHandle::from_raw(bucket.first) {
+            if let Some(first) = bucket.first {
                 if bucket.count > 1 {
                     self.link = Some(Link::Tail(bucket));
                 }
@@ -376,7 +374,7 @@ impl PlayerRecordIo for PlayerRecord {
         let unit = match plan {
             UnitPlan::Class(class) => {
                 let off = (-10000i32 as u32) as f32 + 0.5;
-                UnitHandle::from_u64(super::uc_create::create_at_point(
+                super::uc_create::create_at_point(
                     &mut super::uc_body::game::Game::for_owner(owner),
                     class,
                     Some(player),
@@ -386,7 +384,7 @@ impl PlayerRecordIo for PlayerRecord {
                     0,
                     std::f32::consts::PI,
                     sim_world,
-                ))
+                )
                 .expect("a loaded unit is created")
             }
             UnitPlan::ComplexStandIn => super::u12a_small::game::create_unit(owner, sim_world),
@@ -552,7 +550,7 @@ mod tests {
             [(); 3].map(|_| world.units_mut().insert_unit(Box::new(crate::world::Unit::new(false)), false));
         world.units_mut().get_mut(a).unwrap().rts.mNext = Some(b);
         world.units_mut().get_mut(b).unwrap().rts.mNext = Some(c);
-        let bucket = |count| EeRtsUnitBucket { count, first: head.raw() };
+        let bucket = |count| EeRtsUnitBucket { count, first: Some(head) };
         assert_eq!(bucket_tail(&world, PlayerHandle::fixture(999), bucket(2)), Some(middle));
         assert_eq!(bucket_tail(&world, PlayerHandle::fixture(999), bucket(3)), Some(end));
         world.units_mut().remove(c);
@@ -584,7 +582,7 @@ mod tests {
             units.push(handle.raw_u64());
         }
         if let Some(&first) = units.first() {
-            pl.buckets[5] = EeRtsUnitBucket { first: first as usize, count: count as u32 };
+            pl.buckets[5] = EeRtsUnitBucket { first: crate::ids::UnitHandle::from_u64(first), count: count as u32 };
         }
         let player = world.register_unplaced_player(pl);
         (TestOwner(std::sync::Mutex::new(world)), player.raw_u64(), units)
@@ -801,7 +799,7 @@ mod tests {
                 {
                     let w = &mut *sim_world;
                     {
-                        let first = w.player_by_handle(player).unwrap().buckets[5].first as u64;
+                        let first = w.player_by_handle(player).unwrap().buckets[5].first;
                         let first = w.units().id_of_handle(first).unwrap();
                         let second = w.units().get(first).unwrap().rts.mNext.unwrap();
                         let third = w.units().get(second).unwrap().rts.mNext.unwrap();
@@ -857,7 +855,6 @@ mod tests {
 
     #[test]
     fn a_partial_stand_in_is_recorded_and_repaired_before_pending_units() {
-        use crate::units::player_lists::PlayerList;
         let mut f = File { stand_in: true, ..Default::default() };
         save(&mut f, &sample());
         f.log.clear();
@@ -877,7 +874,7 @@ mod tests {
         assert!(f.log.ends_with(&[LoadUnit, Repair, AddPending]));
         session.inspect(|world| {
             let pl = world.player_by_handle(player).unwrap();
-            assert_eq!(pl.lists.as_deref().unwrap()[PlayerList::LoadedIds], [45]);
+            assert_eq!(pl.lists.as_deref().unwrap().loaded_ids, [45]);
             assert!(!pl.rts.mObserverMode);
         });
     }

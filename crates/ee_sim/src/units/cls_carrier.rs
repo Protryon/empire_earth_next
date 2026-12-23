@@ -158,7 +158,7 @@ impl crate::units::step::UnitStep<'_> {
     pub(super) fn update_route_height(&mut self, class: Option<UnitClassHandle>, mode: RouteHeight) {
         use super::uc_body::UnitEdit;
         let Some(point) = self.route_height_point(mode) else { return };
-        let value = super::ucn_noted::height_at_in(self.world, class, UnitHandle::opt_u64(self.handle), point);
+        let value = super::ucn_noted::height_at_in(self.world, class, self.handle, point);
         let edit = match mode {
             RouteHeight::Flight | RouteHeight::Spaceship => UnitEdit::FlightHeight(value),
             RouteHeight::Holding(_) => UnitEdit::Height(value),

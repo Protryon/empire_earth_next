@@ -255,7 +255,7 @@ impl Session {
                 let (key, handle) = world.units_mut().insert(gate, false);
                 world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
                 let bucket = &mut world.player_mut(owner).unwrap().buckets[(id & 127) as usize];
-                bucket.first = handle as usize;
+                bucket.first = ee_sim::ids::UnitHandle::from_u64(handle);
                 bucket.count = 1;
                 key
             })
@@ -1174,6 +1174,7 @@ fn mixed_graph_and_land_routes_resume_under_separate_budgets() {
             sim_world,
         )
         .request()
+        .unwrap()
     });
     queue_land(&a.store, first);
     let requests = [(99, graph)];

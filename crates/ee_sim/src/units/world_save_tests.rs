@@ -1,12 +1,12 @@
 //! The save protocol over mock I/O and first-tick repairs on live simulation records.
 
 use super::*;
-use crate::ids::{PlayerHandle, UnitHandle};
+use crate::ids::{MapHandle, PlayerHandle, UnitHandle};
 use crate::units::save_prim::Primitive;
 use std::collections::VecDeque;
 
-fn unit(id: u64) -> u64 {
-    0x100 + id
+fn unit(id: u32) -> UnitHandle {
+    UnitHandle::from_u64(0x100 + u64::from(id)).unwrap()
 }
 
 /// A forest: its address, its renewal, its tiles.
@@ -19,14 +19,14 @@ struct World {
     fail_read: Option<usize>,
     /// the save's version has every part up to this predicate
     has_upto: Option<SaveFeature>,
-    chain: Vec<u64>,
-    steps: [Vec<u64>; 3],
+    chain: Vec<UnitHandle>,
+    steps: [Vec<UnitHandle>; 3],
     forests: Vec<Forest>,
     ai: SavedSchedule,
     ai_restore: Option<(usize, SavedSchedule)>,
     tiles: Vec<Vec<UnitHandle>>,
-    players: Vec<Vec<u64>>,
-    ghosts: Vec<u64>,
+    players: Vec<Vec<UnitHandle>>,
+    ghosts: Vec<UnitHandle>,
     after: Vec<Pending>,
     ghost_cleanup_at: Option<usize>,
     destination: Box<crate::World>,
@@ -34,8 +34,8 @@ struct World {
 }
 
 impl World {
-    fn unit_id(&self, u: u64) -> u32 {
-        (u - 0x100) as u32
+    fn unit_id(&self, u: UnitHandle) -> u32 {
+        (u.raw() - 0x100) as u32
     }
 
     fn ghost_find(&self, id: u32) -> Option<EeUnitsWorldGhost> {
@@ -116,7 +116,7 @@ impl WorldHost for World {
             },
             OrderSection::Tiles => SavedOrder::Tiles(
                 TileLists::snapshot(self.tiles.len() as u32, None, |i| &self.tiles[i as usize])
-                    .ids(|u| self.unit_id(u.raw_u64())),
+                    .ids(|u| self.unit_id(u)),
             ),
             OrderSection::Regions => SavedOrder::Regions(vec![2, 3, 2, 7, u32::MAX, 5, 0]),
             OrderSection::Players => SavedOrder::Players(
@@ -138,10 +138,10 @@ impl WorldHost for World {
     fn after_load_ai_schedule(&mut self, saved: SavedSchedule, _sim_world: &mut crate::World) {
         assert!(self.ai_restore.replace((self.after.len(), saved)).is_none());
     }
-    fn ghosts(&self, _sim_world: &crate::World) -> (Vec<u64>, usize) {
+    fn ghosts(&self, _sim_world: &crate::World) -> (Vec<UnitHandle>, usize) {
         (self.ghosts.clone(), 1)
     }
-    fn ghost_fields(&self, u: u64, complex: bool, _sim_world: &crate::World) -> EeUnitsWorldGhost {
+    fn ghost_fields(&self, u: UnitHandle, complex: bool, _sim_world: &crate::World) -> EeUnitsWorldGhost {
         EeUnitsWorldGhost {
             id: self.unit_id(u),
             unit_type: 7,
@@ -183,8 +183,8 @@ fn sample() -> World {
         steps: [vec![unit(2), unit(5)], vec![unit(9)], vec![]],
         forests: vec![(0x900, 1200, vec![(1, 2), (1, 3)]), (0x901, 0, vec![(4, 4)]), (0x902, 3400, vec![(8, -1)])],
         ai: SavedSchedule { next_player: 1, next_time: 4500 },
-        tiles: [vec![], vec![5, 2], vec![9], vec![2, u32::MAX.into(), 9]]
-            .map(|ids| ids.into_iter().map(|id| UnitHandle::from_u64(unit(id)).unwrap()).collect())
+        tiles: [vec![], vec![5, 2], vec![9], vec![2, u32::MAX, 9]]
+            .map(|ids| ids.into_iter().map(unit).collect())
             .into(),
         players: vec![vec![], vec![unit(2), unit(0x82), unit(5)]],
         ghosts: vec![unit(40), unit(41)],
@@ -401,7 +401,6 @@ fn short_order_sections_stop_before_the_next_field_and_never_publish_partial_ids
 }
 
 fn loaded(ids: &[u32]) -> crate::World {
-    use crate::units::player_objects::UnitPtrHandle;
     let mut w = crate::World::new();
     let seat = crate::ids::PlayerId::new(0).unwrap();
     let mut player = Box::new(crate::world::Player::new());
@@ -417,20 +416,20 @@ fn loaded(ids: &[u32]) -> crate::World {
         u.tile_node = Some(Default::default());
         u.rts.mPrevious = previous;
         let (key, h) = w.units_mut().insert_unit(u, false);
-        w.unit_ids.register(id, h.raw());
+        w.unit_ids.register(id, h);
         if let Some(k) = previous {
             w.units_mut().get_mut(k).unwrap().rts.mNext = Some(key)
         } else {
-            player.objects.mFirstUnit = UnitPtrHandle::from_raw(h.raw());
+            player.objects.mFirstUnit = Some(h);
         }
-        player.objects.mLastUnit = UnitPtrHandle::from_raw(h.raw());
+        player.objects.mLastUnit = Some(h);
         previous = Some(key);
         let b = &mut player.buckets[id as usize & 127];
         if b.count == 0 {
-            b.first = h.raw();
+            b.first = Some(h);
         }
         b.count += 1;
-        crate::units::placement::link_in(&mut w, h.raw_u64(), after);
+        crate::units::placement::link_in(&mut w, h, after);
         after = h.raw();
     }
     player.rts.mUnitCount = ids.len() as u32;
@@ -444,7 +443,7 @@ fn native_unit_order_rejects_bad_rows_before_acquiring_holders() {
     let keys = [2, 5, 9, 12].map(|id| {
         let handle = restored_unit(&w, id);
         let key = w.unit_id_of_handle(handle).unwrap();
-        crate::units::placement::Change::Unlink.apply_in(&mut w, UnitHandle::opt_u64(handle));
+        crate::units::placement::Change::Unlink.apply_in(&mut w, handle);
         w.units_mut().get_mut(key).unwrap().rts.mTileNode = crate::ids::TileNodeHandle::from_u64(key.to_raw());
         key
     });
@@ -496,6 +495,59 @@ fn the_unit_order_relinks_the_chain_and_sets_the_stepped_lists() {
     assert!(warnings.contains("loaded units are not the saved ones"));
     assert!(warnings.contains("saved stepped unit 77"));
     assert_eq!(chain_ids(&w), [2, 5, 9]);
+}
+
+/// A map of two by two tiles, with these units on the tile at (1, 0).
+fn map_with(world: &mut crate::World, ids: &[u32], terrain: &[i32; 4]) -> Option<MapHandle> {
+    let mut map = crate::world::Map::new(1.0);
+    map.rts.mSize = 2;
+    map.reserve_tiles(4);
+    map.reset_grid(4);
+    for (x, y) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+        let (index, _) = map.take_next_tile(0.).unwrap();
+        map.set_grid_slot(x, y, Some(index));
+    }
+    for &id in ids {
+        map.tile_by_grid_index_mut(1).unwrap().add_unit_raw(restored_unit(world, id).unwrap());
+    }
+    let map = Some(world.install_map(Box::new(map)));
+    restore_terrain(world, map, terrain);
+    map
+}
+
+#[test]
+fn the_orders_and_the_terrain_of_one_world_come_back_in_another() {
+    let mut saved = loaded(&[5, 2, 9]);
+    let from = map_with(&mut saved, &[5, 2], &[3, 3, 7, 4]);
+    for (list, ids) in StepList::SAVE_ORDER.into_iter().zip([&[2, 5][..], &[9], &[]]) {
+        active_ffi::active_set_list_in(&mut saved, list, ids);
+    }
+    // The same units under other handles, on a map with another one.
+    let mut world = loaded(&[2, 5, 9]);
+    world.install_map(Box::new(crate::world::Map::new(1.0)));
+    let to = map_with(&mut world, &[2, 5], &[1; 4]);
+    assert_ne!([5, 2].map(|id| restored_unit(&saved, id)), [5, 2].map(|id| restored_unit(&world, id)));
+    assert_ne!(from, to);
+
+    for section in [OrderSection::Units, OrderSection::Tiles] {
+        assert_ne!(section.capture(&world), section.capture(&saved));
+        let mut file = World::default();
+        assert_eq!(section.capture(&saved).write(&mut file), OK);
+        let pending = section.read(&mut file).unwrap();
+        assert!(file.file.is_empty());
+        assert!(pending.apply(&mut world).is_none(), "no warning and no last release");
+        assert_eq!(section.capture(&world), section.capture(&saved));
+    }
+    // The unit added last is first on its tile.
+    assert_eq!(TileLists::save(&world, to), [(1, vec![2, 5])]);
+
+    let (size, runs) = terrain_runs(&saved, from);
+    let types: Vec<_> = runs.iter().flat_map(|&(count, kind)| std::iter::repeat_n(kind, count as usize)).collect();
+    restore_terrain(&mut world, to, &types);
+    assert_eq!(terrain_runs(&world, to), (size, runs));
+    // No map: nothing to save and nothing to put back.
+    assert_eq!(terrain_runs(&world, None), (0, Vec::new()));
+    assert!(TileLists::save(&world, None).is_empty());
 }
 
 #[test]
@@ -553,7 +605,7 @@ fn ghost_creation_requires_a_live_class_and_player() {
     )
     .unwrap();
     assert!(matches!(complex.begin(&mut world), GhostRequest::Create(_)));
-    assert_eq!(world.world_save_ghosts.made, [UnitHandle::opt_raw(simple.unit)]);
+    assert_eq!(world.world_save_ghosts.made, [simple.unit.unwrap()]);
 }
 
 #[test]
@@ -620,7 +672,7 @@ fn goal_target_prefers_live_units_and_only_falls_back_for_a_missing_kind() {
     let ghost = add(EE_OBJECT_COMPLEX_UNIT);
     let simple = add(EE_OBJECT_UNIT);
     let complex = add(EE_OBJECT_COMPLEX_UNIT);
-    world.world_save_ghosts.made.push(ghost.raw());
+    world.world_save_ghosts.made.push(ghost);
     for (live, need_complex, expected) in [
         (None, false, ghost),
         (Some(simple), false, simple),
@@ -653,7 +705,7 @@ fn match_reset_forgets_queued_contacts_ghosts_and_old_formation_handles() {
     world.sight_updates_enabled = false;
     world.dop_contacts_loaded.push((UnitHandle::fixture(12), 42, vec![34]));
     world.world_save_ghosts.records.push(EeUnitsWorldGhost { id: 42, ..Default::default() });
-    world.world_save_ghosts.made.push(12);
+    world.world_save_ghosts.made.push(UnitHandle::fixture(12));
     world.clear();
     assert!(!world.executing_local_selection);
     assert!(world.sight_updates_enabled);
@@ -671,14 +723,14 @@ fn first_tick_releases_temporary_references_before_discarding_ghost_records() {
     let mut world = crate::World::new();
     let ghost = EeUnitsWorldGhost { id: 42, ..Default::default() };
     world.world_save_ghosts.records.push(ghost);
-    world.world_save_ghosts.made.extend([12, 34]);
-    assert_eq!(take_ghost_references(&mut world), [12, 34]);
+    world.world_save_ghosts.made.extend([12, 34].map(UnitHandle::fixture));
+    assert_eq!(take_ghost_references(&mut world), [12, 34].map(UnitHandle::fixture));
     assert_eq!(world.world_save_ghosts.records, [ghost]);
     // Any new references made by the destructors belong to a subsequent batch.
-    world.world_save_ghosts.made.push(56);
+    world.world_save_ghosts.made.push(UnitHandle::fixture(56));
     clear_ghost_records(&mut world);
     assert!(world.world_save_ghosts.records.is_empty());
-    assert_eq!(take_ghost_references(&mut world), [56]);
+    assert_eq!(take_ghost_references(&mut world), [UnitHandle::fixture(56)]);
 }
 
 #[test]
@@ -705,7 +757,7 @@ fn tile_order_and_terrain_use_the_saved_grid_even_with_a_newer_map_installed() {
     let table = map.unit_regions_mut().unwrap();
     table.add(0, 0, Some(first));
     table.add(0, 0, Some(second));
-    let saved = world.install_map(Box::new(map));
+    let saved = Some(world.install_map(Box::new(map)));
     let other = world.install_map(Box::new(Map::new(1.0)));
     restore_terrain(&mut world, saved, &[3, 3, 7, 4]);
     assert_eq!(terrain_runs(&world, saved), (2, vec![(2, 3), (1, -1), (1, 4)]));
@@ -715,7 +767,7 @@ fn tile_order_and_terrain_use_the_saved_grid_even_with_a_newer_map_installed() {
     assert_eq!(TileLists::save(&world, saved), [(1, vec![11, 12])]);
     let order = [(1, vec![12, 11]), (1, vec![12, 12]), (2, vec![]), (4, vec![]), (1, vec![11, 12])];
     let mut header = crate::world::view_tests::FakeWorld::default();
-    header.rts.mMap = saved as usize;
+    header.rts.mMap = MapHandle::opt_raw(saved);
     crate::world::game_hooks::GameSession::publish(
         &mut world,
         crate::world::WorldView::fixture(&header).fixture_records(),

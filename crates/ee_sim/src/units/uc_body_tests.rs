@@ -391,7 +391,7 @@ impl UcHost for Mock {
         _sim_world: &mut crate::World,
     ) {
         let unit = unit.into().handle;
-        self.edits.push((unit, edit));
+        self.edits.push((UnitHandle::opt_u64(unit), edit));
     }
 }
 
@@ -443,10 +443,7 @@ fn heal_draws_its_effect_by_kind_and_keeps_the_handle() {
         h.requests,
         [EffectRequest {
             graphic_effect: 30,
-            place: EffectPlace::BetweenUnits {
-                from: crate::ids::UnitHandle::from_u64(1),
-                to: crate::ids::UnitHandle::from_u64(10)
-            }
+            place: EffectPlace::BetweenUnits { from: UnitHandle::from_u64(1), to: UnitHandle::from_u64(10) }
         }]
     );
     assert!(h.emitted.is_empty());
@@ -459,12 +456,7 @@ fn heal_draws_its_effect_by_kind_and_keeps_the_handle() {
         h.requests,
         [EffectRequest {
             graphic_effect: 30,
-            place: EffectPlace::Unit {
-                unit: crate::ids::UnitHandle::from_u64(10),
-                keeps_unit: false,
-                tag_point: 0,
-                goal_index: 0
-            }
+            place: EffectPlace::Unit { unit: UnitHandle::from_u64(10), keeps_unit: false, tag_point: 0, goal_index: 0 }
         }]
     );
     assert!(h.heal_changes.is_empty(), "the same handle is not stored again");
@@ -848,7 +840,7 @@ fn editor_edits_resolve_the_parent_and_part_in_the_supplied_session() {
         let mut parent = Box::new(crate::world::Unit::new(false));
         parent.unit.mComplexUnit = Some(part);
         let (_, handle) = world.units_mut().insert(parent, false);
-        world.unit_ids.register(editor_id, handle as usize);
+        world.unit_ids.register(editor_id, UnitHandle::from_u64(handle));
         (world, part)
     };
     let (old, old_part) = session(7);

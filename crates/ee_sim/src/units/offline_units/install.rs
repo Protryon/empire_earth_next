@@ -3,7 +3,7 @@
 use super::{Row, UnitArchive, EE_OBJECT_COMPLEX_UNIT, EE_OBJECT_UNIT};
 use crate::{
     ids::{PlayerId, SavedUnitId, StatsHandle},
-    units::player_objects::{UnitPtrHandle, EE_UNITS_PLAYER_UNIT_BUCKETS},
+    units::player_objects::EE_UNITS_PLAYER_UNIT_BUCKETS,
     world::{Unit, WorldView},
     World,
 };
@@ -24,9 +24,9 @@ impl UnitArchive {
             if seat.raw_id() != u32::from(id.raw())
                 || seat.rts.mUnitCount != 0
                 || seat.lists.as_deref().is_some_and(|lists| !lists.off_map.is_empty())
-                || !seat.objects.mFirstUnit.is_null()
-                || !seat.objects.mLastUnit.is_null()
-                || seat.buckets.iter().any(|bucket| bucket.count != 0 || bucket.first != 0)
+                || seat.objects.mFirstUnit.is_some()
+                || seat.objects.mLastUnit.is_some()
+                || seat.buckets.iter().any(|bucket| bucket.count != 0 || bucket.first.is_some())
             {
                 return Err("expected empty unit roster");
             }
@@ -98,7 +98,7 @@ impl UnitArchive {
                 }
                 prior = Some(bucket);
                 if world.unit_store.contains(id.raw())
-                    || crate::units::ffi::UnitLookup::Held.resolve_in(world, id.raw()) != 0
+                    || crate::units::ffi::UnitLookup::Held.resolve_in(world, id.raw()).is_some()
                 {
                     return Err("conflicting live registration");
                 }
@@ -111,7 +111,7 @@ impl UnitArchive {
         }
         for (&id, row) in self.rows.iter().filter(|(_, row)| row.is_ghost()) {
             if world.unit_store.contains(id.raw())
-                || crate::units::ffi::UnitLookup::Held.resolve_in(world, id.raw()) != 0
+                || crate::units::ffi::UnitLookup::Held.resolve_in(world, id.raw()).is_some()
                 || world.units().id_by_saved(id).is_some()
             {
                 return Err("conflicting ghost registration");
@@ -156,7 +156,7 @@ impl UnitArchive {
                     unit.rts.mTileNode = crate::ids::TileNodeHandle::from_u64(key.to_raw());
                     unit.tile_node = Some(Default::default());
                 }
-                world.unit_ids.register(id.raw(), handle.raw());
+                world.unit_ids.register(id.raw(), handle);
                 continue;
             }
             if b.registered {
@@ -168,15 +168,15 @@ impl UnitArchive {
             previous = (!b.last).then_some(key);
             let seat = world.player_mut(b.owner).unwrap();
             if b.first {
-                seat.objects.mFirstUnit = UnitPtrHandle::from_raw(handle.raw());
+                seat.objects.mFirstUnit = Some(handle);
             }
             if b.last {
-                seat.objects.mLastUnit = UnitPtrHandle::from_raw(handle.raw());
+                seat.objects.mLastUnit = Some(handle);
             }
             seat.rts.mUnitCount += 1;
             let bucket = &mut seat.buckets[id.sequence() as usize & 0x7f];
             if bucket.count == 0 {
-                bucket.first = handle.raw();
+                bucket.first = Some(handle);
             }
             bucket.count += 1;
         }
@@ -229,7 +229,7 @@ impl UnitArchive {
                 world.units().id_by_saved(id).and_then(|key| world.units().key_of(key)).expect("registered unit");
             let owner = row.binding.owner;
             let player = world.player_key(owner);
-            world.unit_ids.register(id.raw(), handle.raw());
+            world.unit_ids.register(id.raw(), handle);
             crate::units::us_fill::insert(world, handle, Some((u32::from(owner.raw()), player)));
         }
     }

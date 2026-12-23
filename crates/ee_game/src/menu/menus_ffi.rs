@@ -2,8 +2,9 @@
 //! Front-end commands apply typed effects directly. Other controllers share
 //! the model adapters here.
 
-use crate::iced_ui::custom_campaign::{CTL_CAMPAIGN_LIST, FORM_CUSTOM_CAMPAIGN};
+use crate::iced_ui::custom_campaign::CTL_CAMPAIGN_LIST;
 use crate::iced_ui::nav::Model;
+use crate::iced_ui::ScreenId;
 use crate::ui_runtime::world_form::FormKey;
 use std::cell::RefCell;
 
@@ -24,33 +25,28 @@ thread_local! {
 /// Model-backed menus have no world form.
 pub(crate) struct Form(pub(crate) Option<FormKey>);
 
-/// A model-backed screen's form (`iced_ui::nav`): never created; its controls are its screen's model's.
-pub(crate) fn model_backed(form: u32) -> bool {
-    crate::iced_ui::nav::model_backed(form).is_some()
+/// `f` on the model of `screen`; the default answer, and nothing done, while it is not open.
+pub(crate) fn on_model<R: Default>(screen: ScreenId, f: impl FnOnce(&mut Model) -> R) -> R {
+    crate::iced_ui::with_nav_model(screen, f).unwrap_or_default()
 }
 
-/// `f` on the model of the screen `form`; the default answer, and nothing done, while it is not open.
-pub(crate) fn on_model<R: Default>(form: u32, f: impl FnOnce(&mut Model) -> R) -> R {
-    crate::iced_ui::with_nav_model(form, f).unwrap_or_default()
-}
-
-/// `f` picks a line or a button on the model of the screen `form`: the event hung on it is queued for the UI thread.
-pub(crate) fn pick_on_model(form: u32, f: impl FnOnce(&mut Model) -> Option<MenuEvent>) {
-    if let Some(event) = on_model(form, f) {
+/// `f` picks a line or a button on the model of `screen`: the event hung on it is queued for the UI thread.
+pub(crate) fn pick_on_model(screen: ScreenId, f: impl FnOnce(&mut Model) -> Option<MenuEvent>) {
+    if let Some(event) = on_model(screen, f) {
         crate::iced_ui::queue_nav_event(event);
     }
 }
 
-/// The map picture of file `file` as the backdrop of the model-backed screen of form `form` (the picture found and
+/// The map picture of file `file` as the backdrop of the model-backed `screen` (the picture found and
 /// decoded as the toolkit's map background finds and decodes its own).
-pub(crate) fn model_set_backdrop(form: u32, file: &[u8]) {
+pub(crate) fn model_set_backdrop(screen: ScreenId, file: &[u8]) {
     let picture = crate::ui_host::tk_direct::map_picture(file);
-    crate::iced_ui::with_nav_model(form, |m| m.set_backdrop(file, picture));
+    crate::iced_ui::with_nav_model(screen, |m| m.set_backdrop(file, picture));
 }
 
-/// The file of the map backdrop of the model-backed screen of form `form`, if it has one.
-pub(crate) fn model_backdrop_file(form: u32) -> Option<Vec<u8>> {
-    crate::iced_ui::with_nav_model(form, |m| m.backdrop_file().map(<[u8]>::to_vec)).flatten()
+/// The file of the map backdrop of the model-backed `screen`, if it has one.
+pub(crate) fn model_backdrop_file(screen: ScreenId) -> Option<Vec<u8>> {
+    crate::iced_ui::with_nav_model(screen, |m| m.backdrop_file().map(<[u8]>::to_vec)).flatten()
 }
 
 impl Form {
@@ -61,8 +57,8 @@ impl Form {
 
     /// `f` on the top screen's model, for a host without a form.
     pub(crate) fn on_top(&self, f: impl FnOnce(&mut Model)) {
-        if let (None, Some(form)) = (self.0, crate::iced_ui::nav_top_form()) {
-            on_model(form, f);
+        if let (None, Some(screen)) = (self.0, crate::iced_ui::nav_top()) {
+            on_model(screen, f);
         }
     }
 
@@ -71,15 +67,15 @@ impl Form {
         if self.0.is_some() {
             return;
         }
-        if let Some(form) = crate::iced_ui::nav_top_form().or_else(crate::iced_ui::nav_event_form) {
-            on_model(form, |m| m.set_label(control, text));
+        if let Some(screen) = crate::iced_ui::nav_top().or_else(crate::iced_ui::nav_event_screen) {
+            on_model(screen, |m| m.set_label(control, text));
         }
     }
 }
 
 impl crate::menu::custom_campaign::CustomCampaignHost for Form {
     fn reset_list(&mut self) {
-        crate::iced_ui::with_nav_model(FORM_CUSTOM_CAMPAIGN, |model| {
+        crate::iced_ui::with_nav_model(ScreenId::CustomCampaign, |model| {
             model.set_selection_event(CTL_CAMPAIGN_LIST, crate::menu::custom_campaign::Command::SelectionChanged);
             model.list_clear(CTL_CAMPAIGN_LIST);
         });
@@ -94,13 +90,13 @@ impl crate::menu::custom_campaign::CustomCampaignHost for Form {
         Ffi.tp_campaign_built_in(EeScreensShimText::of(name), world) != 0
     }
     fn append(&mut self, name: &[u8]) {
-        crate::iced_ui::with_nav_model(FORM_CUSTOM_CAMPAIGN, |model| model.list_append(CTL_CAMPAIGN_LIST, name));
+        crate::iced_ui::with_nav_model(ScreenId::CustomCampaign, |model| model.list_append(CTL_CAMPAIGN_LIST, name));
     }
     fn select_first(&mut self) {
-        pick_on_model(FORM_CUSTOM_CAMPAIGN, |model| model.list_select(CTL_CAMPAIGN_LIST, 0, true));
+        pick_on_model(ScreenId::CustomCampaign, |model| model.list_select(CTL_CAMPAIGN_LIST, 0, true));
     }
     fn selected(&mut self) -> Vec<u8> {
-        crate::iced_ui::with_nav_model(FORM_CUSTOM_CAMPAIGN, |model| {
+        crate::iced_ui::with_nav_model(ScreenId::CustomCampaign, |model| {
             let line = model.list_selection(CTL_CAMPAIGN_LIST);
             model.list_line(CTL_CAMPAIGN_LIST, line)
         })
@@ -124,7 +120,7 @@ impl crate::menu::custom_campaign::CustomCampaignHost for Form {
         self.set_campaign(CampaignField::Description, &campaign.description, world);
     }
     fn show_description(&mut self, text: &[u8]) {
-        crate::iced_ui::with_nav_model(FORM_CUSTOM_CAMPAIGN, |model| {
+        crate::iced_ui::with_nav_model(ScreenId::CustomCampaign, |model| {
             model.set_label(crate::menu::custom_campaign::CC_DESCRIPTION, text)
         });
     }
@@ -138,7 +134,7 @@ impl crate::menu::custom_campaign::CustomCampaignHost for Form {
         self.message(text, false, world);
     }
     fn open_scenarios(&mut self, world: &mut ee_sim::World) {
-        self.open_form(crate::iced_ui::FORM_CAMPAIGN_SCENARIO, world);
+        self.open_form(ScreenId::CampaignScenario, world);
     }
     fn close_screen(&mut self, _world: &mut ee_sim::World) {
         crate::ui_runtime::ui_objects_ffi::close_form();
@@ -152,19 +148,19 @@ impl crate::menu::custom_campaign::CustomCampaignHost for Form {
 }
 
 impl MenuHost for Form {
-    fn push(&mut self, form: u32, sim_world: &mut ee_sim::World) {
-        crate::iced_ui::nav_push(form, sim_world);
+    fn push(&mut self, screen: ScreenId, sim_world: &mut ee_sim::World) {
+        crate::iced_ui::nav_push(screen, sim_world);
     }
     fn pop(&mut self, sim_world: &mut ee_sim::World) {
         crate::iced_ui::nav_pop(sim_world);
     }
-    fn switch_to(&mut self, form: u32, _world: &mut ee_sim::World) {
-        crate::ui_runtime::ui_objects_ffi::switch_to(form);
+    fn switch_to(&mut self, screen: ScreenId, _world: &mut ee_sim::World) {
+        crate::ui_runtime::ui_objects_ffi::switch_to(screen);
     }
-    fn set_open_event(&mut self, form: u32, event: MenuEvent, _: &mut ee_sim::World) {
+    fn set_open_event(&mut self, screen: ScreenId, event: MenuEvent, _: &mut ee_sim::World) {
         match event {
             MenuEvent::Settings(event) => crate::menu::settings_form_ffi::set_open_event(event),
-            event => crate::iced_ui::set_open_event(form, event.number()),
+            event => crate::iced_ui::set_open_event(screen, event.number()),
         }
     }
     fn edit_text(&mut self, control: u32) -> Vec<u8> {
@@ -174,9 +170,9 @@ impl MenuHost for Form {
         crate::iced_ui::nav_set_edit_text(control, text);
     }
     // (a screen's close event is fixed in the navigation)
-    fn set_close_event(&mut self, _: u32, _: MenuEvent, _: &mut ee_sim::World) {}
-    fn open_form(&mut self, form: u32, sim_world: &mut ee_sim::World) {
-        crate::ui_runtime::ui_objects_ffi::open_form(form, sim_world);
+    fn set_close_event(&mut self, _: ScreenId, _: MenuEvent, _: &mut ee_sim::World) {}
+    fn open_form(&mut self, screen: ScreenId, sim_world: &mut ee_sim::World) {
+        crate::ui_runtime::ui_objects_ffi::open_form(screen, sim_world);
     }
     fn string(&mut self, id: u32, _: &mut ee_sim::World) -> Vec<u8> {
         game_calls::string(id)

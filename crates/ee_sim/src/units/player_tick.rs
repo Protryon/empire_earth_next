@@ -16,7 +16,7 @@
 //! `(epoch / step) * factor * amount` in `float`, truncated as `cvttss2si`), its `long` sums wrapping, no random
 //! draw.
 
-use crate::ids::PlayerHandle;
+use crate::ids::{HerdHandle, PlayerHandle, UnitHandle};
 use crate::units::player_save::EeUnitsPlayerSaved;
 use std::ops::Bound::{Excluded, Unbounded};
 
@@ -28,7 +28,7 @@ pub const EE_UNITS_PLAYER_HEAL_INTERVAL: f32 = 10000.0;
 pub struct HerdTick<T> {
     pub due: Option<T>,
     /// Snapshot only the terminal roster. Killing any member can reenter the simulation.
-    pub ended_members: Option<Vec<u64>>,
+    pub ended_members: Option<Vec<UnitHandle>>,
 }
 
 /// x86's `cvttss2si`: the truncation, the integer indefinite (`i32::MIN`) for NaN and out of range.
@@ -171,7 +171,7 @@ fn heal_units(
         let set = p.objects.mHealedUnitSet;
         let mut link = match previous {
             Some(id) => w.units().get(id).and_then(|u| u.rts.mNext),
-            None => w.units().id_of_handle(p.objects.mFirstUnit.raw() as u64),
+            None => w.units().id_of_handle(p.objects.mFirstUnit),
         };
         while let Some(id) = link {
             let Some(u) = w.units().get(id) else { break };
@@ -186,7 +186,7 @@ fn heal_units(
             }
             let max = w.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats)).map_or(0, |s| s.fields.mMaxHitPoints);
             let value = points.wrapping_add(heal).min(max);
-            let handle = u.as_handle();
+            let handle = u.key();
             if let Some(notice) = super::eu_body::set_points_in(w, handle, i64::from(value)) {
                 return Some(TimerAction::Refresh { notice, unit: id, heal });
             }
@@ -254,10 +254,10 @@ impl super::player::PlayerQuery for ViewedUnits {
             crate::app::player_capture::capture_player_state(world, player, time);
         }
         let Some(p) = player else { return (false, false) };
-        let alone = |unit: usize| {
-            crate::units::rec::unit_id_in(world, unit as u64).and_then(|id| world.units().holders(id)) == Some(1)
+        let alone = |unit: Option<crate::ids::UnitHandle>| {
+            crate::units::rec::unit_id_in(world, unit).and_then(|id| world.units().holders(id)) == Some(1)
         };
-        (alone(p.objects.mViewedUnit.raw()), alone(p.objects.mSelectedViewedUnit.raw()))
+        (alone(p.objects.mViewedUnit), alone(p.objects.mSelectedViewedUnit))
     }
 }
 
@@ -284,7 +284,7 @@ enum PlayerAction {
     },
     KillHerd {
         index: usize,
-        members: Vec<u64>,
+        members: Vec<UnitHandle>,
     },
     ReleaseGrowth {
         index: usize,
@@ -390,7 +390,7 @@ impl PlayerSweep {
         position: Option<(usize, bool)>,
     ) -> PlayerAction {
         let lists = world.player_by_handle(player).and_then(|p| p.lists.as_deref());
-        let herds = lists.map(|l| l[super::player_lists::PlayerList::Herds].as_slice());
+        let herds = lists.map(|l| l.herds.as_slice());
         let (end, recheck) = position.unwrap_or_else(|| (herds.expect("live player for mLists").len(), false));
         match self.herds(world, herds.unwrap_or_default(), end, recheck) {
             Some(PlayerAction::UpdateHerd { index, herd }) => self.grow(world, index, herd),
@@ -413,12 +413,17 @@ impl PlayerSweep {
 
     /// Process the original slots backwards. A due herd can change its
     /// membership or be replaced, so inspect its slot again before killing.
-    fn herds(&self, world: &crate::World, herds: &[u64], end: usize, recheck: bool) -> Option<PlayerAction> {
+    fn herds(
+        &self,
+        world: &crate::World,
+        herds: &[Option<HerdHandle>],
+        end: usize,
+        recheck: bool,
+    ) -> Option<PlayerAction> {
         let current = recheck.then_some(end);
         for index in current.into_iter().chain((0..end).rev()) {
-            let Some(&handle) = herds.get(index) else { continue };
+            let Some(&herd) = herds.get(index) else { continue };
             let time = (Some(index) != current).then_some(self.tick.game_time);
-            let herd = crate::ids::HerdHandle::from_u64(handle);
             let Some(entry) = crate::astar::objects::HerdSnapshot::inspect(world, herd, time) else { continue };
             if let Some(herd) = entry.due {
                 return Some(PlayerAction::UpdateHerd { index, herd: Box::new(herd) });
@@ -536,6 +541,10 @@ mod sweep {
         }
     }
 
+    #[expect(
+        clippy::large_enum_variant,
+        reason = "an open trigger brings the facts already read for it: no allocation per unit"
+    )]
     enum Work {
         Begin,
         Player(crate::ids::PlayerHandle, Box<PlayerAction>),
@@ -648,7 +657,7 @@ mod sweep {
                     return true;
                 }
                 Work::Unit(id, unit, turn) => {
-                    sim_world.label_draws(if unit.handle == 0 { 0 } else { id });
+                    sim_world.label_draws(if unit.handle.is_none() { 0 } else { id });
                     match turn {
                         UnitTurn::Ai => (id, ActiveAi::begin(id, unit).finish(owner, None, sim_world)),
                         UnitTurn::Class(class) => (id, class),

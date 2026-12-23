@@ -1,5 +1,5 @@
 use super::*;
-use crate::ids::{GoalId, UnitClassHandle, UnitHandle};
+use crate::ids::{AreaHandle, GoalId, UnitClassHandle, UnitHandle};
 use crate::units::uc_mock::Mock;
 
 const VOLCANO_RADII: i32 = -71;
@@ -55,16 +55,19 @@ impl PriestPath for Mock {
 }
 
 impl ContainerHost for Mock {
-    fn target_continent(&mut self, _: Option<UnitHandle>) -> u64 {
+    fn target_continent(&mut self, _: Option<UnitHandle>) -> Option<AreaHandle> {
         panic!("no target supplied")
     }
-    fn scan_approach(&mut self, target: u64, tiles: Vec<[i32; 2]>) -> u64 {
+    fn scan_approach(&mut self, target: Option<AreaHandle>, tiles: Vec<[i32; 2]>) -> Option<AreaHandle> {
         choose_approach(
             target,
             tiles.into_iter().rev().map(|xy| {
                 self.rest.continents.push(xy);
                 let tile = self.tile_at(xy);
-                (7, tile != 0 && self.rest.land.pop_front().unwrap() && self.rest.terrain != TERRAIN_CLIFF)
+                (
+                    AreaHandle::from_raw(7),
+                    tile != 0 && self.rest.land.pop_front().unwrap() && self.rest.terrain != TERRAIN_CLIFF,
+                )
             }),
         )
     }
@@ -87,11 +90,16 @@ impl FacingHost for Mock {
 }
 
 impl HealingSearch for Mock {
-    fn healing_area(&mut self, _: Option<UnitHandle>, range: HealingRange, _sim_world: &crate::World) -> Vec<u64> {
+    fn healing_area(
+        &mut self,
+        _: Option<UnitHandle>,
+        range: HealingRange,
+        _sim_world: &crate::World,
+    ) -> Vec<UnitHandle> {
         let HealingRange::Explicit(range) = range else { panic!("use a live unit for stats") };
         let radius = if range == 0. { self.rest.sight } else { range };
         self.log.push((-5, 0, radius as i64, 0));
-        vec![11, 12, 13]
+        [11, 12, 13].map(UnitHandle::fixture).to_vec()
     }
     fn healing_candidate(
         &mut self,
@@ -228,7 +236,7 @@ fn a_new_helicopter_priest_takes_its_height() {
     crate::units::ucx_transports::Lift::Aircraft.create(
         &mut h,
         Some(UnitClassHandle::fixture(1)),
-        2,
+        UnitHandle::from_raw(2),
         pose,
         |host| {
             host.rest.height_at = Some(host.log.len());
@@ -490,7 +498,8 @@ fn explicit_range_without_a_reachable_healee_returns_none() {
 fn the_container_continent_scans_the_tiles_from_the_end() {
     let mut h = Mock::default().with_tile(8);
     h.rest.land.extend([false, true]);
-    assert_eq!(container_continent(&mut h, Some(UnitClassHandle::fixture(1)), UnitHandle::from_raw(2), None), 7);
+    let continent = container_continent(&mut h, Some(UnitClassHandle::fixture(1)), UnitHandle::from_raw(2), None);
+    assert_eq!(continent, AreaHandle::from_raw(7));
     assert_eq!(h.rest.continents, [[8, 9], [6, 7]]);
     assert_eq!(h.ops()[0], -6);
 }
@@ -772,9 +781,11 @@ fn gate_links_resolve_once_in_display_order_and_lock_only_the_doors() {
 
 #[test]
 fn approach_prefers_matching_land_and_keeps_the_first_tile_on_failure() {
-    let candidates = [(3, true), (5, false), (7, true), (11, false)];
-    assert_eq!(choose_approach(7, candidates.into_iter()), 7);
-    assert_eq!(choose_approach(5, candidates.into_iter()), 11);
-    assert_eq!(choose_approach(0, candidates.into_iter()), 3);
-    assert_eq!(choose_approach(0, std::iter::empty()), 0);
+    let area = AreaHandle::from_raw;
+    let candidates =
+        [(3, true), (5, false), (7, true), (11, false)].map(|(continent, usable)| (area(continent), usable));
+    assert_eq!(choose_approach(area(7), candidates.into_iter()), area(7));
+    assert_eq!(choose_approach(area(5), candidates.into_iter()), area(11));
+    assert_eq!(choose_approach(None, candidates.into_iter()), area(3));
+    assert_eq!(choose_approach(None, std::iter::empty()), None);
 }

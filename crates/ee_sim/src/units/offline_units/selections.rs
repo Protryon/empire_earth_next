@@ -3,11 +3,10 @@
 //! must own its link back to the group before the checkpoint.
 //! Neither a group arena key nor a formation registry handle crosses worlds.
 use super::{attacks::Attack, group_lists::GroupLists, group_order::GroupOrder, UnitArchive};
-use crate::ids::PlayerHandle;
 use crate::{
     formations::units::{self as formations, EeFormationFields, FormationSource},
-    ids::{GroupId, PlayerId, SavedUnitId},
-    units::player_objects::{RtsUnitHandle, EE_UNITS_PLAYER_HOT_KEY_GROUPS},
+    ids::{GroupId, PlayerHandle, PlayerId, SavedUnitId, UnitHandle},
+    units::player_objects::EE_UNITS_PLAYER_HOT_KEY_GROUPS,
     world::{group::GroupKind, unit::UnitsById, Player},
     World,
 };
@@ -89,8 +88,8 @@ impl Selection {
 
     fn capture(w: &World, p: &Player, ids: &UnitsById, with_group_routes: bool) -> Result<Option<Self>, &'static str> {
         let saved = |h| ids.saved(w, h).map_err(|_| "unresolved selection member");
-        let view = |h| if h == 0 { Ok(None) } else { saved(h).map(Some) };
-        let views = [view(p.objects.mViewedUnit.raw() as u64)?, view(p.objects.mSelectedViewedUnit.raw() as u64)?];
+        let view = |unit: Option<UnitHandle>| unit.map(|unit| saved(unit.raw_u64())).transpose();
+        let views = [view(p.objects.mViewedUnit)?, view(p.objects.mSelectedViewedUnit)?];
         let mut keys = handles(p).to_vec();
         let lists = p.group_lists.as_ref().map(|l| GroupLists::capture(l, &mut keys)).transpose()?.unwrap_or_default();
         // Two one-byte tags distinguish new and absent formations.
@@ -374,11 +373,9 @@ impl Selections {
             let mut retain = |member| {
                 let key = ids.resolve(member).unwrap();
                 w.units_mut().add_holder(key).unwrap();
-                w.units().handle_of(key).unwrap()
+                w.units().key_of(key).unwrap()
             };
-            let [view, network] = desired
-                .map_or([None; 2], |s| s.views)
-                .map(|id| RtsUnitHandle::from_raw(id.map_or(0, &mut retain) as usize));
+            let [view, network] = desired.map_or([None; 2], |s| s.views).map(|id| id.map(&mut retain));
             let p = w.player_mut(seat).unwrap();
             p.objects.mViewedUnit = view;
             p.objects.mSelectedViewedUnit = network;

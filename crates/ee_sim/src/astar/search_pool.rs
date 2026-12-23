@@ -6,6 +6,37 @@ use super::search_note::CaptureRun;
 use crate::world::game_hooks::GameWorld;
 use crate::World;
 use std::collections::BTreeMap;
+use std::num::NonZeroU64;
+
+macro_rules! define_search_ids {
+    ($($(#[$meta:meta])* $name:ident;)*) => {
+        $(
+            $(#[$meta])*
+            #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+            pub struct $name(NonZeroU64);
+
+            impl From<NonZeroU64> for $name {
+                fn from(number: NonZeroU64) -> Self {
+                    Self(number)
+                }
+            }
+
+            #[cfg(test)]
+            impl $name {
+                pub(crate) const fn fixture(number: u64) -> Self {
+                    Self(NonZeroU64::new(number).expect("a search number is not 0"))
+                }
+            }
+        )*
+    };
+}
+
+define_search_ids! {
+    /// The key of a tile search in its world's pool. A number is not given twice.
+    TileSearchId;
+    /// The key of a graph search in its world's pool. A number is not given twice.
+    GraphSearchId;
+}
 
 /// A callback may install a fresh arena with the exact same numeric handles.
 /// Comparing the installation also works if a caller kept the old one alive.
@@ -31,55 +62,59 @@ impl ArenaOrigin {
 }
 
 #[derive(Debug)]
-pub(crate) struct Pool<M> {
-    next: u64,
-    machines: BTreeMap<u64, M>,
+pub(crate) struct Pool<K, M> {
+    /// The number given last, 0 before the first.
+    last: u64,
+    machines: BTreeMap<K, M>,
 }
 
-impl<M> Default for Pool<M> {
+impl<K, M> Default for Pool<K, M> {
     fn default() -> Self {
-        Self { next: 0, machines: BTreeMap::new() }
+        Self { last: 0, machines: BTreeMap::new() }
     }
 }
 
-impl<M> Pool<M> {
-    pub(super) fn reserve(&mut self) -> u64 {
-        self.next = self.next.wrapping_add(1).max(1);
-        self.next
+impl<K: From<NonZeroU64> + Copy + Ord, M> Pool<K, M> {
+    pub(super) fn reserve(&mut self) -> K {
+        let number = NonZeroU64::new(self.last.wrapping_add(1)).unwrap_or(NonZeroU64::MIN);
+        self.last = number.get();
+        number.into()
     }
 
-    pub(super) fn insert(&mut self, machine: M) -> u64 {
+    pub(super) fn insert(&mut self, machine: M) -> K {
         let h = self.reserve();
         self.machines.insert(h, machine);
         h
     }
 
-    pub(super) fn get(&self, h: u64) -> Option<&M> {
+    pub(super) fn get(&self, h: K) -> Option<&M> {
         self.machines.get(&h)
     }
 
-    pub(super) fn get_mut(&mut self, h: u64) -> Option<&mut M> {
+    pub(super) fn get_mut(&mut self, h: K) -> Option<&mut M> {
         self.machines.get_mut(&h)
     }
 
-    pub(super) fn restore(&mut self, h: u64, machine: M) {
+    pub(super) fn restore(&mut self, h: K, machine: M) {
         self.machines.insert(h, machine);
     }
 
-    pub(super) fn take(&mut self, h: u64) -> Option<(u64, M)> {
+    pub(super) fn take(&mut self, h: K) -> Option<(K, M)> {
         self.machines.remove(&h).map(|machine| (h, machine))
     }
 }
 
 pub(super) trait Machine: Sized {
-    fn pool(world: &mut World) -> &mut Pool<Self>;
-    fn reserve_handle(&mut self, world: &mut World) -> u64;
+    type Id: From<NonZeroU64> + Copy + Ord;
+
+    fn pool(world: &mut World) -> &mut Pool<Self::Id, Self>;
+    fn reserve_handle(&mut self, world: &mut World) -> Self::Id;
 
     /// Continue a queued search that needs neither host setup nor output.
     /// A running machine's larger next budget is visible with the result.
     fn advance_queue(
         world: &mut World,
-        handle: u64,
+        handle: Self::Id,
         ready: impl FnOnce(&Self) -> Option<CaptureRun>,
         run: impl FnOnce(&mut World, &mut Self, CaptureRun) -> (bool, i64),
     ) -> Option<(bool, i64)> {
@@ -96,8 +131,8 @@ pub(super) trait Machine: Sized {
     /// callback (or destruction). Otherwise publish it in the same edit.
     fn phase<R>(
         owner: &dyn GameWorld,
-        start: impl FnOnce(&mut World) -> Option<(u64, Self)>,
-        edit: impl FnOnce(&mut World, u64, Self) -> (Option<Self>, R),
+        start: impl FnOnce(&mut World) -> Option<(Self::Id, Self)>,
+        edit: impl FnOnce(&mut World, Self::Id, Self) -> (Option<Self>, R),
         sim_world: &mut crate::World,
     ) -> Option<R> {
         owner.update_in(sim_world, |world| {
@@ -116,7 +151,7 @@ pub(super) trait Machine: Sized {
     /// ASRN must observe an absent machine, even if the writer reenters.
     fn run_phase<R>(
         owner: &dyn GameWorld,
-        start: impl FnOnce(&mut World) -> Option<(u64, Self)>,
+        start: impl FnOnce(&mut World) -> Option<(Self::Id, Self)>,
         expand: impl FnOnce(&mut World, &mut Self) -> (R, CaptureRun),
         sim_world: &mut crate::World,
     ) -> Option<R> {
@@ -146,10 +181,10 @@ pub(super) trait Machine: Sized {
         self,
         owner: &dyn GameWorld,
         origin: ArenaOrigin,
-        handle: Option<u64>,
+        handle: Option<Self::Id>,
         finish: impl FnOnce(&mut World, &mut Self),
         sim_world: &mut crate::World,
-    ) -> Option<u64> {
+    ) -> Option<Self::Id> {
         Self::phase(
             owner,
             |world| {

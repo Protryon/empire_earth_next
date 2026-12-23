@@ -159,7 +159,7 @@ impl AgRecords for Mock {
     fn passable_by(&self, _o: UnitHandle, _b: UnitHandle) -> bool {
         false
     }
-    fn can_cast(&self, u: UnitHandle, _spell: (u64, u64)) -> bool {
+    fn can_cast(&self, u: UnitHandle, _spell: (Option<crate::ids::CalamityClassHandle>, u64)) -> bool {
         self.units[&u].power >= 5
     }
     fn location_fields(&self, goal: Option<GoalId>) -> LocationFields {
@@ -924,7 +924,12 @@ fn calamity_split_rechecks_health_before_creating_the_attack_group() {
     let unit = m.soldier(1., 1.);
     let group = m.group_of(&[unit], None, ACTION_IDLE);
     m.remove_effect = Some(|m, u| m.set(u, |s| s.hit_points = 0));
-    split_calamity_casters(&mut m, group, CastOrder { class: 1, technology: 2, target: 0, player: None }, sim_world);
+    split_calamity_casters(
+        &mut m,
+        group,
+        CastOrder { class: Some(crate::ids::CalamityClassHandle::fixture(1)), technology: 2, target: 0, player: None },
+        sim_world,
+    );
     assert_eq!(
         m.log,
         [format!("ref {unit}"), format!("remove {group_id} {unit}", group_id = group.index()), format!("deref {unit}")]
@@ -947,7 +952,12 @@ fn split_calamity_casters_holds_a_reference_across_the_removal() {
     split_calamity_casters(
         &mut m,
         g,
-        CastOrder { class: 1, technology: 2, target: target.raw() as u32, player: None },
+        CastOrder {
+            class: Some(crate::ids::CalamityClassHandle::fixture(1)),
+            technology: 2,
+            target: target.raw() as u32,
+            player: None,
+        },
         sim_world,
     );
     assert_eq!(m.live_handle(target.raw() as u32), Some(weak));

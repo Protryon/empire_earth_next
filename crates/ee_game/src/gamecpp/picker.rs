@@ -8,6 +8,7 @@ use ee_render::gfx::pick::{admits, EeGfxPickAdd, EeGfxPickQuestion, EeGfxPickUni
 use ee_render::gfx::pick_walk::{self, EeGfxPickBoxUnit, EeGfxPickEntry, EeGfxPickFindUnit, EeGfxPickView, PickHost};
 use ee_sim::geom::catalog::ModelCatalog;
 use ee_sim::geom::viewport::GeViewport;
+use ee_sim::ids::ClassId;
 use ee_sim::world::unit_class_fields::GraphicObjectHandle;
 use std::sync::{Arc, Weak};
 
@@ -173,8 +174,8 @@ impl Candidate {
     fn carrier(self, units: &ee_sim::world::unit::Units) -> Option<P> {
         // Geometric tests and ranking happen after releasing the arena.
         // Reject a successor that reused a previous hit's address.
-        let handle = units.handle_of(self.id)?;
-        Some(super::records::outer_part_with_id_in(units, self.id, handle as P).0)
+        let handle = units.key_of(self.id)?;
+        Some(super::records::outer_part_with_id_in(units, self.id, handle.raw()).0)
     }
 }
 
@@ -355,7 +356,7 @@ pub fn pick_ids(
     owner: &crate::sim_world::WorldCell,
     rectangle: &GeRectangle,
     scope: PickScope,
-    unit_type: i32,
+    class: Option<ClassId>,
     sim_world: &ee_sim::World,
 ) -> Vec<u32> {
     let _world = super::WorldReadGuard::acquire();
@@ -365,7 +366,7 @@ pub fn pick_ids(
     if !entries.is_empty() {
         let planes = host.viewport.frustum_world_planes(rectangle, super::orthographic());
         let sides = &[planes[2], planes[3], planes[4], planes[5]];
-        let unit_type = Some(unit_type as u32).filter(|&t| t != 0);
+        let unit_type = class.map(|class| u32::from(class.raw()));
         match scope {
             PickScope::Pickable => {
                 pick_walk::pick_units_in_rectangle(&mut host, &*models, entries, Some(sides), unit_type, sim_world);

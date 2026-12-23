@@ -3,7 +3,7 @@ use super::db_media;
 use super::map_more as mx;
 use ee_base::fs::spec::TempSpec;
 use ee_base::ustring::startup_path;
-use ee_sim::ids::PlayerHandle;
+use ee_sim::ids::{MapHandle, PlayerHandle};
 use ee_sim::rmap::game::EeRmapGameTerrainInfo;
 use ee_sim::rmap::generator::Step;
 use ee_sim::rmap::object::{sort_generators, Generator, GeneratorCatalog, MapGame, RandomMap, World};
@@ -43,7 +43,8 @@ pub(crate) fn create_random_map(
     };
     let Some(script) = generator.default_script() else { return 7 };
     let game = RmapWorld { owner, map, directory, inputs: Default::default() };
-    let world = World { owner, game: &game, players, map };
+    let installed = MapHandle::from_raw(map);
+    let world = World { owner, game: &game, players, map: installed };
     let mut attempts = 0;
     let mut seed = seed;
     loop {
@@ -52,7 +53,7 @@ pub(crate) fn create_random_map(
         generator.terrain_names = game.terrain_names();
         let grid = {
             let w = &mut *sim_world;
-            generator.bind(w, map as u64)
+            generator.bind(w, installed)
         };
         let size = game
             .script_size(grid.height())
@@ -64,7 +65,7 @@ pub(crate) fn create_random_map(
         game.debug_out(&format!("EERandomMap::CreateValidMap {count} valid tiles found\n"));
         generator.create_teams(world, sim_world);
         let complete = game.generate(world, &mut generator, sim_world);
-        let start = generator.start_point(map as u64, local_index, complete);
+        let start = generator.start_point(installed, local_index, complete);
         let location = {
             let w = &mut *sim_world;
             start.publish(w)
@@ -107,7 +108,7 @@ impl RmapWorld<'_> {
         progress(0.38);
         map.smooth(world, sim_world);
         self.set_cliff_texture(map.sc.cliff_texture as i32, sim_world);
-        let mut scan = map.heights(self.map as u64);
+        let mut scan = map.heights(world.map);
         while let Some((tile, texture)) = {
             let w = &mut *sim_world;
             scan.advance(w)
@@ -221,6 +222,8 @@ impl RmapWorld<'_> {
 pub(super) fn discover_generators() -> GeneratorCatalog {
     ee_base::error::debug_out_str("EERandomMap::Initialize: Default random map generator detected.\n");
     let mut list = Vec::new();
+    let rules = super::options::option_rules();
+    let offered = |name: &[u8]| !rules.maps_left_out.iter().any(|left| left.eq_ignore_ascii_case(name));
     {
         let mut directory = TempSpec::startup();
         let mut file = TempSpec::startup();
@@ -237,7 +240,7 @@ pub(super) fn discover_generators() -> GeneratorCatalog {
             let script = ee_base::plat_sys::game_file::read_text(&path).ok();
             if let Some(g) = script.and_then(|text| script_generator(file.0.file.bytes(), &text)) {
                 let module = ee_base::ustring::until_nul(&g.module);
-                if module == b"Default" && crate::mods::active().has_map(&g.name) {
+                if module == b"Default" && offered(&g.name) {
                     let display = g.string_id.and_then(|id| {
                         let w = super::wstr::WStr::new();
                         (super::wstr::resource(w.0, id as u32 as i64) == 0).then(|| super::wstr::bytes(w.0))

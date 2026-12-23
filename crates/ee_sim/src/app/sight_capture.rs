@@ -159,7 +159,7 @@ pub(crate) fn record_pass(
 /// Captures refer to the active map only once the game publishes it.
 /// A different editor map can remain installed during game testing.
 fn published_map<'a>(view: Option<WorldView<'_>>, active: &'a crate::world::Map) -> Option<MapView<'a>> {
-    (view?.map_handle()? == active.as_handle()).then(|| MapView::from_map(active))
+    (view?.map_handle()? == active.key()?).then(|| MapView::from_map(active))
 }
 
 impl Scope {
@@ -296,7 +296,7 @@ mod tests {
         let mut world = crate::World::new();
         let mut header = crate::world::view_tests::FakeWorld::default();
         let mut map = Box::new(crate::world::Map::new(1.0));
-        header.rts.mMap = world.name_map(&mut map) as usize;
+        header.rts.mMap = world.name_map(&mut map).raw();
         world.install_map(map);
         crate::world::game_hooks::GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
         let token = WorldRead::for_outputs(&world);
@@ -316,8 +316,8 @@ mod tests {
         let mut world = crate::World::new();
         let mut old = Box::new(crate::world::Map::new(1.0));
         let mut active = Box::new(crate::world::Map::new(2.0));
-        let old_ptr = world.name_map(&mut old) as usize;
-        let active_ptr = world.name_map(&mut active) as usize;
+        let old_ptr = world.name_map(&mut old).raw();
+        let active_ptr = world.name_map(&mut active).raw();
         world.install_map(old);
         world.install_map(active);
         assert!(published_map(None, world.map().unwrap()).is_none());

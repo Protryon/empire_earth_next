@@ -9,7 +9,7 @@
 //! differ from the player's researched model, whose frames drive animation.
 use super::sections::{put_bytes, Reader};
 use crate::{
-    ids::{ClassId, PlayerId},
+    ids::{ClassId, PlayerId, StatsHandle},
     wide_text::WideText,
     world::{
         stats_fields::EeUnitsUnitClassUpgradeFields as Fields, unit_class_fields::GraphicObjectHandle, UnitClassUpgrade,
@@ -25,7 +25,7 @@ const MAX_CLASSES: usize = u16::MAX as usize + 1;
 type Seats = Vec<(PlayerId, Vec<u32>)>;
 type Definition = Option<(ClassId, u32)>;
 
-fn tables(world: &World) -> Result<(Seats, Vec<u64>), &'static str> {
+fn tables(world: &World) -> Result<(Seats, Vec<StatsHandle>), &'static str> {
     let mut indices = BTreeMap::new();
     let mut handles = Vec::new();
     let mut seats = Vec::new();
@@ -36,14 +36,12 @@ fn tables(world: &World) -> Result<(Seats, Vec<u64>), &'static str> {
         }
         let mut slots = Vec::with_capacity(table.len());
         for &handle in table {
-            let index = if handle == 0 {
-                0
-            } else {
+            let index = StatsHandle::from_u64(handle).map_or(0, |handle| {
                 *indices.entry(handle).or_insert_with(|| {
                     handles.push(handle);
                     handles.len() as u32
                 })
-            };
+            });
             slots.push(index);
         }
         seats.push((id, slots));
@@ -51,7 +49,7 @@ fn tables(world: &World) -> Result<(Seats, Vec<u64>), &'static str> {
     Ok((seats, handles))
 }
 
-fn installed(world: &World, handle: u64) -> Result<(&UnitClassUpgrade, Definition), &'static str> {
+fn installed(world: &World, handle: StatsHandle) -> Result<(&UnitClassUpgrade, Definition), &'static str> {
     let upgrade = world.upgrade(handle).ok_or("missing installed upgrade")?;
     let base = match upgrade.class_id() {
         Some(id) => Some((id, world.class(id).ok_or("missing upgrade definition")?.fields.mUnitType)),

@@ -32,7 +32,7 @@ mod live {
     #[cfg(not(test))]
     use crate::astar::pm::{FileIn, FileOut, Item, RequestRecord};
     use crate::astar::request;
-    use crate::ids::{PlayerHandle, PlayerKey, UnitHandle, UnitHandleKey};
+    use crate::ids::{PathRequestId, PlayerHandle, PlayerKey, UnitHandle, UnitHandleKey};
     #[cfg(not(test))]
     use crate::units::group_obj::SavedPaths;
     use crate::units::group_obj::{self as go, group_lists_mut as lists_mut, GroupHost, GroupUnit};
@@ -53,7 +53,7 @@ mod live {
             tile_x: x,
             tile_y: y,
             player: v.player_in(world).map(|p| p.key()),
-            complex: UnitHandle::from_u64(if v.is_unit() { v.complex_unit_handle_in(world) } else { 0 }),
+            complex: if v.is_unit() { v.complex_key_in(world) } else { None },
             ..GroupUnit::default()
         };
         if v.is_complex() {
@@ -61,7 +61,7 @@ mod live {
             u.location = v.location();
             u.disabled = c.mIsDisabled;
             u.built = v.is_built();
-            u.container = UnitHandle::from_u64(world.units().handle_of_opt(v.container_id()));
+            u.container = world.units().key_of_opt(v.container_id());
             u.active_group = v.active_group_id();
         }
         if let Some(c) = v.class_in(world) {
@@ -94,7 +94,7 @@ mod live {
             self.player_by_handle(player).map_or(0, crate::world::Player::raw_id)
         }
         fn fill_members(&self, player: impl PlayerKey, ids: &[u32], slot: i64) -> crate::units::ffi::SelectedMembers {
-            crate::units::ffi::Selection::Fill { player: player.key().map(PlayerHandle::raw_u64), slot }.read(self, ids)
+            crate::units::ffi::Selection::Fill { player: player.key(), slot }.read(self, ids)
         }
         type Layout<'a> = crate::formations::units::PathFormation<'a>;
         fn path_layout<'a>(&self, formation: crate::ids::FormationHandle, units: &'a [UnitHandle]) -> Self::Layout<'a> {
@@ -210,7 +210,7 @@ mod live {
             crate::units::player_units::Roster::from(player.key()).handles_in(self, false)
         }
         fn viewed_unit(&self, player: impl PlayerKey) -> Option<UnitHandle> {
-            self.player_by_handle(player).and_then(|p| UnitHandle::from_raw(p.objects.mViewedUnit.raw()))
+            self.player_by_handle(player).and_then(|p| p.objects.mViewedUnit)
         }
         fn selection_pair(&self, player: impl PlayerKey) -> go::SelectionPair {
             crate::units::player::with_player_in(self, player.key(), |pl| go::SelectionPair {
@@ -293,14 +293,14 @@ mod live {
                 self.world_owner(),
                 |_| (call, ()),
                 |world, reply| {
-                    let path = reply.map_or(0, |(reply, ())| reply.request());
+                    let path = reply.and_then(|(reply, ())| reply.request());
                     let ready = cluster.reply(path).take(world, g);
                     go::next_path(world, world, g, ready, Some(batch))
                 },
                 sim_world,
             )
         }
-        fn cancel_and_release(&mut self, path: u64, sim_world: &mut crate::World) {
+        fn cancel_and_release(&mut self, path: PathRequestId, sim_world: &mut crate::World) {
             request::cancel_and_release(self.world_owner(), path, sim_world);
         }
         fn set_group_path(&mut self, unit: UnitHandle, points: &[[f32; 3]], sim_world: &mut crate::World) {
@@ -360,7 +360,7 @@ mod live {
             go::Outlines::Draw { areas, continents } => (areas, continents),
         };
         let Some((handle, space, mut runs)) = MapWrite::Plain(MapSource::Published)
-            .edit_in(world, |map| (map.as_handle(), map.terrain.is_space_map(), std::mem::take(&mut map.tile_runs)))
+            .edit_in(world, |map| (map.key(), map.terrain.is_space_map(), std::mem::take(&mut map.tile_runs)))
         else {
             MapWrite::ShowOutlines(None).edit_in(world, |_| ());
             return;
@@ -378,7 +378,7 @@ mod live {
             },
             &mut runs,
         );
-        MapWrite::ShowOutlines(Some(handle)).edit_in(world, |map| map.tile_runs = runs);
+        MapWrite::ShowOutlines(handle).edit_in(world, |map| map.tile_runs = runs);
     }
 
     #[cfg(not(test))]
@@ -394,9 +394,9 @@ mod live {
         }
         fn has_doppelganger(&self, player: PlayerHandle, unit: UnitHandle) -> bool {
             let position = self.units().get_by_handle(unit).and_then(|u| u.rts.mTile);
-            let tile = crate::units::rec::tile_handle_in(self, position);
+            let tile = position.and_then(|pos| self.map()?.tile_at_pos(pos)?.key());
             let id = self.player_by_handle(player).map_or(0, |p| p.raw_id());
-            tile != 0 && crate::units::dm_body::get_doppelganger(self, tile, unit.raw_u64(), i64::from(id)).is_some()
+            tile.is_some_and(|tile| crate::units::dm_body::has_doppelganger_of(self, tile, unit, i64::from(id)))
         }
         fn sees_all(&self, player: impl PlayerKey) -> bool {
             self.player_by_handle(player).is_some_and(|p| p.rts.mSeesAll)

@@ -57,16 +57,15 @@ fn tick_keeps_the_original_group_list_but_observes_members_changed_during_remova
 
 #[test]
 fn selected_view_is_checked_again_after_unview() {
-    use super::super::player_objects::RtsUnitHandle;
     let mut world = World::new();
     let player = install(&mut world, 1);
     let (_, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
-    world.player_by_handle_mut(player).unwrap().objects.mViewedUnit = RtsUnitHandle::from_raw(handle as usize);
+    world.player_by_handle_mut(player).unwrap().objects.mViewedUnit = crate::ids::UnitHandle::from_u64(handle);
     let mut sweep = PlayerSweep::new(TICK, None, &world);
     assert!(matches!(sweep.advance(&mut world, PlayerResume::Start), Some((_, PlayerAction::Unview))));
     let pl = world.player_by_handle_mut(player).unwrap();
-    pl.objects.mViewedUnit = RtsUnitHandle::from_raw(0);
-    pl.objects.mSelectedViewedUnit = RtsUnitHandle::from_raw(handle as usize);
+    pl.objects.mViewedUnit = None;
+    pl.objects.mSelectedViewedUnit = crate::ids::UnitHandle::from_u64(handle);
     assert!(matches!(
         sweep.advance(&mut world, PlayerResume::Unviewed(PlayerHandle::from_u64(player).unwrap())),
         Some((_, PlayerAction::Unselect))
@@ -117,7 +116,6 @@ fn timers_finish_before_the_next_live_slot_is_captured() {
 
 #[test]
 fn herds_skip_missing_and_inactive_slots_and_recheck_after_update() {
-    use super::super::player_lists::PlayerList;
     for (before, after) in [(0, 0xb), (0xb, 0)] {
         let mut world = World::new();
         let player = install(&mut world, 1);
@@ -134,9 +132,9 @@ fn herds_skip_missing_and_inactive_slots_and_recheck_after_update() {
         let ended = herd(TICK.game_time + 1, true, 0xb);
         let inactive = herd(0, false, 0);
         let replacement = herd(0, true, after);
-        world.unit_ids.register(17, 91);
-        world.player_by_handle_mut(player).unwrap().lists.as_mut().unwrap()[PlayerList::Herds] =
-            vec![due.raw_u64(), ended.raw_u64(), inactive.raw_u64(), 0];
+        world.unit_ids.register(17, UnitHandle::from_raw(91));
+        world.player_by_handle_mut(player).unwrap().lists.as_mut().unwrap().herds =
+            vec![Some(due), Some(ended), Some(inactive), None];
         let mut sweep = PlayerSweep::new(TICK, None, &world);
         let Some((_, PlayerAction::KillHerd { index, members })) =
             sweep.advance(&mut world, PlayerResume::Validate(PlayerHandle::from_u64(player).unwrap()))
@@ -144,7 +142,7 @@ fn herds_skip_missing_and_inactive_slots_and_recheck_after_update() {
             panic!("ended herd")
         };
         assert_eq!(index, 1);
-        assert_eq!(members, [91]);
+        assert_eq!(members, [UnitHandle::fixture(91)]);
         let Some((_, PlayerAction::UpdateHerd { index, herd })) = sweep
             .advance(&mut world, PlayerResume::HerdKilled { player: PlayerHandle::from_u64(player).unwrap(), index })
         else {
@@ -157,8 +155,7 @@ fn herds_skip_missing_and_inactive_slots_and_recheck_after_update() {
             world.areas_mut().herd_fields_mut(due).unwrap().mNumYoung = 2;
         });
         assert_ne!(world.areas().herd_fields(due).unwrap().mBirthTimer, 4321);
-        world.player_by_handle_mut(player).unwrap().lists.as_mut().unwrap()[PlayerList::Herds][0] =
-            replacement.raw_u64();
+        world.player_by_handle_mut(player).unwrap().lists.as_mut().unwrap().herds[0] = Some(replacement);
         let action = sweep
             .advance(
                 &mut world,
@@ -292,7 +289,6 @@ fn queued_timers_resume_after_the_callback_with_current_keys_and_build_mode() {
 fn healing(amount: i32) -> (World, u64, [UnitId; 4]) {
     use crate::app::unit_sets::{DbUnitSet, ReplaceSets};
     use crate::ids::{ClassId, UnitSetHandle};
-    use crate::units::player_objects::UnitPtrHandle;
     use crate::world::{unit_class_upgrade::UnitClassUpgrade, Unit, UnitClass};
     use ee_data::world_constants::EEWorldConstant as W;
     let (mut w, p) = queued(&[]);
@@ -324,9 +320,9 @@ fn healing(amount: i32) -> (World, u64, [UnitId; 4]) {
     for pair in ids.windows(2) {
         w.units_mut().get_mut(pair[0]).unwrap().rts.mNext = Some(pair[1]);
     }
-    let head = w.units().handle_of(ids[0]).unwrap();
+    let head = w.units().key_of(ids[0]).unwrap();
     let player = w.player_by_handle_mut(p).unwrap();
-    player.objects.mFirstUnit = UnitPtrHandle::from_raw(head as usize);
+    player.objects.mFirstUnit = Some(head);
     player.objects.mHealedUnitSet = UnitSetHandle::from_raw(1);
     player.fields.mHealsUnits = true;
     player.saved.mHealTimer = 50.0;
@@ -354,9 +350,9 @@ fn selection_refresh_breaks_the_borrow_and_resumes_from_the_changed_link() {
     header.rts.mNumPlayers = 2;
     header.rts.mPlayers[1] = p as usize;
     GameSession::publish(&mut w, WorldView::fixture(&header).fixture_records());
-    let member = w.units().handle_of(ids[0]).unwrap();
+    let member = w.units().key_of(ids[0]).unwrap();
     let group = w.groups_mut().alloc(Default::default());
-    w.groups_mut().get_mut(group).unwrap().units.push(UnitHandle::from_u64(member).unwrap());
+    w.groups_mut().get_mut(group).unwrap().units.push(member);
     w.player_by_handle_mut(p).unwrap().objects.mSelectedGroup = Some(group);
     let u = w.units_mut().get_mut(ids[0]).unwrap();
     u.rts.mPlayer = PlayerId::new(1);
@@ -481,7 +477,6 @@ fn expired_sight_precedes_the_live_improvement_queue() {
 
 #[test]
 fn growth_releases_parent_before_reading_the_next_young_member() {
-    use super::super::player_lists::PlayerList;
     use crate::world::Unit;
     let mut world = World::new();
     let player = install(&mut world, 1);
@@ -496,10 +491,10 @@ fn growth_releases_parent_before_reading_the_next_young_member() {
     fields.mNumYoung = 2;
     fields.mAnimal = 1;
     fields.mLists.units = vec![7, 8];
-    world.player_by_handle_mut(player).unwrap().lists.as_mut().unwrap()[PlayerList::Herds] = vec![handle.raw_u64()];
+    world.player_by_handle_mut(player).unwrap().lists.as_mut().unwrap().herds = vec![Some(handle)];
     let (parent, p) = world.units_mut().insert(Box::new(Unit::new(true)), true);
-    let (other, b) = world.units_mut().insert(Box::new(Unit::new(true)), true);
-    let (child, a) = world.units_mut().insert(Box::new(Unit::new(true)), true);
+    let (other, b) = world.units_mut().insert_unit(Box::new(Unit::new(true)), true);
+    let (child, a) = world.units_mut().insert_unit(Box::new(Unit::new(true)), true);
     world.units_mut().set_holders(parent, 1);
     world.units_mut().set_holders(child, 2);
     world.units_mut().get_mut(parent).unwrap().complex.mHeldUnits.push(Some(child));
@@ -535,7 +530,6 @@ fn growth_releases_parent_before_reading_the_next_young_member() {
 
 #[test]
 fn installed_herd_growth_waits_for_the_simulation_deadline() {
-    use super::super::player_lists::PlayerList;
     let mut world = World::new();
     world.configure_rate(16, 1., true);
     let player = install(&mut world, 1);
@@ -552,9 +546,9 @@ fn installed_herd_growth_waits_for_the_simulation_deadline() {
     fields.mNumYoung = 1;
     fields.mAnimal = 1;
     fields.mLists.units = vec![7];
-    world.player_by_handle_mut(player).unwrap().lists.as_mut().unwrap()[PlayerList::Herds] = vec![handle.raw_u64()];
-    let (child, raw) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
-    world.unit_ids = crate::units::ffi::UnitIds::reload_fixture(&[(7, raw)], false);
+    world.player_by_handle_mut(player).unwrap().lists.as_mut().unwrap().herds = vec![Some(handle)];
+    let (child, unit) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), true);
+    world.unit_ids = crate::units::ffi::UnitIds::reload_fixture(&[(7, unit)], false);
     let cx = &mut world.units_mut().get_mut(child).unwrap().complex;
     cx.mGrowth = 0.5;
     cx.mGrowTime = 0;

@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 
 use crate::astar::cm::EeAStarCmRecord;
 use crate::astar::cm_io;
-use crate::ids::{AreaRef, HerdHandle, TownHandle};
+use crate::ids::AreaRef;
 use crate::world::{PlayerView, WorldView};
 
 fn debug(text: &str) {
@@ -36,13 +36,11 @@ fn owned(world: &crate::World) -> Vec<OwnedArea> {
     let mut out = Vec::new();
     for (p, v) in players(world) {
         let player = p as i64;
-        for i in 0..v.towns_len() {
-            let town = TownHandle::from_u64(v.town_handle(i));
+        for &town in v.towns() {
             let id = world.towns().get(town).map_or(-1, |obj| i64::from(obj.town.mTownID));
             out.push(OwnedArea { player, kind: 0, area: town.map(AreaRef::Town), id });
         }
-        for i in 0..v.herds_len() {
-            let herd = HerdHandle::from_u64(v.herd_handle(i));
+        for &herd in v.herds() {
             let id = world.areas().herd_fields(herd).map_or(0, |herd| i64::from(herd.mID));
             out.push(OwnedArea { player, kind: 1, area: herd.map(AreaRef::Herd), id });
         }
@@ -117,14 +115,11 @@ impl EeAStarCmRecord {
     /// A damaged block rebuilds the regions first. The original player registration
     /// visits each published slot, its herds backwards, then its towns backwards.
     pub fn register_rebuilt_areas(&mut self, world: &mut crate::World) {
-        use crate::units::player_lists::PlayerList;
-
         let Some(view) = WorldView::from_world(world) else { return };
         let mut areas: Vec<AreaRef> = Vec::new();
         for player in view.published_players() {
-            let handles = |list| player.list(list).iter().rev().copied();
-            areas.extend(handles(PlayerList::Herds).filter_map(HerdHandle::from_u64).map(AreaRef::Herd));
-            areas.extend(handles(PlayerList::Towns).filter_map(TownHandle::from_u64).map(AreaRef::Town));
+            areas.extend(player.herds().iter().rev().flatten().map(|&herd| AreaRef::Herd(herd)));
+            areas.extend(player.towns().iter().rev().flatten().map(|&town| AreaRef::Town(town)));
         }
         for area in areas {
             let serial = self.next_area_serial();

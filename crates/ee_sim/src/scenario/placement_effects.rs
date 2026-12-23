@@ -470,7 +470,7 @@ fn destination(
     }
     state.reset_ground();
     let tilt = |axis| {
-        let (result, recording) = sample_tilt(world, MapSource::Active(0), &state.mGround, axis);
+        let (result, recording) = sample_tilt(world, MapSource::Active(None), &state.mGround, axis);
         record_tilt(recording, result, &state.mGround, axis)
     };
     if pitch {
@@ -608,7 +608,7 @@ impl PlacementPhase {
             Self::Started(area) => {
                 return Some(PlacementAction::Notify(
                     area,
-                    crate::units::uck_kinds::ActionChange::for_part(world, UnitHandle::opt_u64(handle)),
+                    crate::units::uck_kinds::ActionChange::for_part(world, handle),
                 ));
             }
             Self::Restore(area) => {
@@ -778,7 +778,7 @@ mod live {
         );
         let wall = run.wall_pieces[0];
         run.wall_pieces.clear();
-        UnitHandle::from_u64(wall)
+        wall
     }
 
     /// Only host callbacks interrupt creation. The run retains the object
@@ -918,15 +918,15 @@ mod live {
                         create_wall(scene, run, class, owner, sim_world)
                     } else {
                         let point = &run.state.mCreateLocation;
-                        UnitHandle::from_u64(units::uck_dispatch::game::create_unit(
+                        units::uck_dispatch::game::create_unit(
                             scene.owner(),
                             class,
-                            0,
+                            None,
                             [point.x as i32, point.y as i32],
                             request.player,
                             false,
                             sim_world,
-                        ) as u64)
+                        )
                     };
                     Spawn::Prepare(request, unit, Creation::New)
                 }
@@ -1327,10 +1327,11 @@ mod tests {
             state.mPlace.x = -10000.0;
             assert_eq!(destination(world, UnitHandle::from_u64(handle), &mut state, false), None);
             state.mPlace.x = 1.;
-            let container = world.units().handle_of(f.cargo_id).unwrap();
+            let container = world.units().key_of(f.cargo_id);
+            assert!(container.is_some());
             assert_eq!(
                 destination(world, UnitHandle::from_u64(handle), &mut state, false),
-                Some(Destination::Unload { container: UnitHandle::from_u64(container), id: 0x0100_0002 })
+                Some(Destination::Unload { container, id: 0x0100_0002 })
             );
         });
     }

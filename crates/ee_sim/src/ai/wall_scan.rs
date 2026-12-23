@@ -1,11 +1,12 @@
 //! Wall checks use the RTS map only after publication. Collect the full
 //! EEGetUnitsOn(Tile) ids for capture even after finding a match.
 
+use crate::ids::{HandleKey, MapHandle};
 use crate::world::{ClassView, MapView, UnitView};
 
 pub(super) fn scan<'w, R>(
     world: &'w crate::World,
-    published: u64,
+    published: impl HandleKey<MapHandle>,
     tiles: &[[i32; 2]],
     mut choose: impl FnMut(UnitView<'w>, ClassView<'w>) -> Option<R>,
 ) -> (Vec<u32>, Option<R>) {
@@ -40,7 +41,7 @@ mod tests {
             let tile = world.map_mut().unwrap().tile_mut(0, 0).unwrap();
             tile.add_unit_raw(UnitHandle::from_u64(f.soldier_addr as u64).unwrap());
             let tiles = [[-1, 0], [0, 0], [1, 0], [0, 0]];
-            for unavailable in [0, 1] {
+            for unavailable in [None, MapHandle::from_raw(1)] {
                 let (units, found) = scan(world, unavailable, &tiles, |u, _| Some(u.id()));
                 assert!(units.is_empty() && found.is_none());
             }

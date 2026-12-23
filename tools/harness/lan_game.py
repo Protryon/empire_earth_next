@@ -14,6 +14,7 @@ instead of the LAN list. --lobby-only and --launch-holds capture the lobby's scr
 With --chat-smoke: a staging chat line each way.
 With --share-file saved: the host saves the game, both leave it and the host hosts another that plays the save. The
 joiner runs on a second stage without the save, so it can only have it from the host's pocket lobby.
+The joiner has another file of that name, which the game must keep under a new one.
 With --mods DIR both ends run with the mods in DIR (those with DefaultOn=1). --joiner-without-mods gives them to the
 host only: the run passes when the join is refused with a message.
 With --return-via-summary, the joiner exits through the pause menu and the post-game summary.
@@ -899,7 +900,10 @@ def share_saved_game(a, host, joiner, ends, out, summary, saves):
         net_return_via_summary(g)
     net_host_game(host, a.game_name + 'b')
     net_join_game(joiner, a.discovery_timeout)
-    joiner_shared.unlink(missing_ok=True)
+    own = b'the joiner\'s own file of that name'
+    joiner_shared.write_bytes(own)
+    kept = joiner_shared.with_name(f'{joiner_shared.stem} (2){joiner_shared.suffix}')
+    kept.unlink(missing_ok=True)
     rows = choose_saved_game(host, shared)
     for g in ends:
         g.wait_net(lambda s: s['file'] == 1, 'the saved game held', 120)
@@ -911,6 +915,8 @@ def share_saved_game(a, host, joiner, ends, out, summary, saves):
             raise RuntimeError(f'the launch did not write {path} from the room\'s file')
     if joiner_shared.read_bytes() != shared.read_bytes():
         raise RuntimeError(f'{joiner_shared} is not the host\'s {shared.name}')
+    if not kept.is_file() or kept.read_bytes() != own:
+        raise RuntimeError(f'the joiner\'s own {shared.name} is not kept as {kept.name}')
     again = summary['again'] = dict(saved=size, rows=rows)
     play(a, ends, out, again, 'again')
 
@@ -1024,6 +1030,97 @@ def play(a, ends, out, summary, name='play'):
         check_checksums(a, ends, summary, wounded)
 
 
+COMMAND_MOD = '''
+ee.properties.player { bought = 0 }
+ee.command("buy", function(player, food, share, sure, note)
+    local p = ee.player(player)
+    local had = p:resource("food")
+    local paid = p:spend { food = food }
+    local kept = ee.properties.player[player]
+    if paid then kept.bought = kept.bought + food end
+    ee.log(string.format("BOUGHT player %d less %d paid %s food %d share %s sure %s note %s in all %d", player,
+        had - p:resource("food"), tostring(paid), food, tostring(share), tostring(sure), note, kept.bought))
+end)
+ee.command("long", function(player, a, b)
+    ee.log(string.format("LONG player %d %d %d %s", player, #a, #b, tostring(a .. b == string.rep("x", #a + #b))))
+end)
+'''
+
+
+def stage_command_mod(stage):
+    folder = stage / 'Mods' / 'LAN Command'
+    folder.mkdir(parents=True)
+    (folder / 'mod.ini').write_text('[Mod]\nId = lan.command\nVersion = 1\nKind = simulation\nDefaultOn = 1\n')
+    (folder / 'main.lua').write_text(COMMAND_MOD)
+
+
+def mod_commands(ends, summary):
+    """--mod-command: each player sends a command of a mod (ee.command) that spends that player's own food, one of
+    them more than there is. Both machines must run each command, for the player that sent it and with the same end:
+    the two share Mods/mods.log, so it has every line twice. The joiner's last command is as long as one can be."""
+    for g, (food, note) in zip(ends, ((7, 'host'), (11, 'joiner'))):
+        for amount in (food, 1000000):
+            fixture_cmd(g, f'modcommand {g.state()["form"]} 0 lan.command buy {amount} 0.5 true {note}', 'command-sent',
+                        'the command of a mod')
+            time.sleep(1)
+    joiner = ends[1]
+    fixture_cmd(joiner, f'modcommand {joiner.state()["form"]} 0 lan.command long x*255 x*226',
+                'command-sent', 'the longest command of a mod')
+    log = fixture_game.STAGE / 'Mods' / 'mods.log'
+    end = time.monotonic() + 30
+    while True:
+        lines = [line for line in log.read_text().splitlines() if 'BOUGHT ' in line or 'LONG ' in line]
+        if len(lines) >= 10 or time.monotonic() > end:
+            break
+        time.sleep(1)
+    summary['mod_command'] = lines
+    longest = [line for line in lines if 'LONG ' in line]
+    if len(longest) != 2 or longest[0] != longest[1] or not longest[0].endswith(' 255 226 true'):
+        raise RuntimeError(f'the longest command of a mod did not run once on each machine: {longest}')
+    lines = [line for line in lines if 'BOUGHT ' in line]
+    said = [line.split('BOUGHT ')[1] for line in lines]
+    wanted = [f'less {food if paid else 0} paid {str(paid).lower()} food {amount} share 0.5 sure true note {note} '
+              f'in all {food}'
+              for food, note in ((7, 'host'), (11, 'joiner')) for amount, paid in ((food, True), (1000000, False))]
+    players = {}
+    for want in wanted:
+        found = [line for line in said if line.endswith(want)]
+        if len(found) != 2 or found[0] != found[1]:
+            raise RuntimeError(f'a command of a mod did not run once on each machine: {want!r} in {said}')
+        players.setdefault('host' if ' host ' in want else 'joiner', set()).add(found[0].split()[1])
+    if len(said) != 8 or any(len(p) != 1 for p in players.values()) or players['host'] == players['joiner']:
+        raise RuntimeError(f'the commands of a mod ran for the wrong players: {said}')
+    ends[0].note(f'MOD COMMAND ran on both machines: {said[::2]}')
+
+
+def joiner_orders(joiner, summary):
+    """--joiner-orders: the joiner's units gather and walk. An order executes once the host has sent it back to
+    everybody; order_step judges the units after that."""
+    form = joiner.state()['form']
+    steps = [fixture_driver.order_step(joiner, form, name) for name in ('gather', 'move')]
+    summary['joiner_orders'] = [dict(step=s['step'], skipped=s['skipped'], ok=s['ok']) for s in steps]
+    if all(s['skipped'] for s in steps):
+        raise RuntimeError(f'the joiner could give no order: {steps}')
+
+
+def check_joiner_orders(out, summary):
+    """Only the joiner gave orders: both ends' game logs must hold the same ones, all of one player, not the host's."""
+    given = {}
+    for path in sorted(out.rglob('game-*.log')):
+        lines = [line.split(' ', 2)[2] for line in path.read_text(errors='replace').splitlines()
+                 if line.startswith('EE-GAME ') and ' order ' in line]
+        given[path.name] = lines
+    summary['executed_orders'] = given
+    logs = [lines for lines in given.values() if lines]   # (nobody gives one in the saved game's second play)
+    if len(logs) != 2 or logs[0] != logs[1]:
+        raise RuntimeError(f'the ends did not execute the same orders: {given}')
+    players = {line.split()[0] for line in logs[0]}
+    if len(players) != 1 or players == {'p1'}:
+        raise RuntimeError(f'the joiner\'s orders ran for {players}: {given}')
+    verbs = [word[5:] for line in logs[0] for word in line.split() if word.startswith('verb=')]
+    print(f'JOINER ORDERS on the host\'s machine: {players.pop()} {", ".join(verbs)}', flush=True)
+
+
 def exercise_lobby(a, host, joiner, ends, out, summary, password, saves=None):
     """The LAN game on the lobby protocol: the host's pocket lobby, the join by discovery (or --direct-join), the
     staging room, the launch over the LAN sockets, the play, the return."""
@@ -1057,6 +1154,14 @@ def exercise_lobby(a, host, joiner, ends, out, summary, password, saves=None):
         return
     host.iclick('ws_launch', 'Start Game')
     wait_launched(ends, 1)
+    if a.mod_command:
+        for g in ends:
+            fixture_driver.wait_running(g, timeout=240)
+        mod_commands(ends, summary)
+    if a.joiner_orders:
+        for g in ends:
+            fixture_driver.wait_running(g, timeout=240)
+        joiner_orders(joiner, summary)
     play(a, ends, out, summary)
     if saves is not None:
         share_saved_game(a, host, joiner, ends, out, summary, saves)
@@ -1110,6 +1215,8 @@ def exercise_lan(a, info=None):
     if a.mods:
         shutil.copytree(a.mods, fixture_game.STAGE / 'Mods', dirs_exist_ok=True)
         summary['mods'] = str(a.mods)
+    if a.mod_command:
+        stage_command_mod(fixture_game.STAGE)
     if a.joiner_without_mods:
         joiner_stage = fixture_game.second_stage('joiner')
         shutil.rmtree(joiner_stage / 'Mods')
@@ -1151,8 +1258,12 @@ def exercise_lan(a, info=None):
             fixture_driver.copy_game_logs(fixture_game.STAGE, out)
             if joiner_stage is not None:
                 fixture_driver.copy_game_logs(joiner_stage, out)
+            if a.joiner_orders and summary['result'] == 'PASS':
+                check_joiner_orders(out, summary)
         except OSError as error:
             summary['game_log_error'] = str(error)
+        except RuntimeError as error:
+            summary.update(result='FAIL', error=str(error))
         summary['log'] = sum((g.log_lines for g in ends), [])
         summary['milestones'] = sum((g.rows for g in ends), [])
         summary['gx_errors'] = {g.label: fixture_game.gx_errors(g) for g in ends}
@@ -1199,6 +1310,10 @@ def main():
                     help='after play the host saves the game, and a second LAN game plays the save, which the joiner '
                          'gets from the host\'s lobby')
     ap.add_argument('--mods', type=pathlib.Path, help='a folder of mods for both ends (each on by its DefaultOn=1)')
+    ap.add_argument('--mod-command', action='store_true',
+                    help='a small mod for both ends, whose command each player sends once the game runs')
+    ap.add_argument('--joiner-orders', action='store_true',
+                    help='the joiner\'s units gather and walk; both ends must execute the same orders, for the joiner')
     ap.add_argument('--joiner-without-mods', action='store_true',
                     help='only the host has the --mods: the join must be refused')
     ap.add_argument('--return-via-summary', action='store_true',

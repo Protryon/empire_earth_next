@@ -1,63 +1,14 @@
-//! What the effects share around `effect_state.rs`: the effects' file over the game's (`EeGfxEffectFile`), the
-//! terrain the particles bounce off, the weather storms' tiles and moves, the damage controller's lists, Load and
-//! Save.
+//! What the effects share around `effect_state.rs`: the terrain the particles bounce off, the weather storms' tiles
+//! and moves, the damage controller's lists, Load and Save.
 
 use crate::gfx::effect_state::SaveVersion;
-use ee_base::fs::FileHandle;
+use ee_base::fs::{FileIo, Result};
 use ee_base::math::types::Ge3DPoint;
 
 use crate::gfx::effect_state::{
-    self, DamagedHost, EeGfxAmbientNew, EeGfxDamagedTick, EeGfxEffectLists, EeGfxEffectRecord, EffectFile,
-    ParticleGround,
+    self, DamagedHost, EeGfxAmbientNew, EeGfxDamagedTick, EeGfxEffectLists, EeGfxEffectRecord, ParticleGround,
 };
 use crate::gfx::effect_storm::{self, EeGfxStormDraw, EeGfxStormLists};
-
-/// The C++ glue's view of an `FSFile&` for the effects (the typed reads and writes, each the `FSFile` call of that
-/// type; `context` is the file's handle).
-pub struct EeGfxEffectFile {
-    pub context: FileHandle,
-    pub is_open: fn(file: FileHandle) -> bool,
-    pub read_u32: fn(file: FileHandle, value: &mut u32) -> i32,
-    pub read_i32: fn(file: FileHandle, value: &mut i32) -> i32,
-    pub read_f32: fn(file: FileHandle, value: &mut f32) -> i32,
-    pub read_bool: fn(file: FileHandle, value: &mut bool) -> i32,
-    pub write_u32: fn(file: FileHandle, value: u32) -> i32,
-    pub write_i32: fn(file: FileHandle, value: i32) -> i32,
-    pub write_f32: fn(file: FileHandle, value: f32) -> i32,
-    pub write_bool: fn(file: FileHandle, value: bool) -> i32,
-}
-
-pub(crate) struct File<'a>(pub(crate) &'a EeGfxEffectFile);
-
-impl EffectFile for File<'_> {
-    fn is_open(&mut self) -> bool {
-        (self.0.is_open)(self.0.context)
-    }
-    fn read_u32(&mut self, v: &mut u32) -> i32 {
-        (self.0.read_u32)(self.0.context, v)
-    }
-    fn read_i32(&mut self, v: &mut i32) -> i32 {
-        (self.0.read_i32)(self.0.context, v)
-    }
-    fn read_f32(&mut self, v: &mut f32) -> i32 {
-        (self.0.read_f32)(self.0.context, v)
-    }
-    fn read_bool(&mut self, v: &mut bool) -> i32 {
-        (self.0.read_bool)(self.0.context, v)
-    }
-    fn write_u32(&mut self, v: u32) -> i32 {
-        (self.0.write_u32)(self.0.context, v)
-    }
-    fn write_i32(&mut self, v: i32) -> i32 {
-        (self.0.write_i32)(self.0.context, v)
-    }
-    fn write_f32(&mut self, v: f32) -> i32 {
-        (self.0.write_f32)(self.0.context, v)
-    }
-    fn write_bool(&mut self, v: bool) -> i32 {
-        (self.0.write_bool)(self.0.context, v)
-    }
-}
 
 /// The damage controller's lists taken out of the record for `f` (empty when it has none yet), then put back (made
 /// on first use).
@@ -138,13 +89,13 @@ pub fn damaged_step(r: &mut EeGfxEffectRecord, tick: &EeGfxDamagedTick, host: &m
 }
 
 /// `EEEDamagedEffect::Load`'s own reads.
-pub fn load_damaged(r: &mut EeGfxEffectRecord, file: &EeGfxEffectFile, version: SaveVersion) -> i32 {
-    with_lists(r, |finished, lists| effect_state::load_damaged(finished, lists, &mut File(file), version))
+pub fn load_damaged(r: &mut EeGfxEffectRecord, file: &mut impl FileIo, version: SaveVersion) -> Result<()> {
+    with_lists(r, |finished, lists| effect_state::load_damaged(finished, lists, file, version))
 }
 
 /// `EEEDamagedEffect::Save`'s own writes (`has_linked2`: the graphic effect's linked effect 2 is set).
-pub fn save_damaged(r: &mut EeGfxEffectRecord, file: &EeGfxEffectFile, has_linked2: bool) -> i32 {
-    with_lists(r, |finished, lists| effect_state::save_damaged(*finished, lists, &mut File(file), has_linked2))
+pub fn save_damaged(r: &mut EeGfxEffectRecord, file: &mut impl FileIo, has_linked2: bool) -> Result<()> {
+    with_lists(r, |finished, lists| effect_state::save_damaged(*finished, lists, file, has_linked2))
 }
 
 // ---- the weather storms (effect_storm.rs)

@@ -269,19 +269,10 @@ fn load_main_screen(
 ) {
     if get_byte(m, 1) != 0 {
         super::gfx_resume_pause(true);
-        loop {
-            if !crate::rts::graphics::is_paused() {
-                break;
-            }
-            ee_base::plat_core::time::sleep(1);
-        }
+        crate::rts::graphics::wait_paused(false);
     } else {
         super::gfx_resume_pause(false);
-        let mut started = crate::rts::graphics::is_paused();
-        while !started {
-            ee_base::plat_core::time::sleep(1);
-            started = crate::rts::graphics::is_paused();
-        }
+        crate::rts::graphics::wait_paused(true);
         if sim_world.world_record.mGameScreenActive {
             md::ui_swap_to_main_game(sim_world);
             super::records::with_main_form(|f| {
@@ -405,7 +396,8 @@ pub(super) fn apply_selection(
             // The UI and camera callbacks may have changed the selection.
             ({
                 let world = &mut *sim_world;
-                ee_sim::units::upgrade_media::GroupCue::SavedSelection(unit as u64).queue_in(world, pl as u64)
+                ee_sim::units::upgrade_media::GroupCue::SavedSelection(ee_sim::ids::UnitHandle::from_u64(unit as u64))
+                    .queue_in(world, pl as u64)
             });
         }
     }
@@ -545,9 +537,7 @@ pub fn msg_start_loading(
     let comms = super::net::global();
     comms.set(EeNetCommsField::NumHumanPlayers, get_byte(m, 1) as u32);
     comms.set(EeNetCommsField::IsMultiplayerSession, (get_byte(m, 1) > 1) as u32);
-    if !crate::lobby::launch::defer_join_loading() {
-        crate::ui_runtime::ui_objects::ui_post_start_loading();
-    }
+    crate::ui_runtime::ui_objects::ui_post_start_loading();
 }
 
 /// The simulation only returns a rejection for the local owner. Even a
@@ -878,22 +868,21 @@ pub(crate) fn group_marker(
     }
     let resolve = |id, sim_world: &mut ee_sim::World| {
         let world = &*sim_world;
-        world.units().handle_of(id)
+        world.units().key_of(id)
     };
     let (effect, unit, point) = match marker.placement {
         MarkerPlacement::Move { unit, point } => {
             let Some(handle) = resolve(unit, sim_world) else { return };
-            (EFFECT_MOVE, handle, Some(point))
+            (EFFECT_MOVE, Some(handle), Some(point))
         }
-        MarkerPlacement::AttackGround(point) => (EFFECT_ATTACK, 0, Some(point)),
+        MarkerPlacement::AttackGround(point) => (EFFECT_ATTACK, None, Some(point)),
         MarkerPlacement::TargetUnit(id) => {
             let Some(handle) = resolve(id, sim_world) else { return };
-            (EFFECT_TARGET, handle, None)
+            (EFFECT_TARGET, Some(handle), None)
         }
-        MarkerPlacement::TargetPoint(point) => (EFFECT_TARGET, 0, Some(point)),
+        MarkerPlacement::TargetPoint(point) => (EFFECT_TARGET, None, Some(point)),
     };
     let Some(effect) = owner.shared().graphic_effects.id(effect as u32) else { return };
-    let unit = ee_sim::ids::UnitHandle::from_u64(unit);
     let queue = marker.queue;
     let made = if let Some([x, y, z]) = point {
         fx_world::create(

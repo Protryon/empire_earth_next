@@ -1,6 +1,7 @@
 //! The dry host's log over the mock host (its reads): the words the C++ dry host wrote, in its order.
 
 use super::*;
+use crate::ids::PlayerHandle;
 use crate::units::host::tests::{Call, MockHost};
 use crate::units::host::ConstructionHost;
 
@@ -12,11 +13,11 @@ fn command_player_ids_are_frozen_with_the_selection() {
     player.rts.mPlayerID = 7;
     let handle = world.register_unplaced_player(player);
     world.stage_player(slot, handle.raw());
-    assert!(!SweepInputs::read(&world, std::iter::empty()).players.contains_key(&handle.raw_u64()));
+    assert!(!SweepInputs::read(&world, std::iter::empty()).players.contains_key(&handle));
     world.install_player_from_handle(slot, handle);
     let snapshot = SweepInputs::read(&world, std::iter::empty());
     world.take_player(slot);
-    assert_eq!(snapshot.players.get(&handle.raw_u64()), Some(&7));
+    assert_eq!(snapshot.players.get(&handle), Some(&7));
 }
 
 #[test]
@@ -31,7 +32,7 @@ fn mobile_filter_respects_reload_shadowing_and_preserves_duplicate_airports() {
         u.unit.mHitPoints = hp;
         u.unit.mUnitClass = Some(class_id);
         u.complex.mIsCommandable = true;
-        world.units_mut().insert_unit(u, false).1.raw_u64()
+        world.units_mut().insert_unit(u, false).1
     };
     let generations = [(7, add(1)), (7, add(0))];
     for (clearing, expected) in [(false, vec![]), (true, vec![7, 7])] {
@@ -47,8 +48,8 @@ fn dry(units: &[u32]) -> DryHost<'static, MockHost> {
     DryHost::new(MockHost::default(), units, &())
 }
 
-fn player() -> PlayerRef {
-    PlayerRef(7)
+fn player() -> Option<PlayerHandle> {
+    Some(PlayerHandle::fixture(7))
 }
 
 #[test]
@@ -285,7 +286,10 @@ fn technology_and_caster_reads_preserve_capture_order_and_short_circuiting() {
     assert!(h.caster(player(), 8, 42, CastCheck::RejectedTarget, sim_world).is_none());
     assert!(!h.caster(player(), 8, 42, CastCheck::All, sim_world).unwrap().allowed());
     h.game.contains.push(3);
-    assert!(!h.caster(player(), 8, 42, CastCheck::Single(1), sim_world).unwrap().allowed());
+    assert!(!h
+        .caster(player(), 8, 42, CastCheck::Single(Some(crate::ids::CalamityClassHandle::fixture(1))), sim_world)
+        .unwrap()
+        .allowed());
     assert!(h.caster(player(), 8, 42, CastCheck::All, sim_world).unwrap().allowed());
     let (log, _) = h.finish();
     assert_eq!(
@@ -348,18 +352,18 @@ fn dry_inputs_keep_the_registered_tile_goal_and_route_after_the_world_changes() 
     let goal = world.goals_mut().alloc(9, false, 0);
     unit.complex.mGoalState = Some(goal);
     let (id, handle) = world.units_mut().insert_unit(unit, false);
-    world.unit_ids = crate::units::ffi::UnitIds::reload_fixture(&[(41, handle.raw_u64())], false);
+    world.unit_ids = crate::units::ffi::UnitIds::reload_fixture(&[(41, handle)], false);
     let group = world.patrol_groups_mut().alloc(EeUnitsPatrolGroup::for_test(vec![handle; 2]));
     let inputs = SweepInputs::read(&world, [41].into_iter());
     world.units_mut().get_mut(id).unwrap().rts.mTileY = 99;
     world.patrol_groups_mut().remove(group);
     let row = &inputs.live[&41];
     assert_eq!((row.tile, row.goal), ((3, 7), 9));
-    assert_eq!(inputs.route_words(group.to_raw()), [3, 41]);
-    assert_eq!(inputs.route_words(0), [0, EE_UNIT_ID_NONE]);
+    assert_eq!(inputs.route_words(Some(group)), [3, 41]);
+    assert_eq!(inputs.route_words(None), [0, EE_UNIT_ID_NONE]);
     let later = SweepInputs::read(&world, [41].into_iter());
     assert_eq!(later.live[&41].tile, (3, 99));
-    assert_eq!(later.route_words(group.to_raw()), [1, EE_UNIT_ID_NONE]);
+    assert_eq!(later.route_words(Some(group)), [1, EE_UNIT_ID_NONE]);
 }
 
 #[test]

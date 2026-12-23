@@ -55,6 +55,10 @@ pub(crate) fn take_capture<C: Cpp + ?Sized>(c: &mut C, width: i32, plain: bool) 
 }
 
 impl<C: Cpp> MessageHost for Messages<'_, C> {
+    #[cfg(not(test))]
+    fn defer_join_loading(&mut self) -> bool {
+        crate::lobby::shell::defer_join_loading()
+    }
     fn lock(&mut self, lock: UiLock) {
         match lock {
             UiLock::Frame => crate::frame::enter(),
@@ -81,11 +85,8 @@ impl<C: Cpp> MessageHost for Messages<'_, C> {
     fn post_graphics_resume(&mut self) {
         self.0.c.uim_gfx_post_resume();
     }
-    fn graphics_paused(&mut self) -> bool {
-        self.0.c.uim_gfx_paused()
-    }
-    fn sleep(&mut self) {
-        self.0.c.sleep(1);
+    fn wait_graphics_paused(&mut self, paused: bool) {
+        self.0.c.gfx_wait_paused(paused);
     }
     fn change_rasterizer(&mut self, world: &mut World) {
         ui_calls::change_rasterizer(self.0.c, world);
@@ -103,21 +104,21 @@ impl<C: Cpp> MessageHost for Messages<'_, C> {
     fn main_form_visible(&mut self) -> bool {
         world_stack::is_visible(ui_objects::main_game_form())
     }
-    fn current_form_is(&mut self, id: u32) -> bool {
-        iced_ui::current_form_is(id)
+    fn current_form_is(&mut self, screen: iced_ui::ScreenId) -> bool {
+        iced_ui::current_form_is(screen)
     }
-    fn screen_visible(&mut self, id: u32) -> bool {
-        iced_ui::nav_drawn(id)
+    fn screen_visible(&mut self, screen: iced_ui::ScreenId) -> bool {
+        iced_ui::nav_drawn(screen)
     }
-    fn swap_screen(&mut self, id: u32, world: &mut World) {
-        iced_ui::navigate(id, true, world);
+    fn swap_screen(&mut self, screen: iced_ui::ScreenId, world: &mut World) {
+        iced_ui::navigate(screen, true, world);
     }
-    fn push_screen(&mut self, id: u32, world: &mut World) {
-        iced_ui::navigate(id, false, world);
+    fn push_screen(&mut self, screen: iced_ui::ScreenId, world: &mut World) {
+        iced_ui::navigate(screen, false, world);
     }
     fn run_screen_request(&mut self, world: &mut World) {
-        if let Some((form, swap)) = iced_ui::take_screen_request(world) {
-            iced_ui::navigate(form, swap, world);
+        if let Some((screen, swap)) = iced_ui::take_screen_request(world) {
+            iced_ui::navigate(screen, swap, world);
         }
     }
     fn swap_form(&mut self, form: Option<FormKey>, world: &mut World) {
@@ -149,8 +150,8 @@ impl<C: Cpp> MessageHost for Messages<'_, C> {
     fn activate_game_screen(&mut self, world: &mut World) {
         self.0.c.uim_screen_active(world);
     }
-    fn set_bar(&mut self, id: u32, bar: u32, value: i32) {
-        iced_ui::with_nav_model(id, |model| model.set_bar_value(bar, value));
+    fn set_bar(&mut self, screen: iced_ui::ScreenId, bar: u32, value: i32) {
+        iced_ui::with_nav_model(screen, |model| model.set_bar_value(bar, value));
     }
     fn show_loading_text(&mut self, text: i32) {
         self.0.c.uim_show_loading_text(text);
@@ -312,9 +313,7 @@ mod tests {
 
     #[test]
     fn the_answers_and_the_dialogs() {
-        let mut fake = Fake::default();
-        fake.answer("uim_gfx_paused", &[1]);
-        assert!(asked(fake, |h, _| h.graphics_paused()).0);
+        assert_eq!(asked(Fake::default(), |h, _| h.wait_graphics_paused(true)).1, "gfx_wait_paused(true)");
         let logged = |h: &mut Messages<'_, Fake>, _: &mut World| {
             crate::menu::chat_log_ffi::clear(h.0.ui.owner);
             let message = std::sync::Arc::new(ee_sim::scenario::elements::EESMDialogMessage::new());

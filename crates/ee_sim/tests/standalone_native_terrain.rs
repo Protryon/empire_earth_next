@@ -9,7 +9,7 @@
 #[path = "support/native_reference.rs"]
 mod native_reference;
 use ee_base::fs::{field_io::FileFieldIo, FsFile, MemoryBuffer};
-use ee_sim::ids::UnitHandle;
+use ee_sim::ids::{PathRequestId, UnitHandle};
 use ee_sim::{
     ai::manifest,
     app::storm::StormSchedule,
@@ -432,18 +432,18 @@ fn chunks(path: &std::path::Path, save: &[u8], catalog: Option<&Catalog>, source
         }
         for (state, _) in &linked.pending().players {
             let player = linked.player(state.staged.player.player).unwrap();
-            let patrols = &player.lists.as_deref().unwrap()[ee_sim::units::player_lists::PlayerList::Patrols];
+            let patrols = &player.lists.as_deref().unwrap().patrols;
             assert_eq!(patrols.len(), state.patrols.len());
             for (&group, saved) in patrols.iter().zip(&state.patrols) {
                 for &point in &saved.ids {
                     let unit = linked.unit(ee_sim::ids::SavedUnitId::new(point)).unwrap();
-                    assert_eq!(unit.complex.mPatrolGroup.unwrap().to_raw(), group);
+                    assert_eq!(unit.complex.mPatrolGroup, Some(group));
                 }
             }
             let id = state.staged.player.player;
             let player = ee_sim::world::PlayerView::from_player(player);
-            assert_eq!(player.herds_len(), state.herds.len());
-            assert_eq!(player.towns_len(), roster.towns.players.get(&u32::from(id.raw())).map_or(0, Vec::len));
+            assert_eq!(player.herds().len(), state.herds.len());
+            assert_eq!(player.towns().len(), roster.towns.players.get(&u32::from(id.raw())).map_or(0, Vec::len));
             for (base, complex) in &state.staged.units {
                 let Some(cx) = complex else { continue };
                 let unit = linked.unit(base.id).unwrap();
@@ -874,7 +874,7 @@ fn replay(path: &std::path::Path, bytes: &[u8], catalog: Option<&Catalog>) {
     let mut source = catalog.map_or_else(World::new, Catalog::world);
     let Native { mut map, regions, types, header, physics, weather } = chunks(path, bytes, catalog, &source);
     let speed = header.speed;
-    let handle = source.install_map(terrain(&mut map));
+    let handle = Some(source.install_map(terrain(&mut map)));
     world_save::restore_terrain(&mut source, handle, &types);
     let (_, runs) = world_save::terrain_runs(&source, handle);
     assert!(runs.into_iter().flat_map(|(count, kind)| std::iter::repeat_n(kind, count as usize)).eq(types));
@@ -987,7 +987,7 @@ fn resume_repairs(source: &WorldStore, target: &WorldStore, repairs: usize, dead
     }
 }
 
-fn issue(store: &WorldStore, from: (i32, i32), to: (i32, i32), permit_gates: bool) -> u64 {
+fn issue(store: &WorldStore, from: (i32, i32), to: (i32, i32), permit_gates: bool) -> PathRequestId {
     let mut flags = [true; 17];
     flags[14] = permit_gates;
     store.update(|sim_world| {
@@ -1006,6 +1006,7 @@ fn issue(store: &WorldStore, from: (i32, i32), to: (i32, i32), permit_gates: boo
             sim_world,
         )
         .request()
+        .unwrap()
     })
 }
 

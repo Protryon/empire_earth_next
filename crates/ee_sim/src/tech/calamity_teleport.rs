@@ -158,11 +158,7 @@ impl Arrival {
             Landing::Health => {
                 let unit = step.world.units().get(self.key)?;
                 let points = arrival_health(unit.unit.mHitPoints, self.share);
-                if let Some(ui) = crate::units::eu_body::set_points_in(
-                    step.world,
-                    crate::ids::UnitHandle::opt_u64(step.handle),
-                    i64::from(points),
-                ) {
+                if let Some(ui) = crate::units::eu_body::set_points_in(step.world, step.handle, i64::from(points)) {
                     self.phase = Landing::Enable;
                     return Some(ui);
                 }
@@ -213,7 +209,7 @@ pub(super) fn jump(
         let tile = point.map(|v| ee_base::math::um::floor(v) as u32);
         let attempt = rec::with_world_unit_in(
             owner,
-            rec::UnitKey::ComplexOf(UnitHandle::opt_u64(caster)),
+            rec::UnitKey::ComplexOf(caster),
             |world, key, unit| {
                 let fallback = &unit.complex.mU0DC;
                 (key, [fallback.x, fallback.y], calamity_placement::search(world, class, unit, tile))

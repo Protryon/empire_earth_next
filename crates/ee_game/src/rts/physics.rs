@@ -54,6 +54,8 @@ pub struct EeRtsPhysicsFields {
     pub mStartThreadMainLoop: Slot<Event>,
     pub mThreadDone: Slot<Event>,
     pub mTimerTick: Slot<Event>,
+    /// The headless simulation: set while the loop leaves the game alone, between a stop and the next run.
+    pub parked: Event,
     /// the ctor's timer (the game's, shared with the startup that made it)
     pub mTimer: Slot<Timer>,
     pub mServerMessageQueueLock: Slot<ReentrantMutex<()>>,
@@ -269,6 +271,8 @@ pub trait PhysicsPlat {
     fn round_to_nearest(&mut self);
     fn time(&mut self) -> u32;
     fn sleep(&mut self, milliseconds: u32);
+    /// Wait until the thread has a message to receive, at most for `milliseconds`.
+    fn wait_message(&mut self, thread: Option<&MessageThread>, milliseconds: u32);
     fn sim_mode(&mut self) -> bool;
     fn sim_run(&mut self) -> bool;
     fn sim_after_tick(&mut self, physics: &EePhysicsObject, map: &mut WorkingMap);
@@ -648,10 +652,13 @@ fn main_loop<C: TickDriver, P: PhysicsPlat>(c: &mut C, p: &mut P, receiver: &Phy
             receiver.handle_message(message, first);
         }
         if running() && !stop() && p.sim_mode() {
+            // cleared before the question, so that whoever stops the run and then finds it set can rely on it
+            f.parked.reset();
             let server = c.sim_server();
             let run = p.sim_run();
             let Some(server) = server.filter(|_| run) else {
-                p.sleep(1);
+                f.parked.set();
+                p.wait_message(thread.as_deref(), 1);
                 continue;
             };
             c.sim_communications_tick(server);
@@ -722,7 +729,12 @@ fn main_loop<C: TickDriver, P: PhysicsPlat>(c: &mut C, p: &mut P, receiver: &Phy
                 c.draw_idle_minimap(physics, &mut map);
             }
             c.signal_render_now(physics);
-            p.sleep(1);
+            if p.sim_mode() {
+                f.parked.set();
+                p.wait_message(thread.as_deref(), 1);
+            } else {
+                p.sleep(1);
+            }
         }
     }
     drop(thread);
@@ -843,6 +855,10 @@ impl PhysicsPlat for Plat {
     }
     fn sleep(&mut self, milliseconds: u32) {
         ee_base::plat_core::time::sleep(milliseconds);
+    }
+    fn wait_message(&mut self, thread: Option<&MessageThread>, milliseconds: u32) {
+        let limit = std::time::Duration::from_millis(u64::from(milliseconds));
+        thread.expect("live physics thread").wait_posted(limit);
     }
     fn sim_mode(&mut self) -> bool {
         ee_base::plat_core::sim::SIM_MODE.get()
@@ -1002,6 +1018,9 @@ mod tests {
         }
         fn sleep(&mut self, ms: u32) {
             self.note(format!("sleep({ms})"));
+        }
+        fn wait_message(&mut self, _t: Option<&MessageThread>, ms: u32) {
+            self.note(format!("wait_message({ms})"));
         }
         fn sim_mode(&mut self) -> bool {
             self.sim
@@ -1266,6 +1285,28 @@ mod tests {
         // 2 owed late + 1, two run: 1 left
         assert_eq!(f.mTicksOwed.load(Ordering::Relaxed), 1);
         assert_eq!(pass.renders, 1);
+    }
+
+    /// As the driver ends a game: no server's run, so the loop reports that it is between two ticks.
+    #[test]
+    fn the_headless_loop_reports_that_it_leaves_the_game_alone() {
+        let object = record();
+        let f = &object.rts;
+        f.set_timer_running(true);
+        std::thread::scope(|scope| {
+            let physics = scope.spawn(|| {
+                let log = std::cell::RefCell::new(Vec::new());
+                let (waits, receives, times) = (Vec::new(), Vec::new(), Vec::new());
+                let mut p = FakePlat { log: &log, waits, receives, times, sim: true, abort_clear: false };
+                let mut pass = PassOnce { inner: Fake::default(), ticks: 0, renders: 0 };
+                main_loop(&mut pass, &mut p, &Physics::from_worker(object.clone()));
+                let waited = log.borrow().contains(&"plat:wait_message(1)".into());
+                (pass.ticks, waited)
+            });
+            assert!(f.parked.wait_timeout(20_000));
+            f.mStopThread.store(true, Ordering::Release);
+            assert_eq!(physics.join().unwrap(), (0, true));
+        });
     }
 
     /// Stop after the first pass signals the renderer.

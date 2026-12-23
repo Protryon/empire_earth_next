@@ -1,11 +1,11 @@
 //! RTS unit ID resolution, active unit selection, and orders.
 //! Each World reserves 0xffffffff for units without an assigned ID.
 
-use crate::ids::UnitHandle;
+use crate::ids::{PlayerHandle, UnitHandle};
 #[cfg(not(test))]
 use crate::netmsg::bodies::{Order, OrderResult};
 #[cfg(not(test))]
-use crate::units::host::{GameHost, GroupRef, PlayerRef};
+use crate::units::host::{GameHost, GroupRef};
 use std::collections::HashMap;
 
 /// Units are named by their issued handles. Each registration and its deferred references are
@@ -27,16 +27,16 @@ impl UnitIds {
     }
 
     #[cfg(test)]
-    pub(crate) fn reload_fixture(units: &[(u32, u64)], clearing: bool) -> Self {
+    pub(crate) fn reload_fixture(units: &[(u32, UnitHandle)], clearing: bool) -> Self {
         let mut ids = Self { clearing, ..Self::default() };
         for &(id, handle) in units {
-            ids.register(id, handle as usize);
+            ids.register(id, handle);
         }
         ids
     }
 
-    pub(crate) fn register(&mut self, id: u32, unit: usize) {
-        let unit = UnitHandle::from_raw(unit);
+    pub(crate) fn register(&mut self, id: u32, unit: impl Into<Option<UnitHandle>>) {
+        let unit = unit.into();
         let old = match unit {
             Some(unit) => self.live.insert(id, unit),
             None => self.live.remove(&id),
@@ -46,8 +46,8 @@ impl UnitIds {
         }
     }
 
-    pub(crate) fn unregister(&mut self, id: u32, unit: usize) -> bool {
-        let Some(unit) = UnitHandle::from_raw(unit) else { return false };
+    pub(crate) fn unregister(&mut self, id: u32, unit: impl Into<Option<UnitHandle>>) -> bool {
+        let Some(unit) = unit.into() else { return false };
         self.shadowed.retain(|&entry| entry != (id, unit));
         if self.live.get(&id) == Some(&unit) {
             self.live.remove(&id);
@@ -59,20 +59,20 @@ impl UnitIds {
         }
     }
 
-    pub(crate) fn resolve(&self, id: u32, lookup: UnitLookup) -> usize {
+    pub(crate) fn resolve(&self, id: u32, lookup: UnitLookup) -> Option<UnitHandle> {
         if id == crate::units::host::EE_UNIT_ID_NONE {
-            return 0;
+            return None;
         }
         if self.clearing {
             if let Some(&(_, unit)) = self.shadowed.iter().find(|&&(key, _)| key == id) {
-                return unit.raw();
+                return Some(unit);
             }
         }
         let live = self.live.get(&id).copied();
         if live.is_some() || matches!(lookup, UnitLookup::Live) {
-            return UnitHandle::opt_raw(live);
+            return live;
         }
-        UnitHandle::opt_raw(self.dying.iter().rev().find(|&&(key, _)| key == id).map(|&(_, unit)| unit))
+        self.dying.iter().rev().find(|&&(key, _)| key == id).map(|&(_, unit)| unit)
     }
 }
 
@@ -99,7 +99,7 @@ pub fn set_clearing_in(
 /// The registry may retain the handle of a unit that is gone, so validate membership in the same arena.
 pub fn resolve_unit_in(world: &crate::World, id: u32) -> Option<&crate::world::unit::Unit> {
     let handle = world.unit_ids.resolve(id, UnitLookup::Live);
-    world.units().get_by_handle(handle as u64)
+    world.units().get_by_handle(handle)
 }
 
 /// Live lookups ignore invalidated units. A holder of a reference may keep
@@ -112,15 +112,15 @@ pub enum UnitLookup {
 
 impl UnitLookup {
     /// Use this world's registry, including its temporary reload mappings.
-    pub fn resolve_in(self, world: &crate::World, id: u32) -> usize {
+    pub fn resolve_in(self, world: &crate::World, id: u32) -> Option<UnitHandle> {
         world.unit_ids.resolve(id, self)
     }
 }
 
 /// A pick returns unit IDs. A formation fill returns positions in the input list.
 pub(super) enum Selection {
-    Pick(u64),
-    Fill { player: Option<u64>, slot: i64 },
+    Pick(PlayerHandle),
+    Fill { player: Option<PlayerHandle>, slot: i64 },
 }
 
 /// A filter only needs a reference to the current refreshed row. Keep
@@ -188,7 +188,7 @@ impl Selection {
         let mut result = SelectedMembers::unrecorded(Vec::with_capacity(ids.len()));
         let player = match self {
             Self::Pick(player) => {
-                crate::units::select::select_pick(&mut rows, player, ids, &mut result.members);
+                crate::units::select::select_pick(&mut rows, Some(player), ids, &mut result.members);
                 Some(player)
             }
             Self::Fill { player, slot } => {
@@ -197,7 +197,7 @@ impl Selection {
             }
         };
         if let Some(player) = player.filter(|_| world.shared.recording.active()) {
-            let index = crate::world::WorldView::from_world(world).map_or(-1, |v| player_index(&v, player));
+            let index = crate::world::WorldView::from_world(world).map_or(-1, |v| player_index(&v, Some(player)));
             let (tag, bytes) = match self {
                 Self::Pick(_) => (PICK_TAG, pick_record(100, index, ids, &result.members)),
                 Self::Fill { slot, .. } => (FILL_TAG, fill_record(100, index, slot, ids, &result.members)),
@@ -226,7 +226,7 @@ pub(super) fn fill_members(ids: &[u32], slot: i64) -> Vec<u32> {
 #[cfg(not(test))]
 pub fn unit_order(
     owner: &dyn crate::world::game_hooks::GameWorld,
-    player: u64,
+    player: Option<PlayerHandle>,
     group: u64,
     order: Order,
     sim_world: &mut crate::World,
@@ -234,37 +234,41 @@ pub fn unit_order(
     use crate::units::{boarding, commands, group, hack, rally, research};
     let h = &mut GameHost::orders(owner);
     use Order::*;
-    let p = PlayerRef(player);
     let g = crate::ids::GroupId::from_raw(group).map_or(GroupRef::Missing, GroupRef::Live);
     match order {
-        AddPatrolPoint { x, y } => group::add_patrol_point(h, p, g, x, y, sim_world),
-        AttackGround { x, y } => group::attack_ground(h, p, g, x, y, sim_world),
-        AttackUnit { target, queued, convert } => group::attack_unit(h, p, g, target, queued, convert, sim_world),
+        AddPatrolPoint { x, y } => group::add_patrol_point(h, player, g, x, y, sim_world),
+        AttackGround { x, y } => group::attack_ground(h, player, g, x, y, sim_world),
+        AttackUnit { target, queued, convert } => group::attack_unit(h, player, g, target, queued, convert, sim_world),
         BuildGate(gate) => gate.apply(owner, sim_world),
-        BuildUnit { technology, x, y, queued } => commands::build_unit(h, p, g, technology, x, y, queued, sim_world),
-        BuildWall { technology, start, end } => group::build_wall(h, p, g, technology, start, end, sim_world),
+        BuildUnit { technology, x, y, queued } => {
+            commands::build_unit(h, player, g, technology, x, y, queued, sim_world)
+        }
+        BuildWall { technology, start, end } => group::build_wall(h, player, g, technology, start, end, sim_world),
         CastCalamity { caster, target, x, y, technology } => {
-            commands::cast_calamity(h, p, g, caster, target, x, y, technology, sim_world)
+            commands::cast_calamity(h, player, g, caster, target, x, y, technology, sim_world)
         }
         ClearAirportCommands => rally::clear_airport_commands(h, g, sim_world),
-        DropoffResource { target } => group::dropoff_resource(h, p, g, target, sim_world),
-        Explore => group::explore(h, p, g, sim_world),
-        Gather { target, queued } => group::gather(h, p, g, target, queued, sim_world),
+        DropoffResource { target } => group::dropoff_resource(h, player, g, target, sim_world),
+        Explore => group::explore(h, player, g, sim_world),
+        Gather { target, queued } => group::gather(h, player, g, target, queued, sim_world),
         HackNewUnit { unit_type, x, y, player_id } => {
-            return OrderResult::Created(hack::hack_new_unit(h, p, unit_type, x, y, player_id, sim_world))
+            return OrderResult::Created(hack::hack_new_unit(h, player, unit_type, x, y, player_id, sim_world))
         }
-        HealUnit { target } => group::heal_unit(h, p, g, target, sim_world),
-        LoadGarrison { target } => boarding::load_garrison(h, p, g, target, sim_world),
-        LoadTransport { transport, passenger } => boarding::load_transport(h, p, g, transport, passenger, sim_world),
+        HealUnit { target } => group::heal_unit(h, player, g, target, sim_world),
+        LoadGarrison { target } => boarding::load_garrison(h, player, g, target, sim_world),
+        LoadTransport { transport, passenger } => {
+            boarding::load_transport(h, player, g, transport, passenger, sim_world)
+        }
         PathTo { x, y, facing, forced, rotating, queued, group_movement } => {
             let opts = group::PathToOptions { facing, forced, rotating, queued, group_movement };
-            let (x, y) = group::path_to(h, p, g, x, y, opts, sim_world).unwrap_or((x, y));
+            let (x, y) = group::path_to(h, player, g, x, y, opts, sim_world).unwrap_or((x, y));
             return OrderResult::Moved { x, y };
         }
-        Patrol { target } => group::patrol(h, p, g, target, sim_world),
-        Repair { target, queued } => group::repair(h, p, g, target, queued, sim_world),
+        Patrol { target } => group::patrol(h, player, g, target, sim_world),
+        Repair { target, queued } => group::repair(h, player, g, target, queued, sim_world),
         Research { building, technology, five } => {
-            let mut order = research::Research::new(p, research::Selection::Group(g), building, technology, five != 0);
+            let mut order =
+                research::Research::new(player, research::Selection::Group(g), building, technology, five != 0);
             while let Some(queue) = {
                 let mut world = &*sim_world;
                 order.next(&mut world, |_, _| {})
@@ -273,14 +277,14 @@ pub fn unit_order(
             }
         }
         SetAirportCommand { x, y, command, target, queued } => {
-            rally::set_airport_command(h, p, g, x, y, command, target, queued != 0, sim_world)
+            rally::set_airport_command(h, player, g, x, y, command, target, queued != 0, sim_world)
         }
         SetRallyGoal { building, x, y, target, queued } => {
-            rally::set_rally_goal(h, p, building, x, y, target, queued != 0, sim_world)
+            rally::set_rally_goal(h, player, building, x, y, target, queued != 0, sim_world)
         }
-        SmartFarmers { target } => commands::smart_farmers(h, p, g, target, sim_world),
+        SmartFarmers { target } => commands::smart_farmers(h, player, g, target, sim_world),
         StopActiveGroup => rally::stop_active_group(h, g, sim_world),
-        UnloadTransport { x, y } => group::unload_transport(h, p, g, x, y, sim_world),
+        UnloadTransport { x, y } => group::unload_transport(h, player, g, x, y, sim_world),
     }
     OrderResult::Done
 }
@@ -292,10 +296,8 @@ mod tests {
     use crate::units::store::{stage, EeUnitRecord};
     use crate::world::game_hooks::with_world_mut;
 
-    fn clear_player(player: u64) -> u32 {
-        crate::world::game_hooks::with_world_mut(|w| {
-            crate::units::us_fill::clear_player(w, PlayerHandle::from_u64(player).unwrap())
-        })
+    fn clear_player(player: PlayerHandle) -> u32 {
+        crate::world::game_hooks::with_world_mut(|w| crate::units::us_fill::clear_player(w, player))
     }
 
     #[test]
@@ -306,10 +308,10 @@ mod tests {
         let mut unit = Box::new(crate::world::Unit::new(false));
         unit.rts.mUnitID = 123;
         let (_, handle) = world.units_mut().insert(unit, false);
-        world.unit_ids.register(7, handle as usize);
+        world.unit_ids.register(7, UnitHandle::from_u64(handle));
         active_set_list_in(&mut world, StepList::Activate, &[7, u32::MAX, 88, 7]);
         assert_eq!(active_record_ids_in(&world, StepList::Activate), [123, 0, 0, 123]);
-        assert!(world.unit_ids.unregister(7, handle as usize));
+        assert!(world.unit_ids.unregister(7, UnitHandle::from_u64(handle)));
         assert_eq!(active_record_ids_in(&world, StepList::Activate), [0; 4]);
     }
 
@@ -317,15 +319,15 @@ mod tests {
     fn worlds_do_not_share_live_or_deferred_ids() {
         let mut a = crate::World::new();
         let mut b = crate::World::new();
-        a.unit_ids.register(1, 123);
-        b.unit_ids.register(1, 456);
-        assert!(a.unit_ids.unregister(1, 123));
-        assert_eq!(UnitLookup::Held.resolve_in(&a, 1), 123);
-        assert_eq!(UnitLookup::Live.resolve_in(&a, 1), 0);
-        assert_eq!(UnitLookup::Live.resolve_in(&b, 1), 456);
+        a.unit_ids.register(1, UnitHandle::from_raw(123));
+        b.unit_ids.register(1, UnitHandle::from_raw(456));
+        assert!(a.unit_ids.unregister(1, UnitHandle::from_raw(123)));
+        assert_eq!(UnitLookup::Held.resolve_in(&a, 1), UnitHandle::from_raw(123));
+        assert_eq!(UnitLookup::Live.resolve_in(&a, 1), None);
+        assert_eq!(UnitLookup::Live.resolve_in(&b, 1), UnitHandle::from_raw(456));
         a.clear();
-        assert_eq!(a.unit_ids.resolve(1, UnitLookup::Held), 0);
-        assert_eq!(b.unit_ids.resolve(1, UnitLookup::Live), 456);
+        assert_eq!(a.unit_ids.resolve(1, UnitLookup::Held), None);
+        assert_eq!(b.unit_ids.resolve(1, UnitLookup::Live), UnitHandle::from_raw(456));
     }
 
     #[test]
@@ -334,18 +336,18 @@ mod tests {
         let mut world = crate::World::new();
         let (_, old) = world.units_mut().insert(Box::new(Unit::new(false)), false);
         let (_, new) = world.units_mut().insert(Box::new(Unit::new(false)), false);
-        world.unit_ids.register(7, old as usize);
-        world.unit_ids.register(7, new as usize);
+        world.unit_ids.register(7, UnitHandle::from_u64(old));
+        world.unit_ids.register(7, UnitHandle::from_u64(new));
         assert_eq!(resolve_unit_in(&world, 7).unwrap().as_handle(), new);
         world.unit_ids.clearing = true;
         assert_eq!(resolve_unit_in(&world, 7).unwrap().as_handle(), old);
         world.unit_ids.clearing = false;
-        assert!(world.unit_ids.unregister(7, new as usize));
+        assert!(world.unit_ids.unregister(7, UnitHandle::from_u64(new)));
         assert!(resolve_unit_in(&world, 7).is_none());
-        world.unit_ids.register(u32::MAX, old as usize);
+        world.unit_ids.register(u32::MAX, UnitHandle::from_u64(old));
         assert!(resolve_unit_in(&world, u32::MAX).is_none());
         let mut other = crate::World::new();
-        other.unit_ids.register(7, old as usize);
+        other.unit_ids.register(7, UnitHandle::from_u64(old));
         assert!(resolve_unit_in(&other, 7).is_none());
     }
 
@@ -353,66 +355,73 @@ mod tests {
     fn active_handles_keep_save_order_and_resolve_the_selected_generation() {
         use crate::app::active::{Lists, StepList};
         let mut world = crate::World::new();
-        world.unit_ids.register(4, 41);
-        world.unit_ids.register(4, 42);
-        world.unit_ids.register(9, 99);
-        assert!(world.unit_ids.unregister(9, 99));
-        world.unit_ids.register(u32::MAX, 1);
+        world.unit_ids.register(4, UnitHandle::from_raw(41));
+        world.unit_ids.register(4, UnitHandle::from_raw(42));
+        world.unit_ids.register(9, UnitHandle::from_raw(99));
+        assert!(world.unit_ids.unregister(9, UnitHandle::from_raw(99)));
+        world.unit_ids.register(u32::MAX, UnitHandle::from_raw(1));
+        let h = UnitHandle::from_raw;
         let cell = std::cell::RefCell::new(&mut world);
         let lists = Lists::InWorld(&cell);
         lists.set_list(StepList::Activate, &[9, 4, u32::MAX, 0, 4]);
-        assert_eq!(crate::app::active_ffi::active_handles_in(&cell.borrow(), StepList::Activate), [0, 42, 0, 0, 42]);
+        assert_eq!(
+            crate::app::active_ffi::active_handles_in(&cell.borrow(), StepList::Activate),
+            [None, h(42), None, None, h(42)]
+        );
         cell.borrow_mut().unit_ids.clearing = true;
-        assert_eq!(crate::app::active_ffi::active_handles_in(&cell.borrow(), StepList::Activate), [0, 41, 0, 0, 41]);
+        assert_eq!(
+            crate::app::active_ffi::active_handles_in(&cell.borrow(), StepList::Activate),
+            [None, h(41), None, None, h(41)]
+        );
     }
 
     #[test]
     fn the_world_registry_round_trips() {
         let mut world = crate::World::new();
         let id = 0xfe00_0042;
-        let unit = 0x1000usize;
-        assert_eq!(UnitLookup::Live.resolve_in(&world, id), 0);
+        let unit = UnitHandle::fixture(0x1000);
+        assert_eq!(UnitLookup::Live.resolve_in(&world, id), None);
         world.unit_ids.register(id, unit);
-        assert_eq!(UnitLookup::Live.resolve_in(&world, id), unit);
-        assert!(!world.unit_ids.unregister(id, 0x2000));
+        assert_eq!(UnitLookup::Live.resolve_in(&world, id), Some(unit));
+        assert!(!world.unit_ids.unregister(id, UnitHandle::from_raw(0x2000)));
         assert!(world.unit_ids.unregister(id, unit));
-        assert_eq!(UnitLookup::Live.resolve_in(&world, id), 0);
+        assert_eq!(UnitLookup::Live.resolve_in(&world, id), None);
     }
 
     #[test]
     fn a_referenced_unit_resolves_after_invalidation_until_it_is_freed() {
         let mut world = crate::World::new();
         let id = 0xfe00_0044;
-        let unit = 0x5000usize;
+        let unit = UnitHandle::fixture(0x5000);
         world.unit_ids.register(id, unit);
-        assert_eq!(UnitLookup::Held.resolve_in(&world, id), unit);
+        assert_eq!(UnitLookup::Held.resolve_in(&world, id), Some(unit));
         // the invalidation's FreeNode: out of the registry, still referenced (a path node, an active list)
         assert!(world.unit_ids.unregister(id, unit));
-        assert_eq!(UnitLookup::Live.resolve_in(&world, id), 0);
-        assert_eq!(UnitLookup::Held.resolve_in(&world, id), unit);
+        assert_eq!(UnitLookup::Live.resolve_in(&world, id), None);
+        assert_eq!(UnitLookup::Held.resolve_in(&world, id), Some(unit));
         // the freeing FreeNode: the last reference went
         assert!(!world.unit_ids.unregister(id, unit));
-        assert_eq!(UnitLookup::Held.resolve_in(&world, id), 0);
+        assert_eq!(UnitLookup::Held.resolve_in(&world, id), None);
     }
 
     #[test]
     fn a_unit_whose_id_is_taken_over_resolves_while_the_world_clears() {
         let mut world = crate::World::new();
         let id = 0xfe00_0043;
-        let (old, new) = (0x3000usize, 0x4000usize);
+        let [old, new] = [0x3000, 0x4000].map(UnitHandle::fixture);
         world.unit_ids.register(id, old);
         world.unit_ids.register(id, new); // a loaded unit takes the id while the old one lives
-        assert_eq!(UnitLookup::Live.resolve_in(&world, id), new);
+        assert_eq!(UnitLookup::Live.resolve_in(&world, id), Some(new));
         let (outgoing, slots) = set_clearing_in(&mut world, true);
-        assert_eq!(UnitLookup::Live.resolve_in(&world, id), old);
+        assert_eq!(UnitLookup::Live.resolve_in(&world, id), Some(old));
         world.unit_ids.register(id, new); // the same unit again: nothing new shadowed
         assert!(!world.unit_ids.unregister(id, old)); // the old one freed: the entry stays the new one's
-        assert_eq!(UnitLookup::Live.resolve_in(&world, id), new);
+        assert_eq!(UnitLookup::Live.resolve_in(&world, id), Some(new));
         let (current, after) = set_clearing_in(&mut world, false);
         assert_eq!(slots, after);
         assert!(std::sync::Arc::ptr_eq(&outgoing, &current));
         assert!(world.unit_ids.unregister(id, new));
-        assert_eq!(UnitLookup::Live.resolve_in(&world, id), 0);
+        assert_eq!(UnitLookup::Live.resolve_in(&world, id), None);
     }
 
     #[test]
@@ -422,57 +431,57 @@ mod tests {
         let mut b = crate::World::new();
         let id = 42;
 
-        a.unit_ids.register(EE_UNIT_ID_NONE, 0xdead);
-        b.unit_ids.register(EE_UNIT_ID_NONE, 0xbeef);
-        assert_eq!(UnitLookup::Live.resolve_in(&a, EE_UNIT_ID_NONE), 0);
-        assert_eq!(UnitLookup::Held.resolve_in(&a, EE_UNIT_ID_NONE), 0);
-        assert_eq!(UnitLookup::Live.resolve_in(&b, EE_UNIT_ID_NONE), 0);
-        assert_eq!(UnitLookup::Held.resolve_in(&b, EE_UNIT_ID_NONE), 0);
+        a.unit_ids.register(EE_UNIT_ID_NONE, UnitHandle::from_raw(0xdead));
+        b.unit_ids.register(EE_UNIT_ID_NONE, UnitHandle::from_raw(0xbeef));
+        assert_eq!(UnitLookup::Live.resolve_in(&a, EE_UNIT_ID_NONE), None);
+        assert_eq!(UnitLookup::Held.resolve_in(&a, EE_UNIT_ID_NONE), None);
+        assert_eq!(UnitLookup::Live.resolve_in(&b, EE_UNIT_ID_NONE), None);
+        assert_eq!(UnitLookup::Held.resolve_in(&b, EE_UNIT_ID_NONE), None);
 
-        a.unit_ids.register(id, 0x1100);
-        b.unit_ids.register(id, 0x2100);
-        a.unit_ids.register(id, 0x1200);
-        b.unit_ids.register(id, 0x2200);
-        assert_eq!(UnitLookup::Live.resolve_in(&a, id), 0x1200);
-        assert_eq!(UnitLookup::Live.resolve_in(&b, id), 0x2200);
+        a.unit_ids.register(id, UnitHandle::from_raw(0x1100));
+        b.unit_ids.register(id, UnitHandle::from_raw(0x2100));
+        a.unit_ids.register(id, UnitHandle::from_raw(0x1200));
+        b.unit_ids.register(id, UnitHandle::from_raw(0x2200));
+        assert_eq!(UnitLookup::Live.resolve_in(&a, id), UnitHandle::from_raw(0x1200));
+        assert_eq!(UnitLookup::Live.resolve_in(&b, id), UnitHandle::from_raw(0x2200));
 
         set_clearing_in(&mut a, true);
-        assert_eq!(UnitLookup::Live.resolve_in(&a, id), 0x1100);
-        assert_eq!(UnitLookup::Held.resolve_in(&a, id), 0x1100);
-        assert_eq!(UnitLookup::Live.resolve_in(&a, EE_UNIT_ID_NONE), 0);
-        assert_eq!(UnitLookup::Held.resolve_in(&a, EE_UNIT_ID_NONE), 0);
-        assert_eq!(UnitLookup::Live.resolve_in(&b, id), 0x2200);
-        assert_eq!(UnitLookup::Held.resolve_in(&b, id), 0x2200);
+        assert_eq!(UnitLookup::Live.resolve_in(&a, id), UnitHandle::from_raw(0x1100));
+        assert_eq!(UnitLookup::Held.resolve_in(&a, id), UnitHandle::from_raw(0x1100));
+        assert_eq!(UnitLookup::Live.resolve_in(&a, EE_UNIT_ID_NONE), None);
+        assert_eq!(UnitLookup::Held.resolve_in(&a, EE_UNIT_ID_NONE), None);
+        assert_eq!(UnitLookup::Live.resolve_in(&b, id), UnitHandle::from_raw(0x2200));
+        assert_eq!(UnitLookup::Held.resolve_in(&b, id), UnitHandle::from_raw(0x2200));
 
         set_clearing_in(&mut b, true);
-        assert!(!a.unit_ids.unregister(id, 0x1100));
+        assert!(!a.unit_ids.unregister(id, UnitHandle::from_raw(0x1100)));
         set_clearing_in(&mut a, false);
-        assert_eq!(UnitLookup::Live.resolve_in(&a, id), 0x1200);
-        assert_eq!(UnitLookup::Held.resolve_in(&a, id), 0x1200);
-        assert_eq!(UnitLookup::Live.resolve_in(&b, id), 0x2100);
-        assert_eq!(UnitLookup::Held.resolve_in(&b, id), 0x2100);
+        assert_eq!(UnitLookup::Live.resolve_in(&a, id), UnitHandle::from_raw(0x1200));
+        assert_eq!(UnitLookup::Held.resolve_in(&a, id), UnitHandle::from_raw(0x1200));
+        assert_eq!(UnitLookup::Live.resolve_in(&b, id), UnitHandle::from_raw(0x2100));
+        assert_eq!(UnitLookup::Held.resolve_in(&b, id), UnitHandle::from_raw(0x2100));
 
-        assert!(!b.unit_ids.unregister(id, 0x2100));
+        assert!(!b.unit_ids.unregister(id, UnitHandle::from_raw(0x2100)));
         set_clearing_in(&mut b, false);
-        assert_eq!(UnitLookup::Live.resolve_in(&b, id), 0x2200);
+        assert_eq!(UnitLookup::Live.resolve_in(&b, id), UnitHandle::from_raw(0x2200));
 
-        assert!(a.unit_ids.unregister(id, 0x1200));
-        assert_eq!(UnitLookup::Live.resolve_in(&a, id), 0);
-        assert_eq!(UnitLookup::Held.resolve_in(&a, id), 0x1200);
-        assert_eq!(UnitLookup::Live.resolve_in(&b, id), 0x2200);
-        assert_eq!(UnitLookup::Held.resolve_in(&b, id), 0x2200);
+        assert!(a.unit_ids.unregister(id, UnitHandle::from_raw(0x1200)));
+        assert_eq!(UnitLookup::Live.resolve_in(&a, id), None);
+        assert_eq!(UnitLookup::Held.resolve_in(&a, id), UnitHandle::from_raw(0x1200));
+        assert_eq!(UnitLookup::Live.resolve_in(&b, id), UnitHandle::from_raw(0x2200));
+        assert_eq!(UnitLookup::Held.resolve_in(&b, id), UnitHandle::from_raw(0x2200));
 
-        assert!(b.unit_ids.unregister(id, 0x2200));
-        assert_eq!(UnitLookup::Live.resolve_in(&b, id), 0);
-        assert_eq!(UnitLookup::Held.resolve_in(&b, id), 0x2200);
-        assert_eq!(UnitLookup::Held.resolve_in(&a, id), 0x1200);
+        assert!(b.unit_ids.unregister(id, UnitHandle::from_raw(0x2200)));
+        assert_eq!(UnitLookup::Live.resolve_in(&b, id), None);
+        assert_eq!(UnitLookup::Held.resolve_in(&b, id), UnitHandle::from_raw(0x2200));
+        assert_eq!(UnitLookup::Held.resolve_in(&a, id), UnitHandle::from_raw(0x1200));
 
-        assert!(!a.unit_ids.unregister(id, 0x1200));
-        assert_eq!(UnitLookup::Held.resolve_in(&a, id), 0);
-        assert_eq!(UnitLookup::Held.resolve_in(&b, id), 0x2200);
+        assert!(!a.unit_ids.unregister(id, UnitHandle::from_raw(0x1200)));
+        assert_eq!(UnitLookup::Held.resolve_in(&a, id), None);
+        assert_eq!(UnitLookup::Held.resolve_in(&b, id), UnitHandle::from_raw(0x2200));
 
-        assert!(!b.unit_ids.unregister(id, 0x2200));
-        assert_eq!(UnitLookup::Held.resolve_in(&b, id), 0);
+        assert!(!b.unit_ids.unregister(id, UnitHandle::from_raw(0x2200)));
+        assert_eq!(UnitLookup::Held.resolve_in(&b, id), None);
     }
 
     #[test]
@@ -489,7 +498,7 @@ mod tests {
             let mut unit = Box::new(Unit::new(false));
             unit.unit.mComplexUnit = Some(part);
             let (parent, handle) = w.units_mut().insert_unit(unit, false);
-            w.unit_ids.register(editor_id, handle.raw());
+            w.unit_ids.register(editor_id, handle);
             (parent, handle, part)
         });
         let matrix = [[42.; 4]; 4];
@@ -513,8 +522,8 @@ mod tests {
         with_world_mut(|w| {
             assert_eq!(ready_placed_unit(w, Some(handle)), None);
             w.units_mut().remove(parent);
-            assert!(w.unit_ids.unregister(editor_id, handle.raw()));
-            assert!(!w.unit_ids.unregister(editor_id, handle.raw()));
+            assert!(w.unit_ids.unregister(editor_id, handle));
+            assert!(!w.unit_ids.unregister(editor_id, handle));
         });
     }
 
@@ -561,7 +570,9 @@ mod tests {
         };
         stage(&mut world, unit);
         let ids = [15, 8, 15];
-        let pick = |world: &crate::World, ids: &[u32]| Selection::Pick(0x55).read(world, ids).into_unrecorded();
+        let pick = |world: &crate::World, ids: &[u32]| {
+            Selection::Pick(PlayerHandle::fixture(0x55)).read(world, ids).into_unrecorded()
+        };
         assert!(matches!(pick(&world,&ids),Ok(result) if result==[15]));
         let bytes = recorded_on("pick", world.shared.recording.clone(), |_| {
             let recorded = pick(&world, &ids).unwrap_err();
@@ -592,9 +603,9 @@ mod tests {
             with_world_mut(|w| stage(w, rec(id)));
         }
         let ids = [0xfb00_0002u32, 0xfb00_0009, 0xfb00_0001, 0xfb00_0002];
-        assert_eq!(Selection::Pick(0xfb00).collect(&ids), &[0xfb00_0002, 0xfb00_0001]);
-        assert!(Selection::Pick(0xfb00).collect(&[]).is_empty());
-        assert_eq!(clear_player(0xfb00), 2);
+        assert_eq!(Selection::Pick(PlayerHandle::fixture(0xfb00)).collect(&ids), &[0xfb00_0002, 0xfb00_0001]);
+        assert!(Selection::Pick(PlayerHandle::fixture(0xfb00)).collect(&[]).is_empty());
+        assert_eq!(clear_player(PlayerHandle::fixture(0xfb00)), 2);
     }
 
     #[test]
@@ -616,9 +627,9 @@ mod tests {
         assert_eq!(fill_members(&ids, 2), &[2]);
         assert!(fill_members(&ids, 1).is_empty());
         assert!(fill_members(&[], 0).is_empty());
-        assert_eq!(Selection::Fill { player: Some(0xfb00), slot: 2 }.collect(&ids), &[2]);
-        assert!(Selection::Fill { player: Some(0xfb00), slot: 0 }.collect(&[]).is_empty());
-        assert_eq!(clear_player(0xfa00), 2);
+        assert_eq!(Selection::Fill { player: Some(PlayerHandle::fixture(0xfb00)), slot: 2 }.collect(&ids), &[2]);
+        assert!(Selection::Fill { player: Some(PlayerHandle::fixture(0xfb00)), slot: 0 }.collect(&[]).is_empty());
+        assert_eq!(clear_player(PlayerHandle::fixture(0xfa00)), 2);
     }
 
     #[test]
@@ -635,7 +646,7 @@ mod tests {
         let keeps = |id| crate::units::group::keeps_ground_attacker(live_record(id).as_ref());
         assert!(keeps(0xf900_0001));
         assert!(!keeps(0xf900_0002));
-        assert_eq!(clear_player(0xf900), 1);
+        assert_eq!(clear_player(PlayerHandle::fixture(0xf900)), 1);
         assert!(!keeps(0xf900_0001));
     }
 }

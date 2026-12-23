@@ -222,7 +222,7 @@ fn standalone_worlds_keep_tech_pricing_and_unit_lookups_isolated_without_hooks()
     assert_eq!(cost_b, 350);
 
     first.update(|w| {
-        assert_eq!(UnitLookup::Live.resolve_in(w, 7), 0);
+        assert_eq!(UnitLookup::Live.resolve_in(w, 7), None);
         assert!(resolve_unit_in(w, 7).is_none());
         let _ = set_clearing_in(w, true);
         let _ = set_clearing_in(w, false);
@@ -283,10 +283,10 @@ fn standalone_worlds_keep_classes_groups_areas_and_doppelgangers_isolated_withou
     // Flares resolve allies on the issuing world. A foreign handle cannot
     // discover the sender through a process-wide world.
     use ee_sim::units::player_events::{notify_flare, EventBatch};
-    use ee_sim::units::player_lists::{EeUnitsPlayerLists, PlayerList};
+    use ee_sim::units::player_lists::EeUnitsPlayerLists;
     first.update(|w| {
         let mut lists = Box::<EeUnitsPlayerLists>::default();
-        lists[PlayerList::Allies].push(player_a.raw_u64());
+        lists.allies.push(player_a);
         w.player_by_handle_mut(player_a).unwrap().lists = Some(lists);
     });
     assert_eq!(first.update(|w| notify_flare(w, player_a, (1, 1))), 1);
@@ -381,12 +381,12 @@ fn standalone_worlds_keep_classes_groups_areas_and_doppelgangers_isolated_withou
         )
     });
     assert_eq!(
-        first.inspect(|w| w.player_by_handle(player_a).unwrap().objects.mSelectedViewedUnit.raw()),
-        unit_a as usize
+        first.inspect(|w| w.player_by_handle(player_a).unwrap().objects.mSelectedViewedUnit),
+        ee_sim::ids::UnitHandle::from_u64(unit_a)
     );
     assert_eq!(
-        second.inspect(|w| w.player_by_handle(player_b).unwrap().objects.mSelectedViewedUnit.raw()),
-        unit_b as usize
+        second.inspect(|w| w.player_by_handle(player_b).unwrap().objects.mSelectedViewedUnit),
+        ee_sim::ids::UnitHandle::from_u64(unit_b)
     );
     first.update(|sim_world| {
         ee_sim::units::player_body::set_selected_viewed_unit(&mut groups_a, player_a, None, sim_world)
@@ -425,10 +425,10 @@ fn standalone_worlds_keep_classes_groups_areas_and_doppelgangers_isolated_withou
     let dm_a = first.update(|w| w.register_doppelganger(Default::default()));
     let dm_b = second.update(|w| w.register_doppelganger(Default::default()));
     assert_eq!(dm_a, dm_b);
-    first.update(|sim_world| dm_body::free(&mut dm_body::game::Game::for_owner(&first), dm_a.to_raw(), sim_world));
+    first.update(|sim_world| dm_body::free(&mut dm_body::game::Game::for_owner(&first), dm_a, sim_world));
     assert!(first.inspect(|w| w.doppelganger(dm_a).is_none()));
     assert!(second.inspect(|w| w.doppelganger(dm_b).is_some()));
-    second.update(|sim_world| dm_body::free(&mut dm_body::game::Game::for_owner(&second), dm_b.to_raw(), sim_world));
+    second.update(|sim_world| dm_body::free(&mut dm_body::game::Game::for_owner(&second), dm_b, sim_world));
     assert!(second.inspect(|w| w.doppelganger(dm_b).is_none()));
 }
 
@@ -890,7 +890,7 @@ fn pending_granary(store: &WorldStore) -> (ee_sim::ids::PlayerId, ee_sim::ids::S
         world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
         let mut player = Box::new(Player::new());
         player.lists = Some(Box::default());
-        player.buckets[7].first = handle.raw();
+        player.buckets[7].first = Some(handle);
         player.buckets[7].count = 1;
         let holder = world.name_player(&mut player);
         let group = world.groups_mut().alloc(Group {

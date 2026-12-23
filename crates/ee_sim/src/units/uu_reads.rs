@@ -141,7 +141,7 @@ pub fn current_lead_unit_id(world: &crate::World) -> i64 {
         .get_raw(p.objects.mSelectedGroup.map_or(0, crate::ids::GroupId::to_raw))
         .and_then(|g| g.units.first())
         .map(|&u| unit_id(u));
-    let viewed = crate::ids::UnitHandle::from_raw(p.objects.mSelectedViewedUnit.raw());
+    let viewed = p.objects.mSelectedViewedUnit;
     lead_unit_id(first, viewed.map(unit_id)).map_or(-1, i64::from)
 }
 
@@ -199,28 +199,28 @@ pub type TileRect = (i32, i32, i32, i32);
 pub fn units_in_rectangle(
     regions: &EeCombatUnitRegions,
     rect: TileRect,
-    mut unit: impl FnMut(u64) -> ([i32; 2], u32, i32),
-    mut keep: impl FnMut(u64) -> bool,
-    out: &mut Vec<u64>,
+    mut unit: impl FnMut(UnitHandle) -> ([i32; 2], u32, i32),
+    mut keep: impl FnMut(UnitHandle) -> bool,
+    out: &mut Vec<UnitHandle>,
 ) -> i32 {
     let (left, top, right, bottom) = regions.rect(rect.0, rect.1, rect.2, rect.3);
     let mut multiple = false;
     for x in left..=right {
         for y in top..=bottom {
             let Some(region) = regions.region(x as u32, y as u32) else { continue };
-            for &u in region.iter().rev() {
-                let ([tx, ty], _, size) = unit(UnitHandle::opt_u64(u));
-                if tx >= rect.0 && tx <= rect.2 && ty >= rect.1 && ty <= rect.3 && keep(UnitHandle::opt_u64(u)) {
+            for u in region.iter().rev().copied().flatten() {
+                let ([tx, ty], _, size) = unit(u);
+                if tx >= rect.0 && tx <= rect.2 && ty >= rect.1 && ty <= rect.3 && keep(u) {
                     if size > 1 {
                         multiple = true;
                     }
-                    out.push(UnitHandle::opt_u64(u));
+                    out.push(u);
                 }
             }
         }
     }
     if multiple {
-        let mut keyed: Vec<(u32, u64)> = out.iter().map(|&u| (unit(u).1, u)).collect();
+        let mut keyed: Vec<(u32, UnitHandle)> = out.iter().map(|&u| (unit(u).1, u)).collect();
         keyed.sort_by_key(|k| k.0);
         keyed.dedup_by_key(|k| k.0);
         *out = keyed.into_iter().map(|k| k.1).collect();
@@ -377,15 +377,19 @@ mod tests {
         r.add(1, 1, UnitHandle::from_raw(3));
         r.add(1, 1, UnitHandle::from_raw(7));
         r.add(0, 0, UnitHandle::from_raw(7));
-        let info = |u: u64| ([u as i32 % 6, u as i32 % 6], u as u32, if u == 7 { 2 } else { 1 });
+        let units = |ids: &[usize]| ids.iter().copied().map(UnitHandle::fixture).collect::<Vec<_>>();
+        let info = |unit: UnitHandle| {
+            let u = unit.raw() as i32;
+            ([u % 6, u % 6], u as u32, if u == 7 { 2 } else { 1 })
+        };
         let mut out = Vec::new();
         assert_eq!(units_in_rectangle(&r, (0, 0, 3, 3), info, |_| true, &mut out), 4);
-        assert_eq!(out, vec![1, 2, 3, 7]);
+        assert_eq!(out, units(&[1, 2, 3, 7]));
         let mut out = Vec::new();
-        assert_eq!(units_in_rectangle(&r, (0, 0, 3, 3), info, |u| u != 7, &mut out), 3);
-        assert_eq!(out, vec![2, 1, 3]);
-        let mut out = vec![99];
+        assert_eq!(units_in_rectangle(&r, (0, 0, 3, 3), info, |u| u != UnitHandle::fixture(7), &mut out), 3);
+        assert_eq!(out, units(&[2, 1, 3]));
+        let mut out = units(&[99]);
         units_in_rectangle(&r, (2, 2, 3, 3), info, |_| true, &mut out);
-        assert_eq!(out, vec![99, 3]);
+        assert_eq!(out, units(&[99, 3]));
     }
 }

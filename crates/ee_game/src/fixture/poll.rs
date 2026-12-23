@@ -464,6 +464,34 @@ fn editor_step(seq: u64, line: &[u8]) -> &'static str {
     "editor-step"
 }
 
+/// `<seq> modcommand <form> 0 <mod's id> <name> <values>`: a mod's command (`ee.command`) sent as this machine's
+/// player. A value is `true`, `false`, a whole number, a number with a point, or a text without blanks; `x*255` is a
+/// text of so many of that letter, since a line has 199 bytes at most.
+fn mod_command(line: &[u8], sim_world: &ee_sim::World) -> &'static str {
+    use ee_data::mod_commands::CommandValue;
+    let line = String::from_utf8_lossy(line);
+    let mut words = line.split_whitespace().skip(4);
+    let (Some(owner), Some(name)) = (words.next(), words.next()) else { return "rejected" };
+    let value = |word: &str| {
+        if let Ok(yes) = word.parse() {
+            return CommandValue::YesNo(yes);
+        }
+        if let Some((letter, count)) = word.split_once('*').and_then(|(l, n)| Some((l, n.parse().ok()?))) {
+            return CommandValue::Text(letter.repeat(count).into());
+        }
+        let whole = word.parse().map(CommandValue::Whole);
+        whole.or_else(|_| word.parse().map(CommandValue::Number)).unwrap_or_else(|_| CommandValue::Text(word.into()))
+    };
+    match crate::mods::running::send_command(owner, name, words.map(value).collect(), sim_world) {
+        Ok(true) => "command-sent",
+        Ok(false) => "command-dropped",
+        Err(why) => {
+            host::stderr(&format!("TEST UI modcommand: {why}\n"));
+            "rejected"
+        }
+    }
+}
+
 /// The newest line of <dir>/test.command, once per sequence number, only while its form is on top (under the UI's
 /// copy lock) -> whether the iced screens should be synced with it (a pump of the UI thread awaited).
 fn execute(
@@ -617,6 +645,8 @@ fn execute(
         result = "dialog-shown";
     } else if op == "editorstep" && on_form {
         result = editor_step(seq, line);
+    } else if op == "modcommand" && on_form {
+        result = mod_command(line, sim_world);
     } else if op == "lselect"
         && five
         && on_form

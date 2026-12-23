@@ -364,13 +364,13 @@ impl UbHost for Mock {
         &mut self,
         _player: Option<PlayerHandle>,
         unit_type: u32,
-        units: &mut Vec<u64>,
+        units: &mut Vec<UnitHandle>,
         _sim_world: &crate::World,
     ) -> bool {
         if unit_type == 0 {
             return false;
         }
-        units.push(u64::from(unit_type));
+        units.push(UnitHandle::fixture(unit_type as usize));
         true
     }
     fn replace_research(&mut self, unit: Option<UnitHandle>, change: [i32; 2], _sim_world: &mut crate::World) {
@@ -707,7 +707,7 @@ fn tile_update_writes_a_snapped_model_before_movement_and_uses_the_live_waypoint
     }
     let (_, x, y) = crate::terrain::ground::closest_tile_in(&map, [-1.5, 2.5, 7.]);
     let mut header = Box::new(FakeWorld::default());
-    header.rts.mMap = world.install_map(map) as usize;
+    header.rts.mMap = world.install_map(map).raw();
     GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
     let class = crate::ids::ClassId::new(4);
     let mut aircraft = crate::world::UnitClass::new();
@@ -761,8 +761,7 @@ fn tile_update_writes_a_snapped_model_before_movement_and_uses_the_live_waypoint
 #[test]
 fn recompute_area_effects_skips_the_pending_list() {
     use crate::tech::area_effect::{EeAreaEffectFields, EE_AREA_EFFECT_MORALE_FROM_BUILDINGS};
-    use crate::units::player_lists::{EeUnitsPlayerLists, PlayerList};
-    use crate::units::player_objects::UnitPtrHandle;
+    use crate::units::player_lists::EeUnitsPlayerLists;
     let mut world = crate::World::new();
     let (id, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
     let pending = world.units_mut().get_mut(id).unwrap();
@@ -775,7 +774,7 @@ fn recompute_area_effects_skips_the_pending_list() {
     crate::units::uc_body::UnitEdit::AddGeneratedEffect(effect).apply_in(&mut world, handle).unwrap();
     let mut owner = Box::new(crate::world::Player::new());
     let mut lists = Box::<EeUnitsPlayerLists>::default();
-    lists[PlayerList::Pending].push(handle);
+    lists.pending.push(UnitHandle::from_u64(handle).unwrap());
     owner.lists = Some(lists);
     let player = world.register_unplaced_player(owner);
     mark_generated(&mut world, Some(player));
@@ -784,8 +783,8 @@ fn recompute_area_effects_skips_the_pending_list() {
 
     // The same effect becomes eligible on the owner's active chain.
     let owner = world.player_by_handle_mut(player).unwrap();
-    owner.lists.as_mut().unwrap()[PlayerList::Pending].clear();
-    owner.objects.mFirstUnit = UnitPtrHandle::from_raw(handle as usize);
+    owner.lists.as_mut().unwrap().pending.clear();
+    owner.objects.mFirstUnit = crate::ids::UnitHandle::from_u64(handle);
     owner.objects.mLastUnit = owner.objects.mFirstUnit;
     mark_generated(&mut world, Some(player));
     assert!(world.area_effects.fields(effect).mDirty);
@@ -841,8 +840,7 @@ fn citizen_health_is_independent_of_research_replay_order() {
 #[test]
 fn health_walk_scales_live_then_pending_and_skips_dead_foundation_and_other_types() {
     use crate::ids::ClassId;
-    use crate::units::player_lists::{EeUnitsPlayerLists, PlayerList};
-    use crate::units::player_objects::UnitPtrHandle;
+    use crate::units::player_lists::EeUnitsPlayerLists;
     use crate::world::{Player, Unit};
     let (mut world, upgrade) = health_world();
     let mut insert = |hp, class, foundation| {
@@ -863,9 +861,9 @@ fn health_walk_scales_live_then_pending_and_skips_dead_foundation_and_other_type
     let (pending, d) = insert(4, 4, false);
     world.units_mut().get_mut(first).unwrap().rts.mNext = Some(second);
     let mut player = Box::new(Player::new());
-    player.objects.mFirstUnit = UnitPtrHandle::from_raw(head as usize);
+    player.objects.mFirstUnit = crate::ids::UnitHandle::from_u64(head);
     let mut lists = Box::<EeUnitsPlayerLists>::default();
-    lists[PlayerList::Pending].extend([0, a, b, c, d, head]);
+    lists.pending.extend(UnitHandle::known([a, b, c, d, head]));
     player.lists = Some(lists);
     let player = world.register_unplaced_player(player);
     assert!(HealthUpgrade::begin(&mut world, upgrade, 3, 0.5, Some(player)).is_none());
@@ -873,10 +871,10 @@ fn health_walk_scales_live_then_pending_and_skips_dead_foundation_and_other_type
     // Head is intentionally also pending. Round each visit independently.
     assert_eq!([first, second, dead, site, other, pending].map(hp), [12, 2, 0, 8, 8, 5]);
 
-    // A notification on the preceding pending entry resumes at index four.
+    // A notification on the preceding pending entry resumes at index three.
     // Re-resolve the tail after the notification, without walking live links again.
     let post = HealthUpgrade {
-        walk: HealthWalk { player, unit_type: 3, ratio: 2., previous: UnitHandle::from_u64(head), pending: Some(4) },
+        walk: HealthWalk { player, unit_type: 3, ratio: 2., previous: UnitHandle::from_u64(head), pending: Some(3) },
         ui: crate::world::ui_posts::IconRefresh::new(),
     };
     let owner = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
@@ -898,7 +896,10 @@ impl WaitingWorkers for Mock {
 fn the_waiting_gatherer_is_the_first_waiting_gather_goal_on_the_unit() {
     let mut h =
         Mock { waiting: BTreeMap::from([(1, (11, NEW_UNIT)), (2, (12, UNIT)), (3, (13, UNIT))]), ..Default::default() };
-    assert_eq!(waiting_gatherer(&mut h, UnitHandle::from_u64(UNIT), vec![1, 2, 3], 1.25), UnitHandle::from_raw(13));
+    assert_eq!(
+        waiting_gatherer(&mut h, UnitHandle::from_u64(UNIT), [1, 2, 3].map(UnitHandle::fixture).to_vec(), 1.25),
+        UnitHandle::from_raw(13)
+    );
     assert_eq!(h.inspected, [1, 3]);
     assert_eq!(waiting_gatherer(&mut h, UnitHandle::from_u64(UNIT), Vec::new(), 1.25), None);
 }

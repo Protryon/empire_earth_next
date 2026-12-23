@@ -164,19 +164,12 @@ pub mod game {
                     sim_world,
                 )
             } else {
-                crate::units::eu_body::game::kill_in(
-                    owner,
-                    self.handle.raw_u64(),
-                    killed,
-                    keep_research,
-                    other,
-                    sim_world,
-                )
+                crate::units::eu_body::game::kill_in(owner, Some(self.handle), killed, keep_research, other, sim_world)
             }
         }
     }
     pub fn sight_here_in(owner: &dyn GameWorld, unit: UnitHandle, on: bool, sim_world: &mut crate::World) {
-        crate::units::sight_host::complex_sight(owner, unit.raw_u64(), None, on, sim_world);
+        crate::units::sight_host::complex_sight(owner, Some(unit), None, on, sim_world);
     }
     pub fn clear(owner: &dyn GameWorld, unit: UnitHandle, sim_world: &mut crate::World) {
         cu_life::UnitReset::clear(owner, Some(unit), sim_world);

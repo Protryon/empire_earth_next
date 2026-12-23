@@ -106,7 +106,7 @@ fn repair_links_before_the_next_callback_and_keep_a_previous_failure() {
     }));
     let (key, unit) = world.units_mut().insert_unit(ship, true);
     world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
-    world.unit_ids.register(11, unit.raw());
+    world.unit_ids.register(11, unit);
     let holders = world.units().holders(key).unwrap();
     let mut walk = GoalRepairs::new(OLD, RepairPhase::Classless);
     assert!(matches!((&mut walk, Returned::Start).apply(&mut world,unit), GoalWork::Repair(g,_) if g==Some(gather)));
@@ -314,7 +314,6 @@ fn only_a_successful_primary_build_restores_current_research() {
 #[test]
 fn roster_repair_prepares_one_complex_unit_then_follows_its_live_link() {
     use crate::units::player_body::{begin_repair, RepairCallback};
-    use crate::units::player_objects::UnitPtrHandle;
 
     let mut world = crate::World::new();
     let (head, first) = world.units_mut().insert(Box::new(Unit::new(false)), false);
@@ -330,7 +329,7 @@ fn roster_repair_prepares_one_complex_unit_then_follows_its_live_link() {
     world.units_mut().get_mut(head).unwrap().rts.mNext = Some(saved);
     world.units_mut().get_mut(saved).unwrap().rts.mNext = Some(old);
     let mut player = Box::new(crate::world::Player::new());
-    player.objects.mFirstUnit = UnitPtrHandle::from_raw(first as usize);
+    player.objects.mFirstUnit = crate::ids::UnitHandle::from_u64(first);
     let player = world.register_unplaced_player(player);
     let mut repair = begin_repair(player, (1, 2));
     let RepairCallback::Unit(next) = repair.advance(&mut world) else { panic!("first complex unit") };

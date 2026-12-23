@@ -943,7 +943,7 @@ impl Stow {
             super::player_lists::set_reason_in(world, cargo, reason);
         }
         if matches!(self, Self::Load { preserve_population: false }) {
-            super::uck_dispatch::adjust_population(world, UnitHandle::opt_u64(unit), UnitHandle::opt_u64(cargo), false);
+            super::uck_dispatch::adjust_population(world, unit, cargo, false);
         }
     }
     fn finish(
@@ -1347,12 +1347,7 @@ impl Removal {
         let index = match self {
             Self::Release => {
                 let index = CargoIndex::Last(cargo).resolve(step.world, step.handle)?;
-                super::uck_dispatch::adjust_population(
-                    step.world,
-                    UnitHandle::opt_u64(step.handle),
-                    UnitHandle::opt_u64(cargo),
-                    true,
-                );
+                super::uck_dispatch::adjust_population(step.world, step.handle, cargo, true);
                 index
             }
             Self::Unload(index) => index,
@@ -1409,12 +1404,7 @@ fn prepare_unload(step: &mut UnitStep<'_>, index: usize) -> (Option<UnitHandle>,
     let cargo = LinkedUnit::Cargo(index).get(step.world, step.handle);
     let alive = long(Query::HitPoints.get(step.world, cargo)) > 0;
     if alive {
-        super::uck_dispatch::adjust_population(
-            step.world,
-            UnitHandle::opt_u64(step.handle),
-            UnitHandle::opt_u64(cargo),
-            true,
-        );
+        super::uck_dispatch::adjust_population(step.world, step.handle, cargo, true);
     }
     (cargo, alive)
 }
@@ -1640,7 +1630,7 @@ impl TransferStep {
                             if LinkedUnit::PreviousPart.get(step.world, cargo).is_none() {
                                 let on_map =
                                     Query::TileX.get(step.world, cargo) as i32 != super::eu_body::OFF_MAP as i32;
-                                crate::app::active_ffi::queue_unit_in(step.world, UnitHandle::opt_u64(cargo), on_map);
+                                crate::app::active_ffi::queue_unit_in(step.world, cargo, on_map);
                             }
                             self = Self::Unload(passenger, CheckIdle);
                             continue;
@@ -1696,8 +1686,8 @@ impl TransferStep {
                     if let TransferEnd::Land { yaw, orders } = end {
                         **orders = super::ucb_release::ReleaseOrders::landed(
                             step.world,
-                            UnitHandle::opt_u64(step.handle),
-                            UnitHandle::opt_u64(retained.unwrap_or_default()),
+                            step.handle,
+                            retained.unwrap_or_default(),
                             *yaw,
                         );
                     }
@@ -2230,10 +2220,9 @@ impl Manifest {
                 if first.is_some() {
                     return UnloadAction::Done;
                 }
-                let cargo = crate::world::UnitView::from_world_handle(world, unit).map_or(0, |u| u.cargo_handle(0));
-                *first = Some(UnitHandle::from_u64(cargo));
-                Passenger::aboard(world, unit, UnitHandle::from_u64(cargo))
-                    .map_or(UnloadAction::Done, UnloadAction::Passenger)
+                let cargo = crate::world::UnitView::from_world_handle(world, unit).and_then(|u| u.cargo_key(0));
+                *first = Some(cargo);
+                Passenger::aboard(world, unit, cargo).map_or(UnloadAction::Done, UnloadAction::Passenger)
             }
             #[cfg(not(test))]
             Self::NoPower(_) => UnloadAction::Done,
@@ -2425,7 +2414,7 @@ impl TransferCallback {
             Self::Panel(panel) => panel.deliver(sim_world),
             Self::Idle(cargo) => {
                 super::cu_body::CommandChange::Start { unit: cargo, action: ACTION_IDLE as i32 }.run(owner, sim_world);
-                super::uck_kinds::game::current_action(owner, UnitHandle::opt_u64(cargo), false, sim_world);
+                super::uck_kinds::game::current_action(owner, cargo, false, sim_world);
             }
         }
     }
@@ -2556,14 +2545,7 @@ impl ImmediateUnload {
         use super::cu_records::RecordQuery;
         let Passenger { cargo, index, check } = passenger;
         if let Some(check) = check {
-            if !transport
-                || !super::ucn_noted::has_room_in(
-                    world,
-                    check.class,
-                    UnitHandle::opt_u64(unit),
-                    UnitHandle::opt_u64(check.complex),
-                )
-            {
+            if !transport || !super::ucn_noted::has_room_in(world, check.class, unit, check.complex) {
                 return None;
             }
         }
@@ -2744,7 +2726,7 @@ impl BuildOrder {
         let target = match self {
             Self::Direct { target, .. } => target,
             Self::Live { target, .. } | Self::Linked { target, .. } => {
-                UnitHandle::from_u64(super::ffi::UnitLookup::Live.resolve_in(step.world, target) as u64)
+                super::ffi::UnitLookup::Live.resolve_in(step.world, target)
             }
         };
         let mut queue = UnitStep::for_tick(step.world, worker);
@@ -2846,9 +2828,10 @@ pub fn add_build_target<H: CuHost + ?Sized>(
 
 /// `AddContact(other)`: `other` added to the contacts unless there.
 pub(super) fn add_contact_in(world: &mut crate::World, unit: Option<UnitHandle>, other: Option<UnitHandle>) {
+    let Some(peer) = other else { return };
     if Query::ContactMissing(other).get(world, unit) != 0 {
         super::step::UnitStep::for_tick(world, other).retain();
-        Change::Field(Field::AddContact(other)).apply(world, unit);
+        Change::Field(Field::AddContact(peer)).apply(world, unit);
     }
 }
 
@@ -2859,9 +2842,10 @@ pub fn add_contact<H: CuHost + ?Sized>(
     other: Option<UnitHandle>,
     sim_world: &mut crate::World,
 ) {
+    let Some(peer) = other else { return };
     if h.read_record(unit, Query::ContactMissing(other), sim_world) != 0 {
         h.reference_other(unit, other, sim_world);
-        h.write_record(unit, Change::Field(Field::AddContact(other)), sim_world);
+        h.write_record(unit, Change::Field(Field::AddContact(peer)), sim_world);
     }
 }
 

@@ -15,7 +15,7 @@ impl NativeSetup {
             return Err("invalid native placement sections");
         };
         let world = &mut self.world;
-        let map = world.map().ok_or("missing native placement map")?.as_handle();
+        let map = world.map().ok_or("missing native placement map")?.key();
         for (state, _) in &self.pending.players {
             for (base, _) in &state.staged.units {
                 let unit = world.units().get_by_saved(base.id).and_then(|unit| unit.key());
@@ -28,7 +28,7 @@ impl NativeSetup {
                 let class = world.class(base.class).ok_or("unknown native placement class")?.as_handle();
                 uck_dispatch::add_to_tiles(world, UnitQueries { unit: Some(unit), class: Some(class) });
                 if linked {
-                    uck_dispatch::game::stage_region(world, Some(class), unit.raw_u64());
+                    uck_dispatch::game::stage_region(world, Some(class), Some(unit));
                 }
             }
         }

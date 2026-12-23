@@ -18,18 +18,18 @@ impl SeaPlacement for Mock {
         t: GeTransformation,
         player: i32,
         foundation: bool,
-        creator: u64,
+        creator: Option<crate::ids::UnitHandle>,
         _sim_world: &mut crate::World,
-    ) -> u64 {
-        self.sea.creation = Some((player, foundation, creator));
+    ) -> Option<crate::ids::UnitHandle> {
+        self.sea.creation = Some((player, foundation, crate::ids::UnitHandle::opt_u64(creator)));
         self.sea.created_at = self.ground_calls.len();
         self.sea.location = [t.m[0][3], t.m[1][3], t.m[2][3]];
-        40
+        crate::ids::UnitHandle::from_raw(40)
     }
 }
 impl SeabedHost for Mock {
-    fn seabed(&mut self, unit: u64, at: [f32; 3]) -> f32 {
-        self.sea.seabed = Some((unit, at));
+    fn seabed(&mut self, unit: Option<crate::ids::UnitHandle>, at: [f32; 3]) -> f32 {
+        self.sea.seabed = Some((crate::ids::UnitHandle::opt_u64(unit), at));
         -3.0
     }
 }
@@ -38,8 +38,8 @@ impl UcgSeaRust for Mock {
         self.sea.probes.push([x, y]);
         self.sea.mesh
     }
-    fn place(&mut self, unit: u64, at: [f32; 3], _sim_world: &mut crate::World) {
-        self.sea.placed = Some((unit, at))
+    fn place(&mut self, unit: Option<crate::ids::UnitHandle>, at: [f32; 3], _sim_world: &mut crate::World) {
+        self.sea.placed = Some((crate::ids::UnitHandle::opt_u64(unit), at))
     }
 }
 
@@ -86,13 +86,21 @@ fn a_new_submarine_is_grounded_then_put_on_the_seabed() {
     let mut m = [[0.0f32; 4]; 4];
     m[0][3] = 1.0;
     m[1][3] = 2.0;
-    let unit = submerged_create_unit_at(&mut h, Some(UnitClassHandle::fixture(1)), &m, -1, true, 9, sim_world);
-    assert_eq!(unit, 40);
+    let unit = submerged_create_unit_at(
+        &mut h,
+        Some(UnitClassHandle::fixture(1)),
+        &m,
+        -1,
+        true,
+        crate::ids::UnitHandle::from_raw(9),
+        sim_world,
+    );
+    assert_eq!(unit, crate::ids::UnitHandle::from_raw(40));
     assert_eq!(h.sea.creation, Some((-1, true, 9)));
     assert_eq!(h.sea.seabed, Some((41, [1.0, 2.0, -0.5])));
     assert_eq!(h.sea.placed, Some((41, [1.0, 2.0, -3.0])));
     let mut h = Mock::default();
-    submerged_create_unit(&mut h, Some(UnitClassHandle::fixture(1)), [3.0, 4.0, -4.0], 2, false, 0, sim_world);
+    submerged_create_unit(&mut h, Some(UnitClassHandle::fixture(1)), [3.0, 4.0, -4.0], 2, false, None, sim_world);
     assert_eq!(h.ground_calls[0].1, [3.0, 4.0, -4.0]);
     assert_eq!(h.sea.creation, Some((2, false, 0)));
     assert_eq!(h.sea.created_at, 1);
@@ -102,10 +110,10 @@ fn a_new_submarine_is_grounded_then_put_on_the_seabed() {
 fn a_submarine_joins_its_tile_as_its_complex_unit() {
     let sim_world = &mut crate::World::new();
     let mut h = Mock::default().with_complex(crate::ids::UnitHandle::from_raw(8)).with_tile(5);
-    submerged_add_to_tile(&mut h, Some(UnitClassHandle::fixture(1)), 7, sim_world);
+    submerged_add_to_tile(&mut h, Some(UnitClassHandle::fixture(1)), crate::ids::UnitHandle::from_raw(7), sim_world);
     assert_eq!(h.ground.tiles, [(5, 8, true)]);
     let mut h = Mock::default().with_complex(crate::ids::UnitHandle::from_raw(8));
-    submerged_add_to_tile(&mut h, Some(UnitClassHandle::fixture(1)), 7, sim_world);
+    submerged_add_to_tile(&mut h, Some(UnitClassHandle::fixture(1)), crate::ids::UnitHandle::from_raw(7), sim_world);
     assert!(h.ground.tiles.is_empty());
 }
 
@@ -114,15 +122,45 @@ fn a_submarine_arrives_when_slow_or_sinking() {
     let sim_world = &mut crate::World::new();
     let mut h = Mock::default();
     h.ground.hull.sinking = true;
-    assert!(submerged_has_arrived(&mut h, Some(UnitClassHandle::fixture(1)), 2, 9.0, sim_world));
+    assert!(submerged_has_arrived(
+        &mut h,
+        Some(UnitClassHandle::fixture(1)),
+        crate::ids::UnitHandle::from_raw(2),
+        9.0,
+        sim_world
+    ));
     let mut h = Mock::default().with_coords(3, 0);
-    assert!(submerged_has_arrived(&mut h, Some(UnitClassHandle::fixture(1)), 2, 0.05, sim_world));
-    assert!(!submerged_has_arrived(&mut h, Some(UnitClassHandle::fixture(1)), 2, 0.06, sim_world));
+    assert!(submerged_has_arrived(
+        &mut h,
+        Some(UnitClassHandle::fixture(1)),
+        crate::ids::UnitHandle::from_raw(2),
+        0.05,
+        sim_world
+    ));
+    assert!(!submerged_has_arrived(
+        &mut h,
+        Some(UnitClassHandle::fixture(1)),
+        crate::ids::UnitHandle::from_raw(2),
+        0.06,
+        sim_world
+    ));
     let mut h = Mock::default();
     h.ground.waypoints.0 = 2;
     h.ground.hull.radius = 1.0;
-    assert!(submerged_has_arrived(&mut h, Some(UnitClassHandle::fixture(1)), 2, 1.0, sim_world));
-    assert!(!submerged_has_arrived(&mut h, Some(UnitClassHandle::fixture(1)), 2, 1.5, sim_world));
+    assert!(submerged_has_arrived(
+        &mut h,
+        Some(UnitClassHandle::fixture(1)),
+        crate::ids::UnitHandle::from_raw(2),
+        1.0,
+        sim_world
+    ));
+    assert!(!submerged_has_arrived(
+        &mut h,
+        Some(UnitClassHandle::fixture(1)),
+        crate::ids::UnitHandle::from_raw(2),
+        1.5,
+        sim_world
+    ));
 }
 
 fn adjust_depth(
@@ -212,7 +250,7 @@ fn each_wheel_updates() {
     w.set_physics_rate(2, 1.);
     w.publish_clock();
     let mut h = Mock::default();
-    update_wheels(&mut h, handle, sim_world);
+    update_wheels(&mut h, crate::ids::UnitHandle::from_u64(handle), sim_world);
     assert_eq!(h.edits.len(), 1);
     let (_, target, edit) = h.edits[0];
     edit.apply_in(&mut w, target).unwrap();
@@ -233,12 +271,35 @@ fn the_water_and_cruise_tiles() {
 fn water_units_are_made_on_the_water_plane() {
     let sim_world = &mut crate::World::new();
     let mut h = Mock::default();
-    assert_eq!(naval_citizen_create_unit(&mut h, Some(UnitClassHandle::fixture(1)), 3, 4, 2, true, 9, sim_world), 40);
+    assert_eq!(
+        naval_citizen_create_unit(
+            &mut h,
+            Some(UnitClassHandle::fixture(1)),
+            3,
+            4,
+            2,
+            true,
+            crate::ids::UnitHandle::from_raw(9),
+            sim_world
+        ),
+        crate::ids::UnitHandle::from_raw(40)
+    );
     assert_eq!(h.sea.creation, Some((2, true, 9)));
     assert_eq!(h.sea.location, [3.0, 4.0, 0.0]);
     let mut m = [[0.0f32; 4]; 4];
     m[2][3] = 5.0;
-    assert_eq!(naval_priest_create_unit_at(&mut h, Some(UnitClassHandle::fixture(1)), &m, 2, false, 9, sim_world), 40);
+    assert_eq!(
+        naval_priest_create_unit_at(
+            &mut h,
+            Some(UnitClassHandle::fixture(1)),
+            &m,
+            2,
+            false,
+            crate::ids::UnitHandle::from_raw(9),
+            sim_world
+        ),
+        crate::ids::UnitHandle::from_raw(40)
+    );
     assert_eq!(h.sea.location[2], 0.0);
 }
 

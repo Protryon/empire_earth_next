@@ -606,7 +606,7 @@ impl GoalMutation for (GoalId, GoalLinks) {
 }
 
 pub(super) fn retain_saved(world: &mut World, id: u32, lookup: super::ffi::UnitLookup) -> Option<UnitHandle> {
-    let handle = UnitHandle::from_raw(lookup.resolve_in(world, id));
+    let handle = lookup.resolve_in(world, id);
     super::step::UnitStep::for_tick(world, handle).retain();
     handle
 }
@@ -1505,7 +1505,7 @@ mod tests {
         let (parent, handle) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), false);
         let (part, child) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(false)), false);
         world.units_mut().get_mut(part).unwrap().unit.mComplexUnit = Some(parent);
-        world.unit_ids.register(41, child.raw());
+        world.unit_ids.register(41, child);
         let goal = world.goals_mut().alloc(GOAL_HEAL_UNIT, false, 0);
         let version = crate::units::dop_repair::Version { major: 1, minor: 0 };
         for (target, status) in [(43, 3), (41, 0)] {
@@ -1544,10 +1544,10 @@ mod tests {
         let id = 0x0100_0007;
         world.units_mut().get_mut(loaded).unwrap().rts.mUnitID = id;
         let mut player = Box::new(crate::world::Player::new());
-        player.buckets[7].first = saved.raw();
+        player.buckets[7].first = Some(saved);
         player.buckets[7].count = 1;
         world.set_player(crate::ids::PlayerId::new(1).unwrap(), player);
-        world.unit_ids.register(id, live.raw());
+        world.unit_ids.register(id, live);
         let holders = world.units().holders(loaded).unwrap();
         let live_holders = world.units().holders(registered).unwrap();
         let (first, pending) =

@@ -6,7 +6,7 @@ use crate::editor::editor_groups::{EditorPage, TabKey};
 use crate::editor::editor_unit::build::{self, BuildTool, PlaceChoice, Placing};
 use crate::editor::editor_unit::*;
 use crate::editor::editor_whole::{SewActionRef, SewGate, SewKind, SewWall};
-use crate::editor::editor_world::{class_at, class_filters, traced, traced_at};
+use crate::editor::editor_world::{class_filters, traced, traced_at};
 use crate::gamecpp::game_actions_cpp_host::GameAction;
 use crate::gamecpp::ghost_preview::PlacementOwner;
 use crate::gamecpp::records::{player_at, try_with_unit_class_in, try_with_unit_in, unit_class_in, unit_player_in};
@@ -14,7 +14,7 @@ use crate::input::mouse_modes::UnitTools;
 use crate::ui_host::game_cpp::{Cpp as _, EditorKey, Ffi};
 use crate::ui_runtime::world_form::FormKey;
 use ee_base::math::types::Ge2DPoint;
-use ee_sim::ids::{ClassId, PlayerId, SavedUnitId, UnitHandle};
+use ee_sim::ids::{ClassId, PlayerHandle, PlayerId, SavedUnitId, UnitHandle};
 use ee_sim::units::ucb_gate::{self, game::OwnedGate};
 use ee_sim::world::UnitClass;
 
@@ -100,18 +100,14 @@ impl<'a> Host<'a> {
         Host { session: &tab.session, owner: tab.owner, tools: &tab.tools, placements: &tab.placements, form: tab.form }
     }
 
-    fn unit_type(&self, line: usize) -> i32 {
-        crate::editor::editor_form_ffi::unit_classes(Some(self.form)).ids.get(line).copied().unwrap_or(-1)
-    }
-
     fn class_id(&self, line: usize) -> Option<ClassId> {
-        u16::try_from(self.unit_type(line)).ok().map(ClassId::new)
+        crate::editor::editor_form_ffi::unit_classes(Some(self.form)).ids.get(line).copied()
     }
 
     fn choice<'w>(&self, player: PlayerId, line: usize, world: &'w ee_sim::World) -> Choice<'w> {
         use crate::tech_tree::objects::{get, player_tree};
         let player = player_at(world, player.index()) as usize;
-        let class = class_at(world, self.unit_type(line));
+        let class = self.class_id(line).and_then(|class| world.class(class));
         let technology = class.map_or(TECH_NONE, |c| c.fields.mTechnology);
         Choice {
             player: (player != 0)
@@ -170,7 +166,7 @@ impl<'a> Host<'a> {
             &mut crate::gamecpp::ghost_preview::footprint(self.owner, &self.session.ghost_units),
             0.0,
             ee_sim::ids::UnitClassHandle::from_u64(gate.unit_class as u64),
-            ee_sim::ids::PlayerHandle::from_raw(player),
+            PlayerHandle::from_raw(player),
             sim_world,
         );
         // The preview can turn the gate from the direction of the wall it was found on.
@@ -316,7 +312,7 @@ impl UnitHost for Host<'_> {
     fn clear_gate_highlights(&mut self, sim_world: &mut ee_sim::World) {
         traced(sim_world, EE_SCREENS_SEUN_OP_GATE_HIGHLIGHTS, [0; 4], |world| {
             let gate = self.tools.gate.snapshot();
-            let player = player_at(world, gate.player as u32 as usize) as u64;
+            let player = PlayerHandle::from_raw(player_at(world, gate.player as u32 as usize));
             ucb_gate::clear_gate_highlights(&mut OwnedGate(self.owner), player, i64::from(gate.wall_type), world);
         });
     }
@@ -413,8 +409,7 @@ impl UnitHost for Host<'_> {
     fn delete_selection(&mut self, group: bool, sim_world: &mut ee_sim::World) {
         traced(sim_world, EE_SCREENS_SEUN_OP_DELETE_SELECTION, [i32::from(group), 0, 0, 0], |world| {
             // Making the action deletes the units.
-            let action = crate::gamecpp::editor_actions_host::sea_new(SewKind::DeleteSelection { group }, world);
-            crate::gamecpp::game_actions_cpp_host::release(action, world);
+            crate::gamecpp::editor_actions_host::sea_new(SewKind::DeleteSelection { group }, world).release(world);
         });
     }
 
@@ -433,12 +428,13 @@ impl UnitHost for Host<'_> {
         })
     }
 
-    fn class_count(&mut self, sim_world: &ee_sim::World) -> i32 {
-        traced(sim_world, EE_SCREENS_SEUN_OP_CLASS_COUNT, [0; 4], |world| world.class_count() as i32)
+    fn class_count(&mut self, sim_world: &ee_sim::World) -> usize {
+        traced(sim_world, EE_SCREENS_SEUN_OP_CLASS_COUNT, [0; 4], |world| world.class_count())
     }
 
-    fn class(&mut self, index: i32, sim_world: &ee_sim::World) -> Option<ClassEntry> {
-        traced(sim_world, EE_SCREENS_SEUN_OP_CLASS, [index, 0, 0, 0], |world| class_filters(world, index))
+    fn class(&mut self, class: ClassId, sim_world: &ee_sim::World) -> Option<ClassEntry> {
+        let index = class.raw().into();
+        traced(sim_world, EE_SCREENS_SEUN_OP_CLASS, [index, 0, 0, 0], |world| class_filters(world, class))
     }
 
     fn command_press(
@@ -522,17 +518,17 @@ impl UnitHost for Host<'_> {
         })
     }
 
-    fn class_row(&mut self, id: i32, sort: UnitSort, sim_world: &ee_sim::World) -> classes::ClassRow {
-        traced(sim_world, EE_SCREENS_SEUN_OP_LIST_ADD, [id, 0, 0, 0], |world| {
-            let class = class_at(world, id);
-            let rank = class.map_or(0, |class| match sort {
+    fn class_row(&mut self, class: ClassId, sort: UnitSort, sim_world: &ee_sim::World) -> classes::ClassRow {
+        traced(sim_world, EE_SCREENS_SEUN_OP_LIST_ADD, [class.raw().into(), 0, 0, 0], |world| {
+            let record = world.class(class);
+            let rank = record.map_or(0, |class| match sort {
                 UnitSort::Alpha => 0,
                 UnitSort::Epoch => class.fields.mEpoch as i32,
                 UnitSort::Family => class.fields.mFamily as i32,
             });
-            let name = class.map_or(0, |class| i64::from(class.fields.mNameStringID));
+            let name = record.map_or(0, |class| i64::from(class.fields.mNameStringID));
             let name = crate::hud::hud_direct::resource_string(name).unwrap_or_default().to_vec();
-            classes::ClassRow { id, rank, name }
+            classes::ClassRow { class, rank, name }
         })
     }
 }

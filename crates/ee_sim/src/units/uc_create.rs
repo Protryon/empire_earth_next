@@ -154,7 +154,7 @@ impl Publication {
             }
             Self::Count { unlisted } => unlisted,
             Self::Place { player, unit, creator, complex, foundation, keep } => {
-                add_pending(world, player, unit, Some(UnitHandle::opt_u64(creator)));
+                add_pending(world, player, unit, Some(creator));
                 let record = world.unit_classes().by_handle(class)?;
                 if i64::from(record.fields.mUnitType) == UNIT_TYPE_AIRPORT {
                     let player = world.player_by_handle(player)?.raw_id() as i32;
@@ -187,16 +187,16 @@ fn add_pending(
     world: &mut crate::World,
     player: Option<PlayerHandle>,
     unit: Option<UnitHandle>,
-    place_after: Option<u64>,
+    place_after: Option<Option<UnitHandle>>,
 ) {
     let lists =
         world.player_by_handle_mut(player).and_then(|p| p.lists.as_deref_mut()).expect("live player for mLists");
-    lists[crate::units::player_lists::PlayerList::Pending].push(UnitHandle::opt_u64(unit));
+    lists.pending.extend(unit);
     if let Some(id) = world.units().id_of_handle(unit) {
         world.units_mut().add_holder(id);
     }
     if let Some(creator) = place_after {
-        crate::units::placement::Change::Queue(creator).apply_in(world, UnitHandle::opt_u64(unit));
+        crate::units::placement::Change::Queue(creator).apply_in(world, unit);
     }
 }
 
@@ -212,7 +212,7 @@ impl CreationEvent {
         use crate::units::{cu_fwd_view, uck_dispatch::game::unit_created};
         match self {
             Self::ComplexCreated(unit) => {
-                unit_created(host, class, UnitHandle::opt_u64(unit), sim_world);
+                unit_created(host, class, unit, sim_world);
             }
             Self::Publish(publication) => {
                 let Some(Airport { plan, player, foundation, unit, keep }) =
@@ -388,11 +388,11 @@ pub fn create_at_point<H: PlacementHost + ?Sized>(
     map: u64,
     heading: f32,
     sim_world: &mut crate::World,
-) -> u64 {
+) -> Option<UnitHandle> {
     let kind = h.class_profile(class, sim_world);
     let unit = place_pending_unit(h, (class, kind), player, point, [x, y], map, heading, sim_world);
     h.created(class, CreationEvent::Release(unit), sim_world);
-    UnitHandle::opt_u64(unit)
+    unit
 }
 
 /// The caller resolved this class together with its placement profile.
@@ -1157,7 +1157,7 @@ fn position_shot_in(
     let projectile = transferred.or(carried_class).unwrap_or(profile.projectile);
     let recipient = super::rec::complex_of(world, shot);
     if transferred.is_none()
-        && super::rec::unit_and_class_in(world, UnitHandle::opt_u64(source.unit))
+        && super::rec::unit_and_class_in(world, source.unit)
             .and_then(|(_, c)| c)
             .is_some_and(|c| c.fields.mIsParatrooperBomber)
     {
@@ -1487,7 +1487,7 @@ impl ShotPass {
                 }
                 ShotStage::Attack => {
                     let target = super::rec::unit_class_handle_in(world, self.target);
-                    if !super::uh_body::attack_class(world, UnitHandle::opt_u64(unit), target) {
+                    if !super::uh_body::attack_class(world, unit, target) {
                         return ShotCall::Idle;
                     }
                     ShotStage::Clear
@@ -1584,13 +1584,13 @@ impl DeathMedia {
                 return Self::Effect(effect);
             }
         }
-        let sound = super::audio::UnitCue::Death.handle(world, UnitHandle::opt_u64(unit));
+        let sound = super::audio::UnitCue::Death.handle(world, unit);
         if sound == 0 {
             return Self::Done;
         }
         let params = super::uck_dispatch::SpatialSound::read(
             world,
-            UnitHandle::opt_u64(unit),
+            unit,
             crate::units::unit_queries::DispatchClass::Given(class),
         )
         .parameters(world, sound);
@@ -1607,7 +1607,7 @@ pub fn unit_died<H: PlacementHost + ?Sized>(
     sim_world: &mut crate::World,
 ) {
     #[cfg(not(test))]
-    super::uck_dispatch::game::create_death_class(h.placement_owner(), class, UnitHandle::opt_u64(unit), sim_world);
+    super::uck_dispatch::game::create_death_class(h.placement_owner(), class, unit, sim_world);
     #[cfg(test)]
     h.place_death_class(class, unit);
     let mut after_effect = false;
@@ -1729,7 +1729,7 @@ impl TileCentre {
         let z = if u.unit.mUnitClass.and_then(|id| world.class(id)).is_some_and(|c| c.fields.mCanFly) {
             u.complex.mHeight
         } else {
-            super::rec::TileSource::Unit(UnitHandle::opt_u64(self.0)).in_world(world).map_or(0., |t| t.height())
+            super::rec::TileSource::Unit(self.0).in_world(world).map_or(0., |t| t.height())
         };
         [u.rts.mTileX as f32 + 0.5, u.rts.mTileY as f32 + 0.5, z]
     }

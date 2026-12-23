@@ -56,7 +56,7 @@ pub(super) fn launch(world: &mut crate::World, class: &ClassSnapshot, target: Ge
 #[cfg(not(test))]
 pub(super) struct Clearance {
     class: Option<crate::ids::UnitClassHandle>,
-    scan: Option<(VolcanoSite, std::vec::IntoIter<u64>)>,
+    scan: Option<(VolcanoSite, std::vec::IntoIter<UnitHandle>)>,
     tiles: Vec<[i32; 2]>,
 }
 
@@ -84,7 +84,7 @@ impl Clearance {
             (site, parts.into_iter())
         });
         parts.find_map(|part| {
-            let displacement = site.displacement(world, UnitHandle::from_u64(part), &mut self.tiles)?;
+            let displacement = site.displacement(world, Some(part), &mut self.tiles)?;
             let unit = displacement.unit?;
             let mut transform = world.units().get_by_handle(unit)?.physical_model.location;
             [transform.m[0][3], transform.m[1][3], transform.m[2][3]] = displacement.point;
@@ -107,7 +107,7 @@ impl Move {
             crate::unit_ids::EEUnitActionID::kActionIdle as i64,
             sim_world,
         );
-        uck_kinds::game::current_action(owner, unit.raw_u64(), false, sim_world);
+        uck_kinds::game::current_action(owner, Some(unit), false, sim_world);
     }
 }
 

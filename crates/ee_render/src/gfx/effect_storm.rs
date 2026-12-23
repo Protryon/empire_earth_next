@@ -3,13 +3,11 @@
 //! flakes, thunder timer and presentation parameters.
 
 use crate::gfx::effect_kinds::EffectKind;
+use ee_base::fs::{FileIo, Result};
 use ee_base::math::types::Ge3DPoint;
 use ee_base::math::um;
 
-use crate::gfx::effect_state::{load_point, save_point, EeGfxEffectRecord, EffectFile, EffectRandom};
-
-/// `kErrorOK`.
-const OK: i32 = 0;
+use crate::gfx::effect_state::{load_point, save_point, EeGfxEffectRecord, EffectRandom};
 
 /// The rain (`EEE3DRain`).
 pub const EE_GFX_EFFECT_KIND_RAIN: EffectKind = EffectKind(0x2a);
@@ -368,70 +366,38 @@ use ee_sim::app::storm::archive::{load_footprint, save_footprint};
 /// `EEE3DStorm::Load`'s and the leaf's own reads after `EEEffect3D::Load`'s: the age, the tiles, the centre, the
 /// intensity, the sustained flag; the count, the rain's thunder delay, a position (discarded), the radius and the
 /// number of drops to respawn; the first error.
-pub fn load_storm<F: EffectFile>(r: &mut EeGfxEffectRecord, l: &mut EeGfxStormLists, f: &mut F) -> i32 {
+pub fn load_storm<F: FileIo>(r: &mut EeGfxEffectRecord, l: &mut EeGfxStormLists, f: &mut F) -> Result<()> {
     let s = &mut r.storm;
-    let mut res = f.read_f32(&mut s.elapsed);
-    if res == OK {
-        res = load_footprint(f, &mut l.tiles, &mut s.center_x, &mut s.center_y);
+    s.elapsed = f.read_f32()?;
+    load_footprint(f, &mut l.tiles, &mut s.center_x, &mut s.center_y)?;
+    s.intensity = f.read_f32()?;
+    s.sustained = f.read_bool()?;
+    s.count = f.read_u32()?;
+    if r.kind == EE_GFX_EFFECT_KIND_RAIN {
+        s.rumble_delay = f.read_f32()?;
     }
-    if res == OK {
-        res = f.read_f32(&mut s.intensity);
-    }
-    if res == OK {
-        res = f.read_bool(&mut s.sustained);
-    }
-    if res == OK {
-        res = f.read_u32(&mut s.count);
-    }
-    if res == OK && r.kind == EE_GFX_EFFECT_KIND_RAIN {
-        res = f.read_f32(&mut s.rumble_delay);
-    }
-    let mut position = Ge3DPoint::default();
-    if res == OK {
-        res = load_point(f, &mut position);
-    }
-    let mut radius = 0.0f32;
-    if res == OK {
-        res = f.read_f32(&mut radius);
-    }
-    if res == OK {
-        r.bounding_radius = radius;
-        res = f.read_u32(&mut s.loaded);
-    }
-    res
+    load_point(f)?;
+    r.bounding_radius = f.read_f32()?;
+    s.loaded = f.read_u32()?;
+    Ok(())
 }
 
 /// `EEE3DStorm::Save`'s and the leaf's own writes after `EEEffect3D::Save`'s (the position from the
 /// transformation); the first error.
-pub fn save_storm<F: EffectFile>(r: &EeGfxEffectRecord, l: &EeGfxStormLists, f: &mut F) -> i32 {
+pub fn save_storm<F: FileIo>(r: &EeGfxEffectRecord, l: &EeGfxStormLists, f: &mut F) -> Result<()> {
     let s = &r.storm;
-    let mut res = f.write_f32(s.elapsed);
-    if res == OK {
-        res = save_footprint(f, &l.tiles, [s.center_x, s.center_y]);
+    f.write_f32(s.elapsed)?;
+    save_footprint(f, &l.tiles, [s.center_x, s.center_y])?;
+    f.write_f32(s.intensity)?;
+    f.write_bool(s.sustained)?;
+    f.write_u32(s.count)?;
+    if r.kind == EE_GFX_EFFECT_KIND_RAIN {
+        f.write_f32(s.rumble_delay)?;
     }
-    if res == OK {
-        res = f.write_f32(s.intensity);
-    }
-    if res == OK {
-        res = f.write_bool(s.sustained);
-    }
-    if res == OK {
-        res = f.write_u32(s.count);
-    }
-    if res == OK && r.kind == EE_GFX_EFFECT_KIND_RAIN {
-        res = f.write_f32(s.rumble_delay);
-    }
-    if res == OK {
-        let t = &r.transformation.m;
-        res = save_point(f, &Ge3DPoint { x: t[0][3], y: t[1][3], z: t[2][3] });
-    }
-    if res == OK {
-        res = f.write_f32(r.bounding_radius);
-    }
-    if res == OK {
-        res = f.write_u32(l.drops.len() as u32);
-    }
-    res
+    let t = &r.transformation.m;
+    save_point(f, &Ge3DPoint { x: t[0][3], y: t[1][3], z: t[2][3] })?;
+    f.write_f32(r.bounding_radius)?;
+    f.write_u32(l.drops.len() as u32)
 }
 
 /// `Queue`'s copy of the drops into the draw list (as many as fit in `out`).
@@ -454,7 +420,7 @@ pub struct ArchivedStorm {
 }
 
 impl ArchivedStorm {
-    pub(super) fn save<F: EffectFile>(self, file: &mut F) -> i32 {
+    pub(super) fn save<F: FileIo>(self, file: &mut F) -> Result<()> {
         use crate::gfx::effect_state::{save_3d, save_base};
         let kind = if self.rain { EE_GFX_EFFECT_KIND_RAIN } else { EE_GFX_EFFECT_KIND_SNOW };
         let mut record = EeGfxEffectRecord::new(kind);
@@ -469,23 +435,18 @@ impl ArchivedStorm {
         record.storm.center_y = y;
         record.storm.intensity = self.intensity;
         record.storm.sustained = true;
-        let mut result = file.write_u32(kind.0 as u32);
-        if result == OK {
-            result = save_base(&record, file, self.graphic_id, u32::MAX);
-        }
-        if result == OK {
-            result = save_3d(&record, file);
-        }
-        if result == OK {
-            result = save_storm(&record, &EeGfxStormLists { tiles: self.tiles, drops: Vec::new() }, file);
-        }
-        result
+        file.write_u32(kind.0 as u32)?;
+        save_base(&record, file, self.graphic_id, u32::MAX)?;
+        save_3d(&record, file)?;
+        save_storm(&record, &EeGfxStormLists { tiles: self.tiles, drops: Vec::new() }, file)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::gfx::effect_file_mock::TypedFile;
+    use ee_base::fs::Error;
     use ee_base::random::URandom;
 
     /// A map of land tiles at height x + y, water where x is 7, 0..20 square; the moves step one tile in x towards
@@ -509,63 +470,6 @@ mod tests {
     impl RainHost for World {
         fn ripple(&mut self, x: f32, y: f32) {
             self.ripples.push((x, y));
-        }
-    }
-
-    /// A file of typed values (each write and its type).
-    #[derive(Default)]
-    struct Mem {
-        items: Vec<(char, u32)>,
-        at: usize,
-        fail_at: Option<usize>,
-    }
-
-    impl Mem {
-        fn read(&mut self, ty: char) -> Result<u32, i32> {
-            if self.fail_at == Some(self.at) || self.at >= self.items.len() {
-                return Err(3);
-            }
-            let (t, v) = self.items[self.at];
-            assert_eq!(t, ty, "item {}", self.at);
-            self.at += 1;
-            Ok(v)
-        }
-        fn write(&mut self, ty: char, v: u32) -> i32 {
-            if self.fail_at == Some(self.items.len()) {
-                return 5;
-            }
-            self.items.push((ty, v));
-            0
-        }
-    }
-
-    impl EffectFile for Mem {
-        fn is_open(&mut self) -> bool {
-            true
-        }
-        fn read_u32(&mut self, v: &mut u32) -> i32 {
-            self.read('u').map(|x| *v = x).err().unwrap_or(0)
-        }
-        fn read_i32(&mut self, v: &mut i32) -> i32 {
-            self.read('i').map(|x| *v = x as i32).err().unwrap_or(0)
-        }
-        fn read_f32(&mut self, v: &mut f32) -> i32 {
-            self.read('f').map(|x| *v = f32::from_bits(x)).err().unwrap_or(0)
-        }
-        fn read_bool(&mut self, v: &mut bool) -> i32 {
-            self.read('b').map(|x| *v = x != 0).err().unwrap_or(0)
-        }
-        fn write_u32(&mut self, v: u32) -> i32 {
-            self.write('u', v)
-        }
-        fn write_i32(&mut self, v: i32) -> i32 {
-            self.write('i', v as u32)
-        }
-        fn write_f32(&mut self, v: f32) -> i32 {
-            self.write('f', v.to_bits())
-        }
-        fn write_bool(&mut self, v: bool) -> i32 {
-            self.write('b', v as u32)
         }
     }
 
@@ -800,14 +704,14 @@ mod tests {
             r.transformation.m[2][3] = 1.5;
             r.bounding_radius = 1.25;
             l.drops.resize(5, EeGfxStormDrop::default());
-            let mut m = Mem::default();
-            assert_eq!(save_storm(&r, &l, &mut m), 0);
+            let mut m = TypedFile::default();
+            assert_eq!(save_storm(&r, &l, &mut m), Ok(()));
             let types: String = m.items.iter().map(|x| x.0).collect();
             let rain = if kind == EE_GFX_EFFECT_KIND_RAIN { "f" } else { "" };
             assert_eq!(types, format!("fuiiiiiifbu{rain}ffffu"));
             let mut back = EeGfxEffectRecord::new(kind);
             let mut bl = EeGfxStormLists::default();
-            assert_eq!(load_storm(&mut back, &mut bl, &mut m), 0);
+            assert_eq!(load_storm(&mut back, &mut bl, &mut m), Ok(()));
             assert_eq!(bl.tiles, l.tiles);
             assert!(bl.drops.is_empty());
             assert_eq!(back.storm.elapsed, 1234.5);
@@ -819,12 +723,12 @@ mod tests {
             assert_eq!(back.bounding_radius, 1.25);
             assert_eq!(back.storm.loaded, 5);
             // a failed write stops there; a failed read too, the tiles read so far kept
-            let mut f = Mem { fail_at: Some(3), ..Mem::default() };
-            assert_eq!(save_storm(&r, &l, &mut f), 5);
+            let mut f = TypedFile { fail_at: Some(3), ..TypedFile::default() };
+            assert_eq!(save_storm(&r, &l, &mut f), Err(Error::Failed));
             assert_eq!(f.items.len(), 3);
-            let mut g = Mem { items: m.items.clone(), fail_at: Some(4), ..Mem::default() };
+            let mut g = TypedFile { items: m.items.clone(), fail_at: Some(4), ..TypedFile::default() };
             let mut gl = EeGfxStormLists::default();
-            assert_eq!(load_storm(&mut EeGfxEffectRecord::new(kind), &mut gl, &mut g), 3);
+            assert_eq!(load_storm(&mut EeGfxEffectRecord::new(kind), &mut gl, &mut g), Err(Error::EndOfFile));
             assert_eq!(gl.tiles, vec![[1, 2]]);
         }
     }

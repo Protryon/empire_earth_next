@@ -33,7 +33,7 @@ pub struct FlightOrder {
     goal: Option<GoalId>,
     kind: u8,
     flag: bool,
-    target: u64,
+    target: Option<UnitHandle>,
     projectile: bool,
     point: [f32; 3],
 }
@@ -43,7 +43,7 @@ impl FlightOrder {
         if self.goal.is_none() || self.kind != K::kGoalAttackUnit as u8 {
             return None;
         }
-        Some((self.target != 0).then_some(if self.target_tile[0] == NO_TILE {
+        Some(self.target.is_some().then_some(if self.target_tile[0] == NO_TILE {
             self.aircraft_tile
         } else {
             self.target_tile
@@ -52,7 +52,7 @@ impl FlightOrder {
 
     fn read(
         world: &crate::World,
-        (class, unit): (Option<UnitClassHandle>, u64),
+        (class, unit): (Option<UnitClassHandle>, Option<UnitHandle>),
         retained: Option<Option<GoalId>>,
     ) -> Self {
         let aircraft = crate::units::rec::unit_and_class_in(world, unit);
@@ -61,9 +61,9 @@ impl FlightOrder {
         let kind = record.map_or(0, |g| g.kind);
         let state = world.goals().kind_state(goal);
         let target = match state {
-            Some(crate::world::GoalKind::AttackUnit(attack)) => UnitHandle::opt_u64(attack.target),
-            Some(crate::world::GoalKind::Patrol(route)) => UnitHandle::opt_u64(route.target_handle()),
-            _ => 0,
+            Some(crate::world::GoalKind::AttackUnit(attack)) => attack.target,
+            Some(crate::world::GoalKind::Patrol(route)) => route.target_handle(),
+            _ => None,
         };
         let destination = super::rec::unit_and_class_in(world, target);
         let point = if kind == K::kGoalLocation as u8 || kind == K::kGoalHealUnit as u8 {
@@ -111,7 +111,7 @@ impl FlightOrder {
 pub struct Airfield {
     transform: GeTransformation,
     control: Option<AtcId>,
-    home: u64,
+    home: Option<UnitHandle>,
     facing: u32,
     traffic_type: i32,
 }
@@ -124,7 +124,7 @@ pub(super) enum FlightRoute {
 
 impl Airfield {
     pub(super) fn route(&self, landing: bool) -> FlightRoute {
-        if !landing && self.home == 0 {
+        if !landing && self.home.is_none() {
             FlightRoute::Assign(self.control)
         } else if matches!(self.traffic_type, 1 | 3) {
             FlightRoute::Runway(runway_direction(self.facing))
@@ -134,7 +134,7 @@ impl Airfield {
     }
 
     #[cfg(not(test))]
-    pub(super) fn route_in(world: &crate::World, unit: u64, landing: bool) -> FlightRoute {
+    pub(super) fn route_in(world: &crate::World, unit: Option<UnitHandle>, landing: bool) -> FlightRoute {
         super::rec::unit_and_class_in(world, unit)
             .map(|(u, c)| Self::read(world, u, c))
             .unwrap_or_default()
@@ -149,7 +149,7 @@ impl Airfield {
                 let index = usize::try_from(i64::from(traffic_type) - 1).ok()?;
                 player.player().objects.mAirTraffic.get(index).copied().flatten()
             });
-        let home = world.units().handle_of_opt(u.complex.mHomeBase);
+        let home = world.units().key_of_opt(u.complex.mHomeBase);
         let facing = world.units().get_by_handle(home).map_or(0, |b| b.complex.mFacing);
         Self { transform: u.physical_model.location, control, home, facing, traffic_type }
     }
@@ -189,7 +189,7 @@ pub struct BombLaunch {
 }
 
 impl BombLaunch {
-    pub(super) fn read(world: &crate::World, class: Option<UnitClassHandle>, unit: u64) -> Self {
+    pub(super) fn read(world: &crate::World, class: Option<UnitClassHandle>, unit: Option<UnitHandle>) -> Self {
         let aircraft = super::rec::unit_in(world, unit);
         let goal = aircraft.and_then(|u| u.complex.mGoalState).and_then(|id| world.goals().get(id));
         let projectile = world.unit_classes().by_handle(class).and_then(|c| world.class(c.links.mProjectileClass?));
@@ -259,90 +259,139 @@ pub struct AttackProfile {
 pub trait UcaRust: UcHost {
     fn flight_order(
         &mut self,
-        actor: (Option<UnitClassHandle>, u64),
+        actor: (Option<UnitClassHandle>, Option<UnitHandle>),
         retained: Option<Option<GoalId>>,
         sim_world: &crate::World,
     ) -> FlightOrder;
     fn explore_center(&mut self, goal: Option<GoalId>, sim_world: &mut crate::World) -> [f32; 3];
-    fn start_action(&mut self, unit: u64, action: i32, sim_world: &mut crate::World);
-    fn step_goal(&mut self, goal: Option<GoalId>, unit: u64, sim_world: &mut crate::World);
-    fn traffic_type(&mut self, unit: u64, sim_world: &crate::World) -> i32 {
+    fn start_action(&mut self, unit: Option<UnitHandle>, action: i32, sim_world: &mut crate::World);
+    fn step_goal(&mut self, goal: Option<GoalId>, unit: Option<UnitHandle>, sim_world: &mut crate::World);
+    fn traffic_type(&mut self, unit: Option<UnitHandle>, sim_world: &crate::World) -> i32 {
         self.airfield(unit, sim_world).traffic_type
     }
     fn goal_location(&mut self, goal: Option<GoalId>, sim_world: &mut crate::World) -> [f32; 3];
-    fn destination(&mut self, unit: u64, goal: Option<GoalId>, target: &mut [f32; 3], sim_world: &mut crate::World);
-    fn drop_location(&mut self, unit: u64, target: &mut [f32; 3], sim_world: &mut crate::World) -> u64;
+    fn destination(
+        &mut self,
+        unit: Option<UnitHandle>,
+        goal: Option<GoalId>,
+        target: &mut [f32; 3],
+        sim_world: &mut crate::World,
+    );
+    fn drop_location(
+        &mut self,
+        unit: Option<UnitHandle>,
+        target: &mut [f32; 3],
+        sim_world: &mut crate::World,
+    ) -> Option<UnitHandle>;
     #[cfg(test)]
-    fn tile_xy(&mut self, unit: u64) -> [i32; 2];
+    fn tile_xy(&mut self, unit: Option<UnitHandle>) -> [i32; 2];
 
     #[cfg(test)]
-    fn landing_point(&mut self, unit: u64, target: &mut [f32; 3]);
-    fn airfield(&mut self, unit: u64, sim_world: &crate::World) -> Airfield;
-    fn remove_plane(&mut self, field: Airfield, unit: u64, sim_world: &mut crate::World);
-    fn load_at_home(&mut self, unit: u64, sim_world: &mut crate::World);
-    fn set_home(&mut self, unit: u64, airport: u64, sim_world: &mut crate::World);
+    fn landing_point(&mut self, unit: Option<UnitHandle>, target: &mut [f32; 3]);
+    fn airfield(&mut self, unit: Option<UnitHandle>, sim_world: &crate::World) -> Airfield;
+    fn remove_plane(&mut self, field: Airfield, unit: Option<UnitHandle>, sim_world: &mut crate::World);
+    fn load_at_home(&mut self, unit: Option<UnitHandle>, sim_world: &mut crate::World);
+    fn set_home(&mut self, unit: Option<UnitHandle>, airport: Option<UnitHandle>, sim_world: &mut crate::World);
     #[cfg(test)]
-    fn take_off_carrier(&mut self, class: Option<UnitClassHandle>, unit: u64);
-    fn nearest_airport(&mut self, unit: u64, sim_world: &crate::World) -> u64;
-    fn home(&mut self, unit: u64, sim_world: &crate::World) -> u64 {
+    fn take_off_carrier(&mut self, class: Option<UnitClassHandle>, unit: Option<UnitHandle>);
+    fn nearest_airport(&mut self, unit: Option<UnitHandle>, sim_world: &crate::World) -> Option<UnitHandle>;
+    fn home(&mut self, unit: Option<UnitHandle>, sim_world: &crate::World) -> Option<UnitHandle> {
         self.airfield(unit, sim_world).home
     }
     #[cfg(not(test))]
     fn secondary_target(
         &mut self,
-        actor: (Option<UnitClassHandle>, u64),
+        actor: (Option<UnitClassHandle>, Option<UnitHandle>),
         sim_world: &mut crate::World,
-    ) -> Option<(Option<GoalId>, Option<u64>)>;
+    ) -> Option<(Option<GoalId>, Option<Option<UnitHandle>>)>;
     #[cfg(test)]
-    fn nearby_target(&mut self, unit: u64, tile: [i32; 2], radius: f32) -> u64;
-    fn set_attack_target(&mut self, goal: Option<GoalId>, enemy: u64, sim_world: &mut crate::World);
-    fn clear_goals(&mut self, unit: u64, sim_world: &mut crate::World);
+    fn nearby_target(&mut self, unit: Option<UnitHandle>, tile: [i32; 2], radius: f32) -> Option<UnitHandle>;
+    fn set_attack_target(&mut self, goal: Option<GoalId>, enemy: Option<UnitHandle>, sim_world: &mut crate::World);
+    fn clear_goals(&mut self, unit: Option<UnitHandle>, sim_world: &mut crate::World);
     fn new_location(&mut self, target: [f32; 3], flag: bool, sim_world: &mut crate::World) -> GoalId;
-    fn set_goal(&mut self, unit: u64, goal: GoalId, sim_world: &mut crate::World);
+    fn set_goal(&mut self, unit: Option<UnitHandle>, goal: GoalId, sim_world: &mut crate::World);
     fn goal_action(&mut self, goal: GoalId, sim_world: &mut crate::World) -> i32;
-    fn action_changed(&mut self, class: Option<UnitClassHandle>, unit: u64, sim_world: &mut crate::World);
+    fn action_changed(
+        &mut self,
+        class: Option<UnitClassHandle>,
+        unit: Option<UnitHandle>,
+        sim_world: &mut crate::World,
+    );
     fn assign_airport(
         &mut self,
         control: Option<AtcId>,
-        unit: u64,
+        unit: Option<UnitHandle>,
         choice: AirportChoice,
         sim_world: &mut crate::World,
     ) -> bool;
-    fn kill(&mut self, unit: u64, sim_world: &mut crate::World);
-    fn return_to_airport(&mut self, class: Option<UnitClassHandle>, unit: u64, sim_world: &mut crate::World);
+    fn kill(&mut self, unit: Option<UnitHandle>, sim_world: &mut crate::World);
+    fn return_to_airport(
+        &mut self,
+        class: Option<UnitClassHandle>,
+        unit: Option<UnitHandle>,
+        sim_world: &mut crate::World,
+    );
     #[cfg(test)]
-    fn take_off_runway(&mut self, class: Option<UnitClassHandle>, unit: u64, dir: (i32, i32));
-    fn refuel(&mut self, unit: u64, class: Option<UnitClassHandle>, sim_world: &mut crate::World);
-    fn takeoff_animation(&mut self, unit: u64, sim_world: &mut crate::World);
-    fn update_flight_height(&mut self, class: Option<UnitClassHandle>, unit: u64, sim_world: &mut crate::World);
+    fn take_off_runway(&mut self, class: Option<UnitClassHandle>, unit: Option<UnitHandle>, dir: (i32, i32));
+    fn refuel(&mut self, unit: Option<UnitHandle>, class: Option<UnitClassHandle>, sim_world: &mut crate::World);
+    fn takeoff_animation(&mut self, unit: Option<UnitHandle>, sim_world: &mut crate::World);
+    fn update_flight_height(
+        &mut self,
+        class: Option<UnitClassHandle>,
+        unit: Option<UnitHandle>,
+        sim_world: &mut crate::World,
+    );
     fn install_holding(
         &mut self,
         class: Option<UnitClassHandle>,
-        unit: u64,
+        unit: Option<UnitHandle>,
         position: [f32; 3],
         sim_world: &mut crate::World,
     );
-    fn queue_landing(&mut self, field: Airfield, unit: u64, sim_world: &mut crate::World) -> i32;
-    fn attack_ground(&mut self, unit: u64, target: [f32; 3], flag: bool, sim_world: &mut crate::World);
-    fn attack_profile(&mut self, unit: u64, enemy: u64, sim_world: &crate::World) -> AttackProfile;
-    fn hit_distance_squared(&mut self, unit: u64, enemy: u64, sim_world: &mut crate::World) -> f32;
+    fn queue_landing(&mut self, field: Airfield, unit: Option<UnitHandle>, sim_world: &mut crate::World) -> i32;
+    fn attack_ground(&mut self, unit: Option<UnitHandle>, target: [f32; 3], flag: bool, sim_world: &mut crate::World);
+    fn attack_profile(
+        &mut self,
+        unit: Option<UnitHandle>,
+        enemy: Option<UnitHandle>,
+        sim_world: &crate::World,
+    ) -> AttackProfile;
+    fn hit_distance_squared(
+        &mut self,
+        unit: Option<UnitHandle>,
+        enemy: Option<UnitHandle>,
+        sim_world: &mut crate::World,
+    ) -> f32;
     #[cfg(test)]
-    fn drop_path(&mut self, unit: u64);
+    fn drop_path(&mut self, unit: Option<UnitHandle>);
     fn install_return(
         &mut self,
         class: Option<UnitClassHandle>,
-        unit: u64,
+        unit: Option<UnitHandle>,
         sim_world: &mut crate::World,
     ) -> Option<([f32; 3], FlightOrder)>;
-    fn spin_on_death(&mut self, class: Option<UnitClassHandle>, unit: u64, animal: bool, sim_world: &mut crate::World);
+    fn spin_on_death(
+        &mut self,
+        class: Option<UnitClassHandle>,
+        unit: Option<UnitHandle>,
+        animal: bool,
+        sim_world: &mut crate::World,
+    );
     /// `ee_units_mv_path_toward(unit, from, to, snap)`
-    fn path_toward(&mut self, unit: u64, from: [f32; 3], to: [f32; 3], snap: bool, sim_world: &mut crate::World);
+    fn path_toward(
+        &mut self,
+        unit: Option<UnitHandle>,
+        from: [f32; 3],
+        to: [f32; 3],
+        snap: bool,
+        sim_world: &mut crate::World,
+    );
     /// `ee_units_mv_add_waypoint_at(unit, x, y, z, snap)`
     #[cfg(test)]
-    fn add_waypoint_at(&mut self, unit: u64, p: [f32; 3], snap: bool);
+    fn add_waypoint_at(&mut self, unit: Option<UnitHandle>, p: [f32; 3], snap: bool);
     /// `ee_units_uu_aim_point(unit, target, out)`
     #[cfg(test)]
-    fn aim_point(&mut self, unit: u64, target: [f32; 3]) -> [f32; 3];
+    fn aim_point(&mut self, unit: Option<UnitHandle>, target: [f32; 3]) -> [f32; 3];
 }
 
 /// `FlyToGoal(point, unit)`: a path from the point to the goal's location at cruising height (an explore goal
@@ -350,12 +399,12 @@ pub trait UcaRust: UcHost {
 pub fn fly_to_goal<H: UcaRust + ?Sized>(
     h: &mut H,
     class: Option<UnitClassHandle>,
-    unit: u64,
+    unit: Option<UnitHandle>,
     from: [f32; 3],
     sim_world: &mut crate::World,
 ) {
     let order = h.flight_order((class, unit), None, sim_world);
-    follow_order(h, UnitQueries { unit: UnitHandle::from_u64(unit), class }, from, order, sim_world);
+    follow_order(h, UnitQueries { unit, class }, from, order, sim_world);
 }
 
 fn follow_order<H: UcaRust + ?Sized>(
@@ -376,21 +425,18 @@ fn follow_order<H: UcaRust + ?Sized>(
     } else if kind == K::kGoalExplore as u8 {
         target = h.explore_center(goal, sim_world);
         if target[0] <= 0.5 && target[1] <= 0.5 {
-            h.start_action(UnitHandle::opt_u64(unit), ACTION_FIND_UNEXPLORED_AREA, sim_world);
-            h.step_goal(goal, UnitHandle::opt_u64(unit), sim_world);
+            h.start_action(unit, ACTION_FIND_UNEXPLORED_AREA, sim_world);
+            h.step_goal(goal, unit, sim_world);
             target = h.explore_center(goal, sim_world);
-            let action = if matches!(h.traffic_type(UnitHandle::opt_u64(unit), sim_world), 2 | 4) {
-                ACTION_CONTINUE_TO_TAXI
-            } else {
-                ACTION_TAKEOFF
-            };
-            h.start_action(UnitHandle::opt_u64(unit), action, sim_world);
+            let action =
+                if matches!(h.traffic_type(unit, sim_world), 2 | 4) { ACTION_CONTINUE_TO_TAXI } else { ACTION_TAKEOFF };
+            h.start_action(unit, action, sim_world);
         }
     } else if kind == K::kGoalUnloadTransport as u8 {
         target = h.goal_location(goal, sim_world);
     } else {
         if projectile {
-            h.drop_location(UnitHandle::opt_u64(unit), &mut target, sim_world);
+            h.drop_location(unit, &mut target, sim_world);
         } else if kind == K::kGoalAttackUnit as u8 {
             target = point;
         }
@@ -407,60 +453,60 @@ fn follow_order<H: UcaRust + ?Sized>(
     #[cfg(test)]
     {
         target[2] = h.class_profile(class, sim_world).cruise;
-        h.landing_point(UnitHandle::opt_u64(unit), &mut target);
+        h.landing_point(unit, &mut target);
     }
     #[cfg(test)]
-    h.path_toward(UnitHandle::opt_u64(unit), from, target, true, sim_world);
+    h.path_toward(unit, from, target, true, sim_world);
 }
 
 #[cfg(not(test))]
 pub(crate) fn approach_carrier<H: UcaRust + ?Sized>(
     h: &mut H,
-    (class, unit): (Option<UnitClassHandle>, u64),
+    (class, unit): (Option<UnitClassHandle>, Option<UnitHandle>),
     landing: bool,
     sim_world: &mut crate::World,
 ) {
     super::cls_move_host::RoutePlan::Airfield(class, super::ucn_noted::Flight::CarrierApproach(landing)).apply(
         h.action_owner(),
-        UnitHandle::from_u64(unit),
+        unit,
         sim_world,
     );
 }
 pub(crate) fn board_carrier<H: UcaRust + ?Sized>(
     h: &mut H,
-    (_, unit): (Option<UnitClassHandle>, u64),
+    (_, unit): (Option<UnitClassHandle>, Option<UnitHandle>),
     sim_world: &mut crate::World,
 ) {
     let field = h.airfield(unit, sim_world);
     h.remove_plane(field, unit, sim_world);
     h.load_at_home(unit, sim_world);
-    h.set_home(unit, 0, sim_world);
+    h.set_home(unit, None, sim_world);
     h.edit_unit(unit, UnitEdit::Commandable(true), sim_world);
     h.edit_unit(unit, UnitEdit::FlightHeight(0.), sim_world);
 }
 #[cfg(not(test))]
 pub(crate) fn take_off_from_carrier<H: UcaRust + ?Sized>(
     h: &mut H,
-    (class, unit): (Option<UnitClassHandle>, u64),
+    (class, unit): (Option<UnitClassHandle>, Option<UnitHandle>),
     sim_world: &mut crate::World,
 ) {
     super::cls_move_host::RoutePlan::Airfield(class, super::ucn_noted::Flight::CarrierTakeoff).apply(
         h.action_owner(),
-        UnitHandle::from_u64(unit),
+        unit,
         sim_world,
     );
 }
 pub(crate) fn find_nearest_airport<H: UcaRust + ?Sized>(
     h: &mut H,
-    (_, unit): (Option<UnitClassHandle>, u64),
+    (_, unit): (Option<UnitClassHandle>, Option<UnitHandle>),
     sim_world: &crate::World,
-) -> u64 {
+) -> Option<UnitHandle> {
     h.nearest_airport(unit, sim_world)
 }
 pub(crate) fn set_home_base_found<H: UcaRust + ?Sized>(
     h: &mut H,
-    (_, unit): (Option<UnitClassHandle>, u64),
-    airport: u64,
+    (_, unit): (Option<UnitClassHandle>, Option<UnitHandle>),
+    airport: Option<UnitHandle>,
     sim_world: &mut crate::World,
 ) {
     h.set_home(unit, airport, sim_world)
@@ -468,26 +514,26 @@ pub(crate) fn set_home_base_found<H: UcaRust + ?Sized>(
 #[cfg(not(test))]
 pub(crate) fn approach_landing<H: UcaRust + ?Sized>(
     h: &mut H,
-    (class, unit): (Option<UnitClassHandle>, u64),
+    (class, unit): (Option<UnitClassHandle>, Option<UnitHandle>),
     landing: bool,
     sim_world: &mut crate::World,
 ) {
     super::cls_move_host::RoutePlan::Airfield(class, super::ucn_noted::Flight::Approach(landing)).apply(
         h.action_owner(),
-        UnitHandle::from_u64(unit),
+        unit,
         sim_world,
     );
 }
 pub(crate) fn choose_secondary_target<H: UcaRust + ?Sized>(
     h: &mut H,
-    (class, unit): (Option<UnitClassHandle>, u64),
+    (class, unit): (Option<UnitClassHandle>, Option<UnitHandle>),
     sim_world: &mut crate::World,
 ) {
     secondary_target(h, class, unit, sim_world);
 }
 pub(super) fn assign_takeoff<H: UcaRust + ?Sized>(
     h: &mut H,
-    (class, unit): (Option<UnitClassHandle>, u64),
+    (class, unit): (Option<UnitClassHandle>, Option<UnitHandle>),
     control: Option<AtcId>,
     sim_world: &mut crate::World,
 ) {
@@ -500,13 +546,13 @@ pub(super) fn assign_takeoff<H: UcaRust + ?Sized>(
 
 pub(crate) fn takeoff<H: UcaRust + ?Sized>(
     h: &mut H,
-    (class, unit): (Option<UnitClassHandle>, u64),
+    (class, unit): (Option<UnitClassHandle>, Option<UnitHandle>),
     sim_world: &mut crate::World,
 ) {
     #[cfg(not(test))]
     super::cls_move_host::RoutePlan::Airfield(class, super::ucn_noted::Flight::Takeoff).apply(
         h.action_owner(),
-        UnitHandle::from_u64(unit),
+        unit,
         sim_world,
     );
     #[cfg(test)]
@@ -516,7 +562,7 @@ pub(crate) fn takeoff<H: UcaRust + ?Sized>(
         FlightRoute::Carrier => h.take_off_carrier(class, unit),
     }
     // The goal, assignment or kill may have replaced the home base.
-    if h.home(unit, sim_world) == 0 {
+    if h.home(unit, sim_world).is_none() {
         return;
     }
     h.refuel(unit, class, sim_world);
@@ -526,7 +572,7 @@ pub(crate) fn takeoff<H: UcaRust + ?Sized>(
 #[cfg(not(test))]
 pub(crate) fn queue_landing<H: UcaRust + ?Sized>(
     h: &mut H,
-    (_, unit): (Option<UnitClassHandle>, u64),
+    (_, unit): (Option<UnitClassHandle>, Option<UnitHandle>),
     sim_world: &mut crate::World,
 ) -> i32 {
     let field = h.airfield(unit, sim_world);
@@ -534,7 +580,7 @@ pub(crate) fn queue_landing<H: UcaRust + ?Sized>(
 }
 pub(crate) fn bomber_ground_goal<H: UcaRust + ?Sized>(
     h: &mut H,
-    (class, unit): (Option<UnitClassHandle>, u64),
+    (class, unit): (Option<UnitClassHandle>, Option<UnitHandle>),
     sim_world: &mut crate::World,
 ) {
     let goal = h.flight_order((class, unit), None, sim_world).goal;
@@ -546,7 +592,7 @@ pub(crate) fn bomber_ground_goal<H: UcaRust + ?Sized>(
 #[cfg(not(test))]
 pub(crate) fn initial_attack_height<H: UcaRust + ?Sized>(
     h: &mut H,
-    (class, unit): (Option<UnitClassHandle>, u64),
+    (class, unit): (Option<UnitClassHandle>, Option<UnitHandle>),
     sim_world: &mut crate::World,
 ) {
     h.edit_unit(unit, UnitEdit::RaiseToCruise(class), sim_world)
@@ -554,7 +600,7 @@ pub(crate) fn initial_attack_height<H: UcaRust + ?Sized>(
 #[cfg(not(test))]
 pub(crate) fn contact_here<H: UcaRust + ?Sized>(
     h: &mut H,
-    (_, unit): (Option<UnitClassHandle>, u64),
+    (_, unit): (Option<UnitClassHandle>, Option<UnitHandle>),
     sim_world: &mut crate::World,
 ) {
     h.edit_unit(unit, UnitEdit::StartContact, sim_world);
@@ -562,7 +608,7 @@ pub(crate) fn contact_here<H: UcaRust + ?Sized>(
 #[cfg(not(test))]
 pub(crate) fn landable_path<H: UcaRust + ?Sized>(
     h: &mut H,
-    (class, unit): (Option<UnitClassHandle>, u64),
+    (class, unit): (Option<UnitClassHandle>, Option<UnitHandle>),
     sim_world: &mut crate::World,
 ) {
     let FlightOrder { goal, kind, origin: position, .. } = h.flight_order((class, unit), None, sim_world);
@@ -585,7 +631,7 @@ pub(crate) fn landable_path<H: UcaRust + ?Sized>(
 pub(crate) fn death_roll<H: UcaRust + ?Sized>(
     h: &mut H,
     class: Option<UnitClassHandle>,
-    unit: u64,
+    unit: Option<UnitHandle>,
     animal: bool,
     sim_world: &mut crate::World,
 ) {
@@ -619,7 +665,7 @@ fn death_spin(
 fn secondary_target<H: UcaRust + ?Sized>(
     h: &mut H,
     class: Option<UnitClassHandle>,
-    unit: u64,
+    unit: Option<UnitHandle>,
     sim_world: &mut crate::World,
 ) {
     #[cfg(not(test))]
@@ -639,7 +685,7 @@ fn secondary_target<H: UcaRust + ?Sized>(
     // The search may change both the attack order and the aircraft's behavior.
     let FlightOrder { target_tile: [tx, ty], flag, cruise, targets_enemies, .. } =
         h.flight_order((class, unit), Some(goal), sim_world);
-    if enemy != 0 && targets_enemies {
+    if enemy.is_some() && targets_enemies {
         h.set_attack_target(goal, enemy, sim_world);
         return;
     }
@@ -659,14 +705,14 @@ fn secondary_target<H: UcaRust + ?Sized>(
 pub(super) fn landable_created(
     h: &mut crate::units::uc_body::game::SessionGame<'_>,
     class: Option<UnitClassHandle>,
-    unit: u64,
+    unit: Option<UnitHandle>,
     sim_world: &mut crate::World,
 ) {
-    base_unit_created(&mut *h, class, UnitHandle::from_u64(unit), sim_world);
+    base_unit_created(&mut *h, class, unit, sim_world);
     use crate::units::eu_more::UnitRecords;
     h.records.records(
         |world| {
-            if let Some(unit) = UnitHandle::from_u64(unit) {
+            if let Some(unit) = unit {
                 crate::units::atc::register_plane_weight(world, unit);
             }
             let _ = UnitEdit::FlightHeight(0.).apply_in(world, unit);
@@ -679,10 +725,10 @@ pub(super) fn landable_created(
 pub fn air_animal_created<H: UcHost + ?Sized>(
     h: &mut H,
     class: Option<UnitClassHandle>,
-    unit: u64,
+    unit: Option<UnitHandle>,
     sim_world: &mut crate::World,
 ) {
-    base_unit_created(&mut *h, class, UnitHandle::from_u64(unit), sim_world);
+    base_unit_created(&mut *h, class, unit, sim_world);
     h.edit_unit(unit, UnitEdit::FlightHeight(0.), sim_world);
 }
 
@@ -690,7 +736,7 @@ pub fn air_animal_created<H: UcHost + ?Sized>(
 /// arc (reach: half the area effect for the last bomb on a moving target, else 0.25 for the last bomb or none).
 pub(super) fn bomb_on_target<H: UcaRust + ?Sized>(
     h: &mut H,
-    unit: u64,
+    unit: Option<UnitHandle>,
     launch: BombLaunch,
     sim_world: &mut crate::World,
 ) -> bool {
@@ -753,7 +799,7 @@ pub(crate) struct CarrierLoad {
     capacity: i32,
 }
 impl CarrierLoad {
-    pub(super) fn read(world: &crate::World, unit: u64, player: i32) -> Self {
+    pub(super) fn read(world: &crate::World, unit: Option<UnitHandle>, player: i32) -> Self {
         let target = (crate::units::unit_queries::UnitQueries { unit, class: None }).resolve(world);
         let player = if player == -1 { target.owner().map_or(0, crate::world::Player::raw_id) as i32 } else { player };
         let kind = crate::units::tech_cases::carrier_fighter(target.world, player).unwrap_or(CARRIER_DEFAULT_CLASS);
@@ -767,20 +813,25 @@ impl CarrierLoad {
 
 /// Operations that may re-enter the simulation during aircraft creation.
 pub(crate) trait Carrier {
-    fn capacity(&self, carrier: u64, sim_world: &crate::World) -> i32;
+    fn capacity(&self, carrier: Option<UnitHandle>, sim_world: &crate::World) -> i32;
     fn create_fighter(
         &mut self,
-        carrier: u64,
+        carrier: Option<UnitHandle>,
         class: Option<UnitClassHandle>,
         at: GeTransformation,
         player: i32,
         sim_world: &mut crate::World,
-    ) -> u64;
-    fn embark(&mut self, carrier: u64, aircraft: u64, sim_world: &mut crate::World);
+    ) -> Option<UnitHandle>;
+    fn embark(&mut self, carrier: Option<UnitHandle>, aircraft: Option<UnitHandle>, sim_world: &mut crate::World);
 }
 
 /// Choose the highest-priority available fighter, falling back to the original class.
-pub(crate) fn carrier_aircraft(h: &mut impl Carrier, unit: u64, plan: CarrierLoad, sim_world: &mut crate::World) {
+pub(crate) fn carrier_aircraft(
+    h: &mut impl Carrier,
+    unit: Option<UnitHandle>,
+    plan: CarrierLoad,
+    sim_world: &mut crate::World,
+) {
     let CarrierLoad { player: id, class, cargo: mut i, mut capacity } = plan;
     let mut t = GeTransformation::IDENTITY;
     t.m[0][3] = -10000.;
@@ -832,7 +883,7 @@ impl DeparturePlan {
 fn fly_off_map<H: UcaRust + ?Sized>(
     h: &mut H,
     class: Option<UnitClassHandle>,
-    plane: u64,
+    plane: Option<UnitHandle>,
     DeparturePlan { tile: [x, y] }: DeparturePlan,
     sim_world: &mut crate::World,
 ) {
@@ -840,11 +891,7 @@ fn fly_off_map<H: UcaRust + ?Sized>(
     let (fx, fy) = (x as f32 + 0.5, y as f32 + 0.5);
     let goal = UcaRust::new_location(h, [fx, fy, 0.], true, sim_world);
     #[cfg(not(test))]
-    super::cls_move_host::RoutePlan::FlyOff { class, point: [fx, fy] }.apply(
-        h.action_owner(),
-        UnitHandle::from_u64(plane),
-        sim_world,
-    );
+    super::cls_move_host::RoutePlan::FlyOff { class, point: [fx, fy] }.apply(h.action_owner(), plane, sim_world);
     #[cfg(test)]
     {
         h.drop_path(plane);
@@ -852,8 +899,8 @@ fn fly_off_map<H: UcaRust + ?Sized>(
         h.add_waypoint_at(plane, [fx, fy, cruise], true);
     }
     h.set_goal(plane, goal, sim_world);
-    h.start_unit_action(UnitHandle::from_u64(plane), ACTION_FLY, sim_world);
-    h.unit_action_changed(UnitHandle::from_u64(plane), sim_world);
+    h.start_unit_action(plane, ACTION_FLY, sim_world);
+    h.unit_action_changed(plane, sim_world);
 }
 
 /// `AirAnimalReturnToAirport(unit)`: lands the animal like a plane, two waypoints ahead (on the ground, then at 3/4
@@ -861,14 +908,14 @@ fn fly_off_map<H: UcaRust + ?Sized>(
 pub fn air_animal_return<H: UcaRust + ?Sized>(
     h: &mut H,
     class: Option<UnitClassHandle>,
-    unit: u64,
+    unit: Option<UnitHandle>,
     sim_world: &mut crate::World,
 ) -> bool {
-    if unit == 0 {
+    if unit.is_none() {
         return true;
     }
     if let Some((from, order)) = h.install_return(class, unit, sim_world) {
-        follow_order(h, UnitQueries { unit: UnitHandle::from_u64(unit), class }, from, order, sim_world);
+        follow_order(h, UnitQueries { unit, class }, from, order, sim_world);
     }
     true
 }
@@ -887,7 +934,7 @@ fn return_points(t: GeTransformation, ground: f32, cruise: f32) -> [[f32; 3]; 2]
 pub fn air_animal_path<H: UcaRust + ?Sized>(
     h: &mut H,
     class: Option<UnitClassHandle>,
-    unit: u64,
+    unit: Option<UnitHandle>,
     sim_world: &mut crate::World,
 ) {
     let mut target = [0.0f32; 3];
@@ -912,7 +959,7 @@ pub fn air_animal_path<H: UcaRust + ?Sized>(
 pub fn air_animal_death_roll<H: UcaRust + ?Sized>(
     h: &mut H,
     class: Option<UnitClassHandle>,
-    unit: u64,
+    unit: Option<UnitHandle>,
     sim_world: &mut crate::World,
 ) {
     death_roll(h, class, unit, true, sim_world);
@@ -922,14 +969,14 @@ pub fn air_animal_death_roll<H: UcaRust + ?Sized>(
 pub fn spaceship_holding<H: UcaRust + ?Sized>(
     h: &mut H,
     class: Option<UnitClassHandle>,
-    unit: u64,
+    unit: Option<UnitHandle>,
     sim_world: &mut crate::World,
 ) {
     let field = h.airfield(unit, sim_world);
     let atc = field.control;
     let m = &field.transform.m;
     let position = [m[0][3], m[1][3], m[2][3]];
-    if field.home == 0 && !h.assign_airport(atc, unit, AirportChoice::Holding, sim_world) {
+    if field.home.is_none() && !h.assign_airport(atc, unit, AirportChoice::Holding, sim_world) {
         h.kill(unit, sim_world);
     }
     h.install_holding(class, unit, position, sim_world);
@@ -940,11 +987,11 @@ pub fn spaceship_holding<H: UcaRust + ?Sized>(
 pub fn helicopter_path<H: UcaRust + ?Sized>(
     h: &mut H,
     class: Option<UnitClassHandle>,
-    unit: u64,
+    unit: Option<UnitHandle>,
     sim_world: &mut crate::World,
 ) {
     #[cfg(not(test))]
-    super::uc_rest::Helicopter::Gunship.approach(h, class, UnitHandle::from_u64(unit), sim_world);
+    super::uc_rest::Helicopter::Gunship.approach(h, class, unit, sim_world);
     #[cfg(test)]
     let (position, target) = {
         let mut target = [0.0f32; 3];
@@ -968,7 +1015,7 @@ pub fn helicopter_path<H: UcaRust + ?Sized>(
 }
 
 /// Follow owned part IDs without releasing the arena between the read and write.
-pub(super) fn set_opacity(units: &mut crate::world::unit::Units, unit: u64, value: f32) {
+pub(super) fn set_opacity(units: &mut crate::world::unit::Units, unit: Option<UnitHandle>, value: f32) {
     let mut next = units.id_of_handle(unit);
     while let Some(part) = next.and_then(|id| units.get_mut(id)) {
         if part.complex.mOpacity == value {
@@ -989,7 +1036,7 @@ pub(crate) mod game {
 
     use crate::units::uc_body::game::Game;
     impl Carrier for crate::units::uc_body::game::SessionGame<'_> {
-        fn capacity(&self, carrier: u64, sim_world: &crate::World) -> i32 {
+        fn capacity(&self, carrier: Option<UnitHandle>, sim_world: &crate::World) -> i32 {
             crate::units::rec::with_unit_class_in(
                 self.records.owner,
                 carrier,
@@ -1000,12 +1047,12 @@ pub(crate) mod game {
         }
         fn create_fighter(
             &mut self,
-            carrier: u64,
+            carrier: Option<UnitHandle>,
             class: Option<UnitClassHandle>,
             at: GeTransformation,
             player: i32,
             sim_world: &mut crate::World,
-        ) -> u64 {
+        ) -> Option<UnitHandle> {
             crate::units::uck_dispatch::game::create_unit_at(
                 self.records.owner,
                 class,
@@ -1014,13 +1061,13 @@ pub(crate) mod game {
                 i64::from(player),
                 0,
                 sim_world,
-            ) as u64
+            )
         }
-        fn embark(&mut self, carrier: u64, aircraft: u64, sim_world: &mut crate::World) {
+        fn embark(&mut self, carrier: Option<UnitHandle>, aircraft: Option<UnitHandle>, sim_world: &mut crate::World) {
             crate::units::cu_cargo::load_fighter(
                 &mut crate::units::cu_body::game::Game::for_owner(self.records.owner),
-                UnitHandle::from_u64(carrier),
-                UnitHandle::from_u64(aircraft),
+                carrier,
+                aircraft,
                 sim_world,
             );
         }
@@ -1030,13 +1077,7 @@ pub(crate) mod game {
     pub(crate) fn depart(queries: crate::units::unit_queries::ActionQueries<'_>, sim_world: &mut crate::World) {
         if let Some(plan) = queries.inspect_link(|world, plane| DeparturePlan::read(world, plane?), sim_world) {
             let plane = crate::units::uu_body::game::convert(queries.owner, queries.unit, 0, false, sim_world);
-            fly_off_map(
-                &mut Game::for_owner(queries.owner),
-                queries.class,
-                UnitHandle::opt_u64(plane),
-                plan,
-                sim_world,
-            );
+            fly_off_map(&mut Game::for_owner(queries.owner), queries.class, plane, plan, sim_world);
         }
     }
 }

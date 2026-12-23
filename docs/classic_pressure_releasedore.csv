@@ -1,0 +1,112 @@
+seed,seat,ms,kind,held,spent,later,temple,batch,classes
+1073,2,5157647,iron,359,185,30,0,0,inf02_spearman:1 inf03_maceman:1 s03_copper_frigate:1
+1073,2,5158673,iron,174,60,30,0,0,inf02_spearman:1 inf03_maceman:1
+1073,2,5159699,iron,114,60,30,0,0,inf02_spearman:1 inf03_maceman:1
+1073,2,5160725,iron,54,30,0,0,0,inf02_spearman:1
+1073,2,5623451,iron,135,60,30,0,0,inf02_spearman:1 inf03_maceman:1
+1073,2,5624477,iron,75,60,30,0,0,inf02_spearman:1 inf03_maceman:1
+1073,2,6303689,iron,459,185,30,0,0,inf02_spearman:1 inf03_maceman:1 s03_copper_frigate:1
+1073,2,6304715,iron,274,60,30,0,0,inf02_spearman:1 inf03_maceman:1
+1073,2,6305741,iron,214,60,30,0,0,inf02_spearman:1 inf03_maceman:1
+1073,2,6306767,iron,154,60,30,0,0,inf02_spearman:1 inf03_maceman:1
+1073,2,6307793,iron,94,60,30,0,0,inf02_spearman:1 inf03_maceman:1
+1073,2,6308819,iron,34,30,0,0,0,inf02_spearman:1
+1073,2,6688439,iron,31,30,0,0,0,inf02_spearman:1
+1073,2,7785233,iron,412,335,180,0,0,inf02_spearman:1 inf03_maceman:6 s03_copper_frigate:1
+1073,2,7786259,iron,77,30,0,0,0,inf02_spearman:1
+1073,2,7787285,iron,47,30,0,0,0,inf02_spearman:1
+1073,2,7877573,gold,294,120,0,0,120,cav03_horseman:2
+1073,2,7926821,gold,180,30,0,0,0,arch03_simple_bowman:1
+1073,2,7927847,gold,150,30,0,0,0,arch03_simple_bowman:1
+1073,2,7928873,gold,120,30,0,0,0,arch03_simple_bowman:1
+1073,2,7929899,gold,90,30,0,0,0,arch03_simple_bowman:1
+1073,2,7930925,gold,60,30,0,0,0,arch03_simple_bowman:1
+1073,2,7931951,gold,30,30,0,0,0,arch03_simple_bowman:1
+1073,2,8189477,gold,30,30,0,0,0,arch03_simple_bowman:1
+1078,2,5003747,gold,1024,1005,850,975,0,arch03_simple_bowman:1 priest:3 prophet:3
+1084,1,6598664,iron,861,850,540,0,0,inf02_spearman:1 inf03_maceman:19 s03_copper_frigate:1 s03_copper_galley:1
+1087,1,5334632,gold,866,845,620,600,0,cav03_horseman:3 emissary:4 inf02_sampson:1 prophet:1
+1087,1,5481350,iron,43,30,0,0,0,inf03_maceman:1
+1087,1,6351398,iron,283,125,0,0,0,s03_copper_frigate:1
+1087,1,6352424,iron,158,125,0,0,0,s03_copper_frigate:1
+1087,1,6499142,iron,33,30,0,0,0,inf03_maceman:1
+1087,1,7415360,gold,41,30,0,0,0,arch03_simple_bowman:1
+1092,2,4244507,gold,869,865,540,200,0,cav03_horseman:10 inf02_sampson:1 prophet:1
+1092,2,4982201,iron,424,420,360,0,0,inf02_spearman:13 inf03_maceman:1
+1092,2,5928173,gold,809,795,500,700,0,arch03_simple_bowman:1 inf02_sampson:1 priest:4 prophet:1
+1092,2,6239051,iron,154,130,0,0,0,inf02_spearman:1 s03_copper_galley:1
+1092,2,6702803,gold,54,30,0,0,0,arch03_simple_bowman:1
+1092,2,7959653,gold,804,780,525,325,0,inf02_sampson:7 priest:1 prophet:1
+1103,1,4613354,iron,44,30,0,0,0,inf02_spearman:1
+1103,1,5284358,gold,491,415,0,325,0,arch03_simple_bowman:1 cav03_horseman:1 priest:1 prophet:1
+1103,1,5285384,gold,76,60,0,0,0,cav03_horseman:1
+1103,1,5877386,gold,374,355,0,325,0,arch03_simple_bowman:1 priest:1 prophet:1
+1103,1,7371242,iron,354,60,30,0,0,inf02_spearman:1 inf03_maceman:1
+1103,1,7372268,iron,294,60,30,0,0,inf02_spearman:1 inf03_maceman:1
+1103,1,7373294,iron,234,60,30,0,0,inf02_spearman:1 inf03_maceman:1
+1103,1,7645184,gold,49,30,0,0,0,arch03_simple_bowman:1
+1103,1,8463932,gold,79,60,0,0,0,cav03_horseman:1
+1104,1,4697486,iron,431,30,0,0,0,inf02_spearman:1
+1104,1,4698512,iron,401,280,0,0,0,inf02_spearman:1 s03_copper_frigate:2
+1104,1,4699538,iron,121,30,0,0,0,inf02_spearman:1
+1104,1,4700564,iron,91,30,0,0,0,inf02_spearman:1
+1104,1,4701590,iron,61,30,0,0,0,inf02_spearman:1
+1104,1,4702616,iron,31,30,0,0,0,inf02_spearman:1
+1104,1,5044274,gold,706,640,375,575,0,inf02_sampson:1 priest:3 prophet:1
+1104,1,5045300,gold,66,65,0,0,0,inf02_sampson:1
+1104,1,6148250,iron,541,185,0,0,0,inf02_spearman:1 inf03_maceman:1 s03_copper_frigate:1
+1104,1,6149276,iron,356,185,0,0,0,inf02_spearman:1 inf03_maceman:1 s03_copper_frigate:1
+1104,1,6150302,iron,171,60,0,0,0,inf02_spearman:1 inf03_maceman:1
+1104,1,6151328,iron,111,60,0,0,0,inf02_spearman:1 inf03_maceman:1
+1104,1,6152354,iron,51,30,0,0,0,inf02_spearman:1
+1104,1,7545662,gold,76,60,0,0,0,cav03_horseman:1
+1110,1,5403374,iron,823,815,630,0,0,inf02_spearman:19 inf03_maceman:4 s03_copper_frigate:1
+1110,1,6568910,iron,743,630,570,0,0,inf02_spearman:21
+1110,1,7168094,iron,111,60,30,0,0,inf02_spearman:1 inf03_maceman:1
+1110,1,7169120,iron,51,30,0,0,0,inf02_spearman:1
+1117,2,4347107,gold,431,425,100,300,0,cav03_horseman:1 emissary:1 inf02_sampson:1 prophet:1
+1117,2,5544449,iron,701,330,270,0,0,inf03_maceman:11
+1117,2,5986655,iron,491,125,0,0,0,s03_copper_frigate:1
+1117,2,6005123,iron,366,270,210,0,0,inf02_spearman:1 inf03_maceman:8
+1117,2,6006149,iron,96,30,0,0,0,inf02_spearman:1
+1117,2,6007175,iron,66,30,0,0,0,inf02_spearman:1
+1117,2,6008201,iron,36,30,0,0,0,inf02_spearman:1
+1117,2,6611489,gold,31,30,0,0,0,arch03_simple_bowman:1
+1117,2,7430237,iron,141,30,0,0,0,inf02_spearman:1
+1117,2,7431263,iron,111,30,0,0,0,inf02_spearman:1
+1117,2,7432289,iron,81,30,0,0,0,inf02_spearman:1
+1117,2,7433315,iron,51,30,0,0,0,inf02_spearman:1
+1117,2,7685711,gold,96,65,0,0,0,inf02_sampson:1
+1117,2,8163827,gold,31,30,0,0,0,arch03_simple_bowman:1
+1122,1,4078293,iron,311,300,240,0,0,inf02_spearman:10
+1122,1,5409530,iron,863,375,125,0,0,s03_copper_frigate:3
+1122,1,6427322,gold,1305,1300,1115,700,0,arch03_simple_bowman:20 priest:4 prophet:1
+1122,1,7504622,gold,1211,1190,1000,1125,0,inf02_sampson:1 priest:1 prophet:5
+1122,1,7662626,gold,39,30,0,0,0,arch03_simple_bowman:1
+1122,1,7682120,gold,429,95,0,0,0,arch03_simple_bowman:1 inf02_sampson:1
+1122,1,7683146,gold,334,95,0,0,0,arch03_simple_bowman:1 inf02_sampson:1
+1122,1,7684172,gold,239,95,0,0,0,arch03_simple_bowman:1 inf02_sampson:1
+1122,1,7685198,gold,144,95,0,0,0,arch03_simple_bowman:1 inf02_sampson:1
+1122,1,7686224,gold,49,30,0,0,0,arch03_simple_bowman:1
+1122,1,7721108,gold,35,30,0,0,0,arch03_simple_bowman:1
+1122,1,7889372,gold,158,155,0,125,0,arch03_simple_bowman:1 priest:1
+1131,1,4032325,gold,251,200,0,200,0,prophet:1
+1131,1,4034368,gold,51,30,0,0,0,arch03_simple_bowman:1
+1131,1,4511780,gold,81,65,0,0,0,inf02_sampson:1
+1131,1,4831892,iron,146,60,0,0,0,inf02_spearman:1 inf03_maceman:1
+1131,1,4832918,iron,86,60,0,0,0,inf02_spearman:1 inf03_maceman:1
+1131,1,4881140,iron,36,30,0,0,0,inf02_spearman:1
+1132,1,5263838,gold,698,670,375,575,0,arch03_simple_bowman:1 inf02_sampson:1 priest:3 prophet:1
+1132,1,5786072,gold,181,90,0,0,0,arch03_simple_bowman:1 cav03_horseman:1
+1132,1,6511454,gold,356,355,125,325,0,arch03_simple_bowman:1 priest:1 prophet:1
+1132,1,6934166,gold,36,30,0,0,0,arch03_simple_bowman:1
+1132,1,7834994,gold,74,60,0,0,0,cav03_horseman:1
+1140,2,4524605,gold,1130,510,250,450,0,cav03_horseman:1 priest:2 prophet:1
+1140,2,4525631,gold,620,260,0,200,0,cav03_horseman:1 prophet:1
+1140,2,4526657,gold,360,260,0,200,0,cav03_horseman:1 prophet:1
+1140,2,4527683,gold,100,60,0,0,0,cav03_horseman:1
+1140,2,4545125,gold,40,30,0,0,0,arch03_simple_bowman:1
+1140,2,6610463,gold,1036,1015,825,950,0,inf02_sampson:1 priest:6 prophet:1
+1140,2,8346455,gold,764,500,0,0,0,s03_copper_battleship_galley:2
+1140,2,8433665,gold,264,250,0,125,0,cav03_horseman:1 inf02_sampson:1 priest:1
+1140,2,8789687,gold,69,65,0,0,0,inf02_sampson:1
