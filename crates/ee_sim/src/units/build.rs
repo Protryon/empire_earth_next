@@ -137,7 +137,7 @@ fn state_in(world: &crate::World, goal: impl Into<Option<GoalId>>) -> Build {
 pub(super) fn site_events(world: &crate::World, goal: impl Into<Option<GoalId>>) -> super::player_events::EventBatch {
     let b = state_in(world, goal);
     b.player.map_or_else(Default::default, |player| {
-        super::player_events::EventBatch::site(world, player, UnitHandle::opt_u64(b.target.object()), b.repair)
+        super::player_events::EventBatch::site(world, player, b.target.object(), b.repair)
     })
 }
 

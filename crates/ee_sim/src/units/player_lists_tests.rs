@@ -330,7 +330,8 @@ fn wonder_swap_releases_before_retaining_and_cannot_repeat() {
     world.set_player(crate::ids::PlayerId::new(2).unwrap(), player);
     let mut changes = Vec::new();
     for _ in 0..2 {
-        ListEdit::Swap(PlayerListSwap { player: owner, old: 21, new: 22 }).apply(&mut world, &mut changes);
+        let [old, new] = [21, 22].map(crate::ids::UnitHandle::fixture);
+        ListEdit::Swap(PlayerListSwap { player: owner, old, new }).apply(&mut world, &mut changes);
     }
     assert_eq!(changes, [RefChange::Release(ListReference::Unit(21)), RefChange::Retain(ListReference::Unit(22))]);
 }

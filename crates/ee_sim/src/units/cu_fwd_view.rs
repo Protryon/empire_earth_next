@@ -155,7 +155,7 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game<'
             crate::units::player_body::set_selected_viewed_unit(
                 &mut crate::units::group_host::GameGroups::for_owner(self.world_owner()),
                 player,
-                0,
+                None,
                 sim_world,
             );
         }

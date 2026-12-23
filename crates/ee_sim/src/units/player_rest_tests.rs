@@ -144,7 +144,7 @@ impl TownSearch for World {
 
 impl RestHost for World {
     fn kill_herd_unit(&mut self, unit: UnitHandle, killed: bool, _sim_world: &mut crate::World) {
-        self.observe(KillKilled, unit, killed as i64, 0);
+        self.observe(KillKilled, unit.raw_u64(), killed as i64, 0);
     }
 }
 

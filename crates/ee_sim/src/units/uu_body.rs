@@ -2323,7 +2323,7 @@ pub mod game {
         }
 
         fn start_action(&mut self, unit: Option<UnitHandle>, action: i64, sim_world: &mut crate::World) {
-            crate::units::uai_fwd_view::start_action(self.owner, UnitHandle::opt_u64(unit), action, sim_world);
+            crate::units::uai_fwd_view::start_action(self.owner, unit, action, sim_world);
         }
         fn action_changed(
             &mut self,

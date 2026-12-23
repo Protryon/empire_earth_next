@@ -2250,7 +2250,7 @@ impl Manifest {
         match *self {
             Self::Tile { transport: Some(transport), .. } => {
                 let text = UnloadFailure { transport }.resolve(world, unit)?;
-                Some(EventBatch::unit(world, UnitHandle::opt_u64(unit), UnitAlert::Text(text)))
+                unit.map(|unit| EventBatch::unit(world, unit, UnitAlert::Text(text)))
             }
             Self::NoPower([x, y]) => {
                 let player = world.player_key(super::rec::unit_in(world, unit)?.rts.mPlayer?)?;

@@ -459,9 +459,10 @@ fn alerts_resolve_owner_and_distinguish_a_projectile_from_a_converter() {
     source.rts.mTileX = -5;
     source.rts.mTileY = 6;
     let (id, attacker) = w.units_mut().insert(source, false);
+    let attacker = crate::ids::UnitHandle::from_u64(attacker).unwrap();
     let text = UnitAlert::Text(19).prepare(&w, &victim).unwrap();
     assert_eq!((text.player, text.kind, text.text, text.from), (handle, 2, 19, (-10000, -10000)));
-    let damage = UnitAlert::Attack(attacker).prepare(&w, &victim).unwrap();
+    let damage = UnitAlert::Attack(Some(attacker)).prepare(&w, &victim).unwrap();
     assert_eq!((damage.tile, damage.from), ((7, 8), (7, 8)));
     assert_eq!(UnitAlert::Conversion(attacker).prepare(&w, &victim).unwrap().from, (-5, 6));
     let mut container = Box::new(Unit::new(true));
@@ -474,9 +475,9 @@ fn alerts_resolve_owner_and_distinguish_a_projectile_from_a_converter() {
     u.rts.mTileNode = crate::ids::TileNodeHandle::from_u64(id.to_raw());
     u.unit.mComplexUnit = Some(id);
     u.complex.mOwner = Some(owner);
-    assert_eq!(UnitAlert::Attack(attacker).prepare(&w, &victim).unwrap().from, (21, 22));
+    assert_eq!(UnitAlert::Attack(Some(attacker)).prepare(&w, &victim).unwrap().from, (21, 22));
     victim.rts.mTileX = -10000;
-    assert!(UnitAlert::Attack(attacker).prepare(&w, &victim).is_none());
+    assert!(UnitAlert::Attack(Some(attacker)).prepare(&w, &victim).is_none());
     assert!(UnitAlert::Conversion(attacker).prepare(&w, &victim).is_some());
     w.units_mut().remove(id);
     assert!(UnitAlert::Conversion(attacker).prepare(&w, &victim).is_none());
@@ -496,7 +497,9 @@ fn unit_alert_reserves_the_correct_list_and_defers_nested_messages() {
     unit.rts.mTileX = 10;
     unit.rts.mTileY = 11;
     let (_, u) = w.units_mut().insert(unit, false);
-    assert!(UnitAlert::Conversion(0).begin(&mut w, u).is_none());
+    let u = crate::ids::UnitHandle::from_u64(u).unwrap();
+    let missing = crate::ids::UnitHandle::fixture(usize::MAX);
+    assert!(UnitAlert::Conversion(missing).begin(&mut w, u).is_none());
     assert!(w.player(slot).unwrap().events.deferred.is_none());
     let (ListAccess::Owned { owner, mut list }, add) = UnitAlert::Text(4).begin(&mut w, u).unwrap() else {
         panic!("first event must own list")
@@ -710,7 +713,9 @@ fn a_scenario_flare_and_a_unit_message_stay_in_their_original_order_during_reent
     u.rts.mTileY = 9;
     let (_, unit) = world.units_mut().insert(u, false);
     assert!(EventBatch::scenario_flare(handle, (5, 7), Some(true)).advance(&mut world).is_none());
-    assert!(EventBatch::unit(&mut world, unit, UnitAlert::Text(11)).advance(&mut world).is_none());
+    assert!(EventBatch::unit(&mut world, crate::ids::UnitHandle::from_u64(unit).unwrap(), UnitAlert::Text(11))
+        .advance(&mut world)
+        .is_none());
     let messages = world.player(slot).unwrap().events.deferred.as_ref().unwrap();
     assert_eq!(messages.len(), 2);
     assert_eq!(messages[0].local, Some(true));

@@ -1134,8 +1134,14 @@ pub mod game {
                 let result = self.records.records(
                     |world| {
                         if warn {
-                            let batch = events
-                                .get_or_insert_with(|| EventBatch::unit(world, target, UnitAlert::Conversion(unit)));
+                            let batch = events.get_or_insert_with(|| {
+                                let source = crate::ids::UnitHandle::from_u64(unit);
+                                crate::ids::UnitHandle::from_u64(target)
+                                    .zip(source)
+                                    .map_or_else(Default::default, |(target, unit)| {
+                                        EventBatch::unit(world, target, UnitAlert::Conversion(unit))
+                                    })
+                            });
                             if let Some(boundary) = batch.advance(world) {
                                 return Continue(boundary);
                             }
