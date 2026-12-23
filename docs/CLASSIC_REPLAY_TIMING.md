@@ -2,15 +2,40 @@
 
 The [earlier performance work](CLASSIC_SAVE_REPLAY.md#performance-on-the-same-battles)
 also helped in longer runs through the middle of the game.
-All 232 timed replays matched their uninterrupted games,
+All 280 timed replays matched their uninterrupted games,
 including AI state and simulation checksums. We [replay
 each save](../tools/classic_ai/replay_timing.py) two or four
 times per executable.
 
+## The latest batch through `2e1a94c3c9`
+
+In [two 105-minute games](classic_pressure_tulipmid.csv),
+six of eight pairs were faster. The new build saved 1.05
+seconds of simulation per game. It gained 0.62% on 888
+and 0.58% on 889. In the [late battles](classic_pressure_tulipbench.csv)
+it took 0.18 seconds longer per game. Only one of those
+four maps improved overall. Both changes are small compared
+with the variation between individual runs.
+
+| Window and measure | `e36e8e30d7` | `2e1a94c3c9` | Throughput change |
+|---|---:|---:|---:|
+| Minutes 45–150, average simulation seconds | 175.20 | 174.15 | +0.60% |
+| Average seconds including startup | 186.72 | 185.95 | +0.41% |
+| Speed during simulation | 35.96× | 36.17× | |
+| Mean peak memory per game | 181.8 MiB | 181.2 MiB | |
+| Minutes 119–150, average simulation seconds | 56.39 | 56.57 | −0.33% |
+| Average seconds including startup | 68.69 | 68.93 | −0.35% |
+| Speed during simulation | 32.98× | 32.87× | |
+| Mean peak memory per game | 176.0 MiB | 176.1 MiB | |
+
+All 118,016 checks on the long games and 69,600 on the late
+ones matched. This tests the whole batch, including changes
+to resource lookups. It cannot isolate a single change.
+
 ## Direct comparison over 105 game minutes
 
 Across [four passes on each of two maps](classic_pressure_netleaf.csv)
-the newer simulator ran **54.60% faster** than `f540575408`.
+`e36e8e30d7` ran **54.60% faster** than `f540575408`.
 The average time to play from minute 45 to 150 fell from
 268.50 seconds to 173.67 seconds. This saved 94.83 seconds
 per game before loading. Seed 888 gained 54.17% and seed
@@ -221,7 +246,7 @@ a new work directory with [group_base and its frozen
 runner](CLASSIC_PLAYTEST_RECHECK.md#reproduction),
 [play_pressure](CLASSIC_BUILDING_PRESSURE.md#reproduction)
 and [set_base](CLASSIC_REPAIRS_AND_STORAGE.md#reproduction).
-Set `bin` to a directory containing the eight release
+Set `bin` to a directory containing the nine release
 executables, each named `ee-sim-<commit>`. Build with the same
 profile, linker and compiler. The data path is `build/data-root`.
 Use `EE_AI_EXP=deposits,spending` for capture and timing.
@@ -303,7 +328,8 @@ original executable for validating each saved game.
 for pair in 'newhandles 1b1cb2f7f6 41d8679e1e' \
             'modbench 41d8679e1e 855379d01a' \
             'netbench 340e483175 855379d01a' \
-            'leafbench 855379d01a e36e8e30d7'; do
+            'leafbench 855379d01a e36e8e30d7' \
+            'tulipbench e36e8e30d7 2e1a94c3c9'; do
     read -r out before after <<<"$pair"
     jobs=()
     for spec in '914 2' '918 4' '922 10' '928 12'; do
@@ -339,13 +365,15 @@ done
 wait_all "${jobs[@]}"
 ```
 
-The last two tests use the same early checkpoint. Run
+The last three tests use the same early checkpoint. Run
 each pair on its listed CPUs.
 
 ```bash
 group_base ebc298f42b
-for spec in 'longleaf 855379d01a 0' 'netleaf f540575408 6'; do
-    read -r out before first <<<"$spec"
+for spec in 'longleaf 855379d01a e36e8e30d7 0' \
+            'netleaf f540575408 e36e8e30d7 6' \
+            'tulipmid e36e8e30d7 2e1a94c3c9 0'; do
+    read -r out before after first <<<"$spec"
     jobs=()
     for n in 888 889; do
         cpu=$((first + 8*(n-888)))
@@ -353,7 +381,7 @@ for spec in 'longleaf 855379d01a 0' 'netleaf f540575408 6'; do
             --source "$work/early/selfplan/$n" --incumbent "$base" \
             --runner "$runner" --at-ms 2700000 --rounds 4 \
             --source-exe "$bin/ee-sim-7b5928825a" \
-            --before "$bin/ee-sim-$before" --after "$bin/ee-sim-e36e8e30d7" \
+            --before "$bin/ee-sim-$before" --after "$bin/ee-sim-$after" \
             --cpus "$cpu" "$((cpu+1))" &
         jobs+=("$!")
     done

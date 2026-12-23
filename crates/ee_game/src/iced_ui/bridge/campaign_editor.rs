@@ -7,6 +7,7 @@ use super::super::campaign_editor::FORM_CAMPAIGN_EDITOR;
 use super::super::campaign_editor::{self, Action};
 use super::super::nav::Model;
 use crate::menu::campaign_editor::{EditorControls, EE_SCREENS_CE_SELECTED};
+use crate::menu::menu_event::MenuEvent;
 
 /// The editor's model as the screen reads it, with the game's strings and the editor's lock state.
 #[cfg(not(test))]
@@ -81,7 +82,9 @@ fn model_action(model: &mut Model, action: Action) -> Option<u32> {
         Action::SetEditText { control, text } => {
             EditorControls::set_edit_text(model, control, text.as_bytes());
         }
-        Action::SelectListLine { control, line } => return model.list_select(control, line, true),
+        Action::SelectListLine { control, line } => {
+            return model.list_select(control, line, true).map(MenuEvent::number)
+        }
         Action::SelectComboLine { control, line } => {
             model.combo_select(control, line);
         }

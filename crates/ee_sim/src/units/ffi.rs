@@ -90,6 +90,7 @@ pub fn set_clearing_in(
         // releases, have finished. Publish both changes together.
         w.patrol_groups_mut().reset_ids();
     }
+    w.set_aside_incoming_maps(on);
     w.unit_ids.clearing = on;
     (w.shared.clone(), w.class_count())
 }

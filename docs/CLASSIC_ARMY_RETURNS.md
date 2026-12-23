@@ -224,6 +224,11 @@ separate problem to solve even if every soldier survives.
 We kept the Copper rule as the basis for testing this
 delay.
 
+The [follow-up on slow withdrawals](CLASSIC_STALLED_RETURNS.md)
+tracks individual destinations and the exact center of
+the group. It also checks how many survivors went out
+again in the next two raids.
+
 ## Reproduction
 
 Use the Bash setup from the [guard comparison](CLASSIC_GUARD_RANGE.md#reproduction).

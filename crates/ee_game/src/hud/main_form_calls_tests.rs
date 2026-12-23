@@ -186,7 +186,7 @@ fn the_dialog_message() {
 fn a_hot_key_makes_an_event_for_each_code() {
     let mut f = Fake::default();
     f.answer("screen_event_new", &[50, 51]);
-    let [first, second] = [ScreenEvent::Screen(3), ScreenEvent::Camera(CameraEvent::Rotate)];
+    let [first, second] = [ScreenEvent::Screen(3.into()), ScreenEvent::Camera(CameraEvent::Rotate)];
     let key =
         FormHotKey { key: 1, modifiers: [2, 3, 4], events: [None, Some(first), Some(second), None], always: true };
     run(&mut f, |h, _| h.add_hot_key(&key));
@@ -215,7 +215,7 @@ fn the_held_units_nodes_and_media() {
     let mut f = Fake::default();
     f.answer("current_player", &[1]);
     run(&mut f, |h, world| h.refresh_saved_group(3, world));
-    assert_eq!(f.calls(), "current_player()\nplayer_group(3)");
+    assert_eq!(f.calls(), "current_player()\nsaved_group_first_unit(3)");
 }
 
 #[test]
