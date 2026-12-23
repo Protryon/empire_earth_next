@@ -1,5 +1,18 @@
 # Classic AI campaign
 
+## Keeping workers on the job under tower cover
+
+From Copper, [towers can handle a small raid](CLASSIC_TOWER_CREWS.md)
+when they can reach and damage every attacker. Soldiers still
+intercept. In the first changed fights across 16 new games, the
+30 workers spared from combat deposited 1,077 resources instead
+of 809 over the next ten minutes or until the cutoff. The towns
+lost 22 citizens in that time, down from 52. By the end they
+had lost five fewer citizens and 41 fewer soldiers overall.
+The opponent's deposits rose by more than ours, military exchange
+fell by 13,495 and the sole defeat came sooner. Outcomes were
+unchanged. We kept the dispatch change for its immediate benefit.
+
 ## Assaults on exposed towers
 
 [Pricing only the nearest tower and its covering defenses](CLASSIC_TOWER_ASSAULTS.md)
