@@ -9,6 +9,10 @@ profile still works and wins less. Every release build uses the last recording (
 its worktrees); --pgo makes a new one, --no-pgo builds without. To compare the speed of two versions of the code, build
 both with --no-pgo or record for both: otherwise the changed functions of one of them have no counts.
 
+The training games draw nothing. A function that never ran in them is therefore left out of the profile, and is built
+as without one: with its zero counts the compiler took all drawing code for unimportant, and a drawn frame cost 7.5% more
+processor time.
+
 The games play out the same as in a plain build: the profile only moves and inlines code.
 """
 import concurrent.futures
@@ -144,6 +148,35 @@ def train(exe, raw, data="open", jobs=3):
         list(pool.map(play, enumerate(TRAINING)))
 
 
+def only_used(profdata, profile):
+    """the profile without the functions that never ran (nine in ten: windows, interface, drawing, network)"""
+    text = profile.with_suffix(".txt")
+    subprocess.run([str(profdata), "merge", "-text", "-o", str(text), str(profile)], check=True)
+    # A record a function, an empty line after each: name, hash, number of counters, the counters, values seen at
+    # calls. The file starts with its kind (":ir").
+    head, records, kept, total = [], [], 0, 0
+    lines = (line for line in text.read_text(encoding="utf-8", errors="surrogateescape").split("\n")
+             if not line.startswith("# "))
+    record = []
+    for line in lines:
+        if line.startswith(":") and not record:
+            head.append(line)
+        elif line:
+            record.append(line)
+        elif record:
+            total += 1
+            if any(int(count) for count in record[3:3 + int(record[2])]):
+                kept += 1
+                records.append("\n".join(record) + "\n")
+            record = []
+    if not kept:
+        sys.exit("build_game: no function ran in the training games")
+    text.write_text("\n".join([*head, *records]) + "\n", encoding="utf-8", errors="surrogateescape", newline="\n")
+    subprocess.run([str(profdata), "merge", "-o", str(profile), str(text)], check=True)
+    text.unlink()
+    print(f"build_game: {kept} of {total} functions ran in the training games", flush=True)
+
+
 def record(build, data="open"):
     """-> the profile of the current code. build(env, target_dir, bins) runs cargo and returns the folder of its exes."""
     clang, profdata = tools()
@@ -157,6 +190,7 @@ def record(build, data="open"):
     merged = OUT / "merged.profdata"
     subprocess.run([str(profdata), "merge", "-o", str(merged), *map(str, sorted(raw.glob("*.profraw")))], check=True)
     shutil.rmtree(raw, ignore_errors=True)
+    only_used(profdata, merged)
     # Named by its content: cargo sees the flags change, but would not see another file under the same name.
     folder = store()
     folder.mkdir(parents=True, exist_ok=True)
