@@ -22,10 +22,10 @@ events. *Any* includes the physics thread inside a tick, with the World held.
 | `plat_core/message.rs` `INSTANCE` (POSIX) | the single-instance lock file, a mutex | game | game | **removed**: the shutdown owns the claim (`InstanceClaim`). Windows keeps its static in `ee_game_platform` |
 | `plat_core/config.rs` `STORE` | `config.yaml`, a mutex, held while the file is read or written | game, lobby and network threads | the same | keep: one file with several writers, and it calls nothing outside. No tick reads it |
 | `plat_core/sim_clock.rs` `CURRENT`, `ACTIVE` | the harness's time factor, an `RwLock` behind an atomic | the fixture | any | keep: nobody takes the lock without a factor, so never in a player's game. Nothing is taken inside it |
-| `plat_winit/mod.rs` `OWNER` | the way to the main thread, a mutex, cloned and let go | main | any | keep for now. `OnceLock` would do, if `EventLoopProxy` is `Sync` on Windows, which cannot be compiled here |
+| `plat_winit/mod.rs` `OWNER` | the way to the main thread, a mutex, cloned and let go | main | any | keep. A `OnceLock` needs a `Sync` value, and winit 0.30's `EventLoopProxy` is only `Send` on Windows |
 | `plat_winit/mod.rs` `INPUT` | the window events' queue, a mutex | main | game | keep: the window pump. Held for one push or pop |
 | `plat_winit/window.rs` `WINDOW`, `NEXT_ID` | the window's size and position as last seen, a mutex | main | any | keep: it is what lets a frame read them without waiting for the main thread. Never held across a window call |
-| `plat_winit/native.rs` `WINDOW` (Windows) | the window for the message hook, a mutex | main | main | remove: only one thread uses it. Windows only |
+| `plat_winit/native.rs` `WINDOW` (Windows) | the window for the message hook, a mutex | main | main | gone, with the hook: it answered a message only the old game's lobby object sent |
 | `ts/mod.rs` `SCHEDULER` | the message threads and the pump, two mutexes | any | any | rust-base1's |
 | `plat_core/sim.rs` `SIM_MODE`, `SIM_RUN`, `SIM_PORT_OFFSET` | EE-SIM's switches, atomics | EE-SIM's driver, the fixture | any | keep: single flags, no lock |
 | `error/mod.rs` `IN_VERIFY` | a failure is being reported, an atomic | any | any | keep: it stops a failure inside a failure, on the way to the abort |
