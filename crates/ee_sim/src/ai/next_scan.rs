@@ -233,9 +233,9 @@ fn scan_world() -> (ScanOwner, u64, u64) {
 fn tile_scan_skips_stale_entries_without_entering_the_player_chain() {
     let (local, tree, soldier) = scan_world();
     let mut tile = crate::world::map::Tile::default();
-    tile.add_unit_raw(tree);
-    tile.add_unit_raw(0);
-    tile.add_unit_raw(soldier);
+    tile.add_unit_raw(crate::ids::UnitHandle::from_u64(tree).unwrap());
+    tile.add_unit_raw(crate::ids::UnitHandle::fixture(usize::MAX));
+    tile.add_unit_raw(crate::ids::UnitHandle::from_u64(soldier).unwrap());
     let world = local.0.lock().unwrap();
     let handles: Vec<_> =
         crate::world::TileView::from_tile(&tile).units_in(&world).flatten().map(|u| u.handle()).collect();

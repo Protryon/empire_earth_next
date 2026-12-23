@@ -144,7 +144,7 @@ fn a_held_list_builds_reads_and_replays_in_its_system_without_locking() {
         let scene = system.renderer().scene_state_mut();
         (scene.culling, scene.camera) = (CullMode::Ccw, camera);
         let (culling, model, count, turned) = quiet_table().drawn_in(system, true, |l| {
-            let model = l.create_model(ModelCounts { polygons: 2, vertices: 4, sub_models: 0 }, "held", 1);
+            let model = l.create_model(ModelCounts { polygons: 2, vertices: 4 }, "held", 1);
             l.set_alpha_ref(0.5);
             l.set_fog(1);
             (l.get_culling(), model, l.vertex_count(model), (l.camera_yaw(), l.camera_pitch()))
@@ -213,5 +213,5 @@ fn frame_media_is_read_from_the_held_renderer() {
 #[test]
 #[should_panic(expected = "locked again")]
 fn a_lock_inside_a_held_system_fails_the_test() {
-    crate::gfx::raster::no_system::held(|_| quiet_table().effect(&Default::default(), true, |_| ()));
+    crate::gfx::raster::no_system::held(|_| crate::gfx::raster::Graphics::default().access(|_| ()));
 }

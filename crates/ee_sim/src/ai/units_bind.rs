@@ -3223,7 +3223,10 @@ fn installed_pack(world: &crate::World, player: PlayerHandle, ids: &[i32], pack:
             || unit.rts.mTileX != x
             || unit.rts.mTileY != y
             || !map.terrain.is_valid_tile(tile.x.into(), tile.y.into())
-            || !map.tile(x.into(), y.into()).is_some_and(|t| t.has_unit(handle))
+            || !map
+                .tile(x.into(), y.into())
+                .zip(crate::ids::UnitHandle::from_u64(handle))
+                .is_some_and(|(tile, unit)| tile.has_unit(unit))
             || !installed_land_class(world, owner, class)
             || !installed_land_class(world, owner, next)
             || unit.unit.mStats.map(|stats| stats.raw_u64()) != owner.objects.upgrades.get(class.id().index()).copied()

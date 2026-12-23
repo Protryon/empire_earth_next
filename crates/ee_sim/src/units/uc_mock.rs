@@ -392,17 +392,12 @@ impl crate::units::uc_body::PlacementHost for Mock {
         }
     }
     fn created(&mut self, class: Option<UnitClassHandle>, event: CreationEvent, sim_world: &mut crate::World) {
-        if let CreationEvent::Settle { complex, orientation, check_player } = event {
-            if complex.is_some() {
-                if self.class_profile(class, sim_world).reaches_planet() {
-                    self.set_land_planet(complex);
-                }
-                if let Some(orientation) = orientation {
-                    self.edit_unit(complex, UnitEdit::Orientation(orientation), sim_world);
-                }
+        if let CreationEvent::Settle { complex, orientation } = event {
+            if self.class_profile(class, sim_world).reaches_planet() {
+                self.set_land_planet(complex);
             }
-            if let Some(player) = check_player {
-                self.notices.push(CreationEvent::ClassMedia { player: Some(player), buttons: false });
+            if let Some(orientation) = orientation {
+                self.edit_unit(complex, UnitEdit::Orientation(orientation), sim_world);
             }
             return;
         }
@@ -415,7 +410,6 @@ impl crate::units::uc_body::PlacementHost for Mock {
         site: PlacementSite<'_>,
         sim_world: &mut crate::World,
     ) -> crate::units::uc_body::PlacementWorld {
-        self.created(class, CreationEvent::ClassMedia { player: None, buttons: true }, sim_world);
         let profile = self.class_profile(class, sim_world);
         match site {
             PlacementSite::TileCenter(center) if profile.needs_transform() => *center = self.project_ground(0, *center),

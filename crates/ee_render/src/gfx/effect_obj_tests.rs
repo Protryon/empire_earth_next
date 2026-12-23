@@ -65,13 +65,6 @@ impl MockEffectOwner for MockUnits {
         }
     }
 }
-fn media_load(o: GraphicObjectHandle) -> i32 {
-    log(format!("media load {:x}", o.raw()));
-    0
-}
-fn media_unload(o: GraphicObjectHandle) {
-    log(format!("media unload {:x}", o.raw()));
-}
 fn sound_release(n: SoundNode) {
     log(format!("sound- {:x}", n.0));
 }
@@ -94,12 +87,6 @@ fn world_with_a_map() -> ee_sim::World {
 /// The unit a test's own number stands for.
 fn unit(n: u64) -> Option<UnitHandle> {
     UnitHandle::from_u64(n)
-}
-fn sound_object_unload(id: u32) {
-    log(format!("sound object unload {id}"));
-}
-fn loading(_: &ee_sim::World) -> bool {
-    false
 }
 /// The first regions of any owner: those of [`stage`].
 fn regions() -> Option<EffectRegionsId> {
@@ -138,13 +125,7 @@ fn screen(_: bool) -> u32 {
 
 fn game() -> EeGfxEffectWorld {
     EeGfxEffectWorld {
-        effect_graphic: |_, _, load| log(format!("load {load}")),
-        media_load,
-        media_unload,
         sound_release,
-        sound_object_unload,
-        sound_object_load: |_| never(),
-        loading_saved_game: loading,
         regions: |_| regions(),
         tile_seen,
         doppelganger,
@@ -176,7 +157,7 @@ fn game() -> EeGfxEffectWorld {
             animation_sound: |_, _, _, _| never(),
             wall_gate_posts: |_, _| never(),
             wall_piece: |_, _, _, _| never(),
-            volcano_build: |_, _, _, _, _, _, _| never(),
+            volcano_build: |_, _, _, _, _| never(),
             farm_drop_site: |_, _| never(),
             farm_set_variant: |_, _, _| never(),
             farm_doppelganger_any: |_, _| never(),
@@ -296,7 +277,7 @@ fn an_effect_is_made_attached_and_destroyed_on_its_last_reference() {
     assert_eq!(fx(e, |o| o.head.unit.id()), Some(UnitId::from_parts(0x77, 3)));
     let handle = g.0;
     drop(session);
-    assert_eq!(take(), ["unit+ 77", "load true"]);
+    assert_eq!(take(), ["unit+ 77"]);
     assert!(table.read(handle, |_| ()).is_some());
     assert_eq!(
         (fx(e, |o| o.record.kind), fx(e, |o| o.record.keeps_unit), fx(e, |o| o.head.is_2d)),
@@ -308,42 +289,29 @@ fn an_effect_is_made_attached_and_destroyed_on_its_last_reference() {
     assert!(take().is_empty(), "one reference left");
     // SAFETY: the last reference
     e.release(sim_world);
-    assert_eq!(take(), ["load false", "unit- 77"]);
+    assert_eq!(take(), ["unit- 77"]);
     assert!(session_graphics.upgrade().is_none());
 }
 
 #[test]
 fn the_rain_releases_its_sounds_and_storm_model_in_the_original_order() {
+    use crate::renderer::built_models::{BuiltModels, ModelCounts};
     let graphics = &stage();
     let sim_world = &mut ee_sim::World::new();
     let (_l, _g, _o) = setup();
-    let cache = graphics.media().models.clone();
+    let mut built = BuiltModels::default();
+    let storm = built.create(ModelCounts { polygons: 1, vertices: 3 }, "drop", true);
+    built.reference(storm);
     let e = EffectRef::new(regions(), &MockUnits, graphics);
     e.begin(kind::RAIN);
     fx(e, |o| o.head.sound = sound(0x51));
     fx(e, |o| o.head.rumble = sound(0x52));
-    fx(e, |o| o.head.graphic_object = GraphicObjectHandle::from_raw(0x60));
-    fx(e, |o| o.record.storm.sounds = [1, 2, 3]);
-    // the storm's model: a loaded one the effect holds a reference to (the cache holds the other)
-    let storm = cache
-        .store(&ee_sim::geom::graphic::ModelKey::unshared(b"storm"), &crate::model_cache::tests::hierarchy())
-        .expect("stored");
-    cache.reference(storm);
-    fx(e, |o| o.record.storm.model = crate::gfx::raster::EeGfxModel::Loaded(storm));
+    fx(e, |o| o.record.storm.model = crate::gfx::raster::EeGfxModel::Built(storm));
     // SAFETY: the last reference
     e.release(sim_world);
-    assert!(!cache.is_live(storm), "the storm's model released (the cache's reference with it)");
-    assert_eq!(
-        take(),
-        vec![
-            "sound- 51",
-            "sound- 52",
-            "sound object unload 1",
-            "sound object unload 2",
-            "sound object unload 3",
-            "media unload 60",
-        ]
-    );
+    let _ = graphics.media().built_counts.apply(&mut built);
+    assert!(!built.contains(storm), "the storm's model released");
+    assert_eq!(take(), ["sound- 51", "sound- 52"]);
 }
 
 /// The stand-in graphics owner panics when it is locked, as the simulation would wait for the frame being drawn.
@@ -354,11 +322,11 @@ fn releasing_a_built_model_queues_its_count_without_locking_the_graphics_system(
     let sim_world = &mut ee_sim::World::new();
     let (_l, _g, _o) = setup();
     let mut built = BuiltModels::default();
-    let model = built.create(ModelCounts { polygons: 2, vertices: 4, sub_models: 0 }, "volcano model", true);
+    let model = built.create(ModelCounts { polygons: 2, vertices: 4 }, "volcano model", true);
     built.reference(model);
     let e = EffectRef::new(regions(), &MockUnits, graphics);
-    e.begin(kind::RAIN);
-    fx(e, |o| o.head.volcano_model = crate::gfx::raster::EeGfxModel::Built(model));
+    e.begin(kind::VOLCANO);
+    fx(e, |o| o.record.volcano.model = crate::gfx::raster::EeGfxModel::Built(model));
     e.release(sim_world);
     assert!(built.contains(model), "the renderer has not run yet");
     let _ = graphics.media().built_counts.apply(&mut built);
@@ -544,14 +512,14 @@ fn repeated_icon_frames_keep_the_loaded_texture_and_physics_seed() {
     e.begin(EffectKind(0x24));
     with_ask(e, EeGfxEffect3DOp::SetUp, |ask, _| {
         ask.edit_head(|head| head.graphic_effect = GraphicEffectId::from_handle(fallback));
-        assert_eq!(a_reload_media(token, ask, sim_world), 0);
+        assert_eq!(a_media(token, ask, sim_world), 0);
         assert_eq!(ask.head().graphic_object, handle);
     });
     let seed = sim_world.gameplay_seed();
     for op in [EeGfxEffect3DOp::Step, EeGfxEffect3DOp::Save, EeGfxEffect3DOp::Queue, EeGfxEffect3DOp::DrawPass6] {
         with_ask(e, op, |ask, _| {
             assert!(ask.media_setup(token).is_none());
-            assert_eq!(a_reload_media(token, ask, sim_world), 10);
+            assert_eq!(a_media(token, ask, sim_world), 10);
             assert_eq!(ask.head().graphic_object, handle);
         });
     }
@@ -860,13 +828,13 @@ fn particle_draws_follow_visible_motion_without_moving_the_save_or_expiration() 
                 assert_eq!(save(sim_world), hidden);
                 effects(graphics).clear_queues(None, sim_world);
             }
-            assert_eq!(step_at(token, e, tick, sim_world).0, 0);
+            assert_eq!(step_at(token, e, tick, sim_world).ok().unwrap().0, 0);
             assert!(region(graphics, i - 1, 0).is_empty());
             assert_eq!(region(graphics, i, 0), [e.id()]);
             assert_eq!(save(sim_world), hidden);
         }
         assert_eq!(
-            step_at(token, e, EeGfxEffectTick { game_clock: 1001.0, ..Default::default() }, sim_world).0,
+            step_at(token, e, EeGfxEffectTick { game_clock: 1001.0, ..Default::default() }, sim_world).ok().unwrap().0,
             REMOVE
         );
         e.release(sim_world);
@@ -986,8 +954,7 @@ fn a_2d_effect_saves_and_loads_its_parts() {
             true
         )
     );
-    let log = take();
-    assert!(log.contains(&format!("media load {:x}", addr(&*o))), "{log:?}");
+    take();
     for x in [e, copy] {
         fx(x, |o| o.head.unit = EffectUnitSlot::Empty);
         // SAFETY: the last reference

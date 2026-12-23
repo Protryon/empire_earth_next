@@ -678,3 +678,48 @@ earlysevere earlyanchor +
 earlyspace earlyanchor +
 earlyhold earlyanchor +
 earlycover earlyanchor +
+fishspot - econ@47154a0c78 +
+fishsea - econ@47154a0c78 resource@47154a0c78 +
+fishverify fishsea +fishspot
+fishdocks fishsea +
+fishnearby fishsea +
+fishport fishsea +
+fishguard fishsea militia@855379d01a +earlycall +earlyanchor +earlysevere
+earlyhalf earlysevere +
+earlyfair earlysevere +
+earlykeep earlysevere +
+campwatch - army@47154a0c78 +forcewatch
+keepwatch earlykeep army@47154a0c78 +forcewatch
+lastready - units@47154a0c78 +payready
+lastpay lastready +
+lastpush lastready +
+keeppay lastpay militia@855379d01a +earlycall +earlyanchor +earlysevere +earlykeep
+keeppush lastpush militia@855379d01a +earlycall +earlyanchor +earlysevere +earlykeep
+aimwatch - lib/groups@47154a0c78 +
+aimorder - lib/groups@47154a0c78 +
+aimpace - lib/groups@47154a0c78 +
+aimclose - lib/groups@47154a0c78 +
+netlook fishsea build@47154a0c78 +
+netsafe fishsea build@47154a0c78 +
+netring netsafe +
+plotwatch - build@47154a0c78 +netlook
+plotsafe - build@47154a0c78 +netsafe
+plotring plotsafe +netring
+plotclosed plotring +
+plotinner plotring +
+plotboth plotinner +plotclosed
+netshelter netring +plotclosed
+nethome netring +plotinner
+netclear fishsea build@47154a0c78 +
+plotclear - build@47154a0c78 +netclear
+netcore netclear +
+plotcore - build@47154a0c78 +netclear +netcore
+netfirst netclear +
+plotfirst - build@47154a0c78 +netclear +netfirst
+netquiet netclear +
+plotquiet - build@47154a0c78 +netclear +netquiet
+centerwatch plotwatch +
+fieldwatch centerwatch +
+netwatch fishsea build@47154a0c78 +netlook +centerwatch +fieldwatch
+netfixed netclear +
+plotfixed - build@47154a0c78 +netclear +netfixed

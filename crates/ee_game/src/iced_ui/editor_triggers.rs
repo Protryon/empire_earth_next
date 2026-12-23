@@ -14,6 +14,7 @@
 //!   `editor::scenario_editor_ffi` / safe toolkit control ops (never `with_world_mut`).
 
 use crate::editor::editor_form::MINIMAP_SIZE;
+use crate::editor::editor_groups::EditorPage;
 use ee_iced::{
     toggle_tree_node, EditorWidgetSkin, Element, FlatButton, FlatButtonSkin, PaletteItem, PaletteList, ProbeWrap,
     PropertyChange, PropertyGrid, PropertyRow, PropertyValue, TreeNode, UiRenderer,
@@ -2039,7 +2040,7 @@ pub enum Message {
     Minimap(scenario_editor::EditorMinimapInput),
     JumpToEntry(u32, u32),
     SelectSubScreen(TriggerSubScreen),
-    SwitchFormTab(usize),
+    SwitchFormTab(EditorPage),
     BackToEditor,
     ToggleHideUi,
     EntryToolbar(EntryToolbarOp),
@@ -2271,10 +2272,10 @@ impl EditorTriggersScreen {
                 self.open_combo = None;
                 vec![Action::ShowTab(sub)]
             }
-            Message::SwitchFormTab(idx) => vec![Action::Toolbar(ToolbarCommand::Tab(idx as u32))],
+            Message::SwitchFormTab(page) => vec![Action::Toolbar(ToolbarCommand::Tab(page))],
             Message::BackToEditor => {
                 // Switch back to the Map tab (index 0) on `EEUIFScenarioEditor`.
-                vec![Action::Toolbar(ToolbarCommand::Tab(0))]
+                vec![Action::Toolbar(ToolbarCommand::Tab(EditorPage::Map))]
             }
             Message::ToggleHideUi => {
                 self.snapshot.ui_hidden = !self.snapshot.ui_hidden;
@@ -2728,7 +2729,7 @@ impl EditorTriggersScreen {
                 &self.assets.chrome,
                 sx,
                 sy,
-                Some(4),
+                EditorPage::Triggers,
                 Message::SwitchFormTab,
                 Message::BackToEditor,
                 Message::Toolbar,
@@ -3166,7 +3167,7 @@ impl EditorTriggersScreen {
             &self.assets.chrome,
             sx,
             sy,
-            Some(4),
+            EditorPage::Triggers,
             Message::SwitchFormTab,
             Message::BackToEditor,
             Message::Toolbar,

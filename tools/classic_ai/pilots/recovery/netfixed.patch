@@ -1,0 +1,17 @@
+--- a/classic_lua/build.lua
++++ b/classic_lua/build.lua
+@@ -561,4 +561,14 @@
+ -- a cell, some of the planting positions can still be usable.
+ local function fields_blocked(x, y)
++    -- A raid can move on before the fields open. Check for a known
++    -- armed building in the influence cells around the proposed site.
++    local held = false
++    for _, m in ipairs(ai.memory{enemy = true, armed = true, buildings = true}) do
++        if math.abs(m.x // 9 - x // 9) <= 1 and math.abs(m.y // 9 - y // 9) <= 1 then
++            held = true
++            break
++        end
++    end
++    if not held then return false end
+     for dy = -2, 2, 2 do
+         for dx = -2, 2, 2 do

@@ -1,12 +1,13 @@
 //! What opening and closing the editor changes in the game's view: the camera flags, the render list, the mouse, the
 //! sounds and the mini map ([`EditorStage`]), in the original's order.
 
+use crate::editor::editor_groups::TabKey;
 use ee_sim::world::camera_targets::CameraTargets;
 
 pub(crate) trait EditorStage {
     fn fade_in(&mut self);
-    /// The Players page refreshed (its group).
-    fn refresh_players(&mut self, players: usize, sim_world: &mut ee_sim::World);
+    /// The Players page refreshed .
+    fn refresh_players(&mut self, players: TabKey, sim_world: &mut ee_sim::World);
     /// The music paused, the ambient sounds stopped and paused.
     fn pause_sounds(&mut self);
     /// The edge scroll's edges the window less a pixel.
@@ -37,7 +38,7 @@ fn editor_view(width: f32) -> [f32; 4] {
 pub(crate) fn open_world<S: EditorStage>(
     stage: &mut S,
     camera: &CameraTargets,
-    players: usize,
+    players: TabKey,
     scroll: usize,
     sim_world: &mut ee_sim::World,
 ) -> [f32; 4] {
@@ -71,7 +72,7 @@ mod tests {
     #[derive(Clone, Copy, Debug, PartialEq)]
     enum Step {
         FadeIn,
-        Players(usize),
+        Players(TabKey),
         Sounds,
         Edges(usize),
         EditorView(bool),
@@ -97,7 +98,7 @@ mod tests {
         fn fade_in(&mut self) {
             self.step(Step::FadeIn);
         }
-        fn refresh_players(&mut self, players: usize, _: &mut ee_sim::World) {
+        fn refresh_players(&mut self, players: TabKey, _: &mut ee_sim::World) {
             self.step(Step::Players(players));
         }
         fn pause_sounds(&mut self) {
@@ -139,14 +140,16 @@ mod tests {
     fn opening_uses_the_editor_camera_during_view_changes() {
         let camera = CameraTargets::default();
         camera.set_following(true);
+        let form = crate::ui_runtime::world_form::FormKey::from_word(0x305).unwrap();
+        let players = TabKey { form, page: crate::editor::editor_groups::EditorPage::Players };
         let mut stage = Rec(&camera, Vec::new());
-        let saved = open_world(&mut stage, &camera, 0x305, 0x44, &mut ee_sim::World::new());
+        let saved = open_world(&mut stage, &camera, players, 0x44, &mut ee_sim::World::new());
         assert_eq!(saved, [0.0, 25.0, 1023.0, 783.0]);
         assert_eq!(
             stage.1,
             [
                 (Step::FadeIn, false),
-                (Step::Players(0x305), false),
+                (Step::Players(players), false),
                 (Step::Sounds, false),
                 (Step::Edges(0x44), false),
                 (Step::EditorView(true), true),

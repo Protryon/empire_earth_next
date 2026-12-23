@@ -235,6 +235,7 @@ resource,key,text
 "EELobbyGame","StartGameError","開始遊戲錯誤"
 "EELobbyGameStatus","CorruptBinaries","1個或更多的《世紀帝國》檔案毀損或版本不符"
 "EELobbyGameStatus","InvalidVersion","你的遊戲版本與主機端版本不相同"
+"EELobbyGameStatus","ModsMismatch","你的模組與主機端的模組不相同。請以相同的順序使用相同的模組。"
 "EELobbyGameStatus","NotInSavedGame","你並非遊戲存檔內紀錄的一員"
 "EELobbyInterface","ErrorReadingFile","讀取檔案時發生錯誤"
 "EELobbyInterface","LoadGameError","載入遊戲錯誤"

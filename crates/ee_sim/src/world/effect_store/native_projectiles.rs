@@ -5,7 +5,7 @@ use super::{Attachment, Binding, EffectHandle, GraphicKind, Projectiles};
 use crate::world::graphic_effects::GraphicEffectId;
 use crate::{
     app::storm::archive::SavedFootprint,
-    ids::SavedUnitId,
+    ids::{SavedUnitId, UnitHandle},
     units::save_prim::NativeFields,
     world::effect_store::tracer::{Projectile, ProjectileClock, ShotFlight, Tracer},
     World,
@@ -176,8 +176,8 @@ struct Admission {
     binding: Binding,
     handle: EffectHandle,
     graphic: GraphicEffectId,
-    unit: u64,
-    target: Option<u64>,
+    unit: Option<UnitHandle>,
+    target: Option<UnitHandle>,
     flight: Option<Projectile>,
 }
 
@@ -278,8 +278,8 @@ fn admission(
         binding,
         handle,
         graphic,
-        unit: world.units().handle_of(source).unwrap(),
-        target: target.and_then(|key| world.units().handle_of(key)),
+        unit: world.units().key_of(source),
+        target: target.and_then(|key| world.units().key_of(key)),
         flight,
     }))
 }
@@ -359,7 +359,7 @@ impl World {
         // A beam may hold the same unit twice. Reject any holder overflow
         // before adding the first reference or advancing the counter.
         let mut counts = std::collections::BTreeMap::new();
-        for member in pending.iter().flat_map(|p| std::iter::once(p.unit).chain(p.target)) {
+        for member in pending.iter().flat_map(|p| p.unit.into_iter().chain(p.target)) {
             let key = self.units().id_of_handle(member).ok_or("missing native effect endpoint")?;
             let count = counts.entry(key).or_insert(self.units().holders(key).ok_or("missing native effect holders")?);
             *count = count.checked_add(1).ok_or("native effect holder overflow")?;

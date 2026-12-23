@@ -555,7 +555,7 @@ mod tests {
         stats.fields.mMaxVelocity = 50.;
         stats.fields.mMaxAngularVelocity = 1.;
         let mut unit = Box::new(crate::world::Unit::new(true));
-        unit.unit.mStats = crate::ids::StatsHandle::from_u64(world.register_upgrade(stats));
+        unit.unit.mStats = Some(world.register_upgrade(stats));
         unit.complex.mFlightTime = 3;
         unit.complex.mVelocity = 1.;
         let matrix = identity_at(0., 0., 10.);
@@ -632,7 +632,7 @@ mod tests {
         world.unit_classes_mut().insert(class, record);
         let mut stats = crate::world::UnitClassUpgrade::new(None);
         stats.fields.mMaxVelocity = 12.;
-        u.unit.mStats = crate::ids::StatsHandle::from_u64(world.register_upgrade(stats));
+        u.unit.mStats = Some(world.register_upgrade(stats));
         u.unit.mUnitClass = Some(class);
         u.complex.mFlightTime = -7;
         u.complex.mOrientation.pitch = -0.75;
@@ -656,7 +656,7 @@ mod tests {
         stats.fields.mMaxAngularVelocity = 3.;
         stats.fields.mBC = 5.;
         let mut unit = Box::new(crate::world::Unit::new(true));
-        unit.unit.mStats = crate::ids::StatsHandle::from_u64(world.register_upgrade(stats));
+        unit.unit.mStats = Some(world.register_upgrade(stats));
         unit.complex.mVelocity = 1.;
         unit.physical_model.location.m[0][3] = 12.;
         let (id, handle) = world.units_mut().insert(unit, true);
@@ -686,7 +686,7 @@ mod tests {
         stats.fields.mMaxAngularVelocity = 2.;
         stats.fields.mInverseAngularAcceleration = 3.;
         let h = world.register_upgrade(stats);
-        unit.unit.mStats = crate::ids::StatsHandle::from_u64(h);
+        unit.unit.mStats = Some(h);
         let mut group = crate::world::Group::default();
         group.fields.mMovesTogether = true;
         group.fields.mSpeed = 10.;

@@ -30,6 +30,7 @@ pub const fn source(code: ProblemCode) -> Source {
         P::GameFull => Lobby("LobbyGameStatus", "GameFull"),
         P::GameStarted => Lobby("LobbyGameStatus", "GameInProgress"),
         P::IdentityMismatch => Lobby("EELobbyGameStatus", "InvalidVersion"),
+        P::ModsMismatch => Lobby("EELobbyGameStatus", "ModsMismatch"),
         P::NotReady => Lobby("Service", "NotReady"),
         P::FilesMissing => Lobby("Service", "FilesMissing"),
         P::TooLarge => Lobby("Service", "TooLarge"),
@@ -121,6 +122,7 @@ mod tests {
         assert_eq!(en(ProblemCode::GameStarted), "The game is already in progress.");
         assert_eq!(en(ProblemCode::WrongPassword), "The password is invalid.");
         assert_eq!(en(ProblemCode::IdentityMismatch), "Your game version does not match the host's version.");
+        assert!(en(ProblemCode::ModsMismatch).starts_with("Your mods do not match the host's."));
         assert_eq!(en(ProblemCode::WeakPassword), "(Must be at least 8 characters long)");
         assert_eq!(en(ProblemCode::RateLimited), "Too many requests. Please wait a moment.");
         let de = strings("de");

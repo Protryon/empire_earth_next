@@ -128,12 +128,9 @@ pub trait ActionHost: PlacementHost {
     fn map_player(&self, slot: usize, world: &World) -> Option<MapPlayer>;
     /// Build the map; returns the camera's location.
     fn random_map(&mut self, plan: &RandomMapPlan, world: &mut World) -> [f32; 3];
-    /// Load the media of the player's pending units and put them in the world.
+    /// Give the player's pending units their models and put them in the world.
     fn add_pending(&mut self, slot: usize, world: &mut World);
 
-    /// Load the media of the class a technology builds.
-    fn load_technology_media(&mut self, player: i32, technology: i32, world: &mut World);
-    fn unload_technology_media(&mut self, player: i32, technology: i32, world: &mut World);
     fn plan_wall(&mut self, wall: SewWall, world: &mut World);
     fn build_gate(&mut self, gate: SewGate, world: &mut World);
     /// The unit tab places its selected class again.
@@ -145,7 +142,7 @@ pub trait ActionHost: PlacementHost {
 pub struct SewWall {
     pub start: (f32, f32),
     pub end: (f32, f32),
-    pub player: i32,
+    pub player: PlayerId,
     pub technology: i32,
 }
 
@@ -154,7 +151,7 @@ pub struct SewWall {
 pub struct SewGate {
     pub x: i32,
     pub y: i32,
-    pub player: i32,
+    pub player: PlayerId,
     pub technology: i32,
     pub direction: i32,
 }
@@ -387,16 +384,15 @@ impl SewAction {
         }
     }
 
-    /// `EESEAPlaceWall::Place`: the wall's media loaded, the line queued, the action posted.
-    pub fn place_wall<H: ActionHost + ?Sized>(&mut self, h: &mut H, wall: SewWall, world: &mut World) {
+    /// `EESEAPlaceWall::Place`: the line queued, the action posted.
+    pub fn place_wall<H: ActionHost + ?Sized>(&mut self, h: &mut H, wall: SewWall) {
         if let SewKind::PlaceWall { walls } = &mut self.kind {
-            h.load_technology_media(wall.player, wall.technology, world);
             walls.push(wall);
             h.post(self.owner);
         }
     }
 
-    /// `EESEAPlaceGate::Place`: when every ghost can be placed, the gate's media loaded, the gate queued and the
+    /// `EESEAPlaceGate::Place`: when every ghost can be placed, the gate queued and the
     /// action posted (under the ghosts' lock); whether it was.
     pub fn place_gate<H: ActionHost + ?Sized>(&mut self, h: &mut H, gate: SewGate, world: &mut World) -> bool {
         let owner = self.owner;
@@ -404,7 +400,6 @@ impl SewAction {
         h.with_placement(|h| {
             let placed = (0..h.ghost_count(world)).all(|k| h.ghost(k, world).is_some_and(|ghost| ghost.can_place));
             if placed {
-                h.load_technology_media(gate.player, gate.technology, world);
                 gates.push(gate);
                 h.post(owner);
             }
@@ -437,13 +432,11 @@ impl SewAction {
             SewKind::PlaceWall { walls } => {
                 while let Some(wall) = walls.pop() {
                     h.plan_wall(wall, world);
-                    h.unload_technology_media(wall.player, wall.technology, world);
                 }
             }
             SewKind::PlaceGate { gates } => {
                 while let Some(gate) = gates.pop() {
                     h.build_gate(gate, world);
-                    h.unload_technology_media(gate.player, gate.technology, world);
                 }
                 h.select_unit_type(world);
             }
@@ -753,9 +746,6 @@ mod tests {
         fn board(&mut self, _: Boarding, _: ClassId, _: &mut World) -> Option<SavedUnitId> {
             unreachable!()
         }
-        fn load_class_media(&mut self, _: PlayerId, _: ClassId, _: &mut World) {
-            unreachable!()
-        }
         fn create(&mut self, _: SepPlaced, _: &mut World) {
             unreachable!()
         }
@@ -932,17 +922,18 @@ mod tests {
             self.note(format!("add pending: {slot}"));
         }
 
-        fn load_technology_media(&mut self, player: i32, technology: i32, _: &mut World) {
-            self.note(format!("load media: {player} {technology}"));
-        }
-        fn unload_technology_media(&mut self, player: i32, technology: i32, _: &mut World) {
-            self.note(format!("unload media: {player} {technology}"));
-        }
         fn plan_wall(&mut self, wall: SewWall, _: &mut World) {
-            self.note(format!("wall: {:?} to {:?} {} {}", wall.start, wall.end, wall.player, wall.technology));
+            self.note(format!("wall: {:?} to {:?} {} {}", wall.start, wall.end, wall.player.index(), wall.technology));
         }
         fn build_gate(&mut self, gate: SewGate, _: &mut World) {
-            self.note(format!("gate: {} {} {} {} {}", gate.x, gate.y, gate.player, gate.technology, gate.direction));
+            self.note(format!(
+                "gate: {} {} {} {} {}",
+                gate.x,
+                gate.y,
+                gate.player.index(),
+                gate.technology,
+                gate.direction
+            ));
         }
         fn select_unit_type(&mut self, _: &mut World) {
             self.note("select unit type");
@@ -1075,35 +1066,28 @@ mod tests {
 
     #[test]
     fn walls_and_gates_run_last_queued_first() {
+        let player = |slot| PlayerId::new(slot).unwrap();
         let world = &mut World::new();
         let mut h = Rec::new();
         let mut w = make(&mut h, SewKind::PlaceWall { walls: Vec::new() }, world);
-        w.place_wall(&mut h, SewWall { start: (1.0, 2.0), end: (3.0, 4.0), player: 1, technology: 7 }, world);
-        w.place_wall(&mut h, SewWall { start: (5.0, 6.0), end: (7.0, 8.0), player: 2, technology: 8 }, world);
-        assert_eq!(h.log, ["load media: 1 7", "post: 256", "load media: 2 8", "post: 256"]);
+        w.place_wall(&mut h, SewWall { start: (1.0, 2.0), end: (3.0, 4.0), player: player(1), technology: 7 });
+        w.place_wall(&mut h, SewWall { start: (5.0, 6.0), end: (7.0, 8.0), player: player(2), technology: 8 });
+        assert_eq!(h.log, ["post: 256", "post: 256"]);
         h.log.clear();
         w.run(&mut h, world);
-        assert_eq!(
-            h.log,
-            [
-                "wall: (5.0, 6.0) to (7.0, 8.0) 2 8",
-                "unload media: 2 8",
-                "wall: (1.0, 2.0) to (3.0, 4.0) 1 7",
-                "unload media: 1 7"
-            ]
-        );
+        assert_eq!(h.log, ["wall: (5.0, 6.0) to (7.0, 8.0) 2 8", "wall: (1.0, 2.0) to (3.0, 4.0) 1 7"]);
         let mut g = make(&mut h, SewKind::PlaceGate { gates: Vec::new() }, world);
         h.ghosts_ok = false;
         h.log.clear();
-        assert!(!g.place_gate(&mut h, SewGate { x: 1, y: 2, player: 1, technology: 3, direction: 2 }, world));
+        assert!(!g.place_gate(&mut h, SewGate { x: 1, y: 2, player: player(1), technology: 3, direction: 2 }, world));
         assert_eq!(h.log, ["enter", "leave"]);
         h.log.clear();
         h.ghosts_ok = true;
-        assert!(g.place_gate(&mut h, SewGate { x: 4, y: 5, player: 1, technology: 3, direction: 0 }, world));
-        assert_eq!(h.log, ["enter", "load media: 1 3", "post: 256", "leave"]);
+        assert!(g.place_gate(&mut h, SewGate { x: 4, y: 5, player: player(1), technology: 3, direction: 0 }, world));
+        assert_eq!(h.log, ["enter", "post: 256", "leave"]);
         h.log.clear();
         g.run(&mut h, world);
-        assert_eq!(h.log, ["gate: 4 5 1 3 0", "unload media: 1 3", "select unit type"]);
+        assert_eq!(h.log, ["gate: 4 5 1 3 0", "select unit type"]);
     }
 
     #[test]

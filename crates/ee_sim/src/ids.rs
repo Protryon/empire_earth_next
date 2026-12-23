@@ -416,6 +416,8 @@ define_opaque_handle! {
     PlayerHandle = Player;
     /// An installed map.
     MapHandle = Map;
+    /// A tile of an installed map: the map's serial and the tile's index plus one.
+    TileHandle;
     /// A unit class, registered or pending.
     UnitClassHandle = UnitClass;
     /// Non-zero handle to a player's unit-class upgrade record (`UnitClassUpgrade`).
@@ -527,8 +529,8 @@ impl UnitHandleKey for usize {
     }
 }
 
-/// What a lookup of a herd, a town or a pathing area takes: the handle, a handle that may be missing, or the integer
-/// that code not yet converted passes on. The integer forms go with the last `u64` that names one of them.
+/// What a lookup of a herd, a town, a pathing area, a map, a tile or a unit-class upgrade takes: the handle, a handle
+/// that may be missing, or the integer that code not yet converted passes on. The integer forms go with the last `u64` that names one of them.
 pub trait HandleKey<H>: Copy {
     fn key(self) -> Option<H>;
 }
@@ -560,7 +562,7 @@ macro_rules! handle_keys {
     };
 }
 
-handle_keys! { AreaHandle HerdHandle TownHandle }
+handle_keys! { AreaHandle HerdHandle MapHandle StatsHandle TileHandle TownHandle }
 
 /// An area of any owner: the three share their record (`EEAIArea`), and the map's serial table lists all of them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]

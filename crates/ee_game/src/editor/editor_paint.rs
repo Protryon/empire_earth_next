@@ -1,6 +1,8 @@
 //! Editor paint gestures. The terrain and elevation tabs own their strokes. The game view
 //! supplies map picks and the action queue runs each posted change.
 use crate::editor::editor_elevation::ElevationTool;
+#[cfg(not(test))]
+use crate::editor::editor_groups::EditorPage;
 use crate::ui_host::game_cpp::{Cpp, EditorKey, EeScreensShimLongOut as OutL};
 use ee_base::math::types::{Ge2DPoint, Ge3DLine, Ge3DPlane, Ge3DPoint, GeVector};
 use ee_base::math::um;
@@ -180,7 +182,7 @@ pub(crate) mod live {
             (0., 0., obj_direct::gb_window_width(), obj_direct::gb_window_height())
         };
         Ffi.mouse_set_bounds(l, t, r, b);
-        let scroll = editor::editor_handle(crate::editor::editor_form::EE_SCREENS_SEFM_EDGE_SCROLL);
+        let scroll = editor::shown_edge_scroll();
         if scroll != 0 {
             crate::ui_host::ui15a_direct::ga_set_edges(scroll, l, t, r - 1., b - 1.);
         }
@@ -269,9 +271,7 @@ pub(crate) mod live {
                 Drag::Left(stroke, action) => {
                     if !Ffi.mouse_left_down() || Ffi.mouse_left_just_unpressed() {
                         bound(false);
-                        if state.current_tab == crate::editor::editor_groups::TAB_ELEVATION as usize
-                            && Ffi.mouse_right_down()
-                        {
+                        if state.current_tab == EditorPage::Elevation && Ffi.mouse_right_down() {
                             self.grab(at, sim_world);
                         }
                         return;

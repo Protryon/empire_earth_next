@@ -233,12 +233,7 @@ impl<'a, W: ContagionRuntime> ContagionSession<'a, W> {
             use crate::world::effects::{EffectPlace, EffectRequest};
             world.emit_effect(EffectRequest {
                 graphic_effect: effect as u64,
-                place: EffectPlace::Unit {
-                    unit: UnitHandle::opt_u64(record.complex),
-                    keeps_unit: false,
-                    tag_point: 0,
-                    goal_index: 0,
-                },
+                place: EffectPlace::Unit { unit: record.complex, keeps_unit: false, tag_point: 0, goal_index: 0 },
             });
         }
         true

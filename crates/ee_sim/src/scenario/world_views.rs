@@ -500,7 +500,7 @@ impl<'a, 'view> ScenarioEdit<'a, 'view> {
         {
             self.world.emit_effect(EffectRequest {
                 graphic_effect: graphic.handle() as u64,
-                place: EffectPlace::Unit { unit: unit.raw_u64(), keeps_unit: false, tag_point: 0, goal_index: 0 },
+                place: EffectPlace::Unit { unit: Some(*unit), keeps_unit: false, tag_point: 0, goal_index: 0 },
             });
             Some(GraphicTarget::IconQueued)
         } else {

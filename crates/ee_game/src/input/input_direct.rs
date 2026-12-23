@@ -92,9 +92,6 @@ pub(crate) fn keyboard_resume() {
 pub(crate) fn keyboard_suspend() {
     system::keyboard().inspect(|k| k.suspend());
 }
-pub(crate) fn mouse_refresh() {
-    msg_direct::system_mouse_refresh()
-}
 pub(crate) fn mouse_resume() {
     system::mouse().inspect(|m| m.resume());
 }
@@ -109,9 +106,6 @@ pub(crate) fn mouse_x() -> f32 {
 }
 pub(crate) fn mouse_y() -> f32 {
     msg_direct::mouse_position().y
-}
-pub(crate) fn mouse_update() {
-    msg_direct::mouse_update()
 }
 pub(crate) fn mf_mouse_position(x: f32, y: f32) {
     msg_direct::mouse_set_position(ee_base::math::types::Ge2DPoint { x, y })

@@ -67,7 +67,7 @@ fn dispatch(answer: Question, sim_world: &mut ee_sim::World) {
             let _ = crate::menu::campaign_editor_ffi::dispatch(event, sim_world);
         }
         Question::Scenario(event) => {
-            let _ = crate::editor::scenario_editor_ffi::dispatch(0, event, sim_world);
+            let _ = crate::editor::scenario_editor_ffi::dispatch(None, event, sim_world);
         }
         Question::Civilization { which, form } => {
             crate::civilization::civ_whole_ffi::ee_screens_cb_answer(which, form, sim_world)

@@ -241,6 +241,25 @@ graphics thread waited once for 32 ms in one game, although no thread held the t
 the busy machine had taken a thread off its processor.
 
 Pictures, 0246f1ec3c against the same base without the lock change and this slice: the 9 stone frames and the 8 of the
-revealed map agree (largest channel difference 6). Against 036d9fe1d9 all 27 core frames agree but three taken after the
-game had run on (stone-later-mid, stone-volcano-later, map-home-later): people and lava rocks are in another phase. The
-base without these two changes differs from 036d9fe1d9 in the same three.
+revealed map agree (largest channel difference 6). Against 036d9fe1d9 all 27 core frames
+agree but stone-later-mid, stone-volcano-later (its crater check fails) and map-home-later. The next section says why.
+
+## Three core frames changed with a computer player's script
+
+In stone-volcano-later the lava pool is the same, the rock above it hangs a little higher, and a second rock with its
+flames and smoke is missing. No drawing code did it. `render_compare` plays with the checkout's `data/ai`, and ebc298f42b
+(Classic staffs berry bushes that share a drop site) lets the computer player send two citizens elsewhere at 130 s of
+game time: another game from there on. The likely link to the rocks is the random series that both draw from; that link
+was not traced.
+
+One build (38a031aec3), only `data/ai` exchanged; "old" is the run of 036d9fe1d9, "new" the later base's:
+
+| `data/ai` of | stone-later-mid, stone-volcano-later | map-home-later |
+|---|---|---|
+| 036d9fe1d9 | old | not played |
+| 97e9ea6695, the commit's parent | old | old |
+| ebc298f42b | new | new |
+| 38a031aec3 | new | not played |
+
+Each entry means equal to that run within 0.0001% of the pixels (largest channel difference 8) and different from the
+other. So the code between the two builds changes none of the three frames.

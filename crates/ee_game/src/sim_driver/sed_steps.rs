@@ -5,14 +5,17 @@
 //! [`super::editor`]'s; the C++ objects are reached through [`super::sed_host`].
 #![allow(clippy::unnecessary_cast)] // c_long and c_ulong are 32 bits on Windows, 64 on LP64
 
+#[cfg(not(test))]
+use crate::editor::editor_groups::EditorPage;
 use crate::gamecpp as gc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::GeTransformation;
 use ee_render::cformat::{atof, strtoul_0};
+use ee_sim::ids::SavedUnitId;
 #[cfg(not(test))]
-use ee_sim::ids::{ClassId, PlayerId, SavedUnitId};
+use ee_sim::ids::{ClassId, PlayerId};
 
 use super::editor::Step;
 use super::options::c_atol;
@@ -461,17 +464,29 @@ fn paint(
     #[cfg(test)]
     let _ = (owner, kind, area);
 }
+
 /// The text of a word ('_' a space).
 fn spaced(word: Option<&String>) -> String {
     word.map_or_else(String::new, |w| w.replace('_', " "))
 }
 
+#[cfg(not(test))]
+fn player_slot(slot: i32) -> PlayerId {
+    PlayerId::from_index(slot as usize).expect("a player slot")
+}
+
 /// Keep the historic bit order at the text boundary. Placement code reads booleans directly.
-fn unit_summary(state: crate::editor::editor_unit::UnitState, under: i32, angle: f32, ghosts: u32) -> String {
+fn unit_summary(
+    state: crate::editor::editor_unit::UnitState,
+    under: Option<SavedUnitId>,
+    angle: f32,
+    ghosts: u32,
+) -> String {
     let flags = u8::from(state.placing)
         | (u8::from(state.placing_wall) << 1)
         | (u8::from(state.placing_gate) << 2)
         | (u8::from(state.gate_held) << 3);
+    let under = under.map_or(-1, |unit| unit.raw() as i32);
     format!(
         "  unit tab flags={flags} under={under} list={}/{}/{} angle={angle:.4} ghosts={ghosts}",
         state.type_mode, state.sort_mode, state.layer
@@ -530,7 +545,9 @@ fn with_command(
     let code: Code = match c {
         "tab" => Box::new(|_, sim_world| {
             #[cfg(not(test))]
-            crate::editor::editor_form_ffi::select_tab(l(1) as u32, sim_world);
+            if let Some(page) = EditorPage::from_index(l(1) as usize) {
+                crate::editor::editor_form_ffi::select_page(page, sim_world);
+            }
         }),
         "blank" => Box::new(|_, sim_world| {
             #[cfg(not(test))]
@@ -581,7 +598,7 @@ fn with_command(
                 action.place_push(crate::editor::editor_place::SepPlaced {
                     container: None,
                     t,
-                    player: PlayerId::from_index(l(1) as usize).expect("a player slot"),
+                    player: player_slot(l(1)),
                     class: ClassId::new(l(2) as u16),
                     animation,
                 });
@@ -697,9 +714,7 @@ fn with_command(
                 });
             }
             drop(guard);
-            if let Some(tab) = x::unit_tab() {
-                tab.set_under_mouse(-1, sim_world);
-            }
+            sim_world.editor.unit_under_mouse = None;
             #[cfg(not(test))]
             if let Some(action) = x::action_ref(a) {
                 action.put_down(placement(), sim_world);
@@ -710,10 +725,12 @@ fn with_command(
             let a = sea_new(SewKind::PlaceWall { walls: Vec::new() }, sim_world);
             #[cfg(not(test))]
             if let Some(action) = x::action_ref(a) {
-                action.place_wall(
-                    SewWall { start: (f(3), f(4)), end: (f(5), f(6)), player: l(1), technology: l(2) },
-                    sim_world,
-                );
+                action.place_wall(SewWall {
+                    start: (f(3), f(4)),
+                    end: (f(5), f(6)),
+                    player: player_slot(l(1)),
+                    technology: l(2),
+                });
             }
             x::deref(a, sim_world);
         }),
@@ -723,7 +740,7 @@ fn with_command(
             #[cfg(not(test))]
             if let Some(action) = x::action_ref(a) {
                 action.place_gate(
-                    SewGate { x: l(3), y: l(4), player: l(1), technology: l(2), direction: l(5) },
+                    SewGate { x: l(3), y: l(4), player: player_slot(l(1)), technology: l(2), direction: l(5) },
                     placement(),
                     sim_world,
                 );
@@ -781,12 +798,9 @@ fn with_command(
         "placeghost" | "drop" => Box::new(|out, sim_world| {
             // placeghost PLAYER [UNIT] | drop [UNIT]
             ee_sim::app::active::flush_world(target().0, sim_world); // the units placed before are in the world, as a person finds them
-            let tab = x::unit_tab();
             let word = if c == "drop" { 1 } else { 2 };
-            let under = if w.len() > word { unit_ref(target().0, &w[word], sim_world) as i32 } else { -1 };
-            if let Some(tab) = &tab {
-                tab.set_under_mouse(under, sim_world);
-            }
+            let under = (w.len() > word).then(|| unit_ref(target().0, &w[word], sim_world));
+            sim_world.editor.unit_under_mouse = under.filter(|&unit| unit != u32::MAX).map(SavedUnitId::new);
             let mut placed = true;
             if c == "drop" {
                 let a = MOVE.load(Ordering::Relaxed);
@@ -800,13 +814,11 @@ fn with_command(
                 let a = kept(&PLACE, SewKind::PlaceUnit(Default::default()), sim_world);
                 #[cfg(not(test))]
                 {
-                    let player = PlayerId::from_index(l(1) as usize).expect("a player slot");
+                    let player = player_slot(l(1));
                     placed = x::action_ref(a).is_some_and(|action| action.place_unit(player, placement(), sim_world));
                 }
             }
-            if let Some(tab) = &tab {
-                tab.set_under_mouse(-1, sim_world);
-            }
+            sim_world.editor.unit_under_mouse = None;
             clear_ghosts(target().0, sim_world);
             out.push(format!("  placed {}", if placed { "1" } else { "0" }));
         }),
@@ -1195,7 +1207,7 @@ fn with_command(
                 #[cfg(not(test))]
                 if let Some(crate::editor::editor_form::ToolbarRow::Tab(tab)) = x::toolbar_row(w1) {
                     if x::editor_snapshot().current_tab != tab {
-                        crate::editor::editor_form_ffi::select_tab(tab as u32, sim_world);
+                        crate::editor::editor_form_ffi::select_page(tab, sim_world);
                     }
                     return;
                 }
@@ -1551,8 +1563,8 @@ fn with_command(
         }),
         "unittab" => Box::new(|out, sim_world| {
             // the unit tab's placement state, its list state, rotation, cargo and ghosts
-            let (state, under, angle) =
-                x::unit_tab().map(|tab| (tab.state(), tab.under_mouse(), x::unit_angle(&tab))).unwrap_or_default();
+            let (state, angle) = x::unit_tab().map(|tab| (tab.state(), x::unit_angle(&tab))).unwrap_or_default();
+            let under = sim_world.editor.unit_under_mouse;
             let mut line = unit_summary(state, under, angle, ee_sim::app::ghosts::count_in(sim_world) as u32);
             let cargo = x::editor_snapshot().cargo;
             line += &format!(" cargo {}:", cargo.ids.len());
@@ -1739,7 +1751,7 @@ fn with_command(
                 Some(0x3f4) => return crate::ui_host::ui15a_direct::remove_cargo(x::editor(), sim_world),
                 Some(0x3f1) => {
                     return crate::editor::editor_unit_ffi::send_unit_event(
-                        x::tab_group(3),
+                        x::tab(EditorPage::Units),
                         crate::editor::editor_unit_ffi::UnitEvent::Select,
                         sim_world,
                     )
@@ -1988,12 +2000,12 @@ fn with_command(
                     let id = unit_ref(target().0, w.get(2).map_or("", |s| s.as_str()), sim_world) as u32;
                     let u = {
                         let world = &*sim_world;
-                        ee_sim::units::ffi::UnitLookup::Live.resolve_in(world, id)
+                        ee_sim::ids::UnitHandle::from_raw(ee_sim::units::ffi::UnitLookup::Live.resolve_in(world, id))
                     };
-                    if u != 0 && w1 == "add" {
-                        x::form_call(FormCommand::Select(u), sim_world);
-                    } else if u != 0 {
-                        x::form_call(FormCommand::Deselect(u), sim_world);
+                    match u {
+                        Some(u) if w1 == "add" => x::form_call(FormCommand::Select(u), sim_world),
+                        Some(_) => x::form_call(FormCommand::Deselect(u), sim_world),
+                        None => {}
                     }
                 }
             }
@@ -2043,7 +2055,9 @@ fn with_command(
             {
                 use crate::editor::editor_form::GroupCall;
                 let call = if w1 == "update" { GroupCall::Update } else { GroupCall::MouseMove([f(1), f(2)]) };
-                crate::editor::editor_groups_ffi::dispatch(x::tab_group(2), call, sim_world);
+                if let Some(tab) = x::tab(EditorPage::Terrain) {
+                    crate::editor::editor_groups_ffi::dispatch(tab, call, sim_world);
+                }
             }
         }),
         "brushhl" => Box::new(|_, _| {
@@ -2169,9 +2183,12 @@ mod tests {
         use crate::editor::editor_unit::UnitState;
         let state =
             UnitState { placing: true, placing_gate: true, type_mode: 2, sort_mode: 1, layer: 3, ..Default::default() };
-        assert_eq!(unit_summary(state, -1, 1.25, 2), "  unit tab flags=5 under=-1 list=2/1/3 angle=1.2500 ghosts=2");
+        assert_eq!(unit_summary(state, None, 1.25, 2), "  unit tab flags=5 under=-1 list=2/1/3 angle=1.2500 ghosts=2");
         let state = UnitState { placing_wall: true, gate_held: true, ..Default::default() };
-        assert_eq!(unit_summary(state, 8, 0., 0), "  unit tab flags=10 under=8 list=0/0/0 angle=0.0000 ghosts=0");
+        assert_eq!(
+            unit_summary(state, Some(SavedUnitId::new(8)), 0., 0),
+            "  unit tab flags=10 under=8 list=0/0/0 angle=0.0000 ghosts=0"
+        );
     }
 
     #[test]

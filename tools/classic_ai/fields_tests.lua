@@ -15,6 +15,7 @@ local memory = {t={epoch_count=ERA.space + 1, personality={claim_range=true}}}
 local rm = R.state(memory)
 local calls, answers
 ai = {}
+function ai.memory(q) assert(q.enemy and q.armed) return {} end
 function ai.keys(t)
     local list = {}
     for k in pairs(t) do list[#list+1] = k end

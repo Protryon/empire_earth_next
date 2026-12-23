@@ -5,8 +5,6 @@
 pub trait Button: Send + Sync {
     fn fields(&self) -> crate::tables::EeDataButtonFields;
     fn name(&self) -> &std::ffi::CStr;
-    fn count(&self) -> u32;
-    fn load_media(&self, load: bool) -> i32;
 }
 
 crate::issued_keys! {
