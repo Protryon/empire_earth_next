@@ -121,6 +121,7 @@ pub enum SaveFeature {
     PlayerRules,
     SharedFormations,
     ImprovedStats,
+    TextureLayers,
     Mods,
 }
 
@@ -941,7 +942,8 @@ pub fn load_live<H: WorldHost + ?Sized>(h: &mut H, sim_world: &mut crate::World)
         }
     }
     if h.has(SaveFeature::Mods) {
-        match crate::mods::SavedMods::load(h) {
+        let layers = h.has(SaveFeature::TextureLayers);
+        match crate::mods::SavedMods::load(h, layers) {
             Ok(state) => h.after_load(Pending::Mods(state), sim_world),
             Err(_) => return,
         }

@@ -301,6 +301,7 @@ fn predicate(feature: SaveFeature) -> fn(u32, u32) -> bool {
         SaveFeature::PlayerRules => EESaveHasPlayerRules,
         SaveFeature::SharedFormations => EESaveHasSharedFormations,
         SaveFeature::ImprovedStats => EESaveHasImprovedStats,
+        SaveFeature::TextureLayers => EESaveHasTextureLayers,
         SaveFeature::Mods => EESaveHasModState,
     }
 }
@@ -928,6 +929,7 @@ mod tests {
             (SharedFormations, 299),
             (ImprovedStats, 300),
             (Mods, 301),
+            (TextureLayers, 302),
         ] {
             let mut ctx = PwCtx::new(FileHandle::NULL, 0, minor - 1, crate::sim_world::cell());
             assert!(!ctx.has(feature), "{feature:?}");
