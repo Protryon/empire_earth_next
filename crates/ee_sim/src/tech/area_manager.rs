@@ -71,11 +71,7 @@ impl Healing {
         for &effect in target.complex.mAffectingAreaEffects.items.get(self.index..)? {
             self.index += 1;
             let Some(level) = records.healing_level(effect) else { continue };
-            let max = target
-                .unit
-                .mStats
-                .and_then(|id| world.upgrade(id.raw_u64()))
-                .map_or(0, |stats| stats.fields.mMaxHitPoints);
+            let max = target.unit.mStats.and_then(|id| world.upgrade(id)).map_or(0, |stats| stats.fields.mMaxHitPoints);
             let cinematic = WorldView::from_world(world).map_or(self.cinematic, |view| view.in_cinematic());
             return area_effect::healed_points((target.unit.mHitPoints, max), cinematic, level, elapsed);
         }

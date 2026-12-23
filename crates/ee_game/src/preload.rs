@@ -167,7 +167,7 @@ fn load_game(
             0xfe
         };
         let id = owner.command(|sim_world| {
-            let player = crate::gamecpp::map::local_player(sim_world);
+            let player = crate::gamecpp::map::local(sim_world);
             crate::gamecpp::player_id(player, sim_world)
         });
         let values = [slot, id, 0].map(crate::gamecpp::mrecord::EeGamecppMrValue::integer);

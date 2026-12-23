@@ -385,7 +385,7 @@ pub fn create_at_point<H: PlacementHost + ?Sized>(
     point: [f32; 3],
     x: i64,
     y: i64,
-    map: u64,
+    map: Option<crate::ids::MapHandle>,
     heading: f32,
     sim_world: &mut crate::World,
 ) -> Option<UnitHandle> {
@@ -405,7 +405,7 @@ pub(crate) fn place_pending_unit<H: PlacementHost + ?Sized>(
     player: Option<PlayerHandle>,
     point: [f32; 3],
     [x, y]: [i64; 2],
-    map: u64,
+    map: Option<crate::ids::MapHandle>,
     heading: f32,
     sim_world: &mut crate::World,
 ) -> Option<UnitHandle> {
@@ -414,15 +414,15 @@ pub(crate) fn place_pending_unit<H: PlacementHost + ?Sized>(
         unit = h.allocate_unit(
             class,
             player,
-            Placement::Tile { tile: [x as i32, y as i32], initialize: map != 0 },
+            Placement::Tile { tile: [x as i32, y as i32], initialize: map.is_some() },
             sim_world,
         );
     } else {
         let mut t = GeTransformation::IDENTITY;
         set_position(&mut t, point);
-        if map != 0 {
+        if map.is_some() {
             let mut ground = point;
-            h.ground_location(class, Some(map), &mut ground, sim_world);
+            h.ground_location(class, map, &mut ground, sim_world);
             set_position(&mut t, ground);
             if !is_building_category(kind.category) {
                 orient(h, kind, &mut t, map, heading, sim_world);
@@ -430,14 +430,14 @@ pub(crate) fn place_pending_unit<H: PlacementHost + ?Sized>(
         }
         let goal_count =
             if kind.pitch || kind.roll { h.class_profile(class, sim_world).goal_queues } else { kind.goal_queues };
-        if map != 0 {
+        if map.is_some() {
             let mut f = [t.m[2][3], 0.0, 0.0, 0.0];
             h.level_ground(class, map, [x as i32, y as i32], &mut f[0], sim_world);
             t.m[2][3] = f[0];
         }
         let complex = h.allocate_unit(class, player, Placement::Complex { matrix: t.m, queues: goal_count }, sim_world);
         unit = complex;
-        if map != 0 {
+        if map.is_some() {
             h.created(class, CreationEvent::ComplexCreated(complex), sim_world);
         }
     }
@@ -450,7 +450,7 @@ fn orient<H: UcHost + ?Sized>(
     h: &mut H,
     kind: ClassProfile,
     t: &mut GeTransformation,
-    map: u64,
+    map: Option<crate::ids::MapHandle>,
     heading: f32,
     sim_world: &crate::World,
 ) -> (f32, f32) {
@@ -604,7 +604,7 @@ pub fn base_create_unit<H: PlacementHost + ?Sized>(
         let goal_count =
             if kind.pitch || kind.roll { h.class_profile(class, sim_world).goal_queues } else { kind.goal_queues };
         let mut f = [t.m[2][3], 0.0, 0.0, 0.0];
-        h.level_ground(class, 0, [x as i32, y as i32], &mut f[0], sim_world);
+        h.level_ground(class, None, [x as i32, y as i32], &mut f[0], sim_world);
         t.m[2][3] = f[0];
         complex = h.allocate_unit(class, player, Placement::Complex { matrix: t.m, queues: goal_count }, sim_world);
         unit = complex;
@@ -1288,7 +1288,7 @@ impl super::step::UnitStep<'_> {
         let unit = self.key.and_then(|id| self.world.units().get(id));
         let launcher = self.world.unit_classes().by_handle(class);
         let projectile = launcher.and_then(|c| self.world.class(c.links.mProjectileClass?));
-        let stats = unit.and_then(|u| self.world.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats)));
+        let stats = unit.and_then(|u| self.world.upgrade(u.unit.mStats));
         Shot {
             projectile: projectile.map(|c| c.as_handle()),
             unit_type: unit.and_then(|u| self.world.class(u.unit.mUnitClass?)).map_or(0, |c| c.fields.mUnitType),

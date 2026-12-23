@@ -361,7 +361,7 @@ fn direct(
     let r = match op {
         // the world, the brush (the Rust bodies the C++ forwarded to)
         O::WorldMap => gc::map::map_in(sim_world) as i64,
-        O::NodeUnitPlayer => ee_sim::ids::PlayerHandle::opt_raw(gc::records::unit_player(p, sim_world)) as i64,
+        O::NodeUnitPlayer => ee_sim::ids::PlayerHandle::opt_raw(gc::records::owner_of(p, sim_world)) as i64,
         // the scenario manager's lists and texts (ee_sim scenario entry.rs)
         O::SmObjectIndex => {
             let objects = ee_sim::scenario::lists::ScenarioElementKind::Objects;

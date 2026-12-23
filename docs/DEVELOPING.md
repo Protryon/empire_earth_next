@@ -195,7 +195,7 @@ which build was further ahead at the cap (the scorecard's mixed share) instead. 
 outcomes (`sim_sprt.py oc`): with W-L-C, a true gain of 0 is called better in 0.3% of runs and not better in 94%,
 after 31 seeds on average; -0.1 is rejected after 22 seeds; +0.2 is accepted in 97% after 35; +0.1 in only 58% (33%
 inconclusive: 64 seeds cannot resolve +0.1 reliably, nor +0.05, which needs about 170). Replayed over the 26 recorded
-A/B benches of docs/AI_RESEARCH.md 8.86-8.94 (`sim_sprt.py replay`; those of 8.86 and 8.93 rebuilt from
+A/B benches of docs/Ai/AI_RESEARCH.md 8.86-8.94 (`sim_sprt.py replay`; those of 8.86 and 8.93 rebuilt from
 build/sim/cache), it uses 74% of the pairs and contradicts no recorded conclusion: none is called better; the 8.86
 options and the rejected 8.94 variants stop at H0 after 17-26 of 32 pairs (8.86's hurt after 59 of 63); the 8.93 raid
 variants are undecided at 32 and the kept raids inconclusive at 64 (+0.047 a game); the kept 8.94 push is H0 in W-L-C
@@ -225,10 +225,10 @@ python -I tools/bench.py resume
 
 `tools/sim.py` stages the data tree per slot (`build/sim/stage/<slot>`: hard links, the tree is only read) and passes
 EE-SIM.exe its options (`EE-SIM.exe --help`). `--engine` picks each computer seat's engine (classic,
-random, an AI's id such as boom, or next for the manifest's first AI; docs/AI_LUA_PLAN.md) through the lobby's engine
+random, an AI's id such as boom, or next for the manifest's first AI; docs/Ai/AI_LUA_PLAN.md) through the lobby's engine
 boxes, as the lobby's host does: one value for every seat, or a comma list by seat. `classic` is the lobby's Classic:
 the AI the manifest marks `"classic": true` (classic_lua, the classic computer player's port to Lua). Every computer
-player runs a Lua AI: the C++ classic's decision code was deleted in stage 5 (docs/AI_RESEARCH.md §8.90). The report (JSON) holds the outcome, the game time and per player the
+player runs a Lua AI: the C++ classic's decision code was deleted in stage 5 (docs/Ai/AI_RESEARCH.md §8.90). The report (JSON) holds the outcome, the game time and per player the
 epoch, citizens, army, buildings, population and resources every `--sample-seconds`, and `wall_phases` (the wall
 seconds of start-up, menus, lobby, loading and game). See PORT_LEARNINGS.md "The
 headless simulation" for what it shares with the game and where it differs.

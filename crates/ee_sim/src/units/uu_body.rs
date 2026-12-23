@@ -315,8 +315,8 @@ pub struct TargetProfile {
 
 impl TargetProfile {
     fn read(w: &crate::World, u: &crate::world::Unit, class: Option<&crate::world::UnitClass>) -> Self {
-        let stats = w.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats));
-        let player = crate::units::rec::player_key_in(w, u.rts.mPlayer);
+        let stats = w.upgrade(u.unit.mStats);
+        let player = crate::units::rec::player_handle_in(w, u.rts.mPlayer);
         Self {
             tile: [u.rts.mTileX, u.rts.mTileY],
             player_id: w.player_by_handle(player).map_or(0, |p| p.raw_id()),
@@ -528,9 +528,7 @@ impl Health {
         let Some(unit) = w.units().get_by_handle(handle) else { return Self::default() };
         Self {
             current: unit.unit.mHitPoints,
-            maximum: w
-                .upgrade(crate::ids::StatsHandle::opt_u64(unit.unit.mStats))
-                .map_or(0, |stats| stats.fields.mMaxHitPoints),
+            maximum: w.upgrade(unit.unit.mStats).map_or(0, |stats| stats.fields.mMaxHitPoints),
             built: unit
                 .unit
                 .mComplexUnit
@@ -1909,9 +1907,7 @@ pub(crate) fn linked_graphic(
     if unit.unit.mComplexUnit.and_then(|id| world.units().get(id)).is_some_and(|u| u.complex.mIsFoundation) {
         foundation_graphic(world, unit.rts.mPlayer, class)
     } else {
-        world
-            .upgrade(crate::ids::StatsHandle::opt_u64(unit.unit.mStats))
-            .map_or(GraphicObjectHandle::NONE, |u| u.links.mModel)
+        world.upgrade(unit.unit.mStats).map_or(GraphicObjectHandle::NONE, |u| u.links.mModel)
     }
 }
 
@@ -2540,8 +2536,7 @@ pub mod game {
                 unit,
                 target,
                 |world| {
-                    let stats =
-                        rec::unit_in(world, unit).map_or(0, |u| crate::ids::StatsHandle::opt_u64(u.unit.mStats));
+                    let stats = rec::unit_in(world, unit).and_then(|u| u.unit.mStats);
                     (uu_fill::ArcParameters::read(world, unit, stats), line.active_capture(world))
                 },
                 sim_world,

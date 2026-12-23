@@ -3,7 +3,7 @@
 use super::NativeGroup;
 use crate::{
     formations::units::{replace_group_in, FormationSource},
-    ids::{PlayerId, StatsHandle},
+    ids::PlayerId,
     units::{
         group_obj::{AddedMember, GroupRecords, MemberSource},
         player::PlayerEdit,
@@ -104,7 +104,7 @@ fn install(
             if kind == GroupKind::Saved {
                 // Load still holds a fraction until the later FinishLoad.
                 let mut fields = target.unit;
-                let stats = world.upgrade(StatsHandle::opt_u64(fields.mStats)).ok_or("missing native group stats")?;
+                let stats = world.upgrade(fields.mStats).ok_or("missing native group stats")?;
                 if !f32::from_bits(fields.mHitPoints as u32).is_finite() {
                     return Err("invalid native member health");
                 }

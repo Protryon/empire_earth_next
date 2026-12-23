@@ -35,11 +35,11 @@ pub(crate) fn answer(op: O<'_>, output: &mut Vec<u8>, sim_world: &mut ee_sim::Wo
             0
         }
         O::AvailablePoints => {
-            let pl = crate::gamecpp::map::local_player(sim_world);
+            let pl = crate::gamecpp::map::local(sim_world);
             i64::from(crate::civilization::profile::points(pl, sim_world).0)
         }
         O::AddPoints(points) => {
-            let pl = crate::gamecpp::map::local_player(sim_world);
+            let pl = crate::gamecpp::map::local(sim_world);
             crate::civilization::ee_gamecpp_civ_add_points(pl, points as i32, sim_world);
             0
         }
@@ -49,7 +49,7 @@ pub(crate) fn answer(op: O<'_>, output: &mut Vec<u8>, sim_world: &mut ee_sim::Wo
         }
         O::ApplyCivilization(owner, value) => {
             let text = value.to_bytes();
-            let pl = crate::gamecpp::map::local_player(sim_world);
+            let pl = crate::gamecpp::map::local(sim_world);
             crate::civilization::civ_whole_ffi::apply_civilization_file(owner, text, pl, sim_world) as i64
         }
         O::DataPathFindFile(name, out) => {

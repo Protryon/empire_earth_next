@@ -6,6 +6,7 @@ use crate::combat::pursuer::pursuer_of;
 use crate::combat::search::*;
 use crate::combat::walks::TargetCheck;
 use crate::ids::UnitHandle;
+use crate::world::unit::{Before, RtsUnitLink};
 
 #[test]
 fn permute_is_the_original_shuffle() {
@@ -77,10 +78,8 @@ impl World {
 
 impl crate::combat::pursuer::Pursuit for World {
     fn links(&mut self, unit: Option<UnitHandle>, sim_world: &crate::World) -> [Option<UnitHandle>; 2] {
-        self.list_links(unit, sim_world)
-    }
-    fn head(&mut self, unit: Option<UnitHandle>) -> bool {
-        self.dummy_head(unit)
+        let link = self.list_links(unit, sim_world);
+        [link.prev.and_then(Before::unit), link.next]
     }
     fn pursuing_tile(&mut self, unit: Option<UnitHandle>) -> Option<(i32, i32)> {
         self.check("pursues", unit).then(|| self.unit(unit).footprint)
@@ -122,13 +121,12 @@ impl SearchHost for World {
         (area.is_none_or(|area| area.contains_tile(self.unit_tile(unit, sim_world))) && self.check("candidate", unit))
             .then(|| self.target(unit, sim_world))
     }
-    fn list_links(&mut self, unit: Option<UnitHandle>, _sim_world: &crate::World) -> [Option<UnitHandle>; 2] {
+    fn list_links(&mut self, unit: Option<UnitHandle>, _sim_world: &crate::World) -> RtsUnitLink {
         self.link_reads.push(unit);
         let at = self.list.iter().position(|&u| u == unit).unwrap();
-        [self.list.get(at.wrapping_sub(1)).copied().flatten(), self.list.get(at + 1).copied().flatten()]
-    }
-    fn dummy_head(&mut self, unit: Option<UnitHandle>) -> bool {
-        unit == UnitHandle::from_raw(99)
+        let prev = self.list.get(at.wrapping_sub(1)).copied().flatten();
+        let head = |unit| if unit == UnitHandle::fixture(99) { Before::Head } else { Before::Unit(unit) };
+        RtsUnitLink { prev: prev.map(head), next: self.list.get(at + 1).copied().flatten() }
     }
     fn visible_target(&mut self, t: Option<UnitHandle>, list: bool, _sim_world: &mut crate::World) -> bool {
         if list {

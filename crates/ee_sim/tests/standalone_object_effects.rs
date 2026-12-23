@@ -2817,7 +2817,7 @@ fn checkpoint_installs_scenario_aircraft_and_charges_only_their_own_controller_o
             (
                 UnitArchive::capture(w).unwrap().encode().unwrap(),
                 w.class(class_id).unwrap().fields,
-                w.upgrade(upgrade.raw_u64()).unwrap().fields,
+                w.upgrade(upgrade).unwrap().fields,
                 unit.complex.clone(),
                 unit.physical_model.location,
             )

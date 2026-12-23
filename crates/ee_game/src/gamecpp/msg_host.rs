@@ -96,10 +96,10 @@ impl MsgHost for Network<'_> {
         player_by_slot(i64::from(crate::lle::nemsg::originating_slot(message as P)), sim_world)
     }
     fn player(&mut self, index: i64, sim_world: &ee_sim::World) -> Option<PlayerHandle> {
-        crate::gamecpp::records::player_at(sim_world, index as usize)
+        crate::gamecpp::records::player_in(sim_world, index as usize)
     }
     fn current(&mut self, sim_world: &ee_sim::World) -> Option<PlayerHandle> {
-        crate::gamecpp::map::local_player(sim_world)
+        crate::gamecpp::map::local(sim_world)
     }
     fn group(&mut self, player: Option<PlayerHandle>, sim_world: &ee_sim::World) -> Option<ee_sim::ids::GroupId> {
         super::records::with_player(player, |p| p.objects.mActiveGroup, sim_world)
@@ -209,7 +209,7 @@ impl Network<'_> {
                     Some(PlayerStep::Stance(order)) => {
                         let sender = order.sender;
                         order.finish(self.owner, super::minimap::ee_gamecpp_minimap_redraw, sim_world);
-                        announce_stance(Some(sender), message as P, sim_world);
+                        announce_stance(sender, message as P, sim_world);
                     }
                     Some(PlayerStep::Epoch(epoch)) => epoch.finish(self.owner, sim_world),
                     None => {}

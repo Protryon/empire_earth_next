@@ -168,7 +168,7 @@ pub trait Game: Send + Sync {
     fn quit(&self, code: i32) -> !;
     fn unit_value(
         &self,
-        player: Option<ee_sim::ids::PlayerHandle>,
+        player: ee_sim::ids::PlayerHandle,
         technology: i32,
         unit_type: u32,
         sim_world: &ee_sim::World,
@@ -397,7 +397,7 @@ impl Game for CppGame {
     }
     fn unit_value(
         &self,
-        player: Option<ee_sim::ids::PlayerHandle>,
+        player: ee_sim::ids::PlayerHandle,
         technology: i32,
         unit_type: u32,
         sim_world: &ee_sim::World,

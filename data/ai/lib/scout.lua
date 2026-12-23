@@ -1,4 +1,4 @@
--- The permanent scout and what it learns, over the per-unit interface (docs/AI_LUA_UNITS.md §3; docs/AI_RESEARCH.md
+-- The permanent scout and what it learns, over the per-unit interface (docs/Ai/AI_LUA_UNITS.md §3; docs/Ai/AI_RESEARCH.md
 -- §8.41). require("lib.scout"). NOT WIRED YET: no script calls it.
 -- (The next round wires it into boom and benches it.) Generic: any script may use it.
 --

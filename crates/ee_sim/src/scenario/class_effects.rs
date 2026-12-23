@@ -217,7 +217,7 @@ impl SightChange {
             self.nodes.push(node);
             return SightAction::Hide(owner, self);
         }
-        if let Some(upgrade) = world.upgrade_mut(self.upgrade.raw_u64()) {
+        if let Some(upgrade) = world.upgrade_mut(self.upgrade) {
             upgrade.fields.mLineOfSight = self.result;
         }
         SightAction::Restore(self.nodes)
@@ -244,7 +244,7 @@ impl ClassTarget {
         if change.attribute == LINE_OF_SIGHT_PLUS {
             let player = world.player_by_handle(self.player)?;
             let upgrade = self.upgrade?;
-            let u = world.upgrade(upgrade.raw_u64())?;
+            let u = world.upgrade(upgrade)?;
             let class = u.class_id().and_then(|id| world.class(id));
             return Some(SightChange {
                 upgrade,
@@ -254,7 +254,7 @@ impl ClassTarget {
                 nodes: Vec::new(),
             });
         }
-        let updated = world.upgrade_and_class_table_mut(StatsHandle::opt_u64(self.upgrade)).map(|(u, classes)| {
+        let updated = world.upgrade_and_class_table_mut(self.upgrade).map(|(u, classes)| {
             let (class, projectile) = u.linked_classes(classes);
             apply_change(&mut u.fields, class.map(|c| &c.fields), projectile.map(|c| &c.fields), change);
             (class.map_or(0, |c| c.fields.mUnitType), u.fields.mIsInitialized)
@@ -332,10 +332,8 @@ impl Phase {
             Phase::Removing(scan) => return Some(scan.advance(world)),
             Phase::Restored => (ClassTarget::resolve(world, player, ty), true),
         };
-        let unit_type = world
-            .upgrade(StatsHandle::opt_u64(target.upgrade))
-            .and_then(|u| world.class(u.class_id()?))
-            .map(|c| c.fields.mUnitType);
+        let unit_type =
+            world.upgrade(target.upgrade).and_then(|u| world.class(u.class_id()?)).map(|c| c.fields.mUnitType);
         if queue {
             if let Some(mid) = manager {
                 queue_change(world.scenario_mut(), mid, target.id, unit_type.unwrap_or(0), change);
@@ -344,9 +342,8 @@ impl Phase {
         if let Some(record) = record {
             record.id = if target.player.is_none() { -1 } else { target.id };
             record.unit_type = unit_type;
-            record.fields = target
-                .upgrade
-                .map(|upgrade| world.upgrade(upgrade.raw_u64()).map_or_else(Upgrade::default, |u| u.fields));
+            record.fields =
+                target.upgrade.map(|upgrade| world.upgrade(upgrade).map_or_else(Upgrade::default, |u| u.fields));
         }
         None
     }

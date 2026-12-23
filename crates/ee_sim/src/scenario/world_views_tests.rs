@@ -418,7 +418,8 @@ fn capture_reads_owned_queues_tile_links_and_player_points() {
         civ.mMaxPoints = 27;
         world.units_mut().chain_first = Some(f.soldier_id);
         let unit = world.units_mut().get_mut(f.soldier_id).unwrap();
-        unit.tile_node = Some(crate::world::unit::RtsUnitLink { next: f.tree_addr, prev: 0 });
+        unit.tile_node =
+            Some(crate::world::unit::RtsUnitLink { next: crate::ids::UnitHandle::from_raw(f.tree_addr), prev: None });
         unit.physical_model.location.m[2][3] = 14.25;
         unit.push_owned_goal_queue(Box::default());
         unit.push_owned_goal_queue(Box::new(crate::units::goals::EeUnitsGoalQueue {

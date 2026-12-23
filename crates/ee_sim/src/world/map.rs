@@ -323,12 +323,7 @@ impl Map {
     /// The handle [`World::install_map`](crate::world::World::install_map) gave the map. A map that was never
     /// installed has none.
     #[inline]
-    pub fn as_handle(&self) -> u64 {
-        debug_assert!(self.key.is_some(), "a map has no handle before it is installed");
-        MapHandle::opt_u64(self.key)
-    }
-
-    pub(crate) fn key(&self) -> Option<MapHandle> {
+    pub fn key(&self) -> Option<MapHandle> {
         self.key
     }
 

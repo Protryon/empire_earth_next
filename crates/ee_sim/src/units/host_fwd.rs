@@ -94,11 +94,6 @@ impl UnitModel {
     }
 }
 
-/// `RTSDummyHead(link) != NULL`: whether `link` is `&gWorld.mUnits`.
-pub(crate) fn is_dummy_head(link: u64) -> bool {
-    link == crate::units::placement::HEAD as u64
-}
-
 /// Resolve and pay for the placed class after creation callbacks. The
 /// lookup and debit must both use the player's current technology tree.
 pub(super) fn pay_class(
@@ -359,7 +354,7 @@ pub(super) fn placement_upgrade(world: &crate::World, player: i64, phase: Placem
         Placement::Finish(Creation::Building(unit)) => {
             let creation_sound = if local {
                 crate::units::rec::unit_in(world, unit)
-                    .and_then(|u| world.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats)))
+                    .and_then(|u| world.upgrade(u.unit.mStats))
                     .map_or(0, |u| u.links.mCreationSound.raw() as u64)
             } else {
                 0

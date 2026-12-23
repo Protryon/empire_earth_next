@@ -1040,7 +1040,7 @@ fn tick(p: &EePhysicsObject, frame: PhysicsFrame<'_>) {
         if saved.mTicksToProcess != 0
             || gc::net::global().get(EeNetCommsField::IsGamePaused) != 0
             || saved.mGameOver
-            || crate::gamecpp::camera_io::unit(frame.owner, &frame.owner.camera, 0, sim_world) == 0
+            || crate::gamecpp::camera_io::unit(frame.owner, &frame.owner.camera, 0, sim_world).is_none()
         {
             crate::gamecpp::camera_host::update(frame.owner, &session, p.shared.clock.timer_seconds(), sim_world);
         }
@@ -1439,7 +1439,7 @@ fn report_statistics(p: &EePhysicsObject, frame: PhysicsFrame<'_>, sim_world: &e
     if !with_report(&mut |report| report.due(time())) {
         return;
     }
-    let player = frame.view(sim_world).current_player_key();
+    let player = frame.view(sim_world).current_player_handle().unwrap_or(0) as usize;
     let values = gc::world_stats::player_last(frame.owner, player, [0x14, 0x15], sim_world);
     if !with_report(&mut |report| report.changed(values)) {
         return;
@@ -1479,7 +1479,7 @@ pub(crate) fn swap_camera(
         pair.handles(world)
     })
     .expect("held swap units");
-    crate::gamecpp::camera_io::swap_unit(owner, &owner.camera, old.raw(), new.raw(), sim_world);
+    crate::gamecpp::camera_io::swap_unit(owner, &owner.camera, old, new, sim_world);
 }
 
 /// Scenario references have changed, but the swap queue has yet to release its holders.

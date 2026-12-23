@@ -6,6 +6,7 @@ use crate::tech::nodes::{active_tree, BoundTree};
 use crate::tech::traits::ReplacedUnit;
 use crate::world::game_hooks::GameWorld;
 use crate::World;
+use ee_data::traits::{ChosenLayer, LayerChoice};
 
 /// `kTechNone`: a queue loses the technology and gets none in its place.
 const NO_TECHNOLOGY: i64 = 100_000;
@@ -188,6 +189,18 @@ impl PlayerChange<'_> {
             }
         });
         Ok(())
+    }
+
+    /// Lays a texture layer on the player's units, hides those of a name or forgets the choice. Only the looks change.
+    pub fn choose_layer(self, name: String, choice: LayerChoice, world: &mut World) {
+        let Some(id) = world.player_id_of_addr(self.player) else { return };
+        let layers = &mut world.mods.give(id).layers;
+        layers.retain(|chosen| chosen.name != name);
+        match choice {
+            LayerChoice::Laid(layer) => layers.push(ChosenLayer { name, laid: Some(layer) }),
+            LayerChoice::Hidden => layers.push(ChosenLayer { name, laid: None }),
+            LayerChoice::Declared => {}
+        }
     }
 
     fn give(self, world: &mut World, gift: impl FnOnce(&mut super::Given)) {

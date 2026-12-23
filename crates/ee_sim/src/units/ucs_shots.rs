@@ -214,8 +214,7 @@ fn projectile_input(
     let stats = world
         .player_by_handle(player)
         .and_then(|p| p.objects.upgrades.get(launcher.fields.mUnitType as usize))
-        .copied()
-        .unwrap_or(0);
+        .and_then(|&stats| crate::ids::StatsHandle::from_u64(stats));
     let source = world.units().key_of_opt(u.complex.mOwner);
     (transform, Some(crate::units::uu_fill::ballistic_input(world, source, stats, position(&transform), to)))
 }

@@ -24,7 +24,10 @@ pub fn capture_sweep(
     let count = view.num_players() as usize;
     let mut classes = None;
     for p in 1..count {
-        let Some(player) = view.player_key(p) else { continue };
+        let player = view.player_handle(p).unwrap_or(0) as usize;
+        if player == 0 {
+            continue;
+        }
         let Some((mut sweep, tech_sum)) = ({
             let world = sim_world;
             classes.get_or_insert_with(|| class_technologies(world.unit_classes()));

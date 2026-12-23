@@ -1,4 +1,4 @@
-"""TEST ONLY: the AI-vs-AI benchmark (docs/AI_RESEARCH.md stage 0), a thin loop over
+"""TEST ONLY: the AI-vs-AI benchmark (docs/Ai/AI_RESEARCH.md stage 0), a thin loop over
 `game_session.py --exercise ai-game` with the decision trace on (EE_AI_TRACE=1; tools/harness/ai_trace.py).
 
 Every run of the matrix (seeds x map types x difficulties x AI counts x cheat sets) is one seeded, time-shimmed,

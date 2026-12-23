@@ -11,6 +11,7 @@
 
 use ee_base::fs::FileHandle;
 use ee_base::math::types::Ge3DPoint;
+use ee_sim::ids::PlayerHandle;
 use ee_sim::ids::{CalamityHelperHandle, EnvironmentHandle};
 use ee_sim::tech::calamity_helper::CalamityHelper;
 use ee_sim::units::player_body::StartingResources;
@@ -22,22 +23,15 @@ use super::P;
 
 use ee_sim::world::restore::Restorable;
 
-/// The staged player in slot `i`.
-pub fn player(i: usize, sim_world: &ee_sim::World) -> Option<ee_sim::ids::PlayerHandle> {
+/// The staged player in slot `i`, if any.
+pub fn player(i: usize, sim_world: &ee_sim::World) -> Option<PlayerHandle> {
     sim_world.staged_game.players.get(i).copied().flatten()
 }
 
 /// Puts a player in a slot of the staged game.
-pub fn player_set(
-    i: usize,
-    pl: Option<ee_sim::ids::PlayerHandle>,
-    initial: Option<StartingResources>,
-    sim_world: &mut ee_sim::World,
-) {
-    sim_world.staged_game.players[i] = pl;
-    if let Some(handle) = pl {
-        ee_sim::units::player_body::StagePlayer { index: i, handle, initial }.stage(sim_world);
-    }
+pub fn player_set(i: usize, handle: PlayerHandle, initial: Option<StartingResources>, sim_world: &mut ee_sim::World) {
+    sim_world.staged_game.players[i] = Some(handle);
+    ee_sim::units::player_body::StagePlayer { index: i, handle, initial }.stage(sim_world);
 }
 
 /// `kSlotNone`, `kSlotServer`.
@@ -420,13 +414,13 @@ fn create_new(owner: &'static crate::sim_world::WorldCell, opt: P, l: &Locals, s
     sim_world.staged_game.fields.mNumPlayersMade = 1;
     player_set(
         0,
-        Some(super::player_alloc::new(
+        super::player_alloc::new(
             owner,
             super::player_alloc::NewKind::Human,
             wstr::WStr::from_text(b"World").0,
             0,
             sim_world,
-        )),
+        ),
         None,
         sim_world,
     );
@@ -519,7 +513,7 @@ fn create_new(owner: &'static crate::sim_world::WorldCell, opt: P, l: &Locals, s
         };
         sim_world.staged_game.players.resize(player_id as usize + 1, None);
         sim_world.staged_game.fields.mNumPlayersMade = (player_id + 1) as i32;
-        player_set(player_id as usize, Some(pl), Some(initial), sim_world);
+        player_set(player_id as usize, pl, Some(initial), sim_world);
         player_id += 1;
     }
     let mut player_id: u32 = 1;
@@ -545,7 +539,7 @@ fn create_new(owner: &'static crate::sim_world::WorldCell, opt: P, l: &Locals, s
                 {
                     super::app_direct::set_stance(
                         owner,
-                        player(player_id as usize, sim_world),
+                        player(player_id as usize, sim_world).expect("live player"),
                         player(other_id as usize, sim_world),
                         0,
                         false,

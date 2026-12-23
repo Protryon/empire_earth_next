@@ -523,8 +523,9 @@ pub fn text_elements(owner: &'static crate::sim_world::WorldCell, out: &mut Vec<
     }
     let mut s = "  players".to_string();
     for p in 0..gc::map::num_players(sim_world) {
-        let player = ee_sim::ids::PlayerHandle::opt_raw(crate::tech_tree::objects::world_player(p, sim_world));
-        s += &format!(" |{}", if player != 0 { ht(owner, O::PlayerName, player, 0, sim_world) } else { "-".into() });
+        let player = crate::tech_tree::objects::published_player(p, sim_world);
+        let name = player.map_or_else(|| "-".into(), |player| ht(owner, O::PlayerName, player.raw(), 0, sim_world));
+        s += &format!(" |{name}");
     }
     out.push(s);
 }
@@ -1548,22 +1549,23 @@ pub fn players_digest(
 ) {
     let n = super::sim_ops::h(super::sim_ops::EeSimDriverSim::NumPlayers, 0, &[], sim_world) as u32;
     for p in 0..n {
-        let Some(q) = crate::tech_tree::objects::world_player(p as i64, sim_world) else {
+        let Some(player) = crate::tech_tree::objects::published_player(p as i64, sim_world) else {
             out.push(format!("  player {p} none"));
             continue;
         };
+        let q = player.raw();
         let (cur_epoch, start_epoch, end_epoch) = crate::tech_tree::objects::with_tree(
-            crate::tech_tree::objects::player_tree(Some(q), sim_world),
+            crate::tech_tree::objects::player_tree(player, sim_world),
             |t| (t.mCurrentEpoch, t.mStartEpoch, t.mEndEpoch),
             sim_world,
         );
         let caps: Vec<String> =
-            (2..7).map(|i| (h(owner, O::PlayerResourceCap, q.raw(), &[i], sim_world) as i32).to_string()).collect();
+            (2..7).map(|i| (h(owner, O::PlayerResourceCap, q, &[i], sim_world) as i32).to_string()).collect();
         let enemies: String =
-            (0..n).map(|j| (h(owner, O::PlayerEnemy, q.raw(), &[j as i64], sim_world) as i32).to_string()).collect();
+            (0..n).map(|j| (h(owner, O::PlayerEnemy, q, &[j as i64], sim_world) as i32).to_string()).collect();
         let (upgrades, points, shared_los) = ({
             let world = &*sim_world;
-            ee_sim::units::player::with_player_in(world, Some(q), |player| {
+            ee_sim::units::player::with_player_in(world, player, |player| {
                 let civ = &player.civilization;
                 (civ.mPurchasedUpgrades.mCount, civ.mAvailablePoints, player.saved.mSharedLOS)
             })
@@ -1571,9 +1573,9 @@ pub fn players_digest(
         .unwrap_or_default();
         let mut line = format!(
             "  player {p} '{}' colour={} civ='{}' epochs={},{},{} caps={} los={} upgrades={} points={} enemies={enemies}",
-            ht(owner,O::PlayerName, q.raw(), 0, sim_world),
-            colour(gc::pcolor(Some(q), sim_world)),
-            ht(owner,O::PlayerCivilizationFile, q.raw(), 0, sim_world),
+            ht(owner,O::PlayerName, q, 0, sim_world),
+            colour(gc::pcolor(q, sim_world)),
+            ht(owner,O::PlayerCivilizationFile, q, 0, sim_world),
             cur_epoch,
             start_epoch,
             end_epoch,
@@ -1590,7 +1592,7 @@ pub fn players_digest(
             );
         }
         let c = crate::gamecpp::records::with_player(q, |p| p.objects.mComputerPlayer, sim_world).raw();
-        if let Some(c) = ee_sim::ids::PlayerHandle::from_raw(c) {
+        if c != 0 {
             let f = gc::records::with_player(c, |p| p.computer().expect("computer player").fields.clone(), sim_world);
             let flags: String = [
                 f.mActive,

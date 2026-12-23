@@ -29,7 +29,6 @@ struct Unit {
     location: [f32; 3],
     prev: Option<UnitHandle>,
     next: Option<UnitHandle>,
-    dummy: bool,
     seen: bool,
     footprint: (i32, i32),
     hit_distance: f32,
@@ -490,9 +489,6 @@ impl EnemyWalk for World {
             timer: self.search_timer,
         }
     }
-    fn dummy(&self, object: Option<UnitHandle>) -> bool {
-        self.unit(object).dummy
-    }
     fn sight(&self, _: Option<UnitHandle>) -> f32 {
         self.sight
     }
@@ -515,7 +511,7 @@ impl EnemyWalk for World {
 fn chain_world() -> World {
     let mut w = World { sight: 3.0, ..Default::default() };
     players(&mut w);
-    // the chain: head(10) <- 11 <- SHOT(1) -> 12 -> 13
+    // the chain: 11 <- SHOT(1) -> 12 -> 13
     let enemy = |x| Unit {
         tile: (x, 0),
         footprint: (x, 0),
@@ -525,8 +521,7 @@ fn chain_world() -> World {
         player: P2,
         ..Default::default()
     };
-    w.units.insert(UnitHandle::from_raw(10), Unit { dummy: true, ..Default::default() });
-    w.units.insert(UnitHandle::from_raw(11), Unit { prev: UnitHandle::from_raw(10), ..enemy(8) });
+    w.units.insert(UnitHandle::from_raw(11), enemy(8));
     w.units.insert(
         SHOT,
         Unit {

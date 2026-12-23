@@ -18,11 +18,11 @@ pub(super) struct LiveCursor<'c, 'r, C: ?Sized> {
 
 impl<C: ?Sized> LiveCursor<'_, '_, C> {
     fn first_view<'w>(&self, world: &'w World) -> Option<UnitView<'w>> {
-        UnitView::from_world_handle(world, self.read.first_handle(world))
+        UnitView::from_world_handle(world, self.read.first_unit(world))
     }
 
     fn target<'w>(&self, world: &'w World) -> Option<UnitView<'w>> {
-        UnitView::from_world_handle(world, self.read.target_handle(world) as u64)
+        UnitView::from_world_handle(world, self.read.target_unit(world))
     }
 
     fn unit<'w>(&self, unit: u32, world: &'w World) -> Option<UnitView<'w>> {
@@ -92,6 +92,9 @@ impl<C: Cpp + ?Sized> CursorHost for LiveCursor<'_, '_, C> {
     fn can_gather(&mut self, kind: UnitKinds, world: &World) -> bool {
         self.calls.cur_can_gather(self.read, kind.0, world)
     }
+    fn may_gather(&mut self, world: &World) -> bool {
+        crate::mods::presentation::gathers(world, self.read.target_handle(world) as u64)
+    }
     fn can_heal(&mut self, world: &World) -> bool {
         self.calls.cur_can_heal(self.read, world)
     }
@@ -111,9 +114,9 @@ impl<C: Cpp + ?Sized> CursorHost for LiveCursor<'_, '_, C> {
         self.calls.cur_t_targetable(self.read, world)
     }
     fn target_owner(&mut self, world: &World) -> TargetOwner {
-        let player = self.read.player_key(world);
+        let player = self.read.player_handle(world);
         let owner = self.target(world).and_then(|u| u.player());
-        if owner.as_ref().map(|p| p.key()) == player {
+        if owner.as_ref().map_or(0, |p| p.handle()) == player {
             return TargetOwner::LocalPlayer;
         }
         let id = owner.map_or(0, |p| p.id()) as usize;

@@ -3,7 +3,7 @@
 //! before shutting down the alerts and freeing the civilization.
 
 use super::P;
-use ee_sim::ids::PlayerHandle;
+use ee_sim::ids::{PlayerHandle, PlayerKey};
 
 pub use ee_sim::units::player_body::NewKind;
 
@@ -46,7 +46,7 @@ pub(crate) fn reset_scripts(
 
 #[cfg(not(test))]
 mod game {
-    use super::{NewKind, PlayerHandle, P};
+    use super::{NewKind, PlayerHandle, PlayerKey, P};
     use ee_sim::world::player::Player;
 
     /// A new player: `name` (a `UWideString*`, 0 for the unnamed constructor) and `id`.
@@ -77,7 +77,8 @@ mod game {
 
     /// `EEPlayer::Delete`: tears down computer-player state (if any), runs the destructor body, detaches from
     /// `World`, releases owned member resources and drops the `Box<Player>`.
-    pub fn delete(owner: &crate::sim_world::WorldCell, player: PlayerHandle, sim_world: &mut ee_sim::World) {
+    pub fn delete(owner: &crate::sim_world::WorldCell, player: impl PlayerKey, sim_world: &mut ee_sim::World) {
+        let Some(player) = player.key() else { return };
         let Some(mut pl) = super::retire(owner, super::PlayerRetirement::destroy(player), sim_world) else {
             return;
         };
@@ -100,7 +101,7 @@ pub fn new(
     panic!("no players in the tests ({kind:?})")
 }
 #[cfg(test)]
-pub fn delete(_: &crate::sim_world::WorldCell, _: PlayerHandle, _sim_world: &mut ee_sim::World) {
+pub fn delete(_: &crate::sim_world::WorldCell, _: impl PlayerKey, _sim_world: &mut ee_sim::World) {
     panic!("no players in the tests")
 }
 

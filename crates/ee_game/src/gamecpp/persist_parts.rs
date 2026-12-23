@@ -15,7 +15,7 @@ use std::ffi::CStr;
 use ee_base::error::checksum::ErrorChecksum;
 use ee_base::fs::FileHandle;
 use ee_base::ustring::{load_wide_text, save_wide_text, ByteText};
-use ee_sim::ids::{CalamityHelperHandle, CastHandle};
+use ee_sim::ids::{CalamityHelperHandle, CastHandle, PlayerHandle};
 use ee_sim::tech::calamity_helper::CalamityHelper;
 use ee_sim::tech::calamity_record::RepairedCasts;
 use ee_sim::wide_text::WideText;
@@ -47,7 +47,7 @@ const PP_NOT_LOADED: i64 = 13;
 
 /// The players of a save (the world's, with its session) or of a load.
 pub(crate) struct PlayerChunk {
-    pub(super) players: Vec<ee_sim::ids::PlayerHandle>,
+    pub(super) players: Vec<PlayerHandle>,
     pub(super) fields: EePPlayerHelperFields,
     source: Option<&'static crate::sim_world::WorldCell>,
 }
@@ -69,7 +69,7 @@ impl PlayerChunk {
 
     /// `EEPPlayerHelper(EEWorld&)`: for saving, the world's existing players, slot count and current player.
     pub(super) fn of_world(owner: &'static crate::sim_world::WorldCell, sim_world: &ee_sim::World) -> Self {
-        let players = (0..17).map(|i| crate::gamecpp::records::player_at(sim_world, i)).flatten().collect();
+        let players = (0..17).filter_map(|i| crate::gamecpp::records::player_in(sim_world, i)).collect();
         let fields = EePPlayerHelperFields {
             mLocalPlayerIndex: sim_world.world_record.mCurrentPlayer as u32,
             mMaxPlayers: sim_world.world_record.mMaxPlayers as u32,
@@ -153,7 +153,7 @@ pub(super) fn load_players(
 }
 
 struct StagedPlayer {
-    player: ee_sim::ids::PlayerHandle,
+    player: PlayerHandle,
     script: Option<(ee_sim::ai::CpHandle, Vec<u8>)>,
 }
 
@@ -210,24 +210,24 @@ fn load_player(
     if r != PF_OK {
         return Err(r);
     }
-    let pl = match kind {
+    // an unknown player type (a corrupt save) makes no player: the load fails
+    let player = match kind {
         0 => super::player_alloc::new(owner, super::player_alloc::NewKind::Human, 0, 0, sim_world),
         1 => super::player_alloc::new(owner, super::player_alloc::NewKind::Computer, 0, 0, sim_world),
-        // an unknown player type (a corrupt save) makes no player: the load fails
         3 => {
             verify(false, 251, c"false");
             return Err(PF_FAILED);
         }
         _ => return Err(PF_FAILED),
     };
-    r = super::player_archive::load_player(owner, pl, archive, sim_world) as i64;
+    r = super::player_archive::load_player(owner, player, archive, sim_world) as i64;
     if r != PF_OK {
         return Err(r);
     }
     if kind != 1 {
-        return Ok(StagedPlayer { player: pl, script: None });
+        return Ok(StagedPlayer { player, script: None });
     }
-    let cp = ee_sim::ai::CpHandle::resolve(sim_world, pl).ok_or(PF_FAILED)?;
+    let cp = ee_sim::ai::CpHandle::resolve(sim_world, player).ok_or(PF_FAILED)?;
     // port: a computer player's engine from 0.251, from 0.253 the next engine's AI id after it; an AI the manifest
     // no longer lists fails the load; a seat saved with the deleted C++ classic plays the manifest's "classic"
     if major > 0 || minor >= 251 {
@@ -244,7 +244,7 @@ fn load_player(
             }
             if r == PF_OK && ai != b"none" && crate::cp_engine::entry_by_id(&ai).is_none() {
                 // SAFETY: the loaded player's record
-                let id = super::records::player_rts(pl, sim_world).mPlayerID;
+                let id = super::records::player_rts(player, sim_world).mPlayerID;
                 crate::ai_host::engine_log(&sim_world.shared.log,&format!(
                     "the saved game's player {id} plays the AI '{}', which Data/ai/ais.json does not list: the game cannot be loaded",
                     String::from_utf8_lossy(&ai)
@@ -292,7 +292,7 @@ fn load_player(
             }
         });
     }
-    Ok(StagedPlayer { player: pl, script })
+    Ok(StagedPlayer { player, script })
 }
 
 fn write_block(file: Pf, bytes: &[u8]) -> i64 {
@@ -409,7 +409,7 @@ pub(super) fn save_players(
 }
 
 /// GetPlayerType: 0 human, 1 computer, 3 both (asserts when neither).
-fn player_type(pl: ee_sim::ids::PlayerHandle, sim_world: &ee_sim::World) -> i32 {
+fn player_type(pl: PlayerHandle, sim_world: &ee_sim::World) -> i32 {
     let computer = !super::records::with_player(pl, |p| p.objects.mComputerPlayer, sim_world).is_null();
     let human = !super::records::with_player(pl, |p| p.objects.mHumanPlayer, sim_world).is_null();
     verify(computer || human, 274, c"a[0] != 0");

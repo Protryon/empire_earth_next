@@ -679,6 +679,23 @@ local function find_center_site(view, memory, class)
             list[#list + 1] = c
         end
     end
+    -- Idle guards look for a hospital within twelve tiles of town.
+    -- Leave room around it if possible. In a crowded town check
+    -- the entire footprint before accepting a tighter site.
+    if class == C.hospital and #list > 0 and view.era >= ERA.copper and not memory.t.deathmatch then
+        local tx, ty = R.town(view)
+        if tx and #ai.units{type = class, near = {tx, ty, 12}, limit = 1} == 0 then
+            local x, y = R.find_site(class, tx, ty, {min = 3, max = 12, margin = true, safe = true})
+            if x and d2(x, y, tx, ty) <= 144 then return x, y end
+            for ring = 5, 11 do
+                x, y = R.find_site(class, tx, ty, {min = ring, max = ring, safe = true})
+                if x and d2(x, y, tx, ty) <= 144 and M.drop_footprint_fits(class, x, y) then
+                    return x, y
+                end
+                if R.site_budget_spent() then return nil end
+            end
+        end
+    end
     nearest_home_first(view, list)
     return R.scan_sites(memory, "centre_" .. class, list, function(c)
         return R.find_site(class, c.x, c.y, {

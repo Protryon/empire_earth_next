@@ -25,7 +25,7 @@ use super::P;
 use ee_base::math::types::Ge3DPoint;
 use ee_net::net::ffi_comms::EeNetCommsField;
 use ee_net::net::ffi_server::EeNetSvSet;
-use ee_sim::ids::PlayerHandle;
+use ee_sim::ids::{PlayerHandle, PlayerKey};
 use ee_sim::netmsg::bodies::*;
 
 use ee_sim::units::{group_host as gh, group_obj, selection};
@@ -75,11 +75,11 @@ const RESOURCE_NAMES: [i64; 7] = [0, 0, 30116, 30117, 30118, 30119, 30120];
 
 /// Use a single borrow for the player, the selection and its members.
 pub(crate) fn with_selected_members<R>(
-    pl: Option<ee_sim::ids::PlayerHandle>,
+    pl: impl PlayerKey,
     read: impl FnOnce(&[ee_sim::ids::UnitHandle]) -> R,
     world: &ee_sim::World,
 ) -> R {
-    let selected = ee_sim::units::player::with_player_in(world, pl, |p| p.objects.mSelectedGroup).flatten();
+    let selected = super::records::try_with_player(pl, |p| p.objects.mSelectedGroup, world).flatten();
     read(selected.map_or(&[], |id| group_obj::members(world, id)))
 }
 
@@ -99,20 +99,20 @@ pub(super) fn world(sim_world: &ee_sim::World) -> P {
     crate::gamecpp::records::world_handle(&sim_world.shared)
 }
 
-fn current(sim_world: &ee_sim::World) -> Option<ee_sim::ids::PlayerHandle> {
-    crate::gamecpp::map::local_player(sim_world)
+fn current(sim_world: &ee_sim::World) -> Option<PlayerHandle> {
+    crate::gamecpp::map::local(sim_world)
 }
 
-fn world_player(i: i64, sim_world: &ee_sim::World) -> Option<ee_sim::ids::PlayerHandle> {
-    crate::gamecpp::records::player_at(sim_world, i as usize)
+fn world_player(i: i64, sim_world: &ee_sim::World) -> Option<PlayerHandle> {
+    crate::gamecpp::records::player_in(sim_world, i as usize)
 }
 
-fn sender(m: P, sim_world: &ee_sim::World) -> Option<ee_sim::ids::PlayerHandle> {
+fn sender(m: P, sim_world: &ee_sim::World) -> Option<PlayerHandle> {
     player_by_slot(i64::from(crate::lle::nemsg::originating_slot(m)), sim_world)
 }
 
 /// `gWorld.GetPlayerBySlot(slot)` (gamecpp world.rs, which the inline member calls).
-pub(super) fn player_by_slot(slot: i64, sim_world: &ee_sim::World) -> Option<ee_sim::ids::PlayerHandle> {
+pub(super) fn player_by_slot(slot: i64, sim_world: &ee_sim::World) -> Option<PlayerHandle> {
     super::world::player_by_slot(slot as u8, sim_world)
 }
 
@@ -362,14 +362,16 @@ pub(super) fn apply_selection(
     shared: &ee_sim::world::game_hooks::SharedWorld,
     sim_world: &mut ee_sim::World,
 ) {
-    let local =
-        input.recall().and_then(|recall| {
-            let pl = player_by_slot(i64::from(recall.slot), sim_world);
-            let form = crate::ui_runtime::ui_objects::main_game_form();
-            let panel = crate::hud::main_form_fields::main_group_key(form);
-            (pl.is_some() && recall.slot == super::records::player_rts(current(sim_world), sim_world).mSlot)
-                .then_some((pl, panel, recall.center_camera))
-        });
+    let local = input.recall().and_then(|recall| {
+        let pl = player_by_slot(i64::from(recall.slot), sim_world)?;
+        let form = crate::ui_runtime::ui_objects::main_game_form();
+        let panel = crate::hud::main_form_fields::main_group_key(form);
+        (recall.slot == super::records::player_rts(current(sim_world), sim_world).mSlot).then_some((
+            pl,
+            panel,
+            recall.center_camera,
+        ))
+    });
     input.apply(owner, sim_world);
     let Some((pl, panel, center_camera)) = local else { return };
     if sim_world.executing_local_selection {
@@ -382,8 +384,8 @@ pub(super) fn apply_selection(
         super::records::with_main_form(|f| {
             f.mIsCursorLocked = false;
         });
-        let unit = with_selected_members(pl, |members| members.first().map_or(0, |unit| unit.raw()), sim_world);
-        if unit != 0 {
+        let unit = with_selected_members(pl, |members| members.first().copied(), sim_world);
+        if let Some(unit) = unit {
             if center_camera {
                 let location = crate::gamecpp::gameops_direct::unit_position(unit, sim_world);
                 let mut camera = super::camera_io::CameraIoHost::new(sim_world, owner, &owner.camera);
@@ -394,8 +396,7 @@ pub(super) fn apply_selection(
             // The UI and camera callbacks may have changed the selection.
             ({
                 let world = &mut *sim_world;
-                ee_sim::units::upgrade_media::GroupCue::SavedSelection(ee_sim::ids::UnitHandle::from_u64(unit as u64))
-                    .queue_in(world, pl)
+                ee_sim::units::upgrade_media::GroupCue::SavedSelection(Some(unit)).queue_in(world, pl)
             });
         }
     }
@@ -410,7 +411,7 @@ fn send_flare(owner: &crate::sim_world::WorldCell, m: P, sim_world: &mut ee_sim:
 
 /// Read the displayed stance after redraw and team reconciliation, since
 /// a synchronous handler can edit the original record.
-pub(super) fn announce_stance(pl: Option<PlayerHandle>, m: P, sim_world: &ee_sim::World) {
+pub(super) fn announce_stance(player: PlayerHandle, m: P, sim_world: &ee_sim::World) {
     let ally = new_str();
     let enemy = new_str();
     let is_now = new_str();
@@ -420,9 +421,9 @@ pub(super) fn announce_stance(pl: Option<PlayerHandle>, m: P, sim_world: &ee_sim
     res(&is_now, IDS_CHANGES_DIPLOMATIC_STANCE_TO);
     let stance = if get_i32(m, 2) == 0 { enemy.0 } else { ally.0 };
     let (name, is_now, stance) =
-        (crate::gamecpp::player_name(pl, sim_world), wstr::bytes(is_now.0), wstr::bytes(stance));
+        (crate::gamecpp::player_name(player, sim_world), wstr::bytes(is_now.0), wstr::bytes(stance));
     format_into(text.0, b"%s %s %s", &[&name, &is_now, &stance]);
-    wstr::add_chat_player_line(pl, &wstr::bytes(text.0), sim_world);
+    wstr::add_chat_player_line(Some(player), &wstr::bytes(text.0), sim_world);
 }
 
 /// Seed the game that received the record, including the local interface
@@ -499,7 +500,7 @@ fn computer_ai(owner: &crate::sim_world::WorldCell, m: P, sim_world: &mut ee_sim
     };
     let civilization = crate::civilization::profile::Text::Civilization.read(player, sim_world);
     let player_name =
-        if civilization.is_empty() { crate::gamecpp::player_name(Some(player), sim_world) } else { civilization };
+        if civilization.is_empty() { crate::gamecpp::player_name(player, sim_world) } else { civilization };
     let difficulty_name = string(i64::from(difficulty_id));
     let text = WStr::new();
     if switched {
@@ -763,10 +764,12 @@ pub fn msg_world_act(
             let text = WStr::new();
             res(&you, if viewer == 1 { IDS_YOU_TRIBUTE } else { IDS_TRIBUTES_YOU });
             if viewer == 1 {
-                let (you, to) = (wstr::bytes(you.0), crate::gamecpp::player_name(to_player, sim_world));
+                let (you, to) =
+                    (wstr::bytes(you.0), crate::gamecpp::player_name(PlayerHandle::opt_raw(to_player), sim_world));
                 format_into(text.0, b"%s %s ", &[&you, &to]);
             } else {
-                let (from, you) = (crate::gamecpp::player_name(from, sim_world), wstr::bytes(you.0));
+                let (from, you) =
+                    (crate::gamecpp::player_name(PlayerHandle::opt_raw(from), sim_world), wstr::bytes(you.0));
                 format_into(text.0, b"%s %s ", &[&from, &you]);
             }
             for resource in order {

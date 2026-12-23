@@ -1277,9 +1277,7 @@ impl PlayerQuery for RepairCost {
     type Output = (i32, i32, bool);
     fn read(self, w: &crate::World, player: Option<PlayerHandle>) -> Self::Output {
         let damaged = super::rec::unit_in(w, self.unit);
-        let maximum = damaged
-            .and_then(|u| w.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats)))
-            .map_or(0, |s| s.fields.mMaxHitPoints as u32);
+        let maximum = damaged.and_then(|u| w.upgrade(u.unit.mStats)).map_or(0, |s| s.fields.mMaxHitPoints as u32);
         let class = damaged.and_then(|u| w.class(u.unit.mUnitClass?));
         let tech = class.map_or(0, |c| c.fields.mTechnology);
         let unit_type = class.map_or(0, |c| c.fields.mUnitType as i32);

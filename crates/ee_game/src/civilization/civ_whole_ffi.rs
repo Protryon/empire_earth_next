@@ -3,6 +3,7 @@
 use crate::civilization::civ_builder_model::{CivBuilderForms, FileDialog};
 use crate::civilization::civ_whole::{self, CbHost, CivQuestion};
 use crate::ui_host::game_cpp::{Cpp as _, Ffi};
+use ee_sim::ids::PlayerHandle;
 
 /// The builder's host in the game.
 pub(crate) type Host = crate::civilization::civ_host::Host<Ffi>;
@@ -76,7 +77,7 @@ fn civilizations_directory() -> Vec<u8> {
 pub(crate) fn apply_civilization_file(
     owner: &dyn ee_sim::world::game_hooks::GameWorld,
     name: &[u8],
-    player: Option<ee_sim::ids::PlayerHandle>,
+    player: Option<PlayerHandle>,
     sim_world: &mut ee_sim::World,
 ) -> i32 {
     let files = ee_sim::tech::capture_rec::CivilizationFiles::from_world(sim_world);
@@ -103,7 +104,7 @@ pub(crate) fn apply_civilization_file(
 /// Copy the player's file name before loading can change its civilization.
 pub(crate) fn apply_player_civilization(
     owner: &dyn ee_sim::world::game_hooks::GameWorld,
-    player: Option<ee_sim::ids::PlayerHandle>,
+    player: Option<PlayerHandle>,
     sim_world: &mut ee_sim::World,
 ) {
     if player.is_none() {

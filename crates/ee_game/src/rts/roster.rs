@@ -15,9 +15,9 @@ use ee_sim::records::EeRtsWorldFields;
 pub struct Roster<'a>(&'a mut EeRtsWorldFields);
 
 impl Roster<'_> {
-    /// Puts a player in `slot`, or empties it.
-    pub fn set_player(&mut self, slot: usize, player: Option<ee_sim::ids::PlayerHandle>) {
-        self.0.mPlayers[slot] = ee_sim::ids::PlayerHandle::opt_raw(player);
+    /// The player in `slot` (0: none).
+    pub fn set_player(&mut self, slot: usize, player: usize) {
+        self.0.mPlayers[slot] = player;
     }
     /// The slots in use, player zero included.
     pub fn set_count(&mut self, count: u32) {

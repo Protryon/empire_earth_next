@@ -23,15 +23,15 @@ pub trait PlayerLifecycle {
         change: ee_sim::units::player_body::InstallPlayer,
         sim_world: &mut ee_sim::World,
     ) -> Option<ee_sim::ids::TechTreeId>;
-    fn player_delete(&mut self, player: PlayerHandle, sim_world: &mut ee_sim::World);
-    fn player_clear(&mut self, player: PlayerHandle, sim_world: &mut ee_sim::World);
+    fn player_delete(&mut self, player: usize, sim_world: &mut ee_sim::World);
+    fn player_clear(&mut self, player: usize, sim_world: &mut ee_sim::World);
 }
 
 #[cfg(test)]
 ee_base::seam! {
     trait PlayerLifecycle;
-    @sim_world: &mut ee_sim::World; fn player_delete(player: PlayerHandle) = rust::player_delete;
-    @sim_world: &mut ee_sim::World; fn player_clear(player: PlayerHandle) = rust::player_clear;
+    @sim_world: &mut ee_sim::World; fn player_delete(player: usize) = rust::player_delete;
+    @sim_world: &mut ee_sim::World; fn player_clear(player: usize) = rust::player_clear;
 }
 
 ee_base::seam! {
@@ -43,8 +43,6 @@ ee_base::seam! {
 /// The calls [`WorldCpp`] answers in Rust: what were the world's virtuals (EEWorld's bodies).
 #[cfg(not(test))]
 mod rust {
-    use ee_sim::ids::PlayerHandle;
-
     /// `delete (EEMap*)map`
     pub fn map_delete(map: usize, _sim_world: &mut ee_sim::World) {
         if map != 0 {
@@ -57,10 +55,11 @@ mod rust {
     }
     /// `EEPlayer::GetChecksum` (player_rest.rs)
     pub fn player_checksum(
-        player: PlayerHandle,
+        player: usize,
         checksum: &mut ee_base::error::checksum::ErrorChecksum,
         sim_world: &ee_sim::World,
     ) {
+        let Some(player) = ee_sim::ids::PlayerHandle::from_raw(player) else { return };
         let pending = ee_sim::units::player_rest::checksum(sim_world, player, checksum);
         for (label, value) in pending.verified() {
             checksum.add(label, value);
@@ -84,14 +83,14 @@ pub trait WorldRoster: WorldRecord {
     fn edit_roster<R>(&mut self, edit: impl FnOnce(&mut Roster<'_>) -> R, sim_world: &mut ee_sim::World) -> R;
 }
 
-fn player<C: WorldRecord>(c: &C, world: usize, i: usize, sim_world: &ee_sim::World) -> Option<PlayerHandle> {
-    PlayerHandle::from_raw(c.record(world, sim_world).mPlayers[i])
+fn player<C: WorldRecord>(c: &C, world: usize, i: usize, sim_world: &ee_sim::World) -> usize {
+    c.record(world, sim_world).mPlayers[i] as usize
 }
 fn set_player_slot<C: WorldRoster + PlayerLifecycle>(
     c: &mut C,
     world: usize,
     i: usize,
-    p: Option<PlayerHandle>,
+    p: usize,
     binding: TreeBinding,
     sim_world: &mut ee_sim::World,
 ) -> Option<ee_sim::ids::TechTreeId> {
@@ -100,7 +99,11 @@ fn set_player_slot<C: WorldRoster + PlayerLifecycle>(
         let slot = ee_sim::ids::PlayerId::from_index(i).expect("RTS player slot");
         c.install_player(
             world,
-            ee_sim::units::player_body::InstallPlayer { slot: Some(slot), handle: p, binding },
+            ee_sim::units::player_body::InstallPlayer {
+                slot: Some(slot),
+                handle: PlayerHandle::from_u64(p as u64),
+                binding,
+            },
             sim_world,
         )
     }
@@ -169,10 +172,11 @@ fn update_population_limit(world: usize, recount: bool, sim_world: &mut ee_sim::
 /// `RTSWorld::Clear`: every player deleted, then the map.
 pub fn clear<C: WorldCpp + WorldRoster + PlayerLifecycle>(c: &mut C, world: usize, sim_world: &mut ee_sim::World) {
     for i in 0..PLAYERS {
-        if let Some(p) = player(c, world, i, sim_world) {
+        let p = player(c, world, i, sim_world);
+        if p != 0 {
             c.player_delete(p, sim_world);
         }
-        set_player_slot(c, world, i, None, TreeBinding::Keep, sim_world);
+        set_player_slot(c, world, i, 0, TreeBinding::Keep, sim_world);
     }
     delete_map(c, world, sim_world);
 }
@@ -188,7 +192,8 @@ fn delete_map<C: WorldCpp + WorldRecord>(c: &mut C, world: usize, sim_world: &mu
 /// `RTSWorld::Reset`: every player cleared (kept), the map deleted.
 pub fn reset<C: WorldCpp + WorldRecord + PlayerLifecycle>(c: &mut C, world: usize, sim_world: &mut ee_sim::World) {
     for i in 0..PLAYERS {
-        if let Some(p) = player(c, world, i, sim_world) {
+        let p = player(c, world, i, sim_world);
+        if p != 0 {
             c.player_clear(p, sim_world);
         }
     }
@@ -199,20 +204,22 @@ pub fn reset<C: WorldCpp + WorldRecord + PlayerLifecycle>(c: &mut C, world: usiz
 pub fn checksum(
     record: &EeRtsWorldFields,
     checksum: &mut ee_base::error::checksum::ErrorChecksum,
-    mut player_checksum: impl FnMut(PlayerHandle, &mut ee_base::error::checksum::ErrorChecksum),
+    mut player_checksum: impl FnMut(usize, &mut ee_base::error::checksum::ErrorChecksum),
 ) {
-    for p in record.mPlayers[..record.mNumPlayers as usize].iter().filter_map(|&p| PlayerHandle::from_raw(p)) {
-        player_checksum(p, checksum);
+    for &p in &record.mPlayers[..record.mNumPlayers as usize] {
+        if p != 0 {
+            player_checksum(p as usize, checksum);
+        }
     }
     // (the map adds nothing: RTSMap's GetChecksum was empty)
     checksum.add(b"RTSWorld", record.mNumPlayers);
 }
 
 /// `RTSWorld::GetPlayerIndex`: the last index of the player among the counted ones, -1 if absent.
-pub fn player_index<C: WorldRecord>(c: &C, world: usize, wanted: PlayerHandle, sim_world: &ee_sim::World) -> i32 {
+pub fn player_index<C: WorldRecord>(c: &C, world: usize, wanted: usize, sim_world: &ee_sim::World) -> i32 {
     let mut result = -1;
     for i in 0..count(c, world, sim_world) as usize {
-        if player(c, world, i, sim_world) == Some(wanted) {
+        if player(c, world, i, sim_world) == wanted {
             result = i as i32;
         }
     }
@@ -235,7 +242,7 @@ pub fn set_player<C: WorldRoster + PlayerLifecycle>(
     c: &mut C,
     world: usize,
     index: usize,
-    p: Option<PlayerHandle>,
+    p: usize,
     binding: TreeBinding,
     sim_world: &mut ee_sim::World,
 ) -> Option<ee_sim::ids::TechTreeId> {
@@ -245,13 +252,17 @@ pub fn set_player<C: WorldRoster + PlayerLifecycle>(
         if matches!(binding, TreeBinding::Bind) {
             return c.install_player(
                 world,
-                ee_sim::units::player_body::InstallPlayer { slot: None, handle: p, binding },
+                ee_sim::units::player_body::InstallPlayer {
+                    slot: None,
+                    handle: PlayerHandle::from_u64(p as u64),
+                    binding,
+                },
                 sim_world,
             );
         }
         return None;
     }
-    if let Some(old) = old {
+    if old != 0 {
         c.player_delete(old, sim_world);
     }
     set_player_slot(c, world, index, p, binding, sim_world)
@@ -299,18 +310,21 @@ pub(crate) mod ffi {
             let (old, tree) = {
                 let arena = &mut *sim_world;
                 if let Some(slot) = change.slot {
-                    self.0.edit_roster(|r| r.set_player(slot.index(), change.handle), arena);
+                    let player = PlayerHandle::opt_raw(change.handle);
+                    self.0.edit_roster(|r| r.set_player(slot.index(), player), arena);
                 }
                 change.install(arena)
             };
             drop(old);
             tree
         }
-        fn player_delete(&mut self, player: PlayerHandle, sim_world: &mut ee_sim::World) {
+        fn player_delete(&mut self, player: usize, sim_world: &mut ee_sim::World) {
             crate::gamecpp::player_alloc::delete(self.0, player, sim_world);
         }
-        fn player_clear(&mut self, player: PlayerHandle, sim_world: &mut ee_sim::World) {
-            ee_sim::units::player_kind::clear(self.0, player, sim_world);
+        fn player_clear(&mut self, player: usize, sim_world: &mut ee_sim::World) {
+            if let Some(player) = ee_sim::ids::PlayerHandle::from_raw(player) {
+                ee_sim::units::player_kind::clear(self.0, player, sim_world);
+            }
         }
     }
 
@@ -362,7 +376,7 @@ pub(crate) mod ffi {
         owner: &crate::sim_world::WorldCell,
         world: usize,
         index: usize,
-        player: Option<PlayerHandle>,
+        player: usize,
         binding: TreeBinding,
         sim_world: &mut ee_sim::World,
     ) -> Option<ee_sim::ids::TechTreeId> {
@@ -431,11 +445,11 @@ mod tests {
     }
 
     impl PlayerLifecycle for Host {
-        fn player_delete(&mut self, player: PlayerHandle, sim_world: &mut ee_sim::World) {
+        fn player_delete(&mut self, player: usize, sim_world: &mut ee_sim::World) {
             self.idle();
             self.c.player_delete(player, sim_world)
         }
-        fn player_clear(&mut self, player: PlayerHandle, sim_world: &mut ee_sim::World) {
+        fn player_clear(&mut self, player: usize, sim_world: &mut ee_sim::World) {
             self.idle();
             self.c.player_clear(player, sim_world)
         }
@@ -488,16 +502,12 @@ mod tests {
         assert_eq!(simulation.inspect(std::panic::Location::caller(), |w| unit(&roster, id, w)), 0);
     }
 
-    fn handle(raw: usize) -> PlayerHandle {
-        PlayerHandle::from_raw(raw).unwrap()
-    }
-
     #[test]
     fn lookups_checksum_and_slots() {
         let sim_world = &mut ee_sim::World::new();
         let mut c = host(world());
-        assert_eq!(player_index(&c, 1, handle(13), sim_world), 3);
-        assert_eq!(player_index(&c, 1, handle(99), sim_world), -1);
+        assert_eq!(player_index(&c, 1, 13, sim_world), 3);
+        assert_eq!(player_index(&c, 1, 99, sim_world), -1);
         let mut sum = ee_base::error::checksum::ErrorChecksum::new(true);
         let mut players = Vec::new();
         checksum(&c.record(1, sim_world), &mut sum, |player, _| players.push(player));
@@ -505,10 +515,10 @@ mod tests {
         assert_eq!(sum.entries.len(), 1);
         assert_eq!(sum.entries[0].description, b"RTSWorld");
         assert_eq!(sum.total(), count(&c, 1, sim_world));
-        set_player(&mut c, 1, 3, PlayerHandle::from_raw(13), TreeBinding::Bind, sim_world);
+        set_player(&mut c, 1, 3, 13, TreeBinding::Bind, sim_world);
         assert_eq!(c.c.count("player_delete"), 0);
-        set_player(&mut c, 1, 3, PlayerHandle::from_raw(14), TreeBinding::Bind, sim_world);
-        assert!(c.c.calls().contains("player_delete(PlayerHandle(13))"));
+        set_player(&mut c, 1, 3, 14, TreeBinding::Bind, sim_world);
+        assert!(c.c.calls().contains("player_delete(13)"));
         assert_eq!(c.w.borrow().mPlayers[3] as usize, 14);
         set_num_players(&mut c, 1, 2, sim_world);
         assert_eq!(c.w.borrow().mNumPlayers, 2);
@@ -547,8 +557,8 @@ mod tests {
         }
     }
     impl PlayerLifecycle for Installed<'_> {
-        fn player_delete(&mut self, _: PlayerHandle, _: &mut ee_sim::World) {}
-        fn player_clear(&mut self, _: PlayerHandle, _: &mut ee_sim::World) {}
+        fn player_delete(&mut self, _: usize, _: &mut ee_sim::World) {}
+        fn player_clear(&mut self, _: usize, _: &mut ee_sim::World) {}
     }
     impl WorldCpp for Installed<'_> {
         fn map_delete(&mut self, _: usize, _: &mut ee_sim::World) {}
@@ -570,23 +580,23 @@ mod tests {
             construct(c, 1, world);
             assert!(seen().is_empty());
             // a new game: a filled slot counts once the count reaches it
-            set_player(c, 1, 0, PlayerHandle::from_raw(10), TreeBinding::Keep, world);
-            set_player(c, 1, 1, PlayerHandle::from_raw(11), TreeBinding::Keep, world);
+            set_player(c, 1, 0, 10, TreeBinding::Keep, world);
+            set_player(c, 1, 1, 11, TreeBinding::Keep, world);
             assert!(seen().is_empty());
             set_num_players(c, 1, 2, world);
             assert_eq!(seen(), [0, 1]);
             // a player joins, and leaves
-            set_player(c, 1, 2, PlayerHandle::from_raw(12), TreeBinding::Keep, world);
+            set_player(c, 1, 2, 12, TreeBinding::Keep, world);
             set_num_players(c, 1, 3, world);
             assert_eq!(seen(), [0, 1, 2]);
-            set_player(c, 1, 1, None, TreeBinding::Keep, world);
+            set_player(c, 1, 1, 0, TreeBinding::Keep, world);
             assert_eq!(seen(), [0, 2]);
             // a load clears the world, then installs the saved players with their holes
             clear(c, 1, world);
             assert!(seen().is_empty());
             set_num_players(c, 1, 17, world);
             for (slot, player) in [(0, 20), (3, 23), (16, 36)] {
-                set_player(c, 1, slot, PlayerHandle::from_raw(player), TreeBinding::Keep, world);
+                set_player(c, 1, slot, player, TreeBinding::Keep, world);
             }
             assert_eq!(seen(), [0, 3, 16]);
             // shutdown

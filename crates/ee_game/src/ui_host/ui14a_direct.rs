@@ -238,7 +238,7 @@ pub(crate) fn md_in_wonder_set(rec: &FormCallHead, sim_world: &ee_sim::World) ->
                 let complex = units.get(picked.unit.mComplexUnit?)?;
                 let unit_type = world.class(complex.unit.mUnitClass?)?.fields.mUnitType;
                 let first = units.get(rec.o.mFirst?)?;
-                let set = world.upgrade(first.unit.mStats?.raw_u64())?.fields.mWonderUnitSet;
+                let set = world.upgrade(first.unit.mStats?)?.fields.mWonderUnitSet;
                 Some(ee_sim::app::unit_sets::contains_in(world, set as u32 as usize, unit_type as u32))
             })(sim_world)
         })
@@ -292,7 +292,7 @@ pub(crate) fn up_class_exists(unit_type: i64, sim_world: &ee_sim::World) -> bool
 /// `gUnitClassTable[unit_type]->GetTechnology()`, or the current player's technology of the unit that this one
 /// replaces.
 pub(crate) fn up_class_technology(unit_type: i64, sim_world: &ee_sim::World) -> i64 {
-    let player = sim_world.player_by_handle(crate::gamecpp::map::local_player(sim_world));
+    let player = sim_world.player_by_handle(crate::gamecpp::map::local_player(sim_world) as u64);
     crate::gamecpp::records::with_class(
         r::uc_at_in(sim_world, unit_type as i32 as usize),
         |rec| sim_world.technology_of(player, rec),
@@ -499,13 +499,13 @@ pub(crate) fn mf_population(sim_world: &ee_sim::World) -> i64 {
     player_economy(es_direct::current_player(sim_world), |e| i64::from(e.total_population(false, false)), sim_world)
 }
 fn player_economy<R>(
-    player: Option<PlayerHandle>,
+    player: usize,
     read: impl FnOnce(ee_sim::units::player_econ::game::EconomyView<'_>) -> R,
     sim_world: &ee_sim::World,
 ) -> R {
     {
         let world = sim_world;
-        read(ee_sim::units::player_econ::game::EconomyView { world, player })
+        read(ee_sim::units::player_econ::game::EconomyView { world, player: PlayerHandle::from_u64(player as u64) })
     }
 }
 /// `mComplex->GetPlayer()`'s count of queued improvements.
@@ -666,7 +666,7 @@ pub(crate) fn pl_gate_highlight(
 ) {
     ee_sim::units::ucb_gate::highlight_gate_walls(
         &mut ee_sim::units::ucb_gate::game::OwnedGate(owner),
-        r::player_at(sim_world, player as usize),
+        PlayerHandle::from_raw(r::player_at(sim_world, player as usize)),
         i64::from(wall_type),
         sim_world,
     )
@@ -679,7 +679,7 @@ pub(crate) fn pl_gate_unhighlight(
 ) {
     ee_sim::units::ucb_gate::clear_gate_highlights(
         &mut ee_sim::units::ucb_gate::game::OwnedGate(owner),
-        r::player_at(sim_world, player as usize),
+        PlayerHandle::from_raw(r::player_at(sim_world, player as usize)),
         i64::from(wall_type),
         sim_world,
     )
@@ -782,7 +782,7 @@ fn class_read<R>(
 ) -> R {
     r::try_with_unit_class_in(unit, |class| read(&class.fields), sim_world).expect("live unit class")
 }
-fn upgrade_owner(unit: UnitHandle, sim_world: &ee_sim::World) -> (Option<PlayerHandle>, u32) {
+fn upgrade_owner(unit: UnitHandle, sim_world: &ee_sim::World) -> (usize, u32) {
     (r::unit_player(unit, sim_world), class_read(unit, |class| class.mUnitType, sim_world))
 }
 pub(crate) fn can_buy_improvement(
@@ -812,7 +812,7 @@ fn can_produce(
     reason: Option<&mut ByteText>,
     sim_world: &mut ee_sim::World,
 ) -> bool {
-    let Some(player) = es_direct::current_player(sim_world) else { return false };
+    let Some(player) = PlayerHandle::from_raw(es_direct::current_player(sim_world)) else { return false };
     ee_sim::units::player_kind::can_produce(owner, player, (technology, class, count), true, 3, reason, sim_world)
 }
 pub(crate) fn can_produce_research(
@@ -1370,7 +1370,7 @@ fn gate_ghost(
         &mut crate::gamecpp::ghost_preview::footprint(owner, &session.ghost_units),
         0.0,
         ee_sim::ids::UnitClassHandle::from_u64(gate.unit_class as u64),
-        r::player_at(sim_world, gate.player as usize),
+        ee_sim::ids::PlayerHandle::from_raw(r::player_at(sim_world, gate.player as usize)),
         sim_world,
     )
 }
@@ -1405,7 +1405,7 @@ pub(crate) fn cur_t_tile_height(ctx: &CursorRead, sim_world: &ee_sim::World) -> 
     ctx.owner
         .and_then(|_owner| {
             read_unit_in(
-                UnitKey::Handle(ctx.target_handle(sim_world)),
+                UnitKey::of(ctx.target_handle(sim_world)),
                 |world, unit| Some(world.map()?.tile_at_pos(unit.rts.mTile?)?.height()),
                 sim_world,
             )

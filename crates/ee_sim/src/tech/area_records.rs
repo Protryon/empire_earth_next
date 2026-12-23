@@ -138,8 +138,7 @@ impl ae::AreaEffectHost for ModifierOwner<'_> {
         match call.op {
             ae::EeAreaEffectOp::OwnerHitPoints => reply.value = unit.unit.mHitPoints,
             ae::EeAreaEffectOp::OwnerLeadership => {
-                reply.x =
-                    unit.unit.mStats.and_then(|s| self.world.upgrade(s.raw_u64())).map_or(0., |s| s.fields.mLeadership)
+                reply.x = unit.unit.mStats.and_then(|s| self.world.upgrade(s)).map_or(0., |s| s.fields.mLeadership)
             }
             ae::EeAreaEffectOp::OwnerGarrisonBonus => {
                 reply.x =
@@ -359,7 +358,7 @@ fn owner_scale(world: &crate::World, source: Option<AreaOwnerHandle>) -> Option<
     source.map(|owner| {
         rec::unit_in(world, owner.raw() as u64)
             .and_then(|u| u.unit.mStats)
-            .and_then(|s| world.upgrade(s.raw_u64()))
+            .and_then(|s| world.upgrade(s))
             .map_or(0., |s| s.fields.mAreaEffectScale)
     })
 }

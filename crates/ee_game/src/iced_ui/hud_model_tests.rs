@@ -121,16 +121,16 @@ fn command_copy_updates_the_icon_dither_and_visible_count_together() {
     model.publish_command(
         111,
         CommandTarget::Command(Command::from_button(7)),
-        CommandFace { icon_id: Some(7), disabled: false, queue_count: 0 },
+        CommandFace { icon_id: Some(7), disabled: false, queue_count: 0, number: None },
     );
     assert_eq!(model.command(111), Some(CommandFace { icon_id: Some(7), ..Default::default() }));
     // the copy's count is not the group's: only the group's recount, published, changes it
     model.publish_command(
         111,
         CommandTarget::Command(Command::from_button(7)),
-        CommandFace { icon_id: Some(7), disabled: true, queue_count: 4 },
+        CommandFace { icon_id: Some(7), disabled: true, queue_count: 4, number: None },
     );
-    let mut expected = CommandFace { icon_id: Some(7), disabled: true, queue_count: 0 };
+    let mut expected = CommandFace { icon_id: Some(7), disabled: true, queue_count: 0, number: None };
     assert_eq!(model.command(111), Some(expected));
     for count in [2, 0] {
         model.staged_counts.insert(111, count);
@@ -471,9 +471,15 @@ fn command_counts_and_keyboard_releases_follow_the_current_selection() {
     }
     panel.finish_commands();
     assert_eq!(panel.command(110).unwrap().queue_count, 3);
+    // a mod's number is the button's until the next count, and stays when its picture changes
+    panel.reset_queued(110);
+    panel.staged_numbers.insert(110, 0);
+    panel.finish_commands();
+    panel.publish_command(110, unit, CommandFace { icon_id: Some(7), ..Default::default() });
+    assert_eq!(panel.command(110).unwrap().number, Some(0));
     panel.reset_queued(110);
     panel.finish_commands();
-    assert_eq!(panel.command(110).unwrap().queue_count, 0);
+    assert_eq!(panel.command(110).unwrap(), CommandFace { icon_id: Some(7), ..Default::default() });
     assert!(!panel.command_key(110, true));
     assert!(panel.command_key(110, false));
     assert!(!panel.command_key(110, false));
@@ -612,7 +618,10 @@ fn a_command_reset_keeps_the_previous_panel_drawable_until_the_new_faces_are_rea
         assert!(!frame.shown.contains_key(&111));
         assert_eq!(frame.command_sprite(78), Some(228));
         assert_eq!(frame.command_input(110), Some((target, 0)));
-        assert_eq!(frame.command(110), Some(CommandFace { icon_id: Some(7), disabled: false, queue_count: 1 }));
+        assert_eq!(
+            frame.command(110),
+            Some(CommandFace { icon_id: Some(7), disabled: false, queue_count: 1, number: None })
+        );
     };
     panel.clear_commands();
     assert_eq!(panel.command_input(110), None);
@@ -632,7 +641,10 @@ fn a_command_reset_keeps_the_previous_panel_drawable_until_the_new_faces_are_rea
     panel.finish_commands();
     let frame = panel.draw_snapshot();
     assert_eq!(frame.command_sprite(78), Some(233));
-    assert_eq!(frame.command(110), Some(CommandFace { icon_id: Some(8), disabled: false, queue_count: 2 }));
+    assert_eq!(
+        frame.command(110),
+        Some(CommandFace { icon_id: Some(8), disabled: false, queue_count: 2, number: None })
+    );
 
     panel.add_queued(110, 1);
     panel.bind_command(110, CommandTarget::Command(Command::from_button(8)));

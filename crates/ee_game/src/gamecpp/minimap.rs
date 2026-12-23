@@ -5,7 +5,7 @@
 #![allow(clippy::not_unsafe_ptr_arg_deref, clippy::missing_safety_doc)]
 
 use ee_base::math::types::GeVector;
-use ee_sim::ids::{PlayerHandle, TileHandle};
+use ee_sim::ids::{PlayerHandle, TileHandle, UnitHandle};
 
 use crate::app::minimap::{CellVisibility, EeAppMiniMap, EeAppMiniMapItem, MiniMapHost, TileSight};
 #[cfg(not(test))]
@@ -21,12 +21,12 @@ use super::records::PublishedWorld;
 
 fn item(
     world: &ee_sim::World,
-    handle: P,
+    handle: UnitHandle,
     dot: Dot,
     player: Option<PlayerHandle>,
     cell: [i32; 2],
 ) -> Option<EeAppMiniMapItem> {
-    let unit = world.units().get_by_handle(handle as u64).expect("live mini map item");
+    let unit = world.units().get_by_handle(handle).expect("live mini map item");
     if matches!(dot, Dot::Unit)
         && (unit.unit.mHitPoints == 0
             || [unit.rts.mTileX, unit.rts.mTileY] != cell
@@ -58,7 +58,7 @@ impl<'a> MiniMapIoHost<'a> {
         // The tile walk cannot replace the world. Reacquire both handles on
         // each pass so a player change or a map reload takes effect together.
         let player = world.current();
-        let sight = (player.is_some()).then(|| super::map::Sight::capture(player, sim_world));
+        let sight = player.map(|player| super::map::Sight::capture(player, sim_world));
         Self { world: sim_world, map: world.map, player, camera, sight }
     }
 }
@@ -96,7 +96,7 @@ impl MiniMapHost for MiniMapIoHost<'_> {
             let buildings = images.into_iter().filter_map(|id| {
                 let (tile, viewer) = shown?;
                 let unit = DoppelgangerView::new(world, id)?.minimap_unit(tile, viewer)?;
-                item(world, unit.raw(), Dot::Building(None), player, [x, y])
+                item(world, unit, Dot::Building(None), player, [x, y])
             });
             let live = units.filter_map(|unit| item(world, unit, Dot::Unit, player, [x, y]));
             out.extend(buildings.chain(live));

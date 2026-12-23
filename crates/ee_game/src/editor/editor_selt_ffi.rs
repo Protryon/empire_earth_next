@@ -183,7 +183,7 @@ impl LoadHost for Worker<'_> {
     }
 
     fn player(&mut self, id: PlayerId) -> Option<PlayerHandle> {
-        self.owner.command(|world| crate::gamecpp::records::player_at(world, id.index()))
+        self.owner.command(|world| crate::gamecpp::records::player_in(world, id.index()))
     }
 
     fn class(&mut self, class: ClassId) -> Option<PlacementClass> {
@@ -231,7 +231,7 @@ impl LoadHost for Worker<'_> {
                 match reload.apply(self.owner, work, world) {
                     ReloadProgress::Continue => {}
                     ReloadProgress::RefreshPurchased => {
-                        crate::civilization::refresh_purchased(self.owner, Some(player), world)
+                        crate::civilization::refresh_purchased(self.owner, player, world)
                     }
                     ReloadProgress::Finished => break,
                 }

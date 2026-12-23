@@ -212,7 +212,7 @@ fn session_scoring_preserves_draw_order_and_confines_computer_time_to_the_archiv
             player.names.mName = crate::wide_text::WideText::from_bytes(b"Computer");
             player.stats_store.set(7, 100, 57, 0);
         }
-        arena.register_unplaced_player(player)
+        Some(arena.register_unplaced_player(player))
     });
     let settings = ScoreSettings {
         current: 1,

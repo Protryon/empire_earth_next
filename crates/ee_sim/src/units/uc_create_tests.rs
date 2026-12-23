@@ -13,7 +13,7 @@ fn a_simple_unit_is_created_on_its_tile_and_queued() {
         [3.5, 4.5, 0.0],
         3,
         4,
-        9,
+        crate::ids::MapHandle::from_raw(9),
         0.0,
         sim_world,
     );
@@ -43,7 +43,7 @@ fn pending_simple_load_without_a_map_leaves_health_and_resources_to_the_archive(
         [0.; 3],
         -10000,
         -10000,
-        0,
+        None,
         0.0,
         sim_world,
     );
@@ -74,13 +74,13 @@ fn a_complex_unit_is_grounded_turned_and_levelled_on_the_map() {
         [3.5, 4.5, 0.0],
         3,
         4,
-        9,
+        crate::ids::MapHandle::from_raw(9),
         1.0,
         sim_world,
     );
     assert_eq!(made, UnitHandle::from_raw(80));
     assert_eq!(h.ground_calls, [(1, [3.5, 4.5, 2.])]);
-    assert_eq!(h.pitch_maps, [9]);
+    assert_eq!(h.pitch_maps, [crate::ids::MapHandle::from_raw(9)]);
     assert!(h.roll_maps.is_empty());
     assert_eq!(h.levels, [2.25]);
     let Placement::Complex { matrix, .. } = h.allocations[0].2 else { panic!() };

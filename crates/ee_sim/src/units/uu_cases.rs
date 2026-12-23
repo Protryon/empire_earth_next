@@ -150,7 +150,7 @@ impl View<'_> {
         self.0.class(unit_in(self.0, unit)?.unit.mUnitClass?)
     }
     fn stats(&self, unit: Option<UnitHandle>) -> Option<&crate::world::unit_class_upgrade::UnitClassUpgrade> {
-        self.0.upgrade(crate::ids::StatsHandle::opt_u64(unit_in(self.0, unit)?.unit.mStats))
+        self.0.upgrade(unit_in(self.0, unit)?.unit.mStats)
     }
     fn complex_record(&self, unit: Option<UnitHandle>) -> Option<&crate::world::Unit> {
         self.0.units().get(unit_in(self.0, unit)?.unit.mComplexUnit?)
@@ -866,15 +866,17 @@ mod tests {
 
     #[test]
     fn search_follows_tile_node_links_in_both_directions() {
+        use crate::world::unit::{Before, RtsUnitLink};
         let mut w = World::new();
         let (id, unit) = w.units_mut().insert_unit(Box::new(Unit::new(true)), true);
-        assert_eq!(super::super::uu_search::neighbors(w.units(), Some(unit)), [None; 2]);
+        assert_eq!(super::super::uu_search::neighbors(w.units(), Some(unit)), RtsUnitLink::default());
         let u = w.units_mut().get_mut(id).unwrap();
         u.rts.mTileNode = crate::ids::TileNodeHandle::from_u64(id.to_raw());
-        u.tile_node = Some(crate::world::unit::RtsUnitLink { next: 0x100, prev: 0x200 });
-        assert_eq!(super::super::uu_search::neighbors(w.units(), Some(unit)), [0x200, 0x100].map(UnitHandle::from_raw));
+        let link = RtsUnitLink { next: UnitHandle::from_raw(0x100), prev: Some(Before::Head) };
+        u.tile_node = Some(link);
+        assert_eq!(super::super::uu_search::neighbors(w.units(), Some(unit)), link);
         w.units_mut().remove(id);
-        assert_eq!(super::super::uu_search::neighbors(w.units(), Some(unit)), [None; 2]);
+        assert_eq!(super::super::uu_search::neighbors(w.units(), Some(unit)), RtsUnitLink::default());
     }
 
     #[test]

@@ -2,6 +2,7 @@
 //! score calculation, resource changes and the physics random stream.
 
 use ee_sim::app::statistics::{ArchiveSettings, ArchivedPlayer, PlayerScore, ScoreSettings, ScoreSheet, StatsHistory};
+use ee_sim::ids::PlayerHandle;
 use ee_sim::units::player::with_player_in;
 use ee_sim::units::player_stats::RecordContext;
 
@@ -12,11 +13,14 @@ use super::{global_objects as gobj, P};
 /// and series have initial value zero.
 pub(crate) fn player_last<const N: usize>(
     _owner: &dyn ee_sim::world::game_hooks::GameWorld,
-    player: Option<ee_sim::ids::PlayerHandle>,
+    player: P,
     series: [usize; N],
     sim_world: &ee_sim::World,
 ) -> [u32; N] {
-    with_player_in(sim_world, player, |pl| series.map(|index| pl.stats_store.last(index))).unwrap_or([0; N])
+    if player == 0 {
+        return [0; N];
+    }
+    with_player_in(sim_world, player as u64, |pl| series.map(|index| pl.stats_store.last(index))).unwrap_or([0; N])
 }
 
 /// The record's name suffix (the C++'s `sprintf(" #%ld")`; none for 0).
@@ -51,9 +55,8 @@ fn record_of(mut player: PlayerScore) -> ArchivedPlayer {
 
 /// Preserve the RTS slot order during world replacement, including any
 /// registered players that are waiting to be installed in the arena.
-fn roster(count: usize, sim_world: &ee_sim::World) -> Vec<ee_sim::ids::PlayerHandle> {
-    let player = |i| super::records::player_at(sim_world, i);
-    (0..count).map(|i| player(i).expect("score player")).collect()
+fn roster(count: usize, sim_world: &ee_sim::World) -> Vec<Option<PlayerHandle>> {
+    (0..count).map(|i| super::records::player_in(sim_world, i)).collect()
 }
 
 /// Publish a complete summary in one replacement. Any open UI reader
@@ -118,7 +121,7 @@ mod tests {
     #[test]
     fn absent_players_have_no_statistics() {
         let sim_world = &mut ee_sim::World::new();
-        assert_eq!(super::player_last(crate::sim_world::cell(), None, [5], sim_world), [0]);
+        assert_eq!(super::player_last(crate::sim_world::cell(), 0, [5], sim_world), [0]);
     }
 
     #[test]
@@ -128,7 +131,7 @@ mod tests {
         let mut player = Box::new(ee_sim::world::Player::new());
         player.stats_store.set(0x15, 9, 1, 0);
         player.stats_store.set(0x14, 7, 1, 0);
-        let handle = Some(world.name_player(&mut player));
+        let handle = world.name_player(&mut player).raw();
         world.set_player(ee_sim::ids::PlayerId::new(1).unwrap(), player);
         let owner = WorldStore::new(world);
         assert_eq!(

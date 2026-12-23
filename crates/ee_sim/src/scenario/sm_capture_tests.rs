@@ -353,7 +353,8 @@ fn an_effect_world_uses_the_admitted_input_count_and_walks_the_units() {
     owner.update(|world| {
         world.units_mut().chain_first = Some(f.soldier_id);
         let unit = world.units_mut().get_mut(f.soldier_id).unwrap();
-        unit.tile_node = Some(crate::world::unit::RtsUnitLink { next: f.tree_addr, prev: 0 });
+        unit.tile_node =
+            Some(crate::world::unit::RtsUnitLink { next: crate::ids::UnitHandle::from_raw(f.tree_addr), prev: None });
     });
     let mut header = crate::world::view_tests::FakeWorld::default();
     header.rts.mGameSpeed = 2.0;

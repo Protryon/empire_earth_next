@@ -733,7 +733,7 @@ pub(super) fn send_slot_info(server: SessionId, sim_world: &ee_sim::World) {
 /// `IsPlayerPresent`: a world player index that holds a player.
 fn player_present(player: u8, sim_world: &ee_sim::World) -> bool {
     (player as u32) < sim_world.rts_record.mNumPlayers
-        && crate::gamecpp::records::player_at(sim_world, player as usize).is_some()
+        && crate::gamecpp::records::player_in(sim_world, player as usize).is_some()
 }
 
 /// `gWorldTable.GetLongValue(kWorldStartingCitizensDefault)`.
@@ -748,7 +748,7 @@ pub const SLOT_SERVER: u8 = 0xfe;
 /// `GetPlayerSendToSlot`: a world player's network slot, 0xff when the player is not present.
 pub fn player_send_to_slot(player: u8, sim_world: &ee_sim::World) -> u8 {
     if player_present(player, sim_world) {
-        super::records::player_rts(crate::gamecpp::records::player_at(sim_world, player as usize), sim_world).mSlot
+        super::records::player_rts(crate::gamecpp::records::player_in(sim_world, player as usize), sim_world).mSlot
     } else {
         0xff
     }
@@ -1187,7 +1187,7 @@ mod tests {
             let player = world.register_unplaced_player(player);
             owner.edit_roster(
                 |roster| {
-                    roster.set_player(1, Some(player));
+                    roster.set_player(1, player.raw());
                     roster.set_count(2);
                 },
                 world,
@@ -1200,7 +1200,7 @@ mod tests {
             super::super::records::with_player_mut(player, |player| player.rts.mSlot = 7, world);
         });
         assert_eq!(server.player_send_to_slot(1), 7);
-        owner.command(|world| owner.edit_roster(|roster| roster.set_player(1, None), world));
+        owner.command(|world| owner.edit_roster(|roster| roster.set_player(1, 0), world));
         assert_eq!(server.player_send_to_slot(1), 0xff);
     }
 

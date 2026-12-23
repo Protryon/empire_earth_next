@@ -1005,12 +1005,12 @@ mod tests {
         let rts = &mut w.units_mut().get_mut(id).unwrap().rts;
         rts.mIsValid = true;
         rts.mTileNode = crate::ids::TileNodeHandle::from_u64(id.to_raw());
-        use crate::units::placement::{first_in, Change, HEAD};
+        use crate::units::placement::{first_in, Change};
         w.units_mut().get_mut(id).unwrap().tile_node = Some(Default::default());
-        Change::Link(HEAD).apply_in(&mut w, Some(unit));
-        assert_eq!(first_in(w.units()), unit.raw());
+        Change::Link(crate::world::unit::Before::Head).apply_in(&mut w, Some(unit));
+        assert_eq!(first_in(w.units()), Some(unit));
         assert_eq!(Invalidate(unit).advance(&mut w, None), Done);
-        assert_eq!(first_in(w.units()), 0);
+        assert_eq!(first_in(w.units()), None);
         assert!(!w.units().get(id).unwrap().rts.mIsValid);
     }
 }

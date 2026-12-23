@@ -1409,7 +1409,7 @@ impl ScenarioEdit<'_, '_> {
                         continue;
                     };
                     if unit.unit.mHitPoints > 0 {
-                        let stats = crate::ids::StatsHandle::opt_u64(unit.unit.mStats);
+                        let stats = unit.unit.mStats;
                         if let Some(upgrade) = self.world.upgrade_mut(stats) {
                             upgrade.name_mut().assign(&name);
                         }
@@ -2123,9 +2123,7 @@ pub(super) fn capture_placed_after(
     let units = world.units();
     let next = match previous {
         None => units.first_placed().and_then(|unit| unit.key()),
-        Some(handle) => {
-            units.get_by_handle(handle).and_then(|unit| unit.tile_node).and_then(|node| UnitHandle::from_raw(node.next))
-        }
+        Some(handle) => units.get_by_handle(handle).and_then(|unit| unit.tile_node).and_then(|node| node.next),
     };
     match next {
         None => std::ops::ControlFlow::Break(crate::ai::checksum(world)),
@@ -2212,7 +2210,7 @@ pub(super) fn capture_unit(w: &crate::World, unit: impl UnitHandleKey) -> Captur
         })
     });
     let (x, y) = u.tile_xy();
-    let stats = crate::ids::StatsHandle::opt_u64(u.unit_fields().mStats);
+    let stats = u.unit_fields().mStats;
     CaptureUnit {
         name: w.upgrade(stats).map(|upgrade| upgrade.name().bytes_vec()).unwrap_or_default(),
         player: u.player_in(w).map_or(-1, |p| p.id() as i32),

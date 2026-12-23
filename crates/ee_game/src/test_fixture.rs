@@ -62,7 +62,7 @@ pub fn fixture_direct(
             if c.h == 0 {
                 return Some(0);
             }
-            let cur = crate::gamecpp::map::local_player(sim_world);
+            let cur = crate::gamecpp::map::local(sim_world);
             if cur.is_some() {
                 let slot = crate::lle::nemsg::originating_slot(c.h as usize);
                 let by_slot = gc::world::player_by_slot(slot, sim_world);
@@ -84,9 +84,7 @@ pub fn fixture_direct(
             if c.h == 0 {
                 return Some(0);
             }
-            i64::from(
-                gc::map::Sight::capture(gc::map::local_player(sim_world), sim_world).seen(c.h as usize, sim_world),
-            )
+            i64::from(gc::map::Sight::capture(gc::map::local(sim_world), sim_world).seen(c.h as usize, sim_world))
         }
         Op::CanDelete => {
             if c.h == 0 {
@@ -111,7 +109,7 @@ pub fn fixture_direct(
             0
         }
         Op::PatrolAction => rec::read_unit_in(
-            rec::UnitKey::Handle(c.h as usize),
+            rec::UnitKey::of(c.h as usize),
             |world, unit| {
                 let class = world.class(unit.unit.mUnitClass?)?;
                 Some(i64::from(ee_sim::units::script::class_action(world, class, K_ACTION_GET_NEXT_PATROL_POINT) != 0))
@@ -215,7 +213,8 @@ pub fn fixture_direct(
         }
         #[cfg(test)]
         Op::FxCenterCameraAt => 0,
-        Op::FxPickUnit => gc::picker::pick_default_at(owner, [c.f[0], c.f[1]], i[0] as i32, false, sim_world) as i64,
+        Op::FxPickUnit => gc::picker::pick_default_at(owner, [c.f[0], c.f[1]], i[0] as i32, false, sim_world)
+            .map_or(0, |unit| unit.raw() as i64),
         Op::FxPointUnitOrTile => {
             let screen = Ge2DPoint { x: c.f[0], y: c.f[1] };
             let pick = gc::utilities::point_unit_or_tile(screen, true, sim_world);
@@ -276,7 +275,7 @@ pub fn fixture_direct(
             }
             let index = i[0] as usize;
             rec::with_unit(c.h as usize, |u| u.complex.mCitizenBuildQueue.get(index).copied().flatten(), sim_world)
-                .map_or(0, |id| rec::unit_handle_opt(Some(id), sim_world) as i64)
+                .map_or(0, |id| UnitHandle::opt_raw(sim_world.units().key_of(id)) as i64)
         }
 
         Op::FxLobbyOpen => i64::from(crate::lobby::shell::is_open()),
@@ -287,11 +286,12 @@ pub fn fixture_direct(
 
 pub(super) fn ally(
     owner: &dyn ee_sim::world::game_hooks::GameWorld,
-    player: PlayerHandle,
-    other: PlayerHandle,
+    player: usize,
+    other: usize,
     sim_world: &mut ee_sim::World,
 ) {
-    let Some(refs) = ee_sim::units::player::refs_of(owner, Some(player)) else { return };
+    let Some(other) = PlayerHandle::from_raw(other) else { return };
+    let Some(refs) = ee_sim::units::player::refs_of(owner, PlayerHandle::from_u64(player as u64)) else { return };
     let has_map = sim_world.rts_record.mMap != 0;
     ee_sim::units::player_diplomacy::set_stance(
         owner,
@@ -331,7 +331,7 @@ pub fn sim_direct(
 
     let r = match op {
         O::DmCxCommand => rec::read_unit_in(
-            rec::UnitKey::Handle(p),
+            rec::UnitKey::of(p),
             |world, unit| ee_sim::units::script::registered_command(world, unit.complex.mCommand),
             sim_world,
         )
@@ -404,7 +404,7 @@ fn unit_effect(
         return None;
     }
     gc::records::read_unit_in(
-        gc::records::UnitKey::Handle(unit),
+        gc::records::UnitKey::of(unit),
         |world, u| {
             let effects = if affecting { &u.complex.mAffectingAreaEffects } else { &u.complex.mAreaEffects };
             effects.items().get(index).map(|&item| world.area_effects.fields(item))
@@ -510,16 +510,18 @@ pub fn sed_direct(
             })
         }
         O::PlayerResourceCap => {
-            let index = usize::try_from(a[0]).ok().filter(|&index| index < 7);
-            ee_sim::ids::PlayerHandle::from_raw(p)
-                .zip(index)
-                .map_or(0, |(p, index)| i64::from(rec::player_saved(p, sim_world).mResourceCaps[index]))
+            if p == 0 || a[0] < 0 || (a[0] as usize) >= 7 {
+                0
+            } else {
+                rec::player_saved(p, sim_world).mResourceCaps[a[0] as usize] as i64
+            }
         }
         O::PlayerEnemy => {
-            let index = usize::try_from(a[0]).ok().filter(|&index| index < 17);
-            ee_sim::ids::PlayerHandle::from_raw(p)
-                .zip(index)
-                .map_or(0, |(p, index)| i64::from(rec::player_saved(p, sim_world).mEnemies[index] as i32))
+            if p == 0 || a[0] < 0 || (a[0] as usize) >= 17 {
+                0
+            } else {
+                rec::player_saved(p, sim_world).mEnemies[a[0] as usize] as i32 as i64
+            }
         }
         #[cfg(not(test))]
         O::ClickNew => {
@@ -595,10 +597,8 @@ pub fn sed_direct_text(
             gc::persist_text::save_text_name(bytes, text.len() as u32, a != 0)
         }
         O::EditorSaveName => gc::persist_text::quick_save_name(crate::sim_driver::sim_host::extension(1).as_bytes()),
-        O::PlayerName => crate::civilization::profile::Text::Name.read(PlayerHandle::from_raw(p), sim_world),
-        O::PlayerCivilizationFile => {
-            crate::civilization::profile::Text::File.read(PlayerHandle::from_raw(p), sim_world)
-        }
+        O::PlayerName => crate::civilization::profile::Text::Name.read(p as u64, sim_world),
+        O::PlayerCivilizationFile => crate::civilization::profile::Text::File.read(p as u64, sim_world),
         O::SmMediaSection => ee_sim::ids::ScenarioManagerId::from_raw(p as u64)
             .and_then(|mid| {
                 sim_world.scenario().manager(mid).map(|mgr| mgr.media_strings.section_ref(a as usize).bytes_vec())
