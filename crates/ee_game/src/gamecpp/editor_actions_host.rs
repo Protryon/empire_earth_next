@@ -4,35 +4,20 @@
 
 use crate::gamecpp::P;
 
-use crate::editor::editor_whole::SewKind;
-use crate::gamecpp::game_actions_cpp_host::GameAction;
+use crate::editor::editor_whole::{SewActionRef, SewKind};
 
-/// A new action, which has done what its kind does at once (a deletion posts itself).
-pub(crate) fn sea_new(kind: SewKind, sim_world: &mut ee_sim::World) -> GameAction {
+/// A new editor action. Some kinds post themselves at once; the others wait for a gesture or [`post`].
+pub(crate) fn sea_new(kind: SewKind, sim_world: &mut ee_sim::World) -> SewActionRef {
+    let action = SewActionRef::new(kind);
     #[cfg(not(test))]
-    {
-        sea_new_with_payload(kind, sim_world).0
-    }
-    #[cfg(test)]
-    {
-        GameAction::default()
-    }
+    action.begin(sim_world);
+    action
 }
 
-#[cfg(not(test))]
-pub(crate) fn sea_new_with_payload(
-    kind: SewKind,
-    sim_world: &mut ee_sim::World,
-) -> (GameAction, crate::editor::editor_whole::SewActionRef) {
-    let mut payload = None;
-    let action = GameAction::new_with(crate::commands::game_actions::ActionKind::EditorWhole, |owner| {
-        let value = crate::editor::editor_whole::SewActionRef::new(owner.data.owner, kind);
-        owner.mAction = Some(value.clone());
-        payload = Some(value);
-    });
-    let payload = payload.expect("game action initialized its payload");
-    payload.begin(sim_world);
-    (action, payload)
+/// Post one run of the action.
+pub(crate) fn post(action: &SewActionRef) {
+    #[cfg(not(test))]
+    crate::commands::runtime::post(super::game_actions_cpp_host::GameAction::whole(action));
 }
 
 /// The unit under the mouse, referenced.

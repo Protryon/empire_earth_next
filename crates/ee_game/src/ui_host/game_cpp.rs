@@ -1022,8 +1022,8 @@ shims! {
     @sim_world: &mut ee_sim::World; @world_cell: &crate::sim_world::WorldCell; fn player_register_towns(player: PlayerId) = ui14a_direct::player_register_towns;
     @sim_world: &mut ee_sim::World; @world_cell: &crate::sim_world::WorldCell; fn player_assign_towns(player: PlayerId) = ui14a_direct::player_assign_towns;
     @sim_world: &mut ee_sim::World; fn mini_map_redraw() = crate::gamecpp::minimap::ee_gamecpp_minimap_redraw;
-    fn ambient_enable_from_settings() = crate::gamecpp::ambient_io::game_set_enabled_by_preference;
-    fn ambient_restart() = crate::gamecpp::ambient_io::game_restart;
+    fn ambient_enable_from_settings() = crate::gamecpp::ambient_io::set_enabled_by_preference;
+    fn ambient_restart() = crate::gamecpp::ambient_io::restart;
     @sim_world: &ee_sim::World; fn select_default_scenario(name: EeScreensShimText) = uit_direct::select_default_scenario;
     fn server_set_humans(humans: u32) = ui14a_direct::server_set_humans;
     fn server_set_multiplayer(multiplayer: bool) = ui14a_direct::server_set_multiplayer;
@@ -1041,9 +1041,9 @@ shims! {
     @world_cell: &'static crate::sim_world::WorldCell; fn new_client() = ui15a_direct::new_client;
     fn client_start_threads() = ui14a_direct::client_start_threads;
     fn post_boot_client(message: Option<u32>) = ui15a_direct::post_boot_client;
-    fn music_pause() = ui15a_direct::music_pause;
-    fn ambient_stop_sounds() = crate::gamecpp::ambient_io::game_stop_sounds;
-    fn ambient_pause() = crate::gamecpp::ambient_io::game_pause;
+    @world_cell: &crate::sim_world::WorldCell; fn music_pause() = ui15a_direct::music_pause;
+    fn ambient_stop_sounds() = crate::gamecpp::ambient_io::stop_sounds;
+    fn ambient_pause() = crate::gamecpp::ambient_io::pause;
     @sim_world: &mut ee_sim::World; fn civ_builder_button_blinking(blinking: bool) = uit_globals::civ_builder_button_blinking;
     fn post_editor_quick_load() = editor_more_direct::post_editor_quick_load;
     fn set_quit_flag() = crate::lobby::entry::set_quit_flag;
@@ -1559,7 +1559,7 @@ shims! {
     fn rc_mouse_sensitivity(value: f32) = cpp_direct::rc_mouse_sensitivity;
     fn rc_left_handed(left: bool) = ee_base::input::bindings::set_mouse_left_handed;
     fn rc_texture_resolution(value: i32) = cpp_direct::rc_texture_resolution;
-    fn rc_ambient(enabled: bool) = crate::gamecpp::ambient_io::game_set_enabled;
+    fn rc_ambient(enabled: bool) = crate::gamecpp::ambient_io::set_enabled;
     fn rc_display_rasterizers() -> u32 = es_direct::rc_display_rasterizers;
     fn rc_display_screens(rasterizer: u32) -> u32 = es_direct::rc_display_screens;
     fn rc_external_lobby() = crate::lobby::entry::start_external_lobby;
@@ -1811,11 +1811,11 @@ shims! {
     @sim_world: &mut ee_sim::World; fn ug_resize_menu(a: bool, b: bool) = ui14a_direct::ug_resize_menu;
     @world_cell: &crate::sim_world::WorldCell; fn ug_physics_post(message: u64) = ui15a_direct::ug_physics_post;
     @sim_world: &mut ee_sim::World; @world_cell: &crate::sim_world::WorldCell; fn ug_prepare_save() = cpp_direct::ug_prepare_save;
-    fn ug_music() = uit_globals::ug_music;
+    @world_cell: &crate::sim_world::WorldCell; fn ug_music() = uit_globals::ug_music;
     @sim_world: &mut ee_sim::World; fn ug_save_scenario() -> i64 = ui15a_direct::ug_save_scenario;
     fn ug_save_error() = ui15a_direct::ug_save_error;
     @world_cell: &crate::sim_world::WorldCell; fn ug_timer_running() -> bool = uit_direct::ug_timer_running;
-    fn ug_stop_sounds() = crate::gamecpp::startup::stop_sounds;
+    @world_cell: &crate::sim_world::WorldCell; fn ug_stop_sounds() = crate::gamecpp::startup::stop_sounds;
     @sim_world: &ee_sim::World; fn ug_options_defaults() = uit_world::ug_options_defaults;
     fn ug_file_is_scenario(file: FileHandle) -> bool = ui15a_direct::ug_file_is_scenario;
     fn ug_delete_file(file: FileHandle) = fs_direct::spec_delete;

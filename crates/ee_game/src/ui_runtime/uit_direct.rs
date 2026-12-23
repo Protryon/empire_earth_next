@@ -16,7 +16,7 @@ pub(crate) fn sh_form_mouse(form: Option<FormKey>) -> (f32, f32) {
     })
 }
 
-use crate::hud::main_form_fields::{action, with_fields};
+use crate::hud::main_form_fields::{edit_action, with_fields};
 
 /// A cancellation must target a living unit on the map.
 pub(crate) fn portrait_unit_alive(unit: UnitHandle, sim_world: &ee_sim::World) -> bool {
@@ -494,15 +494,13 @@ pub(crate) fn cur_has_target(ctx: &CursorRead) -> bool {
 }
 /// `MF(rec)->mBuild->mIsQueued = queued` (an `EEABuild`: its `EEARust` record's).
 pub(crate) fn build_set_queued(rec: &FormCallHead, queued: bool) {
-    if let Some(build) = action(call_form(rec), |o| &o.mBuild) {
-        build.fields().mIsQueued = queued as u8;
-    }
+    edit_action(call_form(rec), |o| &mut o.mBuild, |build| build.mIsQueued = queued as u8);
 }
 /// `R(rec)->mFirst->mUnitID == MF(rec)->mCalamity->mCasterID` (false without a first unit or a calamity action).
 pub(crate) fn md_is_caster(rec: &FormCallHead, sim_world: &ee_sim::World) -> bool {
     let Some(first) = rec.o.mFirst else { return false };
-    let Some(calamity) = action(call_form(rec), |o| &o.mCalamity) else { return false };
-    let caster = calamity.fields().mCasterID;
+    let caster = edit_action(call_form(rec), |o| &mut o.mCalamity, |calamity| calamity.mCasterID);
+    let Some(caster) = caster else { return false };
     read_unit_in(UnitKey::Id(first), |_, u| Some(u.rts.mUnitID == caster as u32), sim_world).unwrap_or(false)
 }
 
@@ -736,12 +734,12 @@ mod record_tests {
         );
         let key = Some(form);
         call.o.mForm = key;
-        let build = || with_objects(key, |r| r.mBuild.handle()).unwrap_or_default();
-        assert_eq!(build(), 0);
+        let build = || with_objects(key, |r| r.mBuild.is_some()).unwrap_or_default();
+        assert!(!build());
         assert!(!md_is_caster(&call, sim_world));
         build_set_queued(&call, true);
         crate::ui_runtime::world_form::get(form).unwrap().unregister();
-        assert_eq!(build(), 0);
+        assert!(!build());
         assert!(!md_is_caster(&call, sim_world));
         build_set_queued(&call, false);
         assert_eq!(mf_current_group(&call), crate::hud::main_form::MainPanel::Unit);

@@ -195,20 +195,10 @@ pub fn fixture_direct(
             0
         }
         #[cfg(not(test))]
-        Op::FxNewCenterCamera => {
-            crate::gamecpp::game_actions_cpp_host::ga_new(crate::commands::game_actions::ActionKind::CenterCamera)
-                as i64
-        }
-        #[cfg(test)]
-        Op::FxNewCenterCamera => 0,
-        #[cfg(not(test))]
         Op::FxCenterCameraAt => {
-            if c.h == 0 {
-                return Some(0);
-            }
-            gc::game_actions_cpp_host::with_fields(c.h as usize, |r| {
-                crate::commands::game_actions_ffi::set_location(r, i[0] as i32, i[1] as i32, sim_world);
-            });
+            let kind = crate::commands::game_actions::ActionKind::CenterCamera;
+            let mut camera = gc::game_actions_cpp_host::GameAction::new(kind);
+            crate::commands::game_actions_ffi::set_location(&mut camera, i[0] as i32, i[1] as i32, sim_world);
             0
         }
         #[cfg(test)]
@@ -458,39 +448,13 @@ pub fn sed_direct(
     p: usize,
     a: &[i64; 6],
     f: &[f32; 4],
-    s: Option<&[u8]>,
     sim_world: &mut ee_sim::World,
 ) -> Option<i64> {
     use gc::records as rec;
     use EeSimDriverSed as O;
-    // (the text is the quick save's name, a call the unit tests do not make)
-    #[cfg(test)]
-    let _ = s;
 
     let r = match op {
         O::TriggerStoring => i64::from(!owner.ui.showing_trigger.load(std::sync::atomic::Ordering::Acquire)),
-        O::ClickSetMessage => {
-            gc::game_actions_cpp_host::with_fields(p, |r| r.mMessage = core::num::NonZeroUsize::new(a[0] as usize));
-            0
-        }
-        #[cfg(not(test))]
-        O::LassoSelectInRectangle => {
-            if p == 0 {
-                return Some(0);
-            }
-            let r = ee_base::math::types::GeRectangle { bottom: f[3], left: f[0], right: f[2], top: f[1] };
-            gc::game_actions_cpp_host::with_fields(p, |action| {
-                crate::commands::game_actions_ffi::select_in_rectangle(owner, action, &r, sim_world);
-            });
-            0
-        }
-        #[cfg(not(test))]
-        O::PostAction => {
-            crate::commands::runtime::post(p);
-            0
-        }
-        #[cfg(test)]
-        O::PostAction => 0,
         O::MouseSetPosition => {
             if crate::rts::mouse::present() {
                 crate::rts::mouse::with(|m| m.restore_position(Ge2DPoint { x: f[0], y: f[1] }));
@@ -530,55 +494,6 @@ pub fn sed_direct(
                 rec::player_saved(p, sim_world).mEnemies[a[0] as usize] as i32 as i64
             }
         }
-        #[cfg(not(test))]
-        O::ClickNew => {
-            crate::gamecpp::game_actions_cpp_host::ga_new(crate::commands::game_actions::ActionKind::EditorClick) as i64
-        }
-        #[cfg(not(test))]
-        O::TsClickNew => {
-            crate::gamecpp::game_actions_cpp_host::ga_new(crate::commands::game_actions::ActionKind::TriggerClick)
-                as i64
-        }
-        #[cfg(not(test))]
-        O::LassoNew => {
-            crate::gamecpp::game_actions_cpp_host::ga_new(crate::commands::game_actions::ActionKind::EditorLasso) as i64
-        }
-        #[cfg(not(test))]
-        O::ClickExecute => {
-            if p == 0 {
-                return Some(0);
-            }
-            gc::game_actions_cpp_host::with_fields(p, |action| {
-                crate::commands::game_actions_ffi::click_execute(
-                    owner,
-                    action,
-                    f[0],
-                    f[1],
-                    false,
-                    0,
-                    a[0] != 0,
-                    0.0,
-                    false,
-                    sim_world,
-                );
-            });
-            0
-        }
-        O::LassoSetSelect => {
-            if p == 0 {
-                return Some(0);
-            }
-            let rect = ee_base::math::types::GeRectangle { bottom: f[3], left: f[0], right: f[2], top: f[1] };
-            gc::game_actions_cpp_host::with_fields(p, |action| {
-                let class = u16::try_from(a[0]).ok().filter(|&class| class != 0).map(ee_sim::ids::ClassId::new);
-                let msg = gc::msg_objs::ee_gamecpp_msg_select_units(action, owner, rect, class, a[1] as u8, sim_world);
-                action.mMessage = core::num::NonZeroUsize::new(msg);
-            });
-            0
-        }
-        #[cfg(not(test))]
-        O::QuickSaveNew => crate::editor::editor_more_direct::named_editor_quick_action(false, s.unwrap_or_default())
-            .into_handle() as i64,
         O::TerrainColorType => {
             gc::db_media::editor_terrain(a[0] as i32).map_or(0, |terrain| i64::from(terrain.color_type))
         }
@@ -733,7 +648,7 @@ mod tests {
 
         for op in [EeSimDriverSed::OptionsPlayerColor, EeSimDriverSed::PlayerResourceCap, EeSimDriverSed::PlayerEnemy] {
             assert_eq!(
-                sed_direct(crate::sim_world::cell(), op, 0, &zeros, &fzeros, None, sim_world),
+                sed_direct(crate::sim_world::cell(), op, 0, &zeros, &fzeros, sim_world),
                 Some(0),
                 "sed_direct({op:?})"
             );

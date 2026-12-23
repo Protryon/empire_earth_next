@@ -19,7 +19,7 @@ pub(crate) fn run(answer: Answer, world: &mut ee_sim::World) {
         Answer::Handler(handler, text) => handler(&text),
         Answer::Question(question) => dispatch(question, world),
         Answer::Boot { player, accepted } => crate::lobby::lobby_form_ffi::answer_boot(player, accepted, world),
-        Answer::Localization(job) => crate::editor::editor_selt_ffi::post_localization(job),
+        Answer::Localization(job) => crate::editor::editor_selt_ffi::post_localization(job, world),
         Answer::Screen(action) => crate::ui_host::scr_direct::screen_answer(action, world),
         Answer::Save(save) => submit_save(save, world),
         Answer::Delete(target) => crate::menu::save_load_ffi::delete_answered(target),
@@ -35,7 +35,7 @@ pub(crate) fn run(_: Answer, _: &mut ee_sim::World) {}
 pub(crate) fn submit_save(save: PendingSave, sim_world: &mut ee_sim::World) {
     match save {
         PendingSave::Message(message) => crate::editor::es_direct::save_send_wait(message),
-        PendingSave::Action(action) => crate::commands::runtime::post_owned(action),
+        PendingSave::Action(action) => crate::commands::runtime::post(action),
     }
     crate::menu::save_load_ffi::dispatch(&mut Form::model(), SaveLoadEvent::Saved, sim_world);
 }
