@@ -518,59 +518,6 @@ pub fn settings_snapshot() -> EeAppSettingsFields {
     SETTINGS.get()
 }
 
-/// The calamity class records and their contagion functors. The casts themselves belong to the world
-/// (`active_casts`).
-struct Calamities {
-    classes: BTreeMap<usize, ee_sim::tech::calamity_class::EeCalamityClassFields>,
-    functors: BTreeMap<usize, ee_sim::tech::contagion_functor::ContagionFunctor>,
-}
-
-static CALAMITIES: Record<Calamities> =
-    Record::new("the calamity class records", Calamities { classes: BTreeMap::new(), functors: BTreeMap::new() });
-
-pub(super) fn new_calamity_class(class: ee_sim::tech::calamity_class::EeCalamityClassFields) -> usize {
-    let key = next_key();
-    CALAMITIES.edit(|all| all.classes.insert(key, class));
-    key
-}
-pub(super) fn delete_calamity_class(key: usize) {
-    CALAMITIES.edit(|all| all.classes.remove(&key));
-}
-pub(super) fn new_contagion_functor(functor: ee_sim::tech::contagion_functor::ContagionFunctor) -> usize {
-    let key = next_key();
-    CALAMITIES.edit(|all| all.functors.insert(key, functor));
-    key
-}
-pub(super) fn delete_contagion_functor(key: usize) {
-    CALAMITIES.edit(|all| all.functors.remove(&key));
-}
-
-/// A copy of the calamity class record at `kl`.
-pub fn calamity_class(kl: usize) -> ee_sim::tech::calamity_class::EeCalamityClassFields {
-    CALAMITIES.read(|all| *all.classes.get(&kl).expect("live record key"))
-}
-
-/// Change the calamity class record at `kl`.
-pub fn edit_calamity_class<R>(
-    kl: usize,
-    f: impl FnOnce(&mut ee_sim::tech::calamity_class::EeCalamityClassFields) -> R,
-) -> R {
-    CALAMITIES.edit(|all| f(all.classes.get_mut(&kl).expect("live record key")))
-}
-
-/// A copy of the contagion functor at `fu` (a class's, made by `functor_new`).
-pub fn contagion_functor(fu: usize) -> ee_sim::tech::contagion_functor::ContagionFunctor {
-    CALAMITIES.read(|all| *all.functors.get(&fu).expect("live record key"))
-}
-
-/// Change the contagion functor at `fu`.
-pub fn edit_contagion_functor<R>(
-    fu: usize,
-    f: impl FnOnce(&mut ee_sim::tech::contagion_functor::ContagionFunctor) -> R,
-) -> R {
-    CALAMITIES.edit(|all| f(all.functors.get_mut(&fu).expect("live record key")))
-}
-
 /// Read a copy of the plain members of the game state at `st`.
 pub fn with_state<R>(st: usize, f: impl FnOnce(&ee_sim::records::EeGameStateFields) -> R) -> R {
     assert_eq!(st, state());
@@ -943,24 +890,6 @@ mod tests {
         delete_game_options(o);
         assert!(panics(|| {
             options(o);
-        }));
-    }
-
-    #[test]
-    fn calamity_classes_and_functors_are_borrowed_one_writer_at_a_time() {
-        let kl = new_calamity_class(Default::default());
-        edit_calamity_class(kl, |k| k.mClassFlags = 5);
-        assert_eq!(calamity_class(kl).mClassFlags, 5);
-        // the class's contagion functor is under the same lock: an access nested in a writer panics
-        let fu = new_contagion_functor(Default::default());
-        edit_contagion_functor(fu, |f| f.fields.mUpdates = 3);
-        assert_eq!(contagion_functor(fu).fields.mUpdates, 3);
-        assert!(std::panic::catch_unwind(|| edit_calamity_class(kl, |_| contagion_functor(fu))).is_err());
-        assert!(std::panic::catch_unwind(|| calamity_class(0)).is_err());
-        delete_calamity_class(kl);
-        delete_contagion_functor(fu);
-        assert!(panics(|| {
-            calamity_class(kl);
         }));
     }
 

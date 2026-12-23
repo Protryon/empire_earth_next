@@ -4,16 +4,21 @@
 
 use ee_sim::app::options_fields::EeAppOptionsFields;
 use ee_sim::ids::PlayerKey;
+use ee_sim::tech::calamity_class::EeCalamityClassFields;
 use ee_sim::world::player::Player;
 use ee_sim::world::player_fields::{EeUnitsPlayerSaved, EeUnitsRtsPlayerFields};
 use ee_sim::world::unit::Unit;
 
 use super::P;
 
-pub use super::global_objects::{calamity_class, contagion_functor, edit_calamity_class, edit_contagion_functor};
 pub use super::global_objects::{edit_options, edit_options_player, options, options_player, with_options};
 pub use super::global_objects::{edit_state, state_record, with_state};
 pub use super::global_objects::{edit_state_checksum, with_state_checksum};
+
+/// The numbers of the calamity class `kl`.
+pub fn calamity_class(kl: usize, sim_world: &ee_sim::World) -> &EeCalamityClassFields {
+    &sim_world.calamity_class_records.get(kl).expect("live record key").fields
+}
 
 /// A copy of the world's game options' plain members.
 pub fn world_options(w: P) -> EeAppOptionsFields {

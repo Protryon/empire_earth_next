@@ -21,7 +21,7 @@ const ERROR_OK: i32 = 0;
 
 /// The I/O context of one calamity's Load or Save.
 struct CalamityIoCtx<'a> {
-    classes: &'a ee_sim::tech::calamity_record::CalamityClasses,
+    sim_world: &'a ee_sim::World,
     calamity: &'a mut CalamityHead,
     file: Pf,
     loading: bool,
@@ -88,7 +88,7 @@ impl CalamityFile for CalamityIoCtx<'_> {
         effect_generations(self.calamity, self.file, self.loading)
     }
     fn class(&mut self) -> i32 {
-        ee_gamecpp_calamity_io_class(self.classes, self.calamity, self.file.0, self.loading)
+        ee_gamecpp_calamity_io_class(self.sim_world, self.calamity, self.file.0, self.loading)
     }
     fn tile_x(&mut self) -> i32 {
         ee_gamecpp_calamity_io_tile(self.calamity, self.file.0, self.loading, false)
@@ -159,7 +159,7 @@ pub fn ee_gamecpp_calamity_io(
     sim_world: &ee_sim::World,
 ) -> i32 {
     let fields = calamity.fields;
-    let mut io = CalamityIoCtx { classes: &sim_world.calamity_classes, calamity, file: Pf(file), loading };
+    let mut io = CalamityIoCtx { sim_world, calamity, file: Pf(file), loading };
     if loading {
         let mut f = fields;
         let result = ee_sim::tech::calamity_record::load(&mut io, &mut f);
@@ -180,16 +180,16 @@ pub(crate) fn contagion(owner: &dyn ee_sim::world::game_hooks::GameWorld) -> Con
 }
 
 impl ContagionRuntime for GameContagion {
-    fn functor(&self, id: u64) -> ContagionFunctor {
-        super::records::contagion_functor(id as P)
+    fn functor(&self, id: u64, sim_world: &ee_sim::World) -> ContagionFunctor {
+        sim_world.calamity_class_records.get(id as P).and_then(|class| class.functor).expect("a class with contagions")
     }
     fn cast(&self, calamity: u64, sim_world: &ee_sim::World) -> Cast {
         super::calamity_objects::cast(calamity as P, sim_world)
     }
     fn update_timers(&mut self, functor: u64, calamity: u64, elapsed: f32, sim_world: &mut ee_sim::World) {
-        let mut class = super::records::contagion_functor(functor as P);
+        let class = sim_world.calamity_class_records.get_mut(functor as P).and_then(|class| class.functor.as_mut());
+        let class = class.expect("a class with contagions");
         class.update(elapsed, &mut sim_world.active_casts.head_mut(calamity as usize).fields);
-        super::records::edit_contagion_functor(functor as P, |f| *f = class);
     }
 }
 

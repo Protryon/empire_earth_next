@@ -41,7 +41,7 @@ impl ContagionRuntime for Infection<'_, '_> {
         self.flags
     }
 
-    fn functor(&self, _: u64) -> ContagionFunctor {
+    fn functor(&self, _: u64, _: &crate::World) -> ContagionFunctor {
         self.functor
     }
 

@@ -181,6 +181,8 @@ pub struct World {
     pub active_casts: crate::tech::calamity_record::ActiveCasts,
     /// The loaded calamity classes. Clearing the world for another game keeps them.
     pub calamity_classes: crate::tech::calamity_record::CalamityClasses,
+    /// The game's record of each, by the class's handle.
+    pub calamity_class_records: Keyed<crate::tech::calamity_class::CalamityClassRecord>,
     /// Not part of a match: a cleared World keeps it.
     pub editor: super::ui_posts::EditorInput,
     /// Where the player looks from, for placing sounds. A cleared World keeps it too.
@@ -390,6 +392,7 @@ impl World {
             defeat_guard: Default::default(),
             active_casts: Default::default(),
             calamity_classes: Default::default(),
+            calamity_class_records: Default::default(),
             editor: Default::default(),
             camera: Default::default(),
             contagions: Default::default(),

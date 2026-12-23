@@ -90,7 +90,7 @@ pub trait ContagionRuntime {
     /// Class flags are fixed at creation or pointer repair, before live swaps.
     #[cfg(test)]
     fn class_flags(&mut self, calamity: u64) -> u32;
-    fn functor(&self, id: u64) -> super::contagion_functor::ContagionFunctor;
+    fn functor(&self, id: u64, sim_world: &crate::World) -> super::contagion_functor::ContagionFunctor;
     #[cfg(not(test))]
     fn cast(&self, calamity: u64, sim_world: &crate::World) -> super::contagion_functor::Cast;
     /// The class timer and the individual cast timer are updated together.
@@ -128,10 +128,10 @@ pub struct ContagionSession<'a, W> {
 #[cfg(not(test))]
 impl<W: ContagionRuntime> ContagionSession<'_, W> {
     pub(super) fn infect(&self, functor: u64, unit: u64, calamity: u64, sim_world: &mut crate::World) {
-        self.io.functor(functor).infect(self.owner, unit, self.io.cast(calamity, sim_world), sim_world);
+        self.io.functor(functor, sim_world).infect(self.owner, unit, self.io.cast(calamity, sim_world), sim_world);
     }
     fn cure(&self, helper: &EeContagionHelper, unit: u64, flags: u32, sim_world: &mut crate::World) {
-        self.io.functor(helper.functor).cure_marked(self.owner, unit, flags, sim_world);
+        self.io.functor(helper.functor, sim_world).cure_marked(self.owner, unit, flags, sim_world);
     }
     fn functor_update(&mut self, functor: u64, calamity: u64, elapsed: f32, sim_world: &mut crate::World) {
         self.io.update_timers(functor, calamity, elapsed, sim_world);
@@ -601,7 +601,8 @@ impl EeContagionHelper {
         let mut since_update = self.fields.mTimeSinceLastUpdate;
         let due = params.spread_time == 0 || since_spread > params.spread_time as f32;
         let skip = due && params.flags & EE_CONTAGION_SKIPS_SPREAD != 0;
-        let scan = (due && !skip).then(|| CandidateWalk::new(params, since_update, w.io.functor(self.functor)));
+        let scan =
+            (due && !skip).then(|| CandidateWalk::new(params, since_update, w.io.functor(self.functor, sim_world)));
         let mut spread =
             Spread { helper: self, session: w, flags: params.flags, scan, pending: Default::default(), skip };
         while let Some(pause) = owner.update_in(sim_world, |world| spread.advance(world)) {
@@ -628,7 +629,7 @@ impl EeContagionHelper {
         // operation and revisit the same index after erasing a dead unit.
         let mut index = 0;
         while index < self.units.len() {
-            let functor = w.io.functor(self.functor);
+            let functor = w.io.functor(self.functor, sim_world);
             #[cfg(not(test))]
             let cast = w.io.cast(self.calamity, sim_world);
             let Some((_unit, alive, tick)) =

@@ -16,7 +16,9 @@
 #![allow(clippy::neg_cmp_op_on_partial_ord, clippy::bool_comparison)]
 
 use ee_base::math::types::Ge3DPoint;
-use ee_sim::tech::calamity_class::{self as cc, EeCalamityClassFields, EeCalamityClassMedia, EeCalamityData};
+use ee_sim::tech::calamity_class::{
+    self as cc, CalamityClassRecord, EeCalamityClassFields, EeCalamityClassMedia, EeCalamityData,
+};
 use ee_sim::tech::contagion_functor::{Cast, ContagionFunctor, EeContagionFunctorFields};
 
 use ee_sim::world::unit_class_fields::SoundObjectHandle;
@@ -25,11 +27,6 @@ use super::P;
 use ee_sim::world::heads::CalamityHead;
 
 // ---- the records
-
-/// The functor's effect `i` (0: `mEffect`, 1: `mEffect2`, 2: `mEffect3`).
-pub(crate) fn functor_effect(fu: P, i: usize) -> P {
-    super::records::contagion_functor(fu).effects[i]
-}
 
 /// The start sound of the calamity's class, or its `secondary` one.
 fn class_sound(c: P, secondary: bool, sim_world: &ee_sim::World) -> SoundObjectHandle {
@@ -53,18 +50,9 @@ fn set_sound_of(c: P, secondary: bool, node: P, sim_world: &mut ee_sim::World) {
     *(if secondary { &mut links.mSecondarySound } else { &mut links.mSound }) = node;
 }
 
-/// A copy of the calamity's class record.
-fn class_of(c: P, sim_world: &ee_sim::World) -> EeCalamityClassFields {
-    super::records::calamity_class(super::records::calamity(c, sim_world).links.mClass)
-}
-
-fn effects(kl: P) -> [P; 4] {
-    [
-        crate::gamecpp::records::calamity_class(kl).mGraphicEffect1 as P,
-        crate::gamecpp::records::calamity_class(kl).mGraphicEffect2 as P,
-        crate::gamecpp::records::calamity_class(kl).mGraphicEffect3 as P,
-        crate::gamecpp::records::calamity_class(kl).mGraphicEffect4 as P,
-    ]
+/// The calamity's class record.
+fn class_of(c: P, sim_world: &ee_sim::World) -> &EeCalamityClassFields {
+    super::records::calamity_class(super::records::calamity(c, sim_world).links.mClass, sim_world)
 }
 
 /// A file's text (the out-of-sync dumps).
@@ -155,36 +143,9 @@ pub fn calamity_set_sound(c: P, node: P, secondary: bool, sim_world: &mut ee_sim
 
 use ee_sim::tech::calamity_record::CalamityClasses;
 
-/// Unique owner of the registered class and its media. Simulation
-/// reads use its ClassSnapshot rather than borrowing the native allocation.
-#[derive(Debug)]
-struct GameClass {
-    handle: P,
-}
-
-impl GameClass {
-    fn load(data: &EeCalamityData, table: &ee_sim::world::graphic_effects::GraphicEffects) -> Self {
-        let handle = crate::gamecpp::global_objects::new_calamity_class(Default::default());
-        calamity_class_initialize(table, handle, data);
-        Self { handle }
-    }
-}
-
-impl Drop for GameClass {
-    fn drop(&mut self) {
-        release_class_media(self.handle);
-        super::global_objects::delete_calamity_class(self.handle);
-    }
-}
-
 /// `GetCalamityClass`: the class of the enum, NULL out of range.
 pub fn ee_gamecpp_calamity_class_of(index: &CalamityClasses, class_enum: u32) -> usize {
     index.class(cc::ClassKey::Index(class_enum)).map_or(0, |row| row.handle as usize)
-}
-
-pub fn calamity_class_fields(index: &CalamityClasses, kl: u64) -> Option<EeCalamityClassFields> {
-    let row = index.class(cc::ClassKey::Handle(kl))?;
-    Some(crate::gamecpp::records::calamity_class(row.handle as P))
 }
 
 /// Stop every active order before releasing the unit references and media.
@@ -206,7 +167,7 @@ pub fn calamity_load_classes(
 ) -> i32 {
     assert!(std::ptr::eq(owner.shared().environment.as_ref(), env));
     if !sim_world.calamity_classes.loaded() {
-        owner.calamity_classes.install(Vec::new(), sim_world);
+        install_classes(Vec::new(), sim_world);
     }
     let mut count: u32 = 0;
     let _ = super::db_text::file_open_read(file);
@@ -220,65 +181,59 @@ pub fn calamity_load_classes(
             let data = EeCalamityData::from_db_bytes(&bytes);
             // the class of the record's kind (none for kinds 1, 2, 5, 6, 11, 12, unknown ones or a negative id)
             let supported = data.mID >= 0 && cc::target_kind(data.mClassEnum) != cc::EE_CALAMITY_TARGET_NONE;
-            rows.push(supported.then(|| GameClass::load(&data, env.graphic_effects())));
+            rows.push(supported.then(|| load_class(env.graphic_effects(), &data)));
         }
-        owner.calamity_classes.install(rows, sim_world);
+        install_classes(rows, sim_world);
     }
     let _ = super::db_text::file_close(file);
     result
 }
-
-/// The session owns the native allocations. Publish numeric descriptors under
-/// the same lock used to retrieve their handles, then release retired classes
-/// in database order without holding a lock across media callbacks.
-#[derive(Default)]
-pub(crate) struct ClassResources(std::sync::Mutex<Vec<Option<GameClass>>>);
 
 #[cfg(test)]
 pub(super) fn install_test_class(
     owner: &crate::sim_world::WorldCell,
     fields: EeCalamityClassFields,
 ) -> cc::ClassSnapshot {
-    let shared = owner.shared();
-    let env = &shared.environment;
-    let handle = super::global_objects::new_calamity_class(fields);
-    let row = GameClass { handle };
-    owner.update(std::panic::Location::caller(), |world| owner.calamity_classes.install(vec![Some(row)], world));
-    cc::ClassSnapshot::read(handle as u64, &super::records::calamity_class(handle))
+    owner.update(std::panic::Location::caller(), |world| {
+        install_classes(vec![Some(CalamityClassRecord { fields, functor: None })], world);
+        world.calamity_classes.class(cc::ClassKey::Index(0)).expect("the class just installed")
+    })
 }
 
-impl ClassResources {
-    fn install(&self, rows: Vec<Option<GameClass>>, sim_world: &mut ee_sim::World) {
-        let snapshots = rows
-            .iter()
-            .map(|row| {
-                row.as_ref().map(|class| {
-                    cc::ClassSnapshot::read(class.handle as u64, &crate::gamecpp::records::calamity_class(class.handle))
-                })
-            })
-            .collect();
-        let old = {
-            let mut resources = self.0.lock().unwrap();
-            sim_world.calamity_classes.replace_classes(snapshots);
-            std::mem::replace(&mut *resources, rows)
-        };
-        for class in old {
-            drop(class);
-        }
-    }
+fn class_handles(sim_world: &ee_sim::World) -> Vec<P> {
+    let classes = &sim_world.calamity_classes;
+    let rows = (0..classes.class_count()).filter_map(|row| classes.class(cc::ClassKey::Index(row)));
+    rows.map(|class| class.handle as P).collect()
+}
 
-    fn unload(&self, sim_world: &mut ee_sim::World) -> u32 {
-        let old = {
-            let mut resources = self.0.lock().unwrap();
-            let n = sim_world.calamity_classes.unload();
-            assert_eq!(n as usize, resources.len());
-            std::mem::take(&mut *resources)
-        };
-        let count = old.len() as u32;
-        for class in old {
-            drop(class);
+/// The world owns the classes. The ones before them go last, in database order: a sample that both have stays loaded.
+fn install_classes(rows: Vec<Option<CalamityClassRecord>>, sim_world: &mut ee_sim::World) {
+    let old = class_handles(sim_world);
+    let mut install = |record: CalamityClassRecord| {
+        let handle = sim_world.calamity_class_records.insert(record);
+        let fields = &mut sim_world.calamity_class_records.get_mut(handle).expect("the class just stored").fields;
+        // A class's contagions find their numbers under its own handle.
+        fields.mFunctor = if record.functor.is_some() { handle } else { 0 };
+        cc::ClassSnapshot::read(handle as u64, fields)
+    };
+    let snapshots = rows.into_iter().map(|row| row.map(&mut install)).collect();
+    sim_world.calamity_classes.replace_classes(snapshots);
+    release_classes(old, sim_world);
+}
+
+fn unload_classes(sim_world: &mut ee_sim::World) -> u32 {
+    let old = class_handles(sim_world);
+    let count = sim_world.calamity_classes.unload();
+    release_classes(old, sim_world);
+    count
+}
+
+fn release_classes(handles: Vec<P>, sim_world: &mut ee_sim::World) {
+    for handle in handles {
+        let Some(class) = sim_world.calamity_class_records.remove(handle) else { continue };
+        if let Some(cc::Release::Sample(sound)) = cc::ClassSnapshot::read(handle as u64, &class.fields).releases() {
+            crate::gamecpp::gameops_direct::sound_unload_sample(SoundObjectHandle::from_raw(sound as usize));
         }
-        count
     }
 }
 
@@ -378,7 +333,7 @@ pub fn calamity_destroy_classes(
     assert!(std::ptr::eq(owner.shared().environment.as_ref(), env));
     let n = sim_world.calamity_classes.class_count();
     calamity_destroy_all(owner, env, sim_world);
-    let released = owner.calamity_classes.unload(sim_world);
+    let released = unload_classes(sim_world);
     crate::gamecpp::gameops_direct::verify(released == n, 690);
 }
 
@@ -415,23 +370,14 @@ pub fn ee_gamecpp_calamity_class_default_target(
     id
 }
 
-fn release_class_media(kl: P) {
-    match cc::ClassSnapshot::read(kl as u64, &crate::gamecpp::records::calamity_class(kl)).releases() {
-        Some(cc::Release::Sample(sound)) => {
-            crate::gamecpp::gameops_direct::sound_unload_sample(SoundObjectHandle::from_raw(sound as usize));
-        }
-        Some(cc::Release::Functor) => {
-            functor_delete(crate::gamecpp::records::calamity_class(kl).mFunctor as P);
-            crate::gamecpp::records::edit_calamity_class(kl, |r| r.mFunctor = 0);
-        }
-        None => {}
-    }
-}
-
 /// `GetMedia`: the class's effects (whether set, duration, size, delay) and sounds for the Rust tables.
-fn media(table: &ee_sim::world::graphic_effects::GraphicEffects, kl: P) -> EeCalamityClassMedia {
+fn media(
+    table: &ee_sim::world::graphic_effects::GraphicEffects,
+    class: &EeCalamityClassFields,
+) -> EeCalamityClassMedia {
     let mut m = EeCalamityClassMedia::default();
-    for (i, &e) in effects(kl).iter().enumerate() {
+    let effects = [class.mGraphicEffect1, class.mGraphicEffect2, class.mGraphicEffect3, class.mGraphicEffect4];
+    for (i, &e) in effects.iter().enumerate() {
         if e == 0 {
             continue;
         }
@@ -441,10 +387,10 @@ fn media(table: &ee_sim::world::graphic_effects::GraphicEffects, kl: P) -> EeCal
         m.size[i] = fields.mSize;
         m.time1[i] = fields.mTime1 as u32;
     }
-    if crate::gamecpp::records::calamity_class(kl).mSound as P != 0 {
+    if class.mSound != 0 {
         m.present |= cc::EE_CALAMITY_MEDIA_SOUND;
     }
-    if crate::gamecpp::records::calamity_class(kl).mSecondarySound as P != 0 {
+    if class.mSecondarySound != 0 {
         m.present |= cc::EE_CALAMITY_MEDIA_SECONDARY_SOUND;
     }
     m
@@ -452,47 +398,37 @@ fn media(table: &ee_sim::world::graphic_effects::GraphicEffects, kl: P) -> EeCal
 
 /// `Initialize`: the common fields, the class's effects and sounds fetched as it fetched them, its numbers, its
 /// contagion functor (ee_tech calamity_class.rs).
-fn calamity_class_initialize(table: &ee_sim::world::graphic_effects::GraphicEffects, kl: P, data: &EeCalamityData) {
-    let d = *data;
-    crate::gamecpp::records::edit_calamity_class(kl, |k| cc::initialize_base(k, &d));
+fn load_class(table: &ee_sim::world::graphic_effects::GraphicEffects, data: &EeCalamityData) -> CalamityClassRecord {
+    let mut k = EeCalamityClassFields::default();
+    cc::initialize_base(&mut k, data);
     let ids = [
-        d.mGraphicEffectID1,
-        d.mGraphicEffectID2,
-        d.mGraphicEffectID3,
-        d.mGraphicEffectID4,
-        d.mSoundID,
-        d.mSecondarySoundID,
+        data.mGraphicEffectID1,
+        data.mGraphicEffectID2,
+        data.mGraphicEffectID3,
+        data.mGraphicEffectID4,
+        data.mSoundID,
+        data.mSecondarySoundID,
     ];
     for (i, &id) in ids.iter().enumerate() {
-        if !cc::get_mode(d.mClassEnum, i).accepts(id) {
+        if !cc::get_mode(data.mClassEnum, i).accepts(id) {
             continue;
         }
-        if i < 4 {
-            let e = table.get(id as u32);
-            crate::gamecpp::records::edit_calamity_class(kl, |k| {
-                *[&mut k.mGraphicEffect1, &mut k.mGraphicEffect2, &mut k.mGraphicEffect3, &mut k.mGraphicEffect4][i] = e
-            });
-        } else if i == 4 {
-            {
-                let value = crate::gamecpp::gameops_direct::sound_object_get(id as u32).raw();
-                crate::gamecpp::records::edit_calamity_class(kl, |r| r.mSound = value)
-            };
-        } else {
-            {
-                let value = crate::gamecpp::gameops_direct::sound_object_get(id as u32).raw();
-                crate::gamecpp::records::edit_calamity_class(kl, |r| r.mSecondarySound = value)
-            };
+        let sound = || crate::gamecpp::gameops_direct::sound_object_get(id as u32).raw();
+        match i {
+            0 => k.mGraphicEffect1 = table.get(id as u32),
+            1 => k.mGraphicEffect2 = table.get(id as u32),
+            2 => k.mGraphicEffect3 = table.get(id as u32),
+            3 => k.mGraphicEffect4 = table.get(id as u32),
+            4 => k.mSound = sound(),
+            _ => k.mSecondarySound = sound(),
         }
     }
-    let m = media(table, kl);
-    crate::gamecpp::records::edit_calamity_class(kl, |k| cc::fill(k, &d, &m));
-    let kind = cc::ee_calamity_class_functor_kind(d.mClassEnum);
-    if kind != cc::EE_CALAMITY_FUNCTOR_NONE {
-        {
-            let value = functor_new(kl, kind);
-            crate::gamecpp::records::edit_calamity_class(kl, |r| r.mFunctor = value)
-        };
-    }
+    let media = media(table, &k);
+    cc::fill(&mut k, data, &media);
+    let kind = cc::ee_calamity_class_functor_kind(data.mClassEnum);
+    let functor = (kind != cc::EE_CALAMITY_FUNCTOR_NONE)
+        .then(|| ContagionFunctor::from_fields(&k, EeContagionFunctorFields::new(&k, kind)));
+    CalamityClassRecord { fields: k, functor }
 }
 
 /// The Windows `max(a, b)`: `(a > b) ? a : b`.
@@ -593,24 +529,6 @@ fn play_at_target(
     }
 }
 
-// ---- the contagion functors
-
-/// `new EEContagionFunctor(class, kind)`: the numbers from the class's record (ee_tech contagion_functor.rs init), the
-/// effects each kind kept.
-fn functor_new(kl: P, kind: u32) -> P {
-    let class = crate::gamecpp::records::calamity_class(kl);
-    let functor = ContagionFunctor::from_fields(&class, EeContagionFunctorFields::new(&class, kind));
-    super::global_objects::new_contagion_functor(functor)
-}
-
-/// `delete functor` (none when NULL).
-fn functor_delete(fu: P) {
-    if fu == 0 {
-        return;
-    }
-    super::global_objects::delete_contagion_functor(fu);
-}
-
 pub(super) fn cast(c: P, sim_world: &ee_sim::World) -> Cast {
     if c == 0 {
         return Cast::default();
@@ -634,11 +552,8 @@ mod tests {
         let shared = owner.shared();
         let env = &shared.environment;
         let db = &env.calamities;
-        let mut class = Box::<EeCalamityClassFields>::default();
-        class.mClassEnum = 26;
-        let handle = crate::gamecpp::global_objects::new_calamity_class(*class);
-        let row = GameClass { handle };
-        owner.update(std::panic::Location::caller(), |world| owner.calamity_classes.install(vec![Some(row)], world));
+        let class = install_test_class(&owner, EeCalamityClassFields { mClassEnum: 26, ..Default::default() });
+        let handle = class.handle as usize;
         let c = owner.update(std::panic::Location::caller(), |world| {
             let mut map = Box::new(ee_sim::world::Map::new(1.0));
             map.rts.mSize = 1;
@@ -661,7 +576,7 @@ mod tests {
         });
         (&owner as &dyn ee_sim::world::game_hooks::GameWorld).update(|sim_world| db.destroy_orders(&owner, sim_world));
         assert_eq!(owner.inspect(std::panic::Location::caller(), |world| world.active_casts.active_count()), 0);
-        assert_eq!(owner.update(std::panic::Location::caller(), |world| owner.calamity_classes.unload(world)), 1);
+        assert_eq!(owner.update(std::panic::Location::caller(), |world| unload_classes(world)), 1);
     }
 
     #[test]
@@ -730,18 +645,20 @@ mod tests {
         let shared = owner.shared();
         let env = &shared.environment;
         let db = &env.calamities;
-        let mut rows = Vec::new();
+        let rows = [3, 4, 9, 24].map(|kind| {
+            let fields = EeCalamityClassFields { mClassEnum: kind, ..Default::default() };
+            Some(CalamityClassRecord { fields, functor: None })
+        });
+        let handles = owner.update(std::panic::Location::caller(), |world| {
+            install_classes(rows.into(), world);
+            class_handles(world)
+        });
         let mut list = Vec::new();
-        for kind in [3, 4, 9, 24] {
-            let mut class = Box::<EeCalamityClassFields>::default();
-            class.mClassEnum = kind;
-            let handle = crate::gamecpp::global_objects::new_calamity_class(*class);
-            rows.push(Some(GameClass { handle }));
+        for handle in handles {
             let mut record = ee_sim::world::heads::CalamityHead::empty();
             record.links.mClass = handle;
             list.push(Some(record));
         }
-        owner.update(std::panic::Location::caller(), |world| owner.calamity_classes.install(rows, world));
         let mut list = (&owner as &dyn ee_sim::world::game_hooks::GameWorld)
             .update(|sim_world| ee_sim::tech::calamity_record::RepairedCasts::repair(&owner, list, sim_world));
         let expected: Vec<_> = list.handles().into_iter().map(|handle| handle as usize).collect();
@@ -757,7 +674,7 @@ mod tests {
         owner.inspect(std::panic::Location::caller(), |world| {
             assert!(expected.iter().all(|&handle| world.active_casts.get(handle).is_none()));
         });
-        assert_eq!(owner.update(std::panic::Location::caller(), |world| owner.calamity_classes.unload(world)), 4);
+        assert_eq!(owner.update(std::panic::Location::caller(), |world| unload_classes(world)), 4);
     }
 
     #[test]
@@ -766,12 +683,8 @@ mod tests {
         let shared = owner.shared();
         let env = &shared.environment;
         let db = &env.calamities;
-        let mut class = Box::<EeCalamityClassFields>::default();
-        class.mClassEnum = 20;
-        let handle = crate::gamecpp::global_objects::new_calamity_class(*class);
-        owner.update(std::panic::Location::caller(), |world| {
-            owner.calamity_classes.install(vec![Some(GameClass { handle })], world)
-        });
+        let class = install_test_class(&owner, EeCalamityClassFields { mClassEnum: 20, ..Default::default() });
+        let handle = class.handle as usize;
         let make = || {
             let mut record = ee_sim::world::heads::CalamityHead::empty();
             record.links.mClass = handle;
@@ -792,36 +705,32 @@ mod tests {
         let mut tick = ee_sim::tech::calamity_record::CalamityTick::begin(db, 10.);
         (&owner as &dyn ee_sim::world::game_hooks::GameWorld).update(|sim_world| tick.advance(&owner, sim_world));
         assert_eq!(owner.inspect(std::panic::Location::caller(), |world| world.active_casts.active_count()), 0);
-        assert_eq!(owner.update(std::panic::Location::caller(), |world| owner.calamity_classes.unload(world)), 1);
+        assert_eq!(owner.update(std::panic::Location::caller(), |world| unload_classes(world)), 1);
     }
 
     #[test]
-    fn isolated_owners_release_only_their_own_classes() {
-        let first = crate::sim_world::WorldCell::isolated();
-        let second = crate::sim_world::WorldCell::isolated();
-        let install = |owner: &crate::sim_world::WorldCell| {
-            let shared = owner.shared();
-            let env = &shared.environment;
-            let handle = crate::gamecpp::global_objects::new_calamity_class(Default::default());
-            let row = GameClass { handle };
-            owner.update(std::panic::Location::caller(), |world| {
-                owner.calamity_classes.install(vec![None, Some(row)], world)
-            });
-            handle
+    fn a_class_and_its_contagions_go_with_the_world_that_loaded_them() {
+        let (mut first, mut second) = (ee_sim::World::new(), ee_sim::World::new());
+        // the plague
+        let plague = CalamityClassRecord {
+            fields: EeCalamityClassFields { mClassEnum: 7, ..Default::default() },
+            functor: Some(ContagionFunctor::default()),
         };
-        let a = install(&first);
-        let b = install(&second);
-        assert_ne!(a, b);
-        let caller = std::panic::Location::caller();
-        let unload = |owner: &crate::sim_world::WorldCell, handle: usize| {
-            owner.update(caller, |world| {
-                assert_eq!(world.calamity_classes.class_index(handle as u64), Some(1));
-                assert_eq!(owner.calamity_classes.unload(world), 2);
-                assert!(!world.calamity_classes.loaded());
-            })
-        };
-        unload(&first, a);
-        unload(&second, b);
+        for world in [&mut first, &mut second] {
+            install_classes(vec![None, Some(plague)], world);
+        }
+        let [handle] = class_handles(&first)[..] else { panic!("one class") };
+        let row = first.calamity_classes.class(cc::ClassKey::Handle(handle as u64)).unwrap();
+        assert_eq!((first.calamity_classes.class_index(row.handle), row.functor_handle), (Some(1), row.handle));
+        // Another load of the same table: new handles, and nothing of the old one is left.
+        install_classes(vec![None, Some(plague)], &mut first);
+        assert!(first.calamity_class_records.get(handle).is_none());
+        let [next] = class_handles(&first)[..] else { panic!("one class") };
+        assert_eq!(unload_classes(&mut first), 2);
+        assert!(!first.calamity_classes.loaded() && first.calamity_class_records.get(next).is_none());
+        let [other] = class_handles(&second)[..] else { panic!("one class") };
+        assert!(second.calamity_class_records.get(other).unwrap().functor.is_some());
+        assert_eq!(unload_classes(&mut second), 2);
     }
 
     #[test]

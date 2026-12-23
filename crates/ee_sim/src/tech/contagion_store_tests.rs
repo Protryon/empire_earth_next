@@ -97,7 +97,7 @@ impl<W: ContagionRuntime> ContagionSession<'_, W> {
 }
 
 impl ContagionRuntime for Log {
-    fn functor(&self, _: u64) -> crate::tech::contagion_functor::ContagionFunctor {
+    fn functor(&self, _: u64, _: &crate::World) -> crate::tech::contagion_functor::ContagionFunctor {
         Default::default()
     }
     fn class_flags(&mut self, _: u64) -> u32 {
