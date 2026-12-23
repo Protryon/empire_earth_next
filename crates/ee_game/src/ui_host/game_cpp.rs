@@ -810,17 +810,8 @@ shims! {
     fn lobby_net() -> usize = es_direct::lobby_net;
     fn lobby_clear_game_list() = es_direct::lobby_clear_game_list;
     fn lobby_rejoin_room(flag: bool) -> bool = es_direct::lobby_rejoin_room;
-    fn lobby_info_reset() = es_direct::lobby_info_reset;
     fn server_allow_new_players(allow: bool) = es_direct::server_allow_new_players;
     fn server_set_game_state(state: u32) = es_direct::server_set_game_state;
-    fn lobby_info_load() = es_direct::lobby_info_load;
-    fn lobby_info_flags() -> u32 = es_direct::lobby_info_flags;
-    fn lobby_info_set_flags(flags: u32) = es_direct::lobby_info_set_flags;
-    fn lobby_info_set_players(players: u8) = es_direct::lobby_info_set_players;
-    fn lobby_info_set_humans(humans: u8) = es_direct::lobby_info_set_humans;
-    fn lobby_info_players() -> u8 = es_direct::lobby_info_players;
-    fn lobby_info_humans() -> u8 = es_direct::lobby_info_humans;
-    fn lobby_info_store() = es_direct::lobby_info_store;
     @sim_world: &ee_sim::World; fn send_full_player(index: u32) = es_direct::send_full_player;
     fn find_generator(options: usize, line: EeScreensShimULongOut) -> i32 = es_direct::find_generator;
     fn server_refuse_boot(server: usize, player: &crate::lobby::lobby_form::LobbyPlayer) = es_direct::server_refuse_boot;
@@ -1533,8 +1524,6 @@ shims! {
     fn tt_lines_count() -> u32 = str_direct::tt_lines_count;
     fn tt_line(index: u32, out: EeScreensShimOut) = str_direct::tt_line;
     fn tt_adapters(out: EeScreensShimOut) = ui15a_direct::tt_adapters;
-    fn tt_output_devices() -> u32 = es_direct::tt_output_devices;
-    fn tt_output_device(index: u32, out: EeScreensShimOut) = es_direct::tt_output_device;
     fn tt_cs_scenarios(out: EeScreensShimOut) = ui15a_direct::tt_cs_scenarios;
     @sim_world: &mut ee_sim::World; fn tt_cs_completed(out: EeScreensShimOut) = ui15a_direct::tt_cs_completed;
     fn tt_cs_progress(completed: u32, scenarios: u32, out: EeScreensShimOut) = str_direct::tt_cs_progress;

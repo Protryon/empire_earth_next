@@ -24,6 +24,11 @@ fn set_fixture_clock(store: &WorldStore, edit: impl FnOnce(&mut ee_sim::units::p
     });
 }
 
+/// The weather manager a test numbers so.
+fn weather_key(number: usize) -> ee_sim::ids::EnvironmentHandle {
+    ee_sim::ids::EnvironmentHandle::from_raw(number).expect("0 is no handle")
+}
+
 #[test]
 fn first_tick_consumes_only_its_own_pending_seed_before_any_random_draw() {
     let mut reference = Driver::new(123);
@@ -933,7 +938,7 @@ fn match_resume_rejects_missing_weather_and_excess_fixture_refunds() {
     use ee_sim::units::tick_driver::offline::Server;
     let mut server = Server::default();
     assert!(Driver::match_driver(123, 0, None).unwrap().restore_match(0, &server).is_err());
-    server.weather = Some(WeatherManager::Installed { manager: 1, schedule: Default::default() });
+    server.weather = Some(WeatherManager::Installed { manager: weather_key(1), schedule: Default::default() });
     assert!(Driver::match_driver(123, 0, None).unwrap().restore_match(3, &server).is_err());
     assert!(Driver::match_driver(123, 0, None).unwrap().restore_match(2, &server).is_ok());
 }
@@ -1273,7 +1278,7 @@ fn replacing_the_arena_during_output_cancels_the_pending_draw() {
                 if matches!(output, ee_sim::world::outputs::Output::ProposeReplant { .. }) {
                     *world = World::new();
                     world.restore_gameplay_seed(72);
-                    world.storms.install_manager(1);
+                    world.storms.install_manager(weather_key(1));
                 }
             }
         }
@@ -1283,7 +1288,7 @@ fn replacing_the_arena_during_output_cancels_the_pending_draw() {
         owner.0.update(|world| {
             world.set_physics_rate(2, 1.);
             world.admit_live_batch(1);
-            world.storms.install_manager(1);
+            world.storms.install_manager(weather_key(1));
         });
         let weather = wind.then(|| {
             let tick = TickDriver::begin(&owner, 14).unwrap();
@@ -1293,7 +1298,7 @@ fn replacing_the_arena_during_output_cancels_the_pending_draw() {
         });
         owner.0.update(|world| world.request_replant(123));
         if let Some(weather) = weather {
-            let manager = WeatherManager::Installed { manager: 1, schedule: Default::default() };
+            let manager = WeatherManager::Installed { manager: weather_key(1), schedule: Default::default() };
             let (storms, sample) = weather.weather_connected(0.1, 0.25, Some(manager), &physics::Connected(&owner));
             assert_eq!((sample.yaw, sample.daylight, sample.environment_ms), (0.25, None, None));
             assert!(owner.0.update(|sim_world| storms.advance_storms(sim_world).1.is_none()));
@@ -1357,7 +1362,7 @@ fn weather_cannot_reuse_a_manager_slot_from_a_replacement_world() {
     store.update(|world| {
         world.set_standalone_rate(2, 1.);
         world.admit_live_batch(1);
-        world.storms.install_manager(1);
+        world.storms.install_manager(weather_key(1));
     });
     let tick = TickDriver::begin(&store, 10).unwrap();
     let weather = store.update(|sim_world| {
@@ -1365,14 +1370,14 @@ fn weather_cannot_reuse_a_manager_slot_from_a_replacement_world() {
     });
     store.update(|world| {
         *world = World::new();
-        world.storms.install_manager(1);
+        world.storms.install_manager(weather_key(1));
         world.install_legacy_physics(ee_sim::units::physics_save::EeUnitsPhysicsSaved {
             mTimeOfDayRuns: true,
             ..world.saved_physics()
         });
     });
     let before = store.inspect(|world| (world.saved_physics(), world.gameplay_seed()));
-    let manager = WeatherManager::Installed { manager: 1, schedule: Default::default() };
+    let manager = WeatherManager::Installed { manager: weather_key(1), schedule: Default::default() };
     let (storms, sample) = store.update(|sim_world| weather.weather(0.1, 0.25, Some(manager), sim_world));
     assert_eq!((sample.yaw, sample.daylight, sample.environment_ms), (0.25, None, None));
     assert!(store.update(|sim_world| storms.advance_storms(sim_world).1.is_none()));
@@ -1436,7 +1441,7 @@ fn a_connected_tick_delivers_its_outputs_in_order() {
     host.store.update(|world| {
         world.set_standalone_rate(2, 1.);
         world.restore_gameplay_seed(123);
-        world.storms.install_manager(1);
+        world.storms.install_manager(weather_key(1));
         install_active_area(world);
     });
     set_fixture_clock(&host.store, |clock| {
@@ -1449,7 +1454,7 @@ fn a_connected_tick_delivers_its_outputs_in_order() {
     let weather =
         host.edit(|world| tick.civilization(CivilizationInputs::default(), world).0.after_civilization(world));
     queue([1, 2]);
-    let manager = WeatherManager::Installed { manager: 1, schedule: Default::default() };
+    let manager = WeatherManager::Installed { manager: weather_key(1), schedule: Default::default() };
     let (storms, sample) = weather.weather_connected(0.1, 0.25, Some(manager), &physics::Connected(&host));
     host.note(&format!("weather {:08x}", sample.yaw.to_bits()));
     let (paths, _) = host.edit(|world| storms.advance_storms(world));

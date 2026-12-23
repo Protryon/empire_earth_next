@@ -264,7 +264,7 @@ local function militia(memory, victim, attacker_player, time)
             hp, at = hp + (u.hp or 0), at + (u.attack or 0)
         end
     end
-    local tower
+    local tower, cover
     if memory.t.personality.militia_towers then
         local best
         for _, id in ipairs(ai.units{category = "building", built = true, near = {x, y, DEFEND_RANGE}}) do
@@ -272,6 +272,15 @@ local function militia(memory, victim, attacker_player, time)
             if u ~= nil and (u.attack or 0) > 0 and u.type:find("tower") ~= nil then
                 if force <= MAX_RAIDERS and near(u, x, y, MILITIA_TOWER_RANGE) then
                     hp, at = hp + (u.hp or 0), at + u.attack
+                    if not army_only and targeted_retreat(memory) and force == #raiders then
+                        cover = cover or {}
+                        for i, r in ipairs(raiders) do
+                            if 10000 * R.d2(u.x, u.y, r.x, r.y) <= (u.range or 0)^2
+                                    and ai.can_hurt(u.type, r.type) then
+                                cover[i] = true
+                            end
+                        end
+                    end
                 end
                 local dd = R.d2(u.x, u.y, victim.x, victim.y)
                 if best == nil or dd < best then
@@ -323,6 +332,14 @@ local function militia(memory, victim, attacker_player, time)
         for _, s in ipairs(soldiers) do
             all[#all + 1] = s
             nhp, nat = nhp + (s.hp or 0), nat + (s.attack or 0)
+        end
+        -- Leave the work crew on its jobs if every raider is already
+        -- within a tower's range. Soldiers can still intercept.
+        if cover and cover[1] and (#raiders == 1 or cover[2])
+                and #eligible > 0 and nhp * nat * 1000 < required then
+            print(string.format("classic_lua militia.cover at=%d,%d raiders=%d crew=%d soldiers=%d",
+                x, y, #raiders, #eligible, #soldiers))
+            eligible = {}
         end
         nearest_first(eligible, x, y)
         for _, c in ipairs(eligible) do

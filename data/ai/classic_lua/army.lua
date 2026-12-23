@@ -4289,8 +4289,12 @@ M.PUSH = {start = 30 * 60000, check_ms = 10000, min = 20, max = 48, ratio = 200,
 local function foe_strength(recs, tower_k)
     local s = 0
     for _, m in ipairs(recs) do
-        local c = ai.class(m.type)
-        local atk = c ~= nil and (c.attack or 0) or 0
+        -- The class has our upgrades. A visible enemy has its own.
+        local atk = m.attack
+        if atk == nil then
+            local c = ai.class(m.type)
+            atk = c and c.attack or 0
+        end
         if atk > 0 then
             local v = (m.hp or 0) * atk
             if m.category == "building" or m.building then
@@ -4440,6 +4444,18 @@ local function spread_out(view, a, g)
     return true
 end
 
+-- A remembered soldier can still be visible. Use its actual attack
+-- when the current record is for that same opponent and unit type.
+local function seen_weapons(units, player)
+    if #units == 0 then return end
+    local ids = {}
+    for i, m in ipairs(units) do ids[i] = m.id end
+    local fields = ai.get(ids, {"player", "type", "attack"})
+    for i, m in ipairs(units) do
+        if fields.player[i] == player and fields.type[i] == m.type then m.attack = fields.attack[i] end
+    end
+end
+
 local function push_step(view, memory)
     local a = army(memory)
     local o = M.PUSH
@@ -4488,11 +4504,13 @@ local function push_step(view, memory)
         local foes = ai.seen{enemy = true, armed = true, near = {g.cx, g.cy, o.judge_r}}
         local recs = {}
         if #foes > 0 then
-            local cols = ai.get(foes, {"type", "hp", "category"})
+            local cols = ai.get(foes, {"type", "hp", "category", "attack"})
             for k = 1, #foes do
                 if cols.type[k] ~= nil and (cols.category[k] == "soldier" or cols.category[k] == "building"
                         or cols.category[k] == "siege" or cols.category[k] == "hero") then
-                    recs[#recs + 1] = {type = cols.type[k], hp = cols.hp[k], category = cols.category[k]}
+                    local known = view.era >= ERA.copper and not memory.t.deathmatch
+                    recs[#recs + 1] = {type = cols.type[k], hp = cols.hp[k], category = cols.category[k],
+                        attack = known and cols.attack[k] or nil}
                 end
             end
         end
@@ -4554,7 +4572,9 @@ local function push_step(view, memory)
     if #ids < o.min then
         return
     end
-    local army_foe = foe_strength(ai.memory{player = e.player, category = "soldier"}, o.tower_k)
+    local troops = ai.memory{player = e.player, category = "soldier"}
+    if view.era >= ERA.copper and not memory.t.deathmatch then seen_weapons(troops, e.player) end
+    local army_foe = foe_strength(troops, o.tower_k)
     army_foe = math.max(army_foe, e.seen_strength or 0)
     local towers = {}
     for _, m in ipairs(ai.memory{player = e.player, buildings = true, near = {bx, by, o.town_r}}) do
