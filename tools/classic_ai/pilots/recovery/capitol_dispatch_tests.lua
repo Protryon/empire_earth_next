@@ -55,7 +55,7 @@ ai = {
 
 if arg[2] == "direct" then
     -- Preserve the first destination, even with a partial overlap.
-    -- Repeating the same order is still allowed in this experiment.
+    -- A repeated order to the same building is allowed.
     begin(5)
     limit, available = 60, {11,12,13,14,15}
     fill(view, memory, 2)
@@ -89,7 +89,9 @@ elseif arg[2] == "crew" then
     available = {11,12,13,14,15}
     fill(view, memory, 1)
     assert(#orders == 3 and orders[3].n == 5 and #grants == 0)
+end
 
+if arg[2] == "crew" or arg[2] == "direct" then
     -- A failed selection does not get a grant or take workers away
     -- from gathering. An empty center may still use its normal grant.
     begin(0)
