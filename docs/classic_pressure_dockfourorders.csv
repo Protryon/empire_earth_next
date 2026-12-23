@@ -1,0 +1,4 @@
+seed,seat,policy,end_ms,changed_ms,first_ms,orders,units,follow_ms,class,tech,age,army,slow,draw,cost,income,old_citizens,old_deposits,old_views,old_empty,old_peak,old_army,new_citizens,new_deposits,new_views,new_empty,new_peak,new_army
+1176,1,dockfour,9000017,5098766,5098652,16,arch04_chariot_archer:1 cav03_horseman:2 inf04_phalanx:8 inf04_short_sword:5,600000,inf04_short_sword,4023,3,3,gold,iron,30,75,4,9496,20,19,2,0,7,9594,20,4,2,1
+1182,2,dockfour,9000017,5478386,5477759,32,arch04_chariot_archer:2 cav04_bronze_spear_cavalry:4 inf04_javelin:1 inf04_phalanx:25,600000,inf04_phalanx,4029,3,1,gold,iron,30,76,10,4798,19,15,6,6,7,5299,19,5,2,2
+1180,2,dockfour,9000017,7455146,7454861,17,arch04_chariot_archer:9 arch05_composite_bow:2 inf05_barbarian:6,600000,arch04_chariot_archer,4052,4,3,gold,gold,45,228,26,5428,20,7,18,18,10,5889,20,2,4,3

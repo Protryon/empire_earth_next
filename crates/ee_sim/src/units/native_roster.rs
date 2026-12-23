@@ -114,7 +114,8 @@ impl NativeWorldTail {
         }
         let mut mods = crate::mods::SavedMods::default();
         if save_versions::EESaveHasModState(version.0, version.1) {
-            mods = crate::mods::SavedMods::load(input).map_err(|_| "invalid native mod state")?;
+            let layers = save_versions::EESaveHasTextureLayers(version.0, version.1);
+            mods = crate::mods::SavedMods::load(input, layers).map_err(|_| "invalid native mod state")?;
         }
         Ok(Self { searches, groups, graphs, disabled_techs, rules, formations, mods })
     }

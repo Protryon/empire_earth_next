@@ -1,0 +1,61 @@
+--- a/classic_lua/lib/groups.lua
++++ b/classic_lua/lib/groups.lua
+@@ -898,4 +898,47 @@
+ end
+
++-- At the point of retreat, distinguish a party fighting alone from
++-- one in the middle of an engagement involving friendly troops.
++local function raid_support(g, recs, cx, cy, foes, enemy, str, at_home)
++    local own, targets, buildings, close, front = {}, {}, 0, 0, 0
++    for _, u in ipairs(recs) do
++        own[u.id] = true
++        if near(u.x, u.y, cx, cy, 10) then front = front + u.hp * (u.attack or 0) end
++    end
++    for _, id in ipairs(foes) do
++        local u = ai.unit(id)
++        if u and (u.category == "soldier" or u.category == "building") then
++            targets[id] = true
++            if u.category == "building" then
++                local value = u.hp * (u.attack or 0)
++                buildings = buildings + value
++                for _, r in ipairs(recs) do
++                    if d2(u.x, u.y, r.x, r.y)*10000 <= (u.range or 0)^2 then
++                        close = close + value
++                        break
++                    end
++                end
++            end
++        end
++    end
++    local around, busy, engaged = 0, 0, 0
++    for _, id in ipairs(ai.units{category = "soldier", near = {cx, cy, 8}}) do
++        if not own[id] then
++            local u = ai.unit(id)
++            if u and not u.inside and (u.attack or 0) > 0 then
++                local value = u.hp * u.attack
++                around = around + value
++                if u.action == "attack" then
++                    busy = busy + value
++                    if targets[u.target] then engaged = engaged + value end
++                end
++            end
++        end
++    end
++    print(string.format("group.pressure id=%d own=%d front=%d enemy=%d buildings=%d close=%d near=%d busy=%d engaged=%d home=%d at=%d,%d",
++        g.id, str, front, enemy, buildings, close, around, busy, engaged, at_home and 1 or 0, cx, cy))
++    return 0
++end
++
+ -- one group's step
+ local function group_step(g, view, mem, full_post)
+@@ -950,5 +993,9 @@
+             end
+         end
+-        if enemy * 2 > str * 3 then
++        local help = 0
++        if g.role == "raid" and g.same_land and enemy * 2 > str * 3 then
++            help = raid_support(g, recs, cx, cy, foes, enemy, str, near(cx, cy, home_x, home_y, 24))
++        end
++        if enemy * 2 > (str + help) * 3 then
+             g.task = "retreat"
+             g.x, g.y = home_x, home_y

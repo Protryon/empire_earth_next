@@ -46,6 +46,7 @@ fn unit_record<'a>(graphics: Option<&GraphicTable>, unit: &'a EeGfxListUnit) -> 
             (model, texture, g.bar(), center, f.mIsDrawn, f.mAlphaReference, f.mOpacity)
         })
         .unwrap_or_default();
+    let texture = unit.texture.or(texture);
     let mut r = EeGfxRenderUnit {
         transformation: u.transformation,
         player_color: color(u.player_color),

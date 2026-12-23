@@ -1,0 +1,14 @@
+--- a/classic_lua/build.lua
++++ b/classic_lua/build.lua
+@@ -678,4 +678,11 @@
+         if M.centre_drop(memory, c) ~= nil then
+             list[#list + 1] = c
++        end
++    end
++    if class == C.hospital and #list > 0 and view.era >= ERA.copper and not memory.t.deathmatch then
++        local tx, ty = R.town(view)
++        if tx and #ai.units{type = class, near = {tx, ty, 12}, limit = 1} == 0 then
++            local x, y = R.find_site(class, tx, ty, {min = 3, max = 12, margin = true, safe = true})
++            if x and d2(x, y, tx, ty) <= 144 then return x, y end
+         end
+     end
