@@ -1505,7 +1505,7 @@ already exists under `farmcheck`.
 
 ```bash
 cargo test --locked -p ee_sim --lib nearby_carcasses
-cargo test --locked -p ee_sim --test standalone_ai installed_enemy_near
+cargo test --locked -p ee_sim --features test-rng --test standalone_ai installed_enemy_near
 
 living="$danger/living"
 mkdir -p "$living/tools"
