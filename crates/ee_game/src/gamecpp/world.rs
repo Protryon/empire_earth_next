@@ -803,24 +803,22 @@ pub(crate) fn start_game(
                     while (y as i64) < map_size(map(sim_world), sim_world) as i64 {
                         let mut x: i32 = 0;
                         while (x as i64) < map_size(map(sim_world), sim_world) as i64 {
-                            let tile = crate::gamecpp::map::map_tile(
+                            let Some(tile) = crate::gamecpp::map::map_tile(
                                 crate::gamecpp::map::map_in(sim_world),
                                 x as i64,
                                 y as i64,
                                 sim_world,
-                            );
-                            if tile == 0 {
+                            ) else {
                                 x += 1;
                                 continue;
-                            }
+                            };
                             super::app_direct::mesh_reference_tile(sim_world, x, y, false);
                             super::app_direct::mesh_reference_tile(sim_world, x, y, true);
                             for p in 1..num_players(sim_world) {
                                 use ee_sim::units::tile_sight_host as ts;
                                 let pl = player(p, sim_world);
-                                let tile = ee_sim::ids::TileHandle::from_raw(tile);
-                                ts::player_sight_in(owner, pl, tile, [x, y], false, true, sim_world);
-                                ts::player_sight_in(owner, pl, tile, [x, y], false, false, sim_world);
+                                ts::player_sight_in(owner, pl, Some(tile), [x, y], false, true, sim_world);
+                                ts::player_sight_in(owner, pl, Some(tile), [x, y], false, false, sim_world);
                             }
                             x += 1;
                         }

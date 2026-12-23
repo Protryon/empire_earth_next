@@ -253,12 +253,8 @@ fn placed(yaw: f32, x: f32, y: f32, z: f32) -> GeTransformation {
 
 /// A tile's height, 0 off the map.
 fn tile_height(tx: i32, ty: i32, sim_world: &ee_sim::World) -> f32 {
-    let tile = crate::gamecpp::map::map_tile(crate::gamecpp::map::map_in(sim_world), tx as i64, ty as i64, sim_world);
-    if tile != 0 {
-        crate::gamecpp::map::tile_height(tile, sim_world)
-    } else {
-        0.0
-    }
+    crate::gamecpp::map::map_tile(crate::gamecpp::map::map_in(sim_world), tx as i64, ty as i64, sim_world)
+        .map_or(0.0, |tile| crate::gamecpp::map::tile_height(tile, sim_world))
 }
 
 /// `sscanf(text, "%ld,%ld")`: both numbers.

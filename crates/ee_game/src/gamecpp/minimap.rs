@@ -5,7 +5,7 @@
 #![allow(clippy::not_unsafe_ptr_arg_deref, clippy::missing_safety_doc)]
 
 use ee_base::math::types::GeVector;
-use ee_sim::ids::{MapHandle, PlayerHandle, TileHandle, UnitHandle};
+use ee_sim::ids::{MapHandle, PlayerHandle, UnitHandle};
 
 use crate::app::minimap::{CellVisibility, EeAppMiniMap, EeAppMiniMapItem, MiniMapHost, TileSight};
 #[cfg(not(test))]
@@ -64,30 +64,24 @@ impl<'a> MiniMapIoHost<'a> {
 impl CellVisibility for MiniMapIoHost<'_> {
     fn unit_shown(&mut self, x: i32, y: i32) -> bool {
         let tile = super::map::map_tile(self.map, i64::from(x), i64::from(y), self.world);
-        tile == 0 || self.sight.is_some_and(|s| s.seen(tile, self.world)) || self.camera.free()
+        tile.is_none() || self.sight.is_some_and(|s| s.seen(tile, self.world)) || self.camera.free()
     }
 }
 impl MiniMapHost for MiniMapIoHost<'_> {
     fn tile_sight(&mut self, x: i32, y: i32) -> Option<TileSight> {
-        let tile = super::map::map_tile(self.map, i64::from(x), i64::from(y), self.world);
-        if tile == 0 {
-            return None;
-        }
+        let tile = super::map::map_tile(self.map, i64::from(x), i64::from(y), self.world)?;
         let (visibility, sees_all) = self.sight?.word(tile, self.world);
         Some(tile_sight(visibility, sees_all, self.camera))
     }
     fn tile_items(&mut self, x: i32, y: i32, out: &mut Vec<EeAppMiniMapItem>, sim_world: &ee_sim::World) {
         let player = self.player;
-        let tile = super::map::map_tile(self.map, i64::from(x), i64::from(y), self.world);
-        if tile == 0 {
-            return;
-        }
+        let Some(tile) = super::map::map_tile(self.map, i64::from(x), i64::from(y), self.world) else { return };
         let images = super::map::tile_doppelgangers(tile, self.world);
         let mut units = super::map::tile_units(tile, self.world).peekable();
         if images.is_empty() && units.peek().is_none() {
             return;
         }
-        let shown = TileHandle::from_raw(tile).zip(player);
+        let shown = Some(tile).zip(player);
         // Resolve palette colours with each dot, keeping remembered buildings first.
         {
             let world: &ee_sim::World = sim_world;

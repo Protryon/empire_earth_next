@@ -627,7 +627,7 @@ impl CameraHost for CameraIoHost<'_> {
     }
     fn location_on_line(&mut self, line: &Ge3DLine, sim_world: &ee_sim::World) -> Option<Ge3DPoint> {
         let (tile, point) = super::map_more::location_on_line(self.map, line, true, sim_world);
-        point.filter(|_| tile != 0)
+        point.filter(|_| tile.is_some())
     }
     fn viewport(&mut self) -> (f32, f32, f32) {
         let x = super::rast::game_viewport().x_center;

@@ -58,7 +58,7 @@ fn kill(owner: &WorldCell, unit: Option<UnitHandle>, world: &mut World) {
 
 impl SeaHost for Host<'_> {
     fn has_tile(&self, [x, y]: [i32; 2], world: &World) -> bool {
-        crate::gamecpp::map::map_tile(world.rts_record.mMap, x as i64, y as i64, world) != 0
+        crate::gamecpp::map::map_tile(world.rts_record.mMap, x as i64, y as i64, world).is_some()
     }
     fn point_height(&self, [x, y]: [i32; 2], world: &World) -> Option<f32> {
         let (x, y) = (x as u32, y as u32);

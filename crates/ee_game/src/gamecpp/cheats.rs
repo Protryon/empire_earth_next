@@ -54,7 +54,7 @@ impl CheatHost for Host<'_> {
         } else {
             (0, 0)
         };
-        if super::map::map_tile(map, tx as i64, ty as i64, sim_world) != 0 {
+        if super::map::map_tile(map, tx as i64, ty as i64, sim_world).is_some() {
             camera_to(self.1.expect("cheat session"), tx as f32, ty as f32, sim_world);
         }
     }

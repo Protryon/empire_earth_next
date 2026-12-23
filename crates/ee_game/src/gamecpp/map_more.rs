@@ -5,7 +5,7 @@ use ee_base::fs::field_io::FileFieldIo;
 use ee_base::fs::FileHandle;
 use ee_base::math::types::{Ge2DPoint, Ge3DLine, Ge3DPoint};
 use ee_sim::app::map as terrain;
-use ee_sim::ids::{HandleKey, MapHandle};
+use ee_sim::ids::{HandleKey, MapHandle, TileHandle};
 use ee_sim::terrain::raise::{terrain_location_on_line, terrain_tile_on_line, Terrain};
 use ee_sim::units::map_save::{ee_units_map_load, ee_units_map_save, GridHeader, MapChange, MapIo, MapRecords};
 
@@ -15,7 +15,6 @@ use super::map::{
     edit, map_create_map, map_initialize, map_save_finish, map_save_set_default, map_save_tile, map_set_terrain_type,
     screen_line,
 };
-use super::P;
 
 /// The MAPC kinds (tools/sim_capture.py reads them as numbers).
 const MX_MAPC_UPDATE_CLIFFS: u32 = 1;
@@ -291,7 +290,7 @@ impl Terrain for RaiseTiles<'_> {
     }
 
     fn has_tile(&self, x: u32, y: u32) -> bool {
-        super::map::map_tile(self.0, x.into(), y.into(), self.2) != 0
+        super::map::map_tile(self.0, x.into(), y.into(), self.2).is_some()
     }
     fn settle_tile(&mut self, x: u32, y: u32, height: f32) {
         let world = &mut *self.2;
@@ -315,13 +314,13 @@ pub(crate) fn pick_tile(
     point: Ge2DPoint,
     water: bool,
     sim_world: &ee_sim::World,
-) -> (P, Option<(i32, i32)>) {
+) -> (Option<TileHandle>, Option<(i32, i32)>) {
     super::global_objects::with_map(
         map,
         |map| {
             terrain_tile_on_line(
                 &map.terrain,
-                |x, y| map.tile(x.into(), y.into()).map_or(0, |t| t.as_handle() as P),
+                |x, y| map.tile(x.into(), y.into()).and_then(|t| t.key()),
                 &screen_line(point),
                 water,
             )
@@ -335,13 +334,13 @@ pub(crate) fn location_on_line(
     line: &Ge3DLine,
     water: bool,
     sim_world: &ee_sim::World,
-) -> (P, Option<Ge3DPoint>) {
+) -> (Option<TileHandle>, Option<Ge3DPoint>) {
     super::global_objects::with_map(
         map,
         |map| {
             terrain_location_on_line(
                 &map.terrain,
-                |x, y| map.tile(x.into(), y.into()).map_or(0, |t| t.as_handle() as P),
+                |x, y| map.tile(x.into(), y.into()).and_then(|t| t.key()),
                 line,
                 water,
             )
@@ -355,7 +354,7 @@ pub(crate) fn location_at(
     at: Ge2DPoint,
     water: bool,
     sim_world: &ee_sim::World,
-) -> (P, Option<Ge3DPoint>) {
+) -> (Option<TileHandle>, Option<Ge3DPoint>) {
     location_on_line(map, &screen_line(at), water, sim_world)
 }
 
@@ -461,7 +460,7 @@ impl MapIo for MapTransfer {
         let idx = if present {
             let tile =
                 super::map::map_load_tile(self.owner, self.map, self.major, self.minor, self.file, x, y, sim_world);
-            super::global_objects::with_map(self.map, |m| m.array_index_of_handle(tile as u64), sim_world)
+            super::global_objects::with_map(self.map, |m| m.array_index_of_handle(tile), sim_world)
         } else {
             None
         };

@@ -10,7 +10,7 @@ use crate::fixture::host::{EeFixtureCall, EeFixtureOp};
 use crate::gamecpp as gc;
 use crate::sim_driver::sed_host::EeSimDriverSed;
 use crate::sim_driver::sim_ops::EeSimDriverSim;
-use ee_sim::ids::{GoalId, PlayerHandle, UnitHandle};
+use ee_sim::ids::{GoalId, PlayerHandle, TileHandle, UnitHandle};
 
 /// `kActionGetNextPatrolPoint` (unit_ids.h).
 const K_ACTION_GET_NEXT_PATROL_POINT: i32 = 8020;
@@ -84,7 +84,7 @@ pub fn fixture_direct(
             if c.h == 0 {
                 return Some(0);
             }
-            i64::from(gc::map::Sight::capture(gc::map::local(sim_world), sim_world).seen(c.h as usize, sim_world))
+            i64::from(gc::map::Sight::capture(gc::map::local(sim_world), sim_world).seen(c.h as u64, sim_world))
         }
         Op::CanDelete => {
             if c.h == 0 {
@@ -493,9 +493,12 @@ pub fn sed_direct(
             }
             0
         }
-        O::MapGetTile => {
-            gc::map::map_tile(gc::map::map_in(sim_world), a[0] as i32 as i64, a[1] as i32 as i64, sim_world) as i64
-        }
+        O::MapGetTile => TileHandle::opt_u64(gc::map::map_tile(
+            gc::map::map_in(sim_world),
+            a[0] as i32 as i64,
+            a[1] as i32 as i64,
+            sim_world,
+        )) as i64,
         O::OptionsPlayerColor | O::OptionsPlayerB36 => {
             // The digest uses zero-based slots, while player_mut expects a one-based player ID.
             let Some(id) = i32::try_from(a[0]).ok().and_then(|i| i.checked_add(1)) else { return Some(0) };

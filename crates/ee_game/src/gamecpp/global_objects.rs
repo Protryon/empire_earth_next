@@ -4,7 +4,7 @@
 #![allow(non_upper_case_globals, non_snake_case)]
 
 use core::mem::offset_of;
-use ee_sim::ids::{HandleKey, MapHandle};
+use ee_sim::ids::{HandleKey, MapHandle, TileHandle};
 use std::collections::BTreeMap;
 use std::sync::LazyLock;
 
@@ -364,15 +364,19 @@ pub(crate) fn edit_map<R>(
 ) -> R {
     edit(world.map_by_handle_mut(m).expect("installed map"))
 }
-pub(crate) fn with_tile<R>(tile: usize, read: impl FnOnce(&ee_sim::world::Tile) -> R, world: &ee_sim::World) -> R {
-    read(world.tile_by_handle(tile as u64).expect("installed tile"))
+pub(crate) fn with_tile<R>(
+    tile: impl HandleKey<TileHandle>,
+    read: impl FnOnce(&ee_sim::world::Tile) -> R,
+    world: &ee_sim::World,
+) -> R {
+    read(world.tile_by_handle(tile).expect("installed tile"))
 }
 pub(crate) fn edit_tile<R>(
-    tile: usize,
+    tile: impl HandleKey<TileHandle>,
     edit: impl FnOnce(&mut ee_sim::world::Tile) -> R,
     world: &mut ee_sim::World,
 ) -> R {
-    edit(world.tile_by_handle_mut(tile as u64).expect("installed tile"))
+    edit(world.tile_by_handle_mut(tile).expect("installed tile"))
 }
 struct Names {
     mHostGameName: WideText,
@@ -787,8 +791,8 @@ mod tests {
         let (_, key) = map.take_next_tile(3.0).unwrap();
         let id = first.install_map(map);
         first.install_map(Box::new(ee_sim::world::Map::new(2.0)));
-        edit_tile(key as usize, |t| t.set_height(4.0), &mut first);
-        assert_eq!(with_tile(key as usize, |t| t.height(), &first), 4.);
+        edit_tile(key, |t| t.set_height(4.0), &mut first);
+        assert_eq!(with_tile(key, |t| t.height(), &first), 4.);
         assert!(second.tile_by_handle(key).is_none());
         let removed = first.remove_map(id).unwrap();
         assert!(first.tile_by_handle(key).is_none());

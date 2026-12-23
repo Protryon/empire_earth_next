@@ -361,7 +361,7 @@ Lane `rust-handles4`, on top of `rust-handles3` and the class files of `rust-pat
 | `ffi.rs`, `update_views.rs` | 4 | 2 | A group's packed key in `unit_order`, a test's unit |
 | All of `units/` | 354 | 249 | |
 
-- **Maps.** `World::install_map` and `name_map` return a `MapHandle`. `MapSource` and the published world's `map_handle()` hold an `Option` of one. `MapSource::Active(None)` is the active map, whichever it is, and was 0. The maps of `uc_*` and `cls_level.rs` are still numbers (`rust-paths1`), (`mMap` in the records: below).
+- **Maps.** `World::install_map` and `name_map` return a `MapHandle`. `MapSource` and the published world's `map_handle()` hold an `Option` of one. `MapSource::Active(None)` is the active map, whichever it is, and was 0. The maps of `uc_*` and `cls_level.rs` are still numbers (`rust-paths1`).
 - **Tiles.** `rec::tile_of` gives the handle of a unit's tile. The placement checks take `Option<TileHandle>`, because off the map is an answer of its own.
 - **Continents.** A placement compares `Option<AreaHandle>`. Two tiles without a continent are not on the same one.
 - **The id table.** `UnitLookup::resolve_in` gives `Option<UnitHandle>`. All its callers turned the number into one.
@@ -382,6 +382,8 @@ The chain of placed units links `UnitHandle`s, a unit order names its group by `
 | A preview whose class is missing | Went on with ghost 0 | Makes no ghost |
 | A chain change for no unit | Ran on unit 0 and changed nothing | Does nothing |
 | Resorting a unit that is not in the chain | Looked its neighbours up | Returns at once |
+
+Tests hold each of the three: `a_preview_whose_class_is_missing_makes_no_ghost` and `a_class_the_world_does_not_have_gets_no_ghost`, and the last part of `the_tile_chain_links_after_a_head_or_a_unit`.
 
 ## The game crate: players, units and classes
 
@@ -412,9 +414,10 @@ A few files had open work in other lanes and still take numbers. For them these 
 - A function that only reads a map takes `impl HandleKey<MapHandle>`, so the world's map can be passed as it is. No map is still the panic "installed map" where it was one.
 - A function that changes, saves, loads or deletes one map takes a `MapHandle`. Callers with a map that may be missing ask first: deleting map 0 is gone.
 - `TerrainViews` keeps its resources by `MapHandle`.
+- A tile looked up on the map is an `Option<TileHandle>`: `map_tile`, the picks (`closest_tile`, `pick_tile`, `location_at`, and `LinePicks` in `terrain/raise.rs`) and the tile under the mouse. Its load, save and dump (`rts/tile.rs`) take a `TileHandle`.
 - The world's virtuals (`WorldCpp`, `PlayerLifecycle` in `rts/world.rs`) are plain traits. `seam!` can only log and answer numbers.
 
-What remains there: the editor gate tool's `unit_class`, the tiles of `gamecpp/map.rs`, and the driver's operations, which carry every argument as a number.
+What remains there: the editor gate tool's `unit_class`, and the driver's operations, which carry every argument as a number.
 
 ## Traps
 
