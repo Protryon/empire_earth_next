@@ -10,6 +10,7 @@ to its own [result tables](results/).
 * [Compare strategies across maps and rolls](CLASSIC_ROLL_PROTOCOL.md).
 * [Revisit home defense, raids and wall repairs](CLASSIC_ROLL_RETESTS.md).
 * [Check those rules on fresh maps and try targeted scouting](CLASSIC_ROLL_SCREEN.md).
+* [Find a third mine and audit the cost of delaying wall repairs](CLASSIC_ROLL_REFINEMENTS.md).
 * [Follow the Canine Scout from army duty to exploration](CLASSIC_SCOUT_HANDOFF.md).
 * [See what one extra random draw changes](CLASSIC_RANDOM_DRAWS.md).
 * [Compare hospitals on 16 maps](CLASSIC_ROLL_COMPARISONS.md) and [test why some rolls do better](CLASSIC_ROLL_STRATEGIES.md).

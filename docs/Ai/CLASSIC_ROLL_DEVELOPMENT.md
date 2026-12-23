@@ -269,3 +269,57 @@ control and each alternative to check whether a different
 policy's early finish truncated the comparison. Reserve 1241–1256
 for a single frozen policy if justified. Treat the secondary tests
 and all subgroup comparisons as exploratory.
+
+## Opening experiments after the first fresh dog sample
+
+Freeze the handoff and original as written for the registered
+1273–1288 comparison. In the 1257–1272 test no attack orders
+named the dog first after the change. Six starts knew about
+more iron at minute 30. We also saw 157 more citizen combat
+deaths. Use the original time and casualty checks and inspect
+the distribution of the first changed decision. Test each seat
+against an unchanged opponent in a new game. The two seats
+share a map. Only 16 independent maps enter the bootstrap.
+
+Run two separate exploratory tests on earlier games.
+
+* On the seven changed starts from the first fresh sample
+  (1257, 1262, 1264, 1265, 1266, 1270 and 1271) and on 1135 P1,
+  1217 P2 and 1219 P2, keep the handoff but survey nearby land
+  first. Use zero extra draws and the original seats. Use the
+  same 24-tile definition of local iron. Send an idle dog to
+  nearby unexplored land on the same continent while still in
+  Prehistoric or Stone. Avoid remembered enemies and danger
+  areas. Fall back to ordinary exploration. Check which mines
+  actually get crews, food production, losses and Copper. An
+  overly local dog may get stuck or miss the other town.
+* On 264 P1, three Prophets in one update spent 600 gold from
+  a stock of 683. Test the [Temple queue limit](../../tools/classic_ai/pilots/recovery/mintgate.patch)
+  in Stone and a stricter alternative delaying that order until
+  the gold crew returns. Count actual delayed purchases before
+  Copper, support losses, gold stock and the age reached. If
+  either intervenes, try the other four historical cases as well.
+  Keep this separate from the [iron shortage test](#comparing-the-stone-decisions).
+
+## The first boat spent 41 minutes alone
+
+In the first fresh scout block the handoff version of 1264 P1
+placed its first dock earlier, paid for its first fishing boat
+at minute 23, but did not buy a second until minute 66. The
+first boat did deposit food. The [coast rules](CLASSIC_FISHING_SEAS.md)
+check for fish within 30 tiles of the town on Low Continental.
+Look for cases with at least 15 half-minute samples with one
+fishing boat in Stone. In the opening scouting sample, the
+historical cases, the shortage test and the two well-supplied
+cases these were 1263 P2 on either script, 1264 P1 with the
+handoff, and the unchanged opponent of the handoff on 1262.
+
+Use the [shore observer](../../tools/classic_ai/pilots/recovery/roll-coast.patch)
+on 1263 P2 with the default and on 1264 P1 with the handoff
+through minute 75. Check exact ticks and events. Record what
+the player knows about fish, the position of docks, the first
+boat's target and actual food deliveries. If Classic ignores
+fish near a working dock, test a small fleet based on actual
+fishing there. Keep the first boat, the cap on the fleet,
+food for citizens and island behavior intact. Check wasted
+boats, wood and delivery times as well as age timing.

@@ -2,6 +2,13 @@
 
 ## Retesting close decisions
 
+When [scouting for a third mine](CLASSIC_ROLL_REFINEMENTS.md)
+the idle explorer now checks whether a metal the town needs
+has fewer than three crews assigned. In the pilot this kept
+the gain on the selected shortage maps and left five of six
+well-supplied games unchanged. We are testing this rule,
+earlier defense and wall repair delays on 16 further maps.
+
 The [scout handoff](CLASSIC_SCOUT_HANDOFF.md) eliminated every
 recorded attack naming the dog first. On 16 fresh maps Classic
 knew about 79 iron sites by minute 30, up from 63. Only one
