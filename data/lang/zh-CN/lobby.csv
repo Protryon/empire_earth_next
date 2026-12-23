@@ -235,6 +235,7 @@ resource,key,text
 "EELobbyGame","StartGameError","开始游戏错误"
 "EELobbyGameStatus","CorruptBinaries","1个或更多的《世纪帝国》文件毁损或版本不符"
 "EELobbyGameStatus","InvalidVersion","你的游戏版本与主机端版本不相同"
+"EELobbyGameStatus","ModsMismatch","你的模组与主机端的模组不相同。请以相同的顺序使用相同的模组。"
 "EELobbyGameStatus","NotInSavedGame","你并非游戏存盘内纪录的一员"
 "EELobbyInterface","ErrorReadingFile","读取文件时发生错误"
 "EELobbyInterface","LoadGameError","加载游戏错误"

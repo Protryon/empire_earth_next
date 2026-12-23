@@ -174,7 +174,10 @@ pub trait Effect2DHost {
         0
     }
     fn orbital(&mut self, _index: u32) -> EeGfxOrbital {
-        EeGfxOrbital { model: EeGfxModel::NULL, speed: 0.0, angle: 0.0 }
+        EeGfxOrbital { speed: 0.0, angle: 0.0 }
+    }
+    fn orbital_model(&mut self, _index: u32) -> EeGfxModel {
+        EeGfxModel::NULL
     }
     /// the marching icons' (the tests' other hosts answer no unit)
     fn icon_unit(&mut self) -> EeGfxIconUnit {
@@ -230,7 +233,8 @@ impl Effect2DHost for EeGfxEffect2DHost<'_> {
         crate::gfx::effect_obj::a_queue(self.unit.token, self.call, index)
     }
     fn load_media(&mut self) -> i32 {
-        crate::gfx::effect_obj::a_own_media(self.unit.token, self.call)
+        crate::gfx::effect_obj::a_own_media(self.unit.token, self.call);
+        0
     }
     fn frames(&mut self, index: u32) -> EeGfxFrames {
         self.ask().frames(index)
@@ -339,6 +343,9 @@ impl Effect2DHost for EeGfxEffect2DHost<'_> {
     fn orbital(&mut self, index: u32) -> EeGfxOrbital {
         self.ask().orbital(index)
     }
+    fn orbital_model(&mut self, index: u32) -> EeGfxModel {
+        self.ask().orbital_model(index)
+    }
     fn icon_unit(&mut self) -> EeGfxIconUnit {
         self.ask().icon_unit(self.world)
     }
@@ -393,7 +400,7 @@ pub fn effect2d<H: Effect2DHost>(
     h: &mut H,
     l: &mut DrawList,
 ) -> i32 {
-    match r.kind {
+    let result = match r.kind {
         EE_GFX_EFFECT_KIND_COMMAND_CONFIRMATION => confirm(op, r, g, h, l),
         // the damage controller draws nothing (its queue's 10, 0x1020dc) and sets up nothing; its tick is the C++'s
         crate::gfx::effect_state::EE_GFX_EFFECT_KIND_DAMAGED => {
@@ -411,7 +418,9 @@ pub fn effect2d<H: Effect2DHost>(
         EE_GFX_EFFECT_KIND_LIGHT_GLOW => glow(op, r, g, h, l),
         EE_GFX_EFFECT_KIND_DECAL | EE_GFX_EFFECT_KIND_PARTICLE_2D => decal(op, r, g, h, l),
         _ => sprite(op, r, g, h, l),
-    }
+    };
+    debug_assert!(op.has_renderer() || l.items().is_empty(), "effect {:?} built or drew in {op:?}", r.kind);
+    result
 }
 
 /// `Load` (`op` Load) or `Save` of an `EEE2DRust` after `EEEffect2D`'s (the confirmation has none: its `Call`'s 0).

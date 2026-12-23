@@ -25,10 +25,6 @@ pub const EE_SCREENS_SE_LOAD_THREAD_CREATE_GHOST_UNIT: i32 = 0x402;
 pub const EE_SCREENS_SE_LOAD_THREAD_START_SCENARIO_TEST: i32 = 0x404;
 /// `kLoadThreadStartScenarioTest2`: handler calls gUserInterface->StartScenarioTest2(); posted by ExitEditor(true) when not mInScenarioEditor (provisional name)
 pub const EE_SCREENS_SE_LOAD_THREAD_START_SCENARIO_TEST2: i32 = 0x405;
-/// `kLoadThreadLoadEpochMedia`: Handle406 loads the first n tech nodes' media with 'Loading %s Epoch' (0x7659, names 0x75c1 + i) (provisional name)
-pub const EE_SCREENS_SE_LOAD_THREAD_LOAD_EPOCH_MEDIA: i32 = 0x406;
-/// `kLoadThreadUnloadEpochMedia`: Handle407 unloads the first n tech nodes' media (counterpart of 0x406) (provisional name)
-pub const EE_SCREENS_SE_LOAD_THREAD_UNLOAD_EPOCH_MEDIA: i32 = 0x407;
 /// `kLoadThreadLoadTerrain`: Handle408(terrain, false): EETerrainTable::Load + its unit classes' media (0x7b27); posted by EEUIFSETerrain (provisional name)
 pub const EE_SCREENS_SE_LOAD_THREAD_LOAD_TERRAIN: i32 = 0x408;
 /// `kLoadThreadUnloadTerrain`: Handle408(terrain, true): EETerrainTable::Unload + unit class media unload (provisional name)

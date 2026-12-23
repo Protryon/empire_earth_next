@@ -3,39 +3,9 @@
 // c_long/c_ulong are 32 bits on Windows
 #![allow(clippy::unnecessary_cast)]
 
-use super::{manager::EeScenarioUnitClassMedia, store::ScenarioStore};
+use super::store::ScenarioStore;
 use crate::ids::{ScenarioElementId, ScenarioManagerId};
 use crate::scenario::round::camera_step;
-
-/// Freeze the original length, reading each entry after the previous game
-/// callback. Retiring a manager also deletes its lists in this last borrow.
-pub struct MediaRelease {
-    manager: ScenarioManagerId,
-    slots: Option<std::ops::Range<usize>>,
-    retire: bool,
-}
-
-impl MediaRelease {
-    pub fn retire(manager: ScenarioManagerId) -> Self {
-        Self { manager, slots: None, retire: true }
-    }
-    pub fn prepare(manager: ScenarioManagerId) -> Self {
-        Self { manager, slots: None, retire: false }
-    }
-    pub fn resume(&mut self, store: &mut ScenarioStore) -> Option<EeScenarioUnitClassMedia> {
-        let media = &mut store.manager_mut(self.manager)?.data.mUnitClassMedia.items;
-        let slots = self.slots.get_or_insert(0..media.len());
-        if let Some(entry) = slots.find_map(|i| media.get(i).copied()) {
-            return Some(entry);
-        }
-        if self.retire {
-            destroy(store, self.manager);
-        } else {
-            media.clear();
-        }
-        None
-    }
-}
 
 /// Detach only the active effect. A media action carries its own inputs
 /// instead of allocating a second payload alongside all gameplay fields.
@@ -84,10 +54,13 @@ impl PendingReplay {
     }
 }
 
-/// Media callbacks have returned. Delete the editable lists, timed queue
-/// and pending entries in order, then release this manager generation.
-fn destroy(store: &mut ScenarioStore, manager: ScenarioManagerId) {
+/// Delete the editable lists, timed queue and pending entries in order, then
+/// release this manager generation. A stale generation deletes nothing.
+pub fn retire(store: &mut ScenarioStore, manager: ScenarioManagerId) {
     use super::lists::ScenarioElementKind;
+    if store.manager(manager).is_none() {
+        return;
+    }
     for kind in ScenarioElementKind::EDITABLE {
         store.delete_list(manager, kind);
     }

@@ -104,15 +104,14 @@ pub(crate) fn global_font(k: usize) -> (u8, bool, i64) {
     (family, bold, size)
 }
 
-/// Only the dialog and the two editor layouts use platform cell heights.
+/// Only the dialog and the editor's list of a trigger's objects use platform cell heights, measured once when the
+/// display opens.
 /// Iced looks up names and sizes through `global_font` and owns its glyphs.
 const FONT_TAHOMA16: usize = 31;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 struct LayoutHeights {
     dialog: i32,
-    small: i32,
-    large: i32,
     editor: i32,
 }
 
@@ -122,15 +121,17 @@ impl LayoutHeights {
             let (family, bold, size) = global_font(k);
             height(FONT_FAMILY_NAMES[family as usize] as u16, bold, -(size as i32))
         };
-        Self { small: cell(FONT_U531930), large: cell(FONT_U531938), dialog: cell(FONT_TAHOMA16), editor: 0 }
-    }
-
-    fn select_editor(&mut self, large: bool) {
-        self.editor = if large { self.large } else { self.small };
+        Self { editor: cell(FONT_U531938), dialog: cell(FONT_TAHOMA16) }
     }
 }
 
-static HEIGHTS: std::sync::LazyLock<std::sync::Mutex<LayoutHeights>> = std::sync::LazyLock::new(Default::default);
+static HEIGHTS: std::sync::OnceLock<LayoutHeights> = std::sync::OnceLock::new();
+
+/// Zeros without a display.
+#[cfg(not(test))]
+fn layout_heights() -> LayoutHeights {
+    HEIGHTS.get().copied().unwrap_or_default()
+}
 
 fn platform_cell_height(resource: u16, bold: bool, height: i32) -> i32 {
     let Some(text) = ee_base::util::strings::resource_string(resource) else {
@@ -142,17 +143,12 @@ fn platform_cell_height(resource: u16, bold: bool, height: i32) -> i32 {
 
 #[cfg(not(test))]
 pub(crate) fn dialog_font_height() -> f32 {
-    HEIGHTS.lock().unwrap().dialog as f32
-}
-
-#[cfg(not(test))]
-pub(crate) fn select_editor_font(large: bool) {
-    HEIGHTS.lock().unwrap().select_editor(large);
+    layout_heights().dialog as f32
 }
 
 #[cfg(not(test))]
 pub(crate) fn editor_font_height() -> f32 {
-    HEIGHTS.lock().unwrap().editor as f32
+    layout_heights().editor as f32
 }
 
 /// The start-up's user folders under the start-up directory (were Empire Earth.cpp's `kStartupFolders`): data, its
@@ -306,8 +302,7 @@ fn initialize_graphics(world_cell: &'static crate::sim_world::WorldCell, sim_wor
     render_states(&graphics);
     // the game's render objects (rts render_objects.rs: only the terrain's has state)
     crate::rts::render_objects::new_terrain();
-    let heights = LayoutHeights::measure(platform_cell_height);
-    *HEIGHTS.lock().unwrap() = heights;
+    HEIGHTS.get_or_init(|| LayoutHeights::measure(platform_cell_height));
     register_shutdown(move |_| world_cell.command(|world| shutdown_graphics(&graphics, world)));
 }
 
@@ -526,7 +521,7 @@ pub(crate) fn clear_game(owner: &crate::sim_world::WorldCell, world: &mut Releas
     stop_physics_timer(owner);
     // What this edit asks of the loader goes ahead of the barrier.
     world.command(|sim_world| super::render_object::release_scene(owner, sim_world));
-    super::render_to::post_queue_barrier_and_wait(crate::rts::graphics::GraphicsId::current());
+    crate::rts::graphics::wait_for_queue();
     crate::preload::ee_preload_wait_for_queue(&owner.preload, world);
     if super::net::present() {
         super::comm_delete(true);
@@ -566,13 +561,12 @@ pub fn show_menu(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::Wo
     }
 }
 
-/// EEGraphicsShutdown: the models and textures released, the display closed, font measurements cleared, the game window
-/// destroyed, the render objects deleted.
+/// EEGraphicsShutdown: the models and textures released, the display closed, the game window destroyed, the render
+/// objects deleted.
 pub fn shutdown_graphics(graphics: &ee_render::renderer::system::Graphics, sim_world: &mut ee_sim::World) {
     // a root someone still holds stays cached
     let _ = graphics.media().models.remove_all();
     graphics.access(|g| g.close_display());
-    *HEIGHTS.lock().unwrap() = LayoutHeights::default();
     super::app_direct_ops::delete_game_window(sim_world);
     // (was `delete gModelManager`: its destructor's `RemoveAllModels`; the model cache is the renderer's)
     let _ = graphics.media().models.remove_all();
@@ -1263,7 +1257,6 @@ fn delete_game_objects(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_s
     super::app_direct::continents_shutdown(owner, sim_world);
     owner.cheats.shutdown();
     super::delete_ui_manager(sim_world);
-    super::mouse_delete();
     super::world::clear_g_world(owner, sim_world);
     crate::rts::minimap::remove(&owner.minimap, sim_world);
     crate::gamecpp::sim_calls::ae_clear(owner, false, sim_world);
@@ -1499,19 +1492,14 @@ mod tests {
     }
 
     #[test]
-    fn layouts_use_measured_cell_heights_and_editor_selection() {
+    fn layouts_use_measured_cell_heights() {
         let mut requests = Vec::new();
-        let mut heights = LayoutHeights::measure(|family, bold, height| {
+        let heights = LayoutHeights::measure(|family, bold, height| {
             requests.push((family, bold, height));
             2 - height
         });
-        assert_eq!(requests, [(1, false, -10), (1, false, -14), (4, false, -16)]);
-        assert_eq!(heights.dialog, 18);
-        assert_eq!(heights.editor, 0);
-        heights.select_editor(false);
-        assert_eq!(heights.editor, 12);
-        heights.select_editor(true);
-        assert_eq!(heights.editor, 16);
+        assert_eq!(requests, [(1, false, -14), (4, false, -16)]);
+        assert_eq!(heights, LayoutHeights { dialog: 18, editor: 16 });
         let empty = LayoutHeights::measure(|_, _, _| 0);
         assert_eq!(empty, LayoutHeights::default());
     }

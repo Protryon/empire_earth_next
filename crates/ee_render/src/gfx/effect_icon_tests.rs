@@ -64,7 +64,7 @@ impl Effect3DHost for Host {
         self.orbitals
     }
     fn orbital(&mut self, index: u32) -> EeGfxOrbital {
-        EeGfxOrbital { model: EeGfxModel::NULL, speed: 1.0 + index as f32, angle: 0.5 }
+        EeGfxOrbital { speed: 1.0 + index as f32, angle: 0.5 }
     }
     fn animation(&mut self) -> EeGfxAnimation {
         EeGfxAnimation { start: 2, frame_time: 40, frame_count: 5 }

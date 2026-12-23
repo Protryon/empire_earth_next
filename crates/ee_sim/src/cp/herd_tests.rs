@@ -37,7 +37,6 @@ struct World {
     animal: Box<EeDataAnimalFields>,
     tiles: i64,
     hull: Vec<(i64, i64)>,
-    media: BTreeMap<u64, i64>,
     off_map: bool,
     graze_checks: Option<Vec<i32>>,
     graze_retries: i32,
@@ -219,14 +218,8 @@ impl HerdHost for World {
         checks.push(x);
         checks.len() == 15
     }
-    fn media(&mut self, media: u64, load: bool, _sim_world: &mut crate::World) {
-        *self.media.entry(media).or_default() += if load { 1 } else { -1 };
-    }
     fn animal(&mut self, _: i32) -> u64 {
         ANIMAL
-    }
-    fn animal_media(&mut self, _: u64) -> u64 {
-        0
     }
     fn flee(&mut self, u: UnitHandle, _sim_world: &mut crate::World) {
         self.fled.push(u)
@@ -470,8 +463,6 @@ fn units_join_lead_and_leave() {
     assert_eq!(f.mLeader, NO_UNIT);
     assert_eq!(w.refs[&B], 0);
     assert_eq!(w.units[&B].herd, None);
-    // every look loaded was unloaded but the one of the unit still in the herd
-    assert_eq!(w.media.values().sum::<i64>(), 1);
     free(&f);
 }
 

@@ -162,7 +162,7 @@ impl ObjectChunk {
         }
         match self.kind {
             ObjectKind::Map => super::app_direct_ops::st_delete_map(self.world_owner, self.object, world),
-            ObjectKind::Scenario => super::app_direct_ops::st_delete_scenario(self.world_owner, self.object, world),
+            ObjectKind::Scenario => super::app_direct_ops::st_delete_scenario(self.object, world),
             ObjectKind::Effects => super::app_direct_ops::st_delete_effects(self.object, world),
             ObjectKind::Environment => super::delete_environment(self.world_owner, self.object, world),
         }
