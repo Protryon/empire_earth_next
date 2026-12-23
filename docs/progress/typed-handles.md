@@ -199,7 +199,7 @@ grep -rnP "\b$N: *&?(mut )?(\[|Vec<|Option<|&\[|Box<|HashMap<|BTreeMap<|BTreeSet
 
 | Directory | Before (`942f1ee738`) | After |
 | --- | ---: | ---: |
-| `cp/` | 162 | 3 |
+| `cp/` | 162 | 2 |
 | `tech/` | 167 | 3 |
 
 Four of the six are in test code. The other two hold integers that `units/` passes in.
