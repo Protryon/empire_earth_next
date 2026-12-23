@@ -66,7 +66,7 @@ mod that should run did and the tables load.
 | `main.lua` | The script; it includes the others. Without it, every `.lua` file runs, in the order of the names |
 | `Strings/<langid>.txt` | Texts by key, one file per language (`0409.txt` is English) |
 | `config.ini` | Settings the player can change; the player's values are in `Mods/<folder>.ini` |
-| `Data/` | Models, pictures and sounds, and computer players (below) |
+| `Data/` | Models, pictures, sounds, random map scripts and computer players (below) |
 
 ```lua
 unit "s08 Imperial Battleship" { hit_points = 3500 }      -- changes a thing that is there
@@ -95,7 +95,8 @@ for u in unit:rows() do if u.epoch == nil then ee.log(u.mName) end end
 - A row can be left out (`unit("Zeppelin"):remove()`). Entries of civbuilder.yaml and civpowers.yaml that name it go
   with it.
 - Three words are this game's own: `civ_power`, the rows of dbcivpowers; `ee.rules` (next section); and
-  `ee.leave_out_maps { "Mars" }`, which takes random maps off the lists (it adds to `ee.rules.gameoptions.maps_left_out`).
+  `ee.leave_out_maps { "Mars" }`, which takes the game's own random maps off the lists (it adds to
+  `ee.rules.gameoptions.maps_left_out`).
 - An epoch can be added, moved or left out (`ee.epochs.space:remove()`). Its technologies go with it, a unit of that
   epoch is of none, and what was obsolete from it on never is.
 
@@ -249,6 +250,27 @@ The simulation tells its events through `ee_sim::mods` (`World::announce`, `ask_
 joins them to the scripts (`ee_mods::handlers`). Each game starts the scripts again, twice: one state for the
 simulation, one for what the interface asks.
 
+## Random maps and map sizes
+
+```lua
+ee.map_size("Enormous", { text = "map_size_enormous", width = 300, height = 300 })
+```
+
+- **Maps:** each `.rmv` script in the mod's `Data/Random Map Scripts` is a map type in every list. One with the name of
+  a game's map stands for it. A script, or a file that a script includes (`Common/...`), comes from the last mod that
+  has it, else from the game: a mod holds only the files that differ.
+- A map's title is the string that `StringTableID` names, by number or, for a mod's own string, by key. Without one the
+  file's name is shown.
+- **Sizes** follow those that are there, in every list and in the order of the mods. `text` is a string's key; without a string
+  the name is shown. The scripts have a part for each of the game's sizes: a new size takes the part of the next larger
+  one, and one past 220 tiles the part of Gigantic.
+- Different from OpenEE64: `width` and `height` must be equal, since this game's maps are square.
+- A game on 500 x 500 tiles takes 404 MB in EE-SIM; on Gigantic's 220 x 220 it takes 198 MB.
+- A saved game holds its map: it goes on without the mod, if nothing else of the mod is in the game.
+- Both are the simulation's: a cosmetic mod's scripts are not read, and it can add no size. The scripts are in the sum
+  that the join check compares.
+- A size is an entry of `ee.rules.gameoptions.map_sizes`, as `append` makes one. A mod may change or remove it there.
+
 ## Commands
 
 ```lua
@@ -306,6 +328,7 @@ puts that folder's own `Data` on top.
 | `Data/Textures` | `<name>.png`; more frames are `<name>@1.png`, `<name>@2.png`, ... | `.sst`, `.tga` |
 | `Data/Sounds` | `.wav`, `.mp3` | |
 | `Data/Layers/<layer>` | `.png`, by the name of the texture it lies on ("Texture layers") | |
+| `Data/Random Map Scripts` | `.rmv` | |
 
 - **Use glTF and PNG.** OpenEE64 reads only the original forms. A mod for both games can hold both: here the glTF or PNG
   goes first. What the game takes from a glTF (one mesh primitive for each material, morph targets as frames, empty
@@ -313,8 +336,8 @@ puts that folder's own `Data` on top.
   `python -I tools/eemodel/eemodel.py convert x.cem x.gltf` converts the original forms, both ways.
 - A model's picture is the graphic's `texture_name`, in `Data/Textures`. One inside the glTF is not used.
 - A picture of a mod is used at its own size: the 4x texture pack does not replace it.
-- A model or picture that cannot be read stops the mod. So does any other folder in `Data` but `ai` (map scripts, for one): it is
-  not read from a mod yet.
+- A model or picture that cannot be read stops the mod. So does any other folder in `Data` but `ai`: it is not
+  read from a mod yet.
 
 At its start the game writes what it needs to `Mods/.imported/<folder>`: each model as one `.glb`, read back and compared
 with the model it came from, and each picture as PNG. This is done again only when the mod's files change. The folder can

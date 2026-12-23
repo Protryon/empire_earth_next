@@ -661,6 +661,80 @@ fn what_a_failed_or_a_cosmetic_mod_declares_is_not_there() {
 }
 
 #[test]
+fn a_mods_random_maps_are_its_scripts_and_a_cosmetic_mods_are_not_read() {
+    let mods = mods_folder(
+        "maps",
+        &[("hills", "", "ee.mod.use('More')"), ("look", "Kind=cosmetic", ""), ("last", "", "error('no')")],
+    );
+    let put = |name: &str, data: &str| {
+        let file = mods.join(name);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(file, data).unwrap();
+    };
+    put("hills/Data/Random Map Scripts/_Two Hills.rmv", "UseMapGenerator \"Default\"");
+    put("hills/Data/Random Map Scripts/Common/Hills.RMV", "// from its own folder");
+    put("hills/Data/Random Map Scripts/read me.txt", "");
+    put("hills/More/Data/random map scripts/Lake.rmv", "UseMapGenerator \"Default\"");
+    put("hills/More/Data/random map scripts/Common/hills.rmv", "// from the folder on top");
+    put("look/Data/Random Map Scripts/Sea.rmv", "UseMapGenerator \"Default\"");
+    let run = || load(&game_data(), &Options { media: Some(mods.join(".imported")), ..options(mods.clone()) }).unwrap();
+    let loaded = run();
+    assert_eq!(loaded.running.len(), 2, "{:?}", loaded.log);
+    let media = loaded.running[0].media.clone().unwrap();
+    assert_eq!(media.maps, ["_Two Hills", "Lake"]);
+    let files = ["_two hills.rmv", "common/hills.rmv", "lake.rmv"].map(|name| format!("random map scripts/{name}"));
+    assert_eq!(media.files.keys().collect::<Vec<_>>(), files.iter().collect::<Vec<_>>());
+    assert_eq!(fs::read(media.folder.join(&files[1])).unwrap(), b"// from the folder on top");
+    assert!(loaded.running[1].media.is_none());
+    let said = "look: Data/Random Map Scripts: not read, a cosmetic mod brings no random map";
+    assert!(loaded.log.iter().any(|l| l == said), "{:?}", loaded.log);
+    // the maps are known when nothing is imported again, and another script is another sum
+    assert_eq!(run().running[0].media.as_ref(), Some(&media));
+    put("hills/More/Data/random map scripts/Common/hills.rmv", "// changed");
+    assert_ne!(run().running[0].media.as_ref().unwrap().files, media.files);
+}
+
+#[test]
+fn map_sizes_follow_the_games_in_the_order_of_the_mods() {
+    let one = r#"
+        ee.text("size_enormous", "Enormous!")
+        ee.map_size("Enormous", { text = "size_enormous", width = 300, height = 300 })
+        ee.map_size("Between", { width = 90, height = 90 })
+        local function refused(why, name, size)
+            local ok, said = pcall(ee.map_size, name, size)
+            assert(not ok and said:find(why, 1, true), said)
+        end
+        refused("a size of that name", "Enormous", { width = 100, height = 100 })
+        refused("42 to 500", "Dot", { width = 41, height = 41 })
+        refused("42 to 500", "World", { width = 501, height = 501 })
+        refused("42 to 500", "Half", { width = 99.5, height = 99.5 })
+        refused("42 to 500", "Line", { width = 100 })
+        refused("maps are square", "Strip", { width = 100, height = 200 })
+        refused("a text, a width", "Deep", { width = 100, height = 100, depth = 3 })
+    "#;
+    let two = r#"
+        local sizes = ee.rules.gameoptions.map_sizes
+        assert(#sizes == 8 and sizes.enormous.tiles == 300 and sizes.between.script_size == 3)
+        sizes:remove("tiny")
+        ee.rules.gameoptions.defeat_without_recovery = false
+        ee.map_size("Enormous", { text = "no such string", width = 220, height = 220 })
+        sizes.enormous_2.tiles = 210"#;
+    let look = r#"ee.map_size("Small", { width = 50, height = 50 })"#;
+    let mods = [("one", "", one), ("two", "Priority=2", two), ("look", "Kind=cosmetic", look)];
+    let loaded = run(mods_folder("map_sizes", &mods));
+    assert_eq!(loaded.left_out.len(), 1, "{:?}", loaded.log);
+    assert!(loaded.left_out[0].1.contains("a cosmetic mod changes nothing of a game"));
+    assert_eq!(loaded.texts.keys().collect::<Vec<_>>(), [&"gameoptions"]);
+    let (rules, own) = (rules(&loaded), rules(&Loaded::default()));
+    let sizes = &rules.game_options.map_sizes;
+    assert_eq!(sizes[..5], own.game_options.map_sizes[1..]);
+    assert!(!rules.game_options.defeat_without_recovery);
+    let title = |id: i32| loaded.strings.iter().find(|s| s.id == id as u32).unwrap().text.as_str();
+    let added: Vec<_> = sizes[5..].iter().map(|s| (title(s.name_id), s.tiles, s.script_size)).collect();
+    assert_eq!(added, [("Enormous!", 300, 5), ("Between", 90, 3), ("Enormous", 210, 5)]);
+}
+
+#[test]
 fn rules_are_read_and_changed() {
     let loaded = run_one(
         "rules",

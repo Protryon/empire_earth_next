@@ -33,6 +33,8 @@ pub struct Declarations {
     layers: Vec<(String, Laid)>,
     /// The premade civilizations scripts have a handle of, by their files' names.
     named: Vec<String>,
+    /// The map sizes that scripts added (`rules`): the mod's id, and the name.
+    pub map_sizes: Vec<(String, String)>,
 }
 
 #[derive(Clone, Debug)]
@@ -120,7 +122,7 @@ fn places(value: &Arg) -> Vec<&Arg> {
     (1..).map_while(at).collect()
 }
 
-fn table<'a>(value: &'a Arg, what: &str) -> Done<&'a [(Key, Arg)]> {
+pub fn table<'a>(value: &'a Arg, what: &str) -> Done<&'a [(Key, Arg)]> {
     if let Arg::Table(entries) = value {
         Ok(entries)
     } else {

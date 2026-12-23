@@ -47,7 +47,6 @@ const NOT_YET: &[&str] = &[
     "civ_builder",
     "editor_actions",
     "machine",
-    "map_size",
     "net",
     "retexture",
     "sound",
@@ -733,6 +732,11 @@ ops! {
         let m = s.running().clone();
         s.things.leave_out_maps(&m, a.value(0)).map(|()| Out::Nil)
     }
+    MapSize(s, a) {
+        let name = a.text(0, "a map size's name")?;
+        let m = s.running().clone();
+        s.things.map_size(&m, &name, a.value(1)).map(|()| Out::Nil)
+    }
     /// `civilization:tag("england")`
     CivilizationTagged(s, a) {
         let Some(Handle::Civilization(c)) = a.handle(0) else {
@@ -1088,6 +1092,7 @@ fn set_up(l: Context<'_>) {
     set_function(l, c"has_civilization", function::<HasCivilization>());
     set_function(l, c"add_civilization", function::<AddCivilization>());
     set_function(l, c"leave_out_maps", function::<LeaveOutMaps>());
+    set_function(l, c"map_size", function::<MapSize>());
     push_handle(l, Handle::Rule(0));
     l.set_field(-2, c"rules");
     set_function(l, c"civilization_tag", function::<CivilizationTag>());

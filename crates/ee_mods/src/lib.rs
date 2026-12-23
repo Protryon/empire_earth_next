@@ -174,11 +174,13 @@ pub fn load(base: &Source, options: &Options) -> Result<Loaded, String> {
             session = after;
             let result = result.and_then(|_| check(&session.things.db, &m)).and_then(|()| {
                 let mut said = Vec::new();
+                let rules = media::Rules { cosmetic: m.cosmetic, skip_unsupported: options.skip_unsupported };
                 let folders: Vec<_> = std::iter::once(&m.directory).chain(&session.layers[at]).cloned().collect();
                 let computers = computers::read(&m.folder, &folders, m.cosmetic, &ai_scripts, &mut said)?;
-                let media = options.media.as_ref().map_or(Ok(None), |into| {
-                    media::import(&folders, &into.join(&m.folder), options.skip_unsupported, &mut said)
-                });
+                let media = options
+                    .media
+                    .as_ref()
+                    .map_or(Ok(None), |into| media::import(&folders, &into.join(&m.folder), &rules, &mut said));
                 session.log.extend(said.iter().map(|line| format!("{}: {line}", m.folder)));
                 Ok((media?, computers))
             });
