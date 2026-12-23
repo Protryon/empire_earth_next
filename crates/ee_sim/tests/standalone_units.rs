@@ -269,13 +269,13 @@ fn placed() -> (World, [UnitId; 2]) {
 fn linked(tiles: [bool; 2]) -> (World, [UnitId; 2]) {
     use ee_sim::{
         ids::{TileNodeHandle, TilePos},
-        units::placement::{link_in, HEAD},
+        units::placement::link_in,
     };
     let (mut world, keys) = roster(false, true);
     if tiles.contains(&true) {
         terrain(&mut world);
     }
-    let mut after = HEAD;
+    let mut after = ee_sim::world::unit::Before::Head;
     for (key, tiled) in keys.into_iter().zip(tiles) {
         let u = world.units_mut().get_mut(key).unwrap();
         u.rts.mIsValid = true;
@@ -286,8 +286,9 @@ fn linked(tiles: [bool; 2]) -> (World, [UnitId; 2]) {
         u.tile_node = Some(Default::default());
         let handle = u.as_handle();
         let complex = u.is_complex_alloc();
-        link_in(&mut world, UnitHandle::from_u64(handle).unwrap(), after);
-        after = handle as usize;
+        let linked = UnitHandle::from_u64(handle).unwrap();
+        link_in(&mut world, linked, after);
+        after = ee_sim::world::unit::Before::Unit(linked);
         if !tiled {
             continue;
         }
