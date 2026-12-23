@@ -368,8 +368,6 @@ pub trait EditorHost {
     fn free_paint(&mut self, paint: &PaintRef);
     fn run_whole(&mut self, action: &SewActionRef, world: &mut World);
     fn free_whole(&mut self, action: &SewActionRef, world: &mut World);
-    fn undo(&mut self, world: &mut World);
-    fn redo(&mut self, world: &mut World);
 }
 
 /// A saved game to write.

@@ -3,10 +3,11 @@
 //! A button is either a command (an `EEButtonObject` index) or a tech tree node (a unit to build or train, a
 //! technology to research, a calamity). The decisions are here; [`ButtonHost`] reads the world and acts.
 
+use crate::rts::mouse::PointerShape;
 use ee_sim::World;
 
 use crate::hud::command_panel::{
-    self, command_mode, ButtonIcon, ButtonTest, Command, EeScreensButtonFacts, EeScreensButtonUnit,
+    self, command_mode, ButtonIcon, ButtonTest, Command, EeScreensButtonFacts, EeScreensButtonUnit, TechName,
 };
 use crate::input::mouse_modes::MouseMode;
 
@@ -182,7 +183,7 @@ pub trait ButtonHost {
     /// Rebuild the command panel at the next refresh.
     fn refresh_group(&mut self, world: &mut World);
     fn lock_cursor(&mut self, world: &mut World);
-    fn set_pointer(&mut self, pointer: i64, world: &mut World);
+    fn set_pointer(&mut self, pointer: PointerShape, world: &mut World);
     fn set_ui_state(&mut self, mode: MouseMode, world: &mut World);
     fn show_cancel(&mut self);
     /// The heal or the convert mode, for a selection that has units.
@@ -301,7 +302,7 @@ pub fn command_with_modifiers(h: &mut impl ButtonHost, modifiers: ClickModifiers
             if let Some(start) = command_mode(command) {
                 if let Some(pointer) = start.pointer {
                     h.lock_cursor(world);
-                    h.set_pointer(pointer.into(), world);
+                    h.set_pointer(pointer, world);
                 }
                 enter_mode(h, start.mode, world);
             }
@@ -334,7 +335,7 @@ fn unload(h: &mut impl ButtonHost, world: &mut World) {
         return;
     }
     h.lock_cursor(world);
-    h.set_pointer(0xc, world);
+    h.set_pointer(PointerShape::LeaveTransport, world);
     enter_mode(h, MouseMode::Unload, world);
 }
 
@@ -608,12 +609,12 @@ fn tech_help(h: &mut impl ButtonHost, world: &World) -> Vec<u8> {
     let name_id = h.node_name_id(world);
     let plan = command_panel::tech_help(has_class, named, population, kind, calamity_cost, makes_unit, name_id);
     let mut out = match plan.name {
-        1 => h.help_text(HelpText::UpgradeName(index), world).unwrap_or_default(),
-        0 => {
+        TechName::Upgrade => h.help_text(HelpText::UpgradeName(index), world).unwrap_or_default(),
+        TechName::Class => {
             let id = h.class_name_id(index, world);
             string(h, id, world)
         }
-        _ => string(h, name_id as i64, world),
+        TechName::Node => string(h, name_id as i64, world),
     };
     out.extend_from_slice(b": ");
     if plan.power {

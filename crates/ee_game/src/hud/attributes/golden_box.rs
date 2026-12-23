@@ -175,8 +175,13 @@ impl Model {
             self.p(format!("  color {rgb} {k}"));
         }
     }
-    fn bar_control(&self, bar: u32) -> u32 {
-        [2, 7, 8][bar as usize]
+    fn bar_control(&self, bar: ComplexBar) -> u32 {
+        match bar {
+            ComplexBar::FlightTime | ComplexBar::Power(BoxBar::Middle) => 2,
+            ComplexBar::Power(BoxBar::Third) => 7,
+            ComplexBar::Power(BoxBar::Fourth) => 8,
+            ComplexBar::Power(BoxBar::HitPoints) => panic!("the hit points have their own bar"),
+        }
     }
 
     fn name(&self, c: &Case) -> String {
@@ -253,7 +258,7 @@ impl Model {
             self.count = icons.next;
             self.mode(3, 1);
             self.p("  portrait 1".into());
-            if bars.kind == 1 {
+            if bars.complex == Some(ComplexBar::FlightTime) {
                 self.set_icon_bitmap(2, 26);
                 self.color("0 1 0.5");
                 self.range(2, bars.max);
@@ -261,8 +266,8 @@ impl Model {
                 self.bars[2].attribute = 8;
                 self.mode(2, 1);
                 self.bars[2].enabled = true;
-            } else if bars.kind == 2 {
-                let b = self.bar_control(bars.bar);
+            } else if let Some(complex) = bars.complex {
+                let b = self.bar_control(complex);
                 self.set_icon_bitmap(b, 42);
                 self.color("0 0 1");
                 self.range(b, bars.max);
@@ -351,8 +356,8 @@ impl Model {
             if icon != -1 {
                 self.cost(10 + icon as u32, &format!("{}/{}", plan.cargo[0], plan.cargo[1]));
             }
-            if plan.kind != 0 {
-                let b = self.bar_control(plan.bar);
+            if let Some(complex) = plan.complex {
+                let b = self.bar_control(complex);
                 let t = format!("{}/{}", plan.bar_text[0], plan.bar_text[1]);
                 if self.set_if_differs(b + 40, &t) {
                     self.current(b, plan.bar_current);

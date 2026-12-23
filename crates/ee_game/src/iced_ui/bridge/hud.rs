@@ -239,7 +239,7 @@ pub(crate) fn dispatch_hud_action(action: hud::Action, sim_world: &mut ee_sim::W
                 HudTarget::Queued(action) => crate::commands::runtime::post_minimap(action),
                 HudTarget::Flare { x, y } => {
                     crate::ui_host::ui14a_direct::mm_send_flare(x, y);
-                    crate::ui_runtime::uit_direct::mm_pointer_clear();
+                    crate::rts::mouse::set_pointer(crate::rts::mouse::PointerShape::Normal);
                     crate::hud::main_form_ffi::set_ui_state_of(
                         crate::ui_runtime::ui_objects::main_game_word(),
                         crate::input::mouse_modes::MouseMode::Normal,

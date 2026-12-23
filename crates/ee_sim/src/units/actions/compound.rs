@@ -268,7 +268,13 @@ impl ActionReads<'_> {
                 sim_world,
             );
             if storage != 0 {
-                let goal = crate::units::goal_calls::gather_in(self.owner, false, 0, storage, sim_world);
+                let goal = crate::units::goal_calls::gather_in(
+                    self.owner,
+                    false,
+                    None,
+                    crate::ids::UnitHandle::from_u64(storage),
+                    sim_world,
+                );
                 crate::units::goals::set_goal(
                     self.host.unit,
                     Some(goal),
@@ -303,7 +309,7 @@ impl ActionReads<'_> {
                         self.owner,
                         goal,
                         GoalAction::SetTarget,
-                        (building, 0),
+                        crate::units::rust_goal::GoalArgs::Unit(crate::ids::UnitHandle::from_u64(building)),
                         sim_world,
                     );
                 }

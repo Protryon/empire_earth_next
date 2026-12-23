@@ -799,7 +799,7 @@ impl<'c, 'a> CitizenSearch<'c, 'a> {
             }
 
             Self::Storage(request) => {
-                let (class, any) = match request.resolve(world, unit) {
+                let (class, any) = match request.resolve(world, UnitHandle::from_u64(unit)) {
                     StorageAction::Search(class, any) => (class, any),
                     StorageAction::Clear(group) => return SearchPause::Clear(group),
                 };
@@ -811,7 +811,8 @@ impl<'c, 'a> CitizenSearch<'c, 'a> {
                     StoragePhase::Found(result) => result,
                     StoragePhase::Farm(search) => {
                         let mut notes = FarmNotes::default();
-                        let sites = notes.drop_sites(world, search.farm);
+                        let sites = notes.drop_sites(world, UnitHandle::from_u64(search.farm));
+                        let sites = sites.into_iter().map(UnitHandle::raw_u64).collect();
                         // UUTL precedes any load edit. Without a recording
                         // there is no callback to separate the two phases.
                         if notes.pending() {

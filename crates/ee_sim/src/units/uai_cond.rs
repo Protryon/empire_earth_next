@@ -4,7 +4,7 @@
 //! Determinism: the obstacle wait's `UMFloatToLong` is `lrintf` over the original's `float` products; the random
 //! draw is the host's one `GetRandom(0.75f, 1.25f)`.
 
-use crate::ids::{GoalId, PlayerHandle, UnitClassHandle};
+use crate::ids::{GoalId, PlayerHandle, UnitClassHandle, UnitHandle};
 use crate::units::cls_condition::{Member, Owner};
 use ee_base::math::um::{floor, lrintf};
 
@@ -221,9 +221,13 @@ trait TargetInput {
 
 impl TargetInput for crate::World {
     fn allocate_attack(&mut self, unit: u64, target: u64) -> GoalId {
-        super::goal_obj::GoalSeed::Attack { attacker: unit, target, convert: false }
-            .insert_in(self, false)
-            .expect("attack goals accept a missing target")
+        super::goal_obj::GoalSeed::Attack {
+            attacker: UnitHandle::from_u64(unit),
+            target: UnitHandle::from_u64(target),
+            convert: false,
+        }
+        .insert_in(self, false)
+        .expect("attack goals accept a missing target")
     }
     fn current_goal(&mut self, unit: u64) -> Option<(u8, bool)> {
         let id = crate::units::rec::unit_in(self, unit)?.complex.mGoalState?;

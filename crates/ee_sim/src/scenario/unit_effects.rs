@@ -627,8 +627,13 @@ mod live {
             };
             self.group_keep_mobile(sim_world);
             let state = self.ctx.run_state_mut().expect("effect run");
-            state.mGroupGoal =
-                Some(crate::units::goal_calls::patrol_in(self.scene.owner(), true, patrol.to_raw(), target, sim_world));
+            state.mGroupGoal = Some(crate::units::goal_calls::patrol_in(
+                self.scene.owner(),
+                true,
+                Some(patrol),
+                crate::ids::UnitHandle::from_u64(target),
+                sim_world,
+            ));
             self.plan_group(GroupTask::Patrol, sim_world);
         }
         fn change_unit_attribute(

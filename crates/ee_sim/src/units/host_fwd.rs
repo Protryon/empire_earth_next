@@ -431,7 +431,7 @@ pub(crate) fn pursuing_in(world: &crate::World, candidate: u64, target: u64, inc
         return super::rec::UnitKey::ComplexOf(attacked).resolve(query.world).map_or(0, |(_, u)| u.as_handle())
             == target;
     }
-    include_gather && goal.is_kind(K::kGoalGather) && goal.gather_resource() == target
+    include_gather && goal.is_kind(K::kGoalGather) && goal.gather_resource() == UnitHandle::from_u64(target)
 }
 
 impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_> {
