@@ -889,8 +889,8 @@ mod tests {
     #[test]
     fn supplied_transport_answers_queries_without_reopening_the_arena() {
         let sim_world = &mut crate::World::new();
-        let mut host = world();
-        let mut io = EeUnitsGoalIo::default();
+        let host = world();
+        let io = EeUnitsGoalIo::default();
         let order = Unload { transport: Held::Object(UnitHandle::fixture(89)), destination: (-9, 18), ..EMPTY };
     }
 

@@ -553,7 +553,7 @@ mod class_upgrade_tests {
     use crate::ids::ClassId;
     use crate::world::{Player, UnitClass, UnitClassUpgrade};
 
-    fn fixture() -> (crate::World, crate::ids::PlayerHandle, u64) {
+    fn fixture() -> (crate::World, crate::ids::PlayerHandle, crate::ids::StatsHandle) {
         let mut w = crate::World::new();
         // Slot 7's upgrade is linked to class 1, not the requested slot.
         w.unit_classes_mut().insert(ClassId::new(7), UnitClass::new());

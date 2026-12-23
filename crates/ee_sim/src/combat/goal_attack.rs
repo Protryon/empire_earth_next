@@ -661,6 +661,7 @@ pub fn set_attacker(
 /// A completed detour also charges eight attempts to the path goal.
 #[derive(Clone, Copy)]
 pub enum Sidestep {
+    Reset,
     Blocked,
     Completed { path: Option<GoalId> },
 }
@@ -685,6 +686,7 @@ impl Sidestep {
             _ => EeCombatAttackGoal::default(),
         };
         state.sidestep = match self {
+            Self::Reset => 0,
             Self::Blocked => 1,
             Self::Completed { .. } => state.sidestep.wrapping_add(1),
         };

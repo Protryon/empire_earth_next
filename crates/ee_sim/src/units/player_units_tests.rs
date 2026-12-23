@@ -1223,7 +1223,7 @@ fn deferred_owner_follows_staged_installed_and_removed_players() {
     let source = || Roster::OwnerOf(Some(handle));
     let query = super::super::unit_queries::UnitQueries { unit: handle, class: None };
 
-    assert_eq!(source().resolve(&world), 0);
+    assert_eq!(source().resolve_key(&world), None);
     assert_eq!(queue_kill_in(&mut world, source(), handle, false), None);
     assert!(!world.units().get_by_handle(handle).unwrap().rts.mIsQueuedForDelete);
     let mut player = Box::new(crate::world::Player::new());
@@ -1239,7 +1239,7 @@ fn deferred_owner_follows_staged_installed_and_removed_players() {
     assert_eq!(queue_kill_in(&mut world, source(), handle, false), Some(()));
     assert_eq!(world.player(slot).unwrap().lists.as_deref().unwrap().killed, [handle]);
     world.take_player(slot);
-    assert_eq!(source().resolve(&world), 0);
+    assert_eq!(source().resolve_key(&world), None);
     assert!(query.resolve(&world).owner().is_none());
     assert_eq!(queue_kill_in(&mut world, source(), handle, true), None);
 }

@@ -564,7 +564,7 @@ fn a_sidestep_updates_both_counters_even_when_the_goals_alias() {
     });
     Sidestep::Completed { path: Some(attack) }.apply_in(&mut world, Some(attack));
     assert_eq!(world.goals().get(attack).unwrap().path_attempts, i32::MAX.wrapping_add(8));
-    for (step, expected) in [(None, 0), (Some(Sidestep::Blocked), 1)] {
+    for (step, expected) in [(None, 0), (Some(Sidestep::Blocked), 1), (Some(Sidestep::Reset), 0)] {
         if let Some(step) = step {
             step.apply_in(&mut world, Some(attack));
         }

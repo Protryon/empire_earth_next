@@ -539,7 +539,7 @@ impl RecordQuery for SlotPlayer {
     type Value = Option<PlayerHandle>;
     fn resolve(self, world: &World, _: Option<UnitHandle>) -> Self::Value {
         let slot = crate::ids::PlayerId::from_index(usize::from(self.0)).filter(|_| self.0 < 17)?;
-        world.player(slot).map(Player::key)
+        world.player(slot)?.key()
     }
     #[cfg(test)]
     fn recorded(self, _: Option<u64>, mut read: impl FnMut(Trace, u64, i64) -> i64) -> Self::Value {
