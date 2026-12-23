@@ -20,6 +20,7 @@ use crate::hud::main_form::*;
 use ee_base::lle_enums::KeyCode;
 use ee_base::math::types::Ge2DPoint;
 use ee_base::math::um::floor;
+use ee_base::string_ids;
 use ee_sim::World;
 use std::sync::{Arc, Mutex};
 
@@ -182,7 +183,7 @@ pub(crate) trait MouseHost: FormHost {
     /// `EEOrderAtCursor(at, unit)`: the order's marker.
     fn show_order(&mut self, at: [f32; 2], target: OrderTarget, world: &mut World);
     /// The current player's `mEvents.AddEvent(tile, 2, player, message, false)`.
-    fn add_event(&mut self, tile: [i64; 2], message: i32, world: &mut World);
+    fn add_event(&mut self, tile: [i64; 2], message: u32, world: &mut World);
 
     // ---- the ghosts, the building and the calamity
 
@@ -281,16 +282,6 @@ pub enum MouseMode {
     ParatrooperRally,
     Convert,
 }
-
-/// `kUnitTypeFarm`, `kUnitTypeRoboticFarm` (the build mode's farms may overlap when several are placed).
-pub const EE_SCREENS_MF_TYPE_FARM: u32 = 0x2a;
-pub const EE_SCREENS_MF_TYPE_ROBOTIC_FARM: u32 = 0x33a;
-
-/// The events the refusals add (the language's 0x7c3a "cannot garrison here", 0x7c41 "nothing to garrison in",
-/// 0x7c3b "nothing to unload").
-const EE_SCREENS_MM_EVENT_GARRISON_FULL: i32 = 0x7c3a;
-const EE_SCREENS_MM_EVENT_GARRISON_NONE: i32 = 0x7c41;
-const EE_SCREENS_MM_EVENT_UNLOAD_NONE: i32 = 0x7c3b;
 
 /// `EEUIBuildWall` (the C++ name is a typedef of this record; UI lane round 16: the class and its vtable gone): placing
 /// (0 no start, 1 dragging), the tile centres, the wall's technology and player; `editor` the scenario editor's
@@ -694,16 +685,16 @@ impl Modes {
             }
             h.release_picked(world);
         } else {
-            h.add_event(tile, EE_SCREENS_MM_EVENT_GARRISON_NONE, world);
+            h.add_event(tile, string_ids::IDS_YOU_CANNOT_GARRISON_POPULATE_HERE, world);
         }
         self.leave_with_pointer(h, world);
     }
 
     /// The order into the picked building, or the message that says why not.
-    fn garrison_picked(&self, h: &mut impl MouseHost, world: &mut World) -> Option<i32> {
+    fn garrison_picked(&self, h: &mut impl MouseHost, world: &mut World) -> Option<u32> {
         let complex = h.picked_has_complex(world);
         if !h.hold_first(world).found {
-            return Some(EE_SCREENS_MM_EVENT_GARRISON_NONE);
+            return Some(string_ids::IDS_YOU_CANNOT_GARRISON_POPULATE_HERE);
         }
         if h.first_has_complex(world)
             && complex
@@ -716,9 +707,9 @@ impl Modes {
             return None;
         }
         Some(if complex && h.picked_garrisons(world) {
-            EE_SCREENS_MM_EVENT_GARRISON_FULL
+            string_ids::IDS_YOU_CANNOT_GARRISON_POPULATE_THIS_BUILDING
         } else {
-            EE_SCREENS_MM_EVENT_GARRISON_NONE
+            string_ids::IDS_YOU_CANNOT_GARRISON_POPULATE_HERE
         })
     }
 
@@ -730,7 +721,7 @@ impl Modes {
         let picked = h.pick(self.at, world);
         let first = h.hold_first(world);
         if !first.found {
-            h.add_event(tile, EE_SCREENS_MM_EVENT_UNLOAD_NONE, world);
+            h.add_event(tile, string_ids::IDS_THIS_TRANSPORT_MAY_NOT_UNLOAD_HERE, world);
         } else if first.present {
             h.send_unload(tile, world);
             h.show_order(self.at, OrderTarget::Picked, world);

@@ -1049,7 +1049,7 @@ impl<T: Trace> MouseHost for T {
     fn show_order(&mut self, at: [f32; 2], target: OrderTarget, _: &mut World) {
         self.io(Op::MdOrderAt, target as i64, 0, Io::at(at));
     }
-    fn add_event(&mut self, tile: [i64; 2], message: i32, _: &mut World) {
+    fn add_event(&mut self, tile: [i64; 2], message: u32, _: &mut World) {
         self.io(Op::MdEvent, message.into(), 0, Io::n(tile));
     }
     fn preview_ghosts(&mut self, _: &mut World) {

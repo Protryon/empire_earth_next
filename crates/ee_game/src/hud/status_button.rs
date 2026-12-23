@@ -5,8 +5,10 @@
 
 use crate::rts::mouse::PointerShape;
 use ee_base::string_ids;
+use ee_data::world_constants::EEWorldConstant;
 use ee_sim::game_ids::EESoundID;
 use ee_sim::ids::ClassId;
+use ee_sim::unit_ids::EEUnitCategory;
 use ee_sim::World;
 
 use crate::hud::command_panel::{
@@ -218,13 +220,8 @@ pub trait ButtonHost {
 }
 
 // the original's constants
-/// `kUnitTypeTeleporter`.
-pub const EE_SCREENS_SB_TYPE_TELEPORTER: i64 = 0x313;
-/// `kUnitCategoryFortress`.
-pub const EE_SCREENS_SB_CATEGORY_FORTRESS: i64 = 0x1d;
-/// `kWorldDeathmatchJitManufacturingDelay`, `kWorldRefusalMessageInterval`.
-pub const EE_SCREENS_SB_WORLD_JIT_DELAY: i64 = 94;
-pub const EE_SCREENS_SB_WORLD_REFUSAL_INTERVAL: i64 = 75;
+
+const TELEPORTER: i64 = ee_data::known::unit::B_TELEPORTER as i64;
 
 /// The targeting mode's tail: the mode, the cancel button, the group panel refreshed.
 fn enter_mode<H: ButtonHost + ?Sized>(h: &mut H, mode: MouseMode, world: &mut World) {
@@ -236,7 +233,7 @@ fn enter_mode<H: ButtonHost + ?Sized>(h: &mut H, mode: MouseMode, world: &mut Wo
 /// A refusal: the second sound, and the reason in the chat once per refusal interval.
 fn refuse<H: ButtonHost + ?Sized>(h: &mut H, world: &mut World) {
     h.play_sound(EESoundID::kSoundButton2, world);
-    let delay = h.world_long(EE_SCREENS_SB_WORLD_REFUSAL_INTERVAL) as u32;
+    let delay = h.world_long(EEWorldConstant::kWorldRefusalMessageInterval as i64) as u32;
     let now = h.time();
     if now.wrapping_sub(h.last_refusal()) > delay {
         h.chat_reason(world);
@@ -319,14 +316,13 @@ fn unload(h: &mut impl ButtonHost, world: &mut World) {
     let Some(count) = h.group_count(world) else { return };
     let mut units = 0..count;
     if !units.any(|i| {
-        h.has_unit(i, world)
-            && !(h.unit_type(i, world) == EE_SCREENS_SB_TYPE_TELEPORTER && h.held_power(i, world) < h.unload_cost())
+        h.has_unit(i, world) && !(h.unit_type(i, world) == TELEPORTER && h.held_power(i, world) < h.unload_cost())
     }) {
         return;
     }
     if h.find_transport(world)
-        && h.transport_category(world) == EE_SCREENS_SB_CATEGORY_FORTRESS
-        && h.transport_type(world) != EE_SCREENS_SB_TYPE_TELEPORTER
+        && h.transport_category(world) == EEUnitCategory::kUnitCategoryFortress as i64
+        && h.transport_type(world) != TELEPORTER
     {
         h.send(ButtonMessage::Unload, world);
         return;
@@ -340,7 +336,7 @@ fn unload(h: &mut impl ButtonHost, world: &mut World) {
 fn just_in_time(h: &mut impl ButtonHost, world: &mut World) {
     if h.game_resources(world) == 4 {
         let clock = h.game_clock(world);
-        let delay = h.world_long(EE_SCREENS_SB_WORLD_JIT_DELAY) as i32;
+        let delay = h.world_long(EEWorldConstant::kWorldDeathmatchJitManufacturingDelay as i64) as i32;
         if clock < delay.wrapping_mul(1000) as f32 {
             h.chat_string(string_ids::IDS_JUST_IN_TIME_MANUFACTURING_IS_NOT);
             return;
@@ -397,7 +393,7 @@ pub fn copy_data(h: &mut impl ButtonHost, world: &mut World) {
         ButtonTest::JustInTime => {
             facts.game_resources = h.game_resources(world);
             facts.clock = h.game_clock(world);
-            facts.jit_delay = h.world_long(EE_SCREENS_SB_WORLD_JIT_DELAY) as u32;
+            facts.jit_delay = h.world_long(EEWorldConstant::kWorldDeathmatchJitManufacturingDelay as i64) as u32;
         }
         ButtonTest::Produce => facts.can_produce = h.can_produce_quietly(world),
         ButtonTest::Always => {}

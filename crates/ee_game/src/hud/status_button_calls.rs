@@ -1,6 +1,7 @@
 //! The command buttons' reads and calls that take more than one step.
 
 use ee_sim::ids::ClassId;
+use ee_sim::unit_ids::EEUnitCategory;
 use ee_sim::World;
 
 use crate::hud::hud_direct::FormCallHead;
@@ -11,8 +12,8 @@ pub(crate) fn class_present(form: &FormCallHead, class: ClassId, world: &World) 
 }
 
 pub(crate) fn class_is_gate(form: &FormCallHead, class: ClassId, world: &World) -> bool {
-    let category = form.class_at(class, |class| u64::from(class.fields.mCategory), world);
-    category == Some(crate::hud::hud_views::CATEGORY_GATE)
+    form.class_at(class, |class| class.fields.mCategory == EEUnitCategory::kUnitCategoryGate as u32, world)
+        .unwrap_or(false)
 }
 
 pub(crate) fn class_name_id(form: &FormCallHead, class: ClassId, world: &World) -> i64 {

@@ -892,8 +892,8 @@ impl<C: Cpp> MouseHost for Host<'_, '_, C> {
             OrderTarget::Ground | OrderTarget::PickedComplex => self.c.md_order_at_none(x, y, world),
         }
     }
-    fn add_event(&mut self, [x, y]: [i64; 2], message: i32, world: &mut World) {
-        self.c.player_add_event(x, y, message, world);
+    fn add_event(&mut self, [x, y]: [i64; 2], message: u32, world: &mut World) {
+        self.c.player_add_event(x, y, message as i32, world);
     }
 
     // ---- the ghosts, the building and the calamity

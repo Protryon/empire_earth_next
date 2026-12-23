@@ -273,7 +273,9 @@ fn a_quick_cancel_clears_the_ghost_without_building() {
 #[test]
 fn an_unplaceable_ghost_stops_the_build_unless_it_is_one_of_several_farms() {
     let world = &mut World::new();
-    for (count, ty, built) in [(2, EE_SCREENS_MF_TYPE_FARM, true), (1, EE_SCREENS_MF_TYPE_FARM, false), (2, 7, false)] {
+    for (count, ty, built) in
+        [(2, ee_data::known::unit::B_FARM as u32, true), (1, ee_data::known::unit::B_FARM as u32, false), (2, 7, false)]
+    {
         let mut h = Script {
             answers: vec![
                 (Op::MdButtons, 0, 0, LEFT_RELEASED),

@@ -1,6 +1,8 @@
 //! Gameplay shortcuts: typed actions over a snapshot of the units.
 //! HUD idle buttons preserve Shift from the click.
 
+use ee_sim::unit_ids::{EEUnitCategory, EEUnitFamily};
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GroupAction {
     Select { add: bool },
@@ -133,17 +135,12 @@ pub struct EeScreensHotKeyUnit {
 }
 
 // the unit categories, types, families, actions and goals (ee/EEUnitClassIDs.h, ee/EEUnitGoal.h)
-const CATEGORY_LAND_CITIZEN: u32 = 6;
-const CATEGORY_NAVAL_CITIZEN: u32 = 0x16;
 const TYPE_TOWN_CENTER: i32 = ee_data::known::unit::B_TOWN_CENTER;
 const TYPE_CAPITOL: i32 = ee_data::known::unit::B_CAPITOL;
 const TYPE_GRANARY: i32 = ee_data::known::unit::B_GRANARY;
 const TYPE_GRANARY_IMPROVED: i32 = ee_data::known::unit::B_GRANARY_IMPROVED;
 const TYPE_SPACE_FIGHTER: i32 = ee_data::known::unit::SP15_SPACE_FIGHTER;
 const TYPE_PLANETARY_FIGHTER: i32 = ee_data::known::unit::A_FIGHTER15_PLANETARY_FIGHTER;
-const FAMILY_AIRCRAFT: u32 = 5;
-const FAMILY_BOMBER: u32 = 0x14;
-const FAMILY_ATOMIC_BOMBER: u32 = 0x2a;
 const ACTION_IDLE: u32 = 5000;
 const ACTION_WAIT_FOR_OPEN_POSITION: u32 = 4026;
 const GOAL_LOCATION: u32 = 1;
@@ -209,7 +206,8 @@ fn select_units<H: HotKeyHost + ?Sized>(
     let all = h.units(false, sim_world);
     for (i, u) in all.iter().enumerate().filter(|(_, u)| u.has_complex && u.alive && u.on_tile) {
         let entry = (i, u.complex_id, u.selected);
-        let citizen = u.category == CATEGORY_LAND_CITIZEN || u.category == CATEGORY_NAVAL_CITIZEN;
+        let citizen = u.category == EEUnitCategory::kUnitCategoryLandCitizen as u32
+            || u.category == EEUnitCategory::kUnitCategoryNavalCitizen as u32;
         if idle_workers && citizen && (u.command == ACTION_IDLE || u.command == ACTION_WAIT_FOR_OPEN_POSITION) {
             units.push(entry);
         }
@@ -289,12 +287,15 @@ fn selectable_aircraft(u: &EeScreensHotKeyUnit, kind: Aircraft) -> bool {
     if !free {
         return false;
     }
-    let (family, ammo) = (u.c_family, u.c_ammo);
+    let ammo = u.c_ammo;
+    let is = |family: EEUnitFamily| u.c_family == family as u32;
     let kind_matches = match kind {
-        Aircraft::Bomber => family == FAMILY_BOMBER && ammo == 0x1f,
-        Aircraft::AtomicBomber => family == FAMILY_ATOMIC_BOMBER && ammo == 0x1f,
-        Aircraft::Fighter => family == FAMILY_AIRCRAFT && ammo == 0xc,
-        Aircraft::OtherFighter => family == FAMILY_AIRCRAFT && (ammo == 0x28 || ammo == 0x1e || ammo == 0x29),
+        Aircraft::Bomber => is(EEUnitFamily::kUnitFamilyBomber) && ammo == 0x1f,
+        Aircraft::AtomicBomber => is(EEUnitFamily::kUnitFamilyAtomicBomber) && ammo == 0x1f,
+        Aircraft::Fighter => is(EEUnitFamily::kUnitFamilyAircraft) && ammo == 0xc,
+        Aircraft::OtherFighter => {
+            is(EEUnitFamily::kUnitFamilyAircraft) && (ammo == 0x28 || ammo == 0x1e || ammo == 0x29)
+        }
         Aircraft::Space => u.c_type == TYPE_SPACE_FIGHTER,
         Aircraft::Planetary => u.c_type == TYPE_PLANETARY_FIGHTER,
     };
