@@ -80,7 +80,7 @@ fn the_sounds_do_nothing_without_their_objects() {
     set_reverb(&mut f, true);
     set_conductor_enabled(&mut f, true);
     set_max_channels(&mut f, 8);
-    stop_sound(&mut f, 1);
+    stop_sound(&mut f, ee_audio::sound::managerobj::InstanceId::from_raw(1).unwrap());
     set_sound_latency(&mut f, 20);
     assert!(!conductor_enabled(&mut f));
     assert!(f.log.iter().all(|call| ["gv_has_conductor()", "sound_manager()"].contains(&call.as_str())));

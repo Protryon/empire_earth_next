@@ -68,20 +68,27 @@ impl Scheduler {
         self.threads().iter().any(|t| std::ptr::eq(&**t, thread))
     }
 
-    /// Registers a thread object and starts `body` on a new thread (`stack` bytes, 0 for the default).
-    pub fn spawn(&self, stack: u32, body: impl FnOnce() + Send + 'static) -> Result<Arc<MessageThread>, Error> {
-        self.spawn_with(stack, |_| {}, body)
+    /// Registers a thread object and starts `body` on a new thread called `name` (`stack` bytes, 0 for the default).
+    /// Linux shows the name's first 15 bytes.
+    pub fn spawn(
+        &self,
+        name: &str,
+        stack: u32,
+        body: impl FnOnce() + Send + 'static,
+    ) -> Result<Arc<MessageThread>, Error> {
+        self.spawn_with(name, stack, |_| {}, body)
     }
 
     /// As [`Scheduler::spawn`], with `publish` given the registered object before the thread starts (a worker may
     /// read where its creator keeps it at once). A thread that could not be started is unregistered again.
     pub fn spawn_with(
         &self,
+        name: &str,
         stack: u32,
         publish: impl FnOnce(&Arc<MessageThread>),
         body: impl FnOnce() + Send + 'static,
     ) -> Result<Arc<MessageThread>, Error> {
-        let thread = Arc::new(MessageThread::new(None));
+        let thread = Arc::new(MessageThread::new(name, None));
         self.threads().push(Arc::clone(&thread));
         publish(&thread);
         if let Err(e) = thread.spawn(stack, Box::new(body)) {
@@ -93,7 +100,8 @@ impl Scheduler {
 
     /// Registers the calling thread (one not started by the scheduler, such as the main thread).
     pub fn register_current(&self) -> Arc<MessageThread> {
-        let thread = Arc::new(MessageThread::new(Some(std::thread::current().id())));
+        let current = std::thread::current();
+        let thread = Arc::new(MessageThread::new(current.name().unwrap_or_default(), Some(current.id())));
         self.threads().push(Arc::clone(&thread));
         thread
     }
@@ -189,6 +197,7 @@ mod tests {
         let mut published = None;
         let thread = SCHED
             .spawn_with(
+                "worker",
                 0,
                 |t| published = Some(Arc::as_ptr(t)),
                 move || {
@@ -216,8 +225,10 @@ mod tests {
         let got = Arc::new(Mutex::new(Vec::new()));
         let g = Arc::clone(&got);
         let worker = SCHED
-            .spawn(64 * 1024, move || {
+            .spawn("receiver", 64 * 1024, move || {
+                assert_eq!(std::thread::current().name(), Some("receiver"));
                 let me = SCHED.current().unwrap();
+                assert_eq!(me.name(), "receiver");
                 loop {
                     match me.receive(&SCHED) {
                         Ok(Posted { message: MESSAGE_QUIT, .. }) => break,

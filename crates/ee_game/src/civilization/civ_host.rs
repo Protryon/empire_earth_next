@@ -2,6 +2,7 @@
 //! through the screens' calls ([`Cpp`]), with the civilization tables' queries read from `ee_sim::tech::civ` directly.
 //! `civ_whole_ffi.rs` adds the screen stack to it; the tests run it on the recording fake.
 
+use ee_audio::sound::managerobj::SampleId;
 use ee_sim::ids::PlayerId;
 use ee_sim::tech::capture_rec::CivilizationFiles;
 use ee_sim::tech::civ;
@@ -196,17 +197,17 @@ impl<C: Cpp> CivGame for Host<C> {
         self.io.cbh_custom_civs(sim_world)
     }
 
-    fn load_sound(&mut self, sound: BuilderSound) -> u32 {
+    fn load_sound(&mut self, sound: BuilderSound) -> Option<SampleId> {
         let name: &[u8] = match sound {
             BuilderSound::Moved => b"sounds\\button1.wav",
             BuilderSound::Refused => b"sounds\\button2.wav",
         };
         self.io.cbh_sound_load(EeScreensShimText::of(name))
     }
-    fn unload_sound(&mut self, sound: u32) {
+    fn unload_sound(&mut self, sound: SampleId) {
         self.io.cbh_sound_unload(sound);
     }
-    fn play_sound(&mut self, sound: u32) {
+    fn play_sound(&mut self, sound: SampleId) {
         self.io.cbh_sound_play(sound);
     }
     fn message(&mut self, text: &[u8]) {

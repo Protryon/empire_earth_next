@@ -127,7 +127,7 @@ impl Fake {
     }
 
     pub fn refs(&self, n: Node) -> u32 {
-        self.nodes[idx(n.0)].refs
+        self.nodes[n.index()].refs
     }
 
     fn new_sample(&mut self, s: FakeSample) -> Sample {
@@ -160,15 +160,15 @@ impl Fake {
 impl Host for Fake {
     fn node_new(&mut self) -> Node {
         self.nodes.push(FakeNode { fields: CLEARED, refs: 1, free: false });
-        Node(handle(self.nodes.len() - 1))
+        Node::at(self.nodes.len() - 1)
     }
 
     fn node_reference(&mut self, n: Node) {
-        self.nodes[idx(n.0)].refs += 1;
+        self.nodes[n.index()].refs += 1;
     }
 
     fn node_dereference(&mut self, n: Node) {
-        let node = &mut self.nodes[idx(n.0)];
+        let node = &mut self.nodes[n.index()];
         assert!(!node.free, "dereference of a pooled node");
         if node.refs > 1 {
             node.refs -= 1;
@@ -179,13 +179,13 @@ impl Host for Fake {
     }
 
     fn node(&self, n: Node) -> NodeFields {
-        let node = &self.nodes[idx(n.0)];
+        let node = &self.nodes[n.index()];
         assert!(!node.free, "read of a pooled node");
         node.fields
     }
 
     fn set_node(&mut self, n: Node, f: &NodeFields) {
-        let node = &mut self.nodes[idx(n.0)];
+        let node = &mut self.nodes[n.index()];
         assert!(!node.free, "write of a pooled node");
         node.fields = *f;
     }

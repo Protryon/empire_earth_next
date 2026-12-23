@@ -11,6 +11,8 @@
 mod checkpoint;
 pub use checkpoint::{CalamityCheckpoint, CalamityCheckpointError, SavedCalamity, SavedContagion};
 
+use crate::units::audio::SoundNode;
+
 /// An active calamity's plain members (`EECalamity` derives from it).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeCalamityFields {
@@ -46,8 +48,8 @@ pub struct EeCalamityLinks {
     pub mCasterUnit: Option<UnitHandle>,
     pub mClass: Option<CalamityClassHandle>,
     /// `SetSound`/`StopSound`
-    pub mSound: usize,
-    pub mSecondarySound: usize,
+    pub mSound: Option<SoundNode>,
+    pub mSecondarySound: Option<SoundNode>,
     /// the effect manager's handle (`kNoEffectHandle` when reset)
     pub mEffectHandle: crate::world::unit_fields::EeUnitsEffectHandle,
     /// saved first, no key (provisional name)
@@ -89,8 +91,8 @@ impl CalamityHead {
                 mTargetUnit: None,
                 mCasterUnit: None,
                 mClass: None,
-                mSound: 0,
-                mSecondarySound: 0,
+                mSound: None,
+                mSecondarySound: None,
                 mEffectHandle: Default::default(),
                 mRectangle: Default::default(),
                 mTargetLocation: Default::default(),

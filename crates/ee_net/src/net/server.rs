@@ -1284,11 +1284,11 @@ impl<H: ServerHost> Server<H> {
         };
         let main = [EV_MAIN_STARTED, EV_MAIN_FINISHED];
         let send = [EV_SEND_STARTED, EV_SEND_FINISHED];
-        for (kind, run, waited_for, slot, line) in [
-            (THREAD_SV_MAIN, Self::main_thread as fn(&Self), main, &self.main_thread, 1584),
-            (THREAD_SV_SEND, Self::send_thread, send, &self.send_thread, 1585),
+        for (kind, name, run, waited_for, slot, line) in [
+            (THREAD_SV_MAIN, "CommMain", Self::main_thread as fn(&Self), main, &self.main_thread, 1584),
+            (THREAD_SV_SEND, "CommSend", Self::send_thread, send, &self.send_thread, 1585),
         ] {
-            let t = self.host.thread_new(kind, body(run, waited_for));
+            let t = self.host.thread_new(kind, name, body(run, waited_for));
             self.verify(t.is_some(), line);
             slot.put(t);
         }

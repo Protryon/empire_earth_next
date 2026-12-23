@@ -221,7 +221,6 @@ pub trait PhysicsPlat {
     fn thread_new(&mut self, slot: &mut Option<Arc<MessageThread>>, worker: Arc<EePhysicsObject>) -> i32;
     fn thread_free(&mut self, thread: Option<Arc<MessageThread>>);
     fn thread_set_priority(&mut self, thread: Option<&MessageThread>, priority: ee_base::ts::ThreadPriority) -> i32;
-    fn thread_set_name(&mut self, thread: Option<&MessageThread>, name: &[u8]);
     fn thread_receive(
         &mut self,
         thread: Option<&MessageThread>,
@@ -362,7 +361,6 @@ pub fn construct<P: PhysicsPlat>(
     let r = p.thread_set_priority(thread.as_deref(), priority);
     p.verify(r == OK, 82, b"this->mThread->SetPriority(inThreadPriority) == keseOK");
     p.event_wait(f.mThreadCreated.get().as_deref(), u32::MAX);
-    p.thread_set_name(thread.as_deref(), b"Physics");
     f.mServerMessageQueueLock.set(Some(Arc::default()));
     let made = f.mServerMessageQueueLock.is_some();
     p.verify(made, 91, b"TSScheduler::CreateCriticalSection(this->mServerMessageQueueLock) == keseOK");
@@ -708,6 +706,7 @@ impl PhysicsPlat for Plat {
     }
     fn thread_new(&mut self, slot: &mut Option<Arc<MessageThread>>, worker: Arc<EePhysicsObject>) -> i32 {
         let spawned = ee_base::ts::SCHEDULER.spawn_with(
+            "simulation",
             0,
             |thread| *slot = Some(Arc::clone(thread)),
             move || {
@@ -731,9 +730,6 @@ impl PhysicsPlat for Plat {
     fn thread_set_priority(&mut self, thread: Option<&MessageThread>, priority: ee_base::ts::ThreadPriority) -> i32 {
         thread.expect("live physics thread").set_priority(priority);
         OK
-    }
-    fn thread_set_name(&mut self, thread: Option<&MessageThread>, name: &[u8]) {
-        thread.expect("live physics thread").set_name(&String::from_utf8_lossy(name));
     }
     fn thread_receive(
         &mut self,
@@ -914,10 +910,6 @@ mod tests {
             self.note(format!("priority({p:?})"));
             0
         }
-        fn thread_set_name(&mut self, _t: Option<&MessageThread>, name: &[u8]) {
-            assert_eq!(name, b"Physics");
-            self.note("name".into());
-        }
         fn thread_receive(&mut self, _t: Option<&MessageThread>, m: &mut u32, _a: &mut usize, _b: &mut usize) -> i32 {
             let (r, msg) = if self.receives.is_empty() { (1, 0) } else { self.receives.remove(0) };
             *m = msg;
@@ -1020,7 +1012,7 @@ mod tests {
             log.borrow().join(" "),
             "plat:event_new(true) plat:event_new(true) plat:event_new(true) plat:event_new(false) plat:timer_stop \
              plat:timer_event plat:timer_interval(1000) plat:thread_new plat:priority(Highest) \
-             plat:event_wait(4294967295) plat:name"
+             plat:event_wait(4294967295)"
         );
         assert_eq!(f.mGraphics.load(Ordering::Relaxed), 8);
         assert!(f.mTimer.get().is_some_and(|t| Arc::ptr_eq(&t, &timer)));

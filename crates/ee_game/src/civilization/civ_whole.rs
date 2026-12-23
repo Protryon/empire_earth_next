@@ -15,6 +15,7 @@
 use std::num::NonZeroU32;
 use std::sync::Arc;
 
+use ee_audio::sound::managerobj::SampleId;
 use ee_sim::tech::civ_file::Civilization;
 
 use crate::civilization::civ_builder::{BuilderButton, CivBuilderHost, NoFile, OpenButtons};
@@ -149,10 +150,10 @@ pub trait CivGame: CivCatalog {
     /// `gAllowCustomCivs`.
     fn allows_custom_civilizations(&mut self, sim_world: &ee_sim::World) -> bool;
 
-    /// `gSoundManager->Load` -> the sound, 0 without one.
-    fn load_sound(&mut self, sound: BuilderSound) -> u32;
-    fn unload_sound(&mut self, sound: u32);
-    fn play_sound(&mut self, sound: u32);
+    /// `gSoundManager->Load`: the sound (`None`: no sound manager, or the file does not load).
+    fn load_sound(&mut self, sound: BuilderSound) -> Option<SampleId>;
+    fn unload_sound(&mut self, sound: SampleId);
+    fn play_sound(&mut self, sound: SampleId);
     /// `DisplayMessage(text, 1, NULL, NULL, true)`.
     fn message(&mut self, text: &[u8]);
     /// `DisplayQuestion`.
@@ -210,8 +211,8 @@ pub trait CbHost: CivGame + Sized {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct CbState {
     pub last_file: Vec<u8>,
-    pub buy_sound: u32,
-    pub refused_sound: u32,
+    pub buy_sound: Option<SampleId>,
+    pub refused_sound: Option<SampleId>,
     pub paused: bool,
     pub locked: bool,
     pub premade_loaded: bool,
@@ -466,8 +467,9 @@ pub fn set_blinking<H: CivGame>(h: &mut H, blinking: bool) {
 /// `CivBuilderMoveToBought` / `CivBuilderMoveToAvailable`: the move, then the button sound.
 fn move_to<H: CbHost>(h: &mut H, way: Move, upgrade: Option<NonZeroU32>, sim_world: &ee_sim::World) {
     move_upgrade(h, way, upgrade, sim_world);
-    let sound = with_state(h, |s| s.buy_sound);
-    h.play_sound(sound);
+    if let Some(sound) = with_state(h, |s| s.buy_sound) {
+        h.play_sound(sound);
+    }
 }
 
 // ---------------------------------------------------------------------------------------------- the files unit's
@@ -489,20 +491,21 @@ fn close<H: CbHost>(h: &mut H, apply: bool, sim_world: &mut ee_sim::World) {
         }
     }
     h.close_top_form();
-    let (buy, refused) = with_state(h, |s| (s.buy_sound, s.refused_sound));
-    h.unload_sound(buy);
-    h.unload_sound(refused);
+    let sounds = with_state(h, |s| [s.buy_sound.take(), s.refused_sound.take()]);
+    for sound in sounds.into_iter().flatten() {
+        h.unload_sound(sound);
+    }
 }
 
-/// `CivBuilderLoadSounds`: the buy/sell and refused sounds; whether both loaded.
-fn load_sounds<H: CbHost>(h: &mut H) -> bool {
+/// `CivBuilderLoadSounds`: the buy/sell and refused sounds. Without one the builder is only silent (the original then
+/// left its lists empty).
+fn load_sounds<H: CbHost>(h: &mut H) {
     let buy = h.load_sound(BuilderSound::Moved);
     let refused = h.load_sound(BuilderSound::Refused);
     with_state(h, |s| {
         s.buy_sound = buy;
         s.refused_sound = refused;
     });
-    buy != 0 && refused != 0
 }
 
 /// The overwrite question's close flag: the original passed a local bool's address that the answer read after the
@@ -640,9 +643,7 @@ fn open_form<H: CbHost>(h: &mut H, camera: &ee_render::camera::GameCamera, sim_w
     };
     h.forms(|m| m.open_buttons = Some(buttons));
     h.push(BuilderForm::Builder, sim_world);
-    if !load_sounds(h) {
-        return ERROR_FAILED;
-    }
+    load_sounds(h);
     let Some(e) = h.edited() else { return ERROR_FAILED };
     let upgrades = e.civilization_upgrades(h, sim_world);
     fill_upgrade_lists(h, &upgrades, sim_world);
@@ -728,8 +729,9 @@ fn buy_upgrade<H: CbHost>(h: &mut H, upgrade: Option<NonZeroU32>, sim_world: &ee
         move_to(h, Move::Buy, upgrade, sim_world);
         show_edit_points(h, &e, sim_world);
     } else {
-        let sound = with_state(h, |s| s.refused_sound);
-        h.play_sound(sound);
+        if let Some(sound) = with_state(h, |s| s.refused_sound) {
+            h.play_sound(sound);
+        }
     }
     0
 }

@@ -47,9 +47,6 @@ fn mouse_update(read: impl FnOnce(ee_base::input::system::SystemMouse)) {
     }
 }
 
-pub(crate) fn graphics_thread_name_str() -> &'static str {
-    "Graphics"
-}
 /// `SIM_MODE`.
 pub fn sim_mode() -> bool {
     ee_base::plat_core::sim::SIM_MODE.get()

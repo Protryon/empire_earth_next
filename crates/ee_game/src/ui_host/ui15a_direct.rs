@@ -177,14 +177,9 @@ pub(crate) fn options_from_last_game(sim_world: &ee_sim::World) {
     options::assign(r::user_interface().owner, dst, src, sim_world);
 }
 
-/// `EELoadSound`'s answers as its callers' out parameters keep them (nothing loaded: `u32::MAX` in both).
-fn raw_sound(sound: Option<(SampleId, InstanceId)>) -> (u32, u32) {
-    sound.map_or((u32::MAX, u32::MAX), |(sample, instance)| (sample.raw(), instance.raw()))
-}
-
-/// `EELoadSound(EEShimString(file), 0x31, *sample, *id, 0)`.
-pub(crate) fn load_sound(file: EeScreensShimText, sample: EeScreensShimULongOut, id: EeScreensShimULongOut) {
-    (*sample.0, *id.0) = raw_sound(startup::load_sound(file.bytes(), false));
+/// `EELoadSound(EEShimString(file), 0x31, *sample, *id, 1)`: the sound file played once.
+pub(crate) fn play_file_once(file: EeScreensShimText) -> Option<InstanceId> {
+    startup::load_sound(file.bytes()).map(|(_, instance)| instance)
 }
 
 /// `EEDeleteCommunications(gCommunications)`.
@@ -997,12 +992,12 @@ pub(crate) fn mf_info_portrait_id(call: &FormCallHead, sim_world: &ee_sim::World
     dialog_portrait(call, sim_world).map_or(-1, |button| crate::ui_runtime::uit_direct::mg_object_id(button.raw()))
 }
 
-pub(crate) fn mf_info_load_sound(call: &FormCallHead, sample: EeScreensShimULongOut, length: EeScreensShimULongOut) {
+pub(crate) fn mf_info_load_sound(call: &FormCallHead) -> Option<SampleId> {
     let mut joined = Vec::from(&b"Sounds\\"[..]);
     if let Some(dialog) = &call.o.mMessage {
         joined.extend_from_slice(dialog.mSound.bytes());
     }
-    (*sample.0, *length.0) = raw_sound(startup::load_sound(&joined, true));
+    startup::load_sound(&joined).map(|(sample, _)| sample)
 }
 
 pub(crate) fn mf_scroll_set_edges(call: &FormCallHead, left: f32, top: f32, right: f32, bottom: f32) {

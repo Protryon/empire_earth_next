@@ -14,7 +14,6 @@ use crate::app::ambient::{
 };
 
 use ee_audio::sound::managerobj::{Node, SampleId, SoundManagerId};
-use ee_audio::sound::objects::node_dereference;
 use ee_base::fs::{FsFile, GameFile};
 use ee_base::random::LcgRandom;
 use ee_data::era::Era;
@@ -30,13 +29,13 @@ use ee_sim::world::unit_class_fields::SoundObjectHandle;
 struct SoundM {
     fields: EeAppAmbientSoundFields,
     mSound: SoundObjectHandle,
-    mInstance: usize,
+    mInstance: Option<Node>,
 }
 
 impl SoundM {
     /// `EEAmbientSound()`: silent, no sound object, full probability, normal pitch.
     fn new() -> SoundM {
-        SoundM { fields: EeAppAmbientSoundFields::default(), mSound: SoundObjectHandle::NONE, mInstance: 0 }
+        SoundM { fields: EeAppAmbientSoundFields::default(), mSound: SoundObjectHandle::NONE, mInstance: None }
     }
 }
 
@@ -50,11 +49,6 @@ impl Drop for SoundM {
 
 fn sound_manager() -> Option<SoundManagerId> {
     ee_audio::sound::managerobj::current()
-}
-
-/// The manager and a playing instance's node (`None` without either).
-fn instance(node: usize) -> Option<(SoundManagerId, Node)> {
-    sound_manager().zip(Node::from_raw(node))
 }
 
 /// A sound object's `GetSampleID()`.
@@ -117,29 +111,25 @@ impl AmbientHost for AmbientIoHost<'_> {
         }
     }
     fn has_instance(&mut self, slot: usize) -> bool {
-        self.0.mSounds[slot].mInstance != 0
+        self.0.mSounds[slot].mInstance.is_some()
     }
     fn start(&mut self, slot: usize, volume: f32, pan: f32, pitch: f32, looping: bool) {
         let s = &mut self.0.mSounds[slot];
-        let node =
+        s.mInstance =
             sound_manager().zip(sample_id(s.mSound)).and_then(|(m, id)| m.play_node(id, volume, pan, pitch, looping));
-        s.mInstance = node.map_or(0, |n| n.0);
     }
     fn set_parameters(&mut self, slot: usize, volume: f32, pan: f32, pitch: f32) {
-        let s = &mut self.0.mSounds[slot];
-        if let Some((m, n)) = instance(s.mInstance) {
+        if let Some((m, n)) = sound_manager().zip(self.0.mSounds[slot].mInstance) {
             let _ = m.node_set_parameters(n, volume, pan, pitch);
         }
     }
     fn stop_instance(&mut self, slot: usize) {
-        let s = &mut self.0.mSounds[slot];
-        if let Some((m, n)) = instance(s.mInstance) {
-            m.stop_node(n, true);
+        if let Some(node) = self.0.mSounds[slot].mInstance.take() {
+            if let Some(m) = sound_manager() {
+                m.stop_node(node, true);
+            }
+            node.dereference();
         }
-        if s.mInstance != 0 {
-            node_dereference(s.mInstance);
-        }
-        s.mInstance = 0;
     }
     fn load_sound(&mut self, slot: usize) -> (bool, Option<bool>) {
         let s = &mut self.0.mSounds[slot];

@@ -41,8 +41,8 @@ Per thread: `time/mod.rs` `PINNED`, the time pinned by EE-SIM's scripted editor 
 ## Locks inside values
 
 The threads' own primitives (`ts/sync.rs`, `ts/thread.rs`), `plat_core/time.rs`'s timer and `time/mod.rs` `Timer` are
-rust-base1's. `plat_ui/font.rs` `extra` caches the glyphs past the prepared ones, a leaf. `fs/path_obj.rs` `SharedPath` goes
-with the file handles.
+rust-base1's. `plat_ui/font.rs` `extra` caches the glyphs past the prepared ones, a leaf. `fs/path_obj.rs` `SharedPath` is
+an `Arc` of a path that never changes, no lock.
 
 ## Waiting for the main thread
 
