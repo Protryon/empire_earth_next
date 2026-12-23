@@ -680,7 +680,7 @@ mod tests {
     fn the_waits_resolve_in_id_order_and_a_second_owner_replaces_the_first() {
         use std::sync::{Arc, Mutex};
         let session: &dyn GameWorld = &crate::world::game_hooks::TestOwner::default();
-        let got: Arc<Mutex<Vec<(i64, Option<PathRequestId>)>>> = Arc::default();
+        let got = Arc::new(Mutex::new(Vec::<(i64, Option<PathRequestId>)>::new()));
         let mk = |tag: i64| -> Observer {
             let g = got.clone();
             Box::new(move |_owner, r, _sim_world| {
