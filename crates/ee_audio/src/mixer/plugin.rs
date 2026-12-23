@@ -40,9 +40,8 @@ pub trait MixerPlugin: Send + Sync {
     fn maximum_channel_count(&self) -> u32;
     fn create_channels(&self, count: u32) -> Result<(), MixerCode>;
     fn destroy_channels(&self);
-    fn channel_state(&self, channel: u32) -> ChannelState;
     fn play_channel(&self, channel: u32) -> Result<(), MixerCode>;
-    /// Nothing for an empty channel, or none.
+    /// Nothing for an empty channel.
     fn stop_channel(&self, channel: u32);
     fn stop_all_channels(&self);
     fn set_channel_sample(&self, channel: u32, sample: Sample) -> Result<(), MixerCode>;
@@ -53,7 +52,12 @@ pub trait MixerPlugin: Send + Sync {
     fn duplicate_sample(&self, sample: Sample) -> Option<Sample>;
     fn delete_sample(&self, sample: Sample);
     fn sample(&self, sample: Sample) -> Option<SampleState>;
-    fn mark_sample_channel(&self, sample: Sample, channel: u32);
+    /// Stops the channel the sample is on, if any.
+    fn stop_sample(&self, sample: Sample);
+    /// What the channel the sample is on does (missing: it is on none).
+    fn playback_state(&self, sample: Sample) -> ChannelState;
+    /// The sample's own mark of its channel gone, without a change to the channel.
+    fn forget_sample_channel(&self, sample: Sample);
     fn set_sample_looping(&self, sample: Sample, looping: bool);
     fn set_sample_volume(&self, sample: Sample, volume: f32) -> Result<(), MixerCode>;
     fn set_sample_pan(&self, sample: Sample, pan: f32) -> Result<(), MixerCode>;
@@ -144,9 +148,6 @@ impl MixerPlugin for OutputMixer {
     fn destroy_channels(&self) {
         self.mixer.destroy_channels();
     }
-    fn channel_state(&self, channel: u32) -> ChannelState {
-        self.mixer.channel_state(channel)
-    }
     fn play_channel(&self, channel: u32) -> Result<(), MixerCode> {
         Ok(self.mixer.play_channel(channel)?)
     }
@@ -173,8 +174,17 @@ impl MixerPlugin for OutputMixer {
     fn sample(&self, sample: Sample) -> Option<SampleState> {
         self.mixer.sample(sample)
     }
-    fn mark_sample_channel(&self, sample: Sample, channel: u32) {
-        self.mixer.mark_sample_channel(sample, channel);
+    fn stop_sample(&self, sample: Sample) {
+        if let Some(channel) = self.mixer.sample(sample).and_then(|s| s.channel) {
+            self.stop_channel(channel);
+        }
+    }
+    fn playback_state(&self, sample: Sample) -> ChannelState {
+        let channel = self.mixer.sample(sample).and_then(|s| s.channel);
+        channel.map_or(ChannelState::Missing, |channel| self.mixer.channel_state(channel))
+    }
+    fn forget_sample_channel(&self, sample: Sample) {
+        self.mixer.mark_sample_channel(sample, None);
     }
     fn set_sample_looping(&self, sample: Sample, looping: bool) {
         self.mixer.set_sample_looping(sample, looping);
@@ -238,14 +248,14 @@ mod tests {
         m.play_channel(3).unwrap();
         m.advance_game_clock(1000); // the clock starts here
         m.advance_game_clock(1090);
-        assert_eq!(m.channel_state(3), ChannelState::Playing);
+        assert_eq!(m.playback_state(s), ChannelState::Playing);
         assert_eq!(m.sample_play_time(s), (100, 10));
         m.advance_game_clock(1110);
-        assert_eq!(m.channel_state(3), ChannelState::Idle);
+        assert_eq!(m.playback_state(s), ChannelState::Idle);
 
         m.deactivate().unwrap();
-        assert_eq!(m.sample(s).map(|s| s.channel), Some(crate::mixer::mixer::CHANNEL_NONE));
-        assert_eq!((m.output_rate(), m.channel_state(3)), (0, ChannelState::Missing));
+        assert_eq!(m.sample(s).map(|s| s.channel), Some(None));
+        assert_eq!((m.output_rate(), m.playback_state(s)), (0, ChannelState::Missing));
         m.delete_sample(s);
         assert_eq!(m.sample(s), None);
     }

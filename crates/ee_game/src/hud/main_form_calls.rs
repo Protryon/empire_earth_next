@@ -14,7 +14,7 @@ use crate::sim_world::WorldScope;
 use crate::ui_host::game_cpp::{Cpp, EeScreensShimLongOut as OutL, EeScreensShimULongOut as OutUL};
 use crate::ui_runtime::game_event::EventKey;
 use crate::ui_runtime::{ui_objects, world_form, world_stack};
-use ee_audio::sound::managerobj::current as sound_manager;
+use ee_audio::sound::managerobj::{current as sound_manager, SampleId};
 use ee_sim::World;
 
 /// One call on the form: its record (the form, the picked unit, the held text, the dialog message) and the shims.
@@ -441,7 +441,8 @@ impl<C: Cpp> FormHost for Host<'_, '_, C> {
         self.c.mf_play_sound(sound);
     }
     fn play_time(&mut self, sample: u32) -> i32 {
-        sound_manager().and_then(|m| m.total_play_time(sample)).unwrap_or(-1)
+        let Some(m) = sound_manager() else { return -1 };
+        SampleId::from_raw(sample).map_or(0, |sample| m.total_play_time(sample).unwrap_or(-1))
     }
 
     // ---- the dialog message

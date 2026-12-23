@@ -3,7 +3,7 @@
 // (`c_ulong` is `u32` on Windows and `u64` on LP64: the casts between it and the calls' `u32` stay)
 #![allow(clippy::unnecessary_cast)]
 
-use ee_audio::sound::managerobj::current as sound_manager;
+use ee_audio::sound::managerobj::{current as sound_manager, CategoryId, SampleId};
 
 use crate::gamecpp::records::{complex_of_in, read_unit_in, try_with_unit_in, UnitKey};
 use ee_net::net::ffi_comms::EeNetCommsField;
@@ -186,19 +186,19 @@ pub(crate) fn cbh_sound_load(name: EeScreensShimText) -> u32 {
     let Some(m) = sound_manager() else { return 0 };
     let name = ee_base::plat_ui::font::c_terminated(text(name));
     // (not loaded: u32::MAX, as the C++ answered)
-    m.load(name.strip_suffix(b"\0").unwrap_or(&name), 0, 1).unwrap_or(u32::MAX)
+    m.load(name.strip_suffix(b"\0").unwrap_or(&name), CategoryId(0), 1).map_or(u32::MAX, SampleId::raw)
 }
 
 /// `gSoundManager->Unload(sound)`.
 pub(crate) fn cbh_sound_unload(sound: u32) {
-    if let Some(m) = sound_manager() {
+    if let (Some(m), Some(sound)) = (sound_manager(), SampleId::from_raw(sound)) {
         let _ = m.unload(sound);
     }
 }
 
 /// `gSoundManager->Play(sound, 1.0f, 0.0f, 1.0f, false, NULL)`.
 pub(crate) fn cbh_sound_play(sound: u32) {
-    if let Some(m) = sound_manager() {
+    if let (Some(m), Some(sound)) = (sound_manager(), SampleId::from_raw(sound)) {
         m.play(sound, 1.0, 0.0, 1.0, false);
     }
 }

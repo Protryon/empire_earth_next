@@ -12,6 +12,8 @@
 
 use super::database;
 use crate::civilization::civ_manager_obj::CivFile;
+use ee_audio::sound::categories::INTERFACE;
+use ee_audio::sound::managerobj::{InstanceId, SampleId};
 use ee_base::fs::FileHandle;
 use std::ffi::CStr;
 
@@ -1340,7 +1342,7 @@ fn delete_database(
 }
 
 /// Keep the original path bytes, including non-UTF8 game asset names.
-fn try_sound_names(name: &[u8], mut play: impl FnMut(&[u8]) -> Option<(u32, u32)>) -> Option<(u32, u32)> {
+fn try_sound_names<T>(name: &[u8], mut play: impl FnMut(&[u8]) -> Option<T>) -> Option<T> {
     let name = ee_base::ustring::until_nul(name);
     let extensions = [b".wav", b".mp3"];
     if name.len() > 4 && extensions.iter().any(|ext| name[name.len() - 4..].eq_ignore_ascii_case(*ext)) {
@@ -1360,10 +1362,10 @@ fn try_sound_names(name: &[u8], mut play: impl FnMut(&[u8]) -> Option<(u32, u32)
 /// Load one candidate. Playback failure must release this exact sample
 /// before the next extension is tried.
 fn start_sample(
-    sample: Option<u32>,
-    play: impl FnOnce(u32) -> Option<u32>,
-    unload: impl FnOnce(u32),
-) -> Option<(u32, u32)> {
+    sample: Option<SampleId>,
+    play: impl FnOnce(SampleId) -> Option<InstanceId>,
+    unload: impl FnOnce(SampleId),
+) -> Option<(SampleId, InstanceId)> {
     let sample = sample?;
     let Some(instance) = play(sample) else {
         unload(sample);
@@ -1372,17 +1374,13 @@ fn start_sample(
     Some((sample, instance))
 }
 
-/// `EELoadSound`'s answer for no sample and no instance, as its callers' out parameters keep it.
-#[cfg_attr(test, allow(dead_code))]
-pub(crate) const NO_SOUND: (u32, u32) = (u32::MAX, u32::MAX);
-
-/// UI, session and scenario effects share sound category 0x31. The sample and the playing instance
+/// UI, session and scenario effects share one sound category. The sample and the playing instance
 /// (`None`: no sound manager, or no candidate file loaded and played).
-pub(crate) fn load_sound(name: &[u8], one_shot: bool) -> Option<(u32, u32)> {
+pub(crate) fn load_sound(name: &[u8], one_shot: bool) -> Option<(SampleId, InstanceId)> {
     let sm = ee_audio::sound::managerobj::current()?;
     let played = try_sound_names(name, |path| {
         start_sample(
-            sm.load(path, 0x31, 1),
+            sm.load(path, INTERFACE, 1),
             |sample| sm.play(sample, 1.0, 0.0, 1.0, false),
             |sample| {
                 let _ = sm.unload(sample);
@@ -1470,9 +1468,10 @@ mod tests {
                 assert_eq!(unloaded, [17]);
                 23
             };
-            start_sample(Some(sample), |s| (s != 17).then_some(42), |s| unloaded.push(s))
+            let play = |s: SampleId| InstanceId::from_raw(42).filter(|_| s.raw() != 17);
+            start_sample(SampleId::from_raw(sample), play, |s| unloaded.push(s.raw()))
         });
-        assert_eq!(played, Some((23, 42)));
+        assert_eq!(played, SampleId::from_raw(23).zip(InstanceId::from_raw(42)));
         assert_eq!(unloaded, [17]);
         assert_eq!(start_sample(None, |_| unreachable!(), |_| unreachable!()), None);
     }
@@ -1485,7 +1484,7 @@ mod tests {
                 try_sound_names(name, |path| {
                     assert_eq!(path, name);
                     attempts += 1;
-                    None
+                    None::<()>
                 }),
                 None
             );

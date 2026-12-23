@@ -5,7 +5,7 @@
 //! reads without a session, a player's without the player.
 
 use ee_audio::sound::conductorobj::{self, ConductorId};
-use ee_audio::sound::managerobj::{self, SoundManagerId};
+use ee_audio::sound::managerobj::{self, InstanceId, SoundManagerId};
 use ee_base::ustring::until_nul;
 use ee_sim::World;
 
@@ -276,7 +276,7 @@ pub(crate) fn set_max_channels<C: Cpp + ?Sized>(c: &mut C, channels: u32) {
     }
 }
 pub(crate) fn stop_sound<C: Cpp + ?Sized>(c: &mut C, sound: u32) {
-    if let Some(manager) = sound_manager(c) {
+    if let (Some(manager), Some(sound)) = (sound_manager(c), InstanceId::from_raw(sound)) {
         manager.stop(sound, false);
     }
 }

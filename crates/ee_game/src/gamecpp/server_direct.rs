@@ -211,7 +211,7 @@ pub(crate) fn play_server_sound(out_of_synch: bool) {
     let raw = sound_name(out_of_synch);
     let name = raw.strip_suffix(b"\0").unwrap_or(raw);
     let Some(manager) = ee_audio::sound::managerobj::current() else { return };
-    if let Some(sample) = manager.load(name, 0x31, 1) {
+    if let Some(sample) = manager.load(name, ee_audio::sound::categories::INTERFACE, 1) {
         manager.play(sample, 1.0, 0.0, 1.0, false);
     }
 }

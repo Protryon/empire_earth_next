@@ -7,6 +7,7 @@
 use crate::input::hotkeyobj::HotKey;
 use crate::ui_host::scratch::geometry;
 use crate::ui_runtime::ui_objects::UiSignal;
+use ee_audio::sound::managerobj::{InstanceId, SampleId};
 use ee_base::fs::cppobj::archive_find_file;
 use ee_base::fs::spec::TempSpec;
 use ee_base::fs::{FileHandle, FsFile, FsWrite};
@@ -130,7 +131,7 @@ pub(crate) fn sound_load_media(sound: SoundObjectHandle) {
 pub(crate) fn sound_play(sound: SoundObjectHandle) {
     let sm = ee_audio::sound::managerobj::current();
     let sample = preload_media::sound_sample_id(sound);
-    if let Some(sm) = sm {
+    if let (Some(sm), Some(sample)) = (sm, sample) {
         sm.play(sample, 1.0, 0.0, 1.0, false);
     }
 }
@@ -185,9 +186,14 @@ pub(crate) fn options_from_last_game(sim_world: &ee_sim::World) {
     options::assign(r::user_interface().owner, dst, src, sim_world);
 }
 
+/// `EELoadSound`'s answers as its callers' out parameters keep them (nothing loaded: `u32::MAX` in both).
+fn raw_sound(sound: Option<(SampleId, InstanceId)>) -> (u32, u32) {
+    sound.map_or((u32::MAX, u32::MAX), |(sample, instance)| (sample.raw(), instance.raw()))
+}
+
 /// `EELoadSound(EEShimString(file), 0x31, *sample, *id, 0)`.
 pub(crate) fn load_sound(file: EeScreensShimText, sample: EeScreensShimULongOut, id: EeScreensShimULongOut) {
-    (*sample.0, *id.0) = startup::load_sound(file.bytes(), false).unwrap_or(startup::NO_SOUND);
+    (*sample.0, *id.0) = raw_sound(startup::load_sound(file.bytes(), false));
 }
 
 /// `EEDeleteCommunications(gCommunications)`.
@@ -1037,7 +1043,7 @@ pub(crate) fn mf_info_load_sound(call: &FormCallHead, sample: EeScreensShimULong
     if let Some(dialog) = &call.o.mMessage {
         joined.extend_from_slice(dialog.mSound.bytes());
     }
-    (*sample.0, *length.0) = startup::load_sound(&joined, true).unwrap_or(startup::NO_SOUND);
+    (*sample.0, *length.0) = raw_sound(startup::load_sound(&joined, true));
 }
 
 pub(crate) fn mf_scroll_set_edges(call: &FormCallHead, left: f32, top: f32, right: f32, bottom: f32) {

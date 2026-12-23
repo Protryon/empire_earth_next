@@ -39,6 +39,10 @@ What changed beside the statics:
 - **States are types.** Whether the conductor runs, its reverb and its playing score; the music thread's state and the
   event that woke it; where a sound instance is (off, on a channel, paused) were numbers with values set aside for none.
 
+- **Ids are types.** A loaded sound is a `SampleId`, a played one an `InstanceId`, a category a `CategoryId`; all three were
+  `u32`, as the counts beside them, with `u32::MAX` for none. None is `None` now, a sample's mixer channel included. The
+  game's older interfaces (`ui_host`, the civilization builder) still pass raw numbers and convert at the call.
+
 The goldens (`golden_*.txt`, `mixer/golden.txt`) are unchanged. Events only the C++ had (the pool's own lock, the dead
 plug-in entries) are printed by the replay itself and marked "gone" there. The test of the reentrant section went with
 the section: the manager's state is a plain lock now, and a call from inside would already have panicked before.

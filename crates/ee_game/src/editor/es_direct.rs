@@ -9,6 +9,7 @@
 use crate::ui_host::game_cpp::PlayerInformation;
 use core::sync::atomic::{AtomicUsize, Ordering};
 
+use ee_audio::sound::managerobj::{InstanceId, SampleId};
 use ee_base::fs::FileHandle;
 use ee_base::ustring::{save_wide_text, until_nul};
 
@@ -538,7 +539,8 @@ pub fn sound_set_latency(milliseconds: u32) {
 
 /// `gSoundManager->RegisterOneShotSound(sample, id)`.
 pub fn sound_register_one_shot(sample: u32, id: u32) {
-    if let Some(manager) = ee_audio::sound::managerobj::current() {
+    let ids = SampleId::from_raw(sample).zip(InstanceId::from_raw(id));
+    if let (Some(manager), Some((sample, id))) = (ee_audio::sound::managerobj::current(), ids) {
         manager.register_one_shot(sample, id);
     }
 }
