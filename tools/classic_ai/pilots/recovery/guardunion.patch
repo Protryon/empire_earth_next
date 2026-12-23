@@ -1,0 +1,9 @@
+--- a/classic_lua/lib/groups.lua
++++ b/classic_lua/lib/groups.lua
+@@ -959,5 +959,5 @@
+         local k, dropped = 1, 0
+         for j, c in ipairs(cands) do
+-            if not near(c.u.x, c.u.y, tx, ty, cap) then
++            if not near(c.u.x, c.u.y, tx, ty, cap) and not near(c.u.x, c.u.y, g.x, g.y, g.radius) then
+                 cands.protected = cands.protected or {}
+                 cands.protected[c.u.id] = true

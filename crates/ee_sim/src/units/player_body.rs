@@ -1257,12 +1257,9 @@ impl MapRules for crate::World {
         if forbidden {
             if let Some(tree) = self.player_by_handle(player).and_then(|p| p.objects.mTechnologies) {
                 for tech in dock.technologies() {
-                    // An installed scenario may supply a partial tree. A missing
-                    // dock cannot be produced and needs no new technology node.
+                    // A scenario may supply a partial tree, and a mod may leave the space docks out.
                     if let Some(node) = self.tech().tree_get(tree, tech as i32) {
                         self.tech_mut().fields_mut(node).mIsAllowed = false;
-                    } else {
-                        assert!(self.standalone_match(), "the tree's tech node");
                     }
                 }
             }

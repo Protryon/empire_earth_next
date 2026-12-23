@@ -263,11 +263,6 @@ pub(crate) mod session {
     use crate::ui_host::game_cpp::{Cpp, Ffi};
     use ee_net::net::ffi_server::{EeNetSvGet, EeNetSvSet};
 
-    /// The lobby options' lock (`TSReadWriteLock`).
-    fn options_lock(sim_world: &ee_sim::World) -> std::sync::Arc<ee_base::ts::ReadWriteLock> {
-        crate::gamecpp::ts_lock(gobj::options_lock(lobby_options_ptr(&sim_world.shared)))
-    }
-
     /// The game's player name (the account's, or the LAN name).
     fn set_player_name(name: &str) {
         crate::gamecpp::wstr::assign(gobj::prefs() + gobj::PREFS_SETTINGS + gobj::SET_PLAYER_NAME, name.as_bytes());
@@ -290,7 +285,7 @@ pub(crate) mod session {
 
     /// The lobby options written from the defaults, multiplayer, no cheats: `fill` runs under the write lock.
     fn write_options(fill: impl FnOnce(), sim_world: &ee_sim::World) {
-        let lock = options_lock(sim_world);
+        let lock = &crate::gamecpp::records::user_interface().owner.lobby_lock;
         lock.write_lock();
         let defaults = gobj::prefs() + gobj::PREFS_SETTINGS + gobj::SET_OPTIONS;
         crate::gamecpp::options::assign(
@@ -468,7 +463,7 @@ pub(crate) mod session {
 
     /// The host's wait: every human player and observer connected (the server marks a seated player ready).
     pub(crate) fn all_connected(sim_world: &ee_sim::World) -> bool {
-        let lock = options_lock(sim_world);
+        let lock = &crate::gamecpp::records::user_interface().owner.lobby_lock;
         lock.read_lock();
         let all = (0..super::GAME_PLAYERS as u32).all(|index| {
             let player = options_player(gobj::opt_slot(lobby_options_ptr(&sim_world.shared), index));
@@ -486,7 +481,7 @@ pub(crate) mod session {
     /// The host's start (`EELobbyStartHostedGame`): the server closed to new players and loading, the humans
     /// counted, the start-loading message sent with a fresh random seed, the options kept as the last game's.
     pub(crate) fn start_hosted_game(sim_world: &ee_sim::World) {
-        let lock = options_lock(sim_world);
+        let lock = &crate::gamecpp::records::user_interface().owner.lobby_lock;
         lock.read_lock();
         let net = crate::gamecpp::net::global();
         if let Some(server) = &net.server {

@@ -56,6 +56,7 @@ def main():
 
     sys.path.insert(0, str(TOOLS))
     import open_data  # noqa: E402
+    import own_mods  # noqa: E402
     try:
         import make_play_dir as mpd  # noqa: E402
     except Exception:  # pragma: no cover
@@ -120,6 +121,7 @@ def main():
     if not a.no_lang:
         open_data.refresh_languages(out)
     open_data.install_cjk_fonts(out)
+    print("Mods: " + ", ".join(own_mods.install(out)), flush=True)
 
     # --- restore the settings that must survive ---
     if "config" in backup:

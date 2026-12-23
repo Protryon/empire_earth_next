@@ -1,6 +1,7 @@
 //! The command buttons' live host: the HUD resolves a slot to a command or a technology, and the calls go through the
 //! form call that owns the slot.
 
+use crate::rts::mouse::PointerShape;
 use ee_sim::World;
 
 use super::command_panel::{ButtonIcon, Command};
@@ -245,8 +246,8 @@ impl ButtonHost for LiveHost<'_, '_> {
     fn lock_cursor(&mut self, _: &mut World) {
         self.form(|form| form.set_cursor_locked(true));
     }
-    fn set_pointer(&mut self, pointer: i64, _: &mut World) {
-        self.form(|form| form.set_pointer(pointer as i32));
+    fn set_pointer(&mut self, pointer: PointerShape, _: &mut World) {
+        self.form(|form| form.set_pointer(pointer));
     }
     fn set_ui_state(&mut self, mode: MouseMode, world: &mut World) {
         self.form(|form| form.switch_ui_state(mode, world));
