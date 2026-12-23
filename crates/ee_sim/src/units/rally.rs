@@ -11,7 +11,7 @@
 
 use crate::ids::PlayerHandle;
 use crate::units::group::unit_type;
-use crate::units::host::{EeGoalSpec, GoalHandle, GroupRef, Host, PlayerRef, EE_UNIT_ID_NONE};
+use crate::units::host::{EeGoalSpec, GoalHandle, GroupRef, Host, EE_UNIT_ID_NONE};
 use crate::units::store::EeUnitRecord;
 
 /// `kUnitTypeAirport`, `kUnitTypeNavyYard`, `kUnitTypeFarm`, `kUnitTypePathPoint` (ee/EEUnitClassIDs.h)
@@ -120,7 +120,7 @@ fn airport_override_still_requires_a_listed_enemy() {
 #[allow(clippy::too_many_arguments)]
 pub fn set_airport_command(
     host: &mut impl Host,
-    player: PlayerRef,
+    player: Option<PlayerHandle>,
     selection: GroupRef,
     x: f32,
     y: f32,
@@ -232,7 +232,7 @@ struct Rally {
 fn rally_goal(
     host: &mut impl Host,
     building: &EeUnitRecord,
-    owner: PlayerRef,
+    owner: Option<PlayerHandle>,
     x: f32,
     y: f32,
     target: &EeUnitRecord,
@@ -335,7 +335,7 @@ fn rally_goal(
 #[allow(clippy::too_many_arguments)]
 pub fn set_rally_goal(
     host: &mut impl Host,
-    player: PlayerRef,
+    player: Option<PlayerHandle>,
     building_id: u32,
     x: f32,
     y: f32,
@@ -347,7 +347,7 @@ pub fn set_rally_goal(
         return;
     };
     let building = source.building;
-    let owner = PlayerRef(PlayerHandle::opt_u64(building.player));
+    let owner = building.player;
     let rally = if let Some((target, hostile)) = source.target {
         rally_goal(host, &building, owner, x, y, &target, hostile, sim_world)
     } else {
@@ -540,8 +540,8 @@ mod tests {
     const Q: usize = 0x600;
     const S: usize = 0x10;
 
-    fn r<T: From<usize>>(raw: usize) -> T {
-        raw.into()
+    fn r<T: crate::units::host::Numbered>(tag: usize) -> T {
+        T::numbered(tag)
     }
 
     fn unit(id: u32, player: usize, unit_type: i64, category: i64) -> EeUnitRecord {

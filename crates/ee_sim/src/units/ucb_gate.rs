@@ -647,9 +647,8 @@ pub mod game {
                 .read(
                     self.0,
                     |world, map| {
-                        let points = pieces.map(|piece| {
-                            unit_geom::position_of_in(world, rec::UnitKey::ComplexOf(UnitHandle::opt_u64(piece)))
-                        });
+                        let points =
+                            pieces.map(|piece| unit_geom::position_of_in(world, rec::UnitKey::ComplexOf(piece)));
                         points.map(|p| (p, map.terrain.mesh_z(p[0], p[1])))
                     },
                     sim_world,
@@ -657,13 +656,8 @@ pub mod game {
                 .expect("terrain map")
         }
         fn place_post(&mut self, piece: Option<UnitHandle>, point: [f32; 3], sim_world: &mut crate::World) {
-            let complex = rec::with_unit_in(
-                self.0,
-                rec::UnitKey::ComplexOf(UnitHandle::opt_u64(piece)),
-                crate::world::Unit::key,
-                sim_world,
-            )
-            .flatten();
+            let complex =
+                rec::with_unit_in(self.0, rec::UnitKey::ComplexOf(piece), crate::world::Unit::key, sim_world).flatten();
             u12a_small::game::cu_set_location(self.0, complex, point[0], point[1], point[2], true, sim_world);
         }
         fn set_health(&mut self, piece: Option<UnitHandle>, health: f32, sim_world: &mut crate::World) {
@@ -728,9 +722,7 @@ pub mod game {
                 self.0,
                 |world, first| {
                     let piece = world.units().handle_of_opt(first.and_then(|u| u.unit.mComplexUnit));
-                    let previous = rec::UnitKey::ComplexOf(UnitHandle::opt_u64(b))
-                        .resolve(world)
-                        .map_or(0, |(_, u)| u.as_handle());
+                    let previous = rec::UnitKey::ComplexOf(b).resolve(world).map_or(0, |(_, u)| u.as_handle());
                     (piece, previous)
                 },
                 sim_world,
@@ -743,13 +735,9 @@ pub mod game {
             );
         }
         fn start(&mut self, piece: Option<UnitHandle>, action: u32, sim_world: &mut crate::World) {
-            let complex = rec::with_unit_in(
-                self.0,
-                rec::UnitKey::ComplexOf(UnitHandle::opt_u64(piece)),
-                crate::world::Unit::as_handle,
-                sim_world,
-            )
-            .unwrap_or_default();
+            let complex =
+                rec::with_unit_in(self.0, rec::UnitKey::ComplexOf(piece), crate::world::Unit::as_handle, sim_world)
+                    .unwrap_or_default();
             cu_body::start_action(
                 &mut Game::for_owner(self.0),
                 UnitHandle::from_u64(complex),
@@ -853,7 +841,7 @@ pub mod game {
             )
         }
         fn is_head(&mut self, unit: Option<UnitHandle>, sim_world: &crate::World) -> bool {
-            self.inspect_unit(unit, |_, u| u.previous_part_handle() == 0 && u.next_part_handle() != 0, sim_world)
+            self.inspect_unit(unit, |_, u| u.previous_part_key().is_none() && u.next_part_key().is_some(), sim_world)
                 .unwrap_or(false)
         }
     }

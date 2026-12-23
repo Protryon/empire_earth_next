@@ -793,8 +793,6 @@ fn herd_territories_rebind_in_order_and_leader_and_prey_retain_independently() {
     use ee_sim::{
         astar::{cm_host, cm_io, continent_grid::TilePoint, world_view::install_manager},
         cp::herd::NO_UNIT,
-        ids::HerdHandle,
-        units::player_lists::PlayerList,
     };
     fn habitat(radius: i32) -> World {
         let mut world = empty();
@@ -837,8 +835,8 @@ fn herd_territories_rebind_in_order_and_leader_and_prey_retain_independently() {
             world.units_mut().add_holder(key);
             world.units_mut().add_holder(key);
         }
-        world.player_mut(slot()).unwrap().lists.get_or_insert_with(Default::default)[PlayerList::Herds] =
-            vec![first.raw_u64(), other.raw_u64()];
+        world.player_mut(slot()).unwrap().lists.get_or_insert_with(Default::default).herds =
+            vec![Some(first), Some(other)];
         cm_host::area_create_in(
             world,
             first,
@@ -850,7 +848,7 @@ fn herd_territories_rebind_in_order_and_leader_and_prey_retain_independently() {
         let manager = install_manager(world);
         manager.last_serial = 75;
         manager.tables_mut().add_area(75, first);
-        (first.raw_u64(), territory)
+        (first, territory)
     });
     let bytes = save(&source);
     assert_eq!(&bytes[..4], b"EEUK");
@@ -883,9 +881,9 @@ fn herd_territories_rebind_in_order_and_leader_and_prey_retain_independently() {
         target.update(|w| archive.restore(w)).unwrap();
         check(target, [vec![], vec![A, B], vec![]], [4, 4]);
         target.inspect(|world| {
-            let handles = &world.player(slot()).unwrap().lists.as_deref().unwrap()[PlayerList::Herds];
+            let handles = &world.player(slot()).unwrap().lists.as_deref().unwrap().herds;
             assert_eq!(handles.len(), 2);
-            assert_ne!(handles[0], old);
+            assert_ne!(handles[0], Some(old));
             assert_eq!(world.area_ids.herd, 37);
             assert_eq!(cm_io::area_bytes(world, handles[0]), territory);
             let first = world.areas().herd_fields(handles[0]).unwrap();
@@ -895,7 +893,7 @@ fn herd_territories_rebind_in_order_and_leader_and_prey_retain_independently() {
             assert_eq!(first.mLists.units, [A, B]);
             for id in [A, B] {
                 let unit = world.units().get_by_saved(SavedUnitId::new(id)).unwrap();
-                assert_eq!(unit.complex.mHerd, HerdHandle::from_u64(handles[0]));
+                assert_eq!(unit.complex.mHerd, handles[0]);
             }
         });
         assert_eq!(save(target), bytes);

@@ -340,7 +340,7 @@ mod tests {
             unit.rts.mUnitID = id;
             let (_, unit) = w.units_mut().insert_unit(unit, false);
             let bucket = &mut w.player_mut(slot).unwrap().buckets[id as usize & 0x7f];
-            bucket.first = unit.raw();
+            bucket.first = Some(unit);
             bucket.count = 1;
             assert_eq!(
                 input.prepare(&w),
@@ -367,7 +367,7 @@ mod tests {
             let (id, handle) = world.units_mut().insert(unit, false);
             world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = complex.then_some(id);
             let bucket = &mut world.player_mut(owner).unwrap().buckets[number as usize & 0x7f];
-            bucket.first = handle as usize;
+            bucket.first = crate::ids::UnitHandle::from_u64(handle);
             bucket.count = 1;
             id
         });

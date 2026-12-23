@@ -79,8 +79,8 @@ impl PlayerArchive for Driver<'_> {
         members::transfer_rts(self.owner, self.player, self.file, true, sim_world)
     }
     type HerdSnapshot = ee_sim::cp::herd_game::HerdArchive;
-    fn new_herd(&mut self, sim_world: &mut ee_sim::World) -> u64 {
-        ee_sim::cp::herd_game::new_default(self.owner, sim_world).raw_u64()
+    fn new_herd(&mut self, sim_world: &mut ee_sim::World) -> ee_sim::ids::HerdHandle {
+        ee_sim::cp::herd_game::new_default(self.owner, sim_world)
     }
     fn transfer_herd(&mut self, herd: Self::HerdSnapshot, sim_world: &mut ee_sim::World) -> i32 {
         ee_sim::cp::herd_game::transfer(

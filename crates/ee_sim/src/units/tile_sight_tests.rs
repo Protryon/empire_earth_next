@@ -1,6 +1,6 @@
 use super::*;
-use crate::ids::PlayerId;
-use crate::units::player_lists::{EeUnitsPlayerLists, PlayerList};
+use crate::ids::{PlayerHandle, PlayerId};
+use crate::units::player_lists::EeUnitsPlayerLists;
 use crate::world::{Map, Player};
 
 const SIZE: usize = 16;
@@ -96,8 +96,7 @@ fn a_tile_counts_each_player_in_its_half() {
 fn shared_sight_reaches_the_allies_that_share_it_in_reverse_order() {
     let (mut w, p) = fixture();
     let tile = tile_at(&w, None, [4, 4]);
-    w.player_by_handle_mut(p[1]).unwrap().lists.as_deref_mut().unwrap()[PlayerList::Allies]
-        .extend(p[2..].iter().map(|p| p.raw_u64()));
+    w.player_by_handle_mut(p[1]).unwrap().lists.as_deref_mut().unwrap().allies.extend(&p[2..]);
     for i in [1, 2, 4] {
         w.player_by_handle_mut(p[i]).unwrap().saved.mSharedLOS = true;
     }
@@ -121,12 +120,11 @@ fn ally_walk_samples_count_after_owner_and_rereads_handles_after_each_callback()
     let mut change = Change::player(true, true, Some(p[1]), Some(tile), [1, 1]);
     assert_eq!(change.advance(&mut w, None), Some((tile.unwrap(), Some(p[1]))));
     assert_eq!(w.map().unwrap().tile(1, 1).unwrap().visibility(2), 0);
-    w.player_by_handle_mut(p[1]).unwrap().lists.as_deref_mut().unwrap()[PlayerList::Allies]
-        .extend(p[2..4].iter().map(|p| p.raw_u64()));
+    w.player_by_handle_mut(p[1]).unwrap().lists.as_deref_mut().unwrap().allies.extend(&p[2..4]);
     assert_eq!(change.advance(&mut w, None), Some((tile.unwrap(), Some(p[3]))));
-    let allies = &mut w.player_by_handle_mut(p[1]).unwrap().lists.as_deref_mut().unwrap()[PlayerList::Allies];
-    allies[0] = p[4].raw_u64();
-    allies.push(p[2].raw_u64());
+    let allies = &mut w.player_by_handle_mut(p[1]).unwrap().lists.as_deref_mut().unwrap().allies;
+    allies[0] = p[4];
+    allies.push(p[2]);
     assert_eq!(apply(&mut w, change), [p[4]]);
     assert_eq!(w.map().unwrap().tile(1, 1).unwrap().visibility(2), 0);
 }

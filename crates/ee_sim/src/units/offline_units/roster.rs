@@ -45,9 +45,9 @@ impl UnitArchive {
             && !world.unit_store.contains(r.mUnitID)
             && crate::units::ffi::UnitLookup::Held.resolve_in(world, r.mUnitID) == 0
             && r.mPlayer.and_then(|id| world.player(id)).is_none_or(|seat| {
-                seat.objects.mFirstUnit.raw() as u64 != u.as_handle()
-                    && seat.objects.mLastUnit.raw() as u64 != u.as_handle()
-                    && seat.buckets[SavedUnitId::new(r.mUnitID).sequence() as usize & 127].first as u64 != u.as_handle()
+                seat.objects.mFirstUnit != u.key()
+                    && seat.objects.mLastUnit != u.key()
+                    && seat.buckets[SavedUnitId::new(r.mUnitID).sequence() as usize & 127].first != u.key()
             })
     }
 

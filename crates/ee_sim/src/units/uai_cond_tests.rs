@@ -490,7 +490,7 @@ fn a_launch_drops_a_vanished_exiting_unit() {
     let mut player = Box::new(crate::world::Player::new());
     player.rts.mPlayerID = 1;
     player.objects.mAirTraffic[0] = Some(controller);
-    player.buckets[1].first = plane.raw();
+    player.buckets[1].first = Some(plane);
     player.buckets[1].count = 1;
     let mut header = FakeWorld::default();
     header.rts.mNumPlayers = 2;

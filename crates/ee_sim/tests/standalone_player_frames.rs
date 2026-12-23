@@ -5,7 +5,6 @@ use ee_sim::netmsg::batch::TickHeader;
 use ee_sim::netmsg::bodies::replay::{Cursor, Error, LocalInputs, Message, Rules, Supplement};
 use ee_sim::netmsg::records::{record_member, EE_NETMSG_RECORD_BYTES};
 use ee_sim::units::game_over::OfflineVictory;
-use ee_sim::units::player_objects::UnitPtrHandle;
 use ee_sim::world::{game_hooks::WorldStore, Group, GroupKind, Player, Unit, UnitClass};
 
 const RULES: Rules = Rules { ticks_per_second: 2, cheats_enabled: false, victory: None };
@@ -91,7 +90,7 @@ fn collision_mode_is_sampled_per_message_and_propagates_to_other_owners_sea_unit
             let selected = ee_sim::ids::GroupId::from_raw(alloc(GroupKind::Selected, vec![]) as u64);
             let saved = std::array::from_fn(|_| ee_sim::ids::GroupId::from_raw(alloc(GroupKind::Saved, vec![]) as u64));
             let p = world.player_mut(player(seat)).unwrap();
-            p.objects.mFirstUnit = UnitPtrHandle::from_raw(handle.raw());
+            p.objects.mFirstUnit = Some(handle);
             p.objects.mActiveGroup = active;
             p.objects.mSelectedGroup = selected;
             p.objects.mGroups = saved;

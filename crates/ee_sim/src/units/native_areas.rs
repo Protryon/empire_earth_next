@@ -1,12 +1,7 @@
 //! Native player areas are decoded before the continent serial table. The
 //! player buckets used to repair herd members become available later.
 use super::{super::NativeRoster, NativePlayerState, NativePlayers};
-use crate::{
-    cp::herd_world,
-    ids::HerdHandle,
-    units::{player_lists::PlayerList, town_split},
-    World,
-};
+use crate::{cp::herd_world, ids::HerdHandle, units::town_split, World};
 
 pub(super) fn stage_areas(
     world: &mut World,
@@ -21,7 +16,7 @@ pub(super) fn stage_areas(
         let id = state.staged.player.player;
         let handle = world.player_key(id).ok_or("missing native area player")?;
         let lists = world.player(id).and_then(|p| p.lists.as_deref()).ok_or("missing native area lists")?;
-        if !lists[PlayerList::Towns].is_empty() || !lists[PlayerList::Herds].is_empty() {
+        if !lists.towns.is_empty() || !lists.herds.is_empty() {
             return Err("occupied native area lists");
         }
         if let Some(rows) = towns.players.get(&u32::from(id.raw())) {
@@ -32,7 +27,7 @@ pub(super) fn stage_areas(
                 return Err("invalid native herd owner");
             }
             let area = herd_world::stage_native(world, herd)?;
-            world.player_mut(id).unwrap().lists.as_mut().unwrap()[PlayerList::Herds].push(area.raw_u64());
+            world.player_mut(id).unwrap().lists.as_mut().unwrap().herds.push(Some(area));
         }
     }
     // EEApplySavedTowns restores the more specific town counter after
@@ -45,12 +40,12 @@ impl NativePlayerState {
     fn staged_herds(&self, world: &World) -> Result<Vec<HerdHandle>, &'static str> {
         let id = self.staged.player.player;
         let player = world.player(id).ok_or("missing native herd owner")?;
-        let handles = &player.lists.as_deref().ok_or("missing native herd list")?[PlayerList::Herds];
+        let handles = &player.lists.as_deref().ok_or("missing native herd list")?.herds;
         // A players-only candidate has no terrain or area serials yet.
         if !handles.is_empty() && handles.len() != self.herds.len() {
             return Err("incomplete native herd list");
         }
-        handles.iter().map(|&herd| HerdHandle::from_u64(herd).ok_or("missing native herd")).collect()
+        handles.iter().map(|&herd| herd.ok_or("missing native herd")).collect()
     }
 
     pub(super) fn link_herds(&self, world: &mut World) -> Result<(), &'static str> {

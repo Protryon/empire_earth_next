@@ -53,8 +53,7 @@ pub fn ui_frame_starting(
                 |p| p.objects.mSelectedViewedUnit,
                 sim_world,
             )
-            .raw()
-                != 0);
+            .is_some());
 }
 
 /// EEROUserInterface::SceneStarting: the z buffer cleared under the bottom-right panel, and under the unit panel when

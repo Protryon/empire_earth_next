@@ -244,7 +244,7 @@ pub fn fill_object_fields<H: FillHost>(
         out.f1c = 0.0;
     }
     let editor_selected = unit.rts_fields().mIsEditorSelected;
-    if unit.handle() == player.viewed_unit_handle() || frame.free_camera && (editor_selected || picked(frame, id)) {
+    if player.viewed_unit_key() == Some(unit.key()) || frame.free_camera && (editor_selected || picked(frame, id)) {
         out.selection_size = class.unit_class().fields.mSelectionSize;
         selected = true;
     }
@@ -362,7 +362,7 @@ pub fn fill_unit_fields<H: FillHost>(
             host.parts(out, ch);
         }
         let selected = (!frame.free_camera
-            && (host.group_contains(current.key(), ch) || current.selected_viewed_unit_handle() == unit.handle()))
+            && (host.group_contains(current.key(), ch) || current.selected_viewed_unit_key() == Some(unit.key())))
             || (frame.free_camera && editor_selected)
             || picked(frame, unit.id());
         if selected {
@@ -429,7 +429,7 @@ pub fn fill_unit_fields<H: FillHost>(
         }
     } else {
         out.head.scale = stats.scale();
-        if unit.handle() == current.selected_viewed_unit_handle()
+        if current.selected_viewed_unit_key() == Some(unit.key())
             || (frame.free_camera && editor_selected)
             || picked(frame, unit.id())
         {

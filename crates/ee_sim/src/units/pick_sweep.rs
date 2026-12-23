@@ -72,7 +72,7 @@ enum Sweep {
 
 /// The next player's slot remains part of each pick case, including an empty slot.
 struct List {
-    player: u64,
+    player: Option<PlayerHandle>,
     index: i32,
     ids: Vec<u32>,
 }
@@ -108,14 +108,15 @@ fn sweep_records(
     }
 }
 
+use crate::ids::PlayerHandle;
 use crate::world::view::WorldView;
 
 pub(super) const PICK_TAG: u32 = u32::from_le_bytes(*b"USPK");
 pub(super) const FILL_TAG: u32 = u32::from_le_bytes(*b"USFL");
 
 /// `EEWorld::GetPlayerIndex` uses the last match and -1 for none.
-pub(super) fn player_index(view: &WorldView<'_>, player: u64) -> i32 {
-    (0..view.num_players() as usize).rfind(|&i| view.player_handle(i).unwrap_or(0) == player).map_or(-1, |i| i as i32)
+pub(super) fn player_index(view: &WorldView<'_>, player: Option<PlayerHandle>) -> i32 {
+    (0..view.num_players() as usize).rfind(|&i| view.player_key(i) == player).map_or(-1, |i| i as i32)
 }
 
 /// The two sweep inputs follow the same linked lists. Retain empty slots
@@ -130,7 +131,7 @@ impl SelectionInputs {
         let (picks, fills) = (0..view.num_players() as usize)
             .map(|i| {
                 let Some(owner) = view.in_arena(world).player(i) else { return (None, None) };
-                let player = owner.handle();
+                let player = Some(owner.key());
                 let index = player_index(&view, player);
                 let mut picks = List { player, index, ids: Vec::new() };
                 let mut fills = List { player, index, ids: Vec::new() };
@@ -162,7 +163,7 @@ mod tests {
 
     #[test]
     fn a_shared_store_emits_all_picks_before_the_fill_cases() {
-        let slot = || Some(List { player: PlayerHandle::fixture(11).raw_u64(), index: 4, ids: vec![] });
+        let slot = || Some(List { player: Some(PlayerHandle::fixture(11)), index: 4, ids: vec![] });
         let sample = SelectionInputs { picks: vec![slot(), None], fills: vec![slot(), None] };
         let rows = sample.records(&crate::World::new());
         let picks = pick_cases(&[], &[]).len();
@@ -178,7 +179,7 @@ mod tests {
         use crate::units::store::{EeUnitRecord, EE_UNIT_COMPLEX_SELF};
         let mut world = crate::World::new();
         let mut expected = Vec::new();
-        let list = || vec![Some(List { player: PlayerHandle::fixture(11).raw_u64(), index: 0, ids: vec![1, 2, 99] })];
+        let list = || vec![Some(List { player: Some(PlayerHandle::fixture(11)), index: 0, ids: vec![1, 2, 99] })];
         let mut rows = std::collections::BTreeMap::new();
         for (id, player) in [(1, 11), (2, 22)].map(|(id, player)| (id, Some(PlayerHandle::fixture(player)))) {
             let row = EeUnitRecord {
@@ -222,9 +223,9 @@ mod tests {
             );
         }
         let lists = [
-            Some(List { player: PlayerHandle::fixture(11).raw_u64(), index: 0, ids: vec![1] }),
+            Some(List { player: Some(PlayerHandle::fixture(11)), index: 0, ids: vec![1] }),
             None,
-            Some(List { player: 22, index: 2, ids: vec![2] }),
+            Some(List { player: Some(PlayerHandle::fixture(22)), index: 2, ids: vec![2] }),
         ];
         let mut records = Vec::new();
         sweep_records(Sweep::Pick, &lists, &mut store, |r| records.push(r));

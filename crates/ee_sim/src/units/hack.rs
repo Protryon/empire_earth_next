@@ -4,7 +4,8 @@
 //! whether its four corners are on the map. The creations (the unit at the ground point facing pi, its reload and
 //! power; the building at its corner, built; the creation sounds) are host calls.
 
-use crate::units::host::{ConstructionHost, PlayerRef};
+use crate::ids::PlayerHandle;
+use crate::units::host::ConstructionHost;
 
 /// `kNoUnitClass` as the message's `int32_t`
 const NO_UNIT_CLASS: i32 = -1;
@@ -53,7 +54,7 @@ impl Request {
 #[cfg(not(test))]
 impl super::player::PlayerQuery for Request {
     type Output = (i32, Option<Placement>);
-    fn read(self, world: &crate::World, sender: Option<crate::ids::PlayerHandle>) -> Self::Output {
+    fn read(self, world: &crate::World, sender: Option<PlayerHandle>) -> Self::Output {
         let unit_type = self.class(|| {
             crate::world::PlayerView::from_world_handle(world, sender)
                 .map_or(0, |p| p.player().fields.mHackUnitClass as i32)
@@ -98,7 +99,7 @@ pub(super) fn building_origin(
 /// keeps (the sender's cheat class when it named none).
 pub fn hack_new_unit(
     host: &mut impl ConstructionHost,
-    sender: PlayerRef,
+    sender: Option<PlayerHandle>,
     unit_type: i32,
     x: f32,
     y: f32,
@@ -122,7 +123,7 @@ mod tests {
     use super::*;
     use crate::units::host::tests::{Call, MockHost};
 
-    const P: PlayerRef = PlayerRef(0x500);
+    const P: Option<PlayerHandle> = Some(PlayerHandle::fixture(0x500));
 
     fn host() -> MockHost {
         let mut h = MockHost { class_count: 100, hack_class: 6, scale: 3.0, map_size: 50, ..Default::default() };

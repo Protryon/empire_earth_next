@@ -114,11 +114,11 @@ pub(super) fn begin_move(
         return None;
     }
     if !update {
-        write_position(world, UnitHandle::from_u64(unit)?, to);
+        write_position(world, unit?, to);
         return None;
     }
     let origin = record.map(|u| MoveOrigin::read(world, u)).unwrap_or_default();
-    Some(origin.prepare(world, UnitHandle::from_u64(unit)?, to))
+    Some(origin.prepare(world, unit?, to))
 }
 
 impl MoveOrigin {

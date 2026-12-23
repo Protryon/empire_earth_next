@@ -1215,7 +1215,6 @@ mod tests {
 
     #[test]
     fn repair_retains_the_live_point_even_when_the_route_is_missing() {
-        use crate::units::player_lists::PlayerList;
         let mut world = crate::World::new();
         let pid = crate::ids::PlayerId::new(1).unwrap();
         let mut unit = Box::new(crate::world::Unit::new(true));
@@ -1226,7 +1225,7 @@ mod tests {
         let route = world.patrol_groups().get(group).unwrap().id();
         let mut player = Box::new(crate::world::Player::new());
         player.lists = Some(Box::default());
-        player.lists.as_mut().unwrap()[PlayerList::Patrols].push(group.to_raw());
+        player.lists.as_mut().unwrap().patrols.push(group);
         world.set_player(pid, player);
         let before = world.units().holders(key).unwrap();
         for (index, (saved, expected, result)) in

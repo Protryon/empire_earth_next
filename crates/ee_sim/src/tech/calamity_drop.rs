@@ -305,7 +305,7 @@ mod tests {
         assert_eq!(dropped.complex(&world), None);
         world.units_mut().get_mut(part).unwrap().unit.mComplexUnit = Some(complex);
         world.units_mut().get_mut(complex).unwrap().complex.mVelocity = 3.;
-        assert_eq!(world.units().handle_of_opt(dropped.complex(&world)), handle.raw_u64());
+        assert_eq!(world.units().key_of_opt(dropped.complex(&world)), Some(handle));
         let at = Ge3DPoint::new(5.25, 6.75, 4.);
         dropped.launch(&mut world, at);
         let shot = &world.units().get(complex).unwrap().complex;
