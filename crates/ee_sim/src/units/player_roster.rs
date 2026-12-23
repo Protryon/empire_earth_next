@@ -930,7 +930,7 @@ mod tests {
                 Release { unit: LifecycleUnit::read(unit, w.units().get_by_handle(unit)), index: index + 1 }
             );
             if index == 0 {
-                assert_eq!(next(&w, a), b.raw_u64());
+                assert_eq!(next(&w, a), Some(b));
                 // An additional kill from a callback must join this pass.
                 w.player_by_handle_mut(p).unwrap().lists.as_mut().unwrap().killed.push(a);
             }

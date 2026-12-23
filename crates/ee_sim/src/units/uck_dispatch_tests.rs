@@ -324,13 +324,16 @@ fn unit_sound_snapshots_tile_or_model_and_defers_priest_visibility() {
     let (linked, handle) = w.units_mut().insert(model, true);
     w.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(linked);
     assert!(SpatialSound::for_kind(&w, UnitHandle::from_u64(unit), SoundKind::HelicopterPriest).visibility.is_none());
-    assert_eq!(SpatialSound::for_kind(&w, UnitHandle::from_u64(unit), SoundKind::LandPriest).visibility, Some(handle));
+    assert_eq!(
+        SpatialSound::for_kind(&w, UnitHandle::from_u64(unit), SoundKind::LandPriest).visibility,
+        Some(UnitHandle::from_u64(handle))
+    );
     w.units_mut().get_mut(id).unwrap().rts.mTileNode = crate::ids::TileNodeHandle::from_raw(1);
     let priest = SpatialSound::for_kind(&w, UnitHandle::from_u64(unit), SoundKind::HelicopterPriest);
     let air = SpatialSound::for_kind(&w, UnitHandle::from_u64(unit), SoundKind::Air);
     w.units_mut().remove(linked);
     assert_eq!(priest.point, [4.25, 5.75, 8.]);
-    assert_eq!(priest.visibility, Some(handle));
+    assert_eq!(priest.visibility, Some(UnitHandle::from_u64(handle)));
     // No listener is published. Noted moving samples skip Doppler, while
     // air uses the origin without emitting a utility record.
     assert!(priest.motion.is_none());

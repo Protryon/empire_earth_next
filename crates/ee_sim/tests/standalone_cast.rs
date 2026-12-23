@@ -997,11 +997,7 @@ fn drop_object_keeps_the_launch_point_and_skips_creation_if_the_caster_dies() {
         [Output::Effect {
             request: EffectRequest {
                 graphic_effect: session.store.shared().graphic_effects.get(0) as u64,
-                place: EffectPlace::UnitToPoint {
-                    unit: ee_sim::ids::UnitHandle::from_u64(unit),
-                    at: Ge3DPoint::new(5., 7., 0.),
-                    goal_index: 0
-                },
+                place: EffectPlace::UnitToPoint { unit: Some(unit), at: Ge3DPoint::new(5., 7., 0.), goal_index: 0 },
             },
             reserved: None,
         }]
@@ -1083,12 +1079,7 @@ fn teleport_rejects_a_dead_caster_at_start_and_releases_one_dying_before_hold() 
             use ee_sim::world::effects::{EffectPlace, EffectRequest};
             use ee_sim::world::outputs::Output;
             let unit = session.store.inspect(|world| world.units().key_of(session.ids[0]).unwrap());
-            let place = EffectPlace::Unit {
-                unit: ee_sim::ids::UnitHandle::from_u64(unit),
-                keeps_unit: false,
-                tag_point: 0,
-                goal_index: 0,
-            };
+            let place = EffectPlace::Unit { unit: Some(unit), keeps_unit: false, tag_point: 0, goal_index: 0 };
             let request = EffectRequest { graphic_effect: session.store.shared().graphic_effects.get(0) as u64, place };
             assert_eq!(events, [Output::Effect { request, reserved: None }]);
         }
@@ -1448,7 +1439,7 @@ fn hurricane_launches_above_the_target_and_expires_even_if_spawn_fails() {
     let session = Session::disaster(HURRICANE);
     let unit = session.store.inspect(|world| world.units().key_of(session.ids[0]).unwrap());
     let place = EffectPlace::UnitToPoint {
-        unit: ee_sim::ids::UnitHandle::from_u64(unit),
+        unit: Some(unit),
         at: ee_base::math::types::Ge3DPoint::new(6.5, 7.5, 2.),
         goal_index: 0,
     };

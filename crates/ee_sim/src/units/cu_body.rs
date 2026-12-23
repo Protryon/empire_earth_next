@@ -238,7 +238,7 @@ pub trait UnitProperties {
     );
 
     #[cfg(test)]
-    fn unit_tile(&mut self, unit: Option<UnitHandle>, sim_world: &crate::World) -> u64;
+    fn unit_tile(&mut self, unit: Option<UnitHandle>, sim_world: &crate::World) -> Option<crate::ids::TileHandle>;
     #[cfg(test)]
     fn goal_queue_count(&mut self, unit: Option<UnitHandle>, sim_world: &mut crate::World) -> usize;
     #[cfg(test)]
@@ -619,7 +619,12 @@ pub trait UnitActions {
         sim_world: &mut crate::World,
     );
     #[cfg(test)]
-    fn follow_waypoint(&mut self, unit: Option<UnitHandle>, old_tile: u64, sim_world: &crate::World);
+    fn follow_waypoint(
+        &mut self,
+        unit: Option<UnitHandle>,
+        old_tile: Option<crate::ids::TileHandle>,
+        sim_world: &crate::World,
+    );
     #[cfg(test)]
     fn initialize_collision(
         &mut self,

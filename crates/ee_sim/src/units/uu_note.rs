@@ -498,10 +498,10 @@ mod tests {
     fn capture_ids_use_the_borrowed_world_and_preserve_nulls() {
         let mut world = crate::World::new();
         let player = world.register_unplaced_player(Box::default());
-        assert!(noted_units(&world, &[0]).is_empty());
+        assert!(noted_units(&world, &[UnitHandle::fixture(1)]).is_empty());
         assert_eq!(noted_player(&world, Some(player)), -2);
         world.unit_diagnostics.utility_host.active = true;
-        assert_eq!(noted_units(&world, &[0, 0]), [(-2_i32) as u32; 2]);
+        assert_eq!(noted_pieces(&world, &[None, None]), [(-2_i32) as u32; 2]);
         assert_eq!(noted_unit(&world, None), -2);
         assert_eq!(noted_player(&world, Some(player)), i64::from(world.player_by_handle(player).unwrap().raw_id()));
         assert_eq!(noted_player(&noted_world(0), Some(player)), -2);

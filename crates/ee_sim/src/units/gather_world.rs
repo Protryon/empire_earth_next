@@ -623,12 +623,12 @@ mod tests {
         let boat = add(2, CATEGORY_NAVAL_CITIZEN);
         let blocker = add(3, 3);
         let mut space = GatherSpace::around(2, 1);
-        space.visit(&world, worker, Some(vec![0, land, boat, blocker]));
+        space.visit(&world, worker, Some([0, land, boat, blocker].map(UnitHandle::from_u64).to_vec()));
         assert_eq!(space.0, 4);
         space.visit(&world, worker, None);
         assert!(space.available(2, 3));
         assert!(!space.available(3, 3));
-        space.visit(&world, worker, Some(vec![blocker, blocker]));
+        space.visit(&world, worker, Some([blocker, blocker].map(UnitHandle::from_u64).to_vec()));
         assert_eq!(space.0, 1);
     }
 

@@ -142,7 +142,7 @@ fn herds_skip_missing_and_inactive_slots_and_recheck_after_update() {
             panic!("ended herd")
         };
         assert_eq!(index, 1);
-        assert_eq!(members, [91]);
+        assert_eq!(members, [UnitHandle::fixture(91)]);
         let Some((_, PlayerAction::UpdateHerd { index, herd })) = sweep
             .advance(&mut world, PlayerResume::HerdKilled { player: PlayerHandle::from_u64(player).unwrap(), index })
         else {

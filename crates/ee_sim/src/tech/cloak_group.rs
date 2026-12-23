@@ -175,7 +175,7 @@ fn prepare(step: UnitStep<'_>, cost: i32) -> Option<[i32; 2]> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    fn capitol(world: &mut World, [x, y]: [i32; 2]) -> u64 {
+    fn capitol(world: &mut World, [x, y]: [i32; 2]) -> UnitHandle {
         let mut unit = Box::new(crate::world::Unit::new(true));
         unit.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
         unit.unit.mHitPoints = 1;
@@ -183,7 +183,7 @@ mod tests {
         unit.rts.mTileY = y;
         unit.physical_model.location.m[0][3] = x as f32;
         unit.physical_model.location.m[1][3] = y as f32;
-        world.units_mut().insert(unit, false).1
+        world.units_mut().insert_unit(unit, false).1
     }
 
     #[test]
@@ -233,12 +233,7 @@ mod tests {
         }
         let visual = EffectRequest {
             graphic_effect: 39,
-            place: EffectPlace::Unit {
-                unit: crate::ids::UnitHandle::from_u64(caster),
-                keeps_unit: false,
-                tag_point: 0,
-                goal_index: 0,
-            },
+            place: EffectPlace::Unit { unit: Some(caster), keeps_unit: false, tag_point: 0, goal_index: 0 },
         };
         let owner: &dyn GameWorld = &TestOwner(std::sync::Mutex::new(world));
         let mut members = [member, member, second].into_iter();

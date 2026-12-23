@@ -263,7 +263,7 @@ fn camera_releases_keep_the_last_target_visible_until_teardown() {
     use crate::units::{cu_records::Release, step::UnitStep};
     let mut world = crate::World::new();
     let (id, unit) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(false)), false);
-    world.unit_ids.register(23, UnitHandle::from_u64(unit));
+    world.unit_ids.register(23, unit);
     world.units_mut().add_holder(id);
     let session = std::sync::Arc::downgrade(&world.shared);
     let camera = world.shared.camera.clone();
@@ -680,7 +680,7 @@ fn region_callback_observes_new_tiles_and_references_before_activation() {
     let mut owner = MoveOwner { world: &world, edits: 0 };
     let mut entry = || {
         let mut w = world.borrow_mut();
-        assert_eq!(w.map().unwrap().tile(0, 0).unwrap().units(), [Some(unit)]);
+        assert_eq!(w.map().unwrap().tile(0, 0).unwrap().units(), [unit]);
         assert_eq!(w.units().holders(key), Some(2));
         assert!(crate::app::active_ffi::active_list_in(&w, crate::app::active::StepList::Activate).is_empty());
         w.units_mut().get_mut(key).unwrap().unit.mComplexUnit = None;

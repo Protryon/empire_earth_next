@@ -160,7 +160,7 @@ fn goal_reads_follow_the_live_complex_parent_and_default_for_stale_handles() {
         (key, parent, part)
     });
     let before = host.session().inspect(|w| w.units().holders(key).unwrap());
-    assert_eq!(host.session().inspect(|w| crate::units::ffi::UnitLookup::Live.resolve_in(w, 91)), 0);
+    assert_eq!(host.session().inspect(|w| crate::units::ffi::UnitLookup::Live.resolve_in(w, 91)), None);
     use crate::combat::goal_heal::{heal_of_for, repair, EeCombatHealGoal};
     let goal = Some(GoalId::fixture(0x71000));
     let saved = GoalKind::Heal(EeCombatHealGoal { saved: std::num::NonZeroU32::new(91), ..Default::default() });

@@ -774,6 +774,7 @@ pub fn unload_transport(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ids::UnitHandle;
     use crate::units::host::tests::{Call, MockHost};
     use std::collections::BTreeMap;
 

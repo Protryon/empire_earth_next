@@ -424,7 +424,9 @@ fn issued_move_restores_its_contact_and_replaces_the_goal_without_a_leak() {
     let handle = actor.as_handle();
     let store = WorldStore::new(source);
     let destination = [10.5, 9.5, 0.];
-    store.update(|sim_world| UnitSweepHost(&store).order(handle, Order::Move(destination), sim_world));
+    store.update(|sim_world| {
+        UnitSweepHost(&store).order(UnitHandle::from_u64(handle).unwrap(), Order::Move(destination), sim_world)
+    });
     let bytes = store.update(|world| {
         let cx = &mut world.units_mut().get_mut(key).unwrap().complex;
         cx.mInitialContactLocation.x = 10.5;
@@ -452,7 +454,9 @@ fn issued_move_restores_its_contact_and_replaces_the_goal_without_a_leak() {
     assert_eq!((cx.mCollisionState, cx.mCollisionTile.mX, cx.mCollisionTile.mY), (2, 10, 6));
     assert_eq!(UnitArchive::capture(&dest).unwrap().encode().unwrap(), bytes);
     let restored = WorldStore::new(dest);
-    restored.update(|sim_world| UnitSweepHost(&restored).order(handle, Order::Move([1., 2., 0.]), sim_world));
+    restored.update(|sim_world| {
+        UnitSweepHost(&restored).order(UnitHandle::from_u64(handle).unwrap(), Order::Move([1., 2., 0.]), sim_world)
+    });
     restored.update(|world| {
         assert!(world.goals().get(goal).is_none());
         assert_eq!(world.goals().len(), 1);
@@ -561,7 +565,13 @@ fn attack_order(configure: fn(&mut World)) -> ee_sim::world::game_hooks::WorldSt
     seat.buckets[7].first = ee_sim::ids::UnitHandle::from_u64(target);
     seat.buckets[7].count = 1;
     let store = WorldStore::new(source);
-    store.update(|sim_world| UnitSweepHost(&store).order(actor, Order::Attack(target), sim_world));
+    store.update(|sim_world| {
+        UnitSweepHost(&store).order(
+            UnitHandle::from_u64(actor).unwrap(),
+            Order::Attack(UnitHandle::from_u64(target)),
+            sim_world,
+        )
+    });
     store
 }
 
@@ -608,9 +618,8 @@ fn attack_order_rebinds_both_units_and_releases_target_once() {
         assert_eq!(UnitArchive::capture(&dest).unwrap().encode().unwrap(), bytes);
     }
     let restored = WorldStore::new(dest);
-    restored.update(|sim_world| {
-        UnitSweepHost(&restored).order(ee_sim::ids::UnitHandle::opt_u64(attacker), Order::Move([1., 2., 0.]), sim_world)
-    });
+    restored
+        .update(|sim_world| UnitSweepHost(&restored).order(attacker.unwrap(), Order::Move([1., 2., 0.]), sim_world));
     restored.inspect(|w| {
         assert!(w.goals().get(goal).is_none());
         assert_eq!(w.units().holders(key), Some(1));
@@ -659,7 +668,9 @@ fn projectile_attack_counts_on_player_only_and_rejects_a_different_actor_classif
     }
     let actor = dest.units().get_by_saved(saved()).unwrap().as_handle();
     let restored = WorldStore::new(dest);
-    restored.update(|sim_world| UnitSweepHost(&restored).order(actor, Order::Move([1., 2., 0.]), sim_world));
+    restored.update(|sim_world| {
+        UnitSweepHost(&restored).order(UnitHandle::from_u64(actor).unwrap(), Order::Move([1., 2., 0.]), sim_world)
+    });
     restored.inspect(|w| {
         assert_eq!(w.units().holders(victim), Some(1));
         assert_eq!(w.units().get(victim).unwrap().complex.mNumAttackers, 0);
@@ -882,7 +893,9 @@ fn heal_order_keeps_its_initial_position_and_timer_then_releases_the_patient() {
     assert_eq!(dest.player(owner()).unwrap().fields.mNumAttacks, 0);
     assert_eq!(UnitArchive::capture(&dest).unwrap().encode().unwrap(), bytes);
     let restored = WorldStore::new(dest);
-    restored.update(|sim_world| UnitSweepHost(&restored).order(healer, Order::Move([1., 2., 0.]), sim_world));
+    restored.update(|sim_world| {
+        UnitSweepHost(&restored).order(UnitHandle::from_u64(healer).unwrap(), Order::Move([1., 2., 0.]), sim_world)
+    });
     restored.inspect(|w| {
         assert!(w.goals().get(goal).is_none());
         assert_eq!(w.units().holders(patient), Some(1));
@@ -982,7 +995,9 @@ fn gather_order_rebinds_resource_and_storage_as_independent_references() {
         assert_eq!(world.units().holders(key), Some(if same { 3 } else { 2 }));
         assert_eq!(UnitArchive::capture(&world).unwrap().encode().unwrap(), bytes);
         let restored = WorldStore::new(world);
-        restored.update(|sim_world| UnitSweepHost(&restored).order(actor, Order::Move([1., 2., 0.]), sim_world));
+        restored.update(|sim_world| {
+            UnitSweepHost(&restored).order(UnitHandle::from_u64(actor).unwrap(), Order::Move([1., 2., 0.]), sim_world)
+        });
         restored.inspect(|w| {
             assert!(w.goals().get(goal).is_none());
             assert_eq!(w.units().holders(key), Some(1));
@@ -1056,7 +1071,9 @@ fn active_gatherer_restores_capacity_and_last_resource_once_then_releases_both()
     });
     restored
         .update(|sim_world| set_last_resource(&mut game, ee_sim::ids::UnitHandle::from_u64(worker), None, sim_world));
-    restored.update(|sim_world| UnitSweepHost(&restored).order(worker, Order::Move([2., 3., 0.]), sim_world));
+    restored.update(|sim_world| {
+        UnitSweepHost(&restored).order(UnitHandle::from_u64(worker).unwrap(), Order::Move([2., 3., 0.]), sim_world)
+    });
     restored.inspect(|w| {
         assert_eq!(w.units().holders(resource), Some(1));
         UnitArchive::capture(w).unwrap();
@@ -1337,7 +1354,9 @@ fn active_builder_rebinds_technology_and_resumes_work_without_double_counting() 
         assert_eq!(w.units().get(site).unwrap().unit.mHitPoints, 84);
         assert_eq!(UnitArchive::capture(w).unwrap().encode().unwrap(), expected);
     });
-    restored.update(|sim_world| UnitSweepHost(&restored).order(new_worker, Order::Move([1., 2., 0.]), sim_world));
+    restored.update(|sim_world| {
+        UnitSweepHost(&restored).order(UnitHandle::from_u64(new_worker).unwrap(), Order::Move([1., 2., 0.]), sim_world)
+    });
     restored.inspect(|w| {
         assert_eq!(w.units().holders(site), Some(1));
         assert_eq!(w.units().get(site).unwrap().complex.mNumBuilders, 0);

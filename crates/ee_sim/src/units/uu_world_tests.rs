@@ -618,7 +618,7 @@ fn the_escape_point_flees_the_widest_gap() {
     assert_eq!(out, [6.0, 8.0]);
     // two attackers, north and east: between them, pushed out to the reach
     let north = w.add(8, 10, 1, 2, |_| {});
-    w.near = vec![east, north];
+    w.near = vec![handle(east), handle(north)];
     assert!(escape_point(&mut w, UnitHandle::from_u64(unit), complex, &mut out, sim_world));
     assert!(out[0] > 8.0 && out[1] > 8.0, "{out:?}");
 }

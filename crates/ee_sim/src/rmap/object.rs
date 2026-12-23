@@ -1471,7 +1471,7 @@ mod tests {
             map.set_grid_slot(x, 1, Some(i));
         }
         map.tile_mut(3, 1).unwrap().set_terrain_type(TERRAIN_CLIFF);
-        let handle = world.install_map(map).raw();
+        let handle = world.install_map(map);
         let mut line = WallLine { tiles: vec![[0, 1], [1, 1], [2, 1], [3, 1], [4, 1]], ..Default::default() };
         let class = crate::ids::ClassId::new(1);
         let original = world.unit_classes_mut().insert(class, crate::world::UnitClass::new());

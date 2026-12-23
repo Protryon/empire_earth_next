@@ -770,7 +770,7 @@ fn movement_map(world: &mut crate::World) -> Option<MapHandle> {
     movement_grid(world, 8)
 }
 
-fn movement_grid(world: &mut crate::World, size: usize) -> u64 {
+fn movement_grid(world: &mut crate::World, size: usize) -> Option<MapHandle> {
     let mut map = Box::new(crate::world::Map::new(1.0));
     map.rts.mSize = size as _;
     map.rts.mU19561C = 8;

@@ -423,7 +423,7 @@ impl ConversionHost for Priest {
             ConversionQuery::Area(area) => {
                 assert_eq!(area.converted, UnitHandle::from_raw(50));
                 if area.stats.replace(60).is_none() && self.area {
-                    area.near = vec![11, 12];
+                    area.near = [11, 12].map(UnitHandle::fixture).to_vec();
                 }
                 loop {
                     let Some(other) = area.near.pop() else {
@@ -431,7 +431,7 @@ impl ConversionHost for Priest {
                         assert_eq!((area.stats, area.old_player), (Some(60), crate::ids::PlayerHandle::from_raw(3)));
                         return ConversionProgress::Break(Some(crate::units::audio::Cue::mock(70)));
                     };
-                    let other = UnitHandle::from_u64(other);
+                    let other = Some(other);
                     let complex = self.base.complex_handle(other, sim_world);
                     if complex.is_some() {
                         break (other, complex);
@@ -869,7 +869,7 @@ fn conversion_area_resolves_parts_and_sight_again_after_each_callback() {
         converted: UnitHandle::from_u64(unit),
         old_player: None,
         stats: Some(5),
-        near: vec![unit, unit, unit, 0],
+        near: [unit, unit, unit, u64::MAX].map(|u| UnitHandle::from_u64(u).unwrap()).to_vec(),
     };
     let next = |area: &mut ConversionArea, world: &crate::World| {
         let player = query.resolve(world).view().and_then(|u| u.player_in(world));

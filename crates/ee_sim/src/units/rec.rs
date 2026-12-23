@@ -382,7 +382,7 @@ pub(super) struct ClassUnit<'w> {
 #[cfg(test)]
 mod terrain_tests {
     use super::{MapSource, MapWrite, TileSource};
-    use crate::ids::{MapHandle, TileHandle};
+    use crate::ids::{TileHandle, UnitHandle};
 
     #[test]
     fn order_inputs_require_standalone_rate_and_yield_to_empty_publication() {

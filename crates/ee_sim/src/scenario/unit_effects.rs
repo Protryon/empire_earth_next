@@ -1134,14 +1134,14 @@ fn names_graphics_and_casts_resolve_only_current_members() {
         let part = world.units().key_of(id).unwrap();
         world.groups_mut().get_raw_mut(group.to_raw()).unwrap().units =
             vec![part, crate::ids::UnitHandle::fixture(999), part];
-        (group, world.units().key_of(root).unwrap().raw_u64())
+        (group, world.units().key_of(root))
     });
     owner.update(|sim_world| {
         scene.records(
             |records| {
-                let mut members = vec![42];
+                let mut members = vec![crate::ids::UnitHandle::from_raw(42)];
                 records.garrison_members(Some(group), &mut members);
-                assert_eq!(members, [root_handle, 0, root_handle]);
+                assert_eq!(members, [root_handle, None, root_handle]);
                 records.garrison_members(None, &mut members);
                 assert!(members.is_empty());
             },
