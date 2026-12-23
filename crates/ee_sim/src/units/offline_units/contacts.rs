@@ -59,7 +59,11 @@ impl Contacts {
             let unit = handle(world, owner);
             for &peer in peers.iter().rev() {
                 let other = handle(world, peer);
-                crate::units::cu_cargo::add_contact_in(world, unit, other);
+                crate::units::cu_cargo::add_contact_in(
+                    world,
+                    crate::ids::UnitHandle::from_u64(unit),
+                    crate::ids::UnitHandle::from_u64(other),
+                );
             }
         }
     }

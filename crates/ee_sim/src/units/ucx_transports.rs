@@ -317,7 +317,7 @@ pub(crate) mod game {
         fn unload(&mut self, unit: u64, [x, y]: [i32; 2], tower: bool, sim_world: &mut crate::World) {
             cu_cargo::unload_cargo_at_tile(
                 &mut cu_body::game::Game::for_owner(self.records.owner),
-                unit,
+                crate::ids::UnitHandle::from_u64(unit),
                 i64::from(x),
                 i64::from(y),
                 tower,
@@ -325,15 +325,16 @@ pub(crate) mod game {
             );
         }
         fn unload_event(&mut self, unit: u64, [x, y]: [i32; 2], sim_world: &mut crate::World) {
-            cu_cargo::no_power(self.records.owner, unit, [x, y], sim_world);
+            cu_cargo::no_power(self.records.owner, crate::ids::UnitHandle::from_u64(unit), [x, y], sim_world);
         }
     }
     impl UcxRust for crate::units::uc_body::game::SessionGame<'_> {
         fn evacuate(&mut self, unit: u64, passengers: Vec<u64>, sim_world: &mut crate::World) {
-            cu_cargo::evacuate(self.records.owner, unit, passengers, sim_world);
+            let passengers = passengers.into_iter().map(crate::ids::UnitHandle::from_u64).collect();
+            cu_cargo::evacuate(self.records.owner, crate::ids::UnitHandle::from_u64(unit), passengers, sim_world);
         }
         fn clear_built(&mut self, unit: u64, sim_world: &mut crate::World) {
-            cu_body::game::clear_built(self.records.owner, unit, sim_world)
+            cu_body::game::clear_built(self.records.owner, crate::ids::UnitHandle::from_u64(unit), sim_world)
         }
     }
 }

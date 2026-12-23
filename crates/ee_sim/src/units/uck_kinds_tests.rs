@@ -94,7 +94,7 @@ fn arrival_and_room_use_the_most_specific_transport() {
         let mut c = UnitClass::new();
         c.fields.mCategory = category;
         let class = world.unit_classes_mut().insert(ClassId::new(category as u16), c);
-        Room::read(world, UnitQueries { unit: 0, class: Some(class) }, cargo)
+        Room::read(world, UnitQueries { unit: None, class: Some(class) }, cargo)
     };
     assert!(read(&mut world, 0x10).fits(&mut world, |_, _| unreachable!(), |_, _| unreachable!()));
     let fortress = read(&mut world, 0x1d);

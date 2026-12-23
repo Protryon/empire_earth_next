@@ -406,8 +406,8 @@ mod game {
         music_volume(if on { menu_volume() } else { 0.0 });
     }
 
-    fn game_window() -> usize {
-        crate::ui_host::obj_direct::game_window_os(crate::ui_host::obj_direct::game_window())
+    fn game_window() -> Option<GameWindow> {
+        crate::ui_host::obj_direct::game_window()
     }
 
     fn client_size() -> [i32; 2] {
@@ -444,14 +444,12 @@ mod game {
         lobby_unlock();
         plat::start_text_input();
         plat::show_cursor(true);
-        if mouse && window != 0 && w > 0 && h > 0 {
+        if let Some(window) = window.filter(|_| mouse && w > 0 && h > 0) {
             // the game's pointer is in back buffer pixels, the window's in client pixels
             let [cw, ch] = client_size();
             let x = (cursor[0] * cw as f32 / w as f32) as i32;
             let y = (cursor[1] * ch as f32 / h as f32) as i32;
-            if let Some(window) = GameWindow::from_raw(window) {
-                let _ = window.warp_mouse(x, y);
-            }
+            let _ = window.warp_mouse(x, y);
         }
     }
 
@@ -478,7 +476,7 @@ mod game {
             return;
         }
         let window = game_window();
-        let (pointer, size) = if window != 0 { (plat::mouse_state().0, client_size()) } else { ([0; 2], [0; 2]) };
+        let (pointer, size) = if window.is_some() { (plat::mouse_state().0, client_size()) } else { ([0; 2], [0; 2]) };
         lobby_lock();
         SHOWN.store(false, Ordering::Release);
         lobby_unlock();

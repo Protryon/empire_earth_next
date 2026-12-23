@@ -5,7 +5,7 @@
 #![cfg(not(test))]
 
 use crate::astar::cm_query::PathRegion;
-use crate::ids::{AreaHandle, UnitClassHandle};
+use crate::ids::{AreaHandle, UnitClassHandle, UnitHandle};
 use crate::units::uu_world_ops;
 
 use ee_base::math::types::GeTransformation;
@@ -235,7 +235,7 @@ impl crate::units::uu::UnitEdits for Session<'_> {
     fn set_animation(&mut self, complex: u64, animation: i32, sim_world: &mut crate::World) {
         crate::units::cu_body::set_animation(
             &mut crate::units::cu_body::game::Game::for_owner(self.0),
-            complex,
+            crate::ids::UnitHandle::from_u64(complex),
             animation as i64,
             -1,
             false,
@@ -257,7 +257,7 @@ impl crate::units::uu::UnitEdits for Session<'_> {
         )
     }
     fn center_offset(&mut self, complex: u64, x: f32, y: f32, sim_world: &mut crate::World) -> (f32, f32) {
-        crate::units::cu_more::game::center_offset(self.0, complex, x, y, sim_world)
+        crate::units::cu_more::game::center_offset(self.0, crate::ids::UnitHandle::from_u64(complex), x, y, sim_world)
     }
 }
 
@@ -322,7 +322,7 @@ impl super::uu_world::WorldSearch for super::uu_cases::View<'_> {
         super::uu_note::event(self.0, words);
     }
     fn group_unit(&mut self, group: u64, index: i32) -> u64 {
-        self.0.groups().get_raw(group).and_then(|g| g.units.get(index as usize)).copied().unwrap_or(0)
+        UnitHandle::opt_u64(self.0.groups().get_raw(group).and_then(|g| g.units.get(index as usize)).copied())
     }
     fn line_of_sight(&mut self, complex: u64) -> f32 {
         let u = crate::world::UnitView::from_world_handle(self.0, complex).expect("a live unit");

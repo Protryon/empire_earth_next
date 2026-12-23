@@ -37,10 +37,10 @@ pub(crate) fn point_at(at: Ge2DPoint, sim_world: &ee_sim::World) -> Option<Ge3DP
 
 /// The centre of the current player's selected units.
 pub(crate) fn selection_center(sim_world: &ee_sim::World) -> Ge2DPoint {
-    let player =
-        ee_sim::world::WorldView::from_world(sim_world).and_then(|w| w.current_player()).map_or(0, |p| p.handle());
     let mut bounds = [0f32; 4];
-    ee_sim::units::group_obj::selected_bounds(sim_world, player, &mut bounds);
+    if let Some(player) = ee_sim::world::WorldView::from_world(sim_world).and_then(|w| w.current_player()) {
+        ee_sim::units::group_obj::selected_bounds(sim_world, player.key(), &mut bounds);
+    }
     let [bottom, left, right, top] = bounds;
     Ge2DPoint { x: (right - left) * 0.5 + left, y: (bottom - top) * 0.5 + top }
 }

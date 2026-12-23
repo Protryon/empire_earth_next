@@ -93,7 +93,8 @@ impl Threat {
         if previous == self.attacker {
             return None;
         }
-        if let Some(release) = super::cu_records::FinalRelease::take(world, previous) {
+        if let Some(release) = super::cu_records::FinalRelease::take(world, crate::ids::UnitHandle::from_u64(previous))
+        {
             return Some(release);
         }
         self.install(world);
@@ -228,6 +229,7 @@ fn take_hit(h: &mut impl Combatant, hit: Hit, sim_world: &mut crate::World) {
 pub mod game {
     use super::*;
     use crate::units::{cu_fwd_view::OwnedLiveUnit, cu_view::UnitEdit, host_fwd, rec};
+    use ee_data::mod_events::{ScriptValue, SimEvent};
 
     // Capture at health settlement, before report can suspend or re-enter. Use
     // the actual HP delta so a finishing blow never counts overkill.
@@ -348,8 +350,12 @@ pub mod game {
             return None;
         }
         let class = world.class(cx.unit.mUnitClass?)?;
-        (crate::units::script::class_action(world, class, EEUnitActionID::kActionUnderAttack as i32) != 0)
-            .then(|| crate::units::cu_body::CommandChange::Defend { unit: cx.as_handle(), part: unit })
+        (crate::units::script::class_action(world, class, EEUnitActionID::kActionUnderAttack as i32) != 0).then(|| {
+            crate::units::cu_body::CommandChange::Defend {
+                unit: cx.key(),
+                part: crate::ids::UnitHandle::from_u64(unit),
+            }
+        })
     }
 
     fn health_after_hit(
@@ -364,7 +370,7 @@ pub mod game {
             .and_then(|(_, class)| class)
             .and_then(|c| w.shared.graphic_effects.active_fields(c.links.mShotEffect.raw() as u64))
             .is_some_and(|f| f.mKind as i64 == crate::game_ids::EEEffectKind::kEffect3DTracers as i64);
-        let max_hit_points = Query::MaxHitPoints.resolve(w, unit) as i32;
+        let max_hit_points = Query::MaxHitPoints.resolve(w, crate::ids::UnitHandle::from_u64(unit)) as i32;
         let trace = crate::combat::captured::FormulaTrace::for_session(&w.shared);
         let result = trace.hit_points(&crate::combat::EeCombatHitPointsIn { hit_points, damage, max_hit_points });
         let unload = if result.badly_hurt != 0 {
@@ -407,7 +413,7 @@ pub mod game {
                                 return None;
                             }
                             let unit = cx?;
-                            target = unit.as_handle();
+                            target = unit.key();
                             trace = Some(crate::combat::captured::FormulaTrace::for_session(&world.shared));
                             unit
                         } else {
@@ -417,7 +423,7 @@ pub mod game {
                             return Some(Continue(graphic));
                         }
                         // A graphic may have replaced the original target's complex link.
-                        let (positive, negative) = rec::UnitKey::ComplexOf(self.unit)
+                        let (positive, negative) = rec::UnitKey::ComplexOf(crate::ids::UnitHandle::opt_u64(self.unit))
                             .resolve(world)
                             .map(|(_, current)| (current.complex.mPositiveMorale, current.complex.mNegativeMorale))
                             .unwrap_or_default();
@@ -443,12 +449,16 @@ pub mod game {
             (defense, damage)
         }
         fn forward(&mut self, previous: u64, hit: Hit, sim_world: &mut crate::World) {
-            take_hit(&mut OwnedLiveUnit { owner: self.owner, unit: previous }, hit, sim_world)
+            take_hit(
+                &mut OwnedLiveUnit { owner: self.owner, unit: crate::ids::UnitHandle::from_u64(previous) },
+                hit,
+                sim_world,
+            )
         }
         fn respond(&mut self, hit: Hit, defense: Defense, damage: i32, sim_world: &mut crate::World) {
             let mut pass = HitPass::new(hit, defense, damage);
             loop {
-                match pass.advance(sim_world, self.unit) {
+                match pass.advance(sim_world, crate::ids::UnitHandle::opt_u64(self.unit)) {
                     Work::Release(last) => last.finish(self.owner, sim_world),
                     Work::Defend(action) => action.run(self.owner, sim_world),
                     Work::React(response) => {
@@ -641,6 +651,11 @@ pub mod game {
                 {
                     crate::ai::units_bind::on_dealt_in(world, id, self.damage, unit);
                 }
+                if world.hears(SimEvent::UnitDamaged) {
+                    let attacker = world.script_unit(self.hit.attacker);
+                    let damage = ScriptValue::Whole(self.damage.into());
+                    world.announce_unit(SimEvent::UnitDamaged, unit, &[attacker, damage]);
+                }
                 self.events = Some(EventBatch::unit(world, unit, UnitAlert::Attack(self.hit.attacker)));
             }
             self.events.as_mut()?.advance(world).map(Work::Alert)
@@ -667,8 +682,8 @@ pub mod game {
     }
     fn damage_ping(world: &crate::World, unit: u64) -> Option<[f32; 2]> {
         use crate::units::cu_records::RecordQuery;
-        let local = crate::units::cu_view::LocalOwnership.resolve(world, unit);
-        if local.viewer != Some(local.owner) {
+        let local = crate::units::cu_view::LocalOwnership.resolve(world, crate::ids::UnitHandle::from_u64(unit));
+        if local.viewer.is_none() || local.viewer != local.owner {
             return None;
         }
         let source = rec::unit_and_class_in(world, unit);
@@ -685,7 +700,11 @@ pub mod game {
         mode: i64,
         sim_world: &mut crate::World,
     ) {
-        take_hit(&mut OwnedLiveUnit { owner, unit }, Hit { attacker, damage: damage as i32, player, mode }, sim_world);
+        take_hit(
+            &mut OwnedLiveUnit { owner, unit: crate::ids::UnitHandle::from_u64(unit) },
+            Hit { attacker, damage: damage as i32, player, mode },
+            sim_world,
+        );
     }
 }
 

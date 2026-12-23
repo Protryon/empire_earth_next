@@ -75,7 +75,11 @@ const IDS_COMPUTER: i64 = 30241;
 const RESOURCE_NAMES: [i64; 7] = [0, 0, 30116, 30117, 30118, 30119, 30120];
 
 /// Use a single borrow for the player, the selection and its members.
-pub(crate) fn with_selected_members<R>(pl: P, read: impl FnOnce(&[u64]) -> R, world: &ee_sim::World) -> R {
+pub(crate) fn with_selected_members<R>(
+    pl: P,
+    read: impl FnOnce(&[ee_sim::ids::UnitHandle]) -> R,
+    world: &ee_sim::World,
+) -> R {
     let selected = ee_sim::units::player::with_player_in(world, pl as u64, |p| p.objects.mSelectedGroup).flatten();
     read(selected.map_or(&[], |id| group_obj::members(world, id)))
 }
@@ -440,7 +444,7 @@ pub(super) fn apply_selection(
         super::records::with_main_form(|f| {
             f.mIsCursorLocked = false;
         });
-        let unit = with_selected_members(pl, |members| members.first().copied().unwrap_or(0) as P, sim_world);
+        let unit = with_selected_members(pl, |members| members.first().map_or(0, |unit| unit.raw()), sim_world);
         if unit != 0 {
             if center_camera {
                 let location = crate::gamecpp::gameops_direct::unit_position(unit, sim_world);
@@ -898,7 +902,10 @@ pub fn msg_player_act(
             }
         }
         PlayerCommand::Acknowledge { unit } => {
-            selection::play_acknowledgement(&mut gh::GameGroups::for_owner(owner), pl as u64, unit as u64, sim_world);
+            let player = ee_sim::ids::PlayerHandle::from_raw(pl);
+            if let Some((player, unit)) = player.zip(ee_sim::ids::UnitHandle::from_u64(unit)) {
+                selection::play_acknowledgement(&mut gh::GameGroups::for_owner(owner), player, unit, sim_world);
+            }
         }
     }
 }
@@ -937,6 +944,7 @@ pub(crate) fn group_marker(
         MarkerPlacement::TargetPoint(point) => (EFFECT_TARGET, 0, Some(point)),
     };
     let Some(effect) = owner.shared().graphic_effects.id(effect as u32) else { return };
+    let unit = ee_sim::ids::UnitHandle::from_u64(unit);
     let queue = marker.queue;
     let made = if let Some([x, y, z]) = point {
         fx_world::create(
@@ -947,7 +955,7 @@ pub(crate) fn group_marker(
     } else {
         fx_world::create(Some(effect), EffectSite::Unit { unit, keeps_unit: false, goal_index: queue }, sim_world)
     };
-    fx_world::set_local(made.handle.and_then(|handle| fx_world::find(handle, sim_world)), marker.player_id as i32);
+    fx_world::set_local(made.handle.unwrap_or(0), marker.player_id as i32, sim_world);
 }
 
 #[cfg(test)]

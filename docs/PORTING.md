@@ -370,7 +370,7 @@ These are the ones that keep coming back:
 | `tools/port/unsafe_census.py` | The per-crate census and ratchet: unsafe forms, "crust" forms and global World access (`[world]`: `world_hook`, `world_token`, `world_wrapped`; `--world-sites [CRATE]` lists them; docs/progress/world-threading-plan.md). `--selftest` checks the tool. |
 | `tools/port/vtable_census.py`, `records_census/census.py`, `cbindgen_union.py`, `tools/rust_includes.py` | C++-era tools with no input left: they read C++ classes, headers and `rust/cbindgen.toml`. |
 | `tools/port/sim_globals.py --ratchet BASE` | The simulation's global state; pull requests run it (ci.yml). |
-| `tools/port/sim_locks.py` | No lock in `ee_sim` outside tests and a shrinking list of files; `--list` prints what is left ([progress/sim-no-locks.md](progress/sim-no-locks.md)). Part of the gate. |
+| `tools/port/sim_locks.py` | No lock in `ee_sim` outside tests ([progress/sim-no-locks.md](progress/sim-no-locks.md)). Part of the gate. |
 | `tools/port/pl_union.py FILE` | A PORT_LEARNINGS conflict, resolved by union. |
 | `tools/rust_build.py` | `gate` (language catalogs, `sim-deps`, `sim_locks.py`, workspace tests, the standalone replay, clippy `-D warnings`, rustfmt `--check`); `sim-deps` alone. |
 | `tools/build_game.py`, `tools/xbuild.py` | Cargo build wrappers (`build/game/`, `build/game-test/`, and macOS `.app` bundling). |

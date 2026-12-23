@@ -291,7 +291,7 @@ fn restored_computer_can_scan_before_collection_without_a_game_driver() {
         use ee_sim::world::group::{Group, GroupKind};
         let player = world.name_player(&mut seat);
         let mut group = |kind| {
-            world.groups_mut().alloc(Group { player: player.raw_u64(), kind, ..Default::default() }).to_raw() as usize
+            world.groups_mut().alloc(Group { player: Some(player), kind, ..Default::default() }).to_raw() as usize
         };
         seat.objects.mActiveGroup = ee_sim::ids::GroupId::from_raw(group(GroupKind::Selected) as u64);
         seat.objects.mSelectedGroup = ee_sim::ids::GroupId::from_raw(group(GroupKind::Selected) as u64);

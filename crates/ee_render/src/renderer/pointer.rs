@@ -7,7 +7,7 @@ use wgpu::util::DeviceExt;
 
 use super::frame::Rect;
 use super::targets::FrameTargets;
-use super::textures::{TextureId, Textures};
+use super::textures::{TextureId, TextureLibrary};
 use super::world2d::screen_to_clip;
 
 /// The game's transparent colour key for pointer PNGs: pure blue (`[0, 0, 255]`).
@@ -173,7 +173,7 @@ impl PointerPass {
     }
 
     /// Draws the pointer sprite (and optional shift-mode overlay) over the colour target; returns the draw count.
-    pub fn draw(&mut self, pointer: &PointerDesc, textures: &mut Textures, targets: &FrameTargets<'_>) -> u64 {
+    pub fn draw(&mut self, pointer: &PointerDesc, textures: &TextureLibrary, targets: &FrameTargets<'_>) -> u64 {
         self.ensure_resources(targets.device);
         let pipeline = self.pipeline(targets.device, targets.color_format);
         let verts = pointer.quad_vertices(targets.logical);
@@ -186,8 +186,10 @@ impl PointerPass {
         let (bgl, _, _) = self.layout.as_ref().expect("resources initialized");
         let smp = self.sampler.as_ref().expect("sampler initialized");
         let mut bind_groups = Vec::with_capacity(2);
-        for tex_id in std::iter::once(pointer.texture).chain(pointer.overlay) {
-            if let Some(view) = textures.view(targets.device, targets.queue, tex_id) {
+        let sprites = [Some(pointer.texture), pointer.overlay];
+        let views = textures.views(targets.device, targets.queue, sprites);
+        for sprite in sprites {
+            if let Some(view) = views.get(sprite) {
                 bind_groups.push(targets.device.create_bind_group(&wgpu::BindGroupDescriptor {
                     label: Some("pointer bg"),
                     layout: bgl,

@@ -3,8 +3,6 @@ use super::*;
 /// What the load thread or a text action asked its host for. Reads that change nothing are not recorded.
 #[derive(Clone, Debug, PartialEq)]
 enum Step {
-    ResetRounding,
-    Sleep,
     ReadLock,
     ReadUnlock,
     WriteLock,
@@ -35,7 +33,6 @@ use Step::*;
 #[derive(Default)]
 struct Loader {
     log: Vec<Step>,
-    roundings: Vec<u32>,
     player: usize,
     classes: Vec<(u32, PlacementClass)>,
     terrain: Option<TerrainMedia>,
@@ -43,15 +40,6 @@ struct Loader {
 }
 
 impl LoadHost for Loader {
-    fn rounding(&mut self) -> u32 {
-        self.roundings.pop().unwrap_or(0)
-    }
-    fn reset_rounding(&mut self) {
-        self.log.push(ResetRounding);
-    }
-    fn sleep(&mut self) {
-        self.log.push(Sleep);
-    }
     fn reading<R>(&mut self, work: impl FnOnce(&mut Self) -> R) -> R {
         self.log.push(ReadLock);
         let result = work(self);
@@ -179,16 +167,26 @@ fn quit_cancels_late_barriers_and_releases_unprocessed_references() {
     }
 }
 
+/// Each call of the host takes the world's write lock. When the thread slept in one, the graphics thread got no frame
+/// in and the editor's screen stood still.
 #[test]
-fn worker_checks_the_rounding_for_each_job_and_acknowledges_barriers() {
+fn worker_leaves_the_world_alone_between_jobs() {
     let inbox = Inbox::new();
-    let (reply, wait) = std::sync::mpsc::channel();
-    queue::send(inbox.id(), Command::Barrier(reply)).unwrap();
-    queue::send(inbox.id(), Command::Job(LoadJob::Quit)).unwrap();
-    let mut h = Loader { roundings: vec![2, 0], ..Default::default() };
-    main(&mut h, inbox);
-    assert_eq!(wait.try_recv(), Ok(()));
-    assert_eq!(h.log, [Sleep, ResetRounding, LeaveEditor, Sleep]);
+    let id = inbox.id();
+    let worker = std::thread::spawn(move || {
+        let mut h = Loader::default();
+        main(&mut h, inbox);
+        h.log
+    });
+    // both barriers are answered, with idle rounds between them
+    for _ in 0..2 {
+        let (reply, wait) = std::sync::mpsc::channel();
+        queue::send(id, Command::Barrier(reply)).unwrap();
+        wait.recv().unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    queue::send(id, Command::Job(LoadJob::Quit)).unwrap();
+    assert_eq!(worker.join().unwrap(), [LeaveEditor]);
 }
 
 #[test]

@@ -382,7 +382,7 @@ mod live {
                 sim_world,
             );
             for i in 0..state.lists().rejected.len() {
-                let unit = state.lists().rejected[i];
+                let Some(unit) = crate::ids::UnitHandle::from_u64(state.lists().rejected[i]) else { continue };
                 group_obj::add_member(
                     &mut group_host::GameGroups::for_owner(self.scene.owner()),
                     state.task_group(),

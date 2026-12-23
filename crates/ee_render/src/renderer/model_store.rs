@@ -12,7 +12,7 @@ use std::collections::{HashSet, VecDeque};
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 use glam::Vec3;
 
-use crate::geval::viewport::GeViewport;
+use ee_sim::geom::viewport::GeViewport;
 
 use super::gltf_mesh::{LoadedModel, LoadedNode, ModelBounds};
 use super::ids::{Id, Table};

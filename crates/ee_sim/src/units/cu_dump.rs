@@ -1,7 +1,7 @@
 //! Complex-unit diagnostics. Snapshot the fixed fields together and release the
 //! world before each goal callback. Callbacks can change the live queue.
 
-use crate::ids::{AreaEffectHandle, GoalId};
+use crate::ids::{AreaEffectHandle, GoalId, UnitHandle};
 #[cfg(test)]
 use crate::units::goals;
 use crate::units::{goal_obj, rust_goal::GoalAction, script, unit_queries::UnitQueries};
@@ -29,7 +29,7 @@ fn dump_fill(w: &crate::World, record: &crate::world::Unit) -> crate::units::uni
 /// simulation callbacks, so the next link is only read after formatting.
 pub struct UnitDump {
     id: crate::ids::UnitId,
-    unit: u64,
+    unit: Option<UnitHandle>,
     parts: [String; 2],
     goal: Option<GoalId>,
     action: u32,
@@ -215,7 +215,7 @@ impl UnitDump {
         let id = w.units().id_of_handle(unit)?;
         Some(Self {
             id,
-            unit,
+            unit: UnitHandle::from_u64(unit),
             parts,
             goal: record.complex.mGoalState,
             action: crate::world::UnitView::from_world_id(w, id).map_or(0, |u| u.command_type()),
@@ -402,7 +402,7 @@ mod tests {
         });
         let report = UnitDump {
             id,
-            unit,
+            unit: UnitHandle::from_u64(unit),
             parts: ["first section\n".into(), "second section\n".into()],
             action: 0,
             group_action: Some(77),

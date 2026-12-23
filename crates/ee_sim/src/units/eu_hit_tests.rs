@@ -295,7 +295,7 @@ fn the_last_attacker_moves_its_reference_and_waits_for_final_release() {
 
     assert_eq!(world.units_mut().release_holder(second), Some(1));
     let release = old.remember(&mut world).unwrap();
-    assert_eq!(release.unit, b);
+    assert_eq!(release.unit, crate::ids::UnitHandle::from_u64(b));
     assert_eq!(world.units().get(victim).unwrap().complex.mLastAttacker, Some(second));
     assert_eq!(world.units().holders(first), Some(1));
     world.units_mut().remove(second);

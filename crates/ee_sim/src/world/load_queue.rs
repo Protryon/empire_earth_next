@@ -104,14 +104,23 @@ impl OutsideWorld {
             #[cfg(not(test))]
             Self::Ghosts(units) => {
                 for unit in units {
-                    crate::units::cu_fwd_view::release_unit_ref_in(owner, unit as u64, sim_world);
+                    crate::units::cu_fwd_view::release_unit_ref_in(
+                        owner,
+                        crate::ids::UnitHandle::from_u64(unit as u64),
+                        sim_world,
+                    );
                 }
                 return Some(WorldFixup::ClearGhosts);
             }
             #[cfg(not(test))]
             Self::Contacts(saved) => {
                 for &(unit, id, _) in &saved {
-                    crate::units::cu_world::clear_loaded_contacts(owner, unit, id, sim_world);
+                    crate::units::cu_world::clear_loaded_contacts(
+                        owner,
+                        crate::ids::UnitHandle::from_u64(unit),
+                        id,
+                        sim_world,
+                    );
                 }
                 return Some(WorldFixup::Contacts(saved));
             }

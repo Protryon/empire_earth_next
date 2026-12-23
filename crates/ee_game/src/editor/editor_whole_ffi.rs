@@ -315,7 +315,14 @@ impl ActionHost for Host<'_> {
                 ee_sim::ids::PlayerHandle::from_raw(player).expect("a player with a technology tree"),
             ),
             WallPlacement::Complete(&mut |unit, world| {
-                ee_sim::units::cu_body::game::set_built(owner, unit, true, false, true, world);
+                ee_sim::units::cu_body::game::set_built(
+                    owner,
+                    ee_sim::ids::UnitHandle::from_u64(unit),
+                    true,
+                    false,
+                    true,
+                    world,
+                );
             }),
             true,
             &mut Vec::new(),
