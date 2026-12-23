@@ -9,7 +9,7 @@ use crate::menu::dialog::request::PendingSave;
 #[cfg(not(test))]
 use crate::menu::menus_ffi::Form;
 #[cfg(not(test))]
-use crate::menu::save_load::EE_SCREENS_SL_SAVED;
+use crate::menu::save_load::SaveLoadEvent;
 
 /// Each queue takes the producer's reference before the save screen advances.
 #[cfg(not(test))]
@@ -18,7 +18,7 @@ pub(crate) fn submit_save(save: PendingSave, sim_world: &mut ee_sim::World) {
         PendingSave::Message(message) => crate::editor::es_direct::save_send_wait(message),
         PendingSave::Action(action) => crate::commands::runtime::post_owned(action),
     }
-    crate::menu::save_load_ffi::dispatch(&mut Form::model(), EE_SCREENS_SL_SAVED, sim_world);
+    crate::menu::save_load_ffi::dispatch(&mut Form::model(), SaveLoadEvent::Saved, sim_world);
 }
 
 /// The events a question's Yes and No run. Campaign deletion deliberately has no negative action.

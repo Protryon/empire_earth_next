@@ -17,6 +17,7 @@ use super::nav::GameState;
 use super::theme;
 use super::toolkit_text::{Align, FontCache, TextLayout};
 use super::ui_db::{ScreenFonts, UiDb};
+use crate::menu::save_load::SaveLoadEvent;
 /// Which file picker form this screen represents.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FilePickerKind {
@@ -90,19 +91,16 @@ impl FilePickerKind {
     }
 
     /// The screen event of button `control` as the form's factory made it (`EECreateGameEvent`) in the game's state:
-    /// form 4's Load loads a scenario in the editor before the game screen, its Cancel is the factory's
-    /// `EE_SCREENS_CPP_CANCEL_LOAD` (the form the load was made for opened).
-    pub(crate) fn control_event(self, control: u32, game: GameState) -> Option<u32> {
+    /// form 4's Load loads a scenario in the editor before the game screen, its Cancel opens
+    /// the form the load was made for.
+    pub(crate) fn control_event(self, control: u32, game: GameState) -> Option<SaveLoadEvent> {
         let at = self.buttons().iter().position(|&c| c == control)?;
         let id = self.button_events()[at];
-        let event = match self {
-            FilePickerKind::LoadGame => crate::menu::save_load::sp_load_event_for(id),
-            FilePickerKind::Scenario => crate::menu::save_load::scenario_load_event_for(id),
-            FilePickerKind::InGameLoad => {
-                crate::ui_runtime::factories::save_load_event_for(id, game.screen_active, game.in_editor)
-            }
-        };
-        (event != 0).then_some(event)
+        match self {
+            FilePickerKind::LoadGame => SaveLoadEvent::of_saved_games_control(id),
+            FilePickerKind::Scenario => SaveLoadEvent::of_scenarios_control(id),
+            FilePickerKind::InGameLoad => SaveLoadEvent::of_control(id, game.screen_active, game.in_editor),
+        }
     }
 }
 

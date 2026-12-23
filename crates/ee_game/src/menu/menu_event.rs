@@ -7,6 +7,7 @@ use crate::menu::diplomacy::DiplomacyEvent;
 use crate::menu::main_game_options::OptionsEvent;
 use crate::menu::menus::MenuCommand;
 use crate::menu::post_game::PostGameEvent;
+use crate::menu::save_load::SaveLoadEvent;
 use crate::menu::scenario_screens::{CampaignEvent, IntroEvent};
 
 /// A screen's events and their numbers.
@@ -48,6 +49,7 @@ pub enum MenuEvent {
     CustomCampaign(custom_campaign::Command),
     CampaignScenarios(CampaignEvent),
     ScenarioIntro(IntroEvent),
+    SaveLoad(SaveLoadEvent),
     /// Of a screen that still numbers its events, or of the main game form. 0 is none.
     Numbered(u32),
 }
@@ -65,6 +67,7 @@ impl MenuEvent {
             Self::CustomCampaign(command) => command.number(),
             Self::CampaignScenarios(event) => event.number(),
             Self::ScenarioIntro(event) => event.number(),
+            Self::SaveLoad(event) => event.number(),
             Self::Numbered(number) => number,
         }
     }
@@ -84,7 +87,8 @@ impl From<u32> for MenuEvent {
         let scenarios = || CampaignEvent::from_number(number).map(Self::CampaignScenarios);
         let intro = || IntroEvent::from_number(number).map(Self::ScenarioIntro);
         let named = named.or_else(custom_campaign).or_else(scenarios).or_else(intro);
-        named.or_else(menu).unwrap_or(Self::Numbered(number))
+        let save_load = || SaveLoadEvent::from_number(number).map(Self::SaveLoad);
+        named.or_else(menu).or_else(save_load).unwrap_or(Self::Numbered(number))
     }
 }
 
@@ -107,7 +111,8 @@ from_screen!(
     DebugSound(debug_sound::Command),
     CustomCampaign(custom_campaign::Command),
     CampaignScenarios(CampaignEvent),
-    ScenarioIntro(IntroEvent)
+    ScenarioIntro(IntroEvent),
+    SaveLoad(SaveLoadEvent)
 );
 
 #[cfg(test)]
@@ -115,6 +120,7 @@ mod tests {
     use super::*;
     use crate::menu::debug_sound::Slider;
     use crate::menu::post_game::Tab;
+    use crate::menu::save_load::{FileKind, PickerEvent};
 
     #[test]
     fn the_numbers_scripts_send_name_the_screens_events() {
@@ -146,6 +152,9 @@ mod tests {
             (0x2108, CampaignEvent::MessageClosed.into()),
             (0x1301, IntroEvent::Open.into()),
             (0x130b, IntroEvent::Mouse.into()),
+            (0x0402, SaveLoadEvent::Load(FileKind::Scenario).into()),
+            (0x0d03, SaveLoadEvent::SavedGames(PickerEvent::Load).into()),
+            (0x0001_0001, SaveLoadEvent::CancelLoad.into()),
             (0, MenuEvent::Numbered(0)),
             (0x1c00, MenuEvent::Numbered(0x1c00)),
             (0x1c15, MenuEvent::Numbered(0x1c15)),

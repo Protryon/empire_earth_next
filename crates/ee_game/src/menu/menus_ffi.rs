@@ -305,6 +305,10 @@ pub(crate) fn ee_screens_event(event: MenuEvent, form: Option<FormKey>, sim_worl
             crate::menu::scenario_screens_ffi::run_intro_event(event, sim_world);
             return 0;
         }
+        MenuEvent::SaveLoad(event) => {
+            crate::menu::save_load_ffi::dispatch(&mut host, event, sim_world);
+            return 0;
+        }
         MenuEvent::Numbered(number) => number,
     };
     // (first: its posted loads' codes carry a slot in bits 16..23)
@@ -319,9 +323,6 @@ pub(crate) fn ee_screens_event(event: MenuEvent, form: Option<FormKey>, sim_worl
     }
     if let Some(result) = crate::menu::settings_form_ffi::dispatch(event, sim_world) {
         return result;
-    }
-    if crate::menu::save_load_ffi::dispatch(&mut host, event, sim_world) {
-        return 0;
     }
     if crate::lobby::lobby_form_ffi::dispatch(event, sim_world) {
         return 0;

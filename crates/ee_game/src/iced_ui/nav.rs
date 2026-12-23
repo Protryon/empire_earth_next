@@ -674,10 +674,10 @@ pub(crate) fn control_event(screen: ScreenId, control: u32, game: GameState) -> 
         ScreenId::CampaignScenario => return super::campaign_scenario::control_event(control).map(MenuEvent::from),
         ScreenId::ScenarioIntro => return super::scenario_intro::control_event(control).map(MenuEvent::from),
         ScreenId::CampaignEditor => super::campaign_editor::control_event(control),
-        ScreenId::LoadSave => FilePickerKind::LoadGame.control_event(control, game),
-        ScreenId::InGameLoad => FilePickerKind::InGameLoad.control_event(control, game),
-        ScreenId::ScenarioPicker => FilePickerKind::Scenario.control_event(control, game),
-        ScreenId::SaveGame => super::save_game::control_event(control, game),
+        ScreenId::LoadSave => return FilePickerKind::LoadGame.control_event(control, game).map(MenuEvent::from),
+        ScreenId::InGameLoad => return FilePickerKind::InGameLoad.control_event(control, game).map(MenuEvent::from),
+        ScreenId::ScenarioPicker => return FilePickerKind::Scenario.control_event(control, game).map(MenuEvent::from),
+        ScreenId::SaveGame => return super::save_game::control_event(control, game).map(MenuEvent::from),
         _ => None,
     };
     number.map(MenuEvent::from)

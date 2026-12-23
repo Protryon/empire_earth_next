@@ -15,6 +15,7 @@ use crate::editor::editor_unit_ffi::{send_unit_event, UnitEvent};
 use crate::editor::editor_whole::SewKind;
 use crate::editor::scenario_editor::{EditorAction, SeHost};
 use crate::gamecpp::game_actions_cpp_host::{ga_new, with_fields};
+use crate::menu::save_load::SaveLoadEvent;
 use crate::ui_host::game_cpp::{Cpp as _, Ffi};
 
 const TAB_UNITS: u32 = 3;
@@ -117,8 +118,8 @@ impl SeHost for Editor {
     fn in_editor(&mut self) -> bool {
         crate::ui_runtime::ui_objects::in_scenario_editor()
     }
-    fn post_load_event(&mut self, screen: u32, sim_world: &mut ee_sim::World) {
-        let event = UiEvent::new(ScreenEvent::Screen(screen.into()));
+    fn post_load_event(&mut self, event: SaveLoadEvent, sim_world: &mut ee_sim::World) {
+        let event = UiEvent::new(ScreenEvent::Screen(event.into()));
         calls::run_form_command(FormCommand::PostLoad(event), sim_world);
     }
     fn post_action(&mut self, action: EditorAction, sim_world: &mut ee_sim::World) {

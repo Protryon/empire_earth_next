@@ -5,9 +5,7 @@
 use std::cell::RefCell;
 
 use crate::menu::menu_event::{screen_events, MenuEvent};
-use crate::menu::save_load::{
-    EE_SCREENS_SL_LOAD_SCREEN_GAME, EE_SCREENS_SL_SAVE_SCREEN_GAME, EE_SCREENS_SL_SAVE_SCREEN_SCENARIO,
-};
+use crate::menu::save_load::{FileKind, SaveLoadEvent};
 use crate::menu::settings_form::EE_SCREENS_GS_IN_GAME_OPEN;
 
 screen_events! {
@@ -250,12 +248,11 @@ pub fn dispatch<H: OptionsHost + ?Sized>(
             }
         }
         OptionsEvent::LoadSavedGame => {
-            h.post_event(EE_SCREENS_SL_LOAD_SCREEN_GAME.into());
+            h.post_event(SaveLoadEvent::OpenLoad(FileKind::SavedGame).into());
         }
         OptionsEvent::SaveGame => {
-            let screen =
-                if h.in_editor() { EE_SCREENS_SL_SAVE_SCREEN_SCENARIO } else { EE_SCREENS_SL_SAVE_SCREEN_GAME };
-            h.post_event(screen.into());
+            let kind = FileKind::of(h.in_editor());
+            h.post_event(SaveLoadEvent::OpenSave(kind).into());
         }
         OptionsEvent::Pause => {
             if h.ticks_processed(sim_world) > 0 {

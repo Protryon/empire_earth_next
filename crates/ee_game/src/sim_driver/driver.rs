@@ -15,6 +15,7 @@ use super::report::{self, Chosen, Defeat, PlayerSample, ReportInput, Sample};
 use crate::menu::menu_event::MenuEvent;
 use crate::menu::menus::{BuiltInCampaign, MenuCommand};
 use crate::menu::post_game::PostGameEvent;
+use crate::menu::save_load::{PickerEvent, SaveLoadEvent};
 use crate::menu::scenario_screens::{CampaignEvent, IntroEvent};
 use crate::sim_world::ReleasedWorld;
 
@@ -34,7 +35,6 @@ pub const FORM_EDITORS: u32 = 9;
 /// ee_screens' own).
 #[derive(Clone, Copy, Debug, Default)]
 pub struct EeSimDriverEvents {
-    pub spl_load: u32,
     /// the post-game summary's form id
     pub form_post_game_summary: u32,
     /// the play scenario screen's Load button (kLoadGameLoadButton)
@@ -44,10 +44,8 @@ pub struct EeSimDriverEvents {
 impl EeSimDriverEvents {
     /// The game's screen events and ids (ee_game screens; were EESim.cpp's table).
     pub fn game() -> Self {
-        use crate::menu::save_load;
         use crate::ui_runtime::ui_ids;
         EeSimDriverEvents {
-            spl_load: save_load::EE_SCREENS_SPL_LOAD,
             form_post_game_summary: ui_ids::EEFormID::kFormPostGameSummary as u32,
             load_scenario_button: ui_ids::EELoadGameControl::kLoadGameLoadButton as u32,
         }
@@ -1049,8 +1047,9 @@ impl Driver {
             "the load selection to stick",
             "--load-save: the load screen went away",
         );
-        let button = session_cell
-            .command(|sim_world| self.game.control_with_event(FORM_LOAD, self.events.spl_load.into(), sim_world));
+        let load_button = SaveLoadEvent::SavedGames(PickerEvent::Load);
+        let button =
+            session_cell.command(|sim_world| self.game.control_with_event(FORM_LOAD, load_button.into(), sim_world));
         if button < 0 {
             self.fail("--load-save: no Load button on the load screen");
         }

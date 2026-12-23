@@ -557,7 +557,8 @@ fn screen_action_click_sound_classification() {
     assert!(settings_action(18, SettingsAct::Click).plays_click_sound());
     assert!(ScreenAction::InGame(InGameAction::PauseMenuEvent(crate::menu::main_game_options::OptionsEvent::Resign))
         .plays_click_sound());
-    assert!(ScreenAction::Menu(MenuAction::SaveLoadEvent(1)).plays_click_sound());
+    assert!(ScreenAction::Menu(MenuAction::SaveLoadEvent(crate::menu::save_load::SaveLoadEvent::Delete))
+        .plays_click_sound());
     assert!(!ScreenAction::Menu(MenuAction::SetEditText { control: 1, text: "hi".into() }).plays_click_sound());
     assert!(!settings_action(settings::CTL_MUSIC_VOLUME, SettingsAct::Range(50)).plays_click_sound());
     assert!(!ScreenAction::Menu(MenuAction::ListSelect { form: 1, control: 1, line: 0 }).plays_click_sound());
