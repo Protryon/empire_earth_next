@@ -41,7 +41,6 @@ pub(crate) struct Fake {
     pub can_buy: bool,
     pub custom: bool,
     pub files: HashMap<Vec<u8>, Vec<u8>>,
-    pub file_name: Vec<u8>,
     pub requests: Vec<(u8, Vec<u8>, Vec<u32>)>,
 }
 
@@ -87,7 +86,6 @@ impl Fake {
             can_buy: false,
             custom: false,
             files: HashMap::new(),
-            file_name: Vec::new(),
             requests: Vec::new(),
         }
     }
@@ -233,41 +231,16 @@ impl CivGame for Fake {
     fn set_main_control_blinking(&mut self, _: MainControl, _: bool) {}
     fn set_main_control_shown(&mut self, _: MainControl, _: bool) {}
 
-    fn set_file_directory(&mut self, directory: &[u8]) {
-        assert_eq!(directory, b"C:\\Game\\Users\\default\\Civilizations\\");
+    fn has_saved_file(&mut self, file: &[u8]) -> bool {
+        self.files.contains_key(file)
     }
-    fn set_file_name(&mut self, name: &[u8]) {
-        self.file_name = name.to_vec();
-    }
-    fn file_name(&mut self) -> Vec<u8> {
-        self.file_name.clone()
-    }
-    fn open_file(&mut self, access: FileAccess) -> i32 {
-        if access == FileAccess::Write || self.files.contains_key(&self.file_name) {
-            0
-        } else {
-            3
+    fn save_file(&mut self, file: &[u8], bytes: &[u8]) -> Result<(), SaveError> {
+        if file.contains(&b'?') {
+            self.files.remove(file);
+            return Err(SaveError::Name);
         }
-    }
-    fn close_file(&mut self) -> i32 {
-        0
-    }
-    fn delete_file(&mut self) {
-        self.files.remove(&self.file_name);
-    }
-    fn create_file(&mut self) -> i32 {
-        if self.file_name.contains(&b'?') {
-            return 9;
-        }
-        self.files.insert(self.file_name.clone(), Vec::new());
-        0
-    }
-    fn write_file(&mut self, bytes: &[u8]) -> i32 {
-        self.files.insert(self.file_name.clone(), bytes.to_vec());
-        0
-    }
-    fn startup_directory(&mut self) -> Vec<u8> {
-        b"C:\\Game\\".to_vec()
+        self.files.insert(file.to_vec(), bytes.to_vec());
+        Ok(())
     }
     fn reload_players(&mut self, _: &[u8], _: &mut ee_sim::World) {}
     /// A legacy file's name and upgrades.
@@ -494,6 +467,23 @@ fn the_players_civilization_is_saved_beside_an_open_edit() {
     assert_eq!(h.files[b"end.civ".as_slice()], keyed_file(b"\"Old\"", &[b"c1.l2".to_vec()]));
     assert!(Arc::ptr_eq(&open, &h.edited().expect("the same edit")));
     assert_eq!((h.stack.as_slice(), h.heard.len(), &h.model.state), (&[FORM_BUILDER][..], 0, &state));
+}
+
+/// The overwrite question is about its own file, whatever is saved while it is open.
+#[test]
+fn the_overwrite_question_keeps_its_file() {
+    let sim_world = &mut ee_sim::World::new();
+    let camera = ee_render::camera::GameCamera::default();
+    let mut h = Fake::new();
+    assert_eq!(create_civilization(&mut h, &camera, CIV, sim_world), 0);
+    h.edited().expect("an edit").set_name(b"Mine");
+    h.files.insert(b"mine.civ".to_vec(), b"before".to_vec());
+    assert_eq!(save_civilization(&mut h, b"mine", sim_world), 0);
+    save_player_civilization(&mut h, b"end", sim_world);
+    let end = h.files[b"end.civ".as_slice()].clone();
+    answer(&mut h, CivQuestion::Overwrite, 0, sim_world);
+    assert_eq!(h.files[b"mine.civ".as_slice()], keyed_file(b"\"Mine\"", &[]));
+    assert_eq!(h.files[b"end.civ".as_slice()], end);
 }
 
 #[test]

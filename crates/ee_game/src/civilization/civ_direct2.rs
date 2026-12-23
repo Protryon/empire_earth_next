@@ -1,55 +1,15 @@
 //! Civilization builder and database file operations.
 
 use std::ffi::CString;
-use std::sync::OnceLock;
 
-use ee_base::fs::spec::FileSpec;
-use ee_base::fs::{self, FileHandle};
+use ee_base::fs;
+use ee_base::fs::spec::TempSpec;
 use ee_base::ustring::startup_path;
 
-use crate::civilization::civ_whole::CivQuestion;
+use crate::civilization::civ_whole::{CivQuestion, SaveError};
 use crate::civilization::CivSource;
-use crate::ui_host::game_cpp::{Cpp as _, EeScreensShimFileOut, EeScreensShimOut, EeScreensShimText, Ffi};
-use ee_base::fs::ResultCode as _;
+use crate::ui_host::game_cpp::{Cpp as _, EeScreensShimOut, EeScreensShimText, Ffi};
 use ee_sim::ids::PlayerId;
-
-// ---- the civilization manager's db file (civ_manager_obj.rs)
-
-/// How much of the db file is read at once.
-const CHUNK: usize = 0x1000;
-
-/// `file->Open(kFileAccessRead)`.
-pub(crate) fn civm_file_open(file: FileHandle) -> fs::Result<()> {
-    file.open(1)
-}
-
-/// `file->Read(chunk, 0x1000, read)`: a read that succeeds adds the chunk's 0x1000 bytes to `out` (the count is not
-/// used: they are taken whole).
-pub(crate) fn civm_read_chunk(file: FileHandle, out: EeScreensShimOut) -> fs::Result<()> {
-    let mut chunk = [0; CHUNK];
-    file.with(|f| f.as_file_mut().read(&mut chunk))?;
-    shim_out(out, &chunk);
-    Ok(())
-}
-
-/// `file->Read(byte)`: the byte added to `out`.
-pub(crate) fn civm_read_byte(file: FileHandle, out: EeScreensShimOut) -> fs::Result<()> {
-    let byte = ee_base::fs::FsFile::read_u8(&mut { file })?;
-    shim_out(out, &[byte]);
-    Ok(())
-}
-
-/// `file->Close()`.
-pub(crate) fn civm_file_close(file: FileHandle) {
-    let _ = file.close();
-}
-
-// The civilization save/load spec lives for the process. Keep the mutable
-// borrow of its disk record scoped to a single operation.
-fn with_global_spec<R>(f: impl FnOnce(&mut FileSpec) -> R) -> R {
-    static SPEC: OnceLock<FileHandle> = OnceLock::new();
-    SPEC.get_or_init(|| Ffi.spec_new()).with(|file| f(file.spec_mut()))
-}
 
 /// A shim's text as a C string, stopping at the first NUL.
 fn c_text(t: EeScreensShimText) -> CString {
@@ -60,99 +20,53 @@ fn shim_out(o: EeScreensShimOut, bytes: &[u8]) {
     o.0.extend_from_slice(bytes);
 }
 
-pub(crate) fn cbh_f_volume() {
-    with_global_spec(|spec| spec.volume = startup_path(false).clone());
+/// The file `name` of the player's own civilizations.
+fn user_file(name: &EeScreensShimText) -> TempSpec {
+    TempSpec::startup_file(b"Users\\default\\Civilizations\\", name.bytes())
 }
 
-pub(crate) fn cbh_f_directory(t: EeScreensShimText) {
-    with_global_spec(|spec| spec.directory.assign_bytes(raw_bytes(&t)));
+pub(crate) fn cbh_has_file(name: EeScreensShimText) -> bool {
+    user_file(&name).0.open(1).is_ok()
 }
 
-pub(crate) fn cbh_f_name(t: EeScreensShimText) {
-    with_global_spec(|spec| spec.file.assign_bytes(raw_bytes(&t)));
-}
-
-pub(crate) fn cbh_f_open_read() -> i32 {
-    with_global_spec(|spec| spec.open(1)).code()
-}
-
-pub(crate) fn cbh_f_open_write() -> i32 {
-    with_global_spec(|spec| spec.open(2)).code()
-}
-
-pub(crate) fn cbh_f_close() -> i32 {
-    with_global_spec(FileSpec::close).code()
-}
-
-pub(crate) fn cbh_f_delete() -> i32 {
-    with_global_spec(|spec| spec.basic_delete()).code()
-}
-
-pub(crate) fn cbh_f_create() -> i32 {
-    with_global_spec(FileSpec::create).code()
-}
-
-pub(crate) fn cbh_f_write(t: EeScreensShimText) -> i32 {
-    with_global_spec(|spec| spec.write_bytes(raw_bytes(&t)).code())
-}
-
-pub(crate) fn cbh_f_file(o: EeScreensShimOut) {
-    with_global_spec(|spec| shim_out(o, spec.file_name_bytes()));
-}
-
-pub(crate) fn cbh_startup_directory(o: EeScreensShimOut) {
-    shim_out(o, startup_path(true).bytes());
-}
-
-pub(crate) fn civl_global_close() {
-    cbh_f_close();
-}
-
-pub(crate) fn civl_global_volume() {
-    cbh_f_volume();
-}
-
-pub(crate) fn civl_global_directory(t: EeScreensShimText) {
-    cbh_f_directory(t);
-}
-
-pub(crate) fn civl_global_file(t: EeScreensShimText) {
-    cbh_f_name(t);
-}
-
-/// `*spec = gU565518`.
-pub(crate) fn civl_spec_assign_global(s: FileHandle) {
-    with_global_spec(|spec| s.with(|f| f.as_file_mut().as_spec_mut().assign(spec)));
-}
-
-// ---- EELoadCivilization's file (civ_load.rs): a C++ spec of the data path's or the global's copy
-
-/// `gDataPath->FindFile(path, *out)` (EEScreens.cpp's data_find_file).
-pub(crate) fn civl_find(t: EeScreensShimText, out: EeScreensShimFileOut) -> fs::Result<()> {
-    Ffi.data_find_file(t, out)
-}
-
-/// `new FSFileSpec` (EEScreens.cpp's spec_new).
-pub(crate) fn civl_spec_new() -> FileHandle {
-    Ffi.spec_new()
-}
-
-pub(crate) fn civl_open(s: FileHandle) -> i32 {
-    s.open(1).code()
-}
-
-/// `spec->GetLength(*out)`.
-pub(crate) fn civl_length(s: FileHandle) -> fs::Result<u32> {
-    s.length()
-}
-
-/// `spec->Read(buffer, size, read)`: the file's `size` bytes added to `out` (an empty file is not read).
-pub(crate) fn civl_read(s: FileHandle, size: u32, out: EeScreensShimOut) -> fs::Result<()> {
-    let mut bytes = vec![0; size as usize];
-    if size != 0 {
-        s.with(|f| f.as_file_mut().read(&mut bytes)).map(drop)?;
+/// `bytes` written to the player's own file `name`, over the one that is there. No file is left after an error.
+pub(crate) fn cbh_save_file(name: EeScreensShimText, bytes: &[u8]) -> Result<(), SaveError> {
+    let mut file = user_file(&name);
+    let _ = file.0.basic_delete();
+    let saved = match file.0.create() {
+        Ok(()) => file.0.open(2).and_then(|()| file.0.write_bytes(bytes)).map(|_| ()).map_err(|_| SaveError::Write),
+        Err(fs::Error::Failed) => Err(SaveError::Name),
+        Err(_) => Err(SaveError::Create),
+    };
+    let _ = file.0.close();
+    if saved.is_err() {
+        let _ = file.0.basic_delete();
     }
-    shim_out(out, &bytes);
+    saved
+}
+
+// ---- EELoadCivilization's file (civ_load.rs)
+
+/// The civilization file `name` of `directory`, found on the data path, else on the startup volume. An error is the
+/// open's; what cannot be read then adds nothing to `out`.
+pub(crate) fn civl_file(
+    directory: EeScreensShimText,
+    name: EeScreensShimText,
+    out: EeScreensShimOut,
+) -> fs::Result<()> {
+    let path = [directory.bytes(), name.bytes()].concat();
+    let found = crate::gamecpp::startup::with_data_path(|data| data.find_owned(&path));
+    let mut file = found.and_then(Result::ok).map(|found| found.into_spec()).unwrap_or_else(|| {
+        let mut file = TempSpec::startup();
+        file.0.directory.assign_bytes(directory.bytes());
+        file.0.file.assign_bytes(name.bytes());
+        file
+    });
+    file.0.as_file_mut().open(1)?;
+    let mut bytes = vec![0; file.0.as_file().length().unwrap_or(0) as usize];
+    if !bytes.is_empty() && file.0.as_file_mut().read(&mut bytes).is_ok() {
+        shim_out(out, &bytes);
+    }
     Ok(())
 }
 
@@ -160,15 +74,6 @@ pub(crate) fn civl_read(s: FileHandle, size: u32, out: EeScreensShimOut) -> fs::
 pub(crate) fn civl_message(t: EeScreensShimText) {
     let s = c_text(t);
     ee_base::plat_core::message::show_message(c"Empire Earth: civilization", &s, 0x10);
-}
-
-pub(crate) fn civl_close(s: FileHandle) {
-    let _ = s.close();
-}
-
-/// `delete spec` (EEScreens.cpp's spec_delete).
-pub(crate) fn civl_delete(s: FileHandle) {
-    Ffi.spec_delete(s);
 }
 
 // ---- the builder's file list's search path (civ_host.rs): a C++ path and spec of the builder's

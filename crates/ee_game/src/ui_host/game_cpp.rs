@@ -199,7 +199,7 @@ impl ShimArg for CivQuestion {}
 #[cfg(test)]
 impl ShimArg for &crate::sim_world::WorldCell {}
 
-use crate::civilization::civ_whole::CivQuestion;
+use crate::civilization::civ_whole::{CivQuestion, SaveError};
 use crate::gamecpp::persist_parts::Header as SaveHeader;
 use crate::hud::hud_direct::{BoxCallHead, EeScreensCursorRead as CursorRead, FormCallHead};
 use crate::hud::hud_sends::Msg as HudMessage;
@@ -249,6 +249,14 @@ impl fmt::Debug for SaveHeader {
 impl ShimArg for SaveHeader {}
 #[cfg(test)]
 impl ShimArg for &SaveHeader {}
+/// 0: saved.
+#[cfg(test)]
+impl ShimRet for Result<(), SaveError> {
+    fn from_fake(v: i64) -> Self {
+        [Ok(()), Err(SaveError::Name), Err(SaveError::Create), Err(SaveError::Write)][v as usize]
+    }
+}
+
 /// A new header, whatever the fake's answer.
 #[cfg(test)]
 impl ShimRet for SaveHeader {
@@ -335,6 +343,7 @@ plain_args!(
     PlayerHandle,
     TechNodeId,
     CivSource,
+    &[u8],
     &[u32],
     &[PlayerId],
     &[Vec<u8>],
@@ -1769,17 +1778,8 @@ shims! {
     fn cbh_message(text: EeScreensShimText) = civ_direct2::cbh_message;
     fn cbh_question(text: EeScreensShimText, form: i64, question: CivQuestion) = civ_direct2::cbh_question;
     fn cbh_set_blink_flag(value: bool) = civ_direct2::cbh_set_blink_flag;
-    fn cbh_f_volume() = civ_direct2::cbh_f_volume;
-    fn cbh_f_directory(text: EeScreensShimText) = civ_direct2::cbh_f_directory;
-    fn cbh_f_name(text: EeScreensShimText) = civ_direct2::cbh_f_name;
-    fn cbh_f_open_read() -> i32 = civ_direct2::cbh_f_open_read;
-    fn cbh_f_open_write() -> i32 = civ_direct2::cbh_f_open_write;
-    fn cbh_f_close() -> i32 = civ_direct2::cbh_f_close;
-    fn cbh_f_delete() -> i32 = civ_direct2::cbh_f_delete;
-    fn cbh_f_create() -> i32 = civ_direct2::cbh_f_create;
-    fn cbh_f_write(bytes: EeScreensShimText) -> i32 = civ_direct2::cbh_f_write;
-    fn cbh_f_file(out: EeScreensShimOut) = civ_direct2::cbh_f_file;
-    fn cbh_startup_directory(out: EeScreensShimOut) = civ_direct2::cbh_startup_directory;
+    fn cbh_has_file(name: EeScreensShimText) -> bool = civ_direct2::cbh_has_file;
+    fn cbh_save_file(name: EeScreensShimText, bytes: &[u8]) -> Result<(), SaveError> = civ_direct2::cbh_save_file;
     @sim_world: &ee_sim::World; fn cbh_num_players() -> u32 = civ_direct::cbh_num_players;
     @sim_world: &ee_sim::World; fn cbh_player_civ_file_is(player: u32, file: EeScreensShimText) -> bool = civ_direct2::cbh_player_civ_file_is;
     fn cbh_reset_players(players: &[PlayerId]) = civ_direct2::cbh_reset_players;
@@ -1878,20 +1878,9 @@ shims! {
     fn civm_powers_cost() -> i64 = civ_direct2::civm_powers_cost;
     // the civilization file load (civ_load.rs, UI lane round 12)
     fn civl_directory(user: bool, out: EeScreensShimOut) = civ_direct2::civl_directory;
-    fn civl_global_close() = civ_direct2::civl_global_close;
-    fn civl_find(path: EeScreensShimText, out: EeScreensShimFileOut) -> ee_base::fs::Result<()> = civ_direct2::civl_find;
-    fn civl_spec_new() -> FileHandle = civ_direct2::civl_spec_new;
-    fn civl_global_volume() = civ_direct2::civl_global_volume;
-    fn civl_global_directory(directory: EeScreensShimText) = civ_direct2::civl_global_directory;
-    fn civl_global_file(file: EeScreensShimText) = civ_direct2::civl_global_file;
-    fn civl_spec_assign_global(spec: FileHandle) = civ_direct2::civl_spec_assign_global;
-    fn civl_open(spec: FileHandle) -> i32 = civ_direct2::civl_open;
-    fn civl_length(spec: FileHandle) -> ee_base::fs::Result<u32> = civ_direct2::civl_length;
-    fn civl_read(spec: FileHandle, size: u32, out: EeScreensShimOut) -> ee_base::fs::Result<()> = civ_direct2::civl_read;
+    fn civl_file(directory: EeScreensShimText, name: EeScreensShimText, out: EeScreensShimOut) -> ee_base::fs::Result<()> = civ_direct2::civl_file;
     fn civl_set_name(name: usize, text: EeScreensShimText) = str_direct::civl_set_name;
     fn civl_message(text: EeScreensShimText) = civ_direct2::civl_message;
-    fn civl_close(spec: FileHandle) = civ_direct2::civl_close;
-    fn civl_delete(spec: FileHandle) = civ_direct2::civl_delete;
     fn civl_capture(name: EeScreensShimText, user: bool, result: i32, out_name: usize, upgrades: &[u32], owner: &ee_sim::app::capture::Recording) = civ_direct2::civl_capture;
     fn disp_game_size(percent: u32, windowed: bool, width: EeScreensShimULongOut, height: EeScreensShimULongOut) = ui15a_direct::disp_game_size;
     // the status button's bodies (hud_more.rs, UI lane round 13)

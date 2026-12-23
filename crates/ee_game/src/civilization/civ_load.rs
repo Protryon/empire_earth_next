@@ -1,9 +1,9 @@
 //! `EECBCivilizationFiles.cpp`'s `EELoadCivilization` in Rust (UI lane round 12; player/tech round 13: no C++
-//! function any more, the upgrades a Rust list): the file found on the data path (else the startup volume's spec,
-//! through the unit's global spec as the original built it), read whole, parsed by `ee_sim::tech::civ_file`, its
-//! name set and its upgrades appended, a parse error shown; then the capture's CVLD record.
+//! function any more, the upgrades a Rust list): the file found on the data path (else the startup
+//! volume's), read whole, parsed by `ee_sim::tech::civ_file`, its name set and its upgrades appended, a parse error
+//! shown; then the capture's CVLD record.
 
-use crate::ui_host::game_cpp::{Cpp, EeScreensShimFileOut, EeScreensShimOut, EeScreensShimText};
+use crate::ui_host::game_cpp::{Cpp, EeScreensShimOut, EeScreensShimText};
 
 /// `kCivKey`: a civilization file's extension.
 const CIV_KEY: &[u8] = b".civ";
@@ -25,35 +25,23 @@ pub(crate) fn load_civilization<C: Cpp + ?Sized>(
     let mut file_name = n.to_vec();
     file_name.extend_from_slice(CIV_KEY);
     let added = files.mods().file(n).filter(|_| !user);
-    let mut path = d.clone();
-    path.extend_from_slice(&file_name);
     if let Some(bytes) = added {
         let read = ee_sim::tech::civ_file::read_file(files.tables(), files.rules(), bytes, &file_name);
         let result = finish(c, read, out_name, upgrades);
         c.civl_capture(EeScreensShimText::of(n), user, result, out_name, upgrades, files.recording());
         return result;
     }
-    let mut file = ee_base::fs::FileHandle::NULL;
-    c.civl_global_close();
-    if c.civl_find(EeScreensShimText::of(&path), EeScreensShimFileOut::of(&mut file)).is_err() {
-        file = c.civl_spec_new();
-        c.civl_global_volume();
-        c.civl_global_directory(EeScreensShimText::of(&d));
-        c.civl_global_file(EeScreensShimText::of(&file_name));
-        c.civl_spec_assign_global(file);
-    }
-    let mut result = c.civl_open(file);
-    if result == 0 {
-        let mut bytes = Vec::new();
-        if let Ok(size) = c.civl_length(file) {
-            // (what could not be read parses as an empty file)
-            let _ = c.civl_read(file, size, EeScreensShimOut::of(&mut bytes));
+    let mut bytes = Vec::new();
+    let opened =
+        c.civl_file(EeScreensShimText::of(&d), EeScreensShimText::of(&file_name), EeScreensShimOut::of(&mut bytes));
+    let result = match opened {
+        // (what could not be read parses as an empty file)
+        Ok(()) => {
+            let read = ee_sim::tech::civ_file::read_file(files.tables(), files.rules(), &bytes, &file_name);
+            finish(c, read, out_name, upgrades)
         }
-        let read = ee_sim::tech::civ_file::read_file(files.tables(), files.rules(), &bytes, &file_name);
-        result = finish(c, read, out_name, upgrades);
-    }
-    c.civl_close(file);
-    c.civl_delete(file);
+        Err(error) => error.code(),
+    };
     c.civl_capture(EeScreensShimText::of(n), user, result, out_name, upgrades, files.recording());
     result
 }
@@ -145,7 +133,7 @@ mod tests {
         let mut fake = Fake::default();
         let partial = [0u32, 2, 9].map(u32::to_le_bytes).concat();
         let user = [0u32, 1, 3].map(u32::to_le_bytes).concat();
-        fake.text("civl_read", &partial).text("civl_read", &user);
+        fake.text("civl_file", &partial).text("civl_file", &user);
         let choice = resolve(&mut fake, &files, b"Mine").unwrap();
         assert_eq!(choice.upgrades, [9, 3]);
         let calls = fake.calls();
@@ -157,25 +145,22 @@ mod tests {
     fn two_failed_loads_return_the_user_error_without_a_choice() {
         let files = ee_sim::tech::capture_rec::CivilizationFiles::from_world(&ee_sim::World::new());
         let mut fake = Fake::default();
-        fake.answer("civl_open", &[5, 6]);
+        fake.answer("civl_file", &[5, 6]);
         assert_eq!(resolve(&mut fake, &files, b"None"), Err(6));
     }
 
     #[test]
-    fn a_file_not_on_the_data_path_is_the_startup_volumes() {
+    fn a_file_that_does_not_open_changes_nothing() {
         let mut fake = Fake::default();
         fake.text("civl_directory", b"Civilizations\\");
-        fake.answer("civl_find", &[2]).answer("civl_spec_new", &[40]).answer("civl_open", &[5]);
+        fake.answer("civl_file", &[5]);
         let files = ee_sim::tech::capture_rec::CivilizationFiles::from_world(&ee_sim::World::new());
         let mut upgrades = vec![7];
         assert_eq!(load_civilization(&mut fake, &files, b"cbgate1\0x", false, 3, &mut upgrades), 5);
         let calls = fake.calls();
         assert!(
-            calls.contains("civl_find(\"Civilizations\\\\cbgate1.civ\", out)\ncivl_spec_new()\ncivl_global_volume()")
-        );
-        assert!(
             calls.ends_with(
-                "civl_open(FileHandle(40))\ncivl_close(FileHandle(40))\ncivl_delete(FileHandle(40))\n\
+                "civl_file(\"Civilizations\\\\\", \"cbgate1.civ\", out)\n\
                  civl_capture(\"cbgate1\", false, 5, 3, [7], Recording { opened: false })"
             ),
             "{calls}"
@@ -200,22 +185,21 @@ mod tests {
         let mut fake = Fake::default();
         assert_eq!(load_civilization(&mut fake, &files, b"napaj", false, 3, &mut upgrades), 0);
         assert_eq!(upgrades, [9]);
-        assert!(!fake.calls().contains("civl_open"));
+        assert!(!fake.calls().contains("civl_file"));
         // the player's own folder has only what is in it
         load_civilization(&mut fake, &files, b"napaj", true, 3, &mut upgrades);
-        assert!(fake.calls().contains("civl_open"));
+        assert!(fake.calls().contains("civl_file"));
     }
 
     #[test]
     fn an_empty_file_reads_as_nothing() {
         let mut fake = Fake::default();
-        fake.text("civl_directory", b"d/").out("civl_find", 30);
+        fake.text("civl_directory", b"d/");
         let files = ee_sim::tech::capture_rec::CivilizationFiles::from_world(&ee_sim::World::new());
         let mut upgrades = Vec::new();
         let r = load_civilization(&mut fake, &files, b"x", true, 3, &mut upgrades);
         let calls = fake.calls();
-        assert!(calls.contains("civl_length(FileHandle(30))\ncivl_read(FileHandle(30), 0, out)\n"), "{calls}");
-        assert!(calls.starts_with("civl_directory(true, out)\n"), "{calls}");
+        assert!(calls.starts_with("civl_directory(true, out)\ncivl_file(\"d/\", \"x.civ\", out)\n"), "{calls}");
         assert!(calls.ends_with(&format!("civl_capture(\"x\", true, {r}, 3, [], Recording {{ opened: false }})")));
     }
 }

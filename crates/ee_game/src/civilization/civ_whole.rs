@@ -134,16 +134,16 @@ pub enum MainControl {
     LargeAlert,
 }
 
-/// How the saved civilization's file opens.
+/// Why a civilization was not saved.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum FileAccess {
-    Read,
+pub enum SaveError {
+    Name,
+    Create,
     Write,
 }
 
 /// The game around the builder: the edited civilization's record, the current player, the sounds, the messages, the
-/// main form's buttons and the civilization file being saved (the original's file spec 0x565518). A file call
-/// answers its result code, 0 for success.
+/// main form's buttons and the player's own civilization files.
 pub trait CivGame: CivCatalog {
     /// The message that a file name is reserved, when a premade civilization's file has it (`PlatStrICmp`).
     fn reserved_name_message(&mut self, file: &[u8], sim_world: &ee_sim::World) -> Option<Vec<u8>>;
@@ -196,17 +196,10 @@ pub trait CivGame: CivCatalog {
     fn set_main_control_blinking(&mut self, control: MainControl, blinking: bool);
     fn set_main_control_shown(&mut self, control: MainControl, shown: bool);
 
-    /// The file's directory, on the startup volume.
-    fn set_file_directory(&mut self, directory: &[u8]);
-    fn set_file_name(&mut self, name: &[u8]);
-    fn file_name(&mut self) -> Vec<u8>;
-    fn open_file(&mut self, access: FileAccess) -> i32;
-    fn close_file(&mut self) -> i32;
-    fn delete_file(&mut self);
-    fn create_file(&mut self) -> i32;
-    fn write_file(&mut self, bytes: &[u8]) -> i32;
-    /// `gStartupDirectory`.
-    fn startup_directory(&mut self) -> Vec<u8>;
+    /// Whether the player has a civilization file `file`.
+    fn has_saved_file(&mut self, file: &[u8]) -> bool;
+    /// `bytes` as the player's own file `file`, over the one that is there. No file is left after an error.
+    fn save_file(&mut self, file: &[u8], bytes: &[u8]) -> Result<(), SaveError>;
     /// The players using the saved file (its name) reset (`EEAResetAllPlayerInfo`).
     fn reload_players(&mut self, file: &[u8], sim_world: &mut ee_sim::World);
     /// `EELoadCivilization` from the game's directory, else (into the same name and upgrades) the user's; the
@@ -255,6 +248,8 @@ pub struct CbState {
     pub locked: bool,
     pub premade_loaded: bool,
     pub naming_a_save: bool,
+    /// The file that the overwrite question is about.
+    pub overwriting: Vec<u8>,
 }
 
 /// `f` of what the builder keeps.
@@ -563,13 +558,6 @@ fn load_sounds<H: CbHost>(h: &mut H) -> bool {
     buy != 0 && refused != 0
 }
 
-/// `CivBuilderGetUserDirectory`: `Users\default\Civilizations\` under the startup directory.
-fn user_directory<H: CivGame>(h: &mut H) -> Vec<u8> {
-    let mut d = h.startup_directory();
-    d.extend_from_slice(b"Users\\default\\Civilizations\\");
-    d
-}
-
 /// The overwrite question's close flag: the original passed a local bool's address that the answer read after the
 /// function returned; false (what the unmodified port read: the save dialog stays open).
 const OVERWRITE_CLOSE: bool = false;
@@ -581,10 +569,12 @@ fn save_civilization<H: CbHost>(h: &mut H, name: &[u8], sim_world: &mut ee_sim::
         h.message(&message);
         return ERROR_INVALID_NAME;
     }
-    if open_saved_file(h, name) == 0 {
+    let file = [name, b".civ"].concat();
+    if h.has_saved_file(&file) {
+        with_state(h, |s| s.overwriting = file);
         ask(h, IDS_CIVILIZATION_WITH_THAT_NAME_EXISTS_OVERWRITE, CivQuestion::Overwrite, 0)
     } else {
-        write_civilization(h, true, sim_world);
+        write_civilization(h, &file, true, sim_world);
         0
     }
 }
@@ -594,16 +584,7 @@ fn save_civilization<H: CbHost>(h: &mut H, name: &[u8], sim_world: &mut ee_sim::
 /// touched.
 pub fn save_player_civilization<H: CivGame>(h: &mut H, name: &[u8], sim_world: &mut ee_sim::World) {
     let edit = Editable::of_player(h, sim_world);
-    open_saved_file(h, name);
-    write_edit(h, Some(&edit), sim_world);
-}
-
-/// The saved file made the user's file `name` and opened for reading; 0 when it is there.
-fn open_saved_file<H: CivGame>(h: &mut H, name: &[u8]) -> i32 {
-    let directory = user_directory(h);
-    h.set_file_directory(&directory);
-    h.set_file_name(&[name, b".civ"].concat());
-    h.open_file(FileAccess::Read)
+    write_edit(h, &[name, b".civ"].concat(), Some(&edit), sim_world);
 }
 
 /// A question asked when the language has its text -> the lookup's result.
@@ -615,53 +596,36 @@ fn ask<H: CivGame>(h: &mut H, text: i32, question: CivQuestion, form: i64) -> i3
     string.error
 }
 
-/// `CivBuilderWriteCivilization`: the edited civilization written to the file; the builder's form closed after a clean
+/// `CivBuilderWriteCivilization`: the edited civilization written to `file`; the builder's form closed after a clean
 /// write when asked (`close`).
-fn write_civilization<H: CbHost>(h: &mut H, close: bool, sim_world: &mut ee_sim::World) {
+fn write_civilization<H: CbHost>(h: &mut H, file: &[u8], close: bool, sim_world: &mut ee_sim::World) {
     let edit = h.edited();
-    if write_edit(h, edit.as_deref(), sim_world) && close {
+    if write_edit(h, file, edit.as_deref(), sim_world) && close {
         h.close_top_form();
     }
 }
 
-/// An edit written to the file (the keyed text, or the legacy form when an upgrade has no key), the scenario editor's
+/// An edit written to `file` (the keyed text, or the legacy form when an upgrade has no key), the scenario editor's
 /// players using that file told to reload it, an error shown. Whether it was written.
-fn write_edit<H: CivGame>(h: &mut H, edit: Option<&Editable>, sim_world: &mut ee_sim::World) -> bool {
-    let file = h.file_name();
-    let mut message = Vec::new();
-    let closed = h.close_file() == 0;
-    h.delete_file();
-    if closed {
-        let error = match h.create_file() {
-            0 => write_new_file(h, edit, sim_world).err(),
-            ERROR_INVALID_NAME => Some(IDS_INVALID_FILE_NAME),
-            _ => Some(IDS_ERROR_CREATING_FILE),
-        };
-        if let Some(id) = error {
-            message = h.string(id).text;
-            h.delete_file();
-        } else if edit.is_some_and(Editable::is_of_scenario_editor) {
-            h.reload_players(&file, sim_world);
+fn write_edit<H: CivGame>(h: &mut H, file: &[u8], edit: Option<&Editable>, sim_world: &mut ee_sim::World) -> bool {
+    let (name, upgrades) = edit.map(|e| (e.name(), e.copy_upgrade_ids(h, sim_world))).unwrap_or_default();
+    let bytes = keyed_text(h, &name, &upgrades, sim_world).unwrap_or_else(|| legacy_file(&name, &upgrades));
+    let error = match h.save_file(file, &bytes) {
+        Ok(()) => {
+            if edit.is_some_and(Editable::is_of_scenario_editor) {
+                h.reload_players(file, sim_world);
+            }
+            return true;
         }
-    }
-    h.close_file();
+        Err(SaveError::Name) => IDS_INVALID_FILE_NAME,
+        Err(SaveError::Create) => IDS_ERROR_CREATING_FILE,
+        Err(SaveError::Write) => IDS_ERROR_SAVING_FILE,
+    };
+    let message = h.string(error).text;
     if !message.is_empty() {
         h.message(&message);
     }
     message.is_empty()
-}
-
-/// The edit into the file just created; `Err` with the message's string.
-fn write_new_file<H: CivGame>(h: &mut H, edit: Option<&Editable>, sim_world: &ee_sim::World) -> Result<(), i32> {
-    if h.open_file(FileAccess::Write) != 0 {
-        return Err(IDS_ERROR_SAVING_FILE);
-    }
-    let (name, upgrades) = edit.map(|e| (e.name(), e.copy_upgrade_ids(h, sim_world))).unwrap_or_default();
-    let bytes = keyed_text(h, &name, &upgrades, sim_world).unwrap_or_else(|| legacy_file(&name, &upgrades));
-    if h.write_file(&bytes) != 0 {
-        return Err(IDS_ERROR_SAVING_FILE);
-    }
-    Ok(())
 }
 
 /// The keyed text of a civilization, `None` when an upgrade has no key.
@@ -735,8 +699,6 @@ fn open_form<H: CbHost>(h: &mut H, camera: &ee_render::camera::GameCamera, sim_w
     let name = h.campaign_name(sim_world).unwrap_or_else(|| e.name());
     set_name(h, &name);
     show_edit_points(h, &e, sim_world);
-    let directory = user_directory(h);
-    h.set_file_directory(&directory);
     set_blinking(h, false);
     0
 }
@@ -867,7 +829,10 @@ fn accept_changes<H: CbHost>(h: &mut H, sim_world: &mut ee_sim::World) {
 /// A question's Yes, with the form it was about.
 pub fn answer<H: CbHost>(h: &mut H, question: CivQuestion, form: i64, sim_world: &mut ee_sim::World) {
     match question {
-        CivQuestion::Overwrite => write_civilization(h, OVERWRITE_CLOSE, sim_world),
+        CivQuestion::Overwrite => {
+            let file = with_state(h, |s| std::mem::take(&mut s.overwriting));
+            write_civilization(h, &file, OVERWRITE_CLOSE, sim_world);
+        }
         CivQuestion::Delete => delete_selected(h, form),
         CivQuestion::Accept => accept_changes(h, sim_world),
     }

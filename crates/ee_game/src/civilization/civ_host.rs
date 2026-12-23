@@ -223,36 +223,11 @@ impl<C: Cpp> CivGame for Host<C> {
         self.io.hud_visible(main_control(control), shown);
     }
 
-    fn set_file_directory(&mut self, directory: &[u8]) {
-        self.io.cbh_f_volume();
-        self.io.cbh_f_directory(shim(directory));
+    fn has_saved_file(&mut self, file: &[u8]) -> bool {
+        self.io.cbh_has_file(shim(file))
     }
-    fn set_file_name(&mut self, name: &[u8]) {
-        self.io.cbh_f_name(shim(name));
-    }
-    fn file_name(&mut self) -> Vec<u8> {
-        self.read(|io, out| io.cbh_f_file(out))
-    }
-    fn open_file(&mut self, access: FileAccess) -> i32 {
-        match access {
-            FileAccess::Read => self.io.cbh_f_open_read(),
-            FileAccess::Write => self.io.cbh_f_open_write(),
-        }
-    }
-    fn close_file(&mut self) -> i32 {
-        self.io.cbh_f_close()
-    }
-    fn delete_file(&mut self) {
-        self.io.cbh_f_delete();
-    }
-    fn create_file(&mut self) -> i32 {
-        self.io.cbh_f_create()
-    }
-    fn write_file(&mut self, bytes: &[u8]) -> i32 {
-        self.io.cbh_f_write(EeScreensShimText::of(bytes))
-    }
-    fn startup_directory(&mut self) -> Vec<u8> {
-        self.read(|io, out| io.cbh_startup_directory(out))
+    fn save_file(&mut self, file: &[u8], bytes: &[u8]) -> Result<(), SaveError> {
+        self.io.cbh_save_file(shim(file), bytes)
     }
     fn reload_players(&mut self, file: &[u8], sim_world: &mut ee_sim::World) {
         let c = &mut self.io;
@@ -331,7 +306,7 @@ mod tests {
         let sim_world = &ee_sim::World::new();
         let mut fake = Fake::default();
         // the game's file does not open; the user's is read into the same name
-        fake.answer("cbh_string_at", &[21]).answer("civl_open", &[3, 4]).text("cbh_string_out", b"Name");
+        fake.answer("cbh_string_at", &[21]).answer("civl_file", &[3, 4]).text("cbh_string_out", b"Name");
         let mut h = host(fake);
         assert_eq!(h.load_civilization_file(b"x", sim_world), Err(4));
         let calls = h.io.calls();
@@ -351,7 +326,7 @@ mod tests {
     fn a_loaded_file_answers_its_name_and_upgrades() {
         let mut fake = Fake::default();
         let bytes: Vec<u8> = [0u32, 2, 9, 7].iter().flat_map(|v| v.to_le_bytes()).collect();
-        fake.out("civl_length", 0).text("civl_read", &bytes).text("cbh_string_out", b"Name");
+        fake.text("civl_file", &bytes).text("cbh_string_out", b"Name");
         let mut h = host(fake);
         let loaded = h.load_civilization_file(b"x", &ee_sim::World::new());
         assert_eq!(loaded, Ok(Civilization { name: b"Name".to_vec(), upgrades: vec![9, 7] }));
