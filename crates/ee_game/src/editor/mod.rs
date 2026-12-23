@@ -46,6 +46,7 @@ pub(crate) mod editor_more_direct;
 pub mod editor_object;
 #[cfg(not(test))]
 mod editor_object_ffi;
+pub(crate) mod editor_open;
 pub(crate) mod editor_paint;
 pub mod editor_place;
 #[cfg(not(test))]

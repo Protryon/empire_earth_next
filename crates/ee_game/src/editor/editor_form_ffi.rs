@@ -8,26 +8,11 @@ use crate::editor::editor_events::{EditorEvent, QuickFile};
 use crate::editor::editor_form::*;
 use crate::editor::editor_form_host::{Host, Stage};
 use crate::editor::editor_groups::{EditorPage, TabKey};
+use crate::editor::editor_open::{self, current_editor, editors};
 use crate::editor::editor_selt::queue::Loader;
 use crate::gamecpp::game_actions_cpp_host::GameAction;
 use ee_sim::ids::UnitHandle;
 use std::rc::Rc;
-
-/// The open editors, for one use of them. They belong to the UI thread.
-fn editors<R>(f: impl FnOnce(&registry::EditorRegistry) -> R) -> R {
-    use std::mem::ManuallyDrop;
-    thread_local! {
-        // The game closes its editor. What a sudden end leaves here is not taken apart with the thread.
-        static EDITORS: ManuallyDrop<registry::EditorRegistry> =
-            const { ManuallyDrop::new(registry::EditorRegistry::new()) };
-    }
-    crate::ui_runtime::ui_objects::check_ui_thread("the scenario editor");
-    EDITORS.with(|editors| f(editors))
-}
-
-fn current_editor() -> Option<Rc<EditorForm>> {
-    editors(registry::EditorRegistry::current)
-}
 
 /// Publish the editor before building the tabs that access its model.
 pub(crate) fn construct_editor(
@@ -94,21 +79,12 @@ pub(crate) fn select_map_mode(shell: Option<FormKey>, mode: crate::editor::edito
     update_model(shell, |model| model.map_mode = mode);
 }
 
-pub(crate) fn is_open() -> bool {
-    EDITORS.current().is_some()
-}
-
-/// The current editor's model, also while it is being made or closed.
-pub(crate) fn current_model() -> Option<EditorModel> {
-    EDITORS.current().map(|editor| editor.snapshot())
-}
-
 /// What the mods give the editor, with the shortcuts of their keys.
 pub(crate) fn take_mods(panel: crate::editor::editor_mods::ModPanel) {
     use ee_mods::editor::KeyMoment;
-    let Some(editor) = EDITORS.current() else { return };
+    let Some(editor) = current_editor() else { return };
     let panel = std::sync::Arc::new(panel);
-    editor.model.lock().mods = panel.clone();
+    editor.model.edit().mods = panel.clone();
     let shortcuts = crate::input::hud_shortcuts::live::Owner::Editor(&editor);
     // (the newest of equal shortcuts fires first, and the mods' go in their order)
     for (at, key) in panel.heard_keys().rev() {
@@ -124,7 +100,7 @@ pub(crate) fn take_mods(panel: crate::editor::editor_mods::ModPanel) {
 }
 
 pub(crate) fn mod_panel(shell: Option<FormKey>) -> std::sync::Arc<crate::editor::editor_mods::ModPanel> {
-    read_editor(shell, |form| form.model.lock().mods.clone()).unwrap_or_default()
+    read_editor(shell, |form| form.model.edit().mods.clone()).unwrap_or_default()
 }
 
 /// Edit one form's state without accessing its controls. Do not call the host from the edit.
@@ -395,7 +371,7 @@ pub(crate) fn select_unit_palette(
 
 /// Fills the unit list again, as another palette does.
 pub(crate) fn refill_unit_list(sim_world: &mut ee_sim::World) {
-    let shell = EDITORS.current().map(|editor| editor.shell());
+    let shell = current_editor().map(|editor| editor.shell());
     // (no palette: the list differs from the one asked for)
     change_unit_list(shell, |model| model.unit_state.type_mode = -1, sim_world);
 }
@@ -414,37 +390,9 @@ pub(crate) fn unit_rotation(shell: Option<FormKey>) -> crate::editor::editor_uni
     read_editor(shell, |form| form.model.edit().unit_rotation).unwrap_or_default()
 }
 
-/// What the other threads show and tell of the open editor.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub(crate) struct EditorView {
-    /// The map's highlighted rectangle: left, top, right, bottom in map coordinates.
-    pub brush: Option<[f32; 4]>,
-    /// The Units tab's box, and what is drawn of it or of the trigger tab's.
-    pub selection: crate::editor::editor_object::selection::Selection,
-    pub outline: Option<ee_base::math::types::GeRectangle>,
-    /// The Units tab's command gesture while it faces.
-    pub facing: Option<crate::input::command_units::gesture::Gesture>,
-    pub tab: EditorPage,
-    pub trigger_screen: Option<usize>,
-    pub player_page: crate::editor::editor_players::PlayerPage,
-    pub ui_hidden: bool,
-}
-
 /// Hands the open editor's view to the other threads, at the end of each pass of the UI loop.
 pub(crate) fn publish_view() {
-    crate::iced_ui::publish_editor_view(read_editor(crate::ui_runtime::ui_objects::editor_form(), |form| {
-        let model = form.model.edit();
-        EditorView {
-            brush: model.brush.shown.then_some(model.brush.rect),
-            selection: model.unit_selection,
-            outline: model.unit_selection.outline().or_else(|| model.object_selection.outline()),
-            facing: model.unit_command.facing.map(|_| model.unit_command.clone()),
-            tab: model.current_tab,
-            trigger_screen: model.trigger_screen,
-            player_page: model.player_page,
-            ui_hidden: model.ui_hidden,
-        }
-    }));
+    editor_open::publish(crate::ui_runtime::ui_objects::editor_form());
 }
 
 /// The editor can be scaled after construction. Help popups and the minimap use the same live bounds.
@@ -550,7 +498,7 @@ pub(crate) fn update_input(
     use crate::ui_runtime::ui_helpers::WorldInput;
     dispatch(world.key(), |editor| match pass {
         WorldInput::Keyboard => {
-            if !editor.model.lock().suspended {
+            if !editor.model.edit().suspended {
                 crate::mods::editor::run_asked(sim_world);
             }
             if editor.update_keyboard(&mut Host, sim_world) {
@@ -576,6 +524,8 @@ pub(crate) fn editor_slot(
         Slot::Activate | Slot::Deactivate => None,
         Slot::Destroy => {
             editors(|editors| editors.destroy(world.key(), |editor| destroy_editor(editor, sim_world)))?;
+            // no other thread finds the one that is gone
+            publish_view();
             Some(0)
         }
         Slot::Open => dispatch(world.key(), |editor| {

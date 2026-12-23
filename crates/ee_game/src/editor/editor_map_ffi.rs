@@ -92,7 +92,7 @@ pub(crate) fn create_from_model(sim_world: &mut ee_sim::World) {
 pub(crate) fn create_after(after: Option<usize>, sim_world: &mut ee_sim::World) {
     let Some(tab) = shown_tab() else { return };
     let (mode, size) = {
-        let model = tab.model.lock();
+        let model = tab.model.edit();
         (model.map_mode, model.map.size_line())
     };
     if crate::mods::editor::creates_map(sim_world, mode, size, after) {
