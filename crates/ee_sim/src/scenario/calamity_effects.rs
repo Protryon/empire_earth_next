@@ -266,12 +266,7 @@ impl<'a> CalamityChoices<'a> {
             let node = self.node(id);
             w.tech().node_data(node).expect("a loaded tech node's data").contains_class(class.fields.mUnitType as i32)
         })?;
-        Some(CastGoal {
-            technology,
-            unit,
-            destination,
-            tile,
-        })
+        Some(CastGoal { technology, unit, destination, tile })
     }
 }
 

@@ -605,3 +605,22 @@ spareblade - army@cede6555d2 +
 sparefour spareblade +
 sparebow spareblade +
 sparesteady spareblade +
+capgrantwatch - civ@cede6555d2 +
+capignore capgrantwatch +
+capmetal capgrantwatch +
+capactive capgrantwatch +
+capwait capgrantwatch +
+caponce capgrantwatch +
+caproom capgrantwatch +
+capnear capgrantwatch +
+capbatch caproom +
+capgroup capbatch +
+capiron capgroup +
+capwalk caproom +
+caplocal - civ@cede6555d2 +
+capcrew caproom +
+capclose capcrew +
+capassign caproom +
+capmatch capassign +
+capready - civ@855379d01a +
+capshortcrew - civ@cede6555d2 +capready

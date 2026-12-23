@@ -374,10 +374,10 @@ mod tests {
             }
         }
 
-        const CONTINENT: AreaHandle = AreaHandle::fixture(0x5100);
-        const AREA_INITIAL: AreaHandle = AreaHandle::fixture(0x5200);
-        const SUB_SECTOR: AreaHandle = AreaHandle::fixture(0x5300);
-        const TOWN: crate::ids::TownHandle = crate::ids::TownHandle::fixture(0x7100);
+        const CONTINENT: AreaHandle = AreaHandle::issued(0x5100);
+        const AREA_INITIAL: AreaHandle = AreaHandle::issued(0x5200);
+        const SUB_SECTOR: AreaHandle = AreaHandle::issued(0x5300);
+        const TOWN: crate::ids::TownHandle = crate::ids::TownHandle::issued(0x7100);
 
         let setup = |town_id: i32| {
             let cell = Owner(std::sync::Mutex::new(crate::World::new()), Default::default());
