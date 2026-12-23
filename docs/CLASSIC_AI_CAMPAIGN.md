@@ -1,5 +1,13 @@
 # Classic AI campaign
 
+## Retesting close decisions
+
+The [roll protocol](CLASSIC_ROLL_PROTOCOL.md) separates stress
+tests from fresh maps, scores the weaker games as well as the
+average, and checks whether each change did its intended job.
+The campaign starts with home defense, outgoing raids, repair
+crews, scouting for metal and Copper production.
+
 ## How far can one roll move the result?
 
 On the same opening, advancing just P2’s random stream by zero
