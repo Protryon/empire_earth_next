@@ -1,9 +1,9 @@
 //! A few orders carry the number of a player or of a unit they are for. The interface only fills in its own player
 //! and that player's units, and the order runs only when both still belong to the sender.
 //!
-//! One is not only the interface's: a finished granary asks for its fields itself, and every machine sends that for
-//! every player's granary. The host's message counts for all of them, the computer players' too, which have no
-//! machine of their own. Another machine's counts for its player's granaries.
+//! One is not only the interface's: a finished granary asks for its fields itself. The host's machine sends that for
+//! every granary, the computer players' too, which have no machine of their own. Another machine sends it for its
+//! player's granaries.
 use super::accepted::{linked_unit, seat, sender};
 use super::{t, Record};
 use crate::ids::PlayerHandle;
@@ -17,10 +17,7 @@ pub fn is_for_its_sender(world: &World, slot: u8, record: &Record<'_>) -> bool {
         let named = usize::try_from(index).ok().and_then(|index| seat(world, index));
         named.is_some() && named == sender(world, slot).map(Player::handle)
     };
-    let own_unit = |id: u32| {
-        let owner = owner(world, id);
-        owner.is_some() && owner == sender(world, slot).map(Player::handle)
-    };
+    let own_unit = |id: u32| is_own_unit(world, slot, id);
     match record.message_type {
         t::BUILD_WALL => own_seat(record.i32(4)),
         t::BUILD_GATE => own_seat(record.gate_order().player),
@@ -31,7 +28,7 @@ pub fn is_for_its_sender(world: &World, slot: u8, record: &Record<'_>) -> bool {
         // (all ones: the sender's selection)
         t::REPLANT_FARMS => {
             let granary = record.u32(1);
-            granary == u32::MAX || slot == SLOT_SERVER || own_unit(granary)
+            granary == u32::MAX || asks_for_fields(world, slot, granary)
         }
         t::CAST_CALAMITY => own_unit(record.u32(1)),
         // A friend's transport shows its passengers too.
@@ -40,6 +37,16 @@ pub fn is_for_its_sender(world: &World, slot: u8, record: &Record<'_>) -> bool {
         t::LOAD_TRANSPORT => record.i32(2) == -1 || is_friends_unit(world, slot, record.u32(2)),
         _ => true,
     }
+}
+
+/// Whether the machine in `slot` asks for this finished granary's fields.
+pub fn asks_for_fields(world: &World, slot: u8, granary: u32) -> bool {
+    slot == SLOT_SERVER || is_own_unit(world, slot, granary)
+}
+
+fn is_own_unit(world: &World, slot: u8, id: u32) -> bool {
+    let owner = owner(world, id);
+    owner.is_some() && owner == sender(world, slot).map(Player::handle)
 }
 
 /// The player that has the unit now. Its number still names the first one.

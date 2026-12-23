@@ -109,7 +109,10 @@ pub(crate) enum FarmTransport {
     Server(Weak<ee_net::net::server::Server<ee_net::net::ffi_server::SvFfiHost>>),
     Client(Weak<ee_net::net::client::Client<ee_net::net::ffi_client::ClFfiHost>>),
     #[cfg(test)]
-    Probe(Arc<dyn Fn(ee_sim::ids::SavedUnitId) + Send + Sync>),
+    Probe {
+        slot: u8,
+        sent: Arc<dyn Fn(ee_sim::ids::SavedUnitId) + Send + Sync>,
+    },
 }
 
 fn replant_message(unit_id: ee_sim::ids::SavedUnitId) -> usize {
@@ -120,6 +123,17 @@ fn replant_message(unit_id: ee_sim::ids::SavedUnitId) -> usize {
 }
 
 impl FarmTransport {
+    /// Whether this machine sends the order for the finished granary. Each sends only what the others accept from it.
+    pub(crate) fn asks_for_fields(&self, unit_id: ee_sim::ids::SavedUnitId, world: &ee_sim::World) -> bool {
+        let slot = match self {
+            Self::Server(_) => Some(SLOT_SERVER),
+            Self::Client(weak) => weak.upgrade().map(|client| client.my_send_to_slot()),
+            #[cfg(test)]
+            Self::Probe { slot, .. } => Some(*slot),
+        };
+        slot.is_some_and(|slot| ee_sim::netmsg::bodies::asks_for_fields(world, slot, unit_id.raw()))
+    }
+
     /// Keep playback filtering in RecPlay::process and the client send path.
     /// Skipping client admission here would also skip its input throttle.
     pub(crate) fn propose_replant(&self, unit_id: ee_sim::ids::SavedUnitId) {
@@ -139,7 +153,7 @@ impl FarmTransport {
                 }
             }
             #[cfg(test)]
-            Self::Probe(probe) => probe(unit_id),
+            Self::Probe { sent, .. } => sent(unit_id),
         }
     }
 }

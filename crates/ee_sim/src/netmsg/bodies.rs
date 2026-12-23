@@ -874,7 +874,7 @@ mod named;
 pub(crate) use accepted::linked_unit;
 pub(crate) use accepted::sender as command_sender;
 pub use accepted::AcceptedCommand;
-pub use named::is_for_its_sender;
+pub use named::{asks_for_fields, is_for_its_sender};
 #[cfg(not(test))]
 #[path = "replay.rs"]
 pub mod replay;
