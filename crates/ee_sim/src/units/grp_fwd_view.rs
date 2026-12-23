@@ -23,7 +23,7 @@ impl Target<'_> {
         };
         match &goal.state {
             crate::world::GoalKind::Gather(g) if goal.kind == 6 => {
-                crate::units::uh_body::farm_id(self.world, g.handles().0)
+                crate::units::uh_body::farm_id(self.world, UnitHandle::opt_u64(g.handles().0))
             }
             _ => u32::MAX,
         }
@@ -34,7 +34,9 @@ impl Target<'_> {
             return 0;
         };
         match &goal.state {
-            crate::world::GoalKind::Patrol(p) if goal.kind == 9 => p.group_handle(),
+            crate::world::GoalKind::Patrol(p) if goal.kind == 9 => {
+                p.group_handle().map_or(0, crate::ids::PatrolGroupId::to_raw)
+            }
             _ => 0,
         }
     }
@@ -119,8 +121,8 @@ impl FarmSearch {
         };
         let handle = UnitLookup::Live.resolve_in(world, site) as u64;
         super::uh_body::collect_farm_ids(handle, out, |ring| {
-            let farm = notes.free_farm(world, handle, ring);
-            (farm != 0).then(|| world.units().get_by_handle(farm).map_or(0, |u| u.rts.mUnitID))
+            let farm = notes.free_farm(world, UnitHandle::from_u64(handle), ring);
+            farm.map(|farm| world.units().get_by_handle(farm).map_or(0, |u| u.rts.mUnitID))
         });
         if let Some(worker) = worker.filter(|_| !out.is_empty()) {
             let at = world.unit_record(worker).map_or((0, 0), |u| (u.tile_x, u.tile_y));

@@ -2199,8 +2199,6 @@ string_ids! {
     IDS_SE_MEDIUM = 20503,                                              // Medium
     IDS_SE_LARGE = 20504,                                               // Large
     IDS_SE_HUGE = 20505,                                                // Huge
-    IDS_UNDO = 20506,                                                   // UNDO
-    IDS_REDO = 20507,                                                   // REDO
     IDS_SE_TERRAIN = 20508,                                             // Terrain
     IDS_COLORS = 20509,                                                 // Colors
     IDS_BULLDOZER = 20510,                                              // Bulldozer

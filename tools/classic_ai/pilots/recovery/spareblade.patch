@@ -1,0 +1,63 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -4701,4 +4701,55 @@
+ end
+
++-- The selected counters can all need gold while both the
++-- Barracks and the iron income stand idle. Ask the usual
++-- production manager for one different land defender.
++local function spare_defender(view, memory)
++    if view.era < ERA.copper or not U.hire_for_jobs(memory)
++        or view.army_count >= 12 or view.threat_strength <= view.army_strength
++        or view.time % 15000 >= 1000 or G.over_share(730) then return end
++    if view.population >= view.population_cap or U.workers(view, memory) < 12
++        or U.military_in_production_now(view) > 0 then return end
++    local waiting, missing = U.state(memory).waiting, 0
++    local function price(name)
++        local c = cls(name)
++        if c.domain ~= "land" or c.category ~= "soldier" or not favorite_land_ok(name) then return end
++        local t = U.class_tech(view, name)
++        if not t or t.obsolete or t.epoch > view.epoch then return end
++        local cost = U.cost(name)
++        if not U.can_afford(view, memory, cost, 1, name) then return end
++        local now = ai.techs{id=t.id}[1]
++        if not now or not now.producible or not now.affordable then return end
++        for _, u in ipairs(U.producers(view, name, true)) do
++            if u.queue == 0 then return cost end
++        end
++    end
++    for _, name in ipairs(ai.keys(waiting)) do
++        if waiting[name] > 0 and cls(name).category == "soldier" and favorite_land_ok(name) then
++            missing = missing + waiting[name]
++            if price(name) then return end
++        end
++    end
++    if missing == 0 then return end
++    local choices = candidate_classes(view, 5)
++    local best, low
++    for _, kind in ipairs(ai.keys(choices)) do
++        for _, name in ipairs(choices[kind]) do
++            local cost = price(name)
++            if cost and view.stock.food >= (cost.food or 0) + (U.cost(C.citizen).food or 0) then
++                local amount = (cost.wood or 0) + (cost.food or 0) + (cost.stone or 0)
++                    + (cost.gold or 0) + (cost.iron or 0)
++                if not low or amount < low or (amount == low and name < best) then
++                    best, low = name, amount
++                end
++            end
++        end
++    end
++    if best then
++        U.request(view, memory, best, 1)
++        print(string.format("classic_lua forces.order class=%s army=%d waiting=%d threat=%d price=%d",
++            best, view.army_count, missing, view.threat_strength, low))
++    end
++end
++
+ function M.step(view, memory)
+     local a = army(memory)
+@@ -4803,3 +4854,4 @@
+     end
+     guard_rest(view, memory, a)
++    spare_defender(view, memory)
+ end

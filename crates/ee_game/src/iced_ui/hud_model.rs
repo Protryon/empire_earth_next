@@ -54,7 +54,7 @@ pub(crate) struct HudModel {
     /// Line zero by form slot. A missing entry uses the database initial value. An empty line is an explicit clear.
     labels: BTreeMap<u32, String>,
     /// F11 cycles through no clock, game time and FPS.
-    clock_mode: u32,
+    clock_mode: crate::hud::main_form::ClockMode,
     pub(crate) blinking: BTreeMap<u32, u64>,
     pub(crate) player_colors: BTreeMap<u32, [f32; 3]>,
     pub(crate) covering_rects: Vec<[f32; 4]>,
@@ -287,7 +287,7 @@ pub(crate) fn owns_control(index: u32) -> bool {
 }
 
 /// The HUD hotkey and the periodic label refresh share this mode, even behind a dialog.
-pub(crate) fn clock_mode(set: Option<u32>) -> u32 {
+pub(crate) fn clock_mode(set: Option<crate::hud::main_form::ClockMode>) -> crate::hud::main_form::ClockMode {
     super::mailbox::mailbox(|m| {
         if let Some(mode) = set {
             m.hud.clock_mode = mode;

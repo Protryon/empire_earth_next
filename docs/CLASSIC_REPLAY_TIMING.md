@@ -2,10 +2,42 @@
 
 The [earlier performance work](CLASSIC_SAVE_REPLAY.md#performance-on-the-same-battles)
 also helped in longer runs through the middle of the game.
-All 56 timed replays matched their uninterrupted games,
+All 152 timed replays matched their uninterrupted games,
 including AI state and simulation checksums. We [replay
 each save](../tools/classic_ai/replay_timing.py) two or four
 times per executable.
+
+## Later builds on the same four saves
+
+These three tests use the same late battles on both sides.
+Each comparison has four passes per executable per seed.
+The [change to `41d8679e1e`](classic_pressure_newhandles.csv)
+left throughput almost unchanged. The [next build](classic_pressure_modbench.csv)
+was slower on three of the four maps. Twelve of its 16 paired
+runs were slower in the simulation. The median change was
+−0.87%. Peak memory averaged 165 MiB per game in both builds.
+
+| Release pair | Simulation seconds | Change | With load and startup | Change | Child CPU seconds |
+|---|---:|---:|---:|---:|---:|
+| `1b1cb2f7f6` → `41d8679e1e` | 1,016.36 → 1,017.06 | −0.07% | 1,207.54 → 1,207.44 | +0.01% | 1,192.94 → 1,192.74 |
+| `41d8679e1e` → `855379d01a` | 1,042.66 → 1,051.57 | −0.85% | 1,238.40 → 1,246.89 | −0.68% | 1,219.66 → 1,226.98 |
+| `340e483175` → `855379d01a` | 1,062.12 → 1,045.11 | +1.63% | 1,260.63 → 1,245.66 | +1.20% | 1,239.96 → 1,222.91 |
+
+The [direct comparison](classic_pressure_netbench.csv)
+between the first and last builds in this series gives the
+best estimate of the total change. The last build ran faster
+in 14 of 16 pairs. Simulation throughput improved 1.73% on
+914, 1.89% on 918, 1.19% on 922 and 1.78% on 928. Overall
+speed rose from **28.01× to 28.47×** real time. Mean peak
+resident memory fell 12.8%, from 189.2 to 164.9 MiB.
+Including load and startup, speed rose from 23.60× to 23.89×.
+
+All three comparisons matched 69,600 checks each. CPU load
+varied between tests, so the absolute seconds for a given
+release can differ across rows. Each comparison keeps the
+same scripts from `cede6555d2` throughout. These figures
+isolate the executable change from the new guard orders.
+They do not identify the cost of any one commit.
 
 ## Four passes per build
 
@@ -93,7 +125,7 @@ accounts for the local input counter resetting on load.
 Use the same save version for both sides of a timing pair.
 We discarded an initial check with a 0.301 file because the
 0.300 executable could not start that game. The longer test
-uses 0.300 saves. Both late comparisons use 0.301 saves.
+uses 0.300 saves. All late comparisons use 0.301 saves.
 Throughput change is the ratio of earlier to later summed
 seconds minus one. Peak memory is Linux child process maximum
 resident set size in KiB. These measurements include tracing
@@ -106,7 +138,7 @@ a new work directory with [group_base and its frozen
 runner](CLASSIC_PLAYTEST_RECHECK.md#reproduction),
 [play_pressure](CLASSIC_BUILDING_PRESSURE.md#reproduction)
 and [set_base](CLASSIC_REPAIRS_AND_STORAGE.md#reproduction).
-Set `bin` to a directory containing the five release
+Set `bin` to a directory containing the seven release
 executables, each named `ee-sim-<commit>`. Build with the same
 profile, linker and compiler. The data path is `build/data-root`.
 Use `EE_AI_EXP=deposits,spending` for capture and timing.
@@ -179,4 +211,27 @@ for spec in '914 2' '918 4' '922 10' '928 12'; do
     jobs+=("$!")
 done
 wait_all "${jobs[@]}"
+```
+
+Use the same four passes for the later pairs. Keep the
+original executable for validating each saved game.
+
+```bash
+for pair in 'newhandles 1b1cb2f7f6 41d8679e1e' \
+            'modbench 41d8679e1e 855379d01a' \
+            'netbench 340e483175 855379d01a'; do
+    read -r out before after <<<"$pair"
+    jobs=()
+    for spec in '914 2' '918 4' '922 10' '928 12'; do
+        read -r n cpu <<<"$spec"
+        python3 -I tools/classic_ai/replay_timing.py "$work/$out/$n" \
+            --source "$work/late/selfplan/$n" --incumbent "$base" \
+            --runner "$runner" --at-ms 7140000 --rounds 4 \
+            --source-exe "$bin/ee-sim-340e483175" \
+            --before "$bin/ee-sim-$before" --after "$bin/ee-sim-$after" \
+            --cpus "$cpu" "$((cpu+1))" &
+        jobs+=("$!")
+    done
+    wait_all "${jobs[@]}"
+done
 ```

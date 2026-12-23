@@ -19,7 +19,7 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::app::{active::StepList, active_ffi};
-use crate::ids::{UnitClassHandle, UnitId};
+use crate::ids::{UnitClassHandle, UnitHandle, UnitId};
 use crate::units::cu_records::FinalRelease;
 use crate::units::dop_records::RecordUpdate;
 use crate::units::save_prim::SaveIo;
@@ -1827,7 +1827,7 @@ impl SavedTarget {
         }
     }
 
-    pub(super) fn link(self, handle: u64) -> super::gather::Edit {
+    pub(super) fn link(self, handle: Option<UnitHandle>) -> super::gather::Edit {
         let held = super::rust_goal::Held::of(handle);
         match self {
             Self::Resource(_) => super::gather::Edit::Resource(held),
@@ -1843,18 +1843,18 @@ pub(super) struct RestoreTarget {
 }
 
 impl RestoreTarget {
-    fn install(self, world: &mut crate::World, ghost: GhostHandle) -> u64 {
-        let handle = match self.target {
+    fn install(self, world: &mut crate::World, ghost: GhostHandle) -> Option<UnitHandle> {
+        let handle = UnitHandle::from_u64(match self.target {
             SavedTarget::Resource(_) => ghost.unit,
             SavedTarget::Storage(_) => ghost.complex,
-        };
+        });
         self.target.link(handle).apply_in(world.goals_mut(), self.goal);
         handle
     }
 }
 
 pub(super) enum TargetRestore {
-    Installed(u64),
+    Installed(Option<UnitHandle>),
     Create(GhostInit),
 }
 
@@ -1872,8 +1872,8 @@ impl super::goal_obj::GoalMutation for RestoreTarget {
 
 #[cfg(not(test))]
 impl RecordUpdate for (RestoreTarget, GhostInit) {
-    type Output = u64;
-    fn apply(self, world: &mut crate::World, unit: u64) -> u64 {
+    type Output = Option<UnitHandle>;
+    fn apply(self, world: &mut crate::World, unit: u64) -> Self::Output {
         let ghost = self.1.apply(world, unit);
         self.0.install(world, ghost)
     }

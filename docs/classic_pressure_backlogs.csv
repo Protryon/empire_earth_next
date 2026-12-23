@@ -1,0 +1,6 @@
+seed,seat,start_ms,end_ms,checks,no_training,threatened,requested_in_stock,requested_in_budget,alternative,all_gold,weak,first_ms,size,requests,stock,goal,choices,available
+918,2,7140563,9000017,122,46,35,46,0,2,2,2,7365599,0,34,10712/18675/1532/806/1956,3828/0/0/1914/1914,inf05_barbarian/inf05_viking,inf05_barbarian=2/inf05_viking=2
+920,1,7140563,9000017,24,6,0,6,0,0,0,0,,,,,,,
+923,2,7140563,9000017,70,0,0,0,0,0,0,0,,,,,,,
+925,2,7140563,9000017,1,0,0,0,0,0,0,0,,,,,,,
+927,2,7140563,9000017,38,2,0,1,0,2,2,0,,,,,,,

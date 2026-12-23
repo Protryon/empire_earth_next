@@ -10,7 +10,7 @@
 //! - A run ends at the end of a pump ([`dispatch`]): left (the lobby closes), or launched (a hosted game's start
 //!   posted, the lobby hidden until the game returns: [`return_from_game`]).
 //!
-//! The shell's state belongs to the UI thread. The graphics thread sees the open and shown flags and the lobby lock.
+//! The shell's state belongs to the UI thread. The graphics thread sees the open and shown flags.
 
 use std::cell::RefCell;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -362,21 +362,6 @@ pub fn set_quit_flag() {
     }
 }
 
-/// `EELobbyLock()`: the lobby's lock (shared with the graphics thread).
-pub fn lobby_lock() {
-    lock().enter();
-}
-
-/// `EELobbyUnlock()`.
-pub fn lobby_unlock() {
-    lock().leave();
-}
-
-fn lock() -> &'static ee_base::ts::ReentrantMutex {
-    static LOCK: ee_base::ts::ReentrantMutex = ee_base::ts::ReentrantMutex::new();
-    &LOCK
-}
-
 #[cfg(not(test))]
 pub use game::{dispatch, open, post_return_from_game, return_from_game, run_transition, shutdown};
 
@@ -385,8 +370,9 @@ pub use game::{dispatch, open, post_return_from_game, return_from_game, run_tran
 mod game {
     use std::sync::atomic::Ordering;
 
-    use super::{lobby_lock, lobby_unlock, prefs, with, Dialog, End, Run, Shell, OPEN, SHOWN};
+    use super::{prefs, with, Dialog, End, Run, Shell, OPEN, SHOWN};
     use crate::commands::queue::LobbyTransition;
+    use crate::rts::mouse::{set_pointer, PointerShape};
     use ee_base::input::system as input;
     use ee_base::plat_winit::{self as plat, GameWindow};
 
@@ -418,10 +404,6 @@ mod game {
         Some([width as i32, height as i32])
     }
 
-    fn set_pointer(pointer: i32) {
-        crate::rts::mouse::with(|m| m.set_pointer(pointer));
-    }
-
     /// The lobby in the game's place: the game's input suspended, the system pointer where the game's was.
     fn show() {
         if SHOWN.load(Ordering::Acquire) || !OPEN.load(Ordering::Acquire) {
@@ -433,18 +415,16 @@ mod game {
         if mouse {
             let at = crate::rts::mouse::position();
             cursor = [at.x, at.y];
-            set_pointer(6);
+            set_pointer(PointerShape::Hidden);
         }
         let shown_over = back_buffer_size();
         let [w, h] = with(|s| {
             s.back_buffer = shown_over.unwrap_or(s.back_buffer);
             s.back_buffer
         });
-        lobby_lock();
         SHOWN.store(true, Ordering::Release);
         input::keyboard().inspect(|k| k.suspend());
         input::mouse().inspect(|m| m.suspend());
-        lobby_unlock();
         plat::start_text_input();
         plat::show_cursor(true);
         if let Some(window) = window.filter(|_| mouse && w > 0 && h > 0) {
@@ -480,9 +460,7 @@ mod game {
         }
         let window = game_window();
         let (pointer, size) = if window.is_some() { (plat::mouse_state().0, client_size()) } else { ([0; 2], [0; 2]) };
-        lobby_lock();
         SHOWN.store(false, Ordering::Release);
-        lobby_unlock();
         crate::frame::request_redraw();
         input::keyboard().inspect(|k| k.resume());
         input::mouse().inspect(|m| m.resume());
@@ -490,7 +468,7 @@ mod game {
         plat::show_cursor(false);
         if crate::rts::mouse::present() {
             update_pointer(pointer, size);
-            set_pointer(0);
+            set_pointer(PointerShape::Normal);
         }
         // a joining player's start of loading that came before the launch's end
         crate::lobby::launch::finish_join_loading();

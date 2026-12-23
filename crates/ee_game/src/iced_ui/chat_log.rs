@@ -12,7 +12,7 @@ use super::ui_db::{ScreenFonts, UiDb};
 use crate::menu::chat::EE_SCREENS_CL_CLOSE;
 
 /// Panel rectangle (`dbuiback.csv` `chat_log_bg`: fractional `[left, top, right, bottom]`).
-const PANEL_RECT: [f32; 4] = [0.10012516, 0.08347245, 0.9011264, 0.6761269];
+pub(super) const PANEL_RECT: [f32; 4] = [0.10012516, 0.08347245, 0.9011264, 0.6761269];
 /// Title label rectangle (`dbuicontrols.csv` control 0 `chat_log_text_label`).
 const TITLE_RECT: [f32; 4] = [0.1001, 0.0918, 0.9011, 0.1252];
 /// Message box rectangle (`dbuicontrols.csv` control 1 `chat_log_text_box`).

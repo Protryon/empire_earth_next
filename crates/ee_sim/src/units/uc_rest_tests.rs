@@ -1,5 +1,5 @@
 use super::*;
-use crate::ids::{GoalId, UnitClassHandle};
+use crate::ids::{GoalId, UnitClassHandle, UnitHandle};
 use crate::units::uc_mock::Mock;
 
 const VOLCANO_RADII: i32 = -71;
@@ -153,7 +153,7 @@ fn helicopter_orders_keep_the_issued_goal_and_release_the_world_before_reservati
     assert_eq!(origin[0], 4.);
     assert_eq!(retained, Some(first));
     let Approach::Destination { call, cast: false } = request else { panic!("expected transport order") };
-    let mut point = owner.update(|sim_world| call.destination_for(owner, unit, sim_world));
+    let mut point = owner.update(|sim_world| call.destination_for(owner, UnitHandle::from_u64(unit), sim_world));
     assert_eq!(point, [8., 9., 3.]);
     owner.update(|world| {
         world.goals_mut().remove(first);
@@ -285,8 +285,8 @@ fn resource_search_preserves_the_dispatch_and_reads_the_held_resource_before_sto
 
     use crate::units::{gather::Edit, rust_goal::Held};
     let goal = world.goals_mut().alloc(crate::unit_ids::EEUnitGoalKind::kGoalGather as u8, false, 0);
-    Edit::Resource(Held::Object(30)).apply_in(world.goals_mut(), goal);
-    Edit::Storage(Held::Object(40)).apply_in(world.goals_mut(), goal);
+    Edit::Resource(Held::Object(UnitHandle::fixture(30))).apply_in(world.goals_mut(), goal);
+    Edit::Storage(Held::Object(UnitHandle::fixture(40))).apply_in(world.goals_mut(), goal);
     crate::units::rec::unit_mut_in(&mut world, unit).unwrap().complex.mGoalState = Some(goal);
     let (actor, class) = crate::units::rec::unit_and_class_in(&world, unit).unwrap();
     let read = || ResourceOrigin::read(&world, actor, class);

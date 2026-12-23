@@ -58,6 +58,7 @@ pub mod persistent;
 pub mod player_alloc;
 mod player_archive;
 pub mod player_hosts;
+mod record;
 pub mod records;
 pub(crate) mod slots;
 //
@@ -399,16 +400,6 @@ impl Drop for OwnedSpec {
     }
 }
 
-/// Locks or unlocks `gWorld.mLobbyOptions`'s write lock.
-pub(crate) fn entry_options_write_lock(lock: bool, shared: &ee_sim::world::game_hooks::SharedWorld) {
-    let l = ts_lock(global_objects::options_lock(records::lobby_options_ptr(shared)));
-    if lock {
-        l.write_lock();
-    } else {
-        l.write_unlock();
-    }
-}
-
 /// Allocates a new `FSFileSpec` handle.
 pub(crate) fn file_spec_new() -> FileHandle {
     ee_base::fs::path_obj::spec_object_new()
@@ -429,12 +420,12 @@ pub(crate) fn set_volume_startup(spec: FileHandle) {
 
 /// Registers a new empty text.
 pub(crate) fn str_new() -> P {
-    global_objects::WIDE.insert(ee_sim::wide_text::WideText::new())
+    global_objects::new_wide(ee_sim::wide_text::WideText::new())
 }
 
 /// Frees a text registered by `str_new`.
 pub(crate) fn str_free(p: P) {
-    global_objects::WIDE.remove(p);
+    global_objects::delete_wide(p);
 }
 
 /// Loads or unloads a player's class media/buttons.
@@ -530,7 +521,6 @@ pub(crate) fn gfx_delete(sim_world: &mut ee_sim::World) {
     {
         if let Some(graphics) = crate::rts::graphics::GraphicsId::current() {
             crate::rts::graphics::destruct_direct(graphics, sim_world);
-            crate::rts::graphics::release_record(graphics.raw());
         }
     }
 }
@@ -581,14 +571,6 @@ pub(crate) fn window_os_op(op: u8) {
     }
     #[cfg(test)]
     let _ = op;
-}
-
-static LOCKS: slots::Slots<ee_base::ts::ReadWriteLock> = slots::Slots::new();
-pub(super) fn new_lock() -> P {
-    LOCKS.insert(ee_base::ts::ReadWriteLock::new())
-}
-pub(crate) fn ts_lock(lock: P) -> std::sync::Arc<ee_base::ts::ReadWriteLock> {
-    LOCKS.get(lock).expect("live session lock")
 }
 
 /// The game window: None before it is made and after it is deleted.

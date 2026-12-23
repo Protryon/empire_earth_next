@@ -168,7 +168,7 @@ mod imp {
         sim_world: &ee_sim::World,
     ) -> (P, P) {
         let (resource, storage) = ee_sim::units::goal_obj::gather_units_in(sim_world, goal);
-        (resource as P, storage as P)
+        (ee_sim::ids::UnitHandle::opt_raw(resource), ee_sim::ids::UnitHandle::opt_raw(storage))
     }
 
     /// Count live queues without copying their handles.

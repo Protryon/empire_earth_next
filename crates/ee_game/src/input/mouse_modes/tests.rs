@@ -238,7 +238,7 @@ fn a_captured_mouse_only_locks_the_cursor_in_the_flare_mode() {
         h.log,
         [
             (Op::SetField, Field::CursorLocked as i64, 1),
-            (Op::MdPointer, EE_SCREENS_MM_PTR_FLARE.into(), 0),
+            (Op::MdPointer, PointerShape::Flare as i64, 0),
             (Op::MdCaptured, 0, 0),
         ]
     );

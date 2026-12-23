@@ -1,0 +1,31 @@
+--- a/classic_lua/civ.lua
++++ b/classic_lua/civ.lua
+@@ -434,4 +434,10 @@
+         return
+     end
++    -- If another promotion already sent the same workers this
++    -- step, keep the accepted destination.
++    local requests
++    if view.era >= ERA.bronze and U.hire_for_jobs(memory) then
++        requests = R.memo("garrison_crews", function() return {} end)
++    end
+     local island = memory.t.island or memory.t.planets
+     if island and u.type == C.town_center then
+@@ -470,8 +476,16 @@
+     end
+     if #ids > 0 then
++        if requests then
++            for _, cid in ipairs(ids) do
++                if requests[cid] and requests[cid] ~= id then return end
++            end
++        end
+         if u.type == C.town_center and view.era >= ERA.bronze and U.hire_for_jobs(memory) then
+             print(string.format("classic_lua capital.fill id=%d x=%d y=%d room=%d sent=%d", id, u.x, u.y, room, #ids))
+         end
+-        ai.garrison(ids, id)
++        local result = ai.garrison(ids, id)
++        if result == "ok" and requests then
++            for _, cid in ipairs(ids) do requests[cid] = id end
++        end
+         local rm = R.state(memory)
+         for _, cid in ipairs(ids) do

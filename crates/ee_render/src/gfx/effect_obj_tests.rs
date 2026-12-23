@@ -155,9 +155,7 @@ fn game() -> EeGfxEffectWorld {
         raster: Box::leak(Box::new(EeGfxRaster {
             lighting: |_, _| never(),
             model_draw: |_, _, _| never(),
-            camera: || never(),
             depth_range: |_, _, _| never(),
-            camera_yaw: || never(),
             frame_view: |_| never(),
             draw_text: |_, _, _, _, _| never(),
             load_texture: |_, _, _| never(),
@@ -168,7 +166,6 @@ fn game() -> EeGfxEffectWorld {
             screen_lines: |_, _, _, _| never(),
             label: |_, _| never(),
             camera_inverse: |_| never(),
-            camera_pitch: || never(),
             batch_draw: |_, _, _, _| never(),
             can_modulate_alpha: || never(),
             lighting_inputs: |_| never(),

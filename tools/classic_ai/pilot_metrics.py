@@ -5,6 +5,7 @@ import re
 import hospital
 import tech_audit
 
+LOCAL_EVENT = re.compile(r"EE-AI (\d+) p(\d+) (.*)")
 DEPOSIT = re.compile(r"- deposit .*?res=([56]) carried=(\d+) amount=(\d+) bonus=([\d.]+) ")
 TOWNS = re.compile(r"cp trips .* towncenters=(\d+) ")
 METAL_TECH = {"metal_working_tech", "hardened_chisel_tech", "amalgamation_tech", "shaft_mining_tech",
@@ -32,14 +33,15 @@ def count_metal_load(counts, msg):
         counts["bonus_loads"] += float(load[4]) > 0
 
 
-def inspect(lines, seat, start, end, tree, deposits, copper_ms=None):
+def inspect(lines, seat, start, end, tree, deposits, copper_ms=None, *, local=False):
     counts = Counter()
+    header = LOCAL_EVENT if local else hospital.EVENT
     for line in lines:
         if not any(key in line for key in ("- deposit ", "next.cmd research ", "next.cmd garrison ",
                                            "army.improve bought=", "next.death unit=citizen ",
                                            "cp trips ", "cp income ")):
             continue
-        event = hospital.EVENT.match(line)
+        event = header.match(line)
         if not event or int(event[2]) != seat or not start <= int(event[1]) <= end:
             continue
         msg = event[3]
