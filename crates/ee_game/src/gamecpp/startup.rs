@@ -248,13 +248,14 @@ fn stop_physics_timer(owner: &crate::sim_world::WorldCell) {
 
 /// EEInitializePart1: the engine (input, threads, timers) started, the display opened and the graphics, sound,
 /// network, database, game objects and user interface initialised; false (after a message box) when the sound fails.
-pub fn initialize_services(
+pub(super) fn initialize_services(
+    claim: Option<super::entry::InstanceClaim>,
     net_handle: ee_net::runtime::NetHandle,
     cell: &'static crate::sim_world::WorldCell,
     session: &ee_sim::world::game_hooks::GameSession,
     sim_world: &mut ee_sim::World,
 ) -> bool {
-    register_shutdown(super::entry::release_instance_mutex);
+    register_shutdown(move |_| super::entry::release_instance(claim));
     ee_base::ts::initialize();
     fp::round_to_nearest();
     ee_base::time::system_initialize();
