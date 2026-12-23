@@ -739,3 +739,18 @@ roll and report changed games separately. If fewer than four
 maps change, add 1561–1576 to check frequency. A rare trigger
 or results concentrated on just one map will require separate
 evidence before promotion.
+
+## Compare the delays on the same fresh coasts
+
+A 90-second delay on 1300 P1 advanced the second boat
+by about half a minute. On 1307 P2 it advanced that boat
+by over half an hour. Check the longer timer on all
+ordinary openings in 1289–1416 where the shorter timer
+gave a different order, including maps where the shorter
+wait hurt. Compare fish, food, wood, the first boat's
+return, the second launch and ages by minute 75. Use
+the same controls and do not select on any later score.
+The 180-second rule can only act after satisfying the
+90-second condition. Count this as exploratory evidence.
+Keep the separate test of the three-minute timer on
+1417–1544 intact.
