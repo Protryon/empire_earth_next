@@ -15,6 +15,7 @@
 //!   script          the Lua state over `things`
 //!   handlers        the handlers of a game's events, in states of its own
 //!   game, ops       the running game as handlers see it, and what they do with it
+//!   machine         what is this machine's own: the mods' stored values, the sounds that played
 //!   emit            the changed tables as text
 //!   media, texture  its models, pictures and sounds in the forms the game reads
 #![forbid(unsafe_code)]
@@ -26,6 +27,7 @@ mod game;
 mod handlers;
 pub mod ini;
 mod kinds;
+mod machine;
 pub mod manifest;
 pub mod media;
 mod ops;
@@ -36,15 +38,18 @@ mod texture;
 mod things;
 mod upgrade_line;
 
+pub use civilizations::CameraShape;
 use civilizations::Declarations;
 use database::Database;
 pub use database::Source;
-use ee_data::mod_events::{EventSet, Property};
-use ee_data::traits::CivilizationMods;
+use ee_data::mod_events::{EventSet, Property, ViewSet};
+use ee_data::traits::{CivilizationMods, Retexture};
 pub use emit::Texts;
 pub use game::{Change, Game, GameKind, PlayerFacts, PlayerNumber, Resource, TechnologyFacts};
-pub use handlers::{Handlers, Scripts};
+pub use handlers::{Answered, Event, Handlers, Scripts};
+pub use machine::{Machine, SoundCounts, Sounds};
 use manifest::Mod;
+pub use script::Part;
 use script::Session;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -88,6 +93,9 @@ pub struct Loaded {
     pub civilizations: CivilizationMods,
     /// The random maps that are not offered, by their scripts' names.
     pub maps_left_out: Vec<String>,
+    /// The textures that every player's units are drawn with; the traits' come before them.
+    pub retextures: Vec<Retexture>,
+    pub camera: CameraShape,
     /// The scripts, for the games to come: None when no mod has a handler or a property.
     pub scripts: Option<Scripts>,
     /// What the mods keep in a game, in the order that a [`Game`] knows them by.
@@ -136,7 +144,7 @@ pub fn load(base: &Source, options: &Options) -> Result<Loaded, String> {
     }
     let strings = Strings::new(options.language, options.game_text.clone());
     let things = Things { db: Database::new(base), strings, declared: Declarations::default() };
-    let mut session = Session::new(things, runs, options.skip_unsupported);
+    let mut session = Session::new(things, runs, options, None);
     session.log = log;
     let mut running = Vec::new();
     for at in 0..session.mods.len() {
@@ -186,13 +194,13 @@ pub fn load(base: &Source, options: &Options) -> Result<Loaded, String> {
             }
         }
     }
-    let Session { mut things, mut log, sources, handlers, mut properties, .. } = session;
+    let Session { mut things, mods, mut log, sources, handlers, mut properties, .. } = session;
     properties.sort_by(property_order);
     let added = things.resolve_civilizations(&mut log)?;
     let Things { mut db, strings, declared } = things;
     let texts = Arc::new(emit::emit(&mut db)?);
     emit::verify(&db, base, &texts)?;
-    let civilizations = civilizations::resolve(&db, &declared, added, &mut log);
+    let (civilizations, retextures) = civilizations::resolve(&db, &declared, added, &mut log);
     for name in texts.keys() {
         log.push(format!("table {name}: written by the mods"));
     }
@@ -205,9 +213,16 @@ pub fn load(base: &Source, options: &Options) -> Result<Loaded, String> {
     }
     let given = strings.given();
     let maps_left_out = declared.maps_left_out.clone();
-    let mut events = EventSet::default();
-    handlers.iter().for_each(|h| events.insert(h.event));
-    let scripts = (!events.is_empty() || !properties.is_empty()).then(|| Scripts {
+    let camera = declared.camera;
+    let (mut events, mut watched, mut views) = (EventSet::default(), EventSet::default(), ViewSet::default());
+    for h in &handlers {
+        match h.event {
+            Event::View(event) => views.insert(event),
+            Event::Game(event) if mods[h.of].cosmetic => watched.insert(event),
+            Event::Game(event) => events.insert(event),
+        }
+    }
+    let scripts = (!handlers.is_empty() || !properties.is_empty()).then(|| Scripts {
         base: base.clone(),
         options: options.clone(),
         mods: running.iter().map(|m| m.info.clone()).collect(),
@@ -217,12 +232,16 @@ pub fn load(base: &Source, options: &Options) -> Result<Loaded, String> {
         declared,
         properties: properties.clone(),
         events,
+        watched,
+        views,
     });
     Ok(Loaded {
         texts,
         strings: given,
         civilizations,
         maps_left_out,
+        retextures,
+        camera,
         scripts,
         properties,
         running,

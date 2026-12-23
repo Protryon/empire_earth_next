@@ -12,9 +12,10 @@ use std::sync::{Arc, LazyLock, OnceLock};
 use ee_base::plat_core::config;
 use ee_base::util::strings;
 use ee_data::mod_events::Property;
-use ee_data::traits::CivilizationMods;
+use ee_data::traits::{CivilizationMods, Retexture};
 use ee_mods::manifest::{self, Mod};
 
+pub(crate) mod presentation;
 pub(crate) mod running;
 
 /// Where the mods' media go in the forms the game reads, a folder for each mod, in the Mods folder.
@@ -37,6 +38,9 @@ pub struct ActiveMods {
     media: Vec<PathBuf>,
     /// Their pictures' names (`textures\\amb_bear_00`): the game's texture pack does not stand in for them.
     pub pictures: BTreeSet<Vec<u8>>,
+    /// The textures that every player's units are drawn with. Not summed: each player's own.
+    pub(crate) retextures: Vec<Retexture>,
+    pub(crate) camera: ee_mods::CameraShape,
     /// The scripts that hear the game's events, for each game to come.
     pub(crate) scripts: Option<ee_mods::Scripts>,
     /// The properties that the mods keep in a game.
@@ -64,7 +68,9 @@ static ACTIVE: OnceLock<ActiveMods> = OnceLock::new();
 
 /// Runs the mods, the first time: when the game's data can be found, before any of its tables is read.
 pub fn start() -> &'static ActiveMods {
-    ACTIVE.get_or_init(load)
+    let active = ACTIVE.get_or_init(load);
+    presentation::begin();
+    active
 }
 
 /// The mods of this run of the game; none before [`start`].
@@ -185,6 +191,8 @@ impl ActiveMods {
             media: media.iter().map(|m| m.folder.clone()).collect(),
             civilizations: loaded.civilizations,
             maps_left_out: loaded.maps_left_out,
+            retextures: loaded.retextures,
+            camera: loaded.camera,
             properties: loaded.properties.into(),
             scripts: loaded.scripts,
             texts,

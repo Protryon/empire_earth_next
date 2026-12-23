@@ -61,6 +61,7 @@ fn world() -> (crate::World, crate::ids::PlayerHandle, TechTreeId) {
         name: "a/guards".into(),
         tags: vec!["england".into()],
         replacements: vec![Replacement { old: SWORD, new: GUARD, button: shown(40), upgrade_name: Some(NAME) }],
+        retextures: Vec::new(),
         looks: vec![Look { unit: BOW, model: LookModel::Unit(GUARD), epochs: vec![2, 3], button: shown(41) }],
     };
     // (declared later, so that it says nothing of swords)

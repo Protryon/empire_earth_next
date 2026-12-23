@@ -22,6 +22,7 @@ pub struct Trait {
     pub tags: Vec<String>,
     pub replacements: Vec<Replacement>,
     pub looks: Vec<Look>,
+    pub retextures: Vec<Retexture>,
 }
 
 /// A unit that a player has in the place of another, by their unit types.
@@ -44,6 +45,16 @@ pub struct Look {
     pub epochs: Vec<i32>,
     /// The row of dbbuttons with the other unit's picture at this one's place.
     pub button: Option<i32>,
+}
+
+/// A unit drawn with another texture on the parts that have its graphic's own.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Retexture {
+    pub unit: i32,
+    /// The texture's name as the tables have one (`textures\\name`), without an extension.
+    pub texture: String,
+    /// The epochs it is drawn so in, by their places, in order.
+    pub epochs: Vec<i32>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
