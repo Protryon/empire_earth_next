@@ -481,7 +481,7 @@ impl PlayerKey for usize {
 }
 
 /// What a unit lookup takes: a handle, a handle that may be missing, or the integer that code not yet converted
-/// passes on. The integer form goes with the last `unit: u64`. A handle outlives its unit and then finds nothing.
+/// passes on. The integer forms go with the last `unit: u64`. A handle outlives its unit and then finds nothing.
 pub trait UnitHandleKey: Copy {
     fn key(self) -> Option<UnitHandle>;
 }
@@ -504,6 +504,13 @@ impl UnitHandleKey for u64 {
     #[inline]
     fn key(self) -> Option<UnitHandle> {
         UnitHandle::from_u64(self)
+    }
+}
+
+impl UnitHandleKey for usize {
+    #[inline]
+    fn key(self) -> Option<UnitHandle> {
+        UnitHandle::from_raw(self)
     }
 }
 

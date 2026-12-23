@@ -18,7 +18,7 @@ use crate::mixer::{ChannelState, MixerCode, MixerPlugin, MusicSource, OutputSett
 use crate::sound::conductor::{embellishment, result_code, ConductorFields, OK};
 use crate::sound::conductorobj::*;
 use crate::sound::manager::result_code as sound_code;
-use crate::sound::manager::{FileSpec, NONE};
+use crate::sound::manager::FileSpec;
 use crate::sound::managerobj::*;
 use crate::sound::mixerobj::{self, MixerId};
 use crate::sound::mixers::{self, ModuleStep};
@@ -399,7 +399,8 @@ impl MixerPlugin for FakePlugin {
         t("destroy".into());
         w(|w| w.channels = 0);
     }
-    fn channel_state(&self, channel: u32) -> ChannelState {
+    fn playback_state(&self, s: Sample) -> ChannelState {
+        let channel = channel_or_none(s);
         t(format!("busy{channel}"));
         match w(|w| w.busy.get(channel as usize).copied()) {
             Some(5) => ChannelState::Playing,
@@ -414,19 +415,23 @@ impl MixerPlugin for FakePlugin {
     fn stop_channel(&self, channel: u32) {
         t(format!("stopch{channel}"));
     }
+    fn stop_sample(&self, s: Sample) {
+        // (the original stopped channel -1 for a sample on none)
+        self.stop_channel(channel_or_none(s));
+    }
     fn stop_all_channels(&self) {
         t("stopall".into());
     }
     fn set_channel_sample(&self, channel: u32, s: Sample) -> Result<(), MixerCode> {
         t(format!("setch{channel}:S{}", s.0));
         mixer_result(fail())?;
-        self.mark_sample_channel(s, channel);
+        w(|w| w.samples.get_mut(&s.0).map(|s| s.state.channel = Some(channel)));
         Ok(())
     }
     fn load_sample(&self, file: &FileSpec) -> Sample {
         let name = w(|w| w.specs[file.0 - 1].clone());
         let state =
-            SampleState { pan: 0.0, pitch: 1.0, volume: 1.0, looping: false, channel: NONE, frames: 0, rate: 0 };
+            SampleState { pan: 0.0, pitch: 1.0, volume: 1.0, looping: false, channel: None, frames: 0, rate: 0 };
         let s = add_sample(FakeSample { file: Vec::new(), wave: 0, length_in_bytes: 0, bits: 0, state });
         t(format!("loadwave:{}>S{}", String::from_utf8_lossy(&name), s.0));
         if w(|w| w.load_fail) && name[0] == b'b' {
@@ -444,7 +449,7 @@ impl MixerPlugin for FakePlugin {
     }
     fn duplicate_sample(&self, s: Sample) -> Option<Sample> {
         let mut copy = w(|w| w.samples.get(&s.0).cloned())?;
-        copy.state.channel = NONE;
+        copy.state.channel = None;
         let copy = add_sample(copy);
         t(format!("dup:S{}>S{}", s.0, copy.0));
         Some(copy)
@@ -456,8 +461,8 @@ impl MixerPlugin for FakePlugin {
     fn sample(&self, s: Sample) -> Option<SampleState> {
         w(|w| w.samples.get(&s.0).map(|s| s.state))
     }
-    fn mark_sample_channel(&self, s: Sample, channel: u32) {
-        w(|w| w.samples.get_mut(&s.0).map(|s| s.state.channel = channel));
+    fn forget_sample_channel(&self, s: Sample) {
+        w(|w| w.samples.get_mut(&s.0).map(|s| s.state.channel = None));
     }
     fn set_sample_looping(&self, s: Sample, looping: bool) {
         t(format!("loop:S{}={}", s.0, looping as i32));
@@ -670,7 +675,7 @@ fn dump_samples() {
             bits(s.state.volume),
             bits(s.state.pan),
             bits(s.state.pitch),
-            s.state.channel as i32,
+            s.state.channel.map_or(-1, |c| c as i32),
             s.length_in_bytes,
             s.state.frames,
             s.bits,
@@ -702,9 +707,52 @@ fn b(v: bool) -> i32 {
     v as i32
 }
 
-/// An id as the C++ printed it (the none id: -1).
-fn id_or_none(id: Option<u32>) -> i32 {
-    id.unwrap_or(NONE) as i32
+/// The channel a sample is on, as the original passed it to the mixer (on none: -1).
+fn channel_or_none(s: Sample) -> u32 {
+    w(|w| w.samples.get(&s.0).and_then(|s| s.state.channel)).unwrap_or(u32::MAX)
+}
+
+/// The ids as the C++ printed them (none: -1).
+fn sample_text(id: Option<SampleId>) -> i32 {
+    id.map_or(-1, |id| id.raw() as i32)
+}
+
+fn instance_text(id: Option<InstanceId>) -> i32 {
+    id.map_or(-1, |id| id.raw() as i32)
+}
+
+/// The sample a test names.
+fn sample_id(raw: u32) -> SampleId {
+    SampleId::from_raw(raw).expect("a sample's id")
+}
+
+fn instance_id(raw: u32) -> InstanceId {
+    InstanceId::from_raw(raw).expect("an instance's id")
+}
+
+/// An operation by id. The original also took the none id (-1): it locked the manager and found nothing (`none`). No id
+/// is none now, so for those the driver takes the lock.
+fn by_id<I, R>(
+    m: Option<SoundManagerId>,
+    id: Option<I>,
+    none: R,
+    f: impl FnOnce(SoundManagerId, I) -> Option<R>,
+) -> Option<R> {
+    let m = m?;
+    match id {
+        Some(id) => f(m, id),
+        None => m.available_channels().map(|_| none),
+    }
+}
+
+/// [`by_id`] for a status call, which answers `none` for the none id.
+fn status_by_id<I>(
+    m: Option<SoundManagerId>,
+    id: Option<I>,
+    none: Result<(), SoundError>,
+    f: impl FnOnce(SoundManagerId, I) -> Result<(), SoundError>,
+) -> i32 {
+    status(m, |m| by_id(Some(m), id, none, |m, id| Some(f(m, id))).unwrap_or(Err(SoundError::Invalid)))
 }
 
 /// A status call's code; a missing manager answers `kErrorFailed`, as the facade did.
@@ -725,6 +773,8 @@ impl Replay {
         let a: Vec<&str> = head.split(' ').collect();
         let i = |k: usize| -> i64 { a[k].parse().unwrap() };
         let u = |k: usize| -> u32 { a[k].parse::<i64>().unwrap() as u32 };
+        let sample = |k: usize| SampleId::from_raw(u(k));
+        let instance = |k: usize| InstanceId::from_raw(u(k));
         let m = self.manager;
         // conductor ops: "m<idx> c..."
         if a[0].starts_with('m') && a[0][1..].parse::<i32>().is_ok() && a.len() > 1 && a[1].starts_with('c') {
@@ -811,16 +861,20 @@ impl Replay {
                 dump_samples();
                 format!("{}", w(|w| w.samples.len()))
             }
-            "load" => format!("{}", id_or_none(m.and_then(|m| m.load(a[1].as_bytes(), u(2), u(3))))),
-            "play" => format!("{}", id_or_none(m.and_then(|m| m.play(u(1), h(a[2]), h(a[3]), h(a[4]), a[5] == "1")))),
+            "load" => format!("{}", sample_text(m.and_then(|m| m.load(a[1].as_bytes(), CategoryId(u(2)), u(3))))),
+            "play" => {
+                let play = |m: SoundManagerId, id| Some(m.play(id, h(a[2]), h(a[3]), h(a[4]), a[5] == "1"));
+                format!("{}", instance_text(by_id(m, sample(1), None, play).flatten()))
+            }
             "playn" => {
                 let k = i(1) as usize;
-                let n = m.and_then(|m| m.play_node(u(2), h(a[3]), 0.0, 1.0, a[4] == "1"));
+                let play = |m: SoundManagerId, id| Some(m.play_node(id, h(a[3]), 0.0, 1.0, a[4] == "1"));
+                let n = by_id(m, sample(2), None, play).flatten();
                 let id = match (m, n) {
                     (Some(m), Some(n)) => {
                         self.set_node(k, n.0);
                         m.node_instance_id(n);
-                        id_or_none(m.node_instance_id(n))
+                        instance_text(m.node_instance_id(n))
                     }
                     _ => -9,
                 };
@@ -840,15 +894,15 @@ impl Replay {
                 "-".into()
             }
             "getref" => {
-                let n = m.and_then(|m| m.get_and_reference(u(1)));
+                let n = m.zip(instance(1)).and_then(|(m, id)| m.get_and_reference(id));
                 if let Some(n) = n {
                     self.set_node(i(2) as usize, n.0);
                 }
                 format!("{}", b(n.is_some()))
             }
             "stop" => {
-                if let Some(m) = m {
-                    m.stop(u(1), a[2] == "1");
+                if let (Some(m), Some(id)) = (m, instance(1)) {
+                    m.stop(id, a[2] == "1");
                 }
                 format!("{OK}")
             }
@@ -859,15 +913,16 @@ impl Replay {
                 format!("{OK}")
             }
             "get" => {
-                let id = u(1);
-                let left = m.and_then(|m| m.time_left(id)).unwrap_or(-1);
-                let rate = m.and_then(|m| m.sample_rate(id)).unwrap_or(0);
-                let sid = m.and_then(|m| m.sample_id(id));
-                let vol = m.and_then(|m| m.volume(id)).unwrap_or(0.0);
-                let pitch = m.and_then(|m| m.pitch(id)).unwrap_or(0.0);
-                let pan = m.and_then(|m| m.pan(id)).unwrap_or(0.0);
-                let playing = m.and_then(|m| m.is_playing(id)).unwrap_or(false);
-                let looping = m.and_then(|m| m.is_looping(id)).unwrap_or(false);
+                let id = instance(1);
+                let left = by_id(m, id, 0, SoundManagerId::time_left).unwrap_or(-1);
+                let rate = by_id(m, id, 0, SoundManagerId::sample_rate).unwrap_or(0);
+                let sid = by_id(m, id, None, |m, id| Some(m.sample_id(id))).flatten();
+                let vol = by_id(m, id, 1.0, SoundManagerId::volume).unwrap_or(0.0);
+                let pitch = by_id(m, id, 1.0, SoundManagerId::pitch).unwrap_or(0.0);
+                let pan = by_id(m, id, 0.0, SoundManagerId::pan).unwrap_or(0.0);
+                let playing = by_id(m, id, false, SoundManagerId::is_playing).unwrap_or(false);
+                // (this one took no lock for the none id)
+                let looping = m.zip(id).and_then(|(m, id)| m.is_looping(id)).unwrap_or(false);
                 format!(
                     "{} {} {} {} {} {} {rate} {left}",
                     b(looping),
@@ -875,7 +930,7 @@ impl Replay {
                     bits(pan),
                     bits(pitch),
                     bits(vol),
-                    id_or_none(sid)
+                    sample_text(sid)
                 )
             }
             "getn" => {
@@ -888,15 +943,15 @@ impl Replay {
                 let id = mn.and_then(|(m, n)| m.node_instance_id(n));
                 format!(
                     "{} {} {} {} {} {}",
-                    id_or_none(id),
+                    instance_text(id),
                     b(looping),
                     b(playing),
                     bits(pan),
                     bits(pitch),
-                    id_or_none(sid)
+                    sample_text(sid)
                 )
             }
-            "total" => format!("{}", m.and_then(|m| m.total_play_time(u(1))).unwrap_or(-1)),
+            "total" => format!("{}", by_id(m, sample(1), 0, SoundManagerId::total_play_time).unwrap_or(-1)),
             op if op.starts_with("setn") => {
                 let which: u32 = op[4..].parse().unwrap();
                 // (the C++ node setters answered OK without a manager or a node)
@@ -918,9 +973,8 @@ impl Replay {
                 format!("{r}")
             }
             op if op.starts_with("set") && op.len() == 4 => {
-                let id = u(1);
                 let v = h(a[2]);
-                let r = status(m, |m| match &op[3..] {
+                let r = status_by_id(m, instance(1), Ok(()), |m, id| match &op[3..] {
                     "0" => m.set_volume(id, v),
                     "1" => m.set_pan(id, v),
                     "2" => m.set_pitch(id, v),
@@ -929,8 +983,8 @@ impl Replay {
                 format!("{r}")
             }
             "oneshot" => {
-                let r = status(m, |m| {
-                    m.register_one_shot(u(1), u(2));
+                let r = status_by_id(m, sample(1).zip(instance(2)), Ok(()), |m, (sample, id)| {
+                    m.register_one_shot(sample, id);
                     Ok(())
                 });
                 format!("{r}")
@@ -941,14 +995,14 @@ impl Replay {
                 }
                 format!("{OK}")
             }
-            "unload" => format!("{}", status(m, |m| m.unload(u(1)))),
+            "unload" => format!("{}", status_by_id(m, sample(1), Err(SoundError::Failed), SoundManagerId::unload)),
             "maxch" => {
                 let av = m.and_then(SoundManagerId::available_channels).unwrap_or(0);
                 let r = status(m, |m| m.set_max_channels(u(1)));
                 format!("{r} {av}")
             }
-            "pct" => format!("{}", m.and_then(|m| m.set_category_percentage(u(1), h(a[2]))).unwrap_or(0)),
-            "prio" => format!("{}", status(m, |m| m.set_category_priority(u(1), u(2)))),
+            "pct" => format!("{}", m.and_then(|m| m.set_category_percentage(CategoryId(u(1)), h(a[2]))).unwrap_or(0)),
+            "prio" => format!("{}", status(m, |m| m.set_category_priority(CategoryId(u(1)), u(2)))),
             "setpath" => {
                 let k = i(1) as i32;
                 if let Some(m) = m {
@@ -974,7 +1028,7 @@ impl Replay {
                 let r = status(m, |m| m.set_latency(drawn(expected, " latency")));
                 format!("{r} 4 {max} 7 {av} {}", b(lock))
             }
-            "rate" => format!("{}", m.and_then(|m| m.sample_rate(u(1))).unwrap_or(0)),
+            "rate" => format!("{}", by_id(m, instance(1), 0, SoundManagerId::sample_rate).unwrap_or(0)),
             "scav" => {
                 if let Some(m) = m {
                     m.set_muted(a[1] == "1");
@@ -1017,18 +1071,18 @@ impl Replay {
                 w(|w| w.load_fail = a[1] == "1");
                 "-".into()
             }
-            "vol" => bits(m.and_then(|m| m.volume(u(1))).unwrap_or(0.0)),
+            "vol" => bits(by_id(m, instance(1), 1.0, SoundManagerId::volume).unwrap_or(0.0)),
             "idn" => {
                 let mn = m.zip(Node::from_raw(self.nodes[i(1) as usize]));
                 let sid = mn.and_then(|(m, n)| m.node_sample_id(n));
                 let id = mn.and_then(|(m, n)| m.node_instance_id(n));
-                format!("{} {}", id_or_none(id), id_or_none(sid))
+                format!("{} {}", instance_text(id), sample_text(sid))
             }
             "maxmix" => {
                 w(|w| w.max_channels = u(1));
                 "-".into()
             }
-            "left" => format!("{}", m.and_then(|m| m.time_left(u(1))).unwrap_or(-1)),
+            "left" => format!("{}", by_id(m, instance(1), 0, SoundManagerId::time_left).unwrap_or(-1)),
             op => panic!("unknown op {op}"),
         }
     }
@@ -1220,16 +1274,16 @@ fn manager_handles() {
     assert_eq!(SoundManagerId::from_raw(0), None);
     let never = SoundManagerId::from_raw(usize::MAX).expect("non-zero");
     assert_eq!(never.available_channels(), None);
-    assert_eq!(never.load(b"a.wav", 0, 1), None);
-    assert_eq!(never.play(0, 1.0, 0.0, 1.0, false), None);
-    assert_eq!(never.is_looping(NONE), None);
+    assert_eq!(never.load(b"a.wav", CategoryId(0), 1), None);
+    assert_eq!(never.play(sample_id(0), 1.0, 0.0, 1.0, false), None);
+    assert_eq!(never.is_looping(instance_id(0)), None);
     assert_eq!(never.master_volume(), None);
-    assert_eq!(never.unload(0), Err(SoundError::Invalid));
+    assert_eq!(never.unload(sample_id(0)), Err(SoundError::Invalid));
     assert_eq!(never.set_latency(200), Err(SoundError::Invalid));
     assert_eq!(sound_code(never.set_master_volume(1.0)), 9);
-    never.stop(1, false);
+    never.stop(instance_id(1), false);
     never.stop_all_one_shots();
-    never.register_one_shot(0, 1);
+    never.register_one_shot(sample_id(0), instance_id(1));
     never.set_muted(true);
     assert_eq!(never.muted(), None);
 
@@ -1244,25 +1298,25 @@ fn manager_handles() {
     r.run("newmgr 2 8 2", "");
     let m = r.manager.expect("a manager");
     assert_eq!(m.available_channels(), Some(8));
-    assert_eq!(m.is_looping(NONE), Some(false));
+    assert_eq!(m.is_looping(instance_id(0)), Some(false));
     // each code a caller can see stays its own variant
-    assert_eq!(m.set_category_priority(1, 0), Ok(()));
-    assert_eq!(m.set_category_priority(7, 0), Err(SoundError::NoCategory));
-    assert_eq!(sound_code(m.set_category_priority(7, 0)), -1);
+    assert_eq!(m.set_category_priority(CategoryId(1), 0), Ok(()));
+    assert_eq!(m.set_category_priority(CategoryId(7), 0), Err(SoundError::NoCategory));
+    assert_eq!(sound_code(m.set_category_priority(CategoryId(7), 0)), -1);
     assert_eq!(m.set_max_channels(0), Err(SoundError::Failed));
     assert_eq!(sound_code(m.set_max_channels(0)), 9);
     assert_eq!(m.set_max_channels(8), Ok(()));
-    assert_eq!(m.unload(42), Err(SoundError::Failed));
+    assert_eq!(m.unload(sample_id(42)), Err(SoundError::Failed));
     w(|w| w.fail_latency = 4);
     assert_eq!(m.set_latency(200), Err(SoundError::Mixer(4)));
     assert_eq!(sound_code(m.set_latency(200)), 4);
     w(|w| w.fail_latency = 0);
     assert_eq!(m.set_latency(200), Ok(()));
     // no sound path: nothing loads, nothing plays
-    assert_eq!(m.load(b"a.wav", 0, 1), None);
-    assert_eq!(m.play(77, 1.0, 0.0, 1.0, false), None);
-    assert_eq!(m.get_and_reference(NONE), None);
-    assert_eq!(m.sample_id(77), None);
+    assert_eq!(m.load(b"a.wav", CategoryId(0), 1), None);
+    assert_eq!(m.play(sample_id(77), 1.0, 0.0, 1.0, false), None);
+    assert_eq!(m.get_and_reference(instance_id(77)), None);
+    assert_eq!(m.sample_id(instance_id(77)), None);
     r.run("delmgr", "");
     // the destroyed manager's handle names nothing, and a new manager never takes it
     assert_eq!(m.available_channels(), None);

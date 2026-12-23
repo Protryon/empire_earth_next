@@ -22,7 +22,7 @@ impl IconBarHost for Bar {
         hud_views::icon_count(world)
     }
 
-    fn group_unit(&mut self, index: usize, world: &World) -> IconUnit {
+    fn group_unit(&mut self, index: usize, world: &World) -> Option<IconUnit> {
         hud_views::selected_icon(index, world)
     }
 
@@ -30,7 +30,7 @@ impl IconBarHost for Bar {
         unit.cargo_count(world)
     }
 
-    fn cargo(&mut self, unit: IconUnit, index: usize, world: &World) -> IconUnit {
+    fn cargo(&mut self, unit: IconUnit, index: usize, world: &World) -> Option<IconUnit> {
         unit.cargo(index, world)
     }
 
@@ -55,7 +55,7 @@ impl IconBarHost for Bar {
     }
 
     fn queued_goal(&mut self, unit: IconUnit, queue: u8, world: &World) -> bool {
-        Ffi.ib_queued_goal(unit.0 as usize, u64::from(queue), world)
+        Ffi.ib_queued_goal(unit.0, queue, world)
     }
 
     fn no_goals(&mut self, unit: IconUnit, world: &World) -> bool {

@@ -7,9 +7,10 @@ mod golden;
 #[cfg(test)]
 mod replay;
 
-/// No improvement researched; no technology.
-const NO_IMPROVEMENT: i64 = 0x10;
-const TECH_NONE: i64 = 100_000;
+use ee_sim::ids::{TechNodeId, UnitHandle};
+
+/// The number of "no technology": what a unit that researches nothing has.
+const TECH_NONE: i32 = 100_000;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct State {
@@ -18,51 +19,47 @@ pub(crate) struct State {
     pub improvement: bool,
 }
 
-/// Valid for a single portrait event. A missing complex unit has no level.
-#[derive(Clone, Copy)]
-pub(crate) struct ComplexUnit(pub usize);
-
-/// A technology node validated by the local player's tech tree.
-#[derive(Clone, Copy)]
-pub(crate) struct TechNode(pub usize);
-
 pub(crate) enum Bar {
     Training,
     Improvement,
 }
 
 pub(crate) enum Cancellation {
-    Research(i64),
-    Improvement(i64),
+    Research(i32),
+    Improvement(u32),
 }
 
 /// The adapter retains the world borrow for one input or refresh.
 pub(crate) trait PortraitHost {
     fn state(&mut self) -> State;
     fn set_state(&mut self, state: State);
-    fn complex(&mut self) -> ComplexUnit;
-    fn click_unit(&mut self) -> ComplexUnit {
+    /// The shown unit's complex unit. One without it has no level.
+    fn complex(&mut self) -> Option<UnitHandle>;
+    fn click_unit(&mut self) -> Option<UnitHandle> {
         self.complex()
     }
-    fn local(&mut self, unit: ComplexUnit) -> bool;
-    fn production(&mut self, unit: ComplexUnit) -> i32;
-    fn research(&mut self, unit: ComplexUnit) -> i64;
-    fn improvement(&mut self, unit: ComplexUnit) -> i64;
-    fn cost(&mut self, unit: ComplexUnit) -> u32;
+    fn local(&mut self, unit: UnitHandle) -> bool;
+    fn production(&mut self, unit: UnitHandle) -> i32;
+    /// The technology it researches ([`TECH_NONE`]: none).
+    fn research(&mut self, unit: UnitHandle) -> i32;
+    /// The improvement its owner researches for its type.
+    fn improvement(&mut self, unit: UnitHandle) -> Option<u32>;
+    fn cost(&mut self, unit: UnitHandle) -> u32;
     fn max_points(&mut self) -> u32;
-    fn node(&mut self, technology: i64) -> Option<TechNode>;
-    fn build_scale(&mut self, node: TechNode) -> Option<f32>;
-    fn build_time(&mut self, node: TechNode) -> i32;
-    fn improvement_time(&mut self, unit: ComplexUnit, improvement: i64) -> i32;
-    fn progress(&mut self, unit: ComplexUnit) -> f32;
+    /// The local player's node of a technology.
+    fn node(&mut self, technology: i32) -> Option<TechNodeId>;
+    fn build_scale(&mut self, node: TechNodeId) -> Option<f32>;
+    fn build_time(&mut self, node: TechNodeId) -> i32;
+    fn improvement_time(&mut self, unit: UnitHandle, improvement: u32) -> i32;
+    fn progress(&mut self, unit: UnitHandle) -> f32;
     fn rect(&mut self) -> [f32; 4];
     fn set_bar(&mut self, bar: Bar, rect: [f32; 4]);
     fn contains(&mut self, rect: [f32; 4]) -> bool;
     fn building(&mut self) -> bool;
     fn alive(&mut self) -> bool;
-    fn research_help(&mut self, node: TechNode);
+    fn research_help(&mut self, node: TechNodeId);
     fn improvement_help(&mut self);
-    fn cancel(&mut self, unit: ComplexUnit, action: Cancellation);
+    fn cancel(&mut self, unit: UnitHandle, action: Cancellation);
     fn dirty(&mut self) {}
     fn update_help(&mut self) {}
     #[cfg(test)]
@@ -95,14 +92,14 @@ pub(crate) fn update<H: PortraitHost + ?Sized>(h: &mut H) {
     let old = h.state();
     let mut state = old;
     let unit = h.complex();
-    if unit.0 != 0 && h.local(unit) {
+    if let Some(unit) = unit.filter(|&unit| h.local(unit)) {
         let production = h.production(unit);
         state.training = production > 0;
         if state.training || old.training {
             h.dirty();
         }
         let improvement = h.improvement(unit);
-        state.improvement = improvement != NO_IMPROVEMENT;
+        state.improvement = improvement.is_some();
         if state.improvement || old.improvement {
             h.dirty();
         }
@@ -118,15 +115,15 @@ pub(crate) fn update<H: PortraitHost + ?Sized>(h: &mut H) {
                 h.set_bar(Bar::Training, [left, top, end, base]);
             }
         }
-        if state.improvement {
+        if let Some(improvement) = improvement {
             let maximum = h.improvement_time(unit, improvement) as f32;
             let end = (maximum - h.progress(unit)) / maximum * width + left + 1.0;
             let start = if state.training { height * 0.5 + top } else { top };
             h.set_bar(Bar::Improvement, [left, start, end, bottom + 1.0]);
         }
     }
-    state.level = if unit.0 != 0 { h.cost(unit) } else { 0 };
-    state.level = state.level.min(h.max_points());
+    let cost = unit.map_or(0, |unit| h.cost(unit));
+    state.level = cost.min(h.max_points());
     h.set_state(state);
     #[cfg(test)]
     if state.level != old.level {
@@ -148,7 +145,7 @@ pub(crate) fn help<H: PortraitHost + ?Sized>(h: &mut H) -> bool {
         state.training && h.building()
     };
     if research {
-        let unit = h.complex();
+        let Some(unit) = h.complex() else { return false };
         let technology = h.research(unit);
         let Some(node) = h.node(technology) else { return false };
         h.research_help(node);
@@ -167,11 +164,11 @@ pub(crate) fn mouse_down<H: PortraitHost + ?Sized>(h: &mut H) {
     if !h.alive() {
         return;
     }
-    let unit = h.click_unit();
+    let Some(unit) = h.click_unit() else { return };
     let technology = h.research(unit);
     let improvement = h.improvement(unit);
-    let action = match (technology as i32 != TECH_NONE as i32, improvement != NO_IMPROVEMENT) {
-        (true, true) => {
+    let action = match (technology != TECH_NONE, improvement) {
+        (true, Some(improvement)) => {
             let state = h.state();
             let (_, upper) = bar_rectangles(h.rect(), state);
             if state.training && h.contains(upper) {
@@ -185,8 +182,8 @@ pub(crate) fn mouse_down<H: PortraitHost + ?Sized>(h: &mut H) {
                 return;
             }
         }
-        (true, false) if h.building() => Cancellation::Research(technology),
-        (false, true) => Cancellation::Improvement(improvement),
+        (true, None) if h.building() => Cancellation::Research(technology),
+        (false, Some(improvement)) => Cancellation::Improvement(improvement),
         _ => return,
     };
     h.cancel(unit, action);

@@ -93,19 +93,17 @@ mod tests {
     }
 
     #[test]
-    fn abandoned_ui_releases_queued_events_and_replacement_rejects_old_keys() {
-        use crate::ui_runtime::ui_objects::EeScreensUserInterfaceFields;
+    fn an_abandoned_ui_releases_its_queued_events() {
+        use crate::ui_runtime::ui_objects::{EeScreensUserInterfaceFields, UiSignal};
         let ui = EeScreensUserInterfaceFields::default();
-        let replacement = EeScreensUserInterfaceFields::default();
         let dropped = Arc::new(AtomicBool::new(false));
         let event = UiEvent::new(Probe(Arc::clone(&dropped)));
-        let a = ui.queue_event(event.clone());
-        let b = ui.queue_event(event);
+        for _ in 0..2 {
+            UiSignal::Event(event.clone()).post_to(&ui);
+        }
+        drop(event);
         assert!(!dropped.load(Ordering::SeqCst));
-        assert!(replacement.take_event(a).is_none());
-        assert_eq!(ui.take_event(a).unwrap().process(0, None, &mut ee_sim::World::new()), 73);
-        assert!(ui.take_event(a).is_none());
-        assert_ne!(a, b);
+        assert!(ui.posts.next().is_some());
         assert!(!dropped.load(Ordering::SeqCst));
         drop(ui);
         assert!(dropped.load(Ordering::SeqCst));

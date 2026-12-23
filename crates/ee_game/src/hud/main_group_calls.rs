@@ -14,22 +14,23 @@ use crate::iced_ui::hud_model::bind_command;
 use crate::input::hotkeyobj::HotKey;
 use crate::ui_host::game_cpp::{Cpp, EeScreensShimText, EeScreensShimULongOut};
 use crate::ui_runtime::cpp_events::ScreenEvent;
+use ee_sim::ids::TechNodeId;
 
 /// The unit's complex unit's behavior, asked in the order of the faces.
 pub(crate) fn behavior(c: &mut impl Cpp, unit: PanelUnit, world: &ee_sim::World) -> Option<Behavior> {
     [(0, Behavior::Scout), (1, Behavior::StandGround), (2, Behavior::Guard), (5, Behavior::Aggressive)]
         .into_iter()
-        .find(|(number, _)| c.mg_unit_behavior_is(unit.handle(), *number, world))
+        .find(|(number, _)| c.mg_unit_behavior_is(unit.0, *number, world))
         .map(|(_, behavior)| behavior)
 }
 
 /// An airport's countdown on its button, as `gPhysics->GetMinutesAndSeconds` splits it.
-pub(crate) fn show_timer(c: &mut impl Cpp, group: usize, control: u32, time: u32, world: &ee_sim::World) {
+pub(crate) fn show_timer(c: &mut impl Cpp, control: u32, time: u32, world: &ee_sim::World) {
     let (mut minutes, mut seconds): (u32, u32) = (0, 0);
     c.mg_minutes_seconds(time, EeScreensShimULongOut::of(&mut minutes), EeScreensShimULongOut::of(&mut seconds), world);
     let text = format!("{minutes}:{seconds:02}");
-    c.mg_show(group, control);
-    c.mg_timer_text(group, control, EeScreensShimText::of(text.as_bytes()));
+    c.mg_show(control);
+    c.mg_timer_text(control, EeScreensShimText::of(text.as_bytes()));
 }
 
 /// `EEMainGroupHotKey`: one step for the hot key `key` of the status button `button`.
@@ -74,7 +75,7 @@ pub(crate) fn hot_key_event(c: &mut impl Cpp, button: usize, pressed: bool, sim_
 }
 
 pub(crate) trait CommandPanel: GroupHost {
-    fn node_kind(&self, node: usize, sim_world: &ee_sim::World) -> i64;
+    fn node_kind(&self, node: TechNodeId, sim_world: &ee_sim::World) -> i64;
 }
 
 /// `EEUIFMGMainGroup::ShowCommands`: the command and research buttons of the player's selected unit (civ power
@@ -87,30 +88,30 @@ pub(crate) fn show_commands(
     host: &mut impl CommandPanel,
     sim_world: &mut ee_sim::World,
 ) {
-    let unit = shown.map_or(0, PanelUnit::handle);
-    let complex = if unit != 0 { c.mg_unit_complex(unit, sim_world) } else { 0 };
+    let unit = shown.map(|unit| unit.0);
+    let complex = unit.and_then(|unit| c.mg_unit_complex(unit, sim_world));
     c.mg_remove_hot_keys(group);
     crate::iced_ui::hud_model::clear_commands();
     for control in (0x6e..0xce).chain(0x4e..0x57) {
-        c.mg_hide(group, control);
+        c.mg_hide(control);
     }
     for control in [CTL_RALLY_FIGHTER, CTL_RALLY_BOMBER, CTL_RALLY_ATOMIC] {
-        c.mg_hide(group, control);
+        c.mg_hide(control);
     }
-    let local = c.mg_current_player(sim_world);
-    let player = if c.mg_player_observer(local, sim_world) { 0 } else { local };
-    let mut view = EeScreensPanelView { unit: unit != 0, complex: complex != 0, ..Default::default() };
-    if unit != 0 && complex != 0 {
+    let player = c.mg_current_player(sim_world).filter(|&player| !c.mg_player_observer(player, sim_world));
+    let mut view = EeScreensPanelView { unit: unit.is_some(), complex: complex.is_some(), ..Default::default() };
+    if let (Some(unit), Some(complex)) = (unit, complex) {
         view.built = c.mg_complex_built(complex, sim_world);
         view.alive = c.mg_unit_alive(unit, sim_world);
         view.commandable = c.mg_complex_commandable(complex, sim_world);
         view.owned = c.mg_unit_player(unit, sim_world) == player;
     }
-    view.cancel_hidden = c.mg_cancel_hidden(group);
-    view.player = player != 0;
+    view.cancel_hidden = c.mg_cancel_hidden();
+    view.player = player.is_some();
     if !panel_gate(&view) {
         return;
     }
+    let (Some(unit), Some(complex), Some(player)) = (unit, complex, player) else { return };
     view.human = c.mg_player_human(player, sim_world);
     if !panel_shown(&view) {
         return;
@@ -122,82 +123,62 @@ pub(crate) fn show_commands(
         view.fanatic = powers.fanaticism;
         view.jit = powers.jit;
         view.jit_on = powers.jit_on;
-        let objects = [
-            c.mg_button_object(Command::Fanaticism.button()),
-            c.mg_button_object(Command::DisableJustInTime.button()),
-            c.mg_button_object(Command::EnableJustInTime.button()),
-        ];
-        let mut position = |o: usize| if o != 0 { c.mg_object_position(o) as _ } else { 0 };
-        view.fanatic_position = position(objects[0]);
-        view.jit_positions = [position(objects[1]), position(objects[2])];
+        view.fanatic_position = c.mg_button_position(Command::Fanaticism.button()) as _;
+        view.jit_positions = [Command::DisableJustInTime, Command::EnableJustInTime]
+            .map(|command| c.mg_button_position(command.button()) as _);
     } else if mode == PanelMode::Market {
         for (position, trade) in view.trade_positions.iter_mut().zip(TRADES) {
-            let object = c.mg_button_object(Command::Trade(trade).button());
-            *position = c.mg_object_position(object) as _;
+            *position = c.mg_button_position(Command::Trade(trade).button()) as _;
         }
     }
-    for k in 0..9 {
-        view.commands[k] = Command::in_slot(c.mg_class_command(unit, k as u32, sim_world) as u32);
+    for (k, command) in view.commands.iter_mut().enumerate() {
+        *command = Command::in_slot(c.mg_class_command(unit, k as u32, sim_world));
+    }
+    let mut technologies = Vec::new();
+    if mode.research() {
+        c.mg_research(unit, &mut technologies, sim_world);
     }
     let mut research = Vec::new();
     let mut nodes = Vec::new();
-    if mode.research() {
-        let count = c.mg_research_count(unit, sim_world);
-        for m in 0..count {
-            let technology = c.mg_research_tech(unit, m, sim_world);
-            let node = c.mg_player_node(player, technology, sim_world);
-            let object = c.mg_node_object(node, sim_world);
-            let position = c.mg_object_position(object);
-            let command = c.mg_object_id(object);
+    for &technology in &technologies {
+        let node = c.mg_player_node(player, technology, sim_world);
+        nodes.push(node);
+        research.push(node.map_or_else(EeScreensPanelResearch::default, |node| {
+            let position = c.mg_node_position(node, sim_world);
+            let command = c.mg_node_command(node, sim_world);
             let kind = host.node_kind(node, sim_world);
             let eligible = (0..10000).contains(&position)
                 && c.mg_node_available(node, sim_world)
                 && (c.mg_node_allowed(node, sim_world) || c.mg_research_queued(complex, node, sim_world));
-            research.push(EeScreensPanelResearch {
-                position: position as _,
-                command: command as _,
-                kind: kind as _,
-                eligible,
-            });
-            nodes.push(node);
-        }
+            EeScreensPanelResearch { position: position as _, command: command as _, kind: kind as _, eligible }
+        }));
     }
     let capacity = 8 + 2 + 9 + research.len() + 1;
     for entry in panel_buttons(&view, &research).into_iter().take(capacity) {
+        let control = entry.control;
         let m = match entry.action {
             PanelAction::Command(command) => {
-                show_command_button(host, shown, command, entry.control, sim_world);
+                show_command_button(host, shown, command, control, sim_world);
                 continue;
             }
             PanelAction::Stop => {
                 bind_command(CTL_ACTION_FIRST, CommandTarget::Command(Command::Stop));
-                c.mg_show(group, CTL_ACTION_FIRST);
+                c.mg_show(CTL_ACTION_FIRST);
                 continue;
             }
             PanelAction::Research(m) => m,
         };
-        {
-            let node = nodes[m];
-            let control = entry.control;
-            let button = control as usize;
-            let technology = c.mg_research_tech(unit, m as i64, sim_world);
-            let (kind, id) = (c.mg_unit_class_type(unit, sim_world), c.mg_unit_id(unit, sim_world));
-            bind_command(
-                control,
-                CommandTarget::Research(Research { technology: technology as i32, unit_id: id, unit_type: kind }),
-            );
-            c.mg_show(group, control);
-            if let Some(key) = c.sbt_node_hot_key(node, sim_world) {
-                for step in [HotKeyStep::Press, HotKeyStep::AddShifted, HotKeyStep::Add] {
-                    hot_key(c, group, key, button, step);
-                }
+        let (unit_type, unit_id) = (c.mg_unit_class_type(unit, sim_world), c.mg_unit_id(unit, sim_world));
+        bind_command(control, CommandTarget::Research(Research { technology: technologies[m], unit_id, unit_type }));
+        c.mg_show(control);
+        if let Some(key) = nodes[m].and_then(|node| c.sbt_node_hot_key(node, sim_world)) {
+            for step in [HotKeyStep::Press, HotKeyStep::AddShifted, HotKeyStep::Add] {
+                hot_key(c, group, key, control as usize, step);
             }
         }
     }
     if c.mg_complex_airport(complex, sim_world) {
-        if let Some(unit) = shown {
-            show_special_buttons(host, unit, sim_world);
-        }
+        show_special_buttons(host, PanelUnit(unit), sim_world);
     }
 }
 
