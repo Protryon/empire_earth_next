@@ -534,11 +534,11 @@ fn an_in_game_overlay_is_drawn_over_the_main_game_form() {
 
 #[test]
 fn the_campaign_editor_is_model_backed_and_its_model_keeps_its_controls() {
-    use crate::menu::campaign_editor::{EE_SCREENS_CE_MAIN_SCREEN, EE_SCREENS_CE_NEW};
+    use crate::menu::campaign_editor::CampaignEditorEvent;
     assert_eq!(model_backed(24), Some(ScreenId::CampaignEditor));
     assert!(covers(24));
-    assert_eq!(control_event(ScreenId::CampaignEditor, 37), Some(EE_SCREENS_CE_NEW));
-    assert_eq!(event_control(ScreenId::CampaignEditor, EE_SCREENS_CE_MAIN_SCREEN), Some(21));
+    assert_eq!(control_event(ScreenId::CampaignEditor, 37), Some(CampaignEditorEvent::New.number()));
+    assert_eq!(event_control(ScreenId::CampaignEditor, CampaignEditorEvent::ToMain.number()), Some(21));
     let mut m = Model::default();
     // the description's bar: scrolled, then back at the top when its text is set
     m.set_edit_top(11, 6);

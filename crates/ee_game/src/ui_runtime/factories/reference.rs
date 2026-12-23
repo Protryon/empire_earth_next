@@ -2,7 +2,7 @@
 
 use super::{main_game_event_for, WON_STATS_OPEN};
 use crate::civilization::civ_builder::*;
-use crate::menu::campaign_editor::{EE_SCREENS_CE_CLOSE, EE_SCREENS_CE_OPEN};
+use crate::menu::campaign_editor::CampaignEditorEvent;
 use crate::menu::chat::{ChatEvent, ChatLogEvent};
 use crate::menu::debug_sound;
 use crate::menu::diplomacy::DiplomacyEvent;
@@ -56,7 +56,7 @@ pub fn control_event_for(id: u32, screen_active: bool, in_editor: bool) -> u32 {
     #[allow(clippy::unnecessary_cast)] // (c_ulong is u64 on LP64)
     let small = id as u32;
     let tables: [&dyn Fn() -> u32; 12] = [
-        &|| crate::menu::campaign_editor::event_for_control(id),
+        &|| CampaignEditorEvent::of_control(id).map_or(0, CampaignEditorEvent::number),
         &|| chat_log_event_for(small),
         &|| civ_builder_event_for(small),
         &|| crate::menu::settings_form::event_for_control(id),
@@ -89,8 +89,8 @@ pub fn form_event_for(id: u32) -> u32 {
         13 => PostGameEvent::Open.number(),
         14 => PostGameEvent::Close.number(),
         15 => DiplomacyEvent::Open.number(),
-        16 => EE_SCREENS_CE_OPEN,
-        17 => EE_SCREENS_CE_CLOSE,
+        16 => CampaignEditorEvent::Open.number(),
+        17 => CampaignEditorEvent::Close.number(),
         18 => ChatLogEvent::Open.number(),
         19 | 20 => ChatLogEvent::MousePressed.number(),
         _ => 0,

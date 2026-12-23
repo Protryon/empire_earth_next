@@ -1,5 +1,6 @@
 //! The menus' events. The fixture, the simulation driver and the recorded calls know them by number.
 
+use crate::menu::campaign_editor::CampaignEditorEvent;
 use crate::menu::chat::{ChatEvent, ChatLogEvent};
 use crate::menu::custom_campaign;
 use crate::menu::debug_sound;
@@ -50,6 +51,7 @@ pub enum MenuEvent {
     CampaignScenarios(CampaignEvent),
     ScenarioIntro(IntroEvent),
     SaveLoad(SaveLoadEvent),
+    CampaignEditor(CampaignEditorEvent),
     /// Of a screen that still numbers its events, or of the main game form. 0 is none.
     Numbered(u32),
 }
@@ -68,6 +70,7 @@ impl MenuEvent {
             Self::CampaignScenarios(event) => event.number(),
             Self::ScenarioIntro(event) => event.number(),
             Self::SaveLoad(event) => event.number(),
+            Self::CampaignEditor(event) => event.number(),
             Self::Numbered(number) => number,
         }
     }
@@ -88,7 +91,8 @@ impl From<u32> for MenuEvent {
         let intro = || IntroEvent::from_number(number).map(Self::ScenarioIntro);
         let named = named.or_else(custom_campaign).or_else(scenarios).or_else(intro);
         let save_load = || SaveLoadEvent::from_number(number).map(Self::SaveLoad);
-        named.or_else(menu).or_else(save_load).unwrap_or(Self::Numbered(number))
+        let campaign_editor = || CampaignEditorEvent::from_number(number).map(Self::CampaignEditor);
+        named.or_else(menu).or_else(save_load).or_else(campaign_editor).unwrap_or(Self::Numbered(number))
     }
 }
 
@@ -112,7 +116,8 @@ from_screen!(
     CustomCampaign(custom_campaign::Command),
     CampaignScenarios(CampaignEvent),
     ScenarioIntro(IntroEvent),
-    SaveLoad(SaveLoadEvent)
+    SaveLoad(SaveLoadEvent),
+    CampaignEditor(CampaignEditorEvent)
 );
 
 #[cfg(test)]
@@ -155,6 +160,8 @@ mod tests {
             (0x0402, SaveLoadEvent::Load(FileKind::Scenario).into()),
             (0x0d03, SaveLoadEvent::SavedGames(PickerEvent::Load).into()),
             (0x0001_0001, SaveLoadEvent::CancelLoad.into()),
+            (0x1801, CampaignEditorEvent::Open.into()),
+            (0x1818, CampaignEditorEvent::DeleteYes.into()),
             (0, MenuEvent::Numbered(0)),
             (0x1c00, MenuEvent::Numbered(0x1c00)),
             (0x1c15, MenuEvent::Numbered(0x1c15)),

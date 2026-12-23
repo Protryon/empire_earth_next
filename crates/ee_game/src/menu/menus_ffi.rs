@@ -309,13 +309,11 @@ pub(crate) fn ee_screens_event(event: MenuEvent, form: Option<FormKey>, sim_worl
             crate::menu::save_load_ffi::dispatch(&mut host, event, sim_world);
             return 0;
         }
+        MenuEvent::CampaignEditor(event) => return crate::menu::campaign_editor_ffi::dispatch(event, sim_world),
         MenuEvent::Numbered(number) => number,
     };
     // (first: its posted loads' codes carry a slot in bits 16..23)
     if let Some(result) = crate::civilization::civ_choice_ffi::dispatch(event, sim_world) {
-        return result;
-    }
-    if let Some(result) = crate::menu::campaign_editor_ffi::dispatch(event, sim_world) {
         return result;
     }
     if let Some(result) = crate::editor::scenario_editor_ffi::dispatch(host.word(), event, sim_world) {
