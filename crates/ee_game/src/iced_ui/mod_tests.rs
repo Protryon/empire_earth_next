@@ -14,8 +14,8 @@ fn the_first_game_sized_frame_has_the_splash_even_before_the_window_pump_runs() 
     state.hud_mouse_captured = true;
     state.nav.push(ScreenId::Splash, &[]);
     let model = state.nav.model_of(ScreenId::Splash).unwrap();
-    model.set_label(splash::CTL_LOAD_LABEL, b"Loading");
-    model.set_bar_value(splash::CTL_LOAD_STATUS, 15);
+    model.set_label(crate::menu::splash::Control::LoadLabel.number(), b"Loading");
+    model.set_bar_value(crate::menu::splash::Control::LoadStatus.number(), 15);
     state.publish_splash();
     assert_eq!(state.stack, [ScreenId::Splash]);
     assert_eq!(state.top_form, splash::FORM_SPLASH);
@@ -1414,16 +1414,16 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
     }
 
     impl splash::SplashUiHost for RealStringHost {
-        fn label_text(&mut self, _control: u32) -> String {
+        fn label_text(&mut self, _control: crate::menu::splash::Control) -> String {
             String::new()
         }
-        fn is_visible(&mut self, _control: u32) -> bool {
+        fn is_visible(&mut self, _control: crate::menu::splash::Control) -> bool {
             false
         }
-        fn status_bar(&mut self, _control: u32) -> (i32, i32) {
+        fn status_bar(&mut self, _control: crate::menu::splash::Control) -> (i32, i32) {
             (0, 100)
         }
-        fn bar_color(&mut self, _control: u32) -> [u8; 3] {
+        fn bar_color(&mut self, _control: crate::menu::splash::Control) -> [u8; 3] {
             [0; 3]
         }
     }
