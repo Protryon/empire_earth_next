@@ -1,0 +1,7 @@
+seed,seat,trial,policy,end_ms,views,exposed,decisions,followed,first_ms,first_paid,classes
+918,2,spareblade,forcewatch,9000017,62,13,0,0,,,
+918,2,spareblade,spareblade,9000017,62,14,2,2,7365599,7366625,inf05_barbarian=2
+918,2,sparefour,forcewatch,9000017,62,13,0,0,,,
+918,2,sparefour,sparefour,9000017,62,18,1,1,7365599,7366625,inf05_barbarian=1
+918,2,sparebow,forcewatch,9000017,62,13,0,0,,,
+918,2,sparebow,sparebow,9000017,62,10,2,2,7365599,7366625,arch06_long_bow=1/inf05_viking=1

@@ -112,6 +112,14 @@ pub(crate) fn resource_of_in(world: &crate::World, goal: impl Into<Option<GoalId
     }
 }
 
+/// Every gather goal for `resource`, a unit's active one or not.
+pub(crate) fn goals_for(world: &crate::World, resource: u64) -> impl Iterator<Item = GoalId> + '_ {
+    world.goals().iter().filter_map(move |(id, goal)| match &goal.state {
+        GoalKind::Gather(g) if g.resource.object() == resource && goal.kind == GOAL_GATHER => Some(id),
+        _ => None,
+    })
+}
+
 /// Resource and storage handles from one goal snapshot in `world`.
 pub fn gather_units_in(world: &crate::World, goal: impl Into<Option<GoalId>>) -> (u64, u64) {
     state_in(world, goal).handles()
