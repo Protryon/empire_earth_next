@@ -785,7 +785,7 @@ fn missile_sweep(
                 ee_sim::units::uck_dispatch::game::launch_projectile(
                     arena,
                     ee_sim::ids::UnitClassHandle::from_raw(class),
-                    m as u64,
+                    ee_sim::ids::UnitHandle::from_raw(m),
                     at,
                     sim_world,
                 );
@@ -816,13 +816,13 @@ fn missile_sweep(
                     if ee_sim::units::uck_dispatch::game::check_impact(
                         arena,
                         ee_sim::ids::UnitClassHandle::from_raw(class),
-                        m as u64,
+                        ee_sim::ids::UnitHandle::from_raw(m),
                         true,
                         sim_world,
                     ) || ee_sim::units::uck_dispatch::game::check_impact(
                         arena,
                         ee_sim::ids::UnitClassHandle::from_raw(class),
-                        m as u64,
+                        ee_sim::ids::UnitHandle::from_raw(m),
                         false,
                         sim_world,
                     ) {
