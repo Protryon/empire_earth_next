@@ -48944,3 +48944,13 @@ first, its stack walk can fault again before ASan can resolve the original acces
   has to answer.
 - **When a thing loses its old form, look for what still asks the form.** An empty answer from a lookup that used to
   find something is a lost behaviour, not a case to skip.
+
+## A core frame changed because the computer player's scripts did (2026-12-23)
+
+- **Seen:** `tools/render_compare.py` failed the volcano's crater check (38% against 5%) between two builds, the same
+  way in every run. It looked like a fault of the effects.
+- **Why:** the reference scenes have a computer player, and the game reads `data/ai` from the checkout. A commit to
+  Classic's scripts (ebc298f42b) made it another game, so the frames taken after the game had run on differ.
+- **Compare two builds with the same `data/`.** First compare the line "folder hash" of the two `game.log` files
+  (`EE-AI engine Data\ai\ais.json`). If it differs, play one build with both versions of `data/ai`: a minute a run,
+  and no bisecting over builds.
