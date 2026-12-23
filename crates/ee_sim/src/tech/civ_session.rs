@@ -81,6 +81,9 @@ impl PreparedUpgrade {
     /// Adaptation binds the display name and funds its exact live price
     /// in the conversion phase. Effects run after releasing the borrow.
     pub(crate) fn adaptation(world: &mut crate::World, player: PlayerHandle, upgrade: u32) -> Option<Self> {
+        if !world.may_buy(Some(player), upgrade) {
+            return None;
+        }
         CivilizationEdit::new(world, player.into()).purchase(upgrade, None, Charge::Funded { allow_custom: None })
     }
 
@@ -209,19 +212,25 @@ enum ChoiceStep<'a> {
 impl Application<'_> {
     /// File imports skip refusals, but a server grant stops at the first
     /// unaffordable item. Neither can run an effect during this decision.
+    /// What a mod refuses is passed over by both.
     fn prepare_next(&mut self, world: &mut crate::World) {
         let player = self.player;
         let ready = match self.funding {
             Funding::File(allow_custom) => self.remaining.find_map(|&upgrade| {
+                if !world.may_buy(player, upgrade) {
+                    return None;
+                }
                 CivilizationEdit::new(world, player.into()).purchase(upgrade, None, Charge::Funded { allow_custom })
             }),
-            Funding::Grant { slot, rules } => self.remaining.next().and_then(|&upgrade| {
-                CivilizationEdit::new(world, player.into()).purchase(
-                    upgrade,
-                    Some(i32::from(slot.raw())),
-                    Charge::Accepted { fallback_custom: rules.allow_custom },
-                )
-            }),
+            Funding::Grant { slot, rules } => {
+                self.remaining.find(|&&u| world.may_buy(player, u)).and_then(|&upgrade| {
+                    CivilizationEdit::new(world, player.into()).purchase(
+                        upgrade,
+                        Some(i32::from(slot.raw())),
+                        Charge::Accepted { fallback_custom: rules.allow_custom },
+                    )
+                })
+            }
         };
         self.pending = ready;
     }

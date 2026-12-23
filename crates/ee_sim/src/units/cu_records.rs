@@ -79,8 +79,6 @@ pub(super) fn production_entry(technology: i64, flag: i64) -> EeUnitsProductionE
     EeUnitsProductionEntry { mTechnology: technology as i32, mFlag: i32::from(flag != 0) }
 }
 
-const CU_VIEW_CATEGORY_AIRPLANE: u32 = 3;
-const CU_VIEW_CATEGORY_PLANET_SPACESHIP: u32 = 34;
 const CU_VIEW_CATEGORY_SUBMERGED_NAVAL: u32 = 10;
 const CU_VIEW_CATEGORY_SEA_ANIMAL: u32 = 27;
 
@@ -92,6 +90,8 @@ pub enum ClassField {
     UnsignedType,
     Category,
     Circles,
+    UnloadsAnywhere,
+    TravelsBetweenPlanets,
     AirTrafficType,
     HasDeathSpawn,
     HasRemains,
@@ -120,8 +120,10 @@ impl ClassField {
             Self::UnitType => i64::from(cls.fields.mUnitType as i32),
             Self::UnsignedType => i64::from(cls.fields.mUnitType),
             Self::Category => i64::from(cls.fields.mCategory),
-            Self::Circles => {
-                i64::from(matches!(cls.fields.mCategory, CU_VIEW_CATEGORY_AIRPLANE | CU_VIEW_CATEGORY_PLANET_SPACESHIP))
+            Self::Circles => i64::from(cls.fields.has_role(ee_data::unit_roles::Role::Airplane)),
+            Self::UnloadsAnywhere => i64::from(cls.fields.has_role(ee_data::unit_roles::Role::UnloadsAnywhere)),
+            Self::TravelsBetweenPlanets => {
+                i64::from(cls.fields.has_role(ee_data::unit_roles::Role::TravelsBetweenPlanets))
             }
             Self::AirTrafficType => i64::from(cls.fields.mAirTrafficType),
             Self::HasDeathSpawn => i64::from(cls.links.mDeathSpawnClass.is_some()),

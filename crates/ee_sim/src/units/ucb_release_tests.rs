@@ -311,7 +311,7 @@ fn a_paratrooper_rally_drops_where_the_last_tile_is_free() {
     h.building.passengers[0].1 = Passenger {
         id: 12,
         human: true,
-        category: CATEGORY_AIRPLANE,
+        airplane: true,
         family: FAMILY_BOMBER,
         paratrooper: true,
         ..Default::default()

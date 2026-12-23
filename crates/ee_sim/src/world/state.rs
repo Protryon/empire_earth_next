@@ -833,6 +833,13 @@ impl World {
         &mut self.unit_classes
     }
 
+    /// Whether units of the type have the role.
+    pub fn type_has_role(&self, role: ee_data::unit_roles::Role, unit_type: i32) -> bool {
+        let category =
+            u16::try_from(unit_type).ok().and_then(|id| self.class(ClassId::new(id))).map_or(0, |c| c.fields.mCategory);
+        role.is_of(self.data.set_roles.get(&unit_type).copied(), unit_type, category)
+    }
+
     /// Looks up a unit class by [`ClassId`].
     pub fn class(&self, id: ClassId) -> Option<&UnitClass> {
         self.unit_classes.get(id)

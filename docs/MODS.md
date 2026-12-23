@@ -97,7 +97,7 @@ for u in unit:rows() do if u.epoch == nil then ee.log(u.mName) end end
 - Mistakes are errors: an unknown field, thing, epoch, string key or global stops the mod. A mod that fails leaves no
   trace, and the mods that require it do not run either.
 - `ee` has `text`, `log`, `include`, `setting`, `mod`, `mods.active` and `epochs`, and what the next sections name.
-  Everything else OpenEE64 has there (sockets, the machine's numbers) is refused by name. So are a unit's `roles`.
+  Everything else OpenEE64 has there (sockets, the machine's numbers) is refused by name.
 - *The Art of Conquest* is built in: `ee.mods.active("unearthed.aoc")` is true, and a mod may require it. A mod with
   `Replaces = unearthed.aoc` leaves its content out (Classic, [CLASSIC_MOD.md](CLASSIC_MOD.md)): it runs before all
   others, and with it on, that is false.
@@ -108,6 +108,26 @@ for u in unit:rows() do if u.epoch == nil then ee.log(u.mName) end end
   `ee.rules.gameoptions.maps_left_out`).
 - An epoch can be added, moved or left out (`ee.epochs.space:remove()`). Its technologies go with it, a unit of that
   epoch is of none, and what was obsolete from it on never is.
+
+### A unit's roles
+
+Some things the rules let a unit do stand in no column: farms, priests, what enters a navy yard. A unit's `roles` list
+them by name, and a mod may give the unit others.
+
+```lua
+unit "b  Granary" { roles = { "food_drop_site", "shore_site" } }   -- it has these and no other
+for _, role in ipairs(unit("b  Farm").roles) do ee.log(role) end   -- a copy: "farm"
+```
+
+- The names are OpenEE64's 30, with what each does, in `crates/ee_data/src/unit_roles.rs`. An unknown one is an error.
+- Roles go by the unit type. A copy that keeps its source's unit type has its source's roles; to give it others, give it
+  a `unit_type` of its own first (one block may do both). After that its unit type stays as it is.
+- Most roles are asked of the unit alone. A few also need what the role works with: a `farm` still needs a farm's
+  columns, and `airplane` does not make a unit fly.
+- The Classic computer player goes by unit types where it plans its buildings, so it does not farm on a unit that a mod
+  makes a `farm`. Another computer player finds the roles in `ai.class(type).roles`.
+- `enables_space_travel` and `chosen_in_threes` do nothing by themselves: only the original's computer player asked for
+  them.
 
 ## Rules
 
@@ -171,6 +191,24 @@ ee.civilization_tag("japan"):replace_unit("Inf07 - Arquebus", "x07 Ashikagu Arqu
 - Computer players see the new unit where the old one was, made by the old one's technology
   (`World::technology_of`). A script that names the old unit does not find it.
 
+### The civilization builder
+
+```lua
+local elite = ee.civ_builder.category("Elite Units")         -- the mod's own; made when it is first named
+elite:power("Royal Guard", { cost = 6, replace_unit = { "Inf04 - Short Sword", "x04 Royal Guard" } })
+elite:power("Asian Houses", { cost = 5, look_of = { "b  House", "x House - Asian" } })
+```
+
+- A category has its place among the game's by the alphabet. Each power is an upgrade with a price in the builder's points,
+  bought once. It gives what a trait does (`replace_unit`, `look_of`) and raises nothing.
+- Its name is shown as it is written, or as the text `civ_power_<name>` (`civ_category_<name>` for the category) of the
+  mod's `Strings` in the player's language.
+- `ee.add_civilization` names a power like any upgrade, `{ "Elite Units", "civ_power_royal_guard" }`, and its
+  `computers` lets computer players have that civilization.
+- A saved civilization holds a power by the mod's id and its name (`mod_my_mod_elite_units.mod_my_mod_royal_guard`). A
+  game without the mod refuses the file.
+- A category that the game or another mod has is an error.
+
 In the code: `ee_mods::civilizations` reads the declarations (`ee_data::traits`), and `ee_sim::tech::traits` applies
 them, through the event engine of the game's own technologies.
 
@@ -225,6 +263,8 @@ end)
 | `can_afford` | player, technology, unit class, scale, count, one resource, yes/no |
 | `age_gate` | player, technology, whether its epoch keeps it back |
 | `command_marker` | unit, command, whether the marker is shown |
+| `can_buy_civ_attribute` | player, category (its number among the `civ_attribute` rows with an index above 0), yes/no |
+| `unit_limit_step` | a unit limit in the set-up screens' list, the step to the next |
 
 - A unit is its number, the same in a save and on every machine. A player is its number too; `ee.player(n)` is what a
   script reads and changes: `civilization`, `premade`, `tags`, `computer`, `epoch`, and the functions `researched`,
@@ -238,6 +278,10 @@ end)
 - `tech_cost`, `can_afford`, `can_convert` and `age_gate` are asked by the interface as well, so their handlers may not
   change anything. An attempt is an error in `mods.log`; so is any other mistake in a handler, once for each. The game
   goes on without that handler's answer.
+- `can_buy_civ_attribute` is asked for each upgrade as a player gets a civilization, and for what a unit's adaptation
+  takes from another. A no passes that upgrade over, unpaid. The builder's screen does not ask it.
+- `unit_limit_step` is asked at the set-up screens, where no game runs: `ee.player` and the properties are errors there.
+  A step below 1 is refused.
 - In Lua, `^` and `/` give fractions: use `//` for a whole number.
 - Two things differ between machines, and nothing stops a script from using them: the text of a table or a function
   (`tostring({})`), and the order of `pairs` over a table whose keys are tables or functions. Use names or numbers as
@@ -479,12 +523,17 @@ Mods/My AI/Data/ai/my_ai/main.lua
 - The scripts are not a mod's scripts: they run where the game's own computer players do, with the same functions, in
   the same closed state and under the same limits ([AI_LUA_PLAN.md](Ai/AI_LUA_PLAN.md)). They may `require` the game's
   modules (`lib.units`), and an entry may name a script of the game's.
+- They reach no file, no network, no clock and no native module: `io`, `os`, `package` and `debug` are not there,
+  `require` finds only the scripts that were read at the start, and `ai.llm` answers a mod's scripts that there is no
+  model.
+- A script that does not end or takes too much memory is stopped at the same step on every machine: work and memory are
+  counted, not timed, inside a long `string.find` too. The step it was in gives no orders, and the game goes on.
 - They come after the game's own in every list. `lobby_difficulties` puts one into the lobby's menu; `random` lets
   Random pick it.
 - A mod replaces none: a script that the game or a mod before it has stops the mod, and an entry with an id that is taken
   is left out, with a line in the game's log. The lobby's Classic stays the game's.
 - The files are read once, at the start, and are part of the sum that every player of a game must share. A saved game
-  holds the ids of its computer players and does not load without them.
+  holds the ids of its computer players and does not load without them: the message names the mod that is missing.
 
 ## Models, pictures and sounds
 
@@ -560,15 +609,15 @@ A player's choice is part of the game (`ee_sim::mods::Given`), but only the draw
 
 ## The API's version
 
-The first line of `Mods/mods.log` has it: `mod API 1.2, after OpenEE64 3bbb546d, 2026-12-18`. The second part is the
+The first line of `Mods/mods.log` has it: `mod API 1.3, after OpenEE64 3bbb546d, 2026-12-18`. The second part is the
 state of OpenEE64's `develop` branch whose words we follow: what it had then and we have not is refused by name.
 
 - The first number goes up when something that a mod may name is taken away or means another thing, the second when
   something is added. Both are `ee_mods::API_VERSION`.
 - `python -I tools/eedata/eedata.py check` keeps the data's side of it. `tools/eedata/mod_names.txt` has every table
-  word, field, row (by its number), string key, rules key and event that a mod may name; the check fails when one is
-  removed, renamed or gets another number. So a new row goes to the end of its table, and a new technology takes a new
-  number.
+  word, field, row (by its number), string key, rules key, event, role and member of `ee` that a mod may name; the
+  check fails when one is removed, renamed or gets another number. So a new row goes to the end of its table, and a new
+  technology takes a new number.
 - After adding some: `eedata.py modnames` freezes them too. A break on purpose: raise the first number, run
   `eedata.py modnames --accept-breaks`, and say here what goes. `tools/eedata/modnames.py` says how to freeze another
   kind of name.
