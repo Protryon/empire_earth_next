@@ -1,5 +1,6 @@
 //! The live host of the game starts (`ui_game.rs`) over the one-statement shims.
 
+use crate::civilization::CivSource;
 use crate::hud::hud_views;
 use crate::iced_ui;
 use crate::ui_host::game_calls::string;
@@ -345,8 +346,8 @@ impl<C: Cpp> StartHost for GameHost<'_, C> {
     fn edit_civilization(&mut self, world: &mut World) {
         self.c.ug_edit_civilization(world, self.ui.owner);
     }
-    fn create_civilization(&mut self, civ: usize, reload: bool, world: &mut World) {
-        self.c.ug_create_civilization(civ, reload, world, self.ui.owner);
+    fn create_civilization(&mut self, civ: CivSource, world: &mut World) {
+        self.c.ug_create_civilization(civ, world, self.ui.owner);
     }
 }
 

@@ -225,3 +225,10 @@ Left:
 - The game calls of the screens (follow the lead unit, the same type on screen, the unit under the pointer) take and
   answer `UnitHandle` or `None`. "Mark the hidden units as moved" is one loop over the World's placed units in
   place of six functions called per unit from outside; its test plays it on a World.
+
+## Whose civilization the builder edits
+
+- One integer named three things: 1 the main menu's civilization, an odd number a scenario editor's form, any other a
+  player. It is `CivSource::{Menu, Editor(FormKey), Player(PlayerHandle)}` now; the form keys no longer have to stay odd,
+  and "read the players' files again" follows from the source instead of a flag beside it.
+- The golden replays give the menu's civilization its name where the original passed the address of its global.

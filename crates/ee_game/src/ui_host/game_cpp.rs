@@ -6,11 +6,12 @@ use ee_base::fs::FileHandle;
 use ee_base::math::types::Ge2DPoint;
 use ee_base::plat_winit::GameWindow;
 
+use crate::civilization::CivSource;
 use crate::input::hotkeyobj::HotKey;
 use crate::menu::file_archive::ArchiveKey;
 use crate::ui_runtime::game_event::EventKey;
 use crate::ui_runtime::ui_objects::ManagerKey;
-use ee_sim::ids::{TechNodeId, UnitHandle};
+use ee_sim::ids::{PlayerHandle, TechNodeId, UnitHandle};
 use ee_sim::world::unit_class_fields::SoundObjectHandle;
 
 /// A borrow of the caller's bytes, including any embedded NULs.
@@ -267,6 +268,7 @@ plain_args!(
     HotKey,
     UnitHandle,
     Option<UnitHandle>,
+    CivSource,
     &[u32],
     &[Vec<u8>],
     &[[i32; 2]],
@@ -281,6 +283,8 @@ impl ShimArg for &mut Vec<u8> {
         }
     }
 }
+
+impl ShimArg for &mut Vec<u32> {}
 
 impl ShimArg for &mut Vec<Vec<u8>> {
     #[cfg(test)]
@@ -471,6 +475,14 @@ impl ShimRet for Option<ManagerKey> {
 impl ShimRet for Option<UnitHandle> {
     fn from_fake(v: i64) -> Self {
         UnitHandle::from_u64(v as u64)
+    }
+}
+
+/// The fake's answer is the handle's number (0: none).
+#[cfg(test)]
+impl ShimRet for Option<PlayerHandle> {
+    fn from_fake(v: i64) -> Self {
+        PlayerHandle::from_u64(v as u64)
     }
 }
 
@@ -1698,12 +1710,11 @@ shims! {
     fn cbh_print_float(value: f32) = civ_direct2::cbh_print_float;
     fn cbh_print_text(text: EeScreensShimText) = civ_direct2::cbh_print_text;
     fn cbh_quote(text: EeScreensShimText, out: EeScreensShimOut) = civ_direct2::cbh_quote;
-    @sim_world: &ee_sim::World; fn cbh_civ_available(civ: usize) -> i32 = civ_direct::cbh_civ_available;
-    @sim_world: &ee_sim::World; fn cbh_civ_unchanged(civ: usize) -> i32 = civ_direct::cbh_civ_unchanged;
-    @sim_world: &ee_sim::World; fn cbh_civ_max(civ: usize) -> i32 = civ_direct::cbh_civ_max;
-    @sim_world: &ee_sim::World; fn cbh_civ_purchased_count(civ: usize) -> u32 = civ_direct::cbh_civ_purchased_count;
-    @sim_world: &ee_sim::World; fn cbh_civ_purchased(civ: usize, index: u32) -> u32 = civ_direct::cbh_civ_purchased;
-    @sim_world: &ee_sim::World; fn cbh_civ_name(civ: usize, out: EeScreensShimOut) = civ_direct2::cbh_civ_name;
+    @sim_world: &ee_sim::World; fn cbh_civ_available(civ: CivSource) -> i32 = civ_direct::cbh_civ_available;
+    @sim_world: &ee_sim::World; fn cbh_civ_unchanged(civ: CivSource) -> bool = civ_direct::cbh_civ_unchanged;
+    @sim_world: &ee_sim::World; fn cbh_civ_max(civ: CivSource) -> i32 = civ_direct::cbh_civ_max;
+    @sim_world: &ee_sim::World; fn cbh_civ_purchased(civ: CivSource, out: &mut Vec<u32>) = civ_direct::cbh_civ_purchased;
+    @sim_world: &ee_sim::World; fn cbh_civ_name(civ: CivSource, out: EeScreensShimOut) = civ_direct2::cbh_civ_name;
     fn cbh_request_new(player: u8, name: EeScreensShimText, upgrades: EeScreensShimText) -> usize = civ_direct2::cbh_request_new;
     fn cbh_multiplayer() -> bool = civ_direct::cbh_multiplayer;
     fn cbh_send_server(message: usize) = civ_direct2::cbh_send_server;
@@ -1711,8 +1722,7 @@ shims! {
     @sim_world: &ee_sim::World; fn cbh_game_result() -> i32 = civ_direct::cbh_game_result;
     fn cbh_pause() -> i32 = civ_direct::cbh_pause;
     fn cbh_unpause() -> i32 = civ_direct::cbh_unpause;
-    @sim_world: &ee_sim::World; fn cbh_current_player() -> usize = civ_direct::cbh_current_player;
-    fn cbh_player_civ(player: usize) -> usize = civ_direct::cbh_player_civ;
+    @sim_world: &ee_sim::World; fn cbh_current_player() -> Option<PlayerHandle> = civ_direct::cbh_current_player;
     @sim_world: &ee_sim::World; fn cbh_player_id() -> u8 = civ_direct::cbh_player_id;
     @sim_world: &ee_sim::World; fn cbh_civ_chosen() -> bool = civ_direct::cbh_civ_chosen;
     @sim_world: &ee_sim::World; fn cbh_civ_locked() -> bool = civ_direct::cbh_civ_locked;
@@ -1830,7 +1840,7 @@ shims! {
     @world_cell: &crate::sim_world::WorldCell; fn ug_unload_media() = crate::ui_runtime::ui_game_ffi::unload_media;
     @sim_world: &mut ee_sim::World; fn ug_actions_clear(queue: u32) = crate::commands::runtime::clear;
     @sim_world: &mut ee_sim::World; @world_cell: &'static crate::sim_world::WorldCell; fn ug_edit_civilization() = crate::ui_runtime::ui_game_ffi::edit_civilization;
-    @sim_world: &mut ee_sim::World; @world_cell: &'static crate::sim_world::WorldCell; fn ug_create_civilization(civ: usize, reload: bool) = crate::ui_runtime::ui_game_ffi::create_civilization;
+    @sim_world: &mut ee_sim::World; @world_cell: &'static crate::sim_world::WorldCell; fn ug_create_civilization(civ: CivSource) = crate::ui_runtime::ui_game_ffi::create_civilization;
     // the civilization capture (civ_capture.rs)
     fn civc_name_at() -> usize = str_direct::civc_name_at;
     fn civc_name_clear() = str_direct::civc_name_clear;

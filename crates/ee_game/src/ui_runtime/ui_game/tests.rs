@@ -391,8 +391,12 @@ impl<R: Record> StartHost for R {
     fn edit_civilization(&mut self, _: &mut World) {
         self.ask(Op::EditCiv, &[]);
     }
-    fn create_civilization(&mut self, civ: usize, reload: bool, _: &mut World) {
-        self.ask(Op::CreateCiv, &[civ as i64, i64::from(reload)]);
+    fn create_civilization(&mut self, civ: CivSource, _: &mut World) {
+        let args = match civ {
+            CivSource::Editor(form) => [form.get() as i64, 1],
+            _ => [0, 0],
+        };
+        self.ask(Op::CreateCiv, &args);
     }
 }
 
@@ -682,8 +686,14 @@ fn golden_ui_members() {
             "B" => {
                 let request = if args[2] != 0 {
                     BuilderRequest::Player
+                } else if let Some(form) = FormKey::from_word(args[0] as usize).filter(|_| args[1] != 0) {
+                    BuilderRequest::Create(CivSource::Editor(form))
                 } else {
-                    BuilderRequest::Civilization { civ: args[0] as usize, editor: args[1] != 0 }
+                    // without the editor the original was always given the menu's own civilization
+                    for op in h.ops.iter_mut().filter(|op| op[0] == Op::CreateCiv as i64) {
+                        op[1] = 0;
+                    }
+                    BuilderRequest::Create(CivSource::Menu)
                 };
                 show_civilization_builder(&mut h, request, world)
             }

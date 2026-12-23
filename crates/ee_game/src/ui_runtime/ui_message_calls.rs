@@ -1,5 +1,6 @@
 //! The live host of the UI thread's signals (`ui_thread.rs`) over the one-statement shims.
 
+use crate::civilization::CivSource;
 use crate::hud::main_form::HudUpdate;
 use crate::iced_ui;
 use crate::menu::chat_log::ChatLogEntry;
@@ -248,9 +249,9 @@ impl<C: Cpp> MessageHost for Messages<'_, C> {
     fn show_civilization_builder(&mut self, request: BuilderRequest, world: &mut World) {
         // The editor's civilization is held while the builder reads it. An editor that closed since the post has none.
         let mut held = None;
-        if let BuilderRequest::Civilization { civ, editor: true } = request {
-            if ui_objects::editor_word() == civ {
-                held = world_form::editor_owner(civ);
+        if let BuilderRequest::Create(CivSource::Editor(form)) = request {
+            if ui_objects::editor_form() == Some(form) {
+                held = world_form::editor_civ(form);
             }
             if held.is_none() {
                 return;
@@ -345,7 +346,7 @@ mod tests {
     /// The builder of an editor that closed since the post never opens.
     #[test]
     fn a_closed_editors_builder_does_not_open() {
-        let request = BuilderRequest::Civilization { civ: usize::MAX, editor: true };
+        let request = BuilderRequest::Create(CivSource::Editor(world_form::FormKey::from_word(usize::MAX).unwrap()));
         assert_eq!(asked(Fake::default(), |h, w| h.show_civilization_builder(request, w)).1, "");
     }
 }

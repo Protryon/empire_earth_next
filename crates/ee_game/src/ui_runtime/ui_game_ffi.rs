@@ -2,6 +2,7 @@
 
 use std::sync::atomic::Ordering;
 
+use crate::civilization::CivSource;
 use crate::sim_world::{ReleasedWorld, WorldCell};
 use crate::ui_host::game_cpp::{Cpp, Ffi};
 use crate::ui_runtime::ui_game::{lag_status, publish_lag_status, run, LoopHost};
@@ -41,9 +42,9 @@ pub(crate) fn edit_civilization(world: &mut World, owner: &'static WorldCell) {
     let host = &mut crate::civilization::civ_whole_ffi::Host::for_owner(owner);
     crate::civilization::civ_whole::edit_civilization(host, &owner.camera, world);
 }
-pub(crate) fn create_civilization(civ: usize, reload: bool, world: &mut World, owner: &'static WorldCell) {
+pub(crate) fn create_civilization(civ: CivSource, world: &mut World, owner: &'static WorldCell) {
     let host = &mut crate::civilization::civ_whole_ffi::Host::for_owner(owner);
-    crate::civilization::civ_whole::create_civilization(host, &owner.camera, civ, reload, world);
+    crate::civilization::civ_whole::create_civilization(host, &owner.camera, civ, world);
 }
 
 impl LoopHost for GameHost<'_, Ffi> {

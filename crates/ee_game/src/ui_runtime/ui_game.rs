@@ -6,6 +6,7 @@
 //!
 //! The live hosts are in `ui_game_calls.rs` and `ui_game_ffi.rs`. The replays check each host call and its order.
 
+use crate::civilization::CivSource;
 use crate::sim_world::ReleasedWorld;
 use crate::ui_runtime::ui_objects::UiSignal;
 use ee_base::fs::FileHandle;
@@ -174,7 +175,7 @@ pub(crate) trait StartHost {
     fn choose_civilization(&mut self, world: &mut World);
     fn edit_civilization(&mut self, world: &mut World);
     /// The builder for `civ`, a form or a civilization by its number.
-    fn create_civilization(&mut self, civ: usize, reload: bool, world: &mut World);
+    fn create_civilization(&mut self, civ: CivSource, world: &mut World);
 }
 
 /// The restart of the world shared by the two scenario tests: the herds, the towns, the paths, the AI centres
@@ -572,13 +573,13 @@ pub(crate) fn restart_game(h: &mut impl StartHost, world: &mut ReleasedWorld<'_>
     });
 }
 
-/// Whose civilization the builder opens on.
+/// What the builder opens on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum BuilderRequest {
-    /// The current player's.
+    /// The current player's civilization.
     Player,
-    /// `civ`, a form or a civilization by its number; from the scenario editor its files are read again.
-    Civilization { civ: usize, editor: bool },
+    /// A new one made from the menu's or an editor's.
+    Create(CivSource),
 }
 
 /// `EEUserInterface::ShowCivilizationBuilder` (0x277c1f): under the copy and world locks, the builder's music off for
@@ -589,7 +590,7 @@ pub(crate) fn show_civilization_builder(h: &mut impl StartHost, request: Builder
     h.pause_graphics();
     h.lock_copy();
     h.lock_world();
-    if !matches!(request, BuilderRequest::Civilization { editor: false, .. }) {
+    if request != BuilderRequest::Create(CivSource::Menu) {
         h.set_builder_music(b"");
     }
     match request {
@@ -600,7 +601,7 @@ pub(crate) fn show_civilization_builder(h: &mut impl StartHost, request: Builder
                 h.edit_civilization(world);
             }
         }
-        BuilderRequest::Civilization { civ, editor } => h.create_civilization(civ, editor, world),
+        BuilderRequest::Create(civ) => h.create_civilization(civ, world),
     }
     h.set_builder_music(&music);
     h.unlock_world();

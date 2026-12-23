@@ -1,6 +1,7 @@
 //! UI thread registration, posting, and dispatch.
 use std::sync::atomic::Ordering;
 
+use crate::civilization::CivSource;
 use crate::ui_runtime::ui_game::BuilderRequest;
 use crate::ui_runtime::world_stack;
 
@@ -36,11 +37,10 @@ pub fn ee_screens_ui_resume_graphics() {
     }
 }
 
-/// Editor tools post the form identity. Resolve its inline civilization only
-/// at dispatch, once the UI has checked that the same form is still open.
-pub(crate) fn post_editor_civ_builder(form: usize) -> i32 {
-    UiSignal::CivilizationBuilder(BuilderRequest::Civilization { civ: form, editor: true }).post();
-    0
+/// Editor tools post the form's key. Its civilization is resolved only at
+/// dispatch, once the UI has checked that the same form is still open.
+pub(crate) fn post_editor_civ_builder(form: FormKey) {
+    UiSignal::CivilizationBuilder(BuilderRequest::Create(CivSource::Editor(form))).post();
 }
 
 /// `EEUserInterface::SetLoadProgress(fraction)` (0x27965e): the percentage to the UI thread; in a game of

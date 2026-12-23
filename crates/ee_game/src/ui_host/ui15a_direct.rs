@@ -4,6 +4,7 @@
 // (the casts of `long`s are no-ops on Windows and conversions on LP64)
 #![allow(clippy::unnecessary_cast)]
 
+use crate::civilization::CivSource;
 use crate::input::hotkeyobj::HotKey;
 use crate::ui_host::scratch::geometry;
 use crate::ui_runtime::ui_game::BuilderRequest;
@@ -143,9 +144,6 @@ pub(crate) fn sound_hot_key_alarm() -> SoundObjectHandle {
     sound_object(ee_sim::game_ids::EESoundID::kSoundHotKeyAlarm as u32)
 }
 
-// A distinct menu source for an editable civilization. Player and editor
-// identities refer to aligned allocations and cannot have this key.
-pub(crate) const MENU_CIV: usize = 1;
 // Only the UI thread sets it and shows its builder.
 thread_local! {
     static BUILDER_CIV: std::cell::RefCell<EeGameCivFields> = std::cell::RefCell::new(EeGameCivFields {
@@ -176,7 +174,7 @@ pub(crate) fn civ_set_points_and_max(points: i32) {
 }
 
 pub(crate) fn open_civ_builder() {
-    UiSignal::CivilizationBuilder(BuilderRequest::Civilization { civ: MENU_CIV, editor: false }).post();
+    UiSignal::CivilizationBuilder(BuilderRequest::Create(CivSource::Menu)).post();
 }
 
 // ---- options, sound load, communications, actions, media, cheats, campaign, network

@@ -108,7 +108,10 @@ impl SeHost for Editor {
         crate::gamecpp::camera_io::set_offset_turn(&turn, false, sim_world, owner);
     }
     fn open_civ_builder(&mut self) -> i32 {
-        crate::ui_runtime::ui_objects_ffi::post_editor_civ_builder(self.0)
+        if let Some(form) = crate::ui_runtime::world_form::FormKey::from_word(self.0) {
+            crate::ui_runtime::ui_objects_ffi::post_editor_civ_builder(form);
+        }
+        0
     }
     fn load_triggers(&mut self, sim_world: &mut ee_sim::World) {
         crate::editor::editor_form_host::load_triggers(sim_world);

@@ -236,7 +236,8 @@ impl<R: RecordHost> MessageHost for R {
     fn show_civilization_builder(&mut self, request: BuilderRequest, _: &mut World) {
         let args = match request {
             BuilderRequest::Player => [0, 0, 1],
-            BuilderRequest::Civilization { civ, editor } => [civ as i64, editor.into(), 0],
+            BuilderRequest::Create(CivSource::Editor(form)) => [form.get() as i64, 1, 0],
+            BuilderRequest::Create(_) => [0, 0, 0],
         };
         self.ask(Op::CivBuilder, &args);
     }
@@ -284,7 +285,9 @@ fn typed([op, a, b, c]: [i64; 4]) -> [i64; 4] {
     } else if is(Op::SavedGroup) {
         [i64::from(a as u32), b, c]
     } else if is(Op::CivBuilder) {
-        [a, i64::from(b as u8 != 0), c]
+        // without the editor it was always the menu's own civilization
+        let editor = b as u8 != 0;
+        [if editor { a } else { 0 }, editor.into(), c]
     } else if is(Op::Lobby) && a == 0 {
         [a, i64::from(b as i32), i64::from(c as i32)]
     } else {
@@ -418,7 +421,11 @@ fn signal(message: u32, p1: i64, p2: i64, recorded: &[[i64; 5]]) -> Option<UiSig
         0x419 => UiSignal::CloseForm(form),
         0x41e => UiSignal::ChangeRasterizer,
         0x41f => UiSignal::CivilizationBuilder(BuilderRequest::Player),
-        0x420 => UiSignal::CivilizationBuilder(BuilderRequest::Civilization { civ: key, editor: p2 as u8 != 0 }),
+        0x420 => UiSignal::CivilizationBuilder(BuilderRequest::Create(if p2 as u8 != 0 {
+            CivSource::Editor(form?)
+        } else {
+            CivSource::Menu
+        })),
         0x421 => UiSignal::SelectTab { tab: p1 as u8, page: p2 as i32 },
         0x422 => {
             let message = std::sync::Arc::new(ee_sim::scenario::elements::EESMDialogMessage::new());

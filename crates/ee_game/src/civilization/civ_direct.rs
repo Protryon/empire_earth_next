@@ -9,7 +9,7 @@ use ee_net::net::ffi_comms::EeNetCommsField;
 use ee_sim::world::player_fields::EeUnitsPlayerSaved;
 use ee_sim::world::WorldView;
 
-use crate::civilization::EeGameCivFields;
+use crate::civilization::{CivSource, EeGameCivFields};
 use crate::ui_host::game_cpp::EeScreensShimText;
 
 /// A text handed in (the bytes of the call).
@@ -46,8 +46,8 @@ fn read_current_saved<R: Default>(sim_world: &ee_sim::World, read: impl FnOnce(&
 }
 
 /// `gWorld.GetCurrentPlayer()`.
-pub(crate) fn cbh_current_player(sim_world: &ee_sim::World) -> usize {
-    current_player_handle(sim_world)
+pub(crate) fn cbh_current_player(sim_world: &ee_sim::World) -> Option<ee_sim::ids::PlayerHandle> {
+    ee_sim::ids::PlayerHandle::from_raw(current_player_handle(sim_world))
 }
 
 /// `(unsigned char)gWorld.mCurrentPlayer`.
@@ -163,35 +163,36 @@ pub(crate) fn cbh_sound_play(sound: u32) {
 
 // ---- a civilization's plain members (its Rust base: ee_game civilization.rs)
 
-pub(super) fn civ<R: Default>(c: usize, f: impl FnOnce(&EeGameCivFields) -> R, sim_world: &ee_sim::World) -> R {
-    if c == 0 {
-        return R::default();
+pub(super) fn civ<R: Default>(
+    source: CivSource,
+    f: impl FnOnce(&EeGameCivFields) -> R,
+    sim_world: &ee_sim::World,
+) -> R {
+    match source {
+        CivSource::Menu => crate::ui_host::ui15a_direct::read_menu_civ(f),
+        CivSource::Editor(form) => {
+            // The editable may still own the editor after its world form has closed.
+            let editor = crate::ui_runtime::world_form::editor_civ(form)
+                .or_else(|| crate::civilization::civ_whole::editable().and_then(|edit| edit.retained_editor(form)));
+            editor.map(|editor| f(&editor.lock().unwrap())).unwrap_or_default()
+        }
+        CivSource::Player(player) => sim_world.player_by_handle(player).map(|p| f(&p.civilization)).unwrap_or_default(),
     }
-    if c == crate::ui_host::ui15a_direct::MENU_CIV {
-        return crate::ui_host::ui15a_direct::read_menu_civ(f);
-    }
-    // The editable may still own the editor after its world form has closed.
-    let owner = crate::ui_runtime::world_form::editor_owner(c)
-        .or_else(|| crate::civilization::civ_whole::editable().and_then(|edit| edit.retained_editor(c)));
-    if let Some(editor) = owner {
-        return f(&editor.lock().unwrap());
-    }
-    sim_world.player_by_handle(c as u64).map(|p| f(&p.civilization)).unwrap_or_default()
 }
 
 /// `civ->GetAvailablePoints()`.
-pub(crate) fn cbh_civ_available(c: usize, sim_world: &ee_sim::World) -> i32 {
-    civ(c, |v| v.mAvailablePoints as i32 as i32, sim_world)
+pub(crate) fn cbh_civ_available(source: CivSource, sim_world: &ee_sim::World) -> i32 {
+    civ(source, |v| v.mAvailablePoints as i32, sim_world)
 }
 
 /// `civ->GetUnchanged()`.
-pub(crate) fn cbh_civ_unchanged(c: usize, sim_world: &ee_sim::World) -> i32 {
-    civ(c, |v| v.mUnchanged as i32, sim_world)
+pub(crate) fn cbh_civ_unchanged(source: CivSource, sim_world: &ee_sim::World) -> bool {
+    civ(source, |v| v.mUnchanged, sim_world)
 }
 
 /// `civ->GetMaxPoints()`.
-pub(crate) fn cbh_civ_max(c: usize, sim_world: &ee_sim::World) -> i32 {
-    civ(c, |v| v.mMaxPoints as i32 as i32, sim_world)
+pub(crate) fn cbh_civ_max(source: CivSource, sim_world: &ee_sim::World) -> i32 {
+    civ(source, |v| v.mMaxPoints as i32, sim_world)
 }
 
 /// `gWorld.PauseGame()`.
@@ -204,17 +205,7 @@ pub(crate) fn cbh_unpause() -> i32 {
     crate::gamecpp::world::pause(false) as i32
 }
 
-/// Player keys are resolved on demand.
-pub(crate) fn cbh_player_civ(player: usize) -> usize {
-    player
-}
-
-/// `civ->GetPurchasedUpgrades().size()`.
-pub(crate) fn cbh_civ_purchased_count(c: usize, sim_world: &ee_sim::World) -> u32 {
-    civ(c, |v| v.mPurchasedUpgrades.as_slice().len() as u32, sim_world)
-}
-
-/// `civ->GetPurchasedUpgrades()[i]`.
-pub(crate) fn cbh_civ_purchased(c: usize, i: u32, sim_world: &ee_sim::World) -> u32 {
-    civ(c, |v| v.mPurchasedUpgrades.as_slice()[i as usize], sim_world)
+/// The upgrades of `civ->GetPurchasedUpgrades()`.
+pub(crate) fn cbh_civ_purchased(source: CivSource, out: &mut Vec<u32>, sim_world: &ee_sim::World) {
+    *out = civ(source, |v| v.mPurchasedUpgrades.as_slice().to_vec(), sim_world);
 }
