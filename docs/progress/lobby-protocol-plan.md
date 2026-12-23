@@ -72,7 +72,7 @@ Internet screens wait for). Draft, 2026-12-07. The API is specified in [../lobby
     and the player leaves the launched game on the service (the host's leaving ends it for everyone). Found on the
     way: the host's server forgets every client's seat when the host's own connection request arrives, and over the
     relay a client could connect before it, so the joiner was dropped at the start (an observer who could not
-    leave); `relay_host::install` now holds the host's client frames until `relay_host::admit_peers` (after the
+    leave); `relay_host::install` now holds the host's client frames until `HeldPeers::admit` (after the
     host's request). And a client leaving crashed (`free(): invalid pointer`): `set_player_name` wrote a player's
     `WideText` name as a `UWideString` handle (fixed: written as the `WideText` it is). And the host's staging room
     stayed open after its leave: the staging the server sent when the joiner left was queued while the game ran

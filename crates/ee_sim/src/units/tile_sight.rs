@@ -187,10 +187,10 @@ fn change_count(w: &mut World, tile: TileHandle, player: Option<PlayerHandle>, o
 
 pub(super) fn tile_at(world: &World, view: Option<WorldView<'_>>, [x, y]: [i32; 2]) -> Option<TileHandle> {
     let map = match view {
-        Some(view) => world.map_by_handle(view.map_handle().unwrap_or(0)),
+        Some(view) => world.map_by_handle(view.map_handle()),
         None => world.map(),
     };
-    map.and_then(|m| m.tile(x.into(), y.into())).and_then(|tile| TileHandle::from_u64(tile.as_handle()))
+    map.and_then(|m| m.tile(x.into(), y.into())).and_then(crate::world::Tile::key)
 }
 
 pub(super) fn local_player(world: &World, view: Option<WorldView<'_>>) -> Option<PlayerHandle> {
@@ -327,7 +327,7 @@ impl MapPass {
     /// and the active grid stay valid for the full pass.
     pub fn run(self, w: &mut World, header: Option<Header>) {
         let Some(map) = w.map() else { return };
-        if header.is_some_and(|header| header.of(w).map_handle().unwrap_or(0) != map.as_handle()) {
+        if header.is_some_and(|header| header.of(w).map_handle() != map.key()) {
             return;
         }
         let size = map.size();

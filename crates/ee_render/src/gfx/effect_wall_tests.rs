@@ -2,10 +2,11 @@
 
 use super::*;
 use crate::gfx::effect_beam::EeGfxBeamUnit;
+use crate::gfx::effect_file_mock::WordFile;
 use crate::gfx::effect_rising::{effect3d, effect3d_file};
 use crate::gfx::effect_state::{identity, EffectRandom};
 use crate::gfx::raster::{EeGfxModel, EeGfxTexture, LogRaster};
-use ee_base::math::types::{GeTransformation, GeVector};
+use ee_base::math::types::{Ge3DPoint, GeTransformation, GeVector};
 
 #[derive(Default)]
 struct Host {
@@ -15,6 +16,7 @@ struct Host {
     gate: bool,
     open: Option<f32>,
     hidden: bool,
+    media: i32,
 }
 
 impl Effect3DHost for Host {
@@ -40,7 +42,7 @@ impl Effect3DHost for Host {
     }
     fn load_media(&mut self) -> i32 {
         self.calls.push("media".into());
-        0
+        self.media
     }
     fn model(&mut self) -> EeGfxModel {
         EeGfxModel::NULL
@@ -236,68 +238,32 @@ fn an_unplaced_wall_is_placed_at_its_step_and_searches_every_500_ms() {
     assert_eq!(h.calls.len(), 4);
 }
 
-#[derive(Default)]
-struct Words(Vec<u32>, usize);
-
-impl EffectFile for Words {
-    fn is_open(&mut self) -> bool {
-        true
-    }
-    fn read_u32(&mut self, v: &mut u32) -> i32 {
-        let Some(&w) = self.0.get(self.1) else { return 3 };
-        self.1 += 1;
-        *v = w;
-        0
-    }
-    fn read_i32(&mut self, v: &mut i32) -> i32 {
-        let mut w = 0;
-        let res = self.read_u32(&mut w);
-        *v = w as i32;
-        res
-    }
-    fn read_f32(&mut self, v: &mut f32) -> i32 {
-        let mut w = 0;
-        let res = self.read_u32(&mut w);
-        *v = f32::from_bits(w);
-        res
-    }
-    fn read_bool(&mut self, v: &mut bool) -> i32 {
-        let mut w = 0;
-        let res = self.read_u32(&mut w);
-        *v = w != 0;
-        res
-    }
-    fn write_u32(&mut self, v: u32) -> i32 {
-        self.0.push(v);
-        0
-    }
-    fn write_i32(&mut self, v: i32) -> i32 {
-        self.write_u32(v as u32)
-    }
-    fn write_f32(&mut self, v: f32) -> i32 {
-        self.write_u32(v.to_bits())
-    }
-    fn write_bool(&mut self, v: bool) -> i32 {
-        self.write_u32(v as u32)
-    }
-}
-
 #[test]
 fn the_wall_saves_after_the_base_and_loads_by_version() {
     let mut h = Host { gate: true, ..Host::default() };
     let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_ENERGY_WALL);
     run(EeGfxEffect3DOp::Create, &mut r, &facts(), &mut h);
-    let mut m = Words::default();
-    assert_eq!(effect3d_file(EeGfxEffect3DOp::Save, 4, &mut r, &mut m, SaveVersion::minor(268), &mut h), 4);
-    assert!(m.0.is_empty());
-    assert_eq!(effect3d_file(EeGfxEffect3DOp::Save, 0, &mut r, &mut m, SaveVersion::minor(268), &mut h), 0);
-    assert_eq!(m.0.len(), 34);
+    let mut m = WordFile::default();
+    assert_eq!(
+        effect3d_file(EeGfxEffect3DOp::Save, Err(Error::NotOpen), &mut r, &mut m, SaveVersion::minor(268), &mut h),
+        Err(Error::NotOpen)
+    );
+    assert!(m.items.is_empty());
+    assert_eq!(effect3d_file(EeGfxEffect3DOp::Save, Ok(()), &mut r, &mut m, SaveVersion::minor(268), &mut h), Ok(()));
+    assert_eq!(m.items.len(), 34);
     h.calls.clear();
     let mut back = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_ENERGY_WALL);
     // the base's result is ignored
     assert_eq!(
-        effect3d_file(EeGfxEffect3DOp::Load, 4, &mut back, &mut Words(m.0.clone(), 0), SaveVersion::minor(268), &mut h),
-        0
+        effect3d_file(
+            EeGfxEffect3DOp::Load,
+            Err(Error::NotOpen),
+            &mut back,
+            &mut WordFile::new(m.items.clone()),
+            SaveVersion::minor(268),
+            &mut h
+        ),
+        Ok(())
     );
     assert_eq!(h.calls, ["media"]);
     assert_eq!(
@@ -311,11 +277,26 @@ fn the_wall_saves_after_the_base_and_loads_by_version() {
     old.extend([0b11, 250]);
     let mut back = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_ENERGY_WALL);
     assert_eq!(
-        effect3d_file(EeGfxEffect3DOp::Load, 0, &mut back, &mut Words(old, 0), SaveVersion::minor(249), &mut h),
-        0
+        effect3d_file(
+            EeGfxEffect3DOp::Load,
+            Ok(()),
+            &mut back,
+            &mut WordFile::new(old),
+            SaveVersion::minor(249),
+            &mut h
+        ),
+        Ok(())
     );
     assert_eq!(
         (back.wall.state.gate, back.wall.state.placed, back.wall.state.segments, back.wall.state.timer),
         (true, false, 0b11, 250)
     );
+    // a failed media load: nothing read
+    h.media = 6;
+    let mut unread = WordFile::new(m.items);
+    assert_eq!(
+        effect3d_file(EeGfxEffect3DOp::Load, Ok(()), &mut back, &mut unread, SaveVersion::minor(268), &mut h),
+        Err(Error::Other(6))
+    );
+    assert_eq!(unread.at, 0);
 }

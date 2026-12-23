@@ -1,6 +1,6 @@
 //! The simulation operations that run during each class update.
 #![cfg(not(test))]
-use crate::ids::{ClassId, UnitClassHandle, UnitHandle, UnitId};
+use crate::ids::{ClassId, UnitClassHandle, UnitId};
 use crate::units::uc_anim::*;
 
 use crate::units::uc_rest::*;
@@ -503,6 +503,6 @@ impl UpdateSteps for LiveUpdate<'_> {
     }
     fn deplete_mine(&mut self, mine: Option<crate::ids::UnitHandle>, sim_world: &mut crate::World) {
         self.note(60, 0, 0, sim_world);
-        crate::units::eu_body::game::deplete_resource_in(self.owner, UnitHandle::opt_u64(mine), 1, sim_world);
+        crate::units::eu_body::game::deplete_resource_in(self.owner, mine, 1, sim_world);
     }
 }

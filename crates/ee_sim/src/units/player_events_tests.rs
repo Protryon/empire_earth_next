@@ -592,7 +592,7 @@ fn shared_alert_sight_immediately_updates_only_the_published_terrain() {
         map
     };
     let published = world.install_map(make_map());
-    header.rts.mMap = published as usize;
+    header.rts.mMap = published.raw();
     // The editor may install another map while the RTS game is still published.
     world.install_map(make_map());
     let [local, ally] = [1, 2].map(|id| {

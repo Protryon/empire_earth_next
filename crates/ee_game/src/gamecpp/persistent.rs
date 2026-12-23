@@ -371,7 +371,8 @@ impl SaveChunk {
                         file,
                         SaveVersion::new(major, minor),
                         world,
-                    ),
+                    )
+                    .code(),
                     SavedObject::Environment(manager) => weather::save(owner, manager, Pf(file), world),
                 }
             }
@@ -413,7 +414,8 @@ impl SaveChunk {
                     file,
                     SaveVersion::new(major, minor),
                     world,
-                ),
+                )
+                .code(),
                 SavedObject::Environment(manager) => weather::load(destination.owner, manager, Pf(file), world),
             },
         }

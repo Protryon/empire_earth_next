@@ -8,6 +8,7 @@
 
 use crate::gfx::effect_kinds::EffectKind;
 use crate::gfx::effect_state::SaveVersion;
+use ee_base::fs::{FileIo, Result};
 use ee_base::math::types::Ge3DPoint;
 
 use crate::gfx::draw_list::{DrawList, SpriteKind};
@@ -16,7 +17,7 @@ use crate::gfx::effect_common::Ground;
 use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts};
 use crate::gfx::effect_state::{
     ambient_step, load_ambient, load_particle, particle_set_up, particle_step, particle_update, save_ambient,
-    save_particle, EeGfxEffectRecord, EeGfxParticleSetUp, EffectFile,
+    save_particle, EeGfxEffectRecord, EeGfxParticleSetUp,
 };
 use crate::gfx::effects::EeGfxColor;
 
@@ -164,32 +165,29 @@ fn particle<H: Effect2DHost>(
 /// `Load` (`load`) or `Save` of a decal or particle after `EEEffect2D`'s (whose result each ignores): a load's media
 /// (its result ignored), then the record's own reads or writes; a loaded particle is drawn where it is, for its
 /// graphic effect's duration.
-pub fn decal_file<H: Effect2DHost, F: EffectFile>(
+pub fn decal_file<H: Effect2DHost, F: FileIo>(
     load: bool,
     r: &mut EeGfxEffectRecord,
     f: &mut F,
     version: SaveVersion,
     h: &mut H,
-) -> i32 {
+) -> Result<()> {
     if load {
         h.object_media();
     }
-    if r.kind == EE_GFX_EFFECT_KIND_PARTICLE_2D {
-        if !load {
-            return save_particle(r, f);
+    match (r.kind == EE_GFX_EFFECT_KIND_PARTICLE_2D, load) {
+        (true, true) => {
+            let mut loaded = false;
+            let result = load_particle(r, f, version, &mut loaded);
+            if loaded {
+                r.particle.draw_position = r.position;
+                r.particle.duration = h.particle_tick(r.position).duration as i32 as f32;
+            }
+            result
         }
-        let mut loaded = false;
-        let res = load_particle(r, f, version, &mut loaded);
-        if loaded {
-            r.particle.draw_position = r.position;
-            r.particle.duration = h.particle_tick(r.position).duration as i32 as f32;
-        }
-        return res;
-    }
-    if load {
-        load_ambient(r, f)
-    } else {
-        save_ambient(r, f)
+        (true, false) => save_particle(r, f),
+        (false, true) => load_ambient(r, f),
+        (false, false) => save_ambient(r, f),
     }
 }
 

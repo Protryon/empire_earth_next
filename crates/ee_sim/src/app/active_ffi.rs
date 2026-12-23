@@ -3,6 +3,7 @@
 use std::cell::RefCell;
 
 use super::active::{Lists, StepList};
+use crate::ids::UnitHandle;
 
 /// Activate a unit in the supplied world.
 pub fn activate_in(world: &mut crate::World, id: u32) -> bool {
@@ -30,10 +31,10 @@ pub fn active_record_ids_in(world: &crate::World, list: StepList) -> Vec<u32> {
 }
 
 /// Preserve every list slot, including missing and invalidated handles.
-pub fn active_handles_in(world: &crate::World, list: StepList) -> Vec<u64> {
+pub fn active_handles_in(world: &crate::World, list: StepList) -> Vec<Option<UnitHandle>> {
     list.ids(&world.active_lists, &world.update_order)
         .iter()
-        .map(|&id| world.unit_ids.resolve(id, crate::units::ffi::UnitLookup::Live) as u64)
+        .map(|&id| world.unit_ids.resolve(id, crate::units::ffi::UnitLookup::Live))
         .collect()
 }
 

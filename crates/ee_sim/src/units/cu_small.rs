@@ -695,7 +695,7 @@ mod tests {
                 rec::with_unit(unit, |u| {
                     let cleared = op == Trace::ClearModel;
                     assert_eq!(u.waypoints.is_none(), cleared);
-                    assert_eq!(u.contacts(), &[2]);
+                    assert_eq!(u.contacts(), &[UnitHandle::fixture(2)]);
                     assert_eq!(u.goal_queue_count(), 1);
                 })
                 .unwrap();
@@ -858,7 +858,7 @@ mod tests {
         let id = rec::with_units_mut(|units| {
             let id = units.id_of_handle(unit).unwrap();
             let u = units.get_mut(id).unwrap();
-            u.add_contact_head(2);
+            u.add_contact_head(UnitHandle::fixture(2));
             u.push_owned_goal_queue(Box::default());
             id
         });
@@ -920,14 +920,14 @@ mod tests {
         let old = ModelId::from_raw(4);
         let u = world.units_mut().get_mut(id).unwrap();
         u.physical_model.model = old;
-        u.add_contact_head(7);
+        u.add_contact_head(UnitHandle::fixture(7));
         u.push_owned_goal_queue(Box::new(crate::units::goals::EeUnitsGoalQueue {
             goals: vec![Some(crate::ids::GoalId::fixture(7))],
             ..Default::default()
         }));
         assert!(matches!(detach(&mut world, id, &mut effects, None), Some(Detached::Model)));
         assert_eq!(world.units().get(id).unwrap().physical_model.model, old);
-        assert_eq!(world.units().get(id).unwrap().contacts(), &[7]);
+        assert_eq!(world.units().get(id).unwrap().contacts(), &[UnitHandle::fixture(7)]);
         let cleared = || Some(ModelPlacement::cleared());
         assert!(matches!(detach(&mut world, id, &mut effects, cleared()),Some(Detached::Queues(q)) if q.len()==1));
         let u = world.units().get(id).unwrap();

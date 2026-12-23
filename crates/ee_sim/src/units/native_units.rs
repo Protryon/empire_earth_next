@@ -320,7 +320,7 @@ fn allocate(
             .and_then(|unit| player_units::queue_kill_in(world, player, unit, true))
             .ok_or("missing native kill queue")?;
     }
-    world.unit_ids.register(id.raw(), handle.raw());
+    world.unit_ids.register(id.raw(), handle);
     us_fill::insert(world, handle, Some((u32::from(owner.raw()), PlayerHandle::from_u64(player))));
     Ok(())
 }

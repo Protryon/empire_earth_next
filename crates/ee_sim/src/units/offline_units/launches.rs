@@ -63,7 +63,7 @@ impl Launches {
         let owner = cx
             .mOwner
             .map(|key| {
-                let handle = world.units().handle_of(key).ok_or("stale projectile owner")?;
+                let handle = world.units().key_of(key).ok_or("stale projectile owner")?;
                 ids.saved(world, handle).map_err(|_| "unregistered projectile owner")
             })
             .transpose()?;

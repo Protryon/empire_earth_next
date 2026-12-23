@@ -17,7 +17,7 @@ pub trait BuildingHost {
     fn unit(&mut self, obj: Option<UnitHandle>, sim_world: &crate::World) -> EeUnitsUuUnit;
     /// `unit->GetPosition(out)` (virtual); `EEGetUnitsNear(point, radius, out)`
     fn position(&mut self, unit: Option<UnitHandle>) -> [f32; 3];
-    fn units_near(&mut self, point: [f32; 3], radius: f32) -> Vec<u64>;
+    fn units_near(&mut self, point: [f32; 3], radius: f32) -> Vec<UnitHandle>;
     /// The player's enemy flag and a complex unit's
     /// `mNextPart` (`next`) or `mPreviousPart`
     fn enemy(&mut self, player: Option<PlayerHandle>, other_id: i32, sim_world: &crate::World) -> bool;
@@ -42,7 +42,7 @@ const MOVEMENT_LAND: u8 = 2;
 /// A published editor map may be behind the active test map. In that case
 /// no active tile belongs to the published map.
 fn active_grid(world: &World) -> Option<&Map> {
-    let published = MapSource::Published.select(world).map_or(0, Map::as_handle);
+    let published = MapSource::Published.select(world).and_then(Map::key);
     MapSource::Active(published).select(world)
 }
 
@@ -279,7 +279,10 @@ fn near_gate<H: BuildingHost + ?Sized>(
 }
 
 /// The gate piece, its next piece and the one after, and the units near it (from the last).
-fn gate_search<H: BuildingHost + ?Sized>(h: &mut H, unit: Option<UnitHandle>) -> ([Option<UnitHandle>; 3], Vec<u64>) {
+fn gate_search<H: BuildingHost + ?Sized>(
+    h: &mut H,
+    unit: Option<UnitHandle>,
+) -> ([Option<UnitHandle>; 3], Vec<UnitHandle>) {
     let position = h.position(unit);
     let pieces = h.gate_pieces(unit);
     let units = h.units_near(position, GATE_SEARCH_RADIUS);
@@ -295,7 +298,7 @@ pub fn enemies_near<H: BuildingHost + ?Sized>(h: &mut H, unit: Option<UnitHandle
         if found {
             break;
         }
-        let (u, member) = h.gate_unit(UnitHandle::from_u64(other), sim_world);
+        let (u, member) = h.gate_unit(Some(other), sim_world);
         let Some(class) = u.class_fields.as_ref() else { continue };
         if !member || u.unit.mHitPoints <= 0 || me.player == u.player || !h.enemy(u.player, me.player_id, sim_world) {
             continue;
@@ -315,7 +318,7 @@ pub fn passer_near<H: BuildingHost + ?Sized>(h: &mut H, unit: Option<UnitHandle>
         if found {
             break;
         }
-        let (u, member) = h.gate_unit(UnitHandle::from_u64(other), sim_world);
+        let (u, member) = h.gate_unit(Some(other), sim_world);
         let friend = u.player == me.player || !h.enemy(me.player, u.player_id, sim_world);
         let Some(class) = u.class_fields.as_ref() else { continue };
         if u.unit.mHitPoints > 0 {
@@ -330,11 +333,7 @@ pub fn passer_near<H: BuildingHost + ?Sized>(h: &mut H, unit: Option<UnitHandle>
             };
             if passes {
                 // the complex unit's location (`GetComplexUnit()`: the unit itself for a complex one)
-                let c = if u.complex.is_some() && u.complex != UnitHandle::from_u64(other) {
-                    h.unit(u.complex, sim_world)
-                } else {
-                    u
-                };
+                let c = if u.complex.is_some() && u.complex != Some(other) { h.unit(u.complex, sim_world) } else { u };
                 if near_gate(h, &pieces, &c, opening_range(class.mInnerCollisionSphere), sim_world) {
                     found = true;
                     continue;

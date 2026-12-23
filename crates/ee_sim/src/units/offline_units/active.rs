@@ -43,7 +43,7 @@ impl Activity {
         }
         for &id in lists.iter().flatten() {
             let live = UnitLookup::Live.resolve_in(world, id);
-            if live == 0 || UnitLookup::Held.resolve_in(world, id) != live {
+            if live.is_none() || UnitLookup::Held.resolve_in(world, id) != live {
                 return Err("unresolved active unit");
             }
         }

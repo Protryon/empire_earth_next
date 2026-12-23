@@ -41,7 +41,7 @@ impl EventEffects for EeScenarioEvGame<'_> {
         self.scene.edit_unit(unit, super::unit_effects::ComplexEdit::Flight(value), sim_world);
     }
     fn set_hit_points(&mut self, unit: UnitHandle, value: i32, sim_world: &mut crate::World) {
-        crate::units::eu_body::game::set_hit_points_in(self.scene.owner(), unit.raw_u64(), i64::from(value), sim_world);
+        crate::units::eu_body::game::set_hit_points_in(self.scene.owner(), Some(unit), i64::from(value), sim_world);
     }
     fn class_media(
         &mut self,

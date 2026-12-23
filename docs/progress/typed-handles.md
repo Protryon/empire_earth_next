@@ -316,7 +316,7 @@ Lane `rust-handles2`. The files of `units/` that no other lane was changing at t
 | `upgrade_media.rs` | 2 | 0 | |
 | All of `units/` | 956 | 895 | |
 
-"Before" is the landing branch it was merged with, `landing-b20`. That had already dropped most of `upgrade_media.rs` and typed the players' files.
+"Before" is the landing branch it was merged with, `landing-b20`. That had already dropped most of `upgrade_media.rs` and typed the players' files. With the class files of `rust-paths1` in `landing-b21` the two numbers are 555 and 494.
 
 `update.rs`, `actions.rs`, `unload.rs` and `explore.rs` had integers for a mine, an airport, a unit to heal and a passenger, under names the census does not look for.
 
@@ -324,11 +324,54 @@ Lane `rust-handles2`. The files of `units/` that no other lane was changing at t
 - **Two kinds of "none".** A miner's mine is `Option<Option<UnitHandle>>`: without a mine nothing happens, with a mine that is gone the step still runs. A tile in `tile_sight::Change` is the same: not looked up yet, or looked up and missing.
 - **The map of a random map** (`rmap/object.rs`) and of an attack path (`combat/world.rs`) is `Option<MapHandle>`. The path search under it still takes the number.
 
-**What is next in `units/`**, with the integers left in `landing-b20`: the doppelgangers (`dm_*`, `dop_*`: tiles, players, units and images), the tech nodes that `cu_body.rs`, `build.rs` and `player.rs` pass as `node: u64` (`TechNodeId`), the towns and herds of `player_areas.rs`, `town_split.rs`, `commands.rs` and `uh_body.rs`, and `host.rs`, `pm_*`, `uu_*`. The class files (`uc?_*`) belong to `rust-paths1`.
+**What is next in `units/`**: the tech nodes that `cu_body.rs`, `build.rs` and `player.rs` pass as `node: u64` (`TechNodeId`, lane `rust-nodes1`), the maps in `uc_*`, the links in `placement.rs`, and the numbers of sounds and graphics in `audio.rs`, `host_fwd.rs` and `graphics_needed.rs`.
 
 | Declared change | Before | Now |
 |---|---|---|
 | A 0 in the list of players who share a building's sight | Its tiles were counted for player slot 0 | Is left out. Nothing puts a 0 there |
+
+## units/: saved games and remembered units
+
+Lane `rust-handles3`, two slices on top of `rust-handles2`. The counts are taken after the merge with `landing-b21`, which has the class files of `rust-paths1`.
+
+| Files | Before | After | What is left |
+| --- | ---: | ---: | --- |
+| `world_save.rs` and its tests | 3 | 1 | The map a test installs |
+| `dm_*`, `dop_*` (the remembered units, "doppelgangers") | 59 | 0 | |
+| All of `units/` | 494 | 431 | |
+
+- **An image is a `DoppelgangerId`** everywhere, also in the record updates (`RecordUpdate<DoppelgangerId>`), the minimap and the renderer. The function that unpacked one from an integer is gone.
+- **`ImageLink` in `obj_fields.rs`** is the link of an image to its unit and to the player who sees it: `None`, `Saved` with the number from the file, or `Live` with the handle. A loaded image has the saved numbers until the first tick repairs it. The field used to hold either in the same integer.
+- **The save's bytes are the same.** The version stays 0.301.
+
+| Declared change | Before | Now |
+|---|---|---|
+| An image between the load and its repair | Its saved unit id and player place were looked up as if they were handles, and found nothing or, if such a number had been issued, a stranger | It has no unit and no player until the repair |
+
+## units/: contacts, placement, health, orders and maps
+
+Lane `rust-handles4`, on top of `rust-handles3` and the class files of `rust-paths1` (`rust-paths1-maps`).
+
+| Files | Before | After | What is left |
+| --- | ---: | ---: | --- |
+| `uu.rs`, `uu_*` (placement and the searches round a unit) | 55 | 22 | Units and players that tests build by number, a class's place in its table |
+| `eu_*` (health, death, movement, gathering) | 11 | 0 | |
+| `uh_*` (the hosts of unit orders) | 13 | 0 | |
+| `unit_sweep.rs`, `sweep_game.rs` | 8 | 0 | |
+| `ffi.rs`, `update_views.rs` | 4 | 2 | A group's packed key in `unit_order`, a test's unit |
+| All of `units/` | 354 | 249 | |
+
+- **Maps.** `World::install_map` and `name_map` return a `MapHandle`. `MapSource` and the published world's `map_handle()` hold an `Option` of one. `MapSource::Active(None)` is the active map, whichever it is, and was 0. The maps of `uc_*` and `cls_level.rs` are still numbers (`rust-paths1`), and so is `mMap` in the records.
+- **Tiles.** `rec::tile_of` gives the handle of a unit's tile. The placement checks take `Option<TileHandle>`, because off the map is an answer of its own.
+- **Continents.** A placement compares `Option<AreaHandle>`. Two tiles without a continent are not on the same one.
+- **The id table.** `UnitLookup::resolve_in` gives `Option<UnitHandle>`. All its callers turned the number into one.
+
+| Declared change | Before | Now |
+|---|---|---|
+| An entry without a unit in a tile's list (`units_on_tiles_in`, `units_in_rectangle`) | Was listed as 0 | Is left out |
+| A contact added to or removed from no unit | Looked unit 0 up and found nothing | Does nothing |
+| The editor lifts or moves no unit | Ran on unit 0 and changed nothing | Returns at once |
+| A cheat's building without a complex unit | Unit 0 was completed, which did nothing | Is not completed |
 
 ## Traps
 

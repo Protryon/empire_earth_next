@@ -52,7 +52,7 @@ it.
 
 ## ee_net and ee_net_tcp
 
-14 mutable statics before (outside tests), 2 after. `ee_net_tcp` has none.
+14 mutable statics before (outside tests), 1 after. `ee_net_tcp` has none.
 
 | Static | Written by | Threads | Verdict |
 |---|---|---|---|
@@ -61,7 +61,7 @@ it.
 | `ffi_comms.rs` `COMMS` | a session's start and end | UI, physics, the engine's threads | gone: `Arc<Comms>`, shared by the session and its server or client |
 | `ffi_server.rs` `SERVERS`; `ffi_client.rs` `CLIENTS` | a session's start and end | the same | gone: a `ServerHandle` or `ClientHandle` shares the slot its object lives in; a freed one is empty for every copy |
 | `protocol.rs` `PROTOCOL` (new) | the engine's start and shutdown | UI, launch, LLM calls | stays: the shutdown list, the lobby's launch and the LLM calls reach it without a session |
-| `relay_host.rs` `INSTALLED` | the lobby's launch, `admit_peers` | launch, UI | stays: the host's launch installs the relay before the game has a session, the game admits the peers later from another place; it goes when the launch hands the relay to the session |
+| `relay_host.rs` `INSTALLED` | the lobby's launch, the session's start | launch, UI | gone: the launch gets the held clients (`HeldPeers`) from `install` and hands them to the session it makes |
 | `relay_host.rs` and `tokio_host.rs` `LAST_ERROR` | a failed socket call | its own | gone: a `Host`'s calls answer their error |
 
 `HTTP` and `FALLBACK_RUNTIME` in `llm.rs` and `REAL_EPOCH` in `native.rs` are `OnceLock`s.

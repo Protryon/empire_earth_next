@@ -375,7 +375,11 @@ fn stale_waiting_candidates_leave_the_current_resource_ready_to_detach() {
     let (worker, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
     UnitStep::new(&mut world, handle, false).acquire_resource(UnitHandle::from_u64(resource));
     world.units_mut().set_gathering(handle, false);
-    let search = WaitingSearch { old: UnitHandle::from_u64(resource), units: vec![0, u64::MAX], sample: 0.7 };
+    let search = WaitingSearch {
+        old: UnitHandle::from_u64(resource),
+        units: vec![UnitHandle::fixture(1), UnitHandle::from_u64(u64::MAX).unwrap()],
+        sample: 0.7,
+    };
     match UnitStep::new(&mut world, handle, false).detach_after_search(None, Some(search)) {
         None => {}
         Some(ResourcePause::Wake(other)) => panic!("stale waiting candidate {other:?}"),

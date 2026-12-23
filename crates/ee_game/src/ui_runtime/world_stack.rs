@@ -266,15 +266,15 @@ mod tests {
     /// the load failed, the game's form was still there, read a player that was gone, and the game stopped.
     #[test]
     fn the_loading_screen_replaces_the_world_form_and_the_screens_over_it() {
-        use crate::iced_ui::{current_form_is, nav_pop, nav_push, FORM_PAUSE_MENU, FORM_SPLASH};
+        use crate::iced_ui::{current_form_is, nav_pop, nav_push};
         let _turn = TURN.lock().unwrap_or_else(|e| e.into_inner());
         let sim_world = &mut ee_sim::World::new();
         let game = world_form::register(world_form::FormSpec { form_id: 304, ..Default::default() });
         push(Some(game), sim_world);
-        assert!(nav_push(FORM_PAUSE_MENU, sim_world));
-        crate::ui_runtime::ui_game_calls::replace_game(FORM_SPLASH, sim_world);
+        assert!(nav_push(crate::iced_ui::ScreenId::PauseMenu, sim_world));
+        crate::ui_runtime::ui_game_calls::replace_game(crate::iced_ui::ScreenId::Splash, sim_world);
         let left = on_stack(Some(game));
-        assert!(current_form_is(FORM_SPLASH));
+        assert!(current_form_is(crate::iced_ui::ScreenId::Splash));
         assert!(nav_pop(sim_world));
         reset();
         world_form::get(game).unwrap().unregister();

@@ -2,10 +2,10 @@
 //! controls held is the screen's model (`nav::Model`, the screen stack's entry for form 24), which the reader copies
 //! and the executor writes; its events run on the formless host.
 
-#[cfg(not(test))]
-use super::super::campaign_editor::FORM_CAMPAIGN_EDITOR;
 use super::super::campaign_editor::{self, Action};
 use super::super::nav::Model;
+#[cfg(not(test))]
+use super::super::ScreenId;
 use crate::menu::campaign_editor::{CampaignEditorEvent, EditorControls};
 use crate::menu::menu_event::MenuEvent;
 
@@ -60,7 +60,7 @@ impl campaign_editor::CampaignEditorUiHost for ModelHost {
 /// The editor's state, read from its model (empty while it is not on the screen stack).
 #[cfg(not(test))]
 pub(crate) fn read_campaign_editor_snapshot(sim_world: &mut ee_sim::World) -> campaign_editor::Snapshot {
-    let model = crate::iced_ui::with_nav_model(FORM_CAMPAIGN_EDITOR, |m| m.clone()).unwrap_or_default();
+    let model = crate::iced_ui::with_nav_model(ScreenId::CampaignEditor, |m| m.clone()).unwrap_or_default();
     campaign_editor::Snapshot::read(&mut ModelHost(model), sim_world)
 }
 
@@ -71,7 +71,7 @@ fn register_selection(model: &mut Model) {
 
 #[cfg(not(test))]
 pub(super) fn opened(sim_world: &mut ee_sim::World) {
-    crate::iced_ui::with_nav_model(FORM_CAMPAIGN_EDITOR, register_selection);
+    crate::iced_ui::with_nav_model(ScreenId::CampaignEditor, register_selection);
     crate::menu::campaign_editor_ffi::dispatch(CampaignEditorEvent::Open, sim_world);
 }
 
@@ -94,7 +94,7 @@ fn model_action(model: &mut Model, action: Action) -> Option<MenuEvent> {
 
 #[cfg(not(test))]
 pub(crate) fn dispatch_campaign_editor_action(action: Action, sim_world: &mut ee_sim::World) {
-    if let Some(Some(event)) = crate::iced_ui::with_nav_model(FORM_CAMPAIGN_EDITOR, |m| model_action(m, action)) {
+    if let Some(Some(event)) = crate::iced_ui::with_nav_model(ScreenId::CampaignEditor, |m| model_action(m, action)) {
         crate::menu::menus_ffi::ee_screens_event(event, None, sim_world);
     }
 }

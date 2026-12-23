@@ -207,7 +207,6 @@ pub mod rast;
 //
 
 use ee_base::fs::FileHandle;
-use ee_base::fs::ResultCode as _;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 
 /// An object as the host passes it (a C++ pointer; 0 is NULL).
@@ -278,21 +277,6 @@ pub(crate) fn urandom_int(rng: &mut ee_base::random::LcgRandom, lo: i32, hi: i32
 /// Only the initialized part of the file can be read, and only during this call.
 pub(crate) fn with_mem_bytes<R>(p: FileHandle, read: impl FnOnce(&[u8]) -> R) -> R {
     p.with(|file| read(file.as_memory().expect("a memory file").state().contents()))
-}
-
-/// Rewinds an `FSFile` handle to byte offset 0 (`kFileOriginBegin`).
-pub(crate) fn cpp_file_rewind(p: FileHandle) {
-    let _ = p.set_position(0, 0, false);
-}
-
-/// Reads bytes from an `FSFile` handle.
-pub(crate) fn cpp_file_read_bytes(p: FileHandle, buf: &mut [u8]) -> i32 {
-    p.with(|f| f.as_file_mut().read(buf).code()) as i32
-}
-
-/// Writes bytes to an `FSFile` handle.
-pub(crate) fn cpp_file_write_bytes(mut p: FileHandle, buf: &[u8]) -> i32 {
-    ee_base::fs::FsWrite::write_bytes(&mut p, buf).code()
 }
 
 /// Whether the scenario editor brush highlight is shown.

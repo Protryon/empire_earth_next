@@ -1366,6 +1366,45 @@ mod tests {
         assert!(retained.upgrade().is_none());
     }
 
+    /// What the start of a match does not list, such as a campaign's hero that a trigger creates or an object placed in
+    /// the editor: its first drawing asks the thread for it, and neither the drawing nor the World waits for the load.
+    #[test]
+    fn a_graphic_that_no_list_named_loads_while_the_world_goes_on() {
+        struct Held {
+            thread: Loader,
+            file: Mutex<std::sync::mpsc::Receiver<()>>,
+        }
+        impl GraphicMediaLoader for Held {
+            fn want(&self, row: Arc<GraphicRow>) {
+                self.thread.want(row);
+            }
+            fn load(&self, _: &GraphicRow) -> LoadedGraphic {
+                self.file.lock().unwrap().recv().unwrap();
+                LoadedGraphic::default()
+            }
+            fn unload(&self, _: &GraphicRow, _: LoadedGraphic) {}
+        }
+        let mut world = ee_sim::World::new();
+        let thread = Loader::new(ee_render::media::GameMedia::default(), &world.shared.graphics);
+        let (read, file) = std::sync::mpsc::channel();
+        let mut table = GraphicTable::default();
+        let hero = push_media(&mut table, 1, Arc::new(Held { thread, file: Mutex::new(file) }));
+        world.install_graphics(table);
+        let row = world.graphics().lookup(hero).unwrap().clone();
+        let media = GraphicMedia::of(&row).unwrap();
+        for _ in 0..3 {
+            assert!(media.drawn(&row).is_none());
+            // The World is still free to change: nothing here waits for the file.
+            world.units_mut().insert(Box::new(ee_sim::world::Unit::new(false)), false);
+        }
+        read.send(()).unwrap();
+        let limit = std::time::Instant::now() + std::time::Duration::from_secs(60);
+        while media.drawn(&row).is_none() {
+            assert!(std::time::Instant::now() < limit, "the thread has not loaded the graphic");
+            std::thread::yield_now();
+        }
+    }
+
     /// The simulation's models do not depend on the media: they are there before the load, and a
     /// placement does not load it.
     #[test]

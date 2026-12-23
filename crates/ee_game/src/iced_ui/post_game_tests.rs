@@ -81,8 +81,8 @@ impl PostGameHost for FakePostGameHost {
     fn clear_campaign(&mut self) {
         self.actions.push(CampaignAction::Clear);
     }
-    fn open_screen(&mut self, id: u32, _: &mut ee_sim::World) {
-        self.actions.push(CampaignAction::Open(nav::model_backed(id).expect("a screen on the nav stack")));
+    fn open_screen(&mut self, screen: crate::iced_ui::ScreenId, _: &mut ee_sim::World) {
+        self.actions.push(CampaignAction::Open(screen));
     }
     fn close_screen(&mut self) {
         self.actions.push(CampaignAction::Close);

@@ -157,8 +157,8 @@ fn the_step_blockers_at_sea_and_in_space() {
 
 #[test]
 fn a_quiet_view_notes_nothing_a_loud_one_notes_its_answer() {
-    let mut quiet = EeAStarWorldView { map: 0, quiet: true, ..Default::default() };
-    let mut loud = EeAStarWorldView { map: 0, quiet: false, ..Default::default() };
+    let mut quiet = EeAStarWorldView { map: None, quiet: true, ..Default::default() };
+    let mut loud = EeAStarWorldView { map: None, quiet: false, ..Default::default() };
     assert_eq!(note(&mut quiet, Q_TERRAIN, 1, 2, 5, 0, 0), 5);
     assert_eq!(note(&mut loud, Q_FIRST_BLOCKER, 3, 4, 1, 9, 2), 1);
     assert!(quiet.notes.take().is_empty());
@@ -232,7 +232,7 @@ fn standalone_search_reads_session_continents_and_signed_tile_flags() {
     terrain.height = 2;
     terrain.continent_ids = Some(Box::new([0, 4, 7, 0]));
     terrain.tile_values = Some(Box::new([0, 14, 21, 0]));
-    let mut view = EeAStarWorldView { map: handle, ..Default::default() };
+    let mut view = EeAStarWorldView { map: Some(handle), ..Default::default() };
     // The installed grid slot is empty while a region pass owns it.
     assert!(!view.bind(&world).has_tile(1, 0));
     assert!(view.bind_grid(&world, &terrain).has_tile(1, 0));

@@ -1174,6 +1174,7 @@ fn mixed_graph_and_land_routes_resume_under_separate_budgets() {
             sim_world,
         )
         .request()
+        .unwrap()
     });
     queue_land(&a.store, first);
     let requests = [(99, graph)];

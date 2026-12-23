@@ -610,8 +610,8 @@ impl<'a> GameFill<'a> {
     /// The complex unit's handle, as the selected groups hold it.
     fn complex_handle(&self, unit: UnitId) -> u64 {
         let units = self.world.units();
-        let complex = self.unit_rec(unit).unit.mComplexUnit.and_then(|id| units.handle_of(id));
-        complex.or_else(|| units.handle_of(unit)).expect("live unit")
+        let complex = self.unit_rec(unit).unit.mComplexUnit.and_then(|id| units.key_of(id));
+        complex.or_else(|| units.key_of(unit)).expect("live unit").raw_u64()
     }
     fn player_rec(&self, player: PlayerHandle) -> Option<&'a ee_sim::world::player::Player> {
         self.world.player_by_handle(player)
@@ -942,7 +942,7 @@ fn fill_doppelganger_object(
     info: &mut FrameInfo,
     sim_world: &ee_sim::World,
 ) {
-    let unit = image.object.base.mUnit.raw();
+    let unit = UnitHandle::opt_raw(image.object.base.mUnit.live());
     let class = image.class.expect("live image class");
     let scale = class.scale;
     let id = super::unit_id(unit, sim_world) as i32;
@@ -1017,7 +1017,7 @@ fn fill_doppelganger_unit(
     info: &FrameInfo,
     sim_world: &ee_sim::World,
 ) {
-    let unit = image.object.base.mUnit.raw();
+    let unit = UnitHandle::opt_raw(image.object.base.mUnit.live());
     let class = image.class.expect("live image class");
     let scale = image.object.complex_fields().map_or(class.scale, |c| c.mScale);
     let mut t;
@@ -1381,7 +1381,9 @@ pub fn fill_render_lists(
             if !sight.seen(tile, sim_world) && !free_camera {
                 for d in super::map::tile_doppelgangers(tile, sim_world) {
                     let image = dop::image(sim_world, d);
-                    if image.object.base.mPlayer.raw() != player || (image.live_foundation && image.owner != player) {
+                    if PlayerHandle::opt_raw(image.object.base.mPlayer.live()) != player
+                        || (image.live_foundation && image.owner != player)
+                    {
                         continue;
                     }
                     let class = image.class.expect("live remembered unit");

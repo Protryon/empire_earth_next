@@ -1102,7 +1102,7 @@ impl PulseTargets {
             let next = owner.update_in(sim_world, |world| {
                 let pass = pulses.get_or_insert_with(|| self.collect(world));
                 let change = pass.advance(world)?;
-                let sight = super::sight_host::PreparedSight::read(world, change.unit.raw_u64());
+                let sight = super::sight_host::PreparedSight::read(world, change.unit);
                 let done = pass.current.is_none() && pass.units.as_slice().is_empty();
                 Some((sight, change, done))
             });
@@ -1972,11 +1972,9 @@ pub mod game {
             let Self { mut cursor, callback } = self;
             let p = cursor.player;
             match callback {
-                Callback::Script(Pause::ReleaseUnit(unit)) => crate::units::cu_fwd_view::release_unit_ref_in(
-                    owner,
-                    crate::ids::UnitHandle::from_u64(unit),
-                    sim_world,
-                ),
+                Callback::Script(Pause::ReleaseUnit(unit)) => {
+                    crate::units::cu_fwd_view::release_unit_ref_in(owner, unit, sim_world)
+                }
                 Callback::Script(Pause::Close(vm)) => vm.close(),
                 Callback::Released(released) => {
                     drop(released);
@@ -2073,7 +2071,7 @@ pub mod game {
                 }
                 fn unregister_doppelgangers(&mut self, player: PlayerHandle, sim_world: &mut crate::World) {
                     use crate::units::dm_body;
-                    let sweep = dm_body::ImageSweep::prepare(sim_world, player.raw_u64());
+                    let sweep = dm_body::ImageSweep::prepare(sim_world, Some(player));
                     sweep.apply(&mut dm_body::game::Game::for_owner(self.world_owner()), sim_world);
                 }
                 fn clear_events(&mut self, player: PlayerHandle, owned: bool, sim_world: &mut crate::World) {

@@ -3,7 +3,7 @@
 //! so the decision layer keeps no arena borrow across them. Live goals carry an arena
 //! generation while dry runs use a local vector of simulated goals.
 
-use crate::ids::{CalamityClassHandle, GoalId, PatrolGroupId, PlayerHandle};
+use crate::ids::{CalamityClassHandle, GoalId, PatrolGroupId, PlayerHandle, UnitHandle};
 use crate::units::commands::{CastCheck, CastRequest, Eligibility};
 use crate::units::group::RallySource;
 use crate::units::hack;
@@ -548,9 +548,9 @@ pub trait Host {
         start: (f32, f32),
         end: (f32, f32),
         sim_world: &mut crate::World,
-    ) -> Vec<u64>;
+    ) -> Vec<Option<UnitHandle>>;
     /// `EEBuildWall(group, pieces)`
-    fn wall_build(&mut self, group: GroupRef, pieces: &[u64], sim_world: &mut crate::World);
+    fn wall_build(&mut self, group: GroupRef, pieces: &[Option<UnitHandle>], sim_world: &mut crate::World);
     /// `EEActiveGroup::SpreadForUnload(x, y)`
     fn group_spread_for_unload(&mut self, group: GroupRef, tile: [i64; 2], sim_world: &mut crate::World);
     /// the unit carries cargo it can unload: `(mUnitClass->IsTransport() || mUnitClass->mIsParatrooperBomber) &&
@@ -1248,7 +1248,7 @@ pub mod game {
             start: (f32, f32),
             end: (f32, f32),
             sim_world: &mut crate::World,
-        ) -> Vec<u64> {
+        ) -> Vec<Option<UnitHandle>> {
             let mut pieces = Vec::new();
             let Some(player) = player else { return pieces };
             crate::units::uu_ffi::plan_wall_in(
@@ -1262,8 +1262,8 @@ pub mod game {
             );
             pieces
         }
-        fn wall_build(&mut self, group: GroupRef, pieces: &[u64], sim_world: &mut crate::World) {
-            crate::units::uu_ffi::build_wall(self.owner, group.id().to_raw(), pieces, sim_world)
+        fn wall_build(&mut self, group: GroupRef, pieces: &[Option<UnitHandle>], sim_world: &mut crate::World) {
+            crate::units::uu_ffi::build_wall(self.owner, group.id(), pieces, sim_world)
         }
         fn group_spread_for_unload(&mut self, group: GroupRef, [x, y]: [i64; 2], sim_world: &mut crate::World) {
             crate::units::ag::spread_around_tile(
@@ -1383,8 +1383,7 @@ pub mod game {
                 |order| {
                     let farm = order.load_farm();
                     if farm != EE_UNIT_ID_NONE {
-                        let handles =
-                            notes.drop_sites(order.world, crate::ids::UnitHandle::from_u64(order.target(farm)));
+                        let handles = notes.drop_sites(order.world, order.target(farm));
                         sites.extend(
                             handles
                                 .iter()
@@ -1860,12 +1859,7 @@ pub mod game {
                 y,
                 player_id,
                 |complex, sim_world| {
-                    crate::units::cu_body::game::complete_building(
-                        self.owner,
-                        crate::ids::UnitHandle::from_u64(complex),
-                        false,
-                        sim_world,
-                    );
+                    crate::units::cu_body::game::complete_building(self.owner, Some(complex), false, sim_world);
                 },
                 sim_world,
             )
@@ -1920,7 +1914,7 @@ pub(crate) mod tests {
         KeepCitizens(GroupRef),
         /// player, technology, the points' bits
         WallPlan(Option<PlayerHandle>, i32, [u32; 4]),
-        WallBuild(GroupRef, Vec<u64>),
+        WallBuild(GroupRef, Vec<Option<UnitHandle>>),
         SpreadUnload(GroupRef, i64, i64),
         CanUnload(u32),
         SetTransport(u8, u32),
@@ -2027,7 +2021,7 @@ pub(crate) mod tests {
         pub path_point: Option<(f32, f32, f32)>,
         /// KeepCitizens keeps these; the wall's pieces (EEPlanWall's count)
         pub citizens: Vec<u32>,
-        pub wall_pieces: Vec<u64>,
+        pub wall_pieces: Vec<Option<UnitHandle>>,
         /// the units that carry cargo; whether an unload goal can unload at its destination
         pub cargo: Vec<u32>,
         pub unload_there: bool,
@@ -2433,12 +2427,12 @@ pub(crate) mod tests {
             start: (f32, f32),
             end: (f32, f32),
             _sim_world: &mut crate::World,
-        ) -> Vec<u64> {
+        ) -> Vec<Option<UnitHandle>> {
             let bits = [start.0.to_bits(), start.1.to_bits(), end.0.to_bits(), end.1.to_bits()];
             self.calls.push(Call::WallPlan(player, technology, bits));
             std::mem::take(&mut self.wall_pieces)
         }
-        fn wall_build(&mut self, group: GroupRef, pieces: &[u64], _sim_world: &mut crate::World) {
+        fn wall_build(&mut self, group: GroupRef, pieces: &[Option<UnitHandle>], _sim_world: &mut crate::World) {
             self.calls.push(Call::WallBuild(group, pieces.to_vec()));
         }
         fn group_spread_for_unload(&mut self, group: GroupRef, [x, y]: [i64; 2], _sim_world: &mut crate::World) {

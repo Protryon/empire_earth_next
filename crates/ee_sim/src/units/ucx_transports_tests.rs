@@ -44,10 +44,10 @@ impl TransportCargo for Mock {
     }
 }
 impl UcxRust for Mock {
-    fn evacuate(&mut self, unit: Option<UnitHandle>, passengers: Vec<u64>, _sim_world: &mut crate::World) {
+    fn evacuate(&mut self, unit: Option<UnitHandle>, passengers: Vec<UnitHandle>, _sim_world: &mut crate::World) {
         for cargo in passengers {
             self.transport.passengers.clear();
-            self.transport.released.push((UnitHandle::opt_u64(unit), cargo));
+            self.transport.released.push((UnitHandle::opt_u64(unit), cargo.raw_u64()));
         }
     }
     fn clear_built(&mut self, unit: Option<UnitHandle>, _sim_world: &mut crate::World) {

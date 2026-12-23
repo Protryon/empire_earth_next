@@ -61,9 +61,9 @@ impl FlightOrder {
         let kind = record.map_or(0, |g| g.kind);
         let state = world.goals().kind_state(goal);
         let target = match state {
-            Some(crate::world::GoalKind::AttackUnit(attack)) => UnitHandle::opt_u64(attack.target),
-            Some(crate::world::GoalKind::Patrol(route)) => UnitHandle::opt_u64(route.target_handle()),
-            _ => 0,
+            Some(crate::world::GoalKind::AttackUnit(attack)) => attack.target,
+            Some(crate::world::GoalKind::Patrol(route)) => route.target_handle(),
+            _ => None,
         };
         let destination = super::rec::unit_and_class_in(world, target);
         let point = if kind == K::kGoalLocation as u8 || kind == K::kGoalHealUnit as u8 {
@@ -99,7 +99,7 @@ impl FlightOrder {
             goal,
             kind,
             flag: record.is_some_and(|g| g.b1c),
-            target: UnitHandle::from_u64(target),
+            target,
             point,
             projectile: aircraft.and_then(|(_, class)| class).is_some_and(|c| c.links.mProjectileClass.is_some()),
         }
@@ -149,9 +149,9 @@ impl Airfield {
                 let index = usize::try_from(i64::from(traffic_type) - 1).ok()?;
                 player.player().objects.mAirTraffic.get(index).copied().flatten()
             });
-        let home = world.units().handle_of_opt(u.complex.mHomeBase);
+        let home = world.units().key_of_opt(u.complex.mHomeBase);
         let facing = world.units().get_by_handle(home).map_or(0, |b| b.complex.mFacing);
-        Self { transform: u.physical_model.location, control, home: UnitHandle::from_u64(home), facing, traffic_type }
+        Self { transform: u.physical_model.location, control, home, facing, traffic_type }
     }
 }
 
