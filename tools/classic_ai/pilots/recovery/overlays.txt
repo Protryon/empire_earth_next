@@ -576,3 +576,32 @@ richore orehold +
 orecontact - lib/groups@ebc298f42b +
 orecontactwatch orecontact +
 holdquarter nearhalf +
+marchwatch focusone +
+paymarch payready army@ebc298f42b +marchwatch
+rimkeep - lib/groups@ebc298f42b +
+rimsoft rimkeep +
+rimplus rimkeep +
+threatfive - lib/groups@ebc298f42b +
+postrange - lib/groups@ebc298f42b +
+postradiuswatch postrange +
+homebound focusone lib/groups@ebc298f42b +
+claimreach homebound +
+rimfirst rimkeep +
+rimstation rimkeep +
+rimalert rimkeep +
+ringfight rimkeep +
+postlimit rimkeep +
+guardunion rimkeep +
+postfoe rimkeep +
+watchcrew rimkeep +
+postcenter focusone lib/groups@ebc298f42b +
+claimpost homebound +
+centermarch postcenter +marchwatch
+posttower postcenter +
+postgate posttower +
+postlure postgate +
+forcewatch - army@cede6555d2 +
+spareblade - army@cede6555d2 +
+sparefour spareblade +
+sparebow spareblade +
+sparesteady spareblade +

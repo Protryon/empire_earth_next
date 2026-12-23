@@ -2,13 +2,75 @@
 
 The [earlier performance work](CLASSIC_SAVE_REPLAY.md#performance-on-the-same-battles)
 also helped in longer runs through the middle of the game.
-Between `340e483175` and `6b139ebb8a` the late games took
-essentially the same time. All 24 completed replays matched
-their uninterrupted games, including AI state and simulation
-checksums. The timing tool [replays each save twice per
-executable](../tools/classic_ai/replay_timing.py).
+All 152 timed replays matched their uninterrupted games,
+including AI state and simulation checksums. We [replay
+each save](../tools/classic_ai/replay_timing.py) two or four
+times per executable.
 
-## The latest simulator
+## Later builds on the same four saves
+
+These three tests use the same late battles on both sides.
+Each comparison has four passes per executable per seed.
+The [change to `41d8679e1e`](classic_pressure_newhandles.csv)
+left throughput almost unchanged. The [next build](classic_pressure_modbench.csv)
+was slower on three of the four maps. Twelve of its 16 paired
+runs were slower in the simulation. The median change was
+−0.87%. Peak memory averaged 165 MiB per game in both builds.
+
+| Release pair | Simulation seconds | Change | With load and startup | Change | Child CPU seconds |
+|---|---:|---:|---:|---:|---:|
+| `1b1cb2f7f6` → `41d8679e1e` | 1,016.36 → 1,017.06 | −0.07% | 1,207.54 → 1,207.44 | +0.01% | 1,192.94 → 1,192.74 |
+| `41d8679e1e` → `855379d01a` | 1,042.66 → 1,051.57 | −0.85% | 1,238.40 → 1,246.89 | −0.68% | 1,219.66 → 1,226.98 |
+| `340e483175` → `855379d01a` | 1,062.12 → 1,045.11 | +1.63% | 1,260.63 → 1,245.66 | +1.20% | 1,239.96 → 1,222.91 |
+
+The [direct comparison](classic_pressure_netbench.csv)
+between the first and last builds in this series gives the
+best estimate of the total change. The last build ran faster
+in 14 of 16 pairs. Simulation throughput improved 1.73% on
+914, 1.89% on 918, 1.19% on 922 and 1.78% on 928. Overall
+speed rose from **28.01× to 28.47×** real time. Mean peak
+resident memory fell 12.8%, from 189.2 to 164.9 MiB.
+Including load and startup, speed rose from 23.60× to 23.89×.
+
+All three comparisons matched 69,600 checks each. CPU load
+varied between tests, so the absolute seconds for a given
+release can differ across rows. Each comparison keeps the
+same scripts from `cede6555d2` throughout. These figures
+isolate the executable change from the new guard orders.
+They do not identify the cost of any one commit.
+
+## Four passes per build
+
+[Four saves from minute 119](classic_pressure_clockbench.csv)
+each ran four times per executable through minute 150.
+Throughput improved by **1.47%** in the simulation and
+**1.27%** with loading and startup. Game time advanced
+27.84× and 28.25× as fast as real time in simulation. Average
+peak resident memory fell 12.9%, from 189.3 to 164.9 MiB.
+Across 16 simultaneous games that would save about 390 MiB
+if all reached their peaks at once.
+
+| Total seconds | `6b139ebb8a` | `1b1cb2f7f6` | Throughput change |
+|---|---:|---:|---:|
+| Simulation | 1,068.69 | 1,053.25 | +1.47% |
+| With load and startup | 1,264.14 | 1,248.27 | +1.27% |
+| Child CPU | 1,241.94 | 1,229.98 | +0.97% |
+| With launcher | 1,273.17 | 1,256.85 | +1.30% |
+
+Fourteen of 16 paired simulations were faster. The median
+gain by pair was 1.08%. The average over four runs of each
+save was positive on all four. Throughput improved 0.88%,
+1.39%, 1.85% and 1.80% on 914, 918, 922 and 928. In the
+first pass 922 alone ran 6.88% faster. With that pass
+removed for 922, the total simulation gain over the other
+15 pairs was 1.05%. All 69,600 comparisons matched.
+
+The builds differ in several places, including the handling
+of audio, object updates and animation. These timings
+measure their combined effect in headless play. The share due to each
+individual change remains unknown.
+
+## Earlier comparison on the same four saves
 
 [Four saves at minute 119](classic_pressure_handlebench.csv)
 ran through minute 150 on each build. With two repeats that
@@ -50,8 +112,8 @@ resident memory fell from 300.0 to 192.7 MiB per run.
 
 ## What was held constant
 
-Each pair ran concurrently on adjacent logical CPUs. The
-second pass swapped their CPU assignments. Other games were
+Each pair ran concurrently on adjacent logical CPUs. We
+swapped CPU assignments after each pass. Other games were
 running concurrently. Each pair shared the same input file,
 recorded scripts, data and tracing. We check the original
 checkpoint with its own executable fingerprint, then compare
@@ -63,7 +125,7 @@ accounts for the local input counter resetting on load.
 Use the same save version for both sides of a timing pair.
 We discarded an initial check with a 0.301 file because the
 0.300 executable could not start that game. The longer test
-uses 0.300 saves. The latest comparison uses 0.301 saves.
+uses 0.300 saves. All late comparisons use 0.301 saves.
 Throughput change is the ratio of earlier to later summed
 seconds minus one. Peak memory is Linux child process maximum
 resident set size in KiB. These measurements include tracing
@@ -76,7 +138,7 @@ a new work directory with [group_base and its frozen
 runner](CLASSIC_PLAYTEST_RECHECK.md#reproduction),
 [play_pressure](CLASSIC_BUILDING_PRESSURE.md#reproduction)
 and [set_base](CLASSIC_REPAIRS_AND_STORAGE.md#reproduction).
-Set `bin` to a directory containing the four release
+Set `bin` to a directory containing the seven release
 executables, each named `ee-sim-<commit>`. Build with the same
 profile, linker and compiler. The data path is `build/data-root`.
 Use `EE_AI_EXP=deposits,spending` for capture and timing.
@@ -128,5 +190,48 @@ earlier comparison the harness labels the build that made
 the save `before`, which is the *newer* of those two builds.
 Read the full binary digest in each `timing.csv`, or use the
 commit in these tables. Compare elapsed seconds across
-the two passes together. Running other jobs and changing the
+all passes together. Running other jobs and changing the
 CPU placement will affect the absolute numbers.
+
+For the four-pass comparison, keep the same `late` saves
+and run both newer executables against each one. The
+`--source-exe` argument checks the original fingerprint
+even when neither timed build produced the checkpoint.
+
+```bash
+jobs=()
+for spec in '914 2' '918 4' '922 10' '928 12'; do
+    read -r n cpu <<<"$spec"
+    python3 -I tools/classic_ai/replay_timing.py "$work/clockbench/$n" \
+        --source "$work/late/selfplan/$n" --incumbent "$base" \
+        --runner "$runner" --at-ms 7140000 --rounds 4 \
+        --source-exe "$bin/ee-sim-340e483175" \
+        --before "$bin/ee-sim-6b139ebb8a" --after "$bin/ee-sim-1b1cb2f7f6" \
+        --cpus "$cpu" "$((cpu+1))" &
+    jobs+=("$!")
+done
+wait_all "${jobs[@]}"
+```
+
+Use the same four passes for the later pairs. Keep the
+original executable for validating each saved game.
+
+```bash
+for pair in 'newhandles 1b1cb2f7f6 41d8679e1e' \
+            'modbench 41d8679e1e 855379d01a' \
+            'netbench 340e483175 855379d01a'; do
+    read -r out before after <<<"$pair"
+    jobs=()
+    for spec in '914 2' '918 4' '922 10' '928 12'; do
+        read -r n cpu <<<"$spec"
+        python3 -I tools/classic_ai/replay_timing.py "$work/$out/$n" \
+            --source "$work/late/selfplan/$n" --incumbent "$base" \
+            --runner "$runner" --at-ms 7140000 --rounds 4 \
+            --source-exe "$bin/ee-sim-340e483175" \
+            --before "$bin/ee-sim-$before" --after "$bin/ee-sim-$after" \
+            --cpus "$cpu" "$((cpu+1))" &
+        jobs+=("$!")
+    done
+    wait_all "${jobs[@]}"
+done
+```

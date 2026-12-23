@@ -1,0 +1,7 @@
+seed,seat,start_ms,end_ms,checks,no_training,threatened,requested_in_stock,requested_in_budget,alternative,all_gold,weak,first_ms,size,requests,stock,goal,choices,available
+913,2,2700289,9000017,375,168,153,106,0,7,7,5,6165179,6,23,4647/3115/18/8/180,0/0/0/0/0,inf04_short_sword/inf04_phalanx,inf04_phalanx=5/inf04_short_sword=5
+916,2,2700289,8700026,309,109,52,97,0,14,14,8,6540695,0,106,3284/2852/130/1480/2432,3168/0/0/1650/1650,inf04_short_sword/inf04_phalanx,inf04_phalanx=8/inf04_short_sword=8
+918,2,7140563,9000017,122,46,35,46,0,2,2,2,7365599,0,34,10712/18675/1532/806/1956,3828/0/0/1914/1914,inf05_barbarian/inf05_viking,inf05_barbarian=2/inf05_viking=2
+922,1,5400638,9000017,214,128,97,118,0,5,2,5,8235134,4,73,8270/10175/1287/54/1,0/0/0/0/0,inf05_pilum/arch05_composite_bow,arch05_composite_bow=5/cav05_cataphract=1/cav05_persian_cavalry=1/inf05_pilum=5
+928,1,5400638,9000017,220,161,144,134,0,92,92,92,7065494,1,181,4126/4223/12/1200/1733,3168/0/0/1650/1650,inf04_short_sword/inf04_phalanx,inf04_phalanx=92/inf04_short_sword=92
+932,1,2700289,9000017,343,174,132,81,0,3,2,2,5145848,0,17,391/20/245/326/9,2640/0/0/1320/1320,cav03_horseman,cav03_horseman=1/inf02_spearman=1/inf03_maceman=1

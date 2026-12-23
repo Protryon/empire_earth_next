@@ -571,11 +571,11 @@ pub(super) fn effect<W: CaptureWorld>(
 fn effect_unit(r: &mut Record, world: &crate::World, id: u32) {
     let unit = crate::units::uu_cases::world_unit_in(world, id);
     r.u32(id);
-    r.u32(u32::from(unit != 0));
-    if unit == 0 {
+    r.u32(u32::from(unit.is_some()));
+    if unit.is_none() {
         return;
     }
-    let state = checked_unit(r, world, unit);
+    let state = checked_unit(r, world, crate::ids::UnitHandle::opt_u64(unit));
     let index = state
         .complex
         .as_ref()

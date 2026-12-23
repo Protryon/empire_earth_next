@@ -19,7 +19,7 @@ use ee_sim::world::{ClassView, PlayerView, TileView, UnitClass, UnitView, WorldV
 use ee_sim::World;
 
 use crate::civilization::profile::Text;
-use crate::commands::game_actions::{ActionValue, Click, EeScreensGaFields, Ga, ViewCommand};
+use crate::commands::game_actions::{ActionKind, ActionValue, Click, EeScreensGaFields, Ga, QuickLoad, ViewCommand};
 use crate::commands::game_actions_host::{self, *};
 use crate::editor::editor_actions_ffi::Selection;
 use crate::editor::{editor_actions::PaintRef, editor_whole::SewActionRef};
@@ -28,7 +28,7 @@ use crate::gamecpp::camera_io::CameraIoHost;
 use crate::gamecpp::global_objects::{self, NetworkName};
 use crate::gamecpp::{map, msg_direct, net, persist_save, records, session_objs, wstr::add_chat_text};
 use crate::hud::hud_direct::resource_string;
-use crate::sim_world::WorldScope;
+use crate::sim_world::{ReleasedWorld, WorldScope};
 
 /// A synchronous command can outlive the UI screen that created it. Resolve
 /// the dispatch world once per entry and use the current queue session.
@@ -316,7 +316,8 @@ impl OrderHost for CommandContext<'_> {
     }
     fn footprint_visible(&mut self, unit: UnitHandle, world: &World) -> bool {
         let player = WorldView::from_world(world).and_then(|world| world.current_player_handle()).unwrap_or(0);
-        self.owner.is_some() && ee_sim::units::uu_ffi::footprint_visible_in(world, unit.raw_u64(), player)
+        self.owner.is_some()
+            && ee_sim::units::uu_ffi::footprint_visible_in(world, Some(unit), PlayerHandle::from_u64(player))
     }
     fn unit_tile(&mut self, unit: UnitHandle, world: &World) -> Option<TileKey> {
         TileKey::new(unit_view(unit, world)?.tile()?.handle() as usize)
@@ -343,7 +344,7 @@ impl OrderHost for CommandContext<'_> {
         self.owner.is_some_and(|owner| ee_units_lf_can_heal(owner, healer, patient, world) != 0)
     }
     fn only_drop_site(&mut self, farm: Option<UnitHandle>, world: &World) -> Option<u32> {
-        match ee_sim::units::uu_ffi::farm_drop_sites_in(world, UnitHandle::opt_u64(farm))[..] {
+        match ee_sim::units::uu_ffi::farm_drop_sites_in(world, farm)[..] {
             [site] => Some(records::with_unit(site as usize, |unit| unit.rts.mUnitID, world)),
             _ => None,
         }
@@ -878,7 +879,7 @@ impl EditorHost for CommandContext<'_> {
 
     fn save_game(&mut self, save: GameSave<'_>, world: &mut World) -> bool {
         let time = current_time() as u32;
-        persist_save::save_game(self.action_owner(), save.file, time, save.quiet, save.description, world) == 0
+        persist_save::save_game(self.action_owner(), save.file, time, save.description, world) == 0
     }
     fn close_form(&mut self) {
         msg_direct::ui_close_form();
@@ -886,9 +887,11 @@ impl EditorHost for CommandContext<'_> {
     fn show_save_error(&mut self) {
         msg_direct::ui_show_load_save_error();
     }
-    fn quick_load(&mut self, file: &[u8], world: &mut World) {
+    fn quick_load(&mut self, file: &[u8], world: &mut ReleasedWorld<'_>) {
         let spec = scenario_file(file);
-        if persist_save::load_file(spec, true, true, true, world, self.action_owner()) != 0 {
+        let failed = persist_save::reload_file(spec, world, self.action_owner()) != 0;
+        crate::gamecpp::gfx_resume_pause(true);
+        if failed {
             msg_direct::ui_show_load_save_error();
         }
         crate::gamecpp::file_spec_delete(spec);
@@ -1042,6 +1045,34 @@ pub fn run(
     sim_world: &mut ee_sim::World,
 ) {
     dispatch_queued(owner, crate::sim_world::WorldScope::outputs(sim_world), session, |h| Ga::new(r, h).run(sim_world))
+}
+
+/// The part of an action that waits for another thread: it runs before the action, with the World let go.
+pub(crate) enum Preparation {
+    /// Before a new host is chosen the ticks still owed are played, and each takes the World.
+    OwedTicks,
+    QuickLoad(QuickLoad),
+    /// The renderer pauses after its frame, for which it copies the UI.
+    PauseGraphics,
+}
+
+impl Preparation {
+    pub(crate) fn of(r: &EeScreensGaFields) -> Option<Self> {
+        let new_map = || r.mAction.as_ref().is_some_and(SewActionRef::makes_a_map);
+        match r.mKind {
+            ActionKind::Migration => Some(Self::OwedTicks),
+            ActionKind::EditorWhole if new_map() => Some(Self::PauseGraphics),
+            _ => QuickLoad::of(r).map(Self::QuickLoad),
+        }
+    }
+
+    pub(crate) fn run(&self, owner: &'static crate::sim_world::WorldCell, world: &mut ReleasedWorld<'_>) {
+        match self {
+            Self::OwedTicks => owner.physics().run_owed_ticks(world),
+            Self::QuickLoad(load) => load.run(&mut CommandContext { owner: Some(owner), queued_session: None }, world),
+            Self::PauseGraphics => crate::gamecpp::startup::pause_graphics(),
+        }
+    }
 }
 
 /// The mouse click's `Execute`.

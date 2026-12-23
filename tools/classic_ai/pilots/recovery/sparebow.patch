@@ -1,0 +1,9 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -4739,5 +4739,5 @@
+                 local amount = (cost.wood or 0) + (cost.food or 0) + (cost.stone or 0)
+                     + (cost.gold or 0) + (cost.iron or 0)
+-                if not low or amount < low or (amount == low and name < best) then
++                if not low or amount < low or (amount == low and name > best) then
+                     best, low = name, amount
+                 end

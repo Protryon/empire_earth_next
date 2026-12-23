@@ -51,14 +51,14 @@ fn a_timer_reads_minutes_and_seconds() {
 fn the_hot_keys() {
     let sim_world = &mut ee_sim::World::new();
     let mut f = Fake::default();
-    f.answer("mg_hot_key_copy", &[50]).answer("mg_hot_key_event_new", &[61, 62]);
+    f.answer("mg_hot_key_copy", &[50]).answer("screen_event_new", &[61, 62]);
     let key = crate::input::hotkeyobj::HotKey::from_issued(std::num::NonZeroUsize::new(40).unwrap());
     hot_key(&mut f, GROUP, key, 30, HotKeyStep::AddShifted);
     assert_eq!(
         f.calls(),
-        "mg_hot_key_copy(128, HotKey(40))\nmg_hot_key_shift(HotKey(50))\nmg_hot_key_event_new(30, true)\n\
-         mg_hot_key_pressed_event(HotKey(50), Some(EventKey(61)))\nevent_dereference(EventKey(61))\nmg_hot_key_event_new(30, false)\n\
-         mg_hot_key_unpressed_event(HotKey(50), Some(EventKey(62)))\nevent_dereference(EventKey(62))\nmg_add_hot_key(128, HotKey(50))\nmg_hot_key_delete(HotKey(50))"
+        "mg_hot_key_copy(128, HotKey(40))\nmg_hot_key_shift(HotKey(50))\nscreen_event_new(Command { button: 30, pressed: true })\n\
+         mg_hot_key_pressed_event(HotKey(50), Some(Numbered(61)))\nscreen_event_new(Command { button: 30, pressed: false })\n\
+         mg_hot_key_unpressed_event(HotKey(50), Some(Numbered(62)))\nmg_add_hot_key(128, HotKey(50))\nmg_hot_key_delete(HotKey(50))"
     );
     let mut f = Fake::default();
     hot_key_event(&mut f, 30, true, sim_world);

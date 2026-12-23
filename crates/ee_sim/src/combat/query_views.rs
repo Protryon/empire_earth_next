@@ -257,7 +257,12 @@ mod live {
         // Copy the context's unit before the nested query.
         let Some(unit) = h.ctx.map(|ctx| ctx.borrow().unit) else { return false };
         let [unit, object] = [unit, object].map(UnitHandle::opt_u64);
-        crate::units::uu_body::game::can_ballistic_hit(h.owner, unit, object, sim_world)
+        crate::units::uu_body::game::can_ballistic_hit(
+            h.owner,
+            UnitHandle::from_u64(unit),
+            UnitHandle::from_u64(object),
+            sim_world,
+        )
     }
 }
 

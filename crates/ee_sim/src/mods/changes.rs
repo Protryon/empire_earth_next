@@ -89,8 +89,7 @@ impl PlayerChange<'_> {
         let class = made.and_then(|d| world.unit_classes().handle_at(usize::try_from(d.mUnitClass).ok()?));
         if class.is_some() {
             let mut game = crate::units::uu_body::game::Game::for_owner(self.owner);
-            let player = self.player.raw_u64();
-            crate::units::uu_body::replace_queued_technology(&mut game, player, class, NO_TECHNOLOGY, world);
+            crate::units::uu_body::replace_queued_technology(&mut game, Some(self.player), class, NO_TECHNOLOGY, world);
         }
     }
 

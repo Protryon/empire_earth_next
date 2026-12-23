@@ -192,7 +192,7 @@ for n in 885 889 890 891; do
 done
 report_funding longpay
 for n in 884 888 892 895; do
-    play_window endrate "$n" "$((n == 884 || n == 892 ? 1 : 2))" 45 150 payready
+    play_window endrate "$n" "$((n == 892 ? 1 : 2))" 45 150 payready
 done
 report_funding endrate
 python3 -I "$p/defense_funding_tests.py"
