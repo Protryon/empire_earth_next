@@ -2,6 +2,7 @@
 
 use crate::editor::editor_form::FormCommand;
 use crate::editor::editor_selt::*;
+use crate::gamecpp::db_media::TerrainIndex;
 use crate::gamecpp::game_actions_cpp_host::GameAction;
 use crate::sim_world::WorldScope;
 use crate::ui_runtime::game_event::UiEvent;
@@ -203,7 +204,7 @@ impl LoadHost for Worker<'_> {
     fn terrain(&mut self, index: u32) -> Option<TerrainMedia> {
         self.owner.command(|_| {
             let (terrain, name_id) = crate::gamecpp::db_media::editor_terrain_media(index as i32)?;
-            (terrain != 0).then_some(TerrainMedia { terrain, name_id })
+            Some(TerrainMedia { terrain, name_id })
         })
     }
 
@@ -211,11 +212,10 @@ impl LoadHost for Worker<'_> {
         self.owner.command(|world| world.rts_record.mMap != 0)
     }
 
-    fn terrain_mesh(&mut self, terrain: usize, load: bool) {
-        use crate::gamecpp::db_media::{terrain_mesh, TerrainIndex};
+    fn terrain_mesh(&mut self, terrain: TerrainIndex, load: bool) {
         self.owner.command(|world| {
             let map = world.rts_record.mMap;
-            terrain_mesh(TerrainIndex::from_handle(terrain), &mut self.owner.terrain_views.write(map), load);
+            crate::gamecpp::db_media::terrain_mesh(Some(terrain), &mut self.owner.terrain_views.write(map), load);
         });
     }
 

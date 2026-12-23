@@ -232,14 +232,11 @@ pub(super) fn terrain_ambient_chance(i: i32) -> i32 {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TerrainIndex(u32);
 
-#[cfg_attr(test, allow(dead_code))] // (the editor's calls)
+#[cfg(test)]
 impl TerrainIndex {
-    /// The untyped handle the editor's calls carry: the index + 1 (0: none).
-    pub(crate) fn handle(self) -> usize {
-        self.0 as usize + 1
-    }
-    pub(crate) fn from_handle(handle: usize) -> Option<Self> {
-        handle.checked_sub(1).map(|i| Self(i as u32))
+    /// A place in the table that nothing was loaded for.
+    pub(crate) fn unloaded(index: u32) -> Self {
+        Self(index)
     }
 }
 
@@ -269,12 +266,10 @@ pub(crate) fn terrain_get(i: i32) -> Option<TerrainIndex> {
     terrain_slot(i as u32 as usize).filter(|&t| terrain_record(t).mID >= 0)
 }
 
-/// A terrain's handle and the string of its name.
+/// A terrain and the string of its name.
 #[cfg(not(test))]
-pub(crate) fn editor_terrain_media(index: i32) -> Option<(usize, i32)> {
-    let handle = terrain_get(index)?.handle();
-    let terrain = editor_terrain(index)?;
-    Some((handle, terrain.name_id))
+pub(crate) fn editor_terrain_media(index: i32) -> Option<(TerrainIndex, i32)> {
+    Some((terrain_get(index)?, editor_terrain(index)?.name_id))
 }
 
 /// A terrain's texture set (0 for none).
