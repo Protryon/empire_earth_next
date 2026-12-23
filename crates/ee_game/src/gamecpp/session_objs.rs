@@ -788,6 +788,9 @@ impl ee_net::net::ffi_server::ServerServices for GameServer {
     fn msg_set_slot(&self, m: usize, originating: bool, slot: u8) {
         nemsg::set_slot(m, originating, slot);
     }
+    fn msg_from_client(&self, m: usize, slot: u8) {
+        nemsg::set_from_client(m, slot);
+    }
     fn msg_flag(&self, m: usize, flag: ee_net::net::server::MsgFlag) -> bool {
         use ee_net::net::server::MsgFlag as F;
         match flag {
@@ -850,6 +853,9 @@ impl ee_net::net::ffi_server::ServerServices for GameServer {
                 false
             })
         })
+    }
+    fn refuse_player_input(&self, m: usize) {
+        logic::SessHost::refuse(&mut Frame::new(self.0, true), m as u64);
     }
     fn prepare_local_input(&self, m: usize) {
         logic::prepare_input(&mut Frame::new(self.0, true).session(), m as u64, |edit| {

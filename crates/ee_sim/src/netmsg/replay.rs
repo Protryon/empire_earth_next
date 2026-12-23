@@ -380,6 +380,9 @@ impl Message<'_> {
     ) -> Result<Option<Work>, ()> {
         let slot = self.slot;
         let record = Record::new(self.kind, &mut self.fields);
+        if !super::is_for_its_sender(world, slot, &record) {
+            return Ok(None);
+        }
         match accepted_edit(slot, &record, self.list, || false) {
             Some(AcceptedEdit::Speed(speed)) => speed.apply_in(world, rules.ticks_per_second),
             Some(AcceptedEdit::Replant(order)) => return Ok(order.into_pass().advance(world).map(Work::Unit)),

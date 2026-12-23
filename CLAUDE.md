@@ -80,6 +80,8 @@ An old crate is a module named after it (`ee_units` is `ee_sim::units`; docs/pro
 python -I tools/build_game.py -j 10                 # -> build/game/EE-AOC.exe, EE-SIM.exe (+ .pdb)
 python -I tools/build_game.py -j 10 --test-profile  # -> build/game-test/ (harness image; objects in build/cargo-test)
 python -I tools/build_game.py --bin ee-sim          # only the headless simulation (or --bin ee-aoc)
+python -I tools/build_game.py --pgo                 # Windows: record a profile (two builds, 3 min of games) and build with
+                                                    # it; later builds use the last recording (--no-pgo: without)
 cargo check -p ee_game                              # compile only, link nothing
 python -I tools/rust_build.py gate                  # language catalogs, sim-deps, tests, clippy, rustfmt
 python -I tools/rust_build.py sim-deps              # only the check of ee_sim's dependencies (seconds)

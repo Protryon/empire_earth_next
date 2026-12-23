@@ -1149,3 +1149,93 @@ initial targets for two minutes, count recent metal workers
 and look at the effect on enemy deposits and army losses.
 Treat this as diagnosis on selected maps. Require evidence
 of broader use before any independent confirmation.
+
+## Repeat the half-crew rule away from the old raids
+
+All three maps where the half-crew rule changed orders
+saw fewer enemy metal deliveries. Only one of the five
+different initial decisions sent more attackers to recent
+metal workers. On another map the same change sent 14
+soldiers to five recent miners on two rolls and had opposite
+long-run effects. Check subsequent raid launches, time to
+a new raid and the source of the kill difference on that map.
+
+Test the unchanged half-crew rule on 1545–1552 in the same
+seats as the other pilots there. Use the ordinary controls,
+four Copper offsets, 150 minutes from Prehistoric and the
+ordinary one-sided extensions. Require real changes to
+orders. At the first change, measure attacks on recent miners,
+hits and kills on those target IDs and their deliveries in
+the next two minutes. Across the game measure enemy metal
+deliveries and miners killed by the active raids alongside
+civilian and military losses, ages, workers and the lead
+after losses. If there are fewer than four affected maps,
+extend to 1553–1560 before deciding whether the opportunity
+is common enough. Reserve independent maps for confirmation.
+
+## Follow survivors into the next party
+
+On 895 P1 offsets five and ten the half-crew rule
+made the same change at 48.44 minutes. The first two
+Copper raids returned the same number of soldiers.
+At minute 52 both armies had 34 units in three groups
+on each roll. On five the largest group had 25 and a new
+party soon took 23. On ten the largest had 15 and no
+party left for another thirteen minutes.
+
+Replay those two offsets with both policies up to 75
+minutes. Verify every tick and event through the replay,
+excluding exactly the new log lines. Trace the soldiers
+from the second party through the open orders in the main
+army. Measure the mix of classes requested, who took
+survivors, how many were available for a new raid and when
+the next one actually left. Use that evidence before trying
+to preserve a raiding force.
+
+## Losing known mines after Copper
+
+On 1595 P2 offset five the AI ended 150 minutes with
+14,031 food, 9,483 wood and 10 iron. Both former home iron
+sites were empty with a recent threat. The second full iron
+crew was working by minute 72. The land army fell from
+23 around then to two by minute 80. The known mines also
+emptied. A scout alone could not restore those jobs.
+
+Replay 1593 P1 and 1595 P2, the two of the first three
+new survey maps with the largest citizen losses. Use offsets
+0, 5 and 10 and the full passive army observer. Check each
+game against the complete unaltered run. At each sample
+after Copper, separate a completely idle army queue with
+no usable building, a missing resource, an alternate troop
+available, a reserve hold and the other reasons ordinary
+orders were absent. Look at the minutes before a mine went
+empty as well as the aftermath. Distinguish a town that
+knows no mines from a town under siege. Test the resulting
+decision first on the affected rolls.
+
+## Keep one intact party available until the next raid decision
+
+In the short 895 replays the main army filled eight or
+nine open slots with members of the second raid on three
+rolls, two on the fourth. The three smaller pools fell
+below the normal launch threshold of sixteen soldiers.
+
+From Copper through Bronze, when a retreat returns every
+member alive with at least sixteen soldiers, hold the first
+sixteen out of open requests for the main land attack
+until the next regular raid decision, at most a minute.
+Allow defenses to take them. Cancel the hold immediately
+for a home threat. Keep all other ways of forming attacks,
+the normal launch conditions, home reserve and orders.
+Do not renew an earlier hold unless another full party
+returns. Run ordinary Classic against this rule on 895
+P1 offsets five and ten. If the rule changes an order,
+repeat all four offsets, including zero, and test with
+the half-crew targeting rule on the original four maps.
+
+Compare departures after an intact return, the IDs reused,
+active raid damage and the main force's own attacks.
+Check whether faster dispatch simply repeats a retreat,
+whether the AI still protects its own workers and advances
+and whether the opponent actually loses metal or workers.
+A higher number of dispatches does not justify adoption.

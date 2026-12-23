@@ -460,11 +460,12 @@ pub(crate) mod session {
     }
 
     /// A client's game: connecting to `address` (over the relay any name is the host; on the LAN the host's
-    /// address, on the game port with this slot's offset), then its connection request. False when the connect
-    /// could not start.
+    /// address, on the game port with this slot's offset), then its connection request, sent up to `requests` times.
+    /// False when the connect could not start.
     pub(crate) fn join_game(
         plan: &Plan,
         address: &str,
+        requests: u32,
         sim_world: &ee_sim::World,
         world_cell: &'static crate::sim_world::WorldCell,
     ) -> bool {
@@ -475,6 +476,7 @@ pub(crate) mod session {
         let net = crate::gamecpp::net::global();
         let Some(client) = net.client else { return false };
         client.start_threads().ok();
+        client.set_max_num_connection_trys(requests).ok();
         write_options(|| {}, sim_world);
         shell::set_join_load(JoinLoad::Connecting);
         if client.connect_text(address.as_bytes(), b"EEService", b"").is_err() {
