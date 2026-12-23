@@ -679,8 +679,8 @@ impl<T: Trace> FormHost for T {
     fn apply_master_volume(&mut self) {
         self.a(Op::MasterVolume, 0);
     }
-    fn play_sound(&mut self, sound: i64) {
-        self.a(Op::PlaySound, sound);
+    fn play_sound(&mut self, sound: EESoundID) {
+        self.a(Op::PlaySound, sound as i64);
     }
     fn play_time(&mut self, sample: u32) -> i32 {
         self.a(Op::PlayTime, sample.into()) as i32

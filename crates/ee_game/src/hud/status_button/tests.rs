@@ -236,8 +236,8 @@ impl<T: Numbered> ButtonHost for T {
         self.sent(message);
         self.op(SEND, a, b, c);
     }
-    fn play_sound(&mut self, sound: i64, _: &mut World) {
-        self.a(SOUND, sound);
+    fn play_sound(&mut self, sound: EESoundID, _: &mut World) {
+        self.a(SOUND, sound as i64);
     }
     fn show_menu(&mut self, menu: UnitMenu, shown: bool, _: &mut World) {
         self.op(3, menu.controls() as i64, menu.background().into(), shown.into());
@@ -476,7 +476,7 @@ fn jit_waits_for_the_deathmatch_delay() {
     let mut h = Log(Vec::new(), answers(60_000.0), Vec::new());
     command_with_modifiers(&mut h, ClickModifiers::default(), world);
     assert_eq!(h.2, [ButtonMessage::JustInTime]);
-    assert_eq!(h.0.last().unwrap(), &(SOUND, EE_SCREENS_SB_SOUND_BUTTON1, 0, 0));
+    assert_eq!(h.0.last().unwrap(), &(SOUND, EESoundID::kSoundButton1 as i64, 0, 0));
 }
 
 #[test]
@@ -485,7 +485,7 @@ fn a_refusal_waits_for_the_interval() {
     // time 100, last error 0, interval 100: not past it, no chat
     let mut h = Log(Vec::new(), vec![(WORLD_LONG, 100), (TIME, 100)], Vec::new());
     button_up(&mut h, world);
-    assert!(h.0.contains(&(SOUND, EE_SCREENS_SB_SOUND_BUTTON2, 0, 0)));
+    assert!(h.0.contains(&(SOUND, EESoundID::kSoundButton2 as i64, 0, 0)));
     assert!(!h.0.iter().any(|o| o.0 == CHAT_REASON));
     let mut h = Log(Vec::new(), vec![(WORLD_LONG, 100), (TIME, 101)], Vec::new());
     button_up(&mut h, world);

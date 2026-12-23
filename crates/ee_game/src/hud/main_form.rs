@@ -19,6 +19,7 @@ use crate::input::mouse_modes::MouseMode;
 use crate::ui_runtime::cpp_events::ScreenEvent;
 use ee_base::math::types::Ge2DPoint;
 use ee_base::math::um::lrintf;
+use ee_sim::game_ids::EESoundID;
 use ee_sim::World;
 
 // ---- the form's controls (`EEUIManager.h`'s kMainGame*), the states and the strings
@@ -424,7 +425,7 @@ pub(crate) trait FormHost {
     /// `SetMasterVolume(gMasterVolume)`.
     fn apply_master_volume(&mut self);
     /// `gSoundManager->Play(EESoundObject::Get(sound)->GetSampleID(), ...)`.
-    fn play_sound(&mut self, sound: i64);
+    fn play_sound(&mut self, sound: EESoundID);
     /// `GetTotalPlayTimeInMilli(sample)`.
     fn play_time(&mut self, sample: u32) -> i32;
 
@@ -847,9 +848,6 @@ pub(crate) fn show_information(h: &mut impl FormHost, world: &mut World) {
 
 // ---- the form's construction and modes: the panel group's select, the tests, the hot keys
 
-/// `kSoundButton1`, `kSoundButton2`.
-pub const EE_SCREENS_MF_SOUND_BUTTON1: i64 = 0x207;
-pub const EE_SCREENS_MF_SOUND_BUTTON2: i64 = 0x208;
 /// The volcano's tech (its calamity mode shows a volcano ghost).
 pub const EE_SCREENS_MF_TECH_VOLCANO: i64 = 0x3f9;
 
@@ -1167,12 +1165,12 @@ pub(crate) fn build_unit(h: &mut impl FormHost, unit: i64, tech: i64, world: &mu
         return;
     }
     if h.can_produce(tech, world) {
-        h.play_sound(EE_SCREENS_MF_SOUND_BUTTON1);
+        h.play_sound(EESoundID::kSoundButton1);
         h.set_build_technology(tech);
         set_ui_state(h, MouseMode::Build, world);
         h.ghost_of_node(world);
     } else {
-        h.play_sound(EE_SCREENS_MF_SOUND_BUTTON2);
+        h.play_sound(EESoundID::kSoundButton2);
         h.log_held_text();
     }
 }
@@ -1191,7 +1189,7 @@ pub(crate) fn start_gate(h: &mut impl FormHost, tech: i64, world: &mut World) {
     h.set_build_technology(tech);
     h.begin_gate(tech, world);
     set_ui_state(h, MouseMode::Gate, world);
-    h.play_sound(EE_SCREENS_MF_SOUND_BUTTON1);
+    h.play_sound(EESoundID::kSoundButton1);
 }
 
 /// `EEUIFMainGame::StartWall` (0x266594): the wall placement (mode 6) of a tech whose node has a unit class.
@@ -1202,7 +1200,7 @@ pub(crate) fn start_wall(h: &mut impl FormHost, tech: i64, world: &mut World) {
     h.set_build_technology(tech);
     h.begin_wall(tech, world);
     set_ui_state(h, MouseMode::Wall, world);
-    h.play_sound(EE_SCREENS_MF_SOUND_BUTTON1);
+    h.play_sound(EESoundID::kSoundButton1);
 }
 
 /// `EEUIFMainGame::StartCalamity` (0x26662d): a tech's calamity with the selection's first unit as its caster, cast
@@ -1236,7 +1234,7 @@ pub(crate) fn start_targeting(h: &mut impl FormHost, mode: MouseMode, world: &mu
         return;
     }
     set_ui_state(h, mode, world);
-    h.play_sound(EE_SCREENS_MF_SOUND_BUTTON1);
+    h.play_sound(EESoundID::kSoundButton1);
     h.set_shown(HudControl::CancelMode, true);
     h.refresh_main_form();
 }

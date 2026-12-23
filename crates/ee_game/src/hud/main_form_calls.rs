@@ -420,7 +420,7 @@ impl<C: Cpp> FormHost for Host<'_, '_, C> {
     fn apply_master_volume(&mut self) {
         self.c.mf_master_volume();
     }
-    fn play_sound(&mut self, sound: i64) {
+    fn play_sound(&mut self, sound: ee_sim::game_ids::EESoundID) {
         self.c.mf_play_sound(sound);
     }
     fn play_time(&mut self, sample: u32) -> i32 {

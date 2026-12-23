@@ -217,7 +217,7 @@ impl ButtonHost for LiveHost<'_, '_> {
             }
         }
     }
-    fn play_sound(&mut self, sound: i64, _: &mut World) {
+    fn play_sound(&mut self, sound: ee_sim::game_ids::EESoundID, _: &mut World) {
         self.form(|form| form.play_sound(sound));
     }
     fn show_menu(&mut self, menu: UnitMenu, shown: bool, _: &mut World) {

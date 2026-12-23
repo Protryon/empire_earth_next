@@ -168,6 +168,8 @@ impl ShimArg for ControlGroup {}
 #[cfg(test)]
 impl ShimArg for UnitMenu {}
 #[cfg(test)]
+impl ShimArg for ee_sim::game_ids::EESoundID {}
+#[cfg(test)]
 impl ShimArg for Resource {}
 #[cfg(test)]
 impl ShimRet for MainPanel {
@@ -1625,7 +1627,7 @@ shims! {
     fn mf_has_node(rec: &FormCallHead) -> bool = uit_direct::mf_has_node;
     @sim_world: &ee_sim::World; fn mf_node_class_exists(rec: &FormCallHead) -> bool = uit_direct::mf_node_class_exists;
     @sim_world: &mut ee_sim::World; fn mf_can_produce(rec: &mut FormCallHead, technology: i64) -> i64 = ui14a_direct::mf_can_produce;
-    fn mf_play_sound(sound: i64) = uit_sound::mf_play_sound;
+    fn mf_play_sound(sound: ee_sim::game_ids::EESoundID) = uit_sound::mf_play_sound;
     fn mf_chat_log_error(rec: &FormCallHead) = tk_direct::mf_chat_log_error;
     @sim_world: &ee_sim::World; fn mf_selected_count() -> i64 = uit_world::mf_selected_count;
     @sim_world: &ee_sim::World; fn mf_node_calamity(rec: &FormCallHead) -> i64 = uit_direct::mf_node_calamity;

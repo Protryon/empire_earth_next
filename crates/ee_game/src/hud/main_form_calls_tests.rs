@@ -4,6 +4,7 @@ use super::*;
 use crate::input::camera::CameraEvent;
 use crate::sim_world::WorldScope;
 use crate::ui_host::game_cpp::Fake;
+use ee_sim::game_ids::EESoundID;
 
 const AT: [f32; 2] = [1.0, 2.0];
 
@@ -256,7 +257,7 @@ fn the_rest_of_the_form() {
             "mf_label_player_color(form, 14, 2)",
             calls(|h, world| h.color_label(HudControl::WonderCountdown(0), 2, world)),
         ),
-        ("mf_play_sound(1)", calls(|h, _| h.play_sound(1))),
+        ("mf_play_sound(kSoundButton1)", calls(|h, _| h.play_sound(EESoundID::kSoundButton1))),
         ("mf_media_get(form, 1)\nmf_has_media(form)", calls(|h, _| h.hold_media(1))),
         ("mf_media_old_load(form)\nmf_has_media_old(form)", calls(|h, _| h.hold_old_media())),
         ("mf_calamity_load(form, 1)\nmf_has_calamity(form)", calls(|h, world| h.hold_calamity(1, world))),
