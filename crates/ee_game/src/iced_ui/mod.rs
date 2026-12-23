@@ -87,7 +87,7 @@ pub fn lobby_connect_status(connected: bool) {
 /// The lobby is left for the main menu: a launch still being made is given up.
 #[cfg(not(test))]
 pub fn lobby_left() {
-    lobby_screens::lobby_launch::left();
+    lobby_screens::lobby_launch::give_up();
 }
 
 /// Back in the lobby after a game: a lobby game (Internet or LAN) is left on its lobby service.

@@ -67,9 +67,10 @@ fn set_phase(phase: Phase) {
     LAUNCH.with(|launch| launch.phase.set(phase));
 }
 
-/// The player left the lobby: a launch still being made is given up, with its session and its relay. (It would go on
-/// at the next visit, and a relay not yet used would carry the next game, a single player's too.)
-pub fn left() {
+/// The player left the lobby, or the game room of the launch: a launch still being made is given up, with its session
+/// and its relay. (It would go on, at the next visit too, and a relay not yet used would carry the next game, a single
+/// player's too.)
+pub fn give_up() {
     if LAUNCH.with(LaunchState::give_up) {
         eprintln!("lobby: left while a game was launched: the launch is given up");
         session::abandon();
