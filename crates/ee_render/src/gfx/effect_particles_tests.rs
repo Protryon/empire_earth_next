@@ -141,13 +141,13 @@ fn a_particle_draws_fading_or_additive_and_restores_the_model() {
         alpha_ref: 0.1,
         ..Default::default()
     };
-    let mut x = LogRaster { fog: 1, fog_value: 0.5, ..Default::default() };
+    let mut x = LogRaster { fog: true, fog_value: 0.5, ..Default::default() };
     call(EeGfxEffect3DOp::DrawPass6, &mut r, &g, &mut h, &mut x);
     assert!(x.calls.contains(&"opacity 0.25".to_string()), "{:?}", x.calls);
     assert!(x.calls.contains(&"scale 2".to_string()), "{:?}", x.calls);
     assert_eq!(x.calls.last().unwrap(), "fog 1");
     let g = EeGfxGraphicFacts { flag1: true, ..g };
-    let mut x = LogRaster { fog: 1, fog_value: 0.5, ..Default::default() };
+    let mut x = LogRaster { fog: true, fog_value: 0.5, ..Default::default() };
     call(EeGfxEffect3DOp::DrawPass6, &mut r, &g, &mut h, &mut x);
     assert!(x.calls.contains(&"blend 1 1".to_string()), "{:?}", x.calls);
     assert!(x.calls.contains(&"ambient 0.2 0.2 0.2".to_string()), "{:?}", x.calls);

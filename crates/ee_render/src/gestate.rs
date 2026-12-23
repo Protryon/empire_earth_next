@@ -10,7 +10,7 @@ pub use ee_data::pixel::PixelFormatId;
 /// Direct3D 7 D3DBLEND_* value (the SDK names).
 /// The variants are the original's `kBlend...` names without the prefix.
 #[repr(i32)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum BlendFactor {
     /// DX7Rasterizer::SetBlending 0x1000b4ea: 0 -> D3DBLEND_ZERO
     Zero = 0,
@@ -44,7 +44,7 @@ pub enum BlendFactor {
 /// SetAlphaTestingCompareState 0x1000b26c map each to D3DCMP_* (the SDK names).
 /// The variants are the original's `kCompare...` names without the prefix.
 #[repr(i32)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum CompareFunction {
     /// DX7Rasterizer::SetZCompare 0x1000c910: 0 -> D3DCMP_NEVER
     Never = 0,
@@ -67,7 +67,7 @@ pub enum CompareFunction {
 /// GERasterizer::SetCulling / mCulling: DX7Rasterizer::SetCulling 0x1000b7e7 maps 1 -> D3DCULL_CW, 2 -> D3DCULL_CCW, anything else -> D3DCULL_NONE.
 /// The variants are the original's `kCull...` names without the prefix.
 #[repr(i32)]
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum CullMode {
     /// DX7Rasterizer::SetCulling 0x1000b7e7: default -> D3DCULL_NONE
     #[default]

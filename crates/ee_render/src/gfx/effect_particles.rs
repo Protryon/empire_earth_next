@@ -18,6 +18,7 @@
 use crate::gestate::{BlendFactor, CompareFunction, ZBufferMode};
 use crate::gfx::effect_kinds::EffectKind;
 use crate::gfx::effect_state::SaveVersion;
+use crate::renderer::scene_state::ShadingSource;
 use ee_base::fs::{FileIo, Result};
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
@@ -189,7 +190,7 @@ fn particle_draw<H: Effect3DHost>(
     x.set_alpha_ref(if g.has_object { g.alpha_ref } else { 0.0 });
     let fog = x.get_fog();
     x.set_zbuffer(ZBufferMode::TestOnly);
-    x.set_shading_source(0);
+    x.set_shading_source(ShadingSource::Material);
     if !g.flag1 {
         x.set_blending(BlendFactor::SrcAlpha, BlendFactor::InvSrcAlpha);
         x.lighting(EeGfxLighting::Unit);
@@ -395,11 +396,11 @@ fn march<H: Effect3DHost>(
             let fog = x.get_fog();
             let zbuffer = x.get_zbuffer();
             let zcompare = x.get_zcompare();
-            x.set_fog(0);
+            x.set_fog(false);
             x.set_zbuffer(ZBufferMode::TestOnly);
             x.set_zcompare(CompareFunction::Less);
             x.set_blending(BlendFactor::SrcAlpha, BlendFactor::InvSrcAlpha);
-            x.set_shading_source(1);
+            x.set_shading_source(ShadingSource::Vertex);
             x.lighting(EeGfxLighting::White);
             let res = x.screen_line(start, end, 1.0, 0.3);
             x.set_fog(fog);

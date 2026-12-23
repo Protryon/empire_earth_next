@@ -11,6 +11,7 @@
 use crate::gestate::{BlendFactor, ZBufferMode};
 use crate::gfx::effect_kinds::EffectKind;
 use crate::gfx::effect_state::SaveVersion;
+use crate::renderer::scene_state::ShadingSource;
 use ee_base::fs::{Error, FileIo, Result};
 use ee_base::math::types::{Ge3DPoint, GeTransformation, GeVector};
 
@@ -1041,9 +1042,9 @@ fn rising<H: Effect3DHost>(
             let ambient = x.get_ambient();
             x.set_zbuffer(ZBufferMode::TestAndWrite);
             x.set_blending(BlendFactor::SrcAlpha, BlendFactor::InvSrcAlpha);
-            x.set_shading_source(0);
+            x.set_shading_source(ShadingSource::Material);
             x.lighting(EeGfxLighting::White);
-            x.set_alpha_testing(0);
+            x.set_alpha_testing(false);
             x.model_opacity(model, 0.0);
             let (location, mut t) = (r.aged.location, r.transformation);
             x.fog_factor(&location, fog);
@@ -1055,7 +1056,7 @@ fn rising<H: Effect3DHost>(
             let result = x.model_draw(model, 1.0);
             x.set_ambient(ambient);
             x.set_fog(fog);
-            x.set_alpha_testing(1);
+            x.set_alpha_testing(true);
             result
         }
         EeGfxEffect3DOp::Step => {
@@ -1152,7 +1153,7 @@ mod tests {
     }
 
     fn run(op: EeGfxEffect3DOp, r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut Host) -> (i32, LogRaster) {
-        let mut x = LogRaster { fog: 1, ..Default::default() };
+        let mut x = LogRaster { fog: true, ..Default::default() };
         let result = x.drawn(op.draws(), |l| effect3d(op, r, g, h, l));
         (result, x)
     }

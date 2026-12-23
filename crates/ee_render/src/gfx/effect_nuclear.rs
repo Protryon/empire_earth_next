@@ -16,6 +16,7 @@
 
 use crate::gestate::{BlendFactor, CompareFunction, ZBufferMode};
 use crate::gfx::effect_kinds::EffectKind;
+use crate::renderer::scene_state::ShadingSource;
 use ee_base::fs::{FileIo, Result};
 use ee_base::math::types::Ge3DPoint;
 use ee_base::math::um::floor_unsigned;
@@ -174,7 +175,7 @@ fn draw_explosion<H: Effect3DHost>(
     let fog = x.get_fog();
     x.set_zbuffer(ZBufferMode::TestAndWrite);
     x.set_blending(BlendFactor::SrcAlpha, BlendFactor::InvSrcAlpha);
-    x.set_shading_source(0);
+    x.set_shading_source(ShadingSource::Material);
     x.lighting(EeGfxLighting::Unit);
     let texture = h.texture_at(STEM);
     x.model_texture(cloud, texture);
@@ -206,7 +207,7 @@ fn draw_explosion<H: Effect3DHost>(
     light = (1.0 - draw_flash * draw_flash) * light;
     x.set_ambient(EeGfxColor { red: light, green: light, blue: light });
     x.set_blending(BlendFactor::One, BlendFactor::One);
-    x.set_shading_source(0);
+    x.set_shading_source(ShadingSource::Material);
     x.depth_range(0.0, 0.0);
     x.set_zbuffer(ZBufferMode::TestOnly);
     x.set_zcompare(CompareFunction::Less);

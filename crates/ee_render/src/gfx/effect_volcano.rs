@@ -11,6 +11,7 @@
 
 use crate::gestate::{BlendFactor, ZBufferMode};
 use crate::gfx::effect_kinds::EffectKind;
+use crate::renderer::scene_state::ShadingSource;
 use ee_base::fs::{Error, FileIo, Result};
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 use ee_base::random::float_to_long;
@@ -223,7 +224,7 @@ pub fn volcano<H: Effect3DHost>(
             x.depth_range(0.0, 1.0);
             x.set_zbuffer(ZBufferMode::TestAndWrite);
             x.set_blending(BlendFactor::SrcAlpha, BlendFactor::InvSrcAlpha);
-            x.set_shading_source(1);
+            x.set_shading_source(ShadingSource::Vertex);
             x.lighting(EeGfxLighting::Terrain);
             let result = x.model_draw(r.volcano.model, 1.0);
             x.depth_range(0.0, 1.0);

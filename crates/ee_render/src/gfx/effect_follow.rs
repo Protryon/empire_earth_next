@@ -9,6 +9,7 @@
 use crate::gestate::{BlendFactor, ZBufferMode};
 use crate::gfx::effect_kinds::EffectKind;
 use crate::gfx::effect_state::SaveVersion;
+use crate::renderer::scene_state::ShadingSource;
 use ee_base::fs::{FileIo, Result};
 use ee_base::math::types::Ge3DPoint;
 
@@ -135,7 +136,7 @@ pub(crate) fn follow<H: Effect3DHost>(
             }
             x.set_zbuffer(ZBufferMode::TestOnly);
             x.set_blending(BlendFactor::One, BlendFactor::One);
-            x.set_shading_source(0);
+            x.set_shading_source(ShadingSource::Material);
             x.lighting(EeGfxLighting::White);
             let texture = h.texture();
             x.model_texture(model, texture);
@@ -155,7 +156,7 @@ pub(crate) fn follow<H: Effect3DHost>(
             x.set_alpha_ref(if g.has_object { g.alpha_ref } else { 0.0 });
             x.set_zbuffer(ZBufferMode::TestAndWrite);
             x.set_blending(BlendFactor::SrcAlpha, BlendFactor::InvSrcAlpha);
-            x.set_shading_source(0);
+            x.set_shading_source(ShadingSource::Material);
             x.lighting(EeGfxLighting::Unit);
             let mut t = identity();
             t.m[0][3] = location.x;

@@ -6,6 +6,7 @@
 
 use crate::gestate::{BlendFactor, ZBufferMode};
 use crate::gfx::effect_kinds::EffectKind;
+use crate::renderer::scene_state::ShadingSource;
 use ee_base::fs::{FileIo, Result};
 use ee_base::math::types::Ge3DPoint;
 use ee_base::math::um::{um_arccos, um_arctan2};
@@ -81,7 +82,7 @@ pub(crate) fn beam<H: Effect3DHost>(
             x.set_alpha_ref(if g.has_object { g.alpha_ref } else { 0.0 });
             let fog = x.get_fog();
             x.set_zbuffer(ZBufferMode::TestOnly);
-            x.set_shading_source(0);
+            x.set_shading_source(ShadingSource::Material);
             x.set_blending(BlendFactor::One, BlendFactor::One);
             x.lighting(EeGfxLighting::White);
             let texture = h.texture();

@@ -15,6 +15,7 @@ use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts, Effect3DHost
 use crate::gfx::effect_state::{aged_step, identity, EeGfxEffectRecord, EE_GFX_EFFECT_KIND_SCREEN_FLASH};
 use crate::gfx::effects::EeGfxColor;
 use crate::gfx::lighting::EeGfxLighting;
+use crate::renderer::scene_state::ShadingSource;
 
 /// The splash's graphics scale when its eased size is zero.
 const SPLASH_MIN_SCALE: f32 = 0.00001;
@@ -92,7 +93,7 @@ fn draw_splash<H: Effect3DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts
     x.set_alpha_ref(if g.has_object { g.alpha_ref } else { 0.0 });
     x.set_zbuffer(ZBufferMode::TestOnly);
     x.set_blending(BlendFactor::SrcAlpha, BlendFactor::InvSrcAlpha);
-    x.set_shading_source(0);
+    x.set_shading_source(ShadingSource::Material);
     x.lighting(EeGfxLighting::Unit);
     let texture = h.texture();
     x.model_texture(model, texture);
@@ -123,7 +124,7 @@ fn draw_flash<H: Effect3DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts,
     value *= 1.0 - draw_age * draw_age;
     x.set_ambient(EeGfxColor { red: value, green: value, blue: value });
     x.set_blending(BlendFactor::One, BlendFactor::One);
-    x.set_shading_source(0);
+    x.set_shading_source(ShadingSource::Material);
     x.depth_range(0.0, 0.0);
     x.set_zbuffer(ZBufferMode::TestOnly);
     x.set_zcompare(CompareFunction::Less);

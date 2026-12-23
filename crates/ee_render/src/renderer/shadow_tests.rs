@@ -11,6 +11,7 @@ use super::targets::FrameTargets;
 use super::terrain::{Fog, TerrainSampler};
 use super::test_gpu;
 use super::textures::TextureLibrary;
+use crate::gestate::{CompareFunction, CullMode};
 
 const IDENTITY: [[f32; 4]; 4] =
     [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]];
@@ -49,10 +50,10 @@ fn shadow_state_uses_alpha_blend_depth_test_only_and_no_culling() {
     let fog = Some(Fog { start: 10.0, end: 50.0, color: [10, 20, 30] });
     let s = shadow_state(fog, 0.5);
     assert_eq!(s.blend, Blend::Alpha);
-    assert_eq!(s.depth, Depth { test: Some(Compare::LessEqual), write: false, range: (0.0, 1.0) });
-    assert_eq!(s.culling, 0);
+    assert_eq!(s.depth, Depth { test: Some(CompareFunction::LessEqual), write: false, range: (0.0, 1.0) });
+    assert_eq!(s.culling, CullMode::None);
     assert!(!s.vertex_color);
-    assert_eq!(s.alpha_test, Some((Compare::Greater, 0.0)));
+    assert_eq!(s.alpha_test, Some((CompareFunction::Greater, 0.0)));
     assert_eq!(s.fog, fog);
     let l = s.lighting.expect("white lighting enabled");
     assert!(l.lights.is_empty());
@@ -174,7 +175,7 @@ fn ground_shadow_blends_without_writing_depth_and_respects_depth_test() {
         states: Vec::new(),
     };
     let opaque_st = behind.state(ModelState {
-        depth: Depth { test: Some(Compare::LessEqual), write: true, range: (0.0, 1.0) },
+        depth: Depth { test: Some(CompareFunction::LessEqual), write: true, range: (0.0, 1.0) },
         ..shadow_state(None, 1.0)
     });
     behind.pieces.push(ModelPiece {

@@ -19,6 +19,7 @@
 
 use crate::gestate::{BlendFactor, ZBufferMode};
 use crate::gfx::effect_kinds::EffectKind;
+use crate::renderer::scene_state::ShadingSource;
 use ee_base::fs::{FileIo, Result};
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DPoint, GeVector};
@@ -298,7 +299,7 @@ fn draw_projectile<H: Effect3DHost>(
     t.m[1][3] = location.y;
     t.m[2][3] = location.z;
     x.model_transform(model, &t);
-    x.set_shading_source(0);
+    x.set_shading_source(ShadingSource::Material);
     x.model_scale(model, g.size);
     turn_orbitals(r, h, x);
     let texture = h.texture();
@@ -462,7 +463,7 @@ fn draw_sick<H: Effect3DHost>(
     x.set_zbuffer(ZBufferMode::TestAndWrite);
     x.set_blending(BlendFactor::SrcAlpha, BlendFactor::InvSrcAlpha);
     if !virus {
-        x.set_shading_source(0);
+        x.set_shading_source(ShadingSource::Material);
     }
     x.lighting(EeGfxLighting::Unit);
     // SAFETY (every access below): the function's contract

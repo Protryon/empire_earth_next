@@ -166,7 +166,7 @@ fn the_explosion_draws_its_cloud_stem_and_flash_and_restores_the_state() {
     r.blast.draw_rise = 0.5;
     r.blast.draw_scroll = 0.2;
     r.blast.draw_flash = 0.5;
-    let mut x = LogRaster { fog: 1, fog_value: 0.8, ..Default::default() };
+    let mut x = LogRaster { fog: true, fog_value: 0.8, ..Default::default() };
     let result = {
         x.drawn(EeGfxEffect3DOp::DrawPass6.draws(), |l| {
             effect3d(EeGfxEffect3DOp::DrawPass6, &mut r, &facts(), &mut h, l)

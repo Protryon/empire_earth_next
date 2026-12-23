@@ -8,6 +8,7 @@
 //! Drawn only (the renderer's thread).
 
 use crate::gestate::{BlendFactor, CompareFunction, CullMode, ZBufferMode};
+use crate::renderer::scene_state::ShadingSource;
 use ee_base::math::types::Ge3DPoint;
 
 use crate::gfx::draw_list::DrawList;
@@ -241,19 +242,19 @@ pub fn render_scene<C>(
     s: &EeGfxTerrainScene<'_, C>,
     mut drawn: impl FnMut(&mut C, bool, &mut dyn FnMut(&mut DrawList)),
 ) {
-    let (mut alpha_ref, mut alpha_testing) = (0.0, 0);
+    let (mut alpha_ref, mut alpha_testing) = (0.0, false);
     drawn(cx, true, &mut |l| {
         alpha_ref = l.get_alpha_ref();
         alpha_testing = l.get_alpha_testing();
         l.set_blending(BlendFactor::SrcAlpha, BlendFactor::InvSrcAlpha);
         l.set_zbuffer(ZBufferMode::TestAndWrite);
         l.set_zcompare(CompareFunction::LessEqual);
-        l.set_alpha_testing(0);
-        l.set_shading_source(1);
+        l.set_alpha_testing(false);
+        l.set_shading_source(ShadingSource::Vertex);
         l.set_culling(CullMode::None);
         l.lighting(EeGfxLighting::Off);
         l.lighting(EeGfxLighting::SceneFog);
-        l.set_fog(0);
+        l.set_fog(false);
         l.set_blending(BlendFactor::One, BlendFactor::Zero);
         l.set_zbuffer(ZBufferMode::TestOnly);
         l.lighting(EeGfxLighting::White);
@@ -263,8 +264,8 @@ pub fn render_scene<C>(
         l.set_blending(BlendFactor::SrcAlpha, BlendFactor::InvSrcAlpha);
         l.set_zbuffer(ZBufferMode::TestAndWrite);
         l.set_zcompare(CompareFunction::LessEqual);
-        l.set_alpha_testing(0);
-        l.set_shading_source(1);
+        l.set_alpha_testing(false);
+        l.set_shading_source(ShadingSource::Vertex);
         l.set_culling(CullMode::None);
         l.lighting(EeGfxLighting::Off);
         l.lighting(EeGfxLighting::SceneFog);
@@ -506,7 +507,7 @@ mod tests {
 
     #[test]
     fn the_scene_draws_the_terrain_then_the_effects_and_restores_the_alpha_test() {
-        let mut x = LogRaster { alpha_ref: 0.25, alpha_testing: 1, ..LogRaster::default() };
+        let mut x = LogRaster { alpha_ref: 0.25, alpha_testing: true, ..LogRaster::default() };
         let log = std::cell::RefCell::new(Vec::new());
         let host = |_: &mut LogRaster| log.borrow_mut().push("host");
         render_scene(&mut x, &EeGfxTerrainScene { draw_terrain: &host, draw_effects: &host }, |x, draws, f| {

@@ -9,6 +9,7 @@ use crate::gestate::{BlendFactor, ZBufferMode};
 use crate::gfx::effect_kinds::EffectKind;
 use crate::gfx::effect_reads::TagKind;
 use crate::gfx::effect_state::SaveVersion;
+use crate::renderer::scene_state::ShadingSource;
 use ee_base::fs::{Error, FileIo, Result};
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
@@ -351,7 +352,7 @@ fn impact_draw<H: Effect2DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts
     let fog = x.get_fog();
     x.set_zbuffer(ZBufferMode::TestOnly);
     x.set_blending(BlendFactor::One, BlendFactor::One);
-    x.set_shading_source(0);
+    x.set_shading_source(ShadingSource::Material);
     x.lighting(EeGfxLighting::White);
     let texture = h.object_texture(0);
     // SAFETY: the function's contract
@@ -394,7 +395,7 @@ fn blood_draw<H: Effect2DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts,
     x.set_alpha_ref(alpha_ref(g));
     x.set_zbuffer(ZBufferMode::TestOnly);
     x.set_blending(BlendFactor::SrcAlpha, BlendFactor::InvSrcAlpha);
-    x.set_shading_source(0);
+    x.set_shading_source(ShadingSource::Material);
     x.lighting(EeGfxLighting::Unit);
     let texture = h.object_texture(0);
     // SAFETY: the function's contract
@@ -530,7 +531,7 @@ fn lightning<H: Effect2DHost>(
             if frame == 0 || frame == 2 {
                 x.set_zbuffer(ZBufferMode::TestOnly);
                 x.set_blending(BlendFactor::One, BlendFactor::One);
-                x.set_shading_source(0);
+                x.set_shading_source(ShadingSource::Material);
                 x.lighting(EeGfxLighting::White);
                 let texture = h.object_texture(0);
                 x.model_texture(model, texture);
@@ -617,7 +618,7 @@ fn plasma<H: Effect2DHost>(
             let fog = x.get_fog();
             x.set_zbuffer(ZBufferMode::TestOnly);
             x.set_blending(BlendFactor::One, BlendFactor::One);
-            x.set_shading_source(0);
+            x.set_shading_source(ShadingSource::Material);
             x.lighting(EeGfxLighting::White);
             let texture = h.object_texture(0);
             let (frame, p) = (r.sprite.draw_frame, r.sprite.draw_position);
@@ -713,7 +714,7 @@ fn pulse_wave<H: Effect2DHost>(
             let fog = x.get_fog();
             x.set_zbuffer(ZBufferMode::TestOnly);
             x.set_blending(BlendFactor::One, BlendFactor::One);
-            x.set_shading_source(0);
+            x.set_shading_source(ShadingSource::Material);
             x.lighting(EeGfxLighting::White);
             let texture = h.object_texture(0);
             x.model_texture(model, texture);

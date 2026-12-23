@@ -21,7 +21,7 @@ use ee_render::gfx::effect_reads::Gobj;
 use ee_render::gfx::effects::EeGfxColor;
 use ee_render::gfx::fill::{fill_object_fields, fill_unit_fields, EeGfxFillFrame, FillHost};
 use ee_render::gfx::game_scene::{GameScene, SceneEnvironment};
-use ee_render::gfx::lighting::{lighting, EeGfxLighting, EeGfxLightingInputs, EeGfxRasterOpKind, EeGfxRasterOps};
+use ee_render::gfx::lighting::{lighting, EeGfxLighting, EeGfxLightingInputs, LightingOp};
 use ee_render::gfx::raster::EeGfxTextureLoad;
 use ee_render::gfx::rfil::{EeGfxListGhost, EeGfxListLine, EeGfxListUnit, ObjectSlot, UnitSlot};
 use ee_render::gfx::scene::{self, EeGfxSceneClocks};
@@ -375,11 +375,10 @@ pub fn frame_clocks_and_camera(
         env.color54 = prelit;
     }
     if (changed || step.fade_changed) && camera.following() {
-        let ops = lighting_ops(g.renderer(), EeGfxLighting::Terrain);
         let rows = owner.terrain_views.read(super::map::map_in(sim_world)).visible_rows().len();
         let lights = {
             let r = g.renderer();
-            apply_lighting(r, &ops);
+            apply_lighting(r, EeGfxLighting::Terrain);
             super::rast::light_terrain(r, rows)
         };
         super::ro_views::te_terrain_lights(g, lights);
@@ -415,11 +414,10 @@ pub fn terrain_setup(
         }
         render.update_visible_terrain(terrain_in(sim_world), &viewport, orthographic());
         drop(render);
-        let ops = lighting_ops(g.renderer(), EeGfxLighting::Terrain);
         let rows = owner.terrain_views.read(super::map::map_in(sim_world)).visible_rows().len();
         let lights = {
             let r = g.renderer();
-            apply_lighting(r, &ops);
+            apply_lighting(r, EeGfxLighting::Terrain);
             super::rast::light_terrain(r, rows)
         };
         super::ro_views::te_terrain_lights(g, lights);
@@ -490,16 +488,13 @@ pub(crate) fn sky_lights(scene: &GameScene) -> (f32, EeGfxColor) {
 /// The scene's fog (`SceneFog`'s ops): (start, end, colour), None when it is off (the orthographic view).
 #[cfg(not(test))]
 pub(crate) fn scene_fog(renderer: &Renderer) -> Option<(f32, f32, [f32; 3])> {
-    let ops = lighting(EeGfxLighting::SceneFog, &lighting_inputs(renderer));
     let (mut on, mut range, mut color) = (false, (0.0, 0.0), [0.0; 3]);
-    for op in ops.as_slice() {
-        match op.kind {
-            EeGfxRasterOpKind::Fog => on = op.value != 0,
-            EeGfxRasterOpKind::FogRange => range = (op.f[0], op.f[1]),
-            EeGfxRasterOpKind::FogColor => color = op.f,
-            _ => {}
-        }
-    }
+    lighting(EeGfxLighting::SceneFog, &lighting_inputs(renderer), |op| match op {
+        LightingOp::Fog(value) => on = value,
+        LightingOp::FogRange(start, end) => range = (start, end),
+        LightingOp::FogColor(value) => color = value,
+        _ => {}
+    });
     on.then_some((range.0, range.1, color))
 }
 
@@ -528,38 +523,29 @@ pub(super) fn lighting_inputs(renderer: &Renderer) -> EeGfxLightingInputs {
     }
 }
 
-/// The lighting set-up `kind`'s operations, from the frame's inputs.
-pub(super) fn lighting_ops(renderer: &Renderer, kind: EeGfxLighting) -> EeGfxRasterOps {
-    lighting(kind, &lighting_inputs(renderer))
-}
-
-/// A lighting set-up's operations applied to the 3D scene's draw state and lights.
-pub(super) fn apply_lighting(r: &mut Renderer, ops: &EeGfxRasterOps) {
-    for op in ops.as_slice() {
-        let (v, f) = (op.value, op.f);
-        match op.kind {
-            EeGfxRasterOpKind::Fog => r.scene_state_mut().fog_state = v,
-            EeGfxRasterOpKind::FogColor => r.scene_state_mut().set_fog_color(f),
-            EeGfxRasterOpKind::FogRange => r.scene_state_mut().set_fog_range(f[0], f[1]),
-            EeGfxRasterOpKind::FogType => r.scene_state_mut().fog.kind = v,
-            EeGfxRasterOpKind::AmbientColor => r.scene_state_mut().set_ambient_color(f),
-            EeGfxRasterOpKind::AmbientIntensity => r.scene_state_mut().set_ambient_intensity(f[0]),
-            EeGfxRasterOpKind::RemoveLights => r.scene_lights_mut().clear(),
-            EeGfxRasterOpKind::Lighting => r.scene_state_mut().lighting = v,
-            EeGfxRasterOpKind::LightColor => r.game_scene_mut().light.set_color([f[0], f[1], f[2]]),
-            EeGfxRasterOpKind::LightIntensity => r.game_scene_mut().light.set_intensity(f[0]),
-            EeGfxRasterOpKind::LightDirection => r.game_scene_mut().light.set_direction([f[0], f[1], f[2]]),
-            EeGfxRasterOpKind::AddLight => r.add_scene_light(),
-            EeGfxRasterOpKind::UpdateLight => r.update_scene_light(),
-        };
-    }
+/// The lighting set-up `kind`, from the frame's inputs, made in the 3D scene's draw state and lights.
+pub(super) fn apply_lighting(r: &mut Renderer, kind: EeGfxLighting) {
+    lighting(kind, &lighting_inputs(r), |op| match op {
+        LightingOp::Fog(on) => r.scene_state_mut().fog_on = on,
+        LightingOp::FogColor(color) => r.scene_state_mut().set_fog_color(color),
+        LightingOp::FogRange(start, end) => r.scene_state_mut().set_fog_range(start, end),
+        LightingOp::FogType(kind) => r.scene_state_mut().fog.kind = kind,
+        LightingOp::AmbientColor(color) => r.scene_state_mut().set_ambient_color(color),
+        LightingOp::AmbientIntensity(value) => r.scene_state_mut().set_ambient_intensity(value),
+        LightingOp::RemoveLights => r.scene_lights_mut().clear(),
+        LightingOp::Lighting(on) => r.scene_state_mut().lighting = on,
+        LightingOp::LightColor(color) => r.game_scene_mut().light.set_color(color),
+        LightingOp::LightIntensity(value) => r.game_scene_mut().light.set_intensity(value),
+        LightingOp::LightDirection(direction) => r.game_scene_mut().light.set_direction(direction),
+        LightingOp::AddLight => r.add_scene_light(),
+        LightingOp::UpdateLight => r.update_scene_light(),
+    });
 }
 
 /// The raster table's `lighting`: the set-up `kind` applied in the graphics system the replay holds. The lighting's
 /// inputs are leaf reads (the settings, the viewport), which never take the system.
 pub(crate) fn apply_lighting_kind_in(g: &mut ee_render::renderer::system::System, kind: EeGfxLighting) {
-    let ops = lighting_ops(g.renderer(), kind);
-    apply_lighting(g.renderer(), &ops);
+    apply_lighting(g.renderer(), kind);
 }
 
 /// EEPostGraphicsAll (`all`) / EEResetGraphicsValues: the game's render objects posted to the graphics thread, the

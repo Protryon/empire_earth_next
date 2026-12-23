@@ -8,6 +8,7 @@
 
 use crate::gestate::{BlendFactor, ZBufferMode};
 use crate::gfx::effect_kinds::EffectKind;
+use crate::renderer::scene_state::ShadingSource;
 use ee_base::fs::{FileIo, Result};
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
@@ -379,7 +380,7 @@ fn draw<H: Effect3DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &m
     let model = h.model_at(g.int_param1 as u32);
     let fog = x.get_fog();
     x.set_alpha_ref(if g.has_object { g.alpha_ref } else { 0.0 });
-    x.set_shading_source(0);
+    x.set_shading_source(ShadingSource::Material);
     if g.flag1 {
         x.set_blending(BlendFactor::SrcAlpha, BlendFactor::InvSrcAlpha);
         x.lighting(EeGfxLighting::Prelit);

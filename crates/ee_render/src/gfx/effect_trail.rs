@@ -5,6 +5,7 @@
 
 use crate::gestate::{BlendFactor, ZBufferMode};
 use crate::gfx::effect_kinds::EffectKind;
+use crate::renderer::scene_state::ShadingSource;
 use ee_base::fs::{FileIo, Result};
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeVector};
 use ee_base::math::um;
@@ -165,7 +166,7 @@ pub fn trail<H: Effect2DHost>(
             let fog = x.get_fog();
             x.set_zbuffer(ZBufferMode::TestOnly);
             x.set_blending(BlendFactor::One, BlendFactor::One);
-            x.set_shading_source(0);
+            x.set_shading_source(ShadingSource::Material);
             x.lighting(EeGfxLighting::White);
             let texture = h.object_texture(0);
             let (frame, p) = (r.sprite.draw_frame, r.sprite.draw_position);

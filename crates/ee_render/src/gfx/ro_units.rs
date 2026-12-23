@@ -8,6 +8,7 @@
 //! Drawn only (the renderer's thread).
 
 use crate::gestate::{BlendFactor, CompareFunction, CullMode, ZBufferMode};
+use crate::renderer::scene_state::ShadingSource;
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 use ee_sim::geom::model_handle::ModelHandle;
@@ -499,20 +500,20 @@ fn fog_band(
     u: &EeGfxRenderUnit,
     color: EeGfxColor,
     scale: f32,
-) -> (u32, crate::gfx::raster::EeGfxFogAttributes) {
+) -> (bool, crate::gfx::raster::EeGfxFogAttributes) {
     let fog = x.get_fog();
     let attributes = x.get_fog_attributes();
     let center = u.transformation.apply_point(u.center);
     let camera = s.viewport().camera_inverse.apply_point(center);
     let start = camera.y - FOG_DEPTH * scale;
     let end = FOG_DEPTH + start;
-    x.set_fog(1);
+    x.set_fog(true);
     x.set_fog_color(color);
     x.set_fog_range(start, end);
     (fog, attributes)
 }
 
-fn restore_fog(x: &mut DrawList, saved: (u32, crate::gfx::raster::EeGfxFogAttributes)) {
+fn restore_fog(x: &mut DrawList, saved: (bool, crate::gfx::raster::EeGfxFogAttributes)) {
     x.set_fog(saved.0);
     x.set_fog_attributes(&saved.1);
 }
@@ -604,7 +605,7 @@ fn draw_placement(x: &mut DrawList, s: &EeGfxUnitsScene, g: &EeGfxGhostRecord) {
     let mut u = g.unit.clone();
     u.opacity = 1.0;
     if u.scale != 0.0 {
-        x.set_shading_source(0);
+        x.set_shading_source(ShadingSource::Material);
         x.lighting(EeGfxLighting::Unit);
         if g.can_place {
             draw_unit_model(x, s, &u);
@@ -619,7 +620,7 @@ fn draw_placement(x: &mut DrawList, s: &EeGfxUnitsScene, g: &EeGfxGhostRecord) {
     }
     x.lighting(EeGfxLighting::White);
     x.lighting(EeGfxLighting::FogOff);
-    x.set_shading_source(1);
+    x.set_shading_source(ShadingSource::Vertex);
     x.depth_range(0.0, 0.0);
     x.set_zbuffer(ZBufferMode::TestOnly);
     x.set_zcompare(CompareFunction::Less);
@@ -778,7 +779,7 @@ pub fn render_scene(
             d.depth_range(0.0, 0.0);
             d.set_zbuffer(ZBufferMode::TestOnly);
             d.set_zcompare(CompareFunction::Less);
-            d.set_shading_source(1);
+            d.set_shading_source(ShadingSource::Vertex);
             draw_object_selection(d, &l);
             draw_selection(d, &l, s.collision_spheres);
             draw_rings(d, &l, s.camera_yaw);
@@ -786,7 +787,7 @@ pub fn render_scene(
             d.set_zbuffer(ZBufferMode::TestAndWrite);
             d.set_zcompare(CompareFunction::LessEqual);
         }
-        d.set_shading_source(0);
+        d.set_shading_source(ShadingSource::Material);
         d.lighting(EeGfxLighting::SceneFog);
     });
     // the models, recorded into the models' pass
@@ -805,7 +806,7 @@ pub fn render_scene(
             draw_placement(d, s, g);
         }
         if !s.cinematic {
-            d.set_shading_source(1);
+            d.set_shading_source(ShadingSource::Vertex);
             draw_selection_rings(d, &l);
             d.depth_range(0.0, 0.0);
             d.set_zbuffer(ZBufferMode::TestOnly);

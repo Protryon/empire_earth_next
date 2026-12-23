@@ -11,6 +11,7 @@
 
 use crate::gestate::{BlendFactor, CullMode, ZBufferMode};
 use crate::gfx::effect_kinds::EffectKind;
+use crate::renderer::scene_state::ShadingSource;
 use ee_base::fs::{FileIo, Result};
 use ee_base::math::um::lrintf;
 
@@ -168,7 +169,7 @@ fn draw<H: Effect3DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &m
     x.set_culling(CullMode::Cw);
     x.set_zbuffer(ZBufferMode::TestAndWrite);
     x.set_blending(BlendFactor::SrcAlpha, BlendFactor::InvSrcAlpha);
-    x.set_shading_source(0);
+    x.set_shading_source(ShadingSource::Material);
     x.lighting(EeGfxLighting::Unit);
     // SAFETY (every access below): the function's contract
     let (location, draw_frame, draw_scale) = (r.aged.location, r.orbit.draw_frame, r.orbit.draw_scale);

@@ -8,6 +8,7 @@
 //! Drawn only (the renderer's thread).
 
 use crate::gestate::{BlendFactor, CullMode, ZBufferMode};
+use crate::renderer::scene_state::ShadingSource;
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 use ee_base::math::um;
@@ -127,7 +128,7 @@ pub fn render_scene<C>(
         l.set_alpha_ref(0.0);
         l.set_blending(BlendFactor::SrcAlpha, BlendFactor::InvSrcAlpha);
         l.set_zbuffer(ZBufferMode::TestOnly);
-        l.set_shading_source(0);
+        l.set_shading_source(ShadingSource::Material);
         l.set_culling(CullMode::None);
         if s.draw_shadows {
             draw_shadows(l, quad, shadows);

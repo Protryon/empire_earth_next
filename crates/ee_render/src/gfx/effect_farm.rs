@@ -5,6 +5,7 @@
 
 use crate::gestate::{BlendFactor, ZBufferMode};
 use crate::gfx::effect_kinds::EffectKind;
+use crate::renderer::scene_state::ShadingSource;
 use ee_base::fs::{Error, FileIo, Result};
 use ee_base::math::types::{Ge3DPoint, GeTransformation, GeVector};
 use ee_base::math::um;
@@ -517,7 +518,7 @@ pub fn farm_effect<H: Effect3DHost>(
             x.set_alpha_ref(if g.has_object { g.alpha_ref } else { 0.0 });
             x.set_zbuffer(ZBufferMode::TestAndWrite);
             x.set_blending(BlendFactor::SrcAlpha, BlendFactor::InvSrcAlpha);
-            x.set_shading_source(0);
+            x.set_shading_source(ShadingSource::Material);
             x.lighting(if a.doppelganger { EeGfxLighting::DimUnit } else { EeGfxLighting::Terrain });
             x.model_opacity(a.ground, a.draw_opacity);
             // A field that was never finished has no crops, though a player can remember it with them.
@@ -532,7 +533,7 @@ pub fn farm_effect<H: Effect3DHost>(
             x.set_alpha_ref(alpha_ref);
             x.set_zbuffer(zbuffer);
             x.set_blending(source, destination);
-            x.set_shading_source(1);
+            x.set_shading_source(ShadingSource::Vertex);
             result
         }
         // 0x4f1043: a dead farm without a doppelganger ends. Otherwise build and sway

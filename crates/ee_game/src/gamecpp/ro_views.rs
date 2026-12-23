@@ -7,6 +7,7 @@
 //! Only a game with a window runs the draws (the tour, gates.sh); RFIL's fill runs under its capture only.
 
 use ee_render::gestate::{BlendFactor, CompareFunction, CullMode, ZBufferMode};
+use ee_render::renderer::scene_state::ShadingSource;
 
 use ee_base::math::types::GeRectangle;
 use ee_base::math::um::floor;
@@ -92,16 +93,13 @@ pub fn water_render_scene(g: &mut System, s: &Snapshot, owner: &crate::sim_world
         s.blending = (BlendFactor::SrcAlpha, BlendFactor::InvSrcAlpha);
         s.z_buffer = ZBufferMode::TestOnly;
         s.z_compare = CompareFunction::LessEqual;
-        s.shading_color_source = 1;
+        s.shading = ShadingSource::Vertex;
         s.culling = CullMode::None;
         alpha_ref
     });
-    let (off, fog) = (
-        super::render_object::lighting_ops(g.renderer(), EeGfxLighting::Off),
-        super::render_object::lighting_ops(g.renderer(), EeGfxLighting::SceneFog),
-    );
     let r = g.renderer();
-    [off, fog].iter().for_each(|ops| apply_lighting(r, ops));
+    apply_lighting(r, EeGfxLighting::Off);
+    apply_lighting(r, EeGfxLighting::SceneFog);
     if s.map != 0 {
         draw_water(g, &owner.terrain_views.read(s.map));
     }

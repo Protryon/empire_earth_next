@@ -149,7 +149,7 @@ fn draw_puts_each_icon_on_the_ground_fog_lit() {
             vec![Ge3DPoint { x: 1.0, y: 0.0, z: 0.0 }, Ge3DPoint { x: -5.0, y: 0.0, z: 0.0 }, Ge3DPoint::default()];
     }
     let mut h = Host::default();
-    let mut x = LogRaster { fog: 9, fog_value: 0.5, ..Default::default() };
+    let mut x = LogRaster { fog: true, fog_value: 0.5, ..Default::default() };
     let g = EeGfxGraphicFacts { has_object: true, alpha_ref: 0.25, ..facts() };
     // SAFETY: as above
     let res =
@@ -160,7 +160,7 @@ fn draw_puts_each_icon_on_the_ground_fog_lit() {
     assert_eq!(x.calls.iter().filter(|c| c.starts_with("draw")).count(), 2);
     assert!(x.calls.contains(&"transform 2 2 2.05".to_string()));
     assert!(x.calls.contains(&"scale 1".to_string()));
-    assert_eq!(x.calls.last().unwrap(), "fog 9");
+    assert_eq!(x.calls.last().unwrap(), "fog 1");
 }
 
 #[test]

@@ -94,7 +94,7 @@ fn facts() -> EeGfxGraphicFacts {
 }
 
 fn run(op: EeGfxEffect3DOp, r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut Host) -> (i32, LogRaster) {
-    let mut x = LogRaster { fog: 1, ..Default::default() };
+    let mut x = LogRaster { fog: true, ..Default::default() };
     let result = x.drawn(op.draws(), |l| effect3d(op, r, g, h, l));
     (result, x)
 }
