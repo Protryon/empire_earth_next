@@ -477,13 +477,13 @@ impl FindEntry {
 
 /// A directory search in progress, as Win32's `FindFirstFile` / `FindNextFile` walk one: the entries matching a
 /// pattern (`dir\*.txt`; `*` and `?` match any case), `.` and `..` included, in NTFS's order (ASCII case-insensitive,
-/// then by bytes). Windows: the system's own search; POSIX: the matching entries read when the search starts.
+/// then by bytes). The matching entries are read when the search starts, so it holds no system handle and any thread may
+/// share what holds it. Windows: read by the system's own search.
 #[derive(Debug)]
 pub struct Search {
-    #[cfg(unix)]
     entries: std::vec::IntoIter<FindEntry>,
-    #[cfg(windows)]
-    handle: windows::FindHandle,
+    /// What ended the reading early, reported after the entries (Windows).
+    error: Option<io::Error>,
 }
 
 impl Search {
@@ -491,27 +491,19 @@ impl Search {
     /// `ERROR_PATH_NOT_FOUND` when the directory is missing.
     pub fn first(pattern: &[u8]) -> io::Result<(Search, FindEntry)> {
         #[cfg(unix)]
-        {
-            let mut entries = posix_find(pattern)?.into_iter();
-            let first = entries.next().ok_or_else(|| coded_error(io::ErrorKind::NotFound, win32::FILE_NOT_FOUND))?;
-            Ok((Search { entries }, first))
-        }
+        let (entries, error) = (posix_find(pattern)?, None);
         #[cfg(windows)]
-        {
-            let (handle, first) = windows::FindHandle::first(pattern)?;
-            Ok((Search { handle }, first))
-        }
+        let (entries, error) = windows::find(pattern)?;
+        let mut entries = entries.into_iter();
+        let first = entries.next().ok_or_else(|| coded_error(io::ErrorKind::NotFound, win32::FILE_NOT_FOUND))?;
+        Ok((Search { entries, error }, first))
     }
 
     /// The next entry, `None` past the last.
     pub fn next_entry(&mut self) -> io::Result<Option<FindEntry>> {
-        #[cfg(unix)]
-        {
-            Ok(self.entries.next())
-        }
-        #[cfg(windows)]
-        {
-            self.handle.next()
+        match self.entries.next() {
+            Some(entry) => Ok(Some(entry)),
+            None => self.error.take().map_or(Ok(None), Err),
         }
     }
 }
@@ -580,12 +572,20 @@ mod windows {
     use windows_sys::Win32::Foundation::{GetLastError, ERROR_NO_MORE_FILES, HANDLE, INVALID_HANDLE_VALUE};
     use windows_sys::Win32::Storage::FileSystem::{FindClose, FindFirstFileA, FindNextFileA, WIN32_FIND_DATAA};
 
-    #[derive(Debug)]
-    pub(super) struct FindHandle(HANDLE);
+    /// Every entry `pattern` finds, in the system's order, and the error that ended the search early.
+    pub(super) fn find(pattern: &[u8]) -> io::Result<(Vec<FindEntry>, Option<io::Error>)> {
+        let (mut handle, first) = FindHandle::first(pattern)?;
+        let mut entries = vec![first];
+        loop {
+            match handle.next() {
+                Ok(Some(entry)) => entries.push(entry),
+                Ok(None) => return Ok((entries, None)),
+                Err(error) => return Ok((entries, Some(error))),
+            }
+        }
+    }
 
-    // SAFETY: the search handle is owned (closed once, on drop) and a kernel handle any thread may use, as std's
-    // `OwnedHandle` is; `next` takes `&mut self`, so one thread uses it at a time
-    unsafe impl Send for FindHandle {}
+    struct FindHandle(HANDLE);
 
     fn entry(data: &WIN32_FIND_DATAA) -> FindEntry {
         let name: Vec<u8> = data.cFileName.iter().map(|&c| c as u8).take_while(|&c| c != 0).collect();
@@ -593,7 +593,7 @@ mod windows {
     }
 
     impl FindHandle {
-        pub(super) fn first(pattern: &[u8]) -> io::Result<(FindHandle, FindEntry)> {
+        fn first(pattern: &[u8]) -> io::Result<(FindHandle, FindEntry)> {
             let end = pattern.iter().position(|&c| c == 0).unwrap_or(pattern.len());
             let pattern = std::ffi::CString::new(&pattern[..end]).expect("no NUL before the end");
             // SAFETY: `pattern` is NUL-terminated; `data` is a local `WIN32_FIND_DATAA` (plain data, zero is valid)
@@ -607,7 +607,7 @@ mod windows {
             }
         }
 
-        pub(super) fn next(&mut self) -> io::Result<Option<FindEntry>> {
+        fn next(&mut self) -> io::Result<Option<FindEntry>> {
             // SAFETY: the handle is a live search handle; `data` is a local `WIN32_FIND_DATAA` (zero is valid); the
             // error is read on the same thread right after
             unsafe {
