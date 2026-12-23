@@ -7,7 +7,7 @@ use ee_sim::world::effect_store::EffectStore;
 /// TEST ONLY (tools/sim_capture.py EFMU): the manager's state folded into six words: the last handle, the index's,
 /// the list's and the destruction queue's sizes, and an FNV-1a 64 (low, high) of the index (handle, the effect's
 /// kind and own handle, in handle order), the list (own handle and kind from the head) and the queue.
-pub fn capture_words(s: &EffectStore, record: &dyn Fn(usize) -> (u32, u32)) -> [u32; 6] {
+pub fn capture_words<K: Copy + Ord>(s: &EffectStore<K>, record: &dyn Fn(K) -> (u32, u32)) -> [u32; 6] {
     /// FNV-1a 64 over little-endian words
     struct Fnv(u64);
     impl Fnv {
@@ -28,13 +28,11 @@ pub fn capture_words(s: &EffectStore, record: &dyn Fn(usize) -> (u32, u32)) -> [
         cursor = u64::from(handle) + 1;
     }
     let mut listed = 0u32;
-    let mut effect = s.head();
-    while effect != 0 {
+    for effect in std::iter::successors(s.head(), |&effect| s.next(effect)) {
         let (kind, own) = record(effect);
         hash.word(own);
         hash.word(kind);
         listed += 1;
-        effect = s.next(effect);
     }
     for i in 0..s.destroyed_len() {
         hash.word(s.destroyed_at(i));
@@ -52,10 +50,10 @@ mod capture_tests {
         let a = s.add(0x100, true, 0);
         let b = s.add(0x200, true, 0);
         s.queue_destroy(a);
-        let words = capture_words(&s, &|e| ((e / 0x100) as u32, if e == 0x100 { a } else { b }));
+        let words = capture_words(&s, &|e| (e / 0x100, if e == 0x100 { a } else { b }));
         assert_eq!(words[0], s.last_handle());
         assert_eq!(words[1..4], [2, 2, 1]);
-        let empty = capture_words(&EffectStore::new(), &|_| (0, 0));
+        let empty = capture_words(&EffectStore::<u32>::new(), &|_| (0, 0));
         assert_eq!(empty[4..], [0x84222325, 0xcbf29ce4]);
         assert_ne!(words[4..], empty[4..]);
     }

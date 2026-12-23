@@ -6,7 +6,7 @@ mod checkpoint;
 #[path = "native_projectiles.rs"]
 mod native_projectiles;
 
-use super::{tracer::Projectile, EffectAction, EffectKey, EffectStore, EffectTick, EffectUpdate};
+use super::{tracer::Projectile, EffectAction, EffectStore, EffectTick, EffectUpdate};
 use crate::ids::{UnitHandle, UnitId};
 use crate::units::{step::UnitStep, FinalRelease};
 use crate::world::{
@@ -74,7 +74,7 @@ impl Attachment {
                         let key = session.store.find(handle);
                         // An obsolete or malformed child must not cancel
                         // a projectile or an unrelated unit's emitter.
-                        if session.holders.get(&key).is_some_and(|held| {
+                        if key.and_then(|key| session.holders.get(&key)).is_some_and(|held| {
                             held.attachment == unit && matches!(held.binding.attachment, Some(Self::Emitter { .. }))
                         }) {
                             session.store.queue_destroy(handle);
@@ -131,11 +131,15 @@ struct Holders {
     released_once: bool,
 }
 
+/// A held effect's number, counted up from 1.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+struct HeldKey(u64);
+
 #[derive(Debug, Default)]
 pub(crate) struct Projectiles {
-    store: EffectStore,
-    holders: BTreeMap<EffectKey, Holders>,
-    next: EffectKey,
+    store: EffectStore<HeldKey>,
+    holders: BTreeMap<HeldKey, Holders>,
+    last: HeldKey,
 }
 
 impl Projectiles {
@@ -143,8 +147,8 @@ impl Projectiles {
     /// as projectiles. Their attachment is the source part, never the parent
     /// complex unit whose retirement count is checked during the walk.
     fn admit(&mut self, mut held: Holders, reserved: Option<EffectHandle>, flight: Option<Projectile>) {
-        self.next = self.next.checked_add(1).expect("effect key space exhausted");
-        let key = self.next;
+        self.last = HeldKey(self.last.0.checked_add(1).expect("effect key space exhausted"));
+        let key = self.last;
         let handle = self.store.admit(key, reserved.is_none(), reserved.unwrap_or_default().0, flight);
         held.handle = handle;
         if flight.is_none() && held.binding.attachment.is_none() {
@@ -158,11 +162,11 @@ impl Projectiles {
     /// arena entries predate the new projectile holders. Neither transfer
     /// can cause a last release.
     pub(crate) fn swap(&mut self, units: &mut Units, pair: UnitSwap) {
-        let mut key = self.store.head();
-        while key != 0 {
+        let mut walk = self.store.head();
+        while let Some(key) = walk {
+            walk = self.store.next(key);
             let held = self.holders.get_mut(&key).expect("indexed effect");
             if held.binding.keeps_unit || matches!(held.binding.attachment, Some(Attachment::Farm)) {
-                key = self.store.next(key);
                 continue;
             }
             let mut transfer = |id: &mut UnitId| {
@@ -182,11 +186,10 @@ impl Projectiles {
             } else {
                 self.store.rebind_projectile(key, Some(held.attachment), held.target);
             }
-            key = self.store.next(key);
         }
     }
 
-    fn release(&mut self, key: EffectKey) -> Option<Holders> {
+    fn release(&mut self, key: HeldKey) -> Option<Holders> {
         let held = self.holders.get_mut(&key).expect("held effect");
         if !held.released_once {
             held.released_once = true;
@@ -359,7 +362,7 @@ fn release(world: &mut crate::World, id: UnitId) -> Option<FinalRelease> {
 
 /// Keep the queue and the target transform in one snapshot. Only damage
 /// notification and last-holder teardown can reenter the simulation.
-fn prepare(world: &mut crate::World, update: &mut EffectUpdate) -> Option<Pending> {
+fn prepare(world: &mut crate::World, update: &mut EffectUpdate<HeldKey>) -> Option<Pending> {
     loop {
         let projectiles = world.offline_projectiles.as_mut()?;
         match update.advance(&mut projectiles.store)? {

@@ -670,7 +670,7 @@ fn effect_holders_survive_handle_reuse_without_releasing_the_replacement() {
         effects.queue_destroy(first);
         assert_eq!(effects.take_destroyed(), Some(first));
         store.update(|sim_world| owner.release_effect_unit(Some(unit), held, sim_world));
-        effects.unlink(effects.find(first));
+        effects.unlink(effects.find(first).unwrap());
         assert!(effects.erase(first));
         assert_eq!(effects.head(), effects.find(second));
         assert_eq!(store.inspect(|w| w.units().holders(next)), Some(2));

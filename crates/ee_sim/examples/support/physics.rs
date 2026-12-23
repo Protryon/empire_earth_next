@@ -224,7 +224,8 @@ pub(super) struct Driver {
     passengers: Option<[u64; 2]>,
     ambient: [u64; 2],
     technology: TechNodeId,
-    effects: EffectStore,
+    /// By passenger.
+    effects: EffectStore<usize>,
     pub(super) time_of_day: f32,
     pub(super) yaw: f32,
     next_environment: u32,
@@ -775,15 +776,13 @@ impl Driver {
         for event in events {
             match event {
                 Event::Ignite(slot, handle) => {
-                    let key = slot + 1;
-                    assert_eq!(self.effects.find(handle.0), 0);
-                    self.effects.add(key, false, handle.0);
-                    assert_eq!(self.effects.find(handle.0), key);
+                    assert_eq!(self.effects.find(handle.0), None);
+                    self.effects.add(slot, false, handle.0);
+                    assert_eq!(self.effects.find(handle.0), Some(slot));
                 }
                 Event::SeatOut(_) | Event::LocalPlayerOut | Event::Preload(_) | Event::SavedGroup(_) => {}
                 Event::Finish(handle) => {
-                    let key = self.effects.find(handle.0);
-                    assert_ne!(key, 0, "finish must follow ignition");
+                    let key = self.effects.find(handle.0).expect("finish must follow ignition");
                     self.effects.unlink(key);
                     assert!(self.effects.erase(handle.0));
                 }

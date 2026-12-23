@@ -275,14 +275,14 @@ mod tests {
             self.effects[crate::gfx::effect_reads::graphic_handle(effect) - 1]
         }
         fn next(&mut self, effect: Option<EffectId>, _: &ee_sim::World) -> Option<EffectId> {
-            let next = effect.map_or(0, |e| e.key());
-            EffectId::from_key(if next < self.decals.len() { next + 1 } else { 0 })
+            let next = effect.map_or(0, |e| e.index() + 1);
+            (next < self.decals.len()).then(|| EffectId::pack(next as u32, 0))
         }
         fn matches(&mut self, effect: EffectId, test: &dyn Fn(&EeGfxEffectRecord) -> bool) -> bool {
-            test(&self.decals[effect.key() - 1])
+            test(&self.decals[effect.index()])
         }
         fn renew(&mut self, effect: EffectId) {
-            self.decals[effect.key() - 1].ambient.age = 0.0;
+            self.decals[effect.index()].ambient.age = 0.0;
         }
         fn height(&mut self, _point: &Ge3DPoint, world: &ee_sim::World) -> f32 {
             world.map().map_or(7.0, |map| map.tile_by_array_index(0).unwrap().height())
