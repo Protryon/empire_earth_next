@@ -183,12 +183,7 @@ impl UnitHost for Host<'_> {
     fn place_wall(&mut self, player: PlayerId) {
         let tool = self.tools.wall.snapshot();
         let Some(technology) = tool.technology else { return };
-        let wall = SewWall {
-            start: (tool.start.x, tool.start.y),
-            end: (tool.end.x, tool.end.y),
-            player,
-            technology,
-        };
+        let wall = SewWall { start: (tool.start.x, tool.start.y), end: (tool.end.x, tool.end.y), player, technology };
         self.placements.wall.payload.place_wall(wall);
     }
 

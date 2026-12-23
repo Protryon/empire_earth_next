@@ -118,7 +118,6 @@ fn the_controls_answer_nothing_without_a_form() {
     assert!(!h.label_differs(HudControl::Population));
     assert!(!h.has_message_text() && !h.has_message_portrait());
     assert!(!h.mouse_captured() && !h.mode_captured());
-    assert!(!h.is_visible());
     assert_eq!(h.base_copy_data(), 0);
     assert!(!h.has_player(world));
     assert!(fake.log.is_empty());

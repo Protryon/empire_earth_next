@@ -107,7 +107,6 @@ impl EventEffects for Fake {
     fn refresh_group(&mut self, group: usize, _: &mut crate::World) {
         self.groups.push(group)
     }
-    fn background(&mut self, _: &mut crate::World) {}
     fn swap_graphic(
         &mut self,
         _progress: AnimationProgress,

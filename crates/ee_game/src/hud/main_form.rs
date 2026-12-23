@@ -305,8 +305,6 @@ pub(crate) trait FormHost {
     fn set_entity_group_field(&mut self, group: ControlGroup);
     fn clear_entity_group(&mut self);
     fn set_main_panel(&mut self, panel: MainPanel);
-    /// `mMediaID`, -1 for none.
-    fn set_media_id(&mut self, media: i32);
     /// `mB5F0`.
     fn set_b5f0(&mut self, value: bool);
     fn hot_key_mode(&mut self) -> HotKeyMode;
@@ -325,10 +323,6 @@ pub(crate) trait FormHost {
     fn scroll_at_edges(&mut self, world: &mut World);
     /// `UpdateCursorKind()`.
     fn update_cursor(&mut self, world: &mut World);
-    /// `GetManager()->GetCurrentForm() == this`.
-    fn is_current(&mut self) -> bool;
-    /// `GetManager()->IsFormVisible(this)`.
-    fn is_visible(&mut self) -> bool;
     /// `GetManager()->ForceUIUpdate()`.
     fn force_ui_update(&mut self);
     /// `gUserInterface->UpdateJITManufacturing()` when there is a `gUserInterface`.
@@ -547,18 +541,6 @@ pub(crate) trait FormHost {
     fn blink_civ_builder_button(&mut self, blinking: bool, world: &mut World);
     /// `EEUISCIFormManager::Get()->SetBlinking(blinking)`.
     fn blink_briefing(&mut self, blinking: bool);
-    /// The old media = `EEMedia::Get(mMediaID)`, held: it exists.
-    fn hold_old_media(&mut self) -> bool;
-    /// The current player's `mTechnologies->mMediaID`.
-    fn player_media(&mut self, world: &mut World) -> i32;
-    /// `gWorld.mUsingCarbon`.
-    fn uses_carbon(&mut self, world: &mut World) -> bool;
-    /// The media = `EEMedia::Get(media)`, held: it exists.
-    fn hold_media(&mut self, media: i32) -> bool;
-    /// The held media's `LoadMedia()`.
-    fn load_media(&mut self);
-    /// The old media's `UnloadMedia()`.
-    fn unload_old_media(&mut self);
 }
 
 /// The calls that ended with the toolkit: the selection flag of the panels' drawing, the error log's list, the damage
@@ -590,6 +572,12 @@ pub enum Retired {
     GrabScroll,
     /// The cancel button's event on both releases.
     CancelEvent,
+    /// `mMediaID = -1`.
+    NoBackgroundMedia,
+    /// `UpdateBackgroundMedia`: the epoch's pictures behind the panels. The HUD draws its own.
+    BackgroundMedia {
+        only_if_visible: bool,
+    },
 }
 
 /// `UMCeil`: rounded to nearest (`lrintf`), then up when below the value.
@@ -1030,7 +1018,8 @@ pub(crate) fn construct(h: &mut impl FormHost, world: &mut World) {
     for action in [FormAction::MouseClick, FormAction::Lasso, FormAction::Build, FormAction::Calamity] {
         h.create_action(action);
     }
-    h.set_media_id(-1);
+    #[cfg(test)]
+    h.retired(Retired::NoBackgroundMedia);
     #[cfg(test)]
     h.retired(Retired::ClearEntityGroupSet);
     #[cfg(test)]
@@ -1191,7 +1180,6 @@ pub(crate) fn start_targeting(h: &mut impl FormHost, mode: MouseMode, world: &mu
 /// Each request carries only the data its handler needs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum HudUpdate {
-    BackgroundMedia { only_if_visible: bool },
     BackgroundVisibility(bool),
     HideMessages,
     PauseText { victory: bool },
@@ -1203,7 +1191,6 @@ pub(crate) enum HudUpdate {
 impl HudUpdate {
     pub(crate) fn apply(self, host: &mut impl FormHost, world: &mut World) {
         match self {
-            Self::BackgroundMedia { only_if_visible } => update_background_media(host, only_if_visible, world),
             Self::BackgroundVisibility(true) => show_all_backgrounds(host),
             Self::BackgroundVisibility(false) => hide_all_backgrounds(host),
             Self::HideMessages => hide_messages(host),
@@ -1214,9 +1201,6 @@ impl HudUpdate {
         }
     }
 }
-
-/// The form's default background media (`mMediaID` when none), the carbon one.
-pub const EE_SCREENS_MF_MEDIA_CARBON: i32 = 0x377;
 
 /// The game window's size as the original's floats.
 fn window_size(h: &mut impl FormHost) -> (f32, f32) {
@@ -1274,7 +1258,8 @@ pub(crate) fn open(h: &mut impl FormHost, world: &mut World) {
     h.blink_briefing(info);
     h.fill_unit_hack();
     h.open_main_group(world);
-    update_background_media(h, false, world);
+    #[cfg(test)]
+    h.retired(Retired::BackgroundMedia { only_if_visible: false });
     h.set_shown(HudControl::MiniMap, true);
     h.set_main_panel(MainPanel::Unit);
     set_entity_group(h, ControlGroup::Unit, world);
@@ -1299,47 +1284,14 @@ pub(crate) fn unit_panels_off(h: &mut impl FormHost) {
 }
 
 /// `EEUIFMainGame::Close` (0x264cf1): the messages hidden, the UI's render object back to the graphics thread, the
-/// backgrounds' media unloaded, the sound's latency 200, the base's closing.
-pub(crate) fn close(h: &mut impl FormHost, world: &mut World) {
+/// sound's latency 200, the base's closing.
+pub(crate) fn close(h: &mut impl FormHost) {
     hide_messages(h);
     h.post_ui_render_object();
-    update_background_media(h, false, world);
+    #[cfg(test)]
+    h.retired(Retired::BackgroundMedia { only_if_visible: false });
     h.set_sound_latency(200);
     h.base_close();
-}
-
-/// `EEUIFMainGame::UpdateBackgroundMedia` (0x264b4b): with a player whose tech tree exists (and the form visible
-/// when asked), the backgrounds take the epoch's media (the carbon one when carbon is used): textures 8 on 0x67..0x6a
-/// and 0x64, 4 on 0x6b..0x7c, the old media unloaded once the new one loaded, the whole window redrawn when the form
-/// is current; otherwise the old media unloaded and none kept.
-pub(crate) fn update_background_media(h: &mut impl FormHost, only_if_visible: bool, world: &mut World) {
-    let old = h.hold_old_media();
-    if h.has_player(world) && h.has_technologies(world) && (!only_if_visible || h.is_visible()) {
-        let mut media = h.player_media(world);
-        h.set_media_id(media);
-        if h.uses_carbon(world) {
-            media = EE_SCREENS_MF_MEDIA_CARBON;
-            h.set_media_id(media);
-        }
-        if h.hold_media(media) {
-            h.load_media();
-            if old {
-                h.unload_old_media();
-            }
-        }
-        if h.is_current() {
-            #[cfg(test)]
-            {
-                h.retired(Retired::SetAllControlsDirty);
-                h.retired(Retired::DamageWindow);
-            }
-        }
-    } else {
-        if old {
-            h.unload_old_media();
-        }
-        h.set_media_id(-1);
-    }
 }
 
 /// `EEUIFMainGame::ShowAllBackgrounds` (0x26568e): the backgrounds 0x67..0x7c but 0x6b and the unit panels'

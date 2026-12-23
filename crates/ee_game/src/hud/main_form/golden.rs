@@ -363,6 +363,36 @@ impl<T: Trace> FormHost for T {
                     self.dirty([view[0], view[1], view[2] - 1.0, view[3] - 1.0]);
                 }
             }
+            Retired::NoBackgroundMedia => self.set_field(Field::MediaId, -1),
+            Retired::BackgroundMedia { only_if_visible } => {
+                // the epoch's picture, or the one of a game that uses carbon
+                const CARBON: i64 = 0x377;
+                let old = self.t(Op::MediaOld);
+                let player = self.t(Op::HasPlayer) && self.t(Op::HasTechs);
+                if player && (!only_if_visible || self.t(Op::FormVisible)) {
+                    let mut media = self.a(Op::PlayerMediaId, 0) as i32;
+                    self.set_field(Field::MediaId, media.into());
+                    if self.t(Op::UsingCarbon) {
+                        media = CARBON as i32;
+                        self.set_field(Field::MediaId, CARBON);
+                    }
+                    if self.a(Op::Media, media.into()) != 0 {
+                        self.a(Op::MediaLoad, 1);
+                        if old {
+                            self.a(Op::MediaLoad, 0);
+                        }
+                    }
+                    if self.t(Op::IsCurrent) {
+                        self.retired(Retired::SetAllControlsDirty);
+                        self.retired(Retired::DamageWindow);
+                    }
+                } else {
+                    if old {
+                        self.a(Op::MediaLoad, 0);
+                    }
+                    self.set_field(Field::MediaId, -1);
+                }
+            }
             Retired::CreateErrorLock => {
                 self.a(Op::CreateErrorLock, 0);
             }
@@ -525,9 +555,6 @@ impl<T: Trace> FormHost for T {
     fn set_main_panel(&mut self, panel: MainPanel) {
         self.set_field(Field::CurrentGroup, panel as i64)
     }
-    fn set_media_id(&mut self, media: i32) {
-        self.set_field(Field::MediaId, media.into())
-    }
     fn set_b5f0(&mut self, value: bool) {
         self.set_field(Field::B5f0, value.into())
     }
@@ -554,12 +581,6 @@ impl<T: Trace> FormHost for T {
     }
     fn update_cursor(&mut self, _: &mut World) {
         self.a(Op::UpdateCursor, 0);
-    }
-    fn is_current(&mut self) -> bool {
-        self.t(Op::IsCurrent)
-    }
-    fn is_visible(&mut self) -> bool {
-        self.t(Op::FormVisible)
     }
     fn force_ui_update(&mut self) {
         self.a(Op::ForceUiUpdate, 0);
@@ -885,24 +906,6 @@ impl<T: Trace> FormHost for T {
     }
     fn blink_briefing(&mut self, blinking: bool) {
         self.ab(Op::Blinking, 1, blinking.into());
-    }
-    fn hold_old_media(&mut self) -> bool {
-        self.t(Op::MediaOld)
-    }
-    fn player_media(&mut self, _: &mut World) -> i32 {
-        self.a(Op::PlayerMediaId, 0) as i32
-    }
-    fn uses_carbon(&mut self, _: &mut World) -> bool {
-        self.t(Op::UsingCarbon)
-    }
-    fn hold_media(&mut self, media: i32) -> bool {
-        self.a(Op::Media, media.into()) != 0
-    }
-    fn load_media(&mut self) {
-        self.a(Op::MediaLoad, 1);
-    }
-    fn unload_old_media(&mut self) {
-        self.a(Op::MediaLoad, 0);
     }
 }
 

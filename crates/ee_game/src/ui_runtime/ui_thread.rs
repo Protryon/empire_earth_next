@@ -92,7 +92,6 @@ pub(crate) trait MessageHost {
 
     /// The local player's epoch name in the title.
     fn show_epoch_name(&mut self, world: &mut World);
-    fn update_background_media(&mut self, world: &mut World);
     fn refresh_group(&mut self);
     /// The icon bar updated, its post acknowledged.
     fn update_icon_bar(&mut self, world: &mut World);
@@ -204,7 +203,6 @@ pub(crate) fn handle_signal(h: &mut impl MessageHost, signal: UiSignal, world: &
         }
         UiSignal::LoadFromEditor => h.load_from_editor(world),
         UiSignal::ShowEpochName => h.show_epoch_name(world),
-        UiSignal::BackgroundMedia => locked(h, &[UiLock::WorldRead], |h| h.update_background_media(world)),
         UiSignal::Event(event) => {
             h.pause_graphics();
             locked(h, &[UiLock::WorldRead], |h| h.process_event(&event, world));

@@ -3,12 +3,12 @@
 use crate::civilization::CivSource;
 use crate::hud::hud_views;
 use crate::iced_ui;
+use crate::physics::PhysicsTimer;
 use crate::ui_host::game_calls::string;
 use crate::ui_host::game_cpp::{Cpp, EeScreensShimOut as Out, EeScreensShimText as Text};
 use crate::ui_host::ui_calls::{new_client, pause_graphics};
 use crate::ui_runtime::ui_game::{LoadType, StartHost};
 use crate::ui_runtime::ui_objects::{self, EeScreensUserInterfaceFields};
-use crate::physics::PhysicsTimer;
 use crate::ui_runtime::world_stack;
 use ee_base::fs::FileHandle;
 use ee_base::string_ids;

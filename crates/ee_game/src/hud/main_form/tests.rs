@@ -410,12 +410,12 @@ fn golden_main_form_members() {
             "a" => activate(&mut h, world),
             "d" => deactivate(&mut h, world),
             "o" => open(&mut h, world),
-            "c" => close(&mut h, world),
+            "c" => close(&mut h),
             "p" => {
                 let result = draw_polygons(&mut h);
                 assert_eq!(result, h.calls[h.at - 1].head[3], "line {}: DrawPolygons' result", k + 1);
             }
-            "m" => HudUpdate::BackgroundMedia { only_if_visible: a != 0 }.apply(&mut h, world),
+            "m" => h.retired(Retired::BackgroundMedia { only_if_visible: a != 0 }),
             "s" | "h" => HudUpdate::BackgroundVisibility(kind == "s").apply(&mut h, world),
             "x" => HudUpdate::HideMessages.apply(&mut h, world),
             "t" => HudUpdate::PauseText { victory: a != 0 }.apply(&mut h, world),

@@ -14,8 +14,8 @@ use crate::input::mouse_modes::*;
 use crate::rts::mouse::PointerShape;
 use crate::ui_host::game_cpp::{Cpp, EeScreensShimLongOut as OutL};
 use crate::ui_runtime::cpp_events::ScreenEvent;
+use crate::ui_runtime::ui_objects;
 use crate::ui_runtime::world_form::{self, FormKey};
-use crate::ui_runtime::{ui_objects, world_stack};
 use ee_audio::sound::managerobj::{current as sound_manager, SampleId};
 use ee_base::lle_enums::KeyCode;
 use ee_sim::World;
@@ -207,9 +207,6 @@ impl<C: Cpp> FormHost for Host<'_, '_, C> {
     fn set_main_panel(&mut self, panel: MainPanel) {
         self.write(|r| r.mCurrentGroup = panel);
     }
-    fn set_media_id(&mut self, media: i32) {
-        self.write(|r| r.mMediaID = media);
-    }
     fn set_b5f0(&mut self, value: bool) {
         self.write(|r| r.mB5F0 = value);
     }
@@ -239,12 +236,6 @@ impl<C: Cpp> FormHost for Host<'_, '_, C> {
     }
     fn update_cursor(&mut self, world: &mut World) {
         self.c.mf_update_cursor(self.rec, world);
-    }
-    fn is_current(&mut self) -> bool {
-        world_stack::current_key() == self.form()
-    }
-    fn is_visible(&mut self) -> bool {
-        world_stack::is_visible(self.form())
     }
     fn force_ui_update(&mut self) {
         ui_objects::request_input_update();
@@ -668,23 +659,6 @@ impl<C: Cpp> FormHost for Host<'_, '_, C> {
     fn blink_briefing(&mut self, blinking: bool) {
         crate::ui_host::game_calls::blink_briefing(self.c, blinking);
     }
-    fn hold_old_media(&mut self) -> bool {
-        self.c.mf_media_old_load(self.rec);
-        self.c.mf_has_media_old(self.rec)
-    }
-    fn player_media(&mut self, world: &mut World) -> i32 {
-        self.c.mf_player_media_id(world) as i32
-    }
-    fn uses_carbon(&mut self, world: &mut World) -> bool {
-        self.c.mf_using_carbon(world)
-    }
-    fn hold_media(&mut self, media: i32) -> bool {
-        self.c.mf_media_get(self.rec, media.into());
-        self.c.mf_has_media(self.rec)
-    }
-    // The HUD draws its own backgrounds.
-    fn load_media(&mut self) {}
-    fn unload_old_media(&mut self) {}
 }
 
 impl<C: Cpp> MouseHost for Host<'_, '_, C> {

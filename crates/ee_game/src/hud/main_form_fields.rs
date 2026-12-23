@@ -193,7 +193,6 @@ pub struct EeScreensMainFormFields {
     /// the interface state (5: gate, 6: wall, 0x11: no scrolling)
     pub mUIState: MouseMode,
     /// the background media (-1: none)
-    pub mMediaID: i32,
     /// the controls the main panel shows, and which panel that is
     pub mEntityGroup: Option<crate::hud::main_form::ControlGroup>,
     pub mCurrentGroup: crate::hud::main_form::MainPanel,
@@ -356,7 +355,7 @@ mod tests {
         let scope = crate::sim_world::WorldScope::read();
         let mut call = crate::hud::hud_direct::FormCallHead::new(&scope);
         call.o.mForm = Some(form);
-        assert_eq!(call.with_fields(|fields| fields.mMediaID), Some(0));
+        assert_eq!(call.with_fields(|fields| fields.mElapsed), Some(0));
         assert!(call.owner.is_some());
         assert!(call.session.is_some());
         replace_group(address, true);

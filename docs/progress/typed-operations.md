@@ -507,18 +507,26 @@ when the launch goes on. `lan_game.py --leave-launch back|dissolve|close` plays 
 
 ### The constants that are left
 
-86 in `hud`, `menu`, `ui_runtime` and `input`, without the numbers of recorded cases and tests.
+44 in `hud`, `menu`, `ui_runtime` and `input`, without the numbers of recorded cases and tests.
 
-| Constants | Number | Why |
+| Constants | Number | Why they stay |
 | --- | --- | --- |
-| Limits and sizes: chat lines, icons of a bar, characters of a name, rows of a form, sound channels, events a call may run | 9 | They stay. They are amounts |
-| Control numbers and places of rows: name boxes, the first row of the diplomacy form, the trades, the saved groups, the formations, the bars of the loading screen, the statistics' labels | 11 | They stay. Each stands beside the one function that turns it into a number of `dbuicontrols` |
-| Columns of a table or a file: the statistics' series, the files of an intro, the slot of a key | 13 | They stay, but the series of epochs is named in two files |
-| Cells of a frame and colours of the mini map | 8 | They stay: indexes into a picture and a palette |
-| The settings' "Custom", any checksum, a line for help only, the first event of the main game | 4 | They stay. One value with a meaning of its own |
-| `EE_SCREENS_UM_*` and the template of the texture combo | 14 | Three are read by the game. The other 11 serve recorded cases only and belong in `ui_manager/legacy.rs` |
-| "No technology" (100000 three times), "no icon", "no slot" | 5 | They should be an `Option` |
-| Result codes of the old calls (0, 9, 13) and the read access | 11 | They should be a `Result` |
-| The volcano's technology, the carbon media, a unit's actions and goal, the camera's modes, physics messages, the load percent message, the old statistics form | 11 | They should have the simulation's or the queue's own type |
+| Limits and sizes: chat lines, icons of a bar, characters of a name, rows of a form, sound channels, events a call may run | 9 | They are amounts |
+| Control numbers and places of rows: name boxes, the first row of the diplomacy form, the trades, the saved groups, the formations, the bars of the loading screen, the statistics' labels | 11 | Each stands beside the one function that turns it into a number of `dbuicontrols` |
+| Columns of a table or a file: the statistics' series, the files of an intro, the slot of a key | 12 | They are indexes |
+| Cells of a frame and colours of the mini map | 8 | Indexes into a picture and a palette |
+| The settings' "Custom", any checksum, a line for help only, the first event of the main game | 4 | One value with a meaning of its own |
 
-So 45 stay and 41 can still go.
+### Eighteenth round: the last 42 that could go
+
+- The settings' controls that the port adds stand in one table (`ADDED_CONTROLS`) with what the game reads of them. The
+  toolkit's places and the lobby form's engine column are in the replay of the C++ manager.
+- "No technology" (100000), "no icon" (100) and "no slot" (255) are `Option`s and a flag.
+- The selections of the settings' combo and list boxes are `Option<u32>`. The table reads of the hot keys and of the HUD's
+  form return the file system's `Result`. The unit hack's test lost one case, a list box's code 7: a list box gives a
+  line or none.
+- The camera's modes, the physics' timer and the load percent message have a type or the queue's own name; the volcano is
+  `known::tech::ZZZVOLCANO`; the hot keys compare with the simulation's actions and goals.
+- The epoch's background media went with its number: the form looked the picture up and nobody drew it. So did the
+  message for it (0x403) that a scenario's effect and a change of player posted. The recorded traces of the form still ask
+  the test host for all of it; the recorded message 0x403 joins those that nothing posts.

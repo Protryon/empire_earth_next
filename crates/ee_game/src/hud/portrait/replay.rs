@@ -1,6 +1,6 @@
 //! Historical controls and the numeric trace format are test-only.
-use ee_sim::tech_tree_ids::EETechTreeTechID;
 use super::*;
+use ee_sim::tech_tree_ids::EETechTreeTechID;
 
 /// The original's "no improvement".
 const NO_IMPROVEMENT: i64 = 0x10;

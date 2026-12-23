@@ -316,9 +316,7 @@ impl SettingsControls {
         let mut view = FixtureView::default();
         for (&i, c) in &self.controls {
             match c.kind {
-                Kind::Combo | Kind::List => {
-                    view.combos.push((i, c.selection, c.lines.clone()))
-                }
+                Kind::Combo | Kind::List => view.combos.push((i, c.selection, c.lines.clone())),
                 Kind::Check | Kind::Radio => view.checks.push((i, c.checked)),
                 Kind::Slider { .. } => view.ranges.push((i, c.range)),
                 Kind::Other => {}

@@ -198,16 +198,7 @@ fn placement_in_mode_1() {
     hack.place_unit(&mut h, [9.0, 9.0], sim_world);
     assert_eq!(
         h.log,
-        [
-            "tile 2 2",
-            "tile 2 2",
-            "place 2 2 2 1",
-            "tile 2 2",
-            "place 2 2 2 5",
-            "tile 2 2",
-            "place 2 2 2 2",
-            "tile 9 9",
-        ]
+        ["tile 2 2", "tile 2 2", "place 2 2 2 1", "tile 2 2", "place 2 2 2 5", "tile 2 2", "place 2 2 2 2", "tile 9 9",]
     );
 }
 

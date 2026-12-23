@@ -197,9 +197,6 @@ impl<R: RecordHost> MessageHost for R {
     fn show_epoch_name(&mut self, _: &mut World) {
         self.ask(Op::ShowEpochName, &[]);
     }
-    fn update_background_media(&mut self, _: &mut World) {
-        self.ask(Op::BackgroundMedia, &[]);
-    }
     fn refresh_group(&mut self) {
         self.ask(Op::RefreshGroup, &[]);
     }
@@ -410,13 +407,13 @@ fn splash_by_id(recorded: Vec<[i64; 5]>) -> Vec<[i64; 5]> {
 }
 
 /// The recorded message as the signal it is now. None: nothing posts it (the updating flag, the message of the day,
-/// the server picker, the movies, the lobby's transfer progress), or the loop takes it.
+/// the server picker, the movies, the lobby's transfer progress, the epoch's
+/// background), or the loop takes it.
 fn signal(message: u32, p1: i64, p2: i64, recorded: &[[i64; 5]]) -> Option<UiSignal> {
     let form = FormKey::from_word(p1 as usize);
     let key = p1 as usize;
     Some(match message {
         0x12 | 0x401 => UiSignal::Quit,
-        0x403 => UiSignal::BackgroundMedia,
         0x404 => UiSignal::ShowEpochName,
         0x407 => UiSignal::StartLoading,
         0x40a => UiSignal::LoadPercent(p1 as u32),

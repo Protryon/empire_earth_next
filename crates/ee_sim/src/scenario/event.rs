@@ -645,7 +645,6 @@ pub trait EventEffects {
     fn set_hit_points(&mut self, unit: UnitHandle, value: i32, sim_world: &mut crate::World);
     fn class_media(&mut self, upgrade: StatsHandle, slot: MediaSlot, value: NonZeroUsize, sim_world: &mut crate::World);
     fn refresh_group(&mut self, group: usize, sim_world: &mut crate::World);
-    fn background(&mut self, sim_world: &mut crate::World);
     fn swap_graphic(
         &mut self,
         progress: AnimationProgress,
@@ -1198,13 +1197,8 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
                 0
             }
             EventAction::UnitModel(player, media) => self.unit_model(player, media, sim_world),
-            EventAction::RefreshBackground => {
-                self.h.background(sim_world);
-                if p == self.h.current_player(sim_world) {
-                    self.h.background(sim_world);
-                }
-                0
-            }
+            // the HUD draws the epoch's background itself
+            EventAction::RefreshBackground => 0,
             EventAction::Research(target) => self.h.research(target, sim_world),
             EventAction::Button { player, asset, target } => self.button(player, asset, target, sim_world),
             EventAction::UnitSound(media, sound) => self.unit_sound(&e, media, sound, sim_world),

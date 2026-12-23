@@ -33,7 +33,7 @@ pub(crate) fn lifecycle(form: &WorldForm, slot: Slot, world: &mut World) -> isiz
                 with_host(call, |host| main_form::open(host, world));
             }
             Slot::Close => {
-                with_host(call, |host| main_form::close(host, world));
+                with_host(call, |host| main_form::close(host));
                 crate::hud::icon_bar_ops::sounds(&mut Ffi, false);
                 crate::iced_ui::hud_model::close();
                 if crate::lobby::shell::take_game_return() {
