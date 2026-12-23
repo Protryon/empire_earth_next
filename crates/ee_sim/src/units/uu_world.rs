@@ -14,7 +14,7 @@
 // (`!(a > b)`) are kept as written: they differ from the flipped comparison for a NaN.
 #![allow(clippy::unnecessary_cast, clippy::neg_cmp_op_on_partial_ord)]
 
-use crate::ids::{PlayerHandle, UnitClassHandle, UnitHandle};
+use crate::ids::{GroupId, MapHandle, PlayerHandle, TileHandle, UnitClassHandle, UnitHandle};
 use std::collections::BTreeMap;
 
 use crate::units::msvc_sort;
@@ -33,7 +33,7 @@ use std::f32::consts::{FRAC_2_PI, FRAC_PI_2, PI, TAU};
 
 /// A path search window bounded by the map from which it was computed.
 pub struct SearchWindow {
-    pub map: u64,
+    pub map: Option<MapHandle>,
     pub bounds: [i32; 4],
 }
 
@@ -91,16 +91,16 @@ pub struct EeUnitsUuSoundView {
 /// A borrowed view for wall assignments, escape routes and editor spacing.
 pub trait WorldSearch: super::uu::SearchTerrain {
     fn valid_ground(&mut self, at: Tile) -> bool;
-    fn wall_crew(&mut self, group: u64, pieces: &[u64]) -> WallCrew;
+    fn wall_crew(&mut self, group: GroupId, pieces: &[Option<UnitHandle>]) -> WallCrew;
     fn record_assignment(&mut self, builder: Option<UnitHandle>, piece: Option<UnitHandle>);
-    fn group_unit(&mut self, group: u64, index: i32) -> Option<UnitHandle>;
+    fn group_unit(&mut self, group: GroupId, index: i32) -> Option<UnitHandle>;
     fn line_of_sight(&mut self, complex: Option<UnitHandle>) -> f32;
-    fn units_near(&mut self, center: [f32; 3], radius: f32) -> Vec<u64>;
+    fn units_near(&mut self, center: [f32; 3], radius: f32) -> Vec<UnitHandle>;
     fn placement_position(&mut self, unit: Option<UnitHandle>) -> [f32; 3];
     /// the scenario editor's unit under the mouse, when it is the player's transport with room for a unit of the
     /// type that may enter it (`EEEditorCanPlace`'s first test)
     fn editor_transport_takes(&mut self, player: Option<PlayerHandle>, unit_type: i32) -> bool;
-    fn spacing_candidates(&mut self, x: i32, y: i32) -> Vec<u64>;
+    fn spacing_candidates(&mut self, x: i32, y: i32) -> Vec<UnitHandle>;
 }
 
 /// The world's questions and writes of the round-2 bodies (the C++ in the game: `ee_units_uu_host_world`).
@@ -189,7 +189,7 @@ impl Dive {
 pub fn seabed_under(
     h: &mut dyn WorldSearch,
     unit: Option<UnitHandle>,
-    map: u64,
+    map: Option<MapHandle>,
     x: f32,
     y: f32,
     sim_world: &crate::World,
@@ -227,7 +227,7 @@ pub fn seabed_under(
 pub fn seabed_depth(
     h: &mut dyn WorldSearch,
     unit: Option<UnitHandle>,
-    map: u64,
+    map: Option<MapHandle>,
     at: [f32; 3],
     sim_world: &crate::World,
 ) -> f32 {
@@ -244,7 +244,7 @@ pub fn seabed_depth(
 pub fn adjust_dive_depth(
     h: &mut dyn WorldSearch,
     unit: Option<UnitHandle>,
-    map: u64,
+    map: Option<MapHandle>,
     at: [f32; 3],
     sim_world: &crate::World,
 ) -> f32 {
@@ -326,7 +326,7 @@ pub(super) fn unit_tiles_from(
 /// can, 3: those that can move on terrain 12). An empty list leaves the rectangle.
 pub fn selection_bounds<H: UuHost + ?Sized>(
     h: &mut H,
-    units: &[u64],
+    units: &[UnitHandle],
     bounds: &mut [f32; 4],
     filter: i32,
     sim_world: &crate::World,
@@ -345,10 +345,10 @@ pub fn selection_bounds<H: UuHost + ?Sized>(
     };
     h.read_placement(
         |reader| {
-            include_tile(reader.record(UnitHandle::from_u64(first)), true);
+            include_tile(reader.record(Some(first)), true);
             for &unit in &units[1..] {
-                let v = reader.record(UnitHandle::from_u64(unit));
-                let actor = super::unit_queries::UnitQueries { unit: UnitHandle::from_u64(unit), class: v.0.class_obj };
+                let v = reader.record(Some(unit));
+                let actor = super::unit_queries::UnitQueries { unit: Some(unit), class: v.0.class_obj };
                 let include = match filter {
                     1 => !reader.moves_on(actor, 1),
                     2 => reader.moves_on(actor, 1),
@@ -439,8 +439,13 @@ pub(super) fn gather_distance_squared(
 
 /// `EEIsFootprintVisibleTo` (0x24793c): whether the player sees a tile of the unit's footprint (its own tile for a
 /// one-tile unit); false without a map.
-pub fn footprint_visible(h: &mut dyn PlacementReader, unit: UuView, map: u64, player: Option<PlayerHandle>) -> bool {
-    if map == 0 {
+pub fn footprint_visible(
+    h: &mut dyn PlacementReader,
+    unit: UuView,
+    map: Option<MapHandle>,
+    player: Option<PlayerHandle>,
+) -> bool {
+    if map.is_none() {
         return false;
     }
     if unit.class().tile_size() > 1 {
@@ -451,12 +456,11 @@ pub fn footprint_visible(h: &mut dyn PlacementReader, unit: UuView, map: u64, pl
             if result {
                 break;
             }
-            let tile = h.tile_handle(map, t);
-            result = tile != 0 && h.sees_tile(tile, player);
+            result = h.tile_handle(map, t).is_some_and(|tile| h.sees_tile(tile, player));
         }
         result
     } else {
-        unit.0.tile != 0 && h.sees_tile(unit.0.tile, player)
+        unit.0.tile.is_some_and(|tile| h.sees_tile(tile, player))
     }
 }
 
@@ -468,13 +472,13 @@ pub fn enemies_around<H: WorldSearch + ?Sized>(
     h: &mut H,
     unit: Option<UnitHandle>,
     _sim_world: &crate::World,
-) -> Vec<u64> {
+) -> Vec<UnitHandle> {
     let u = h.record(unit).0;
     let sight = h.line_of_sight(u.complex);
     let near = h.units_near(u.location, sight);
     let mut out = Vec::new();
     for other in near {
-        let o = h.record(UnitHandle::from_u64(other)).0;
+        let o = h.record(Some(other)).0;
         if UuView(o).hit_points() > 0 && o.player != u.player && h.hostile(u.player, o.player_id) {
             out.push(other);
         }
@@ -515,7 +519,7 @@ pub fn escape_point<H: WorldSearch + ?Sized>(
 ) -> bool {
     let reach = lrintf(h.line_of_sight(complex));
     let mut attackers: Vec<(Option<UnitHandle>, f32)> =
-        enemies_around(h, unit, sim_world).into_iter().map(|a| (UnitHandle::from_u64(a), 0.0)).collect();
+        enemies_around(h, unit, sim_world).into_iter().map(|a| (Some(a), 0.0)).collect();
     if attackers.is_empty() {
         return false;
     }
@@ -563,7 +567,7 @@ pub fn escape_point<H: WorldSearch + ?Sized>(
                 *out = point;
             }
             let map = h.map_handle();
-            if h.tile_handle(map, [floor(out[0]), floor(out[1])]) != 0 {
+            if h.tile_handle(map, [floor(out[0]), floor(out[1])]).is_some() {
                 return true;
             }
         }
@@ -574,7 +578,7 @@ pub fn escape_point<H: WorldSearch + ?Sized>(
     let distance = if h.line_of_sight(complex) > 0.0 { h.line_of_sight(complex) * 0.5 } else { 1.0 };
     *out = move_in_direction(u.tile_x() as f32, u.tile_y() as f32, direction, lrintf(distance));
     let map = h.map_handle();
-    h.tile_handle(map, [floor(out[0]), floor(out[1])]) != 0
+    h.tile_handle(map, [floor(out[0]), floor(out[1])]).is_some()
 }
 
 // ---- the buildings' footprint and regions ----
@@ -592,13 +596,13 @@ pub(crate) fn footprint_order([x, y]: Tile, size: i32) -> impl Iterator<Item = T
 /// next tile, checking that the original map is still active.
 pub(super) fn link_footprint(
     mut step: super::step::UnitStep<'_>,
-    map: u64,
+    map: Option<MapHandle>,
     tiles: &mut impl Iterator<Item = Tile>,
     add: bool,
 ) -> Option<super::cu_records::FinalRelease> {
     let unit = step.handle?;
     for [x, y] in tiles {
-        let Some(active) = step.world.map_mut().filter(|m| map == 0 || m.as_handle() == map) else { break };
+        let Some(active) = step.world.map_mut().filter(|m| map.is_none() || m.key() == map) else { break };
         let Some(tile) = active.tile_mut(x.into(), y.into()) else { continue };
         if add {
             tile.add_unit_raw(unit);
@@ -615,10 +619,10 @@ pub(super) fn link_footprint(
 /// Keep a snapshot of the current tile only. Moving or killing an occupant
 /// can change a later tile, or the eligibility of the next unit on this one.
 struct SiteOccupants {
-    map: u64,
+    map: Option<MapHandle>,
     tiles: SiteTiles,
     at: Tile,
-    occupants: std::vec::IntoIter<u64>,
+    occupants: std::vec::IntoIter<Option<UnitHandle>>,
 }
 
 impl SiteOccupants {
@@ -628,8 +632,8 @@ impl SiteOccupants {
 
     fn next(&mut self, reader: &mut dyn PlacementReader) -> Option<Option<UnitHandle>> {
         loop {
-            if let Some(unit) = self.occupants.find(|&u| u != 0) {
-                return Some(UnitHandle::from_u64(unit));
+            if let Some(unit) = self.occupants.find(|unit| unit.is_some()) {
+                return Some(unit);
             }
             self.at = self.tiles.next()?;
             self.occupants = reader.occupants(self.map, self.at).into_iter();
@@ -820,7 +824,7 @@ impl SiteClearance {
                 continue;
             }
             let c = reader.record(o.complex).0;
-            if !UuView(o).is_valid() || o.tile == 0 || c.has_stats == 0 || c.class_fields.is_none() {
+            if !UuView(o).is_valid() || o.tile.is_none() || c.has_stats == 0 || c.class_fields.is_none() {
                 continue;
             }
             let cc = UuView(c).class();
@@ -854,7 +858,7 @@ impl SiteClearance {
 /// Retain the note through all callbacks, but resolve membership again
 /// after each assigned target. A callback can replace the next builder.
 pub struct WallCrew {
-    pub(super) group: u64,
+    pub(super) group: GroupId,
     pub(super) count: i32,
     pub(super) note: super::uu_note::OpenNote,
 }
@@ -865,13 +869,13 @@ impl WallCrew {
         reader: &mut dyn WorldSearch,
         index: i32,
         piece: Option<UnitHandle>,
-        restart: &mut BTreeMap<u32, u64>,
+        restart: &mut BTreeMap<u32, Option<UnitHandle>>,
         _sim_world: &crate::World,
     ) -> Option<UnitHandle> {
         let unit = reader.group_unit(self.group, index);
         let kind = reader.goal(unit);
         if kind != -1 && kind != UU_GOAL_BUILD_REPAIR {
-            restart.insert(reader.id(unit), UnitHandle::opt_u64(unit));
+            restart.insert(reader.id(unit), unit);
         }
         reader.record_assignment(unit, piece);
         unit
@@ -883,14 +887,19 @@ impl WallCrew {
 /// back, the others alternately further each way) until each piece has one; the builders that had another goal
 /// start over (by unit id). An empty group or wall does nothing (the C++ loops forever or reads past the list).
 /// Use the builder count sampled with the piece IDs for capture. Membership itself stays live.
-pub fn build_wall<H: UuWorld + ?Sized>(h: &mut H, group: u64, pieces: &[u64], sim_world: &mut crate::World) {
+pub fn build_wall<H: UuWorld + ?Sized>(
+    h: &mut H,
+    group: GroupId,
+    pieces: &[Option<UnitHandle>],
+    sim_world: &mut crate::World,
+) {
     let n = pieces.len() as i32;
     let mut restart = BTreeMap::new();
     let (crew, mut first) = h.read_search(
         |reader| {
             let crew = reader.wall_crew(group, pieces);
-            let first = (crew.count > 0 && n > 0)
-                .then(|| crew.select_builder(reader, 0, UnitHandle::from_u64(pieces[0]), &mut restart, sim_world));
+            let first =
+                (crew.count > 0 && n > 0).then(|| crew.select_builder(reader, 0, pieces[0], &mut restart, sim_world));
             (crew, first)
         },
         sim_world,
@@ -910,12 +919,9 @@ pub fn build_wall<H: UuWorld + ?Sized>(h: &mut H, group: u64, pieces: &[u64], si
         targets[i as usize] = piece;
         let target = pieces[piece as usize];
         let u = first.take().unwrap_or_else(|| {
-            h.read_search(
-                |reader| crew.select_builder(reader, i, UnitHandle::from_u64(target), &mut restart, sim_world),
-                sim_world,
-            )
+            h.read_search(|reader| crew.select_builder(reader, i, target, &mut restart, sim_world), sim_world)
         });
-        h.add_build_target(u, UnitHandle::from_u64(target), sim_world);
+        h.add_build_target(u, target, sim_world);
         steps[i as usize] += 1;
         counts[piece as usize] += 1;
     };
@@ -957,7 +963,7 @@ pub fn build_wall<H: UuWorld + ?Sized>(h: &mut H, group: u64, pieces: &[u64], si
         }
     }
     for (_, u) in restart {
-        h.restart_idle(UnitHandle::from_u64(u), sim_world);
+        h.restart_idle(u, sim_world);
     }
     drop(crew.note.resume(sim_world));
 }
@@ -1007,12 +1013,12 @@ pub(super) struct WallPlan {
     class: Option<UnitClassHandle>,
     unit_type: u32,
     player: Option<PlayerHandle>,
-    map: u64,
+    map: Option<MapHandle>,
     tiles: std::vec::IntoIter<Tile>,
     corners: std::vec::IntoIter<i32>,
-    existing: std::collections::VecDeque<u64>,
+    existing: std::collections::VecDeque<UnitHandle>,
     placed: Vec<Tile>,
-    reshaped: Option<u64>,
+    reshaped: Option<UnitHandle>,
     foundation: bool,
     approved: Option<bool>,
 }
@@ -1071,7 +1077,7 @@ impl WallPlan {
         sim_world: &crate::World,
     ) -> Option<WallAction> {
         if let Some(complex) = self.reshaped.take() {
-            if reader.record(UnitHandle::from_u64(complex)).animation() != 0xb {
+            if reader.record(Some(complex)).animation() != 0xb {
                 self.existing.push_back(complex);
             }
         }
@@ -1091,7 +1097,7 @@ impl WallPlan {
                     return Some(WallAction::Place(at, corner));
                 }
             }
-            if reader.tile_handle(self.map, at) == 0 {
+            if reader.tile_handle(self.map, at).is_none() {
                 continue;
             }
             let piece = tile_unit_of_type_in(reader, at, self.unit_type, Some(self.player));
@@ -1105,13 +1111,13 @@ impl WallPlan {
             }
             let pc = p.class();
             if p.hit_points() > 0 && p.0.player == self.player && pc.is_wall() && pc.category() != UU_CATEGORY_GATE {
-                self.reshaped = Some(UnitHandle::opt_u64(complex));
+                self.reshaped = complex;
             }
             return Some(WallAction::Shape(complex, corner, reader.transform(complex)));
         }
         while let Some(unit) = self.existing.pop_front() {
-            if wall_junction(reader, UnitHandle::from_u64(unit), &self.placed, self.player, self.map) {
-                return Some(WallAction::Junction(UnitHandle::from_u64(unit)));
+            if wall_junction(reader, Some(unit), &self.placed, self.player, self.map) {
+                return Some(WallAction::Junction(Some(unit)));
             }
         }
         None
@@ -1122,20 +1128,12 @@ impl WallPlan {
         h: &mut impl UuWorld,
         action: WallAction,
         placement: &mut WallPlacement<'_>,
-        out: &mut Vec<u64>,
+        out: &mut Vec<Option<UnitHandle>>,
         sim_world: &mut crate::World,
     ) {
         match action {
             WallAction::Place([x, y], corner) => {
-                out.push(UnitHandle::opt_u64(h.make_wall_piece(
-                    self.class,
-                    self.player,
-                    x,
-                    y,
-                    corner,
-                    placement,
-                    sim_world,
-                )));
+                out.push(h.make_wall_piece(self.class, self.player, x, y, corner, placement, sim_world));
             }
             WallAction::Shape(complex, corner, transform) => {
                 shape_wall(h, complex, corner, transform, sim_world);
@@ -1161,9 +1159,7 @@ pub(super) fn editor_can_place<R: WorldSearch>(
 ) -> bool {
     let PlacementSite { position: [x, y], unit_type, class: c, map, tile } = site;
     if unit_type as i32 != ee_data::known::unit::X_CAMERA_OBJECT {
-        if tile == 0 {
-            return false;
-        }
+        let Some(tile) = tile else { return false };
         if !reader.editor_transport_takes(player, unit_type) {
             let class = UuClassView(c.fields, c.obj);
             if !class.terrain(reader.surface(tile)) || (!class.builds_on_elevation() && !reader.flat_site([x, y])) {
@@ -1183,17 +1179,17 @@ pub(super) fn editor_can_place<R: WorldSearch>(
             }
         }
     }
-    reader.tile_handle(map, [x + 1, y]) != 0
-        && reader.tile_handle(map, [x - 1, y]) != 0
-        && reader.tile_handle(map, [x, y + 1]) != 0
-        && reader.tile_handle(map, [x, y - 1]) != 0
+    reader.tile_handle(map, [x + 1, y]).is_some()
+        && reader.tile_handle(map, [x - 1, y]).is_some()
+        && reader.tile_handle(map, [x, y + 1]).is_some()
+        && reader.tile_handle(map, [x, y - 1]).is_some()
 }
 
 pub(super) fn spacing_candidates(
     [x, y]: [i32; 2],
     size: i32,
-    mut collect: impl FnMut(i32, i32, &mut Vec<u64>),
-) -> Vec<u64> {
+    mut collect: impl FnMut(i32, i32, &mut Vec<UnitHandle>),
+) -> Vec<UnitHandle> {
     let (rx, ry) = (x / size, y / size);
     let mut units = Vec::new();
     for ty in ry - 1..=ry + 1 {
@@ -1216,11 +1212,8 @@ pub fn editor_spacing_clear(
     _sim_world: &crate::World,
 ) -> bool {
     for u in reader.spacing_candidates(x, y) {
-        if u == 0 {
-            continue;
-        }
-        let p = reader.placement_position(UnitHandle::from_u64(u));
-        let (record, overlap) = reader.placed(UnitHandle::from_u64(u), Some(Overlap::Set(class.overlap_unit_set())));
+        let p = reader.placement_position(Some(u));
+        let (record, overlap) = reader.placed(Some(u), Some(Overlap::Set(class.overlap_unit_set())));
         let other = UuView(record).class();
         let near = vec3(at).distance_to(vec3(p)) <= (class.inner() + other.inner()) * 0.5;
         if near && !overlap {
@@ -1260,17 +1253,14 @@ impl TileTop {
     pub(super) fn read(reader: &mut dyn PlacementReader, at: Tile) -> Self {
         let map = reader.map_handle();
         let tile = reader.tile_handle(map, at);
-        if tile == 0 {
+        if tile.is_none() {
             return Self::default();
         }
         let ground = Some(reader.height(tile));
-        for wall in reader.occupants(map, at) {
-            if wall == 0 {
-                continue;
-            }
-            let unit = reader.record(UnitHandle::from_u64(wall));
-            if unit.class().is_wall() && !reader.passable(UnitHandle::from_u64(wall), None) {
-                return Self { ground, wall: UnitHandle::from_u64(wall), placed: unit.on_map() };
+        for wall in reader.occupants(map, at).into_iter().flatten() {
+            let unit = reader.record(Some(wall));
+            if unit.class().is_wall() && !reader.passable(Some(wall), None) {
+                return Self { ground, wall: Some(wall), placed: unit.on_map() };
             }
         }
         Self { ground, ..Default::default() }
@@ -1319,8 +1309,8 @@ pub fn line_blocked<H: UuWorld + ?Sized>(
 pub(super) struct LineEndpoints {
     start: Tile,
     end: Tile,
-    from: u64,
-    to: u64,
+    from: Option<TileHandle>,
+    to: Option<TileHandle>,
     capture: crate::units::uu_line::CombatCapture,
 }
 
@@ -1342,7 +1332,7 @@ pub(super) fn check_line(
     endpoints: LineEndpoints,
 ) -> (bool, Option<Option<UnitHandle>>, i32, i32) {
     let LineEndpoints { start: [x1, y1], end: [x2, y2], capture, from, to } = endpoints;
-    if from == 0 || to == 0 {
+    if from.is_none() || to.is_none() {
         return (false, None, 0, 0);
     }
     let line = reader.obstruction_line(&capture, [x1, y1], [x2, y2]);
@@ -1353,7 +1343,7 @@ fn scan_line(
     reader: &mut dyn PlacementReader,
     [x1, y1]: Tile,
     [x2, y2]: Tile,
-    from: u64,
+    from: Option<TileHandle>,
     line: &[Tile],
 ) -> (bool, Option<Option<UnitHandle>>, i32, i32) {
     let mut last_y = y1;
@@ -1436,7 +1426,7 @@ pub fn path_length_to<H: UuWorld + ?Sized>(
     let r = margin.wrapping_add(right);
     right = if r < edge { r } else { edge };
     let limit = if limit > 0x32 { 0x32 } else { limit };
-    let window = SearchWindow { map: UnitHandle::opt_u64(map.handle), bounds: [left, top, right, bottom] };
+    let window = SearchWindow { map: map.handle, bounds: [left, top, right, bottom] };
     match h.find_path(unit, from, to, window, limit, walls, sim_world) {
         Some(first) if first == to => {
             *tile = first;

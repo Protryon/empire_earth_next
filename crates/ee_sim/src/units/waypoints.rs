@@ -648,8 +648,8 @@ impl UnitStep<'_> {
                 || !u
                     .contacts()
                     .iter()
-                    .filter(|&&id| id != crate::ids::UnitHandle::opt_u64(self.handle))
-                    .filter_map(|&id| teammate(crate::ids::UnitHandle::from_u64(id)?))
+                    .filter(|&&id| Some(id) != self.handle)
+                    .filter_map(|&id| teammate(id))
                     .any(|p| p.rts.mTileX.abs_diff(x).max(p.rts.mTileY.abs_diff(y)) <= 3)
             {
                 return None;
@@ -1186,11 +1186,11 @@ impl Refresh {
             .and_then(|id| world.units().get(id))
             .and_then(|u| {
                 let group = world.groups().get(u.complex.mActiveGroup?)?;
-                crate::ids::PathRequestId::from_raw(super::group_obj::path_for_member(group, u.rts.mUnitID))
+                super::group_obj::path_for_member(group, u.rts.mUnitID)
             })
             .filter(|&id| world.path_requests.get(id).is_some_and(|r| !r.r.done));
         if let Some(id) = request {
-            WaypointResult::Wait(PathCall::CompleteAutoPath { request: id.to_raw() }, AfterPath::Group(self))
+            WaypointResult::Wait(PathCall::CompleteAutoPath { request: id }, AfterPath::Group(self))
         } else {
             self.after_group(step)
         }

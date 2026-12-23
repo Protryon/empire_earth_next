@@ -124,8 +124,8 @@ impl GroupOrder {
             Plan::Gather(g) => GoalKind::Gather(g.bind(w, ids, true)),
             Plan::Patrol(p) => GoalKind::Patrol(p.bind(w, ids, true)),
             Plan::Attack(a) => {
-                let actor = w.units().handle_of(ids.resolve(members[0]).unwrap()).unwrap();
-                let mut goal = a.bind(w, ids, crate::ids::UnitHandle::from_u64(actor), true);
+                let actor = w.units().key_of(ids.resolve(members[0]).unwrap()).unwrap();
+                let mut goal = a.bind(w, ids, Some(actor), true);
                 goal.attacker = None;
                 GoalKind::AttackUnit(goal)
             }

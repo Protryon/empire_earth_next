@@ -111,8 +111,9 @@ fn sections_write_with_the_original_overloads() {
             crate::world::unit_fields::EeUnitsProductionEntry { mTechnology: 7, mFlag: 1 },
             crate::world::unit_fields::EeUnitsProductionEntry { mTechnology: 8, mFlag: 0 },
         ];
-        u.add_contact_head(b_h);
-        u.add_contact_head(a_h);
+        for contact in [b_h, a_h] {
+            u.add_contact_head(crate::ids::UnitHandle::from_u64(contact).unwrap());
+        }
     }
     let view = UnitView::from_world_id(&world, u_id).unwrap();
     let write = |key| {

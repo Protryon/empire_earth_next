@@ -5,7 +5,7 @@
 // the C++'s negated float comparisons kept as written (a NaN); `c_long` casts needed on LP64
 #![allow(clippy::neg_cmp_op_on_partial_ord, clippy::unnecessary_cast)]
 use crate::astar::cm_query::PathRegion;
-use crate::ids::{PlayerHandle, UnitClassHandle, UnitHandle};
+use crate::ids::{MapHandle, PlayerHandle, TileHandle, UnitClassHandle, UnitHandle};
 use crate::units::uu::k::{UU_MOVEMENT_SEA, UU_MOVEMENT_SPACE};
 use crate::units::uu::{
     can_stand_at, collect_standing, units_on_in, units_on_tiles_in, PlacementReader, SearchHost, SearchTerrain,
@@ -33,8 +33,8 @@ pub(super) struct PlacementSite {
     pub(super) position: Tile,
     pub(super) unit_type: i32,
     pub(super) class: crate::units::uu::EeUnitsUuClass,
-    pub(super) map: u64,
-    pub(super) tile: u64,
+    pub(super) map: Option<MapHandle>,
+    pub(super) tile: Option<TileHandle>,
 }
 
 impl PlacementSite {
@@ -84,17 +84,15 @@ pub(super) fn check_site(
     _sim_world: &crate::World,
 ) -> bool {
     let PlacementSite { position: [x, y], unit_type, class, map, tile } = site;
-    if tile == 0 {
-        return false;
-    }
+    let Some(tile) = tile else { return false };
     let cls = UuClassView(class.fields, None);
     let continent = h.build_continent([x, y]);
     if !cls.terrain(TERRAIN_DEEP_WATER) && !cls.terrain(TERRAIN_SPACE) {
         if unit.is_some() {
-            let to = if continent != 0 { h.build_region(continent) } else { 0 };
+            let to = if continent != 0 { h.build_region(continent) } else { None };
             let u = h.record(unit);
             let id = h.build_continent([u.tile_x(), u.tile_y()]);
-            let from = if id != 0 { h.build_region(id) } else { 0 };
+            let from = if id != 0 { h.build_region(id) } else { None };
             if !h.connected_for(unit, [from, to]) {
                 return false;
             }
@@ -105,7 +103,7 @@ pub(super) fn check_site(
                 {
                     let flags = h.citizen_flags(player);
                     let to = h.build_region(continent);
-                    if !h.connected([from, to], flags) {
+                    if !h.connected([Some(from), to], flags) {
                         return false;
                     }
                 }
@@ -113,10 +111,10 @@ pub(super) fn check_site(
         }
     }
     if (!skip_player_checks && player.is_some() && !h.placement_visible(tile, player))
-        || h.tile_handle(map, [x + 1, y]) == 0
-        || h.tile_handle(map, [x - 1, y]) == 0
-        || h.tile_handle(map, [x, y - 1]) == 0
-        || h.tile_handle(map, [x, y + 1]) == 0
+        || h.tile_handle(map, [x + 1, y]).is_none()
+        || h.tile_handle(map, [x - 1, y]).is_none()
+        || h.tile_handle(map, [x, y - 1]).is_none()
+        || h.tile_handle(map, [x, y + 1]).is_none()
         || !cls.terrain(h.surface(tile))
         || (!cls.builds_on_elevation() && !h.flat_site([x, y]))
     {
@@ -490,15 +488,14 @@ pub(super) fn dock_ship_placement<H: DockTerrain>(
                     if blocked {
                         break;
                     }
-                    let other = h.record(UnitHandle::from_u64(u));
+                    let other = h.record(Some(u));
                     let oc = other.class();
                     let domain = if facing_only { UU_MOVEMENT_SEA } else { UU_MOVEMENT_SPACE };
                     blocked = (other.hit_points() > 0
                         && oc.domains() & domain != 0
                         && !oc.is_decoration()
                         && oc.family() != FAMILY_FISH)
-                        || (u != UnitHandle::opt_u64(complex)
-                            && (oc.unit_type() == TYPE_NAVY_YARD || oc.unit_type() == TYPE_DOCK));
+                        || (Some(u) != complex && (oc.unit_type() == TYPE_NAVY_YARD || oc.unit_type() == TYPE_DOCK));
                 }
                 found = !blocked;
                 if found {

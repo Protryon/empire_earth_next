@@ -88,7 +88,7 @@ fn a_note_writes_the_wrappers_words_in_order() {
     );
     let mut n = on(4);
     n.ts(&[[3, 4], [-1, 5]])
-        .ul(&Notes, &[1, 0, 3])
+        .ul(&Notes, &[1, 0, 3].map(UnitHandle::from_raw))
         .home(&Notes, UnitHandle::from_raw(2))
         .resource(&Notes, UnitHandle::from_raw(1));
     assert_eq!(n.words(), [4, 2, 3, 4, (-1i32) as u32, 5, 3, 101, (-2i32) as u32, 103, 103, 250, 2]);
@@ -122,7 +122,7 @@ fn an_off_note_reads_nothing_and_keeps_no_words() {
         .u(&Notes, UnitHandle::from_raw(1))
         .s(&Notes, UnitHandle::from_raw(1))
         .ts(&[])
-        .ul(&Notes, &[1]);
+        .ul(&Notes, &[UnitHandle::fixture(1)]);
     assert!(n.words().is_empty() && !n.is_on());
 }
 

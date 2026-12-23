@@ -99,7 +99,7 @@ impl Cursor {
         let (area, count) = Collection::read(world, world.units().get(source)?, &world.area_effects)?;
         let mut alive = Vec::new();
         uu_ffi::collect_matching(world, area.rect(), uu_ffi::RegionFilter::Alive, &mut alive);
-        let alive = alive.into_iter().map(UnitHandle::from_u64).collect();
+        let alive = alive.into_iter().map(Some).collect();
         Some(Self { area, alive, effects: 0..count, nearby: None })
     }
 

@@ -125,7 +125,7 @@ impl Session {
             let mut map = Self::sight_map();
             // The diamond must contain every corner of the volcano footprint.
             map.terrain.create_flat_mesh(7, 7);
-            header.rts.mMap = world.install_map(map) as usize;
+            header.rts.mMap = world.install_map(map).raw();
             spell.mUnitClassIndex = 99; // Absent unless the fixture installs a disaster class.
             spell.mLifeTime = 10.;
             spell.mTickTime = 5000;
@@ -162,7 +162,7 @@ impl Session {
             spell.mLifeTime = 10.;
             spell.mSightBonus = 3.;
             player.rts.mSaveVisMap = true;
-            header.rts.mMap = world.install_map(Self::sight_map()) as usize;
+            header.rts.mMap = world.install_map(Self::sight_map()).raw();
         }
         if matches!(kind, TELEPORT | TIME_WARP) {
             use ee_sim::world::group::{Group, GroupKind};
@@ -177,7 +177,7 @@ impl Session {
             player.objects.mSelectedGroup = selection();
             player.group_lists = Some(Default::default());
             player.lists = Some(Box::default());
-            header.rts.mMap = world.install_map(Self::sight_map()) as usize;
+            header.rts.mMap = world.install_map(Self::sight_map()).raw();
         }
         if kind == TIME_WARP {
             spell.mLifeTime = 14.;
@@ -625,7 +625,7 @@ fn portable_morale_orders_resume_on_different_units_and_classes_at_the_same_tick
     let bytes = save(&source);
     let pending = CalamityCheckpoint::decode(&bytes).unwrap();
     destination.store.update(|world| pending.restore(world)).unwrap();
-    let handles = |s: &Session| s.store.inspect(|w| s.ids.map(|id| w.units().handle_of(id).unwrap()));
+    let handles = |s: &Session| s.store.inspect(|w| s.ids.map(|id| w.units().key_of(id).unwrap()));
     assert!(handles(&source).into_iter().zip(handles(&destination)).all(|(a, b)| a != b));
     let class = |s: &Session| s.store.inspect(|w| w.calamity_classes.class(ClassKey::Index(POSITIVE)).unwrap().handle);
     assert_ne!(class(&source), class(&destination));
@@ -978,7 +978,7 @@ fn drop_object_keeps_the_launch_point_and_skips_creation_if_the_caster_dies() {
         let target = world.units_mut().get_mut(part).unwrap();
         target.rts.mTileX = 5;
         target.rts.mTileY = 7;
-        world.units().handle_of(caster).unwrap()
+        world.units().key_of(caster).unwrap()
     });
     session.issue(PART, true);
     session.check_drop(true);
@@ -997,11 +997,7 @@ fn drop_object_keeps_the_launch_point_and_skips_creation_if_the_caster_dies() {
         [Output::Effect {
             request: EffectRequest {
                 graphic_effect: session.store.shared().graphic_effects.get(0) as u64,
-                place: EffectPlace::UnitToPoint {
-                    unit: ee_sim::ids::UnitHandle::from_u64(unit),
-                    at: Ge3DPoint::new(5., 7., 0.),
-                    goal_index: 0
-                },
+                place: EffectPlace::UnitToPoint { unit: Some(unit), at: Ge3DPoint::new(5., 7., 0.), goal_index: 0 },
             },
             reserved: None,
         }]
@@ -1082,13 +1078,8 @@ fn teleport_rejects_a_dead_caster_at_start_and_releases_one_dying_before_hold() 
         } else {
             use ee_sim::world::effects::{EffectPlace, EffectRequest};
             use ee_sim::world::outputs::Output;
-            let unit = session.store.inspect(|world| world.units().handle_of(session.ids[0]).unwrap());
-            let place = EffectPlace::Unit {
-                unit: ee_sim::ids::UnitHandle::from_u64(unit),
-                keeps_unit: false,
-                tag_point: 0,
-                goal_index: 0,
-            };
+            let unit = session.store.inspect(|world| world.units().key_of(session.ids[0]).unwrap());
+            let place = EffectPlace::Unit { unit: Some(unit), keeps_unit: false, tag_point: 0, goal_index: 0 };
             let request = EffectRequest { graphic_effect: session.store.shared().graphic_effects.get(0) as u64, place };
             assert_eq!(events, [Output::Effect { request, reserved: None }]);
         }
@@ -1276,7 +1267,7 @@ fn time_warp_holds_the_parent_off_map_and_skips_return_if_it_dies() {
         assert_eq!(records.len(), 1);
         assert_eq!(records[0].mReason, 3);
         assert_eq!(records[0].mLocation, [3, 4]);
-        assert_eq!(records[0].mUnit.raw() as u64, world.units().handle_of(session.ids[1]).unwrap());
+        assert_eq!(records[0].mUnit.raw(), world.units().key_of(session.ids[1]).unwrap().raw());
         let target = world.units_mut().get_mut(session.ids[1]).unwrap();
         assert_eq!((target.rts.mTileX, target.rts.mTileY), (-10000, -10000));
         assert!(!target.complex.mIsTinted);
@@ -1446,9 +1437,9 @@ fn hurricane_launches_above_the_target_and_expires_even_if_spawn_fails() {
     use ee_sim::world::effects::{EffectPlace, EffectRequest};
     use ee_sim::world::outputs::Output;
     let session = Session::disaster(HURRICANE);
-    let unit = session.store.inspect(|world| world.units().handle_of(session.ids[0]).unwrap());
+    let unit = session.store.inspect(|world| world.units().key_of(session.ids[0]).unwrap());
     let place = EffectPlace::UnitToPoint {
-        unit: ee_sim::ids::UnitHandle::from_u64(unit),
+        unit: Some(unit),
         at: ee_base::math::types::Ge3DPoint::new(6.5, 7.5, 2.),
         goal_index: 0,
     };

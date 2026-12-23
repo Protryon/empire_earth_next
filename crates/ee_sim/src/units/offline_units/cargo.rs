@@ -230,7 +230,7 @@ impl Cargo {
             if fresh {
                 world.units_mut().add_holder(id).unwrap();
             }
-            let handle = world.units().handle_of(id).unwrap();
+            let handle = world.units().key_of(id).unwrap();
             let records = &mut world.player_mut(seat).unwrap().lists.get_or_insert_with(Default::default).off_map;
             if previous != Some(seat) {
                 records.clear();
@@ -238,7 +238,7 @@ impl Cargo {
             }
             records.push(EeUnitsOffMapInfo {
                 mLocation: rec.tile,
-                mUnit: RtsUnitHandle::from_raw(handle as usize),
+                mUnit: RtsUnitHandle::from_raw(handle.raw()),
                 mTime: rec.time,
                 mReason: rec.reason,
             });

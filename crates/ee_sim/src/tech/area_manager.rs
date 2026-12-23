@@ -87,7 +87,7 @@ impl Healing {
             let unit = self.target.or_else(|| self.pass.next(world))?;
             self.target = Some(unit);
             while let Some(points) = self.points(world, unit, elapsed) {
-                if let Some(ui) = crate::units::eu_body::set_points_in(world, unit.raw_u64(), i64::from(points)) {
+                if let Some(ui) = crate::units::eu_body::set_points_in(world, Some(unit), i64::from(points)) {
                     return Some(ui);
                 }
             }
