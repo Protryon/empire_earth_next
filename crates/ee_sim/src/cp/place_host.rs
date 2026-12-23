@@ -8,6 +8,7 @@
 
 use crate::ids::{AreaHandle, CenterHandle, PlayerHandle, UnitHandle};
 use crate::units::uu_tiles;
+use ee_data::unit_roles::Role;
 
 /// A tile (x, y): the C++'s `U2DPoint<long>` / `EETileCoordinate`.
 pub type Tile = [i32; 2];
@@ -385,6 +386,9 @@ pub trait PlaceHost {
     fn player_handle(&mut self) -> PlayerHandle;
     fn layout(&mut self) -> Layout;
     fn building(&mut self, class: i32) -> Building;
+    fn has_role(&mut self, role: Role, class: i32) -> bool {
+        role.is_given(class, 0)
+    }
     /// Own wonders, in player-list order.
     fn wonders(&mut self) -> Vec<UnitHandle>;
     /// `EECPClaimRangeOn(player)`, `EECPClaimRange(player)`

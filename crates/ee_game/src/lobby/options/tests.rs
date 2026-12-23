@@ -1,7 +1,7 @@
 use super::*;
 
 fn view() -> EeScreensLobbyOptionsView {
-    EeScreensLobbyOptionsView { server: true, unit_minimum: 50, unit_step: 50, unit_limit: 200, ..Default::default() }
+    EeScreensLobbyOptionsView { server: true, unit_line: 3, ..Default::default() }
 }
 
 #[test]
@@ -34,10 +34,10 @@ fn game_type_lines_and_strings() {
 }
 
 #[test]
-fn unit_limit_lines_wrap_unsigned() {
-    assert_eq!(unit_limit_line(275, 50, 25), 9);
-    assert_eq!(unit_limit_line(40, 50, 50), 40_u32.wrapping_sub(50) / 50);
-    assert_eq!(unit_limit_line(40, 50, 0), 0);
+fn a_unit_limit_has_the_line_of_the_last_that_is_not_above_it() {
+    let limits = [50, 75, 100, 200, 400];
+    assert_eq!([50, 74, 100, 399, 400, 599].map(|limit| unit_limit_line(limit, &limits)), [0, 0, 2, 3, 4, 4]);
+    assert!([40, 600, 5000].iter().all(|limit| unit_limit_line(*limit, &limits) as usize >= limits.len()));
 }
 
 #[test]
@@ -69,7 +69,7 @@ fn epoch_start_moves_the_end_up() {
 
 #[test]
 fn unit_limit_and_flags() {
-    let mut s = EeScreensLobbyOptionState { unit_minimum: 100, unit_step: 50, ..Default::default() };
+    let mut s = EeScreensLobbyOptionState { unit_limits: (100..=400).step_by(50).collect(), ..Default::default() };
     s.current[EE_SCREENS_OPTION_UNIT_LIMIT as usize] = 300;
     assert_eq!(option_change(EE_SCREENS_OPTION_UNIT_LIMIT, 4, &s, &[]).count, 0);
     assert_eq!(option_change(EE_SCREENS_OPTION_UNIT_LIMIT, 5, &s, &[]).messages[0].value, 350);

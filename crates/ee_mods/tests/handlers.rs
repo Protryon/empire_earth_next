@@ -180,6 +180,29 @@ fn a_question_goes_from_handler_to_handler() {
 }
 
 #[test]
+fn the_unit_limits_follow_the_steps_that_mods_answer() {
+    let lua = r#"
+        ee.on("unit_limit_step", function(limit, step)
+            if limit >= 200 then return step * 4 end
+            if limit == 150 then return 0 end
+            if limit == 100 then return ee.player(0).epoch end
+        end)
+        ee.on("can_buy_civ_attribute", function(player, category, allowed) return allowed and category ~= 3 end)
+    "#;
+    let loaded = run("unit_limits", &[("one", "", lua)]);
+    let handlers = start(&loaded);
+    // (no game runs yet, so there is no player to read, and a step of 0 would never end)
+    assert_eq!(handlers.unit_limits(50..=700, 50), [50, 100, 150, 200, 400, 600]);
+    let log = handlers.take_log();
+    assert!(log.len() == 2 && log[1].contains("the step 0"), "{log:?}");
+    let game = Fake::new(&loaded, Some(&handlers));
+    let may = |category, so_far| {
+        game.call(SimEvent::CanBuyCivAttribute, &[Whole(1), Whole(category)], Some(YesNo(so_far))).unwrap()
+    };
+    assert_eq!([may(2, true), may(3, true), may(2, false)], [YesNo(true), YesNo(false), YesNo(false)]);
+}
+
+#[test]
 fn properties_keep_their_type_and_only_the_simulation_writes_them() {
     let loaded = run(
         "properties",
@@ -428,7 +451,6 @@ fn handlers_that_cause_each_other_are_stopped() {
 fn wrong_declarations_leave_the_mod_out() {
     for (test, ini, lua, why) in [
         ("unknown", "", r#"ee.on("unit_moved", print)"#, "no event \"unit_moved\" (the events: unit_placed"),
-        ("not_yet", "", r#"ee.on("unit_limit_step", print)"#, "does not have the event yet"),
         ("ui", "", "ee.camera_shape { fog_start = 1 }", "fog_start is above 0 and below 1"),
         ("camera", "", "ee.camera_shape { zoom = 1 }", "no zoom (field_of_view, view_distance, fog_start)"),
         ("store", "", r#"ee.store.set("settings", "a", "1")"#, "is not a script's to write"),

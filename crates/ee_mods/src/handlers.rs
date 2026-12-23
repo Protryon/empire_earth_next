@@ -21,11 +21,14 @@ use ee_data::mod_events::{EventSet, Property, ScriptValue, SimEvent, ViewEvent, 
 use ee_lua::Vm;
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeSet;
+use std::ops::RangeInclusive;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 /// How deep events call each other: a handler that researches a technology calls the ones of research_completed.
 const DEEPEST: u32 = 10;
+/// How many unit limits the set-up screens list at most.
+const MOST_LIMITS: usize = 1000;
 /// How many failures of handlers a game's log takes.
 const MOST_FAILURES: usize = 200;
 
@@ -326,6 +329,22 @@ impl Handlers {
         session.log.push(line);
     }
 
+    /// The unit limits that the set-up screens list, from the least to the most, with the steps that the handlers of
+    /// unit_limit_step answer. No game runs yet.
+    pub fn unit_limits(&self, range: RangeInclusive<u32>, step: u32) -> Vec<u32> {
+        let mut limits = Vec::new();
+        let mut next = Some(*range.start());
+        while let Some(limit) = next.filter(|limit| range.contains(limit) && limits.len() < MOST_LIMITS) {
+            limits.push(limit);
+            let whole = |n: u32| ScriptValue::Whole(n.into());
+            let answer =
+                self.call_all(None, Event::Game(SimEvent::UnitLimitStep), &[whole(limit)], Some(whole(step))).0;
+            let Some(ScriptValue::Whole(step)) = answer else { break };
+            next = u32::try_from(step).ok().and_then(|step| limit.checked_add(step));
+        }
+        limits
+    }
+
     /// Calls the event's handlers, in the mods' order and each mod's in the order it asked. `answer` is a question's
     /// first answer: each handler gets the one before it and may give another -> the last one, and whose it is.
     fn call_all(
@@ -369,6 +388,12 @@ impl Handlers {
         let given = script::call(kept, &self.session, self, &call);
         self.depth.set(self.depth.get() - 1);
         given
+            .and_then(|given| match given {
+                Some(ScriptValue::Whole(step)) if event == Event::Game(SimEvent::UnitLimitStep) && step < 1 => {
+                    Err(format!("it answered the step {step} (1 or more)"))
+                }
+                given => Ok(given),
+            })
             .map_err(|why| {
                 let folder = self.session.borrow().mods[handler.of].folder.clone();
                 self.failed(format!("{folder}: its handler of {} failed: {why}", event.name()));

@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 
 use crate::content::{Content, Index};
 use crate::text::Failure;
+use crate::traits::AddedCategory;
 
 /// The tables whose row numbers the files hold.
 const TABLES: [&str; 3] = ["epochs", "dbobjects", "dbtechtree"];
@@ -26,6 +27,18 @@ impl Rows {
             rows.insert(table, &*content.ids(table)?);
         }
         Ok(rows)
+    }
+
+    /// The upgrades that mods add to the civilization builder: a player's civilization is held by their numbers. (A
+    /// file of a game without any says nothing of them.)
+    pub fn add_upgrades(&mut self, categories: &[AddedCategory]) {
+        if categories.is_empty() {
+            return;
+        }
+        // (a category's place, from -1 down: a level is above 0)
+        let places = categories.iter().enumerate().map(|(place, c)| (-1 - place as i64, c.id.clone()));
+        let powers = categories.iter().flat_map(|c| &c.powers).map(|p| (i64::from(p.level), p.id.clone()));
+        self.tables.insert("civbuilder".to_string(), places.chain(powers).collect());
     }
 
     fn insert(&mut self, table: &str, index: &Index) {
@@ -63,6 +76,11 @@ impl Rows {
         Some(rows)
     }
 
+    /// The file's mods that do not run `now`.
+    pub fn missing_mods(&self, now: &Self) -> Vec<String> {
+        self.mods.iter().filter(|m| !now.mods.contains(m)).cloned().collect()
+    }
+
     /// The ids of a file's rows that have another number in the tables `now`, or are not there. Rows the tables have
     /// besides are no obstacle.
     pub fn misplaced<'a>(&'a self, now: &Self) -> Vec<&'a str> {
@@ -82,6 +100,31 @@ mod tests {
         let ids = |rows: &[(i64, &str)]| rows.iter().map(|(number, id)| (*number, id.to_string())).collect();
         let tables = tables.iter().map(|(table, rows)| (table.to_string(), ids(rows))).collect();
         Rows { mods: Vec::new(), tables }
+    }
+
+    #[test]
+    fn a_mods_upgrades_keep_their_numbers() {
+        use crate::traits::AddedPower;
+        let of = |id: &str, levels: &[i32]| AddedCategory {
+            id: id.to_string(),
+            name: 1,
+            powers: levels.iter().map(|&level| AddedPower { id: format!("{id}_{level}"), level, cost: 1 }).collect(),
+        };
+        let mut file = rows(&[]);
+        file.add_upgrades(&[of("a", &[61, 62]), of("b", &[63])]);
+        let kept = Rows::from_text(&file.to_text()).unwrap();
+        assert_eq!(kept, file);
+        let mut now = rows(&[]);
+        now.add_upgrades(&[of("a", &[61]), of("b", &[62, 63])]);
+        assert_eq!(kept.misplaced(&now), ["a_62"]);
+        assert_eq!(kept.misplaced(&rows(&[])).len(), 5);
+        assert_eq!(rows(&[]).misplaced(&kept).len(), 0);
+
+        // (the player is told the mod's name, not the upgrades')
+        file.mods = vec!["guards 1".into(), "other 2".into()];
+        now.mods = vec!["other 2".into()];
+        assert_eq!(file.missing_mods(&now), ["guards 1"]);
+        assert_eq!(rows(&[]).missing_mods(&file).len(), 0);
     }
 
     #[test]

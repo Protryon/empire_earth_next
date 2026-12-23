@@ -125,8 +125,8 @@ fn towers_buildings_and_transports() {
     r.unit_type = UNIT_TYPE_RES_DOLPHIN as i32;
     r.is_collidable = 1;
     assert!(!fill(&r, &input()).mIsCollidable);
-    r.unit_type = UNIT_TYPE_CATALINA as i32;
-    assert!(fill(&r, &input()).mCanEnterNavyYards);
+    r.unit_type = ee_data::known::unit::A_CATALINA;
+    assert!(fill(&r, &input()).has_role(ee_data::unit_roles::Role::EntersNavyYards));
 }
 
 #[test]

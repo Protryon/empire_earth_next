@@ -12,6 +12,7 @@
 //!   things          what a script does to them, by OpenEE64's rules
 //!   upgrade_line    the technologies, effects and buttons of a line of upgrades
 //!   rules           the rules documents, as scripts change them
+//!   roles           a unit's roles
 //!   civilizations   the traits, tags and civilizations that scripts declare
 //!   script          the Lua state over `things`
 //!   handlers        the handlers of a game's events, in states of its own
@@ -37,6 +38,7 @@ mod machine;
 pub mod manifest;
 pub mod media;
 mod ops;
+mod roles;
 mod rules;
 mod script;
 pub mod strings;
@@ -53,6 +55,7 @@ use database::Database;
 pub use database::Source;
 use ee_data::mod_events::{EventSet, Property, ViewSet};
 use ee_data::traits::{CivilizationMods, Retexture, TextureLayer};
+use ee_data::unit_roles::SetRoles;
 pub use emit::Texts;
 pub use game::{Change, Game, GameKind, PlayerFacts, PlayerNumber, Resource, TechnologyFacts};
 pub use handlers::{Answered, Event, Handlers, Scripts};
@@ -69,7 +72,7 @@ use things::Things;
 /// What mods may rely on: the names of `ee`, of the kinds and their fields, of rows, strings, rules and events. The
 /// second number goes up when something is added, the first when something is taken away or means another thing
 /// (`eedata.py modnames` keeps the names of the data; docs/MODS.md "The API's version").
-pub const API_VERSION: &str = "1.2";
+pub const API_VERSION: &str = "1.4";
 /// The state of OpenEE64's own API that this one follows: its `develop` branch.
 pub const API_FOLLOWS: &str = "OpenEE64 3bbb546d, 2026-12-18";
 
@@ -111,6 +114,8 @@ pub struct Loaded {
     pub strings: Vec<ModString>,
     /// What the mods say of civilizations.
     pub civilizations: CivilizationMods,
+    /// The roles they gave to unit types.
+    pub roles: SetRoles,
     /// The texture layers of every player.
     pub layers: Vec<TextureLayer>,
     /// The textures that every player's units are drawn with; the traits' come before them.
@@ -189,6 +194,9 @@ pub fn load(base: &Source, options: &Options) -> Result<Loaded, String> {
             let (after, result) = script::run(session);
             session = after;
             let result = result.and_then(|_| check(&session.things.db, &m)).and_then(|()| {
+                if m.cosmetic && session.things.declared.roles != before.2.roles {
+                    return Err("it is a cosmetic mod and sets a unit's roles".to_string());
+                }
                 let mut said = Vec::new();
                 let rules = media::Rules { cosmetic: m.cosmetic, skip_unsupported: options.skip_unsupported };
                 let folders: Vec<_> = std::iter::once(&m.directory).chain(&session.layers[at]).cloned().collect();
@@ -258,6 +266,7 @@ pub fn load(base: &Source, options: &Options) -> Result<Loaded, String> {
         }
     }
     let given = strings.given();
+    let roles = declared.roles.by_type.clone();
     let camera = declared.camera;
     let (mut events, mut watched, mut views) = (EventSet::default(), EventSet::default(), ViewSet::default());
     for h in &handlers {
@@ -291,6 +300,7 @@ pub fn load(base: &Source, options: &Options) -> Result<Loaded, String> {
         texts,
         strings: given,
         civilizations,
+        roles,
         layers,
         retextures,
         camera,

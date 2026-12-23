@@ -478,8 +478,7 @@ impl GameResult {
     }
 }
 
-/// `kUnitTypeRoboticFarm`, the unit set of buildings whose footprint is never cleared
-const TYPE_ROBOTIC_FARM: i32 = ee_data::known::unit::B_ROBOTIC_FARM;
+/// The unit set of buildings whose footprint is never cleared
 const SET_NO_FOOTPRINT: i64 = 0x4c;
 
 /// Keep the initial dimensions, occupant order and sorted ring across moves.
@@ -941,7 +940,7 @@ mod clearance {
             let (unit, class) = rec::unit_and_class_in(self, building)?;
             let class = class?;
             let kind = class.fields.mUnitType;
-            if kind == TYPE_ROBOTIC_FARM as u32
+            if class.fields.has_role(ee_data::unit_roles::Role::LeavesUnitsInFootprint)
                 || crate::app::unit_sets::contains_in(self, SET_NO_FOOTPRINT as usize, kind)
             {
                 return None;
@@ -955,12 +954,7 @@ mod clearance {
                 return None;
             }
             let fields = &unit.unit.mUnitClass.and_then(|cid| self.class(cid)).expect("a unit has a class").fields;
-            crate::units::uu_reads::is_unit_movable(
-                unit.unit.mHitPoints.into(),
-                fields.mCategory.into(),
-                fields.mMaxVelocity,
-            )
-            .then_some(handle)
+            crate::units::uu_reads::is_unit_movable(unit.unit.mHitPoints.into(), fields).then_some(handle)
         }
         fn units_in_rectangle(&mut self, bounds: [f32; 4], units: &mut Vec<UnitHandle>) {
             crate::units::uu_note::units_in_rectangle_in(&mut crate::units::uu_cases::View(self), bounds, units);

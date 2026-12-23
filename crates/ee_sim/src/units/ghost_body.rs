@@ -13,6 +13,13 @@ pub struct Class {
     pub fixed: bool,
     pub complex: bool,
     pub overlap: i32,
+    pub set_roles: Option<ee_data::unit_roles::Roles>,
+}
+
+impl Class {
+    pub fn has_role(&self, role: ee_data::unit_roles::Role) -> bool {
+        role.is_of(self.set_roles, self.kind as i32, self.category as u32)
+    }
 }
 
 #[derive(Default, Clone, Copy, Debug)]
@@ -147,6 +154,7 @@ impl GhostObj {
 const CATEGORY_MINING_BUILDING: i64 = 0x18;
 /// the unit types with their own fills and previews
 const UNIT_TYPE_DOCK: i64 = ee_data::known::unit::B_DOCK as i64;
+#[cfg(test)]
 const UNIT_TYPE_FARM: i64 = ee_data::known::unit::B_FARM as i64;
 const UNIT_TYPE_NAVY_YARD: i64 = ee_data::known::unit::B_NAVY_YARD as i64;
 const UNIT_TYPE_AIRPORT: i64 = ee_data::known::unit::B_AIRPORT as i64;
@@ -156,6 +164,7 @@ const UNIT_TYPE_VOLCANO: i64 = ee_data::known::unit::VOLCANO as i64;
 const UNIT_TYPE_SPACE_DOCK: i64 = ee_data::known::unit::B_SPACE_DOCK as i64;
 const UNIT_TYPE_SPACE_TURRET: i64 = ee_data::known::unit::B_SPACE_TURRET as i64;
 const UNIT_TYPE_ORBITAL_SPACE_STATION: i64 = ee_data::known::unit::W_ORBITAL_SPACE_STATION as i64;
+#[cfg(test)]
 const UNIT_TYPE_ROBOTIC_FARM: i64 = ee_data::known::unit::B_ROBOTIC_FARM as i64;
 /// `kTerrainDeepWater`, `kTerrainShallowWater`, `kTerrainSpace`
 const TERRAIN_DEEP_WATER: i32 = 1;
@@ -419,7 +428,7 @@ pub fn preview_placement<H: GhostHost + ?Sized>(h: &mut H, sim_world: &mut crate
                             _ => {}
                         });
                     }
-                    UNIT_TYPE_FARM | UNIT_TYPE_ROBOTIC_FARM if count != 1 => {
+                    _ if initial.class.has_role(ee_data::unit_roles::Role::Farm) && count != 1 => {
                         let [tx, ty] = h.farm_slot(initial.tile, i as i32);
                         h.edit(g, |o| o.tile(tx, ty));
                     }

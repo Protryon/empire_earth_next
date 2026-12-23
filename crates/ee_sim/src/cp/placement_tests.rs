@@ -2,6 +2,7 @@
 //! effects a test sets), shared with `resource_center_tests`.
 
 use crate::ids::{AreaHandle, CenterHandle, PlayerHandle, UnitHandle};
+use ee_data::unit_roles::Role;
 use std::collections::BTreeSet;
 
 use super::place_host::{
@@ -267,7 +268,8 @@ impl PlaceHost for Fake {
             return false;
         }
         let area = self.tile_continent(tile);
-        let site = BuilderSite::new(tile, class, &self.layout(), || self.class_size);
+        let site =
+            BuilderSite::new(tile, class, Role::ShoreSite.is_given(class, 0), &self.layout(), || self.class_size);
         self.own.clone().into_iter().any(|unit| {
             let i = self.unit(unit);
             let connected = self.unit_continent(i.complex) == area;
@@ -328,7 +330,7 @@ impl PlaceHost for Fake {
             SiteSafety::Blocked
         } else if let Some(class) = strict_class {
             let safety = strict_site(self.layout().map_flags.unwrap_or_default(), |_| false);
-            farm_clearance(safety, class, || {
+            farm_clearance(safety, Role::Farm.is_given(class, 0), || {
                 self.units.iter().any(|u| u.tile == t && u.unit_type == CP_TYPE_FORAGE_BUSH)
             })
         } else {
@@ -403,7 +405,6 @@ fn epoch_classes() {
         [wall_class(era(1)), wall_class(era(2)), wall_class(era(8)), wall_class(era(14))],
         [0, 0x1d3, 0x1d6, 0x2fe]
     );
-    assert!(is_site_class(0x24) && is_site_class(0x31f) && !is_site_class(0x2f));
 }
 
 #[test]
@@ -472,15 +473,11 @@ fn strict_area_checks_preserve_order_and_map_exemptions() {
 
 #[test]
 fn only_strict_clear_farm_sites_query_forage() {
-    for class in [CP_TYPE_FARM, CP_TYPE_ROBOTIC_FARM] {
-        assert_eq!(
-            farm_clearance(SiteSafety::Blocked, class, || panic!("terrain already rejected")),
-            SiteSafety::Blocked
-        );
-        assert_eq!(farm_clearance(SiteSafety::OpenMap, class, || true), SiteSafety::Blocked);
-        assert_eq!(farm_clearance(SiteSafety::OpenMap, class, || false), SiteSafety::OpenMap);
-    }
-    assert_eq!(farm_clearance(SiteSafety::Clear, CP_TYPE_HOUSE, || panic!("house")), SiteSafety::Clear);
+    let blocked = farm_clearance(SiteSafety::Blocked, true, || panic!("terrain already rejected"));
+    assert_eq!(blocked, SiteSafety::Blocked);
+    assert_eq!(farm_clearance(SiteSafety::OpenMap, true, || true), SiteSafety::Blocked);
+    assert_eq!(farm_clearance(SiteSafety::OpenMap, true, || false), SiteSafety::OpenMap);
+    assert_eq!(farm_clearance(SiteSafety::Clear, false, || panic!("house")), SiteSafety::Clear);
 }
 
 #[test]

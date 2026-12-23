@@ -95,6 +95,18 @@ pub(crate) fn install(owner: &'static WorldCell, world: &mut World) {
     world.mods.install(running, events, mods.properties.clone());
 }
 
+/// The unit limits as the mods' handlers step them; None when no mod hears the question.
+#[cfg(not(test))]
+pub(super) fn unit_limits(range: std::ops::RangeInclusive<u32>, step: u32) -> Option<Vec<u32>> {
+    let scripts = super::active().scripts.as_ref().filter(|s| s.events().has(SimEvent::UnitLimitStep))?;
+    // (a failure to start is told as a game starts)
+    let handlers = scripts.start(Part::Questions).ok()?;
+    handlers.take_log();
+    let limits = handlers.unit_limits(range, step);
+    tell(handlers.take_log());
+    Some(limits)
+}
+
 /// Sends a command of the running simulation mod `owner` (its id) as this machine's player: its handler runs in a tick
 /// to come, on every player's machine -> false when the game takes no input now (a game with other players is paused,
 /// or this one sent too many). The error says what is wrong with the command.
@@ -152,6 +164,10 @@ impl ee_sim::mods::Handlers for Running {
         args: &[ScriptValue],
         answer: Option<ScriptValue>,
     ) -> Option<ScriptValue> {
+        // (the scenario editor buys what the scenario's author chose)
+        if event == SimEvent::CanBuyCivAttribute && is_edited(world) {
+            return answer;
+        }
         super::presentation::tell_later(event, args);
         let Some(rules) = self.rules.as_ref().filter(|rules| rules.events.has(event)) else { return answer };
         let handlers = rules.simulation.lock();

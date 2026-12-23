@@ -8,7 +8,6 @@ use crate::ids::{GoalId, PlayerHandle, UnitHandle};
 pub type CzTile = [i32; 2];
 
 const UNIT_TYPE_FARM: u32 = ee_data::known::unit::B_FARM as u32;
-const UNIT_TYPE_ROBOTIC_FARM: u32 = ee_data::known::unit::B_ROBOTIC_FARM as u32;
 const UNIT_TYPE_PATH_POINT: u32 = ee_data::known::unit::PATHPOINT as u32;
 const UNIT_TYPE_RES_FORAGE_BUSH: u32 = ee_data::known::unit::RES_FORAGE_BUSH as u32;
 const UNIT_TYPE_DOCK: u32 = ee_data::known::unit::B_DOCK as u32;
@@ -48,6 +47,7 @@ pub struct EeUnitsCzUnit {
     // the class's
     pub category: u32,
     pub unit_type: u32,
+    pub set_roles: Option<ee_data::unit_roles::Roles>,
     pub family: u32,
     pub tile_size: i32,
     /// `IsDropSite()`
@@ -405,8 +405,7 @@ fn is_tile_held<H: CitizenRecords + ?Sized>(h: &mut H, tile: u64) -> bool {
     for unit in h.tile_units(tile) {
         let x = h.unit(unit);
         let t = x.unit_type;
-        if t != UNIT_TYPE_FARM
-            && t != UNIT_TYPE_ROBOTIC_FARM
+        if !ee_data::unit_roles::Role::Farm.is_of(x.set_roles, t as i32, x.category)
             && t != UNIT_TYPE_PATH_POINT
             && x.category != CATEGORY_AMBIENT
             && x.complex.is_none_or(|complex| h.unit(complex).foundation == 0)

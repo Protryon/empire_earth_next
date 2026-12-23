@@ -2,6 +2,20 @@
 
 ## Retesting close decisions
 
+[Delaying Temple orders](CLASSIC_TEMPLE_ROLLS.md) when gold
+had no miners added two Bronze arrivals in twenty games
+on the old mine cases. Both gains were on ordinary draws.
+Doing this when only iron lacked miners cost 194 more
+citizens across twelve games on three exposed maps. Each
+ordinary draw missed that cost.
+
+[Earlier Copper guards](CLASSIC_COPPER_GUARDS.md) saved 298
+citizens and cost 259 more soldiers in twelve games on three
+maps selected for failing defenses. One fewer game reached
+Bronze. Projecting resource income helped over the first
+ten minutes but a later withdrawal could release the entire
+reserve. Test the earlier guards independently.
+
 On one [Copper town under siege](CLASSIC_COPPER_TRAINING.md),
 limiting the Temple queue saved 725 gold in a single update.
 The town bought six Horsemen and reached Bronze. Ordering

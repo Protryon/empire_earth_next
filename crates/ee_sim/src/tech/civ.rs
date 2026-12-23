@@ -18,6 +18,7 @@ use ee_data::generated::rules_gen::{
     CivApply, CivAttribute, CivBuilderRules, CivPowerRule, K_CIV_STAT_LINE_OF_SIGHT, K_CIV_STAT_POWER,
 };
 use ee_data::rules::Rules;
+use ee_data::traits::AddedCategory;
 use std::os::raw::c_char;
 
 /// An upgrade id: (category << 16) | level (ee/EECivUpgrade.h).
@@ -641,11 +642,12 @@ pub fn level_name_id(rules: &Rules, level: u32) -> i32 {
     }
 }
 
-/// `IsPowerLevel`: the level's attribute applies a power (without an attribute: the original's levels 0x26..).
+/// `IsPowerLevel`: the level's attribute applies a power (without an attribute: the original's levels 0x26..), or
+/// raises nothing: a mod's power. It is shown by its name alone.
 pub fn is_power_level(rules: &Rules, level: u32) -> bool {
     match find_attribute(rules, level as i32) {
         None => level >= 0x26,
-        Some(a) => a.applies.iter().any(|p| p.stat == K_CIV_STAT_POWER),
+        Some(a) => a.applies.is_empty() || a.applies.iter().any(|p| p.stat == K_CIV_STAT_POWER),
     }
 }
 
@@ -679,7 +681,7 @@ pub fn has_power(rules: &Rules, purchased: &[EeTechCivUpgrade], id: i32) -> bool
 
 /// The three independently loaded civilization databases.
 pub enum CivDatabase {
-    Categories { powers_cost: i32, builder: Box<CivBuilderRules> },
+    Categories { powers_cost: i32, builder: Box<CivBuilderRules>, added: Vec<AddedCategory> },
     Premade,
     Powers,
 }
@@ -687,15 +689,19 @@ pub enum CivDatabase {
 impl CivDatabase {
     /// Copy only the builder rules so that the rules lock is released
     /// before looking up the powers already loaded in the destination.
-    pub fn categories(powers_cost: i32, rules: &Rules) -> Self {
-        Self::Categories { powers_cost, builder: Box::new(rules.civ_builder.clone()) }
+    pub fn categories(powers_cost: i32, rules: &Rules, added: &[AddedCategory]) -> Self {
+        Self::Categories { powers_cost, builder: Box::new(rules.civ_builder.clone()), added: added.to_vec() }
     }
 
     /// The file read and the cost query finish before we mutate the destination tables.
     pub fn install(self, store: &mut super::store::TechStore, bytes: &[u8]) -> i32 {
         let tables = store.civ_mut();
         match self {
-            Self::Categories { powers_cost, builder } => tables.load(bytes, &builder, powers_cost),
+            Self::Categories { powers_cost, builder, added } => {
+                let result = tables.load(bytes, &builder, powers_cost);
+                tables.add_categories(&added, builder.powers_level_value);
+                result
+            }
             Self::Premade => tables.load_premade(bytes),
             Self::Powers => tables.load_powers(bytes),
         }
@@ -706,6 +712,32 @@ impl CivDatabase {
 #[cfg(test)]
 pub fn ee_tech_civ_category_count() -> u32 {
     catalog().category_count()
+}
+
+impl CivTables {
+    /// The mods' categories, after the game's own: each of their upgrades raises nothing and gives a trait
+    /// (`super::traits`).
+    fn add_categories(&mut self, added: &[AddedCategory], value: f32) {
+        for category in added {
+            let (id, index) = self.categories.last().map_or((0, 0), |last| (last.mDatabaseID, last.mIndex));
+            self.add_category(&EeTechCivCategory {
+                mDatabaseID: id.wrapping_add(1),
+                mIndex: index.wrapping_add(1),
+                mNameID: category.name,
+                // (no set: there is nothing to raise)
+                mUnitSet: -1,
+                ..EeTechCivCategory::default()
+            });
+            *self.ids.last_mut().expect("just added") = category.id.clone().into_bytes();
+            let levels = self.levels.last_mut().expect("just added");
+            levels.clear();
+            for power in &category.powers {
+                let level = power.level as usize;
+                levels.resize(levels.len().max(level), EeTechCivLevel::default());
+                levels[level - 1] = EeTechCivLevel { mValue: value, mBonus: power.bonus() };
+            }
+        }
+    }
 }
 
 /// `CountInCategory`: the upgrades of `list` in `upgrade`'s category.

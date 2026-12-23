@@ -29,9 +29,6 @@ pub const PROPERTIES_SET: Function = Function::new::<SetProperty>();
 pub const PROPERTY_GET: Function = Function::new::<InGame<PropertyGet>>();
 pub const PROPERTY_SET: Function = Function::new::<SetProperty>();
 
-/// The events of OpenEE64's that this game does not have.
-const NOT_YET: &[&str] = &["can_buy_civ_attribute", "unit_limit_step"];
-
 /// `ee.on("unit_placed", function(unit) ... end)`
 struct On;
 impl Callback for On {
@@ -55,15 +52,8 @@ impl Callback for On {
                 s.say(&format!("listens for {name}{never}"));
                 return Ok(Out::Whole(Event::all().position(|e| e == event).unwrap_or_default() as i64));
             }
-            if !NOT_YET.contains(&name.as_str()) {
-                let known: Vec<_> = Event::all().map(Event::name).collect();
-                return Err(format!("there is no event \"{name}\" (the events: {})", known.join(", ")));
-            }
-            if !s.skip_unsupported {
-                return Err(format!("ee.on(\"{name}\"): this game does not have the event yet"));
-            }
-            s.say(&format!("SKIPPED ee.on(\"{name}\"): this game does not have the event yet"));
-            Ok(Out::Nil)
+            let known: Vec<_> = Event::all().map(Event::name).collect();
+            Err(format!("there is no event \"{name}\" (the events: {})", known.join(", ")))
         });
         give(l, event);
         if l.type_of(-1) == LUA_TNIL {

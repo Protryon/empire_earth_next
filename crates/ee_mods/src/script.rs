@@ -8,7 +8,7 @@
 //! operation therefore runs to its end in `Op::run` over owned values, and only its result, copied into the state's
 //! arena, crosses back (`answer`).
 
-use crate::civilizations::{Premade, TagTrait};
+use crate::civilizations::{BuilderCategory, Premade, TagTrait};
 use crate::editor::{self, EditorParts};
 use crate::game::{Game, PlayerNumber};
 use crate::handlers::{CommandHandler, Event, Handler, Handlers, Kept};
@@ -25,6 +25,7 @@ use crate::ui::screens::Screens;
 use crate::Options;
 use ee_data::mod_commands::CommandValue;
 use ee_data::mod_events::{Property, PropertyOf, ScriptValue, ViewEvent};
+use ee_lua::limits::Meter;
 use ee_lua::{
     lua_upvalueindex, Callback, Context, Function, Hook, JobType, Vm, LUA_MASKCOUNT, LUA_OK, LUA_REGISTRYINDEX,
     LUA_TBOOLEAN, LUA_TFUNCTION, LUA_TNIL, LUA_TNUMBER, LUA_TSTRING, LUA_TTABLE, LUA_TUSERDATA,
@@ -48,7 +49,7 @@ const HANDLER_LIMIT: u64 = 20_000_000;
 const MAIN_SCRIPT: &str = "main.lua";
 
 /// What OpenEE64 has in `ee` and this game has not.
-const NOT_YET: &[&str] = &["civ_builder", "machine", "net"];
+const NOT_YET: &[&str] = &["machine", "net"];
 
 /// What a run of the scripts is for, after the first one, which makes the tables. Each part has Lua states of its own.
 #[derive(Clone)]
@@ -245,6 +246,8 @@ pub(crate) enum Handle {
     List(RowRef, FieldId),
     Civilization(Premade),
     CivilizationTag(TagTrait),
+    /// `ee.civ_builder.category(name)`
+    BuilderCategory(BuilderCategory),
     /// `ee.player(n)`
     Player(PlayerNumber),
     /// `ee.properties.unit`
@@ -269,6 +272,7 @@ impl Handle {
             Handle::Properties(of) => [7 | (of as u64) << 8, 0],
             Handle::PropertyOwner(of, owner) => [8 | (of as u64) << 8, owner as u64],
             Handle::Rule(at) => [9, at as u64],
+            Handle::BuilderCategory(BuilderCategory(at)) => [10, at as u64],
         }
     }
 
@@ -286,6 +290,7 @@ impl Handle {
             6 => Handle::Player(PlayerNumber(b as u32)),
             7 => Handle::Properties(of),
             9 => Handle::Rule(b as usize),
+            10 => Handle::BuilderCategory(BuilderCategory(b as usize)),
             _ => Handle::PropertyOwner(of, b as i64),
         }
     }
@@ -303,6 +308,7 @@ impl Handle {
             Handle::Properties(_) => c"ee.properties",
             Handle::PropertyOwner(..) => c"ee.property_owner",
             Handle::Rule(_) => c"ee.rule",
+            Handle::BuilderCategory(_) => c"ee.builder_category",
         }
     }
 }
@@ -806,6 +812,20 @@ ops! {
         let done = s.things.tag_look(tag, a.value(1), a.value(2), a.value(3));
         done.map(|()| Out::Handle(Handle::CivilizationTag(tag)))
     }
+    /// `ee.civ_builder.category("Elite Infantry")`
+    CivBuilderCategory(s, a) {
+        let (name, m) = (a.text(0, "a category's name")?, s.running().clone());
+        s.things.builder_category(&m, &name).map(|c| Out::Handle(Handle::BuilderCategory(c)))
+    }
+    /// `category:power("British Infantry", { cost = 4, replace_unit = { "Grenadier", "British Infantry" } })`
+    BuilderPower(s, a) {
+        let Some(Handle::BuilderCategory(category)) = a.handle(0) else {
+            return Err("a category's function is called on it with a colon, as category:power(name, what)".to_string());
+        };
+        let (name, m) = (a.text(1, "a power's name")?, s.running().clone());
+        let made = s.things.builder_power(&m, category, &name, a.value(2));
+        made.map(|()| Out::Handle(Handle::BuilderCategory(category)))
+    }
     TagLayer(s, a) {
         let tag = a.civilization_tag()?;
         s.things.tag_layer(tag, a.value(1), a.value(2)).map(|()| Out::Handle(Handle::CivilizationTag(tag)))
@@ -891,6 +911,7 @@ fn row_get(s: &mut Session, row: RowRef, a: &Args) -> Done<Out> {
         Got::Nil => Out::Nil,
         Got::Value(v) => Out::Value(v),
         Got::Numbers(list) => Out::Numbers(list),
+        Got::Texts(list) => Out::Texts(list),
         Got::Row(row) => Out::Handle(Handle::Row(row)),
         Got::List(field) => Out::Handle(Handle::List(row, field)),
         Got::Method(m) => Out::Method(m),
@@ -1054,9 +1075,15 @@ fn run_file(l: Context<'_>, name: &[u8]) {
 struct Budget;
 impl Callback for Budget {
     fn invoke(l: Context<'_>) -> i32 {
+        Budget::charge(l, HOOK_STEP as u64);
+        0
+    }
+}
+impl ee_lua::limits::Meter for Budget {
+    fn charge(l: Context<'_>, instructions: u64) {
         let over = l.with_lent_job::<Lent, _>(|job| {
             let mut s = job.session.borrow_mut();
-            s.instructions += HOOK_STEP as u64;
+            s.instructions += instructions;
             s.instructions > if s.cause.is_some() { HANDLER_LIMIT } else { INSTRUCTION_LIMIT }
         });
         if over {
@@ -1064,7 +1091,6 @@ impl Callback for Budget {
             l.set_hook(Some(Hook::new::<Budget>()), LUA_MASKCOUNT, 1);
             l.error_msg(c"the mod's script does not end: it was stopped");
         }
-        0
     }
 }
 
@@ -1101,7 +1127,7 @@ fn set_up(l: Context<'_>) {
     }
     let call = c"__call";
     let (get, set) = (c"__index", c"__newindex");
-    let metatables: [(&CStr, &[(&CStr, Function)]); 10] = [
+    let metatables: [(&CStr, &[(&CStr, Function)]); 11] = [
         (c"ee.kind", &[(call, function::<KindCall>()), (get, Function::new::<KindGet>())]),
         (
             c"ee.unmade",
@@ -1135,6 +1161,7 @@ fn set_up(l: Context<'_>) {
                 (c"retexture", function::<TagRetexture>()),
             ],
         ),
+        (c"ee.builder_category", &[(c"power", function::<BuilderPower>())]),
         (c"ee.player", &[(get, ops::PLAYER_GET)]),
         (c"ee.properties", &[(call, ops::DECLARE), (get, ops::PROPERTIES_GET), (set, ops::PROPERTIES_SET)]),
         (c"ee.property_owner", &[(get, ops::PROPERTY_GET), (set, ops::PROPERTY_SET)]),
@@ -1145,7 +1172,7 @@ fn set_up(l: Context<'_>) {
             set_function(l, key, *f);
         }
         // (a handle whose functions are its metatable's own)
-        if matches!(name.to_bytes(), b"ee.civilization" | b"ee.civilization_tag") {
+        if matches!(name.to_bytes(), b"ee.civilization" | b"ee.civilization_tag" | b"ee.builder_category") {
             l.push_value(-1);
             l.set_field(-2, get);
         }
@@ -1169,6 +1196,7 @@ fn set_up(l: Context<'_>) {
     l.get_field(-1, c"table");
     set_function(l, c"sort", Function::new::<Sort>());
     l.pop(1);
+    ee_lua::limits::limit_library::<Budget>(l);
     for (i, kind) in KINDS.iter().enumerate() {
         l.push_bytes(kind.word.as_bytes());
         push_handle(l, Handle::Kind(KindId(i)));
@@ -1239,6 +1267,9 @@ fn set_up(l: Context<'_>) {
     set_function(l, c"active", function::<ModsActive>());
     l.set_field(-2, c"mods");
     editor::set_up_actions(l);
+    l.new_table();
+    set_function(l, c"category", function::<CivBuilderCategory>());
+    l.set_field(-2, c"civ_builder");
     l.new_table();
     set_function(l, c"add", function::<EpochAdd>());
     l.new_table();
