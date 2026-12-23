@@ -3,8 +3,10 @@
 
 use crate::civilization::civ_choice::{self, ChoiceCalls, CivChoiceGame, FormHost, EE_SCREENS_PDCS_OPEN};
 use crate::civilization::civ_whole_ffi::Host;
+use crate::ui_host::game_calls;
 use crate::ui_host::game_cpp::{Cpp, EeScreensShimText, Ffi};
-use crate::ui_host::{game_calls, game_texts};
+use ee_sim::tech::capture_rec::CivilizationFiles;
+use ee_sim::tech::civ_file::Civilization;
 
 /// Form 35 (`kFormPredefinedCiv`).
 const FORM_CIV_CHOICE: u32 = 35;
@@ -13,9 +15,6 @@ impl CivChoiceGame for Host {
     fn civilizations(&mut self) -> (Vec<i32>, Vec<(i32, i32)>) {
         let tables = self.catalog_tables();
         (tables.eras.clone(), tables.civilizations.iter().map(|e| (e.mEraNameID, e.mNameID)).collect())
-    }
-    fn loaded_upgrades(&mut self) -> Vec<u32> {
-        crate::civilization::civ_direct2::pdcs_loaded_upgrades()
     }
 }
 
@@ -64,12 +63,13 @@ impl ChoiceCalls<Host> for Ffi {
         let entry = catalog.catalog_tables().civilizations.get(i as usize)?;
         Some(entry.mFileName.iter().copied().take_while(|&c| c != 0).map(|c| c as u8).collect())
     }
-    fn load(&mut self, file: &[u8], sim_world: &mut ee_sim::World) -> Result<(), u32> {
-        game_texts::load_civilization(self, file, sim_world)
+    fn load(&mut self, file: &[u8], sim_world: &mut ee_sim::World) -> Result<Civilization, u32> {
+        let files = CivilizationFiles::from_world(sim_world);
+        crate::civilization::civ_load::load_premade(self, &files, file).map_err(|error| error as u32)
     }
-    fn request(&mut self, sim_world: &mut ee_sim::World) {
+    fn request(&mut self, civilization: &Civilization, sim_world: &mut ee_sim::World) {
         let owner = crate::ui_runtime::ui_objects::ui().expect("active menu interface").owner;
-        game_calls::pdcs_request(self, sim_world, owner);
+        game_calls::pdcs_request(self, civilization, sim_world, owner);
     }
     fn pause(&mut self, _: &mut ee_sim::World) {
         game_calls::pause(self);

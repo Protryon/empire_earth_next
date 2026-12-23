@@ -1,8 +1,7 @@
-//! tags.rs' tests over fake models: the part scan's lists, points and colour groups as the C++ built them, the
-//! points' geometry through the parent chain, the pick, the scale and the release order of the references.
+//! tags.rs' tests over fake models: the part scan's lists and points as the C++ built them, the points' geometry
+//! through the parent chain, the pick and the scale.
 
 use super::*;
-use std::cell::RefCell;
 use std::collections::BTreeMap;
 
 /// A fake model's handle (its number the index).
@@ -18,14 +17,11 @@ struct FakeModel {
     subs: Vec<ModelHandle>,
     frames: u32,
     top_z: f32,
-    materials: Vec<Vec<u8>>,
 }
 
 #[derive(Default)]
 struct Fakes {
     models: BTreeMap<ModelHandle, FakeModel>,
-    refs: RefCell<BTreeMap<ModelHandle, i32>>,
-    log: RefCell<Vec<String>>,
 }
 
 impl TagModels for Fakes {
@@ -62,19 +58,6 @@ impl TagModels for Fakes {
     fn bounding_box(&self, m: ModelHandle) -> GeBoundingBox {
         GeBoundingBox { top_right_back: Ge3DPoint { x: 9.0, y: 9.0, z: self.models[&m].top_z }, ..Default::default() }
     }
-    fn material_names(&self, m: ModelHandle) -> Vec<Vec<u8>> {
-        self.models[&m].materials.clone()
-    }
-    fn set_material_color(&self, m: ModelHandle, i: usize, color: [f32; 3]) {
-        self.log.borrow_mut().push(format!("color {:x} {i} {:?}", m.index(), color));
-    }
-    fn reference(&self, m: ModelHandle) {
-        *self.refs.borrow_mut().entry(m).or_default() += 1;
-    }
-    fn dereference(&self, m: ModelHandle) {
-        *self.refs.borrow_mut().entry(m).or_default() -= 1;
-        self.log.borrow_mut().push(format!("deref {:x}", m.index()));
-    }
 }
 
 fn p(x: f32, y: f32, z: f32) -> Ge3DPoint {
@@ -108,7 +91,6 @@ fn world() -> Fakes {
             subs: vec![h(0x200)],
             frames: 2,
             top_z: 3.0,
-            materials: vec![b"body".to_vec(), b"player color".to_vec(), b"player color".to_vec()],
             ..Default::default()
         },
     );
@@ -122,7 +104,6 @@ fn world() -> Fakes {
             internal: vec![moved(1.0, 2.0, 3.0), moved(1.0, 2.0, 3.0)],
             parent: Some(h(0x100)),
             frames: 2,
-            materials: vec![b"player color".to_vec()],
             ..Default::default()
         },
     );
@@ -156,12 +137,6 @@ fn the_scan_files_each_point_under_its_root_and_kind() {
     assert_eq!(out.bar, p(1.0, 2.0, 8.0));
     assert_eq!(tags.pick(0), Some(&p(0.0, 0.0, 2.0)));
     assert_eq!(tags.pick(7), Some(&p(0.0, 0.0, 2.0)));
-    // one reference per point
-    let mut points = tags.weapon(0).map_or(0, |l| l.len());
-    for lists in tags.kinds.values() {
-        points += lists.values().map(|l| l.len()).sum::<usize>();
-    }
-    assert_eq!(f.refs.borrow().values().sum::<i32>(), points as i32);
 }
 
 #[test]
@@ -194,20 +169,6 @@ fn later_parts_skip_the_kinds_of_part_0s_model_but_keep_their_mounts() {
 }
 
 #[test]
-fn the_colour_groups_take_each_models_player_colour_materials() {
-    let f = world();
-    let mut tags = EeGfxGraphicTags::default();
-    let mut out = ScanPoints::default();
-    tags.collect(&f, 2, h(0x100), &GeTransformation::IDENTITY, Some(h(0x100)), 1, &mut out);
-    tags.set_color(&f, 2, [0.25, 0.5, 1.0]);
-    tags.set_color(&f, 0, [1.0, 1.0, 1.0]);
-    assert_eq!(
-        *f.log.borrow(),
-        vec!["color 100 1 [0.25, 0.5, 1.0]", "color 100 2 [0.25, 0.5, 1.0]", "color 200 0 [0.25, 0.5, 1.0]"]
-    );
-}
-
-#[test]
 fn a_point_goes_through_its_part_its_model_chain_and_the_location() {
     let f = world();
     let point = EeGfxTagPoint { model: h(0x200), index: 1 };
@@ -232,35 +193,4 @@ fn the_scale_multiplies_the_rotation_only() {
     assert_eq!(t.m[1], [0.0, 0.5, 0.0, 5.0]);
     assert_eq!(t.m[2], [0.0, 0.0, 0.5, 6.0]);
     assert_eq!(t.m[3], [0.0, 0.0, 0.0, 1.0]);
-}
-
-#[test]
-fn the_release_dereferences_the_part_lists_then_the_kinds_in_key_order() {
-    let f = world();
-    let mut tags = EeGfxGraphicTags::default();
-    let mut out = ScanPoints::default();
-    tags.collect(&f, 0, h(0x100), &GeTransformation::IDENTITY, Some(h(0x100)), 1, &mut out);
-    let held: i32 = f.refs.borrow().values().sum();
-    assert!(held >= 2);
-    tags.clear_weapon(&f, 0);
-    assert_eq!(f.log.borrow()[..2], ["deref 100".to_string(), "deref 200".to_string()]);
-    assert!(tags.weapon(0).is_none());
-    tags.clear(&f);
-    assert!(f.refs.borrow().values().all(|&n| n == 0));
-    assert_eq!(tags.pick(3), None);
-    assert!(tags.find(h(0x100), kind_of(b"2dfire")).is_none());
-}
-
-#[test]
-fn the_list_tracks_points_and_releases_on_clear() {
-    let f = world();
-    let mut list = EeGfxTagList::default();
-    for i in 0..5 {
-        list.add(&f, h(0x100), i);
-    }
-    assert_eq!(list.len(), 5);
-    assert_eq!(list.point(2).index, 2);
-    list.clear(&f);
-    assert_eq!(list.len(), 0);
-    assert_eq!(f.refs.borrow()[&h(0x100)], 0);
 }

@@ -15,7 +15,6 @@ pub(crate) enum WideSlot {
     kScratchCampaignError,
     kScratchCivcName,
     kScratchLobbyMissing,
-    kScratchPdcsName,
     kScratchPgsError,
     kScratchShimMessage,
 }

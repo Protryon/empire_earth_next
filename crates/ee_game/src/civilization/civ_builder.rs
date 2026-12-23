@@ -4,8 +4,6 @@
 //! the builder's helpers (`civ_whole.rs`' `CivBuilder*`). The one state of the original unit, whether the next accepted
 //! name change is the first one, is a [`CivBuilder`] record here.
 
-use std::sync::Mutex;
-
 use crate::civilization::civ_builder_model::{FileDialog, UpgradeList};
 use crate::civilization::civ_whole::{NameField, CTL_ACCEPT, FORM_LOAD};
 
@@ -77,25 +75,6 @@ pub enum NoFile {
     NoSelection,
 }
 
-/// The builder's events' state: whether the next accepted name change is the first one (the original's file static,
-/// initially true).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct CivBuilder {
-    pub first_change: bool,
-}
-
-impl CivBuilder {
-    pub const fn new() -> Self {
-        Self { first_change: true }
-    }
-}
-
-impl Default for CivBuilder {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 /// The builder's helpers (`CivBuilder*`), on the event's form. An `i32` is the helper's result code, 0 for success.
 pub trait CivBuilderHost {
     /// The event's form's id.
@@ -134,6 +113,8 @@ pub trait CivBuilderHost {
     fn clean_up(&mut self);
     fn show_button(&mut self, button: BuilderButton, shown: bool);
     fn hide_points(&mut self);
+    /// Whether the next accepted name is an unchanged civilization's save, set to `on` -> what it was.
+    fn set_naming_a_save(&mut self, on: bool) -> bool;
     /// `CivBuilderSetCivilizationName`: the edited civilization's name.
     fn set_civilization_name(&mut self, name: &[u8]);
     /// `CivBuilderSetName`: the builder's title.
@@ -142,8 +123,8 @@ pub trait CivBuilderHost {
 }
 
 /// `EEUIECBAcceptChangeName`: the typed name the civilization's, the edits applied and the builder closed; after an
-/// unchanged civilization's save (the flag cleared) the file saved instead and the flag set again.
-fn accept_change_name<H: CivBuilderHost>(h: &mut H, state: &Mutex<CivBuilder>, sim_world: &mut ee_sim::World) -> i32 {
+/// unchanged civilization's save the file saved instead.
+fn accept_change_name<H: CivBuilderHost>(h: &mut H, sim_world: &mut ee_sim::World) -> i32 {
     let name = match h.typed_name(NameField::Civilization) {
         Ok(name) => name,
         Err(error) => return error,
@@ -153,13 +134,10 @@ fn accept_change_name<H: CivBuilderHost>(h: &mut H, state: &Mutex<CivBuilder>, s
     if r != 0 {
         return r;
     }
-    let first = state.lock().unwrap().first_change;
-    if first {
-        h.close(true, sim_world)
+    if h.set_naming_a_save(false) {
+        h.save_as(sim_world)
     } else {
-        let r = h.save_as(sim_world);
-        state.lock().unwrap().first_change = true;
-        r
+        h.close(true, sim_world)
     }
 }
 
@@ -181,8 +159,8 @@ fn accept_load<H: CivBuilderHost>(h: &mut H, sim_world: &mut ee_sim::World) -> i
 }
 
 /// `EEUIECBAcceptSaveCivilization`: the civilization saved; an unchanged one first takes the typed file name as its
-/// name (the first-change flag cleared).
-fn accept_save<H: CivBuilderHost>(h: &mut H, state: &Mutex<CivBuilder>, sim_world: &mut ee_sim::World) -> i32 {
+/// name.
+fn accept_save<H: CivBuilderHost>(h: &mut H, sim_world: &mut ee_sim::World) -> i32 {
     if !h.is_unchanged(sim_world) {
         return h.save_as(sim_world);
     }
@@ -192,7 +170,7 @@ fn accept_save<H: CivBuilderHost>(h: &mut H, state: &Mutex<CivBuilder>, sim_worl
     };
     h.set_civilization_name(&name);
     let r = h.set_name(&name);
-    state.lock().unwrap().first_change = false;
+    h.set_naming_a_save(true);
     if r == 0 {
         h.save_as(sim_world)
     } else {
@@ -233,23 +211,18 @@ fn delete<H: CivBuilderHost>(h: &mut H) -> i32 {
 }
 
 /// One of the builder's events; `None` for another form's, else its `ProcessEvent` result.
-pub fn dispatch<H: CivBuilderHost>(
-    h: &mut H,
-    state: &Mutex<CivBuilder>,
-    event: u32,
-    sim_world: &mut ee_sim::World,
-) -> Option<i32> {
+pub fn dispatch<H: CivBuilderHost>(h: &mut H, event: u32, sim_world: &mut ee_sim::World) -> Option<i32> {
     if !is_civ_builder_event(event) {
         return None;
     }
     Some(match event {
         EE_SCREENS_CB_SHOW_CHANGE_NAME => h.show_name_dialog(sim_world),
-        EE_SCREENS_CB_ACCEPT_CHANGE_NAME => accept_change_name(h, state, sim_world),
+        EE_SCREENS_CB_ACCEPT_CHANGE_NAME => accept_change_name(h, sim_world),
         EE_SCREENS_CB_SHOW_LOAD => h.show_load(sim_world),
         EE_SCREENS_CB_ACCEPT_LOAD => accept_load(h, sim_world),
         EE_SCREENS_CB_SHOW_SAVE => h.show_save(sim_world),
         EE_SCREENS_CB_CANCEL_SAVE | EE_SCREENS_CB_CANCEL_LOAD | EE_SCREENS_CB_CANCEL_NAME => h.close_form(),
-        EE_SCREENS_CB_ACCEPT_SAVE => accept_save(h, state, sim_world),
+        EE_SCREENS_CB_ACCEPT_SAVE => accept_save(h, sim_world),
         EE_SCREENS_CB_SAVE_NAME_SELECTED => h.save_name_selected(),
         EE_SCREENS_CB_PURCHASED_SELECTED if h.can_change(sim_world) => h.reset_selection(UpgradeList::Available),
         EE_SCREENS_CB_POTENTIAL_SELECTED => h.reset_selection(UpgradeList::Bought),
@@ -285,6 +258,5 @@ mod tests {
         assert!(is_civ_builder_event(EE_SCREENS_CB_SHOW_CHANGE_NAME) && is_civ_builder_event(EE_SCREENS_CB_CLEAN_UP));
         assert!(is_civ_builder_event(EE_SCREENS_CB_BUTTONS) && is_civ_builder_event(EE_SCREENS_CB_BUTTONS + 31));
         assert!(!is_civ_builder_event(0x0700) && !is_civ_builder_event(0x0714) && !is_civ_builder_event(0x0740));
-        assert!(CivBuilder::default().first_change);
     }
 }

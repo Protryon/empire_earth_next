@@ -107,7 +107,7 @@ mod tests {
         world.install_graphics(table);
         let mut stats = UnitClassUpgrade::new(None);
         stats.links.mModel = GraphicObjectHandle::from_raw(handle);
-        StatsHandle::from_u64(world.register_upgrade(stats))
+        Some(world.register_upgrade(stats))
     }
 
     #[test]
@@ -168,7 +168,7 @@ mod tests {
         ]);
         let request = EffectRequest {
             graphic_effect: table.get(1) as u64,
-            place: EffectPlace::BetweenUnits { from: from.handle(), to: to.handle() },
+            place: EffectPlace::BetweenUnits { from: Some(from.key()), to: Some(to.key()) },
         };
         let launch =
             ProjectileLaunch::prepare(&world, EffectEntry::BetweenUnits, GraphicKind(0x40), Some(&from), Some(&to))
@@ -210,7 +210,7 @@ mod tests {
         world.install_graphics(table);
         let mut stats = UnitClassUpgrade::new(None);
         stats.links.mModel = GraphicObjectHandle::from_raw(handle);
-        let stats = StatsHandle::from_u64(world.register_upgrade(stats));
+        let stats = Some(world.register_upgrade(stats));
         let [from, to] = [1., 11.].map(|y| {
             let mut unit = Box::new(Unit::new(true));
             unit.rts.mObjectKind.mValue = 2;
@@ -261,8 +261,10 @@ mod tests {
         ]);
         let graphic_effect = table.get(1) as u64;
         let impact = table.id(2).unwrap();
-        let request =
-            EffectRequest { graphic_effect, place: EffectPlace::BetweenUnits { from: from.handle(), to: to.handle() } };
+        let request = EffectRequest {
+            graphic_effect,
+            place: EffectPlace::BetweenUnits { from: Some(from.key()), to: Some(to.key()) },
+        };
         let mut store = EffectStore::new();
         let shot = Projectile::from_request(&world, request).unwrap();
         let launch =

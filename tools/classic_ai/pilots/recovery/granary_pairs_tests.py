@@ -69,6 +69,30 @@ class Granaries(unittest.TestCase):
         with self.assertRaises(ValueError):
             gp.check_forage([gold], [], 2)
 
+    def test_handoff_requires_own_off_map_removal_and_matches_later_deadlines(self):
+        death = ("EE-AI 80 p2 next next.death unit=citizen x=-10000 y=-10000 d=14196 "
+                 "epoch=2 killer=1:archer:s doing=other id=24 | f=75")
+
+        def loss(ms, worker, until=0):
+            return (f"EE-AI {ms} p2 - next.print classic_lua cutters.loss worker={worker} "
+                    f"tree=8 order=10 until_ms={until} | f=75")
+
+        order = "EE-AI 120 p2 next next.cmd garrison n=1 | f=75"
+        before = [death, loss(100, 24), order, loss(200, 25, 120200), loss(90200, 26, 210200)]
+        after = [death, order, loss(200, 25), loss(90200, 26, 210200)]
+        self.assertEqual(list(gp.handoff_reports(before, 2)), after)
+        self.assertEqual(list(gp.handoff_reports(before, 1)), before)
+        for line in (death.replace("p2", "p1"), death.replace("x=-10000", "x=1"), death.replace("24", "42")):
+            self.assertEqual(list(gp.handoff_reports([line, loss(100, 24)], 2)), [line, loss(100, 24)])
+        with self.assertRaises(ValueError):
+            gp.skipped_orders(gp.handoff_reports(before, 2), after[:-1] + [loss(90200, 26)])
+
+    def test_handoff_deadline_survives_a_single_loss_until_cleanup(self):
+        lines = [f"EE-AI {ms} p2 next next.print classic_lua cutters.loss worker={i} "
+                 f"tree=3 order=0 until_ms={deadline}"
+                 for i, (ms, deadline) in enumerate(((1, 0), (2, 120002), (120002, 120002), (240003, 0)))]
+        self.assertEqual(list(gp.handoff_reports(lines, 2)), lines)
+
     def test_cutter_audit_keeps_orders_and_other_seats(self):
         loss = "EE-AI 100 p2 - next.print classic_lua cutters.loss worker=24 tree=8 order=10 until_ms=0 | f=75"
         offer = "EE-AI 200 p2 next next.print classic_lua cutters.offer worker=53 tree=8 dest=1 start=1,2 site=2,8"

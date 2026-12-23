@@ -24,15 +24,6 @@ use super::P;
 
 use ee_sim::world::game_hooks::GameWorld;
 
-fn media_load(o: GraphicObjectHandle) -> i32 {
-    super::media_load(o, true)
-}
-fn media_unload(o: GraphicObjectHandle) {
-    super::media_load(o, false);
-}
-fn loading_saved_game(sim_world: &ee_sim::World) -> bool {
-    sim_world.world_record.mLoadingSavedGame
-}
 fn regions(world: &ee_sim::World) -> Option<ee_render::gfx::effect_obj::EffectRegionsId> {
     ee_sim::world::WorldView::from_world(world)?.map()?.as_map().effect_regions()
 }
@@ -80,13 +71,7 @@ fn unit_graphic(_owner: &dyn GameWorld, u: Option<UnitHandle>, sim_world: &ee_si
 
 fn world() -> EeGfxEffectWorld {
     EeGfxEffectWorld {
-        effect_graphic: crate::preload_media::effect_graphic,
-        media_load,
-        media_unload,
         sound_release: effect_host::sound_release,
-        sound_object_unload: |id| effect_host::sound_media(id, false),
-        sound_object_load: |id| effect_host::sound_media(id, true),
-        loading_saved_game,
         regions,
         tile_seen: effect_host::tile_seen,
         doppelganger: effect_host::doppelganger,

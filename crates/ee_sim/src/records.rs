@@ -155,9 +155,7 @@ pub struct EeWorldFields {
     pub mTeamsLocked: bool,
     /// the wheel/hot-key zoom skip the camera-mode reset
     pub mInCinematic: bool,
-    pub mMediaLoaded: bool,
     pub mUserPaused: bool,
-    pub mLoadingPlayerMedia: bool,
     /// "UsingCarbon"
     pub mUsingCarbon: bool,
     /// the original's +0x928 (a vector or point: three fldz)
@@ -382,9 +380,7 @@ impl Default for EeWorldFields {
             mReservedSelectionFlag: false,
             mTeamsLocked: false,
             mInCinematic: false,
-            mMediaLoaded: false,
             mUserPaused: false,
-            mLoadingPlayerMedia: false,
             mUsingCarbon: false,
             mU928: m::GeVector::default(),
             mU934: m::GeVector::default(),

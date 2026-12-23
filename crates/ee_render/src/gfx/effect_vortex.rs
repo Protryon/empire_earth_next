@@ -94,13 +94,10 @@ pub fn vortex<H: Effect2DHost>(
             x.model_scale(model, g.size);
             let count = r.orbit.count;
             for i in 0..count.max(0) as usize {
-                let (orbital, angle) = {
-                    let o = orbitals(r);
-                    (o.list[i].model, o.angles[i])
-                };
+                let angle = orbitals(r).angles[i];
                 let mut turn = GeTransformation::IDENTITY;
                 turn.set_orientation(RotationOrder::Ypr, angle, 0.0, 0.0);
-                x.model_pre_transform(orbital, &turn);
+                x.model_pre_transform(h.orbital_model(i as u32), &turn);
             }
             let texture = h.object_texture(0);
             x.model_texture(model, texture);

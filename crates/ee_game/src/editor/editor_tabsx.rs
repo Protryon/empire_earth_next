@@ -3,12 +3,15 @@
 #[cfg(not(test))]
 use crate::editor::editor_calls as calls;
 #[cfg(not(test))]
+use crate::editor::editor_form_ffi;
+#[cfg(not(test))]
+use crate::editor::editor_groups::EditorPage;
+#[cfg(not(test))]
 use crate::editor::editor_tscreen::TriggerCommand;
 #[cfg(not(test))]
 use crate::editor::editor_tsubs::{PageEvent, SUB_EFFECT, SUB_OBJECT};
-
 #[cfg(not(test))]
-const TABSX_TAB_TRIGGERS: u32 = 4;
+use crate::ui_runtime::world_form::FormKey;
 
 /// The first integer draw from a fresh generator seeded with the current clock.
 pub(crate) fn map_seed(seed: u32) -> i32 {
@@ -19,38 +22,27 @@ pub(crate) fn map_seed(seed: u32) -> i32 {
 
 // ------------------------------------------------------------------------------------------- the editor's events
 
-#[cfg(not(test))]
-fn tab_of(form: usize, tab: u32) -> usize {
-    calls::segr_tab(calls::tab_group(form, tab))
-}
-
 /// Call the form's trigger pages.
 #[cfg(not(test))]
-fn with_pages(form: usize, call: impl FnOnce(&crate::editor::editor_tscreen_ffi::TriggerPages)) {
-    calls::with_trigger_pages(tab_of(form, TABSX_TAB_TRIGGERS), call);
+fn with_pages(form: Option<FormKey>, call: impl FnOnce(&crate::editor::editor_tscreen_ffi::TriggerPages)) {
+    calls::with_trigger_pages(editor_form_ffi::tab(form, EditorPage::Triggers), call);
 }
 
 /// Choose a row from the shared trigger list without dispatching through a toolkit list box.
 #[cfg(not(test))]
-pub(crate) fn choose_trigger_entry(form: usize, row: u32, sim_world: &mut ee_sim::World) {
-    let tab = tab_of(form, TABSX_TAB_TRIGGERS);
-    if tab != 0 {
-        calls::send_trigger(tab, TriggerCommand::ChooseEntry(row), sim_world);
-    }
+pub(crate) fn choose_trigger_entry(form: Option<FormKey>, row: u32, sim_world: &mut ee_sim::World) {
+    calls::send_trigger(editor_form_ffi::tab(form, EditorPage::Triggers), TriggerCommand::ChooseEntry(row), sim_world);
 }
 
 /// Select the page by id without a radio button or synthetic event.
 #[cfg(not(test))]
-pub(crate) fn show_trigger_tab(form: usize, id: u32, sim_world: &mut ee_sim::World) {
-    let tab = tab_of(form, TABSX_TAB_TRIGGERS);
-    if tab != 0 {
-        calls::send_trigger(tab, TriggerCommand::ShowTab(id), sim_world);
-    }
+pub(crate) fn show_trigger_tab(form: Option<FormKey>, id: u32, sim_world: &mut ee_sim::World) {
+    calls::send_trigger(editor_form_ffi::tab(form, EditorPage::Triggers), TriggerCommand::ShowTab(id), sim_world);
 }
 
 #[cfg(not(test))]
 pub(crate) fn statement_action(
-    form: usize,
+    form: Option<FormKey>,
     action: crate::editor::editor_trigger::StatementAction,
     sim_world: &mut ee_sim::World,
 ) {
@@ -58,52 +50,53 @@ pub(crate) fn statement_action(
 }
 
 #[cfg(not(test))]
-fn refresh_trigger_screen(form: usize, sim_world: &mut ee_sim::World) {
-    let tab = tab_of(form, TABSX_TAB_TRIGGERS);
-    if tab != 0 {
-        calls::send_trigger(tab, TriggerCommand::RefreshScreen, sim_world);
-    }
+fn refresh_trigger_screen(form: Option<FormKey>, sim_world: &mut ee_sim::World) {
+    calls::send_trigger(editor_form_ffi::tab(form, EditorPage::Triggers), TriggerCommand::RefreshScreen, sim_world);
 }
 
 /// PlayerCombo::ChangeSelection refreshed the current trigger page. Release the
 /// model lock before refreshing because this callback can read the same form.
 #[cfg(not(test))]
 pub(crate) fn select_object_player(
-    form: usize,
+    form: Option<FormKey>,
     role: crate::editor::editor_object::ObjectPlayer,
     line: u32,
     sim_world: &mut ee_sim::World,
 ) {
-    crate::editor::editor_form_ffi::update_model(form, |m| role.select(&mut m.object_fields, line));
+    editor_form_ffi::update_model(form, |m| role.select(&mut m.object_fields, line));
     refresh_trigger_screen(form, sim_world);
 }
 
 #[cfg(not(test))]
-pub(crate) fn cycle_object_filter(form: usize, filter: crate::editor::editor_object::ObjectFilter) {
-    crate::editor::editor_form_ffi::update_model(form, |m| m.object_fields.cycle(filter));
+pub(crate) fn cycle_object_filter(form: Option<FormKey>, filter: crate::editor::editor_object::ObjectFilter) {
+    editor_form_ffi::update_model(form, |m| m.object_fields.cycle(filter));
 }
 
 /// Family and class changes regenerate an automatic object name immediately.
 #[cfg(not(test))]
 pub(crate) fn select_object_category(
-    form: usize,
+    form: Option<FormKey>,
     category: crate::editor::editor_object::ObjectCategory,
     line: usize,
     sim_world: &mut ee_sim::World,
 ) {
-    crate::editor::editor_form_ffi::update_model(form, |m| category.select(&mut m.object_fields, line));
+    editor_form_ffi::update_model(form, |m| category.select(&mut m.object_fields, line));
     with_pages(form, |pages| pages.update_object_selection(sim_world));
 }
 
 #[cfg(not(test))]
-pub(crate) fn compare_condition_player(form: usize, compare: bool) {
-    crate::editor::editor_form_ffi::update_model(form, |m| m.trigger_draft.set_comparison(compare));
+pub(crate) fn compare_condition_player(form: Option<FormKey>, compare: bool) {
+    editor_form_ffi::update_model(form, |m| m.trigger_draft.set_comparison(compare));
 }
 
 #[cfg(not(test))]
-pub(crate) fn select_effect_choice(form: usize, (index, line): (usize, usize), sim_world: &mut ee_sim::World) {
+pub(crate) fn select_effect_choice(
+    form: Option<FormKey>,
+    (index, line): (usize, usize),
+    sim_world: &mut ee_sim::World,
+) {
     let (mut found, mut ai_attribute) = (false, false);
-    crate::editor::editor_form_ffi::update_model(form, |m| {
+    editor_form_ffi::update_model(form, |m| {
         let choices = &mut m.trigger_draft.effect_choices;
         let Some(field) = choices.get_mut(index) else { return };
         field.select(line as u32);
@@ -122,9 +115,13 @@ pub(crate) fn select_effect_choice(form: usize, (index, line): (usize, usize), s
 }
 
 #[cfg(not(test))]
-pub(crate) fn select_effect_target(form: usize, (index, line): (usize, usize), sim_world: &mut ee_sim::World) {
+pub(crate) fn select_effect_target(
+    form: Option<FormKey>,
+    (index, line): (usize, usize),
+    sim_world: &mut ee_sim::World,
+) {
     let mut selected = false;
-    crate::editor::editor_form_ffi::update_model(form, |m| {
+    editor_form_ffi::update_model(form, |m| {
         let Some(field) = m.trigger_draft.effect_targets.choices.get_mut(index) else { return };
         if field.bounds.is_some() && line < field.lines.len() {
             field.select(line as u32);
@@ -142,40 +139,38 @@ pub(crate) fn select_effect_target(form: usize, (index, line): (usize, usize), s
 
 #[cfg(not(test))]
 pub(crate) fn select_effect_player(
-    form: usize,
+    form: Option<FormKey>,
     role: crate::editor::editor_tscreen::TriggerPlayer,
     line: u32,
     sim_world: &mut ee_sim::World,
 ) {
-    crate::editor::editor_form_ffi::update_model(form, |m| m.trigger_draft.effect_players[role as usize].select(line));
+    editor_form_ffi::update_model(form, |m| m.trigger_draft.effect_players[role as usize].select(line));
     refresh_trigger_screen(form, sim_world);
 }
 
 #[cfg(not(test))]
 pub(crate) fn select_condition_player(
-    form: usize,
+    form: Option<FormKey>,
     role: crate::editor::editor_tscreen::TriggerPlayer,
     line: u32,
     sim_world: &mut ee_sim::World,
 ) {
-    crate::editor::editor_form_ffi::update_model(form, |m| {
-        m.trigger_draft.condition_players.select(role as usize, line)
-    });
+    editor_form_ffi::update_model(form, |m| m.trigger_draft.condition_players.select(role as usize, line));
     refresh_trigger_screen(form, sim_world);
 }
 
 #[cfg(not(test))]
-pub(crate) fn select_condition_trigger(form: usize, index: usize, sim_world: &mut ee_sim::World) {
-    crate::editor::editor_form_ffi::update_model(form, |m| m.trigger_draft.condition_trigger.select(index));
+pub(crate) fn select_condition_trigger(form: Option<FormKey>, index: usize, sim_world: &mut ee_sim::World) {
+    editor_form_ffi::update_model(form, |m| m.trigger_draft.condition_trigger.select(index));
     refresh_trigger_screen(form, sim_world);
 }
 
 #[cfg(not(test))]
-pub(crate) fn set_condition_check(form: usize, index: usize, checked: bool) {
+pub(crate) fn set_condition_check(form: Option<FormKey>, index: usize, checked: bool) {
     if index >= 3 {
         return;
     }
-    crate::editor::editor_form_ffi::update_model(form, |m| {
+    editor_form_ffi::update_model(form, |m| {
         m.trigger_draft.condition_checks[index] = checked;
         if m.trigger_types.condition == crate::editor::editor_conditions::GAME_ATTRIBUTE {
             m.trigger_draft.show_game_fields();
@@ -185,14 +180,14 @@ pub(crate) fn set_condition_check(form: usize, index: usize, checked: bool) {
 
 #[cfg(not(test))]
 pub(crate) fn update_condition_hour(
-    form: usize,
+    form: Option<FormKey>,
     change: impl FnOnce(&mut crate::editor::editor_tscreen::ConditionHour),
 ) {
-    crate::editor::editor_form_ffi::update_model(form, |m| change(&mut m.trigger_draft.hour));
+    editor_form_ffi::update_model(form, |m| change(&mut m.trigger_draft.hour));
 }
 
 #[cfg(not(test))]
-pub(crate) fn choose_effect_radio(form: usize, index: usize, sim_world: &mut ee_sim::World) {
+pub(crate) fn choose_effect_radio(form: Option<FormKey>, index: usize, sim_world: &mut ee_sim::World) {
     if index < 6 {
         with_pages(form, |pages| pages.choose_effect_radio(index, sim_world));
     }
@@ -201,12 +196,12 @@ pub(crate) fn choose_effect_radio(form: usize, index: usize, sim_world: &mut ee_
 /// Publish the requested scenario type before any hide/show callback re-enters the editor.
 #[cfg(not(test))]
 pub(crate) fn select_trigger_type(
-    form: usize,
+    form: Option<FormKey>,
     choice: crate::editor::editor_subscreens::TypeChoice,
     sim_world: &mut ee_sim::World,
 ) {
     let mut valid = false;
-    crate::editor::editor_form_ffi::update_model(form, |m| valid = choice.select(&mut m.trigger_types));
+    editor_form_ffi::update_model(form, |m| valid = choice.select(&mut m.trigger_types));
     if !valid {
         return;
     }
@@ -216,13 +211,13 @@ pub(crate) fn select_trigger_type(
 /// Changing a parent regenerates the object's name.
 #[cfg(not(test))]
 pub(crate) fn select_object_reference(
-    form: usize,
+    form: Option<FormKey>,
     reference: crate::editor::editor_object::ObjectReference,
     line: u32,
     sim_world: &mut ee_sim::World,
 ) {
     use crate::editor::editor_object::ObjectReference;
-    crate::editor::editor_form_ffi::update_model(form, |m| reference.select(&mut m.object_fields, line));
+    editor_form_ffi::update_model(form, |m| reference.select(&mut m.object_fields, line));
     if reference != ObjectReference::Parent {
         return;
     }
@@ -231,7 +226,7 @@ pub(crate) fn select_object_reference(
 
 /// Enter on either object count commits the entry before recalculating its automatic name.
 #[cfg(not(test))]
-pub(crate) fn commit_object_counts(form: usize, sim_world: &mut ee_sim::World) {
+pub(crate) fn commit_object_counts(form: Option<FormKey>, sim_world: &mut ee_sim::World) {
     with_pages(form, |pages| {
         pages.page_event(SUB_OBJECT, PageEvent::Store, sim_world);
         pages.update_object_selection(sim_world);
@@ -240,7 +235,7 @@ pub(crate) fn commit_object_counts(form: usize, sim_world: &mut ee_sim::World) {
 
 /// Iced passes the complete mode so the two anchor types remain distinct when the scenario is saved.
 #[cfg(not(test))]
-pub(crate) fn select_area_mode(form: usize, mode: crate::editor::editor_area::AreaMode) {
+pub(crate) fn select_area_mode(form: Option<FormKey>, mode: crate::editor::editor_area::AreaMode) {
     with_pages(form, |pages| pages.set_area_mode(mode));
 }
 

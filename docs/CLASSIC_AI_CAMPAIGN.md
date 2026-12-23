@@ -1,5 +1,15 @@
 # Classic AI campaign
 
+## Woodcutters who change jobs
+
+Classic now forgets a trip to a tree when the entire crew
+gets an accepted order to enter a building. On [seven
+affected maps](CLASSIC_TREE_HANDOFF.md) that removed all
+nine false loss reports. Six games kept exactly the same
+simulation. On 968 Classic lost 30 fewer citizens but ended
+with nine fewer soldiers. The reason to ship this is that
+a building upgrade should never count as a raid on the woods.
+
 ## Orders for returning armies and work crews
 
 From Copper, a town attack still withdrawing after three minutes
@@ -36,7 +46,16 @@ saved 124 citizens on the third playtest map and 55 across
 four pressured Low starts. In 16 new starts the tested seats
 already held a substantial advantage. The early response
 gained a win, lost ten more citizens and cut deposits by
-1.8%. These pilots remain experimental.
+1.8%. [Changing seats](CLASSIC_RESPONSE_CREWS.md) saved
+28 citizens and finished with 107 more soldiers in the
+weaker towns. Only 48 of 130 soldiers in five traced
+fights were idle when called. [Waiting for six raiders](CLASSIC_LARGE_RAIDS.md)
+saved 213 citizens across both directions on those 16
+maps. In 16 new starts the same rule cost 56 more citizen
+deaths and a defeat. On 997 it sent all eleven available
+soldiers to one target over nine seconds. The town had
+no soldiers left at minute 75. These pilots remain
+experimental.
 
 ## How large a town attack?
 
@@ -96,8 +115,12 @@ improved these games by 15.0% and four late battles by
 through `2e1a94c3c9` ran 0.60% faster in long games and
 0.33% slower in late battles. The subsequent batch through
 `d4b53524c7` added 0.63% in long games. Late battles were
-flat (+0.025%). All 1,171,088 communication checks matched
-across 328 timed replays in 14 comparisons.
+flat (+0.025%). From `013c27381a` to `47154a0c78` the long
+games ran 0.34% slower and late battles ran 0.29% slower.
+The next batch through `d1b877558c` sped up the long
+games by 2.47% and late battles by 4.12%. All 1,546,320
+simulation checks matched across 424 timed replays in
+18 comparisons.
 
 ## Matching the attacker's visibility on reload
 

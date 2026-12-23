@@ -38,7 +38,6 @@ struct World {
     upgrades: Vec<u32>,
     multi: bool,
     player: u32,
-    kept: Option<(String, Vec<u32>)>,
     posted: VecDeque<u32>,
     civs_style: Style,
     stats_style: Style,
@@ -159,9 +158,8 @@ impl CivChoiceHost for World {
     fn clear_statistics(&mut self) {
         self.out.push("  deleteall 4".into());
     }
-    fn show_loaded_upgrades(&mut self, _: &ee_sim::World) {
-        let (_, upgrades) = self.kept.clone().unwrap();
-        self.out.push(format!("  setupgrades 4{}", World::upgrades_text(&upgrades)));
+    fn show_upgrades(&mut self, upgrades: &[u32], _: &ee_sim::World) {
+        self.out.push(format!("  setupgrades 4{}", World::upgrades_text(upgrades)));
     }
     fn set_label(&mut self, text: &[u8]) {
         self.out.push(format!("  text 5 '{}' 1", s(text)));
@@ -181,22 +179,22 @@ impl CivChoiceHost for World {
     fn civilization_file(&mut self, index: u32) -> Option<Vec<u8>> {
         Some(self.civs[index as usize].1.clone().into_bytes())
     }
-    fn load(&mut self, file: &[u8], _: &mut ee_sim::World) -> Result<(), u32> {
+    fn load(&mut self, file: &[u8], _: &mut ee_sim::World) -> Result<Civilization, u32> {
         self.out.push("  civdir 0".into());
         self.out.push(format!("  loadciv '{}' 'Civilizations\\' -> {}", s(file), self.load));
-        self.kept = Some((format!("Civ of {}", s(file)), self.upgrades.clone()));
         if self.load == 0 {
-            Ok(())
+            let name = format!("Civ of {}", s(file)).into_bytes();
+            Ok(Civilization { name, upgrades: self.upgrades.clone() })
         } else {
             Err(self.load as u32)
         }
     }
-    fn request(&mut self, _: &mut ee_sim::World) {
-        let (name, upgrades) = self.kept.clone().unwrap();
+    fn request(&mut self, civilization: &Civilization, _: &mut ee_sim::World) {
+        let name = s(&civilization.name);
         let body = format!(
             "type 126 player {} name '{name}' string 0 upgrades{}",
             self.player,
-            World::upgrades_text(&upgrades)
+            World::upgrades_text(&civilization.upgrades)
         );
         if self.multi {
             self.out.push(format!("  localinput 254 {body}"));

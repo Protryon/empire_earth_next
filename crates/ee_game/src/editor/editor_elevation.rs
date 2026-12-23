@@ -1,4 +1,6 @@
 //! Scenario editor elevation controls and the world painting canvas.
+
+use crate::ui_runtime::world_form::FormKey;
 /// Elevation snaps to the selected tile. The terrain palette follows the
 /// actual ground point and centers the brush except when bulldozing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -26,8 +28,8 @@ impl BrushPick {
 }
 
 pub(super) trait BrushHost {
-    fn current_mouse(&self, form: usize) -> Option<[f32; 2]>;
-    fn highlight(&mut self, form: usize, at: [f32; 2], pick: BrushPick, world: &ee_sim::World);
+    fn current_mouse(&self, form: FormKey) -> Option<[f32; 2]>;
+    fn highlight(&mut self, form: FormKey, at: [f32; 2], pick: BrushPick, world: &ee_sim::World);
 }
 
 const IDS_PAINT_HILLS: u32 = 30465;
@@ -252,15 +254,14 @@ impl ElevationRow {
     }
 }
 
-#[derive(Default)]
 pub struct ElevationTab {
-    form: usize,
+    form: FormKey,
     #[cfg(not(test))]
     pub(crate) canvas: crate::editor::editor_paint::live::Canvas,
 }
 impl ElevationTab {
     /// Reserve the historical canvas slot before the model-backed toolbar.
-    pub(crate) fn mount(form: usize, model: &crate::editor::editor_form::SharedEditorModel, index: &mut u32) -> Self {
+    pub(crate) fn mount(form: FormKey, model: &crate::editor::editor_form::SharedEditorModel, index: &mut u32) -> Self {
         model.lock().elevation_start = Some(*index + 1);
         *index += 1 + ElevationRow::ALL.len() as u32;
         Self {

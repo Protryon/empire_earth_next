@@ -237,7 +237,12 @@ mod tests {
         }
         let visual = EffectRequest {
             graphic_effect: 39,
-            place: EffectPlace::Unit { unit: caster, keeps_unit: false, tag_point: 0, goal_index: 0 },
+            place: EffectPlace::Unit {
+                unit: crate::ids::UnitHandle::from_u64(caster),
+                keeps_unit: false,
+                tag_point: 0,
+                goal_index: 0,
+            },
         };
         let owner: &dyn GameWorld = &TestOwner(std::sync::Mutex::new(world));
         let mut members = [member, member, second].into_iter();

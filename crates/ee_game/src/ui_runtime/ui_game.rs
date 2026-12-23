@@ -314,11 +314,12 @@ pub(crate) trait LoopHost: StartHost {
     /// The oldest signal of the queue.
     fn receive(&mut self) -> Option<UiSignal>;
     /// One window event handled. It also runs the interface's own pass, without which no screen has a widget.
-    fn pump_window(&mut self);
+    /// Whether there was an event.
+    fn pump_window(&mut self) -> bool;
     /// The next signal starts: the session's presentation clock moves to now.
     fn begin_message(&mut self);
     /// The screen capture, waited for here: the graphics thread enters the World to draw it.
-    fn take_capture(&mut self, capture: usize, plain: bool, world: &mut ReleasedWorld<'_>);
+    fn take_capture(&mut self, width: i32, plain: bool, world: &mut ReleasedWorld<'_>);
     /// The signal handled by the interface it was posted to.
     fn dispatch(&mut self, signal: UiSignal, world: &mut World);
     fn update_interface(&mut self, world: &mut ReleasedWorld<'_>);
@@ -335,7 +336,7 @@ fn dispatch_queued(h: &mut impl LoopHost, signal: UiSignal, world: &mut Released
         UiSignal::CloseEditor => close_scenario_editor(h, world),
         UiSignal::EnterEditor { already_open } => enter_editor_request(h, already_open, world),
         UiSignal::CancelGame => cancel_game(h, world),
-        UiSignal::Capture { request, plain } => h.take_capture(request, plain, world),
+        UiSignal::Capture { width, plain } => h.take_capture(width, plain, world),
         UiSignal::Restart => restart_game(h, world),
         signal => world.command(|world| h.dispatch(signal, world)),
     }
@@ -356,9 +357,10 @@ pub(crate) fn run(h: &mut impl LoopHost, owner: &crate::sim_world::WorldCell) ->
     let mut signals = Vec::new();
     while !h.quitting() {
         loop {
-            let signal = h.receive();
-            if signal.is_none() {
-                h.pump_window();
+            let mut signal = h.receive();
+            // what the event's handling asked for is done in this pass, before the interface's update
+            if signal.is_none() && h.pump_window() {
+                signal = h.receive();
             }
             h.round_to_nearest();
             let Some(signal) = signal else { break };

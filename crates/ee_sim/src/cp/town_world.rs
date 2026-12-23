@@ -454,9 +454,9 @@ mod tests {
             part.rts.mPlayer = Some(owner);
             part.unit.mUnitClass = Some(class_id);
             part.unit.mComplexUnit = Some(id);
-            tile.add_unit_raw(w.units_mut().insert(part, false).1);
+            tile.add_unit_raw(UnitHandle::from_u64(w.units_mut().insert(part, false).1).unwrap());
         }
-        tile.add_unit_raw(0);
+        tile.add_unit_raw(crate::ids::UnitHandle::fixture(usize::MAX));
         w.install_map(map);
         assert_eq!(patrol_in(&w, Some(town), PlayerHandle::from_u64(player)), Some(PatrolGroupId::from_parts(1, 1)));
         assert_eq!(patrol_in(&w, Some(town), None), None);

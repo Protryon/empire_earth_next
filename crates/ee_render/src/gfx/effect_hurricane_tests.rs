@@ -96,7 +96,7 @@ impl Effect3DHost for Host {
 }
 
 fn host() -> Host {
-    let o = |speed| EeGfxOrbital { model: EeGfxModel::NULL, speed, angle: 0.5 };
+    let o = |speed| EeGfxOrbital { speed, angle: 0.5 };
     Host { orbitals: vec![o(1.0), o(-2.0)], ..Default::default() }
 }
 

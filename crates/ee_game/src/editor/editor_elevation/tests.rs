@@ -65,7 +65,7 @@ fn elevation_tools_keep_separate_ranges_and_hide_both_for_paths() {
 fn canvas_slot_precedes_the_elevation_toolbar_without_allocating_a_control() {
     let model = crate::editor::editor_form::SharedEditorModel::default();
     let mut index = 38;
-    ElevationTab::mount(0x50, &model, &mut index);
+    ElevationTab::mount(FormKey::from_word(0x50).unwrap(), &model, &mut index);
     assert_eq!(model.lock().elevation_start, Some(39));
     assert_eq!(index, 47);
 }

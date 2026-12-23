@@ -701,7 +701,12 @@ impl ConversionEffects {
         use crate::world::effects::{EffectPlace, EffectRequest};
         let created = world.create_effect(EffectRequest {
             graphic_effect: self.effects.get(effect) as u64,
-            place: EffectPlace::Unit { unit, keeps_unit: false, tag_point: 0, goal_index: 0 },
+            place: EffectPlace::Unit {
+                unit: crate::ids::UnitHandle::from_u64(unit),
+                keeps_unit: false,
+                tag_point: 0,
+                goal_index: 0,
+            },
         });
         if !created.handle.is_none() {
             *handle = created.handle.0;

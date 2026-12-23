@@ -1,13 +1,12 @@
 //! Editor hover targets in inclusive design pixels.
 use super::*;
-use crate::editor::editor_groups::{TAB_INSTRUCTIONS, TAB_MAP, TAB_PLAYERS, TAB_TRIGGERS, TAB_UNITS};
 use crate::editor::editor_map::MapRow;
 use crate::editor::editor_players::{DiplomacyGrid, PlayerPage};
 use crate::editor::editor_unit::UnitPalette;
 
 fn strip_help(x: i32, y: i32) -> Option<i64> {
     let inside = |left: i32, top: i32| (left..left + 32).contains(&x) && (top..top + 32).contains(&y);
-    if let Some(tab) = EDITOR_TABS.iter().find(|tab| inside(tab.order as i32 * 44, 735)) {
+    if let Some(tab) = EDITOR_TABS.iter().find(|tab| inside(tab.page as i32 * 44, 735)) {
         return Some(tab.help.into());
     }
     if inside(CIV_LEFT as i32, 735) {
@@ -18,8 +17,8 @@ fn strip_help(x: i32, y: i32) -> Option<i64> {
 
 impl EditorModel {
     fn help_id(&self, x: i32, y: i32) -> Option<i64> {
-        let tab = self.current_tab as u32;
-        if tab == TAB_TRIGGERS {
+        let tab = self.current_tab;
+        if tab == EditorPage::Triggers {
             if (849..869).contains(&x) && (718..738).contains(&y) {
                 return Some(8538);
             }
@@ -31,25 +30,25 @@ impl EditorModel {
             return Some(help);
         }
         match tab {
-            TAB_MAP => MapRow::ALL.into_iter().find_map(|row| {
+            EditorPage::Map => MapRow::ALL.into_iter().find_map(|row| {
                 if row.help_id() == 0 || !row.visible(&self.map, self.map_mode) {
                     return None;
                 }
                 let [l, t, r, b] = row.bounds();
                 ((l..=r).contains(&(x as f32)) && (t..=b).contains(&(y as f32))).then(|| row.help_id().into())
             }),
-            TAB_UNITS => match (x, y) {
+            EditorPage::Units => match (x, y) {
                 (0..210, 0..25) => Some(UnitPalette::ALL[x as usize / 35].help().into()),
                 (500..550, 633..683) => Some(8516),
                 _ => None,
             },
-            TAB_TRIGGERS => self
+            EditorPage::Triggers => self
                 .help
                 .effect_control
                 .and_then(|control| self.trigger_draft.effect_help.string_id(control))
                 .map(i64::from),
-            TAB_INSTRUCTIONS => crate::editor::editor_instructions::help_at(x, y),
-            TAB_PLAYERS => {
+            EditorPage::Instructions => crate::editor::editor_instructions::help_at(x, y),
+            EditorPage::Players => {
                 self.diplomacy.hovered.and_then(|id| self.diplomacy.stance(id)).map(|pair| pair.help().into())
             }
             _ => None,
@@ -61,13 +60,13 @@ impl EditorModel {
     pub(crate) fn move_pointer(&mut self, x: i32, y: i32) -> Option<Option<i64>> {
         self.help.pointer = [x, y];
         let previous = self.diplomacy.hovered;
-        self.diplomacy.hovered = if self.current_tab as u32 == TAB_PLAYERS && self.player_page == PlayerPage::Options {
+        self.diplomacy.hovered = if self.current_tab == EditorPage::Players && self.player_page == PlayerPage::Options {
             DiplomacyGrid::hit(x, y, self.player_counts.count())
         } else {
             None
         };
         let previous_effect = self.help.effect_control;
-        self.help.effect_control = if self.current_tab as u32 == TAB_TRIGGERS
+        self.help.effect_control = if self.current_tab == EditorPage::Triggers
             && self.trigger_screen == Some(crate::editor::editor_ids::EE_SCREENS_SE_TRIGGER_SCREEN_EFFECT as usize)
             && !self.viewport.hide_requested
         {
@@ -97,7 +96,7 @@ mod tests {
         assert_eq!(model.move_pointer(32, 766), Some(None));
         assert_eq!(model.move_pointer(307, 735), Some(Some(8537)));
         assert_eq!(model.move_pointer(822, 767), Some(Some(8511)));
-        model.current_tab = TAB_TRIGGERS as usize;
+        model.current_tab = EditorPage::Triggers;
         assert_eq!(model.move_pointer(849, 736), Some(Some(8538)));
         model.viewport.hide_requested = true;
         assert_eq!(model.move_pointer(822, 767), Some(None));
@@ -106,7 +105,7 @@ mod tests {
     #[test]
     fn effect_fields_restart_timers_and_clear_when_the_page_changes() {
         let mut model =
-            EditorModel { current_tab: TAB_TRIGGERS as usize, trigger_screen: Some(2), ..EditorModel::default() };
+            EditorModel { current_tab: EditorPage::Triggers, trigger_screen: Some(2), ..EditorModel::default() };
         model.trigger_draft.effect_help.show(0, 28504, true);
         assert_eq!(model.move_pointer(10, 692), Some(Some(28504)));
         assert_eq!(model.move_pointer(135, 712), None);
@@ -118,7 +117,7 @@ mod tests {
     #[test]
     fn changing_the_hovered_diplomacy_stance_keeps_its_deadline() {
         let mut model = EditorModel {
-            current_tab: TAB_PLAYERS as usize,
+            current_tab: EditorPage::Players,
             player_page: PlayerPage::Options,
             ..EditorModel::default()
         };
@@ -137,12 +136,12 @@ mod tests {
         model.map_mut().refresh_files(vec![b"ridge.dat".to_vec()]);
         model.map_mut().pick(0x75, 1);
         assert_eq!(model.move_pointer(449, 656), Some(Some(11010)));
-        model.current_tab = TAB_UNITS as usize;
+        model.current_tab = EditorPage::Units;
         assert_eq!(model.move_pointer(34, 24), Some(Some(8501)));
         assert_eq!(model.move_pointer(35, 24), Some(Some(8505)));
         assert_eq!(model.move_pointer(210, 24), Some(None));
         assert_eq!(model.move_pointer(549, 682), Some(Some(8516)));
-        model.current_tab = TAB_INSTRUCTIONS as usize;
+        model.current_tab = EditorPage::Instructions;
         assert_eq!(model.move_pointer(20, 494), Some(Some(11001)));
         assert_eq!(model.move_pointer(20, 494), None);
         assert_eq!(model.move_pointer(0, 735), Some(Some(8506)));

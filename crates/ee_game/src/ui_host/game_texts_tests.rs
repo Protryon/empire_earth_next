@@ -177,11 +177,6 @@ fn the_rest() {
     assert!(load_campaign(&mut f, b"Mine", sim_world));
     assert_eq!(f.log[1..], ["campaign_error_reset()", "campaign_load(\"Campaigns\\\\Mine.eec\")"]);
     let mut f = Fake::default();
-    f.answer("pdcs_load", &[4]);
-    assert_eq!(load_civilization(&mut f, b"civ", sim_world), Err(4));
-    assert_eq!(f.calls(), "pdcs_name_reset()\npdcs_upgrades_clear()\npdcs_load(\"civ\")");
-    assert_eq!(load_civilization(&mut f, b"civ", sim_world), Ok(()));
-    let mut f = Fake::default();
     assert_eq!(open_lobby_header(&mut f, 4, b"a\0b", sim_world), 3);
     assert!(f.calls().starts_with("header_new()\nll_open(\"a\", \"b\")"));
     assert!(f.calls().contains("lobby_keep_save"));
