@@ -10,6 +10,8 @@ use crate::combat::world::WorldHost;
 use crate::combat::{ceil, damage, hit_factor, EeCombatDamageIn, DAMAGE_DIRECT, DAMAGE_SPLASH, DAMAGE_TRAMPLE};
 use crate::ids::{UnitClassHandle, UnitHandle};
 use ee_base::math::um::lrintf;
+#[cfg(not(test))]
+use ee_data::mod_events::{ScriptValue, SimEvent};
 
 const TYPE_VOLCANO_PROJECTILE: u32 = ee_data::known::unit::VOLCANO_PROJECTILE as u32;
 const CATEGORY_LAND: u32 = 5;
@@ -234,17 +236,18 @@ impl<H: WorldHost> DamageHost for Stored<'_, H> {
             HitPhase::Scan(previous) => (true, previous),
             HitPhase::Finish(direct) => (false, direct),
         };
-        if let Some(strike) = &strike {
+        let mut strike = strike;
+        if let Some(strike) = &mut strike {
+            strike.hit.ask_mods(sim_world);
             strike.hit.deliver(owner, sim_world);
         }
 
         let mut roll = None;
         let mut sample = HitCapture::default();
         let next = loop {
-            let result = {
-                let world = &mut *sim_world;
+            let result = owner.update_in(sim_world, |world| {
                 sample.advance(world, plan, &mut self.trace, class, (scan, strike.as_ref()), roll.take())
-            };
+            });
             match result {
                 Ok(next) => break next,
                 Err(recoil) => {
@@ -558,6 +561,18 @@ impl Hunt {
     }
 }
 impl Hit {
+    /// A mod may change the damage, once the rules have settled it.
+    #[cfg(not(test))]
+    fn ask_mods(&mut self, world: &mut crate::World) {
+        if world.hears(SimEvent::DamageDealt) {
+            let units = [self.source, self.target].map(|unit| world.script_unit(unit));
+            let amount = ScriptValue::Whole(self.amount.into());
+            if let ScriptValue::Whole(amount) = world.ask_mods(SimEvent::DamageDealt, &units, amount) {
+                self.amount = amount as i32;
+            }
+        }
+    }
+
     #[cfg(not(test))]
     fn deliver(self, owner: &dyn crate::world::game_hooks::GameWorld, sim_world: &mut crate::World) {
         crate::units::eu_hit::game::run_take_hit(

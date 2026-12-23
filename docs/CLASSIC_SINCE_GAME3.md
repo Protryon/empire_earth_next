@@ -10,6 +10,9 @@ happened in the human game.
 For the subsequent change from a population target to hiring
 against jobs, see the [workforce follow-up](CLASSIC_WORKFORCE.md#sixteen-low-starts).
 Its control uses the same `ab0824fb50` scripts tested here.
+For a later comparison using both seats on 16 different maps
+and the original High setup, see the
+[new rematch](CLASSIC_PLAYTEST_RECHECK.md).
 
 ## Why the 15% drop needed another control
 

@@ -5,7 +5,7 @@ import csv
 from pathlib import Path
 import sys
 
-sys.path[:0] = [str(Path(__file__).resolve().parents[i]) for i in (2, 3)]
+sys.path[:0] = [str(Path(__file__).resolve().parents[i]) for i in (0, 2, 3)]
 import game_log
 import local_bank
 import local_duel
@@ -87,15 +87,38 @@ def windows(log, seat, intervals, *, resumed=False):
         yield summarize(sides[seat], plots, loads, start, end)
 
 
+def paired_windows(pairs, intervals):
+    """Compare the same seat, clock and full observation period within each pair."""
+    for (a, old), (b, new) in pairs:
+        seat, end = int(a["seat"]), int(a["last_sample_ms"])
+        before = windows(old, seat, intervals)
+        after = windows(new, seat, intervals)
+        for x, y in zip(before, after, strict=True):
+            if x["start_ms"] != y["start_ms"] or x["end_ms"] != y["end_ms"] or x["end_ms"] > end:
+                raise ValueError(f"unmatched observation period on seed {a['seed']} seat {seat}")
+            for score, row in ((a, x), (b, y)):
+                yield dict(seed=score["seed"], seat=seat, policy=score["policy"], **row)
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--game", required=True, action="append", nargs=2, metavar=("LABEL", "LOG"))
-    parser.add_argument("--seat", required=True, type=int, choices=(1, 2))
+    source = parser.add_mutually_exclusive_group(required=True)
+    source.add_argument("--game", action="append", nargs=2, metavar=("LABEL", "LOG"))
+    source.add_argument("--scores", nargs=3, type=Path, action="append", metavar=("CSV", "CONTROL", "TRIAL"))
+    parser.add_argument("--seat", type=int, choices=(1, 2))
     parser.add_argument("--resumed", action="store_true", help="use the original game clock after a reload")
     parser.add_argument("--window", required=True, action="append", type=int, nargs=2, metavar=("FROM_S", "TO_S"))
     args = parser.parse_args()
-    rows = [dict(policy=label, seat=args.seat, **row) for label, path in args.game
-            for row in windows(Path(path), args.seat, args.window, resumed=args.resumed)]
+    if args.scores:
+        if args.seat or args.resumed:
+            parser.error("--scores reads the seat and clock from each full-game comparison")
+        import granary_pairs
+        rows = list(paired_windows(granary_pairs.score_pairs(args.scores), args.window))
+    else:
+        if not args.seat:
+            parser.error("--game requires --seat")
+        rows = [dict(policy=label, seat=args.seat, **row) for label, path in args.game
+                for row in windows(Path(path), args.seat, args.window, resumed=args.resumed)]
     writer = csv.DictWriter(sys.stdout, fieldnames=rows[0], lineterminator="\n")
     writer.writeheader()
     writer.writerows(rows)

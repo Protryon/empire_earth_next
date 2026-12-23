@@ -1,16 +1,6 @@
 //! The scenario editor's live build tools, quick actions and unit status.
 #![allow(clippy::unnecessary_cast)] // c_long and c_ulong are 32 bits on Windows, 64 on LP64
 
-use crate::input::mouse_modes::{EeScreensBuildGateFields, EeScreensBuildWallFields, EeScreensSeUnitParts, Placement};
-
-pub(crate) fn unit_gate(tab: usize) -> Placement<EeScreensBuildGateFields> {
-    EeScreensSeUnitParts::lookup(tab).expect("live unit tab").gate
-}
-
-pub(crate) fn unit_wall(tab: usize) -> Placement<EeScreensBuildWallFields> {
-    EeScreensSeUnitParts::lookup(tab).expect("live unit tab").wall
-}
-
 /// Quick loads read the scenario from disk. Keep the save's in-memory file
 /// and the load's mode independent even when both requests are queued.
 pub(crate) fn editor_quick_action(load: bool) -> usize {

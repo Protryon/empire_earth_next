@@ -7,7 +7,7 @@
 use ee_sim::astar::cm_passes::{self, RegionJob};
 use ee_sim::ids::PlayerHandle;
 
-use super::{records as rec, P};
+use super::P;
 
 /// Apply a stance between two live player records.
 pub(crate) fn set_stance(
@@ -127,10 +127,7 @@ pub(crate) fn set_game_speed(
 ) {
     let Some(worker) = owner.try_physics() else { return };
     let Some(rate) = receiver_rate(session, worker.worker()) else { return };
-    ({
-        let world = &mut *sim_world;
-        rec::with_world_rts_mut(session, |header| speed.apply_live(world, session, rate, header));
-    });
+    speed.apply_live(sim_world, session, rate);
 }
 
 fn receiver_rate(

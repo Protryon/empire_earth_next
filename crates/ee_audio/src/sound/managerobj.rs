@@ -362,7 +362,6 @@ pub fn unheard() -> bool {
 /// ([`Manager::scavenge`]).
 fn scavenger(m: &Manager) {
     let exit = &m.exit;
-    sys::ee_soundcpp_fp_precision53();
     if let Pace::GameClock(_) = m.pace {
         // the passes run on the game's clock (advance_game_clock): the thread only waits for the exit
         sys::event_wait(exit, sys::WAIT_INFINITE);
@@ -371,7 +370,7 @@ fn scavenger(m: &Manager) {
         return;
     }
     loop {
-        sys::ee_soundcpp_fp_check();
+        sys::round_to_nearest();
         m.update_one_shots();
         match sys::event_wait_any(&[exit], 1000) {
             sys::WaitAny::Set(_) => {

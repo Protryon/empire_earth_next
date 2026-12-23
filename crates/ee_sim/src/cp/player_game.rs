@@ -127,7 +127,7 @@ pub(crate) fn recipient<'a, R>(
         ctx.capture = ctx.session.recording.active();
         (Cp { owner, ctx }, values)
     });
-    Some(Recipient { player: player, computer })
+    Some(Recipient { player, computer })
 }
 
 impl<'a> Cp<'a> {
@@ -441,12 +441,11 @@ fn group_resources_in(world: &mut crate::World, ctx: &EeCpPlaceCtx, rebuild: boo
 }
 
 pub fn refresh_resource_centers_in(
-    _owner: &dyn crate::world::game_hooks::GameWorld,
+    owner: &dyn crate::world::game_hooks::GameWorld,
     player: PlayerHandle,
     sim_world: &mut crate::World,
 ) {
-    {
-        let world = &mut *sim_world;
+    owner.update_in(sim_world, |world| {
         let p = super::Owner::Player(player).select_in(world).expect("registered player");
         let mut ctx = controller(world, p).expect("computer player");
         ctx.capture = ctx.session.recording.active();
@@ -457,7 +456,7 @@ pub fn refresh_resource_centers_in(
         if p.computer().expect("computer player").fields.lists().centers.is_empty() {
             group_resources_in(world, &ctx, true);
         }
-    };
+    });
 }
 
 /// Ordinary player calls honor the live kind tag even during installation and teardown.
@@ -629,7 +628,7 @@ impl<Context> Cp<'_, Context> {
     /// Finish the notification and collect any reaction inputs before live
     /// placement, tracing or reflexes can reenter the player.
     pub(crate) fn notify<N: PlayerMutation>(&self, notice: N, sim_world: &mut crate::World) -> N::Output {
-        notice.apply_in(sim_world)
+        self.owner.update_in(sim_world, |world| notice.apply_in(world))
     }
 }
 

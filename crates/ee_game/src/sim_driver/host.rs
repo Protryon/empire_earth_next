@@ -39,12 +39,17 @@ pub const EE_SIM_DRIVER_LIST_SCENARIO: i32 = 1;
 pub const EE_SIM_DRIVER_LIST_CAMPAIGN: i32 = 2;
 
 /// The game as the driver sees it.
+use crate::sim_world::ReleasedWorld;
+
 pub trait Game: Send + Sync {
     fn top_form(&self) -> u32;
     fn top_form_class(&self) -> String;
-    fn click(&self, form: u32, control: u32, sim_world: &mut ee_sim::World) -> i32;
+    /// The control's trigger fired on the UI thread: 0, 1 not on top or no such control, 2 no trigger. None: the UI
+    /// thread did not answer.
+    fn click(&self, form: u32, control: u32, released: &mut ReleasedWorld<'_>) -> Option<i32>;
     fn combo_lines(&self, control: i32) -> Option<(Vec<String>, i32)>;
-    fn combo_select(&self, control: i32, index: u32, sim_world: &mut ee_sim::World) -> bool;
+    /// A lobby combo's line picked on the UI thread; false when the lobby is not on top. None as for `click`.
+    fn combo_select(&self, control: i32, index: u32, released: &mut ReleasedWorld<'_>) -> Option<bool>;
     /// The lobby is on top and set up: a pick holds as soon as it is made.
     fn lobby_ready(&self) -> bool;
     /// The interface has handled everything posted to it, and what that posted in turn (waits for it).
@@ -62,14 +67,14 @@ pub trait Game: Send + Sync {
     fn prepare_local_ai(
         &self,
         owner: &dyn ee_sim::world::game_hooks::GameWorld,
-        view: ee_sim::world::WorldView<'_>,
+        view: ee_sim::world::Header,
         options: &super::options::Options,
         sim_world: &mut ee_sim::World,
     ) -> Result<String, String>;
     fn prepare_human(
         &self,
         owner: &dyn ee_sim::world::game_hooks::GameWorld,
-        view: ee_sim::world::WorldView<'_>,
+        view: ee_sim::world::Header,
         human_out: bool,
         sim_world: &mut ee_sim::World,
     );
@@ -109,7 +114,7 @@ pub trait Game: Send + Sync {
     fn cast_calamities(
         &self,
         owner: &dyn ee_sim::world::game_hooks::GameWorld,
-        world: Option<ee_sim::world::WorldView<'_>>,
+        world: Option<ee_sim::world::Header>,
         n: i32,
         sim_world: &mut ee_sim::World,
     );
@@ -129,7 +134,7 @@ pub trait Game: Send + Sync {
     fn capture_cheats(
         &self,
         owner: &crate::sim_world::WorldCell,
-        world: Option<ee_sim::world::WorldView<'_>>,
+        world: Option<ee_sim::world::Header>,
         recording: &ee_sim::app::capture::Recording,
         sim_world: &mut ee_sim::World,
     );
@@ -146,7 +151,7 @@ pub trait Game: Send + Sync {
         &self,
         sweep: &mut super::unit_sweep::UnitSweep,
         owner: &dyn ee_sim::world::game_hooks::GameWorld,
-        world: Option<ee_sim::world::WorldView<'_>>,
+        world: Option<ee_sim::world::Header>,
         sim_world: &mut ee_sim::World,
     );
     fn rules_add(&self, text: &str) -> Result<(), String>;
@@ -170,14 +175,14 @@ impl Game for CppGame {
     fn top_form_class(&self) -> String {
         super::sim_host::top_form_class()
     }
-    fn click(&self, form: u32, control: u32, sim_world: &mut ee_sim::World) -> i32 {
-        super::sim_host::click(form, control, sim_world)
+    fn click(&self, form: u32, control: u32, released: &mut ReleasedWorld<'_>) -> Option<i32> {
+        super::sed_run::on_ui(released, move |sim_world| super::sim_host::click(form, control, sim_world))
     }
     fn combo_lines(&self, control: i32) -> Option<(Vec<String>, i32)> {
         super::sim_host::combo_lines(control)
     }
-    fn combo_select(&self, control: i32, index: u32, sim_world: &mut ee_sim::World) -> bool {
-        super::sim_host::combo_select(control, index, sim_world)
+    fn combo_select(&self, control: i32, index: u32, released: &mut ReleasedWorld<'_>) -> Option<bool> {
+        super::sed_run::on_ui(released, move |sim_world| super::sim_host::combo_select(control, index, sim_world))
     }
     fn lobby_ready(&self) -> bool {
         super::sim_host::lobby_ready()
@@ -209,7 +214,7 @@ impl Game for CppGame {
     fn prepare_local_ai(
         &self,
         owner: &dyn ee_sim::world::game_hooks::GameWorld,
-        view: ee_sim::world::WorldView<'_>,
+        view: ee_sim::world::Header,
         options: &super::options::Options,
         sim_world: &mut ee_sim::World,
     ) -> Result<String, String> {
@@ -218,7 +223,7 @@ impl Game for CppGame {
     fn prepare_human(
         &self,
         owner: &dyn ee_sim::world::game_hooks::GameWorld,
-        view: ee_sim::world::WorldView<'_>,
+        view: ee_sim::world::Header,
         human_out: bool,
         sim_world: &mut ee_sim::World,
     ) {
@@ -277,7 +282,7 @@ impl Game for CppGame {
         &self,
         sweep: &mut super::unit_sweep::UnitSweep,
         owner: &dyn ee_sim::world::game_hooks::GameWorld,
-        world: Option<ee_sim::world::WorldView<'_>>,
+        world: Option<ee_sim::world::Header>,
         sim_world: &mut ee_sim::World,
     ) {
         sweep.run(owner, world, sim_world);
@@ -297,13 +302,13 @@ impl Game for CppGame {
     fn cast_calamities(
         &self,
         owner: &dyn ee_sim::world::game_hooks::GameWorld,
-        world: Option<ee_sim::world::WorldView<'_>>,
+        world: Option<ee_sim::world::Header>,
         n: i32,
         sim_world: &mut ee_sim::World,
     ) {
-        if let Some(env) =
-            world.and_then(|w| crate::gamecpp::persist_parts::calamity_owner(w.fields().get().mCalamityHelper))
-        {
+        if let Some(env) = world.and_then(|header| {
+            crate::gamecpp::persist_parts::calamity_owner(header.of(sim_world).fields().get().mCalamityHelper)
+        }) {
             crate::gamecpp::calamity_capture::ee_gamecpp_capture_cast_calamities(owner, &env, n, sim_world);
         }
     }
@@ -319,7 +324,7 @@ impl Game for CppGame {
     fn capture_cheats(
         &self,
         owner: &crate::sim_world::WorldCell,
-        world: Option<ee_sim::world::WorldView<'_>>,
+        world: Option<ee_sim::world::Header>,
         recording: &ee_sim::app::capture::Recording,
         sim_world: &mut ee_sim::World,
     ) {

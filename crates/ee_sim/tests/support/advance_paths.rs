@@ -5,7 +5,7 @@ pub fn at(store: &WorldStore, now: i32) {
     store.update(|world| {
         world.install_legacy_physics(ee_sim::units::physics_save::EeUnitsPhysicsSaved {
             mGameTime: now,
-            ..world.shared.clock.saved()
+            ..world.saved_physics()
         })
     });
     let mut tick = store.update(|sim_world| pm::PathUpdate::begin(store, sim_world).unwrap());

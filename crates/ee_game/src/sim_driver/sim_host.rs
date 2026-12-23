@@ -46,7 +46,7 @@ pub fn top_form_class() -> String {
     ScreenId::from_form(top_form()).map_or_else(|| "none".to_owned(), |id| format!("{id:?}"))
 }
 
-/// The control's trigger fired: 0, 1 the form is not on top or has no such control, 2 the control has no trigger.
+/// UI thread. The control's trigger fired: 0, 1 the form is not on top or has no such control, 2 the control has no trigger.
 pub fn click(form: u32, index: u32, sim_world: &mut ee_sim::World) -> i32 {
     let _lock = UiLock::hold();
     // the model-backed lobby's button: released on its model, its event run
@@ -104,7 +104,7 @@ pub fn loading_settled(owner: &crate::sim_world::WorldCell) -> bool {
     tick_over && crate::preload::ee_preload_wait_for_queue(&owner.preload) == 0 && interface_idle()
 }
 
-/// Pick a line through the same model action as the rendered lobby.
+/// UI thread. Pick a line through the same model action as the rendered lobby.
 pub fn combo_select(index: i32, line: u32, sim_world: &mut ee_sim::World) -> bool {
     let _lock = UiLock::hold();
     let Ok(control) = u32::try_from(index) else { return false };
@@ -174,12 +174,13 @@ pub fn editor_up(owner: &crate::sim_world::WorldCell) -> bool {
 /// Buy the same upgrades as a local player before the first AI turn.
 pub fn prepare_local_ai(
     owner: &dyn ee_sim::world::game_hooks::GameWorld,
-    view: ee_sim::world::WorldView<'_>,
+    header: ee_sim::world::Header,
     options: &super::options::Options,
     world: &mut ee_sim::World,
 ) -> Result<String, String> {
     use ee_sim::tech::civ_file::{self, Civilization, RequestRules, UpgradeRequest};
     use ee_sim::tech::civ_session::GrantRules;
+    let view = header.of(world);
     let id = ee_sim::ids::PlayerId::from_index(view.current_player_index() as usize).ok_or("invalid local seat")?;
     let player = view.current_player_key().ok_or("missing local seat")?;
     let seat = world.player_by_handle(player).ok_or("missing local player")?;
@@ -233,6 +234,7 @@ pub fn prepare_local_ai(
     if !options.opponent_civ.is_empty() {
         let file = ee_sim::cp::events::named_civilization(&options.opponent_civ, &world.data().civilizations)
             .ok_or_else(|| format!("unknown premade opponent civilization '{}'", options.opponent_civ))?;
+        let view = header.of(world);
         let opponent = (1..view.num_players() as usize)
             .filter(|&i| i != id.index())
             .find_map(|i| view.player_handle(i))
@@ -242,7 +244,7 @@ pub fn prepare_local_ai(
         opponent.starting_civilization = Some(file);
         description.push_str(&format!(" opponent={}", options.opponent_civ));
     }
-    prepare_human(owner, view, false, world);
+    prepare_human(owner, header, false, world);
     world.defeat_guard.computer_match = true;
     Ok(description)
 }
@@ -267,11 +269,11 @@ pub(super) fn restore_local_seat(local: u64, options: &mut super::options::Optio
 /// once).
 pub fn prepare_human(
     owner: &dyn ee_sim::world::game_hooks::GameWorld,
-    view: ee_sim::world::WorldView<'_>,
+    header: ee_sim::world::Header,
     human_out: bool,
     sim_world: &mut ee_sim::World,
 ) {
-    let Some(human) = view.current_player_handle().map(|handle| handle as usize) else { return };
+    let Some(human) = header.of(sim_world).current_player_handle().map(|handle| handle as usize) else { return };
     let prepared = (|world: &mut ee_sim::World| {
         let Some(player) = world.player_by_handle_mut(human as u64) else { return false };
         player.saved.mCivilizationChosen = true;
@@ -281,8 +283,8 @@ pub fn prepare_human(
     if !prepared || !human_out {
         return;
     }
-    for i in 1..view.num_players() as usize {
-        let Some(other) = view.player_handle(i).map(|handle| handle as usize) else { continue };
+    for i in 1..header.of(sim_world).num_players() as usize {
+        let Some(other) = header.of(sim_world).player_handle(i).map(|handle| handle as usize) else { continue };
         if other == human {
             continue;
         }
@@ -374,7 +376,7 @@ fn first_building(player: u32, sim_world: &mut ee_sim::World) -> usize {
 /// --flare: the idle human's flare at the building, told to the human's allies as EEMSendFlare::Execute tells them
 /// (EEPlayer::FlareReceived): the AIs' answer to an ally's flare, which no computer sends.
 pub fn flare(
-    _owner: &dyn ee_sim::world::game_hooks::GameWorld,
+    owner: &dyn ee_sim::world::game_hooks::GameWorld,
     player: u32,
     sim_world: &mut ee_sim::World,
 ) -> EeSimDriverSpot {
@@ -383,14 +385,14 @@ pub fn flare(
     let Some(human) = ee_sim::ids::PlayerHandle::from_raw(human).filter(|_| spot != 0) else {
         return EeSimDriverSpot::default();
     };
-    (|world: &mut ee_sim::World| {
+    owner.update_in(sim_world, |world| {
         let Some(unit) = world.units().get_by_handle(spot as u64) else {
             return EeSimDriverSpot::default();
         };
         let (x, y) = (unit.rts.mTileX as i32, unit.rts.mTileY as i32);
         let count = ee_sim::units::player_events::notify_flare(world, human, (x, y));
         EeSimDriverSpot { found: true, x, y, count: count as u32 }
-    })(sim_world)
+    })
 }
 
 /// --volcano: a volcano (the calamity class 9, no caster) cast 6 tiles off the building for that player.
@@ -459,7 +461,7 @@ pub fn rules_problems() -> Vec<String> {
 pub fn world_map_and_lock(sim_world: &ee_sim::World) -> (usize, bool) {
     #[cfg(not(test))]
     {
-        (crate::gamecpp::records::world_rts(&sim_world.shared).mMap as usize, crate::sim_world::is_lock_ready())
+        (sim_world.rts_record.mMap as usize, crate::sim_world::is_lock_ready())
     }
     #[cfg(test)]
     (0, false)
@@ -506,7 +508,7 @@ fn combat_capture_sweep(
     shared: &ee_sim::world::game_hooks::SharedWorld,
     sim_world: &ee_sim::World,
 ) {
-    let clock = shared.clock.saved();
+    let clock = sim_world.saved_physics();
     let sweep = super::combat_sweep::EeSimDriverCombatSweep {
         recording: &shared.recording,
         tick_ms: clock.mTickTimeMs as i32,
@@ -785,7 +787,7 @@ fn missile_sweep(
                     && crate::gamecpp::records::with_unit(m, |rec| rec.complex.mGoalState.is_some(), sim_world)
                 {
                     crate::test_fixture::class_step(arena, class, m, sim_world);
-                    let tick = shared.clock.saved().mTickTimeMs;
+                    let tick = sim_world.saved_physics().mTickTimeMs;
                     let elapsed = if tick != 0 { tick } else { 1 };
                     let flight = crate::gamecpp::records::with_unit(m, |rec| rec.complex.mFlightTime, sim_world);
                     if flight != 0 {
@@ -835,7 +837,7 @@ pub fn sight_capture_sweep(
     let points = [[size * 0.5, size * 0.5], [5.5, 7.5], [size - 3.25, size * 0.3]];
     let n = gc::map::num_players(sim_world) as u32;
     for p in 1..n {
-        let player = crate::gamecpp::records::player_at(&sim_world.shared, p as usize);
+        let player = crate::gamecpp::records::player_at(sim_world, p as usize);
         if player == 0 {
             continue;
         }
@@ -849,7 +851,7 @@ pub fn sight_capture_sweep(
         sight_near_in(arena, player as u64, shared(points[0]), radius * 0.5, true, false, sim_world);
     }
     if n > 1 {
-        let last = crate::gamecpp::records::player_at(&sim_world.shared, (n - 1) as usize);
+        let last = crate::gamecpp::records::player_at(sim_world, (n - 1) as usize);
         if let Some(last) = ee_sim::ids::PlayerHandle::from_raw(last) {
             ee_sim::units::tile_sight_host::explore_unseen_in(arena, last, sim_world);
         }
@@ -857,12 +859,11 @@ pub fn sight_capture_sweep(
     }
     // two full cycles of the checksum's 64 x 64 windows
     let bands = (map_size + 63) / 64;
-    {
-        let world = &mut *sim_world;
+    arena.update_in(sim_world, |world| {
         for _ in 0..2 * bands * bands + 1 {
             ee_sim::app::map::compute_checksum(world);
         }
-    };
+    });
 }
 
 pub(super) fn capture_five_minutes(
@@ -872,12 +873,12 @@ pub(super) fn capture_five_minutes(
     sim_world: &mut ee_sim::World,
 ) {
     ee_sim::formations::units::capture_sweep(sim_world);
-    if let Some(view) = token.view() {
+    if let Some(view) = token.view_in(sim_world) {
         combat_capture_sweep(owner, view, shared, sim_world);
     }
     tech_capture::capture_sweep(owner, token, sim_world); // the tech trees' sweep (ee/EETechCapture.h)
     let environment = token
-        .view()
+        .view_in(sim_world)
         .and_then(|view| crate::gamecpp::persist_parts::calamity_owner(view.fields().get().mCalamityHelper as usize));
     let sweep = {
         let world = &*sim_world;
@@ -923,7 +924,7 @@ pub(super) fn close_scenario_dialog(owner: &crate::sim_world::WorldCell, sim_wor
         return;
     }
     crate::sim_world::WorldScope::outputs(sim_world).apply(|scope| {
-        let Some(view) = scope.view() else { return };
+        let Some(view) = scope.view_in(sim_world) else { return };
         let Some(mid) = ee_sim::ids::ScenarioManagerId::from_raw(view.fields().get().mScenarioManager as usize as u64)
         else {
             return;
@@ -934,7 +935,7 @@ pub(super) fn close_scenario_dialog(owner: &crate::sim_world::WorldCell, sim_wor
             world.scenario().manager(mid).and_then(|m| m.fields.mShowingDialog)
         };
         if let Some(id) = id {
-            crate::physics::show_dialog(owner, view, id, sim_world);
+            crate::physics::show_dialog(owner, id, sim_world);
         }
     });
 }

@@ -65,12 +65,10 @@ it.
 What changed beside the statics:
 
 - **No table lock across a wait.** A file transfer's send waited for room in the socket's buffer while it held the
-  process's table of servers, so every other send and receive waited with it. The plug-in's own lock went too: a slow client's file transfer kept the
-  host's network thread from accepting the next one.
+  process's table of servers, so every other send and receive waited with it. The plug-in's own lock went too.
 - **Statuses are `Result`s.** The plug-in answers `ProtocolError`, which carries the socket's error, the client's and
   server's calls `NetError`; the numbers of the original engine are only made where a screen or a record wants one.
-- **No numbers for "none".** A server's sockets, the transfer listener and the transfer connection are `Option`s where
-  they were -1 and two flags; a socket's kind is an enum. A client's `disconnect` closed socket -1 and always reported a
+- **No numbers for "none".** A server's socket is an `Option` where it was -1 and a flag. A client's `disconnect` closed socket -1 and always reported a
   failure, which every caller ignored; without a listener it now succeeds.
 - **Out parameters and numbered states are gone from the calls out.** A message's number, a tick's input, a file's
   number come back as `Option` or `Result`; a client's connection has a `ConnectionState`; a sent message's number no
@@ -81,22 +79,30 @@ What changed beside the statics:
 - **Threads run closures.** A thread was started with a kind and a number, and looked its object up in a table; now it
   is given its body, which holds the object. The replays run the same bodies.
 - **A failed `Connect` keeps the connection there was**, as the recorded original does.
-- **A failed `publish` closes what it opened.** When the transfer listener did not open, the game's sockets stayed open
-  and the port stayed busy until the program ended.
 - A closed port is free when `close` returns (`a_closed_port_is_free_at_once`).
-- **Nobody can start the engine's file transfer any more: a candidate for deletion.** A lobby's saved game or scenario
-  goes through the lobby (uploaded to the host's pocket lobby or the Internet's, fetched by each joiner) before the
-  engine's server exists. Found by reading the callers. `NESynchronousServer::xfer_file_to_client` has two:
-  - `gamecpp::server::xfer_game_file`, when a client joins (`ee_sim::netmsg::session`): it sends only if the options are
-    not multiplayer, and every server with sockets (`lobby/launch.rs`, the command line's `hostgame`, the host
-    migration) belongs to a multiplayer game;
-  - `ui15a_direct::server_xfer_lobby_file`, from the lobby form's Load (`LobbyCall::Xfer`): the form is the single
-    player Random Map screen now, whose other slots hold no human.
+- **The engine's file transfer is deleted.** Nothing could start it: a lobby's saved game or scenario goes through the
+  lobby (uploaded to the host's pocket lobby or the Internet's, fetched by each joiner) before the engine's server
+  exists. Its two callers were `gamecpp::server::xfer_game_file`, which sent only in a game that is not multiplayer,
+  and the Load of the old lobby form, now the single player Random Map screen, whose other slots hold no human.
+  - With it went everything only it used: the client's and the server's transfer threads and events, the message
+    manager's transfer state, the messages `NEMXferMessage` (0x3b) and `NEMXferStatus` (0x3c), the options' transfer id
+    (never saved or sent), the lobby form's progress column and its start check, and all stream sockets: `Host` has
+    datagrams only.
+  - **The game uses one port now, 33334.** 33335 is neither opened nor connected to.
+  - The lobby's protocol is unchanged: a direct launch still names a `transferPort`, and the relay still has its transfer
+    channel. The game reads neither. They can go with the next version of the protocol.
+  - A 0x3b or 0x3c from another machine is dropped, as any type that names no message is.
 
-  With them would go `create_transfer_file`, `abort_xfer`, `reset_xfer`, the transfer threads and their state in the
-  message manager, the plug-in's transfer listener and connection (the game's second port), and the transfer replays.
+The bytes of the messages left are unchanged. The goldens lost only what the transfer did, by script:
 
-The goldens and the bytes sent are unchanged.
+| Golden | Taken out |
+|---|---|
+| `golden_msgmgr.txt` | the 1,462 calls of the transfer, and 150 file operations inside others |
+| `golden_server.txt` | the transfer thread, its two events and its calls; the events are numbered again (18) |
+| `golden_client.txt` | the transfer's connection and reads; 100 wakes for its data became waits that timed out, so the times stay; its 35 status messages are inputs of the driver now, as they move the input throttle |
+| `golden_lobby_form.txt` | 41 of 1,917 cases (38 progress updates, 3 starts a running transfer refused), the transfer column and lines |
+| `golden_lobby2.txt` | 52 of 3,000 start checks, refused for a running transfer, and the column |
+| `golden_ui_thread.txt` | the 41 posts of the progress |
 
 ## ee_data
 
@@ -117,9 +123,12 @@ the one static left, in `ee_game`; it goes when the session hands its tables to 
 
 `content.rs` and `text.rs` no longer switch `needless_range_loop` off; their index loops are iterators.
 
+The records nothing read are gone: the C++ mirror of the rules, the typed text rows, the buttons' texture cells.
+`ffi.rs` is `civ_text.rs`, the reader of a `.civ` text.
+
 ## ee_base
 
-37 statics with a lock or an atomic before (outside tests), 24 after.
+37 statics with a lock or an atomic before (outside tests), 22 after.
 
 Gone or changed:
 
@@ -134,20 +143,20 @@ Gone or changed:
 | `plat_core/sim.rs` `SIM_SEED_SET`, `SIM_SEED` | EE-SIM's start | start, simulation | one `Option<u32>` |
 | `plat_winit/window.rs` `HAS_DEFERRED_VISIBLE` | the event loop | UI, main | gone: the window's snapshot has the same field |
 | `plat_winit/services.rs` `APP` | start | main | `OnceLock` |
+| `plat_ui/font.rs` `REGISTRY` | start | UI, loader | `LazyLock`: the built-in faces, read at the first use |
+| `ts/held.rs` `STATE` | first use | all | gone with the module: nothing read its counts of held locks |
 
 Staying:
 
 | Static | Written by | Threads | Why |
 |---|---|---|---|
-| `input/system.rs` `SYSTEM`; `input/bindings.rs` `KEYS` | window events, settings | UI, physics | the process has one keyboard, one mouse and one set of keys, read all over the game |
+| `input/system.rs` `SYSTEM`; `input/bindings.rs` `ORIENTATION` | window events, settings | UI, physics | the process has one keyboard and one mouse, whose buttons the settings can swap, read all over the game |
 | `plat_core/config.rs` `STORE` | settings | all | the one `config.yaml`: a second copy would write over the first |
 | `plat_winit` `OWNER`, `INPUT`, `WINDOW`, `NEXT_ID`, `native.rs` `WINDOW`; `message.rs` `HANDLER` | the event loop | main, UI | a process has one event loop, on the main thread; the others reach it only through these |
 | `fs/handle.rs` `FILES`, `IDLE` | file open and close | all | files are named by a number in the game's records |
 | `ts/mod.rs` `SCHEDULER` | thread start and end | all | the register of the process's threads |
 | `util/system.rs` `SHUTDOWN`, `IN_PROGRESS`; `error/mod.rs` `IN_VERIFY` | start, exit, a failed check | all | the process's exit and its abort report |
 | `plat_core/sim.rs` `SIM_MODE`, `SIM_RUN`, `SIM_SEED`, `SIM_PORT_OFFSET`, `DEBUG_HANDLER`; `sim_clock.rs` `ACTIVE`, `CURRENT` | EE-SIM's and the harness's start | all | test switches; the clock is read by every thread, without a lock while no factor is set |
-| `plat_ui/font.rs` `REGISTRY` | start | UI, loader | the fonts by family, filled once |
-| `ts/held.rs` `STATE` | first use | all | whether locks are traced, read once from the environment |
 | `game_file.rs` `COUNTER` | a new temporary file | all | makes the names of one process differ |
 
 The `OnceLock`s (`QUANT_TABLE`, `CATALOG`, `STANDALONE`, `ADDED`, `DRIVER_PATHS`, `ORIGIN`, the font and message
@@ -164,6 +173,17 @@ Beside the statics:
 - **The `unsafe` left** (27 blocks and one `Send`) are calls of the operating system that neither `std` nor a crate in use
   offers, most of them on Windows only. Each has its SAFETY note.
 
-Left, in other lanes' files: `util::fp::set_precision` does nothing on the systems we build for and has about 20
-callers; `fs::effect_file::EffectFile` has integer statuses and out parameters, with its users in about 50 files of
-`ee_render::gfx`.
+- **The shared key bindings are gone.** 27 slots for the old toolkit's controls, which nothing filled since those went.
+  The two mouse buttons and the live Shift key are left. The command panel still asked the empty Shift slot, so Shift
+  with a command's hot key trained one unit, not five; it reads the keyboard now (`shift_is_seen_without_a_binding`).
+- **A `Timer` sets an event, periodically.** Nothing used its callbacks, one-shot timers or elapsed time.
+- **The floating-point precision switch is gone.** Only the x87 has one. `fp::round_to_nearest` stays. The goldens lost
+  those calls: 497 in `ee_net`, 259 in `ee_audio`, 48 in the UI thread's loop.
+- The encryptions of the CD key's codes went; only their own tests used them.
+
+Left:
+
+- `fs::effect_file::EffectFile` has integer statuses and out parameters, with its users in about 50 files of
+  `ee_render::gfx`.
+- `ArchiveFile::create_walk` and `extract_all`, `FileSpec::set_length` and `delete_directory` are used only by the
+  goldens `golden_archive.rs` and `golden_spec.rs`, which compile only on Windows.

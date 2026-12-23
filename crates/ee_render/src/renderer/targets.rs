@@ -1,7 +1,5 @@
-//! What a pass draws into: the frame's colour and depth targets on the device.
-//!
-//! For now (R2-R3) the targets are GX's back buffer and its depth buffer, handed to the renderer between GX's own
-//! submissions (`system::draw_into_frame`); the renderer owns them once GX is gone (R4).
+//! What a pass draws into: the frame's colour and depth targets on the device ([`crate::renderer::display`] makes them,
+//! `System::draw_into_frame` hands them out).
 
 /// The device, the frame's views and their size.
 pub struct FrameTargets<'a> {
@@ -16,5 +14,5 @@ pub struct FrameTargets<'a> {
     pub logical: (u32, u32),
 }
 
-/// The depth format of the frame's depth target (GX's z buffers).
+/// The depth format of the frame's depth target.
 pub const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;

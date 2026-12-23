@@ -11,8 +11,8 @@ use ee_data::tables::EE_DATA_GRAPHIC_STATES;
 use ee_sim::geom::catalog::{CatalogBuilder, ModelCatalog};
 use ee_sim::geom::graphic::{GraphicGeometry, ModelKey};
 use ee_sim::geom::model_info::ModelInfo;
-use ee_sim::geom::model_library::ModelTree;
 use ee_sim::geom::model_store::{CemModel, SharedFrames};
+use ee_sim::geom::model_tree::ModelTree;
 use std::sync::Mutex;
 
 /// Why a model or a texture was not found.
@@ -265,7 +265,7 @@ pub fn find_model_in_path(
     verified(find_model(&FsPathHost(path), name, shared))
 }
 
-pub use ee_sim::geom::model_library::cem_to_collision_model;
+pub use ee_sim::geom::model_tree::cem_to_collision_model;
 
 /// A texture on the game's search path (`FSPath`); no path finds nothing.
 /// Every read is reported to the texture pack's log (`renderer::texture_pack_log`): a `textures\<name>` the pack holds,

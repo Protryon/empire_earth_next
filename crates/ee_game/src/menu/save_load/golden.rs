@@ -139,18 +139,25 @@ impl Driver {
     }
 }
 
+/// The form a save has; `Driver::pending` counts its references.
+enum Pending {
+    Request,
+    Action,
+}
+
 impl SaveLoadHost for Driver {
+    type Save = Pending;
     fn pause_server(&mut self) {
         if self.cast && !self.paused {
             self.line("pausegame");
             self.line("postpause 1");
         }
     }
-    fn send_save_request(&mut self, world: &mut ee_sim::World) {
-        self.send(world);
-    }
-    fn post_save_action(&mut self, world: &mut ee_sim::World) {
-        self.post(world);
+    fn submit_save(&mut self, save: Pending, world: &mut ee_sim::World) {
+        match save {
+            Pending::Request => self.send(world),
+            Pending::Action => self.post(world),
+        }
     }
     fn open_saved_main_form(&mut self, _world: &mut ee_sim::World) {
         self.line("openform 11");
@@ -326,7 +333,7 @@ impl SaveLoadHost for Driver {
         self.scenario_name = file[..file.len() - 4].to_vec();
         true
     }
-    fn prepare_save_request(&mut self, text: &[u8]) {
+    fn save_request(&mut self, text: &[u8]) -> Pending {
         self.objects += 1;
         self.pending = (self.objects, 1);
         let time = self.time();
@@ -336,18 +343,19 @@ impl SaveLoadHost for Driver {
             text,
             format!("' {time} 0 0 {} 0", self.cts).as_bytes(),
         ]);
+        Pending::Request
     }
-    fn prepare_save_action(&mut self, file: &[u8], directory: &[u8]) {
+    fn save_action(&mut self, file: &[u8], directory: &[u8]) -> Pending {
         self.objects += 1;
         self.pending = (self.objects, 1);
         self.bytes(&[b"saveaction #", format!("{} '", self.objects).as_bytes(), file, b"' 1 '", directory, b"'"]);
+        Pending::Action
     }
-    fn ask_overwrite(&mut self, pending: Pending, text: &[u8], world: &mut World) {
+    fn ask_overwrite(&mut self, save: Pending, text: &[u8], world: &mut World) {
         self.bytes(&[b"question '", text, format!("' 1 1 1 {}", self.answer).as_bytes()]);
-        match (self.answer, pending) {
-            (1, Pending::Request) => self.send(world),
-            (1, Pending::Action) => self.post(world),
-            (2, _) => self.release_pending(),
+        match self.answer {
+            1 => self.submit_save(save, world),
+            2 => self.release_pending(),
             _ => {}
         }
     }

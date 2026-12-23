@@ -1158,10 +1158,10 @@ fn two_worlds_keep_staged_players_reloaded_catalogs_tree_walks_and_tech_costs_is
         assert!(!w.tech().fields(staged_node).mIsResearched);
         assert_eq!(w.tech().epoch_title_id(0), 42000);
         // Live player scales reloaded food cost 100 by 1.5 (= 150) for class 1, and class-2 table 50 by 1.5 (= 75).
-        assert_eq!(PreparedCost::in_world(w, live_node, 1).resource(2, 1.0), 150);
-        assert_eq!(PreparedCost::in_world(w, live_node, 2).resource(2, 1.0), 75);
+        assert_eq!(PreparedCost::in_world(w, live_node, 1).resource(w, 2, 1.0), 150);
+        assert_eq!(PreparedCost::in_world(w, live_node, 2).resource(w, 2, 1.0), 75);
         // Staged player in the same slot index uses its own upgrade scale (2.0 -> 200), not the live player's.
-        assert_eq!(PreparedCost::in_world(w, staged_node, 1).resource(2, 1.0), 200);
+        assert_eq!(PreparedCost::in_world(w, staged_node, 1).resource(w, 2, 1.0), 200);
         assert_eq!(UpgradeBudget::snapshot_in(w, first_live).unwrap().quote(1, true), (true, 35));
         assert_eq!(UpgradeBudget::snapshot_in(w, first_staged).unwrap().quote(1, true), (true, 35));
         assert!(UpgradePlan::in_world(w, 1).targets.is_some());
@@ -1175,8 +1175,8 @@ fn two_worlds_keep_staged_players_reloaded_catalogs_tree_walks_and_tech_costs_is
         assert!(!w.tech().fields(staged_node).mIsResearched);
         assert_eq!(w.tech().epoch_title_id(0), 43000);
         // `second` uses its own catalog (240) and its own live (0.5 -> 120) vs staged (3.0 -> 720) scales.
-        assert_eq!(PreparedCost::in_world(w, live_node, 1).resource(2, 1.0), 120);
-        assert_eq!(PreparedCost::in_world(w, staged_node, 1).resource(2, 1.0), 720);
+        assert_eq!(PreparedCost::in_world(w, live_node, 1).resource(w, 2, 1.0), 120);
+        assert_eq!(PreparedCost::in_world(w, staged_node, 1).resource(w, 2, 1.0), 720);
         assert_eq!(UpgradeBudget::snapshot_in(w, second_live).unwrap().quote(1, true), (true, 25));
         assert_eq!(UpgradeBudget::snapshot_in(w, second_staged).unwrap().quote(1, true), (true, 25));
     });

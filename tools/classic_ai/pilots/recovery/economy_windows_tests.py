@@ -1,6 +1,7 @@
 from pathlib import Path
 import sys
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import economy_windows as windows
@@ -43,6 +44,24 @@ class EconomyWindows(unittest.TestCase):
         for interval in [(-30, 60), (0, 61), (30, 30), (0, 90)]:
             with self.assertRaises(ValueError):
                 windows.summarize(samples(), {}, [], *interval)
+
+    def test_paired_clock_and_cutoff(self):
+        pair = [(dict(seed="8", seat="2", policy=label, last_sample_ms="60001"), Path(label))
+                for label in ("control", "other")]
+        first = dict(start_ms=1, end_ms=60001)
+        for second in (dict(first, start_ms=2), dict(first, end_ms=60000), first):
+            with patch.object(windows, "windows", side_effect=([first], [second])) as read:
+                if second != first:
+                    with self.assertRaisesRegex(ValueError, "unmatched observation"):
+                        list(windows.paired_windows([pair], [(0, 60)]))
+                    continue
+                rows = list(windows.paired_windows([pair], [(0, 60)]))
+                self.assertEqual([r["policy"] for r in rows], ["control", "other"])
+                self.assertTrue(all(r["seat"] == 2 for r in rows))
+                read.assert_called_with(Path("other"), 2, [(0, 60)])
+        late = dict(first, end_ms=60002)
+        with patch.object(windows, "windows", side_effect=([late], [late])), self.assertRaises(ValueError):
+            list(windows.paired_windows([pair], [(0, 60)]))
 
     def test_resumed_windows_keep_original_timestamps(self):
         resumed = {k + 220: dict(row, ms=row["ms"] + 6600000) for k, row in samples().items()}

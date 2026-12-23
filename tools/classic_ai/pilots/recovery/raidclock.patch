@@ -1,0 +1,11 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -4157,5 +4157,7 @@
+                 or (alive * 3 < (g.raid_n or 0) and "spent" or "time")), g.task))
+             G.disband(a, g, g.escape_t ~= nil and g.task == "retreat")
+-            if not g.escape_t then a.next_raid = view.time + o.gap_ms end
++            if not g.escape_t or (view.era >= ERA.copper and not memory.t.deathmatch) then
++                a.next_raid = view.time + o.gap_ms
++            end
+         end
+         return

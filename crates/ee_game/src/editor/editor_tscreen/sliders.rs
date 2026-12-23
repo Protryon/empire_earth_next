@@ -98,7 +98,7 @@ impl EffectSlider {
             ),
             Role::Attribute { label, scale } => {
                 let modifier = if scale == 0 { 1.0 } else { 1.0 / scale as f32 };
-                (label, ee_render::gx::cformat::format_g((value as f32 * modifier) as f64).into_bytes())
+                (label, ee_render::cformat::format_g((value as f32 * modifier) as f64).into_bytes())
             }
         })
     }

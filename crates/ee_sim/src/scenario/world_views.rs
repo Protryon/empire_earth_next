@@ -1882,6 +1882,8 @@ impl ScenarioRecords<'_> {
 pub(crate) struct ScenarioContext<'w> {
     pub(super) inputs: super::round::OfflineInputs<'w>,
     pub(super) offline_speed: Option<f32>,
+    /// The speed and daylight of the scene's own World when the scene was made, for a capture that finds another one.
+    pub(super) offline_clock: (Option<f32>, bool),
     /// The live physics driver supplies this at scenario admission. Legacy
     /// standalone saves reconstruct it from tick duration and speed.
     pub(super) physics: Option<super::entry::ScenarioPhysics>,
@@ -1903,14 +1905,13 @@ impl From<Header> for ScenarioContext<'_> {
 }
 impl<'w> ScenarioContext<'w> {
     pub(super) fn edit<R>(self, apply: impl FnOnce(ScenarioEdit<'_, '_>) -> R, sim_world: &mut crate::World) -> R {
-        {
-            let world = &mut *sim_world;
+        self.owner().update_in(sim_world, |world| {
             apply(ScenarioEdit {
                 continents: self.inputs.continents,
                 offline: self.offline,
                 ..ScenarioEdit::new(world, self.header)
             })
-        }
+        })
     }
 
     #[cfg(not(test))]
@@ -2036,12 +2037,9 @@ fn capture_clock(
     use crate::scenario::sm_capture::CaptureClock;
     if let (Some(input), Some(shared)) = (scene.offline, scene.shared) {
         // A serializer can replace the session. Only the matching World
-        // owns this scene's clock, otherwise follow its retained publication.
-        let (speed, running) = if std::ptr::eq(shared, world.shared.as_ref()) {
-            (world.standalone_speed(), world.saved_physics().mTimeOfDayRuns)
-        } else {
-            shared.clock.standalone_daylight()
-        };
+        // owns this scene's clock, otherwise use the copy taken with the scene.
+        let own = std::ptr::eq(shared, world.shared.as_ref());
+        let (speed, running) = if own { world.standalone_daylight() } else { scene.offline_clock };
         return CaptureClock {
             time: input.time_of_day,
             speed: scene.offline_speed.or(speed).unwrap_or_default(),

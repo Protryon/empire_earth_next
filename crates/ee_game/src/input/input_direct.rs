@@ -3,7 +3,7 @@
 // (`c_ulong` is `u32` on Windows and `u64` on LP64: the casts between it and the calls' numbers stay)
 #![allow(clippy::unnecessary_cast)]
 
-use ee_base::input::bindings::UiKey;
+use ee_base::input::bindings::MouseButton;
 use ee_base::input::entity::Entity;
 use ee_base::input::hotkey::{HotKeyEvent, ScanCode};
 use ee_base::input::system;
@@ -22,26 +22,26 @@ pub(crate) fn key(code: u32) -> Option<Entity> {
 // ---- the mouse buttons and the keys
 
 pub(crate) fn mouse_left_just_pressed() -> bool {
-    UiKey::LeftMouse.test(HotKeyEvent::JustPressed)
+    MouseButton::Left.test(HotKeyEvent::JustPressed)
 }
 pub(crate) fn mouse_left_down() -> bool {
-    UiKey::LeftMouse.value() != 0
+    MouseButton::Left.value() != 0
 }
 /// `UIManager::GetLMouseButton()->JustDoublePressed()`.
 pub(crate) fn mouse_left_just_double_pressed() -> bool {
-    UiKey::LeftMouse.test(HotKeyEvent::DoublePressed)
+    MouseButton::Left.test(HotKeyEvent::DoublePressed)
 }
 pub(crate) fn mouse_left_just_unpressed() -> bool {
-    UiKey::LeftMouse.test(HotKeyEvent::JustUnpressed)
+    MouseButton::Left.test(HotKeyEvent::JustUnpressed)
 }
 pub(crate) fn mouse_right_just_pressed() -> bool {
-    UiKey::RightMouse.test(HotKeyEvent::JustPressed)
+    MouseButton::Right.test(HotKeyEvent::JustPressed)
 }
 pub(crate) fn mouse_right_down() -> bool {
-    UiKey::RightMouse.value() != 0
+    MouseButton::Right.value() != 0
 }
 pub(crate) fn mouse_right_just_unpressed() -> bool {
-    UiKey::RightMouse.test(HotKeyEvent::JustUnpressed)
+    MouseButton::Right.test(HotKeyEvent::JustUnpressed)
 }
 pub(crate) fn key_shift_value() -> i32 {
     key(KEY_SHIFT).map_or(0, Entity::value)
@@ -49,10 +49,10 @@ pub(crate) fn key_shift_value() -> i32 {
 
 /// A fast click can outlive the Shift key even within a single input poll.
 pub(crate) fn map_shift_value() -> i32 {
-    key_shift_value() | i32::from(UiKey::LeftMouse.shifted_click() || UiKey::RightMouse.shifted_click())
+    key_shift_value() | i32::from(MouseButton::Left.shifted_click() || MouseButton::Right.shifted_click())
 }
 
-pub(crate) fn map_modifiers(button: UiKey) -> u32 {
+pub(crate) fn map_modifiers(button: MouseButton) -> u32 {
     system::keyboard_modifiers() | u32::from(button.shifted_click())
 }
 pub(crate) fn uh_control_value() -> i32 {
@@ -192,11 +192,4 @@ pub(crate) fn world_read_lock() {
 }
 pub(crate) fn world_read_unlock() {
     crate::gamecpp::world_read_lock(false)
-}
-pub(crate) fn rasterizer_screen_count() -> u32 {
-    crate::gamecpp::rast::rast().screen_count() as u32
-}
-pub(crate) fn rasterizer_deactivate(owner: &crate::sim_world::WorldCell) -> i32 {
-    owner.graphics().with_gx(|gx| crate::gamecpp::rast::rast().deactivate(gx));
-    0 // kErrorOK
 }

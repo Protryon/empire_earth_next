@@ -765,7 +765,7 @@ pub(crate) fn search_site(world: &mut crate::World, me: PlayerHandle, request: p
 pub(super) fn clear_centers_and_placement(cp: &Cp<'_>, sim_world: &mut crate::World) {
     let mut centers = None;
     let mut index = 0;
-    while let Some(last) = (|world: &mut crate::World| {
+    while let Some(last) = cp.owner.update_in(sim_world, |world| {
         let mut game = game_in(world, &cp.ctx);
         let remaining = centers.get_or_insert_with(|| game.with_fields(|r| r.lists_mut().centers.take()).into_iter());
         while let Some(center) = remaining.as_slice().first() {
@@ -782,8 +782,7 @@ pub(super) fn clear_centers_and_placement(cp: &Cp<'_>, sim_world: &mut crate::Wo
         super::player_ops::ClearAfterCenters { player: cp.me(), recording: &cp.session().recording }
             .apply_in(game.world);
         None
-    })(sim_world)
-    {
+    }) {
         last.finish(cp.owner, sim_world);
     }
 }
@@ -873,10 +872,9 @@ pub(super) fn center_load_in(
     if let Some(scope) = scope {
         scope.finish_placement(sim_world);
     }
-    {
-        let world = &mut *sim_world;
+    cp.owner.update_in(sim_world, |world| {
         game_in(world, &cp.ctx).with_fields(|r| r.lists_mut().centers.push(center));
-    };
+    });
     r
 }
 
@@ -887,8 +885,7 @@ pub(super) fn center_save_at_in(
     version: (u32, u32),
     sim_world: &mut crate::World,
 ) -> i32 {
-    let (scope, record) = {
-        let world = &mut *sim_world;
+    let (scope, record) = cp.owner.update_in(sim_world, |world| {
         let mut h = game_in(world, &cp.ctx);
         let c = h.with_fields(|r| r.lists().handle_at(i));
         let mut scope = pc::placement_in(h.world, &cp.session().recording, cp.me(), lists::EE_CP_PLCE_CENTER_SAVE);
@@ -898,7 +895,7 @@ pub(super) fn center_save_at_in(
             h.with_center(c, |center| scope.center_state(center));
         }
         (scope, super::resource_center::save_record(&mut h, c))
-    };
+    });
     let status = super::resource_center::save(f, &record);
     if let Some(mut scope) = scope {
         scope.word(status as u32);

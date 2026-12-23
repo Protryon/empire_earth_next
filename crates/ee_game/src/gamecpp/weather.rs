@@ -164,7 +164,7 @@ pub fn ee_gamecpp_capture_storm_sweep(
     sim_world: &mut ee_sim::World,
 ) {
     let recording = &shared.recording;
-    let m = crate::gamecpp::records::world_fields(&sim_world.shared).mEnvironmentManager as P;
+    let m = sim_world.world_record.mEnvironmentManager as P;
     if !recording.active() || m == 0 {
         return;
     }

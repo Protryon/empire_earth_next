@@ -1,4 +1,4 @@
-//! The engine messages' wire layouts (`NEMessage.cpp`, 28 classes, the types 0x20..0x3c but 0x2c): the members in wire
+//! The engine messages' wire layouts (`NEMessage.cpp`, 26 classes, the types 0x20..0x3a but 0x2c): the members in wire
 //! order after the 4-byte header, as `classes` is for the game messages. Their class ids follow the game classes'
 //! (`classes::CLASS_COUNT` on). The two communications ticks end with the players' inputs (`Kind::Inputs`: a u8
 //! count, then each nested message, game or engine, in its own layout). Written from the original
@@ -10,7 +10,7 @@ use crate::netmsg::schema::{Field, Kind::*, MsgClass};
 /// The first engine class id.
 pub const EE_NETMSG_ENGINE_BASE: u32 = CLASS_COUNT as u32;
 /// How many engine classes there are.
-pub const EE_NETMSG_ENGINE_CLASS_COUNT: usize = 28;
+pub const EE_NETMSG_ENGINE_CLASS_COUNT: usize = 26;
 
 /// `NEMAddPlayer`
 pub const EE_NETMSG_NE_ADD_PLAYER: u32 = EE_NETMSG_ENGINE_BASE;
@@ -64,10 +64,6 @@ pub const EE_NETMSG_NE_UN_PAUSE_GAME_RESPONSE: u32 = EE_NETMSG_ENGINE_BASE + 23;
 pub const EE_NETMSG_NE_WORLD_DATABASE_CHECKSUM: u32 = EE_NETMSG_ENGINE_BASE + 24;
 /// `NEMWorldDatabaseChecksumResponse`
 pub const EE_NETMSG_NE_WORLD_DATABASE_CHECKSUM_RESPONSE: u32 = EE_NETMSG_ENGINE_BASE + 25;
-/// `NEMXferMessage`
-pub const EE_NETMSG_NE_XFER_MESSAGE: u32 = EE_NETMSG_ENGINE_BASE + 26;
-/// `NEMXferStatus`
-pub const EE_NETMSG_NE_XFER_STATUS: u32 = EE_NETMSG_ENGINE_BASE + 27;
 
 const fn class(name: &'static str, fields: &'static [Field]) -> MsgClass {
     MsgClass { name, fields, import_fields: fields.len() }
@@ -158,17 +154,6 @@ pub static ENGINE_CLASSES: [MsgClass; EE_NETMSG_ENGINE_CLASS_COUNT] = [
         "NEMWorldDatabaseChecksumResponse",
         &[Field::new("mCommunicationsTick", U32), Field::new("mWorldDatabaseChecksum", U32)],
     ),
-    // the whole 1 KB block travels, whatever mDataSize says
-    class("NEMXferMessage", &[Field::new("mID", U8), Field::new("mDataSize", U32), Field::new("mData", Raw(0x400))]),
-    class(
-        "NEMXferStatus",
-        &[
-            Field::new("mClientSlot", U8),
-            Field::new("mPercentDone", U8),
-            Field::new("mXferID", U32),
-            Field::new("mStatusID", U8),
-        ],
-    ),
 ];
 
 /// The engine factory's types (`NEMessage::BuildNEMessage`) and their classes.
@@ -199,8 +184,6 @@ pub static ENGINE_TYPES: [(u8, u32); EE_NETMSG_ENGINE_CLASS_COUNT] = [
     (0x38, EE_NETMSG_NE_CLIENT_RECONNECTION_REQUEST_RESPONSE),
     (0x39, EE_NETMSG_NE_CLIENT_REQUEST_PAUSE),
     (0x3a, EE_NETMSG_NE_SERVER_IS_ALIVE),
-    (0x3b, EE_NETMSG_NE_XFER_MESSAGE),
-    (0x3c, EE_NETMSG_NE_XFER_STATUS),
 ];
 
 #[cfg(test)]
@@ -236,8 +219,6 @@ mod tests {
             ("NEMUnPauseGameResponse", 8),
             ("NEMWorldDatabaseChecksum", 9),
             ("NEMWorldDatabaseChecksumResponse", 12),
-            ("NEMXferMessage", 4 + 1 + 4 + 0x400),
-            ("NEMXferStatus", 11),
         ] {
             assert_eq!(size(name), Some(n), "{name}");
         }
@@ -270,11 +251,11 @@ mod tests {
     fn types_and_ids() {
         let mut seen = std::collections::BTreeSet::new();
         for &(t, c) in &ENGINE_TYPES {
-            assert!((0x20..=0x3c).contains(&t) && t != 0x2c);
+            assert!((0x20..=0x3a).contains(&t) && t != 0x2c);
             assert!(seen.insert(t));
             assert!(c >= EE_NETMSG_ENGINE_BASE && ((c - EE_NETMSG_ENGINE_BASE) as usize) < ENGINE_CLASSES.len());
         }
-        assert_eq!(seen.len(), 28);
+        assert_eq!(seen.len(), 26);
         // the inputs, where a class has them, come last
         for c in &ENGINE_CLASSES {
             for (i, f) in c.fields.iter().enumerate() {

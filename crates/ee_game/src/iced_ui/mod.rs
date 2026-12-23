@@ -7,7 +7,7 @@
 //!   the toolkit runs its own events.
 //! - The graphics thread ([`draw_frame`], from `rts::graphics::render`): owns the screens and their iced runtime (the
 //!   renderer is not `Send`), loads each screen's pictures and fonts once, and draws the active screen into the frame
-//!   (GX's `draw_overlay`) at the game's pointer.
+//!   (`System::draw_overlay`) at the game's pointer.
 //! - The fixture ([`fixture_lines`], [`fixture_click`]): the active screen's probed widgets in `ui-state.txt` and a
 //!   click on one of them.
 //!
@@ -983,16 +983,17 @@ pub(crate) fn with_campaign_manager<R>(f: impl FnOnce(&mut crate::menu::form_man
     mailbox(|m| f(m.campaign_form.get_or_insert_with(crate::menu::form_managers::CampaignManager::new)))
 }
 
-/// The scenario intro screen's manager (an `EEUISCIFormManager*`), made on first use, kept as the campaign's is.
+/// Borrow the scenario's introduction, made on its first use. Make no file or host call inside.
 #[cfg(not(test))]
-pub(crate) fn sci_form_manager() -> usize {
-    mailbox(|m| m.intro_form.get_or_insert_with(crate::menu::form_managers::SciManager::new).handle())
+pub(crate) fn with_scenario_intro<R>(f: impl FnOnce(&mut crate::menu::scenario_intro::ScenarioIntro) -> R) -> R {
+    mailbox(|m| f(m.intro_form.get_or_insert_default()))
 }
 
-/// The campaign scenario selection's and the scenario intro's managers deleted (the UI manager's destructor, which
-/// deleted the forms that held them), outside the mailbox's lock.
+/// The campaign selection and the scenario's introduction dropped with the UI manager; the introduction's files are
+/// deleted outside the mailbox's lock.
 #[cfg(not(test))]
 pub(crate) fn drop_form_managers() {
+    crate::menu::scenario_intro::live::delete_files();
     drop(mailbox(|m| {
         m.nav_events.clear();
         (m.campaign_form.take(), m.intro_form.take())

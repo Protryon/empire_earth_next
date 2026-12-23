@@ -48770,6 +48770,10 @@ first, its stack walk can fault again before ASan can resolve the original acces
 - Groups share a formation by reference, and an order that places its group turns the formation for all of them. The save
   wrote the right values into every group, so the loaded game looked equal and parted only at a later order. Two holders
   of one mutable record are state themselves: save who shares, not only the values.
+- A player's improvement levels can match while the exact attributes differ. Research, epoch changes and civilization
+  bonuses can arrive in different orders. On Classic 804 the player 2 Composite Bow had attack 19.500002 in play and
+  19.5 after a load. The first changed hit came sixteen minutes later. Compare the classes right after loading, even
+  when the units agree. Save 0.300 keeps the exact fields of improved classes in the player's rules record.
 - Three saves of a long run parted for no reason in the code: a merge had brought new scripts into the checkout between
   the played game and the loaded ones, and every game takes its scripts from the checkout when it starts. The oracle
   now fails a run whose `data/ai` or `data/db` changed under it. Don't merge while games are queued.
@@ -48844,6 +48848,18 @@ first, its stack walk can fault again before ASan can resolve the original acces
 - The gate is taken before the World's own mutex, so the wait is at the gate. A caller that holds only the mutex, with the
   gate let go, is not covered.
 
+## Half of the LAN games started without the joiner (2026-12-22)
+
+- **Seen:** a joiner clicked Exit Game and nothing happened. The state files had `player 2 observer 1` from the start, in
+  10 of 19 LAN runs of that day, and `lan_game.py` had passed them: it only looked at the number of players and the ticks.
+- **Cause:** the host's own connection request emptied the server's table of network slots. It is sent after the edit
+  that launches the game, so on the LAN the joiner's request was often handled first, and its seat was lost. Without a
+  network slot a player is dropped when the game starts. The relay held the clients back for this reason; the LAN did not.
+- **Fix:** the request empties the table only where it also resets the lobby's players (`connection_request` in
+  `netmsg/session.rs`). A new server starts with an empty table, so a launched match needs no emptying.
+- **The harness:** `fixture_driver.check_all_play` fails a LAN or Internet game in which a player is an observer, at the
+  start and after the play. A pass must say that both sides *play*, not that both programs run.
+
 ## Leaving a multiplayer match entered the World twice on one thread (2026-12-22)
 
 - **Seen:** `lan_game.py --share-file saved` and `internet_game.py`: "nested World access on same thread", with
@@ -48857,3 +48873,31 @@ first, its stack walk can fault again before ASan can resolve the original acces
 - **The other callbacks of ee_net's server and client** that take the World run on a network thread, or come from a call
   that `net::before_local_delivery` holds back until the edit is over. A new call into the server from an edit needs one
   of the two: a published answer or the queue.
+
+## Mods' handlers in a lockstep game (2026-12-22)
+
+- **The interface asks the rules too.** A price or "can it be afforded" is asked by the panel as often as it is drawn,
+  on one machine only. One Lua state for both would let a script that counts its calls drift from the other players'.
+  Each game has two: the simulation's, and one for what the interface asks (`ee_game::mods::running`). The thread says
+  which: a tick and a game's start hold a `Simulating`.
+- **A save is made on one machine.** What `game_saving` handlers write is in the file only: the values go back to what
+  they were when it is written, or the machine that saves would differ from the others.
+- **A handler can cause an event.** The handlers are behind a reentrant lock, and the world is passed down through the
+  call, never opened again.
+- **A `#[cfg]` belongs to the line below it.** A script that put a `use` between the two gave the attribute to the new
+  line: the game built, and only the test build failed. After a scripted edit, look for removed attributes:
+  `git diff -U0 | grep '^-.*#\['`.
+
+## A new page in an old screen, and a type check for Windows on Linux (2026-12-23)
+
+- **A label's font has the size its control's height gives it.** Text of several lines laid out in one tall control
+  came out three times too big; no test saw it, a picture of the running game did. Lay out each line in the height of
+  one (`settings/mods_page.rs`, `Painter::lines`).
+- **In a stack, "entered" can come before "left".** iced asks the topmost layer first, so the pointer moving from a row
+  onto a control above it sent the control's "entered" and then the row's "left", which cleared the help just set. Say
+  which row is left, and clear only that one.
+- **An action that closes the screen ends its batch.** What has to happen beside it goes in front of it.
+- **Windows code can be type-checked on Linux:** `cargo check -p ee_game --target x86_64-pc-windows-msvc` with its own
+  `--target-dir`. Only `ring`'s build script needs a C compiler; as nothing is linked, a script that writes the empty
+  files it is asked for (`-o`, `-Fo`, `-out:`) will do, named by `CC_x86_64_pc_windows_msvc` and
+  `AR_x86_64_pc_windows_msvc`. It proves that the code compiles, not that it runs.

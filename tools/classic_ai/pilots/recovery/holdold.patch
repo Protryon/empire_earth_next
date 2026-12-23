@@ -1,0 +1,23 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -4637,5 +4637,6 @@
+     local best, score, nearby
+     for _, t in ipairs(seen) do
+-        if d2(u.x, u.y, t.x, t.y) <= radius^2 and not busy[t.id] then
++        if t.action == "attack" and not busy[t.id] and radius > 0
++                and d2(u.px, u.py, t.px, t.py) <= (100 * radius)^2 then
+             local n = 1
+             if prophet then
+@@ -4681,10 +4682,10 @@
+         elseif u.power and u.power < k.power then why = "spent"
+         elseif not t then why = "gone"
+-        elseif d2(k.x, k.y, t.x, t.y) > 6^2 then why = "away"
++        elseif d2(k.x, k.y, t.x, t.y) > 5^2 then why = "away"
+         elseif view.time - k.time >= 18000 then why = "time"
+         elseif u.action == "idle" then why = "idle" end
+         if why then
+             if own then
+-                if why == "time" or why == "away" then ai.stop({id}) end
++                if why == "time" or why == "away" or why == "gone" then ai.stop({id}) end
+                 ai.release({id})
+             end
