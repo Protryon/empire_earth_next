@@ -434,7 +434,7 @@ impl AgHost for AgGame<'_> {
             i64::from(action),
             sim_world,
         );
-        super::uck_kinds::game::current_action(self.owner, u.raw_u64(), true, sim_world);
+        super::uck_kinds::game::current_action(self.owner, Some(u), true, sim_world);
     }
     fn squadron(
         &mut self,
@@ -482,7 +482,7 @@ impl AgHost for AgGame<'_> {
     }
     fn can_convert(&mut self, u: UnitHandle, target: UnitHandle, sim_world: &mut crate::World) -> bool {
         // Group planning only uses eligibility. The cursor also consumes the shield state.
-        super::ucp_people::game::conversion(self.owner, u.raw_u64(), target.raw_u64(), sim_world).0
+        super::ucp_people::game::conversion(self.owner, Some(u), Some(target), sim_world).0
     }
     fn seen_by(&mut self, target: Option<UnitHandle>, player: Option<PlayerHandle>, sim_world: &crate::World) -> bool {
         // `EECombatIsSeenBy(target, player, true)` (cg_query.rs)

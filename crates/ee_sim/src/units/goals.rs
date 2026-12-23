@@ -1161,7 +1161,7 @@ impl RecordUpdate<UnitHandle> for &mut QueuePass {
                 AfterQueue::Passenger { building, refresh, rally } => {
                     if std::mem::take(refresh) {
                         refresh_both_in(world, unit);
-                        *rally = super::ucb_release::RallyOrder::first(world, unit.raw_u64());
+                        *rally = super::ucb_release::RallyOrder::first(world, Some(unit));
                         // A rally triggers a second main-queue clear. Let every
                         // destructor finish before sampling the exiting ID.
                         if rally.is_some() {

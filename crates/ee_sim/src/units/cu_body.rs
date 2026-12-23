@@ -2369,9 +2369,7 @@ impl ActionRecipient {
         let handle = self.handle(world);
         match self {
             Self::Order { .. } if handle.is_none() => None,
-            Self::Order { linked: true, .. } => {
-                Some(super::uck_kinds::ActionChange::for_part(world, UnitHandle::opt_u64(handle)))
-            }
+            Self::Order { linked: true, .. } => Some(super::uck_kinds::ActionChange::for_part(world, handle)),
             _ => Some(super::uck_kinds::ActionChange::for_unit(world, handle)),
         }
     }
@@ -2550,7 +2548,7 @@ impl CommandPass {
                     // Dying actors refuse the command but an order still notifies them.
                     return ControlFlow::Break(match self.recipient {
                         Some(ActionRecipient::Part(part)) => {
-                            Some(super::uck_kinds::ActionChange::for_part(step.world, UnitHandle::opt_u64(part)))
+                            Some(super::uck_kinds::ActionChange::for_part(step.world, part))
                         }
                         Some(_) => Some(super::uck_kinds::ActionChange::for_unit(step.world, actor)),
                         None => None,

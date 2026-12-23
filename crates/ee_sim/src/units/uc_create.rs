@@ -212,7 +212,7 @@ impl CreationEvent {
         use crate::units::{cu_fwd_view, uck_dispatch::game::unit_created};
         match self {
             Self::ComplexCreated(unit) => {
-                unit_created(host, class, UnitHandle::opt_u64(unit), sim_world);
+                unit_created(host, class, unit, sim_world);
             }
             Self::Publish(publication) => {
                 let Some(Airport { plan, player, foundation, unit, keep }) =
@@ -1590,7 +1590,7 @@ impl DeathMedia {
         }
         let params = super::uck_dispatch::SpatialSound::read(
             world,
-            UnitHandle::opt_u64(unit),
+            unit,
             crate::units::unit_queries::DispatchClass::Given(class),
         )
         .parameters(world, sound);
@@ -1607,7 +1607,7 @@ pub fn unit_died<H: PlacementHost + ?Sized>(
     sim_world: &mut crate::World,
 ) {
     #[cfg(not(test))]
-    super::uck_dispatch::game::create_death_class(h.placement_owner(), class, UnitHandle::opt_u64(unit), sim_world);
+    super::uck_dispatch::game::create_death_class(h.placement_owner(), class, unit, sim_world);
     #[cfg(test)]
     h.place_death_class(class, unit);
     let mut after_effect = false;

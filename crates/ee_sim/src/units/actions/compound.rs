@@ -213,12 +213,7 @@ impl ActionReads<'_> {
         {
             let unit = self.host.unit;
             live::start_action(self.owner, unit, i64::from(super::ACTION_IDLE), sim_world);
-            crate::units::uck_kinds::game::current_action(
-                self.owner,
-                crate::ids::UnitHandle::opt_u64(unit),
-                false,
-                sim_world,
-            );
+            crate::units::uck_kinds::game::current_action(self.owner, unit, false, sim_world);
         }
     }
     pub(super) fn find_healee(&mut self, sim_world: &mut crate::World) -> Option<u64> {
@@ -262,17 +257,11 @@ impl ActionReads<'_> {
         {
             let storage = crate::units::rust_goal::StorageRequest::Dispatched { class: self.host.class, any }.find(
                 self.owner,
-                crate::ids::UnitHandle::opt_u64(self.host.unit),
+                self.host.unit,
                 sim_world,
             );
-            if storage != 0 {
-                let goal = crate::units::goal_calls::gather_in(
-                    self.owner,
-                    false,
-                    None,
-                    crate::ids::UnitHandle::from_u64(storage),
-                    sim_world,
-                );
+            if storage.is_some() {
+                let goal = crate::units::goal_calls::gather_in(self.owner, false, None, storage, sim_world);
                 crate::units::goals::set_goal(
                     self.host.unit,
                     Some(goal),
@@ -297,17 +286,24 @@ impl ActionReads<'_> {
                     }
                     let crate::world::GoalKind::AttackUnit(attack) = &goal.state else { return None };
                     let target = attack.target?.raw_u64();
-                    Some((id, ucn_noted::nearest_target_building(world, self.host.class, target)))
+                    Some((
+                        id,
+                        ucn_noted::nearest_target_building(
+                            world,
+                            self.host.class,
+                            crate::ids::UnitHandle::from_u64(target),
+                        ),
+                    ))
                 },
                 sim_world,
             );
             if let Some((goal, building)) = attack {
-                if building != 0 {
+                if building.is_some() {
                     crate::units::goal_obj::invoke_in(
                         self.owner,
                         goal,
                         GoalAction::SetTarget,
-                        crate::units::rust_goal::GoalArgs::Unit(crate::ids::UnitHandle::from_u64(building)),
+                        crate::units::rust_goal::GoalArgs::Unit(building),
                         sim_world,
                     );
                 }
@@ -363,12 +359,7 @@ impl ActionReads<'_> {
             self.host.step(
                 |mut step| {
                     if let Some(point) = step.height_point(height) {
-                        let value = ucn_noted::height_at_in(
-                            step.world,
-                            self.host.class,
-                            crate::ids::UnitHandle::opt_u64(step.handle),
-                            point,
-                        );
+                        let value = ucn_noted::height_at_in(step.world, self.host.class, step.handle, point);
                         step.finish_height(height, value);
                     }
                 },

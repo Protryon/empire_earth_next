@@ -37,7 +37,7 @@ impl crate::units::uai_cond::UaiHost for crate::units::cls_host::ClsGame<'_> {
         target: UnitHandle,
         sim_world: &mut crate::World,
     ) -> (bool, Option<bool>) {
-        crate::units::ucp_people::game::conversion(self.owner, priest.raw_u64(), target.raw_u64(), sim_world)
+        crate::units::ucp_people::game::conversion(self.owner, Some(priest), Some(target), sim_world)
     }
 
     fn target_decision(
@@ -108,7 +108,7 @@ impl crate::units::uai_cond::UaiHost for crate::units::cls_host::ClsGame<'_> {
         crate::units::uc_rest::game::erupt_volcano(self.owner, class, Some(unit), sim_world)
     }
     fn has_sunk(&mut self, unit: UnitHandle, class: Option<UnitClassHandle>, sim_world: &crate::World) -> bool {
-        crate::units::uck_dispatch::game::has_sunk(self.owner, class, unit.raw_u64(), sim_world)
+        crate::units::uck_dispatch::game::has_sunk(self.owner, class, Some(unit), sim_world)
     }
 }
 

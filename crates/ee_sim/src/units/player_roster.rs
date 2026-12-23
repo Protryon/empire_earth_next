@@ -565,11 +565,11 @@ impl RosterWalk {
                 if sight {
                     game::sight_here_in(owner, unit, false, sim_world);
                 }
-                if let Some(class) = tiles::remove_from_tiles(owner, unit.raw_u64(), sim_world) {
+                if let Some(class) = tiles::remove_from_tiles(owner, Some(unit), sim_world) {
                     tiles::region_membership(
                         owner,
                         class,
-                        unit.raw_u64(),
+                        Some(unit),
                         crate::cp::influence::InfluenceChange::Remove,
                         sim_world,
                     );
