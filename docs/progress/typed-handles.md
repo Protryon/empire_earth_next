@@ -415,7 +415,7 @@ The declared changes of `rust-handles2` to `rust-handles5` in the tables above, 
 
 ### The older declared changes, and which have a test
 
-Read from the code on 2026-12-23, on `landing-b24`. A case is ruled out when the function cannot be called without the unit or player any more; the early return is then in its caller, mostly without a test. A row whose functions differ is split here. Of 56 rows, 12 have a test, 25 are ruled out and 19 have no test.
+Read from the code on 2026-12-23, on `landing-b24`. A case is ruled out when the function cannot be called without the unit or player any more; the early return is then in its caller, mostly without a test. A row whose functions differ is split here. Of 56 rows, 12 have a test, 26 are ruled out and 18 have no test.
 
 Found on the way: `farm_drop_sites` never ended for a farm that is gone, or whose class has the size 0. It finds no site now, and `a_farm_without_a_size_has_no_drop_sites` in `uu_tests.rs` holds it.
 
@@ -436,7 +436,7 @@ Found on the way: `farm_drop_sites` never ended for a farm that is gone, or whos
 | A hit on no unit | Ruled out | `run_take_hit` takes a `UnitHandle` |
 | A unit's scaled model for no unit | No test | `host_fwd.rs`, built only outside tests |
 | A unit's media for no unit | Ruled out | `install_model` takes a `UnitHandle`. Its caller in `uc_create.rs` skips it when the creation gave no unit. Before, `load_media` ran and found no class |
-| A search for a resource in reach without a center | No test | Not reachable: all three callers name a center. Only a resource that is off the map is ignored. The search itself would run around tile (0, 0), as before, and could find a resource there |
+| A search for a resource in reach without a center | Ruled out | The search takes its worker and its center as a `UnitHandle` (`ResourceRequest`); all three callers had one |
 | A farm's drop site without a complex unit | No test | Not reachable: a granary is a complex unit. The result is the same as before: the empty record of unit 0 was not built, so the site was skipped |
 | `airport_slot` without an aircraft | Ruled out | It takes a `UnitHandle`. Its caller in `uca_flight.rs` ends the scan, without a test |
 | A unit being loaded whose creation gave 0 | No test | A panic in `rts_player_save.rs` |
