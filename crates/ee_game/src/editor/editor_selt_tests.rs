@@ -24,7 +24,6 @@ enum Step {
     TestFromEditor,
     TestFromGame,
     PostEvent(usize),
-    ReleaseEvent(usize),
     ShowLoaded(usize),
     ReleaseObject(usize),
 }
@@ -115,11 +114,8 @@ impl LoadHost for Loader {
     fn test_from_game(&mut self) {
         self.log.push(TestFromGame);
     }
-    fn post_event(&mut self, event: usize) {
-        self.log.push(PostEvent(event));
-    }
-    fn release_event(&mut self, event: usize) {
-        self.log.push(ReleaseEvent(event));
+    fn post_event(&mut self, event: UiEvent) {
+        self.log.push(PostEvent(event.number()));
     }
     fn show_loaded(&mut self, object: usize) {
         self.log.push(ShowLoaded(object));
@@ -155,14 +151,16 @@ fn quit_cancels_late_barriers_and_releases_unprocessed_references() {
     for stop in [LoadJob::Quit, LoadJob::TestFromEditor, LoadJob::TestFromGame] {
         let inbox = Inbox::new();
         let t = inbox.id();
-        for job in [stop, LoadJob::PostEvent(41), LoadJob::ShowLoaded(42)] {
+        let event = UiEvent::numbered(41);
+        for job in [stop, LoadJob::PostEvent(event.clone()), LoadJob::ShowLoaded(42)] {
             queue::send(t, Command::Job(job)).unwrap();
         }
         let (reply, wait) = std::sync::mpsc::channel();
         queue::send(t, Command::Barrier(reply)).unwrap();
         let mut h = Loader::default();
         main(&mut h, inbox);
-        assert!(h.log.ends_with(&[ReleaseEvent(41), ReleaseObject(42)]));
+        assert_eq!(event.holders(), 1);
+        assert_eq!(h.log.last(), Some(&ReleaseObject(42)));
         assert!(!h.log.contains(&PostEvent(41)));
         assert!(!h.log.contains(&ShowLoaded(42)));
         assert_eq!(wait.try_recv(), Err(std::sync::mpsc::TryRecvError::Disconnected));
@@ -194,15 +192,16 @@ fn worker_leaves_the_world_alone_between_jobs() {
 #[test]
 fn the_jobs_dispatch() {
     let mut h = Loader::default();
-    for job in
-        [LoadJob::Quit, LoadJob::PostEvent(44), LoadJob::ShowLoaded(45), LoadJob::TestFromEditor, LoadJob::TestFromGame]
-    {
+    for job in [
+        LoadJob::Quit,
+        LoadJob::PostEvent(UiEvent::numbered(44)),
+        LoadJob::ShowLoaded(45),
+        LoadJob::TestFromEditor,
+        LoadJob::TestFromGame,
+    ] {
         run_job(&mut h, job);
     }
-    assert_eq!(
-        h.log,
-        [LeaveEditor, PostEvent(44), ReleaseEvent(44), ShowLoaded(45), ReleaseObject(45), TestFromEditor, TestFromGame,]
-    );
+    assert_eq!(h.log, [LeaveEditor, PostEvent(44), ShowLoaded(45), ReleaseObject(45), TestFromEditor, TestFromGame,]);
 }
 
 #[test]

@@ -1,5 +1,5 @@
 use super::*;
-use crate::ids::{ClassId, StatsHandle};
+use crate::ids::{ClassId, StatsHandle, UnitHandle};
 use crate::units::uu_line::tests::Mock;
 use crate::world::{unit_class_upgrade::UnitClassUpgrade, UnitClass};
 
@@ -27,7 +27,7 @@ fn ballistic_high_arc_over_walls_needs_animation_8() {
     let handle = m.world.register_upgrade(stats);
     m.edit(a).complex.mIsFiringHigh = true;
     m.edit(a).complex.mAnimation = 8;
-    let (reached, angle) = ballistic_pitch(&mut m, a, handle, [0.; 3], [3., 0., 0.], sim_world);
+    let (reached, angle) = ballistic_pitch(&mut m, UnitHandle::from_u64(a), handle, [0.; 3], [3., 0., 0.], sim_world);
     let i = EeCombatBallisticIn {
         from_x: 0.0,
         from_y: 0.0,
@@ -44,13 +44,13 @@ fn ballistic_high_arc_over_walls_needs_animation_8() {
     assert_eq!(m.records[0].tag, TAG_CBBP);
     assert_eq!(m.records[0].data.len(), 9 * 4 + 8);
     m.edit(a).complex.mAnimation = 7;
-    let arc = ArcParameters::read(&m.world, a, handle);
+    let arc = ArcParameters::read(&m.world, UnitHandle::from_u64(a), handle);
     assert!(arc.clears_walls);
     assert!(!arc.high);
-    ballistic_pitch(&mut m, a, handle, [0.; 3], [3., 0., 0.], sim_world);
+    ballistic_pitch(&mut m, UnitHandle::from_u64(a), handle, [0.; 3], [3., 0., 0.], sim_world);
     assert_eq!(&m.records[1].data[32..36], &0_i32.to_le_bytes());
     m.world.class_mut(id).unwrap().fields.mShootsHigh = true;
-    ballistic_pitch(&mut m, a, handle, [0.; 3], [3., 0., 0.], sim_world);
+    ballistic_pitch(&mut m, UnitHandle::from_u64(a), handle, [0.; 3], [3., 0., 0.], sim_world);
     assert_eq!(&m.records[2].data[32..36], &1_i32.to_le_bytes());
 }
 
@@ -114,11 +114,11 @@ fn attach_point_walks_the_chain_at_sound_frame_0() {
     let tag = m.tag(50);
     m.edit(a).complex.mWeaponTagPoint = 1;
     m.steps = 1;
-    approach_attach_point(&mut m, a, sim_world);
+    approach_attach_point(&mut m, UnitHandle::from_u64(a), sim_world);
     assert_eq!(m.chains, [(tag, 7)]);
     assert_eq!(m.reads.get(), 1);
     assert_eq!(m.records[0].tag, TAG_CBAP);
-    approach_attach_point(&mut m, a, sim_world);
+    approach_attach_point(&mut m, UnitHandle::from_u64(a), sim_world);
     assert_eq!(m.chains.len(), 1);
 }
 
@@ -128,7 +128,7 @@ fn saved_pose_uses_selected_tag_even_when_unit_advances_before_resolution() {
     let unit = m.unit(1);
     let tag = m.tag(40);
     m.tag(50);
-    let pose = AttachPose::read(&m, &m.world, unit);
+    let pose = AttachPose::read(&m, &m.world, UnitHandle::from_u64(unit));
     m.edit(unit).complex.mWeaponTagPoint = 1;
     pose.resolve(&mut m);
     assert_eq!(m.chains, [(tag, 7)]);

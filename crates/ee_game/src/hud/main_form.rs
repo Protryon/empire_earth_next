@@ -11,9 +11,11 @@
 //! label methods show it.
 
 use crate::hud::main_game::*;
+use crate::hud::main_group::Behavior;
 use crate::input::camera::*;
 use crate::input::hot_keys::*;
-use crate::input::mouse_modes::{KeyboardMode, MouseMode};
+use crate::input::mouse_modes::MouseMode;
+use crate::ui_runtime::cpp_events::ScreenEvent;
 use crate::ui_runtime::ui_ids::EEMainGameControl;
 use ee_base::math::types::Ge2DPoint;
 use ee_base::math::um::lrintf;
@@ -40,10 +42,6 @@ pub(crate) const EE_SCREENS_MF_CTL_PREVIOUS_MESSAGES: u32 = EEMainGameControl::k
 /// The error log's lines (`mStrings`).
 #[cfg(test)]
 pub const EE_SCREENS_MF_ERROR_LINES: i64 = 0x24;
-/// `mUIState`: the wall mode, the gate mode, no scrolling.
-pub const EE_SCREENS_MF_STATE_WALL: i64 = 6;
-pub const EE_SCREENS_MF_STATE_GATE: i64 = 0xb;
-pub const EE_SCREENS_MF_STATE_NO_SCROLL: i64 = 0x11;
 pub const EE_SCREENS_MF_IDS_FPS: i64 = 30324;
 pub const EE_SCREENS_MF_IDS_GAME_PAUSED: i64 = 30614;
 
@@ -95,13 +93,13 @@ pub trait ChatHost {
     fn drop_shown(&mut self, shown: usize);
 }
 
-pub trait StatusHost: FormHost {
+pub(crate) trait StatusHost: FormHost {
     /// Winner handles and seconds left for the teams with a countdown.
     fn wonder_countdowns(&mut self, world: &mut World) -> Vec<(i64, u32)>;
 }
 
 /// The form, its controls, the local player and the services around them.
-pub trait FormHost {
+pub(crate) trait FormHost {
     /// A call the game no longer makes. Only the recorded traces still hold it.
     #[cfg(test)]
     fn retired(&mut self, _call: Retired) {}
@@ -162,8 +160,8 @@ pub trait FormHost {
     /// `gUIManager->mMainGameForm->mRefreshGroup = true` when there is a main game form.
     fn refresh_main_form(&mut self);
     /// `mUIState`.
-    fn ui_state(&mut self) -> i64;
-    fn set_ui_state_field(&mut self, state: i64);
+    fn ui_state(&mut self) -> MouseMode;
+    fn set_ui_state_field(&mut self, mode: MouseMode);
     /// `mClockMode`: 1 the game's clock, 2 the frame rate.
     fn clock_mode(&mut self) -> i32;
     fn set_clock_mode(&mut self, mode: u32);
@@ -193,11 +191,6 @@ pub trait FormHost {
     /// `mHotKeyMode`.
     fn hot_key_mode(&mut self) -> u32;
     fn set_hot_key_mode_field(&mut self, mode: u32);
-    /// `mMouseModes[state]`.
-    fn set_mouse_mode(&mut self, state: usize, mode: MouseMode);
-    /// `mKeyboardModes[state]`.
-    fn set_keyboard_mode(&mut self, state: usize, mode: KeyboardMode);
-    /// `mBuild->mTechnology`.
     fn set_build_technology(&mut self, technology: i64);
 
     // ---- the frame
@@ -471,7 +464,9 @@ pub enum Retired {
     DamageWindow,
     /// The control's `SetDirty(true)`.
     SetDirty(u32),
-    WheelZoom(u32),
+    /// `mMouseModes` and `mKeyboardModes` filled: what each state's mouse and keyboard did.
+    ModeTables,
+    WheelZoom,
     GrabScroll,
     /// The cancel button's event on both releases.
     CancelEvent,
@@ -488,7 +483,7 @@ fn um_ceil(value: f32) -> i32 {
 }
 
 /// `EEUIFMainGame::CopyData` (0x264dc4): `UIForm::CopyData`'s result.
-pub fn copy_data(h: &mut impl StatusHost, world: &mut World) -> i64 {
+pub(crate) fn copy_data(h: &mut impl StatusHost, world: &mut World) -> i64 {
     // Iced draws the entire overlay. Only the original replay needs damage rectangles.
     #[cfg(test)]
     h.retired(Retired::CopyDataStart);
@@ -505,13 +500,13 @@ pub fn copy_data(h: &mut impl StatusHost, world: &mut World) -> i64 {
     } else if h.group_wants_refresh(world) || elapsed > 0 {
         h.refresh_group(world);
     }
-    if !h.mouse_captured() && h.ui_state() != EE_SCREENS_MF_STATE_NO_SCROLL {
+    if !h.mouse_captured() && h.ui_state() != MouseMode::Cinematic {
         h.scroll_at_edges(world);
     }
     match h.ui_state() {
-        EE_SCREENS_MF_STATE_GATE => preview_gate(h, world),
-        EE_SCREENS_MF_STATE_WALL => preview_wall(h, world),
-        // every other state (5, the calamity's, included)
+        MouseMode::Gate => preview_gate(h, world),
+        MouseMode::Wall => preview_wall(h, world),
+        // every other mode, the calamity's included
         _ => h.preview_placement(world),
     }
     h.base_copy_data()
@@ -565,7 +560,7 @@ fn preview_wall(h: &mut impl FormHost, world: &mut World) {
 }
 
 /// `EEUIFMainGame::RefreshStatus` (0x266a3b).
-pub fn refresh_status(h: &mut impl StatusHost, world: &mut World) {
+pub(crate) fn refresh_status(h: &mut impl StatusHost, world: &mut World) {
     // the five resources, set when the label's number differs
     for i in 0..5 {
         let value = h.resource(i64::from(i), world);
@@ -699,7 +694,7 @@ pub fn display_chat_line(h: &mut impl ChatHost) {
 }
 
 /// `EEUIFMainGame::ShowInformation` (0x26533e) of the host's dialog message.
-pub fn show_information(h: &mut impl FormHost, world: &mut World) {
+pub(crate) fn show_information(h: &mut impl FormHost, world: &mut World) {
     if !h.has_message_text() {
         h.hide_messages(world);
         return;
@@ -727,71 +722,13 @@ pub fn show_information(h: &mut impl FormHost, world: &mut World) {
 
 // ---- the form's construction and modes: the panel group's select, the tests, the hot keys
 
-/// No event in a hot key's slot.
-pub const EE_SCREENS_MF_NO_EVENT: u32 = 0xffff_ffff;
 /// The cancel-mode button (`kMainGameCancelUIMode`).
 pub(crate) const EE_SCREENS_MF_CTL_CANCEL_UI_MODE: u32 = EEMainGameControl::kMainGameCancelUIMode as u32;
 /// `kSoundButton1`, `kSoundButton2`.
 pub const EE_SCREENS_MF_SOUND_BUTTON1: i64 = 0x207;
 pub const EE_SCREENS_MF_SOUND_BUTTON2: i64 = 0x208;
-/// `mUIState`: the build, calamity, patrol and flare modes.
-pub const EE_SCREENS_MF_STATE_BUILD: i64 = 1;
-pub const EE_SCREENS_MF_STATE_CALAMITY: i64 = 5;
-pub const EE_SCREENS_MF_STATE_PATROL: i64 = 0x10;
-pub const EE_SCREENS_MF_STATE_FLARE: i64 = 0x15;
 /// The volcano's tech (its calamity mode shows a volcano ghost).
 pub const EE_SCREENS_MF_TECH_VOLCANO: i64 = 0x3f9;
-
-/// Each interface state's mouse mode, in the constructor's order.
-const MOUSE_MODES: [(usize, MouseMode); 22] = [
-    (0, MouseMode::Normal),
-    (9, MouseMode::BomberRally),
-    (8, MouseMode::FighterRally),
-    (10, MouseMode::AtomicBomberRally),
-    (1, MouseMode::Build),
-    (2, MouseMode::Rally),
-    (3, MouseMode::Unload),
-    (7, MouseMode::Garrison),
-    (5, MouseMode::Calamity),
-    (6, MouseMode::Wall),
-    (11, MouseMode::Gate),
-    (12, MouseMode::TimedAtomicBomberRally),
-    (13, MouseMode::TimedBomberRally),
-    (14, MouseMode::TimedFighterRally),
-    (15, MouseMode::TimedRally),
-    (4, MouseMode::Camera),
-    (16, MouseMode::Heal),
-    (17, MouseMode::None),
-    (18, MouseMode::Flare),
-    (19, MouseMode::AttackGround),
-    (20, MouseMode::ParatrooperRally),
-    (21, MouseMode::Convert),
-];
-/// Its keyboard mode.
-const KEYBOARD_MODES: [(usize, KeyboardMode); 22] = [
-    (0, KeyboardMode::Form),
-    (9, KeyboardMode::Form),
-    (8, KeyboardMode::Form),
-    (10, KeyboardMode::Form),
-    (1, KeyboardMode::Form),
-    (2, KeyboardMode::Form),
-    (3, KeyboardMode::Form),
-    (7, KeyboardMode::Form),
-    (5, KeyboardMode::Form),
-    (6, KeyboardMode::Form),
-    (11, KeyboardMode::Form),
-    (12, KeyboardMode::Form),
-    (13, KeyboardMode::Form),
-    (14, KeyboardMode::Form),
-    (15, KeyboardMode::Form),
-    (4, KeyboardMode::Nothing),
-    (16, KeyboardMode::Form),
-    (17, KeyboardMode::Cinematic),
-    (18, KeyboardMode::Form),
-    (19, KeyboardMode::Form),
-    (20, KeyboardMode::Form),
-    (21, KeyboardMode::Form),
-];
 
 // the keys (rust/base/lle_enums.h: DirectInput's codes and the three modifiers)
 const K_ESCAPE: u16 = 0x01;
@@ -869,70 +806,81 @@ const T_PRIEST_TOWER: i32 = ee_data::known::unit::B_PRIEST_TOWER;
 const T_MARKET_CP: i32 = ee_data::known::unit::B_MARKET_CP;
 
 /// One hot key of the form: the key, its three modifiers, its four events (just pressed, pressed, just unpressed,
-/// double pressed; [`EE_SCREENS_MF_NO_EVENT`] for none) and whether it always fires (group 0).
+/// double pressed) and whether it always fires (group 0).
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct FormHotKey {
+pub(crate) struct FormHotKey {
     pub key: u16,
     pub modifiers: [u16; 3],
-    pub events: [u32; 4],
+    pub events: [Option<ScreenEvent>; 4],
     pub always: bool,
 }
 
 /// The main game form's hot keys in the constructor's order: the ten control groups' four keys each, then the rest.
-pub fn hot_keys() -> Vec<FormHotKey> {
-    const NO: u32 = EE_SCREENS_MF_NO_EVENT;
-    let key = |key: u16, m1: u16, m2: u16, events: [u32; 4], always: bool| FormHotKey {
+pub(crate) fn hot_keys() -> Vec<FormHotKey> {
+    use ScrollDirection::*;
+    let key = |key: u16, m1: u16, m2: u16, events: [Option<ScreenEvent>; 4], always: bool| FormHotKey {
         key,
         modifiers: [m1, m2, K_NONE],
         events,
         always,
     };
-    let press = |k: u16, m: u16, event: u32| key(k, m, K_NONE, [event, NO, NO, NO], false);
-    let held = |k: u16, event: u32| key(k, K_NONE, K_NONE, [NO, event, NO, NO], true);
-    let select = |t: i32, workers: bool, military: bool, all: bool| selection_event(t, workers, military, all);
+    let press = |k: u16, m: u16, event: ScreenEvent| key(k, m, K_NONE, [Some(event), None, None, None], false);
+    let held =
+        |k: u16, event: CameraEvent| key(k, K_NONE, K_NONE, [None, Some(ScreenEvent::Camera(event)), None, None], true);
+    let select = |t: i32, workers: bool, military: bool, all: bool| {
+        ScreenEvent::Shortcut(Shortcut::units(t, workers, military, all))
+    };
+    let game = ScreenEvent::Game;
     let mut out = Vec::new();
     for i in 0..10u16 {
-        let g = i as u32;
+        let group = |action| ScreenEvent::Shortcut(Shortcut::Group { action, group: i as u8 });
+        let add = group(GroupAction::Select { add: true });
         out.push(key(
             i + 2,
             K_NONE,
             K_NONE,
-            [EE_SCREENS_HK_SELECT_GROUP + g, NO, NO, EE_SCREENS_HK_SELECT_GROUP_ADD + g],
+            [Some(group(GroupAction::Select { add: false })), None, None, Some(add)],
             false,
         ));
-        out.push(press(i + 2, K_SHIFT, EE_SCREENS_HK_ADD_TO_GROUP + g));
-        out.push(press(i + 2, K_CONTROL, EE_SCREENS_HK_CREATE_GROUP + g));
-        out.push(press(i + 2, K_ALT, EE_SCREENS_HK_SELECT_GROUP_ADD + g));
+        out.push(press(i + 2, K_SHIFT, group(GroupAction::AddSelection)));
+        out.push(press(i + 2, K_CONTROL, group(GroupAction::Create)));
+        out.push(press(i + 2, K_ALT, add));
     }
-    out.push(press(K_S, K_ALT, EE_SCREENS_MG_BEHAVIOR_SCOUT));
-    out.push(press(K_D, K_ALT, EE_SCREENS_MG_BEHAVIOR_STAND_GROUND));
-    out.push(press(K_G, K_ALT, EE_SCREENS_MG_BEHAVIOR_GUARD));
-    out.push(press(K_A, K_ALT, EE_SCREENS_MG_BEHAVIOR_AGGRESSIVE));
+    out.push(press(K_S, K_ALT, game(MainGameEvent::Behavior(Behavior::Scout))));
+    out.push(press(K_D, K_ALT, game(MainGameEvent::Behavior(Behavior::StandGround))));
+    out.push(press(K_G, K_ALT, game(MainGameEvent::Behavior(Behavior::Guard))));
+    out.push(press(K_A, K_ALT, game(MainGameEvent::Behavior(Behavior::Aggressive))));
     let aircraft = [K_B, K_A, K_F, K_D, K_S, K_W];
-    for (n, k) in aircraft.iter().enumerate() {
-        out.push(press(*k, K_NONE, EE_SCREENS_HK_AIRCRAFT + n as u32));
+    for (k, kind) in aircraft.into_iter().zip(Aircraft::ALL) {
+        out.push(press(k, K_NONE, ScreenEvent::Shortcut(Shortcut::Aircraft(kind))));
     }
-    out.push(key(K_PRIOR, K_NONE, K_NONE, [EE_SCREENS_MG_PREVIOUS_MESSAGES, NO, NO, NO], true));
-    for (n, k) in aircraft.iter().enumerate() {
-        out.push(press(*k, K_SHIFT, EE_SCREENS_HK_AIRCRAFT + n as u32));
+    out.push(key(K_PRIOR, K_NONE, K_NONE, [Some(game(MainGameEvent::PreviousMessages)), None, None, None], true));
+    for (k, kind) in aircraft.into_iter().zip(Aircraft::ALL) {
+        out.push(press(k, K_SHIFT, ScreenEvent::Shortcut(Shortcut::Aircraft(kind))));
     }
-    out.push(held(K_UP, EE_SCREENS_CAM_SCROLL_UP));
-    out.push(held(K_DOWN, EE_SCREENS_CAM_SCROLL_DOWN));
-    out.push(held(K_LEFT, EE_SCREENS_CAM_SCROLL_LEFT));
-    out.push(held(K_RIGHT, EE_SCREENS_CAM_SCROLL_RIGHT));
-    out.push(key(K_SHIFT, K_NONE, K_NONE, [EE_SCREENS_MG_ENTER_SHIFT, NO, EE_SCREENS_MG_EXIT_SHIFT, NO], true));
-    out.push(press(K_DELETE, K_NONE, EE_SCREENS_MG_KILL));
-    out.push(press(K_DELETE, K_SHIFT, EE_SCREENS_MG_KILL_ALL));
+    out.push(held(K_UP, CameraEvent::Scroll(Up)));
+    out.push(held(K_DOWN, CameraEvent::Scroll(Down)));
+    out.push(held(K_LEFT, CameraEvent::Scroll(Left)));
+    out.push(held(K_RIGHT, CameraEvent::Scroll(Right)));
+    out.push(key(
+        K_SHIFT,
+        K_NONE,
+        K_NONE,
+        [Some(game(MainGameEvent::Shift(true))), None, Some(game(MainGameEvent::Shift(false))), None],
+        true,
+    ));
+    out.push(press(K_DELETE, K_NONE, game(MainGameEvent::Kill { all: false })));
+    out.push(press(K_DELETE, K_SHIFT, game(MainGameEvent::Kill { all: true })));
     // New: Backspace deletes too (a Mac keyboard's "delete" key is Backspace; it has no forward Delete key)
-    out.push(press(K_BACK, K_NONE, EE_SCREENS_MG_KILL));
-    out.push(press(K_BACK, K_SHIFT, EE_SCREENS_MG_KILL_ALL));
-    out.push(press(K_ADD, K_NONE, EE_SCREENS_MG_FASTER));
-    out.push(press(K_SUBTRACT, K_NONE, EE_SCREENS_MG_SLOWER));
-    out.push(press(K_ESCAPE, K_NONE, EE_SCREENS_MG_CANCEL_UPDATE_STATE));
-    out.push(press(K_RETURN, K_NONE, EE_SCREENS_MG_DISPLAY_CHAT));
-    out.push(press(K_NUMPAD_ENTER, K_NONE, EE_SCREENS_MG_DISPLAY_CHAT));
-    out.push(held(K_RBRACKET, EE_SCREENS_CAM_ZOOM_IN));
-    out.push(held(K_LBRACKET, EE_SCREENS_CAM_ZOOM_OUT));
+    out.push(press(K_BACK, K_NONE, game(MainGameEvent::Kill { all: false })));
+    out.push(press(K_BACK, K_SHIFT, game(MainGameEvent::Kill { all: true })));
+    out.push(press(K_ADD, K_NONE, game(MainGameEvent::Speed { faster: true })));
+    out.push(press(K_SUBTRACT, K_NONE, game(MainGameEvent::Speed { faster: false })));
+    out.push(press(K_ESCAPE, K_NONE, game(MainGameEvent::Escape)));
+    out.push(press(K_RETURN, K_NONE, game(MainGameEvent::Chat)));
+    out.push(press(K_NUMPAD_ENTER, K_NONE, game(MainGameEvent::Chat)));
+    out.push(held(K_RBRACKET, CameraEvent::Zoom { out: false }));
+    out.push(held(K_LBRACKET, CameraEvent::Zoom { out: true }));
     out.push(press(K_COMMA, K_NONE, select(0, false, true, false)));
     out.push(press(K_COMMA, K_SHIFT, select(0, false, true, false)));
     out.push(press(K_COMMA, K_CONTROL, select(0, false, true, true)));
@@ -940,15 +888,16 @@ pub fn hot_keys() -> Vec<FormHotKey> {
         K_GRAVE,
         K_NONE,
         K_NONE,
-        [EE_SCREENS_CAM_DISABLE_MOUSE_MOVE, EE_SCREENS_CAM_ROTATE, EE_SCREENS_CAM_ENABLE_MOUSE_MOVE, NO],
+        [Some(CameraEvent::Freeze(true)), Some(CameraEvent::Rotate), Some(CameraEvent::Freeze(false)), None]
+            .map(|event| event.map(ScreenEvent::Camera)),
         true,
     ));
-    out.push(press(K_PERIOD, K_NONE, EE_SCREENS_MG_FOLLOW));
+    out.push(press(K_PERIOD, K_NONE, game(MainGameEvent::Follow)));
     let building = |k: u16, t: i32| press(k, K_CONTROL, select(t, false, false, false));
     out.push(building(K_A, T_ARCHERY_RANGE));
     out.push(building(K_B, T_BARRACKS));
     out.push(building(K_C, T_SIEGE_FACTORY));
-    out.push(press(K_F, K_ALT, EE_SCREENS_MG_FLARE));
+    out.push(press(K_F, K_ALT, game(MainGameEvent::Flare)));
     out.push(building(K_F, T_TANK_FACTORY));
     out.push(building(K_G, T_GRANARY));
     out.push(press(K_H, K_NONE, select(T_TOWN_CENTER, false, false, false)));
@@ -960,40 +909,52 @@ pub fn hot_keys() -> Vec<FormHotKey> {
     out.push(building(K_V, T_NAVY_YARD));
     out.push(building(K_X, T_CYBER_LABORATORY));
     out.push(building(K_Y, T_TEMPLE));
-    out.push(key(K_Z, K_CONTROL, K_ALT, [EE_SCREENS_MG_ATTACK, NO, NO, NO], false));
-    out.push(key(K_Z, K_CONTROL, K_SHIFT, [EE_SCREENS_MG_ATTACK_ALLIES, NO, NO, NO], false));
+    out.push(key(
+        K_Z,
+        K_CONTROL,
+        K_ALT,
+        [Some(game(MainGameEvent::Attack { allies: false })), None, None, None],
+        false,
+    ));
+    out.push(key(
+        K_Z,
+        K_CONTROL,
+        K_SHIFT,
+        [Some(game(MainGameEvent::Attack { allies: true })), None, None, None],
+        false,
+    ));
     out.push(press(K_TAB, K_NONE, select(T_CITIZEN, true, false, false)));
     out.push(press(K_TAB, K_SHIFT, select(T_CITIZEN, true, false, false)));
     out.push(press(K_TAB, K_CONTROL, select(T_CITIZEN, true, false, true)));
-    out.push(press(K_SPACE, K_NONE, EE_SCREENS_HK_PLAYER_EVENT));
-    out.push(press(K_F1, K_NONE, EE_SCREENS_MG_ENTER_EDITOR));
-    out.push(press(K_F2, K_NONE, EE_SCREENS_MG_PERSPECTIVE));
-    out.push(press(K_F3, K_NONE, EE_SCREENS_MG_PAUSE));
+    out.push(press(K_SPACE, K_NONE, ScreenEvent::Shortcut(Shortcut::PlayerEvent)));
+    out.push(press(K_F1, K_NONE, game(MainGameEvent::EnterEditor)));
+    out.push(press(K_F2, K_NONE, game(MainGameEvent::Perspective)));
+    out.push(press(K_F3, K_NONE, game(MainGameEvent::Pause)));
     out.push(building(K_BACKSLASH, T_CP_MISSILE_BASE));
     out.push(building(K_SLASH, T_PRIEST_TOWER));
     out.push(building(K_M, T_MARKET_CP));
     out.push(building(K_U, T_UNIVERSITY));
     out.push(building(K_Z, T_HOSPITAL));
-    out.push(press(K_F4, K_NONE, EE_SCREENS_MG_QUICK_SAVE));
-    out.push(press(K_F4, K_SHIFT, EE_SCREENS_MG_QUICK_LOAD));
-    out.push(press(K_F4, K_CONTROL, EE_SCREENS_MG_AUTO_LOAD));
-    out.push(press(K_F5, K_NONE, EE_SCREENS_MG_TOGGLE_HIDDEN));
-    out.push(key(K_F10, K_NONE, K_NONE, [NO, NO, EE_SCREENS_MG_DISPLAY_OPTIONS, NO], false));
-    out.push(press(K_F11, K_NONE, EE_SCREENS_MG_TOGGLE_CLOCK));
+    out.push(press(K_F4, K_NONE, game(MainGameEvent::QuickSave)));
+    out.push(press(K_F4, K_SHIFT, game(MainGameEvent::QuickLoad(QuickSave::Last))));
+    out.push(press(K_F4, K_CONTROL, game(MainGameEvent::QuickLoad(QuickSave::Auto))));
+    out.push(press(K_F5, K_NONE, game(MainGameEvent::ToggleHidden)));
+    out.push(key(K_F10, K_NONE, K_NONE, [None, None, Some(game(MainGameEvent::Options)), None], false));
+    out.push(press(K_F11, K_NONE, game(MainGameEvent::ToggleClock)));
     out
 }
 
 /// `EEUIFMainGame`'s constructor (0x262e73) after `UIForm`'s: the error lock, the flags, the six panel groups, the
 /// unit hack, the 200 ms poll, the mouse actions, the entity groups, every mode's mouse and keyboard test, the wheel
 /// zoom and grab scroll, the hot keys. It reads no control (the form's controls are made after it).
-pub fn construct(h: &mut impl FormHost, world: &mut World) {
+pub(crate) fn construct(h: &mut impl FormHost, world: &mut World) {
     #[cfg(test)]
     h.retired(Retired::CreateErrorLock);
     h.set_info_blinking(false);
     h.set_button_blinking(false);
     h.set_tooltip_shadow(false);
     h.set_cursor_locked(false);
-    h.set_ui_state_field(0);
+    h.set_ui_state_field(MouseMode::Normal);
     h.clear_entity_group();
     h.set_current_group(0);
     for index in 0..6 {
@@ -1016,16 +977,11 @@ pub fn construct(h: &mut impl FormHost, world: &mut World) {
     set_entity_group(h, 1, world);
     h.enable_entity_group(9, false);
     h.enable_entity_group(8, false);
-    for (state, mode) in MOUSE_MODES {
-        h.set_mouse_mode(state, mode);
-    }
-    for (state, mode) in KEYBOARD_MODES {
-        h.set_keyboard_mode(state, mode);
-    }
-    // Only the recorded constructor trace registers toolkit mouse events.
+    // Only the recorded constructor trace fills the mode tables and registers toolkit mouse events.
     #[cfg(test)]
     {
-        h.retired(Retired::WheelZoom(EE_SCREENS_CAM_WHEEL_ZOOM));
+        h.retired(Retired::ModeTables);
+        h.retired(Retired::WheelZoom);
         h.retired(Retired::GrabScroll);
     }
     for key in hot_keys() {
@@ -1038,7 +994,7 @@ pub fn construct(h: &mut impl FormHost, world: &mut World) {
 
 /// `EEUIFMainGame::SetHotKeyMode` (0x2668a0): group 2 always, groups 0 and 1 by the mode (0 the first, 1 the second,
 /// 2 both).
-pub fn set_hot_key_mode(h: &mut impl FormHost, mode: u32) {
+pub(crate) fn set_hot_key_mode(h: &mut impl FormHost, mode: u32) {
     h.set_hot_key_mode_field(mode);
     h.enable_hot_keys(2, true);
     let (first, second) = match h.hot_key_mode() {
@@ -1053,28 +1009,28 @@ pub fn set_hot_key_mode(h: &mut impl FormHost, mode: u32) {
 
 /// `EEUIFMainGame::SetUIState` (0x2668ee): the ghosts cleared, the manager's update forced, the JIT manufacturing
 /// updated, a wall or gate placement ended, the new mode.
-pub fn set_ui_state(h: &mut impl FormHost, state: i64, world: &mut World) {
+pub(crate) fn set_ui_state(h: &mut impl FormHost, mode: MouseMode, world: &mut World) {
     clear_ghosts(h, world);
     h.force_ui_update();
     h.update_jit();
     match h.ui_state() {
-        EE_SCREENS_MF_STATE_WALL => h.end_wall(world),
-        EE_SCREENS_MF_STATE_GATE => h.end_gate(world),
+        MouseMode::Wall => h.end_wall(world),
+        MouseMode::Gate => h.end_gate(world),
         _ => {}
     }
-    h.set_ui_state_field(state);
+    h.set_ui_state_field(mode);
 }
 
 /// `EEUIFMainGame::SetEntityGroup` (0x2655da): the old entity group off (once one was set), the new one on, the
 /// current panel group selected, mode 0, the bottom panel redrawn.
-pub fn set_entity_group(h: &mut impl FormHost, group: i64, world: &mut World) {
+pub(crate) fn set_entity_group(h: &mut impl FormHost, group: i64, world: &mut World) {
     if let Some(old) = h.entity_group() {
         h.enable_entity_group(old, false);
     }
     h.enable_entity_group(group, true);
     h.set_entity_group_field(group);
     h.select_group(world);
-    set_ui_state(h, 0, world);
+    set_ui_state(h, MouseMode::Normal, world);
     #[cfg(test)]
     h.retired(Retired::DamageBottomPanel);
     h.redraw_controls();
@@ -1082,7 +1038,7 @@ pub fn set_entity_group(h: &mut impl FormHost, group: i64, world: &mut World) {
 
 /// `EEUIFMainGame::BuildUnit` (0x266384): the build mode for a unit's tech when the player can produce it (a click,
 /// the tech, mode 1, the building's ghost at the mouse), else the refusal's sound and its text in the chat log.
-pub fn build_unit(h: &mut impl FormHost, unit: i64, tech: i64, world: &mut World) {
+pub(crate) fn build_unit(h: &mut impl FormHost, unit: i64, tech: i64, world: &mut World) {
     let node = h.hold_node(tech, world);
     let unit = h.hold_unit(unit, world);
     if unit != HeldUnit::Complex || !node {
@@ -1091,7 +1047,7 @@ pub fn build_unit(h: &mut impl FormHost, unit: i64, tech: i64, world: &mut World
     if h.can_produce(tech, world) {
         h.play_sound(EE_SCREENS_MF_SOUND_BUTTON1);
         h.set_build_technology(tech);
-        set_ui_state(h, EE_SCREENS_MF_STATE_BUILD, world);
+        set_ui_state(h, MouseMode::Build, world);
         h.ghost_of_node(world);
     } else {
         h.play_sound(EE_SCREENS_MF_SOUND_BUTTON2);
@@ -1106,31 +1062,31 @@ fn hold_node_with_class(h: &mut impl FormHost, tech: i64, world: &mut World) -> 
 }
 
 /// `EEUIFMainGame::StartGate` (0x2664b4): the gate placement (mode 0xb) of a tech whose node has a unit class.
-pub fn start_gate(h: &mut impl FormHost, tech: i64, world: &mut World) {
+pub(crate) fn start_gate(h: &mut impl FormHost, tech: i64, world: &mut World) {
     if !hold_node_with_class(h, tech, world) {
         return;
     }
     h.set_build_technology(tech);
     h.begin_gate(tech, world);
-    set_ui_state(h, EE_SCREENS_MF_STATE_GATE, world);
+    set_ui_state(h, MouseMode::Gate, world);
     h.play_sound(EE_SCREENS_MF_SOUND_BUTTON1);
 }
 
 /// `EEUIFMainGame::StartWall` (0x266594): the wall placement (mode 6) of a tech whose node has a unit class.
-pub fn start_wall(h: &mut impl FormHost, tech: i64, world: &mut World) {
+pub(crate) fn start_wall(h: &mut impl FormHost, tech: i64, world: &mut World) {
     if !hold_node_with_class(h, tech, world) {
         return;
     }
     h.set_build_technology(tech);
     h.begin_wall(tech, world);
-    set_ui_state(h, EE_SCREENS_MF_STATE_WALL, world);
+    set_ui_state(h, MouseMode::Wall, world);
     h.play_sound(EE_SCREENS_MF_SOUND_BUTTON1);
 }
 
 /// `EEUIFMainGame::StartCalamity` (0x26662d): a tech's calamity with the selection's first unit as its caster, cast
 /// at once at the mouse when it targets its caster's spot (kind 1), else the calamity mode (5) with the cancel
 /// button (and the volcano's ghost).
-pub fn start_calamity(h: &mut impl FormHost, tech: i64, world: &mut World) {
+pub(crate) fn start_calamity(h: &mut impl FormHost, tech: i64, world: &mut World) {
     let node = h.hold_node(tech, world);
     if !h.hold_caster(world) || !node {
         return;
@@ -1143,7 +1099,7 @@ pub fn start_calamity(h: &mut impl FormHost, tech: i64, world: &mut World) {
         h.cast_calamity(world);
         return;
     }
-    set_ui_state(h, EE_SCREENS_MF_STATE_CALAMITY, world);
+    set_ui_state(h, MouseMode::Calamity, world);
     h.set_shown(EE_SCREENS_MF_CTL_CANCEL_UI_MODE, true);
     if tech == EE_SCREENS_MF_TECH_VOLCANO {
         h.ghost_of_calamity(world);
@@ -1151,13 +1107,13 @@ pub fn start_calamity(h: &mut impl FormHost, tech: i64, world: &mut World) {
     h.refresh_main_form();
 }
 
-/// `EEUIFMainGame::StartFlare` (0x26679a) and `StartPatrol` (0x26681d): the targeting mode when units are
-/// selected.
-pub fn start_targeting(h: &mut impl FormHost, state: i64, world: &mut World) {
+/// `EEUIFMainGame::StartFlare` (0x26679a) and `StartPatrol` (0x26681d): the convert or the heal mode (whatever the
+/// original's names say) when units are selected.
+pub(crate) fn start_targeting(h: &mut impl FormHost, mode: MouseMode, world: &mut World) {
     if h.selected_count(world) == 0 {
         return;
     }
-    set_ui_state(h, state, world);
+    set_ui_state(h, mode, world);
     h.play_sound(EE_SCREENS_MF_SOUND_BUTTON1);
     h.set_shown(EE_SCREENS_MF_CTL_CANCEL_UI_MODE, true);
     h.refresh_main_form();
@@ -1215,7 +1171,7 @@ fn window_size(h: &mut impl FormHost) -> (f32, f32) {
 /// `EEUIFMainGame::Activate` (0x2648d4): the mouse freed, the scroll edges the window less a pixel, the base's
 /// activation, a game paused only by leaving the form resumed (by its server), the cursor unlocked, the saved
 /// groups refreshed.
-pub fn activate(h: &mut impl FormHost, world: &mut World) {
+pub(crate) fn activate(h: &mut impl FormHost, world: &mut World) {
     h.freeze_mouse(false);
     let (width, height) = window_size(h);
     h.set_scroll_edges([0.0, 0.0, width - 1.0, height - 1.0]);
@@ -1229,12 +1185,12 @@ pub fn activate(h: &mut impl FormHost, world: &mut World) {
 
 /// `EEUIFMainGame::Deactivate` (0x264d40): the mouse freed and reset (no shift mode, the first pointer, the
 /// window's bounds), the cursor locked, mode 0, the base's deactivation.
-pub fn deactivate(h: &mut impl FormHost, world: &mut World) {
+pub(crate) fn deactivate(h: &mut impl FormHost, world: &mut World) {
     h.freeze_mouse(false);
     let (width, height) = window_size(h);
     h.reset_mouse([0.0, 0.0, width, height]);
     h.set_cursor_locked(true);
-    set_ui_state(h, 0, world);
+    set_ui_state(h, MouseMode::Normal, world);
     h.base_deactivate();
 }
 
@@ -1242,7 +1198,7 @@ pub fn deactivate(h: &mut impl FormHost, world: &mut World) {
 /// error log, the cancel button's event, the two blinkings, the unit hack's list, the main panel, the backgrounds'
 /// media, the mini map, entity groups 1 and 3, the epoch's title, the unit panel's background, the graphics posted
 /// and faded in, the main form's unit panels off.
-pub fn open(h: &mut impl FormHost, world: &mut World) {
+pub(crate) fn open(h: &mut impl FormHost, world: &mut World) {
     h.set_sound_latency(100);
     h.apply_master_volume();
     let [width, height] = h.window_size();
@@ -1280,7 +1236,7 @@ pub fn open(h: &mut impl FormHost, world: &mut World) {
 
 /// The main game form's two unit panels off: entity group 9 and background 0x97, entity group 8 and background
 /// 0x98 (`gUIManager->GetMainGameForm()`'s).
-pub fn unit_panels_off(h: &mut impl FormHost) {
+pub(crate) fn unit_panels_off(h: &mut impl FormHost) {
     for (group, background) in [(9, 0x97), (8, 0x98)] {
         h.enable_main_entity_group(group, false);
         h.show_main_background(background, false);
@@ -1289,7 +1245,7 @@ pub fn unit_panels_off(h: &mut impl FormHost) {
 
 /// `EEUIFMainGame::Close` (0x264cf1): the messages hidden, the UI's render object back to the graphics thread, the
 /// backgrounds' media unloaded, the sound's latency 200, the base's closing.
-pub fn close(h: &mut impl FormHost, world: &mut World) {
+pub(crate) fn close(h: &mut impl FormHost, world: &mut World) {
     hide_messages(h);
     h.post_ui_render_object();
     update_background_media(h, false, world);
@@ -1301,7 +1257,7 @@ pub fn close(h: &mut impl FormHost, world: &mut World) {
 /// when asked), the backgrounds take the epoch's media (the carbon one when carbon is used): textures 8 on 0x67..0x6a
 /// and 0x64, 4 on 0x6b..0x7c, the old media unloaded once the new one loaded, the whole window redrawn when the form
 /// is current; otherwise the old media unloaded and none kept.
-pub fn update_background_media(h: &mut impl FormHost, only_if_visible: bool, world: &mut World) {
+pub(crate) fn update_background_media(h: &mut impl FormHost, only_if_visible: bool, world: &mut World) {
     let old = h.hold_old_media();
     if h.has_player(world) && h.has_technologies(world) && (!only_if_visible || h.is_visible()) {
         let mut media = h.player_media(world);
@@ -1331,7 +1287,7 @@ pub fn update_background_media(h: &mut impl FormHost, only_if_visible: bool, wor
 
 /// `EEUIFMainGame::ShowAllBackgrounds` (0x26568e): the backgrounds 0x67..0x7c but 0x6b and the unit panels'
 /// (0x6f..0x71), then 0x65, 0x90, 0x8f, 0x91 shown, entity groups 0 and 1 on, everything redrawn.
-pub fn show_all_backgrounds(h: &mut impl FormHost) {
+pub(crate) fn show_all_backgrounds(h: &mut impl FormHost) {
     for id in 0x67..0x7d {
         if id != 0x6b && !(0x6f..=0x71).contains(&id) {
             h.show_background(id, true);
@@ -1348,7 +1304,7 @@ pub fn show_all_backgrounds(h: &mut impl FormHost) {
 
 /// `EEUIFMainGame::HideAllBackgrounds` (0x266960): the backgrounds 0x67..0x7c, then 0x64, 0x65, 0x90, 0x8f, 0x91
 /// hidden, entity groups 0 to 2 off.
-pub fn hide_all_backgrounds(h: &mut impl FormHost) {
+pub(crate) fn hide_all_backgrounds(h: &mut impl FormHost) {
     for id in (0x67..0x7d).chain([0x64, 0x65, 0x90, 0x8f, 0x91]) {
         h.show_background(id, false);
     }
@@ -1359,7 +1315,7 @@ pub fn hide_all_backgrounds(h: &mut impl FormHost) {
 
 /// `EEUIFMainGame::HideMessages` (0x2669e8): the information's scrolling text stopped and hidden (without one, the
 /// physics told to show the dialog message), its portrait hidden, the chat lines back up.
-pub fn hide_messages(h: &mut impl FormHost) {
+pub(crate) fn hide_messages(h: &mut impl FormHost) {
     if h.has_message_text() {
         h.stop_message();
         h.set_shown(EE_SCREENS_MF_CTL_DIALOG_MESSAGE, false);
@@ -1373,7 +1329,7 @@ pub fn hide_messages(h: &mut impl FormHost) {
 }
 
 /// `EEUIFMainGame::SetPauseText` (0x26572f): the win/lose label shows the victory (true) or defeat text.
-pub fn set_pause_text(h: &mut impl FormHost, victory: bool) {
+pub(crate) fn set_pause_text(h: &mut impl FormHost, victory: bool) {
     h.hold_string(if victory { EE_SCREENS_MF_IDS_VICTORIOUS } else { EE_SCREENS_MF_IDS_DEFEATED });
     h.show_text(EE_SCREENS_MF_CTL_WIN_LOSE);
     h.set_shown(EE_SCREENS_MF_CTL_WIN_LOSE, true);
@@ -1381,21 +1337,21 @@ pub fn set_pause_text(h: &mut impl FormHost, victory: bool) {
 
 /// `EEUIFMainGame::PauseInformation` (0x2662d7, `pause`) and `ResumeInformation` (0x266367): the information's
 /// scrolling text, when shown.
-pub fn pause_information(h: &mut impl FormHost, pause: bool) {
+pub(crate) fn pause_information(h: &mut impl FormHost, pause: bool) {
     if h.has_message_text() && h.message_shown() {
         h.pause_message(pause);
     }
 }
 
 /// `EEUIFMainGame::SetChatTop` (0x26676e): each chat line's (0x65..0x6b) shadow offset.
-pub fn set_chat_top(h: &mut impl FormHost, top: i64) {
+pub(crate) fn set_chat_top(h: &mut impl FormHost, top: i64) {
     for line in EE_SCREENS_MF_CTL_CHAT_LINE1..=EE_SCREENS_MF_CTL_CHAT_LINE7 {
         h.set_chat_offset(line, top);
     }
 }
 
 /// `EEUIFMainGame::RefreshSavedGroups` (0x26716e): the ten saved-group buttons.
-pub fn refresh_saved_groups(h: &mut impl FormHost, world: &mut World) {
+pub(crate) fn refresh_saved_groups(h: &mut impl FormHost, world: &mut World) {
     for button in EE_SCREENS_MF_CTL_SAVED_GROUP1..EE_SCREENS_MF_CTL_SAVED_GROUP1 + 10 {
         h.refresh_saved_group(button, world);
     }

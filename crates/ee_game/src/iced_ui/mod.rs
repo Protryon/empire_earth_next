@@ -812,13 +812,13 @@ pub(crate) fn fixture_screen_event(form: u32, event: u32, sim_world: &mut ee_sim
 
 fn fixture_world_action(form: u32, event: u32) -> Option<actions::ScreenAction> {
     use crate::editor::scenario_editor as editor;
-    use crate::hud::main_game;
+    use crate::hud::main_game::MainGameEvent;
     use crate::menu::main_game_options;
     use actions::{EditorAction, InGameAction, ScreenAction};
+    if let (FORM_MAIN_GAME, Some(event)) = (form, MainGameEvent::from_number(event)) {
+        return Some(ScreenAction::InGame(InGameAction::Hud(hud::Action::MainGameEvent(event))));
+    }
     match form {
-        FORM_MAIN_GAME if main_game::is_main_game_event(event) => {
-            Some(ScreenAction::InGame(InGameAction::Hud(hud::Action::MainGameEvent(event))))
-        }
         FORM_MAIN_GAME if main_game_options::is_options_event(event) => {
             Some(ScreenAction::InGame(InGameAction::Hud(hud::Action::OptionsEvent(event))))
         }
@@ -1477,7 +1477,7 @@ fn hot_key_action(screen: ScreenId, event: &Event, focused: bool) -> Option<acti
     match (screen, event) {
         (ScreenId::MainMenu, Event::Keyboard(Key::KeyReleased { key, modifiers, .. })) if !focused => {
             main_menu::hot_key_event(key, *modifiers)
-                .map(|code| ScreenAction::Menu(actions::MenuAction::MainGameEvent(code)))
+                .map(|event| ScreenAction::Menu(actions::MenuAction::MainGameEvent(event)))
         }
         // the hot keys its open added on the screen's model, which fire on the key's press: the pause menu's Escape
         // (Return to Game), the chat input's Escape, Tab and Shift+Tab (the recipients) and Enter (sent)

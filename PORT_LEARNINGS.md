@@ -48910,3 +48910,25 @@ first, its stack walk can fault again before ASan can resolve the original acces
   `--target-dir`. Only `ring`'s build script needs a C compiler; as nothing is linked, a script that writes the empty
   files it is asked for (`-o`, `-Fo`, `-out:`) will do, named by `CC_x86_64_pc_windows_msvc` and
   `AR_x86_64_pc_windows_msvc`. It proves that the code compiles, not that it runs.
+
+## Letting the gate go inside an edit lets nobody in (2026-12-23)
+
+- **Seen:** the editor's Test Scenario, then Return to Editor, hung in nearly every run of `fixture_game.py --exercise editor`. The reload waited for the media loader
+  inside an edit and let the frame gate go for the wait. An edit also holds the World's own mutex. The next thread that
+  wanted the World passed the gate and waited for the mutex, the loader queued behind it, and the reload waited for the
+  gate for ever. Without a thread in between it worked, because a loader with nothing queued needs no World.
+- **Fix:** `ee_preload_wait_for_queue` takes a `ReleasedWorld`. The reload is two edits with the wait between them: the
+  file read into the staged state, then the world cleared and started from it. In between the World is still the old one
+  and `mLoadingSavedGame` is set, as in the loading of a game (`preload.rs`).
+- **An action that waits** does it in its preparation (`Preparation` in `game_actions_ffi.rs`), before its edit: the
+  migration's owed ticks, the editor's quick load, the renderer's pause before a new map.
+- `sim_world::write_unlock` panics now inside an edit that was entered through the gate. A paired
+  `world_write_lock(true)`, `(false)` inside an edit is only counted and stays allowed.
+
+## The renderer's pause and the end of the game waited with the World held (2026-12-23)
+
+- **Seen:** by reading. The release of the scene waited for the World on the graphics thread, so whoever paused the
+  renderer with the World held waited for a message queued behind it. Clearing the game at the end, and quitting, waited
+  for the last tick, the loader, the graphics, the music and the network with the World held.
+- **Fix:** the graphics thread only tries for the World and puts the message back. `clear_game` and `shut_down_workers`
+  hold the World for the deletions only.

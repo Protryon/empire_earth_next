@@ -5,7 +5,7 @@
 // the C++'s negated float comparisons kept as written (a NaN); `c_long` casts needed on LP64
 #![allow(clippy::neg_cmp_op_on_partial_ord, clippy::unnecessary_cast)]
 use crate::astar::cm_query::PathRegion;
-use crate::ids::UnitClassHandle;
+use crate::ids::{PlayerHandle, UnitClassHandle, UnitHandle};
 use crate::units::uu::k::{UU_MOVEMENT_SEA, UU_MOVEMENT_SPACE};
 use crate::units::uu::{
     can_stand_at, collect_standing, units_on_in, units_on_tiles_in, PlacementReader, SearchHost, SearchTerrain,
@@ -54,8 +54,8 @@ impl PlacementSite {
 #[allow(clippy::too_many_arguments)]
 pub fn can_place_unit_on_tile<H: SearchHost + ?Sized>(
     h: &mut H,
-    player: u64,
-    unit: u64,
+    player: Option<PlayerHandle>,
+    unit: Option<UnitHandle>,
     unit_type: i32,
     x: i32,
     y: i32,
@@ -75,8 +75,8 @@ pub fn can_place_unit_on_tile<H: SearchHost + ?Sized>(
 #[allow(clippy::too_many_arguments)]
 pub(super) fn check_site(
     h: &mut dyn SearchTerrain,
-    player: u64,
-    unit: u64,
+    player: Option<PlayerHandle>,
+    unit: Option<UnitHandle>,
     site: PlacementSite,
     skip_player_checks: bool,
     ignore_owner: bool,
@@ -90,7 +90,7 @@ pub(super) fn check_site(
     let cls = UuClassView(class.fields, None);
     let continent = h.build_continent([x, y]);
     if !cls.terrain(TERRAIN_DEEP_WATER) && !cls.terrain(TERRAIN_SPACE) {
-        if unit != 0 {
+        if unit.is_some() {
             let to = if continent != 0 { h.build_region(continent) } else { 0 };
             let u = h.record(unit);
             let id = h.build_continent([u.tile_x(), u.tile_y()]);
@@ -98,7 +98,7 @@ pub(super) fn check_site(
             if !h.connected_for(unit, [from, to]) {
                 return false;
             }
-        } else if !skip_player_checks && player != 0 {
+        } else if !skip_player_checks && player.is_some() {
             if let Some((from, category)) = h.selected_region(player) {
                 if (category != CONTINENT_WATER && !cls.terrain(TERRAIN_DEEP_WATER))
                     || (category != CONTINENT_SPACE && !cls.terrain(TERRAIN_SPACE))
@@ -112,7 +112,7 @@ pub(super) fn check_site(
             }
         }
     }
-    if (!skip_player_checks && player != 0 && !h.placement_visible(tile, player))
+    if (!skip_player_checks && player.is_some() && !h.placement_visible(tile, player))
         || h.tile_handle(map, [x + 1, y]) == 0
         || h.tile_handle(map, [x - 1, y]) == 0
         || h.tile_handle(map, [x, y - 1]) == 0
@@ -135,7 +135,7 @@ pub(super) fn check_site(
 /// `EEPlayerBlockTakes` walks columns, stopping at the first refusal.
 pub fn block_takes(
     h: &mut dyn SearchTerrain,
-    player: u64,
+    player: Option<PlayerHandle>,
     unit_type: i32,
     [x, y]: Tile,
     [width, height]: Tile,
@@ -145,7 +145,7 @@ pub fn block_takes(
     for tx in x..x + width {
         for ty in y..y + height {
             let site = PlacementSite::read(h, unit_type, [tx, ty]);
-            if !check_site(h, player, 0, site, false, ignore_owner, &mut None, sim_world) {
+            if !check_site(h, player, None, site, false, ignore_owner, &mut None, sim_world) {
                 return false;
             }
         }
@@ -167,7 +167,12 @@ pub(super) fn naval_occupied([x, y]: [i32; 2], size: i32, mut count: impl FnMut(
 
 /// UUTL 1 encloses the entire smoothing walk, including every CBTL
 /// line. Close the note before publishing the adjusted waypoints.
-pub(super) fn adjust_naval_path(world: &crate::World, unit: u64, path: &mut Vec<[f32; 3]>, smooth: bool) {
+pub(super) fn adjust_naval_path(
+    world: &crate::World,
+    unit: Option<UnitHandle>,
+    path: &mut Vec<[f32; 3]>,
+    smooth: bool,
+) {
     let id = super::uu_note::noted_unit(world, unit);
     let n = super::uu_note::Note::begin(world, 1);
     n.i(id).ps(path).i(i64::from(smooth));
@@ -183,7 +188,7 @@ pub(super) fn adjust_naval_path(world: &crate::World, unit: u64, path: &mut Vec<
 /// `EEAdjustNavalPath`'s smoothing (0x23df77): the indices of the path points kept: the first, every point the line
 /// from the last kept one would cut too close to land (or past a unit, or when chasing a target within range of the
 /// path's end, or within the first four, or after three dropped), and the last. `path` is the points' (x, y).
-pub(super) fn naval_path(h: &mut dyn PlacementReader, unit: u64, path: &[[f32; 3]]) -> Vec<u32> {
+pub(super) fn naval_path(h: &mut dyn PlacementReader, unit: Option<UnitHandle>, path: &[[f32; 3]]) -> Vec<u32> {
     let count = path.len() as i32;
     let mut kept = Vec::new();
     if count <= 0 {
@@ -284,7 +289,7 @@ pub(super) trait DockTerrain: SearchTerrain {
         thin: bool,
     ) -> Vec<Tile>;
     fn open_water_tile(&mut self, mesh: [u32; 2], shore: Tile) -> bool;
-    fn footprint_continent(&mut self, complex: u64, kind: PathRegion) -> u16;
+    fn footprint_continent(&mut self, complex: Option<UnitHandle>, kind: PathRegion) -> u16;
     fn clear_channel(&mut self, tiles: &[Tile], kind: PathRegion) -> bool;
 }
 
@@ -336,7 +341,7 @@ impl DockSite {
     pub(super) fn read(
         reader: &mut dyn crate::units::uu::PlacementReader,
         class: Option<UnitClassHandle>,
-        unit: u64,
+        unit: Option<UnitHandle>,
     ) -> Self {
         let class = UuClassView(reader.class_record_for(class).fields, class);
         let actor = reader.record(unit);
@@ -485,14 +490,15 @@ pub(super) fn dock_ship_placement<H: DockTerrain>(
                     if blocked {
                         break;
                     }
-                    let other = h.record(u);
+                    let other = h.record(UnitHandle::from_u64(u));
                     let oc = other.class();
                     let domain = if facing_only { UU_MOVEMENT_SEA } else { UU_MOVEMENT_SPACE };
                     blocked = (other.hit_points() > 0
                         && oc.domains() & domain != 0
                         && !oc.is_decoration()
                         && oc.family() != FAMILY_FISH)
-                        || (u != complex && (oc.unit_type() == TYPE_NAVY_YARD || oc.unit_type() == TYPE_DOCK));
+                        || (u != UnitHandle::opt_u64(complex)
+                            && (oc.unit_type() == TYPE_NAVY_YARD || oc.unit_type() == TYPE_DOCK));
                 }
                 found = !blocked;
                 if found {

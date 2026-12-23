@@ -90,13 +90,13 @@ impl EventEffects for EeScenarioEvGame<'_> {
     ) {
         crate::units::uu_body::replace_queued_technology(
             &mut crate::units::uu_body::game::Game::for_owner(self.scene.owner()),
-            player.raw_u64(),
+            Some(player),
             class,
             i64::from(technology),
             sim_world,
         );
     }
     fn replace_unit(&mut self, request: crate::units::uu_body::Replacement, sim_world: &mut crate::World) -> u64 {
-        crate::units::uu_body::game::replace_for_owner(self.scene.owner(), request, sim_world)
+        UnitHandle::opt_u64(crate::units::uu_body::game::replace_for_owner(self.scene.owner(), request, sim_world))
     }
 }

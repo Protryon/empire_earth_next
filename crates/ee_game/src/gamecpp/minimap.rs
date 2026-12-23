@@ -23,7 +23,11 @@ fn item(world: &ee_sim::World, handle: P, dot: Dot, player: P, cell: [i32; 2]) -
     if matches!(dot, Dot::Unit)
         && (unit.unit.mHitPoints == 0
             || [unit.rts.mTileX, unit.rts.mTileY] != cell
-            || ee_sim::units::uu_reads::cloaked_enemy_in(world, unit, player as u64))
+            || ee_sim::units::uu_reads::cloaked_enemy_in(
+                world,
+                unit,
+                ee_sim::ids::PlayerHandle::from_u64(player as u64),
+            ))
     {
         return None;
     }
