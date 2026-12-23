@@ -237,7 +237,7 @@ pub(super) fn discover_generators() -> GeneratorCatalog {
             let script = ee_base::plat_sys::game_file::read_text(&path).ok();
             if let Some(g) = script.and_then(|text| script_generator(file.0.file.bytes(), &text)) {
                 let module = ee_base::ustring::until_nul(&g.module);
-                if module == b"Default" {
+                if module == b"Default" && crate::mods::active().has_map(&g.name) {
                     let display = g.string_id.and_then(|id| {
                         let w = super::wstr::WStr::new();
                         (super::wstr::resource(w.0, id as u32 as i64) == 0).then(|| super::wstr::bytes(w.0))

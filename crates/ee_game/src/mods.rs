@@ -28,6 +28,8 @@ pub struct ActiveMods {
     pub simulation: Vec<String>,
     /// What they say of civilizations.
     pub civilizations: CivilizationMods,
+    /// The random maps they leave out, by their scripts' names.
+    maps_left_out: Vec<String>,
     /// Sums those mods, the tables and civilizations they changed and every mod's models (the simulation reads a model's size and tag
     /// points): every player of a game needs the same.
     pub checksum: u32,
@@ -182,6 +184,7 @@ impl ActiveMods {
             pictures: pictures.collect(),
             media: media.iter().map(|m| m.folder.clone()).collect(),
             civilizations: loaded.civilizations,
+            maps_left_out: loaded.maps_left_out,
             properties: loaded.properties.into(),
             scripts: loaded.scripts,
             texts,
@@ -190,6 +193,11 @@ impl ActiveMods {
             found: loaded.found,
             left_out,
         }
+    }
+
+    /// Whether the random map of that name is offered.
+    pub fn has_map(&self, name: &[u8]) -> bool {
+        !self.maps_left_out.iter().any(|left| name.eq_ignore_ascii_case(left.as_bytes()))
     }
 
     /// What the simulation is given of the civilizations: with the premade ones' upgrades, once the game has read their

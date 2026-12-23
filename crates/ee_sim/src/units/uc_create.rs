@@ -662,10 +662,10 @@ pub fn base_create_unit<H: PlacementHost + ?Sized>(
 /// Resolve the robotic farm upgrade in the session that owns the placement.
 pub(super) fn farm_type_in(world: &crate::World, player: u64) -> u32 {
     let robotic = crate::tech_tree_ids::EETechTreeTechID::kTechRoboticFarmUpgrade as i32;
+    // (without the upgrade in the tables a farm stays a farm)
     let researched = || {
         let tree = world.player_by_handle(player)?.objects.mTechnologies?;
-        let node = world.tech().tree_get(tree, robotic)?;
-        Some(world.tech().fields(node).mIsResearched)
+        Some(world.tech().tree_get(tree, robotic).is_some_and(|node| world.tech().fields(node).mIsResearched))
     };
     match researched() {
         Some(true) => ee_data::known::unit::B_ROBOTIC_FARM as _,
