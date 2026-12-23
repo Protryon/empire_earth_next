@@ -2,6 +2,7 @@
 //! session services directly. Only the posted Play Scenario flag is shared
 //! across events, and no callback runs while it is borrowed.
 
+use crate::iced_ui::ScreenId;
 use std::cell::RefCell;
 
 use crate::hud::{hud_sends, main_game::MainGameHost};
@@ -69,15 +70,15 @@ impl OptionsHost for Form {
         UiSignal::Restart.post();
     }
 
-    fn open_screen(&mut self, id: u32, world: &mut ee_sim::World) -> i32 {
-        ui_objects_ffi::open_form(id, world) as i32
+    fn open_screen(&mut self, screen: ScreenId, world: &mut ee_sim::World) -> i32 {
+        ui_objects_ffi::open_form(screen, world) as i32
     }
     fn close_screen(&mut self, _world: &mut ee_sim::World) -> i32 {
         ui_objects_ffi::close_form() as i32
     }
     fn open_settings(&mut self, world: &mut ee_sim::World) -> i32 {
         crate::menu::settings_form_ffi::set_open_event(crate::menu::settings_form::SettingsEvent::OpenInGame);
-        ui_objects_ffi::open_form(crate::menu::main_game_options::GO_FORM_SETTINGS, world) as i32
+        ui_objects_ffi::open_form(ScreenId::Settings, world) as i32
     }
 
     fn is_server(&mut self, world: &ee_sim::World) -> bool {
@@ -102,7 +103,7 @@ impl OptionsHost for Form {
         game_view::cannot_exit(&mut Ffi)
     }
     fn has_briefing_screen(&mut self, _: &ee_sim::World) -> bool {
-        game_view::form_available(crate::iced_ui::FORM_SCENARIO_INTRO)
+        game_view::form_available(ScreenId::ScenarioIntro)
     }
 
     fn stop_options_blinking(&mut self) {
@@ -122,7 +123,7 @@ impl OptionsHost for Form {
     }
     fn set_button_text(&mut self, button: Button, text: &[u8]) {
         // The pause menu owns its button captions even if the opener still has a toolkit form.
-        on_model(crate::iced_ui::FORM_PAUSE_MENU, |m| m.set_label(button.control(), text));
+        on_model(ScreenId::PauseMenu, |m| m.set_label(button.control(), text));
     }
     fn set_button_help(&mut self, button: Button, id: u32) {
         self.on_top(|m| m.set_string_id(button.control(), id));

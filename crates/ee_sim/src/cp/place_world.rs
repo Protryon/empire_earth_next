@@ -107,7 +107,7 @@ pub(super) fn tower_chokes_in(
         .collect()
 }
 
-fn footprint(world: &crate::World, handle: impl crate::ids::UnitHandleKey) -> ([i32; 2], u32, i32) {
+fn footprint(world: &crate::World, handle: UnitHandle) -> ([i32; 2], u32, i32) {
     let Some(u) = world.units().get_by_handle(handle) else { return Default::default() };
     let size = u.unit.mUnitClass.and_then(|class| world.class(class)).map_or(0, |c| c.fields.mTileSize);
     ([u.rts.mTileX, u.rts.mTileY], u.rts.mUnitID, size)
@@ -130,15 +130,7 @@ pub(super) fn open_choke_tiles_in(
     area.grow(ee_base::random::float_to_long(range * 2.0), true);
     if let Some(regions) = crate::units::rec::MapSource::Order.select(world).and_then(|map| map.unit_regions_ref()) {
         let bounds = (area.left, area.top, area.right, area.bottom);
-        super::with_unit_numbers(units, |units| {
-            crate::units::uu_reads::units_in_rectangle(
-                regions,
-                bounds,
-                |handle| footprint(world, handle),
-                |_| true,
-                units,
-            )
-        });
+        crate::units::uu_reads::units_in_rectangle(regions, bounds, |unit| footprint(world, unit), |_| true, units);
     }
     if units.iter().any(|&handle| {
         crate::world::UnitView::from_world_handle(world, handle)
@@ -279,7 +271,7 @@ pub(super) fn houses_in_rect(
     units: &mut Vec<UnitHandle>,
 ) {
     let Some(regions) = world.map().and_then(|m| m.unit_regions_ref()) else { return };
-    let keep = |handle| {
+    let keep = |handle: UnitHandle| {
         crate::world::UnitView::from_world_handle(world, handle).is_some_and(|u| {
             u.player_in(world).is_some_and(|p| p.key() == player)
                 && u.class_in(world).is_some_and(|c| c.unit_type() as i32 == ee_data::known::unit::B_HOUSE)
@@ -287,9 +279,7 @@ pub(super) fn houses_in_rect(
                 && u.hit_points() > 0
         })
     };
-    super::with_unit_numbers(units, |units| {
-        crate::units::uu_reads::units_in_rectangle(regions, rect, |h| footprint(world, h), keep, units)
-    });
+    crate::units::uu_reads::units_in_rectangle(regions, rect, |unit| footprint(world, unit), keep, units);
 }
 
 /// The class table exists even during setup, before the map has been installed.

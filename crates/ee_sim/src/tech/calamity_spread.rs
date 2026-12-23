@@ -115,7 +115,7 @@ pub(super) fn apply_in(
         drop(tiles(world, step));
         let at = step.links.mTargetLocation;
         let radius = step.class.radius_tiles as f32;
-        UnitHandle::list(crate::units::uu_ffi::units_in_radius_in(world, [at.x, at.y], radius))
+        crate::units::uu_ffi::units_in_radius_in(world, [at.x, at.y], radius)
     });
     #[cfg(test)]
     let units = candidates.as_mut().expect("unit fixtures supply the radius snapshot");
@@ -161,7 +161,7 @@ mod tests {
         map.set_grid_slot(1, 0, Some(0));
         map.set_grid_slot(0, 1, Some(1));
         map.set_grid_slot(1, 1, Some(2));
-        header.rts.mMap = world.install_map(map) as usize;
+        header.rts.mMap = world.install_map(map).raw();
         GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
         let owner = TestOwner(std::sync::Mutex::new(world));
         let class = ClassSnapshot { kind: kind::LEPROSY, radius_tiles: 1, ..Default::default() };

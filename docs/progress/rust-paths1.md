@@ -18,14 +18,14 @@ git grep -hP "$P" <commit> -- crates/ee_sim/src/astar | wc -l
 
 | Directory | All before | All now | Units before | Units now |
 | --- | ---: | ---: | ---: | ---: |
-| `astar` | 249 | 12 | 122 | 0 |
+| `astar` | 249 | 4 | 122 | 0 |
 | `combat` | 362 | 1 | 326 | 0 |
 | `formations` | 6 | 1 | 6 | 1 |
 | `geom` | 16 | 16 | 1 | 1 |
 | `rmap` | 9 | 1 | 2 | 1 |
 | `terrain` | 0 | 0 | 0 | 0 |
 
-The one left in `combat` is a test helper's player number. What is left in `astar` is the keys of searches and requests, which are none of these objects, and two test helpers that make a handle from a number.
+The one left in `combat` is a test helper's player number. What is left in `astar` is recorded numbers and test helpers that make a handle from a number.
 
 The unit files have more names, so their pattern is longer:
 
@@ -38,12 +38,12 @@ git grep -hP "$Q" <commit> -- 'crates/ee_sim/src/units/cu_*' | wc -l
 | --- | ---: | ---: |
 | `cu_*` | 815 | 24 |
 | `uu*` | 742 | 51 |
-| `uc_*` | 373 | 13 |
-| `cls_*` | 348 | 26 |
-| `uc?_*`, `uc??_*` | 430 | 21 |
+| `uc_*` | 373 | 9 |
+| `cls_*` | 348 | 10 |
+| `uc?_*`, `uc??_*` | 430 | 6 |
 | `uh*`, `eu_*`, `dm*`, `u12a*`, `sight*`, `placement*`, `tile*`, `audio*` | 254 | 243 |
 
-Of the 24 left in `cu_*`, most are the host of the AI conditions (`UaiHost`, lane `rust-players1`), 3 are patrol groups, 2 are continent numbers, 2 are counts and 2 are graphics. The others are a test helper and the list of waiting workers that `uu_body` shuffles. The 51 left in `uu*` are lists of units (`Vec<u64>`, `&[u64]`), which many files outside this lane fill and read, continent numbers, and the test hosts' own maps. Of the 13 left in `uc_*`, 4 are continent numbers, 1 is the index of a part and the others are fields and helpers of the tests. Of the 26 left in `cls_*`, 12 are continent numbers, 5 are lists of units, 1 is a unit type and the others are fields and helpers of the tests. The 21 left in `uc?_*` and `uc??_*` are 16 lists of units and 5 fields and helpers of the tests.
+Of the 24 left in `cu_*`, most are the host of the AI conditions (`UaiHost`, lane `rust-players1`), 3 are patrol groups, 2 are continent numbers, 2 are counts and 2 are graphics. The others are a test helper and the list of waiting workers that `uu_body` shuffles. The 51 left in `uu*` are lists of units (`Vec<u64>`, `&[u64]`), which many files outside this lane fill and read, continent numbers, and the test hosts' own maps. What is left in `uc_*`, `cls_*`, `uc?_*` and `uc??_*` is a unit type, the index of a part, and fields and helpers of the tests.
 
 ## Done
 
@@ -65,11 +65,25 @@ Of the 24 left in `cu_*`, most are the host of the AI conditions (`UaiHost`, lan
 
 9. `uc?_*` and `uc??_*` (aircraft, buildings and gates, ground and naval units, creation by class, people, missiles and shots, transports, the notes) name units and players by their handles. A search for a resource answers `Option<UnitHandle>`. The search for a gate's enemy building answers with one `Option`: a unit that a tile lists always has a handle. The former owner of a converted unit is an `Option<PlayerHandle>`.
 
+10. A path request is a `PathRequestId` everywhere: in the path manager, in a group's routes, in a storm, a herd's order, the AI's routes and the checkpoints. The number 0 for "no request" is now `None`.
+
+11. The two kinds of search have their own ids, `TileSearchId` and `GraphSearchId`. They were numbers from two sequences that looked alike. A queue entry says which of the two it runs with `SearchId`, so a release can no longer reach the wrong pool. The ids are never written to a capture or a save.
+
+12. The lists of units that `cls_*`, `uc*`, `load.rs`, the citizens' files and the scenario pass around are lists of handles. A list that keeps a place for a missing unit (a tile's occupants for a blocked mover, a saved load order, the units a transport rejects) is a `Vec<Option<UnitHandle>>`; every other one is a `Vec<UnitHandle>`.
+
+13. A transport's meeting place names tiles by `TileHandle` and continents by `AreaHandle`.
+
+14. A unit's handle is only given as a handle: `Units::handle_of` and `handle_of_opt`, which gave numbers, are gone, and `key_of` and `key_of_opt` are used instead. The conversions between a unit's handle and its number (`UnitHandle::from_u64`, `UnitHandle::opt_u64` and the two old lookups) went from 3,069 lines to 2,826 in items 12 to 14:
+
+```
+git grep -hP 'UnitHandle::(from|opt)_u64\(|\bhandle_of(_opt)?\(' <commit> -- crates | wc -l
+```
+
 ## Not done yet
 
-- `uh*`, `eu_*`, `dm*`, `u12a*`, `sight*`, `placement*`, `tile*` and `audio*` are still to be typed, in this order of size: `eu_*` 61, `dm*` 56, `uh*` 26, `tile*` 25, `sight*` 22, `u12a*` 19, `placement*` and `audio*` 17 each. Some of these names are sounds, tiles and continents, which are no units.
-- Lists of units are still numbers (`Vec<u64>`, `&[u64]`): the lists that a group, a tile search or a gate fills and that files of several lanes read. They have to change together.
-- `UnitRef::handle` is a `u64`, so code that keeps a `UnitRef` converts it at each call.
+- `uh*`, `eu_*`, `dm*`, `u12a*`, `sight*`, `placement*`, `tile*` and `audio*` are lane `rust-handles2`'s.
+- The lists that the searches in `uu*` fill (`units_near_in`, `units_on_tile_in`, `unit_handles_in`) are still numbers, and so is a unit's list of contacts.
+- `Unit::as_handle` and `Units::insert` still answer with a number. Most of what calls them are tests.
 - When no caller passes a number any more, the `u64` forms of the lookup traits go too (`UnitHandleKey for u64` and the others that [typed-handles.md](typed-handles.md) lists).
 
 ## Left for others

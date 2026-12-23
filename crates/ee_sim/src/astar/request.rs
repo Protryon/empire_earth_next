@@ -29,36 +29,25 @@ pub struct PathRequest {
     pub path: Vec<[i32; 2]>,
 }
 
-/// A request's integer handle (the path manager's IO and the group and herd records carry requests as integers): its
-/// [`PathRequestId`] packed by `to_raw`; 0 is none.
-fn handle_of(id: PathRequestId) -> u64 {
-    id.to_raw()
-}
-
-/// The request id of an integer handle, checked: `None` for 0 or a handle that never named a request.
-fn id_of(h: u64) -> Option<PathRequestId> {
-    PathRequestId::from_raw(h)
-}
-
 #[cfg(test)]
-fn with_request<R>(owner: &dyn GameWorld, h: u64, f: impl FnOnce(&PathRequest) -> R) -> Option<R> {
-    owner.inspect(|w| get_in(w, h).map(f))
+fn with_request<R>(owner: &dyn GameWorld, id: PathRequestId, f: impl FnOnce(&PathRequest) -> R) -> Option<R> {
+    owner.inspect(|w| get_in(w, id).map(f))
 }
 
-pub(crate) fn get_in(world: &crate::World, h: u64) -> Option<&PathRequest> {
-    world.path_requests.get(id_of(h)?)
+pub(crate) fn get_in(world: &crate::World, id: PathRequestId) -> Option<&PathRequest> {
+    world.path_requests.get(id)
 }
 
-pub(super) fn reference_in(world: &mut crate::World, h: u64) {
-    if let Some(q) = id_of(h).and_then(|id| world.path_requests.get_mut(id)) {
+pub(super) fn reference_in(world: &mut crate::World, id: impl Into<Option<PathRequestId>>) {
+    if let Some(q) = id.into().and_then(|id| world.path_requests.get_mut(id)) {
         q.refs = q.refs.wrapping_add(1);
     }
 }
 
 /// Release a request from the arena that owns the caller's route list.
 /// Removing a path only drops its record and tiles. It cannot invoke callbacks.
-pub(crate) fn release_in(world: &mut crate::World, h: u64) {
-    let Some(id) = id_of(h) else { return };
+pub(crate) fn release_in(world: &mut crate::World, id: impl Into<Option<PathRequestId>>) {
+    let Some(id) = id.into() else { return };
     let Some(q) = world.path_requests.get_mut(id) else { return };
     q.refs = q.refs.wrapping_sub(1);
     if q.refs == 0 {
@@ -68,20 +57,27 @@ pub(crate) fn release_in(world: &mut crate::World, h: u64) {
 
 /// Consume a completed route's caller reference. A still-running request
 /// remains installed. Other owners retain their own view of the path.
-pub fn take_completed(world: &mut crate::World, handle: u64) -> Option<Vec<[i32; 2]>> {
-    let path = world.path_requests.get_mut(id_of(handle)?)?;
+pub fn take_completed(world: &mut crate::World, id: PathRequestId) -> Option<Vec<[i32; 2]>> {
+    let path = world.path_requests.get_mut(id)?;
     if !path.r.done {
         return None;
     }
     let tiles = if path.refs == 1 { std::mem::take(&mut path.path) } else { path.path.clone() };
-    release_in(world, handle);
+    release_in(world, id);
     Some(tiles)
 }
 
 /// `new EEAutoPathRequest(id, player, from, to, flags)`: not done, no path; the flags' player 0 (the copy
-/// constructor's) -> its handle (one reference, the caller's).
+/// constructor's) -> its key (one reference, the caller's).
 #[cfg(test)]
-pub fn new(owner: &dyn GameWorld, id: i32, player: i32, from: [i32; 2], to: [i32; 2], flags: &[bool; 17]) -> u64 {
+pub fn new(
+    owner: &dyn GameWorld,
+    id: i32,
+    player: i32,
+    from: [i32; 2],
+    to: [i32; 2],
+    flags: &[bool; 17],
+) -> PathRequestId {
     owner.update(|world| new_graph(world, id, player, from, to, flags).0)
 }
 
@@ -93,22 +89,22 @@ pub(super) fn new_graph(
     from: [i32; 2],
     to: [i32; 2],
     flags: &[bool; 17],
-) -> (u64, i32) {
+) -> (PathRequestId, i32) {
     let r = EePathRequestRecord { from, to, player, id, length: 0, done: false, flags_player: 0, flags: *flags };
     let handle = from_record_in(world, RequestRecord { r, path: Vec::new() });
     (handle, (super::pm_host::sub_sectors_in(world).len() + 1) as i32)
 }
 
-/// A loaded request from its saved record (every field) -> its handle (one reference, the caller's).
+/// A loaded request from its saved record (every field) -> its key (one reference, the caller's).
 #[cfg(test)]
-pub fn from_record(owner: &dyn GameWorld, rr: &RequestRecord) -> u64 {
+pub fn from_record(owner: &dyn GameWorld, rr: &RequestRecord) -> PathRequestId {
     owner.update(|world| from_record_in(world, rr.clone()))
 }
 
 /// Transfer saved points to their destination arena only after a complete read.
-pub(crate) fn from_record_in(world: &mut crate::World, rr: RequestRecord) -> u64 {
+pub(crate) fn from_record_in(world: &mut crate::World, rr: RequestRecord) -> PathRequestId {
     let req = PathRequest { refs: 1, r: rr.r, path: rr.path };
-    handle_of(world.path_requests.insert(req))
+    world.path_requests.insert(req)
 }
 
 impl PathRequest {
@@ -123,15 +119,15 @@ impl PathRequest {
 
 /// The request's saved record (`EERequestRecordOf`).
 #[cfg(test)]
-pub fn record(owner: &dyn GameWorld, h: u64) -> RequestRecord {
-    with_request(owner, h, PathRequest::record).expect("live path request handle")
+pub fn record(owner: &dyn GameWorld, id: PathRequestId) -> RequestRecord {
+    with_request(owner, id, PathRequest::record).expect("live path request handle")
 }
 
 /// Retire one queue generation in order and publish its replacement in
 /// the same edit. Duplicate handles represent independent references.
 pub(super) fn release_then<R>(
     owner: &dyn GameWorld,
-    previous: impl IntoIterator<Item = u64>,
+    previous: impl IntoIterator<Item = PathRequestId>,
     publish: impl FnOnce(&mut crate::World) -> R,
     sim_world: &mut crate::World,
 ) -> R {
@@ -147,8 +143,8 @@ pub(super) fn release_then<R>(
 /// walker's final release has returned. Even equal handles release first.
 #[derive(Clone, Copy, Default)]
 pub struct NodeRequests {
-    pub previous: u64,
-    pub next: u64,
+    pub previous: Option<PathRequestId>,
+    pub next: Option<PathRequestId>,
 }
 
 impl NodeRequests {
@@ -177,29 +173,34 @@ impl NodeRequests {
 }
 
 #[cfg(test)]
-pub(super) fn replace_reference(owner: &dyn GameWorld, previous: u64, next: u64) {
-    owner.update(|world| NodeRequests { previous, next }.apply(world));
+pub(super) fn replace_reference(
+    owner: &dyn GameWorld,
+    previous: impl Into<Option<PathRequestId>>,
+    next: impl Into<Option<PathRequestId>>,
+) {
+    let requests = NodeRequests { previous: previous.into(), next: next.into() };
+    owner.update(|world| requests.apply(world));
 }
 
 pub(super) fn release_many(
     owner: &dyn GameWorld,
-    handles: impl IntoIterator<Item = u64>,
+    requests: impl IntoIterator<Item = PathRequestId>,
     sim_world: &mut crate::World,
 ) {
-    let mut pending = handles.into_iter().filter(|&h| h != 0).peekable();
+    let mut pending = requests.into_iter().peekable();
     if pending.peek().is_some() {
         release_then(owner, pending, |_| (), sim_world);
     }
 }
 
 /// `Dereference()`: freed at the last reference.
-pub fn dereference(owner: &dyn GameWorld, h: u64, sim_world: &mut crate::World) {
-    release_many(owner, [h], sim_world);
+pub fn dereference(owner: &dyn GameWorld, id: impl Into<Option<PathRequestId>>, sim_world: &mut crate::World) {
+    release_many(owner, id.into(), sim_world);
 }
 
 /// A found graph path's tiles, its summed length; done (`RequestUnitPaths`' request half).
-pub(super) fn set_path_in(world: &mut crate::World, h: u64, tiles: &[(i32, i32)], length: i32) {
-    if let Some(q) = id_of(h).and_then(|id| world.path_requests.get_mut(id)) {
+pub(super) fn set_path_in(world: &mut crate::World, id: PathRequestId, tiles: &[(i32, i32)], length: i32) {
+    if let Some(q) = world.path_requests.get_mut(id) {
         q.path.clear();
         q.path.extend(tiles.iter().map(|t| [t.0, t.1]));
         q.r.length = length;
@@ -208,8 +209,8 @@ pub(super) fn set_path_in(world: &mut crate::World, h: u64, tiles: &[(i32, i32)]
 }
 
 #[cfg(test)]
-pub fn set_path(owner: &dyn GameWorld, h: u64, tiles: &[(i32, i32)], length: i32) {
-    owner.update(|world| set_path_in(world, h, tiles, length));
+pub fn set_path(owner: &dyn GameWorld, id: PathRequestId, tiles: &[(i32, i32)], length: i32) {
+    owner.update(|world| set_path_in(world, id, tiles, length));
 }
 
 // ---- the owners waiting for their loaded requests
@@ -223,14 +224,14 @@ pub(crate) enum Attach {
     Wall {
         state: crate::ai::units_state::UnitsStateId,
         handle: i64,
-        placeholder: u64,
+        placeholder: PathRequestId,
     },
     #[cfg(test)]
     Observe(Observer),
 }
 
 #[cfg(test)]
-pub(crate) type Observer = Box<dyn FnOnce(&dyn GameWorld, u64, &mut crate::World) + Send + Sync>;
+pub(crate) type Observer = Box<dyn FnOnce(&dyn GameWorld, Option<PathRequestId>, &mut crate::World) + Send + Sync>;
 
 impl std::fmt::Debug for Attach {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -252,7 +253,7 @@ impl Attach {
     pub(crate) fn resolve_in(
         self,
         world: &mut crate::World,
-        request: u64,
+        request: Option<PathRequestId>,
     ) -> Option<crate::units::group_obj::RestorePause> {
         use crate::units::group_obj;
         match self {
@@ -262,12 +263,11 @@ impl Attach {
                 // may have gone away, while the manager was being restored.
                 let release = match world.ai_units_states_mut().get_mut(state) {
                     Some(s) if s.routes.get(&handle) == Some(&placeholder) => {
-                        if request == 0 {
-                            s.routes.remove(&handle);
-                        } else {
-                            s.routes.insert(handle, request);
-                        }
-                        placeholder
+                        match request {
+                            Some(request) => s.routes.insert(handle, request),
+                            None => s.routes.remove(&handle),
+                        };
+                        Some(placeholder)
                     }
                     _ => request,
                 };
@@ -281,7 +281,12 @@ impl Attach {
 }
 
 #[cfg(test)]
-pub(super) fn resolve(owner: &dyn GameWorld, attach: Attach, request: u64, sim_world: &mut crate::World) {
+pub(super) fn resolve(
+    owner: &dyn GameWorld,
+    attach: Attach,
+    request: Option<PathRequestId>,
+    sim_world: &mut crate::World,
+) {
     if let Some(pause) = {
         let world = &mut *sim_world;
         attach.resolve_in(world, request)
@@ -313,7 +318,7 @@ pub(crate) fn register(world: &mut crate::World, id: i64, owner: Attach) {
 #[cfg(test)]
 pub(super) fn await_request(owner: &dyn GameWorld, id: i64, attach: Observer, sim_world: &mut crate::World) {
     let pause =
-        owner.update_in(sim_world, |world| displace(world, id).and_then(|previous| previous.resolve_in(world, 0)));
+        owner.update_in(sim_world, |world| displace(world, id).and_then(|previous| previous.resolve_in(world, None)));
     if let Some(pause) = pause {
         pause.run(owner, sim_world);
     }
@@ -325,28 +330,28 @@ pub(crate) fn begin_resolve(world: &mut crate::World) -> BTreeMap<i64, Attach> {
 }
 
 #[cfg(test)]
-pub(super) fn references(owner: &dyn GameWorld, h: u64) -> Option<u32> {
-    with_request(owner, h, |q| q.refs)
+pub(super) fn references(owner: &dyn GameWorld, id: PathRequestId) -> Option<u32> {
+    with_request(owner, id, |q| q.refs)
 }
 
 // ---- the request's readers
 
 /// `mIsDone` (false for a request that is gone).
 #[cfg(test)]
-pub fn is_done(owner: &dyn GameWorld, h: u64) -> bool {
-    with_request(owner, h, |q| q.r.done).unwrap_or(false)
+pub fn is_done(owner: &dyn GameWorld, id: PathRequestId) -> bool {
+    with_request(owner, id, |q| q.r.done).unwrap_or(false)
 }
 
 /// The request's finished path tiles (`mPath`).
 #[cfg(test)]
-pub fn path_tiles(owner: &dyn GameWorld, h: u64) -> Vec<[i32; 2]> {
-    with_request(owner, h, |q| q.path.clone()).unwrap_or_default()
+pub fn path_tiles(owner: &dyn GameWorld, id: PathRequestId) -> Vec<[i32; 2]> {
+    with_request(owner, id, |q| q.path.clone()).unwrap_or_default()
 }
 
 // ---- the game's manager's calls for a request (pm.rs `call`)
 
 /// `gPathManager.RequestPath(player, from, to, flags, kind, revs, modifier, unlimited)` -> the request (one
-/// reference, the caller's).
+/// reference, the caller's), or `None` when the manager takes no request now.
 #[allow(clippy::too_many_arguments)]
 pub fn request_path(
     owner: &dyn GameWorld,
@@ -359,7 +364,7 @@ pub fn request_path(
     modifier: Option<super::modifier_obj::GraphPlanner>,
     unlimited: bool,
     sim_world: &mut crate::World,
-) -> u64 {
+) -> Option<PathRequestId> {
     crate::astar::pm::call(
         owner,
         crate::astar::pm::PathCall::RequestPath {
@@ -378,11 +383,11 @@ pub fn request_path(
 }
 
 /// `gPathManager.CancelAutoPathRequest(request)` then `request->Dereference()`.
-pub fn cancel_and_release(owner: &dyn GameWorld, h: u64, sim_world: &mut crate::World) {
+pub fn cancel_and_release(owner: &dyn GameWorld, id: PathRequestId, sim_world: &mut crate::World) {
     super::pm::call_then(
         owner,
-        |_| (super::pm::PathCall::CancelAutoPathRequest { request: h }, ()),
-        |world, _| release_in(world, h),
+        |_| (super::pm::PathCall::CancelAutoPathRequest { request: id }, ()),
+        |world, _| release_in(world, id),
         sim_world,
     );
 }
@@ -430,7 +435,7 @@ pub(crate) fn probe_exploration(
         },
         |w, result, ()| {
             let (path, flags) = result.map(|(reply, flags)| (reply.request(), flags)).unwrap_or_default();
-            let last = id_of(path).and_then(|id| w.path_requests.get(id)).and_then(|r| r.path.last()).copied();
+            let last = path.and_then(|id| w.path_requests.get(id)).and_then(|r| r.path.last()).copied();
             let reachable = last.is_some_and(|last| {
                 let first = sub_sector_at(w, (last[0], last[1]));
                 let second = sub_sector_at(w, to);
@@ -471,7 +476,7 @@ mod tests {
 
         let (placeholder, waiting) = make_pending(&mut world);
         let live = from_record_in(&mut world, RequestRecord::default());
-        assert!(waiting.resolve_in(&mut world, live).is_none());
+        assert!(waiting.resolve_in(&mut world, Some(live)).is_none());
         assert!(get_in(&world, placeholder).is_none());
         let handle = world.ai_units_states_mut().get_mut(state).unwrap().routes.remove(&3).unwrap();
         assert_eq!(handle, live);
@@ -481,7 +486,7 @@ mod tests {
 
         // A failed search must not leave Lua waiting on an orphan.
         let (placeholder, waiting) = make_pending(&mut world);
-        assert!(waiting.resolve_in(&mut world, 0).is_none());
+        assert!(waiting.resolve_in(&mut world, None).is_none());
         assert!(get_in(&world, placeholder).is_none());
         assert!(world.ai_units_states().get(state).unwrap().routes.is_empty());
 
@@ -491,11 +496,11 @@ mod tests {
         release_in(&mut world, abandoned);
         let (replacement, current) = make_pending(&mut world);
         let stale = from_record_in(&mut world, RequestRecord::default());
-        assert!(waiting.resolve_in(&mut world, stale).is_none());
+        assert!(waiting.resolve_in(&mut world, Some(stale)).is_none());
         assert!(get_in(&world, stale).is_none());
         assert_eq!(world.ai_units_states().get(state).unwrap().routes[&3], replacement);
         assert_eq!(get_in(&world, replacement).unwrap().refs, 1);
-        assert!(current.resolve_in(&mut world, 0).is_none());
+        assert!(current.resolve_in(&mut world, None).is_none());
         assert!(get_in(&world, replacement).is_none());
     }
 
@@ -507,7 +512,7 @@ mod tests {
         let (key, walker) = world.units_mut().insert_unit(unit, false);
         let previous = from_record_in(&mut world, RequestRecord::default());
         let next = from_record_in(&mut world, RequestRecord::default());
-        let binding = NodeRequests { previous, next };
+        let binding = NodeRequests { previous: Some(previous), next: Some(next) };
         assert_eq!(binding.bind_saved(&mut world, UnitHandle::from_raw(usize::MAX)), None);
         assert_eq!(get_in(&world, previous).unwrap().refs, 1);
         assert_eq!(get_in(&world, next).unwrap().refs, 1);
@@ -555,11 +560,11 @@ mod tests {
         let session: &dyn GameWorld = &crate::world::game_hooks::TestOwner::default();
         let shared = new(session, 1, 1, [0, 0], [1, 1], &[true; 17]);
         let unique = new(session, 2, 1, [0, 0], [1, 1], &[true; 17]);
-        replace_reference(session, 0, shared);
+        replace_reference(session, None, shared);
         session.update(|world| {
             release_in(world, unique);
             release_in(world, unique);
-            release_in(world, 0);
+            release_in(world, None);
             release_in(world, shared);
         });
         assert_eq!(references(session, shared), Some(1));
@@ -572,9 +577,9 @@ mod tests {
         let owner: &dyn GameWorld = &crate::world::game_hooks::TestOwner::default();
         let shared = from_record(owner, &RequestRecord::default());
         let old = from_record(owner, &RequestRecord::default());
-        replace_reference(owner, 0, shared);
-        replace_reference(owner, 0, shared);
-        owner.update(|sim_world| release_many(owner, [shared, 0, shared], sim_world));
+        replace_reference(owner, None, shared);
+        replace_reference(owner, None, shared);
+        owner.update(|sim_world| release_many(owner, [shared, shared], sim_world));
         assert_eq!(references(owner, shared), Some(1));
         owner.update(|sim_world| release_many(owner, [old, shared, old], sim_world));
         owner.inspect(|world| {
@@ -589,11 +594,11 @@ mod tests {
         let owner: &dyn GameWorld = &crate::world::game_hooks::TestOwner::default();
         let old = new(owner, 1, 1, [0, 0], [1, 1], &[true; 17]);
         let next = new(owner, 2, 1, [0, 0], [2, 2], &[true; 17]);
-        replace_reference(owner, 0, old);
+        replace_reference(owner, None, old);
         replace_reference(owner, old, next);
         assert_eq!(references(owner, old), Some(1));
         assert_eq!(references(owner, next), Some(2));
-        replace_reference(owner, next, 0);
+        replace_reference(owner, next, None);
         assert_eq!(references(owner, next), Some(1));
         dereference(owner, old, sim_world);
         dereference(owner, next, sim_world);
@@ -603,7 +608,7 @@ mod tests {
     fn the_path_set_marks_it_done_and_the_tiles_read_back() {
         let session: &dyn GameWorld = &crate::world::game_hooks::TestOwner::default();
         let h = new(session, 1, 1, [0, 0], [9, 9], &[true; 17]);
-        replace_reference(session, 0, h);
+        replace_reference(session, None, h);
         set_path(session, h, &[(1, 1), (5, 6), (9, 9)], 42);
         assert!(is_done(session, h));
         assert_eq!(path_tiles(session, h), vec![[1, 1], [5, 6], [9, 9]]);
@@ -655,18 +660,19 @@ mod tests {
                 session,
                 9,
                 Box::new(|owner, request, sim_world| {
-                    assert_eq!(request, 0);
+                    assert_eq!(request, None);
                     assert!(!sim_world.path_waits.awaited.contains_key(&9));
                     await_request(owner, 9, Box::new(|_, _, _| panic!("reentrant owner was superseded")), sim_world);
                 }),
                 sim_world,
             )
         });
+        let live = PathRequestId::from_parts(91, 1);
         session.update(|sim_world| {
-            await_request(session, 9, Box::new(|_, request, _| assert_eq!(request, 91)), sim_world)
+            await_request(session, 9, Box::new(move |_, request, _| assert_eq!(request, Some(live))), sim_world)
         });
         let mut waiting = session.update(begin_resolve);
-        session.update(|sim_world| resolve(session, waiting.remove(&9).unwrap(), 91, sim_world));
+        session.update(|sim_world| resolve(session, waiting.remove(&9).unwrap(), Some(live), sim_world));
         assert!(waiting.is_empty());
     }
 
@@ -674,7 +680,7 @@ mod tests {
     fn the_waits_resolve_in_id_order_and_a_second_owner_replaces_the_first() {
         use std::sync::{Arc, Mutex};
         let session: &dyn GameWorld = &crate::world::game_hooks::TestOwner::default();
-        let got: Arc<Mutex<Vec<(i64, u64)>>> = Arc::default();
+        let got = Arc::new(Mutex::new(Vec::<(i64, Option<PathRequestId>)>::new()));
         let mk = |tag: i64| -> Observer {
             let g = got.clone();
             Box::new(move |_owner, r, _sim_world| {
@@ -689,14 +695,15 @@ mod tests {
         session.update(|sim_world| await_request(session, 30, mk(1), sim_world));
         session.update(|sim_world| await_request(session, 10, mk(2), sim_world));
         session.update(|sim_world| await_request(session, 30, mk(3), sim_world));
-        assert_eq!(*got.lock().unwrap(), vec![(1, 0)]);
+        assert_eq!(*got.lock().unwrap(), vec![(1, None)]);
         let mut waiting = session.update(begin_resolve);
         assert!(waiting.contains_key(&30));
         assert!(!waiting.contains_key(&20));
-        session.update(|sim_world| resolve(session, waiting.remove(&30).unwrap(), 0x55, sim_world));
+        let live = Some(PathRequestId::from_parts(0x55, 1));
+        session.update(|sim_world| resolve(session, waiting.remove(&30).unwrap(), live, sim_world));
         for attach in waiting.into_values() {
-            session.update(|sim_world| resolve(session, attach, 0, sim_world));
+            session.update(|sim_world| resolve(session, attach, None, sim_world));
         }
-        assert_eq!(*got.lock().unwrap(), vec![(1, 0), (3, 0x55), (2, 0)]);
+        assert_eq!(*got.lock().unwrap(), vec![(1, None), (3, live), (2, None)]);
     }
 }

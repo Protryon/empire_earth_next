@@ -1630,7 +1630,7 @@ impl TransferStep {
                             if LinkedUnit::PreviousPart.get(step.world, cargo).is_none() {
                                 let on_map =
                                     Query::TileX.get(step.world, cargo) as i32 != super::eu_body::OFF_MAP as i32;
-                                crate::app::active_ffi::queue_unit_in(step.world, UnitHandle::opt_u64(cargo), on_map);
+                                crate::app::active_ffi::queue_unit_in(step.world, cargo, on_map);
                             }
                             self = Self::Unload(passenger, CheckIdle);
                             continue;
@@ -2726,7 +2726,7 @@ impl BuildOrder {
         let target = match self {
             Self::Direct { target, .. } => target,
             Self::Live { target, .. } | Self::Linked { target, .. } => {
-                UnitHandle::from_u64(super::ffi::UnitLookup::Live.resolve_in(step.world, target) as u64)
+                super::ffi::UnitLookup::Live.resolve_in(step.world, target)
             }
         };
         let mut queue = UnitStep::for_tick(step.world, worker);
@@ -2828,9 +2828,10 @@ pub fn add_build_target<H: CuHost + ?Sized>(
 
 /// `AddContact(other)`: `other` added to the contacts unless there.
 pub(super) fn add_contact_in(world: &mut crate::World, unit: Option<UnitHandle>, other: Option<UnitHandle>) {
+    let Some(peer) = other else { return };
     if Query::ContactMissing(other).get(world, unit) != 0 {
         super::step::UnitStep::for_tick(world, other).retain();
-        Change::Field(Field::AddContact(other)).apply(world, unit);
+        Change::Field(Field::AddContact(peer)).apply(world, unit);
     }
 }
 
@@ -2841,9 +2842,10 @@ pub fn add_contact<H: CuHost + ?Sized>(
     other: Option<UnitHandle>,
     sim_world: &mut crate::World,
 ) {
+    let Some(peer) = other else { return };
     if h.read_record(unit, Query::ContactMissing(other), sim_world) != 0 {
         h.reference_other(unit, other, sim_world);
-        h.write_record(unit, Change::Field(Field::AddContact(other)), sim_world);
+        h.write_record(unit, Change::Field(Field::AddContact(peer)), sim_world);
     }
 }
 

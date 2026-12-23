@@ -8,7 +8,7 @@ use crate::astar::continent::EeAStarContinentList as List;
 use crate::astar::continent_grid::TilePoint;
 use crate::astar::hull::EeHullPoint;
 use crate::astar::{area_ops, cm_queries, objects};
-use crate::ids::AreaHandle;
+use crate::ids::{AreaHandle, MapHandle};
 
 pub(super) struct Areas<'w> {
     world: &'w crate::World,
@@ -93,7 +93,7 @@ impl<'w> Areas<'w> {
     /// Search concentric rings in script order, then the four sides of each land tile.
     pub fn shore(
         &self,
-        published: u64,
+        published: MapHandle,
         (player, sees_all): (usize, bool),
         [x, y]: [i32; 2],
         [sea, land]: [i32; 2],
@@ -409,7 +409,7 @@ mod tests {
         assert!(a.blocks_wall(1, 0));
         assert_eq!(a.connected([0, 0, 1, 1], false), None);
         assert!(!a.cell_open(0, 0, true, 1));
-        assert_eq!(a.shore(0, (1, false), [0, 0], [0, 0], 2), None);
+        assert_eq!(a.shore(MapHandle::fixture(1), (1, false), [0, 0], [0, 0], 2), None);
     }
 
     #[test]

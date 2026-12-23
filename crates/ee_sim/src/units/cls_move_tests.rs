@@ -47,7 +47,7 @@ pub(crate) struct Mock {
     /// tile heights (absent: off the map)
     pub(crate) tiles: BTreeMap<(i32, i32), f32>,
     /// units standing on a tile
-    pub(crate) on_tile: BTreeMap<(i32, i32), Vec<u64>>,
+    pub(crate) on_tile: BTreeMap<(i32, i32), Vec<Option<UnitHandle>>>,
     /// tiles nobody can stand on
     pub(crate) walls: Vec<Tile>,
     /// the bounded path the path manager answers
@@ -233,7 +233,7 @@ impl MoveHost for Mock {
         t.m[2][3] = l[2];
         t
     }
-    fn occupants(&mut self, [x, y]: Tile, _sim_world: &crate::World) -> Option<Vec<u64>> {
+    fn occupants(&mut self, [x, y]: Tile, _sim_world: &crate::World) -> Option<Vec<Option<UnitHandle>>> {
         self.tiles.contains_key(&(x, y)).then(|| self.on_tile.get(&(x, y)).cloned().unwrap_or_default())
     }
     fn passable_by(&mut self, obj: Option<UnitHandle>, _by: Option<UnitHandle>, _sim_world: &crate::World) -> bool {
@@ -670,7 +670,7 @@ fn melee_sidestep_takes_the_freer_side() {
     m.u(u).active_goal = a;
     m.u(u).cx.mVelocity = 1.0;
     // the side: (-(0), 2, 0) normalized * 2 = (0, 2): left is y + 2, right y - 2; a unit on the left
-    m.on_tile.insert((5, 7), vec![target]);
+    m.on_tile.insert((5, 7), vec![UnitHandle::from_u64(target)]);
     find_path(&mut m, c, UnitHandle::from_u64(u), sim_world);
     assert!(has(&m, "waypoint 5.5 3.5 0 false"));
     assert!(has(&m, "waypoint 7.5 3.5 0 false"));
@@ -737,7 +737,7 @@ fn next_waypoint_notes_a_blocked_tile() {
     let u = m.add(2.5, 2.5, c);
     let b = m.add(4.5, 2.5, c);
     m.u(b).passable = false;
-    m.on_tile.insert((4, 2), vec![b]);
+    m.on_tile.insert((4, 2), vec![UnitHandle::from_u64(b)]);
     m.u(u).waypoints = vec![Ge3DPoint { x: 3.5, y: 2.5, z: 0.0 }, Ge3DPoint { x: 4.5, y: 2.5, z: 0.0 }];
     next_waypoint(&mut m, c, UnitHandle::from_u64(u), sim_world);
     assert_eq!(m.log, [format!("blocking {b}"), "next_waypoint".to_string()]);
@@ -752,7 +752,7 @@ fn next_waypoint_cut_corners() {
     let u = m.add(2.5, 2.5, c);
     let b = m.add(2.5, 3.5, c);
     m.u(b).passable = false;
-    m.on_tile.insert((2, 3), vec![b]);
+    m.on_tile.insert((2, 3), vec![UnitHandle::from_u64(b)]);
     m.u(u).waypoints = vec![Ge3DPoint { x: 3.5, y: 3.5, z: 0.0 }, Ge3DPoint { x: 3.5, y: 3.5, z: 0.0 }];
     // one corner only: not blocked
     next_waypoint(&mut m, c, UnitHandle::from_u64(u), sim_world);

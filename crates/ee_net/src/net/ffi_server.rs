@@ -629,7 +629,7 @@ mod tests {
     use super::*;
     use crate::net::ffi::tests::{io, Call as QueueCall, Log as QueueLog};
     use crate::net::protocol::tests::unused_plugin;
-    use crate::net::server::MsgFlag;
+    use crate::net::server::{MsgFlag, MSG_CLIENT_CONNECTION_REQUEST, MSG_COMMUNICATIONS_TICK_RESPONSE, SLOT_SERVER};
     use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
     use std::sync::Mutex;
 
@@ -765,6 +765,15 @@ mod tests {
     }
 
     fn server_on(plugin: &Arc<Plugin>, network: Option<NetworkGame>, services: Arc<Log>) -> ServerHandle {
+        server_with(plugin, network, Box::new(services), io())
+    }
+
+    fn server_with(
+        plugin: &Arc<Plugin>,
+        network: Option<NetworkGame>,
+        services: Box<dyn ServerServices>,
+        messages: MessageIo,
+    ) -> ServerHandle {
         let args = EeNetSvArgs {
             max_players: 16,
             default_send_interval: 0x15e,
@@ -781,7 +790,7 @@ mod tests {
             network,
         };
         let queue = Arc::new(QueueLog::default());
-        ServerHandle::new(plugin.clone(), Box::new(services), Box::new(queue), io(), &args, Arc::new(Comms::new(0)))
+        ServerHandle::new(plugin.clone(), services, Box::new(queue), messages, &args, Arc::new(Comms::new(0)))
     }
 
     #[test]
@@ -818,6 +827,120 @@ mod tests {
         }
         assert_eq!(server.stop_threads(), Ok(()));
         server.free();
+    }
+
+    /// A message as a number: its type, the sender its bytes name, and the message inside it, as two more bytes.
+    #[derive(Default)]
+    struct Received {
+        senders: Mutex<std::collections::HashMap<Msg, u8>>,
+        /// What came to the game: the type and the sender of each.
+        inputs: Mutex<Vec<(u8, u8)>>,
+    }
+
+    impl ServerServices for Arc<Received> {
+        fn msg_type(&self, m: Msg) -> u8 {
+            m as u8
+        }
+        fn msg_set_slot(&self, m: Msg, originating: bool, slot: u8) {
+            if originating {
+                self.senders.lock().unwrap().insert(m, slot);
+            }
+        }
+        fn msg_flag(&self, _: Msg, _: MsgFlag) -> bool {
+            true
+        }
+        fn msg_slot(&self, m: Msg) -> u8 {
+            self.senders.lock().unwrap().get(&m).copied().unwrap_or((m >> 8) as u8)
+        }
+        fn msg_get(&self, m: Msg, i: u32) -> u32 {
+            u32::from(i == 3 && m >> 16 != 0)
+        }
+        fn msg_add_input(&self, _: Msg, _: Msg) -> bool {
+            false
+        }
+        fn msg_set_s2aw_id(&self, _: Msg, _: u32) {}
+        fn msg_is_response(&self, _: Msg, _: Msg) -> bool {
+            false
+        }
+        fn new_response(&self, _: u8, _: Msg) -> Msg {
+            0
+        }
+        fn boot_player(&self, _: u8, _: bool, _: bool) {}
+        fn server_slot28(&self) -> bool {
+            false
+        }
+        fn test_physics_tick_hold(&self, _: u32) -> Option<u32> {
+            None
+        }
+        fn is_migrating(&self) -> bool {
+            false
+        }
+        fn before_removing_players(&self) {}
+        fn handle_reconnect_wait_timed_out(&self) {}
+        fn player_send_to_slot(&self, _: u8) -> u8 {
+            0xff
+        }
+        fn filter_player_input(&self, m: Msg) -> bool {
+            self.inputs.lock().unwrap().push((self.msg_type(m), self.msg_slot(m)));
+            false
+        }
+        fn prepare_local_input(&self, _: Msg) {}
+        fn is_player_present(&self, _: u8) -> bool {
+            false
+        }
+        fn report_laggers(&self, _: &[u8], _: bool) {}
+        fn process_system_message(&self, _: Msg) {}
+    }
+
+    /// The sender of a client's message is its connection, whatever its bytes say: as a packet of its own and inside
+    /// the answer to a tick.
+    #[test]
+    fn a_client_sends_only_as_itself() {
+        const ORDER: u8 = 0x4d;
+        let runtime = crate::runtime::NetRuntime::new().unwrap();
+        let port = std::net::UdpSocket::bind("0.0.0.0:0").unwrap().local_addr().unwrap().port();
+        let sockets = || -> Arc<Plugin> {
+            let offset = i32::from(port) - 33334;
+            let sockets = crate::net::tokio_host::TokioHost::with_port_offset(runtime.net_handle(), offset);
+            Arc::new(plugin::Tcp::new(Box::new(sockets)))
+        };
+        let received = Arc::new(Received::default());
+        let messages = MessageIo {
+            import: Box::new(|bytes| {
+                let mut inside = [0; 2];
+                inside[..bytes.len() - 4].copy_from_slice(&bytes[4..]);
+                usize::from_le_bytes([bytes[1], bytes[3], inside[0], inside[1], 0, 0, 0, 0])
+            }),
+            // (a number of its own: the same bytes can come alone as well)
+            player_input: |m, _| Some(m >> 16 | 1 << 40),
+            ..io()
+        };
+        let plugin = sockets();
+        let network = Some(NetworkGame { announce: false, adapter: 0 });
+        let server = server_with(&plugin, network, Box::new(received.clone()), messages);
+        assert_eq!(server.get(EeNetSvGet::GameWasPublished), Some(1));
+        assert_eq!(server.start_threads(), Ok(()));
+
+        let client = sockets();
+        client.get_status(); // (the cipher's key)
+        let event = Arc::new(ee_base::ts::Event::new(false));
+        let connection = client.connect(b"127.0.0.1", b"", b"", &event, 0).unwrap();
+        let send = |bytes: &[u8]| client.send(&connection, &mut bytes.to_vec()).unwrap();
+        send(&[0, MSG_CLIENT_CONNECTION_REQUEST, 0xff, 0xff]);
+        // the host's number, two other players' and, as the game's own client writes it, the connection's
+        let named = [SLOT_SERVER, 1, 5, 0];
+        for sender in named {
+            send(&[0, ORDER, 0xff, sender]);
+            send(&[0, MSG_COMMUNICATIONS_TICK_RESPONSE, 0xff, 0, ORDER, sender]);
+        }
+        let patience = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        while received.inputs.lock().unwrap().len() < 2 * named.len() {
+            assert!(std::time::Instant::now() < patience, "{:?}", received.inputs.lock().unwrap());
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert_eq!(server.stop_threads(), Ok(()));
+        server.free();
+        assert_eq!(*received.inputs.lock().unwrap(), [(ORDER, 0); 8], "every order came, as the connection's own");
     }
 
     /// Every call on a freed server's handle: reads `None`, operations [`NetError::Gone`], nothing done.
