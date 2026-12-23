@@ -15,7 +15,7 @@ use crate::units::{cu_body, uck_dispatch};
 pub(super) fn launch(step: &DisasterStep<'_>, at: Ge3DPoint, sim_world: &mut crate::World) {
     MediaRequest::effect(EffectRequest {
         graphic_effect: step.class.effects[0],
-        place: EffectPlace::UnitToPoint { unit: UnitHandle::opt_u64(step.links.mCasterUnit), at, goal_index: 0 },
+        place: EffectPlace::UnitToPoint { unit: step.links.mCasterUnit, at, goal_index: 0 },
     })
     .submit(step.owner, sim_world);
 }
@@ -161,7 +161,7 @@ pub(super) fn bind_target(step: &mut DisasterStep<'_>, mut state: Target, sim_wo
 }
 
 fn attached(unit: UnitHandle) -> EffectPlace<'static> {
-    EffectPlace::Unit { unit: unit.raw_u64(), keeps_unit: false, tag_point: 0, goal_index: 0 }
+    EffectPlace::Unit { unit: Some(unit), keeps_unit: false, tag_point: 0, goal_index: 0 }
 }
 
 #[cfg(not(test))]
@@ -183,7 +183,7 @@ pub(super) fn lightning(
     let place = if kind == Some(0x8) {
         attached(unit)
     } else {
-        EffectPlace::BetweenUnits { from: storm.raw_u64(), to: unit.raw_u64() }
+        EffectPlace::BetweenUnits { from: Some(storm), to: Some(unit) }
     };
     EffectRequest { graphic_effect, place }
 }
@@ -233,14 +233,14 @@ mod tests {
             assert_eq!(pending.is_some(), last);
             assert_eq!(release, None);
             if last {
-                assert_eq!(step.links.mTargetUnit, UnitHandle::from_u64(old.raw_u64()));
+                assert_eq!(step.links.mTargetUnit, Some(old));
                 assert_eq!(world.units().holders(new), Some(1));
                 world.units_mut().remove(key);
                 assert!(replace_target(&mut world, &mut step, &mut release, target).is_none());
             } else {
                 assert_eq!(world.units().holders(key), Some(1));
             }
-            assert_eq!(step.links.mTargetUnit, UnitHandle::from_u64(target.raw_u64()));
+            assert_eq!(step.links.mTargetUnit, Some(target));
             assert_eq!(world.units().holders(new), Some(2));
         }
     }
@@ -261,7 +261,10 @@ mod tests {
         );
         assert_eq!(
             lightning(&world, [UnitHandle::fixture(5), UnitHandle::fixture(7)], graphic(0x40)).place,
-            EffectPlace::BetweenUnits { from: 5, to: 7 }
+            EffectPlace::BetweenUnits {
+                from: crate::ids::UnitHandle::from_u64(5),
+                to: crate::ids::UnitHandle::from_u64(7)
+            }
         );
     }
 }

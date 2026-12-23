@@ -803,7 +803,9 @@ mod multi_world_tests {
         u.physical_model.scale = 1.0;
         let (unit_id, unit) = world.units_mut().insert(u, true);
         world.units_mut().get_mut(unit_id).unwrap().unit.mComplexUnit = Some(unit_id);
-        map.tile_by_array_index_mut(idx as usize).unwrap().add_unit_raw(unit);
+        map.tile_by_array_index_mut(idx as usize)
+            .unwrap()
+            .add_unit_raw(crate::ids::UnitHandle::from_u64(unit).unwrap());
         world.install_map(map);
 
         (TestOwner(Mutex::new(WorldAccess::new(world))), Handles { unit_id, unit, tile, player: player.raw_u64() })
@@ -818,7 +820,7 @@ mod multi_world_tests {
             let unit = world.units_mut().get_mut(h.unit_id).unwrap();
             unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_UNIT;
             unit.unit.mComplexUnit = None;
-            unit.unit.mStats = crate::ids::StatsHandle::from_u64(stats);
+            unit.unit.mStats = Some(stats);
             world.units().holders(h.unit_id).unwrap()
         });
         let mut walk = ImageWalk::new(Images::Single {

@@ -781,7 +781,7 @@ mod tests {
         let stats = world.register_upgrade(stats);
         let mut unit = Box::new(crate::world::Unit::new(true));
         unit.rts.mUnitID = 13;
-        unit.unit.mStats = crate::ids::StatsHandle::from_u64(stats);
+        unit.unit.mStats = Some(stats);
         unit.complex.mPower = 4;
         unit.complex.mPowerRegenTimer = 100;
         unit.complex.mIsBuilt = true;
@@ -862,7 +862,7 @@ mod tests {
         let mut stats = crate::world::UnitClassUpgrade::new(None);
         stats.fields.mMaxVelocity = 1.;
         let mut moving = Box::new(crate::world::Unit::new(true));
-        moving.unit.mStats = crate::ids::StatsHandle::from_u64(world.register_upgrade(stats));
+        moving.unit.mStats = Some(world.register_upgrade(stats));
         moving.unit.mHitPoints = 1;
         moving.complex.mRoll = 0.1;
         let (complex, _) = world.units_mut().insert(moving, false);

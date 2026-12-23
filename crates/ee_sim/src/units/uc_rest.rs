@@ -744,7 +744,7 @@ pub(super) fn create_upgrade(world: &mut crate::World, id: ClassId) -> u64 {
     }
     let projectile = base.links.mProjectileClass.and_then(|id| world.class(id));
     reset_stats(&world.data, &mut upgrade, base, projectile);
-    world.register_upgrade(upgrade)
+    world.register_upgrade(upgrade).raw_u64()
 }
 
 use super::selection::{UpgradeCursor, UpgradeValues};

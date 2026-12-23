@@ -122,7 +122,7 @@ mod tests {
     fn simple_media_precedes_the_final_release_and_both_see_the_link() {
         let mut world = crate::World::new();
         let mut source = Box::new(Unit::new(false));
-        source.unit.mStats = crate::ids::StatsHandle::from_u64(world.register_upgrade(UnitClassUpgrade::new(None)));
+        source.unit.mStats = Some(world.register_upgrade(UnitClassUpgrade::new(None)));
         let (key, unit) = world.units_mut().insert(source, true);
         let id = world.register_doppelganger(Default::default());
         let target = id.to_raw();

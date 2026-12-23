@@ -45,7 +45,7 @@ impl Launch {
         let point = links.mTargetLocation;
         let height = rec::unit_in(world, target).and_then(|u| radius(world, u));
         let at = height.map_or(point, |height| Ge3DPoint { z: height + point.z, ..point });
-        let place = EffectPlace::UnitToPoint { unit: unit.raw_u64(), at, goal_index: 0 };
+        let place = EffectPlace::UnitToPoint { unit: Some(unit), at, goal_index: 0 };
         let request = EffectRequest { graphic_effect, place };
         let observed = if world.shared.recording.active() {
             Some(request)
@@ -136,7 +136,7 @@ mod tests {
         use crate::world::{unit_class_fields::GraphicObjectHandle, UnitClassUpgrade};
         let mut world = World::new();
         let height = geometry.as_ref().and_then(|g| g.initial_radius).unwrap_or_default();
-        let stats = geometry.and_then(|definition| {
+        let stats = geometry.map(|definition| {
             let mut table = GraphicTable::default();
             let mut row = GraphicDefinition::default();
             row.fields.mMediaIndex = 1;
@@ -145,7 +145,7 @@ mod tests {
             assert!(world.graphics().model(handle as u64, 0).is_none());
             let mut stats = UnitClassUpgrade::new(None);
             stats.links.mModel = GraphicObjectHandle::from_raw(handle);
-            StatsHandle::from_u64(world.register_upgrade(stats))
+            world.register_upgrade(stats)
         });
         let mut map = Box::new(Map::new(1.));
         map.terrain.create_flat_mesh(8, 8);
@@ -204,7 +204,7 @@ mod tests {
         assert_eq!(
             owner.update(World::take_outputs).unwrap(),
             [
-                output(0, EffectPlace::UnitToPoint { unit: caster.raw_u64(), at: raised, goal_index: 0 }),
+                output(0, EffectPlace::UnitToPoint { unit: Some(caster), at: raised, goal_index: 0 }),
                 output(1, EffectPlace::Placed { at: Ge3DPoint::new(at.x, at.y, ground + 0.05) }),
                 output(2, EffectPlace::Placed { at: Ge3DPoint::new(8., 3., 1.5 + height * 1.5) })
             ]

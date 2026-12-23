@@ -3,7 +3,6 @@
 //! from the same sequence during registration, after their setup runs.
 
 use crate::gfx::effect_reads::EffectScope;
-use ee_sim::ids::UnitHandle;
 use ee_sim::world::effects::{EffectHandle, EffectPlace, EffectRequest};
 
 use crate::gfx::manager_obj::{self as fm, EeGfxEffectArgs};
@@ -15,19 +14,19 @@ pub fn args_of<'a>(request: &EffectRequest<'a>) -> Option<EeGfxEffectArgs<'a>> {
     match request.place {
         EffectPlace::Unit { unit, keeps_unit, tag_point, goal_index } => {
             a.entry = EffectEntry::Unit;
-            a.unit = UnitHandle::from_u64(unit);
+            a.unit = unit;
             a.keeps_unit = keeps_unit;
             a.tag_point = tag_point;
             a.goal_index = goal_index;
         }
         EffectPlace::BetweenUnits { from, to } => {
             a.entry = EffectEntry::BetweenUnits;
-            a.unit = UnitHandle::from_u64(from);
-            a.to_unit = UnitHandle::from_u64(to);
+            a.unit = from;
+            a.to_unit = to;
         }
         EffectPlace::UnitToPoint { unit, at, goal_index } => {
             a.entry = EffectEntry::UnitToPoint;
-            a.unit = UnitHandle::from_u64(unit);
+            a.unit = unit;
             a.at = at;
             a.goal_index = goal_index;
         }

@@ -400,7 +400,7 @@ fn group_speed_takes_precedence_until_the_group_splits_or_retires() {
     let mut stats = crate::world::UnitClassUpgrade::new(None);
     stats.fields.mInverseMaxVelocity = 0.25;
     let mut unit = Box::new(crate::world::Unit::new(true));
-    unit.unit.mStats = crate::ids::StatsHandle::from_u64(world.register_upgrade(stats));
+    unit.unit.mStats = Some(world.register_upgrade(stats));
     let group = world.groups_mut().alloc(Default::default());
     unit.complex.mActiveGroup = Some(group);
     let (id, _) = world.units_mut().insert(unit, false);
@@ -450,7 +450,7 @@ fn healing_uses_base_sight_before_the_zero_range_fallback() {
     stats.fields.mLineOfSight = 4.;
     let stats = world.register_upgrade(stats);
     let mut unit = Box::new(crate::world::Unit::new(true));
-    unit.unit.mStats = crate::ids::StatsHandle::from_u64(stats);
+    unit.unit.mStats = Some(stats);
     unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     unit.complex.mSight = 1.5;
     let (_, handle) = world.units_mut().insert(unit, false);

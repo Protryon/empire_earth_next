@@ -1405,13 +1405,13 @@ mod tests {
                 Request::UnloadButtons,
                 Request::Unload,
             ] {
-                owner.update(|world| game::player_media(owner, handle, 0, request, world));
+                owner.update(|world| game::player_media(owner, handle.raw_u64(), 0, request, world));
                 results.push(owner.inspect(|w| {
                     let u = w.upgrade(handle).unwrap();
                     (u.fields.mMediaCount, u.fields.mButtonLoadCount)
                 }));
             }
-            owner.update(|world| game::destroy_upgrade(owner, handle, world));
+            owner.update(|world| game::destroy_upgrade(owner, handle.raw_u64(), world));
             assert!(owner.inspect(|w| w.upgrade(handle).is_none()));
             results
         }
@@ -1444,10 +1444,10 @@ mod tests {
                 world.register_upgrade(upgrade)
             });
             for request in [Request::Load(0x7f), Request::Unload] {
-                game::player_media(owner, handle, 0, request, sim_world);
+                game::player_media(owner, handle.raw_u64(), 0, request, sim_world);
                 assert_eq!(owner.inspect(|world| world.upgrade(handle).unwrap().links.media_slot(slot)), 7);
             }
-            game::destroy_upgrade(owner, handle, sim_world);
+            game::destroy_upgrade(owner, handle.raw_u64(), sim_world);
         }
         exercise(&WorldCell::isolated(), sim_world);
         exercise(&WorldStore::default(), sim_world);

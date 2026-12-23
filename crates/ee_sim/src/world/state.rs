@@ -26,8 +26,8 @@ use crate::arena::Arena;
 use crate::astar::objects::{Area, AreaTable, TownTable};
 use crate::geom::graphic_store::GraphicTable;
 use crate::ids::{
-    AreaId, AtcId, ClassId, DoppelgangerId, GhostId, GoalId, GroupId, PlayerHandle, PlayerId, PlayerKey, SavedUnitId,
-    UnitId,
+    AreaId, AtcId, ClassId, DoppelgangerId, GhostId, GoalId, GroupId, HandleKey, MapHandle, PlayerHandle, PlayerId,
+    PlayerKey, SavedUnitId, StatsHandle, TileHandle, UnitHandleKey, UnitId,
 };
 use crate::scenario::store::ScenarioStore;
 use crate::units::atc::EeUnitsAtc;
@@ -561,55 +561,48 @@ impl World {
     }
 
     /// Registers an owned [`UnitClassUpgrade`] in this world and returns its handle.
-    pub fn register_upgrade(&mut self, mut obj: Box<UnitClassUpgrade>) -> u64 {
+    pub fn register_upgrade(&mut self, mut obj: Box<UnitClassUpgrade>) -> StatsHandle {
         let key = self.upgrade_keys.issue();
         obj.key = Some(key);
-        let handle = key.raw_u64();
-        self.upgrades.insert(handle, obj);
-        handle
+        self.upgrades.insert(key.raw_u64(), obj);
+        key
     }
 
     /// Returns `true` if `handle` names a live [`UnitClassUpgrade`] owned by this world.
-    pub fn is_live_upgrade(&self, handle: u64) -> bool {
-        handle != 0 && self.upgrades.contains(handle)
+    pub fn is_live_upgrade(&self, handle: impl HandleKey<StatsHandle>) -> bool {
+        handle.key().is_some_and(|handle| self.upgrades.contains(handle.raw_u64()))
     }
 
     /// Shared checked access to a live [`UnitClassUpgrade`] by handle.
-    pub fn upgrade(&self, handle: u64) -> Option<&UnitClassUpgrade> {
-        if handle == 0 {
-            return None;
-        }
-        self.upgrades.get(handle).map(Box::as_ref)
+    pub fn upgrade(&self, handle: impl HandleKey<StatsHandle>) -> Option<&UnitClassUpgrade> {
+        self.upgrades.get(handle.key()?.raw_u64()).map(Box::as_ref)
     }
 
     /// Mutable checked access to a live [`UnitClassUpgrade`] by handle.
-    pub fn upgrade_mut(&mut self, handle: u64) -> Option<&mut UnitClassUpgrade> {
-        if handle == 0 {
-            return None;
-        }
-        self.upgrades.get_mut(handle).map(Box::as_mut)
+    pub fn upgrade_mut(&mut self, handle: impl HandleKey<StatsHandle>) -> Option<&mut UnitClassUpgrade> {
+        self.upgrades.get_mut(handle.key()?.raw_u64()).map(Box::as_mut)
     }
 
     /// Borrow the disjoint parts used during an upgrade without resolving class pointers.
-    pub fn upgrade_and_class_table_mut(&mut self, handle: u64) -> Option<(&mut UnitClassUpgrade, &UnitClassTable)> {
+    pub fn upgrade_and_class_table_mut(
+        &mut self,
+        handle: impl HandleKey<StatsHandle>,
+    ) -> Option<(&mut UnitClassUpgrade, &UnitClassTable)> {
         self.upgrade_with_data_mut(handle).map(|(upgrade, classes, _)| (upgrade, classes))
     }
 
     /// A level change reads both class links and upgrade factors from this world.
     pub fn upgrade_with_data_mut(
         &mut self,
-        handle: u64,
+        handle: impl HandleKey<StatsHandle>,
     ) -> Option<(&mut UnitClassUpgrade, &UnitClassTable, &ee_data::tables::SimulationData)> {
-        let upgrade = self.upgrades.get_mut(handle)?;
+        let upgrade = self.upgrades.get_mut(handle.key()?.raw_u64())?;
         Some((upgrade.as_mut(), &self.unit_classes, &self.data))
     }
 
     /// Removes a live [`UnitClassUpgrade`] from this world and returns ownership to the caller.
-    pub fn remove_upgrade(&mut self, handle: u64) -> Option<Box<UnitClassUpgrade>> {
-        if handle == 0 {
-            return None;
-        }
-        let mut upgrade = self.upgrades.remove(handle)?;
+    pub fn remove_upgrade(&mut self, handle: impl HandleKey<StatsHandle>) -> Option<Box<UnitClassUpgrade>> {
+        let mut upgrade = self.upgrades.remove(handle.key()?.raw_u64())?;
         // The loader can no longer find it to finish.
         upgrade.loading_media = false;
         upgrade.loading_buttons = false;
@@ -857,20 +850,21 @@ impl World {
     }
 
     /// Shared access to the installed [`Map`] whose handle is `handle`, if present.
-    pub fn map_by_handle(&self, handle: u64) -> Option<&Map> {
-        self.maps.iter().find(|m| m.as_handle() == handle).map(|m| &**m)
+    pub fn map_by_handle(&self, handle: impl HandleKey<MapHandle>) -> Option<&Map> {
+        let key = handle.key()?;
+        self.maps.iter().find(|m| m.key() == Some(key)).map(|m| &**m)
     }
 
     /// Locate an editor or live tile without dereferencing the incoming handle.
-    pub(crate) fn map_for_tile(&self, tile: u64) -> Option<&Map> {
+    pub(crate) fn map_for_tile(&self, tile: impl HandleKey<TileHandle>) -> Option<&Map> {
         self.maps.iter().find(|m| m.array_index_of_handle(tile).is_some()).map(Box::as_ref)
     }
 
     /// Resolve a tile against every installed map, including a staged replacement.
-    pub fn tile_by_handle(&self, key: u64) -> Option<&super::Tile> {
+    pub fn tile_by_handle(&self, key: impl HandleKey<TileHandle>) -> Option<&super::Tile> {
         self.maps.iter().find_map(|m| m.tile_by_array_index(m.array_index_of_handle(key)? as usize))
     }
-    pub fn tile_by_handle_mut(&mut self, key: u64) -> Option<&mut super::Tile> {
+    pub fn tile_by_handle_mut(&mut self, key: impl HandleKey<TileHandle>) -> Option<&mut super::Tile> {
         self.maps.iter_mut().find_map(|m| {
             let i = m.array_index_of_handle(key)?;
             m.tile_by_array_index_mut(i as usize)
@@ -878,8 +872,9 @@ impl World {
     }
 
     /// Mutable access to the installed [`Map`] whose handle is `handle`, if present.
-    pub fn map_by_handle_mut(&mut self, handle: u64) -> Option<&mut Map> {
-        self.maps.iter_mut().find(|m| m.as_handle() == handle).map(|m| &mut **m)
+    pub fn map_by_handle_mut(&mut self, handle: impl HandleKey<MapHandle>) -> Option<&mut Map> {
+        let key = handle.key()?;
+        self.maps.iter_mut().find(|m| m.key() == Some(key)).map(|m| &mut **m)
     }
 
     /// Give `map` and its tiles the handles they will have in this world, for a header that names the map before it is
@@ -905,8 +900,9 @@ impl World {
     }
 
     /// Removes and returns the map whose handle is `handle`, if it is one of this world's.
-    pub fn remove_map(&mut self, handle: u64) -> Option<Box<Map>> {
-        let index = self.maps.iter().position(|m| m.as_handle() == handle)?;
+    pub fn remove_map(&mut self, handle: impl HandleKey<MapHandle>) -> Option<Box<Map>> {
+        let key = handle.key()?;
+        let index = self.maps.iter().position(|m| m.key() == Some(key))?;
         Some(self.maps.remove(index))
     }
 
@@ -1036,8 +1032,8 @@ impl World {
         self.units.id_by_saved(saved)
     }
 
-    /// Looks up the [`UnitId`] for a transitional `u64` unit handle.
-    pub fn unit_id_of_handle(&self, handle: u64) -> Option<UnitId> {
+    /// Looks up the [`UnitId`] of a unit handle.
+    pub fn unit_id_of_handle(&self, handle: impl UnitHandleKey) -> Option<UnitId> {
         self.units.id_of_handle(handle)
     }
 

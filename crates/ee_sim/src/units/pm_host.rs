@@ -569,7 +569,9 @@ impl PmHost for Game<'_> {
             .read(
                 self.owner,
                 |_, map| {
-                    map.tile(i64::from(x), i64::from(y)).map(crate::world::Tile::unit_snapshot).unwrap_or_default()
+                    map.tile(i64::from(x), i64::from(y))
+                        .map(|t| t.units().iter().map(|unit| unit.raw_u64()).collect())
+                        .unwrap_or_default()
                 },
                 sim_world,
             )

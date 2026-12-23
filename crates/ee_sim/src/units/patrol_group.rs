@@ -530,7 +530,8 @@ fn insert_created(world: &mut crate::World, group: u64, after: u64, unit: u64) {
 fn append_after(world: &mut crate::World, group: u64, at: [i32; 2]) -> Option<u64> {
     let route = world.patrol_groups().get_raw(group).expect("live patrol group");
     let first = route.points.first().copied().unwrap_or(0);
-    if first != 0 && world.map().and_then(|m| m.tile(at[0].into(), at[1].into())).is_some_and(|t| t.has_unit(first)) {
+    let tile = world.map().and_then(|m| m.tile(at[0].into(), at[1].into()));
+    if crate::ids::UnitHandle::from_u64(first).zip(tile).is_some_and(|(first, tile)| tile.has_unit(first)) {
         world.patrol_groups_mut().get_raw_mut(group).unwrap().fields.is_loop = true;
         None
     } else {
