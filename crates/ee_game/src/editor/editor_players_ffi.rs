@@ -456,9 +456,9 @@ impl PlayersHost for Host {
     }
 }
 
-pub(crate) fn create(form: FormKey, index: &mut u32, sim_world: &mut ee_sim::World) -> std::sync::Arc<Tab> {
+pub(crate) fn create(form: FormKey, index: &mut u32, sim_world: &mut ee_sim::World) -> std::rc::Rc<Tab> {
     let (model, owner, _) = crate::editor::editor_form_ffi::building_tab(form);
     let mut host = Host(owner);
     let players = Players::new(&mut host, index, model, owner, sim_world);
-    std::sync::Arc::new(Tab { players, host })
+    std::rc::Rc::new(Tab { players, host })
 }

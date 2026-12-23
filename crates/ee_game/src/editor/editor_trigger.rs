@@ -4,7 +4,7 @@
 //! A host call can come back into the screen (an operator combo's selection changes the operator): it is only used
 //! through `&self`; the rows' first indexes are atomic.
 
-use std::sync::atomic::{AtomicI32, Ordering};
+use std::cell::Cell;
 
 use ee_sim::scenario::trigger_members::TriggerList;
 
@@ -234,8 +234,8 @@ impl TriggerOptions {
 pub struct Trigger {
     model: crate::editor::editor_form::SharedEditorModel,
     /// the first condition and effect the rows show
-    pub first_condition: AtomicI32,
-    pub first_effect: AtomicI32,
+    pub first_condition: Cell<i32>,
+    pub first_effect: Cell<i32>,
 }
 
 impl Trigger {
@@ -245,7 +245,7 @@ impl Trigger {
     }
 
     /// The first condition or effect the rows show.
-    fn first(&self, list: TriggerList) -> &AtomicI32 {
+    fn first(&self, list: TriggerList) -> &Cell<i32> {
         match list {
             TriggerList::Conditions => &self.first_condition,
             TriggerList::Effects => &self.first_effect,
@@ -255,8 +255,8 @@ impl Trigger {
     /// The scenario's trigger list changed; deleting, duplicating and adding show the rows from the start.
     pub fn edit_list<H: TriggerPageHost + ?Sized>(&self, h: &mut H, edit: ListEdit, sim_world: &mut ee_sim::World) {
         if matches!(edit, ListEdit::Delete(_) | ListEdit::Duplicate(_) | ListEdit::New) {
-            self.first_condition.store(0, Ordering::Relaxed);
-            self.first_effect.store(0, Ordering::Relaxed);
+            self.first_condition.set(0);
+            self.first_effect.set(0);
         }
         h.edit_list(edit, sim_world);
     }
@@ -270,7 +270,7 @@ impl Trigger {
     ) {
         let rows =
             TriggerRows { condition_names: conditions.into(), effect_names: effects.into(), ..Default::default() };
-        self.model.lock().trigger_rows = rows;
+        self.model.edit().trigger_rows = rows;
         h.activate(sim_world);
     }
 
@@ -278,7 +278,7 @@ impl Trigger {
     pub fn store<H: TriggerPageHost + ?Sized>(&self, h: &mut H, selection: u32, sim_world: &mut ee_sim::World) {
         let Some(stored) = h.trigger(selection, sim_world) else { return };
         h.store_texts(selection, sim_world);
-        let options = self.model.lock().trigger_options.clone();
+        let options = self.model.edit().trigger_options.clone();
         let settings = TriggerSettings {
             on: options.on,
             duration: if options.timer { options.seconds() as u32 } else { 0 },
@@ -286,10 +286,10 @@ impl Trigger {
             cinematic: options.cinematic,
         };
         h.set_settings(selection, settings, sim_world);
-        let rows = self.model.lock().trigger_rows.clone();
+        let rows = self.model.edit().trigger_rows.clone();
         // a row past the last clause has nothing to write to
         let clause = |list, slot: usize| {
-            let index = self.first(list).load(Ordering::Relaxed) + slot as i32;
+            let index = self.first(list).get() + slot as i32;
             ((index as u32) < stored.count(list)).then_some(index as usize)
         };
         for (slot, row) in rows.conditions.iter().enumerate() {
@@ -328,17 +328,17 @@ impl Trigger {
             }
         };
         let operator = {
-            let model = self.model.lock();
+            let model = self.model.edit();
             match list {
                 TriggerList::Conditions => model.trigger_rows.conditions[row].operator,
                 TriggerList::Effects => model.trigger_rows.effects[row].operator,
             }
         };
         let first = self.first(list);
-        let index = first.load(Ordering::Relaxed) + row as i32;
+        let index = first.get() + row as i32;
         h.set_operator(selection, (list, index as u32 as usize), operator, sim_world);
         if row == 1 {
-            first.store(first.load(Ordering::Relaxed) + 1, Ordering::Relaxed);
+            first.set(first.get() + 1);
         }
         self.load(h, selection, sim_world);
     }
@@ -354,15 +354,12 @@ impl Trigger {
     ) {
         self.store(h, selection, sim_world);
         let first = if step < 2 { &self.first_condition } else { &self.first_effect };
-        first.store(
-            if step.is_multiple_of(2) { first.load(Ordering::Relaxed) - 1 } else { first.load(Ordering::Relaxed) + 1 },
-            Ordering::Relaxed,
-        );
+        first.set(if step.is_multiple_of(2) { first.get() - 1 } else { first.get() + 1 });
         self.load(h, selection, sim_world);
     }
 
     pub fn show_options(&self, visible: bool) {
-        self.model.lock().trigger_options.visible = visible;
+        self.model.edit().trigger_options.visible = visible;
     }
 
     /// Reload both visible row pairs, resetting the window when it extends past the final clause.
@@ -371,7 +368,7 @@ impl Trigger {
         let Some(stored) = h.trigger(selection, sim_world) else { return };
         h.show_texts(selection, sim_world);
         {
-            let mut model = self.model.lock();
+            let mut model = self.model.edit();
             let settings = stored.settings;
             model.trigger_options = TriggerOptions {
                 on: settings.on,
@@ -384,13 +381,13 @@ impl Trigger {
         }
         let window = |list| {
             let (first, count) = (self.first(list), stored.count(list));
-            if first.load(Ordering::Relaxed) as u32 >= count.wrapping_sub(1) {
-                first.store(0, Ordering::Relaxed);
+            if first.get() as u32 >= count.wrapping_sub(1) {
+                first.set(0);
             }
-            ClauseWindow { first: first.load(Ordering::Relaxed) as u32, count }
+            ClauseWindow { first: first.get() as u32, count }
         };
         let (conditions, effects) = (window(TriggerList::Conditions), window(TriggerList::Effects));
-        let mut rows = self.model.lock().trigger_rows.clone();
+        let mut rows = self.model.edit().trigger_rows.clone();
         for (slot, row) in rows.conditions.iter_mut().enumerate() {
             match stored.conditions.get(conditions.first as usize + slot) {
                 Some(clause) => {
@@ -411,7 +408,7 @@ impl Trigger {
                 None => *row = TriggerRow::default(),
             }
         }
-        let mut model = self.model.lock();
+        let mut model = self.model.edit();
         model.trigger_rows = rows;
         model.trigger_statement = Some(TriggerStatement { conditions, effects });
     }
@@ -437,12 +434,12 @@ impl Trigger {
             }
         };
         let first = self.first(list);
-        let clause = (first.load(Ordering::Relaxed) + row) as u32 as usize;
+        let clause = (first.get() + row) as u32 as usize;
         h.delete_clause(selection, (list, clause), sim_world);
         let count = h.trigger(selection, sim_world).map_or(0, |trigger| trigger.count(list));
-        let index = first.load(Ordering::Relaxed) as u32;
+        let index = first.get() as u32;
         if index.wrapping_add(1) == count && index > 0 {
-            first.store(index as i32 - 1, Ordering::Relaxed);
+            first.set(index as i32 - 1);
         }
         self.load(h, selection, sim_world);
     }
@@ -563,7 +560,7 @@ mod tests {
         let (mut h, t, index) = made();
         assert_eq!(index, 151);
         t.activate(&mut h, vec!["Always True".into(), "A".into()], vec!["Do Nothing".into()], sim_world);
-        let mut model = t.model.lock();
+        let mut model = t.model.edit();
         let rows = &mut model.trigger_rows;
         rows.edit(ClauseEdit::Select(0x9ce, 1));
         rows.edit(ClauseEdit::Select(0x9ce, 9));
@@ -589,22 +586,22 @@ mod tests {
         h.stored.effects = vec![effect(30, 7, 0)];
         h.stored.settings.duration = 12;
         t.load(&mut h, 0, sim_world);
-        let rows = t.model.lock().trigger_rows.clone();
+        let rows = t.model.edit().trigger_rows.clone();
         assert!(rows.conditions[0].negated);
         assert_eq!(rows.conditions[0].target, 4);
         assert_eq!(rows.conditions[0].operator, EE_SCREENS_SETR_AND);
         assert_eq!(rows.conditions[1].operator, EE_SCREENS_SETR_END);
         assert_eq!(&*rows.effects[0].delay, "30");
-        assert!(t.model.lock().trigger_options.timer);
-        assert_eq!(t.model.lock().trigger_options.seconds(), 12);
-        let statement = t.model.lock().trigger_statement.unwrap();
+        assert!(t.model.edit().trigger_options.timer);
+        assert_eq!(t.model.edit().trigger_options.seconds(), 12);
+        let statement = t.model.edit().trigger_statement.unwrap();
         assert_eq!(statement.conditions, ClauseWindow { first: 0, count: 2 });
         assert_eq!(statement.effects, ClauseWindow { first: 0, count: 1 });
-        t.model.lock().trigger_rows.conditions[1].target = 9;
-        t.model.lock().trigger_rows.edit(ClauseEdit::Negate(1, true));
-        t.model.lock().trigger_rows.edit(ClauseEdit::Delay(0, "45".into()));
-        t.model.lock().trigger_options.timer = false;
-        t.model.lock().trigger_options.cinematic = true;
+        t.model.edit().trigger_rows.conditions[1].target = 9;
+        t.model.edit().trigger_rows.edit(ClauseEdit::Negate(1, true));
+        t.model.edit().trigger_rows.edit(ClauseEdit::Delay(0, "45".into()));
+        t.model.edit().trigger_options.timer = false;
+        t.model.edit().trigger_options.cinematic = true;
         t.store(&mut h, 0, sim_world);
         assert_eq!(h.stored.conditions[1], condition(true, 9, 0));
         assert_eq!(h.stored.effects[0], effect(45, 7, 0));
@@ -615,11 +612,11 @@ mod tests {
     fn a_missing_trigger_is_neither_loaded_nor_stored() {
         let sim_world = &mut ee_sim::World::new();
         let (mut h, t, _) = made();
-        t.model.lock().trigger_options.on = true;
+        t.model.edit().trigger_options.on = true;
         t.store(&mut h, 1, sim_world);
         t.load(&mut h, 1, sim_world);
         assert_eq!((h.stored, h.shown), (StoredTrigger::default(), 0));
-        assert_eq!(t.model.lock().trigger_statement, None);
+        assert_eq!(t.model.edit().trigger_statement, None);
     }
 
     #[test]
@@ -629,22 +626,22 @@ mod tests {
         h.stored.conditions = vec![condition(false, 1, 1), condition(false, 2, 0)];
         h.stored.effects = vec![effect(0, 3, 0)];
         t.load(&mut h, 0, sim_world);
-        t.model.lock().trigger_rows.edit(ClauseEdit::Select(0x9d1, 1));
+        t.model.edit().trigger_rows.edit(ClauseEdit::Select(0x9d1, 1));
         t.change_operator(&mut h, 0, EE_SCREENS_SETR_SECOND_CONDITION_OPERATOR, sim_world);
         assert_eq!(h.stored.conditions.len(), 3);
         assert_eq!(h.stored.conditions[1].operator, 2);
-        assert_eq!(t.first_condition.load(Ordering::Relaxed), 1);
-        assert_eq!(t.model.lock().trigger_statement.unwrap().conditions, ClauseWindow { first: 1, count: 3 });
+        assert_eq!(t.first_condition.get(), 1);
+        assert_eq!(t.model.edit().trigger_statement.unwrap().conditions, ClauseWindow { first: 1, count: 3 });
         t.remove_entry(&mut h, 0, EE_SCREENS_SETR_REMOVE_SECOND_CONDITION, sim_world);
         assert_eq!(h.stored.conditions.len(), 2);
-        assert_eq!(t.first_condition.load(Ordering::Relaxed), 0);
+        assert_eq!(t.first_condition.get(), 0);
         t.step(&mut h, 0, 3, sim_world);
-        assert_eq!(t.first_effect.load(Ordering::Relaxed), 0); // a single effect: back at the start on the load
-        t.first_condition.store(1, Ordering::Relaxed);
+        assert_eq!(t.first_effect.get(), 0); // a single effect: back at the start on the load
+        t.first_condition.set(1);
         t.edit_list(&mut h, ListEdit::MoveUp(3), sim_world);
-        assert_eq!(t.first_condition.load(Ordering::Relaxed), 1);
+        assert_eq!(t.first_condition.get(), 1);
         t.edit_list(&mut h, ListEdit::New, sim_world);
-        assert_eq!(t.first_condition.load(Ordering::Relaxed), 0);
+        assert_eq!(t.first_condition.get(), 0);
         assert_eq!(h.edits, [ListEdit::MoveUp(3), ListEdit::New]);
     }
 }

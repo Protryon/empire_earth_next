@@ -162,7 +162,7 @@ impl MapTab {
     /// No model guard crosses a world operation. Creating a blank map re-enters the editor for its elevation.
     pub(in crate::editor) fn create_from_model(&self, host: &mut impl MapHost) {
         let (mode, draft) = {
-            let mut model = self.model.lock();
+            let mut model = self.model.edit();
             model.map_elevation = if model.map_mode == MapMode::Blank { model.map.elevation() } else { None };
             (model.map_mode, model.map.clone())
         };
@@ -179,7 +179,7 @@ impl MapTab {
             MapMode::Random | MapMode::Seeded => {
                 if mode == MapMode::Random {
                     let seed = host.draw_seed();
-                    self.model.lock().map_mut().drawn_seed = seed;
+                    self.model.edit().map_mut().drawn_seed = seed;
                 } else {
                     host.set_seed(draft.seed.parse().unwrap_or_default());
                 }

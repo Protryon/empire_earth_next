@@ -235,7 +235,7 @@ pub trait ObjectHost {
 
     /// The units selected in the editor.
     fn clear_selection(&mut self, sim_world: &mut ee_sim::World);
-    fn selected_ids(&mut self) -> Vec<u32>;
+    fn selected_ids(&mut self, sim_world: &ee_sim::World) -> Vec<u32>;
     /// The class name of the selected unit `index`.
     fn selected_class_name(&mut self, index: u32, sim_world: &ee_sim::World) -> Option<Vec<u8>>;
 
@@ -472,7 +472,7 @@ impl Object {
     ) -> Object {
         let o = Object { model };
         let view = h.pointer().view;
-        o.model.lock().object_selection = selection::Selection::new(*index, view);
+        o.model.edit().object_selection = selection::Selection::new(*index, view);
         use crate::editor::editor_selt::{c_format, EeScreensSeltArg};
         use crate::editor::editor_seplx::{EE_SCREENS_SEPX_IDS_SET, EE_SCREENS_SEPX_IDS_UNIT_FAMILY_FIRST};
         let mut families: Vec<_> = (0..EE_SCREENS_SEOB_FAMILIES)
@@ -484,7 +484,7 @@ impl Object {
             families.push((EE_SCREENS_SEOB_FAMILIES + id, label));
         }
         {
-            let mut model = o.model.lock();
+            let mut model = o.model.edit();
             model.object_fields.families.entries = families.into();
             model.object_fields.font_height = font_height as u32;
         }
@@ -494,7 +494,7 @@ impl Object {
     }
 
     pub(super) fn cancel_active_selection(&self) -> bool {
-        self.model.lock().object_selection.cancel()
+        self.model.edit().object_selection.cancel()
     }
 
     pub fn destroy<H: ObjectHost + ?Sized>(&self, h: &mut H, sim_world: &mut ee_sim::World) {
@@ -509,11 +509,11 @@ impl Object {
     }
 
     pub fn clear_unit_ids(&self) {
-        self.model.lock().object_fields.unit_ids = Default::default();
+        self.model.edit().object_fields.unit_ids = Default::default();
     }
 
     pub fn clear_unit_list(&self) {
-        let mut m = self.model.lock();
+        let mut m = self.model.edit();
         m.object_fields.unit_labels = Default::default();
         m.object_fields.unit_line = None;
     }
@@ -537,22 +537,22 @@ impl Object {
         let players = h.player_count();
         h.activate(sim_world);
         {
-            let mut model = self.model.lock();
+            let mut model = self.model.edit();
             model.object_fields.player_count = players;
             model.object_fields.player_lines = [None; 3];
         }
         let areas = h.scenario_names(ee_sim::scenario::lists::NameList::Areas, sim_world);
         {
-            let mut model = self.model.lock();
+            let mut model = self.model.edit();
             model.object_fields.area_names = areas.into();
             model.object_fields.references[ObjectReference::Area as usize] = None;
         }
-        if self.model.lock().object_fields.classes.entries.is_empty() {
+        if self.model.edit().object_fields.classes.entries.is_empty() {
             let mut classes = h.object_classes(sim_world);
             classes.truncate(4096);
-            self.model.lock().object_fields.classes.entries = classes.into();
+            self.model.edit().object_fields.classes.entries = classes.into();
         }
-        self.model.lock().object_fields.state_line = None;
+        self.model.edit().object_fields.state_line = None;
     }
 
     /// `Store`: the controls written into the scenario object of the entry `selection`: its name (the trigger
@@ -563,7 +563,7 @@ impl Object {
         h.store_name(e, sim_world);
         let on_map = self.is_select_on_map();
         let (fields, counts, attributes) = {
-            let mut model = self.model.lock();
+            let mut model = self.model.edit();
             let counts = model.object_fields.counts.store();
             let attributes = model.object_fields.attributes.store();
             (model.object_fields.clone(), counts, attributes)
@@ -622,7 +622,7 @@ impl Object {
         self.cancel_selection(h, sim_world);
         let objects = h.scenario_names(ee_sim::scenario::lists::NameList::Objects, sim_world);
         {
-            let mut model = self.model.lock();
+            let mut model = self.model.edit();
             model.object_fields.object_names = objects.into();
             model.object_fields.references[ObjectReference::Parent as usize] = None;
             model.object_fields.references[ObjectReference::Near as usize] = None;
@@ -630,7 +630,7 @@ impl Object {
         h.show_name(e, sim_world);
         let mode = if h.fields(e, sim_world).mIsSelectOnMap { ObjectMode::Map } else { ObjectMode::Specification };
         // A radio change used to synchronously clear the old selection and update the generated name.
-        if self.model.lock().object_mode != mode {
+        if self.model.edit().object_mode != mode {
             mode_changed(mode, sim_world);
         }
         h.clear_selection(sim_world);
@@ -638,7 +638,7 @@ impl Object {
         h.restore_units(e, sim_world);
         let mut object = h.fields(e, sim_world);
         {
-            let mut model = self.model.lock();
+            let mut model = self.model.edit();
             let fields = &mut model.object_fields;
             fields.counts = ObjectRange::new(object.mMinCount, object.mMaxCount);
             fields.dynamic = object.mIsDynamic;
@@ -670,7 +670,7 @@ impl Object {
     pub fn update_selection<H: ObjectHost + ?Sized>(&self, h: &mut H, selection: u32, sim_world: &mut ee_sim::World) {
         let map = self.is_select_on_map();
         if map {
-            let ids = h.selected_ids();
+            let ids = h.selected_ids(sim_world);
             let mut labels = Vec::with_capacity(ids.len());
             let mut label = String::new();
             for i in 0..ids.len() as u32 {
@@ -680,7 +680,7 @@ impl Object {
                 }
                 labels.push(label.clone());
             }
-            let mut m = self.model.lock();
+            let mut m = self.model.edit();
             m.object_fields.unit_ids = ids.into();
             m.object_fields.unit_labels = labels.into();
             m.object_fields.unit_line = None;
@@ -692,7 +692,7 @@ impl Object {
         }
         let mut type_name: Vec<u8>;
         if self.is_select_on_map() {
-            let ids = h.selected_ids();
+            let ids = h.selected_ids(sim_world);
             if let Some(id) = ids.first() {
                 type_name = h.selected_class_name(0, sim_world).unwrap_or_default();
                 type_name.extend_from_slice(format!("{}", id % 1000).as_bytes());
@@ -703,17 +703,17 @@ impl Object {
                 type_name.push(b'+');
             }
         } else {
-            let parent = self.model.lock().object_fields.references[ObjectReference::Parent as usize].unwrap_or(NONE);
+            let parent = self.model.edit().object_fields.references[ObjectReference::Parent as usize].unwrap_or(NONE);
             if parent == 0 {
                 let selected = {
-                    let m = self.model.lock();
+                    let m = self.model.edit();
                     m.object_fields.classes.name().or_else(|| m.object_fields.families.name())
                 };
                 if let Some(name) = selected {
                     type_name = name;
                 } else {
                     let (list, row) = {
-                        let m = self.model.lock();
+                        let m = self.model.edit();
                         let fields = &m.object_fields;
                         (ObjectPlayer::Owner.list(fields), fields.player_lines[ObjectPlayer::Owner as usize])
                     };
@@ -725,7 +725,7 @@ impl Object {
                 type_name = b"#:".to_vec();
                 type_name.extend(h.name(parent, sim_world).unwrap_or_default());
             }
-            if self.model.lock().object_fields.dynamic {
+            if self.model.edit().object_fields.dynamic {
                 type_name.push(b'*');
             }
         }
@@ -736,11 +736,11 @@ impl Object {
     }
 
     pub fn is_select_on_map(&self) -> bool {
-        self.model.lock().object_mode == ObjectMode::Map
+        self.model.edit().object_mode == ObjectMode::Map
     }
 
     pub fn set_mode(&self, mode: ObjectMode) {
-        self.model.lock().object_mode = mode;
+        self.model.edit().object_mode = mode;
     }
 
     /// The editor sends pointer samples while the map-selection page is active.
@@ -750,7 +750,7 @@ impl Object {
             return;
         }
         let input = h.pointer();
-        let gesture = self.model.lock().object_selection.update(ee_base::math::types::Ge2DPoint { x, y }, input);
+        let gesture = self.model.edit().object_selection.update(ee_base::math::types::Ge2DPoint { x, y }, input);
         if let Some(gesture) = gesture {
             h.gesture(gesture, sim_world);
         }
@@ -805,7 +805,7 @@ mod tests {
         fn clear_selection(&mut self, _: &mut ee_sim::World) {
             self.did.push(Did::ClearSelection);
         }
-        fn selected_ids(&mut self) -> Vec<u32> {
+        fn selected_ids(&mut self, _: &ee_sim::World) -> Vec<u32> {
             self.selected.iter().map(|(id, _)| *id).collect()
         }
         fn selected_class_name(&mut self, index: u32, _: &ee_sim::World) -> Option<Vec<u8>> {
@@ -877,7 +877,7 @@ mod tests {
         assert_eq!(index, 264);
         assert!(o.is_select_on_map());
         // the family combo: the unit sets 1 and 3 listed
-        let f = o.model.lock().object_fields.families.clone();
+        let f = o.model.edit().object_fields.families.clone();
         assert_eq!(f.entries.len(), EE_SCREENS_SEOB_FAMILIES as usize + 2);
         assert_eq!(f.entries[117], (118, b"Set: Ships".to_vec()));
         assert_eq!(f.entries[118], (120, b"Set: Ground".to_vec()));
@@ -889,12 +889,12 @@ mod tests {
         let (mut h, o, _) = made(sim_world);
         h.selected = vec![(7, b"Pike".to_vec()), (2, vec![]), (3, b"Citizen".to_vec())];
         o.update_selection(&mut h, 0, sim_world);
-        assert_eq!(&*o.model.lock().object_fields.unit_labels, ["Pike", "Pike", "Citizen"]);
-        assert_eq!(&*o.model.lock().object_fields.unit_ids, [7, 2, 3]);
-        o.model.lock().object_fields.unit_line = Some(2);
+        assert_eq!(&*o.model.edit().object_fields.unit_labels, ["Pike", "Pike", "Citizen"]);
+        assert_eq!(&*o.model.edit().object_fields.unit_ids, [7, 2, 3]);
+        o.model.edit().object_fields.unit_line = Some(2);
         o.clear_unit_list();
-        assert!(o.model.lock().object_fields.unit_labels.is_empty());
-        assert_eq!(o.model.lock().object_fields.unit_line, None);
+        assert!(o.model.edit().object_fields.unit_labels.is_empty());
+        assert_eq!(o.model.edit().object_fields.unit_line, None);
     }
 
     #[test]
@@ -909,7 +909,7 @@ mod tests {
         o.clear_unit_ids();
         h.selected.clear();
         o.load(&mut h, 0, |mode, _| o.set_mode(mode), sim_world);
-        let restored = o.model.lock().object_fields.clone();
+        let restored = o.model.edit().object_fields.clone();
         assert_eq!(&*restored.unit_ids, [8, 2]);
         assert_eq!(&*restored.unit_labels, ["Unit 8", "Unit 2"]);
         o.clear_unit_ids();
@@ -939,7 +939,7 @@ mod tests {
         h.object(2).mAttribute = 74;
         o.load(&mut h, 1, |mode, _| o.set_mode(mode), sim_world);
         {
-            let mut model = o.model.lock();
+            let mut model = o.model.edit();
             ObjectChoice::Proximity.select(&mut model.object_fields, 3);
             ObjectChoice::Attribute.select(&mut model.object_fields, u32::MAX);
         }
@@ -964,15 +964,15 @@ mod tests {
             assert_eq!(ee_sim::units::script::action_id(label.as_bytes()), id);
             h.object(2).mState = id as u32;
             o.load(&mut h, 1, |mode, _| o.set_mode(mode), sim_world);
-            assert_eq!(o.model.lock().object_fields.state_line, Some(line as u32));
+            assert_eq!(o.model.edit().object_fields.state_line, Some(line as u32));
             o.store(&mut h, 2, sim_world);
             assert_eq!(h.object(3).mState, id as u32);
         }
         h.object(2).mState = u32::MAX;
         o.load(&mut h, 1, |mode, _| o.set_mode(mode), sim_world);
-        assert_eq!(o.model.lock().object_fields.state_line, Some(0));
+        assert_eq!(o.model.edit().object_fields.state_line, Some(0));
         o.activate(&mut h, sim_world);
-        assert_eq!(o.model.lock().object_fields.state_line, None);
+        assert_eq!(o.model.edit().object_fields.state_line, None);
     }
 
     #[test]
@@ -982,7 +982,7 @@ mod tests {
         o.activate(&mut h, sim_world);
         o.activate(&mut h, sim_world);
         assert_eq!(h.class_reads, 1);
-        assert_eq!(o.model.lock().object_fields.classes.labels(), ["Class0", "Class30", "Class10", "Class20"]);
+        assert_eq!(o.model.edit().object_fields.classes.labels(), ["Class0", "Class30", "Class10", "Class20"]);
     }
 
     #[test]
@@ -1022,18 +1022,18 @@ mod tests {
         let sim_world = &mut ee_sim::World::new();
         let (mut h, o, _) = made(sim_world);
         o.activate(&mut h, sim_world);
-        o.model.lock().object_fields.counts = ObjectRange::new(5, 3);
-        o.model.lock().object_fields.attributes = ObjectRange::new(9, 12);
-        ObjectCategory::Family.select(&mut o.model.lock().object_fields, EE_SCREENS_SEOB_FAMILIES as usize + 1);
-        ObjectCategory::Class.select(&mut o.model.lock().object_fields, 2);
-        o.model.lock().object_fields.references[ObjectReference::Parent as usize] = Some(1);
-        o.model.lock().object_fields.filters[ObjectFilter::Area as usize] = FilterState::On;
-        o.model.lock().object_fields.filters[ObjectFilter::Near as usize] = FilterState::Negated;
+        o.model.edit().object_fields.counts = ObjectRange::new(5, 3);
+        o.model.edit().object_fields.attributes = ObjectRange::new(9, 12);
+        ObjectCategory::Family.select(&mut o.model.edit().object_fields, EE_SCREENS_SEOB_FAMILIES as usize + 1);
+        ObjectCategory::Class.select(&mut o.model.edit().object_fields, 2);
+        o.model.edit().object_fields.references[ObjectReference::Parent as usize] = Some(1);
+        o.model.edit().object_fields.filters[ObjectFilter::Area as usize] = FilterState::On;
+        o.model.edit().object_fields.filters[ObjectFilter::Near as usize] = FilterState::Negated;
         // no area selected: the area check cleared; a near object: kept
-        o.model.lock().object_fields.references[ObjectReference::Near as usize] = Some(0);
+        o.model.edit().object_fields.references[ObjectReference::Near as usize] = Some(0);
         o.store(&mut h, 4, sim_world);
         let object = *h.object(5);
-        assert_eq!(&*o.model.lock().object_fields.counts.max, "5");
+        assert_eq!(&*o.model.edit().object_fields.counts.max, "5");
         assert_eq!((object.mMinCount, object.mMaxCount), (5, 5));
         assert_eq!((object.mAttributeMin, object.mAttributeMax), (9, 12));
         assert_eq!(object.mFamily, 3 + EE_SCREENS_SEOB_FAMILIES);
@@ -1044,9 +1044,9 @@ mod tests {
         assert_eq!(object.mNearObject, 0);
         assert_eq!(object.mArea, 0);
         // the min count raised to the max when it is the larger one
-        o.model.lock().object_fields.counts = ObjectRange::new(1, 0);
+        o.model.edit().object_fields.counts = ObjectRange::new(1, 0);
         o.store(&mut h, 4, sim_world);
-        assert_eq!(&*o.model.lock().object_fields.counts.max, "1");
+        assert_eq!(&*o.model.edit().object_fields.counts.max, "1");
     }
 
     #[test]
@@ -1061,15 +1061,15 @@ mod tests {
         h.object(2).mNearObject = 1;
         h.object(2).mHasStateCheck = 2;
         o.load(&mut h, 1, |mode, _| o.set_mode(mode), sim_world);
-        assert_eq!(o.model.lock().object_fields.families.line, EE_SCREENS_SEOB_FAMILIES as usize + 1);
-        assert_eq!(o.model.lock().object_fields.classes.line, 3);
-        assert_eq!(o.model.lock().object_fields.references, [Some(0), Some(1), Some(2)]);
-        assert_eq!(o.model.lock().object_fields.filters[ObjectFilter::HasState as usize], FilterState::Negated);
+        assert_eq!(o.model.edit().object_fields.families.line, EE_SCREENS_SEOB_FAMILIES as usize + 1);
+        assert_eq!(o.model.edit().object_fields.classes.line, 3);
+        assert_eq!(o.model.edit().object_fields.references, [Some(0), Some(1), Some(2)]);
+        assert_eq!(o.model.edit().object_fields.filters[ObjectFilter::HasState as usize], FilterState::Negated);
         assert!(!o.is_select_on_map());
         // an unknown set: any family
         h.object(2).mFamily = 2 + EE_SCREENS_SEOB_FAMILIES;
         o.load(&mut h, 1, |_, _| panic!("unchanged mode must preserve selection"), sim_world);
-        assert_eq!(o.model.lock().object_fields.families.line, 0);
+        assert_eq!(o.model.edit().object_fields.families.line, 0);
     }
 
     #[test]
@@ -1082,24 +1082,24 @@ mod tests {
         h.selected = vec![(1234, b"Citizen".to_vec()), (7, b"Clubman".to_vec())];
         o.update_selection(&mut h, 0, sim_world);
         assert_eq!(h.names[&1], b"<Citizen234+>");
-        assert_eq!(&*o.model.lock().object_fields.unit_ids, [1234, 7]);
+        assert_eq!(&*o.model.edit().object_fields.unit_ids, [1234, 7]);
         h.selected.clear();
         o.update_selection(&mut h, 0, sim_world);
         assert_eq!(h.names[&1], format!("<S{}>", EE_SCREENS_SEOB_IDS_NONE).into_bytes());
         // the specification: the parent, else the class, the family, the owner's units; dynamic
         o.set_mode(ObjectMode::Specification);
-        o.model.lock().object_fields.dynamic = true;
-        o.model.lock().object_fields.references[ObjectReference::Parent as usize] = Some(2);
+        o.model.edit().object_fields.dynamic = true;
+        o.model.edit().object_fields.references[ObjectReference::Parent as usize] = Some(2);
         o.update_selection(&mut h, 0, sim_world);
         assert_eq!(h.names[&1], b"<#:Mine*>");
-        o.model.lock().object_fields.dynamic = false;
-        o.model.lock().object_fields.references[ObjectReference::Parent as usize] = Some(0);
-        ObjectCategory::Class.select(&mut o.model.lock().object_fields, 0);
-        ObjectCategory::Family.select(&mut o.model.lock().object_fields, 4);
+        o.model.edit().object_fields.dynamic = false;
+        o.model.edit().object_fields.references[ObjectReference::Parent as usize] = Some(0);
+        ObjectCategory::Class.select(&mut o.model.edit().object_fields, 0);
+        ObjectCategory::Family.select(&mut o.model.edit().object_fields, 4);
         o.update_selection(&mut h, 0, sim_world);
         assert_eq!(h.names[&1], b"<S31955>");
-        ObjectCategory::Family.select(&mut o.model.lock().object_fields, 0);
-        ObjectPlayer::Owner.select(&mut o.model.lock().object_fields, 1);
+        ObjectCategory::Family.select(&mut o.model.edit().object_fields, 0);
+        ObjectPlayer::Owner.select(&mut o.model.edit().object_fields, 1);
         o.update_selection(&mut h, 0, sim_world);
         let want = format!("<S29051 S{}>", EE_SCREENS_SEOB_IDS_SE_UNIT_GROUP_UNITS);
         assert_eq!(h.names[&1], want.into_bytes());
@@ -1124,10 +1124,10 @@ mod tests {
         h.pointer.press = None;
         h.pointer.held[0] = true;
         o.mouse_move(&mut h, 100., 70., sim_world);
-        assert!(o.model.lock().object_selection.outline().is_some());
+        assert!(o.model.edit().object_selection.outline().is_some());
         o.deactivate(&mut h, sim_world);
         assert_eq!(h.gestures, [Gesture::Begin, Gesture::Cancel]);
-        assert!(!o.model.lock().object_selection.active());
+        assert!(!o.model.edit().object_selection.active());
     }
 
     #[test]
@@ -1144,7 +1144,7 @@ mod tests {
         h.pointer.released[1] = true;
         o.mouse_move(&mut h, 30., 40., sim_world);
         assert_eq!(h.gestures, [Gesture::Begin, Gesture::Cancel]);
-        assert!(!o.model.lock().object_selection.active());
+        assert!(!o.model.edit().object_selection.active());
     }
 
     #[test]

@@ -1123,8 +1123,7 @@ pub(crate) fn mf_calamity_cast(rec: &FormCallHead, sim_world: &mut ee_sim::World
     let at = crate::ui_runtime::uit_direct::sh_form_mouse(form(rec));
     rec.run_action(|o| &mut o.mCalamity, |a| a.cast(at.into(), sim_world));
 }
-/// `mScroll->Update(gMouse->mPosition)`, from CopyData on the graphics thread: the scroll is shared with the UI thread
-/// that makes it and sets its edges (a reference of its own, so neither waits on the other's slot).
+/// `mScroll->Update(gMouse->mPosition)`, once a frame.
 pub(crate) fn mf_scroll(rec: &FormCallHead, _sim_world: &mut ee_sim::World) {
     let p = crate::rts::mouse::position();
     let Some(scroll) = crate::hud::main_form_fields::with_scroll(form(rec), |slot| slot.share()) else { return };

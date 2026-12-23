@@ -58,7 +58,7 @@ pub(crate) trait SeHost {
     fn update_object_selection(&mut self, sim_world: &mut ee_sim::World);
     /// The editor form's `ClearSelection`.
     fn clear_selection(&mut self, sim_world: &mut ee_sim::World);
-    fn selected_unit_count(&mut self) -> u32;
+    fn selected_unit_count(&mut self, sim_world: &ee_sim::World) -> u32;
     fn center_on_unit(&mut self, index: u32, sim_world: &mut ee_sim::World);
 
     /// The area page's centre, when it has one.
@@ -90,7 +90,7 @@ pub(crate) trait SeHost {
 
 /// The camera centred on the editor's selected unit `selection` (`None`, or past the selection: nothing).
 pub(crate) fn center_object_unit(h: &mut dyn SeHost, selection: Option<u32>, sim_world: &mut ee_sim::World) {
-    if let Some(index) = selection.filter(|&index| index < h.selected_unit_count()) {
+    if let Some(index) = selection.filter(|&index| index < h.selected_unit_count(sim_world)) {
         h.center_on_unit(index, sim_world);
     }
 }

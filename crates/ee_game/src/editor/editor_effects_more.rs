@@ -11,7 +11,6 @@
 
 use crate::editor::editor_effects::*;
 use crate::editor::editor_tscreen::EffectHelp;
-use std::sync::atomic::Ordering;
 
 // ---- media
 
@@ -23,12 +22,12 @@ pub struct MediaTypes {
 
 impl MediaTypes {
     pub fn call<H: DetailHost + ?Sized>(&self, c: &mut Fx<H>, slot: DetailEvent, sim_world: &mut ee_sim::World) {
-        let cur = || self.family.current.load(Ordering::Relaxed);
+        let cur = || self.family.current.get();
         match slot {
             DetailEvent::ChangeAction => {
                 media(c, cur(), DetailEvent::Hide, sim_world);
                 if let Some(s) = c.choice(0).selected {
-                    self.family.current.store(s, Ordering::Relaxed);
+                    self.family.current.set(s);
                 }
                 media(c, cur(), DetailEvent::Show, sim_world);
                 media(c, cur(), DetailEvent::Load, sim_world);
@@ -37,7 +36,7 @@ impl MediaTypes {
             DetailEvent::Store => {
                 if let Some(s) = c.choice(0).selected {
                     c.fields.mMediaAction = s as u32;
-                    self.family.current.store(s, Ordering::Relaxed);
+                    self.family.current.set(s);
                 }
                 media(c, cur(), DetailEvent::Hide, sim_world);
                 media(c, cur(), DetailEvent::Store, sim_world);
@@ -292,12 +291,12 @@ pub struct GameTypes {
 
 impl GameTypes {
     pub fn call<H: DetailHost + ?Sized>(&self, c: &mut Fx<H>, slot: DetailEvent, sim_world: &mut ee_sim::World) {
-        let cur = || self.family.current.load(Ordering::Relaxed);
+        let cur = || self.family.current.get();
         match slot {
             DetailEvent::ChangeAction => {
                 self.sub(c, cur(), DetailEvent::Hide, sim_world);
                 if let Some(s) = c.choice(0).selected {
-                    self.family.current.store(s, Ordering::Relaxed);
+                    self.family.current.set(s);
                 }
                 self.sub(c, cur(), DetailEvent::Show, sim_world);
                 self.sub(c, cur(), DetailEvent::Load, sim_world);
@@ -306,7 +305,7 @@ impl GameTypes {
             DetailEvent::Store => {
                 if let Some(s) = c.choice(0).selected {
                     c.fields.mGameAction = s as u32;
-                    self.family.current.store(s, Ordering::Relaxed);
+                    self.family.current.set(s);
                 }
                 self.sub(c, cur(), DetailEvent::Hide, sim_world);
                 self.sub(c, cur(), DetailEvent::Store, sim_world);
@@ -558,12 +557,12 @@ pub struct AiTypes {
 
 impl AiTypes {
     pub fn call<H: DetailHost + ?Sized>(&self, c: &mut Fx<H>, slot: DetailEvent, sim_world: &mut ee_sim::World) {
-        let cur = || self.family.current.load(Ordering::Relaxed);
+        let cur = || self.family.current.get();
         match slot {
             DetailEvent::ChangeAction => {
                 self.sub(c, cur(), DetailEvent::Hide, sim_world);
                 if let Some(s) = c.choice(0).selected {
-                    self.family.current.store(s, Ordering::Relaxed);
+                    self.family.current.set(s);
                 }
                 self.sub(c, cur(), DetailEvent::Show, sim_world);
                 self.sub(c, cur(), DetailEvent::Load, sim_world);
@@ -572,7 +571,7 @@ impl AiTypes {
             DetailEvent::Store => {
                 if let Some(s) = c.choice(0).selected {
                     c.fields.mAIAction = s as u32;
-                    self.family.current.store(s, Ordering::Relaxed);
+                    self.family.current.set(s);
                 }
                 let p = c.player(0);
                 c.fields.mPlayer = p as u32;
@@ -637,7 +636,7 @@ impl AiTypes {
                 c.fields.mIsAttack = attack;
                 let favorites = c.effect_check(1);
                 c.fields.mUsesFavorites = favorites;
-                let added = c.model.lock().trigger_draft.military.added.clone();
+                let added = c.model.edit().trigger_draft.military.added.clone();
                 c.set_objects(&added, sim_world);
             }
             DetailEvent::Hide => {
@@ -650,7 +649,7 @@ impl AiTypes {
                 c.hide(Caption, 4);
                 c.hide(Caption, 5);
                 c.align(5, TextAlignment::Left);
-                c.model.lock().trigger_draft.military.visible = false;
+                c.model.edit().trigger_draft.military.visible = false;
             }
             DetailEvent::Load => {
                 let e = c.fields;
@@ -662,7 +661,7 @@ impl AiTypes {
                 c.set_checked(1, e.mUsesFavorites);
                 let added = c.objects(sim_world);
                 let names = c.names(NameList::Objects, sim_world);
-                c.model.lock().trigger_draft.military.load(names, added);
+                c.model.edit().trigger_draft.military.load(names, added);
                 c.bind_pair(0, RadioAction::Scenario);
             }
             DetailEvent::Show => {
@@ -684,7 +683,7 @@ impl AiTypes {
                 c.text_id(5, IDS_OBJECTS_ADDED, sim_world);
                 c.align(5, TextAlignment::Right);
                 c.show(Caption, 5);
-                c.model.lock().trigger_draft.military.visible = true;
+                c.model.edit().trigger_draft.military.visible = true;
             }
             _ => {}
         }
@@ -734,7 +733,7 @@ impl AiTypes {
                 for k in 0..3 {
                     c.set_role(k, SliderRole::None);
                 }
-                c.model.lock().trigger_draft.effect_help = EffectHelp::default();
+                c.model.edit().trigger_draft.effect_help = EffectHelp::default();
             }
             DetailEvent::Load => {
                 let e = c.fields;
@@ -818,7 +817,7 @@ impl AiTypes {
             let k = k as u32;
             let (title, range, value) = (4 + 3 * k, 5 + 3 * k, 6 + 3 * k);
             let controls = [(Caption, title), (Caption, value), (Slider, k), (Caption, range)];
-            c.model.lock().trigger_draft.effect_help.show(k as usize, help, lo != hi);
+            c.model.edit().trigger_draft.effect_help.show(k as usize, help, lo != hi);
             if lo == hi {
                 for (a, i) in controls {
                     c.hide(a, i);

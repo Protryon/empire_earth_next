@@ -125,7 +125,7 @@ mod tests {
     }
 
     #[test]
-    fn activation_fills_the_ui_threads_tool_without_holding_the_slot_lock() {
+    fn a_call_of_the_tool_leaves_its_slot_free_for_a_replacement() {
         use crate::ui_runtime::world_form;
         let form = world_form::register_hud(
             world_form::FormSpec { form_id: crate::iced_ui::FORM_MAIN_GAME, ..Default::default() },
@@ -137,16 +137,12 @@ mod tests {
         state.units.names.push(b"Market".to_vec());
         state.units.class_ids.push(11);
         assert_eq!(with_unit_hack_slot(address, |slot| slot.replace(state)), Some(None));
-        std::thread::spawn(move || {
-            let mut fake = Fake::default();
-            with_hack(address, &mut fake, |units, host| {
-                assert_eq!(with_unit_hack_slot(address, |slot| slot.is_none()), Some(true));
-                units.fill_combo_box(host);
-            });
-            assert!(fake.calls().is_empty());
-        })
-        .join()
-        .unwrap();
+        let mut fake = Fake::default();
+        with_hack(address, &mut fake, |units, host| {
+            assert_eq!(with_unit_hack_slot(address, |slot| slot.is_none()), Some(true));
+            units.fill_combo_box(host);
+        });
+        assert!(fake.calls().is_empty());
         let mut fake = Fake::default();
         with_hack(address, &mut fake, |units, host| {
             assert_eq!(host.combo_selection(), Some(0));

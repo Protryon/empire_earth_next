@@ -325,9 +325,7 @@ pub(crate) fn cbh_question(text: EeScreensShimText, form: i64, question: CivQues
 }
 
 pub(crate) fn cbh_set_blink_flag(value: bool) {
-    crate::gamecpp::records::with_main_form(|f| {
-        f.mIsButtonBlinking = value;
-    });
+    crate::ui_runtime::ui_objects::set_blinking(|blinking| blinking.set_button(value));
 }
 
 /// These players' civilization is read again from its file.

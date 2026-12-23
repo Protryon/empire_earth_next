@@ -7,7 +7,6 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::editor::editor_effects::*;
-use std::sync::atomic::Ordering;
 
 /// `kSMObjectAction*`.
 const TASK_OBJECT: u32 = 5;
@@ -32,12 +31,12 @@ pub struct ObjectTypes {
 
 impl ObjectTypes {
     pub fn call<H: DetailHost + ?Sized>(&self, c: &mut Fx<H>, slot: DetailEvent, sim_world: &mut ee_sim::World) {
-        let cur = || self.family.current.load(Ordering::Relaxed);
+        let cur = || self.family.current.get();
         match slot {
             DetailEvent::ChangeAction => {
                 self.sub(c, cur(), DetailEvent::Hide, sim_world);
                 if let Some(s) = c.choice(0).selected {
-                    self.family.current.store(s, Ordering::Relaxed);
+                    self.family.current.set(s);
                 }
                 self.sub(c, cur(), DetailEvent::Show, sim_world);
                 self.sub(c, cur(), DetailEvent::Load, sim_world);
@@ -46,7 +45,7 @@ impl ObjectTypes {
             DetailEvent::Store => {
                 if let Some(s) = c.choice(0).selected {
                     c.fields.mObjectAction = s as u32;
-                    self.family.current.store(s, Ordering::Relaxed);
+                    self.family.current.set(s);
                 }
                 if let Some(s) = c.target(1).selected {
                     c.fields.mObject = s as u32;
@@ -64,7 +63,7 @@ impl ObjectTypes {
             }
             DetailEvent::Load => {
                 let action = c.fields.mObjectAction;
-                self.family.current.store(action as u32, Ordering::Relaxed);
+                self.family.current.set(action as u32);
                 c.select_choice(0, action as u32);
                 self.sub(c, cur(), DetailEvent::Show, sim_world);
                 let o = c.fields.mObject;
@@ -92,7 +91,7 @@ impl ObjectTypes {
         if !default_named(c, sim_world) {
             return;
         }
-        let cur = self.family.current.load(Ordering::Relaxed);
+        let cur = self.family.current.get();
         let text = c.string(cur.wrapping_add(IDS_TRIGGER_OBJECT_EFFECT_FIRST), sim_world);
         let mut name = b"<".to_vec();
         name.extend_from_slice(first_word(&text));

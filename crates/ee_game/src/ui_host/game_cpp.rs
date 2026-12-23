@@ -1010,8 +1010,6 @@ shims! {
     @sim_world: &mut ee_sim::World; fn mini_map_redraw_all() = crate::gamecpp::minimap::ee_gamecpp_minimap_redraw_all;
     fn menu_width() -> u32 = obj_direct::menu_width;
     fn menu_height() -> u32 = ui14a_direct::menu_height;
-    fn manager_lock_for_copy() = uit_direct::manager_lock_for_copy;
-    fn manager_unlock_for_copy() = uit_direct::manager_unlock_for_copy;
     @sim_world: &mut ee_sim::World; fn civ_choice_push() = crate::civilization::civ_choice_ffi::push;
     fn keyboard_refresh() = input_direct::keyboard_refresh;
     fn mouse_refresh_and_update() = crate::rts::ge_direct::mouse_refresh_and_update;
@@ -1035,7 +1033,6 @@ shims! {
     fn keyboard_suspend() = input_direct::keyboard_suspend;
     fn set_locale_all(locale: EeScreensShimText) = tk_direct::set_locale_all;
     fn gfx_push_ui_render_object() = gfx_direct::push_ui_render_object;
-    fn request_redraw() = crate::frame::request_redraw;
     fn gfx_post_resume() = gfx_direct::post_resume;
     @sim_world: &mut ee_sim::World; @world_cell: &crate::sim_world::WorldCell; fn gfx_release_scene() = gfx_direct::release_scene;
     fn gfx_wait_for_queue() = crate::rts::graphics::wait_for_queue;
@@ -1667,7 +1664,7 @@ shims! {
     @sim_world: &mut ee_sim::World; fn md_set_entity_group(rec: &FormCallHead, group: ControlGroup) = ui14a_direct::md_set_entity_group;
     @sim_world: &mut ee_sim::World; fn md_gate_clear(rec: &FormCallHead) = uit_direct::md_gate_clear;
     // EEUIShell.cpp's (shell_calls.rs)
-    fn sh_editor_selected_count() -> u32 = ui15a_direct::sh_editor_selected_count;
+    @sim_world: &ee_sim::World; fn sh_editor_selected_count() -> u32 = ui15a_direct::sh_editor_selected_count;
     @sim_world: &ee_sim::World; fn sh_editor_selected(index: u32) -> Option<UnitHandle> = ui15a_direct::sh_editor_selected;
     @sim_world: &ee_sim::World; fn sh_unit_has_complex(unit: UnitHandle) -> bool = uit_direct::sh_unit_has_complex;
     @sim_world: &ee_sim::World; fn sh_unit_turns(unit: UnitHandle) -> bool = uit_direct::sh_unit_turns;

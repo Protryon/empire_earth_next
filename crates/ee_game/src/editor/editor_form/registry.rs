@@ -3,23 +3,25 @@
 use super::EditorForm;
 use crate::editor::editor_groups::{EditorPage, TabKey};
 use crate::ui_runtime::world_form::FormKey;
+use std::cell::{RefCell, RefMut};
 use std::collections::BTreeMap;
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::rc::Rc;
+use std::sync::Arc;
 
-pub(crate) struct EditorRegistry(Mutex<State>);
+pub(crate) struct EditorRegistry(RefCell<State>);
 
 struct State {
-    by_form: BTreeMap<FormKey, Arc<EditorForm>>,
-    current: Option<Arc<EditorForm>>,
+    by_form: BTreeMap<FormKey, Rc<EditorForm>>,
+    current: Option<Rc<EditorForm>>,
 }
 
 impl EditorRegistry {
     pub(crate) const fn new() -> Self {
-        Self(Mutex::new(State { by_form: BTreeMap::new(), current: None }))
+        Self(RefCell::new(State { by_form: BTreeMap::new(), current: None }))
     }
 
-    fn state(&self) -> MutexGuard<'_, State> {
-        self.0.lock().unwrap_or_else(|e| e.into_inner())
+    fn state(&self) -> RefMut<'_, State> {
+        self.0.borrow_mut()
     }
 
     pub(crate) fn register(
@@ -27,8 +29,8 @@ impl EditorRegistry {
         shell: FormKey,
         #[cfg(not(test))] owner: &'static crate::sim_world::WorldCell,
         session: Arc<ee_sim::world::game_hooks::SharedWorld>,
-    ) -> Arc<EditorForm> {
-        let editor = Arc::new(EditorForm::new(
+    ) -> Rc<EditorForm> {
+        let editor = Rc::new(EditorForm::new(
             shell,
             #[cfg(not(test))]
             owner,
@@ -40,12 +42,12 @@ impl EditorRegistry {
         editor
     }
 
-    pub(crate) fn current(&self) -> Option<Arc<EditorForm>> {
+    pub(crate) fn current(&self) -> Option<Rc<EditorForm>> {
         self.state().current.clone()
     }
 
     /// The editor `form`, also while its resources are released, as long as it is the current one.
-    pub(crate) fn find(&self, form: FormKey) -> Option<Arc<EditorForm>> {
+    pub(crate) fn find(&self, form: FormKey) -> Option<Rc<EditorForm>> {
         let state = self.state();
         let current = || state.current.as_ref().filter(|editor| editor.shell() == form);
         state.by_form.get(&form).or_else(current).cloned()
@@ -62,7 +64,7 @@ impl EditorRegistry {
         Some(editor?.tab(page))
     }
 
-    /// Hold the lock for a snapshot so destruction cannot change its source.
+    /// `read` must not come back to the registry.
     pub(crate) fn read<T>(&self, shell: FormKey, read: impl FnOnce(&EditorForm) -> T) -> Option<T> {
         let state = self.state();
         Some(read(state.by_form.get(&shell)?))
@@ -80,7 +82,7 @@ impl EditorRegistry {
         let editor = self.state().by_form.remove(&shell)?;
         release(&editor);
         let mut state = self.state();
-        if state.current.as_ref().is_some_and(|current| Arc::ptr_eq(current, &editor)) {
+        if state.current.as_ref().is_some_and(|current| Rc::ptr_eq(current, &editor)) {
             state.current = None;
         }
         Some(())
@@ -112,14 +114,14 @@ mod tests {
     fn replacing_an_editor_during_release_preserves_the_replacement_and_running_callback() {
         let registry = EditorRegistry::new();
         let session = Arc::new(ee_sim::world::game_hooks::SharedWorld::default());
-        let old = Arc::downgrade(&registry.register(form(12), session.clone()));
+        let old = Rc::downgrade(&registry.register(form(12), session.clone()));
         registry
             .dispatch(form(12), |editor| {
                 registry
                     .destroy(form(12), |released| {
                         assert!(core::ptr::eq(editor, released));
                         assert_eq!(registry.read(form(12), EditorForm::shell), None);
-                        assert!(Arc::ptr_eq(&old.upgrade().unwrap(), &registry.current().unwrap()));
+                        assert!(Rc::ptr_eq(&old.upgrade().unwrap(), &registry.current().unwrap()));
                         assert!(core::ptr::eq(released, registry.find(form(12)).unwrap().as_ref()));
                         assert!(registry.find(form(13)).is_none());
                         registry.register(form(12), Default::default());
@@ -133,7 +135,7 @@ mod tests {
             .unwrap();
         assert!(old.upgrade().is_none());
         assert_eq!(registry.current().unwrap().shell(), form(12));
-        assert!(Arc::ptr_eq(&registry.find(form(12)).unwrap(), &registry.current().unwrap()));
+        assert!(Rc::ptr_eq(&registry.find(form(12)).unwrap(), &registry.current().unwrap()));
         registry.destroy(form(12), |_| {}).unwrap();
         assert!(registry.current().is_none() && registry.find(form(12)).is_none());
         assert_eq!(registry.destroy(form(12), |_| panic!("released twice")), None);

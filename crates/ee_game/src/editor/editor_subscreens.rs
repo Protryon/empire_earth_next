@@ -5,7 +5,7 @@
 // the entry's `c_ulong`/`c_long` fields are 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::cell::Cell;
 
 use crate::editor::editor_conditions::{ConditionTypes, Cx};
 use crate::editor::editor_effects::*;
@@ -88,7 +88,7 @@ fn at<H: DetailHost + ?Sized, F: Default>(h: &mut H, model: SharedEditorModel, e
 fn show_texts<H: DetailHost + ?Sized, F>(c: &mut Fx<H, F>, fields: [RecordText; 2], sim_world: &mut ee_sim::World) {
     let name = c.record_text(fields[0], sim_world);
     let text = c.record_text(fields[1], sim_world);
-    let mut model = c.model.lock();
+    let mut model = c.model.edit();
     model.trigger_toolbar.description_visible = true;
     model.trigger_draft.set(false, &name);
     model.trigger_draft.set(true, &text);
@@ -96,7 +96,7 @@ fn show_texts<H: DetailHost + ?Sized, F>(c: &mut Fx<H, F>, fields: [RecordText; 
 
 fn store_texts<H: DetailHost + ?Sized, F>(c: &mut Fx<H, F>, fields: [RecordText; 2], sim_world: &mut ee_sim::World) {
     let (name, text) = {
-        let draft = &c.model.lock().trigger_draft;
+        let draft = &c.model.edit().trigger_draft;
         (draft.name.clone(), draft.description.clone())
     };
     c.set_record_text(fields[0], &name, sim_world);
@@ -110,13 +110,13 @@ fn store_texts<H: DetailHost + ?Sized, F>(c: &mut Fx<H, F>, fields: [RecordText;
 pub struct ConditionScreen {
     owner: &'static crate::sim_world::WorldCell,
     pub types: ConditionTypes,
-    pub ty: AtomicU32,
+    pub ty: Cell<u32>,
 }
 
 impl ConditionScreen {
     pub(crate) fn new(owner: &'static crate::sim_world::WorldCell, index: &mut u32, model: SharedEditorModel) -> Self {
         *index += 25; // Retain the original form positions of the following screens.
-        Self { owner, types: ConditionTypes::new(model), ty: AtomicU32::new(C_OBJECT) }
+        Self { owner, types: ConditionTypes::new(model), ty: Cell::new(C_OBJECT) }
     }
 
     fn with_cx<H: DetailHost + ?Sized, R>(
@@ -159,12 +159,7 @@ impl ConditionScreen {
         entry: Entry,
         sim_world: &mut ee_sim::World,
     ) {
-        self.with_cx(
-            h,
-            entry,
-            |c, sim_world| self.types.call(c, self.ty.load(Ordering::Relaxed), slot, sim_world),
-            sim_world,
-        );
+        self.with_cx(h, entry, |c, sim_world| self.types.call(c, self.ty.get(), slot, sim_world), sim_world);
     }
 
     /// What the trigger tab asks of the page with its selection `sel`.
@@ -177,14 +172,14 @@ impl ConditionScreen {
             PageEvent::Activate => {
                 {
                     let n = h.player_count();
-                    let mut model = self.types.model.lock();
+                    let mut model = self.types.model.edit();
                     model.trigger_toolbar.description_visible = false;
                     model.trigger_toolbar.alpha_sort_visible = true;
                     model.trigger_draft.condition_players.count = Some(n.max(0) as u32);
                 }
-                if self.ty.load(Ordering::Relaxed) == C_ALWAYS_TRUE || self.ty.load(Ordering::Relaxed) == C_OBJECT {
-                    self.ty.store(C_PLAYER_ATTRIBUTE, Ordering::Relaxed);
-                    self.types.model.lock().trigger_types.condition = C_PLAYER_ATTRIBUTE;
+                if self.ty.get() == C_ALWAYS_TRUE || self.ty.get() == C_OBJECT {
+                    self.ty.set(C_PLAYER_ATTRIBUTE);
+                    self.types.model.edit().trigger_types.condition = C_PLAYER_ATTRIBUTE;
                 }
                 self.type_call(h, DetailEvent::Show, None, sim_world);
                 self.refresh(h, sel, sim_world);
@@ -198,8 +193,8 @@ impl ConditionScreen {
                     |c, sim_world| {
                         if c.fields.mType != C_ALWAYS_TRUE as u32 {
                             store_texts(c, [RecordText::ConditionName, RecordText::ConditionText], sim_world);
-                            self.types.call(c, self.ty.load(Ordering::Relaxed), DetailEvent::Store, sim_world);
-                            c.fields.mType = self.ty.load(Ordering::Relaxed) as u32;
+                            self.types.call(c, self.ty.get(), DetailEvent::Store, sim_world);
+                            c.fields.mType = self.ty.get() as u32;
                         }
                     },
                     sim_world,
@@ -214,12 +209,12 @@ impl ConditionScreen {
     /// `ChangeConditionType`: the type chosen in the shared model shown, the entry loaded into it.
     pub fn change_type<H: DetailHost + ?Sized>(&self, h: &mut H, sel: u32, sim_world: &mut ee_sim::World) {
         let e = self.entry(h, sel, sim_world);
-        let ty = self.types.model.lock().trigger_types.condition;
-        if ty == self.ty.load(Ordering::Relaxed) {
+        let ty = self.types.model.edit().trigger_types.condition;
+        if ty == self.ty.get() {
             return;
         }
         self.type_call(h, DetailEvent::Hide, None, sim_world);
-        self.ty.store(ty, Ordering::Relaxed);
+        self.ty.set(ty);
         self.type_call(h, DetailEvent::Show, None, sim_world);
         // the original loads a missing condition: not here
         if e.is_some() {
@@ -241,10 +236,10 @@ impl ConditionScreen {
             },
             sim_world,
         );
-        if self.ty.load(Ordering::Relaxed) != entry_ty as u32 {
+        if self.ty.get() != entry_ty as u32 {
             self.type_call(h, DetailEvent::Hide, None, sim_world);
-            self.ty.store(entry_ty as u32, Ordering::Relaxed);
-            self.types.model.lock().trigger_types.condition = entry_ty;
+            self.ty.set(entry_ty as u32);
+            self.types.model.edit().trigger_types.condition = entry_ty;
             if entry_ty != C_OBJECT as u32 {
                 self.type_call(h, DetailEvent::Show, None, sim_world);
             }
@@ -262,11 +257,11 @@ impl ConditionScreen {
         if c.record_text(RecordText::ConditionName, sim_world).first() != Some(&b'<') {
             return;
         }
-        let ty = self.ty.load(Ordering::Relaxed);
+        let ty = self.ty.get();
         let type_name = c.string(ty.wrapping_add(IDS_TRIGGER_CONDITION_TYPE_BASE), sim_world);
         let mut name = first_word(&type_name).to_vec();
         if ty == C_PLAYER_TECHNOLOGY || ty == C_PLAYER_DIPLOMACY || ty == C_PLAYER_ATTRIBUTE {
-            let p = self.types.model.lock().trigger_draft.condition_players.player(0);
+            let p = self.types.model.edit().trigger_draft.condition_players.player(0);
             let player = player_name(&mut c, p, sim_world);
             name.push(b' ');
             name.extend_from_slice(&player);
@@ -274,12 +269,12 @@ impl ConditionScreen {
         match ty {
             C_CHAT_MESSAGE => {
                 name.extend_from_slice(b"=\"");
-                let text = self.types.model.lock().trigger_draft.chat.clone();
+                let text = self.types.model.edit().trigger_draft.chat.clone();
                 name.extend_from_slice(&text);
                 name.push(b'"');
             }
             C_TRIGGER_ATTRIBUTE => {
-                name.extend_from_slice(self.types.model.lock().trigger_draft.condition_trigger.name());
+                name.extend_from_slice(self.types.model.edit().trigger_draft.condition_trigger.name());
             }
             _ => {}
         }
@@ -298,7 +293,7 @@ impl ConditionScreen {
 pub struct EffectScreen {
     owner: &'static crate::sim_world::WorldCell,
     pub types: EffectTypes,
-    pub ty: AtomicU32,
+    pub ty: Cell<u32>,
 }
 
 impl EffectScreen {
@@ -309,10 +304,10 @@ impl EffectScreen {
         model: SharedEditorModel,
     ) -> EffectScreen {
         // Retain the logical indices of the 49 parameter controls and the title and selector.
-        model.lock().trigger_draft.effect_slider_start = Some(*index + 40);
+        model.edit().trigger_draft.effect_slider_start = Some(*index + 40);
         *index += 51;
         let types = EffectTypes::new(&mut at(h, model, None));
-        EffectScreen { owner, types, ty: AtomicU32::new(1) }
+        EffectScreen { owner, types, ty: Cell::new(1) }
     }
 
     fn with_fx<H: DetailHost + ?Sized, R>(
@@ -354,12 +349,7 @@ impl EffectScreen {
         entry: Entry,
         sim_world: &mut ee_sim::World,
     ) {
-        self.with_fx(
-            h,
-            entry,
-            |c, sim_world| self.types.call(c, self.ty.load(Ordering::Relaxed), slot, sim_world),
-            sim_world,
-        );
+        self.with_fx(h, entry, |c, sim_world| self.types.call(c, self.ty.get(), slot, sim_world), sim_world);
     }
 
     /// What the trigger tab asks of the page with its selection `sel`.
@@ -375,12 +365,12 @@ impl EffectScreen {
             PageEvent::Activate => {
                 {
                     let n = h.player_count();
-                    for picker in &mut self.types.model.lock().trigger_draft.effect_players {
+                    for picker in &mut self.types.model.edit().trigger_draft.effect_players {
                         picker.count = n as u32;
                     }
                 }
                 self.type_call(h, DetailEvent::Show, None, sim_world);
-                let toolbar = &mut self.types.model.lock().trigger_toolbar;
+                let toolbar = &mut self.types.model.edit().trigger_toolbar;
                 toolbar.description_visible = false;
                 toolbar.alpha_sort_visible = true;
             }
@@ -392,8 +382,8 @@ impl EffectScreen {
                     Some(e),
                     |c, sim_world| {
                         store_texts(c, [RecordText::EffectName, RecordText::EffectText], sim_world);
-                        self.types.call(c, self.ty.load(Ordering::Relaxed), DetailEvent::Store, sim_world);
-                        c.fields.mType = self.ty.load(Ordering::Relaxed) as u32;
+                        self.types.call(c, self.ty.get(), DetailEvent::Store, sim_world);
+                        c.fields.mType = self.ty.get() as u32;
                     },
                     sim_world,
                 );
@@ -411,12 +401,12 @@ impl EffectScreen {
     /// `ChangeEffectType`: the type chosen in the shared model shown, the entry loaded into it.
     pub fn change_type<H: DetailHost + ?Sized>(&self, h: &mut H, sel: u32, sim_world: &mut ee_sim::World) {
         let e = self.entry(h, sel, sim_world);
-        let ty = self.types.model.lock().trigger_types.effect;
-        if ty == self.ty.load(Ordering::Relaxed) {
+        let ty = self.types.model.edit().trigger_types.effect;
+        if ty == self.ty.get() {
             return;
         }
         self.type_call(h, DetailEvent::Hide, None, sim_world);
-        self.ty.store(ty, Ordering::Relaxed);
+        self.ty.set(ty);
         self.type_call(h, DetailEvent::Show, None, sim_world);
         // the original loads a missing effect: not here
         if e.is_some() {
@@ -457,8 +447,8 @@ impl EffectScreen {
             sim_world,
         );
         self.type_call(h, DetailEvent::Hide, None, sim_world);
-        self.ty.store(entry_ty as u32, Ordering::Relaxed);
-        self.types.model.lock().trigger_types.effect = entry_ty;
+        self.ty.set(entry_ty as u32);
+        self.types.model.edit().trigger_types.effect = entry_ty;
         if (1..=6).contains(&entry_ty) {
             self.type_call(h, DetailEvent::Show, None, sim_world);
         }
@@ -528,7 +518,7 @@ mod tests {
         let _condition = ConditionScreen::new(owner, &mut index, model.clone());
         assert_eq!(index, 176);
         let _effect = EffectScreen::new(owner, &mut empty, &mut index, model.clone());
-        assert_eq!(model.lock().trigger_draft.effect_slider_start, Some(216));
+        assert_eq!(model.edit().trigger_draft.effect_slider_start, Some(216));
         assert_eq!(index, 227);
     }
 
@@ -551,26 +541,26 @@ mod tests {
 
     #[test]
     fn list_slots_pass_the_entry_after_the_selection() {
-        let screen = EffectScreen { ty: AtomicU32::new(3), owner: crate::sim_world::cell(), types: Default::default() };
+        let screen = EffectScreen { ty: Cell::new(3), owner: crate::sim_world::cell(), types: Default::default() };
         let mut h = log(screen.owner, 0);
         screen.owner.command(|sim_world| screen.event(&mut h, PageEvent::Activate, 0, sim_world));
-        assert!(screen.types.model.lock().trigger_draft.effect_choices[5].bounds.is_some());
+        assert!(screen.types.model.edit().trigger_draft.effect_choices[5].bounds.is_some());
         h.edits.clear();
-        assert!(screen.types.model.lock().trigger_draft.effect_captions[..3].iter().all(|label| label.visible));
+        assert!(screen.types.model.edit().trigger_draft.effect_captions[..3].iter().all(|label| label.visible));
         screen.owner.command(|sim_world| screen.event(&mut h, PageEvent::Delete, 2, sim_world));
         assert_eq!(h.edits, [ListEdit::Delete(3)]);
-        assert!(screen.types.model.lock().trigger_draft.effect_choices[5].bounds.is_none());
+        assert!(screen.types.model.edit().trigger_draft.effect_choices[5].bounds.is_none());
         assert!(h.lookups.is_empty());
-        let draft = &screen.types.model.lock().trigger_draft;
+        let draft = &screen.types.model.edit().trigger_draft;
         assert!(draft.effect_captions[..3].iter().all(|label| !label.visible));
     }
 
     #[test]
     fn effect_store_writes_the_type_and_the_texts() {
-        let screen = EffectScreen { ty: AtomicU32::new(0), owner: crate::sim_world::cell(), types: Default::default() };
+        let screen = EffectScreen { ty: Cell::new(0), owner: crate::sim_world::cell(), types: Default::default() };
         let mut h = log(screen.owner, 4);
         {
-            let draft = &mut screen.types.model.lock().trigger_draft;
+            let draft = &mut screen.types.model.edit().trigger_draft;
             draft.set(false, b"Entry");
             draft.set(true, b"Description");
         }
@@ -589,12 +579,12 @@ mod tests {
     #[test]
     fn switch_trigger_change_action_writes_the_trigger_and_state_back() {
         let owner = crate::sim_world::cell();
-        let screen = EffectScreen { ty: AtomicU32::new(3), owner, types: Default::default() };
+        let screen = EffectScreen { ty: Cell::new(3), owner, types: Default::default() };
         let mut h = log(screen.owner, 3);
         screen.owner.command(|sim_world| screen.event(&mut h, PageEvent::Activate, 0, sim_world));
-        screen.types.model.lock().trigger_draft.effect_choices[5].select(3);
+        screen.types.model.edit().trigger_draft.effect_choices[5].select(3);
         {
-            let target = &mut screen.types.model.lock().trigger_draft.effect_targets.choices[0];
+            let target = &mut screen.types.model.edit().trigger_draft.effect_targets.choices[0];
             target.lines = vec![Vec::new(); 6].into();
             target.select(5);
         }
@@ -606,26 +596,26 @@ mod tests {
 
     #[test]
     fn change_type_does_nothing_for_the_shown_type() {
-        let screen = EffectScreen { ty: AtomicU32::new(3), owner: crate::sim_world::cell(), types: Default::default() };
-        screen.types.model.lock().trigger_types.effect = 3;
+        let screen = EffectScreen { ty: Cell::new(3), owner: crate::sim_world::cell(), types: Default::default() };
+        screen.types.model.edit().trigger_types.effect = 3;
         let mut h = log(screen.owner, 0);
         screen.owner.command(|sim_world| screen.change_type(&mut h, 0, sim_world));
         assert_eq!(h.lookups, [1]);
-        assert_eq!(screen.ty.load(Ordering::Relaxed), 3);
+        assert_eq!(screen.ty.get(), 3);
         // The newly requested type hides the current one before it loads.
-        screen.types.model.lock().trigger_types.effect = 1;
+        screen.types.model.edit().trigger_types.effect = 1;
         let mut h = log(screen.owner, 0);
         screen.owner.command(|sim_world| screen.change_type(&mut h, 0, sim_world));
-        assert_eq!(screen.ty.load(Ordering::Relaxed), 1);
+        assert_eq!(screen.ty.get(), 1);
     }
 
     #[test]
     fn effect_load_publishes_the_builtin_type() {
-        let screen = EffectScreen { ty: AtomicU32::new(3), owner: crate::sim_world::cell(), types: Default::default() };
+        let screen = EffectScreen { ty: Cell::new(3), owner: crate::sim_world::cell(), types: Default::default() };
         let mut h = log(screen.owner, 0);
         screen.owner.command(|sim_world| screen.event(&mut h, PageEvent::Load, 0, sim_world));
-        assert_eq!(screen.ty.load(Ordering::Relaxed), 0);
-        assert_eq!(screen.types.model.lock().trigger_types.effect, 0);
+        assert_eq!(screen.ty.get(), 0);
+        assert_eq!(screen.types.model.edit().trigger_types.effect, 0);
     }
 
     #[test]
@@ -658,12 +648,12 @@ mod tests {
             }
         }
         let screen = ConditionScreen {
-            ty: AtomicU32::new(C_PLAYER_ATTRIBUTE),
+            ty: Cell::new(C_PLAYER_ATTRIBUTE),
             owner: crate::sim_world::cell(),
             types: Default::default(),
         };
         {
-            let players = &mut screen.types.model.lock().trigger_draft.condition_players;
+            let players = &mut screen.types.model.edit().trigger_draft.condition_players;
             players.count = Some(2);
             players.set_player(0, 7);
         }
@@ -672,23 +662,20 @@ mod tests {
         let mut host = Labels(id);
         for (old, want) in [("<Condition1>", "<Player-Attribute Player 1>"), ("Custom", "Custom")] {
             Edit::Text(RecordText::ConditionName, old.as_bytes()).apply(world.scenario_mut(), id).unwrap();
-            screen.types.model.lock().trigger_draft.set(false, old.as_bytes());
+            screen.types.model.edit().trigger_draft.set(false, old.as_bytes());
             screen.refresh(&mut host, 0, world);
             assert_eq!(RecordText::ConditionName.read(screen.owner, id, world).unwrap(), want.as_bytes());
-            assert_eq!(&*screen.types.model.lock().trigger_draft.name, want.as_bytes());
+            assert_eq!(&*screen.types.model.edit().trigger_draft.name, want.as_bytes());
         }
     }
 
     #[test]
     fn condition_activate_switches_object_to_player_attribute() {
-        let screen = ConditionScreen {
-            ty: AtomicU32::new(C_OBJECT),
-            owner: crate::sim_world::cell(),
-            types: Default::default(),
-        };
+        let screen =
+            ConditionScreen { ty: Cell::new(C_OBJECT), owner: crate::sim_world::cell(), types: Default::default() };
         let mut h = log(screen.owner, 0);
         screen.owner.command(|sim_world| screen.event(&mut h, PageEvent::Activate, 0, sim_world));
-        assert_eq!(screen.ty.load(Ordering::Relaxed), C_PLAYER_ATTRIBUTE);
+        assert_eq!(screen.ty.get(), C_PLAYER_ATTRIBUTE);
         assert_eq!(h.player_requests, 1);
     }
 }
