@@ -297,7 +297,7 @@ impl UnitHost for Host<'_> {
             let class = crate::gamecpp::records::class_of(unit, world);
             gate.set(|tool| tool.unit_class = ee_sim::ids::UnitClassHandle::opt_raw(class));
             ee_sim::units::unit_calls::game::kill_for(self.owner, unit, false, false, false, world);
-            let player = crate::editor::editor_tech::owner_id(UnitHandle::opt_raw(unit), world);
+            let player = crate::editor::editor_tech::owner_id(unit, world);
             crate::input::placement_ffi::ee_screens_gate_initialize(self.owner, gate, player, world);
         });
     }
