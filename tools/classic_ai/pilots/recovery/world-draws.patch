@@ -1,0 +1,31 @@
+--- a/crates/ee_sim/src/world/random.rs
++++ b/crates/ee_sim/src/world/random.rs
+@@ -22,6 +22,7 @@
+ #[derive(Default)]
+ pub(crate) struct GameplayRandom {
+     stream: RandomStream,
++    perturbation_done: bool,
+     trace: Option<DrawTrace>,
+     unit: u32,
+     #[cfg(any(test, feature = "test-rng"))]
+@@ -37,6 +38,20 @@
+ impl crate::World {
+     /// The next gameplay draw, in [0, 1).
+     pub fn draw(&mut self) -> f32 {
++        // Diagnostic build for one fresh Prehistoric duel per process.
++        if !self.random.perturbation_done {
++            if let Some(ms) = self.published_game_ms().filter(|&t| t >= 2_945_960) {
++                self.random.perturbation_done = true;
++                let count: usize = std::env::var("EE_STUDY_WORLD_DRAWS").expect("missing count").parse().unwrap();
++                assert!(count <= 10);
++                let before = self.random.stream.seed();
++                for _ in 0..count {
++                    self.random.stream.generate();
++                }
++                let after = self.random.stream.seed();
++                eprintln!("EE-STUDY WORLD ms={ms} count={count} before={before} after={after}");
++            }
++        }
+         let value = self.random.stream.generate();
+         let seed = self.random.stream.seed();
+         if self.random.trace.is_some() {
