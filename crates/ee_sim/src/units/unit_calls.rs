@@ -188,8 +188,9 @@ pub mod game {
             sim_world,
         );
     }
-    /// Copy what the unit's model carries: its turning parts and its size.
-    pub fn load_media(owner: &dyn GameWorld, unit: u64, foundation: bool, sim_world: &mut crate::World) {
+    /// Give the unit the model of its class or of its foundation, with the turning parts. A unit without a model is not
+    /// drawn and nothing hits it.
+    pub fn install_model(owner: &dyn GameWorld, unit: u64, foundation: bool, sim_world: &mut crate::World) {
         let source = crate::units::unit_queries::UnitQueries { unit, class: None };
         let complex = source.inspect_link_for(
             owner,
@@ -197,7 +198,12 @@ pub mod game {
             sim_world,
         );
         if complex {
-            cu_misc::finish_media(&mut Complex::for_owner(owner), unit, foundation, sim_world);
+            cu_misc::install_model(&mut Complex::for_owner(owner), unit, foundation, sim_world);
         }
+    }
+    /// Give a unit that a map, a saved game or the editor brings the model it has none of yet.
+    pub fn restore_model(owner: &dyn GameWorld, unit: u64, sim_world: &mut crate::World) {
+        let foundation = sim_world.units().get_by_handle(unit).is_some_and(|u| u.complex.mIsFoundation);
+        install_model(owner, unit, foundation, sim_world);
     }
 }

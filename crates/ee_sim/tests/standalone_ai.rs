@@ -3070,6 +3070,79 @@ fn check_wall_order(funded: bool) {
     retire(&store, player);
 }
 
+/// Install one graphic per name, each with its own model for every animation; the graphics and their models.
+fn install_test_graphics<const N: usize>(
+    world: &mut World,
+    names: [&[u8]; N],
+) -> [(u64, ee_sim::geom::catalog::ModelId); N] {
+    use ee_sim::geom::{
+        catalog::CatalogBuilder,
+        graphic::row_models,
+        graphic_store::{GraphicDefinition, GraphicTable},
+        model_store::{CemFrame, CemModel, Counts},
+        model_tree::ModelTree,
+    };
+    let mesh = CemModel {
+        counts: Some(Counts { vertex: 1, frame: 1, ..Default::default() }),
+        frames: vec![CemFrame { points: vec![Ge3DPoint::new(1., 2., 3.)], ..Default::default() }],
+        ..Default::default()
+    };
+    let mut models = CatalogBuilder::default();
+    let mut table = GraphicTable::default();
+    let handles = std::array::from_fn(|index| {
+        let mut graphic = GraphicDefinition::default();
+        graphic.fields.mMediaIndex = index as i32 + 1;
+        let parts = [names[index]; ee_data::tables::EE_DATA_GRAPHIC_STATES];
+        for key in row_models(b"", parts, &graphic.fields).1.into_iter().flatten() {
+            models.add_model(key, ModelTree::from_cem(&mesh, &[]));
+        }
+        models.add_row(index, b"", parts, &graphic.fields);
+        table.push(graphic)
+    });
+    table.install_models(models.finish().into());
+    world.install_graphics(table);
+    let mut data = (**world.data()).clone();
+    data.media = handles.to_vec();
+    world.install_data(data.into());
+    handles.map(|handle| (handle as u64, world.graphics().model(handle as u64, 0).expect("a model")))
+}
+
+#[test]
+fn a_foundation_gets_the_model_of_its_class_with_the_first_work() {
+    use ee_sim::{geom::graphic_store::GraphicObjectHandle, ids::ClassId, units::upgrade_media::MediaSlot};
+    const FOUNDATION_1: usize = 0x136;
+    let (store, player, _) = citizen_session(10, true);
+    let me = PlayerId::new(1).unwrap();
+    let [(_, foundation), (_, wall)] = store.update(|world| {
+        let graphics = install_test_graphics(world, [b"foundation", b"wall"]);
+        let base = world.register_upgrade(ee_sim::world::UnitClassUpgrade::new(None));
+        let objects = &mut world.player_mut(me).unwrap().objects;
+        objects.upgrades.resize(FOUNDATION_1 + 1, 0);
+        objects.upgrades[FOUNDATION_1] = base;
+        let pair = [base, objects.upgrades[32]];
+        for (upgrade, (graphic, _)) in pair.into_iter().zip(graphics) {
+            world.upgrade_mut(upgrade).unwrap().links.mModel = GraphicObjectHandle::from_raw(graphic as usize);
+        }
+        graphics
+    });
+    assert_ne!(foundation, wall);
+    let piece = || {
+        store.inspect(|world| {
+            let unit = world.units().iter().find(|(_, unit)| unit.unit.mUnitClass == Some(ClassId::new(32)))?.1;
+            Some((unit.unit.mHitPoints, unit.physical_model.model))
+        })
+    };
+    let mut replies = ReplyReplay::default();
+    play(&store, 1, &mut replies);
+    assert_eq!(piece(), Some((1, Some(foundation))));
+    let worked = (2..200).find_map(|tick| {
+        play(&store, tick, &mut replies);
+        piece().filter(|&(points, _)| points > 1)
+    });
+    assert_eq!(worked.expect("work on the foundation").1, Some(wall));
+    retire(&store, player);
+}
+
 #[test]
 fn computer_epoch_payment_uses_installed_difficulty_until_the_lobby_is_published() {
     use ee_data::tables::{EeDataGameVariantFields, SimulationData};

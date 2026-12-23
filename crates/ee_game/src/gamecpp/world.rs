@@ -168,6 +168,15 @@ fn drop_queued(owner: &dyn ee_sim::world::game_hooks::GameWorld, sim_world: &mut
     }
 }
 
+/// Give the player's units their models.
+fn install_unit_models(owner: &crate::sim_world::WorldCell, player: P, sim_world: &mut ee_sim::World) {
+    let mut unit = super::records::with_player(player, |p| p.objects.mFirstUnit, sim_world).raw();
+    while unit != 0 {
+        ee_sim::units::unit_calls::game::restore_model(owner, unit as u64, sim_world);
+        unit = crate::gamecpp::records::unit_next(unit, sim_world);
+    }
+}
+
 // ---- EEWorld
 
 /// The ctor's members (the world layout registered first; the ghost lock made; the statistics reset).
@@ -421,6 +430,7 @@ fn world_replace_player(
     rts_release_pending(owner, new, sim_world);
     #[cfg(not(test))]
     pending.apply_saved(owner, sim_world.world_record.mLoadingSavedGame, sim_world);
+    install_unit_models(owner, new, sim_world);
     repair_loaded_player(owner, replacement, &mut pb::RosterRepair::individual((major, minor)), sim_world);
 }
 
@@ -1072,6 +1082,7 @@ fn world_create_players(owner: &crate::sim_world::WorldCell, w: P, st: P, sim_wo
         #[cfg(not(test))]
         startup.apply_saved(owner, sim_world.world_record.mLoadingSavedGame, sim_world);
         ee_sim::units::uu_body::initialize_hit_points(owner, pl as u64, sim_world);
+        install_unit_models(owner, pl, sim_world);
         i += 1;
     }
     super::app_direct_ops::pl_add_pending_units(owner, player(0, sim_world), false, false, sim_world);
@@ -1355,6 +1366,85 @@ fn ui_post_pause_information(paused: bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Without its model a unit is not drawn and nothing hits it. The units of a map and of a saved game come without.
+    #[test]
+    fn a_starting_players_units_get_the_model_of_their_class_or_foundation() {
+        use ee_sim::{
+            geom::{
+                catalog::CatalogBuilder,
+                graphic::row_models,
+                graphic_store::{GraphicDefinition, GraphicObjectHandle, GraphicTable},
+                model_store::{CemFrame, CemModel, Counts},
+                model_tree::ModelTree,
+            },
+            ids::{ClassId, PlayerId, StatsHandle},
+            units::{kinds::EE_OBJECT_COMPLEX_UNIT, player_objects::UnitPtrHandle},
+            world::{Player, Unit, UnitClass, UnitClassUpgrade},
+        };
+        const FOUNDATION_1: usize = 0x136;
+        let owner: &'static _ = Box::leak(Box::new(crate::sim_world::WorldCell::isolated()));
+        owner.update(std::panic::Location::caller(), |world| {
+            let mesh = CemModel {
+                counts: Some(Counts { vertex: 1, frame: 1, ..Default::default() }),
+                frames: vec![CemFrame { points: vec![Default::default()], ..Default::default() }],
+                ..Default::default()
+            };
+            let mut models = CatalogBuilder::default();
+            let mut table = GraphicTable::default();
+            let graphics = [(0, b"foundation".as_slice()), (1, b"capitol")].map(|(index, name)| {
+                let mut graphic = GraphicDefinition::default();
+                graphic.fields.mMediaIndex = index as i32 + 1;
+                let parts = [name; ee_data::tables::EE_DATA_GRAPHIC_STATES];
+                for key in row_models(b"", parts, &graphic.fields).1.into_iter().flatten() {
+                    models.add_model(key, ModelTree::from_cem(&mesh, &[]));
+                }
+                models.add_row(index, b"", parts, &graphic.fields);
+                table.push(graphic)
+            });
+            table.install_models(models.finish().into());
+            world.install_graphics(table);
+            let [foundation, capitol] = graphics.map(|graphic| world.graphics().model(graphic as u64, 0));
+            assert!(foundation.is_some() && capitol.is_some() && foundation != capitol);
+
+            let class = ClassId::new(41);
+            let mut row = UnitClass::new();
+            row.fields.mUnitType = 41;
+            row.fields.mTileSize = 1;
+            world.unit_classes_mut().insert(class, row);
+            let upgrades = graphics.map(|graphic| {
+                let mut upgrade = UnitClassUpgrade::new(Some(class));
+                upgrade.links.mModel = GraphicObjectHandle::from_raw(graphic as usize);
+                world.register_upgrade(upgrade)
+            });
+            let seat = PlayerId::new(1).unwrap();
+            let mut start = Box::new(Player::new());
+            start.objects.upgrades = vec![0; FOUNDATION_1 + 1];
+            start.objects.upgrades[FOUNDATION_1] = upgrades[0];
+            world.set_player(seat, start);
+            let units = [false, true, false].map(|site| {
+                let mut unit = Box::new(Unit::new(true));
+                unit.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
+                unit.rts.mIsValid = true;
+                unit.rts.mPlayer = Some(seat);
+                unit.unit.mUnitClass = Some(class);
+                unit.unit.mStats = StatsHandle::from_u64(upgrades[1]);
+                unit.complex.mIsFoundation = site;
+                let (id, handle) = world.units_mut().insert(unit, false);
+                world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
+                (id, handle)
+            });
+            for pair in units.windows(2) {
+                world.units_mut().get_mut(pair[0].0).unwrap().rts.mNext = Some(pair[1].0);
+            }
+            world.player_mut(seat).unwrap().objects.mFirstUnit = UnitPtrHandle::from_raw(units[0].1 as usize);
+
+            let start = player(1, world);
+            install_unit_models(owner, start, world);
+            let shown = units.map(|(id, _)| world.units().get(id).unwrap().physical_model.model);
+            assert_eq!(shown, [capitol, foundation, capitol]);
+        });
+    }
 
     #[test]
     fn campaign_save_keeps_the_loaded_ai_even_with_a_scenario_header() {

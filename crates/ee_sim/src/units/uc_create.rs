@@ -221,7 +221,7 @@ impl CreationEvent {
                 records.records(|world| settle_complex(world, class, complex, orientation), sim_world)
             }
             Self::UnitMedia { unit, foundation } => {
-                crate::units::unit_calls::game::load_media(records.owner, unit, foundation, sim_world)
+                crate::units::unit_calls::game::install_model(records.owner, unit, foundation, sim_world)
             }
             Self::Release(unit) => cu_fwd_view::release_unit_ref_in(records.owner, unit, sim_world),
         }

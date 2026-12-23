@@ -536,10 +536,10 @@ impl super::step::UnitStep<'_> {
 }
 
 /// Install the model of the unit's class and its moving parts.
-pub(super) fn finish_media<H: CuHost + ?Sized>(h: &mut H, unit: u64, foundation: bool, sim_world: &mut crate::World) {
+pub(super) fn install_model<H: CuHost + ?Sized>(h: &mut H, unit: u64, foundation: bool, sim_world: &mut crate::World) {
     h.write_record(unit, Change::Field(Field::Foundation(foundation)), sim_world);
     #[cfg(not(test))]
-    super::host_fwd::ModelSource::load_media(h.world_owner(), unit, foundation, sim_world);
+    super::host_fwd::ModelSource::install(h.world_owner(), unit, foundation, sim_world);
     #[cfg(test)]
     {
         if foundation {

@@ -249,11 +249,13 @@ impl ActionHost for Host<'_> {
     }
     fn add_pending(&mut self, slot: usize, world: &mut World) {
         use ee_sim::units::player_units::{pending_unit, EditorPending};
+        let owner = self.live_world();
         let player = player_at(world, slot);
         let Some(handle) = ee_sim::ids::PlayerHandle::from_raw(player) else { return };
         // Queuing a unit can add units to the list.
         let mut index = 0;
-        while pending_unit(world, handle, index).is_some() {
+        while let Some(unit) = pending_unit(world, handle, index) {
+            ee_sim::units::unit_calls::game::restore_model(owner, unit, world);
             EditorPending { player: handle, index }.queue_in(world);
             index += 1;
         }

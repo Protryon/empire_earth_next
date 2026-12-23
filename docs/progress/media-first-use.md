@@ -38,6 +38,13 @@ texture for an area effect once stopped a whole game for 109 s with a software d
 - An effect that ends in a tick only queues the release of its model (`renderer::built_models::BuiltCounts`).
 - The mark covers the tick's own thread, not another thread that holds the World and waits for a table.
 
+## A unit's model is simulation state
+
+The request that loaded a unit's media also gave the unit its model (`unit_calls::game::install_model`), and a unit
+without one is not drawn and nothing hits it. The first version of this work dropped it in four places with the
+requests: the units of a new match, a loaded game or an editor's file, and a foundation at its first work. The capitols
+of the Prehistoric pictures were missing, but no test failed. Each place has its call again, and two tests check them.
+
 ## What is gone
 
 The use counts of units, buttons, effects and animals, the media requests of a tick and their queues, and the wait for

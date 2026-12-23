@@ -128,6 +128,7 @@ impl FoundationEffect {
                 Some(Foundation::AfterSelection(unit))
             }
             Self::Part { unit, child } => {
+                super::unit_calls::game::install_model(owner, unit, false, sim_world);
                 if child {
                     show_sight(owner, unit, sim_world);
                     super::cu_small::show_finished_part(

@@ -130,7 +130,7 @@ pub trait ActionHost: PlacementHost {
     fn map_player(&self, slot: usize, world: &World) -> Option<MapPlayer>;
     /// Build the map; returns the camera's location.
     fn random_map(&mut self, plan: &RandomMapPlan, world: &mut World) -> [f32; 3];
-    /// Put the player's pending units in the world.
+    /// Give the player's pending units their models and put them in the world.
     fn add_pending(&mut self, slot: usize, world: &mut World);
 
     fn plan_wall(&mut self, wall: SewWall, world: &mut World);

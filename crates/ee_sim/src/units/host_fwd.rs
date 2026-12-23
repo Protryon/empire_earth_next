@@ -248,7 +248,7 @@ impl super::cu_records::RecordQuery for ModelSource {
     }
 }
 impl ModelSource {
-    pub(super) fn load_media(
+    pub(super) fn install(
         owner: &dyn crate::world::game_hooks::GameWorld,
         unit: u64,
         foundation: bool,
