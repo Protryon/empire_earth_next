@@ -116,8 +116,6 @@ pub struct Renderer {
     scene_state: scene_state::SceneState,
     /// what the 3D scene keeps between frames
     game_scene: crate::gfx::game_scene::GameScene,
-    /// the render fill's capture (`EE_RENDER_CAPTURE`)
-    pub fill_capture: crate::gfx::rfil::FillCapture,
     /// the effects' quads gathered for the next draw
     effect_batches: crate::gfx::effect_batch::Batches,
     /// the scene leaves the 3D world undrawn (the null 3D device between its key scenes: `EE_GX_NULL3D`, the

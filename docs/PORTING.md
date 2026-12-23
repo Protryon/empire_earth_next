@@ -281,7 +281,7 @@ The **full check** before a `main` merge runs all of them.
 | Check | Command | Pass |
 |---|---|---|
 | Builds | `python -I tools/build_game.py` (both programs) and `python -I tools/build_game.py --test-profile` | `build/game/{EE-AOC,EE-SIM}.exe` and `build/game-test/EE-AOC.exe` built cleanly |
-| Rust gate | `python -I tools/rust_build.py gate` (simulation dependencies, tests, clippy, rustfmt) | `rust gate: PASS` |
+| Rust gate | `python -I tools/rust_build.py gate` (simulation dependencies, locks and globals, tests, clippy, rustfmt) | `rust gate: PASS` |
 | Merge check | `python -I tools/port/resurrect_check.py <merge commit>` | `resurrect check: PASS`. It fails when a merge brings back a C or C++ file one side deleted. |
 | Oracle | `python -I tools/sim_oracle.py run NAME --seeds 2-7 --jobs 2`, then `python -I tools/sim_oracle.py compare ref NAME` | all six seeds `identical`. `ref` is the shared reference in the main checkout's `build/rust_oracle`, taken on a `rust` tip: merge `origin/rust` before comparing. |
 | Captures | `python -I tools/sim_capture.py run NAME --profile P --jobs 2`, then `... check NAME --profile P` | `sim capture: PASS`. Rounds run `oracle` and `late`, plus the profiles whose tags cover the code they changed: units → `units`, `transport`; effects → `effects`, `calamity`; scenario → `scenario`; groups → `groups`. The profiles and their tags are in `tools/sim_capture.py` `PROFILES`. A capture run is large (transport about 18 GB): delete it once read. |
@@ -369,7 +369,7 @@ These are the ones that keep coming back:
 | `tools/port/gemini_sweep.py handles\|hoist\|release\|ops\|tls\|all` | The bug patterns of the fast end of the port (2026-12-01..05): handle-table values dereferenced as pointers, an op's argument read before its `match`, a member released by a free fn and the type's `Drop`, op variants sent that no arm matches, object tables made `thread_local`. Candidates only: each hit needs a verdict. `hoist` and `tls` compare with d1e58522c (`--base`). |
 | `tools/port/unsafe_census.py` | The per-crate census and ratchet: unsafe forms, "crust" forms and global World access (`[world]`: `world_hook`, `world_token`, `world_wrapped`; `--world-sites [CRATE]` lists them; docs/progress/world-threading-plan.md). `--selftest` checks the tool. |
 | `tools/port/vtable_census.py`, `records_census/census.py`, `cbindgen_union.py`, `tools/rust_includes.py` | C++-era tools with no input left: they read C++ classes, headers and `rust/cbindgen.toml`. |
-| `tools/port/sim_globals.py --ratchet BASE` | The simulation's global state; pull requests run it (ci.yml). |
+| `tools/port/sim_globals.py --ratchet BASE` | The simulation's global state; pull requests run it (ci.yml). `test_sim_globals.py` allows none at all; the Rust gate runs it. |
 | `tools/port/sim_locks.py` | No lock in `ee_sim` outside tests ([progress/sim-no-locks.md](progress/sim-no-locks.md)). Part of the gate. |
 | `tools/port/pl_union.py FILE` | A PORT_LEARNINGS conflict, resolved by union. |
 | `tools/rust_build.py` | `gate` (language catalogs, `sim-deps`, `sim_locks.py`, `iced_view_coverage.py --check`, workspace tests, the standalone replay, clippy `-D warnings`, rustfmt `--check`); `sim-deps` alone. |
