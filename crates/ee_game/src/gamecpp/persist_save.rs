@@ -293,9 +293,7 @@ pub fn reload_from_directory(
     if i64::from(r) == PF_OK && !quiet && super::net::global().is_server() {
         // `gUserInterface->OpenForm(gUIManager->GetMainGameForm())`, then `gGraphics->mRenderNow->Wait(kTSWaitInfinite)`
         super::server_direct::ui_open_main_game_form();
-        if let Some(graphics) = crate::rts::graphics::GraphicsId::current() {
-            crate::rts::graphics::wait_render_now(graphics);
-        }
+        crate::rts::graphics::wait_render_now();
     }
     r
 }

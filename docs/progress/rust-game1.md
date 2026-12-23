@@ -9,9 +9,9 @@ The hangs in the table were found by reading, and none of them was reproduced. T
 
 | | lock | atomic | set once | thread local |
 |---|---|---|---|---|
-| All of ee_game | 25 | 41 | 31 | 48 |
+| All of ee_game | 24 | 41 | 32 | 48 |
 | `gamecpp` | 11 | 3 | 7 | 4 |
-| The first seven directories below | 4 | 9 | 9 | 25 |
+| The first seven directories below | 3 | 9 | 10 | 25 |
 
 Until 2026-12-23 the script called a type it did not know a lock (a table of functions, the allocator, a struct of
 atomics). The old way the same tree has 45, 41, 27 and 47: eight of those locks were none.
@@ -69,7 +69,8 @@ unit test and no headless game fills a render unit, so all of them passed. It ne
 
 The barrier of the graphics queue was one event that stays set, and nobody reset it. Only the first barrier of a run
 waited; each later one returned at once, with the scene's messages still queued. Every waiter now posts a mark with a
-number of its own and waits until the graphics thread has reached it (`rts/graphics.rs` `QueueMarks`).
+number of its own and waits until the graphics thread has reached it. (Now a waiter's request holds its answer: see "The
+graphics thread's requests".)
 
 ### Holds up others, but ends
 
@@ -90,7 +91,6 @@ number of its own and waits until the graphics thread has reached it (`rts/graph
 | frame, then the World | the renderer. It only tries for both (`try_lock_frame`), so the UI may take them the other way round (every `FrameGuard` inside a command) |
 | gate, then server queue or save queue | `physics.rs` `drain_input`, `init`, `serve_load_save_requests`. `filter_input` and `client_message` take the queue inside the World too |
 | tick lock, then the World | the server's connect and disconnect paths. Nothing takes them the other way since hang 3 was fixed |
-| gate, then `SENDER` | `rts/physics.rs` posts to the renderer. `SENDER` is held for the post only |
 | record locks (`global_objects.rs`), last | a second use on one thread panics instead of hanging |
 
 ## What is left, and the way out of each
@@ -119,7 +119,7 @@ deadlock, only cost time.
 | `GAME_VIEWPORT` | `gamecpp/rast.rs` | G writes each frame; UI and P read | copy. Published with the frame's camera |
 | `DATABASE` | `gamecpp/database.rs` | UI and Lo; all read | copy. Stays: the published tables |
 | `DATA_PATH`, `GAME_WINDOW` | `gamecpp/startup.rs`, `gamecpp/mod.rs` | UI; all read | copy. Stay |
-| `SENDER` | `rts/graphics.rs` | all post to G | one post. A field of the `WorldCell` beside `graphics_run` |
+| (gone) `SENDER` | `rts/graphics.rs` | all post to G | done: see "The graphics thread's requests" |
 | `GATE` | `sim_world.rs` | all | stays until nobody but P reads the World |
 | (gone) `COPY` | `frame.rs` | UI and G | done: see "The interface's picture" |
 | `NONE` | `mods.rs` | any | no lock in use: the empty set of mods |
@@ -164,7 +164,7 @@ deadlock, only cost time.
 
 1. The UI's own: the random numbers, the archives' numbers, `LOAD`, the hot keys, then the forms, the stack and the
    editors (9 locks and those inside each HUD).
-2. The sound and the renderer: `ambient_io`, `music_io`, `SENDER`, `MANAGERS`, `GAME_VIEWPORT`, the loader's queue.
+2. The sound and the renderer: `ambient_io`, `music_io`, `SENDER` (all three done), `MANAGERS`, `GAME_VIEWPORT`, the loader's queue.
 3. The actions as values, then the messages as values, then the sessions.
 4. The settings' records; after them the screens' thread locals.
 
@@ -227,6 +227,25 @@ out of the sequence, counts them, and compares the count with who holds the mess
 actions gives back an unsent message: its replay compares that with the message the action still holds. For the
 fields a run changes: `a_tick_sent_again_after_its_orders_ran_has_the_same_bytes`, for every kind of message.
 
+## The graphics thread's requests
+
+The graphics thread's queue had a number and a word for each message (0x401 to 0x50d), and `SENDER` was a lock around the
+way to it: every post took it, and so did every question whether drawing is paused. Whoever waited had a numbered mark or
+a numbered screenshot, each kind with a lock and a condition of its own, and four events more.
+
+Now the queue is a channel of `rts::graphics::Request`, an enum. The thread is made once, so the way to it is a `OnceLock`
+with no lock: `SENDER`, the marks, the worker's id and the events for its start and its end are gone.
+
+- **An answer is a drop.** A request that somebody waits for holds an `Answer`; the waiter goes on when it is dropped. That
+  is when the request is done, or when the thread has ended and drops its queue. So nobody can wait for a graphics thread
+  that is gone, and no code has to say so at each place.
+- **Pause and resume keep their state** (`PauseState`, one mutex of the thread's own): a pause is asked for in one place and
+  waited for in another. A request that must wait for an opposite one is queued with the flags in hand, so the queue has
+  the order the flags say.
+- **What cannot be done yet** (the scene's release and a screenshot, while another thread has the World) goes behind the
+  others, as before, with its answer.
+- The World's lock over a whole frame, a mode set by a message that nothing sent, is gone.
+
 ## The statics of this lane
 
 UI = the UI thread, G = the graphics thread, P = the physics thread, F = the fixture's thread (tests), L = `lobby-launch`.
@@ -242,7 +261,7 @@ UI = the UI thread, G = the graphics thread, P = the physics thread, F = the fix
 | (gone) `SPRITE` | `iced_ui/minimap_flare.rs` | - | - | done: a field of the screens' mailbox |
 | `RUNTIME` | `iced_ui/runtime.rs` | G (thread local) | - | stays |
 | `THEME`, `ONCE` | `iced_ui/theme.rs` | any | - | stay: set once |
-| `SENDER` | `rts/graphics.rs` | all | one post | stays until the renderer has an owner every caller can reach |
+| (gone) `SENDER` | `rts/graphics.rs` | all | - | done: `THREAD` is set once and has the queue's end for sending |
 | (gone) `RECORDS` | `rts/graphics.rs` | - | - | done: the graphics thread owns its `GraphicsWorker`. The others post messages and share only its signals (pause, events). The frame lock mode is a field of the worker, no atomic |
 | `REDRAW` | `rts/graphics.rs` | main, G | - | stays: one flag |
 | `ON_GRAPHICS_THREAD` | `rts/graphics.rs` | thread local | - | stays: guards a wait of G for itself |

@@ -5,7 +5,7 @@
 //! The UI can clear the pending ticks during a world update. Atomic counters keep
 //! that reset and the simulation thread's tick accounting in one modification order.
 
-use core::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 use ee_base::seam::Out;
 
@@ -47,8 +47,6 @@ pub struct EeRtsPhysicsFields {
     pub mStopThread: AtomicBool,
     /// (= true before the thread starts)
     pub mSlowPlayback: Plain<bool>,
-    /// the ctor's graphics' address (the loop sets its `mRenderNow`)
-    pub mGraphics: AtomicUsize,
     /// `CreateThread(this->mThread, RTSPhysics::Main, this)` (the game posts 0x502/0x503 through it)
     pub mThread: Slot<MessageThread>,
     pub mThreadCreated: Slot<Event>,
@@ -340,7 +338,6 @@ pub(crate) fn server_queue_pop(worker: &EePhysicsObject) -> Option<NetMessage> {
 pub fn construct<P: PhysicsPlat>(
     p: &mut P,
     worker: &Arc<EePhysicsObject>,
-    graphics: usize,
     timer: Option<Arc<Timer>>,
     default_ticks_per_second: i32,
     priority: ee_base::ts::ThreadPriority,
@@ -370,7 +367,6 @@ pub fn construct<P: PhysicsPlat>(
     f.mL28.set(0);
     f.set_timer_running(false);
     f.mStopThread.store(false, Ordering::Release);
-    f.mGraphics.store(graphics, Ordering::Relaxed);
     install_gameplay_seed(worker.owner, &worker.shared, 1, sim_world);
     f.mTimer.set(timer);
     let t = f.mTimer.get();
@@ -593,8 +589,8 @@ impl TickDriver for Ffi {
         let _tick = (!ee_base::plat_core::sim::SIM_MODE.get()).then(ee_render::media::Ticking::start);
         physics.tick(scope)
     }
-    fn signal_render_now(&mut self, physics: &EePhysicsObject) {
-        crate::rts::graphics::signal_render_now(physics.rts.mGraphics.load(Ordering::Relaxed));
+    fn signal_render_now(&mut self, _: &EePhysicsObject) {
+        crate::rts::graphics::signal_render_now();
     }
     fn draw_minimap(&mut self, physics: &EePhysicsObject, map: &mut WorkingMap) {
         let owner = physics.owner;
@@ -875,7 +871,6 @@ use ee_base::seam::Live as Ffi;
 /// `RTSPhysics::RTSPhysics` configuration.
 #[cfg(not(test))]
 pub struct PhysicsConfig {
-    pub graphics: usize,
     pub timer: Option<Arc<Timer>>,
     pub default_ticks_per_second: i32,
     pub priority: ee_base::ts::ThreadPriority,
@@ -884,7 +879,7 @@ pub struct PhysicsConfig {
 /// `RTSPhysics::RTSPhysics`.
 #[cfg(not(test))]
 pub fn physics_construct(physics: &Arc<EePhysicsObject>, cfg: PhysicsConfig, sim_world: &mut ee_sim::World) {
-    construct(&mut Plat, physics, cfg.graphics, cfg.timer, cfg.default_ticks_per_second, cfg.priority, sim_world)
+    construct(&mut Plat, physics, cfg.timer, cfg.default_ticks_per_second, cfg.priority, sim_world)
 }
 
 /// `RTSPhysics::~RTSPhysics`.
@@ -1059,7 +1054,6 @@ mod tests {
         construct(
             &mut p,
             &object,
-            8,
             Some(Arc::clone(&timer)),
             15,
             ee_base::ts::ThreadPriority::Highest,
@@ -1075,7 +1069,6 @@ mod tests {
              plat:timer_event plat:timer_interval(1000) plat:thread_new plat:priority(Highest) \
              plat:event_wait(4294967295)"
         );
-        assert_eq!(f.mGraphics.load(Ordering::Relaxed), 8);
         assert!(f.mTimer.get().is_some_and(|t| Arc::ptr_eq(&t, &timer)));
         let lock = Arc::downgrade(&f.mServerMessageQueueLock.get().unwrap());
         let queued = save_request();

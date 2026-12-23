@@ -11,6 +11,8 @@
 use core::sync::atomic::{AtomicI32, Ordering};
 
 use crate::gamecpp::{render_object, ro_misc, ro_units, ro_views};
+use crate::rts::graphics::{post, Request};
+use ee_render::gfx::game_scene::SceneChange;
 use ee_render::renderer::system::System;
 
 /// A render object, by the byte the graphics object's list holds (in the order the game posts them).
@@ -35,11 +37,6 @@ impl RenderObject {
     /// Every render object, in the order `EEPostGraphicsAll` posts them (`ALL[n] as u8 == n`).
     pub const ALL: [Self; 6] =
         [Self::Effects, Self::Terrain, Self::GroundShadows, Self::Units, Self::Water, Self::UserInterface];
-
-    /// The render object a list byte names, if any.
-    pub fn from_u8(value: u8) -> Option<Self> {
-        Self::ALL.get(usize::from(value)).copied()
-    }
 }
 
 /// The four frame slots each render object fills (`RTSRenderObject`'s virtuals), in the order a frame runs them.
@@ -128,29 +125,17 @@ pub(crate) fn pass(
     }
 }
 
-/// `gGraphics->PostClearRenderObjects()` (message 0x406).
+/// `gGraphics->PostClearRenderObjects()`.
 pub fn post_clear() {
-    post(0x406, 0);
+    post(Request::ClearObjects);
 }
 
-/// `gGraphics->PostPushRenderObject(kind's object)` (message 0x404).
+/// `gGraphics->PostPushRenderObject(kind's object)`.
 pub fn post_push(kind: RenderObject) {
-    post(0x404, kind as usize);
+    post(Request::AddObject(kind));
 }
 
-/// `gGraphics->PostFadeIn(value)` (message 0x506).
+/// `gGraphics->PostFadeIn(value)`.
 pub fn post_fade_in(value: u32) {
-    post(0x506, value as usize);
-}
-
-/// A message to the graphics thread of gGraphics (`mThread->Post(message, first, NULL, true)`).
-pub fn post(message: u32, first: usize) {
-    #[cfg(not(test))]
-    {
-        if let Some(graphics) = super::graphics::GraphicsId::current() {
-            let _ = super::graphics::post_direct(graphics, message, (first, 0));
-        }
-    }
-    #[cfg(test)]
-    let _ = (message, first);
+    post(Request::Scene(SceneChange::LightFade { down: false, frames: value }));
 }

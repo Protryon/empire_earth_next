@@ -107,7 +107,7 @@ fn load_game(
         if clear_world {
             // `gGraphics->PostReleaseScene()`
             #[cfg(not(test))]
-            crate::gamecpp::graphics::release_scene_and_wait(owner);
+            crate::rts::graphics::release_scene_and_wait();
             let _scope = crate::sim_world::WorldScope::write_guard();
             owner.command(|sim_world| crate::gamecpp::world::clear_g_world(owner, sim_world));
             owner.physics().clear_server_messages();

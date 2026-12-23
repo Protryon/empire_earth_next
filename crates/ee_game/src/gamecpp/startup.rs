@@ -474,12 +474,10 @@ pub fn start_workers(
     let shared = sim_world.shared.clone();
     let music = super::music_io::create(owner);
     super::app_direct_ops::new_graphics(owner, &shared);
-    let graphics = crate::rts::graphics::GraphicsId::current();
-    verify(graphics.is_some(), 2018);
     super::app_direct_ops::new_data_preloading(owner, sim_world);
     verify(owner.preload.current().is_some(), 2022);
     let timer = owner.game_timer.lock().unwrap().clone();
-    let physics = crate::physics::new_physics(owner, graphics.map_or(0, |id| id.raw()), timer, sim_world);
+    let physics = crate::physics::new_physics(owner, timer, sim_world);
     owner.install_physics(&physics);
     sim_world.publish_clock();
     physics.rts.mStartThreadMainLoop.get().expect("physics start event").set();
@@ -646,10 +644,8 @@ fn stop_workers(
     super::preload_shutdown(preload);
     world.command(|sim_world| super::app_direct_ops::preload_delete(preload, sim_world));
     #[cfg(not(test))]
-    if let Some(graphics) = crate::rts::graphics::GraphicsId::current() {
-        crate::rts::graphics::shutdown_direct(graphics);
-    }
-    world.command(super::gfx_delete);
+    crate::rts::graphics::shutdown_direct();
+    world.command(|sim_world| super::gfx_delete(owner, sim_world));
     drop(music); // its thread ends
     world.command(super::app_direct_ops::user_interface_delete);
     super::picker::reset(owner);
