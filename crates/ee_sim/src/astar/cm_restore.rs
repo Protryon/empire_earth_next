@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 
 use crate::astar::cm::EeAStarCmRecord;
 use crate::astar::cm_io;
-use crate::ids::{AreaRef, HerdHandle, TownHandle};
+use crate::ids::AreaRef;
 use crate::world::{PlayerView, WorldView};
 
 fn debug(text: &str) {

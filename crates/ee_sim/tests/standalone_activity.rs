@@ -792,7 +792,6 @@ fn herd_territories_rebind_in_order_and_leader_and_prey_retain_independently() {
     use ee_sim::{
         astar::{cm_host, cm_io, continent_grid::TilePoint, world_view::install_manager},
         cp::herd::NO_UNIT,
-        ids::HerdHandle,
     };
     fn habitat(radius: i32) -> World {
         let mut world = empty();
@@ -848,7 +847,7 @@ fn herd_territories_rebind_in_order_and_leader_and_prey_retain_independently() {
         let manager = install_manager(world);
         manager.last_serial = 75;
         manager.tables_mut().add_area(75, first);
-        (first.raw_u64(), territory)
+        (first, territory)
     });
     let bytes = save(&source);
     assert_eq!(&bytes[..4], b"EEUK");

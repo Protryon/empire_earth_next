@@ -158,7 +158,6 @@ fn place_unit(world: &mut World, size: u32) -> ee_sim::ids::UnitId {
         units::{
             kinds::EE_OBJECT_UNIT,
             placement::{link_in, HEAD},
-            player_objects::UnitPtrHandle,
         },
         world::Unit,
     };

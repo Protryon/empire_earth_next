@@ -1,17 +1,11 @@
-//! The player's own lists as a Rust object (`EEPlayer`'s private containers, EEPlayer.cpp; the game core lane, round
-//! 5): the stranded units, the units waiting to repatrol, the stand-in units' loaded ids, the saved construction sites'
-//! and wonders' ids (until `RepairPointers`), the unit classes whose media `LoadAllClassMedia` loaded, the player's
-//! loaded media, and the units taken off the map with their records (`EEWUnitsOffMapInfo`, now
-//! [`EeUnitsOffMapInfo`], with its Load, Save and RepairPointers). The player/tech lane, round 2: the player's other
-//! containers too (the towns, the herds, the allies, the sight sharers, the patrol groups, the construction sites, the
-//! wonders and the media warnings; were `std::vector`s and `UReferenceContainer<EEComplexUnit*>`s on EEPlayer). Round 6:
-//! the pending and the killed units.
+//! The player's own lists: the pending and killed units, the stranded ones, those waiting to repatrol, the towns,
+//! herds, allies, sight sharers, patrols, construction sites and wonders, the units taken off the map with their
+//! records ([`EeUnitsOffMapInfo`]), and the ids a load reads and `RepairPointers` resolves.
 //!
-//! Unit and patrol handles are retained by the lists that own references.
-//! The stranded and repatrol lists add a unit once (a
-//! reference each); the id lists push without a test; the media list skips 0; a removal takes the first match; the
-//! off-map lookups and removals walk from the last record; a record's load stores the id it read (the original's
-//! `reinterpret_cast`) whatever the read returned; a record's save writes -1 for no unit.
+//! The lists in [`HeldUnits`] and the patrols own a reference to each entry. The stranded and repatrol lists add a
+//! unit once; the id lists take every id; a removal takes the first match; the off-map lookups and removals walk
+//! from the last record. A record's load keeps the id it read whatever the read returned; its save writes -1 for no
+//! unit.
 
 #![allow(non_snake_case)]
 

@@ -2,7 +2,7 @@
 //! follow the target's complex unit when the disable delay expires.
 use super::{calamity_class::ClassSnapshot, calamity_record::EeCalamityLinks};
 use crate::{
-    ids::{StatsHandle, UnitHandle},
+    ids::StatsHandle,
     units::{kinds::EE_OBJECT_COMPLEX_UNIT, rec, unit_geom, uu_body},
     world::{
         effects::{EffectPlace, EffectRequest},

@@ -2,7 +2,7 @@
 //! lines to the game's queue. The game opens the file, writes it and decides when to
 //! sample, so neither a counter nor a line can wait for the file.
 
-use crate::ids::{PlayerHandle, PlayerKey, UnitHandle, UnitHandleKey};
+use crate::ids::{PlayerHandle, UnitHandle};
 use std::io::Write;
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::{mpsc, OnceLock};

@@ -28,15 +28,15 @@ fn next_part<'a>(world: &'a crate::World, part: Option<&crate::world::Unit>) -> 
     world.units().get(part?.complex.mNextPart?)
 }
 
-fn door(world: &crate::World, gate: Option<&crate::world::Unit>, second: bool) -> Option<crate::ids::UnitHandle> {
+fn door(world: &crate::World, gate: Option<&crate::world::Unit>, second: bool) -> Option<UnitHandle> {
     let first = next_part(world, gate);
     (if second { next_part(world, first) } else { first }).and_then(crate::world::Unit::key)
 }
 
 fn start_doors(
     sim_world: &mut crate::World,
-    select: impl Fn(bool, &crate::World) -> Option<crate::ids::UnitHandle>,
-    mut start: impl FnMut(crate::ids::UnitHandle, &mut crate::World),
+    select: impl Fn(bool, &crate::World) -> Option<UnitHandle>,
+    mut start: impl FnMut(UnitHandle, &mut crate::World),
 ) {
     for second in [false, true] {
         let Some(part) = select(second, sim_world) else { break };
@@ -208,12 +208,7 @@ impl ActionReads<'_> {
         {
             let unit = self.host.unit;
             live::start_action(self.owner, unit, i64::from(super::ACTION_IDLE), sim_world);
-            crate::units::uck_kinds::game::current_action(
-                self.owner,
-                crate::ids::UnitHandle::opt_u64(unit),
-                false,
-                sim_world,
-            );
+            crate::units::uck_kinds::game::current_action(self.owner, UnitHandle::opt_u64(unit), false, sim_world);
         }
     }
     pub(super) fn find_healee(&mut self, sim_world: &mut crate::World) -> Option<u64> {
@@ -231,7 +226,7 @@ impl ActionReads<'_> {
                 crate::units::uc_rest::HealingRange::FromStats,
                 sim_world,
             )
-            .map(crate::ids::UnitHandle::opt_u64)
+            .map(UnitHandle::opt_u64)
         }
     }
     pub(super) fn set_heal_goal(&mut self, healee: u64, queue: bool, sim_world: &mut crate::World) {
@@ -257,7 +252,7 @@ impl ActionReads<'_> {
         {
             let storage = crate::units::rust_goal::StorageRequest::Dispatched { class: self.host.class, any }.find(
                 self.owner,
-                crate::ids::UnitHandle::opt_u64(self.host.unit),
+                UnitHandle::opt_u64(self.host.unit),
                 sim_world,
             );
             if storage != 0 {
@@ -265,7 +260,7 @@ impl ActionReads<'_> {
                     self.owner,
                     false,
                     None,
-                    crate::ids::UnitHandle::from_u64(storage),
+                    UnitHandle::from_u64(storage),
                     sim_world,
                 );
                 crate::units::goals::set_goal(
@@ -302,7 +297,7 @@ impl ActionReads<'_> {
                         self.owner,
                         goal,
                         GoalAction::SetTarget,
-                        crate::units::rust_goal::GoalArgs::Unit(crate::ids::UnitHandle::from_u64(building)),
+                        crate::units::rust_goal::GoalArgs::Unit(UnitHandle::from_u64(building)),
                         sim_world,
                     );
                 }
@@ -361,7 +356,7 @@ impl ActionReads<'_> {
                         let value = ucn_noted::height_at_in(
                             step.world,
                             self.host.class,
-                            crate::ids::UnitHandle::opt_u64(step.handle),
+                            UnitHandle::opt_u64(step.handle),
                             point,
                         );
                         step.finish_height(height, value);
