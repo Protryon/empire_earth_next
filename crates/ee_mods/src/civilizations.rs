@@ -605,9 +605,11 @@ pub fn resolve(
                     places.dedup();
                     places
                 }
-                Epochs::Range(from, to) => {
-                    (from.and_then(epoch).unwrap_or(0)..=to.and_then(epoch).unwrap_or(last)).collect()
-                }
+                // (from an epoch that was left out on is never, and up to one is to the end)
+                Epochs::Range(from, to) => match from.map(epoch) {
+                    Some(None) => Vec::new(),
+                    from => (from.flatten().unwrap_or(0)..=to.and_then(epoch).unwrap_or(last)).collect(),
+                },
             };
             match unit(look.unit).zip(model) {
                 Some((unit, model)) => made.looks.push(Look { unit, model, epochs, button }),
@@ -628,7 +630,7 @@ pub fn resolve(
         let empty = if upgrades.is_empty() { " []" } else { "" };
         DeclaredCivilization {
             text: format!("eedata: civ\nname: \"{name}\"\nupgrades:{empty}\n{upgrades}").into_bytes(),
-            computers: c.computers.and_then(|(from, to)| epoch(from).zip(epoch(to))),
+            computers: c.computers.and_then(|(from, to)| Some((epoch(from)?, epoch(to).unwrap_or(last)))),
             file: c.file,
         }
     });

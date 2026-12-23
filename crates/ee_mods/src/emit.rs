@@ -75,13 +75,19 @@ fn keys_of(t: &ModTable, epochs_only: bool) -> BTreeMap<i64, Bytes> {
 // ---- the epochs' order
 
 /// Puts the epochs in the order of `chain` (the epochs' numbers) and gives each the number of its place, wherever a
-/// table keeps one.
+/// table keeps one. An epoch out of the chain goes, with its technologies: what named it names none, and what was
+/// obsolete from it on never is.
 fn order_epochs(tables: &mut BTreeMap<&'static str, ModTable>, chain: &[i64]) {
-    let mut places = vec![0; chain.len()];
+    let count = tables[TECH_TREE].epochs().count();
+    let mut places: Vec<Option<i64>> = vec![None; count];
     for (place, number) in chain.iter().enumerate() {
-        places[*number as usize] = place as i64;
+        places[*number as usize] = Some(place as i64);
     }
-    let place_of = |v: f64| if v >= 0.0 && (v as usize) < places.len() { places[v as usize] as f64 } else { v };
+    let never = chain.len() as f64;
+    let place_of = |v: f64, none: f64| match places.get(v as usize) {
+        Some(place) if v >= 0.0 => place.map_or(none, |p| p as f64),
+        _ => v,
+    };
     for t in tables.values_mut() {
         let holes: Vec<bool> = (0..t.rows.len()).map(|i| !listed(t, i)).collect();
         for r in t.spec.refs.iter().filter(|r| matches!(r.table, EPOCHS | TECH_TREE)) {
@@ -92,9 +98,10 @@ fn order_epochs(tables: &mut BTreeMap<&'static str, ModTable>, chain: &[i64]) {
                     let old = read_number(&row.record, f, k);
                     // a technology's id of 0 is none, not the first epoch
                     let new = match (r.table, r.from_one) {
-                        (EPOCHS, true) if old >= 1.0 => place_of(old - 1.0) + 1.0,
-                        (EPOCHS, false) => place_of(old),
-                        (TECH_TREE, _) if old >= 1.0 => place_of(old),
+                        (EPOCHS, true) if old >= 1.0 => place_of(old - 1.0, -1.0) + 1.0,
+                        (EPOCHS, false) if old == count as f64 => never,
+                        (EPOCHS, false) => place_of(old, never),
+                        (TECH_TREE, _) if old >= 1.0 => place_of(old, 0.0),
                         _ => old,
                     };
                     if new != old {
@@ -535,7 +542,8 @@ pub fn emit(db: &mut Database) -> Result<Texts, String> {
         }
     }
     let chain = Database::chain(&db.tables[TECH_TREE])?;
-    let in_order = chain.iter().enumerate().all(|(i, n)| i as i64 == *n);
+    let all_stay = chain.len() == db.tables[TECH_TREE].epochs().count();
+    let in_order = all_stay && chain.iter().enumerate().all(|(i, n)| i as i64 == *n);
     if !in_order {
         moved.extend([EPOCHS, TECH_TREE]);
     }

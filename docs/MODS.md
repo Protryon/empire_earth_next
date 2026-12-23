@@ -86,7 +86,8 @@ for u in unit:rows() do if u.epoch == nil then ee.log(u.mName) end end
 - `ee` has `text`, `log`, `include`, `setting`, `mod`, `mods.active` and `epochs`, and what the next sections name.
   Everything else OpenEE64 has there (forms, sockets, commands) is refused by name. So are a unit's `roles`.
 - *The Art of Conquest* is built in: `ee.mods.active("unearthed.aoc")` is true.
-- An epoch can be added or moved, not left out.
+- An epoch can be added, moved or left out (`ee.epochs.space:remove()`). Its technologies go with it, a unit of that
+  epoch is of none, and what was obsolete from it on never is.
 
 ## Upgrade lines, civilizations and traits
 

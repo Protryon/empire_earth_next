@@ -168,6 +168,37 @@ fn an_epoch_goes_anywhere_in_the_order_and_everything_follows() {
 }
 
 #[test]
+fn an_epoch_can_be_left_out() {
+    let left = r#"
+        local E = ee.epochs
+        E.space:remove()
+        E.dark:remove()
+        assert(E.nano.next == nil and E.bronze.next:name() == "middle")
+        unit("s08 Imperial Battleship").epoch = E.dark
+        technology "Gas Lamp" { obsolete = E.space }
+        technology "Steam Engine Tech" { obsolete = E.nano }
+    "#;
+    let loaded = run_one("left_out", left);
+    compiles(&loaded);
+    let order = epochs(&loaded);
+    let gone = |id: &str| matches!(id, "space_age" | "dark_age");
+    let own: Vec<_> = ee_data::era::Era::ALL.iter().map(|e| e.1.to_string()).filter(|id| !gone(id)).collect();
+    assert_eq!(order, own);
+    let cell = |table: &str, id: &str, column: &str| {
+        let text = text(&loaded, table);
+        let mut lines = text.lines().skip_while(|l| l.starts_with('#')).map(|l| l.split(','));
+        let at = lines.next().unwrap().position(|h| h == column).unwrap();
+        lines.find(|l| l.clone().any(|c| c == id)).map(|mut l| l.nth(at).unwrap().to_string())
+    };
+    // no unit is of an epoch that is not there, and nothing ends with one; its technologies went with it
+    assert!(["", "none"].contains(&&cell("dbobjects", "s08_imperial_battleship", "mEpoch").unwrap()[..]));
+    assert_eq!(cell("dbtechtree", "gas_lamp", "mObsoleteEpoch").as_deref(), Some("never"));
+    assert_eq!(cell("dbtechtree", "steam_engine_tech", "mObsoleteEpoch").as_deref(), Some("nano_age"));
+    assert_eq!(cell("dbtechtree", "inf15_watchman", "id"), None);
+    assert!(!text(&loaded, "dbtechtree").lines().any(|l| l.starts_with("space_age,") || l.starts_with("dark_age,")));
+}
+
+#[test]
 fn a_run_gives_the_same_bytes_every_time() {
     let lua = r#"
         ee.epochs.add("tin", "Tin Age", { after = ee.epochs.bronze })
@@ -198,7 +229,7 @@ fn mistakes_are_told_and_undone() {
         ("epoch_number", r#"unit("s08 Imperial Battleship").epoch = 3"#, "an epoch is given as itself"),
         ("no_epoch", "ee.epochs.tin:remove()", "there is no epoch tin"),
         ("no_string", r#"technology("Gas Lamp").name_id = "no_such_key""#, "there is no string \"no_such_key\""),
-        ("removed_epoch", "ee.epochs.dark:remove()", "cannot leave an epoch out yet"),
+        ("lost_epoch", "ee.epochs.dark.next = ee.epochs.dark", "an epoch's place is set with epoch:after"),
         ("text", r#"unit("s08 Imperial Battleship").hit_points = "many""#, "hit_points"),
         ("event", "ee.on('tick', print)", "there is no event \"tick\" (the events: unit_placed"),
         ("no_member", "ee.txet('a', 'b')", "there is no ee.txet"),
@@ -227,7 +258,7 @@ fn mistakes_are_told_and_undone() {
         let why = why.unwrap_or_else(|| panic!("{name} ran"));
         assert!(why.contains(want), "{name}: {why}");
         // (the epochs' order is looked at when the scripts have run, and a stop has no line)
-        let no_line = ["removed_epoch", "endless", "endless_caught"].contains(&name);
+        let no_line = ["endless", "endless_caught"].contains(&name);
         assert!(no_line || why.contains(&format!("{name}/main.lua:2:")), "{name}: {why}");
     }
     let needs = &loaded.left_out.iter().find(|(m, _)| m.folder == "needs").unwrap().1;
