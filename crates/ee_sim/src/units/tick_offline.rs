@@ -104,8 +104,8 @@ fn advance_started(store: &Rc<WorldStore>, mut input: Inputs<'_>, server_turn: b
         let shift_due = players.shift_due;
         let (units, capture) = players.update_units(None, sim_world);
         capture.map_err(Error::Capture)?;
-        crate::world::effect_store::offline::update(store.as_ref(), units.effect_tick(), sim_world);
-        let log = units.after_effects().after_calamities(sim_world);
+        crate::world::effect_store::offline::update(store.as_ref(), units.effect_tick(sim_world), sim_world);
+        let log = units.after_effects(sim_world).after_calamities(sim_world);
         Ok((log, storms, area_due, shift_due))
     })?;
     let victory = input.round.as_ref().map(|round| round.victory);

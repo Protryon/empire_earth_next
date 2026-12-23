@@ -22,14 +22,14 @@ class TownChecks(unittest.TestCase):
     def test_guards_reduce_party_below_minimum(self):
         row = push_orders.measure([sample(ahead=1, select=19), sample(ahead=1, select=16, raid=1),
                                    sample(ahead=1), sample(select=19)], 1, None)
-        self.assertEqual((row["checks"], row["below_minimum"], row["edge"]), (4, 1, 0))
+        self.assertEqual((row["checks"], row["below_minimum"], row["one_tower"]), (4, 1, 0))
 
     def test_strong_enough_against_one_or_two_towers(self):
         row = push_orders.measure([sample(), sample(go=239), sample(go=440, guns=1, engines=1, held=1),
                                    sample(epoch=2, enemy=0), sample(enemy=2), sample(threat=1),
                                    sample(top=0), sample(raid=1), sample(ahead=1)], 1, 100)
-        self.assertEqual((row["quiet_lead"], row["edge"], row["pair"]), (3, 2, 1))
-        self.assertEqual((row["with_samson"], row["with_artillery"], row["with_siege"], row["other_siege"]),
+        self.assertEqual((row["quiet_lead"], row["one_tower"], row["two_towers"]), (3, 2, 1))
+        self.assertEqual((row["with_samson"], row["with_guns"], row["with_siege"], row["any_siege"]),
                          (0, 1, 1, 1))
 
     def test_cutoff_seat_and_ended_groups(self):

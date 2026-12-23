@@ -216,7 +216,7 @@ fn cinematic_speed_and_delayed_orders_survive_a_mid_scene_checkpoint() {
         let outputs = world.take_outputs().unwrap();
         assert!(outputs.contains(&Output::ScenarioCamera(ScenarioCamera::Save(manager))));
         assert!(outputs.contains(&Output::Cinematic(CinematicCue::Letterbox { enabled: true, duration_ms: 3000 })));
-        assert_eq!(world.shared.clock.saved().mTickSeconds, 0.25);
+        assert_eq!(world.saved_physics().mTickSeconds, 0.25);
         let m = world.scenario().manager(manager).unwrap();
         assert_eq!(m.fields.mCinematicStartTime, 500.);
         assert_eq!(m.timed.entries.len(), 2);
@@ -285,7 +285,7 @@ fn cinematic_speed_and_delayed_orders_survive_a_mid_scene_checkpoint() {
         assert!(!round.victory.cinematic);
         assert_eq!(strike(), 93);
         assert_eq!(round.speed, 1.);
-        assert_eq!(owner.shared().clock.saved().mTickSeconds, 0.5);
+        assert_eq!(owner.inspect(|world| world.saved_physics()).mTickSeconds, 0.5);
         assert_eq!(owner.inspect(|world| world.scenario().manager(round.victory.manager).unwrap().fields.mTime), 1500.);
         for _ in 0..5 {
             assert_eq!(owner.update(|sim_world| round.run(owner, sim_world)), Ok(0));
