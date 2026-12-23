@@ -4,7 +4,7 @@
 
 use std::hash::Hasher;
 
-/// Hashes one `u64` handle, or one `u32` unit id, in one multiplication instead of the standard library's keyed hash:
+/// Hashes one integer key (a `u64` handle, a `u32` unit id, an effect's key) in one multiplication, not the standard library's keyed hash:
 /// they are the program's own serials, never outside input.
 #[derive(Default)]
 pub(crate) struct HandleHasher(u64);
@@ -15,11 +15,15 @@ impl Hasher for HandleHasher {
     }
 
     fn write(&mut self, _: &[u8]) {
-        unreachable!("only u64 and u32 keys")
+        unreachable!("only integer keys")
     }
 
     fn write_u32(&mut self, id: u32) {
         self.write_u64(id.into());
+    }
+
+    fn write_usize(&mut self, key: usize) {
+        self.write_u64(key as u64);
     }
 
     fn write_u64(&mut self, handle: u64) {

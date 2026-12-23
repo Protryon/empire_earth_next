@@ -278,6 +278,28 @@ fn a_turn_on_the_spot_changes_only_the_rotation_without_a_placement() {
 }
 
 #[test]
+fn a_worker_faces_its_target_only_when_a_turn_would_change_nothing() {
+    type Edit = fn(&mut crate::world::Unit, &mut crate::world::Unit);
+    let (mut world, [(worker, unit), (_, target)]) = worker_and_target();
+    let mut turns = |edit: Edit| {
+        let (first, second) = world.units_mut().get2_by_handle_mut([unit, target]).unwrap();
+        edit(first, second);
+        let before = world.units().get(worker).unwrap();
+        let (faces, m) = (faces_target(&world, before, target.unwrap()), before.physical_model.location.m);
+        face_target(&mut Mock::default(), unit, target, &mut world);
+        let after = world.units().get(worker).unwrap();
+        assert!(faces_target(&world, after, target.unwrap()));
+        (faces, m == after.physical_model.location.m)
+    };
+    assert_eq!(turns(|_, _| {}), (false, false), "the first turn");
+    assert_eq!(turns(|_, _| {}), (true, true));
+    assert_eq!(turns(|_, target| target.rts.mTileX = 2), (false, false), "the target went elsewhere");
+    assert_eq!(turns(|worker, _| worker.physical_model.location.m[0][3] = 5.5), (false, false), "a step aside");
+    assert_eq!(turns(|worker, _| worker.physical_model.location.m[1][0] = 0.), (false, false), "turned by others");
+    assert_eq!(turns(|worker, _| worker.physical_model.location.m[2][3] = 9.), (true, true), "only lifted");
+}
+
+#[test]
 fn a_moved_walking_or_swimming_worker_takes_the_full_placement() {
     let (mut world, [(worker, _), (_, target)]) = worker_and_target();
     let mut way = |edit: fn(&mut crate::world::Unit)| {

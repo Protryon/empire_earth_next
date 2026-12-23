@@ -40,7 +40,7 @@ fn hash(bytes: &[u8]) -> u64 {
 }
 
 /// What is in `folder`, by name; a folder that cannot be read is empty.
-fn entries(folder: &Path) -> Vec<(String, PathBuf)> {
+pub(crate) fn entries(folder: &Path) -> Vec<(String, PathBuf)> {
     let found = fs::read_dir(folder).into_iter().flatten().flatten();
     let mut found: Vec<_> = found.filter_map(|e| Some((e.file_name().into_string().ok()?, e.path()))).collect();
     found.sort();
@@ -48,7 +48,7 @@ fn entries(folder: &Path) -> Vec<(String, PathBuf)> {
 }
 
 /// The `Data` folder of a mod's folder, in any case.
-fn data_folder(folder: &Path) -> Option<PathBuf> {
+pub(crate) fn data_folder(folder: &Path) -> Option<PathBuf> {
     entries(folder).into_iter().find(|(name, path)| name.eq_ignore_ascii_case("Data") && path.is_dir()).map(|e| e.1)
 }
 
@@ -138,6 +138,7 @@ pub(crate) fn import(
         for (name, path) in entries(&data) {
             match KINDS.iter().find(|(kind, _)| name.eq_ignore_ascii_case(kind) && path.is_dir()) {
                 Some((kind, forms)) => sources(&path, kind, forms, &mut found, log),
+                None if name.eq_ignore_ascii_case("ai") && path.is_dir() => {} // (`computers` reads it)
                 None if path.is_file() => log.push(format!("Data/{name}: not a file the game reads")),
                 None if skip_unsupported => log.push(format!("SKIPPED its Data/{name}")),
                 None => return Err(format!("its Data/{name}: this game does not read that from a mod yet")),

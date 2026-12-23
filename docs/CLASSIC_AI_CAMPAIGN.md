@@ -1,5 +1,42 @@
 # Classic AI campaign
 
+## Temple orders after a mine evacuation
+
+The [training receipts](CLASSIC_MINE_QUEUES.md) show how easily
+other buildings can spend the money. Delaying Temple orders on
+1140 saved 450 gold on the first update. A minute later the town
+had spent ten more than before. The soldier mix changed, but
+Bronze came no earlier. Keep the current queue policy.
+
+## An emergency defender while saving for an age
+
+Classic can [spend on one defender](CLASSIC_DEFENDER_INCOME.md)
+from fast-recovering resources while it waits for a slow one.
+Across ten targeted games, Bronze went from eight to ten towns,
+citizen deaths fell by 145 and deposits rose by 17,033. The worst
+map cost 106 extra citizens. Only one of 16 fresh games changed
+and the record stayed at one win, two defeats and 13 unfinished.
+The longer games showed both a town still alive at minute 300
+and a defeat 16 minutes earlier. Watch `relief.train` in playtests.
+
+## Repairing the wall during a raid
+
+[Keeping distant workers away from attacked walls](CLASSIC_REPAIR_CREWS.md)
+reduced the deaths linked to those dispatches from 80 to 16.
+The towns lost six more citizens overall and ended with 42 fewer
+soldiers. One section fell 25 minutes sooner. Changing the approach
+or trying to build a tower mid-attack also failed to protect the
+towns consistently. Keep current repairs.
+
+## Repeated trips to a blocked town
+
+Classic now [paces attempts to fill an upgrade](CLASSIC_UPGRADE_TRIPS.md)
+when citizens keep starting near the entrance and occupancy stalls.
+On two blocked sites, accepted orders after the first pause fell from
+779 to 37. The same 34 workers deposited 1,081 resources in ten
+minutes versus 274, with one extra death. Both sites remained blocked.
+All 16 further Pre games kept the original ticks.
+
 ## Guards at striking distance
 
 The [guard targeting experiment](CLASSIC_GUARD_TARGETS.md) increased

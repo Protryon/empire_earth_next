@@ -1,0 +1,84 @@
+--- a/classic_lua/units.lua
++++ b/classic_lua/units.lua
+@@ -651,5 +651,5 @@
+ -- StartProduction: the request's units round robin at the least busy built producers (ai.train one at a time);
+ -- -> how many were started
+-local function start_production(view, memory, q, count)
++local function start_production(view, memory, q, count, idle_only)
+     local units = M.producers(view, q.class, true)
+     if #units == 0 then
+@@ -662,4 +662,5 @@
+         return a.id < b.id
+     end)
++    if idle_only and units[1].queue ~= 0 then return 0 end
+     local made, j = 0, 1
+     for _ = 1, count do
+@@ -692,4 +693,63 @@
+     end
+     return n
++end
++
++-- When one resource will take over three income periods to save,
++-- protect it. Spare income elsewhere can pay for a single defender.
++local function relief_price(view, goal, cost)
++    if view.stock.food - (cost.food or 0) < 2 * (M.cost(C.citizen).food or 0) then return false end
++    for _, r in ipairs(RES) do
++        local price = cost[r] or 0
++        local left = view.stock[r] - price
++        if left < 0 then return false end
++        local short = (goal[r] or 0) - left
++        -- Refill the gap within one period, spending at most half
++        -- the recent income of any resource below the reserve.
++        if price > 0 and short > 0 and (view.income[r] or 0) < math.max(2 * price, short) then return false end
++    end
++    return true
++end
++
++local function try_defender(view, memory, q, goal, slow)
++    if q.n <= 0 or R.class_of(q.class).category ~= "soldier" or not M.is_military_class(q.class) then
++        return false
++    end
++    local cost = M.cost(q.class)
++    local spend = draws_on(view.stock, cost, 1, goal, 1000)
++    if not spend or not relief_price(view, goal, cost) or M.can_afford(view, memory, cost, 1, q.class) then
++        return false
++    end
++    local t = M.class_tech(view, q.class)
++    local now = t and ai.techs{id = t.id}[1]
++    if not now or not now.producible or not now.affordable then return false end
++    if start_production(view, memory, q, 1, true) == 0 then return false end
++    print(string.format("classic_lua relief.train class=%s tech=%d army=%d age=%d slow=%s draw=%s cost=%d income=%d",
++        q.class, t.id, view.army_count, view.epoch, slow, spend, cost[spend], view.income[spend]))
++    return true
++end
++
++local function relief(view, memory, um)
++    if view.era < ERA.copper or not memory.civ or not memory.civ.advancing or not M.hire_for_jobs(memory)
++        or view.army_count >= 8 or view.threat_strength <= view.army_strength
++        or M.workers(view, memory) < RECOVERY then return end
++    local share, goal = M.reserve_share(view, memory)
++    if not goal or share ~= 1000 then return end
++    local slow
++    for _, r in ipairs(RES) do
++        if (goal[r] or 0) > view.stock[r] + 3 * (view.income[r] or 0) then slow = r; break end
++    end
++    if not slow or M.military_in_production_now(view) > 0 then return end
++    -- Only use an existing request at an idle producer. The ordinary
++    -- pass has already tried the normal budget and citizen orders.
++    for e = 1, view.epoch + 1 do
++        local list = um.req[e]
++        for k, q in ipairs(list) do
++            if try_defender(view, memory, q, goal, slow) then
++                q.n = q.n - 1
++                if q.n == 0 then table.remove(list, k) end
++                return
++            end
++        end
++    end
+ end
+
+@@ -794,3 +854,4 @@
+         end
+     end
++    if room > 0 then relief(view, memory, um) end
+ end
