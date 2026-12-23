@@ -9,7 +9,7 @@ use ee_render::gfx::pick::{admits, EeGfxPickAdd, EeGfxPickQuestion, EeGfxPickUni
 use ee_render::gfx::pick_walk::{self, EeGfxPickBoxUnit, EeGfxPickEntry, EeGfxPickFindUnit, EeGfxPickView, PickHost};
 use ee_sim::geom::catalog::ModelCatalog;
 use ee_sim::geom::viewport::GeViewport;
-use ee_sim::ids::{ClassId, GraphicObjectHandle, UnitHandle, UnitHandleKey};
+use ee_sim::ids::{ClassId, UnitHandle, UnitHandleKey};
 use std::sync::{Arc, Weak};
 
 /// The unit picker (was EEGraphics.cpp's `EEUnitPicker gUnitPicker(0x600)`): the units the last fill drew, for the pointer

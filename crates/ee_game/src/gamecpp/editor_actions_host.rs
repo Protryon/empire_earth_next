@@ -2,8 +2,6 @@
 #![allow(clippy::unnecessary_cast)]
 #![cfg_attr(test, allow(unused_imports, dead_code, unused_variables))]
 
-use crate::gamecpp::P;
-
 use crate::editor::editor_whole::SewKind;
 use crate::gamecpp::game_actions_cpp_host::GameAction;
 

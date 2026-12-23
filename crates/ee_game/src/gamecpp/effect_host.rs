@@ -873,7 +873,6 @@ mod tests {
     fn step_through_the_games_answers(kind: i32) {
         use crate::gamecpp::fx_world::{self, EffectSite};
         use ee_data::tables::EeDataGraphicEffectFields;
-        use ee_render::gfx::effect_reads::GraphicEffectId;
         use ee_render::gfx::gobj_media::{GraphicMedia, GraphicMediaLoader, LoadedGraphic};
         use ee_sim::geom::graphic_store::{GraphicDefinition, GraphicRow, GraphicTable};
         use ee_sim::world::{game_hooks::GameSession, view::PublishedWorld};

@@ -39,7 +39,7 @@ use super::{set_position, P};
 use crate::mods::presentation;
 use crate::mods::textures::UnitTextures;
 use ee_data::mod_events::ViewEvent;
-use ee_sim::ids::{GraphicObjectHandle, GroupId, PlayerHandle, UnitClassHandle, UnitHandle, UnitId};
+use ee_sim::ids::{GraphicObjectHandle, PlayerHandle, UnitClassHandle, UnitHandle, UnitId};
 
 /// `gMouse->mPosition`.
 #[cfg(not(test))]
@@ -1197,7 +1197,7 @@ impl DrawnHost for DrawnAsk<'_> {
         let z = terrain_in(sim_world).mesh_z(x, y);
         let t = placed(self.camera_yaw, x, y, z);
         let graphic = crate::gamecpp::gameops_direct::unit_model_in(self.unit, sim_world);
-        let model = self.owner.shared().graphics.active().model(graphic.raw() as u64, 0);
+        let model = self.owner.shared().graphics.active().model(graphic, 0);
         model_in_view(self.owner, model, &t, self.scale)
     }
 }

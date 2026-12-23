@@ -593,6 +593,7 @@ Watch for mocks that returned 0 by default from a function that always creates a
 
 ## What remains
 
+- `UnitHandleKey` for `usize`, which the game crate's render lists, driver and fixture use.
 - The integer forms that tests still use: `UnitHandleKey` and `UnitAddress` for `u64`, `From<u64>` for `UnitKey` and `UnitRef`, `HandleKey` and `AreaKey` for `u64`, and `Unit::as_handle`. They go with the integer that `Units::insert` returns.
 - The calamity records' `mSound` and `mSecondarySound`, which hold sound nodes of the game crate, and `mEffectManager`, a slot of the game crate.
 - The media tables of `ee_data`, which hold a graphic object as a `usize`.

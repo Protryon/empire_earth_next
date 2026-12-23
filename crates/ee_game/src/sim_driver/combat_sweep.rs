@@ -185,7 +185,7 @@ fn pair(
     let shot = read_unit_in(
         UnitKey::Id(id),
         |world, _| {
-            let (_, projectile) = world.upgrade(s.handle())?.linked_classes(world.unit_classes());
+            let (_, projectile) = s.upgrade().linked_classes(world.unit_classes());
             Some((projectile?.fields.mAcceleration, a.location_in(world), b.location_in(world)))
         },
         sim_world,

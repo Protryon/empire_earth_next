@@ -1306,7 +1306,7 @@ pub(crate) fn update_selection(
                         |a| crate::ui_host::ui15a_direct::select_visible_type(owner, a, unit, mode as i64, sim_world),
                     );
                 }
-                crate::gamecpp::unit_dereference(owner, unit.raw(), sim_world);
+                crate::gamecpp::unit_dereference(owner, unit, sim_world);
             }
         }
         Gesture::Box(_, rect) => {

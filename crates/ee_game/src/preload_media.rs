@@ -1215,7 +1215,7 @@ mod tests {
 
     #[test]
     fn a_graphic_key_finds_no_graphic_of_another_session() {
-        fn install(index: i32) -> (ee_sim::World, usize) {
+        fn install(index: i32) -> (ee_sim::World, Option<GraphicObjectHandle>) {
             let mut world = ee_sim::World::new();
             enter_catalog(&world.shared);
             let mut table = world.shared.graphics.next_table();

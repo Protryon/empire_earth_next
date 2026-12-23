@@ -15,8 +15,6 @@ use ee_sim::app::capture_record::Record;
 
 use crate::app::camera::{self, EeAppCameraFields, EE_APP_CAMERA_UPDATE_DONE, EE_APP_CAMERA_UPDATE_ORTHO};
 
-use super::P;
-
 /// The camera's field of view, 30 degrees in radians (was EECameraControl.cpp's `sCameraFieldOfView`, computed in
 /// float as the C++ did).
 const CAMERA_FIELD_OF_VIEW: f32 = 0.017453292f32 * 30.0f32;
