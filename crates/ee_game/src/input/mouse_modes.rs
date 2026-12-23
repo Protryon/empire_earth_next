@@ -191,7 +191,7 @@ pub(crate) trait MouseHost: FormHost {
     /// `gWorld.GetNumGhostUnits()`.
     fn ghost_count(&mut self, world: &mut World) -> u32;
     fn ghost_can_place(&mut self, ghost: u32, world: &mut World) -> bool;
-    fn ghost_type(&mut self, ghost: u32, world: &mut World) -> u32;
+    fn ghost_is_farm(&mut self, ghost: u32, world: &mut World) -> bool;
     fn ghost_tile(&mut self, ghost: u32, world: &mut World) -> [i64; 2];
     /// `mBuild->mIsQueued = queued`, then `mBuild->Build(at)`.
     fn build(&mut self, queued: bool, at: [f32; 2], world: &mut World);
@@ -639,8 +639,7 @@ impl Modes {
             h.lock_ghosts();
             let count = h.ghost_count(world);
             let blocked = (0..count).any(|i| {
-                let ty = h.ghost_type(i, world);
-                let farm = ty == EE_SCREENS_MF_TYPE_FARM || ty == EE_SCREENS_MF_TYPE_ROBOTIC_FARM;
+                let farm = h.ghost_is_farm(i, world);
                 !h.ghost_can_place(i, world) && (farm && count == 1 || !farm)
             });
             if !blocked {

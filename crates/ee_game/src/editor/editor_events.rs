@@ -11,8 +11,13 @@ pub enum QuickFile {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum EditorEvent {
-    Viewport { rectangle: [f32; 4], hidden: bool },
+    Viewport {
+        rectangle: [f32; 4],
+        hidden: bool,
+    },
     SaveTriggers,
+    /// A mod's key, by its place among the mods' keys.
+    ModKey(usize),
 }
 
 impl EditorEvent {

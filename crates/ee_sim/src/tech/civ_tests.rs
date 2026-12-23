@@ -146,7 +146,7 @@ fn load_standard() {
     let powers: Vec<EeTechCivPower> = (0..23).map(|i| power(0x26 + i, 0.25 + i as f32)).collect();
     assert_eq!(load_database(CivDatabase::Powers, &bytes_of(&powers)), CIV_OK);
     let cats = [category(1, 5, 3, &[(0.1, 2.0), (0.2, 3.0)]), category(0, 6, 4, &[]), category(2, 7, 5, &[(0.5, 6.0)])];
-    assert_eq!(load_database(CivDatabase::categories(77, &Rules::default()), &bytes_of(&cats)), CIV_OK);
+    assert_eq!(load_database(CivDatabase::categories(77, &Rules::default(), &[]), &bytes_of(&cats)), CIV_OK);
 }
 
 #[test]
@@ -226,7 +226,7 @@ fn loaded_levels_preserve_unknown_outputs_and_incremental_prices() {
 #[test]
 fn load_of_a_short_count_is_its_error() {
     let _fixture = CivFixture::empty();
-    assert_eq!(load_database(CivDatabase::categories(0, &Rules::default()), &[1, 0]), CIV_END_OF_FILE);
+    assert_eq!(load_database(CivDatabase::categories(0, &Rules::default(), &[]), &[1, 0]), CIV_END_OF_FILE);
     assert_eq!(with_tables(CivTables::category_count), 0);
     assert_eq!(load_database(CivDatabase::Powers, &[]), CIV_END_OF_FILE);
 }
