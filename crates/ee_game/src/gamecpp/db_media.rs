@@ -22,7 +22,7 @@ use ee_base::fs::FileHandle;
 use ee_base::math::types::GeColor;
 use ee_base::ustring::ByteText;
 use ee_data::db_tables::Button;
-use ee_data::media::{self, MediaUse};
+use ee_data::media::MediaUse;
 use ee_data::tables::{
     animal_fields, button_file_name, cliff_terrain_fields, cliff_terrain_name, terrain_default, terrain_extra,
     terrain_texture_file, DbAnimal, DbButton, DbCliffTerrain, DbTerrain, EeDataButtonFields, EeDataCliffTerrainFields,
@@ -36,7 +36,6 @@ use ee_render::renderer::textures::AnimatedTextureId;
 use super::db_text::{file_close, file_open_read, file_read};
 use super::persistent::Pf;
 use super::P;
-use crate::preload_media::MEDIA_LOCK;
 
 /// `kErrorOK`.
 const DB_OK: i64 = 0;
@@ -479,7 +478,7 @@ pub fn terrain_mesh(t: Option<TerrainIndex>, render: &mut TerrainRender, load: b
                     attach(t, set);
                 }
             };
-            let Ok(()) = media::acquire(usage, &MEDIA_LOCK, load_step, after, false);
+            let Ok(()) = usage.acquire(load_step, after, false);
         } else {
             let unload = || {
                 let f = terrain.fields;
@@ -496,7 +495,7 @@ pub fn terrain_mesh(t: Option<TerrainIndex>, render: &mut TerrainRender, load: b
                 }
                 true
             };
-            media::release(usage, &MEDIA_LOCK, unload);
+            usage.release(unload);
         }
     })
 }
@@ -510,7 +509,7 @@ pub fn terrain_attach(t: TerrainIndex, texture_set: &mut TerrainTextureSet) {
                 attach(t, texture_set);
             }
         };
-        media::locked(usage, &MEDIA_LOCK, attach_step);
+        usage.locked(attach_step);
     })
 }
 

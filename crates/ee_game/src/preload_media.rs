@@ -101,13 +101,7 @@ impl EeGameMusicObject {
 
     /// The first use loads the score (`load` answers its id); a failed load leaves the song unused.
     fn load_with(&self, load: impl FnOnce(&[u8]) -> Result<i32, ConductorError>) -> Result<(), ConductorError> {
-        ee_data::media::acquire(
-            &self.usage,
-            &MEDIA_LOCK,
-            || load(&self.filename).map(|id| self.score_id.store(id, Ordering::Release)),
-            || {},
-            true,
-        )
+        self.usage.acquire(|| load(&self.filename).map(|id| self.score_id.store(id, Ordering::Release)), || {}, true)
     }
 
     pub(crate) fn load(&self) -> Result<(), ConductorError> {
@@ -117,7 +111,7 @@ impl EeGameMusicObject {
     /// The last use unloads the score; a busy conductor keeps that use for the retry.
     fn unload_with(&self, unload: impl FnOnce(i32) -> Result<(), ConductorError>) -> Result<(), ConductorError> {
         let mut result = Ok(());
-        ee_data::media::release(&self.usage, &MEDIA_LOCK, || {
+        self.usage.release(|| {
             result = unload(self.score_id());
             if result == Err(ConductorError::Busy) {
                 return false;
@@ -357,17 +351,11 @@ impl Sound {
     }
 
     fn load_with(&self, load: impl FnOnce(&[u8], EeDataSoundFields) -> Option<SampleId>) -> Result<(), NoSample> {
-        ee_data::media::acquire(
-            &self.usage,
-            &MEDIA_LOCK,
-            || self.load_sample(load).map(drop).ok_or(NoSample),
-            || {},
-            false,
-        )
+        self.usage.acquire(|| self.load_sample(load).map(drop).ok_or(NoSample), || {}, false)
     }
 
     fn unload_with(&self, unload: impl FnOnce(SampleId)) {
-        ee_data::media::release(&self.usage, &MEDIA_LOCK, || {
+        self.usage.release(|| {
             if let Some(sample) = self.sample() {
                 unload(sample);
             }
@@ -466,9 +454,6 @@ fn unload_sample(id: SampleId) {
         let _ = m.unload(id);
     }
 }
-
-/// Serializes use counts for samples, songs and terrains. Media callbacks can reenter.
-pub(crate) static MEDIA_LOCK: parking_lot::ReentrantMutex<()> = parking_lot::const_reentrant_mutex(());
 
 // ---- EEGraphicObject
 

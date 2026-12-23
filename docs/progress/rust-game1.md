@@ -9,7 +9,7 @@ The hangs in the table were found by reading, and none of them was reproduced. T
 
 | | lock | atomic | set once | thread local |
 |---|---|---|---|---|
-| All of ee_game | 49 | 40 | 27 | 47 |
+| All of ee_game | 45 | 41 | 27 | 47 |
 | `gamecpp` | 14 | 3 | 6 | 4 |
 | The first seven directories below | 7 | 11 | 8 | 24 |
 
@@ -89,7 +89,6 @@ number of its own and waits until the graphics thread has reached it (`rts/graph
 | gate, then server queue or save queue | `physics.rs` `drain_input`, `init`, `serve_load_save_requests`. `filter_input` and `client_message` take the queue inside the World too |
 | tick lock, then the World | the server's connect and disconnect paths. Nothing takes them the other way since hang 3 was fixed |
 | gate, then `SENDER` | `rts/physics.rs` posts to the renderer. `SENDER` is held for the post only |
-| `MEDIA_LOCK`, last | held for the use counts of samples, songs and terrains and for unloading, not for loading. A release waits for a load in progress, which needs neither the World nor this lock |
 | record locks (`global_objects.rs`), last | a second use on one thread panics instead of hanging |
 
 ## The statics of this lane
@@ -161,11 +160,11 @@ Not edited here. "Set once" and test-only statics (`fixture/`) are left out.
 | `SESSIONS`, `mrecord::RECORDS`, `netrecord::RECORDS` | `gamecpp`, `lle` | UI, P, network | sessions stay for now; messages owned by their queues |
 | `MANAGER` | `gamecpp/music_io.rs` | UI, P, music | commands by a channel; the epoch sent with the song (hang 5) |
 | `STATE` | `preload.rs` | UI, loader | stays: the loader's queue |
-| `MEDIA_LOCK` | `preload_media.rs` | UI, P, loader | stays with the loader |
+| (gone) `MEDIA_LOCK` | `preload_media.rs` | - | done: each sample, song and terrain has a lock of its own, for its use count alone. No load, unload or attachment runs under a lock (`ee_data::media`) |
 | (gone) `MEDIA_CATALOGS` | `preload_media.rs` | - | done: a graphic is looked up in its World, not by its number among all sessions. One counter is left, which numbers the sessions' keys apart |
 | (gone) `TABLE`, `MUSIC` | `preload_media.rs` | - | done: the sounds and the songs are published with the database, and a reader holds no lock. The shuffles belong to the music thread, their only user |
 | (gone) `OUTPUT_NAMES`, `INFO` | `editor/es_direct.rs` | - | done: the names of the sound devices are a value; nothing read the online lobby's counters |
-| (gone) `TABLES`, `MEDIA_STEP` | `gamecpp/db_media.rs` | - | - | done: the terrain tables are published with the database, and a reader holds no lock; terrains use `MEDIA_LOCK` like the other media, and buttons count no uses any more |
+| (gone) `TABLES`, `MEDIA_STEP` | `gamecpp/db_media.rs` | - | - | done: the terrain tables are published with the database, and a reader holds no lock; buttons count no uses any more |
 | (gone) `FRAME` | `gamecpp/ro_lists.rs` | - | done: `WorldCell::frame_lists`, taken once for a fill or a drawing pass, after the World and never before it |
 | `SNAPSHOT`, `RU_UNIT_PANEL_ACTIVE` | `gamecpp/ro_views.rs`, `ro_units.rs` | G | done: a field of the graphics thread's `GraphicsWorker`, handed to each pass. The frame's camera is part of the renderer's `SceneState`, so the raster table asks no callback for it |
 | (gone) `LINKS` | `gamecpp/weather.rs` | - | done: a storm in the World owns its visual |
