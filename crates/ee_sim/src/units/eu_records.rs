@@ -6,7 +6,7 @@ pub(crate) const CU_VIEW_RESOURCE_NONE: u32 = 0;
 // callbacks may re-enter the world and must run after releasing it.
 #[derive(Clone, Copy)]
 pub(crate) enum UnitEdit {
-    Player(Option<crate::ids::PlayerHandle>),
+    Player(Option<PlayerHandle>),
     Tile(u32, u32),
     HitPoints(i32),
     Height(f32),
@@ -14,7 +14,7 @@ pub(crate) enum UnitEdit {
     TakeResource(i32),
     Class(Option<crate::ids::UnitClassHandle>),
     ComplexSelf,
-    LastAttacker(Option<crate::ids::UnitHandle>),
+    LastAttacker(Option<UnitHandle>),
     SurvivedHit(i32),
     FinishCollisionPass,
     QueueShiftBuild,

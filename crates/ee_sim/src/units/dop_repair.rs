@@ -47,7 +47,7 @@ impl RecordUpdate for BeginRepair {
             RestoreLinks.apply(world, unit)
         };
         let (major, minor) = self.0;
-        Some(PendingRepair { unit: unit, version: Version { major, minor }, phase })
+        Some(PendingRepair { unit, version: Version { major, minor }, phase })
     }
 }
 

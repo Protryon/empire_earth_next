@@ -635,9 +635,9 @@ fn point_creation_registers_the_goals_current_route_after_the_callback() {
     let old = new_group_in(world.patrol_groups_mut());
     let new = new_group_in(world.patrol_groups_mut());
     world.goals_mut().set_kind_state(goal, GoalKind::Patrol(Patrol::empty(old)));
-    let mut edit = RouteEdit::Register { owner: owner, goal: Some(goal) };
+    let mut edit = RouteEdit::Register { owner, goal: Some(goal) };
     let at = [3, 4];
-    let first = RouteCursor::Goal { owner: owner, goal: Some(goal), at };
+    let first = RouteCursor::Goal { owner, goal: Some(goal), at };
     assert_eq!(
         (first, &mut edit).prepare_in(&mut world),
         (Some(old), Some(RouteAction::Create { at, after: None, player: 7 }))

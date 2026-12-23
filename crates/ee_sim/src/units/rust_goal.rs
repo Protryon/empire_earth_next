@@ -3260,7 +3260,7 @@ mod work_site_tests {
             caster.complex.mCurrentPhysicsAction = 6;
             caster.complex.mCommand = Some(crate::units::script::fixture_command(&mut world, kind));
             let (key, unit) = world.units_mut().insert_unit(caster, true);
-            let action = BeginCastStep { unit: unit, goal: GoalId::fixture(1) }.prepare_in(&mut world);
+            let action = BeginCastStep { unit, goal: GoalId::fixture(1) }.prepare_in(&mut world);
             assert_eq!(action.is_some(), kind != 0);
             assert_eq!(world.units().get(key).unwrap().complex.mCurrentPhysicsAction, expected);
         }
