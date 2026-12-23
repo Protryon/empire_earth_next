@@ -14,6 +14,7 @@
 //! caps the frame rate at that call by its return address (tools/harness/timeshim.py `RENDER_MAIN`).
 
 use core::sync::atomic::{AtomicU8, Ordering};
+use core::time::Duration;
 use ee_base::ts::Event;
 use ee_render::renderer::system::Graphics;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
@@ -660,6 +661,13 @@ impl GraphicsPlat for Plat {
     }
 }
 
+/// The headless simulation's pause between two passes: until a message is there. After the quit nothing more comes.
+fn wait_for_message(queue: &ee_base::ts::MessageThread, worker: &GraphicsWorker) {
+    if !worker.mIsQuitting {
+        queue.wait_posted(Duration::from_secs(1));
+    }
+}
+
 /// `EEGraphics::Main` (exported under its MSVC name on Windows x64 so `tools/harness/timeshim.c` caps frame rate by
 /// `Sleep`'s caller return address inside `EEGraphics::Main`).
 ///
@@ -671,6 +679,11 @@ impl GraphicsPlat for Plat {
 fn ee_rtsgcpp_main(mut plat: Plat, mut worker: GraphicsWorker) -> u32 {
     main_start(&worker);
     while main_pass(&mut Ffi, &mut plat, &mut worker) {
+        // The headless simulation draws no frame: there is nothing to do before the next message.
+        if crate::rts::ge_direct::sim_mode() {
+            wait_for_message(&plat.0, &worker);
+            continue;
+        }
         #[cfg(windows)]
         ee_game_platform::frame_sleep();
         #[cfg(not(windows))]
@@ -911,6 +924,47 @@ mod tests {
             waiter.join().unwrap();
         });
         assert!(!state.pause.paused());
+    }
+
+    #[test]
+    fn a_graphics_thread_waiting_for_a_message_answers_and_ends() {
+        let mut f = worker();
+        let state = Arc::clone(&f.signals);
+        let scheduler = ee_base::ts::Scheduler::new();
+        let (registered, own_queue) = std::sync::mpsc::channel();
+        let passes = std::sync::atomic::AtomicU32::new(0);
+        std::thread::scope(|scope| {
+            let graphics = scope.spawn(|| {
+                let queue = scheduler.register_current();
+                registered.send(Arc::clone(&queue)).unwrap();
+                while !f.mIsQuitting {
+                    if let Ok(m) = queue.receive(&scheduler) {
+                        handle_message(&mut f, m.message, m.first);
+                    }
+                    passes.fetch_add(1, Ordering::Release);
+                    wait_for_message(&queue, &f);
+                }
+                main_pass(&mut Fake::default(), &mut Queue(Vec::new()), &mut f)
+            });
+            let queue = own_queue.recv().unwrap();
+            let mut before = 0;
+            for pause in [false, true, false, true] {
+                // the thread has nothing to do: it is in its wait, or on the way there
+                while passes.load(Ordering::Acquire) == before {
+                    std::thread::yield_now();
+                }
+                before = passes.load(Ordering::Acquire);
+                std::thread::sleep(Duration::from_millis(5));
+                assert!(state.pause.request(pause));
+                queue.post(if pause { 0x402 } else { 0x403 }, 0, 0, true);
+                state.pause.wait_while(|flags| flags.paused != pause);
+                assert_eq!(state.pause.paused(), pause);
+            }
+            queue.post(MESSAGE_QUIT, 0, 0, true);
+            assert!(!graphics.join().unwrap());
+        });
+        assert!(state.pause.flags().ended);
+        scheduler.shutdown();
     }
 
     #[test]

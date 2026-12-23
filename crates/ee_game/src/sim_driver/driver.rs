@@ -188,6 +188,9 @@ pub struct Driver {
     defeat_report: ee_sim::units::player_rest::DefeatReport,
     run: Mutex<Run>,
     done: Condvar,
+    /// the interface's passes so far, for [`Self::wait_for`]
+    passes: Mutex<u64>,
+    passed: Condvar,
     observe_ticks: std::sync::atomic::AtomicBool,
     ticks: Mutex<Ticks>,
     times: Mutex<Times>,
@@ -203,6 +206,9 @@ pub fn driver() -> Option<&'static Driver> {
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
+
+/// How long the end of a game waits for the simulation to finish the communications tick it is in.
+const STOP_LIMIT: Duration = Duration::from_secs(60);
 
 fn sleep_ms(ms: u64) {
     std::thread::sleep(Duration::from_millis(ms));
@@ -279,6 +285,8 @@ pub fn install(
         defeat_report: Default::default(),
         run: Mutex::new(new_run()),
         done: Condvar::new(),
+        passes: Mutex::new(0),
+        passed: Condvar::new(),
         observe_ticks: Default::default(),
         ticks: Mutex::new(Ticks {
             next_sweep_ms: 300000,
@@ -881,14 +889,26 @@ impl Driver {
 
     fn wait_for(&self, what: &str, seconds: f64, mut test: impl FnMut() -> bool) {
         let end = Instant::now() + Duration::from_secs_f64(seconds);
-        while !test() {
+        loop {
+            // (read before the test: a pass during it ends the wait below at once)
+            let passes = *lock(&self.passes);
+            if test() {
+                return;
+            }
             if Instant::now() > end {
                 let top = self.game.top_form();
                 let class = self.game.top_form_class();
                 self.fail(&format!("timed out waiting for {what} (top form {top} {class})"));
             }
-            sleep_ms(5);
+            let seen = lock(&self.passes);
+            drop(self.passed.wait_timeout_while(seen, Duration::from_millis(5), |now| *now == passes));
         }
+    }
+
+    /// The interface finished a pass: what [`Self::wait_for`] waits for may be there.
+    pub fn interface_passed(&self) {
+        *lock(&self.passes) += 1;
+        self.passed.notify_all();
     }
 
     fn wait_form(&self, form: u32, seconds: f64) {
@@ -1509,7 +1529,10 @@ impl Driver {
             }
         }
         self.game.set_run(false);
-        sleep_ms(50);
+        if !self.game.wait_stopped(session_cell, STOP_LIMIT) {
+            let outcome = lock(&self.run).outcome.clone();
+            self.fail(&format!("the simulation did not stop within {} s ({outcome})", STOP_LIMIT.as_secs()));
+        }
         if self.game.physics_seen(session_cell).present {
             // the final state (the physics thread has stopped between two communications ticks)
             let s = session_cell.command(|sim_world| self.take_sample(session_cell, sim_world));

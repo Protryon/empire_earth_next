@@ -88,6 +88,9 @@ pub trait Game: Send + Sync {
     fn request_save(&self, name: &str, sim_world: &mut ee_sim::World);
     fn extension(&self, which: i32) -> String;
     fn set_run(&self, run: bool);
+    /// Waits, after the run was stopped, until the simulation is between two communications ticks: whether it was in
+    /// time.
+    fn wait_stopped(&self, owner: &crate::sim_world::WorldCell, limit: std::time::Duration) -> bool;
     fn set_switches(&self, owner: &crate::sim_world::WorldCell, s: &EeSimDriverSwitches);
     fn cancel_game(&self);
     fn editor_step(&self, words: &[String]) -> super::editor::Step;
@@ -250,6 +253,9 @@ impl Game for CppGame {
         ee_base::plat_core::sim::SIM_RUN.set(run);
         #[cfg(test)]
         let _ = run;
+    }
+    fn wait_stopped(&self, owner: &crate::sim_world::WorldCell, limit: std::time::Duration) -> bool {
+        super::sim_host::wait_stopped(owner, limit)
     }
     fn set_switches(&self, owner: &crate::sim_world::WorldCell, s: &EeSimDriverSwitches) {
         super::sim_host::set_switches(owner, s)
