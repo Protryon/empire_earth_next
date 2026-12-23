@@ -262,6 +262,10 @@ def main():
         save()
         print(f"{part:12} {tag}: {len(entry['files'])} files")
     lay.link()
+    if lay.root == ROOT:   # the mods that come with the game
+        sys.path.insert(0, str(ROOT / "tools"))
+        import own_mods
+        own_mods.install(lay.game)
     # Older open-media bundles lack CJK fonts. Setup and update already fetch these.
     if "media" in have and lay.root == ROOT:
         sys.path.insert(0, str(ROOT / "tools"))

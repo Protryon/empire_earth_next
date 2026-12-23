@@ -6,6 +6,12 @@
         is taken from the first source that has it. Writes to DIR (default build/classic): summary.md, and
         differences.csv with every field that differs (of a list, the entries only that game has).
         Both hold the game's data: they are never committed.
+  python -I tools/eedata/classic.py mod SOURCE [--out DIR]
+        the mod that makes data/db the original game's, from the original's data.ssa or its db files, into DIR
+        (default mods/Empire Earth Classic, which is committed). LEFT lists what it leaves as it is.
+  python -I tools/eedata/classic.py check SOURCE [--mod DIR]
+        data/db with the mod against the original: every difference that LEFT does not list is told, and fails it.
+        It runs the mod with ee_mods (cargo build --release -p ee_mods first)
   python -I tools/eedata/classic.py selftest
         the reader and the comparison on tables made from data/db, in the original's layouts
 
@@ -18,9 +24,13 @@ import copy
 import csv
 import json
 import pathlib
+import re
+import shutil
 import struct
+import subprocess
 import sys
 import tempfile
+import textwrap
 
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -50,11 +60,11 @@ class ClassicError(Exception):
     pass
 
 
-def older_spec(spec):
+def older_spec(spec, changes=OLDER):
     """The specs with the original's record layouts: the fields the game reads, at their places."""
     out = copy.deepcopy(spec)
     out['holes'] = {}   # {table: an empty row's values}
-    for name, d in OLDER.items():
+    for name, d in changes.items():
         st = out['structs'][name]
         fields = []
         for f in binfmt.exported(st['fields']):
@@ -315,6 +325,7 @@ def load_ours(spec, folder=ROOT / 'data' / 'db'):
 
 # A unit's technologies: an array of which the first mNumAttributes count. Compared as what each game's list has more.
 LISTS = {'dbobjects': ('mAttributes', 'mNumAttributes')}
+UNWRITTEN = 0xcccccccc   # memory the game's own converter never wrote
 SAME = 2e-7   # floats this close are one number, rounded differently by the two games' converters
 
 
@@ -403,7 +414,8 @@ def compare(theirs, ours, ids, spec, older):
             tuple(epochs_of(x[TECHS]) for x in ({k: v[0] for k, v in theirs.items()}, ours) if TECHS in x)
         epochs = epochs if len(epochs) == 2 else (14, 15)
         r = dict(source=source, rows=(len(base), len(mine)), ours=[k for k in mine if k not in base],
-                 theirs=[k for k in base if k not in mine], fields=[], rounded=0, aoc_fields=collections.Counter())
+                 theirs=[k for k in base if k not in mine], fields=[], raw=[], rounded=0,
+                 aoc_fields=collections.Counter())
         for k in base:
             if k not in mine:
                 continue
@@ -419,7 +431,7 @@ def compare(theirs, ours, ids, spec, older):
                     if x not in (0, ''):
                         r['fields'].append((k, f, x, None))
                     continue
-                if x == y:
+                if x == y or UNWRITTEN in (x, y):
                     continue
                 if b in floats and abs(number(x) - number(y)) <= SAME * abs(number(x)):
                     r['rounded'] += 1
@@ -435,6 +447,7 @@ def compare(theirs, ours, ids, spec, older):
                 if view[0] == view[1]:
                     continue
                 r['fields'].append((k, f, *view))
+                r['raw'].append((k, f, base[k][f]))
         out[t] = r
     return out
 
@@ -444,7 +457,8 @@ def report(results, theirs, ours, ids, spec, out):
     out.mkdir(parents=True, exist_ok=True)
     lines = ['# The original Empire Earth against data/db', '',
              'Made by tools/eedata/classic.py. Game data: do not commit.', '',
-             '| Table | Rows there | Rows here | Only here | Only there | Same row, differs | Fields | Rounding | Source |',
+             '| Table | Rows there | Rows here | Only here | Only there | Same row, differs | Fields | Rounding '
+             '| Source |',
              '|---|--:|--:|--:|--:|--:|--:|--:|---|']
     detail = []
     with open(out / 'differences.csv', 'w', newline='', encoding='utf-8') as f:
@@ -477,6 +491,219 @@ def report(results, theirs, ours, ids, spec, out):
         lines += ['', f'Not compared, no source has them ({len(missing)}): ' + ', '.join(missing) + '.']
     (out / 'summary.md').write_text('\n'.join(lines + detail) + '\n', encoding='utf-8')
     return lines
+
+
+# ---- the mod ----
+
+# What the mod leaves as Art of Conquest has it, with why. The keys are tables or table.field.
+LEFT = {
+    'dbuiback': 'the screens are this game\'s own', 'dbuicontrolevents': 'the same', 'dbuicontrols': 'the same',
+    'dbuifonts': 'the same', 'dbuiformevents': 'the same', 'dbuiforms': 'the same', 'dbuihotkey': 'the same',
+    'dbobjects.mPopLimitBonus': 'the original adds it to a sum that nothing reads; this game has no such field',
+    'dbterraingraytextures': 'scripts have no word for it; its rows belong to Mars, which no map has then',
+    'dbpremadecivs.mChecksum': 'the game makes it from the civilization\'s upgrades',
+    'dbfamily.mDamage': 'the damage against the families that only Art of Conquest has',
+    'dbworld': 'its differences are this game\'s own; the rows only Art of Conquest has do nothing by themselves',
+    'dbcpbehavior': 'settings of the original\'s computer player, which this game does not have',
+}
+STRINGS_AT = ROOT / 'crates' / 'ee_base' / 'src' / 'string_ids.rs'
+ROWS_LEFT = {
+    ('dbtechtree', 1081): 'a hero for tests, which nothing makes',
+    ('dbunitset', 0): 'a set of nothing, which nothing names',
+}
+WORDS_AT = ROOT / 'crates' / 'ee_mods' / 'src' / 'kinds.rs'
+RENAMES = ('mName', 'label', 'rowName')
+
+
+def lua(v):
+    """A value of a table as Lua writes it."""
+    return json.dumps(v, ensure_ascii=False) if isinstance(v, str) else str(v)
+
+
+def lua_float(bits):
+    return repr(float(format(number(bits), '.9g')))
+
+
+def mod_name(row):
+    """The name a script knows a row by (`row_name` in crates/ee_mods/src/table.rs)."""
+    return row.get('label') or row.get('mName') or ''
+
+
+def wrapped(entry):
+    return textwrap.wrap(entry + ',', 120, initial_indent='    ', subsequent_indent='        ', break_long_words=False)
+
+
+def random_maps(data):
+    """The names of a Data folder's random maps."""
+    return {p.stem for p in (data / 'Random Map Scripts').glob('*.rmv')}
+
+
+def civilizations(source, theirs):
+    """The original's premade civilizations as ee.add_civilization takes them: the lines."""
+    entries, _, data = ssa.read_ssa(source)
+    files = {n.lower().replace('\\', '/'): e for n, e in entries.items()}
+    keys = {int(n): k.lower() for k, n in re.findall(r'^\s*IDS_(\w+) = (\d+),', STRINGS_AT.read_text('utf-8'), re.M)}
+    rules = parse_yaml((ROOT / 'data' / 'db' / 'civbuilder.yaml').read_text(encoding='utf-8'))
+    levels = {int(a['level']): int(a['name']) for a in rules['attributes']}
+    categories = [row for _, row in sorted(theirs['dbcivilization'][0].items()) if row['mIndex'] > 0]
+    out = []
+    for _, civ in sorted(theirs['dbpremadecivs'][0].items(), key=lambda kv: kv[1]['mIndex']):
+        name = civ['mFileName']
+        file = ssa.entry_bytes(data, *files[f'civilizations/{name.lower()}.civ'])
+        at = 4 + struct.unpack_from('<I', file)[0]
+        count, = struct.unpack_from('<I', file, at)
+        out += [f'ee.add_civilization({lua(name)}, {{',
+                f'    name = {lua(keys[civ["mNameID"]])}, era = {lua(keys[civ["mEraNameID"]])},', '    upgrades = {']
+        for upgrade in struct.unpack_from(f'<{count}I', file, at + 4):
+            category, level = categories[upgrade >> 6], upgrade & 63
+            out.append(f'        {{ {lua(category["label"])}, {lua(keys[levels[level]])} }},')
+        out += ['    },', '})']
+    return out
+
+
+def write_mod(results, theirs, ours, spec, source, out):
+    """main.lua and mod.ini. -> the log's lines."""
+    words = dict(re.findall(r'word: "(\w+)", table: "(\w+)"', WORDS_AT.read_text(encoding='utf-8')))
+    words = {t: w for w, t in words.items()}
+    lines, removed, changed = [HEAD], 0, 0
+    for t, r in results.items():
+        if t in LEFT or t not in words:
+            continue
+        tspec, word = spec['tables'][t], words[t]
+        fields = {f['name']: f for f in spec['structs'][tspec['struct']]['fields']}
+        names = collections.Counter(mod_name(row).lower() for row in ours[t].values())
+        order = {k: n for n, k in enumerate(ours[t])}
+
+        def thing(k):
+            """A row's name, or the place of one whose name is not its own."""
+            name = mod_name(ours[t][k])
+            if name and names[name.lower()] == 1 and not name.startswith('#'):
+                return lua(name)
+            if t == TECHS:
+                raise ClassicError(f'the technology {name!r} ({k}) has no name of its own')
+            return lua(f'#{k}')
+        gone = [k for k in r['ours'] if not isinstance(k, tuple)]
+        if t == 'dbpremadecivs':
+            gone = list(ours[t])   # (all are made anew, with the original's upgrades)
+        if gone:
+            removed += len(gone)
+            lines += ['', f'leave_out({word}, {{']
+            lines += [f'    {thing(k)},' for k in sorted(gone, key=order.get, reverse=True)] + ['})']
+        rows = collections.defaultdict(list)
+        for k, f, v in r['raw']:
+            if f'{t}.{f.split("[")[0]}' not in LEFT and not isinstance(k, tuple):
+                rows[k].append((f, v))
+        if rows:
+            lines.append('')
+        for k, values in rows.items():
+            entries, arrays, renames = [], collections.defaultdict(list), []
+            for f, v in values:
+                b = f.split('[')[0]
+                is_float = b in fields and fields[b]['type'] in ('f32', 'pair_f32')
+                if f in RENAMES:
+                    renames.append(f'{f} = {lua(v)}')
+                elif (t, b) == ('dbobjects', LISTS['dbobjects'][0]):
+                    count = fields[b]['count']
+                    entries += [f'{LISTS[t][1]} = {len(v)}', f'{b} = filled({{ {", ".join(map(str, v))} }}, {count})']
+                elif isinstance(v, list):
+                    entries.append(f'{b} = {{ {", ".join(map(str, v))} }}')
+                elif '[' in f:
+                    arrays[b].append(f'[{int(f.split("[")[1][:-1]) + 1}] = {lua_float(v) if is_float else lua(v)}')
+                else:
+                    entries.append(f'{b} = {lua_float(v) if is_float else lua(v)}')
+            entries = [f'{b} = {{ {", ".join(v)} }}' for b, v in arrays.items()] + entries
+            changed += 1
+            line = f'{word} {thing(k)} {{ {", ".join(entries)} }}'
+            if entries:
+                long = [f'{word} {thing(k)} {{', *(w for e in entries for w in wrapped(e)), '}']
+                lines += [line] if len(line) <= 120 else long
+            if renames:   # (a block does not set the name it is on)
+                own = 'row' if len(renames) > 1 else f'{word}({thing(k)})'
+                lines += [f'row = {word}({thing(k)})'] if len(renames) > 1 else []
+                lines += [f'{own}.{e}' for e in renames]
+    maps = random_maps(ROOT / 'data') - random_maps(pathlib.Path(source).parent)
+    if maps:
+        lines += ['', f'ee.leave_out_maps {{ {", ".join(map(lua, sorted(maps)))} }}']
+    powers = [f'    {lua(name_of(row))},' for row in ours['dbcivpowers'].values()]
+    lines += ['', 'leave_out(civ_power, {', *powers, '})', '',
+              '-- The premade civilizations with the upgrades they had: Art of Conquest gave each a special power.',
+              *civilizations(source, theirs)]
+    out.mkdir(parents=True, exist_ok=True)
+    (out / 'main.lua').write_text('\n'.join(lines) + '\n', encoding='utf-8')
+    (out / 'mod.ini').write_text(INI, encoding='utf-8')
+    (out / 'Strings').mkdir(exist_ok=True)
+    for language, text in ERA_TEXTS.items():
+        (out / 'Strings' / f'{language:04x}.txt').write_text(f'{ERA} = {text}\n', encoding='utf-8')
+    return [f'{removed} rows left out, {changed} changed']
+
+
+def check(source, mod, spec, older):
+    """data/db with the mod against the original's tables -> whether they agree but for what LEFT and ROWS_LEFT say."""
+    exe = ROOT / 'build' / 'rust' / 'release' / ('ee_mods.exe' if sys.platform == 'win32' else 'ee_mods')
+    with tempfile.TemporaryDirectory() as folder:
+        db = pathlib.Path(folder) / 'db'
+        shutil.copytree(ROOT / 'data' / 'db', db)
+        run = subprocess.run([exe, mod.parent, '--only', mod.name, '--db', db, '--out', db], cwd=ROOT,
+                             capture_output=True, text=True)
+        if run.returncode:
+            raise ClassicError(f'the mod does not run:\n{run.stdout[-3000:]}{run.stderr[-3000:]}')
+        ours, ids = load_ours(spec, db)
+    results = compare(load([source], older), ours, ids, spec, older)
+    wrong, left = [], collections.Counter()
+    for t, r in results.items():
+        lines = [(None, f'{t}: only here: {k} {name_of(ours[t][k])}') for k in r['ours']]
+        lines += [(ROWS_LEFT.get((t, k)), f'{t}: only there: {k}') for k in r['theirs']]
+        lines += [(LEFT.get(f'{t}.{f.split("[")[0]}'), f'{t}: {ids[t].get(k, k)} {f}: {x}, here {y}')
+                  for k, f, x, y in r['fields']]
+        for why, line in lines:
+            why = LEFT.get(t) or why
+            if why:
+                left[f'{t}: {why}'] += 1
+            else:
+                wrong.append(line)
+    print('\n'.join(wrong[:60]))
+    for why, n in left.items():
+        print(f'left as it is, {n} difference(s): {why}')
+    print(f'{len(wrong)} difference(s) that should not be there: {"FAIL" if wrong else "PASS"}')
+    return not wrong
+
+
+# The era that Art of Conquest named anew, by the Windows number of each language; our own words but for the English.
+ERA = 'digital_age_to_space_age'
+ERA_TEXTS = {
+    0x0409: 'Digital Age to Nano Age', 0x0407: 'Digitales bis Nano-Zeitalter',
+    0x040a: 'De la era digital a la nano edad', 0x040c: 'Ere numérique vers Nano Age',
+    0x0410: "Dall'era digitale all'età nanotecnologica", 0x0412: '디지털 시대에서 나노 시대',
+    0x0415: 'Epoka Cyfrowa do Epoki Nano', 0x0416: 'Era Digital para Nano Idade',
+    0x0419: 'Из цифрового века в век нанотехнологий', 0x0804: '数字时代至纳米时代', 0x0404: '數位時代至奈米時代',
+}
+
+INI = """[Mod]
+Id=empire_earth_next.classic
+Name=Empire Earth Classic
+Version=1.0
+Description=The original Empire Earth: its units, technologies and fourteen epochs, by The Art of Conquest's rules.
+Kind=simulation
+DefaultOn=0
+Replaces=unearthed.aoc
+"""
+
+HEAD = """-- The original Empire Earth's content: what The Art of Conquest added is left out, and what it changed is changed
+-- back (docs/CLASSIC_MOD.md). Made by tools/eedata/classic.py: do not edit.
+
+local function leave_out(kind, names)
+    for _, name in ipairs(names) do kind(name):remove() end
+end
+
+-- A list of a fixed length: its entries, then empty places.
+local function filled(list, count)
+    for i = #list + 1, count do list[i] = 0xffffffff end
+    return list
+end
+
+ee.epochs.space:remove()
+
+local row"""
 
 
 # ---- the self test ----
@@ -545,12 +772,25 @@ def main():
     p = sub.add_parser('compare')
     p.add_argument('source', nargs='+')
     p.add_argument('--out', default=str(ROOT / 'build' / 'classic'))
+    p = sub.add_parser('mod')
+    p.add_argument('source', nargs=1)
+    p.add_argument('--out', default=str(ROOT / 'mods' / 'Empire Earth Classic'))
+    p = sub.add_parser('check')
+    p.add_argument('source')
+    p.add_argument('--mod', default=str(ROOT / 'mods' / 'Empire Earth Classic'))
     sub.add_parser('selftest')
     a = ap.parse_args()
     if a.cmd == 'selftest':
         sys.exit(0 if selftest() else 1)
+    if a.cmd == 'check':
+        spec = json.loads((HERE / 'specs.json').read_text(encoding='utf-8'))
+        try:
+            sys.exit(0 if check(a.source, pathlib.Path(a.mod).resolve(), spec, older_spec(spec)) else 1)
+        except (ClassicError, ssa.SSAError) as e:
+            sys.exit(str(e))
     out = pathlib.Path(a.out).resolve()
-    if out.is_relative_to(ROOT) and not out.is_relative_to(ROOT / 'build'):
+    places = [ROOT / 'build'] + ([ROOT / 'mods'] if a.cmd == 'mod' else [])   # (the mod itself may be committed)
+    if out.is_relative_to(ROOT) and not any(out.is_relative_to(place) for place in places):
         sys.exit(f'{out} is inside the repository: the game\'s data goes to build/ or outside it')
     spec = json.loads((HERE / 'specs.json').read_text(encoding='utf-8'))
     older = older_spec(spec)
@@ -560,6 +800,13 @@ def main():
     except (ClassicError, ssa.SSAError) as e:
         sys.exit(str(e))
     results = compare(theirs, ours, ids, spec, older)
+    if a.cmd == 'mod':
+        try:
+            print('\n'.join(write_mod(results, theirs, ours, spec, a.source[0], out)))
+        except ClassicError as e:
+            sys.exit(str(e))
+        print(f'-> {out}')
+        return
     print('\n'.join(report(results, theirs, ours, ids, spec, out)))
     print(f'-> {out}')
 

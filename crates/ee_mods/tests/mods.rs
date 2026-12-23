@@ -200,6 +200,22 @@ fn an_epoch_can_be_left_out() {
     assert!(!text(&loaded, "dbtechtree").lines().any(|l| l.starts_with("space_age,") || l.starts_with("dark_age,")));
 }
 
+/// The mod that comes with the game (mods/, made by tools/eedata/classic.py) still fits the tables in data/db.
+#[test]
+fn empire_earth_classic_runs_on_the_games_tables() {
+    let mods = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../mods");
+    let off = run(mods.clone());
+    assert!(off.running.is_empty() && off.texts.is_empty() && off.found.len() == 1, "{:?}", off.log);
+    let on = Options { order: vec![("Empire Earth Classic".to_string(), true)], ..options(mods) };
+    let loaded = load(&game_data(), &on).unwrap();
+    assert!(loaded.running.len() == 1 && loaded.left_out.is_empty(), "{:?}", loaded.log);
+    compiles(&loaded);
+    assert_eq!(epochs(&loaded).len(), 14);
+    assert_eq!(epochs(&loaded).last().map(String::as_str), Some("nano_age"));
+    let civilizations = text(&loaded, "dbpremadecivs");
+    assert!(!civilizations.contains("Japan") && !civilizations.contains("Korea"));
+}
+
 #[test]
 fn a_run_gives_the_same_bytes_every_time() {
     let lua = r#"
