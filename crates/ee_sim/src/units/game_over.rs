@@ -263,8 +263,8 @@ fn can_recover(world: &World, p: PlayerView<'_>) -> bool {
     const TOWN_CENTER: u64 = ee_data::known::unit::B_TOWN_CENTER as u64;
     const CAPITOL: u64 = ee_data::known::unit::B_CAPITOL as u64;
     const NAVAL_CITIZEN: u64 = 0x16;
-    // The economy trace precedes the roster walk even when a soldier survives.
-    let train = can_train(world, p);
+    // A recording has the price before the roster walk, even when a soldier survives. Else only a town centre asks.
+    let mut train = world.shared.recording.active().then(|| can_train(world, p));
     p.units_in(world).filter_map(|u| u.complex_unit_in(world)).any(|u| {
         if u.hit_points() <= 0 || world.units().handle_of_opt(u.previous_part_id()) != 0 {
             return false;
@@ -274,7 +274,9 @@ fn can_recover(world: &World, p: PlayerView<'_>) -> bool {
             return false;
         }
         !super::player_views::land_building(&class)
-            || (train && u.is_built() && matches!(class.unit_type(), TOWN_CENTER | CAPITOL))
+            || (u.is_built()
+                && matches!(class.unit_type(), TOWN_CENTER | CAPITOL)
+                && *train.get_or_insert_with(|| can_train(world, p)))
     })
 }
 

@@ -109,7 +109,8 @@ impl crate::World {
         let mut key = store.head();
         while key != 0 {
             let held = session.holders.get(&key).ok_or(Error::Failed)?;
-            let (handle, projectile) = match (store.projectiles.get(&key), store.icons.get(&key)) {
+            let (handle, projectile) = match (store.projectile(key), store.list.get(&key).and_then(|l| l.icon.as_ref()))
+            {
                 (Some((handle, flight)), None) => (*handle, Some(flight)),
                 (None, Some(icon)) if icon.attachment == Some(held.attachment) && held.target.is_none() => {
                     (icon.handle, None)

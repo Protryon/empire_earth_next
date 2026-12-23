@@ -298,27 +298,24 @@ fn receive(thread: &MessageThread) -> (i64, u32, usize, usize) {
     }
 }
 
-/// `Main`: the thread drains its messages (queueing or handling each, 1 ms apart) until told to quit.
+/// `Main`: the thread handles its messages as they come (queueing or handling each, 1 ms apart) until told to quit.
 fn ee_preload_main(dispatch: Dispatch<'_>) {
     let Some(loader) = dispatch.queue.current() else { return };
     receive(&loader.thread);
     loader.created.set();
     while !state().quit {
-        loop {
-            let (result, message, parameter1, parameter2) = receive(&loader.thread);
-            fp::round_to_nearest();
-            if result == 0 {
-                if state().queueing {
-                    queue_message(dispatch, message, parameter1, parameter2);
-                } else {
-                    handle_message(dispatch, message, parameter1, parameter2);
-                }
-            }
-            ee_base::plat_core::time::sleep(1);
-            if result != 0 {
-                break;
-            }
+        loader.thread.wait_posted(std::time::Duration::MAX);
+        let (result, message, parameter1, parameter2) = receive(&loader.thread);
+        if result != 0 {
+            continue;
         }
+        fp::round_to_nearest();
+        if state().queueing {
+            queue_message(dispatch, message, parameter1, parameter2);
+        } else {
+            handle_message(dispatch, message, parameter1, parameter2);
+        }
+        ee_base::plat_core::time::sleep(1); // others take the World between two messages
     }
     loader.done.set();
 }

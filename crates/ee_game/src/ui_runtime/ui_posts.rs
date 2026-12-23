@@ -6,7 +6,8 @@ use crate::ui_runtime::window_events::WindowState;
 use ee_sim::world::ui_posts::UiPost;
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError, RwLock, Weak};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, RwLock, Weak};
+use std::time::Duration;
 
 /// A chat log line (`EEChatLogEntry`).
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -160,6 +161,8 @@ impl UiRegistration {
 #[derive(Default)]
 pub struct UiPosts {
     queue: Mutex<VecDeque<UiSignal>>,
+    /// signalled by every post
+    arrived: Condvar,
     icon_pending: AtomicBool,
 }
 
@@ -170,6 +173,13 @@ impl UiPosts {
 
     pub(crate) fn post(&self, signal: UiSignal) {
         self.queue().push_back(signal);
+        self.arrived.notify_all();
+    }
+
+    /// Waits until a signal is there for [`next`](Self::next), at most for `limit`.
+    pub(crate) fn wait(&self, limit: Duration) {
+        let waited = self.arrived.wait_timeout_while(self.queue(), limit, |queue| queue.is_empty());
+        drop(waited.unwrap_or_else(PoisonError::into_inner));
     }
 
     /// The oldest signal, for the UI's thread.
@@ -224,6 +234,24 @@ mod tests {
         drop(current);
         assert!(ui.group.read().unwrap().upgrade().is_none());
         ui.reset_panel();
+    }
+
+    #[test]
+    fn a_wait_ends_with_a_post() {
+        let posts = UiPosts::default();
+        posts.refresh_group();
+        posts.wait(Duration::MAX); // at once: the signal is there
+        assert!(posts.next().is_some());
+        posts.wait(Duration::from_millis(1));
+        assert!(posts.next().is_none());
+        std::thread::scope(|scope| {
+            let waiter = scope.spawn(|| {
+                posts.wait(Duration::MAX);
+                posts.next()
+            });
+            posts.refresh_group();
+            assert!(waiter.join().unwrap().is_some());
+        });
     }
 
     #[test]
