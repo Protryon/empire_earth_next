@@ -175,7 +175,7 @@ pub(crate) fn attacked(
     loop {
         let mut order = None;
         let mut sample = None;
-        let next = (|w: &mut crate::World| {
+        let next = owner.update_in(sim_world, |w| {
             let response = *response.get_or_insert_with(|| {
                 let (response, pending) = Retaliation::order(w, unit);
                 order = Some(pending);
@@ -223,7 +223,7 @@ pub(crate) fn attacked(
             response.clear_attacker(w);
             sample = ActionSample::read(w, unit, None);
             Next::Done(response.attacker_id)
-        })(sim_world);
+        });
         if let Some(pending) = order {
             goal = Some(pending.finish(owner, sim_world));
         }
