@@ -256,6 +256,29 @@ A network message keeps its bytes. Its readers and writers still use the 32-bit 
 | A footprint linked for a missing unit (`link_footprint`) | Put a 0 in the unit lists of its tiles | Does nothing |
 | A saved tile list with an empty entry | Would have been written as `0xffffffff` | Cannot occur |
 
+## units/: media, sounds, placement and sight
+
+Lane `rust-handles2`, base `9307248ce9`. The files of `units/` that no other lane was changing at the time. The counts are those of `census.sh` above.
+
+| Files | Before | After | What is left |
+| --- | ---: | ---: | --- |
+| `upgrade_media.rs`, `uc_media.rs` | 24 | 3 | The numbers of sounds, models and buttons |
+| `audio.rs` | 22 | 19 | The numbers of sounds |
+| `placement.rs` | 17 | 10 | The links of the placed units, see below |
+| `sight.rs`, `sight_host.rs` | 22 | 0 | |
+| `tile_sight.rs`, `tile_sight_host.rs` and tests | 25 | 1 | A test's unit, which goes to the doppelgangers |
+| `offline_units/`, `offline_upgrades.rs` | 6 | 3 | The keys of saved groups, and a count |
+
+`update.rs`, `actions.rs`, `unload.rs` and `explore.rs` had integers for a mine, an airport, a unit to heal and a passenger, under names the census does not look for.
+
+- **`HEAD` in `placement.rs`.** A placed unit's `prev` is another unit, 0 for none, or `HEAD` (1) for the first. The type needs a third case, and `RtsUnitLink` is read in files of other lanes. It stays a number until they have landed.
+- **Two kinds of "none".** A miner's mine is `Option<Option<UnitHandle>>`: without a mine nothing happens, with a mine that is gone the step still runs. A tile in `tile_sight::Change` is the same: not looked up yet, or looked up and missing.
+- **The map of a random map** (`rmap/object.rs`) and of an attack path (`combat/world.rs`) is `Option<MapHandle>`. The path search under it still takes the number.
+
+| Declared change | Before | Now |
+|---|---|---|
+| A 0 in the list of players who share a building's sight | Its tiles were counted for player slot 0 | Is left out. Nothing puts a 0 there |
+
 ## Traps
 
 - **The name does not decide the type.** Several integers called `goal` or something like it are not goals: the position in a queue, the index of a goal in a dry run, `goal_map` in the path search, a patrol group's key. `goal_target` and `attack_target` return units. `Gather` carries the resource unit.
