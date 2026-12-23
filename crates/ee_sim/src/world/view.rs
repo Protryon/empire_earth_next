@@ -520,7 +520,7 @@ impl<'t> UnitView<'t> {
     /// Safe view of a live or dying unit in `world`'s `Units` arena by its generational [`crate::ids::UnitId`],
     /// borrowing `world` directly without a [`WorldRead`] token.
     pub fn from_world_id(world: &'t crate::World, id: crate::ids::UnitId) -> Option<UnitView<'t>> {
-        Self::from_world_key(world, UnitKey::Id(id))
+        Self::of_record(world, id, world.units().get(id)?)
     }
 
     /// Safe view of a live or dying unit in `world`'s `Units` arena by its handle (`None` for 0 or unknown),
@@ -550,6 +550,10 @@ impl<'t> UnitView<'t> {
     /// Resolve a key within the lifetime of this particular arena borrow.
     pub fn from_world_key(world: &'t crate::World, key: impl Into<UnitKey>) -> Option<Self> {
         let (unit_id, unit) = key.into().resolve(world)?;
+        Self::of_record(world, unit_id, unit)
+    }
+
+    fn of_record(world: &'t crate::World, unit_id: crate::ids::UnitId, unit: &'t crate::world::Unit) -> Option<Self> {
         let kind = unit.rts.mObjectKind.mValue;
         debug_assert!(kind <= OBJECT_COMPLEX_UNIT, "ee_sim::world: {unit_id:?} is not a unit (kind byte {kind})");
         Some(Self { object: unit.key()?, unit_id, kind, world, unit })
@@ -892,8 +896,12 @@ impl<'t> UnitView<'t> {
     }
 
     fn view_of_id(&self, id: Option<crate::ids::UnitId>) -> Option<Self> {
-        let key = UnitKey::Id(id?);
-        Self::from_world_key(self.world, key)
+        let id = id?;
+        // A unit's complex link is itself.
+        if id == self.unit_id {
+            return Some(*self);
+        }
+        Self::from_world_id(self.world, id)
     }
 
     /// `mContainer`'s [`crate::ids::UnitId`]

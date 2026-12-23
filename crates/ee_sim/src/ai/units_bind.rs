@@ -236,6 +236,10 @@ impl<'a> StateRef<'a> {
         self.command().submit(ScanState(self.ctx, f))
     }
 
+    fn list<R>(self, f: impl FnOnce(&crate::World, &UnitsState, &mut Vec<EeAiUnitsSortEntry>) -> R) -> R {
+        self.command().submit(ListUnits(self.ctx, f))
+    }
+
     fn with_mut<R>(&self, f: impl FnOnce(&mut UnitsState) -> R) -> R {
         self.command().submit(EditState(self.ctx, f))
     }
@@ -1043,21 +1047,17 @@ fn passes(
             return None;
         }
     }
-    if f.armed >= 0 && i32::from(armed(u)) != f.armed {
-        return None;
-    }
-    if f.has_near {
-        if !on_map() {
-            return None;
-        }
+    let d = if f.has_near {
         let (x, y) = u.tile_xy();
         let d = d2(x as i32, y as i32, f.x, f.y);
-        if d > f.r.wrapping_mul(f.r) {
+        if d > f.r.wrapping_mul(f.r) || !on_map() {
             return None;
         }
-        return Some(d as i64);
-    }
-    Some(0)
+        d as i64
+    } else {
+        0
+    };
+    (f.armed < 0 || i32::from(armed(u)) == f.armed).then_some(d)
 }
 
 // Preserve the original uncharged Open when a binding has no player.
@@ -1184,18 +1184,18 @@ fn lua_units(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let s = StateRef::of(l, input.player);
     let f = read_filter(l, s, 1);
     let mut tested: i64 = 0;
-    let len = s.scan(|world, st| {
-        st.sorted.clear();
+    let len = s.list(|world, st, sorted| {
         for u in me.units_in(world) {
             tested += 1;
-            let Some(c) = u.complex_unit_in(world) else { continue };
+            // The filter's type or category turns most units away, before their other records are read.
             let class = u.class_in(world);
-            if !(u.hit_points() > 0) || !u.valid() || projectile_class(class) {
-                continue;
-            }
             let Some(key) = passes(&u, &f, class, || u.tile_xy().0 != NO_TILE && u.tile_in(world).is_some()) else {
                 continue;
             };
+            if !(u.hit_points() > 0) || !u.valid() || projectile_class(class) {
+                continue;
+            }
+            let Some(c) = u.complex_unit_in(world) else { continue };
             let activity = (f.idle >= 0 || f.action.is_some())
                 .then(|| action(&c, contained(world, &c), c.class_in(world), || c.goal_in(world)));
             if f.idle >= 0 && (activity == Some(c"idle")) as c_int != f.idle {
@@ -1214,10 +1214,9 @@ fn lua_units(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
                     continue;
                 }
             }
-            st.sorted.push(EeAiUnitsSortEntry { key, id: u.id() as i32 });
+            sorted.push(EeAiUnitsSortEntry { key, id: u.id() as i32 });
         }
-        st.used = true;
-        st.sorted.len()
+        sorted.len()
     });
     push_sorted(l, s, scan_cost(tested, len), f.limit);
     1
@@ -1229,7 +1228,7 @@ fn lua_seen(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let s = StateRef::of(l, input.player);
     let f = read_filter(l, s, 1);
     let mut tested: i64 = 0;
-    let len = s.scan(|world, st| {
+    let len = s.list(|world, _, sorted| {
         let players =
             input.view(world).map_or(crate::ids::PlayerId::MAX_SLOTS as u64, |view| view.num_players().min(64));
         let gaia = match input.view(world) {
@@ -1237,7 +1236,6 @@ fn lua_seen(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
             None => installed_player(world, 0),
         }
         .map(|player| player.key());
-        st.sorted.clear();
         for p in 1..players {
             let Some(other) = installed_player(world, p as usize) else { continue };
             if other.key() == me.key() || (f.player >= 0 && p as i32 != f.player) {
@@ -1248,24 +1246,26 @@ fn lua_seen(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
             }
             for u in other.units_in(world) {
                 tested += 1;
-                let Some(c) = u.complex_unit_in(world) else { continue };
                 let class = u.class_in(world);
-                if !(u.hit_points() > 0) || contained(world, &c) || projectile_class(class) {
+                let tile = || (u.tile_xy().0 != NO_TILE).then(|| u.tile_in(world)).flatten();
+                let Some(key) = passes(&u, &f, class, || tile().is_some()) else { continue };
+                if !(u.hit_points() > 0) || projectile_class(class) {
+                    continue;
+                }
+                let Some(c) = u.complex_unit_in(world) else { continue };
+                if contained(world, &c) {
                     continue;
                 }
                 let shared = u
                     .player_in(world)
                     .is_some_and(|owner| owner.key() == me.key() || (Some(owner.key()) != gaia && me.allied(&owner)));
-                let tile = (u.tile_xy().0 != NO_TILE).then(|| u.tile_in(world)).flatten();
-                if !shared && !tile.is_some_and(|t| me.tile_seen(&t)) {
+                if !shared && !tile().is_some_and(|t| me.tile_seen(&t)) {
                     continue;
                 }
-                let Some(key) = passes(&u, &f, class, || tile.is_some()) else { continue };
-                st.sorted.push(EeAiUnitsSortEntry { key, id: u.id() as i32 });
+                sorted.push(EeAiUnitsSortEntry { key, id: u.id() as i32 });
             }
         }
-        st.used = true;
-        st.sorted.len()
+        sorted.len()
     });
     push_sorted(l, s, scan_cost(tested, len), f.limit);
     1
