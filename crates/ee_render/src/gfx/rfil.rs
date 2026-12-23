@@ -12,7 +12,6 @@
 
 use std::collections::{BTreeMap, HashMap};
 use std::io::Write;
-use std::sync::{Mutex, OnceLock};
 
 use ee_base::math::types::GeTransformation;
 use ee_sim::ids::UnitClassHandle;
@@ -564,28 +563,31 @@ pub fn record(models: &crate::model_cache::ModelCache, classes: &ClassNames, f: 
     w.data
 }
 
-/// The capture file (`EE_RENDER_CAPTURE`, absolute: the game changes into its data root first), opened at the first
-/// fill; none without the variable.
+/// The capture file (`EE_RENDER_CAPTURE`, absolute: the game changes into its data root first).
 #[derive(Default)]
-pub struct FillCapture(OnceLock<Mutex<Option<std::fs::File>>>);
+pub enum FillCapture {
+    /// before the first fill, which opens the file
+    #[default]
+    Unopened,
+    Open(std::fs::File),
+    /// no variable, or a file that cannot be made
+    Off,
+}
 
 impl FillCapture {
-    fn file(&self) -> &Mutex<Option<std::fs::File>> {
-        self.0.get_or_init(|| {
-            let path = std::env::var_os("EE_RENDER_CAPTURE").filter(|p| !p.is_empty());
-            Mutex::new(path.and_then(|p| std::fs::File::create(p).ok()))
-        })
-    }
-
     /// Whether the capture is on (no frame is built otherwise).
-    pub fn active(&self) -> bool {
-        self.file().lock().unwrap().is_some()
+    pub fn active(&mut self) -> bool {
+        if let FillCapture::Unopened = self {
+            let path = std::env::var_os("EE_RENDER_CAPTURE").filter(|p| !p.is_empty());
+            let file = path.and_then(|p| std::fs::File::create(p).ok());
+            *self = file.map_or(FillCapture::Off, FillCapture::Open);
+        }
+        matches!(self, FillCapture::Open(_))
     }
 
     /// Writes the frame's record (tag, length, bytes) and flushes it.
-    pub fn write(&self, models: &crate::model_cache::ModelCache, classes: &ClassNames, frame: &EeGfxRfilFrame<'_>) {
-        let mut file = self.file().lock().unwrap();
-        let Some(out) = file.as_mut() else { return };
+    pub fn write(&mut self, models: &crate::model_cache::ModelCache, classes: &ClassNames, frame: &EeGfxRfilFrame<'_>) {
+        let FillCapture::Open(out) = self else { return };
         let data = record(models, classes, frame);
         let mut bytes = Vec::with_capacity(data.len() + 8);
         bytes.extend_from_slice(&EE_GFX_RFIL_TAG.to_le_bytes());

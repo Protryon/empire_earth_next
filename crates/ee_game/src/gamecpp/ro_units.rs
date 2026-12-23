@@ -97,8 +97,8 @@ pub fn ee_gamecpp_ru_draw(
 ) {
     let camera = &g.renderer().media().camera.clone();
     let (grid_phase, camera_yaw) = {
-        let scene = super::render_object::scene_of(g);
-        (scene.grid_phase(), scene.environment(|e| e.env.camera_yaw))
+        let scene = g.renderer().game_scene();
+        (scene.clocks.grid_phase, scene.environment.env.camera_yaw)
     };
     let scene = EeGfxUnitsScene {
         viewport: &camera.frame,

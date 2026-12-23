@@ -254,6 +254,8 @@ pub struct GraphicsWorker {
     pub mIsSlowPlayback: bool,
     /// message 0x502: the frame lock mode ([`crate::gamecpp::graphics`])
     pub(crate) lock_mode: i32,
+    /// the changes asked of the scene since the last frame, in their order
+    pub(crate) scene_changes: Vec<ee_render::gfx::game_scene::SceneChange>,
     pub(crate) signals: Arc<GraphicsSignals>,
     session: Option<(&'static crate::sim_world::WorldCell, Arc<ee_sim::world::game_hooks::SharedWorld>)>,
     /// the render objects' kinds in draw order ([`super::render_objects`]; were a `std::vector<RTSRenderObject*>`,
@@ -274,6 +276,7 @@ impl GraphicsWorker {
             mIsQuitting: false,
             mIsSlowPlayback: false,
             lock_mode: 0,
+            scene_changes: Vec::new(),
             signals,
             session: None,
             mRenderObjects: Vec::new(),

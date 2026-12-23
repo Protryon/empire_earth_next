@@ -11,6 +11,7 @@ use crate::rts::graphics::GraphicsWorker;
 
 use super::P;
 use crate::rts::render_objects::RenderPass;
+use ee_render::gfx::game_scene::SceneChange;
 use ee_render::renderer::system::System;
 
 /// The engine's render objects' pass `which` (RTSGraphics::FrameStarting, FrameDone).
@@ -45,6 +46,9 @@ pub fn ee_gamecpp_gfx_frame_starting(
     system: &mut System,
     g: &mut GraphicsWorker,
 ) {
+    for change in g.scene_changes.drain(..) {
+        system.renderer().game_scene_mut().change(change);
+    }
     let camera = owner.shared().camera.clone();
     camera.set_scene_current(false);
     camera.set_lists_current(false);
@@ -72,6 +76,9 @@ pub fn ee_gamecpp_gfx_frame_done(system: &mut System, g: &mut GraphicsWorker) {
         super::world_write_lock(false);
     }
 }
+
+/// The message that makes the renderer's scene a new one.
+pub(crate) const RESET_SCENE: u32 = 0x50c;
 
 /// The scene released if the World is free now. False: ask again.
 fn try_release_scene(owner: &crate::sim_world::WorldCell) -> bool {
@@ -120,16 +127,16 @@ pub fn ee_gamecpp_gfx_handle_message(
     // way.
     match message {
         0x506 => {
-            super::render_object::light_fade(owner, false, p1 as u32);
+            g.scene_changes.push(SceneChange::LightFade { down: false, frames: p1 as u32 });
         }
         0x507 => {
-            super::render_object::light_fade(owner, true, p1 as u32);
+            g.scene_changes.push(SceneChange::LightFade { down: true, frames: p1 as u32 });
         }
         0x508 => {
-            super::render_object::letterbox(owner, false, p1 as u32);
+            g.scene_changes.push(SceneChange::Letterbox { out: false, frames: p1 as u32 });
         }
         0x509 => {
-            super::render_object::letterbox(owner, true, p1 as u32);
+            g.scene_changes.push(SceneChange::Letterbox { out: true, frames: p1 as u32 });
         }
         0x504 => {
             if !try_release_scene(owner) {
@@ -138,6 +145,7 @@ pub fn ee_gamecpp_gfx_handle_message(
             }
         }
         0x50b => crate::frame::request_redraw(),
+        RESET_SCENE => g.scene_changes.push(SceneChange::Reset),
         MESSAGE_SCREENSHOT | MESSAGE_SCREENSHOT_WITHOUT_INTERFACE => {
             let interface = message == MESSAGE_SCREENSHOT;
             let capture = super::render_to::ScreenCapture { width: p1 as u32 as i32, interface };
@@ -193,6 +201,8 @@ pub(crate) fn save_screenshot_and_wait(width: i32, interface: bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::atomic::Ordering;
+
     use crate::sim_world::{ready_on_this_thread, WorldCell, WorldScope};
 
     /// A thread that pauses the graphics may hold the World. The scene's release was ahead of the pause in the queue and
@@ -202,8 +212,8 @@ mod tests {
         let _ready = ready_on_this_thread();
         let owner: &'static _ = Box::leak(Box::new(WorldCell::isolated()));
         let session = owner.shared();
-        let scene = owner.graphics().media().scene.clone();
-        scene.set_started(true);
+        let started = owner.graphics().media().scene_started.clone();
+        started.store(true, Ordering::Relaxed);
         let mut g = GraphicsWorker::new(Default::default());
         let world = WorldScope::write_guard();
         let (done, finished) = std::sync::mpsc::channel();
@@ -214,14 +224,14 @@ mod tests {
             done.send(()).unwrap();
         });
         finished.recv_timeout(std::time::Duration::from_secs(20)).expect("the release waits for the World");
-        assert!(scene.started(), "released without the World");
+        assert!(started.load(Ordering::Relaxed), "released without the World");
         drop(world);
         // Another test can have the gate for a moment.
         let end = std::time::Instant::now() + std::time::Duration::from_secs(20);
-        while scene.started() && std::time::Instant::now() < end {
+        while started.load(Ordering::Relaxed) && std::time::Instant::now() < end {
             ee_gamecpp_gfx_handle_message(owner, &session, &mut g, 0x504, 0);
         }
-        assert!(!scene.started());
+        assert!(!started.load(Ordering::Relaxed));
     }
 
     /// A screenshot ahead of a pause in the queue waited for the World too.

@@ -41,6 +41,7 @@ use crate::gfx::effect_state::{self, EeGfxEffectLoaded, EeGfxEffectPart, EeGfxEf
 use crate::gfx::effect_vent::EeGfxFrames;
 use crate::gfx::gobj_media::GraphicMedia;
 use crate::gfx::raster::{EeGfxModel, EeGfxRaster, EeGfxTexture, System};
+use crate::renderer::built_models::EffectPlane;
 use crate::renderer::textures::AnimatedTextureId;
 
 /// The kinds this module tells apart (ee/EEEffectKindIDs.h).
@@ -458,13 +459,8 @@ fn begin_in(fx: &mut Effect, kind: EffectKind) {
         kind,
         kind::SHOCKWAVE | kind::CONFIRMATION | kind::PULSE_WAVE | kind::WATER_RIPPLE | kind::VORTEX | kind::DECAL
     );
-    let model = fx.graphics.media().scene.effect_plane(!ground);
-    fx.head.model = model;
-    match model {
-        EeGfxModel::None => {}
-        EeGfxModel::Loaded(_) => unreachable!("a plane is built"),
-        EeGfxModel::Built(id) => fx.graphics.media().built_counts.reference(id),
-    }
+    let plane = if ground { EffectPlane::Ground } else { EffectPlane::Standing };
+    fx.head.model = EeGfxModel::built(fx.graphics.media().built_counts.reference_effect_plane(plane));
     if kind == kind::PARTICLE_2D {
         effect_state::particle_clear(&mut fx.record);
     }
