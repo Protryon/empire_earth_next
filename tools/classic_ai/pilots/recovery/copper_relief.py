@@ -12,7 +12,7 @@ RECEIPT = re.compile(r"next next\.print classic_lua relief\.train class=(\w+) te
                      r"age=1 slow=(\w+) draw=(\w+) cost=(\d+) income=(\d+) ")
 
 
-def payments(lines, seat):
+def payments(lines, seat, *, receipts=None):
     """Check for an accepted order in the same update with exactly matching balances."""
     first = dict(paid_ms=None, first_unit=None, army_at_payment=None, slow=None, draw=None,
                  price=None, income=None, stone_defenders=0)
@@ -39,6 +39,8 @@ def payments(lines, seat):
         pending = None
         if int(r[3]) >= 8 or int(r[6]) <= 0 or int(r[7]) < 2*int(r[6]):
             raise ValueError("unaffordable relief or enough defenders")
+        if receipts is not None:
+            receipts.append((ms, r.groups(), stock.groups()))
         if not first["stone_defenders"]:
             first.update(paid_ms=ms, first_unit=r[1], army_at_payment=int(r[3]), slow=r[4],
                          draw=r[5], price=int(r[6]), income=int(r[7]))
