@@ -451,3 +451,23 @@ December 23, on `rust-ops2-next4`. Numbered constants in `hud`, `menu`, `ui_runt
 - No number that a mod, a key binding or the fixture's commands use has changed. `every_control_that_can_be_set_has_a_name` and `the_hot_keys_keep_their_scan_codes` hold the settings form and the main form's keys to that.
 - Three tests that compared the HUD's copies with the headers went with the copies. The check of the control types stays.
 - The 86 that stay have a name that says all there is: limits, table columns (the statistics' series, the files of an intro), result codes of the old calls, and controls that the port adds.
+
+## Sixteenth round: ui_host's thread locals
+
+`tools/port/game_statics.py` counted eight `thread_local!` blocks in `ui_host` with fifteen statics; one is left, the
+recorder's thread number in `sgvw.rs`. `input` lost one block with two statics.
+
+- **Results of the call that finds them.** The picked point, the tile's height, the line of view, the hot key's target
+  and the two flags of a conversion lay in `scratch/geometry.rs` between two calls of one function. So did the campaign
+  folders' search paths and file lists, and the debug sound panel's unit and sound.
+- **The lobby form's state** has the chosen save's header and the random map's copy of the options.
+- **The main menu's civilization** is made when it is read: nothing bought, every point to spend. Nothing else was ever
+  written to it.
+- **The orders given with Shift held** (airport, rally) are the main game form's. They used to outlive the game: a game
+  left with such an order open made the next game's first airport or rally mode end at once.
+
+`the_lobby_keeps_its_last_save` stood in a file that tests do not compile, so it had never run. It is in
+`lobby_form.rs` now.
+
+What is left in `menu`, `lobby`, `editor`, `iced_ui` and `input/camera_ffi.rs` is state of the UI thread kept by the
+module that uses it, as the forms and the hot keys are since the interface step.
