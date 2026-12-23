@@ -460,7 +460,8 @@ impl Callback for On {
     }
 }
 
-/// A function that a mod gave for an event of a control's or a form's: which it is, is known once all scripts have run.
+/// A function that a mod gave for an event of a control's or a form's (also one of the game's own forms): which it is,
+/// is known once all scripts have run.
 #[derive(Clone, Debug)]
 pub(crate) struct Asked {
     pub of: usize,
@@ -473,7 +474,9 @@ impl Asked {
     /// What it is on; an error says why nothing calls it.
     pub fn target(&self, made: &super::Made, editor: &EditorParts, mods: &[Mod]) -> Result<Target, String> {
         if self.word.is_form() {
-            return made.form(&self.target).map(Target::Form).ok_or("no mod made this form".to_string());
+            let form = made.form(&self.target).map(Target::Form);
+            let form = form.or_else(|| made.game_form(&self.target).map(Target::GameForm));
+            return form.ok_or("there is no such form".to_string());
         }
         match editor.find(&self.target, self.of, mods) {
             Some(ControlName::Own(_)) => {

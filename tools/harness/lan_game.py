@@ -994,8 +994,7 @@ ee.ui.on("LAN Market", "open", show_food)
 ee.ui.on("LAN Market", "command", function() ee.log("HEARD") show_food() end)
 ee.ui.on("lan_market_buy", "click", function() ee.ui.send("buy", 13) end)
 ee.ui.on("lan_market_leave", "click", function() ee.ui.close("LAN Market") end)
-local is_open = false
-ee.on("frame_shown", function() if not is_open then is_open = ee.ui.open("LAN Market", { pause = true }) end end)
+ee.ui.on("Scott Main Game Form", "open", function() ee.ui.open("LAN Market", { pause = true }) end)
 '''
 
 

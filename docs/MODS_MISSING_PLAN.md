@@ -88,7 +88,8 @@ the same tick on every machine. It is of size M alone, and useful with `command_
 ([MODS.md](MODS.md) "Commands").
 
 The core of `ee.ui` follows the first of the three ways below. **Built** ([MODS.md](MODS.md) "Screens"), but for the
-functions of the interface's own bar.
+functions of the interface's own bar. Mods also hear the game's own forms open and close, and open theirs over the
+menus.
 
 `ee.ui` describes screens as rows of the original toolkit's tables (`form`, `control`, a free place on a form). That
 toolkit is gone here; the screens are iced. Three ways:

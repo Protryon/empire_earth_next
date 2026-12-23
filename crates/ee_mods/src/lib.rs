@@ -232,7 +232,9 @@ pub fn load(base: &Source, options: &Options) -> Result<Loaded, String> {
     properties.sort_by(property_order);
     let added = things.resolve_civilizations(&mut log)?;
     let Things { mut db, strings, declared } = things;
-    let screens = Arc::new(ui::resolve(&mut db, &strings, &declared.screens)?);
+    let mut screens = ui::resolve(&mut db, &strings, &declared.screens)?;
+    ui::follow(&mut db, &mut screens, &screen_handlers)?;
+    let screens = Arc::new(screens);
     for h in &screen_handlers {
         if let Err(why) = h.target(&screens, &editor, &mods) {
             let (folder, target, word) = (&mods[h.of].folder, &h.target, h.word.name());
@@ -265,7 +267,7 @@ pub fn load(base: &Source, options: &Options) -> Result<Loaded, String> {
             Event::Game(event) => events.insert(event),
         }
     }
-    let has_screens = !screens.forms.is_empty() || !editor.is_empty();
+    let has_screens = !screens.is_empty() || !editor.is_empty();
     let is_needed = !(handlers.is_empty() && commands.is_empty() && properties.is_empty()) || has_screens;
     let commands_ran = Arc::new(running.iter().map(|_| AtomicU64::new(0)).collect());
     let scripts = is_needed.then(|| Scripts {

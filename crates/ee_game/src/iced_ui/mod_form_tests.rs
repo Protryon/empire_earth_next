@@ -51,7 +51,7 @@ fn screen() -> ModForm {
     }];
     let form =
         Form { name: "Market".into(), place, designed: (1024.0, 768.0), groups: 1, help_delay: 0.0, backgrounds };
-    let made: &'static Made = Box::leak(Box::new(Made { forms: vec![form], controls }));
+    let made: &'static Made = Box::leak(Box::new(Made { forms: vec![form], controls, ..Made::default() }));
     let skins =
         Skins { panel: theme::synthetic_panel_skin(), controls: theme::synthetic_control_skins(), texture: read };
     let mut form = ModForm::new(made, skins, vec![]);

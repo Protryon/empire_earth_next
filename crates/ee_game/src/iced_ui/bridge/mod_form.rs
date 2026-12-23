@@ -6,7 +6,7 @@ use ee_mods::ui::{ControlKind, Made};
 
 use super::super::mailbox::mailbox;
 use super::super::mod_form::{self, Action};
-use super::super::{nav_pop, nav_push, toolkit_stack, ScreenId};
+use super::super::{lobby_covered, nav_pop_mod_forms, nav_push, toolkit_stack, ScreenId};
 use crate::gamecpp::WorldReadGuard;
 use crate::mods::presentation;
 
@@ -16,35 +16,39 @@ fn made() -> &'static Made {
 
 /// One pass of the UI thread's: the scripts hear what they wait for, and the forms that are open show.
 pub(in crate::iced_ui) fn run(world: &mut ee_sim::World) {
-    if made().forms.is_empty() {
+    if made().is_empty() {
         return;
     }
     let toolkit = toolkit_stack();
-    let (is_up, top, was_up, held) = mailbox(|m| {
+    let (is_up, top, was_up, held, openings) = mailbox(|m| {
         m.nav.prune(&toolkit);
-        (m.nav.has(ScreenId::ModForm), m.nav.top(&toolkit), m.mod_form.is_up, m.mod_form.holds)
+        let (is_up, top) = (m.nav.has(ScreenId::ModForm), m.nav.top(&toolkit));
+        (is_up, top, m.mod_form.is_up, m.mod_form.holds, m.nav.openings(&toolkit))
     });
+    // (the lobby's screens lie over all of these)
+    let in_lobby = lobby_covered();
     let in_front = top == Some(ScreenId::ModForm);
     let (width, height) = crate::ui_runtime::world_form::window_size();
     let screens = crate::gamecpp::with_world_read_lock(|| {
         if was_up && !is_up {
-            // the game that they lay over ended
+            // the screen that they lay over closed
             presentation::close_all(world);
         }
-        presentation::run_screens(world, (width as f32, height as f32), is_up && !in_front)
+        presentation::follow_game_forms(world, &openings);
+        presentation::run_screens(world, (width as f32, height as f32), is_up && (!in_front || in_lobby))
     });
     let Some(screens) = screens else { return };
-    let can_open = (top.is_some() || !toolkit.is_empty()) && top != Some(ScreenId::Splash);
+    let can_open = (top.is_some() || !toolkit.is_empty()) && top != Some(ScreenId::Splash) && !in_lobby;
     let opens = screens.open && !is_up && can_open;
     let closes = !screens.open && in_front;
-    let holds = screens.open && screens.pauses;
+    let holds = screens.open && screens.pauses && world.world_record.mGameScreenActive;
     if opens || closes || holds != held {
         let _frame = crate::frame::FrameGuard::hold();
         let _world = WorldReadGuard::acquire();
         if opens {
             nav_push(ScreenId::ModForm, world);
         } else if closes {
-            nav_pop(world);
+            nav_pop_mod_forms(world);
         }
         // (a game that the player held stays so)
         let by_player = || ee_sim::world::WorldView::from_world(world).is_some_and(|view| view.user_paused());

@@ -86,6 +86,8 @@ pub(crate) struct Heard {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Target {
     Form(usize),
+    /// By its place among [`Made::followed`].
+    GameForm(usize),
     Control(usize),
     /// A control that a mod gave the scenario editor, by its place among them.
     Editor(usize),
@@ -97,6 +99,17 @@ struct Open {
     form: usize,
     pauses: bool,
     /// How many commands of each mod had run when its handler of them last did.
+    commands: Vec<u64>,
+}
+
+/// One of the game's own forms that is open.
+#[derive(Clone, Debug)]
+struct GameOpen {
+    /// Its place among [`Made::followed`].
+    form: usize,
+    /// Which opening of it this is.
+    opening: u64,
+    /// As [`Open::commands`].
     commands: Vec<u64>,
 }
 
@@ -150,6 +163,7 @@ pub(crate) struct Screens {
     /// The game's own screen lies over the mods' forms.
     pub covered: bool,
     open: Vec<Open>,
+    game_open: Vec<GameOpen>,
     controls: Vec<Now>,
     /// Which groups of each form are on.
     groups: Vec<Vec<bool>>,
@@ -358,16 +372,51 @@ impl Screens {
         }
     }
 
-    /// The open forms whose handler of this mod's commands is due: `ran` of them have run.
-    pub fn commands_due(&mut self, of: usize, ran: u64) -> Vec<usize> {
-        let mut due = Vec::new();
-        for open in &mut self.open {
-            if let Some(seen) = open.commands.get_mut(of).filter(|seen| **seen != ran) {
-                *seen = ran;
-                due.push(open.form);
+    /// The open forms, also the game's, whose handler of this mod's commands is due: `ran` of them have run.
+    pub fn commands_due(&mut self, of: usize, ran: u64) -> Vec<Target> {
+        let mods = self.open.iter_mut().map(|o| (Target::Form(o.form), &mut o.commands));
+        let games = self.game_open.iter_mut().map(|o| (Target::GameForm(o.form), &mut o.commands));
+        let is_due = |(target, commands): (Target, &mut Vec<u64>)| {
+            let seen = commands.get_mut(of).filter(|seen| **seen != ran)?;
+            *seen = ran;
+            Some(target)
+        };
+        games.chain(mods).filter_map(is_due).collect()
+    }
+
+    /// The game's own forms that are open now, from the bottom, each by its number and which opening of it this is ->
+    /// the events of the ones that closed and opened since the last time.
+    pub fn follow(&mut self, now: &[(u32, u64)], commands: &[u64]) -> Vec<Heard> {
+        let followed = |id: u32| self.made.followed.iter().position(|f| f.id == id);
+        let now: Vec<_> = now.iter().filter_map(|&(id, opening)| Some((followed(id)?, opening))).collect();
+        let heard = |form, word| Heard { target: Target::GameForm(form), word, given: Given::Nothing };
+        let (stay, closed): (Vec<_>, Vec<_>) =
+            std::mem::take(&mut self.game_open).into_iter().partition(|o| now.contains(&(o.form, o.opening)));
+        self.game_open = stay;
+        // (the one in front first, as they close)
+        let mut events: Vec<_> = closed.iter().rev().map(|o| heard(o.form, Word::Close)).collect();
+        for (form, opening) in now {
+            if !self.game_open.iter().any(|o| (o.form, o.opening) == (form, opening)) {
+                self.game_open.push(GameOpen { form, opening, commands: commands.to_vec() });
+                events.push(heard(form, Word::Open));
             }
         }
-        due
+        events
+    }
+
+    /// Whether the form is open, a mod's or the game's.
+    pub fn has(&self, target: Target) -> bool {
+        match target {
+            Target::Form(form) => self.is_open(form),
+            Target::GameForm(form) => self.game_open.iter().any(|o| o.form == form),
+            Target::Control(_) | Target::Editor(_) => false,
+        }
+    }
+
+    /// Every open form: the game's, then the mods'.
+    pub fn all_open(&self) -> Vec<Target> {
+        let games = self.game_open.iter().map(|o| Target::GameForm(o.form));
+        games.chain(self.open.iter().map(|o| Target::Form(o.form))).collect()
     }
 
     /// The open forms, the one in front last.
