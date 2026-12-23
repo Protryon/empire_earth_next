@@ -84,6 +84,14 @@ for u in unit:rows() do if u.epoch == nil then ee.log(u.mName) end end
 
 - There is a word for each of 37 tables (`crates/ee_mods/src/kinds.rs`). A field goes by the table's own name
   (`mHitPoints`) or its plain one (`hit_points`).
+- Three things are this game's own, and OpenEE64 refuses them:
+  - `"@<id>"` is a name too: the row whose id in `data/db` is that, as `effect "@epoch_nano_5"` for one that has no name.
+    A row named so itself goes first.
+  - A field that names a row of another table takes its name or the thing itself, alone and in a list:
+    `mProjectileType = "Artillery Shell"`, `event("Epoch Nano").effects:append "@epoch_nano_5"`. -1 is no row in all of
+    them, also where the table holds 4294967295. Another field of whole numbers takes a thing for its number:
+    `mCommand0 = button "Stop"`. Read, such a field is a number, as before.
+  - `list:find(value)` is the first place in a row's list that holds the value, or nil.
 - `name`, `index` and `remove` are functions of a thing. Where a table has a field of that name, read the field by its
   own: `u.mName` for a unit.
 - Mistakes are errors: an unknown field, thing, epoch, string key or global stops the mod. A mod that fails leaves no
@@ -446,7 +454,7 @@ A player's choice is part of the game (`ee_sim::mods::Given`), but only the draw
 
 ## The API's version
 
-The first line of `Mods/mods.log` has it: `mod API 1.1, after OpenEE64 3bbb546d, 2026-12-18`. The second part is the
+The first line of `Mods/mods.log` has it: `mod API 1.2, after OpenEE64 3bbb546d, 2026-12-18`. The second part is the
 state of OpenEE64's `develop` branch whose words we follow: what it had then and we have not is refused by name.
 
 - The first number goes up when something that a mod may name is taken away or means another thing, the second when
