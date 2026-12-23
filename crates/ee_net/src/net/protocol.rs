@@ -89,8 +89,8 @@ impl Protocol {
     /// Chooses the socket layer of the next network session: the plug-in the next [`Self::begin_session`] answers
     /// runs over `host` instead of the LAN's sockets. Once only; the session after is a LAN one again. The lobby's
     /// Internet games pass a [`RelayHost`](crate::net::relay_host::RelayHost) here
-    /// ([`crate::net::relay_host::install`]) when the launch arrives, before the game creates its lockstep server or
-    /// client.
+    /// ([`OpenRelay::install`](crate::net::relay_host::OpenRelay::install)) once a launch's relay is open, before the
+    /// game creates its lockstep server or client.
     pub fn select_next_host(&self, host: Box<dyn Host>) {
         let unused = self.session.lock().next.replace(host);
         drop(unused);

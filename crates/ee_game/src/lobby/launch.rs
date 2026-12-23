@@ -275,7 +275,7 @@ pub fn plan(staging: &Staging, me: &Id) -> Option<Plan> {
 #[path = "launch_tests.rs"]
 mod tests;
 
-/// The session made on the game's UI thread, over the relay `relay_host::install` chose for the next session (an
+/// The session made on the game's UI thread, over the relay `lobby_launch` chose for the next session (an
 /// Internet game) or `tokio_host`'s LAN sockets (a LAN or Direct Connect game).
 #[cfg(not(test))]
 pub(crate) mod session {
