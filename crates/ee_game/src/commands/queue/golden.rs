@@ -228,39 +228,41 @@ fn clearing_a_pending_editor_step_disconnects_its_reply_without_dispatch() {
     assert!(h.0.is_empty());
 }
 
+/// A host over the game's own actions, which records the kind of each that ran.
+#[derive(Default)]
+struct Registered {
+    runs: Vec<crate::commands::game_actions::ActionKind>,
+}
+impl ActionHost for Registered {
+    fn lobby(&mut self, _: LobbyTransition, _sim_world: &ee_sim::World) {
+        unreachable!()
+    }
+    fn minimap(&mut self, _: MinimapAction, _: &SharedWorld, _sim_world: &mut ee_sim::World) {
+        unreachable!()
+    }
+    fn run(&mut self, action: Action, _: &SharedWorld, _: &mut ee_sim::World) {
+        let kind = crate::gamecpp::game_actions_cpp_host::with_fields(action, |f| f.mKind);
+        self.runs.push(kind.expect("a live action"));
+    }
+    fn retain(&mut self, action: Action) {
+        crate::gamecpp::game_actions_cpp_host::retain(action);
+    }
+    fn release(&mut self, action: Action, sim_world: &mut ee_sim::World) {
+        crate::gamecpp::game_actions_cpp_host::release(action, sim_world);
+    }
+    fn with_batch(&mut self, run: impl FnOnce(&mut Self)) {
+        run(self);
+    }
+}
+
 #[test]
 fn posted_pause_survives_the_poster_until_run_or_cancellation() {
     let sim_world = &mut ee_sim::World::new();
     use crate::commands::game_actions::ActionKind;
-    use crate::gamecpp::game_actions_cpp_host::{ga_new, release, retain, with_fields};
-    struct PauseHost {
-        ran: bool,
-    }
-    impl ActionHost for PauseHost {
-        fn lobby(&mut self, _: LobbyTransition, _sim_world: &ee_sim::World) {
-            unreachable!()
-        }
-        fn minimap(&mut self, _: MinimapAction, _: &SharedWorld, _sim_world: &mut ee_sim::World) {
-            unreachable!()
-        }
-        fn run(&mut self, action: Action, _: &SharedWorld, _: &mut ee_sim::World) {
-            assert_eq!(with_fields(action, |f| f.mKind), Some(ActionKind::Pause));
-            assert!(!self.ran);
-            self.ran = true;
-        }
-        fn retain(&mut self, action: Action) {
-            retain(action);
-        }
-        fn release(&mut self, action: Action, sim_world: &mut ee_sim::World) {
-            release(action, sim_world);
-        }
-        fn with_batch(&mut self, run: impl FnOnce(&mut Self)) {
-            run(self);
-        }
-    }
+    use crate::gamecpp::game_actions_cpp_host::{ga_new, release, with_fields};
     for run in [false, true] {
         let actions = Actions::new();
-        let mut host = PauseHost { ran: false };
+        let mut host = Registered::default();
         let pause = ga_new(ActionKind::Pause);
         actions.post(&mut host, pause);
         release(pause, sim_world);
@@ -270,9 +272,43 @@ fn posted_pause_survives_the_poster_until_run_or_cancellation() {
         } else {
             actions.clear(&mut host, sim_world);
         }
-        assert_eq!(host.ran, run);
+        assert_eq!(host.runs, vec![ActionKind::Pause; usize::from(run)]);
         assert!(with_fields(pause, |_| ()).is_none());
     }
+}
+
+/// The edge scroll of the editor's form: one action, kept by its owner and posted again each time.
+#[test]
+fn an_action_its_owner_keeps_runs_each_time_it_is_posted() {
+    use crate::commands::game_actions::ActionKind;
+    use crate::gamecpp::game_actions_cpp_host::{ga_new, release, with_fields};
+    let sim_world = &mut ee_sim::World::new();
+    let actions = Actions::new();
+    let mut host = Registered::default();
+    let scroll = ga_new(ActionKind::Scroll);
+    for runs in 1..=3 {
+        actions.post(&mut host, scroll);
+        actions.process(&mut host, crate::sim_world::cell(), &Default::default(), &mut released());
+        assert_eq!(host.runs, vec![ActionKind::Scroll; runs]);
+        assert!(with_fields(scroll, |_| ()).is_some());
+    }
+    release(scroll, sim_world);
+    assert!(with_fields(scroll, |_| ()).is_none());
+}
+
+/// The largest batch of the full record had 13 actions, one of them queued twice.
+#[test]
+fn a_large_batch_runs_in_order_and_releases_each_action_after_its_run() {
+    let actions = Actions::new();
+    let mut h = Record::default();
+    let queued: Vec<Action> = (1..=12).chain([4]).collect();
+    queued.iter().for_each(|&action| actions.post(&mut h, action));
+    h.0.clear();
+    actions.process(&mut h, crate::sim_world::cell(), &Default::default(), &mut released());
+    let mut want = vec![(EE_SCREENS_ACTION_LOCK, 0)];
+    want.extend(queued.iter().flat_map(|&a| [(EE_SCREENS_ACTION_RUN, a), (EE_SCREENS_ACTION_DEREFERENCE, a)]));
+    want.push((EE_SCREENS_ACTION_UNLOCK, 0));
+    assert_eq!(h.0, want);
 }
 
 /// A finished migration plays the ticks that are owed before it chooses a host, and each tick takes the World. It
