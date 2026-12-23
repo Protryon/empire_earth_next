@@ -376,11 +376,10 @@ impl ResourceOrigin {
 
     /// Search the reachable held resource first. Keep its class and range
     /// for a second search around the worker after a miss.
-    pub fn centers(&self, unit: Option<UnitHandle>, reachable: bool) -> (Option<UnitHandle>, Option<UnitHandle>) {
-        if reachable && self.storage.is_some() {
-            (self.storage, unit)
-        } else {
-            (unit, None)
+    pub fn centers(&self, unit: UnitHandle, reachable: bool) -> (UnitHandle, Option<UnitHandle>) {
+        match self.storage.filter(|_| reachable) {
+            Some(storage) => (storage, Some(unit)),
+            None => (unit, None),
         }
     }
 }

@@ -320,6 +320,21 @@ fn herd_tie_draw_uses_the_pre_callback_order() {
 }
 
 #[test]
+fn a_draw_past_the_candidates_joins_no_herd() {
+    for index in [3, i32::MAX, -1] {
+        let mut world = World {
+            herds: vec![200, 201, 202],
+            animals: vec![1],
+            takes: vec![(200, 1), (201, 1), (202, 1)],
+            ..Default::default()
+        };
+        let std::ops::ControlFlow::Continue(tie) = world.plan_member(Herd, h(1), None) else { panic!("missing tie") };
+        assert!(matches!(tie.choose(|_| index), Membership::Rejected), "index {index}");
+        assert!(world.log.is_empty());
+    }
+}
+
+#[test]
 fn an_animal_joins_a_herd_by_its_holder_or_at_random() {
     let sim_world = &mut crate::World::new();
     let mut w = World {

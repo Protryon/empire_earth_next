@@ -116,7 +116,7 @@ mod imp {
             );
         }
         crate::gamecpp::records::with_upgrade(
-            ee_sim::ids::StatsHandle::opt_raw(crate::gamecpp::records::with_unit(u, |rec| rec.unit.mStats, sim_world)),
+            crate::gamecpp::records::with_unit(u, |rec| rec.unit.mStats, sim_world),
             |rec| rec.links.mModel,
             sim_world,
         )
@@ -189,9 +189,7 @@ mod imp {
 
     pub(crate) fn cx_set_velocity(p: UnitHandle, velocity: f32, sim_world: &mut ee_sim::World) {
         let stats = rec::with_unit(p, |rec| rec.unit.mStats, sim_world);
-        let bc = stats.map_or(0.0, |s| {
-            rec::with_upgrade(ee_sim::ids::StatsHandle::opt_raw(Some(s)), |u| u.fields.mBC, sim_world)
-        });
+        let bc = stats.map_or(0.0, |s| rec::with_upgrade(s, |u| u.fields.mBC, sim_world));
         rec::with_unit_mut(p, |rec| ee_sim::units::cu_inline::set_velocity(&mut rec.complex, bc, velocity), sim_world);
     }
     pub(crate) fn sound_object_get(index: u32) -> Option<SoundObjectHandle> {

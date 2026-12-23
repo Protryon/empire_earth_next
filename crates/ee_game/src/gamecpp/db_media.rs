@@ -558,6 +558,7 @@ fn preview_name(terrain: &EeGameTerrain, sim_world: &ee_sim::World) -> Option<St
     if class == 0 {
         return None;
     }
+    let class = ee_sim::ids::UnitClassHandle::from_raw(class);
     let button = crate::gamecpp::records::with_class(class, |rec| rec.links.mButton, sim_world)?;
     stem(&database::data().button(button.raw())?.name().to_string_lossy())
 }

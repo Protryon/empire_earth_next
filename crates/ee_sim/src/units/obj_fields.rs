@@ -354,6 +354,15 @@ mod tests {
         assert!(view.saved_on(tile));
         assert_eq!(view.minimap_unit(tile, viewer), Some(handle));
         assert_eq!(view.minimap_unit(tile, stranger), None);
+        // Until the repair a loaded image has the numbers of the save. They name nobody, whatever handles exist.
+        let saved = (ImageLink::Saved(handle.raw_u64() as u32), ImageLink::Saved(viewer.raw_u64() as u32));
+        let base = &mut world.doppelganger_mut(id).unwrap().base;
+        (base.mUnit, base.mPlayer) = saved;
+        let view = DoppelgangerView::new(&world, id).unwrap();
+        assert_eq!(view.minimap_unit(tile, viewer), None);
+        assert!(!view.saved_on(tile));
+        let base = &mut world.doppelganger_mut(id).unwrap().base;
+        (base.mUnit, base.mPlayer) = (ImageLink::Live(handle), ImageLink::Live(viewer));
         let base = &mut world.doppelganger_mut(id).unwrap().base;
         base.mTile = Some(index);
         base.mIsComplex = true;

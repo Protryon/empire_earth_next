@@ -1,25 +1,26 @@
 //! The command buttons' reads and calls that take more than one step.
 
+use ee_sim::ids::ClassId;
 use ee_sim::World;
 
 use crate::hud::hud_direct::FormCallHead;
 use crate::ui_host::game_cpp::Cpp;
 
-pub(crate) fn class_present(form: &FormCallHead, class: i64, world: &World) -> bool {
+pub(crate) fn class_present(form: &FormCallHead, class: ClassId, world: &World) -> bool {
     form.class_at(class, |_| (), world).is_some()
 }
 
-pub(crate) fn class_is_gate(form: &FormCallHead, class: i64, world: &World) -> bool {
+pub(crate) fn class_is_gate(form: &FormCallHead, class: ClassId, world: &World) -> bool {
     let category = form.class_at(class, |class| u64::from(class.fields.mCategory), world);
     category == Some(crate::hud::hud_views::CATEGORY_GATE)
 }
 
-pub(crate) fn class_name_id(form: &FormCallHead, class: i64, world: &World) -> i64 {
+pub(crate) fn class_name_id(form: &FormCallHead, class: ClassId, world: &World) -> i64 {
     form.class_at(class, |class| i64::from(class.fields.mNameStringID), world).unwrap_or(0)
 }
 
 /// A land building, and not a naval one.
-pub(crate) fn class_is_land_building(c: &mut impl Cpp, form: &FormCallHead, class: i64, world: &World) -> bool {
+pub(crate) fn class_is_land_building(c: &mut impl Cpp, form: &FormCallHead, class: ClassId, world: &World) -> bool {
     c.sbt_class(form, class, world).is_some_and(|class| c.sbt_class_is_land_building(class, world))
         && !c.sbt_class_naval_building(form, class, world)
 }

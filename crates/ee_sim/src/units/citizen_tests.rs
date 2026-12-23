@@ -239,7 +239,7 @@ fn search(m: &mut Mock, range: i32, taken: &[UnitHandle]) -> u64 {
         ResourceRequest {
             category: CATEGORY_LAND_CITIZEN,
             worker: handle(1),
-            center: Some(handle(1)),
+            center: handle(1),
             wanted: None,
             range,
             kind: 3,
@@ -272,7 +272,7 @@ fn search_keeps_the_tile_list_but_rechecks_eligibility_after_pathfinding() {
         ResourceRequest {
             category: CATEGORY_LAND_CITIZEN,
             worker: handle(1),
-            center: Some(handle(1)),
+            center: handle(1),
             wanted: None,
             range: 1,
             kind: 3,
