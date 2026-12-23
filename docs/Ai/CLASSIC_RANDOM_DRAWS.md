@@ -6,6 +6,11 @@ civilizations and opening. One extra world draw kept a small lead
 but left two soldiers at minute 150 instead of 42. Repeating the
 unchanged game matched all 10,544 recorded ticks.
 
+Follow the [16-map comparison and longer games](CLASSIC_ROLL_COMPARISONS.md)
+for the effect on confidence in an improvement. The
+[army and scout experiments](CLASSIC_ROLL_STRATEGIES.md)
+test which decisions from successful rolls the other games can repeat.
+
 This affects the interpretation of small AI trials. In particular,
 a single roll can reverse which policy looks stronger. A repeat
 with an identical seed and identical scripts checks determinism.

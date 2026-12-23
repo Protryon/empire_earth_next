@@ -84,12 +84,20 @@ for u in unit:rows() do if u.epoch == nil then ee.log(u.mName) end end
 
 - There is a word for each of 37 tables (`crates/ee_mods/src/kinds.rs`). A field goes by the table's own name
   (`mHitPoints`) or its plain one (`hit_points`).
+- Three things are this game's own, and OpenEE64 refuses them:
+  - `"@<id>"` is a name too: the row whose id in `data/db` is that, as `effect "@epoch_nano_5"` for one that has no name.
+    A row named so itself goes first.
+  - A field that names a row of another table takes its name or the thing itself, alone and in a list:
+    `mProjectileType = "Artillery Shell"`, `event("Epoch Nano").effects:append "@epoch_nano_5"`. -1 is no row in all of
+    them, also where the table holds 4294967295. Another field of whole numbers takes a thing for its number:
+    `mCommand0 = button "Stop"`. Read, such a field is a number, as before.
+  - `list:find(value)` is the first place in a row's list that holds the value, or nil.
 - `name`, `index` and `remove` are functions of a thing. Where a table has a field of that name, read the field by its
   own: `u.mName` for a unit.
 - Mistakes are errors: an unknown field, thing, epoch, string key or global stops the mod. A mod that fails leaves no
   trace, and the mods that require it do not run either.
 - `ee` has `text`, `log`, `include`, `setting`, `mod`, `mods.active` and `epochs`, and what the next sections name.
-  Everything else OpenEE64 has there (forms, sockets, the machine's numbers) is refused by name. So are a unit's `roles`.
+  Everything else OpenEE64 has there (sockets, the machine's numbers) is refused by name. So are a unit's `roles`.
 - *The Art of Conquest* is built in: `ee.mods.active("unearthed.aoc")` is true, and a mod may require it. A mod with
   `Replaces = unearthed.aoc` leaves its content out (Classic, [CLASSIC_MOD.md](CLASSIC_MOD.md)): it runs before all
   others, and with it on, that is false.
@@ -352,7 +360,7 @@ runs it and `ee_game::mods::running::send_command` sends it. The fixture's `modc
 
 ## Screens
 
-A mod can put forms of its own on the screen, in a game or in the menus:
+A mod can put forms of its own on the screen of a game:
 
 ```lua
 ee.ui.form("Market", { based_on = "Diplomacy Screen" })          -- the scripts' first run makes them
@@ -372,7 +380,7 @@ ee.on("command_buttons", function(unit) ee.ui.open("Market", { pause = true }) e
 - **The game's own forms cannot be changed**, only copied: this game does not make them from the tables. The kinds of
   control that a mod's form can have are pictures (`control_type` 0), buttons (1 and 28; 27 can blink), check boxes (2),
   radio buttons (11), labels (15, 16 for several lines), edit boxes (8, 6 for numbers), sliders (17, 18 upright), and
-  art.
+  art. A tool tip (24) may be there; the help shows at the pointer with it or without.
 - **Art** is a control that the mod draws: `art = { layer, ... }`. A layer is a piece of a texture of `Data/Textures`
   (`texture`, `rect = { left, top, right, bottom }`), a `picture` of a unit, a technology or a button, a `text`, or an
   `area` that answers the pointer. It has `at`, `size`, `color`, `opacity`, `saturation`, `fill`, `round` and `name`; an

@@ -7,7 +7,18 @@ local function tech(id, makes, researched, wood)
 end
 ai = {
     used = function() used = used + 1; return used end,
-    techs = function() return {tech(2023, "b_dock", techs.dock, 175), tech(2001, "raft", false, techs.raft)} end,
+    -- (as the host: the given list's records brought up to date in place, the list as text, whether all were kept)
+    techs = function(query)
+        local list, rows = query.into, {}
+        local same = #list == 2
+        for i, t in ipairs({tech(2023, "b_dock", techs.dock, 175), tech(2001, "raft", false, techs.raft)}) do
+            list[i] = list[i] or {}
+            for name, value in pairs(t) do list[i][name] = value end
+            local flags = (t.researched and 1 or 0) + 2 + 8
+            rows[i] = table.concat({t.id, flags, t.obsolete_epoch, 0, t.cost.wood, 0, 0, 0}, ",")
+        end
+        return list, table.concat(rows, ";"), same
+    end,
 }
 local function fresh()
     package.loaded["classic_lua.units"] = nil

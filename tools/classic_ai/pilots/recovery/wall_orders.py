@@ -112,16 +112,8 @@ def dispatch(lines, seat, end):
         i in lost and not lost[i][1] for i in towers), firing=len(fired), hits=sum(fired.values()))
 
 
-def measure(folder):
-    cfg, seed, _, end = arrivals.source(folder)
-    seat = cfg["candidate_seat"]
-    plain = folder.parent.name == "breachwatch"
-    if plain or folder.parent.name == "gatecover":
-        source = territory_rows.control_folder(cfg)
-        ticks = (folder / "ticks").read_bytes()
-        if not ticks or not (source / "ticks").read_bytes().startswith(ticks):
-            raise ValueError(f"observer or gate intervention changed the game on {seed}")
-    lines = list(game_log.path_lines(folder / "game.log"))
+def trip_metrics(lines, seat, end, first):
+    """Follow the same contested wall in the control and the trial, including the first missed job."""
     accepted, held, lost, towers = dispatch(lines, seat, end)
     linked = Counter()
     crossing_deaths = 0
@@ -135,6 +127,24 @@ def measure(folder):
         if key in accepted:
             linked[key[2]] += 1
             crossing_deaths += accepted[key]["crossing"]
+    ms, target = (first[0][0], first[0][2]) if first else (None, None)
+    return dict(orders=len(accepted),
+                workers=len({key[1] for key in accepted}), under_fire=sum(int(d["fire"]) > 0 for d in accepted.values()),
+                waits=len(held), deaths=sum(linked.values()), crossing=sum(d["crossing"] for d in accepted.values()),
+                crossing_deaths=crossing_deaths, first_ms=ms, wall=target,
+                wall_orders=sum(key[2] == target for key in accepted), wall_deaths=linked[target],
+                lost_ms=lost.get(target, (None,))[0], **towers)
+
+
+def measure(folder):
+    cfg, seed, _, end = arrivals.source(folder)
+    seat = cfg["candidate_seat"]
+    plain = folder.parent.name == "breachwatch"
+    if plain or folder.parent.name == "gatecover":
+        source = territory_rows.control_folder(cfg)
+        ticks = (folder / "ticks").read_bytes()
+        if not ticks or not (source / "ticks").read_bytes().startswith(ticks):
+            raise ValueError(f"observer or gate intervention changed the game on {seed}")
     watch = folder.parent.parent / "breachwatch" / folder.name
     reference = folder.parent.parent / "breachfire" / folder.name
     if folder.parent.name != "gatecover":
@@ -145,13 +155,8 @@ def measure(folder):
         first = dispatch(game_log.path_lines(reference / "game.log"), seat, end)[1]
     else:
         first = []
-    ms, target = (first[0][0], first[0][2]) if first else (None, None)
-    return dict(seed=seed, seat=seat, policy=folder.parent.name, end_ms=end, orders=len(accepted),
-                workers=len({key[1] for key in accepted}), under_fire=sum(int(d["fire"]) > 0 for d in accepted.values()),
-                waits=len(held), deaths=sum(linked.values()), crossing=sum(d["crossing"] for d in accepted.values()),
-                crossing_deaths=crossing_deaths, first_ms=ms, wall=target,
-                wall_orders=sum(key[2] == target for key in accepted), wall_deaths=linked[target],
-                lost_ms=lost.get(target, (None,))[0], **towers)
+    lines = list(game_log.path_lines(folder / "game.log"))
+    return dict(seed=seed, seat=seat, policy=folder.parent.name, end_ms=end, **trip_metrics(lines, seat, end, first))
 
 
 if __name__ == "__main__":

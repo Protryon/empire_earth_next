@@ -543,6 +543,7 @@ impl ModForm {
                 pieces.push(Piece::Image { handle: handle.clone(), area: place, clip: area, opacity: 1.0 });
                 pieces.extend(write(text, 0.0));
             }
+            ControlKind::ToolTip => return,
             ControlKind::Art => {
                 for layer in &now.layers {
                     pieces.extend(self.layer(c, now, layer, window, area, unit));
