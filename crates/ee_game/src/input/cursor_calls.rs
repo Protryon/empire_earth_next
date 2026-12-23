@@ -92,6 +92,9 @@ impl<C: Cpp + ?Sized> CursorHost for LiveCursor<'_, '_, C> {
     fn can_gather(&mut self, kind: u32, world: &World) -> bool {
         self.calls.cur_can_gather(self.read, kind, world)
     }
+    fn may_gather(&mut self, world: &World) -> bool {
+        crate::mods::presentation::gathers(world, self.read.target_handle(world) as u64)
+    }
     fn can_heal(&mut self, world: &World) -> bool {
         self.calls.cur_can_heal(self.read, world)
     }
