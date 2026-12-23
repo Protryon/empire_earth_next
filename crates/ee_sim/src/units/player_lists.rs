@@ -514,9 +514,10 @@ impl WonderReleases {
 pub(super) fn change_wonder(
     world: &mut crate::World,
     player: PlayerHandle,
-    unit: u64,
+    unit: crate::ids::UnitHandle,
     add: bool,
 ) -> Option<super::cu_records::FinalRelease> {
+    let unit = unit.raw_u64();
     let op = if add { ListOp::Add(unit) } else { ListOp::Remove(unit) };
     unit_entry(world, player, PlayerList::Wonders, op)
 }
@@ -524,9 +525,9 @@ pub(super) fn change_wonder(
 pub(super) fn remove_site(
     world: &mut crate::World,
     player: PlayerHandle,
-    unit: u64,
+    unit: crate::ids::UnitHandle,
 ) -> Option<super::cu_records::FinalRelease> {
-    unit_entry(world, player, PlayerList::Sites, ListOp::Remove(unit))
+    unit_entry(world, player, PlayerList::Sites, ListOp::Remove(unit.raw_u64()))
 }
 
 fn unit_entry(

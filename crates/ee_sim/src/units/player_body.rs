@@ -701,7 +701,7 @@ fn restore_old_off_map(world: &mut crate::World, player: PlayerHandle) {
         }
         let y = u.rts.mTileY;
         let Some(lists) = world.player_by_handle_mut(player).and_then(|p| p.lists.as_deref_mut()) else { return };
-        lists.off_map_add(&mut changes, unit, OFF_MAP, y, time);
+        lists.off_map_add(&mut changes, unit.raw_u64(), OFF_MAP, y, time);
         for change in changes.drain(..) {
             let RefChange::Retain(ListReference::Unit(handle)) = change else { unreachable!("off-map retain") };
             if let Some(id) = world.units().id_of_handle(handle) {
@@ -827,7 +827,7 @@ impl RepairRecords for crate::World {
     ) -> Option<super::dop_repair::PendingRepair> {
         use super::dop_records::RecordUpdate;
         while let Some(unit) = super::player_units::next_unit_in(self, player, previous) {
-            if let Some(repair) = super::dop_repair::BeginRepair(version).apply(self, unit) {
+            if let Some(repair) = super::dop_repair::BeginRepair(version).apply(self, unit.raw_u64()) {
                 return Some(repair);
             }
             previous = Some(unit);
@@ -910,9 +910,9 @@ impl RosterRepair {
 }
 
 enum LinkPhase {
-    Units(u64),
+    Units(Option<UnitHandle>),
     Routes(Routes),
-    Buildings(u64),
+    Buildings(Option<UnitHandle>),
     Blink,
     Placements,
     Technologies,
@@ -925,7 +925,7 @@ pub(super) enum RepairCallback<T = crate::cp::town_world::PatrolPoints> {
     Blink,
     Groups,
     Relink { unit: UnitHandle, group: PatrolGroupId },
-    AddBuilding(u64),
+    AddBuilding(UnitHandle),
     Diagnostic(String),
     Refresh(T),
     Done,
@@ -992,8 +992,10 @@ impl PlayerRepair {
                     };
                     *previous = Some(unit);
                     let v = records.snapshot(unit);
-                    if v.complex.is_some() && !(live && v.land_building && !v.built && v.unit_type != TYPE_FARM) {
-                        return RepairCallback::AddBuilding(UnitHandle::opt_u64(v.complex));
+                    if let Some(complex) =
+                        v.complex.filter(|_| !(live && v.land_building && !v.built && v.unit_type != TYPE_FARM))
+                    {
+                        return RepairCallback::AddBuilding(complex);
                     }
                 }
                 LinkPhase::Blink => {
@@ -1187,7 +1189,7 @@ impl PulseTargets {
             let next = owner.update_in(sim_world, |world| {
                 let pass = pulses.get_or_insert_with(|| self.collect(world));
                 let change = pass.advance(world)?;
-                let sight = super::sight_host::PreparedSight::read(world, change.unit);
+                let sight = super::sight_host::PreparedSight::read(world, change.unit.raw_u64());
                 let done = pass.current.is_none() && pass.units.as_slice().is_empty();
                 Some((sight, change, done))
             });
@@ -1512,7 +1514,7 @@ pub(super) fn next_complex_unit(
     }
     while let Some(unit) = super::player_units::next_unit_in(world, player, previous) {
         let view = crate::world::UnitView::from_world_handle(world, unit)?;
-        let complex = view.complex_unit_in(world).and_then(|complex| complex.key());
+        let complex = view.complex_unit_in(world).map(|complex| complex.key());
         if complex.is_some() {
             return complex;
         }
@@ -2183,7 +2185,7 @@ pub mod game {
         }
     }
     struct CamouflageMember {
-        unit: u64,
+        unit: UnitHandle,
         set: u64,
         on: bool,
     }

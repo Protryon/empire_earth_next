@@ -59,7 +59,7 @@ impl UnitMutation for DetachTask {
         let Some(unit) = world.units().get_by_handle(part) else { return 0 };
         let owner = unit.rts.mPlayer.and_then(|id| world.player_key(id));
         let complex = world.units().handle_of_opt(unit.unit.mComplexUnit);
-        crate::units::player_kind::detach_in(world, owner, complex);
+        crate::units::player_kind::detach_in(world, owner, UnitHandle::from_u64(complex));
         complex
     }
 }

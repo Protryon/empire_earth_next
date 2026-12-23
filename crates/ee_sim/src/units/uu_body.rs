@@ -731,7 +731,7 @@ impl SiteEdit for crate::World {
         crate::units::player_stats::series(player, series).raise_in(self, 1);
     }
     fn lower_death_stat(&mut self, unit: Option<UnitHandle>) -> Option<i32> {
-        let series = crate::units::player_rest::death_series(self, UnitHandle::opt_u64(unit));
+        let series = crate::units::player_rest::death_series(self, unit?);
         if series == 0 {
             return None;
         }
@@ -1379,7 +1379,7 @@ pub fn make_building<H: ConstructionHost + ?Sized>(
     x: i64,
     y: i64,
     pay: impl FnOnce(&mut H, PlayerHandle, Option<UnitClassHandle>, &mut crate::World),
-    place_pending: impl FnOnce(&mut H, PlayerHandle, Option<u64>, &mut crate::World),
+    place_pending: impl FnOnce(&mut H, PlayerHandle, Option<UnitHandle>, &mut crate::World),
     sim_world: &mut crate::World,
 ) -> Option<UnitHandle> {
     let request = h.read_site(
@@ -1398,7 +1398,7 @@ pub fn make_building<H: ConstructionHost + ?Sized>(
         pay(h, player, class, sim_world);
         unit
     });
-    place_pending(h, player, paid_site.map(UnitHandle::opt_u64), sim_world);
+    place_pending(h, player, paid_site.flatten(), sim_world);
     h.edit_site(
         |r| {
             if matches!(r.unit_class(unit).kind, UNIT_TYPE_GRANARY_IMPROVED | UNIT_TYPE_GRANARY) {

@@ -279,7 +279,12 @@ impl<H: PlayerHost + ?Sized, E: EconHost + ?Sized> Economy<'_, '_, H, E> {
         s.finish(Trace::Advance, &[ty as i32], self.p.advance(ty, sim_world), sim_world)
     }
     #[cfg(test)]
-    pub fn can_repair(self, (unit, other): (u64, u64), amount: u32, sim_world: &crate::World) -> bool {
+    pub fn can_repair(
+        self,
+        (unit, other): (Option<crate::ids::UnitHandle>, crate::ids::UnitHandle),
+        amount: u32,
+        sim_world: &crate::World,
+    ) -> bool {
         let s = Decision::new(self.e, sim_world);
         let (ty, other_type, ok) = self.p.h.live().read(super::player::RepairCost { unit, other, amount });
         s.finish(Trace::Repair, &[ty, other_type, amount as i32], ok, sim_world)
@@ -530,7 +535,7 @@ pub mod game {
     pub(crate) fn can_repair_in(
         world: &crate::World,
         player: Option<PlayerHandle>,
-        (unit, other): (u64, u64),
+        (unit, other): (Option<crate::ids::UnitHandle>, crate::ids::UnitHandle),
         amount: u32,
     ) -> bool {
         let mut host = borrowed_host(world, player);

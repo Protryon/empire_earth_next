@@ -109,7 +109,7 @@ impl AreaRoster for PlayerEdit<'_> {
         view.units_in(world)
             .filter_map(|u| {
                 let complex = u.complex_unit_in(world)?;
-                let handle = complex.key()?;
+                let handle = complex.key();
                 match kind {
                     Town => {
                         let info = super::player_views::unit_info(world, handle);

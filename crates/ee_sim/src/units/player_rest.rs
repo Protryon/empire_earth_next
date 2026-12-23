@@ -235,7 +235,7 @@ impl LoadUnits {
             let row = world.units().get_by_handle(unit)?;
             if row.rts.mObjectKind.mValue == super::kinds::EE_OBJECT_COMPLEX_UNIT {
                 let edit = RecordEdit::FinishFractions { legacy: self.legacy };
-                if let Some(media) = edit.apply(world, unit) {
+                if let Some(media) = edit.apply(world, unit.raw_u64()) {
                     return Some(FoundationReload { unit, media });
                 }
             }
@@ -249,7 +249,7 @@ impl FoundationReload {
         use super::{host_fwd, upgrade_media};
         let Self { unit, media } = self;
         host_fwd::player_class_media(owner, media.player, media.kind as i32, upgrade_media::Request::Unload, sim_world);
-        unit
+        unit.raw_u64()
     }
 }
 

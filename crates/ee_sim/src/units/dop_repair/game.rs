@@ -159,16 +159,11 @@ impl PendingRepair {
     pub fn finish(self, owner: &dyn crate::world::game_hooks::GameWorld, sim_world: &mut crate::World) {
         let Self { unit, version, phase } = self;
         if matches!(phase, RepairPhase::StartIdle) {
-            cu_body::start_action(
-                &mut Game::for_owner(owner),
-                crate::ids::UnitHandle::from_u64(unit),
-                ACTION_IDLE,
-                sim_world,
-            );
+            cu_body::start_action(&mut Game::for_owner(owner), Some(unit), ACTION_IDLE, sim_world);
         }
         if crate::save_versions::EESaveHasGhosts(version.major, version.minor) {
             use crate::units::world_save::{request_ghost, GhostRequest};
-            if let Some(id) = links::missing_owner(sim_world, unit) {
+            if let Some(id) = links::missing_owner(sim_world, unit.raw_u64()) {
                 if let GhostRequest::Create(init) = request_ghost(sim_world, id) {
                     let handle = crate::units::u12a_small::game::create_unit(owner, sim_world);
                     init.apply(sim_world, handle);
@@ -177,7 +172,7 @@ impl PendingRepair {
         }
         let mut repair = Repair { walk: GoalRepairs::new(version, phase), stranded: false };
         let mut stage = Stage::Goals(Returned::Start);
-        while let Some(work) = (&mut repair, stage).commit_in(owner, unit, sim_world) {
+        while let Some(work) = (&mut repair, stage).commit_in(owner, unit.raw_u64(), sim_world) {
             stage = match work {
                 Work::RepairGoal(goal, call) => {
                     let status = call.invoke_in(
@@ -192,12 +187,7 @@ impl PendingRepair {
                     Stage::Goals(Returned::Cleared(queue))
                 }
                 Work::Idle => {
-                    cu_body::start_action(
-                        &mut Game::for_owner(owner),
-                        crate::ids::UnitHandle::from_u64(unit),
-                        ACTION_IDLE,
-                        sim_world,
-                    );
+                    cu_body::start_action(&mut Game::for_owner(owner), Some(unit), ACTION_IDLE, sim_world);
                     Stage::Goals(Returned::Idled)
                 }
                 Work::Create(init) => Stage::Ghost(links::CreatedAttacker {
@@ -207,7 +197,7 @@ impl PendingRepair {
                 Work::Frame(start) => {
                     crate::units::cu_small::set_animation_frame(
                         &mut Game::for_owner(owner),
-                        crate::ids::UnitHandle::from_u64(unit),
+                        Some(unit),
                         start,
                         sim_world,
                     );

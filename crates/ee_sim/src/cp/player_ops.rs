@@ -11,7 +11,7 @@
 
 use super::place_capture;
 use crate::app::capture::Recording;
-use crate::ids::PlayerHandle;
+use crate::ids::{PlayerHandle, UnitHandle};
 use std::sync::Arc;
 
 /// After path cancellation, the event's unit ID and the retained kill-list
@@ -28,7 +28,7 @@ pub(crate) fn unit_stranded(world: &mut crate::World, unit: u64) {
     if let Some(note) = scope.as_mut() {
         note.word(super::LiveUnit(unit.into()).select_in(world).map_or(0xffff_fffe, |u| u.id()));
     }
-    Stranded { player, unit }.apply_in(world);
+    Stranded { player, unit: UnitHandle::from_u64(unit) }.apply_in(world);
     if let Some(note) = scope {
         note.finish_event(world);
     }

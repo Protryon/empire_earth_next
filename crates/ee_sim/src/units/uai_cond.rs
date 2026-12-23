@@ -446,7 +446,7 @@ impl super::step::UnitStep<'_> {
         }
         UnitEdit::ExitingUnit(-1).apply_in(world, unit);
         let target = UnitQuery::WorldId(id).resolve(world);
-        let plane = rec::complex_handle_in(world, target);
+        let plane = rec::complex_handle_in(world, UnitHandle::opt_u64(target));
         if plane != 0 {
             if let Some((airport, Some(class))) = rec::unit_and_class_in(world, unit) {
                 if let Some(controller) = atc::controller(world, airport, i64::from(class.fields.mAirTrafficType)) {

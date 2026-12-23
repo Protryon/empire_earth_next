@@ -32,11 +32,11 @@ pub(crate) fn unit_is_passable_by(
 /// across another callback, since a destructor can change the object kind.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct LifecycleUnit {
-    pub handle: u64,
+    pub handle: crate::ids::UnitHandle,
     complex: bool,
 }
 impl LifecycleUnit {
-    pub(crate) fn read(handle: u64, row: Option<&crate::world::Unit>) -> Self {
+    pub(crate) fn read(handle: crate::ids::UnitHandle, row: Option<&crate::world::Unit>) -> Self {
         Self { handle, complex: row.is_some_and(|u| u.rts.mObjectKind.mValue == EE_OBJECT_COMPLEX_UNIT) }
     }
 }
@@ -141,13 +141,9 @@ pub mod game {
     impl LifecycleUnit {
         pub(crate) fn invalidate(self, owner: &dyn GameWorld, sim_world: &mut crate::World) {
             if self.complex {
-                cu_body::invalidate(
-                    &mut Complex::for_owner(owner),
-                    crate::ids::UnitHandle::from_u64(self.handle),
-                    sim_world,
-                )
+                cu_body::invalidate(&mut Complex::for_owner(owner), Some(self.handle), sim_world)
             } else {
-                eu_more::remove(&mut eu_more::Game::for_owner(owner), self.handle, false, sim_world)
+                eu_more::remove(&mut eu_more::Game::for_owner(owner), self.handle.raw_u64(), false, sim_world)
             }
         }
 
@@ -162,14 +158,21 @@ pub mod game {
             if self.complex {
                 cu_body::kill(
                     &mut Complex::for_owner(owner),
-                    crate::ids::UnitHandle::from_u64(self.handle),
+                    Some(self.handle),
                     killed,
                     keep_research,
                     other,
                     sim_world,
                 )
             } else {
-                crate::units::eu_body::game::kill_in(owner, self.handle, killed, keep_research, other, sim_world)
+                crate::units::eu_body::game::kill_in(
+                    owner,
+                    self.handle.raw_u64(),
+                    killed,
+                    keep_research,
+                    other,
+                    sim_world,
+                )
             }
         }
     }
@@ -194,13 +197,9 @@ pub mod game {
         other: bool,
         sim_world: &mut crate::World,
     ) {
-        LifecycleUnit { handle: unit, complex: is_complex(owner, unit, sim_world) }.kill(
-            owner,
-            killed,
-            keep_research,
-            other,
-            sim_world,
-        );
+        let Some(handle) = crate::ids::UnitHandle::from_u64(unit) else { return };
+        let complex = is_complex(owner, unit, sim_world);
+        LifecycleUnit { handle, complex }.kill(owner, killed, keep_research, other, sim_world);
     }
     pub fn load_media(owner: &dyn GameWorld, unit: u64, foundation: bool, sim_world: &mut crate::World) {
         use crate::units::upgrade_media;

@@ -25,7 +25,7 @@ pub(crate) fn unit_info(world: &crate::World, handle: impl Into<Option<crate::id
 pub(super) fn unit_info_from(world: &crate::World, u: UnitView<'_>) -> EeUnitsPlayerUnit {
     let mut r = EeUnitsPlayerUnit::default();
     let x = u.complex_unit_in(world);
-    r.complex = x.and_then(|c| c.key());
+    r.complex = x.map(|c| c.key());
     if let Some(c) = u.class_in(world) {
         r.unit_type = c.unit_type() as u32;
         r.technology = c.technology() as i32;

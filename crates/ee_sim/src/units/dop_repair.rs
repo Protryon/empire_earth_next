@@ -47,7 +47,7 @@ impl RecordUpdate for BeginRepair {
             RestoreLinks.apply(world, unit)
         };
         let (major, minor) = self.0;
-        Some(PendingRepair { unit, version: Version { major, minor }, phase })
+        Some(PendingRepair { unit: UnitHandle::from_u64(unit)?, version: Version { major, minor }, phase })
     }
 }
 
@@ -204,7 +204,7 @@ fn repair_wonder(world: &crate::World, handle: u64, version: Version) -> Option<
         .map(|n| n.fields.mKind);
     let loading = wonder_timer(version, kind, unit.unit.mHitPoints, unit.complex.mIsBuilt)?;
     let player = unit.rts.mPlayer.and_then(|id| world.player_key(id)).expect("a player host");
-    Some(super::player_units::wonders::Pending::added(player, handle, loading))
+    Some(super::player_units::wonders::Pending::added(player, UnitHandle::from_u64(handle)?, loading))
 }
 
 fn wonder_timer(version: Version, kind: Option<i32>, hp: i32, built: bool) -> Option<bool> {

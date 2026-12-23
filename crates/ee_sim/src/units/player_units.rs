@@ -422,7 +422,7 @@ pub struct EditorPending {
 impl EditorPending {
     pub fn queue_in(self, w: &mut crate::World) {
         if let Some(unit) = pending_unit(w, self.player, self.index) {
-            super::placement::Change::Queue(0).apply_in(w, unit);
+            super::placement::Change::Queue(0).apply_in(w, unit.raw_u64());
         }
     }
 }
@@ -449,7 +449,7 @@ impl PlayerStartup {
             self.tree.initialize_range(world, start, end);
         }
         if let Some(unit) = self.after_effects.take() {
-            super::placement::queue_in(world, unit, 0);
+            super::placement::queue_in(world, unit.raw_u64(), 0);
         }
         self.after_effects = self.pending.queue_in(world, map, effects);
         self.after_effects
@@ -492,7 +492,7 @@ impl PendingPlacements {
             if effects && next.linked {
                 return Some(next.unit);
             }
-            super::placement::Change::Queue(0).apply_in(w, next.unit);
+            super::placement::Change::Queue(0).apply_in(w, next.unit.raw_u64());
         }
         None
     }
@@ -626,7 +626,7 @@ impl StrandedCleanup {
             if let Some(unit) = UnitHandle::from_u64(unit) {
                 self.killed = Some(unit);
                 return Some(StrandedAction::Kill(super::unit_calls::LifecycleUnit::read(
-                    unit,
+                    unit.raw_u64(),
                     world.units().get_by_handle(unit),
                 )));
             }
@@ -758,7 +758,10 @@ impl super::player::PlayerQuery for UnitList {
             Roster::Slot(slot) => super::rec::order_player(w, slot),
         };
         let Some(player) = player else { return Vec::new() };
-        player.units_in(w).filter_map(|u| if self.complex { u.complex_unit_in(w)?.key() } else { u.key() }).collect()
+        player
+            .units_in(w)
+            .filter_map(|u| if self.complex { u.complex_unit_in(w).map(|u| u.key()) } else { Some(u.key()) })
+            .collect()
     }
 }
 
@@ -909,7 +912,7 @@ impl Removal {
     ) -> Option<RosterCall> {
         use super::player::PlayerQuery;
         if matches!(self, Self::Population { swapped: false }) {
-            world.shared.log.unit_lost(world, PlayerHandle::opt_u64(player), unit);
+            world.shared.log.unit_lost(world, PlayerHandle::opt_u64(player), unit.raw_u64());
         }
         let state = crate::world::WorldView::from_world(world);
         let info = RemovalFacts {
@@ -1191,7 +1194,7 @@ impl super::player::PlayerQuery for ImprovedUnits {
         let Some(p) = w.player_by_handle(player) else { return Vec::new() };
         crate::world::PlayerView::from_player(p)
             .units_in(w)
-            .filter_map(|u| Some((u.key()?, crate::units::player_views::unit_info(w, u.key()))))
+            .map(|u| (u.key(), crate::units::player_views::unit_info(w, u.key())))
             .filter(|(_, info)| info.unit_type == self.0)
             .collect()
     }
@@ -1472,8 +1475,9 @@ impl RosterWalk {
                 super::uu_body::mark_generated(step.world, player);
             }
             if unit.wall {
-                if let Some(last) =
-                    player.and_then(|player| super::player_lists::remove_site(step.world, player, step.handle?))
+                if let Some(last) = player
+                    .zip(step.handle)
+                    .and_then(|(player, unit)| super::player_lists::remove_site(step.world, player, unit))
                 {
                     self.edit = Released;
                     return RosterResult::Release(last);
@@ -1543,7 +1547,7 @@ impl RosterEdit {
         let world = &mut *step.world;
         let unit = step.handle.expect("a roster edit names its unit");
         let change = match self {
-            Self::Remove(removal) => match removal.prepare(world, player, Some(unit), info) {
+            Self::Remove(removal) => match removal.prepare(world, player, unit, info) {
                 Some(RosterCall::Wonder(complex)) => {
                     if let Some(call) =
                         player.and_then(|player| wonders::Pending::removed(player, complex).advance(world))
@@ -1571,7 +1575,7 @@ impl RosterEdit {
             change.apply_permissions(world, player);
         }
         if change == CapitolChange::Taken {
-            return RosterResult::Next(Removal::AreaEffects.prepare(world, player, Some(unit), info));
+            return RosterResult::Next(Removal::AreaEffects.prepare(world, player, unit, info));
         }
         if counts_death(world, unit) {
             let series = super::player_rest::death_series(world, unit);

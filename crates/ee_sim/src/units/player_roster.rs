@@ -72,7 +72,7 @@ pub(super) fn restored_order(
 pub fn restore_order(w: &mut World, index: u32, ids: &[u32]) -> bool {
     let Some(owner) = player_at(w, index) else { return true };
     let player = owner.handle();
-    let current: Vec<_> = crate::world::PlayerView::from_player(owner).units_in(w).filter_map(|u| u.key()).collect();
+    let current: Vec<_> = crate::world::PlayerView::from_player(owner).units_in(w).map(|u| u.key()).collect();
     let Ok(order) = restored_order(
         &current,
         ids,
@@ -214,7 +214,7 @@ impl Action {
         if registered != u32::MAX {
             w.unit_ids.register(registered, unit.raw());
         }
-        super::us_fill::insert(w, unit, Some((owner, player.raw_u64())));
+        super::us_fill::insert(w, unit.raw_u64(), Some((owner, player.raw_u64())));
         insert(w, player, unit, SavedUnitId::new(registered));
         // The complex part was selected before sight. Its activation depends
         // on the live placement and ID after sight and roster registration.
@@ -229,7 +229,7 @@ impl Action {
     // then queue the killed unit and prepare that successor in one edit.
     fn prepare_kill(w: &mut World, player: PlayerHandle, id: Option<UnitId>) -> Self {
         let units = w.units_mut();
-        let Some((id, unit)) = id.and_then(|id| units.handle_of(id).map(|unit| (id, unit))) else {
+        let Some((id, unit)) = id.and_then(|id| units.key_of(id).map(|unit| (id, unit))) else {
             return Self::Next(0).advance(w, Some(player));
         };
         let u = units.get(id).unwrap();
@@ -302,13 +302,13 @@ impl Action {
                 Self::prepare_kill(w, player, id)
             }
             Self::Killing { id, unit, next } => {
-                if w.units().handle_of(id) == Some(unit.handle) {
+                if w.units().key_of(id) == Some(unit.handle) {
                     super::player_units::queue_kill_in(w, player, unit.handle, false);
                 }
                 Self::prepare_kill(w, player, next)
             }
             Self::Release { unit, index } => {
-                if let Some(release) = FinalRelease::take(w, crate::ids::UnitHandle::from_u64(unit.handle)) {
+                if let Some(release) = FinalRelease::take(w, Some(unit.handle)) {
                     return Self::FinalizeKilled { release, index };
                 }
                 Self::Next(index).advance(w, Some(player))
@@ -320,6 +320,7 @@ impl Action {
                 let Some(&unit) = pl.lists.as_ref().unwrap()[Killed].get(index) else {
                     return Self::RemovalsDone;
                 };
+                let unit = UnitHandle::from_u64(unit).expect("a queued kill names its unit");
                 let u = &w.units().get_by_handle(unit).expect("queued unit").rts;
                 Self::Removing {
                     unit,
@@ -330,7 +331,7 @@ impl Action {
             }
             Self::Removing { unit, id, index, .. } => {
                 remove(w, player, unit, id);
-                w.remove_stored_unit(unit);
+                w.remove_stored_unit(unit.raw_u64());
                 Self::after_removal(w, player, (unit, index), 0)
             }
             Self::ClearQueue { unit, index, queue } => Self::after_removal(w, player, (unit, index), queue + 1),
@@ -344,14 +345,14 @@ impl Action {
 
     fn invalidate(w: &mut World, unit: UnitHandle, deactivated: bool) -> Self {
         if !deactivated {
-            super::eu_more::deactivate(w, unit);
+            super::eu_more::deactivate(w, unit.raw_u64());
             if !w.units().get_by_handle(unit).expect("unit").rts.mIsValid {
                 return Self::InvalidUnit(unit);
             }
         }
         detach(w.units_mut(), unit);
         if w.units().get_by_handle(unit).unwrap().rts.mTileNode.is_some() {
-            super::placement::Change::Unlink.apply_in(w, unit);
+            super::placement::Change::Unlink.apply_in(w, unit.raw_u64());
         }
         w.units_mut().get_by_handle_mut(unit).unwrap().rts.mIsValid = false;
         Self::Done
@@ -545,7 +546,7 @@ impl RosterWalk {
         }
         match action {
             Action::SightOn { unit, .. } | Action::PendingSight { unit, .. } => {
-                game::sight_here_in(owner, unit, true, sim_world)
+                game::sight_here_in(owner, unit.raw_u64(), true, sim_world)
             }
             Action::PendingAdded { unit, .. } => {
                 if let Some(refs) = super::player::refs_of(owner, player) {
@@ -562,13 +563,13 @@ impl RosterWalk {
             Action::Killing { unit, .. } => unit.kill(owner, false, false, false, sim_world),
             Action::Removing { unit, sight, .. } => {
                 if sight {
-                    game::sight_here_in(owner, unit, false, sim_world);
+                    game::sight_here_in(owner, unit.raw_u64(), false, sim_world);
                 }
-                if let Some(class) = tiles::remove_from_tiles(owner, unit, sim_world) {
+                if let Some(class) = tiles::remove_from_tiles(owner, unit.raw_u64(), sim_world) {
                     tiles::region_membership(
                         owner,
                         class,
-                        unit,
+                        unit.raw_u64(),
                         crate::cp::influence::InfluenceChange::Remove,
                         sim_world,
                     );

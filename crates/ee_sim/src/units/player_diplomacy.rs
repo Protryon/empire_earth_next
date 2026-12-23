@@ -420,7 +420,8 @@ impl SightChange {
             Self::Sharing(_) => (false, SightScope::UnitsAndEvents),
             Self::Sharer { .. } => (false, SightScope::Land),
         };
-        let mut previous = Some(0);
+        // `None` once the walk is over, `Some(None)` before its first unit.
+        let mut previous = Some(None);
         let mut events = (scope == SightScope::UnitsAndEvents).then(|| EventBatch::show(player, on));
         loop {
             let step = PlayerEdit::run(
@@ -431,7 +432,7 @@ impl SightChange {
                     // change the flag, but the requested transition must finish.
                     if let Self::Sharing(flag) = self {
                         if !on
-                            && previous == Some(0)
+                            && previous == Some(None)
                             && r.world.player_by_handle(player).expect("sight owner").saved.mSharedLOS == flag
                         {
                             return None;
@@ -439,8 +440,8 @@ impl SightChange {
                     }
                     loop {
                         // Once event delivery begins, a callback cannot restart the unit walk.
-                        previous = previous.and_then(|unit| r.next_sight(unit, scope == SightScope::Land));
-                        if let Some(unit) = previous {
+                        previous = previous.and_then(|unit| r.next_sight(unit, scope == SightScope::Land)).map(Some);
+                        if let Some(Some(unit)) = previous {
                             return Some(Continue(unit));
                         }
                         if let Some(boundary) = events.as_mut().and_then(|batch| batch.advance(r.world)) {
@@ -454,7 +455,7 @@ impl SightChange {
                             _ => return None,
                         }
                         on = true;
-                        previous = Some(0);
+                        previous = Some(None);
                         events = (scope == SightScope::UnitsAndEvents).then(|| EventBatch::show(player, on));
                     }
                 },

@@ -256,7 +256,7 @@ impl TickData for LiveTick<'_> {
     }
     fn record_farm_food(&mut self) {
         self.timer_note(56);
-        let player = crate::units::player_units::Roster::OwnerOf(self.queries.unit.handle);
+        let player = crate::units::player_units::Roster::OwnerOf(UnitHandle::from_u64(self.queries.unit.handle));
         crate::units::player_stats::series(player, 7).raise_in(self.world, 1);
     }
     fn mine_resource_type(&self) -> i32 {

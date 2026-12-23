@@ -159,7 +159,7 @@ impl CleanupEnd {
             Self::Cargo { carrier, method } => {
                 method.apply(step.world, carrier, unit);
                 if matches!(method, super::cu_cargo::Stow::Load { .. }) {
-                    return super::player_units::selected_panel_in(step.world, carrier, unit);
+                    return super::player_units::selected_panel_in(step.world, carrier?, unit);
                 }
             }
         }

@@ -31,7 +31,7 @@ pub(super) fn dead(world: &crate::World, target: u64) -> bool {
 #[derive(Clone, Copy)]
 pub(super) struct Head {
     key: crate::ids::UnitId,
-    unit: u64,
+    unit: UnitHandle,
 }
 pub(super) enum Disable {
     Begin,
@@ -52,7 +52,7 @@ impl Disable {
                 if complex.unit.mHitPoints <= 0 {
                     return None;
                 }
-                let head = Head { key, unit: complex.as_handle() };
+                let head = Head { key, unit: world.units().key_of(key)? };
                 if let Some(change) = UnitStep::retained(world, key).disable(LOGIC_BOMB) {
                     return Some(Callback::Disabled(head, change));
                 }
@@ -63,7 +63,7 @@ impl Disable {
             Disable::Open(head) => {
                 // The gate action can relink both moving sections.
                 world.units_mut().get_mut(head.key)?.complex.mOpenFraction = 1.;
-                let [carrier, _, _, _, last] = crate::units::uc_rest::gate_parts(world, head.unit);
+                let [carrier, _, _, _, last] = crate::units::uc_rest::gate_parts(world, head.unit.raw_u64());
                 for handle in [carrier, last] {
                     if let Some(part) = rec::unit_mut_in(world, handle) {
                         part.complex.mOpenFraction = 1.;
@@ -99,18 +99,18 @@ impl Callback {
             Callback::Action(head, gate) => {
                 if !gate {
                     #[cfg(not(test))]
-                    cu_misc::halt(&mut Game::for_owner(owner), crate::ids::UnitHandle::from_u64(head.unit), sim_world);
+                    cu_misc::halt(&mut Game::for_owner(owner), Some(head.unit), sim_world);
                     return None;
                 }
                 #[cfg(not(test))]
                 {
                     cu_body::start_action(
                         &mut Game::for_owner(owner),
-                        crate::ids::UnitHandle::from_u64(head.unit),
+                        Some(head.unit),
                         crate::unit_ids::EEUnitActionID::kActionOpen as i64,
                         sim_world,
                     );
-                    uck_kinds::game::current_action(owner, head.unit, false, sim_world);
+                    uck_kinds::game::current_action(owner, head.unit.raw_u64(), false, sim_world);
                 }
                 Disable::Open(head)
             }
@@ -139,7 +139,7 @@ impl Restore {
                 let unit = world.units().handle_of_opt(part.unit.mComplexUnit);
                 return Some(RestorePause::Action(class, unit));
             }
-            Restore::Wonder => wonders::Pending::restored(world, target)?,
+            Restore::Wonder => wonders::Pending::restored(world, UnitHandle::from_u64(target)?)?,
             Restore::Resume(pending) => pending,
         };
         pending.advance(world).map(RestorePause::Wonder)

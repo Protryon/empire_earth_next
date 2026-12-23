@@ -710,12 +710,12 @@ pub(crate) fn stage_current(
     Ok(())
 }
 
-pub(crate) fn unit_placed_in(cp: Cp<'_>, unit: u64, sim_world: &mut crate::World) {
+pub(crate) fn unit_placed_in(cp: Cp<'_>, unit: crate::ids::UnitHandle, sim_world: &mut crate::World) {
     let (owner, player) = (cp.owner, cp.me());
-    let scope = Scope::open_in(&cp.ctx, owner, cpev::UNIT_PLACED, true, Some(unit), sim_world);
+    let scope = Scope::open_in(&cp.ctx, owner, cpev::UNIT_PLACED, true, Some(unit.raw_u64()), sim_world);
     pk::own_unit_placed(owner, player, unit, sim_world);
     let kind = UnitArrival::Placed(&cp.session().recording);
-    cp.notify(ArrivalNotice { kind, player: cp.cp_handle(), unit }, sim_world);
+    cp.notify(ArrivalNotice { kind, player: cp.cp_handle(), unit: unit.raw_u64() }, sim_world);
     scope.finish_event(sim_world);
 }
 
@@ -729,15 +729,18 @@ pub(crate) fn computer_context(world: &crate::World, player: PlayerHandle) -> Op
 pub(crate) fn unit_completed_in(
     owner: &dyn crate::world::game_hooks::GameWorld,
     mut ctx: EeCpPlaceCtx,
-    unit: u64,
+    unit: crate::ids::UnitHandle,
     sim_world: &mut crate::World,
 ) {
     ctx.capture = ctx.session.recording.active();
     let cp = Cp { owner, ctx };
     let (owner, player) = (cp.owner, cp.me());
-    let scope = Scope::open_in(&cp.ctx, owner, cpev::UNIT_COMPLETED, true, Some(unit), sim_world);
+    let scope = Scope::open_in(&cp.ctx, owner, cpev::UNIT_COMPLETED, true, Some(unit.raw_u64()), sim_world);
     pk::own_unit_completed(owner, player, unit, sim_world);
-    cp.notify(ArrivalNotice { kind: UnitArrival::Completed(&cp.ctx), player: cp.cp_handle(), unit }, sim_world);
+    cp.notify(
+        ArrivalNotice { kind: UnitArrival::Completed(&cp.ctx), player: cp.cp_handle(), unit: unit.raw_u64() },
+        sim_world,
+    );
     scope.finish_event(sim_world);
 }
 
@@ -796,9 +799,9 @@ impl PlayerMutation for &mut UnitDeparture<'_> {
     }
 }
 
-pub(crate) fn unit_taken_in(cp: Cp<'_>, unit: u64, swapped: bool, sim_world: &mut crate::World) {
+pub(crate) fn unit_taken_in(cp: Cp<'_>, unit: crate::ids::UnitHandle, swapped: bool, sim_world: &mut crate::World) {
     let (owner, player) = (cp.owner, cp.me());
-    let s = Scope::open_in(&cp.ctx, owner, cpev::UNIT_TAKEN, true, Some(unit), sim_world);
+    let s = Scope::open_in(&cp.ctx, owner, cpev::UNIT_TAKEN, true, Some(unit.raw_u64()), sim_world);
     s.i(swapped as i64);
     pk::own_unit_taken(owner, player, unit, swapped, sim_world);
     let phase = if swapped {

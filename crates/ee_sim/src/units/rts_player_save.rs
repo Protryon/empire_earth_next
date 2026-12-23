@@ -129,7 +129,7 @@ impl UnitPlan {
         let loaded = world.units().get_by_handle(unit);
         match self {
             Self::Class(_) => {
-                if loaded.is_some_and(|u| u.rts.mIsQueuedForDelete) {
+                if let Some(unit) = loaded.filter(|u| u.rts.mIsQueuedForDelete).and_then(|u| u.key()) {
                     super::player_units::queue_kill_in(world, player, unit, true);
                 }
                 None
@@ -300,7 +300,7 @@ impl<S: PlayerRecordIo> RosterSave<'_, S> {
             if remaining > 1 {
                 self.link = Some(Link::Previous { unit, remaining: remaining - 1 });
             }
-            return Ok(Some(SavedUnit::read(world, unit)));
+            return Ok(Some(SavedUnit::read(world, UnitHandle::opt_u64(unit))));
         }
         let pl = world.player_by_handle(player);
         while self.next_bucket < BUCKETS as usize {

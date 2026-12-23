@@ -358,7 +358,7 @@ impl DeathCount {
         if let Some(index) = self.loss(|q| q.get(world, dead)) {
             series(Roster::OwnerOf(dead), index).raise_in(world, 1);
         }
-        let index = super::player_rest::death_series(world, UnitHandle::opt_u64(dead));
+        let index = dead.map_or(0, |dead| super::player_rest::death_series(world, dead));
         if index != 0 {
             // Garrison losses belong to the building even when the passenger had another owner.
             let credited = if matches!(self, Self::Cargo { .. }) { dead } else { unit };
@@ -2336,20 +2336,14 @@ impl Completion {
                     phase = next;
                 }
                 PartAction::Sight { on, source: (prepared, at) } => prepared.run(owner, at, on, sim_world),
-                PartAction::Notify { player, computer } => match computer {
-                    Some(ctx) => {
-                        crate::cp::player_game::unit_completed_in(owner, ctx, UnitHandle::opt_u64(self.part), sim_world)
-                    }
-                    None => {
+                PartAction::Notify { player, computer } => match (computer, self.part) {
+                    (Some(ctx), Some(part)) => crate::cp::player_game::unit_completed_in(owner, ctx, part, sim_world),
+                    (None, Some(part)) => {
                         if let Some(player) = player {
-                            super::player_kind::own_unit_completed(
-                                owner,
-                                player,
-                                UnitHandle::opt_u64(self.part),
-                                sim_world,
-                            );
+                            super::player_kind::own_unit_completed(owner, player, part, sim_world);
                         }
                     }
+                    (_, None) => {}
                 },
                 PartAction::Refresh => {
                     if self.load_buttons {

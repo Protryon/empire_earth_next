@@ -874,13 +874,7 @@ impl Construction for crate::World {
         #[cfg(not(test))]
         {
             let player = super::rec::unit_in(self, worker).and_then(|u| self.player_key(u.rts.mPlayer?));
-            player.is_some()
-                && super::player_econ::game::can_repair_in(
-                    self,
-                    player,
-                    (UnitHandle::opt_u64(outer), worker.raw_u64()),
-                    amount as u32,
-                )
+            player.is_some() && super::player_econ::game::can_repair_in(self, player, (outer, worker), amount as u32)
         }
         #[cfg(test)]
         {

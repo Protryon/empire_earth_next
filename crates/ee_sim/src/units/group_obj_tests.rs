@@ -2111,7 +2111,7 @@ impl World {
                 RepairCallback::Relink { unit, group } => {
                     self.log.push(format!("relink {} {}", unit.raw(), group.to_raw()))
                 }
-                RepairCallback::AddBuilding(unit) => self.log.push(format!("body add_to_town {:#x} 0 0", unit)),
+                RepairCallback::AddBuilding(unit) => self.log.push(format!("body add_to_town {:#x} 0 0", unit.raw())),
                 RepairCallback::Refresh(town) => self.log.push(format!("body town_refresh {:#x} 0 0", town)),
                 RepairCallback::Diagnostic(text) => self.log.push(text),
                 end => return end,

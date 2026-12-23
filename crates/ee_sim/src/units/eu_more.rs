@@ -434,7 +434,9 @@ pub mod game {
             }
         }
         fn invalidate(&mut self, unit: u64, sim_world: &mut crate::World) {
-            crate::units::player_roster::invalidate(self.owner, unit, sim_world);
+            if let Some(unit) = crate::ids::UnitHandle::from_u64(unit) {
+                crate::units::player_roster::invalidate(self.owner, unit, sim_world);
+            }
         }
     }
 }

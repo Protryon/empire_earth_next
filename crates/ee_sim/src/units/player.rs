@@ -179,7 +179,7 @@ pub trait PlayerHost {
     ) {
         #[cfg(not(test))]
         {
-            super::unit_calls::game::sight_here_in(session, unit, on, sim_world);
+            super::unit_calls::game::sight_here_in(session, unit.raw_u64(), on, sim_world);
         }
         #[cfg(test)]
         {
@@ -1278,8 +1278,8 @@ impl PlayerQuery for PlayerNode {
 /// Repair uses the damaged unit's technology but the other unit's
 /// class price. Return both class codes for the trace with the decision.
 pub(super) struct RepairCost {
-    pub unit: UnitHandle,
-    pub other: u64,
+    pub unit: Option<UnitHandle>,
+    pub other: UnitHandle,
     pub amount: u32,
 }
 impl PlayerQuery for RepairCost {
@@ -1310,7 +1310,7 @@ pub(super) struct RemovedWonder(pub UnitHandle);
 impl PlayerQuery for RemovedWonder {
     type Output = bool;
     fn read(self, w: &crate::World, p: Option<PlayerHandle>) -> bool {
-        super::player_upgrades::UnitTechnology(self.0)
+        super::player_upgrades::UnitTechnology(self.0.raw_u64())
             .read(w, p)
             .and_then(|(tree, technology)| w.tech().tree_get(tree?, technology))
             .and_then(|node| w.tech().node_data(node))

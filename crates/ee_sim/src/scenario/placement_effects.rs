@@ -418,8 +418,8 @@ impl Departure {
                 return Some(DepartureAction::Remove(airport, mobile));
             }
         }
-        if let Some(notice) =
-            crate::units::player_units::selected_panel_in(world, crate::ids::UnitHandle::from_u64(complex), None)
+        if let Some(notice) = crate::ids::UnitHandle::from_u64(complex)
+            .and_then(|unit| crate::units::player_units::selected_panel_in(world, unit, None))
         {
             return Some(DepartureAction::Refresh(notice, mobile));
         }

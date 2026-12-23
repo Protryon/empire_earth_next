@@ -1683,7 +1683,7 @@ impl TransferStep {
                         Self::ReleasePassenger { cargo, swap: None }
                     };
                     if let Some(panel) =
-                        super::player_units::selected_panel_in(step.world, UnitHandle::opt_u64(unit), 0)
+                        unit.and_then(|unit| super::player_units::selected_panel_in(step.world, unit, None))
                     {
                         return ControlFlow::Continue((self, TransferCallback::Panel(panel)));
                     }

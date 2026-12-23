@@ -264,7 +264,7 @@ pub fn unit_placed(
     sim_world: &mut crate::World,
 ) {
     if let Some(cp) = cp::Cp::controller(owner, p, sim_world) {
-        cp::unit_placed_in(cp, unit.raw_u64(), sim_world);
+        cp::unit_placed_in(cp, unit, sim_world);
     } else {
         own_unit_placed(owner, p, unit, sim_world);
     }
@@ -303,7 +303,7 @@ fn notify_taken(
 ) {
     let Some(recipient) = cp::recipient(owner, target, |_, _| (), sim_world) else { return };
     if let Some((cp, ())) = recipient.computer {
-        cp::unit_taken_in(cp, unit.raw_u64(), swapped, sim_world);
+        cp::unit_taken_in(cp, unit, swapped, sim_world);
     } else if let Some(player) = recipient.player {
         own_unit_taken(owner, player, unit, swapped, sim_world);
     }

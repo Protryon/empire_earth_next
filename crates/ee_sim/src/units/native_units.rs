@@ -5,6 +5,7 @@ use super::{
     super::{NativeComplex, NativeRoster, NativeUnitBase},
     NativeSetup, Phase,
 };
+use crate::ids::UnitHandle;
 use crate::{
     ids::{ActionHandle, PlayerId, SavedUnitId, StatsHandle},
     save_versions::LoadSource,
@@ -178,8 +179,13 @@ impl NativeSetup {
                 let current = player_units::find_bucket_unit(self.world.units(), bucket, base.id.raw());
                 let unit = self.world.units().get_by_saved(base.id).ok_or("missing native override unit")?;
                 let handle = unit.as_handle();
-                let angles = crate::units::dop_load::live_apply(&mut self.world, handle, current, cx.live.clone())
-                    .ok_or("stale native unit override")?;
+                let angles = crate::units::dop_load::live_apply(
+                    &mut self.world,
+                    handle,
+                    UnitHandle::opt_u64(current),
+                    cx.live.clone(),
+                )
+                .ok_or("stale native unit override")?;
                 angles.apply(&mut self.world);
             }
         }
@@ -317,7 +323,9 @@ fn allocate(
         }
     }
     if base.queued_for_delete {
-        player_units::queue_kill_in(world, player, handle, true).ok_or("missing native kill queue")?;
+        UnitHandle::from_u64(handle)
+            .and_then(|unit| player_units::queue_kill_in(world, player, unit, true))
+            .ok_or("missing native kill queue")?;
     }
     world.unit_ids.register(id.raw(), handle as usize);
     us_fill::insert(world, handle, Some((u32::from(owner.raw()), player)));
@@ -332,7 +340,7 @@ fn link(world: &mut World, owner: PlayerId, order: &[SavedUnitId]) -> Result<(),
     let mut units = Vec::with_capacity(order.len());
     let mut heads = Vec::new();
     for &id in order {
-        let handle = world.units().get_by_saved(id).ok_or("missing native owner member")?.as_handle();
+        let handle = world.units().get_by_saved(id).and_then(|unit| unit.key()).ok_or("missing native owner member")?;
         let bucket = id.sequence() as usize % counts.len();
         if counts[bucket] == 0 {
             heads.push((bucket, handle));
