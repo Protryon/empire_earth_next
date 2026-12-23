@@ -1,0 +1,7 @@
+seed,seat,policy,prefix,extra,result,end_ms,citizens,army,buildings,epoch,strength,enemy_citizens,enemy_army,enemy_buildings,enemy_epoch,enemy_strength
+1191,2,wardsolo,10544,5,loss,9004406,0,0,11,2,0,200,126,172,5,843087
+1195,2,wardsolo,10544,259,win,9221576,238,166,183,7,1937290,0,0,6,2,0
+1195,2,wardlive,10544,403,win,9344696,237,154,199,7,1785636,0,0,7,2,0
+1200,1,selfplan,10544,771,win,9659336,194,136,160,6,2744586,1,0,35,3,0
+1200,1,wardsolo,10544,3818,win,12264521,182,121,144,8,2438171,1,0,27,4,0
+1200,1,wardlive,10544,1197,win,10023566,180,102,154,6,2011662,2,0,18,3,0

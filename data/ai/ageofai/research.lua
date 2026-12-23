@@ -29,7 +29,7 @@
 -- RS_HOLD2 of rank 2 it could not buy this look is held back - from its own lower ranks here (M.hold, mem.rs.hold),
 -- from everybody else by the row "research" of the priority list (priority.lua; the epoch has its own row).
 -- Upstream's file is the clean slate's (game_ai = 0): it researches everything itself. This port keeps the engine's
--- research manager behind the verbs (as docs/AI_LUA_VERBS.md §6 has it) and only decides what to ask for.
+-- research manager behind the verbs (as docs/Ai/AI_LUA_VERBS.md §6 has it) and only decides what to ask for.
 --
 -- ENGINE DEVIATIONS (the patches of upstream, which this engine does not need):
 --   - PAID UPGRADES (rank 2's line upgrades, [ai_base] paid_upgrades): EEComputerPlayer::EnterEpoch researches every

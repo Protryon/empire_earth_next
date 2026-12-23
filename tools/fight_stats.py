@@ -1,4 +1,4 @@
-"""TEST ONLY: the fights of tools/sim_bench.py runs (docs/AI_RESEARCH.md §8.86): kills against losses by unit class, and
+"""TEST ONLY: the fights of tools/sim_bench.py runs (docs/Ai/AI_RESEARCH.md §8.86): kills against losses by unit class, and
 the fights themselves - who won them at what odds and where.
 
   python -I tools/fight_stats.py build/sim/bench/NAME [more bench dirs] [--key engine] [--json OUT]

@@ -8,7 +8,7 @@ use std::panic::Location;
 
 struct Host {
     owner: &'static WorldCell,
-    hit: usize,
+    hit: UnitHandle,
     id: UnitId,
     preference: i32,
 }
@@ -42,13 +42,13 @@ impl SelectHost for Host {
         super::super::picker::TEST_HIT.set(None);
         // Assert before release so the unfixed build fails without aborting the test process.
         assert_eq!(self.count(w), before + 1, "pick must own exactly one temporary holder");
-        UnitHandle::from_raw(picked)
+        picked
     }
     fn reference(&mut self, _: UnitHandle, _: &mut ee_sim::World) {
         unreachable!()
     }
     fn release(&mut self, unit: UnitHandle, w: &mut ee_sim::World) {
-        crate::gamecpp::unit_dereference(self.owner, unit.raw(), w);
+        crate::gamecpp::unit_dereference(self.owner, unit, w);
     }
     fn unit_id(&mut self, _: UnitHandle, w: &ee_sim::World) -> u32 {
         w.units().get(self.id).unwrap().rts.mUnitID
@@ -89,7 +89,7 @@ fn host(state: usize, female: bool) -> Host {
         if state == 5 {
             w.units_mut().mark_dying(id);
         }
-        (id, h as usize)
+        (id, UnitHandle::from_u64(h).unwrap())
     });
     Host { owner, hit, id, preference: 0 }
 }
@@ -150,7 +150,7 @@ fn editor_pick_takes_one_holder_for_its_matching_release() {
         super::super::picker::TEST_HIT.set(Some((h.hit, 0)));
         let picked = super::super::editor_actions_host::pick_at_mouse(h.owner, w);
         super::super::picker::TEST_HIT.set(None);
-        assert_eq!(picked, w.units().id_of_handle(h.hit as u64));
+        assert_eq!(picked, w.units().id_of_handle(h.hit));
         assert_eq!(h.count(w), before + 1);
         super::super::unit_dereference(h.owner, h.hit, w);
         assert_eq!(h.count(w), before);

@@ -83,8 +83,8 @@ pub const gCampaignEELearning: &[u8] = b"EELearningCampaign";
 pub const gU52A280: &[u8] = b"een1ve1s_";
 
 /// The save-game version (.rdata 0x4420ac/0x4420b0; the original wrote 0/250). The port's minor versions:
-/// 251 the computer slots' engine (EEGameOptionsPlayer, EEPPlayerHelper; docs/AI_LUA_PLAN.md S0); 252 the next
-/// engine's state and its script's memory after each computer player (docs/AI_LUA_PLAN.md 3.2); 253 the next engine's
+/// 251 the computer slots' engine (EEGameOptionsPlayer, EEPPlayerHelper; docs/Ai/AI_LUA_PLAN.md S0); 252 the next
+/// engine's state and its script's memory after each computer player (docs/Ai/AI_LUA_PLAN.md 3.2); 253 the next engine's
 /// AI id after each computer player's engine, and the lobby choices' new numbering (ee/EECPEngine.h); 254 the running
 /// game's own values (ee/EESaveGameFiles.h EESaveHasLiveState, docs/RUST_PLAN.md R5a.2); 255 the UTF-8 text
 /// (EESaveTextIsUtf8); 256 more of the running state (the AI's schedule, timers, targets and path requests, the path
@@ -899,7 +899,7 @@ mod tests {
             assert!(*offset < *size * EE_GAME_STORAGE_FACTOR, "{name} exceeds {object}");
         }
 
-        assert_eq!(kSaveGameMinorVersion, 301);
+        assert_eq!(kSaveGameMinorVersion, 302);
     }
 
     type Layout = std::collections::HashMap<String, (u64, std::collections::HashMap<String, u64>)>;

@@ -1,8 +1,8 @@
 use super::*;
-use crate::ids::{ClassId, UnitClassHandle, UnitHandle};
+use crate::ids::{ClassId, MapHandle, UnitClassHandle, UnitHandle};
 use crate::world::{game_hooks::GameSession, view_tests::FakeWorld, Map, UnitClass, WorldView};
 
-fn installed(unit_type: u64, size: i32) -> (World, Option<UnitClassHandle>, u64) {
+fn installed(unit_type: u64, size: i32) -> (World, Option<UnitClassHandle>, Option<MapHandle>) {
     let mut world = World::new();
     let mut map = Box::new(Map::new(1.));
     map.rts.mSize = 32;
@@ -16,20 +16,20 @@ fn installed(unit_type: u64, size: i32) -> (World, Option<UnitClassHandle>, u64)
             map.set_grid_slot(x as usize, y as usize, Some(index));
         }
     }
-    let mesh = world.install_map(map).raw_u64();
+    let mesh = world.install_map(map);
     let mut class = UnitClass::new();
     class.fields.mCategory = crate::unit_ids::EEUnitCategory::kUnitCategoryBuilding as u32;
     class.fields.mUnitType = unit_type as u32;
     class.fields.mTileSize = size;
     let class = world.unit_classes_mut().insert(ClassId::new(1), class);
     world.shared.camera.set_following(true);
-    (world, Some(class), mesh)
+    (world, Some(class), Some(mesh))
 }
 
-fn fixture(unit_type: u64, size: i32) -> (Box<FakeWorld>, World, Option<UnitClassHandle>, u64) {
+fn fixture(unit_type: u64, size: i32) -> (Box<FakeWorld>, World, Option<UnitClassHandle>, Option<MapHandle>) {
     let (mut world, class, mesh) = installed(unit_type, size);
     let mut header = Box::new(FakeWorld::default());
-    header.rts.mMap = mesh as usize;
+    header.rts.mMap = MapHandle::opt_raw(mesh);
     GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
     (header, world, class, mesh)
 }
@@ -40,13 +40,13 @@ fn standalone_construction_levels_gate_terrain_only_after_startup() {
     let (mut world, class, _) = installed(0x40, 2);
     world.map_mut().unwrap().terrain.set_z(16, 16, 0.25);
     let mut z = 9.;
-    level_ground(&mut world, class, 0, 16, 16, &mut z);
+    level_ground(&mut world, class, None, 16, 16, &mut z);
     assert_eq!(z, 9.);
     assert_eq!(world.map().unwrap().terrain.z(17, 17), 1.);
     world.set_standalone_rate(2, 1.);
     let tiles = [[16, 16], [17, 16]];
     assert!(!tiles_level(&world, &tiles));
-    level_ground(&mut world, class, 0, 16, 16, &mut z);
+    level_ground(&mut world, class, None, 16, 16, &mut z);
     assert_eq!(z, 0.25 + BUILDING_Z_OFFSET);
     assert!(tiles_level(&world, &tiles));
     let map = world.map().unwrap();

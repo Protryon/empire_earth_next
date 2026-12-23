@@ -5,7 +5,7 @@
 #![allow(clippy::not_unsafe_ptr_arg_deref, clippy::missing_safety_doc)]
 
 use ee_base::math::types::GeVector;
-use ee_sim::ids::{PlayerHandle, TileHandle};
+use ee_sim::ids::{PlayerHandle, TileHandle, UnitHandle};
 
 use crate::app::minimap::{CellVisibility, EeAppMiniMap, EeAppMiniMapItem, MiniMapHost, TileSight};
 #[cfg(not(test))]
@@ -19,16 +19,18 @@ use super::P;
 
 use super::records::PublishedWorld;
 
-fn item(world: &ee_sim::World, handle: P, dot: Dot, player: P, cell: [i32; 2]) -> Option<EeAppMiniMapItem> {
-    let unit = world.units().get_by_handle(handle as u64).expect("live mini map item");
+fn item(
+    world: &ee_sim::World,
+    handle: UnitHandle,
+    dot: Dot,
+    player: Option<PlayerHandle>,
+    cell: [i32; 2],
+) -> Option<EeAppMiniMapItem> {
+    let unit = world.units().get_by_handle(handle).expect("live mini map item");
     if matches!(dot, Dot::Unit)
         && (unit.unit.mHitPoints == 0
             || [unit.rts.mTileX, unit.rts.mTileY] != cell
-            || ee_sim::units::uu_reads::cloaked_enemy_in(
-                world,
-                unit,
-                ee_sim::ids::PlayerHandle::from_u64(player as u64),
-            ))
+            || ee_sim::units::uu_reads::cloaked_enemy_in(world, unit, player))
     {
         return None;
     }
@@ -47,7 +49,7 @@ struct MiniMapIoHost<'a> {
     camera: &'a CameraTargets,
     /// the world's map (its terrain and vertex colours); 0 outside a game
     map: P,
-    player: P,
+    player: Option<PlayerHandle>,
     sight: Option<super::map::Sight>,
 }
 
@@ -56,7 +58,7 @@ impl<'a> MiniMapIoHost<'a> {
         // The tile walk cannot replace the world. Reacquire both handles on
         // each pass so a player change or a map reload takes effect together.
         let player = world.current();
-        let sight = (player != 0).then(|| super::map::Sight::capture(player, sim_world));
+        let sight = player.map(|player| super::map::Sight::capture(player, sim_world));
         Self { world: sim_world, map: world.map, player, camera, sight }
     }
 }
@@ -87,14 +89,14 @@ impl MiniMapHost for MiniMapIoHost<'_> {
         if images.is_empty() && units.peek().is_none() {
             return;
         }
-        let shown = TileHandle::from_raw(tile).zip(PlayerHandle::from_raw(player));
+        let shown = TileHandle::from_raw(tile).zip(player);
         // Resolve palette colours with each dot, keeping remembered buildings first.
         {
             let world: &ee_sim::World = sim_world;
             let buildings = images.into_iter().filter_map(|id| {
                 let (tile, viewer) = shown?;
                 let unit = DoppelgangerView::new(world, id)?.minimap_unit(tile, viewer)?;
-                item(world, unit.raw(), Dot::Building(None), player, [x, y])
+                item(world, unit, Dot::Building(None), player, [x, y])
             });
             let live = units.filter_map(|unit| item(world, unit, Dot::Unit, player, [x, y]));
             out.extend(buildings.chain(live));

@@ -95,8 +95,7 @@ impl StatusHost for UnitStep<'_> {
             .get_by_handle(unit)
             .map(|record| {
                 let status = st::StatusFields::from(&record.complex);
-                let power =
-                    world.upgrade(crate::ids::StatsHandle::opt_u64(record.unit.mStats)).map_or(0, |s| s.fields.mPower);
+                let power = world.upgrade(record.unit.mStats).map_or(0, |s| s.fields.mPower);
                 let clock = clock_in(world);
                 let visible = capitol && power > 0 && !crate::units::uu_reads::cloaked_from_viewer(world, record);
                 (status, visible, clock)

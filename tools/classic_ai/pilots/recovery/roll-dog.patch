@@ -1,0 +1,86 @@
+--- a/classic_lua/explore.lua
++++ b/classic_lua/explore.lua
+@@ -120,4 +120,76 @@
+ end
+
++-- A second canine is a fallback for a metal shortage. The regular
++-- explorer keeps its route. Only check on the exploration manager's
++-- ordinary 30 second timer.
++local function survey_goal(view, memory, ex)
++    local tx, ty = R.town(view)
++    if not tx then return end
++    local home = ai.tile(tx, ty)
++    if not home or home.continent <= 0 then return end
++    local skip = ex.last_goal and {ex.last_goal} or {}
++    for _ = 1, 4 do
++        local x, y = ai.unexplored(tx, ty, {land = home.continent, grid = 8, skip = skip})
++        if not x or (x - tx) * (x - tx) + (y - ty) * (y - ty) > 40 * 40 then return end
++        if not R.danger_at(memory, x, y) and not R.enemy_near(x, y) then return x, y end
++        skip[#skip + 1] = {x, y}
++    end
++end
++
++local function shortage(view, memory, ex)
++    local dog = "domestic_wolf"
++    if ex.bought then
++        if ex.roaming then return end
++        local id = R.of_type(dog)[1]
++        local u = id and R.unit(id)
++        if not u or u.action ~= "idle" or u.inside ~= nil then return end
++        ai.take({id})
++        local x, y = survey_goal(view, memory, ex)
++        if x and ai.move({id}, x, y, {forced = true}) == "ok" then
++            ex.last_goal = {x, y}
++            print(string.format("classic_lua scout.survey id=%d class=%s from=%d,%d to=%d,%d",
++                id, dog, u.x, u.y, x, y))
++        else
++            ai.explore({id})
++            ex.roaming = true
++        end
++        return
++    end
++    if view.era ~= ERA.copper or not U.hire_for_jobs(memory) then return end
++    local civ, rm = memory.civ, memory.rm
++    if not civ or not civ.epoch_t or view.time - civ.epoch_t < 300000 or not rm or not rm.lists then return end
++    local limit = T.b(memory, "mining_limit")
++    local short
++    for _, r in ipairs({"iron", "gold"}) do
++        if #rm.lists[r] <= 2 * limit and rm.needs[r] > 0 then short = r; break end
++    end
++    if not short then ex.wait_mine = nil; return end
++    local n = #rm.lists[short]
++    if not ex.wait_mine or ex.wait_mine.kind ~= short or ex.wait_mine.n < n then
++        ex.wait_mine = {kind = short, n = n, since = view.time}
++        return
++    end
++    if view.time - ex.wait_mine.since < 60000 or view.army_count < 8 or view.threat_strength > view.army_strength
++        or U.is_requested(memory, T.C.citizen) or U.in_production(view, dog) or #R.of_type(dog) > 0 then return end
++    local tech = U.class_tech(view, dog)
++    if not tech or not tech.producible or tech.obsolete then return end
++    local cost = U.cost(dog)
++    if view.stock.food < (cost.food or 0) + 10 * U.cost(T.C.citizen).food
++        or not U.can_afford(view, memory, cost, 1, dog) or not survey_goal(view, memory, ex) then return end
++    for _, id in ipairs(ai.units{type = {T.C.capitol, T.C.town_center}, built = true}) do
++        local u = R.unit(id)
++        if u and u.queue == 0 then
++            local code, _, paid = ai.train({id}, dog, 1)
++            if code == "ok" and (paid or 0) > 0 then
++                R.touch(id)
++                ex.bought = view.time
++                print(string.format("classic_lua scout.short kind=%s assigned=%d delay=%d",
++                    short, n, view.time - ex.wait_mine.since))
++                return
++            end
++        end
++    end
++end
++
+ function M.step(view, memory)
+     local cp = memory.cp
+@@ -201,5 +273,6 @@
+         end
+     end
++    shortage(view, memory, ex)
+ end
+
+ return M

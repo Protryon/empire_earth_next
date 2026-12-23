@@ -1871,7 +1871,7 @@ mod tests {
     #[test]
     fn independent_world_cells_isolate_map_lifecycle_and_class_ref_lookups() {
         use crate::gamecpp::map_more::{map_delete, map_new_empty};
-        use crate::gamecpp::records::{try_with_class_in, uc_at_in, with_class_at_in};
+        use crate::gamecpp::records::with_class_at_in;
         use ee_sim::ids::ClassId;
         use ee_sim::units::rec::ClassRef;
         use ee_sim::world::UnitClass;
@@ -1928,24 +1928,32 @@ mod tests {
         });
         assert_ne!(handle_a, handle_b);
 
-        assert_eq!(owner_a.inspect(caller, |world| uc_at_in(world, 3)), handle_a.raw());
-        assert_eq!(owner_b.inspect(caller, |world| uc_at_in(world, 3)), handle_b.raw());
+        assert_eq!(owner_a.inspect(caller, |world| with_class_at_in(world, 3, |c| c.handle())), Some(handle_a));
+        assert_eq!(owner_b.inspect(caller, |world| with_class_at_in(world, 3, |c| c.handle())), Some(handle_b));
         assert_eq!(owner_a.inspect(caller, |world| with_class_at_in(world, 3, |c| c.unit_type())), Some(101));
         assert_eq!(owner_b.inspect(caller, |world| with_class_at_in(world, 3, |c| c.unit_type())), Some(202));
         assert_eq!(
-            owner_a.inspect(caller, |world| try_with_class_in(world, handle_a.raw(), |c| c.fields.mNameStringID)),
+            owner_a.inspect(caller, |world| ClassRef::Handle(Some(handle_a))
+                .resolve(world)
+                .map(|c| c.fields.mNameStringID)),
             Some(7001)
         );
         assert_eq!(
-            owner_a.inspect(caller, |world| try_with_class_in(world, handle_b.raw(), |c| c.fields.mNameStringID)),
+            owner_a.inspect(caller, |world| ClassRef::Handle(Some(handle_b))
+                .resolve(world)
+                .map(|c| c.fields.mNameStringID)),
             None
         );
         assert_eq!(
-            owner_b.inspect(caller, |world| try_with_class_in(world, handle_b.raw(), |c| c.fields.mNameStringID)),
+            owner_b.inspect(caller, |world| ClassRef::Handle(Some(handle_b))
+                .resolve(world)
+                .map(|c| c.fields.mNameStringID)),
             Some(8002)
         );
         assert_eq!(
-            owner_b.inspect(caller, |world| try_with_class_in(world, handle_a.raw(), |c| c.fields.mNameStringID)),
+            owner_b.inspect(caller, |world| ClassRef::Handle(Some(handle_a))
+                .resolve(world)
+                .map(|c| c.fields.mNameStringID)),
             None
         );
 

@@ -124,7 +124,7 @@ pub fn options(settings: &ee_lobby_api::GameSettings) -> Options {
             Some(GameMode::SavedGame) => 2,
             Some(GameMode::Scenario) => 1,
         },
-        map_size: (size <= 5).then_some(size),
+        map_size: ((size as usize) < crate::lobby::strings::map_sizes()).then_some(size),
         map_type: index(settings.map_type, d.map_type_idx),
         resources: index(settings.resources, d.resources_idx),
         epoch_start: index(settings.start_epoch, d.starting_epoch_idx) as i32,

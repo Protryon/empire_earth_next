@@ -56,7 +56,7 @@ impl PortraitHost for HudPortrait<'_> {
         self.state = state;
     }
     fn complex(&mut self) -> Option<UnitHandle> {
-        UnitHandle::from_raw(crate::gamecpp::records::complex_of_in(self.unit, self.world))
+        crate::gamecpp::records::complex_unit(self.unit, self.world)
     }
     fn local(&mut self, unit: UnitHandle) -> bool {
         hud_views::portrait_local(unit, self.world)

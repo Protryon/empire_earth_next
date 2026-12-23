@@ -294,6 +294,9 @@ local function check_building_counts(view, memory)
                 if max > 0 and wanted > max then
                     wanted = max
                 end
+                if class == C.hospital and not t.deathmatch and wanted > 1 then
+                    wanted = 1
+                end
                 if class == C.temple and wanted > 1 and not B.temple_needed(memory) then
                     wanted = 1
                 end

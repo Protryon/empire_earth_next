@@ -6,6 +6,7 @@
 //! records. Region permutation uses the physics tick without drawing a random number.
 
 use crate::ids::UnitHandle;
+use crate::world::unit::RtsUnitLink;
 use ee_base::math::types::Ge2DPoint;
 use ee_base::math::um::lrintf;
 
@@ -107,10 +108,8 @@ pub trait SearchHost {
         area: Option<&EeCombatSearchIn>,
         sim_world: &crate::World,
     ) -> Option<EeCombatSearchTarget>;
-    /// Both tile-node links in x order, [previous, next]. A missing link is zero.
-    fn list_links(&mut self, unit: Option<UnitHandle>, sim_world: &crate::World) -> [Option<UnitHandle>; 2];
-    /// `RTSDummyHead(unit) != NULL`: the list's head, not a unit.
-    fn dummy_head(&mut self, unit: Option<UnitHandle>) -> bool;
+    /// The unit's place in the x-sorted list.
+    fn list_links(&mut self, unit: Option<UnitHandle>, sim_world: &crate::World) -> RtsUnitLink;
     /// Nature, wall or list technology restrictions, then targetability,
     /// foundation, visibility and the mode-specific part check.
     fn visible_target(&mut self, unit: Option<UnitHandle>, list: bool, sim_world: &mut crate::World) -> bool;
@@ -463,22 +462,24 @@ pub fn search_along_list(
     sim_world: &mut crate::World,
 ) -> EeCombatSearchOut {
     let mut s = Search::new(i);
-    let [mut forward, mut backward] = host.list_links(unit, sim_world);
+    let RtsUnitLink { prev: mut forward, next: mut backward } = host.list_links(unit, sim_world);
     let (mut forward_done, mut backward_done) = (false, false);
     if i.attack == 0.0 {
         forward_done = true;
         backward_done = true;
     }
     let row = s.row(i).to_vec();
-    while (!forward_done || !backward_done) && forward.is_some() {
+    while !forward_done || !backward_done {
+        let Some(before) = forward else { break };
         if !forward_done {
-            if host.dummy_head(forward) || {
-                let dx = i.x.wrapping_sub(host.unit_tile(forward, sim_world).0);
-                dx.wrapping_mul(dx) as f32 > s.outer_squared
-            } {
+            let near = before.unit().filter(|&unit| {
+                let dx = i.x.wrapping_sub(host.unit_tile(Some(unit), sim_world).0);
+                !(dx.wrapping_mul(dx) as f32 > s.outer_squared)
+            });
+            if near.is_none() {
                 forward_done = true;
             } else {
-                let preferred = s.along(i, host, forward, true, &row, sim_world);
+                let preferred = s.along(i, host, near, true, &row, sim_world);
                 if s.done {
                     forward_done = true;
                     backward_done = true;
@@ -487,7 +488,7 @@ pub fn search_along_list(
                     // `continue`: no step forward
                     continue;
                 }
-                forward = host.list_links(forward, sim_world)[0];
+                forward = host.list_links(near, sim_world).prev;
             }
         }
         if backward_done {
@@ -507,7 +508,7 @@ pub fn search_along_list(
             if preferred {
                 continue;
             }
-            backward = host.list_links(backward, sim_world)[1];
+            backward = host.list_links(backward, sim_world).next;
         }
     }
     s.out()

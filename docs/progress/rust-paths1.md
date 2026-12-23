@@ -79,6 +79,16 @@ Of the 24 left in `cu_*`, most are the host of the AI conditions (`UaiHost`, lan
 git grep -hP 'UnitHandle::(from|opt)_u64\(|\bhandle_of(_opt)?\(' <commit> -- crates | wc -l
 ```
 
+15. The path search names its maps by `MapHandle` (`astar/path_search`, `pm*`, `world_view`, `modifier_obj`, `cm_passes`). Where a job can mean either the current map or a given one, the argument is an `Option<Option<MapHandle>>`: the outer `None` is the current map.
+
+16. A unit's statistics are looked up by the `StatsHandle` that the unit holds (`World::upgrade`, `upgrade_mut`), without turning it into a number first. The arc of a shot (`uu_fill`) and a conversion's saved statistics (`ucp_people`) hold the handle too. The conversions went from 100 lines to 18, most of them in tests or where a player's list of upgrades is read:
+
+```
+git grep -hP 'StatsHandle::(from|opt)_u64\(' <commit> -- crates | wc -l
+```
+
+17. The maps that creation, placement, levelling (`cls_level`) and the tile links of a unit (`uck_dispatch`) pass on are `Option<MapHandle>`. A map answers only with its handle (`Map::key`, `MapView::key`); the forms that gave numbers are gone.
+
 ## Not done yet
 
 - `uh*`, `eu_*`, `dm*`, `u12a*`, `sight*`, `placement*`, `tile*` and `audio*` are lane `rust-handles2`'s.
@@ -88,5 +98,6 @@ git grep -hP 'UnitHandle::(from|opt)_u64\(|\bhandle_of(_opt)?\(' <commit> -- cra
 
 ## Left for others
 
-- A formation is still named by a `u64` (`Group::formation`, 0 for none, written and read in `units/`), and a map by its handle's number.
+- A formation is still named by a `u64` (`Group::formation`, 0 for none, written and read in `units/`).
+- A player's list of upgrades (`objects.upgrades`) is a list of numbers, so `uc_rest::create_upgrade` answers with one.
 - `geom/graphic_store.rs` names a graphic object by a `u64` or `usize`. The model lanes own that file.

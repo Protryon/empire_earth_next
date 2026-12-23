@@ -1,5 +1,5 @@
 # What mods may name in the game's data: written by eedata.py modnames, compared by eedata.py check (modnames.py says how).
-api 1.0
+api 1.1
 words unit=dbobjects technology=dbtechtree button=dbbuttons graphic=dbgraphics sound=dbsounds calamity=dbcalamity
   unit_set=dbunitset control=dbuicontrols world_value=dbworld effect=dbeffects event=dbevents
   graphic_effect=dbgfxeffects family=dbfamily terrain=dbterrain terrain_type=dbterraintype background=dbuiback
@@ -12,6 +12,8 @@ events unit_placed unit_completed unit_removed unit_killed unit_damaged unit_con
   unit_action_changed research_queued research_cancelled research_completed epoch_advanced shot_fired projectile_hit
   cargo_loaded cargo_unloaded players_created civilization_applied player_tick game_started game_loaded game_saving
   tick_end damage_dealt conversion_chance tech_cost payment can_afford can_convert age_gate command_marker
+  command_buttons frame_shown lobby_key_needed unit_opacity can_gather selection_card selection_card_number
+  production_number camera_follow_ends camera_pitch
 fields dbaiunittargeting label mAttackerBonus mInRangeBonus mFasterTargetBonus mStrongerTargetBonus mPreferredUnitType
   mToHitWeight mProximityWeight mImmobileTargetBonus mMaxValue
 rows dbaiunittargeting 0: 6fb1e6d1 bea82fa1 4cb72997

@@ -298,11 +298,15 @@ struct ImpactSite<'a> {
 
 impl<'a> ImpactSite<'a> {
     fn for_order(world: &'a crate::World, unit: Option<UnitHandle>) -> Option<Self> {
-        let published = rec::order_map(world).map_or(0, |map| map.handle());
+        let published = rec::order_map(world).and_then(|map| map.key());
         Self::new(world, unit, published)
     }
 
-    fn new(world: &'a crate::World, unit: Option<UnitHandle>, published: u64) -> Option<Self> {
+    fn new(
+        world: &'a crate::World,
+        unit: Option<UnitHandle>,
+        published: Option<crate::ids::MapHandle>,
+    ) -> Option<Self> {
         let id = world.units().id_of_handle(unit)?;
         let unit = crate::world::UnitView::from_world_id(world, id)?;
         let motion = &world.units().get(id)?.complex;

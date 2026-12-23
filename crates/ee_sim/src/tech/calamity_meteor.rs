@@ -25,7 +25,7 @@ pub(super) fn set_speed(step: UnitStep<'_>, scale: f32) -> Option<&mut crate::wo
     let key = step.key?;
     let unit = step.world.units().get(key)?;
     let max = pm_flight::rates_in(step.world, unit).linear.max;
-    let floor = unit.unit.mStats.and_then(|id| step.world.upgrade(id.raw_u64())).map_or(0., |s| s.fields.mBC);
+    let floor = unit.unit.mStats.and_then(|id| step.world.upgrade(id)).map_or(0., |s| s.fields.mBC);
     let unit = step.world.units_mut().get_mut(key)?;
     cu_inline::set_velocity(&mut unit.complex, floor, scale * max);
     Some(unit)

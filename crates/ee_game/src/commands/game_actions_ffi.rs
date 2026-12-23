@@ -114,15 +114,6 @@ fn with_technology<R>(
     Some(read(world.tech().node_data(node).expect("a loaded tech node's data")))
 }
 
-fn handle(unit: u64) -> Option<UnitHandle> {
-    UnitHandle::from_u64(unit)
-}
-
-/// The player in a slot of the world as the older record calls take it.
-fn player_in_slot(index: usize, world: &World) -> usize {
-    records::player_at(world, index)
-}
-
 impl SelectHost for CommandContext<'_> {
     fn record(&mut self, kind: EEMessageID, values: &[ActionValue]) -> MessageRef {
         let message = crate::gamecpp::mrecord::action_record(kind as u32, values);
@@ -154,14 +145,13 @@ impl SelectHost for CommandContext<'_> {
         [position.x, position.y]
     }
     fn pick(&mut self, at: [f32; 2], prefer_resources: bool, world: &mut World) -> Option<UnitHandle> {
-        let picked = crate::gamecpp::picker::pick_default_at(self.owner?, at, prefer_resources.into(), true, world);
-        UnitHandle::from_raw(picked)
+        crate::gamecpp::picker::pick_default_at(self.owner?, at, prefer_resources.into(), true, world)
     }
     fn reference(&mut self, unit: UnitHandle, world: &mut World) {
-        crate::gamecpp::unit_reference(self.action_owner(), unit.raw(), world);
+        crate::gamecpp::unit_reference(self.action_owner(), unit, world);
     }
     fn release(&mut self, unit: UnitHandle, world: &mut World) {
-        crate::gamecpp::unit_dereference(self.action_owner(), unit.raw(), world);
+        crate::gamecpp::unit_dereference(self.action_owner(), unit, world);
     }
     fn unit_id(&mut self, unit: UnitHandle, world: &World) -> u32 {
         unit_view(unit, world).map_or(0, |unit| unit.id())
@@ -176,13 +166,9 @@ impl OrderHost for CommandContext<'_> {
         crate::lle::nemsg::release(message.get());
     }
     fn reset_saved_group(&mut self, world: &mut World) {
-        let player = records::current_player_in(world) as u64;
+        let player = records::current_player_in(world);
         let time = records::PhysicsStatus::of(world).game_ms as u32;
-        crate::gamecpp::world_stats::record_context(world).saved_group_reset(
-            world,
-            PlayerHandle::from_u64(player),
-            time,
-        );
+        crate::gamecpp::world_stats::record_context(world).saved_group_reset(world, player, time);
     }
     fn click_effect(
         &mut self,
@@ -204,7 +190,7 @@ impl OrderHost for CommandContext<'_> {
     }
 
     fn player(&mut self, world: &World) -> Option<PlayerHandle> {
-        PlayerHandle::from_u64(current_player(world)?.handle())
+        Some(current_player(world)?.key())
     }
     fn player_id(&mut self, world: &World) -> u32 {
         current_player(world).map_or(0, |player| player.id())
@@ -256,11 +242,11 @@ impl OrderHost for CommandContext<'_> {
         world.units().get_by_handle(first).map_or(0, |unit| unit.rts.mUnitID)
     }
     fn first_selected(&mut self, world: &World) -> Option<UnitHandle> {
-        handle(crate::gamecpp::utilities::first_selected_unit(self.owner?, world)?)
+        crate::gamecpp::utilities::first_selected_unit(self.owner?, world)
     }
 
     fn world_unit(&mut self, id: i32, world: &World) -> Option<UnitHandle> {
-        UnitHandle::from_raw(map::world_unit(id.into(), world))
+        map::unit_by_id(id as u32, world)
     }
     fn unit_player(&mut self, unit: UnitHandle, world: &World) -> Option<PlayerHandle> {
         PlayerHandle::from_u64(unit_view(unit, world)?.player()?.handle())
@@ -311,15 +297,12 @@ impl OrderHost for CommandContext<'_> {
         unit_view(unit, world).is_some_and(|unit| unit.is_built())
     }
     fn is_seen(&mut self, unit: UnitHandle, world: &World) -> bool {
-        let player = records::current_player_in(world) as u64;
-        self.owner.is_some_and(|owner| {
-            ee_sim::combat::cg_query::is_seen_by_for(owner, Some(unit), PlayerHandle::from_u64(player), true, world)
-        })
+        let player = records::current_player_in(world);
+        self.owner.is_some_and(|owner| ee_sim::combat::cg_query::is_seen_by_for(owner, Some(unit), player, true, world))
     }
     fn footprint_visible(&mut self, unit: UnitHandle, world: &World) -> bool {
-        let player = WorldView::from_world(world).and_then(|world| world.current_player_handle()).unwrap_or(0);
-        self.owner.is_some()
-            && ee_sim::units::uu_ffi::footprint_visible_in(world, Some(unit), PlayerHandle::from_u64(player))
+        let player = WorldView::from_world(world).and_then(|world| world.current_player()).map(|player| player.key());
+        self.owner.is_some() && ee_sim::units::uu_ffi::footprint_visible_in(world, Some(unit), player)
     }
     fn unit_tile(&mut self, unit: UnitHandle, world: &World) -> Option<TileKey> {
         TileKey::new(unit_view(unit, world)?.tile()?.handle() as usize)
@@ -339,6 +322,9 @@ impl OrderHost for CommandContext<'_> {
                 },
                 world,
             )
+    }
+    fn may_gather(&mut self, target: UnitHandle, world: &World) -> bool {
+        crate::mods::presentation::gathers(world, target)
     }
     fn can_heal(&mut self, healer: Option<UnitHandle>, patient: Option<UnitHandle>, world: &World) -> bool {
         use ee_sim::units::uu_fill::game::ee_units_lf_can_heal;
@@ -473,7 +459,6 @@ impl CalamityHost for CommandContext<'_> {
                 &owned_session
             }
         };
-        let unit = UnitHandle::opt_raw(unit);
         crate::gamecpp::utilities::order_at_cursor(owner, session, &Ge2DPoint { x, y }, unit, world);
     }
     fn can_cast(&mut self, class: Option<NonZeroUsize>, cast: &CastAt, world: &World) -> i32 {
@@ -512,7 +497,7 @@ impl ViewHost for CommandContext<'_> {
                         FollowStep::SetZoom(zoom) => self.action_camera(world).set_zoom(zoom, world),
                         FollowStep::SetMode(mode) => self.action_camera(world).set_mode(mode, world),
                         FollowStep::Focus(unit) => {
-                            let target = records::complex_of(unit.raw(), world);
+                            let target = records::complex_unit(unit, world);
                             self.action_camera(world).focus_unit(target, world);
                         }
                         FollowStep::MarkChanged => self.action_camera(world).set_changed(),
@@ -540,11 +525,9 @@ impl ViewHost for CommandContext<'_> {
         *map::terrain_in(world).planes()
     }
     fn next_event(&mut self, world: &mut World) -> Option<[i32; 2]> {
-        let player = ee_sim::ids::PlayerHandle::from_u64(records::current_player_in(world) as u64);
-        let next = ee_sim::units::player::with_player_mut_in(world, player, |player| {
-            player.events.events.as_deref_mut().and_then(ee_sim::units::player_events::ee_units_events_next)
-        });
-        next.flatten().map(<[i32; 2]>::from)
+        let player = records::current_player_in(world);
+        let events = world.player_by_handle_mut(player)?.events.events.as_deref_mut()?;
+        ee_sim::units::player_events::ee_units_events_next(events).map(<[i32; 2]>::from)
     }
     fn container(&mut self, unit: UnitHandle, world: &World) -> Option<UnitHandle> {
         unit_view(unit, world)?.container_key()
@@ -794,10 +777,10 @@ impl SessionHost for CommandContext<'_> {
         }
     }
     fn player_name(&mut self, index: usize, world: &World) -> Vec<u8> {
-        Text::Name.read(player_in_slot(index, world) as u64, world)
+        Text::Name.read(records::player_in(world, index), world)
     }
     fn new_host(&mut self, index: usize, world: &World) -> NewHost {
-        let player = player_in_slot(index, world) as u64;
+        let player = records::player_in(world, index);
         NewHost { address: Text::Human.read(player, world), name: Text::Name.read(player, world) }
     }
     fn become_host(&mut self, old_host: &[u8], world: &mut World) {
@@ -909,15 +892,15 @@ impl EditorHost for CommandContext<'_> {
     fn improvement_level(&mut self, unit: UnitHandle, improvement: i32, world: &World) -> i32 {
         let level = || {
             let unit = world.units().get_by_handle(unit.raw_u64())?;
-            let stats = ee_sim::ids::StatsHandle::opt_u64(unit.unit.mStats);
+            let stats = unit.unit.mStats;
             world.upgrade(stats)?.levels().get(usize::try_from(improvement).ok()?).copied()
         };
         level().unwrap_or(0)
     }
     fn improve(&mut self, unit: UnitHandle, improvement: i32, lower: bool, world: &mut World) {
         use crate::editor::editor_unit_ffi::{send_unit_event, UnitEvent};
-        let (player, unit_type) = records::owner_and_type(unit.raw(), world).expect("live unit class");
-        if let Some(refs) = ee_sim::units::player::refs_of(self.action_owner(), PlayerHandle::from_u64(player as u64)) {
+        let (player, unit_type) = records::owner_and_type(unit, world).expect("live unit class");
+        if let Some(refs) = ee_sim::units::player::refs_of(self.action_owner(), player) {
             refs.apply_improvement(unit_type as i32, improvement, lower, world);
         }
         let tab = editor_form_ffi::current_tab(EditorPage::Units);
@@ -931,7 +914,7 @@ impl EditorHost for CommandContext<'_> {
     }
 
     fn apply_civilization(&mut self, player: PlayerId, world: &mut World) {
-        let record = player_in_slot(player.index(), world);
+        let record = records::player_in(world, player.index());
         crate::civilization::civ_whole_ffi::apply_player_civilization(self.action_owner(), record, world);
     }
     fn reload_technologies(&mut self, player: PlayerId, _: &mut World) {
