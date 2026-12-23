@@ -435,3 +435,19 @@ December 23, on `rust-ops2-next3`. A command button names the class it makes by 
 Eleven number forms had no caller left and are gone: `records::unit_handle_opt`, `unit_handle_opt_in`, `complex_of`, `complex_of_in`, `unit_player`, `unit_player_in`, `unit_class` and `uc_at_in`, `es_direct::current_player`, and the cursor's `target_handle` and `first_handle`. The twelve numbers `EE_SCREENS_CU_DO_*` and `EE_SCREENS_SU_DO_*` are gone too: the recorded cases use letters.
 
 Still numbers: `records::player_at`, `map::local_player` and `map::world_unit` (the frame setup and the live tests' driver call them), the players of `mf_label_player_color` and `mf_wonder_print`, the gate placement's class, the tech tree and the media handles.
+
+## Fifteenth round: names for the numbers of the forms and the HUD
+
+December 23, on `rust-ops2-next4`. Numbered constants in `hud`, `menu`, `ui_runtime` and `input` that are not numbers of recorded cases: 375 before, 86 after.
+
+| Was | Now |
+| --- | --- |
+| The controls of the settings, campaign editor, campaign, scenario intro, loading, save and diplomacy forms by their numbers | an enum for each form (`SettingsId`, `campaign_editor::Control`, `CampaignControl`, `IntroControl`, `splash::Control`, `FileList`, `diplomacy::Control`). `number()` and `from_number()` are where the model's rows and the fixture's commands meet them |
+| 67 copies of text ids | `ee_base::string_ids` |
+| 58 key numbers of the main form, the cinematic and the options menu | `KeyCode`. A hot key without a modifier has `None` |
+| Copies of unit categories, families, improvements and world constants | `EEUnitCategory`, `EEUnitFamily`, `EEImprovementKind`, `EEWorldConstant` |
+| The HUD's button numbers in two or three files | the constants of `iced_ui/hud.rs`; `Behavior::button` |
+
+- No number that a mod, a key binding or the fixture's commands use has changed. `every_control_that_can_be_set_has_a_name` and `the_hot_keys_keep_their_scan_codes` hold the settings form and the main form's keys to that.
+- Three tests that compared the HUD's copies with the headers went with the copies. The check of the control types stays.
+- The 86 that stay have a name that says all there is: limits, table columns (the statistics' series, the files of an intro), result codes of the old calls, and controls that the port adds.
