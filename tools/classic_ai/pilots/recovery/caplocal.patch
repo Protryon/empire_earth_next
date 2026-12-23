@@ -1,0 +1,75 @@
+--- a/classic_lua/civ.lua
++++ b/classic_lua/civ.lua
+@@ -434,4 +434,25 @@
+         return
+     end
++    -- The regular route and either upgrade timer can run in the same
++    -- step. They would otherwise see the same free citizens.
++    local dispatch, batch
++    local radius = 60
++    if view.era >= ERA.bronze and U.hire_for_jobs(memory) then
++        dispatch = R.memo("garrison_order", function() return {} end)
++        if dispatch.sent then return end
++        if u.type == C.town_center then
++            -- Use a local crew for a Capitol. Allow time for accepted
++            -- orders to arrive before replacing missing workers.
++            radius = 12
++            local last = M.state(memory).capitol_batch
++            if last and last.id == id and view.time - last.since < 18000 then
++                room = math.min(room, last.left)
++                if room <= 0 then return end
++                batch = last
++            else
++                batch = {id=id, since=view.time}
++            end
++        end
++    end
+     local island = memory.t.island or memory.t.planets
+     if island and u.type == C.town_center then
+@@ -445,5 +466,5 @@
+     end
+     local ids = {}
+-    for _, cid in ipairs(ai.units{category = "citizen", near = {u.x, u.y, 60}}) do
++    for _, cid in ipairs(ai.units{category = "citizen", near = {u.x, u.y, radius}}) do
+         if #ids >= room then
+             break
+@@ -461,5 +482,5 @@
+     -- manager's free citizens), the port's seldom: it waited 5 more minutes for its second centre at late starts
+     if #ids == 0 and memory.t.fills_garrison and ai.garrison_fill ~= nil then
+-        for _, cid in ipairs(ai.units{category = "citizen", near = {u.x, u.y, 60}, limit = 8}) do
++        for _, cid in ipairs(ai.units{category = "citizen", near = {u.x, u.y, radius}, limit = 8}) do
+             local c = R.unit(cid)
+             if c ~= nil and c.action == "gather" and c.inside == nil and ai.reach(c.x, c.y, u.x, u.y) then
+@@ -470,5 +491,13 @@
+     end
+     if #ids > 0 then
+-        ai.garrison(ids, id)
++        local status, _, sent = ai.garrison(ids, id)
++        if dispatch then
++            if status ~= "ok" or sent == 0 then return end
++            dispatch.sent = true
++            if batch then
++                batch.left = room - sent
++                M.state(memory).capitol_batch = batch
++            end
++        end
+         local rm = R.state(memory)
+         for _, cid in ipairs(ids) do
+@@ -481,5 +510,10 @@
+     -- garrison would stand full with no one to finish it)
+     if #ids > 0 and room > #ids and memory.t.fills_garrison and ai.garrison_fill ~= nil then
+-        ai.garrison_fill(id, room - #ids)
++        -- The grant adds the existing count again. An occupied centre
++        -- could fill before a real arrival can trigger the promotion.
++        if not batch or (u.garrisoned or 0) == 0 then
++            local done = ai.garrison_fill(id, room - #ids)
++            if batch and done then batch.left = 0 end
++        end
+     end
+ end
+@@ -724,4 +758,5 @@
+         if f == nil or f.type ~= C.town_center then
+             civ.fortress = nil
++            civ.capitol_batch = nil
+         end
+         local held = civ.garrison ~= nil and civ.fortress ~= nil and (ai.random(0, 1) == 0 and civ.fortress or civ.garrison)

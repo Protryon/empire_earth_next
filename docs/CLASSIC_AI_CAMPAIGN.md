@@ -16,6 +16,18 @@ range](CLASSIC_GUARD_COVER.md) saved 44 soldiers on one
 map but cost 33 more citizen deaths across six starts.
 The pursuit limits remain experimental.
 
+## Sending crews to upgrade buildings
+
+[Tracing each crew](CLASSIC_CAPITOL_CREWS.md) found five
+workers ordered to two different buildings in one update.
+An occupied Town Center could also fill its last slot
+before the citizens arrived to complete the upgrade.
+Limiting a crew to one accepted dispatch per update
+removed 212 repetitions and five redirects in 16 full
+games. Classic added four more Town Centers and finished
+with ten more workers but lost 59 more citizens in combat
+and deposited 10,577 less. The change is experimental.
+
 ## Simulator timing
 
 On [four late saves](CLASSIC_REPLAY_TIMING.md), `855379d01a`

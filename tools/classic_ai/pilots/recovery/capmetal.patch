@@ -1,0 +1,9 @@
+--- a/classic_lua/civ.lua
++++ b/classic_lua/civ.lua
+@@ -608,5 +608,5 @@
+     if view.era >= ERA.bronze and U.hire_for_jobs(memory) then
+         local best, high, crew, active = near_metal(candidates, id)
+-        local use = id
++        local use = best
+         print(string.format("classic_lua capital.select original=%d crew=%d active=%d options=%d best=%d best_crew=%d"
+             .. " use=%d threat=%d land=%d", id, crew, active, #candidates, best, high, use,
