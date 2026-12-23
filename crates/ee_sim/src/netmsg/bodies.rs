@@ -1103,7 +1103,8 @@ impl PlayerOrder {
             Self::LockCivilizations { local } => lock_other_civilizations(world, local),
             Self::ChatType { sender } => world.player_by_handle_mut(sender)?.saved.mChatType = record.u32(1),
             Self::ChatTarget { sender } => {
-                world.player_by_handle_mut(sender)?.saved.mSendChatMessage[record.i32(1) as usize] = record.bool(2);
+                let player = usize::try_from(record.i32(1)).ok()?;
+                *world.player_by_handle_mut(sender)?.saved.mSendChatMessage.get_mut(player)? = record.bool(2);
             }
             Self::Tribute { message, from, to, mut amounts, ref order } => {
                 // (no such player: nothing leaves the form)
@@ -3082,6 +3083,10 @@ mod tests {
         run(&mut h, kind, &mut record(kind, &[]), &[], sim_world);
         let kind = t::SELECT_CUSTOM_PLAYER_FOR_CHAT;
         run(&mut h, kind, &mut record(kind, &[(1, &2_i32.to_le_bytes()), (2, &[1])]), &[], sim_world);
+        // (a number that names no player)
+        for player in [-1, 17, i32::MAX] {
+            run(&mut h, kind, &mut record(kind, &[(1, &player.to_le_bytes()), (2, &[1])]), &[], sim_world);
+        }
         let kind = t::SELECT_PLAYER_CHAT_TYPE;
         run(&mut h, kind, &mut record(kind, &[(1, &4_i32.to_le_bytes())]), &[], sim_world);
         let kind = t::REPORT_STATISTICS;
