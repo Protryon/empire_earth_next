@@ -2,79 +2,74 @@
 use super::{
     dm_body::{Image, Records, Source, Viewer},
     dm_dop::{SaveRecord, SaveView},
-    obj_fields::doppelganger_id,
     rec,
 };
+use crate::ids::{DoppelgangerId, PlayerHandle, TileHandle, UnitHandle};
 use crate::world::{view::WorldView, UnitView};
 
-fn tile(w: &crate::World, handle: u64) -> Option<&crate::world::Tile> {
+fn tile(w: &crate::World, handle: TileHandle) -> Option<&crate::world::Tile> {
     let map = w.map()?;
     map.tile_by_array_index(map.array_index_of_handle(handle)? as usize)
 }
 
 impl SaveView for crate::World {
     type Tail = (super::obj_fields::EeUnitsComplexDopFields, std::sync::Arc<crate::geom::graphic_store::GraphicTable>);
-    fn save_record(&self, handle: u64) -> SaveRecord<Self::Tail> {
-        let Some(image) = doppelganger_id(handle).and_then(|id| self.doppelganger(id)) else {
+    fn save_record(&self, id: DoppelgangerId) -> SaveRecord<Self::Tail> {
+        let Some(image) = self.doppelganger(id) else {
             return SaveRecord::default();
         };
-        let ids = rec::unit_in(self, image.base.mUnit.raw() as u64)
+        let ids = rec::unit_in(self, image.base.mUnit.live())
             .filter(|unit| unit.rts.mIsValid)
-            .map(|unit| (unit.rts.mUnitID, self.viewer(image.base.mPlayer.raw() as u64).id as u32));
+            .map(|unit| (unit.rts.mUnitID, self.viewer(image.base.mPlayer.live()).id as u32));
         SaveRecord { ids, tail: image.base.mIsComplex.then(|| (image.complex, self.graphics().clone())) }
     }
 }
 
 impl Records for crate::World {
-    fn seen_by(&self, unit: u64, player: u64) -> bool {
+    fn seen_by(&self, unit: UnitHandle, player: Option<PlayerHandle>) -> bool {
         #[cfg(not(test))]
         {
-            crate::combat::leaves::seen_by_in(
-                self,
-                crate::ids::UnitHandle::from_u64(unit),
-                Some(crate::ids::PlayerHandle::from_u64(player)),
-                true,
-            )
+            crate::combat::leaves::seen_by_in(self, Some(unit), Some(player), true)
         }
         #[cfg(test)]
         {
             let source = self.source(unit);
-            source.tile != 0 && self.visibility(source.tile, self.viewer(player).id) > 1
+            source.tile.is_some_and(|tile| self.visibility(tile, self.viewer(player).id) > 1)
         }
     }
-    fn tile_at(&self, x: i32, y: i32) -> u64 {
-        self.map().and_then(|map| map.tile(i64::from(x as u32), i64::from(y as u32))).map_or(0, |t| t.as_handle())
+    fn tile_at(&self, x: i32, y: i32) -> Option<TileHandle> {
+        self.map()?.tile(i64::from(x as u32), i64::from(y as u32))?.key()
     }
-    fn snapshot_units(&self, t: u64) -> Vec<u64> {
-        tile(self, t).map(|t| t.units().iter().map(|unit| unit.raw_u64()).collect()).unwrap_or_default()
+    fn snapshot_units(&self, t: TileHandle) -> Vec<UnitHandle> {
+        tile(self, t).map(|t| t.units().to_vec()).unwrap_or_default()
     }
-    fn image(&self, handle: u64) -> Image {
-        let Some(d) = doppelganger_id(handle).and_then(|id| self.doppelganger(id)) else { return Image::default() };
+    fn image(&self, id: DoppelgangerId) -> Image {
+        let Some(d) = self.doppelganger(id) else { return Image::default() };
         // An image can outlive the unit. Keep its own fields when the unit or class is gone.
-        let unit = d.base.mUnit.raw() as u64;
+        let unit = d.base.mUnit.live();
         let u = rec::unit_in(self, unit);
         let class = u.and_then(|u| self.class(u.unit.mUnitClass?));
         Image {
             unit,
-            player: d.base.mPlayer.raw() as u64,
+            player: d.base.mPlayer.live(),
             complex: d.base.mIsComplex,
-            tile: d.base.mTile.and_then(|i| self.map()?.tile_by_array_index(i as usize)).map_or(0, |t| t.as_handle()),
+            tile: d.base.mTile.and_then(|i| self.map()?.tile_by_array_index(i as usize)?.key()),
             at: (d.complex.mTileX as i64, d.complex.mTileY as i64),
             size: class.map_or(0, |c| c.fields.mTileSize as i64),
             kind: class.map_or(0, |c| c.fields.mUnitType as i64),
-            owner: u.and_then(|u| u.rts.mPlayer).map_or(0, |p| self.player_handle(p)),
+            owner: u.and_then(|u| self.player_key(u.rts.mPlayer?)),
             facing: u.and_then(|u| self.units().get(u.unit.mComplexUnit?)).map_or(0, |c| c.complex.mFacing as i64),
         }
     }
-    fn source(&self, handle: u64) -> Source {
+    fn source(&self, handle: UnitHandle) -> Source {
         let Some(u) = UnitView::from_world_handle(self, handle) else { return Source::default() };
         if !u.is_unit() {
             return Source::default();
         }
         let mut info = Source {
-            tile: u.tile_in(self).map_or(0, |t| t.handle()),
-            player: u.player_in(self).map_or(0, |p| p.handle()),
-            complex: u.complex_unit_handle_in(self),
+            tile: u.tile_in(self).and_then(|t| t.tile().key()),
+            player: u.player_in(self).map(|p| p.key()),
+            complex: u.complex_key_in(self),
             at: u.tile_xy(),
             alive: u.hit_points() > 0,
             cloakable: u.complex_unit_in(self).is_some_and(|c| c.is_complex() && c.cloakable()),
@@ -82,8 +77,8 @@ impl Records for crate::World {
         };
         // Ordinary units have no part chain or cloak state of their own.
         if u.is_complex() {
-            info.previous = self.units().handle_of_opt(u.previous_part_id());
-            info.next = self.units().handle_of_opt(u.next_part_id());
+            info.previous = u.previous_part_id().and_then(|id| self.units().key_of(id));
+            info.next = u.next_part_id().and_then(|id| self.units().key_of(id));
             info.cloaked = u.cloakable() && u.cloaked();
         }
         if let Some(c) = u.class_in(self) {
@@ -97,17 +92,17 @@ impl Records for crate::World {
         }
         info
     }
-    fn land_building(&self, unit: u64) -> bool {
+    fn land_building(&self, unit: UnitHandle) -> bool {
         rec::unit_in(self, unit)
             .and_then(|u| self.class(u.unit.mUnitClass?))
             .is_some_and(|c| crate::units::cls_dispatch::is_land_building(c.fields.mCategory as usize))
     }
-    fn foundation(&self, complex: u64) -> bool {
+    fn foundation(&self, complex: UnitHandle) -> bool {
         rec::unit_in(self, complex).is_some_and(|u| {
             u.rts.mObjectKind.mValue == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT && u.complex.mIsFoundation
         })
     }
-    fn wonder(&self, unit: u64) -> bool {
+    fn wonder(&self, unit: UnitHandle) -> bool {
         let Some(u) = UnitView::from_world_handle(self, unit) else { return false };
         let Some(class) = u.class_in(self) else { return false };
         u.player_in(self)
@@ -116,61 +111,61 @@ impl Records for crate::World {
             .and_then(|n| n.data())
             .is_some_and(|d| d.mKind == 4)
     }
-    fn viewer(&self, player: u64) -> Viewer {
-        let p = self.player_id_of_addr(player as usize).and_then(|id| self.player(id));
+    fn viewer(&self, player: Option<PlayerHandle>) -> Viewer {
+        let p = player.and_then(|p| self.player(self.player_id_of_addr(p.raw())?));
         Viewer {
             id: p.map_or(0, |p| i64::from(p.raw_id())),
             saves: p.is_some_and(|p| p.rts.mSaveVisMap),
             current: WorldView::from_world(self)
-                .is_some_and(|w| w.player(w.current_player_index() as usize).map_or(0, |p| p.handle()) == player),
+                .is_some_and(|w| w.player(w.current_player_index() as usize).map(|p| p.key()) == player),
         }
     }
-    fn player_at(&self, index: i64) -> u64 {
-        rec::order_player(self, index as usize).map_or(0, |p| p.handle())
+    fn player_at(&self, index: i64) -> Option<PlayerHandle> {
+        rec::order_player(self, index as usize).map(|p| p.key())
     }
     fn map_size(&self) -> i64 {
         rec::order_map(self).map_or(0, |m| m.size())
     }
-    fn slot(&self, t: u64, index: usize) -> Option<u64> {
-        Some(tile(self, t)?.doppelgangers().get(index)?.to_raw())
+    fn slot(&self, t: TileHandle, index: usize) -> Option<DoppelgangerId> {
+        tile(self, t)?.doppelgangers().get(index).copied()
     }
-    fn visibility(&self, t: u64, player: i64) -> i64 {
+    fn visibility(&self, t: TileHandle, player: i64) -> i64 {
         tile(self, t).map_or(0, |t| i64::from(t.visibility(player as u32 as usize)))
     }
 }
 
 #[test]
 fn ordinary_source_and_orphaned_image_use_only_their_own_records() {
-    use crate::units::{kinds::EE_OBJECT_UNIT, obj_fields::DoppelgangerObj, player_objects::UnitPtrHandle};
+    use crate::units::{kinds::EE_OBJECT_UNIT, obj_fields::DoppelgangerObj, obj_fields::ImageLink};
     let mut world = crate::World::new();
     let mut unit = Box::new(crate::world::unit::Unit::new(false));
     unit.rts.mObjectKind.mValue = EE_OBJECT_UNIT;
     unit.rts.mUnitID = 47;
     unit.rts.mIsValid = true;
     unit.rts.mTileX = 3;
-    let (id, handle) = world.units_mut().insert(unit, false);
+    let (id, handle) = world.units_mut().insert_unit(unit, false);
     let info = world.source(handle);
-    assert_eq!((info.at.0, info.complex, info.previous, info.next), (3, 0, 0, 0));
+    assert_eq!((info.at.0, info.complex, info.previous, info.next), (3, None, None, None));
     assert!(!info.cloaked);
     let mut image = DoppelgangerObj::default();
-    image.base.mUnit = UnitPtrHandle::from_raw(handle as usize);
+    image.base.mUnit = ImageLink::Live(handle);
     image.base.mIsComplex = true;
     image.complex.mFrame = 73;
     let key = world.register_doppelganger(image);
-    let live = world.save_record(key.to_raw());
+    let live = world.save_record(key);
     assert_eq!(live.ids, Some((47, 0)));
     let (tail, graphics) = live.tail.unwrap();
     assert_eq!(tail.mFrame, 73);
     assert!(std::sync::Arc::ptr_eq(&graphics, world.graphics()));
     world.units_mut().remove(id);
-    let orphan = world.image(key.to_raw());
-    let record = world.save_record(key.to_raw());
+    let orphan = world.image(key);
+    let record = world.save_record(key);
     assert_eq!(record.ids, None);
     let (tail, saved_graphics) = record.tail.unwrap();
     assert_eq!(tail.mFrame, 73);
     assert!(std::sync::Arc::ptr_eq(&graphics, &saved_graphics));
-    assert_eq!(orphan.unit, handle);
+    assert_eq!(orphan.unit, Some(handle));
     world.remove_doppelganger(key);
-    assert_eq!(world.image(key.to_raw()).unit, 0);
-    assert!(world.save_record(key.to_raw()).tail.is_none());
+    assert_eq!(world.image(key).unit, None);
+    assert!(world.save_record(key).tail.is_none());
 }

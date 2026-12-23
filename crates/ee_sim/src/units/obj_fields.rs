@@ -7,8 +7,8 @@
 
 #![allow(non_snake_case)]
 
-use crate::ids::{ClassId, DoppelgangerId, GhostId};
-use crate::units::player_objects::{HumanPlayerHandle, UnitPtrHandle};
+use crate::ids::{ClassId, DoppelgangerId, GhostId, PlayerHandle, TileHandle, UnitHandle};
+use crate::units::player_objects::HumanPlayerHandle;
 use crate::world::unit_class_fields::GraphicObjectHandle;
 
 /// `EEGhostUnit`'s plain members (first field of [`GhostObj`], followed by `transformation`).
@@ -31,15 +31,46 @@ pub struct EeUnitsGhostFields {
     pub mU332: i16,
 }
 
+/// Whom an image shows, or who sees it. A loaded image has the number of its file until the first tick's repair.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ImageLink<H> {
+    #[default]
+    None,
+    /// The unit's saved id, or the place of the player in the save's list.
+    Saved(u32),
+    Live(H),
+}
+
+impl<H: Copy> ImageLink<H> {
+    pub fn to(handle: Option<H>) -> Self {
+        handle.map_or(Self::None, Self::Live)
+    }
+
+    pub fn live(self) -> Option<H> {
+        match self {
+            Self::Live(handle) => Some(handle),
+            Self::None | Self::Saved(_) => None,
+        }
+    }
+
+    /// The number read from the file, 0 for a link that has none.
+    pub(super) fn saved(self) -> u32 {
+        match self {
+            Self::Saved(number) => number,
+            Self::None | Self::Live(_) => 0,
+        }
+    }
+}
+
 /// `EEDoppelganger`'s members (first field of [`DoppelgangerObj`], followed by [`EeUnitsComplexDopFields`]).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EeUnitsDopFields {
     /// the tile it stands on (dense index in `Map::tiles`)
     pub mTile: Option<u32>,
-    /// referenced; its id between Load and RepairPointers
-    pub mUnit: UnitPtrHandle,
-    /// the player who sees it; its index between Load and RepairPointers
-    pub mPlayer: HumanPlayerHandle,
+    /// referenced
+    pub mUnit: ImageLink<UnitHandle>,
+    /// the player who sees it
+    pub mPlayer: ImageLink<PlayerHandle>,
     /// the kind tag (units round 19: was the vtable): an `EEComplexDoppelganger` (its constructor sets it, its
     /// destructor clears it before `~EEDoppelganger`); dop_calls.rs matches it
     pub mIsComplex: bool,
@@ -101,7 +132,7 @@ impl Default for EeUnitsComplexDopFields {
 
 impl Default for EeUnitsDopFields {
     fn default() -> Self {
-        Self { mTile: None, mUnit: UnitPtrHandle::NONE, mPlayer: HumanPlayerHandle::NONE, mIsComplex: false }
+        Self { mTile: None, mUnit: ImageLink::None, mPlayer: ImageLink::None, mIsComplex: false }
     }
 }
 
@@ -110,12 +141,6 @@ impl Default for EeUnitsDopFields {
 pub struct DoppelgangerObj {
     pub base: EeUnitsDopFields,
     pub complex: EeUnitsComplexDopFields,
-}
-
-/// The doppelganger an integer handle names (the doppelganger managers' and units' integer channels carry a
-/// [`DoppelgangerId`] as its `to_raw`): checked, None for 0 or a handle that never named one.
-pub fn doppelganger_id(handle: u64) -> Option<DoppelgangerId> {
-    DoppelgangerId::from_raw(handle)
 }
 
 /// Read an image and its links from one arena generation. Do not retain
@@ -130,25 +155,25 @@ impl<'a> DoppelgangerView<'a> {
         Some(Self { object: world.doppelganger(id)?, world })
     }
 
-    fn tile(&self) -> Option<u64> {
+    fn tile(&self) -> Option<TileHandle> {
         let index = self.object.base.mTile?;
-        Some(self.world.map()?.tile_by_array_index(index as usize)?.as_handle())
+        self.world.map()?.tile_by_array_index(index as usize)?.key()
     }
 
     pub fn unit(&self) -> Option<&'a crate::world::Unit> {
-        self.world.units().get_by_handle(self.object.base.mUnit.raw() as u64)
+        self.world.units().get_by_handle(self.object.base.mUnit.live())
     }
 
     /// Saves retain valid images assigned to this tile or no tile.
-    pub fn saved_on(&self, tile: u64) -> bool {
+    pub fn saved_on(&self, tile: TileHandle) -> bool {
         self.unit().is_some_and(|u| u.rts.mIsValid) && self.tile().is_none_or(|t| t == tile)
     }
 
     /// Simple images may span tiles. A complex image draws at its anchor only.
-    pub fn minimap_unit(&self, tile: u64, viewer: usize) -> Option<usize> {
+    pub fn minimap_unit(&self, tile: TileHandle, viewer: PlayerHandle) -> Option<UnitHandle> {
         let fields = &self.object.base;
-        (fields.mPlayer.raw() == viewer && (!fields.mIsComplex || self.tile() == Some(tile)))
-            .then_some(fields.mUnit.raw())
+        let shown = fields.mPlayer.live() == Some(viewer) && (!fields.mIsComplex || self.tile() == Some(tile));
+        fields.mUnit.live().filter(|_| shown)
     }
 }
 
@@ -325,28 +350,30 @@ mod tests {
         world.name_map(&mut map);
         map.reserve_tiles(1);
         let (index, tile) = map.take_next_tile(0.0).unwrap();
+        let (tile, other) = (TileHandle::from_u64(tile).unwrap(), TileHandle::from_u64(tile + 1).unwrap());
         world.install_map(map);
         let id = world.register_doppelganger(DoppelgangerObj::default());
         let mut unit = Box::new(crate::world::Unit::new(true));
         unit.rts.mIsValid = true;
-        let (unit_id, handle) = world.units_mut().insert(unit, false);
+        let (unit_id, handle) = world.units_mut().insert_unit(unit, false);
+        let [viewer, stranger] = [9, 8].map(PlayerHandle::fixture);
         let base = &mut world.doppelganger_mut(id).unwrap().base;
-        base.mUnit = UnitPtrHandle::from_raw(handle as usize);
-        base.mPlayer = HumanPlayerHandle::from_raw(9);
+        base.mUnit = ImageLink::Live(handle);
+        base.mPlayer = ImageLink::Live(viewer);
         let view = DoppelgangerView::new(&world, id).unwrap();
         assert_eq!(view.tile(), None);
         assert!(view.saved_on(tile));
-        assert_eq!(view.minimap_unit(tile, 9), Some(handle as usize));
-        assert_eq!(view.minimap_unit(tile, 8), None);
+        assert_eq!(view.minimap_unit(tile, viewer), Some(handle));
+        assert_eq!(view.minimap_unit(tile, stranger), None);
         let base = &mut world.doppelganger_mut(id).unwrap().base;
         base.mTile = Some(index);
         base.mIsComplex = true;
         let view = DoppelgangerView::new(&world, id).unwrap();
         assert_eq!(view.tile(), Some(tile));
         assert!(view.saved_on(tile));
-        assert!(!view.saved_on(tile + 1));
-        assert_eq!(view.minimap_unit(tile + 1, 9), None);
-        assert_eq!(view.minimap_unit(tile, 9), Some(handle as usize));
+        assert!(!view.saved_on(other));
+        assert_eq!(view.minimap_unit(other, viewer), None);
+        assert_eq!(view.minimap_unit(tile, viewer), Some(handle));
         world.doppelganger_mut(id).unwrap().base.mTile = Some(index + 1);
         assert_eq!(DoppelgangerView::new(&world, id).unwrap().tile(), None);
         world.units_mut().remove(unit_id);

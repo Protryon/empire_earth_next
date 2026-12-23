@@ -306,11 +306,29 @@ Lane `rust-handles2`. The files of `units/` that no other lane was changing at t
 - **Two kinds of "none".** A miner's mine is `Option<Option<UnitHandle>>`: without a mine nothing happens, with a mine that is gone the step still runs. A tile in `tile_sight::Change` is the same: not looked up yet, or looked up and missing.
 - **The map of a random map** (`rmap/object.rs`) and of an attack path (`combat/world.rs`) is `Option<MapHandle>`. The path search under it still takes the number.
 
-**What is next in `units/`**, with the integers left in `landing-b20`: the doppelgangers (`dm_*`, `dop_*`: tiles, players, units and images), the tech nodes that `cu_body.rs`, `build.rs` and `player.rs` pass as `node: u64` (`TechNodeId`), the towns and herds of `player_areas.rs`, `town_split.rs`, `commands.rs` and `uh_body.rs`, and `host.rs`, `pm_*`, `uu_*`. The class files (`uc?_*`) belong to `rust-paths1`.
+**What is next in `units/`**, with the integers left in `landing-b20`: the tech nodes that `cu_body.rs`, `build.rs` and `player.rs` pass as `node: u64` (`TechNodeId`), the towns and herds of `player_areas.rs`, `town_split.rs`, `commands.rs` and `uh_body.rs`, and `host.rs`, `pm_*`, `uu_*`. The class files (`uc?_*`) belong to `rust-paths1`.
 
 | Declared change | Before | Now |
 |---|---|---|
 | A 0 in the list of players who share a building's sight | Its tiles were counted for player slot 0 | Is left out. Nothing puts a 0 there |
+
+## units/: saved games and remembered units
+
+Lane `rust-handles3`, two slices on top of `rust-handles2`.
+
+| Files | Before | After | What is left |
+| --- | ---: | ---: | --- |
+| `world_save.rs` and its tests | 3 | 1 | The map a test installs |
+| `dm_*`, `dop_*` (the remembered units, "doppelgangers") | 59 | 0 | |
+| All of `units/` | 895 | 832 | |
+
+- **An image is a `DoppelgangerId`** everywhere, also in the record updates (`RecordUpdate<DoppelgangerId>`), the minimap and the renderer. The function that unpacked one from an integer is gone.
+- **`ImageLink` in `obj_fields.rs`** is the link of an image to its unit and to the player who sees it: `None`, `Saved` with the number from the file, or `Live` with the handle. A loaded image has the saved numbers until the first tick repairs it. The field used to hold either in the same integer.
+- **The save's bytes are the same.** The version stays 0.301.
+
+| Declared change | Before | Now |
+|---|---|---|
+| An image between the load and its repair | Its saved unit id and player place were looked up as if they were handles, and found nothing or, if such a number had been issued, a stranger | It has no unit and no player until the repair |
 
 ## Traps
 

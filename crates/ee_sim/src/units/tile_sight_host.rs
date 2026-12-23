@@ -188,17 +188,10 @@ impl Visibility {
             let resume = display || !change.done();
             if change.on {
                 let [x, y] = change.at;
-                if let Some(images) = dm_body::ShownTile::prepare(
-                    world,
-                    tile.raw_u64(),
-                    PlayerHandle::opt_u64(player),
-                    (i64::from(x), i64::from(y)),
-                ) {
+                if let Some(images) = dm_body::ShownTile::prepare(world, tile, player, (i64::from(x), i64::from(y))) {
                     return Some(Notification::Show { images, resume });
                 }
-            } else if let Some(images) =
-                dm_body::HiddenTile::prepare(world, tile.raw_u64(), PlayerHandle::opt_u64(player))
-            {
+            } else if let Some(images) = dm_body::HiddenTile::prepare(world, tile, player) {
                 return Some(Notification::Hide { images, resume });
             }
         }
@@ -501,7 +494,7 @@ pub fn sight_near_in(
 mod tests {
     use super::*;
     use crate::ids::UnitHandle;
-    use crate::ids::{ClassId, DoppelgangerId, PlayerId, TilePos, UnitId};
+    use crate::ids::{ClassId, PlayerId, TilePos, UnitId};
     use crate::units::dm_body::{has_doppelganger, DmHost, Records};
     use crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     use crate::world::game_hooks::WorldAccess;
@@ -524,8 +517,8 @@ mod tests {
 
     struct SightFixture {
         unit_id: UnitId,
-        unit: u64,
-        tile: u64,
+        unit: UnitHandle,
+        tile: TileHandle,
         player: PlayerHandle,
     }
 
@@ -568,14 +561,14 @@ mod tests {
         u.unit.mUnitClass = Some(class_id);
         u.complex.mIsBuilt = true;
         u.physical_model.scale = 1.0;
-        let (unit_id, unit) = world.units_mut().insert(u, true);
+        let (unit_id, unit) = world.units_mut().insert_unit(u, true);
         world.units_mut().get_mut(unit_id).unwrap().unit.mComplexUnit = Some(unit_id);
-        map.tile_by_array_index_mut(idx as usize).unwrap().add_unit_raw(UnitHandle::from_u64(unit).unwrap());
+        map.tile_by_array_index_mut(idx as usize).unwrap().add_unit_raw(unit);
         world.install_map(map);
 
         (
             TestOwner(Mutex::new(WorldAccess::new(world)), AtomicUsize::new(0)),
-            SightFixture { unit_id, unit, tile, player },
+            SightFixture { unit_id, unit, tile: TileHandle::from_u64(tile).unwrap(), player },
         )
     }
 
@@ -666,7 +659,7 @@ mod tests {
             assert!(dm_body::has_doppelganger_of(w, a.tile, a.unit, 1));
             assert!(!dm_body::has_doppelganger_of(w, a.tile, a.unit, 0));
             assert_eq!(w.units().holders(a.unit_id), Some(held + 1));
-            dm_body::ImageSweep::prepare(w, a.player.raw_u64())
+            dm_body::ImageSweep::prepare(w, Some(a.player))
         });
         session.update(|sim_world| sweep.apply(&mut dm_body::game::Game::for_owner(session), sim_world));
         session.inspect(|w| {
@@ -721,9 +714,8 @@ mod tests {
         });
         assert!(dm_body::game::Game::for_owner(session).read(|w| has_doppelganger(w, a.tile, a.unit)));
 
-        session.update(|sim_world| {
-            player_sight_in(session, Some(a.player), TileHandle::from_u64(a.tile), [0, 0], false, true, sim_world)
-        });
+        session
+            .update(|sim_world| player_sight_in(session, Some(a.player), Some(a.tile), [0, 0], false, true, sim_world));
         session.update(|sim_world| NativeReveal::prepare(sim_world).unwrap().run(session, sim_world));
         assert_eq!(dm_body::game::Game::for_owner(session).read(|w| w.visibility(a.tile, 1)), 2);
     }
@@ -731,9 +723,8 @@ mod tests {
     #[test]
     fn shared_reveal_without_images_finishes_in_one_write() {
         let (owner, a) = build_sight_world(150);
-        (&owner as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| {
-            player_sight_in(&owner, Some(a.player), TileHandle::from_u64(a.tile), [0, 0], true, true, sim_world)
-        });
+        (&owner as &dyn crate::world::game_hooks::GameWorld)
+            .update(|sim_world| player_sight_in(&owner, Some(a.player), Some(a.tile), [0, 0], true, true, sim_world));
         assert_eq!(owner.1.load(Ordering::Relaxed), 1);
         assert_eq!(dm_body::game::Game::for_owner(&owner).read(|w| w.visibility(a.tile, 1)), 2);
     }
@@ -746,7 +737,7 @@ mod tests {
 
         // Revealing tile (0, 0) for player 1 in world A raises sight and records first sighting only in world A.
         (&owner_a as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| {
-            player_sight_in(&owner_a, Some(a.player), TileHandle::from_u64(a.tile), [0, 0], false, true, sim_world)
+            player_sight_in(&owner_a, Some(a.player), Some(a.tile), [0, 0], false, true, sim_world)
         });
         assert_eq!(dm_body::game::Game::for_owner(&owner_a).read(|w| w.visibility(a.tile, 1)), 2);
         assert_eq!(dm_body::game::Game::for_owner(&owner_b).read(|w| w.visibility(b.tile, 1)), 0);
@@ -758,7 +749,7 @@ mod tests {
 
         // Dropping sight in world A transitions tile (0, 0) to explored (1) and leaves a doppelganger only in world A.
         (&owner_a as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| {
-            player_sight_in(&owner_a, Some(a.player), TileHandle::from_u64(a.tile), [0, 0], false, false, sim_world)
+            player_sight_in(&owner_a, Some(a.player), Some(a.tile), [0, 0], false, false, sim_world)
         });
         assert_eq!(dm_body::game::Game::for_owner(&owner_a).read(|w| w.visibility(a.tile, 1)), 1);
         assert!(dm_body::game::Game::for_owner(&owner_a).read(|w| has_doppelganger(w, a.tile, a.unit)));
@@ -770,17 +761,17 @@ mod tests {
             .update(|sim_world| explore_unseen_in(&owner_b, b.player, sim_world));
         assert_eq!(dm_body::game::Game::for_owner(&owner_b).read(|w| w.visibility(b.tile, 1)), 1);
         (&owner_b as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| {
-            player_sight_in(&owner_b, Some(b.player), TileHandle::from_u64(b.tile), [0, 0], false, true, sim_world)
+            player_sight_in(&owner_b, Some(b.player), Some(b.tile), [0, 0], false, true, sim_world)
         });
         assert_eq!(dm_body::game::Game::for_owner(&owner_b).read(|w| w.visibility(b.tile, 1)), 2);
         (&owner_b as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| {
-            player_sight_in(&owner_b, Some(b.player), TileHandle::from_u64(b.tile), [0, 0], false, false, sim_world)
+            player_sight_in(&owner_b, Some(b.player), Some(b.tile), [0, 0], false, false, sim_world)
         });
         assert_eq!(dm_body::game::Game::for_owner(&owner_b).read(|w| w.visibility(b.tile, 1)), 1);
         let dop_a = dm_body::game::Game::for_owner(&owner_a).read(|w| w.slot(a.tile, 0).unwrap());
         let dop_b = dm_body::game::Game::for_owner(&owner_b).read(|w| w.slot(b.tile, 0).unwrap());
         assert_eq!(dop_a, dop_b);
-        let dop_id = DoppelgangerId::from_raw(dop_a).unwrap();
+        let dop_id = dop_a;
 
         let hp_a =
             dm_body::game::Game::for_owner(&owner_a).read(|w| w.doppelganger(dop_id).unwrap().complex.mPackedHitPoints);
@@ -792,7 +783,7 @@ mod tests {
         // Re-showing tile (0, 0) in world A clears world A's doppelganger while leaving world B's intact;
         // fog_seen_in then returns world A's visibility back to explored (1) without touching world B.
         (&owner_a as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| {
-            player_sight_in(&owner_a, Some(a.player), TileHandle::from_u64(a.tile), [0, 0], false, true, sim_world)
+            player_sight_in(&owner_a, Some(a.player), Some(a.tile), [0, 0], false, true, sim_world)
         });
         assert_eq!(dm_body::game::Game::for_owner(&owner_a).read(|w| w.visibility(a.tile, 1)), 2);
         assert!(!dm_body::game::Game::for_owner(&owner_a).read(|w| has_doppelganger(w, a.tile, a.unit)));

@@ -1,36 +1,32 @@
 //! Ownership of image links and unit references during load and repair.
 use super::dm_body::{free, DmHost};
+use super::obj_fields::ImageLink;
+use crate::ids::{DoppelgangerId, PlayerHandle, TileHandle, UnitHandle};
 use ee_base::fs::field_io::FieldIo;
 
-/// Only supplied links are changed. A supplied zero clears a link.
+/// Only supplied links are changed. `Some` of nothing clears a link.
 #[derive(Default, Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Links {
-    pub unit: Option<u64>,
-    pub player: Option<u64>,
-    pub tile: Option<u64>,
+    pub unit: Option<ImageLink<UnitHandle>>,
+    pub player: Option<ImageLink<PlayerHandle>>,
+    pub tile: Option<Option<TileHandle>>,
 }
-/// The fields needed immediately after updating links. A simple image has no
-/// model tail; a complex one carries the transform and any pre-existing values
-/// required by partial file reads.
-#[derive(Default)]
-pub struct LinkedImage {
-    pub unit: u64,
-    pub complex: Option<super::obj_fields::EeUnitsComplexDopFields>,
-}
+/// A complex image's model fields. They keep the values that a partial file read leaves alone.
+pub type ModelTail = Option<super::obj_fields::EeUnitsComplexDopFields>;
 
 /// The saved unit ID is transferred even on a short read. Only the
 /// viewer index status controls whether a complex tail follows.
 pub(super) fn load(
     world: &mut crate::World,
-    image: u64,
+    image: DoppelgangerId,
     file: &mut impl FieldIo,
-) -> (ee_base::fs::Result<()>, LinkedImage) {
+) -> (ee_base::fs::Result<()>, ModelTail) {
     use super::dop_records::RecordUpdate;
     let id = file.read_u32().unwrap_or(0);
-    Links { unit: Some(u64::from(id)), ..Default::default() }.apply(world, image);
+    Links { unit: Some(ImageLink::Saved(id)), ..Default::default() }.apply(world, image);
     let index = file.read_i32();
     let player = *index.as_ref().unwrap_or(&0);
-    let linked = Links { player: Some(player as u64), ..Default::default() }.apply(world, image);
+    let linked = Links { player: Some(ImageLink::Saved(player as u32)), ..Default::default() }.apply(world, image);
     (index.map(drop), linked)
 }
 
@@ -48,7 +44,7 @@ pub(super) struct RestoredImage {
 
 pub(super) fn repair_pointers<H: DmHost + ?Sized>(
     h: &mut H,
-    d: u64,
+    d: DoppelgangerId,
     restored: RestoredImage,
     sim_world: &mut crate::World,
 ) -> i64 {
@@ -70,7 +66,7 @@ pub(super) struct SaveRecord<T> {
 
 pub(super) trait SaveView {
     type Tail;
-    fn save_record(&self, handle: u64) -> SaveRecord<Self::Tail>;
+    fn save_record(&self, id: DoppelgangerId) -> SaveRecord<Self::Tail>;
 }
 
 /// The scalar file writes go directly to disk or memory. Copy all fields

@@ -370,12 +370,12 @@ fn ghost_requires_a_live_image_of_this_unit_on_its_current_tile() {
     let id = w.register_doppelganger(Default::default());
     map.tile_mut(0, 0).unwrap().add_doppelganger(id);
     w.install_map(map);
-    let (key, handle) = w.units_mut().insert(Box::new(crate::world::unit::Unit::new(false)), false);
-    let handle = handle as usize;
+    let (key, unit) = w.units_mut().insert_unit(Box::new(crate::world::unit::Unit::new(false)), false);
+    let handle = unit.raw();
     assert!(!unit_ghost_seen(&w, handle));
     w.units_mut().get_mut(key).unwrap().rts.mTile = Some(crate::ids::TilePos::new(0, 0));
     assert!(!unit_ghost_seen(&w, handle));
-    w.doppelganger_mut(id).unwrap().base.mUnit = crate::units::player_objects::UnitPtrHandle::from_raw(handle);
+    w.doppelganger_mut(id).unwrap().base.mUnit = crate::units::obj_fields::ImageLink::Live(unit);
     assert!(unit_ghost_seen(&w, handle));
     w.remove_doppelganger(id);
     assert!(!unit_ghost_seen(&w, handle));

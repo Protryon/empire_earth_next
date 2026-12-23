@@ -371,15 +371,16 @@ impl UnitLife for OwnedLiveUnit<'_> {
         // Sight updates can change the image list. Keep the original tile,
         // but resolve the dying unit and its owner again after the update.
         let reveal = |world: &crate::World, tile| {
+            let (tile, image) = (crate::ids::TileHandle::from_u64(tile)?, unit?);
             let u = rec::unit_in(world, unit)?;
             if u.rts.mObjectKind.mValue != EE_OBJECT_COMPLEX_UNIT || !u.complex.mIsFoundation {
                 return None;
             }
             let owner = crate::world::UnitView::from_world_handle(world, unit)?.player_in(world);
             let id = owner.as_ref().map_or(0, |p| i64::from(p.id() as i32));
-            dm_body::get_doppelganger(world, tile, UnitHandle::opt_u64(unit), id)?;
+            dm_body::get_doppelganger(world, tile, image, id)?;
             let origin = (i64::from(u.rts.mTileX), i64::from(u.rts.mTileY));
-            dm_body::ShownTile::prepare(world, tile, owner.map_or(0, |p| p.handle()), origin)
+            dm_body::ShownTile::prepare(world, tile, owner.map(|p| p.key()), origin)
         };
 
         // The next edit must observe any changes made by image, effect or sound delivery.

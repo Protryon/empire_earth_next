@@ -2105,7 +2105,7 @@ pub mod game {
                 }
                 fn unregister_doppelgangers(&mut self, player: PlayerHandle, sim_world: &mut crate::World) {
                     use crate::units::dm_body;
-                    let sweep = dm_body::ImageSweep::prepare(sim_world, player.raw_u64());
+                    let sweep = dm_body::ImageSweep::prepare(sim_world, Some(player));
                     sweep.apply(&mut dm_body::game::Game::for_owner(self.world_owner()), sim_world);
                 }
                 fn clear_events(&mut self, player: PlayerHandle, owned: bool, sim_world: &mut crate::World) {

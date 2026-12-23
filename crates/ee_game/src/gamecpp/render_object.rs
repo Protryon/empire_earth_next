@@ -938,7 +938,7 @@ fn fill_doppelganger_object(
     info: &mut FrameInfo,
     sim_world: &ee_sim::World,
 ) {
-    let unit = image.object.base.mUnit.raw();
+    let unit = UnitHandle::opt_raw(image.object.base.mUnit.live());
     let class = image.class.expect("live image class");
     let scale = class.scale;
     let id = super::unit_id(unit, sim_world) as i32;
@@ -1013,7 +1013,7 @@ fn fill_doppelganger_unit(
     info: &FrameInfo,
     sim_world: &ee_sim::World,
 ) {
-    let unit = image.object.base.mUnit.raw();
+    let unit = UnitHandle::opt_raw(image.object.base.mUnit.live());
     let class = image.class.expect("live image class");
     let scale = image.object.complex_fields().map_or(class.scale, |c| c.mScale);
     let mut t;
@@ -1369,7 +1369,9 @@ pub fn fill_render_lists(
             if !sight.seen(tile, sim_world) && !free_camera {
                 for d in super::map::tile_doppelgangers(tile, sim_world) {
                     let image = dop::image(sim_world, d);
-                    if image.object.base.mPlayer.raw() != player || (image.live_foundation && image.owner != player) {
+                    if PlayerHandle::opt_raw(image.object.base.mPlayer.live()) != player
+                        || (image.live_foundation && image.owner != player)
+                    {
                         continue;
                     }
                     let class = image.class.expect("live remembered unit");

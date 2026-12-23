@@ -173,7 +173,7 @@ impl UnitKey {
             Self::Cargo { carrier, index } => {
                 units.get_by_handle(carrier)?.complex.mCargo.get(index).copied().flatten()?
             }
-            Self::Doppelganger(id) => units.id_of_handle(world.doppelganger(id)?.base.mUnit.raw() as u64)?,
+            Self::Doppelganger(id) => units.id_of_handle(world.doppelganger(id)?.base.mUnit.live())?,
             Self::Id(id) => id,
             Self::SavedOrLegacy(saved) => {
                 if let Some(id) = units.id_by_saved(saved) {
@@ -1108,12 +1108,11 @@ mod tests {
 
     #[test]
     fn image_selection_checks_the_image_generation_and_the_source_unit() {
-        use crate::units::obj_fields::DoppelgangerObj;
-        use crate::units::player_objects::UnitPtrHandle;
+        use crate::units::obj_fields::{DoppelgangerObj, ImageLink};
         let mut world = crate::World::new();
-        let (unit, handle) = world.units_mut().insert(Box::new(Unit::new(false)), false);
+        let (unit, handle) = world.units_mut().insert_unit(Box::new(Unit::new(false)), false);
         let mut image = DoppelgangerObj::default();
-        image.base.mUnit = UnitPtrHandle::from_raw(handle as usize);
+        image.base.mUnit = ImageLink::Live(handle);
         let id = world.register_doppelganger(image);
         let key = UnitKey::Doppelganger(id);
         assert_eq!(key.resolve(&world).unwrap().0, unit);

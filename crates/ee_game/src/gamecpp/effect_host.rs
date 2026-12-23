@@ -322,7 +322,7 @@ fn farm_doppelganger_any(ask: &EeGfxEffectAsk, world: &ee_sim::World) -> bool {
     let id = ask.head().unit.id();
     let Some(unit) = id.and_then(|id| world.units().get(id)) else { return false };
     let Some(tile) = unit.rts.mTile.and_then(|pos| world.map()?.tile_at_pos(pos)) else { return false };
-    ee_sim::units::dm_body::has_doppelganger(world, tile.as_handle(), unit.as_handle())
+    ee_sim::units::dm_body::has_tile_image(world, tile, unit)
 }
 
 /// The current player's doppelganger of the farm: 1 built, 0 not, -1 none (or the free camera, or a player who sees
@@ -729,11 +729,16 @@ pub(super) fn doppelganger(
     let Some(view) = ee_sim::world::WorldView::from_world(world) else { return false };
     let Some(tile) = view.map().and_then(|m| m.tile(i64::from(x as u32), i64::from(y as u32))) else { return false };
     let source = match source {
-        Silhouette::ComplexUnit(unit) => ee_sim::world::UnitView::from_world_handle(world, unit.raw_u64())
-            .map_or(0, |u| u.complex_unit_handle_in(world)),
-        Silhouette::Unit(unit) => unit.raw_u64(),
+        Silhouette::ComplexUnit(unit) => {
+            ee_sim::world::UnitView::from_world_handle(world, unit).and_then(|u| u.complex_key_in(world))
+        }
+        Silhouette::Unit(unit) => Some(unit),
     };
-    ee_sim::units::dm_body::has_doppelganger_of(world, tile.handle(), source, view.current_player_index())
+    let viewer = view.current_player_index();
+    tile.tile()
+        .key()
+        .zip(source)
+        .is_some_and(|(tile, unit)| ee_sim::units::dm_body::has_doppelganger_of(world, tile, unit, viewer))
 }
 
 #[cfg(test)]

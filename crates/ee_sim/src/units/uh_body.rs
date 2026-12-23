@@ -503,7 +503,7 @@ pub(super) fn rally_targetable(world: &crate::World, id: u32, live: u64, seen: b
 pub(super) fn unit_ghost_seen(w: &crate::World, handle: usize) -> bool {
     let Some(unit) = w.units().get_by_handle(handle as u64) else { return false };
     let Some(tile) = unit.rts.mTile.and_then(|pos| w.map()?.tile_at_pos(pos)) else { return false };
-    tile.doppelgangers().iter().any(|&id| w.doppelganger(id).is_some_and(|d| d.base.mUnit.raw() == handle))
+    tile.doppelgangers().iter().any(|&id| w.doppelganger(id).is_some_and(|d| d.base.mUnit.live() == unit.key()))
 }
 
 /// `ee_units_host_garrison_rally_load` (EEMSetRallyGoal's garrison): a new load goal the garrison takes when it is

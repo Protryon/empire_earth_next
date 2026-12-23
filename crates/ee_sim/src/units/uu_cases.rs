@@ -628,11 +628,10 @@ mod game {
             );
         }
         fn add_unseen(&mut self, unit: Option<UnitHandle>, sim_world: &mut crate::World) {
-            crate::units::dm_body::add_for_unseen_unit(
-                &mut crate::units::dm_body::game::Game::for_owner(self.0),
-                UnitHandle::opt_u64(unit),
-                sim_world,
-            );
+            use crate::units::dm_body;
+            if let Some(unit) = unit {
+                dm_body::add_for_unseen_unit(&mut dm_body::game::Game::for_owner(self.0), unit, sim_world);
+            }
         }
         fn pay(
             &mut self,

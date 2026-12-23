@@ -2284,11 +2284,9 @@ pub mod game {
 
         fn add_unseen(&mut self, unit: Option<UnitHandle>, sim_world: &mut crate::World) {
             use crate::units::dm_body;
-            dm_body::add_for_unseen_unit(
-                &mut dm_body::game::Game::for_owner(self.owner),
-                UnitHandle::opt_u64(unit),
-                sim_world,
-            );
+            if let Some(unit) = unit {
+                dm_body::add_for_unseen_unit(&mut dm_body::game::Game::for_owner(self.owner), unit, sim_world);
+            }
         }
 
         fn start_action(&mut self, unit: Option<UnitHandle>, action: i64, sim_world: &mut crate::World) {
