@@ -123,12 +123,14 @@ the armed enemies in the AI's own memory in the nine regions around
 the center on these maps. A remembered building may have been destroyed
 outside view. A mobile unit can move away before the fields open.
 These are clues about how long the site may stay closed.
+The table counts 107 foundations. One more decision on 1008 had
+no matching Granary in the log.
 
 | [Thirteen observers](classic_pressure_fieldthreats.csv), 48,588 matching simulation checks | Sites | Received no food |
 |---|---:|---:|
 | No influence at center | 60 | 5 |
 | Influence and a remembered armed building | 9 | 8 |
-| Influence and remembered armed units without such a building | 34 | 15 |
+| Influence and remembered armed units without such a building | 33 | 15 |
 | Influence without a matching remembered enemy | 5 | 3 |
 
 The 988 site had one known armed building in that area. On 997 the
