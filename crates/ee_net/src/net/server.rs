@@ -1048,11 +1048,8 @@ impl<H: ServerHost> Server<H> {
                 // it first here too, before the host enters the world and
                 // re-enters the tick lock to update lobby slots.
                 self.with_communications_tick(|| {
-                    if self.mm().is_registered(connection) {
-                        // A client asks again while no answer comes. Its first request was taken: the answer is on
-                        // its way, and the seat stays as it is.
-                        self.host.msg_dereference(m);
-                    } else if self.game_state.load(SeqCst) == STATE_OPEN {
+                    // (one that has its seat asks again when the answer was lost: nothing else repeats it)
+                    if self.game_state.load(SeqCst) == STATE_OPEN {
                         self.mm().register_slot(self.msg_slot(m));
                         self.host.process_system_message(m);
                     }
