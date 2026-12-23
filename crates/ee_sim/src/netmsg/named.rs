@@ -20,6 +20,7 @@ pub fn is_for_its_sender(world: &World, slot: u8, record: &Record<'_>) -> bool {
     };
     match record.message_type {
         t::BUILD_WALL => own_seat(record.i32(4)),
+        t::BUILD_GATE => own_seat(record.gate_order().player),
         _ => true,
     }
 }
@@ -93,6 +94,13 @@ mod tests {
     fn a_wall_is_built_by_the_senders_player() {
         for (index, runs) in SEATS {
             check(t::BUILD_WALL, 4, index.cast_unsigned(), runs);
+        }
+    }
+
+    #[test]
+    fn a_gate_is_built_for_the_sender() {
+        for (index, runs) in SEATS {
+            check(t::BUILD_GATE, 4, index.cast_unsigned(), runs);
         }
     }
 }
