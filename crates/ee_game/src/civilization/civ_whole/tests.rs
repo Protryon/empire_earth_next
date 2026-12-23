@@ -212,16 +212,16 @@ impl CivGame for Fake {
         self.custom
     }
 
-    fn load_sound(&mut self, sound: BuilderSound) -> u32 {
-        match sound {
-            _ if self.without_sound => 0,
+    fn load_sound(&mut self, sound: BuilderSound) -> Option<SampleId> {
+        SampleId::from_raw(match sound {
+            _ if self.without_sound => return None,
             BuilderSound::Moved => 10,
             BuilderSound::Refused => 11,
-        }
+        })
     }
-    fn unload_sound(&mut self, _: u32) {}
-    fn play_sound(&mut self, sound: u32) {
-        self.heard.push(Heard::Played(sound));
+    fn unload_sound(&mut self, _: SampleId) {}
+    fn play_sound(&mut self, sound: SampleId) {
+        self.heard.push(Heard::Played(sound.raw()));
     }
     fn message(&mut self, text: &[u8]) {
         self.heard.push(Heard::Message(text_of(text)));

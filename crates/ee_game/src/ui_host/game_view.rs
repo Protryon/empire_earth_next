@@ -276,8 +276,8 @@ pub(crate) fn set_max_channels<C: Cpp + ?Sized>(c: &mut C, channels: u32) {
         let _ = manager.set_max_channels(channels);
     }
 }
-pub(crate) fn stop_sound<C: Cpp + ?Sized>(c: &mut C, sound: u32) {
-    if let (Some(manager), Some(sound)) = (sound_manager(c), InstanceId::from_raw(sound)) {
+pub(crate) fn stop_sound<C: Cpp + ?Sized>(c: &mut C, sound: InstanceId) {
+    if let Some(manager) = sound_manager(c) {
         manager.stop(sound, false);
     }
 }
