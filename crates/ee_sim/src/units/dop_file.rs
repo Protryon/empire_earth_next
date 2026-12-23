@@ -1,6 +1,7 @@
 //! Complex doppelgangers and first-tick contact restoration.
 //! The saved tail follows the base record and transform; pre-0xe6 saves omit the foundation byte.
 
+use crate::ids::{PlayerHandle, UnitHandle};
 use crate::units::dop_records::{Appearance, ImageEdit, Observation, RecordUpdate};
 use crate::units::obj_fields::EeUnitsComplexDopFields;
 use crate::units::rec;
@@ -135,15 +136,15 @@ fn tile_center(tile: [i32; 2], half: f32, height: impl FnOnce(f32, f32) -> f32) 
 
 /// The add pass cannot reenter. Revalidate saved identities after every
 /// unit's contacts have been cleared, then prepend peers in reverse order.
-pub(crate) fn restore_loaded_contacts(world: &mut crate::World, saved: Vec<(u64, u32, Vec<u32>)>) {
+pub(crate) fn restore_loaded_contacts(world: &mut crate::World, saved: Vec<(UnitHandle, u32, Vec<u32>)>) {
     use super::player_units::UnitQuery;
     for (unit, id, ids) in saved {
-        if UnitQuery::WorldId(id).resolve(world) != crate::ids::UnitHandle::from_u64(unit) {
+        if UnitQuery::WorldId(id).resolve(world) != Some(unit) {
             continue;
         }
         for id in ids.into_iter().rev() {
             if let Some(peer) = UnitQuery::WorldComplex(id).resolve(world) {
-                super::cu_cargo::add_contact_in(world, crate::ids::UnitHandle::from_u64(unit), Some(peer));
+                super::cu_cargo::add_contact_in(world, Some(unit), Some(peer));
             }
         }
     }
@@ -151,8 +152,8 @@ pub(crate) fn restore_loaded_contacts(world: &mut crate::World, saved: Vec<(u64,
 
 /// Resolve the image, including terrain placement, before delivering media.
 struct ObserveUnit {
-    unit: u64,
-    complex: u64,
+    unit: Option<UnitHandle>,
+    complex: Option<UnitHandle>,
 }
 
 impl RecordUpdate<u64> for ObserveUnit {
@@ -172,7 +173,7 @@ impl RecordUpdate<u64> for ObserveUnit {
                 source.map_or(GraphicObjectHandle::NONE, |u| crate::units::uu_body::linked_graphic(world, u, class))
             }
         };
-        let appearance = if complex != 0 {
+        let appearance = if complex.is_some() {
             Appearance::Complex(complex)
         } else {
             let (scale, half) = class.map(|c| (c.fields.mScale, c.fields.mTileSize as f32 * 0.5)).unwrap_or_default();
@@ -187,7 +188,7 @@ impl RecordUpdate<u64> for ObserveUnit {
 
 /// A simple image retains its source and sets the tile after media delivery.
 pub(super) struct PlaceImage {
-    unit: u64,
+    unit: Option<UnitHandle>,
     tile: u64,
 }
 
@@ -205,9 +206,19 @@ pub(super) enum PreparedImage {
 }
 
 impl super::dop_records::CreatedImage {
-    pub(super) fn initialize(self, world: &mut crate::World, unit: u64, player: u64) -> PreparedImage {
+    pub(super) fn initialize(
+        self,
+        world: &mut crate::World,
+        unit: Option<UnitHandle>,
+        player: Option<PlayerHandle>,
+    ) -> PreparedImage {
         let image = self.id;
-        let bound = super::dm_dop::Links { unit: Some(unit), player: Some(player), tile: None }.apply(world, image);
+        let bound = super::dm_dop::Links {
+            unit: Some(UnitHandle::opt_u64(unit)),
+            player: Some(PlayerHandle::opt_u64(player)),
+            tile: None,
+        }
+        .apply(world, image);
         let place = PlaceImage { unit, tile: self.tile };
         if bound.complex.is_none() {
             return PreparedImage::Simple(super::dm_dop::ImageMedia::read(world, bound.unit, false), place);

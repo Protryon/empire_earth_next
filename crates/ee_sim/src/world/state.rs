@@ -247,7 +247,7 @@ pub struct World {
     pub(crate) pending_towns: Option<std::sync::Arc<crate::units::town_save::PendingTowns>>,
     /// Loaded unit contact lists awaiting first-tick restore (moved from `units::dop_contacts::LOADED`).
     #[cfg_attr(test, allow(dead_code))]
-    pub(crate) dop_contacts_loaded: Vec<(u64, u32, Vec<u32>)>,
+    pub(crate) dop_contacts_loaded: Vec<(crate::ids::UnitHandle, u32, Vec<u32>)>,
     /// Loaded ghost unit records and made handles (moved from `units::world_save::GHOSTS`).
     pub(crate) world_save_ghosts: crate::units::world_save::Ghosts,
     /// Fanaticism pulsing color cache (moved from `units::cu_life::FANATICISM`).

@@ -3,7 +3,7 @@
 //! records, so resume by handle after each of those boundaries.
 
 use super::{Footprint, HiddenTile, ImageManager, ImageSource, Origin, Records, ShownTile, Unseen};
-use crate::ids::UnitHandle;
+use crate::ids::{PlayerHandle, UnitHandle};
 use crate::units::dm_dop::ImageMedia;
 use crate::units::dop_file::{PlaceImage, PreparedImage};
 use crate::units::dop_records::{NewImage, RecordUpdate};
@@ -24,7 +24,7 @@ impl ImageStore for crate::World {
     fn create_image(&mut self, ImageSource { unit, player }: ImageSource) -> Created {
         let image = NewImage::Live.apply(self, UnitHandle::from_u64(unit));
         let id = image.id;
-        match image.initialize(self, unit, player) {
+        match image.initialize(self, UnitHandle::from_u64(unit), PlayerHandle::from_u64(player)) {
             PreparedImage::Simple(media, place) => {
                 Created { id, media: media.model.is_some().then_some(media), place: Some(place) }
             }
