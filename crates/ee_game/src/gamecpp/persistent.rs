@@ -708,7 +708,7 @@ mod tests {
         let mut packed = MemFile::new(16, 1);
         let mut dest = MemFile::new(16, 1);
         assert_eq!(source.with_state(|s| s.write(b"abc")), Ok(3));
-        assert_eq!(source.save(packed.0), PF_OK);
+        assert_eq!(source.save(&mut packed.0), PF_OK);
         assert_eq!(packed.with_state(|s| s.set_position(0, 0)), Ok(()));
         assert_eq!(dest.load(&mut packed.0), PF_OK);
         assert_eq!(dest.with_state(|s| s.set_position(0, 0)), Ok(()));

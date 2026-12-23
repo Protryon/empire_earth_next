@@ -38,12 +38,12 @@ fn the_campaign_archive_and_header() {
     let sim_world = &mut ee_sim::World::new();
     let mut f = Fake::default();
     f.answer("data_find_file", &[30]);
-    assert!(add_campaign_archive(&mut f, true, b"c.eec", sim_world));
+    assert!(add_campaign_archive(&mut f, true, b"c.eec"));
     assert_eq!(f.calls(), "data_find_file(\"c.eec\")\ndata_add_archive(DataFile(\"30\"))\nset_data_paths()");
     // a file that is not the built-in campaign's: found, not added
     let mut f = Fake::default();
     f.answer("data_find_file", &[30]);
-    assert!(!add_campaign_archive(&mut f, false, b"c.eec", sim_world));
+    assert!(!add_campaign_archive(&mut f, false, b"c.eec"));
     assert_eq!(f.calls(), "data_find_file(\"c.eec\")");
     // the start: the media into the intro's manager, the file handed to it
     let mut f = Fake::default();

@@ -164,8 +164,8 @@ impl CampaignHost for Form {
     fn checksum(&mut self, _: &World) -> u32 {
         game_view::campaign_checksum(&mut Ffi)
     }
-    fn add_archive(&mut self, valid: bool, file: &[u8], world: &mut World) -> bool {
-        game_texts::add_campaign_archive(&mut Ffi, valid, file, world)
+    fn add_archive(&mut self, valid: bool, file: &[u8]) -> bool {
+        game_texts::add_campaign_archive(&mut Ffi, valid, file)
     }
     fn set_difficulty(&mut self, level: i32, world: &mut World) {
         game_calls::cs_set_difficulty(&mut Ffi, level, world);

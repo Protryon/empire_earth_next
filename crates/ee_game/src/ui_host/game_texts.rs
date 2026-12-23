@@ -122,12 +122,7 @@ pub(crate) fn load_campaign<C: Cpp + ?Sized>(c: &mut C, name: &[u8], sim_world: 
 }
 
 /// The campaign's file on the data path, a valid one's archive added to it: whether it was added.
-pub(crate) fn add_campaign_archive<C: Cpp + ?Sized>(
-    c: &mut C,
-    valid: bool,
-    name: &[u8],
-    sim_world: &mut ee_sim::World,
-) -> bool {
+pub(crate) fn add_campaign_archive<C: Cpp + ?Sized>(c: &mut C, valid: bool, name: &[u8]) -> bool {
     let Ok(file) = c.data_find_file(Text::of(name)) else { return false };
     if valid {
         c.data_add_archive(&file);

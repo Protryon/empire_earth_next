@@ -206,7 +206,7 @@ pub(crate) trait CampaignHost: CampaignView {
     fn update_checksum(&mut self, world: &mut World);
     fn checksum(&mut self, world: &World) -> u32;
     /// The campaign's file found and, when it is `valid`, its archive added to the data path: whether it was added.
-    fn add_archive(&mut self, valid: bool, file: &[u8], world: &mut World) -> bool;
+    fn add_archive(&mut self, valid: bool, file: &[u8]) -> bool;
     fn set_difficulty(&mut self, level: i32, world: &mut World);
     /// Whether the campaign's scenario is there and its header loads.
     fn scenario_loads(&mut self, name: &[u8], world: &mut World) -> bool;
@@ -361,7 +361,7 @@ fn refresh(host: &mut impl CampaignHost, built_in: Option<u32>, show_map: bool, 
         host.update_checksum(world);
         valid = expected == ANY_CHECKSUM || expected == host.checksum(world);
     }
-    if !host.add_archive(valid, &file, world) {
+    if !host.add_archive(valid, &file) {
         let error = host.string(SC_IDS_FILE_COULDNT_BE_OPENED, world);
         close_campaign_message(host, &error, &file);
         return;

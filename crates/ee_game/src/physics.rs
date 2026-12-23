@@ -22,8 +22,8 @@ use ee_sim::units::game_over::{VictoryCheck, VictoryEvent};
 use ee_sim::units::physics_tick::{CivNotice, CivTimer, PhysicsTick};
 use ee_sim::units::tick_driver::{CivilizationInputs, PathStep, TickDriver, TickLog, WeatherManager, WeatherStep};
 
-#[cfg(test)]
 use ee_base::fs::spec::FileSpec;
+#[cfg(test)]
 use ee_base::math::transform::RotationOrder;
 #[cfg(test)]
 use ee_base::math::types::{GeTransformation, GeVector};

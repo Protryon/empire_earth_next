@@ -330,7 +330,7 @@ impl CampaignHost for Driver {
     fn checksum(&mut self, _: &World) -> u32 {
         self.checksum
     }
-    fn add_archive(&mut self, valid: bool, file: &[u8], _: &mut World) -> bool {
+    fn add_archive(&mut self, valid: bool, file: &[u8]) -> bool {
         let found = self.find_file(file);
         let added = found && valid;
         if added {
