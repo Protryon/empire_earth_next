@@ -147,9 +147,7 @@ pub(super) fn bind_target(step: &mut DisasterStep<'_>, mut state: Target, sim_wo
                     None => Target::Failed,
                 };
             }
-            Pause::Move(action) => {
-                reset = action.deliver(step.owner, sim_world).and_then(crate::ids::UnitHandle::from_u64)
-            }
+            Pause::Move(action) => reset = action.deliver(step.owner, sim_world),
             Pause::Idle(unit) => volcano::Move::idle(step.owner, unit, sim_world),
             Pause::Release(last) => last.finish(step.owner, sim_world),
             Pause::Bound(result) => {

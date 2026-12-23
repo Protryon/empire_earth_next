@@ -5,7 +5,7 @@ use super::{
     super::{NativeComplex, NativeRoster, NativeUnitBase},
     NativeSetup, Phase,
 };
-use crate::ids::{PlayerHandle, UnitHandle};
+use crate::ids::PlayerHandle;
 use crate::{
     ids::{ActionHandle, PlayerId, SavedUnitId, StatsHandle},
     save_versions::LoadSource,
