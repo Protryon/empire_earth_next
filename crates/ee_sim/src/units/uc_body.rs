@@ -786,7 +786,7 @@ fn refresh_voice(world: &mut crate::World, unit: UnitRef, class: Option<UnitClas
     let Some(sound) = scheduled_sound(world, unit) else { return false };
     let params = super::uck_dispatch::SpatialSound::read(
         world,
-        unit.handle,
+        UnitHandle::from_u64(unit.handle),
         crate::units::unit_queries::DispatchClass::Given(class),
     )
     .parameters(world, sound);
@@ -1029,13 +1029,7 @@ pub trait UcHost {
         sim_world: &mut crate::World,
     ) {
         #[cfg(not(test))]
-        crate::units::uck_dispatch::game::launch_projectile(
-            self.action_owner(),
-            class,
-            UnitHandle::opt_u64(unit),
-            location,
-            sim_world,
-        );
+        crate::units::uck_dispatch::game::launch_projectile(self.action_owner(), class, unit, location, sim_world);
         #[cfg(test)]
         panic!("unexpected launch {class:?} {unit:?} {location:?}");
     }
@@ -1404,18 +1398,13 @@ pub trait UcHost {
         sim_world: &mut crate::World,
     ) {
         #[cfg(not(test))]
-        crate::units::uck_kinds::game::action_changed_in(
-            self.action_owner(),
-            class,
-            UnitHandle::opt_u64(unit),
-            sim_world,
-        );
+        crate::units::uck_kinds::game::action_changed_in(self.action_owner(), class, unit, sim_world);
         #[cfg(test)]
         panic!("unexpected action change for class {class:?} unit {unit:?}");
     }
     fn unit_action_changed(&mut self, unit: Option<UnitHandle>, sim_world: &mut crate::World) {
         #[cfg(not(test))]
-        crate::units::uck_kinds::game::current_action(self.action_owner(), UnitHandle::opt_u64(unit), true, sim_world);
+        crate::units::uck_kinds::game::current_action(self.action_owner(), unit, true, sim_world);
         #[cfg(test)]
         {
             let class = self.class_of_unit(unit);
@@ -2219,15 +2208,15 @@ pub(crate) mod game {
             player: i32,
             sim_world: &mut crate::World,
         ) -> Option<UnitHandle> {
-            UnitHandle::from_u64(crate::units::uck_dispatch::game::create_unit(
+            crate::units::uck_dispatch::game::create_unit(
                 self.records.owner,
                 class,
-                UnitHandle::opt_u64(creator),
+                creator,
                 tile,
                 player,
                 false,
                 sim_world,
-            ) as u64)
+            )
         }
     }
     impl PlacementHost for SessionGame<'_> {
@@ -2239,15 +2228,15 @@ pub(crate) mod game {
             player: i32,
             sim_world: &mut crate::World,
         ) -> Option<UnitHandle> {
-            UnitHandle::from_u64(crate::units::uck_dispatch::game::create_unit_at(
+            crate::units::uck_dispatch::game::create_unit_at(
                 self.records.owner,
                 class,
-                UnitHandle::opt_u64(creator),
+                creator,
                 Some(m),
                 i64::from(player),
                 0,
                 sim_world,
-            ) as u64)
+            )
         }
         fn placement_owner(&self) -> &dyn crate::world::game_hooks::GameWorld {
             self.records.owner
@@ -2275,7 +2264,11 @@ pub(crate) mod game {
                             let unit =
                                 crate::units::eu_more::create_simple(world, class, tile, PlayerHandle::opt_u64(player));
                             let refresh = if initialize {
-                                crate::units::uck_dispatch::game::initialize_simple(world, class, unit)
+                                crate::units::uck_dispatch::game::initialize_simple(
+                                    world,
+                                    class,
+                                    UnitHandle::from_u64(unit),
+                                )
                             } else {
                                 None
                             };

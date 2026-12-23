@@ -116,7 +116,7 @@ impl super::uu::SearchTerrain for super::uu_cases::View<'_> {
         let class = rec::unit_class_handle_in(world, target);
         let mut tiles = Vec::new();
         if virtual_call {
-            super::ucn_noted::surrounding_tiles_in(world, (class, UnitHandle::opt_u64(target)), &mut tiles, 1, false);
+            super::ucn_noted::surrounding_tiles_in(world, (class, target), &mut tiles, 1, false);
         } else {
             super::uc_rest::game::base_ring(world, (class, target), 1, false, &mut tiles);
         }

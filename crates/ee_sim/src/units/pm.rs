@@ -1288,7 +1288,8 @@ impl MovementEnd {
         if matches!(self, Self::WaypointHeight) {
             let next = RouteLeg::read(row)?.target;
             let class = class.map(crate::world::UnitClass::as_handle);
-            let height = super::ucn_noted::height_at_in(world, class, unit, [next.x, next.y, next.z]);
+            let height =
+                super::ucn_noted::height_at_in(world, class, UnitHandle::from_u64(unit), [next.x, next.y, next.z]);
             let cx = &mut super::rec::unit_mut_in(world, unit)?.complex;
             if cx.mHeight != height {
                 cx.mHeight = height;

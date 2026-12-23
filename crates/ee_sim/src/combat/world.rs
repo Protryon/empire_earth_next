@@ -1055,7 +1055,7 @@ impl<H: WorldHost> ShotHost for Stored<'_, H> {
         crate::units::ucs_shots::launch_stored(
             &mut crate::units::uc_body::game::Game::for_owner(self.action_session()),
             self.combat_class(),
-            UnitHandle::opt_u64(unit),
+            unit,
             sim_world,
         );
     }

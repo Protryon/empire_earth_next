@@ -333,7 +333,7 @@ mod game {
             ucn_noted::has_gather_point(
                 owner,
                 UnitQueries { class, unit: crate::ids::UnitHandle::from_u64(unit) },
-                resource,
+                crate::ids::UnitHandle::from_u64(resource),
                 sim_world,
             )
         })

@@ -40,8 +40,9 @@ git grep -hP "$Q" <commit> -- 'crates/ee_sim/src/units/cu_*' | wc -l
 | `uu*` | 742 | 57 |
 | `uc_*` | 373 | 18 |
 | `cls_*` | 348 | 28 |
+| `uc?_*`, `uc??_*` | 421 | 21 |
 
-Of the 23 left in `cu_*`, most are the host of the AI conditions (`UaiHost`, lane `rust-players1`), 3 are patrol groups, 2 are continent numbers, 2 are counts and 2 are graphics. The others are a test helper and the list of waiting workers that `uu_body` shuffles. The 57 left in `uu*` are lists of units (`Vec<u64>`, `&[u64]`), which many files outside this lane fill and read, continent numbers, and the test hosts' own maps. Of the 18 left in `uc_*`, 5 are in `uc_media.rs`, which is going away, 3 are continent numbers and the others are fields and helpers of the tests. Of the 28 left in `cls_*`, 12 are continent numbers, 5 are lists of units, 1 is a unit type and the others are fields and helpers of the tests.
+Of the 23 left in `cu_*`, most are the host of the AI conditions (`UaiHost`, lane `rust-players1`), 3 are patrol groups, 2 are continent numbers, 2 are counts and 2 are graphics. The others are a test helper and the list of waiting workers that `uu_body` shuffles. The 57 left in `uu*` are lists of units (`Vec<u64>`, `&[u64]`), which many files outside this lane fill and read, continent numbers, and the test hosts' own maps. Of the 18 left in `uc_*`, 5 are in `uc_media.rs`, which is going away, 3 are continent numbers and the others are fields and helpers of the tests. Of the 28 left in `cls_*`, 12 are continent numbers, 5 are lists of units, 1 is a unit type and the others are fields and helpers of the tests. The 21 left in `uc?_*` and `uc??_*` are 16 lists of units and 5 fields and helpers of the tests.
 
 ## Done
 
@@ -60,6 +61,8 @@ Of the 23 left in `cu_*`, most are the host of the AI conditions (`UaiHost`, lan
 7. `uc_*` (creation, animation, production, death) names units and players by their handles. Creating a unit answers `Option<UnitHandle>`. A creator is one `Option`: an absent creator and a creator that is no unit were always the same case. The class effect of a trail or a wake is a `GraphicEffectHandle`.
 
 8. `cls_*` (movement, flight, transports, gates, the conditions of the goal chooser) names units and players by their handles. The computer player that a path request must check for avoidance is an `Option<PlayerHandle>`.
+
+9. `uc?_*` and `uc??_*` (aircraft, buildings and gates, ground and naval units, creation by class, people, missiles and shots, transports, the notes) name units and players by their handles. A search for a resource answers `Option<UnitHandle>`. The search for a gate's enemy building answers with one `Option`: a unit that a tile lists always has a handle. The former owner of a converted unit is an `Option<PlayerHandle>`.
 
 ## Left for others
 

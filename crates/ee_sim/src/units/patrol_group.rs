@@ -662,16 +662,18 @@ impl<'a> Ffi<'a> {
     }
     fn create_point(&mut self, tile: [i32; 2], player: u32, sim_world: &mut crate::World) -> u64 {
         let owner = self.owner;
-        crate::units::uck_dispatch::game::create_from_slot(
-            owner,
-            crate::ids::ClassId::new(UNIT_TYPE_PATH_POINT),
-            tile,
-            player as i32,
-            sim_world,
+        crate::ids::UnitHandle::opt_u64(
+            crate::units::uck_dispatch::game::create_from_slot(
+                owner,
+                crate::ids::ClassId::new(UNIT_TYPE_PATH_POINT),
+                tile,
+                player as i32,
+                sim_world,
+            )
+            .unwrap_or_else(|| {
+                crate::units::uck_dispatch::game::create_unit(owner, None, None, tile, player as i32, false, sim_world)
+            }),
         )
-        .unwrap_or_else(|| {
-            crate::units::uck_dispatch::game::create_unit(owner, None, 0, tile, player as i32, false, sim_world)
-        }) as u64
     }
 }
 

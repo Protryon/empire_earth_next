@@ -63,7 +63,7 @@ impl CarrierHost for ClsGame<'_> {
         crate::units::uca_air::fly_to_goal(
             &mut crate::units::uc_body::game::Game::for_owner(self.owner),
             class,
-            UnitHandle::opt_u64(unit),
+            unit,
             [p.x, p.y, p.z],
             sim_world,
         );

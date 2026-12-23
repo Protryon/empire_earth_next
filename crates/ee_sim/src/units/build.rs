@@ -810,7 +810,7 @@ impl Construction for crate::World {
     #[cfg(not(test))]
     fn beside(&mut self, worker: UnitHandle, site: (Option<UnitClassHandle>, UnitHandle)) -> bool {
         let mut tiles = Vec::new();
-        super::ucn_noted::surrounding_tiles_in(self, (site.0, site.1.raw_u64()), &mut tiles, 1, false);
+        super::ucn_noted::surrounding_tiles_in(self, (site.0, Some(site.1)), &mut tiles, 1, false);
         let worker = self.units().get_by_handle(worker).expect("a live worker");
         tiles.contains(&[worker.rts.mTileX, worker.rts.mTileY])
     }

@@ -1430,7 +1430,8 @@ impl uu_reads::VolcanoSite {
             let class = world.class(actor.unit.mUnitClass.expect("displaced unit class")).expect("live class");
             let mut point = [x as f32 + 0.5, y as f32 + 0.5, z];
             if class.fields.mDomains & uu::k::UU_MOVEMENT_AIR != 0 {
-                point[2] = super::ucn_noted::height_at_in(world, Some(class.as_handle()), unit, point);
+                point[2] =
+                    super::ucn_noted::height_at_in(world, Some(class.as_handle()), UnitHandle::from_u64(unit), point);
             } else if map.terrain.is_valid_tile(x as u32, y as u32) {
                 point[2] = map.terrain.mesh_z(point[0], point[1]);
             }

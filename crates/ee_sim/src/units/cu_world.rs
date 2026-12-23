@@ -812,7 +812,7 @@ impl ContactMove {
             {
                 if follows_height(|field| Query::Class(field).get(world, unit)) {
                     let class = super::rec::unit_class_handle_in(world, unit);
-                    let height = super::ucn_noted::height_at_in(world, class, UnitHandle::opt_u64(unit), point);
+                    let height = super::ucn_noted::height_at_in(world, class, unit, point);
                     super::uc_body::UnitEdit::Height(height).apply_in(world, unit);
                 }
             }

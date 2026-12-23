@@ -43,7 +43,7 @@ impl Sequence {
                 LiveUpdate { owner, queries: self.queries(), capture: self.capture, conversion_due: false };
             let next = action.run(self.kind, self.target.frame, &mut effects, sim_world);
             if effects.conversion_due {
-                people::convert_due(owner, Some(self.class), self.target.unit.handle, sim_world);
+                people::convert_due(owner, Some(self.class), UnitHandle::from_u64(self.target.unit.handle), sim_world);
             }
             match next {
                 Some(next) => read = next,
@@ -357,7 +357,7 @@ impl UpdateSteps for LiveUpdate<'_> {
         people::hide_effects(
             &mut crate::units::uc_body::game::Game::for_owner(self.owner),
             self.queries.class,
-            self.queries.unit.handle,
+            UnitHandle::from_u64(self.queries.unit.handle),
             sim_world,
         );
     }
@@ -406,7 +406,7 @@ impl UpdateSteps for LiveUpdate<'_> {
         self.note(23, 0, 0, sim_world);
         update_wheels(
             &mut crate::units::uc_body::game::Game::for_owner(self.owner),
-            self.queries.unit.handle,
+            UnitHandle::from_u64(self.queries.unit.handle),
             sim_world,
         );
     }
@@ -489,7 +489,7 @@ impl UpdateSteps for LiveUpdate<'_> {
         update_resource_unit(
             &mut crate::units::uc_body::game::Game::for_owner(self.owner),
             self.queries.class,
-            self.queries.unit.handle,
+            UnitHandle::from_u64(self.queries.unit.handle),
             sim_world,
         );
     }
@@ -502,7 +502,7 @@ impl UpdateSteps for LiveUpdate<'_> {
         ucb_release::update_armed(
             &mut crate::units::uc_body::game::Game::for_owner(self.owner),
             self.queries.class,
-            self.queries.unit.handle,
+            UnitHandle::from_u64(self.queries.unit.handle),
             sim_world,
         );
     }

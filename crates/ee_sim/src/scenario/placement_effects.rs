@@ -607,7 +607,7 @@ impl PlacementPhase {
             Self::Started(area) => {
                 return Some(PlacementAction::Notify(
                     area,
-                    crate::units::uck_kinds::ActionChange::for_part(world, UnitHandle::opt_u64(handle)),
+                    crate::units::uck_kinds::ActionChange::for_part(world, handle),
                 ));
             }
             Self::Restore(area) => {
@@ -917,15 +917,15 @@ mod live {
                         create_wall(scene, run, class, owner, sim_world)
                     } else {
                         let point = &run.state.mCreateLocation;
-                        UnitHandle::from_u64(units::uck_dispatch::game::create_unit(
+                        units::uck_dispatch::game::create_unit(
                             scene.owner(),
                             class,
-                            0,
+                            None,
                             [point.x as i32, point.y as i32],
                             request.player,
                             false,
                             sim_world,
-                        ) as u64)
+                        )
                     };
                     Spawn::Prepare(request, unit, Creation::New)
                 }
@@ -1033,7 +1033,7 @@ mod tests {
         let owner = crate::scenario::world_views::TestOwner::new();
         owner.update(|world| {
             let (handle, control) = airport(world);
-            let old = Airport::resolve(world, UnitHandle::opt_u64(UnitHandle::from_u64(handle))).unwrap();
+            let old = Airport::resolve(world, handle).unwrap();
             world.units_mut().remove_by_handle(handle).unwrap();
             world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
             old.register(world);

@@ -750,13 +750,7 @@ pub(crate) mod game {
             m: [[f32; 4]; 4],
             sim_world: &mut crate::World,
         ) -> Option<UnitHandle> {
-            UnitHandle::from_u64(crate::units::uck_dispatch::game::produce_at(
-                self.records.owner,
-                UnitHandle::opt_u64(unit),
-                class,
-                m,
-                sim_world,
-            ))
+            crate::units::uck_dispatch::game::produce_at(self.records.owner, unit, class, m, sim_world)
         }
         fn finish_placement(
             &mut self,
@@ -978,12 +972,12 @@ pub(crate) mod game {
                     class?
                         .fields
                         .mIsParatrooperBomber
-                        .then(|| crate::units::uca_air::CarrierLoad::read(world, UnitHandle::opt_u64(carrier), -1))
+                        .then(|| crate::units::uca_air::CarrierLoad::read(world, carrier, -1))
                 },
                 sim_world,
             );
             if let Some(plan) = plan {
-                crate::units::uca_air::carrier_aircraft(self, UnitHandle::opt_u64(carrier), plan, sim_world);
+                crate::units::uca_air::carrier_aircraft(self, carrier, plan, sim_world);
             }
         }
     }

@@ -143,7 +143,7 @@ impl ActionReads<'_> {
             ucb_release::release_unit(
                 &mut crate::units::uc_body::game::Game::for_owner(self.owner),
                 class,
-                crate::ids::UnitHandle::opt_u64(unit),
+                unit,
                 sim_world,
             );
         }
@@ -179,12 +179,7 @@ impl ActionReads<'_> {
         {
             let unit = self.host.unit;
             let class = self.host.class;
-            crate::units::uck_dispatch::game::call_paratroop_plane(
-                self.owner,
-                class,
-                crate::ids::UnitHandle::opt_u64(unit),
-                sim_world,
-            );
+            crate::units::uck_dispatch::game::call_paratroop_plane(self.owner, class, unit, sim_world);
         }
     }
     pub(super) fn return_to_airport(&mut self, sim_world: &mut crate::World) {
@@ -196,7 +191,7 @@ impl ActionReads<'_> {
             uca_air::air_animal_return(
                 &mut crate::units::uc_body::game::Game::for_owner(self.owner),
                 class,
-                crate::ids::UnitHandle::opt_u64(unit),
+                unit,
                 sim_world,
             );
         }
@@ -210,7 +205,7 @@ impl ActionReads<'_> {
             uca_air::air_animal_path(
                 &mut crate::units::uc_body::game::Game::for_owner(self.owner),
                 class,
-                crate::ids::UnitHandle::opt_u64(unit),
+                unit,
                 sim_world,
             );
         }
@@ -416,7 +411,7 @@ impl ActionReads<'_> {
             crate::units::ucp_people::game::hide_effects(
                 &mut crate::units::uc_body::game::Game::for_owner(self.owner),
                 class,
-                crate::ids::UnitHandle::opt_u64(unit),
+                unit,
                 sim_world,
             );
         }
@@ -424,12 +419,7 @@ impl ActionReads<'_> {
     pub(super) fn class_action_changed(&mut self, sim_world: &mut crate::World) {
         self.note(ActionNote::ClassActionChanged, 0, 0, sim_world);
         #[cfg(not(test))]
-        crate::units::uck_kinds::game::action_changed_in(
-            self.owner,
-            self.host.class,
-            crate::ids::UnitHandle::opt_u64(self.host.unit),
-            sim_world,
-        );
+        crate::units::uck_kinds::game::action_changed_in(self.owner, self.host.class, self.host.unit, sim_world);
     }
     #[cfg(not(test))]
     fn prepare_goal(

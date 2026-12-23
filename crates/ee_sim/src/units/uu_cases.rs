@@ -594,7 +594,7 @@ mod game {
             );
         }
         fn action_changed(&mut self, unit: Option<UnitHandle>, sim_world: &mut crate::World) {
-            crate::units::uck_kinds::game::current_action(self.0, UnitHandle::opt_u64(unit), false, sim_world);
+            crate::units::uck_kinds::game::current_action(self.0, unit, false, sim_world);
         }
         fn kill(&mut self, unit: Option<UnitHandle>, sim_world: &mut crate::World) {
             crate::units::unit_calls::game::kill_for(self.0, UnitHandle::opt_u64(unit), false, false, false, sim_world);
@@ -627,14 +627,7 @@ mod game {
             foundation: bool,
             sim_world: &mut crate::World,
         ) -> Option<UnitHandle> {
-            UnitHandle::from_u64(crate::units::uck_dispatch::game::create_wall(
-                self.0,
-                class,
-                PlayerHandle::opt_u64(player),
-                [x, y],
-                foundation,
-                sim_world,
-            ))
+            crate::units::uck_dispatch::game::create_wall(self.0, class, player, [x, y], foundation, sim_world)
         }
         fn set_hit_points(&mut self, unit: Option<UnitHandle>, amount: i32, sim_world: &mut crate::World) {
             crate::units::eu_body::game::set_hit_points_in(

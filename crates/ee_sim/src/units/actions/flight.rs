@@ -10,7 +10,7 @@ impl ActionReads<'_> {
         self.note(ActionNote::ApproachCarrier, i64::from(landing), 0, sim_world);
         #[cfg(not(test))]
         {
-            let pair = (self.host.class, UnitHandle::opt_u64(self.host.unit));
+            let pair = (self.host.class, self.host.unit);
             air::approach_carrier(&mut Game::for_owner(self.owner), pair, landing, sim_world)
         }
     }
@@ -18,7 +18,7 @@ impl ActionReads<'_> {
         self.note(ActionNote::BoardCarrier, 0, 0, sim_world);
         #[cfg(not(test))]
         {
-            let pair = (self.host.class, UnitHandle::opt_u64(self.host.unit));
+            let pair = (self.host.class, self.host.unit);
             air::board_carrier(&mut Game::for_owner(self.owner), pair, sim_world)
         }
     }
@@ -26,7 +26,7 @@ impl ActionReads<'_> {
         self.note(ActionNote::TakeOffFromCarrier, 0, 0, sim_world);
         #[cfg(not(test))]
         {
-            let pair = (self.host.class, UnitHandle::opt_u64(self.host.unit));
+            let pair = (self.host.class, self.host.unit);
             air::take_off_from_carrier(&mut Game::for_owner(self.owner), pair, sim_world)
         }
     }
@@ -38,8 +38,8 @@ impl ActionReads<'_> {
         }
         #[cfg(not(test))]
         {
-            let pair = (self.host.class, UnitHandle::opt_u64(self.host.unit));
-            air::find_nearest_airport(&mut Game::for_owner(self.owner), pair, sim_world)
+            let pair = (self.host.class, self.host.unit);
+            UnitHandle::opt_u64(air::find_nearest_airport(&mut Game::for_owner(self.owner), pair, sim_world))
         }
     }
     pub(super) fn set_home_base_found(&mut self, airport: u64, sim_world: &mut crate::World) {
@@ -48,15 +48,15 @@ impl ActionReads<'_> {
         let _ = airport;
         #[cfg(not(test))]
         {
-            let pair = (self.host.class, UnitHandle::opt_u64(self.host.unit));
-            air::set_home_base_found(&mut Game::for_owner(self.owner), pair, airport, sim_world)
+            let pair = (self.host.class, self.host.unit);
+            air::set_home_base_found(&mut Game::for_owner(self.owner), pair, UnitHandle::from_u64(airport), sim_world)
         }
     }
     pub(super) fn approach_landing(&mut self, landing: bool, sim_world: &mut crate::World) {
         self.note(ActionNote::ApproachLanding, i64::from(landing), 0, sim_world);
         #[cfg(not(test))]
         {
-            let pair = (self.host.class, UnitHandle::opt_u64(self.host.unit));
+            let pair = (self.host.class, self.host.unit);
             air::approach_landing(&mut Game::for_owner(self.owner), pair, landing, sim_world)
         }
     }
@@ -64,7 +64,7 @@ impl ActionReads<'_> {
         self.note(ActionNote::SecondaryTarget, 0, 0, sim_world);
         #[cfg(not(test))]
         {
-            let pair = (self.host.class, UnitHandle::opt_u64(self.host.unit));
+            let pair = (self.host.class, self.host.unit);
             air::choose_secondary_target(&mut Game::for_owner(self.owner), pair, sim_world)
         }
     }
@@ -72,7 +72,7 @@ impl ActionReads<'_> {
         self.note(ActionNote::Takeoff, 0, 0, sim_world);
         #[cfg(not(test))]
         {
-            let pair = (self.host.class, UnitHandle::opt_u64(self.host.unit));
+            let pair = (self.host.class, self.host.unit);
             air::takeoff(&mut Game::for_owner(self.owner), pair, sim_world)
         }
     }
@@ -84,7 +84,7 @@ impl ActionReads<'_> {
         }
         #[cfg(not(test))]
         {
-            let pair = (self.host.class, UnitHandle::opt_u64(self.host.unit));
+            let pair = (self.host.class, self.host.unit);
             air::queue_landing(&mut Game::for_owner(self.owner), pair, sim_world)
         }
     }
@@ -92,7 +92,7 @@ impl ActionReads<'_> {
         self.note(ActionNote::BomberGroundGoal, 0, 0, sim_world);
         #[cfg(not(test))]
         {
-            let pair = (self.host.class, UnitHandle::opt_u64(self.host.unit));
+            let pair = (self.host.class, self.host.unit);
             air::bomber_ground_goal(&mut Game::for_owner(self.owner), pair, sim_world)
         }
     }
@@ -100,7 +100,7 @@ impl ActionReads<'_> {
         self.note(ActionNote::InitialAttackHeight, 0, 0, sim_world);
         #[cfg(not(test))]
         {
-            let pair = (self.host.class, UnitHandle::opt_u64(self.host.unit));
+            let pair = (self.host.class, self.host.unit);
             air::initial_attack_height(&mut Game::for_owner(self.owner), pair, sim_world)
         }
     }
@@ -108,7 +108,7 @@ impl ActionReads<'_> {
         self.note(ActionNote::ContactHere, i64::from(through_setter), 0, sim_world);
         #[cfg(not(test))]
         {
-            let pair = (self.host.class, UnitHandle::opt_u64(self.host.unit));
+            let pair = (self.host.class, self.host.unit);
             air::contact_here(&mut Game::for_owner(self.owner), pair, sim_world)
         }
     }
@@ -116,7 +116,7 @@ impl ActionReads<'_> {
         self.note(ActionNote::LandablePath, 0, 0, sim_world);
         #[cfg(not(test))]
         {
-            let pair = (self.host.class, UnitHandle::opt_u64(self.host.unit));
+            let pair = (self.host.class, self.host.unit);
             air::landable_path(&mut Game::for_owner(self.owner), pair, sim_world)
         }
     }
@@ -124,7 +124,7 @@ impl ActionReads<'_> {
         self.note(ActionNote::DeathRoll, i64::from(airplane), 0, sim_world);
         #[cfg(not(test))]
         {
-            let pair = (self.host.class, UnitHandle::opt_u64(self.host.unit));
+            let pair = (self.host.class, self.host.unit);
             if airplane {
                 air::death_roll(&mut Game::for_owner(self.owner), pair.0, pair.1, false, sim_world);
             } else {
@@ -136,7 +136,7 @@ impl ActionReads<'_> {
         self.note(ActionNote::HelicopterPath, variant as i64, 0, sim_world);
         #[cfg(not(test))]
         {
-            let pair = (self.host.class, UnitHandle::opt_u64(self.host.unit));
+            let pair = (self.host.class, self.host.unit);
             match variant {
                 super::Helicopter::Basic => {
                     air::helicopter_path(&mut Game::for_owner(self.owner), pair.0, pair.1, sim_world)
@@ -153,7 +153,7 @@ impl ActionReads<'_> {
                     crate::units::uc_rest::helicopter_priest_path(
                         &mut Game::for_owner(self.owner),
                         pair.0,
-                        UnitHandle::from_u64(pair.1),
+                        pair.1,
                         sim_world,
                     );
                 }
@@ -164,16 +164,11 @@ impl ActionReads<'_> {
         self.note(ActionNote::HoldingPattern, i64::from(spaceship), 0, sim_world);
         #[cfg(not(test))]
         {
-            let pair = (self.host.class, UnitHandle::opt_u64(self.host.unit));
+            let pair = (self.host.class, self.host.unit);
             if spaceship {
                 air::spaceship_holding(&mut Game::for_owner(self.owner), pair.0, pair.1, sim_world);
             } else {
-                crate::units::cls_carrier_host::ee_units_cr_holding_pattern(
-                    self.owner,
-                    pair.0,
-                    UnitHandle::from_u64(pair.1),
-                    sim_world,
-                );
+                crate::units::cls_carrier_host::ee_units_cr_holding_pattern(self.owner, pair.0, pair.1, sim_world);
             }
         }
     }

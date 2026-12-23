@@ -761,7 +761,7 @@ impl CloakChange {
     }
     pub(crate) fn apply_in(self, units: &mut crate::world::unit::Units, unit: u64) {
         match self {
-            Self::Opacity(value) => super::uca_air::set_opacity(units, unit, value),
+            Self::Opacity(value) => super::uca_air::set_opacity(units, crate::ids::UnitHandle::from_u64(unit), value),
             Self::Cloakable(on) => set_cloakable_chain(units, unit, on),
             Self::Cloaked(on) => set_cloaked_chain(units, unit, on),
         }

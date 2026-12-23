@@ -12,18 +12,18 @@ use ee_base::math::um::floor;
 /// request between these reads may have changed the current goal.
 struct ImpactTarget<'a> {
     world: &'a crate::World,
-    unit: u64,
-    target: u64,
+    unit: Option<UnitHandle>,
+    target: Option<UnitHandle>,
 }
 
 impl<'a> ImpactTarget<'a> {
-    fn read(world: &'a crate::World, unit: u64) -> Self {
+    fn read(world: &'a crate::World, unit: Option<UnitHandle>) -> Self {
         let goal = super::rec::unit_in(world, unit).and_then(|u| u.complex.mGoalState);
         let target = match world.goals().kind_state(goal) {
             Some(crate::world::GoalKind::AttackUnit(attack)) => UnitHandle::opt_u64(attack.target),
             _ => 0,
         };
-        Self { world, unit, target }
+        Self { world, unit, target: UnitHandle::from_u64(target) }
     }
 
     fn summary(&self) -> EeCombatImpactTarget {
@@ -43,12 +43,12 @@ impl<'a> ImpactTarget<'a> {
         use super::rec::{self, MapSource};
         let tile = |id| rec::tile_handle_in(self.world, rec::unit_in(self.world, id).and_then(|u| u.rts.mTile));
         let projectile = tile(self.unit);
-        if rec::complex_handle_in(self.world, self.target) == 0 {
+        if rec::complex_of(self.world, self.target).is_none() {
             return projectile == tile(self.target);
         }
         let handle = MapSource::Published.select(self.world).map_or(0, |m| m.as_handle());
         let map = MapSource::Active(handle).select(self.world);
-        super::uc_rest::linked_parts(self.world, UnitHandle::from_u64(self.target)).any(|part| {
+        super::uc_rest::linked_parts(self.world, self.target).any(|part| {
             let size = part.unit.mUnitClass.and_then(|id| self.world.class(id)).map_or(0, |c| c.fields.mTileSize);
             if size == 1 {
                 return projectile == rec::tile_handle_in(self.world, part.rts.mTile);
@@ -68,15 +68,15 @@ impl<'a> ImpactTarget<'a> {
 
 /// Only these operations run after the formula has been recorded.
 pub(crate) trait ImpactActions: PlacementHost {
-    fn attack_ground(&mut self, unit: u64, point: [f32; 3], sim_world: &mut crate::World);
-    fn decal(&mut self, unit: u64, point: [f32; 3], sim_world: &mut crate::World);
-    fn place(&mut self, unit: u64, point: [f32; 3], sim_world: &mut crate::World);
+    fn attack_ground(&mut self, unit: Option<UnitHandle>, point: [f32; 3], sim_world: &mut crate::World);
+    fn decal(&mut self, unit: Option<UnitHandle>, point: [f32; 3], sim_world: &mut crate::World);
+    fn place(&mut self, unit: Option<UnitHandle>, point: [f32; 3], sim_world: &mut crate::World);
 }
 
 struct Terrain<'w> {
     world: &'w crate::World,
     class: Option<UnitClassHandle>,
-    unit: u64,
+    unit: Option<UnitHandle>,
     location: Option<[f32; 3]>,
 }
 
@@ -118,7 +118,7 @@ impl ImpactHost for Terrain<'_> {
 /// footprint and terrain are evaluated against the world after it returns.
 struct ImpactRequest {
     class: Option<UnitClassHandle>,
-    unit: u64,
+    unit: Option<UnitHandle>,
     input: EeCombatImpactIn,
     trace: FormulaTrace,
 }
@@ -129,14 +129,19 @@ enum ImpactPhase {
 }
 
 struct ImpactResult {
-    unit: u64,
+    unit: Option<UnitHandle>,
     input: EeCombatImpactIn,
     output: EeCombatImpactOut,
     trace: FormulaTrace,
 }
 
 impl ImpactRequest {
-    fn start(world: &crate::World, class: Option<UnitClassHandle>, unit: u64, water: bool) -> Option<ImpactPhase> {
+    fn start(
+        world: &crate::World,
+        class: Option<UnitClassHandle>,
+        unit: Option<UnitHandle>,
+        water: bool,
+    ) -> Option<ImpactPhase> {
         use super::kinds::*;
         let kinds = super::uck_dispatch::class_kinds(world, class);
         let actor = rec::unit_in(world, unit);
@@ -155,7 +160,8 @@ impl ImpactRequest {
             }
             if !water {
                 input.flight_time = actor.map_or(0, |u| u.complex.mFlightTime);
-                let launcher = super::player_upgrades::launcher_in(world, unit).unwrap_or_default().unit_type;
+                let launcher =
+                    super::player_upgrades::launcher_in(world, UnitHandle::opt_u64(unit)).unwrap_or_default().unit_type;
                 input.launcher_cp_base = i32::from(launcher == 749);
                 input.launcher_missile_base = i32::from(launcher == 67);
             }
@@ -209,9 +215,9 @@ impl ImpactResult {
         if output.place != 0 {
             h.place(unit, input.position, sim_world);
             let mut t = GeTransformation::IDENTITY;
-            h.read_transform(UnitHandle::from_u64(unit), &mut t.m, sim_world);
+            h.read_transform(unit, &mut t.m, sim_world);
             t.m[2][3] += output.offset;
-            h.update_unit_tile(UnitHandle::from_u64(unit), &t.m, sim_world);
+            h.update_unit_tile(unit, &t.m, sim_world);
         }
         if output.decal != 0 {
             let mut at = input.position;
@@ -228,7 +234,7 @@ impl ImpactResult {
 pub fn check_impact(
     owner: &dyn crate::world::game_hooks::GameWorld,
     class: Option<UnitClassHandle>,
-    unit: u64,
+    unit: Option<UnitHandle>,
     water: bool,
     sim_world: &mut crate::World,
 ) -> bool {
@@ -245,7 +251,12 @@ pub(crate) struct PreparedImpact(Option<ImpactPhase>);
 
 #[cfg(not(test))]
 impl PreparedImpact {
-    pub(crate) fn read(world: &crate::World, class: Option<UnitClassHandle>, unit: u64, water: bool) -> Self {
+    pub(crate) fn read(
+        world: &crate::World,
+        class: Option<UnitClassHandle>,
+        unit: Option<UnitHandle>,
+        water: bool,
+    ) -> Self {
         Self(ImpactRequest::start(world, class, unit, water))
     }
 
@@ -284,12 +295,12 @@ struct ImpactSite<'a> {
 }
 
 impl<'a> ImpactSite<'a> {
-    fn for_order(world: &'a crate::World, unit: u64) -> Option<Self> {
+    fn for_order(world: &'a crate::World, unit: Option<UnitHandle>) -> Option<Self> {
         let published = rec::order_map(world).map_or(0, |map| map.handle());
         Self::new(world, unit, published)
     }
 
-    fn new(world: &'a crate::World, unit: u64, published: u64) -> Option<Self> {
+    fn new(world: &'a crate::World, unit: Option<UnitHandle>, published: u64) -> Option<Self> {
         let id = world.units().id_of_handle(unit)?;
         let unit = crate::world::UnitView::from_world_id(world, id)?;
         let motion = &world.units().get(id)?.complex;
@@ -320,17 +331,17 @@ impl<'a> ImpactSite<'a> {
 
 #[cfg(not(test))]
 impl ImpactActions for super::uc_body::game::SessionGame<'_> {
-    fn attack_ground(&mut self, unit: u64, point: [f32; 3], sim_world: &mut crate::World) {
-        crate::units::uc_host_fwd::erupt_at(self.records.owner, UnitHandle::from_u64(unit), point, sim_world);
+    fn attack_ground(&mut self, unit: Option<UnitHandle>, point: [f32; 3], sim_world: &mut crate::World) {
+        crate::units::uc_host_fwd::erupt_at(self.records.owner, unit, point, sim_world);
     }
-    fn decal(&mut self, unit: u64, [x, y, z]: [f32; 3], sim_world: &mut crate::World) {
+    fn decal(&mut self, unit: Option<UnitHandle>, [x, y, z]: [f32; 3], sim_world: &mut crate::World) {
         crate::units::pm_host::SurfaceImpact::Decal(ee_base::math::types::Ge3DPoint { x, y, z }).apply(
             self.records.owner,
-            unit,
+            UnitHandle::opt_u64(unit),
             sim_world,
         );
     }
-    fn place(&mut self, unit: u64, point: [f32; 3], sim_world: &mut crate::World) {
+    fn place(&mut self, unit: Option<UnitHandle>, point: [f32; 3], sim_world: &mut crate::World) {
         use super::eu_more::UnitRecords;
         self.records.records(|world| crate::units::cu_more::place_on_ground(world, unit, point), sim_world);
     }

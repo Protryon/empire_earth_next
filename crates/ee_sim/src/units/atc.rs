@@ -43,10 +43,16 @@ pub(super) fn controller(world: &crate::World, unit: &crate::world::Unit, kind: 
 
 /// Resolve a single slot and the aircraft's container together. Setting a
 /// home can change both, so the next slot needs a new snapshot.
-pub(super) fn airport_slot(world: &crate::World, control: AtcId, index: u32, aircraft: u64) -> Option<(u64, u64)> {
+pub(super) fn airport_slot(
+    world: &crate::World,
+    control: AtcId,
+    index: u32,
+    aircraft: Option<crate::ids::UnitHandle>,
+) -> Option<(Option<crate::ids::UnitHandle>, Option<crate::ids::UnitHandle>)> {
     let slot = world.atcs().get(control)?.slots.get(index as usize)?;
     let container = world.units().get_by_handle(aircraft).and_then(|u| u.complex.mContainer);
-    Some((world.units().handle_of_opt(slot.airport.live()), world.units().handle_of_opt(container)))
+    let units = world.units();
+    Some((slot.airport.live().and_then(|id| units.key_of(id)), container.and_then(|id| units.key_of(id))))
 }
 
 /// A complex unit in a control's lists. A load only knows its saved ID. `RepairPointers` binds it to the arena.
