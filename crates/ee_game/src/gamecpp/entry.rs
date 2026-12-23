@@ -377,13 +377,13 @@ fn load_game(owner: &'static crate::sim_world::WorldCell, name: &[u8], sim_world
             + gobj::OPT_MAP_TYPE;
         wstr::assign(map_type, &file_bytes);
         owner.lobby_lock.write_unlock();
-        crate::gamecpp::records::edit_g_state_options(|r| r.mIsMultiplayer = false);
+        crate::gamecpp::records::edit_state_options(|r| r.mIsMultiplayer = false);
         super::entry_new_server(owner);
         if let Some(s) = super::net::global().server {
             s.start_threads().ok();
         }
         super::session_objs::with_current_server(|t| t.mNumLoadResponses = 0);
-        crate::gamecpp::records::edit_g_state_options(|r| r.mLoadType = 2);
+        crate::gamecpp::records::edit_state_options(|r| r.mLoadType = 2);
         super::net::global().sv_set(ee_net::net::ffi_server::EeNetSvSet::Ping, 0);
         super::session_objs::with_current_server(|t| t.mLoadState = 1);
         if let Some(manager) = crate::ui_runtime::ui_objects::manager() {

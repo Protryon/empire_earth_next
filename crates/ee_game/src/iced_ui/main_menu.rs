@@ -102,10 +102,10 @@ pub(crate) const HOT_KEYS: [HotKey; 2] = [
 ];
 
 /// The screen event of form 12's control `control` (the fixture's `click 12 n`, EE-SIM's), if it has one.
-pub(crate) fn control_event(control: u32) -> Option<u32> {
+pub(crate) fn control_event(control: u32) -> Option<MenuCommand> {
     match control {
-        TEST_CONTROL => Some(MenuCommand::TestButton.event()),
-        n => BUTTONS.get(n as usize).map(|b| b.command.event()),
+        TEST_CONTROL => Some(MenuCommand::TestButton),
+        n => BUTTONS.get(n as usize).map(|b| b.command),
     }
 }
 

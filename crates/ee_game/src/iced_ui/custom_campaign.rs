@@ -73,7 +73,9 @@ impl Action {
     /// Update the screen model and return the one event to run before the next action in the batch.
     pub(super) fn apply(self, model: &mut super::nav::Model) -> Option<Command> {
         match self {
-            Self::SelectCampaign(line) => model.list_select(CTL_CAMPAIGN_LIST, line, true).and_then(Command::decode),
+            Self::SelectCampaign(line) => {
+                model.list_select(CTL_CAMPAIGN_LIST, line, true).and_then(|event| Command::decode(event.number()))
+            }
             Self::Accept => Some(Command::Accept),
             Self::Cancel => Some(Command::Cancel),
         }

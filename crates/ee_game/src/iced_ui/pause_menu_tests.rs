@@ -40,8 +40,8 @@ impl FakeOptionsHost {
     /// The menu's open run, then its texts read from the model.
     fn opened(mut self, sim_world: &mut ee_sim::World) -> (Texts, Model) {
         let state = std::cell::RefCell::new(crate::menu::main_game_options::MainGameOptions::new());
-        let open = crate::menu::main_game_options::EE_SCREENS_GO_OPEN;
-        assert_eq!(crate::menu::main_game_options::dispatch(&mut self, &state, open, sim_world), Some(0));
+        let open = crate::menu::main_game_options::OptionsEvent::Open;
+        assert_eq!(crate::menu::main_game_options::dispatch(&mut self, &state, open, sim_world), 0);
         assert!(self.paused_on_open);
         let model = self.model.clone();
         (Texts::read(&mut self, &model, sim_world), model)
@@ -70,7 +70,7 @@ impl OptionsHost for FakeOptionsHost {
     fn exit_game(&mut self, _world: &mut ee_sim::World) {
         unreachable!("opening the options form cannot invoke exit_game");
     }
-    fn post_event(&mut self, _event: u32) {
+    fn post_event(&mut self, _event: crate::menu::menu_event::MenuEvent) {
         unreachable!("opening the options form cannot invoke post_event");
     }
 
@@ -89,7 +89,7 @@ impl OptionsHost for FakeOptionsHost {
     fn set_settings_open_event(&mut self, _event: u32) {
         unreachable!("opening the options form cannot invoke set_settings_open_event");
     }
-    fn ask(&mut self, _text: &[u8], _yes: u32) {
+    fn ask(&mut self, _text: &[u8], _yes: OptionsEvent) {
         unreachable!("opening the options form cannot invoke ask");
     }
     fn message(&mut self, _text: &[u8]) {
@@ -125,11 +125,11 @@ impl OptionsHost for FakeOptionsHost {
     fn clear_hot_keys(&mut self) {
         self.model.clear_hot_keys();
     }
-    fn add_hot_key(&mut self, key: u32, event: u32) {
+    fn add_hot_key(&mut self, key: u32, event: OptionsEvent) {
         use crate::iced_ui::nav::HotKey;
-        self.model.add_hot_key(HotKey { key, modifier: HotKey::NO_MODIFIER, event });
+        self.model.add_hot_key(HotKey { key, modifier: HotKey::NO_MODIFIER, event: event.into() });
     }
-    fn set_button_event(&mut self, button: Button, event: u32) {
+    fn set_button_event(&mut self, button: Button, event: OptionsEvent) {
         self.model.set_trigger(button.control(), crate::iced_ui::nav::Trigger::ButtonUp, event);
     }
     fn show_button(&mut self, button: Button, shown: bool) {
@@ -194,7 +194,7 @@ fn set_texts_clears_hover_and_updates_mode() {
     t.labels[10] = "Return to Editor".into();
     s.set_texts(t);
     assert_eq!(s.help, None);
-    assert_eq!(s.event_for_button(10), EE_SCREENS_GO_RETURN_TO_EDITOR);
+    assert_eq!(s.event_for_button(10), OptionsEvent::ReturnToEditor);
 }
 
 #[test]
@@ -203,13 +203,13 @@ fn texts_read_single_player_host() {
     let (t, model) = FakeOptionsHost { is_server: true, ..Default::default() }.opened(sim_world);
     assert_eq!(
         model.hot_key(1, crate::iced_ui::nav::HotKey::NO_MODIFIER),
-        Some(EE_SCREENS_GO_RETURN_TO_GAME),
+        Some(OptionsEvent::ReturnToGame.into()),
         "Escape returns to the game"
     );
-    assert_eq!(model.trigger(10, crate::iced_ui::nav::Trigger::ButtonUp), Some(EE_SCREENS_GO_EXIT));
+    assert_eq!(model.trigger(10, crate::iced_ui::nav::Trigger::ButtonUp), Some(OptionsEvent::Exit.into()));
     assert_eq!(
         model.trigger(7, crate::iced_ui::nav::Trigger::ButtonUp),
-        Some(EE_SCREENS_GO_SAVE_GAME),
+        Some(OptionsEvent::SaveGame.into()),
         "the host saves"
     );
     assert_eq!(t.labels[0], "S7129");
@@ -232,7 +232,7 @@ fn texts_read_paused_multiplayer_client_and_editor() {
 
     let editor = FakeOptionsHost { is_server: true, in_editor: true, hide_resign: true, ..Default::default() };
     let (te, model) = editor.opened(sim_world);
-    assert_eq!(model.trigger(10, crate::iced_ui::nav::Trigger::ButtonUp), Some(EE_SCREENS_GO_RETURN_TO_EDITOR));
+    assert_eq!(model.trigger(10, crate::iced_ui::nav::Trigger::ButtonUp), Some(OptionsEvent::ReturnToEditor.into()));
     assert!(te.in_editor);
     assert!(!te.visible[1]); // Resign hidden
     assert_eq!(te.labels[10], "S31257"); // Return to Editor
@@ -262,7 +262,7 @@ fn every_visible_button_clicks_to_its_event() {
         let label = LABELS[n];
         let mut ui = simulator(&s);
         ui.click(label).unwrap_or_else(|e| panic!("{label}: {e:?}"));
-        let presses: Vec<u32> =
+        let presses: Vec<OptionsEvent> =
             ui.into_messages().filter_map(|m| if let Message::Press(e) = m { Some(e) } else { None }).collect();
         assert_eq!(presses, vec![b.event], "{label}");
     }
@@ -277,9 +277,9 @@ fn editor_mode_exit_button_clicks_return_to_editor() {
     let s = PauseMenu::new(Assets::synthetic(), t);
     let mut ui = simulator(&s);
     ui.click("Return to Editor").expect("Return to Editor button");
-    let presses: Vec<u32> =
+    let presses: Vec<OptionsEvent> =
         ui.into_messages().filter_map(|m| if let Message::Press(e) = m { Some(e) } else { None }).collect();
-    assert_eq!(presses, vec![EE_SCREENS_GO_RETURN_TO_EDITOR]);
+    assert_eq!(presses, vec![OptionsEvent::ReturnToEditor]);
 }
 
 #[test]
@@ -386,16 +386,6 @@ fn pixels_plain_hovered_and_multiplayer() {
         check(&mut ui, "pause_menu_multiplayer")
     };
     assert_ne!(plain, mp);
-}
-
-#[test]
-fn every_button_event_is_a_valid_toolkit_options_event() {
-    use crate::menu::main_game_options::is_options_event;
-    let s = screen_sp();
-    for (i, button) in BUTTONS.iter().enumerate() {
-        let ev = s.event_for_button(i);
-        assert!(is_options_event(ev), "button {i} ({}): {ev:#x}", button.key);
-    }
 }
 
 #[test]

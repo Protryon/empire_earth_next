@@ -262,8 +262,6 @@ On `4bebbaf3e0`, before the camera, the effect tables and the minimap:
 Not run on either merge: the oracle, the save and load matrix, the cost comparison, `tools/gates.sh`, a windowed tour and
 an editor session. The minimap's display needs the last two.
 
-Not measured: how often a real game publishes a snapshot.
-
 ## Live runs (2026-12-22)
 
 On `0237d13ab2` (the World's lock in `ee_game`; before the records' step 4 and the clock), a random game with two computer
@@ -290,4 +288,21 @@ communications tick.
 Thirteen tests failed on that commit, all in test code: a support function that read the store inside its own borrow, and
 five tests that relied on a clock or a header outliving its World. The next commit ports them.
 
-Not measured: how often a real game publishes the minimap's snapshot.
+## Live runs (2026-12-23)
+
+- **The minimap**: 42 snapshots for 2,400 drawing calls in 133 s of game time with orders, about 1 in 60. Each copied one
+  cell layer of 8 KiB, never the terrain.
+- **Restarts**: 20 of 20 in one run came back at the save's clock, and both computer players acted after each.
+- **Loads over a running game** left units of the old game in the World and aborted the quit: PORT_LEARNINGS.md "A load
+  tears the old game down while the new one is already in the World". With the fix, four quick loads, a restart and a quit
+  end with exit code 0 and an empty World, and the editor exercise with its test game passes.
+- **A load compared** (EE-SIM with a trial hook that is not committed; seed 2, saved at 600 s, loaded over the running
+  game three times at 900 s, played to 1,500 s): with and without the fix the checksums are equal at every communications
+  tick both runs have, and equal to the continued game's up to its end at 902 s. Against the save loaded in a fresh
+  process only `oos` differs, by 3 at every tick, with and without the fix: it counts the inputs handled, and a load over
+  a running game keeps that count. The World held 1,012, 1,219 and 1,435 units after the three loads without the fix, and
+  793 each time with it.
+- **A new game from the menu after a load** starts, saves and loads, and the quit ends with exit code 0.
+- **The terrain's fog without a branch** (`terrain_pass.rs`): `render_compare.py`'s core set, 27 shots, tolerance 0. 26 are
+  equal to the bit, `stone-fog-edge` among them. `stone-volcano-later` differs by 1 in 0.05 % of its pixels; two runs of
+  the old build differ there by 2 in 0.08 %. After the same play the game held 339 MB instead of about 1,500 MB.

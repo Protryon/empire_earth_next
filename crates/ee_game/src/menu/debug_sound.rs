@@ -1,12 +1,5 @@
 //! Debug sound controls for the first selected unit. Form 22 adjusts ten
 //! sound levels and shows each changed level beside its slider.
-//! Numeric events are accepted for queued controls and replay.
-
-pub const EE_SCREENS_DSU_ADJUST: u32 = 0x1601;
-/// The last kind's event (`EE_SCREENS_DSU_ADJUST + 9`).
-pub const EE_SCREENS_DSU_ADJUST_LAST: u32 = 0x160a;
-/// The close button (`EEDSUIHideDebugSoundPanel`): the top form popped.
-pub const EE_SCREENS_DSU_HIDE: u32 = 0x160b;
 
 /// Slider order matches the ten controls of form 22.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -45,13 +38,28 @@ pub enum Command {
 }
 
 impl Command {
-    /// A queued control event can lack a slider source.
-    pub fn decode(event: u32, range: Option<i32>) -> Option<Self> {
-        match event {
-            EE_SCREENS_DSU_HIDE => Some(Self::Close),
-            EE_SCREENS_DSU_ADJUST..=EE_SCREENS_DSU_ADJUST_LAST => {
-                Some(Self::Adjust { slider: Slider::ALL[(event - EE_SCREENS_DSU_ADJUST) as usize], range })
-            }
+    /// A numbered event has no slider value.
+    pub(crate) fn from_number(number: u32) -> Option<Self> {
+        match number {
+            0x1601..=0x160a => Some(Self::Adjust { slider: Slider::ALL[(number - 0x1601) as usize], range: None }),
+            0x160b => Some(Self::Close),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn number(self) -> u32 {
+        match self {
+            Self::Adjust { slider, .. } => 0x1601 + slider as u32,
+            Self::Close => 0x160b,
+        }
+    }
+
+    /// The command of a row of `dbuicontrolevents`.
+    #[cfg(test)]
+    pub(crate) fn of_control(id: u32, range: Option<i32>) -> Option<Self> {
+        match id {
+            107..=116 => Some(Self::Adjust { slider: Slider::ALL[(id - 107) as usize], range }),
+            117 => Some(Self::Close),
             _ => None,
         }
     }
@@ -77,24 +85,8 @@ pub trait DebugSoundHost {
     fn close(&mut self, sim_world: &mut ee_sim::World);
 }
 
-/// The debug sound panel's event code for a control event id (107..116 the sliders, 117 the close button), 0 for
-/// another form's.
-pub fn event_for_control(id: u32) -> u32 {
-    match id {
-        107..=116 => EE_SCREENS_DSU_ADJUST + (id - 107),
-        117 => EE_SCREENS_DSU_HIDE,
-        _ => 0,
-    }
-}
-
-/// Decode queued controls and preserve their ProcessEvent return values.
-pub fn dispatch(h: &mut impl DebugSoundHost, event: u32, range: Option<i32>, world: &mut ee_sim::World) -> Option<i32> {
-    let command = Command::decode(event, range)?;
-    Some(if execute(h, command, world) { 0 } else { 3 })
-}
-
 /// The slider runs from loud (0) to quiet (100). A missing sound or slider
-/// returns ProcessEvent failure without changing the value label.
+/// returns false without changing the value label.
 pub fn execute(h: &mut impl DebugSoundHost, command: Command, sim_world: &mut ee_sim::World) -> bool {
     match command {
         Command::Close => h.close(sim_world),
@@ -120,12 +112,13 @@ mod tests {
 
     #[test]
     fn events() {
-        assert_eq!(event_for_control(107), EE_SCREENS_DSU_ADJUST);
-        assert_eq!(event_for_control(116), EE_SCREENS_DSU_ADJUST_LAST);
-        assert_eq!(event_for_control(117), EE_SCREENS_DSU_HIDE);
-        assert_eq!(Command::decode(0, None), None);
-        assert_eq!(Command::decode(EE_SCREENS_DSU_HIDE, Some(50)), Some(Command::Close));
-        assert_eq!(event_for_control(106), 0);
-        assert_eq!(event_for_control(118), 0);
+        for (id, number) in [(107, 0x1601), (116, 0x160a), (117, 0x160b)] {
+            let command = Command::of_control(id, None).unwrap();
+            assert_eq!(command.number(), number);
+            assert_eq!(Command::from_number(number), Some(command));
+        }
+        assert_eq!(Command::from_number(0), None);
+        assert_eq!(Command::of_control(106, None), None);
+        assert_eq!(Command::of_control(118, None), None);
     }
 }

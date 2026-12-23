@@ -3,17 +3,20 @@
 //! Copy facts out before callbacks can replace an object or switch sessions.
 
 use ee_sim::app::options_fields::EeAppOptionsFields;
-use ee_sim::ids::{PlayerKey, UnitClassHandle, UnitHandle, UnitHandleKey};
+use ee_sim::ids::{CalamityClassHandle, PlayerKey, UnitClassHandle, UnitHandle, UnitHandleKey};
+use ee_sim::tech::calamity_class::EeCalamityClassFields;
 use ee_sim::world::player::Player;
 use ee_sim::world::player_fields::{EeUnitsPlayerSaved, EeUnitsRtsPlayerFields};
 use ee_sim::world::unit::Unit;
 
 use super::P;
 
-pub use super::global_objects::{calamity_class, contagion_functor, edit_calamity_class, edit_contagion_functor};
 pub use super::global_objects::{edit_options, edit_options_player, options, options_player, with_options};
-pub use super::global_objects::{edit_state, state_record, with_state};
-pub use super::global_objects::{edit_state_checksum, with_state_checksum};
+
+/// The numbers of a live calamity class.
+pub fn calamity_class(class: Option<CalamityClassHandle>, sim_world: &ee_sim::World) -> &EeCalamityClassFields {
+    &sim_world.calamity_class_records.get(CalamityClassHandle::opt_raw(class)).expect("live record key").fields
+}
 
 /// A copy of the world's game options' plain members.
 pub fn world_options(w: P) -> EeAppOptionsFields {
@@ -124,24 +127,19 @@ pub fn world_options_ptr(w: P) -> P {
     w + core::mem::offset_of!(super::global_objects::WorldM, mGameOptions)
 }
 
-/// `&st->mGameOptions` (a game state's `EEGameOptions`; every `EEGameState` has gGameState's layout, global_objects.rs).
-pub fn state_options_ptr(st: P) -> P {
-    st + super::global_objects::STATE_OPTIONS
+/// The staged game's options.
+pub fn state_options_ptr() -> P {
+    super::global_objects::state() + super::global_objects::STATE_OPTIONS
 }
 
-/// A copy of a game state's options' plain members.
-pub fn state_options(st: P) -> EeAppOptionsFields {
-    options(state_options_ptr(st))
+/// A copy of the staged game's options' plain members.
+pub fn state_options() -> EeAppOptionsFields {
+    options(state_options_ptr())
 }
 
-/// Change a game state's options' plain members.
-pub fn edit_state_options<R>(st: P, f: impl FnOnce(&mut EeAppOptionsFields) -> R) -> R {
-    edit_options(state_options_ptr(st), f)
-}
-
-/// Change `gGameState.mGameOptions`' plain members.
-pub fn edit_g_state_options<R>(f: impl FnOnce(&mut EeAppOptionsFields) -> R) -> R {
-    edit_state_options(super::global_objects::state(), f)
+/// Change the staged game's options' plain members.
+pub fn edit_state_options<R>(f: impl FnOnce(&mut EeAppOptionsFields) -> R) -> R {
+    edit_options(state_options_ptr(), f)
 }
 
 /// A short-lived snapshot of the published map and game slots, including players
