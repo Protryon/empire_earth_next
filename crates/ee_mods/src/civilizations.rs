@@ -10,7 +10,7 @@ use crate::things::{Arg, Done, Key, RowRef, Things, EPOCH_GIVEN};
 use crate::upgrade_line::{technology, BUTTONS};
 use ee_data::node::{Kind, Node};
 use ee_data::traits::{tag_key, CivilizationMods, DeclaredCivilization, LayerMode, Look, LookModel, Replacement};
-use ee_data::traits::{TextureLayer, Trait};
+use ee_data::traits::{Retexture, TextureLayer, Trait};
 use std::collections::BTreeMap;
 use std::fs;
 
@@ -33,8 +33,22 @@ pub struct Declarations {
     layers: Vec<(String, Laid)>,
     /// The premade civilizations scripts have a handle of, by their files' names.
     named: Vec<String>,
+    /// The retextures that every player has (`ee.retexture`), in the mods' order.
+    retextures: Vec<Painted>,
+    pub camera: CameraShape,
     /// The map sizes that scripts added (`rules`): the mod's id, and the name.
     pub map_sizes: Vec<(String, String)>,
+}
+
+/// What mods say of the camera (`ee.camera_shape`): of each field what the last one said.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct CameraShape {
+    /// In degrees, in place of the game's 30.
+    pub field_of_view: Option<f32>,
+    /// How far the normal view goes at the normal zoom, in place of the game's 35.
+    pub view_distance: Option<f32>,
+    /// Where the fog starts, as a part of the distance at which the view ends.
+    pub fog_start: Option<f32>,
 }
 
 #[derive(Clone, Debug)]
@@ -47,6 +61,15 @@ struct Declared {
     replacements: Vec<(RowRef, RowRef)>,
     looks: Vec<Drawn>,
     layers: Vec<Laid>,
+    retextures: Vec<Painted>,
+}
+
+/// A unit with another texture.
+#[derive(Clone, Debug)]
+struct Painted {
+    unit: RowRef,
+    texture: String,
+    epochs: Epochs,
 }
 
 #[derive(Clone, Debug)]
@@ -322,6 +345,7 @@ impl Things {
             replacements: Vec::new(),
             looks: Vec::new(),
             layers: Vec::new(),
+            retextures: Vec::new(),
         };
         for (key, value) in table(options, &format!("{what}: what the trait does"))? {
             let Key::Name(key) = key else { return Err(format!("{what}: an entry is name = value")) };
@@ -355,8 +379,21 @@ impl Things {
                         made.layers.push(self.layer(name, layer, &what)?);
                     }
                 }
+                "retexture" => {
+                    for paint in one_or_more(value) {
+                        let [unit, texture] = places(paint)[..] else {
+                            return Err(format!(
+                                "{what}: retexture is {{ a unit, \"textures\\\\name\", from = epoch }}, or a list of such"
+                            ));
+                        };
+                        let paint = self.painted(unit, texture, paint, &format!("{what}: retexture"))?;
+                        made.retextures.push(paint);
+                    }
+                }
                 _ => {
-                    return Err(format!("{what}: a trait has no {key} (tags, replace_unit, look_of, texture_layers)"));
+                    return Err(format!(
+                        "{what}: a trait has no {key} (tags, replace_unit, look_of, texture_layers, retexture)"
+                    ))
                 }
             }
         }
@@ -381,6 +418,7 @@ impl Things {
             replacements: Vec::new(),
             looks: Vec::new(),
             layers: Vec::new(),
+            retextures: Vec::new(),
         });
         Ok(TagTrait(self.declared.traits.len() - 1))
     }
@@ -413,6 +451,73 @@ impl Things {
         let layer = self.layer(name, options, "ee.texture_layer(name, { color = ... })")?;
         self.declared.layers.push((m.folder.clone(), layer));
         Ok(())
+    }
+
+    /// `tag:retexture("Inf02 - Spearman", "textures\\men_egypt", { from = ee.epochs.bronze })`
+    pub fn tag_retexture(&mut self, TagTrait(at): TagTrait, unit: &Arg, texture: &Arg, options: &Arg) -> Done<()> {
+        let paint =
+            self.painted(unit, texture, options, "civilization_tag:retexture(unit, texture, { from = epoch })")?;
+        self.declared.traits[at].retextures.push(paint);
+        Ok(())
+    }
+
+    /// `ee.retexture(unit, texture, { from = epoch, to = epoch })`: for every player, a cosmetic mod's too.
+    pub fn retexture(&mut self, unit: &Arg, texture: &Arg, options: &Arg) -> Done<()> {
+        let paint = self.painted(unit, texture, options, "ee.retexture(unit, texture, { from = epoch })")?;
+        self.declared.retextures.push(paint);
+        Ok(())
+    }
+
+    fn painted(&mut self, unit: &Arg, texture: &Arg, options: &Arg, what: &str) -> Done<Painted> {
+        let unit = self.named_row(units(), unit, what)?;
+        let texture = if let Arg::Text(_) = texture { texture.text() } else { None };
+        let texture = texture.filter(|t| !t.is_empty() && !t.contains('|'));
+        let texture = texture
+            .ok_or_else(|| format!("{what}: a retexture names a texture (\"textures\\\\name\"), without a '|'"))?;
+        let epochs = self.epochs(options, "a retexture", what)?;
+        if let Epochs::Range(Some(from), Some(to)) = &epochs {
+            let mut place = |serial: Serial| {
+                let kind = KindId::of(TECH_TREE).expect("epochs are a kind");
+                self.epoch_number(&Arg::Row(RowRef { kind, serial }))
+            };
+            if place(*to) < place(*from) {
+                return Err(format!("{what}: a retexture's to is an age before its from"));
+            }
+        }
+        let texture = texture.replace('/', "\\");
+        let base = [".sst", ".tga", ".png"].into_iter().find(|end| texture.to_ascii_lowercase().ends_with(end));
+        let texture = texture[..texture.len() - base.map_or(0, str::len)].to_string();
+        Ok(Painted { unit, texture, epochs })
+    }
+
+    /// `ee.camera_shape { field_of_view = 50, view_distance = 100, fog_start = 0.5 }`
+    pub fn camera_shape(&mut self, value: &Arg) -> Done<CameraShape> {
+        let what = "ee.camera_shape";
+        let mut shape = CameraShape::default();
+        for (key, value) in table(value, &format!("{what}: what the camera has"))? {
+            let Key::Name(key) = key else { return Err(format!("{what}: an entry is name = value")) };
+            let Arg::Number(n) = value else { return Err(format!("{what}: {key} is a number")) };
+            let n = *n as f32;
+            let (field, fits, rule) = match key.as_str() {
+                "field_of_view" => (&mut shape.field_of_view, n > 0.0 && n < 180.0, "above 0 and below 180 degrees"),
+                "view_distance" => (&mut shape.view_distance, n > 0.0 && n.is_finite(), "above 0"),
+                "fog_start" => (
+                    &mut shape.fog_start,
+                    n > 0.0 && n < 1.0,
+                    "above 0 and below 1 (a fraction of the rear clipping distance)",
+                ),
+                _ => return Err(format!("{what}: no {key} (field_of_view, view_distance, fog_start)")),
+            };
+            if !fits {
+                return Err(format!("{what}: {key} is {rule}"));
+            }
+            *field = Some(n);
+        }
+        let camera = &mut self.declared.camera;
+        camera.field_of_view = shape.field_of_view.or(camera.field_of_view);
+        camera.view_distance = shape.view_distance.or(camera.view_distance);
+        camera.fog_start = shape.fog_start.or(camera.fog_start);
+        Ok(shape)
     }
 
     /// A declared trait's name among all mods': the mod's own of that name, or `other mod's id/name`.
@@ -452,14 +557,21 @@ impl Things {
         if unit == model {
             return Err(format!("{what}: a unit drawn as itself"));
         }
-        for (key, _) in named(options) {
-            if !EPOCH_FIELDS.contains(&key) {
-                return Err(format!("{what}: a look has no {key} (from, to, ages)"));
-            }
-        }
-        let epochs = self.epochs_of(options, "a look", what)?;
+        let epochs = self.epochs(options, "a look", what)?;
         into.looks.push(Drawn { unit, model, epochs });
         Ok(())
+    }
+
+    /// The epochs that a look or a retexture is for, which has no other options.
+    fn epochs(&mut self, options: &Arg, of: &str, what: &str) -> Done<Epochs> {
+        for (key, _) in named(options) {
+            if !EPOCH_FIELDS.contains(&key) {
+                return Err(format!("{what}: {of} has no {key} (from, to, ages)"));
+            }
+        }
+        // (`resolve` counts them, also when no script touches the table)
+        self.db.open(TECH_TREE)?;
+        self.epochs_of(options, of, what)
     }
 
     /// The epochs of a declaration: its `from` and `to`, or its `ages`.
@@ -705,10 +817,14 @@ pub fn resolve(
     declared: &Declarations,
     civilizations: Resolved,
     log: &mut Vec<String>,
-) -> CivilizationMods {
+) -> (CivilizationMods, Vec<Retexture>) {
     let unit = |row: RowRef| number_in(db, UNITS, row.serial, "mUnitType");
     let epoch = |row: Serial| number_in(db, TECH_TREE, row, "mID");
     let last = last_epoch(db);
+    let painted = |paint: &Painted| {
+        let epochs = epoch_places(db, &paint.epochs);
+        Some(Retexture { unit: unit(paint.unit)?, texture: paint.texture.clone(), epochs })
+    };
     let mut lost = |of: &Declared, what: &str| {
         log.push(format!("{}: its trait \"{}\": {what} is not there any more, left out", of.owner, of.name));
     };
@@ -747,6 +863,12 @@ pub fn resolve(
                 None => lost(t, "each unit of a texture layer"),
             }
         }
+        for paint in &t.retextures {
+            match painted(paint) {
+                Some(paint) => made.retextures.push(paint),
+                None => lost(t, "a unit it paints"),
+            }
+        }
         traits.push(made);
     }
     let powers_id = civilizations.powers_id;
@@ -766,7 +888,14 @@ pub fn resolve(
         }
     });
     let declared_civilizations = added.collect();
-    CivilizationMods { traits, tags: declared.tags.clone(), declared: declared_civilizations, premades: Vec::new() }
+    let of_everyone = declared.retextures.iter().filter_map(painted).collect();
+    let civilizations = CivilizationMods {
+        traits,
+        tags: declared.tags.clone(),
+        declared: declared_civilizations,
+        premades: Vec::new(),
+    };
+    (civilizations, of_everyone)
 }
 
 fn number_in(db: &Database, table: &str, row: Serial, field: &str) -> Option<i32> {

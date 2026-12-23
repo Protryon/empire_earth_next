@@ -15,7 +15,8 @@ With --chat-smoke: a staging chat line each way.
 With --share-file saved: the host saves the game, both leave it and the host hosts another that plays the save. The
 joiner runs on a second stage without the save, so it can only have it from the host's pocket lobby.
 With --mods DIR both ends run with the mods in DIR (those with DefaultOn=1). --joiner-without-mods gives them to the
-host only: the run passes when the join is refused with a message.
+host only: the run passes when the join is refused with a message. --host-only-mods is the same for cosmetic mods, with
+which the game must be joined and stay in step.
 With --return-via-summary, the joiner exits through the pause menu and the post-game summary.
 Both the summary and the resumed LAN lobby must draw before the run passes (the joiner back on the LAN page, out of
 the game).
@@ -1145,7 +1146,7 @@ def exercise_lan(a, info=None):
         stage_command_mod(fixture_game.STAGE)
     if a.mod_map:
         stage_map_mod(fixture_game.STAGE)
-    if a.joiner_without_mods:
+    if a.joiner_without_mods or a.host_only_mods:
         joiner_stage = fixture_game.second_stage('joiner')
         shutil.rmtree(joiner_stage / 'Mods')
     if a.share_file:
@@ -1236,6 +1237,8 @@ def main():
     ap.add_argument('--mods', type=pathlib.Path, help='a folder of mods for both ends (each on by its DefaultOn=1)')
     ap.add_argument('--mod-command', action='store_true',
                     help='a small mod for both ends, whose command each player sends once the game runs')
+    ap.add_argument('--host-only-mods', action='store_true',
+                    help='only the host has the --mods, all of them cosmetic: the game is played in step all the same')
     ap.add_argument('--mod-map', action='store_true',
                     help='play on the random map and the map size of a mod')
     ap.add_argument('--joiner-without-mods', action='store_true',
@@ -1258,8 +1261,8 @@ def main():
         ap.error('--return-via-summary requires a played LAN match')
     if a.share_file and a.lobby_only:
         ap.error('--share-file needs a played LAN match')
-    if a.joiner_without_mods and (not a.mods or a.share_file):
-        ap.error('--joiner-without-mods needs --mods, and no --share-file')
+    if (a.joiner_without_mods or a.host_only_mods) and (not a.mods or a.share_file):
+        ap.error('--joiner-without-mods and --host-only-mods need --mods, and no --share-file')
     if a.launch_holds and not a.lobby_only:
         ap.error('--launch-holds needs --lobby-only')
     if not a.exe.exists():

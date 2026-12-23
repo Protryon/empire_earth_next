@@ -48958,6 +48958,16 @@ first, its stack walk can fault again before ASan can resolve the original acces
   depends on into a copy of the shader each time the uniform is set, and frees the copies only with the pipeline.
 - **Fix:** no branch on a uniform in a shader drawn every frame: compute both values and `select` one.
 
+## lavapipe can draw one frame for ever with anisotropic textures (2026-12-23)
+
+- **Seen:** under Xvfb the picture stopped a minute into a game, in 5 of 26 runs, once without mods. The simulation and
+  the interface went on. One `llvmpipe` thread was at 100 %, in the loop of Mesa 22.3's anisotropic filter; the
+  drawing thread waited for it in `Queue::submit`.
+- **For a live run on the processor**, set `graphics.texture_filtering: 1` (`--config graphics.texture_filtering=1`):
+  none of 8 such runs stopped. It says nothing of real graphics cards, which do this filter in hardware.
+- A window of 818 x 614 is no good for tests either: the fixture's clicks on the map were not taken. Give Xvfb
+  1280 x 960 and leave the window mode alone.
+
 ## The HUD's texts showed through the dialogs that had left the old toolkit (2026-12-23)
 
 - **Seen:** with Diplomacy open, the selected unit's nation and hit points shone through the panel. Neither the original
