@@ -3065,12 +3065,7 @@ mod work_site_tests {
         use super::super::load::Replacement;
         let (old, new) = (cases[0].0, cases[1].0);
         assert_eq!(
-            host.owner.update(|sim_world| host.replacement(
-                UnitHandle::from_u64(old).unwrap(),
-                UnitHandle::from_u64(new),
-                None,
-                sim_world
-            )),
+            host.owner.update(|sim_world| host.replacement(old, Some(new), None, sim_world)),
             Replacement::SamePlayer
         );
         for (handle, queue, kind) in cases {
@@ -3080,21 +3075,11 @@ mod work_site_tests {
                 Replacement::SamePlayer
             };
             assert_eq!(
-                host.owner.update(|sim_world| host.replacement(
-                    UnitHandle::from_u64(old).unwrap(),
-                    UnitHandle::from_u64(new),
-                    Some(handle),
-                    sim_world
-                )),
+                host.owner.update(|sim_world| host.replacement(old, Some(new), Some(handle), sim_world)),
                 expected
             );
             assert_eq!(
-                host.owner.update(|sim_world| host.replacement(
-                    UnitHandle::from_u64(old).unwrap(),
-                    UnitHandle::from_u64(new),
-                    None,
-                    sim_world
-                )),
+                host.owner.update(|sim_world| host.replacement(old, Some(new), None, sim_world)),
                 Replacement::SamePlayer
             );
             assert_eq!(
@@ -3248,7 +3233,7 @@ mod work_site_tests {
             let (tile, _) = map.take_next_tile(0.).unwrap();
             map.set_grid_slot(3, y, Some(tile));
         }
-        map.tile_mut(3, 4).unwrap().add_unit_raw(farm);
+        map.tile_mut(3, 4).unwrap().add_unit_raw(farm.raw_u64());
         world.install_map(map);
         let session = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
         let table = EeUnitsGoalHost::default();
@@ -3540,7 +3525,10 @@ mod work_site_tests {
         assert_eq!(host.owner.update(|sim_world| host.transport_class(unit, sim_world)), Some(ship_class));
         let before = host.owner.update(|sim_world| host.carrier(unit, sim_world));
         assert_eq!(before.unloading, super::super::ucx_transports::UnloadPlan::Transport { tower: false });
-        assert_eq!((before.unit, before.class, before.first, before.count), (unit, Some(ship_class), passenger, 1));
+        assert_eq!(
+            (before.unit, before.class, before.first, before.count),
+            (unit, Some(ship_class), passenger.raw_u64(), 1)
+        );
         assert_eq!(
             (before.range, before.kind, before.teleporter),
             (3.25, super::super::unload::TRANSPORT_CLASS, false)

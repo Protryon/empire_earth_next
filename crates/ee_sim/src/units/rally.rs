@@ -548,7 +548,7 @@ mod tests {
         EeUnitRecord {
             id,
             owner: id >> 24,
-            player: player as u64,
+            player: PlayerHandle::from_u64(player as u64),
             object_kind: EE_OBJECT_COMPLEX_UNIT,
             unit_type,
             category,
@@ -561,10 +561,10 @@ mod tests {
 
     fn host() -> MockHost {
         let mut h = MockHost::default();
-        h.players.insert(P as u64, PlayerRecord { id: 1, ..Default::default() });
+        h.players.insert(PlayerHandle::from_u64(P as u64).unwrap(), PlayerRecord { id: 1, ..Default::default() });
         let mut enemy = PlayerRecord { id: 2, ..Default::default() };
         enemy.enemies[1] = 1;
-        h.players.insert(Q as u64, enemy);
+        h.players.insert(PlayerHandle::from_u64(Q as u64).unwrap(), enemy);
         h
     }
 
@@ -585,9 +585,9 @@ mod tests {
         let airport = 0x0100_0001;
         let plane = 0x0100_0002;
         let enemy = 0x0200_0001;
-        h.units.insert_unit(airport, unit(airport, P, UNIT_TYPE_AIRPORT, 0x13));
-        h.units.insert_unit(plane, unit(plane, P, 0x100, CATEGORY_AIRPLANE));
-        h.units.insert_unit(enemy, unit(enemy, Q, 0x10, 1));
+        h.units.insert(airport, unit(airport, P, UNIT_TYPE_AIRPORT, 0x13));
+        h.units.insert(plane, unit(plane, P, 0x100, CATEGORY_AIRPLANE));
+        h.units.insert(enemy, unit(enemy, Q, 0x10, 1));
         h.groups.insert(S, vec![airport, plane]);
         h.seen.push(enemy);
         h.attackable.push(enemy);
@@ -607,8 +607,8 @@ mod tests {
         let mut h = host();
         let airport = 0x0100_0001;
         let own = 0x0100_0003;
-        h.units.insert_unit(airport, unit(airport, P, UNIT_TYPE_AIRPORT, 0x13));
-        h.units.insert_unit(own, unit(own, P, 0x10, 1));
+        h.units.insert(airport, unit(airport, P, UNIT_TYPE_AIRPORT, 0x13));
+        h.units.insert(own, unit(own, P, 0x10, 1));
         h.groups.insert(S, vec![airport]);
         set_airport_command(&mut h, r(P), r(S), 3.0, 4.0, 12, own as i32, true, sim_world);
         assert_eq!(queues(&h), vec![(airport, 1, 3)]);
@@ -633,8 +633,8 @@ mod tests {
         let mut h = host();
         let airport = 0x0100_0001;
         let enemy = 0x0200_0001;
-        h.units.insert_unit(airport, unit(airport, P, UNIT_TYPE_AIRPORT, 0x13));
-        h.units.insert_unit(enemy, unit(enemy, Q, 0x10, 1));
+        h.units.insert(airport, unit(airport, P, UNIT_TYPE_AIRPORT, 0x13));
+        h.units.insert(enemy, unit(enemy, Q, 0x10, 1));
         h.groups.insert(S, vec![airport]);
         set_airport_command(&mut h, r(P), r(S), 3.0, 4.0, 8, enemy as i32, false, sim_world);
         assert_eq!(queues(&h), vec![(airport, 1, 1)]);
@@ -658,14 +658,14 @@ mod tests {
         let soldier = 0x0100_0002;
         let tree = 0x0000_0005;
         let enemy = 0x0200_0001;
-        h.units.insert_unit(barracks, unit(barracks, P, 0x30, 0x13));
-        h.units.insert_unit(soldier, unit(soldier, P, 0x30, 0x13));
+        h.units.insert(barracks, unit(barracks, P, 0x30, 0x13));
+        h.units.insert(soldier, unit(soldier, P, 0x30, 0x13));
         let mut t = unit(tree, 0, 0x99, 0x1f);
         t.resource_amount = 50;
-        h.units.insert_unit(tree, t);
+        h.units.insert(tree, t);
         // gaia's tree, not the owner's: gathered when it is off the tiles
         h.off_tiles.push(tree);
-        h.units.insert_unit(enemy, unit(enemy, Q, 0x10, 1));
+        h.units.insert(enemy, unit(enemy, Q, 0x10, 1));
         h.groups.insert(S, vec![barracks, soldier]);
         h.selections.insert(P, S);
         // a resource: gather, target marker
@@ -707,8 +707,8 @@ mod tests {
         let mut h = host();
         let barracks = 0x0100_0001;
         let pilot = 0x0200_0003;
-        h.units.insert_unit(barracks, unit(barracks, P, 0x30, 0x13));
-        h.units.insert_unit(pilot, unit(pilot, Q, 0x10, CATEGORY_AIRPLANE));
+        h.units.insert(barracks, unit(barracks, P, 0x30, 0x13));
+        h.units.insert(pilot, unit(pilot, Q, 0x10, CATEGORY_AIRPLANE));
         h.off_tiles.push(pilot);
         h.ghosts.push(pilot);
         h.targetable.push(pilot);
@@ -729,11 +729,11 @@ mod tests {
         let airport = 0x0100_0001;
         let plane = 0x0100_0002;
         let tower = 0x0100_0003;
-        h.units.insert_unit(airport, unit(airport, P, UNIT_TYPE_AIRPORT, 0x13));
+        h.units.insert(airport, unit(airport, P, UNIT_TYPE_AIRPORT, 0x13));
         let mut p = unit(plane, P, 0x101, CATEGORY_AIRPLANE);
         p.command = ACTION_IDLE;
-        h.units.insert_unit(plane, p);
-        h.units.insert_unit(tower, unit(tower, P, 0x31, 0x13));
+        h.units.insert(plane, p);
+        h.units.insert(tower, unit(tower, P, 0x31, 0x13));
         h.groups.insert(S, vec![airport, plane]);
         h.selections.insert(P, S);
         h.shares_rally.push(plane);
@@ -751,7 +751,7 @@ mod tests {
         assert_eq!(queues(&h), [four(airport), four(plane)].concat());
         // a carrier's rally point: the aircraft's queues 0 and 1, take off from idle
         let carrier = 0x0100_0004;
-        h.units.insert_unit(carrier, unit(carrier, P, 0x60, 0x9));
+        h.units.insert(carrier, unit(carrier, P, 0x60, 0x9));
         h.groups.insert(S, vec![carrier, plane]);
         h.calls.clear();
         set_rally_goal(&mut h, r(P), carrier, 1.0, 2.0, -1, false, sim_world);
@@ -774,12 +774,12 @@ mod tests {
         let dock = 0x0100_0001;
         let ship = 0x0100_0002;
         let house = 0x0100_0003;
-        h.units.insert_unit(dock, unit(dock, P, 0x50, 0x13));
-        h.units.insert_unit(ship, unit(ship, P, 0x50, 0x9));
+        h.units.insert(dock, unit(dock, P, 0x50, 0x13));
+        h.units.insert(ship, unit(ship, P, 0x50, 0x9));
         let mut b = unit(house, P, 0x33, 0x13);
         b.land_building = 1;
         b.hit_points = 10;
-        h.units.insert_unit(house, b);
+        h.units.insert(house, b);
         h.max_hp.insert(house, 100);
         h.num_queues.insert(ship, 1);
         h.groups.insert(S, vec![dock, ship]);
@@ -799,10 +799,10 @@ mod tests {
         let yard = 0x0100_0003;
         let plane = 0x0100_0004;
         let soldier = 0x0100_0005;
-        h.units.insert_unit(airport, unit(airport, P, UNIT_TYPE_AIRPORT, 0x13));
-        h.units.insert_unit(carrier, unit(carrier, P, 0x77, CATEGORY_NAVAL_BUILDING));
-        h.units.insert_unit(yard, unit(yard, P, UNIT_TYPE_NAVY_YARD, CATEGORY_NAVAL_BUILDING));
-        h.units.insert_unit(plane, unit(plane, P, 0x101, CATEGORY_AIRPLANE));
+        h.units.insert(airport, unit(airport, P, UNIT_TYPE_AIRPORT, 0x13));
+        h.units.insert(carrier, unit(carrier, P, 0x77, CATEGORY_NAVAL_BUILDING));
+        h.units.insert(yard, unit(yard, P, UNIT_TYPE_NAVY_YARD, CATEGORY_NAVAL_BUILDING));
+        h.units.insert(plane, unit(plane, P, 0x101, CATEGORY_AIRPLANE));
         h.objects.insert(soldier, unit(soldier, P, 0x10, 1));
         h.air_traffic.insert(carrier, 2);
         h.groups.insert(S, vec![airport, carrier, yard, plane, soldier]);
@@ -852,14 +852,14 @@ mod tests {
         f.command = ACTION_FLY;
         f.tile_x = 7;
         f.tile_y = 9;
-        h.units.insert_unit(flying, f);
+        h.units.insert(flying, f);
         let mut l = unit(landing, P, 0x101, CATEGORY_PLANET_SPACESHIP);
         l.command = 1011;
-        h.units.insert_unit(landing, l);
-        h.units.insert_unit(soldier, unit(soldier, P, 0x10, 1));
+        h.units.insert(landing, l);
+        h.units.insert(soldier, unit(soldier, P, 0x10, 1));
         let mut d = unit(dead, P, 0x10, 1);
         d.hit_points = 0;
-        h.units.insert_unit(dead, d);
+        h.units.insert(dead, d);
         h.groups.insert(S, vec![flying, landing, soldier, dead]);
         h.specs = true;
         stop_active_group(&mut h, r(S), sim_world);

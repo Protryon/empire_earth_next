@@ -484,20 +484,20 @@ mod tests {
             let (part, _) = w.units_mut().insert(linked, false);
             let mut unit = Box::new(Unit::new(false));
             unit.unit.mComplexUnit = Some(part);
-            let (parent, handle) = w.units_mut().insert(unit, false);
-            w.unit_ids.register(editor_id, handle as usize);
+            let (parent, handle) = w.units_mut().insert_unit(unit, false);
+            w.unit_ids.register(editor_id, handle.raw());
             (parent, handle, part)
         });
         let matrix = [[42.; 4]; 4];
         assert!(EditTarget::EditorUnit(u32::MAX).set_transform(matrix, sim_world).is_none());
         let direct = [[13.; 4]; 4];
-        EditTarget::Direct(UnitHandle::from_u64(handle)).set_transform(direct, sim_world).unwrap();
+        EditTarget::Direct(Some(handle)).set_transform(direct, sim_world).unwrap();
         EditTarget::EditorUnit(editor_id).set_transform(matrix, sim_world).unwrap();
         with_world_mut(|w| {
-            assert_eq!(ready_placed_unit(w, UnitHandle::from_u64(handle)), None);
+            assert_eq!(ready_placed_unit(w, Some(handle)), None);
             assert_eq!(w.units().get(part).unwrap().complex.mReloadTimer, 17);
             w.units_mut().get_mut(parent).unwrap().rts.mTileNode = crate::ids::TileNodeHandle::from_u64(1);
-            ready_placed_unit(w, UnitHandle::from_u64(handle)).unwrap();
+            ready_placed_unit(w, Some(handle)).unwrap();
             let linked = w.units().get(part).unwrap();
             assert_eq!(linked.physical_model.location.m, matrix);
             assert_eq!(linked.complex.mPower, 0); // absent stats
@@ -507,10 +507,10 @@ mod tests {
         });
         assert_eq!(EditTarget::EditorUnit(editor_id).set_transform(matrix, sim_world), None);
         with_world_mut(|w| {
-            assert_eq!(ready_placed_unit(w, UnitHandle::from_u64(handle)), None);
+            assert_eq!(ready_placed_unit(w, Some(handle)), None);
             w.units_mut().remove(parent);
-            assert!(w.unit_ids.unregister(editor_id, handle as usize));
-            assert!(!w.unit_ids.unregister(editor_id, handle as usize));
+            assert!(w.unit_ids.unregister(editor_id, handle.raw()));
+            assert!(!w.unit_ids.unregister(editor_id, handle.raw()));
         });
     }
 
@@ -523,7 +523,7 @@ mod tests {
         let mut world = crate::World::new();
         let mut rec = EeUnitRecord {
             id: 27,
-            player: 1,
+            player: Some(PlayerHandle::fixture(1)),
             object_kind: crate::units::kinds::EE_OBJECT_COMPLEX_UNIT,
             valid: 1,
             hit_points: 5,

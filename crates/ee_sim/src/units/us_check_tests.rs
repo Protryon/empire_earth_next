@@ -1,4 +1,5 @@
 use super::*;
+use crate::ids::{PlayerHandle, UnitHandle};
 
 const PLAYER: PlayerHandle = PlayerHandle::fixture(104);
 const FIRST: UnitHandle = UnitHandle::fixture(11);
@@ -126,14 +127,14 @@ fn chain_checksums_wrap_separately_and_use_the_linked_complex_record() {
     u.unit.mHitPoints = -7;
     u.rts.mTileNode = crate::ids::TileNodeHandle::from_u64(parent.to_raw());
     u.tile_node = Some(crate::world::unit::RtsUnitLink { prev: 1, next: 8 });
-    assert_eq!(chain_entry(&w, w.units().get(parent).unwrap()), (73, [u32::MAX, 0x8000_0005], 8));
+    assert_eq!(chain_entry(&w, w.units().get(parent).unwrap()), (73, [u32::MAX, 0x8000_0005], UnitHandle::from_u64(8)));
     // AI reads the owned link, even with a null tile-node field.
     w.units_mut().chain_first = Some(parent);
     w.units_mut().get_mut(parent).unwrap().rts.mTileNode = None;
     assert_eq!(chain_hash(&w), (1, 0x8000_0004));
     w.units_mut().get_mut(parent).unwrap().rts.mTileNode = crate::ids::TileNodeHandle::from_u64(parent.to_raw());
     w.units_mut().get_mut(parent).unwrap().rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_UNIT;
-    assert_eq!(chain_entry(&w, w.units().get(parent).unwrap()), (73, [0; 2], 8));
+    assert_eq!(chain_entry(&w, w.units().get(parent).unwrap()), (73, [0; 2], UnitHandle::from_u64(8)));
 }
 
 #[test]

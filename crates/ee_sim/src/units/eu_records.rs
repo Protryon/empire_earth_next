@@ -1,4 +1,5 @@
 //! Unit record changes shared by construction, movement, and combat.
+use crate::ids::{PlayerHandle, UnitHandle};
 use crate::units::rec;
 pub(crate) const CU_VIEW_RESOURCE_NONE: u32 = 0;
 // Only arena operations run under the exclusive borrow. Combat, capture and AI
@@ -106,15 +107,15 @@ mod eu_world_tests {
         owner.rts.mPlayerID = 3;
         let handle = w.register_unplaced_player(owner);
         let slot = crate::ids::PlayerId::new(3).unwrap();
-        Player(handle.raw_u64()).apply_in(&mut w, unit);
+        Player(Some(handle)).apply_in(&mut w, unit);
         assert_eq!(rec::unit_in(&w, unit).unwrap().rts.mPlayer, Some(slot));
         assert_eq!(w.player_key(slot), Some(handle));
         w.install_player_from_handle(slot, handle);
-        Player(0).apply_in(&mut w, unit);
+        Player(None).apply_in(&mut w, unit);
         assert_eq!(rec::unit_in(&w, unit).unwrap().rts.mPlayer, None);
-        Player(handle.raw_u64()).apply_in(&mut w, unit);
+        Player(Some(handle)).apply_in(&mut w, unit);
         assert_eq!(rec::unit_in(&w, unit).unwrap().rts.mPlayer, Some(slot));
-        Player(u64::MAX).apply_in(&mut w, unit);
+        Player(PlayerHandle::from_u64(u64::MAX)).apply_in(&mut w, unit);
         assert_eq!(rec::unit_in(&w, unit).unwrap().rts.mPlayer, None);
     }
 
@@ -170,8 +171,8 @@ mod eu_world_tests {
     #[test]
     fn resource_copy_supports_self_missing_and_foreign_handles() {
         let mut w = crate::World::new();
-        let (_, src) = w.units_mut().insert(Box::new(crate::world::Unit::new(false)), false);
-        let (_, dst) = w.units_mut().insert(Box::new(crate::world::Unit::new(false)), false);
+        let (_, src) = w.units_mut().insert_unit(Box::new(crate::world::Unit::new(false)), false);
+        let (_, dst) = w.units_mut().insert_unit(Box::new(crate::world::Unit::new(false)), false);
         ResourceAmount(i32::MIN).apply_in(&mut w, src);
         TakeResource(1).apply_in(&mut w, src);
         for handle in [src, dst] {
@@ -250,8 +251,8 @@ mod eu_world_tests {
         ComplexSelf.apply_in(&mut world_b, unit_b);
         Class(Some(cls_handle_a)).apply_in(&mut world_a, unit_a);
         Class(Some(cls_handle_b)).apply_in(&mut world_b, unit_b);
-        Player(player_handle_a.raw_u64()).apply_in(&mut world_a, unit_a);
-        Player(player_handle_b.raw_u64()).apply_in(&mut world_b, unit_b);
+        Player(Some(player_handle_a)).apply_in(&mut world_a, unit_a);
+        Player(Some(player_handle_b)).apply_in(&mut world_b, unit_b);
         HitPoints(80).apply_in(&mut world_a, unit_a);
         HitPoints(120).apply_in(&mut world_b, unit_b);
         ResourceAmount(50).apply_in(&mut world_a, unit_a);

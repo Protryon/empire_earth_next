@@ -425,7 +425,7 @@ mod tests {
         let session = Arc::downgrade(&w.shared);
         assert!(!shutdown.started());
         assert_eq!(snapshot.player_id, Some(9));
-        assert_eq!(snapshot.player, player.raw_u64());
+        assert_eq!(snapshot.player, Some(player));
         assert!(w.ghost(id).is_some());
         assert_eq!(count_in(&w), 0);
         push_in(&mut w, id);

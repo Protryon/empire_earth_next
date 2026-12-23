@@ -708,7 +708,7 @@ fn turning_and_collisions_follow_the_parent_body_of_a_tile_occupant() {
     occupant.rts.mTileX = 4;
     occupant.rts.mTileY = 9;
     let (part, handle) = world.units_mut().insert_unit(occupant, false);
-    let plain = AttackTarget::read(&world, handle);
+    let plain = AttackTarget::read(&world, Some(handle));
     assert!(!plain.complex);
     assert_eq!((plain.point.x, plain.point.y), (4.5, 9.5));
     let mut class = crate::world::UnitClass::new();
@@ -723,9 +723,9 @@ fn turning_and_collisions_follow_the_parent_body_of_a_tile_occupant() {
     body.unit.mUnitClass = Some(cid);
     let (id, obj) = world.units_mut().insert_unit(body, false);
     world.units_mut().get_mut(part).unwrap().unit.mComplexUnit = Some(id);
-    let target = AttackTarget::read(&world, handle);
+    let target = AttackTarget::read(&world, Some(handle));
     assert!(target.complex && target.planet);
-    assert_eq!((target.unit, target.point.x), (handle, 6.25));
+    assert_eq!((target.unit, target.point.x), (Some(handle), 6.25));
     let mut tile_class = crate::world::UnitClass::new();
     tile_class.fields.mCategory = CATEGORY_SEA_ANIMAL;
     let read = |w: &crate::World| CollisionCandidate::read(w, w.units().get(part).unwrap(), Some(&tile_class));
@@ -806,7 +806,7 @@ fn a_blocker_on_the_waypoints_tile_blocks_the_land_step() {
     w.floor_tiles(0, 30, 0, 30);
     let a = w.add(at(10.5, 10.98, 0.0, 0.0), 0.5);
     let b = w.add(at(10.5, 11.5, 0.0, 0.0), 0.5);
-    w.tiles.get_mut(&(10, 11)).unwrap().1.push(b);
+    w.tiles.get_mut(&(10, 11)).unwrap().1.push(b.raw_u64());
     w.blocked.push(b);
     w.u(a).waypoints = vec![Ge3DPoint { x: 10.5, y: 11.5, z: 0.0 }];
     let view = w.view_of(a);
@@ -1135,7 +1135,7 @@ fn a_stuck_unit_gives_up_to_idle() {
 // ---- the carrier planes' deck walk (pm_air.rs docked, follow_carrier; EEPMAirplane::IsDocked, FollowCarrier,
 // OrientOnCarrier written out)
 
-fn deck_world() -> (World, u64, u64) {
+fn deck_world() -> (World, UnitHandle, UnitHandle) {
     let mut w = World::new();
     w.floor_tiles(0, 20, 0, 20);
     let carrier = w.add(at(10.0, 10.0, 0.0, 0.5), 3.0);
@@ -1199,7 +1199,7 @@ fn aircraft_motion_uses_the_post_docking_pose_once() {
     assert_ne!(start.pose.z(), 0.2);
     let turn = host.aircraft_start(plane, false, sim_world);
     assert_eq!(turn.pose.m, start.pose.m);
-    assert_eq!(host.routed, vec![plane]);
+    assert_eq!(host.routed, [plane]);
 }
 
 #[test]
@@ -1224,7 +1224,7 @@ fn follow_carrier_places_the_plane_along_the_deck() {
     let placed = w.u(plane).location;
     assert_eq!((placed.x(), placed.y(), placed.z()), (p.x, p.y, p.z));
     assert_eq!(w.u(plane).cx.mOrientation, at(0.0, 0.0, 0.0, 0.5).orientation());
-    assert_eq!(w.routed, vec![plane]);
+    assert_eq!(w.routed, [plane]);
     // an empty or missing list: nothing
     w.u(carrier).tags = Some(Vec::new());
     let route = w.air_route(plane, sim_world);
@@ -1313,8 +1313,10 @@ fn a_walk_skips_small_units_out_of_reach_until_the_next_contact() {
     let (own, _) = add(5., 0.5);
     let [(_, small), (moved, far), (gone, removed), (_, large)] =
         [add(5.4, 0.5), add(6., 0.5), add(9., 0.5), add(9., 1.)];
-    let after = |world: &crate::World, contacts: &[u64]| {
-        PushInputs::after_near_misses(world, world.units().get(own).unwrap(), contacts).to_vec()
+    let after = |world: &crate::World, contacts: &[UnitHandle]| {
+        let contacts: Vec<_> = contacts.iter().map(|unit| unit.raw_u64()).collect();
+        let left = PushInputs::after_near_misses(world, world.units().get(own).unwrap(), &contacts);
+        left.iter().filter_map(|&unit| UnitHandle::from_u64(unit)).collect::<Vec<_>>()
     };
     assert_eq!(after(&world, &[far, removed, small, far]), [small, far]);
     assert_eq!(after(&world, &[far, large]), [large]);
@@ -1417,7 +1419,7 @@ fn collapse_publishes_each_transform_but_only_the_head_schedules_the_gate_parts(
     world.units_mut().get_mut(end).unwrap().complex.mPreviousPart = Some(middle);
     let mut transform = GeTransformation::default();
     transform.m[2][3] = -0.25;
-    assert_eq!(UnitStep::new(&mut world, gate, false).collapse(&transform, true), Some([carrier, tail]));
+    assert_eq!(UnitStep::new(&mut world, gate, false).collapse(&transform, true), Some([Some(carrier), Some(tail)]));
     assert_eq!(UnitStep::new(&mut world, carrier, false).collapse(&transform, true), None);
     for id in [head, middle] {
         assert_eq!(world.units().get(id).unwrap().physical_model.location.m[2][3], -0.25);
@@ -1448,11 +1450,11 @@ fn boarding_reads_live_carrier_motion_and_applies_the_orientation_to_the_plane()
     let base = AirRoute::read(crate::units::unit_queries::UnitQueries { unit: object, class: None }.resolve(&world));
     assert!(base.clearance);
     assert_eq!(base.location.y(), 17.);
-    assert_eq!((base.carrier, base.carrier_pose.x(), base.carrier_speed), (handle, 5., 2.125));
+    assert_eq!((base.carrier, base.carrier_pose.x(), base.carrier_speed), (Some(handle), 5., 2.125));
     world.units_mut().remove(id);
     assert_eq!(
         AirRoute::read(crate::units::unit_queries::UnitQueries { unit: object, class: None }.resolve(&world)).carrier,
-        0
+        None
     );
     let orientation = GeOrientation { yaw: 0.5, pitch: 0., roll: 0. };
     let mut map = Box::new(crate::world::Map::new(1.));
@@ -1694,10 +1696,10 @@ fn waypoint_leg_keeps_the_height_and_length_from_the_same_route() {
 
 #[test]
 fn falling_aircraft_keep_their_own_fallback_tile_and_descent_off_map() {
-    for (plane, expected) in [(Some(9), 9), (None, 7)] {
+    for (plane, expected) in [(Some(UnitHandle::fixture(9)), 9), (None, 7)] {
         let mut at = Ge3DPoint::new(-0.5, 0.25, -0.2);
         let fall = AircraftFall { plane, from: Ge3DPoint::new(0.25, 0.5, 0.1), moved: true };
-        let tile = fall.resolve(&mut at, |x, y| if (x, y) == (0, 0) { 7 } else { 0 }, |obj| obj);
+        let tile = fall.resolve(&mut at, |x, y| if (x, y) == (0, 0) { 7 } else { 0 }, |obj| obj.raw_u64());
         assert_eq!(tile, expected);
         assert_eq!((at.x, at.y, at.z), (0.25, 0.5, -0.2));
     }
@@ -1790,7 +1792,8 @@ fn ships_resume_after_a_blocker_with_the_current_motion_and_queued_outputs() {
     let Continue(edit) = pair.prepare(ContactStage::Yield(next), |_| panic!("retried contact")) else {
         panic!("missing yield")
     };
-    let units = [u, o].map(|unit| crate::units::rec::UnitRef { id: world.units().id_of_handle(unit), handle: unit });
+    let units =
+        [u, o].map(|unit| crate::units::rec::UnitRef { id: world.units().id_of_handle(unit), handle: unit.raw_u64() });
     let mut contact = ContactUnits { world: &mut world, pair: units };
     assert!(matches!(pair.apply(&mut contact, edit), ContactResult::Done(true)));
     let cx = &world.units().get(key).unwrap().complex;
@@ -1835,7 +1838,7 @@ fn melee_contact_resamples_speed_and_attack_target_after_aiming() {
     assert_eq!(world.u(o).cx.mPushVelocityY, 0.);
     world.u(u).cx.mVelocity = 3.;
     world.u(u).goal_kind = GOAL_ATTACK_UNIT;
-    world.u(u).attack = o;
+    world.u(u).attack = Some(o);
     let result =
         world.resolve_contact(pair, ContactStage::Melee(geometry, Some(Ge3DPoint::new(0., 1., 0.))), sim_world);
     assert!(matches!(result, ContactResult::Done(false)));
@@ -1850,7 +1853,7 @@ fn routing_land_slide_does_not_blame_a_blocker_from_the_diagonal() {
     w.floor_tiles(0, 6, 0, 6);
     let a = w.add(at(2.98, 2.98, 0., 0.), 0.5);
     let b = w.add(at(3.5, 3.5, 0., 0.), 0.5);
-    w.tiles.get_mut(&(3, 3)).unwrap().1.push(b);
+    w.tiles.get_mut(&(3, 3)).unwrap().1.push(b.raw_u64());
     w.blocked.push(b);
     w.tiles.get_mut(&(2, 3)).unwrap().0 = 1;
     w.u(a).waypoints.push(Ge3DPoint::new(2.5, 3.5, 0.));
@@ -1869,10 +1872,10 @@ fn routing_land_corner_does_not_mark_a_passable_occupant_as_blocking() {
     w.floor_tiles(0, 6, 0, 6);
     let a = w.add(at(2.98, 2.98, 0., 0.), 0.5);
     let friend = w.add(at(3.5, 3.5, 0., 0.), 0.5);
-    w.tiles.get_mut(&(3, 3)).unwrap().1.push(friend);
+    w.tiles.get_mut(&(3, 3)).unwrap().1.push(friend.raw_u64());
     for tile in [(2, 3), (3, 2)] {
         let wall = w.add(at(tile.0 as f32, tile.1 as f32, 0., 0.), 0.5);
-        w.tiles.get_mut(&tile).unwrap().1.push(wall);
+        w.tiles.get_mut(&tile).unwrap().1.push(wall.raw_u64());
         w.blocked.push(wall);
     }
     w.u(a).waypoints.push(Ge3DPoint::new(3.5, 3.5, 0.));
@@ -1885,7 +1888,7 @@ fn routing_land_corner_does_not_mark_a_passable_occupant_as_blocking() {
 
 // Advance a fleet along supplied lanes. The fixture owns tile
 // membership and waypoint consumption, the models handle steering and pushes.
-fn fleet_tick(w: &mut World, sim: &mut crate::World, kind: Kind, ships: &[u64]) {
+fn fleet_tick(w: &mut World, sim: &mut crate::World, kind: Kind, ships: &[UnitHandle]) {
     w.tick.game_time += 25;
     for &id in ships {
         w.u(id).goal_kind = super::location::GOAL_LOCATION;
@@ -1902,6 +1905,7 @@ fn fleet_tick(w: &mut World, sim: &mut crate::World, kind: Kind, ships: &[u64]) 
             .iter()
             .copied()
             .filter(|&peer| peer != id && here.distance_to_squared(position(&w.u(peer).location)) < 4.)
+            .map(UnitHandle::raw_u64)
             .collect();
         w.u(id).contacts = contacts;
         collide_base(&mut w.ctx(), kind, ship, sim);
@@ -1999,14 +2003,14 @@ fn routing_fleet_slows_behind_a_teammate_and_resumes_when_clear() {
         w.u(front).stats.max_velocity = 1.;
         w.u(front).cx.mVelocity = 1.;
         for tick in 0..80 {
-            fleet_tick(&mut w, &mut sim, kind, &[rear, front]);
+            fleet_tick(&mut w, &mut sim, kind, &[rear.raw_u64(), front]);
             let gap = w.u(front).location.y() - w.u(rear).location.y();
             assert!((1. ..=1.51).contains(&gap), "tick {tick}: gap {gap}");
             assert!(w.u(rear).cx.mVelocity <= 1.);
         }
         w.u(front).stats.max_velocity = 2.;
         for _ in 0..60 {
-            fleet_tick(&mut w, &mut sim, kind, &[rear, front]);
+            fleet_tick(&mut w, &mut sim, kind, &[rear.raw_u64(), front]);
         }
         assert!(w.u(rear).cx.mVelocity > 1.9);
     }
@@ -2026,7 +2030,7 @@ fn routing_fleet_close_turn_reaches_distinct_slots_without_swapping_sides() {
             u.waypoints = vec![Ge3DPoint::new(x, y, 0.), Ge3DPoint::new(18., y, 0.)];
         }
         for tick in 0..640 {
-            fleet_tick(&mut w, &mut sim, kind, &[left, right]);
+            fleet_tick(&mut w, &mut sim, kind, &[left.raw_u64(), right]);
             let a = position(&w.u(left).location);
             let b = position(&w.u(right).location);
             assert!(b.x - a.x + a.y - b.y > 0. && a.distance_to_squared(b) >= 1., "tick {tick}: {a:?} {b:?}");
@@ -2074,7 +2078,7 @@ fn routing_ship_passes_a_stopped_friendly_without_pushing_it() {
         w.u(a).waypoints.push(Ge3DPoint::new(10., 13., 0.));
         w.u(a).arrived_within = 0.35;
         for tick in 0..340 {
-            fleet_tick(&mut w, &mut sim, kind, &[a, b]);
+            fleet_tick(&mut w, &mut sim, kind, &[a.raw_u64(), b]);
             let pa = position(&w.u(a).location);
             let pb = position(&w.u(b).location);
             assert_eq!((pb.x, pb.y), (10., 8.));
@@ -2155,7 +2159,7 @@ fn routing_friendly_ship_pass_charges_one_tick_even_when_pinned() {
             w.u(ship).cx.mVelocity = 1.;
             w.u(ship).cx.mCollisionResolutionCount = 500.;
             w.u(ship).waypoints.push(Ge3DPoint::new(10.01, 12., 0.));
-            fleet_tick(&mut w, &mut sim, kind, &[ship, near, far]);
+            fleet_tick(&mut w, &mut sim, kind, &[ship.raw_u64(), near, far]);
             assert_eq!(w.u(ship).location.x() < 10., !pinned);
             assert_eq!(w.u(ship).cx.mCollisionResolutionCount, 525.);
         }

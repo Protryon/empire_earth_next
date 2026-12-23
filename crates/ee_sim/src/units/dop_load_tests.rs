@@ -220,7 +220,7 @@ fn the_live_state_is_put_back_on_the_world_unit_only() {
     s.ignored_targets.clear();
     s.bounded_path_tiles.clear();
     s.turret_angles.push(1.25);
-    restore(unit, s, Box::new(|_| 3));
+    restore(Some(unit), s, Box::new(|_| 3));
     owner
         .update(|sim_world| {
             with_unit_in(

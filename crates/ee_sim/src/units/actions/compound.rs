@@ -445,13 +445,13 @@ mod tests {
             started.push(id);
             sim_world.units_mut().get_mut(head).unwrap().complex.mNextPart = Some(replacement);
         });
-        assert_eq!(started, [a, c]);
+        assert_eq!(started, [a.raw_u64(), c.raw_u64()]);
         started.clear();
         start_doors(&mut world, select, |id, sim_world| {
             started.push(id);
             sim_world.units_mut().get_mut(head).unwrap().complex.mNextPart = None;
         });
-        assert_eq!(started, [b]);
+        assert_eq!(started, [b.raw_u64()]);
         start_doors(&mut world, select, |_, _sim_world| panic!("missing gate door"));
     }
 
@@ -473,7 +473,10 @@ mod tests {
         world.units_mut().get_mut(part).unwrap().complex.mNextPart = Some(tail);
         kill_chain(&mut UnitStep::for_tick(&mut world, a));
         kill_chain(&mut UnitStep::for_tick(&mut world, a));
-        assert_eq!(world.player(player).unwrap().lists.as_deref().unwrap()[PlayerList::Killed], [a, b, c]);
+        assert_eq!(
+            world.player(player).unwrap().lists.as_deref().unwrap()[PlayerList::Killed],
+            [a.raw_u64(), b.raw_u64(), c.raw_u64()]
+        );
         assert!([root, part, tail].iter().all(|&id| world.units().get(id).unwrap().rts.mIsQueuedForDelete));
     }
 

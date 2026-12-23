@@ -1374,10 +1374,10 @@ fn installed_enemy_near_respects_permission_diplomacy_health_and_search_timer() 
             let stats = StatsHandle::from_u64(world.register_upgrade(stats));
             unit.unit.mStats = stats;
             unit.unit.mHitPoints = 25;
-            let (key, handle) = world.units_mut().insert(unit, false);
+            let (key, handle) = world.units_mut().insert_unit(unit, false);
             world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
             let bucket = &mut world.player_mut(other).unwrap().buckets[7];
-            bucket.first = handle as usize;
+            bucket.first = handle.raw();
             bucket.count = 1;
             let mut attacker = Box::new(Unit::new(true));
             attacker.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
@@ -1403,7 +1403,7 @@ fn installed_enemy_near_respects_permission_diplomacy_health_and_search_timer() 
             let (tile, _) = map.take_next_tile(0.).unwrap();
             map.set_grid_slot(2, 2, Some(tile));
             map.init_unit_regions(3, 3);
-            map.unit_regions_mut().unwrap().add(0, 0, ee_sim::ids::UnitHandle::from_u64(handle));
+            map.unit_regions_mut().unwrap().add(0, 0, Some(handle));
             // An armed carcass still occupies the same region. When the live
             // enemy stops searching at 2000 ms the site must become available.
             let mut carcass = Box::new(Unit::new(true));
@@ -1415,8 +1415,8 @@ fn installed_enemy_near_respects_permission_diplomacy_health_and_search_timer() 
             carcass.unit.mStats = stats;
             carcass.unit.mHitPoints = 0;
             carcass.complex.mTargetSearchTimer = 0;
-            let (_, dead) = world.units_mut().insert(carcass, false);
-            map.unit_regions_mut().unwrap().add(0, 0, ee_sim::ids::UnitHandle::from_u64(dead));
+            let (_, dead) = world.units_mut().insert_unit(carcass, false);
+            map.unit_regions_mut().unwrap().add(0, 0, Some(dead));
             world.install_map(map);
             key
         });
@@ -1839,7 +1839,7 @@ fn citizen_fixture(
             unit: UnitHandle::from_u64(queued),
             ..Default::default()
         }));
-        let (key, worker) = world.units_mut().insert(unit, false);
+        let (key, worker) = world.units_mut().insert_unit(unit, false);
         world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
         worker
     });
@@ -1887,7 +1887,9 @@ fn installed_gather_orders_require_explored_registered_resources() {
         });
         if registered {
             with_ref(&refs_of(store.as_ref(), PlayerHandle::from_u64(neutral)).unwrap(), |p| {
-                store.update(|sim_world| p.add_unit(store.as_ref(), resource, true, sim_world))
+                store.update(|sim_world| {
+                    p.add_unit(store.as_ref(), ee_sim::ids::UnitHandle::from_u64(resource).unwrap(), true, sim_world)
+                })
             });
             if matches!(patch, Patch::Classless) {
                 store.update(|world| world.units_mut().get_by_handle_mut(resource).unwrap().unit.mUnitClass = None);
@@ -1949,7 +1951,7 @@ fn add_granary(store: &WorldStore, player: PlayerHandle, built: bool) -> u64 {
         unit.unit.mHitPoints = 50;
         unit.unit.mUnitClass = Some(class);
         unit.complex.mIsBuilt = built;
-        let (key, granary) = world.units_mut().insert(unit, false);
+        let (key, granary) = world.units_mut().insert_unit(unit, false);
         world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
         granary
     });
@@ -2643,7 +2645,7 @@ fn add_field(store: &WorldStore, player: PlayerHandle, id: u32, [x, y]: [u16; 2]
         unit.unit.mStats = StatsHandle::from_u64(world.register_upgrade(upgrade));
         unit.unit.mUnitClass = Some(class);
         unit.complex.mIsBuilt = built;
-        let (key, farm) = world.units_mut().insert(unit, false);
+        let (key, farm) = world.units_mut().insert_unit(unit, false);
         world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
         farm
     });
@@ -2773,7 +2775,9 @@ fn installed_dropoff_keeps_the_carriers_gather_goal_and_its_resource() {
         (world.player_handle(PlayerId::new(0).unwrap()), resource)
     });
     with_ref(&refs_of(store.as_ref(), PlayerHandle::from_u64(neutral)).unwrap(), |p| {
-        store.update(|sim_world| p.add_unit(store.as_ref(), resource, true, sim_world))
+        store.update(|sim_world| {
+            p.add_unit(store.as_ref(), ee_sim::ids::UnitHandle::from_u64(resource).unwrap(), true, sim_world)
+        })
     });
     let goal = store.update(|sim_world| {
         goal_calls::gather_in(store.as_ref(), false, ee_sim::ids::UnitHandle::from_u64(resource), None, sim_world)
@@ -2857,7 +2861,9 @@ fn installed_citizen_hit_uses_current_diplomacy_and_the_script_danger_switch() {
             let state = units_save::UnitsSave { reflex_danger: danger, reflex_militia: false, ..Default::default() };
             assert!(units_bind::units_load(world, CpHandle::from(player), &units_save::encode(&state)));
         });
-        store.update(|sim_world| run_take_hit(store.as_ref(), (worker, 0), 1, 5, 2, sim_world));
+        store.update(|sim_world| {
+            run_take_hit(store.as_ref(), (ee_sim::ids::UnitHandle::from_u64(worker).unwrap(), None), 1, 5, 2, sim_world)
+        });
         store.inspect(|world| {
             let seat = world.player_by_handle(player).unwrap();
             let cp = &seat.computer().unwrap().fields;
@@ -2924,7 +2930,9 @@ fn installed_warship_hit_orders_a_retreat_and_respects_the_match_clock() {
         store.update(|world| {
             world.install_legacy_physics(EeUnitsPhysicsSaved { mGameTime: time, ..world.saved_physics() })
         });
-        store.update(|sim_world| run_take_hit(store.as_ref(), (worker, 0), 1, 5, 2, sim_world));
+        store.update(|sim_world| {
+            run_take_hit(store.as_ref(), (ee_sim::ids::UnitHandle::from_u64(worker).unwrap(), None), 1, 5, 2, sim_world)
+        });
         store.inspect(|world| {
             let owner = world.player_by_handle(player).unwrap();
             let zones = &owner.computer().unwrap().fields.lists().zones;
@@ -4277,7 +4285,14 @@ fn installed_cast_charges_once_and_reverses_sight_at_expiry() {
         place_actor(world, worker, [5, 5]);
         world.units_mut().get_by_handle_mut(worker).unwrap().complex.mSight = 1.;
     });
-    store.update(|sim_world| ee_sim::units::unit_calls::game::sight_here_in(store.as_ref(), worker, true, sim_world));
+    store.update(|sim_world| {
+        ee_sim::units::unit_calls::game::sight_here_in(
+            store.as_ref(),
+            ee_sim::ids::UnitHandle::from_u64(worker).unwrap(),
+            true,
+            sim_world,
+        )
+    });
     store.update(|world| world.set_standalone_rate(10, 1.));
     let mut replies = ReplyReplay::default();
     let mut active = Vec::new();
@@ -4326,8 +4341,9 @@ fn installed_gather_spot_needs_routes_and_uses_the_neighbor_tile_height() {
         tile.add_unit_raw(resource);
         tile.set_height(8.);
         place_actor(world, worker, [5, 6]);
-        resource
+        ee_sim::ids::UnitHandle::from_u64(resource)
     });
+    let worker = ee_sim::ids::UnitHandle::from_u64(worker).unwrap();
     assert_eq!(
         store.inspect(|sim_world| gather_spot::game_find_spot(store.as_ref(), worker, resource, sim_world)),
         None
@@ -4465,7 +4481,7 @@ fn match_centers_restore_each_resource_and_main_hold_after_units() {
     site.rts.mTileY = 1;
     site.unit.mUnitClass = Some(class);
     site.unit.mHitPoints = 100;
-    let (key, handle) = world.units_mut().insert(site, false);
+    let (key, handle) = world.units_mut().insert_unit(site, false);
     world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
     let source = Rc::new(WorldStore::new(world));
     // The first admitted script turn fixes the reply catalog. Leave

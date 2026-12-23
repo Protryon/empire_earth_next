@@ -988,7 +988,7 @@ mod tests {
         assert!(step(next, &mut state).is_none());
         session.inspect(|world| {
             assert!(world.player(a).unwrap().lists.as_ref().unwrap()[PlayerList::Patrols].is_empty());
-            assert_eq!(world.player(b).unwrap().lists.as_ref().unwrap()[PlayerList::Patrols], [replacement]);
+            assert_eq!(world.player(b).unwrap().lists.as_ref().unwrap()[PlayerList::Patrols], [replacement.to_raw()]);
         });
     }
 

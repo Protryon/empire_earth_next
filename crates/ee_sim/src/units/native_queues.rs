@@ -290,7 +290,7 @@ mod tests {
         let (key, handle) = world.units_mut().insert_unit(unit, false);
         world.units_mut().register_saved_id(SavedUnitId::new(id), key);
         world.unit_ids.register(id, handle.raw());
-        (key, handle)
+        (key, handle.raw_u64())
     }
 
     #[test]

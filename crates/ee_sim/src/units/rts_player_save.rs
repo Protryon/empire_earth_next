@@ -552,11 +552,11 @@ mod tests {
             [(); 3].map(|_| world.units_mut().insert_unit(Box::new(crate::world::Unit::new(false)), false));
         world.units_mut().get_mut(a).unwrap().rts.mNext = Some(b);
         world.units_mut().get_mut(b).unwrap().rts.mNext = Some(c);
-        let bucket = |count| EeRtsUnitBucket { count, first: head as usize };
-        assert_eq!(bucket_tail(&world, PlayerHandle::fixture(999), bucket(2)), middle);
-        assert_eq!(bucket_tail(&world, PlayerHandle::fixture(999), bucket(3)), end);
+        let bucket = |count| EeRtsUnitBucket { count, first: head.raw() };
+        assert_eq!(bucket_tail(&world, PlayerHandle::fixture(999), bucket(2)), Some(middle));
+        assert_eq!(bucket_tail(&world, PlayerHandle::fixture(999), bucket(3)), Some(end));
         world.units_mut().remove(c);
-        assert_eq!(bucket_tail(&world, PlayerHandle::fixture(999), bucket(3)), 0);
+        assert_eq!(bucket_tail(&world, PlayerHandle::fixture(999), bucket(3)), None);
     }
 
     use crate::world::game_hooks::TestOwner;
@@ -584,7 +584,7 @@ mod tests {
             units.push(handle);
         }
         if let Some(&first) = units.first() {
-            pl.buckets[5] = EeRtsUnitBucket { first: first as usize, count: count as u32 };
+            pl.buckets[5] = EeRtsUnitBucket { first: first.raw(), count: count as u32 };
         }
         let player = world.register_unplaced_player(pl);
         (TestOwner(std::sync::Mutex::new(world)), player.raw_u64(), units)
@@ -746,7 +746,7 @@ mod tests {
                     } else {
                         assert!(matches!(plan, UnitPlan::Class(_)));
                     }
-                    UnitHandle::from_u64(world.units_mut().insert_unit(u, false).1).unwrap()
+                    world.units_mut().insert_unit(u, false).1
                 }
             };
             self.log.push(LoadUnit);

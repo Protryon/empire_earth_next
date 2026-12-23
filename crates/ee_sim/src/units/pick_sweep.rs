@@ -180,7 +180,7 @@ mod tests {
         let mut expected = Vec::new();
         let list = || vec![Some(List { player: Some(PlayerHandle::fixture(11)), index: 0, ids: vec![1, 2, 99] })];
         let mut rows = std::collections::BTreeMap::new();
-        for (id, player) in [(1, 11), (2, 22)] {
+        for (id, player) in [(1, 11), (2, 22)].map(|(id, player)| (id, Some(PlayerHandle::fixture(player)))) {
             let row = EeUnitRecord {
                 id,
                 player,
@@ -206,7 +206,7 @@ mod tests {
     fn sweeps_preserve_empty_slots_wraparound_and_case_boundaries() {
         use crate::units::store::{EeUnitRecord, EE_UNIT_COMPLEX_SELF};
         let mut store = std::collections::BTreeMap::new();
-        for (id, player) in [(1, 11), (2, 22)] {
+        for (id, player) in [(1, 11), (2, 22)].map(|(id, player)| (id, Some(PlayerHandle::fixture(player)))) {
             store.insert(
                 id,
                 EeUnitRecord {

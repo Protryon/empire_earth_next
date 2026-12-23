@@ -311,7 +311,7 @@ fn delay_visits_repeated_wonders_and_wraps_time() {
     let (id, wonder) = world.units_mut().insert_unit(Box::new(crate::world::unit::Unit::new(true)), false);
     let mut p = Box::new(crate::world::Player::new());
     p.lists = Some(Box::default());
-    p.lists.as_mut().unwrap()[PlayerList::Wonders].extend([wonder, 0, wonder]);
+    p.lists.as_mut().unwrap()[PlayerList::Wonders].extend([wonder.raw_u64(), 0, wonder.raw_u64()]);
     let player = world.register_unplaced_player(p);
     WonderChange::Delay(-1).update(&mut world, player);
     assert_eq!(world.units().get(id).unwrap().complex.mCloaked, u32::MAX - 1);
@@ -325,7 +325,7 @@ fn alliance_resets_both_wonder_lists() {
         u.complex.mCloaked = 77;
         let (_, handle) = world.units_mut().insert_unit(u, false);
         let mut pl = Box::new(crate::world::Player::new());
-        pl.lists.get_or_insert_with(Default::default)[PlayerList::Wonders].push(handle);
+        pl.lists.get_or_insert_with(Default::default)[PlayerList::Wonders].push(handle.raw_u64());
         world.register_unplaced_player(pl)
     });
     WonderChange::Restart { other: b }.update(&mut world, a);
@@ -693,7 +693,7 @@ fn repatrol_follows_the_current_owner_and_retains_only_new_entries() {
     }
     for slot in [first, second] {
         let pl = world.player_by_handle(world.player_handle(slot)).unwrap();
-        assert_eq!(pl.lists.as_ref().unwrap()[PlayerList::Repatrol], [unit]);
+        assert_eq!(pl.lists.as_ref().unwrap()[PlayerList::Repatrol], [unit.raw_u64()]);
     }
     assert_eq!(world.units().holders(id), Some(3));
 }
@@ -778,7 +778,7 @@ fn finish_load_rechecks_the_roster_after_legacy_foundation_media() {
     let (replacement, last) = foundation();
     world.units_mut().get_mut(key).unwrap().rts.mNext = Some(skipped);
     let mut player = Box::new(crate::world::Player::new());
-    player.objects.mFirstUnit = crate::units::player_objects::UnitPtrHandle::from_raw(first as usize);
+    player.objects.mFirstUnit = crate::units::player_objects::UnitPtrHandle::from_raw(first.raw());
     let handle = world.register_unplaced_player(player);
 
     let mut current = LoadUnits::new(handle, (0, 201));

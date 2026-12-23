@@ -484,11 +484,11 @@ fn tag_offset_applies_child_before_parent() {
 fn counting_an_unlisted_unit_publishes_it_in_the_same_world() {
     let mut w = crate::World::new();
     let class = w.unit_classes_mut().insert(crate::ids::ClassId::new(2), crate::world::UnitClass::new());
-    let (id, unit) = w.units_mut().insert(Box::new(crate::world::Unit::new(false)), false);
+    let (id, unit) = w.units_mut().insert_unit(Box::new(crate::world::Unit::new(false)), false);
     w.units_mut().get_mut(id).unwrap().rts.mUnitID = u32::MAX;
     assert!(Publication::Count { unlisted: None }.publish(&mut w, Some(class)).is_none());
     assert!(!w.units().get(id).unwrap().rts.mInUnitStore);
-    assert!(Publication::Count { unlisted: Some(UnitHandle::from_u64(unit)) }.publish(&mut w, Some(class)).is_none());
+    assert!(Publication::Count { unlisted: Some(Some(unit)) }.publish(&mut w, Some(class)).is_none());
     assert!(w.units().get(id).unwrap().rts.mInUnitStore);
     assert_eq!(w.unit_classes().by_handle(class).unwrap().fields.mNumUnits, 2);
     assert_eq!(w.unit_store.unlisted_objects(), [unit]);

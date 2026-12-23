@@ -489,7 +489,7 @@ mod tests {
         let (_, unit) = world.units_mut().insert_unit(Box::new(Unit::new(false)), false);
         let mut p = Box::new(Player::new());
         p.lists = Some(Box::default());
-        p.lists.as_mut().unwrap()[PlayerList::Wonders].push(unit);
+        p.lists.as_mut().unwrap()[PlayerList::Wonders].push(unit.raw_u64());
         p.fields.mWonderState.counts.insert(42, 1);
         let player = world.register_unplaced_player(p);
         let pause = Pending::removed(player, unit).advance(&mut world).expect("last holder");

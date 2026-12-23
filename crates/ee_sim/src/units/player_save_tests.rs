@@ -706,7 +706,7 @@ impl PlayerSaveHost for UnitIo {
 }
 impl UnitArchive for UnitIo {
     fn write_unit(&mut self, unit: &SavedUnit) -> i32 {
-        self.log.push((Trace::UnitSave, unit.handle as i64, unit.snapshot.depth() as u8));
+        self.log.push((Trace::UnitSave, unit.handle.raw_u64() as i64, unit.snapshot.depth() as u8));
         7
     }
 }

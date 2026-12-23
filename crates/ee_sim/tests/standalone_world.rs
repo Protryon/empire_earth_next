@@ -36,13 +36,13 @@ fn standalone_physics_commits_only_the_issuing_worlds_pending_groups() {
     let setup = |world: &mut World| {
         let mut player = Box::new(Player::new());
         player.lists = Some(Box::default());
-        let (_, unit) = world.units_mut().insert(Box::new(Unit::new(true)), false);
+        let (_, unit) = world.units_mut().insert_unit(Box::new(Unit::new(true)), false);
         let holder = world.name_player(&mut player);
         let group = world.groups_mut().alloc(Group {
             player: Some(holder),
             kind: GroupKind::Active,
             references: 1,
-            units: vec![ee_sim::ids::UnitHandle::from_u64(unit).unwrap()],
+            units: vec![unit],
             ..Default::default()
         });
         player.group_lists = Some(EeUnitsPlayerGroups { pending: vec![group], ..Default::default() });
@@ -365,10 +365,20 @@ fn standalone_worlds_keep_classes_groups_areas_and_doppelgangers_isolated_withou
     first.update(|sim_world| group_obj::show_selection_areas(&mut groups_a, group_a, sim_world));
     second.update(|sim_world| group_obj::show_selection_areas(&mut groups_b, group_b, sim_world));
     first.update(|sim_world| {
-        ee_sim::units::player_body::set_selected_viewed_unit(&mut groups_a, player_a, unit_a, sim_world)
+        ee_sim::units::player_body::set_selected_viewed_unit(
+            &mut groups_a,
+            player_a,
+            UnitHandle::from_u64(unit_a),
+            sim_world,
+        )
     });
     second.update(|sim_world| {
-        ee_sim::units::player_body::set_selected_viewed_unit(&mut groups_b, player_b, unit_b, sim_world)
+        ee_sim::units::player_body::set_selected_viewed_unit(
+            &mut groups_b,
+            player_b,
+            UnitHandle::from_u64(unit_b),
+            sim_world,
+        )
     });
     assert_eq!(
         first.inspect(|w| w.player_by_handle(player_a).unwrap().objects.mSelectedViewedUnit.raw()),
@@ -379,10 +389,10 @@ fn standalone_worlds_keep_classes_groups_areas_and_doppelgangers_isolated_withou
         unit_b as usize
     );
     first.update(|sim_world| {
-        ee_sim::units::player_body::set_selected_viewed_unit(&mut groups_a, player_a, 0, sim_world)
+        ee_sim::units::player_body::set_selected_viewed_unit(&mut groups_a, player_a, None, sim_world)
     });
     second.update(|sim_world| {
-        ee_sim::units::player_body::set_selected_viewed_unit(&mut groups_b, player_b, 0, sim_world)
+        ee_sim::units::player_body::set_selected_viewed_unit(&mut groups_b, player_b, None, sim_world)
     });
 
     let town_a = first.update(|sim_world| new_town_in(&first, player_a, 1, sim_world));
@@ -641,11 +651,10 @@ fn effect_holders_survive_handle_reuse_without_releasing_the_replacement() {
     fn run(store: &WorldStore) -> (u32, u32, u32) {
         let owner: &dyn GameWorld = store;
         let mut effects = EffectStore::new();
-        let (id, unit) = store.update(|w| w.units_mut().insert(Box::new(Unit::new(true)), false));
+        let (id, unit) = store.update(|w| w.units_mut().insert_unit(Box::new(Unit::new(true)), false));
         assert!(plan(EffectEntry::Unit, GraphicKind(9), true, true, false).create);
         let first = effects.add(1, true, 0);
-        let held =
-            store.update(|sim_world| owner.retain_effect_unit(ee_sim::ids::UnitHandle::from_u64(unit), sim_world));
+        let held = store.update(|sim_world| owner.retain_effect_unit(Some(unit), sim_world));
         assert_eq!(held, Some(id));
         assert_eq!(store.inspect(|w| w.units().holders(id)), Some(2));
 
@@ -661,7 +670,7 @@ fn effect_holders_survive_handle_reuse_without_releasing_the_replacement() {
         assert_eq!(current, Some(next));
         effects.queue_destroy(first);
         assert_eq!(effects.take_destroyed(), Some(first));
-        store.update(|sim_world| owner.release_effect_unit(ee_sim::ids::UnitHandle::from_u64(unit), held, sim_world));
+        store.update(|sim_world| owner.release_effect_unit(Some(unit), held, sim_world));
         effects.unlink(effects.find(first));
         assert!(effects.erase(first));
         assert_eq!(effects.head(), effects.find(second));
@@ -880,18 +889,18 @@ fn pending_granary(store: &WorldStore) -> (ee_sim::ids::PlayerId, ee_sim::ids::S
         record.rts.mUnitID = farm.raw();
         record.rts.mTileNode = TileNodeHandle::from_u64(1);
         record.unit.mUnitClass = Some(class);
-        let (key, handle) = world.units_mut().insert(record, false);
+        let (key, handle) = world.units_mut().insert_unit(record, false);
         world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
         let mut player = Box::new(Player::new());
         player.lists = Some(Box::default());
-        player.buckets[7].first = handle as usize;
+        player.buckets[7].first = handle.raw();
         player.buckets[7].count = 1;
         let holder = world.name_player(&mut player);
         let group = world.groups_mut().alloc(Group {
             player: Some(holder),
             kind: GroupKind::Active,
             references: 1,
-            units: vec![ee_sim::ids::UnitHandle::from_u64(handle).unwrap()],
+            units: vec![handle],
             ..Default::default()
         });
         player.group_lists = Some(EeUnitsPlayerGroups { pending: vec![group], ..Default::default() });

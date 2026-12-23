@@ -171,7 +171,7 @@ mod tests {
         let (id, handle) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(false)), false);
         let (part, _) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), false);
         world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(part);
-        let key = UnitKey::ComplexOf(handle);
+        let key = UnitKey::ComplexOf(handle.raw_u64());
         assert_eq!(key.resolve(&world).unwrap().0, part);
         world.units_mut().remove(part);
         let (replacement, _) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), false);
@@ -188,7 +188,7 @@ mod tests {
         unit.physical_model.location.m[0][3] = 7.25;
         let (part, _) = w.units_mut().insert_unit(unit, false);
         w.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(part);
-        let key = UnitKey::ComplexOf(handle);
+        let key = UnitKey::ComplexOf(handle.raw_u64());
         assert_eq!(position_of_in(&w, key)[0], 7.25);
         w.units_mut().remove(part);
         let _ = w.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), false).0;
@@ -201,7 +201,8 @@ mod tests {
         let mut unit = Box::new(crate::world::Unit::new(true));
         unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         let (_, handle) = w.units_mut().insert_unit(unit, false);
-        let [handle, missing] = [handle, u64::MAX].map(|unit| UnitHandle::from_u64(unit).unwrap());
+        let [handle, missing] =
+            [handle, UnitHandle::from_u64(u64::MAX).unwrap()].map(|unit| UnitHandle::from_u64(unit).unwrap());
         assert_eq!(complex_distance_in(&w, handle, handle), Some(0.0));
         assert_eq!(complex_distance_in(&w, handle, missing), None);
         assert_eq!(complex_distance_in(&w, missing, handle), None);
@@ -286,7 +287,7 @@ mod tests {
                 let (pid, phandle) = w.units_mut().insert_unit(peer, false);
                 w.units_mut().get_mut(pid).unwrap().unit.mComplexUnit = Some(pid);
 
-                [chandle, shandle, phandle].map(|unit| UnitHandle::from_u64(unit).unwrap())
+                [chandle, shandle, phandle].map(|unit| unit)
             });
             (cell, handles)
         };

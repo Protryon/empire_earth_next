@@ -1831,8 +1831,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
                         node != 0 && self.h.node_info(node).kind == NODE_KIND_WONDER
                     };
                     let hero = step == Removal::Counts
-                        && unit.complex.is_some()
-                        && self.h.unit_info(unit.complex).ai_kind == AI_KIND_HERO;
+                        && unit.complex.is_some_and(|complex| self.h.unit_info(complex).ai_kind == AI_KIND_HERO);
                     let info =
                         RemovalFacts { unit, wonder, hero, clearing: state.clearing, update_forest: state.game_screen };
                     step.decide(info, &mut saved.borrow_mut(), &mut fields.borrow_mut())
@@ -1969,12 +1968,11 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
                     result = result.wrapping_add(self.h.pending_population());
                 }
                 if garrisoned {
-                    let mut previous = 0;
+                    let mut previous = None;
                     while let Some((x, u)) = self.h.next_unit_info(previous) {
-                        previous = x;
+                        previous = Some(x);
                         if u.complex.is_some()
-                            && u.container.is_some()
-                            && self.h.container_category(u.container) == CATEGORY_FORTRESS
+                            && u.container.is_some_and(|unit| self.h.container_category(unit) == CATEGORY_FORTRESS)
                         {
                             result = result.wrapping_add(u.population);
                         }

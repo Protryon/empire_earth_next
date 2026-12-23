@@ -1075,8 +1075,8 @@ mod tests {
         let mut host = MockHost { specs: true, ..Default::default() };
         let (player, selection) = (r(0x500), r(0x600));
         let target = 0x0200_0009;
-        host.units.insert_unit(target, complex(target, 5));
-        host.units.insert_unit(0x0100_0001, complex(0x0100_0001, 3));
+        host.units.insert(target, complex(target, 5));
+        host.units.insert(0x0100_0001, complex(0x0100_0001, 3));
         host.routes.insert(target, 0x7700);
         host.groups.insert(0x600, vec![0x0100_0001, 0x0100_0002]);
         host.fills.insert(4, vec![0x0100_0001, 0x0100_0002]);
@@ -1118,7 +1118,7 @@ mod tests {
         let first = 0x0100_0001;
         let base = || {
             let mut host = MockHost::default();
-            host.units.insert_unit(first, complex(first, 3));
+            host.units.insert(first, complex(first, 3));
             host.groups.insert(0x600, vec![first]);
             host
         };
@@ -1160,14 +1160,14 @@ mod tests {
         assert!(host.calls.is_empty());
         // a selected path point takes the target's tile; a path point out of the store is read on the object
         let mut host = base();
-        host.units.insert_unit(first, complex(first, EE_UNIT_TYPE_PATH_POINT));
-        host.units.insert_unit(0x0100_0002, complex(0x0100_0002, 3));
+        host.units.insert(first, complex(first, EE_UNIT_TYPE_PATH_POINT));
+        host.units.insert(0x0100_0002, complex(0x0100_0002, 3));
         patrol(&mut host, player, selection, 0x0100_0002, sim_world);
         assert_eq!(host.calls, vec![Call::AddUnitTile(first, 0x0100_0002, player)]);
         let mut host = base();
         host.units.remove(&first);
         host.object_types.insert(first, EE_UNIT_TYPE_PATH_POINT as u32);
-        host.units.insert_unit(0x0100_0002, complex(0x0100_0002, 3));
+        host.units.insert(0x0100_0002, complex(0x0100_0002, 3));
         patrol(&mut host, player, selection, 0x0100_0002, sim_world);
         assert_eq!(host.calls, vec![Call::ObjectType(first), Call::AddUnitTile(first, 0x0100_0002, player)]);
     }
@@ -1185,7 +1185,7 @@ mod tests {
         let target = 0x0000_0042;
         for queued in [false, true] {
             let mut host = MockHost { specs: true, ..Default::default() };
-            host.units.insert_unit(target, resource(target, 300));
+            host.units.insert(target, resource(target, 300));
             host.groups.insert(0x600, vec![0x0100_0001, 0x0100_0002]);
             host.fills.insert(0, vec![0x0100_0001, 0x0100_0002]);
             host.draws = vec![1];
@@ -1220,7 +1220,7 @@ mod tests {
         let (player, selection) = (r(0x500), r(0x600));
         for (amount, selected, owner) in [(0, true, 0), (-1, true, 0), (5, false, 0), (5, true, 3)] {
             let mut host = MockHost::default();
-            host.units.insert_unit(0x42, EeUnitRecord { owner, ..resource(0x42, amount) });
+            host.units.insert(0x42, EeUnitRecord { owner, ..resource(0x42, amount) });
             if selected {
                 host.groups.insert(0x600, vec![0x0100_0001]);
             }
@@ -1230,7 +1230,7 @@ mod tests {
         }
         // the spread left no unit: pending, no goal
         let mut host = MockHost { mobile: vec![0x0100_0009], ..Default::default() };
-        host.units.insert_unit(0x42, resource(0x42, 5));
+        host.units.insert(0x42, resource(0x42, 5));
         host.groups.insert(0x600, vec![0x0100_0001]);
         host.fills.insert(0, vec![0x0100_0001]);
         gather(&mut host, player, selection, 0x42, false, sim_world);
@@ -1247,7 +1247,7 @@ mod tests {
         let units = [0x0100_0001, 0x0100_0002];
         for queued in [false, true] {
             let mut host = MockHost::default();
-            host.units.insert_unit(target, resource(target, 0));
+            host.units.insert(target, resource(target, 0));
             host.groups.insert(0x600, units.to_vec());
             host.fills.insert(0, units.to_vec());
             repair(&mut host, player, selection, target, queued, sim_world);
@@ -1273,7 +1273,7 @@ mod tests {
         repair(&mut host, player, selection, 0x0100_0099, false, sim_world);
         assert!(host.calls.is_empty());
         let mut host = MockHost::default();
-        host.units.insert_unit(target, resource(target, 0));
+        host.units.insert(target, resource(target, 0));
         repair(&mut host, player, selection, target, false, sim_world);
         assert!(host.calls.is_empty());
     }
@@ -1284,7 +1284,7 @@ mod tests {
         let mut host = MockHost { specs: true, ..Default::default() };
         let (player, selection) = (r(0x500), r(0x600));
         let first = 0x0100_0001;
-        host.units.insert_unit(first, complex(first, 3));
+        host.units.insert(first, complex(first, 3));
         host.groups.insert(0x600, vec![first, 0x0100_0002, 0x0100_0003]);
         host.fills.insert(2, vec![first, 0x0100_0002, 0x0100_0003]);
         host.fills.insert(3, vec![0x0100_0004]);
@@ -1339,7 +1339,7 @@ mod tests {
             let mut host = MockHost::default();
             host.groups.insert(0x600, vec![first]);
             if in_store {
-                host.units.insert_unit(first, complex(first, EE_UNIT_TYPE_PATH_POINT));
+                host.units.insert(first, complex(first, EE_UNIT_TYPE_PATH_POINT));
             } else {
                 host.object_types.insert(first, EE_UNIT_TYPE_PATH_POINT as u32);
             }
@@ -1350,7 +1350,7 @@ mod tests {
         // a patrolling first unit: the point added to its goal's route
         let mut host = MockHost::default();
         host.groups.insert(0x600, vec![first]);
-        host.units.insert_unit(first, complex(first, 3));
+        host.units.insert(first, complex(first, 3));
         host.goal_routes.insert(first, 0x7700);
         add_patrol_point(&mut host, player, selection, 4.0, 5.0, sim_world);
         assert_eq!(host.calls, vec![Call::GoalRoute(first), Call::AddPoint(r(0x7700), x, y, player)]);
@@ -1375,7 +1375,7 @@ mod tests {
         let target = 0x0200_0009;
         for (queued, convert) in [(false, false), (true, true)] {
             let mut host = MockHost { specs: true, ..Default::default() };
-            host.units.insert_unit(target, EeUnitRecord { tile_x: 7, tile_y: 8, ..complex(target, 5) });
+            host.units.insert(target, EeUnitRecord { tile_x: 7, tile_y: 8, ..complex(target, 5) });
             host.groups.insert(0x600, vec![0x0100_0003, 0x0100_0001]);
             host.fills.insert(2, vec![0x0100_0001, 0x0100_0003]);
             host.fills.insert(4, vec![0x0100_0005]);
@@ -1419,7 +1419,7 @@ mod tests {
         let target = 0x0200_0009;
         for (hit_points, selected, owner) in [(0, true, 2), (-3, true, 2), (5, false, 2), (5, true, 3)] {
             let mut host = MockHost::default();
-            host.units.insert_unit(target, EeUnitRecord { hit_points, owner, ..complex(target, 5) });
+            host.units.insert(target, EeUnitRecord { hit_points, owner, ..complex(target, 5) });
             if selected {
                 host.groups.insert(0x600, vec![0x0100_0001]);
             }
@@ -1437,7 +1437,7 @@ mod tests {
         let (player, selection) = (r(0x500), r(0x600));
         let target = 0x0100_0007;
         let mut host = MockHost { specs: true, ..Default::default() };
-        host.units.insert_unit(target, complex(target, 5));
+        host.units.insert(target, complex(target, 5));
         host.complex_of.insert(target, 0x0100_0008);
         host.fills.insert(5, vec![0x0100_0001, 0x0100_0002]);
         host.draws = vec![1];
@@ -1470,13 +1470,13 @@ mod tests {
         for owner in [None, Some(3)] {
             let mut host = MockHost::default();
             if let Some(owner) = owner {
-                host.units.insert_unit(target, EeUnitRecord { owner, ..complex(target, 5) });
+                host.units.insert(target, EeUnitRecord { owner, ..complex(target, 5) });
             }
             heal_unit(&mut host, player, selection, target, sim_world);
             assert!(host.calls.is_empty());
         }
         let mut host = MockHost::default();
-        host.units.insert_unit(target, complex(target, 5));
+        host.units.insert(target, complex(target, 5));
         host.complex_of.insert(target, EE_UNIT_ID_NONE);
         heal_unit(&mut host, player, selection, target, sim_world);
         assert_eq!(host.calls, vec![Call::ComplexOf(target)]);
@@ -1541,7 +1541,7 @@ mod tests {
         let (player, selection) = (r(0x500), r(0x600));
         let dropoff = 0x0100_0007;
         let mut host = MockHost { specs: true, ..Default::default() };
-        host.units.insert_unit(dropoff, EeUnitRecord { tile_x: 30, tile_y: 41, ..complex(dropoff, 0x50) });
+        host.units.insert(dropoff, EeUnitRecord { tile_x: 30, tile_y: 41, ..complex(dropoff, 0x50) });
         host.groups.insert(0x600, vec![0x0100_0001, 0x0100_0002]);
         host.fills.insert(0, vec![0x0100_0001, 0x0100_0002]);
         host.draws = vec![1];
@@ -1572,18 +1572,18 @@ mod tests {
             (0x0100_0099, complex(dropoff, 0x50)),
         ] {
             let mut host = MockHost::default();
-            host.units.insert_unit(dropoff, record);
+            host.units.insert(dropoff, record);
             host.groups.insert(0x600, vec![0x0100_0001]);
             dropoff_resource(&mut host, player, selection, id, sim_world);
             assert!(host.calls.is_empty());
         }
         let mut host = MockHost::default();
-        host.units.insert_unit(dropoff, complex(dropoff, 0x50));
+        host.units.insert(dropoff, complex(dropoff, 0x50));
         dropoff_resource(&mut host, player, selection, dropoff, sim_world);
         assert!(host.calls.is_empty());
         // the group is empty after the spread (here: Fill took nobody): pending, no goal, no draw
         let mut host = MockHost::default();
-        host.units.insert_unit(dropoff, complex(dropoff, 0x50));
+        host.units.insert(dropoff, complex(dropoff, 0x50));
         host.groups.insert(0x600, vec![0x0100_0001]);
         dropoff_resource(&mut host, player, selection, dropoff, sim_world);
         let group = r(0x1001);

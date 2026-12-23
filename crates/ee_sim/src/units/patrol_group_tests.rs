@@ -1,4 +1,5 @@
 use super::*;
+use crate::ids::UnitHandle;
 use crate::world::game_hooks::{GameWorld, TestOwner};
 
 #[test]
@@ -171,7 +172,7 @@ fn closest_world_point_keeps_the_first_equal_distance() {
         let mut unit = Box::new(crate::world::Unit::new(true));
         unit.physical_model.location.m[0][3] = x;
         unit.physical_model.location.m[1][3] = -3.0;
-        UnitHandle::from_u64(world.units_mut().insert_unit(unit, true).1).unwrap()
+        world.units_mut().insert_unit(unit, true).1
     };
     let (a, b) = (point(3.0), point(5.0));
     let mut route = EeUnitsPatrolGroup::default();
@@ -182,7 +183,7 @@ fn closest_world_point_keeps_the_first_equal_distance() {
     let mut off_route = Box::new(crate::world::Unit::new(true));
     off_route.rts.mTileX = 4;
     off_route.rts.mTileY = -3;
-    let off_route = UnitHandle::from_u64(world.units_mut().insert_unit(off_route, true).1);
+    let off_route = UnitHandle::from_u64((world.units_mut().insert_unit(off_route, true).1).raw_u64());
     assert_eq!(route.neighbor(world.units(), off_route, Direction::Next), Some(b));
     assert_eq!(route.neighbor(world.units(), off_route, Direction::Previous), None);
     route.fields.is_loop = true;

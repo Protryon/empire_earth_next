@@ -150,7 +150,7 @@ mod tests {
         assert_eq!(w.unit_players.enemy(staged, 3), Some(9));
         assert_eq!(w.unit_players.get(staged).unwrap().enemies, w.player_by_handle(staged).unwrap().saved.mEnemies);
         assert!(!w.player_by_handle(staged).unwrap().saved.mSendChatMessage[2]);
-        assert!(w.unit_players.get(live).is_none());
+        assert!(w.unit_players.get(PlayerHandle::from_u64(live).unwrap()).is_none());
     }
 
     #[test]

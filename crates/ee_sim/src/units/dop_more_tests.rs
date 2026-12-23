@@ -1,4 +1,5 @@
 use super::*;
+use crate::ids::UnitHandle;
 use crate::world::game_hooks::{GameWorld, WorldAccess};
 use std::panic::Location;
 use std::sync::Mutex;
@@ -149,13 +150,23 @@ fn commit_in_isolates_record_updates_across_two_independent_worlds() {
     let dop_raw = did_a.to_raw();
 
     // FinishFractions in world A marks only world A's unit as foundation and reports its class kind.
-    let media_a = (&owner_a as &dyn crate::world::game_hooks::GameWorld)
-        .update(|sim_world| (RecordEdit::FinishFractions { legacy: true }).commit_in(&owner_a, uhandle_a, sim_world));
+    let media_a = (&owner_a as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| {
+        (RecordEdit::FinishFractions { legacy: true }).commit_in(
+            &owner_a,
+            UnitHandle::from_u64(uhandle_a).unwrap(),
+            sim_world,
+        )
+    });
     assert_eq!(media_a, Some(FoundationMedia { player: 0, kind: 43 }));
     assert!((&owner_a as &dyn GameWorld).inspect(|w| w.units().get(uid_a).unwrap().complex.mIsFoundation));
     assert!(!(&owner_b as &dyn GameWorld).inspect(|w| w.units().get(uid_b).unwrap().complex.mIsFoundation));
-    let media_b = (&owner_b as &dyn crate::world::game_hooks::GameWorld)
-        .update(|sim_world| (RecordEdit::FinishFractions { legacy: true }).commit_in(&owner_b, uhandle_b, sim_world));
+    let media_b = (&owner_b as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| {
+        (RecordEdit::FinishFractions { legacy: true }).commit_in(
+            &owner_b,
+            UnitHandle::from_u64(uhandle_b).unwrap(),
+            sim_world,
+        )
+    });
     assert_eq!(media_b, Some(FoundationMedia { player: 0, kind: 77 }));
     assert!((&owner_b as &dyn GameWorld).inspect(|w| w.units().get(uid_b).unwrap().complex.mIsFoundation));
 

@@ -689,7 +689,7 @@ fn deferred_build_messages_follow_the_site_but_stay_with_the_builder() {
     site.rts.mTileX = 8;
     site.rts.mTileY = 11;
     let (_, handle) = world.units_mut().insert_unit(site, false);
-    for (target, repair) in [(handle, false), (0, true)] {
+    for (target, repair) in [(Some(handle), false), (None, true)] {
         let mut batch = EventBatch::site(&world, owner, target, repair);
         assert!(batch.advance(&mut world).is_none());
     }

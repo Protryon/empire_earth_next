@@ -98,7 +98,9 @@ fn citizen(driver: &Driver, id: SavedUnitId, tile: [u16; 2], class: ee_sim::ids:
     });
     let refs = player::refs_of(driver.store.as_ref(), PlayerHandle::from_u64(player)).unwrap();
     let owner = driver.store.as_ref();
-    player::with_ref(&refs, |p| owner.update(|sim_world| p.add_unit(owner, worker, true, sim_world)));
+    player::with_ref(&refs, |p| {
+        owner.update(|sim_world| p.add_unit(owner, ee_sim::ids::UnitHandle::from_u64(worker).unwrap(), true, sim_world))
+    });
     worker
 }
 

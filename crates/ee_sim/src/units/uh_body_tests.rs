@@ -523,7 +523,7 @@ fn farm_lookup_uses_the_complex_owners_id_and_rejects_reused_slots() {
 #[test]
 fn resource_delivery_checks_the_load_only_for_non_farm_orders() {
     let mut w = crate::World::new();
-    let (carrier_id, carrier) = w.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+    let (carrier_id, carrier) = w.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), true);
     let (site_id, site) = w.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
     w.units_mut().get_mut(carrier_id).unwrap().unit.mResourceType = 7;
     w.units_mut().get_mut(site_id).unwrap().unit.mResourceType = 7;
@@ -554,15 +554,15 @@ fn a_visible_rally_target_uses_the_saved_class_even_while_ids_are_shadowed() {
     let mut w = crate::World::new();
     let class = ClassId::new(4);
     w.unit_classes_mut().insert(class, crate::world::UnitClass::new());
-    let (_, old) = w.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+    let (_, old) = w.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), true);
     let mut fresh = Box::new(crate::world::Unit::new(true));
     fresh.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     fresh.unit.mUnitClass = Some(class);
     let (key, _) = w.units_mut().insert(fresh, true);
     w.units_mut().register_saved_id(SavedUnitId::new(42), key);
-    w.unit_ids.register(42, old as usize);
+    w.unit_ids.register(42, old.raw());
     let order = UnitQueries::order(42).resolve(&w);
-    assert_eq!(order.handle, UnitHandle::from_u64(old));
+    assert_eq!(order.handle, Some(old));
     assert!(order.rally_attack(42, 0, None));
     assert!(!order.rally_attack(42, 0, Some(77)));
     assert!(rally_targetable(&w, 42, old, true));
@@ -703,12 +703,12 @@ fn order_targets_follow_live_registry_replacements_but_explicit_queries_keep_the
     let mut world = crate::World::new();
     let mut first = Box::new(crate::world::Unit::new(true));
     first.rts.mUnitID = 23;
-    let (_, original) = world.units_mut().insert(first, true);
-    world.unit_ids.register(23, original as usize);
+    let (_, original) = world.units_mut().insert_unit(first, true);
+    world.unit_ids.register(23, original.raw());
     let direct = UnitQueries { unit: original, class: None };
     let order = UnitQueries::order(23);
-    assert_eq!(order.resolve(&world).handle, UnitHandle::from_u64(original));
-    world.unit_ids.unregister(23, original as usize);
+    assert_eq!(order.resolve(&world).handle, Some(original));
+    world.unit_ids.unregister(23, original.raw());
     assert!(order.resolve(&world).unit().is_none());
     assert_eq!(direct.resolve(&world).unit().unwrap().rts.mUnitID, 23);
     let mut second = Box::new(crate::world::Unit::new(true));
