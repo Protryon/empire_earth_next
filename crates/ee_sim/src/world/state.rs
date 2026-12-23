@@ -117,6 +117,9 @@ pub struct World {
     /// the scenario editor's and its Test game's); the last is the active one.
     #[allow(clippy::vec_box)] // a map is large and the list hands it back whole
     maps: Vec<Box<Map>>,
+    /// The loaded game's maps while the game it replaces is torn down.
+    #[allow(clippy::vec_box)] // split off `maps` and put back whole
+    incoming_maps: Vec<Box<Map>>,
     areas: AreaTable,
 
     // ---- WP-D: Goals and groups (Arena<GoalId, _>, Arena<GroupId, _>, Arena<PatrolGroupId, _>) ----
@@ -364,6 +367,7 @@ impl World {
             map_keys: Default::default(),
             cp_timers: crate::cp::timers::State::new(),
             maps: Vec::new(),
+            incoming_maps: Vec::new(),
             areas: AreaTable::default(),
             goals: Goals::new(),
             groups: Groups::new(),
@@ -921,6 +925,17 @@ impl World {
         handle
     }
 
+    /// While the current game is torn down (`on`), the maps installed after its own are out of reach: its players find
+    /// their images and units by tile on the newest map, which a load has already installed. Without a current map
+    /// there is nothing to tear down and every map stays.
+    pub(crate) fn set_aside_incoming_maps(&mut self, on: bool) {
+        if !on {
+            self.maps.append(&mut self.incoming_maps);
+        } else if let Some(current) = self.maps.iter().position(|m| m.as_handle() == self.rts_record.mMap as u64) {
+            self.incoming_maps = self.maps.split_off(current + 1);
+        }
+    }
+
     /// Removes and returns the map whose handle is `handle`, if it is one of this world's.
     pub fn remove_map(&mut self, handle: u64) -> Option<Box<Map>> {
         let index = self.maps.iter().position(|m| m.as_handle() == handle)?;
@@ -1185,6 +1200,38 @@ impl World {
 mod tests {
     use super::*;
     use crate::ids::UnitHandle;
+
+    #[test]
+    fn a_clear_sets_only_the_later_maps_aside_and_keeps_their_order() {
+        let mut world = World::new();
+        let [editor, test, loaded] = [0; 3].map(|_| world.install_map(Box::new(Map::new(1.0))));
+        let maps = |world: &World| world.maps.iter().map(|m| m.as_handle()).collect::<Vec<_>>();
+        world.rts_record.mMap = test as usize;
+        world.set_aside_incoming_maps(true);
+        assert_eq!(maps(&world), [editor, test]);
+        // The current map can outlive the clear: the newest map is active again, as before.
+        world.set_aside_incoming_maps(false);
+        assert_eq!(maps(&world), [editor, test, loaded]);
+        world.set_aside_incoming_maps(true);
+        assert!(world.remove_map(test).is_some());
+        world.set_aside_incoming_maps(false);
+        assert_eq!(maps(&world), [editor, loaded]);
+    }
+
+    #[test]
+    fn a_clear_without_a_current_map_leaves_every_map_in_reach() {
+        let mut world = World::new();
+        let map = world.install_map(Box::new(Map::new(1.0)));
+        let other = world.install_map(Box::new(Map::new(1.0)));
+        assert!(world.remove_map(other).is_some());
+        for current in [0, other as usize] {
+            world.rts_record.mMap = current;
+            world.set_aside_incoming_maps(true);
+            assert_eq!(world.map().map(|m| m.as_handle()), Some(map));
+            world.set_aside_incoming_maps(false);
+            assert_eq!(world.maps.len(), 1);
+        }
+    }
 
     #[test]
     fn a_retained_ai_session_shares_diagnostics_but_releases_the_world() {

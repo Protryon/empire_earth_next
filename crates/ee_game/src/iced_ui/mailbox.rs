@@ -134,7 +134,7 @@ pub(super) struct Mailbox {
     /// the model-backed screens' `SwitchToForm` / `OpenForm` waiting for the UI thread's message, in order
     pub(super) screen_requests: std::collections::VecDeque<nav::ScreenRequest>,
     /// Screen event codes waiting for the UI thread's next input pass.
-    pub(super) nav_events: std::collections::VecDeque<u32>,
+    pub(super) nav_events: std::collections::VecDeque<crate::menu::menu_event::MenuEvent>,
     /// The row selected during synchronous navigation since the last pump.
     pub(super) activated_music: Option<ScreenId>,
     /// Play Scenario temporarily clears this row while replacing the in-game menu.

@@ -130,9 +130,9 @@ fn golden_splash() {
         }
         assert_eq!(slots.len(), 16, "case {n}");
         let mut w = World { humans, slots, local: -7, ..Default::default() };
-        let result = dispatch(&mut w, EE_SCREENS_SS_OPEN, sim_world).unwrap();
+        open(&mut w, sim_world);
         rows += w.out.iter().filter(|l| l.starts_with("  value")).count();
-        w.out.push(format!("  result {result} local {}", w.local));
+        w.out.push(format!("  result 0 local {}", w.local));
         assert_eq!(w.out, &case[2..], "case {n}");
     }
     assert!(rows > 5000);
@@ -143,7 +143,7 @@ fn observer_before_local_player_takes_a_row_and_no_player_colour() {
     let mut session = World { humans: 2, slots: vec![Default::default(); 16], local: -1, ..Default::default() };
     session.slots[1] = (2, 7, false, "watch".into());
     session.slots[4] = (1, 3, true, "local".into());
-    dispatch(&mut session, EE_SCREENS_SS_OPEN, &mut ee_sim::World::new()).unwrap();
+    open(&mut session, &mut ee_sim::World::new());
     assert_eq!(session.local, 1);
     assert_eq!(session.out.first().unwrap(), "  readlock");
     assert_eq!(session.out.last().unwrap(), "  readunlock");

@@ -1,6 +1,7 @@
--- Run against a prepared turncopper army.lua or the installed rule.
+-- Pass the group's module as a second argument to test stalled returns.
 package.path = "data/ai/?.lua;" .. package.path
 local ERA = require("lib.era")
+if arg[2] then package.loaded["lib.groups"] = dofile(arg[2]) end
 local G = require("lib.groups")
 local army = dofile(assert(arg[1]))
 local function lookup(fn, key)
@@ -66,11 +67,52 @@ for _, opts in ipairs({
     assert(order)
     if straight then
         assert(routes == 0 and order[1] == 52 and order[2] == 50, "take a short leg toward home")
+        if arg[2] then
+            assert(g.direct_home_t == view.time + 180000)
+            view.time, order = g.direct_home_t - 1, nil
+            G.step(view, mem.army)
+            assert(order and order[1] == 52)
+            view.time, order = g.direct_home_t, nil
+            G.step(view, mem.army)
+            assert(order and order[1] == 20 and order[2] == 50, "pass the final destination")
+        end
     else
         assert(routes == 1 and order[1] == 66 and order[2] == 64, "preserve route outside scope")
+        assert(not g.direct_home_t)
     end
     view.time, unit.x, order = view.time + G.MOVE_MS, 21, nil
     G.step(view, mem.army)
     assert(not order and g.task == "defend" and g.state == "arrived")
 end
 print("Checked town attack orders, forced return, era, deathmatch and arrival")
+if not arg[2] then return end
+
+-- On 952, 41 soldiers at (1911/41,3036/41) were within eight
+-- tiles of (47,82). The integer center (46,74) was outside.
+local function formation(offset, delay, carried, expected)
+    mem, g = ready(ERA.bronze, false, 364)
+    judge(view, mem)
+    g.x, g.y = 47, 82
+    view.time = g.direct_home_t + delay
+    local units = {}
+    for i = 1, 41 do
+        g.units[i] = i
+        units[i] = {id=i, player=1, x=46+(i<=25 and 1 or 0), y=74+(i<=2 and 1 or 0)+offset,
+                    hp=52, attack=7, inside=carried and 910 or nil}
+    end
+    g.units[42], g.units[43], g.units[44] = 42, 43, 44
+    units[42] = {id=42, player=1, x=0, y=0, hp=52, inside=910}
+    units[43] = {id=43, player=2, x=0, y=0, hp=52}
+    ai.unit = function(id) return units[id] end
+    ai.move = function(_, x, y, opts) assert(opts.forced); order = {x, y} end
+    G.step(view, mem.army)
+    assert(#g.units == 42 and g.lost == 2)
+    assert(g.task == expected, "only resolve a stalled return inside the arrival radius")
+    assert((order ~= nil) == (expected == "retreat" and not carried))
+end
+formation(0, -1, false, "retreat")
+formation(0, 0, false, "defend")
+formation(-1, 0, false, "retreat")
+formation(0, 0, true, "retreat")
+formation(1, -1, false, "defend")
+print("Checked the return deadline, near miss, carried units, conversions and exact center")

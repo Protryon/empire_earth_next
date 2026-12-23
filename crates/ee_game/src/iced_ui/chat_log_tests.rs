@@ -28,7 +28,7 @@ impl FakeChatHost {
 
     /// The dialog's open event run, then its texts read from the model.
     fn opened(mut self, sim_world: &mut ee_sim::World) -> Texts {
-        assert_eq!(crate::menu::chat::log_event(&mut self, crate::menu::chat::EE_SCREENS_CL_OPEN, sim_world), Some(0));
+        crate::menu::chat::log_event(&mut self, ChatLogEvent::Open, sim_world);
         let (log, centered) = (self.model.label(CTL_LOG), self.model.label_centered(CTL_LOG));
         Texts::localized(|id| format!("S{id}"), &log, centered)
     }
@@ -62,7 +62,7 @@ impl ChatLogHost for FakeChatHost {
         false
     }
     fn pop(&mut self, _: &mut ee_sim::World) {}
-    fn post_event(&mut self, _: u32) {}
+    fn post_event(&mut self, _: ChatLogEvent) {}
     fn pause(&mut self) {}
     fn unpause(&mut self) {}
 }
@@ -95,7 +95,7 @@ fn simulator(s: &ChatLogDialog) -> Simulator<'_, Message, Theme, Cpu> {
 fn close_message_emits_cl_close_event() {
     theme::load_test_fonts();
     let mut s = ChatLogDialog::new(Assets::synthetic(), texts_with_messages());
-    assert_eq!(s.update(Message::Close), Some(EE_SCREENS_CL_CLOSE));
+    assert_eq!(s.update(Message::Close), Some(ChatLogEvent::Close));
 }
 
 #[test]
@@ -113,7 +113,7 @@ fn the_open_event_fills_the_model_with_system_self_and_other_messages() {
 fn the_open_event_of_an_empty_log_centres_its_message() {
     let sim_world = &mut ee_sim::World::new();
     let mut host = FakeChatHost::new("Caesar", &[]);
-    assert_eq!(crate::menu::chat::log_event(&mut host, crate::menu::chat::EE_SCREENS_CL_OPEN, sim_world), Some(0));
+    crate::menu::chat::log_event(&mut host, ChatLogEvent::Open, sim_world);
     assert!(host.model.label_centered(CTL_LOG));
     assert_eq!(host.model.label(CTL_LOG), b"S31707\n");
     let t = host.opened(sim_world);
@@ -125,7 +125,7 @@ fn the_open_event_of_an_empty_log_centres_its_message() {
 fn a_reopened_log_starts_over_left_aligned() {
     let sim_world = &mut ee_sim::World::new();
     let mut host = FakeChatHost::new("Caesar", &[]);
-    crate::menu::chat::log_event(&mut host, crate::menu::chat::EE_SCREENS_CL_OPEN, sim_world);
+    crate::menu::chat::log_event(&mut host, crate::menu::chat::ChatLogEvent::Open, sim_world);
     host.entries.push(("Caesar".into(), "Hi".into()));
     let t = host.opened(sim_world);
     assert_eq!(t.lines, vec!["  <Caesar> Hi"]);
@@ -133,7 +133,7 @@ fn a_reopened_log_starts_over_left_aligned() {
 
 #[test]
 fn close_is_the_close_buttons_control_event() {
-    assert_eq!(control_event(2), Some(EE_SCREENS_CL_CLOSE));
+    assert_eq!(control_event(2), Some(ChatLogEvent::Close));
     assert_eq!(control_event(0), None);
     assert_eq!(control_event(1), None);
 }
@@ -168,7 +168,7 @@ fn close_button_clicks_to_close_message_and_probe_matches() {
     assert_eq!(found[0].bounds, close_button_rect(SIZE));
 }
 
-/// A press outside the form's rectangle closes the log (`EE_SCREENS_CL_MOUSE_PRESSED`); one inside it does nothing.
+/// A press outside the form's rectangle closes the log (`ChatLogEvent::MousePressed`); one inside it does nothing.
 #[test]
 fn a_press_outside_the_form_closes_the_log() {
     theme::load_test_fonts();
@@ -187,7 +187,7 @@ fn a_press_outside_the_form_closes_the_log() {
     assert_eq!(msgs, vec![Message::PressedOutside]);
 
     let mut s = s;
-    assert_eq!(s.update(Message::PressedOutside), Some(EE_SCREENS_CL_CLOSE));
+    assert_eq!(s.update(Message::PressedOutside), Some(ChatLogEvent::Close));
 }
 
 #[test]
@@ -222,12 +222,10 @@ fn pixels_populated_and_empty() {
 
 #[test]
 fn close_event_matches_toolkit_event_for_control() {
-    use crate::menu::chat::is_chat_event;
     use crate::ui_runtime::factories::control_event_for;
     let mut s = ChatLogDialog::new(Assets::synthetic(), texts_with_messages());
     let ev = s.update(Message::Close).expect("close event");
-    assert_eq!(ev, control_event_for(213, true, false));
-    assert!(is_chat_event(ev));
+    assert_eq!(ev.number(), control_event_for(213, true, false));
 }
 
 #[test]

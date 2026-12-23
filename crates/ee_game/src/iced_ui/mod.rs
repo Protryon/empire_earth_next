@@ -112,6 +112,7 @@ pub use runtime::{draw_frame, FrameLeftovers};
 #[cfg(test)]
 use std::collections::BTreeSet;
 
+use crate::menu::menu_event::MenuEvent;
 use crate::ui_runtime::{
     world_form::{FormKey, Slot},
     world_stack,
@@ -653,7 +654,7 @@ pub(crate) fn nav_click(form: u32, control: u32, sim_world: &mut ee_sim::World) 
 
 /// The event of control `control` of the model-backed `screen`: the one its opener hung on the button (its model's),
 /// else the one its form's factory made, in the game's state now.
-fn nav_control_event(screen: ScreenId, control: u32, sim_world: &mut ee_sim::World) -> Option<u32> {
+fn nav_control_event(screen: ScreenId, control: u32, sim_world: &mut ee_sim::World) -> Option<MenuEvent> {
     let form = screen.toolkit_form()?;
     let hung = mailbox(|m| m.nav.model_of(form).and_then(|model| model.trigger(control, nav::Trigger::ButtonUp)));
     hung.or_else(|| nav::control_event(screen, control, game_state(sim_world)))
@@ -804,9 +805,10 @@ pub(crate) fn nav_list_select(screen: ScreenId, control: u32, line: u32) -> bool
 }
 
 /// Model-backed screens have no native form or originating control. Queue
-/// only the code, including when the UI thread runs without an Iced pump.
-pub(crate) fn queue_nav_event(event: u32) {
-    if event == 0 {
+/// only the event, including when the UI thread runs without an Iced pump.
+pub(crate) fn queue_nav_event(event: impl Into<MenuEvent>) {
+    let event = event.into();
+    if event == MenuEvent::Numbered(0) {
         return;
     }
     #[cfg(not(test))]
@@ -818,7 +820,7 @@ pub(crate) fn queue_nav_event(event: u32) {
 
 /// Release the mailbox before each callback. It can navigate and enqueue
 /// more work, which belongs after events already pending in this pass.
-pub(crate) fn dispatch_nav_events(mut dispatch: impl FnMut(u32)) {
+pub(crate) fn dispatch_nav_events(mut dispatch: impl FnMut(MenuEvent)) {
     while let Some(event) = mailbox(|m| m.nav_events.pop_front()) {
         dispatch(event);
     }
@@ -826,7 +828,7 @@ pub(crate) fn dispatch_nav_events(mut dispatch: impl FnMut(u32)) {
 
 /// The control of the model-backed top screen of all (form `form`) whose event is `event` (the fixture's
 /// `clickevent`, EE-SIM's search): `None` when `form` is not that screen or no control has it.
-pub(crate) fn nav_event_control(form: u32, event: u32, sim_world: &mut ee_sim::World) -> Option<u32> {
+pub(crate) fn nav_event_control(form: u32, event: MenuEvent, sim_world: &mut ee_sim::World) -> Option<u32> {
     let screen = nav_top_screen(form)?;
     // the control its open hung the event on, else the first whose event it is
     let hung = mailbox(|m| m.nav.model_of(form).and_then(|model| model.control_of_trigger(event)));
@@ -855,15 +857,15 @@ pub(crate) fn fixture_screen_event(form: u32, event: u32, sim_world: &mut ee_sim
 fn fixture_world_action(form: u32, event: u32) -> Option<actions::ScreenAction> {
     use crate::editor::scenario_editor as editor;
     use crate::hud::main_game::MainGameEvent;
-    use crate::menu::main_game_options;
+    use crate::menu::main_game_options::OptionsEvent;
     use actions::{EditorAction, InGameAction, ScreenAction};
     if let (FORM_MAIN_GAME, Some(event)) = (form, MainGameEvent::from_number(event)) {
         return Some(ScreenAction::InGame(InGameAction::Hud(hud::Action::MainGameEvent(event))));
     }
+    if let (FORM_MAIN_GAME, Some(event)) = (form, OptionsEvent::from_number(event)) {
+        return Some(ScreenAction::InGame(InGameAction::Hud(hud::Action::OptionsEvent(event))));
+    }
     match form {
-        FORM_MAIN_GAME if main_game_options::is_options_event(event) => {
-            Some(ScreenAction::InGame(InGameAction::Hud(hud::Action::OptionsEvent(event))))
-        }
         FORM_SCENARIO_EDITOR
             if (editor::EE_SCREENS_SE_SELECT_ENTRY..=editor::EE_SCREENS_SE_EXIT_WITHOUT_SAVING).contains(&event) =>
         {
@@ -1546,18 +1548,20 @@ fn hot_key_action(screen: ScreenId, event: &Event, focused: bool) -> Option<acti
                 _ => return None,
             };
             let modifier = if modifiers.shift() { nav::HotKey::KEY_SHIFT } else { nav::HotKey::NO_MODIFIER };
-            let code = nav_hot_key(screen, key, modifier)?;
-            Some(match screen {
-                ScreenId::PauseMenu => ScreenAction::InGame(InGameAction::PauseMenuEvent(code)),
-                _ => ScreenAction::InGame(InGameAction::ChatInput(chat_input::Action::Event(code))),
-            })
+            match nav_hot_key(screen, key, modifier)? {
+                MenuEvent::Options(event) => Some(ScreenAction::InGame(InGameAction::PauseMenuEvent(event))),
+                MenuEvent::Chat(event) => {
+                    Some(ScreenAction::InGame(InGameAction::ChatInput(chat_input::Action::Event(event))))
+                }
+                _ => None,
+            }
         }
         _ => None,
     }
 }
 
 /// The event of model-backed `screen`'s hot key on `key` with `modifier`, if the screen is up and has one.
-fn nav_hot_key(screen: ScreenId, key: u32, modifier: u32) -> Option<u32> {
+fn nav_hot_key(screen: ScreenId, key: u32, modifier: u32) -> Option<MenuEvent> {
     let form = screen.toolkit_form()?;
     mailbox(|m| m.nav.model_of(form).and_then(|model| model.hot_key(key, modifier)))
 }
