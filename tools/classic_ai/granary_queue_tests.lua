@@ -12,6 +12,7 @@ package.loaded["classic_lua.units"] = U
 local B = dofile(arg[1] or (root .. "build.lua"))
 local view, memory, earlier, order, sites, started, room, affordable
 ai = {keys=function() return {} end, units=function() return {} end}
+function ai.memory(q) assert(q.enemy and q.armed) return {} end
 
 function U.class_tech(_, kind)
     local epoch = kind == C.granary and 2 or kind == C.space_dock and 14 or 0

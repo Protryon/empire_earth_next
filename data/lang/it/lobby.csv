@@ -235,6 +235,7 @@ resource,key,text
 "EELobbyGame","StartGameError","Errore nell'avvio del gioco"
 "EELobbyGameStatus","CorruptBinaries","Uno o più dei tuoi file di Empire Earth è rovinato o non appartiene alla corretta versione."
 "EELobbyGameStatus","InvalidVersion","La tua versione del gioco non corrisponde a quella dell'host."
+"EELobbyGameStatus","ModsMismatch","Le tue mod non corrispondono a quelle dell'host. Usa le stesse mod nello stesso ordine."
 "EELobbyGameStatus","NotInSavedGame","Non fai parte della partita salvata."
 "EELobbyInterface","ErrorReadingFile","Si è verificato un errore nella lettura del file."
 "EELobbyInterface","LoadGameError","Errore di caricamento"
