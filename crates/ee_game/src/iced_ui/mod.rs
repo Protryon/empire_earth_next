@@ -112,6 +112,7 @@ pub use runtime::{draw_frame, FrameLeftovers};
 #[cfg(test)]
 use std::collections::BTreeSet;
 
+use crate::menu::menu_event::MenuEvent;
 use crate::ui_runtime::{
     world_form::{FormKey, Slot},
     world_stack,
@@ -401,6 +402,48 @@ impl ScreenId {
         )
     }
 
+    /// The part of the frame the screen lies over: `[left, top, right, bottom]` as fractions of it. A new screen has
+    /// to name its own, since the HUD hides its texts there.
+    const fn area(self) -> [f32; 4] {
+        match self {
+            ScreenId::PauseMenu => pause_menu::PANEL_RECT,
+            ScreenId::ChatLog => chat_log::PANEL_RECT,
+            ScreenId::Diplomacy => diplomacy::RECT_FORM,
+            ScreenId::CustomCampaign => custom_campaign::RECT_PANEL,
+            ScreenId::ChatInput => chat_input::RECT_PANEL,
+            ScreenId::ModalDialog => modal_dialog::RECT_PANEL,
+            ScreenId::DebugSound => debug_sound::RECT_FORM,
+            ScreenId::MainMenu
+            | ScreenId::SinglePlayer
+            | ScreenId::Settings
+            | ScreenId::RandomMap
+            | ScreenId::Campaign
+            | ScreenId::LoadSave
+            | ScreenId::InGameLoad
+            | ScreenId::ScenarioPicker
+            | ScreenId::PostGame
+            | ScreenId::CivBuilder
+            | ScreenId::CivName
+            | ScreenId::CivSave
+            | ScreenId::CivLoad
+            | ScreenId::Hud
+            | ScreenId::SaveGame
+            | ScreenId::GameTools
+            | ScreenId::ScenarioIntro
+            | ScreenId::ScenarioEditor
+            | ScreenId::CampaignScenario
+            | ScreenId::CivChoice
+            | ScreenId::Splash
+            | ScreenId::EditorSubscreens
+            | ScreenId::CampaignEditor
+            | ScreenId::EditorTriggers
+            | ScreenId::LanLobby
+            | ScreenId::LobbyInternet
+            | ScreenId::LobbyDialogs
+            | ScreenId::LobbyStaging => [0.0, 0.0, 1.0, 1.0],
+        }
+    }
+
     /// What the overlay draws the screen over.
     fn backdrop(self) -> ee_iced::overlay::Backdrop {
         if self.covers_frame() {
@@ -611,7 +654,7 @@ pub(crate) fn nav_click(form: u32, control: u32, sim_world: &mut ee_sim::World) 
 
 /// The event of control `control` of the model-backed `screen`: the one its opener hung on the button (its model's),
 /// else the one its form's factory made, in the game's state now.
-fn nav_control_event(screen: ScreenId, control: u32, sim_world: &mut ee_sim::World) -> Option<u32> {
+fn nav_control_event(screen: ScreenId, control: u32, sim_world: &mut ee_sim::World) -> Option<MenuEvent> {
     let form = screen.toolkit_form()?;
     let hung = mailbox(|m| m.nav.model_of(form).and_then(|model| model.trigger(control, nav::Trigger::ButtonUp)));
     hung.or_else(|| nav::control_event(screen, control, game_state(sim_world)))
@@ -697,11 +740,11 @@ pub(crate) fn request_screen(form: u32, open: bool) -> bool {
     true
 }
 
-/// Keep the same UI alive from the thread check through the modal wakeup.
+/// The UI that gets the box is also the one woken for it.
 #[cfg(not(test))]
 pub(crate) fn request_modal(model: crate::menu::dialog::model::Model) {
     use crate::ui_runtime::ui_objects::{self, UiSignal};
-    let Some(ui) = ui_objects::ui().filter(|ui| ui.mThread.is_some()) else { return };
+    let Some(ui) = ui_objects::ui() else { return };
     mailbox(|m| {
         m.screen_requests.push_back(nav::ScreenRequest::Modal(Box::new(model)));
         UiSignal::ScreenRequest.post_to(&ui);
@@ -762,9 +805,10 @@ pub(crate) fn nav_list_select(screen: ScreenId, control: u32, line: u32) -> bool
 }
 
 /// Model-backed screens have no native form or originating control. Queue
-/// only the code, including when the UI thread runs without an Iced pump.
-pub(crate) fn queue_nav_event(event: u32) {
-    if event == 0 {
+/// only the event, including when the UI thread runs without an Iced pump.
+pub(crate) fn queue_nav_event(event: impl Into<MenuEvent>) {
+    let event = event.into();
+    if event == MenuEvent::Numbered(0) {
         return;
     }
     #[cfg(not(test))]
@@ -776,7 +820,7 @@ pub(crate) fn queue_nav_event(event: u32) {
 
 /// Release the mailbox before each callback. It can navigate and enqueue
 /// more work, which belongs after events already pending in this pass.
-pub(crate) fn dispatch_nav_events(mut dispatch: impl FnMut(u32)) {
+pub(crate) fn dispatch_nav_events(mut dispatch: impl FnMut(MenuEvent)) {
     while let Some(event) = mailbox(|m| m.nav_events.pop_front()) {
         dispatch(event);
     }
@@ -784,7 +828,7 @@ pub(crate) fn dispatch_nav_events(mut dispatch: impl FnMut(u32)) {
 
 /// The control of the model-backed top screen of all (form `form`) whose event is `event` (the fixture's
 /// `clickevent`, EE-SIM's search): `None` when `form` is not that screen or no control has it.
-pub(crate) fn nav_event_control(form: u32, event: u32, sim_world: &mut ee_sim::World) -> Option<u32> {
+pub(crate) fn nav_event_control(form: u32, event: MenuEvent, sim_world: &mut ee_sim::World) -> Option<u32> {
     let screen = nav_top_screen(form)?;
     // the control its open hung the event on, else the first whose event it is
     let hung = mailbox(|m| m.nav.model_of(form).and_then(|model| model.control_of_trigger(event)));
@@ -813,15 +857,15 @@ pub(crate) fn fixture_screen_event(form: u32, event: u32, sim_world: &mut ee_sim
 fn fixture_world_action(form: u32, event: u32) -> Option<actions::ScreenAction> {
     use crate::editor::scenario_editor as editor;
     use crate::hud::main_game::MainGameEvent;
-    use crate::menu::main_game_options;
+    use crate::menu::main_game_options::OptionsEvent;
     use actions::{EditorAction, InGameAction, ScreenAction};
     if let (FORM_MAIN_GAME, Some(event)) = (form, MainGameEvent::from_number(event)) {
         return Some(ScreenAction::InGame(InGameAction::Hud(hud::Action::MainGameEvent(event))));
     }
+    if let (FORM_MAIN_GAME, Some(event)) = (form, OptionsEvent::from_number(event)) {
+        return Some(ScreenAction::InGame(InGameAction::Hud(hud::Action::OptionsEvent(event))));
+    }
     match form {
-        FORM_MAIN_GAME if main_game_options::is_options_event(event) => {
-            Some(ScreenAction::InGame(InGameAction::Hud(hud::Action::OptionsEvent(event))))
-        }
         FORM_SCENARIO_EDITOR
             if (editor::EE_SCREENS_SE_SELECT_ENTRY..=editor::EE_SCREENS_SE_EXIT_WITHOUT_SAVING).contains(&event) =>
         {
@@ -983,6 +1027,12 @@ pub(crate) fn with_campaign_manager<R>(f: impl FnOnce(&mut crate::menu::form_man
     mailbox(|m| f(m.campaign_form.get_or_insert_with(crate::menu::form_managers::CampaignManager::new)))
 }
 
+/// Borrow the campaign editor's campaign, made on its first use. Make no file or host call inside.
+#[cfg(not(test))]
+pub(crate) fn with_editor_campaign<R>(f: impl FnOnce(&mut crate::campaign::Campaign) -> R) -> R {
+    mailbox(|m| f(m.editor_campaign.get_or_insert_with(crate::campaign::Campaign::new)))
+}
+
 /// Borrow the scenario's introduction, made on its first use. Make no file or host call inside.
 #[cfg(not(test))]
 pub(crate) fn with_scenario_intro<R>(f: impl FnOnce(&mut crate::menu::scenario_intro::ScenarioIntro) -> R) -> R {
@@ -1108,6 +1158,18 @@ pub(crate) fn with_civ_builder<R>(
     let r = f(&mut model);
     mailbox(|m| m.civ_builder = model);
     r
+}
+
+/// The civilization being edited in the builder.
+pub(crate) fn edited_civilization() -> Option<std::sync::Arc<crate::civilization::civ_edit::Editable>> {
+    mailbox(|m| m.edited_civilization.clone())
+}
+
+/// Another civilization edited, or none.
+pub(crate) fn set_edited_civilization(edit: Option<std::sync::Arc<crate::civilization::civ_edit::Editable>>) {
+    let before = mailbox(|m| std::mem::replace(&mut m.edited_civilization, edit));
+    // (outside the mailbox's lock)
+    drop(before);
 }
 
 /// The civilization choice's model (`civilization::civ_choice::CivChoice`, the iced runtime's) for `f`: taken out of the
@@ -1266,14 +1328,7 @@ fn pump_pass(sim_world: &mut ee_sim::World) {
                 form_id_of(form)
             }
         });
-        // The stack already contains each visible form above the HUD in draw order. Only
-        // toolkit forms have a clipping rectangle. Model-backed dialogs supply no form key.
-        if let Some(hud) = ids.iter().position(|&id| id == ScreenId::Hud) {
-            let covers = stack[hud + 1..]
-                .iter()
-                .filter_map(|&(_, form)| form.and_then(crate::ui_runtime::world_form::get).map(|f| f.rectangle()))
-                .map(|r| [r.left, r.top, r.right, r.bottom])
-                .collect();
+        if let Some(covers) = areas_over_hud(&ids) {
             mailbox(|m| m.hud.covering_rects = covers);
         }
         let (was, modal_changed) = mailbox(|m| (m.stack.clone(), std::mem::take(&mut m.modal_changed)));
@@ -1351,12 +1406,21 @@ fn iced_stack() -> Vec<(ScreenId, Option<FormKey>)> {
     nav::merge(&toolkit_iced, &drawn, None)
 }
 
+/// The areas of the screens open over the HUD, `ids` being the stack from the bottom up. None without the HUD.
+fn areas_over_hud(ids: &[ScreenId]) -> Option<Vec<[f32; 4]>> {
+    let hud = ids.iter().position(|&id| id == ScreenId::Hud)?;
+    Some(ids[hud + 1..].iter().map(|id| id.area()).collect())
+}
+
 /// The active scenario editor tab selects the shell, a sub-dialog, or the trigger page.
 #[cfg(not(test))]
 fn screen_for(id: u32) -> Option<ScreenId> {
     if id == FORM_SCENARIO_EDITOR {
         let tab = crate::editor::editor_form_ffi::editor_snapshot().current_tab;
-        return Some(editor_screen(tab == 4, editor_subscreens::is_subscreen_tab(tab)));
+        return Some(editor_screen(
+            tab == crate::editor::editor_groups::EditorPage::Triggers,
+            editor_subscreens::is_subscreen_tab(tab),
+        ));
     }
     ScreenId::from_form(id)
 }
@@ -1493,18 +1557,20 @@ fn hot_key_action(screen: ScreenId, event: &Event, focused: bool) -> Option<acti
                 _ => return None,
             };
             let modifier = if modifiers.shift() { nav::HotKey::KEY_SHIFT } else { nav::HotKey::NO_MODIFIER };
-            let code = nav_hot_key(screen, key, modifier)?;
-            Some(match screen {
-                ScreenId::PauseMenu => ScreenAction::InGame(InGameAction::PauseMenuEvent(code)),
-                _ => ScreenAction::InGame(InGameAction::ChatInput(chat_input::Action::Event(code))),
-            })
+            match nav_hot_key(screen, key, modifier)? {
+                MenuEvent::Options(event) => Some(ScreenAction::InGame(InGameAction::PauseMenuEvent(event))),
+                MenuEvent::Chat(event) => {
+                    Some(ScreenAction::InGame(InGameAction::ChatInput(chat_input::Action::Event(event))))
+                }
+                _ => None,
+            }
         }
         _ => None,
     }
 }
 
 /// The event of model-backed `screen`'s hot key on `key` with `modifier`, if the screen is up and has one.
-fn nav_hot_key(screen: ScreenId, key: u32, modifier: u32) -> Option<u32> {
+fn nav_hot_key(screen: ScreenId, key: u32, modifier: u32) -> Option<MenuEvent> {
     let form = screen.toolkit_form()?;
     mailbox(|m| m.nav.model_of(form).and_then(|model| model.hot_key(key, modifier)))
 }

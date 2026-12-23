@@ -168,7 +168,7 @@ pub struct ContagionFunctor {
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Cast {
-    pub caster: u64,
+    pub caster: Option<UnitHandle>,
     pub player: u32,
     pub target: ee_base::math::types::Ge3DPoint,
 }
@@ -184,9 +184,8 @@ impl ContagionFunctor {
         Self { fields, effects }
     }
 
-    pub fn can_infect_in(&self, world: &crate::World, unit: u64) -> bool {
-        crate::units::UnitMembership { unit: UnitHandle::from_u64(unit), index: self.fields.mUnitSet as usize }
-            .resolve(world)
+    pub fn can_infect_in(&self, world: &crate::World, unit: UnitHandle) -> bool {
+        crate::units::UnitMembership { unit: Some(unit), index: self.fields.mUnitSet as usize }.resolve(world)
     }
 
     pub fn update(&mut self, elapsed: f32, calamity: &mut super::calamity_record::EeCalamityFields) {
@@ -203,10 +202,10 @@ use crate::units::step::UnitStep;
 use crate::world::effects::{EffectHandle, EffectPlace, EffectRequest};
 use crate::World;
 
-fn unit_effect(unit: u64, graphic: usize) -> EffectRequest<'static> {
+fn unit_effect(unit: UnitHandle, graphic: usize) -> EffectRequest<'static> {
     EffectRequest {
         graphic_effect: graphic as u64,
-        place: EffectPlace::Unit { unit, keeps_unit: false, tag_point: 0, goal_index: 0 },
+        place: EffectPlace::Unit { unit: Some(unit), keeps_unit: false, tag_point: 0, goal_index: 0 },
     }
 }
 
@@ -245,7 +244,7 @@ enum AfterEffect {
     Morale,
     MindControl,
     #[cfg(not(test))]
-    Enable(u64),
+    Enable(UnitHandle),
 }
 
 struct Tick {
@@ -282,7 +281,7 @@ impl Tick {
 }
 
 impl ContagionFunctor {
-    fn infect_in(self, world: &mut World, victim: Victim, unit: u64, cast: Cast) -> AfterEffect {
+    fn infect_in(self, world: &mut World, victim: Victim, unit: UnitHandle, cast: Cast) -> AfterEffect {
         use ee_base::math::um::floor;
         use AfterEffect::*;
         let kind = self.fields.mKind;
@@ -300,7 +299,7 @@ impl ContagionFunctor {
                     .map_or(0, |stats| stats.fields.mMaxHitPoints);
                 let ignite = victim.complex.and_then(|id| world.units_mut().get_mut(id)).and_then(|cx| {
                     cx.complex.mIsDeletable = false;
-                    (cx.complex.mFireEffect.mValue == 0).then(|| cx.as_handle())
+                    (cx.complex.mFireEffect.mValue == 0).then(|| cx.key()).flatten()
                 });
                 let reserved = ignite.map(|cx| world.create_effect(unit_effect(cx, self.effects[0])).handle);
                 Fire { damage: crate::tech::contagion::fire_burn(self.fields.mBurn, max_hp), reserved }
@@ -329,7 +328,7 @@ impl ContagionFunctor {
                     .unwrap_or(0.);
                 world.emit_effect(EffectRequest {
                     graphic_effect: self.effects[1] as u64,
-                    place: EffectPlace::UnitToPoint { unit, at, goal_index: 0 },
+                    place: EffectPlace::UnitToPoint { unit: Some(unit), at, goal_index: 0 },
                 });
                 Done
             }
@@ -348,11 +347,11 @@ impl ContagionFunctor {
 
     pub(super) fn apply_step(self, step: UnitStep<'_>) -> Option<Pending> {
         let victim = Victim::resolve(step.world, step.key?)?;
-        let tick = self.tick_in(step.world, crate::ids::UnitHandle::opt_u64(step.handle), victim)?;
+        let tick = self.tick_in(step.world, step.handle?, victim)?;
         tick.advance(step, self.fields.mKind == EE_CALAMITY_FUNCTOR_PLAGUE)
     }
 
-    fn tick_in(self, world: &mut World, unit: u64, victim: Victim) -> Option<Tick> {
+    fn tick_in(self, world: &mut World, unit: UnitHandle, victim: Victim) -> Option<Tick> {
         let kind = self.fields.mKind;
         if kind == EE_CALAMITY_FUNCTOR_FIRE {
             if let Some(cx) = victim.complex.and_then(|id| world.units_mut().get_mut(id)) {
@@ -378,11 +377,17 @@ impl ContagionFunctor {
         Some(Tick { victim, after: AfterEffect::TickDamage(hit.damage) })
     }
 
-    fn morale_graphic(self, world: &World, victim: Victim, unit: u64, caster: u64) -> Option<usize> {
-        if caster != 0 {
-            let player = |handle| {
-                let slot = world.units().get_by_handle(handle)?.rts.mPlayer?;
-                world.player_by_handle(world.player_handle(slot))
+    fn morale_graphic(
+        self,
+        world: &World,
+        victim: Victim,
+        unit: UnitHandle,
+        caster: Option<UnitHandle>,
+    ) -> Option<usize> {
+        if let Some(caster) = caster {
+            let player = |unit: UnitHandle| {
+                let slot = world.units().get_by_handle(unit)?.rts.mPlayer?;
+                world.player_by_handle(world.player_key(slot))
             };
             let caster = player(caster)?;
             let target = player(unit)?;
@@ -399,15 +404,15 @@ impl ContagionFunctor {
 #[derive(Debug, PartialEq)]
 enum FollowUp {
     Hit {
-        unit: u64,
+        unit: UnitHandle,
         damage: i32,
     },
     Halt {
-        cx: u64,
-        change: Option<(Option<crate::ids::UnitHandle>, i64)>,
+        cx: UnitHandle,
+        change: Option<(Option<UnitHandle>, i64)>,
     },
     #[cfg(not(test))]
-    Free(u64),
+    Free(UnitHandle),
 }
 
 impl Victim {
@@ -423,7 +428,7 @@ impl Victim {
         step.key?;
         #[cfg(not(test))]
         step.world.contagion_event(crate::world::outputs::ContagionEvent::Damage { id: step.id, damage });
-        Some(FollowUp::Hit { unit: crate::ids::UnitHandle::opt_u64(step.handle), damage })
+        Some(FollowUp::Hit { unit: step.handle?, damage })
     }
 
     /// The complex unit may outlive an attached part. Apply its independent
@@ -447,7 +452,7 @@ impl Victim {
                 cx.mNegativeMorale = cx.mNegativeMorale.wrapping_add(1);
             }
             AfterEffect::MindControl => {
-                let cx = complex?.as_handle();
+                let cx = complex?.key()?;
                 let change = UnitStep::for_tick(step.world, cx).disable(0x1a);
                 return Some(FollowUp::Halt { cx, change });
             }
@@ -468,12 +473,12 @@ mod live {
     use crate::world::game_hooks::GameWorld;
     use crate::world::outputs::ContagionEvent;
 
-    pub fn clear_orders(owner: &dyn GameWorld, unit: u64, sim_world: &mut crate::World) {
+    pub fn clear_orders(owner: &dyn GameWorld, unit: UnitHandle, sim_world: &mut crate::World) {
         let mut game = cu_body::game::Game::for_owner(owner);
-        cu_world::clear_build_targets(&mut game, crate::ids::UnitHandle::from_u64(unit), sim_world);
+        cu_world::clear_build_targets(&mut game, Some(unit), sim_world);
         crate::units::cu_small::clear_actor_queues(
             &mut game,
-            crate::units::goals::QueueActor::Listed { unit: UnitHandle::from_u64(unit), complex_only: true },
+            crate::units::goals::QueueActor::Listed { unit: Some(unit), complex_only: true },
             sim_world,
         );
         cu_misc::cancel_goals(owner, unit.into(), 0, true, sim_world);
@@ -486,7 +491,7 @@ mod live {
     }
 
     enum Work {
-        Begin(u64, Visit),
+        Begin(UnitHandle, Visit),
         Resume(Pending),
     }
 
@@ -496,8 +501,9 @@ mod live {
                 Visit::Apply => self.apply_step(step),
                 Visit::Infect => {
                     let victim = Victim::resolve(step.world, step.key?)?;
+                    let unit = step.handle?;
                     step.world.contagion_event(ContagionEvent::Infect { id: step.id });
-                    let after = self.infect_in(step.world, victim, crate::ids::UnitHandle::opt_u64(step.handle), cast);
+                    let after = self.infect_in(step.world, victim, unit, cast);
                     Tick { victim, after }.advance(step, false)
                 }
                 Visit::Cure(flags) => {
@@ -518,13 +524,13 @@ mod live {
             }
         }
 
-        pub fn infect(self, owner: &dyn GameWorld, unit: u64, cast: Cast, sim_world: &mut crate::World) {
+        pub fn infect(self, owner: &dyn GameWorld, unit: UnitHandle, cast: Cast, sim_world: &mut crate::World) {
             self.run(owner, cast, Work::Begin(unit, Visit::Infect), sim_world);
         }
 
         /// Return the freed unit only for mind control. All other cures are
         /// complete once their flags and any fire cancellation have committed.
-        fn cure_in(self, world: &mut World, victim: Victim) -> Option<(u64, bool)> {
+        fn cure_in(self, world: &mut World, victim: Victim) -> Option<(UnitHandle, bool)> {
             let kind = self.fields.mKind;
             match kind {
                 EE_CALAMITY_FUNCTOR_FIRE | EE_CALAMITY_FUNCTOR_PLAGUE => {
@@ -544,45 +550,40 @@ mod live {
                 }
                 EE_CALAMITY_FUNCTOR_MIND_CONTROL => {
                     let cx = world.units().get(victim.complex?)?;
-                    return Some((cx.as_handle(), cx.unit.mHitPoints > 0));
+                    return Some((cx.key()?, cx.unit.mHitPoints > 0));
                 }
                 _ => {}
             }
             None
         }
 
-        pub fn cure(self, owner: &dyn GameWorld, unit: u64, sim_world: &mut crate::World) {
+        pub fn cure(self, owner: &dyn GameWorld, unit: UnitHandle, sim_world: &mut crate::World) {
             self.cure_marked(owner, unit, 0, sim_world);
         }
 
         pub(in crate::tech) fn cure_marked(
             self,
             owner: &dyn GameWorld,
-            unit: u64,
+            unit: UnitHandle,
             flags: u32,
             sim_world: &mut crate::World,
         ) {
             self.run(owner, Cast::default(), Work::Begin(unit, Visit::Cure(flags)), sim_world);
         }
 
-        fn free(owner: &dyn GameWorld, victim: Victim, cx: u64, sim_world: &mut crate::World) {
+        fn free(owner: &dyn GameWorld, victim: Victim, cx: UnitHandle, sim_world: &mut crate::World) {
             clear_orders(owner, cx, sim_world);
-            cu_body::start_action(
-                &mut cu_body::game::Game::for_owner(owner),
-                crate::ids::UnitHandle::from_u64(cx),
-                5000,
-                sim_world,
-            );
+            cu_body::start_action(&mut cu_body::game::Game::for_owner(owner), Some(cx), 5000, sim_world);
             let class =
                 rec::with_unit_and_class_in(owner, victim.key, |_, _, class| class.map(|k| k.as_handle()), sim_world);
             if let Some(Some(class)) = class {
-                uck_kinds::game::action_changed_in(owner, Some(class), cx, sim_world);
+                uck_kinds::game::action_changed_in(owner, Some(class), cx.raw_u64(), sim_world);
             }
         }
 
         /// Apply one standalone tick. The manager already holds the World
         /// when selecting a victim and calls the two phases directly.
-        pub fn apply(self, owner: &dyn GameWorld, unit: u64, cast: Cast, sim_world: &mut crate::World) {
+        pub fn apply(self, owner: &dyn GameWorld, unit: UnitHandle, cast: Cast, sim_world: &mut crate::World) {
             self.run(owner, cast, Work::Begin(unit, Visit::Apply), sim_world);
         }
 
@@ -621,7 +622,7 @@ mod live {
                             FollowUp::Hit { unit, damage } => {
                                 eu_hit::game::run_take_hit(
                                     owner,
-                                    (unit, cast.caster),
+                                    (unit.raw_u64(), UnitHandle::opt_u64(cast.caster)),
                                     i64::from(damage),
                                     cast.player,
                                     i64::from(self.fields.mMode),
@@ -638,7 +639,7 @@ mod live {
                                 if let Some(airport) = change {
                                     cu_misc::finish_disabled(&mut game, airport, 0x1a, sim_world);
                                 }
-                                cu_misc::halt(&mut game, crate::ids::UnitHandle::from_u64(cx), sim_world);
+                                cu_misc::halt(&mut game, Some(cx), sim_world);
                             }
                             FollowUp::Free(cx) => Self::free(owner, victim, cx, sim_world),
                         }

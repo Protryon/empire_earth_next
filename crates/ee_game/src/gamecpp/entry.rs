@@ -223,10 +223,12 @@ fn data_checksum() -> u32 {
 }
 
 /// What an Internet game's players must share (MODERNIZATION_PLAN G7/G8): the build's commit and the lobby checksum
-/// the LAN compares (the commit, the db, the AI scripts, the models), as eight hex digits.
+/// the LAN compares (the commit, the db, the AI scripts, the models), as eight hex digits. The mods' sum is apart from
+/// it, so that a refusal can say which of the two differs.
 pub fn lobby_identity(build: &BuildIdentity) -> ee_lobby_api::Identity {
-    let checksum = build.checksum;
-    let mods = Some(crate::mods::active().checksum).filter(|&sum| sum != 0).map(|sum| format!("{sum:08x}"));
+    let mods = crate::mods::active().checksum;
+    let checksum = build.checksum.wrapping_sub(mods);
+    let mods = Some(mods).filter(|&sum| sum != 0).map(|sum| format!("{sum:08x}"));
     ee_lobby_api::Identity { build: ENTRY_COMMIT.to_owned(), data: format!("{checksum:08x}"), mods }
 }
 
@@ -369,21 +371,21 @@ fn load_game(owner: &'static crate::sim_world::WorldCell, name: &[u8], sim_world
         }
     };
     if opened == ENTRY_OK {
-        super::entry_options_write_lock(true, &sim_world.shared);
+        owner.lobby_lock.write_lock();
         super::options::set_lobby_defaults(owner, super::records::lobby_options_ptr(&sim_world.shared), sim_world);
         crate::gamecpp::records::edit_lobby_options(&sim_world.shared, |r| r.mLoadType = 2);
         let map_type = super::records::world_handle(&sim_world.shared)
             + core::mem::offset_of!(gobj::WorldM, mLobbyOptions)
             + gobj::OPT_MAP_TYPE;
         wstr::assign(map_type, &file_bytes);
-        super::entry_options_write_lock(false, &sim_world.shared);
-        crate::gamecpp::records::edit_g_state_options(|r| r.mIsMultiplayer = false);
+        owner.lobby_lock.write_unlock();
+        crate::gamecpp::records::edit_state_options(|r| r.mIsMultiplayer = false);
         super::entry_new_server(owner);
         if let Some(s) = super::net::global().server {
             s.start_threads().ok();
         }
         super::session_objs::with_current_server(|t| t.mNumLoadResponses = 0);
-        crate::gamecpp::records::edit_g_state_options(|r| r.mLoadType = 2);
+        crate::gamecpp::records::edit_state_options(|r| r.mLoadType = 2);
         super::net::global().sv_set(ee_net::net::ffi_server::EeNetSvSet::Ping, 0);
         super::session_objs::with_current_server(|t| t.mLoadState = 1);
         if let Some(manager) = crate::ui_runtime::ui_objects::manager() {

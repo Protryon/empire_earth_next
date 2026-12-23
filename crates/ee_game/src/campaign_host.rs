@@ -5,7 +5,7 @@
 use ee_base::fs::FileHandle;
 use ee_base::ustring::startup_path;
 
-use crate::campaign::{path_find_file, CampaignKey, EeCampaignCpp as O};
+use crate::campaign::{path_find_file, EeCampaignCpp as O};
 use crate::gamecpp::global_objects as gobj;
 use crate::gamecpp::startup::{startup_strtoul, with_data_path};
 
@@ -17,12 +17,6 @@ const BUILT_IN_CHECKSUM_IDS: [u16; 5] = [0x32, 0x33, 0x34, 0x37, 0x36];
 fn built_in_checksum(index: usize) -> i32 {
     ee_base::util::strings::resource_string(BUILT_IN_CHECKSUM_IDS[index])
         .map_or(1, |text| startup_strtoul(text.as_bytes()) as i32)
-}
-
-/// The editor keeps one selection across screen transitions and scenario saves.
-pub(crate) fn editor_campaign() -> CampaignKey {
-    static EDITOR: std::sync::OnceLock<CampaignKey> = std::sync::OnceLock::new();
-    *EDITOR.get_or_init(crate::campaign::campaign_new)
 }
 
 /// Answers one [`crate::campaign::EeCampaignCpp`] operation.
@@ -49,13 +43,9 @@ pub(crate) fn answer(op: O<'_>, output: &mut Vec<u8>, sim_world: &mut ee_sim::Wo
             crate::civilization::ee_gamecpp_civ_add_points(pl as u64, points as i32, sim_world);
             0
         }
-        O::CivBuilderEdit => {
-            crate::civilization::civ_whole_ffi::ee_screens_cb_edit_current(sim_world);
+        O::SaveCivilization(name) => {
+            crate::civilization::civ_whole_ffi::save_player_civilization(name.to_bytes(), sim_world);
             0
-        }
-        O::CivBuilderSave(value) => {
-            let bytes = value.to_bytes();
-            crate::civilization::civ_whole_ffi::ee_screens_cb_save_civilization(bytes, true, sim_world) as i64
         }
         O::ApplyCivilization(owner, value) => {
             let text = value.to_bytes();

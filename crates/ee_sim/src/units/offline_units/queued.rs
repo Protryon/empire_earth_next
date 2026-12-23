@@ -260,7 +260,7 @@ impl QueuedGoals {
                                 return Err("unresolved unload carrier");
                             };
                             Body::Unload {
-                                carrier: ids.saved(world, handle).map_err(|_| "missing unload carrier")?,
+                                carrier: ids.saved(world, handle.raw_u64()).map_err(|_| "missing unload carrier")?,
                                 tiles: [g.unload, g.first, g.destination],
                                 range: g.range,
                             }
@@ -438,7 +438,7 @@ impl QueuedGoals {
                         if prior.is_none() {
                             world.units_mut().add_holder(key).expect("retained unload carrier");
                         }
-                        let transport = Held::Object(world.units().handle_of(key).expect("installed unload carrier"));
+                        let transport = Held::Object(world.units().key_of(key).expect("installed unload carrier"));
                         GoalKind::Unload(Unload { transport, unload, first, destination, range })
                     }
                     Body::Boarding(ref order) => {

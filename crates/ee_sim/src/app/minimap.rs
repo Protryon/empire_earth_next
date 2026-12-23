@@ -333,7 +333,7 @@ pub mod live {
     pub(crate) struct UnitDot(EeAppMiniMapItem);
 
     pub(crate) enum Building {
-        AddAt(u64),
+        AddAt(crate::ids::UnitHandle),
         RemoveAt([i32; 2]),
     }
 
@@ -345,7 +345,7 @@ pub mod live {
 
     pub fn move_unit(
         owner: &dyn crate::world::game_hooks::GameWorld,
-        unit: u64,
+        unit: crate::ids::UnitHandle,
         movement: Movement,
         sim_world: &mut crate::World,
     ) {
@@ -354,7 +354,7 @@ pub mod live {
         }
         if let Some(dot) = crate::units::rec::with_world_unit_in(
             owner,
-            unit,
+            unit.raw_u64(),
             |world, _, record| UnitDot::read(world, record),
             sim_world,
         )
@@ -384,7 +384,7 @@ pub mod live {
     /// A building's image, by its class and the tile of the building it shows.
     pub(crate) fn building(
         owner: &dyn crate::world::game_hooks::GameWorld,
-        handle: u64,
+        handle: crate::ids::UnitHandle,
         change: Building,
         wall: bool,
         sim_world: &mut crate::World,
@@ -394,7 +394,7 @@ pub mod live {
         }
         let add = matches!(change, Building::AddAt(_));
         use crate::units::rec::{with_unit_and_class_in, UnitKey};
-        let Some(image) = crate::units::obj_fields::doppelganger_id(handle) else {
+        let Some(image) = crate::units::obj_fields::doppelganger_id(handle.raw_u64()) else {
             return;
         };
         let found = with_unit_and_class_in(

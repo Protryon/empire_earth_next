@@ -13,6 +13,8 @@
 use super::database;
 use crate::civilization::civ_manager_obj::CivFile;
 use crate::sim_world::ReleasedWorld;
+use ee_audio::sound::categories::INTERFACE;
+use ee_audio::sound::managerobj::{InstanceId, SampleId};
 use ee_base::fs::FileHandle;
 use std::ffi::CStr;
 
@@ -102,15 +104,14 @@ pub(crate) fn global_font(k: usize) -> (u8, bool, i64) {
     (family, bold, size)
 }
 
-/// Only the dialog and the two editor layouts use platform cell heights.
+/// Only the dialog and the editor's list of a trigger's objects use platform cell heights, measured once when the
+/// display opens.
 /// Iced looks up names and sizes through `global_font` and owns its glyphs.
 const FONT_TAHOMA16: usize = 31;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 struct LayoutHeights {
     dialog: i32,
-    small: i32,
-    large: i32,
     editor: i32,
 }
 
@@ -120,15 +121,17 @@ impl LayoutHeights {
             let (family, bold, size) = global_font(k);
             height(FONT_FAMILY_NAMES[family as usize] as u16, bold, -(size as i32))
         };
-        Self { small: cell(FONT_U531930), large: cell(FONT_U531938), dialog: cell(FONT_TAHOMA16), editor: 0 }
-    }
-
-    fn select_editor(&mut self, large: bool) {
-        self.editor = if large { self.large } else { self.small };
+        Self { editor: cell(FONT_U531938), dialog: cell(FONT_TAHOMA16) }
     }
 }
 
-static HEIGHTS: std::sync::LazyLock<std::sync::Mutex<LayoutHeights>> = std::sync::LazyLock::new(Default::default);
+static HEIGHTS: std::sync::OnceLock<LayoutHeights> = std::sync::OnceLock::new();
+
+/// Zeros without a display.
+#[cfg(not(test))]
+fn layout_heights() -> LayoutHeights {
+    HEIGHTS.get().copied().unwrap_or_default()
+}
 
 fn platform_cell_height(resource: u16, bold: bool, height: i32) -> i32 {
     let Some(text) = ee_base::util::strings::resource_string(resource) else {
@@ -140,17 +143,12 @@ fn platform_cell_height(resource: u16, bold: bool, height: i32) -> i32 {
 
 #[cfg(not(test))]
 pub(crate) fn dialog_font_height() -> f32 {
-    HEIGHTS.lock().unwrap().dialog as f32
-}
-
-#[cfg(not(test))]
-pub(crate) fn select_editor_font(large: bool) {
-    HEIGHTS.lock().unwrap().select_editor(large);
+    layout_heights().dialog as f32
 }
 
 #[cfg(not(test))]
 pub(crate) fn editor_font_height() -> f32 {
-    HEIGHTS.lock().unwrap().editor as f32
+    layout_heights().editor as f32
 }
 
 /// The start-up's user folders under the start-up directory (were Empire Earth.cpp's `kStartupFolders`): data, its
@@ -304,20 +302,8 @@ fn initialize_graphics(world_cell: &'static crate::sim_world::WorldCell, sim_wor
     render_states(&graphics);
     // the game's render objects (rts render_objects.rs: only the terrain's has state)
     crate::rts::render_objects::new_terrain();
-    let heights = LayoutHeights::measure(platform_cell_height);
-    *HEIGHTS.lock().unwrap() = heights;
+    HEIGHTS.get_or_init(|| LayoutHeights::measure(platform_cell_height));
     register_shutdown(move |_| world_cell.command(|world| shutdown_graphics(&graphics, world)));
-}
-
-/// EERegisterPersistents: the saved game's persistent sections (checksum, map, scenario, players, world, effects,
-/// ...) in their order, and the list's shutdown.
-fn register_save_chunks() {
-    super::persistent::register_types();
-    register_shutdown(shutdown_persistents);
-}
-
-fn shutdown_persistents(_: bool) {
-    super::persistent::unregister_types();
 }
 
 /// CreatePlaneModels: the effects' plane models, made with the render objects' rasterizer.
@@ -535,7 +521,7 @@ pub(crate) fn clear_game(owner: &crate::sim_world::WorldCell, world: &mut Releas
     stop_physics_timer(owner);
     // What this edit asks of the loader goes ahead of the barrier.
     world.command(|sim_world| super::render_object::release_scene(owner, sim_world));
-    super::render_to::post_queue_barrier_and_wait(crate::rts::graphics::GraphicsId::current());
+    crate::rts::graphics::wait_for_queue();
     crate::preload::ee_preload_wait_for_queue(&owner.preload, world);
     if super::net::present() {
         super::comm_delete(true);
@@ -551,8 +537,6 @@ pub(crate) fn clear_game(owner: &crate::sim_world::WorldCell, world: &mut Releas
 /// EEInitializePart2: the game threads and the saved game's persistent sections.
 pub fn initialize_runtime(owner: &'static crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) {
     start_workers(owner, sim_world);
-    fp::round_to_nearest();
-    register_save_chunks();
     fp::round_to_nearest();
 }
 
@@ -577,13 +561,12 @@ pub fn show_menu(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::Wo
     }
 }
 
-/// EEGraphicsShutdown: the models and textures released, the display closed, font measurements cleared, the game window
-/// destroyed, the render objects deleted.
+/// EEGraphicsShutdown: the models and textures released, the display closed, the game window destroyed, the render
+/// objects deleted.
 pub fn shutdown_graphics(graphics: &ee_render::renderer::system::Graphics, sim_world: &mut ee_sim::World) {
     // a root someone still holds stays cached
     let _ = graphics.media().models.remove_all();
     graphics.access(|g| g.close_display());
-    *HEIGHTS.lock().unwrap() = LayoutHeights::default();
     super::app_direct_ops::delete_game_window(sim_world);
     // (was `delete gModelManager`: its destructor's `RemoveAllModels`; the model cache is the renderer's)
     let _ = graphics.media().models.remove_all();
@@ -890,11 +873,7 @@ fn load_game_variant(f: FileHandle) -> i32 {
 }
 fn load_world(f: FileHandle) -> i32 {
     let (status, rows) = read_rows(f, EeDataWorldEntry::SIZE, true, EeDataWorldEntry::from_bytes);
-    let speed = database::edit(|data| {
-        data.world_entries = rows;
-        data.entry(ee_data::world_constants::EEWorldConstant::kWorldGameSpeedDefault as u32).mFloatValue
-    });
-    crate::gamecpp::records::edit_state(super::global_objects::state(), |r| r.mGameSpeed = speed);
+    database::edit(|data| data.world_entries = rows);
     status
 }
 fn load_family(
@@ -1253,7 +1232,7 @@ pub fn create_game_objects(
     super::app_direct_ops::mouse_set_window_bounds(sim_world);
     super::mouse_set_position_xy(512.0, 384.0);
     crate::rts::mouse::with(|m| m.set_sensitivity(super::global_objects::with_settings(|p| p.mMouseSensitivity)));
-    crate::rts::mouse::with(|m| m.set_pointer(0));
+    crate::rts::mouse::set_pointer(crate::rts::mouse::PointerShape::Normal);
     crate::gamecpp::sim_calls::create_unit_classes(cell, sim_world);
     // dbtechtree was compiled in startup_database and dbobjects in
     // create_unit_classes. Publish their cached IDs before starting AI.
@@ -1278,7 +1257,6 @@ fn delete_game_objects(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_s
     super::app_direct::continents_shutdown(owner, sim_world);
     owner.cheats.shutdown();
     super::delete_ui_manager(sim_world);
-    super::mouse_delete();
     super::world::clear_g_world(owner, sim_world);
     crate::rts::minimap::remove(&owner.minimap, sim_world);
     crate::gamecpp::sim_calls::ae_clear(owner, false, sim_world);
@@ -1335,7 +1313,7 @@ fn delete_database(
 }
 
 /// Keep the original path bytes, including non-UTF8 game asset names.
-fn try_sound_names(name: &[u8], mut play: impl FnMut(&[u8]) -> Option<(u32, u32)>) -> Option<(u32, u32)> {
+fn try_sound_names<T>(name: &[u8], mut play: impl FnMut(&[u8]) -> Option<T>) -> Option<T> {
     let name = ee_base::ustring::until_nul(name);
     let extensions = [b".wav", b".mp3"];
     if name.len() > 4 && extensions.iter().any(|ext| name[name.len() - 4..].eq_ignore_ascii_case(*ext)) {
@@ -1355,10 +1333,10 @@ fn try_sound_names(name: &[u8], mut play: impl FnMut(&[u8]) -> Option<(u32, u32)
 /// Load one candidate. Playback failure must release this exact sample
 /// before the next extension is tried.
 fn start_sample(
-    sample: Option<u32>,
-    play: impl FnOnce(u32) -> Option<u32>,
-    unload: impl FnOnce(u32),
-) -> Option<(u32, u32)> {
+    sample: Option<SampleId>,
+    play: impl FnOnce(SampleId) -> Option<InstanceId>,
+    unload: impl FnOnce(SampleId),
+) -> Option<(SampleId, InstanceId)> {
     let sample = sample?;
     let Some(instance) = play(sample) else {
         unload(sample);
@@ -1367,17 +1345,13 @@ fn start_sample(
     Some((sample, instance))
 }
 
-/// `EELoadSound`'s answer for no sample and no instance, as its callers' out parameters keep it.
-#[cfg_attr(test, allow(dead_code))]
-pub(crate) const NO_SOUND: (u32, u32) = (u32::MAX, u32::MAX);
-
-/// UI, session and scenario effects share sound category 0x31. The sample and the playing instance
+/// UI, session and scenario effects share one sound category. The sample and the playing instance
 /// (`None`: no sound manager, or no candidate file loaded and played).
-pub(crate) fn load_sound(name: &[u8], one_shot: bool) -> Option<(u32, u32)> {
+pub(crate) fn load_sound(name: &[u8], one_shot: bool) -> Option<(SampleId, InstanceId)> {
     let sm = ee_audio::sound::managerobj::current()?;
     let played = try_sound_names(name, |path| {
         start_sample(
-            sm.load(path, 0x31, 1),
+            sm.load(path, INTERFACE, 1),
             |sample| sm.play(sample, 1.0, 0.0, 1.0, false),
             |sample| {
                 let _ = sm.unload(sample);
@@ -1465,9 +1439,10 @@ mod tests {
                 assert_eq!(unloaded, [17]);
                 23
             };
-            start_sample(Some(sample), |s| (s != 17).then_some(42), |s| unloaded.push(s))
+            let play = |s: SampleId| InstanceId::from_raw(42).filter(|_| s.raw() != 17);
+            start_sample(SampleId::from_raw(sample), play, |s| unloaded.push(s.raw()))
         });
-        assert_eq!(played, Some((23, 42)));
+        assert_eq!(played, SampleId::from_raw(23).zip(InstanceId::from_raw(42)));
         assert_eq!(unloaded, [17]);
         assert_eq!(start_sample(None, |_| unreachable!(), |_| unreachable!()), None);
     }
@@ -1480,7 +1455,7 @@ mod tests {
                 try_sound_names(name, |path| {
                     assert_eq!(path, name);
                     attempts += 1;
-                    None
+                    None::<()>
                 }),
                 None
             );
@@ -1517,19 +1492,14 @@ mod tests {
     }
 
     #[test]
-    fn layouts_use_measured_cell_heights_and_editor_selection() {
+    fn layouts_use_measured_cell_heights() {
         let mut requests = Vec::new();
-        let mut heights = LayoutHeights::measure(|family, bold, height| {
+        let heights = LayoutHeights::measure(|family, bold, height| {
             requests.push((family, bold, height));
             2 - height
         });
-        assert_eq!(requests, [(1, false, -10), (1, false, -14), (4, false, -16)]);
-        assert_eq!(heights.dialog, 18);
-        assert_eq!(heights.editor, 0);
-        heights.select_editor(false);
-        assert_eq!(heights.editor, 12);
-        heights.select_editor(true);
-        assert_eq!(heights.editor, 16);
+        assert_eq!(requests, [(1, false, -14), (4, false, -16)]);
+        assert_eq!(heights, LayoutHeights { dialog: 18, editor: 16 });
         let empty = LayoutHeights::measure(|_, _, _| 0);
         assert_eq!(empty, LayoutHeights::default());
     }

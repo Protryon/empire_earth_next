@@ -2,6 +2,8 @@
 use crate::lobby::lobby_form::{
     LobbyPlayer, EE_SCREENS_LE_READ_LOCK, EE_SCREENS_LE_READ_UNLOCK, EE_SCREENS_LE_WRITE_LOCK,
 };
+use crate::menu::menu_event::MenuEvent;
+use crate::rts::mouse::PointerShape;
 use crate::ui_host::game_cpp::{
     Cpp, EeScreensShimFileOut as OutFile, EeScreensShimI32Out as OutI32, EeScreensShimOut as Out,
     EeScreensShimText as Text, EeScreensShimULongOut as OutUL, IntroFlag, PlayerInformation,
@@ -209,8 +211,9 @@ pub(crate) fn window_mode<C: Cpp + ?Sized>(c: &mut C) {
     }
 }
 
-pub(crate) fn post_event<C: Cpp + ?Sized>(c: &mut C, event: u32) {
-    if event != 0 {
+pub(crate) fn post_event<C: Cpp + ?Sized>(c: &mut C, event: impl Into<MenuEvent>) {
+    let event = event.into();
+    if event != MenuEvent::Numbered(0) {
         let event = c.screen_event_new(ScreenEvent::Screen(event));
         c.post_event(event);
     }
@@ -476,8 +479,7 @@ pub(crate) fn mg_follow_lead<C: Cpp + ?Sized>(
     sim_world: &mut ee_sim::World,
     world_cell: &crate::sim_world::WorldCell,
 ) {
-    let lead = c.current_lead_unit_id(sim_world);
-    let unit = c.world_unit(lead, sim_world);
+    let unit = c.current_lead_unit(sim_world);
     c.camera_follow(unit, follow, sim_world, world_cell);
     if !follow {
         c.camera_set_changed(world_cell);
@@ -485,11 +487,10 @@ pub(crate) fn mg_follow_lead<C: Cpp + ?Sized>(
 }
 
 pub(crate) fn mg_selected_command<C: Cpp + ?Sized>(c: &mut C, command: u32, sim_world: &mut ee_sim::World) -> u32 {
-    let unit = c.main_group_selected_unit(sim_world);
-    if unit == 0 || !c.unit_has_complex(unit, sim_world) || !c.unit_has_class(unit, sim_world) {
-        return 0;
+    match c.main_group_selected_unit(sim_world) {
+        Some(unit) if c.unit_has_complex(unit, sim_world) => c.unit_class_command(unit, command, sim_world),
+        _ => 0,
     }
-    c.unit_class_command(unit, command, sim_world)
 }
 
 pub(crate) fn mg_set_formation<C: Cpp + ?Sized>(c: &mut C, formation_id: i32, sim_world: &mut ee_sim::World) {
@@ -528,12 +529,14 @@ pub(crate) fn ss_lock<C: Cpp + ?Sized>(c: &mut C, acquire: bool, sim_world: &mut
     }
 }
 
+/// The civilization chosen requested for the current player.
 pub(crate) fn pdcs_request<C: Cpp + ?Sized>(
     c: &mut C,
+    civilization: &ee_sim::tech::civ_file::Civilization,
     sim_world: &mut ee_sim::World,
     world_cell: &crate::sim_world::WorldCell,
 ) {
-    let request = c.civ_request_new(sim_world);
+    let request = c.civ_request_new(Text::of(&civilization.name), &civilization.upgrades, sim_world);
     if c.comms_multiplayer() {
         c.send_to_server(request);
     } else {
@@ -576,7 +579,7 @@ pub(crate) fn mg_set_ui_state<C: Cpp + ?Sized>(
     c.sc_mg_set_ui_state(form, mode, sim_world);
 }
 
-pub(crate) fn mg_pointer<C: Cpp + ?Sized>(c: &mut C, pointer: i32) {
+pub(crate) fn mg_pointer<C: Cpp + ?Sized>(c: &mut C, pointer: PointerShape) {
     c.sc_mg_pointer(pointer);
 }
 
@@ -590,18 +593,6 @@ pub(crate) fn mg_entity_group<C: Cpp + ?Sized>(c: &mut C, form: usize, group: u3
 
 pub(crate) fn mg_set_hidden_mode<C: Cpp + ?Sized>(c: &mut C, mode: u32) {
     c.sc_mg_set_hidden_mode(mode);
-}
-
-pub(crate) fn mg_mark_hidden_moved<C: Cpp + ?Sized>(c: &mut C, sim_world: &mut ee_sim::World) {
-    // every unit of the world's list: a complex one that can hide marked moved
-    let mut unit = c.sc_units_first(sim_world);
-    while unit != 0 {
-        let complex = c.sc_unit_complex(unit, sim_world);
-        if complex != 0 && c.sc_complex_can_be_hidden(complex, sim_world) {
-            c.sc_complex_mark_moved(complex, sim_world);
-        }
-        unit = c.sc_unit_next(unit, sim_world);
-    }
 }
 
 pub(crate) fn mg_set_camera_mode<C: Cpp + ?Sized>(
@@ -721,13 +712,13 @@ pub(crate) fn open_saved_main_form<C: Cpp + ?Sized>(c: &mut C, sim_world: &mut e
 
 /// The main game's briefing button blinking or not, the large briefing alert shown while it blinks.
 pub(crate) fn blink_briefing<C: Cpp + ?Sized>(c: &mut C, blinking: bool) {
-    use crate::hud::main_form::{EE_SCREENS_MF_CTL_BRIEFING, EE_SCREENS_MF_CTL_BRIEFING_ALERT};
+    use crate::iced_ui::hud::{CTL_BRIEFING, CTL_LARGE_SCEN_BRIEFING_ALERT};
     let form = c.sci_main_form();
     c.sci_set_info_blinking(form, blinking);
     if form != 0 {
-        c.hud_blink(EE_SCREENS_MF_CTL_BRIEFING, blinking);
-        c.hud_visible(EE_SCREENS_MF_CTL_BRIEFING_ALERT, blinking);
-        c.hud_blink(EE_SCREENS_MF_CTL_BRIEFING_ALERT, blinking);
+        c.hud_blink(CTL_BRIEFING, blinking);
+        c.hud_visible(CTL_LARGE_SCEN_BRIEFING_ALERT, blinking);
+        c.hud_blink(CTL_LARGE_SCEN_BRIEFING_ALERT, blinking);
     }
 }
 

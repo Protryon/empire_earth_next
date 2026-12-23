@@ -107,7 +107,7 @@ fn finish_citizen<H: CitizenHost + ?Sized>(
     );
     #[cfg(test)]
     {
-        h.stop_unit_effect(unit, sim_world);
+        h.stop_unit_effect(UnitHandle::from_u64(unit), sim_world);
         h.edit_unit(unit, UnitEdit::ProductionTime(0), sim_world);
         if let Some(technology) = technology {
             h.research(unit, technology);
@@ -125,8 +125,8 @@ fn play_unit_effect<H: CitizenHost + ?Sized>(
     sim_world: &mut crate::World,
 ) {
     if stop {
-        h.start_unit_action(unit, ACTION_IDLE, sim_world);
-        h.unit_action_changed(unit, sim_world);
+        h.start_unit_action(UnitHandle::from_u64(unit), ACTION_IDLE, sim_world);
+        h.unit_action_changed(UnitHandle::from_u64(unit), sim_world);
     }
     finish_citizen(h, unit, Some(technology), sim_world);
     let Some((position, RemovalMedia { sound, media, effects })) = h.removal_media(unit, sim_world) else { return };
@@ -316,10 +316,10 @@ fn update_conversion<H: ConversionHost + ?Sized>(
         h.release(unit, sim_world);
         h.clear_goals(unit, sim_world);
         h.finish_conversion(UnitQueries { unit: UnitHandle::from_u64(unit), class }, None, sim_world);
-        if h.current_goal(unit, sim_world).is_none() {
-            h.start_unit_action(unit, ACTION_IDLE, sim_world);
+        if h.current_goal(UnitHandle::from_u64(unit), sim_world).is_none() {
+            h.start_unit_action(UnitHandle::from_u64(unit), ACTION_IDLE, sim_world);
         }
-        h.class_action_changed(class, unit, sim_world);
+        h.class_action_changed(class, UnitHandle::from_u64(unit), sim_world);
         return;
     };
     if let Some((at, catalog)) = tower {
@@ -701,7 +701,12 @@ impl ConversionEffects {
         use crate::world::effects::{EffectPlace, EffectRequest};
         let created = world.create_effect(EffectRequest {
             graphic_effect: self.effects.get(effect) as u64,
-            place: EffectPlace::Unit { unit, keeps_unit: false, tag_point: 0, goal_index: 0 },
+            place: EffectPlace::Unit {
+                unit: crate::ids::UnitHandle::from_u64(unit),
+                keeps_unit: false,
+                tag_point: 0,
+                goal_index: 0,
+            },
         });
         if !created.handle.is_none() {
             *handle = created.handle.0;
@@ -1054,7 +1059,7 @@ pub mod game {
                 self.records.owner,
                 goal,
                 crate::units::rust_goal::GoalAction::Work,
-                (unit, 0),
+                crate::units::rust_goal::GoalArgs::Unit(crate::ids::UnitHandle::from_u64(unit)),
                 sim_world,
             );
         }
@@ -1319,7 +1324,7 @@ pub mod game {
             |h, target, sim_world| {
                 // Resolve the same live or staged owner as creation and use the
                 // player's actual ID, which can differ from its staging slot.
-                let id = i64::from(h.unit_player_id(unit, sim_world));
+                let id = i64::from(h.unit_player_id(UnitHandle::from_u64(unit), sim_world));
                 crate::ids::UnitHandle::opt_u64(crate::units::uu_body::convert_unit(
                     &mut crate::units::uu_body::game::Game::for_owner(owner),
                     crate::ids::UnitHandle::from_u64(target),

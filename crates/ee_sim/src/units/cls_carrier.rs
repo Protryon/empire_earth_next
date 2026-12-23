@@ -16,7 +16,7 @@
 // The C++'s negated float comparisons are kept as written; `c_long` casts are needed on LP64.
 #![allow(clippy::neg_cmp_op_on_partial_ord, clippy::unnecessary_cast)]
 
-use crate::ids::UnitClassHandle;
+use crate::ids::{UnitClassHandle, UnitHandle};
 use crate::units::cls_move::{add_waypoint_at, MoveHost, RouteEdit};
 use crate::world::stats_fields::EeUnitsUnitClassUpgradeFields;
 use ee_base::math::types::{Ge3DPoint, GeOrientation, GeTransformation};
@@ -43,36 +43,56 @@ pub struct FlightCommand {
 
 pub trait CarrierHost: MoveHost {
     /// the unit's `mStats` record
-    fn stats(&mut self, unit: u64, sim_world: &crate::World) -> EeUnitsUnitClassUpgradeFields;
+    fn stats(&mut self, unit: Option<UnitHandle>, sim_world: &crate::World) -> EeUnitsUnitClassUpgradeFields;
     /// `mHomeBase`
     #[cfg(test)]
-    fn home_base(&mut self, unit: u64) -> u64;
+    fn home_base(&mut self, unit: Option<UnitHandle>) -> Option<UnitHandle>;
     /// the carrier's tag point `index` of its animation at the plane's frame in the carrier's location scaled by its
     /// stats (`EETagPointList::Scale`, `GetPoint`); None when the carrier's model has no tag points there
     #[cfg(test)]
-    fn tag(&mut self, carrier: u64, plane: u64, index: i32) -> Option<Ge3DPoint>;
+    fn tag(&mut self, carrier: Option<UnitHandle>, plane: Option<UnitHandle>, index: i32) -> Option<Ge3DPoint>;
     /// The dispatch class supplies altitude, the live aircraft supplies type and command.
     #[cfg(test)]
-    fn flight_command(&mut self, class: Option<UnitClassHandle>, unit: u64, sim_world: &crate::World) -> FlightCommand;
+    fn flight_command(
+        &mut self,
+        class: Option<UnitClassHandle>,
+        unit: Option<UnitHandle>,
+        sim_world: &crate::World,
+    ) -> FlightCommand;
     /// `SetTransformation(its location at p, true)`; `mPhysicalModel.SetScale(s)`
-    fn set_position(&mut self, unit: u64, p: Ge3DPoint, sim_world: &mut crate::World);
-    fn set_scale(&mut self, unit: u64, s: f32, sim_world: &mut crate::World);
+    fn set_position(&mut self, unit: Option<UnitHandle>, p: Ge3DPoint, sim_world: &mut crate::World);
+    fn set_scale(&mut self, unit: Option<UnitHandle>, s: f32, sim_world: &mut crate::World);
     /// the class's `RouteDockWaypoint(unit)` (its UCBD note) and `FlyToGoal(p, unit)`
-    fn route_dock_waypoint(&mut self, class: Option<UnitClassHandle>, unit: u64, sim_world: &mut crate::World);
-    fn fly_to_goal(&mut self, class: Option<UnitClassHandle>, p: Ge3DPoint, unit: u64, sim_world: &mut crate::World);
+    fn route_dock_waypoint(
+        &mut self,
+        class: Option<UnitClassHandle>,
+        unit: Option<UnitHandle>,
+        sim_world: &mut crate::World,
+    );
+    fn fly_to_goal(
+        &mut self,
+        class: Option<UnitClassHandle>,
+        p: Ge3DPoint,
+        unit: Option<UnitHandle>,
+        sim_world: &mut crate::World,
+    );
     /// Publish the waypoints, braking heading and goal for the same aircraft.
-    fn land(&mut self, unit: u64, landing: Landing, sim_world: &mut crate::World);
+    fn land(&mut self, unit: Option<UnitHandle>, landing: Landing, sim_world: &mut crate::World);
     /// `EELocationGoalPoint(unit->GetGoal())`
     #[cfg(test)]
-    fn location_goal_point(&mut self, unit: u64) -> Ge3DPoint;
+    fn location_goal_point(&mut self, unit: Option<UnitHandle>) -> Ge3DPoint;
     /// Keep the starting position before assigning the airport. The route
     /// uses its live tile after any home change or kill callback. Draw only after the route is installed.
-    fn hold(&mut self, class: Option<UnitClassHandle>, unit: u64, sim_world: &mut crate::World);
+    fn hold(&mut self, class: Option<UnitClassHandle>, unit: Option<UnitHandle>, sim_world: &mut crate::World);
     /// Resolve both reachability pairs before any tie-break draw.
-    fn circle(&mut self, unit: u64, sim_world: &mut crate::World);
+    fn circle(&mut self, unit: Option<UnitHandle>, sim_world: &mut crate::World);
 }
 
-fn stats<H: CarrierHost + ?Sized>(h: &mut H, unit: u64, sim_world: &crate::World) -> EeUnitsUnitClassUpgradeFields {
+fn stats<H: CarrierHost + ?Sized>(
+    h: &mut H,
+    unit: Option<UnitHandle>,
+    sim_world: &crate::World,
+) -> EeUnitsUnitClassUpgradeFields {
     h.stats(unit, sim_world)
 }
 
@@ -106,8 +126,13 @@ pub(super) enum RouteHeight {
 }
 
 impl crate::units::step::UnitStep<'_> {
-    pub(super) fn holding_route(&mut self, class: Option<UnitClassHandle>, from: Ge3DPoint, home: u64) -> bool {
-        if home == 0 {
+    pub(super) fn holding_route(
+        &mut self,
+        class: Option<UnitClassHandle>,
+        from: Ge3DPoint,
+        home: Option<UnitHandle>,
+    ) -> bool {
+        if home.is_none() {
             return false;
         }
         self.drop_path();
@@ -133,8 +158,7 @@ impl crate::units::step::UnitStep<'_> {
     pub(super) fn update_route_height(&mut self, class: Option<UnitClassHandle>, mode: RouteHeight) {
         use super::uc_body::UnitEdit;
         let Some(point) = self.route_height_point(mode) else { return };
-        let value =
-            super::ucn_noted::height_at_in(self.world, class, crate::ids::UnitHandle::opt_u64(self.handle), point);
+        let value = super::ucn_noted::height_at_in(self.world, class, UnitHandle::opt_u64(self.handle), point);
         let edit = match mode {
             RouteHeight::Flight | RouteHeight::Spaceship => UnitEdit::FlightHeight(value),
             RouteHeight::Holding(_) => UnitEdit::Height(value),
@@ -170,7 +194,7 @@ impl crate::units::step::UnitStep<'_> {
 /// `EEUnitClass::RouteDockWaypoint(unit)`: drops the path and adds a waypoint at the home carrier's take-off point
 /// (tag point 2; its centre without tags).
 #[cfg(test)]
-pub fn route_dock_waypoint<H: CarrierHost + ?Sized>(h: &mut H, unit: u64, sim_world: &mut crate::World) {
+pub fn route_dock_waypoint<H: CarrierHost + ?Sized>(h: &mut H, unit: Option<UnitHandle>, sim_world: &mut crate::World) {
     let carrier = h.home_base(unit);
     let c = h.location(carrier, sim_world);
     h.drop_path(unit);
@@ -189,7 +213,7 @@ pub(super) fn dock_point(center: &GeTransformation, tag: Option<Ge3DPoint>) -> G
 pub fn approach_carrier<H: CarrierHost + ?Sized>(
     h: &mut H,
     cls: Option<UnitClassHandle>,
-    unit: u64,
+    unit: Option<UnitHandle>,
     steep: bool,
     sim_world: &mut crate::World,
 ) {
@@ -303,7 +327,7 @@ impl Landing {
 pub fn take_off_from_carrier<H: CarrierHost + ?Sized>(
     h: &mut H,
     cls: Option<UnitClassHandle>,
-    unit: u64,
+    unit: Option<UnitHandle>,
     sim_world: &mut crate::World,
 ) {
     let carrier = h.home_base(unit);
@@ -330,7 +354,7 @@ impl DeckLaunch {
         self,
         h: &mut (impl CarrierHost + ?Sized),
         cls: Option<UnitClassHandle>,
-        unit: u64,
+        unit: Option<UnitHandle>,
         sim_world: &mut crate::World,
     ) {
         let Self { center, start, end, flight: FlightCommand { cruise, command, unit_type } } = self;
@@ -357,7 +381,11 @@ impl DeckLaunch {
 
 /// `EEUnitClass::IsAwayFromGoal(unit)`: the move goal is more than 1 from the home carrier's deck point (tag 0).
 #[cfg(test)]
-pub fn is_away_from_goal<H: CarrierHost + ?Sized>(h: &mut H, unit: u64, sim_world: &crate::World) -> bool {
+pub fn is_away_from_goal<H: CarrierHost + ?Sized>(
+    h: &mut H,
+    unit: Option<UnitHandle>,
+    sim_world: &crate::World,
+) -> bool {
     let carrier = h.home_base(unit);
     let t = h.location(carrier, sim_world);
     let deck = h.tag(carrier, unit, 0).unwrap_or(at(t.x(), t.y(), 1.0));
@@ -413,7 +441,7 @@ impl CircleSide {
 }
 
 /// `EEAirplaneCircleSide` rebinds the plane after the random observer.
-pub fn circle_side<H: CarrierHost + ?Sized>(h: &mut H, unit: u64, sim_world: &mut crate::World) {
+pub fn circle_side<H: CarrierHost + ?Sized>(h: &mut H, unit: Option<UnitHandle>, sim_world: &mut crate::World) {
     h.circle(unit, sim_world);
 }
 
@@ -422,7 +450,7 @@ pub fn circle_side<H: CarrierHost + ?Sized>(h: &mut H, unit: u64, sim_world: &mu
 pub fn holding_pattern<H: CarrierHost + ?Sized>(
     h: &mut H,
     cls: Option<UnitClassHandle>,
-    unit: u64,
+    unit: Option<UnitHandle>,
     sim_world: &mut crate::World,
 ) {
     h.hold(cls, unit, sim_world);

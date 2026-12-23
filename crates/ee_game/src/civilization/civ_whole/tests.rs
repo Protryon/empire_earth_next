@@ -24,6 +24,7 @@ pub(crate) enum Heard {
 pub(crate) struct Fake {
     pub heard: Vec<Heard>,
     pub model: CivBuilderForms,
+    pub edited: Option<Arc<Editable>>,
     pub stack: Vec<i64>,
     pub strings: HashMap<i32, Vec<u8>>,
     pub categories: Vec<FakeCategory>,
@@ -35,7 +36,6 @@ pub(crate) struct Fake {
     pub civ_unchanged: bool,
     pub multiplayer: bool,
     pub game_result: i32,
-    pub player_civ: usize,
     pub chosen: bool,
     pub locked: bool,
     pub can_buy: bool,
@@ -45,7 +45,7 @@ pub(crate) struct Fake {
     pub requests: Vec<(u8, Vec<u8>, Vec<u32>)>,
 }
 
-pub(crate) const CIV: usize = 0x1000;
+pub(crate) const CIV: CivSource = CivSource::Menu;
 
 impl Fake {
     pub(crate) fn new() -> Self {
@@ -66,6 +66,7 @@ impl Fake {
         Self {
             heard: Vec::new(),
             model: CivBuilderForms::default(),
+            edited: None,
             stack: Vec::new(),
             strings: strings.into_iter().map(|(id, s)| (id, s.as_bytes().to_vec())).collect(),
             categories: vec![
@@ -81,7 +82,6 @@ impl Fake {
             civ_unchanged: true,
             multiplayer: false,
             game_result: 0,
-            player_civ: CIV,
             chosen: false,
             locked: false,
             can_buy: false,
@@ -102,6 +102,9 @@ fn text_of(t: &[u8]) -> String {
 }
 
 impl CivCatalog for Fake {
+    fn edited(&mut self) -> Option<Arc<Editable>> {
+        self.edited.clone()
+    }
     fn string(&mut self, id: i32) -> LangString {
         match self.strings.get(&id) {
             Some(text) => LangString { error: 0, text: text.clone() },
@@ -135,7 +138,7 @@ impl CivCatalog for Fake {
         };
         self.categories.iter().enumerate().flat_map(levels).collect()
     }
-    fn purchased_upgrades(&mut self, _: usize, _: &ee_sim::World) -> Vec<u32> {
+    fn purchased_upgrades(&mut self, _: CivSource, _: &ee_sim::World) -> Vec<u32> {
         self.civ_purchased.clone()
     }
 }
@@ -152,16 +155,16 @@ impl CivGame for Fake {
         [b"\"", text, b"\""].concat()
     }
 
-    fn available_points(&mut self, _: usize, _: &ee_sim::World) -> i32 {
+    fn available_points(&mut self, _: CivSource, _: &ee_sim::World) -> i32 {
         self.civ_available
     }
-    fn max_points(&mut self, _: usize, _: &ee_sim::World) -> i32 {
+    fn max_points(&mut self, _: CivSource, _: &ee_sim::World) -> i32 {
         self.civ_max
     }
-    fn is_unchanged(&mut self, _: usize, _: &ee_sim::World) -> bool {
+    fn is_unchanged(&mut self, _: CivSource, _: &ee_sim::World) -> bool {
         self.civ_unchanged
     }
-    fn civilization_name(&mut self, _: usize, _: &ee_sim::World) -> Vec<u8> {
+    fn civilization_name(&mut self, _: CivSource, _: &ee_sim::World) -> Vec<u8> {
         self.civ_name.clone()
     }
     fn request_upgrades(&mut self, player: u8, name: &[u8], upgrades: &[u32], _: &mut ee_sim::World) {
@@ -178,8 +181,8 @@ impl CivGame for Fake {
         0
     }
     fn unpause(&mut self) {}
-    fn player_civilization(&mut self, _: &ee_sim::World) -> Option<usize> {
-        Some(self.player_civ)
+    fn player_civilization(&mut self, _: &ee_sim::World) -> Option<CivSource> {
+        Some(CIV)
     }
     fn player_id(&mut self, _: &ee_sim::World) -> u8 {
         1
@@ -284,6 +287,9 @@ impl CbHost for Fake {
     fn forms<R>(&mut self, f: impl FnOnce(&mut CivBuilderForms) -> R) -> R {
         f(&mut self.model)
     }
+    fn set_edited(&mut self, edit: Option<Arc<Editable>>) {
+        self.edited = edit;
+    }
     fn top_form(&mut self) -> Option<i64> {
         self.stack.last().copied()
     }
@@ -359,15 +365,14 @@ aircraft_fighters.attack]\n";
 }
 
 /// The creator with points: open, buy two, refused past the points, return one, save, overwrite asked, accept.
-/// (One test: the builder's state is the process' own.)
 #[test]
 fn builder_flow() {
     let sim_world = &mut ee_sim::World::new();
     let camera = ee_render::camera::GameCamera::default();
     let mut h = Fake::new();
     // the creator over the civilization (no free camera: points)
-    assert_eq!(create_civilization(&mut h, &camera, CIV, false, sim_world), 0);
-    let e = editable().expect("an edit");
+    assert_eq!(create_civilization(&mut h, &camera, CIV, sim_world), 0);
+    let e = h.edited().expect("an edit");
     assert_eq!(e.creator, Some(false));
     assert_eq!(e.name(), b"Old");
     assert_eq!(h.stack, vec![FORM_BUILDER]);
@@ -416,18 +421,18 @@ fn builder_flow() {
     assert!(h.model.set_edit_text(FORM_SAVE, 0x232, b"mine"));
     h.stack.push(FORM_SAVE);
     assert_eq!(save_as(&mut h, sim_world), 0);
-    assert_eq!(state().last_file, b"mine");
+    assert_eq!(h.model.state.last_file, b"mine");
     let file = h.files[&b"mine.civ".to_vec()].clone();
     assert_eq!(file, keyed_file(b"\"Old\"", &[b"c0.l1".to_vec()]));
     assert_eq!(h.stack, vec![FORM_BUILDER], "a clean write closes the dialog");
     h.heard.clear();
-    assert_eq!(save_civilization(&mut h, b"mine", false, sim_world), 0);
+    assert_eq!(save_civilization(&mut h, b"mine", sim_world), 0);
     assert_eq!(std::mem::take(&mut h.heard), [Heard::Question(CivQuestion::Overwrite, 0)]);
     // a reserved name
-    assert_eq!(save_civilization(&mut h, b"Austria", false, sim_world), 9);
+    assert_eq!(save_civilization(&mut h, b"Austria", sim_world), 9);
     assert_eq!(std::mem::take(&mut h.heard), [Heard::Message("reserved 'Austria'".into())]);
     // an invalid name: the message, the file deleted
-    save_civilization(&mut h, b"bad?", true, sim_world);
+    save_civilization(&mut h, b"bad?", sim_world);
     assert_eq!(std::mem::take(&mut h.heard), [Heard::Message("Invalid File Name".into())]);
     assert!(!h.files.contains_key(b"bad?.civ".as_slice()));
     // load a legacy file over the edit: everything returned, its upgrades bought
@@ -435,13 +440,12 @@ fn builder_flow() {
     assert_eq!(load_civilization(&mut h, b"leg", sim_world), 0);
     assert_eq!(e.name(), b"Leg");
     assert_eq!(e.choices().upgrades, vec![0x10002]);
-    assert!(state().premade_loaded);
+    assert!(h.model.state.premade_loaded);
     // accept: the creator applies nothing; the builder closed
     accept_changes(&mut h, sim_world);
     assert!(h.requests.is_empty());
     assert!(h.stack.is_empty());
-    free_editable();
-    assert!(editable().is_none());
+    h.set_edited(None);
     // A reader that acquired this edit before close still owns its snapshot.
     assert_eq!(e.name(), b"Leg");
     drop(e);
@@ -450,14 +454,14 @@ fn builder_flow() {
     h.custom = true;
     h.can_buy = false;
     assert_eq!(process_timer_expired(&mut h, &camera, sim_world), 0);
-    let e = editable().expect("an edit");
+    let e = h.edited().expect("an edit");
     assert_eq!(e.creator, None);
     assert!(h.chosen);
     e.set_name(b"New");
     assert!(e.has_choices(&mut h, sim_world));
     accept_changes(&mut h, sim_world);
     assert_eq!(h.requests, [(1, b"New".to_vec(), vec![])]);
-    free_editable();
+    h.set_edited(None);
 
     // ---- the timer without custom civilizations: the choice form, once
     h.custom = false;
@@ -470,18 +474,46 @@ fn builder_flow() {
     assert_eq!(h.stack, vec![FORM_CHOICE]);
 }
 
+/// The end of a campaign's scenario saves the player's own civilization over the file that is there, without a
+/// question, while the builder may be open on another edit: that one stays, with its state and its form.
+#[test]
+fn the_players_civilization_is_saved_beside_an_open_edit() {
+    let sim_world = &mut ee_sim::World::new();
+    let camera = ee_render::camera::GameCamera::default();
+    let mut h = Fake::new();
+    assert_eq!(create_civilization(&mut h, &camera, CIV, sim_world), 0);
+    let open = h.edited().expect("an edit");
+    open.set_name(b"Being edited");
+    assert!(open.add_upgrade(&mut h, 1, sim_world));
+    let state = h.model.state.clone();
+    h.heard.clear();
+    h.civ_purchased = vec![0x10002];
+    h.files.insert(b"end.civ".to_vec(), b"the last game's".to_vec());
+    save_player_civilization(&mut h, b"end", sim_world);
+    assert_eq!(h.files[b"end.civ".as_slice()], keyed_file(b"\"Old\"", &[b"c1.l2".to_vec()]));
+    assert!(Arc::ptr_eq(&open, &h.edited().expect("the same edit")));
+    assert_eq!((h.stack.as_slice(), h.heard.len(), &h.model.state), (&[FORM_BUILDER][..], 0, &state));
+}
+
 #[test]
 fn an_editor_edit_retains_only_its_own_source_after_the_form_closes() {
     let sim_world = &mut ee_sim::World::new();
     use crate::ui_runtime::world_form;
     let key = world_form::register_editor(Default::default());
-    let source = world_form::editor_owner(key.get()).unwrap();
+    let source = world_form::editor_civ(key).unwrap();
+    let other = world_form::FormKey::from_word(usize::MAX).unwrap();
     let mut host = Fake::new();
-    let edit = crate::civilization::civ_edit::Editable::new(&mut host, key.get(), 0, Some(false), sim_world);
+    let edit = crate::civilization::civ_edit::Editable::new(
+        &mut host,
+        Some(CivSource::Editor(key)),
+        0,
+        Some(false),
+        sim_world,
+    );
     world_form::get(key).unwrap().unregister();
-    assert!(world_form::editor_owner(key.get()).is_none());
-    assert!(edit.retained_editor(0).is_none());
-    assert!(std::sync::Arc::ptr_eq(&source, &edit.retained_editor(key.get()).unwrap()));
+    assert!(world_form::editor_civ(key).is_none());
+    assert!(edit.retained_editor(other).is_none());
+    assert!(std::sync::Arc::ptr_eq(&source, &edit.retained_editor(key).unwrap()));
 }
 
 /// The unlimited creator counts its costs up; its points left stay 0.
@@ -489,7 +521,7 @@ fn an_editor_edit_retains_only_its_own_source_after_the_form_closes() {
 fn unlimited_creator() {
     let sim_world = &mut ee_sim::World::new();
     let mut h = Fake::new();
-    let e = crate::civilization::civ_edit::Editable::new(&mut h, CIV, 0, Some(true), sim_world);
+    let e = crate::civilization::civ_edit::Editable::new(&mut h, Some(CIV), 0, Some(true), sim_world);
     assert_eq!(e.points_left(), 0);
     assert!(e.add_upgrade(&mut h, 1, sim_world));
     assert!(e.add_upgrade(&mut h, 2, sim_world));
@@ -508,7 +540,7 @@ fn edit_rules() {
     let sim_world = &mut ee_sim::World::new();
     let mut h = Fake::new();
     h.civ_purchased = vec![1];
-    let e = crate::civilization::civ_edit::Editable::new(&mut h, CIV, 3, None, sim_world);
+    let e = crate::civilization::civ_edit::Editable::new(&mut h, Some(CIV), 3, None, sim_world);
     assert_eq!(e.cost(&mut h, 2, sim_world), 2 + 2);
     assert_eq!(e.refund(&mut h, 2, sim_world), 2);
     assert_eq!(e.copy_upgrade_ids(&mut h, sim_world), vec![1]);

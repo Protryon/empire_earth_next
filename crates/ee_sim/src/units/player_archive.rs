@@ -96,18 +96,16 @@ impl PlayerRecords for PlayerFile<&mut crate::World, &mut EeUnitsQueued> {
             .player_by_handle_mut(self.player)
             .and_then(|p| p.lists.as_deref_mut())
             .expect("live player for mLists");
-        let handle = lists[PlayerList::Herds].get_mut(index as usize).map_or(0, |slot| {
-            if let Some(herd) = replacement {
-                *slot = herd;
-            }
-            *slot
-        });
+        let handle =
+            crate::ids::HerdHandle::from_u64(lists[PlayerList::Herds].get_mut(index as usize).map_or(0, |slot| {
+                if let Some(herd) = replacement {
+                    *slot = herd;
+                }
+                *slot
+            }));
         use crate::cp::herd_game::HerdArchive;
         if replacement.is_some() {
-            HerdArchive::Load(Box::new(crate::astar::objects::HerdSnapshot::archive(
-                self.owner,
-                crate::ids::HerdHandle::from_u64(handle),
-            )))
+            HerdArchive::Load(Box::new(crate::astar::objects::HerdSnapshot::archive(self.owner, handle)))
         } else {
             HerdArchive::Save(Box::new(crate::cp::herd::SavedHerd::read(self.owner, handle)))
         }

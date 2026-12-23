@@ -463,7 +463,7 @@ impl<H: CuHost + ?Sized> UnitServices for H {
             UnitEdit::ModelFrame(frame) => (Trace::SetModelFrame, unit, 0, i64::from(frame)),
             UnitEdit::ModelScale(scale) => (Trace::SetModelScale, unit, 0, i64::from(scale.to_bits())),
             UnitEdit::Transform(_) => (Trace::ResetLocation, unit, 0, 0),
-            UnitEdit::CopyTransform(other) => (Trace::CopyLocation, unit, other, 0),
+            UnitEdit::CopyTransform(other) => (Trace::CopyLocation, unit, UnitHandle::opt_u64(other), 0),
             UnitEdit::Color(c) => {
                 f = [c.red, c.green, c.blue, 0.0];
                 (Trace::SetColor, unit, 0, 0)
@@ -894,12 +894,6 @@ impl<H: CuHost + ?Sized> UnitActions for H {
         self.write_record(unit, Change::Link(Link::GatheredResource, resource), sim_world);
         self.reference_other(unit, resource, sim_world);
         self.record(Trace::SetGathering, unit, 0, 1, 0, &mut [0.0; 4], sim_world);
-    }
-    fn unload_buttons(&mut self, unit: Option<UnitHandle>, sim_world: &mut crate::World) {
-        self.record(Trace::UnloadButtons, unit, 0, 0, 0, &mut [0.0; 4], sim_world);
-    }
-    fn load_buttons(&mut self, unit: Option<UnitHandle>, sim_world: &mut crate::World) {
-        self.record(Trace::LoadButtons, unit, 0, 0, 0, &mut [0.0; 4], sim_world);
     }
     fn set_animation_model(&mut self, unit: Option<UnitHandle>, frame: u32, sim_world: &mut crate::World) {
         self.record(Trace::SetAnimationModel, unit, 0, 0, 0, &mut [0.0; 4], sim_world);

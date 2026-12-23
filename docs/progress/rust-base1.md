@@ -39,6 +39,10 @@ What changed beside the statics:
 - **States are types.** Whether the conductor runs, its reverb and its playing score; the music thread's state and the
   event that woke it; where a sound instance is (off, on a channel, paused) were numbers with values set aside for none.
 
+- **Ids are types.** A loaded sound is a `SampleId`, a played one an `InstanceId`, a category a `CategoryId`; all three were
+  `u32`, as the counts beside them, with `u32::MAX` for none. None is `None` now, a sample's mixer channel included. The
+  game's older interfaces (`ui_host`, the civilization builder) still pass raw numbers and convert at the call.
+
 The goldens (`golden_*.txt`, `mixer/golden.txt`) are unchanged. Events only the C++ had (the pool's own lock, the dead
 plug-in entries) are printed by the replay itself and marked "gone" there. The test of the reentrant section went with
 the section: the manager's state is a plain lock now, and a call from inside would already have panicked before.
@@ -187,3 +191,60 @@ Left:
   `ee_render::gfx`.
 - `ArchiveFile::create_walk` and `extract_all`, `FileSpec::set_length` and `delete_directory` are used only by the
   goldens `golden_archive.rs` and `golden_spec.rs`, which compile only on Windows.
+
+## The UI thread's signals
+
+- **The UI thread's queue holds named signals.** A message to it was a number and two integers; what did not fit (events,
+  dialogs, answers, saved games, chat lines) waited in maps on the UI's record and the message carried the key. A
+  `UiSignal` owns what it needs, so it drops with a UI that never handles it, and the maps are gone. Of the 34
+  numbered arms of `ui_thread.rs`, those left are `handle_signal`'s, checked for completeness by the compiler.
+- **Gone with the numbers**: the message box's form and callback words (the answer itself is posted), the window size
+  and screen of "change the rasterizer", and "the host has gone", which nothing ever posted, in the original either.
+- The golden replay of the original's switch still runs: its test turns each recorded message into the signal that
+  replaced it and leaves out, with the reason, the calls that went.
+
+## Units by handle in the HUD's hosts
+
+- The icon bar, the improvement panel, the saved groups' faces and the editor's rotation take a `UnitHandle`; "no unit" is
+  `None`, not 0, in their host traits, their replays and the `ui_host` functions behind them. A technology's node is a
+  `TechNodeId`, a saved group a `GroupId`.
+- The accessors of `gamecpp/records.rs` take any `UnitHandleKey` (a handle, an `Option` of one, the integers still in
+  use), so their callers can change one at a time.
+
+## The area effects' capture reads the World
+
+- The capture asked the game through eleven one-line `ui_host` functions with integers for units; it takes the `&World`
+  it already had and walks the players' units. The functions, their table and `commands/ae_direct.rs` are gone; the
+  recorded bytes are the same.
+
+## Units by handle in the portrait, the forms and the camera
+
+- The portrait's host names units and technologies by their typed ids, and what is cancelled is
+  `Cancellation::{Research, Improvement}`, not a number and a flag.
+- The game calls of the screens (follow the lead unit, the same type on screen, the unit under the pointer) take and
+  answer `UnitHandle` or `None`. "Mark the hidden units as moved" is one loop over the World's placed units in
+  place of six functions called per unit from outside; its test plays it on a World.
+
+## Whose civilization the builder edits
+
+- One integer named three things: 1 the main menu's civilization, an odd number a scenario editor's form, any other a
+  player. It is `CivSource::{Menu, Editor(FormKey), Player(PlayerHandle)}` now; the form keys no longer have to stay odd,
+  and "read the players' files again" follows from the source instead of a flag beside it.
+- The golden replays give the menu's civilization its name where the original passed the address of its global.
+
+## The main group and the status buttons
+
+- The command panel names units, players, classes and technologies by their handles, with `None` for a missing one. The
+  numbers that stood for a tech node are gone from the crate, with the three functions that converted them.
+- The panel asked for a button by its handle and then for the handle's position; it asks for the button's position. The
+  research list is one call, not a count and a call for each entry.
+- The group itself is still named by an integer (`main_group_key`).
+
+## The build buttons did nothing
+
+A click on a building's button played its sound and changed nothing, and the cursor over a unit never changed. A
+panel's call carries a scope made for outputs, which keeps no `World`. The reads of the current player asked that scope
+and found nobody. The unit tests did not see it: they put a fake world beside the scope.
+
+The HUD's reads of the current player (`hud_views`) take the `World` itself now, so a scope cannot be passed.
+`a_panels_call_finds_the_local_players_unit` publishes a real `World` and loads a unit through such a call.

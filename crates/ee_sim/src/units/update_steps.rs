@@ -377,7 +377,11 @@ impl UpdateSteps for LiveUpdate<'_> {
         );
     }
     fn goal_work(&mut self, heal: Self::Heal, sim_world: &mut crate::World) {
-        heal.invoke_in(self.owner, (self.queries.unit.handle, 0), sim_world);
+        heal.invoke_in(
+            self.owner,
+            crate::units::rust_goal::GoalArgs::Unit(crate::ids::UnitHandle::from_u64(self.queries.unit.handle)),
+            sim_world,
+        );
     }
     fn refresh_sound(&mut self, sim_world: &mut crate::World) {
         self.note(30, 0, 0, sim_world);
@@ -390,7 +394,8 @@ impl UpdateSteps for LiveUpdate<'_> {
     }
     fn turrets(&mut self, sim_world: &mut crate::World) {
         self.note(22, 0, 0, sim_world);
-        crate::units::uc_body::game::Game::for_owner(self.owner).update_turrets(self.queries.unit.handle, sim_world);
+        crate::units::uc_body::game::Game::for_owner(self.owner)
+            .update_turrets(UnitHandle::from_u64(self.queries.unit.handle), sim_world);
     }
 
     fn physics_step(&mut self, sim_world: &mut crate::World) {
@@ -427,7 +432,7 @@ impl UpdateSteps for LiveUpdate<'_> {
         crate::units::cls_status_host::ee_units_st_camouflage_in(
             self.owner,
             self.queries.class,
-            self.queries.unit.handle,
+            UnitHandle::from_u64(self.queries.unit.handle),
             sim_world,
         );
     }
@@ -446,7 +451,7 @@ impl UpdateSteps for LiveUpdate<'_> {
         fire_on_attack_frame(
             &mut crate::units::uc_body::game::Game::for_owner(self.owner),
             self.queries.class,
-            self.queries.unit.handle,
+            UnitHandle::from_u64(self.queries.unit.handle),
             steps,
             frame,
             sim_world,
@@ -457,7 +462,7 @@ impl UpdateSteps for LiveUpdate<'_> {
         regenerate(
             &mut crate::units::uc_body::game::Game::for_owner(self.owner),
             self.queries.class,
-            self.queries.unit.handle,
+            UnitHandle::from_u64(self.queries.unit.handle),
             sim_world,
         );
     }
@@ -466,7 +471,7 @@ impl UpdateSteps for LiveUpdate<'_> {
         crate::units::uc_body::update_animal(
             &mut crate::units::uc_body::game::Game::for_owner(self.owner),
             self.queries.class,
-            self.queries.unit.handle,
+            UnitHandle::from_u64(self.queries.unit.handle),
             sim_world,
         );
     }
@@ -475,7 +480,7 @@ impl UpdateSteps for LiveUpdate<'_> {
         crate::units::uc_body::update_building(
             &mut crate::units::uc_body::game::Game::for_owner(self.owner),
             self.queries.class,
-            self.queries.unit.handle,
+            UnitHandle::from_u64(self.queries.unit.handle),
             sim_world,
         );
     }

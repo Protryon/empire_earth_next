@@ -107,7 +107,7 @@ enum Target<'a> {
     /// The tests' log: a line for each state change, lighting set-up, quad and draw; the log's camera (yaw 0.25,
     /// pitch 0, the identity inverse), its own scene state and the test's batches.
     #[cfg(test)]
-    Log(&'a mut Vec<String>, SceneState, &'a mut Batches),
+    Log(&'a mut Vec<String>, Box<SceneState>, &'a mut Batches),
 }
 
 /// The effect batches' recorder: a draw list's sprites, ground quads and strips turned into batch quads, a full or
@@ -126,7 +126,7 @@ impl<'a> BatchRecorder<'a> {
     /// The tests' recorder: its lines into `lines`, over the scene state `scene` and `batches`.
     #[cfg(test)]
     pub(crate) fn log(lines: &'a mut Vec<String>, scene: SceneState, batches: &'a mut Batches) -> BatchRecorder<'a> {
-        BatchRecorder { target: Target::Log(lines, scene, batches) }
+        BatchRecorder { target: Target::Log(lines, Box::new(scene), batches) }
     }
 
     fn batches(&mut self) -> &mut Batches {
@@ -192,9 +192,12 @@ impl<'a> BatchRecorder<'a> {
         }
     }
     /// The camera's yaw and pitch (the camera-facing sprites').
-    fn yaw_pitch(&self) -> (f32, f32) {
-        match &self.target {
-            Target::Live { table, .. } => ((table.camera_yaw)(), (table.camera_pitch)()),
+    fn yaw_pitch(&mut self) -> (f32, f32) {
+        match &mut self.target {
+            Target::Live { system, .. } => {
+                let camera = system.renderer().scene_state().camera;
+                (camera.yaw, camera.pitch)
+            }
             #[cfg(test)]
             Target::Log(..) => (0.25, 0.0),
         }
@@ -272,7 +275,7 @@ impl<'a> BatchRecorder<'a> {
     }
 
     /// One quad into a batch: drawn first when full, its alpha reference kept when smaller, its four vertices set.
-    fn add(&mut self, kind: EffectBatchKind, alpha_ref: f32, quad: impl FnOnce(&Self) -> EeGfxEffectQuad) {
+    fn add(&mut self, kind: EffectBatchKind, alpha_ref: f32, quad: impl FnOnce(&mut Self) -> EeGfxEffectQuad) {
         let mut index = self.state(kind).count;
         if index == EE_GFX_BATCH_VERTICES {
             self.flush(kind);
@@ -350,8 +353,7 @@ pub fn create_planes(x: &mut DrawList, scene: &GameScene) {
         if !old.is_null() {
             x.model_dereference(old);
         }
-        let model =
-            x.create_model(ModelCounts { polygons: 2, vertices: 4, sub_models: 0 }, "EEEffect::sHorizontalPlane", 1);
+        let model = x.create_model(ModelCounts { polygons: 2, vertices: 4 }, "EEEffect::sHorizontalPlane", 1);
         x.model_reference(model);
         let (vertices, triangles) = effects::plane_arrays(standing);
         x.store_mesh(model, &vertices, &triangles);

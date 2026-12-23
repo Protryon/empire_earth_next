@@ -26,6 +26,47 @@ def fall(t, unit="citizen", match="id=8", seat=1, owner=None):
 
 
 class RaidPartiesTests(unittest.TestCase):
+    def test_return_begins_at_order_and_ends_at_disband(self):
+        lines = [
+            note(5, "classic_lua push.sent id=6 phase=4 n=3 members=4,5,6"),
+            note(5, "classic_lua army.push sent=3 enemy=1"),
+            hit(8), fall(8),
+            note(8, "classic_lua army.push back why=bled ms=3 sent=3 alive=3 own=104 foe=95"),
+            hit(8, victim=9), fall(8, match="id=9"),
+            note(9, "classic_lua push.swap id=6 old=4 new=12"),
+            hit(10, victim=4, seat=1), fall(10, "inf02_spearman", "id=4", 2),
+            hit(10008, victim=12, seat=1),
+            fall(10008, "inf02_spearman", "id=12", 2).replace("1:s:s", "1:b_guard_tower_1:b") + " goal=move",
+            hit(10009, victim=5, seat=1), fall(10009, "inf02_spearman", "id=5", 2),
+            note(10010, "classic_lua army.push done back=1 why=home"),
+            hit(10011, victim=6, seat=1), fall(10011, "inf02_spearman", "id=6", 2),
+        ]
+        row, = raid_parties.measure(lines, 2, None, pushes=True, returns=True)
+        self.assertEqual((row["alive"], row["back"], row["retreat"], row["after_lost"]), (3, 1, "bled", 2))
+        self.assertEqual((row["lost_10s"], row["lost_moving"], row["lost_to_towers"]), (1, 1, 1))
+        self.assertEqual((row["after_citizens"], row["citizens"], row["after_incoming"]), (1, 2, 2))
+        self.assertGreater(row["after_lost_value"], 0)
+        plain, = raid_parties.measure(lines, 2, None, pushes=True)
+        self.assertEqual(plain, {k: row[k] for k in plain})
+        self.assertNotIn("retreat", plain)
+
+    def test_raid_return_uses_first_matching_flee(self):
+        lines = [*launch(), note(12, "group flee id=8 enemy=10 own=4"), hit(14), fall(14),
+                 note(17, "group flee id=9 enemy=11 own=7"), hit(19), fall(19),
+                 note(20, "group flee id=9 enemy=14 own=4")]
+        early, = raid_parties.measure(lines, 2, 16, returns=True)
+        self.assertEqual((early["retreat"], early["after_citizens"], early["why"]), ("", 0, "cutoff"))
+        full, = raid_parties.measure(lines, 2, 20, returns=True)
+        self.assertEqual((full["own"], full["foe"], full["flee_ms"], full["after_citizens"]), (7, 11, 7, 1))
+
+    def test_return_checks_the_departure(self):
+        start = [note(5, "classic_lua push.sent id=6 phase=4 n=1 members=4"),
+                 note(5, "classic_lua army.push sent=1 enemy=1")]
+        back = note(8, "classic_lua army.push back why=time ms=3 sent=1 alive=1 own=13 foe=3")
+        for end in [[back.replace("ms=3", "ms=4")], [back.replace("alive=1", "alive=2")], [back, back]]:
+            with self.assertRaises(ValueError):
+                list(raid_parties.measure(start + end, 2, None, pushes=True, returns=True))
+
     def test_delivery_history_follows_the_victim_across_raids(self):
         def receipt(t, kind, amount=15, player=1, unit=8):
             return f"EE-AI {t} p{player} - deposit unit={unit} res={kind} amount={amount}"

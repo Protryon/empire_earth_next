@@ -18,7 +18,9 @@ fn the_units() {
     assert!(!is_priest(&mut f, 2, world));
     assert!(is_priest(&mut f, 2, world));
     let mut f = Fake::default();
-    f.answer("sbt_class_is_land_building", &[1, 1]).answer("sbt_class_naval_building", &[1, 0]);
+    f.answer("sbt_class", &[7, 7])
+        .answer("sbt_class_is_land_building", &[1, 1])
+        .answer("sbt_class_naval_building", &[1, 0]);
     let scope = crate::sim_world::WorldScope::read();
     let form = FormCallHead::new(&scope);
     assert!(!class_is_land_building(&mut f, &form, 1, world));

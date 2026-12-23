@@ -12,7 +12,7 @@
 //! data (the personality, the cheats, the behaviour table) are host ops. Area queries run on the borrowed world.
 #![allow(clippy::missing_safety_doc)]
 
-use crate::ids::PlayerHandle;
+use crate::ids::{PlayerHandle, UnitHandle};
 use std::ffi::{c_int, CStr};
 
 use super::*;
@@ -651,7 +651,7 @@ pub(super) fn lua_improve_cost(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     }
     let Some(g) = input.command_seat(l) else { return 0 };
     let order = crate::units::player::ImprovementOrder { unit_type: unit_type as u32, index: what };
-    let Some(c) = s.read(|world, _| case_ops::improve_cost(world, g.me_handle.0.raw_u64(), order)) else { return 0 };
+    let Some(c) = s.read(|world, _| case_ops::improve_cost(world, g.me_handle.0, order)) else { return 0 };
     l.create_table(0, 7);
     for (i, name) in RESOURCE_NAMES.iter().enumerate() {
         set_int(l, name, c.cost[i]);
@@ -1324,7 +1324,7 @@ pub(super) fn lua_resign(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let pending = command.execute(|world| {
         let pending = crate::units::game_over::Resignation::computer(world, input.player.0)?;
         if let Some((slot, player)) = pending.departed {
-            world.announce_departure(slot, player.raw_u64());
+            world.announce_departure(slot, player);
         }
         command.state().owner.flush_outputs_in(world);
         Some(pending)
@@ -1981,7 +1981,7 @@ pub(super) fn lua_wall_path(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         {
             return None;
         }
-        Some((unit.handle(), map))
+        Some((unit.key(), map))
     }) else {
         return 1;
     };
@@ -2050,7 +2050,7 @@ pub(super) fn lua_wall_route_result(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i
 /// `ai.wall_path`'s search: the own unit's FindPath inside the box of the two tiles (kind 1, 0x32 revs, the wall
 /// pather; its PMRQ record) into `s.tiles` -> its length.
 #[cfg(not(test))]
-fn wall_path_tiles(s: StateRef, unit: u64, map: u64, ends: [[i32; 2]; 2]) -> i64 {
+fn wall_path_tiles(s: StateRef, unit: UnitHandle, map: u64, ends: [[i32; 2]; 2]) -> i64 {
     use crate::astar::modifier_obj::TilePlan;
     let (from, to) = ((ends[0][0] as i32, ends[0][1] as i32), (ends[1][0] as i32, ends[1][1] as i32));
     // `EEAIAStarBounds::Set(from)` then `Extend(to)`
@@ -2063,7 +2063,7 @@ fn wall_path_tiles(s: StateRef, unit: u64, map: u64, ends: [[i32; 2]; 2]) -> i64
     let path = s.command().execute(|sim_world| {
         crate::astar::pm_entry::find_path(
             s.command().state().owner,
-            crate::ids::UnitHandle::from_u64(unit),
+            Some(unit),
             map,
             from,
             to,
@@ -2084,7 +2084,7 @@ fn wall_path_tiles(s: StateRef, unit: u64, map: u64, ends: [[i32; 2]; 2]) -> i64
 }
 
 #[cfg(test)]
-fn wall_path_tiles(s: StateRef, _unit: u64, _map: u64, _ends: [[i32; 2]; 2]) -> i64 {
+fn wall_path_tiles(s: StateRef, _unit: UnitHandle, _map: u64, _ends: [[i32; 2]; 2]) -> i64 {
     s.with_mut(|st| {
         st.used = true;
         st.tiles.clear();

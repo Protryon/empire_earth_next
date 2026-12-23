@@ -213,6 +213,38 @@ def without_cutter_reports(lines, seat):
             yield line
 
 
+def handoff_reports(lines, seat):
+    """Rebuild the old seat's cutter reports excluding only off-map removals.
+
+    A second loss on the same tree can still be present, but its warning
+    deadline must match the remaining losses. Keep all commands and stocks.
+    """
+    loss = re.compile(rf"EE-AI (\d+) p{seat} (?:next|-) next\.print classic_lua cutters\.loss "
+                      r"worker=(\d+) tree=(\d+) order=\d+ until_ms=(\d+)")
+    removed, danger = set(), {}
+    for line in lines:
+        if "death unit=citizen " in line and (death := game_log.CITIZEN_DEATH.match(line)):
+            if int(death[2]) == seat:
+                worker = int(game_log.kv(line)["id"])
+                if game_log.off_map_citizen(line):
+                    removed.add(worker)
+                else:
+                    removed.discard(worker)
+        if "cutters.loss " in line and (event := loss.fullmatch(line.partition(" |")[0].rstrip())):
+            ms, worker, tree, _ = map(int, event.groups())
+            if worker in removed:
+                removed.remove(worker)
+                continue
+            last, until = danger.get(tree, (None, 0))
+            if last is not None and ms - last <= 90_000:
+                until = ms + 120_000
+            elif last is None or ms - last > 120_000:
+                until = 0
+            danger[tree] = ms, until
+            line = line[:event.start(4)] + str(until) + line[event.end(4):]
+        yield line
+
+
 def check_forage(before, after, seat):
     """The first rejected trip per step is logged. Food checks can now end before tower_risk."""
     pattern = re.compile(
@@ -245,13 +277,58 @@ def check_forage(before, after, seat):
     return changed
 
 
+def check_garrisons(before, after, seat):
+    """Permit only redelivery of the same crew and failed grants on identical ticks."""
+    prefix = rf"EE-AI (\d+) p{seat} next next\."
+    members = re.compile(prefix + r"members garrison ")
+    accepted = re.compile(prefix + r"cmd garrison n=[1-9]\d* a=(\d+) b=0 ids=[0-9a-f]+ first=\d+ result=ok reason=none$")
+    denied = re.compile(prefix + r"garrison_fill id=(\d+) n=[1-9]\d* done=0$")
+    expected = iter(after)
+    target = next(expected, None)
+    batch = []
+    seen, destinations = set(), set()
+    for event in before:
+        body = event.partition(" | ")[0].rstrip()
+        if members.match(body):
+            batch.append(event)
+            continue
+        match = accepted.fullmatch(body)
+        if batch and not match:
+            raise ValueError("unpaired garrison selection")
+        block = (*batch, event)
+        batch.clear()
+        if match:
+            # The second order could have a different destination.
+            # Require the same time, workers, receipt and stock.
+            crew = (*block[:-1], event[:match.start(2)] + event[match.end(2):])
+            destinations.add(match.groups())
+            if crew in seen and block[0] != target:
+                continue
+            seen.add(crew)
+        grant = denied.fullmatch(body)
+        if grant and grant.groups() in destinations and target != event:
+            continue
+        for line in block:
+            if line != target:
+                raise ValueError(f"unexpected garrison difference on identical ticks: {line!r}")
+            target = next(expected, None)
+    if batch or target is not None:
+        raise ValueError("incomplete garrison comparison")
+
+
 def first_change(a, b, audit_seat=None, refill_seat=None, blocked=False, army_seat=None, audit_army=None,
-                 cutter_seat=None, forage_seat=None):
+                 cutter_seat=None, forage_seat=None, garrison_seat=None, handoff_seat=None):
     def decisions(root):
         return (line for line in checks.events(root) if " next.save " not in line)
     traces = [sim_oracle.tick_lines(root / "ticks") for root in (a, b)]
     change = sim_oracle.first_tick_difference(*traces)
     if change is None:
+        if handoff_seat is not None:
+            skipped_orders(handoff_reports(decisions(a), handoff_seat), decisions(b))
+            return None, None
+        if garrison_seat is not None:
+            check_garrisons(decisions(a), decisions(b), garrison_seat)
+            return None, None
         if forage_seat is not None:
             return None, check_forage(decisions(a), decisions(b), forage_seat)
         if cutter_seat is not None:
@@ -283,7 +360,8 @@ def check_modules(old, new, expected):
 
 
 def compare(a, b, prices, label="turngranary", modules=("build.lua",), audit_skips=False, balances=False,
-            audit_refills=False, audit_blocked=False, audit_army=None, audit_cutters=False, audit_forage=False):
+            audit_refills=False, audit_blocked=False, audit_army=None, audit_cutters=False, audit_forage=False,
+            audit_garrisons=False, audit_handoff=False):
     cfg = json.loads((b / "config.json").read_text())
     seat = cfg.get("candidate_seat", 1)
     seed, = cfg["seeds"]
@@ -294,7 +372,8 @@ def compare(a, b, prices, label="turngranary", modules=("build.lua",), audit_ski
         checks.checked_ticks(folder, bank.duel.copper.read_result(folder), cfg["seconds"])
     change, skipped = first_change(a, b, seat if audit_skips or audit_blocked else None,
                                    seat if audit_refills else None, audit_blocked, seat, audit_army,
-                                   seat if audit_cutters else None, seat if audit_forage else None)
+                                   seat if audit_cutters else None, seat if audit_forage else None,
+                                   seat if audit_garrisons else None, seat if audit_handoff else None)
     before, after = pair
     if any(before[k] != after[k] for k in ("first_sample_ms", "last_sample_ms")):
         raise ValueError(f"mismatched samples on {seed}")
@@ -375,8 +454,12 @@ if __name__ == "__main__":
                        help="on identical ticks check commands and allow the specified army reports")
     audit.add_argument("--audit-cutters", action="store_true",
                        help="on identical ticks allow only the changed seat's extra cutter reports")
+    audit.add_argument("--audit-handoff", action="store_true",
+                       help="on identical ticks rebuild the changed seat's warning deadlines without off-map losses")
     audit.add_argument("--audit-forage", action="store_true",
                        help="on identical ticks check the changed seat's displaced food warnings")
+    audit.add_argument("--audit-garrisons", action="store_true",
+                       help="on identical ticks check omitted duplicate garrison orders and denied grants")
     args = parser.parse_args()
     if not args.label or args.label == "control":
         parser.error("choose a distinct name for the changed policy")
@@ -385,7 +468,7 @@ if __name__ == "__main__":
     results = [record for a, b in args.pair
                for record in compare(a, b, prices, args.label, modules, args.audit_skips, args.balances,
                                      args.audit_refills, args.audit_blocked, args.audit_army, args.audit_cutters,
-                                     args.audit_forage)]
+                                     args.audit_forage, args.audit_garrisons, args.audit_handoff)]
     try:
         output(args.positions, args.sites, results)
     except ValueError as error:

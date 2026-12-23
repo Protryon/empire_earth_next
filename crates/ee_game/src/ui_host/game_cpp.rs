@@ -1,17 +1,22 @@
 //! Screen host calls. The production implementation dispatches directly to Rust functions.
 //! Tests use a recording fake generated from the same list of signatures.
 
+use crate::hud::command_panel::PanelMode;
+use crate::hud::main_form::HotKeyMode;
+use crate::rts::mouse::PointerShape;
 use crate::ui_runtime::cpp_events::ScreenEvent;
 use core::fmt;
 use ee_base::fs::FileHandle;
 use ee_base::math::types::Ge2DPoint;
 use ee_base::plat_winit::GameWindow;
 
+use crate::civilization::CivSource;
 use crate::input::hotkeyobj::HotKey;
 use crate::input::mouse_modes::MouseMode;
 use crate::menu::file_archive::ArchiveKey;
 use crate::ui_runtime::game_event::UiEvent;
 use crate::ui_runtime::ui_objects::ManagerKey;
+use ee_sim::ids::{PlayerHandle, TechNodeId, UnitClassHandle, UnitHandle};
 use ee_sim::world::unit_class_fields::SoundObjectHandle;
 
 /// A borrow of the caller's bytes, including any embedded NULs.
@@ -146,6 +151,26 @@ impl ShimArg for crate::hud::main_form::HudUpdate {}
 #[cfg(test)]
 impl ShimArg for ScreenEvent {}
 #[cfg(test)]
+impl ShimRet for PanelMode {
+    fn from_fake(v: i64) -> Self {
+        Self::from_number(v)
+    }
+}
+#[cfg(test)]
+impl ShimRet for HotKeyMode {
+    fn from_fake(v: i64) -> Self {
+        Self::from_number(v).unwrap()
+    }
+}
+#[cfg(test)]
+impl ShimArg for PointerShape {}
+#[cfg(test)]
+impl ShimRet for PointerShape {
+    fn from_fake(v: i64) -> Self {
+        Self::from_slot(v as u32).unwrap()
+    }
+}
+#[cfg(test)]
 impl ShimArg for crate::ui_runtime::ui_objects::QueuedDialog {}
 #[cfg(test)]
 impl ShimArg for crate::ui_runtime::ui_thread::LobbyUpdate {}
@@ -269,6 +294,12 @@ plain_args!(
     Option<u32>,
     [Option<UiEvent>; 4],
     HotKey,
+    UnitHandle,
+    Option<UnitHandle>,
+    UnitClassHandle,
+    PlayerHandle,
+    TechNodeId,
+    CivSource,
     &[u32],
     &[Vec<u8>],
     &[[i32; 2]],
@@ -283,6 +314,10 @@ impl ShimArg for &mut Vec<u8> {
         }
     }
 }
+
+impl ShimArg for &mut Vec<u32> {}
+
+impl ShimArg for &mut Vec<i32> {}
 
 impl ShimArg for &mut Vec<Vec<u8>> {
     #[cfg(test)]
@@ -469,6 +504,38 @@ impl ShimRet for Option<ManagerKey> {
     }
 }
 
+/// The fake's answer is the handle's number (0: none).
+#[cfg(test)]
+impl ShimRet for Option<UnitHandle> {
+    fn from_fake(v: i64) -> Self {
+        UnitHandle::from_u64(v as u64)
+    }
+}
+
+/// The fake's answer is the handle's number (0: none).
+#[cfg(test)]
+impl ShimRet for Option<PlayerHandle> {
+    fn from_fake(v: i64) -> Self {
+        PlayerHandle::from_u64(v as u64)
+    }
+}
+
+/// The fake's answer is the handle's number (0: none).
+#[cfg(test)]
+impl ShimRet for Option<UnitClassHandle> {
+    fn from_fake(v: i64) -> Self {
+        UnitClassHandle::from_raw(v as usize)
+    }
+}
+
+/// The fake's answer is the packed key (0: none).
+#[cfg(test)]
+impl ShimRet for Option<TechNodeId> {
+    fn from_fake(v: i64) -> Self {
+        TechNodeId::from_raw(v as u64)
+    }
+}
+
 /// A key the shim always gives: the test has to answer one.
 #[cfg(test)]
 impl ShimRet for HotKey {
@@ -590,19 +657,15 @@ use crate::civilization::civ_direct;
 #[cfg(not(test))]
 use crate::civilization::civ_direct2;
 #[cfg(not(test))]
-use crate::commands::ae_direct;
-#[cfg(not(test))]
 use crate::editor::editor_more_direct;
 #[cfg(not(test))]
 use crate::editor::es_direct;
 #[cfg(not(test))]
 use crate::iced_ui::hud_model;
 #[cfg(not(test))]
-#[cfg(not(test))]
 use crate::input::input_direct;
 #[cfg(not(test))]
 use crate::lobby::lobby_form;
-#[cfg(not(test))]
 #[cfg(not(test))]
 use crate::ui_host::cpp_direct;
 #[cfg(not(test))]
@@ -644,13 +707,8 @@ use crate::ui_runtime::uit_sound;
 #[cfg(not(test))]
 use crate::ui_runtime::uit_world;
 
-#[cfg(not(test))]
-pub(crate) struct AreaFfi<'a> {
-    pub owner: Option<&'a crate::sim_world::WorldCell>,
-}
-
 macro_rules! shims {
-    ($api:ident $(: $source:ident)? for $host:ty; $( $(@ $world:ident : $borrow:ty ;)* fn $name:ident ( $($arg:ident : $ty:ty),* ) $(-> $ret:ty)? = $([$($field:ident),+])? $($sym:ident)::+ ; )*) => {
+    ($api:ident $(: $source:ident)? for $host:ty; $( $(@ $world:ident : $borrow:ty ;)* fn $name:ident ( $($arg:ident : $ty:ty),* ) $(-> $ret:ty)? = $($sym:ident)::+ ; )*) => {
         /// The screen operations shared by the game and its recording fake.
         #[allow(clippy::too_many_arguments)]
         #[cfg_attr(test, allow(dead_code))]
@@ -661,7 +719,7 @@ macro_rules! shims {
         #[cfg(not(test))]
         impl $api for $host {
             $( fn $name(&mut self $(, $arg: $ty)* $(, $world: $borrow)*) $(-> $ret)? {
-                $($sym)::+($($(self.$field,)+)? $($arg,)* $($world),*)
+                $($sym)::+($($arg,)* $($world),*)
             } )*
         }
 
@@ -823,9 +881,6 @@ shims! {
     fn set_game_state_load_type(load_type: i32) = es_direct::set_game_state_load_type;
     fn load_scenario_name_from_spec(spec: FileHandle) = es_direct::load_scenario_name_from_spec;
     fn pgs_send(host: EeScreensShimText, port: u32, payload: EeScreensShimText) = ui15a_direct::pgs_send;
-    fn pdcs_name_reset() = str_direct::pdcs_name_reset;
-    fn pdcs_upgrades_clear() = civ_direct2::pdcs_upgrades_clear;
-    @sim_world:&ee_sim::World; fn pdcs_load(file: EeScreensShimText) -> u32 = civ_direct2::pdcs_load;
     // EEScreens.cpp's more calls (game_calls_more.rs)
     fn player_event_new() -> usize = ui15a_direct::player_event_new;
     @world_cell: &crate::sim_world::WorldCell; fn camera_set_changed() = crate::gamecpp::camera_io::ee_screenscpp_camera_set_changed;
@@ -845,13 +900,11 @@ shims! {
     fn preferences_save() -> bool = cpp_direct::preferences_save;
     fn send_save_to_all(name: EeScreensShimText) = es_direct::send_save_to_all;
     @sim_world: &ee_sim::World; fn current_player() -> usize = es_direct::current_player;
-    @sim_world: &ee_sim::World; fn current_lead_unit_id() -> u64 = scr_rec::current_lead_unit_id;
-    @sim_world: &ee_sim::World; fn world_unit(id: u64) -> usize = es_direct::world_unit;
-    @sim_world: &mut ee_sim::World; @world_cell: &crate::sim_world::WorldCell; fn camera_follow(unit: usize, follow: bool) = crate::gamecpp::camera_io::ee_screenscpp_camera_follow;
-    @sim_world: &mut ee_sim::World; fn main_group_selected_unit() -> usize = ui15a_direct::main_group_selected_unit;
-    @sim_world: &ee_sim::World; fn unit_has_complex(unit: usize) -> bool = uit_direct::sh_unit_has_complex;
-    @sim_world: &ee_sim::World; fn unit_has_class(unit: usize) -> bool = scr_rec::unit_has_class;
-    @sim_world: &ee_sim::World; fn unit_class_command(unit: usize, index: u32) -> u32 = scr_rec::unit_class_command;
+    @sim_world: &ee_sim::World; fn current_lead_unit() -> Option<UnitHandle> = scr_rec::current_lead_unit;
+    @sim_world: &mut ee_sim::World; @world_cell: &crate::sim_world::WorldCell; fn camera_follow(unit: Option<UnitHandle>, follow: bool) = crate::gamecpp::camera_io::ee_screenscpp_camera_follow;
+    @sim_world: &mut ee_sim::World; fn main_group_selected_unit() -> Option<UnitHandle> = ui15a_direct::main_group_selected_unit;
+    @sim_world: &ee_sim::World; fn unit_has_complex(unit: UnitHandle) -> bool = uit_direct::sh_unit_has_complex;
+    @sim_world: &ee_sim::World; fn unit_class_command(unit: UnitHandle, index: u32) -> u32 = scr_rec::unit_class_command;
     fn send_change_formation(formation: &ee_sim::formations::units::Formation) = es_direct::send_change_formation;
     fn main_form_group_disable(group: u32) = scr_direct::main_form_group_disable;
     fn main_form_background_visible(id: u32, visible: bool) = scr_direct::main_form_background_visible;
@@ -866,7 +919,7 @@ shims! {
     fn pgs_campaign_set_description(text: EeScreensShimText) = es_direct::pgs_campaign_set_description;
     @sim_world: &ee_sim::World; fn lobby_options_read_lock() = es_direct::lobby_options_read_lock;
     @sim_world: &ee_sim::World; fn lobby_options_read_unlock() = es_direct::lobby_options_read_unlock;
-    @sim_world: &ee_sim::World; fn civ_request_new() -> usize = civ_direct2::civ_request_new;
+    @sim_world: &ee_sim::World; fn civ_request_new(name: EeScreensShimText, upgrades: &[u32]) -> usize = civ_direct2::civ_request_new;
     fn comms_multiplayer() -> bool = es_direct::comms_multiplayer;
     fn send_to_server(message: usize) = es_direct::send_to_server;
     @sim_world: &mut ee_sim::World; @world_cell: &crate::sim_world::WorldCell; fn civ_request_execute(message: usize) = crate::gamecpp::message::execute_local_civ_request;
@@ -896,10 +949,7 @@ shims! {
     fn manager_unlock_for_copy() = uit_direct::manager_unlock_for_copy;
     @sim_world: &mut ee_sim::World; fn civ_choice_push() = crate::civilization::civ_choice_ffi::push;
     fn keyboard_refresh() = input_direct::keyboard_refresh;
-    fn mouse_input_lock_enter() = tk_direct::mouse_input_lock_enter;
-    fn mouse_refresh() = input_direct::mouse_refresh;
-    fn mouse_update() = input_direct::mouse_update;
-    fn mouse_input_lock_leave() = tk_direct::mouse_input_lock_leave;
+    fn mouse_refresh_and_update() = crate::rts::ge_direct::mouse_refresh_and_update;
     @sim_world: &mut ee_sim::World; fn manager_update_ui() = input_direct::manager_update_ui;
     fn lobby_shown() -> bool = crate::lobby::entry::lobby_shown;
     fn ui_resume_graphics() = ui14a_direct::ui_resume_graphics;
@@ -923,7 +973,7 @@ shims! {
     fn request_redraw() = crate::frame::request_redraw;
     fn gfx_post_resume() = gfx_direct::post_resume;
     @sim_world: &mut ee_sim::World; @world_cell: &crate::sim_world::WorldCell; fn gfx_release_scene() = gfx_direct::release_scene;
-    fn gfx_wait_50a() = gfx_direct::wait_50a;
+    fn gfx_wait_for_queue() = crate::rts::graphics::wait_for_queue;
     @sim_world: &mut ee_sim::World; @world_cell: &crate::sim_world::WorldCell; fn physics_init() = cpp_direct::physics_init;
     fn communications() -> usize = uit_globals::communications;
     @world_cell: &'static crate::sim_world::WorldCell; fn new_client() = ui15a_direct::new_client;
@@ -935,8 +985,6 @@ shims! {
     @sim_world: &mut ee_sim::World; fn civ_builder_button_blinking(blinking: bool) = uit_globals::civ_builder_button_blinking;
     fn new_editor_quick_load() -> usize = editor_more_direct::new_editor_quick_load;
     fn set_quit_flag() = crate::lobby::entry::set_quit_flag;
-    fn boot_client_host_gone_new() -> usize = ui15a_direct::boot_client_host_gone_new;
-    fn client_disconnect() = ui14a_direct::client_disconnect;
     fn conductor() -> usize = uit_globals::conductor;
     fn conductor_volume() -> f32 = ui15a_direct::conductor_volume;
     fn sound_manager() -> Option<ee_audio::sound::managerobj::SoundManagerId> = uit_globals::sound_manager;
@@ -1037,8 +1085,8 @@ shims! {
     fn mf_build_new(rec: &FormCallHead) = ui14a_direct::mf_build_new;
     fn mf_calamity_new(rec: &FormCallHead) = ui14a_direct::mf_calamity_new;
     fn mf_add_hot_key(rec: &FormCallHead, key: u32, modifier1: u32, modifier2: u32, modifier3: u32, events: [Option<UiEvent>; 4], id: u32, flag: bool) = tk_direct::mf_add_hot_key;
-    @sim_world: &ee_sim::World; fn mf_unit_load(rec: &mut FormCallHead, unit: u32) = ui15a_direct::mf_unit_load;
-    @sim_world: &ee_sim::World; fn mf_unit(rec: &FormCallHead) -> usize = uit_direct::mf_unit;
+    @sim_world: &ee_sim::World; fn mf_unit_load(rec: &mut FormCallHead, unit: u32) = uit_direct::mf_unit_load;
+    @sim_world: &ee_sim::World; fn mf_unit(rec: &FormCallHead) -> Option<UnitHandle> = uit_direct::mf_unit;
     @sim_world: &mut ee_sim::World; fn mf_ghost_of_node(rec: &FormCallHead) = ui15a_direct::mf_ghost_of_node;
     @sim_world: &mut ee_sim::World; fn mf_ghost_of_calamity(rec: &FormCallHead) = ui15a_direct::mf_ghost_of_calamity;
     fn mf_gate_set_technology(rec: &FormCallHead, technology: i32) = uit_direct::mf_gate_set_technology;
@@ -1055,7 +1103,6 @@ shims! {
     @sim_world: &ee_sim::World; fn mf_calamity_set_caster(rec: &FormCallHead) = ui14a_direct::mf_calamity_set_caster;
     @sim_world: &ee_sim::World; fn mf_calamity_target_kind(rec: &FormCallHead) -> i64 = ui14a_direct::mf_calamity_target_kind;
     fn mouse_shift_off() = uit_direct::mouse_shift_off;
-    fn mouse_set_pointer(pointer: i32) = uit_direct::mouse_set_pointer;
     fn mouse_set_bounds(left: f32, top: f32, right: f32, bottom: f32) = tk_direct::mouse_set_bounds;
     fn server_unpause(server: usize) = ui14a_direct::server_unpause;
     fn graphics() -> usize = gfx_direct::graphics;
@@ -1064,20 +1111,16 @@ shims! {
     fn mf_main_group_clear_l20(rec: &FormCallHead) = ui14a_direct::mf_main_group_clear_l20;
     fn post_graphics_all() = gfx_direct::post_graphics_all;
     fn gfx_fade_in(value: u32) = gfx_direct::fade_in;
-    fn mf_media_load(rec: &FormCallHead) = ui14a_direct::mf_media_load;
-    fn mf_old_media_unload(rec: &FormCallHead) = ui14a_direct::mf_old_media_unload;
     fn mf_fps(rec: &FormCallHead) -> f32 = ui15a_direct::mf_fps;
     // EEUIShell.cpp's (shell_calls.rs)
     fn sound_unload_media(sound: SoundObjectHandle) = ui14a_direct::sound_unload_media;
-    @sim_world: &ee_sim::World; fn selected_first_unit() -> usize = uit_world::selected_first_unit;
-    @sim_world:&ee_sim::World; fn player_group(group: u32) -> usize = ui14a_direct::player_group;
-    @sim_world: &ee_sim::World; fn group_count(group: usize) -> u32 = uit_world::group_count;
-    @sim_world: &ee_sim::World; fn group_first_unit(group: usize) -> usize = uit_world::group_first_unit;
+    @sim_world: &ee_sim::World; fn selected_first_unit() -> Option<UnitHandle> = uit_world::selected_first_unit;
+    @sim_world: &ee_sim::World; fn saved_group_first_unit(index: u32) -> Option<UnitHandle> = uit_world::saved_group_first_unit;
     fn send_saved_group_select(group: u32, center_camera: bool) = ui14a_direct::send_saved_group_select;
     fn send_saved_group_add_selection(group: u32) = ui14a_direct::send_saved_group_add_selection;
     fn send_saved_group_create(group: u32) = ui14a_direct::send_saved_group_create;
     fn send_saved_group_clear(group: u32) = ui14a_direct::send_saved_group_clear;
-    @sim_world: &ee_sim::World; fn unit_stats_button(unit: usize) -> usize = uit_direct::unit_stats_button;
+    @sim_world: &ee_sim::World; fn unit_stats_button(unit: UnitHandle) -> usize = uit_direct::unit_stats_button;
     fn shim_tile_clear() = uit_pick::shim_tile_clear;
     fn shim_point_clear() = uit_pick::shim_point_clear;
     @sim_world: &ee_sim::World; fn pick_tile_xy(x: f32, y: f32, tile_x: EeScreensShimLongOut, tile_y: EeScreensShimLongOut) -> bool = uit_pick::pick_tile_xy;
@@ -1141,12 +1184,11 @@ shims! {
     @sim_world: &ee_sim::World; fn sb_complex_unit_type(call: &BoxCallHead) -> i64 = ui14a_direct::sb_complex_unit_type;
     @sim_world: &ee_sim::World; fn sb_count_queued(call: &BoxCallHead, improvement: i64, kind: i64) -> i64 = ui14a_direct::sb_count_queued;
     // EEUIFMGStatusButton.cpp's (status_button_calls.rs)
-    @sim_world: &ee_sim::World; fn sbt_unit(index: i64) -> usize = uit_world::sbt_unit;
-    @sim_world: &ee_sim::World; fn sbt_unit_get_power(unit: usize) -> i64 = ui14a_direct::sbt_unit_get_power;
-    @sim_world: &ee_sim::World; fn sbt_unit_power(unit: usize) -> i64 = uit_direct::sbt_unit_power;
-    @sim_world: &ee_sim::World; fn sbt_unit_cloaked(unit: usize) -> bool = ui14a_direct::sbt_unit_cloaked;
-    @sim_world: &ee_sim::World; fn sbt_unit_is_priest(unit: usize) -> bool = ui14a_direct::sbt_unit_is_priest;
-    @sim_world: &ee_sim::World; fn sbt_conversion_cost(unit: usize) -> i64 = ui15a_direct::sbt_conversion_cost;
+    @sim_world: &ee_sim::World; fn sbt_unit(index: u32) -> Option<UnitHandle> = uit_world::sbt_unit;
+    @sim_world: &ee_sim::World; fn sbt_unit_power(unit: UnitHandle) -> i64 = uit_direct::sbt_unit_power;
+    @sim_world: &ee_sim::World; fn sbt_unit_cloaked(unit: UnitHandle) -> bool = ui14a_direct::sbt_unit_cloaked;
+    @sim_world: &ee_sim::World; fn sbt_unit_is_priest(unit: UnitHandle) -> bool = ui14a_direct::sbt_unit_is_priest;
+    @sim_world: &ee_sim::World; fn sbt_conversion_cost(unit: UnitHandle) -> i64 = ui15a_direct::sbt_conversion_cost;
     @sim_world: &ee_sim::World; fn sbt_first_category(rec: &FormCallHead) -> i64 = ui14a_direct::sbt_first_category;
     @sim_world: &ee_sim::World; fn sbt_first_type(rec: &FormCallHead) -> i64 = ui14a_direct::sbt_first_type;
     @sim_world: &ee_sim::World; fn sbt_send_unload(rec: &FormCallHead) = ui14a_direct::sbt_send_unload;
@@ -1155,49 +1197,48 @@ shims! {
     fn sbt_world_long(constant: i64) -> i64 = uit_lobby::sbt_world_long;
     fn sbt_chat_add_string(id: i64) = tk_direct::sbt_chat_add_string;
     fn sbt_shift() -> bool = obj_direct::sbt_shift;
-    @sim_world: &ee_sim::World; fn sbt_calamity_class(calamity: i64) -> usize = ui15a_direct::sbt_calamity_class;
-    @sim_world: &ee_sim::World; fn sbt_calamity_cost(calamity: usize) -> i64 = ui14a_direct::sbt_calamity_cost;
-    @sim_world: &ee_sim::World; fn sbt_class(rec: &FormCallHead, index: i64) -> usize = ui14a_direct::sbt_class;
-    @sim_world: &ee_sim::World; fn sbt_class_is_land_building(class: usize) -> bool = ui14a_direct::sbt_class_is_land_building;
+    @sim_world: &ee_sim::World; fn sbt_calamity_cost(calamity: u32) -> i64 = ui14a_direct::sbt_calamity_cost;
+    @sim_world: &ee_sim::World; fn sbt_class(rec: &FormCallHead, index: i64) -> Option<UnitClassHandle> = ui14a_direct::sbt_class;
+    @sim_world: &ee_sim::World; fn sbt_class_is_land_building(class: UnitClassHandle) -> bool = ui14a_direct::sbt_class_is_land_building;
     @sim_world: &ee_sim::World; fn sbt_class_naval_building(rec: &FormCallHead, index: i64) -> bool = uit_direct::sbt_class_naval_building;
-    @sim_world: &ee_sim::World; fn sbt_class_upgrade_named(class: usize) -> bool = ui15a_direct::sbt_class_upgrade_named;
-    @sim_world: &ee_sim::World; fn sbt_class_population(class: usize) -> i64 = ui14a_direct::sbt_class_population;
+    @sim_world: &ee_sim::World; fn sbt_class_upgrade_named(class: UnitClassHandle) -> bool = ui15a_direct::sbt_class_upgrade_named;
+    @sim_world: &ee_sim::World; fn sbt_class_population(class: UnitClassHandle) -> i64 = ui14a_direct::sbt_class_population;
     @sim_world: &ee_sim::World; fn sbt_in_fanatic_set(rec: &FormCallHead, unit: i64) -> bool = ui14a_direct::sbt_in_fanatic_set;
     fn sbt_text_string(rec: &mut FormCallHead, id: i64) = ui14a_direct::sbt_text_string;
-    @sim_world: &ee_sim::World; fn sbt_node_hot_key(node: usize) -> Option<HotKey> = uit_globals::sbt_node_hot_key;
+    @sim_world: &ee_sim::World; fn sbt_node_hot_key(node: TechNodeId) -> Option<HotKey> = uit_globals::sbt_node_hot_key;
     @sim_world: &ee_sim::World; fn sbt_text_upgrade_name(rec: &mut FormCallHead, class: i64) = ui15a_direct::sbt_text_upgrade_name;
     @sim_world: &ee_sim::World; fn sbt_trade_price(resource: i64, buy: bool) -> i64 = ui14a_direct::sbt_trade_price;
     fn sbt_main_group_l1c(value: i64) = ui14a_direct::sbt_main_group_l1c;
     fn sbt_main_group_reset() = ui14a_direct::sbt_main_group_reset;
     // EEUIFMGMainGroup.cpp's (main_group_calls.rs)
     fn mg_remove_hot_keys(group: usize) = ui15a_direct::mg_remove_hot_keys;
-    fn mg_hide(group: usize, control: u32) = tk_direct::mg_hide;
-    fn mg_show(group: usize, control: u32) = tk_direct::mg_show;
-    fn mg_cancel_hidden(group: usize) -> bool = tk_direct::mg_cancel_hidden;
-    fn mg_mode(group: usize) -> i64 = ui15a_direct::mg_mode;
-    @sim_world: &ee_sim::World; fn mg_unit_complex(unit: usize) -> usize = uit_direct::mg_unit_complex;
-    @sim_world: &ee_sim::World; fn mg_unit_alive(unit: usize) -> bool = uit_direct::mg_unit_alive;
-    @sim_world: &ee_sim::World; fn mg_unit_player(unit: usize) -> usize = uit_direct::mg_unit_player;
-    @sim_world: &ee_sim::World; fn mg_unit_class_type(unit: usize) -> u32 = uit_direct::mg_unit_class_type;
-    @sim_world: &ee_sim::World; fn mg_unit_id(unit: usize) -> u32 = uit_direct::mg_unit_id;
-    @sim_world: &ee_sim::World; fn mg_class_command(unit: usize, index: u32) -> u64 = uit_direct::mg_class_command;
-    @sim_world: &ee_sim::World; fn mg_research_count(unit: usize) -> i64 = ui15a_direct::mg_research_count;
-    @sim_world: &ee_sim::World; fn mg_research_tech(unit: usize, index: i64) -> i64 = ui15a_direct::mg_research_tech;
-    @sim_world: &ee_sim::World; fn mg_complex_built(complex: usize) -> bool = uit_direct::mg_complex_built;
-    @sim_world: &ee_sim::World; fn mg_complex_commandable(complex: usize) -> bool = uit_direct::mg_complex_commandable;
-    @sim_world: &ee_sim::World; fn mg_complex_airport(complex: usize) -> bool = uit_direct::mg_complex_airport;
-    @sim_world: &ee_sim::World; fn mg_research_queued(complex: usize, node: usize) -> bool = ui15a_direct::mg_research_queued;
-    @sim_world: &ee_sim::World; fn mg_current_player() -> usize = uit_world::mg_current_player;
-    @sim_world: &ee_sim::World; fn mg_player_observer(player: usize) -> bool = uit_direct::mg_player_observer;
-    @sim_world: &ee_sim::World; fn mg_player_human(player: usize) -> bool = ui14a_direct::mg_player_human;
-    @sim_world: &ee_sim::World; fn mg_rally_powers(player: usize, unit: usize) -> RallyPowers = uit_direct::mg_rally_powers;
-    @sim_world: &ee_sim::World; fn mg_player_node(player: usize, technology: i64) -> usize = tech_direct::mg_player_node;
-    fn mg_button_object(index: u32) -> usize = ui14a_direct::mg_button_object;
-    fn mg_object_position(object: usize) -> i64 = uit_direct::mg_object_position;
+    fn mg_hide(control: u32) = tk_direct::mg_hide;
+    fn mg_show(control: u32) = tk_direct::mg_show;
+    fn mg_cancel_hidden() -> bool = tk_direct::mg_cancel_hidden;
+    fn mg_mode(group: usize) -> PanelMode = ui15a_direct::mg_mode;
+    @sim_world: &ee_sim::World; fn mg_unit_complex(unit: UnitHandle) -> Option<UnitHandle> = uit_direct::mg_unit_complex;
+    @sim_world: &ee_sim::World; fn mg_unit_alive(unit: UnitHandle) -> bool = uit_direct::mg_unit_alive;
+    @sim_world: &ee_sim::World; fn mg_unit_player(unit: UnitHandle) -> Option<PlayerHandle> = uit_direct::mg_unit_player;
+    @sim_world: &ee_sim::World; fn mg_unit_class_type(unit: UnitHandle) -> u32 = uit_direct::mg_unit_class_type;
+    @sim_world: &ee_sim::World; fn mg_unit_id(unit: UnitHandle) -> u32 = uit_direct::mg_unit_id;
+    @sim_world: &ee_sim::World; fn mg_class_command(unit: UnitHandle, index: u32) -> u32 = uit_direct::mg_class_command;
+    @sim_world: &ee_sim::World; fn mg_research(unit: UnitHandle, out: &mut Vec<i32>) = ui15a_direct::mg_research;
+    @sim_world: &ee_sim::World; fn mg_complex_built(complex: UnitHandle) -> bool = uit_direct::mg_complex_built;
+    @sim_world: &ee_sim::World; fn mg_complex_commandable(complex: UnitHandle) -> bool = uit_direct::mg_complex_commandable;
+    @sim_world: &ee_sim::World; fn mg_complex_airport(complex: UnitHandle) -> bool = uit_direct::mg_complex_airport;
+    @sim_world: &ee_sim::World; fn mg_research_queued(complex: UnitHandle, node: TechNodeId) -> bool = ui15a_direct::mg_research_queued;
+    @sim_world: &ee_sim::World; fn mg_current_player() -> Option<PlayerHandle> = uit_world::mg_current_player;
+    @sim_world: &ee_sim::World; fn mg_player_observer(player: PlayerHandle) -> bool = uit_direct::mg_player_observer;
+    @sim_world: &ee_sim::World; fn mg_player_human(player: PlayerHandle) -> bool = ui14a_direct::mg_player_human;
+    @sim_world: &ee_sim::World; fn mg_rally_powers(player: PlayerHandle, unit: UnitHandle) -> RallyPowers = uit_direct::mg_rally_powers;
+    @sim_world: &ee_sim::World; fn mg_player_node(player: PlayerHandle, technology: i32) -> Option<TechNodeId> = tech_direct::mg_player_node;
+    fn mg_button_exists(index: u32) -> bool = ui14a_direct::mg_button_exists;
+    fn mg_button_position(index: u32) -> i64 = ui14a_direct::mg_button_position;
     fn mg_object_id(object: usize) -> i64 = uit_direct::mg_object_id;
-    @sim_world: &ee_sim::World; fn mg_node_object(node: usize) -> usize = uit_direct::mg_node_object;
-    @sim_world: &ee_sim::World; fn mg_node_available(node: usize) -> bool = ui14a_direct::mg_node_available;
-    @sim_world: &ee_sim::World; fn mg_node_allowed(node: usize) -> bool = uit_direct::mg_node_allowed;
+    @sim_world: &ee_sim::World; fn mg_node_position(node: TechNodeId) -> i64 = uit_direct::mg_node_position;
+    @sim_world: &ee_sim::World; fn mg_node_command(node: TechNodeId) -> i64 = uit_direct::mg_node_command;
+    @sim_world: &ee_sim::World; fn mg_node_available(node: TechNodeId) -> bool = ui14a_direct::mg_node_available;
+    @sim_world: &ee_sim::World; fn mg_node_allowed(node: TechNodeId) -> bool = uit_direct::mg_node_allowed;
     fn mg_hot_key_always_fire(key: HotKey) = tk_direct::mg_hot_key_always_fire;
     fn mg_add_hot_key(group: usize, key: HotKey) = ui15a_direct::mg_add_hot_key;
     fn mg_hot_key_copy(group: usize, key: HotKey) -> HotKey = ui15a_direct::mg_hot_key_copy;
@@ -1210,30 +1251,30 @@ shims! {
     @sim_world: &mut ee_sim::World; fn ev_timer_expired() -> i32 = crate::civilization::civ_whole_ffi::ee_screens_cb_timer_expired;
     @sim_world: &ee_sim::World; fn ev_end_cinematic() = ui14a_direct::ev_end_cinematic;
     @sim_world: &mut ee_sim::World; fn mg_saved_groups_reset() = ui15a_direct::mg_saved_groups_reset;
-    @sim_world: &mut ee_sim::World; fn mg_remove_cloak(unit: usize) = ui14a_direct::mg_remove_cloak;
-    @sim_world: &mut ee_sim::World; fn mg_add_cloak(unit: usize) = ui14a_direct::mg_add_cloak;
-    @sim_world: &ee_sim::World; fn mg_box_fill(group: usize, unit: usize) = ui15a_direct::mg_box_fill;
-    @sim_world: &ee_sim::World; fn mg_box_refresh(group: usize, unit: usize) = ui15a_direct::mg_box_refresh;
+    @sim_world: &mut ee_sim::World; fn mg_remove_cloak(unit: UnitHandle) = ui14a_direct::mg_remove_cloak;
+    @sim_world: &mut ee_sim::World; fn mg_add_cloak(unit: UnitHandle) = ui14a_direct::mg_add_cloak;
+    @sim_world: &ee_sim::World; fn mg_box_fill(group: usize, unit: Option<UnitHandle>) = ui15a_direct::mg_box_fill;
+    @sim_world: &ee_sim::World; fn mg_box_refresh(group: usize, unit: UnitHandle) = ui15a_direct::mg_box_refresh;
     @sim_world: &ee_sim::World; fn mg_box_hide(group: usize) = ui15a_direct::mg_box_hide;
-    @sim_world: &ee_sim::World; fn mg_box_queued(group: usize, unit: usize) = ui15a_direct::mg_box_queued;
+    @sim_world: &ee_sim::World; fn mg_box_queued(group: usize, unit: UnitHandle) = ui15a_direct::mg_box_queued;
     @sim_world: &ee_sim::World; fn hud_icon_bar_update() -> bool = hud_model::refresh_icons;
-    @sim_world: &ee_sim::World; fn mg_unit_behavior_is(unit: usize, behavior: i64) -> bool = ui15a_direct::mg_unit_behavior_is;
+    @sim_world: &ee_sim::World; fn mg_unit_behavior_is(unit: UnitHandle, behavior: i64) -> bool = ui15a_direct::mg_unit_behavior_is;
     fn mg_object_has_hot_key(index: u32) -> bool = ui14a_direct::mg_object_has_hot_key;
     fn mg_object_hot_key(index: u32) -> Option<HotKey> = ui14a_direct::mg_object_hot_key;
     @sim_world: &ee_sim::World; fn mg_minutes_seconds(time: u32, minutes: EeScreensShimULongOut, seconds: EeScreensShimULongOut) = uit_globals::mg_minutes_seconds;
-    fn mg_timer_text(group: usize, control: u32, text: EeScreensShimText) = ui15a_direct::mg_timer_text;
-    @sim_world: &ee_sim::World; fn mg_world_unit(id: u32) -> usize = uit_world::mg_world_unit;
+    fn mg_timer_text(control: u32, text: EeScreensShimText) = ui15a_direct::mg_timer_text;
+    @sim_world: &ee_sim::World; fn mg_world_unit(id: u32) -> Option<UnitHandle> = uit_world::mg_world_unit;
     @sim_world: &ee_sim::World; fn mg_formation_type() -> i64 = es_direct::mg_formation_type;
     fn mg_verify(line: i64) = ui15a_direct::mg_verify;
-    @sim_world: &ee_sim::World; fn mg_time_left(unit: usize, queue: i64) -> i64 = ui14a_direct::mg_time_left;
-    @sim_world: &ee_sim::World; fn mg_queue_size(unit: usize) -> i64 = ui14a_direct::mg_queue_size;
-    @sim_world: &ee_sim::World; fn mg_queue_key(unit: usize, index: u32) -> i64 = ui14a_direct::mg_queue_key;
+    @sim_world: &ee_sim::World; fn mg_time_left(unit: UnitHandle, queue: i64) -> i64 = ui14a_direct::mg_time_left;
+    @sim_world: &ee_sim::World; fn mg_queue_size(unit: UnitHandle) -> i64 = ui14a_direct::mg_queue_size;
+    @sim_world: &ee_sim::World; fn mg_queue_key(unit: UnitHandle, index: u32) -> i64 = ui14a_direct::mg_queue_key;
     // EEUIMiniMap.cpp's (mini_map_calls.rs)
     fn mm_modifiers() -> u32 = input_direct::mm_modifiers;
     fn mm_window_width() -> u32 = obj_direct::mm_window_width;
     fn mm_window_height() -> u32 = obj_direct::mm_window_height;
     @sim_world: &ee_sim::World; fn mm_tile_exists(x: i64, y: i64) -> bool = ui14a_direct::mm_tile_exists;
-    fn mm_pointer() -> i64 = uit_direct::mm_pointer;
+    fn mm_pointer() -> PointerShape = crate::rts::mouse::pointer;
     // EEScreens.cpp's campaign editor model (campaign_model_calls.rs)
     fn cem_kept_clear() = str_direct::cem_kept_clear;
     fn cem_string(id: u32) -> u32 = str_direct::cem_string;
@@ -1321,7 +1362,7 @@ shims! {
     fn gv_speed_low() -> f32 = es_direct::gv_speed_low;
     fn gv_speed_high() -> f32 = es_direct::gv_speed_high;
     fn gv_main_form() -> bool = scr_direct::gv_main_form;
-    fn gv_hot_key_mode() -> u32 = obj_direct::gv_hot_key_mode;
+    fn gv_hot_key_mode() -> HotKeyMode = obj_direct::gv_hot_key_mode;
     fn gv_red(player: u32) -> f32 = es_direct::gv_red;
     fn gv_green(player: u32) -> f32 = es_direct::gv_green;
     fn gv_blue(player: u32) -> f32 = es_direct::gv_blue;
@@ -1423,15 +1464,10 @@ shims! {
     fn sc_cl_unpause() = cpp_direct::sc_cl_unpause;
     @sim_world: &mut ee_sim::World; fn sc_mg_clear_gate_ghosts(form: usize) = uit_direct::sc_mg_clear_gate_ghosts;
     @sim_world: &mut ee_sim::World; fn sc_mg_set_ui_state(form: usize, mode: MouseMode) = ui15a_direct::sc_mg_set_ui_state;
-    fn sc_mg_pointer(pointer: i32) = uit_direct::mouse_set_pointer;
+    fn sc_mg_pointer(pointer: PointerShape) = crate::rts::mouse::set_pointer;
     fn sc_mg_show_dialog() -> u32 = cpp_direct::sc_mg_show_dialog;
     @sim_world: &mut ee_sim::World; fn sc_mg_entity_group(form: usize, group: u32) = ui15a_direct::sc_mg_entity_group;
     fn sc_mg_set_hidden_mode(mode: u32) = es_direct::sc_mg_set_hidden_mode;
-    @sim_world: &ee_sim::World; fn sc_units_first() -> usize = es_direct::sc_units_first;
-    @sim_world: &ee_sim::World; fn sc_unit_next(unit: usize) -> usize = ui15a_direct::sc_unit_next;
-    @sim_world: &ee_sim::World; fn sc_unit_complex(unit: usize) -> usize = uit_direct::mg_unit_complex;
-    @sim_world: &ee_sim::World; fn sc_complex_can_be_hidden(complex: usize) -> bool = scr_rec::sc_complex_can_be_hidden;
-    @sim_world: &ee_sim::World; fn sc_complex_mark_moved(complex: usize) = scr_rec::sc_complex_mark_moved;
     @sim_world: &mut ee_sim::World; @world_cell: &crate::sim_world::WorldCell; fn sc_mg_set_camera_mode(mode: u32) = scr_rec::sc_mg_set_camera_mode;
     @world_cell: &crate::sim_world::WorldCell; fn sc_mg_zoom_style() = scr_rec::sc_mg_zoom_style;
     fn sc_cam_freeze(frozen: bool) = scr_rec::sc_cam_freeze;
@@ -1479,7 +1515,6 @@ shims! {
     @sim_world: &ee_sim::World; fn tp_le_map_type(text: EeScreensShimText) = es_direct::tp_le_map_type;
     fn tp_le_send_map_type(value: u32, text: EeScreensShimText) = es_direct::tp_le_send_map_type;
     fn tp_ui_manager() -> Option<ManagerKey> = es_direct::tp_ui_manager;
-    fn tp_go_question(yes_event: u32, text: EeScreensShimText) = scr_direct::tp_go_question;
     fn tp_pgs_error_clear() = str_direct::tp_pgs_error_clear;
     @sim_world: &mut ee_sim::World; fn tp_pgs_campaign_load(campaign: EeScreensShimText) -> u32 = ui15a_direct::tp_pgs_campaign_load;
     fn tp_pgs_campaign_name(text: EeScreensShimText) = es_direct::tp_pgs_campaign_name;
@@ -1623,10 +1658,10 @@ shims! {
     @sim_world: &mut ee_sim::World; fn md_gate_clear(rec: &FormCallHead) = uit_direct::md_gate_clear;
     // EEUIShell.cpp's (shell_calls.rs)
     fn sh_editor_selected_count() -> u32 = ui15a_direct::sh_editor_selected_count;
-    @sim_world: &ee_sim::World; fn sh_editor_selected(index: u32) -> usize = ui15a_direct::sh_editor_selected;
-    @sim_world: &ee_sim::World; fn sh_unit_has_complex(unit: usize) -> bool = uit_direct::sh_unit_has_complex;
-    @sim_world: &ee_sim::World; fn sh_unit_turns(unit: usize) -> bool = uit_direct::sh_unit_turns;
-    @sim_world: &mut ee_sim::World; @world_cell: &crate::sim_world::WorldCell; fn sh_turn_unit(unit: usize, angle: f32) = ui15a_direct::sh_turn_unit;
+    @sim_world: &ee_sim::World; fn sh_editor_selected(index: u32) -> Option<UnitHandle> = ui15a_direct::sh_editor_selected;
+    @sim_world: &ee_sim::World; fn sh_unit_has_complex(unit: UnitHandle) -> bool = uit_direct::sh_unit_has_complex;
+    @sim_world: &ee_sim::World; fn sh_unit_turns(unit: UnitHandle) -> bool = uit_direct::sh_unit_turns;
+    @sim_world: &mut ee_sim::World; @world_cell: &crate::sim_world::WorldCell; fn sh_turn_unit(unit: UnitHandle, angle: f32) = ui15a_direct::sh_turn_unit;
     fn sh_key_just_pressed(key: EditorKey) -> bool = ui15a_direct::sh_key_just_pressed;
     fn sh_key_just_unpressed(key: EditorKey) -> bool = ui15a_direct::sh_key_just_unpressed;
     fn sh_key_down(key: EditorKey) -> bool = ui15a_direct::sh_key_down;
@@ -1643,10 +1678,10 @@ shims! {
     fn hud_visible(index: u32, shown: bool) = hud_model::record_visible;
     fn sci_set_info_blinking(form: usize, blinking: bool) = scr_rec::sci_set_info_blinking;
     // EEUIBUpgrade.cpp's (upgrade_calls.rs)
-    @sim_world: &ee_sim::World; fn up_unit_type(unit: usize) -> i64 = ui14a_direct::up_unit_type;
+    @sim_world: &ee_sim::World; fn up_unit_type(unit: UnitHandle) -> i64 = ui14a_direct::up_unit_type;
     @sim_world: &ee_sim::World; fn up_class_exists(unit_type: i64) -> bool = ui14a_direct::up_class_exists;
     @sim_world: &ee_sim::World; fn up_class_technology(unit_type: i64) -> i64 = ui14a_direct::up_class_technology;
-    @sim_world: &ee_sim::World; fn up_node(technology: i64) -> usize = tech_direct::up_node;
+    @sim_world: &ee_sim::World; fn up_node(technology: i64) -> Option<TechNodeId> = tech_direct::up_node;
     // EEUIFMainGame.cpp's unit hack (unit_hack_calls.rs)
     fn uh_control_value() -> i32 = input_direct::uh_control_value;
     fn uh_send_place(unit_type: i32, x: f32, y: f32, flag: i32) = ui14a_direct::uh_send_place;
@@ -1701,12 +1736,11 @@ shims! {
     fn cbh_print_float(value: f32) = civ_direct2::cbh_print_float;
     fn cbh_print_text(text: EeScreensShimText) = civ_direct2::cbh_print_text;
     fn cbh_quote(text: EeScreensShimText, out: EeScreensShimOut) = civ_direct2::cbh_quote;
-    @sim_world: &ee_sim::World; fn cbh_civ_available(civ: usize) -> i32 = civ_direct::cbh_civ_available;
-    @sim_world: &ee_sim::World; fn cbh_civ_unchanged(civ: usize) -> i32 = civ_direct::cbh_civ_unchanged;
-    @sim_world: &ee_sim::World; fn cbh_civ_max(civ: usize) -> i32 = civ_direct::cbh_civ_max;
-    @sim_world: &ee_sim::World; fn cbh_civ_purchased_count(civ: usize) -> u32 = civ_direct::cbh_civ_purchased_count;
-    @sim_world: &ee_sim::World; fn cbh_civ_purchased(civ: usize, index: u32) -> u32 = civ_direct::cbh_civ_purchased;
-    @sim_world: &ee_sim::World; fn cbh_civ_name(civ: usize, out: EeScreensShimOut) = civ_direct2::cbh_civ_name;
+    @sim_world: &ee_sim::World; fn cbh_civ_available(civ: CivSource) -> i32 = civ_direct::cbh_civ_available;
+    @sim_world: &ee_sim::World; fn cbh_civ_unchanged(civ: CivSource) -> bool = civ_direct::cbh_civ_unchanged;
+    @sim_world: &ee_sim::World; fn cbh_civ_max(civ: CivSource) -> i32 = civ_direct::cbh_civ_max;
+    @sim_world: &ee_sim::World; fn cbh_civ_purchased(civ: CivSource, out: &mut Vec<u32>) = civ_direct::cbh_civ_purchased;
+    @sim_world: &ee_sim::World; fn cbh_civ_name(civ: CivSource, out: EeScreensShimOut) = civ_direct2::cbh_civ_name;
     fn cbh_request_new(player: u8, name: EeScreensShimText, upgrades: EeScreensShimText) -> usize = civ_direct2::cbh_request_new;
     fn cbh_multiplayer() -> bool = civ_direct::cbh_multiplayer;
     fn cbh_send_server(message: usize) = civ_direct2::cbh_send_server;
@@ -1714,8 +1748,7 @@ shims! {
     @sim_world: &ee_sim::World; fn cbh_game_result() -> i32 = civ_direct::cbh_game_result;
     fn cbh_pause() -> i32 = civ_direct::cbh_pause;
     fn cbh_unpause() -> i32 = civ_direct::cbh_unpause;
-    @sim_world: &ee_sim::World; fn cbh_current_player() -> usize = civ_direct::cbh_current_player;
-    fn cbh_player_civ(player: usize) -> usize = civ_direct::cbh_player_civ;
+    @sim_world: &ee_sim::World; fn cbh_current_player() -> Option<PlayerHandle> = civ_direct::cbh_current_player;
     @sim_world: &ee_sim::World; fn cbh_player_id() -> u8 = civ_direct::cbh_player_id;
     @sim_world: &ee_sim::World; fn cbh_civ_chosen() -> bool = civ_direct::cbh_civ_chosen;
     @sim_world: &ee_sim::World; fn cbh_civ_locked() -> bool = civ_direct::cbh_civ_locked;
@@ -1743,21 +1776,19 @@ shims! {
     fn cbh_startup_directory(out: EeScreensShimOut) = civ_direct2::cbh_startup_directory;
     @sim_world: &ee_sim::World; fn cbh_num_players() -> u32 = civ_direct::cbh_num_players;
     @sim_world: &ee_sim::World; fn cbh_player_civ_file_is(player: u32, file: EeScreensShimText) -> bool = civ_direct2::cbh_player_civ_file_is;
-    fn cbh_players_clear() = civ_direct2::cbh_players_clear;
-    fn cbh_players_push(player: u32) = civ_direct2::cbh_players_push;
-    fn cbh_reset_players_new() -> usize = civ_direct2::cbh_reset_players_new;
+    fn cbh_reset_players_new(players: &[u32]) -> usize = civ_direct2::cbh_reset_players_new;
     @sim_world: &mut ee_sim::World; fn cbh_post_action(action: usize) = civ_direct2::cbh_post_action;
     @sim_world: &mut ee_sim::World; fn cbh_action_release(action: usize) = civ_direct2::cbh_action_release;
     fn cbh_string_clear() = str_direct::cbh_string_clear;
     fn cbh_string_at() -> usize = str_direct::cbh_string_at;
     // EEUIShell.cpp's icon bar (icon_bar_ops.rs)
-    @sim_world: &ee_sim::World; fn ib_class_transport(unit: usize) -> bool = ui14a_direct::ib_class_transport;
-    @sim_world: &ee_sim::World; fn ib_class_air_base(unit: usize) -> bool = ui14a_direct::ib_class_air_base;
-    @sim_world: &ee_sim::World; fn ib_class_paratrooper_bomber(unit: usize) -> bool = ui14a_direct::ib_class_paratrooper_bomber;
-    @sim_world: &ee_sim::World; fn ib_class_family(unit: usize) -> i64 = ui14a_direct::ib_class_family;
-    @sim_world: &ee_sim::World; fn ib_queued_goal(unit: usize, goal: u64) -> bool = ui15a_direct::ib_queued_goal;
-    @sim_world: &ee_sim::World; fn ib_goals_empty(unit: usize) -> bool = ui14a_direct::ib_goals_empty;
-    @sim_world: &ee_sim::World; fn ib_goal_front_none(unit: usize) -> bool = ui14a_direct::ib_goal_front_none;
+    @sim_world: &ee_sim::World; fn ib_class_transport(unit: UnitHandle) -> bool = ui14a_direct::ib_class_transport;
+    @sim_world: &ee_sim::World; fn ib_class_air_base(unit: UnitHandle) -> bool = ui14a_direct::ib_class_air_base;
+    @sim_world: &ee_sim::World; fn ib_class_paratrooper_bomber(unit: UnitHandle) -> bool = ui14a_direct::ib_class_paratrooper_bomber;
+    @sim_world: &ee_sim::World; fn ib_class_family(unit: UnitHandle) -> i64 = ui14a_direct::ib_class_family;
+    @sim_world: &ee_sim::World; fn ib_queued_goal(unit: UnitHandle, queue: u8) -> bool = ui15a_direct::ib_queued_goal;
+    @sim_world: &ee_sim::World; fn ib_goals_empty(unit: UnitHandle) -> bool = ui14a_direct::ib_goals_empty;
+    @sim_world: &ee_sim::World; fn ib_goal_front_none(unit: UnitHandle) -> bool = ui14a_direct::ib_goal_front_none;
     // Network civilization requests (gamecpp/message.rs)
     fn civf_in_scenario_editor() -> bool = scr_direct::civf_in_scenario_editor;
     fn civf_multiplayer() -> bool = civ_direct::civf_multiplayer;
@@ -1781,23 +1812,14 @@ shims! {
     fn uim_gfx_paused() -> bool = uit_direct::uim_gfx_paused;
     fn uim_gfx_post_resume() = gfx_direct::post_resume;
     fn uim_reset_gfx_values() = crate::ui_runtime::ui_manager_ffi::ee_screens_reset_graphics_values;
-    fn uim_capture_event(capture: usize) -> bool = ui15a_direct::uim_capture_event;
-    fn uim_capture_post(capture: usize) = gfx_direct::capture_post;
-    fn uim_capture_wait(capture: usize) = ui15a_direct::uim_capture_wait;
-    fn uim_capture_event_free(capture: usize) = ui15a_direct::uim_capture_event_free;
-    fn uim_capture_delete(capture: usize) = ui_make::uim_capture_delete;
-    fn uim_verify(line: u32) = ui15a_direct::uim_verify;
+    fn uim_save_screenshot(width: i32, plain: bool) = crate::gamecpp::graphics::save_screenshot_and_wait;
     fn uim_post_gfx_all() = gfx_direct::post_graphics_all;
-    fn uim_error_has_callback(data: usize) -> bool = uit_globals::uim_error_has_callback;
-    @sim_world: &mut ee_sim::World; fn uim_error_callback(data: usize) = uit_globals::uim_error_callback;
-    @sim_world: &mut ee_sim::World; fn uim_delete_form(form: usize) = ui15a_direct::uim_delete_form;
-    fn uim_delete_error_data(data: usize) = ui14a_direct::uim_delete_error_data;
     @sim_world: &mut ee_sim::World; fn uim_show_information(main: usize, key: usize, dialog: crate::ui_runtime::ui_objects::QueuedDialog) = ui15a_direct::uim_show_information;
     @sim_world: &ee_sim::World; fn uim_show_epoch_name() = ui_direct::show_epoch_name;
-    fn uim_show_loading_text(text: i64) = ui_direct::show_loading_text;
+    fn uim_show_loading_text(text: i32) = ui_direct::show_loading_text;
     @sim_world: &mut ee_sim::World; fn uim_update_lobby(update: crate::ui_runtime::ui_thread::LobbyUpdate) = crate::ui_runtime::ui_thread_ffi::update_lobby;
     @sim_world: &mut ee_sim::World; fn uim_show_lag_status(player: u32, lagging: bool) = crate::ui_runtime::ui_game_ffi::ee_screens_ui_show_lag_status;
-    @sim_world: &mut ee_sim::World; fn uim_select_tab(tab: u8, b: i64) = ui15a_direct::uim_select_tab;
+    @sim_world: &mut ee_sim::World; fn uim_select_tab(tab: u8, page: i32) = ui15a_direct::uim_select_tab;
     // EEUserInterface.cpp's game host (ui_game_calls.rs)
     @sim_world: &mut ee_sim::World; fn ug_screen_active(active: bool) = uit_direct::ug_screen_active;
     @sim_world: &mut ee_sim::World; @world_cell: &crate::sim_world::WorldCell; fn ug_path_reset() = ui15a_direct::ug_path_reset;
@@ -1835,9 +1857,9 @@ shims! {
     @sim_world: &mut ee_sim::World; @world_cell: &'static crate::sim_world::WorldCell; fn ug_state_clear() = crate::ui_runtime::ui_game_ffi::state_clear;
     @world_cell: &crate::sim_world::WorldCell; @world: &mut crate::sim_world::ReleasedWorld<'_>; fn ug_wait_for_preload() = crate::ui_runtime::ui_game_ffi::wait_for_preload;
     @world_cell: &crate::sim_world::WorldCell; fn ug_unload_media() = crate::ui_runtime::ui_game_ffi::unload_media;
-    @sim_world: &mut ee_sim::World; fn ug_actions_clear(queue: u32) = crate::commands::runtime::clear;
+    @sim_world: &mut ee_sim::World; fn ug_actions_clear() = crate::commands::runtime::clear;
     @sim_world: &mut ee_sim::World; @world_cell: &'static crate::sim_world::WorldCell; fn ug_edit_civilization() = crate::ui_runtime::ui_game_ffi::edit_civilization;
-    @sim_world: &mut ee_sim::World; @world_cell: &'static crate::sim_world::WorldCell; fn ug_create_civilization(civ: usize, reload: bool) = crate::ui_runtime::ui_game_ffi::create_civilization;
+    @sim_world: &mut ee_sim::World; @world_cell: &'static crate::sim_world::WorldCell; fn ug_create_civilization(civ: CivSource) = crate::ui_runtime::ui_game_ffi::create_civilization;
     // the civilization capture (civ_capture.rs)
     fn civc_name_at() -> usize = str_direct::civc_name_at;
     fn civc_name_clear() = str_direct::civc_name_clear;
@@ -1856,10 +1878,8 @@ shims! {
     fn mfb_unit_hack_delete(form: usize) = ui14a_direct::mfb_unit_hack_delete;
     // the civilization manager's bodies (civ_manager_obj.rs, UI lane round 12)
     fn civm_file_open(file: FileHandle) -> ee_base::fs::Result<()> = civ_direct2::civm_file_open;
-    fn civm_read_chunk(file: FileHandle) -> ee_base::fs::Result<()> = civ_direct2::civm_read_chunk;
-    fn civm_chunk_bytes(out: EeScreensShimOut) = civ_direct2::civm_chunk_bytes;
-    fn civm_read_byte(file: FileHandle) -> ee_base::fs::Result<()> = civ_direct2::civm_read_byte;
-    fn civm_byte() -> u8 = civ_direct2::civm_byte;
+    fn civm_read_chunk(file: FileHandle, out: EeScreensShimOut) -> ee_base::fs::Result<()> = civ_direct2::civm_read_chunk;
+    fn civm_read_byte(file: FileHandle, out: EeScreensShimOut) -> ee_base::fs::Result<()> = civ_direct2::civm_read_byte;
     fn civm_file_close(file: FileHandle) = civ_direct2::civm_file_close;
     fn civm_powers_cost() -> i64 = civ_direct2::civm_powers_cost;
     // the civilization file load (civ_load.rs, UI lane round 12)
@@ -1873,9 +1893,7 @@ shims! {
     fn civl_spec_assign_global(spec: FileHandle) = civ_direct2::civl_spec_assign_global;
     fn civl_open(spec: FileHandle) -> i32 = civ_direct2::civl_open;
     fn civl_length(spec: FileHandle) -> ee_base::fs::Result<u32> = civ_direct2::civl_length;
-    fn civl_buffer_resize(size: u64) = civ_direct2::civl_buffer_resize;
-    fn civl_read(spec: FileHandle, size: u64) -> ee_base::fs::Result<()> = civ_direct2::civl_read;
-    fn civl_buffer(out: EeScreensShimOut) = civ_direct2::civl_buffer;
+    fn civl_read(spec: FileHandle, size: u32, out: EeScreensShimOut) -> ee_base::fs::Result<()> = civ_direct2::civl_read;
     fn civl_set_name(name: usize, text: EeScreensShimText) = str_direct::civl_set_name;
     fn civl_message(text: EeScreensShimText) = civ_direct2::civl_message;
     fn civl_close(spec: FileHandle) = civ_direct2::civl_close;
@@ -1898,22 +1916,4 @@ shims! {
     fn uh_current_form_is(id: u32) -> bool = es_direct::uh_current_form_is;
     fn uh_in_game_form() -> bool = ui15a_direct::uh_in_game_form;
     fn uh_post_screen_shot(size: i32, plain: bool) = ui_make::uh_post_screen_shot;
-}
-
-shims! {
-    AreaCpp for AreaFfi<'_>;
-    @sim_world: &ee_sim::World; fn cbh_num_players() -> u32 = civ_direct::cbh_num_players;
-    @sim_world: &ee_sim::World; fn civh_first_unit(player: i32) -> usize = civ_direct::civh_first_unit;
-    @sim_world: &ee_sim::World; fn aeh_hit_points(t: usize) -> i32 = civ_direct::aeh_hit_points;
-    @sim_world: &ee_sim::World; fn aes_unit_complex(unit: usize) -> usize = civ_direct::aes_unit_complex;
-    @sim_world: &ee_sim::World; fn aes_own_count(unit: usize) -> usize = [owner] ae_direct::aes_own_count;
-    @sim_world: &ee_sim::World; fn aes_own_at(unit: usize, index: usize) -> usize = [owner] ae_direct::aes_own_at;
-    @sim_world: &ee_sim::World; fn aes_affecting_count(unit: usize) -> usize = [owner] ae_direct::aes_affecting_count;
-    @sim_world: &ee_sim::World; fn aes_affecting_at(unit: usize, index: usize) -> usize = [owner] ae_direct::aes_affecting_at;
-    @sim_world: &ee_sim::World; fn aes_unit_id(unit: usize) -> u64 = civ_direct::aes_unit_id;
-    @sim_world: &ee_sim::World; fn aec_next_unit(unit: usize) -> usize = civ_direct::aec_next_unit;
-    @sim_world: &ee_sim::World; fn aec_cloakable(unit: usize) -> bool = civ_direct::aec_cloakable;
-    @sim_world: &ee_sim::World; fn aec_cloaked(unit: usize) -> bool = civ_direct::aec_cloaked;
-    fn aec_media_count() -> u64 = ae_direct::aec_media_count;
-    fn aec_media_at(index: u64) -> usize = ae_direct::aec_media_at;
 }

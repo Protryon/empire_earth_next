@@ -1,12 +1,12 @@
-//! Save chunk registration, ownership and typed I/O. File tags and scalar widths follow
-//! the existing save format. Only the file boundary and the legacy chunk allocator
-//! need the numeric type tags.
+//! The chunks of a saved game and their typed I/O. File tags and scalar widths follow the existing save format. A save
+//! owns the list of its chunks, a load one chunk at a time, so nothing here is shared or locked.
 
 use ee_render::gfx::effect_state::SaveVersion;
+use ee_sim::tech::calamity_helper::CalamityHelper;
 use ee_sim::world::game_hooks::SharedWorld;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
+use ee_base::error::checksum::ErrorChecksum;
 use ee_base::fs::spec::MemoryFile;
 use ee_base::fs::{FileHandle, FsFile, FsWrite};
 use ee_base::math::types::Ge3DPoint;
@@ -127,9 +127,6 @@ impl Pf {
 
 // ------------------------------------------------------------------------- the saved-game persistents by kind
 // (player/tech round 10: was EESaveLoad.cpp's EEPersistentCall, a C++ switch on the tag over these bodies)
-//
-// A chunk is a Rust allocation reached by its handle, only through [`chunk`]: a shared reference. What a load or
-// a restore changes in it is an atomic or behind a lock.
 
 /// Only these chunks hold an object that may transfer into the running world.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -140,147 +137,67 @@ pub(super) enum ObjectKind {
     Environment,
 }
 
-pub(super) struct ObjectChunk {
-    kind: ObjectKind,
-    object: P,
-    owned: AtomicBool,
+pub(crate) struct ObjectChunk {
+    pub(super) kind: ObjectKind,
+    pub(super) object: P,
+    /// A load's object, until the staged game takes it. A save only borrows the world's.
+    owned: bool,
     world_owner: &'static crate::sim_world::WorldCell,
 }
 
 impl ObjectKind {
-    fn allocate(self, owner: &'static crate::sim_world::WorldCell, object: P, owned: bool) -> P {
-        register(SaveChunk::Object(ObjectChunk {
-            kind: self,
-            object,
-            owned: AtomicBool::new(owned),
-            world_owner: owner,
-        }))
+    pub(super) fn borrowed(self, owner: &'static crate::sim_world::WorldCell, object: P) -> SaveChunk {
+        SaveChunk::Object(ObjectChunk { kind: self, object, owned: false, world_owner: owner })
     }
 
-    pub(super) fn borrowed(self, owner: &'static crate::sim_world::WorldCell, object: P) -> P {
-        self.allocate(owner, object, false)
-    }
-
-    pub(super) fn owned(self, owner: &'static crate::sim_world::WorldCell, object: P) -> P {
-        self.allocate(owner, object, true)
+    pub(super) fn owned(self, owner: &'static crate::sim_world::WorldCell, object: P) -> SaveChunk {
+        SaveChunk::Object(ObjectChunk { kind: self, object, owned: true, world_owner: owner })
     }
 }
 
 impl ObjectChunk {
     fn release(self, world: &mut ee_sim::World) {
-        if !self.owned.into_inner() || self.object == 0 {
+        if !self.owned || self.object == 0 {
             return;
         }
         match self.kind {
             ObjectKind::Map => super::app_direct_ops::st_delete_map(self.world_owner, self.object, world),
-            ObjectKind::Scenario => super::app_direct_ops::st_delete_scenario(self.world_owner, self.object, world),
+            ObjectKind::Scenario => super::app_direct_ops::st_delete_scenario(self.object, world),
             ObjectKind::Effects => super::app_direct_ops::st_delete_effects(self.object, world),
             ObjectKind::Environment => super::delete_environment(self.world_owner, self.object, world),
         }
     }
 }
 
-pub(super) struct WorldChunk {
-    snapshot: Mutex<SavedWorld>,
+/// The world's record: a save's copy of it with its session, or what a load read.
+#[derive(Default)]
+pub(crate) struct WorldChunk {
+    pub(super) snapshot: SavedWorld,
     source: Option<&'static crate::sim_world::WorldCell>,
 }
 
-impl WorldChunk {
-    fn snapshot(&self) -> std::sync::MutexGuard<'_, SavedWorld> {
-        self.snapshot.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
-    }
-}
-
-pub(super) fn take_world(handle: P) -> SavedWorld {
-    std::mem::take(&mut *chunk(handle).world().snapshot())
-}
-
-/// The chunks Rust allocates (player/tech round 11: were C++ `new`s): the seed (`EEPTGeneric<unsigned long>`), the
-/// camera (`EEPTRestorable<GE3DPoint>`), the world (`EEPWorldHelper`; live camera when saving, empty when loading) and the
-/// multiplayer chunk with its session worker.
-pub fn new_seed(value: u32) -> P {
-    register(SaveChunk::Seed(AtomicU32::new(value)))
-}
-pub fn new_camera(value: Ge3DPoint) -> P {
-    register(SaveChunk::Camera(Mutex::new(value)))
-}
-pub fn new_world(
-    source: Option<(&'static crate::sim_world::WorldCell, &ee_render::camera::GameCamera, &ee_sim::World)>,
-) -> P {
-    let (snapshot, source) = match source {
-        Some((owner, camera, world)) => (SavedWorld::capture(camera.zoom(), world), Some(owner)),
-        None => (SavedWorld::default(), None),
-    };
-    register(SaveChunk::World(Box::new(WorldChunk { snapshot: Mutex::new(snapshot), source })))
-}
-
-pub(super) fn new_multiplayer(physics: Option<crate::physics::Physics>) -> P {
-    register(SaveChunk::Multiplayer(physics))
-}
-
-/// `new EEPChecksum(verbose)`: an empty checksum chunk.
-pub fn new_checksum(verbose: bool) -> P {
-    let rust = Mutex::new(ee_base::error::checksum::ErrorChecksum::new(verbose));
-    register(SaveChunk::Checksum(rust))
-}
-
-/// The payload determines its kind. Only the file format uses integer tags.
-pub(super) enum SaveChunk {
-    Seed(AtomicU32),
-    Camera(Mutex<Ge3DPoint>),
-    Checksum(Mutex<ee_base::error::checksum::ErrorChecksum>),
+/// One chunk of a saved game. The payload determines its kind. Only the file format uses integer tags.
+pub(crate) enum SaveChunk {
+    Checksum(ErrorChecksum),
+    Seed(u32),
+    Camera(Ge3DPoint),
     Object(ObjectChunk),
-    World(Box<WorldChunk>),
     Players(super::persist_parts::PlayerChunk),
-    Calamities(Mutex<super::persist_parts::PchRecord>),
+    World(Box<WorldChunk>),
+    /// The session's worker, for a save.
     Multiplayer(Option<crate::physics::Physics>),
+    /// What a load read. A save writes the world's own.
+    Calamities(Option<Box<CalamityHelper>>),
 }
 
-impl SaveChunk {
-    fn kind(&self) -> ChunkKind {
-        match self {
-            Self::Seed(_) => ChunkKind::Seed,
-            Self::Camera(_) => ChunkKind::Camera,
-            Self::Checksum(_) => ChunkKind::Checksum,
-            Self::Object(o) => ChunkKind::Object(o.kind),
-            Self::World(_) => ChunkKind::World,
-            Self::Players(_) => ChunkKind::Players,
-            Self::Calamities(_) => ChunkKind::Calamities,
-            Self::Multiplayer(_) => ChunkKind::Multiplayer,
-        }
-    }
-    fn object(&self) -> &ObjectChunk {
-        let Self::Object(o) = self else { panic!("expected object") };
-        o
-    }
-    fn world(&self) -> &WorldChunk {
-        let Self::World(w) = self else { panic!("expected world") };
-        w
-    }
-    pub(super) fn players(&self) -> &super::persist_parts::PlayerChunk {
-        let Self::Players(p) = self else { panic!("expected players") };
-        p
-    }
-}
-
-static CHUNKS: super::slots::Slots<SaveChunk> = super::slots::Slots::new();
-pub(super) fn register(value: SaveChunk) -> P {
-    CHUNKS.insert(value)
-}
-pub(super) fn chunk(p: P) -> Arc<SaveChunk> {
-    CHUNKS.get(p).expect("live save chunk")
-}
-
-pub(super) fn retire(p: P, kind: ChunkKind) {
-    if let Some(c) = CHUNKS.remove(p) {
-        assert_eq!(c.kind(), kind);
-    }
-}
-/// A checksum chunk's set (`static_cast<ESChecksum*>(chunk)->mRust`), for one operation.
-pub fn with_checksum<R>(p: P, f: impl FnOnce(&mut ee_base::error::checksum::ErrorChecksum) -> R) -> R {
-    let SaveChunk::Checksum(set) = &*chunk(p) else { panic!("expected checksum") };
-    let mut guard = set.lock().unwrap_or_else(|e| e.into_inner());
-    f(&mut guard)
+/// The world as a save writes it, with the live camera.
+pub(super) fn save_world(
+    owner: &'static crate::sim_world::WorldCell,
+    camera: &ee_render::camera::GameCamera,
+    world: &ee_sim::World,
+) -> SaveChunk {
+    let snapshot = SavedWorld::capture(camera.zoom(), world);
+    SaveChunk::World(Box::new(WorldChunk { snapshot, source: Some(owner) }))
 }
 
 /// New games and loads both transfer an owning manager slot into the game record.
@@ -289,7 +206,7 @@ pub(super) fn new_effect_manager(owner: &'static crate::sim_world::WorldCell, se
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum ChunkKind {
+enum ChunkKind {
     Checksum,
     Seed,
     Camera,
@@ -300,93 +217,53 @@ pub(super) enum ChunkKind {
     Calamities,
 }
 
-// The registry stores only constructors for kinds. Allocation uses the destination
-// session after we release the registry lock.
-type KindConstructor = (i64, fn() -> ChunkKind);
-const KINDS: &[KindConstructor] = &[
-    (PS_TAG_CHECKSUM, || ChunkKind::Checksum),
-    (PS_TAG_SEED, || ChunkKind::Seed),
-    (PS_TAG_MAP, || ChunkKind::Object(ObjectKind::Map)),
-    (PS_TAG_CAMERA, || ChunkKind::Camera),
-    (PS_TAG_PLAYERS, || ChunkKind::Players),
-    (PS_TAG_SCENARIO, || ChunkKind::Object(ObjectKind::Scenario)),
-    (PS_TAG_WORLD, || ChunkKind::World),
-    (PS_TAG_MULTIPLAYER, || ChunkKind::Multiplayer),
-    (PS_TAG_EFFECTS, || ChunkKind::Object(ObjectKind::Effects)),
-    (PS_TAG_CALAMITIES, || ChunkKind::Calamities),
-    (PS_TAG_ENVIRONMENT, || ChunkKind::Object(ObjectKind::Environment)),
+const KINDS: &[(i64, ChunkKind)] = &[
+    (PS_TAG_CHECKSUM, ChunkKind::Checksum),
+    (PS_TAG_SEED, ChunkKind::Seed),
+    (PS_TAG_MAP, ChunkKind::Object(ObjectKind::Map)),
+    (PS_TAG_CAMERA, ChunkKind::Camera),
+    (PS_TAG_PLAYERS, ChunkKind::Players),
+    (PS_TAG_SCENARIO, ChunkKind::Object(ObjectKind::Scenario)),
+    (PS_TAG_WORLD, ChunkKind::World),
+    (PS_TAG_MULTIPLAYER, ChunkKind::Multiplayer),
+    (PS_TAG_EFFECTS, ChunkKind::Object(ObjectKind::Effects)),
+    (PS_TAG_CALAMITIES, ChunkKind::Calamities),
+    (PS_TAG_ENVIRONMENT, ChunkKind::Object(ObjectKind::Environment)),
 ];
 
-static TYPES: ee_base::fs::persistent_list::PersistentList<ChunkKind> =
-    ee_base::fs::persistent_list::PersistentList::new();
-
-pub(super) fn register_types() {
-    for &(tag, kind) in KINDS {
-        TYPES.register(tag as i32, kind);
-    }
-}
-
 impl ChunkKind {
-    pub(super) fn of(item: P) -> Option<Self> {
-        CHUNKS.get(item).map(|c| c.kind())
-    }
-    fn wire_tag(self) -> i32 {
-        KINDS.iter().find(|(_, make)| make() == self).expect("registered save kind").0 as i32
+    fn of_tag(tag: i32) -> Option<Self> {
+        KINDS.iter().find(|(known, _)| *known == i64::from(tag)).map(|&(_, kind)| kind)
     }
 
-    fn create(self, destination: LoadDestination<'_>, world: &mut ee_sim::World) -> P {
+    fn wire_tag(self) -> i32 {
+        KINDS.iter().find(|(_, kind)| *kind == self).expect("a kind with a tag").0 as i32
+    }
+
+    /// An empty chunk for a load to fill.
+    fn create(self, destination: LoadDestination<'_>, world: &mut ee_sim::World) -> SaveChunk {
         match self {
-            Self::Checksum => new_checksum(true),
-            Self::Seed => new_seed(0),
-            Self::Camera => new_camera(Ge3DPoint::default()),
-            Self::Players => super::persist_parts::new_players(None),
-            Self::World => new_world(None),
-            Self::Multiplayer => new_multiplayer(None),
-            Self::Calamities => super::persist_parts::new_calamities(),
+            Self::Checksum => SaveChunk::Checksum(ErrorChecksum::new(true)),
+            Self::Seed => SaveChunk::Seed(0),
+            Self::Camera => SaveChunk::Camera(Ge3DPoint::default()),
+            Self::Players => SaveChunk::Players(super::persist_parts::PlayerChunk::for_loading()),
+            Self::World => SaveChunk::World(Box::default()),
+            Self::Multiplayer => SaveChunk::Multiplayer(None),
+            Self::Calamities => SaveChunk::Calamities(Some(Box::new(CalamityHelper::new(None)))),
             Self::Object(kind) => {
                 let owner = destination.owner;
                 let object = match kind {
                     ObjectKind::Scenario => super::new_scenario_manager(owner, world),
                     ObjectKind::Map => super::map_more::map_new_empty(owner, world),
                     ObjectKind::Effects => new_effect_manager(owner, destination.session),
-                    ObjectKind::Environment => super::weather::new_manager(destination.session.environment.clone()),
+                    ObjectKind::Environment => {
+                        super::weather::new_manager(destination.session.environment.clone(), world)
+                    }
                 };
                 kind.owned(owner, object)
             }
         }
     }
-}
-
-pub(super) fn unregister_types() {
-    TYPES.clear();
-}
-
-/// A live (or NULL) saved-game persistent's tag.
-pub fn tag_of(p: P) -> i32 {
-    ChunkKind::of(p).map_or(0, ChunkKind::wire_tag)
-}
-
-/// A seed chunk's value (`EEPTGeneric<unsigned long>::mValue`).
-pub fn seed_value(p: P) -> u32 {
-    let SaveChunk::Seed(v) = &*chunk(p) else { panic!("expected seed") };
-    v.load(Ordering::Relaxed)
-}
-
-/// A camera chunk's point (`EEPTRestorable<GE3DPoint>::mValue`).
-pub fn camera_value(p: P) -> Ge3DPoint {
-    let SaveChunk::Camera(v) = &*chunk(p) else { panic!("expected camera") };
-    let point = *v.lock().unwrap_or_else(|e| e.into_inner());
-    point
-}
-
-/// A template chunk's object (`EEPTPRestorable<T>::mObject`).
-pub fn chunk_object(p: P) -> P {
-    chunk(p).object().object
-}
-
-/// A template chunk lets its object go (`mOwned = false`: its delete keeps the object).
-pub fn chunk_unown(p: P) {
-    chunk(p).object().owned.store(false, Ordering::Relaxed);
 }
 
 /// The file format treats a short seed read or write as error 0xe.
@@ -426,22 +303,41 @@ fn scenario(object: P) -> ee_sim::ids::ScenarioManagerId {
 }
 
 impl SaveChunk {
-    fn save(&self, p: P, major: u32, minor: u32, mut file: FileHandle, world: &mut ee_sim::World) -> i32 {
+    fn kind(&self) -> ChunkKind {
+        match self {
+            Self::Checksum(_) => ChunkKind::Checksum,
+            Self::Seed(_) => ChunkKind::Seed,
+            Self::Camera(_) => ChunkKind::Camera,
+            Self::Object(chunk) => ChunkKind::Object(chunk.kind),
+            Self::Players(_) => ChunkKind::Players,
+            Self::World(_) => ChunkKind::World,
+            Self::Multiplayer(_) => ChunkKind::Multiplayer,
+            Self::Calamities(_) => ChunkKind::Calamities,
+        }
+    }
+
+    /// Its tag in the file.
+    pub(crate) fn tag(&self) -> i32 {
+        self.kind().wire_tag()
+    }
+
+    /// Its end: an object that no game took is deleted in `world`.
+    pub(crate) fn release(self, world: &mut ee_sim::World) {
+        if let Self::Object(chunk) = self {
+            chunk.release(world);
+        }
+    }
+
+    fn save(&self, major: u32, minor: u32, mut file: FileHandle, world: &mut ee_sim::World) -> i32 {
         use super::{fx_world, map_more, persist_parts as parts, persist_world, weather};
         match self {
-            Self::Checksum(_) => parts::pc_save(p, Pf(file)),
-            Self::Seed(seed) => seed_status(Pf(file).write_chars_count(&seed.load(Ordering::Relaxed).to_le_bytes())),
-            Self::Camera(camera) => {
-                let point = *camera.lock().unwrap_or_else(|e| e.into_inner());
-                point_3d_save(&point, &mut file).code()
-            }
-            Self::Players(_) => parts::save_players(p, major, minor, file, world),
-            Self::World(chunk) => {
-                let saved = chunk.snapshot().clone();
-                persist_world::save(&saved, major, minor, file, chunk.source, world)
-            }
+            Self::Checksum(set) => parts::save_checksum(set, Pf(file)),
+            Self::Seed(seed) => seed_status(Pf(file).write_chars_count(&seed.to_le_bytes())),
+            Self::Camera(point) => point_3d_save(point, &mut file).code(),
+            Self::Players(players) => parts::save_players(players, major, minor, file, world),
+            Self::World(chunk) => persist_world::save(&chunk.snapshot, major, minor, file, chunk.source, world),
             Self::Multiplayer(physics) => parts::pmh_save(physics.as_ref(), major, minor, Pf(file), world),
-            Self::Calamities(_) => parts::pch_save(p, major, minor, Pf(file), world),
+            Self::Calamities(_) => parts::pch_save(major, minor, Pf(file), world),
             Self::Object(chunk) => {
                 let owner = chunk.world_owner;
                 let object = chunk.object;
@@ -464,8 +360,7 @@ impl SaveChunk {
     }
 
     fn load(
-        &self,
-        p: P,
+        &mut self,
         major: u32,
         minor: u32,
         mut file: FileHandle,
@@ -474,25 +369,21 @@ impl SaveChunk {
     ) -> i32 {
         use super::{fx_world, map_more, persist_parts as parts, persist_world, weather};
         match self {
-            Self::Checksum(_) => parts::pc_load(p, Pf(file)),
+            Self::Checksum(set) => parts::load_checksum(set, Pf(file)),
             Self::Seed(seed) => {
-                let mut bytes = seed.load(Ordering::Relaxed).to_le_bytes();
+                let mut bytes = seed.to_le_bytes();
                 let result = Pf(file).read_chars(&mut bytes);
-                seed.store(u32::from_le_bytes(bytes), Ordering::Relaxed);
+                *seed = u32::from_le_bytes(bytes);
                 seed_status(result)
             }
-            Self::Camera(camera) => {
-                point_3d_load(&mut file).map(|v| *camera.lock().unwrap_or_else(|e| e.into_inner()) = v).code()
-            }
-            Self::Players(_) => parts::load_players(destination, p, major, minor, file, world),
-            Self::World(chunk) => {
-                let mut saved = chunk.snapshot().clone();
-                let status = persist_world::load(&mut saved, major, minor, file, destination, world);
-                *chunk.snapshot() = saved;
-                status
-            }
+            Self::Camera(point) => point_3d_load(&mut file).map(|v| *point = v).code(),
+            Self::Players(players) => parts::load_players(destination, players, major, minor, file, world),
+            Self::World(chunk) => persist_world::load(&mut chunk.snapshot, major, minor, file, destination, world),
             Self::Multiplayer(_) => parts::pmh_load(major, minor, Pf(file), destination, world),
-            Self::Calamities(_) => parts::pch_load(destination.owner, p, major, minor, Pf(file), world),
+            Self::Calamities(helper) => {
+                let helper = helper.as_mut().expect("a chunk made for loading");
+                parts::pch_load(destination.owner, helper, major, minor, Pf(file), world)
+            }
             Self::Object(chunk) => {
                 let object = chunk.object;
                 match chunk.kind {
@@ -510,18 +401,6 @@ impl SaveChunk {
                 }
             }
         }
-    }
-}
-
-/// Release a live persistent exactly once. Null and unrecognized tags are ignored.
-pub(crate) fn delete_handle(p: P, world: &mut ee_sim::World) {
-    let Some(value) = CHUNKS.remove(p) else { return };
-    // Only object chunks can require explicit teardown in the destination world.
-    if matches!(&*value, SaveChunk::Object(_)) {
-        let SaveChunk::Object(object) = Arc::try_unwrap(value).unwrap_or_else(|_| panic!("object still in use")) else {
-            unreachable!()
-        };
-        object.release(world);
     }
 }
 
@@ -609,51 +488,38 @@ pub(super) fn save_chunk(
     chunk: &mut ee_base::fs::Chunk,
     major: u32,
     minor: u32,
-    item: P,
+    item: &SaveChunk,
     sim_world: &mut ee_sim::World,
 ) -> i32 {
     (chunk.save_persistent(major, minor, |payload| {
-        let Some(value) = CHUNKS.get(item) else { return Ok(0) };
         let mut file = ChunkFile::new(payload);
-        let status = file.lend(|file| value.save(item, major, minor, file, sim_world));
-        ee_base::fs::Error::check(status).map(|()| value.kind().wire_tag())
+        let status = file.lend(|file| item.save(major, minor, file, sim_world));
+        ee_base::fs::Error::check(status).map(|()| item.tag())
     }))
     .code()
 }
 
+/// The chunk's payload as a value. A failed load deletes what it had made.
 pub(super) fn load_chunk(
     chunk: &mut ee_base::fs::Chunk,
-    out: &mut P,
     destination: LoadDestination<'_>,
     sim_world: &mut ee_sim::World,
-) -> i32 {
-    load_registered_chunk(&TYPES, chunk, out, destination, sim_world)
-}
-
-fn load_registered_chunk(
-    types: &ee_base::fs::persistent_list::PersistentList<ChunkKind>,
-    chunk: &mut ee_base::fs::Chunk,
-    out: &mut P,
-    destination: LoadDestination<'_>,
-    sim_world: &mut ee_sim::World,
-) -> i32 {
-    *out = 0;
-    (chunk.load_persistent(types, &mut None, |item, major, minor, payload| {
-        let handle = item.create(destination, sim_world);
+) -> ee_base::fs::Result<SaveChunk> {
+    chunk.load_persistent(|tag, major, minor, payload| {
+        let kind = ChunkKind::of_tag(tag).ok_or(ee_base::fs::Error::NotFound)?;
+        let mut item = kind.create(destination, sim_world);
         let status = {
             let mut file = ChunkFile::new(payload);
-            file.lend(|file| self::chunk(handle).load(handle, major, minor, file, destination, sim_world))
+            file.lend(|file| item.load(major, minor, file, destination, sim_world))
         };
-        // The state loader takes ownership only on success. Until then the
-        // chunk still owns the staged manager and its session references.
-        if status == 0 {
-            *out = handle;
-        } else {
-            delete_handle(handle, sim_world);
+        match ee_base::fs::Error::check(status) {
+            Ok(()) => Ok(item),
+            Err(error) => {
+                item.release(sim_world);
+                Err(error)
+            }
         }
-        ee_base::fs::Error::check(status)
-    }))
-    .code()
+    })
 }
 
 #[cfg(test)]
@@ -661,97 +527,72 @@ mod tests {
     use super::*;
 
     #[test]
-    fn every_chunk_variant_has_a_unique_wire_tag_and_retires_its_handle() {
-        let mut world = ee_sim::World::new();
-        let owner = crate::sim_world::cell();
+    fn every_chunk_kind_has_its_own_tag_and_is_made_from_it() {
+        let world = &mut ee_sim::World::new();
+        let session = ee_sim::World::new().shared.clone();
+        let destination = LoadDestination {
+            source: ee_sim::save_versions::LoadSource::SavedGame,
+            owner: crate::sim_world::cell(),
+            session: &session,
+        };
         let mut tags = std::collections::BTreeSet::new();
         for &(tag, kind) in KINDS {
             assert!(tags.insert(tag));
-            let handle = match kind() {
-                ChunkKind::Object(object) => {
-                    let h = object.borrowed(owner, 0);
-                    assert!(!chunk(h).object().owned.load(Ordering::Relaxed));
-                    h
-                }
-                ChunkKind::Seed => new_seed(7),
-                ChunkKind::Camera => new_camera(Ge3DPoint::default()),
-                ChunkKind::World => new_world(None),
-                ChunkKind::Multiplayer => new_multiplayer(None),
-                ChunkKind::Players => super::super::persist_parts::new_players(None),
-                ChunkKind::Calamities => super::super::persist_parts::new_calamities(),
-                ChunkKind::Checksum => new_checksum(true),
+            assert_eq!(ChunkKind::of_tag(tag as i32), Some(kind));
+            let chunk = match kind {
+                ChunkKind::Object(object) => object.borrowed(destination.owner, 0),
+                _ => kind.create(destination, world),
             };
-            assert_eq!(i64::from(tag_of(handle)), tag);
-            assert_eq!(ChunkKind::of(handle), Some(kind()));
-            delete_handle(handle, &mut world);
-            assert_eq!(ChunkKind::of(handle), None);
+            assert_eq!((chunk.kind(), i64::from(chunk.tag())), (kind, tag));
+            chunk.release(world);
         }
         assert_eq!(tags.into_iter().collect::<Vec<_>>(), [1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 12]);
-        assert_eq!(ChunkKind::of(0), None);
+        assert_eq!((ChunkKind::of_tag(0), ChunkKind::of_tag(9)), (None, None));
+    }
+
+    /// A chunk of `tag` whose payload is `words`, back at its start.
+    fn stored(tag: i64, words: &[u32]) -> ee_base::fs::Chunk {
+        let mut chunk = ee_base::fs::Chunk::new();
+        chunk.tag = tag as i32;
+        let payload = chunk.begin_save_mut().unwrap();
+        for word in words {
+            assert_eq!(payload.write(&word.to_le_bytes()), Ok(4));
+        }
+        assert_eq!(payload.set_position(0, 0), Ok(()));
+        chunk
     }
 
     #[test]
-    fn failed_load_discards_the_staged_manager_without_publishing_its_handle() {
+    fn a_failed_load_deletes_the_manager_it_had_made() {
         let sim_world = &mut ee_sim::World::new();
-        let types = ee_base::fs::persistent_list::PersistentList::new();
-        types.register(PS_TAG_ENVIRONMENT as i32, || ChunkKind::Object(ObjectKind::Environment));
         let world = ee_sim::World::new();
         let session = &world.shared;
+        let destination = LoadDestination {
+            source: ee_sim::save_versions::LoadSource::SavedGame,
+            owner: crate::sim_world::cell(),
+            session,
+        };
         let before = Arc::strong_count(&session.environment);
-        let mut chunk = ee_base::fs::Chunk::new();
-        chunk.tag = PS_TAG_ENVIRONMENT as i32;
         // Zero storms, then a missing manager state.
-        let payload = chunk.begin_save_mut().unwrap();
-        assert_eq!(payload.write(&0_u32.to_le_bytes()), Ok(4));
-        assert_eq!(payload.set_position(0, 0), Ok(()));
-        let mut out = 1;
-        assert_eq!(
-            load_registered_chunk(
-                &types,
-                &mut chunk,
-                &mut out,
-                LoadDestination {
-                    source: ee_sim::save_versions::LoadSource::SavedGame,
-                    owner: crate::sim_world::cell(),
-                    session
-                },
-                sim_world
-            ),
-            ee_base::fs::Error::EndOfFile.code()
-        );
-        assert_eq!(out, 0);
+        let mut chunk = stored(PS_TAG_ENVIRONMENT, &[0]);
+        let loaded = load_chunk(&mut chunk, destination, sim_world);
+        assert_eq!(loaded.err(), Some(ee_base::fs::Error::EndOfFile));
         assert_eq!(Arc::strong_count(&session.environment), before);
         assert_eq!(chunk.payload().unwrap().position(), 4);
+        let unknown = load_chunk(&mut stored(9, &[0]), destination, sim_world);
+        assert_eq!(unknown.err(), Some(ee_base::fs::Error::NotFound));
     }
 
     #[test]
-    fn successful_load_transfers_the_chunk_to_the_caller() {
+    fn a_seed_is_read_back() {
         let sim_world = &mut ee_sim::World::new();
-        let types = ee_base::fs::persistent_list::PersistentList::new();
-        types.register(PS_TAG_SEED as i32, || ChunkKind::Seed);
-        let mut chunk = ee_base::fs::Chunk::new();
-        chunk.tag = PS_TAG_SEED as i32;
-        let payload = chunk.begin_save_mut().unwrap();
-        assert_eq!(payload.write(&0x1234_5678u32.to_le_bytes()), Ok(4));
-        assert_eq!(payload.set_position(0, 0), Ok(()));
-        let mut out = 0;
-        assert_eq!(
-            load_registered_chunk(
-                &types,
-                &mut chunk,
-                &mut out,
-                LoadDestination {
-                    source: ee_sim::save_versions::LoadSource::SavedGame,
-                    owner: crate::sim_world::cell(),
-                    session: &ee_sim::World::new().shared
-                },
-                sim_world
-            ),
-            0
-        );
-        assert_ne!(out, 0);
-        assert_eq!(seed_value(out), 0x1234_5678);
-        delete_handle(out, sim_world);
+        let destination = LoadDestination {
+            source: ee_sim::save_versions::LoadSource::SavedGame,
+            owner: crate::sim_world::cell(),
+            session: &ee_sim::World::new().shared,
+        };
+        let loaded = load_chunk(&mut stored(PS_TAG_SEED, &[0x1234_5678]), destination, sim_world);
+        assert!(matches!(loaded, Ok(SaveChunk::Seed(0x1234_5678))));
     }
 
     #[test]
@@ -768,10 +609,11 @@ mod tests {
                 },
                 sim_world,
             );
-            assert_eq!(tag_of(item) as i64, PS_TAG_ENVIRONMENT);
-            let owner = super::super::weather::owner(chunk_object(item)).unwrap();
+            assert_eq!(i64::from(item.tag()), PS_TAG_ENVIRONMENT);
+            let SaveChunk::Object(object) = &item else { unreachable!() };
+            let owner = super::super::weather::owner(object.object, sim_world).unwrap();
             assert!(Arc::ptr_eq(&owner, &session.environment));
-            delete_handle(item, sim_world);
+            item.release(sim_world);
         }
     }
 
@@ -786,16 +628,14 @@ mod tests {
         for player in 1..=12 {
             teams::clear_in(&mut source);
             teams::append_in(&mut source, vec![vec![player]]);
-            let handle = new_world(None);
-            chunk(handle).world().snapshot().teams = teams::snapshot_with_wonders(&source, 0).teams;
-            chunks.push(handle);
+            let mut chunk = WorldChunk::default();
+            assert!(chunk.snapshot.fields.mCheatsEnabled, "the helper's defaults");
+            chunk.snapshot.teams = teams::snapshot_with_wonders(&source, 0).teams;
+            chunks.push(chunk);
         }
         teams::clear_in(&mut source);
-        for (index, handle) in chunks.into_iter().enumerate() {
-            let saved = take_world(handle);
-            assert!(take_world(handle).teams.is_empty());
-            delete_handle(handle, &mut source);
-            let launch = Arc::unwrap_or_clone(saved.teams);
+        for (index, chunk) in chunks.into_iter().enumerate() {
+            let launch = Arc::unwrap_or_clone(chunk.snapshot.teams);
             assert_eq!(launch, [vec![index as u32 + 1]]);
             teams::append_in(&mut destination, launch);
         }
@@ -804,62 +644,10 @@ mod tests {
     }
 
     #[test]
-    fn chunks_are_borrowed_shared_and_changed_from_two_threads() {
-        let sim_world = &mut ee_sim::World::new();
-        let checksum = new_checksum(false);
-        let camera = new_camera(Ge3DPoint::default());
-        let seed = new_seed(5);
-        let world = new_world(None);
-        std::thread::scope(|s| {
-            for _ in 0..2 {
-                s.spawn(|| {
-                    for i in 0..500 {
-                        chunk(world).world().snapshot().fields.mTownIDCounter += 1;
-                        with_checksum(checksum, |set| set.push(b"tick", 1));
-                        let SaveChunk::Camera(point) = &*chunk(camera) else { unreachable!() };
-                        *point.lock().unwrap() = Ge3DPoint { x: i as f32, y: 0.0, z: 0.0 };
-                        assert_eq!(seed_value(seed), 5);
-                    }
-                });
-            }
-        });
-        // nested reads of one chunk are the same shared object
-        assert!(Arc::ptr_eq(&chunk(seed), &chunk(seed)));
-        assert_eq!(with_checksum(checksum, |set| set.entries.len()), 1000);
-        assert_eq!(camera_value(camera).x, 499.0);
-        assert_eq!((tag_of(checksum), tag_of(seed)), (PS_TAG_CHECKSUM as i32, PS_TAG_SEED as i32));
-        let fields = take_world(world).fields;
-        assert_eq!(fields.mTownIDCounter, 1000);
-        assert!(fields.mCheatsEnabled, "the helper's defaults");
-        for p in [checksum, camera, seed, world] {
-            delete_handle(p, sim_world);
-        }
-    }
-
-    #[test]
-    fn released_chunk_keys_cannot_read_or_delete_another_save() {
-        let mut world = ee_sim::World::new();
-        let old = new_seed(7);
-        let retained = chunk(old);
-        delete_handle(old, &mut world);
-        let live = new_seed(17);
-        assert_ne!(old, live);
-        assert_eq!(tag_of(old), 0);
-        let SaveChunk::Seed(v) = &*retained else { unreachable!() };
-        assert_eq!(v.load(Ordering::Relaxed), 7);
-        delete_handle(old, &mut world);
-        assert_eq!(seed_value(live), 17);
-        delete_handle(live, &mut world);
-    }
-
-    #[test]
-    fn seed_chunk_keeps_the_tag_version_and_little_endian_payload_after_release() {
+    fn seed_chunk_keeps_the_tag_version_and_little_endian_payload() {
         let sim_world = &mut ee_sim::World::new();
         let mut chunk = ee_base::fs::Chunk::new();
-        let seed = new_seed(0x1234_5678);
-        let status = save_chunk(&mut chunk, 3, 4, seed, sim_world);
-        delete_handle(seed, sim_world);
-        assert_eq!(status, 0);
+        assert_eq!(save_chunk(&mut chunk, 3, 4, &SaveChunk::Seed(0x1234_5678), sim_world), 0);
         assert_eq!((chunk.major, chunk.minor, chunk.tag), (3, 4, PS_TAG_SEED as i32));
         assert_eq!(chunk.chunk_size, 4);
         assert_eq!(chunk.payload().unwrap().contents(), &[0x78, 0x56, 0x34, 0x12]);

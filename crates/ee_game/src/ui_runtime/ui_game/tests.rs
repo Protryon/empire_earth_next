@@ -1,4 +1,5 @@
 use super::*;
+use crate::ui_runtime::world_form::FormKey;
 
 /// The numbers the replays were recorded with. The hosts are asked by name; only the records keep these.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -48,7 +49,6 @@ enum Op {
     GraphicsStart = 45,
     Fpu = 46,
     Quitting = 47,
-    QueueLock = 48,
     Receive = 49,
     Handle = 50,
     Updating = 51,
@@ -99,8 +99,9 @@ enum Op {
     TakeCapture = 1000,
 }
 
-/// The recorded posts to the retired pointer thread and the thread's name, which nothing set.
-const RETIRED: [i64; 2] = [44, 41];
+/// The recorded posts to the retired pointer thread, the thread's name, which nothing set, and the lock of the queue
+/// around the messages' receipt: a signal is taken under the queue's own lock.
+const RETIRED: [i64; 3] = [44, 41, 48];
 /// The two screens the records name by their forms' ids.
 const SPLASH: i64 = 23;
 const SUMMARY: i64 = 25;
@@ -110,11 +111,18 @@ const MUSIC: &[u8] = b"menu.mp3";
 /// A host that knows the calls by the records' numbers.
 trait Record {
     fn record(&mut self, op: Op, args: [i64; 3]) -> i64;
-    fn next_message(&mut self) -> Option<Posted>;
-    fn only_gaia(&mut self, world: &mut World) -> bool;
-    fn saved_game(&mut self) -> Option<FileHandle> {
+    /// The tests' signals are `LoadPercent`s, told apart by their number.
+    fn next_signal(&mut self) -> Option<UiSignal> {
         None
     }
+    fn handled(&mut self, signal: u32) {
+        self.ask(Op::Handle, &[signal.into()]);
+    }
+    /// Whether a window event was handled.
+    fn pumped(&mut self) -> bool {
+        false
+    }
+    fn only_gaia(&mut self, world: &mut World) -> bool;
     fn reset_physics(&mut self, _: &mut World) {
         self.ask(Op::PhysicsInit, &[1]);
     }
@@ -276,9 +284,7 @@ impl<R: Record> StartHost for R {
         self.ask(Op::ReleaseScene, &[]);
     }
     fn clear_actions(&mut self, _: &mut World) {
-        for queue in 0..3 {
-            self.ask(Op::ActionsClear, &[queue]);
-        }
+        self.ask(Op::ActionsClear, &[]);
     }
     fn restart_ambient_sounds(&mut self) {
         self.ask(Op::Ambient, &[]);
@@ -312,9 +318,6 @@ impl<R: Record> StartHost for R {
     }
     fn show_load_error(&mut self) {
         self.ask(Op::LoadError, &[]);
-    }
-    fn take_saved_game(&mut self) -> Option<FileHandle> {
-        self.saved_game()
     }
     fn header_loads(&mut self, file: FileHandle, _: &mut World) -> bool {
         self.ask(Op::LoadHeader, &[file.raw() as i64]) != 0
@@ -385,8 +388,12 @@ impl<R: Record> StartHost for R {
     fn edit_civilization(&mut self, _: &mut World) {
         self.ask(Op::EditCiv, &[]);
     }
-    fn create_civilization(&mut self, civ: usize, reload: bool, _: &mut World) {
-        self.ask(Op::CreateCiv, &[civ as i64, i64::from(reload)]);
+    fn create_civilization(&mut self, civ: CivSource, _: &mut World) {
+        let args = match civ {
+            CivSource::Editor(form) => [form.get() as i64, 1],
+            _ => [0, 0],
+        };
+        self.ask(Op::CreateCiv, &args);
     }
 }
 
@@ -418,24 +425,22 @@ impl<R: Record> LoopHost for R {
     fn headless(&mut self) -> bool {
         self.ask(Op::SimRun, &[]) != 0
     }
-    fn wait_message(&mut self) {
+    fn wait_signal(&mut self) {
         self.sleep(20);
     }
-    fn lock_queue(&mut self) {
-        self.ask(Op::QueueLock, &[1]);
+    fn receive(&mut self) -> Option<UiSignal> {
+        self.next_signal()
     }
-    fn unlock_queue(&mut self) {
-        self.ask(Op::QueueLock, &[]);
-    }
-    fn receive(&mut self) -> Option<Posted> {
-        self.next_message()
+    fn pump_window(&mut self) -> bool {
+        self.pumped()
     }
     fn begin_message(&mut self) {}
-    fn take_capture(&mut self, capture: usize, plain: bool, _: &mut ReleasedWorld<'_>) {
-        self.ask(Op::TakeCapture, &[capture as i64, i64::from(plain)]);
+    fn take_capture(&mut self, width: i32, plain: bool, _: &mut ReleasedWorld<'_>) {
+        self.ask(Op::TakeCapture, &[i64::from(width), i64::from(plain)]);
     }
-    fn dispatch(&mut self, m: Posted, _: &mut World) {
-        self.ask(Op::Handle, &[i64::from(m.message), m.first as i64, m.second as i64]);
+    fn dispatch(&mut self, signal: UiSignal, _: &mut World) {
+        let UiSignal::LoadPercent(signal) = signal else { panic!("a signal that waits for another thread") };
+        self.handled(signal);
     }
     fn update_interface(&mut self, _: &mut ReleasedWorld<'_>) {
         self.ask(Op::UpdateInterface, &[]);
@@ -466,34 +471,20 @@ fn physics_reset_at_once(ops: &mut [Vec<i64>]) {
     reset[1] = 1;
 }
 
-/// The loop itself takes the messages that wait for another thread: those that stop the game and the screen capture.
-/// The recorded loop handed them on like any other message, so they are replayed as another one.
-fn plain_message(op: &mut [i64]) {
-    const OTHER: i64 = 0x401;
-    let message = match op[0] {
-        x if x == Op::Receive as i64 && op[3] == 0 => &mut op[4],
-        x if x == Op::Handle as i64 => &mut op[1],
-        _ => return,
-    };
-    if [0x408, 0x410, 0x411, 0x412, 0x41b, 0x428].contains(message) {
-        *message = OTHER;
-    }
-}
-
-fn posted([message, first, second]: [i64; 3]) -> Posted {
-    Posted { message: message as u32, first: first as _, second: second as _ }
-}
-
 /// Every call and an answer from a closure.
 struct Log<F: FnMut(Op) -> i64> {
     ops: Vec<(Op, i64, i64)>,
-    queue: std::collections::VecDeque<[i64; 3]>,
+    queue: std::collections::VecDeque<UiSignal>,
     answer: F,
+    /// The window events handled, each as the number of calls before it.
+    pumps: Vec<usize>,
+    /// The signals the next window event posts.
+    window_posts: Vec<UiSignal>,
 }
 
 impl<F: FnMut(Op) -> i64> Log<F> {
     fn new(answer: F) -> Self {
-        Self { ops: Vec::new(), queue: Default::default(), answer }
+        Self { ops: Vec::new(), queue: Default::default(), answer, pumps: Vec::new(), window_posts: Vec::new() }
     }
     fn has(&self, op: Op) -> bool {
         self.ops.iter().any(|o| o.0 == op)
@@ -509,16 +500,21 @@ impl<F: FnMut(Op) -> i64> Record for Log<F> {
         self.ops.push((op, a, b));
         (self.answer)(op)
     }
-    fn next_message(&mut self) -> Option<Posted> {
+    fn next_signal(&mut self) -> Option<UiSignal> {
         self.ops.push((Op::Receive, 0, 0));
-        self.queue.pop_front().map(posted)
+        self.queue.pop_front()
+    }
+    fn pumped(&mut self) -> bool {
+        self.pumps.push(self.ops.len());
+        self.queue.extend(self.window_posts.drain(..));
+        true
     }
     fn only_gaia(&mut self, world: &mut World) -> bool {
         world.stats_history.records.len() == 1
     }
 }
 
-/// Two queued messages handled in order after the queue's unlock; the free camera moved by the elapsed seconds.
+/// Two queued signals handled in order; the free camera moved by the elapsed seconds.
 #[test]
 fn run_handles_the_queue_then_quits() {
     let mut quitting = 0;
@@ -535,12 +531,31 @@ fn run_handles_the_queue_then_quits() {
         }
         _ => 0,
     });
-    h.queue = [[0x401, 7, 8], [0x402, 9, 10]].into();
+    h.queue = [UiSignal::LoadPercent(7), UiSignal::LoadPercent(9)].into();
     assert_eq!(run(&mut h, crate::sim_world::cell()), 0);
     let handled: Vec<_> = h.ops.iter().filter(|o| o.0 == Op::Handle).collect();
-    assert_eq!(handled, [&(Op::Handle, 0x401, 7), &(Op::Handle, 0x402, 9)]);
+    assert_eq!(handled, [&(Op::Handle, 7, 0), &(Op::Handle, 9, 0)]);
     let camera = h.ops.iter().find(|o| o.0 == Op::UpdateCamera).unwrap();
     assert_eq!(f32::from_bits(camera.1 as u32), 0.25);
+    // Every pass handles one window event, after the receipt that found the queue empty: the menus live from it.
+    let passes = h.ops.iter().filter(|o| o.0 == Op::Updating).count();
+    assert!(passes > 0);
+    assert_eq!(h.pumps.len(), passes);
+    assert!(h.pumps.iter().all(|&at| h.ops[at - 1].0 == Op::Receive));
+}
+
+/// A window event asks for a form by a signal. The original took it in the same pass, before it updated the interface.
+#[test]
+fn a_window_events_signal_is_handled_before_the_update() {
+    let mut quitting = 0;
+    let mut h = Log::new(move |op| {
+        quitting += i64::from(op == Op::Quitting);
+        i64::from(op == Op::Updating || quitting > 2)
+    });
+    h.window_posts = vec![UiSignal::LoadPercent(3)];
+    assert_eq!(run(&mut h, crate::sim_world::cell()), 0);
+    let at = |wanted| h.ops.iter().position(|o| o.0 == wanted).unwrap();
+    assert!(at(Op::Handle) < at(Op::UpdateInterface));
 }
 
 /// An invalid header: only the message, then the file deleted.
@@ -559,6 +574,8 @@ struct Replay {
     ops: Vec<Vec<i64>>,
     at: usize,
     line: usize,
+    /// The words of the messages received so far.
+    received: Vec<[i64; 3]>,
 }
 
 impl Replay {
@@ -578,9 +595,18 @@ impl Record for Replay {
         assert_eq!(c, want[4], "line {line}: op {at}'s c");
         want[3]
     }
-    fn next_message(&mut self) -> Option<Posted> {
+    fn next_signal(&mut self) -> Option<UiSignal> {
         let want = self.next([Op::Receive as i64, 0, 0]);
-        (want[3] == 0).then(|| posted([want[4], want[5], want[6]]))
+        if want[3] != 0 {
+            return None;
+        }
+        let words = [want[4], want[5], want[6]];
+        self.received.push(words);
+        Some(UiSignal::LoadPercent(self.received.len() as u32 - 1))
+    }
+    fn handled(&mut self, signal: u32) {
+        let words = self.received[signal as usize];
+        self.ask(Op::Handle, &words);
     }
     fn only_gaia(&mut self, _: &mut World) -> bool {
         self.ask(Op::OnlyGaia, &[]) != 0
@@ -597,14 +623,13 @@ fn golden_ui_game() {
         let (kind, rest) = line.split_at(1);
         // `Run`'s two posts to the pointer thread (its surface, then show) are gone with the thread
         // (the renderer draws the pointer: docs/progress/renderer-simplification-plan.md R4)
-        let mut ops: Vec<Vec<i64>> = rest
+        let ops: Vec<Vec<i64>> = rest
             .split('|')
             .skip(1)
             .map(|f| f.split(' ').map(|x| x.parse().unwrap()).collect::<Vec<i64>>())
             .filter(|op| !RETIRED.contains(&op[0]) && unlocked(op))
             .collect();
-        ops.iter_mut().for_each(|op| plain_message(op));
-        let mut h = Replay { ops, at: 0, line: k + 1 };
+        let mut h = Replay { ops, at: 0, line: k + 1, received: Vec::new() };
         match kind {
             "T" => test_scenario(&mut h, world),
             "S" => save_and_test_scenario(&mut h, world),
@@ -673,7 +698,7 @@ fn golden_ui_members() {
         if matches!(head[0], "M" | "C" | "X" | "R") {
             physics_reset_at_once(&mut ops);
         }
-        let mut h = Replay { ops, at: 0, line: k + 1 };
+        let mut h = Replay { ops, at: 0, line: k + 1, received: Vec::new() };
         match head[0] {
             "M" => {
                 let back = match args[0] {
@@ -690,8 +715,19 @@ fn golden_ui_members() {
             "B" => {
                 let request = if args[2] != 0 {
                     BuilderRequest::Player
+                } else if args[1] != 0 {
+                    // the editor always gives its form; where the record has none, form 1 stands in for it
+                    let form = FormKey::from_word(args[0].max(1) as usize).unwrap();
+                    for op in h.ops.iter_mut().filter(|op| op[0] == Op::CreateCiv as i64) {
+                        op[1] = form.get() as i64;
+                    }
+                    BuilderRequest::Create(CivSource::Editor(form))
                 } else {
-                    BuilderRequest::Civilization { civ: args[0] as usize, editor: args[1] != 0 }
+                    // without the editor the original was always given the menu's own civilization
+                    for op in h.ops.iter_mut().filter(|op| op[0] == Op::CreateCiv as i64) {
+                        op[1] = 0;
+                    }
+                    BuilderRequest::Create(CivSource::Menu)
                 };
                 show_civilization_builder(&mut h, request, world)
             }
@@ -805,10 +841,15 @@ fn a_capture_is_waited_for_outside_the_world() {
         passes += i64::from(op == Op::Quitting);
         i64::from(op == Op::Quitting && passes > 2)
     });
-    h.queue = [[0x41b, 7, 1], [0x401, 1, 2], [0x41b, 8, 0]].into();
+    h.queue = [
+        UiSignal::Capture { width: 7, plain: true },
+        UiSignal::LoadPercent(1),
+        UiSignal::Capture { width: 8, plain: false },
+    ]
+    .into();
     assert_eq!(run(&mut h, crate::sim_world::cell()), 0);
     let handled: Vec<_> = h.ops.iter().filter(|o| matches!(o.0, Op::TakeCapture | Op::Handle)).collect();
-    assert_eq!(handled, [&(Op::TakeCapture, 7, 1), &(Op::Handle, 0x401, 1), &(Op::TakeCapture, 8, 0)]);
+    assert_eq!(handled, [&(Op::TakeCapture, 7, 1), &(Op::Handle, 1, 0), &(Op::TakeCapture, 8, 0)]);
 }
 
 /// A game whose physics, network and media threads each need the World once more before they are done.
@@ -821,7 +862,10 @@ struct RunningGame {
 impl RunningGame {
     fn worker(&self) -> std::thread::JoinHandle<()> {
         let owner = self.owner;
-        std::thread::spawn(move || owner.command(|_| ()))
+        std::thread::spawn(move || {
+            let _gate = crate::sim_world::ready_on_this_thread();
+            owner.command(|_| ());
+        })
     }
 
     /// The physics thread's last tick, then its timer stops.
@@ -851,19 +895,12 @@ impl Record for RunningGame {
             }
             Op::LoadHeader => return 1,
             Op::TakeCapture => self.worker().join().unwrap(), // the graphics thread, which draws the World
-            Op::Handle => panic!("message {a:#x} would stop the game inside a World edit"),
             _ => {}
         }
         0
     }
-    fn next_message(&mut self) -> Option<Posted> {
-        None
-    }
     fn only_gaia(&mut self, _: &mut World) -> bool {
         false
-    }
-    fn saved_game(&mut self) -> Option<FileHandle> {
-        Some(FileHandle::from_raw(42))
     }
 }
 
@@ -872,28 +909,32 @@ impl Record for RunningGame {
 /// network and the media loader finish. The time limit turns a hang into a failure.
 #[test]
 fn a_message_that_stops_the_game_lets_the_other_threads_finish() {
-    for message in [0x408, 0x410, 0x411, 0x412, 0x428] {
+    // the signals that stop the game, and how often the session and the loader are waited for
+    let signals = [
+        ("a saved game", UiSignal::LoadSavedGame(Default::default()), 1), // the load clears the map itself, later
+        ("the editor's end", UiSignal::CloseEditor, 2),
+        ("the editor", UiSignal::EnterEditor { already_open: true }, 1), // its scenario is read again, on the loader
+        ("the game's end", UiSignal::CancelGame, 2),
+        ("a restart", UiSignal::Restart, 2),
+    ];
+    for (what, signal, session_and_loader) in signals {
         let (done, finished) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
+            let _gate = crate::sim_world::ready_on_this_thread();
             let owner: &'static _ = Box::leak(Box::new(crate::sim_world::WorldCell::isolated()));
             let ticking = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
             let mut h = RunningGame { owner, ticking, joined: Vec::new() };
-            if message == 0x411 {
+            if matches!(signal, UiSignal::EnterEditor { .. }) {
                 h.last_tick(); // the sender of this one has posted the stop already
             }
-            dispatch_queued(&mut h, posted([message, 1, 0]), &mut ReleasedWorld::new(owner));
+            dispatch_queued(&mut h, signal, &mut ReleasedWorld::new(owner));
             assert!(!h.ticking.load(std::sync::atomic::Ordering::Acquire));
             done.send(h.joined.len()).unwrap();
         });
         let joined = finished
             .recv_timeout(std::time::Duration::from_secs(20))
-            .unwrap_or_else(|e| panic!("message {message:#x} never finished: {e}"));
-        let session_and_loader = match message {
-            0x408 => 1, // the load clears the map itself, later, on the loader
-            0x411 => 1, // the editor's scenario is read again, which waits for the loader
-            _ => 2,
-        };
-        assert_eq!(joined, session_and_loader, "message {message:#x}");
+            .unwrap_or_else(|e| panic!("{what} never finished: {e}"));
+        assert_eq!(joined, session_and_loader, "{what}");
     }
 }
 
@@ -906,11 +947,13 @@ fn the_editors_reload_lets_the_loader_and_every_other_thread_have_the_world() {
     use std::sync::atomic::{AtomicBool, Ordering::*};
     let (done, finished) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
+        let _gate = crate::sim_world::ready_on_this_thread();
         let owner: &'static crate::sim_world::WorldCell = Box::leak(Box::new(crate::sim_world::WorldCell::isolated()));
         let stop = std::sync::Arc::new(AtomicBool::new(false));
         let busy = std::thread::spawn({
             let stop = stop.clone();
             move || {
+                let _gate = crate::sim_world::ready_on_this_thread();
                 while !stop.load(Acquire) {
                     owner.command(|_| ());
                 }
@@ -934,10 +977,11 @@ fn the_editors_reload_lets_the_loader_and_every_other_thread_have_the_world() {
 fn a_screen_capture_lets_the_graphics_thread_draw_the_world() {
     let (done, finished) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
+        let _gate = crate::sim_world::ready_on_this_thread();
         let owner: &'static _ = Box::leak(Box::new(crate::sim_world::WorldCell::isolated()));
         let ticking = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
         let mut h = RunningGame { owner, ticking, joined: Vec::new() };
-        dispatch_queued(&mut h, posted([0x41b, 1, 1]), &mut ReleasedWorld::new(owner));
+        dispatch_queued(&mut h, UiSignal::Capture { width: -1, plain: true }, &mut ReleasedWorld::new(owner));
         done.send(()).unwrap();
     });
     finished.recv_timeout(std::time::Duration::from_secs(20)).expect("the capture never finished");
@@ -975,9 +1019,6 @@ impl Record for Restarted {
             }));
         }
         0
-    }
-    fn next_message(&mut self) -> Option<Posted> {
-        None
     }
     fn only_gaia(&mut self, _: &mut World) -> bool {
         false

@@ -17,7 +17,6 @@ pub use crate::hud::main_form_fields::{
     EeScreensMainFormFields, EeScreensMainFormObjects, EeScreensMainGroupFields, EeScreensStatusBoxFields,
 };
 pub use crate::physics::{EePhysicsMembers, EePhysicsObject};
-pub use crate::rts::graphics::EeRtsGraphicsFields;
 pub use crate::rts::mouse::EeRtsMouseFields;
 pub use crate::rts::physics::EeRtsPhysicsFields;
 pub use crate::ui_runtime::ui_objects::{EeScreensUiManagerFields, EeScreensUserInterfaceFields};

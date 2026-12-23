@@ -1,0 +1,31 @@
+--- a/classic_lua/build.lua
++++ b/classic_lua/build.lua
+@@ -557,4 +557,20 @@
+ end
+
++local function unsafe_fields(memory, x, y)
++    local recent, enemy = 0, 0
++    for dy = -2, 2, 2 do
++        for dx = -2, 2, 2 do
++            if dx ~= 0 or dy ~= 0 then
++                if R.danger_at(memory, x + dx, y + dy) then
++                    recent = recent + 1
++                elseif R.enemy_near(x + dx, y + dy) then
++                    enemy = enemy + 1
++                end
++            end
++        end
++    end
++    return recent, enemy
++end
++
+ -- Prefer a full ring near town. Search farther only when the inner ring
+ -- cannot fit seven fields. The engine checks the actual planting sites.
+@@ -619,4 +635,7 @@
+     end
+     if plots then
++        local recent, enemy = unsafe_fields(memory, x, y)
++        print(string.format("classic_lua granary.probe x=%d y=%d plots=%d town=%d,%d recent=%d enemy=%d center=%d",
++            x, y, plots, tx, ty, recent, enemy, R.enemy_near(x, y) and 1 or 0))
+         print(string.format("classic_lua granary.site x=%d y=%d plots=%d%s", x, y, plots, detail))
+     end

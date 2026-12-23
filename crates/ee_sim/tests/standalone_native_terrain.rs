@@ -68,11 +68,12 @@ fn check_placement(setup: &world_save::NativeSetup, roster: &world_save::NativeR
     let map = setup.map().unwrap();
     let table = map.unit_regions_ref().unwrap();
     let handle = |&id: &u32| {
-        if id == u32::MAX {
+        UnitHandle::from_u64(if id == u32::MAX {
             0
         } else {
             setup.unit(ee_sim::ids::SavedUnitId::new(id)).unwrap().as_handle()
-        }
+        })
+        .unwrap()
     };
     let (Pending::TileOrder(tiles), Pending::RegionOrder(regions)) = (&roster.tiles, &roster.regions) else {
         panic!("unexpected native placement sections");
@@ -83,10 +84,7 @@ fn check_placement(setup: &world_save::NativeSetup, roster: &world_save::NativeR
     }
     for (index, ids) in regions {
         let region = table.at(*index as usize).unwrap();
-        assert!(
-            region.iter().map(|&unit| ee_sim::ids::UnitHandle::opt_u64(unit)).eq(ids.iter().map(handle)),
-            "region {index}"
-        );
+        assert!(region.iter().copied().eq(ids.iter().map(|id| Some(handle(id)))), "region {index}");
     }
 }
 
@@ -320,7 +318,6 @@ fn chunks(path: &std::path::Path, save: &[u8], catalog: Option<&Catalog>, source
             let player = setup.player(id).unwrap();
             assert_eq!(player.player_id(), Some(id));
             assert_eq!(player.rts.mSlot, if id == setup.pending().seats.local { 0xfe } else { 0xff });
-            assert!(player.lists.as_deref().unwrap()[ee_sim::units::player_lists::PlayerList::Media].is_empty());
             assert_eq!(player.is_computer(), controller.is_some());
             if let Some(ai) = controller {
                 let cp = player.computer().unwrap();

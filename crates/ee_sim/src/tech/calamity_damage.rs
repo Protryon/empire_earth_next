@@ -7,7 +7,7 @@ use crate::World;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Victim {
-    unit: u64,
+    unit: UnitHandle,
     id: u32,
 }
 
@@ -17,7 +17,7 @@ enum Impact {
     Immune { victim: Victim, graphic: u64 },
 }
 
-fn impact(world: &World, unit: u64, blocked: bool) -> Option<Impact> {
+fn impact(world: &World, unit: UnitHandle, blocked: bool) -> Option<Impact> {
     let row = world.units().get_by_handle(unit)?;
     let victim = Victim { unit, id: row.rts.mUnitID };
     if blocked {
@@ -30,12 +30,12 @@ fn impact(world: &World, unit: u64, blocked: bool) -> Option<Impact> {
 
 /// Only living land buildings query the continent manager. That ordering
 /// controls which region lookups appear in the simulation capture.
-fn quake_target(world: &World, unit: u64, continent: i32, blocked: bool) -> Option<Impact> {
+fn quake_target(world: &World, unit: UnitHandle, continent: i32, blocked: bool) -> Option<Impact> {
     let row = world.units().get_by_handle(unit)?;
     let class = world.class(row.unit.mUnitClass?)?;
     if !cls_dispatch::is_land_building(class.fields.mCategory as usize)
         || row.unit.mHitPoints <= 0
-        || crate::astar::cm_inline::unit_non_space_region(world, crate::ids::UnitHandle::from_u64(unit)) != continent
+        || crate::astar::cm_inline::unit_non_space_region(world, Some(unit)) != continent
     {
         return None;
     }
@@ -46,13 +46,13 @@ fn quake_target(world: &World, unit: u64, continent: i32, blocked: bool) -> Opti
 /// stale predecessors. A linked building still takes damage under immunity,
 /// but only its first candidate in the reverse walk takes the hit.
 #[derive(Default)]
-struct Carriers(Vec<u64>);
+struct Carriers(Vec<Option<UnitHandle>>);
 
 impl Carriers {
-    fn admit(&mut self, world: &World, unit: u64, protected: bool) -> Option<Victim> {
+    fn admit(&mut self, world: &World, unit: UnitHandle, protected: bool) -> Option<Victim> {
         let row = world.units().get_by_handle(unit)?;
         if row.complex.mPreviousPart.is_some() || row.complex.mNextPart.is_some() {
-            let carrier = cu_inline::outermost_carrier(world.units(), row).as_handle();
+            let carrier = cu_inline::outermost_carrier(world.units(), row).key();
             if self.0.contains(&carrier) {
                 return None;
             }
@@ -67,14 +67,14 @@ impl Carriers {
 #[derive(Debug, PartialEq)]
 struct StormTarget {
     id: u32,
-    complex: u64,
+    complex: UnitHandle,
     nature: bool,
 }
 
 impl StormTarget {
     /// Compare against the storm part's ID, but use its complex owner's
     /// diplomacy. Nature can be struck and is exempt from damage afterwards.
-    fn select(world: &World, storm: u64, member: UnitMembership) -> Option<Self> {
+    fn select(world: &World, storm: Option<UnitHandle>, member: UnitMembership) -> Option<Self> {
         let part = world.units().get_by_handle(storm)?;
         let target = world.units().get_by_handle(member.unit)?;
         if part.rts.mUnitID == target.rts.mUnitID {
@@ -95,7 +95,7 @@ impl StormTarget {
         }
         Some(Self {
             id: target.rts.mUnitID,
-            complex: complex.as_handle(),
+            complex: complex.key()?,
             nature: player == Roster::Slot(0).resolve_key(world),
         })
     }
@@ -111,9 +111,9 @@ impl StormTarget {
 /// checked for a carrier after its immunity graphic has run.
 #[derive(Default)]
 struct QuakeHits {
-    units: Vec<u64>,
+    units: Vec<UnitHandle>,
     carriers: Carriers,
-    after_immunity: Option<u64>,
+    after_immunity: Option<UnitHandle>,
 }
 
 impl QuakeHits {
@@ -157,7 +157,7 @@ mod live {
     fn hit(
         step: &DisasterStep<'_>,
         Victim { unit, id }: Victim,
-        attacker: usize,
+        attacker: Option<UnitHandle>,
         damage: i32,
         sim_world: &mut crate::World,
     ) {
@@ -168,7 +168,7 @@ mod live {
         }
         eu_hit::game::run_take_hit(
             step.owner,
-            (unit, attacker as u64),
+            (unit.raw_u64(), UnitHandle::opt_u64(attacker)),
             i64::from(damage),
             player,
             i64::from(mode),
@@ -183,12 +183,12 @@ mod live {
     }
 
     struct StormHits {
-        units: Vec<u64>,
-        after_lightning: Option<u64>,
+        units: Vec<UnitHandle>,
+        after_lightning: Option<UnitHandle>,
     }
 
     impl StormHits {
-        fn next(&mut self, world: &World, storm: u64, class: &ClassSnapshot) -> Option<Strike> {
+        fn next(&mut self, world: &World, storm: Option<UnitHandle>, class: &ClassSnapshot) -> Option<Strike> {
             // The strike can remove the victim or change its immunity. If it
             // disappeared we can scan directly for the next strike.
             if let Some(unit) = self.after_lightning.take() {
@@ -197,18 +197,10 @@ mod live {
                 }
             }
             while let Some(unit) = self.units.pop() {
-                let member = UnitMembership { unit: UnitHandle::from_u64(unit), index: class.unit_set as usize };
+                let member = UnitMembership { unit: Some(unit), index: class.unit_set as usize };
                 let Some(target) = StormTarget::select(world, storm, member) else { continue };
-                let distance = uu_ffi::distance_squared_in(
-                    world,
-                    crate::ids::UnitHandle::from_u64(unit),
-                    crate::ids::UnitHandle::from_u64(target.complex),
-                );
-                let radius = uu_ffi::unit_radius_in(
-                    world,
-                    crate::ids::UnitHandle::from_u64(unit),
-                    crate::ids::UnitHandle::from_u64(target.complex),
-                );
+                let distance = uu_ffi::distance_squared_in(world, Some(unit), Some(target.complex));
+                let radius = uu_ffi::unit_radius_in(world, Some(unit), Some(target.complex));
                 if StormTarget::in_reach(distance, radius, class.radius) {
                     self.after_lightning = (!target.nature).then_some(unit);
                     let request = calamity_storm::lightning(world, [target.complex, unit], class.effects[2]);
@@ -233,7 +225,7 @@ mod live {
         Cracks,
         Observe(OrderObservation),
         Graphic,
-        Hit { victim: Victim, attacker: usize, amount: i32 },
+        Hit { victim: Victim, attacker: Option<UnitHandle>, amount: i32 },
     }
 
     impl Sweep {
@@ -242,7 +234,7 @@ mod live {
                 Self::Quake { continent, hits } => {
                     hits.next(world, *continent, step.class.cast.blocked_by_immunity, step.capture).map(Strike::Impact)
                 }
-                Self::Storm(hits) => hits.next(world, step.links.mTargetUnit as u64, step.class),
+                Self::Storm(hits) => hits.next(world, step.links.mTargetUnit, step.class),
             }
         }
     }
@@ -275,7 +267,7 @@ mod live {
                     }
                 };
                 let at = step.links.mTargetLocation;
-                let units = uu_ffi::units_near_in(world, [at.x, at.y, at.z], radius);
+                let units = UnitHandle::list(uu_ffi::units_near_in(world, [at.x, at.y, at.z], radius));
                 let count = units.len() as u32;
                 match &mut sweep {
                     Sweep::Quake { hits, .. } => hits.units = units,
@@ -302,8 +294,12 @@ mod live {
                     }
                     Strike::Impact(Impact::Immune { victim, graphic: effect }) => {
                         if effect != 0 {
-                            let place =
-                                EffectPlace::Unit { unit: victim.unit, keeps_unit: false, tag_point: 0, goal_index: 0 };
+                            let place = EffectPlace::Unit {
+                                unit: Some(victim.unit),
+                                keeps_unit: false,
+                                tag_point: 0,
+                                goal_index: 0,
+                            };
                             graphic = Some(EffectRequest { graphic_effect: effect, place });
                         }
                         OrderObservation::Immune(victim.id)
@@ -356,12 +352,12 @@ mod tests {
         world::{game_hooks::GameSession, heads::AreaEffectHead, view_tests::FakeWorld, Player, Unit, WorldView},
     };
 
-    fn insert(world: &mut World, slot: u8, id: u32) -> (UnitId, u64) {
+    fn insert(world: &mut World, slot: u8, id: u32) -> (UnitId, UnitHandle) {
         let mut unit = Box::new(Unit::new(true));
         unit.rts.mPlayer = PlayerId::new(slot);
         unit.rts.mUnitID = id;
         unit.unit.mHitPoints = 1;
-        world.units_mut().insert(unit, false)
+        world.units_mut().insert_unit(unit, false)
     }
 
     #[test]
@@ -386,17 +382,15 @@ mod tests {
         world.units_mut().get_mut(part).unwrap().unit.mComplexUnit = Some(key);
         let (_, nature) = insert(&mut world, 0, 3);
         let (enemy, unit) = insert(&mut world, 2, 4);
-        let select = |w: &World, unit| StormTarget::select(w, storm, UnitMembership { unit, index: 0 });
-        assert_eq!(select(&world, UnitHandle::from_u64(storm)), None);
-        assert_eq!(select(&world, UnitHandle::from_u64(complex)), None);
-        assert_eq!(select(&world, UnitHandle::from_u64(nature)), Some(StormTarget { id: 3, complex, nature: true }));
-        assert_eq!(select(&world, UnitHandle::from_u64(unit)), Some(StormTarget { id: 4, complex, nature: false }));
-        assert_eq!(
-            StormTarget::select(&world, storm, UnitMembership { unit: UnitHandle::from_u64(unit), index: 1 }),
-            None
-        );
+        let member = |unit: UnitHandle, index| UnitMembership { unit: Some(unit), index };
+        let select = |w: &World, unit| StormTarget::select(w, Some(storm), member(unit, 0));
+        assert_eq!(select(&world, storm), None);
+        assert_eq!(select(&world, complex), None);
+        assert_eq!(select(&world, nature), Some(StormTarget { id: 3, complex, nature: true }));
+        assert_eq!(select(&world, unit), Some(StormTarget { id: 4, complex, nature: false }));
+        assert_eq!(StormTarget::select(&world, Some(storm), member(unit, 1)), None);
         world.units_mut().get_mut(enemy).unwrap().unit.mHitPoints = 0;
-        assert_eq!(select(&world, UnitHandle::from_u64(unit)), None);
+        assert_eq!(select(&world, unit), None);
         assert!(StormTarget::in_reach(8., 1., 2.));
         assert!(!StormTarget::in_reach(9., 1., 2.));
         assert!(!StormTarget::in_reach(f32::NAN, 1., 2.));

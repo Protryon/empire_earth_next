@@ -71,7 +71,7 @@ fn the_physics_and_the_graphics() {
     assert_eq!(calls(|h, w| h.set_screen_active(false, w)), "ug_screen_active(false)");
     assert_eq!(calls(|h, w| h.resize_to_game(true, false, w)), "ug_resize_game(true, false)");
     assert_eq!(calls(|h, w| h.resize_to_menu(true, false, w)), "ug_resize_menu(true, false)");
-    assert_eq!(calls(|h, w| h.clear_actions(w)), "ug_actions_clear(0)\nug_actions_clear(1)\nug_actions_clear(2)");
+    assert_eq!(calls(|h, w| h.clear_actions(w)), "ug_actions_clear()");
 }
 
 /// The graphics are paused around the scene's release, unless they stand already.
@@ -79,12 +79,12 @@ fn the_physics_and_the_graphics() {
 fn the_scene_is_released() {
     let mut f = Fake::default();
     f.answer("gfx_paused", &[1]);
-    assert_eq!(asked(f, |h, w| h.release_scene(w)).1, "gfx_paused()\ngfx_wait_50a()\ngfx_release_scene()");
+    assert_eq!(asked(f, |h, w| h.release_scene(w)).1, "gfx_paused()\ngfx_wait_for_queue()\ngfx_release_scene()");
     let mut f = Fake::default();
     f.answer("gfx_paused", &[0, 1]);
     assert_eq!(
         asked(f, |h, w| h.release_scene(w)).1,
-        "gfx_paused()\ngfx_post_pause()\ngfx_paused()\ngfx_wait_50a()\ngfx_release_scene()\ngfx_post_resume()"
+        "gfx_paused()\ngfx_post_pause()\ngfx_paused()\ngfx_wait_for_queue()\ngfx_release_scene()\ngfx_post_resume()"
     );
 }
 
@@ -136,5 +136,5 @@ fn the_builder_music_and_choice() {
         calls(|h, w| h.choose_civilization(w)),
         "civ_builder_button_blinking(false)\ncbh_set_civ_chosen(true)\ncbh_set_civ_locked(true)\nciv_choice_push()"
     );
-    assert_eq!(calls(|h, w| h.create_civilization(5, true, w)), "ug_create_civilization(5, true)");
+    assert_eq!(calls(|h, w| h.create_civilization(CivSource::Menu, w)), "ug_create_civilization(Menu)");
 }

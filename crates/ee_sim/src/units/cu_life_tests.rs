@@ -674,7 +674,7 @@ fn borrowed_goal_checksums_match_live_actions_for_every_order_kind() {
                 heal.target = UnitHandle::from_u64(handle);
                 heal.elapsed = 93;
             }
-            GoalKind::Calamity(cast) => cast.source = Held::Object(handle),
+            GoalKind::Calamity(cast) => cast.source = Held::Object(UnitHandle::from_u64(handle).unwrap()),
             _ => {}
         }
         world.goals_mut().set_kind_state(goal, state);
@@ -686,8 +686,9 @@ fn borrowed_goal_checksums_match_live_actions_for_every_order_kind() {
     cases.push((0, None));
     let owner = TestOwner(std::sync::Mutex::new(world));
     for (kind, goal) in cases {
-        let expected = (&owner as &dyn crate::world::game_hooks::GameWorld)
-            .update(|sim_world| invoke_in(&owner, goal, GoalAction::Checksum, (0, 0), sim_world));
+        let expected = (&owner as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| {
+            invoke_in(&owner, goal, GoalAction::Checksum, crate::units::rust_goal::GoalArgs::None, sim_world)
+        });
         let world = owner.0.lock().unwrap();
         assert_eq!(GoalRecord::in_world(&world, goal).checksum(), expected, "kind {kind}");
     }
@@ -803,7 +804,7 @@ fn scaled_copy_resolves_both_upgrades_before_editing_the_destination() {
     u.complex.mLastHitPoints = 25;
     let (src_id, src) = world.units_mut().insert(u, false);
     let (dst_id, dst) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
-    CopyStep::Scaled { src_upgrade: from, dst_upgrade: to, copy_cloakable: false }
+    CopyStep::Scaled { src_upgrade: from.raw_u64(), dst_upgrade: to.raw_u64(), copy_cloakable: false }
         .apply_in(&mut world, [UnitHandle::from_u64(dst), UnitHandle::from_u64(src)]);
     assert_eq!(world.units().get(dst_id).unwrap().complex.mLastHitPoints, 75);
     assert_eq!(world.units().get(src_id).unwrap().complex.mLastHitPoints, 25);
@@ -1132,7 +1133,7 @@ fn placement_finishes_before_media_and_later_slots_follow_the_live_upgrade() {
     let mut first = crate::world::UnitClassUpgrade::new(None);
     first.fields.mAreaEffectTemplates = [0, 4, 5, 6];
     let mut owner = Box::new(crate::world::Player::new());
-    owner.objects.upgrades = vec![0, 0, world.register_upgrade(first)];
+    owner.objects.upgrades = vec![0, 0, world.register_upgrade(first).raw_u64()];
     let player = crate::ids::PlayerId::new(1).unwrap();
     world.set_player(player, owner);
     let mut record = Box::new(crate::world::Unit::new(true));
@@ -1158,7 +1159,7 @@ fn placement_finishes_before_media_and_later_slots_follow_the_live_upgrade() {
     let mut second = crate::world::UnitClassUpgrade::new(None);
     second.fields.mAreaEffectTemplates = [1, 2, 0, 9];
     let replacement = world.register_upgrade(second);
-    world.player_mut(player).unwrap().objects.upgrades[2] = replacement;
+    world.player_mut(player).unwrap().objects.upgrades[2] = replacement.raw_u64();
     assert_eq!(setup.next(UnitStep::new(&mut world, unit, false), &mut slots).unwrap().index, 9);
     let u = world.units().get(id).unwrap();
     assert_eq!(u.physical_model.scale, 3.);

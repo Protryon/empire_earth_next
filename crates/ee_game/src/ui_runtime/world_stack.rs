@@ -48,10 +48,6 @@ pub(crate) fn is_visible(form: Option<FormKey>) -> bool {
     STATE.lock().unwrap().visible.iter().any(|layer| Some(layer.0.key()) == form)
 }
 
-pub(crate) fn on_stack(form: Option<FormKey>) -> bool {
-    STATE.lock().unwrap().stack.iter().any(|layer| Some(layer.0.key()) == form)
-}
-
 pub(crate) fn visible_forms() -> Vec<Arc<WorldForm>> {
     STATE.lock().unwrap().visible.iter().map(|layer| layer.0.clone()).collect()
 }
@@ -209,6 +205,10 @@ impl layers::StackHost for Live {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn on_stack(form: Option<FormKey>) -> bool {
+        stacked_forms().iter().any(|f| Some(f.key()) == form)
+    }
 
     /// The tests that change the process's one stack take turns.
     static TURN: Mutex<()> = Mutex::new(());

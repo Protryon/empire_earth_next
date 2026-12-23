@@ -10,7 +10,7 @@ use ee_sim::units::{
     player_save::{
         self, ArchiveRecords, EeUnitsPlayerSaved, PlayerArchive, PlayerFile, QueueCommit, SaveCtx, SaveFile,
     },
-    player_save_members as members, upgrade_media,
+    player_save_members as members,
 };
 
 struct Driver<'a> {
@@ -80,7 +80,7 @@ impl PlayerArchive for Driver<'_> {
     }
     type HerdSnapshot = ee_sim::cp::herd_game::HerdArchive;
     fn new_herd(&mut self, sim_world: &mut ee_sim::World) -> u64 {
-        ee_sim::cp::herd_game::new_default(self.owner, sim_world)
+        ee_sim::cp::herd_game::new_default(self.owner, sim_world).raw_u64()
     }
     fn transfer_herd(&mut self, herd: Self::HerdSnapshot, sim_world: &mut ee_sim::World) -> i32 {
         ee_sim::cp::herd_game::transfer(
@@ -97,15 +97,15 @@ impl PlayerArchive for Driver<'_> {
     }
     fn end_upgrades(&mut self, sim_world: &mut ee_sim::World) {
         if let Some(dummy) = self.archive.take_stand_in() {
-            upgrade_media::game::destroy_upgrade(self.owner, dummy, sim_world);
+            sim_world.remove_upgrade(dummy);
         }
     }
     type Technology = ee_sim::ids::TechTreeId;
     fn delete_tech(&mut self, id: Self::Technology, sim_world: &mut ee_sim::World) {
-        tree::delete_tree_in(self.owner, id, sim_world);
+        tree::delete_tree(sim_world, id);
     }
     fn copy_database(&mut self, id: Self::Technology, sim_world: &mut ee_sim::World) {
-        tree::copy_database_in(self.owner, id, sim_world);
+        tree::copy_database(sim_world, id);
     }
     fn load_patrol(&mut self, sim_world: &mut ee_sim::World) -> ee_base::fs::Result<()> {
         let route = patrol_group::read_route(self.owner, self.file.major, self.file.minor, self.file.file);

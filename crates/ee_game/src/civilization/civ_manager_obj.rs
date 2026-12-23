@@ -8,12 +8,8 @@ use ee_base::fs::FileHandle;
 pub(crate) fn read_all<C: Cpp + ?Sized>(c: &mut C, file: FileHandle) -> Option<Vec<u8>> {
     let opened = c.civm_file_open(file).is_ok();
     let mut bytes = Vec::new();
-    while opened && c.civm_read_chunk(file).is_ok() {
-        c.civm_chunk_bytes(EeScreensShimOut::of(&mut bytes));
-    }
-    while opened && c.civm_read_byte(file).is_ok() {
-        bytes.push(c.civm_byte());
-    }
+    while opened && c.civm_read_chunk(file, EeScreensShimOut::of(&mut bytes)).is_ok() {}
+    while opened && c.civm_read_byte(file, EeScreensShimOut::of(&mut bytes)).is_ok() {}
     c.civm_file_close(file);
     opened.then_some(bytes)
 }
@@ -50,10 +46,10 @@ mod tests {
     #[test]
     fn a_file_reads_in_chunks_then_bytes() {
         let mut fake = Fake::default();
-        fake.answer("civm_read_chunk", &[0, 1]).text("civm_chunk_bytes", b"ab");
-        fake.answer("civm_read_byte", &[0, 0, 1]).answer("civm_byte", &[7, 8]);
+        fake.answer("civm_read_chunk", &[0, 1]).text("civm_read_chunk", b"ab");
+        fake.answer("civm_read_byte", &[0, 0, 1]).text("civm_read_byte", b"\x07").text("civm_read_byte", b"\x08");
         assert_eq!(read_all(&mut fake, FileHandle::from_raw(3)), Some(b"ab\x07\x08".to_vec()));
-        assert!(fake.calls().ends_with("civm_read_byte(FileHandle(3))\ncivm_file_close(FileHandle(3))"));
+        assert!(fake.calls().ends_with("civm_read_byte(FileHandle(3), out)\ncivm_file_close(FileHandle(3))"));
         let mut fake = Fake::default();
         fake.answer("civm_file_open", &[2]);
         assert_eq!(read_all(&mut fake, FileHandle::from_raw(3)), None);

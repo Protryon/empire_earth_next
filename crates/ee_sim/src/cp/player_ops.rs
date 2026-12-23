@@ -11,24 +11,24 @@
 
 use super::place_capture;
 use crate::app::capture::Recording;
-use crate::ids::PlayerHandle;
+use crate::ids::{CenterHandle, PlayerHandle, UnitHandle};
 use std::sync::Arc;
 
 /// After path cancellation, the event's unit ID and the retained kill-list
 /// entry must refer to the same owner and unit generation.
-pub(crate) fn unit_stranded(world: &mut crate::World, unit: u64) {
+pub(crate) fn unit_stranded(world: &mut crate::World, unit: UnitHandle) {
     use super::Selection;
     use crate::units::{
         player::PlayerMutation,
         player_kind::{Recipient, Stranded},
     };
-    let Some((_, Some(controller))) = Recipient::Unit(unit).select_in(world) else { return };
+    let Some((_, Some(controller))) = Recipient::Unit(unit.raw_u64()).select_in(world) else { return };
     let player = controller.handle();
     let mut scope = place_capture::event_in(world, &controller.ai_session().recording, player, cpev::UNIT_STRANDED);
     if let Some(note) = scope.as_mut() {
         note.word(super::LiveUnit(unit.into()).select_in(world).map_or(0xffff_fffe, |u| u.id()));
     }
-    Stranded { player, unit }.apply_in(world);
+    Stranded { player, unit: unit.raw_u64() }.apply_in(world);
     if let Some(note) = scope {
         note.finish_event(world);
     }
@@ -36,7 +36,7 @@ pub(crate) fn unit_stranded(world: &mut crate::World, unit: u64) {
 
 /// UnitAdded has no gameplay callbacks. Capture the input and the updated
 /// placement from the same borrow, even for an absent placement or unit.
-pub(super) fn unit_added(world: &mut crate::World, player: PlayerHandle, unit: u64, recording: &Arc<Recording>) {
+pub(super) fn unit_added(world: &mut crate::World, player: PlayerHandle, unit: UnitHandle, recording: &Arc<Recording>) {
     use super::Selection;
     let mut scope = place_capture::placement_in(world, recording, player, plce::UNIT_ADDED);
     let view = super::LiveUnit(unit.into()).select_in(world);
@@ -64,7 +64,7 @@ pub(super) fn unit_added(world: &mut crate::World, player: PlayerHandle, unit: u
 
 /// Snapshot only a single building's recipients. A centre callback can
 /// change the order and contents of the lists before the next building.
-pub(super) fn building_centers(world: &crate::World, player: PlayerHandle) -> Vec<u64> {
+pub(super) fn building_centers(world: &crate::World, player: PlayerHandle) -> Vec<CenterHandle> {
     let p = world.player_by_handle(player).expect("registered player");
     p.computer().expect("computer player").fields.lists().handles().collect()
 }
@@ -74,9 +74,9 @@ pub(super) fn building_centers(world: &crate::World, player: PlayerHandle) -> Ve
 pub(super) fn next_drop_site(
     world: &crate::World,
     player: PlayerHandle,
-    pairs: &[(u64, u64)],
+    pairs: &[(UnitHandle, UnitHandle)],
     remaining: &mut std::ops::Range<usize>,
-) -> Option<(u64, Vec<u64>)> {
+) -> Option<(UnitHandle, Vec<CenterHandle>)> {
     remaining.find_map(|i| {
         let new = pairs[i].1;
         super::read_unit_in(world, new, |w, u| u.class_in(w).is_some_and(|c| c.unit_class().fields.is_drop_site()))
@@ -98,7 +98,7 @@ pub fn set_active_in(world: &mut crate::World, player: PlayerHandle, active: boo
         let recording = recording.clone();
         let units: Vec<_> = crate::world::PlayerView::from_player(owner)
             .units_in(world)
-            .filter_map(|u| u.complex_unit_in(world).map(|c| c.handle()))
+            .filter_map(|u| u.complex_unit_in(world).map(|c| c.key()))
             .collect();
         for unit in units {
             unit_added(world, player, unit, &recording);
@@ -340,8 +340,8 @@ pub(crate) enum TurnAction {
     Civilization(super::events::CivilizationFile),
     Regroup,
     Engine { population: bool },
-    Kill(u64),
-    Release(u64),
+    Kill(Option<UnitHandle>),
+    Release(Option<UnitHandle>),
 }
 
 impl TurnCursor {
@@ -399,7 +399,8 @@ impl TurnCursor {
         }
         let p = world.player_by_handle(player).expect("registered player");
         let kills = &p.computer().expect("computer player").fields.lists().kill;
-        let resolve = |index: usize| crate::units::ffi::UnitLookup::Live.resolve_in(world, kills[index]) as u64;
+        let resolve =
+            |index: usize| UnitHandle::from_raw(crate::units::ffi::UnitLookup::Live.resolve_in(world, kills[index]));
         let remaining = match *self {
             Self::Start | Self::Strategy(_) | Self::Engine => unreachable!(),
             Self::Kills => kills.len(),
@@ -442,7 +443,7 @@ pub(crate) fn finish_turn(
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct BaseTile {
-    pub handle: u64,
+    pub handle: UnitHandle,
     pub id: u32,
     pub tile: (i32, i32),
 }
@@ -458,21 +459,21 @@ pub(super) fn base_tiles(world: &crate::World, slot: usize, base: i32) -> Vec<Ba
     owner
         .units_in(world)
         .filter(|u| u.class_in(world).is_some_and(|c| c.unit_type() as u32 == base as u32))
-        .map(|u| BaseTile { handle: u.handle(), id: u.id(), tile: (u.rts_fields().mTileX, u.rts_fields().mTileY) })
+        .map(|u| BaseTile { handle: u.key(), id: u.id(), tile: (u.rts_fields().mTileX, u.rts_fields().mTileY) })
         .collect()
 }
 
 /// The transport is detached even if the queue was missing. Relink only
 /// after a successful insertion and its goal owner callback.
 pub(super) struct ReturnToBase {
-    pub unit: u64,
+    pub unit: UnitHandle,
     pub queued: bool,
 }
 impl crate::units::player::PlayerMutation for ReturnToBase {
     type Output = ();
     fn apply_in(self, world: &mut crate::World) {
         if self.queued {
-            crate::units::goals::refresh_both_in(world, self.unit);
+            crate::units::goals::refresh_both_in(world, self.unit.raw_u64());
         }
         let Some(id) = super::unit_id_in(world, self.unit) else { return };
         let Some(unit) = world.units_mut().get_mut(id) else { return };
@@ -486,19 +487,19 @@ impl crate::units::player::PlayerMutation for ReturnToBase {
 pub(super) fn next_idle_passenger(
     world: &crate::World,
     roster: &mut impl Iterator<Item = crate::ids::UnitId>,
-    passengers: &[u64],
-) -> Option<u64> {
+    passengers: &[UnitHandle],
+) -> Option<UnitHandle> {
     roster.find_map(|id| {
         let u = crate::world::UnitView::from_world_id(world, id)?;
-        let complex = u.complex_unit_handle_in(world);
+        let complex = u.complex_key_in(world)?;
         let ty = u.class_in(world)?.unit_type();
-        (complex != 0 && matches!(ty, 0x20 | 0x1e0) && passengers.contains(&complex)).then_some(complex)
+        (matches!(ty, 0x20 | 0x1e0) && passengers.contains(&complex)).then_some(complex)
     })
 }
 
 /// Read the live goal, but only count cargo from the original transport
 /// generation. A callback may have replaced the unit at this handle.
-pub(super) fn empty_load_goal(world: &crate::World, unit: u64, original: Option<crate::ids::UnitId>) -> bool {
+pub(super) fn empty_load_goal(world: &crate::World, unit: UnitHandle, original: Option<crate::ids::UnitId>) -> bool {
     crate::world::UnitView::from_world_handle(world, unit).is_some_and(|u| {
         u.goal_in(world).is_some_and(|g| g.0 == GOAL_LOAD_TRANSPORT) && (u.unit_id() != original || u.cargo_len() == 0)
     })
@@ -882,8 +883,8 @@ mod tests {
         computer.objects.placement =
             Some(std::sync::Arc::new(super::super::placement::EeCpPlacementObj::new(PlayerHandle::fixture(1))));
         p.objects.mTechnologies = Some(crate::ids::TechTreeId::from_parts(0, 1));
-        let (_, unit) = w.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
-        p.objects.mFirstUnit = crate::units::player_objects::UnitPtrHandle::from_raw(unit as usize);
+        let (_, unit) = w.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), false);
+        p.objects.mFirstUnit = crate::units::player_objects::UnitPtrHandle::from_raw(unit.raw());
         let player = w.register_unplaced_player(p);
         let mut cursor = TurnCursor::default();
         assert!(cursor.begin_in(&mut w, player, Some(false)).unwrap().computer().unwrap().fields.mIsStarted);
@@ -903,9 +904,9 @@ mod tests {
         w.player_by_handle_mut(player).unwrap().computer_mut().unwrap().fields.lists_mut().kill.push(3);
         w.unit_ids.register(3, 303);
         cursor.finish_engine();
-        assert_eq!(cursor.next_in(&mut w, player, 7), Some(TurnAction::Kill(303)));
-        assert_eq!(cursor.next_in(&mut w, player, 7), Some(TurnAction::Release(303)));
-        assert_eq!(cursor.next_in(&mut w, player, 7), Some(TurnAction::Kill(202)));
+        assert_eq!(cursor.next_in(&mut w, player, 7), Some(TurnAction::Kill(Some(UnitHandle::fixture(303)))));
+        assert_eq!(cursor.next_in(&mut w, player, 7), Some(TurnAction::Release(Some(UnitHandle::fixture(303)))));
+        assert_eq!(cursor.next_in(&mut w, player, 7), Some(TurnAction::Kill(Some(UnitHandle::fixture(202)))));
     }
 
     #[test]
@@ -913,22 +914,22 @@ mod tests {
         let mut w = crate::World::new();
         let mut p = Box::new(crate::world::Player::new_computer());
         p.computer_mut().unwrap().fields.mLists = Some(Box::default());
-        let (_, unit) = w.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
-        p.objects.mFirstUnit = crate::units::player_objects::UnitPtrHandle::from_raw(unit as usize);
+        let (_, unit) = w.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), false);
+        p.objects.mFirstUnit = crate::units::player_objects::UnitPtrHandle::from_raw(unit.raw());
         let player = w.register_unplaced_player(p);
         let mut cursor = TurnCursor::default();
         assert!(cursor.begin_in(&mut w, player, None).is_some());
         w.player_by_handle_mut(player).unwrap().computer_mut().unwrap().fields.lists_mut().kill.extend([1, 2]);
         w.unit_ids.register(1, 101);
         w.unit_ids.register(2, 202);
-        assert_eq!(cursor.next_in(&mut w, player, 7), Some(TurnAction::Kill(202)));
+        assert_eq!(cursor.next_in(&mut w, player, 7), Some(TurnAction::Kill(Some(UnitHandle::fixture(202)))));
         w.unit_ids.unregister(2, 202);
         w.unit_ids.register(2, 222);
         w.player_by_handle_mut(player).unwrap().computer_mut().unwrap().fields.lists_mut().kill.push(3);
-        assert_eq!(cursor.next_in(&mut w, player, 7), Some(TurnAction::Release(222)));
-        assert_eq!(cursor.next_in(&mut w, player, 7), Some(TurnAction::Kill(101)));
+        assert_eq!(cursor.next_in(&mut w, player, 7), Some(TurnAction::Release(Some(UnitHandle::fixture(222)))));
+        assert_eq!(cursor.next_in(&mut w, player, 7), Some(TurnAction::Kill(Some(UnitHandle::fixture(101)))));
         w.player_by_handle_mut(player).unwrap().computer_mut().unwrap().fields.lists_mut().kill[0] = 2;
-        assert_eq!(cursor.next_in(&mut w, player, 7), Some(TurnAction::Release(222)));
+        assert_eq!(cursor.next_in(&mut w, player, 7), Some(TurnAction::Release(Some(UnitHandle::fixture(222)))));
         assert_eq!(cursor.next_in(&mut w, player, 7), None);
     }
 
@@ -982,7 +983,7 @@ mod tests {
         passenger.fields.mUnitType = 0x20;
         w.unit_classes_mut().insert(class, passenger);
         let insert = |world: &mut crate::World| {
-            let (id, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+            let (id, handle) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), false);
             let u = world.units_mut().get_mut(id).unwrap();
             u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
             u.unit.mComplexUnit = Some(id);
@@ -1008,12 +1009,13 @@ mod tests {
         let mut site = crate::world::UnitClass::new();
         site.fields.mUnitType = crate::unit_ids::EEUnitTypeID::kUnitTypeMechZeusPrototype as _;
         w.unit_classes_mut().insert(class, site);
-        let (id, a) = w.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+        let (id, a) = w.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), false);
         w.units_mut().get_mut(id).unwrap().rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_UNIT;
         w.units_mut().get_mut(id).unwrap().unit.mUnitClass = Some(class);
-        let (other, b) = w.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+        let (other, b) = w.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), false);
         w.units_mut().get_mut(other).unwrap().rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_UNIT;
-        let pairs = [(1, 0), (2, a), (3, a), (4, b), (4, b)];
+        let gone = UnitHandle::fixture(usize::MAX);
+        let pairs = [(gone, gone), (gone, a), (gone, a), (gone, b), (gone, b)];
         let mut cp = Box::new(crate::world::Player::new_computer());
         let mut lists = Box::<crate::cp::lists::EeCpLists>::default();
         lists.list_center(crate::cp::lists::new_center(), false);
@@ -1039,7 +1041,7 @@ mod tests {
         let insert_complex = |w: &mut crate::World| {
             let mut u = Box::new(crate::world::Unit::new(true));
             u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-            let (id, handle) = w.units_mut().insert(u, false);
+            let (id, handle) = w.units_mut().insert_unit(u, false);
             w.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
             (id, handle)
         };
@@ -1048,7 +1050,7 @@ mod tests {
         world.units_mut().get_mut(first).unwrap().rts.mNext = Some(second);
         let mut p = Box::new(crate::world::Player::new_computer());
         p.computer_mut().unwrap().fields.mActive = false;
-        p.objects.mFirstUnit = crate::units::player_objects::UnitPtrHandle::from_raw(handle as usize);
+        p.objects.mFirstUnit = crate::units::player_objects::UnitPtrHandle::from_raw(handle.raw());
         let player = world.register_unplaced_player(p);
         let active = |w: &crate::World| w.player_by_handle(player).unwrap().computer().unwrap().fields.mActive;
         #[derive(Clone, Default)]
@@ -1108,7 +1110,7 @@ mod tests {
         let mut world = crate::World::new();
         let mut unit = Box::new(crate::world::Unit::new(true));
         unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-        let (id, handle) = world.units_mut().insert(unit, false);
+        let (id, handle) = world.units_mut().insert_unit(unit, false);
         ReturnToBase { unit: handle, queued: false }.apply_in(&mut world);
         assert!(!empty_load_goal(&world, handle, Some(id)));
         assert_eq!(world.units().get(id).unwrap().complex.mAIState, 290008);
@@ -1254,12 +1256,12 @@ mod tests {
             u.rts.mTileX = x;
             u.rts.mTileY = 4;
             u.rts.mUnitID = x as u32;
-            w.units_mut().insert(u, false)
+            w.units_mut().insert_unit(u, false)
         };
         let (first, a) = insert(33, Some(class));
         let (missing, _) = insert(8, None);
         let (last, b) = insert(-7, Some(class));
-        owner.objects.mFirstUnit = crate::units::player_objects::UnitPtrHandle::from_raw(a as usize);
+        owner.objects.mFirstUnit = crate::units::player_objects::UnitPtrHandle::from_raw(a.raw());
         w.units_mut().get_mut(first).unwrap().rts.mNext = Some(missing);
         w.units_mut().get_mut(missing).unwrap().rts.mNext = Some(last);
         w.set_player(crate::ids::PlayerId::new(2).unwrap(), Box::new(owner));

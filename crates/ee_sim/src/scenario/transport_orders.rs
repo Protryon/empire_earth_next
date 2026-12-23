@@ -1,6 +1,6 @@
 //! Unit orders issued during scenario tasks. Each effect run owns its pending
 //! load and rejected lists. Unit IDs are resolved again after callbacks.
-use crate::ids::GoalId;
+use crate::ids::{GoalId, UnitHandle};
 use crate::scenario::effect_types::LoadKind;
 use crate::unit_ids::EEUnitActionID::kActionPrepareToMove;
 
@@ -145,7 +145,7 @@ fn matching_goal(kind: LoadKind, current: Option<(u8, GoalId)>) -> Option<GoalId
 enum LoadStep {
     Empty,
     Goal {
-        container: u64,
+        container: Option<UnitHandle>,
         reuse: Option<GoalId>,
     },
     #[cfg(not(test))]
@@ -184,7 +184,7 @@ impl LoadStep {
                 if !carrier.effect().is_some_and(|u| u.transport) {
                     return Self::NotTransport;
                 }
-                let note = carrier.filter_transport(state.task_group().to_raw(), state.lists());
+                let note = carrier.filter_transport(state.task_group(), state.lists());
                 if note.is_on() {
                     return Self::Capture(note);
                 }
@@ -321,17 +321,20 @@ mod live {
             let state = self.ctx.run_state_mut().expect("effect run");
             if let Some(key) = reuse {
                 state.mGoal = Some(key);
+                let units: Vec<_> =
+                    state.lists().load.iter().copied().filter_map(crate::ids::UnitHandle::from_u64).collect();
                 goal_calls::append_load_order(
                     owner,
-                    crate::units::load::AddPassengers::Handles(key, &state.lists().load),
+                    crate::units::load::AddPassengers::Handles(key, &units),
                     sim_world,
                 );
                 return LoadPreparation::Reused;
             }
-            let mut load = std::mem::take(&mut state.lists().load);
+            let load = std::mem::take(&mut state.lists().load);
+            let mut load = UnitHandle::list(load);
             let goal = goal_calls::new_load_in(owner, load_kind(kind), true, container, &mut load, sim_world);
             let state = self.ctx.run_state_mut().expect("effect run");
-            state.lists().load = load;
+            state.lists().load = load.into_iter().map(crate::ids::UnitHandle::raw_u64).collect();
             state.mGoal = Some(goal);
             LoadPreparation::Created
         }
@@ -447,7 +450,15 @@ mod live {
                 sim_world,
                 &target,
                 goal,
-                |sim_world, goal| goal_obj::invoke_in(owner, goal, GoalAction::UnloadCanUnload, (0, 0), sim_world) != 0,
+                |sim_world, goal| {
+                    goal_obj::invoke_in(
+                        owner,
+                        goal,
+                        GoalAction::UnloadCanUnload,
+                        crate::units::rust_goal::GoalArgs::None,
+                        sim_world,
+                    ) != 0
+                },
                 |sim_world, goal| goal_obj::delete_goal_in(owner, goal, sim_world),
                 |sim_world| self.clear_goals(unit, 0, sim_world),
                 |sim_world| location(owner, point, true, sim_world),
@@ -477,7 +488,7 @@ mod tests {
         };
         assert!(matches!(prepare(&mut state), LoadStep::Empty));
         state.lists().load.push(7);
-        assert!(matches!(prepare(&mut state), LoadStep::Goal { container: 0, reuse: None }));
+        assert!(matches!(prepare(&mut state), LoadStep::Goal { container: None, reuse: None }));
         assert_eq!(state.lists().load, [7]);
         assert_eq!(state.lists().rejected, [9]);
     }

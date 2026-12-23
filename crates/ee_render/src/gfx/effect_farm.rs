@@ -1,7 +1,7 @@
 //! The effect manager schedules the farm's simulation steps and projects each
 //! field onto the draw list. The simulation builds the ground and crop triangles,
 //! moves the stalks and attaches collision to the farm independently of draw state.
-//! The draw copies retain the unit opacity and visibility behavior.
+//! It keeps the same triangles for the display (`farm.mesh`), which the queue stores in the two drawn models.
 
 use crate::gestate::{BlendFactor, ZBufferMode};
 use crate::gfx::effect_kinds::EffectKind;
@@ -9,7 +9,7 @@ use ee_base::math::types::{Ge3DPoint, GeTransformation, GeVector};
 use ee_base::math::um;
 
 use crate::gfx::draw_list::DrawList;
-use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts, Effect3DHost};
+use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts, Effect3DHost, NOT_SHOWN};
 use crate::gfx::effect_state::{identity, load_point, save_point, EeGfxEffectRecord, EffectFile, SaveVersion};
 use crate::gfx::effect_volcano::{load_area, save_area};
 use crate::gfx::lighting::EeGfxLighting;
@@ -33,16 +33,71 @@ const CROP_KIND: [u32; 5] = [0, 10, 6, 3, 1];
 /// 0x4bd974: the crop texture by variant (`GetCropFrame`).
 const CROP_FRAME: [u32; 5] = [13, 7, 8, 11, 9];
 
+/// The two surfaces of a field as they are drawn.
+#[derive(Clone, Debug, PartialEq)]
+pub struct EeGfxFarmMesh {
+    ground: Layer,
+    crops: Option<Layer>,
+}
+
+/// One surface: the triangles the simulation built and moves, and what the model needs besides them.
+#[derive(Clone, Debug, PartialEq)]
+struct Layer {
+    vertices: Vec<EeGfxMeshVertex>,
+    triangles: Vec<EeGfxMeshTriangle>,
+    place: GeTransformation,
+    size: f32,
+    /// The graphic object's texture
+    texture: u32,
+    /// Whether the model has the vertices as they are
+    stored: bool,
+}
+
+impl Layer {
+    /// The surface that `build` writes, `(polygons, vertices)` big, in a field of `size` tiles.
+    fn new(
+        (polygons, vertices): (u32, u32),
+        size: f32,
+        texture: u32,
+        build: impl FnOnce(&mut Mesh) -> Ge3DPoint,
+    ) -> Self {
+        let mut vertices = vec![EeGfxMeshVertex::default(); vertices as usize];
+        let mut triangles = vec![EeGfxMeshTriangle::default(); polygons as usize];
+        let place = at(build(&mut Mesh::new(&mut vertices, &mut triangles)));
+        Self { vertices, triangles, place, size, texture, stored: false }
+    }
+
+    /// Store the surface in `model`, which is made on first use.
+    fn store<H: Effect3DHost>(&mut self, model: &mut EeGfxModel, name: &str, h: &mut H, x: &mut DrawList) {
+        if self.stored {
+            return;
+        }
+        if model.is_null() {
+            let (polygons, vertices) = (self.triangles.len() as u32, self.vertices.len() as u32);
+            *model = x.create_model(ModelCounts { polygons, vertices }, name, 1);
+            x.model_reference(*model);
+            x.material_ranges(*model, polygons, vertices);
+        }
+        x.store_mesh(*model, &self.vertices, &self.triangles);
+        x.model_bounds(*model);
+        x.model_transform(*model, &self.place);
+        x.model_scale(*model, self.size);
+        let texture = h.texture_at(self.texture);
+        x.model_texture(*model, texture);
+        self.stored = true;
+    }
+}
+
 /// The farm's state.
 #[derive(Clone, Debug, PartialEq)]
 pub struct EeGfxEffectFarm {
     /// `mArea` (the farm's tiles) and `mCenter` (saved)
     pub area: EeGfxVolcanoArea,
-    /// `mGroundModel` ("farm ground model"; its sub-model 0: the crops), referenced
+    /// `mGroundCopy`, `mCropsCopy`: the drawn models, referenced; made by the queue
     pub ground: EeGfxModel,
-    /// `mGroundCopy`, `mCropsCopy`: the draw copies, referenced
-    pub ground_copy: EeGfxModel,
-    pub crops_copy: EeGfxModel,
+    pub crops: EeGfxModel,
+    /// The field's display meshes (none before the first ground)
+    pub mesh: Option<Box<EeGfxFarmMesh>>,
     pub sway: farm::Sway,
     /// The sway frame the crops' model shows (`None`: upright). The queue brings it up to the simulation's.
     pub drawn_sway: Option<u8>,
@@ -62,7 +117,7 @@ pub struct EeGfxEffectFarm {
     /// the port's (R5a.3): the unit's draw opacity and whether the field is drawn, taken by the queue
     pub draw_opacity: f32,
     pub draw_shown: bool,
-    /// The draw copies preview a move that has not yet reached a simulation step.
+    /// The drawn models preview a move that has not yet reached a simulation step.
     pub preview: Option<(i32, i32, bool)>,
 }
 
@@ -71,8 +126,8 @@ impl Default for EeGfxEffectFarm {
         EeGfxEffectFarm {
             area: EeGfxVolcanoArea::default(),
             ground: EeGfxModel::NULL,
-            ground_copy: EeGfxModel::NULL,
-            crops_copy: EeGfxModel::NULL,
+            crops: EeGfxModel::NULL,
+            mesh: None,
             sway: Default::default(),
             drawn_sway: None,
             pending_heights: None,
@@ -175,176 +230,71 @@ fn at(p: Ge3DPoint) -> GeTransformation {
     t
 }
 
-/// A copy filled with invisible placeholder triangles: polygon 0 holds the last triple's indices (the original set
-/// polygon 0 every time); each triple's points and opacities within the `count` vertices (the original wrote past
-/// the end when `count` is not a multiple of 3: `EEFarmPlaceholder`'s bounds).
-fn placeholders(count: i32, polygons: u32) -> (Vec<EeGfxMeshVertex>, Vec<EeGfxMeshTriangle>) {
-    let mut vertices = vec![EeGfxMeshVertex::default(); count.max(0) as usize];
-    let mut triangles = vec![EeGfxMeshTriangle::default(); polygons as usize];
-    let mut mesh = Mesh::new(&mut vertices, &mut triangles);
-    let points = [
-        Ge3DPoint { x: 0.0, y: 0.0, z: 0.0 },
-        Ge3DPoint { x: 0.0001, y: 0.0, z: 0.0 },
-        Ge3DPoint { x: 0.0, y: 0.0001, z: 0.0 },
-    ];
-    let mut i: i32 = 0;
-    while i < count {
-        let first = i as i64;
-        mesh.triangle(0, [first, first + 1, first + 2]);
-        for (k, p) in points.iter().enumerate() {
-            if i.wrapping_add(k as i32) < count {
-                mesh.point(first + k as i64, *p);
-                mesh.opacity(first + k as i64, 0.0);
-            }
-        }
-        i = i.wrapping_add(3);
-    }
-    (vertices, triangles)
-}
-
-/// `BuildGroundModels` (0x4f04ee): the ground and crop draw copies, sized for the field, filled with placeholders.
-fn build_copies(a: &mut EeGfxEffectFarm, g: &EeGfxGraphicFacts, x: &mut DrawList) {
-    let width = a.area.right - a.area.left;
-    let rl = a.row_length;
-    let polygons = um::floor((width + 1.0) * um::floor(width + 1.0) as f32).wrapping_mul(2) as u32;
-    let vertices = rl.wrapping_mul(rl);
-    a.ground_copy = x.create_model(
-        ModelCounts { polygons, vertices: vertices as u32, sub_models: 0 },
-        "graphics farm ground model",
-        1,
-    );
-    x.model_reference(a.ground_copy);
-    let (v, t) = placeholders(vertices, polygons);
-    x.store_mesh(a.ground_copy, &v, &t);
-    x.material_ranges(a.ground_copy, polygons, vertices as u32);
-    x.model_bounds(a.ground_copy);
-    let w = um::floor(width + 1.0);
-    let rows = g.int_param1;
-    let polygons = w.wrapping_mul(w).wrapping_mul(rows).wrapping_mul(2) as u32;
-    let vertices = rows.wrapping_mul(rl).wrapping_mul(w).wrapping_mul(2);
-    a.crops_copy = x.create_model(
-        ModelCounts { polygons, vertices: vertices as u32, sub_models: 0 },
-        "graphics farm stalk model",
-        1,
-    );
-    x.model_reference(a.crops_copy);
-    let (v, t) = placeholders(vertices, polygons);
-    x.store_mesh(a.crops_copy, &v, &t);
-    x.material_ranges(a.crops_copy, polygons, vertices as u32);
-    x.model_bounds(a.crops_copy);
-}
-
-/// `BuildGroundModel` (0x4ee7cd): the ground mesh over the field's tiles (also into the draw copy), placed; the farm's
-/// crop variant from its first drop site's tile; the ground texture.
-fn build_ground<H: Effect3DHost>(
-    r: &mut EeGfxEffectRecord,
-    h: &mut H,
-    x: &mut DrawList,
-    saved_variant: Option<i32>,
-) -> i32 {
+/// `BuildGroundModel` (0x4ee7cd): the ground mesh over the field's tiles, also for the display, placed; the farm's
+/// crop variant from its first drop site's tile.
+fn build_ground<H: Effect3DHost>(r: &mut EeGfxEffectRecord, h: &mut H, saved_variant: Option<i32>) -> i32 {
     let u = h.farm_unit();
-    // SAFETY: the caller's contract; no reference to the record is kept across a host call
-    let a = f(r);
-    let size = u.tile_size as f32;
-    let (polygons, vertices) = field(a, &u).ground_counts();
-    if !a.ground.is_null() {
-        x.model_dereference(a.ground);
-    }
-    a.preview = None;
-    a.ground = x.create_model(ModelCounts { polygons, vertices, sub_models: 1 }, "farm ground model", 0);
-    x.model_reference(a.ground);
-    let dummy = x.create_sub_model(1, 3, a.ground);
-    x.model_reference(dummy);
-    let (v, t) = placeholders(3, 1);
-    x.store_mesh(dummy, &v, &t);
-    x.material_ranges(dummy, 1, 3);
-    x.material_ranges(a.ground, polygons, vertices);
-    x.material_ranges(a.ground_copy, polygons, vertices);
-    let mut v = vec![EeGfxMeshVertex::default(); vertices as usize];
-    let mut t = vec![EeGfxMeshTriangle::default(); polygons as usize];
-    let mut mesh = Mesh::new(&mut v, &mut t);
-    let (mut surface, mut place) = farm::Surface::ground(&field(a, &u), h.farm_terrain(), Some(&mut mesh));
-    if let Some(heights) = &a.pending_heights {
-        surface.restore_heights(&heights.ground, &mut place, &mut mesh);
-    }
-    let radius = surface.radius() * size;
-    // The unit has no field from here until the next one is installed.
-    h.end_farm();
-    h.with_farm(|farm, _| *farm = Some(Box::new(farm::FarmGeometry::new(surface))));
-    x.store_mesh(a.ground, &v, &t);
-    x.store_mesh(a.ground_copy, &v, &t);
-    x.model_dereference(dummy);
-    x.model_bounds(a.ground);
-    x.model_bounds(a.ground_copy);
-    let transformation = at(place);
-    x.model_transform(a.ground_copy, &transformation);
-    x.model_scale(a.ground_copy, size);
-
-    // SAFETY: as above
-    r.transformation = transformation;
-    h.move_to_transformation(r);
-
-    // SAFETY: as above
-    r.bounding_radius = radius;
     let kind = saved_variant.filter(|&k| (k as usize) < CROP_KIND.len()).unwrap_or_else(|| match h.farm_drop_site() {
         Some((tx, ty)) => TILE_VARIANT[((tx >> 1) & 3) as usize][((ty >> 1) & 3) as usize],
         None => 0,
     });
-    h.farm_set_variant(kind);
-    let texture = h.texture_at(CROP_KIND[kind as usize]);
-    // SAFETY: as above
     let a = f(r);
-    x.model_texture(a.ground, texture);
-    x.model_texture(a.ground_copy, texture);
+    let field = field(a, &u);
+    a.preview = None;
+    let mut built = None;
+    let ground = Layer::new(field.ground_counts(), field.tile_size, CROP_KIND[kind as usize], |mesh| {
+        let (mut surface, mut place) = farm::Surface::ground(&field, h.farm_terrain(), Some(mesh));
+        if let Some(heights) = &a.pending_heights {
+            surface.restore_heights(&heights.ground, &mut place, mesh);
+        }
+        built = Some(surface);
+        place
+    });
+    let surface = built.expect("the ground was built");
+    let radius = surface.radius() * field.tile_size;
+    // The unit has no field from here until the next one is installed.
+    h.end_farm();
+    h.with_farm(|farm, _| *farm = Some(Box::new(farm::FarmGeometry::new(surface))));
+    r.transformation = ground.place;
+    f(r).mesh = Some(Box::new(EeGfxFarmMesh { ground, crops: None }));
+    h.move_to_transformation(r);
+    r.bounding_radius = radius;
+    h.farm_set_variant(kind);
     OK
 }
 
-/// `BuildCrops` (0x4ef5fa): the crop rows as the ground's sub-model (as many rows a tile row as the effect's first int
-/// parameter), also into the draw copy, textured with the variant's crop frame.
-fn build_crops<H: Effect3DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut H, x: &mut DrawList) {
+/// `BuildCrops` (0x4ef5fa): the crop rows on the ground (as many rows a tile row as the effect's first int
+/// parameter), also for the display, textured with the variant's crop frame.
+fn build_crops<H: Effect3DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut H) {
     let u = h.farm_unit();
-    // SAFETY: the caller's contract; no reference to the record is kept across a host call
     let a = f(r);
-    let size = u.tile_size as f32;
+    let field = field(a, &u);
     let rows = g.int_param1 as u32;
-    let (polygons, vertices) = field(a, &u).crop_counts(rows);
-    let model = x.create_sub_model(polygons, vertices, a.ground);
-    x.material_ranges(model, polygons, vertices);
-    x.material_ranges(a.crops_copy, polygons, vertices);
-    let mut v = vec![EeGfxMeshVertex::default(); vertices as usize];
-    let mut t = vec![EeGfxMeshTriangle::default(); polygons as usize];
-    let mut mesh = Mesh::new(&mut v, &mut t);
-    let (mut surface, mut place) = farm::Surface::crops(&field(a, &u), rows, g.size, h.farm_terrain(), Some(&mut mesh));
-    if let Some(heights) = a.pending_heights.as_ref().and_then(|h| h.crops.as_ref()) {
-        surface.restore_heights(heights, &mut place, &mut mesh);
-    }
-    // A failed media setup can leave no ground to attach this child to.
+    let mut built = None;
+    let crops = Layer::new(field.crop_counts(rows), field.tile_size, crop_frame(&u), |mesh| {
+        let (mut surface, mut place) = farm::Surface::crops(&field, rows, g.size, h.farm_terrain(), Some(mesh));
+        if let Some(heights) = a.pending_heights.as_ref().and_then(|h| h.crops.as_ref()) {
+            surface.restore_heights(heights, &mut place, mesh);
+        }
+        built = Some(surface);
+        place
+    });
+    // A failed media setup can leave no ground to attach the crops to.
+    let Some(mesh) = &mut a.mesh else { return };
+    mesh.crops = Some(crops);
+    a.drawn_sway = None;
     h.with_farm(|farm, _| {
-        if let Some(farm) = farm {
+        if let (Some(farm), Some(surface)) = (farm, built) {
             farm.replace_crops(surface);
         }
     });
-    a.drawn_sway = None;
-    x.store_mesh(model, &v, &t);
-    x.store_mesh(a.crops_copy, &v, &t);
-    x.model_bounds(model);
-    x.model_bounds(a.crops_copy);
-    let transformation = at(place);
-    x.model_transform(a.crops_copy, &transformation);
-    x.model_scale(a.crops_copy, size);
-    let crops_copy = a.crops_copy;
-    let frame = crop_frame(&h.farm_unit());
-    let texture = h.texture_at(frame);
-    x.texture_wrap(texture);
-    x.model_texture(model, texture);
-    x.model_texture(crops_copy, texture);
 }
 
-/// `SetUp` (0x4f0c04): the graphic, the ground model, the sway reset; crops once the farm is built.
-fn set_up<H: Effect3DHost>(r: &mut EeGfxEffectRecord, h: &mut H, x: &mut DrawList) -> i32 {
+/// `SetUp` (0x4f0c04): the graphic, the ground, the sway reset; crops once the farm is built.
+fn set_up<H: Effect3DHost>(r: &mut EeGfxEffectRecord, h: &mut H) -> i32 {
     let mut result = h.load_media();
     if result == OK {
-        result = build_ground(r, h, x, None);
+        result = build_ground(r, h, None);
     }
     let built = h.farm_unit().built;
     // SAFETY: the caller's contract
@@ -370,55 +320,56 @@ fn preview_move(
     let mut moved = EeGfxEffectFarm::default();
     place_area(&mut moved, u);
     let field = field(&moved, u);
-    let (polygons, vertices) = field.ground_counts();
-    let mut v = vec![EeGfxMeshVertex::default(); vertices as usize];
-    let mut t = vec![EeGfxMeshTriangle::default(); polygons as usize];
-    let place = farm::ground(&field, terrain, &mut Mesh::new(&mut v, &mut t));
-    x.store_mesh(a.ground_copy, &v, &t);
-    x.model_bounds(a.ground_copy);
-    if a.has_crops {
+    let ground = Layer::new(field.ground_counts(), field.tile_size, 0, |mesh| farm::ground(&field, terrain, mesh));
+    x.store_mesh(a.ground, &ground.vertices, &ground.triangles);
+    x.model_bounds(a.ground);
+    if !a.crops.is_null() {
         let rows = g.int_param1 as u32;
-        let (polygons, vertices) = field.crop_counts(rows);
-        let mut v = vec![EeGfxMeshVertex::default(); vertices as usize];
-        let mut t = vec![EeGfxMeshTriangle::default(); polygons as usize];
-        farm::crops(&field, rows, g.size, terrain, &mut Mesh::new(&mut v, &mut t));
-        x.store_mesh(a.crops_copy, &v, &t);
-        x.model_bounds(a.crops_copy);
+        let crops = Layer::new(field.crop_counts(rows), field.tile_size, 0, |mesh| {
+            farm::crops(&field, rows, g.size, terrain, mesh)
+        });
+        x.store_mesh(a.crops, &crops.vertices, &crops.triangles);
+        x.model_bounds(a.crops);
     }
-    position_copies(x, a, &at(place), field.tile_size);
+    for model in [a.ground, a.crops] {
+        x.model_transform(model, &ground.place);
+        x.model_scale(model, field.tile_size);
+    }
     a.preview = Some(tile);
-}
-
-fn position_copies(x: &mut DrawList, a: &EeGfxEffectFarm, position: &GeTransformation, size: f32) {
-    for model in [a.ground_copy, a.crops_copy] {
-        x.model_transform(model, position);
-        x.model_scale(model, size);
-    }
 }
 
 /// Take the crops' pose from the simulation. Steps move only the simulation's
 /// geometry, so a field that is never drawn costs no model updates.
-fn show_sway<H: Effect3DHost>(a: &mut EeGfxEffectFarm, crops: EeGfxModel, h: &mut H, x: &mut DrawList) {
+fn show_sway<H: Effect3DHost>(a: &mut EeGfxEffectFarm, h: &mut H, x: &mut DrawList) {
     if a.drawn_sway == a.sway.frame {
         return;
     }
+    let Some(crops) = a.mesh.as_mut().and_then(|mesh| mesh.crops.as_mut()) else { return };
+    // The model of a previewed move is not the field's.
+    crops.stored &= a.preview.is_none();
     h.with_farm(|geometry, _| {
         let Some(geometry) = geometry else { return };
-        for (i, point) in geometry.crop_points().iter().enumerate() {
-            x.set_vertex_point(crops, i as u32, point);
+        for (i, (vertex, point)) in crops.vertices.iter_mut().zip(geometry.crop_points()).enumerate() {
+            vertex.point = point;
+            if crops.stored {
+                x.set_vertex_point(a.crops, i as u32, &point);
+            }
+        }
+        if crops.stored {
+            x.model_bounds(a.crops);
         }
         a.drawn_sway = a.sway.frame;
     });
 }
 
 /// `ElevationChanged` rebuilds the field and reloads its media.
-fn rebuild<H: Effect3DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut H, x: &mut DrawList) {
+fn rebuild<H: Effect3DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut H) {
     let u = h.farm_unit();
     // SAFETY: the caller's contract
     place_area(f(r), &u);
-    set_up(r, h, x);
+    set_up(r, h);
     if h.farm_unit().built {
-        build_crops(r, g, h, x);
+        build_crops(r, g, h);
     }
 }
 
@@ -435,14 +386,14 @@ pub fn farm_effect<H: Effect3DHost>(
 ) -> i32 {
     // SAFETY (every access below): the function's contract; no reference to the record is kept across a host call
     match op {
-        // 0x4ee64c: the area, the flags, the draw copies
+        // 0x4ee64c: the area, the flags
         EeGfxEffect3DOp::Create => {
             let u = h.farm_unit();
             let a = f(r);
             place_area(a, &u);
             a.ground = EeGfxModel::NULL;
-            a.ground_copy = EeGfxModel::NULL;
-            a.crops_copy = EeGfxModel::NULL;
+            a.crops = EeGfxModel::NULL;
+            a.mesh = None;
             a.bb4 = false;
             a.rebuild = true;
             a.has_crops = false;
@@ -452,15 +403,14 @@ pub fn farm_effect<H: Effect3DHost>(
             a.draw_shown = false;
             a.preview = None;
             a.pending_heights = None;
-            build_copies(a, g, x);
             OK
         }
-        EeGfxEffect3DOp::SetUp => set_up(r, h, x),
+        EeGfxEffect3DOp::SetUp => set_up(r, h),
         EeGfxEffect3DOp::Rebuild => {
-            rebuild(r, g, h, x);
+            rebuild(r, g, h);
             OK
         }
-        // 0x4f0f26: after the base's pointers, the area clamped to the farm's size, the models rebuilt
+        // 0x4f0f26: after the base's pointers, the area clamped to the farm's size, the field rebuilt
         EeGfxEffect3DOp::Repair => {
             let u = h.farm_unit();
             let a = f(r);
@@ -481,15 +431,14 @@ pub fn farm_effect<H: Effect3DHost>(
                     return ee_base::fs::Error::Failed.code();
                 }
             }
-            build_copies(a, g, x);
             // The first drop site can change after construction. Its current
             // tile can select a different crop animation and freeze a moving
             // collision mesh on reload. The unit already saved its variant.
-            let result = build_ground(r, h, x, Some(u.cloaked));
+            let result = build_ground(r, h, Some(u.cloaked));
             let built = h.farm_unit().built;
             f(r).has_crops = built;
             if built {
-                build_crops(r, g, h, x);
+                build_crops(r, g, h);
                 f(r).rebuild = false;
             } else {
                 f(r).rebuild = true;
@@ -509,12 +458,11 @@ pub fn farm_effect<H: Effect3DHost>(
             h.install_farm(field_model);
             result
         }
-        // 0x4f02e7: the draw copies refreshed, queue 0, the draw's reads of the unit
+        // 0x4f02e7: the drawn models refreshed, queue 0, the draw's reads of the unit
         EeGfxEffect3DOp::Queue => {
             let result = h.base_queue(r);
-            let a = f(r);
-            if result != OK || a.ground_copy.is_null() || a.crops_copy.is_null() {
-                return 10;
+            if result != OK || f(r).mesh.is_none() || !h.media_loaded() {
+                return NOT_SHOWN;
             }
             let built = h.farm_doppelganger();
             let a = f(r);
@@ -527,22 +475,28 @@ pub fn farm_effect<H: Effect3DHost>(
             }
             let u = h.farm_unit();
             let placed = u.tile_x != OFF_MAP && u.tile_y != OFF_MAP;
-            let position = r.transformation;
             let a = f(r);
-            if g.free_camera && placed && has_moved(a, &u) {
+            let moving = g.free_camera && placed && has_moved(a, &u);
+            show_sway(a, h, x);
+            if let Some(mesh) = &mut a.mesh {
+                if !moving && a.preview.is_some() {
+                    mesh.ground.stored = false;
+                    mesh.crops.iter_mut().for_each(|crops| crops.stored = false);
+                }
+                if !mesh.ground.stored || mesh.crops.as_ref().is_some_and(|crops| !crops.stored) {
+                    a.preview = None;
+                }
+                mesh.ground.store(&mut a.ground, "graphics farm ground model", h, x);
+                if let Some(crops) = &mut mesh.crops {
+                    if !crops.stored {
+                        let texture = h.texture_at(crops.texture);
+                        x.texture_wrap(texture);
+                    }
+                    crops.store(&mut a.crops, "graphics farm stalk model", h, x);
+                }
+            }
+            if moving {
                 preview_move(a, &u, g, h.farm_terrain(), x);
-            } else {
-                if a.preview.take().is_some() {
-                    position_copies(x, a, &position, u.tile_size as f32);
-                }
-                if a.has_crops {
-                    let crops = x.sub_model(a.ground, 0);
-                    show_sway(a, crops, h, x);
-                    x.copy_vertices(crops, a.crops_copy, false);
-                    x.model_bounds(a.crops_copy);
-                }
-                x.copy_vertices(a.ground, a.ground_copy, true);
-                x.model_bounds(a.ground_copy);
             }
             h.queue(0);
             let opacity = h.farm_opacity(f(r).draw_opacity);
@@ -564,11 +518,15 @@ pub fn farm_effect<H: Effect3DHost>(
             x.set_blending(BlendFactor::SrcAlpha, BlendFactor::InvSrcAlpha);
             x.set_shading_source(0);
             x.lighting(if a.doppelganger { EeGfxLighting::DimUnit } else { EeGfxLighting::Terrain });
-            x.model_opacity(a.ground_copy, a.draw_opacity);
-            x.model_opacity(a.crops_copy, a.draw_opacity);
-            let mut result = x.model_draw(a.ground_copy, 1.0);
-            if a.draw_crops {
-                result = x.model_draw(a.crops_copy, 1.0);
+            x.model_opacity(a.ground, a.draw_opacity);
+            // A field that was never finished has no crops, though a player can remember it with them.
+            let crops = !a.crops.is_null();
+            if crops {
+                x.model_opacity(a.crops, a.draw_opacity);
+            }
+            let mut result = x.model_draw(a.ground, 1.0);
+            if a.draw_crops && crops {
+                result = x.model_draw(a.crops, 1.0);
             }
             x.set_alpha_ref(alpha_ref);
             x.set_zbuffer(zbuffer);
@@ -594,7 +552,7 @@ pub fn farm_effect<H: Effect3DHost>(
                 && h.with_farm(|geometry, _| geometry.is_some())
             {
                 place_area(f(r), &u);
-                build_ground(r, h, x, None);
+                build_ground(r, h, None);
                 f(r).sway = Default::default();
                 f(r).rebuild = true;
                 h.farm_unit()
@@ -603,7 +561,7 @@ pub fn farm_effect<H: Effect3DHost>(
             };
             let a = f(r);
             if a.rebuild && u.built {
-                build_crops(r, g, h, x);
+                build_crops(r, g, h);
                 f(r).rebuild = false;
             }
             let a = f(r);

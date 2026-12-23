@@ -1,4 +1,4 @@
-use super::publication::{Created, ImageStore};
+use super::publication::ImageStore;
 use super::*;
 use ee_base::fs::field_io::BufferIo;
 use std::collections::BTreeMap;
@@ -30,11 +30,6 @@ fn tile(x: i64, y: i64) -> u64 {
     1000 + (x as u64) * 100 + y as u64
 }
 
-impl crate::units::dm_dop::ImageRecord for World {
-    fn media(&mut self, _: crate::units::dm_dop::ImageMedia, _: bool, _sim_world: &mut crate::World) {
-        unreachable!()
-    }
-}
 impl ImageManager for World {
     fn publish(&mut self, mut walk: ImageWalk, sim_world: &mut crate::World) {
         let mut step = PublicationStep::Create;
@@ -57,9 +52,6 @@ impl ImageManager for World {
     }
 }
 impl ImageStore for World {
-    fn place_image(&mut self, _: u64, _: crate::units::dop_file::PlaceImage) {
-        unreachable!()
-    }
     fn change_tiles(&mut self, image: u64, footprint: Footprint) {
         footprint.visit(self.image(image), footprint.origin(self), |x, y| {
             let t = self.tile_at(x, y);
@@ -74,7 +66,7 @@ impl ImageStore for World {
             }
         })
     }
-    fn create_image(&mut self, ImageSource { unit, player }: ImageSource) -> Created {
+    fn create_image(&mut self, ImageSource { unit, player }: ImageSource) -> u64 {
         let info = self.source(unit);
         let complex = info.complex != 0 || info.size > 1;
         self.log.push(Event::New(complex));
@@ -85,7 +77,7 @@ impl ImageStore for World {
         image.player = player;
         image.unit = unit;
         image.size = self.sources[&unit].size;
-        Created { id: d, media: None, place: None }
+        d
     }
 }
 impl Records for World {
@@ -336,6 +328,39 @@ fn unregistering_frees_the_players_doppelgangers_everywhere() {
     assert_eq!(w.tiles[&tile(1, 0)], [601]);
     assert_eq!(w.log, [Event::Dispose(600, false)]);
     assert_eq!(w.scopes.get(), 0);
+}
+
+#[test]
+fn a_player_replaced_by_a_load_finds_its_images_on_its_own_map() {
+    let mut world = crate::World::new();
+    let player = world.register_unplaced_player(Box::new(crate::world::Player::new()));
+    let image = world.register_doppelganger(Default::default());
+    let mut map = |image: Option<crate::ids::DoppelgangerId>| {
+        let mut map = Box::new(crate::world::Map::new(1.0));
+        map.rts.mSize = 1;
+        map.rts.mU19561C = 1;
+        map.reserve_tiles(1);
+        map.reset_grid(1);
+        let (index, _) = map.take_next_tile(0.0).unwrap();
+        map.set_grid_slot(0, 0, Some(index));
+        if let Some(id) = image {
+            map.tile_mut(0, 0).unwrap().add_doppelganger(id);
+        }
+        world.install_map(map)
+    };
+    let old = map(Some(image));
+    let loaded = map(None);
+    world.rts_record.mMap = old as usize;
+    world.set_standalone_rate(20, 1.);
+    world.doppelganger_mut(image).unwrap().base.mPlayer =
+        crate::units::player_objects::HumanPlayerHandle::from_raw(player.raw());
+    let _ = crate::units::ffi::set_clearing_in(&mut world, true);
+    let found = ImageSweep::prepare(&world, player.raw_u64()).pending.map(|(image, ..)| image);
+    assert_eq!(found, Some(image.to_raw()));
+    assert!(world.remove_map(old).is_some());
+    assert!(world.map().is_none(), "nothing of the outgoing game touches the loaded map");
+    let _ = crate::units::ffi::set_clearing_in(&mut world, false);
+    assert_eq!(world.map().unwrap().as_handle(), loaded);
 }
 
 #[test]

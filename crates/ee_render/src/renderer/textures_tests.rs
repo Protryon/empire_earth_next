@@ -120,15 +120,15 @@ fn one_unlocked_pack_read_supplies_all_frames_and_their_distinct_loads() {
         })
         .unwrap();
     assert_eq!(reads, 1);
+    let load = TextureLoad { drop_levels: 1, mip_maps: true, opaque: true };
+    let first = library.named(r"textures-4x\fire", load, || panic!("read twice")).unwrap();
+    let bare = TextureLoad { drop_levels: 0, mip_maps: false, opaque: true };
+    let second = library.named(r"textures-4x\fire@1", bare, || panic!("read twice")).unwrap();
     let mut tables = library.lock();
     let TextureTables { textures, animated } = &mut *tables;
-    let load = TextureLoad { drop_levels: 1, mip_maps: true, opaque: true };
     assert_eq!(animated.loaded_as(anim), Some((r"textures\Fire", TextureLoad { drop_levels: 0, ..load })));
     assert_eq!(animated.packed_as(anim), Some((r"textures-4x\Fire", load)));
     assert_eq!(animated.frame_count(anim), 2);
-    let first = textures.named(r"textures-4x\fire", load, || panic!("read twice")).unwrap();
-    let bare = TextureLoad { drop_levels: 0, mip_maps: false, opaque: true };
-    let second = textures.named(r"textures-4x\fire@1", bare, || panic!("read twice")).unwrap();
     for (frame, id) in [(0, first), (1, second)] {
         animated.set_frame(anim, frame);
         assert_eq!(animated.resolve(MaterialTexture::current(anim)), Some((Some(id), stage)));
@@ -155,7 +155,7 @@ fn grid_fallback_uses_only_frame_zero_and_preserves_cached_hits_and_misses() {
     let again = load(r"textures\fire").unwrap();
     assert_ne!(id, again);
     assert_eq!(library.textures().len(), 1);
-    library.textures().named(r"textures\missing", TextureLoad::default(), || None);
+    library.named(r"textures\missing", TextureLoad::default(), || None);
     assert_eq!(load(r"textures\missing"), None);
     assert_eq!(library.textures().len(), 1);
 }
@@ -182,6 +182,20 @@ fn overlapping_loads_share_the_winner_and_balance_both_uses() {
     animated.release_loaded(outer);
     animated.release_loaded(outer);
     assert_eq!(animated.use_loaded(name), None);
+}
+
+#[test]
+fn overlapping_loads_of_one_name_keep_the_first_texture() {
+    let library = TextureLibrary::default();
+    let load = TextureLoad::default();
+    let mut winner = None;
+    let outer = library.named("fire", load, || {
+        winner = library.named("FIRE", load, || Some(model_png()));
+        Some(model_png())
+    });
+    assert!(outer.is_some());
+    assert_eq!(winner, outer);
+    assert_eq!(library.textures().len(), 1);
 }
 
 #[test]

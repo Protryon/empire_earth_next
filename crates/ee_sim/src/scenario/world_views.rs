@@ -4,7 +4,7 @@
 // the records keep the C++ member names; c_long/c_ulong are 32 bits on Windows
 #![allow(non_snake_case, clippy::unnecessary_cast)]
 
-use crate::ids::{PlayerHandle, UnitClassHandle};
+use crate::ids::{PlayerHandle, UnitClassHandle, UnitHandle, UnitHandleKey};
 use crate::scenario::host::ScenarioRead;
 use crate::world::graphic_effects::GraphicEffectId;
 
@@ -31,37 +31,42 @@ pub(crate) fn write_world<R>(f: impl FnOnce(&mut crate::World) -> R) -> R {
 }
 
 /// Resolves a unit handle to its typed [`crate::ids::UnitId`] against `w`.
-pub(crate) fn unit_id_in(w: &crate::World, handle: u64) -> Option<crate::ids::UnitId> {
+pub(crate) fn unit_id_in(w: &crate::World, handle: impl UnitHandleKey) -> Option<crate::ids::UnitId> {
     w.units().id_of_handle(handle)
 }
 
 /// Resolves a unit's complex unit `(handle, UnitId)` from its [`crate::ids::UnitId`] against `w`.
-pub(crate) fn complex_of_id_in(w: &crate::World, id: crate::ids::UnitId) -> Option<(u64, crate::ids::UnitId)> {
+pub(crate) fn complex_of_id_in(w: &crate::World, id: crate::ids::UnitId) -> Option<(UnitHandle, crate::ids::UnitId)> {
     let cid = w.units().get(id)?.unit.mComplexUnit?;
-    let ch = w.units().handle_of(cid)?;
+    let ch = w.units().key_of(cid)?;
     Some((ch, cid))
 }
 
 /// A staged player can have a different unit for a saved ID than the global
 /// command registry. Resolve its bucket and the complex part in the same arena.
 pub(super) enum ScenarioUnit {
-    Handle(u64),
+    Handle(Option<UnitHandle>),
     PlayerBucket(u32),
 }
 
-impl From<u64> for ScenarioUnit {
-    fn from(handle: u64) -> Self {
+impl From<UnitHandle> for ScenarioUnit {
+    fn from(handle: UnitHandle) -> Self {
+        Self::Handle(Some(handle))
+    }
+}
+
+impl From<Option<UnitHandle>> for ScenarioUnit {
+    fn from(handle: Option<UnitHandle>) -> Self {
         Self::Handle(handle)
     }
 }
 
 impl ScenarioUnit {
-    pub(super) fn complex_in(self, world: &crate::World) -> Option<(u64, crate::ids::UnitId)> {
-        let handle = self.handle(world);
-        complex_of_id_in(world, unit_id_in(world, handle)?)
+    pub(super) fn complex_in(self, world: &crate::World) -> Option<(UnitHandle, crate::ids::UnitId)> {
+        complex_of_id_in(world, unit_id_in(world, self.handle(world))?)
     }
 
-    fn handle(self, world: &crate::World) -> u64 {
+    fn handle(self, world: &crate::World) -> Option<UnitHandle> {
         match self {
             Self::Handle(handle) => handle,
             Self::PlayerBucket(id) => super::unit_views::SavedUnit::resolve(world, id).handle,
@@ -151,7 +156,7 @@ impl<'a, 'view> ScenarioEdit<'a, 'view> {
             PopulationSeat::Installed { slot, rules: rules.expect("validated population condition") }
         } else {
             let Some(player) = self.view().and_then(|view| view.player_key(slot as usize)) else { return 0 };
-            PopulationSeat::Player(player.raw_u64())
+            PopulationSeat::Player(player)
         };
         seat.limit(self.world)
     }
@@ -401,7 +406,7 @@ impl<'a, 'view> ScenarioEdit<'a, 'view> {
         state: &mut super::run_state::EeScenarioRunState,
         members: &super::group_orders::Members<'_>,
         index: usize,
-    ) -> Option<u64> {
+    ) -> Option<Option<UnitHandle>> {
         members.next_member(self.world, state, index, self.header)
     }
 
@@ -495,7 +500,7 @@ impl<'a, 'view> ScenarioEdit<'a, 'view> {
         {
             self.world.emit_effect(EffectRequest {
                 graphic_effect: graphic.handle() as u64,
-                place: EffectPlace::Unit { unit: *unit, keeps_unit: false, tag_point: 0, goal_index: 0 },
+                place: EffectPlace::Unit { unit: Some(*unit), keeps_unit: false, tag_point: 0, goal_index: 0 },
             });
             Some(GraphicTarget::IconQueued)
         } else {
@@ -548,7 +553,10 @@ impl<'a, 'view> ScenarioEdit<'a, 'view> {
     }
 }
 
-pub(super) fn unit_transform(world: &crate::World, handle: u64) -> Option<ee_base::math::types::GeTransformation> {
+pub(super) fn unit_transform(
+    world: &crate::World,
+    handle: impl UnitHandleKey,
+) -> Option<ee_base::math::types::GeTransformation> {
     let complex = UnitView::from_world_handle(world, handle)?.complex_unit_in(world)?;
     Some(ee_base::math::types::GeTransformation { m: complex.transform_in(world) })
 }
@@ -585,7 +593,7 @@ impl super::media_effects::FlareTarget {
 }
 
 /// A flare follows a carried unit to its container. An absent tile suppresses it.
-pub(super) fn flare_tile(world: &crate::World, handle: u64) -> Option<(i32, i32)> {
+pub(super) fn flare_tile(world: &crate::World, handle: impl UnitHandleKey) -> Option<(i32, i32)> {
     let unit = UnitView::from_world_handle(world, handle)?;
     let complex = unit.complex_unit_in(world)?;
     let target = match complex.container_id() {
@@ -642,7 +650,11 @@ fn player_index(w: &WorldView, player: Option<PlayerHandle>) -> i32 {
     result
 }
 
-pub(super) fn effect_unit_in(world: &crate::World, view: Option<&WorldView>, handle: u64) -> Option<EffectUnit> {
+pub(super) fn effect_unit_in(
+    world: &crate::World,
+    view: Option<&WorldView>,
+    handle: impl UnitHandleKey,
+) -> Option<EffectUnit> {
     let u = UnitView::from_world_handle(world, handle)?;
     let complex = u.complex_unit_in(world);
     let class = u.class_in(world);
@@ -651,7 +663,7 @@ pub(super) fn effect_unit_in(world: &crate::World, view: Option<&WorldView>, han
     let (x, y) = u.tile_xy();
     Some(EffectUnit {
         id: u.id(),
-        complex_handle: complex.map_or(0, |c| c.handle()),
+        complex_handle: complex.map(|c| c.key()),
         turns: u
             .unit_fields()
             .mComplexUnit
@@ -689,16 +701,16 @@ pub(super) fn effect_unit_in(world: &crate::World, view: Option<&WorldView>, han
 
 /// Read one unit and its linked records under a single world borrow. The part
 /// owns resource amounts, while its complex owner owns the runtime counters.
-pub(super) fn change_state(world: &crate::World, handle: u64) -> Option<ChangeState> {
+pub(super) fn change_state(world: &crate::World, handle: impl UnitHandleKey) -> Option<ChangeState> {
     let u = UnitView::from_world_handle(world, handle)?;
     let c = u.complex_unit_in(world);
     let k = u.class_in(world).map(|k| &k.unit_class().fields);
     let s = u.stats().map(|s| &s.upgrade().fields);
     Some(ChangeState {
         complex: c.is_some(),
-        complex_handle: c.map_or(0, |unit| unit.handle()),
+        complex_handle: c.map(|unit| unit.key()),
         animation: c.map_or_else(Animation::default, |unit| Animation {
-            complex: unit.handle(),
+            complex: Some(unit.key()),
             animation: i64::from(unit.complex_fields().mAnimation),
             frame: unit.model_frame_in(world) as i64,
         }),
@@ -744,7 +756,7 @@ pub(super) enum UnitEdit {
 }
 
 impl UnitEdit {
-    pub(super) fn apply(self, world: &mut crate::World, handle: u64) -> Option<i64> {
+    pub(super) fn apply(self, world: &mut crate::World, handle: impl UnitHandleKey) -> Option<i64> {
         let id = unit_id_in(world, handle);
         let units = world.units_mut();
         let complex = |id| units.get(id)?.unit.mComplexUnit;
@@ -784,7 +796,10 @@ impl UnitEdit {
     }
 }
 
-pub(super) fn object_unit(world: &crate::World, handle: u64) -> Option<crate::scenario::host::ObjectUnit> {
+pub(super) fn object_unit(
+    world: &crate::World,
+    handle: impl UnitHandleKey,
+) -> Option<crate::scenario::host::ObjectUnit> {
     use crate::scenario::host::ObjectUnit;
     let u = UnitView::from_world_handle(world, handle)?;
     let alive = u.hit_points() as i32 > 0;
@@ -794,10 +809,7 @@ pub(super) fn object_unit(world: &crate::World, handle: u64) -> Option<crate::sc
         alive,
         tree,
         complex: complex.is_some(),
-        part: complex
-            .and_then(|c| c.previous_part_id())
-            .and_then(|id| world.units().handle_of(id))
-            .is_some_and(|handle| handle != 0),
+        part: complex.and_then(|c| c.previous_part_id()).is_some_and(|id| world.units().contains(id)),
     })
 }
 
@@ -828,7 +840,7 @@ impl super::objeval::Members for ObjectMembers<'_, '_, '_> {
     fn visible(&self, player: i32, id: i32) -> bool {
         let slot = self.edit.recipient(player).map(|p| p.key());
         let handle = super::unit_views::SavedUnit::resolve(self.edit.world, id as u32).handle;
-        crate::combat::leaves::seen_by_in(self.edit.world, crate::ids::UnitHandle::from_u64(handle), Some(slot), false)
+        crate::combat::leaves::seen_by_in(self.edit.world, handle, Some(slot), false)
     }
 }
 
@@ -891,9 +903,7 @@ pub(super) fn matching_parent_units(
             if UnitView::from_world_handle(world, saved.handle).is_none() {
                 return false;
             }
-            let handle = view.map_or(saved.handle, |v| {
-                crate::ids::UnitHandle::opt_u64(crate::units::uu_cases::world_unit_in_view(world, v, id))
-            });
+            let handle = view.map_or(saved.handle, |v| crate::units::uu_cases::world_unit_in_view(world, v, id));
             let unit = UnitView::from_world_handle(world, handle);
             let class = unit.as_ref().and_then(|u| u.class_in(world)).map_or(0, |class| class.unit_type() as u32);
             super::object::accepts_class(&mut catalog, &filter, class, sim_world)
@@ -907,11 +917,11 @@ pub(super) fn map_size(map: crate::world::MapView<'_>) -> (i32, i32) {
     (r.mL195610 as i32, r.mL195614 as i32)
 }
 
-pub(super) fn unit_tile(world: &crate::World, handle: u64) -> (i32, i32) {
+pub(super) fn unit_tile(world: &crate::World, handle: impl UnitHandleKey) -> (i32, i32) {
     world.units().get_by_handle(handle).map(|u| (u.rts.mTileX as i32, u.rts.mTileY as i32)).unwrap_or_default()
 }
 
-pub(super) fn line_of_sight(world: &crate::World, handle: u64) -> f32 {
+pub(super) fn line_of_sight(world: &crate::World, handle: impl UnitHandleKey) -> f32 {
     let Some(c) = UnitView::from_world_handle(world, handle).and_then(|u| u.complex_unit_in(world)) else {
         return 0.;
     };
@@ -943,6 +953,7 @@ pub(super) fn placement_source(
     }
 }
 
+/// The unit of a saved ID in the players of a retained view.
 pub(super) fn published_manager(view: Option<WorldView<'_>>) -> Option<crate::ids::ScenarioManagerId> {
     crate::ids::ScenarioManagerId::from_raw(view?.fields().get().mScenarioManager as usize as u64)
 }
@@ -1031,9 +1042,8 @@ impl<'a> ScenarioRecords<'a> {
         let saved = self.saved(id);
         let unit = object_unit(self.world, saved.handle).filter(|&u| check.eligible(u))?;
         let command = if fields.mHasStateCheck != 0 && unit.complex {
-            let handle = self.view.map_or(saved.handle, |v| {
-                crate::ids::UnitHandle::opt_u64(crate::units::uu_cases::world_unit_in_view(self.world, v, id))
-            });
+            let handle =
+                self.view.map_or(saved.handle, |v| crate::units::uu_cases::world_unit_in_view(self.world, v, id));
             UnitView::from_world_handle(self.world, handle)
                 .and_then(|u| u.complex_unit_in(self.world))
                 .map_or(0, |c| c.command_type() as u32)
@@ -1113,7 +1123,7 @@ impl<'a> ScenarioRecords<'a> {
             return self.saved(unit).attribute(attribute, percent);
         }
         let handle = crate::units::uu_cases::world_unit_in_view(self.world, self.view.expect("live world"), unit);
-        super::unit_views::read_attribute(self.world, crate::ids::UnitHandle::opt_u64(handle), attribute, percent)
+        super::unit_views::read_attribute(self.world, handle, attribute, percent)
     }
 
     pub(super) fn placement_sources(&self, object: usize, mode: u32) -> Vec<super::placement::PlacementSource> {
@@ -1124,13 +1134,13 @@ impl<'a> ScenarioRecords<'a> {
 
     /// Resolve the active part and its complex unit without passing the
     /// arena through to order handlers.
-    pub(super) fn complex(&self, source: impl Into<ScenarioUnit>) -> Option<(u64, &'a crate::world::Unit)> {
+    pub(super) fn complex(&self, source: impl Into<ScenarioUnit>) -> Option<(UnitHandle, &'a crate::world::Unit)> {
         let (handle, id) = source.into().complex_in(self.world)?;
         self.world.units().get(id).map(|unit| (handle, unit))
     }
 
-    pub(super) fn complex_handle(&self, id: u32) -> u64 {
-        self.complex(ScenarioUnit::PlayerBucket(id)).map_or(0, |(handle, _)| handle)
+    pub(super) fn complex_handle(&self, id: u32) -> Option<UnitHandle> {
+        self.complex(ScenarioUnit::PlayerBucket(id)).map(|(handle, _)| handle)
     }
 
     /// Garrison orders keep the group's order and its missing slots. Resolve
@@ -1141,20 +1151,20 @@ impl<'a> ScenarioRecords<'a> {
             return;
         };
         let members = crate::units::group_obj::members(self.world, group);
-        load.extend(members.iter().map(|&unit| self.complex_handle(self.member_id(unit.raw_u64()))));
+        load.extend(members.iter().map(|&unit| UnitHandle::opt_u64(self.complex_handle(self.member_id(unit)))));
     }
 
     /// Decide whether to reuse a load goal against the same generation of
     /// the container that will receive a replacement.
-    pub(super) fn load_target(&self, source: ScenarioUnit) -> (u64, Option<(u8, crate::ids::GoalId)>) {
-        let Some((handle, unit)) = self.complex(source) else { return (0, None) };
+    pub(super) fn load_target(&self, source: ScenarioUnit) -> (Option<UnitHandle>, Option<(u8, crate::ids::GoalId)>) {
+        let Some((handle, unit)) = self.complex(source) else { return (None, None) };
         let goal = unit.complex.mGoalState.and_then(|id| self.world.goals().get(id).map(|goal| (goal.kind, id)));
-        (handle, goal)
+        (Some(handle), goal)
     }
 
     #[cfg(not(test))]
-    pub(super) fn group_worker(&self, group: crate::ids::GroupId, flags: u32) -> u64 {
-        crate::ids::UnitHandle::opt_u64(crate::units::group_obj::find_unit_with_flags(self.world, group, flags))
+    pub(super) fn group_worker(&self, group: crate::ids::GroupId, flags: u32) -> Option<UnitHandle> {
+        crate::units::group_obj::find_unit_with_flags(self.world, group, flags)
     }
 
     pub(super) fn group_slot(&self, group: Option<crate::ids::GroupId>, index: u32) -> super::group_orders::GroupSlot {
@@ -1164,7 +1174,7 @@ impl<'a> ScenarioRecords<'a> {
         super::group_orders::GroupSlot::read(self.world, group, index)
     }
 
-    pub(super) fn member_id(&self, handle: u64) -> u32 {
+    pub(super) fn member_id(&self, handle: impl UnitHandleKey) -> u32 {
         self.world.units().get_by_handle(handle).map_or(u32::MAX, |u| u.rts.mUnitID)
     }
 
@@ -1184,7 +1194,7 @@ impl<'a> ScenarioRecords<'a> {
 
     /// A missing endpoint uses its location or the camera's current focus.
     pub(super) fn endpoints(&self, ids: [Option<u32>; 2]) -> [Option<crate::ids::SavedUnitId>; 2] {
-        ids.map(|id| id.filter(|id| self.saved(*id).handle != 0).map(crate::ids::SavedUnitId::new))
+        ids.map(|id| id.filter(|id| self.saved(*id).handle.is_some()).map(crate::ids::SavedUnitId::new))
     }
 
     pub(super) fn event_targets(&self) -> super::event::EventTargets<'a, crate::World> {
@@ -1395,7 +1405,7 @@ impl ScenarioEdit<'_, '_> {
                 };
                 for id in ids {
                     let key = if self.offline.is_some() {
-                        crate::units::rec::UnitKey::Handle(ScenarioUnit::PlayerBucket(id).handle(self.world))
+                        ScenarioUnit::PlayerBucket(id).handle(self.world).into()
                     } else {
                         crate::units::rec::UnitKey::PlayerBucket(id)
                     };
@@ -1735,11 +1745,8 @@ impl ScenarioRecords<'_> {
             }
             if visible.as_ref().is_some_and(|players| {
                 players.iter().any(|&p| {
-                    crate::combat::leaves::preview_visibility(
-                        self.world,
-                        crate::ids::UnitHandle::from_u64(saved.handle),
-                        p,
-                    ) != (fields.mVisibleByCheck == 1)
+                    crate::combat::leaves::preview_visibility(self.world, saved.handle, p)
+                        != (fields.mVisibleByCheck == 1)
                 })
             }) {
                 return false;
@@ -1841,13 +1848,9 @@ impl ScenarioRecords<'_> {
         let handle = if self.offline.is_some() {
             self.saved(id).handle
         } else {
-            crate::ids::UnitHandle::opt_u64(crate::units::uu_cases::world_unit_in_view(
-                self.world,
-                self.view.expect("live world"),
-                id,
-            ))
+            crate::units::uu_cases::world_unit_in_view(self.world, self.view.expect("live world"), id)
         };
-        if handle == 0 {
+        if handle.is_none() {
             return -1;
         }
         UnitView::from_world_handle(self.world, handle)
@@ -2117,16 +2120,20 @@ pub(super) fn capture_player(world: &crate::World, player: Option<PlayerHandle>,
     }
 }
 
-pub(super) fn capture_placed_after(world: &crate::World, previous: Option<u64>) -> std::ops::ControlFlow<u32, u64> {
+pub(super) fn capture_placed_after(
+    world: &crate::World,
+    previous: Option<UnitHandle>,
+) -> std::ops::ControlFlow<u32, UnitHandle> {
     let units = world.units();
     let next = match previous {
-        None => units.first_placed().map_or(0, |unit| unit.as_handle()),
-        Some(handle) => units.get_by_handle(handle).and_then(|unit| unit.tile_node).map_or(0, |node| node.next as u64),
+        None => units.first_placed().and_then(|unit| unit.key()),
+        Some(handle) => {
+            units.get_by_handle(handle).and_then(|unit| unit.tile_node).and_then(|node| UnitHandle::from_raw(node.next))
+        }
     };
-    if next == 0 {
-        std::ops::ControlFlow::Break(crate::ai::checksum(world))
-    } else {
-        std::ops::ControlFlow::Continue(next)
+    match next {
+        None => std::ops::ControlFlow::Break(crate::ai::checksum(world)),
+        Some(unit) => std::ops::ControlFlow::Continue(unit),
     }
 }
 
@@ -2166,7 +2173,7 @@ pub(super) struct CaptureUnit {
 
 /// The checksum runs first. Resolve the upgrade, goal queues and transform
 /// from the same unit generation before invoking any further host code.
-pub(super) fn capture_unit(w: &crate::World, unit: u64) -> CaptureUnit {
+pub(super) fn capture_unit(w: &crate::World, unit: impl UnitHandleKey) -> CaptureUnit {
     let Some(u) = UnitView::from_world_handle(w, unit) else {
         return CaptureUnit { player: -1, ..Default::default() };
     };

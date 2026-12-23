@@ -1,0 +1,36 @@
+--- a/classic_lua/resource.lua
++++ b/classic_lua/resource.lua
+@@ -1000,14 +1000,30 @@
+     local sea = boat and fishing_sea(boat) or 0
+     local rm = M.state(memory)
+-    local list = {}
++    local list, cost = {}, {}
++    local ports = boat and memory.spears and docks()
+     for _, id in ipairs(rm.fish) do
+         local u = M.unit(id)
+         if u ~= nil and (u.amount or 0) > 0 and same_sea(sea, u)
+             and not (memory.spears and exposed_fish(u)) then
+-            list[#list + 1] = u
++            if ports then
++                local best
++                for _, d in ipairs(ports) do
++                    if same_sea(sea, d) then
++                        local dd = d2(u.x, u.y, d.x, d.y)
++                        if not best or dd < best then best = dd end
++                    end
++                end
++                if best then
++                    cost[u.id] = 2 * best + d2(u.x, u.y, boat.x, boat.y)
++                    list[#list + 1] = u
++                end
++            else
++                list[#list + 1] = u
++            end
+         end
+     end
+     table.sort(list, function(a, b)
+-        local da, db = d2(a.x, a.y, dock.x, dock.y), d2(b.x, b.y, dock.x, dock.y)
++        local da = cost[a.id] or d2(a.x, a.y, dock.x, dock.y)
++        local db = cost[b.id] or d2(b.x, b.y, dock.x, dock.y)
+         if da ~= db then
+             return da < db

@@ -1,0 +1,35 @@
+--- a/classic_lua/lib/groups.lua
++++ b/classic_lua/lib/groups.lua
+@@ -123,5 +123,5 @@
+         return recs, nil, nil, 0
+     end
+-    return recs, sx // n, sy // n, str
++    return recs, sx // n, sy // n, str, sx, sy
+ end
+
+@@ -900,5 +900,5 @@
+ -- one group's step
+ local function group_step(g, view, mem, full_post)
+-    local recs, cx, cy, str = members(g)
++    local recs, cx, cy, str, sx, sy = members(g)
+     if #g.units == 0 then
+         print(string.format("group gone id=%d task=%s lost=%d", g.id, g.task, g.lost or 0))
+@@ -923,5 +923,17 @@
+     end
+     if g.task == "retreat" then
+-        if near(cx, cy, g.x, g.y, M.ARRIVE + 2) then
++        -- A wide formation can spend minutes just outside the
++        -- arrival circle because both mean coordinates round down.
++        -- Scale the destination and radius by the same number of
++        -- unembarked members as the coordinate sums.
++        local radius = M.ARRIVE + 2
++        local n = #recs
++        local arrived
++        if g.direct_home_t then
++            arrived = near(sx, sy, g.x * n, g.y * n, radius * n)
++        else
++            arrived = near(cx, cy, g.x, g.y, radius)
++        end
++        if arrived then
+             g.task = "defend"
+             g.radius = (tx >= 0 and g.x == tx and g.y == ty) and view.claim_range or 12

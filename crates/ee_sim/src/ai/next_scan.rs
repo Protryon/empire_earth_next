@@ -150,7 +150,7 @@ pub(super) fn citizen_target<'w>(world: &'w crate::World, citizen: &UnitView<'_>
     let goal = world.goals().get(citizen.complex_fields().mActiveGoal?)?;
     let target = match (goal.kind, &goal.state) {
         (GOAL_GATHER, _) => crate::units::gather::resource_of_in(world, citizen.active_goal_id()),
-        (GOAL_ATTACK_UNIT, crate::world::GoalKind::AttackUnit(a)) => crate::ids::UnitHandle::opt_u64(a.target),
+        (GOAL_ATTACK_UNIT, crate::world::GoalKind::AttackUnit(a)) => a.target,
         _ => return None,
     };
     UnitView::from_world_handle(world, target)
@@ -233,9 +233,9 @@ fn scan_world() -> (ScanOwner, u64, u64) {
 fn tile_scan_skips_stale_entries_without_entering_the_player_chain() {
     let (local, tree, soldier) = scan_world();
     let mut tile = crate::world::map::Tile::default();
-    tile.add_unit_raw(tree);
-    tile.add_unit_raw(0);
-    tile.add_unit_raw(soldier);
+    tile.add_unit_raw(crate::ids::UnitHandle::from_u64(tree).unwrap());
+    tile.add_unit_raw(crate::ids::UnitHandle::fixture(usize::MAX));
+    tile.add_unit_raw(crate::ids::UnitHandle::from_u64(soldier).unwrap());
     let world = local.0.lock().unwrap();
     let handles: Vec<_> =
         crate::world::TileView::from_tile(&tile).units_in(&world).flatten().map(|u| u.handle()).collect();

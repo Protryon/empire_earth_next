@@ -594,8 +594,6 @@ pub trait UnitActions {
     fn show_on_minimap(&mut self, unit: Option<UnitHandle>, sim_world: &mut crate::World);
     #[cfg(test)]
     fn start_gathering(&mut self, unit: Option<UnitHandle>, resource: Option<UnitHandle>, sim_world: &mut crate::World);
-    fn unload_buttons(&mut self, unit: Option<UnitHandle>, sim_world: &mut crate::World);
-    fn load_buttons(&mut self, unit: Option<UnitHandle>, sim_world: &mut crate::World);
     fn set_animation_model(&mut self, unit: Option<UnitHandle>, frame: u32, sim_world: &mut crate::World);
     #[cfg(test)]
     fn set_part_model(
@@ -1138,7 +1136,7 @@ impl RecordQuery for CamouflageSet {
             return 0;
         }
         let index = world.tech().civ.power(power).map_or(0, |r| r.mUnitSet as u32 as usize);
-        crate::app::unit_sets::set_handle_in(world, index)
+        crate::ids::UnitSetHandle::opt_u64(crate::app::unit_sets::set_handle_in(world, index))
     }
 
     #[cfg(test)]
@@ -1780,39 +1778,7 @@ pub fn invalidate<H: CuHost + ?Sized>(h: &mut H, unit: Option<UnitHandle>, sim_w
         }
     }
     h.unit_remove(unit, sim_world);
-    if h.read_record(unit, UnloadButtons, sim_world) {
-        h.unload_buttons(unit, sim_world);
-    }
     h.write_record(unit, Change::Field(Field::Foundation(false)), sim_world);
-}
-
-#[derive(Clone, Copy)]
-struct UnloadButtons;
-
-impl RecordQuery for UnloadButtons {
-    type Value = bool;
-    fn resolve(self, world: &crate::World, unit: Option<UnitHandle>) -> bool {
-        let building = super::rec::unit_and_class_in(world, unit)
-            .and_then(|(_, class)| class)
-            .is_some_and(|class| super::cls_dispatch::is_land_building(class.fields.mCategory as usize));
-        !building
-            || Query::Built.get(world, unit) != 0
-            || ((Query::WorldClearing.get(world, unit) != 0 || world.shared.shutting_down())
-                && Query::Foundation.get(world, unit) != 0)
-    }
-
-    #[cfg(test)]
-    fn recorded(
-        self,
-        peer: Option<u64>,
-        mut read: impl FnMut(crate::units::cu_records::Trace, u64, i64) -> i64,
-    ) -> bool {
-        use super::cu_records::Trace;
-        read(Trace::IsLandBuilding, 0, 0) == 0
-            || Query::Built.recorded(peer, &mut read) != 0
-            || ((Query::WorldClearing.recorded(peer, &mut read) != 0 || read(Trace::ShuttingDown, 0, 0) != 0)
-                && Query::Foundation.recorded(peer, read) != 0)
-    }
 }
 
 /// Admission reads no callbacks. Resolve the aircraft capacity and citizen
@@ -2158,7 +2124,7 @@ enum PartAction {
         #[cfg(not(test))]
         computer: Option<crate::cp::place_game::EeCpPlaceCtx>,
     },
-    Refresh,
+    Publish,
     #[cfg(not(test))]
     Site(super::goal_view::SitePhase),
     Done,
@@ -2168,7 +2134,6 @@ struct Completion {
     part: Option<UnitHandle>,
     phase: PartPhase,
     update_sight: bool,
-    load_buttons: bool,
 }
 
 impl Completion {
@@ -2236,7 +2201,7 @@ impl Completion {
                             let traffic = Query::Class(ClassField::AirTrafficType).get(step.world, self.part);
                             if traffic != 0 {
                                 let airport = step.world.units().id_of_handle(self.part);
-                                let control = super::uc_view::player_atc(step.world, player.raw_u64(), traffic);
+                                let control = super::uc_view::player_atc(step.world, Some(player), traffic);
                                 if let Some((control, airport)) = control.zip(airport) {
                                     super::atc::add_airport_in(step.world, control, airport);
                                 }
@@ -2250,9 +2215,6 @@ impl Completion {
                         };
                     }
                     self.phase = PartPhase::Pay;
-                    if self.load_buttons {
-                        return PartAction::Refresh;
-                    }
                     continue;
                 }
                 PartPhase::Completed => {
@@ -2260,10 +2222,7 @@ impl Completion {
                     let kind = Query::Class(ClassField::UnitType).get(step.world, self.part);
                     if matches!(kind, UNIT_TYPE_GRANARY_IMPROVED | UNIT_TYPE_GRANARY) {
                         step.world.request_replant(step.id);
-                        return PartAction::Refresh;
-                    }
-                    if self.load_buttons {
-                        return PartAction::Refresh;
+                        return PartAction::Publish;
                     }
                     continue;
                 }
@@ -2297,14 +2256,10 @@ impl Completion {
     fn advance_site(
         &mut self,
         world: &mut crate::World,
-        media: Option<(Option<PlayerHandle>, i32)>,
         site: Option<(Option<PlayerHandle>, Option<UnitHandle>)>,
         phase: super::goal_view::SitePhase,
     ) -> PartAction {
         let step = super::step::UnitStep::for_tick(world, self.part);
-        if let Some((Some(player), target_type)) = media {
-            super::player_rest::media_check(step.world, player, target_type, true);
-        }
         // The last payment and site inspection share a borrow.
         // A wall callback or queued cue returns to Finished without
         // repaying parts or repeating the class notifications.
@@ -2320,15 +2275,14 @@ impl Completion {
     fn run(
         mut self,
         owner: &dyn crate::world::game_hooks::GameWorld,
-        mut media: Option<(Option<PlayerHandle>, i32)>,
+        site: Option<(Option<PlayerHandle>, Option<UnitHandle>)>,
         sim_world: &mut crate::World,
     ) {
         use super::goal_view::SitePhase;
         let building = self.part;
-        let site = media.map(|(player, _)| (player, building));
         let mut phase = SitePhase::Start;
         loop {
-            let action = owner.update_in(sim_world, |world| self.advance_site(world, media.take(), site, phase));
+            let action = self.advance_site(sim_world, site, phase);
             match action {
                 PartAction::Site(next) => {
                     if matches!(next, SitePhase::AfterWall) {
@@ -2342,10 +2296,8 @@ impl Completion {
                     phase = next;
                 }
                 PartAction::Sight { on, source: (prepared, at) } => prepared.run(owner, at, on, sim_world),
-                PartAction::Notify { player, computer } => match computer {
-                    Some(ctx) => {
-                        crate::cp::player_game::unit_completed_in(owner, ctx, UnitHandle::opt_u64(self.part), sim_world)
-                    }
+                PartAction::Notify { player, computer } => match computer.zip(self.part) {
+                    Some((ctx, part)) => crate::cp::player_game::unit_completed_in(owner, ctx, part, sim_world),
                     None => {
                         if let Some(player) = player {
                             super::player_kind::own_unit_completed(
@@ -2357,16 +2309,7 @@ impl Completion {
                         }
                     }
                 },
-                PartAction::Refresh => {
-                    if self.load_buttons {
-                        super::upgrade_media::game::unit_class_media(
-                            owner,
-                            UnitHandle::opt_u64(self.part),
-                            super::upgrade_media::EE_UNITS_UPGRADE_MEDIA_LOAD_BUTTONS,
-                            sim_world,
-                        );
-                    }
-                }
+                PartAction::Publish => owner.flush_outputs_in(sim_world),
                 PartAction::Done => return,
             }
         }
@@ -2451,7 +2394,7 @@ impl MovementCommand {
         match self {
             Self::Prepare => super::location::ACTION_PREPARE_TO_MOVE as i32,
             Self::Location(destination) => {
-                destination.prepare_start(step.world, UnitHandle::opt_u64(step.handle)) as i32
+                destination.prepare_start(step.world, step.handle.expect("a unit handle")) as i32
             }
             Self::Displaced => {
                 // A unit pushed out of a footprint loses the old path even
@@ -3226,7 +3169,7 @@ pub(super) fn find_contacts_in(world: &mut crate::World, unit: Option<UnitHandle
                 continue;
             };
             for handle in tile.unit_snapshot() {
-                let other = rec::complex_of(world, UnitHandle::from_u64(handle));
+                let other = rec::complex_of(world, Some(handle));
                 if other.is_none() || other == unit {
                     continue;
                 }
@@ -3318,7 +3261,7 @@ pub mod game {
             m: &[[f32; 4]; 4],
             sim_world: &mut crate::World,
         ) -> bool {
-            crate::units::uc_body::EditTarget::Direct(UnitHandle::opt_u64(unit))
+            crate::units::uc_body::EditTarget::Direct(unit)
                 .set_transform_in(self.world_owner(), *m, sim_world)
                 .is_some()
         }
@@ -3397,14 +3340,13 @@ pub mod game {
         crate::units::cu_world::unload_cargo_by_id(&mut Game { owner }, unit, id, location, sim_world)
     }
 
-    /// Removing the built flag does not update sight, load buttons or send local input.
+    /// Removing the built flag does not update sight or send local input.
     pub fn clear_built(
         owner: &dyn crate::world::game_hooks::GameWorld,
         unit: Option<UnitHandle>,
         sim_world: &mut crate::World,
     ) {
-        Completion { part: unit, phase: PartPhase::Clear, update_sight: false, load_buttons: false }
-            .run(owner, None, sim_world);
+        Completion { part: unit, phase: PartPhase::Clear, update_sight: false }.run(owner, None, sim_world);
     }
 
     /// The creation or launch visual can replace the complex link. Resolve
@@ -3414,34 +3356,26 @@ pub mod game {
         unit: Option<UnitHandle>,
         sim_world: &mut crate::World,
     ) {
-        Completion { part: unit, phase: PartPhase::ResolveComplex, update_sight: false, load_buttons: true }
-            .run(owner, None, sim_world);
+        Completion { part: unit, phase: PartPhase::ResolveComplex, update_sight: false }.run(owner, None, sim_world);
     }
 
     pub(crate) fn complete_building(
         owner: &dyn crate::world::game_hooks::GameWorld,
         unit: Option<UnitHandle>,
         update_sight: bool,
-        load_buttons: bool,
         sim_world: &mut crate::World,
     ) {
-        Completion { part: unit, phase: PartPhase::Inspect, update_sight, load_buttons }.run(owner, None, sim_world);
+        Completion { part: unit, phase: PartPhase::Inspect, update_sight }.run(owner, None, sim_world);
     }
 
-    /// Research may change the unit. Check media and start the completed
+    /// Research may change the unit. Start the completed
     /// parts walk against the live building after research has returned.
     pub(in crate::units) fn complete_researched(
         owner: &dyn crate::world::game_hooks::GameWorld,
         site: (Option<PlayerHandle>, Option<UnitHandle>),
-        target_type: i32,
         sim_world: &mut crate::World,
     ) {
-        let (player, building) = site;
-        Completion { part: building, phase: PartPhase::Inspect, update_sight: true, load_buttons: true }.run(
-            owner,
-            Some((player, target_type)),
-            sim_world,
-        );
+        Completion { part: site.1, phase: PartPhase::Inspect, update_sight: true }.run(owner, Some(site), sim_world);
     }
 
     pub fn set_built(
@@ -3449,11 +3383,10 @@ pub mod game {
         unit: Option<UnitHandle>,
         built: bool,
         update_sight: bool,
-        load_buttons: bool,
         sim_world: &mut crate::World,
     ) {
         if built {
-            complete_building(owner, unit, update_sight, load_buttons, sim_world);
+            complete_building(owner, unit, update_sight, sim_world);
         } else {
             clear_built(owner, unit, sim_world);
         }

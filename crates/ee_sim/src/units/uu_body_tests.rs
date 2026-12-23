@@ -4,7 +4,6 @@ use std::collections::BTreeMap;
 
 #[derive(Debug, PartialEq)]
 enum Event {
-    Media(u64, i32, MediaRequest),
     Create,
     Remove(u64, Removal),
     Place(u64),
@@ -420,15 +419,6 @@ impl UbHost for Mock {
             }
         }
     }
-    fn class_media(
-        &mut self,
-        player: Option<PlayerHandle>,
-        unit_type: i32,
-        request: MediaRequest,
-        _sim_world: &mut crate::World,
-    ) {
-        self.log.push(Event::Media(PlayerHandle::opt_u64(player), unit_type, request))
-    }
     fn swap_queues(
         &mut self,
         unit: Option<UnitHandle>,
@@ -481,17 +471,7 @@ fn a_flaming_archer_converts_to_the_plain_class_without_the_power() {
     assert_eq!(h.created[0].class, Some(UnitClassHandle::fixture(31)));
     assert_eq!(*h.visited.borrow(), (0..20).collect::<Vec<_>>());
     assert!(h.stats.is_empty());
-    // Conversion passed a unit handle to the media class lookup, selecting
-    // index zero despite the unit's nonzero class. Check both ordering and slot.
-    assert_eq!(
-        h.log,
-        [
-            Event::Media(PLAYER, 0, MediaRequest::Load(0x7f)),
-            Event::Create,
-            Event::Media(PLAYER, 0, MediaRequest::Unload),
-            Event::Remove(UNIT, Removal::Converted)
-        ]
-    );
+    assert_eq!(h.log, [Event::Create, Event::Remove(UNIT, Removal::Converted)]);
 }
 
 #[test]
@@ -822,7 +802,7 @@ fn health_world() -> (crate::World, u64) {
     world.unit_classes_mut().insert(class, row);
     let upgrade = world.register_upgrade(UnitClassUpgrade::new(Some(class)));
     world.upgrade_mut(upgrade).unwrap().fields.mMaxHitPoints = 200;
-    (world, upgrade)
+    (world, upgrade.raw_u64())
 }
 
 #[test]
@@ -947,7 +927,7 @@ fn the_class_graphic_follows_the_tile_size() {
         if p.objects.upgrades.len() <= slot {
             p.objects.upgrades.resize(slot + 1, 0);
         }
-        p.objects.upgrades[slot] = w.register_upgrade(stats);
+        p.objects.upgrades[slot] = w.register_upgrade(stats).raw_u64();
     }
     w.set_player(id, p);
     let mut class = crate::world::UnitClass::new();

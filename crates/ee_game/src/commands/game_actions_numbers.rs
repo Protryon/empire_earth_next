@@ -118,8 +118,6 @@ pub(super) enum EditorCall {
     PaintFree(PaintRef),
     WholeRun(SewActionRef),
     WholeFree(SewActionRef),
-    Undo,
-    Redo,
 }
 
 /// What a calamity's operations carry from one call to the next: the original passed the pointed tile and the world
@@ -720,9 +718,6 @@ impl<T: Numbered> EditorHost for T {
     fn reload_technologies(&mut self, player: u32, _: &mut World) {
         self.ask(EDITOR, 0, &[5, player.into()]);
     }
-    fn unload_epochs(&mut self, player: u32, _: &mut World) {
-        self.ask(EDITOR, 0, &[6, player.into()]);
-    }
 
     fn editor_click(&mut self, message: MessageRef, _: &mut World) {
         self.editor(EditorCall::Click(message.get()));
@@ -759,11 +754,5 @@ impl<T: Numbered> EditorHost for T {
     }
     fn free_whole(&mut self, action: &SewActionRef, _: &mut World) {
         self.editor(EditorCall::WholeFree(action.clone()));
-    }
-    fn undo(&mut self, _: &mut World) {
-        self.editor(EditorCall::Undo);
-    }
-    fn redo(&mut self, _: &mut World) {
-        self.editor(EditorCall::Redo);
     }
 }

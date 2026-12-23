@@ -10,7 +10,7 @@ use ee_base::time::current_time;
 use ee_net::msgid::NESlot;
 use ee_net::net::ffi_comms::EeNetCommsField;
 use ee_sim::game_ids::{EEGraphicEffectID, EESoundID};
-use ee_sim::ids::{PlayerHandle, UnitClassHandle, UnitHandle};
+use ee_sim::ids::{CalamityClassHandle, PlayerHandle, UnitClassHandle, UnitHandle};
 use ee_sim::message_ids::EEMessageID;
 use ee_sim::unit_ids::{EEUnitCategory, EEUnitKindFlag};
 use ee_sim::units::group_obj;
@@ -23,7 +23,9 @@ use crate::commands::game_actions::{ActionKind, ActionValue, Click, EeScreensGaF
 use crate::commands::game_actions_host::{self, *};
 use crate::editor::editor_actions_ffi::Selection;
 use crate::editor::{editor_actions::PaintRef, editor_whole::SewActionRef};
-use crate::editor::{editor_form, editor_form_ffi, editor_ids, editor_selt::LoadJob, editor_selt_direct};
+use crate::editor::{
+    editor_form, editor_form_ffi, editor_groups::EditorPage, editor_selt::LoadJob, editor_selt_direct,
+};
 use crate::gamecpp::camera_io::CameraIoHost;
 use crate::gamecpp::global_objects::{self, NetworkName};
 use crate::gamecpp::{map, msg_direct, net, persist_save, records, session_objs, wstr::add_chat_text};
@@ -291,7 +293,7 @@ impl OrderHost for CommandContext<'_> {
         unit_view(unit, world).map_or(0, |unit| unit.resource_amount())
     }
     fn is_animal_on_map(&mut self, unit: UnitHandle, world: &World) -> bool {
-        self.owner.is_some() && ee_sim::cp::herd_world::game::is_animal_on_map_in(world, unit.raw_u64(), false)
+        self.owner.is_some() && ee_sim::cp::herd_world::game::is_animal_on_map_in(world, unit, false)
     }
     fn is_disabled(&mut self, unit: UnitHandle, world: &World) -> bool {
         complex_view(unit, world).is_some_and(|unit| unit.complex_fields().mIsDisabled)
@@ -408,7 +410,7 @@ impl OrderHost for CommandContext<'_> {
             .is_some_and(|tile| tile.visibility(player.id() as usize) > 0 || player.sees_all())
     }
     fn tile_unit(&mut self, tile: TileKey, index: usize, world: &World) -> Option<UnitHandle> {
-        handle(TileView::from_world_handle(world, tile.get() as u64)?.as_tile().units().get(index).copied()?)
+        TileView::from_world_handle(world, tile.get() as u64)?.as_tile().units().get(index).copied()
     }
     fn remembered_count(&mut self, tile: TileKey, world: &World) -> usize {
         game_actions_host::remembered(tile, world).len()
@@ -457,11 +459,9 @@ impl CalamityHost for CommandContext<'_> {
         [at.x, at.y, at.z]
     }
     fn default_target(&mut self, class: Option<NonZeroUsize>, world: &mut World) -> i32 {
-        crate::gamecpp::calamity_objects::ee_gamecpp_calamity_class_default_target(
-            self.action_owner(),
-            &records::calamity_class(class.map_or(0, NonZeroUsize::get)),
-            world,
-        )
+        let class = CalamityClassHandle::from_raw(class.map_or(0, NonZeroUsize::get));
+        let class = *records::calamity_class(class, world);
+        crate::gamecpp::calamity_objects::ee_gamecpp_calamity_class_default_target(self.action_owner(), &class, world)
     }
     fn show_order(&mut self, [x, y]: [f32; 2], unit: Option<UnitHandle>, world: &mut World) {
         let owner = self.action_owner();
@@ -480,9 +480,9 @@ impl CalamityHost for CommandContext<'_> {
         use ee_sim::tech::calamity_cast_world::Cast;
         let checked = || {
             self.owner?;
-            let caster = world.units().get_by_handle(cast.caster.raw_u64())?.as_handle();
-            let class = class.map_or(0, NonZeroUsize::get) as u64;
-            let check = Cast::prepare(world, [class, caster, UnitHandle::opt_u64(cast.target)])?;
+            world.units().get_by_handle(cast.caster)?;
+            let class = CalamityClassHandle::from_raw(class.map_or(0, NonZeroUsize::get));
+            let check = Cast::prepare(world, class, [Some(cast.caster), cast.target])?;
             Some(check.check(&cast.point, cast.tile.map(|v| v as u32), cast.on_unit))
         };
         checked().unwrap_or(1)
@@ -722,7 +722,7 @@ impl SessionHost for CommandContext<'_> {
         global_objects::set_network_name(if as_sierra_id { NetworkName::Sierra } else { NetworkName::Player }, name);
     }
     fn reset_options(&mut self, world: &mut World) {
-        crate::gamecpp::entry_options_write_lock(true, &world.shared);
+        self.action_owner().lobby_lock.write_lock();
         let options = records::lobby_options_ptr(&world.shared);
         let last = global_objects::prefs() + global_objects::SET_OPTIONS;
         crate::gamecpp::options::assign(self.action_owner(), options, last, world);
@@ -730,7 +730,7 @@ impl SessionHost for CommandContext<'_> {
             options.mIsMultiplayer = true;
             options.mCheatCodes = false;
         });
-        crate::gamecpp::entry_options_write_lock(false, &world.shared);
+        self.action_owner().lobby_lock.write_unlock();
     }
     fn connect(&mut self, address: &[u8]) -> bool {
         connect_to(address)
@@ -844,18 +844,6 @@ fn scenario_file(file: &[u8]) -> FileHandle {
     spec
 }
 
-/// An editor tab's handle, while the editor is open.
-fn editor_tab(tab: i64) -> usize {
-    editor_form_ffi::active_handle(editor_form::EE_SCREENS_SEFM_GROUP + tab as u32)
-}
-
-/// How many epochs player `index` starts with.
-fn starting_epochs(index: u32, world: &World) -> u32 {
-    use crate::tech_tree::objects::{player_tree, with_tree};
-    let tree = player_tree(player_in_slot(index as usize, world), world);
-    with_tree(tree, |tree| tree.mStartEpoch as u32, world)
-}
-
 impl EditorHost for CommandContext<'_> {
     fn game_paused(&mut self) -> bool {
         net::global().get(EeNetCommsField::IsGamePaused) != 0
@@ -932,12 +920,12 @@ impl EditorHost for CommandContext<'_> {
         if let Some(refs) = ee_sim::units::player::refs_of(self.action_owner(), PlayerHandle::from_u64(player as u64)) {
             refs.apply_improvement(unit_type as i32, improvement, lower, world);
         }
-        let tab = editor_tab(editor_ids::EE_SCREENS_SE_EDITOR_TAB_UNITS as i64);
-        send_unit_event(tab, UnitEvent::ShowUnit(unit.raw()), world);
+        let tab = editor_form_ffi::current_tab(EditorPage::Units);
+        send_unit_event(tab, UnitEvent::ShowUnit(Some(unit)), world);
     }
     fn button_sound(&mut self, sound: EESoundID) {
         let sample = crate::preload_media::sound_sample_id(crate::preload_media::sound_get(sound as u32));
-        if let Some(manager) = ee_audio::sound::managerobj::current() {
+        if let (Some(manager), Some(sample)) = (ee_audio::sound::managerobj::current(), sample) {
             manager.play(sample, 1.0, 0.0, 1.0, false);
         }
     }
@@ -945,15 +933,9 @@ impl EditorHost for CommandContext<'_> {
     fn apply_civilization(&mut self, player: u32, world: &mut World) {
         let record = player_in_slot(player as usize, world);
         crate::civilization::civ_whole_ffi::apply_player_civilization(self.action_owner(), record, world);
-        let count = starting_epochs(player, world);
-        editor_selt_direct::post_editor(LoadJob::LoadEpochs { player, count }, world);
     }
     fn reload_technologies(&mut self, player: u32, world: &mut World) {
         editor_selt_direct::post_editor(LoadJob::ReloadTech { player, full: false }, world);
-    }
-    fn unload_epochs(&mut self, player: u32, world: &mut World) {
-        let count = starting_epochs(player, world);
-        editor_selt_direct::post_editor(LoadJob::UnloadEpochs { player, count }, world);
     }
 
     fn editor_click(&mut self, message: MessageRef, world: &mut World) {
@@ -969,8 +951,8 @@ impl EditorHost for CommandContext<'_> {
         Selection(self.action_owner()).deselect_in(rectangle, action, world);
     }
     fn update_object_selection(&mut self, world: &mut World) {
-        let tab = editor_tab(editor_ids::EE_SCREENS_SE_EDITOR_TAB_TRIGGERS as i64);
-        if let Some(tab) = crate::editor::editor_groups_ffi::trigger_tab(tab) {
+        let tab = editor_form_ffi::current_tab(EditorPage::Triggers);
+        if let Some(tab) = tab.and_then(crate::editor::editor_groups_ffi::trigger_tab) {
             tab.update_object_selection(world);
         }
     }
@@ -994,12 +976,6 @@ impl EditorHost for CommandContext<'_> {
     }
     fn free_whole(&mut self, action: &SewActionRef, world: &mut World) {
         action.free(world);
-    }
-    fn undo(&mut self, world: &mut World) {
-        crate::commands::runtime::undo(world);
-    }
-    fn redo(&mut self, world: &mut World) {
-        crate::commands::runtime::redo(self.action_owner(), self.action_session(), world);
     }
 }
 

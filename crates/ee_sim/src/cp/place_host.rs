@@ -6,7 +6,7 @@
 //! Searches with tied keys use [`PlaceHost::sort_order`] to reproduce the original unstable MSVC
 //! sort permutation, since it determines which equally scored candidate is chosen.
 
-use crate::ids::{AreaHandle, PlayerHandle};
+use crate::ids::{AreaHandle, CenterHandle, PlayerHandle, UnitHandle};
 use crate::units::uu_tiles;
 
 /// A tile (x, y): the C++'s `U2DPoint<long>` / `EETileCoordinate`.
@@ -25,7 +25,7 @@ fn coverage_walks_the_footprint_in_column_order_and_stops_at_the_first_match() {
 /// Check an existing unit's tile or every tile under a proposed class.
 #[derive(Clone, Copy)]
 pub enum AreaSite {
-    Unit(u64),
+    Unit(Option<UnitHandle>),
     Footprint(i32, Tile),
 }
 
@@ -43,7 +43,7 @@ pub struct OwnedPlacement {
     pub unit_type: i32,
     pub tile: Tile,
     pub hit_points: i32,
-    pub complex: u64,
+    pub complex: Option<UnitHandle>,
     pub foundation: Option<Tile>,
     pub land_building: bool,
     pub wall: bool,
@@ -66,9 +66,9 @@ pub struct EeCpUnitInfo {
     pub hit_points: i32,
     pub resource_amount: i32,
     pub resource_type: i32,
-    /// `mComplexUnit` (0: none) and, when there is one, its `mTileX`, `mTileY`, `mHitPoints`, `mIsBuilt`, `mFacing`,
+    /// `mComplexUnit` and, when there is one, its `mTileX`, `mTileY`, `mHitPoints`, `mIsBuilt`, `mFacing`,
     /// `mPreviousPart`, `mNextPart`
-    pub complex: u64,
+    pub complex: Option<UnitHandle>,
     pub complex_tile: [i32; 2],
     pub complex_hit_points: i32,
     pub complex_built: u8,
@@ -81,8 +81,8 @@ pub struct EeCpUnitInfo {
     pub drop_site: u8,
     pub has_class: u8,
     pub facing: u32,
-    pub previous_part: u64,
-    pub next_part: u64,
+    pub previous_part: Option<UnitHandle>,
+    pub next_part: Option<UnitHandle>,
     /// `mPlayer` (the owner's `EEPlayer*`)
     pub player: Option<PlayerHandle>,
 }
@@ -93,7 +93,7 @@ pub struct EeCpUnitInfo {
 pub enum CitizenTarget {
     Site { tile: Tile, land_mass: u16 },
     Tile(Tile),
-    Unit(u64),
+    Unit(UnitHandle),
 }
 
 /// Preflight checks for an ordered list of building footprints.
@@ -261,7 +261,7 @@ fn corners_all(x: i32, y: i32, size: i32, out: &mut Vec<Tile>) {
 /// Dock searches can call into placement and terrain code while evaluating
 /// each fish. Retain handles in player-list order and only the docks' tiles.
 pub struct DockInputs {
-    pub nature: Vec<u64>,
+    pub nature: Vec<UnitHandle>,
     pub docks: Vec<Tile>,
     pub size: i32,
 }
@@ -272,13 +272,13 @@ pub(super) fn existing_docks(class: i32, placements: Vec<OwnedPlacement>) -> Vec
 
 /// The terminal part is reached by following the wall's links, irrespective
 /// of the initial airport's own location and facing.
-pub(super) fn runway(airport: u64, mut unit: impl FnMut(u64) -> EeCpUnitInfo) -> (u32, Tile) {
-    let wall = unit(airport).complex;
+pub(super) fn runway(airport: UnitHandle, mut unit: impl FnMut(Option<UnitHandle>) -> EeCpUnitInfo) -> (u32, Tile) {
+    let wall = unit(Some(airport)).complex;
     let info = unit(wall);
     let mut last = info.next_part;
     loop {
         let part = unit(last);
-        if part.next_part == 0 {
+        if part.next_part.is_none() {
             return (info.facing, part.tile);
         }
         last = part.next_part;
@@ -386,47 +386,48 @@ pub trait PlaceHost {
     fn layout(&mut self) -> Layout;
     fn building(&mut self, class: i32) -> Building;
     /// Own wonders, in player-list order.
-    fn wonders(&mut self) -> Vec<u64>;
+    fn wonders(&mut self) -> Vec<UnitHandle>;
     /// `EECPClaimRangeOn(player)`, `EECPClaimRange(player)`
     fn claim_range_on(&mut self) -> bool;
     fn claim_range(&mut self) -> i32;
     /// Player-list order for scans that never run callbacks between units.
     fn owned_placements(&mut self) -> Vec<OwnedPlacement>;
     /// `EEGetPlayerUnitsOfType(type, player id, units)` on `units` as it is
-    fn units_of_type(&mut self, unit_type: i32, player_id: u32, units: &mut Vec<u64>);
+    fn units_of_type(&mut self, unit_type: i32, player_id: u32, units: &mut Vec<UnitHandle>);
     fn dock_inputs(&mut self, class: i32) -> Option<DockInputs>;
-    fn runway_end(&mut self, airport: u64) -> (u32, Tile) {
+    fn runway_end(&mut self, airport: UnitHandle) -> (u32, Tile) {
         runway(airport, |handle| self.unit(handle))
     }
     /// Town continents ordered by distance from the starting tile.
     fn next_town_shore(&mut self, towns: &mut CandidateAreas<(Option<AreaHandle>, Tile)>) -> Option<(Tile, Vec<Tile>)>;
-    /// `mResourceCenters` (0 for a null entry)
-    fn centers(&mut self) -> Vec<u64>;
+    /// `mResourceCenters`
+    fn centers(&mut self) -> Vec<CenterHandle>;
 
     // ---- a resource centre (`EECPResourceCenter*`)
     /// `mUnits`' saved ids, `mUnit`'s, `mIsActive`
-    fn center_units(&mut self, center: u64) -> Vec<u32>;
-    fn center_unit(&mut self, center: u64) -> u32;
-    fn center_active(&mut self, center: u64) -> bool;
+    fn center_units(&mut self, center: CenterHandle) -> Vec<u32>;
+    fn center_unit(&mut self, center: CenterHandle) -> u32;
+    fn center_active(&mut self, center: CenterHandle) -> bool;
     /// `mUnits` reordered (the same ids)
-    fn center_set_order(&mut self, center: u64, ids: &[u32]);
+    fn center_set_order(&mut self, center: CenterHandle, ids: &[u32]);
     /// Borrows the live resource centre identified by `center` from the host's owned lists.
-    fn with_center_mut(&mut self, _center: u64, _f: &mut dyn FnMut(&mut crate::cp::lists::CpCenter)) {
+    fn with_center_mut(&mut self, _center: CenterHandle, _f: &mut dyn FnMut(&mut crate::cp::lists::CpCenter)) {
         panic!("PlaceHost::with_center_mut not implemented");
     }
 
     // ---- units and classes
-    /// the unit registered under a handle id (`EEUnitHandle::Get`; 0: none)
-    fn resolve(&mut self, id: u32) -> u64;
-    fn unit(&mut self, unit: u64) -> EeCpUnitInfo;
+    /// the unit registered under a handle id (`EEUnitHandle::Get`)
+    fn resolve(&mut self, id: u32) -> Option<UnitHandle>;
+    /// No unit reads as the default record.
+    fn unit(&mut self, unit: impl Into<Option<UnitHandle>>) -> EeCpUnitInfo;
     /// Compare the drop site against the centre's stored unit ids.
-    fn within_drop_distance(&mut self, site: u64, ids: &[u32], area: f32) -> bool;
+    fn within_drop_distance(&mut self, site: UnitHandle, ids: &[u32], area: f32) -> bool;
     /// No placement callbacks can intervene during this footprint scan.
     fn border_open(&mut self, builder: i32, tiles: &[Tile], site: bool) -> bool;
 
     // ---- the map
     /// Resolve all members and candidate tiles under the same map borrow.
-    fn center_tile(&mut self, center: u64) -> Option<Tile>;
+    fn center_tile(&mut self, center: CenterHandle) -> Option<Tile>;
 
     // ---- the continent manager
     fn shore_at(&mut self, t: Tile) -> Vec<Tile>;
@@ -441,7 +442,7 @@ pub trait PlaceHost {
         &mut self,
         chokes: &mut CandidateAreas<Option<AreaHandle>>,
         class: i32,
-        units: &mut Vec<u64>,
+        units: &mut Vec<UnitHandle>,
     ) -> Option<Vec<Tile>>;
 
     // ---- the rest of the world
@@ -465,7 +466,7 @@ pub trait PlaceHost {
     /// `gAEManager.HasAreaEffect(kind, x, y, player)`
     fn has_area_effect(&mut self, kind: i32, site: AreaSite, player: u32) -> bool;
     /// Recount morale. With a resource anchor, also collect the house search inputs.
-    fn housing(&mut self, main: u64, anchor: Option<u64>) -> super::resource_center::Housing;
+    fn housing(&mut self, main: UnitHandle, anchor: Option<Option<UnitHandle>>) -> super::resource_center::Housing;
     /// the class upgrade's `mAreaEffectTemplates[0..4]`, a template's `mRadius`
     fn effect_radii(&mut self, class: i32) -> [Option<f32>; 4];
 
@@ -474,13 +475,13 @@ pub trait PlaceHost {
     // ---- the centres' forwarders (cp::lists): the unit references and handles, the PLCE scopes (TEST ONLY; the
     // defaults: no game, no record)
     /// `unit->Reference()`
-    fn unit_reference(&mut self, _unit: u64) {}
+    fn unit_reference(&mut self, _unit: UnitHandle) {}
     /// `EEUnitHandleID(unit)` (the unit's id: what a handle to it holds)
-    fn unit_handle(&mut self, unit: u64) -> u32 {
+    fn unit_handle(&mut self, unit: UnitHandle) -> u32 {
         self.unit(unit).id
     }
     /// Open a placement scope and record the optional first unit argument (0xfffffffe if missing).
-    fn scope_open(&mut self, _method: u32, _unit: Option<u64>) -> u64 {
+    fn scope_open(&mut self, _method: u32, _unit: Option<UnitHandle>) -> u64 {
         0
     }
     /// whether the scope records

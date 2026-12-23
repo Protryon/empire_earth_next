@@ -16,7 +16,7 @@ fn centres_are_listed_at_either_end_and_keep_their_key() {
     assert_eq!(l.handles().collect::<Vec<_>>(), vec![b_key, a_key]);
     assert_eq!(l.handle_at(1), a_key);
     assert_eq!(l.centers[1].units, vec![7]);
-    l.centers.reorder([a_key, b_key].into_iter().filter_map(crate::ids::CenterHandle::from_u64).collect());
+    l.centers.reorder(vec![a_key, b_key]);
     assert_eq!(l.center(a_key).unwrap().units, vec![7]);
     assert_eq!(l.handle_at(0), a_key);
     // A centre listed after the others went gets a new key.

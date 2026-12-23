@@ -41,7 +41,11 @@ impl Event {
             Self::Order(member, order) => {
                 order.finish(owner, sim_world);
                 let table = EeUnitsGoalHost::default();
-                OpHost::with_owner(&table, owner).start_action(member, EE_ACTION_CALAMITY_PRE_CAST.into(), sim_world);
+                OpHost::with_owner(&table, owner).start_action(
+                    crate::ids::UnitHandle::from_u64(member).expect("a group's member"),
+                    EE_ACTION_CALAMITY_PRE_CAST.into(),
+                    sim_world,
+                );
             }
         }
     }
@@ -233,7 +237,12 @@ mod tests {
         }
         let visual = EffectRequest {
             graphic_effect: 39,
-            place: EffectPlace::Unit { unit: caster, keeps_unit: false, tag_point: 0, goal_index: 0 },
+            place: EffectPlace::Unit {
+                unit: crate::ids::UnitHandle::from_u64(caster),
+                keeps_unit: false,
+                tag_point: 0,
+                goal_index: 0,
+            },
         };
         let owner: &dyn GameWorld = &TestOwner(std::sync::Mutex::new(world));
         let mut members = [member, member, second].into_iter();

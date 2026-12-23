@@ -191,7 +191,6 @@ impl UpgradeChange {
 }
 
 pub enum PlayerChange {
-    Media(usize),
     MiningLimit(i32),
     Technology { technology: i32, allow: bool },
 }
@@ -227,8 +226,6 @@ pub trait CivHost {
     fn change_player(&mut self, player: i32, change: PlayerChange, sim_world: &mut crate::World);
     fn research(&mut self, player: i32, tech: i64, sim_world: &mut crate::World);
     fn research_if(&mut self, player: i32, prerequisite: i32, tech: i32, sim_world: &mut crate::World);
-    fn load_sound(&mut self, player: i32, id: i64, sim_world: &mut crate::World);
-    fn load_effect(&mut self, player: i32, id: i64, sim_world: &mut crate::World);
     fn pulse_sight(&mut self, player: i32, unit: i64, radius: f32, sim_world: &mut crate::World);
     fn camouflage(&mut self, player: i32, sim_world: &mut crate::World);
 }
@@ -527,12 +524,9 @@ fn grant_power<H: CivHost>(h: &mut H, player: i32, power: &PowerGrant, sim_world
             K_POWER_RESEARCH_IF_RESEARCHED => {
                 h.research_if(player, e.if_tech, e.tech, sim_world);
             }
-            K_POWER_LOAD_SOUND => {
-                h.load_sound(player, e.sound as i64, sim_world);
-            }
-            K_POWER_LOAD_EFFECT => {
-                h.load_effect(player, e.effect as i64, sim_world);
-            }
+            // Every sample is loaded with the sound table, and the preloader reads a
+            // bought power's effect (`graphics_needed`).
+            K_POWER_LOAD_SOUND | K_POWER_LOAD_EFFECT => {}
             K_POWER_PULSE_SIGHT => {
                 h.pulse_sight(player, e.unit_type as i64, power.amount, sim_world);
             }
@@ -579,9 +573,9 @@ mod class_upgrade_tests {
         let handle = w.register_upgrade(upgrade);
         let mut player = Box::new(Player::new());
         player.objects.upgrades = vec![0; 8];
-        player.objects.upgrades[7] = handle;
+        player.objects.upgrades[7] = handle.raw_u64();
         let player = w.register_unplaced_player(player);
-        (w, player.raw_u64(), handle)
+        (w, player.raw_u64(), handle.raw_u64())
     }
 
     #[test]
@@ -611,7 +605,7 @@ mod class_upgrade_tests {
         let mut replacement = UnitClassUpgrade::new(Some(ClassId::new(1)));
         replacement.fields.mAttack = 7.;
         let new = w.register_upgrade(replacement);
-        w.player_by_handle_mut(player).unwrap().objects.upgrades[7] = new;
+        w.player_by_handle_mut(player).unwrap().objects.upgrades[7] = new.raw_u64();
         update.apply_in(&mut w);
         let up = &w.upgrade(new).unwrap().fields;
         assert_eq!((up.mGatherTimes[6], up.mGatherTimes[5]), (12, 0));

@@ -1,36 +1,39 @@
-//! In-game chat and log controllers. Numeric events enter at dispatch.
+//! In-game chat and log controllers.
 
 use ee_sim::World;
 
 use crate::iced_ui::{chat_input::Recipient, nav::HotKey};
+use crate::menu::menu_event::screen_events;
 
-// ---- the events (EEScreenEvent::mEvent)
-
-/// The chat form's open and close events and its mouse press outside (`EECreateFormEvent`).
-pub const EE_SCREENS_CH_OPEN: u32 = 0x1201;
-pub const EE_SCREENS_CH_CLOSE: u32 = 0x1202;
-pub const EE_SCREENS_CH_CANCEL: u32 = 0x1203;
-/// Enter (the hot key and the edit box's Enter): the line sent.
-pub const EE_SCREENS_CH_SEND: u32 = 0x1204;
-/// The form's keyboard event: the edit box takes the keyboard.
-pub const EE_SCREENS_CH_KEYBOARD_FOCUS: u32 = 0x1205;
-/// The recipients' radio buttons (`EEUIECEChangeSendMessageType(0..3)`).
-pub const EE_SCREENS_CH_SEND_TYPE_ALL: u32 = 0x1206;
-pub const EE_SCREENS_CH_SEND_TYPE_ALLIES: u32 = 0x1207;
-pub const EE_SCREENS_CH_SEND_TYPE_ENEMIES: u32 = 0x1208;
-pub const EE_SCREENS_CH_SEND_TYPE_CUSTOM: u32 = 0x1209;
-pub const EE_SCREENS_CH_ESCAPE: u32 = 0x120a;
-/// Tab and Shift+Tab (`EEUIECEChangeUserChatType(false / true)`).
-pub const EE_SCREENS_CH_NEXT_TYPE: u32 = 0x120b;
-pub const EE_SCREENS_CH_PREVIOUS_TYPE: u32 = 0x120c;
-/// The chat log form's open event, its posted close and its mouse press outside.
-pub const EE_SCREENS_CL_OPEN: u32 = 0x1d01;
-pub const EE_SCREENS_CL_CLOSE: u32 = 0x1d02;
-pub const EE_SCREENS_CL_MOUSE_PRESSED: u32 = 0x1d03;
-
-pub fn is_chat_event(event: u32) -> bool {
-    (EE_SCREENS_CH_OPEN..=EE_SCREENS_CH_PREVIOUS_TYPE).contains(&event)
-        || (EE_SCREENS_CL_OPEN..=EE_SCREENS_CL_MOUSE_PRESSED).contains(&event)
+screen_events! {
+    /// The events of the chat's input.
+    pub enum ChatEvent {
+        /// The chat form's open and close events and its mouse press outside (`EECreateFormEvent`).
+        Open = 0x1201,
+        Close = 0x1202,
+        Cancel = 0x1203,
+        /// Enter (the hot key and the edit box's Enter): the line sent.
+        Send = 0x1204,
+        /// The form's keyboard event: the edit box takes the keyboard.
+        KeyboardFocus = 0x1205,
+        /// The recipients' radio buttons (`EEUIECEChangeSendMessageType(0..3)`).
+        ToAll = 0x1206,
+        ToAllies = 0x1207,
+        ToEnemies = 0x1208,
+        ToCustom = 0x1209,
+        Escape = 0x120a,
+        /// Tab and Shift+Tab (`EEUIECEChangeUserChatType(false / true)`).
+        NextType = 0x120b,
+        PreviousType = 0x120c,
+    }
+}
+screen_events! {
+    /// The events of the chat log.
+    pub enum ChatLogEvent {
+        Open = 0x1d01,
+        Close = 0x1d02,
+        MousePressed = 0x1d03,
+    }
 }
 
 // ---- the numbers of the screens' shared view and of the replays
@@ -70,16 +73,16 @@ pub(crate) trait ChatInputView {
 /// What the chat's input asks of its screen and of the game.
 pub(crate) trait ChatInputHost: ChatInputView {
     /// Enter, in the edit box or not, fires `event`.
-    fn send_on_enter(&mut self, event: u32);
+    fn send_on_enter(&mut self, event: ChatEvent);
     fn add_hot_key(&mut self, key: HotKey);
     fn clear_hot_keys(&mut self);
     /// The recipient's radio button checked; its event fires when it was not.
     fn check(&mut self, recipient: Recipient);
-    fn on_check(&mut self, recipient: Recipient, event: u32);
+    fn on_check(&mut self, recipient: Recipient, event: ChatEvent);
     fn hide(&mut self, recipient: Recipient);
     fn focus_edit_box(&mut self);
     /// The event of the keyboard's capture by the form.
-    fn on_keyboard(&mut self, event: u32);
+    fn on_keyboard(&mut self, event: ChatEvent);
     fn keyboard_captured(&mut self) -> bool;
     fn set_tab_stop(&mut self, stop: u32);
     fn mouse_inside(&mut self) -> bool;
@@ -117,7 +120,7 @@ pub(crate) trait ChatLogHost {
     fn scroll_to_end(&mut self);
     fn mouse_inside(&mut self) -> bool;
     fn pop(&mut self, world: &mut World);
-    fn post_event(&mut self, event: u32);
+    fn post_event(&mut self, event: ChatLogEvent);
     fn pause(&mut self);
     fn unpause(&mut self);
 }
@@ -125,13 +128,13 @@ pub(crate) trait ChatLogHost {
 /// `EEUIECEOpenChat`: Enter sends, Escape closes, Tab and Shift+Tab cycle the recipients; the player's chat type
 /// checked (all, the others hidden, for an observer); the edit box focused; the radios' and the keyboard's events.
 fn open(h: &mut impl ChatInputHost, world: &World) {
-    h.send_on_enter(EE_SCREENS_CH_SEND);
+    h.send_on_enter(ChatEvent::Send);
     for (key, modifier, event) in [
-        (HotKey::KEY_ESCAPE, HotKey::NO_MODIFIER, EE_SCREENS_CH_ESCAPE),
-        (HotKey::KEY_TAB, HotKey::NO_MODIFIER, EE_SCREENS_CH_NEXT_TYPE),
-        (HotKey::KEY_TAB, HotKey::KEY_SHIFT, EE_SCREENS_CH_PREVIOUS_TYPE),
+        (HotKey::KEY_ESCAPE, HotKey::NO_MODIFIER, ChatEvent::Escape),
+        (HotKey::KEY_TAB, HotKey::NO_MODIFIER, ChatEvent::NextType),
+        (HotKey::KEY_TAB, HotKey::KEY_SHIFT, ChatEvent::PreviousType),
     ] {
-        h.add_hot_key(HotKey { key, modifier, event });
+        h.add_hot_key(HotKey { key, modifier, event: event.into() });
     }
     if h.has_player(world) {
         if h.observer(world) {
@@ -150,7 +153,7 @@ fn open(h: &mut impl ChatInputHost, world: &World) {
     for recipient in BY_CHAT_TYPE {
         h.on_check(recipient, recipient.event());
     }
-    h.on_keyboard(EE_SCREENS_CH_KEYBOARD_FOCUS);
+    h.on_keyboard(ChatEvent::KeyboardFocus);
 }
 
 /// `EEUIECEChangeUserChatType`: the next recipients (all, enemies, custom, allies) or the previous.
@@ -198,26 +201,17 @@ fn open_log(h: &mut impl ChatLogHost, world: &mut World) {
     h.scroll_to_end();
 }
 
-/// One of the chat forms' events; `None` for another form's, else its `ProcessEvent` result.
-pub(crate) fn dispatch<H: ChatInputHost + ChatLogHost>(h: &mut H, event: u32, world: &mut World) -> Option<i32> {
-    if !is_chat_event(event) {
-        return None;
-    }
-    input_event(h, event, world).or_else(|| log_event(h, event, world))
-}
-
-/// An event of the chat's input and its result; `None` for another form's.
-pub(crate) fn input_event(h: &mut impl ChatInputHost, event: u32, world: &mut World) -> Option<i32> {
-    let recipient = BY_CHAT_TYPE.into_iter().find(|recipient| recipient.event() == event);
+/// An event of the chat's input -> its result.
+pub(crate) fn input_event(h: &mut impl ChatInputHost, event: ChatEvent, world: &mut World) -> i32 {
     match event {
-        EE_SCREENS_CH_OPEN => open(h, world),
-        EE_SCREENS_CH_CLOSE => h.clear_hot_keys(),
-        EE_SCREENS_CH_CANCEL => {
+        ChatEvent::Open => open(h, world),
+        ChatEvent::Close => h.clear_hot_keys(),
+        ChatEvent::Cancel => {
             if !h.mouse_inside() {
-                return Some(h.close());
+                return h.close();
             }
         }
-        EE_SCREENS_CH_SEND => {
+        ChatEvent::Send => {
             let text = h.typed();
             if let Some(note) = text.strip_prefix(b"/note ") {
                 crate::game_log::playtest_note(world, note);
@@ -227,50 +221,39 @@ pub(crate) fn input_event(h: &mut impl ChatInputHost, event: u32, world: &mut Wo
                 }
                 h.send_chat(&text);
             }
-            return Some(h.close());
+            return h.close();
         }
-        EE_SCREENS_CH_KEYBOARD_FOCUS => {
+        ChatEvent::KeyboardFocus => {
             if !h.keyboard_captured() {
                 h.set_tab_stop(1);
             }
         }
-        EE_SCREENS_CH_ESCAPE => return Some(h.close()),
-        EE_SCREENS_CH_NEXT_TYPE => cycle(h, false),
-        EE_SCREENS_CH_PREVIOUS_TYPE => cycle(h, true),
-        _ => h.send_recipient(recipient?),
+        ChatEvent::Escape => return h.close(),
+        ChatEvent::NextType => cycle(h, false),
+        ChatEvent::PreviousType => cycle(h, true),
+        ChatEvent::ToAll => h.send_recipient(Recipient::All),
+        ChatEvent::ToAllies => h.send_recipient(Recipient::Allies),
+        ChatEvent::ToEnemies => h.send_recipient(Recipient::Enemies),
+        ChatEvent::ToCustom => h.send_recipient(Recipient::Custom),
     }
-    Some(0)
+    0
 }
 
-/// An event of the chat log and its result; `None` for another form's.
-pub(crate) fn log_event(h: &mut impl ChatLogHost, event: u32, world: &mut World) -> Option<i32> {
+/// An event of the chat log.
+pub(crate) fn log_event(h: &mut impl ChatLogHost, event: ChatLogEvent, world: &mut World) {
     match event {
-        EE_SCREENS_CL_OPEN => open_log(h, world),
-        EE_SCREENS_CL_CLOSE => {
+        ChatLogEvent::Open => open_log(h, world),
+        ChatLogEvent::Close => {
             h.unpause();
             h.pop(world);
         }
-        EE_SCREENS_CL_MOUSE_PRESSED => {
+        ChatLogEvent::MousePressed => {
             if !h.mouse_inside() {
-                h.post_event(EE_SCREENS_CL_CLOSE);
+                h.post_event(ChatLogEvent::Close);
             }
         }
-        _ => return None,
     }
-    Some(0)
 }
 
 #[cfg(test)]
 mod golden;
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn events() {
-        assert!(is_chat_event(EE_SCREENS_CH_OPEN) && is_chat_event(EE_SCREENS_CH_PREVIOUS_TYPE));
-        assert!(is_chat_event(EE_SCREENS_CL_OPEN) && is_chat_event(EE_SCREENS_CL_MOUSE_PRESSED));
-        assert!(!is_chat_event(0x1200) && !is_chat_event(0x120d) && !is_chat_event(0x1d04));
-    }
-}

@@ -1,27 +1,6 @@
 use super::*;
 
 #[test]
-fn construct_loads_media_in_free_camera_queues_it_otherwise() {
-    assert_eq!(Media::load(false, true), Media::None);
-    assert_eq!(Media::load(true, true), Media::Immediate);
-    assert_eq!(Media::load(true, false), Media::Immediate);
-    assert_eq!(Media::load(false, false), Media::Queued);
-}
-
-#[test]
-fn destroy_queues_the_unload_or_unloads_in_free_camera_or_at_shutdown() {
-    for free in [true, false] {
-        for shutdown in [true, false] {
-            assert_eq!(Media::unload(free, true, shutdown), Media::None);
-            assert_eq!(
-                Media::unload(free, false, shutdown),
-                if free || shutdown { Media::Immediate } else { Media::Queued }
-            );
-        }
-    }
-}
-
-#[test]
 fn load_reads_the_player_only_after_a_good_first_read() {
     let mut saved = SavedGhost::default();
     let mut words = [12u32, 33].into_iter();

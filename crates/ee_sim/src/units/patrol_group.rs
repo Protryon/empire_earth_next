@@ -304,6 +304,9 @@ impl PatrolGroups {
     }
 
     /// Mutably looks up a live patrol group by its transitional `u64` handle.
+    pub fn get_mut(&mut self, id: PatrolGroupId) -> Option<&mut EeUnitsPatrolGroup> {
+        self.get_raw_mut(id.to_raw())
+    }
     pub fn get_raw_mut(&mut self, raw: u64) -> Option<&mut EeUnitsPatrolGroup> {
         self.arena.get_mut(PatrolGroupId::from_raw(raw)?)
     }
@@ -473,8 +476,8 @@ fn remove_first(points: &mut Vec<u64>, unit: u64) -> bool {
     points.is_empty()
 }
 
-pub fn set_group_points(world: &mut crate::World, group: u64, points: &[u64]) {
-    let route = world.patrol_groups_mut().get_raw_mut(group).expect("live patrol group");
+pub fn set_group_points(world: &mut crate::World, group: PatrolGroupId, points: &[u64]) {
+    let route = world.patrol_groups_mut().get_mut(group).expect("live patrol group");
     route.points.clear();
     route.points.extend_from_slice(points);
 }
@@ -527,7 +530,8 @@ fn insert_created(world: &mut crate::World, group: u64, after: u64, unit: u64) {
 fn append_after(world: &mut crate::World, group: u64, at: [i32; 2]) -> Option<u64> {
     let route = world.patrol_groups().get_raw(group).expect("live patrol group");
     let first = route.points.first().copied().unwrap_or(0);
-    if first != 0 && world.map().and_then(|m| m.tile(at[0].into(), at[1].into())).is_some_and(|t| t.has_unit(first)) {
+    let tile = world.map().and_then(|m| m.tile(at[0].into(), at[1].into()));
+    if crate::ids::UnitHandle::from_u64(first).zip(tile).is_some_and(|(first, tile)| tile.has_unit(first)) {
         world.patrol_groups_mut().get_raw_mut(group).unwrap().fields.is_loop = true;
         None
     } else {
@@ -744,7 +748,7 @@ impl GoalMutation for (RouteCursor, &mut RouteEdit<'_>) {
                 (group, Resume::Append { at, player })
             }
             RouteCursor::Goal { owner, goal, at } => {
-                let group = super::patrol::group_in(world, goal);
+                let group = super::patrol::group_in(world, goal).map_or(0, PatrolGroupId::to_raw);
                 let player = world.player_by_handle(owner).map_or(0, |p| p.rts.mPlayerID);
                 (group, Resume::Append { at, player })
             }
@@ -765,7 +769,8 @@ impl GoalMutation for (RouteCursor, &mut RouteEdit<'_>) {
         let action = edit.advance(world, group, resume);
         if let (None, RouteEdit::Register { owner, goal }) = (&action, edit) {
             // A point callback may have replaced the goal's route.
-            let route = goal.map_or(group, |goal| super::patrol::group_in(world, goal));
+            let route =
+                goal.map_or(group, |goal| super::patrol::group_in(world, goal).map_or(0, PatrolGroupId::to_raw));
             register_player_route(world, *owner, route);
         }
         (group, action)

@@ -1,5 +1,5 @@
 //! The In-Game Chat Input Popup dialog (form 18, `chat_in_game_pop_up_dialog`) in iced: the ornate silver bar
-//! (`EEGenericBack`), "Chat:" label, text input box (Enter sends via `EE_SCREENS_CH_SEND`), and four recipient
+//! (`EEGenericBack`), "Chat:" label, text input box (Enter sends via `ChatEvent::Send`), and four recipient
 //! radio buttons (Allies, All, Enemies, Custom; hidden for observers). All actions dispatch through
 //! `menu::chat`.
 
@@ -10,10 +10,7 @@ use iced_widget::{container, text_input, Space, Stack};
 use super::theme::{self, DESIGN};
 use super::toolkit_text::{Align, FontCache, TextLayout, ToggleBox};
 use super::ui_db::{ScreenFonts, UiDb};
-use crate::menu::chat::{
-    ChatInputView, EE_SCREENS_CH_ESCAPE, EE_SCREENS_CH_SEND, EE_SCREENS_CH_SEND_TYPE_ALL,
-    EE_SCREENS_CH_SEND_TYPE_ALLIES, EE_SCREENS_CH_SEND_TYPE_CUSTOM, EE_SCREENS_CH_SEND_TYPE_ENEMIES,
-};
+use crate::menu::chat::{ChatEvent, ChatInputView};
 
 /// Form ID (`dbuiforms.csv`, `chat_in_game_pop_up_dialog`).
 pub const FORM_CHAT_INPUT: u32 = 18;
@@ -34,7 +31,7 @@ const IDS_ENEMY: u32 = 7069;
 const IDS_CUSTOM: u32 = 7070;
 
 /// Fractional rectangles from `dbuiback.csv` and `dbuicontrols.csv`.
-const RECT_PANEL: [f32; 4] = [0.23028786, 0.6327212, 0.76971215, 0.72621036];
+pub(super) const RECT_PANEL: [f32; 4] = [0.23028786, 0.6327212, 0.76971215, 0.72621036];
 const RECT_TITLE: [f32; 4] = [0.23779725, 0.6427379, 0.32415518, 0.6828047];
 pub(crate) const RECT_EDIT: [f32; 4] = [0.3266583, 0.6427379, 0.76220274, 0.6828047];
 const RECT_RADIOS: [[f32; 4]; 4] = [
@@ -75,12 +72,12 @@ impl Recipient {
         }
     }
 
-    pub const fn event(self) -> u32 {
+    pub const fn event(self) -> ChatEvent {
         match self {
-            Recipient::Allies => EE_SCREENS_CH_SEND_TYPE_ALLIES,
-            Recipient::All => EE_SCREENS_CH_SEND_TYPE_ALL,
-            Recipient::Enemies => EE_SCREENS_CH_SEND_TYPE_ENEMIES,
-            Recipient::Custom => EE_SCREENS_CH_SEND_TYPE_CUSTOM,
+            Recipient::Allies => ChatEvent::ToAllies,
+            Recipient::All => ChatEvent::ToAll,
+            Recipient::Enemies => ChatEvent::ToEnemies,
+            Recipient::Custom => ChatEvent::ToCustom,
         }
     }
 
@@ -112,10 +109,10 @@ pub enum Message {
 pub enum Action {
     /// The typed text into the edit box (control 1) of the screen's model.
     SetEditText(String),
-    /// Radio `control` checked on the screen's model (its check fires `EE_SCREENS_CH_SEND_TYPE_*`).
+    /// Radio `control` checked on the screen's model (its check fires `ChatEvent::To*`).
     SelectRecipient(u32),
-    /// Dispatch a `menu::chat` event (`EE_SCREENS_CH_SEND` / `EE_SCREENS_CH_ESCAPE`).
-    Event(u32),
+    /// Dispatch a `menu::chat` event (`ChatEvent::Send` / `ChatEvent::Escape`).
+    Event(ChatEvent),
 }
 
 /// Snapshot of localized strings, initial text, recipient channel, and observer status (read on the UI thread).
@@ -245,8 +242,8 @@ impl ChatInputDialog {
                 self.snapshot.text = text.clone();
                 vec![Action::SetEditText(text)]
             }
-            Message::Send => vec![Action::SetEditText(self.snapshot.text.clone()), Action::Event(EE_SCREENS_CH_SEND)],
-            Message::Cancel => vec![Action::Event(EE_SCREENS_CH_ESCAPE)],
+            Message::Send => vec![Action::SetEditText(self.snapshot.text.clone()), Action::Event(ChatEvent::Send)],
+            Message::Cancel => vec![Action::Event(ChatEvent::Escape)],
             Message::SelectRecipient(r) => {
                 self.snapshot.recipient = r;
                 vec![Action::SelectRecipient(r.control())]

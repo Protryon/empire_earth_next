@@ -106,12 +106,7 @@ impl DamageSample {
         if call.form != DAMAGE_TRAMPLE && hit_factor(&input) > 0. {
             // Stored queries treat a linked part as its own complex target.
             let complex = target.filter(|_| victim.complex == EE_COMBAT_STORED_COMPLEX_SELF);
-            let site = crate::units::uc_rest::ElevationSite::read(
-                world,
-                class.into(),
-                UnitHandle::opt_u64(unit),
-                UnitHandle::opt_u64(complex),
-            );
+            let site = crate::units::uc_rest::ElevationSite::read(world, class.into(), unit, complex);
             let e = site.input(complex.is_some(), rules, |row| data.entry(row as u32).mFloatValue);
             input.elevation = super::elevation(&e);
             elevation = Some(e);
@@ -611,7 +606,7 @@ impl Hit {
 /// The units on a tile, in the tile's order.
 pub(super) fn tile_occupants(world: &crate::World, x: i32, y: i32) -> Vec<UnitHandle> {
     let tile = world.map().and_then(|map| map.tile(x.into(), y.into()));
-    tile.map_or(Vec::new(), |tile| tile.units().iter().filter_map(|&unit| UnitHandle::from_u64(unit)).collect())
+    tile.map_or(Vec::new(), |tile| tile.unit_snapshot())
 }
 
 struct AreaMap<'w> {

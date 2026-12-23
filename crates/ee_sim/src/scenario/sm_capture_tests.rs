@@ -546,8 +546,11 @@ fn class_change_preserves_signed_player_and_optional_upgrade_words() {
 fn missing_and_stale_units_keep_their_distinct_id_sentinels() {
     let sim_world = &mut crate::World::new();
     let world = crate::World::new();
-    assert_eq!(UnitIdentity::read(&world, 0), UnitIdentity::MISSING);
-    assert_eq!(UnitIdentity::read(&world, 1), UnitIdentity { handle: 1, id: 0 });
+    assert_eq!(UnitIdentity::read(&world, None), UnitIdentity::MISSING);
+    assert_eq!(
+        UnitIdentity::read(&world, Some(UnitHandle::fixture(1))),
+        UnitIdentity { handle: Some(UnitHandle::fixture(1)), id: 0 }
+    );
     let mut w = Table { seed: 13, ..Default::default() };
     unit_change(&mut w, ChangeTarget::Unit(None), &[1, 2, -1, 4, 5, 6, 7], 11, (0, 0), sim_world);
     assert_eq!(words(&w.committed[0]), [0, 1, 2, u32::MAX, 4, 5, 6, 7, 11, 13, 0]);

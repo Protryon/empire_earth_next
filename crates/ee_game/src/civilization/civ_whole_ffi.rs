@@ -23,6 +23,9 @@ impl CbHost for Host {
     fn forms<R>(&mut self, f: impl FnOnce(&mut CivBuilderForms) -> R) -> R {
         crate::iced_ui::with_civ_builder(f)
     }
+    fn set_edited(&mut self, edit: Option<std::sync::Arc<crate::civilization::civ_edit::Editable>>) {
+        crate::iced_ui::set_edited_civilization(edit);
+    }
     fn top_form(&mut self) -> Option<i64> {
         crate::iced_ui::nav_top_form().map(i64::from)
     }
@@ -132,14 +135,9 @@ pub fn ee_screens_cb_set_blinking(blinking: bool, _: &mut ee_sim::World) {
     civ_whole::set_blinking(&mut detached(), blinking);
 }
 
-/// `CivBuilderSaveCivilization(name, overwrite)` (UTF-8 bytes).
-pub fn ee_screens_cb_save_civilization(name: &[u8], overwrite: bool, sim_world: &mut ee_sim::World) -> i32 {
-    civ_whole::save_civilization(&mut detached(), name, overwrite, sim_world)
-}
-
-/// `CivBuilderEditCurrentCivilization`: the current player's civilization edited.
-pub fn ee_screens_cb_edit_current(sim_world: &mut ee_sim::World) {
-    civ_whole::edit_current_civilization(&mut detached(), sim_world)
+/// The current player's civilization saved as the user's file `name` (UTF-8 bytes).
+pub(crate) fn save_player_civilization(name: &[u8], sim_world: &mut ee_sim::World) {
+    civ_whole::save_player_civilization(&mut detached(), name, sim_world);
 }
 
 /// A question's Yes ([`CivQuestion::code`]) with its form.

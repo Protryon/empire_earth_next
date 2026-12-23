@@ -1,5 +1,5 @@
 //! Exercise production spell payment and effects without a connected output sink.
-use ee_sim::ids::{ClassId, PlayerId, UnitHandle, UnitId};
+use ee_sim::ids::{CalamityClassHandle, ClassId, PlayerId, UnitHandle, UnitId};
 use ee_sim::records::{EeRtsWorldFields, EeWorldFields};
 use ee_sim::tech::calamity_class::{ClassKey, ClassSnapshot, EeCalamityClassFields};
 use ee_sim::tech::calamity_record::{CalamityTick, CastOrder, CastTarget, RepairedCasts};
@@ -235,7 +235,9 @@ impl Session {
         }
         world.set_player(seat, player);
         let first = u64::from(serial) + 1;
-        let classes = (first..).zip(header.spells.iter()).map(|(handle, row)| Some(ClassSnapshot::read(handle, row)));
+        let classes = (first..)
+            .zip(header.spells.iter())
+            .map(|(handle, row)| Some(ClassSnapshot::read(CalamityClassHandle::from_u64(handle), row)));
         world.calamity_classes.replace_classes(classes.collect());
         Self { store: WorldStore::new(world), ids, _header: header }
     }
@@ -331,26 +333,23 @@ fn restore_cast(session: &Session, class: u32, age: f32, flags: [bool; 2]) {
     }
     head.fields.mOriginatingUnitID = CASTER;
     head.fields.mPlayerNumber = 1;
-    head.links.mClass = class.handle as usize;
+    head.links.mClass = class.handle;
     if head.fields.mHasTargetUnit {
         head.fields.mTargetUnitID = PART;
     }
     let staged = session.store.inspect(|world| world.calamity_classes.stage_restore(head, (0, 30)));
     let mut repaired = session.store.update(|sim_world| RepairedCasts::repair(&session.store, vec![staged], sim_world));
-    let original = repaired.handles()[0] as usize;
-    assert_ne!(original, 0);
+    let original = repaired.handles()[0].expect("the cast goes on");
     session.store.update(|sim_world| repaired.install(&session.store, &db, sim_world));
     assert_eq!(session.store.inspect(|w| w.active_casts.active_handles()), [original]);
 }
 
 #[test]
 fn repair_keeps_file_slots_and_releases_both_sides_of_failed_pairs_without_a_header() {
-    use ee_sim::world::{heads::CalamityHead, UnitClassUpgrade};
+    use ee_sim::world::heads::CalamityHead;
     let mut world = World::new();
     let seat = PlayerId::new(1).unwrap();
     let mut player = Box::new(Player::new());
-    let upgrade = world.register_upgrade(UnitClassUpgrade::new(None));
-    player.objects.upgrades = vec![upgrade];
     let [caster, target] = [CASTER, TARGET].map(|id| {
         let mut unit = Box::new(Unit::new(true));
         unit.rts.mUnitID = id;
@@ -362,18 +361,20 @@ fn repair_keeps_file_slots_and_releases_both_sides_of_failed_pairs_without_a_hea
         key
     });
     world.set_player(seat, player);
-    let mut gaia = Box::new(Player::new());
-    let neutral = world.register_upgrade(UnitClassUpgrade::new(None));
-    gaia.objects.upgrades = vec![neutral];
-    world.set_player(PlayerId::new(0).unwrap(), gaia);
+    world.set_player(PlayerId::new(0).unwrap(), Box::new(Player::new()));
     let owner = WorldStore::new(world);
     let shared = owner.shared();
     let db = &shared.environment.calamities;
-    let class = ClassSnapshot { handle: 117, kind: METEOR_STORM, unit_class: 0, ..Default::default() };
+    let class = ClassSnapshot {
+        handle: CalamityClassHandle::from_u64(117),
+        kind: METEOR_STORM,
+        unit_class: 0,
+        ..Default::default()
+    };
     owner.update(|world| world.calamity_classes.replace_classes(vec![Some(class)]));
     let saved = |source, destination| {
         let mut head = CalamityHead::empty();
-        head.links.mClass = class.handle as usize;
+        head.links.mClass = class.handle;
         head.fields.mOriginatingUnitID = source;
         head.fields.mHasTargetUnit = true;
         head.fields.mTargetUnitID = destination;
@@ -389,19 +390,14 @@ fn repair_keeps_file_slots_and_releases_both_sides_of_failed_pairs_without_a_hea
     ];
     let mut repaired = owner.update(|sim_world| RepairedCasts::repair(&owner, slots, sim_world));
     let ids = repaired.handles();
-    assert_eq!(ids.iter().map(|&id| id != 0).collect::<Vec<_>>(), [false, true, false, false, true]);
-    let state = || {
-        owner.inspect(|world| {
-            let count = |key| world.upgrade(key).unwrap().fields.mMediaCount;
-            ([caster, target].map(|key| world.units().holders(key).unwrap()), [count(upgrade), count(neutral)])
-        })
-    };
-    assert_eq!(state(), ([2, 3], [1, 1]));
+    assert_eq!(ids.iter().map(|id| id.is_some()).collect::<Vec<_>>(), [false, true, false, false, true]);
+    let state = || owner.inspect(|world| [caster, target].map(|key| world.units().holders(key).unwrap()));
+    assert_eq!(state(), [2, 3]);
     assert_eq!(owner.inspect(|w| w.active_casts.active_count()), 0);
     owner.update(|sim_world| repaired.install(&owner, db, sim_world));
-    assert_eq!(owner.inspect(|w| w.active_casts.active_handles()), [ids[1] as usize, ids[4] as usize]);
+    assert_eq!(owner.inspect(|w| w.active_casts.active_handles()), [ids[1].unwrap(), ids[4].unwrap()]);
     owner.update(|sim_world| db.destroy_orders(&owner, sim_world));
-    assert_eq!(state(), ([1, 1], [0, 0]));
+    assert_eq!(state(), [1, 1]);
 }
 
 #[test]
@@ -895,7 +891,7 @@ fn capitol_cloak_skips_dead_roster_members_and_emits_once_on_the_caster() {
     assert!(matches!(events.as_slice(), [Output::Effect {
         request: EffectRequest { place: EffectPlace::Unit { unit, keeps_unit: false, .. }, .. },
         reserved: None
-    }] if *unit == handle));
+    }] if *unit == UnitHandle::from_u64(handle)));
     session.advance_casts(10.);
     session.check_cloaking(false);
 }
@@ -911,13 +907,12 @@ fn cloak_checkpoint_resumes_the_original_countdown_and_releases_the_restored_gen
     let spells = live.store.inspect(CalamityCheckpoint::capture).unwrap();
     let replay = Session::with_cloaking();
     let areas = AreaCheckpoint::decode(&bytes).unwrap();
-    let loads = replay.store.update(|world| {
+    replay.store.update(|world| {
         // The unit archive owns gameplay flags, not effect references.
         world.units_mut().get_mut(replay.ids[0]).unwrap().complex.mCloaked = 1;
         spells.restore(world).unwrap();
-        areas.restore(world).unwrap()
+        areas.restore(world).unwrap();
     });
-    replay.store.update(|sim_world| loads.deliver(&replay.store, sim_world));
     assert_eq!(replay.store.inspect(AreaCheckpoint::capture).unwrap().encode().unwrap(), bytes);
     assert!(replay.store.update(World::take_outputs).is_none());
     for session in [&live, &replay] {
@@ -938,7 +933,7 @@ fn restored_cloaking_expires_the_existing_area_without_repeating_start() {
     let (caster, variant) = session.store.update(|world| {
         let caster = world.units_mut().get_mut(session.ids[0]).unwrap();
         caster.complex.mCloaked = 1;
-        (caster.as_handle(), AreaVariant::capture(world, CLOAK_TEMPLATE))
+        (UnitHandle::from_u64(caster.as_handle()).unwrap(), AreaVariant::capture(world, CLOAK_TEMPLATE))
     });
     session.store.update(|sim_world| {
         session.store.shared().areas.install_generated(&session.store, caster, variant, sim_world).unwrap()
@@ -998,7 +993,11 @@ fn drop_object_keeps_the_launch_point_and_skips_creation_if_the_caster_dies() {
         [Output::Effect {
             request: EffectRequest {
                 graphic_effect: session.store.shared().graphic_effects.get(0) as u64,
-                place: EffectPlace::UnitToPoint { unit, at: Ge3DPoint::new(5., 7., 0.), goal_index: 0 },
+                place: EffectPlace::UnitToPoint {
+                    unit: ee_sim::ids::UnitHandle::from_u64(unit),
+                    at: Ge3DPoint::new(5., 7., 0.),
+                    goal_index: 0
+                },
             },
             reserved: None,
         }]
@@ -1029,7 +1028,7 @@ impl Session {
             caster.physical_model.location.m[0][3] = 3.25;
             caster.physical_model.location.m[1][3] = 4.75;
             let unit = caster.as_handle();
-            world.map_mut().unwrap().tile_mut(3, 4).unwrap().add_unit_raw(unit);
+            world.map_mut().unwrap().tile_mut(3, 4).unwrap().add_unit_raw(UnitHandle::from_u64(unit).unwrap());
         });
         session
     }
@@ -1080,7 +1079,12 @@ fn teleport_rejects_a_dead_caster_at_start_and_releases_one_dying_before_hold() 
             use ee_sim::world::effects::{EffectPlace, EffectRequest};
             use ee_sim::world::outputs::Output;
             let unit = session.store.inspect(|world| world.units().handle_of(session.ids[0]).unwrap());
-            let place = EffectPlace::Unit { unit, keeps_unit: false, tag_point: 0, goal_index: 0 };
+            let place = EffectPlace::Unit {
+                unit: ee_sim::ids::UnitHandle::from_u64(unit),
+                keeps_unit: false,
+                tag_point: 0,
+                goal_index: 0,
+            };
             let request = EffectRequest { graphic_effect: session.store.shared().graphic_effects.get(0) as u64, place };
             assert_eq!(events, [Output::Effect { request, reserved: None }]);
         }
@@ -1147,7 +1151,7 @@ impl Session {
             target.physical_model.location.m[0][3] = 3.25;
             target.physical_model.location.m[1][3] = 4.75;
             let unit = target.as_handle();
-            world.map_mut().unwrap().tile_mut(3, 4).unwrap().add_unit_raw(unit);
+            world.map_mut().unwrap().tile_mut(3, 4).unwrap().add_unit_raw(UnitHandle::from_u64(unit).unwrap());
         });
         session
     }
@@ -1296,12 +1300,12 @@ impl Session {
             let target = world.units().get(self.ids[1]).unwrap();
             if let Some(age) = age {
                 let helper = world.contagions.helper(1).unwrap();
-                assert_eq!(helper.calamity, db.active_handle(0).unwrap() as u64);
+                assert_eq!(helper.calamity, db.active_handle(0));
                 assert_eq!(helper.fields.mTimeSinceLastSpread, age);
                 assert_eq!(helper.fields.mTimeSinceLastUpdate, age);
                 assert_eq!(helper.units.len(), usize::from(infected));
                 if infected {
-                    assert_eq!(helper.units[0], target.as_handle());
+                    assert_eq!(Some(helper.units[0]), UnitHandle::from_u64(target.as_handle()));
                 }
             }
             let marks = if infected { ee_sim::tech::calamity_class::class_flags(kind) } else { 0 };
@@ -1439,8 +1443,11 @@ fn hurricane_launches_above_the_target_and_expires_even_if_spawn_fails() {
     use ee_sim::world::outputs::Output;
     let session = Session::disaster(HURRICANE);
     let unit = session.store.inspect(|world| world.units().handle_of(session.ids[0]).unwrap());
-    let place =
-        EffectPlace::UnitToPoint { unit, at: ee_base::math::types::Ge3DPoint::new(6.5, 7.5, 2.), goal_index: 0 };
+    let place = EffectPlace::UnitToPoint {
+        unit: ee_sim::ids::UnitHandle::from_u64(unit),
+        at: ee_base::math::types::Ge3DPoint::new(6.5, 7.5, 2.),
+        goal_index: 0,
+    };
     let request = EffectRequest { graphic_effect: session.store.shared().graphic_effects.get(0) as u64, place };
     assert_eq!(session.store.update(World::take_outputs).unwrap(), [Output::Effect { request, reserved: None }]);
     session.advance_casts(5.);
@@ -1470,7 +1477,7 @@ fn hurricane_fixture(publish: bool) -> (Session, ClassId) {
         let upgrade = world.register_upgrade(stats);
         let player = world.player_mut(seat).unwrap();
         player.objects.upgrades.resize(unit_type as usize + 1, 0);
-        player.objects.upgrades[unit_type as usize] = upgrade;
+        player.objects.upgrades[unit_type as usize] = upgrade.raw_u64();
         player.lists = Some(Box::default());
         player.rts.mNextUniqueID = 4;
         world.initialize_player_groups(seat);
@@ -1626,200 +1633,6 @@ fn meteor_storm_keeps_separate_launch_and_sound_deadlines_without_a_renderer() {
     session.check_disaster(METEOR_STORM, true, 7);
     session.advance_casts(90.);
     session.check_disaster(METEOR_STORM, false, 7);
-}
-
-#[test]
-fn disaster_casts_hold_player_upgrade_references_until_teardown_without_a_sink() {
-    use ee_sim::world::UnitClassUpgrade;
-    for (kind, buttons) in [(HURRICANE, 1), (VOLCANO, 1), (METEOR_STORM, 0)] {
-        let session = Session::with_class(0, true, kind);
-        let slot = session._header.spells[0].mUnitClassIndex as usize;
-        let upgrade = session.store.update(|world| {
-            let stats = world.register_upgrade(UnitClassUpgrade::new(None));
-            let player = world.player_mut(PlayerId::new(1).unwrap()).unwrap();
-            player.objects.upgrades.resize(slot + 1, 0);
-            player.objects.upgrades[slot] = stats;
-            stats
-        });
-        let counts = || {
-            session.store.inspect(|world| {
-                let fields = &world.upgrade(upgrade).unwrap().fields;
-                (fields.mMediaCount, fields.mButtonLoadCount)
-            })
-        };
-        session.cast_disaster();
-        assert_eq!(counts(), (1, buttons));
-        session.cast_disaster();
-        assert_eq!(counts(), (2, 2 * buttons));
-        session.store.update(|sim_world| {
-            session.store.shared().environment.calamities.destroy_orders(&session.store, sim_world)
-        });
-        assert_eq!(counts(), (0, 0));
-        session.check_disaster(kind, false, 0);
-    }
-}
-
-#[test]
-fn disaster_cast_warns_before_the_first_media_reference_only() {
-    let session = Session::with_class(0, true, METEOR_STORM);
-    let slot = session._header.spells[0].mUnitClassIndex as usize;
-    let seat = PlayerId::new(1).unwrap();
-    session.store.update(|world| {
-        world.unit_classes_mut().insert(ClassId::new(slot as u16), UnitClass::new());
-        let stats = world.register_upgrade(ee_sim::world::UnitClassUpgrade::new(None));
-        let player = world.player_mut(seat).unwrap();
-        player.objects.upgrades.resize(slot + 1, 0);
-        player.objects.upgrades[slot] = stats;
-        player.lists = Some(Box::default());
-    });
-    for _ in 0..2 {
-        session.cast_disaster();
-        session.store.inspect(|world| {
-            let lists = world.player(seat).unwrap().lists.as_ref().unwrap();
-            assert_eq!(lists.warnings.len(), 1);
-        });
-    }
-    session
-        .store
-        .update(|sim_world| session.store.shared().environment.calamities.destroy_orders(&session.store, sim_world));
-}
-
-#[test]
-fn restored_assets_are_synchronous_and_use_the_casters_current_player_on_release() {
-    use ee_sim::geom::graphic_store::{GraphicDefinition, GraphicRequest, GraphicTable};
-    use ee_sim::tech::calamity_record::OrderMedia;
-    use ee_sim::world::game_hooks::{Access, GameWorld, LocalHost};
-    use ee_sim::world::heads::CalamityHead;
-    use ee_sim::world::outputs::Output;
-    use ee_sim::world::UnitClassUpgrade;
-    use std::sync::Arc;
-
-    #[derive(Default)]
-    struct Connected {
-        store: WorldStore,
-        seen: std::sync::Mutex<Vec<Output>>,
-    }
-    impl GameWorld for Connected {
-        fn access(&self, _: &'static std::panic::Location<'static>) -> Access<'_> {
-            Access::Connected(self)
-        }
-    }
-    impl LocalHost for Connected {
-        fn store(&self) -> &WorldStore {
-            &self.store
-        }
-        fn deliver_in(&self, batch: Vec<Output>, world: &mut ee_sim::World) {
-            assert_eq!(batch.len(), 1);
-            if matches!(&batch[..], [Output::SoundMedia { load: true, .. }]) {
-                // The target only becomes resolvable during class loading.
-                {
-                    let seat = PlayerId::new(1).unwrap();
-                    let mut target = Box::new(Unit::new(true));
-                    target.rts.mPlayer = Some(seat);
-                    target.rts.mUnitID = TARGET;
-                    let (_, handle) = world.units_mut().insert(target, false);
-                    let bucket = &mut world.player_mut(seat).unwrap().buckets[2];
-                    bucket.first = handle as usize;
-                    bucket.count = 1;
-                }
-            }
-            self.seen.lock().unwrap().extend(batch);
-        }
-    }
-    let session = Connected::default();
-    let mut graphics = GraphicTable::default();
-    let mut definition = GraphicDefinition::default();
-    definition.fields.mMediaIndex = 7;
-    let object = graphics.push(definition);
-    let row = graphics.lookup(object).unwrap().clone();
-    session.store.update(|world| world.install_graphics(graphics));
-    let (first, second, caster) = session.store.update(|world| {
-        let [first, second] = [1, 2].map(|slot| {
-            let id = PlayerId::new(slot).unwrap();
-            let mut upgrade = UnitClassUpgrade::new(None);
-            // The new owner has one existing load to release.
-            if slot == 2 {
-                upgrade.fields.mMediaCount = 1;
-                upgrade.fields.mButtonLoadCount = 1;
-            }
-            let stats = world.register_upgrade(upgrade);
-            let mut player = Box::new(Player::new());
-            player.objects.upgrades.resize(12, 0);
-            player.objects.upgrades[11] = stats;
-            world.set_player(id, player);
-            stats
-        });
-        let mut caster = Box::new(Unit::new(true));
-        caster.rts.mPlayer = PlayerId::new(1);
-        caster.rts.mUnitID = CASTER;
-        let (_, handle) = world.units_mut().insert(caster, false);
-        let bucket = &mut world.player_mut(PlayerId::new(1).unwrap()).unwrap().buckets[1];
-        bucket.first = handle as usize;
-        bucket.count = 1;
-        (first, second, handle)
-    });
-    let shared = session.store.shared();
-    shared.graphic_effects.replace(vec![Some(ee_sim::world::graphic_effects::EffectRow {
-        fields: Default::default(),
-        object,
-        linked: [u32::MAX; 3],
-    })]);
-    let graphic = shared.graphic_effects.get(0) as u64;
-    let sample = Arc::new(ee_sim::units::audio::SoundRecord::new(Default::default()));
-    shared.sounds.replace(std::iter::once((10, Arc::downgrade(&sample), b"storm".as_slice())));
-    let class = ClassSnapshot {
-        kind: HURRICANE,
-        handle: 118,
-        effects: [0, graphic, graphic, 0],
-        sounds: [10, 0],
-        unit_class: 11,
-        ..Default::default()
-    };
-    assert!(session.store.begin_phase());
-    let db = &shared.environment.calamities;
-    support_session::update(&session, |world| world.calamity_classes.replace_classes(vec![Some(class)]));
-    let mut head = CalamityHead::empty();
-    head.fields.mOriginatingUnitID = CASTER;
-    head.fields.mHasTargetUnit = true;
-    head.fields.mTargetUnitID = TARGET;
-    head.links.mClass = class.handle as usize;
-    let mut repaired = support_session::update(&session, |sim_world| {
-        let staged = sim_world.calamity_classes.stage_restore(head, (0, 30));
-        RepairedCasts::repair(&session, vec![staged], sim_world)
-    });
-    let handle = repaired.handles()[0] as usize;
-    assert_ne!(handle, 0);
-    support_session::update(&session, |sim_world| repaired.install(&session, db, sim_world));
-    let counts = || {
-        session.store.inspect(|world| {
-            [first, second].map(|key| {
-                let fields = &world.upgrade(key).unwrap().fields;
-                (fields.mMediaCount, fields.mButtonLoadCount)
-            })
-        })
-    };
-    assert_eq!(counts(), [(1, 1), (1, 1)]);
-    session.store.update(|world| world.units_mut().get_by_handle_mut(caster).unwrap().rts.mPlayer = PlayerId::new(2));
-    assert!(support_session::update(&session, |sim_world| db.release_order(&session, 0, sim_world)));
-    session.store.update(|w| w.active_casts.remove_active(0));
-    assert!(session.store.waiting_outputs().is_none());
-    let effect = |load| Output::GraphicMedia(GraphicRequest { row: row.clone(), load });
-    let sound = |load| Output::SoundMedia { handle: 10, load };
-    assert_eq!(counts(), [(1, 1), (0, 0)]);
-    assert_eq!(
-        *session.seen.lock().unwrap(),
-        [
-            effect(true),
-            effect(true),
-            sound(true),
-            Output::OrderMedia(OrderMedia::StartSound { handle }),
-            Output::OrderMedia(OrderMedia::StopSounds { handle }),
-            effect(false),
-            effect(false),
-            sound(false),
-            Output::OrderMedia(OrderMedia::ReleaseSounds { handle }),
-        ]
-    );
 }
 
 #[path = "support/session.rs"]
