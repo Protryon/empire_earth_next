@@ -182,7 +182,7 @@ the discovery browser, the Internet's staging room, and the launch over the LAN 
 offset, no relay). Pass: `RESULT PASS lan-game`; evidence `build/lan_game/<time>[-s<K>]/`.
 
 ```
-python -I tools/harness/slot.py run --owner <branch> -- python -I tools/harness/lan_game.py --data TREE [--return-via-summary] [--chat-smoke] [--direct-join] [--password-join] [--share-file saved] [--mods DIR [--joiner-without-mods]] [--mod-command]
+python -I tools/harness/slot.py run --owner <branch> -- python -I tools/harness/lan_game.py --data TREE [--return-via-summary] [--chat-smoke] [--direct-join] [--password-join] [--share-file saved] [--mods DIR [--joiner-without-mods]] [--mod-command] [--mod-map]
 ```
 
 - The run: the host opens the LAN page (its Direct Connect tab and Add dialog, Options with the lobby's name
@@ -195,6 +195,8 @@ python -I tools/harness/slot.py run --owner <branch> -- python -I tools/harness/
   `--share-file saved`: after the play the host saves the game (`GateShare`), both leave through the summary, and the
   host hosts a second game that plays the save. The joiner, on a second stage and with its own copy deleted, gets the
   file from the host's pocket lobby; after the launch its file must equal the host's, and both play again.
+  `--mod-map`: the host chooses a random map and a map size (240 tiles) of a mod that the run stages; both machines
+  must have a map of that size.
 - The fixture's line, from the LAN page's lobby service (`lan_protocol_live::lannet_line`; parsed by
   `parse_lannet`): `lannet protocol lobby page <0/1> ingame <0/1> hosting <0/1> found <n> direct <n> staging <n>
   ready <n> chat <n> file <0/1> dialog <0/1> launched <n>`: the LAN page shown on the lobby protocol, in a LAN game,
@@ -202,7 +204,8 @@ python -I tools/harness/slot.py run --owner <branch> -- python -I tools/harness/
   the staging room and how many are ready, the staging chat lines, the room's saved game held, a dialog of the LAN
   page's (the Direct Connect form, a refusal, the saved-game list) open, the launches handed to the game.
   While staged, the line also gives the host or joiner's acknowledged launch settings as `map_size`,
-  `resources`, `unit_limit`, `epoch_end`, `variant` (one-based) and `wonders`.
+  `map_type` (the entry's place in the list), `resources`, `unit_limit`, `epoch_end`, `variant` (one-based) and
+  `wonders`.
 - The lobby's page and its own dialogs (the LAN name and port dialogs): the `lobby shown <0/1> screen <n>
   lan <0/1> login <0/1> modal <0/1>` and `lobbyview subview <page> dialog <kind>` lines. The screens' keys are the LAN
   screen's (`lan_*`), the dialogs' (`lobby_dc_*`, `lobby_error_back`, `lobby_file_*`) and the staging screen's (`ws_*`).

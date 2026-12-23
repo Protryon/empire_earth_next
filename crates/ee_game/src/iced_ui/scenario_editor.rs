@@ -1345,6 +1345,9 @@ impl ScenarioEditorScreen {
     pub fn hit_rects(&self, size: Size) -> Vec<Rectangle> {
         if self.snapshot.ui_hidden {
             vec![editor_rect(RECT_HIDE_UI_CHECKBOX, size)]
+        } else if self.open_combo.is_some() {
+            // the lines hang over the 3D view, and a click beside them only closes them
+            vec![Rectangle::with_size(size)]
         } else if matches!(self.snapshot.active_tab, EditorTab::Units | EditorTab::Groups) {
             vec![
                 editor_rect(RECT_UNIT_LEFT_PANEL, size),

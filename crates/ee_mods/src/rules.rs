@@ -6,7 +6,7 @@
 
 use crate::civilizations::simulation_only;
 use crate::database::{failure_text, Database};
-use crate::emit::{keys_of, name_row};
+use crate::emit::{keys_of, name_row, next_id};
 use crate::manifest::Mod;
 use crate::table::Value;
 use crate::things::{whole_list, Arg, Done, Key, RowRef, Things};
@@ -34,6 +34,9 @@ pub const REFERENCES: [(&str, &str, &str); 9] = [
 const HEAD: [&[u8]; 2] = [b"eedata", b"format"];
 /// The key whose number is a string's.
 const STRING: &[u8] = b"name";
+
+/// A map size's least and most side, in tiles.
+const SIDES: std::ops::RangeInclusive<f64> = 42.0..=500.0;
 
 /// One of the documents as the scripts have left it.
 #[derive(Clone, Debug)]
@@ -334,6 +337,62 @@ impl Things {
             set_key(options, key, left_out.unwrap_or_default());
             Ok(())
         })
+    }
+
+    /// `ee.map_size("Enormous", { text = "map_size_enormous", width = 300, height = 300 })`: one more of
+    /// `ee.rules.gameoptions.map_sizes`.
+    pub fn map_size(&mut self, m: &Mod, name: &str, options: &Arg) -> Done<()> {
+        let what = format!("ee.map_size(\"{name}\")");
+        simulation_only(m, &what)?;
+        let (mut text, mut width, mut height) = (None, None, None);
+        for (key, value) in crate::civilizations::table(options, &format!("{what}: what the size is"))? {
+            match (key, value) {
+                (Key::Name(key), _) if key == "text" => {
+                    text = Some(value.text().ok_or_else(|| format!("{what}: text is a string's key"))?);
+                }
+                (Key::Name(key), Arg::Number(side)) if key == "width" => width = Some(*side),
+                (Key::Name(key), Arg::Number(side)) if key == "height" => height = Some(*side),
+                _ => return Err(format!("{what}: a size has a text, a width and a height (whole numbers)")),
+            }
+        }
+        let side = |side: Option<f64>| side.filter(|s| SIDES.contains(s) && s.fract() == 0.0).map(|s| s as i64);
+        let (Some(width), Some(height)) = (side(width), side(height)) else {
+            return Err(format!("{what}: its sides (width, height) are 42 to 500 tiles"));
+        };
+        if width != height {
+            return Err(format!("{what}: {width} x {height}: this game's maps are square"));
+        }
+        let made = (m.id.to_ascii_lowercase(), name.to_string());
+        if self.declared.map_sizes.contains(&made) {
+            return Err(format!("{what}: the mod has a size of that name"));
+        }
+        // (a size without a text of its own shows its name)
+        let title = text.and_then(|key| self.strings.find(&key));
+        let title = title.or_else(|| self.strings.set(&format!("map size {} {name}", m.id), name, false));
+        let title = title.ok_or_else(|| format!("{what}: no number is left for its name"))?;
+        let steps = vec![Step::Key(b"map_sizes".to_vec())];
+        self.change_document(&RulePath { document: Some("gameoptions"), steps }, |sizes| {
+            let number = |entry: &Node, key: &[u8]| -> Option<i64> {
+                std::str::from_utf8(&entry.find(key)?.text).ok()?.trim().parse().ok()
+            };
+            // the map scripts have a part for each of the game's sizes: a new size takes that of the next larger one,
+            // or the largest's
+            let parts = sizes.items.iter().filter_map(|e| Some((number(e, b"tiles")?, number(e, b"script_size")?)));
+            let mut parts: Vec<_> = parts.collect();
+            parts.sort();
+            let part = parts.iter().find(|(tiles, _)| *tiles >= width).or(parts.last());
+            let (_, part) = part.ok_or_else(|| format!("{what}: no map size is left that says its script_size"))?;
+            let mut used = sizes.items.iter().filter_map(entry_id).cloned().collect();
+            let mut entry = Node::collection(Kind::Map, 0);
+            set_key(&mut entry, b"id", text_node(&next_id(name, "size", &mut used)));
+            for (key, value) in [(STRING, title), (b"tiles", width), (b"script_size", *part)] {
+                set_key(&mut entry, key, Node::scalar(value.to_string(), false, 0));
+            }
+            sizes.items.push(entry);
+            Ok(())
+        })?;
+        self.declared.map_sizes.push(made);
+        Ok(())
     }
 
     /// A script's value as the document's.
