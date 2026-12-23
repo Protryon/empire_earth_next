@@ -1,0 +1,11 @@
+--- a/classic_lua/lib/groups.lua
++++ b/classic_lua/lib/groups.lua
+@@ -711,5 +711,7 @@
+     local now = ai.time()
+     local home = g.task == "retreat" and g.role == "raid"
+-    if g.route and not home then
++    -- For one leg create distance. Once clear, use the usual
++    -- waypoints around known defences.
++    if g.route and (not home or g.escape_t and now - g.escape_t >= M.MOVE_MS) then
+         x, y = routed(g, cx, cy, x, y)
+     end
