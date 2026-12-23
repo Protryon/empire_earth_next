@@ -86,9 +86,10 @@ def clean(folder, seat, observation):
             yield line
 
 
-def verify_survey(short, game, *, seconds=2700, observation="scout.map"):
+def verify_survey(short, game, *, seconds=2700, observation="scout.map", offset=0):
     """Compare a passive sample to the full game it describes."""
-    if (short.seat, short.seed, short.seconds, short.offset) != (game.seat, game.seed, seconds, 0):
+    if ((short.seat, short.seed, short.seconds, short.offset) != (game.seat, game.seed, seconds, offset)
+            or game.offset != offset):
         raise ValueError("wrong survey game")
     meta1, meta2 = [json.loads((g.path/"economy.json").read_text()) for g in (short, game)]
     for key in ("towns", "map", "local_civ", "upgrades", "enemy_civ", "enemy_upgrades"):

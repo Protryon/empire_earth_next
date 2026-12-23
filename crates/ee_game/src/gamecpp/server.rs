@@ -209,6 +209,10 @@ impl SessHost for session_objs::Frame {
     fn send_to_slot(&self, slot: u8) -> u8 {
         session_objs::send_to_slot(self.comms, slot)
     }
+    fn same_address(&self, slot: u8, other: u8) -> bool {
+        let [first, second] = [slot, other].map(|slot| sd::client_address(self.comms, slot));
+        first.is_some() && first == second
+    }
     fn player_send_to(&self, slot: u8, sim_world: &ee_sim::World) -> u8 {
         session_objs::player_send_to_slot(slot, sim_world)
     }
@@ -326,6 +330,13 @@ impl SessHost for session_objs::Frame {
     fn release(&mut self, m: u64) {
         crate::lle::nemsg::release(m as P);
     }
+    fn refuse(&mut self, m: u64) {
+        use crate::lle::nemsg;
+        if let Some(owner) = self.owner() {
+            owner.shared().log.refused(nemsg::originating_slot(m as P), nemsg::message_type(m as P));
+        }
+        nemsg::release(m as P);
+    }
     fn execute(&mut self, m: u64, sim_world: &mut ee_sim::World) {
         let _scope = crate::sim_world::WorldScope::read_guard();
         let Some(owner) = self.owner() else { return };
@@ -405,13 +416,13 @@ impl SessHost for session_objs::Frame {
         let bytes = super::mrecord::string(m as P);
         super::records::with_player_mut(player, |p| p.names.mHumanName.assign_bytes(&bytes), sim_world);
     }
-    fn reconnect(&mut self, index: usize, slot: u8, sim_world: &mut ee_sim::World) {
+    fn reconnect(&mut self, index: usize, slot: u8, sim_world: &mut ee_sim::World) -> bool {
         let _world = super::WorldReadGuard::acquire();
-        super::records::with_player_mut(
-            crate::gamecpp::records::player_in(sim_world, index),
-            |p| p.rts.mSlot = slot,
-            sim_world,
-        );
+        if index >= sim_world.rts_record.mNumPlayers as usize {
+            return false;
+        }
+        let Some(player) = crate::gamecpp::records::player_in(sim_world, index) else { return false };
+        super::records::with_player_mut(player, |p| ee_sim::netmsg::session::take_waiting_seat(p, slot), sim_world)
     }
     fn remove_player(&mut self, index: u32, sim_world: &mut ee_sim::World) {
         use ee_sim::units::player_diplomacy::Departure;
