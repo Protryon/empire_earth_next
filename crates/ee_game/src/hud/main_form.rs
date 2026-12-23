@@ -24,7 +24,7 @@ use ee_sim::World;
 
 /// The controls the form shows, hides or writes. The screen keeps them by [`HudControl::id`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum HudControl {
+pub enum HudControl {
     /// The count of a resource, 0 to 4.
     Resource(u32),
     /// The game's result, or that it is paused.
