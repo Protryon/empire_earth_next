@@ -7,30 +7,32 @@
 //! below ranks the categories, so a work sound can never take the channel of a unit's voice, and caps the work sounds
 //! (each also limited per sound by its `mMaxInstances`) to a share of the channels.
 
+use crate::sound::manager::CategoryId;
+
 /// The interface's, the scenarios' and the sessions' own sounds (`EELoadSound(..., 0x31, ...)`).
-pub const INTERFACE: u32 = 0x31;
+pub const INTERFACE: CategoryId = CategoryId(0x31);
 /// Birds, wind, the night and the jungle.
-pub const AMBIENT: u32 = 1;
+pub const AMBIENT: CategoryId = CategoryId(1);
 /// Citizens at work: chopping, mining, building, farming, foraging.
-pub const WORK: u32 = 2;
+pub const WORK: CategoryId = CategoryId(2);
 /// Unit voices: selection, acknowledgement, the buildings' selection sounds, the buttons and the heroes.
-pub const UNIT: u32 = 3;
+pub const UNIT: CategoryId = CategoryId(3);
 /// Engines, footfalls and other movement.
-pub const MOVEMENT: u32 = 4;
+pub const MOVEMENT: CategoryId = CategoryId(4);
 /// Explosions, sinking ships and collapsing buildings.
-pub const IMPACT: u32 = 5;
+pub const IMPACT: CategoryId = CategoryId(5);
 /// Weapons.
-pub const WEAPON: u32 = 6;
+pub const WEAPON: CategoryId = CategoryId(6);
 
 /// A category's priority (a larger value is a lower priority) and its share of the channels.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct CategoryPolicy {
-    pub category: u32,
+    pub category: CategoryId,
     pub priority: u32,
     pub share: f32,
 }
 
-const fn policy(category: u32, priority: u32, share: f32) -> CategoryPolicy {
+const fn policy(category: CategoryId, priority: u32, share: f32) -> CategoryPolicy {
     CategoryPolicy { category, priority, share }
 }
 
@@ -51,7 +53,7 @@ mod tests {
     use super::*;
     use crate::sound::fake::Fake;
     use crate::sound::fake::FakeChannel;
-    use crate::sound::manager::{Host, Node, SoundManager};
+    use crate::sound::manager::{Host, Node, SampleId, SoundManager};
 
     const CHANNELS: u32 = 32;
 
@@ -69,17 +71,17 @@ mod tests {
     }
 
     /// Loads `name` (`ms` long at 22,050 Hz) in `category` with `instances` instances.
-    fn load(m: &mut SoundManager, h: &mut Fake, name: &str, ms: u32, category: u32, instances: u32) -> u32 {
+    fn load(m: &mut SoundManager, h: &mut Fake, name: &str, ms: u32, category: CategoryId, instances: u32) -> SampleId {
         h.add_file(name, ms * 22_050 / 1000, 22_050);
         m.load(h, name.as_bytes(), category, instances).expect("a free sample id")
     }
 
-    fn playing_in(m: &SoundManager, h: &Fake, sample_id: u32) -> usize {
-        m.channels.iter().flatten().filter(|&&n| h.node(n).sample_id == sample_id).count()
+    fn playing_in(m: &SoundManager, h: &Fake, sample_id: SampleId) -> usize {
+        m.channels.iter().flatten().filter(|&&n| h.node(n).sample_id == Some(sample_id)).count()
     }
 
     /// Two dozen citizens at work fill what the work sounds may have, and keep asking for more.
-    fn citizens_at_work(m: &mut SoundManager, h: &mut Fake, work: &[u32], rounds: u32) {
+    fn citizens_at_work(m: &mut SoundManager, h: &mut Fake, work: &[SampleId], rounds: u32) {
         for _ in 0..rounds {
             for &w in work {
                 m.play(h, w, 0.3, 0.0, 1.0, false);
@@ -87,7 +89,7 @@ mod tests {
         }
     }
 
-    fn work_sounds(m: &mut SoundManager, h: &mut Fake) -> Vec<u32> {
+    fn work_sounds(m: &mut SoundManager, h: &mut Fake) -> Vec<SampleId> {
         ["mining", "mining2", "chop", "chop2", "build", "build2", "forage"]
             .iter()
             .map(|name| load(m, h, name, 2000, WORK, 3))
@@ -114,7 +116,7 @@ mod tests {
         let (mut m, mut h) = (manager(), fake(CHANNELS));
         let work = work_sounds(&mut m, &mut h);
         // engines fill every other channel
-        let engines: Vec<u32> =
+        let engines: Vec<SampleId> =
             (0..8).map(|i| load(&mut m, &mut h, &format!("engine{i}"), 3000, MOVEMENT, 3)).collect();
         for _ in 0..3 {
             for &e in &engines {

@@ -24,10 +24,10 @@ pub(crate) fn show_epoch_name(sim_world: &ee_sim::World) {
 
 /// `ShowLoadingText` (0x279fbc): the string on the splash form's load label while it is the current form (the loading
 /// screen is model-backed: the top screen of all, its label its model's).
-pub(crate) fn show_loading_text(text: i64) {
+pub(crate) fn show_loading_text(text: i32) {
     let _frame = crate::frame::FrameGuard::hold();
     if crate::ui_runtime::ui_objects::manager().is_some() && crate::iced_ui::nav_top_form() == Some(FORM_SPLASH) {
-        let text = resource_string(text).unwrap_or(b"");
+        let text = resource_string(text.into()).unwrap_or(b"");
         crate::iced_ui::with_nav_model(FORM_SPLASH, |model| model.set_label(SPLASH_LOAD_LABEL, text));
     }
 }

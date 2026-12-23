@@ -101,9 +101,8 @@ impl MsgHost for Network<'_> {
     fn current(&mut self, sim_world: &ee_sim::World) -> Option<PlayerHandle> {
         PlayerHandle::from_raw(crate::gamecpp::map::local_player(sim_world))
     }
-    fn group(&mut self, player: Option<PlayerHandle>, sim_world: &ee_sim::World) -> u64 {
+    fn group(&mut self, player: Option<PlayerHandle>, sim_world: &ee_sim::World) -> Option<ee_sim::ids::GroupId> {
         super::records::with_player(player, |p| p.objects.mActiveGroup, sim_world)
-            .map_or(0, ee_sim::ids::GroupId::to_raw)
     }
     fn chat_text(&mut self, text: ChatText, unless_empty: bool) {
         msg_chat_text(text, unless_empty);

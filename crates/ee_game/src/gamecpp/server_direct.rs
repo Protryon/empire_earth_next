@@ -87,6 +87,7 @@ pub(crate) fn local_address() -> Vec<u8> {
 // ---- the user interface
 
 use crate::ui_runtime::ui_objects::UiSignal;
+use crate::ui_runtime::ui_thread::LobbyUpdate;
 
 /// `gUserInterface->PostCancelGame()` (0x412).
 pub(crate) fn ui_cancel_game() {
@@ -100,7 +101,7 @@ pub(crate) fn ui_host_migrated() {
 
 /// `gUserInterface->PostLobbyUpdateForm()` (0x438).
 pub(crate) fn ui_lobby_form() {
-    UiSignal::LobbyForm.post();
+    UiSignal::Lobby(LobbyUpdate::Form).post();
 }
 
 /// `gUserInterface->OpenForm(gUIManager->GetFormByID(id))` (0x40d).
@@ -200,7 +201,7 @@ pub(crate) fn play_server_sound(out_of_synch: bool) {
     let raw = sound_name(out_of_synch);
     let name = raw.strip_suffix(b"\0").unwrap_or(raw);
     let Some(manager) = ee_audio::sound::managerobj::current() else { return };
-    if let Some(sample) = manager.load(name, 0x31, 1) {
+    if let Some(sample) = manager.load(name, ee_audio::sound::categories::INTERFACE, 1) {
         manager.play(sample, 1.0, 0.0, 1.0, false);
     }
 }

@@ -3,6 +3,7 @@
 use std::cell::RefCell;
 
 use super::active::{ActiveLists, Lists, StepList};
+use crate::ids::UnitHandle;
 use crate::units::order::UpdateOrder;
 
 #[test]
@@ -20,14 +21,14 @@ fn restoring_a_list_and_set_membership_are_independent() {
 fn pending_deactivation_holds_one_reference_until_the_unit_has_an_id() {
     let (l, o) = (RefCell::new(ActiveLists::new()), RefCell::new(UpdateOrder::new()));
     let s = Lists::Local { lists: &l, order: &o };
-    assert!(l.borrow_mut().deactivate_unit(10, u32::MAX));
-    assert!(!l.borrow_mut().deactivate_unit(10, u32::MAX));
-    assert!(l.borrow_mut().deactivate_unit(20, u32::MAX));
-    assert!(!l.borrow_mut().deactivate_unit(10, 4));
+    assert!(l.borrow_mut().deactivate_unit(UnitHandle::fixture(10), u32::MAX));
+    assert!(!l.borrow_mut().deactivate_unit(UnitHandle::fixture(10), u32::MAX));
+    assert!(l.borrow_mut().deactivate_unit(UnitHandle::fixture(20), u32::MAX));
+    assert!(!l.borrow_mut().deactivate_unit(UnitHandle::fixture(10), 4));
     assert!(s.list(StepList::Deactivate).is_empty());
-    assert_eq!(s.take_unborn(), [10, 20]);
+    assert_eq!(s.take_unborn(), [10, 20].map(UnitHandle::fixture));
     assert!(s.deactivate(4));
-    assert!(!l.borrow_mut().deactivate_unit(10, 4));
+    assert!(!l.borrow_mut().deactivate_unit(UnitHandle::fixture(10), 4));
     assert_eq!(s.list(StepList::Deactivate), [4]);
     assert!(s.take_unborn().is_empty());
 }

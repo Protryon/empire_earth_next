@@ -902,7 +902,7 @@ pub mod game {
             host_fwd::pursuing_in(self.0, UnitHandle::opt_u64(t), UnitHandle::opt_u64(unit), include_gather)
         }
         fn complex(&mut self, unit: Option<UnitHandle>) -> Option<UnitHandle> {
-            UnitHandle::from_u64(rec::complex_handle_in(self.0, UnitHandle::opt_u64(unit)))
+            rec::complex_of(self.0, unit)
         }
         fn id(&mut self, unit: Option<UnitHandle>) -> i32 {
             rec::unit_in(self.0, unit).map_or(0, |u| u.rts.mUnitID as i32)

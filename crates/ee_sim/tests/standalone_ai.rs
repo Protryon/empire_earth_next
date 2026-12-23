@@ -1,6 +1,6 @@
 //! Restored micro and strategy scripts against the same installed seats. The
 //! simulator receives all Lua and reply bytes from memory.
-use ee_sim::ids::UnitHandle;
+use ee_sim::ids::{CalamityClassHandle, UnitHandle};
 use ee_sim::units::physics_save::EeUnitsPhysicsSaved;
 use ee_sim::{
     ai::{
@@ -2564,7 +2564,9 @@ fn install_sight_spell(world: &mut World, player: PlayerHandle, worker: u64, ins
         // A global sight spell permits both forms of the order.
         let fields =
             EeCalamityClassFields { mClassEnum: 25, mCost: 5, mLifeTime: 1000., mSightBonus: 3., ..Default::default() };
-        world.calamity_classes.replace_classes(vec![Some(ClassSnapshot::read(1, &fields))]);
+        world
+            .calamity_classes
+            .replace_classes(vec![Some(ClassSnapshot::read(CalamityClassHandle::from_u64(1), &fields))]);
     }
     world.units_mut().get_by_handle_mut(worker).unwrap().complex.mPower = 5;
 }
@@ -3152,7 +3154,7 @@ fn computer_epoch_payment_uses_installed_difficulty_until_the_lobby_is_published
             buyer.objects.mTechnologies = Some(tree);
             buyer.saved.mResourceCaps[3] = 50;
             buyer.computer_mut().unwrap().fields.mIsCheating = false;
-            (epoch.to_raw(), research.to_raw())
+            (Some(epoch), Some(research))
         });
         let wood = || store.inspect(|world| world.player(slot).unwrap().saved.mResourceCaps[3]);
         store.update(|sim_world| pay(store.as_ref(), player, epoch, 32, 1., sim_world));

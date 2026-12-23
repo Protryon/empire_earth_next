@@ -35,49 +35,9 @@ impl CalamityHelper {
     }
 }
 
-/// The helpers of a world and of the game staged beside it. No handle is given out twice.
-#[derive(Default)]
-pub struct CalamityHelpers {
-    last: usize,
-    live: Vec<(usize, CalamityHelper)>,
-}
-
-impl CalamityHelpers {
-    pub fn insert(&mut self, helper: CalamityHelper) -> usize {
-        self.last += 1;
-        self.live.push((self.last, helper));
-        self.last
-    }
-
-    pub fn get(&self, handle: usize) -> Option<&CalamityHelper> {
-        self.live.iter().find(|(key, _)| *key == handle).map(|(_, helper)| helper)
-    }
-
-    pub fn get_mut(&mut self, handle: usize) -> Option<&mut CalamityHelper> {
-        self.live.iter_mut().find(|(key, _)| *key == handle).map(|(_, helper)| helper)
-    }
-
-    pub fn remove(&mut self, handle: usize) -> Option<CalamityHelper> {
-        let index = self.live.iter().position(|(key, _)| *key == handle)?;
-        Some(self.live.remove(index).1)
-    }
-}
-
-impl std::fmt::Debug for CalamityHelpers {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_list().entries(self.live.iter().map(|(handle, _)| handle)).finish()
-    }
-}
-
 #[test]
-fn a_released_handle_names_no_later_helper() {
-    let mut helpers = CalamityHelpers::default();
-    let old = helpers.insert(CalamityHelper::new(None));
-    assert!(helpers.remove(old).is_some());
-    let next = helpers.insert(CalamityHelper::new(None));
-    assert_ne!(old, next);
-    assert!(helpers.get(old).is_none() && helpers.get(0).is_none());
-    assert!(helpers.remove(old).is_none());
-    helpers.get_mut(next).unwrap().take_contagions();
-    assert!(helpers.get(next).unwrap().contagion.is_none());
+fn a_helpers_contagions_are_installed_once() {
+    let mut helper = CalamityHelper::new(None);
+    helper.take_contagions();
+    assert!(helper.contagion.is_none());
 }

@@ -116,7 +116,12 @@ pub fn fixture_direct(
                 c.f[0] = 0.0;
                 return Some(0);
             }
-            c.f[0] = ee_sim::units::uc_rest::game::distance_3d(owner, c.h, [c.f[0], c.f[1], c.f[2]], sim_world);
+            c.f[0] = ee_sim::units::uc_rest::game::distance_3d(
+                owner,
+                ee_sim::ids::UnitHandle::from_u64(c.h),
+                [c.f[0], c.f[1], c.f[2]],
+                sim_world,
+            );
             0
         }
         Op::PatrolAction => rec::read_unit_in(

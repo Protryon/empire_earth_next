@@ -1,5 +1,8 @@
 //! Historical controls and the numeric trace format are test-only.
 use super::*;
+
+/// The original's "no improvement".
+const NO_IMPROVEMENT: i64 = 0x10;
 /// (unit, technology) sends "remove the technology".
 pub const EE_SCREENS_PT_OP_REMOVE_TECHNOLOGY: u32 = 30;
 /// (unit, improvement) sends "remove the improvement".
@@ -97,47 +100,49 @@ impl<T: Replay + ?Sized> PortraitHost for T {
             &mut [],
         );
     }
-    fn complex(&mut self) -> ComplexUnit {
-        ComplexUnit(self.op(EE_SCREENS_PT_OP_COMPLEX, 0, 0, &mut []) as usize)
+    fn complex(&mut self) -> Option<UnitHandle> {
+        UnitHandle::from_u64(self.op(EE_SCREENS_PT_OP_COMPLEX, 0, 0, &mut []) as u64)
     }
-    fn click_unit(&mut self) -> ComplexUnit {
-        ComplexUnit(self.op(EE_SCREENS_PT_OP_COMPLEX_FIELD, 0, 0, &mut []) as usize)
+    fn click_unit(&mut self) -> Option<UnitHandle> {
+        UnitHandle::from_u64(self.op(EE_SCREENS_PT_OP_COMPLEX_FIELD, 0, 0, &mut []) as u64)
     }
-    fn local(&mut self, unit: ComplexUnit) -> bool {
-        self.op(EE_SCREENS_PT_OP_LOCAL, unit.0 as i64, 0, &mut []) != 0
+    fn local(&mut self, unit: UnitHandle) -> bool {
+        self.op(EE_SCREENS_PT_OP_LOCAL, unit.raw() as i64, 0, &mut []) != 0
     }
-    fn production(&mut self, unit: ComplexUnit) -> i32 {
-        self.op(EE_SCREENS_PT_OP_PRODUCTION, unit.0 as i64, 0, &mut []) as i32
+    fn production(&mut self, unit: UnitHandle) -> i32 {
+        self.op(EE_SCREENS_PT_OP_PRODUCTION, unit.raw() as i64, 0, &mut []) as i32
     }
-    fn research(&mut self, unit: ComplexUnit) -> i64 {
-        self.op(EE_SCREENS_PT_OP_RESEARCH, unit.0 as i64, 0, &mut [])
+    fn research(&mut self, unit: UnitHandle) -> i32 {
+        self.op(EE_SCREENS_PT_OP_RESEARCH, unit.raw() as i64, 0, &mut []) as i32
     }
-    fn improvement(&mut self, unit: ComplexUnit) -> i64 {
-        self.op(EE_SCREENS_PT_OP_RESEARCHED, unit.0 as i64, 0, &mut [])
+    fn improvement(&mut self, unit: UnitHandle) -> Option<u32> {
+        let improvement = self.op(EE_SCREENS_PT_OP_RESEARCHED, unit.raw() as i64, 0, &mut []);
+        (improvement != NO_IMPROVEMENT).then_some(improvement as u32)
     }
-    fn cost(&mut self, unit: ComplexUnit) -> u32 {
-        self.op(EE_SCREENS_PT_OP_TOTAL_COST, unit.0 as i64, 0, &mut []) as u32
+    fn cost(&mut self, unit: UnitHandle) -> u32 {
+        self.op(EE_SCREENS_PT_OP_TOTAL_COST, unit.raw() as i64, 0, &mut []) as u32
     }
     fn max_points(&mut self) -> u32 {
         self.op(EE_SCREENS_PT_OP_POINTS_MAX, 0, 0, &mut []) as u32
     }
-    fn node(&mut self, technology: i64) -> Option<TechNode> {
-        let node = self.op(EE_SCREENS_PT_OP_NODE, technology, 0, &mut []);
-        (node != 0).then_some(TechNode(node as usize))
+    fn node(&mut self, technology: i32) -> Option<TechNodeId> {
+        let node = self.op(EE_SCREENS_PT_OP_NODE, technology.into(), 0, &mut []);
+        (node != 0).then_some(TechNodeId::from_parts(node as u32, 1))
     }
-    fn build_scale(&mut self, node: TechNode) -> Option<f32> {
-        let bits = self.op(EE_SCREENS_PT_OP_SCALE, node.0 as i64, 0, &mut []);
+    fn build_scale(&mut self, node: TechNodeId) -> Option<f32> {
+        let bits = self.op(EE_SCREENS_PT_OP_SCALE, node.index().into(), 0, &mut []);
         (bits != -1).then(|| f32::from_bits(bits as u32))
     }
-    fn build_time(&mut self, node: TechNode) -> i32 {
-        self.op(EE_SCREENS_PT_OP_BUILD_TIME, node.0 as i64, 0, &mut []) as i32
+    fn build_time(&mut self, node: TechNodeId) -> i32 {
+        self.op(EE_SCREENS_PT_OP_BUILD_TIME, node.index().into(), 0, &mut []) as i32
     }
-    fn improvement_time(&mut self, unit: ComplexUnit, improvement: i64) -> i32 {
-        let level = self.op(EE_SCREENS_PT_OP_IMPROVEMENT_LEVEL, unit.0 as i64, improvement, &mut []);
+    fn improvement_time(&mut self, unit: UnitHandle, improvement: u32) -> i32 {
+        let improvement = improvement.into();
+        let level = self.op(EE_SCREENS_PT_OP_IMPROVEMENT_LEVEL, unit.raw() as i64, improvement, &mut []);
         self.op(EE_SCREENS_PT_OP_IMPROVEMENT_TIME, if level as i32 == 1 { 1 } else { 2 }, improvement, &mut []) as i32
     }
-    fn progress(&mut self, unit: ComplexUnit) -> f32 {
-        f32::from_bits(self.op(EE_SCREENS_PT_OP_PROGRESS, unit.0 as i64, 0, &mut []) as u32)
+    fn progress(&mut self, unit: UnitHandle) -> f32 {
+        f32::from_bits(self.op(EE_SCREENS_PT_OP_PROGRESS, unit.raw() as i64, 0, &mut []) as u32)
     }
     fn rect(&mut self) -> [f32; 4] {
         read_rect(self, EE_SCREENS_PT_OP_RECT, 0)
@@ -164,18 +169,18 @@ impl<T: Replay + ?Sized> PortraitHost for T {
     fn alive(&mut self) -> bool {
         self.op(EE_SCREENS_PT_OP_ALIVE, 0, 0, &mut []) != 0
     }
-    fn research_help(&mut self, node: TechNode) {
-        self.op(EE_SCREENS_PT_OP_HELP_RESEARCH, node.0 as i64, 0, &mut []);
+    fn research_help(&mut self, node: TechNodeId) {
+        self.op(EE_SCREENS_PT_OP_HELP_RESEARCH, node.index().into(), 0, &mut []);
     }
     fn improvement_help(&mut self) {
         self.op(EE_SCREENS_PT_OP_HELP_IMPROVEMENT, 0, 0, &mut []);
     }
-    fn cancel(&mut self, unit: ComplexUnit, action: Cancellation) {
+    fn cancel(&mut self, unit: UnitHandle, action: Cancellation) {
         let (key, value) = match action {
-            Cancellation::Research(id) => (EE_SCREENS_PT_OP_REMOVE_TECHNOLOGY, id),
-            Cancellation::Improvement(id) => (EE_SCREENS_PT_OP_REMOVE_IMPROVEMENT, id),
+            Cancellation::Research(id) => (EE_SCREENS_PT_OP_REMOVE_TECHNOLOGY, id.into()),
+            Cancellation::Improvement(id) => (EE_SCREENS_PT_OP_REMOVE_IMPROVEMENT, id.into()),
         };
-        self.op(key, unit.0 as i64, value, &mut []);
+        self.op(key, unit.raw() as i64, value, &mut []);
         self.op(EE_SCREENS_PT_OP_SOUND, 0, 0, &mut []);
     }
     fn dirty(&mut self) {
@@ -246,7 +251,7 @@ fn missing_research_node_still_updates_the_improvement_bar() {
                 EE_SCREENS_PT_OP_COMPLEX | EE_SCREENS_PT_OP_LOCAL => 1,
                 EE_SCREENS_PT_OP_PRODUCTION => 10,
                 EE_SCREENS_PT_OP_RESEARCHED => 3,
-                EE_SCREENS_PT_OP_RESEARCH => TECH_NONE,
+                EE_SCREENS_PT_OP_RESEARCH => TECH_NONE.into(),
                 EE_SCREENS_PT_OP_NODE => 0,
                 EE_SCREENS_PT_OP_SCALE | EE_SCREENS_PT_OP_BUILD_TIME => panic!("missing node lookup"),
                 EE_SCREENS_PT_OP_IMPROVEMENT_TIME => 40,

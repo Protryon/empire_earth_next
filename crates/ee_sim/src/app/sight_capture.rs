@@ -5,6 +5,7 @@
 
 use super::capture;
 use super::capture_record::{tag, Fnv, Payload};
+use crate::ids::PlayerHandle;
 use crate::terrain::TerrainField;
 use crate::world::{ArenaView, MapView, TileView, WorldRead, WorldView};
 
@@ -113,7 +114,7 @@ fn rect_hash(map: MapView, terrain: &TerrainField, rect: [i64; 4]) -> (u64, u32)
 #[derive(Clone, Copy)]
 pub(crate) struct Scope {
     kind: Sight,
-    player: u64,
+    player: Option<PlayerHandle>,
     tile: u64,
     at: [i32; 2],
     value: u32,
@@ -130,7 +131,7 @@ pub fn whole(
     token: &WorldRead,
     owner: Option<&capture::Recording>,
     kind: Sight,
-    player: u64,
+    player: Option<PlayerHandle>,
     world: &mut crate::World,
     run: impl FnOnce(&mut crate::World),
 ) {
@@ -139,7 +140,12 @@ pub fn whole(
 
 /// Whole-map fog and exploration never reenter. An enclosing sight
 /// operation still suppresses the nested TSGT exactly as for a circle.
-pub(crate) fn record_pass(world: &crate::World, view: Option<WorldView<'_>>, kind: Sight, player: u64) {
+pub(crate) fn record_pass(
+    world: &crate::World,
+    view: Option<WorldView<'_>>,
+    kind: Sight,
+    player: Option<PlayerHandle>,
+) {
     let Some(owner) = map_recording(view.map(|v| v.in_arena(world))) else { return };
     if !std::sync::Arc::ptr_eq(&owner, &world.shared.recording) || world.capture_scopes.sight.get() {
         return;
@@ -157,14 +163,14 @@ fn published_map<'a>(view: Option<WorldView<'_>>, active: &'a crate::world::Map)
 }
 
 impl Scope {
-    pub(crate) fn near(player: u64, [x, y]: [f32; 2], radius: f32, shared: bool, add: bool) -> Self {
+    pub(crate) fn near(player: Option<PlayerHandle>, [x, y]: [f32; 2], radius: f32, shared: bool, add: bool) -> Self {
         let kind = if add { MapAdd } else { MapRemove };
         Self { value: u32::from(shared), ..Self::circle(kind, player, [x, y, 0., 0., radius]) }
     }
-    pub(crate) fn tile(kind: Sight, player: u64, tile: u64, at: [i32; 2]) -> Self {
+    pub(crate) fn tile(kind: Sight, player: Option<PlayerHandle>, tile: u64, at: [i32; 2]) -> Self {
         Self { kind, player, tile, at, value: 0, args: [0.; 5] }
     }
-    pub(crate) fn circle(kind: Sight, player: u64, args: [f32; 5]) -> Self {
+    pub(crate) fn circle(kind: Sight, player: Option<PlayerHandle>, args: [f32; 5]) -> Self {
         Self { kind, player, tile: 0, at: [-1, -1], value: 0, args }
     }
     pub(crate) fn run(
@@ -274,10 +280,10 @@ mod tests {
         let mut world = crate::World::new();
         let data = capture::tests::recorded_on("sight", world.shared.recording.clone(), |recording| {
             let token = WorldRead::unpublished();
-            whole(&token, Some(recording), Snapshot, 0, &mut world, |world| {
+            whole(&token, Some(recording), Snapshot, None, &mut world, |world| {
                 updates += 1;
                 assert!(world.capture_scopes.sight.get());
-                Scope::near(0, [1., 1.], 2., false, true).run(&token, Some(recording), world, |_| updates += 1);
+                Scope::near(None, [1., 1.], 2., false, true).run(&token, Some(recording), world, |_| updates += 1);
             });
         });
         assert!(!world.capture_scopes.sight.get());
@@ -295,8 +301,8 @@ mod tests {
         crate::world::game_hooks::GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
         let token = WorldRead::for_outputs(&world);
         let data = capture::tests::recorded_on("main", world.shared.recording.clone(), |owner| {
-            whole(&token, Some(owner), PrepareSave, 0, &mut world, |_| {});
-            whole(&token, Some(owner), PrepareSave, 0, &mut world, |w| {
+            whole(&token, Some(owner), PrepareSave, None, &mut world, |_| {});
+            whole(&token, Some(owner), PrepareSave, None, &mut world, |w| {
                 w.install_map(Box::new(crate::world::Map::new(2.0)));
             });
         });
@@ -335,7 +341,7 @@ mod tests {
         map.set_player_count(8);
         let map = MapView::from_map(&map);
         for (tile, index, count) in [(handle, 0i32, 1u32), (0, -1, 0), (u64::MAX, -1, 0)] {
-            let data = Scope::tile(TileAdd, 0, tile, [1, 2]).capture_sight(map, 3).0;
+            let data = Scope::tile(TileAdd, None, tile, [1, 2]).capture_sight(map, 3).0;
             assert_eq!(&data[4..8], &3u32.to_le_bytes());
             assert_eq!(&data[12..16], &index.to_le_bytes());
             assert_eq!(&data[60..64], &count.to_le_bytes());
@@ -344,11 +350,12 @@ mod tests {
 
     #[test]
     fn a_scope_keeps_its_operations_arguments() {
-        let tile = Scope::tile(TileAdd, 0, 0, [2, 3]);
+        let tile = Scope::tile(TileAdd, None, 0, [2, 3]);
         assert_eq!((tile.kind, tile.at), (TileAdd, [2, 3]));
-        let add = Scope::near(4, [1., 2.], 3., true, true);
-        assert_eq!((add.kind, add.player, add.args, add.value), (MapAdd, 4, [1., 2., 0., 0., 3.], 1));
-        let remove = Scope::near(4, [1., 2.], 3., false, false);
+        let player = Some(PlayerHandle::fixture(4));
+        let add = Scope::near(player, [1., 2.], 3., true, true);
+        assert_eq!((add.kind, add.player, add.args, add.value), (MapAdd, player, [1., 2., 0., 0., 3.], 1));
+        let remove = Scope::near(player, [1., 2.], 3., false, false);
         assert_eq!((remove.kind, remove.args, remove.value), (MapRemove, add.args, 0));
     }
 
