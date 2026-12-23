@@ -16,14 +16,14 @@ use crate::world::game_hooks::GameWorld;
 
 const LOGIC_BOMB: i32 = 0x1c;
 
-pub(super) fn protected(world: &crate::World, target: u64) -> bool {
-    UnitKey::ComplexOf(target)
+pub(super) fn protected(world: &crate::World, target: Option<UnitHandle>) -> bool {
+    UnitKey::ComplexOf(UnitHandle::opt_u64(target))
         .resolve(world)
         .is_some_and(|(_, unit)| unit.complex.mIsDisabled && matches!(unit.complex.mDisabledReason, 0x1a | 0x1c))
 }
 
-pub(super) fn dead(world: &crate::World, target: u64) -> bool {
-    UnitKey::ComplexOf(target).resolve(world).is_some_and(|(_, unit)| unit.unit.mHitPoints <= 0)
+pub(super) fn dead(world: &crate::World, target: Option<UnitHandle>) -> bool {
+    UnitKey::ComplexOf(UnitHandle::opt_u64(target)).resolve(world).is_some_and(|(_, unit)| unit.unit.mHitPoints <= 0)
 }
 
 /// Only the initial disable requires a living unit. Even if the flag was
@@ -31,7 +31,7 @@ pub(super) fn dead(world: &crate::World, target: u64) -> bool {
 #[derive(Clone, Copy)]
 pub(super) struct Head {
     key: crate::ids::UnitId,
-    unit: u64,
+    unit: UnitHandle,
 }
 pub(super) enum Disable {
     Begin,
@@ -45,25 +45,25 @@ pub(super) enum Callback {
     Action(Head, bool),
 }
 impl Disable {
-    pub(super) fn advance(self, world: &mut crate::World, target: u64) -> Option<Callback> {
+    pub(super) fn advance(self, world: &mut crate::World, target: Option<UnitHandle>) -> Option<Callback> {
         let (head, pending) = match self {
             Disable::Begin => {
-                let (key, complex) = UnitKey::ComplexOf(target).resolve(world)?;
+                let (key, complex) = UnitKey::ComplexOf(UnitHandle::opt_u64(target)).resolve(world)?;
                 if complex.unit.mHitPoints <= 0 {
                     return None;
                 }
-                let head = Head { key, unit: complex.as_handle() };
+                let head = Head { key, unit: complex.key()? };
                 if let Some(change) = UnitStep::retained(world, key).disable(LOGIC_BOMB) {
                     return Some(Callback::Disabled(head, change));
                 }
-                (head, wonders::Pending::disabled(world, head.unit))
+                (head, wonders::Pending::disabled(world, head.unit.raw_u64()))
             }
-            Disable::Remove(head) => (head, wonders::Pending::disabled(world, head.unit)),
+            Disable::Remove(head) => (head, wonders::Pending::disabled(world, head.unit.raw_u64())),
             Disable::Resume(head, pending) => (head, Some(pending)),
             Disable::Open(head) => {
                 // The gate action can relink both moving sections.
                 world.units_mut().get_mut(head.key)?.complex.mOpenFraction = 1.;
-                let [carrier, _, _, _, last] = crate::units::uc_rest::gate_parts(world, head.unit);
+                let [carrier, _, _, _, last] = crate::units::uc_rest::gate_parts(world, head.unit.raw_u64());
                 for handle in [carrier, last] {
                     if let Some(part) = rec::unit_mut_in(world, handle) {
                         part.complex.mOpenFraction = 1.;
@@ -99,18 +99,18 @@ impl Callback {
             Callback::Action(head, gate) => {
                 if !gate {
                     #[cfg(not(test))]
-                    cu_misc::halt(&mut Game::for_owner(owner), crate::ids::UnitHandle::from_u64(head.unit), sim_world);
+                    cu_misc::halt(&mut Game::for_owner(owner), Some(head.unit), sim_world);
                     return None;
                 }
                 #[cfg(not(test))]
                 {
                     cu_body::start_action(
                         &mut Game::for_owner(owner),
-                        crate::ids::UnitHandle::from_u64(head.unit),
+                        Some(head.unit),
                         crate::unit_ids::EEUnitActionID::kActionOpen as i64,
                         sim_world,
                     );
-                    uck_kinds::game::current_action(owner, head.unit, false, sim_world);
+                    uck_kinds::game::current_action(owner, head.unit.raw_u64(), false, sim_world);
                 }
                 Disable::Open(head)
             }
@@ -124,11 +124,11 @@ pub(super) enum Restore {
     Resume(wonders::Pending),
 }
 pub(super) enum RestorePause {
-    Action(Option<crate::ids::UnitClassHandle>, u64),
+    Action(Option<crate::ids::UnitClassHandle>, Option<UnitHandle>),
     Wonder(wonders::Pause),
 }
 impl Restore {
-    pub(super) fn advance(self, world: &mut crate::World, target: u64) -> Option<RestorePause> {
+    pub(super) fn advance(self, world: &mut crate::World, target: UnitHandle) -> Option<RestorePause> {
         let pending = match self {
             Restore::Enable => {
                 let key = rec::unit_in(world, target)?.unit.mComplexUnit?;
@@ -136,10 +136,10 @@ impl Restore {
                 UnitStep::retained(world, key).enable(0);
                 let part = rec::unit_in(world, target)?;
                 let class = rec::unit_class_handle_in(world, target);
-                let unit = world.units().handle_of_opt(part.unit.mComplexUnit);
+                let unit = part.unit.mComplexUnit.and_then(|id| world.units().key_of(id));
                 return Some(RestorePause::Action(class, unit));
             }
-            Restore::Wonder => wonders::Pending::restored(world, target)?,
+            Restore::Wonder => wonders::Pending::restored(world, target.raw_u64())?,
             Restore::Resume(pending) => pending,
         };
         pending.advance(world).map(RestorePause::Wonder)
@@ -153,7 +153,7 @@ impl RestorePause {
                 #[cfg(test)]
                 owner.observe_phase(sim_world);
                 #[cfg(not(test))]
-                uck_kinds::game::action_changed_in(owner, class, unit, sim_world);
+                uck_kinds::game::action_changed_in(owner, class, UnitHandle::opt_u64(unit), sim_world);
                 #[cfg(test)]
                 let _ = (owner, class, unit);
                 Restore::Wonder
@@ -165,7 +165,7 @@ impl RestorePause {
 
 pub(super) fn restore(
     owner: &dyn GameWorld,
-    target: u64,
+    target: UnitHandle,
     end: RetiringEffect,
     recording: &crate::app::capture::Recording,
     sim_world: &mut crate::World,
@@ -177,13 +177,14 @@ pub(super) fn restore(
 mod tests {
     use super::super::calamity_orders::EffectEnd;
     use super::*;
+    use crate::ids::CalamityClassHandle;
     use crate::world::{game_hooks::TestOwner, Unit, UnitClass};
 
     fn disable(owner: &dyn GameWorld, target: u64, sim_world: &mut crate::World) {
         let mut action = Disable::Begin;
         while let Some(callback) = {
             let world = &mut *sim_world;
-            action.advance(world, target)
+            action.advance(world, UnitHandle::from_u64(target))
         } {
             let Some(next) = callback.resume(owner, sim_world) else {
                 return;
@@ -199,7 +200,7 @@ mod tests {
         let mut gate = UnitClass::new();
         gate.fields.mCategory = EEUnitCategory::kUnitCategoryGate as u32;
         world.unit_classes_mut().insert(id, gate);
-        let pieces = [(); 5].map(|_| world.units_mut().insert(Box::new(Unit::new(true)), false).0);
+        let pieces = [(); 5].map(|_| world.units_mut().insert_unit(Box::new(Unit::new(true)), false).0);
         for (a, b) in pieces.into_iter().zip(pieces.into_iter().skip(1)) {
             world.units_mut().get_mut(a).unwrap().complex.mNextPart = Some(b);
             world.units_mut().get_mut(b).unwrap().complex.mPreviousPart = Some(a);
@@ -209,21 +210,21 @@ mod tests {
         let mut part = Box::new(Unit::new(false));
         part.unit.mUnitClass = Some(id);
         part.unit.mComplexUnit = Some(head);
-        let (_, target) = world.units_mut().insert(part, false);
+        let (_, target) = world.units_mut().insert_unit(part, false);
         let owner: &dyn GameWorld = &TestOwner(std::sync::Mutex::new(world));
-        assert!(!owner.inspect(|w| dead(w, target)));
-        owner.update(|sim_world| disable(owner, target, sim_world));
-        assert!(owner.inspect(|world| protected(world, target)));
+        assert!(!owner.inspect(|w| dead(w, Some(target))));
+        owner.update(|sim_world| disable(owner, target.raw_u64(), sim_world));
+        assert!(owner.inspect(|world| protected(world, Some(target))));
         let fractions = owner.inspect(|w| pieces.map(|id| w.units().get(id).unwrap().complex.mOpenFraction));
         assert_eq!(fractions, [1., 0., 0., 1., 1.]);
         owner.update(|w| w.units_mut().get_mut(head).unwrap().unit.mHitPoints = 0);
-        assert!(owner.inspect(|w| dead(w, target)));
+        assert!(owner.inspect(|w| dead(w, Some(target))));
         owner.update(|sim_world| {
             restore(owner, target, EffectEnd::Visual(0).retire(None), &Default::default(), sim_world)
         });
-        assert!(!owner.inspect(|world| protected(world, target)));
-        owner.update(|sim_world| disable(owner, target, sim_world));
-        assert!(!owner.inspect(|world| protected(world, target)));
+        assert!(!owner.inspect(|world| protected(world, Some(target))));
+        owner.update(|sim_world| disable(owner, target.raw_u64(), sim_world));
+        assert!(!owner.inspect(|world| protected(world, Some(target))));
     }
 
     #[test]
@@ -258,7 +259,7 @@ mod tests {
             unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
             unit.unit.mUnitClass = Some(class);
             unit.unit.mHitPoints = 10;
-            let (id, handle) = world.units_mut().insert(unit, false);
+            let (id, handle) = world.units_mut().insert_unit(unit, false);
             world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
             (id, handle)
         });
@@ -266,7 +267,7 @@ mod tests {
         part.unit.mComplexUnit = Some(original);
         part.unit.mUnitClass = Some(class);
         part.rts.mPlayer = Some(seat);
-        let (part, target) = world.units_mut().insert(part, false);
+        let (part, target) = world.units_mut().insert_unit(part, false);
 
         // The fixture changes the target link at the action dispatch boundary.
         // The original is already enabled so no airport callback precedes it.
@@ -293,11 +294,12 @@ mod tests {
             assert_eq!(world.units().holders(original), Some(1));
             assert_eq!(world.units().holders(replacement), Some(2));
             let player = world.player(seat).unwrap();
-            assert_eq!(player.lists.as_ref().unwrap()[PlayerList::Wonders], [handle]);
+            assert_eq!(player.lists.as_ref().unwrap()[PlayerList::Wonders], [handle.raw_u64()]);
             assert!(player.fields.mAreaConversion);
             assert_eq!(player.fields.mWonderState.counts[&77], 1);
         }
-        (&owner as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| disable(&owner, target, sim_world));
+        (&owner as &dyn crate::world::game_hooks::GameWorld)
+            .update(|sim_world| disable(&owner, target.raw_u64(), sim_world));
         let world = owner.world.lock().unwrap();
         assert_eq!(world.units().holders(original), Some(1));
         assert_eq!(world.units().holders(replacement), Some(1));
@@ -353,7 +355,7 @@ mod tests {
         let mut world = crate::World::new();
         // The part no longer has a complex link. Cleanup must still release
         // the effect, without producing an enable or wonder callback.
-        let (_, target) = world.units_mut().insert(Box::new(Unit::new(false)), false);
+        let (_, target) = world.units_mut().insert_unit(Box::new(Unit::new(false)), false);
         let recording = world.shared.recording.clone();
         let owner = Session { store: WorldStore::new(world), accesses: Default::default(), events: Default::default() };
         (&owner as &dyn crate::world::game_hooks::GameWorld)
@@ -367,9 +369,13 @@ mod tests {
                 tech::{calamity_class::ClassSnapshot, calamity_update::kind},
                 world::heads::CalamityHead,
             };
-            let class = ClassSnapshot { kind: kind::LOGIC_BOMB, handle: 4, ..Default::default() };
+            let class = ClassSnapshot {
+                kind: kind::LOGIC_BOMB,
+                handle: Some(CalamityClassHandle::fixture(4)),
+                ..Default::default()
+            };
             let mut head = Box::new(CalamityHead::empty());
-            head.links.mClass = 4;
+            head.links.mClass = Some(CalamityClassHandle::fixture(4));
             head.links.mEffectHandle.mValue = 74;
             let (handle, slot) = world.active_casts.activate_order(head, &class);
             (slot as usize, handle)
@@ -395,7 +401,7 @@ mod tests {
     #[test]
     fn only_disabled_time_warp_and_bomb_targets_are_protected() {
         let owner: &dyn GameWorld = &TestOwner::default();
-        let (id, target) = owner.update(|w| w.units_mut().insert(Box::new(Unit::new(true)), false));
+        let (id, target) = owner.update(|w| w.units_mut().insert_unit(Box::new(Unit::new(true)), false));
         for (disabled, reason, expected) in
             [(false, 0x1a, false), (true, 0x1a, true), (true, 0x1c, true), (true, 15, false)]
         {
@@ -405,10 +411,10 @@ mod tests {
                 u.complex.mIsDisabled = disabled;
                 u.complex.mDisabledReason = reason;
             });
-            assert_eq!(owner.inspect(|world| protected(world, target)), expected);
+            assert_eq!(owner.inspect(|world| protected(world, Some(target))), expected);
         }
         owner.update(|w| w.units_mut().get_mut(id).unwrap().unit.mComplexUnit = None);
-        assert!(!owner.inspect(|world| protected(world, target)));
-        assert!(!owner.inspect(|w| dead(w, target)));
+        assert!(!owner.inspect(|world| protected(world, Some(target))));
+        assert!(!owner.inspect(|w| dead(w, Some(target))));
     }
 }

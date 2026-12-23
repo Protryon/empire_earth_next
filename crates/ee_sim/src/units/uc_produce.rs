@@ -328,12 +328,7 @@ impl SpawnAlignment {
         let player = unit.player_in(world).map_or(0, |p| p.id());
         if world
             .area_effects
-            .spawn_cloak_in(
-                world,
-                UnitHandle::opt_u64(created),
-                player,
-                ee_base::math::types::Ge2DPoint { x: x as f32, y: y as f32 },
-            )
+            .spawn_cloak_in(world, created?, player, ee_base::math::types::Ge2DPoint { x: x as f32, y: y as f32 })
             .covered_in(world)
         {
             crate::units::player_rest::CloakChange::Cloakable(true)

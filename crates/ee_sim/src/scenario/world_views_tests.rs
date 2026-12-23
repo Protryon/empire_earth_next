@@ -134,13 +134,13 @@ fn the_effect_run_s_reads_of_units_tiles_and_the_effect() {
         fixture_scene(None).records(
             |records| {
                 let soldier = f.soldier_addr as u64;
-                let (container, goal) = records.load_target(soldier.into());
-                assert_eq!(container, soldier);
+                let (container, goal) = records.load_target(UnitHandle::from_u64(soldier).into());
+                assert_eq!(container, UnitHandle::from_u64(soldier));
                 assert_eq!(goal, Some((11, f.goal.unwrap())));
                 assert_eq!(records.member_id(container), SOLDIER as u32);
                 assert_eq!(records.member_id(0), u32::MAX);
-                assert_eq!(records.complex_handle(u32::MAX), 0);
-                assert_eq!(records.load_target(ScenarioUnit::Handle(0)), (0, None));
+                assert_eq!(records.complex_handle(u32::MAX), None);
+                assert_eq!(records.load_target(ScenarioUnit::Handle(None)), (None, None));
                 let slot = records.group_slot(None, 0);
                 assert_eq!((slot.count, slot.id), (0, None));
             },
@@ -227,11 +227,11 @@ fn the_events_rounds_and_host_reads_from_the_views() {
         assert_eq!(owner.id(), 1);
         assert_eq!(owner.first_unit_in(w).unwrap().handle(), tree);
         let first = crate::scenario::event::EventUnit::read(w, tree);
-        assert_eq!(first.next, soldier);
-        assert_eq!(first.complex, 0);
+        assert_eq!(first.next, UnitHandle::from_u64(soldier));
+        assert_eq!(first.complex, None);
         let second = crate::scenario::event::EventUnit::read(w, soldier);
         assert_eq!(second.view.unit_type, 0x2e7);
-        assert_eq!(second.complex, soldier);
+        assert_eq!(second.complex, UnitHandle::from_u64(soldier));
     });
     let w = WorldView::fixture(&f.world);
     let state = ScenarioContext::from(published);
@@ -424,9 +424,15 @@ fn capture_reads_owned_queues_tile_links_and_player_points() {
     assert_eq!((state.available, state.maximum), (13, 27));
     assert_eq!(read_world(|world| capture_player(world, None, 0)).maximum, 0);
     use std::ops::ControlFlow::{Break, Continue};
-    assert_eq!(read_world(|world| capture_placed_after(world, None)), Continue(soldier));
-    assert_eq!(read_world(|world| capture_placed_after(world, Some(soldier))), Continue(f.tree_addr as u64));
-    assert_eq!(read_world(|world| capture_placed_after(world, Some(f.tree_addr as u64))), Break(0));
+    assert_eq!(read_world(|world| capture_placed_after(world, None)), Continue(UnitHandle::from_u64(soldier).unwrap()));
+    assert_eq!(
+        read_world(|world| capture_placed_after(world, Some(UnitHandle::from_u64(soldier).unwrap()))),
+        Continue(UnitHandle::from_raw(f.tree_addr).unwrap())
+    );
+    assert_eq!(
+        read_world(|world| capture_placed_after(world, Some(UnitHandle::from_u64(f.tree_addr as u64).unwrap()))),
+        Break(0)
+    );
     let complex = read_world(|world| capture_unit(world, soldier)).complex.unwrap();
     assert_eq!(complex.location[2][3], 14.25);
     let queues = complex.queues;

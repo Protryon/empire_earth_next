@@ -694,6 +694,7 @@ pub mod game {
         let AffordQuery { node, unit_type, count } = query;
         let mut host = borrowed_host(world, player);
         let decision = Decision::new(&mut host, world);
+        let node = node.map_or(0, crate::ids::TechNodeId::to_raw);
         let quote = crate::units::player::AffordQuote { node, unit_class: unit_type, count };
         let (id, ok) = if player.is_none() { (-1, false) } else { quote.read(world, player) };
         decision.finish(Trace::Afford, &[id, unit_type, count], ok, world)

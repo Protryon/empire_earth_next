@@ -2,7 +2,7 @@
 //! resolve the same wire positions against the roster at the point of execution.
 use super::{t, PlayerNotice, Record, SelectionEdit};
 use crate::ai::command_trade::{exchange_in, Exchange};
-use crate::ids::{PlayerHandle, PlayerId};
+use crate::ids::{GroupId, PlayerHandle, PlayerId, UnitHandle};
 use crate::netmsg::decisions::DecisionKind;
 use crate::netmsg::records::EE_NETMSG_RECORD_BYTES;
 use crate::units::{
@@ -27,7 +27,7 @@ pub(crate) fn sender(world: &World, slot: u8) -> Option<&Player> {
 
 /// Resolve a saved unit at execution time. Staged published slots take
 /// precedence over the installed roster during load.
-pub(crate) fn linked_unit(world: &World, id: u32) -> Option<u64> {
+pub(crate) fn linked_unit(world: &World, id: u32) -> Option<UnitHandle> {
     let player = if let Some(view) = WorldView::from_world(world) {
         let slot = id >> 24;
         if u64::from(slot) >= view.num_players() {
@@ -39,7 +39,7 @@ pub(crate) fn linked_unit(world: &World, id: u32) -> Option<u64> {
     };
     crate::units::player_units::UnitQuery::ById { player: Some(player), id }
         .resolve(world)
-        .filter(|&handle| handle != 0)
+        .and_then(UnitHandle::from_u64)
 }
 
 /// Only commands already admitted by the transport and fast-selection checks.
@@ -150,7 +150,7 @@ impl AcceptedCommand {
 
 struct Sender {
     player: Option<PlayerHandle>,
-    group: u64,
+    group: Option<GroupId>,
 }
 
 impl Sender {
@@ -159,7 +159,7 @@ impl Sender {
     /// regardless of which player owns the clicked unit.
     fn cancel_selected(self, world: &mut World, target: u32, index: i32) {
         use super::{Simulation, View};
-        let Some(clicked) = linked_unit(world, target) else { return };
+        let clicked = linked_unit(world, target);
         let mut view = View(world);
         if view.hp(clicked) <= 0 {
             return;
@@ -169,7 +169,7 @@ impl Sender {
         for i in 0..view.group_count(self.group) {
             let mut view = View(world);
             let member = view.group_unit(self.group, i);
-            if view.unit_type(member) == unit_type && view.hp(member) > 0 && view.complex(member) != 0 {
+            if view.unit_type(member) == unit_type && view.hp(member) > 0 && view.complex(member).is_some() {
                 if let Some(player) = self.player {
                     order.cancel_next(world, player);
                 }
@@ -178,10 +178,7 @@ impl Sender {
     }
 
     fn snapshot(source: Option<&Player>) -> Self {
-        Self {
-            player: source.map(Player::handle),
-            group: source.map_or(0, |p| p.objects.mActiveGroup.map_or(0, crate::ids::GroupId::to_raw)),
-        }
+        Self { player: source.map(Player::handle), group: source.and_then(|p| p.objects.mActiveGroup) }
     }
 }
 

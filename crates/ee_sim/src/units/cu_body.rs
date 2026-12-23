@@ -1138,7 +1138,7 @@ impl RecordQuery for CamouflageSet {
             return 0;
         }
         let index = world.tech().civ.power(power).map_or(0, |r| r.mUnitSet as u32 as usize);
-        crate::app::unit_sets::set_handle_in(world, index)
+        crate::ids::UnitSetHandle::opt_u64(crate::app::unit_sets::set_handle_in(world, index))
     }
 
     #[cfg(test)]
@@ -2342,10 +2342,8 @@ impl Completion {
                     phase = next;
                 }
                 PartAction::Sight { on, source: (prepared, at) } => prepared.run(owner, at, on, sim_world),
-                PartAction::Notify { player, computer } => match computer {
-                    Some(ctx) => {
-                        crate::cp::player_game::unit_completed_in(owner, ctx, UnitHandle::opt_u64(self.part), sim_world)
-                    }
+                PartAction::Notify { player, computer } => match computer.zip(self.part) {
+                    Some((ctx, part)) => crate::cp::player_game::unit_completed_in(owner, ctx, part, sim_world),
                     None => {
                         if let Some(player) = player {
                             super::player_kind::own_unit_completed(

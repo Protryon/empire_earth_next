@@ -848,12 +848,15 @@ pub(crate) fn mf_can_produce(rec: &mut FormCallHead, technology: i64, sim_world:
 pub(crate) fn sbt_calamity_cost(calamity: u32, sim_world: &ee_sim::World) -> i64 {
     use crate::gamecpp::calamity_objects::{calamity_class_fields, ee_gamecpp_calamity_class_of};
     let class = ee_gamecpp_calamity_class_of(&sim_world.calamity_classes, calamity);
-    calamity_class_fields(&sim_world.calamity_classes, class as u64).map_or(0, |class| class.mCost as i64)
+    calamity_class_fields(&sim_world.calamity_classes, class).map_or(0, |class| class.mCost as i64)
 }
 pub(crate) fn mf_calamity_target_kind(rec: &FormCallHead, sim_world: &ee_sim::World) -> i64 {
     let Some(calamity) = rec.o.mCalamity else { return 0 };
-    crate::gamecpp::calamity_objects::calamity_class_fields(&sim_world.calamity_classes, calamity.get() as u64)
-        .map_or(0, |class| ee_sim::tech::calamity_class::target_kind(class.mClassEnum as i32) as i32 as i64)
+    crate::gamecpp::calamity_objects::calamity_class_fields(
+        &sim_world.calamity_classes,
+        CalamityClassHandle::from_raw(calamity.get()),
+    )
+    .map_or(0, |class| ee_sim::tech::calamity_class::target_kind(class.mClassEnum as i32) as i32 as i64)
 }
 pub(crate) fn sbt_trade_price(resource: i64, buy: bool, sim_world: &ee_sim::World) -> i64 {
     let player = es_direct::current_player(sim_world);

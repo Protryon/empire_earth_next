@@ -7,6 +7,7 @@
 
 #![allow(clippy::unnecessary_cast)]
 
+use crate::ids::UnitHandle;
 use crate::scenario::host::ScenarioRead;
 use std::collections::HashSet;
 
@@ -69,7 +70,7 @@ enum Target {
 }
 
 #[derive(Debug, PartialEq)]
-pub enum ReachTarget<T = u64> {
+pub enum ReachTarget<T = Option<UnitHandle>> {
     Unit(T),
     Tile((i32, i32)),
 }
@@ -78,7 +79,7 @@ pub enum ReachTarget<T = u64> {
 pub enum NearStep {
     Done(bool),
     Evaluate(i32),
-    Reach(u64, ReachTarget),
+    Reach(UnitHandle, ReachTarget),
 }
 
 /// Only the index and original count survive a reach callback. The next
@@ -99,8 +100,8 @@ pub(super) trait Proximity {
     fn line_of_sight(&self, id: i32) -> f32;
     fn nearest_tile(&self, id: i32, other: i32) -> (i32, i32);
     fn footprint_distance(&self, id: i32, tile: (i32, i32)) -> f32;
-    fn complex(&self, id: i32) -> u64;
-    fn handle(&self, id: i32) -> u64;
+    fn complex(&self, id: i32) -> Option<UnitHandle>;
+    fn handle(&self, id: i32) -> Option<UnitHandle>;
 }
 
 #[cfg(not(test))]
@@ -124,10 +125,10 @@ impl Proximity for super::world_views::ScenarioRecords<'_> {
     fn footprint_distance(&self, id: i32, tile: (i32, i32)) -> f32 {
         self.saved(id as u32).footprint_distance(tile)
     }
-    fn complex(&self, id: i32) -> u64 {
+    fn complex(&self, id: i32) -> Option<UnitHandle> {
         self.complex_handle(id as u32)
     }
-    fn handle(&self, id: i32) -> u64 {
+    fn handle(&self, id: i32) -> Option<UnitHandle> {
         self.saved(id as u32).handle
     }
 }
@@ -179,7 +180,7 @@ impl NearScan {
                 }
                 1 => {
                     let unit = records.complex(source);
-                    if unit != 0 {
+                    if let Some(unit) = unit {
                         let target = match target {
                             ReachTarget::Unit(id) => ReachTarget::Unit(records.handle(id)),
                             ReachTarget::Tile(tile) => ReachTarget::Tile(tile),
@@ -475,11 +476,11 @@ mod tests {
         fn exists(&self, id: i32) -> bool {
             self.units.contains_key(&id)
         }
-        fn complex(&self, id: i32) -> u64 {
-            id as u64
+        fn complex(&self, id: i32) -> Option<UnitHandle> {
+            UnitHandle::from_u64(id as u64)
         }
-        fn handle(&self, id: i32) -> u64 {
-            id as u64
+        fn handle(&self, id: i32) -> Option<UnitHandle> {
+            UnitHandle::from_u64(id as u64)
         }
         fn unit_tile(&self, id: i32) -> (i32, i32) {
             self.units.get(&id).map_or((0, 0), |u| u.1)
@@ -504,8 +505,8 @@ mod tests {
         fn proximity(&mut self, scan: &mut NearScan, _sim_world: &crate::World) -> NearStep {
             scan.step(self)
         }
-        fn reaches(&mut self, unit: u64, target: ReachTarget, _sim_world: &mut crate::World) -> bool {
-            let u = self.units[&(unit as i32)];
+        fn reaches(&mut self, unit: UnitHandle, target: ReachTarget, _sim_world: &mut crate::World) -> bool {
+            let u = self.units[&(unit.raw() as i32)];
             u.5 && match target {
                 ReachTarget::Unit(_) => true,
                 ReachTarget::Tile((x, _)) => x == u.1 .0,
@@ -618,9 +619,9 @@ mod tests {
         let mut w = world();
         w.object = vec![6, 6];
         let mut scan = NearScan::new(1, Target::Tile((2, 6)), 1);
-        assert_eq!(scan.step(&w), NearStep::Reach(6, ReachTarget::Tile((2, 6))));
+        assert_eq!(scan.step(&w), NearStep::Reach(UnitHandle::fixture(6), ReachTarget::Tile((2, 6))));
         w.object = vec![6, 5, 7];
-        assert_eq!(scan.step(&w), NearStep::Reach(5, ReachTarget::Tile((2, 6))));
+        assert_eq!(scan.step(&w), NearStep::Reach(UnitHandle::fixture(5), ReachTarget::Tile((2, 6))));
         assert_eq!(scan.step(&w), NearStep::Done(false));
     }
 

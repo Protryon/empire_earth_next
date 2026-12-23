@@ -901,7 +901,8 @@ impl ResetStage {
                         Some(Affecting) => 2,
                     };
                     for &list in &[Generated, Affecting][start..] {
-                        if let Some(links) = AreaLinks::clear_unit(step.world, UnitHandle::opt_u64(unit), list) {
+                        let links = unit.and_then(|unit| AreaLinks::clear_unit(step.world, unit, list));
+                        if let Some(links) = links {
                             return Some(ResetBoundary::Release(list, links));
                         }
                     }
