@@ -242,8 +242,8 @@ fn ids_go_on_from_the_last_and_a_loaded_game_keeps_its_helpers() {
     let mut m = EeContagionManager::default();
     assert_eq!(
         (
-            arena.update(|sim_world| m.create(&mut w, functor(0), cast(9), None, sim_world)),
-            arena.update(|sim_world| m.create(&mut w, functor(0), cast(9), None, sim_world))
+            arena.update(|sim_world| m.create(&mut w, functor(50), cast(9), None, sim_world)),
+            arena.update(|sim_world| m.create(&mut w, functor(50), cast(9), None, sim_world))
         ),
         (1, 2)
     );
