@@ -3,8 +3,9 @@
 
 use core::num::NonZeroUsize;
 
+use crate::gamecpp::persistent::MemFile;
 use ee_base::fs::spec::TempSpec;
-use ee_base::fs::{FileHandle, GameFile};
+use ee_base::fs::GameFile;
 use ee_base::math::types::{Ge2DPoint, Ge3DPlane, Ge3DPoint, GeRectangle};
 use ee_base::string_ids::{IDS_ATTEMPTING_TO_CONNECT_TO_NEW_HOST, IDS_HOST_IS_GONE};
 use ee_base::time::current_time;
@@ -861,16 +862,16 @@ impl EditorHost for CommandContext<'_> {
             msg_direct::ui_show_load_save_error();
         }
     }
-    fn quick_save(&mut self, file: &[u8], world: &mut World) -> Option<FileHandle> {
-        let saved = crate::gamecpp::persistent::MemFile::new(0x400, 1000).into_handle();
-        persist_save::write_save(self.action_owner(), file, current_time() as u32, saved, world);
-        (!saved.is_null()).then_some(saved)
+    fn quick_save(&mut self, file: &[u8], world: &mut World) -> Option<MemFile> {
+        let saved = MemFile::new(0x400, 1000);
+        persist_save::write_save(self.action_owner(), file, current_time() as u32, saved.handle(), world);
+        Some(saved)
     }
-    fn write_quick_save(&mut self, saved: FileHandle, file: &[u8]) {
+    fn write_quick_save(&mut self, saved: &mut MemFile, file: &[u8]) {
         game_actions_host::write_memory_file(saved, &mut scenario_file(file));
     }
-    fn delete_file(&mut self, file: FileHandle) {
-        file.free();
+    fn delete_file(&mut self, file: MemFile) {
+        drop(file);
     }
 
     fn held_unit(&mut self, id: u32, world: &World) -> Option<UnitHandle> {

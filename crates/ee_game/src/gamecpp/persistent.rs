@@ -426,7 +426,8 @@ impl SaveChunk {
 
 /// A memory file Rust makes and frees (`new FSMemoryFile(block_size, true, block_count)`, an `FSMemoryFile` laid out
 /// as [`MemoryFile`]; player/tech round 12: were EESaveLoad.cpp's PsMemFileNew/PsMemFileNew1000/PsMemFileDelete):
-/// the startup volume and directory, open and empty. Freed on drop unless [`MemFile::into_handle`] gave it away.
+/// the startup volume and directory, open and empty. Freed on drop.
+#[derive(Debug)]
 pub struct MemFile(FileHandle);
 
 impl MemFile {
@@ -459,13 +460,8 @@ impl MemFile {
         self.with_state(|state| state.load_prefixed(file)).code() as i64
     }
     /// `Save(outFile)`: the length, then the compacted contents, to `file`.
-    pub fn save(&mut self, mut file: FileHandle) -> i64 {
-        self.with_state(|state| state.save_prefixed(&mut file)).code() as i64
-    }
-
-    /// The file, no longer freed here (its taker frees it: [`FileHandle::free`]).
-    pub fn into_handle(self) -> FileHandle {
-        std::mem::ManuallyDrop::new(self).0
+    pub fn save(&mut self, file: &mut dyn FsWrite) -> i64 {
+        self.with_state(|state| state.save_prefixed(file)).code() as i64
     }
 }
 

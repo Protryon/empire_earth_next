@@ -4,7 +4,6 @@
 //!
 //! The arguments the game never read are not asked for: the log's reader leaves them out (`game_actions_golden.rs`).
 
-use ee_base::fs::FileHandle;
 use ee_base::math::types::{Ge3DPlane, Ge3DPoint, GeRectangle, GeVector};
 use ee_net::msgid::NESlot;
 use ee_sim::game_ids::{EEGraphicEffectID, EESoundID};
@@ -18,6 +17,18 @@ use core::num::NonZeroUsize;
 use crate::commands::game_actions::{ActionValue, EeScreensGaFields, ViewCommand};
 use crate::commands::game_actions_host::*;
 use crate::editor::{editor_actions::PaintRef, editor_whole::SewActionRef};
+use crate::gamecpp::persistent::MemFile;
+
+/// A quick save that holds the log's number of it.
+pub(super) fn numbered_file(number: i64) -> MemFile {
+    let file = MemFile::new(8, 1);
+    file.handle().write_text(&number.to_le_bytes()).expect("written");
+    file
+}
+
+fn file_number(file: &mut MemFile) -> usize {
+    i64::from_le_bytes(file.contents().try_into().expect("a number")) as usize
+}
 
 // ---- the operations ----
 pub(super) const POST: u32 = 1;
@@ -680,16 +691,16 @@ impl<T: Numbered> EditorHost for T {
         self.quick_name(file);
         self.ask(EDITOR, 0, &[13]);
     }
-    fn quick_save(&mut self, file: &[u8], _: &mut World) -> Option<FileHandle> {
+    fn quick_save(&mut self, file: &[u8], _: &mut World) -> Option<MemFile> {
         self.quick_name(file);
         let saved = self.ask(EDITOR, 0, &[E_QUICK_SAVE]);
-        (saved != 0).then(|| FileHandle::from_raw(saved as usize))
+        (saved != 0).then(|| numbered_file(saved))
     }
-    fn write_quick_save(&mut self, saved: FileHandle, _: &[u8]) {
-        self.ask(EDITOR, saved.raw(), &[E_QUICK_WRITE]);
+    fn write_quick_save(&mut self, saved: &mut MemFile, _: &[u8]) {
+        self.ask(EDITOR, file_number(saved), &[E_QUICK_WRITE]);
     }
-    fn delete_file(&mut self, file: FileHandle) {
-        self.ask(EDITOR, file.raw(), &[E_DELETE_FILE]);
+    fn delete_file(&mut self, mut file: MemFile) {
+        self.ask(EDITOR, file_number(&mut file), &[E_DELETE_FILE]);
     }
 
     fn held_unit(&mut self, id: u32, _: &World) -> Option<UnitHandle> {

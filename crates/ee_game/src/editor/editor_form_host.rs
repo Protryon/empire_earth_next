@@ -19,6 +19,7 @@ use crate::ui_runtime::game_event::UiEvent;
 use crate::ui_runtime::ui_objects;
 use crate::ui_runtime::world_form::{self, FormKey};
 use ee_base::fs::spec::TempSpec;
+use ee_base::fs::spec::TempSpec;
 use ee_base::fs::{FileHandle, ResultCode as _};
 use ee_base::input::entity::Entity;
 use ee_base::input::hotkey::{HotKeyEvent, ScanCode};
@@ -164,15 +165,16 @@ impl EditorFormHost for Host {
     }
 
     fn save_triggers(&mut self, sim_world: &mut ee_sim::World) -> i32 {
-        let file = triggers_file();
-        let _ = file.create();
-        let opened = file.open(ee_base::lle_enums::FileAccess::Write as u32);
+        let mut file = triggers_file();
+        let _ = file.0.as_file_mut().create();
+        let opened = file.0.as_file_mut().open(ee_base::lle_enums::FileAccess::Write as u32);
         if opened.is_ok() {
             let version = crate::tech_tree::objects::save_version();
             let manager = current_manager(sim_world).expect("live scenario manager");
-            ee_sim::scenario::entry::manager_save_for(sim_world, manager, file, version);
+            FileHandle::lend_spec(&mut file.0, |file| {
+                ee_sim::scenario::entry::manager_save_for(sim_world, manager, file, version)
+            });
         }
-        finish(file);
         opened.code()
     }
 
@@ -350,28 +352,19 @@ impl EditorStage for Stage {
 }
 
 /// The trigger-only save's file, `ScenarioTriggers.scn` in the startup directory.
-fn triggers_file() -> FileHandle {
-    FileHandle::own(ee_base::fs::spec::TempSpec::startup_file(b"", b"ScenarioTriggers.scn"))
-}
-
-fn finish(file: FileHandle) {
-    let _ = file.close();
-    file.free();
+fn triggers_file() -> TempSpec {
+    TempSpec::startup_file(b"", b"ScenarioTriggers.scn")
 }
 
 /// `EESMLoadTriggers`: the trigger-only save loaded back into the scenario manager.
 pub(super) fn load_triggers(sim_world: &mut ee_sim::World) {
-    let file = triggers_file();
-    if file.open(ee_base::lle_enums::FileAccess::Read as u32).is_ok() {
+    let mut file = triggers_file();
+    if file.0.as_file_mut().open(ee_base::lle_enums::FileAccess::Read as u32).is_ok() {
         let version = crate::tech_tree::objects::save_version();
         let manager = current_manager(sim_world).expect("live scenario manager");
-        crate::gamecpp::persistent::load_scenario_manager(
-            manager,
-            file,
-            version,
-            ee_sim::save_versions::LoadSource::SavedGame,
-            sim_world,
-        );
+        let source = ee_sim::save_versions::LoadSource::SavedGame;
+        FileHandle::lend_spec(&mut file.0, |file| {
+            crate::gamecpp::persistent::load_scenario_manager(manager, file, version, source, sim_world)
+        });
     }
-    finish(file);
 }

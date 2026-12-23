@@ -528,7 +528,7 @@ fn save_to_file(
     let mut memory = super::persistent::MemFile::new(0x400, 1000);
     let mut r = write_save(owner, name, time, memory.handle(), sim_world);
     if r == PF_OK {
-        r = FileHandle::lend_spec(spec, |file| memory.save(file));
+        r = memory.save(GameFile::of_spec(spec));
     }
     r = finish_file(spec, name, r);
     if r == PF_OK {

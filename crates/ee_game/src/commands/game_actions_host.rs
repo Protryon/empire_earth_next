@@ -6,8 +6,9 @@
 
 use core::num::NonZeroUsize;
 
+use crate::gamecpp::persistent::MemFile;
 use ee_base::fs::spec::TempSpec;
-use ee_base::fs::{FileHandle, GameFile};
+use ee_base::fs::GameFile;
 use ee_base::math::types::{Ge3DPlane, GeRectangle};
 use ee_base::string_ids::{IDS_HOST_IS_GONE, IDS_YOU_ARE_BEING_PROMOTED_TO_HOST};
 use ee_net::msgid::NESlot;
@@ -335,10 +336,10 @@ pub trait EditorHost {
     /// The scenario `file` of the editor's folder loaded, an error shown.
     fn quick_load(&mut self, file: &[u8], world: &mut ReleasedWorld<'_>);
     /// The game saved into a new memory file, under the name `file`.
-    fn quick_save(&mut self, file: &[u8], world: &mut World) -> Option<FileHandle>;
+    fn quick_save(&mut self, file: &[u8], world: &mut World) -> Option<MemFile>;
     /// That memory file written to `file` in the editor's folder.
-    fn write_quick_save(&mut self, saved: FileHandle, file: &[u8]);
-    fn delete_file(&mut self, file: FileHandle);
+    fn write_quick_save(&mut self, saved: &mut MemFile, file: &[u8]);
+    fn delete_file(&mut self, file: MemFile);
 
     /// The held unit by its handle's id, unless it is gone.
     fn held_unit(&mut self, id: u32, world: &World) -> Option<UnitHandle>;
@@ -453,15 +454,11 @@ pub(super) fn mute(volume: impl Fn(bool) -> f32, mut set: impl FnMut(bool, f32))
 }
 
 /// The memory file written to `spec`, behind its length; nothing when the file does not open.
-pub(super) fn write_memory_file(memory: FileHandle, spec: &mut TempSpec) {
+pub(super) fn write_memory_file(memory: &mut MemFile, spec: &mut TempSpec) {
     let file = GameFile::of_temp(spec);
     let _ = file.as_file_mut().create();
     if file.as_file_mut().open(2).is_ok() {
-        memory.with(|source| {
-            if let Some(memory) = source.as_memory_mut() {
-                let _ = memory.state_mut().save_prefixed(file);
-            }
-        });
+        let _ = memory.save(file);
         let _ = file.as_file_mut().close();
     }
 }
@@ -542,22 +539,21 @@ mod tests {
     fn quick_write_saves_only_when_open() {
         let folder = std::env::temp_dir().join(format!("ee_quick_write_{}", std::process::id()));
         std::fs::create_dir_all(&folder).unwrap();
-        let memory = crate::gamecpp::persistent::MemFile::new(0x40, 100).into_handle();
-        memory.write_text(b"game").unwrap();
-        let write = |path: &std::path::Path| {
+        let mut memory = MemFile::new(0x40, 100);
+        memory.handle().write_text(b"game").unwrap();
+        let mut write = |path: &std::path::Path| {
             let mut spec = TempSpec::startup();
             // (the game's form of the path: the POSIX layer maps it back)
             let native = path.display().to_string();
             let game = if cfg!(windows) { native } else { format!("C:{}", native.replace('/', "\\")) };
             spec.0.init_path(game.as_bytes(), b"", b"");
-            write_memory_file(memory, &mut spec);
+            write_memory_file(&mut memory, &mut spec);
             assert!(!spec.0.as_file().is_open());
         };
         write(&folder.join("no folder").join("quick.scn"));
         assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 0);
         write(&folder.join("quick.scn"));
         assert_eq!(std::fs::read(folder.join("quick.scn")).unwrap(), b"\x04\0\0\0game");
-        memory.free();
         std::fs::remove_dir_all(&folder).unwrap();
     }
 
