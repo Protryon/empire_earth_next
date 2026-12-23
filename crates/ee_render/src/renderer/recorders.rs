@@ -157,13 +157,18 @@ impl System {
         }
     }
 
-    /// An effect's quads with `texture`, in the effects' block (outside it none are recorded).
-    pub fn record_batch(&mut self, batch: EffectBatchKind, vertices: &[EffectVertex], texture: EeGfxTexture) {
+    /// An effect's quads with `texture` in `state`, in the effects' block (outside it none are recorded).
+    pub fn record_batch(
+        &mut self,
+        batch: EffectBatchKind,
+        vertices: &[EffectVertex],
+        texture: EeGfxTexture,
+        state: ModelState,
+    ) {
         let r = self.renderer();
         if vertices.len() < 4 || r.recording() != RecordTarget::Effects {
             return;
         }
-        let state = r.model_state();
         let (texture, stage) = texture
             .material()
             .and_then(|m| r.texture_library().animated().resolve(m))

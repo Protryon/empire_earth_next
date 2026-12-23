@@ -148,15 +148,15 @@ fn quads_are_recorded_in_the_effects_block_only() {
     in_a_frame(|g| {
         let quad = [EffectVertex::default(); 4];
         let batch = EffectBatchKind::GroundBlended;
-        g.record_batch(batch, &quad, EeGfxTexture::NONE);
+        g.record_batch(batch, &quad, EeGfxTexture::NONE, ModelState::default());
         g.begin_block(RecordTarget::Models);
-        g.record_batch(batch, &quad, EeGfxTexture::NONE);
+        g.record_batch(batch, &quad, EeGfxTexture::NONE, ModelState::default());
         g.end_block(RecordTarget::Models);
         assert!(frame(g).effects.batches.is_empty());
         g.begin_block(RecordTarget::Effects);
-        g.record_batch(batch, &quad[..3], EeGfxTexture::NONE);
+        g.record_batch(batch, &quad[..3], EeGfxTexture::NONE, ModelState::default());
         assert!(frame(g).effects.batches.is_empty(), "less than a quad");
-        g.record_batch(batch, &quad, EeGfxTexture::NONE);
+        g.record_batch(batch, &quad, EeGfxTexture::NONE, ModelState::default());
         let f = frame(g);
         assert_eq!((f.effects.batches.len(), f.effects.quad_vertices.len()), (1, 4));
     });
@@ -243,7 +243,12 @@ fn without_a_frame_nothing_is_recorded() {
         g.begin_block(RecordTarget::Effects);
         assert_eq!(g.renderer().recording(), RecordTarget::None);
         g.draw_model(model, 1.0, ModelState::default());
-        g.record_batch(EffectBatchKind::CameraAdditive, &[EffectVertex::default(); 4], EeGfxTexture::NONE);
+        g.record_batch(
+            EffectBatchKind::CameraAdditive,
+            &[EffectVertex::default(); 4],
+            EeGfxTexture::NONE,
+            ModelState::default(),
+        );
         g.record_bar(BarSlot::Back);
         g.draw_placement_lines(&[], 0.0, 1.0);
         g.draw_effect_line([0.0; 2], [1.0; 2], (1.0, 1.0), None);

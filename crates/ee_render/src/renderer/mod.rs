@@ -621,11 +621,6 @@ impl Renderer {
         &mut self.effect_batches
     }
 
-    /// The state a 3D draw recorded now is drawn in (the scene's draw state).
-    pub fn model_state(&self) -> models::ModelState {
-        self.scene_state.model_state()
-    }
-
     /// The terrain's lights from the scene's draw state (`Light(mesh)`), none with no visible tile row.
     pub fn gather_terrain_lights(&self, visible_rows: usize) -> Option<terrain::TerrainLights> {
         self.scene_state.terrain_lights(visible_rows)
