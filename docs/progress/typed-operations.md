@@ -360,6 +360,7 @@ December 23, on `rust-ops2-menus`, `rust-ops2-scen`, `rust-ops2-hud` and `rust-o
 - The interface builds its messages with the simulation's list of message kinds. It had its own copy of 37.
 - The mouse cursor's unit kinds (`UnitKinds`), the main form's groups of controls (`ControlGroup`), its two menus over the unit's panel (`UnitMenu`), how hidden units show, the camera's zoom mode and a player's resources (`Resource`) have types.
 - So do the settings' lists of values (`ValueList`), the slots a random map starts with (`StartSlot`), the summary's tab kept in the preferences and the sounds of the HUD's buttons (`EESoundID`).
+- On `rust-ops2-screens`: the screen stack, the menus, load and save, the options and the HUD name the screen they open, close or ask about (`ScreenId`), not its form number. Numbers stay in the lobby's calls (`LobbyCall`), the civilization builder, EE-SIM, the live tests and the layout tables; `nav::model_backed` turns one into a screen, and no caller of the menus' models needs to ask whether a number has one.
 
 The replay of the main form leaves out 30 of its 54 group cases and runs 24. They set groups that no control is in, which neither the game's calls nor a save nor a message can.
 

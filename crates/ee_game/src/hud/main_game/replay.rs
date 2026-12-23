@@ -103,7 +103,7 @@ impl<T: Numbered + ?Sized> MainGameHost for T {
             EE_SCREENS_GAME_MG_SELECTED_COMMAND, index, 0, |r| r;
         close_behaviors() = EE_SCREENS_GAME_MG_CLOSE_BEHAVIORS, 0, 0, |_| ();
         copy_button_look(slot: u32, source: u32) = EE_SCREENS_GAME_MG_COPY_BITMAPS, slot, source, |_| ();
-        switch_screen(id: u32) = EE_SCREENS_OP_SWITCH, id, 0, |_| ();
+        switch_screen(screen: crate::iced_ui::ScreenId) = EE_SCREENS_OP_SWITCH, screen.number(), 0, |_| ();
         dialog_shown(_world: &ee_sim::World) -> bool = EE_SCREENS_GAME_MG_DIALOG_SHOWN, 0, 0, |r| r != 0;
         show_dialog(_world: &mut ee_sim::World) -> i32 = EE_SCREENS_GAME_MG_SHOW_DIALOG, 0, 0, |r| r as i32;
         open_civ_builder() -> i32 = EE_SCREENS_GAME_MG_CIV_BUILDER, 0, 0, |r| r as i32;

@@ -293,7 +293,7 @@ pub fn entry_commands(line: &[u8]) -> Vec<EntryCommand> {
 
 /// The main menu, the screen stack's root (it is model-backed: iced_ui::nav; its open runs at the push).
 fn push_main_menu(sim_world: &mut ee_sim::World) {
-    crate::iced_ui::nav_push(crate::ui_runtime::ui_ids::EEFormID::kFormMainMenu as u32, sim_world);
+    crate::iced_ui::nav_push(crate::iced_ui::ScreenId::MainMenu, sim_world);
 }
 
 /// A new client as the communications, its threads started (the command line's client).

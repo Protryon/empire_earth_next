@@ -76,8 +76,8 @@ pub(crate) fn speed_entry<C: Cpp + ?Sized>(c: &mut C, entry: SpeedEntry) -> f32 
     value(name, 0, || read(c))
 }
 /// Whether the manager can show the form.
-pub(crate) fn form_available(form: u32) -> bool {
-    value("form_available", form, || crate::iced_ui::form_available(form))
+pub(crate) fn form_available(screen: crate::iced_ui::ScreenId) -> bool {
+    value("form_available", screen.toolkit_form().unwrap_or(0), || crate::iced_ui::form_available(screen))
 }
 /// The game screen is the active one.
 pub(crate) fn screen_active<C: Cpp + ?Sized>(c: &mut C, world: &World) -> bool {

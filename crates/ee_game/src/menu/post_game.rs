@@ -2,6 +2,7 @@
 //! The iced screen owns its controls and builds graphs from the recorded statistics.
 //! The original form events are compiled only for the C++ host replay.
 
+use crate::iced_ui::ScreenId;
 use ee_base::util::graph::{Graph, GraphPoint, GraphSeries};
 use ee_sim::units::player_stats::EeUnitsStatPoint;
 
@@ -103,7 +104,6 @@ pub const EE_SCREENS_TEXT_PGS_CAMPAIGN: u32 = 0x89;
 #[cfg(test)]
 pub(crate) use legacy::numbers::*;
 
-const PGS_FORM_CAMPAIGN_SELECT: u32 = crate::iced_ui::FORM_CAMPAIGN_SCENARIO;
 /// Archived match metadata and starting resource levels.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeScreensPgsHistory {
@@ -214,7 +214,7 @@ pub trait PostGameHost {
     fn prepare_campaign(&mut self);
     fn clear_campaign(&mut self);
 
-    fn open_screen(&mut self, id: u32, world: &mut ee_sim::World);
+    fn open_screen(&mut self, screen: ScreenId, world: &mut ee_sim::World);
     fn close_screen(&mut self);
 
     /// A resource string.
@@ -398,7 +398,7 @@ fn exit<H: PostGameHost + ?Sized>(h: &mut H, sim_world: &mut ee_sim::World) {
             // the scenario selector shows it
             h.set_campaign_name(&campaign);
             h.prepare_campaign();
-            h.open_screen(PGS_FORM_CAMPAIGN_SELECT, sim_world);
+            h.open_screen(ScreenId::CampaignScenario, sim_world);
             return;
         }
         h.clear_campaign();

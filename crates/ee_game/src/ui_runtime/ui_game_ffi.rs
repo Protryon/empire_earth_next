@@ -126,7 +126,7 @@ pub fn ee_screens_ui_show_lag_status(player: u32, lagging: bool, sim_world: &mut
     let current = crate::ui_runtime::world_stack::current_key();
     let main_game =
         current.is_some() && current == crate::ui_runtime::world_stack::form_by_id(crate::iced_ui::FORM_MAIN_GAME);
-    let lobby = !main_game && crate::iced_ui::nav_top_form() == Some(crate::iced_ui::FORM_RANDOM_MAP);
+    let lobby = !main_game && crate::iced_ui::nav_top() == Some(crate::iced_ui::ScreenId::RandomMap);
     let status = lag_status(main_game, lobby, player, lagging);
     let mut host = crate::menu::menus_ffi::Form::model();
     publish_lag_status(&mut host, status, sim_world);
