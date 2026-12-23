@@ -6,7 +6,7 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use crate::ids::{PlayerHandle, UnitClassHandle, UnitHandle};
+use crate::ids::{PlayerHandle, TileHandle, UnitClassHandle, UnitHandle};
 use crate::units::cu_body::CuHost;
 use crate::units::cu_records::RecordQuery;
 use crate::units::cu_small::game::release_checked;
@@ -169,7 +169,7 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game<'
     fn unit_kill(&mut self, unit: Option<UnitHandle>, flags: i64, sim_world: &mut crate::World) {
         crate::units::eu_body::game::kill_in(
             self.world_owner(),
-            UnitHandle::opt_u64(unit),
+            unit,
             flags & 1 != 0,
             flags & 2 != 0,
             flags & 4 != 0,
@@ -359,8 +359,8 @@ impl UnitLife for OwnedLiveUnit<'_> {
         use super::player_lists::{move_off_map, OffMapOp};
         // Sight updates can change the image list. Keep the original tile,
         // but resolve the dying unit and its owner again after the update.
-        let reveal = |world: &crate::World, tile| {
-            let (tile, image) = (crate::ids::TileHandle::from_u64(tile)?, unit?);
+        let reveal = |world: &crate::World, tile: Option<TileHandle>| {
+            let (tile, image) = (tile?, unit?);
             let u = rec::unit_in(world, unit)?;
             if u.rts.mObjectKind.mValue != EE_OBJECT_COMPLEX_UNIT || !u.complex.mIsFoundation {
                 return None;
@@ -375,7 +375,7 @@ impl UnitLife for OwnedLiveUnit<'_> {
         // The next edit must observe any changes made by image, effect or sound delivery.
         enum Stage {
             Begin,
-            Reveal(u64),
+            Reveal(Option<TileHandle>),
             Mark,
             Sound,
             Finish,
@@ -384,8 +384,8 @@ impl UnitLife for OwnedLiveUnit<'_> {
         }
         enum Pause {
             Complex,
-            Remove(u64, Option<super::cu_records::FinalRelease>),
-            Hide(u64, PreparedSight, [u32; 2]),
+            Remove(Option<TileHandle>, Option<super::cu_records::FinalRelease>),
+            Hide(Option<TileHandle>, PreparedSight, [u32; 2]),
             Image(dm_body::ShownTile),
             Media(Stage),
             Restore(bool, PreparedSight, [u32; 2]),
@@ -429,11 +429,7 @@ impl UnitLife for OwnedLiveUnit<'_> {
                             return Some(Pause::Remove(tile, release));
                         }
                         DepartureStart::Sight { tile, at } => {
-                            return Some(Pause::Hide(
-                                tile,
-                                PreparedSight::read(step.world, UnitHandle::opt_u64(unit)),
-                                at,
-                            ));
+                            return Some(Pause::Hide(tile, PreparedSight::read(step.world, unit), at));
                         }
                         DepartureStart::Marked(phase) => phase,
                     },
@@ -463,7 +459,7 @@ impl UnitLife for OwnedLiveUnit<'_> {
                         Pause::Media(Stage::Finish)
                     }
                     DeathPhase::Ready { complex, sight: Some((x, y)) } => {
-                        Pause::Restore(complex, PreparedSight::read(step.world, UnitHandle::opt_u64(unit)), [x, y])
+                        Pause::Restore(complex, PreparedSight::read(step.world, unit), [x, y])
                     }
                     DeathPhase::Ready { complex, sight: None } => leave(step, complex, &mut slots),
                 })
@@ -515,7 +511,7 @@ impl UnitLife for OwnedLiveUnit<'_> {
                     Stage::Camera(complex)
                 }
                 Pause::Release(complex, pending) => {
-                    finish_release(self.owner, UnitHandle::from_u64(pending.unit), pending.release, sim_world);
+                    finish_release(self.owner, pending.unit, pending.release, sim_world);
                     pending.camera.finish_release(pending.slot, pending.id);
                     if slots.is_empty() {
                         return !complex;

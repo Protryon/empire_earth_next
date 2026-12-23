@@ -913,9 +913,7 @@ fn mine_deposit(
         for other in tile.units().iter().copied() {
             let Some(u) = rec::unit_in(world, other) else { continue };
             let at = (i64::from(u.rts.mTileX), i64::from(u.rts.mTileY));
-            if super::eu_body::gather_class_in(world, (UnitHandle::opt_u64(mine), other.raw_u64()), at, (false, false))
-                .is_some()
-            {
+            if super::eu_body::gather_class_in(world, (mine, Some(other)), at, (false, false)).is_some() {
                 return Some(Some(other));
             }
         }

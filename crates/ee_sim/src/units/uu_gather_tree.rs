@@ -205,12 +205,7 @@ pub(crate) mod game {
             tree: Option<UnitHandle>,
             [x, y]: [i32; 2],
         ) -> Option<Option<UnitClassHandle>> {
-            crate::units::eu_body::gather_class_in(
-                self.0,
-                (UnitHandle::opt_u64(unit), UnitHandle::opt_u64(tree)),
-                (x.into(), y.into()),
-                (false, false),
-            )
+            crate::units::eu_body::gather_class_in(self.0, (unit, tree), (x.into(), y.into()), (false, false))
         }
         fn resource_type(&mut self, unit: Option<UnitHandle>) -> u32 {
             rec::unit_in(self.0, unit).map(|u| u.unit.mResourceType).unwrap_or_default()

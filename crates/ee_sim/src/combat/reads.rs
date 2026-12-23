@@ -695,10 +695,7 @@ impl EnemyWalk for crate::World {
         super::leaves::seen_by_in(self, seen, Some(player), true)
     }
     fn footprint(&self, unit: Option<UnitHandle>, candidate: Option<UnitHandle>) -> (i32, i32) {
-        let (_, x, y) = crate::units::eu_body::game::nearest_tile_in(
-            self,
-            (UnitHandle::opt_u64(unit), UnitHandle::opt_u64(candidate)),
-        );
+        let (_, x, y) = crate::units::eu_body::game::nearest_tile_in(self, (unit, candidate));
         (x as i32, y as i32)
     }
 }

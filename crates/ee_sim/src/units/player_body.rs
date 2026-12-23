@@ -1102,7 +1102,7 @@ impl PulseTargets {
             let next = owner.update_in(sim_world, |world| {
                 let pass = pulses.get_or_insert_with(|| self.collect(world));
                 let change = pass.advance(world)?;
-                let sight = super::sight_host::PreparedSight::read(world, change.unit.raw_u64());
+                let sight = super::sight_host::PreparedSight::read(world, change.unit);
                 let done = pass.current.is_none() && pass.units.as_slice().is_empty();
                 Some((sight, change, done))
             });

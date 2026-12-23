@@ -219,7 +219,7 @@ impl Action {
         // on the live placement and ID after sight and roster registration.
         let complex = complex.and_then(|id| w.units().key_of(id));
         if let Some(complex) = complex.filter(|&complex| super::player_views::unit_info(w, complex).starts_active()) {
-            crate::app::active_ffi::queue_unit_in(w, complex.raw_u64(), true);
+            crate::app::active_ffi::queue_unit_in(w, Some(complex), true);
         }
         Self::Grant { unit, cursor: None, phase: UnitGrant::Begin }
     }

@@ -68,7 +68,7 @@ impl ag::AgRecords for crate::World {
         })
     }
     fn nearest_footprint(&self, u: UnitHandle, target: UnitHandle) -> (i32, i32) {
-        let (_, x, y) = crate::units::eu_body::game::nearest_tile_in(self, (u.raw_u64(), target.raw_u64()));
+        let (_, x, y) = crate::units::eu_body::game::nearest_tile_in(self, (Some(u), Some(target)));
         (x as i32, y as i32)
     }
     fn has_tile(&self, x: i32, y: i32) -> bool {

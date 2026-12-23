@@ -141,7 +141,7 @@ impl PostFire {
         };
         let w = &mut *step.world;
         if matches!(self, Self::Fired | Self::Clear) {
-            if let Some(notice) = crate::units::eu_body::set_points_in(w, UnitHandle::opt_u64(unit), 0) {
+            if let Some(notice) = crate::units::eu_body::set_points_in(w, unit, 0) {
                 return Ok(Resume::Notify(notice, sight));
             }
         }

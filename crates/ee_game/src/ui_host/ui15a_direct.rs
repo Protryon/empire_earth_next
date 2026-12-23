@@ -847,7 +847,7 @@ pub(crate) fn cur_can_gather(ctx: &CursorRead, flags: u32, sim_world: &ee_sim::W
             Some(
                 ee_sim::units::eu_body::gather_class_in(
                     world,
-                    (UnitHandle::opt_u64(worker), target as u64),
+                    (worker, UnitHandle::from_raw(target)),
                     tile,
                     (false, false),
                 )

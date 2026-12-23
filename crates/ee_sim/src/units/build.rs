@@ -660,9 +660,7 @@ impl super::goal_obj::GoalMutation for &mut FinishParts {
         if let Some(mut current) = self.current.take() {
             while let Some((part, maximum)) = super::goal_split::next_part_health(world, current) {
                 current = part;
-                if let Some(ui) =
-                    maximum.and_then(|points| super::eu_body::set_points_in(world, part.raw_u64(), points))
-                {
+                if let Some(ui) = maximum.and_then(|points| super::eu_body::set_points_in(world, Some(part), points)) {
                     self.current = Some(part);
                     return Some(PartCallback::Selected(ui));
                 }
@@ -881,7 +879,7 @@ impl Construction for crate::World {
         let _ = (player, node, fraction);
     }
     fn set_hit_points(&mut self, unit: UnitHandle, hit_points: i32) -> Option<IconRefresh> {
-        super::eu_body::set_points_in(self, unit.raw_u64(), i64::from(hit_points))
+        super::eu_body::set_points_in(self, Some(unit), i64::from(hit_points))
     }
     fn can_produce(&mut self, target: Option<UnitHandle>, outer: Option<UnitHandle>) -> bool {
         #[cfg(not(test))]

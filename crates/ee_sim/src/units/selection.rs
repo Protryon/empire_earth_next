@@ -819,7 +819,7 @@ impl UpgradeBatch {
                 let unit = self.units.next()?;
                 let Some(plan) = MemberUpgrade::plan(world, unit, self.before, self.after) else { continue };
                 if let Some(hp) = plan.hit_points {
-                    if let Some(panel) = super::eu_body::set_points_in(world, unit.raw_u64(), i64::from(hp)) {
+                    if let Some(panel) = super::eu_body::set_points_in(world, Some(unit), i64::from(hp)) {
                         self.resume_flight = plan.complex;
                         return Some(UpgradeAction::Panel(panel));
                     }

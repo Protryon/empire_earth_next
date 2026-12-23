@@ -1576,12 +1576,7 @@ pub trait UcHost {
     }
     fn set_unit_hit_points(&mut self, unit: Option<UnitHandle>, hit_points: i32, sim_world: &mut crate::World) {
         #[cfg(not(test))]
-        crate::units::eu_body::game::set_hit_points_in(
-            self.action_owner(),
-            UnitHandle::opt_u64(unit),
-            i64::from(hit_points),
-            sim_world,
-        );
+        crate::units::eu_body::game::set_hit_points_in(self.action_owner(), unit, i64::from(hit_points), sim_world);
         #[cfg(test)]
         panic!("unexpected hit point update on {unit:?}: {hit_points}");
     }
@@ -1896,7 +1891,7 @@ impl super::step::UnitStep<'_> {
     ) -> Option<crate::world::ui_posts::IconRefresh> {
         UnitEdit::HealDelayFrom(class).apply_in(self.world, self.handle);
         let maximum = crate::world::UnitView::from_world_handle(self.world, self.handle)?.stats()?.max_hit_points();
-        super::eu_body::set_points_in(self.world, UnitHandle::opt_u64(self.handle), maximum)
+        super::eu_body::set_points_in(self.world, self.handle, maximum)
     }
 
     pub(super) fn initialize_loadout(&mut self, class: Option<UnitClassHandle>) {
@@ -2351,13 +2346,7 @@ pub(crate) mod game {
                 sim_world,
             );
             if let Some(origin) = origin {
-                crate::units::eu_body::game::finish_move(
-                    self.placement_owner(),
-                    UnitHandle::opt_u64(unit),
-                    origin,
-                    to,
-                    sim_world,
-                );
+                crate::units::eu_body::game::finish_move(self.placement_owner(), unit, origin, to, sim_world);
             }
             class
         }

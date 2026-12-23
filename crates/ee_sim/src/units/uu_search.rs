@@ -891,10 +891,7 @@ pub mod game {
             neighbors(self.0.units(), unit)
         }
         fn footprint(&mut self, unit: Option<UnitHandle>, target: Option<UnitHandle>) -> (i32, i32) {
-            let (_, x, y) = crate::units::eu_body::game::nearest_tile_in(
-                self.0,
-                (UnitHandle::opt_u64(unit), UnitHandle::opt_u64(target)),
-            );
+            let (_, x, y) = crate::units::eu_body::game::nearest_tile_in(self.0, (unit, target));
             (x as i32, y as i32)
         }
         fn pursuing(&mut self, t: Option<UnitHandle>, unit: Option<UnitHandle>, include_gather: bool) -> bool {

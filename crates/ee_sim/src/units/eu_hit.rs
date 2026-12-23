@@ -656,7 +656,7 @@ pub mod game {
     impl DamageNotice {
         fn read(world: &crate::World, unit: UnitHandle, complex: bool) -> Self {
             let panel =
-                if complex { crate::units::eu_body::selected_refresh_in(world, unit.raw_u64(), false) } else { None };
+                if complex { crate::units::eu_body::selected_refresh_in(world, Some(unit), false) } else { None };
             Self { panel, ping: damage_ping(world, unit) }
         }
         fn deliver(self, sim_world: &mut crate::World) {

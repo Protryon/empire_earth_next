@@ -66,7 +66,7 @@ impl<'a> SavedUnit<'a> {
         let Some((unit, [x, y])) = self.target_tile() else { return false };
         crate::units::eu_body::gather_class_in(
             self.world,
-            (UnitHandle::opt_u64(worker), unit.raw_u64()),
+            (worker, Some(unit)),
             (i64::from(x), i64::from(y)),
             (true, false),
         )
@@ -129,10 +129,7 @@ impl SavedUnit<'_> {
     }
     pub(super) fn nearest_tile(&self, other: u32) -> (i32, i32) {
         let other = Self::resolve(self.world, other);
-        let (_, x, y) = crate::units::eu_body::game::nearest_tile_in(
-            self.world,
-            (UnitHandle::opt_u64(self.handle), UnitHandle::opt_u64(other.handle)),
-        );
+        let (_, x, y) = crate::units::eu_body::game::nearest_tile_in(self.world, (self.handle, other.handle));
         (x as i32, y as i32)
     }
     pub(super) fn town_patrol(&self) -> Option<(crate::ids::PatrolGroupId, Option<crate::ids::UnitHandle>)> {

@@ -1305,7 +1305,7 @@ impl DeathPass {
 fn death_activity(step: &mut super::step::UnitStep<'_>, killed: bool, suppress: bool) -> Option<f32> {
     let unit = step.handle;
     if Query::Class(ClassField::Inactive).get(step.world, unit) != 0 {
-        crate::app::active_ffi::queue_unit_in(step.world, UnitHandle::opt_u64(unit), true);
+        crate::app::active_ffi::queue_unit_in(step.world, unit, true);
     }
     if let Some(count) = DeathCount::dying_unit(killed, DeathSwap(None).resolve(step.world, unit)) {
         count.apply(step.world, unit);
@@ -2460,7 +2460,7 @@ impl CommandPass {
         let mut actor = step.handle;
         let command = match self.request.take() {
             Some(CommandChange::Health { points, .. }) => {
-                return match super::eu_body::set_points_in(step.world, UnitHandle::opt_u64(actor), points) {
+                return match super::eu_body::set_points_in(step.world, actor, points) {
                     Some(panel) => ControlFlow::Continue((actor, CommandPause::Health(panel))),
                     None => ControlFlow::Break(None),
                 }

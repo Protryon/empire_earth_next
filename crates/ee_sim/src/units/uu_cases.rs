@@ -613,12 +613,7 @@ mod game {
             crate::units::uck_dispatch::game::create_wall(self.0, class, player, [x, y], foundation, sim_world)
         }
         fn set_hit_points(&mut self, unit: Option<UnitHandle>, amount: i32, sim_world: &mut crate::World) {
-            crate::units::eu_body::game::set_hit_points_in(
-                self.0,
-                UnitHandle::opt_u64(unit),
-                i64::from(amount),
-                sim_world,
-            );
+            crate::units::eu_body::game::set_hit_points_in(self.0, unit, i64::from(amount), sim_world);
         }
         fn add_unseen(&mut self, unit: Option<UnitHandle>, sim_world: &mut crate::World) {
             use crate::units::dm_body;

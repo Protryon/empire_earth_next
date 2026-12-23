@@ -333,7 +333,7 @@ impl OrderHost for CommandContext<'_> {
             && records::with_unit_in(
                 target.raw(),
                 |unit| {
-                    let units = (worker.raw_u64(), target.raw_u64());
+                    let units = (Some(worker), Some(target));
                     let tile = (i64::from(unit.rts.mTileX), i64::from(unit.rts.mTileY));
                     ee_sim::units::eu_body::gather_class_in(world, units, tile, (false, false)).is_some()
                 },

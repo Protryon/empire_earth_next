@@ -270,7 +270,7 @@ pub(super) fn remove(h: &mut impl Lifecycle, unit: UnitHandle, sim_world: &mut c
 pub(super) fn deactivate(world: &mut crate::World, unit: UnitHandle) {
     UnitEdit::HitPoints(0).apply_in(world, unit);
     if let Some(complex) = rec::unit_in(world, unit).and_then(|u| u.unit.mComplexUnit) {
-        crate::app::active_ffi::queue_unit_in(world, world.units().handle_of_opt(Some(complex)), false);
+        crate::app::active_ffi::queue_unit_in(world, world.units().key_of(complex), false);
     }
 }
 

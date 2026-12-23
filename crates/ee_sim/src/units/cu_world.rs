@@ -1246,7 +1246,7 @@ pub(crate) fn go_fanatic(
     let record = world.units_mut().get_mut(key)?;
     record.complex.mCloaked = time.wrapping_add(rule.mLongValue as u32);
     let points = ((1.0 - rule.mFloatValue) * record.unit.mHitPoints as f32) as i32;
-    if let Some(ui) = super::eu_body::set_points_in(world, UnitHandle::opt_u64(unit), i64::from(points.max(1))) {
+    if let Some(ui) = super::eu_body::set_points_in(world, unit, i64::from(points.max(1))) {
         return Some(ui);
     }
     super::uc_body::UnitEdit::Tinted(true).apply_in(world, unit);
@@ -1876,7 +1876,7 @@ impl UnitTransition for Contacts {
         (origin, to): Self::Call,
         sim_world: &mut crate::World,
     ) -> Option<Self::Output> {
-        super::eu_body::game::finish_move(owner, UnitHandle::opt_u64(self.unit.handle), origin, to, sim_world);
+        super::eu_body::game::finish_move(owner, self.unit.handle, origin, to, sim_world);
         None
     }
 }

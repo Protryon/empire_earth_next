@@ -800,7 +800,7 @@ impl HealingPass {
         loop {
             if let Some((target, hp)) = self.pending.take() {
                 self.healed = true;
-                if let Some(panel) = super::eu_body::set_points_in(world, UnitHandle::opt_u64(target), i64::from(hp)) {
+                if let Some(panel) = super::eu_body::set_points_in(world, target, i64::from(hp)) {
                     return Some(HealingPause::Refresh(panel));
                 }
             }

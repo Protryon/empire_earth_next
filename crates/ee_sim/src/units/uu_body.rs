@@ -724,7 +724,7 @@ pub trait SiteEdit: SiteData {
 impl SiteEdit for crate::World {
     type Refresh = crate::world::ui_posts::IconRefresh;
     fn set_hit_points(&mut self, unit: Option<UnitHandle>, value: i32) -> Option<Self::Refresh> {
-        super::eu_body::set_points_in(self, UnitHandle::opt_u64(unit), i64::from(value))
+        super::eu_body::set_points_in(self, unit, i64::from(value))
     }
     fn raise_stat(&mut self, player: Option<PlayerHandle>, series: i32) {
         crate::units::player_stats::series(player, series).raise_in(self, 1);
@@ -1827,7 +1827,7 @@ impl HealthWalk {
             if kind != self.unit_type || hp <= 0 || foundation {
                 continue;
             }
-            let handle = complex.as_handle();
+            let handle = complex.key();
             let scaled = ee_base::math::um::lrintf(hp as f32 * self.ratio).max(1);
             if let Some(ui) = crate::units::eu_body::set_points_in(w, handle, i64::from(scaled)) {
                 return Some(HealthUpgrade { walk: self, ui });
@@ -2017,13 +2017,7 @@ pub mod game {
                 }
                 TileMove::Snap(origin) => {
                     let [x, y] = update.tile;
-                    crate::units::eu_body::game::finish_move(
-                        owner,
-                        UnitHandle::opt_u64(unit),
-                        origin,
-                        (x.into(), y.into()),
-                        sim_world,
-                    );
+                    crate::units::eu_body::game::finish_move(owner, unit, origin, (x.into(), y.into()), sim_world);
                     pending = Some(update);
                 }
                 TileMove::Snapped => unreachable!("a snapped move has returned"),

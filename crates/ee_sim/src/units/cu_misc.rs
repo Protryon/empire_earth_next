@@ -232,7 +232,7 @@ impl Cleanup {
                     return CleanupCall::Move(part, z);
                 }
                 Self::Deactivate(part) => {
-                    crate::app::active_ffi::queue_unit_in(step.world, UnitHandle::opt_u64(part), false);
+                    crate::app::active_ffi::queue_unit_in(step.world, part, false);
                     let next = LinkedUnit::NextPart.get(step.world, part);
                     if next.is_some() {
                         *self = Self::Move(next);
@@ -1358,7 +1358,7 @@ impl PartLink {
                 Self::Install => {
                     attach_part(&mut step, previous);
                     if deactivate {
-                        crate::app::active_ffi::queue_unit_in(step.world, UnitHandle::opt_u64(step.handle), false);
+                        crate::app::active_ffi::queue_unit_in(step.world, step.handle, false);
                     }
                     return None;
                 }

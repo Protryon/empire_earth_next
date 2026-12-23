@@ -186,7 +186,7 @@ fn heal_units(
             }
             let max = w.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats)).map_or(0, |s| s.fields.mMaxHitPoints);
             let value = points.wrapping_add(heal).min(max);
-            let handle = u.as_handle();
+            let handle = u.key();
             if let Some(notice) = super::eu_body::set_points_in(w, handle, i64::from(value)) {
                 return Some(TimerAction::Refresh { notice, unit: id, heal });
             }

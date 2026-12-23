@@ -739,7 +739,7 @@ pub mod game {
         } else {
             target.stats().map(|stats| i64::from(stats.mMaxHitPoints))
         };
-        let panel = maximum.and_then(|max| crate::units::eu_body::set_points_in(world, UnitHandle::opt_u64(unit), max));
+        let panel = maximum.and_then(|max| crate::units::eu_body::set_points_in(world, unit, max));
         if let Some(panel) = panel {
             return Some((panel, resource));
         }

@@ -1468,7 +1468,7 @@ impl crate::units::world::GatheringHost for OpHost<'_> {
         let phase = if take {
             // Depletion may retire the worker or change its previous resource.
             #[cfg(not(test))]
-            super::eu_body::game::deplete_resource_in(self.owner, UnitHandle::opt_u64(resource), 1, sim_world);
+            super::eu_body::game::deplete_resource_in(self.owner, resource, 1, sim_world);
             GatherStep::Credit
         } else {
             GatherStep::Regrow

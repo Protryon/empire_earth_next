@@ -1630,7 +1630,7 @@ impl TransferStep {
                             if LinkedUnit::PreviousPart.get(step.world, cargo).is_none() {
                                 let on_map =
                                     Query::TileX.get(step.world, cargo) as i32 != super::eu_body::OFF_MAP as i32;
-                                crate::app::active_ffi::queue_unit_in(step.world, UnitHandle::opt_u64(cargo), on_map);
+                                crate::app::active_ffi::queue_unit_in(step.world, cargo, on_map);
                             }
                             self = Self::Unload(passenger, CheckIdle);
                             continue;
