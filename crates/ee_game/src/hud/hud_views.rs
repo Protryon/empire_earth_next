@@ -170,6 +170,10 @@ pub(crate) fn cursor_selection<'t>(
     Some(crate::hud::hud_direct::EeScreensCursorRead { owner: t.owner, player, group, first, target: None })
 }
 
+pub(crate) fn local_player_id(scope: &WorldScope) -> i32 {
+    current(scope).map_or(0, |player| player.id() as i32)
+}
+
 pub(crate) fn hot_key_group(index: u32, sim_world: &ee_sim::World) -> usize {
     let t = &WorldScope::borrowed(sim_world, None);
     current(t).map_or(0, |player| player.hot_key_group_handle(index as usize) as usize)

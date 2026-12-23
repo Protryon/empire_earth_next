@@ -30,6 +30,11 @@ pub(crate) fn selected_first_unit(sim_world: &ee_sim::World) -> usize {
 pub(crate) fn mg_world_unit(id: u32, sim_world: &ee_sim::World) -> usize {
     es_direct::world_unit(id as u64, sim_world)
 }
+/// `gWorld.mPlayers[player] == NULL || gWorld.mPlayers[player] == gWorld.GetCurrentPlayer()`.
+pub(crate) fn uh_player_skipped(player: i32, sim_world: &ee_sim::World) -> bool {
+    let p = records::player_at(sim_world, player as usize);
+    p == 0 || p == es_direct::current_player(sim_world)
+}
 /// `gWorld.mUnitImprovementsAllowed == true`.
 pub(crate) fn improvements_allowed(sim_world: &ee_sim::World) -> bool {
     sim_world.world_record.mUnitImprovementsAllowed

@@ -353,29 +353,6 @@ impl<T: Trace> FormHost for T {
                     self.dirty([view[0], view[1], view[2] - 1.0, view[3] - 1.0]);
                 }
             }
-            Retired::CreateUnitHack => {
-                self.a(Op::NewUnitHack, 0);
-            }
-            Retired::FillUnitHack => {
-                self.a(Op::FillHack, 0);
-            }
-            Retired::UpdateUnitHack => {
-                let mut io = Io::default();
-                self.op(Op::MdMouseAt, 0, 0, &mut io);
-                self.io(Op::MdHack, 2, 0, Io::at([io.f[0], io.f[1]]));
-            }
-            Retired::PointUnitHack(at) => {
-                let mut io = Io::at(at);
-                if self.op(Op::MdPoint, 0, 0, &mut io) != 0 {
-                    self.io(Op::MdHack, 0, 0, Io::at([io.f[0], io.f[1]]));
-                }
-            }
-            Retired::PlaceUnitHack(at, in_view) => {
-                let mut io = Io::at(at);
-                if self.op(Op::MdPoint, 0, 0, &mut io) != 0 && in_view {
-                    self.io(Op::MdHack, 1, 0, Io::at([io.f[0], io.f[1]]));
-                }
-            }
             Retired::CreateErrorLock => {
                 self.a(Op::CreateErrorLock, 0);
             }
@@ -762,6 +739,12 @@ impl<T: Trace> FormHost for T {
     fn create_group(&mut self, index: i64) {
         self.a(Op::CreateGroup, index);
     }
+    fn create_unit_hack(&mut self, _: &mut World) {
+        self.a(Op::NewUnitHack, 0);
+    }
+    fn fill_unit_hack(&mut self) {
+        self.a(Op::FillHack, 0);
+    }
     fn start_poll(&mut self, milliseconds: u32) {
         self.a(Op::NewPoll, milliseconds.into());
     }
@@ -1108,6 +1091,15 @@ impl<T: Trace> MouseHost for T {
     }
     fn stop_following(&mut self, _: &mut World) {
         self.a(Op::MdCamera, 1);
+    }
+    fn update_unit_hack(&mut self, at: [f32; 2], _: &mut World) {
+        self.io(Op::MdHack, 2, 0, Io::at(at));
+    }
+    fn point_unit_hack(&mut self, at: [f32; 2]) {
+        self.io(Op::MdHack, 0, 0, Io::at(at));
+    }
+    fn place_unit_hack(&mut self, at: [f32; 2], _: &mut World) {
+        self.io(Op::MdHack, 1, 0, Io::at(at));
     }
     fn start_selection(&mut self, _: &mut World) {
         let at = Io::at(self.mouse_location());

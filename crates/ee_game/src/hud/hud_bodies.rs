@@ -17,7 +17,7 @@ pub(crate) fn main_create_group<C: Cpp + ?Sized>(c: &mut C, form: usize, index: 
 }
 
 /// `~EEUIFMainGame`: the form's actions released, the grab scroll let go, the six
-/// panel groups and the poll deleted.
+/// panel groups, the poll and the unit hack deleted.
 pub(crate) fn main_destroy<C: Cpp + ?Sized>(c: &mut C, form: usize) {
     c.mfb_release_grab_scroll();
     c.mfb_scroll_dereference(form);
@@ -27,6 +27,7 @@ pub(crate) fn main_destroy<C: Cpp + ?Sized>(c: &mut C, form: usize) {
     c.mfb_poll_delete(form);
     c.mfb_build_dereference(form);
     c.mfb_calamity_dereference(form);
+    c.mfb_unit_hack_delete(form);
 }
 
 /// `ButtonDown`: pressed unless disabled; the help text updated.
@@ -100,7 +101,7 @@ mod tests {
         let calls = fake.calls();
         assert!(calls.starts_with("mfb_release_grab_scroll()\n"));
         assert!(calls.contains("mfb_group_delete(9)\nmfb_poll_delete(9)"));
-        assert!(calls.ends_with("mfb_calamity_dereference(9)"));
+        assert!(calls.ends_with("mfb_unit_hack_delete(9)"));
     }
 
     #[test]

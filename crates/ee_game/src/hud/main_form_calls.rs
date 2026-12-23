@@ -501,6 +501,12 @@ impl<C: Cpp> FormHost for Host<'_, '_, C> {
     fn create_group(&mut self, index: i64) {
         self.c.mf_create_group(self.rec, index);
     }
+    fn create_unit_hack(&mut self, world: &mut World) {
+        self.c.mf_new_unit_hack(self.rec, world);
+    }
+    fn fill_unit_hack(&mut self) {
+        self.c.mf_fill_hack(self.rec);
+    }
     fn start_poll(&mut self, milliseconds: u32) {
         self.c.mf_poll_new(self.rec, milliseconds);
         self.c.mf_poll_start(self.rec);
@@ -957,6 +963,15 @@ impl<C: Cpp> MouseHost for Host<'_, '_, C> {
     }
     fn stop_following(&mut self, world: &mut World) {
         self.camera(world, |camera, world| camera.stop_following(world));
+    }
+    fn update_unit_hack(&mut self, [x, y]: [f32; 2], world: &mut World) {
+        self.c.hack_update(self.rec, x, y, world);
+    }
+    fn point_unit_hack(&mut self, [x, y]: [f32; 2]) {
+        self.c.hack_point(self.rec, x, y);
+    }
+    fn place_unit_hack(&mut self, [x, y]: [f32; 2], world: &mut World) {
+        self.c.hack_place(self.rec, x, y, world);
     }
     fn start_selection(&mut self, world: &mut World) {
         self.c.mf_start_selection(self.rec, world);
