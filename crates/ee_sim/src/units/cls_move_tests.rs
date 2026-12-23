@@ -198,9 +198,7 @@ impl MoveHost for Mock {
         f: impl FnOnce(Motion<'_>) -> R,
         sim_world: &crate::World,
     ) -> Option<R> {
-        if obj.is_none() {
-            return None;
-        }
+        obj?;
         let tile = self.unit_tile(obj, sim_world);
         let cx = &mut self.u(UnitHandle::opt_u64(obj)).cx;
         let before = cx.mVelocity;
