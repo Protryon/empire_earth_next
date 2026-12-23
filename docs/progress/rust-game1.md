@@ -9,9 +9,9 @@ The hangs in the table were found by reading, and none of them was reproduced. T
 
 | | lock | atomic | set once | thread local |
 |---|---|---|---|---|
-| All of ee_game | 62 | 42 | 25 | 48 |
-| `gamecpp` | 20 | 4 | 5 | 4 |
-| The first seven directories below | 8 | 11 | 6 | 24 |
+| All of ee_game | 55 | 40 | 27 | 48 |
+| `gamecpp` | 16 | 3 | 6 | 4 |
+| The first seven directories below | 7 | 11 | 8 | 24 |
 
 The first seven directories: `commands`, `sim_driver`, `rts`, `app`, `lobby` (not `launch.rs`), `iced_ui`, `ui_host`.
 
@@ -173,7 +173,7 @@ Not edited here. "Set once" and test-only statics (`fixture/`) are left out.
 | (gone) `LISTS`, `STATE`, `STATE_CHECKSUMS` | `gamecpp/state.rs`, `gamecpp/global_objects.rs` | - | done: `World::staged_game`, the game that is being made or loaded |
 | (gone) `UPDATE_EVENTS`, `START_EVENTS` | `gamecpp/calamity_capture.rs` | - | done: a field of the session's `OrderCapture` |
 | `HEIGHTS` | `gamecpp/startup.rs` | UI | done: set once, no lock |
-| `DATA_PATH`, `GAME_WINDOW` | `gamecpp` | mostly UI | stay for now: held for one copy each |
+| `DATA_PATH`, `GAME_WINDOW` | `gamecpp` | mostly UI | stay for now: held for one copy each. A search of the data path locks nothing: the path is shared read only, and a change puts a changed copy in its place |
 | `FORMS`, `STATE`, `EVENTS`, `MANAGER`, `UI`, `SCREENS_UI_EVENT_STATE` | `ui_runtime` | UI; P and others post events | the forms are UI state; an event is owned by its message |
 | `LIVE`, `HOT_KEYS`, `STATE` (`cu_direct.rs`), `GRABS`, `EDITOR_TOOLS` | `input` | UI | UI state |
 | the forms' states (`MENUS`, `SETTINGS`, `CHAT_LOG`, `SAVE_LOAD`, `SCENARIO_SCREENS`, `MAIN_GAME_OPTIONS`, `MODEL`, `INTRO_FORMS`, `SAVE`) | `menu` | UI | UI state |
