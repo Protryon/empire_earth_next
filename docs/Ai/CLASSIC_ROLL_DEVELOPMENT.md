@@ -239,3 +239,296 @@ the visible attacker. Skip workers with an attacker of their
 own. Update the job list only on an accepted order. The likely
 failure modes are finding no one nearby, losing a more useful
 worker or interrupting construction by delaying wood deliveries.
+
+## Second independent comparison
+
+Keep the registered 1225–1240 seats, time limit and four offsets
+and use current hospital Classic on both sides. Run the control
+and three separate interventions. Lock them before inspecting these
+games. Verify matching openings, including the ineffective cases.
+Extend one-sided timeouts and compare all four rolls with zero alone.
+
+* The primary economic test is a local survey with fewer than
+  three crews on a needed metal (Third). If it fails to trigger on
+  the five shortage cases, use the earlier two-crew rule (Search).
+  Count mines with full crews by minute 90, first assignments to
+  new sites, iron and gold deliveries and any delay to Bronze.
+  Check towns that already have enough metal for unnecessary trips.
+* Test the earlier response to six raiders (Call). Count deaths
+  in the two and ten minutes after a new order on both sides,
+  later launches by the opponent, and the worst citizen toll
+  over four rolls. Track military losses too.
+* Repeat waiting on a distant wall repair under fire (Hold).
+  Count exposed workers, breaches, later losses elsewhere and
+  buildings. Test the woodcutter alternative on its development
+  cases separately.
+
+Retain all 16 maps for each comparison. Use one reporting clock
+per map across the policies and offsets. Repeat with just the
+control and each alternative to check whether a different
+policy's early finish truncated the comparison. Reserve 1241–1256
+for a single frozen policy if justified. Treat the secondary tests
+and all subgroup comparisons as exploratory.
+
+## Opening experiments after the first fresh dog sample
+
+Freeze the handoff and original as written for the registered
+1273–1288 comparison. In the 1257–1272 test no attack orders
+named the dog first after the change. Six starts knew about
+more iron at minute 30. We also saw 157 more citizen combat
+deaths. Use the original time and casualty checks and inspect
+the distribution of the first changed decision. Test each seat
+against an unchanged opponent in a new game. The two seats
+share a map. Only 16 independent maps enter the bootstrap.
+
+Run two separate exploratory tests on earlier games.
+
+* On the seven changed starts from the first fresh sample
+  (1257, 1262, 1264, 1265, 1266, 1270 and 1271) and on 1135 P1,
+  1217 P2 and 1219 P2, keep the handoff but survey nearby land
+  first. Use zero extra draws and the original seats. Use the
+  same 24-tile definition of local iron. Send an idle dog to
+  nearby unexplored land on the same continent while still in
+  Prehistoric or Stone. Avoid remembered enemies and danger
+  areas. Fall back to ordinary exploration. Check which mines
+  actually get crews, food production, losses and Copper. An
+  overly local dog may get stuck or miss the other town.
+* On 264 P1, three Prophets in one update spent 600 gold from
+  a stock of 683. Test the [Temple queue limit](../../tools/classic_ai/pilots/recovery/mintgate.patch)
+  in Stone and a stricter alternative delaying that order until
+  the gold crew returns. Count actual delayed purchases before
+  Copper, support losses, gold stock and the age reached. If
+  either intervenes, try the other four historical cases as well.
+  Keep this separate from the [iron shortage test](#comparing-the-stone-decisions).
+
+## The first boat spent 41 minutes alone
+
+In the first fresh scout block the handoff version of 1264 P1
+placed its first dock earlier, paid for its first fishing boat
+at minute 23, but did not buy a second until minute 66. The
+first boat did deposit food. The [coast rules](CLASSIC_FISHING_SEAS.md)
+check for fish within 30 tiles of the town on Low Continental.
+Look for cases with at least 15 half-minute samples with one
+fishing boat in Stone. In the opening scouting sample, the
+historical cases, the shortage test and the two well-supplied
+cases these were 1263 P2 on either script, 1264 P1 with the
+handoff, and the unchanged opponent of the handoff on 1262.
+
+Use the [shore observer](../../tools/classic_ai/pilots/recovery/roll-coast.patch)
+on 1263 P2 with the default and on 1264 P1 with the handoff
+through minute 75. Check exact ticks and events. Record what
+the player knows about fish, the position of docks, the first
+boat's target and actual food deliveries. If Classic ignores
+fish near a working dock, test a small fleet based on actual
+fishing there. Keep the first boat, the cap on the fleet,
+food for citizens and island behavior intact. Check wasted
+boats, wood and delivery times as well as age timing.
+
+## Confirm dock access on old maps
+
+On 1264 P1, the handoff game spent over 40 minutes on one
+fishing boat. At minute 24 fish 209 was less than nine tiles
+from the dock and over 34 from town. It was being worked.
+On 1263 P2 instead, two paid boats were still in the queue.
+These call for different checks.
+
+The [working boat pilot](../../tools/classic_ai/pilots/recovery/roll-catch.patch)
+applies only in the ordinary Stone land opening. When the
+town wants no boats but already has one fishing, count live
+fish with at least one active boat within 30 tiles of a built
+dock. Use the existing three boats per patch, total cap of
+nine, single pending order and maximum batch of three.
+On 1264 this sent two more boats. It did not change 1263.
+
+For an independent set of stress tests we searched earlier
+runs for stretches of one boat in Stone. At the first pass
+through 220 archives, eight positions had at least 24 minutes
+on one boat with at most three minutes of gaps. These are
+1212, 1210, 1075, 1044, 949, 971, 1090 and 1088 in seat
+two except 1090 P1. Replay them at offset zero with current
+hospital Classic against itself, without changing the dog.
+Compare the pilot to the ordinary seat for 150 minutes, with
+a passive [dock queue check](../../tools/classic_ai/pilots/recovery/roll-harbor.patch)
+on the ordinary seat for 75 minutes. Require matching ticks
+and events throughout each observer's run. Record both accepted
+purchases and food delivered by distinct boats. Measure early
+wood stock, military losses and age times. Include every game
+even if the old problem disappeared. A farm or metal crew can
+also change following the first boat purchase.
+
+## What else spends the gold?
+
+On 264 P1 the Temple limits cut the three paid Prophets
+to one or zero, but at that same update the two paid Slingers
+became 16 or 19. Extend the idle producer limit to every
+unit that costs gold. Compare a second variant which defers
+even the first such unit while the existing force is at least
+eight and stronger than visible opposition. Neither rule
+changes the food or iron checks. Both still require a full
+Copper reserve, a gold shortage and no assigned gold miners.
+Start on 264 P1, then use the same historical openings if
+either triggers. Count all accepted units, end-of-update
+stock, how quickly mining resumes, actual Copper purchases
+and losses. An inactive Temple limit need not imply that
+nobody else spent the gold.
+
+## Limit the replacement force in Stone
+
+The [emergency guard pilot](CLASSIC_STONE_RESCUES.md) paid
+for 28 defenders one at a time on 1220. In a separate pilot,
+cap the number of successful Stone exceptions at four. Only
+these purchases count, and normal recruitment can continue.
+The limit follows the size of the guard that enabled the
+relaxed reserve rule. It was chosen after seeing the four
+targeted trials.
+
+Repeat the four original cases at zero draws. Compare first
+with Watchman. On unchanged games check every tick and event.
+On a changed one check that the first four guard payments
+and all earlier orders match and that normal production can
+continue. Compare the next ten minutes and the full result.
+Repeat on the other roll counts for any newly reached Copper
+position. Check the standard opening on the earlier five
+historical cases and the 1217–1224 screen with the original
+seats at offset zero, including quiet games.
+
+The longest prior cases with actual order records also include
+four with a delay of at least ten minutes before a second payment
+and at least one delivery by the first boat. Repeat on 687 P1,
+875 P1, 979 P2 and 767 P2. As with the first eight, keep every
+replay including ones that no longer stall on the current scripts.
+
+## Clear the berth
+
+On 1263, 1212 and 1210 the second boat first appears within
+one survey sample of the first boat leaving a close patch.
+Check whether the first boat blocks the launch by briefly
+sending it to explore. Start on 1263 P2. Require just one
+fishing boat, gathering within six tiles of its dock, the
+same fishing boat technology at the front of production for
+at least 90 seconds, and population room. Try once. Retain
+the existing boat manager to reassign it. Compare with an
+observer that checks the same condition without changing
+orders. Measure the time to a second boat, continued work
+by the first, and the cost in lost deliveries, then decide
+whether to replicate. No new dock and no production refund.
+
+In the single-order experiment on 1263 the manager sent the
+boat back to work after about two seconds. The next boat
+did not appear until the minute 65 sample. In the follow-up
+experiment, leave that boat out of idle assignment for the
+remainder of the first 105 seconds since the queue check
+started. That gave the boat approximately 13 seconds before
+it could be reassigned. Both boats delivered food by minute 26.
+Use this exact rule for all eight of the original stress tests,
+with a 75-minute passive observer on each. Report the wait for
+a third boat too. More boats can exhaust a patch or block one
+another. Keep these trials separate from the four late payments.
+
+## Hold missing gold alone
+
+On 264 P1 the first deposit after the shortage arrived
+roughly two minutes later. By then the threat exception
+had already paid 230 gold for a Prophet and a Slinger.
+Test the two remaining combinations, keeping the current
+requirements for no miners, insufficient gold and a pending
+Copper advance with a full reserve.
+
+* Vault defers all units that spend gold on these updates,
+  even under attack. Spearmen and other units can still train.
+* Levy permits an idle producer with a soldier order under the
+  same threat or low army exception as Shield. Do not start a
+  Prophet in that emergency.
+
+Check the paid balance on the first update, later receipts,
+the first new gold crew and delivery, the first ten minutes
+of deaths and the Copper purchase. Compare all six changes
+on the original five openings. Only 264 triggered a change
+in the first four experiments.
+
+## Keep the advance intact during a short withdrawal
+
+At the 264 P1 decision there were no assigned gold miners,
+but the most recent income snapshot still showed 75 gold.
+The last delivery was 12 seconds earlier. The 161 gold gap
+would take just over two periods at that rate. Vault saved
+the gold but seven Spearmen also spent 210 food and 210 iron.
+The town held 1,014 gold at minute 93 with 1,144 food.
+
+In Stone, if an ordered Copper advance is short of gold,
+has no assigned miners and could cover the missing gold in
+three income periods, keep the usual full reserve active for
+another 90 seconds from the most recent qualifying check.
+Use the ordinary citizen exceptions and normal purchases out
+of surplus. Compare a second version that restores normal
+spending when fewer than four guards remain. Try 264 first.
+Check the next ten minutes of deliveries and casualties and
+whether Copper is paid. Check the same five openings for
+side effects before considering any wider test.
+
+## Unselected coasts
+
+One of 80 players on 1217–1240 and 1257–1272 in the ordinary
+offset-zero games showed a delay of at least 90 seconds
+from paying for the second boat to seeing two boats at a
+Stone sample. This rough count is sensitive to the sample
+clock, early Copper and deaths. It motivated a larger test
+of the actual rule.
+
+Freeze [the launch check](../../tools/classic_ai/pilots/recovery/roll-passage.patch)
+and [its assignment delay](../../tools/classic_ai/pilots/recovery/roll-leaving.patch).
+Repeat 1263 P2 and the original eight old stalls to verify
+the cleaned implementation against the exploratory version.
+The intervention requires one working boat close to the dock
+and an unusually long wait for a second boat. Once it has
+tried to clear the launch, it cannot fire a second time.
+A failed order leaves assignment alone. Do not include
+the separate demand change.
+
+Use 128 consecutive seeds 1289–1416, P1 on remainders 0 or
+1 modulo four and P2 on the others, unchanged opponent,
+ordinary draws. Play 75 minutes from Prehistoric with and
+without the rule. This covers the first fleet while keeping
+the cost down. Verify all ticks and events in inactive pairs.
+Count every intervention, the time to two and three boats,
+the first boat's next deposit, deliveries by other boats,
+cumulative fishing food at minutes 30, 45 and 60, wood and
+total food received, deaths and ages. Use a common 20-minute
+window from the order and flag shortened windows.
+
+For every trigger on fresh maps, continue both players'
+policies separately to 150 minutes at offsets 0, 1, 5 and
+10. Extend one-sided timeouts as usual. Compare exactly
+with the short runs through the first 75 minutes at zero
+extra draws. Separately use all offsets on the original
+eight stalls, where the direct effect is easier to measure.
+Do not add the discovery game to that comparison. Evaluate
+the rule on direct and repeated effects. A few distinct
+openings cannot establish a change to the win rate.
+
+## The fall of 1088 P2
+
+The boat pilot on 1088 quadrupled early fishing deliveries.
+In that game the army fell to zero before minute 65, and
+losing the gold crew at 68.1 let the town pay for four
+Prophets and a Priest, plus ordinary troops and a hero.
+It spent 955 gold in one update and missed Bronze. Separate
+the fishing and defense questions. Use the eight old stalls at all four
+roll counts above, keeping 1088 even if an alternative
+defense would do better.
+
+With the launch fix in all arms, try the earlier
+[Temple queue limit](CLASSIC_MINE_QUEUES.md) and a Copper
+version of the four-guard rule, then both. When down to fewer
+than four guards, allow the short resource to take longer
+than one income period to recover. Keep the requirement of
+twice the soldier's cost in recent income and cap successful
+exceptions at four in Copper. Keep all ordinary orders.
+
+Start with zero extra draws on 1088, including exact replay
+checks on inactive variants. If a variant changes an order,
+compare on the three other roll counts too. Check when the
+army first gets a paid replacement, actual Temple charges,
+the first ten minutes of losses and gold deliveries, and
+whether Bronze is paid. Use these as probes of a failure,
+separate from the independent comparisons.

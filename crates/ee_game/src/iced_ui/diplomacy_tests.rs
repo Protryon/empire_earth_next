@@ -11,9 +11,13 @@ type Cpu = iced_tiny_skia::Renderer;
 
 const SIZE: Size = Size::new(1024.0, 768.0);
 
+fn player(slot: u8) -> PlayerId {
+    PlayerId::new(slot).unwrap()
+}
+
 #[derive(Default)]
 struct FakeDiplomacyHost {
-    current: u32,
+    current: Option<PlayerId>,
     teams_locked: bool,
     difficulty_locked: bool,
     players: Vec<Option<EeScreensDiplomacyPlayer>>,
@@ -31,7 +35,7 @@ impl DiplomacyHost for FakeDiplomacyHost {
     fn player_count(&mut self, _: &ee_sim::World) -> u32 {
         self.players.len() as u32
     }
-    fn current_player(&mut self, _: &ee_sim::World) -> u32 {
+    fn current_player(&mut self, _: &ee_sim::World) -> Option<PlayerId> {
         self.current
     }
     fn has_player(&mut self, _: &ee_sim::World) -> bool {
@@ -57,19 +61,19 @@ impl DiplomacyHost for FakeDiplomacyHost {
     fn set_toggle_event(&mut self, _: u32, _: DiplomacyEvent) {}
     fn set_click_event(&mut self, _: u32, _: DiplomacyEvent) {}
     fn set_right_click_event(&mut self, _: u32, _: DiplomacyEvent) {}
-    fn change_resource(&mut self, _: u32, _: crate::hud::resource::Resource, _: u32, _: bool) {}
-    fn send_stance(&mut self, _: u32, _: bool) {}
-    fn send_custom_chat(&mut self, _: u32, _: bool) {}
+    fn change_resource(&mut self, _: PlayerId, _: crate::hud::resource::Resource, _: u32, _: bool) {}
+    fn send_stance(&mut self, _: PlayerId, _: bool) {}
+    fn send_custom_chat(&mut self, _: PlayerId, _: bool) {}
     fn close_screen(&mut self) {}
-    fn player(&mut self, index: u32, _sim_world: &ee_sim::World) -> Option<EeScreensDiplomacyPlayer> {
-        self.players.get(index as usize).copied().flatten()
+    fn player(&mut self, player: PlayerId, _sim_world: &ee_sim::World) -> Option<EeScreensDiplomacyPlayer> {
+        self.players.get(player.index()).copied().flatten()
     }
 
-    fn player_name(&mut self, index: u32, _: &mut ee_sim::World) -> Vec<u8> {
-        self.names.get(index as usize).map_or(Vec::new(), |s| s.as_bytes().to_vec())
+    fn player_name(&mut self, player: PlayerId, _: &mut ee_sim::World) -> Vec<u8> {
+        self.names.get(player.index()).map_or(Vec::new(), |s| s.as_bytes().to_vec())
     }
-    fn civilization_name(&mut self, index: u32, _: &mut ee_sim::World) -> Vec<u8> {
-        self.civs.get(index as usize).map_or(Vec::new(), |s| s.as_bytes().to_vec())
+    fn civilization_name(&mut self, player: PlayerId, _: &mut ee_sim::World) -> Vec<u8> {
+        self.civs.get(player.index()).map_or(Vec::new(), |s| s.as_bytes().to_vec())
     }
 
     fn set_label(&mut self, _control: u32, _text: &[u8]) {}
@@ -87,7 +91,7 @@ impl DiplomacyHost for FakeDiplomacyHost {
         format!("S{id}").into_bytes()
     }
 
-    fn pay_tribute(&mut self, _to: u32, _amounts: [u32; 5]) {}
+    fn pay_tribute(&mut self, _to: PlayerId, _amounts: [u32; 5]) {}
 
     fn difficulty_locked(&mut self, _sim_world: &ee_sim::World) -> bool {
         self.difficulty_locked
@@ -115,7 +119,7 @@ fn sample_snapshot(teams_locked: bool) -> Snapshot {
             OpponentRow {
                 row_index: 0,
                 row_control: 19,
-                player_id: 2,
+                player_id: player(2),
                 name: "Alexander".into(),
                 civilization: "Ancient Greece".into(),
                 human: true,
@@ -129,7 +133,7 @@ fn sample_snapshot(teams_locked: bool) -> Snapshot {
             OpponentRow {
                 row_index: 1,
                 row_control: 30,
-                player_id: 3,
+                player_id: player(3),
                 name: "Napoleon".into(),
                 civilization: "France".into(),
                 human: false,
@@ -157,20 +161,22 @@ fn simulator(d: &DiplomacyDialog) -> Simulator<'_, Message, Theme, Cpu> {
 fn snapshot_read_skips_local_and_defeated_players() {
     let sim_world = &mut ee_sim::World::new();
     let mut local = EeScreensDiplomacyPlayer {
-        player_id: 1,
         human: true,
-        slot: 0,
         resources: [500, 400, 300, 200, 100],
-        ..Default::default()
+        ..EeScreensDiplomacyPlayer::empty(player(1))
     };
     local.enemies[2] = 0; // allied with player 2
-    let mut opp2 = EeScreensDiplomacyPlayer { player_id: 2, human: false, slot: 1, ..Default::default() };
+    let mut opp2 = EeScreensDiplomacyPlayer { human: false, slot: 1, ..EeScreensDiplomacyPlayer::empty(player(2)) };
     opp2.enemies[1] = 0; // friendly to local
-    let defeated =
-        EeScreensDiplomacyPlayer { player_id: 3, game_result: 2, human: false, slot: 2, ..Default::default() };
+    let defeated = EeScreensDiplomacyPlayer {
+        game_result: 2,
+        human: false,
+        slot: 2,
+        ..EeScreensDiplomacyPlayer::empty(player(3))
+    };
 
     let mut host = FakeDiplomacyHost {
-        current: 1,
+        current: Some(player(1)),
         teams_locked: false,
         players: vec![None, Some(local), Some(opp2), Some(defeated)],
         names: vec!["".into(), "Caesar".into(), "Alexander".into(), "Hannibal".into()],
@@ -188,7 +194,7 @@ fn snapshot_read_skips_local_and_defeated_players() {
     assert_eq!(snap.local_resources, [400, 400, 300, 200, 100]);
     assert_eq!(snap.rows.len(), 1);
     let r = &snap.rows[0];
-    assert_eq!(r.player_id, 2);
+    assert_eq!(r.player_id, player(2));
     assert_eq!(r.row_control, 19);
     assert!(r.their_stance_friendly);
     assert!(r.allied);
@@ -259,7 +265,7 @@ fn a_computer_s_menu_offers_the_lobby_s_computers_and_ok_sends_the_changed_one()
     d.update(Message::ToggleComputerMenu(1));
     d.update(Message::ToggleComputerMenu(1));
     assert_eq!(d.open_menu, None, "the box closes its open menu");
-    assert_eq!(d.update(Message::Ok), Some(Action::Ok { computers: vec![(3, age_of_ai)] }));
+    assert_eq!(d.update(Message::Ok), Some(Action::Ok { computers: vec![(player(3), age_of_ai)] }));
     // the classic at Medium again: nothing to send
     d.update(Message::ChooseComputer(1, 1));
     assert_eq!(d.update(Message::Ok), Some(Action::Ok { computers: Vec::new() }));
@@ -412,7 +418,7 @@ struct ModelDiplomacyHost {
     players: Vec<Option<EeScreensDiplomacyPlayer>>,
     model: crate::iced_ui::nav::Model,
     fired: Vec<crate::menu::menu_event::MenuEvent>,
-    resources_posted: Vec<(u32, u32, u32, bool)>,
+    resources_posted: Vec<(PlayerId, u32, u32, bool)>,
 }
 
 impl DiplomacyHost for ModelDiplomacyHost {
@@ -422,8 +428,8 @@ impl DiplomacyHost for ModelDiplomacyHost {
     fn player_count(&mut self, _: &ee_sim::World) -> u32 {
         self.players.len() as u32
     }
-    fn current_player(&mut self, _: &ee_sim::World) -> u32 {
-        1
+    fn current_player(&mut self, _: &ee_sim::World) -> Option<PlayerId> {
+        Some(player(1))
     }
     fn has_player(&mut self, _: &ee_sim::World) -> bool {
         true
@@ -457,22 +463,22 @@ impl DiplomacyHost for ModelDiplomacyHost {
     fn set_right_click_event(&mut self, control: u32, event: DiplomacyEvent) {
         self.model.set_trigger(control, Trigger::RightButtonUp, event);
     }
-    fn change_resource(&mut self, player: u32, resource: crate::hud::resource::Resource, amount: u32, add: bool) {
+    fn change_resource(&mut self, player: PlayerId, resource: crate::hud::resource::Resource, amount: u32, add: bool) {
         self.resources_posted.push((player, resource as u32, amount, add));
     }
-    fn send_stance(&mut self, _: u32, _: bool) {}
-    fn send_custom_chat(&mut self, _: u32, _: bool) {}
+    fn send_stance(&mut self, _: PlayerId, _: bool) {}
+    fn send_custom_chat(&mut self, _: PlayerId, _: bool) {}
     fn close_screen(&mut self) {}
 
-    fn player(&mut self, index: u32, _sim_world: &ee_sim::World) -> Option<EeScreensDiplomacyPlayer> {
-        self.players.get(index as usize).copied().flatten()
+    fn player(&mut self, player: PlayerId, _sim_world: &ee_sim::World) -> Option<EeScreensDiplomacyPlayer> {
+        self.players.get(player.index()).copied().flatten()
     }
 
-    fn player_name(&mut self, index: u32, _: &mut ee_sim::World) -> Vec<u8> {
-        format!("P{index}").into_bytes()
+    fn player_name(&mut self, player: PlayerId, _: &mut ee_sim::World) -> Vec<u8> {
+        format!("P{}", player.raw()).into_bytes()
     }
-    fn civilization_name(&mut self, index: u32, _: &mut ee_sim::World) -> Vec<u8> {
-        format!("P{index}").into_bytes()
+    fn civilization_name(&mut self, player: PlayerId, _: &mut ee_sim::World) -> Vec<u8> {
+        format!("P{}", player.raw()).into_bytes()
     }
 
     fn set_label(&mut self, control: u32, text: &[u8]) {
@@ -491,17 +497,17 @@ impl DiplomacyHost for ModelDiplomacyHost {
         format!("S{id}").into_bytes()
     }
 
-    fn pay_tribute(&mut self, _to: u32, _amounts: [u32; 5]) {}
+    fn pay_tribute(&mut self, _to: PlayerId, _amounts: [u32; 5]) {}
 }
 
 #[test]
 fn the_pending_tributes_are_the_models_numbers() {
     let sim_world = &mut ee_sim::World::new();
     use crate::menu::diplomacy::*;
-    let mut local = EeScreensDiplomacyPlayer { player_id: 1, human: true, slot: 0, ..Default::default() };
+    let mut local = EeScreensDiplomacyPlayer { human: true, slot: 0, ..EeScreensDiplomacyPlayer::empty(player(1)) };
     local.resources = [1000, 1000, 1000, 1000, 1000];
     local.enemies[2] = 1;
-    let other = EeScreensDiplomacyPlayer { player_id: 2, human: false, slot: 1, ..Default::default() };
+    let other = EeScreensDiplomacyPlayer { human: false, slot: 1, ..EeScreensDiplomacyPlayer::empty(player(2)) };
     let mut host = ModelDiplomacyHost {
         players: vec![None, Some(local), Some(other)],
         model: Default::default(),

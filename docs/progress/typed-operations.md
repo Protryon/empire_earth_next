@@ -367,3 +367,7 @@ December 23, on `rust-ops2-menus`, `rust-ops2-scen`, `rust-ops2-hud` and `rust-o
 The replay of the main form leaves out 26 of its 54 group cases and runs 28. They set groups 4 to 7, which no control of the form is in. The original set only 1 and 2, and neither the game's calls nor a save nor a message can set another. Where only the group before was such a number, a group the form has takes its place in the recording, in the two calls that name it: 4 of the group cases and 14 of the form's `Open`.
 
 `const EE_` lines in `ee_game`: from 1,379 to 1,296 with the first branch, and from 1,270 (`landing-b17`) to 1,164 with the others.
+
+## Eleventh round: players by their id
+
+December 23, on `rust-ops2-next2`. The diplomacy form, the messages it sends and the restart of a scenario's world name a player by `PlayerId`, where they counted slots as `u32`. `opponents` gives the rows' players in order, in the form and in its picture, which each skipped the local player by hand. The lag status of the loading screen keeps its number: it is a 16-bit status, not a player.

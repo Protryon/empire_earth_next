@@ -55,13 +55,13 @@ fn the_campaign_archive_and_header() {
     // the start: the media into the intro's manager, the file handed to it
     let mut f = Fake::default();
     f.text("scenario_prefix", b"P_").text("scenario_extension", b".scn");
-    f.out("data_find_file", 31);
+    f.out("data_find_file", 31).text("spec_file", b"P_one.scn");
     assert!(prepare_campaign_intro(&mut f, b"one", sim_world));
     assert_eq!(
         f.calls(),
         "header_new()\nscenario_prefix(out)\nscenario_extension(out)\ndata_find_file(\"Scenarios\\\\P_one.scn\", out)\n\
-         header_load(header, FileHandle(31))\ncampaign_update_checksum()\nintro_media_from_header(header)\nintro_prefix_media()\n\
-         intro_set_file(FileHandle(31))\nintro_set_flag(Campaign, true)"
+         header_load(header, FileHandle(31))\nspec_file(FileHandle(31), out)\ncampaign_update_checksum()\nintro_media_from_header(header)\nintro_prefix_media()\n\
+         intro_set_scenario(\"P_one.scn\")\nintro_set_flag(Campaign, true)\nspec_delete(FileHandle(31))"
     );
     // a header that does not load
     for load in [prepare_campaign_intro::<Fake>, campaign_scenario_loads] {
@@ -141,13 +141,14 @@ fn the_loads() {
 fn the_scenario_intro() {
     let sim_world = &mut ee_sim::World::new();
     let mut f = Fake::default();
-    f.out("open_save_game_file", 9);
+    f.out("open_save_game_file", 9).text("spec_file", b"s.scn");
     assert!(load_intro(&mut f, b"s.scn", b"Scenarios\\", sim_world));
     assert_eq!(
         f.calls(),
         "header_new()\nopen_save_game_file(\"s.scn\", \"Scenarios\\\\\", out)\nheader_set_versions(header)\n\
-         header_load(header, FileHandle(9))\nintro_media_from_header(header)\nintro_set_file(FileHandle(9))\nintro_set_flag(Campaign, false)\n\
-         load_scenario_name_from_spec(FileHandle(9))"
+         header_load(header, FileHandle(9))\nintro_media_from_header(header)\nspec_file(FileHandle(9), out)\n\
+         intro_set_scenario(\"s.scn\")\nintro_set_flag(Campaign, false)\n\
+         load_scenario_name_from_spec(FileHandle(9))\nspec_delete(FileHandle(9))"
     );
     let mut f = Fake::default();
     f.answer("open_save_game_file", &[1]);

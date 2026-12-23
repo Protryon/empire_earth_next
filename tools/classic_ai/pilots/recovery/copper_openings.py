@@ -69,7 +69,7 @@ def audit_price(reference, observer):
           sum(all(s >= c for s, c in zip(r[3], price)) for r in rows), file=sys.stderr)
 
 
-def load_openings(seed, arms, offsets, *, stalled=False):
+def load_openings(seed, arms, offsets, *, stalled=False, single=()):
     # A Stone decision can change when Copper occurs and which draws are next.
     # Hold each opening fixed across its own offsets. Require all other settings
     # and the opponent's scripts to agree across all policies.
@@ -78,7 +78,7 @@ def load_openings(seed, arms, offsets, *, stalled=False):
     for arm, (folder, modules) in arms.items():
         seen = {}
         games = {}
-        for i in ([0] if stalled and arm == "home" else offsets):
+        for i in ([0] if (stalled and arm == "home") or arm in single else offsets):
             game = audit.load(folder, seed, arm, modules, i, seen, keep_openings=True)
             if i:
                 if game.roll_ms is None:
