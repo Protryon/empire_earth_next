@@ -1,0 +1,13 @@
+seed,seat,policy,end_ms,changed_ms,first_ms,orders,units,follow_ms,class,tech,age,army,slow,draw,cost,income,old_citizens,old_deposits,old_views,old_empty,old_peak,old_army,new_citizens,new_deposits,new_views,new_empty,new_peak,new_army
+1132,1,paidguard,7320056,4799516,4799060,3,inf02_spearman:3,600000,inf02_spearman,2024,2,0,gold,iron,30,167,16,3956,20,5,6,6,17,4595,20,3,7,3
+1122,1,paidguard,6900023,5378351,5377724,1,arch03_simple_bowman:1,600000,arch03_simple_bowman,3018,2,0,iron,gold,30,105,34,5555,20,2,10,10,18,6070,20,1,10,10
+1131,1,paidguard,5580017,,,0,,,,,,,,,,,,,,,,,,,,,,
+1136,2,paidguard,7860017,,,0,,,,,,,,,,,,,,,,,,,,,,
+1123,1,paidguard,7620047,5010701,5010416,6,inf02_spearman:3 inf04_phalanx:3,600000,inf02_spearman,2024,2,0,gold,iron,30,90,17,7697,20,5,6,1,9,7480,20,3,8,1
+1124,2,paidguard,7740032,5144081,5143283,4,inf02_spearman:3 inf04_short_sword:1,600000,inf02_spearman,2024,2,0,gold,iron,30,90,13,4329,19,4,14,14,15,4335,19,2,15,15
+1134,1,paidguard,7620047,7099466,7099352,2,arch04_chariot_archer:1 inf04_javelin:1,520695,arch04_chariot_archer,4052,3,0,iron,gold,45,125,7,8047,16,3,8,8,10,8497,16,4,8,8
+1135,1,paidguard,7320056,4820036,4819580,4,inf02_sampson:1 inf02_spearman:3,600000,inf02_sampson,2004,2,0,iron,gold,65,165,10,4691,20,7,4,3,11,4847,20,1,8,8
+1116,1,paidguard,7680011,5798156,5797358,3,inf04_short_sword:3,600000,inf04_short_sword,4023,3,0,gold,iron,30,114,15,5257,20,10,4,3,27,4655,20,8,8,8
+1115,2,paidguard,7140050,4357481,4357367,2,inf02_spearman:2,600000,inf02_spearman,2024,2,6,gold,iron,30,120,4,6786,19,0,17,17,4,7065,19,0,23,12
+1100,2,paidguard,7080029,4165234,4164609,1,cav03_horseman:1,600000,cav03_horseman,3020,2,1,iron,gold,60,210,0,8904,19,0,29,29,0,8911,19,0,27,27
+1078,2,paidguard,7260035,4901261,4901147,2,inf02_spearman:2,600000,inf02_spearman,2024,2,0,gold,iron,30,135,29,3790,19,5,1,1,29,3665,19,5,1,1

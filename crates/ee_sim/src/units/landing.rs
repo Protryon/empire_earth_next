@@ -213,7 +213,7 @@ fn heading(
 /// this session, in which case its successor must not supply any draws.
 pub fn random_point_ahead_in(
     owner: &dyn GameWorld,
-    unit: u64,
+    unit: Option<crate::ids::UnitHandle>,
     out: &mut [f32; 2],
     sim_world: &mut crate::World,
 ) -> bool {
@@ -328,11 +328,11 @@ mod tests {
         let mut world = crate::World::new();
         let mut unit = Box::new(crate::world::Unit::new(true));
         unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-        let (_, handle) = world.units_mut().insert(unit, false);
+        let (_, handle) = world.units_mut().insert_unit(unit, false);
         let seed = world.gameplay_seed();
         let owner = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
         let mut point = [1., 1.];
-        assert!(!random_point_ahead_in(&owner, handle, &mut point, sim_world));
+        assert!(!random_point_ahead_in(&owner, Some(handle), &mut point, sim_world));
         assert_eq!(point, [0., 0.]);
         assert_eq!(owner.0.lock().unwrap().gameplay_seed(), seed);
         let mut w = Ahead { radii: vec![100.0; 13], land: vec![((3, 4), 1)], asked: Vec::new() };

@@ -541,11 +541,8 @@ impl UnitAlert {
 type ReservedEvent = (ListAccess, DeferredAdd);
 
 fn flare_allies(world: &crate::World, sender: PlayerHandle) -> Vec<PlayerHandle> {
-    use super::player_lists::{with_player_lists_in, PlayerList};
-    with_player_lists_in(world, sender, |lists| {
-        lists[PlayerList::Allies].iter().filter_map(|&ally| PlayerHandle::from_u64(ally)).collect()
-    })
-    .unwrap_or_default()
+    use super::player_lists::with_player_lists_in;
+    with_player_lists_in(world, sender, |lists| lists.allies.clone()).unwrap_or_default()
 }
 
 /// The simulation harness sends only the AI notifications. There are no

@@ -2,7 +2,8 @@
 
 use super::*;
 use crate::gfx::effect_2d::{effect2d, effect2d_file};
-use crate::gfx::effect_2d_mock::{Host, Mem};
+use crate::gfx::effect_2d_mock::Host;
+use crate::gfx::effect_file_mock::TypedFile;
 use crate::gfx::effect_state::SaveVersion;
 use crate::gfx::effect_state::EE_GFX_EFFECT_KIND_CIRCULAR_ICONS;
 use crate::gfx::raster::LogRaster;
@@ -167,21 +168,27 @@ fn files_round_trip_and_a_failed_media_stops_the_load() {
     let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_SQUARE_ICONS);
     r.marching = EeGfxEffectMarching { angle: 1.5, speed: -0.5, count: 6, area_type: 11, ..Default::default() };
     let mut h = Host::default();
-    let mut f = Mem::default();
-    assert_eq!(effect2d_file(EeGfxEffect3DOp::Save, &mut r, &mut f, SaveVersion::default(), &mut h), 0);
+    let mut f = TypedFile::default();
+    assert_eq!(effect2d_file(EeGfxEffect3DOp::Save, &mut r, &mut f, SaveVersion::default(), &mut h), Ok(()));
     let mut back = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_SQUARE_ICONS);
     back.marching.area_type = 5;
     lists(&mut back).angle = 2.0;
-    assert_eq!(effect2d_file(EeGfxEffect3DOp::Load, &mut back, &mut f, SaveVersion::default(), &mut h), 0);
+    assert_eq!(effect2d_file(EeGfxEffect3DOp::Load, &mut back, &mut f, SaveVersion::default(), &mut h), Ok(()));
     assert_eq!(back.marching, r.marching);
     assert_eq!(lists(&mut back).angle, 1.5);
     // a short file leaves no type
-    let mut f = Mem { items: vec![('f', 0)], at: 0 };
+    let mut f = TypedFile { items: vec![('f', 0)], ..TypedFile::default() };
     let mut back = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_SQUARE_ICONS);
     back.marching.area_type = 5;
-    assert_eq!(effect2d_file(EeGfxEffect3DOp::Load, &mut back, &mut f, SaveVersion::default(), &mut h), 3);
+    assert_eq!(
+        effect2d_file(EeGfxEffect3DOp::Load, &mut back, &mut f, SaveVersion::default(), &mut h),
+        Err(Error::EndOfFile)
+    );
     assert_eq!(back.marching.area_type, 0);
     h.media = 4;
-    let mut f = Mem::default();
-    assert_eq!(effect2d_file(EeGfxEffect3DOp::Load, &mut back, &mut f, SaveVersion::default(), &mut h), 4);
+    let mut f = TypedFile::default();
+    assert_eq!(
+        effect2d_file(EeGfxEffect3DOp::Load, &mut back, &mut f, SaveVersion::default(), &mut h),
+        Err(Error::NotOpen)
+    );
 }

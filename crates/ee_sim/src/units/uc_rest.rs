@@ -508,7 +508,7 @@ pub(super) fn linked_parts(
     unit: Option<UnitHandle>,
 ) -> impl Iterator<Item = &crate::world::Unit> {
     let units = world.units();
-    let mut head = super::rec::UnitKey::ComplexOf(UnitHandle::opt_u64(unit)).resolve(world).map(|(_, part)| part);
+    let mut head = super::rec::UnitKey::ComplexOf(unit).resolve(world).map(|(_, part)| part);
     while let Some(previous) = head.and_then(|p| p.complex.mPreviousPart).and_then(|id| units.get(id)) {
         head = Some(previous);
     }

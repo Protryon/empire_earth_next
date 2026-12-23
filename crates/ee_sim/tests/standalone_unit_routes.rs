@@ -5,7 +5,6 @@ use ee_sim::{
     units::{
         goals::{grow_unit_goal_queues, EeUnitsGoalQueue},
         kinds::EE_OBJECT_COMPLEX_UNIT,
-        player_objects::UnitPtrHandle,
         tick_driver::offline::UnitArchive,
         waypoints::EeUnitsWaypoint,
     },
@@ -58,9 +57,9 @@ fn add_actor(world: &mut World) -> UnitId {
     world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
     let player = world.player_mut(owner()).unwrap();
     player.rts.mUnitCount = 1;
-    player.objects.mFirstUnit = UnitPtrHandle::from_raw(h as usize);
+    player.objects.mFirstUnit = ee_sim::ids::UnitHandle::from_u64(h);
     player.objects.mLastUnit = player.objects.mFirstUnit;
-    player.buckets[3].first = h as usize;
+    player.buckets[3].first = ee_sim::ids::UnitHandle::from_u64(h);
     player.buckets[3].count = 1;
     key
 }
@@ -557,9 +556,9 @@ fn attack_order(configure: fn(&mut World)) -> ee_sim::world::game_hooks::WorldSt
     link_in(&mut source, UnitHandle::from_u64(target).unwrap(), HEAD);
     let seat = source.player_mut(victim_id().player().unwrap()).unwrap();
     seat.rts.mUnitCount = 1;
-    seat.objects.mFirstUnit = UnitPtrHandle::from_raw(target as usize);
+    seat.objects.mFirstUnit = ee_sim::ids::UnitHandle::from_u64(target);
     seat.objects.mLastUnit = seat.objects.mFirstUnit;
-    seat.buckets[7].first = target as usize;
+    seat.buckets[7].first = ee_sim::ids::UnitHandle::from_u64(target);
     seat.buckets[7].count = 1;
     let store = WorldStore::new(source);
     store.update(|sim_world| UnitSweepHost(&store).order(actor, Order::Attack(target), sim_world));
@@ -1387,9 +1386,9 @@ fn append_boarding_unit(w: &mut World, prev: UnitId, saved: SavedUnitId, class: 
     w.units_mut().get_mut(prev).unwrap().rts.mNext = Some(key);
     let seat = w.player_mut(owner()).unwrap();
     seat.rts.mUnitCount += 1;
-    seat.objects.mLastUnit = UnitPtrHandle::from_raw(h as usize);
+    seat.objects.mLastUnit = ee_sim::ids::UnitHandle::from_u64(h);
     let bucket = &mut seat.buckets[saved.sequence() as usize];
-    bucket.first = h as usize;
+    bucket.first = ee_sim::ids::UnitHandle::from_u64(h);
     bucket.count = 1;
     key
 }

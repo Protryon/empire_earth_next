@@ -166,6 +166,12 @@ pub(super) fn physics(owner: &crate::sim_world::WorldCell, status: gc::records::
     }
 }
 
+/// The simulation, told to stop, is between two communications ticks within `limit`. Without one there is nothing to
+/// wait for.
+pub(super) fn wait_stopped(owner: &crate::sim_world::WorldCell, limit: std::time::Duration) -> bool {
+    owner.try_physics().is_none_or(|physics| physics.worker().rts.parked.wait_timeout(limit.as_millis() as u32))
+}
+
 /// The scenario editor on top with a map.
 pub fn editor_up(owner: &crate::sim_world::WorldCell) -> bool {
     let _lock = UiLock::hold();
@@ -362,8 +368,11 @@ fn world(id: u32) -> ee_data::tables::EeDataWorldEntry {
 /// The player's first living building (0: none).
 fn first_building(player: u32, sim_world: &mut ee_sim::World) -> usize {
     let p = crate::tech_tree::objects::world_player(player as i64, sim_world);
-    let mut u =
-        if p != 0 { crate::gamecpp::records::with_player(p, |p| p.objects.mFirstUnit, sim_world).raw() } else { 0 };
+    let mut u = if p != 0 {
+        crate::gamecpp::records::with_player(p, |p| ee_sim::ids::UnitHandle::opt_raw(p.objects.mFirstUnit), sim_world)
+    } else {
+        0
+    };
     while u != 0 {
         if crate::gamecpp::records::with_unit(u, |rec| rec.unit.mComplexUnit.is_some(), sim_world)
             && (crate::gamecpp::records::with_unit(u, |rec| rec.unit.mHitPoints, sim_world) as i64) as i32 > 0
@@ -437,8 +446,15 @@ pub fn volcano_boulders(sim_world: &mut ee_sim::World) -> Vec<u32> {
     let mut out = Vec::new();
     for i in 0..h(O::NumPlayers, 0, &[], sim_world) {
         let p = crate::tech_tree::objects::world_player(i, sim_world);
-        let mut u =
-            if p != 0 { crate::gamecpp::records::with_player(p, |p| p.objects.mFirstUnit, sim_world).raw() } else { 0 };
+        let mut u = if p != 0 {
+            crate::gamecpp::records::with_player(
+                p,
+                |p| ee_sim::ids::UnitHandle::opt_raw(p.objects.mFirstUnit),
+                sim_world,
+            )
+        } else {
+            0
+        };
         while u != 0 {
             if h(O::UnitType, u, &[], sim_world) == boulder {
                 out.push(gc::unit_id(u, sim_world) as u32);
@@ -526,7 +542,11 @@ fn combat_capture_sweep(
 fn armed_units(player: usize, sim_world: &mut ee_sim::World) -> Vec<usize> {
     let mut all = Vec::new();
     let mut u = if player != 0 {
-        crate::gamecpp::records::with_player(player, |p| p.objects.mFirstUnit, sim_world).raw()
+        crate::gamecpp::records::with_player(
+            player,
+            |p| ee_sim::ids::UnitHandle::opt_raw(p.objects.mFirstUnit),
+            sim_world,
+        )
     } else {
         0
     };

@@ -396,9 +396,9 @@ impl PmHost for World {
     fn trample(&mut self, obj: UnitHandle, other: UnitHandle, _sim_world: &mut crate::World) {
         self.trampled.push((obj, other));
     }
-    fn contact_snapshot(&mut self, obj: UnitHandle, _sim_world: &crate::World) -> (f32, Vec<u64>) {
+    fn contact_snapshot(&mut self, obj: UnitHandle, _sim_world: &crate::World) -> (f32, ContactList) {
         let u = self.u(obj);
-        (u.cx.mCollisionRadius, u.contacts.clone())
+        (u.cx.mCollisionRadius, u.contacts[..].into())
     }
     fn step_tile(&mut self, obj: UnitHandle, [x, y]: [i32; 2], _sim_world: &crate::World) -> StepTile {
         let tile = self.tile(x, y);
@@ -1302,6 +1302,14 @@ fn contact_push_filters_workers_and_gates_but_direct_pushes_keep_the_selected_pa
 }
 
 #[test]
+fn a_contact_list_holds_any_number_of_contacts() {
+    for count in [0, 1, 8, 9, 40] {
+        let contacts: Vec<u64> = (1..=count).collect();
+        assert_eq!(ContactList::from(&contacts[..])[..], contacts[..]);
+    }
+}
+
+#[test]
 fn a_walk_skips_small_units_out_of_reach_until_the_next_contact() {
     let mut world = crate::World::new();
     let mut add = |x: f32, radius: f32| {
@@ -1793,7 +1801,7 @@ fn ships_resume_after_a_blocker_with_the_current_motion_and_queued_outputs() {
         panic!("missing yield")
     };
     let units =
-        [u, o].map(|unit| crate::units::rec::UnitRef { id: world.units().id_of_handle(unit), handle: unit.raw_u64() });
+        [u, o].map(|unit| crate::units::rec::UnitRef { id: world.units().id_of_handle(unit), handle: Some(unit) });
     let mut contact = ContactUnits { world: &mut world, pair: units };
     assert!(matches!(pair.apply(&mut contact, edit), ContactResult::Done(true)));
     let cx = &world.units().get(key).unwrap().complex;

@@ -13,7 +13,8 @@
 //! The loop's pass is Rust but its `Sleep(1)` stays in the C++ `EEGraphics::Main`: the legacy harness's time shim
 //! caps the frame rate at that call by its return address (tools/harness/timeshim.py `RENDER_MAIN`).
 
-use core::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+use core::sync::atomic::{AtomicU8, Ordering};
+use core::time::Duration;
 use ee_base::ts::Event;
 use ee_render::renderer::system::Graphics;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
@@ -48,42 +49,70 @@ impl ee_base::seam::FakeArg for GraphicsId {}
 
 /// A new graphics worker starts paused. Post and acknowledge use the same
 /// state, independent of the mutable render record and its lifetime.
+#[derive(Default)]
 struct PauseState {
-    paused: AtomicBool,
-    pause_pending: AtomicBool,
-    resume_pending: AtomicBool,
+    flags: Mutex<PauseFlags>,
+    /// signalled when the graphics thread acknowledges a request, and when it ends
+    answered: Condvar,
 }
 
-impl Default for PauseState {
+struct PauseFlags {
+    paused: bool,
+    pause_pending: bool,
+    resume_pending: bool,
+    /// the graphics thread is over: it answers no request any more
+    ended: bool,
+}
+
+impl Default for PauseFlags {
     fn default() -> Self {
-        Self { paused: true.into(), pause_pending: false.into(), resume_pending: false.into() }
+        Self { paused: true, pause_pending: false, resume_pending: false, ended: false }
     }
 }
 
 impl PauseState {
+    fn flags(&self) -> MutexGuard<'_, PauseFlags> {
+        self.flags.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
     fn paused(&self) -> bool {
-        self.paused.load(Ordering::Acquire)
+        self.flags().paused
+    }
+
+    /// Waits while `unfinished`, but not for a graphics thread that has ended.
+    fn wait_while(&self, unfinished: impl Fn(&PauseFlags) -> bool) {
+        let waited = self.answered.wait_while(self.flags(), |flags| !flags.ended && unfinished(flags));
+        drop(waited.unwrap_or_else(PoisonError::into_inner));
+    }
+
+    fn end(&self) {
+        self.flags().ended = true;
+        self.answered.notify_all();
     }
 
     /// Callers serialize requests on the queue. A conflicting request must
     /// wait until the graphics thread has handled the previous one.
     fn request(&self, pause: bool) -> bool {
-        let (pending, opposite) = if pause {
-            (&self.pause_pending, &self.resume_pending)
-        } else {
-            (&self.resume_pending, &self.pause_pending)
-        };
-        if opposite.load(Ordering::Acquire) {
+        let mut flags = self.flags();
+        let PauseFlags { pause_pending, resume_pending, .. } = &mut *flags;
+        let (pending, opposite) = if pause { (pause_pending, resume_pending) } else { (resume_pending, pause_pending) };
+        if *opposite {
             return false;
         }
-        pending.store(true, Ordering::Release);
+        *pending = true;
         true
     }
 
     fn acknowledge(&self, pause: bool) {
-        self.paused.store(pause, Ordering::Release);
-        let pending = if pause { &self.pause_pending } else { &self.resume_pending };
-        pending.store(false, Ordering::Release);
+        let mut flags = self.flags();
+        flags.paused = pause;
+        if pause {
+            flags.pause_pending = false;
+        } else {
+            flags.resume_pending = false;
+        }
+        drop(flags);
+        self.answered.notify_all();
     }
 }
 
@@ -184,6 +213,14 @@ pub(crate) fn is_paused() -> bool {
     registration().sender.as_ref().is_some_and(|s| s.state.pause.paused())
 }
 
+/// Waits until the graphics thread is paused, or runs again. Without a graphics thread there is nothing to wait for.
+pub(crate) fn wait_paused(paused: bool) {
+    let state = registration().sender.as_ref().map(|s| Arc::clone(&s.state));
+    if let Some(state) = state {
+        state.pause.wait_while(|flags| flags.paused != paused);
+    }
+}
+
 impl GraphicsSender {
     fn post(&self, message: u32, (first, second): (usize, usize)) -> Result<(), ee_base::ts::Error> {
         if self.stopping {
@@ -231,7 +268,7 @@ pub(crate) fn capture_and_wait(message: u32, width: i32) {
 
 pub(crate) fn request_pause(pause: bool) -> Result<(), ee_base::ts::Error> {
     loop {
-        {
+        let state = {
             let slot = registration();
             let Some(sender) = slot.sender.as_ref() else { return Err(ee_base::ts::Error::NotFound) };
             if sender.stopping {
@@ -240,8 +277,9 @@ pub(crate) fn request_pause(pause: bool) -> Result<(), ee_base::ts::Error> {
             if sender.state.pause.request(pause) {
                 return sender.post(if pause { 0x402 } else { 0x403 }, (0, 0));
             }
-        }
-        ee_base::plat_core::time::sleep(1);
+            Arc::clone(&sender.state)
+        };
+        state.pause.wait_while(|flags| if pause { flags.resume_pending } else { flags.pause_pending });
     }
 }
 
@@ -443,6 +481,7 @@ pub fn main_pass<C: GraphicsCpp, P: GraphicsPlat>(c: &mut C, p: &mut P, worker: 
         crate::iced_ui::release_graphics_runtime();
         // Whoever waits for the end may count on the session being let go.
         worker.session = None;
+        worker.signals.pause.end();
         if let Some(done) = &worker.signals.done {
             done.set();
         }
@@ -655,6 +694,13 @@ impl GraphicsPlat for Plat {
     }
 }
 
+/// The headless simulation's pause between two passes: until a message is there. After the quit nothing more comes.
+fn wait_for_message(queue: &ee_base::ts::MessageThread, worker: &GraphicsWorker) {
+    if !worker.mIsQuitting {
+        queue.wait_posted(Duration::from_secs(1));
+    }
+}
+
 /// `EEGraphics::Main` (exported under its MSVC name on Windows x64 so `tools/harness/timeshim.c` caps frame rate by
 /// `Sleep`'s caller return address inside `EEGraphics::Main`).
 ///
@@ -666,6 +712,11 @@ impl GraphicsPlat for Plat {
 fn ee_rtsgcpp_main(mut plat: Plat, mut worker: GraphicsWorker) -> u32 {
     main_start(&worker);
     while main_pass(&mut Ffi, &mut plat, &mut worker) {
+        // The headless simulation draws no frame: there is nothing to do before the next message.
+        if crate::rts::ge_direct::sim_mode() {
+            wait_for_message(&plat.0, &worker);
+            continue;
+        }
         #[cfg(windows)]
         ee_game_platform::frame_sleep();
         #[cfg(not(windows))]
@@ -874,6 +925,80 @@ mod tests {
         handle_message(&mut f, 0x402, 0);
         assert!(pause.paused());
         assert!(pause.request(false));
+    }
+
+    #[test]
+    fn a_wait_ends_when_the_graphics_thread_acknowledges() {
+        let mut f = worker();
+        let state = Arc::clone(&f.signals);
+        state.pause.wait_while(|flags| !flags.paused); // at once: paused from the start
+        assert!(state.pause.request(false));
+        std::thread::scope(|scope| {
+            let waiter = scope.spawn(|| state.pause.wait_while(|flags| flags.paused));
+            handle_message(&mut f, 0x403, 0);
+            waiter.join().unwrap();
+        });
+        assert!(!state.pause.paused());
+        // no graphics thread: nothing to wait for
+        wait_paused(true);
+        wait_paused(false);
+    }
+
+    #[test]
+    fn a_wait_ends_with_the_graphics_thread() {
+        let mut f = worker();
+        let state = Arc::clone(&f.signals);
+        handle_message(&mut f, 0x403, 0);
+        // asked for after the quit: nobody acknowledges it
+        handle_message(&mut f, MESSAGE_QUIT, 0);
+        assert!(state.pause.request(true));
+        std::thread::scope(|scope| {
+            let waiter = scope.spawn(|| state.pause.wait_while(|flags| !flags.paused));
+            assert!(!main_pass(&mut Fake::default(), &mut Queue(Vec::new()), &mut f));
+            waiter.join().unwrap();
+        });
+        assert!(!state.pause.paused());
+    }
+
+    #[test]
+    fn a_graphics_thread_waiting_for_a_message_answers_and_ends() {
+        let mut f = worker();
+        let state = Arc::clone(&f.signals);
+        let scheduler = ee_base::ts::Scheduler::new();
+        let (registered, own_queue) = std::sync::mpsc::channel();
+        let passes = std::sync::atomic::AtomicU32::new(0);
+        std::thread::scope(|scope| {
+            let graphics = scope.spawn(|| {
+                let queue = scheduler.register_current();
+                registered.send(Arc::clone(&queue)).unwrap();
+                while !f.mIsQuitting {
+                    if let Ok(m) = queue.receive(&scheduler) {
+                        handle_message(&mut f, m.message, m.first);
+                    }
+                    passes.fetch_add(1, Ordering::Release);
+                    wait_for_message(&queue, &f);
+                }
+                main_pass(&mut Fake::default(), &mut Queue(Vec::new()), &mut f)
+            });
+            let queue = own_queue.recv().unwrap();
+            let mut before = 0;
+            for pause in [false, true, false, true] {
+                // the thread has nothing to do: it is in its wait, or on the way there
+                while passes.load(Ordering::Acquire) == before {
+                    std::thread::yield_now();
+                }
+                before = passes.load(Ordering::Acquire);
+                std::thread::sleep(Duration::from_millis(5));
+                assert!(state.pause.request(pause));
+                queue.post(if pause { 0x402 } else { 0x403 }, 0, 0, true);
+                state.pause.wait_while(|flags| flags.paused != pause);
+                assert_eq!(state.pause.paused(), pause);
+            }
+            queue.post(MESSAGE_QUIT, 0, 0, true);
+            assert!(!graphics.join().unwrap());
+        });
+        assert!(state.pause.flags().ended);
+        scheduler.shutdown();
     }
 
     #[test]

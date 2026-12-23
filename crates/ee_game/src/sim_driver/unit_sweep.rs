@@ -90,7 +90,7 @@ fn create(
         let world = &*sim_world;
         UnitView::from_world_handle(world, unit)
             .filter(UnitView::has_tile_node)
-            .map(|u| u.complex_unit_handle_in(world))
+            .map(|u| ee_sim::ids::UnitHandle::opt_u64(u.complex_key_in(world)))
     };
     if let Some(producer) = placed {
         h.finish(producer, sim_world);

@@ -104,7 +104,7 @@ fn with_own_complex<R>(
 ) -> Option<R> {
     let handle = Call::new(Op::PlayerUnit).h(player).i(&[id]).go(fixture_owner, sim_world) as u64;
     let u = UnitView::from_world_handle(sim_world, handle)?;
-    (u.complex_unit_handle() == handle).then(|| f(&u))
+    (u.complex_key() == Some(u.key())).then(|| f(&u))
 }
 
 /// The handles of the local player's active group (None: no player or group).

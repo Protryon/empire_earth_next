@@ -103,13 +103,7 @@ impl super::player::PlayerQuery for NextSharer<'_> {
         self.building.advance(
             self.current,
             |_, wonder| {
-                let sharers = source
-                    .map(|p| {
-                        (0..p.sight_sharers_len())
-                            .filter_map(|i| PlayerHandle::from_u64(p.sight_sharer_handle(i)))
-                            .collect()
-                    })
-                    .unwrap_or_default();
+                let sharers = source.map(|p| p.sight_sharers().to_vec()).unwrap_or_default();
                 let radius =
                     wonder.then(|| world.data.entry(EEWorldConstant::kWorldWonderSightRadius as u32).mFloatValue);
                 (sharers, radius)

@@ -286,7 +286,7 @@ pub trait AgRecords {
     fn tile_units(&self, x: i32, y: i32) -> Vec<UnitHandle>;
     fn passable_by(&self, obj: UnitHandle, by: UnitHandle) -> bool;
     /// `GetPower() >= calamity->GetCost() && node->Contains(class type)`
-    fn can_cast(&self, u: UnitHandle, spell: (u64, u64)) -> bool;
+    fn can_cast(&self, u: UnitHandle, spell: (Option<crate::ids::CalamityClassHandle>, u64)) -> bool;
     fn location_fields(&self, goal: Option<GoalId>) -> LocationFields;
     /// `GetB1C()`
     fn goal_b1c(&self, goal: Option<GoalId>) -> bool;
@@ -578,7 +578,7 @@ pub enum SpreadTarget {
 #[derive(Clone, Copy)]
 pub struct CastOrder {
     pub player: Option<PlayerHandle>,
-    pub class: u64,
+    pub class: Option<crate::ids::CalamityClassHandle>,
     pub technology: i32,
     pub target: u32,
 }

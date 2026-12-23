@@ -2,10 +2,7 @@
 use ee_sim::{
     ids::{ActionHandle, ClassId, PlayerId, SavedUnitId},
     unit_ids::{EEUnitActionID, EEUnitCategory},
-    units::{
-        kinds::EE_OBJECT_COMPLEX_UNIT, player_objects::UnitPtrHandle, script, step::rot_countdown,
-        tick_driver::offline::UnitArchive,
-    },
+    units::{kinds::EE_OBJECT_COMPLEX_UNIT, script, step::rot_countdown, tick_driver::offline::UnitArchive},
     world::{Player, Unit, UnitClass},
     World,
 };
@@ -60,9 +57,9 @@ fn actor_after(serial: u32, name: &[u8], kind: u32, remaining: i32) -> World {
     world.units_mut().register_saved_id(ID, key);
     let player = world.player_mut(PlayerId::new(1).unwrap()).unwrap();
     player.rts.mUnitCount = 1;
-    player.objects.mFirstUnit = UnitPtrHandle::from_raw(handle as usize);
+    player.objects.mFirstUnit = ee_sim::ids::UnitHandle::from_u64(handle);
     player.objects.mLastUnit = player.objects.mFirstUnit;
-    player.buckets[101].first = handle as usize;
+    player.buckets[101].first = ee_sim::ids::UnitHandle::from_u64(handle);
     player.buckets[101].count = 1;
     world
 }

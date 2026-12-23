@@ -3,6 +3,7 @@
 //! Trigger times use wrapping 32-bit arithmetic.
 
 use crate::ids::UnitClassHandle;
+use crate::units::cls_condition::{Asked, TriggerReader};
 use crate::units::eu_more::record::UnitEdit;
 use crate::units::rec::UnitRef;
 use crate::units::script::{self, Trigger};
@@ -96,7 +97,7 @@ enum AiNote {
 }
 
 impl UnitStep<'_> {
-    fn note_ai(&mut self, note: AiNote) {
+    fn note_ai(&self, note: AiNote) {
         if !self.capture {
             return;
         }
@@ -149,6 +150,21 @@ impl UnitStep<'_> {
             .and_then(|u| self.world.class(u.unit.mUnitClass?))
             .map(|c| c.as_handle())
     }
+
+    /// Follow the script to its result, or to the first trigger that the records do not answer.
+    fn evaluate(&self, script: &mut ScriptCursor, event: Option<i32>) -> ControlFlow<Evaluation, Asked> {
+        let mut trigger = script.advance(event)?;
+        let mut unit = TriggerReader::new(self.world, self.handle, self.script_class());
+        loop {
+            let event = match unit.ask(trigger) {
+                Break(event) => event,
+                Continue(asked) => return Continue(asked),
+            };
+            self.note_ai(AiNote::Condition { trigger, event: event as u32 });
+            trigger = script.advance(Some(event))?;
+        }
+    }
+
     fn change_command(&mut self, action: u64) -> ActionChange {
         let unit = self.unit();
         UnitEdit::Command(action).apply_in(self.world, unit);
@@ -248,12 +264,9 @@ impl ScriptCursor {
 
 #[cfg_attr(test, derive(Debug, PartialEq, Eq))]
 pub(super) enum Effect {
-    Check {
-        class: Option<UnitClassHandle>,
-        trigger: u32,
-    },
+    Check(Asked),
     Start(u32),
-    /// Boxed: most effects are checks, and the sweep moves every effect.
+    /// Boxed: it is large and rare, and the sweep moves every effect.
     Changed(Box<ActionChange>),
     DropGoals,
     Camouflage(u64),
@@ -342,10 +355,10 @@ impl AiStep {
                     }
                 }
                 Phase::Evaluate { mut script, after_drop } => {
-                    let result = match script.advance(event.take()) {
-                        Continue(trigger) => {
+                    let result = match step.evaluate(&mut script, event.take()) {
+                        Continue(asked) => {
                             self.phase = Phase::Evaluate { script, after_drop };
-                            return Some(Effect::Check { class: step.script_class(), trigger });
+                            return Some(Effect::Check(asked));
                         }
                         Break(result) => result,
                     };
@@ -414,27 +427,17 @@ impl Effect {
     pub(super) fn deliver(
         self,
         owner: &dyn crate::world::game_hooks::GameWorld,
-        unit: u64,
+        unit: Option<crate::ids::UnitHandle>,
         sim_world: &mut crate::World,
     ) -> Option<Answer> {
         match self {
-            Effect::Check { class, trigger } => {
-                let event = crate::units::cls_host::ee_units_cls_condition(
-                    owner,
-                    class,
-                    crate::ids::UnitHandle::from_u64(unit),
-                    trigger,
-                    sim_world,
-                );
+            Effect::Check(asked) => {
+                let trigger = asked.condition().event;
+                let event = crate::units::cls_host::finish_condition(owner, asked, sim_world);
                 return Some(Answer { trigger, event });
             }
             Effect::Start(action) => {
-                crate::units::uai_fwd_view::start_action(
-                    owner,
-                    crate::ids::UnitHandle::from_u64(unit),
-                    i64::from(action),
-                    sim_world,
-                );
+                crate::units::uai_fwd_view::start_action(owner, unit, i64::from(action), sim_world);
             }
             Effect::Changed(change) => change.deliver(owner, sim_world),
             Effect::DropGoals => {
@@ -443,7 +446,7 @@ impl Effect {
             Effect::Camouflage(action) => {
                 crate::units::cu_misc::update_camouflage(
                     &mut crate::units::cu_body::game::Game::for_owner(owner),
-                    crate::ids::UnitHandle::from_u64(unit),
+                    unit,
                     crate::units::cu_misc::CamouflageCommand::Script(action),
                     sim_world,
                 );
@@ -456,6 +459,10 @@ impl Effect {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Obstacle detected, and no more waypoints: two triggers that the records leave open.
+    const OBSTACLE: u32 = 9000;
+    const WAYPOINTS: u32 = 9006;
 
     #[test]
     fn ai_reads_the_current_goal_and_trigger_from_the_supplied_world() {
@@ -597,22 +604,26 @@ mod tests {
     fn each_condition_uses_the_live_class_and_camouflage_precedes_the_command_change() {
         let mut w = crate::World::new();
         let idle = action(&mut w, EEUnitActionID::kActionIdle, vec![]);
-        let command = action(&mut w, EEUnitActionID::kActionTakeoff, vec![triggered(&[10, 11], idle)]);
+        let command = action(
+            &mut w,
+            EEUnitActionID::kActionTakeoff,
+            vec![triggered(&[i64::from(OBSTACLE), i64::from(WAYPOINTS)], idle)],
+        );
         let (id, handle) = add_unit(&mut w, command);
         let mut ai = AiStep::new();
         assert_eq!(
             ai.advance(UnitStep::new(&mut w, handle, true), None),
-            Some(Effect::Check { class: None, trigger: 10 })
+            Some(Effect::Check(Asked::open(None, OBSTACLE)))
         );
         let key = crate::ids::ClassId::new(2);
         let class = w.unit_classes_mut().insert(key, crate::world::UnitClass::new());
         w.units_mut().get_mut(id).unwrap().unit.mUnitClass = Some(key);
-        let answer = Some(Answer { trigger: 10, event: 1 });
+        let answer = Some(Answer { trigger: OBSTACLE, event: 1 });
         assert_eq!(
             ai.advance(UnitStep::new(&mut w, handle, true), answer),
-            Some(Effect::Check { class: Some(class), trigger: 11 })
+            Some(Effect::Check(Asked::open(Some(class), WAYPOINTS)))
         );
-        let answer = Some(Answer { trigger: 11, event: 1 });
+        let answer = Some(Answer { trigger: WAYPOINTS, event: 1 });
         assert_eq!(ai.advance(UnitStep::new(&mut w, handle, true), answer), Some(Effect::Camouflage(idle)));
         assert_eq!(crate::world::UnitView::from_world_id(&w, id).unwrap().command_handle(), command);
         w.units_mut().get_mut(id).unwrap().unit.mUnitClass = None;
@@ -624,33 +635,56 @@ mod tests {
         assert_eq!(ai.advance(UnitStep::new(&mut w, handle, true), None), None);
         assert_eq!(w.units().get(id).unwrap().complex.mNextTriggerTime, 350);
         let mut expected = crate::units::notes::Notes::default();
-        expected.state(STATE_CONDITION, 17, &[10, 1]);
-        expected.state(STATE_CONDITION, 17, &[11, 1]);
+        expected.state(STATE_CONDITION, 17, &[OBSTACLE, 1]);
+        expected.state(STATE_CONDITION, 17, &[WAYPOINTS, 1]);
         expected.state(STATE_AI_STEP, 17, &[1000, 0, 0, 4, 0, 1, u32::MAX, 5000, 350]);
+        assert_eq!(w.unit_notes().commit(77), expected.commit(77));
+    }
+
+    #[test]
+    fn triggers_known_from_the_records_are_answered_and_noted_within_one_step() {
+        const ALWAYS_TRUE: u32 = 5018;
+        const HAS_GOAL: u32 = 5022;
+        let mut w = crate::World::new();
+        let goal = triggered(&[i64::from(HAS_GOAL)], 21);
+        let open = triggered(&[i64::from(ALWAYS_TRUE), i64::from(OBSTACLE)], 21);
+        let command = action(&mut w, EEUnitActionID::kActionTakeoff, vec![goal.clone(), open]);
+        let quiet = action(&mut w, EEUnitActionID::kActionFly, vec![goal]);
+        let (_, handle) = add_unit(&mut w, command);
+        let mut expected = crate::units::notes::Notes::default();
+        let effect = AiStep::new().advance(UnitStep::new(&mut w, handle, true), None);
+        assert_eq!(effect, Some(Effect::Check(Asked::open(None, OBSTACLE))));
+        expected.state(STATE_CONDITION, 17, &[HAS_GOAL, 0]);
+        expected.state(STATE_CONDITION, 17, &[ALWAYS_TRUE, 1]);
+        UnitEdit::Command(quiet).apply_in(&mut w, handle);
+        assert_eq!(AiStep::new().advance(UnitStep::new(&mut w, handle, true), None), None);
+        expected.state(STATE_CONDITION, 17, &[HAS_GOAL, 0]);
+        let fly = EEUnitActionID::kActionFly as u32;
+        expected.state(STATE_AI_STEP, 17, &[fly, 0, 0, 4, 0, 0, u32::MAX, fly, 0]);
         assert_eq!(w.unit_notes().commit(77), expected.commit(77));
     }
 
     #[test]
     fn dropping_a_goal_reloads_the_live_script_but_does_not_drop_twice() {
         let mut w = crate::World::new();
-        let command = action(&mut w, EEUnitActionID::kActionTakeoff, vec![triggered(&[12], 0)]);
-        let replacement = action(&mut w, EEUnitActionID::kActionFly, vec![triggered(&[13], 0)]);
+        let command = action(&mut w, EEUnitActionID::kActionTakeoff, vec![triggered(&[i64::from(OBSTACLE)], 0)]);
+        let replacement = action(&mut w, EEUnitActionID::kActionFly, vec![triggered(&[i64::from(WAYPOINTS)], 0)]);
         let (id, handle) = add_unit(&mut w, command);
         let mut ai = AiStep::new();
         assert_eq!(
             ai.advance(UnitStep::for_tick(&mut w, handle), None),
-            Some(Effect::Check { class: None, trigger: 12 })
+            Some(Effect::Check(Asked::open(None, OBSTACLE)))
         );
-        let answer = Some(Answer { trigger: 12, event: 2 });
+        let answer = Some(Answer { trigger: OBSTACLE, event: 2 });
         assert_eq!(ai.advance(UnitStep::for_tick(&mut w, handle), answer), Some(Effect::DropGoals));
         let goal = w.goals_mut().alloc(6, false, 0);
         w.units_mut().get_mut(id).unwrap().complex.mGoalState = Some(goal);
         UnitEdit::Command(replacement).apply_in(&mut w, handle);
         assert_eq!(
             ai.advance(UnitStep::for_tick(&mut w, handle), None),
-            Some(Effect::Check { class: None, trigger: 13 })
+            Some(Effect::Check(Asked::open(None, WAYPOINTS)))
         );
-        let answer = Some(Answer { trigger: 13, event: 2 });
+        let answer = Some(Answer { trigger: WAYPOINTS, event: 2 });
         assert_eq!(ai.advance(UnitStep::for_tick(&mut w, handle), answer), None);
         assert_eq!((ai.out.first, ai.out.second), (2, 2));
     }
@@ -659,15 +693,15 @@ mod tests {
     fn a_replacement_script_can_change_the_command_on_the_second_pass() {
         let mut w = crate::World::new();
         let idle = action(&mut w, EEUnitActionID::kActionIdle, vec![]);
-        let command = action(&mut w, EEUnitActionID::kActionTakeoff, vec![triggered(&[12], 0)]);
+        let command = action(&mut w, EEUnitActionID::kActionTakeoff, vec![triggered(&[i64::from(OBSTACLE)], 0)]);
         let replacement = action(&mut w, EEUnitActionID::kActionFly, vec![triggered(&[], idle)]);
         let (id, handle) = add_unit(&mut w, command);
         let mut ai = AiStep::new();
         assert_eq!(
             ai.advance(UnitStep::for_tick(&mut w, handle), None),
-            Some(Effect::Check { class: None, trigger: 12 })
+            Some(Effect::Check(Asked::open(None, OBSTACLE)))
         );
-        let answer = Some(Answer { trigger: 12, event: 2 });
+        let answer = Some(Answer { trigger: OBSTACLE, event: 2 });
         assert_eq!(ai.advance(UnitStep::for_tick(&mut w, handle), answer), Some(Effect::DropGoals));
         let goal = w.goals_mut().alloc(6, false, 0);
         w.units_mut().get_mut(id).unwrap().complex.mGoalState = Some(goal);
@@ -687,15 +721,15 @@ mod tests {
     #[test]
     fn dropping_the_last_goal_starts_idle_and_checks_the_new_command() {
         let mut w = crate::World::new();
-        let command = action(&mut w, EEUnitActionID::kActionTakeoff, vec![triggered(&[12], 0)]);
+        let command = action(&mut w, EEUnitActionID::kActionTakeoff, vec![triggered(&[i64::from(OBSTACLE)], 0)]);
         let idle = action(&mut w, EEUnitActionID::kActionIdle, vec![]);
         let (id, handle) = add_unit(&mut w, command);
         let mut ai = AiStep::new();
         assert_eq!(
             ai.advance(UnitStep::for_tick(&mut w, handle), None),
-            Some(Effect::Check { class: None, trigger: 12 })
+            Some(Effect::Check(Asked::open(None, OBSTACLE)))
         );
-        let answer = Some(Answer { trigger: 12, event: 2 });
+        let answer = Some(Answer { trigger: OBSTACLE, event: 2 });
         assert_eq!(ai.advance(UnitStep::for_tick(&mut w, handle), answer), Some(Effect::DropGoals));
         assert_eq!(ai.advance(UnitStep::for_tick(&mut w, handle), None), Some(Effect::Start(5000)));
         UnitEdit::Command(idle).apply_in(&mut w, handle);

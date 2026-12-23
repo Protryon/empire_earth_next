@@ -301,18 +301,14 @@ pub fn animate<H: UnitActionHost + ?Sized>(
         (i, idle)
     };
     #[cfg(test)]
-    let i = animation_fields(h, class, UnitHandle::from_u64(unit), sim_world);
+    let i = animation_fields(h, class, unit, sim_world);
     let o = animate_clock(&i);
     h.apply_clock(row, &o, sim_world);
     if o.stop_sound {
         #[cfg(not(test))]
-        super::audio::VoiceChange::StopAndClear { unless_looping: true }.apply(
-            h.action_owner(),
-            UnitHandle::from_u64(unit),
-            sim_world,
-        );
+        super::audio::VoiceChange::StopAndClear { unless_looping: true }.apply(h.action_owner(), unit, sim_world);
         #[cfg(test)]
-        assert!(h.unit_audio(UnitHandle::from_u64(unit)).current.is_none(), "unexpected sound stop on {unit}");
+        assert!(h.unit_audio(unit).current.is_none(), "unexpected sound stop on {unit:?}");
     }
     if o.idle_pick {
         #[cfg(not(test))]
@@ -321,29 +317,22 @@ pub fn animate<H: UnitActionHost + ?Sized>(
         };
         #[cfg(test)]
         let random = h.idle_draw();
-        if random < 0.5 || random.is_nan() || h.fires_over_walls(UnitHandle::from_u64(unit), sim_world) {
-            h.play_animation(UnitHandle::from_u64(unit), 7, sim_world);
+        if random < 0.5 || random.is_nan() || h.fires_over_walls(unit, sim_world) {
+            h.play_animation(unit, 7, sim_world);
         } else {
-            h.play_animation(UnitHandle::from_u64(unit), 8, sim_world);
+            h.play_animation(unit, 8, sim_world);
         }
-        h.update_horse_breath((class, UnitHandle::from_u64(unit)), i.state, sim_world);
+        h.update_horse_breath((class, unit), i.state, sim_world);
     }
     let steps = o.steps;
     let Some((sound, audio)) = h.finish_animation(row, &i, &o, sim_world) else { return steps };
     let same = h.sample_id(&audio.catalog, sound) == h.playing_sample(&audio);
     if !same && audio.current.is_some() {
-        super::audio::VoiceChange::StopAndClear { unless_looping: true }.apply(
-            h.action_owner(),
-            UnitHandle::from_u64(unit),
-            sim_world,
-        );
+        super::audio::VoiceChange::StopAndClear { unless_looping: true }.apply(h.action_owner(), unit, sim_world);
     }
-    let params = if audio.catalog.unheard() {
-        [0.; 3]
-    } else {
-        h.sound_parameters(UnitSound { class, unit: UnitHandle::from_u64(unit), sound }, sim_world)
-    };
-    audio.animation(same, sound as usize, params).apply(h.action_owner(), UnitHandle::from_u64(unit), sim_world);
+    let params =
+        if audio.catalog.unheard() { [0.; 3] } else { h.sound_parameters(UnitSound { class, unit, sound }, sim_world) };
+    audio.animation(same, sound as usize, params).apply(h.action_owner(), unit, sim_world);
     steps
 }
 
@@ -615,7 +604,7 @@ pub fn update_ripples<H: UnitActionHost + ?Sized>(
 ) {
     let unit = unit.into();
     if let Some(step) = h.ripple_step(class, unit, false, sim_world) {
-        step.advance(h, class, UnitHandle::from_u64(unit.handle), sim_world);
+        step.advance(h, class, unit.handle, sim_world);
     }
 }
 

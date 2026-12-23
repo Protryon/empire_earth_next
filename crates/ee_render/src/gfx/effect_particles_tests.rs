@@ -3,9 +3,11 @@
 
 use super::*;
 use crate::gfx::effect_beam::EeGfxBeamUnit;
+use crate::gfx::effect_file_mock::WordFile;
 use crate::gfx::effect_rising::{effect3d, effect3d_file};
 use crate::gfx::effect_state::{EeGfxParticleTick, EffectRandom};
 use crate::gfx::raster::{EeGfxModel, EeGfxTexture, LogRaster};
+use ee_base::fs::Error;
 use ee_base::math::types::GeVector;
 
 #[derive(Default)]
@@ -157,11 +159,17 @@ fn a_particle_loads_its_position_and_duration_after_its_state() {
     r.particle.age = 12.0;
     r.transformation.m[0][3] = 4.0;
     let mut h = Host::default();
-    let mut f = Mem::default();
-    assert_eq!(effect3d_file(EeGfxEffect3DOp::Save, 3, &mut r, &mut f, SaveVersion::new(1, 0), &mut h), 0);
+    let mut f = WordFile::default();
+    assert_eq!(
+        effect3d_file(EeGfxEffect3DOp::Save, Err(Error::NotFound), &mut r, &mut f, SaveVersion::new(1, 0), &mut h),
+        Ok(())
+    );
     let mut l = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_PARTICLE_3D);
     l.transformation.m[0][3] = 4.0;
-    assert_eq!(effect3d_file(EeGfxEffect3DOp::Load, 3, &mut l, &mut f, SaveVersion::new(1, 0), &mut h), 0);
+    assert_eq!(
+        effect3d_file(EeGfxEffect3DOp::Load, Err(Error::NotFound), &mut l, &mut f, SaveVersion::new(1, 0), &mut h),
+        Ok(())
+    );
     assert_eq!((l.particle.age, l.particle.draw_position.x, l.particle.duration), (12.0, 4.0, 750.0));
     assert_eq!(h.calls, vec!["media"]);
 }
@@ -222,61 +230,15 @@ fn a_marching_line_saves_its_units_ids() {
     let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_MARCHING_LINE);
     r.march.time = 5.0;
     let mut h = Host { ids: [-1, 9], ..Default::default() };
-    let mut f = Mem::default();
-    assert_eq!(effect3d_file(EeGfxEffect3DOp::Save, 0, &mut r, &mut f, SaveVersion::new(1, 0), &mut h), 0);
+    let mut f = WordFile::default();
+    assert_eq!(effect3d_file(EeGfxEffect3DOp::Save, Ok(()), &mut r, &mut f, SaveVersion::new(1, 0), &mut h), Ok(()));
     assert_eq!(f.items, vec![5.0f32.to_bits(), 0, 0, 1, 9]);
     let mut l = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_MARCHING_LINE);
-    assert_eq!(effect3d_file(EeGfxEffect3DOp::Load, 0, &mut l, &mut f, SaveVersion::new(1, 0), &mut h), 0);
+    assert_eq!(effect3d_file(EeGfxEffect3DOp::Load, Ok(()), &mut l, &mut f, SaveVersion::new(1, 0), &mut h), Ok(()));
     assert_eq!(l.march.time, 5.0);
     assert_eq!(h.calls, vec!["unit 1 9"]);
-    assert_eq!(effect3d_file(EeGfxEffect3DOp::Load, 3, &mut l, &mut f, SaveVersion::new(1, 0), &mut h), 3);
-}
-
-#[derive(Default)]
-struct Mem {
-    items: Vec<u32>,
-    at: usize,
-}
-
-impl EffectFile for Mem {
-    fn is_open(&mut self) -> bool {
-        true
-    }
-    fn read_u32(&mut self, v: &mut u32) -> i32 {
-        let Some(&x) = self.items.get(self.at) else { return 3 };
-        self.at += 1;
-        *v = x;
-        0
-    }
-    fn read_i32(&mut self, v: &mut i32) -> i32 {
-        let mut x = 0;
-        let res = self.read_u32(&mut x);
-        *v = x as i32;
-        res
-    }
-    fn read_f32(&mut self, v: &mut f32) -> i32 {
-        let mut x = 0;
-        let res = self.read_u32(&mut x);
-        *v = f32::from_bits(x);
-        res
-    }
-    fn read_bool(&mut self, v: &mut bool) -> i32 {
-        let mut x = 0;
-        let res = self.read_u32(&mut x);
-        *v = x != 0;
-        res
-    }
-    fn write_u32(&mut self, v: u32) -> i32 {
-        self.items.push(v);
-        0
-    }
-    fn write_i32(&mut self, v: i32) -> i32 {
-        self.write_u32(v as u32)
-    }
-    fn write_f32(&mut self, v: f32) -> i32 {
-        self.write_u32(v.to_bits())
-    }
-    fn write_bool(&mut self, v: bool) -> i32 {
-        self.write_u32(v as u32)
-    }
+    assert_eq!(
+        effect3d_file(EeGfxEffect3DOp::Load, Err(Error::NotFound), &mut l, &mut f, SaveVersion::new(1, 0), &mut h),
+        Err(Error::NotFound)
+    );
 }

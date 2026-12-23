@@ -289,12 +289,12 @@ impl Change {
                 let source = PlayerView::from_world_handle(w, self.player)?;
                 let n = match remaining {
                     Some(n) => n,
-                    None if source.shared_los() => source.allies_len(),
+                    None if source.shared_los() => source.allies().len(),
                     None => return None,
                 };
                 let (i, ally) = (0..n).rev().find_map(|i| {
-                    let ally = source.ally_handle(i);
-                    w.player_by_handle(ally).is_some_and(|p| p.saved.mSharedLOS).then_some((i, ally))
+                    let ally = *source.allies().get(i)?;
+                    w.player_by_handle(ally).is_some_and(|p| p.saved.mSharedLOS).then_some((i, ally.raw_u64()))
                 })?;
                 self.next = if i == 0 { Recipient::Done } else { Recipient::Allies { remaining: Some(i) } };
                 (PlayerHandle::from_u64(ally), false)

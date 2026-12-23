@@ -43,7 +43,7 @@ pub(super) fn unit_info_from(world: &crate::World, u: UnitView<'_>) -> EeUnitsPl
     }
     r.on_tile = u.has_tile_node();
     r.built = x.is_some_and(|x| x.is_built());
-    r.first_part = x.is_some_and(|x| world.units().handle_of_opt(x.previous_part_id()) == 0);
+    r.first_part = x.is_some_and(|x| world.units().key_of_opt(x.previous_part_id()).is_none());
     r.hit_points = u.hit_points() as i32;
     r.tile_x = u.tile_xy().0 as i32;
     r.resource_amount = u.resource_amount() as i32;
@@ -68,7 +68,7 @@ impl PlayerQuery for TotalPopulation {
         let view = crate::world::PlayerView::from_player(player);
         // Pending placements count only after the player occupies its slot.
         if self.pending && w.players().any(|(_, installed)| installed.as_handle() == PlayerHandle::opt_u64(p)) {
-            for &unit in view.list(super::player_lists::PlayerList::Pending) {
+            for &unit in view.pending_units() {
                 if let Some(class) = UnitView::from_world_handle(w, unit).and_then(|u| u.class_in(w)) {
                     total = total.wrapping_add(population(&class));
                 }
