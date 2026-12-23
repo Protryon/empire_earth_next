@@ -1038,12 +1038,6 @@ impl From<super::player_units::Roster> for PlayerLookup {
     }
 }
 
-impl From<u64> for PlayerLookup {
-    fn from(handle: u64) -> Self {
-        Self::Handle(PlayerHandle::from_u64(handle))
-    }
-}
-
 impl From<PlayerHandle> for PlayerLookup {
     fn from(handle: PlayerHandle) -> Self {
         Self::Handle(Some(handle))

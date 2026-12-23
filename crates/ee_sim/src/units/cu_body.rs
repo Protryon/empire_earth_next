@@ -316,9 +316,19 @@ pub trait UnitProperties {
         sim_world: &mut crate::World,
     );
     #[cfg(test)]
-    fn patrol_remove(&mut self, unit: Option<UnitHandle>, group: u64, sim_world: &mut crate::World);
+    fn patrol_remove(
+        &mut self,
+        unit: Option<UnitHandle>,
+        group: crate::ids::PatrolGroupId,
+        sim_world: &mut crate::World,
+    );
     #[cfg(test)]
-    fn patrol_dereference(&mut self, unit: Option<UnitHandle>, group: u64, sim_world: &mut crate::World);
+    fn patrol_dereference(
+        &mut self,
+        unit: Option<UnitHandle>,
+        group: crate::ids::PatrolGroupId,
+        sim_world: &mut crate::World,
+    );
 
     fn atc_remove_airport(&mut self, unit: Option<UnitHandle>, traffic_type: i64, sim_world: &mut crate::World);
     #[cfg(test)]
@@ -1748,12 +1758,13 @@ pub fn invalidate<H: CuHost + ?Sized>(h: &mut H, unit: Option<UnitHandle>, sim_w
     }
     #[cfg(test)]
     {
-        let group = h.read_record(unit, Query::PatrolGroup, sim_world) as u64;
-        if group != 0 {
+        let group = crate::ids::PatrolGroupId::tagged(h.read_record(unit, Query::PatrolGroup, sim_world) as u64);
+        if let Some(group) = group {
             h.patrol_remove(unit, group, sim_world);
             // Removal may have changed the unit's route through a callback.
-            let remaining = h.read_record(unit, Query::PatrolGroup, sim_world) as u64;
-            if remaining != 0 {
+            let remaining =
+                crate::ids::PatrolGroupId::tagged(h.read_record(unit, Query::PatrolGroup, sim_world) as u64);
+            if let Some(remaining) = remaining {
                 h.patrol_dereference(unit, remaining, sim_world);
                 h.write_record(unit, Change::PatrolGroup(None), sim_world);
             }

@@ -397,10 +397,20 @@ impl<H: CuHost + ?Sized> UnitProperties for H {
     ) {
         self.record(Trace::CopyAnimationFrame, unit, UnitHandle::opt_u64(other), 0, 0, &mut [0.0; 4], sim_world);
     }
-    fn patrol_remove(&mut self, unit: Option<UnitHandle>, _group: u64, sim_world: &mut crate::World) {
+    fn patrol_remove(
+        &mut self,
+        unit: Option<UnitHandle>,
+        _group: crate::ids::PatrolGroupId,
+        sim_world: &mut crate::World,
+    ) {
         self.record(Trace::PatrolRemove, unit, 0, 0, 0, &mut [0.0; 4], sim_world);
     }
-    fn patrol_dereference(&mut self, unit: Option<UnitHandle>, _group: u64, sim_world: &mut crate::World) {
+    fn patrol_dereference(
+        &mut self,
+        unit: Option<UnitHandle>,
+        _group: crate::ids::PatrolGroupId,
+        sim_world: &mut crate::World,
+    ) {
         self.record(Trace::PatrolDereference, unit, 0, 0, 0, &mut [0.0; 4], sim_world);
     }
 

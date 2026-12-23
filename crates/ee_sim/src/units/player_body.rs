@@ -2377,43 +2377,45 @@ mod selection_transaction_tests {
             fn players(&self) -> u32 {
                 1
             }
-            fn area(&self, _: u64) -> Vec<u8> {
+            fn area(&self, _: TownHandle) -> Vec<u8> {
                 Vec::new()
             }
             fn debug(&mut self, _: &str) {}
             fn snapshot(&self, _: PlayerHandle, _: usize) -> crate::units::town_save::SavedTown {
                 unreachable!()
             }
-            fn edit_fields(&mut self, town: u64, edit: impl FnOnce(&mut EeTownFields)) {
+            fn edit_fields(&mut self, town: TownHandle, edit: impl FnOnce(&mut EeTownFields)) {
                 self.owner.update(|w| {
                     with_town_fields_mut_in(w, town, edit).expect("live town");
                 });
             }
-            fn create(&mut self, player: PlayerHandle, id: i32) -> u64 {
-                crate::ids::TownHandle::opt_u64(self.owner.update(|sim_world| {
-                    AreaEdit::<EeTownFields>::Create(Some(player)).run_in(
-                        self.owner,
-                        |h, t, _, _sim_world| {
-                            t.mTownID = id;
-                            h
-                        },
-                        sim_world,
-                    )
-                }))
+            fn create(&mut self, player: PlayerHandle, id: i32) -> TownHandle {
+                self.owner
+                    .update(|sim_world| {
+                        AreaEdit::<EeTownFields>::Create(Some(player)).run_in(
+                            self.owner,
+                            |h, t, _, _sim_world| {
+                                t.mTownID = id;
+                                h
+                            },
+                            sim_world,
+                        )
+                    })
+                    .expect("a new town")
             }
-            fn restore_area(&mut self, _: u64, bytes: &[u8]) -> bool {
+            fn restore_area(&mut self, _: TownHandle, bytes: &[u8]) -> bool {
                 !bytes.is_empty()
             }
-            fn delete(&mut self, town: u64) {
+            fn delete(&mut self, town: TownHandle) {
                 self.owner.update(|sim_world| {
-                    AreaEdit::<EeTownFields>::Delete(crate::ids::TownHandle::from_u64(town)).run_in(
+                    AreaEdit::<EeTownFields>::Delete(Some(town)).run_in(
                         self.owner,
                         |_, _, _, _sim_world| (),
                         sim_world,
                     );
                 });
             }
-            fn register_area(&mut self, _: u64) {}
+            fn register_area(&mut self, _: TownHandle) {}
             fn file(&mut self) -> impl crate::units::save_prim::FilePrims + crate::units::save_prim::SaveIo {
                 struct Unused;
                 impl crate::units::save_prim::SaveIo for Unused {
