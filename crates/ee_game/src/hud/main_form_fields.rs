@@ -3,6 +3,7 @@
 #![allow(non_snake_case)]
 
 use crate::ui_runtime::world_form::FormKey;
+use core::num::NonZeroUsize;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
 
@@ -24,7 +25,8 @@ pub(crate) struct RustMainGameForm {
     // The UI creates the developer tool. World activation fills its lists on another thread.
     unit_hack: Mutex<Option<Box<crate::hud::unit_hack_calls::UnitHackState>>>,
     group: Mutex<Option<EEUIFMGMainGroup>>,
-    pub(crate) group_key: AtomicUsize,
+    /// The command panel's key, 0 for none.
+    group_key: AtomicUsize,
 }
 
 impl RustMainGameForm {
@@ -46,6 +48,10 @@ impl RustMainGameForm {
             group: Default::default(),
             group_key: Default::default(),
         }
+    }
+
+    pub(crate) fn panel(&self) -> Option<PanelKey> {
+        NonZeroUsize::new(self.group_key.load(Ordering::Acquire)).map(PanelKey)
     }
 
     /// Release the actions now, on the UI thread: another thread may hold the form a little longer.
@@ -138,33 +144,45 @@ pub(crate) fn action(
     with_objects(form, |actions| slot(actions).share()).filter(|action| action.handle() != 0)
 }
 
-/// Only the identity travels through legacy command callbacks. Replacing a
-/// group gives it a fresh identity even if the allocator reuses memory.
-pub(crate) fn main_group_key(form: Option<FormKey>) -> usize {
-    crate::ui_runtime::world_form::find(form)
-        .and_then(|f| f.hud.as_ref().map(|hud| hud.group_key.load(Ordering::Acquire)))
-        .unwrap_or(0)
+/// A command panel, distinct from the one that replaces it on the same form.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct PanelKey(NonZeroUsize);
+
+impl PanelKey {
+    fn fresh() -> Self {
+        static NEXT: AtomicUsize = AtomicUsize::new(1);
+        Self(NonZeroUsize::new(NEXT.fetch_add(1, Ordering::Relaxed)).expect("panel identity space exhausted"))
+    }
+
+    #[cfg(test)]
+    pub(crate) fn numbered(number: usize) -> Self {
+        Self(NonZeroUsize::new(number).unwrap())
+    }
+}
+
+/// The form's command panel, if it has one. A panel that replaces another gets a new key.
+pub(crate) fn main_group_key(form: Option<FormKey>) -> Option<PanelKey> {
+    crate::ui_runtime::world_form::find(form)?.hud.as_ref()?.panel()
 }
 
 pub(crate) fn replace_group(form: Option<FormKey>, create: bool) {
-    static NEXT: AtomicUsize = AtomicUsize::new(1);
     let Some(state) = crate::ui_runtime::world_form::find(form) else { return };
     let Some(hud) = state.hud.as_ref() else { return };
     let mut slot = hud.group.lock().unwrap_or_else(|e| e.into_inner());
-    let key = if create { NEXT.fetch_add(1, Ordering::Relaxed) } else { 0 };
+    let key = create.then(PanelKey::fresh);
     *slot =
         create.then(|| EEUIFMGMainGroup { owner: state.key(), fields: Default::default(), status: Default::default() });
     if let Some(group) = slot.as_ref() {
         hud.owner.ui.register_panel(&group.fields.mReset);
     }
-    hud.group_key.store(key, Ordering::Release);
+    hud.group_key.store(key.map_or(0, |key| key.0.get()), Ordering::Release);
 }
 
-pub(crate) fn with_group<R>(key: usize, f: impl FnOnce(&mut EEUIFMGMainGroup) -> R) -> Option<R> {
+pub(crate) fn with_group<R>(key: PanelKey, f: impl FnOnce(&mut EEUIFMGMainGroup) -> R) -> Option<R> {
     let state = crate::ui_runtime::world_form::group_owner(key)?;
     let hud = state.hud.as_ref()?;
     let mut group = hud.group.lock().unwrap_or_else(|e| e.into_inner());
-    if hud.group_key.load(Ordering::Acquire) != key {
+    if hud.panel() != Some(key) {
         return None;
     }
     Some(f(group.as_mut()?))
@@ -338,7 +356,7 @@ mod tests {
             session.clone(),
         );
         let address = Some(form);
-        assert_eq!(main_group_key(address), 0);
+        assert_eq!(main_group_key(address), None);
         assert_eq!(wall(address).unwrap().snapshot().start.x, -99.0);
         assert_eq!(gate(address).unwrap().snapshot().tile_x, -99);
         let placement = gate(address).unwrap();
@@ -358,7 +376,7 @@ mod tests {
         assert!(call.owner.is_some());
         assert!(call.session.is_some());
         replace_group(address, true);
-        let first = main_group_key(address);
+        let first = main_group_key(address).unwrap();
         let old_reset = with_group(first, |g| g.fields.mReset.clone()).unwrap();
         old_reset.set(false);
         let status = with_group(first, |g| {
@@ -369,7 +387,7 @@ mod tests {
         .unwrap();
         replace_group(address, true);
         assert!(with_registered_fields(address, |_, _, live| std::sync::Arc::ptr_eq(live, &session)).unwrap());
-        let second = main_group_key(address);
+        let second = main_group_key(address).unwrap();
         assert_ne!(first, second);
         with_group(second, |g| g.fields.mReset.set(false)).unwrap();
         crate::sim_world::cell().ui.reset_panel();

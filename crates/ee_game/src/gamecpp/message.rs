@@ -409,11 +409,13 @@ pub(super) fn apply_selection(
         ))
     });
     input.apply(owner, sim_world);
-    let Some((pl, main_group, center_camera)) = local else { return };
+    let Some((pl, panel, center_camera)) = local else { return };
     if sim_world.executing_local_selection {
         crate::rts::mouse::set_pointer(crate::rts::mouse::PointerShape::Normal);
-        md::game_ui_show_commands(main_group, sim_world);
-        md::main_group_reset(main_group);
+        if let Some(panel) = panel {
+            md::game_ui_show_commands(panel, sim_world);
+            md::main_group_reset(panel);
+        }
         md::main_form_set_ui_state(crate::input::mouse_modes::MouseMode::Normal, sim_world);
         super::records::with_main_form(|f| {
             f.mIsCursorLocked = false;

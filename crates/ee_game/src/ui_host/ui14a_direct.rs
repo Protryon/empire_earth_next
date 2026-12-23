@@ -163,7 +163,7 @@ pub(crate) fn mf_group_reset(rec: &FormCallHead) {
     update_group(form(rec), |group| group.mReset.set(true))
 }
 fn panel(rec: &FormCallHead) -> Option<Panel> {
-    Panel::of_group(main_group_key(form(rec)))
+    Panel::of_group(main_group_key(form(rec))?)
 }
 pub(crate) fn mf_group_refresh(rec: &FormCallHead, sim_world: &mut ee_sim::World) {
     if let Some(mut panel) = panel(rec) {
@@ -184,7 +184,9 @@ pub(crate) fn mf_main_group_clear_l20(rec: &FormCallHead) {
 /// An update may synchronously replace the main group. Mutate only the
 /// selected field, with no retained reference to the old group.
 fn update_group(form: Option<FormKey>, set: impl FnOnce(&mut crate::hud::main_form_fields::EeScreensMainGroupFields)) {
-    with_group(main_group_key(form), |group| set(&mut group.fields));
+    if let Some(panel) = main_group_key(form) {
+        with_group(panel, |group| set(&mut group.fields));
+    }
 }
 /// The form owns its timer. Replacing or clearing it releases the previous poll.
 pub(crate) fn mf_poll_new(rec: &FormCallHead, milliseconds: u32) {

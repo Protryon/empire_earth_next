@@ -119,18 +119,9 @@ pub(crate) fn register_hud(
     key
 }
 
-pub(crate) fn group_owner(key: usize) -> Option<Arc<WorldForm>> {
-    if key == 0 {
-        return None;
-    }
-    FORMS
-        .lock()
-        .unwrap()
-        .values()
-        .find(|state| {
-            state.hud.as_ref().is_some_and(|hud| hud.group_key.load(std::sync::atomic::Ordering::Acquire) == key)
-        })
-        .cloned()
+/// The form that has the command panel `key` now.
+pub(crate) fn group_owner(key: crate::hud::main_form_fields::PanelKey) -> Option<Arc<WorldForm>> {
+    FORMS.lock().unwrap().values().find(|state| state.hud.as_ref().and_then(|hud| hud.panel()) == Some(key)).cloned()
 }
 
 pub(crate) fn editor_civ(form: FormKey) -> Option<EditorCiv> {

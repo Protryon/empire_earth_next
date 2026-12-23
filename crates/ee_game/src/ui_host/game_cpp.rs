@@ -3,6 +3,7 @@
 
 use crate::hud::command_panel::PanelMode;
 use crate::hud::main_form::HotKeyMode;
+use crate::hud::main_form_fields::PanelKey;
 use crate::rts::mouse::PointerShape;
 use crate::ui_runtime::cpp_events::ScreenEvent;
 use crate::ui_runtime::world_form::FormKey;
@@ -291,6 +292,7 @@ plain_args!(
     SoundObjectHandle,
     ManagerKey,
     Option<FormKey>,
+    PanelKey,
     UiEvent,
     Option<UiEvent>,
     Option<u32>,
@@ -1226,11 +1228,11 @@ shims! {
     fn sbt_main_group_l1c(value: i64) = ui14a_direct::sbt_main_group_l1c;
     fn sbt_main_group_reset() = ui14a_direct::sbt_main_group_reset;
     // EEUIFMGMainGroup.cpp's (main_group_calls.rs)
-    fn mg_remove_hot_keys(group: usize) = ui15a_direct::mg_remove_hot_keys;
+    fn mg_remove_hot_keys(group: PanelKey) = ui15a_direct::mg_remove_hot_keys;
     fn mg_hide(control: u32) = tk_direct::mg_hide;
     fn mg_show(control: u32) = tk_direct::mg_show;
     fn mg_cancel_hidden() -> bool = tk_direct::mg_cancel_hidden;
-    fn mg_mode(group: usize) -> PanelMode = ui15a_direct::mg_mode;
+    fn mg_mode(group: PanelKey) -> PanelMode = ui15a_direct::mg_mode;
     @sim_world: &ee_sim::World; fn mg_unit_complex(unit: UnitHandle) -> Option<UnitHandle> = uit_direct::mg_unit_complex;
     @sim_world: &ee_sim::World; fn mg_unit_alive(unit: UnitHandle) -> bool = uit_direct::mg_unit_alive;
     @sim_world: &ee_sim::World; fn mg_unit_player(unit: UnitHandle) -> Option<PlayerHandle> = uit_direct::mg_unit_player;
@@ -1255,8 +1257,8 @@ shims! {
     @sim_world: &ee_sim::World; fn mg_node_available(node: TechNodeId) -> bool = ui14a_direct::mg_node_available;
     @sim_world: &ee_sim::World; fn mg_node_allowed(node: TechNodeId) -> bool = uit_direct::mg_node_allowed;
     fn mg_hot_key_always_fire(key: HotKey) = tk_direct::mg_hot_key_always_fire;
-    fn mg_add_hot_key(group: usize, key: HotKey) = ui15a_direct::mg_add_hot_key;
-    fn mg_hot_key_copy(group: usize, key: HotKey) -> HotKey = ui15a_direct::mg_hot_key_copy;
+    fn mg_add_hot_key(group: PanelKey, key: HotKey) = ui15a_direct::mg_add_hot_key;
+    fn mg_hot_key_copy(group: PanelKey, key: HotKey) -> HotKey = ui15a_direct::mg_hot_key_copy;
     fn mg_hot_key_shift(key: HotKey) = tk_direct::mg_hot_key_shift;
     fn mg_hot_key_delete(key: HotKey) = tk_direct::mg_hot_key_delete;
     fn mg_hot_key_pressed_event(key: HotKey, event: Option<UiEvent>) = tk_direct::mg_hot_key_pressed_event;
@@ -1268,10 +1270,10 @@ shims! {
     @sim_world: &mut ee_sim::World; fn mg_saved_groups_reset() = ui15a_direct::mg_saved_groups_reset;
     @sim_world: &mut ee_sim::World; fn mg_remove_cloak(unit: UnitHandle) = ui14a_direct::mg_remove_cloak;
     @sim_world: &mut ee_sim::World; fn mg_add_cloak(unit: UnitHandle) = ui14a_direct::mg_add_cloak;
-    @sim_world: &ee_sim::World; fn mg_box_fill(group: usize, unit: Option<UnitHandle>) = ui15a_direct::mg_box_fill;
-    @sim_world: &ee_sim::World; fn mg_box_refresh(group: usize, unit: UnitHandle) = ui15a_direct::mg_box_refresh;
-    @sim_world: &ee_sim::World; fn mg_box_hide(group: usize) = ui15a_direct::mg_box_hide;
-    @sim_world: &ee_sim::World; fn mg_box_queued(group: usize, unit: UnitHandle) = ui15a_direct::mg_box_queued;
+    @sim_world: &ee_sim::World; fn mg_box_fill(group: PanelKey, unit: Option<UnitHandle>) = ui15a_direct::mg_box_fill;
+    @sim_world: &ee_sim::World; fn mg_box_refresh(group: PanelKey, unit: UnitHandle) = ui15a_direct::mg_box_refresh;
+    @sim_world: &ee_sim::World; fn mg_box_hide(group: PanelKey) = ui15a_direct::mg_box_hide;
+    @sim_world: &ee_sim::World; fn mg_box_queued(group: PanelKey, unit: UnitHandle) = ui15a_direct::mg_box_queued;
     @sim_world: &ee_sim::World; fn hud_icon_bar_update() -> bool = hud_model::refresh_icons;
     @sim_world: &ee_sim::World; fn mg_unit_behavior_is(unit: UnitHandle, behavior: i64) -> bool = ui15a_direct::mg_unit_behavior_is;
     fn mg_object_has_hot_key(index: u32) -> bool = ui14a_direct::mg_object_has_hot_key;

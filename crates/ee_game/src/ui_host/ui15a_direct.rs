@@ -330,7 +330,7 @@ pub(crate) fn world_move_player_to_editor(sim_world: &mut ee_sim::World) {
 
 /// The unit shown in the command panel.
 pub(crate) fn main_group_selected_unit(sim_world: &mut ee_sim::World) -> Option<UnitHandle> {
-    let group = crate::hud::main_form_fields::main_group_key(crate::ui_runtime::ui_objects::main_game_form());
+    let group = crate::hud::main_form_fields::main_group_key(crate::ui_runtime::ui_objects::main_game_form())?;
     crate::hud::main_group_ffi::selected_unit(group, sim_world).map(|unit| unit.0)
 }
 
@@ -1274,13 +1274,13 @@ pub(crate) fn group_conversions(sim_world: &ee_sim::World) -> i32 {
     )[0] as i32
 }
 
-use crate::hud::main_form_fields::{with_group, StatusFields};
+use crate::hud::main_form_fields::{with_group, PanelKey, StatusFields};
 
-pub(crate) fn mg_mode(group: usize) -> crate::hud::command_panel::PanelMode {
+pub(crate) fn mg_mode(group: PanelKey) -> crate::hud::command_panel::PanelMode {
     with_group(group, |g| g.fields.mMode).unwrap_or_default()
 }
 
-pub(crate) fn mg_remove_hot_keys(group: usize) {
+pub(crate) fn mg_remove_hot_keys(group: PanelKey) {
     if let Some(owner) = with_group(group, |g| g.owner) {
         crate::input::hud_shortcuts::live::Shortcuts::for_owner(Some(owner)).clear(2);
     }
@@ -1299,7 +1299,7 @@ pub(crate) fn mg_research_queued(
     )
 }
 
-pub(crate) fn mg_add_hot_key(group: usize, key: HotKey) {
+pub(crate) fn mg_add_hot_key(group: PanelKey, key: HotKey) {
     if let Some(owner) = with_group(group, |g| g.owner) {
         crate::input::hud_shortcuts::live::Shortcuts::for_owner(Some(owner)).copy_command(key);
     }
@@ -1326,7 +1326,7 @@ fn with_box_call(
     });
 }
 
-pub(crate) fn mg_box_fill(group: usize, unit: Option<UnitHandle>, sim_world: &ee_sim::World) {
+pub(crate) fn mg_box_fill(group: PanelKey, unit: Option<UnitHandle>, sim_world: &ee_sim::World) {
     let Some(box_) = with_group(group, |g| g.status.clone()) else { return };
     with_box_call(
         box_,
@@ -1347,7 +1347,7 @@ pub(crate) fn mfb_group_delete(form: Option<FormKey>) {
     crate::hud::main_form_fields::replace_group(form, false);
 }
 
-pub(crate) fn mg_box_refresh(group: usize, unit: UnitHandle, sim_world: &ee_sim::World) {
+pub(crate) fn mg_box_refresh(group: PanelKey, unit: UnitHandle, sim_world: &ee_sim::World) {
     let Some(box_) = with_group(group, |g| g.status.clone()) else { return };
     with_box_call(
         box_,
@@ -1360,7 +1360,7 @@ pub(crate) fn mg_box_refresh(group: usize, unit: UnitHandle, sim_world: &ee_sim:
     );
 }
 
-pub(crate) fn mg_box_hide(group: usize, sim_world: &ee_sim::World) {
+pub(crate) fn mg_box_hide(group: PanelKey, sim_world: &ee_sim::World) {
     let Some(box_) = with_group(group, |g| g.status.clone()) else { return };
     with_box_call(
         box_,
@@ -1373,7 +1373,7 @@ pub(crate) fn mg_box_hide(group: usize, sim_world: &ee_sim::World) {
     );
 }
 
-pub(crate) fn mg_box_queued(group: usize, unit: UnitHandle, sim_world: &ee_sim::World) {
+pub(crate) fn mg_box_queued(group: PanelKey, unit: UnitHandle, sim_world: &ee_sim::World) {
     let Some(box_) = with_group(group, |g| g.status.clone()) else { return };
     let cx = r::complex_of(unit, sim_world);
     with_box_call(
@@ -1686,7 +1686,7 @@ pub(crate) fn uh_intro_media_copy(sim_world: &ee_sim::World) {
 }
 
 /// `new UIHotKey(group->mOwner, *key)` (Rust-allocated `UIHotKey`).
-pub(crate) fn mg_hot_key_copy(group: usize, key: HotKey) -> HotKey {
+pub(crate) fn mg_hot_key_copy(group: PanelKey, key: HotKey) -> HotKey {
     let owner = with_group(group, |g| g.owner);
     crate::ui_runtime::game_event::shortcuts::copy(owner, Some(key))
 }
