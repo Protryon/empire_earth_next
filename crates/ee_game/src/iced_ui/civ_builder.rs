@@ -1195,7 +1195,7 @@ const MAIN_TEXT_CONTROLS: [u32; 12] = [0, 1, 3, 4, 5, 6, 7, 8, 9, 10, 13, 14];
 const NAME_TEXT_CONTROLS: [u32; 3] = [0, 2, 3];
 const SAVE_TEXT_CONTROLS: [u32; 6] = [0, 1, 2, 3, 4, 6];
 const LOAD_TEXT_CONTROLS: [u32; 5] = [0, 1, 2, 3, 4];
-/// The bonus lists' form indexes (`kDbControlCBListBox`).
+/// The bonus lists' form indexes, keys of `dbuicontrols` like the other controls' (`kDbControlCBListBox`).
 const INDEX_AVAILABLE_LIST: u32 = 7;
 const INDEX_PURCHASED_LIST: u32 = 8;
 /// A file dialog's file list's form index.

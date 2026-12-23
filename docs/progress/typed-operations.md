@@ -396,7 +396,7 @@ December 23, on `rust-civ-forms`.
 
 | Was | Now |
 | --- | --- |
-| The builder's forms 7, 15, 16 and 17 as numbers | `BuilderForm`. `BuilderForm::from_id` is asked once, where the screen stack names the form |
+| The builder's forms 7, 15, 16 and 17 as numbers | `BuilderForm`, asked of the screen on top (`BuilderForm::of_screen`) |
 | Texts, labels and hidden controls in maps by (form, control) | fields of `CivBuilderForms`: the title, `ShownPoints`, the two typed texts, `OpenButtons` |
 | `CivUiHost`, which answered the screen by form and control | `Snapshot::read` takes the model itself. `CivTexts` has the two questions left for the game |
 | The screen's actions with a form and a control | with a `NameField`, a `FileDialog` or a `ScrollList` |
@@ -406,3 +406,18 @@ December 23, on `rust-civ-forms`.
 
 - Two faults went with it (PORT_LEARNINGS.md): the points left that stayed hidden after the scenario editor's builder, and the overwrite question that could write over another file.
 - The builder's "rename" button (control 197) is hidden by its table row and nothing shows it. The screen still draws it for the pictures of the tests.
+
+## Thirteenth round: the editor's controls
+
+December 23, on `rust-editor-consts` and `rust-editor-controls`.
+
+| Was | Now |
+| --- | --- |
+| A unit's attributes and how an effect changes them, as numbers | the simulation's enums of attributes and `kinds`' amount modes |
+| The lines of the editor's lists as text cut at `/` | typed lines. A name with a `/` in it no longer breaks its line |
+| The controls of the Players, Instructions, Map, Terrain and Elevation tabs by their ids | fields, rows, sliders and check boxes of each tab (`MapRow`, `TerrainRow`, `ElevationRow`, `PlayerSlider`, `SliderField`, ...). A row's `id()` is the one place that knows its number |
+| The 50 `CTL_*` numbers of the trigger pages | `TriggerField` and `TriggerSlider` in the pages' controls, messages and actions |
+
+- The full pages for Map, Areas and Groups are gone with their three pictures: no player could open them. The tabs of the editor's main screen do their work.
+- Control ids stay where they are keys: of `dbuicontrols` (places, fonts and texts), of the live tests' commands and of the scripted editor's steps with their recorded results.
+- `rust_build.py gate` runs `iced_view_coverage.py --check`, so an enum of views that is renamed, or a view without an entry, stops the gate.

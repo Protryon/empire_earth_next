@@ -33,6 +33,8 @@ use ee_sim::scenario::store::{ScenarioElement, ScenarioLists};
 
 // ---- the form's first rows
 
+// The indexes and ids of the form's controls are keys: of `dbuicontrols`, which places and names them, and of the
+// scripted editor's commands.
 pub(crate) const MINIMAP_INDEX: u32 = 0;
 pub(crate) const MINIMAP_ID: u32 = 8;
 pub(crate) const PLAYER_INDEX: u32 = 1;

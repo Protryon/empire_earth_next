@@ -19,7 +19,7 @@ use ee_base::string_ids::IDS_SPECIAL_POWERS;
 
 /// Form ID (`dbuiforms.csv`, `predefined_civ_form`).
 pub const FORM_CIV_CHOICE: u32 = 35;
-/// Toolkit control indices (`dbuicontrols.csv`, form 35).
+/// The controls' indices: keys of `dbuicontrols.csv` (form 35), which has their places and fonts.
 pub const CTL_CANCEL: u32 = 0;
 pub const CTL_OK: u32 = 1;
 pub const CTL_CIV_LIST: u32 = 3;

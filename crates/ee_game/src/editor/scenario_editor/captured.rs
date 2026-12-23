@@ -128,7 +128,7 @@ enum TabCall {
     SelectName = 8,
 }
 
-// the editor's control ids
+// The editor's control ids: keys of `dbuicontrols`, and what the recorded cases click.
 const SE_OBJECT_UNITS_RADIO: u32 = 0x834;
 pub(super) const SE_CONDITION_AMOUNT: u32 = 0x910;
 const SE_CONDITION_USE_AMOUNT: u32 = 0x91a;

@@ -35,7 +35,6 @@ pub(crate) const ERROR_FAILED: i32 = 3;
 const ERROR_NOT_ALLOWED: i32 = 0xd;
 const ERROR_INVALID_NAME: i32 = 9;
 
-
 /// A string of the language: the text even when `GetString` fails (what the lookup left).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct LangString {

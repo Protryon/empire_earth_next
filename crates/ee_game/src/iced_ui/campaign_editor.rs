@@ -27,7 +27,7 @@ use crate::menu::campaign_editor::{
 /// The campaign editor's form id (`dbuiforms.csv`, `campaign_editor_form`).
 pub const FORM_CAMPAIGN_EDITOR: u32 = 24;
 
-// Control IDs on `campaign_editor_form` (`menu/campaign_editor.rs`, `dbuicontrols.csv`).
+// The controls' ids: keys of `dbuicontrols.csv` (`campaign_editor_form`), which has their places and fonts.
 pub const CTL_NAME_EDIT: u32 = 2;
 pub const CTL_AUTHOR_EDIT: u32 = 3;
 pub const CTL_EMAIL_EDIT: u32 = 7;

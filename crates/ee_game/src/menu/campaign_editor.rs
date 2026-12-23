@@ -72,7 +72,7 @@ pub enum ControlKind {
     Combo,
 }
 
-// the form's controls (ee/EEUIManager.h EECampaignEditorControl) and strings (ee/EEStringIDs.h)
+// The form's controls: keys of `dbuicontrols` (`campaign_editor_form`).
 const NAME_EDIT: u32 = 2;
 const AUTHOR_EDIT: u32 = 3;
 const EMAIL_EDIT: u32 = 7;
