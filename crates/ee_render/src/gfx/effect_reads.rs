@@ -359,7 +359,7 @@ pub struct EffectUnit<'a> {
 
 impl<'a> EffectUnit<'a> {
     fn linked(self, u: &UnitView<'_>) -> Self {
-        Self { handle: UnitHandle::from_u64(u.handle()), id: u.unit_id(), ..self }
+        Self { handle: Some(u.key()), id: u.unit_id(), ..self }
     }
 
     pub(crate) fn with_views<R>(self, sim_world: &ee_sim::World, f: impl FnOnce(EffectViews<'_>) -> R) -> R {
@@ -501,7 +501,7 @@ impl Ask<'_> {
                 let stats = c.stats().expect("the unit's stats");
                 let ratio =
                     (!c.is_built()).then(|| c.hit_points() as i32 as f32 / stats.max_hit_points() as i32 as f32);
-                (UnitHandle::from_u64(c.handle()), animation(&c), physical(&c).location, stats.scale(), ratio)
+                (Some(c.key()), animation(&c), physical(&c).location, stats.scale(), ratio)
             });
             (p, elevation)
         });
@@ -644,8 +644,7 @@ impl Ask<'_> {
         move_to: impl FnOnce(&mut EeGfxEffectRecord, Ge3DPoint),
         sim_world: &ee_sim::World,
     ) {
-        let (handle, p, a) =
-            self.view_complex(|c| (UnitHandle::from_u64(c.handle()), physical(&c), animation(&c)), sim_world);
+        let (handle, p, a) = self.view_complex(|c| (Some(c.key()), physical(&c), animation(&c)), sim_world);
         let graphic = self.graphic_of(handle, sim_world);
         let mut location = p.location;
         if let Some(list) = graphic.as_ref().and_then(|g| g.tag_points(a, TagKind::FOLLOW)).filter(|l| !l.is_empty()) {
@@ -709,14 +708,7 @@ impl Ask<'_> {
     pub fn vent_points(&self, tag: i32, sim_world: &ee_sim::World) -> EeGfxVentPoints {
         let graphic = self.graphic_of(self.unit.handle, sim_world);
         let (c, a, location, scale) = self.view_complex(
-            |c| {
-                (
-                    UnitHandle::from_u64(c.handle()),
-                    animation(&c),
-                    physical(&c).location,
-                    c.stats().expect("the unit's stats").scale(),
-                )
-            },
+            |c| (Some(c.key()), animation(&c), physical(&c).location, c.stats().expect("the unit's stats").scale()),
             sim_world,
         );
         let from = graphic.as_ref().and_then(|g| g.tag_points(a, TagKind::VENT)).expect("the vents");
@@ -897,8 +889,7 @@ impl Ask<'_> {
     /// A random one of the unit's tag points of `kind` (the unit itself without any; `EEE2DShockwave::SetUp`,
     /// 0xe6259): the effects' random draw only when there are points
     pub fn spawn_point(&self, kind: TagKind, sim_world: &ee_sim::World) -> Ge3DPoint {
-        let (c, p, a) =
-            self.view_complex(|c| (UnitHandle::from_u64(c.handle()), physical(&c), animation(&c)), sim_world);
+        let (c, p, a) = self.view_complex(|c| (Some(c.key()), physical(&c), animation(&c)), sim_world);
         let graphic = self.graphic_of(c, sim_world);
         let mut t = p.location;
         match graphic.as_ref().and_then(|g| g.tag_points(a, kind)).filter(|l| !l.is_empty()) {
@@ -919,9 +910,8 @@ impl Ask<'_> {
         if self.unit.handle.is_none() {
             return 0;
         }
-        let Some((c, a)) = self
-            .unit
-            .read(sim_world, |w, u| u.complex_unit_in(w).map(|c| (UnitHandle::from_u64(c.handle()), animation(&c))))
+        let Some((c, a)) =
+            self.unit.read(sim_world, |w, u| u.complex_unit_in(w).map(|c| (Some(c.key()), animation(&c))))
         else {
             return 0;
         };
@@ -933,9 +923,10 @@ impl Ask<'_> {
         if self.unit.handle.is_none() {
             return EeGfx2DPoint::default();
         }
-        let Some((c, p, a)) = self.unit.read(sim_world, |w, u| {
-            u.complex_unit_in(w).map(|c| (UnitHandle::from_u64(c.handle()), physical(&c), animation(&c)))
-        }) else {
+        let Some((c, p, a)) = self
+            .unit
+            .read(sim_world, |w, u| u.complex_unit_in(w).map(|c| (Some(c.key()), physical(&c), animation(&c))))
+        else {
             return EeGfx2DPoint::default();
         };
         let graphic = self.graphic_of(c, sim_world);
@@ -984,7 +975,7 @@ impl Ask<'_> {
         let (tags, place, complex) = self.unit.read(sim_world, |world, u| {
             if let Some(c) = u.complex_unit_in(world) {
                 let p = physical(&c);
-                (animation(&c), position(&p.location), UnitHandle::from_u64(c.handle()).map(|handle| (handle, p)))
+                (animation(&c), position(&p.location), Some((c.key(), p)))
             } else {
                 let class = u.class_in(world).expect("the unit's class");
                 let (x, y) = u.tile_xy();

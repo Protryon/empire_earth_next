@@ -53,7 +53,7 @@ impl crate::units::uai_cond::UaiHost for crate::units::cls_host::ClsGame<'_> {
     fn set_goal(&mut self, unit: UnitHandle, goal: GoalId, keep: bool, sim_world: &mut crate::World) {
         crate::units::goals::unit_set_goal_in(
             self.owner,
-            unit.raw_u64(),
+            unit,
             goals::QueueEntry { index: 0, goal: Some(goal) },
             keep,
             sim_world,

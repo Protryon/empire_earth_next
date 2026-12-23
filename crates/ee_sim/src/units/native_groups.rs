@@ -87,9 +87,7 @@ fn install(
                 .player_key(owner)
                 .and_then(|owner| player_unit_in(world, owner, id.raw()))
                 .ok_or("missing native group member")?;
-            if unit.rts.mPlayer != Some(owner)
-                || world.units().get_by_saved(id).map(|u| u.as_handle()) != Some(unit.as_handle())
-            {
+            if unit.rts.mPlayer != Some(owner) || world.units().get_by_saved(id).and_then(|u| u.key()) != unit.key() {
                 return Err("mismatched native group owner");
             }
             // The live loader follows mComplexUnit and skips an absent link.

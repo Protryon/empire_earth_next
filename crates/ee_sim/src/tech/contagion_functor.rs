@@ -419,9 +419,9 @@ enum FollowUp {
 
 impl Victim {
     fn carried(self, world: &World) -> bool {
-        self.complex.and_then(|id| world.units().get(id)).is_some_and(|cx| {
-            crate::units::cu_inline::outermost_carrier(world.units(), cx).as_handle() != cx.as_handle()
-        })
+        self.complex
+            .and_then(|id| world.units().get(id))
+            .is_some_and(|cx| crate::units::cu_inline::outermost_carrier(world.units(), cx).key() != cx.key())
     }
 
     /// Resolve the original generation after any effect delivery. Capture

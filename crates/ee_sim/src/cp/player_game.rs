@@ -1205,7 +1205,7 @@ impl GoalCallback {
                 let new = crate::units::goal_calls::unload_in(
                     owner,
                     true,
-                    unit.raw_u64(),
+                    unit,
                     [gio.i[0] as i32, gio.i[1] as i32],
                     sim_world,
                 );
@@ -1219,7 +1219,7 @@ impl GoalCallback {
                 {
                     crate::units::goals::unit_queue_goal_in(
                         owner,
-                        unit.raw_u64(),
+                        unit,
                         crate::units::goals::QueueEntry { index: 0, goal: Some(new) },
                         sim_world,
                     );

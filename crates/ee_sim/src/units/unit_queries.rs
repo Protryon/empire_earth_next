@@ -52,7 +52,7 @@ impl<'w> Target<'w> {
     }
 
     pub(super) fn stats(&self) -> Option<&'w crate::world::stats_fields::EeUnitsUnitClassUpgradeFields> {
-        Some(&self.world.upgrade(self.unit()?.unit.mStats?.raw_u64())?.fields)
+        Some(&self.world.upgrade(self.unit()?.unit.mStats?)?.fields)
     }
 
     pub(crate) fn view(&self) -> Option<UnitView<'w>> {

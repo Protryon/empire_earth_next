@@ -382,7 +382,7 @@ impl Pass {
                 match orders.pending.take() {
                     Some(Pending::Replacement(done)) => done.finish(world),
                     Some(Pending::Tint(unit)) => {
-                        crate::units::uc_body::UnitEdit::Tinted(true).apply_in(world, unit.raw_u64());
+                        crate::units::uc_body::UnitEdit::Tinted(true).apply_in(world, unit);
                     }
                     None => {}
                 }

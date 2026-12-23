@@ -353,8 +353,7 @@ mod live {
             }
             // heal, explore, unload, disband
             let g = s.group(&all, 2, sim_world);
-            let goal =
-                SweepGoal::Ready(goal_calls::heal_in(arena, true, mobile.last().expect("a unit").raw_u64(), sim_world));
+            let goal = SweepGoal::Ready(goal_calls::heal_in(arena, true, mobile.last().expect("a unit"), sim_world));
             s.run(g, goal, ACTION_HEAL_UNIT, false, false, sim_world);
             s.record(g, &all, &[], sim_world);
             let g = s.group(&all, 3, sim_world);
@@ -365,7 +364,7 @@ mod live {
             let goal = SweepGoal::Ready(goal_calls::unload_in(
                 arena,
                 true,
-                mobile[0].raw_u64(),
+                mobile[0],
                 [tx as f32 as i32, ty as f32 as i32],
                 sim_world,
             ));

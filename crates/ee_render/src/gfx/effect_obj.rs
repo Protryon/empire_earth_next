@@ -1365,9 +1365,8 @@ fn create_parts(
 /// location (`EEE2DFire::UpdatePart`; nothing without a complex unit).
 fn part_follow(token: EffectScope<'_>, ask: &EeGfxEffectAsk, index: u32, sim_world: &ee_sim::World) -> EeGfx2DPoint {
     let unit = attached_unit(token, &ask.head());
-    let physical = unit.read(sim_world, |w, u| {
-        u.complex_unit_in(w).map(|c| (UnitHandle::from_u64(c.handle()), effect_reads::physical(&c)))
-    });
+    let physical =
+        unit.read(sim_world, |w, u| u.complex_unit_in(w).map(|c| (Some(c.key()), effect_reads::physical(&c))));
     let Some((complex, p)) = physical else { return EeGfx2DPoint::default() };
     let tag = ask.parts.borrow()[index as usize].tag;
     let mut offset = Ge3DPoint::default();

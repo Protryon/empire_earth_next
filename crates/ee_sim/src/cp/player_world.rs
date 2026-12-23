@@ -16,7 +16,7 @@ pub(crate) fn clear_goals(
 ) {
     crate::units::cu_misc::clear_goal_queue(
         &mut crate::units::cu_body::game::Game::for_owner(owner),
-        unit.raw_u64(),
+        unit,
         0,
         sim_world,
     );

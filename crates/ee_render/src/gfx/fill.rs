@@ -374,7 +374,7 @@ pub fn fill_unit_fields<H: FillHost>(
                 bars(world, unit, c, current, out);
                 host.select();
             }
-        } else if frame.pointed.is_some_and(|pointed| pointed.raw_u64() == unit.handle()) {
+        } else if frame.pointed == Some(unit.key()) {
             out.set_name(&host.stats_name(ch));
             bars(world, unit, c, current, out);
             host.point_at();

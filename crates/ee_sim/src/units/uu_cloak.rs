@@ -79,7 +79,7 @@ impl Appearance {
                 crate::world::WorldView::from_world(w).and_then(|v| v.current_player()).map(|p| p.key())
             {
                 state.enemy = Some(viewer) != crate::units::rec::player_key_in(w, u.rts_fields().mPlayer)
-                    && crate::units::cu_records::Query::StanceToward(Some(viewer)).get(w, u.handle()) != 0
+                    && crate::units::cu_records::Query::StanceToward(Some(viewer)).get(w, u.key()) != 0
                     && !w.player_id_of_addr(viewer).and_then(|id| w.player(id)).is_some_and(|p| p.rts.mObserverMode);
             }
         }

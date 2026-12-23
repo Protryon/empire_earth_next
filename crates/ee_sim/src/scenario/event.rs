@@ -1060,7 +1060,7 @@ impl EventEdits for crate::World {
         }
         // Restore the last replacement even if there is no next unit.
         if let Some(unit) = walk.restore.take() {
-            crate::units::uc_body::UnitEdit::RestoreBehavior.apply_in(self, unit.raw_u64());
+            crate::units::uc_body::UnitEdit::RestoreBehavior.apply_in(self, unit);
         }
         walk.units.next().map(|u| (u, EventUnit::read(self, u)))
     }

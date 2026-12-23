@@ -38,7 +38,7 @@ impl Pose {
         placement: Option<Ge3DPoint>,
     ) -> Self {
         let at = placement.unwrap_or_else(|| {
-            let [x, y, z] = unit_geom::position_of_in(world, unit.as_handle());
+            let [x, y, z] = unit_geom::position_of_in(world, unit.key());
             Ge3DPoint::new(x, y, z)
         });
         let height = EffectHeight::read(world, unit.key(), Some(unit));

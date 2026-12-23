@@ -399,7 +399,7 @@ impl AgHost for AgGame<'_> {
         );
     }
     fn clear_goal_queue(&mut self, u: UnitHandle, q: u32, sim_world: &mut crate::World) {
-        cu_misc::clear_goal_queue(&mut ComplexUnitGame::for_owner(self.owner), u.raw_u64(), i64::from(q), sim_world);
+        cu_misc::clear_goal_queue(&mut ComplexUnitGame::for_owner(self.owner), u, i64::from(q), sim_world);
     }
     fn clear_goals(&mut self, u: UnitHandle, q: u32, sim_world: &mut crate::World) {
         super::cu_life::clear_goals(
@@ -412,23 +412,23 @@ impl AgHost for AgGame<'_> {
     fn queue_goal(&mut self, u: UnitHandle, entry: QueueEntry, sim_world: &mut crate::World) {
         goals::queue_and_refresh(
             self.owner,
-            super::unit_queries::UnitQueries { unit: u.raw_u64(), class: None },
+            super::unit_queries::UnitQueries { unit: u, class: None },
             entry,
             sim_world,
         );
     }
     fn set_flight_goal(&mut self, unit: UnitHandle, goal: GoalId, sim_world: &mut crate::World) -> i32 {
-        goals::QueuePass::flight(goal).run(self.owner, unit.raw_u64(), sim_world).command() as i32
+        goals::QueuePass::flight(goal).run(self.owner, unit, sim_world).command() as i32
     }
     fn set_goal(&mut self, u: UnitHandle, entry: QueueEntry, sim_world: &mut crate::World) {
-        goals::unit_set_goal_in(self.owner, u.raw_u64(), entry, false, sim_world);
+        goals::unit_set_goal_in(self.owner, u, entry, false, sim_world);
     }
     fn queue_add(&mut self, u: UnitHandle, entry: QueueEntry, sim_world: &mut crate::World) {
         // `mGoalQueues[q].Add(goal)` (goals.rs)
         self.queue_goal(u, entry, sim_world);
     }
     fn add_time(&mut self, u: UnitHandle, sim_world: &mut crate::World) {
-        goals::change_timer_in(self.owner, u.raw_u64(), 1, goals::TimerUpdate::Extend { delay: 1 }, sim_world);
+        goals::change_timer_in(self.owner, u, 1, goals::TimerUpdate::Extend { delay: 1 }, sim_world);
     }
     fn act(&mut self, u: UnitHandle, action: i32, sim_world: &mut crate::World) {
         super::cu_body::start_action(
@@ -474,7 +474,7 @@ impl AgHost for AgGame<'_> {
     ) -> (ag::FormationPlace, Option<GoalId>) {
         self.owner.update_in(sim_world, |world| {
             let place = ag::FormationPlace::read(world, unit, group, index);
-            UnitEdit::Formation { slot: place.slot, rank }.apply_in(world, unit.raw_u64());
+            UnitEdit::Formation { slot: place.slot, rank }.apply_in(world, unit);
             let goal = place.location(slot).map(|l| {
                 crate::units::goal_obj::GoalSeed::Location(l.into())
                     .insert_in(world, l.b1c)
@@ -523,7 +523,7 @@ impl AgHost for AgGame<'_> {
         crate::units::goal_calls::goal_new_location_in(self.owner, l.b1c, l.into(), sim_world)
     }
     fn new_unload(&mut self, u: UnitHandle, [x, y]: [i32; 2], sim_world: &mut crate::World) -> GoalId {
-        crate::units::goal_calls::unload_in(self.owner, true, u.raw_u64(), [x, y], sim_world)
+        crate::units::goal_calls::unload_in(self.owner, true, u, [x, y], sim_world)
     }
     fn can_unload_at_destination(&mut self, goal: GoalId, sim_world: &mut crate::World) -> bool {
         super::goal_obj::invoke_in(

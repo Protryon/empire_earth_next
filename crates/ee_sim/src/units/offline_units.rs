@@ -400,7 +400,6 @@ impl UnitArchive {
             {
                 return Err("inconsistent unit ID");
             }
-            let handle = u.as_handle();
             let unit = u.key();
             let live = crate::units::ffi::UnitLookup::Live.resolve_in(world, id.raw());
             // A retained native ghost has only the lookup registration.
@@ -524,11 +523,12 @@ impl UnitArchive {
                 class,
                 previous: r.mPrevious.map(linked).transpose()?,
                 next: r.mNext.map(linked).transpose()?,
-                first: seat.objects.mFirstUnit.is_some_and(|u| u.raw_u64() == handle),
-                last: seat.objects.mLastUnit.is_some_and(|u| u.raw_u64() == handle),
+                first: seat.objects.mFirstUnit == unit,
+                last: seat.objects.mLastUnit == unit,
                 registered: entry.saved_id.is_some(),
                 indexed: crate::units::player_units::player_unit_in(world, seat.handle(), id.raw())
-                    .is_some_and(|found| found.as_handle() == handle),
+                    .and_then(|found| found.key())
+                    == unit,
             };
             rows.insert(
                 id,

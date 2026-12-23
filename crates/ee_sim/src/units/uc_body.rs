@@ -341,7 +341,7 @@ impl UnitEdit {
                 let part = world.units().get(part)?;
                 let mut t = part.physical_model.location;
                 t.set_orientation(ee_base::math::transform::RotationOrder::Ypr, yaw, 0.0, 0.0);
-                let handle = part.as_handle();
+                let handle = part.key();
                 return Self::Transform(t.m).apply_in(world, handle);
             }
             Self::LandResources(class) => {
