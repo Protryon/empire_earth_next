@@ -11,6 +11,12 @@ The towns ended the matched comparisons with 53 more workers and 73
 more soldiers. Combat deaths among citizens fell by six overall and
 rose outside the core. One losing town lasted 31 minutes longer.
 
+[Together with the upgrade change](CLASSIC_MILITIA_COUNTS.md#both-changes-together),
+16 further starts had 62 fewer citizen deaths, 45 fewer soldier
+losses and 24,942 more deposits. One town gained 44,492 deposits
+and finished three ages ahead of its previous run. All 16 reached
+the time limit either way.
+
 ## Getting more from a large army
 
 From Copper on, Classic can [buy a first level of attack or hit points](CLASSIC_ARMY_PRICES.md)

@@ -19,6 +19,7 @@ end
 local function hit(test, expected)
     local orders = {}
     local seen = test.seen or {4}
+    units[2].range = test.range or 0
     local m = {
         me=2, town_x=30, town_y=1, cp={era=test.era or ERA.copper},
         t={sees_all=not test.fog, deathmatch=test.dm, personality={militia=true, militia_towers=true}},
@@ -36,6 +37,7 @@ local function hit(test, expected)
             assert(q.player == 3 and q.near[3] == 10)
             return seen
         end,
+        can_hurt = function() return not test.harmless end,
         keys = function(t)
             local ids = {}
             for id in pairs(t) do ids[#ids+1] = id end
@@ -56,7 +58,7 @@ local function hit(test, expected)
         ai.enemy_force = function(player, x, y, radius)
             assert(not test.fog and player == 3 and x == 1 and y == 1 and radius == 10)
             -- Favorable odds even with a worker alone.
-            return test.count, 15, 3
+            return test.count, test.hp or 15, 3
         end
     end
     M.on_events(m, {{kind="attacked", unit=1, attacker=4}}, 0)
@@ -77,4 +79,10 @@ hit({fog=true, count=9}, "fight 1")
 hit({dm=true, count=9}, "fight 1")
 hit({era=ERA.stone, count=9}, "fight 1")
 hit({era=ERA.bronze, count=3, seen={4,5}}, "run 1")
+if arg[2] == "reach" then
+    -- The tower is sqrt(2) tiles from the enemy. It tips the odds.
+    hit({count=1, hp=60, tower=true, range=141}, "run 1")
+    hit({count=1, hp=60, tower=true, range=142}, "fight 1")
+    hit({count=1, hp=60, tower=true, range=142, harmless=true}, "run 1")
+end
 print("Checked large raids, visible targets, towers, soldiers, fog, empty reports, Stone and Deathmatch")

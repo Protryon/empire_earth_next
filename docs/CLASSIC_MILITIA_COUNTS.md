@@ -175,3 +175,81 @@ done
 python3 -I "$p/militia_decisions_tests.py"
 lua "$p/militia_counts_tests.lua" "$work/scripts/rallycount/classic_lua/militia.lua"
 ```
+
+## Can a tower fire at the attacker?
+
+In the force observer, 12 mobilizations against at most two attackers
+needed tower support for favorable odds despite incomplete coverage.
+These accounted for 84 selections and 12 deaths within a minute.
+I tried counting only towers that could hit at least one of those
+attackers within current weapon range. This test keeps the
+large-raid correction.
+
+Across [three replays](classic_pressure_rallyreach.csv), requiring
+coverage saved 20 citizens on 1015 but cost seven each on 1013 and
+1030 compared with the correction alone. The towns had seven fewer
+workers, nine fewer soldiers and 396 extra deposits in total. On
+[four more](classic_pressure_reachcrew.csv) all simulation samples
+matched the corrected rule without the coverage test. Keep this
+extra check off. A target currently outside tower range can still
+enter it when pursuing workers.
+
+## Both changes together
+
+On [16 further Prehistoric starts](classic_pressure_steelguard.csv)
+the militia correction and [army upgrades](CLASSIC_ARMY_PRICES.md)
+faced Classic from `87e1cd9885`. Only the chosen player's scripts
+changed between games. Eleven games diverged, eight first at an
+upgrade and three at a militia response. Later events can involve
+both changes. All games reached the 150-minute limit on both sides.
+Each version reached Bronze on 15 maps. This set tells us little
+about winning.
+
+| Across all 16 | Before | Both changes |
+|---|---:|---:|
+| Citizens killed in combat | 1,024 | 962 |
+| Workers | 1,869 | 1,960 |
+| Soldiers | 729 | 788 |
+| Soldiers lost | 3,189 | 3,144 |
+| Military exchange | −170 | +330 |
+| Food deposited | 661,088 | 687,827 |
+| All deposits | 1,677,101 | 1,702,043 |
+| [Spending on improvements](classic_pressure_steelguard_spend.csv) | 10,189 | 14,586 |
+
+On 1060 the first difference was an attack upgrade for 23 Bowmen
+and another for 18 Spearmen at 62m35s. This town ended three ages
+ahead of its previous game. It contributed 90 of the 91 extra workers
+and 44,492 extra deposits. Without it the change was 19,550 fewer
+deposits, 14 fewer citizen deaths, 48 more soldier deaths and 19 more
+soldiers left. On 1057 alone the town deposited 19,649 less and
+ended with 39 fewer soldiers. These swings warrant watching individual
+towns as well as totals.
+
+Run the following after the reproduction above. Use the `rallysize`
+rows from the same three games for the comparison against
+`rallyreach`. The only difference between `rallysize` and
+`rallycount` is a comment and logging.
+
+```bash
+group_base eff284910c
+branch45 "$cohort" rallyshots rallyreach '1013 2 115' '1015 1 134'
+group_base 87e1cd9885
+branch45 "$forts" rallyshots rallyreach '1030 2 128'
+field_score rallyreach rallyshots rallyreach 1013 1015 1030
+branch45 "$towns" reachcrew 'rallycount rallyreach' '1042 2 99' '1046 2 128' '1047 2 83' '1051 2 97'
+field_score reachcrew reachcrew 'rallycount rallyreach' 1042 1046 1047 1051
+for n in 1042 1046 1047 1051; do
+    cmp "$work/reachcrew/"{rallycount,rallyreach}/"$n/ticks"
+done
+steel=$work/steel
+for n in {1057..1072}; do
+    seat=$((1 + (n % 4) / 2))
+    play_pressure "$steel" selfplan "$n" "$seat" 9000 2700000
+    play_pressure "$steel" steelguard "$n" "$seat" 9000
+done
+militia_score "$steel" steelguard 'army militia' {1057..1072}
+for name in rallyreach reachcrew steelguard{,_spend}; do
+    cmp "$work/$name.csv" "docs/classic_pressure_$name.csv"
+done
+lua "$p/militia_counts_tests.lua" "$work/scripts/rallyreach/classic_lua/militia.lua" reach
+```
