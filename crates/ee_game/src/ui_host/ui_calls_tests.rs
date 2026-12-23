@@ -54,7 +54,7 @@ fn updates_the_interface() {
     update_interface(&mut f, |f, _| f.actions_process(), world);
     assert_eq!(
         f.calls(),
-        "keyboard_refresh()\nmouse_input_lock_enter()\nmouse_refresh()\nmouse_update()\nmouse_input_lock_leave()\n\
+        "keyboard_refresh()\nmouse_refresh_and_update()\n\
          world_read_lock()\nlobby_shown()\nmanager_update_ui()\nworld_read_unlock()\nactions_process()"
     );
     let mut f = Fake::default();
