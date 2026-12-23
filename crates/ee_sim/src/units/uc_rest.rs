@@ -847,7 +847,7 @@ pub mod game {
                 |world| {
                     let range = range.resolve(world, unit);
                     let at = crate::units::unit_geom::position_of_in(world, unit);
-                    UnitHandle::list(crate::units::uu_ffi::units_near_in(world, at, range))
+                    crate::units::uu_ffi::units_near_in(world, at, range)
                 },
                 sim_world,
             )

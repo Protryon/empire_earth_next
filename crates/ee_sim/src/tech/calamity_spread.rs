@@ -115,7 +115,7 @@ pub(super) fn apply_in(
         drop(tiles(world, step));
         let at = step.links.mTargetLocation;
         let radius = step.class.radius_tiles as f32;
-        UnitHandle::list(crate::units::uu_ffi::units_in_radius_in(world, [at.x, at.y], radius))
+        crate::units::uu_ffi::units_in_radius_in(world, [at.x, at.y], radius)
     });
     #[cfg(test)]
     let units = candidates.as_mut().expect("unit fixtures supply the radius snapshot");

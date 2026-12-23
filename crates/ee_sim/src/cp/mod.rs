@@ -199,15 +199,6 @@ impl Selection for LiveUnit {
     }
 }
 
-/// Runs a list function of `units` that still takes numbers on a list of handles.
-fn with_unit_numbers<R>(units: &mut Vec<UnitHandle>, f: impl FnOnce(&mut Vec<u64>) -> R) -> R {
-    let mut numbers = units.iter().map(|unit| unit.raw_u64()).collect();
-    let result = f(&mut numbers);
-    units.clear();
-    units.extend(numbers.into_iter().filter_map(UnitHandle::from_u64));
-    result
-}
-
 /// Read a unit and its links in `world` together. Only owned facts may cross
 /// the surrounding world borrow; run script, placement and goal callbacks after it ends.
 #[cfg_attr(test, allow(dead_code))]

@@ -18,7 +18,7 @@ use ee_base::math::um::floor;
 
 /// `EEGetUnitsNearTile` (0x24c003): the units on the tiles within `radius` of the point whose position (a complex
 /// unit's location, else its tile's centre) lies within it too.
-pub fn units_near_tile(h: &mut dyn PlacementReader, center: [f32; 3], radius: f32) -> Vec<u64> {
+pub fn units_near_tile(h: &mut dyn PlacementReader, center: [f32; 3], radius: f32) -> Vec<UnitHandle> {
     let squared = radius * radius;
     let mut tiles = Vec::new();
     tiles_near_point(center[0], center[1], radius, &mut tiles);
@@ -26,7 +26,7 @@ pub fn units_near_tile(h: &mut dyn PlacementReader, center: [f32; 3], radius: f3
     units_on_tiles_in(h, &tiles, &mut units);
     let c = Ge2DPoint { x: center[0], y: center[1] };
     units.retain(|&u| {
-        let unit = h.record(UnitHandle::from_u64(u));
+        let unit = h.record(Some(u));
         let p = if unit.0.complex.is_none() {
             Ge2DPoint { x: unit.tile_x() as f32 + 0.5, y: unit.tile_y() as f32 + 0.5 }
         } else {

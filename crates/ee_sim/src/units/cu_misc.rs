@@ -889,7 +889,7 @@ pub fn set_gathered_resource<H: CuHost + ?Sized>(
 
 struct WaitingSearch {
     old: Option<UnitHandle>,
-    units: Vec<u64>,
+    units: Vec<UnitHandle>,
     sample: f32,
 }
 

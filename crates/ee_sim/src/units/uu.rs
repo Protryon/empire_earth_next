@@ -411,9 +411,10 @@ pub trait PlacementReader {
     fn map_handle(&mut self) -> u64;
     fn tile_handle(&mut self, map: u64, at: Tile) -> u64;
     fn class_at(&mut self, slot: usize) -> Option<EeUnitsUuClass>;
-    fn occupants(&mut self, map: u64, at: Tile) -> Vec<u64>;
+    /// Every place of the tile's list, in its order: `None` for a unit that is gone.
+    fn occupants(&mut self, map: u64, at: Tile) -> Vec<Option<UnitHandle>>;
     /// Editor placement keeps the original tile even if a callback switches the active map.
-    fn tile_occupants(&mut self, tile: u64) -> Vec<u64>;
+    fn tile_occupants(&mut self, tile: u64) -> Vec<Option<UnitHandle>>;
     fn placed(&mut self, obj: Option<UnitHandle>, overlap: Option<Overlap>) -> (EeUnitsUuUnit, bool);
     fn reservation(&mut self, group: u64, point: [f32; 3]) -> bool;
     fn gate_points(&mut self, gate: Option<UnitHandle>) -> [[f32; 3]; 2];
@@ -540,10 +541,10 @@ impl PlacementReader for super::uu_cases::View<'_> {
         let class = crate::units::rec::ClassRef::at(slot)?.resolve(self.0)?;
         Some(class_record(&ClassView::from_class(class)))
     }
-    fn tile_occupants(&mut self, tile: u64) -> Vec<u64> {
+    fn tile_occupants(&mut self, tile: u64) -> Vec<Option<UnitHandle>> {
         super::rec::TileSource::Handle(tile).unit_handles_in(self.0).unwrap_or_default()
     }
-    fn occupants(&mut self, map: u64, [x, y]: Tile) -> Vec<u64> {
+    fn occupants(&mut self, map: u64, [x, y]: Tile) -> Vec<Option<UnitHandle>> {
         // A published map can differ from the active editor map. Match
         // the original GetTile handle check before walking the tile.
         let Some(tile) =
@@ -551,7 +552,7 @@ impl PlacementReader for super::uu_cases::View<'_> {
         else {
             return Vec::new();
         };
-        crate::world::TileView::from_tile(tile).units_in(self.0).map(|u| u.map_or(0, |u| u.handle())).collect()
+        crate::world::TileView::from_tile(tile).units_in(self.0).map(|u| u.map(|u| u.key())).collect()
     }
     fn placed(&mut self, obj: Option<UnitHandle>, overlap: Option<Overlap>) -> (EeUnitsUuUnit, bool) {
         inspect_unit(self.0, obj, overlap)
@@ -663,16 +664,16 @@ impl<H: UuHost> PlacementReader for H {
         let sim_world = &mut crate::World::new();
         Some(self.class_of_type(slot as i32, sim_world))
     }
-    fn tile_occupants(&mut self, tile: u64) -> Vec<u64> {
-        units_of(self, tile)
+    fn tile_occupants(&mut self, tile: u64) -> Vec<Option<UnitHandle>> {
+        self.tile_units(tile)
     }
-    fn occupants(&mut self, map: u64, [x, y]: Tile) -> Vec<u64> {
+    fn occupants(&mut self, map: u64, [x, y]: Tile) -> Vec<Option<UnitHandle>> {
         let sim_world = &mut crate::World::new();
         let tile = self.map_tile(map, x, y, sim_world);
         if tile == 0 {
             Vec::new()
         } else {
-            units_of(self, tile)
+            self.tile_units(tile)
         }
     }
     fn placed(&mut self, obj: Option<UnitHandle>, overlap: Option<Overlap>) -> (EeUnitsUuUnit, bool) {
@@ -779,9 +780,9 @@ pub trait UuHost {
     fn tile_terrain(&mut self, tile: u64) -> i32;
     #[cfg(test)]
     fn tile_height(&mut self, tile: u64) -> f32;
-    /// the tile's unit list in node order (`mUnits`, `mNext`): each node's unit (0 for a NULL one)
+    /// the tile's unit list in node order (`mUnits`, `mNext`): each node's unit
     #[cfg(test)]
-    fn tile_units(&mut self, tile: u64, out: &mut Vec<u64>);
+    fn tile_units(&mut self, tile: u64) -> Vec<Option<UnitHandle>>;
     /// `RTSMap::IsEdgeTile(x, y)`
     fn is_edge_tile(&mut self, x: i32, y: i32, sim_world: &crate::World) -> bool;
     /// `map->GetNumRaisedCorners(x, y)`, `map->mTerrainMesh.GetZ(x, y)`, `GetMeshZ(x, y)`
@@ -875,13 +876,6 @@ pub trait UuHost {
     fn gate_ends(&mut self, gate: Option<UnitHandle>) -> [[f32; 3]; 2];
 }
 
-#[cfg(test)]
-fn units_of(h: &mut (impl UuHost + ?Sized), tile: u64) -> Vec<u64> {
-    let mut units = Vec::new();
-    h.tile_units(tile, &mut units);
-    units
-}
-
 // ---- the rings ----
 
 /// `EEIsCornerBlocked` (0x246edc): whether both tiles hold a wall piece (each list read until its first wall, or a
@@ -906,8 +900,8 @@ pub(super) fn corner_blocked_in(reader: &mut dyn PlacementReader, first: Tile, s
         reader
             .occupants(map, at)
             .into_iter()
-            .take_while(|&unit| unit != 0)
-            .any(|unit| reader.record(UnitHandle::from_u64(unit)).class().is_wall())
+            .map_while(|unit| unit)
+            .any(|unit| reader.record(Some(unit)).class().is_wall())
     };
     let a = wall(first);
     let b = wall(second);
@@ -1112,20 +1106,23 @@ pub(super) fn combine_rings(origin: [f32; 3], inner: Vec<Tile>, mut outer: Vec<T
 // ---- the units on tiles ----
 
 /// `EEGetUnitsOn` (0x24c433): appends the units of the tiles' lists (in tile order, node order); their number.
-pub fn units_on<H: UuHost + ?Sized>(h: &mut H, tiles: &[Tile], out: &mut Vec<u64>, sim_world: &crate::World) -> i32 {
+pub fn units_on<H: UuHost + ?Sized>(
+    h: &mut H,
+    tiles: &[Tile],
+    out: &mut Vec<UnitHandle>,
+    sim_world: &crate::World,
+) -> i32 {
     h.read_placement(|reader| units_on_in(reader, tiles, out), sim_world)
 }
 
-pub(super) fn units_on_in(reader: &mut dyn PlacementReader, tiles: &[Tile], out: &mut Vec<u64>) -> i32 {
+pub(super) fn units_on_in(reader: &mut dyn PlacementReader, tiles: &[Tile], out: &mut Vec<UnitHandle>) -> i32 {
     let map = reader.map_handle();
     let mut count = 0;
     if map != 0 {
         for &[x, y] in tiles {
-            for u in reader.occupants(map, [x, y]) {
-                if u != 0 {
-                    out.push(u);
-                    count += 1;
-                }
+            for u in reader.occupants(map, [x, y]).into_iter().flatten() {
+                out.push(u);
+                count += 1;
             }
         }
     }
@@ -1134,13 +1131,13 @@ pub(super) fn units_on_in(reader: &mut dyn PlacementReader, tiles: &[Tile], out:
 
 /// `EEGetUnitsOnTiles` (0x24b7e9): appends the units of the tiles' lists, the tiles from the last; when a unit
 /// bigger than a tile was among them, the whole list sorted by descending id and its repeats dropped. Its length.
-pub(super) fn units_on_tiles_in(reader: &mut dyn PlacementReader, tiles: &[Tile], out: &mut Vec<u64>) -> i32 {
+pub(super) fn units_on_tiles_in(reader: &mut dyn PlacementReader, tiles: &[Tile], out: &mut Vec<UnitHandle>) -> i32 {
     let map = reader.map_handle();
     if map != 0 {
         let mut large = false;
         for &[x, y] in tiles.iter().rev() {
-            for u in reader.occupants(map, [x, y]) {
-                if large || reader.record(UnitHandle::from_u64(u)).class().tile_size() > 1 {
+            for u in reader.occupants(map, [x, y]).into_iter().flatten() {
+                if large || reader.record(Some(u)).class().tile_size() > 1 {
                     large = true;
                 }
                 out.push(u);
@@ -1155,8 +1152,8 @@ pub(super) fn units_on_tiles_in(reader: &mut dyn PlacementReader, tiles: &[Tile]
 
 /// `EESortUnique(units, EEUUUnitIDGreater, EEUUUnitIDSame)`: by descending id, one unit per id (equal ids are one
 /// unit, so the sort's order of ties does not show).
-pub(super) fn sort_unique_by_id_descending(reader: &mut dyn PlacementReader, units: &mut Vec<u64>) {
-    let mut keyed: Vec<(u32, u64)> = units.iter().map(|&u| (reader.id(UnitHandle::from_u64(u)), u)).collect();
+pub(super) fn sort_unique_by_id_descending(reader: &mut dyn PlacementReader, units: &mut Vec<UnitHandle>) {
+    let mut keyed: Vec<(u32, UnitHandle)> = units.iter().map(|&u| (reader.id(Some(u)), u)).collect();
     crate::units::msvc_sort::sort_by(&mut keyed, |a, b| a.0 > b.0);
     keyed.dedup_by(|b, a| a.0 == b.0);
     *units = keyed.into_iter().map(|(_, u)| u).collect();
@@ -1169,7 +1166,7 @@ pub fn units_of_type_on_tiles<H: UuHost + ?Sized>(
     tiles: &[Tile],
     player: Option<Option<PlayerHandle>>,
     unit_type: i32,
-    out: &mut Vec<u64>,
+    out: &mut Vec<UnitHandle>,
     sim_world: &crate::World,
 ) -> i32 {
     h.read_placement(|reader| units_of_type_on_tiles_in(reader, tiles, player, unit_type, out), sim_world)
@@ -1180,17 +1177,14 @@ pub(super) fn units_of_type_on_tiles_in(
     tiles: &[Tile],
     player: Option<Option<PlayerHandle>>,
     unit_type: i32,
-    out: &mut Vec<u64>,
+    out: &mut Vec<UnitHandle>,
 ) -> i32 {
     let map = reader.map_handle();
     let mut count = 0;
     if map != 0 {
         for &[x, y] in tiles {
-            for u in reader.occupants(map, [x, y]) {
-                if u == 0 {
-                    continue;
-                }
-                let unit = reader.record(UnitHandle::from_u64(u));
+            for u in reader.occupants(map, [x, y]).into_iter().flatten() {
+                let unit = reader.record(Some(u));
                 if unit.class().unit_type() == unit_type as u32 && player.is_none_or(|p| unit.0.player == p) {
                     out.push(u);
                     count += 1;
@@ -1223,11 +1217,8 @@ pub(super) fn tile_unit_of_type_in(
     if map == 0 {
         return None;
     }
-    for u in reader.occupants(map, at) {
-        if u == 0 {
-            continue;
-        }
-        let unit = reader.record(UnitHandle::from_u64(u));
+    for u in reader.occupants(map, at).into_iter().flatten() {
+        let unit = reader.record(Some(u));
         let cls = unit.class();
         if (unit.hit_points() <= 0 && !cls.is_tree())
             || player.is_some_and(|p| unit.0.player != p)
@@ -1235,7 +1226,7 @@ pub(super) fn tile_unit_of_type_in(
         {
             continue;
         }
-        return UnitHandle::from_u64(u);
+        return Some(u);
     }
     None
 }
@@ -1243,13 +1234,13 @@ pub(super) fn tile_unit_of_type_in(
 /// `EEGetPlayerUnitsOfType` (0x24c395): appends player `index`'s units of the type (its list's order); their number.
 pub(super) fn player_units_of_type_in(
     reader: &mut dyn PlacementReader,
-    units: impl Iterator<Item = u64>,
+    units: impl Iterator<Item = UnitHandle>,
     unit_type: i32,
-    out: &mut Vec<u64>,
+    out: &mut Vec<UnitHandle>,
 ) -> i32 {
     let mut count = 0;
     for u in units {
-        if reader.record(UnitHandle::from_u64(u)).class().unit_type() == unit_type as u32 {
+        if reader.record(Some(u)).class().unit_type() == unit_type as u32 {
             out.push(u);
             count += 1;
         }
@@ -1337,10 +1328,10 @@ pub fn resource_spots(h: &mut dyn PlacementReader, unit: UuView, map: u64, out: 
         if h.tile_handle(map, t) == 0 {
             continue;
         }
-        let free = h.occupants(map, t).into_iter().filter(|&u| u != 0).all(|u| {
-            let other = h.record(UnitHandle::from_u64(u));
+        let free = h.occupants(map, t).into_iter().flatten().all(|u| {
+            let other = h.record(Some(u));
             matches!(other.class().category(), UU_CATEGORY_LAND_CITIZEN | UU_CATEGORY_NAVAL_CITIZEN)
-                || (h.passable(UnitHandle::from_u64(u), unit.0.complex) && !other.0.own_foundation)
+                || (h.passable(Some(u), unit.0.complex) && !other.0.own_foundation)
         });
         if free {
             out.push(t);
@@ -1350,7 +1341,7 @@ pub fn resource_spots(h: &mut dyn PlacementReader, unit: UuView, map: u64, out: 
 
 /// `EEGetFarmDropSites` (0x245903): appends the unit's player's granaries on the corners and sides of its footprint
 /// (and on it, for a granary); whether `out` holds any.
-pub fn farm_drop_sites(h: &mut dyn PlacementReader, unit: UuView, out: &mut Vec<u64>) -> bool {
+pub fn farm_drop_sites(h: &mut dyn PlacementReader, unit: UuView, out: &mut Vec<UnitHandle>) -> bool {
     let cls = unit.class();
     let size = cls.tile_size();
     let (x, y) = (unit.tile_x(), unit.tile_y());
@@ -1370,7 +1361,7 @@ pub fn farm_drop_sites(h: &mut dyn PlacementReader, unit: UuView, out: &mut Vec<
     let mut units = Vec::new();
     units_on_in(h, &tiles, &mut units);
     for u in units {
-        let other = h.record(UnitHandle::from_u64(u));
+        let other = h.record(Some(u));
         let t = other.class().unit_type();
         if (t == UU_TYPE_GRANARY_IMPROVED || t == UU_TYPE_GRANARY) && other.0.player == unit.0.player {
             out.push(u);
@@ -1788,15 +1779,15 @@ pub(super) fn wall_pieces_in(h: &mut dyn PlacementReader, map: u64, tiles: &[Til
 /// plain junction piece (frame set 11) facing south.
 pub fn make_wall_junctions<H: UnitEdits + ?Sized>(
     h: &mut H,
-    units: &[u64],
+    units: &[UnitHandle],
     placed: &[Tile],
     player: Option<PlayerHandle>,
     map: u64,
     sim_world: &mut crate::World,
 ) {
     for &u in units {
-        if h.read_placement(|reader| wall_junction(reader, UnitHandle::from_u64(u), placed, player, map), sim_world) {
-            install_junction(h, UnitHandle::from_u64(u), sim_world);
+        if h.read_placement(|reader| wall_junction(reader, Some(u), placed, player, map), sim_world) {
+            install_junction(h, Some(u), sim_world);
         }
     }
 }
@@ -1817,11 +1808,8 @@ pub(super) fn wall_junction(
         let mut ny = y.wrapping_sub(1);
         while ny <= y.wrapping_add(1) {
             if !(nx == x && ny == y) {
-                for other in reader.occupants(map, [nx as i32, ny as i32]) {
-                    if other == 0 {
-                        continue;
-                    }
-                    let o = reader.record(UnitHandle::from_u64(other));
+                for other in reader.occupants(map, [nx as i32, ny as i32]).into_iter().flatten() {
+                    let o = reader.record(Some(other));
                     if o.0.player == player && o.hit_points() > 0 && o.class().is_wall() {
                         count += 1;
                     }
@@ -1930,7 +1918,7 @@ pub fn tile_units_standing<H: UuHost + ?Sized>(
     tile: u64,
     ignore_owner: bool,
     standing: i32,
-    out: &mut Vec<u64>,
+    out: &mut Vec<UnitHandle>,
     sim_world: &crate::World,
 ) -> bool {
     let check = StandingCheck { player, unit_type, ignore_owner };
@@ -1943,28 +1931,28 @@ pub fn tile_units_standing<H: UuHost + ?Sized>(
     )
 }
 
-/// Preserve node order and skip null entries while checking one tile.
+/// Preserve the list's order and skip the units that are gone while checking one tile.
 pub(super) fn collect_standing(
     h: &mut dyn PlacementReader,
     check: &StandingCheck,
-    occupants: &[u64],
+    occupants: &[Option<UnitHandle>],
     standing: i32,
-    out: &mut Vec<u64>,
+    out: &mut Vec<UnitHandle>,
 ) -> bool {
     out.clear();
-    for &u in occupants {
-        if u != 0 && check.standing_in(h, UnitHandle::from_u64(u)) == standing {
+    for &u in occupants.iter().flatten() {
+        if check.standing_in(h, Some(u)) == standing {
             out.push(u);
         }
     }
     !out.is_empty()
 }
 
-/// Terrain and ordered occupants from the same tile, including null nodes.
+/// Terrain and ordered occupants from the same tile, `None` for a unit that is gone.
 #[derive(Default)]
 pub(super) struct TileOccupancy {
     pub terrain: i32,
-    pub units: Vec<u64>,
+    pub units: Vec<Option<UnitHandle>>,
 }
 
 /// `EEIsTileUnblocked` (0x24f86d): not space, and no unit but trees blocks the class there.
@@ -1979,11 +1967,8 @@ pub(super) fn is_tile_unblocked(
     }
     let check = StandingCheck { player, unit_type: unit_class, ignore_owner: true };
     let mut count = 0;
-    for u in tile.units {
-        if u != 0
-            && !h.record(UnitHandle::from_u64(u)).class().is_tree()
-            && check.standing_in(h, UnitHandle::from_u64(u)) == 2
-        {
+    for u in tile.units.into_iter().flatten() {
+        if !h.record(Some(u)).class().is_tree() && check.standing_in(h, Some(u)) == 2 {
             count += 1;
         }
     }
@@ -2040,7 +2025,7 @@ pub(super) fn stand_on_tile(
     }
     let map = h.map_handle();
     for u in h.occupants(map, at) {
-        if !h.passable(UnitHandle::from_u64(u), obj) {
+        if !h.passable(u, obj) {
             return false;
         }
     }

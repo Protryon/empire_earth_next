@@ -213,7 +213,7 @@ impl CastQueries for Cast<'_> {
                     RegionFilter::Near(center, c.w),
                     &mut near,
                 );
-                self.near = UnitHandle::list(near);
+                self.near = near;
                 out.id = self.near.len() as u32;
                 out.value = out.id as i32;
             }

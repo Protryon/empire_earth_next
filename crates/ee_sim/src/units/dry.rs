@@ -813,7 +813,7 @@ impl<G: SweepReads> Host for DryHost<'_, G> {
         start: (f32, f32),
         end: (f32, f32),
         _sim_world: &mut crate::World,
-    ) -> Vec<u64> {
+    ) -> Vec<Option<UnitHandle>> {
         self.log(&[
             WALL_PLAN,
             self.game.pid(self.inputs, player),
@@ -824,9 +824,9 @@ impl<G: SweepReads> Host for DryHost<'_, G> {
             bits(end.1),
         ]);
         // the dry plan's pieces (never read: the dry build only logs)
-        vec![0; 2]
+        vec![None; 2]
     }
-    fn wall_build(&mut self, group: GroupRef, _pieces: &[u64], _sim_world: &mut crate::World) {
+    fn wall_build(&mut self, group: GroupRef, _pieces: &[Option<UnitHandle>], _sim_world: &mut crate::World) {
         self.log(&[WALL_BUILD, tag(group) as u32]);
         // The dry plan always yields two pieces. Preserve the historical end-of-plan trace.
         self.log(&[WALL_RELEASE]);

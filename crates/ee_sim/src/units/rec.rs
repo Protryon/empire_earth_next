@@ -187,10 +187,10 @@ impl TileSource {
         self.resolve(world, self.source().select(world)?)
     }
 
-    /// Preserve one position per entry, including null and stale handles.
-    pub(super) fn unit_handles_in(self, world: &crate::World) -> Option<Vec<u64>> {
+    /// Preserve one position per entry: `None` for a unit that is gone.
+    pub(super) fn unit_handles_in(self, world: &crate::World) -> Option<Vec<Option<UnitHandle>>> {
         let tile = self.in_world(world)?;
-        Some(crate::world::TileView::from_tile(tile).units_in(world).map(|u| u.map_or(0, |u| u.handle())).collect())
+        Some(crate::world::TileView::from_tile(tile).units_in(world).map(|u| u.map(|u| u.key())).collect())
     }
 }
 
@@ -489,7 +489,7 @@ mod terrain_tests {
             handle
         });
         b.update(|world| world.set_standalone_rate(10, 1.));
-        assert_eq!(a.inspect(|w| order.unit_handles_in(w)), Some(vec![occupant]));
+        assert_eq!(a.inspect(|w| order.unit_handles_in(w)), Some(vec![UnitHandle::from_u64(occupant)]));
         assert_eq!(b.inspect(|w| order.unit_handles_in(w)), Some(vec![]));
         let source = MapSource::Installed(map);
         assert!(source.read(b, |_, _| (), sim_world).is_none());

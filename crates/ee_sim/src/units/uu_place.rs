@@ -490,15 +490,14 @@ pub(super) fn dock_ship_placement<H: DockTerrain>(
                     if blocked {
                         break;
                     }
-                    let other = h.record(UnitHandle::from_u64(u));
+                    let other = h.record(Some(u));
                     let oc = other.class();
                     let domain = if facing_only { UU_MOVEMENT_SEA } else { UU_MOVEMENT_SPACE };
                     blocked = (other.hit_points() > 0
                         && oc.domains() & domain != 0
                         && !oc.is_decoration()
                         && oc.family() != FAMILY_FISH)
-                        || (u != UnitHandle::opt_u64(complex)
-                            && (oc.unit_type() == TYPE_NAVY_YARD || oc.unit_type() == TYPE_DOCK));
+                        || (Some(u) != complex && (oc.unit_type() == TYPE_NAVY_YARD || oc.unit_type() == TYPE_DOCK));
                 }
                 found = !blocked;
                 if found {

@@ -1343,7 +1343,7 @@ impl crate::units::world::WorldHost for OpHost<'_> {
                 });
                 let (center, radius) = range.circle(&record);
                 let units = super::uu_ffi::units_in_radius_in(world, center, radius);
-                (record, units.into_iter().filter_map(UnitHandle::from_u64).collect())
+                (record, units)
             },
             sim_world,
         );

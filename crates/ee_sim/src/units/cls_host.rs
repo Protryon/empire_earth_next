@@ -438,7 +438,7 @@ impl BuildingHost for super::uu_cases::View<'_> {
         super::unit_geom::position_of_in(self.0, unit)
     }
     fn units_near(&mut self, point: [f32; 3], radius: f32) -> Vec<UnitHandle> {
-        UnitHandle::list(super::uu_ffi::units_near_in(self.0, point, radius))
+        super::uu_ffi::units_near_in(self.0, point, radius)
     }
     fn enemy(&mut self, player: Option<PlayerHandle>, other_id: i32, _sim_world: &crate::World) -> bool {
         use super::uu::PlacementReader;

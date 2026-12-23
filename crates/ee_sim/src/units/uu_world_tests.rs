@@ -33,7 +33,7 @@ struct World {
     heights: BTreeMap<(i32, i32), f32>,
     units: Vec<Unit>,
     acts: Vec<String>,
-    near: Vec<u64>,
+    near: Vec<UnitHandle>,
     group: Vec<u64>,
     replacement_builder: Option<u64>,
     search_reads: usize,
@@ -224,8 +224,8 @@ impl UuHost for World {
     fn tile_height(&mut self, tile: u64) -> f32 {
         self.heights.get(&tile_of(tile)).copied().unwrap_or(0.0)
     }
-    fn tile_units(&mut self, tile: u64, out: &mut Vec<u64>) {
-        *out = self.tiles[&tile_of(tile)].clone();
+    fn tile_units(&mut self, tile: u64) -> Vec<Option<UnitHandle>> {
+        self.tiles[&tile_of(tile)].iter().map(|&unit| UnitHandle::from_u64(unit)).collect()
     }
     fn is_edge_tile(&mut self, _x: i32, _y: i32, _sim_world: &crate::World) -> bool {
         false
@@ -377,7 +377,7 @@ impl WorldSearch for World {
     fn placement_position(&mut self, unit: Option<UnitHandle>) -> [f32; 3] {
         self.position(unit)
     }
-    fn wall_crew(&mut self, group: u64, _: &[u64]) -> WallCrew {
+    fn wall_crew(&mut self, group: u64, _: &[Option<UnitHandle>]) -> WallCrew {
         WallCrew {
             group,
             count: self.group.len() as i32,
@@ -393,18 +393,18 @@ impl WorldSearch for World {
     fn line_of_sight(&mut self, _complex: Option<UnitHandle>) -> f32 {
         self.sight
     }
-    fn units_near(&mut self, _center: [f32; 3], _radius: f32) -> Vec<u64> {
+    fn units_near(&mut self, _center: [f32; 3], _radius: f32) -> Vec<UnitHandle> {
         self.near.clone()
     }
     fn editor_transport_takes(&mut self, _player: Option<PlayerHandle>, unit_type: i32) -> bool {
         unit_type == 0x70
     }
-    fn spacing_candidates(&mut self, x: i32, y: i32) -> Vec<u64> {
+    fn spacing_candidates(&mut self, x: i32, y: i32) -> Vec<UnitHandle> {
         crate::units::uu_world::spacing_candidates([x, y], 4, |rx, ry, units| {
             units.extend(
                 (0..self.units.len())
                     .filter(|&i| self.units[i].rts.mTileX as i32 / 4 == rx && self.units[i].rts.mTileY as i32 / 4 == ry)
-                    .map(|i| (i as u64 + 1) * 0x100),
+                    .map(|i| UnitHandle::fixture((i + 1) * 0x100)),
             );
         })
     }
@@ -489,6 +489,11 @@ impl UuWorld for World {
     }
 }
 
+/// The handle of a unit of the mock world.
+fn handle(unit: u64) -> UnitHandle {
+    UnitHandle::from_u64(unit).unwrap()
+}
+
 #[test]
 fn a_submarine_dives_to_its_depth_above_the_seabed() {
     let sim_world = &mut crate::World::new();
@@ -515,16 +520,17 @@ fn the_selection_bounds_follow_the_terrain_filter() {
     let a = w.add(4, 4, 1, 1, |_| {});
     let b = w.add(1, 6, 1, 1, |_| {});
     let c = w.add(6, 2, 1, 1, |_| {});
+    let units = [a, b, c].map(handle);
     let mut r = [9.0; 4];
     selection_bounds(&mut w, &[], &mut r, 0, sim_world);
     assert_eq!(r, [9.0; 4]);
-    selection_bounds(&mut w, &[a, b, c], &mut r, 0, sim_world);
+    selection_bounds(&mut w, &units, &mut r, 0, sim_world);
     assert_eq!(w.placement_reads, 1);
     assert_eq!(r, [1.0, 2.0, 6.0, 6.0]);
     // filter 2: only the units that move on terrain 1 (the even ones: c) beside the first
-    selection_bounds(&mut w, &[a, b, c], &mut r, 2, sim_world);
+    selection_bounds(&mut w, &units, &mut r, 2, sim_world);
     assert_eq!(r, [4.0, 2.0, 6.0, 4.0]);
-    selection_bounds(&mut w, &[a, b, c], &mut r, 1, sim_world);
+    selection_bounds(&mut w, &units, &mut r, 1, sim_world);
     assert_eq!(w.placement_reads, 3, "one borrow per nonempty selection, even with terrain filters");
     assert_eq!(r, [1.0, 4.0, 4.0, 6.0]);
 }
@@ -605,8 +611,8 @@ fn the_escape_point_flees_the_widest_gap() {
     // one attacker east: a step of half the sight (2 tiles) west
     let east = w.add(10, 8, 1, 2, |_| {});
     let friend = w.add(9, 8, 1, 1, |_| {});
-    w.near = vec![friend, east];
-    assert_eq!(enemies_around(&mut w, UnitHandle::from_u64(unit), sim_world), vec![east]);
+    w.near = vec![handle(friend), handle(east)];
+    assert_eq!(enemies_around(&mut w, UnitHandle::from_u64(unit), sim_world), vec![handle(east)]);
     assert!(escape_point(&mut w, UnitHandle::from_u64(unit), complex, &mut out, sim_world));
     assert_eq!(out, [6.0, 8.0]);
     // two attackers, north and east: between them, pushed out to the reach
@@ -820,7 +826,7 @@ fn movement_resumes_with_live_commands_but_the_original_tile_roster() {
 fn the_wall_builders_spread_then_step_along() {
     let sim_world = &mut crate::World::new();
     let mut w = World::new(8, 8);
-    let pieces: Vec<u64> = (0..5).map(|i| w.add(i, 0, 0x60, 1, |_| {})).collect();
+    let pieces: Vec<_> = (0..5).map(|i| UnitHandle::from_u64(w.add(i, 0, 0x60, 1, |_| {}))).collect();
     w.group = (0..3).map(|i| w.add(i, 5, 1, 1, |_| {})).collect();
     w.units[h_of(w.group[1])].goal = 7;
     build_wall(&mut w, 9, &pieces, sim_world);
@@ -834,18 +840,18 @@ fn the_wall_builders_spread_then_step_along() {
 fn wall_rechecks_the_next_builder_and_goal_after_each_assignment() {
     let sim_world = &mut crate::World::new();
     let mut w = World::new(8, 8);
-    let pieces: Vec<u64> = (0..2).map(|i| w.add(i, 0, 0x60, 1, |_| {})).collect();
+    let pieces: Vec<_> = (0..2).map(|i| UnitHandle::from_u64(w.add(i, 0, 0x60, 1, |_| {}))).collect();
     w.group = (0..2).map(|i| w.add(i, 5, 1, 1, |_| {})).collect();
     let next = w.add(2, 5, 1, 1, |_| {});
     w.units[h_of(next)].goal = 7;
     w.replacement_builder = Some(next);
     build_wall(&mut w, 9, &pieces, sim_world);
     assert_eq!(w.search_reads, 2, "crew, first assignment and IDs share a borrow");
-    assert_eq!(w.assignments, [(w.group[0], pieces[0]), (next, pieces[1])]);
+    assert_eq!(w.assignments, [(w.group[0], UnitHandle::opt_u64(pieces[0])), (next, UnitHandle::opt_u64(pieces[1]))]);
     assert_eq!(w.acts, vec!["build 2 0", "build 4 1", "restart 4"]);
 }
 
-fn build_foundation(w: &mut World, wall: WallClass, out: &mut Vec<u64>, sim_world: &mut crate::World) {
+fn build_foundation(w: &mut World, wall: WallClass, out: &mut Vec<Option<UnitHandle>>, sim_world: &mut crate::World) {
     let mut plan = WallPlan::new(w, [1.2, 2.0], [4.9, 2.0], wall, PlayerHandle::from_raw(1), true, sim_world);
     let mut checks = 0;
     while let Some(action) = plan.next(w, true, sim_world) {
@@ -1118,9 +1124,10 @@ fn sound_uses_frame_camera_but_game_clip_zoom_and_projection_mode() {
 #[test]
 fn spacing_walk_keeps_row_order_and_duplicate_region_members() {
     let list = crate::units::uu_world::spacing_candidates([6, 7], 4, |x, y, units| {
-        units.extend([0, (10 * y + x) as u64]);
+        units.extend([7, 100 + 10 * y + x].map(|unit| UnitHandle::fixture(unit as usize)));
     });
-    assert_eq!(list, [0, 0, 0, 1, 0, 2, 0, 10, 0, 11, 0, 12, 0, 20, 0, 21, 0, 22]);
+    let order = [7, 100, 7, 101, 7, 102, 7, 110, 7, 111, 7, 112, 7, 120, 7, 121, 7, 122];
+    assert_eq!(list, order.map(UnitHandle::fixture));
 }
 
 #[test]

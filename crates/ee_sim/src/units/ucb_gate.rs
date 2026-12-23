@@ -601,13 +601,11 @@ pub mod game {
             units: &mut Vec<UnitHandle>,
             sim_world: &crate::World,
         ) {
-            let mut found = Vec::new();
             if let Some(kind) = kind {
-                uu_ffi::units_of_type_on_tiles_in(self, tiles, kind, &mut found, sim_world);
+                uu_ffi::units_of_type_on_tiles_in(self, tiles, kind, units, sim_world);
             } else {
-                uu_ffi::units_on_tiles(self, tiles, &mut found, sim_world);
+                uu_ffi::units_on_tiles(self, tiles, units, sim_world);
             }
-            units.extend(UnitHandle::list(found));
         }
         fn level(&mut self, tiles: &[[i32; 2]]) -> bool {
             ucn_noted::tiles_level_in(self.0, tiles)
@@ -649,7 +647,7 @@ pub mod game {
         ) -> Vec<UnitHandle> {
             let mut out = Vec::new();
             uu_ffi::units_of_player(self.0, kind, uu_ffi::PlayerSource::WallOwner(player), &mut out, sim_world);
-            UnitHandle::list(out)
+            out
         }
         fn created(&mut self, UnitQueries { class, unit }: UnitQueries, sim_world: &mut crate::World) {
             ucb_release::unit_created(&mut crate::units::uc_body::game::Game::for_owner(self.0), class, unit, sim_world)

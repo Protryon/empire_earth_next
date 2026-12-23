@@ -824,7 +824,7 @@ pub trait UbHost {
         &mut self,
         player: Option<PlayerHandle>,
         unit_type: u32,
-        units: &mut Vec<u64>,
+        units: &mut Vec<UnitHandle>,
         sim_world: &crate::World,
     ) -> bool;
     fn replace_research(&mut self, unit: Option<UnitHandle>, change: [i32; 2], sim_world: &mut crate::World);
@@ -1413,7 +1413,7 @@ pub fn replace_queued_technology<H: UbHost + ?Sized>(
     for unit_type in producers {
         if h.append_units(player, unit_type, &mut units, sim_world) {
             for &unit in &units {
-                h.replace_research(UnitHandle::from_u64(unit), [id, new_technology as i32], sim_world);
+                h.replace_research(Some(unit), [id, new_technology as i32], sim_world);
             }
         }
     }
@@ -1631,14 +1631,14 @@ impl WaitingWorkers for super::uu_cases::View<'_> {
 pub fn waiting_gatherer<H: WaitingWorkers + ?Sized>(
     h: &mut H,
     unit: Option<UnitHandle>,
-    mut units: Vec<u64>,
+    mut units: Vec<UnitHandle>,
     random: f32,
 ) -> Option<UnitHandle> {
     crate::combat::search::permute(&mut units, ee_base::math::um::lrintf(random));
     units
         .into_iter()
         .find_map(|candidate| {
-            let (complex, resource) = h.waiting_resource(UnitHandle::from_u64(candidate))?;
+            let (complex, resource) = h.waiting_resource(Some(candidate))?;
             (resource == unit).then_some(complex)
         })
         .unwrap_or(None)
@@ -2409,7 +2409,7 @@ pub mod game {
             &mut self,
             player: Option<PlayerHandle>,
             unit_type: u32,
-            units: &mut Vec<u64>,
+            units: &mut Vec<UnitHandle>,
             sim_world: &crate::World,
         ) -> bool {
             crate::units::uu_ffi::units_of_player(

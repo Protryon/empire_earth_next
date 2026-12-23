@@ -21,14 +21,14 @@ const CLOAK_TECHNOLOGY: i32 = ee_data::known::tech::CLOAKING_EFFECT;
 pub(super) enum Propagation {
     Start,
     #[cfg(not(test))]
-    Observed(Vec<u64>),
-    Members(std::iter::Skip<std::vec::IntoIter<u64>>),
+    Observed(Vec<UnitHandle>),
+    Members(std::iter::Skip<std::vec::IntoIter<UnitHandle>>),
 }
 
 pub(super) enum Event {
     #[cfg(not(test))]
     Search(crate::units::uu_ffi::PlayerUnits),
-    Order(u64, PendingCombatOrder),
+    Order(UnitHandle, PendingCombatOrder),
 }
 
 impl Event {
@@ -41,11 +41,7 @@ impl Event {
             Self::Order(member, order) => {
                 order.finish(owner, sim_world);
                 let table = EeUnitsGoalHost::default();
-                OpHost::with_owner(&table, owner).start_action(
-                    crate::ids::UnitHandle::from_u64(member).expect("a group's member"),
-                    EE_ACTION_CALAMITY_PRE_CAST.into(),
-                    sim_world,
-                );
+                OpHost::with_owner(&table, owner).start_action(member, EE_ACTION_CALAMITY_PRE_CAST.into(), sim_world);
             }
         }
     }
@@ -97,7 +93,7 @@ impl Propagation {
                         .into_iter()
                         .flat_map(|p| p.units_in(world))
                         .filter(|u| u.class_in(world).is_some_and(|c| c.unit_type() == EE_UNIT_TYPE_CAPITOL as u64))
-                        .map(|u| u.handle())
+                        .map(|u| u.key())
                         .collect::<Vec<_>>()
                 }
             }
@@ -106,7 +102,7 @@ impl Propagation {
             Self::Members(members) => return next_order(world, members, cost, visual),
         };
         let range = world.area_effects.radius_in(world, area) * 2.;
-        let mut members = group(world, crate::ids::UnitHandle::opt_u64(caster), &candidates, range).into_iter().skip(1);
+        let mut members = group(world, caster?, &candidates, range).into_iter().skip(1);
         let event = next_order(world, &mut members, cost, visual);
         *self = Self::Members(members);
         event
@@ -115,7 +111,7 @@ impl Propagation {
 
 fn next_order(
     world: &mut World,
-    members: &mut impl Iterator<Item = u64>,
+    members: &mut impl Iterator<Item = UnitHandle>,
     cost: i32,
     visual: EffectRequest<'static>,
 ) -> Option<Event> {
@@ -123,14 +119,14 @@ fn next_order(
         let Some(id) = world.units().id_of_handle(member) else { continue };
         if let Some(tile) = prepare(UnitStep::retained(world, id), cost) {
             let order = CombatOrder::Cast { target: None, tile, technology: CLOAK_TECHNOLOGY };
-            return Some(Event::Order(member, order.begin(world, UnitHandle::from_u64(member))));
+            return Some(Event::Order(member, order.begin(world, Some(member))));
         }
     }
     world.emit_effect(visual);
     None
 }
 
-fn group(world: &World, caster: u64, candidates: &[u64], range: f32) -> Vec<u64> {
+fn group(world: &World, caster: UnitHandle, candidates: &[UnitHandle], range: f32) -> Vec<UnitHandle> {
     let mut members = vec![caster];
     loop {
         let before = members.len();

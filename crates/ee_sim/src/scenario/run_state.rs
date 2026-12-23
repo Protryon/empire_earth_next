@@ -97,7 +97,7 @@ pub struct EeScenarioRun {
     pub object: Option<ScenarioElementId>,
     pub state: EeScenarioRunState,
     pub text: crate::wide_text::WideText,
-    pub wall_pieces: Vec<u64>,
+    pub wall_pieces: Vec<Option<UnitHandle>>,
 }
 
 impl EeScenarioRun {

@@ -717,8 +717,7 @@ mod walls {
         map: Option<MapHandle>,
         sim_world: &mut crate::World,
     ) {
-        let units: Vec<u64> = units.iter().map(|unit| unit.raw_u64()).collect();
-        uu::make_wall_junctions(&mut Session(owner), &units, placed, player, MapHandle::opt_u64(map), sim_world)
+        uu::make_wall_junctions(&mut Session(owner), units, placed, player, MapHandle::opt_u64(map), sim_world)
     }
     pub fn shape_wall(
         owner: &dyn crate::world::game_hooks::GameWorld,

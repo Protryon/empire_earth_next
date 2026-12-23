@@ -139,7 +139,7 @@ impl UnitsOn {
     fn collect(
         reader: &mut super::uu_cases::View<'_>,
         tiles: &[Tile],
-        units: &mut Vec<u64>,
+        units: &mut Vec<UnitHandle>,
         _sim_world: &crate::World,
     ) -> Self {
         let before = units.len();
@@ -156,14 +156,14 @@ impl UnitsOn {
 pub(super) fn units_on_tiles(
     reader: &mut super::uu_cases::View<'_>,
     tiles: &[Tile],
-    units: &mut Vec<u64>,
+    units: &mut Vec<UnitHandle>,
     sim_world: &crate::World,
 ) {
     UnitsOn::collect(reader, tiles, units, sim_world).record(tiles, reader.0)
 }
 
 /// `EEGetUnitsOnTile` (41): record the count and return the ordered list.
-pub fn units_on_tile_in(world: &crate::World, [x, y]: Tile) -> Vec<u64> {
+pub fn units_on_tile_in(world: &crate::World, [x, y]: Tile) -> Vec<UnitHandle> {
     let mut units = Vec::new();
     let count = uu::units_on_in(&mut super::uu_cases::View(world), &[[x, y]], &mut units);
     let ids = noted_units(world, &units);
@@ -174,7 +174,7 @@ pub fn units_on_tile_in(world: &crate::World, [x, y]: Tile) -> Vec<u64> {
 
 /// `EEGetUnitsInRectangle` (38) into a Rust list (appended).
 impl uu_reads::VolcanoSite {
-    pub fn collect_units(&self, world: &crate::World, units: &mut Vec<u64>) {
+    pub fn collect_units(&self, world: &crate::World, units: &mut Vec<UnitHandle>) {
         units_in_rectangle_in(&mut super::uu_cases::View(world), self.area, units);
     }
 }
@@ -184,7 +184,7 @@ pub(super) fn units_of_type_on_tiles_in(
     reader: &mut super::uu_cases::View<'_>,
     tiles: &[Tile],
     unit_type: i32,
-    units: &mut Vec<u64>,
+    units: &mut Vec<UnitHandle>,
     _sim_world: &crate::World,
 ) -> i32 {
     let before = units.len();
@@ -209,7 +209,7 @@ pub fn player_units_of_type_in(
     owner: &dyn GameWorld,
     unit_type: i32,
     index: i32,
-    units: &mut Vec<u64>,
+    units: &mut Vec<UnitHandle>,
     sim_world: &crate::World,
 ) -> i32 {
     units_of_player(owner, unit_type, PlayerSource::Slot(index), units, sim_world)
@@ -228,7 +228,7 @@ pub(super) fn units_of_player(
     owner: &dyn GameWorld,
     unit_type: i32,
     source: PlayerSource,
-    units: &mut Vec<u64>,
+    units: &mut Vec<UnitHandle>,
     sim_world: &crate::World,
 ) -> i32 {
     let Some(search) = super::uu_cases::read_records_in(
@@ -264,7 +264,7 @@ pub(crate) struct PlayerUnits {
 }
 
 impl PlayerUnits {
-    pub(crate) fn collect(world: &crate::World, unit_type: i32, index: i32, units: &mut Vec<u64>) -> Self {
+    pub(crate) fn collect(world: &crate::World, unit_type: i32, index: i32, units: &mut Vec<UnitHandle>) -> Self {
         let before = units.len();
         let player = if let Some(view) = crate::world::WorldView::from_world(world) {
             view.player(index as usize)
@@ -274,7 +274,7 @@ impl PlayerUnits {
                 .and_then(crate::ids::PlayerId::from_index)
                 .and_then(|id| crate::world::PlayerView::from_world(world, id))
         };
-        let handles = player.into_iter().flat_map(|p| p.units_in(world)).map(|unit| unit.handle()).filter(|&h| h != 0);
+        let handles = player.into_iter().flat_map(|p| p.units_in(world)).map(|unit| unit.key());
         let count = uu::player_units_of_type_in(&mut super::uu_cases::View(world), handles, unit_type, units);
         Self { unit_type, index, before, count, ids: noted_units(world, units) }
     }
@@ -332,7 +332,7 @@ pub(super) struct ResourceSearch {
     resource: Option<UnitHandle>,
     tiles: Vec<Tile>,
     spots: ResourceSpots,
-    units: Vec<u64>,
+    units: Vec<UnitHandle>,
     occupants: UnitsOn,
 }
 
@@ -352,7 +352,7 @@ impl ResourceSearch {
         Some(Some(Self { resource, tiles, spots, units, occupants }))
     }
 
-    pub(super) fn record(self, world: &crate::World) -> (Option<UnitHandle>, Vec<u64>) {
+    pub(super) fn record(self, world: &crate::World) -> (Option<UnitHandle>, Vec<UnitHandle>) {
         self.spots.record(&self.tiles, world);
         self.occupants.record(&self.tiles, world);
         (self.resource, self.units)
@@ -360,11 +360,11 @@ impl ResourceSearch {
 }
 
 /// `EEGetFarmDropSites` (16) into an empty list: whether any, the sites.
-pub fn farm_drop_sites_in(world: &crate::World, unit: Option<UnitHandle>) -> Vec<u64> {
+pub fn farm_drop_sites_in(world: &crate::World, unit: Option<UnitHandle>) -> Vec<UnitHandle> {
     let mut notes = super::gather_world::FarmNotes::default();
     let sites = notes.drop_sites(world, unit);
     notes.publish(world);
-    sites.into_iter().map(UnitHandle::raw_u64).collect()
+    sites
 }
 
 /// `EEPickWallPieces`: one piece per tile into `out`.
@@ -399,7 +399,7 @@ pub(super) fn tile_unit_standing_in(
 }
 
 /// A tile handle can belong to the editor map even while an RTS map is active.
-/// Capture the chain before any host checks. Preserve null nodes in the list.
+/// Capture the list before any host checks. A unit that is gone keeps its place in it.
 fn standing_tile(
     world: &crate::World,
     source: super::rec::TileSource,
@@ -408,7 +408,7 @@ fn standing_tile(
     let tile = source.in_world(world).map(crate::world::TileView::from_tile);
     let occupancy = tile
         .map(|tile| {
-            let units = tile.units_in(world).map(|u| u.map_or(0, |u| u.handle())).collect();
+            let units = tile.units_in(world).map(|u| u.map(|u| u.key())).collect();
             uu::TileOccupancy { terrain: tile.terrain_type() as i32, units }
         })
         .unwrap_or_default();
@@ -416,7 +416,7 @@ fn standing_tile(
 }
 
 pub(super) struct StandingUnits {
-    units: Vec<u64>,
+    units: Vec<UnitHandle>,
     ids: Vec<u32>,
     player_id: i64,
     unit_type: i32,
@@ -425,7 +425,7 @@ pub(super) struct StandingUnits {
 }
 
 impl StandingUnits {
-    pub(super) fn finish(self, world: &crate::World) -> (bool, Vec<u64>) {
+    pub(super) fn finish(self, world: &crate::World) -> (bool, Vec<UnitHandle>) {
         let Self { units, ids, player_id, unit_type, standing, ignore_owner } = self;
         let any = !units.is_empty();
         let n = Note::begin(world, if standing == 2 { 2 } else { 3 });
@@ -1007,7 +1007,7 @@ pub(crate) fn step_aside_in(owner: &dyn GameWorld, site: uu_world::ClearanceSite
 }
 
 /// `EEBuildWall` (73).
-pub fn build_wall(owner: &dyn GameWorld, group: u64, pieces: &[u64], sim_world: &mut crate::World) {
+pub fn build_wall(owner: &dyn GameWorld, group: u64, pieces: &[Option<UnitHandle>], sim_world: &mut crate::World) {
     uu_world::build_wall(&mut Scoped(owner), group, pieces, sim_world);
 }
 
@@ -1022,14 +1022,14 @@ impl From<(Option<UnitClassHandle>, crate::ids::PlayerHandle)> for WallSource {
     }
 }
 
-/// `EEPlanWall` (74) appends new pieces to the supplied plan.
+/// `EEPlanWall` (74) appends new pieces to the supplied plan (`None` for one that could not be made).
 pub fn plan_wall_in(
     owner: &dyn GameWorld,
     ([start_x, start_y], [end_x, end_y]): ([f32; 2], [f32; 2]),
     source: impl Into<WallSource>,
     mut placement: uu_world::WallPlacement<'_>,
     skip_player_checks: bool,
-    pieces: &mut Vec<u64>,
+    pieces: &mut Vec<Option<UnitHandle>>,
     sim_world: &mut crate::World,
 ) {
     use super::uu_world::{WallAction, WallPlan};
@@ -1489,7 +1489,7 @@ pub(crate) fn collect_matching(
     world: &crate::World,
     rect: uu_reads::TileRect,
     filter: RegionFilter<'_>,
-    out: &mut Vec<u64>,
+    out: &mut Vec<UnitHandle>,
 ) -> i32 {
     // Area generation and morale also run on installed standalone terrain.
     // Preserve the live header's map choice, including a null map during load.
@@ -1534,14 +1534,14 @@ pub(crate) fn collect_matching(
 }
 
 /// `EEGetUnitsNear` (the units within `radius` of `center`).
-pub fn units_near_in(world: &crate::World, center: [f32; 3], radius: f32) -> Vec<u64> {
+pub fn units_near_in(world: &crate::World, center: [f32; 3], radius: f32) -> Vec<UnitHandle> {
     let mut out = Vec::new();
     collect_matching(world, uu_reads::near_rect(center, radius), RegionFilter::Near(center, radius), &mut out);
     out
 }
 
 /// `EEGetUnitsInRadius`: the units around (x, y).
-pub fn units_in_radius_in(world: &crate::World, [x, y]: [f32; 2], radius: f32) -> Vec<u64> {
+pub fn units_in_radius_in(world: &crate::World, [x, y]: [f32; 2], radius: f32) -> Vec<UnitHandle> {
     let mut units = Vec::new();
     if let Some(rect) = uu_reads::radius_rect([x, y], radius) {
         collect_matching(world, rect, RegionFilter::All, &mut units);

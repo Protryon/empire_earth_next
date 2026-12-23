@@ -1614,7 +1614,7 @@ mod tests {
         let sim_world = &mut crate::World::new();
         let (player, selection) = (r(0x500), r(0x600));
         let bits = [1.5f32.to_bits(), 2.5f32.to_bits(), 9.5f32.to_bits(), 2.5f32.to_bits()];
-        for pieces in [vec![31, 8, 31], vec![]] {
+        for pieces in [[31, 8, 31].map(UnitHandle::from_raw).to_vec(), vec![]] {
             let count = pieces.len();
             let mut host = MockHost { wall_pieces: pieces.clone(), ..Default::default() };
             host.groups.insert(0x600, vec![0x0100_0001, 0x0100_0002, 0x0100_0003]);

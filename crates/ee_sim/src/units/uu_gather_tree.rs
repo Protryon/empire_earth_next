@@ -42,10 +42,10 @@ trait GatherMap: ForestMap {
     fn animal(&mut self, resource: Option<UnitHandle>) -> bool;
     fn tile(&mut self, unit: Option<UnitHandle>) -> [i32; 2];
     fn sight(&mut self, unit: Option<UnitHandle>) -> f32;
-    fn units_in_radius(&mut self, center: [f32; 2], radius: f32) -> Vec<u64>;
+    fn units_in_radius(&mut self, center: [f32; 2], radius: f32) -> Vec<UnitHandle>;
     fn player(&mut self, unit: Option<UnitHandle>) -> Option<PlayerHandle>;
     fn accepts_wood(&mut self, unit: Option<UnitHandle>) -> bool;
-    fn snapshot_units(&mut self, tile: [i32; 2]) -> Vec<u64>;
+    fn snapshot_units(&mut self, tile: [i32; 2]) -> Vec<UnitHandle>;
 }
 
 enum Load {
@@ -85,10 +85,10 @@ fn route(h: &mut impl GatherMap, unit: Option<UnitHandle>, resource: Option<Unit
     let from = nearby
         .into_iter()
         .rev()
-        .find(|&site| h.player(UnitHandle::from_u64(site)) == player && h.accepts_wood(UnitHandle::from_u64(site)))
-        .filter(|&site| site != 0)
-        .unwrap_or(UnitHandle::opt_u64(unit));
-    let start = h.tile(UnitHandle::from_u64(from));
+        .map(Some)
+        .find(|&site| h.player(site) == player && h.accepts_wood(site))
+        .unwrap_or(unit);
+    let start = h.tile(from);
 
     Some(Route { forest, start, target: tree_tile })
 }
@@ -99,7 +99,7 @@ struct Walk {
     forest: u16,
     tiles: std::vec::IntoIter<[i32; 2]>,
     tile: [i32; 2],
-    trees: std::vec::IntoIter<u64>,
+    trees: std::vec::IntoIter<UnitHandle>,
 }
 #[derive(Clone, Copy)]
 struct Probe {
@@ -133,9 +133,9 @@ impl Walk {
     fn next(&mut self, map: &mut impl GatherMap, unit: Option<UnitHandle>) -> Option<Probe> {
         loop {
             for tree in self.trees.by_ref() {
-                if tree != 0 && map.resource_type(UnitHandle::from_u64(tree)) == RESOURCE_WOOD {
-                    if let Some(class) = map.gather_class(unit, UnitHandle::from_u64(tree), self.tile) {
-                        return Some(Probe { tree: UnitHandle::from_u64(tree), class });
+                if map.resource_type(Some(tree)) == RESOURCE_WOOD {
+                    if let Some(class) = map.gather_class(unit, Some(tree), self.tile) {
+                        return Some(Probe { tree: Some(tree), class });
                     }
                 }
             }
@@ -229,7 +229,7 @@ pub(crate) mod game {
             })
             .unwrap_or_default()
         }
-        fn units_in_radius(&mut self, center: [f32; 2], radius: f32) -> Vec<u64> {
+        fn units_in_radius(&mut self, center: [f32; 2], radius: f32) -> Vec<UnitHandle> {
             use crate::units::{uu_ffi, uu_reads};
             let mut units = Vec::new();
             if let Some(rect) = uu_reads::radius_rect(center, radius) {
@@ -253,12 +253,8 @@ pub(crate) mod game {
             let kind = self.resource_type(unit);
             kind == RESOURCE_WOOD || u64::from(kind) == crate::units::goal_view::RESOURCE_ANY
         }
-        fn snapshot_units(&mut self, [x, y]: [i32; 2]) -> Vec<u64> {
-            self.0
-                .map()
-                .and_then(|map| map.tile(x.into(), y.into()))
-                .map(|t| t.units().iter().map(|unit| unit.raw_u64()).collect())
-                .unwrap_or_default()
+        fn snapshot_units(&mut self, [x, y]: [i32; 2]) -> Vec<UnitHandle> {
+            self.0.map().and_then(|map| map.tile(x.into(), y.into())).map(|t| t.units().to_vec()).unwrap_or_default()
         }
     }
 
@@ -364,7 +360,7 @@ mod tests {
     #[derive(Default)]
     struct Mock {
         map_reads: usize,
-        nearby: Vec<u64>,
+        nearby: Vec<UnitHandle>,
         queries: Vec<([f32; 2], f32)>,
         load: (i32, u32),
         kind: u32,
@@ -426,7 +422,7 @@ mod tests {
         fn sight(&mut self, _: Option<UnitHandle>) -> f32 {
             7.5
         }
-        fn units_in_radius(&mut self, center: [f32; 2], radius: f32) -> Vec<u64> {
+        fn units_in_radius(&mut self, center: [f32; 2], radius: f32) -> Vec<UnitHandle> {
             self.queries.push((center, radius));
             std::mem::take(&mut self.nearby)
         }
@@ -441,12 +437,12 @@ mod tests {
             self.tried.push(UnitHandle::opt_u64(unit));
             unit != UnitHandle::from_raw(5)
         }
-        fn snapshot_units(&mut self, tile: [i32; 2]) -> Vec<u64> {
+        fn snapshot_units(&mut self, tile: [i32; 2]) -> Vec<UnitHandle> {
             self.tiles.push(tile);
             if tile == [7, 7] && self.change_class && self.checked.is_empty() {
-                vec![9, 10]
+                [9, 10].map(UnitHandle::fixture).to_vec()
             } else if tile == [7, 7] {
-                vec![9]
+                vec![UnitHandle::fixture(9)]
             } else {
                 vec![]
             }
@@ -548,7 +544,7 @@ mod tests {
         let mut h = Mock {
             kind: RESOURCE_WOOD,
             target: [4, 0],
-            nearby: vec![3, 4, 5, 6],
+            nearby: [3, 4, 5, 6].map(UnitHandle::fixture).to_vec(),
             forest_size: 2,
             ..Default::default()
         };
@@ -564,7 +560,7 @@ mod tests {
         let mut h = Mock {
             kind: RESOURCE_WOOD,
             target: [8, 12],
-            nearby: vec![3, 4, 5, 6],
+            nearby: [3, 4, 5, 6].map(UnitHandle::fixture).to_vec(),
             forest_size: 2,
             ..Default::default()
         };

@@ -218,10 +218,7 @@ impl PlaceHost for Game<'_> {
         Owner::Player(self.ctx.player).read_in(self.world, pw::owned_placements_in).unwrap_or_default()
     }
     fn units_of_type(&mut self, unit_type: i32, player_id: u32, units: &mut Vec<UnitHandle>) {
-        super::with_unit_numbers(units, |units| {
-            crate::units::uu_ffi::PlayerUnits::collect(self.world, unit_type, player_id as i32, units)
-                .record(self.world)
-        });
+        crate::units::uu_ffi::PlayerUnits::collect(self.world, unit_type, player_id as i32, units).record(self.world);
     }
     fn dock_inputs(&mut self, class: i32) -> Option<super::place_host::DockInputs> {
         use super::place_host::{existing_docks, DockInputs};

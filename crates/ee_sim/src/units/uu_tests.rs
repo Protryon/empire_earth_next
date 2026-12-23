@@ -363,9 +363,9 @@ impl UuHost for Mock {
     fn tile_height(&mut self, tile: u64) -> f32 {
         self.tiles[&(((tile >> 16) & 0xffff) as u16 as i16 as i32, (tile & 0xffff) as u16 as i16 as i32)].1
     }
-    fn tile_units(&mut self, tile: u64, out: &mut Vec<u64>) {
-        *out =
-            self.tiles[&(((tile >> 16) & 0xffff) as u16 as i16 as i32, (tile & 0xffff) as u16 as i16 as i32)].2.clone();
+    fn tile_units(&mut self, tile: u64) -> Vec<Option<UnitHandle>> {
+        let at = (((tile >> 16) & 0xffff) as u16 as i16 as i32, (tile & 0xffff) as u16 as i16 as i32);
+        self.tiles[&at].2.iter().map(|&unit| UnitHandle::from_u64(unit)).collect()
     }
     fn is_edge_tile(&mut self, x: i32, _y: i32, _sim_world: &crate::World) -> bool {
         x == 0
@@ -515,6 +515,11 @@ impl UuHost for Mock {
     }
 }
 
+/// The numbers of the mock's units.
+fn numbers(units: &[UnitHandle]) -> Vec<u64> {
+    units.iter().map(|unit| unit.raw_u64()).collect()
+}
+
 #[test]
 fn the_units_on_tiles_come_in_tile_and_node_order() {
     let sim_world = &mut crate::World::new();
@@ -522,34 +527,36 @@ fn the_units_on_tiles_come_in_tile_and_node_order() {
     let a = m.add(2, 2, 5, 1, |_| {});
     let b = m.add(2, 2, 6, 1, |_| {});
     let c = m.add(3, 2, 5, 2, |_| {});
-    let mut out = vec![99];
+    let mut out = vec![UnitHandle::fixture(99)];
     assert_eq!(units_on(&mut m, &[[3, 2], [2, 2], [20, 20]], &mut out, sim_world), 3);
-    assert_eq!(out, vec![99, c, a, b]);
+    assert_eq!(numbers(&out), vec![99, c, a, b]);
     // the last tile first; no big unit: no sort
     let mut out = Vec::new();
     assert_eq!(units_on_tiles_in(&mut m, &[[3, 2], [2, 2]], &mut out), 3);
-    assert_eq!(out, vec![a, b, c]);
+    assert_eq!(numbers(&out), vec![a, b, c]);
     // a big unit: by descending id, once each
     m.units[0].class.mTileSize = 2;
     m.tiles.get_mut(&(3, 2)).unwrap().2.push(a);
     let mut out = Vec::new();
     assert_eq!(units_on_tiles_in(&mut m, &[[3, 2], [2, 2]], &mut out), 3);
-    assert_eq!(out, vec![c, b, a]);
+    assert_eq!(numbers(&out), vec![c, b, a]);
     let mut out = Vec::new();
     assert_eq!(
         units_of_type_on_tiles(&mut m, &[[2, 2], [3, 2]], Some(PlayerHandle::from_raw(1)), 5, &mut out, sim_world),
         2
     );
-    assert_eq!(out, vec![a, a]);
+    assert_eq!(numbers(&out), vec![a, a]);
     assert_eq!(tile_unit_of_type(&mut m, [2, 2], 6, None, sim_world), UnitHandle::from_u64(b));
     assert_eq!(tile_unit_of_type(&mut m, [2, 2], 6, Some(PlayerHandle::from_raw(2)), sim_world), None);
     m.units[1].unit.mHitPoints = 0;
     assert_eq!(tile_unit_of_type(&mut m, [2, 2], 6, None, sim_world), None);
     let mut out = Vec::new();
-    let roster =
-        (0..m.units.len()).filter(|&i| m.units[i].player == 2).map(|i| (i as u64 + 1) * 0x100).collect::<Vec<_>>();
+    let roster = (0..m.units.len())
+        .filter(|&i| m.units[i].player == 2)
+        .map(|i| UnitHandle::fixture((i + 1) * 0x100))
+        .collect::<Vec<_>>();
     assert_eq!(player_units_of_type_in(&mut m, roster.into_iter(), 5, &mut out), 1);
-    assert_eq!(out, vec![c]);
+    assert_eq!(numbers(&out), vec![c]);
 }
 
 #[test]
@@ -639,13 +646,27 @@ fn flat_wall_lines_have_flat_pieces_and_junctions_take_the_plain_piece() {
     m.add(4, 5, 9, 1, |c| c.mIsWall = true);
     m.add(6, 5, 9, 1, |c| c.mIsWall = true);
     let before = m.reads;
-    make_wall_junctions(&mut m, &[w], &[], PlayerHandle::from_raw(1), MAP, sim_world);
+    make_wall_junctions(&mut m, &[UnitHandle::from_u64(w).unwrap()], &[], PlayerHandle::from_raw(1), MAP, sim_world);
     assert_eq!(m.reads - before, 1, "one read for all adjacent wall tiles");
     assert_eq!(m.u(w).cx.mAnimation, 0);
     // a placed tile below-right counts (the unsigned difference 0 or 1); one above-left does not
-    make_wall_junctions(&mut m, &[w], &[[4, 4]], PlayerHandle::from_raw(1), MAP, sim_world);
+    make_wall_junctions(
+        &mut m,
+        &[UnitHandle::from_u64(w).unwrap()],
+        &[[4, 4]],
+        PlayerHandle::from_raw(1),
+        MAP,
+        sim_world,
+    );
     assert_eq!(m.u(w).cx.mAnimation, 0);
-    make_wall_junctions(&mut m, &[w], &[[6, 6]], PlayerHandle::from_raw(1), MAP, sim_world);
+    make_wall_junctions(
+        &mut m,
+        &[UnitHandle::from_u64(w).unwrap()],
+        &[[6, 6]],
+        PlayerHandle::from_raw(1),
+        MAP,
+        sim_world,
+    );
     assert_eq!(m.u(w).cx.mAnimation, 0xb);
 }
 
@@ -682,7 +703,7 @@ fn units_stand_aside_or_block_as_their_owners_and_speeds_say() {
     let before = m.reads;
     assert!(tile_units_standing(&mut m, PlayerHandle::from_raw(1), 40, t, false, 2, &mut out, sim_world));
     assert_eq!(m.reads - before, 1, "all occupants share one standing check");
-    assert_eq!(out, vec![friend]);
+    assert_eq!(numbers(&out), vec![friend]);
     assert!(!tile_units_standing(&mut m, PlayerHandle::from_raw(1), 40, 0, false, 2, &mut out, sim_world));
     assert!(out.is_empty());
     let terrain = m.tile_terrain(t);
@@ -690,7 +711,7 @@ fn units_stand_aside_or_block_as_their_owners_and_speeds_say() {
         &mut m,
         PlayerHandle::from_raw(1),
         40,
-        TileOccupancy { terrain, units: vec![0, friend, foe] }
+        TileOccupancy { terrain, units: vec![None, UnitHandle::from_u64(friend), UnitHandle::from_u64(foe)] }
     ));
     assert!(!is_tile_unblocked(
         &mut m,
@@ -698,7 +719,12 @@ fn units_stand_aside_or_block_as_their_owners_and_speeds_say() {
         40,
         TileOccupancy { terrain: UU_TERRAIN_SPACE, units: Vec::new() }
     ));
-    assert!(is_tile_unblocked(&mut m, PlayerHandle::from_raw(1), 40, TileOccupancy { terrain, units: vec![0, foe] }));
+    assert!(is_tile_unblocked(
+        &mut m,
+        PlayerHandle::from_raw(1),
+        40,
+        TileOccupancy { terrain, units: vec![None, UnitHandle::from_u64(foe)] }
+    ));
     let _ = placed;
 }
 
@@ -834,7 +860,7 @@ fn a_farm_is_found_on_the_slot_tiles_and_granaries_beside_a_farm() {
     assert!(!farm_drop_sites(&mut m, plot, &mut out));
     let g = m.add(7, 11, UU_TYPE_GRANARY, 1, |_| {});
     assert!(farm_drop_sites(&mut m, plot, &mut out));
-    assert_eq!(out, vec![g]);
+    assert_eq!(numbers(&out), vec![g]);
     assert_eq!(m.reads, reads);
 }
 
@@ -1075,7 +1101,7 @@ fn an_open_spot_is_the_nearest_free_point_around_the_target() {
     let target = m.add(5, 5, 97, 2, |c| c.mInnerCollisionSphere = 1.0);
     m.units[0].position = [2.5, 5.5, 0.0];
     let near = units_near_tile(&mut m, [5.5, 5.5, 0.0], 2.5);
-    assert_eq!(near, vec![target]);
+    assert_eq!(numbers(&near), vec![target]);
     assert_eq!(units_near_tile(&mut m, [5.5, 5.5, 0.0], 3.0).len(), 2);
     let mut at = [0.0, 0.0, 9.0];
     assert!(find_open_spot(&mut m, UnitHandle::from_u64(me), UnitHandle::from_u64(target), &mut at, sim_world));
@@ -1302,10 +1328,10 @@ fn placement_walk_retains_stale_slots_and_distinguishes_installed_from_published
     let mut w = crate::World::new();
     let mut live = Box::new(Unit::new(false));
     live.rts.mUnitID = 92;
-    let (_, first) = w.units_mut().insert(live, false);
+    let (_, first) = w.units_mut().insert_unit(live, false);
     let mut duplicate = Box::new(Unit::new(false));
     duplicate.rts.mUnitID = 92;
-    let (_, second) = w.units_mut().insert(duplicate, false);
+    let (_, second) = w.units_mut().insert_unit(duplicate, false);
     let mut map = Box::new(Map::new(1.0));
     map.rts.mSize = 8;
     map.reserve_tiles(1);
@@ -1313,13 +1339,13 @@ fn placement_walk_retains_stale_slots_and_distinguishes_installed_from_published
     let (slot, _) = map.take_next_tile(0.0).unwrap();
     map.set_grid_slot(4, 5, Some(slot));
     let tile = map.tile_mut(4, 5).unwrap();
-    // Two handles that no unit has: each keeps its place, and is read as 0.
-    for unit in [first, 0x77, u64::MAX, second] {
-        tile.add_unit_raw(UnitHandle::from_u64(unit).unwrap());
+    // Two handles that no unit has: each keeps its place, and is read as no unit.
+    for unit in [first, UnitHandle::fixture(0x77), UnitHandle::fixture(usize::MAX), second] {
+        tile.add_unit_raw(unit);
     }
     let map = w.install_map(map);
     assert_eq!(crate::units::uu_cases::View(&w).map_handle(), 0);
-    assert_eq!(crate::units::uu_cases::View(&w).occupants(map, [4, 5]), [second, 0, 0, first]);
+    assert_eq!(crate::units::uu_cases::View(&w).occupants(map, [4, 5]), [Some(second), None, None, Some(first)]);
     assert!(crate::units::uu_cases::View(&w).occupants(map, [-1, 5]).is_empty());
     let mut units = vec![second, first];
     sort_unique_by_id_descending(&mut crate::units::uu_cases::View(&w), &mut units);

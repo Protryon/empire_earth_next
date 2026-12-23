@@ -316,9 +316,9 @@ impl super::uu_world::WorldSearch for super::uu_cases::View<'_> {
     fn valid_ground(&mut self, [x, y]: Tile) -> bool {
         rec::MapSource::Order.select(self.0).is_some_and(|m| m.terrain.is_valid_tile(x as u32, y as u32))
     }
-    fn wall_crew(&mut self, group: u64, pieces: &[u64]) -> super::uu_world::WallCrew {
+    fn wall_crew(&mut self, group: u64, pieces: &[Option<UnitHandle>]) -> super::uu_world::WallCrew {
         let count = self.0.groups().get_raw(group).map_or(0, |g| g.units.len() as i32);
-        let ids = super::uu_note::noted_units(self.0, pieces);
+        let ids = super::uu_note::noted_pieces(self.0, pieces);
         let note = super::uu_note::Note::begin(self.0, 73);
         note.i(count.into()).ids(ids.into_iter());
         super::uu_world::WallCrew { group, count, note: note.pause() }
@@ -338,7 +338,7 @@ impl super::uu_world::WorldSearch for super::uu_cases::View<'_> {
             .map_or(0.0, |s| s.fields.mLineOfSight);
         base + u.sight()
     }
-    fn units_near(&mut self, center: [f32; 3], radius: f32) -> Vec<u64> {
+    fn units_near(&mut self, center: [f32; 3], radius: f32) -> Vec<UnitHandle> {
         let mut out = Vec::new();
         super::uu_ffi::collect_matching(
             self.0,
@@ -354,12 +354,12 @@ impl super::uu_world::WorldSearch for super::uu_cases::View<'_> {
     fn editor_transport_takes(&mut self, player: Option<PlayerHandle>, unit_type: i32) -> bool {
         uu_world_ops::editor_transport_takes(self, player, unit_type)
     }
-    fn spacing_candidates(&mut self, x: i32, y: i32) -> Vec<u64> {
+    fn spacing_candidates(&mut self, x: i32, y: i32) -> Vec<UnitHandle> {
         let map = rec::MapSource::Published.select(self.0).expect("editor spacing requires a published region table");
         let regions = map.unit_regions_ref().expect("published unit regions");
         super::uu_world::spacing_candidates([x, y], regions.size(), |rx, ry, units| {
             if let Some(region) = regions.region(rx as u32, ry as u32) {
-                units.extend(region.iter().map(|&unit| UnitHandle::opt_u64(unit)));
+                units.extend(region.iter().copied().flatten());
             }
         })
     }

@@ -778,7 +778,7 @@ mod live {
         );
         let wall = run.wall_pieces[0];
         run.wall_pieces.clear();
-        UnitHandle::from_u64(wall)
+        wall
     }
 
     /// Only host callbacks interrupt creation. The run retains the object
