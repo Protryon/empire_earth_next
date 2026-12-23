@@ -236,7 +236,9 @@ pub fn make_click_effect(
     );
     let local = crate::gamecpp::map::local(sim_world);
     let id = super::records::player_rts(local, sim_world).mPlayerID;
-    super::fx_world::set_local(made.handle.unwrap_or(0), id as i32, sim_world);
+    if let Some(handle) = made {
+        super::fx_world::set_local(handle, id as i32, sim_world);
+    }
 }
 
 /// `EEGetFirstSelectedUnit`: the local player's first selected unit; None when nothing is selected.

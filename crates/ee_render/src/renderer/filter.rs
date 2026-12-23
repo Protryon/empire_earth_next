@@ -17,7 +17,7 @@ pub trait PixelOps {
 }
 
 /// `GEUnpack*`/`GEPackColor` of the bilinear copy: the Graphics Engine's format tables ([`pixel`]).
-pub(crate) struct FormatOps(pub(crate) crate::gestate::PixelFormatId);
+pub(crate) struct FormatOps(pub(crate) ee_data::pixel::PixelFormatId);
 
 impl PixelOps for FormatOps {
     fn unpack_red(&self, p: u32) -> u8 {

@@ -146,12 +146,11 @@ pub mod held {
     /// An effect's screen line (the raster table's `screen_line`: the marching order's line), from `from` to `to` in the
     /// scene viewport's pixels, fading from `opacity0` to `opacity1`, drawn now through `Pass::World2d`.
     #[allow(clippy::too_many_arguments)] // the raster table's `screen_line`
-    pub fn record_effect_line(g: &mut System, x0: f32, y0: f32, x1: f32, y1: f32, opacity0: f32, opacity1: f32) -> i32 {
+    pub fn record_effect_line(g: &mut System, x0: f32, y0: f32, x1: f32, y1: f32, opacity0: f32, opacity1: f32) {
         #[cfg(not(test))]
         super::live::record_effect_line(g, [x0, y0], [x1, y1], (opacity0, opacity1));
         #[cfg(test)]
         let _ = (g, x0, y0, x1, y1, opacity0, opacity1);
-        0
     }
 
     /// A single standalone model drawn now through `Pass::Models` with the caller's [`ModelDrawState`] and an
@@ -190,13 +189,13 @@ pub mod held {
         x: f32,
         y: f32,
         color: [f32; 3],
-        font_kind: u8,
+        font: ee_render::gfx::raster::LabelFont,
         clips: &[ee_base::math::types::GeRectangle],
     ) {
         #[cfg(not(test))]
-        super::live::record_label(g, text, x, y, color, font_kind, clips);
+        super::live::record_label(g, text, x, y, color, font, clips);
         #[cfg(test)]
-        let _ = (g, text, x, y, color, font_kind, clips);
+        let _ = (g, text, x, y, color, font, clips);
     }
 }
 
@@ -264,7 +263,6 @@ mod live {
     use ee_render::renderer::model_store::{MaterialDrawOverride, ModelDrawState, ModelView};
     use ee_render::renderer::system::System;
     use ee_render::renderer::terrain::{scene_matrices, TerrainSampler};
-    use ee_render::renderer::texture_files::TextureRequest;
     use ee_render::renderer::textures::{AnimatedTextureId, TextureStage};
     use ee_render::renderer::{Pass, RecordTarget};
 
@@ -361,20 +359,16 @@ mod live {
         if ee_base::plat_core::sim::SIM_MODE.get() {
             return None;
         }
-        let stage =
-            TextureStage::from_ge(load.color_mode as u32, load.alpha_mode as u32, load.addressing, load.mip_bias);
-        let request = TextureRequest {
-            pixel_depth: load.pixel_depth,
-            has_alpha: load.has_alpha,
-            mip_maps: load.mip_maps,
-            drop_levels: load.mip_levels_to_drop as i32,
-            frame_format: load.frame_format,
-            use_pack: load.use_pack,
-        };
-        library.load_animated(name, stage, &request, crate::gamecpp::preferences::settings_texture_pack, |file| {
-            let path = crate::gamecpp::startup::data_path();
-            ee_render::openformats::find::find_texture_in_path(path.as_deref(), file.as_bytes()).ok()
-        })
+        library.load_animated(
+            name,
+            load.stage,
+            &load.request,
+            crate::gamecpp::preferences::settings_texture_pack,
+            |file| {
+                let path = crate::gamecpp::startup::data_path();
+                ee_render::openformats::find::find_texture_in_path(path.as_deref(), file.as_bytes()).ok()
+            },
+        )
     }
 
     pub(crate) fn model_texture_png(name: &str) -> Option<ee_base::png::PngTexture> {
@@ -577,14 +571,9 @@ mod live {
         x: f32,
         y: f32,
         color: [f32; 3],
-        font_kind: u8,
+        font: ee_render::gfx::raster::LabelFont,
         clips: &[ee_base::math::types::GeRectangle],
     ) {
-        let font_height = match font_kind {
-            1 => 12,
-            2 => 16,
-            _ => 10,
-        };
         let label_text = String::from_utf8_lossy(text).into_owned();
         if label_text.is_empty() {
             return;
@@ -598,7 +587,7 @@ mod live {
             x,
             y,
             color: ee_render::renderer::frame::Rgba::new(color[0], color[1], color[2], 1.0),
-            font_height,
+            font_height: i32::from(font.height()),
             bold: false,
             shadow: true,
             align: ee_render::renderer::world2d::World2dAlign::Center,

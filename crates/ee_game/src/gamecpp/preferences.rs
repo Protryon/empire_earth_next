@@ -363,7 +363,7 @@ mod sys {
         graphics.settings().set_render_percent(percent)
     }
     pub fn frame_limit(graphics: &ee_render::renderer::system::Graphics, frames_per_second: i32) {
-        graphics.settings().set_frame_limit(i64::from(frames_per_second))
+        graphics.settings().set_frame_limit(ee_render::renderer::settings::FrameLimit::from_setting(frames_per_second))
     }
     pub fn brightness(graphics: &ee_render::renderer::system::Graphics, gamma: f32) {
         graphics.settings().set_brightness(gamma)
