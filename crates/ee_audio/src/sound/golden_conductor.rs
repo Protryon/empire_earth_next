@@ -7,7 +7,7 @@ use std::collections::BTreeSet;
 use std::fmt::Write;
 
 use crate::sound::conductor::{
-    embellishment, result_code, Conductor, ConductorFields, Embellishment, Host, Timing, OK,
+    embellishment, result_code, Conductor, ConductorFields, Embellishment, Host, ScoreId, Timing, OK,
 };
 
 /// The score of the segment `S<n>`.
@@ -155,8 +155,8 @@ impl Run {
             f.volume.to_bits(),
             i32::from(f.running),
             i32::from(f.reverb),
-            f.next_score_id,
-            f.playing.unwrap_or(-1),
+            f.next_score_id.raw(),
+            f.playing.map_or(-1, ScoreId::raw),
             f.intensity,
             f.channel_group_count
         )
@@ -171,7 +171,7 @@ impl Run {
                 "= [{i}] {} S{} id {} n {}",
                 String::from_utf8_lossy(&e.name),
                 label(e.score.as_ref()),
-                e.id,
+                e.id.raw(),
                 e.load_count
             )
             .unwrap();
@@ -211,11 +211,11 @@ impl Run {
             }
             _ => {
                 let (c, f) = self.c.as_mut().unwrap();
-                let id = || int(1) as i32;
+                let id = || ScoreId(int(1) as i32);
                 let (r, dump): (String, u8) = match t[0] {
                     "load" => {
                         let r = c.load_score(h, f, t[1].as_bytes());
-                        let out = r.ok();
+                        let out = r.ok().map(ScoreId::raw);
                         (format!("{} id {}", result_code(r), out.unwrap_or(-99)), 2)
                     }
                     "unload" => (result_code(c.unload_score(h, f, id())).to_string(), 2),
@@ -225,7 +225,16 @@ impl Run {
                         Conductor::<Score>::stop(h, f);
                         (OK.to_string(), 1)
                     }
-                    "trans" => (result_code(c.transition_to(h, f, id(), embellishment(int(2) as u32))).to_string(), 1),
+                    "trans" => (
+                        result_code(c.transition_to(
+                            h,
+                            f,
+                            ScoreId::from_raw(int(1) as i32),
+                            embellishment(int(2) as u32),
+                        ))
+                        .to_string(),
+                        1,
+                    ),
                     "state" => {
                         // (the C++ started it again for a state above 1, running or not)
                         let r = match int(1) {
@@ -245,8 +254,8 @@ impl Run {
                     }
                     "cgc" => (result_code(f.set_channel_group_count(int(1) as u32)).to_string(), 1),
                     "get" => (format!("S{}", label(c.score(id()))), 0),
-                    "getid" => (c.score(id()).and_then(|s| c.score_id(s)).unwrap_or(-1).to_string(), 0),
-                    "cur" => (f.playing.unwrap_or(-1).to_string(), 0),
+                    "getid" => (c.score(id()).and_then(|s| c.score_id(s)).map_or(-1, ScoreId::raw).to_string(), 0),
+                    "cur" => (f.playing.map_or(-1, ScoreId::raw).to_string(), 0),
                     "secondary" => {
                         let s = c.score(id());
                         if s.is_some() {

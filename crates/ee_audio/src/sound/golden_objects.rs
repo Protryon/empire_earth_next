@@ -15,7 +15,7 @@ use std::sync::Arc;
 
 use crate::dmusic::loader::Resolve;
 use crate::mixer::{ChannelState, MixerCode, MixerPlugin, MusicSource, OutputSettings, Sample, SampleState};
-use crate::sound::conductor::{embellishment, result_code, ConductorFields, OK};
+use crate::sound::conductor::{embellishment, result_code, ConductorFields, ScoreId, OK};
 use crate::sound::conductorobj::*;
 use crate::sound::manager::result_code as sound_code;
 use crate::sound::manager::FileSpec;
@@ -1093,16 +1093,20 @@ impl Replay {
     fn conductor(&mut self, c: Option<ConductorId>, a: &[&str], i: impl Fn(usize) -> i64, expected: &str) -> String {
         match a[0] {
             "cload" => match c.ok_or(ConductorError::Invalid).and_then(|c| c.load_score(a[1].as_bytes())) {
-                Ok(id) => format!("{OK} {id}"),
+                Ok(id) => format!("{OK} {}", id.raw()),
                 Err(e) => format!("{} -7", e.code()),
             },
-            "cplay" => format!("{}", conductor_status(c, |c| c.play(i(1) as i32))),
-            "cqueue" => format!("{}", conductor_status(c, |c| c.queue(i(1) as i32))),
+            "cplay" => format!("{}", conductor_status(c, |c| c.play(ScoreId(i(1) as i32)))),
+            "cqueue" => format!("{}", conductor_status(c, |c| c.queue(ScoreId(i(1) as i32)))),
             "cstop" => format!("{}", conductor_status(c, ConductorId::stop)),
             "ctrans" => {
-                format!("{}", conductor_status(c, |c| c.transition_to(i(1) as i32, embellishment(i(2) as u32))))
+                format!(
+                    "{}",
+                    conductor_status(c, |c| c
+                        .transition_to(ScoreId::from_raw(i(1) as i32), embellishment(i(2) as u32)))
+                )
             }
-            "cunload" => format!("{}", conductor_status(c, |c| c.unload_score(i(1) as i32))),
+            "cunload" => format!("{}", conductor_status(c, |c| c.unload_score(ScoreId(i(1) as i32)))),
             "cstate" => {
                 // (the C++ started it again for a state above 1, running or not)
                 let r = conductor_status(c, |c| match i(1) {
@@ -1146,10 +1150,10 @@ impl Replay {
                 format!("{r} {}", fields(c).channel_group_count)
             }
             "cscore" => {
-                let Some((c, score)) = c.and_then(|c| Some((c, c.score(i(1) as i32)?))) else {
+                let Some((c, score)) = c.and_then(|c| Some((c, c.score(ScoreId(i(1) as i32))?))) else {
                     return "null".into();
                 };
-                let id = c.run(|t, _, _| t.score_id(&score)).flatten().unwrap_or(-1);
+                let id = c.run(|t, _, _| t.score_id(&score)).flatten().map_or(-1, ScoreId::raw);
                 let rep = score.repeat_count();
                 let n = {
                     let k = expected.find("setrep").unwrap();
@@ -1166,7 +1170,7 @@ impl Replay {
                 c.and_then(|c| c.run(|_, _, _| ()));
                 "-1".into()
             }
-            "cplaying" => format!("{}", c.and_then(ConductorId::playing).unwrap_or(-1)),
+            "cplaying" => format!("{}", c.and_then(ConductorId::playing).map_or(-1, ScoreId::raw)),
             "cget" => {
                 let f = fields(c);
                 format!(

@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicI32, AtomicU16, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 
 use crate::gamecpp::database;
-use ee_audio::sound::conductorobj::{ConductorError, ConductorId};
+use ee_audio::sound::conductorobj::{ConductorError, ConductorId, ScoreId};
 use ee_audio::sound::managerobj::{CategoryId, Node, SampleId, SoundManagerId};
 use ee_base::fs::{FileHandle, FsFile};
 use ee_base::random::LcgRandom;
@@ -37,6 +37,7 @@ pub(crate) struct EeGameMusicObject {
     pub(crate) fields: ee_data::tables::EeDataMusicFields,
     usage: MediaUse,
     filename: Box<[u8]>,
+    /// The loaded score's id, -1 for none (kept in an atomic: see [`EeGameMusicObject::score_id`]).
     score_id: AtomicI32,
 }
 
@@ -95,13 +96,17 @@ impl EeGameMusicObject {
         self.key.raw()
     }
 
-    pub(crate) fn score_id(&self) -> i32 {
-        self.score_id.load(Ordering::Acquire)
+    pub(crate) fn score_id(&self) -> Option<ScoreId> {
+        ScoreId::from_raw(self.score_id.load(Ordering::Acquire))
     }
 
     /// The first use loads the score (`load` answers its id); a failed load leaves the song unused.
-    fn load_with(&self, load: impl FnOnce(&[u8]) -> Result<i32, ConductorError>) -> Result<(), ConductorError> {
-        self.usage.acquire(|| load(&self.filename).map(|id| self.score_id.store(id, Ordering::Release)), || {}, true)
+    fn load_with(&self, load: impl FnOnce(&[u8]) -> Result<ScoreId, ConductorError>) -> Result<(), ConductorError> {
+        self.usage.acquire(
+            || load(&self.filename).map(|id| self.score_id.store(id.raw(), Ordering::Release)),
+            || {},
+            true,
+        )
     }
 
     pub(crate) fn load(&self) -> Result<(), ConductorError> {
@@ -109,10 +114,10 @@ impl EeGameMusicObject {
     }
 
     /// The last use unloads the score; a busy conductor keeps that use for the retry.
-    fn unload_with(&self, unload: impl FnOnce(i32) -> Result<(), ConductorError>) -> Result<(), ConductorError> {
+    fn unload_with(&self, unload: impl FnOnce(ScoreId) -> Result<(), ConductorError>) -> Result<(), ConductorError> {
         let mut result = Ok(());
         self.usage.release(|| {
-            result = unload(self.score_id());
+            result = self.score_id().map_or(Err(ConductorError::NotFound), unload);
             if result == Err(ConductorError::Busy) {
                 return false;
             }
@@ -1174,30 +1179,31 @@ mod tests {
     #[test]
     fn score_load_failure_and_busy_unload_keep_the_expected_reference_counts() {
         let song = test_song(b"Theme", &mut KeyIssuer::new());
+        let twelve = ScoreId::from_raw(12).unwrap();
         assert_eq!(song.load_with(|_| Err(ConductorError::Invalid)), Err(ConductorError::Invalid));
-        assert_eq!((song.score_id(), song.usage.count()), (-1, 0));
+        assert_eq!((song.score_id(), song.usage.count()), (None, 0));
         assert_eq!(song.load_with(|_| Err(ConductorError::Music)), Err(ConductorError::Music));
-        assert_eq!((song.score_id(), song.usage.count()), (-1, 0));
+        assert_eq!((song.score_id(), song.usage.count()), (None, 0));
         assert_eq!(
             song.load_with(|name| {
                 assert_eq!(name, b"Theme.sgt");
-                Ok(12)
+                Ok(twelve)
             }),
             Ok(())
         );
         assert_eq!(song.load_with(|_| unreachable!()), Ok(()));
-        assert_eq!((song.score_id(), song.usage.count()), (12, 2));
+        assert_eq!((song.score_id(), song.usage.count()), (Some(twelve), 2));
         assert_eq!(song.unload_with(|_| unreachable!()), Ok(()));
         assert_eq!(song.unload_with(|_| Err(ConductorError::Busy)), Err(ConductorError::Busy));
-        assert_eq!((song.score_id(), song.usage.count()), (12, 1));
+        assert_eq!((song.score_id(), song.usage.count()), (Some(twelve), 1));
         assert_eq!(
             song.unload_with(|id| {
-                assert_eq!(id, 12);
+                assert_eq!(id, twelve);
                 Ok(())
             }),
             Ok(())
         );
-        assert_eq!((song.score_id(), song.usage.count()), (-1, 0));
+        assert_eq!((song.score_id(), song.usage.count()), (None, 0));
     }
 
     #[test]
