@@ -888,17 +888,14 @@ impl World {
         handle
     }
 
-    /// While the current game is torn down (`on`), its map is the only one: its players find their images and units by
-    /// tile there, and must not touch a map that a load has already installed.
+    /// While the current game is torn down (`on`), the maps installed after its own are out of reach: its players find
+    /// their images and units by tile on the newest map, which a load has already installed. Without a current map
+    /// there is nothing to tear down and every map stays.
     pub(crate) fn set_aside_incoming_maps(&mut self, on: bool) {
-        if on {
-            let current = self.rts_record.mMap as u64;
-            let (current, incoming) =
-                std::mem::take(&mut self.maps).into_iter().partition(|m| m.as_handle() == current);
-            self.maps = current;
-            self.incoming_maps.extend(incoming);
-        } else {
+        if !on {
             self.maps.append(&mut self.incoming_maps);
+        } else if let Some(current) = self.maps.iter().position(|m| m.as_handle() == self.rts_record.mMap as u64) {
+            self.incoming_maps = self.maps.split_off(current + 1);
         }
     }
 
@@ -1166,6 +1163,38 @@ impl World {
 mod tests {
     use super::*;
     use crate::ids::UnitHandle;
+
+    #[test]
+    fn a_clear_sets_only_the_later_maps_aside_and_keeps_their_order() {
+        let mut world = World::new();
+        let [editor, test, loaded] = [0; 3].map(|_| world.install_map(Box::new(Map::new(1.0))));
+        let maps = |world: &World| world.maps.iter().map(|m| m.as_handle()).collect::<Vec<_>>();
+        world.rts_record.mMap = test as usize;
+        world.set_aside_incoming_maps(true);
+        assert_eq!(maps(&world), [editor, test]);
+        // The current map can outlive the clear: the newest map is active again, as before.
+        world.set_aside_incoming_maps(false);
+        assert_eq!(maps(&world), [editor, test, loaded]);
+        world.set_aside_incoming_maps(true);
+        assert!(world.remove_map(test).is_some());
+        world.set_aside_incoming_maps(false);
+        assert_eq!(maps(&world), [editor, loaded]);
+    }
+
+    #[test]
+    fn a_clear_without_a_current_map_leaves_every_map_in_reach() {
+        let mut world = World::new();
+        let map = world.install_map(Box::new(Map::new(1.0)));
+        let other = world.install_map(Box::new(Map::new(1.0)));
+        assert!(world.remove_map(other).is_some());
+        for current in [0, other as usize] {
+            world.rts_record.mMap = current;
+            world.set_aside_incoming_maps(true);
+            assert_eq!(world.map().map(|m| m.as_handle()), Some(map));
+            world.set_aside_incoming_maps(false);
+            assert_eq!(world.maps.len(), 1);
+        }
+    }
 
     #[test]
     fn a_retained_ai_session_shares_diagnostics_but_releases_the_world() {
