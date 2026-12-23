@@ -800,9 +800,9 @@ fn a_plain_step_matches_the_whole_operation() {
             e
         });
         let save = |e: EffectRef<'_>, sim_world: &mut ee_sim::World| {
-            let f = file();
-            assert_eq!(e.save(token, &f, SaveVersion::minor(0x100), sim_world), 0);
-            with_bytes(f.context, |b| b.data.clone())
+            let mut f = file();
+            assert_eq!(e.save(token, &mut f, SaveVersion::minor(0x100), sim_world), Ok(()));
+            f.contents().to_vec()
         };
         let mut steps = 0;
         loop {
