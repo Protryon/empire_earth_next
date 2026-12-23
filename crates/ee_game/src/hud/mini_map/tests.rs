@@ -30,7 +30,8 @@ impl<T: Trace> MouseHost for T {
         self.op(Op::LeftDown, 0, 0) != 0
     }
     fn pointer(&mut self) -> PointerShape {
-        PointerShape::from_slot(self.op(Op::Pointer, 0, 0) as u32).unwrap()
+        // The recording also has numbers past the last shape. The original only asked whether it is the flare's.
+        PointerShape::from_slot(self.op(Op::Pointer, 0, 0) as u32).unwrap_or_default()
     }
     fn center_camera(&mut self) {
         self.op(Op::Center, 0, 0);

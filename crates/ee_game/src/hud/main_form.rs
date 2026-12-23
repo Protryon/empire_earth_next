@@ -98,14 +98,20 @@ pub enum HotKeyMode {
 #[cfg(test)]
 impl ClockMode {
     pub fn from_number(number: i64) -> Self {
-        [Self::Hidden, Self::GameTime, Self::FrameRate][number as usize]
+        match number {
+            1 => Self::GameTime,
+            2 => Self::FrameRate,
+            // The original hid the clock for every other number, and its next change showed the game's time.
+            _ => Self::Hidden,
+        }
     }
 }
 
 #[cfg(test)]
 impl HotKeyMode {
-    pub fn from_number(number: i64) -> Self {
-        [Self::First, Self::Second, Self::Both][number as usize]
+    /// None for a number the game never set.
+    pub fn from_number(number: i64) -> Option<Self> {
+        [Self::First, Self::Second, Self::Both].get(usize::try_from(number).ok()?).copied()
     }
 }
 
