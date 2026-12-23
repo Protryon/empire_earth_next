@@ -329,7 +329,7 @@ end)
 |---|---|---|
 | `editor_map_made`, `editor_elevation_made`, `editor_terrain_made`, `editor_units_made`, `editor_game_page_made`, `editor_made` | | In this order, once the editor and its tabs are there |
 | `editor_game_page_loaded`, `editor_game_page_saved` | | The page of the game's options took them from the scenario, or gave them to it |
-| `editor_game_page_closed`, `editor_units_closed`, `editor_terrain_closed`, `editor_elevation_closed`, `editor_map_closed` | | In this order, before the editor goes. The tabs' four go to the last mod first |
+| `editor_game_page_closed`, `editor_units_closed`, `editor_terrain_closed`, `editor_elevation_closed`, `editor_map_closed` | | In this order, when the editor goes: the game keeps it until the main menu opens. The tabs' four go to the last mod first |
 | `editor_units_update` | whether something is being placed | At each pass of the unit tab |
 | `editor_unit_listed` | unit class, palette (the button's place, from 0), owner (0 World, 1 Players), whether it is listed | For each class that the owner can place, when the unit list is filled |
 | `editor_can_place` | unit class, player, x, y, whether it can stand there | For each part of what is placed or moved, at each pass. An airport stands only if its runway does |
