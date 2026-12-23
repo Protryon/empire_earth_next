@@ -49048,3 +49048,15 @@ first, its stack walk can fault again before ASan can resolve the original acces
   the live editor. The copy goes when the editor goes.
 - **When state moves to a thread,** list the threads of every reader, the mods' handlers among them, and test from a
   second thread. The test must fail with the plain read of the local.
+
+## A finished granary planted no fields for a computer player (2026-12-23)
+
+- **Seen:** two long games with a late start: 17 and 14 planted granaries before a change, none after it. The short
+  games never get a computer player's granary, and every test passed.
+- **Why:** when a granary is finished, the simulation asks for its fields with a message, on every machine and for every
+  player's granary. The message carries the slot of the machine that sent it. A new check took that slot for the player
+  who wants the order, and a computer player has no machine.
+- **Fix:** the host's message counts for every granary, another machine's only for its own player's
+  (`ee_sim::netmsg::bodies`, `named.rs`).
+- **An order's sender is not always the one who wants it.** Before a check reads the sender, list every place that sends
+  the message, the simulation's outputs as well as the interface (`Output::ProposeReplant` is the only one that does).

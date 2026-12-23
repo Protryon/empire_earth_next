@@ -2,13 +2,63 @@
 
 ## Retesting close decisions
 
+The [release checks](CLASSIC_ROLL_RELEASE.md) cover guard
+destinations and blocked docks. In Stone, clear the launch
+once after three minutes of stalled production. The second
+boat appeared 25–37 minutes sooner in the eight affected
+openings. Fifteen save and load checks matched across the
+two changes.
+
+[Guard posts near the map edge](CLASSIC_GUARD_POSTS.md)
+could be missing tiles. Keep both random draws and use
+the town centre for a missing destination. In five paired
+incidents 3,410 invalid move attempts fell to zero and all
+five groups reached their new posts within 53 seconds.
+
+[Two spending limits](CLASSIC_TRAINING_LIMITS.md) each saved
+citizens just after an emergency purchase. The rule that
+required a stronger threat saved 43 in the early windows
+and lost 232 more overall. Offset zero alone would have
+suggested fewer deaths. Keep ordinary training and track
+the extra military losses separately.
+
+[The loss audit](CLASSIC_TOWER_LOSSES.md) found that six of
+eight maps lost more military resources to towers later in
+the half-income trial. Soldiers previously sent on ordinary
+land attacks accounted for 13,050 of 22,435 extra tower
+losses. Three selected replays also exposed naval losses
+and a group whose defense moves never got a receipt.
+
+[The replacement trial on eight fresh maps](CLASSIC_EMERGENCY_TRAINING.md)
+saved 66 citizens in the ten minutes after the first order.
+Every map with a payment by the shared cutoff improved in
+that interval. By the cutoff the towns had lost 115 more
+citizens and 502 more military units. Only 144 of 947
+orders through this rule came with fewer than eight
+soldiers. Test an army limit and a threat check separately.
+
+[Holding 16 soldiers for another raid](CLASSIC_RAID_RETURN.md)
+cut three delays of 14–53 minutes to 51 seconds. All three
+new raids fled with zero hits. The combination with crew
+targeting won one extra game when timeouts were extended,
+but orders changed on only one of the four maps. Keep
+the ordinary transfers to the main land force.
+
+[Eight fresh metal maps](CLASSIC_METAL_SUPPLY.md) changed
+the case for sending another scout. The ordinary player
+staffed three iron mines together in 23 of 24 games. On
+two maps selected for high citizen losses, the more pressing
+question was why the town stopped training defenders. A
+frigate stayed in production at one dock for forty minutes
+and counted as a busy military queue for emergency training.
+
 [Preferring enemy mining crews](CLASSIC_RAID_CONTACT.md)
 won one extra game on four selected maps. Enemy iron and
 gold deposits fell by 6,718. On one roll the main army took
 just two returning raiders to fill requests. The next raid
 left in 51 seconds. On three other runs it took eight or nine
 of the same party and the next raid waited 14 to 53 minutes.
-Test the targeting and the transfer separately.
+Check the targeting on fresh maps.
 
 [Training from surplus income](CLASSIC_REPLACEMENT_TRAINING.md)
 helped a town with long gaps in its army queue. With a
@@ -16,18 +66,22 @@ half-income limit on the purchase, the land force grew from
 105 to 159 soldiers across four rolls at minute 150. Citizen
 deaths fell from 194 to 157. Raids fell too, military losses
 cost more and by minute 300 the town had fewer workers. Test
-both spending limits on other maps with ordinary docks.
+the narrower rules against the same ordinary docks.
 
 On [five selected maps](CLASSIC_METAL_JOBS.md) a local survey
 with a check for open jobs lifted iron deliveries 31% across
 twenty games. Almost all the benefit came from surveying.
-Use fresh maps to check early gold and military losses.
+On fresh maps the same rule changed just one decision.
 
 On [128 new openings](CLASSIC_DOCK_CLEARANCE.md) a
 three-minute wait identified three blocked docks. Every
 second boat arrived over 36 minutes earlier. One of the
 three towns still ended with a much smaller army on land.
-Check the other seats and the late training decisions.
+On the [opposite seats](CLASSIC_DOCK_OPPOSITE.md), all
+five additional blocked docks launched a second boat at
+least 25 minutes sooner. Four towns reached Copper by
+minute 75 against two originally. One still fell sooner.
+Check the late training decisions and the losses on 1459.
 
 In the [first half hour of Copper](CLASSIC_ROLL_GROWTH.md)
 the stronger rolls had more workers on 12 of 15 maps.

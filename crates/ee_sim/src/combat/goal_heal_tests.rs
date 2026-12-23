@@ -130,10 +130,6 @@ impl GoalHost for World {
         self.log.push(Event::Read);
         self.unit(u).hp
     }
-    fn text_tile(&mut self, _: Option<crate::ids::UnitHandle>) -> (i32, i32) {
-        self.log.push(Event::Read);
-        (12, 34)
-    }
     fn tell_group(&mut self, u: Option<crate::ids::UnitHandle>, point: [u32; 3]) {
         self.log.push(Event::Tell(u, point));
     }
@@ -671,12 +667,6 @@ fn the_heal_goal_through_the_dispatch() {
     );
     assert_eq!(
         (w.session.clone().as_ref() as &dyn crate::world::game_hooks::GameWorld)
-            .update(|sim_world| run(GoalAction::DebugText, goal, GoalArgs::None, &mut w, &mut p, sim_world))
-            .1,
-        "Heal\nTarget Unit: Medic at (12,34)\nTarget Health: 50/200 (25.00%)\n"
-    );
-    assert_eq!(
-        (w.session.clone().as_ref() as &dyn crate::world::game_hooks::GameWorld)
             .update(|sim_world| run(GoalAction::Checksum, goal, GoalArgs::None, &mut w, &mut p, sim_world))
             .0,
         0x0200_0041 + 250
@@ -883,14 +873,13 @@ fn the_heal_goal_through_the_dispatch() {
 }
 
 #[test]
-fn a_debug_text_without_a_target_and_the_load_kind() {
+fn the_dump_without_a_target_and_the_load_kind() {
     let sim_world = &mut crate::World::new();
     let mut w = World::default();
     let goal = w.new_goal();
     let mut p = [0.0f32; 3];
-    body(GoalAction::HealNewEmpty, GOAL_HEAL_UNIT, goal, GoalArgs::None, &mut p, &mut w, &mut |_| {}, sim_world);
+    create_empty(w.session.as_ref(), goal, sim_world);
     assert_eq!(heal_of_for(w.session.as_ref(), goal, sim_world), EeCombatHealGoal::default());
-    assert_eq!(run(GoalAction::DebugText, goal, GoalArgs::None, &mut w, &mut p, sim_world).1, "Heal\n");
     assert_eq!(
         run(GoalAction::Dump, goal, GoalArgs::None, &mut w, &mut p, sim_world).1,
         "OUT OF SYNCH DUMP:  EEUGHealUnit - Healee unit id is #ffffffff\n\

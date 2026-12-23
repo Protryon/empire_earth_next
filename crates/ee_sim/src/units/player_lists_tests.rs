@@ -1,5 +1,6 @@
 use super::*;
 use crate::ids::{PlayerHandle, UnitHandle};
+use crate::units::obj_fields::ImageLink;
 use crate::units::save_prim::Primitive;
 use std::collections::{BTreeMap, VecDeque};
 
@@ -127,12 +128,12 @@ fn the_off_map_records_find_the_last_remove_and_repair() {
     assert_eq!(l.off_map_find(UnitHandle::fixture(0x110)).unwrap().mTime, 600);
     // the repair: the ids back to units, the gone one dropped
     for r in l.off_map.iter_mut() {
-        r.mUnit = RtsUnitHandle::from_raw((r.mUnit.raw() as u64 / 0x10) as usize);
+        r.mUnit = ImageLink::Saved((r.mUnit.live().unwrap().raw_u64() / 0x10) as u32);
     }
     h.world = vec![UnitHandle::fixture(0x120)];
     l.off_map_repair(&mut h);
     assert_eq!(l.off_map.len(), 1);
-    assert_eq!(l.off_map[0].mUnit.raw() as u64, 0x120);
+    assert_eq!(l.off_map[0].mUnit, ImageLink::Live(UnitHandle::fixture(0x120)));
     assert_eq!(h.counts[&0x120], 2);
     l.off_map_clear(&mut h);
     assert!(l.off_map.is_empty());
@@ -142,7 +143,12 @@ fn the_off_map_records_find_the_last_remove_and_repair() {
 #[test]
 fn an_off_map_record_saves_and_loads_its_words() {
     let mut h = Units::default();
-    let r = EeUnitsOffMapInfo { mLocation: [12, -3], mUnit: RtsUnitHandle::from_raw(0x450), mTime: 99, mReason: 4 };
+    let r = EeUnitsOffMapInfo {
+        mLocation: [12, -3],
+        mUnit: ImageLink::Live(UnitHandle::fixture(0x450)),
+        mTime: 99,
+        mReason: 4,
+    };
     let mut f = File::default();
     assert_eq!(off_map_save(&r, &mut h, &mut f), 0);
     assert_eq!(f.words, [0x45, 12, -3, 99, 4]);
@@ -152,12 +158,12 @@ fn an_off_map_record_saves_and_loads_its_words() {
     assert_eq!(g.words[0], u32::MAX as i64);
     let mut back = EeUnitsOffMapInfo::default();
     assert_eq!(off_map_load(&mut back, &mut f), 0);
-    assert_eq!((back.mUnit.raw() as u64, back.mLocation, back.mTime, back.mReason), (0x45, [12, -3], 99, 4));
+    assert_eq!((back.mUnit, back.mLocation, back.mTime, back.mReason), (ImageLink::Saved(0x45), [12, -3], 99, 4));
     // a failed read: the id kept, the error returned, the rest untouched
     let mut bad = File { words: [7, 1, 2, 3, 4].into(), fail_read: Some(2), reads: 0 };
     let mut part = EeUnitsOffMapInfo::default();
     assert_eq!(off_map_load(&mut part, &mut bad), 3);
-    assert_eq!((part.mUnit.raw() as u64, part.mLocation), (7, [0, 0]));
+    assert_eq!((part.mUnit, part.mLocation), (ImageLink::Saved(7), [0, 0]));
 }
 
 #[test]
@@ -461,5 +467,5 @@ fn clearing_off_map_pauses_for_each_destructor_and_keeps_reentrant_additions() {
     assert!(drain.done());
     let records = &world.player_by_handle(owner).unwrap().lists.as_ref().unwrap().off_map;
     assert_eq!(records.len(), 1);
-    assert_eq!(records[0].mUnit.raw() as u64, c.raw_u64());
+    assert_eq!(records[0].mUnit, ImageLink::Live(c));
 }

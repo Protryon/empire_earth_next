@@ -32,7 +32,7 @@ fn town_handle(world: &World, seat: PlayerId, id: i32) -> Result<TownHandle, &'s
         if town.mTownID != id {
             continue;
         }
-        if town.mPlayer.raw() as u64 != player.as_handle() || found.is_some() {
+        if town.mPlayer != player.key() || found.is_some() {
             return Err("ambiguous patrol town");
         }
         found = Some(handle);
@@ -80,7 +80,7 @@ impl Patrols {
                     if point.complex.mPatrolGroup != Some(group) || point.rts.mPlayer != Some(seat) {
                         return Err("mismatched patrol point");
                     }
-                    points.push(ids.saved(world, handle.raw_u64()).map_err(|_| "unknown patrol point")?);
+                    points.push(ids.saved(world, handle).map_err(|_| "unknown patrol point")?);
                     backlinks += 1;
                 }
                 let fields =

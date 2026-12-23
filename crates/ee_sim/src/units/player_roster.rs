@@ -679,7 +679,7 @@ mod tests {
             w.units_mut().get_mut(id).unwrap().rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_UNIT;
             (id, unit)
         });
-        w.units_mut().get_mut(a).unwrap().rts.mTileNode = crate::ids::TileNodeHandle::from_u64(a.to_raw());
+        w.units_mut().get_mut(a).unwrap().rts.mTileNode = Some(a);
         w.player_by_handle_mut(player).unwrap().lists.as_mut().unwrap().pending.push(first);
         let mut walk =
             RosterWalk::single(player, Pending(PendingCursor::new(PendingPass::Add { release: true }, false)));
@@ -957,7 +957,7 @@ mod tests {
         let u = w.units_mut().get_mut(id).unwrap();
         u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         u.unit.mComplexUnit = Some(id);
-        u.rts.mTileNode = crate::ids::TileNodeHandle::from_u64(id.to_raw());
+        u.rts.mTileNode = Some(id);
         let next = Register { unit, keep_id: false }.advance(&mut w, Some(player));
         assert_eq!(next, SightOn { unit, complex: Some(id) });
         assert_eq!(w.units().get(id).unwrap().rts.mUnitID, 0x0200_0007);
@@ -1004,7 +1004,7 @@ mod tests {
         let (id, unit) = w.units_mut().insert_unit(Box::new(crate::world::unit::Unit::new(false)), false);
         let rts = &mut w.units_mut().get_mut(id).unwrap().rts;
         rts.mIsValid = true;
-        rts.mTileNode = crate::ids::TileNodeHandle::from_u64(id.to_raw());
+        rts.mTileNode = Some(id);
         use crate::units::placement::{first_in, Change};
         w.units_mut().get_mut(id).unwrap().tile_node = Some(Default::default());
         Change::Link(crate::world::unit::Before::Head).apply_in(&mut w, Some(unit));

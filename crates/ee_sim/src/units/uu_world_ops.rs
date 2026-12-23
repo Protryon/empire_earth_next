@@ -72,7 +72,12 @@ pub trait UuOps {
     fn set_hit_points(&mut self, unit: Option<UnitHandle>, amount: i32, sim_world: &mut crate::World);
     fn add_unseen(&mut self, unit: Option<UnitHandle>, sim_world: &mut crate::World);
     fn pay(&mut self, class: Option<UnitClassHandle>, player: Option<PlayerHandle>, sim_world: &mut crate::World);
-    fn finish_wall(&mut self, unit: Option<UnitHandle>, completed_by: Option<u64>, sim_world: &mut crate::World);
+    fn finish_wall(
+        &mut self,
+        unit: Option<UnitHandle>,
+        completed_by: Option<Option<PlayerHandle>>,
+        sim_world: &mut crate::World,
+    );
     /// `UUEvent(a, b, c)` (TEST ONLY: UUTL)
     fn note_event(&mut self, words: [i32; 3], sim_world: &crate::World) {
         super::uu_note::event(sim_world, words);
@@ -172,7 +177,7 @@ pub fn make_wall_piece<H: UuOps + ?Sized>(
             complete(complex, sim_world);
         }
     }
-    h.finish_wall(complex, (!foundation).then_some(PlayerHandle::opt_u64(player)), sim_world);
+    h.finish_wall(complex, (!foundation).then_some(player), sim_world);
     piece
 }
 

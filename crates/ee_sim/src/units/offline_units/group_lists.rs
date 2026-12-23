@@ -13,7 +13,10 @@ pub(super) struct GroupLists {
 }
 
 impl GroupLists {
-    pub fn capture(lists: &EeUnitsPlayerGroups, keys: &mut Vec<u64>) -> Result<Self, &'static str> {
+    pub fn capture(
+        lists: &EeUnitsPlayerGroups,
+        keys: &mut Vec<Option<crate::ids::GroupId>>,
+    ) -> Result<Self, &'static str> {
         let start = keys.len();
         let running = lists.running.len();
         // A promoted prefix is exactly a suffix of running. Duplicates
@@ -26,13 +29,13 @@ impl GroupLists {
         if !lists.pending.starts_with(&lists.running[running - promoted..]) {
             return Err("inconsistent pending group promotion");
         }
-        keys.extend(lists.running.iter().map(|g| g.to_raw()));
-        keys.extend(lists.pending[promoted..].iter().map(|g| g.to_raw()));
+        keys.extend(lists.running.iter().copied().map(Some));
+        keys.extend(lists.pending[promoted..].iter().copied().map(Some));
         let mut finished = Vec::new();
         for key in &lists.finished {
             let index = keys[start..]
                 .iter()
-                .position(|&k| k == key.to_raw())
+                .position(|&k| k == Some(*key))
                 .and_then(|i| u8::try_from(i).ok())
                 .ok_or("unlisted finished group")?;
             if finished.contains(&index) {
@@ -45,8 +48,8 @@ impl GroupLists {
     pub fn finished(&self, index: usize) -> bool {
         self.finished.contains(&(index as u8))
     }
-    pub fn restore(&self, lists: &mut EeUnitsPlayerGroups, keys: &[u64]) {
-        let keys: Vec<_> = keys.iter().map(|&k| crate::ids::GroupId::from_raw(k).expect("restored group")).collect();
+    pub fn restore(&self, lists: &mut EeUnitsPlayerGroups, keys: &[Option<crate::ids::GroupId>]) {
+        let keys: Vec<_> = keys.iter().map(|k| k.expect("restored group")).collect();
         lists.running.extend_from_slice(&keys[..self.running]);
         lists.pending.extend_from_slice(&keys[self.running - self.promoted..]);
         lists.finished.extend(self.finished.iter().map(|&i| keys[i as usize]));

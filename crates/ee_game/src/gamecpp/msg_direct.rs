@@ -110,9 +110,7 @@ pub(crate) fn physics_post(owner: &crate::sim_world::WorldCell, message: u32) {
 pub(crate) fn scenario_set_last_chat(text: &[u8], sim_world: &mut ee_sim::World) {
     #[cfg(not(test))]
     {
-        if let Some(mid) =
-            ee_sim::ids::ScenarioManagerId::from_raw(sim_world.world_record.mScenarioManager as usize as u64)
-        {
+        if let Some(mid) = sim_world.world_record.mScenarioManager {
             {
                 let world = &mut *sim_world;
                 if let Some(mgr) = world.scenario_mut().manager_mut(mid) {
@@ -135,6 +133,6 @@ pub(crate) fn can_buy_civilization(sim_world: &ee_sim::World) -> bool {
 }
 
 /// `sound->Play()` (volume 1, pan 0, pitch 1: preload_media.rs).
-pub(crate) fn sound_play(sound: ee_sim::world::unit_class_fields::SoundObjectHandle) {
+pub(crate) fn sound_play(sound: ee_sim::ids::SoundObjectHandle) {
     crate::preload_media::play_sound(sound, 1.0, 0.0, 1.0);
 }

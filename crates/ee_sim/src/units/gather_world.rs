@@ -260,7 +260,7 @@ impl super::step::UnitStep<'_> {
         if class.fields.mIsTree || class.fields.mAnimalID != NO_ANIMAL {
             return false;
         }
-        let users = self.world.units_mut().resource_users(UnitHandle::opt_u64(self.handle));
+        let users = self.world.units_mut().resource_users(self.handle);
         let limit = self.world.player_by_handle(player).map_or(0, |p| p.fields.mMiningLimit as u32);
         users >= limit
     }
@@ -270,11 +270,11 @@ impl super::step::UnitStep<'_> {
             .and_then(|u| u.rts.mPlayer)
             .and_then(|id| self.world.player(id))
             .map_or(0, |p| p.fields.mMiningLimit as u32);
-        space.available(self.world.units_mut().resource_users(UnitHandle::opt_u64(self.handle)), mining)
+        space.available(self.world.units_mut().resource_users(self.handle), mining)
     }
 
     pub(super) fn workers_and_type(self) -> (i32, Option<u64>) {
-        let users = self.world.units_mut().resource_users(UnitHandle::opt_u64(self.handle)) as i32;
+        let users = self.world.units_mut().resource_users(self.handle) as i32;
         let kind = self
             .key
             .and_then(|id| self.world.units().get(id))

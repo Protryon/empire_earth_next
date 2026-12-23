@@ -6,8 +6,7 @@
 
 #![allow(non_snake_case)]
 
-use crate::ids::ClassId;
-use crate::world::unit_class_fields::{ButtonHandle, GraphicObjectHandle, SoundObjectHandle};
+use crate::ids::{ButtonHandle, ClassId, GraphicObjectHandle, SoundObjectHandle};
 
 /// `EEUnitClassUpgrade`'s plain members (ee/EEUnit.h), in the class's order.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -72,42 +71,43 @@ pub struct EeUnitsUnitClassUpgradeLinks {
     /// the constructor's argument (`Init` reads the class)
     pub mUnitClass: Option<ClassId>,
     /// the unit's portrait button
-    pub mButton: ButtonHandle,
+    pub mButton: Option<ButtonHandle>,
     /// `EEUnit::GetModel`'s
-    pub mModel: GraphicObjectHandle,
-    pub mCreationSound: SoundObjectHandle,
+    pub mModel: Option<GraphicObjectHandle>,
+    pub mCreationSound: Option<SoundObjectHandle>,
     /// `EEUnitClass::UnitDied` plays it where the unit dies
-    pub mDeathSound: SoundObjectHandle,
-    pub mAcknowledgeSounds: [SoundObjectHandle; 2],
-    pub mSelectionSounds: [SoundObjectHandle; 2],
+    pub mDeathSound: Option<SoundObjectHandle>,
+    pub mAcknowledgeSounds: [Option<SoundObjectHandle>; 2],
+    pub mSelectionSounds: [Option<SoundObjectHandle>; 2],
 }
 
-use crate::units::upgrade_media::MediaSlot;
+use crate::units::upgrade_media::{MediaLink, SoundSlot};
 
 impl EeUnitsUnitClassUpgradeLinks {
-    pub fn media_slot(&self, slot: MediaSlot) -> u64 {
+    pub fn sound(&self, slot: SoundSlot) -> Option<SoundObjectHandle> {
         match slot {
-            MediaSlot::Button => self.mButton.raw() as u64,
-            MediaSlot::Model => self.mModel.raw() as u64,
-            MediaSlot::Creation => self.mCreationSound.raw() as u64,
-            MediaSlot::Death => self.mDeathSound.raw() as u64,
-            MediaSlot::AcknowledgeFirst => self.mAcknowledgeSounds[0].raw() as u64,
-            MediaSlot::AcknowledgeSecond => self.mAcknowledgeSounds[1].raw() as u64,
-            MediaSlot::SelectionFirst => self.mSelectionSounds[0].raw() as u64,
-            MediaSlot::SelectionSecond => self.mSelectionSounds[1].raw() as u64,
+            SoundSlot::Creation => self.mCreationSound,
+            SoundSlot::Death => self.mDeathSound,
+            SoundSlot::AcknowledgeFirst => self.mAcknowledgeSounds[0],
+            SoundSlot::AcknowledgeSecond => self.mAcknowledgeSounds[1],
+            SoundSlot::SelectionFirst => self.mSelectionSounds[0],
+            SoundSlot::SelectionSecond => self.mSelectionSounds[1],
         }
     }
-    pub fn set_media_slot(&mut self, slot: MediaSlot, value: u64) {
-        let raw = value as usize;
-        match slot {
-            MediaSlot::Button => self.mButton = ButtonHandle::from_raw(raw),
-            MediaSlot::Model => self.mModel = GraphicObjectHandle::from_raw(raw),
-            MediaSlot::Creation => self.mCreationSound = SoundObjectHandle::from_raw(raw),
-            MediaSlot::Death => self.mDeathSound = SoundObjectHandle::from_raw(raw),
-            MediaSlot::AcknowledgeFirst => self.mAcknowledgeSounds[0] = SoundObjectHandle::from_raw(raw),
-            MediaSlot::AcknowledgeSecond => self.mAcknowledgeSounds[1] = SoundObjectHandle::from_raw(raw),
-            MediaSlot::SelectionFirst => self.mSelectionSounds[0] = SoundObjectHandle::from_raw(raw),
-            MediaSlot::SelectionSecond => self.mSelectionSounds[1] = SoundObjectHandle::from_raw(raw),
+    pub fn set_media(&mut self, link: MediaLink) {
+        match link {
+            MediaLink::Button(button) => self.mButton = Some(button),
+            MediaLink::Model(model) => self.mModel = Some(model),
+            MediaLink::Sound(slot, sound) => {
+                *match slot {
+                    SoundSlot::Creation => &mut self.mCreationSound,
+                    SoundSlot::Death => &mut self.mDeathSound,
+                    SoundSlot::AcknowledgeFirst => &mut self.mAcknowledgeSounds[0],
+                    SoundSlot::AcknowledgeSecond => &mut self.mAcknowledgeSounds[1],
+                    SoundSlot::SelectionFirst => &mut self.mSelectionSounds[0],
+                    SoundSlot::SelectionSecond => &mut self.mSelectionSounds[1],
+                } = Some(sound);
+            }
         }
     }
 }
@@ -120,29 +120,32 @@ mod links_tests {
     fn setting_one_media_member_preserves_all_others() {
         let mut links = EeUnitsUnitClassUpgradeLinks::default();
         let slots = [
-            MediaSlot::Button,
-            MediaSlot::Model,
-            MediaSlot::Creation,
-            MediaSlot::Death,
-            MediaSlot::AcknowledgeFirst,
-            MediaSlot::AcknowledgeSecond,
-            MediaSlot::SelectionFirst,
-            MediaSlot::SelectionSecond,
+            SoundSlot::Creation,
+            SoundSlot::Death,
+            SoundSlot::AcknowledgeFirst,
+            SoundSlot::AcknowledgeSecond,
+            SoundSlot::SelectionFirst,
+            SoundSlot::SelectionSecond,
         ];
+        links.set_media(MediaLink::Button(ButtonHandle::fixture(1)));
+        links.set_media(MediaLink::Model(GraphicObjectHandle::fixture(2)));
         for (i, slot) in slots.into_iter().enumerate() {
-            links.set_media_slot(slot, i as u64 + 1);
+            links.set_media(MediaLink::Sound(slot, SoundObjectHandle::fixture(i + 3)));
         }
-        assert_eq!(slots.map(|slot| links.media_slot(slot)), [1, 2, 3, 4, 5, 6, 7, 8]);
-        assert_eq!(links.mAcknowledgeSounds.map(|s| s.raw()), [5, 6]);
-        assert_eq!(links.mSelectionSounds.map(|s| s.raw()), [7, 8]);
+        let sounds = |tags: [usize; 2]| tags.map(SoundObjectHandle::from_raw);
+        assert_eq!((links.mButton, links.mModel), (ButtonHandle::from_raw(1), GraphicObjectHandle::from_raw(2)));
+        assert_eq!(slots.map(|slot| links.sound(slot)), [3, 4, 5, 6, 7, 8].map(SoundObjectHandle::from_raw));
+        assert_eq!([links.mCreationSound, links.mDeathSound], sounds([3, 4]));
+        assert_eq!(links.mAcknowledgeSounds, sounds([5, 6]));
+        assert_eq!(links.mSelectionSounds, sounds([7, 8]));
     }
 
     #[test]
     fn the_eight_media_members_are_one_array() {
-        let p = std::mem::size_of::<SoundObjectHandle>();
+        let p = std::mem::size_of::<Option<SoundObjectHandle>>();
         assert_eq!(std::mem::offset_of!(EeUnitsUnitClassUpgradeLinks, mSelectionSounds) + 2 * p, 9 * p);
         assert_eq!(std::mem::offset_of!(EeUnitsUnitClassUpgradeLinks, mButton), p);
-        assert!(EeUnitsUnitClassUpgradeLinks::default().mModel.is_null());
+        assert!(EeUnitsUnitClassUpgradeLinks::default().mModel.is_none());
         assert!(EeUnitsUnitClassUpgradeLinks::default().mUnitClass.is_none());
     }
 }

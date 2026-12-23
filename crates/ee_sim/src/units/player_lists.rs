@@ -10,7 +10,7 @@
 #![allow(non_snake_case)]
 
 use crate::ids::{HerdHandle, PatrolGroupId, PlayerHandle, TownHandle, UnitHandle};
-use crate::units::player_objects::RtsUnitHandle;
+use crate::units::obj_fields::ImageLink;
 use crate::units::save_prim::SaveIo;
 
 /// `EEWUnitsOffMapInfo`: a unit taken off the map (the callers set `mReason`).
@@ -18,8 +18,8 @@ use crate::units::save_prim::SaveIo;
 pub struct EeUnitsOffMapInfo {
     /// the tile it left (`EETileLocation`: x, y; saved)
     pub mLocation: [i32; 2],
-    /// the unit (`RTSUnit*`, referenced; its id while loading)
-    pub mUnit: RtsUnitHandle,
+    /// the unit (referenced)
+    pub mUnit: ImageLink<UnitHandle>,
     /// the game time it left (saved)
     pub mTime: u32,
     /// why (1..7: the transports, the calamities, the scenario's effect; saved)
@@ -28,7 +28,7 @@ pub struct EeUnitsOffMapInfo {
 
 impl Default for EeUnitsOffMapInfo {
     fn default() -> Self {
-        EeUnitsOffMapInfo { mLocation: [0; 2], mUnit: RtsUnitHandle::NONE, mTime: 0, mReason: 0 }
+        EeUnitsOffMapInfo { mLocation: [0; 2], mUnit: ImageLink::None, mTime: 0, mReason: 0 }
     }
 }
 
@@ -185,18 +185,18 @@ impl EeUnitsPlayerLists {
         h.change(RefChange::Retain(ListReference::Unit(unit)));
         self.off_map.push(EeUnitsOffMapInfo {
             mLocation: [x, y],
-            mUnit: RtsUnitHandle::from_raw(unit.raw()),
+            mUnit: ImageLink::Live(unit),
             mTime: time,
             mReason: 0,
         });
     }
     /// `GetOffMapInfo`: the last record of `unit`.
     pub fn off_map_find(&mut self, unit: UnitHandle) -> Option<&mut EeUnitsOffMapInfo> {
-        self.off_map.iter_mut().rev().find(|r| r.mUnit.raw() == unit.raw())
+        self.off_map.iter_mut().rev().find(|r| r.mUnit == ImageLink::Live(unit))
     }
     /// `RemoveOffMapUnit`: the last record of `unit` deleted (its reference released).
     pub fn off_map_remove(&mut self, h: &mut dyn ListReferences, unit: UnitHandle) {
-        if let Some(i) = self.off_map.iter().rposition(|r| r.mUnit.raw() == unit.raw()) {
+        if let Some(i) = self.off_map.iter().rposition(|r| r.mUnit == ImageLink::Live(unit)) {
             let r = self.off_map.remove(i);
             release(h, &r);
         }
@@ -211,10 +211,10 @@ impl EeUnitsPlayerLists {
     /// unit is gone deleted.
     pub fn off_map_repair(&mut self, h: &mut dyn UnitLookup) {
         for i in (0..self.off_map.len()).rev() {
-            let id = self.off_map[i].mUnit.raw() as u32;
+            let id = self.off_map[i].mUnit.saved();
             if let Some(unit) = h.unit_by_id(id) {
                 h.change(RefChange::Retain(ListReference::Unit(unit)));
-                self.off_map[i].mUnit = RtsUnitHandle::from_raw(unit.raw());
+                self.off_map[i].mUnit = ImageLink::Live(unit);
             } else {
                 self.off_map.remove(i);
             }
@@ -224,7 +224,7 @@ impl EeUnitsPlayerLists {
 
 /// `EEWUnitsOffMapInfo::ReleaseUnit`
 fn release(h: &mut dyn ListReferences, r: &EeUnitsOffMapInfo) {
-    if let Some(unit) = UnitHandle::from_raw(r.mUnit.raw()) {
+    if let Some(unit) = r.mUnit.live() {
         h.change(RefChange::Release(ListReference::Unit(unit)));
     }
 }
@@ -234,7 +234,7 @@ fn release(h: &mut dyn ListReferences, r: &EeUnitsOffMapInfo) {
 pub fn off_map_load(r: &mut EeUnitsOffMapInfo, f: &mut dyn SaveIo) -> i32 {
     let mut id: u32 = u32::MAX;
     let mut result = f.read_ulong(&mut id);
-    r.mUnit = RtsUnitHandle::from_raw(id as usize);
+    r.mUnit = ImageLink::Saved(id);
     if result != 0 {
         return result;
     }
@@ -254,7 +254,7 @@ pub fn off_map_load(r: &mut EeUnitsOffMapInfo, f: &mut dyn SaveIo) -> i32 {
 
 /// `EEWUnitsOffMapInfo::Save`: the unit's id (-1 none), the tile, the time, the reason; the first error.
 pub fn off_map_save(r: &EeUnitsOffMapInfo, h: &mut dyn UnitLookup, f: &mut dyn SaveIo) -> i32 {
-    let id = UnitHandle::from_raw(r.mUnit.raw()).map_or(u32::MAX, |unit| h.unit_id(unit));
+    let id = r.mUnit.live().map_or(u32::MAX, |unit| h.unit_id(unit));
     off_map_save_id(r, id, f)
 }
 
@@ -660,10 +660,10 @@ pub(super) fn repair_off_map(world: &mut crate::World, player: PlayerHandle) -> 
     let records = &world.player_by_handle(player)?.lists.as_deref()?.off_map;
     let mut repaired = Vec::with_capacity(records.len());
     for record in records.iter().rev() {
-        let unit = super::uu_cases::world_unit_in(world, record.mUnit.raw() as u32);
+        let unit = super::uu_cases::world_unit_in(world, record.mUnit.saved());
         if let Some(id) = world.units().id_of_handle(unit) {
             let mut record = *record;
-            record.mUnit = RtsUnitHandle::from_raw(UnitHandle::opt_raw(unit));
+            record.mUnit = ImageLink::to(unit);
             repaired.push((id, record));
         }
     }

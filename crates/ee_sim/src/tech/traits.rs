@@ -8,7 +8,7 @@
 //!
 //! A mod's handler can give a player tags, traits and replacements in the game too ([`crate::mods::Given`]).
 
-use crate::ids::{TechNodeId, TechTreeId};
+use crate::ids::{GraphicObjectHandle, TechNodeId, TechTreeId};
 use crate::mods::Given;
 use crate::tech::civ::LEVEL_MASK;
 use crate::tech::store::{TechNodeData, TechStore};
@@ -32,7 +32,7 @@ pub struct ReplacedUnit {
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) struct Drawn {
     /// The model (`None`: the unit's own).
-    pub model: Option<std::num::NonZeroUsize>,
+    pub model: Option<GraphicObjectHandle>,
     pub scale: f32,
 }
 
@@ -151,12 +151,12 @@ impl crate::World {
         let (model, scale) = match looks.into_iter().find(|l| l.epochs.contains(&epoch)).map(|l| l.model) {
             Some(LookModel::Unit(other)) => {
                 let class = class_at(self, other)?;
-                (class.links.mModel.raw(), class.fields.mScale)
+                (class.links.mModel, class.fields.mScale)
             }
-            Some(LookModel::Graphic(row)) => (self.data.media_handle(row as usize), own),
-            None => (0, own),
+            Some(LookModel::Graphic(row)) => (GraphicObjectHandle::from_media_index(&self.data, row as u32), own),
+            None => (None, own),
         };
-        Some(Drawn { model: std::num::NonZeroUsize::new(model), scale })
+        Some(Drawn { model, scale })
     }
 
     /// The button that the player's traits give the technology that makes a unit type, in an epoch.
@@ -225,7 +225,7 @@ impl TechStore {
 #[cfg(not(test))]
 mod live {
     use super::{class_at, traits_of, wanted, ReplacedUnit, CONVERT_UNITS, SET_BUTTON};
-    use crate::ids::PlayerHandle;
+    use crate::ids::{ButtonHandle, PlayerHandle};
     use crate::scenario::event::{run_trait_effect, set_model, EeScenarioEvEffect};
     use crate::tech::nodes::active_tree;
     use crate::world::game_hooks::GameWorld;
@@ -255,9 +255,8 @@ mod live {
         let Some(button) = world.shown_button(p, unit_type, epoch) else { return };
         let shown = active_tree(world, player)
             .and_then(|tree| world.tech().tree_get(tree, technology))
-            .map(|node| world.tech().fields(node).mButton.raw());
-        let button_handle = usize::try_from(button).map_or(0, |b| world.data.button_handle(b));
-        if shown.is_some_and(|shown| shown != 0 && shown != button_handle) {
+            .and_then(|node| world.tech().fields(node).mButton);
+        if shown.is_some() && shown != ButtonHandle::from_index(&world.data, button) {
             let e = EeScenarioEvEffect { mTechnology: technology, mButton: button, mKind: SET_BUTTON, ..effect() };
             run_trait_effect(owner, player, e, epoch, world);
         }

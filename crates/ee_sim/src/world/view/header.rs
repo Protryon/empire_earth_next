@@ -231,7 +231,8 @@ mod tests {
         let mut rts =
             EeRtsWorldFields { mNumPlayers: 2, mMap: crate::ids::MapHandle::from_raw(51), ..Default::default() };
         rts.mPlayers[1] = crate::ids::PlayerHandle::from_raw(41);
-        let fields = EeWorldFields { mScenarioManager: 61, ..Default::default() };
+        let manager = crate::ids::ScenarioManagerId::from_parts(61, 1);
+        let fields = EeWorldFields { mScenarioManager: Some(manager), ..Default::default() };
         let mut world = World::new();
         assert!(world.published().is_none());
         world.publish(PublishedWorld::standalone(rts, fields, Default::default(), Default::default()));
@@ -241,7 +242,7 @@ mod tests {
             (before.mPlayers[1], before.mMap),
             (crate::ids::PlayerHandle::from_raw(41), crate::ids::MapHandle::from_raw(51))
         );
-        assert_eq!(header.of(&world).fields().get().mScenarioManager, 61);
+        assert_eq!(header.of(&world).fields().get().mScenarioManager, Some(manager));
         world.rts_record.mNumPlayers = 3;
         world.world_record.mInCinematic = true;
         assert_eq!(header.of(&world).num_players(), 3);

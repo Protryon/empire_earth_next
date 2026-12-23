@@ -1,6 +1,7 @@
 //! Of a unit's model only the first database row and slot naming the root cross the wire, never a catalog's id.
 //! The digest checks the destination's decoded geometry once per used root.
 use super::{BTreeMap, FsFile, FsWrite, MemoryBuffer, Row, SavedUnitId, World};
+use crate::ids::GraphicObjectHandle;
 use crate::{
     app::capture_record::Fnv,
     geom::catalog::{ModelCatalog, ModelId},
@@ -26,7 +27,7 @@ impl Catalog {
     fn index(world: &World) -> BTreeMap<ModelId, Key> {
         let mut slots = BTreeMap::new();
         for (index, &handle) in world.data().media.iter().enumerate() {
-            let Some(row) = world.graphics().lookup(handle) else { continue };
+            let Some(row) = world.graphics().lookup(GraphicObjectHandle::from_raw(handle)) else { continue };
             let Some(models) = row.models() else { continue };
             let data = &row.definition;
             for (slot, model) in std::iter::once(models.shared).chain(models.models).enumerate() {
@@ -80,7 +81,8 @@ impl Plan {
         let mut bindings = BTreeMap::new();
         for (&id, row) in rows {
             let Some(key) = row.model else { continue };
-            let graphic = *world.data().media.get(key.index as usize).ok_or("missing unit graphic")? as u64;
+            let graphic = world.data().media.get(key.index as usize).ok_or("missing unit graphic")?;
+            let graphic = GraphicObjectHandle::from_raw(*graphic);
             let model = match key.slot {
                 0 => world.graphics().main(graphic),
                 slot => world.graphics().model(graphic, usize::from(slot - 1)),

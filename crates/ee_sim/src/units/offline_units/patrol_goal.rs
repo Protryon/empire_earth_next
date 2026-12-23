@@ -15,8 +15,7 @@ impl PatrolGoal {
     pub fn capture(w: &World, ids: &UnitsById, patrol: Patrol) -> Result<Self, &'static str> {
         let (route, point, forward) = patrol.live_handles().ok_or("unresolved patrol goal")?;
         let route = w.patrol_groups().get(route).ok_or("missing patrol route")?.id();
-        let target =
-            point.map(|handle| ids.saved(w, handle.raw_u64())).transpose().map_err(|_| "missing patrol target")?;
+        let target = point.map(|handle| ids.saved(w, handle)).transpose().map_err(|_| "missing patrol target")?;
         Ok(Self { route, target, forward })
     }
 

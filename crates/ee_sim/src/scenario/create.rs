@@ -740,7 +740,7 @@ pub(super) fn installed_conversion(world: &crate::World, candidates: &[u32], sel
             || (ship && !map.terrain.is_water_tile(tile.x.into(), tile.y.into()))
             || !installed_roster(world, slot, from, 0)
             || !installed_class(world, from, class)
-            || unit.unit.mStats.map(|key| key.raw_u64()) != from.objects.upgrades.get(class.id().index()).copied()
+            || unit.unit.mStats.map(Some) != from.objects.upgrades.get(class.id().index()).copied()
             || !installed_class(world, player, class)
             || !crate::units::uu_body::keeps_conversion_class(world, player, class)
         {

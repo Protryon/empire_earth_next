@@ -9,6 +9,7 @@ use crate::{
     },
     cp::herd::{EeHerdFields, NO_UNIT},
     ids::{AreaRef, HerdHandle},
+    units::obj_fields::ImageLink,
 };
 use ee_base::fs::{self, Error::Failed};
 use ee_data::tables::EeDataAnimalFields;
@@ -134,7 +135,7 @@ impl Herds {
                 let handle = handle.ok_or("missing herd")?;
                 let mut f = world.areas().herd_fields(handle).ok_or("missing herd")?.clone();
                 if !seen.insert(handle)
-                    || f.mPlayer != player.as_handle()
+                    || f.mPlayer != ImageLink::to(player.key())
                     || f.mPathRequest.is_some()
                     || f.mLists.loaded_tiles.is_some()
                     || f.mAnimal != world.data().animal_handle(f.mAnimalID as i32)
@@ -160,7 +161,7 @@ impl Herds {
                 if serial != 0 && terrain.is_none_or(|t| t.tables().area(serial) != Some(AreaRef::Herd(handle))) {
                     return Err("unregistered herd territory");
                 }
-                f.mPlayer = 0;
+                f.mPlayer = ImageLink::None;
                 f.mAnimal = 0;
                 let graze_bound = terrain.is_some_and(|t| t.tables().area(f.mGrazeAreaID).is_some());
                 groups.push(Group { owner, animal: animal(data), serial, graze_bound, area, fields: f });
@@ -263,7 +264,7 @@ impl Herds {
                     search_terrain_mut(world).unwrap().tables_mut().add_area(group.serial, handle);
                 }
                 let mut fields = group.fields.clone();
-                fields.mPlayer = world.player_handle(owner);
+                fields.mPlayer = ImageLink::to(world.player_key(owner));
                 fields.mAnimal = world.data().animal_handle(fields.mAnimalID as i32);
                 *world.areas_mut().herd_fields_mut(handle).unwrap() = fields;
                 world.player_mut(owner).unwrap().lists.get_or_insert_with(Default::default).herds.push(Some(handle));

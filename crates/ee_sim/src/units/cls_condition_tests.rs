@@ -1102,7 +1102,7 @@ fn the_attack_goal_flags() {
     world.set_player(other, enemy);
     let mut t = Box::new(crate::world::Unit::new(true));
     t.rts.mPlayer = Some(other);
-    t.rts.mTileNode = crate::ids::TileNodeHandle::from_u64(1);
+    t.rts.mTileNode = Some(crate::ids::UnitId::from_parts(1, u32::MAX));
     t.complex.mIsDisabled = true;
     let (tid, target) = world.units_mut().insert_unit(t, true);
     world.units_mut().get_mut(tid).unwrap().unit.mComplexUnit = Some(tid);
@@ -1161,7 +1161,7 @@ fn trigger_uses_the_borrowed_record_for_contact_terrain_and_distance() {
     source.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     let owner = crate::ids::PlayerId::new(1).unwrap();
     let mut cp = Box::new(crate::world::Player::new_computer());
-    cp.objects.mComputerPlayer = crate::units::player_objects::ComputerPlayerHandle::from_raw(1);
+    cp.objects.mComputerPlayer = crate::ids::PlayerHandle::from_raw(1);
     cp.computer_mut().unwrap().fields.mMaxAttackResponseRange = 26.;
     world.set_player(owner, cp);
     source.rts.mPlayer = Some(owner);

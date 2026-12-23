@@ -68,10 +68,10 @@ impl Job {
         // Check the explicit owner first, just as the running tree does.
         if !data.mMakesUnit {
             let fields = tech.tree_fields(tree);
-            let matches = if fields.mPlayer.is_null() {
+            let matches = if fields.mPlayer.is_none() {
                 fields.mPlayerIndex == i32::from(owner.raw())
             } else {
-                fields.mPlayer.raw() as u64 == player.as_handle()
+                fields.mPlayer == player.key()
             };
             if !matches {
                 return Err("production owner mismatch");
