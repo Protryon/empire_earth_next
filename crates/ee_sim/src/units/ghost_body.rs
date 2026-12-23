@@ -1,6 +1,7 @@
 //! Placement footprints and cursor previews. Ghosts are checked simulation handles.
 //! Editor simulation fills the same squares without querying a viewport.
 use super::obj_fields::{GhostEdit, GhostObj};
+use crate::ids::{PlayerHandle, UnitHandle};
 
 /// Class data copied before running media or placement operations.
 #[derive(Default, Clone, Copy, Debug)]
