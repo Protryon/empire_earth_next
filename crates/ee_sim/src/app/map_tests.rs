@@ -184,7 +184,7 @@ fn paint_terrain_types_the_tile_and_paints_its_lower_left_neighbours() {
 #[test]
 fn paint_terrain_rect_paints_top_down_then_colours() {
     let mut m = Mock::new();
-    map::paint_terrain_rect(&mut m, &dims(), 0, 1, 1, 0, 3, 4);
+    map::paint_terrain_rect(&mut m, &dims(), 0, 1, 1, 0, 3, 4, &Default::default());
     assert_eq!(m.log, vec!["tex 0 1 13 true", "tex 1 1 13 true", "tex 0 0 13 true", "tex 1 0 13 true"]);
     assert!(m.terrain_type[..2].iter().all(|&t| t == 23));
     assert!(m.colors.values().all(|&s| s == 104));

@@ -9,6 +9,7 @@
 //! arena, crosses back (`answer`).
 
 use crate::civilizations::{Premade, TagTrait};
+use crate::editor::{self, Editor, EditorParts};
 use crate::game::{Game, PlayerNumber};
 use crate::handlers::{CommandHandler, Event, Handler, Kept};
 use crate::ini::Ini;
@@ -21,7 +22,7 @@ use crate::table::{FieldId, Serial, Value};
 use crate::things::{Arg, Done, Got, Key, Method, RowRef, Things};
 use crate::Options;
 use ee_data::mod_commands::CommandValue;
-use ee_data::mod_events::{Property, PropertyOf, ScriptValue};
+use ee_data::mod_events::{Property, PropertyOf, ScriptValue, ViewEvent};
 use ee_lua::{
     lua_upvalueindex, Callback, Context, Function, Hook, JobType, Vm, LUA_MASKCOUNT, LUA_OK, LUA_REGISTRYINDEX,
     LUA_TBOOLEAN, LUA_TFUNCTION, LUA_TNIL, LUA_TNUMBER, LUA_TSTRING, LUA_TTABLE, LUA_TUSERDATA,
@@ -45,7 +46,35 @@ const HANDLER_LIMIT: u64 = 20_000_000;
 const MAIN_SCRIPT: &str = "main.lua";
 
 /// What OpenEE64 has in `ee` and this game has not.
-const NOT_YET: &[&str] = &["civ_builder", "editor_actions", "machine", "net", "ui"];
+const NOT_YET: &[&str] = &["civ_builder", "machine", "net"];
+
+/// What it has in `ee.ui` and this game has not.
+const UI_NOT_YET: &[&str] = &[
+    "age",
+    "alert",
+    "art",
+    "blink",
+    "close",
+    "control",
+    "fill",
+    "form",
+    "format",
+    "group",
+    "on",
+    "open",
+    "picture",
+    "player",
+    "raise",
+    "range",
+    "scroll",
+    "send",
+    "show",
+    "show_item",
+    "size",
+    "text",
+    "tint",
+    "top_button",
+];
 
 /// What a run of the scripts is for, after the first one, which makes the tables. Each part has Lua states of its own.
 #[derive(Clone)]
@@ -84,6 +113,7 @@ pub struct Session {
     pub handlers: Vec<Handler>,
     pub commands: Vec<CommandHandler>,
     pub properties: Vec<Property>,
+    pub(crate) editor: EditorParts,
     files_ran: BTreeSet<String>,
     /// The names of things that were named and are not there.
     unmade: Vec<String>,
@@ -124,6 +154,7 @@ impl Session {
             handlers: Vec::new(),
             commands: Vec::new(),
             properties: Vec::new(),
+            editor: EditorParts::default(),
             files_ran: BTreeSet::new(),
             unmade: Vec::new(),
             rule_paths: vec![RulePath::default()],
@@ -153,6 +184,11 @@ impl Session {
         }
     }
 
+    /// Whether the event's handler is the one that runs.
+    pub(crate) fn hears(&self, event: ViewEvent) -> bool {
+        self.cause == Some(Cause::Event(Event::View(event)))
+    }
+
     /// One of the running mod's Lua files, as it was when it was first read.
     fn source(&self, name: &str) -> Option<Vec<u8>> {
         let m = self.running();
@@ -177,6 +213,8 @@ pub(crate) struct Job<'a> {
     pub session: &'a RefCell<Session>,
     /// The game, in a handler.
     pub game: Option<GameCall<'a>>,
+    /// The scenario editor, in a handler of one of its events or keys.
+    pub editor: Option<&'a dyn Editor>,
 }
 
 /// What a handler is called for.
@@ -184,6 +222,8 @@ pub(crate) struct Job<'a> {
 pub(crate) enum Cause {
     Event(Event),
     Command,
+    /// A key of the scenario editor's.
+    Key,
 }
 
 impl Cause {
@@ -191,6 +231,7 @@ impl Cause {
         match self {
             Cause::Event(event) => event.name(),
             Cause::Command => "a command",
+            Cause::Key => "a key of the scenario editor",
         }
     }
 }
@@ -417,7 +458,7 @@ impl Args {
         self.value(at).text().ok_or_else(|| format!("{what} is a text"))
     }
 
-    fn number(&self, at: usize, what: &str) -> Done<f64> {
+    pub(crate) fn number(&self, at: usize, what: &str) -> Done<f64> {
         if let Arg::Number(n) = self.value(at) {
             Ok(*n)
         } else {
@@ -435,7 +476,7 @@ impl Args {
 }
 
 /// What a function of a script does, apart from Lua.
-trait Op {
+pub(crate) trait Op {
     /// Whether only the scripts' first run does it.
     const DECLARES: bool;
     fn run(s: &mut Session, args: &Args) -> Done<Out>;
@@ -546,7 +587,7 @@ fn push(l: Context<'_>, flat: Flat<'_>) -> i32 {
     1
 }
 
-const fn function<T: Op>() -> Function {
+pub(crate) const fn function<T: Op>() -> Function {
     Function::new::<Native<T>>()
 }
 
@@ -652,17 +693,9 @@ ops! {
         Ok(Out::Bool((s.has_aoc() && id.eq_ignore_ascii_case(AOC)) || s.ran.iter().any(|m| m.eq_ignore_ascii_case(&id))))
     }
     /// `ee.<name>` that `ee` does not hold.
-    NoMember(s, a) {
-        let name = a.text(1, "a member of ee")?;
-        if !NOT_YET.contains(&name.as_str()) {
-            return Err(format!("there is no ee.{name}"));
-        }
-        if !s.skip_unsupported {
-            return Err(format!("ee.{name}: this game does not have it yet"));
-        }
-        s.say(&format!("SKIPPED ee.{name}: this game does not have it yet"));
-        Ok(Out::Nil)
-    }
+    NoMember(s, a) { no_member(s, &a.text(1, "a member of ee")?, "ee", NOT_YET) }
+    /// `ee.ui.<name>` that `ee.ui` does not hold.
+    NoUiMember(s, a) { no_member(s, &a.text(1, "a member of ee.ui")?, "ee.ui", UI_NOT_YET) }
     FrozenGlobal(_s, a) {
         let name = a.value(1).text().unwrap_or_default();
         Err(format!(
@@ -836,6 +869,18 @@ ops! {
         }
         Ok(Out::Nil)
     }
+}
+
+/// The error for a member that a table of the scripts' does not hold; nil for one to go on past.
+fn no_member(s: &mut Session, name: &str, of: &str, not_yet: &[&str]) -> Done<Out> {
+    if !not_yet.contains(&name) {
+        return Err(format!("there is no {of}.{name}"));
+    }
+    if !s.skip_unsupported {
+        return Err(format!("{of}.{name}: this game does not have it yet"));
+    }
+    s.say(&format!("SKIPPED {of}.{name}: this game does not have it yet"));
+    Ok(Out::Nil)
 }
 
 fn row_get(s: &mut Session, row: RowRef, a: &Args) -> Done<Out> {
@@ -1170,6 +1215,7 @@ fn set_up(l: Context<'_>) {
     l.new_table();
     set_function(l, c"active", function::<ModsActive>());
     l.set_field(-2, c"mods");
+    editor::set_up(l, Function::new::<Member<NoUiMember>>());
     l.new_table();
     set_function(l, c"add", function::<EpochAdd>());
     l.new_table();
@@ -1177,7 +1223,7 @@ fn set_up(l: Context<'_>) {
     l.set_metatable(-2);
     l.set_field(-2, c"epochs");
     l.new_table();
-    set_function(l, get, Function::new::<Member>());
+    set_function(l, get, Function::new::<Member<NoMember>>());
     l.set_metatable(-2);
     l.set_field(-2, c"ee");
 
@@ -1189,13 +1235,13 @@ fn set_up(l: Context<'_>) {
 }
 
 /// `ee.<name>` that `ee` does not hold: an error, or a value that takes every use and does nothing.
-struct Member;
-impl Callback for Member {
+struct Member<T>(PhantomData<T>);
+impl<T: Op> Callback for Member<T> {
     fn invoke(l: Context<'_>) -> i32 {
         const NOTHING: &[u8] = b"local s, set = {}, ...
             return set(s, { __index = function() return s end, __call = function() return s end,
                             __newindex = function() end })";
-        if let Err(message) = answer(l, |s| NoMember::run(s, &Args::read(l))) {
+        if let Err(message) = answer(l, |s| T::run(s, &Args::read(l))) {
             return l.error_msg(message);
         }
         if l.load_buffer_text(NOTHING, c"=ee") != LUA_OK {
@@ -1284,7 +1330,7 @@ pub fn run(session: Session) -> (Session, Result<Option<Kept>, String>) {
     let mut session = session;
     session.files_ran.clear();
     session.instructions = 0;
-    let asked = |s: &Session| s.handlers.len() + s.commands.len();
+    let asked = |s: &Session| s.handlers.len() + s.commands.len() + s.editor.keys.len();
     let (of, before) = (session.current, asked(&session));
     let session = RefCell::new(session);
     let mut vm = Vm::new((), MEMORY_LIMIT, HASH_SEED);
@@ -1295,7 +1341,7 @@ pub fn run(session: Session) -> (Session, Result<Option<Kept>, String>) {
     let l = vm.context();
     l.set_hook(Some(Hook::new::<Budget>()), LUA_MASKCOUNT, HOOK_STEP);
     l.push_cfunction(Function::new::<RunAll>());
-    let done = protected(&vm, &Job { session: &session, game: None }, 0, 0);
+    let done = protected(&vm, &Job { session: &session, game: None, editor: None }, 0, 0);
     let session = session.into_inner();
     let result = match done {
         Ok(()) if asked(&session) > before => {
@@ -1379,6 +1425,7 @@ pub(crate) struct Call<'a> {
     pub cause: Cause,
     /// None when no game runs.
     pub game: Option<GameCall<'a>>,
+    pub editor: Option<&'a dyn Editor>,
 }
 
 /// Calls a handler -> a question's answer, as it was when the handler gave none.
@@ -1405,7 +1452,7 @@ pub(crate) fn call(kept: &Kept, session: &RefCell<Session>, call: &Call<'_>) -> 
     let count = given.clone().count() + call.values.len();
     given.for_each(|value| push_value(l, value));
     call.values.iter().for_each(|value| push_command_value(l, value));
-    let job = Job { session, game: call.game };
+    let job = Job { session, game: call.game, editor: call.editor };
     let done = protected(&vm, &job, count as i32, i32::from(call.answer.is_some()));
     let done = done.and_then(|()| match call.answer {
         Some(answer) if l.type_of(-1) != LUA_TNIL => {

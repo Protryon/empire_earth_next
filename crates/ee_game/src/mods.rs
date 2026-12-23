@@ -15,6 +15,8 @@ use ee_data::mod_events::Property;
 use ee_data::traits::{CivilizationMods, Retexture, TextureLayer};
 use ee_mods::manifest::{self, Mod};
 
+#[cfg(not(test))]
+pub(crate) mod editor;
 pub(crate) mod presentation;
 pub(crate) mod running;
 pub(crate) mod textures;

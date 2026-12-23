@@ -16,6 +16,7 @@
 //!   script          the Lua state over `things`
 //!   handlers        the handlers of a game's events, in states of its own
 //!   game, ops       the running game as handlers see it, and what they do with it
+//!   editor          what the mods give the scenario editor, and what their handlers ask of it
 //!   machine         what is this machine's own: the mods' stored values, the sounds that played
 //!   emit            the changed tables as text
 //!   computers       the computer players it adds
@@ -25,6 +26,7 @@
 mod civilizations;
 pub mod computers;
 mod database;
+pub mod editor;
 mod emit;
 mod game;
 mod handlers;
@@ -199,6 +201,7 @@ pub fn load(base: &Source, options: &Options) -> Result<Loaded, String> {
                 session.handlers.truncate(asked.0);
                 session.commands.truncate(asked.1);
                 session.properties.truncate(asked.2);
+                session.editor.forget(at);
             }
             session.things.db.add_changed(&changed);
             result
@@ -216,7 +219,7 @@ pub fn load(base: &Source, options: &Options) -> Result<Loaded, String> {
             }
         }
     }
-    let Session { mut things, mods, mut log, sources, handlers, commands, mut properties, .. } = session;
+    let Session { mut things, mods, mut log, sources, handlers, commands, mut properties, editor, .. } = session;
     let commands: Vec<_> = commands.into_iter().map(|c| (mods[c.of].id.clone(), c.name)).collect();
     properties.sort_by(property_order);
     let added = things.resolve_civilizations(&mut log)?;
@@ -245,7 +248,8 @@ pub fn load(base: &Source, options: &Options) -> Result<Loaded, String> {
             Event::Game(event) => events.insert(event),
         }
     }
-    let scripts = (!handlers.is_empty() || !commands.is_empty() || !properties.is_empty()).then(|| Scripts {
+    let runs = !handlers.is_empty() || !commands.is_empty() || !properties.is_empty() || !editor.is_empty();
+    let scripts = runs.then(|| Scripts {
         base: base.clone(),
         options: options.clone(),
         mods: running.iter().map(|m| m.info.clone()).collect(),
@@ -258,6 +262,7 @@ pub fn load(base: &Source, options: &Options) -> Result<Loaded, String> {
         watched,
         views,
         commands,
+        has_editor_parts: !editor.is_empty(),
     });
     Ok(Loaded {
         texts,

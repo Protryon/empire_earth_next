@@ -268,6 +268,8 @@ pub const CAPPED_RESOURCES: usize = 5;
 
 /// The world and its players as the tab reads and changes them.
 pub trait PlayersHost {
+    /// Tells the mods of a moment of the game options page.
+    fn tell_mods(&mut self, _event: ee_data::mod_events::ViewEvent, _world: &ee_sim::World) {}
     fn civilizations(
         &mut self,
         #[cfg(not(test))] owner: &dyn ee_sim::world::game_hooks::GameWorld,
@@ -1072,10 +1074,13 @@ impl Players {
         let population = h.population_limit(sim_world);
         let wonders = h.wonders_to_win(sim_world);
         let checks = Rule::ALL.map(|rule| h.rule(rule, sim_world));
-        let options = &mut model.lock().game_options;
+        let mut guard = model.lock();
+        let options = &mut guard.game_options;
         options.population.set(population);
         options.wonders.set(wonders);
         options.checks = checks;
+        drop(guard);
+        h.tell_mods(ee_data::mod_events::ViewEvent::EditorGamePageLoaded, sim_world);
     }
 
     /// `Save`: each existing pair's stance both ways; with a player 0, the options to the world (most also to its

@@ -68,6 +68,13 @@ pub trait GhostHost {
     fn pick(&self, sim_world: &mut crate::World) -> Option<UnitHandle>;
     fn release(&mut self, unit: UnitHandle, sim_world: &mut crate::World);
     fn cursor_tile(&self, sim_world: &crate::World) -> [i32; 2];
+    /// Whether somebody judges each placed ghost after the game ([`GhostHost::judge`]).
+    fn has_judge(&self, _: &crate::World) -> bool {
+        false
+    }
+    fn judge(&mut self, p: Placement, _: &crate::World) -> bool {
+        p.placeable
+    }
 }
 
 /// A placement operation may borrow the live list, class table and terrain
@@ -480,9 +487,33 @@ pub fn preview_placement<H: GhostHost + ?Sized>(h: &mut H, sim_world: &mut crate
                 },
                 sim_world,
             );
+            if h.has_judge(sim_world) {
+                judge_ghost(h, g, i, sim_world);
+            }
         }
         i += 1;
     }
+}
+
+/// Takes the host's word on the ghost `g`, the `i`th. A runway that is refused refuses the airport's other parts, and
+/// one off the map stays refused.
+fn judge_ghost<H: GhostHost + ?Sized>(h: &mut H, g: u64, i: usize, sim_world: &mut crate::World) {
+    let placement = h.read_ghosts(|r| r.placement(g), sim_world);
+    let placeable = h.judge(placement, sim_world);
+    h.edit_ghosts(
+        |r| {
+            let Placement { class, tile: [x, y], .. } = r.placement(g);
+            if !placeable && class.kind == UNIT_TYPE_AIRPORT_RUNWAY {
+                for k in 0..i {
+                    let other = r.at(k);
+                    r.edit(other, |o| o.fields.mCanPlace = false);
+                }
+            }
+            let is_on_map = r.terrain(x.into(), y.into()).is_some();
+            r.edit(g, |o| o.fields.mCanPlace = placeable && is_on_map);
+        },
+        sim_world,
+    );
 }
 
 /// Turn and place the three pieces in centre, left, right order. The centre

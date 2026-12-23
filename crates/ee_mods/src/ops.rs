@@ -29,31 +29,8 @@ pub const PROPERTIES_SET: Function = Function::new::<SetProperty>();
 pub const PROPERTY_GET: Function = Function::new::<InGame<PropertyGet>>();
 pub const PROPERTY_SET: Function = Function::new::<SetProperty>();
 
-/// The events of OpenEE64's that this game does not have: most are the scenario editor's.
-const NOT_YET: &[&str] = &[
-    "can_buy_civ_attribute",
-    "editor_action",
-    "editor_can_place",
-    "editor_create_map",
-    "editor_elevation_closed",
-    "editor_elevation_made",
-    "editor_game_page_closed",
-    "editor_game_page_loaded",
-    "editor_game_page_made",
-    "editor_game_page_saved",
-    "editor_made",
-    "editor_map_closed",
-    "editor_map_made",
-    "editor_paint_tile",
-    "editor_right_drag",
-    "editor_terrain_closed",
-    "editor_terrain_made",
-    "editor_unit_listed",
-    "editor_units_closed",
-    "editor_units_made",
-    "editor_units_update",
-    "unit_limit_step",
-];
+/// The events of OpenEE64's that this game does not have.
+const NOT_YET: &[&str] = &["can_buy_civ_attribute", "unit_limit_step"];
 
 /// `ee.on("unit_placed", function(unit) ... end)`
 struct On;

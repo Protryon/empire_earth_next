@@ -6,12 +6,13 @@
 //! stay from game to game: they hold what this machine shows, and nothing of a game follows from them.
 
 use crate::database::{Database, Snapshot, Source};
+use crate::editor::{Editor, EditorParts};
 use crate::game::{Game, PlayerNumber};
 use crate::script::{self, Call, Cause, GameCall, Part, Session, Sources};
 use crate::strings::Strings;
 use crate::things::Things;
 use crate::{civilizations::Declarations, manifest::Mod, Options};
-use ee_data::mod_commands::ModCommand;
+use ee_data::mod_commands::{CommandValue, ModCommand};
 use ee_data::mod_events::{EventSet, Property, ScriptValue, SimEvent, ViewEvent, ViewSet};
 use ee_lua::Vm;
 use std::cell::{Cell, RefCell};
@@ -95,6 +96,7 @@ pub struct Scripts {
     pub(crate) views: ViewSet,
     /// The commands: the mod's id and the name.
     pub(crate) commands: Vec<(String, String)>,
+    pub(crate) has_editor_parts: bool,
 }
 
 /// The handlers of one game. One thread calls them at a time; an event that a handler causes comes in again.
@@ -111,6 +113,22 @@ pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+/// The game for a handler of what this machine shows: it reads the game and changes nothing.
+fn looking(game: &dyn Game, event: ViewEvent) -> GameCall<'_> {
+    GameCall { game, cause: Cause::Event(Event::View(event)), changes: false }
+}
+
+/// Whether the mods hear the event in the reverse order, so that what each does around the others nests: the editor's
+/// tabs that go, and its actions that are done.
+fn unwinds(event: Event, args: &[ScriptValue]) -> bool {
+    use ViewEvent::{EditorAction, EditorElevationClosed, EditorMapClosed, EditorTerrainClosed, EditorUnitsClosed};
+    match event {
+        Event::View(EditorMapClosed | EditorElevationClosed | EditorTerrainClosed | EditorUnitsClosed) => true,
+        Event::View(EditorAction) => args.get(1) == Some(&ScriptValue::YesNo(true)),
+        _ => false,
+    }
+}
+
 impl Scripts {
     /// Which events the simulation's handlers hear: those of the mods that are not cosmetic.
     pub fn events(&self) -> EventSet {
@@ -125,6 +143,11 @@ impl Scripts {
     /// Which events of what this machine shows the mods hear.
     pub fn views(&self) -> ViewSet {
         self.views
+    }
+
+    /// Whether a mod gives the scenario editor a row, a control or a key.
+    pub fn has_editor_parts(&self) -> bool {
+        self.has_editor_parts
     }
 
     /// Whether a mod has a command.
@@ -205,26 +228,90 @@ impl Handlers {
         let presents = matches!(self.session.borrow().part, Some(Part::Presentation(_)));
         let changes = !event.interface_asks() && !presents;
         let event = Event::Game(event);
-        self.call_all(Some(GameCall { game, cause: Cause::Event(event), changes }), event, args, answer).0
+        self.call_all(Some(GameCall { game, cause: Cause::Event(event), changes }), None, event, args, answer).0
     }
 
     /// Tells the handlers of an event of what this machine shows. `game` is None when none runs.
     pub fn show(&self, game: Option<&dyn Game>, event: ViewEvent, args: &[ScriptValue]) {
-        let event = Event::View(event);
-        self.call_all(
-            game.map(|game| GameCall { game, cause: Cause::Event(event), changes: false }),
-            event,
-            args,
-            None,
-        );
+        self.call_all(game.map(|game| looking(game, event)), None, Event::View(event), args, None);
     }
 
     /// Asks the handlers of a question about what this machine shows.
     pub fn ask(&self, game: &dyn Game, event: ViewEvent, args: &[ScriptValue], answer: ScriptValue) -> Answered {
-        let event = Event::View(event);
-        let call = GameCall { game, cause: Cause::Event(event), changes: false };
-        let (given, by) = self.call_all(Some(call), event, args, Some(answer));
+        let (given, by) = self.call_all(Some(looking(game, event)), None, Event::View(event), args, Some(answer));
         Answered { value: given.unwrap_or(answer), by }
+    }
+
+    /// Tells the handlers of an event of the scenario editor's, over the world that it edits.
+    pub fn show_editor(&self, game: &dyn Game, editor: &dyn Editor, event: ViewEvent, args: &[ScriptValue]) {
+        self.call_all(Some(looking(game, event)), Some(editor), Event::View(event), args, None);
+    }
+
+    /// Asks the handlers of the scenario editor a yes or no.
+    pub fn ask_editor(
+        &self,
+        game: &dyn Game,
+        editor: &dyn Editor,
+        event: ViewEvent,
+        args: &[ScriptValue],
+        answer: bool,
+    ) -> bool {
+        let first = Some(ScriptValue::YesNo(answer));
+        let answer = self.call_all(Some(looking(game, event)), Some(editor), Event::View(event), args, first).0;
+        answer == Some(ScriptValue::YesNo(true))
+    }
+
+    /// Asks the mods, one after the other from the one after `after`, whether the editor makes the new map -> the
+    /// first that holds it back, by its place among the ones that run.
+    pub fn holds_map(
+        &self,
+        game: &dyn Game,
+        editor: &dyn Editor,
+        args: &[ScriptValue],
+        after: Option<usize>,
+    ) -> Option<usize> {
+        let event = Event::View(ViewEvent::EditorCreateMap);
+        let create = Some(ScriptValue::YesNo(true));
+        let asked = self.handlers.iter().filter(|h| h.event == event && after.is_none_or(|after| h.of > after));
+        let game = Some(looking(game, ViewEvent::EditorCreateMap));
+        let mut asked = asked.map(|h| (h, self.call_one(h, game, Some(editor), args, create)));
+        asked.find(|(_, given)| *given == Some(Some(ScriptValue::YesNo(false)))).map(|(h, _)| h.of)
+    }
+
+    /// The rows, controls and keys that the mods give the editor.
+    pub fn editor_parts(&self) -> Arc<EditorParts> {
+        Arc::new(self.session.borrow().editor.clone())
+    }
+
+    /// Calls the function of a key of the editor's, by its place among the keys of [`Handlers::editor_parts`].
+    pub fn editor_key(&self, game: &dyn Game, editor: &dyn Editor, key: usize) {
+        let Some(key) = self.session.borrow().editor.keys.get(key).cloned() else { return };
+        let Some(kept) = self.states.iter().find(|s| s.of == key.of) else { return };
+        let cause = Cause::Key;
+        let game = Some(GameCall { game, cause, changes: false });
+        let values = [&key.words, key.moment_word()].map(|text| CommandValue::Text(text.as_bytes().to_vec()));
+        let (function, editor) = (key.function, Some(editor));
+        self.depth.set(self.depth.get() + 1);
+        let call = Call { function, args: &[], values: &values, answer: None, cause, game, editor };
+        if let Err(why) = script::call(kept, &self.session, &call) {
+            let folder = self.session.borrow().mods[key.of].folder.clone();
+            self.failed(format!("{folder}: its handler of the editor's key {} failed: {why}", key.words));
+        }
+        self.depth.set(self.depth.get() - 1);
+    }
+
+    /// A string of the game's or of a mod's by its key; a text that is no key as it is.
+    pub fn text(&self, key: &str) -> String {
+        let session = self.session.borrow();
+        let strings = &session.things.strings;
+        strings.find(key).and_then(|id| strings.text(id)).unwrap_or_else(|| key.to_string())
+    }
+
+    /// A line of the log for a mod, by its place among the ones that run.
+    pub fn say(&self, of: usize, line: &str) {
+        let mut session = self.session.borrow_mut();
+        let line = format!("{}: {line}", session.mods[of].folder);
+        session.log.push(line);
     }
 
     /// Calls the event's handlers, in the mods' order and each mod's in the order it asked. `answer` is a question's
@@ -232,30 +319,51 @@ impl Handlers {
     fn call_all(
         &self,
         game: Option<GameCall<'_>>,
+        editor: Option<&dyn Editor>,
         event: Event,
         args: &[ScriptValue],
         answer: Option<ScriptValue>,
     ) -> (Option<ScriptValue>, Option<usize>) {
         let (mut answer, mut by) = (answer, None);
-        if self.depth.get() == DEEPEST {
-            self.failed(format!("{} is not heard: the handlers cause each other without an end", event.name()));
-            return (answer, by);
+        let mut heard: Vec<_> = self.handlers.iter().enumerate().filter(|(_, h)| h.event == event).collect();
+        if unwinds(event, args) {
+            heard.sort_by_key(|(_, h)| std::cmp::Reverse(h.of));
         }
-        self.depth.set(self.depth.get() + 1);
-        for (at, handler) in self.handlers.iter().enumerate().filter(|(_, h)| h.event == event) {
-            let Some(kept) = self.states.iter().find(|s| s.of == handler.of) else { continue };
-            let call = Call { function: handler.function, args, values: &[], answer, cause: Cause::Event(event), game };
-            match script::call(kept, &self.session, &call) {
-                Ok(given) if given == answer => {}
-                Ok(given) => (answer, by) = (given, Some(at)),
-                Err(why) => {
-                    let folder = self.session.borrow().mods[handler.of].folder.clone();
-                    self.failed(format!("{folder}: its handler of {} failed: {why}", event.name()));
-                }
+        for (at, handler) in heard {
+            match self.call_one(handler, game, editor, args, answer) {
+                Some(given) if given != answer => (answer, by) = (given, Some(at)),
+                _ => {}
             }
         }
-        self.depth.set(self.depth.get() - 1);
         (answer, by)
+    }
+
+    /// Calls one handler of an event -> a question's answer after it; None when it failed.
+    fn call_one(
+        &self,
+        handler: &Handler,
+        game: Option<GameCall<'_>>,
+        editor: Option<&dyn Editor>,
+        args: &[ScriptValue],
+        answer: Option<ScriptValue>,
+    ) -> Option<Option<ScriptValue>> {
+        let event = handler.event;
+        if self.depth.get() == DEEPEST {
+            self.failed(format!("{} is not heard: the handlers cause each other without an end", event.name()));
+            return None;
+        }
+        let kept = self.states.iter().find(|s| s.of == handler.of)?;
+        self.depth.set(self.depth.get() + 1);
+        let (function, cause) = (handler.function, Cause::Event(event));
+        let given =
+            script::call(kept, &self.session, &Call { function, args, values: &[], answer, cause, game, editor });
+        self.depth.set(self.depth.get() - 1);
+        given
+            .map_err(|why| {
+                let folder = self.session.borrow().mods[handler.of].folder.clone();
+                self.failed(format!("{folder}: its handler of {} failed: {why}", event.name()));
+            })
+            .ok()
     }
 
     /// Runs the command that a player's machine sent, as its bytes came. Nothing of them is to be trusted; what is no
@@ -281,7 +389,15 @@ impl Handlers {
         let cause = Cause::Command;
         let game = Some(GameCall { game, cause, changes: true });
         let args = [ScriptValue::Whole(player.0.into())];
-        let call = Call { function: handler.function, args: &args, values: &command.values, answer: None, cause, game };
+        let call = Call {
+            function: handler.function,
+            args: &args,
+            values: &command.values,
+            answer: None,
+            cause,
+            game,
+            editor: None,
+        };
         if let Err(why) = script::call(kept, &self.session, &call) {
             let folder = self.session.borrow().mods[handler.of].folder.clone();
             self.failed(format!("{folder}: its handler of the command {} failed: {why}", handler.name));

@@ -269,7 +269,7 @@ pub fn tile_count(d: &EeAppMapDims) -> u32 {
 }
 
 /// `PaintTerrainRect(left, right, top, bottom, terrain, cliff)`: the rectangle's tiles painted, then its vertices
-/// recoloured with the colour type `cliff`.
+/// recoloured with the colour type `cliff`. The tiles `left_out` keep their terrain.
 #[allow(clippy::too_many_arguments)]
 pub fn paint_terrain_rect(
     h: &mut impl MapHost,
@@ -280,12 +280,13 @@ pub fn paint_terrain_rect(
     bottom: i32,
     terrain: i32,
     cliff: i32,
+    left_out: &std::collections::BTreeSet<[i32; 2]>,
 ) {
     let t = h.terrain(terrain);
     let mut y = top;
     while y >= bottom {
         for x in left..=right {
-            if h.tile(x, y) {
+            if h.tile(x, y) && !left_out.contains(&[x, y]) {
                 h.set_tile_terrain(x, y, t.texture_set, true);
                 h.set_terrain_type(x, y, t.terrain_type);
             }

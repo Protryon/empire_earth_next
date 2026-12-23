@@ -1,6 +1,6 @@
 # The mod features still missing: plan
 
-Status (2026-12-23): stages 8 to 12 are done, the others are a plan. Stages 1 to 7 are done too
+Status (2026-12-23): stages 8 to 12 and 15 are done, the others are a plan. Stages 1 to 7 are done too
 ([OPENEE64_MODS_RESEARCH.md](OPENEE64_MODS_RESEARCH.md) section 5); what works today is in [MODS.md](MODS.md). Compared
 with OpenEE64 `develop` 3bbb546d (2026-12-18).
 
@@ -12,8 +12,7 @@ A mod that uses one of these is refused by name, so nothing here fails silently.
 |---|---|---|
 | 2 set-up events: `can_buy_civ_attribute`, `unit_limit_step` | Rules of the set-up screens | none |
 | `ee.civ_builder`, a unit's `roles` | A mod's upgrades in the civilization builder | none |
-| `ee.ui` (about 35 functions), `ee.command` | A mod's own screens, and orders from them to the game | none |
-| 20 `editor_*` events, `ee.editor_actions`, `ee.ui.editor_*` | Scenario editor tools | none |
+| `ee.ui` but for the editor's part (about 25 functions) | A mod's own screens, and orders from them to the game | none |
 | `ee.net`, `ee.machine` | NeoEE's CD key service | NeoEE |
 | Native modules, function overrides | Replacing the engine's C++ | none of the script mods |
 
@@ -98,7 +97,7 @@ toolkit is gone here; the screens are iced. Three ways:
 
 ### Stage 15: scenario editor
 
-No public mod uses it, and it is as large as the screens. Leave it until someone asks.
+Done ([MODS.md](MODS.md), "The scenario editor"). What a mod's button does waits for `ee.ui.on` of stage 13.
 
 ## 3. Not planned
 
@@ -111,7 +110,7 @@ No public mod uses it, and it is as large as the screens. Leave it until someone
 
 ## 4. Order
 
-8, 9, 10, 11, then `ee.command` and the mod's own screens (13), 12, 14. Stage 15 on request.
+8, 9, 10, 11, then `ee.command` and the mod's own screens (13), 12, 14. Stage 15 is done.
 
 - 8 first: it is the only gap a public mod's content meets, and it is small.
 - 9 and 10 next: they make more mods possible with rules we already have as data, and keep the format from drifting.

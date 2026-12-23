@@ -57,7 +57,7 @@ pub(crate) fn begin() {
     PRESENTATION.get_or_init(|| {
         let scripts = super::active().scripts.as_ref()?;
         let (views, watched) = (scripts.views(), scripts.watched());
-        if views.is_empty() && watched.is_empty() {
+        if views.is_empty() && watched.is_empty() && !scripts.has_editor_parts() {
             return None;
         }
         match scripts.start(Part::Presentation(Arc::new(ThisMachine))) {
@@ -83,6 +83,16 @@ fn presentation() -> Option<&'static Presentation> {
 #[inline]
 pub(crate) fn hears(event: ViewEvent) -> bool {
     presentation().is_some_and(|p| p.views.has(event))
+}
+
+/// Whether a mod hears anything here, or gives the scenario editor something.
+pub(super) fn is_there() -> bool {
+    presentation().is_some()
+}
+
+/// Runs `call` over the handlers and the game of the world -> None without handlers.
+pub(super) fn with<R>(world: &World, call: impl FnOnce(&Handlers, &Seen<'_>) -> R) -> Option<R> {
+    Some(presentation()?.with(world, call))
 }
 
 /// The simulation's events that cosmetic mods hear.

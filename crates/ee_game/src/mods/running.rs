@@ -116,7 +116,7 @@ pub(crate) fn send_command(owner: &str, name: &str, values: Vec<CommandValue>, w
 }
 
 /// Whether the scenario editor edits the world: a scenario that is tested from it is a game.
-fn is_edited(world: &World) -> bool {
+pub(super) fn is_edited(world: &World) -> bool {
     crate::ui_runtime::ui_objects::in_scenario_editor() && !world.world_record.mGameScreenActive
 }
 

@@ -204,6 +204,18 @@ impl UnitHost for Host<'_> {
         self.placements.unit.payload.place_unit(player, self.placement(), sim_world);
     }
 
+    fn listed(&mut self, line: crate::editor::editor_unit::ListLine, listed: bool, world: &ee_sim::World) -> bool {
+        crate::mods::editor::unit_listed(world, line, listed)
+    }
+
+    fn dragged(&mut self, from: ee_base::math::types::Ge3DPoint, facing: f32, world: &ee_sim::World) {
+        crate::mods::editor::right_drag(world, from, facing);
+    }
+
+    fn updated(&mut self, placing: bool, world: &ee_sim::World) {
+        crate::mods::editor::units_update(world, placing);
+    }
+
     fn is_moving(&mut self) -> bool {
         self.placements.moving.payload.moving()
     }
