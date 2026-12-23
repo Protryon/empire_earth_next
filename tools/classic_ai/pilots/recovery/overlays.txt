@@ -668,3 +668,13 @@ earlystand earlycall +
 earlyanchor earlycall +
 earlybusy earlycall +
 earlyclose earlycall +
+crewtrip capdirect +
+earlydetail earlyanchor +
+earlyready earlyanchor +
+earlyenough earlyanchor +
+earlyreserve earlygroup +
+earlythin earlyanchor +
+earlysevere earlyanchor +
+earlyspace earlyanchor +
+earlyhold earlyanchor +
+earlycover earlyanchor +

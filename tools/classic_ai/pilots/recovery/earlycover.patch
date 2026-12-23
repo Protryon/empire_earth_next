@@ -1,0 +1,9 @@
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -590,5 +590,5 @@
+     memory.militia = mi
+     mi.fight = mi.fight or {}
+-    for _, id in ipairs(ids) do mi.fight[id] = view.time + 9000 end
++    for _, id in ipairs(ids) do mi.fight[id] = view.time + 30000 end
+     print(string.format("classic_lua militia.intercept sent=%d at=%d,%d raiders=%d", n, target.x, target.y, #band))
+     print(string.format("classic_lua militia.approach id=%d at=%d,%d raiders=%d nearby=%d available=%d idle=%d ready=%d",
