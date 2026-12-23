@@ -76,9 +76,8 @@ impl Loader {
 
     /// `DmSegment_download`: the bands' instruments, and each style with its bands.
     fn download(&mut self, segment: &mut Segment, resolve: Resolve) -> Result<(), Error> {
-        let messages = segment.messages.get_mut().expect("no panics while locked");
         let mut result = Ok(());
-        for m in messages.iter_mut() {
+        for m in &mut segment.messages {
             match &mut m.kind {
                 Kind::Band(band) => match band {
                     Some(b) => self.download_band(b, resolve),
