@@ -28,7 +28,6 @@ pub(crate) enum UiSignal {
     LobbyPlayer(i32, i32),
     LobbyOptions,
     LobbyForm,
-    TransferProgress(i32, i32),
     LagStatus { lag: u16, active: bool },
     PlayerLoadPercent { player: i32, percent: u32 },
     ScreenRequest,
@@ -72,7 +71,6 @@ impl UiSignal {
             Self::LobbyPlayer(a, b) => (0x436, a as usize, b as usize),
             Self::LobbyOptions => (0x437, 0, 0),
             Self::LobbyForm => (0x438, 0, 0),
-            Self::TransferProgress(a, b) => (0x439, a as usize, b as usize),
             Self::LagStatus { lag, active } => (0x442, usize::from(lag), usize::from(active)),
             Self::PlayerLoadPercent { player, percent } => (0x443, player as usize, percent as usize),
             Self::ScreenRequest => (crate::ui_runtime::ui_thread::EE_SCREENS_UI_MSG_SCREEN_REQUEST, 0, 0),
@@ -140,7 +138,6 @@ fn scalar_ui_signals_preserve_message_ids_and_parameter_width() {
     assert_eq!(ChangeRasterizer(-1, 3).words(), (0x41e, usize::MAX, 3));
     assert_eq!(Dialog(7).words(), (0x422, 7, 0));
     assert_eq!(LobbyPlayer(4, -1).words(), (0x436, 4, usize::MAX));
-    assert_eq!(TransferProgress(-1, 55).words(), (0x439, usize::MAX, 55));
     assert_eq!(LagStatus { lag: 900, active: true }.words(), (0x442, 900, 1));
     assert_eq!(PlayerLoadPercent { player: -1, percent: 100 }.words(), (0x443, usize::MAX, 100));
     assert_eq!(CloseForm(None).words(), (0x419, 0, 0));

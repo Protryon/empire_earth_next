@@ -58,7 +58,7 @@ impl GroupOrder {
                 GoalKind::AttackGround(g) if base.kind == GOAL_ATTACK_GROUND => Some((base, Plan::Ground(*g))),
                 GoalKind::AttackUnit(g) if base.kind == GOAL_ATTACK_UNIT && g.attacker.is_none() => {
                     let actor = *group.units.first().ok_or("empty group attack")?;
-                    Some((base, Plan::Attack(Attack::for_actor(w, ids, actor, *g)?)))
+                    Some((base, Plan::Attack(Attack::for_actor(w, ids, actor.raw_u64(), *g)?)))
                 }
                 _ => return Err("unsupported group goal"),
             }

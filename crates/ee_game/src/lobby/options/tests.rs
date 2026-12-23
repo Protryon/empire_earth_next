@@ -80,7 +80,7 @@ fn unit_limit_and_flags() {
 }
 
 fn slot(kind: u32, color: u32, team: u32) -> EeScreensLobbyStartSlot {
-    EeScreensLobbyStartSlot { kind, color, team, ready: true, transfer: 0 }
+    EeScreensLobbyStartSlot { kind, color, team, ready: true }
 }
 
 #[test]
@@ -96,7 +96,7 @@ fn start_needs_two_players_and_a_human() {
 }
 
 #[test]
-fn start_colours_teams_ready_and_transfers() {
+fn start_colours_teams_and_ready() {
     let mut s = [slot(3, 0, 0); 16];
     s[0] = slot(1, 2, 1);
     s[1] = slot(1, 2, 1);
@@ -111,9 +111,8 @@ fn start_colours_teams_ready_and_transfers() {
     s[2].ready = false;
     assert_eq!(start_check(0, true, true, &s).messages[0], EE_SCREENS_START_NOT_READY);
     s[2].ready = true;
-    s[2].transfer = 1;
-    assert_eq!(start_check(0, true, false, &s).messages[0], EE_SCREENS_START_TRANSFER);
-    // a loaded game that failed hides the rows
+    assert!(start_check(0, true, true, &s).result);
+    // a loaded game that failed has shown its own messages
     let l = start_check(2, false, false, &s);
-    assert!(!l.result && l.hide_rows && l.count == 0);
+    assert!(!l.result && l.count == 0);
 }

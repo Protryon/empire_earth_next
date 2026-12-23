@@ -217,14 +217,14 @@ impl View<'_> {
 
 impl Records for View<'_> {
     fn top_point(&mut self, unit: u64) -> Option<[f32; 3]> {
-        self.0.shared.graphics.top_point(self.graphic_handle(unit))
+        self.0.graphics().top_point(self.graphic_handle(unit))
     }
     fn box_top(&mut self, unit: u64) -> [f32; 3] {
         let handle = self.graphic_handle(unit);
         let complex = self.complex_record(unit);
         let animation = complex.map_or(0, |u| u.complex.mAnimation as usize);
         let frame = complex.map_or(0, |u| u.physical_model.frame);
-        self.0.shared.graphics.lookup(handle as usize).map_or([0.; 3], |row| row.box_top(animation, frame))
+        self.0.graphics().lookup(handle as usize).map_or([0.; 3], |row| row.box_top(animation, frame))
     }
     fn tile_visibility(&mut self, unit: u64, player: u64) -> u32 {
         use crate::units::player::PlayerQuery;
@@ -354,7 +354,7 @@ impl UnitStep<'_> {
     }
 
     fn ensure_paid(self) {
-        if !View(self.world).paid(self.handle) {
+        if !View(self.world).paid(crate::ids::UnitHandle::opt_u64(self.handle)) {
             if let Some(unit) = self.key.and_then(|id| self.world.units_mut().get_mut(id)) {
                 unit.complex.mIsPaidFor = true;
             }
@@ -364,7 +364,9 @@ impl UnitStep<'_> {
     /// The checks and the resource write have no intervening game calls.
     /// Both kill callbacks run after releasing this borrow.
     pub(super) fn prepare_ambient_removal(self) -> bool {
-        let Some(has_resource) = super::uu_world_ops::ambient_resource(&mut View(self.world), self.handle) else {
+        let Some(has_resource) =
+            super::uu_world_ops::ambient_resource(&mut View(self.world), crate::ids::UnitHandle::opt_u64(self.handle))
+        else {
             return false;
         };
         if has_resource {
@@ -422,10 +424,10 @@ enum Installation {
 impl Installation {
     /// Reserve the graphic with the wall eligibility check. A created effect
     /// can replace the unit during delivery, so commit its handle by generation.
-    fn run(self, _owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, sim_world: &mut crate::World) {
+    fn run(self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, sim_world: &mut crate::World) {
         let mut first = true;
         let mut pending: Option<(Attachment, super::uc_body::UnitEdit)> = None;
-        while (|world: &mut crate::World| {
+        while owner.update_in(sim_world, |world| {
             if std::mem::take(&mut first) {
                 let graphic = match self {
                     Self::Graphic(graphic) => Some(graphic),
@@ -454,8 +456,7 @@ impl Installation {
                 UnitStep::for_tick(world, unit).ensure_paid();
             }
             false
-        })(sim_world)
-        {}
+        }) {}
     }
 }
 
@@ -487,9 +488,16 @@ impl Attachment {
         step: super::step::UnitStep<'_>,
         id: crate::game_ids::EEGraphicEffectID,
     ) -> (Self, crate::world::effects::EffectCreated) {
-        let target =
-            Self { unit: step.handle, generation: step.key, effects: step.world.shared.graphic_effects.clone() };
-        let request = super::host_fwd::unit_request(step.handle, target.effects.get(id as u32) as u64, false);
+        let target = Self {
+            unit: crate::ids::UnitHandle::opt_u64(step.handle),
+            generation: step.key,
+            effects: step.world.shared.graphic_effects.clone(),
+        };
+        let request = super::host_fwd::unit_request(
+            crate::ids::UnitHandle::opt_u64(step.handle),
+            target.effects.get(id as u32) as u64,
+            false,
+        );
         (target, step.world.create_effect(request))
     }
 
@@ -529,15 +537,15 @@ mod game {
         fn add_build_target(&mut self, unit: u64, piece: u64, sim_world: &mut crate::World) {
             crate::units::cu_cargo::add_build_target(
                 &mut crate::units::cu_body::game::Game::for_owner(self.0),
-                unit,
-                piece,
+                crate::ids::UnitHandle::from_u64(unit),
+                crate::ids::UnitHandle::from_u64(piece),
                 sim_world,
             );
         }
         fn clear_goals(&mut self, unit: u64, sim_world: &mut crate::World) {
             crate::units::cu_life::clear_goals(
                 &mut crate::units::cu_body::game::Game::for_owner(self.0),
-                unit,
+                crate::ids::UnitHandle::from_u64(unit),
                 0,
                 sim_world,
             );
@@ -545,7 +553,7 @@ mod game {
         fn start_idle(&mut self, unit: u64, sim_world: &mut crate::World) {
             crate::units::cu_body::start_action(
                 &mut crate::units::cu_body::game::Game::for_owner(self.0),
-                unit,
+                crate::ids::UnitHandle::from_u64(unit),
                 crate::unit_ids::EEUnitActionID::kActionIdle as i64,
                 sim_world,
             );
@@ -568,8 +576,8 @@ mod game {
         fn step_aside(&mut self, movement: crate::units::uu_world::SiteMove, sim_world: &mut crate::World) {
             crate::units::cu_life::game::ee_units_cu_step_aside(
                 self.0,
-                movement.complex,
-                (movement.player, movement.class),
+                crate::ids::UnitHandle::from_u64(movement.complex),
+                (crate::ids::PlayerHandle::from_u64(movement.player), movement.class),
                 (i64::from(movement.at[0]), i64::from(movement.at[1])),
                 movement.force,
                 sim_world,
@@ -785,7 +793,7 @@ mod tests {
         assert!(w.change_footprint([2, 3], 1, b, true));
         UnitStep::new(&mut w, b, false).ensure_paid();
         use crate::units::cu_records::{Change, Field as UnitField};
-        Change::Field(UnitField::ClearGarrison).apply(&mut w, b);
+        Change::Field(UnitField::ClearGarrison).apply(&mut w, crate::ids::UnitHandle::from_u64(b));
         let garrison = &w.units().get(second).unwrap().complex;
         assert_eq!((garrison.mGarrisonCount, garrison.mGarrisonPopulation), (0, 0));
         assert!(View(&w).paid(b));

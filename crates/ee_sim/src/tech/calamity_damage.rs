@@ -1,6 +1,7 @@
 //! Disaster damage uses a reverse walk of a fixed nearby list. Each hit,
 //! immunity graphic or lightning strike can change the next candidate.
 
+use crate::ids::UnitHandle;
 use crate::units::{cls_dispatch, cu_inline, cu_world, player_units::Roster, UnitMembership};
 use crate::World;
 
@@ -196,7 +197,7 @@ mod live {
                 }
             }
             while let Some(unit) = self.units.pop() {
-                let member = UnitMembership { unit, index: class.unit_set as usize };
+                let member = UnitMembership { unit: UnitHandle::from_u64(unit), index: class.unit_set as usize };
                 let Some(target) = StormTarget::select(world, storm, member) else { continue };
                 let distance = uu_ffi::distance_squared_in(world, unit, target.complex);
                 let radius = uu_ffi::unit_radius_in(world, unit, target.complex);
@@ -244,8 +245,8 @@ mod live {
         let mut active = None;
         let mut graphic = None;
         let mut storm_remainder = None;
-        let _owner = step.owner;
-        while let Some(callback) = (|world: &mut crate::World| {
+        let owner = step.owner;
+        while let Some(callback) = owner.update_in(sim_world, |world| {
             if active.is_none() {
                 let (mut sweep, attacker, amount) = match &mut source {
                     Source::Earthquake(pulse) => match pulse.advance(world, step) {
@@ -304,8 +305,7 @@ mod live {
                     return Some(Callback::Observe(observation));
                 }
             }
-        })(sim_world)
-        {
+        }) {
             match callback {
                 Callback::Cracks => calamity_quake_fx::cracks(step, sim_world),
                 Callback::Observe(event) => event.emit(step.owner, sim_world),
@@ -379,13 +379,16 @@ mod tests {
         let (_, nature) = insert(&mut world, 0, 3);
         let (enemy, unit) = insert(&mut world, 2, 4);
         let select = |w: &World, unit| StormTarget::select(w, storm, UnitMembership { unit, index: 0 });
-        assert_eq!(select(&world, storm), None);
-        assert_eq!(select(&world, complex), None);
-        assert_eq!(select(&world, nature), Some(StormTarget { id: 3, complex, nature: true }));
-        assert_eq!(select(&world, unit), Some(StormTarget { id: 4, complex, nature: false }));
-        assert_eq!(StormTarget::select(&world, storm, UnitMembership { unit, index: 1 }), None);
+        assert_eq!(select(&world, UnitHandle::from_u64(storm)), None);
+        assert_eq!(select(&world, UnitHandle::from_u64(complex)), None);
+        assert_eq!(select(&world, UnitHandle::from_u64(nature)), Some(StormTarget { id: 3, complex, nature: true }));
+        assert_eq!(select(&world, UnitHandle::from_u64(unit)), Some(StormTarget { id: 4, complex, nature: false }));
+        assert_eq!(
+            StormTarget::select(&world, storm, UnitMembership { unit: UnitHandle::from_u64(unit), index: 1 }),
+            None
+        );
         world.units_mut().get_mut(enemy).unwrap().unit.mHitPoints = 0;
-        assert_eq!(select(&world, unit), None);
+        assert_eq!(select(&world, UnitHandle::from_u64(unit)), None);
         assert!(StormTarget::in_reach(8., 1., 2.));
         assert!(!StormTarget::in_reach(9., 1., 2.));
         assert!(!StormTarget::in_reach(f32::NAN, 1., 2.));

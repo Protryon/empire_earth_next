@@ -26,10 +26,10 @@ const OFF_MAP: i32 = -10000;
 
 fn publish(fields: &EeAppCameraFields, targets: &GameCamera) {
     targets.publish(ee_render::camera::CameraSnapshot {
-        focus: camera::location(fields, fields.mFraction),
-        end_focus: fields.mEndFocus,
-        zoom: fields.mZoom,
-        mode: fields.mMode,
+        focus: camera::location(fields, fields.fraction),
+        end_focus: fields.end_focus,
+        zoom: fields.zoom,
+        mode: fields.mode,
     });
 }
 
@@ -79,7 +79,7 @@ impl ScenarioCamera<'_> {
     }
     pub(super) fn path_progress(&self) -> (u32, u32) {
         let count = self.owner.camera.keys().len() as u32;
-        (count, edit_target_fields(&self.owner.camera, |f| f.mPathIndex as u32))
+        (count, edit_target_fields(&self.owner.camera, |f| f.path_index as u32))
     }
     pub(super) fn reset_path(&self, sim_world: &mut ee_sim::World) {
         self.apply(scenario::Command::ResetPath, sim_world);
@@ -106,16 +106,16 @@ fn scenario_camera(owner: &crate::sim_world::WorldCell, command: scenario::Comma
         Cmd::SetLocation(pt) => host.apply(|c, h| camera::set_location(c, h, *pt, true, false, sim_world)),
         Cmd::SetViewTurn(t) => host.apply(|c, h| camera::set_view_turn(c, h, t, true, sim_world)),
         Cmd::SetOffsetTurn(t) => host.apply(|c, h| camera::set_offset_turn(c, h, t, true, sim_world)),
-        Cmd::GetMode(out) => *out = edit_target_fields(camera, |f| f.mMode),
+        Cmd::GetMode(out) => *out = edit_target_fields(camera, |f| f.mode),
         Cmd::GetZoom(out) => *out = camera.zoom(),
-        Cmd::GetOffset(pt) => *pt = host.edit(|c| camera::offset(c, c.mFraction)),
-        Cmd::GetLocation(pt) => *pt = host.edit(|c| camera::location(c, c.mFraction)),
-        Cmd::GetViewTurn(t) => *t = host.edit(|c| camera::view_turn(c, c.mFraction)),
-        Cmd::GetOffsetTurn(t) => *t = host.edit(|c| camera::offset_turn(c, c.mFraction)),
+        Cmd::GetOffset(pt) => *pt = host.edit(|c| camera::offset(c, c.fraction)),
+        Cmd::GetLocation(pt) => *pt = host.edit(|c| camera::location(c, c.fraction)),
+        Cmd::GetViewTurn(t) => *t = host.edit(|c| camera::view_turn(c, c.fraction)),
+        Cmd::GetOffsetTurn(t) => *t = host.edit(|c| camera::offset_turn(c, c.fraction)),
         Cmd::ResetPath => host.apply(camera::reset_path),
         Cmd::ClearA => camera::clear_unit_a(&mut host, sim_world),
         Cmd::ClearB => host.apply(|c, h| camera::clear_unit_b(c, h, sim_world)),
-        Cmd::TurnReset => host.edit(|f| f.mTurnYaw = 0.),
+        Cmd::TurnReset => host.edit(|f| f.turn_yaw = 0.),
         Cmd::SetMode(mode) => host.set_mode(mode, sim_world),
         Cmd::SetChanged => host.edit(camera::set_changed),
         Cmd::Update => super::camera_host::update(owner, &owner.shared(), 0., sim_world),
@@ -223,9 +223,9 @@ pub fn set_mode(mode: i32, sim_world: &mut ee_sim::World, owner: &crate::sim_wor
     CameraIoHost::new(sim_world, owner, &owner.camera).apply(|c, h| camera::set_mode(c, h, mode, sim_world));
 }
 
-/// `GetLocation(mFraction, out)`.
+/// `GetLocation(fraction, out)`.
 pub fn location(owner: &crate::sim_world::WorldCell) -> Ge3DPoint {
-    edit_fields(owner, |f| camera::location(f, f.mFraction))
+    edit_fields(owner, |f| camera::location(f, f.fraction))
 }
 
 /// `SetLocation`.
@@ -290,7 +290,7 @@ pub(crate) fn swap_unit(
             }
         };
         host.apply(|c, h| {
-            let (face, yaw, pitch) = (c.mIsFollowingUnitB, c.mTurnYaw, c.mTurnPitch);
+            let (face, yaw, pitch) = (c.follows_unit_b, c.turn_yaw, c.turn_pitch);
             camera::follow(c, h, id, face, 1., yaw, pitch, sim_world)
         });
     } else {
@@ -373,7 +373,7 @@ impl<'a> CameraIoHost<'a> {
         targets: &'a GameCamera,
     ) -> Self {
         Self {
-            map: super::records::world_rts(&sim_world.shared).mMap as P,
+            map: sim_world.rts_record.mMap as P,
             owner,
             targets,
             #[cfg(test)]
@@ -459,7 +459,7 @@ impl CameraIoHost<'_> {
     }
 
     pub(super) fn location(&self) -> Ge3DPoint {
-        self.edit(|f| camera::location(f, f.mFraction))
+        self.edit(|f| camera::location(f, f.fraction))
     }
 
     pub(crate) fn set_location(
@@ -575,8 +575,7 @@ impl CameraHost for CameraIoHost<'_> {
             |world, unit| Some(world.units().get(unit.unit.mComplexUnit?)?.complex.mVelocity),
             sim_world,
         )?;
-        (!crate::gamecpp::records::world_fields(&sim_world.shared).mInCinematic)
-            .then(|| velocity * crate::gamecpp::records::world_rts(&sim_world.shared).mGameSpeed)
+        (!sim_world.world_record.mInCinematic).then_some(velocity * sim_world.rts_record.mGameSpeed)
     }
     fn hidden(&mut self, id: u32, sim_world: &ee_sim::World) -> bool {
         let Some((unit, owner)) = self.read_active(
@@ -610,16 +609,16 @@ impl CameraHost for CameraIoHost<'_> {
         switches(
             self.targets.free(),
             super::records::with_settings(|s| s.mB5C6), // gFarRearClipping
-            crate::gamecpp::records::world_fields(&sim_world.shared).mInCinematic,
+            sim_world.world_record.mInCinematic,
             super::orthographic(),
             self.map != 0,
         )
     }
     fn world_transformation(&mut self, sim_world: &ee_sim::World) -> GeTransformation {
-        crate::gamecpp::records::world_rts(&sim_world.shared).mTransformation
+        sim_world.rts_record.mTransformation
     }
     fn world_camera_yaw(&mut self, sim_world: &ee_sim::World) -> f32 {
-        crate::gamecpp::records::world_rts(&sim_world.shared).mCameraYaw
+        sim_world.rts_record.mCameraYaw
     }
     fn valid_tile(&mut self, x: f32, y: f32, sim_world: &ee_sim::World) -> bool {
         mesh_valid(self.map, x, y, true, sim_world)
@@ -668,7 +667,7 @@ impl CameraHost for CameraIoHost<'_> {
 /// Append to the path unless the running camera has locked it.
 #[cfg(not(test))]
 pub(super) fn add_key(owner: &crate::sim_world::WorldCell, key: EeAppCameraKey) {
-    if !edit_fields(owner, |f| f.mLocked) {
+    if !edit_fields(owner, |f| f.locked) {
         owner.camera.keys().push(key);
     }
 }
@@ -749,20 +748,17 @@ mod reading_tests {
         let second = world_b.camera(&other);
         first.set_unit(EE_APP_CAMERA_UNIT_B, 73);
         targets.release(EE_APP_CAMERA_UNIT_B, |id| assert_eq!(id, 73));
-        let mut fields = EeAppCameraFields {
-            mIsFollowingUnitB: true,
-            mTargetPoint: Ge3DPoint::new(9., 8., 7.),
-            ..Default::default()
-        };
+        let mut fields =
+            EeAppCameraFields { follows_unit_b: true, target_point: Ge3DPoint::new(9., 8., 7.), ..Default::default() };
         second.sync_target(&mut fields);
-        assert!(fields.mIsFollowingUnitB);
-        assert_eq!(fields.mTargetPoint.x, 9.);
+        assert!(fields.follows_unit_b);
+        assert_eq!(fields.target_point.x, 9.);
         first.sync_target(&mut fields);
-        assert!(!fields.mIsFollowingUnitB);
-        assert_eq!(fields.mTargetPoint, Ge3DPoint::new(-10000., 8., 7.));
-        fields.mIsFollowingUnitB = true;
+        assert!(!fields.follows_unit_b);
+        assert_eq!(fields.target_point, Ge3DPoint::new(-10000., 8., 7.));
+        fields.follows_unit_b = true;
         first.sync_target(&mut fields);
-        assert!(fields.mIsFollowingUnitB);
+        assert!(fields.follows_unit_b);
     }
 
     #[test]
@@ -940,12 +936,12 @@ mod reading_tests {
         assert!(targets.snapshot().is_none());
         let mut camera = EeAppCameraFields::default();
         publish(&camera, &targets);
-        let before = (camera.mZoom, camera.mMode);
-        camera.mZoom = 0.8125;
-        camera.mMode = 3;
-        camera.mStartFocus = Ge3DPoint { x: 2., y: 4., z: 6. };
-        camera.mEndFocus = Ge3DPoint { x: 6., y: 8., z: 10. };
-        camera.mFraction = 0.25;
+        let before = (camera.zoom, camera.mode);
+        camera.zoom = 0.8125;
+        camera.mode = 3;
+        camera.start_focus = Ge3DPoint { x: 2., y: 4., z: 6. };
+        camera.end_focus = Ge3DPoint { x: 6., y: 8., z: 10. };
+        camera.fraction = 0.25;
         let old = targets.snapshot().unwrap();
         assert_eq!((old.zoom, old.mode), before);
         assert_eq!((targets.zoom(), targets.snapshot().unwrap().mode), before);

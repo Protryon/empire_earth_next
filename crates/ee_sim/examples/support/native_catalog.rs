@@ -71,7 +71,7 @@ impl Catalog {
             let citizen = world.class(ee_sim::ids::ClassId::new(32)).unwrap();
             assert_eq!(citizen.ai_script_name_str(), "Citizen");
             assert!(citizen.links.mBehavior.is_some());
-            let model = world.shared.graphics.fields(citizen.links.mModel.raw() as u64).unwrap();
+            let model = world.graphics().fields(citizen.links.mModel.raw() as u64).unwrap();
             assert!(model.mFrameCounts.iter().any(|&frames| frames > 1));
             assert!(world.class(ee_sim::ids::ClassId::new(10)).unwrap().fields.mIsHuman);
             assert_ne!(script::class_action(&world, citizen, script::action_id(b"Idle")), 0);

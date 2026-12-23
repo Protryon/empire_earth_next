@@ -5,7 +5,7 @@
 
 use std::sync::Mutex;
 
-use super::records::{world_rts, PhysicsStatus};
+use super::records::PhysicsStatus;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) struct Status {
@@ -17,7 +17,7 @@ pub(crate) struct Status {
 
 impl Status {
     fn of(world: &ee_sim::World) -> Self {
-        let rts = world_rts(&world.shared);
+        let rts = world.rts_record;
         Self { physics: PhysicsStatus::of(world), game_speed: rts.mGameSpeed, has_map: rts.mMap != 0 }
     }
 }
@@ -40,7 +40,6 @@ impl Published {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::gamecpp::records::with_world_rts_mut;
     use std::panic::Location;
 
     #[test]
@@ -52,7 +51,7 @@ mod tests {
                 mNumTicksDone: 2,
                 ..Default::default()
             });
-            with_world_rts_mut(&world.shared, |r| (r.mGameSpeed, r.mMap) = (1.5, 7));
+            (world.rts_record.mGameSpeed, world.rts_record.mMap) = (1.5, 7);
             // another thread does not wait for this edit
             let seen = std::thread::scope(|threads| threads.spawn(|| cell.status.latest()).join().unwrap());
             assert_eq!(seen, Status::default());

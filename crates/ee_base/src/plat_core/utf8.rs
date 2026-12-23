@@ -214,20 +214,6 @@ pub fn cp1252_to_codepoint(b: u8) -> u32 {
     b as u32
 }
 
-/// The Windows-1252 byte of a code point, if the code page has it.
-pub fn codepoint_to_cp1252(cp: u32) -> Option<u8> {
-    if cp < 0x80 || (0xA0..=0xFF).contains(&cp) {
-        return Some(cp as u8);
-    }
-    for (i, &u) in CP1252_HIGH.iter().enumerate() {
-        let c = if u != 0 { u as u32 } else { 0x80 + i as u32 };
-        if c == cp {
-            return Some(0x80 + i as u8);
-        }
-    }
-    None
-}
-
 /// Windows-1252 bytes (an old input) as UTF-8.
 pub fn from_cp1252(s: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(s.len() + s.len() / 4);
@@ -378,13 +364,6 @@ mod tests {
         assert_eq!(cp1252_to_codepoint(0x81), 0x81);
         assert_eq!(cp1252_to_codepoint(0x9F), 0x178);
         assert_eq!(cp1252_to_codepoint(0xE9), 0xE9);
-        assert_eq!(codepoint_to_cp1252(0x20AC), Some(0x80));
-        assert_eq!(codepoint_to_cp1252(0x81), Some(0x81));
-        assert_eq!(codepoint_to_cp1252(0x2019), Some(0x92));
-        assert_eq!(codepoint_to_cp1252(0x4E2D), None);
-        for b in 0..=255u8 {
-            assert_eq!(codepoint_to_cp1252(cp1252_to_codepoint(b)), Some(b), "{b:#x} round-trips");
-        }
         assert_eq!(from_cp1252(b"caf\xe9 \x80 \x92"), "café € ’".as_bytes());
         // 128 ASCII bytes, 128 two-byte characters, 17 of the 0x80..0x9F ones three bytes (U+2000 and up)
         assert_eq!(from_cp1252(&(0..=255u8).collect::<Vec<u8>>()).len(), 128 + 128 * 2 + 17);

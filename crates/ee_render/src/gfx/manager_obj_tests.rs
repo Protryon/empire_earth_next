@@ -38,21 +38,17 @@ impl GoalQueries for EmptySelection {
     }
 }
 
-fn world_once() {
-    static ONCE: std::sync::Once = std::sync::Once::new();
-    ONCE.call_once(|| {
-        let w = Box::leak(Box::new(EeGfxManagerWorld {
-            damaged_tick: |_, _, _, _, _, _| never(),
-            current: |_| None,
-            goals: &EmptySelection,
-            memory_file: || never(),
-            memory_file_data: |_| never(),
-            memory_file_rewind: |_| never(),
-            memory_file_free: |_| never(),
-            save_version: SaveVersion::minor(0x100),
-        }));
-        register_manager_world(w);
-    });
+pub(crate) fn game() -> EeGfxManagerWorld {
+    EeGfxManagerWorld {
+        damaged_tick: |_, _, _, _, _, _| never(),
+        current: |_| None,
+        goals: &EmptySelection,
+        memory_file: || never(),
+        memory_file_data: |_| never(),
+        memory_file_rewind: |_| never(),
+        memory_file_free: |_| never(),
+        save_version: SaveVersion::minor(0x100),
+    }
 }
 
 #[test]
@@ -64,35 +60,31 @@ fn a_retained_effect_manager_cannot_extend_the_worker_clock_lifetime() {
     let manager =
         EeGfxEffectManager::new(&obj::tests::MockUnits, Default::default(), world.shared.effect_resources().clone());
     assert!(std::sync::Arc::ptr_eq(&manager.session().graphics, &world.shared.graphics));
-    // Constructors can sample during staging. Each sample is a copy.
-    let sample = manager.session().clock.effect_tick().unwrap();
+    // Each sample is a copy.
+    let sample = world.effect_tick();
     world.install_legacy_physics(EeUnitsPhysicsSaved { mGameTime: 56, ..Default::default() });
     assert_eq!(sample.game_time, 42);
-    assert_eq!(manager.session().clock.effect_tick().unwrap().game_time, 56);
+    assert_eq!(world.effect_tick().game_time, 56);
     drop(world);
     assert!(worker.upgrade().is_none());
-    assert!(manager.session().clock.effect_tick().is_none());
 }
 
 #[test]
 fn entry_points_register_effects_that_the_queue_or_their_step_ends() {
     let sim_world = &mut ee_sim::World::new();
     let (_l, g, _o) = setup();
-    world_once();
+    let graphics = &obj::tests::stage();
     let owner: &dyn ee_sim::world::game_hooks::GameWorld = &crate::gfx::effect_reads::tests::TestArena::new();
     let session = ee_sim::world::game_hooks::test_shared();
     let token = EffectScope {
-        graphics: &Default::default(),
+        graphics,
         world: &ee_sim::world::WorldRead::unpublished_for(owner),
         session: session.effect_resources(),
     };
     session.graphic_effects.set_detail(0xff);
     let baseline = std::sync::Arc::strong_count(&session);
-    let m = Box::new(EeGfxEffectManager::new(
-        &obj::tests::MockUnits,
-        Default::default(),
-        session.effect_resources().clone(),
-    ));
+    let m =
+        Box::new(EeGfxEffectManager::new(&obj::tests::MockUnits, graphics.clone(), session.effect_resources().clone()));
     assert!(std::sync::Arc::ptr_eq(session.effect_resources(), &m.session()));
     assert_eq!(std::sync::Arc::strong_count(&session), baseline);
     // a kind the unit entry does not make: refused, nothing made
@@ -107,12 +99,12 @@ fn entry_points_register_effects_that_the_queue_or_their_step_ends() {
     let (first, second) = (m.find(1).unwrap(), m.find(2).unwrap());
     assert_ne!(first, second);
     assert_eq!((m.first(), m.next(second)), (Some(second), Some(first)));
-    let refs = crate::gfx::effect_arena::with(first, |fx| (fx.head.references, fx.record.handle));
+    let refs = m.effect(first).with(|fx| (fx.head.references, fx.record.handle));
     assert_eq!(refs, (2, 1), "the store's reference");
     m.destroy(1);
     assert_eq!(m.count(true), 1);
     // the update destroys the first; the second, an explosion without parts, ends at its first step (7)
-    m.update(token.world, (obj::world().tick)(token), sim_world);
+    m.update(token.world, (token.effects().world().tick)(token, sim_world), sim_world);
     assert_eq!((m.count(false), m.count(true)), (0, 0));
     assert!(m.find(1).is_none() && m.find(2).is_none());
     assert_eq!(m.create_in(token, &args, None, sim_world), (0, Some(3)));

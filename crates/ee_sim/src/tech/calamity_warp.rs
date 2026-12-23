@@ -8,6 +8,7 @@ use super::{
     calamity_record::{OrderMedia, OrderObservation},
     calamity_warp_fx as fx, calamity_warp_travel as travel,
 };
+use crate::ids::UnitHandle;
 use crate::units::{rec::UnitKey, step::UnitStep};
 
 #[cfg(not(test))]
@@ -24,7 +25,7 @@ const TIME_WARP: i32 = 0x0f;
 pub(super) enum Launch {
     Missing,
     Dead,
-    Disabled(Option<(u64, i64)>),
+    Disabled(Option<(Option<UnitHandle>, i64)>),
 }
 
 impl Launch {
@@ -56,7 +57,7 @@ pub(super) fn start(step: &mut UnitSpell<'_>, launch: Launch, sim_world: &mut cr
             cu_misc::finish_disabled(game, recipient, TIME_WARP, sim_world);
         }
         let target = step.links.mTargetUnit as u64;
-        if !cu_misc::halt_complex(game, target, sim_world) {
+        if !cu_misc::halt_complex(game, crate::ids::UnitHandle::from_u64(target), sim_world) {
             return false;
         }
     }
@@ -264,7 +265,9 @@ impl Event {
 pub(super) fn observed_blink(step: &mut UnitSpell<'_>, sim_world: &mut crate::World) {
     let mut phase = Phase::Blink;
     let owner = step.owner;
-    let Some(Event::Observe(event)) = phase.advance(sim_world, step, 1.) else { panic!("blink observer") };
+    let Some(Event::Observe(event)) = owner.update_in(sim_world, |world| phase.advance(world, step, 1.)) else {
+        panic!("blink observer")
+    };
     event.emit(owner, sim_world);
     assert!(phase.advance(sim_world, step, 1.).is_none());
 }
@@ -310,7 +313,12 @@ pub(super) fn stop(step: &mut UnitSpell<'_>, complex: u64, sim_world: &mut crate
         sim_world,
     );
     if let Some((unit, action)) = next.filter(|(unit, _)| *unit != 0) {
-        cu_body::start_action(&mut Game::for_owner(owner), unit, action as i64, sim_world);
+        cu_body::start_action(
+            &mut Game::for_owner(owner),
+            crate::ids::UnitHandle::from_u64(unit),
+            action as i64,
+            sim_world,
+        );
         uck_kinds::game::current_action(owner, unit, false, sim_world);
     }
     destroy_effect(step, sim_world);

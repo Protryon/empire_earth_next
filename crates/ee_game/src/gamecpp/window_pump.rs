@@ -73,7 +73,7 @@ fn pump_one(sim_world: &mut ee_sim::World, world_cell: &'static crate::sim_world
                 return false;
             };
             if crate::iced_ui::drive_lobby(Some(&event), sim_world, world_cell) {
-                crate::ui_runtime::ui_thread_ffi::ee_screens_ui_event(&event);
+                crate::ui_runtime::ui_thread_ffi::window_event(&world_cell.ui.window, &event);
             }
             return true;
         }
@@ -83,8 +83,7 @@ fn pump_one(sim_world: &mut ee_sim::World, world_cell: &'static crate::sim_world
     static LOG: OnceLock<bool> = OnceLock::new();
     if *LOG.get_or_init(|| std::env::var_os("EE_WINDOW_EVENT_LOG").is_some()) {
         let ui = crate::ui_runtime::ui_objects::ui().is_some();
-        let window = crate::ui_host::obj_direct::game_window();
-        let (width, height) = ee_render::ge::smallobj::window_client_size(window).unwrap_or_default();
+        let (width, height) = super::published_window_size().unwrap_or_default();
         let line = log_line(&event, ui, u64::from(width), u64::from(height));
         ee_base::error::debug_out(line.as_bytes());
     }
@@ -95,7 +94,7 @@ fn pump_one(sim_world: &mut ee_sim::World, world_cell: &'static crate::sim_world
     if consumed {
         return true;
     }
-    crate::ui_runtime::ui_thread_ffi::ee_screens_ui_event(&event);
+    crate::ui_runtime::ui_thread_ffi::window_event(&world_cell.ui.window, &event);
     true
 }
 

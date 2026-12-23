@@ -1,0 +1,4 @@
+seed,seat,policy,from_ms,through_ms,first_ms,checks,below_minimum,quiet_lead,one_tower,two_towers,with_samson,with_guns,with_siege,any_siege,opened,allowed,raids,pushes,sent,small,retreats,back_losing,back_attrition,back_bled,back_time,finished,finished_sent,finished_left,nowhere
+823,1,control,2700232,9000017,6551468,0,0,0,0,0,0,0,0,0,0,0,24,4,192,0,2,0,0,2,0,4,192,138,2
+823,1,probeonce,2700232,9000017,5063768,0,0,0,0,0,0,0,0,0,0,1,22,5,240,0,4,1,0,3,0,4,192,129,0
+823,1,probeperage,2700232,9000017,5063768,0,0,0,0,0,0,0,0,0,0,2,23,6,288,0,6,1,3,2,0,6,288,176,0

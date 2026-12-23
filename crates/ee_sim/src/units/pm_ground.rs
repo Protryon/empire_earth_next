@@ -1055,7 +1055,7 @@ pub(super) struct FallenPart {
 impl Collapse {
     pub(super) fn begin(step: crate::units::step::UnitStep<'_>) -> Self {
         let tick = EeUnitsPmTick::from_world(step.world);
-        Self::read(step.world, step.handle, tick, Vec::new())
+        Self::read(step.world, crate::ids::UnitHandle::opt_u64(step.handle), tick, Vec::new())
     }
 
     fn read(world: &mut crate::World, unit: u64, tick: EeUnitsPmTick, pending: Vec<u64>) -> Self {

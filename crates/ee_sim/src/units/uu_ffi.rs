@@ -336,15 +336,16 @@ impl ResourceSearch {
     /// A cancelled search emits no capture and consumes no random draw.
     pub(super) fn release(step: &mut super::step::UnitStep<'_>) -> Option<Option<Self>> {
         let resource = step.release_resource()?;
-        if resource == 0 || step.world.shared.shutting_down() {
+        if resource.is_none() || step.world.shared.shutting_down() {
             return Some(None);
         }
         let mut reader = super::uu_cases::View(step.world);
         let mut tiles = Vec::new();
-        let spots = ResourceSpots::collect(&mut reader, resource, &mut tiles, step.world);
+        let spots =
+            ResourceSpots::collect(&mut reader, crate::ids::UnitHandle::opt_u64(resource), &mut tiles, step.world);
         let mut units = Vec::new();
         let occupants = UnitsOn::collect(&mut reader, &tiles, &mut units, step.world);
-        Some(Some(Self { resource, tiles, spots, units, occupants }))
+        Some(Some(Self { resource: crate::ids::UnitHandle::opt_u64(resource), tiles, spots, units, occupants }))
     }
 
     pub(super) fn record(self, world: &crate::World) -> (u64, Vec<u64>) {
@@ -1295,7 +1296,7 @@ pub fn deposit_load_in(owner: &dyn GameWorld, unit: u64, container: u64, sim_wor
     let mut stage = Stage::Begin;
     let mut note = None;
     loop {
-        let pause = (|world: &mut crate::World| {
+        let pause = owner.update_in(sim_world, |world| {
             let deposit = match stage {
                 Stage::Begin => {
                     let load = uu::UuView(uu::unit_record(world, unit));
@@ -1323,7 +1324,7 @@ pub fn deposit_load_in(owner: &dyn GameWorld, unit: u64, container: u64, sim_wor
             }
             credit.finish(world, container, unit);
             None
-        })(sim_world);
+        });
         stage = match pause {
             None => {
                 note.expect("a begun deposit").resume(sim_world);

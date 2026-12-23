@@ -286,7 +286,7 @@ The **full check** before a `main` merge runs all of them.
 | Oracle | `python -I tools/sim_oracle.py run NAME --seeds 2-7 --jobs 2`, then `python -I tools/sim_oracle.py compare ref NAME` | all six seeds `identical`. `ref` is the shared reference in the main checkout's `build/rust_oracle`, taken on a `rust` tip: merge `origin/rust` before comparing. |
 | Captures | `python -I tools/sim_capture.py run NAME --profile P --jobs 2`, then `... check NAME --profile P` | `sim capture: PASS`. Rounds run `oracle` and `late`, plus the profiles whose tags cover the code they changed: units → `units`, `transport`; effects → `effects`, `calamity`; scenario → `scenario`; groups → `groups`. The profiles and their tags are in `tools/sim_capture.py` `PROFILES`. A capture run is large (transport about 18 GB): delete it once read. |
 | Saveload matrix | `python -I tools/sim_oracle.py saveload NAME --settings oracle,calamity,late,space,next,plains-medium-3ai --seeds 2 --at 1000,1900 --jobs 2 --clean --expect tools/saveload_expect.txt` | `saveload expect: PASS` |
-| Plain saveload (full check only) | `python -I tools/sim_oracle.py saveload NAME --seeds 2-7 --at 600,1350,2100 --jobs 2 --clean` | 17 of 18 `identical` is normal |
+| Plain saveload (full check only) | `python -I tools/sim_oracle.py saveload NAME --seeds 2-7 --at 600,1350,2100 --jobs 2 --clean` | `saveload: PASS`, all 18 `identical` (since save 0.299) |
 | Many saves of one game (when saved state or an AI's Lua changed) | `python -I tools/sim_oracle.py saveload NAME --settings S --seeds N --at 270-2670:150 --play 45 --clean` | `saveload: PASS`. For a failure add `--dump-tick MS` at the tick it names (`--world` for every field, to compare with `cargo run -p xtask -- world-diff A B`). |
 | AI scripts | `python -I tools/sim_oracle.py reload NAME --seeds 2-4` (a new script host every turn), `... scripts NAME OLD NEW` (two `data/ai` folders with one program) | `PASS`. For `scripts`, a declared change of play may part the games. |
 | Scenarios | `python -I tools/scenario_check.py --jobs 2` | all pass (currently 28/28) |
@@ -370,7 +370,7 @@ These are the ones that keep coming back:
 | `tools/port/unsafe_census.py` | The per-crate census and ratchet: unsafe forms, "crust" forms and global World access (`[world]`: `world_hook`, `world_token`, `world_wrapped`; `--world-sites [CRATE]` lists them; docs/progress/world-threading-plan.md). `--selftest` checks the tool. |
 | `tools/port/vtable_census.py`, `records_census/census.py`, `cbindgen_union.py`, `tools/rust_includes.py` | C++-era tools with no input left: they read C++ classes, headers and `rust/cbindgen.toml`. |
 | `tools/port/sim_globals.py --ratchet BASE` | The simulation's global state; pull requests run it (ci.yml). |
-| `tools/port/sim_locks.py` | No lock in `ee_sim` outside tests and a shrinking list of files; `--list` prints what is left ([progress/sim-no-locks.md](progress/sim-no-locks.md)). Part of the gate. |
+| `tools/port/sim_locks.py` | No lock in `ee_sim` outside tests ([progress/sim-no-locks.md](progress/sim-no-locks.md)). Part of the gate. |
 | `tools/port/pl_union.py FILE` | A PORT_LEARNINGS conflict, resolved by union. |
 | `tools/rust_build.py` | `gate` (language catalogs, `sim-deps`, `sim_locks.py`, workspace tests, the standalone replay, clippy `-D warnings`, rustfmt `--check`); `sim-deps` alone. |
 | `tools/build_game.py`, `tools/xbuild.py` | Cargo build wrappers (`build/game/`, `build/game-test/`, and macOS `.app` bundling). |

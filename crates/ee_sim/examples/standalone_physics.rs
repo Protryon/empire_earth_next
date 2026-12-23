@@ -249,7 +249,7 @@ fn replay(ticks: u32, checkpoints: &[u32]) -> (u64, usize, u32) {
             let saved = replay.checkpoint(&actual);
             drop(replay);
             replay = Driver::restore(saved);
-            assert_eq!(replay.store.shared().clock.saved(), actual.clock, "tick {tick}, clock restore");
+            assert_eq!(replay.store.inspect(|world| world.saved_physics()), actual.clock, "tick {tick}, clock restore");
             replay.store.inspect(|world| {
                 assert_eq!(world.collision_settings, actual.collision, "tick {tick}, collision settings restore");
                 assert_eq!(world.collision_period(), actual.period, "tick {tick}, period restore");

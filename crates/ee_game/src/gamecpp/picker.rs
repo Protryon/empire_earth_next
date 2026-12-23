@@ -4,12 +4,12 @@
 //! from EERenderObject.cpp's `EECore9OpA`); the methods forward here. Only a game with a window runs these.
 
 use ee_base::math::types::{Ge2DPoint, GeRectangle, GeTransformation};
-use ee_render::ge::viewport::GeViewport;
 use ee_render::gfx::pick::{admits, EeGfxPickAdd, EeGfxPickQuestion, EeGfxPickUnit};
 use ee_render::gfx::pick_walk::{self, EeGfxPickBoxUnit, EeGfxPickEntry, EeGfxPickFindUnit, EeGfxPickView, PickHost};
-use ee_sim::geom::collision::{CollisionModelId, WeakCollisionStore};
-use ee_sim::geom::model_handle::ModelHandle;
-use std::sync::{Mutex, MutexGuard, OnceLock};
+use ee_sim::geom::catalog::ModelCatalog;
+use ee_sim::geom::viewport::GeViewport;
+use ee_sim::world::unit_class_fields::GraphicObjectHandle;
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, Weak};
 
 use super::P;
 
@@ -17,8 +17,8 @@ use super::P;
 struct PickerFields {
     viewport: GeViewport,
     entries: Box<[EeGfxPickEntry]>,
-    /// Registry that issued this frame's collision IDs, bound at the first admitted entry.
-    models: WeakCollisionStore,
+    /// The models this frame's entries name, bound at the first admitted entry.
+    models: Weak<ModelCatalog>,
     count: u32,
     show_hidden: i32,
     orthographic: bool,
@@ -54,24 +54,16 @@ pub(crate) fn pick_default_at(
     unit
 }
 
-fn set_entry_model(
-    owner: &crate::sim_world::WorldCell,
-    slot: &mut Option<ModelHandle>,
-    model: Option<ModelHandle>,
-) -> CollisionModelId {
-    owner.graphics().media().models.set_placed_model(slot, model)
-}
-
-/// Release the previous frame's models and adopt the current frame's view.
+/// Drop the previous frame's entries and adopt the current frame's view.
 pub fn reset(owner: &crate::sim_world::WorldCell) {
     let mut k = unit_picker();
     let n = k.count as usize;
     for e in &mut k.entries[..n] {
-        e.collision_model = set_entry_model(owner, &mut e.model, None);
+        e.model = None;
         e.field = None;
     }
     k.count = 0;
-    k.models = WeakCollisionStore::default();
+    k.models = Weak::new();
     k.viewport = owner.camera.frame.snapshot();
     k.orthographic = super::orthographic();
     k.show_hidden = super::global_objects::with_settings(|p| p.mL5BC);
@@ -81,7 +73,6 @@ pub fn reset(owner: &crate::sim_world::WorldCell) {
 /// pick.rs admits): its id, and its complex unit's physical model at the transformation, or its graphic's first model
 /// at its stats' scale.
 pub fn add_unit(
-    owner: &crate::sim_world::WorldCell,
     camera: &ee_render::camera::GameCamera,
     unit: P,
     loc: &GeTransformation,
@@ -106,15 +97,15 @@ pub fn add_unit(
             };
             let model = u.unit.mComplexUnit.and_then(|id| world.units().get(id)).map(|cx| {
                 let pm = &cx.physical_model;
-                (pm.model, pm.built.clone(), pm.collision_model, pm.scale, pm.frame)
+                (pm.model, pm.built.clone(), pm.scale, pm.frame)
             });
             let admitted = admits(&add);
             if admitted && index == 0 {
-                picker.models = world.collision().downgrade();
+                picker.models = Arc::downgrade(world.graphics().models());
             }
             let simple_graphic = if admitted && model.is_none() {
                 let graphic = ee_sim::units::uc_anim::UnitGraphic::read(world, u);
-                Some((graphic.model(), graphic.scale()))
+                Some((GraphicObjectHandle::from_raw(graphic.model() as usize), graphic.scale()))
             } else {
                 None
             };
@@ -128,21 +119,17 @@ pub fn add_unit(
     }
     let entry = &mut picker.entries[index as usize];
     entry.unit_id = id;
-    if let Some((model, built, collision_model, scale, frame)) = model {
-        let _ = set_entry_model(owner, &mut entry.model, model);
+    if let Some((model, built, scale, frame)) = model {
+        entry.model = model;
         entry.volumes = built.as_ref().map(|built| built.volumes);
         entry.field = built.and_then(|built| built.mesh);
-        entry.collision_model = collision_model;
         entry.scale = scale;
         entry.frame = frame;
         entry.location = *loc;
     } else {
         entry.frame = 0;
         let (object, scale) = simple_graphic.expect("admitted pick without a physical model");
-        let model = ee_render::gfx::effect_reads::Gobj::of(&owner.shared().graphics, object as usize)
-            .as_ref()
-            .and_then(|g| g.model(0));
-        entry.collision_model = set_entry_model(owner, &mut entry.model, model);
+        entry.model = sim_world.graphics().model(object.raw() as u64, 0);
         entry.volumes = None;
         entry.field = None;
         let scale = scale.expect("live unit stats for picker scale");
@@ -153,7 +140,7 @@ pub fn add_unit(
 }
 
 struct Walk {
-    models: ee_sim::geom::model_library::ModelReader,
+    models: Arc<ModelCatalog>,
     viewport: GeViewport,
     orthographic: bool,
     ids: Vec<u32>,
@@ -185,7 +172,7 @@ impl PickHost for Walk {
         sim_world: &ee_sim::World,
     ) -> Option<(Self::Candidate, EeGfxPickFindUnit)> {
         let key = super::records::UnitKey::message(id, sim_world)?;
-        let gaia = super::records::player_at(&sim_world.shared, 0) as u64;
+        let gaia = super::records::player_at(sim_world, 0) as u64;
         super::records::read_unit_in(
             key,
             |world, u| {
@@ -243,6 +230,7 @@ impl PickHost for Walk {
         let info = entry
             .model
             .and_then(|id| self.models.info(id))
+            .cloned()
             .unwrap_or_else(ee_sim::geom::model_info::ModelInfo::constructed);
         ee_sim::geom::visibility::placed_pixel_size(
             &entry.location,
@@ -272,7 +260,7 @@ impl PickHost for Walk {
                 let (_, oid) = super::records::outer_part_with_id_in(units, uid, u.as_handle() as P);
                 let outer = units.get(oid).expect("live outer unit");
                 let class = &w.class(u.unit.mUnitClass.expect("picked unit class")).expect("live class").fields;
-                let player = u.rts.mPlayer.and_then(|pid| w.player(pid)).map(|p| p.as_handle());
+                let player = u.rts.mPlayer.and_then(|pid| w.player(pid)).map(|p| p.handle());
                 Some(EeGfxPickBoxUnit {
                     complex: u.unit.mComplexUnit.is_some(),
                     pickable: ee_sim::units::cls_dispatch::pickable(
@@ -302,7 +290,7 @@ impl PickHost for Walk {
 }
 
 impl PickerFields {
-    fn walk(&mut self, models: ee_sim::geom::model_library::ModelReader) -> (Walk, &mut [EeGfxPickEntry]) {
+    fn walk(&mut self, models: Arc<ModelCatalog>) -> (Walk, &mut [EeGfxPickEntry]) {
         (
             Walk { models, viewport: self.viewport, orthographic: self.orthographic, ids: Vec::new() },
             &mut self.entries[..self.count as usize],
@@ -331,8 +319,8 @@ fn find_unit(
         free_camera: owner.camera.free(),
         window_width: super::global_objects::with_settings(|p| p.mGameWindowWidth),
     };
-    let (mut host, entries) = k.walk(sim_world.shared.models.clone());
-    pick_walk::find_unit(&mut host, &models, entries, &view, point, prefer_resources != 0, sim_world)
+    let (mut host, entries) = k.walk(models.clone());
+    pick_walk::find_unit(&mut host, &*models, entries, &view, point, prefer_resources != 0, sim_world)
         .unwrap_or_default()
 }
 
@@ -347,7 +335,6 @@ fn unit_picker() -> MutexGuard<'static, PickerFields> {
                 model: None,
                 volumes: None,
                 field: None,
-                collision_model: CollisionModelId::NULL,
                 scale: 1.0,
                 frame: 0,
                 unit_id: 0,
@@ -356,7 +343,7 @@ fn unit_picker() -> MutexGuard<'static, PickerFields> {
             Mutex::new(PickerFields {
                 viewport: vp,
                 entries,
-                models: WeakCollisionStore::default(),
+                models: Weak::new(),
                 count: 0,
                 show_hidden: 0,
                 orthographic: false,
@@ -371,8 +358,8 @@ fn unit_picker() -> MutexGuard<'static, PickerFields> {
 pub enum PickScope {
     /// Every pickable unit (`PickUnitsInRectangle`).
     Pickable,
-    /// The units of a player, a player handle (none: any player's) (`PickUnits`).
-    Owned(Option<u64>),
+    /// The units of a player (none: any player's) (`PickUnits`).
+    Owned(Option<ee_sim::ids::PlayerHandle>),
 }
 
 /// EEUnitPicker::PickBox (PickUnits and PickUnitsInRectangle): under the lock, the ids of the units of `scope` and of
@@ -382,17 +369,17 @@ pub fn pick_ids(rectangle: &GeRectangle, scope: PickScope, unit_type: i32, sim_w
     let _guard = lock_default();
     let mut picker = unit_picker();
     let Some(models) = picker.models.upgrade() else { return Vec::new() };
-    let (mut host, entries) = picker.walk(sim_world.shared.models.clone());
+    let (mut host, entries) = picker.walk(models.clone());
     if !entries.is_empty() {
         let planes = host.viewport.frustum_world_planes(rectangle, super::orthographic());
         let sides = &[planes[2], planes[3], planes[4], planes[5]];
         let unit_type = Some(unit_type as u32).filter(|&t| t != 0);
         match scope {
             PickScope::Pickable => {
-                pick_walk::pick_units_in_rectangle(&mut host, &models, entries, Some(sides), unit_type, sim_world);
+                pick_walk::pick_units_in_rectangle(&mut host, &*models, entries, Some(sides), unit_type, sim_world);
             }
             PickScope::Owned(player) => {
-                pick_walk::pick_units(&mut host, &models, entries, Some(sides), player, unit_type, sim_world);
+                pick_walk::pick_units(&mut host, &*models, entries, Some(sides), player, unit_type, sim_world);
             }
         }
     }

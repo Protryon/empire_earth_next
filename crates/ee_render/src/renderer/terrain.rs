@@ -360,7 +360,7 @@ pub struct LineDraw {
 /// Maximum number of line segments per grid-line / 3D-polyline draw (matches DX7's 0x4b0 = 1200 line cap).
 pub const MAX_GRID_LINES: usize = 0x4b0;
 
-/// How the terrain's textures are sampled: clamped, linear, MIP levels by point or linearly, anisotropic (GX's
+/// How the terrain's textures are sampled: clamped, linear, MIP levels by point or linearly, anisotropic (the
 /// texture filtering setting), the MIP bias.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TerrainSampler {
@@ -377,7 +377,7 @@ impl Default for TerrainSampler {
 
 impl TerrainSampler {
     /// The terrain textures' sampling (`EETerrainTable::LoadTexture`: MIP point, or linear when `trilinear`; bias
-    /// -1) under GX's texture filtering setting (1: MIP linear; 2: and anisotropic, 8).
+    /// -1) under the texture filtering setting (1: MIP linear; 2: and anisotropic, 8).
     pub fn for_settings(trilinear: bool, filtering: u32) -> TerrainSampler {
         TerrainSampler {
             mip_linear: trilinear || filtering >= 1,
@@ -544,7 +544,7 @@ pub fn multiply(a: &[[f32; 4]; 4], b: &[[f32; 4]; 4]) -> [[f32; 4]; 4] {
 /// The scene's camera: its inverse (world to camera) and camera to clip (y and z swapped: GE's camera looks along
 /// y, the device's along z; then the perspective, or the orthographic projection for the orthographic view), as rows.
 pub fn scene_matrices(
-    viewport: &crate::geval::viewport::GeViewport,
+    viewport: &ee_sim::geom::viewport::GeViewport,
     orthographic: bool,
 ) -> ([[f32; 4]; 4], [[f32; 4]; 4]) {
     let mut swap = [[0.0f32; 4]; 4];
@@ -650,7 +650,7 @@ pub fn plan_polygons(plan: &VisiblePlan) -> Vec<PlannedPolygon> {
 /// fog (start, end, colour; None: off), and for an empty view the black quads in front of the camera.
 pub fn place_terrain(
     t: &mut TerrainDraw,
-    viewport: &crate::geval::viewport::GeViewport,
+    viewport: &ee_sim::geom::viewport::GeViewport,
     orthographic: bool,
     fog: Option<(f32, f32, [f32; 3])>,
 ) {
@@ -676,7 +676,7 @@ pub fn highlight_corners(
     visible: impl Fn(u32, u32) -> bool,
     valid: impl Fn(u32, u32) -> bool,
 ) -> Vec<TerrainCorner> {
-    let byte = |v: f32| crate::geval::vertarr::unit_to_byte(v) as u8;
+    let byte = |v: f32| crate::renderer::vertex_color::unit_to_byte(v) as u8;
     let constant = CornerColor::Constant(color.map(byte));
     let alpha = f32::from(byte(opacity)) / 255.0;
     let (start_x, start_y, end_x, end_y) = window;

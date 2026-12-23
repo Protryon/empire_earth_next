@@ -3,7 +3,7 @@
 
 #![allow(clippy::unnecessary_cast)]
 use crate::astar::cm_query::PathRegion;
-use crate::ids::UnitClassHandle;
+use crate::ids::{UnitClassHandle, UnitHandle};
 use std::collections::BTreeMap;
 
 use ee_base::math::types::GeTransformation;
@@ -174,7 +174,7 @@ impl SearchTerrain for World {
         self.position(obj)
     }
     fn crosses_trees(&mut self, actor: crate::units::unit_queries::UnitQueries) -> bool {
-        self.can_move_on_terrain(actor.class, actor.unit, 0xe)
+        self.can_move_on_terrain(actor.class, UnitHandle::opt_u64(actor.unit), 0xe)
     }
 }
 
@@ -611,7 +611,7 @@ fn footprint_holders_follow_only_installed_tiles_and_yield_at_the_last_release()
     assert_eq!(world.units_mut().release_holder(id), Some(4));
     let mut tiles = footprint_order([0, 0], 3);
     let pending = link_footprint(UnitStep::for_tick(&mut world, unit), map, &mut tiles, false).unwrap();
-    assert_eq!(pending.unit, unit);
+    assert_eq!(pending.unit, crate::ids::UnitHandle::from_u64(unit));
     assert_eq!(world.units().holders(id), Some(1));
     assert_eq!(tiles.next(), Some([1, 2]));
     for [x, y] in footprint_order([0, 0], 2) {

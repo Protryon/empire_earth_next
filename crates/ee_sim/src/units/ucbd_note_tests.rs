@@ -125,19 +125,19 @@ fn a_note_belongs_to_one_world_and_takes_its_step() {
             second.publish_clock();
             second.install_legacy_physics(crate::units::physics_save::EeUnitsPhysicsSaved {
                 mNumTicksDone: 55,
-                ..second.shared.clock.saved()
+                ..second.saved_physics()
             });
             Note::of(&second, 7).commit(&second);
             first.install_legacy_physics(crate::units::physics_save::EeUnitsPhysicsSaved {
                 mNumTicksDone: 12,
-                ..first.shared.clock.saved()
+                ..first.saved_physics()
             });
             pending.commit(&first);
         });
         assert!(nested.is_empty());
         first.install_legacy_physics(crate::units::physics_save::EeUnitsPhysicsSaved {
             mNumTicksDone: 13,
-            ..first.shared.clock.saved()
+            ..first.saved_physics()
         });
         Note::of(&first, 2).commit(&first);
     });

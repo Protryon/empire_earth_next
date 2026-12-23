@@ -22,28 +22,9 @@ const EFFECT_CLICK_UNIT: i64 = 0xd3;
 const SERVER_OPEN: i64 = 0;
 const SERVER_RUNNING: i64 = 3;
 const SERVER_PAUSED: i64 = 4;
-
-/// `GEVideoMode`.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct EeGamecppVideoMode {
-    pub width: u32,
-    pub height: u32,
-    pub refresh_rate: u32,
-    pub bit_count: u32,
-    pub pixel_format: ee_render::gestate::PixelFormatId,
-}
-
-impl From<ee_render::dx7::screen::VideoMode> for EeGamecppVideoMode {
-    fn from(mode: ee_render::dx7::screen::VideoMode) -> Self {
-        Self {
-            width: mode.mWidth,
-            height: mode.mHeight,
-            refresh_rate: mode.mRefreshRate,
-            bit_count: mode.mBitCount,
-            pixel_format: mode.mPixelFormat,
-        }
-    }
-}
+/// The renderer's name and the display's in the settings' lists: there is one of each.
+pub const RENDERER_NAME: &str = "Direct3D Hardware TnL";
+pub const DISPLAY_NAME: &str = "wgpu display";
 
 #[cfg(test)]
 fn c_string(bytes: &[u8]) -> std::ffi::CString {
@@ -55,7 +36,7 @@ fn c_string(bytes: &[u8]) -> std::ffi::CString {
 pub(crate) fn world_checksum(checksum: &mut ErrorChecksum, sim_world: &ee_sim::World) {
     #[cfg(not(test))]
     {
-        crate::rts::world::ffi::checksum_direct(super::records::world_handle(&sim_world.shared), checksum, sim_world);
+        crate::rts::world::ffi::checksum_direct(checksum, sim_world);
         let seed = super::records::user_interface().seed();
         checksum.add(b"EEWorld", seed);
     }
@@ -121,90 +102,6 @@ fn debug_out(text: &[u8]) {
     ee_base::error::debug_out(&text[..end]);
 }
 
-/// Whether a video mode is listed: 16 bits (32 when the screen supports it), at least 640 x 480, not the last
-/// mode's size and depth again.
-pub fn mode_listed(mode: &EeGamecppVideoMode, last: &EeGamecppVideoMode, supports_32: bool) -> bool {
-    (mode.bit_count == 16 || (mode.bit_count == 32 && supports_32))
-        && mode.width >= 640
-        && mode.height >= 480
-        && (mode.bit_count != last.bit_count || mode.height != last.height || mode.width != last.width)
-}
-
-/// A mode's name ("640 x 480 x 16 Bit").
-pub fn mode_name(mode: &EeGamecppVideoMode) -> String {
-    format!("{} x {} x {} Bit", mode.width, mode.height, mode.bit_count)
-}
-
-/// A listed mode of a display screen (the original's `EEDisplayMode`: the settings' line, the mode, its index).
-pub struct DisplayMode {
-    pub name: Vec<u8>,
-    pub mode: EeGamecppVideoMode,
-    pub index: u32,
-}
-
-/// A screen of a display rasterizer (`EEDisplayScreen`): its name, listed modes and `GERasterizer` screen index.
-pub struct DisplayScreen {
-    pub name: Vec<u8>,
-    pub modes: Vec<DisplayMode>,
-    pub index: u32,
-}
-
-/// A rasterizer that activates (`EEDisplayRasterizer`): its name, screens and `GERasterizer` index.
-pub struct DisplayRasterizer {
-    pub name: Vec<u8>,
-    pub screens: Vec<DisplayScreen>,
-    pub index: u32,
-}
-
-/// The display devices (the original's `gDisplayRasterizers`, LLE/UI round 11: Rust's whole).
-static DISPLAY: std::sync::Mutex<Vec<DisplayRasterizer>> = std::sync::Mutex::new(Vec::new());
-
-/// The display devices handed to `f`.
-pub fn display_list<R>(f: impl FnOnce(&mut Vec<DisplayRasterizer>) -> R) -> R {
-    f(&mut DISPLAY.lock().unwrap_or_else(|e| e.into_inner()))
-}
-
-/// `gDisplayRasterizers.clear()`.
-pub fn display_clear() {
-    display_list(|d| d.clear());
-}
-
-/// `EEEnumerateDisplayDevices`: every rasterizer that activates, its screens, and their 16-bit (and supported
-/// 32-bit) modes of at least 640 x 480; nothing while one is active.
-pub fn enumerate_display_devices(graphics: &ee_render::renderer::system::Graphics) {
-    let mut last = EeGamecppVideoMode {
-        pixel_format: ee_render::gestate::PixelFormatId::A8R8G8B8,
-        ..EeGamecppVideoMode::default()
-    };
-    use ee_render::ge::rastobj::{active, list};
-    if active().is_some() {
-        return;
-    }
-    display_clear();
-    for i in 0..list::count() as i64 {
-        let rasterizer = list::get(i as usize);
-        if graphics.with_gx(|gx| super::rast::rast_of(rasterizer, 0).activate(gx)) != 0 {
-            continue;
-        }
-        let name = super::rast::rast_of(rasterizer, 0).name();
-        let mut screens = Vec::new();
-        for j in 0..super::rast::rast_of(rasterizer, 0).screen_count() as i64 {
-            let on_screen = super::rast::rast_of(rasterizer, j as u32);
-            let (name, supports_32, modes) = super::gfxops_direct::dx7_screen_info(on_screen);
-            let mut screen = DisplayScreen { name, modes: Vec::new(), index: j as u32 };
-            for (k, mode) in modes {
-                if mode_listed(&mode, &last, mode.bit_count == 32 && supports_32) {
-                    screen.modes.push(DisplayMode { name: mode_name(&mode).into_bytes(), mode, index: k });
-                }
-                last = mode;
-            }
-            screens.push(screen);
-        }
-        display_list(|d| d.push(DisplayRasterizer { name, screens, index: i as u32 }));
-        graphics.with_gx(|gx| super::rast::rast_of(rasterizer, 0).deactivate(gx));
-    }
-}
-
 /// The volume, pan and pitch of a sound at a location (falloff 4).
 fn parameters(
     sound: ee_sim::world::unit_class_fields::SoundObjectHandle,
@@ -242,8 +139,8 @@ pub fn play_animation_sound(
     };
     let Some(Some([(first, first_frame), (second, second_frame)])) = crate::preload_media::with_graphic(go, |record| {
         Some([
-            (*record.mSounds1.get(anim)?, record.fields.mSound1Frames[anim]),
-            (record.mSounds2[anim], record.fields.mSound2Frames[anim]),
+            (*record.sounds[0].get(anim)?, record.fields.mSound1Frames[anim]),
+            (record.sounds[1][anim], record.fields.mSound2Frames[anim]),
         ])
         .map(|sounds| {
             sounds.map(|(sound, frame)| (ee_sim::world::unit_class_fields::SoundObjectHandle::from_raw(sound), frame))
@@ -337,13 +234,12 @@ pub fn make_click_effect(
     };
     let made = super::fx_world::create(
         graphic,
-        super::fx_world::EffectSite::UnitToPoint { unit: u as u64, at, goal_index: 0 },
+        super::fx_world::EffectSite::UnitToPoint { unit: ee_sim::ids::UnitHandle::from_raw(u), at, goal_index: 0 },
         sim_world,
     );
-    let flare = super::fx_world::find(made.handle.unwrap_or(0), sim_world);
     let local = crate::gamecpp::map::local_player(sim_world);
     let id = super::records::player_rts(local, sim_world).mPlayerID;
-    super::fx_world::set_local(flare, id as i32);
+    super::fx_world::set_local(made.handle.unwrap_or(0), id as i32, sim_world);
 }
 
 /// `EEGetFirstSelectedUnit`: the local player's first selected unit; None when nothing is selected.
@@ -352,7 +248,7 @@ pub fn first_selected_unit(
     sim_world: &ee_sim::World,
 ) -> Option<u64> {
     let player = crate::gamecpp::map::local_player(sim_world);
-    super::message::with_selected_members(player, |members| members.first().copied(), sim_world)
+    super::message::with_selected_members(player, |members| members.first().map(|unit| unit.raw_u64()), sim_world)
 }
 
 /// A miss still has a position and may have a closest tile. Only a direct
@@ -418,7 +314,7 @@ pub fn exit_game(sim_world: &mut ee_sim::World) {
     if super::net::global().is_client() {
         if super::net::global().client.is_some_and(|client| client.is_connected()) {
             if super::session_objs::with_current_client(|t| t.mIsServerLost) {
-                let me = crate::gamecpp::records::world_fields(&sim_world.shared).mCurrentPlayer;
+                let me = sim_world.world_record.mCurrentPlayer;
                 super::session_objs::remove_player(me as u8, false, false, true, sim_world);
             } else {
                 let val: u32 = 1;
@@ -472,22 +368,6 @@ mod tests {
         assert!(!empty.hit);
         assert!(empty.tile.is_none());
         assert_eq!(empty.position, [3, 5]);
-    }
-
-    fn mode(width: u32, height: u32, bit_count: u32) -> EeGamecppVideoMode {
-        EeGamecppVideoMode { width, height, bit_count, ..EeGamecppVideoMode::default() }
-    }
-
-    #[test]
-    fn the_listed_modes_are_the_cpps() {
-        let none = EeGamecppVideoMode::default();
-        assert!(mode_listed(&mode(640, 480, 16), &none, false));
-        assert!(!mode_listed(&mode(640, 480, 32), &none, false));
-        assert!(mode_listed(&mode(640, 480, 32), &none, true));
-        assert!(!mode_listed(&mode(320, 240, 16), &none, false));
-        assert!(!mode_listed(&mode(800, 600, 16), &mode(800, 600, 16), false));
-        assert_eq!(mode_name(&mode(1024, 768, 32)), "1024 x 768 x 32 Bit");
-        assert_eq!(std::mem::size_of::<EeGamecppVideoMode>(), 5 * std::mem::size_of::<u32>());
     }
 
     #[test]

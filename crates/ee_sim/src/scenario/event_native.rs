@@ -1,7 +1,7 @@
 //! Live effects on units, player upgrades, technologies and media.
 //! Unit and technology mutations may re-enter the event engine.
 
-use crate::ids::{PlayerHandle, StatsHandle, TechNodeId, UnitClassHandle};
+use crate::ids::{PlayerHandle, StatsHandle, TechNodeId, UnitClassHandle, UnitHandle};
 use crate::scenario::event::*;
 use crate::units::upgrade_media::MediaSlot;
 use crate::world::ui_posts::UiPost;
@@ -10,7 +10,7 @@ use std::num::NonZeroUsize;
 impl super::unit_change::UnitMutation for crate::units::cu_life::GraphicSwap {
     type Output = ();
     fn apply(self, world: &mut crate::World, unit: u64) {
-        self.install(world, unit);
+        self.install(world, crate::ids::UnitHandle::from_u64(unit));
     }
 }
 
@@ -30,7 +30,7 @@ impl EventEffects for EeScenarioEvGame<'_> {
     fn make_area_effects(&mut self, complex: u64, sim_world: &mut crate::World) {
         crate::units::cu_world::make_area_effects(
             &mut crate::units::cu_body::game::Game::for_owner(self.scene.owner()),
-            complex,
+            crate::ids::UnitHandle::from_u64(complex),
             sim_world,
         );
     }
@@ -69,11 +69,11 @@ impl EventEffects for EeScenarioEvGame<'_> {
         let swap = crate::units::cu_life::swap_graphic(
             &mut crate::units::cu_body::game::Game::for_owner(self.scene.owner()),
             progress,
-            old,
-            model.get() as u64,
+            crate::ids::UnitHandle::from_u64(old),
+            crate::ids::UnitHandle::from_u64(model.get() as u64),
             sim_world,
         );
-        self.scene.edit_unit(unit, swap, sim_world);
+        self.scene.edit_unit(UnitHandle::opt_u64(unit), swap, sim_world);
     }
     fn obsolete(&mut self, target: TreeTarget<i32>, sim_world: &mut crate::World) {
         target.tree.walk_in(self.scene.owner()).make_obsolete(target.technology, sim_world);

@@ -2,7 +2,6 @@
 //! System before): a reentrant mutex, events, a read/write lock, message threads with their queues, and the
 //! scheduler's thread registry with the window-event pump of the UI thread.
 
-pub mod held;
 mod sync;
 mod thread;
 

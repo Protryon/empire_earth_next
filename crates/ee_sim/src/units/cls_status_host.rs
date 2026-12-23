@@ -31,7 +31,7 @@ impl StatusHost for UnitStep<'_> {
         let unit = self.handle;
         let u = world.units().get(self.key?)?;
         (u.unit.mHitPoints > 0).then(|| st::CloakSource {
-            unit,
+            unit: crate::ids::UnitHandle::opt_u64(unit),
             player: u.rts.mPlayer.and_then(|id| world.player(id)).map_or(0, crate::world::Player::as_handle),
             position: super::unit_geom::position_of_in(world, unit),
             concealed: u.complex.mIsCloakable && u.complex.mIsCloaked,
@@ -104,7 +104,8 @@ impl StatusHost for UnitStep<'_> {
         if let Some(id) = capture {
             world.unit_notes().step(st::STEP_CLOAK_FADE, id, &words);
         }
-        super::player_rest::CloakChange::Opacity(opacity).apply_in(world.units_mut(), unit);
+        super::player_rest::CloakChange::Opacity(opacity)
+            .apply_in(world.units_mut(), crate::ids::UnitHandle::opt_u64(unit));
     }
     fn note(&mut self, kind: u32, id: u32, words: &[u32]) {
         self.world.unit_notes().step(kind, id, words);
@@ -120,7 +121,8 @@ impl StatusHost for UnitStep<'_> {
         Some(Output::Map(dot, if show { Movement::Show } else { Movement::Hide }))
     }
     fn set_cloaked_chain(&mut self, on: bool) {
-        super::player_rest::CloakChange::Cloaked(on).apply_in(self.world.units_mut(), self.handle);
+        super::player_rest::CloakChange::Cloaked(on)
+            .apply_in(self.world.units_mut(), crate::ids::UnitHandle::opt_u64(self.handle));
     }
 }
 
@@ -158,7 +160,7 @@ impl StatusTick {
         }
     }
     fn run(mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, sim_world: &mut crate::World) {
-        while let Some(pause) = self.advance(sim_world, unit) {
+        while let Some(pause) = owner.update_in(sim_world, |world| self.advance(world, unit)) {
             self = match pause {
                 StatusPause::Camouflage(class, next, out) => {
                     match *out {

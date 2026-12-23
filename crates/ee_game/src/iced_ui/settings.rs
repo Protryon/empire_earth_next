@@ -3,6 +3,8 @@
 //!
 //! State changes are synced to the settings model and dispatched through `menu::settings_form`
 //! (`SettingsHost`), so OK/Cancel/Reset Defaults and live audio/video changes behave identically to the toolkit form.
+//!
+//! With mods in the Mods folder there is a fourth tab ([`mods_page`]), which the form does not know.
 
 use ee_base::util::strings;
 use ee_iced::{Element, FlatButton, PanelSkin, SkinnedCombo, SkinnedPanel, SkinnedSlider, SkinnedToggle, UiRenderer};
@@ -15,6 +17,9 @@ use super::ui_db::{ScreenFonts, UiDb};
 use crate::menu::settings::{graphics_quality, quality_preset, EeScreensGraphics, EE_SCREENS_QUALITY_CUSTOM};
 use crate::menu::settings_form::SettingsHost;
 use crate::menu::settings_model::SettingsAct;
+use mods_page::ModsPage;
+
+pub(crate) mod mods_page;
 
 // Control indices on form 5 (dbuicontrols and the port's settings controls).
 const CTL_VIDEO_TAB: u32 = 1;
@@ -64,6 +69,7 @@ pub enum Tab {
     Video,
     Audio,
     Interface,
+    Mods,
 }
 
 /// Which detail level radio is selected (2 = High, 1 = Medium, 0 = Low, matching `menu::settings`).
@@ -150,6 +156,8 @@ pub enum Message {
     RightHanded(bool),
     AutosaveMinutes(i32),
     AutosaveCount(i32),
+    // Mods tab
+    Mods(mods_page::Message),
 }
 
 /// A widget and the fixture both send one control operation. The model owns the trigger events,
@@ -283,7 +291,7 @@ impl Default for InitialState {
 }
 
 /// Localized strings and initial values read on the UI thread when form 5 opens.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Texts {
     /// A fresh open starts on Video. Confirming Restore Defaults keeps the active tab.
     pub tab: Tab,
@@ -382,6 +390,8 @@ pub struct Texts {
     pub help_autosave_keep: String,
     // Initial control state
     pub initial: InitialState,
+    /// The mods, read as the screen opens; None leaves the Mods page as it is (Restore Defaults).
+    pub mods: Option<crate::mods::Choice>,
 }
 
 fn read_str(host: &mut impl SettingsHost, id: u32, sim_world: &mut ee_sim::World) -> String {
@@ -573,6 +583,7 @@ impl Texts {
             help_autosave_freq: read_str(host, 8554, sim_world),
             help_autosave_keep: read_str(host, 8555, sim_world),
             initial,
+            mods: Some(crate::mods::choice()),
         }
     }
 }
@@ -592,6 +603,7 @@ fn queue_restored(m: &mut super::mailbox::Mailbox, mut texts: Texts) {
         Some(3) => Tab::Interface,
         _ => Tab::Video,
     };
+    texts.mods = None;
     m.opened.push(super::mailbox::OpenedTexts::Settings(Box::new(texts)));
 }
 
@@ -640,6 +652,7 @@ pub struct SettingsScreen {
     saved_language: usize,
     save_failed: bool,
     help: Option<String>,
+    mods: ModsPage,
     /// The toolkit's fonts for the labels (`toolkit_text`).
     fonts: FontCache,
 }
@@ -677,9 +690,20 @@ pub(crate) const RECT_VIDEO_TAB: [f32; 4] = [229.0, 20.0, 418.0, 46.0];
 pub(crate) const RECT_AUDIO_TAB: [f32; 4] = [418.0, 20.0, 606.0, 46.0];
 pub(crate) const RECT_INTERFACE_TAB: [f32; 4] = [606.0, 20.0, 795.0, 46.0];
 
+// With the Mods tab: four tabs a little narrower than the three, in a wider panel.
+const RECT_WIDE_TAB_PANEL: [f32; 4] = [142.0, 9.0, 883.0, 56.0];
+const RECT_FOUR_TABS: [[f32; 4]; 4] =
+    [[152.0, 20.0, 332.0, 46.0], [332.0, 20.0, 512.0, 46.0], [512.0, 20.0, 692.0, 46.0], [692.0, 20.0, 872.0, 46.0]];
+
 pub(crate) const RECT_OK: [f32; 4] = [20.0, 730.0, 250.0, 761.0];
 pub(crate) const RECT_RESTORE: [f32; 4] = [398.0, 730.0, 625.0, 761.0];
 pub(crate) const RECT_CANCEL: [f32; 4] = [774.0, 730.0, 1004.0, 761.0];
+
+/// The controls' skins at the window's size.
+struct Skins {
+    check: ee_iced::ToggleSkin,
+    combo: ee_iced::ComboSkin,
+}
 
 impl SettingsScreen {
     /// The scale the screen is drawn at (the frame's physical pixels per logical one): its text's drop shadow
@@ -693,7 +717,7 @@ impl SettingsScreen {
         self.assets.preload_images()
     }
 
-    pub fn new(assets: Assets, texts: Texts) -> SettingsScreen {
+    pub fn new(assets: Assets, mut texts: Texts) -> SettingsScreen {
         let state = texts.initial.clone();
         let language = strings::preferred_language();
         SettingsScreen {
@@ -702,6 +726,7 @@ impl SettingsScreen {
             save_failed: false,
             assets,
             tab: texts.tab,
+            mods: ModsPage::new(texts.mods.take().unwrap_or_default()),
             texts,
             state,
             help: None,
@@ -709,7 +734,10 @@ impl SettingsScreen {
         }
     }
 
-    pub fn set_texts(&mut self, texts: Texts) {
+    pub fn set_texts(&mut self, mut texts: Texts) {
+        if let Some(choice) = texts.mods.take() {
+            self.mods = ModsPage::new(choice);
+        }
         self.language = strings::preferred_language();
         self.saved_language = self.language;
         self.save_failed = false;
@@ -721,6 +749,11 @@ impl SettingsScreen {
 
     pub fn active_tab(&self) -> Tab {
         self.tab
+    }
+
+    /// Whether OK starts the game again, for other mods. Not while a game is in play: there the change waits.
+    pub(crate) fn restarts(&self) -> bool {
+        !self.state.in_game && self.mods.is_there() && self.mods.needs_restart()
     }
 
     fn recompute_quality(&mut self) {
@@ -754,6 +787,7 @@ impl SettingsScreen {
                     Tab::Video => CTL_VIDEO_TAB,
                     Tab::Audio => CTL_AUDIO_TAB,
                     Tab::Interface => CTL_INTERFACE_TAB,
+                    Tab::Mods => return None,
                 };
                 Action::new(control, Click)
             }
@@ -770,13 +804,26 @@ impl SettingsScreen {
                     self.tab = Tab::Interface;
                     return None;
                 }
+                if !self.mods.save() {
+                    self.tab = Tab::Mods;
+                    return None;
+                }
                 self.saved_language = self.language;
                 Action::new(CTL_OK, Click)
             }
             Message::Cancel => {
                 self.language = self.saved_language;
                 self.save_failed = false;
+                self.mods.cancel();
                 Action::new(CTL_CANCEL, Click)
+            }
+            Message::Mods(message) => {
+                self.mods.update(message);
+                return None;
+            }
+            Message::RestoreDefaults if self.tab == Tab::Mods => {
+                self.mods.reset();
+                return None;
             }
             Message::RestoreDefaults => Action::new(CTL_RESTORE_DEFAULTS, Click),
             Message::Hover(h) => {
@@ -964,8 +1011,14 @@ impl SettingsScreen {
         };
 
         // Framed panels (`dbuiback.csv` rows 69, 40, 140)
-        layers
-            .push(place_rect(SkinnedPanel::new(self.assets.panel.clone(), 1.0, false, sx, sy).into(), RECT_TAB_PANEL));
+        let has_mods = self.mods.is_there();
+        let (tab_panel, [video_tab, audio_tab, interface_tab]) = if has_mods {
+            let [video, audio, interface, _] = RECT_FOUR_TABS;
+            (RECT_WIDE_TAB_PANEL, [video, audio, interface])
+        } else {
+            (RECT_TAB_PANEL, [RECT_VIDEO_TAB, RECT_AUDIO_TAB, RECT_INTERFACE_TAB])
+        };
+        layers.push(place_rect(SkinnedPanel::new(self.assets.panel.clone(), 1.0, false, sx, sy).into(), tab_panel));
         layers
             .push(place_rect(SkinnedPanel::new(self.assets.panel.clone(), 0.6, true, sx, sy).into(), RECT_MAIN_PANEL));
         if self.tab == Tab::Video {
@@ -1010,7 +1063,7 @@ impl SettingsScreen {
             SkinnedToggle::new(tab_skin.clone(), "video_tab", &self.texts.video_tab, self.tab == Tab::Video)
                 .placed_label(tk.toggle(
                     &self.texts.video_tab,
-                    px(RECT_VIDEO_TAB),
+                    px(video_tab),
                     self.font(1),
                     0.0,
                     ToggleBox::Scaled,
@@ -1019,13 +1072,13 @@ impl SettingsScreen {
                 .on_press(Message::SelectTab(Tab::Video))
                 .on_hover(hover_msg(&self.texts.help_video_tab))
                 .into(),
-            RECT_VIDEO_TAB,
+            video_tab,
         ));
         layers.push(place_rect(
             SkinnedToggle::new(tab_skin.clone(), "audio_tab", &self.texts.audio_tab, self.tab == Tab::Audio)
                 .placed_label(tk.toggle(
                     &self.texts.audio_tab,
-                    px(RECT_AUDIO_TAB),
+                    px(audio_tab),
                     self.font(2),
                     0.0,
                     ToggleBox::Scaled,
@@ -1034,35 +1087,52 @@ impl SettingsScreen {
                 .on_press(Message::SelectTab(Tab::Audio))
                 .on_hover(hover_msg(&self.texts.help_audio_tab))
                 .into(),
-            RECT_AUDIO_TAB,
+            audio_tab,
         ));
         layers.push(place_rect(
-            SkinnedToggle::new(tab_skin, "interface_tab", &self.texts.interface_tab, self.tab == Tab::Interface)
-                .placed_label(tk.toggle(
-                    &self.texts.interface_tab,
-                    px(RECT_INTERFACE_TAB),
-                    self.font(3),
-                    0.0,
-                    ToggleBox::Scaled,
-                    Color::WHITE,
-                ))
-                .on_press(Message::SelectTab(Tab::Interface))
-                .on_hover(hover_msg(&self.texts.help_interface_tab))
-                .into(),
-            RECT_INTERFACE_TAB,
+            SkinnedToggle::new(
+                tab_skin.clone(),
+                "interface_tab",
+                &self.texts.interface_tab,
+                self.tab == Tab::Interface,
+            )
+            .placed_label(tk.toggle(
+                &self.texts.interface_tab,
+                px(interface_tab),
+                self.font(3),
+                0.0,
+                ToggleBox::Scaled,
+                Color::WHITE,
+            ))
+            .on_press(Message::SelectTab(Tab::Interface))
+            .on_hover(hover_msg(&self.texts.help_interface_tab))
+            .into(),
+            interface_tab,
         ));
+
+        if has_mods {
+            let (label, rect) = (mods_page::tab_label(), RECT_FOUR_TABS[3]);
+            let placed = tk.toggle(label, px(rect), self.font(3), 0.0, ToggleBox::Scaled, Color::WHITE);
+            let tab = SkinnedToggle::new(tab_skin, "mods_tab", label, self.tab == Tab::Mods).placed_label(placed);
+            layers.push(place_rect(tab.on_press(Message::SelectTab(Tab::Mods)).into(), rect));
+        }
 
         // Tab-specific content
         match self.tab {
             Tab::Video => self.view_video(&mut layers, size, &radio_skin, &check_skin, &combo_skin),
             Tab::Audio => self.view_audio(&mut layers, size, sy, &radio_skin, &check_skin, &combo_skin, &slider_skin),
             Tab::Interface => self.view_interface(&mut layers, size, &radio_skin, &combo_skin, &slider_skin),
+            Tab::Mods => {
+                let skins = Skins { check: check_skin, combo: combo_skin };
+                self.view_mods(&mut layers, size, &skins);
+            }
         }
 
         // Bottom buttons (controls 18, 19, 60)
+        let ok = if self.restarts() { mods_page::restart_label() } else { self.texts.ok.as_str() };
         layers.push(place_rect(
-            FlatButton::new(bottom_btn_skin.clone(), "ok", &self.texts.ok)
-                .placed_label(tk.button(&self.texts.ok, px(RECT_OK), self.font(18), 2.0, Color::WHITE))
+            FlatButton::new(bottom_btn_skin.clone(), "ok", ok)
+                .placed_label(tk.button(ok, px(RECT_OK), self.font(18), 2.0, Color::WHITE))
                 .on_press(Message::Ok)
                 .into(),
             RECT_OK,

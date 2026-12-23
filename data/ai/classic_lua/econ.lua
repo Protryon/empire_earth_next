@@ -125,6 +125,7 @@ end
 -- the classic's GetGatherCapacity does for the citizen target (GetWantedCitizens); a resource's own room (the demand
 -- split, an advance's reachable resources) counts every site with something left, as the classic since its fix
 -- (AI_RESEARCH 8.58, 8.63: counting only the untapped sites there starved a small island's food)
+-- One resource's room works out that resource only: the food outside the centres takes three loops over units.
 function M.gather_capacity(view, memory, which, untapped)
     return R.memo("capacity_" .. tostring(which) .. (untapped and "_u" or ""), function()
         return M.gather_capacity_now(view, memory, which, untapped)
@@ -149,7 +150,8 @@ function M.gather_capacity_now(view, memory, which, untapped)
                     -- there): on a small map half the claimed gold lay by the enemy's town, the wanted gold was twice
                     -- what could be placed, and the rest of the citizens went to wood
                     local u = R.unit(id)
-                    if u ~= nil and u.kind ~= nil and (not untapped or u.untapped ~= false)
+                    if u ~= nil and u.kind ~= nil and (which == nil or u.kind == which)
+                        and (not untapped or u.untapped ~= false)
                         and not R.enemy_near(u.x, u.y) then
                         sites[u.kind] = sites[u.kind] + 1
                     end
@@ -163,7 +165,7 @@ function M.gather_capacity_now(view, memory, which, untapped)
     end
     local total = 0
     local p = memory.t.personality
-    for _, r in ipairs(RES) do
+    for _, r in ipairs(which ~= nil and {which} or RES) do
         local cap = r == "wood" and p.wood_slots or sites[r] * limit
         if r == "food" then
             if p.forage_patches then
@@ -177,9 +179,6 @@ function M.gather_capacity_now(view, memory, which, untapped)
                     cap = cap + boats - view.boats
                 end
             end
-        end
-        if r == which then
-            return cap
         end
         total = total + cap
     end

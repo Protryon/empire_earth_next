@@ -1,0 +1,18 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -4197,4 +4197,15 @@
+     if view.threat_strength > 0 and view.threat_strength >= view.army_strength then return end
+     local n = math.min(o.max, #pool.units - o.keep, x and 7 or o.max)
++    -- Keep a larger guard when a worker near home was just attacked.
++    -- The normal Copper pool can still send at least seven soldiers.
++    if view.era >= ERA.copper and not memory.t.deathmatch then
++        for _, hit in pairs(a.hits) do
++            if view.time - hit.t < 60000 and d2(hit.x, hit.y, view.town_x, view.town_y) <= 24^2 then
++                n = n // 2
++                print(string.format("classic_lua raid.guard sent=%d keep=%d", n, #pool.units - n))
++                break
++            end
++        end
++    end
+     local ids = {}
+     for k = 1, n do

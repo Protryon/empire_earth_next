@@ -232,7 +232,7 @@ impl TreeLifecycle {
 
     #[cfg(not(test))]
     fn run(mut self, owner: &dyn crate::world::game_hooks::GameWorld, sim_world: &mut crate::World) {
-        while let Some(release) = self.advance(sim_world) {
+        while let Some(release) = owner.update_in(sim_world, |world| self.advance(world)) {
             match release {
                 Release::Class { player, class } => crate::units::host_fwd::player_class_media(
                     owner,

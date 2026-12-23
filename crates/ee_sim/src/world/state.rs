@@ -15,7 +15,7 @@
 use crate::ai::units_state::{UnitsState, UnitsStateId};
 use crate::arena::Arena;
 use crate::astar::objects::{Area, AreaTable, TownTable};
-use crate::geom::collision::CollisionStore;
+use crate::geom::graphic_store::GraphicTable;
 use crate::ids::{
     AreaId, AtcId, ClassId, DoppelgangerId, GhostId, GoalId, GroupId, PlayerHandle, PlayerId, PlayerKey, SavedUnitId,
     UnitId,
@@ -35,8 +35,12 @@ use crate::world::unit_class_upgrade::UnitClassUpgrade;
 /// The simulation world owned by `ee_game` and passed `&mut World` into simulation entry points.
 #[derive(Debug)]
 pub struct World {
-    /// Stable RTS record bound at game registration. Standalone worlds have no game record.
-    pub(super) published_rts: Option<super::view::PublishedWorld>,
+    /// The original's `RTSWorld` record.
+    pub rts_record: crate::records::EeRtsWorldFields,
+    /// The original's `EEWorld` record.
+    pub world_record: crate::records::EeWorldFields,
+    /// Set when a game publishes the two records above. Standalone worlds can run without them.
+    pub(super) publication: Option<super::view::Publication>,
     /// The live game's region totals. Standalone maps keep their lazy placement cache separately.
     pub(crate) live_influence: Option<crate::cp::influence::EeCpInfluence>,
     // ---- WP-A: Unit classes and stats (ClassId -> UnitClass) ----
@@ -118,6 +122,10 @@ pub struct World {
     ai_units_states: Arena<UnitsStateId, UnitsState>,
     /// Immutable inputs for this session. Replace only through [`World::install_data`].
     pub(crate) data: std::sync::Arc<ee_data::tables::SimulationData>,
+    /// The running mods' handlers and what they keep in this game.
+    pub mods: crate::mods::ModState,
+    /// The graphic table every tick reads. Replace only through [`World::install_graphics`].
+    graphics: std::sync::Arc<GraphicTable>,
     /// Game options for an installed match without published records.
     /// Lobby difficulty and per-seat population remain separate lobby inputs.
     pub standalone_options: Option<crate::app::options_fields::EeAppOptionsFields>,
@@ -130,7 +138,6 @@ pub struct World {
     pub(crate) standalone_cinematic: Option<crate::ids::ScenarioManagerId>,
     /// Gameplay time is owned exclusively by this match.
     pub(crate) timing: crate::units::physics_save::ClockState,
-    pub(crate) clock_spare: Option<std::sync::Arc<crate::units::physics_save::ClockState>>,
     /// Results outlive player teardown. A game start resets this archive,
     /// while an open summary can retain its snapshot across a new match.
     pub stats_history: std::sync::Arc<crate::app::statistics::StatsHistory>,
@@ -249,7 +256,7 @@ pub struct World {
 
 impl Default for World {
     fn default() -> Self {
-        Self::with_models(Default::default())
+        Self::with_resources(Default::default())
     }
 }
 
@@ -268,6 +275,18 @@ impl World {
         self.reload_range = None;
     }
 
+    /// The graphics with their models. The table does not change while a match is in the World.
+    pub fn graphics(&self) -> &std::sync::Arc<GraphicTable> {
+        &self.graphics
+    }
+
+    /// Install a loaded graphic table, or an empty one at teardown. A unit names its model by its place in the table,
+    /// and a tick must not see two, so this needs a World without a match: a tick runs only on a map.
+    pub fn install_graphics(&mut self, table: GraphicTable) {
+        assert!(self.maps.is_empty() && self.units.is_empty(), "a match reads the graphic table");
+        self.graphics = self.shared.graphics.append(table);
+    }
+
     /// Set the game variant for a standalone match. Like the RTS option,
     /// this is a row index, resolved against the data installed at use time.
     /// Published options take precedence. Clearing the match resets it to zero.
@@ -278,18 +297,10 @@ impl World {
         self.standalone_variant = index;
     }
 
-    /// Install the renderer's model table on the world. AI retains only the output endpoints.
-    pub fn with_models(models: crate::geom::model_library::ModelReader) -> Self {
-        Self::with_resources(super::game_hooks::SharedWorld { models, ..Default::default() })
-    }
-
-    /// The renderer supplies its models and camera. Keep the environment,
+    /// The renderer supplies its camera. Keep the environment,
     /// graphics, effects and audio catalogs together as constructed by SharedWorld.
-    pub fn with_render_resources(
-        models: crate::geom::model_library::ModelReader,
-        camera: std::sync::Arc<super::camera_targets::CameraTargets>,
-    ) -> Self {
-        Self::with_resources(super::game_hooks::SharedWorld { models, camera, ..Default::default() })
+    pub fn with_render_resources(camera: std::sync::Arc<super::camera_targets::CameraTargets>) -> Self {
+        Self::with_resources(super::game_hooks::SharedWorld { camera, ..Default::default() })
     }
 
     fn with_resources(resources: super::game_hooks::SharedWorld) -> Self {
@@ -298,6 +309,7 @@ impl World {
             std::sync::Arc::new(crate::ai::Session::with_outputs(shared.recording.clone(), shared.log.clone()));
         Self {
             unit_classes: Default::default(),
+            mods: Default::default(),
             executing_local_selection: false,
             outputs: Vec::new(),
             minimap: Default::default(),
@@ -334,15 +346,17 @@ impl World {
             atcs: Arena::new(),
             ai_units_states: Arena::new(),
             data: Default::default(),
+            graphics: shared.graphics.active().clone(),
             standalone_options: None,
             standalone_variant: 0,
             native_restore: false,
             standalone_cinematic: None,
             timing: Default::default(),
-            clock_spare: None,
             stats_history: Default::default(),
             shared,
-            published_rts: None,
+            rts_record: Default::default(),
+            world_record: Default::default(),
+            publication: None,
             live_influence: None,
             ai_session,
             ai_traces: Default::default(),
@@ -455,6 +469,7 @@ impl World {
         {
             self.ai_schedule = crate::ai::next_game::schedule::Schedule::new();
         }
+        self.mods.clear();
         self.standalone_options = None;
         self.standalone_variant = 0;
         self.native_restore = false;
@@ -502,8 +517,6 @@ impl World {
         self.unit_store.clear();
         let _ = self.units.drain_all();
         self.unit_ids = Default::default();
-        // Persistent `EeGeModel`s outlive a single game; `CollisionStore` entries are freed individually
-        // via `CollisionStore::remove` in `EeGeModel::destroy` rather than cleared here.
         self.unit_diagnostics = Default::default();
         self.logged_selections.clear();
         self.tick_count = 0;
@@ -521,11 +534,6 @@ impl World {
     /// The tech trees' nodes, epochs, node data and event tables, mutably.
     pub fn tech_mut(&mut self) -> &mut crate::tech::store::TechStore {
         &mut self.tech
-    }
-
-    /// Shared access to the world-owned [`CollisionStore`].
-    pub fn collision(&self) -> &CollisionStore {
-        &self.shared.collision
     }
 
     /// Returns whether this world currently has at least one team (`!mTeams.is_empty()`).
@@ -625,7 +633,7 @@ impl World {
     /// Installs an owned [`Player`] into slot `id`, returning any previously stored player in that slot.
     pub fn set_player(&mut self, id: PlayerId, mut player: Box<Player>) -> Option<Box<Player>> {
         player.ai_session = Some(self.ai_session.clone());
-        player.published_rts = self.published_rts.clone();
+        player.publication = self.publication.clone();
         self.name_player(&mut player);
         self.staging_players[id.index()] = None;
         self.players[id.index()].replace(player)
@@ -641,7 +649,7 @@ impl World {
     /// handle.
     pub fn register_unplaced_player(&mut self, mut player: Box<Player>) -> PlayerHandle {
         player.ai_session = Some(self.ai_session.clone());
-        player.published_rts = self.published_rts.clone();
+        player.publication = self.publication.clone();
         let handle = self.name_player(&mut player);
         self.unplaced_players.push(player);
         handle
@@ -1140,6 +1148,22 @@ impl World {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ids::UnitHandle;
+
+    #[test]
+    fn a_retained_ai_session_shares_diagnostics_but_releases_the_world() {
+        use std::sync::Arc;
+        let mut world = World::new();
+        let ai = world.ai_session().clone();
+        let session = Arc::downgrade(&world.shared);
+        let recording = Arc::downgrade(&world.shared.recording);
+        let log = Arc::downgrade(&world.shared.log);
+        world.clear();
+        drop(world);
+        assert!(session.upgrade().is_none());
+        assert!(Arc::ptr_eq(&recording.upgrade().unwrap(), &ai.recording));
+        assert!(Arc::ptr_eq(&log.upgrade().unwrap(), &ai.log));
+    }
 
     #[test]
     fn a_new_map_keeps_the_ones_installed_before_until_each_is_removed() {
@@ -1280,7 +1304,10 @@ mod tests {
         assert_eq!(w.goal_kind(gid), Some(4));
         assert_eq!(w.goal_counter(), 1);
 
-        let group_id = w.groups_mut().alloc(crate::world::Group { units: vec![1, 2, 3], ..Default::default() });
+        let group_id = w.groups_mut().alloc(crate::world::Group {
+            units: vec![UnitHandle::fixture(1), UnitHandle::fixture(2), UnitHandle::fixture(3)],
+            ..Default::default()
+        });
         assert_eq!(w.group_len(group_id), Some(3));
 
         let pg_id = w.patrol_groups_mut().alloc(crate::units::patrol_group::EeUnitsPatrolGroup::default());

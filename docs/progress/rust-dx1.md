@@ -109,3 +109,87 @@ Checked:
 - Left for slice 3, which deletes their files whole: the surface objects' colour key, text lock and restore. The golden
   replay of those objects keeps a digest for every step, made by the C++, so they cannot go one by one.
 - `CLAUDE.md` still names `EE_GX_STATS`; only the owner changes that file.
+- Pictures against the base: all 27 frames of the 6 sessions identical, largest channel difference 0. The editor session
+  passed on its second try, with the longer wait for a scene's frame.
+
+### Slice 3: the frame target
+
+`dx7/` and `gx/` are gone, and the surface, screen, rasterizer and start-up objects of `ge/`.
+
+- `renderer/display.rs` owns the frame: a colour and a depth texture, the clears between the passes, the read-back.
+  `renderer/system.rs` joins it to the renderer and the presenter: `open_display`, `attach_window`, `make_frame`,
+  `begin_scene`, the draws, `show`, `close_display`.
+- `renderer/settings.rs` holds what other threads read (the modes, the frame's size, the view, the frame rate) behind its
+  own small lock. A reader no longer needs the graphics system. No other lock is taken under it.
+- `window.rs` has the game window, `openformats/screenshot.rs` the picture files, `renderer/filter.rs` and `modes.rs` the
+  MIP reduction and the video modes, moved with their golden files.
+- There are no surfaces to lose, restore, lock or count: the graphics thread's release queue and its restore path went
+  with them.
+
+What differs, on purpose:
+
+- The first frame after a change of screen shows the UI one frame earlier.
+- A screenshot in a 16-bit mode keeps 8 bits a channel; the 565 surface it came from is gone.
+- Frames that are not shown (a minimized window) wait for the GPU like the shown ones, two in flight; GX allowed eight
+  submissions.
+
+Checked (d4fec742cd's build against the slice before its merges, 6150b8e871, under Xvfb with lavapipe):
+
+- Pictures, core set at the default size: all 27 frames within tolerance; one channel value in one frame differs by 1.
+- The render scale off and forced to 2, `stone` and `revealed`: all 17 frames within tolerance at each scale, largest
+  channel difference 7. The window must have the desktop's size (`--config display.window_width=1024 --config
+  display.window_height=768` on a 1024x768 screen), or the game draws unscaled whatever `EE_GX_RENDER_SCALE` says: the
+  first runs lacked that and proved nothing. The two scales differ from each other in 1.4 to 4.5% of the pixels.
+- A window resized to 800x600, 1200x900, 1000x500 and 1024x768: both builds stretch the game's picture over the window.
+- F9 twice in a live game, on the merge with be85afd5a3 (adcbc1dac8): each file has the picture shown at that moment, and
+  the game goes on.
+- Not checked: pictures of the merged code, F9 after the second merge, full screen (the test build is never full screen),
+  the 4x texture pack (not on the machine), Windows, macOS.
+
+### Slice 4: the survivors move
+
+`ge/` and `geval/` are gone, so none of the three folders is left.
+
+- The GE math's golden test sits beside the math it checks (`ee_base/src/math/`), the pixel formats are
+  `ee_data::pixel` (with tests of their own), the viewport is `ee_sim::geom::viewport`, which the simulation already had.
+- `gfx/light.rs`, `renderer/model_geom.rs` and `renderer/vertex_color.rs` hold the light, the frames of a model and the
+  packed colours.
+
+### Slices 5 and 6: owners instead of statics
+
+`ee_render` had 23 statics outside its tests. Three are left, all of the `EE_TEXTURE_PACK_LOG` diagnostic
+(`renderer/texture_pack_log.rs`): the texture lookup and the UI theme that write to it have no owner at hand.
+
+- `GameMedia` (reached through `Graphics` without the graphics lock) owns the fill capture and the live effects:
+  the effect arena, the map's effect regions and the render queues, with the game's answers they were made with.
+  `LiveEffects::new` takes those answers, so an effect can no longer run before they are registered.
+- The effect batches belong to the `Renderer`, the planes' models to the `GameScene`, the window's size to the window.
+- An effect is named by an `EffectRef` (its id and the live effects it is in); a holder outside the frame, such as a
+  storm, keeps an owned `EffectLink`.
+
+### Slice 7: handles and names
+
+- Textures of the terrain plan and the render queues are `Option<AnimatedTextureId>`. The plan still orders them by the
+  id's number, as before.
+- The fill, the capture, the picker and the effects name units, players, classes and graphic objects by `UnitHandle`,
+  `PlayerHandle`, `UnitClassHandle` and `GraphicObjectHandle`; an effect's sounds are `SoundNode`. The capture's digests
+  still write the numbers, so its records keep their meaning.
+- `EeAppCameraFields` and `EeAppCameraKey` were the last records of the crate with `mFoo` names.
+- ee_sim's own calls (`retain_effect_unit`, `farm::install`, `UnitView::from_world_handle`) still take a `u64`; the
+  effects convert where they call them.
+
+### The texture tables' lock
+
+The graphics thread held it through every pass, the submit included, and a submit can take as long as the GPU does. A
+loading thread waited for it, and the tick waited for the loader (sim-no-locks' stacks). A pass now takes the views of
+its textures first (`TextureLibrary::views`, which also uploads new ones) and draws with its own copies, so no pass
+holds the lock while it records or submits. A texture dropped meanwhile is still drawn, as wgpu keeps it alive.
+
+### Checks of slices 4 to 7 and the lock
+
+- Pictures at 036d9fe1d9 (slices 4 to 7, the lock, landing 942f1ee738), core set at the default size: all 27 frames
+  within tolerance of the build before slice 3 (d4fec742cd), largest channel difference 5. This also covers slice 3 as it
+  landed. Against slice 3's own merged build: 21 of 21 frames within tolerance; that build's editor session failed.
+- That failure is "no frame presented within 90 s" for the second picture of an editor scene. It came up on three
+  different builds, only ever in the editor. Its cause is not known yet.
+- Not checked: pictures after the merge with f1392b0a54, a live game, Windows, macOS, the 4x texture pack.

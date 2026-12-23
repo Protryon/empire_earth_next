@@ -1,0 +1,118 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -4626,4 +4626,110 @@
+ end
+
++-- Use existing temple units only. A Priest can convert an attacker
++-- within four tiles. A Prophet needs a cluster clear of our own side.
++local function temple_target(u, seen, busy)
++    local radius = math.min(6, (u.range or 0) // 100)
++    local prophet = u.type == "prophet"
++    local best, score, nearby
++    for _, t in ipairs(seen) do
++        if d2(u.x, u.y, t.x, t.y) <= radius^2 and not busy[t.id] then
++            local n = 1
++            if prophet then
++                n = 0
++                for _, other in ipairs(seen) do
++                    if d2(other.x, other.y, t.x, t.y) <= 4 then n = n + 1 end
++                end
++            end
++            if not prophet or n >= 3 then
++                local value = prophet and n or (t.hp or 0) * math.max(1, t.attack or 0)
++                if not score or value > score then
++                    local clear = true
++                    if prophet then
++                        local near = {t.x, t.y, 4}
++                        clear = #ai.units{near = near, limit = 1} == 0
++                        if clear then
++                            local others = ai.seen{near = near}
++                            local enemies = ai.seen{enemy = true, near = near}
++                            clear = #others == #enemies
++                        end
++                    end
++                    if clear then best, score, nearby = t, value, n end
++                end
++            end
++        end
++    end
++    return best, nearby
++end
++
++local function temple_step(view, a)
++    if view.era < ERA.copper or view.time < (a.vigil_at or 0) or G.over_share(700) then return end
++    a.vigil_at = view.time + 3000
++    local busy = {}
++    local active = a.vigil or {}
++    for _, id in ipairs(ai.keys(active)) do
++        local k = active[id]
++        local u = ai.unit(id)
++        local t = ai.unit(k.target)
++        local own = u and u.player == view.player
++        local why
++        if t and t.player == view.player then why = "converted"
++        elseif not own then why = "lost"
++        elseif u.power and u.power < k.power then why = "spent"
++        elseif not t then why = "gone"
++        elseif d2(k.x, k.y, t.x, t.y) > 6^2 then why = "away"
++        elseif view.time - k.time >= 18000 then why = "time"
++        elseif u.action == "idle" then why = "idle" end
++        if why then
++            if own then
++                if why == "time" or why == "away" then ai.stop({id}) end
++                ai.release({id})
++            end
++            print(string.format("classic_lua vigil.end id=%d kind=%s target=%d class=%s why=%s power=%d",
++                id, k.kind, k.target, k.class, why, own and u.power or -1))
++            active[id] = nil
++        else
++            busy[k.target] = true
++        end
++    end
++    a.vigil = active
++    local ids = ai.units{type = {"priest", "emissary", "prophet"}}
++    if #ids == 0 then return end
++    local seen = {}
++    for _, id in ipairs(ai.seen{enemy = true, category = "soldier"}) do
++        local u = ai.unit(id)
++        if u and u.hp > 0 then seen[#seen + 1] = u end
++    end
++    if #seen == 0 then return end
++    local ordered = 0
++    for _, id in ipairs(ids) do
++        if G.over_share(790) or ordered >= 3 then break end
++        local u = ai.unit(id)
++        if not active[id] and u and u.held == "engine" and u.action == "idle" and not u.inside then
++            local prophet = u.type == "prophet"
++            if (u.power or 0) >= (prophet and 100 or 50) and true then
++                local t, n = temple_target(u, seen, busy)
++                if t then
++                    local status = "watch"
++                    if false then
++                        if prophet then
++                            status = ai.cast({id}, "zzzfamine_leprosy", t.x, t.y)
++                        else
++                            status = ai.attack({id}, t.id)
++                        end
++                    end
++                    print(string.format("classic_lua vigil.start id=%d kind=%s power=%d target=%d class=%s n=%d result=%s",
++                        id, u.type, u.power, t.id, t.type, n, status))
++                    if status == "ok" then
++                        active[id] = {kind = u.type, x = u.x, y = u.y, time = view.time, target = t.id, class = t.type, power = u.power}
++                    end
++                    busy[t.id] = true
++                    ordered = ordered + 1
++                    if prophet then break end
++                end
++            end
++        end
++    end
++end
++
+ function M.step(view, memory)
+     local a = army(memory)
+@@ -4728,3 +4834,4 @@
+     end
+     guard_rest(view, memory, a)
++    temple_step(view, a)
+ end

@@ -237,7 +237,7 @@ fn daylight_switch_does_not_reset_the_phase_or_change_the_rate() {
         (&owner as &dyn crate::world::game_hooks::GameWorld)
             .update(|sim_world| apply_offline(&owner, &mut victory, id, false, &mut phase, sim_world))
             .unwrap();
-        let clock = owner.shared().clock.saved();
+        let clock = owner.inspect(|world| world.saved_physics());
         assert_eq!(clock.mTimeOfDayRuns, cycle > 0);
         assert_eq!((phase, clock.mTimeOfDayStep), (0.25, 0.125));
     }

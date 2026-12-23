@@ -404,7 +404,7 @@ fn list_releases_continue_through_shared_units_and_stop_at_the_first_callback() 
     let drop = RefChange::Release(ListReference::Unit(unit));
     let mut changes = vec![drop, drop, RefChange::Release(ListReference::Patrol(9))].into_iter();
     let Some(ListRelease::Unit(release)) = advance_references(&mut world, &mut changes) else { panic!() };
-    assert_eq!(release.unit, unit);
+    assert_eq!(release.unit, crate::ids::UnitHandle::from_u64(unit));
     assert_eq!(world.units().holders(id), Some(1));
     assert!(matches!(advance_references(&mut world, &mut changes), Some(ListRelease::Patrol(9))));
     assert!(advance_references(&mut world, &mut changes).is_none());
@@ -438,12 +438,12 @@ fn loaded_wonders_release_in_order_and_leave_reentrant_additions_for_the_second_
     p.lists = Some(lists);
     let player = world.register_unplaced_player(p);
     let mut releases = WonderReleases::take(&mut world, player);
-    assert_eq!(releases.pending.take().unwrap().unit, first);
+    assert_eq!(releases.pending.take().unwrap().unit, crate::ids::UnitHandle::from_u64(first));
     let list = &mut world.player_by_handle_mut(player).unwrap().lists.as_mut().unwrap()[PlayerList::Wonders];
     assert!(list.is_empty());
     list.push(55);
     releases.advance(&mut world);
-    assert_eq!(releases.pending.take().unwrap().unit, second);
+    assert_eq!(releases.pending.take().unwrap().unit, crate::ids::UnitHandle::from_u64(second));
     releases.advance(&mut world);
     assert!(releases.pending.is_none());
     assert_eq!(world.player_by_handle(player).unwrap().lists.as_ref().unwrap()[PlayerList::Wonders], [55]);
@@ -467,10 +467,14 @@ fn clearing_off_map_pauses_for_each_destructor_and_keeps_reentrant_additions() {
         ListEdit::OffMap(owner, OffMapOp::Clear),
         ListEdit::Entry(owner.into(), PlayerList::Patrols, ListOp::Clear(true)),
     ]);
-    assert!(matches!(drain.advance(&mut world), Some(ListRelease::Unit(r)) if r.unit == a));
+    assert!(
+        matches!(drain.advance(&mut world), Some(ListRelease::Unit(r)) if r.unit == crate::ids::UnitHandle::from_u64(a))
+    );
     assert!(move_off_map(&mut world, owner, OffMapOp::Add { unit: c, x: 1, y: 2, time: 3 }).is_none());
     world.player_by_handle_mut(owner).unwrap().lists.as_mut().unwrap()[PlayerList::Patrols].push(81);
-    assert!(matches!(drain.advance(&mut world), Some(ListRelease::Unit(r)) if r.unit == b));
+    assert!(
+        matches!(drain.advance(&mut world), Some(ListRelease::Unit(r)) if r.unit == crate::ids::UnitHandle::from_u64(b))
+    );
     assert!(!drain.done());
     assert_eq!(world.player_by_handle(owner).unwrap().lists.as_ref().unwrap()[PlayerList::Patrols], [81]);
     assert!(matches!(drain.advance(&mut world), Some(ListRelease::Patrol(81))));

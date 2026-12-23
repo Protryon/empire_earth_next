@@ -10,18 +10,19 @@
 
 #![allow(clippy::unnecessary_cast)] // c_ulong and c_long are u64 and i64 on LP64
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::io::Write;
 use std::sync::{Mutex, OnceLock};
 
 use ee_base::math::types::GeTransformation;
+use ee_sim::ids::UnitClassHandle;
+use ee_sim::world::unit_class_fields::GraphicObjectHandle;
 use ee_sim::world::ClassView;
 
 use crate::gfx::fill::{EeGfxFillObject, EeGfxFillUnit};
-use ee_sim::geom::graphic_store::{EeGameGraphicObject, GraphicLibrary};
+use ee_sim::geom::graphic_store::GraphicTable;
 use ee_sim::geom::model_handle::ModelHandle;
 
-use crate::renderer::terrain_state::texture_key;
 use crate::renderer::textures::AnimatedTextureId;
 
 /// The record's tag ('RFIL').
@@ -197,7 +198,7 @@ pub struct EeGfxRfilFrame<'a> {
     pub lines: &'a [EeGfxListLine],
     /// the graphic objects the entries name (`source`, `source2`, `object`: rows of the session's library; None:
     /// none, each read as a record as constructed)
-    pub graphics: Option<&'a GraphicLibrary>,
+    pub graphics: Option<&'a GraphicTable>,
 }
 
 impl<'a> EeGfxRfilFrame<'a> {
@@ -309,13 +310,13 @@ pub fn pool_index(entry: Option<impl PoolSlot>, count: usize) -> i32 {
 /// by id, which differs between runs: a texture is named by its lowest pool index among its entries, and the textures
 /// are written in that order (a stable sort: each texture's entries keep the map's order).
 pub fn texture_map<S: PoolSlot>(w: &mut Writer, entries: &[EeGfxRfilPair<S>], count: usize) {
-    let mut names: BTreeMap<usize, i32> = BTreeMap::new();
+    let mut names: HashMap<_, i32> = HashMap::new();
     let indices: Vec<i32> = entries.iter().map(|p| pool_index(Some(p.slot), count)).collect();
     for (pair, &index) in entries.iter().zip(&indices) {
-        names.entry(texture_key(pair.texture)).and_modify(|n| *n = (*n).min(index)).or_insert(index);
+        names.entry(pair.texture).and_modify(|n| *n = (*n).min(index)).or_insert(index);
     }
     let mut out: Vec<(i32, i32)> =
-        entries.iter().zip(&indices).map(|(pair, &index)| (names[&texture_key(pair.texture)], index)).collect();
+        entries.iter().zip(&indices).map(|(pair, &index)| (names[&pair.texture], index)).collect();
     out.sort_by_key(|e| e.0);
     w.u32(out.len() as u32);
     for (name, index) in out {
@@ -326,25 +327,9 @@ pub fn texture_map<S: PoolSlot>(w: &mut Writer, entries: &[EeGfxRfilPair<S>], co
 
 // ---- the C++ objects
 
-/// `f` on the graphic object `object`'s record (an `EEGraphicObject*`: its row in `graphics`, under the row's lock),
-/// or on a record as constructed when there is no such row.
-pub(crate) fn with_object<R>(
-    graphics: Option<&GraphicLibrary>,
-    object: usize,
-    f: impl FnOnce(&EeGameGraphicObject) -> R,
-) -> R {
-    match graphics.and_then(|g| g.lookup(object)) {
-        Some(row) => f(&row.storage.lock().unwrap_or_else(|e| e.into_inner()).record),
-        None => f(&EeGameGraphicObject::default()),
-    }
-}
-
 /// A graphic object's name: its file's (0 without one).
-fn object_name(graphics: Option<&GraphicLibrary>, object: usize) -> u32 {
-    if object == 0 {
-        return 0;
-    }
-    with_object(graphics, object, |o| o.file_name_hash)
+fn object_name(graphics: Option<&GraphicTable>, object: GraphicObjectHandle) -> u32 {
+    graphics.and_then(|g| g.lookup(object.raw())).map_or(0, |row| text32(Some(&row.definition.names[0])))
 }
 
 fn model_name(models: &crate::model_cache::ModelCache, model: Option<ModelHandle>) -> u32 {
@@ -355,22 +340,22 @@ fn model_name(models: &crate::model_cache::ModelCache, model: Option<ModelHandle
 /// Class type names from the same arena that supplied this frame's world
 /// key. Missing or retired handles keep their pointer order but have name zero.
 #[derive(Default)]
-pub struct ClassNames(BTreeMap<u64, u32>);
+pub struct ClassNames(BTreeMap<UnitClassHandle, u32>);
 
 impl ClassNames {
-    pub fn capture(world: &ee_sim::World, handles: impl IntoIterator<Item = u64>) -> Self {
+    pub fn capture(world: &ee_sim::World, handles: impl IntoIterator<Item = UnitClassHandle>) -> Self {
         let mut names = Self::default();
         for handle in handles {
-            names.0.entry(handle).or_insert_with(|| {
-                let class = ee_sim::ids::UnitClassHandle::from_u64(handle);
-                ClassView::from_world_handle(world, class).map_or(0, |c| c.unit_type() as u32)
-            });
+            names
+                .0
+                .entry(handle)
+                .or_insert_with(|| ClassView::from_world_handle(world, handle).map_or(0, |c| c.unit_type() as u32));
         }
         names
     }
 
-    fn name(&self, handle: u64) -> u32 {
-        self.0.get(&handle).copied().unwrap_or_default()
+    fn name(&self, handle: Option<UnitClassHandle>) -> u32 {
+        handle.and_then(|handle| self.0.get(&handle)).copied().unwrap_or_default()
     }
 }
 
@@ -385,7 +370,7 @@ fn transformation_bytes(t: &GeTransformation) -> Vec<u8> {
 struct Ctx<'a> {
     models: &'a crate::model_cache::ModelCache,
     classes: &'a ClassNames,
-    graphics: Option<&'a GraphicLibrary>,
+    graphics: Option<&'a GraphicTable>,
 }
 
 impl Ctx<'_> {
@@ -416,9 +401,9 @@ impl Ctx<'_> {
         let name = unit.name_bytes();
         d.u32(name.len() as u32);
         d.bytes(name);
-        d.pointer(u.info as usize, self.classes.name(u.info));
-        d.pointer(u.source as usize, object_name(self.graphics, u.source as usize));
-        d.pointer(u.source2 as usize, object_name(self.graphics, u.source2 as usize));
+        d.pointer(UnitClassHandle::opt_raw(u.info), self.classes.name(u.info));
+        d.pointer(u.source.raw(), object_name(self.graphics, u.source));
+        d.pointer(u.source2.raw(), object_name(self.graphics, u.source2));
         for f in [
             u.scale,
             u.selection_size,
@@ -466,9 +451,9 @@ impl Ctx<'_> {
         let mut d = Digest::new(w);
         d.bytes(&transformation_bytes(&u.transformation));
         d.floats(&u.player_color);
-        d.pointer(u.info as usize, self.classes.name(u.info));
-        d.pointer(u.source as usize, object_name(self.graphics, u.source as usize));
-        d.pointer(u.source2 as usize, object_name(self.graphics, u.source2 as usize));
+        d.pointer(UnitClassHandle::opt_raw(u.info), self.classes.name(u.info));
+        d.pointer(u.source.raw(), object_name(self.graphics, u.source));
+        d.pointer(u.source2.raw(), object_name(self.graphics, u.source2));
         d.f32(u.scale);
         d.f32(u.fraction);
         for v in
@@ -501,10 +486,10 @@ impl Ctx<'_> {
     }
 }
 
-fn shadow_digest(graphics: Option<&GraphicLibrary>, w: &mut Writer, s: &EeGfxFillObject) -> u64 {
+fn shadow_digest(graphics: Option<&GraphicTable>, w: &mut Writer, s: &EeGfxFillObject) -> u64 {
     let mut d = Digest::new(w);
     d.floats(&s.location);
-    d.pointer(s.object as usize, object_name(graphics, s.object as usize));
+    d.pointer(s.object.raw(), object_name(graphics, s.object));
     for f in [s.model_scale, s.selection_size, s.scale, s.f1c, s.health, s.opacity] {
         d.f32(f);
     }
@@ -579,32 +564,36 @@ pub fn record(models: &crate::model_cache::ModelCache, classes: &ClassNames, f: 
     w.data
 }
 
-/// The capture file, opened at the first fill (`EE_RENDER_CAPTURE`, absolute: the game changes into its data root
-/// first); None without it.
-fn file() -> &'static Mutex<Option<std::fs::File>> {
-    static FILE: OnceLock<Mutex<Option<std::fs::File>>> = OnceLock::new();
-    FILE.get_or_init(|| {
-        let path = std::env::var_os("EE_RENDER_CAPTURE").filter(|p| !p.is_empty());
-        Mutex::new(path.and_then(|p| std::fs::File::create(p).ok()))
-    })
-}
+/// The capture file (`EE_RENDER_CAPTURE`, absolute: the game changes into its data root first), opened at the first
+/// fill; none without the variable.
+#[derive(Default)]
+pub struct FillCapture(OnceLock<Mutex<Option<std::fs::File>>>);
 
-/// Whether the capture is on (no frame is built otherwise).
-pub fn active() -> bool {
-    file().lock().unwrap().is_some()
-}
+impl FillCapture {
+    fn file(&self) -> &Mutex<Option<std::fs::File>> {
+        self.0.get_or_init(|| {
+            let path = std::env::var_os("EE_RENDER_CAPTURE").filter(|p| !p.is_empty());
+            Mutex::new(path.and_then(|p| std::fs::File::create(p).ok()))
+        })
+    }
 
-/// Writes the frame's record (tag, length, bytes) and flushes it.
-pub fn write(models: &crate::model_cache::ModelCache, classes: &ClassNames, frame: &EeGfxRfilFrame<'_>) {
-    let mut file = file().lock().unwrap();
-    let Some(out) = file.as_mut() else { return };
-    let data = record(models, classes, frame);
-    let mut bytes = Vec::with_capacity(data.len() + 8);
-    bytes.extend_from_slice(&EE_GFX_RFIL_TAG.to_le_bytes());
-    bytes.extend_from_slice(&(data.len() as u32).to_le_bytes());
-    bytes.extend_from_slice(&data);
-    let _ = out.write_all(&bytes);
-    let _ = out.flush();
+    /// Whether the capture is on (no frame is built otherwise).
+    pub fn active(&self) -> bool {
+        self.file().lock().unwrap().is_some()
+    }
+
+    /// Writes the frame's record (tag, length, bytes) and flushes it.
+    pub fn write(&self, models: &crate::model_cache::ModelCache, classes: &ClassNames, frame: &EeGfxRfilFrame<'_>) {
+        let mut file = self.file().lock().unwrap();
+        let Some(out) = file.as_mut() else { return };
+        let data = record(models, classes, frame);
+        let mut bytes = Vec::with_capacity(data.len() + 8);
+        bytes.extend_from_slice(&EE_GFX_RFIL_TAG.to_le_bytes());
+        bytes.extend_from_slice(&(data.len() as u32).to_le_bytes());
+        bytes.extend_from_slice(&data);
+        let _ = out.write_all(&bytes);
+        let _ = out.flush();
+    }
 }
 
 #[cfg(test)]

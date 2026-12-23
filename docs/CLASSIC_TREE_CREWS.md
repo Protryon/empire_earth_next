@@ -1,5 +1,9 @@
 # Where Classic sends the next woodcutter
 
+The [later rule for repeated deaths](CLASSIC_CUTTER_LOSSES.md)
+leaves busy trees alone until two recent losses point to
+the same destination.
+
 The [fresh comparison](#sixteen-starts-against-job-based-classic)
 left the original wood policy in place. A separate
 [Granary test](#opening-more-fields-when-a-ring-is-unsafe)

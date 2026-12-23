@@ -265,7 +265,7 @@ impl ImpactWalk for crate::World {
         let rows = line.map(|line| {
             [line.start.x, line.start.y, line.start.z, line.direction.x, line.direction.y, line.direction.z]
         });
-        crate::geom::collision::units_scaled_walk(self.collision(), a, b, rows.as_ref(), lod, scale)
+        crate::geom::collision::units_scaled_walk(self.graphics().models(), a, b, rows.as_ref(), lod, scale)
     }
 }
 
@@ -522,11 +522,10 @@ fn in_reach(
             let mut line = uu_line::game::Game::for_owner(owner);
             // The previous trajectory may have changed tags. Read its
             // successor's pose before resolving geometry outside the edit.
-            let (attempt, pose) = {
-                let world = &mut *sim_world;
+            let (attempt, pose) = owner.update_in(sim_world, |world| {
                 let attempt = WeaponCycle::select_in(world, unit, cycle);
                 (attempt, AttachPose::read(&line, world, UnitHandle::opt_u64(unit)))
-            };
+            });
             let (_, tag) = pose.resolve(&mut line);
             (
                 attempt,
@@ -681,8 +680,8 @@ impl EnemyWalk for crate::World {
             player: r.player,
             hp: r.hit_points,
             complex: complex_in(self, object, r.complex),
-            previous: u.tile_node.and_then(|node| UnitHandle::from_raw(node.prev as usize)),
-            next: u.tile_node.and_then(|node| UnitHandle::from_raw(node.next as usize)),
+            previous: u.tile_node.and_then(|node| UnitHandle::from_raw(node.prev)),
+            next: u.tile_node.and_then(|node| UnitHandle::from_raw(node.next)),
             timer: r.target_search_timer,
         }
     }

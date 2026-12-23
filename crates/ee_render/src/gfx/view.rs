@@ -6,8 +6,8 @@
 //!
 //! This is the renderer's, not the simulation's.
 
-use crate::ge::viewport::GeViewport;
 use ee_base::math::types::Ge3DPoint;
+use ee_sim::geom::viewport::GeViewport;
 
 /// `kEERenderObject_F44136C`: the fade's depth, in world units in front of the near plane.
 pub(crate) const NEAR_FADE_DEPTH: f32 = 0.5;

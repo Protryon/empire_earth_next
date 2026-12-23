@@ -635,7 +635,7 @@ pub fn editor() -> usize {
 
 pub(crate) fn tech_filter(word: &str) -> Option<crate::editor::editor_players::TechFilter> {
     use crate::editor::editor_players::TechFilter;
-    use ee_render::gx::cformat::strtoul_0;
+    use ee_render::cformat::strtoul_0;
     match word.strip_prefix('%') {
         Some(n) => editor_snapshot().player_headings.tech_filter_at(strtoul_0(n)),
         None => TechFilter::from_id(strtoul_0(word)),
@@ -643,7 +643,7 @@ pub(crate) fn tech_filter(word: &str) -> Option<crate::editor::editor_players::T
 }
 
 pub(crate) fn tech_side(word: &str) -> Option<crate::editor::editor_players::tech::Side> {
-    use ee_render::gx::cformat::strtoul_0;
+    use ee_render::cformat::strtoul_0;
     match word.strip_prefix('%') {
         Some(n) => editor_snapshot().player_headings.tech_side_at(strtoul_0(n)),
         None => crate::editor::editor_players::tech::Side::from_id(strtoul_0(word)),
@@ -651,7 +651,7 @@ pub(crate) fn tech_side(word: &str) -> Option<crate::editor::editor_players::tec
 }
 
 pub(crate) fn game_option(word: &str) -> Option<u32> {
-    use ee_render::gx::cformat::strtoul_0;
+    use ee_render::cformat::strtoul_0;
     match word.strip_prefix('%') {
         Some(n) => editor_snapshot().game_options.control_at(strtoul_0(n)),
         None => {
@@ -662,7 +662,7 @@ pub(crate) fn game_option(word: &str) -> Option<u32> {
 }
 
 pub(crate) fn diplomacy_control(word: &str) -> Option<u32> {
-    use ee_render::gx::cformat::strtoul_0;
+    use ee_render::cformat::strtoul_0;
     match word.strip_prefix('%') {
         Some(n) => editor_snapshot().diplomacy.control_at(strtoul_0(n)),
         None => {
@@ -673,7 +673,7 @@ pub(crate) fn diplomacy_control(word: &str) -> Option<u32> {
 }
 
 pub(crate) fn display_epochs(word: &str) -> bool {
-    use ee_render::gx::cformat::strtoul_0;
+    use ee_render::cformat::strtoul_0;
     match word.strip_prefix('%') {
         Some(n) => editor_snapshot().player_headings.is_display_epochs(strtoul_0(n)),
         None => strtoul_0(word) == 0x15e,
@@ -682,7 +682,7 @@ pub(crate) fn display_epochs(word: &str) -> bool {
 
 pub(crate) fn player_selector(word: &str) -> bool {
     use crate::editor::editor_form::{PLAYER_ID, PLAYER_INDEX};
-    use ee_render::gx::cformat::strtoul_0;
+    use ee_render::cformat::strtoul_0;
     match word.strip_prefix('%') {
         Some(n) => strtoul_0(n) == PLAYER_INDEX,
         None => strtoul_0(word) == PLAYER_ID,
@@ -690,7 +690,7 @@ pub(crate) fn player_selector(word: &str) -> bool {
 }
 
 pub(crate) fn player_row_id(word: &str) -> Option<u32> {
-    use ee_render::gx::cformat::strtoul_0;
+    use ee_render::cformat::strtoul_0;
     match word.strip_prefix('%') {
         Some(n) => editor_snapshot().player_headings.player_row_id(strtoul_0(n)),
         None => Some(strtoul_0(word)),
@@ -702,7 +702,7 @@ pub(crate) fn player_check(word: &str) -> Option<crate::editor::editor_players::
 }
 
 pub(crate) fn max_players(word: &str) -> bool {
-    use ee_render::gx::cformat::strtoul_0;
+    use ee_render::cformat::strtoul_0;
     match word.strip_prefix('%') {
         Some(n) => editor_snapshot().player_headings.is_max_players(strtoul_0(n)),
         None => strtoul_0(word) == 0x15c,
@@ -710,7 +710,7 @@ pub(crate) fn max_players(word: &str) -> bool {
 }
 
 pub(crate) fn set_all_players(word: &str) -> bool {
-    use ee_render::gx::cformat::strtoul_0;
+    use ee_render::cformat::strtoul_0;
     match word.strip_prefix('%') {
         Some(n) => editor_snapshot().player_headings.is_set_all(strtoul_0(n)),
         None => strtoul_0(word) == 0x144,
@@ -719,7 +719,7 @@ pub(crate) fn set_all_players(word: &str) -> bool {
 
 pub(crate) fn tech_arrow(word: &str) -> Option<crate::editor::editor_players::TechArrow> {
     use crate::editor::editor_players::TechArrow;
-    use ee_render::gx::cformat::strtoul_0;
+    use ee_render::cformat::strtoul_0;
     match word.strip_prefix('%') {
         Some(n) => editor_snapshot().player_headings.tech_arrow_at(strtoul_0(n)),
         None => TechArrow::from_id(strtoul_0(word)),
@@ -728,7 +728,7 @@ pub(crate) fn tech_arrow(word: &str) -> Option<crate::editor::editor_players::Te
 
 pub(crate) fn player_page(word: &str) -> Option<crate::editor::editor_players::PlayerPage> {
     use crate::editor::editor_players::PlayerPage;
-    use ee_render::gx::cformat::strtoul_0;
+    use ee_render::cformat::strtoul_0;
     match word.strip_prefix('%') {
         Some(n) => editor_snapshot().player_headings.tab_at(strtoul_0(n)),
         None => PlayerPage::from_id(strtoul_0(word)),
@@ -737,7 +737,7 @@ pub(crate) fn player_page(word: &str) -> Option<crate::editor::editor_players::P
 
 pub(crate) fn toolbar_row(word: &str) -> Option<crate::editor::editor_form::ToolbarRow> {
     use crate::editor::editor_form::{ToolbarRow, TOOLBAR_ROWS};
-    use ee_render::gx::cformat::strtoul_0;
+    use ee_render::cformat::strtoul_0;
     let first = editor_snapshot().toolbar_start?;
     match word.strip_prefix('%') {
         Some(n) => ToolbarRow::at(first, strtoul_0(n)),
@@ -749,7 +749,7 @@ pub(crate) fn toolbar_row(word: &str) -> Option<crate::editor::editor_form::Tool
 }
 
 pub(crate) fn unit_list_control(word: &str) -> Option<u32> {
-    use ee_render::gx::cformat::strtoul_0;
+    use ee_render::cformat::strtoul_0;
     if let Some(slot) = word.strip_prefix('%') {
         let first = editor_snapshot().unit_start?;
         return match strtoul_0(slot).checked_sub(first)? {
@@ -766,7 +766,7 @@ pub(crate) fn unit_list_control(word: &str) -> Option<u32> {
 
 pub(crate) fn unit_filter(word: &str) -> Option<crate::editor::editor_unit::UnitFilter> {
     use crate::editor::editor_unit::UnitFilter;
-    use ee_render::gx::cformat::strtoul_0;
+    use ee_render::cformat::strtoul_0;
     let first = editor_snapshot().unit_start?;
     match word.strip_prefix('%') {
         Some(n) => UnitFilter::at(first, strtoul_0(n)),
@@ -776,7 +776,7 @@ pub(crate) fn unit_filter(word: &str) -> Option<crate::editor::editor_unit::Unit
 
 pub(crate) fn unit_palette(word: &str) -> Option<crate::editor::editor_unit::UnitPalette> {
     use crate::editor::editor_unit::UnitPalette;
-    use ee_render::gx::cformat::strtoul_0;
+    use ee_render::cformat::strtoul_0;
     let first = editor_snapshot().unit_start?;
     match word.strip_prefix('%') {
         Some(n) => UnitPalette::at(first, strtoul_0(n)),
@@ -786,7 +786,7 @@ pub(crate) fn unit_palette(word: &str) -> Option<crate::editor::editor_unit::Uni
 
 pub(crate) fn terrain_row(word: &str) -> Option<crate::editor::editor_terrain::TerrainRow> {
     use crate::editor::editor_terrain::TerrainRow;
-    use ee_render::gx::cformat::strtoul_0;
+    use ee_render::cformat::strtoul_0;
     let first = editor_snapshot().terrain_start?;
     match word.strip_prefix('%') {
         Some(n) => TerrainRow::at(first, strtoul_0(n)),
@@ -795,7 +795,7 @@ pub(crate) fn terrain_row(word: &str) -> Option<crate::editor::editor_terrain::T
 }
 pub(crate) fn map_row(word: &str) -> Option<crate::editor::editor_map::MapRow> {
     use crate::editor::editor_map::MapRow;
-    use ee_render::gx::cformat::strtoul_0;
+    use ee_render::cformat::strtoul_0;
     let first = editor_snapshot().map_start?;
     match word.strip_prefix('%') {
         Some(n) => MapRow::at(first, strtoul_0(n)),
@@ -805,7 +805,7 @@ pub(crate) fn map_row(word: &str) -> Option<crate::editor::editor_map::MapRow> {
 
 pub(crate) fn elevation_row(word: &str) -> Option<crate::editor::editor_elevation::ElevationRow> {
     use crate::editor::editor_elevation::ElevationRow;
-    use ee_render::gx::cformat::strtoul_0;
+    use ee_render::cformat::strtoul_0;
     let first = editor_snapshot().elevation_start?;
     match word.strip_prefix('%') {
         Some(n) => ElevationRow::at(first, strtoul_0(n)),
@@ -816,7 +816,7 @@ pub(crate) fn elevation_row(word: &str) -> Option<crate::editor::editor_elevatio
 /// Resolve script references to the logical brush rows without a toolkit handle.
 pub(crate) fn brush_row(word: &str) -> Option<crate::editor::editor_brush::BrushRow> {
     use crate::editor::editor_brush::BrushRow;
-    use ee_render::gx::cformat::strtoul_0;
+    use ee_render::cformat::strtoul_0;
     let first = editor_snapshot().brush_start?;
     match word.strip_prefix('%') {
         Some(n) => BrushRow::at(first, strtoul_0(n)),
@@ -850,7 +850,7 @@ pub fn record(kind: i64, id: Option<u32>) -> usize {
 
 /// The scenario manager.
 pub fn sm(sim_world: &ee_sim::World) -> usize {
-    crate::gamecpp::records::world_fields(&sim_world.shared).mScenarioManager
+    sim_world.world_record.mScenarioManager
 }
 
 /// The scenario manager's name list `which` (GetNames).

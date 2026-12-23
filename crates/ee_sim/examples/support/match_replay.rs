@@ -355,7 +355,11 @@ fn check_selection(world: &ee_sim::World, tick: u32) {
     let saved = world.groups().get_raw(hotkey).unwrap();
     let worker = world.units().get_by_saved(WORKER).unwrap().as_handle();
     if tick >= 9 {
-        assert_eq!(saved.units, [worker], "saved worker at tick {tick}");
+        assert_eq!(
+            saved.units,
+            [worker].map(|unit| ee_sim::ids::UnitHandle::from_u64(unit).unwrap()),
+            "saved worker at tick {tick}"
+        );
     } else {
         assert!(saved.units.is_empty());
     }
@@ -363,7 +367,11 @@ fn check_selection(world: &ee_sim::World, tick: u32) {
         assert!(active.units.is_empty(), "cleared selection at tick {tick}");
         return;
     }
-    assert_eq!(active.units, [worker], "network selection at tick {tick}");
+    assert_eq!(
+        active.units,
+        [worker].map(|unit| ee_sim::ids::UnitHandle::from_u64(unit).unwrap()),
+        "network selection at tick {tick}"
+    );
     if tick >= 9 {
         assert_eq!(active.saved_group, hotkey, "hotkey link at tick {tick}");
     }
@@ -382,11 +390,13 @@ pub(super) fn check_tick(driver: &Driver, tick: u32, state: &Match) {
         _ => 7,
     };
     assert_eq!(state.cursor.selection[1], selection);
-    let clock = &driver.store.shared().clock;
-    assert!(clock.snapshot().is_none());
-    assert_eq!(clock.saved().mCurrentTick, tick);
+    let saved = driver.store.inspect(|world| {
+        assert!(world.published_physics().is_none());
+        world.saved_physics()
+    });
+    assert_eq!(saved.mCurrentTick, tick);
     assert_eq!(state.cursor.pending_daylight.len(), usize::from(matches!(tick, 8 | 9)));
-    assert_eq!(clock.saved().mTimeOfDayRuns, tick != 9);
+    assert_eq!(saved.mTimeOfDayRuns, tick != 9);
     if tick == 9 {
         assert_eq!(state.round.time_of_day, 0.35);
     }
@@ -395,7 +405,7 @@ pub(super) fn check_tick(driver: &Driver, tick: u32, state: &Match) {
         check_walk(world, tick, DESTINATION);
         check_selection(world, tick);
         let terminal = tick == END;
-        assert_eq!(world.shared.clock.saved().mGameOver, terminal, "game over at tick {tick}");
+        assert_eq!(world.saved_physics().mGameOver, terminal, "game over at tick {tick}");
         let winner = world.player(PlayerId::new(1).unwrap()).unwrap();
         assert_eq!(winner.saved.mGameResult, u32::from(terminal), "winner at tick {tick}");
         let other = world.player(opponent()).unwrap();

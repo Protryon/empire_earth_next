@@ -227,14 +227,29 @@ The reads of the game got tests of their own (`game_view_tests.rs`, `game_view_g
 
 ### Screenshots without the interface
 
-Shift, Control and Alt with F9 take a picture without the interface: the screen, or the whole map. Since iced draws the interface into each frame, those pictures showed it, and a map had the top bar in every tile. The live run of the fifth round's fix showed it; before that fix these keys hung the game. The capture now carries whether it shows the interface to the frames drawn for it.
+Shift, Control and Alt with F9 take a picture without the interface: the screen, or the whole map. Since iced draws the interface into each frame, those pictures showed it, and a map had the top bar in every tile. The live run of the fifth round's fix showed it; before that fix these keys hung the game. The capture now carries whether it shows the interface to the frames drawn for it. Without the interface the game's view fills the window for that one picture and then goes back; otherwise the place of the bars would show an older frame.
 
 ### Statics
 
 - The form states of the menus, the settings, the load and save screens, the options menu, the scenario screens and the camera's grab scroll were process-wide locks. Every caller was traced to the UI thread, so they are thread locals now, borrowed for one read or write.
 - The mini map's edges belong to its layout (`rts::minimap::Layout`), with the transformation of the same layout. They had a static of their own and were read one edge at a time, by number.
 
-`python3 -I tools/port/game_statics.py`, locks: `menu` from 9 to 4, `input` from 4 to 3, `hud` from 1 to 0.
+- The chat log, the percentage of the running load and the volumes from before the window was minimised belong to the World cell's UI registration (`UiRegistration`).
+- The scenario's introduction is one value, `menu/scenario_intro.rs`, owned by the screens' mailbox. It was a table under a number, reached through 23 one-line calls.
+- A save waiting for its overwrite question is handed on as a value (`SaveLoadHost::Save`).
+- The scenario editor's wall and gate tools belong to its Units tab, and the HUD's actions to the HUD's record.
+- The campaign editor's model is the UI thread's.
+
+`python3 -I tools/port/game_statics.py`, locks: `menu` from 9 to 0, `input` from 4 to 2, `hud` from 1 to 0, `ui_runtime` 5.
+
+The seven that are left are tables looked up by a key or a number from more than one place. Each is held for one lookup or change, and no callback runs inside:
+
+| Static | What |
+| --- | --- |
+| `LIVE`, `HOT_KEYS` (`input/hotkeyobj.rs`) | the hot keys by key, and by their row in the database |
+| `EVENTS` (`ui_runtime/game_event.rs`) | the events that hot keys and queued messages name |
+| `FORMS`, `STATE` (`ui_runtime/world_form.rs`, `world_stack.rs`) | the HUD and the editor by key, and which of them are open. The graphics thread reads both |
+| `UI`, `MANAGER` (`ui_runtime/ui_objects.rs`) | the live interface and its manager. Any thread posts to them |
 
 ### Counts
 

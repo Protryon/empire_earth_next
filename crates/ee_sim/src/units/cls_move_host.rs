@@ -171,7 +171,7 @@ impl RoutePlan {
     ) {
         let mut plan = self;
         loop {
-            let follow_up = plan.advance(sim_world, unit);
+            let follow_up = owner.update_in(sim_world, |world| plan.advance(world, unit));
             match follow_up {
                 Some(FollowUp::Escape(goal)) => {
                     super::uc_create::start_escape(
@@ -268,7 +268,7 @@ impl MoveHost for ClsGame<'_> {
     ) -> mv::DetourStart {
         // Goal-location callbacks precede this edit. Only a first sidestep
         // needs to leave the arena before resetting the attack and reading the path.
-        (|world: &mut crate::World| {
+        self.owner.update_in(sim_world, |world| {
             let mut step = super::step::UnitStep::for_tick(world, unit);
             if let Some((path_goal, position, target)) = approach {
                 if let Some((u, Some(class))) = rec::unit_and_class_in(step.world, unit) {
@@ -301,7 +301,7 @@ impl MoveHost for ClsGame<'_> {
             }
             let (count, first) = step.begin_route(class, attack);
             mv::DetourStart::Route(count, first)
-        })(sim_world)
+        })
     }
     fn change_motion(&mut self, unit: u64, change: mv::MotionChange, sim_world: &mut crate::World) {
         RoutePlan::Motion(change).apply(self.owner, unit, sim_world);
@@ -381,7 +381,7 @@ impl MoveHost for ClsGame<'_> {
         sim_world: &mut crate::World,
     ) -> Option<(i32, crate::units::uu_line::CombatCapture)> {
         // Destination callbacks may have replaced the path. Keep the original count.
-        (|world: &mut crate::World| {
+        self.owner.update_in(sim_world, |world| {
             let mut step = super::step::UnitStep::for_tick(world, unit);
             if step.motion().map_or(tile == [0, 0], |motion| motion.begin_detour(tile)) {
                 return None;
@@ -408,7 +408,7 @@ impl MoveHost for ClsGame<'_> {
                 mv::MotionChange::Blocked { single, footprint }.apply(motion.cx);
             }
             Some((index, capture))
-        })(sim_world)
+        })
     }
     fn goal_and_attacker(&mut self, unit: u64, sim_world: &crate::World) -> (Option<GoalId>, u64) {
         super::unit_queries::UnitQueries { unit, class: None }.inspect_link_for(
@@ -423,7 +423,12 @@ impl MoveHost for ClsGame<'_> {
     }
     fn clear_last_attacker(&mut self, unit: u64, sim_world: &mut crate::World) {
         use super::cu_body::{game::Game, release_links, LinkSlot};
-        release_links(&mut Game::for_owner(self.owner), unit, &[LinkSlot::LastAttacker], sim_world);
+        release_links(
+            &mut Game::for_owner(self.owner),
+            crate::ids::UnitHandle::from_u64(unit),
+            &[LinkSlot::LastAttacker],
+            sim_world,
+        );
     }
     fn goal_location(&mut self, goal: Option<GoalId>, sim_world: &mut crate::World) -> Ge3DPoint {
         let mut p = [0.; 3];
@@ -472,8 +477,8 @@ impl MoveHost for ClsGame<'_> {
     fn ignore_target(&mut self, unit: u64, target: u64, sim_world: &mut crate::World) {
         crate::units::cu_small::ignore_target(
             &mut crate::units::cu_body::game::Game::for_owner(self.owner),
-            unit,
-            target,
+            crate::ids::UnitHandle::from_u64(unit),
+            crate::ids::UnitHandle::from_u64(target),
             sim_world,
         );
     }
@@ -505,8 +510,8 @@ impl MoveHost for ClsGame<'_> {
     fn set_blocking_unit(&mut self, unit: u64, blocker: u64, sim_world: &mut crate::World) {
         crate::units::cu_world::set_blocking_unit(
             &mut crate::units::cu_body::game::Game::for_owner(self.owner),
-            unit,
-            blocker,
+            crate::ids::UnitHandle::from_u64(unit),
+            crate::ids::UnitHandle::from_u64(blocker),
             sim_world,
         );
     }
@@ -541,7 +546,7 @@ impl MoveHost for ClsGame<'_> {
     fn start_action(&mut self, unit: u64, action: i32, sim_world: &mut crate::World) {
         crate::units::cu_body::start_action(
             &mut crate::units::cu_body::game::Game::for_owner(self.owner),
-            unit,
+            crate::ids::UnitHandle::from_u64(unit),
             i64::from(action),
             sim_world,
         );
