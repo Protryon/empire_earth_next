@@ -2308,6 +2308,30 @@ impl goal_obj::GoalMutation for GatherPath {
     }
 }
 
+/// Whether a worker is on its farm's tile, or within reach of another resource.
+pub(super) fn resource_in_reach(
+    world: &crate::World,
+    worker: &crate::world::UnitView<'_>,
+    resource: UnitHandle,
+) -> bool {
+    let farm = crate::world::UnitView::from_world_handle(world, resource)
+        .expect("a unit handle")
+        .class_in(world)
+        .is_some_and(|c| c.unit_type() == UNIT_TYPE_FARM);
+    if !farm {
+        return super::uu_direct::within_reach_in(world, Some(worker.key()), Some(resource), None);
+    }
+    let (x, y) = worker.tile_xy();
+    super::rec::MapSource::Order
+        .select(world)
+        .and_then(|map| map.tile(x, y))
+        .is_some_and(|tile| tile.has_unit(resource))
+}
+
+pub(super) fn is_naval_citizen(world: &crate::World, unit: &crate::world::UnitView<'_>) -> bool {
+    unit.class_in(world).is_some_and(|c| c.category() == CATEGORY_NAVAL_CITIZEN)
+}
+
 impl GatherHost for OpHost<'_> {
     fn gather_unit(&mut self, unit: Option<UnitHandle>, sim_world: &crate::World) -> GatherUnit {
         let Some(unit) = unit else { return GatherUnit::default() };
@@ -2505,21 +2529,7 @@ impl GatherHost for OpHost<'_> {
         let (result, naval) = read_unit_for(
             self.owner,
             unit,
-            |world, u| {
-                let resource = crate::world::UnitView::from_world_handle(world, resource).expect("a unit handle");
-                let farm = resource.class_in(world).is_some_and(|c| c.unit_type() == UNIT_TYPE_FARM);
-                let occupied = farm.then(|| {
-                    let (x, y) = u.tile_xy();
-                    super::rec::MapSource::Order
-                        .select(world)
-                        .and_then(|map| map.tile(x, y))
-                        .is_some_and(|tile| tile.has_unit(resource.key()))
-                });
-                let reached = occupied.unwrap_or_else(|| {
-                    super::uu_direct::within_reach_in(world, Some(unit), UnitHandle::from_u64(resource.handle()), None)
-                });
-                (reached, u.class_in(world).is_some_and(|c| c.category() == CATEGORY_NAVAL_CITIZEN))
-            },
+            |world, u| (resource_in_reach(world, u, resource), is_naval_citizen(world, u)),
             sim_world,
         );
         if result && !naval {

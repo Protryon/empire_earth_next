@@ -269,19 +269,10 @@ fn load_main_screen(
 ) {
     if get_byte(m, 1) != 0 {
         super::gfx_resume_pause(true);
-        loop {
-            if !crate::rts::graphics::is_paused() {
-                break;
-            }
-            ee_base::plat_core::time::sleep(1);
-        }
+        crate::rts::graphics::wait_paused(false);
     } else {
         super::gfx_resume_pause(false);
-        let mut started = crate::rts::graphics::is_paused();
-        while !started {
-            ee_base::plat_core::time::sleep(1);
-            started = crate::rts::graphics::is_paused();
-        }
+        crate::rts::graphics::wait_paused(true);
         if sim_world.world_record.mGameScreenActive {
             md::ui_swap_to_main_game(sim_world);
             super::records::with_main_form(|f| {
