@@ -131,7 +131,7 @@ enum Target<'a> {
     /// The tests' log: a line for each state change, lighting set-up, quad and draw; the log's camera (yaw 0.25,
     /// pitch 0, the identity inverse) and its own scene state.
     #[cfg(test)]
-    Log(&'a mut Vec<String>, SceneState),
+    Log(&'a mut Vec<String>, Box<SceneState>),
 }
 
 /// The effect batches' recorder: a draw list's sprites, ground quads and strips turned into batch quads, a full or
@@ -150,7 +150,7 @@ impl<'a> BatchRecorder<'a> {
     /// The tests' recorder: its lines into `lines`, over the scene state `scene`.
     #[cfg(test)]
     pub(crate) fn log(lines: &'a mut Vec<String>, scene: SceneState) -> BatchRecorder<'a> {
-        BatchRecorder { target: Target::Log(lines, scene) }
+        BatchRecorder { target: Target::Log(lines, Box::new(scene)) }
     }
 
     /// `f` on the 3D scene's draw state: the renderer's, or the test log's own.

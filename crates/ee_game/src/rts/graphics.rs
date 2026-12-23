@@ -490,10 +490,8 @@ pub fn render<C: GraphicsCpp>(
             if profile {
                 system.begin_present_profile();
             }
-            if show_scene {
-                if !c.lobby_shown() {
-                    c.show_frame(system);
-                }
+            if show_scene && !c.lobby_shown() {
+                c.show_frame(system);
             }
             #[cfg(all(feature = "test_profile", not(test)))]
             if profile {
