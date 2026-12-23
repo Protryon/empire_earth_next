@@ -495,7 +495,7 @@ pub trait UnitServices {
     fn sound_parameters(
         &mut self,
         unit: Option<UnitHandle>,
-        sound: u64,
+        sound: crate::ids::SoundObjectHandle,
         parameters: &mut [f32; 4],
         sim_world: &mut crate::World,
     );
@@ -579,7 +579,7 @@ pub trait UnitActions {
     fn play_frame_sound(
         &mut self,
         unit: Option<UnitHandle>,
-        sound: u64,
+        sound: crate::ids::SoundObjectHandle,
         parameters: &mut [f32; 4],
         sim_world: &mut crate::World,
     );
@@ -636,8 +636,18 @@ pub trait UnitActions {
         paused: bool,
         sim_world: &mut crate::World,
     );
-    fn model_sound1(&mut self, graphic: &AnimationModel, part: i64, sim_world: &mut crate::World) -> u64;
-    fn model_sound2(&mut self, graphic: &AnimationModel, part: i64, sim_world: &mut crate::World) -> u64;
+    fn model_sound1(
+        &mut self,
+        graphic: &AnimationModel,
+        part: i64,
+        sim_world: &mut crate::World,
+    ) -> Option<crate::ids::SoundObjectHandle>;
+    fn model_sound2(
+        &mut self,
+        graphic: &AnimationModel,
+        part: i64,
+        sim_world: &mut crate::World,
+    ) -> Option<crate::ids::SoundObjectHandle>;
     #[cfg(test)]
     fn set_foundation_model(&mut self, unit: Option<UnitHandle>, sim_world: &mut crate::World);
     #[cfg(test)]
@@ -2954,9 +2964,7 @@ fn animation_sound(
     } else {
         return;
     };
-    if sound == 0 {
-        return;
-    }
+    let Some(sound) = sound else { return };
     #[cfg(not(test))]
     super::audio::VoiceChange::Frame(sound).apply(h.world_owner(), unit, sim_world);
     #[cfg(test)]
@@ -3054,9 +3062,8 @@ impl RefundNotice {
                 .submit(owner, sim_world);
         }
         let catalog = &self.sounds;
-        let sound = catalog.handle(crate::game_ids::EESoundID::kSoundInsuranceCollected as u32);
-        if sound != 0 {
-            let volume = catalog.volume(sound as u64);
+        if let Some(sound) = catalog.handle(crate::game_ids::EESoundID::kSoundInsuranceCollected as u32) {
+            let volume = catalog.volume(sound);
             catalog.one_shot(owner, sound, [volume, 0., 1.], sim_world);
         }
     }

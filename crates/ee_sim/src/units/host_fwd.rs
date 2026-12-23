@@ -352,14 +352,10 @@ pub(super) fn placement_upgrade(world: &crate::World, player: i64, phase: Placem
         Placement::Origin(kind, center) => (kind, Some(center)),
         Placement::Finish(Creation::Unit { kind, .. }) => (kind, None),
         Placement::Finish(Creation::Building(unit)) => {
-            let creation_sound = if local {
-                crate::units::rec::unit_in(world, unit)
-                    .and_then(|u| world.upgrade(u.unit.mStats))
-                    .map_or(0, |u| u.links.mCreationSound.raw() as u64)
-            } else {
-                0
-            };
-            return PlacementUpgrade { origin: None, creation_sound: Some(audio::Cue::new(world, creation_sound)) };
+            let sound = crate::units::rec::unit_in(world, unit)
+                .filter(|_| local)
+                .and_then(|u| world.upgrade(u.unit.mStats)?.links.mCreationSound);
+            return PlacementUpgrade { origin: None, creation_sound: sound.map(|sound| audio::Cue::new(world, sound)) };
         }
     };
     let player = super::rec::order_player(world, player as usize);
@@ -375,8 +371,8 @@ pub(super) fn placement_upgrade(world: &crate::World, player: i64, phase: Placem
         let scale = class.and(upgrade).map_or(0., |u| u.fields.mScale);
         crate::units::hack::building_origin(point, scale, |x, y| map.tile(x, y).is_some())
     });
-    let creation_sound = player.map(|_| upgrade.filter(|_| local).map_or(0, |u| u.links.mCreationSound.raw() as u64));
-    PlacementUpgrade { origin, creation_sound: creation_sound.map(|id| audio::Cue::new(world, id)) }
+    let creation_sound = player.and(upgrade.filter(|_| local)).and_then(|u| u.links.mCreationSound);
+    PlacementUpgrade { origin, creation_sound: creation_sound.map(|sound| audio::Cue::new(world, sound)) }
 }
 
 impl RecordUpdate<i64> for crate::units::uh_body::Creation {
@@ -386,8 +382,7 @@ impl RecordUpdate<i64> for crate::units::uh_body::Creation {
         if let Self::Unit { unit, .. } = self {
             crate::units::uc_body::ready_placed_unit(world, unit);
         }
-        let cue = placement_upgrade(world, player, Placement::Finish(self)).creation_sound.expect("live player");
-        if cue.handle != 0 {
+        if let Some(cue) = placement_upgrade(world, player, Placement::Finish(self)).creation_sound {
             cue.queue(world, Playback::DefaultVolume);
         }
     }
@@ -496,16 +491,16 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
         graphic: &super::cu_body::AnimationModel,
         part: i64,
         _sim_world: &mut crate::World,
-    ) -> u64 {
-        graphic.graphics.part(graphic.handle, part as usize, crate::geom::graphic::Tags::Count).sounds[0] as u64
+    ) -> Option<crate::ids::SoundObjectHandle> {
+        graphic.graphics.part(graphic.handle, part as usize, crate::geom::graphic::Tags::Count).sounds[0]
     }
     fn model_sound2(
         &mut self,
         graphic: &super::cu_body::AnimationModel,
         part: i64,
         _sim_world: &mut crate::World,
-    ) -> u64 {
-        graphic.graphics.part(graphic.handle, part as usize, crate::geom::graphic::Tags::Count).sounds[1] as u64
+    ) -> Option<crate::ids::SoundObjectHandle> {
+        graphic.graphics.part(graphic.handle, part as usize, crate::geom::graphic::Tags::Count).sounds[1]
     }
     fn goal_queue_clear(&mut self, unit: Option<UnitHandle>, index: usize, sim_world: &mut crate::World) {
         crate::units::goals::clear_queue_in(crate::units::cu_body::CuHost::world_owner(self), unit, index, sim_world);

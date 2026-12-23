@@ -49,25 +49,25 @@ mod stubs {
     pub(crate) fn cx_set_velocity(_: UnitHandle, _: f32, _: &mut ee_sim::World) {
         unreachable!("no C++ in the tests")
     }
-    pub(crate) fn sound_object_get(_: u32) -> ee_sim::world::unit_class_fields::SoundObjectHandle {
+    pub(crate) fn sound_object_get(_: u32) -> Option<ee_sim::ids::SoundObjectHandle> {
         unreachable!("no C++ in the tests")
     }
-    pub(crate) fn so_play_node(_: ee_sim::world::unit_class_fields::SoundObjectHandle, _: [f32; 3]) -> P {
+    pub(crate) fn so_play_node(_: ee_sim::ids::SoundObjectHandle, _: [f32; 3]) -> P {
         unreachable!("no C++ in the tests")
     }
     pub(crate) fn so_play(
-        _: ee_sim::world::unit_class_fields::SoundObjectHandle,
+        _: ee_sim::ids::SoundObjectHandle,
         _: [f32; 3],
     ) -> Option<ee_audio::sound::managerobj::InstanceId> {
         unreachable!("no C++ in the tests")
     }
     pub(crate) fn so_play_once(
-        _: ee_sim::world::unit_class_fields::SoundObjectHandle,
+        _: ee_sim::ids::SoundObjectHandle,
         _: [f32; 3],
     ) -> Option<ee_audio::sound::managerobj::InstanceId> {
         unreachable!("no C++ in the tests")
     }
-    pub(crate) fn sound_unload_sample(_: ee_sim::world::unit_class_fields::SoundObjectHandle) {
+    pub(crate) fn sound_unload_sample(_: ee_sim::ids::SoundObjectHandle) {
         unreachable!("no C++ in the tests")
     }
     pub(crate) fn sound_stop(_: P) {
@@ -76,7 +76,7 @@ mod stubs {
     pub(crate) fn so_set_params(_: P, _: [f32; 3]) {
         unreachable!("no C++ in the tests")
     }
-    pub(crate) fn so_volume(_: ee_sim::world::unit_class_fields::SoundObjectHandle) -> f32 {
+    pub(crate) fn so_volume(_: ee_sim::ids::SoundObjectHandle) -> f32 {
         unreachable!("no C++ in the tests")
     }
 }
@@ -84,7 +84,7 @@ mod stubs {
 #[cfg(not(test))]
 mod imp {
     use ee_base::math::types::Ge3DPoint;
-    use ee_sim::world::unit_class_fields::SoundObjectHandle;
+    use ee_sim::ids::SoundObjectHandle;
 
     use super::super::records as rec;
     use super::super::{complex_cast, P};
@@ -198,7 +198,7 @@ mod imp {
         });
         rec::with_unit_mut(p, |rec| ee_sim::units::cu_inline::set_velocity(&mut rec.complex, bc, velocity), sim_world);
     }
-    pub(crate) fn sound_object_get(index: u32) -> SoundObjectHandle {
+    pub(crate) fn sound_object_get(index: u32) -> Option<SoundObjectHandle> {
         crate::preload_media::sound_get(index)
     }
     pub(crate) fn so_play_node(sound: SoundObjectHandle, [volume, pan, pitch]: [f32; 3]) -> P {

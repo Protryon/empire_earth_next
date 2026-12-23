@@ -204,7 +204,7 @@ fn native_graphics_link_by_position_and_keep_animation_timing() {
     );
     assert_eq!(fields.mSound1Frames[13], 11);
     assert_eq!(fields.mSound2Frames[13], u32::MAX);
-    assert_eq!(world.shared.sounds.handle(0), 0);
+    assert_eq!(world.shared.sounds.handle(0), None);
     assert!(world.install_native_graphics(&definitions).is_err());
     assert_eq!(world.data().media_handle(1), handle);
 }

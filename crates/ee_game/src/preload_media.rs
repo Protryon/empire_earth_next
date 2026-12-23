@@ -15,9 +15,8 @@ use ee_base::random::LcgRandom;
 use ee_base::ustring::ByteText;
 use ee_data::keys::KeyIssuer;
 use ee_data::media::MediaUse;
-use ee_sim::ids::SoundInstanceHandle;
+use ee_sim::ids::{SoundInstanceHandle, SoundObjectHandle};
 use ee_sim::units::audio::{Audio, SoundRecord, Sounds, VoiceAction};
-use ee_sim::world::unit_class_fields::SoundObjectHandle;
 
 use ee_data::tables::EeDataSoundFields;
 use ee_render::gfx::gobj_media::{self, GraphicMedia, GraphicMediaLoader, LoadedGraphic};
@@ -398,14 +397,14 @@ impl SoundTable {
         self.keys.push(self.issuer.issue());
     }
 
-    fn handle(&self, index: u32) -> SoundObjectHandle {
-        self.keys.get(index as usize).map_or(SoundObjectHandle::NONE, |key| SoundObjectHandle::from_raw(key.raw()))
+    fn handle(&self, index: u32) -> Option<SoundObjectHandle> {
+        SoundObjectHandle::from_raw(self.keys.get(index as usize)?.raw())
     }
 
     fn publish(&self, sounds: &ee_sim::units::audio::Sounds) {
         sounds.replace(self.rows.iter().zip(&self.keys).map(|(row, key)| {
             let sample = Arc::downgrade(&row.record);
-            (key.raw(), sample, row.filename.as_ref())
+            (SoundObjectHandle::from_raw(key.raw()).expect("an issued key"), sample, row.filename.as_ref())
         }));
     }
 
@@ -622,7 +621,7 @@ impl Voices {
         }
         let row = |handle| {
             let record = catalog.record(handle)?;
-            sound_obj(SoundObjectHandle::from_raw(handle)).filter(|sound| Arc::ptr_eq(&sound.record, &record))
+            sound_obj(handle).filter(|sound| Arc::ptr_eq(&sound.record, &record))
         };
         match request {
             Audio::OneShot { handle, params } => {
@@ -755,7 +754,7 @@ fn read_table<T>(
 }
 
 /// `EESoundObject::Get`: the sound at a table index, none past the end.
-pub(crate) fn sound_get(index: u32) -> SoundObjectHandle {
+pub(crate) fn sound_get(index: u32) -> Option<SoundObjectHandle> {
     database::sounds().handle(index)
 }
 
@@ -853,13 +852,13 @@ fn read_graphics(file: FileHandle, mut next: GraphicTable, loader: Arc<Loader>) 
             let sounds = ee_data::tables::graphic_object_fields(&record, &mut row.fields);
             for k in 0..sounds.sound1.len() {
                 let s1 = sound_get(sounds.sound1[k]);
-                row.sounds[0][k] = s1.raw();
-                if s1.is_null() {
+                row.sounds[0][k] = s1;
+                if s1.is_none() {
                     row.fields.mSound1Frames[k] = u32::MAX;
                 }
                 let s2 = sound_get(sounds.sound2[k]);
-                row.sounds[1][k] = s2.raw();
-                if s2.is_null() {
+                row.sounds[1][k] = s2;
+                if s2.is_none() {
                     row.fields.mSound2Frames[k] = u32::MAX;
                 }
             }
@@ -976,10 +975,14 @@ pub(crate) fn graphic_default_point(
     models.shared.map(|_| models.points.default_point)
 }
 
-pub(crate) fn graphic_sound(model: usize, second: bool, index: usize, sim_world: &ee_sim::World) -> SoundObjectHandle {
-    let Some(row) = sim_world.graphics().lookup(model) else { return SoundObjectHandle::NONE };
-    let sounds = &row.definition.sounds[usize::from(second)];
-    sounds.get(index).copied().map_or(SoundObjectHandle::NONE, SoundObjectHandle::from_raw)
+pub(crate) fn graphic_sound(
+    model: usize,
+    second: bool,
+    index: usize,
+    sim_world: &ee_sim::World,
+) -> Option<SoundObjectHandle> {
+    let row = sim_world.graphics().lookup(model)?;
+    row.definition.sounds[usize::from(second)].get(index).copied().flatten()
 }
 
 /// The definition of a registered graphic.
@@ -1033,17 +1036,15 @@ mod tests {
         let mut table = SoundTable::default();
         let fields = EeDataSoundFields { mVolume: 0.5, mCategory: 3, mLooping: true, ..Default::default() };
         table.push(Sound::new(Box::from(&b"first.wav"[..]), fields));
-        let key = table.handle(0);
+        let key = table.handle(0).unwrap();
         table.push(Sound::new(Box::from(&b"second.wav"[..]), fields));
-        assert!(!key.is_null());
-        assert_eq!(table.handle(0), key);
-        assert_ne!(table.handle(1), key);
-        assert!(table.handle(2).is_null());
-        assert!(table.lookup(SoundObjectHandle::NONE).is_none());
-        assert!(table.lookup(SoundObjectHandle::from_raw(usize::MAX)).is_none());
+        assert_eq!(table.handle(0), Some(key));
+        assert_ne!(table.handle(1), Some(key));
+        assert!(table.handle(2).is_none());
+        assert!(table.lookup(SoundObjectHandle::from_raw(usize::MAX).unwrap()).is_none());
         let sounds = ee_sim::units::audio::Sounds::default();
         table.publish(&sounds);
-        let pinned = sounds.record(key.raw()).unwrap();
+        let pinned = sounds.record(key).unwrap();
         let playing = table.lookup(key).unwrap();
         let weak = Arc::downgrade(&playing);
         let other = Arc::downgrade(&table.rows[1]);
@@ -1059,7 +1060,7 @@ mod tests {
         assert_eq!(pinned.snapshot().mVolume, 0.75);
         drop(pinned);
         assert!(weak.upgrade().is_none());
-        assert!(sounds.record(key.raw()).is_none());
+        assert!(sounds.record(key).is_none());
     }
 
     #[test]
@@ -1106,7 +1107,6 @@ mod tests {
     #[test]
     fn a_sound_that_is_not_loaded_has_no_sample_to_play_or_release() {
         // (its sample was 0, which is the first sound loaded: it played that one, and its release took a load from it)
-        assert_eq!(sound_sample_id(SoundObjectHandle::NONE), None);
         for name in [&b""[..], b"missing.wav"] {
             let sound = Sound::new(Box::from(name), EeDataSoundFields::default());
             assert_eq!(sound.sample(), None);
@@ -1298,14 +1298,14 @@ mod tests {
     #[test]
     fn a_graphic_part_reads_one_animation() {
         let mut row = GraphicDefinition::default();
-        row.sounds[0][3] = 15;
-        row.sounds[1][3] = 32;
+        row.sounds[0][3] = SoundObjectHandle::from_raw(15);
+        row.sounds[1][3] = SoundObjectHandle::from_raw(32);
         row.fields.mMediaIndex = 1;
         let mut table = GraphicTable::default();
         let handle = table.push(row) as u64;
-        assert_eq!(table.part(handle, usize::MAX, Tags::Count).sounds, [0, 0]);
+        assert_eq!(table.part(handle, usize::MAX, Tags::Count).sounds, [None, None]);
         let part = table.part(handle, 3, Tags::WeaponWithTurrets);
-        assert_eq!(part.sounds, [15, 32]);
+        assert_eq!(part.sounds, [15, 32].map(SoundObjectHandle::from_raw));
         assert_eq!(part.tag_count, None);
         assert!(part.points.is_empty());
     }
@@ -1433,9 +1433,8 @@ mod tests {
     #[test]
     fn empty_debug_selections_do_not_touch_records() {
         let world = &ee_sim::World::new();
-        assert!(graphic_sound(0, true, 13, world).is_null());
+        assert!(graphic_sound(0, true, 13, world).is_none());
         assert!(graphic_default_point(0, world).is_none());
-        sound_set_volume(SoundObjectHandle::NONE, 0.5);
     }
 
     #[test]

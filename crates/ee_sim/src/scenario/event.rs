@@ -11,7 +11,7 @@
 // the C++ member names; c_long/c_ulong are 32 bits on Windows
 #![allow(non_snake_case, clippy::unnecessary_cast)]
 
-use crate::ids::{PlayerHandle, StatsHandle, TechNodeId, UnitClassHandle, UnitHandle};
+use crate::ids::{PlayerHandle, SoundObjectHandle, StatsHandle, TechNodeId, UnitClassHandle, UnitHandle};
 use std::num::NonZeroUsize;
 use std::os::raw::c_uchar;
 use std::sync::{
@@ -27,10 +27,10 @@ use crate::tech::effects::{
 use crate::tech::nodes::{ActiveTree, BoundTree, PlayerTechnology};
 use crate::units::cu_life::AnimationProgress;
 use crate::units::player::PlayerQuery;
-use crate::units::upgrade_media::MediaSlot;
+use crate::units::upgrade_media::{MediaLink, SoundSlot};
 use crate::world::player_fields::EeUnitsPlayerFields;
 use crate::world::stats_fields::EeUnitsUnitClassUpgradeFields;
-use crate::world::unit_class_fields::EeUnitsUnitClassFields;
+use crate::world::unit_class_fields::{ButtonHandle, EeUnitsUnitClassFields, GraphicObjectHandle};
 
 /// The kind of effect that sets a unit's model.
 const UNIT_MODEL: i32 = 6;
@@ -642,7 +642,7 @@ pub trait EventEffects {
     fn sight(&mut self, unit: UnitHandle, on: bool, sim_world: &mut crate::World);
     fn set_flight(&mut self, unit: UnitHandle, value: i32, sim_world: &mut crate::World);
     fn set_hit_points(&mut self, unit: UnitHandle, value: i32, sim_world: &mut crate::World);
-    fn class_media(&mut self, upgrade: StatsHandle, slot: MediaSlot, value: NonZeroUsize, sim_world: &mut crate::World);
+    fn class_media(&mut self, upgrade: StatsHandle, link: MediaLink, sim_world: &mut crate::World);
     fn refresh_group(&mut self, group: usize, sim_world: &mut crate::World);
     fn background(&mut self, sim_world: &mut crate::World);
     fn swap_graphic(
@@ -723,7 +723,7 @@ enum EventAction {
     RefreshBackground,
     Research(TreeTarget<TechNodeId>),
     Button { player: PlayerHandle, asset: NonZeroUsize, target: Option<ClassMedia> },
-    UnitSound(EventMedia, NonZeroUsize),
+    UnitSound(EventMedia, SoundObjectHandle),
     Convert,
 }
 
@@ -941,8 +941,8 @@ pub trait EvHost: EventEffects {
 /// Scenario edits share one borrow of the upgrade, player, class and
 /// unit-set tables. Effects that invoke gameplay code finish this borrow first.
 pub trait EventEdits {
-    fn sound_handle(&self, index: i32) -> Option<NonZeroUsize>;
-    fn queue_sound(&mut self, sound: NonZeroUsize);
+    fn sound_handle(&self, index: i32) -> Option<SoundObjectHandle>;
+    fn queue_sound(&mut self, sound: SoundObjectHandle);
     /// Changes the button of a technology. Answers the class it makes, as the player has it.
     fn set_button(&mut self, node: TechNodeId, player: PlayerHandle, index: u32) -> Option<ClassMedia>;
     fn set_tree_media(&mut self, player: PlayerHandle, media: i32);
@@ -978,18 +978,18 @@ impl ClassTarget {
 }
 
 impl EventEdits for crate::World {
-    fn sound_handle(&self, index: i32) -> Option<NonZeroUsize> {
+    fn sound_handle(&self, index: i32) -> Option<SoundObjectHandle> {
         if self.native_restore {
             return None;
         }
-        NonZeroUsize::new(self.shared.sounds.handle(index as u32))
+        self.shared.sounds.handle(index as u32)
     }
-    fn queue_sound(&mut self, sound: NonZeroUsize) {
+    fn queue_sound(&mut self, sound: SoundObjectHandle) {
         self.scenario_sound(sound);
     }
     fn set_button(&mut self, node: TechNodeId, player: PlayerHandle, index: u32) -> Option<ClassMedia> {
         let new = self.data.button_handle(index as usize);
-        self.tech_mut().fields_mut(node).mButton = crate::world::unit_class_fields::ButtonHandle::from_raw(new);
+        self.tech_mut().fields_mut(node).mButton = ButtonHandle::from_raw(new);
         let id = self.tech().node_data(node).expect("live node data").fields.mUnitClass as u32;
         self.unit_classes().at(id as usize).map(|class| ClassMedia::read(self, player, class.into()))
     }
@@ -1222,7 +1222,7 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
         if let Some(target) = target {
             let class = target.class.handle;
             if let Some(slot) = target.active {
-                self.h.class_media(slot, MediaSlot::Button, button, sim_world);
+                self.h.class_media(slot, MediaLink::Button(ButtonHandle::from_raw(button.get())), sim_world);
             }
             if !self.h.loading(sim_world) && Some(p) == self.h.current_player(sim_world) {
                 let target = GroupClass { player: p, class };
@@ -1242,7 +1242,7 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
         let EventMedia { target, upgrade, old_model: old, model: Some(model), scale } = media else { return 9 };
         let class = target.class.handle;
         if let Some(slot) = target.active {
-            self.h.class_media(slot, MediaSlot::Model, model, sim_world);
+            self.h.class_media(slot, MediaLink::Model(GraphicObjectHandle::from_raw(model.get())), sim_world);
         }
         let mut walk = RosterWalk::Linked { player: p, previous: None };
         while let Some(progress) =
@@ -1261,21 +1261,21 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
         &mut self,
         e: &EeScenarioEvEffect,
         media: EventMedia,
-        sound: NonZeroUsize,
+        sound: SoundObjectHandle,
         sim_world: &mut crate::World,
     ) -> i32 {
         let EventMedia { target, .. } = media;
         let slot = match e.mKind {
-            0xf => MediaSlot::AcknowledgeFirst,
-            0x10 => MediaSlot::Creation,
-            0x11 => MediaSlot::Death,
-            0x12 => MediaSlot::SelectionFirst,
-            0x14 => MediaSlot::AcknowledgeSecond,
-            0x15 => MediaSlot::SelectionSecond,
+            0xf => SoundSlot::AcknowledgeFirst,
+            0x10 => SoundSlot::Creation,
+            0x11 => SoundSlot::Death,
+            0x12 => SoundSlot::SelectionFirst,
+            0x14 => SoundSlot::AcknowledgeSecond,
+            0x15 => SoundSlot::SelectionSecond,
             _ => return 0,
         };
         if let Some(upgrade) = target.active {
-            self.h.class_media(upgrade, slot, sound, sim_world);
+            self.h.class_media(upgrade, MediaLink::Sound(slot, sound), sim_world);
         }
         0
     }

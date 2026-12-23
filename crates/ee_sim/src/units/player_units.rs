@@ -2169,8 +2169,9 @@ pub(super) fn update_free_unit_power(
                 }
             }
             Break(FreeUnitAction::Announce(sounds)) => {
-                let sound = sounds.handle(crate::game_ids::EESoundID::kSoundSlavery as u32);
-                sounds.play(owner, sound, super::audio::Playback::Once([1., 0., 1.]), sim_world);
+                if let Some(sound) = sounds.handle(crate::game_ids::EESoundID::kSoundSlavery as u32) {
+                    sounds.play(owner, sound, super::audio::Playback::Once([1., 0., 1.]), sim_world);
+                }
                 FreeUnitPower::Extend
             }
         };

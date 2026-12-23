@@ -17,13 +17,13 @@ pub struct GraphicDefinition {
     pub fields: EeDataGraphicObjectFields,
     /// The files of its models and textures.
     pub names: Box<[Box<[u8]>; GRAPHIC_NAMES]>,
-    /// The two sounds of each animation (0: none).
-    pub sounds: [[usize; PARTS]; 2],
+    /// The two sounds of each animation .
+    pub sounds: [[Option<crate::ids::SoundObjectHandle>; PARTS]; 2],
 }
 
 impl Default for GraphicDefinition {
     fn default() -> Self {
-        Self { fields: ee_data::tables::graphic_object_default(), names: Box::default(), sounds: [[0; PARTS]; 2] }
+        Self { fields: ee_data::tables::graphic_object_default(), names: Box::default(), sounds: [[None; PARTS]; 2] }
     }
 }
 
@@ -331,7 +331,7 @@ fn part_snapshot(row: &GraphicRow, animation: usize, tags: Tags) -> GraphicPart 
         Tags::Kind(kind) => models.tags.find(model?, kind),
     });
     let scan = models.map(|models| models.points).unwrap_or_default();
-    let sounds = row.definition.sounds.map(|v| v.get(animation).copied().unwrap_or_default() as u64);
+    let sounds = row.definition.sounds.map(|v| v.get(animation).copied().flatten());
     let points = match (tags, list) {
         (Tags::Count, _) | (_, None) => Vec::new(),
         (_, Some(list)) => list.points().iter().map(|p| (p.model, p.index)).collect(),

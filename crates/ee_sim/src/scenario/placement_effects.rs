@@ -224,7 +224,7 @@ impl UnitMutation for Creation {
 #[derive(Default)]
 struct CreatedUnit {
     id: u32,
-    sound: usize,
+    sound: Option<crate::ids::SoundObjectHandle>,
     owner: Option<u32>,
 }
 
@@ -317,7 +317,7 @@ impl<'a> CreationView<'a> {
     fn created_unit(&self, unit: Option<UnitHandle>) -> CreatedUnit {
         let world = self.0;
         let Some(u) = world.units().get_by_handle(unit) else { return CreatedUnit::default() };
-        let sound = u.unit.mStats.and_then(|h| world.upgrade(h)).map_or(0, |up| up.links.mCreationSound.raw());
+        let sound = u.unit.mStats.and_then(|h| world.upgrade(h)).and_then(|up| up.links.mCreationSound);
         let owner = u.rts.mPlayer.and_then(|id| world.player(id)).map(|p| p.rts.mPlayerID);
         CreatedUnit { id: u.rts.mUnitID, sound, owner }
     }
@@ -970,13 +970,14 @@ mod live {
                     if !batch {
                         run.state.lists().created.push(id);
                     }
-                    if sound != 0
-                        && owner.is_some_and(|owner| {
+                    let heard = sound.filter(|_| {
+                        owner.is_some_and(|owner| {
                             owner
                                 == crate::scenario::player_effects::PlayerEffects::current_player(host, sim_world)
                                     as u32
                         })
-                    {
+                    });
+                    if let Some(sound) = heard {
                         scene.session().shared.sounds.play(
                             scene.owner(),
                             sound,

@@ -296,7 +296,7 @@ impl Pending<'_> {
 pub mod game {
     use super::*;
     use crate::units::script::Script;
-    use crate::world::unit_class_fields::{ButtonHandle, GraphicObjectHandle, SoundObjectHandle, UpgradeDataHandle};
+    use crate::world::unit_class_fields::{ButtonHandle, GraphicObjectHandle, UpgradeDataHandle};
 
     impl<'a> Pending<'a> {
         pub fn script_name(&self) -> &[u8] {
@@ -311,7 +311,7 @@ pub mod game {
             let tech = world.tech();
             let epoch = tech.tree_get(tree, row.technology()).map(|node| tech.fields(node).mEpoch);
             let upgrade = world.data.upgrade_handle(row.integer(offset_of!(D, mUpgradeTableIndex)) as usize);
-            let sound = |id| SoundObjectHandle::from_raw(world.shared.sounds.handle(id));
+            let sound = |id| world.shared.sounds.handle(id);
             let mut links = crate::world::unit_class_fields::EeUnitsUnitClassLinks {
                 mButton: ButtonHandle::from_index(&world.data, media.button),
                 mModel: GraphicObjectHandle::from_media_index(&world.data, media.graphic),

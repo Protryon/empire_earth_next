@@ -22,7 +22,7 @@ struct Fake {
     hp: Vec<(u64, i32)>,
     sight: Vec<(u64, bool)>,
     buttons: Vec<(TechNodeId, u32)>,
-    media: Vec<(crate::ids::StatsHandle, MediaSlot, usize)>,
+    media: Vec<(crate::ids::StatsHandle, MediaLink)>,
     groups: Vec<usize>,
     paths: Vec<u32>,
     path_members: Vec<u32>,
@@ -95,14 +95,8 @@ impl EventEffects for Fake {
     fn set_hit_points(&mut self, unit: UnitHandle, value: i32, _sim_world: &mut crate::World) {
         self.hp.push((unit.raw_u64(), value))
     }
-    fn class_media(
-        &mut self,
-        upgrade: crate::ids::StatsHandle,
-        slot: MediaSlot,
-        value: NonZeroUsize,
-        _sim_world: &mut crate::World,
-    ) {
-        self.media.push((upgrade, slot, value.get()))
+    fn class_media(&mut self, upgrade: crate::ids::StatsHandle, link: MediaLink, _sim_world: &mut crate::World) {
+        self.media.push((upgrade, link))
     }
     fn refresh_group(&mut self, group: usize, _: &mut crate::World) {
         self.groups.push(group)
@@ -270,10 +264,10 @@ impl EventRoster for Fake {
     }
 }
 impl EventEdits for Fake {
-    fn sound_handle(&self, _index: i32) -> Option<NonZeroUsize> {
+    fn sound_handle(&self, _index: i32) -> Option<crate::ids::SoundObjectHandle> {
         None
     }
-    fn queue_sound(&mut self, _: NonZeroUsize) {
+    fn queue_sound(&mut self, _: crate::ids::SoundObjectHandle) {
         panic!("missing sound")
     }
     fn set_button(&mut self, node: TechNodeId, player: PlayerHandle, index: u32) -> Option<ClassMedia> {
@@ -917,7 +911,7 @@ fn the_button_refreshes_the_local_players_groups_of_the_class() {
     assert_eq!(h.buttons, [(node, 4)]);
     assert_eq!(h.media.len(), 1);
     assert_eq!(Some(h.media[0].0), UPGRADE);
-    assert_eq!((h.media[0].1, h.media[0].2), (MediaSlot::Button, 0x60));
+    assert_eq!(h.media[0].1, MediaLink::Button(crate::world::unit_class_fields::ButtonHandle::from_raw(0x60)));
     assert_eq!(h.groups, (1..=20).collect::<Vec<_>>());
     h.button = 0;
     assert_eq!(trigger(&mut h, 0, 1, 0, Some(PLAYER), None, sim_world), 9);
@@ -1270,7 +1264,9 @@ fn event_sound_is_queued_once_with_the_selected_slots_catalog() {
     use std::sync::Arc;
     let mut world = crate::World::new();
     let row = Arc::new(crate::units::audio::SoundRecord::new(Default::default()));
-    world.shared.sounds.replace([(27, Arc::downgrade(&row), b"event.wav".as_slice())].into_iter());
+    world.shared.sounds.replace(
+        [(crate::ids::SoundObjectHandle::fixture(27), Arc::downgrade(&row), b"event.wav".as_slice())].into_iter(),
+    );
     let step = EventStep { key: 0, effect: Some(effect(11, 0)), enabled: true };
     let run = |world: &mut crate::World, loading| step.prepare(world, EventContext { player: None, loading }, 0).action;
     world.native_restore = true;
@@ -1285,7 +1281,7 @@ fn event_sound_is_queued_once_with_the_selected_slots_catalog() {
     world.shared.sounds.replace(std::iter::empty());
     assert!(matches!(run(&mut world, false), EventAction::Return(9)));
     let outputs = world.take_outputs().unwrap();
-    assert!(matches!(&outputs[..], [Output::ScenarioSound(sound)] if sound.get() == 27));
+    assert!(matches!(&outputs[..], [Output::ScenarioSound(sound)] if sound.raw() == 27));
 }
 
 fn compiled_event(id: u32, indices: &[i32]) -> Vec<u8> {

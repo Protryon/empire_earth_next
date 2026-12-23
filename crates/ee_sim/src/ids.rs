@@ -458,6 +458,8 @@ define_opaque_handle! {
     FormationHandle;
     /// Logical voice ID issued by this world, independent of the sound device.
     SoundInstanceHandle;
+    /// A row of the sound table.
+    SoundObjectHandle;
 }
 
 impl UnitHandle {

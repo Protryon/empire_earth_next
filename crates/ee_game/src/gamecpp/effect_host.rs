@@ -356,7 +356,7 @@ fn farm_opacity(token: EffectScope<'_>, ask: &EeGfxEffectAsk, opacity: f32, sim_
 
 /// Missing media leaves the old slot alone. A failed playback clears it.
 fn storm_sample(id: u32) -> Option<Option<SoundNode>> {
-    let row = crate::preload_media::sound_obj(crate::preload_media::sound_get(id))?;
+    let row = crate::preload_media::sound_obj(crate::preload_media::sound_get(id)?)?;
     let sample = row.sample();
     let fields = row.fields();
     let node = ee_audio::sound::managerobj::current()

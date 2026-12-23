@@ -52,8 +52,7 @@ impl Edit {
                 {
                     use crate::units::{audio, cu_records::RecordQuery, unit_queries::DispatchClass};
                     let world = &mut *step.world;
-                    let sound = world.shared.sounds.handle(crate::game_ids::EESoundID::kSoundGate as u32) as u64;
-                    if sound != 0 {
+                    if let Some(sound) = world.shared.sounds.handle(crate::game_ids::EESoundID::kSoundGate as u32) {
                         let params =
                             crate::units::uck_dispatch::SoundClass(DispatchClass::Given(action.host.class), sound)
                                 .resolve(world, step.handle);
@@ -70,8 +69,7 @@ impl Edit {
                 {
                     use crate::units::{audio, cu_records::RecordQuery, unit_queries::DispatchClass};
                     let world = &mut *step.world;
-                    let cue = audio::UnitCue::Death.resolve(world, step.handle);
-                    if cue.handle != 0 {
+                    if let Some(cue) = audio::UnitCue::Death.resolve(world, step.handle) {
                         action.note(ActionNote::DeathSound, 0, 0, world);
                         let params =
                             crate::units::uck_dispatch::SoundClass(DispatchClass::Given(action.host.class), cue.handle)

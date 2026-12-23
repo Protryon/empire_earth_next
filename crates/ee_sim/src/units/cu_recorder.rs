@@ -662,11 +662,11 @@ impl<H: CuHost + ?Sized> UnitServices for H {
     fn sound_parameters(
         &mut self,
         unit: Option<UnitHandle>,
-        sound: u64,
+        sound: crate::ids::SoundObjectHandle,
         parameters: &mut [f32; 4],
         sim_world: &mut crate::World,
     ) {
-        self.record(Trace::SoundParameters, unit, sound, 0, 0, parameters, sim_world);
+        self.record(Trace::SoundParameters, unit, sound.raw_u64(), 0, 0, parameters, sim_world);
     }
     fn swim_animation(&mut self, unit: Option<UnitHandle>, sim_world: &crate::World) -> Option<(bool, i64)> {
         if self.record(Trace::HasSwimAnimation, unit, 0, 0, 0, &mut [0.0; 4], sim_world) == 0 {
@@ -829,11 +829,11 @@ impl<H: CuHost + ?Sized> UnitActions for H {
     fn play_frame_sound(
         &mut self,
         unit: Option<UnitHandle>,
-        sound: u64,
+        sound: crate::ids::SoundObjectHandle,
         parameters: &mut [f32; 4],
         sim_world: &mut crate::World,
     ) {
-        self.record(Trace::PlayFrameSound, unit, sound, 0, 0, parameters, sim_world);
+        self.record(Trace::PlayFrameSound, unit, sound.raw_u64(), 0, 0, parameters, sim_world);
     }
     fn clear_model(&mut self, unit: Option<UnitHandle>, sim_world: &mut crate::World) {
         self.record(Trace::ClearModel, unit, 0, 0, 0, &mut [0.0; 4], sim_world);
@@ -962,11 +962,37 @@ impl<H: CuHost + ?Sized> UnitActions for H {
         self.write_record(unit, Change::Field(Field::ClearAnimationTime), sim_world);
         self.write_record(unit, Change::Field(Field::PauseAnimation(paused)), sim_world);
     }
-    fn model_sound1(&mut self, graphic: &super::AnimationModel, part: i64, sim_world: &mut crate::World) -> u64 {
-        self.record(Trace::ModelSound1, None, graphic.handle, part, 0, &mut [0.0; 4], sim_world) as u64
+    fn model_sound1(
+        &mut self,
+        graphic: &super::AnimationModel,
+        part: i64,
+        sim_world: &mut crate::World,
+    ) -> Option<crate::ids::SoundObjectHandle> {
+        crate::ids::SoundObjectHandle::from_u64(self.record(
+            Trace::ModelSound1,
+            None,
+            graphic.handle,
+            part,
+            0,
+            &mut [0.0; 4],
+            sim_world,
+        ) as u64)
     }
-    fn model_sound2(&mut self, graphic: &super::AnimationModel, part: i64, sim_world: &mut crate::World) -> u64 {
-        self.record(Trace::ModelSound2, None, graphic.handle, part, 0, &mut [0.0; 4], sim_world) as u64
+    fn model_sound2(
+        &mut self,
+        graphic: &super::AnimationModel,
+        part: i64,
+        sim_world: &mut crate::World,
+    ) -> Option<crate::ids::SoundObjectHandle> {
+        crate::ids::SoundObjectHandle::from_u64(self.record(
+            Trace::ModelSound2,
+            None,
+            graphic.handle,
+            part,
+            0,
+            &mut [0.0; 4],
+            sim_world,
+        ) as u64)
     }
     fn set_foundation_model(&mut self, unit: Option<UnitHandle>, sim_world: &mut crate::World) {
         self.record(Trace::SetFoundationModel, unit, 0, 0, 0, &mut [0.0; 4], sim_world);

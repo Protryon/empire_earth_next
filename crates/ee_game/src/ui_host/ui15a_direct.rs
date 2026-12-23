@@ -126,10 +126,10 @@ pub(crate) fn cem_archive_find(
 
 // ---- sounds (EEScreens.cpp)
 
-use ee_sim::world::unit_class_fields::SoundObjectHandle;
+use ee_sim::ids::SoundObjectHandle;
 
 /// `EESoundObject::Get(id)`.
-pub(crate) fn sound_object(id: u32) -> SoundObjectHandle {
+pub(crate) fn sound_object(id: u32) -> Option<SoundObjectHandle> {
     preload_media::sound_get(id)
 }
 
@@ -148,7 +148,7 @@ pub(crate) fn sound_play(sound: SoundObjectHandle) {
 }
 
 /// `EESoundObject::Get(kSoundHotKeyAlarm)`.
-pub(crate) fn sound_hot_key_alarm() -> SoundObjectHandle {
+pub(crate) fn sound_hot_key_alarm() -> Option<SoundObjectHandle> {
     sound_object(ee_sim::game_ids::EESoundID::kSoundHotKeyAlarm as u32)
 }
 
@@ -474,7 +474,9 @@ pub(crate) fn sc_dsu_sound10(sim_world: &ee_sim::World) {
 
 /// `EEScratch<EESoundObject*>(kScratchDebugSound)->SetVolume(volume)`.
 pub(crate) fn sc_dsu_volume(volume: f32) {
-    preload_media::sound_set_volume(slots::kept().debug_sound, volume);
+    if let Some(sound) = slots::kept().debug_sound {
+        preload_media::sound_set_volume(sound, volume);
+    }
 }
 
 /// Loads the campaign named `campaign` as the active one.

@@ -542,8 +542,9 @@ pub fn msg_start_loading(
 /// The simulation only returns a rejection for the local owner. Even a
 /// rejection without a reason plays the button sound.
 pub(crate) fn improvement_feedback(bytes: &[u8]) {
-    let button = super::gameops_direct::sound_object_get(SOUND_BUTTON2 as u32);
-    super::gameops_direct::so_play_once(button, [1.0, 0.0, 1.0]);
+    if let Some(button) = super::gameops_direct::sound_object_get(SOUND_BUTTON2 as u32) {
+        super::gameops_direct::so_play_once(button, [1.0, 0.0, 1.0]);
+    }
     if !bytes.is_empty() {
         wstr::add_chat_text(bytes);
     }
@@ -724,13 +725,10 @@ pub fn msg_world_act(m: P, command: WorldCommand, owner: &crate::sim_world::Worl
             let mut line = wstr::bytes(kind.0);
             line.extend_from_slice(&super::mrecord::string(m));
             wstr::add_chat_player_line(Some(sender), &line, sim_world);
-            let sound = if sender != local {
-                crate::gamecpp::gameops_direct::sound_object_get(SOUND_INCOMING_CHAT as u32)
-            } else {
-                ee_sim::world::unit_class_fields::SoundObjectHandle::NONE
-            };
-            if !sound.is_null() {
-                md::sound_play(sound);
+            if sender != local {
+                if let Some(sound) = crate::gamecpp::gameops_direct::sound_object_get(SOUND_INCOMING_CHAT as u32) {
+                    md::sound_play(sound);
+                }
             }
         }
         WorldCommand::LastChat => {
@@ -786,8 +784,7 @@ pub fn msg_chat_text(text: ChatText, unless_empty: bool) {
 
 /// Play a loaded notice sound.
 pub fn msg_sound(cue: MessageSound) {
-    let sound = crate::gamecpp::gameops_direct::sound_object_get(message_sound_id(cue) as u32);
-    if !sound.is_null() {
+    if let Some(sound) = crate::gamecpp::gameops_direct::sound_object_get(message_sound_id(cue) as u32) {
         md::sound_play(sound);
     }
 }

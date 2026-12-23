@@ -1582,10 +1582,7 @@ impl DeathMedia {
                 return Self::Effect(effect);
             }
         }
-        let sound = super::audio::UnitCue::Death.handle(world, unit);
-        if sound == 0 {
-            return Self::Done;
-        }
+        let Some(sound) = super::audio::UnitCue::Death.handle(world, unit) else { return Self::Done };
         let params = super::uck_dispatch::SpatialSound::read(
             world,
             unit,
@@ -1617,14 +1614,11 @@ pub fn unit_died<H: PlacementHost + ?Sized>(
             DeathMedia::Done
         } else if let Some(effect) = h.class_profile(class, sim_world).death_effect.filter(|_| !after_effect) {
             DeathMedia::Effect(effect)
-        } else {
-            let cue = h.death_sound(unit);
+        } else if let Some(cue) = h.death_sound(unit) {
             let sound = cue.handle;
-            if sound == 0 {
-                DeathMedia::Done
-            } else {
-                DeathMedia::Sound(cue, h.sound_parameters(UnitSound { class, unit, sound }, sim_world))
-            }
+            DeathMedia::Sound(cue, h.sound_parameters(UnitSound { class, unit, sound }, sim_world))
+        } else {
+            DeathMedia::Done
         };
         match media {
             DeathMedia::Effect(effect) => {

@@ -354,7 +354,7 @@ impl CastAdmission {
             }
             (kind::DROP_OBJECT, None) => {
                 let at = links.launch_drop(owner, class.effects[0], capture, sim_world);
-                if class.sounds[0] != 0 {
+                if class.sounds[0].is_some() {
                     OrderMedia::StartAt { handle, at }.emit(owner, sim_world);
                 }
                 true
@@ -385,7 +385,7 @@ impl CastAdmission {
             }
             (_, Some(CastLaunch::Morale(effect))) => {
                 sim_world.active_casts.head_mut(handle).links.mEffectHandle.mValue = effect;
-                if class.sounds[0] != 0 {
+                if class.sounds[0].is_some() {
                     OrderMedia::StartSound { handle }.emit(owner, sim_world);
                 }
                 true

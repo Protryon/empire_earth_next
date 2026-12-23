@@ -364,19 +364,21 @@ fn the_media_steps_keep_each_class_order() {
     use ClassAsset::*;
     let effects = [1, 2, 3, 4].map(GraphicEffectId::from_handle);
     let [e1, e2, e3, e4] = effects.map(|effect| Effect(effect.unwrap()));
-    let snapshot = |kind| ClassSnapshot { kind, effects, sounds: [5, 6], unit_class: 7, ..Default::default() };
+    let [s1, s2] = [5, 6].map(crate::ids::SoundObjectHandle::fixture);
+    let snapshot =
+        |kind| ClassSnapshot { kind, effects, sounds: [Some(s1), Some(s2)], unit_class: 7, ..Default::default() };
     let assets = |kind| snapshot(kind).assets().collect::<Vec<_>>();
     let release = |kind| snapshot(kind).releases();
-    assert_eq!(assets(kind::EARTHQUAKE), [e2, e1, Sound(5)]);
-    assert_eq!(assets(kind::MORALE), [e1, Sound(5), Sound(6)]);
-    assert_eq!(assets(kind::TELEPORT), [e2, e1, Sound(5), Sound(6)]);
-    assert_eq!(assets(kind::HURRICANE), [e2, e3, Sound(5), Unit(7), Buttons(7)]);
-    assert_eq!(assets(kind::METEOR_STORM), [Sound(5), Unit(7)]);
-    assert_eq!(assets(kind::VOLCANO), [e1, e2, e3, e4, Sound(5), Unit(7), Buttons(7)]);
+    assert_eq!(assets(kind::EARTHQUAKE), [e2, e1, Sound(s1)]);
+    assert_eq!(assets(kind::MORALE), [e1, Sound(s1), Sound(s2)]);
+    assert_eq!(assets(kind::TELEPORT), [e2, e1, Sound(s1), Sound(s2)]);
+    assert_eq!(assets(kind::HURRICANE), [e2, e3, Sound(s1), Unit(7), Buttons(7)]);
+    assert_eq!(assets(kind::METEOR_STORM), [Sound(s1), Unit(7)]);
+    assert_eq!(assets(kind::VOLCANO), [e1, e2, e3, e4, Sound(s1), Unit(7), Buttons(7)]);
     assert!(assets(kind::LINE_OF_SIGHT).is_empty());
     assert_eq!(release(kind::METEOR_STORM), None);
     assert_eq!(release(kind::HURRICANE), None);
-    assert_eq!(release(kind::VOLCANO), Some(Release::Sample(5)));
+    assert_eq!(release(kind::VOLCANO), Some(Release::Sample(s1)));
     assert_eq!(release(kind::FIRE), Some(Release::Functor));
     assert_eq!(release(kind::AE_MIND_CONTROL), Some(Release::Functor));
 }

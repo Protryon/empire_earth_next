@@ -907,7 +907,7 @@ impl EditorHost for CommandContext<'_> {
         send_unit_event(tab, UnitEvent::ShowUnit(Some(unit)), world);
     }
     fn button_sound(&mut self, sound: EESoundID) {
-        let sample = crate::preload_media::sound_sample_id(crate::preload_media::sound_get(sound as u32));
+        let sample = crate::preload_media::sound_get(sound as u32).and_then(crate::preload_media::sound_sample_id);
         if let (Some(manager), Some(sample)) = (ee_audio::sound::managerobj::current(), sample) {
             manager.play(sample, 1.0, 0.0, 1.0, false);
         }

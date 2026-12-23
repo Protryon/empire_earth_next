@@ -1220,8 +1220,7 @@ fn load_database(
     verify(!file.is_null(), 0x4b4);
     super::ambient_io::game_load(file);
     super::file_spec_delete(file);
-    let alarm = crate::gamecpp::gameops_direct::sound_object_get(SOUND_HOT_KEY_ALARM as u32);
-    if !alarm.is_null() {
+    if let Some(alarm) = crate::gamecpp::gameops_direct::sound_object_get(SOUND_HOT_KEY_ALARM as u32) {
         crate::preload_media::sound_use(alarm, true);
     }
     sort_effect_media(shared, database::data().media.iter().copied());
@@ -1300,8 +1299,7 @@ fn delete_database(
     super::app_direct::path_manager_call(3, sim_world, cell);
     crate::rts::tile::release_unit_list_pool();
     ee_sim::units::uc_rest::game::release_unit_database(sim_world);
-    let alarm = crate::gamecpp::gameops_direct::sound_object_get(962);
-    if !alarm.is_null() {
+    if let Some(alarm) = crate::gamecpp::gameops_direct::sound_object_get(962) {
         crate::preload_media::sound_use(alarm, false);
     }
     super::db_media::animal_unload();

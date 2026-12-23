@@ -602,7 +602,7 @@ pub struct DeathSpawn {
 pub struct UnitSound {
     pub class: Option<UnitClassHandle>,
     pub unit: Option<UnitHandle>,
-    pub sound: u64,
+    pub sound: crate::ids::SoundObjectHandle,
 }
 
 /// Placement owns its inputs. Terrain edits resolve the published map again
@@ -761,7 +761,7 @@ fn refresh_phase(id: u32, tick: u32) -> bool {
     id % 3 == tick % 3
 }
 
-fn scheduled_sound(world: &crate::World, unit: UnitRef) -> Option<u64> {
+fn scheduled_sound(world: &crate::World, unit: UnitRef) -> Option<crate::ids::SoundObjectHandle> {
     let u = unit.get_in(world.units())?;
     let current = u.complex.mSound.filter(|_| !world.shared.sounds.unheard())?;
     let tick = world.simulation_clock().map_or(0, |p| p.mNumTicksDone);
@@ -779,7 +779,7 @@ fn scheduled_sound(world: &crate::World, unit: UnitRef) -> Option<u64> {
         .graphics()
         .part(graphic.raw() as u64, u.complex.mAnimation as usize, crate::geom::graphic::Tags::Count)
         .sounds;
-    sounds.into_iter().find(|&s| s != 0 && audio.catalog.sample_id(s as usize).unwrap_or(u32::MAX) == sample)
+    sounds.into_iter().flatten().find(|&s| audio.catalog.sample_id(s).unwrap_or(u32::MAX) == sample)
 }
 
 fn refresh_voice(world: &mut crate::World, unit: UnitRef, class: Option<UnitClassHandle>) -> bool {
@@ -953,7 +953,7 @@ pub trait UcHost {
                     let sample = self.playing_sample(&audio);
                     let sounds = self.model_sounds(unit, None);
                     if let Some(sound) =
-                        sounds.into_iter().find(|&s| s != 0 && self.sample_id(&audio.catalog, s) == sample)
+                        sounds.into_iter().flatten().find(|&s| self.sample_id(&audio.catalog, s) == sample)
                     {
                         self.adjust_sound(UnitSound { class, unit, sound }, sim_world);
                     }
@@ -1159,7 +1159,7 @@ pub trait UcHost {
         crate::units::goals::CombatOrder::Launch { target, point }.assign(self.action_owner(), shot, sim_world);
     }
     #[cfg(test)]
-    fn death_sound(&mut self, unit: Option<UnitHandle>) -> crate::units::audio::Cue {
+    fn death_sound(&mut self, unit: Option<UnitHandle>) -> Option<crate::units::audio::Cue> {
         panic!("unexpected death sound for {unit:?}")
     }
     fn play_death_sound(
@@ -1514,7 +1514,11 @@ pub trait UcHost {
     }
 
     #[cfg(test)]
-    fn model_sounds(&self, unit: Option<UnitHandle>, state: Option<usize>) -> [u64; 2] {
+    fn model_sounds(
+        &self,
+        unit: Option<UnitHandle>,
+        state: Option<usize>,
+    ) -> [Option<crate::ids::SoundObjectHandle>; 2] {
         panic!("unexpected model sounds on {unit:?}: {state:?}");
     }
     #[cfg(not(test))]
@@ -1524,7 +1528,7 @@ pub trait UcHost {
         input: &super::animate::EeUnitsAnimateIn,
         output: &super::animate::EeUnitsAnimateOut,
         sim_world: &mut crate::World,
-    ) -> Option<(u64, crate::units::audio::UnitAudio)>;
+    ) -> Option<(crate::ids::SoundObjectHandle, crate::units::audio::UnitAudio)>;
     #[cfg(test)]
     fn finish_animation(
         &mut self,
@@ -1532,10 +1536,10 @@ pub trait UcHost {
         input: &super::animate::EeUnitsAnimateIn,
         output: &super::animate::EeUnitsAnimateOut,
         sim_world: &mut crate::World,
-    ) -> Option<(u64, crate::units::audio::UnitAudio)> {
+    ) -> Option<(crate::ids::SoundObjectHandle, crate::units::audio::UnitAudio)> {
         let sound = match output.sound {
             1 | 2 => self.model_sounds(unit.handle, Some(input.state as usize))[output.sound as usize - 1],
-            _ => 0,
+            _ => None,
         };
         if !input.paused {
             self.edit_unit(
@@ -1544,14 +1548,14 @@ pub trait UcHost {
                 sim_world,
             );
         }
-        (sound != 0).then(|| (sound, self.unit_audio(unit.handle)))
+        sound.map(|sound| (sound, self.unit_audio(unit.handle)))
     }
     #[cfg(test)]
     fn unit_audio(&self, unit: Option<UnitHandle>) -> crate::units::audio::UnitAudio {
         panic!("unexpected playback source for {unit:?}")
     }
-    fn sample_id(&self, catalog: &crate::units::audio::Sounds, sound: u64) -> u32 {
-        catalog.sample_id(sound as usize).unwrap_or(u32::MAX)
+    fn sample_id(&self, catalog: &crate::units::audio::Sounds, sound: crate::ids::SoundObjectHandle) -> u32 {
+        catalog.sample_id(sound).unwrap_or(u32::MAX)
     }
     fn playing_sample(&mut self, audio: &crate::units::audio::UnitAudio) -> u32 {
         audio.sample().unwrap_or(u32::MAX)
@@ -1750,7 +1754,7 @@ pub trait UnitActionHost: UcHost {
             )
         }
         #[cfg(test)]
-        panic!("unexpected sound parameters for {class:?} {unit:?} {sound}");
+        panic!("unexpected sound parameters for {class:?} {unit:?} {sound:?}");
     }
     #[cfg(test)]
     fn can_reach_patient(&self, unit: Option<UnitHandle>, goal: Option<GoalId>) -> bool {
@@ -2545,7 +2549,7 @@ pub(crate) mod game {
             input: &crate::units::animate::EeUnitsAnimateIn,
             output: &crate::units::animate::EeUnitsAnimateOut,
             sim_world: &mut crate::World,
-        ) -> Option<(u64, crate::units::audio::UnitAudio)> {
+        ) -> Option<(crate::ids::SoundObjectHandle, crate::units::audio::UnitAudio)> {
             if input.paused && !matches!(output.sound, 1 | 2) {
                 return None;
             }
@@ -2558,13 +2562,13 @@ pub(crate) mod game {
                             .part(model.handle, input.state as usize, crate::geom::graphic::Tags::Count)
                             .sounds[output.sound as usize - 1]
                     } else {
-                        0
+                        None
                     };
                     if !input.paused {
                         UnitEdit::AnimationFrame { next: output.next_frame as i32, fraction: output.fraction }
                             .apply_in(world, unit);
                     }
-                    (sound != 0).then(|| (sound, crate::units::audio::UnitAudio::read(world, unit)))
+                    sound.map(|sound| (sound, crate::units::audio::UnitAudio::read(world, unit)))
                 },
                 sim_world,
             )

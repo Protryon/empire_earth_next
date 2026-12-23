@@ -37,11 +37,11 @@ impl UnitOrder {
     fn audible(&self, class: &ClassSnapshot, age: f32) -> bool {
         let [primary, secondary] = class.sounds;
         match self {
-            Self::Timed => class.kind != kind::LINE_OF_SIGHT && primary != 0,
-            Self::Morale => age < class.morale_delay as f32 || secondary != 0,
-            Self::Teleport => primary != 0 || secondary != 0,
-            Self::Infection | Self::Bomb => primary != 0,
-            Self::Warp => secondary != 0,
+            Self::Timed => class.kind != kind::LINE_OF_SIGHT && primary.is_some(),
+            Self::Morale => age < class.morale_delay as f32 || secondary.is_some(),
+            Self::Teleport => primary.is_some() || secondary.is_some(),
+            Self::Infection | Self::Bomb => primary.is_some(),
+            Self::Warp => secondary.is_some(),
             Self::Special(_) => false,
         }
     }
@@ -271,7 +271,7 @@ impl<'a> Update<'a> {
                     links.mEffectHandle.mValue,
                 );
                 world.active_casts.edit_order(slot, step.handle, |head| head.links.mEffectHandle.mValue = effect);
-                if step.class.sounds[1] != 0 {
+                if step.class.sounds[1].is_some() {
                     Event::PlaySecondary
                 } else {
                     Event::Done(false)
@@ -343,10 +343,10 @@ impl<'a> Update<'a> {
                 match self.kind {
                     kind::TIME_WARP => OrderMedia::UpdateWarpSounds { handle }.emit(owner, sim_world),
                     kind::TELEPORT => {
-                        if step.class.sounds[0] != 0 {
+                        if step.class.sounds[0].is_some() {
                             OrderMedia::UpdateSound { handle, secondary: false }.emit(owner, sim_world);
                         }
-                        if step.class.sounds[1] != 0 {
+                        if step.class.sounds[1].is_some() {
                             OrderMedia::UpdateSecondary { handle }.emit(owner, sim_world);
                         }
                     }

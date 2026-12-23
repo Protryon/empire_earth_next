@@ -566,11 +566,13 @@ fn location_binding_needs_no_live_target_after_loading_media() {
     map.set_grid_slot(0, 0, Some(slot));
     world.install_map(map);
     let sound = Arc::new(SoundRecord::new(Default::default()));
-    world.shared.sounds.replace([(7, Arc::downgrade(&sound), b"quake.wav".as_slice())].into_iter());
+    world.shared.sounds.replace(
+        [(crate::ids::SoundObjectHandle::fixture(7), Arc::downgrade(&sound), b"quake.wav".as_slice())].into_iter(),
+    );
     world.calamity_classes.replace_classes(vec![Some(ClassSnapshot {
         kind: kind::EARTHQUAKE,
         handle: Some(CalamityClassHandle::fixture(1)),
-        sounds: [7, 0],
+        sounds: [crate::ids::SoundObjectHandle::from_raw(7), None],
         ..Default::default()
     })]);
     let order = CastOrder { class: 0, caster: u32::MAX, player: 0, target: CastTarget::Location(0, 0) };
@@ -995,7 +997,7 @@ fn restored_cloak_keeps_its_age_and_media_when_earlier_orders_are_removed() {
         handle: Some(CalamityClassHandle::fixture(23)),
         lifetime: 750.,
         effects: [84, 0, 0, 0].map(GraphicEffectId::from_handle),
-        sounds: [12, 0],
+        sounds: [crate::ids::SoundObjectHandle::from_raw(12), None],
         ..Default::default()
     };
     classes.replace_classes(vec![Some(class)]);
@@ -1402,7 +1404,11 @@ fn quiet_bombs_and_warps_share_the_tick_edit_until_the_next_sound() {
         lifetime: 100.,
         ..Default::default()
     };
-    let audible = ClassSnapshot { handle: Some(CalamityClassHandle::fixture(12)), sounds: [9, 0], ..bomb };
+    let audible = ClassSnapshot {
+        handle: Some(CalamityClassHandle::fixture(12)),
+        sounds: [crate::ids::SoundObjectHandle::from_raw(9), None],
+        ..bomb
+    };
     world.calamity_classes.replace_classes(vec![Some(bomb), Some(warp), Some(audible)]);
     for class in [bomb, warp, bomb, audible] {
         let mut head = Box::new(CalamityHead::empty());

@@ -220,8 +220,8 @@ impl Shot<'_> {
             .key
             .and_then(|id| UnitView::from_world_id(world, id))
             .and_then(|view| stats_in(world, &view))
-            .map_or(0, |stats| stats.links().mDeathSound.raw() as u64);
-        if sound != 0 {
+            .and_then(|stats| stats.links().mDeathSound);
+        if let Some(sound) = sound {
             let at = crate::units::uck_dispatch::SpatialSound::read(
                 world,
                 step.handle,

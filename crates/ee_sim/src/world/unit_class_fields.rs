@@ -8,7 +8,7 @@
 
 #![allow(non_snake_case)]
 
-use crate::ids::{BehaviorId, ClassId};
+use crate::ids::{BehaviorId, ClassId, SoundObjectHandle};
 use crate::world::graphic_effects::GraphicEffectId;
 
 /// `EEUnitClass`'s plain members (ee/EEUnit.h), in the class's order.
@@ -238,8 +238,6 @@ define_opaque_handle! {
     GraphicObjectHandle;
     /// Opaque handle to a `EEButtonObject`.
     ButtonHandle;
-    /// Opaque handle to a `EESoundObject`.
-    SoundObjectHandle;
     /// Opaque handle to an `EEUCUpgradeTable` entry (`EeDataUpgradeFields`).
     UpgradeDataHandle;
 }
@@ -294,10 +292,10 @@ pub struct EeUnitsUnitClassLinks {
     /// the class media (LoadClassMedia, UnloadClassMedia)
     pub mModel: GraphicObjectHandle,
     pub mButton: ButtonHandle,
-    pub mCreationSound: SoundObjectHandle,
-    pub mAcknowledgeSounds: [SoundObjectHandle; 2],
-    pub mSelectionSounds: [SoundObjectHandle; 2],
-    pub mDeathSound: SoundObjectHandle,
+    pub mCreationSound: Option<SoundObjectHandle>,
+    pub mAcknowledgeSounds: [Option<SoundObjectHandle>; 2],
+    pub mSelectionSounds: [Option<SoundObjectHandle>; 2],
+    pub mDeathSound: Option<SoundObjectHandle>,
     /// the related classes (referenced; the destructor dereferences them)
     pub mProjectileClass: Option<ClassId>,
     pub mScaffoldingClass: Option<ClassId>,

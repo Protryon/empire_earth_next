@@ -3,7 +3,7 @@
 
 use crate::ids::{PlayerHandle, StatsHandle, TechNodeId, UnitClassHandle, UnitHandle};
 use crate::scenario::event::*;
-use crate::units::upgrade_media::MediaSlot;
+use crate::units::upgrade_media::MediaLink;
 use crate::world::ui_posts::UiPost;
 use crate::world::unit_class_fields::GraphicObjectHandle;
 use std::num::NonZeroUsize;
@@ -44,15 +44,9 @@ impl EventEffects for EeScenarioEvGame<'_> {
     fn set_hit_points(&mut self, unit: UnitHandle, value: i32, sim_world: &mut crate::World) {
         crate::units::eu_body::game::set_hit_points_in(self.scene.owner(), Some(unit), i64::from(value), sim_world);
     }
-    fn class_media(
-        &mut self,
-        upgrade: StatsHandle,
-        slot: MediaSlot,
-        value: NonZeroUsize,
-        sim_world: &mut crate::World,
-    ) {
+    fn class_media(&mut self, upgrade: StatsHandle, link: MediaLink, sim_world: &mut crate::World) {
         if let Some(upgrade) = sim_world.upgrade_mut(upgrade) {
-            upgrade.links.set_media_slot(slot, value.get() as u64);
+            upgrade.links.set_media(link);
         }
     }
     fn refresh_group(&mut self, group: usize, sim_world: &mut crate::World) {

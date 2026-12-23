@@ -702,20 +702,13 @@ pub fn base_surrounding<H: UcHost + UcRestRust + ?Sized>(
 
 /// The class's button, model and sounds, before any upgrade.
 fn reset_media(u: &mut crate::world::UnitClassUpgrade, base: &crate::world::UnitClass) {
-    use crate::units::upgrade_media::MediaSlot;
-    let links = &base.links;
-    u.links.mButton = links.mButton;
-    for (slot, value) in [
-        (MediaSlot::Model, links.mModel.raw()),
-        (MediaSlot::AcknowledgeFirst, links.mAcknowledgeSounds[0].raw()),
-        (MediaSlot::AcknowledgeSecond, links.mAcknowledgeSounds[1].raw()),
-        (MediaSlot::Creation, links.mCreationSound.raw()),
-        (MediaSlot::Death, links.mDeathSound.raw()),
-        (MediaSlot::SelectionFirst, links.mSelectionSounds[0].raw()),
-        (MediaSlot::SelectionSecond, links.mSelectionSounds[1].raw()),
-    ] {
-        u.links.set_media_slot(slot, value as u64);
-    }
+    let (links, base) = (&mut u.links, &base.links);
+    links.mButton = base.mButton;
+    links.mModel = base.mModel;
+    links.mCreationSound = base.mCreationSound;
+    links.mDeathSound = base.mDeathSound;
+    links.mAcknowledgeSounds = base.mAcknowledgeSounds;
+    links.mSelectionSounds = base.mSelectionSounds;
 }
 
 fn reset_stats(

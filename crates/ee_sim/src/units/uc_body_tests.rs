@@ -182,7 +182,7 @@ impl crate::units::uc_body::UnitActionHost for Mock {
         }
     }
     fn sound_parameters(&mut self, UnitSound { class, unit, sound }: UnitSound, _sim_world: &crate::World) -> [f32; 3] {
-        self.queries.push((UnitClassHandle::opt_u64(class), UnitHandle::opt_u64(unit), sound));
+        self.queries.push((UnitClassHandle::opt_u64(class), UnitHandle::opt_u64(unit), sound.raw_u64()));
         [0.5, 0., 0.]
     }
     fn can_reach_patient(&self, unit: Option<UnitHandle>, goal: Option<GoalId>) -> bool {
@@ -247,11 +247,11 @@ impl UcHost for Mock {
         self.audio_view_checks += 1;
         self.audible
     }
-    fn model_sounds(&self, _: Option<UnitHandle>, _: Option<usize>) -> [u64; 2] {
-        [70, 80]
+    fn model_sounds(&self, _: Option<UnitHandle>, _: Option<usize>) -> [Option<crate::ids::SoundObjectHandle>; 2] {
+        [70, 80].map(crate::ids::SoundObjectHandle::from_raw)
     }
-    fn sample_id(&self, _: &crate::units::audio::Sounds, sound: u64) -> u32 {
-        if sound == 80 {
+    fn sample_id(&self, _: &crate::units::audio::Sounds, sound: crate::ids::SoundObjectHandle) -> u32 {
+        if sound.raw() == 80 {
             9
         } else {
             7

@@ -84,7 +84,7 @@ impl CitizenHost for Citizen {
                     removal_thunder_every: 2,
                     ..Default::default()
                 },
-                sound: crate::units::audio::Cue::mock(5),
+                sound: Some(crate::units::audio::Cue::mock(5)),
                 effects: Default::default(),
             },
         ))
@@ -104,7 +104,7 @@ impl CitizenHost for Citizen {
         [0.5, 0., 1.]
     }
     fn play_sound(&mut self, sound: crate::units::audio::Cue, params: [f32; 3], _sim_world: &mut crate::World) {
-        self.sounds.push((sound.handle, params));
+        self.sounds.push((sound.handle.raw_u64(), params));
     }
     fn citizen_stage(
         &mut self,

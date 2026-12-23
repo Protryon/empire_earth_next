@@ -664,11 +664,11 @@ fn a_death_effect_can_replace_the_sound_without_restarting_the_effect() {
     let (key, unit) = world.units_mut().insert(Box::new(Unit::new(true)), true);
     assert!(matches!(DeathMedia::read(&world, Some(class), UnitHandle::from_u64(unit), false), DeathMedia::Effect(41)));
     let mut stats = crate::world::UnitClassUpgrade::new(None);
-    stats.links.mDeathSound = crate::world::unit_class_fields::SoundObjectHandle::from_raw(55);
+    stats.links.mDeathSound = crate::ids::SoundObjectHandle::from_raw(55);
     let handle = world.register_upgrade(stats);
     world.units_mut().get_mut(key).unwrap().unit.mStats = Some(handle);
     assert!(
-        matches!(DeathMedia::read(&world,Some(class),UnitHandle::from_u64(unit),true),DeathMedia::Sound(cue,_) if cue.handle==55)
+        matches!(DeathMedia::read(&world,Some(class),UnitHandle::from_u64(unit),true),DeathMedia::Sound(cue,_) if cue.handle.raw()==55)
     );
     world.units_mut().get_mut(key).unwrap().unit.mStats = Default::default();
     assert!(matches!(DeathMedia::read(&world, Some(class), UnitHandle::from_u64(unit), true), DeathMedia::Done));

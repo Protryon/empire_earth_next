@@ -292,7 +292,7 @@ pub struct ClassSnapshot {
     pub warp_away_time: i32,
     pub positive: bool,
     pub effects: [Option<GraphicEffectId>; 4],
-    pub sounds: [u64; 2],
+    pub sounds: [Option<crate::ids::SoundObjectHandle>; 2],
 }
 
 impl ClassSnapshot {
@@ -362,7 +362,7 @@ impl ClassSnapshot {
             warp_away_time: fields.mAwayTime,
             positive: fields.mPositive,
             effects: [fields.mGraphicEffect1, fields.mGraphicEffect2, fields.mGraphicEffect3, fields.mGraphicEffect4],
-            sounds: [fields.mSound as u64, fields.mSecondarySound as u64],
+            sounds: [fields.mSound, fields.mSecondarySound],
         }
     }
 }
@@ -472,8 +472,8 @@ pub struct EeCalamityClassFields {
     pub mGraphicEffect3: Option<GraphicEffectId>,
     pub mGraphicEffect4: Option<GraphicEffectId>,
     /// the record's sounds +0xd4, +0xd8
-    pub mSound: usize,
-    pub mSecondarySound: usize,
+    pub mSound: Option<crate::ids::SoundObjectHandle>,
+    pub mSecondarySound: Option<crate::ids::SoundObjectHandle>,
     pub mFunctor: usize,
 }
 
@@ -540,8 +540,8 @@ impl Default for EeCalamityClassFields {
             mGraphicEffect2: None,
             mGraphicEffect3: None,
             mGraphicEffect4: None,
-            mSound: 0,
-            mSecondarySound: 0,
+            mSound: None,
+            mSecondarySound: None,
             mFunctor: 0,
         }
     }
@@ -832,14 +832,14 @@ pub fn target_kind(class_enum: i32) -> u32 {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ClassAsset {
     Effect(GraphicEffectId),
-    Sound(u64),
+    Sound(crate::ids::SoundObjectHandle),
     Unit(i32),
     Buttons(i32),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Release {
-    Sample(u64),
+    Sample(crate::ids::SoundObjectHandle),
     Functor,
 }
 
@@ -867,7 +867,7 @@ impl ClassSnapshot {
     pub fn assets(&self) -> impl Iterator<Item = ClassAsset> {
         use ClassAsset::*;
         let [e1, e2, e3, e4] = self.effects.map(|effect| effect.map(Effect));
-        let [sound, secondary] = self.sounds.map(|sound| (sound != 0).then_some(Sound(sound)));
+        let [sound, secondary] = self.sounds.map(|sound| sound.map(Sound));
         let [unit, buttons] = [Unit(self.unit_class), Buttons(self.unit_class)].map(Some);
         let items = match self.kind {
             kind::CLOAKING => ordered([e1, sound]),
@@ -899,7 +899,7 @@ impl ClassSnapshot {
             | kind::FIRE
             | kind::LEPROSY
             | kind::PLAGUE => Some(Release::Functor),
-            kind::VOLCANO => Some(Release::Sample(self.sounds[0])).filter(|asset| *asset != Release::Sample(0)),
+            kind::VOLCANO => self.sounds[0].map(Release::Sample),
             _ => None,
         }
     }
@@ -908,17 +908,18 @@ impl ClassSnapshot {
 fn preload_preserves_class_order_and_skips_absent_media() {
     use ClassAsset::*;
     let effect = |handle| Effect(GraphicEffectId::from_handle(handle).unwrap());
+    let sound = |handle| Sound(crate::ids::SoundObjectHandle::fixture(handle));
     let mut row = ClassSnapshot {
         kind: kind::HURRICANE,
         effects: [11, 22, 33, 0].map(GraphicEffectId::from_handle),
-        sounds: [55, 66],
+        sounds: [55, 66].map(crate::ids::SoundObjectHandle::from_raw),
         unit_class: 77,
         ..Default::default()
     };
-    assert_eq!(row.assets().collect::<Vec<_>>(), [effect(22), effect(33), Sound(55), Unit(77), Buttons(77)]);
+    assert_eq!(row.assets().collect::<Vec<_>>(), [effect(22), effect(33), sound(55), Unit(77), Buttons(77)]);
     row.kind = kind::TIME_WARP;
     row.effects[1] = None;
-    assert_eq!(row.assets().collect::<Vec<_>>(), [effect(11), effect(33), Sound(55), Sound(66)]);
+    assert_eq!(row.assets().collect::<Vec<_>>(), [effect(11), effect(33), sound(55), sound(66)]);
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

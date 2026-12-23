@@ -166,6 +166,6 @@ pub(crate) fn can_buy_civilization(sim_world: &ee_sim::World) -> bool {
 }
 
 /// `sound->Play()` (volume 1, pan 0, pitch 1: preload_media.rs).
-pub(crate) fn sound_play(sound: ee_sim::world::unit_class_fields::SoundObjectHandle) {
+pub(crate) fn sound_play(sound: ee_sim::ids::SoundObjectHandle) {
     crate::preload_media::play_sound(sound, 1.0, 0.0, 1.0);
 }

@@ -63,12 +63,8 @@ fn effect(table: &GraphicEffects, r: &mut Record, e: Option<GraphicEffectId>) {
     r.u32(fields.mTime1 as u32);
 }
 
-fn sound(r: &mut Record, s: ee_sim::world::unit_class_fields::SoundObjectHandle) {
-    if s.is_null() {
-        r.i32(-1);
-        return;
-    }
-    r.i32(crate::preload_media::sound_object_index(s) as i32);
+fn sound(r: &mut Record, s: Option<ee_sim::ids::SoundObjectHandle>) {
+    r.i32(s.map_or(-1, |s| crate::preload_media::sound_object_index(s) as i32));
 }
 
 fn effect_index(table: &GraphicEffects, e: Option<GraphicEffectId>) -> i32 {
@@ -135,9 +131,8 @@ fn media(table: &GraphicEffects, r: &mut Record, class: &CalamityClassRecord, sl
     for (e, has) in effects.into_iter().zip(slots) {
         effect(table, r, e.filter(|_| has));
     }
-    let sounds = [k.mSound, k.mSecondarySound].map(ee_sim::world::unit_class_fields::SoundObjectHandle::from_raw);
-    sound(r, if slots[4] { sounds[0] } else { Default::default() });
-    sound(r, if slots[5] { sounds[1] } else { Default::default() });
+    sound(r, k.mSound.filter(|_| slots[4]));
+    sound(r, k.mSecondarySound.filter(|_| slots[5]));
     functor(table, r, class.functor.as_ref().filter(|_| slots[6]));
 }
 

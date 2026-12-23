@@ -332,7 +332,7 @@ pub fn animate<H: UnitActionHost + ?Sized>(
     }
     let params =
         if audio.catalog.unheard() { [0.; 3] } else { h.sound_parameters(UnitSound { class, unit, sound }, sim_world) };
-    audio.animation(same, sound as usize, params).apply(h.action_owner(), unit, sim_world);
+    audio.animation(same, sound, params).apply(h.action_owner(), unit, sim_world);
     steps
 }
 

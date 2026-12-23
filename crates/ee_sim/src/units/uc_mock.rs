@@ -125,7 +125,7 @@ pub struct Mock {
     pub allocations: Vec<(u64, u64, Placement)>,
     pub attack_goal: Option<GoalId>,
     pub death_calls: Vec<(u64, u64)>,
-    pub death_audio: u64,
+    pub death_audio: usize,
     pub sounds_played: Vec<(u64, [f32; 3])>,
     pub farm: Option<u32>,
     pub moves: Vec<(u64, [i32; 2])>,
@@ -574,8 +574,8 @@ impl UcHost for Mock {
     fn unit_audio(&self, _: Option<UnitHandle>) -> crate::units::audio::UnitAudio {
         Default::default()
     }
-    fn model_sounds(&self, _: Option<UnitHandle>, _: Option<usize>) -> [u64; 2] {
-        [0; 2]
+    fn model_sounds(&self, _: Option<UnitHandle>, _: Option<usize>) -> [Option<crate::ids::SoundObjectHandle>; 2] {
+        [None; 2]
     }
 
     fn drop_unit_path(&mut self, unit: Option<UnitHandle>) {
@@ -789,8 +789,8 @@ impl UcHost for Mock {
         let goal = if target.is_some() { self.attack_goal.unwrap() } else { self.ground_attack(point) };
         self.assign_unit_goal(complex, goal, sim_world);
     }
-    fn death_sound(&mut self, _: Option<UnitHandle>) -> crate::units::audio::Cue {
-        crate::units::audio::Cue::mock(self.death_audio)
+    fn death_sound(&mut self, _: Option<UnitHandle>) -> Option<crate::units::audio::Cue> {
+        (self.death_audio != 0).then(|| crate::units::audio::Cue::mock(self.death_audio))
     }
     fn play_death_sound(
         &mut self,
@@ -798,7 +798,7 @@ impl UcHost for Mock {
         parameters: [f32; 3],
         _sim_world: &mut crate::World,
     ) {
-        self.sounds_played.push((sound.handle, parameters));
+        self.sounds_played.push((sound.handle.raw_u64(), parameters));
     }
     fn new_location(&mut self, p: [f32; 3], _sim_world: &mut crate::World) -> GoalId {
         self.locations_3d.push(p);

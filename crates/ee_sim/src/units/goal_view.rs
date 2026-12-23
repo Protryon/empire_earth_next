@@ -12,8 +12,7 @@ const TECH_WALL_SPACE: i32 = ee_data::known::tech::B_WALL_SPACE;
 const SOUND_WONDER_CLOCK: i64 = 0x3be;
 
 pub(super) fn play_unit_sound(world: &mut crate::World, unit: UnitHandle, id: i64) {
-    let sound = world.shared.sounds.handle(id as u32) as u64;
-    if sound != 0 {
+    if let Some(sound) = world.shared.sounds.handle(id as u32) {
         let params =
             super::uck_dispatch::SoundClass(super::unit_queries::DispatchClass::Own, sound).resolve(world, Some(unit));
         Cue::new(world, sound).queue_once(world, params);
@@ -47,8 +46,7 @@ impl SitePhase {
             let current =
                 crate::world::WorldView::from_world(world).and_then(|view| view.current_player()).map(|p| p.key());
             if player == current {
-                let cue = super::audio::UnitCue::Creation.resolve(world, building);
-                if cue.handle != 0 {
+                if let Some(cue) = super::audio::UnitCue::Creation.resolve(world, building) {
                     cue.queue(world, super::audio::Playback::DefaultVolume);
                     return Some(Self::AfterAudio);
                 }
@@ -75,11 +73,11 @@ fn announce_wonder(
     if player != current {
         world.announce_wonder(outer, target);
     }
-    let clock = world.shared.sounds.handle(SOUND_WONDER_CLOCK as u32) as u64;
-    if clock != 0 {
+    let clock = world.shared.sounds.handle(SOUND_WONDER_CLOCK as u32);
+    if let Some(clock) = clock {
         Cue::new(world, clock).queue_once(world, [1., 0., 1.]);
     }
-    player != current || clock != 0
+    player != current || clock.is_some()
 }
 
 /// Resolve the next link only after the preceding model and sight callbacks.

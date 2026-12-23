@@ -361,7 +361,7 @@ impl super::step::UnitStep<'_> {
 /// Without them the resource edit and sight origin belong to the health edit.
 pub(super) enum DeathPhase<S = (u32, u32)> {
     Effect(crate::world::graphic_effects::GraphicEffectId),
-    Sound { link: u64, class: Option<UnitClassHandle> },
+    Sound { link: crate::ids::SoundObjectHandle, class: Option<UnitClassHandle> },
     Ready { complex: bool, sight: Option<S> },
 }
 
@@ -384,11 +384,10 @@ impl super::step::UnitStep<'_> {
     /// Resolve the cue after effects have been delivered. Without a sound
     /// there is no further callback before resource and sight changes.
     pub(super) fn death_sound(&mut self) -> DeathPhase {
-        let link = super::audio::UnitCue::Death.handle(self.world, self.handle);
-        if link == 0 {
-            DeathPhase::Ready { complex: false, sight: self.finish_death() }
-        } else {
+        if let Some(link) = super::audio::UnitCue::Death.handle(self.world, self.handle) {
             DeathPhase::Sound { link, class: super::rec::unit_class_handle_in(self.world, self.handle) }
+        } else {
+            DeathPhase::Ready { complex: false, sight: self.finish_death() }
         }
     }
 
