@@ -12,9 +12,10 @@ local units = {
     [1] = {id=1, player=2, x=1, y=1, category="citizen", hp=100, attack=1},
     [2] = {id=2, player=2, x=2, y=1, category="building", type="guard_tower", hp=500, attack=20},
     [3] = {id=3, player=2, x=1, y=1, category="soldier", hp=300, attack=10},
+    [7] = {id=7, player=2, x=1, y=1, category="building", type="guard_tower", hp=500, attack=20, range=100},
 }
 for id = 4, 6 do
-    units[id] = {id=id, player=3, x=id-3, y=2, category="soldier", hp=5, attack=1}
+    units[id] = {id=id, player=3, x=id-3, y=2, type="inf02_spearman", category="soldier", hp=5, attack=1}
 end
 local function hit(test, expected)
     local orders = {}
@@ -29,7 +30,7 @@ local function hit(test, expected)
         unit = function(id) return units[id] end,
         units = function(q)
             if q.category == "citizen" then return {1} end
-            if q.category == "building" and test.tower then return {2} end
+            if q.category == "building" and test.tower then return test.pair and {2, 7} or {2} end
             if q.category == "soldier" and test.soldier then return {3} end
             return {}
         end,
@@ -37,7 +38,10 @@ local function hit(test, expected)
             assert(q.player == 3 and q.near[3] == 10)
             return seen
         end,
-        can_hurt = function() return not test.harmless end,
+        can_hurt = function(from, to)
+            assert(from == "guard_tower" and to == "inf02_spearman")
+            return not test.harmless
+        end,
         keys = function(t)
             local ids = {}
             for id in pairs(t) do ids[#ids+1] = id end
@@ -84,5 +88,18 @@ if arg[2] == "reach" then
     hit({count=1, hp=60, tower=true, range=141}, "run 1")
     hit({count=1, hp=60, tower=true, range=142}, "fight 1")
     hit({count=1, hp=60, tower=true, range=142, harmless=true}, "run 1")
+end
+if arg[2] == "cover" then
+    hit({count=1, tower=true, range=141}, "fight 1")
+    hit({count=1, tower=true, range=142}, "")
+    hit({count=1, tower=true, range=142, harmless=true}, "fight 1")
+    hit({count=2, tower=true, range=142}, "fight 1")
+    hit({count=2, tower=true, range=100, seen={4, 5}}, "fight 1")
+    hit({count=2, tower=true, pair=true, range=100, seen={4, 5}}, "")
+    hit({count=1, tower=true, range=142, soldier=true, hp=1000}, "fight 3")
+    hit({count=1, tower=true, range=142, dm=true}, "fight 1")
+    hit({count=1, tower=true, range=142, era=ERA.stone}, "fight 1")
+    hit({count=1, tower=true, range=142, fog=true}, "")
+    hit({count=3, tower=true, range=142}, "run 1")
 end
 print("Checked large raids, visible targets, towers, soldiers, fog, empty reports, Stone and Deathmatch")
