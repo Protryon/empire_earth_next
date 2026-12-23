@@ -242,7 +242,7 @@ Shift, Control and Alt with F9 take a picture without the interface: the screen,
 
 `python3 -I tools/port/game_statics.py`, locks: `menu` from 9 to 0, `input` from 4 to 2, `hud` from 1 to 0, `ui_runtime` 5.
 
-The seven that are left are tables looked up by a key or a number from more than one place. Each is held for one lookup or change, and no callback runs inside:
+The seven that were left then are tables looked up by a key or a number from more than one place. Each is held for one lookup or change, and no callback runs inside:
 
 | Static | What |
 | --- | --- |
@@ -254,3 +254,16 @@ The seven that are left are tables looked up by a key or a number from more than
 ### Counts
 
 The `EE_*` constants, counted as in the fifth round: from 1,256 to 890.
+
+## Seventh round: events and buttons with names
+
+December 23, on `rust-ops2`.
+
+- An event is an object that its holders share: `UiEvent` (`ui_runtime/game_event.rs`). A hot key or a queued message used to hold a number, and the `EVENTS` table counted who still needed it. The table is gone.
+- What the main game's, the camera's and the hot keys' events do is in enums: `MainGameEvent`, `CameraEvent` and `Shortcut`, joined by `ScreenEvent`. Only the live tests' `screenevent` command still names one by number (`MainGameEvent::from_number`).
+- A command button names its command (`Command`), and the main form its mouse mode (`MouseMode`).
+- Nothing sent the debug event that loaded a unit's data, so it is gone.
+
+The locks of `ui_runtime` went from 5 to 4. The six tables that are left (`LIVE`, `HOT_KEYS`, `FORMS`, `STATE`, `UI`, `MANAGER`) all change while the game runs, so they cannot be built once at the start and handed down.
+
+The `EE_*` constants went from 885 to 821 (`7b5928825a` to this round).

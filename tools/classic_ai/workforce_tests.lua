@@ -40,6 +40,7 @@ end
 objects[6].amount = 0
 local danger = {[62]=true, [63]=true}
 ai = {
+    get = dofile("tools/classic_ai/unit_columns.lua"),
     units=function(q) assert(q.type == C.farm) return farms end,
     resources=function(q) assert(q.kind == "wood") return trees end,
     unit=function(id) return objects[id] end,

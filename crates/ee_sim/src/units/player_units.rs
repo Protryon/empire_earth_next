@@ -289,11 +289,12 @@ impl UnitQuery {
     pub(crate) fn resolve(&self, world: &crate::World) -> Option<u64> {
         let units = world.units();
         match *self {
-            Self::WorldId(id) => Some(super::uu_cases::world_unit_in(world, id)),
+            Self::WorldId(id) => Some(crate::ids::UnitHandle::opt_u64(super::uu_cases::world_unit_in(world, id))),
             Self::WorldComplex(id) => {
                 let handle = super::uu_cases::world_unit_in(world, id);
                 let kind = units.get_by_handle(handle)?.rts.mObjectKind.mValue;
-                (super::kinds::object_kinds_of(kind) & super::kinds::EE_OBJECT_KIND_COMPLEX_UNIT != 0).then_some(handle)
+                (super::kinds::object_kinds_of(kind) & super::kinds::EE_OBJECT_KIND_COMPLEX_UNIT != 0)
+                    .then_some(crate::ids::UnitHandle::opt_u64(handle))
             }
             Self::Pending { player, index } => pending_at(world.player_by_handle(player)?, index),
             Self::Previous(handle) => Some(units.handle_of_opt(units.get_by_handle(handle)?.rts.mPrevious)),
@@ -864,7 +865,7 @@ impl Removal {
         };
         let step = if self == Self::AreaEffects {
             if u.unit_type == TYPE_HOUSE {
-                super::uu_body::mark_generated(world, PlayerHandle::opt_u64(player));
+                super::uu_body::mark_generated(world, player);
             }
             Self::Wall
         } else {
@@ -1407,7 +1408,7 @@ impl RosterWalk {
             // A movement callback may have replaced the building.
             let unit = step.roster_info();
             if unit.unit_type == TYPE_HOUSE {
-                super::uu_body::mark_generated(step.world, PlayerHandle::opt_u64(player));
+                super::uu_body::mark_generated(step.world, player);
             }
             if unit.wall {
                 if let Some(last) = player.and_then(|player| {
@@ -1443,7 +1444,7 @@ impl RosterEdit {
             clearance: Default::default(),
         };
         loop {
-            match walk.advance(sim_world, player, unit) {
+            match owner.update_in(sim_world, |world| walk.advance(world, player, unit)) {
                 #[cfg(not(test))]
                 RosterResult::Pulse { player, camouflage } => {
                     let mut changes = super::player::refs_of(owner, player).expect("completion owner");

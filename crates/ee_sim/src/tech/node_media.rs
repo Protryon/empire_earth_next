@@ -252,7 +252,7 @@ impl MediaWalk<'_> {
         sim_world: &mut crate::World,
     ) {
         loop {
-            match self.advance(sim_world, player, load) {
+            match owner.update_in(sim_world, |world| self.advance(world, player, load)) {
                 ControlFlow::Continue(step) => step.finish(owner, player, load, sim_world),
                 ControlFlow::Break(epoch) => {
                     if let Some((media, tree_owner)) = epoch {

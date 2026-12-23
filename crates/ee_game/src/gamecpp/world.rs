@@ -299,11 +299,11 @@ pub fn set_player_game_result(
 }
 
 pub(crate) fn finish_result(
-    _owner: &dyn ee_sim::world::game_hooks::GameWorld,
+    owner: &dyn ee_sim::world::game_hooks::GameWorld,
     mut result: ee_sim::units::game_over::SeatResult,
     sim_world: &mut ee_sim::World,
 ) {
-    while let Some(next) = result.advance(sim_world) {
+    while let Some(next) = owner.update_in(sim_world, |world| result.advance(world)) {
         result = next;
     }
 }
@@ -1201,7 +1201,7 @@ fn world_create_players(owner: &crate::sim_world::WorldCell, w: P, st: P, sim_wo
         }
         #[cfg(not(test))]
         startup.apply_saved(owner, sim_world.world_record.mLoadingSavedGame, sim_world);
-        ee_sim::units::uu_body::initialize_hit_points(owner, pl as u64, sim_world);
+        ee_sim::units::uu_body::initialize_hit_points(owner, PlayerHandle::from_u64(pl as u64), sim_world);
         if !media_loaded(sim_world) && i != 0 {
             load_foundations(owner, pl, sim_world);
         }

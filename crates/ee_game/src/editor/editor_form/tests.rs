@@ -153,7 +153,7 @@ struct Rec {
 }
 
 /// A bound shortcut: its group, key, modifiers and events.
-type Shortcut = (u32, EditorKey, [Option<EditorKey>; 2], [usize; 3]);
+type Shortcut = (u32, EditorKey, [Option<EditorKey>; 2], [Option<UiEvent>; 3]);
 
 const PRESSED: KeyState = KeyState { just_pressed: true, held: false };
 const HELD: KeyState = KeyState { just_pressed: false, held: true };
@@ -195,9 +195,6 @@ impl TabHost for Rec {
 }
 
 impl EditorFormHost for Rec {
-    fn release_event(&mut self, event: usize) {
-        self.number(819, event, 0);
-    }
     fn release_action(&mut self, action: usize, _: &mut ee_sim::World) {
         self.number(819, action, 1);
     }
@@ -226,7 +223,7 @@ impl EditorFormHost for Rec {
             LoadPost::Quit => (1, 0),
             LoadPost::TestFromEditor => (2, 0),
             LoadPost::TestFromGame => (3, 0),
-            LoadPost::Event(event) => (4, event),
+            LoadPost::Event(event) => (4, event.number()),
             LoadPost::LoadedObject(object) => (5, object),
         };
         self.record(832, [0, thread, object], [post, 0, 0, 0], [0.0; 4]);
@@ -308,8 +305,6 @@ impl EditorFormHost for Rec {
             }
             EditorHandle::Unit(id) => return if id == u32::MAX { 0 } else { 0x1000 + id as usize },
             EditorHandle::QuickAction => ("QuickAction", 0),
-            EditorHandle::ScreenEvent(code) => ("ScreenEvent", code as i32),
-            EditorHandle::SaveTriggers => ("SaveTriggers", 0),
         };
         self.next += 1;
         self.log.push(format!("{op} {:?} -> {:#x}", [code, 0, 0, 0], 0x200 + self.next));
@@ -330,7 +325,7 @@ impl EditorFormHost for Rec {
         group: u32,
         key: EditorKey,
         modifiers: [Option<EditorKey>; 2],
-        events: [usize; 3],
+        events: [Option<UiEvent>; 3],
     ) {
         self.shortcuts.push((group, key, modifiers, events));
     }
@@ -373,26 +368,19 @@ fn build_makes_the_controls_in_order() {
     // Nine shortcuts, including Ctrl+S on release and the three-phase rotate gesture.
     assert_eq!(h.shortcuts.len(), 9);
     let ctrl = Some(EditorKey::Control);
+    let (group, key, mods, events) = h.shortcuts[2].clone();
+    assert_eq!((group, key, mods), (0, EditorKey::Grave, [None; 2]));
+    use crate::input::camera::CameraEvent;
     assert_eq!(
-        h.shortcuts[2],
-        (
-            0,
-            EditorKey::Grave,
-            [None; 2],
-            [
-                form.get(EE_SCREENS_SEFM_DISABLE_MOUSE_EVENT),
-                form.get(EE_SCREENS_SEFM_ROTATE_EVENT),
-                form.get(EE_SCREENS_SEFM_ENABLE_MOUSE_EVENT),
-            ]
-        )
+        events.map(|event| *event.unwrap().handler::<ScreenEvent>().unwrap()),
+        [CameraEvent::Freeze(true), CameraEvent::Rotate, CameraEvent::Freeze(false)].map(ScreenEvent::Camera)
     );
-    let (group, key, mods, events) = h.shortcuts[4];
+    let (group, key, mods, events) = h.shortcuts[4].clone();
     assert_eq!((group, key, mods), (0, EditorKey::S, [ctrl, None]));
-    assert_eq!(&events[..2], &[0, 0]);
-    assert_ne!(events[2], 0);
+    assert!(matches!(&events[..2], [None, None]));
+    assert_eq!(events[2].as_ref().unwrap().handler::<EditorEvent>(), Some(&EditorEvent::SaveTriggers));
     assert_eq!(h.shortcuts[8].0, 1);
     assert_eq!(h.shortcuts[8].2, [ctrl, Some(EditorKey::Shift)]);
-    assert!(log.contains("SaveTriggers [0, 0, 0, 0]"));
 }
 
 /// `SelectTab`: the full view entered for the player tab, the old group left and its controls disabled, the new
@@ -579,7 +567,7 @@ fn form_commands_preserve_view_state_and_the_load_event_handle() {
     assert!(form.snapshot().ui_hidden);
     assert!(h.log.iter().any(|line| line.ends_with("[3.0, 5.0, 1000.0, 606.0]")));
     form.set(EE_SCREENS_SEFM_LOAD_THREAD, 0x701);
-    form.run(&mut h, FormCommand::PostLoad(0xabc), world);
+    form.run(&mut h, FormCommand::PostLoad(UiEvent::numbered(0xabc)), world);
     assert!(form.snapshot().suspended);
     assert!(h.log.last().unwrap().contains("0xabc"));
 }

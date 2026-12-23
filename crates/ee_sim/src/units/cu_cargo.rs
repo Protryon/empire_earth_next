@@ -50,14 +50,14 @@ impl Placement {
     ) -> bool {
         let request = crate::units::uc_produce::FindPlacement {
             point: [0.; 3],
-            unit: UnitHandle::opt_u64(self.unit),
+            unit: self.unit,
             class: None,
             x: self.x,
             y: self.y,
             size: self.size,
             rings: self.rings,
             flags: [self.corners, self.include_center, self.face_point, self.linked],
-            target: 0,
+            target: None,
         };
         crate::units::uu_ffi::find_placement_of_in(owner, &request, matrix, sim_world)
     }
@@ -743,9 +743,12 @@ impl ProductionQueue {
         sim_world: &mut crate::World,
     ) {
         let owner = h.world_owner();
-        let step = UnitStep::resolve(sim_world, source);
-        let (producer, mut told) = (step.handle, Vec::new());
-        let (outcome, trace) = self.settle(step, &mut told);
+        let (producer, told, outcome, trace) = owner.update_in(sim_world, |world| {
+            let step = UnitStep::resolve(world, source);
+            let (producer, mut told) = (step.handle, Vec::new());
+            let (outcome, trace) = self.settle(step, &mut told);
+            (producer, told, outcome, trace)
+        });
         match outcome {
             Outcome::Done(Some(notice)) => h.post_jit(notice, sim_world),
             Outcome::Done(None) => {}
@@ -2162,7 +2165,7 @@ impl super::cu_records::RecordQuery for UnloadWalk {
         if let Some(cargo) = self.arrival {
             if Query::Class(ClassField::UnitType).get(world, unit) == UNIT_TYPE_TELEPORTER {
                 #[cfg(not(test))]
-                let cargo = super::uu_cases::Attachment::capture(world, UnitHandle::opt_u64(cargo));
+                let cargo = super::uu_cases::Attachment::capture(world, cargo);
                 return UnloadAction::Arrival(cargo);
             }
         }
@@ -2380,7 +2383,7 @@ impl Transfer {
         let mut pass = CargoPass { manifest, phase, events: None };
         let mut matrix = identity();
         loop {
-            let call = pass.advance(sim_world, unit, &mut end);
+            let call = owner.update_in(sim_world, |world| pass.advance(world, unit, &mut end));
             let callback = match call {
                 Break(result) => return result,
                 Continue(callback) => callback,
@@ -2794,7 +2797,9 @@ impl BuildOrder {
 
     #[cfg(not(test))]
     fn run(mut self, h: &mut (impl CuHost + ?Sized), mut action: BuildAction, sim_world: &mut crate::World) {
-        while let Some(Repair { worker, target, finished }) = self.issue(sim_world, action) {
+        while let Some(Repair { worker, target, finished }) =
+            h.world_owner().update_in(sim_world, |world| self.issue(world, action))
+        {
             // Callbacks can replace either saved ID. Keep the resolved
             // handles, but re-read queue contents after each interruption.
             self = Self::Direct { unit: worker, target };

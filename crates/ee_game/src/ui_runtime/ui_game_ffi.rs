@@ -32,8 +32,8 @@ pub(crate) fn world_clear(world: &mut World, owner: &'static WorldCell) {
 pub(crate) fn state_clear(world: &mut World, owner: &'static WorldCell) {
     crate::gamecpp::sim_calls::game_state_clear(owner, world);
 }
-pub(crate) fn wait_for_preload(owner: &WorldCell) {
-    crate::preload::ee_preload_wait_for_queue(&owner.preload);
+pub(crate) fn wait_for_preload(owner: &WorldCell, world: &mut ReleasedWorld<'_>) {
+    crate::preload::ee_preload_wait_for_queue(&owner.preload, world);
 }
 pub(crate) fn unload_media(owner: &WorldCell) {
     crate::gamecpp::startup::unload_media(&owner.graphics());

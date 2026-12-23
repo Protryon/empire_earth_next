@@ -76,7 +76,7 @@ impl RoutePlan {
             }
             Self::Centre => return Some(FollowUp::Centre(step.centre_move())),
             Self::Escape => {
-                let [x, y] = uu_ffi::computer_escape_point(step.world, unit)?;
+                let [x, y] = uu_ffi::computer_escape_point(step.world, crate::ids::UnitHandle::from_u64(unit))?;
                 step.drop_path();
                 let goal = super::goal_obj::GoalSeed::Location(super::location::EeUnitsLocationGoal {
                     location: [x, y, 0.],
@@ -171,7 +171,7 @@ impl RoutePlan {
     ) {
         let mut plan = self;
         loop {
-            let follow_up = plan.advance(sim_world, unit);
+            let follow_up = owner.update_in(sim_world, |world| plan.advance(world, unit));
             match follow_up {
                 Some(FollowUp::Escape(goal)) => {
                     super::uc_create::start_escape(
@@ -184,7 +184,12 @@ impl RoutePlan {
                 Some(FollowUp::Airfield(class, flight, start)) => start.finish(owner, class, unit, flight, sim_world),
                 Some(FollowUp::Centre(action)) => match action {
                     super::uc_create::CentreMove::Step(t) => {
-                        super::uu_body::game::update_tile(owner, unit, &t.m, sim_world);
+                        super::uu_body::game::update_tile(
+                            owner,
+                            crate::ids::UnitHandle::from_u64(unit),
+                            &t.m,
+                            sim_world,
+                        );
                     }
                     super::uc_create::CentreMove::Assign(goal) => super::goals::unit_set_goal_in(
                         owner,
@@ -244,7 +249,7 @@ impl MoveHost for ClsGame<'_> {
         mv::Escape::plan(self.owner, unit, enemy, sim_world)
     }
     fn unit(&mut self, obj: u64, sim_world: &crate::World) -> EeUnitsUuUnit {
-        self.queries.unit(obj, sim_world)
+        self.queries.unit(crate::ids::UnitHandle::from_u64(obj), sim_world)
     }
     fn route<R>(
         &mut self,
@@ -268,7 +273,7 @@ impl MoveHost for ClsGame<'_> {
     ) -> mv::DetourStart {
         // Goal-location callbacks precede this edit. Only a first sidestep
         // needs to leave the arena before resetting the attack and reading the path.
-        (|world: &mut crate::World| {
+        self.owner.update_in(sim_world, |world| {
             let mut step = super::step::UnitStep::for_tick(world, unit);
             if let Some((path_goal, position, target)) = approach {
                 if let Some((u, Some(class))) = rec::unit_and_class_in(step.world, unit) {
@@ -301,7 +306,7 @@ impl MoveHost for ClsGame<'_> {
             }
             let (count, first) = step.begin_route(class, attack);
             mv::DetourStart::Route(count, first)
-        })(sim_world)
+        })
     }
     fn change_motion(&mut self, unit: u64, change: mv::MotionChange, sim_world: &mut crate::World) {
         RoutePlan::Motion(change).apply(self.owner, unit, sim_world);
@@ -324,7 +329,7 @@ impl MoveHost for ClsGame<'_> {
         rec::with_unit_in(self.owner, obj, |u| [u.rts.mTileX, u.rts.mTileY], sim_world).unwrap_or([0, 0])
     }
     fn location(&mut self, unit: u64, sim_world: &crate::World) -> GeTransformation {
-        self.queries.location(unit, sim_world)
+        self.queries.location(crate::ids::UnitHandle::from_u64(unit), sim_world)
     }
     fn occupants(&mut self, at: Tile, sim_world: &crate::World) -> Option<Vec<u64>> {
         use super::uu::PlacementRead;
@@ -339,10 +344,13 @@ impl MoveHost for ClsGame<'_> {
     }
     fn passable_by(&mut self, obj: u64, by: u64, sim_world: &crate::World) -> bool {
         use super::uu::PlacementRead;
-        self.queries.read_placement(|view| view.passable(obj, by), sim_world)
+        self.queries.read_placement(
+            |view| view.passable(crate::ids::UnitHandle::from_u64(obj), crate::ids::UnitHandle::from_u64(by)),
+            sim_world,
+        )
     }
     fn can_stand_on(&mut self, tile: Tile, unit: u64, sim_world: &crate::World) -> bool {
-        uu_ffi::can_stand_on_in(self.owner, tile, unit, sim_world)
+        uu_ffi::can_stand_on_in(self.owner, tile, crate::ids::UnitHandle::from_u64(unit), sim_world)
     }
     fn tile_top_above(&mut self, x: i32, y: i32, sim_world: &crate::World) -> bool {
         uu_ffi::tile_top_above_in(self.owner, [x, y], 0.0, true, sim_world).0
@@ -368,7 +376,11 @@ impl MoveHost for ClsGame<'_> {
         uu_ffi::move_in_direction(sim_world, x, y, direction, distance)
     }
     fn pursuer_of(&mut self, unit: u64, sim_world: &crate::World) -> u64 {
-        crate::units::uu_search::game::pursuer_of_in(self.owner, unit, sim_world)
+        crate::ids::UnitHandle::opt_u64(crate::units::uu_search::game::pursuer_of_in(
+            self.owner,
+            crate::ids::UnitHandle::from_u64(unit),
+            sim_world,
+        ))
     }
     fn goal(&mut self, unit: u64, sim_world: &crate::World) -> Option<GoalId> {
         crate::units::cls_host::current_goal(self.owner, unit, sim_world)
@@ -381,7 +393,7 @@ impl MoveHost for ClsGame<'_> {
         sim_world: &mut crate::World,
     ) -> Option<(i32, crate::units::uu_line::CombatCapture)> {
         // Destination callbacks may have replaced the path. Keep the original count.
-        (|world: &mut crate::World| {
+        self.owner.update_in(sim_world, |world| {
             let mut step = super::step::UnitStep::for_tick(world, unit);
             if step.motion().map_or(tile == [0, 0], |motion| motion.begin_detour(tile)) {
                 return None;
@@ -396,7 +408,7 @@ impl MoveHost for ClsGame<'_> {
                 let radius =
                     b.unit.mUnitClass.and_then(|id| world.class(id)).map_or(0., |c| c.fields.mInnerCollisionSphere);
                 if radius >= 2. {
-                    (None, uu_ffi::unit_tiles_matching(world, b.as_handle(), 0., None))
+                    (None, uu_ffi::unit_tiles_matching(world, b.key(), 0., None))
                 } else {
                     (Some([b.rts.mTileX, b.rts.mTileY]), Vec::new())
                 }
@@ -408,7 +420,7 @@ impl MoveHost for ClsGame<'_> {
                 mv::MotionChange::Blocked { single, footprint }.apply(motion.cx);
             }
             Some((index, capture))
-        })(sim_world)
+        })
     }
     fn goal_and_attacker(&mut self, unit: u64, sim_world: &crate::World) -> (Option<GoalId>, u64) {
         super::unit_queries::UnitQueries { unit, class: None }.inspect_link_for(
@@ -505,7 +517,14 @@ impl MoveHost for ClsGame<'_> {
             },
             sim_world,
         );
-        search.run(self.owner, TargetScreen::Melee { unit, range }, attack, unit, wall, sim_world)
+        search.run(
+            self.owner,
+            TargetScreen::Melee { unit: crate::ids::UnitHandle::from_u64(unit), range },
+            attack,
+            crate::ids::UnitHandle::from_u64(unit),
+            wall,
+            sim_world,
+        )
     }
     fn set_blocking_unit(&mut self, unit: u64, blocker: u64, sim_world: &mut crate::World) {
         crate::units::cu_world::set_blocking_unit(
