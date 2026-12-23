@@ -756,7 +756,7 @@ mod tests {
             objects.push(target);
             store.element_mut(source).unwrap().as_object_mut().unwrap().mUnits.items = vec![saved, 0];
             store.element_mut(target).unwrap().as_object_mut().unwrap().mUnits.items = vec![saved, 0, saved];
-            header.fields.mScenarioManager = manager.to_raw() as usize;
+            header.fields.mScenarioManager = Some(manager);
             GameSession::publish(world, WorldView::fixture(&header).fixture_records());
             id
         });

@@ -935,8 +935,7 @@ pub(super) fn close_scenario_dialog(owner: &crate::sim_world::WorldCell, sim_wor
     }
     crate::sim_world::WorldScope::outputs(sim_world).apply(|scope| {
         let Some(view) = scope.view_in(sim_world) else { return };
-        let Some(mid) = ee_sim::ids::ScenarioManagerId::from_raw(view.fields().get().mScenarioManager as usize as u64)
-        else {
+        let Some(mid) = view.fields().get().mScenarioManager else {
             return;
         };
 

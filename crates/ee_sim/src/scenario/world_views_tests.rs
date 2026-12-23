@@ -469,7 +469,7 @@ fn capture_rejects_an_object_id_when_querying_an_area() {
         write_world(|world| world.scenario_mut().new_element(crate::scenario::lists::ScenarioElementKind::Objects));
     read_world(|world| {
         let lists = crate::scenario::store::ScenarioLists::new(world.scenario(), None);
-        assert!(crate::scenario::sm_capture::capture_area(&lists, oid.to_raw()).is_none());
+        assert!(crate::scenario::sm_capture::capture_area(&lists, oid).is_none());
     });
     write_world(|world| world.scenario_mut().remove_element(oid));
 }
@@ -534,7 +534,7 @@ fn parent_pick_uses_its_scenario_list_and_player_bucket_together() {
         store.manager_mut(manager).unwrap().lists.list_mut(Objects).push(id);
         (manager, id)
     });
-    fixture.world.fields.mScenarioManager = manager.to_raw() as usize;
+    fixture.world.fields.mScenarioManager = Some(manager);
     let header = fixture.world.publish_installed();
     let sim_manager =
         |lists: &crate::scenario::store::ScenarioLists<'_>| lists.manager().map(|m| m.lists.list(Objects).to_vec());
@@ -690,7 +690,7 @@ fn player_effect_fixture(
     header.rts.mPlayers[2] = Some(world.player(slot).unwrap().handle());
     header.rts.mPlayerPopulationLimit = 200;
     let manager = world.scenario_mut().new_manager();
-    header.fields.mScenarioManager = manager.to_raw() as usize;
+    header.fields.mScenarioManager = Some(manager);
     (header, world, slot, manager)
 }
 

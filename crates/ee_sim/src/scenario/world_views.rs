@@ -955,7 +955,7 @@ pub(super) fn placement_source(
 
 /// The unit of a saved ID in the players of a retained view.
 pub(super) fn published_manager(view: Option<WorldView<'_>>) -> Option<crate::ids::ScenarioManagerId> {
-    crate::ids::ScenarioManagerId::from_raw(view?.fields().get().mScenarioManager as usize as u64)
+    view?.fields().get().mScenarioManager
 }
 
 /// A snapshot source for the published scenario. The retained view selects
@@ -1013,8 +1013,11 @@ impl<'a> ScenarioRecords<'a> {
 
     /// The manager is sampled before checksums and other callbacks. Those
     /// callbacks may publish a different manager before this read.
-    pub(super) fn capture_lists(&self, manager: u64) -> super::store::ScenarioLists<'a> {
-        super::store::ScenarioLists::new(self.world.scenario(), crate::ids::ScenarioManagerId::from_raw(manager))
+    pub(super) fn capture_lists(
+        &self,
+        manager: Option<crate::ids::ScenarioManagerId>,
+    ) -> super::store::ScenarioLists<'a> {
+        super::store::ScenarioLists::new(self.world.scenario(), manager)
     }
 
     pub(super) fn object_selection(

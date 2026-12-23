@@ -559,7 +559,7 @@ pub fn uh_is_campaign(sim_world: &ee_sim::World) -> bool {
 
 /// `gWorld.mScenarioManager != NULL`.
 pub fn uh_has_scenario(sim_world: &ee_sim::World) -> bool {
-    sim_world.world_record.mScenarioManager != 0
+    sim_world.world_record.mScenarioManager.is_some()
 }
 
 // ---- the mixer's conductor, the rasterizers

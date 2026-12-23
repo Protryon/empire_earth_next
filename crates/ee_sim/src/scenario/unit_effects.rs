@@ -905,7 +905,7 @@ fn member_callbacks_recheck_live_ids_for_freeze_and_the_held_unit_for_kill() {
         let object = store.new_element(Objects);
         store.manager_mut(manager).unwrap().lists.list_mut(Objects).push(object);
         store.element_mut(object).unwrap().as_object_mut().unwrap().mUnits.items.extend([0, saved, saved]);
-        header.fields.mScenarioManager = manager.to_raw() as usize;
+        header.fields.mScenarioManager = Some(manager);
         header.publish_in(world);
         (id, held, object)
     });
@@ -1026,7 +1026,7 @@ fn names_graphics_and_casts_resolve_only_current_members() {
         let object = store.new_element(Objects);
         store.manager_mut(manager).unwrap().lists.list_mut(Objects).push(object);
         store.element_mut(object).unwrap().as_object_mut().unwrap().mUnits.items.extend([0, saved, saved]);
-        header.fields.mScenarioManager = manager.to_raw() as usize;
+        header.fields.mScenarioManager = Some(manager);
         header.publish_in(world);
         (effect, object, id, upgrade)
     });

@@ -113,7 +113,7 @@ pub struct EeWorldFields {
     /// Preserve record offsets. World owns the live influence table.
     pub mReservedInfluenceTable: usize,
     /// "The Scenario Manager"
-    pub mScenarioManager: usize,
+    pub mScenarioManager: Option<crate::ids::ScenarioManagerId>,
     pub mEnvironmentManager: Option<crate::ids::EnvironmentHandle>,
     /// the saved calamities (its +0xc is the contagion manager)
     pub mCalamityHelper: Option<crate::ids::CalamityHelperHandle>,
@@ -176,7 +176,7 @@ pub struct EeWorldFields {
 pub struct EeGameStateFields {
     /// `Create`: new EEMap
     pub mMap: Option<crate::ids::MapHandle>,
-    pub mScenarioManager: usize,
+    pub mScenarioManager: Option<crate::ids::ScenarioManagerId>,
     pub mEnvironmentManager: Option<crate::ids::EnvironmentHandle>,
     pub mEffectManager: usize,
     pub mCalamityHelper: Option<crate::ids::CalamityHelperHandle>,
@@ -300,7 +300,7 @@ impl Default for EeGameStateFields {
     fn default() -> Self {
         Self {
             mMap: None,
-            mScenarioManager: 0,
+            mScenarioManager: None,
             mEnvironmentManager: None,
             mEffectManager: 0,
             mCalamityHelper: None,
@@ -353,7 +353,7 @@ impl Default for EeWorldFields {
             mReservedGhostLock: 0,
             mEffectManager: 0,
             mReservedInfluenceTable: 0,
-            mScenarioManager: 0,
+            mScenarioManager: None,
             mEnvironmentManager: None,
             mCalamityHelper: None,
             mUB30: [0; 10],

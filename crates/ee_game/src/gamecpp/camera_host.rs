@@ -91,8 +91,7 @@ fn set_world_camera(
     view: &ee_base::math::types::GeTransformation,
     sim_world: &mut ee_sim::World,
 ) -> bool {
-    let manager = sim_world.world_record.mScenarioManager as P;
-    if let Some(mid) = ee_sim::ids::ScenarioManagerId::from_raw(manager as u64) {
+    if let Some(mid) = sim_world.world_record.mScenarioManager {
         if sim_world.scenario().manager(mid).map(|mgr| mgr.fields.mIsMovingCamera).unwrap_or(false) {
             return false;
         }

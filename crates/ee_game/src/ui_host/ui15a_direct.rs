@@ -928,7 +928,9 @@ pub(crate) fn player_add_event(x: i64, y: i64, kind: i32, sim_world: &mut ee_sim
 }
 
 pub(crate) fn cinematic_ending(sim_world: &ee_sim::World) -> bool {
-    ee_sim::ids::ScenarioManagerId::from_raw(sim_world.world_record.mScenarioManager as usize as u64)
+    sim_world
+        .world_record
+        .mScenarioManager
         .and_then(|mid| {
             let world = &*sim_world;
             world.scenario().manager(mid).map(|mgr| mgr.fields.mIsEndingCinematic)
@@ -1160,7 +1162,9 @@ pub(crate) fn mf_lag_color(_call: &FormCallHead, control: i64, player: i64, sim_
 }
 
 pub(crate) fn mf_has_instructions(sim_world: &ee_sim::World) -> bool {
-    ee_sim::ids::ScenarioManagerId::from_raw(sim_world.world_record.mScenarioManager as usize as u64)
+    sim_world
+        .world_record
+        .mScenarioManager
         .and_then(|mid| {
             let world = &*sim_world;
             world.scenario().manager(mid).map(|mgr| !mgr.media_strings.mInstructions.bytes_vec().is_empty())
@@ -1639,8 +1643,7 @@ pub(crate) fn music_pause() {
 
 /// The running scenario's media strings, for the introduction.
 pub(crate) fn uh_intro_media_copy(sim_world: &ee_sim::World) {
-    let Some(mid) = ee_sim::ids::ScenarioManagerId::from_raw(sim_world.world_record.mScenarioManager as usize as u64)
-    else {
+    let Some(mid) = sim_world.world_record.mScenarioManager else {
         return;
     };
     let media = {
