@@ -222,7 +222,7 @@ fn standalone_worlds_keep_tech_pricing_and_unit_lookups_isolated_without_hooks()
     assert_eq!(cost_b, 350);
 
     first.update(|w| {
-        assert_eq!(UnitLookup::Live.resolve_in(w, 7), 0);
+        assert_eq!(UnitLookup::Live.resolve_in(w, 7), None);
         assert!(resolve_unit_in(w, 7).is_none());
         let _ = set_clearing_in(w, true);
         let _ = set_clearing_in(w, false);
@@ -425,10 +425,10 @@ fn standalone_worlds_keep_classes_groups_areas_and_doppelgangers_isolated_withou
     let dm_a = first.update(|w| w.register_doppelganger(Default::default()));
     let dm_b = second.update(|w| w.register_doppelganger(Default::default()));
     assert_eq!(dm_a, dm_b);
-    first.update(|sim_world| dm_body::free(&mut dm_body::game::Game::for_owner(&first), dm_a.to_raw(), sim_world));
+    first.update(|sim_world| dm_body::free(&mut dm_body::game::Game::for_owner(&first), dm_a, sim_world));
     assert!(first.inspect(|w| w.doppelganger(dm_a).is_none()));
     assert!(second.inspect(|w| w.doppelganger(dm_b).is_some()));
-    second.update(|sim_world| dm_body::free(&mut dm_body::game::Game::for_owner(&second), dm_b.to_raw(), sim_world));
+    second.update(|sim_world| dm_body::free(&mut dm_body::game::Game::for_owner(&second), dm_b, sim_world));
     assert!(second.inspect(|w| w.doppelganger(dm_b).is_none()));
 }
 

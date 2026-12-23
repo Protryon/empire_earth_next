@@ -7,7 +7,7 @@ use ee_sim::world::effect_store::EffectStore;
 /// TEST ONLY (tools/sim_capture.py EFMU): the manager's state folded into six words: the last handle, the index's,
 /// the list's and the destruction queue's sizes, and an FNV-1a 64 (low, high) of the index (handle, the effect's
 /// kind and own handle, in handle order), the list (own handle and kind from the head) and the queue.
-pub fn capture_words<K: Copy + Ord>(s: &EffectStore<K>, record: &dyn Fn(K) -> (u32, u32)) -> [u32; 6] {
+pub fn capture_words<K: Copy + Eq + std::hash::Hash>(s: &EffectStore<K>, record: &dyn Fn(K) -> (u32, u32)) -> [u32; 6] {
     /// FNV-1a 64 over little-endian words
     struct Fnv(u64);
     impl Fnv {

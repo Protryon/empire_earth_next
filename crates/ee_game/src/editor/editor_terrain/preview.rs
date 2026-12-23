@@ -48,7 +48,10 @@ fn preview_pixels(mut image: Rgba) -> Rgba {
 }
 
 impl TerrainTab {
-    pub(crate) fn load_previews(&mut self, mut load: impl FnMut(usize) -> Option<Rgba>) {
+    pub(crate) fn load_previews(
+        &mut self,
+        mut load: impl FnMut(crate::gamecpp::db_media::TerrainIndex) -> Option<Rgba>,
+    ) {
         self.previews = self
             .terrains
             .iter()

@@ -74,8 +74,12 @@ fn res_string_verify(dst: P, id_line: (i64, u32)) {
     }
 }
 
-fn spec_set_file_w(spec: FileHandle, name: P) {
-    spec.with(|f| f.spec_mut().file.assign_bytes(&wstr::bytes(name)));
+/// The spec's file named as the game's options name it. False for a name that is not a plain file name (the options can
+/// come from another player's machine): the spec is left without one.
+fn set_file_name(spec: FileHandle, name: &[u8]) -> bool {
+    let plain = ee_base::fs::is_plain_file_name(name);
+    spec.with(|f| f.spec_mut().file.assign_bytes(if plain { name } else { b"" }));
+    plain
 }
 
 fn campaign_file_name(dst: P, opt: P) {
@@ -247,9 +251,10 @@ fn create_loaded(
     crate::ui_runtime::ui_objects::ui_set_loading_text(IDS_LOADING_GAME as i32);
     super::set_volume_startup(*file);
     let map_type = opt + gobj::OPT_MAP_TYPE;
+    let mut named = true;
     if crate::gamecpp::records::options(opt).mLoadType == 2 {
         super::set_directory_startup(*file, b"data\\Saved Games\\");
-        spec_set_file_w(*file, map_type);
+        named = set_file_name(*file, &wstr::bytes(map_type));
     } else if crate::gamecpp::records::options(opt).mLoadType == 4 {
         super::file_spec_delete(*file);
         *file = FileHandle::NULL;
@@ -277,10 +282,10 @@ fn create_loaded(
         }
     } else {
         super::set_directory_startup(*file, b"data\\Scenarios\\");
-        spec_set_file_w(*file, map_type);
+        named = set_file_name(*file, &wstr::bytes(map_type));
     }
     let mut launch = None;
-    if !file.is_null() && super::db_text::file_open_read(*file).is_ok() {
+    if named && !file.is_null() && super::db_text::file_open_read(*file).is_ok() {
         if super::persist_save::validate(*file, err, sim_world) {
             launch = super::persist_save::load_state(*file, sim_world, owner);
             if launch.is_none() {
@@ -759,6 +764,17 @@ pub(crate) fn create(
 mod tests {
     use super::*;
     use std::mem::offset_of;
+
+    #[test]
+    fn the_game_s_file_is_named_by_a_plain_name_only() {
+        let mut spec = ee_base::fs::spec::TempSpec::startup();
+        let named = [&b"Island Wars.scn"[..], b"..\\Island Wars.scn", b"C:x.ees", b""].map(|name| {
+            let plain = FileHandle::lend_spec(&mut spec.0, |file| set_file_name(file, name));
+            (plain, spec.0.file.bytes().to_vec())
+        });
+        let none = || (false, Vec::new());
+        assert_eq!(named, [(true, b"Island Wars.scn".to_vec()), none(), none(), none()]);
+    }
 
     #[test]
     fn the_tail_is_the_classes_order() {

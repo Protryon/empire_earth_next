@@ -5,7 +5,7 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::astar::cm_query::PathRegion;
-use crate::ids::{AreaHandle, PlayerHandle, UnitClassHandle, UnitHandle};
+use crate::ids::{AreaHandle, PlayerHandle, TileHandle, UnitClassHandle, UnitHandle};
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 
 use crate::units::cls_air::{self as air, FlightHost};
@@ -71,7 +71,7 @@ impl<'a> ClsGame<'a> {
 pub struct TransportView<'w> {
     world: &'w crate::World,
     manager: Option<&'w crate::astar::cm::EeAStarCmRecord>,
-    map: u64,
+    map: Option<crate::ids::MapHandle>,
 }
 
 impl<'w> TransportView<'w> {
@@ -115,21 +115,21 @@ impl tr::TransportMap for TransportView<'_> {
             cx: u.complex.clone(),
         }
     }
-    fn map_tile(&mut self, x: i32, y: i32, _sim_world: &crate::World) -> u64 {
+    fn map_tile(&mut self, x: i32, y: i32, _sim_world: &crate::World) -> Option<TileHandle> {
         use super::uu::PlacementReader;
         super::uu_cases::View(self.world).tile_handle(self.map, [x, y])
     }
-    fn tile_terrain(&mut self, tile: u64) -> i32 {
-        rec::TileSource::Handle(tile)
+    fn tile_terrain(&mut self, tile: TileHandle) -> i32 {
+        rec::TileSource::Handle(Some(tile))
             .in_world(self.world)
             .map_or(0, |t| crate::world::TileView::from_tile(t).terrain_type() as i32)
     }
     fn is_edge_tile(&mut self, x: i32, y: i32) -> bool {
         self.world.map().is_some_and(|m| crate::terrain::ground::is_edge_tile(&m.rts, x, y))
     }
-    fn tile_visible_to(&mut self, tile: u64, player: Option<PlayerHandle>) -> bool {
+    fn tile_visible_to(&mut self, tile: TileHandle, player: Option<PlayerHandle>) -> bool {
         use crate::units::player::PlayerQuery;
-        crate::units::tile_sight::VisibleTile(crate::ids::TileHandle::from_u64(tile)).query_in(self.world, player)
+        crate::units::tile_sight::VisibleTile(Some(tile)).query_in(self.world, player)
     }
     fn tile_location(&mut self, x: i32, y: i32) -> Ge3DPoint {
         point(self.world.map().and_then(|m| m.tile_location(x, y)).unwrap_or_default())
@@ -137,19 +137,19 @@ impl tr::TransportMap for TransportView<'_> {
     fn continent_id(&mut self, x: i32, y: i32) -> u16 {
         self.manager.map_or(0, |r| r.continent_id_at_in(self.world, crate::astar::continent_grid::TilePoint { x, y }))
     }
-    fn continent_at(&mut self, x: i32, y: i32) -> u64 {
+    fn continent_at(&mut self, x: i32, y: i32) -> Option<AreaHandle> {
         let id = self.continent_id(x, y);
-        AreaHandle::opt_u64(self.manager.and_then(|r| r.continent_of_id(id)))
+        self.manager.and_then(|r| r.continent_of_id(id))
     }
-    fn continent_number(&mut self, continent: u64) -> u16 {
+    fn continent_number(&mut self, continent: Option<AreaHandle>) -> u16 {
         crate::astar::objects::inspect_continent_in(self.world, continent, |c| c.id).unwrap_or(0)
     }
-    fn continent_category(&mut self, continent: u64) -> u8 {
+    fn continent_category(&mut self, continent: Option<AreaHandle>) -> u8 {
         crate::astar::objects::inspect_continent_in(self.world, continent, |c| c.category).unwrap_or(0)
     }
-    fn continent_by_id(&mut self, id: u16) -> u64 {
+    fn continent_by_id(&mut self, id: u16) -> Option<AreaHandle> {
         let table = crate::astar::cm::EeAStarCmTable::Continents;
-        AreaHandle::opt_u64(self.manager.and_then(|r| r.table_at(table, id as usize)))
+        self.manager.and_then(|r| r.table_at(table, id as usize))
     }
     fn continent_of(&mut self, [x, y]: Tile, kind: PathRegion) -> u16 {
         self.manager.map_or(0, |r| r.region_id_in(self.world, crate::astar::continent_grid::TilePoint { x, y }, kind))
@@ -163,11 +163,11 @@ impl tr::TransportMap for TransportView<'_> {
     fn adjacent_ids(&mut self, id: u16) -> Vec<u16> {
         self.manager.map(|r| crate::astar::cm_queries::adjacent_ids(r, id, false)).unwrap_or_default()
     }
-    fn shore_in_region(&mut self, continent: u64, id: u16, kind: PathRegion) -> Vec<Tile> {
+    fn shore_in_region(&mut self, continent: Option<AreaHandle>, id: u16, kind: PathRegion) -> Vec<Tile> {
         crate::astar::area_shore::continent_shore_in_regions_in(
             self.world,
             self.manager.expect("transport terrain"),
-            AreaHandle::from_u64(continent),
+            continent,
             &[id],
             kind,
         )
@@ -175,16 +175,22 @@ impl tr::TransportMap for TransportView<'_> {
         .map(|(x, y)| [x, y])
         .collect()
     }
-    fn shore_next_to(&mut self, continent: u64, id: u16) -> Vec<Tile> {
-        crate::astar::area_shore::continent_shore_next_to(self.world, self.manager, AreaHandle::from_u64(continent), id)
+    fn shore_next_to(&mut self, continent: Option<AreaHandle>, id: u16) -> Vec<Tile> {
+        crate::astar::area_shore::continent_shore_next_to(self.world, self.manager, continent, id)
             .into_iter()
             .map(|(x, y)| [x, y])
             .collect()
     }
-    fn blocked(&mut self, player: Option<PlayerHandle>, unit_type: u32, tile: u64, sim_world: &crate::World) -> bool {
+    fn blocked(
+        &mut self,
+        player: Option<PlayerHandle>,
+        unit_type: u32,
+        tile: TileHandle,
+        sim_world: &crate::World,
+    ) -> bool {
         super::uu_ffi::standing_units(
             &mut super::uu_cases::View(self.world),
-            (player, rec::TileSource::Handle(tile)),
+            (player, rec::TileSource::Handle(Some(tile))),
             (unit_type as i32, 2),
             false,
             sim_world,
@@ -298,13 +304,13 @@ impl air::HeightMap for super::uu_cases::View<'_> {
     fn circle_speeds(&mut self, unit: Option<UnitHandle>) -> (f32, f32) {
         air::turn_speeds_in(self.0, rec::unit_in(self.0, unit))
     }
-    fn height_tile(&mut self, x: i32, y: i32, _sim_world: &crate::World) -> u64 {
+    fn height_tile(&mut self, x: i32, y: i32, _sim_world: &crate::World) -> Option<TileHandle> {
         use super::uu::PlacementReader;
         let map = self.map_handle();
         self.tile_handle(map, [x, y])
     }
-    fn ground_z(&mut self, tile: u64) -> f32 {
-        super::uu::PlacementReader::height(self, tile)
+    fn ground_z(&mut self, tile: TileHandle) -> f32 {
+        super::uu::PlacementReader::height(self, Some(tile))
     }
     fn mesh_z(&mut self, x: i32, y: i32, _sim_world: &crate::World) -> f32 {
         use super::uu::PlacementReader;
@@ -431,16 +437,8 @@ impl BuildingHost for super::uu_cases::View<'_> {
     fn position(&mut self, unit: Option<UnitHandle>) -> [f32; 3] {
         super::unit_geom::position_of_in(self.0, unit)
     }
-    fn units_near(&mut self, point: [f32; 3], radius: f32) -> Vec<u64> {
-        use super::uu_ffi::{collect_matching, RegionFilter};
-        let mut units = Vec::new();
-        collect_matching(
-            self.0,
-            super::uu_reads::near_rect(point, radius),
-            RegionFilter::Near(point, radius),
-            &mut units,
-        );
-        units
+    fn units_near(&mut self, point: [f32; 3], radius: f32) -> Vec<UnitHandle> {
+        super::uu_ffi::units_near_in(self.0, point, radius)
     }
     fn enemy(&mut self, player: Option<PlayerHandle>, other_id: i32, _sim_world: &crate::World) -> bool {
         use super::uu::PlacementReader;
@@ -643,16 +641,15 @@ impl CondHost for ClsGame<'_> {
     }
 }
 
-/// Resolve the condition directly, including any shot-specific goal test.
-pub fn ee_units_cls_condition(
+/// Answer a trigger that the records left open, including any shot-specific goal test.
+pub(super) fn finish_condition(
     owner: &dyn crate::world::game_hooks::GameWorld,
-    class: Option<UnitClassHandle>,
-    unit: Option<UnitHandle>,
-    event: u32,
+    asked: cond::Asked,
     sim_world: &mut crate::World,
 ) -> i32 {
     use crate::combat::goals::CombatGoal;
-    let kind = match cond::condition(&mut ClsGame::new(owner), class, unit, event, sim_world) {
+    let &cond::Condition { class, unit, event, .. } = asked.condition();
+    let kind = match asked.finish(&mut ClsGame::new(owner), sim_world) {
         Answer::Value(value) => return value,
         Answer::Combat(CombatKind::Torpedo) => CombatGoal::Torpedo,
         Answer::Combat(CombatKind::Missile) => CombatGoal::Missile,

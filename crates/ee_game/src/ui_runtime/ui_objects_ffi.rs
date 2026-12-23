@@ -1,4 +1,5 @@
 //! UI thread registration, posting, and dispatch.
+use crate::iced_ui::ScreenId;
 use crate::ui_runtime::world_form::FormKey;
 use std::sync::atomic::Ordering;
 
@@ -27,13 +28,11 @@ pub fn ee_screens_ui_destroy(rec: &EeScreensUserInterfaceFields, sim_world: &mut
     UI.forget(rec);
 }
 
-/// `EEUserInterface::ResumeGraphics`: the graphics thread told to resume, then waited for (1 ms sleeps) until it
-/// is not paused.
+/// `EEUserInterface::ResumeGraphics`: the graphics thread told to resume, then waited for until it is not
+/// paused.
 pub fn ee_screens_ui_resume_graphics() {
     crate::ui_host::gfx_direct::post_resume();
-    while crate::ui_runtime::uit_direct::ui_graphics_paused() {
-        ee_base::plat_core::time::sleep(1);
-    }
+    crate::rts::graphics::wait_paused(false);
 }
 
 /// Editor tools post the form's key. Its civilization is resolved only at
@@ -67,24 +66,24 @@ pub(crate) fn manager_forms(sim_world: &mut ee_sim::World) {
 
 /// Model-backed screens enqueue a request before waking the UI. World forms
 /// still use the form registry. Switching replaces the current screen.
-pub(crate) fn switch_to(id: u32) {
-    if crate::iced_ui::request_screen(id, false) {
+pub(crate) fn switch_to(screen: ScreenId) {
+    if crate::iced_ui::request_screen(screen, false) {
         UiSignal::ScreenRequest.post();
     } else {
-        UiSignal::PushForm(world_stack::form_by_id(id)).post();
+        UiSignal::PushForm(screen.toolkit_form().and_then(world_stack::form_by_id)).post();
     }
 }
 
 /// Opening the lobby must also reset its model and run its open event.
-pub(crate) fn open_form(id: u32, _world: &mut ee_sim::World) -> u32 {
-    if id == crate::lobby::lobby_form::LE_FORM_LOBBY {
+pub(crate) fn open_form(screen: ScreenId, _world: &mut ee_sim::World) -> u32 {
+    if screen == ScreenId::RandomMap {
         crate::lobby::lobby_form_ffi::post_open();
         0
-    } else if crate::iced_ui::request_screen(id, true) {
+    } else if crate::iced_ui::request_screen(screen, true) {
         UiSignal::ScreenRequest.post();
         0
     } else {
-        UiSignal::OpenForm(world_stack::form_by_id(id)).post();
+        UiSignal::OpenForm(screen.toolkit_form().and_then(world_stack::form_by_id)).post();
         0
     }
 }

@@ -11,7 +11,7 @@ use ee_base::math::types::{Ge3DPlane, Ge3DPoint, GeOrientation, GeTransformation
 use ee_base::math::um::{um_arctan2, um_cos};
 use std::ops::ControlFlow::{Break, Continue};
 
-use crate::ids::UnitHandle;
+use crate::ids::{TileHandle, UnitHandle};
 use crate::units::physics::{self, EeUnitsSpeedIn};
 use crate::units::pm::*;
 use crate::units::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields, EeUnitsUnitFields};
@@ -32,7 +32,7 @@ struct MockUnit {
     attack: Option<UnitHandle>,
     blocking: Option<UnitHandle>,
     arrived_within: f32,
-    contacts: Vec<u64>,
+    contacts: Vec<UnitHandle>,
     player: u32,
     transformations: u32,
     home: Option<UnitHandle>,
@@ -43,7 +43,7 @@ struct MockUnit {
 struct World {
     units: Vec<Box<MockUnit>>,
     /// tiles that exist (x, y) -> (terrain, units on it)
-    tiles: BTreeMap<(i32, i32), (i32, Vec<u64>)>,
+    tiles: BTreeMap<(i32, i32), (i32, Vec<UnitHandle>)>,
     blocked: Vec<UnitHandle>,
     notes: Vec<(u32, u32, usize)>,
     trampled: Vec<(UnitHandle, UnitHandle)>,
@@ -107,18 +107,14 @@ impl World {
         UnitHandle::fixture(self.units.len())
     }
 
-    fn tile_of(&self, obj: UnitHandle) -> u64 {
+    fn tile_of(&self, obj: UnitHandle) -> TileHandle {
         let u = &self.units[obj.raw() - 1];
         tile_key(u.rts.mTileX as i32, u.rts.mTileY as i32)
     }
-    fn tile(&self, x: i32, y: i32) -> u64 {
-        if self.tiles.contains_key(&(x, y)) {
-            tile_key(x, y)
-        } else {
-            0
-        }
+    fn tile(&self, x: i32, y: i32) -> Option<TileHandle> {
+        self.tiles.contains_key(&(x, y)).then(|| tile_key(x, y))
     }
-    fn tile_info(&mut self, tile: u64) -> EeUnitsPmTile {
+    fn tile_info(&mut self, tile: TileHandle) -> EeUnitsPmTile {
         let (x, y) = key_tile(tile);
         EeUnitsPmTile { terrain_type: self.tiles.get(&(x, y)).map(|t| t.0).unwrap_or(0), height: 0.0 }
     }
@@ -396,15 +392,13 @@ impl PmHost for World {
     fn trample(&mut self, obj: UnitHandle, other: UnitHandle, _sim_world: &mut crate::World) {
         self.trampled.push((obj, other));
     }
-    fn contact_snapshot(&mut self, obj: UnitHandle, _sim_world: &crate::World) -> (f32, Vec<u64>) {
+    fn contact_snapshot(&mut self, obj: UnitHandle, _sim_world: &crate::World) -> (f32, ContactList) {
         let u = self.u(obj);
-        (u.cx.mCollisionRadius, u.contacts.clone())
+        (u.cx.mCollisionRadius, u.contacts[..].into())
     }
     fn step_tile(&mut self, obj: UnitHandle, [x, y]: [i32; 2], _sim_world: &crate::World) -> StepTile {
-        let tile = self.tile(x, y);
-        if tile == 0 {
-            StepTile::Missing
-        } else if tile == self.tile_of(obj) {
+        let Some(tile) = self.tile(x, y) else { return StepTile::Missing };
+        if tile == self.tile_of(obj) {
             StepTile::Current
         } else if self.tile_info(tile).terrain_type == 0 {
             StepTile::Open(0)
@@ -412,7 +406,7 @@ impl PmHost for World {
             StepTile::Blocked
         }
     }
-    fn occupants(&mut self, x: i32, y: i32, _sim_world: &crate::World) -> Vec<u64> {
+    fn occupants(&mut self, x: i32, y: i32, _sim_world: &crate::World) -> Vec<UnitHandle> {
         self.tiles.get(&(x, y)).map(|t| t.1.clone()).unwrap_or_default()
     }
     fn passable_by(&mut self, unit: UnitHandle, _obj: UnitHandle, _sim_world: &crate::World) -> bool {
@@ -433,15 +427,17 @@ impl PmHost for World {
     ) -> (f32, f32) {
         (0.0, 0.0)
     }
-    fn fall_tile(&mut self, fall: AircraftFall, at: &mut Ge3DPoint, _sim_world: &crate::World) -> u64 {
-        fall.resolve(at, |x, y| self.tile(x, y), |obj| self.tile_of(obj))
+    fn fall_tile(&mut self, fall: AircraftFall, at: &mut Ge3DPoint, _sim_world: &crate::World) -> Option<TileHandle> {
+        fall.resolve(at, |x, y| self.tile(x, y), |obj| Some(self.tile_of(obj)))
     }
     fn clip_to_map(&mut self, mv: GeVector, io: &mut Ge3DPoint, _sim_world: &crate::World) -> bool {
-        clip_to_map(mv, io, |x, y| self.tile(x, y) != 0, || [Ge3DPlane::default(); 4])
+        clip_to_map(mv, io, |x, y| self.tile(x, y).is_some(), || [Ge3DPlane::default(); 4])
     }
     fn adjust_dive_depth(&mut self, _obj: UnitHandle, _io: &mut Ge3DPoint, _sim_world: &crate::World) {}
     fn aircraft_contact(&mut self, obj: UnitHandle, contact: AircraftContact, _sim_world: &mut crate::World) {
-        if let SurfaceHit::Stop { .. } = contact.resolve(self.tile_info(contact.tile)) {
+        if let SurfaceHit::Stop { .. } =
+            contact.resolve(self.tile_info(contact.tile.expect("the mock's aircraft fall on tiles")))
+        {
             apply_velocity(&mut self.u(obj).cx, 0.);
         }
     }
@@ -489,12 +485,13 @@ impl PmHost for World {
     }
 }
 
-/// a tile's mock pointer (never 0)
-fn tile_key(x: i32, y: i32) -> u64 {
-    (((x + 1000) as u64) << 16) | (y + 1000) as u64
+/// A tile's handle in the mock
+fn tile_key(x: i32, y: i32) -> TileHandle {
+    TileHandle::fixture((((x + 1000) as usize) << 16) | (y + 1000) as usize)
 }
 
-fn key_tile(k: u64) -> (i32, i32) {
+fn key_tile(tile: TileHandle) -> (i32, i32) {
+    let k = tile.raw();
     (((k >> 16) & 0xffff) as i32 - 1000, (k & 0xffff) as i32 - 1000)
 }
 
@@ -547,7 +544,7 @@ fn idle_dispatch_keeps_pending_contacts_roll_and_collision_time() {
     unit.complex.mVelocity = -0.;
     let idle = StepInputs::from_unit(&unit);
     assert!(idle.alive && idle.stationary && !idle.after_step_pending);
-    unit.add_contact_head(9);
+    unit.add_contact_head(UnitHandle::fixture(9));
     assert!(StepInputs::from_unit(&unit).after_step_pending);
     unit.complex.mIsCollidable = 0;
     assert!(!StepInputs::from_unit(&unit).after_step_pending);
@@ -806,7 +803,7 @@ fn a_blocker_on_the_waypoints_tile_blocks_the_land_step() {
     w.floor_tiles(0, 30, 0, 30);
     let a = w.add(at(10.5, 10.98, 0.0, 0.0), 0.5);
     let b = w.add(at(10.5, 11.5, 0.0, 0.0), 0.5);
-    w.tiles.get_mut(&(10, 11)).unwrap().1.push(b.raw_u64());
+    w.tiles.get_mut(&(10, 11)).unwrap().1.push(b);
     w.blocked.push(b);
     w.u(a).waypoints = vec![Ge3DPoint { x: 10.5, y: 11.5, z: 0.0 }];
     let view = w.view_of(a);
@@ -1244,7 +1241,7 @@ fn collision_walk_keeps_its_snapshot_when_a_gate_clears_the_list() {
     let source = w.add(ident(), 1.0);
     let a = w.add(ident(), 1.0);
     let b = w.add(ident(), 1.0);
-    w.u(source).contacts = [b, a, b].map(UnitHandle::raw_u64).to_vec();
+    w.u(source).contacts = vec![b, a, b];
     w.gate_walk = Some((source, Vec::new()));
     let view = w.view_of(source);
     collide_base(&mut w.ctx(), Kind::Land, view, sim_world);
@@ -1302,6 +1299,14 @@ fn contact_push_filters_workers_and_gates_but_direct_pushes_keep_the_selected_pa
 }
 
 #[test]
+fn a_contact_list_holds_any_number_of_contacts() {
+    for count in [0, 1, 8, 9, 40] {
+        let contacts: Vec<_> = (1..=count).map(UnitHandle::fixture).collect();
+        assert_eq!(ContactList::from(&contacts[..])[..], contacts[..]);
+    }
+}
+
+#[test]
 fn a_walk_skips_small_units_out_of_reach_until_the_next_contact() {
     let mut world = crate::World::new();
     let mut add = |x: f32, radius: f32| {
@@ -1314,9 +1319,7 @@ fn a_walk_skips_small_units_out_of_reach_until_the_next_contact() {
     let [(_, small), (moved, far), (gone, removed), (_, large)] =
         [add(5.4, 0.5), add(6., 0.5), add(9., 0.5), add(9., 1.)];
     let after = |world: &crate::World, contacts: &[UnitHandle]| {
-        let contacts: Vec<_> = contacts.iter().map(|unit| unit.raw_u64()).collect();
-        let left = PushInputs::after_near_misses(world, world.units().get(own).unwrap(), &contacts);
-        left.iter().filter_map(|&unit| UnitHandle::from_u64(unit)).collect::<Vec<_>>()
+        PushInputs::after_near_misses(world, world.units().get(own).unwrap(), contacts).to_vec()
     };
     assert_eq!(after(&world, &[far, removed, small, far]), [small, far]);
     assert_eq!(after(&world, &[far, large]), [large]);
@@ -1610,7 +1613,7 @@ fn aircraft_checks_the_live_surface_after_a_splash_and_planes_ignore_space() {
         splash: true,
         death: true,
         decal: true,
-        tile: 7,
+        tile: Some(TileHandle::fixture(7)),
     };
     let water = EeUnitsPmTile { height: -2., terrain_type: 0 };
     assert_eq!(contact.resolve(water), SurfaceHit::Splash);
@@ -1699,8 +1702,9 @@ fn falling_aircraft_keep_their_own_fallback_tile_and_descent_off_map() {
     for (plane, expected) in [(Some(UnitHandle::fixture(9)), 9), (None, 7)] {
         let mut at = Ge3DPoint::new(-0.5, 0.25, -0.2);
         let fall = AircraftFall { plane, from: Ge3DPoint::new(0.25, 0.5, 0.1), moved: true };
-        let tile = fall.resolve(&mut at, |x, y| if (x, y) == (0, 0) { 7 } else { 0 }, |obj| obj.raw_u64());
-        assert_eq!(tile, expected);
+        let on_map = |x, y| ((x, y) == (0, 0)).then(|| TileHandle::fixture(7));
+        let tile = fall.resolve(&mut at, on_map, |obj| Some(TileHandle::fixture(obj.raw())));
+        assert_eq!(tile, Some(TileHandle::fixture(expected)));
         assert_eq!((at.x, at.y, at.z), (0.25, 0.5, -0.2));
     }
 }
@@ -1853,7 +1857,7 @@ fn routing_land_slide_does_not_blame_a_blocker_from_the_diagonal() {
     w.floor_tiles(0, 6, 0, 6);
     let a = w.add(at(2.98, 2.98, 0., 0.), 0.5);
     let b = w.add(at(3.5, 3.5, 0., 0.), 0.5);
-    w.tiles.get_mut(&(3, 3)).unwrap().1.push(b.raw_u64());
+    w.tiles.get_mut(&(3, 3)).unwrap().1.push(b);
     w.blocked.push(b);
     w.tiles.get_mut(&(2, 3)).unwrap().0 = 1;
     w.u(a).waypoints.push(Ge3DPoint::new(2.5, 3.5, 0.));
@@ -1872,10 +1876,10 @@ fn routing_land_corner_does_not_mark_a_passable_occupant_as_blocking() {
     w.floor_tiles(0, 6, 0, 6);
     let a = w.add(at(2.98, 2.98, 0., 0.), 0.5);
     let friend = w.add(at(3.5, 3.5, 0., 0.), 0.5);
-    w.tiles.get_mut(&(3, 3)).unwrap().1.push(friend.raw_u64());
+    w.tiles.get_mut(&(3, 3)).unwrap().1.push(friend);
     for tile in [(2, 3), (3, 2)] {
         let wall = w.add(at(tile.0 as f32, tile.1 as f32, 0., 0.), 0.5);
-        w.tiles.get_mut(&tile).unwrap().1.push(wall.raw_u64());
+        w.tiles.get_mut(&tile).unwrap().1.push(wall);
         w.blocked.push(wall);
     }
     w.u(a).waypoints.push(Ge3DPoint::new(3.5, 3.5, 0.));
@@ -1905,7 +1909,6 @@ fn fleet_tick(w: &mut World, sim: &mut crate::World, kind: Kind, ships: &[UnitHa
             .iter()
             .copied()
             .filter(|&peer| peer != id && here.distance_to_squared(position(&w.u(peer).location)) < 4.)
-            .map(UnitHandle::raw_u64)
             .collect();
         w.u(id).contacts = contacts;
         collide_base(&mut w.ctx(), kind, ship, sim);

@@ -1,0 +1,12 @@
+--- a/classic_lua/build.lua
++++ b/classic_lua/build.lua
+@@ -940,4 +940,9 @@
+             if code ~= "ok" then
+                 return false
++            end
++            if class == C.hospital then
++                local tx, ty = R.town(view)
++                print(string.format("classic_lua ward.site id=%d x=%d y=%d d2=%d",
++                    id, x, y, tx and d2(x, y, tx, ty) or -1))
+             end
+         end

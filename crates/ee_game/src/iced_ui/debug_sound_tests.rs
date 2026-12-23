@@ -140,12 +140,12 @@ fn panel_stacks_over_gameplay_and_discards_labels_on_close() {
     let first_value = db.control("ds_command_1_value").unwrap();
     assert_eq!(first_value.form_index, 3);
     assert_eq!(db.control_row(606), Some(first_value));
-    let model = nav.model_of(FORM).unwrap();
+    let model = nav.model_of(ScreenId::DebugSound).unwrap();
     model.sound_values.set(Slider::AcknowledgeOne, 37);
     assert_eq!(model.sound_values.0[0], Some(37));
     assert_eq!(nav::control_event(ScreenId::DebugSound, 0, nav::GameState::default()), Some(Command::Close.into()));
     assert_eq!(nav.pop(&game), Some(ScreenId::DebugSound));
-    assert!(nav.model_of(FORM).is_none());
+    assert!(nav.model_of(ScreenId::DebugSound).is_none());
     nav.push(ScreenId::DebugSound, &game);
-    assert_eq!(nav.model_of(FORM).unwrap().sound_values, Values::default());
+    assert_eq!(nav.model_of(ScreenId::DebugSound).unwrap().sound_values, Values::default());
 }

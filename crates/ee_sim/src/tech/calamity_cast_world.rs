@@ -213,7 +213,7 @@ impl CastQueries for Cast<'_> {
                     RegionFilter::Near(center, c.w),
                     &mut near,
                 );
-                self.near = UnitHandle::list(near);
+                self.near = near;
                 out.id = self.near.len() as u32;
                 out.value = out.id as i32;
             }
@@ -231,7 +231,7 @@ impl CastQueries for Cast<'_> {
             }
             #[cfg(not(test))]
             Op::TileUnblocked => {
-                let tile = self.world.map().and_then(|m| m.tile(x.into(), y.into())).map_or(0, |t| t.as_handle());
+                let tile = self.world.map().and_then(|m| m.tile(x.into(), y.into())?.key());
                 out.ok = crate::units::uu_ffi::is_tile_unblocked_in_world(
                     self.world,
                     (self.player, tile),
@@ -605,7 +605,7 @@ mod tests {
         let map = world.install_map(Box::new(Map::new(1.0)));
         let host = Cast::read(&world, class, Some(h), Some(h), false);
         let other_cast = Cast::read(&other, class, None, None, false);
-        assert_eq!(host.world.map().map(Map::as_handle), Some(map));
+        assert_eq!(host.world.map().and_then(Map::key), Some(map));
         assert!(other_cast.world.map().is_none());
         assert_eq!(host.ids, [43, 43]);
         assert_eq!(host.power, 48);

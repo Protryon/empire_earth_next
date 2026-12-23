@@ -197,7 +197,7 @@ impl FarmNotes {
             let ids = super::uu_note::unit_ids_in(world, &handles);
             self.0.push((super::uu_note::unit_id_in(world, farm), FarmCall::Sites(ids)));
         }
-        handles.into_iter().filter_map(UnitHandle::from_u64).collect()
+        handles
     }
 
     pub(super) fn free_farm(
@@ -389,9 +389,9 @@ pub fn next_farm(
 impl GatherSpace {
     /// Off-map tiles and each impassable non-citizen cost one space each.
     /// Keep separate entries for co-located units, even when space reaches zero.
-    fn visit(&mut self, world: &crate::World, worker: UnitHandle, occupants: Option<Vec<u64>>) {
+    fn visit(&mut self, world: &crate::World, worker: UnitHandle, occupants: Option<Vec<Option<UnitHandle>>>) {
         let Some(units) = occupants else { return self.block() };
-        for other in units.into_iter().filter_map(UnitHandle::from_u64) {
+        for other in units.into_iter().flatten() {
             let (unit, class) = super::rec::unit_and_class_in(world, other).expect("live occupant");
             let category = class.map_or(0, |c| c.fields.mCategory as i32);
             if category != CATEGORY_LAND_CITIZEN
@@ -623,12 +623,12 @@ mod tests {
         let boat = add(2, CATEGORY_NAVAL_CITIZEN);
         let blocker = add(3, 3);
         let mut space = GatherSpace::around(2, 1);
-        space.visit(&world, worker, Some(vec![0, land, boat, blocker]));
+        space.visit(&world, worker, Some([0, land, boat, blocker].map(UnitHandle::from_u64).to_vec()));
         assert_eq!(space.0, 4);
         space.visit(&world, worker, None);
         assert!(space.available(2, 3));
         assert!(!space.available(3, 3));
-        space.visit(&world, worker, Some(vec![blocker, blocker]));
+        space.visit(&world, worker, Some([blocker, blocker].map(UnitHandle::from_u64).to_vec()));
         assert_eq!(space.0, 1);
     }
 

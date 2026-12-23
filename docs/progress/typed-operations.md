@@ -347,7 +347,9 @@ December 23, on `rust-editor-keys`.
 - One test went with the slot table it read and wrote number by number. The test that released the seven actions by number now checks that closing the tab lets an open gesture go.
 - On `rust-editor-players`: the Players tab (`PlayersHost`, `CivHost`), the load thread's jobs and the reset of all players take a `PlayerId`. The load thread's host answers with a `PlayerHandle`, and a job for a slot without a player does nothing.
 - On the same branch: the queued load, the queued quick save and the form own the file action (`GameAction`). Four places that gave a hold back by its number are gone.
-- What is left in `editor/`: unit classes and terrains are plain type numbers, and the edge scroll's action is held by number.
+- On `rust-editor-classes`: the Units tab's list, the lasso and the terrain's ambient units name a unit class by its `ClassId`. A lasso over every class has none, where it had class 0.
+- On the same branch: the palette and the load thread hold a `TerrainIndex`, and the numbers that stood for one are gone. The form owns its edge scroll. A new editor action (`sea_new`) belongs to its caller, who posts it, releases it or drops it.
+- What is left in `editor/`: scenario records and quick numbers of the paint tools (terrain and texture ids as the tables store them), and unit handles where `ee_sim` or `gamecpp` take a number.
 
 The Units tab ran live on `04ab73a31a`, with real button presses: placing, lasso, click selection, moving, turning, a wall, leaving the tab while placing, another player's unit and a second editor.
 
@@ -360,6 +362,7 @@ December 23, on `rust-ops2-menus`, `rust-ops2-scen`, `rust-ops2-hud` and `rust-o
 - The interface builds its messages with the simulation's list of message kinds. It had its own copy of 37.
 - The mouse cursor's unit kinds (`UnitKinds`), the main form's groups of controls (`ControlGroup`), its two menus over the unit's panel (`UnitMenu`), how hidden units show, the camera's zoom mode and a player's resources (`Resource`) have types.
 - So do the settings' lists of values (`ValueList`), the slots a random map starts with (`StartSlot`), the summary's tab kept in the preferences and the sounds of the HUD's buttons (`EESoundID`).
+- On `rust-ops2-screens`: the screen stack, the menus, load and save, the options and the HUD name the screen they open, close or ask about (`ScreenId`), not its form number. Numbers stay in the lobby's calls (`LobbyCall`), the civilization builder, EE-SIM, the live tests and the layout tables; `nav::model_backed` turns one into a screen, and no caller of the menus' models needs to ask whether a number has one.
 
 The replay of the main form leaves out 26 of its 54 group cases and runs 28. They set groups 4 to 7, which no control of the form is in. The original set only 1 and 2, and neither the game's calls nor a save nor a message can set another. Where only the group before was such a number, a group the form has takes its place in the recording, in the two calls that name it: 4 of the group cases and 14 of the form's `Open`.
 

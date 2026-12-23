@@ -32,17 +32,17 @@ fn the_window_mode() {
         f.calls(),
         "game_window()\nsettings_window_mode()\nwindow_set_fixed_size(GameWindow(9), 0)\nwindow_set_fullscreen(GameWindow(9), 1)"
     );
-    // windowed: its own size, then fixed
+    // windowed: four fifths of the display, then fixed
     let mut f = Fake::default();
-    f.answer("game_window", &[9]).answer("settings_window_mode", &[1]).answer("window_client_size", &[1]);
-    f.out("window_client_size", 1536).out("window_client_size", 864);
+    f.answer("game_window", &[9]).answer("settings_window_mode", &[1]).answer("display_logical_size", &[1]);
+    f.out("display_logical_size", 1920).out("display_logical_size", 1080);
     run(&mut f, EE_SCREENS_GAME_WINDOW_MODE, 0, 0, 0, sim_world);
     assert_eq!(
         f.log[2..],
         [
             "window_set_fullscreen(GameWindow(9), 0)",
             "window_set_fixed_size(GameWindow(9), 0)",
-            "window_client_size(out, out)",
+            "display_logical_size(out, out)",
             "window_set_size(GameWindow(9), [1536, 864])",
             "window_set_fixed_size(GameWindow(9), 1)"
         ]
@@ -177,7 +177,7 @@ fn the_options_menu() {
     run(&mut f, EE_SCREENS_GAME_GO_TO_SCENARIO_LOAD, 0, 0, 0, sim_world);
     assert_eq!(
         f.calls(),
-        "form_music(20, out)\nform_set_music(20, \"\")\nmanager_pop()\nmanager_swap(20)\n\
+        "form_music(20, out)\nform_set_music(20, \"\")\nmanager_pop()\nmanager_swap(ScenarioPicker)\n\
          form_set_music(20, \"menu.mp3\")\nserver_pause()\npost_pause_information(true)\n\
          intro_set_flag(InGame, false)\nintro_set_flag(LoadingFromGame, true)\nsave_main_game_form()"
     );

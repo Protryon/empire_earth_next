@@ -8,6 +8,7 @@
 use std::cell::{Cell, RefCell};
 use std::sync::Arc;
 
+use ee_data::mod_commands::{CommandValue, ModCommand};
 use ee_data::mod_events::{ScriptValue, SimEvent};
 use ee_mods::{Change, Game, GameKind, PlayerFacts, PlayerNumber, Resource, TechnologyFacts};
 use ee_sim::ids::PlayerId;
@@ -17,7 +18,11 @@ use ee_sim::world::Player;
 use ee_sim::World;
 use parking_lot::ReentrantMutex;
 
+use crate::gamecpp::mrecord;
 use crate::sim_world::WorldCell;
+
+/// The command's message (`EEMModCommand`, ee_sim netmsg).
+const MOD_COMMAND: u8 = 0xb0;
 
 thread_local! {
     static SIMULATING: Cell<bool> = const { Cell::new(false) };
@@ -70,6 +75,27 @@ pub(crate) fn install(owner: &'static WorldCell, world: &mut World) {
     world.mods.install(running, events, mods.properties.clone());
 }
 
+/// Sends a command of the running simulation mod `owner` (its id) as this machine's player: its handler runs in a tick
+/// to come, on every player's machine -> false when the game takes no input now (a game with other players is paused,
+/// or this one sent too many). The error says what is wrong with the command.
+pub(crate) fn send_command(owner: &str, name: &str, values: Vec<CommandValue>, world: &World) -> Result<bool, String> {
+    use ee_net::net::ffi_comms::EeNetCommsField::{IsGamePaused, IsMultiplayerSession};
+    if !super::active().scripts.as_ref().is_some_and(|scripts| scripts.has_command(owner, name)) {
+        return Err(format!("the mod {owner} has no command \"{name}\""));
+    }
+    let bytes = ModCommand { owner: owner.to_string(), name: name.to_string(), values }.encode()?;
+    if !world.world_record.mGameScreenActive {
+        return Err("no game is in play".to_string());
+    }
+    let net = crate::gamecpp::net::global();
+    if net.get(IsMultiplayerSession) != 0 && net.get(IsGamePaused) != 0 {
+        return Ok(false);
+    }
+    let message = mrecord::new_record(MOD_COMMAND, &[]);
+    mrecord::list_assign_slice(message, &bytes);
+    Ok(net.local_input(message, u8::MAX).is_ok())
+}
+
 /// Whether the scenario editor edits the world: a scenario that is tested from it is a game.
 fn is_edited(world: &World) -> bool {
     crate::ui_runtime::ui_objects::in_scenario_editor() && !world.world_record.mGameScreenActive
@@ -107,15 +133,27 @@ impl ee_sim::mods::Handlers for Running {
         answer: Option<ScriptValue>,
     ) -> Option<ScriptValue> {
         let handlers = self.simulation.lock();
-        let seen = Seen { owner: self.owner, event, world: Access::Change(RefCell::new(world)) };
+        let seen = Seen {
+            owner: self.owner,
+            saving: event == SimEvent::GameSaving,
+            world: Access::Change(RefCell::new(world)),
+        };
         let answer = handlers.call(&seen, event, args, answer);
         tell(handlers.take_log());
         answer
     }
 
+    fn command(&self, world: &mut World, player: Option<PlayerId>, bytes: &[u8]) {
+        let _simulating = Simulating::begin();
+        let handlers = self.simulation.lock();
+        let seen = Seen { owner: self.owner, saving: false, world: Access::Change(RefCell::new(world)) };
+        handlers.command(&seen, player.map(|p| PlayerNumber(p.raw().into())), bytes);
+        tell(handlers.take_log());
+    }
+
     fn ask(&self, world: &World, event: SimEvent, args: &[ScriptValue], answer: ScriptValue) -> ScriptValue {
         let handlers = if SIMULATING.get() { self.simulation.lock() } else { self.interface.lock() };
-        let seen = Seen { owner: self.owner, event, world: Access::Read(world) };
+        let seen = Seen { owner: self.owner, saving: false, world: Access::Read(world) };
         let answer = handlers.call(&seen, event, args, Some(answer)).unwrap_or(answer);
         tell(handlers.take_log());
         answer
@@ -130,7 +168,8 @@ enum Access<'a> {
 /// The game during one event's handlers.
 struct Seen<'a> {
     owner: &'static WorldCell,
-    event: SimEvent,
+    /// The event is [`SimEvent::GameSaving`].
+    saving: bool,
     world: Access<'a>,
 }
 
@@ -205,7 +244,7 @@ impl Game for Seen<'_> {
         let Access::Change(world) = &self.world else {
             return Err("the interface asks this too: what its handlers change would differ between the players".into());
         };
-        if self.event == SimEvent::GameSaving {
+        if self.saving {
             return Err("a game that is being saved is not changed: only one of its players may be saving it".into());
         }
         let world = &mut **world.borrow_mut();

@@ -166,6 +166,12 @@ pub(super) fn physics(owner: &crate::sim_world::WorldCell, status: gc::records::
     }
 }
 
+/// The simulation, told to stop, is between two communications ticks within `limit`. Without one there is nothing to
+/// wait for.
+pub(super) fn wait_stopped(owner: &crate::sim_world::WorldCell, limit: std::time::Duration) -> bool {
+    owner.try_physics().is_none_or(|physics| physics.worker().rts.parked.wait_timeout(limit.as_millis() as u32))
+}
+
 /// The scenario editor on top with a map.
 pub fn editor_up(owner: &crate::sim_world::WorldCell) -> bool {
     let _lock = UiLock::hold();

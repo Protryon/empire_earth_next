@@ -444,10 +444,7 @@ mod tests {
             let built = AttributeChange { attribute: 16, ..scale };
             assert_eq!(
                 ChangePhase::Start(built).apply(world, UnitHandle::from_u64(handle)),
-                Some(FollowUp::Built {
-                    complex: UnitHandle::from_u64(world.units().handle_of(replacement).unwrap()),
-                    built: true
-                })
+                Some(FollowUp::Built { complex: Some(world.units().key_of(replacement).unwrap()), built: true })
             );
         });
     }

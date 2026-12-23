@@ -11,10 +11,10 @@ use super::theme::{self, DESIGN};
 use super::toolkit_text::{self, Align, FontCache, TextLayout};
 use super::ui_db::{ScreenFonts, UiDb};
 use crate::menu::menu_event::MenuEvent;
-use crate::menu::scenario_screens::{CampaignEvent, CampaignView, SC_FORM_SELECT};
+use crate::menu::scenario_screens::{CampaignEvent, CampaignView};
 
 /// Form ID (`dbuiforms.csv`, `campaign_scenario_select_form`).
-pub const FORM_CAMPAIGN_SCENARIO: u32 = SC_FORM_SELECT;
+pub const FORM_CAMPAIGN_SCENARIO: u32 = 33;
 /// Scenario list control ID (`dbuicontrols.csv`, `cs_select_scenario_list_box`).
 pub const CTL_SCENARIO_LIST: u32 = 2;
 /// Difficulty combo box control ID (`dbuicontrols.csv`, `cs_difficulty_combo_box`).

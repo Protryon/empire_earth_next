@@ -10,6 +10,7 @@
 #![allow(clippy::not_unsafe_ptr_arg_deref, clippy::missing_safety_doc)]
 
 use ee_base::fs::{FileHandle, FsFile};
+use ee_sim::ids::TileHandle;
 
 use ee_sim::units::dm_body;
 use ee_sim::units::dop_calls;
@@ -71,10 +72,10 @@ pub fn tile_load(
     base(|c| rts_tile::load(c, t as usize, file, players, sim_world));
     let mut count: u32 = 0;
     let result = file.read_u32().store_in(&mut count);
-    if result == 0 && count != 0 {
+    if let Some(handle) = TileHandle::from_raw(t).filter(|_| result == 0 && count != 0) {
         ({
             let world = &mut *sim_world;
-            dm_body::load_tile(world, file, version, t as u64, count)
+            dm_body::load_tile(world, file, version, handle, count)
         });
     }
     result
@@ -100,14 +101,9 @@ pub(super) fn tile_save(
     let mut result = base(|c| rts_tile::save(c, t as usize, file, players, sim_world));
     if result == 0 {
         let ids = images(t, sim_world);
-        let kept = if ids.is_empty() {
-            Vec::new()
-        } else {
-            {
-                let world = sim_world;
-                ids.into_iter().filter_map(|id| dop_calls::ImageSave::capture(world, id, t as u64)).collect()
-            }
-        };
+        let kept: Vec<_> = TileHandle::from_raw(t).map_or_else(Vec::new, |tile| {
+            ids.into_iter().filter_map(|id| dop_calls::ImageSave::capture(sim_world, id, tile)).collect()
+        });
         result = ee_base::fs::FsWrite::write_i32(&mut file, kept.len() as u32 as i32).code();
         for image in kept {
             if result != 0 {

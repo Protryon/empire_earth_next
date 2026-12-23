@@ -364,13 +364,13 @@ impl UbHost for Mock {
         &mut self,
         _player: Option<PlayerHandle>,
         unit_type: u32,
-        units: &mut Vec<u64>,
+        units: &mut Vec<UnitHandle>,
         _sim_world: &crate::World,
     ) -> bool {
         if unit_type == 0 {
             return false;
         }
-        units.push(u64::from(unit_type));
+        units.push(UnitHandle::fixture(unit_type as usize));
         true
     }
     fn replace_research(&mut self, unit: Option<UnitHandle>, change: [i32; 2], _sim_world: &mut crate::World) {
@@ -707,7 +707,7 @@ fn tile_update_writes_a_snapped_model_before_movement_and_uses_the_live_waypoint
     }
     let (_, x, y) = crate::terrain::ground::closest_tile_in(&map, [-1.5, 2.5, 7.]);
     let mut header = Box::new(FakeWorld::default());
-    header.rts.mMap = world.install_map(map) as usize;
+    header.rts.mMap = world.install_map(map).raw();
     GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
     let class = crate::ids::ClassId::new(4);
     let mut aircraft = crate::world::UnitClass::new();
@@ -896,7 +896,10 @@ impl WaitingWorkers for Mock {
 fn the_waiting_gatherer_is_the_first_waiting_gather_goal_on_the_unit() {
     let mut h =
         Mock { waiting: BTreeMap::from([(1, (11, NEW_UNIT)), (2, (12, UNIT)), (3, (13, UNIT))]), ..Default::default() };
-    assert_eq!(waiting_gatherer(&mut h, UnitHandle::from_u64(UNIT), vec![1, 2, 3], 1.25), UnitHandle::from_raw(13));
+    assert_eq!(
+        waiting_gatherer(&mut h, UnitHandle::from_u64(UNIT), [1, 2, 3].map(UnitHandle::fixture).to_vec(), 1.25),
+        UnitHandle::from_raw(13)
+    );
     assert_eq!(h.inspected, [1, 3]);
     assert_eq!(waiting_gatherer(&mut h, UnitHandle::from_u64(UNIT), Vec::new(), 1.25), None);
 }

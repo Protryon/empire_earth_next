@@ -16,7 +16,8 @@ pub mod smoke;
 pub mod tracer;
 pub mod wall;
 
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::hash::{BuildHasherDefault, Hash};
 use std::sync::{
     atomic::{AtomicU32, Ordering},
     Arc,
@@ -24,6 +25,7 @@ use std::sync::{
 
 use super::effects::EFFECT_NOT_MADE;
 use super::graphic_effects::GraphicKind;
+use super::handle_map::HandleHasher;
 /// `kEffect3DMultiEffect`: created unsaved.
 const MULTI_EFFECT: i32 = 0x3b;
 
@@ -200,7 +202,8 @@ impl EffectHandles {
 pub struct EffectStore<K> {
     handles: EffectHandles,
     by_handle: BTreeMap<u32, K>,
-    list: BTreeMap<K, Listed<K>>,
+    /// Only ever looked up: the order is the links'.
+    list: HashMap<K, Listed<K>, BuildHasherDefault<HandleHasher>>,
     head: Option<K>,
     destroyed: VecDeque<u32>,
 }
@@ -210,14 +213,14 @@ impl<K> Default for EffectStore<K> {
         Self {
             handles: EffectHandles::default(),
             by_handle: BTreeMap::new(),
-            list: BTreeMap::new(),
+            list: HashMap::default(),
             head: None,
             destroyed: VecDeque::new(),
         }
     }
 }
 
-impl<K: Copy + Ord> EffectStore<K> {
+impl<K: Copy + Eq + Hash> EffectStore<K> {
     pub fn new() -> Self {
         Self::default()
     }
@@ -413,7 +416,7 @@ impl<K> Default for DestroyQueue<K> {
     }
 }
 
-impl<K: Copy + Ord> DestroyQueue<K> {
+impl<K: Copy + Eq + Hash> DestroyQueue<K> {
     pub fn next_release(&mut self, store: &mut EffectStore<K>) -> Option<K> {
         if let Some((handle, effect)) = self.unlink.take() {
             store.unlink(effect);
@@ -543,7 +546,7 @@ pub struct EffectUpdate<K> {
     destroy: DestroyQueue<K>,
 }
 
-impl<K: Copy + Ord> EffectUpdate<K> {
+impl<K: Copy + Eq + Hash> EffectUpdate<K> {
     pub fn new(tick: EffectTick) -> Self {
         Self { tick, phase: Phase::Goals, destroy: DestroyQueue::default() }
     }

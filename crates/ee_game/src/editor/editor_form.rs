@@ -19,7 +19,6 @@ use crate::hud::main_game::MainGameEvent;
 use crate::ui_runtime::cpp_events::ScreenEvent;
 use crate::ui_runtime::game_event::UiEvent;
 use crate::ui_runtime::world_form::FormKey;
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
 
 use ee_sim::ids::UnitHandle;
@@ -295,7 +294,6 @@ pub(crate) trait TabHost {
 /// The main form can defer its first tab until the UI thread has installed it.
 /// Keyboard shortcuts share the toolbar commands with the iced actions.
 pub(crate) trait EditorFormHost: TabHost {
-    fn release_action(&mut self, action: usize, sim_world: &mut ee_sim::World);
     /// Make the tab `page` of `editor`, whose controls take the logical rows from `index`.
     fn make_tab(&mut self, editor: &EditorForm, page: EditorPage, index: &mut u32, sim_world: &mut ee_sim::World);
     fn delete_tab(&mut self, editor: &EditorForm, page: EditorPage, sim_world: &mut ee_sim::World);
@@ -321,7 +319,7 @@ pub(crate) trait EditorFormHost: TabHost {
     fn post_exit(&mut self, sim_world: &mut ee_sim::World);
 
     /// The edge scroll updated at the mouse.
-    fn edge_scroll(&mut self, scroll: usize, sim_world: &mut ee_sim::World);
+    fn edge_scroll(&mut self, scroll: &GameAction, sim_world: &mut ee_sim::World);
     fn key(&mut self, key: EditorKey) -> KeyState;
     /// The terrain's grid mode stepped.
     fn step_grid(&mut self, back: bool);
@@ -331,7 +329,7 @@ pub(crate) trait EditorFormHost: TabHost {
     fn save_triggers(&mut self, sim_world: &mut ee_sim::World) -> i32;
     fn mark(&mut self, form: &EditorForm, unit: UnitHandle, change: SelectionChange, sim_world: &mut ee_sim::World);
     /// Create the editor's edge scroll action.
-    fn new_scroll(&mut self, sim_world: &mut ee_sim::World) -> usize;
+    fn new_scroll(&mut self) -> GameAction;
     fn preview_placement(
         &mut self,
         #[cfg(not(test))] owner: &'static crate::sim_world::WorldCell,
@@ -342,7 +340,7 @@ pub(crate) trait EditorFormHost: TabHost {
         &mut self,
         camera: &ee_sim::world::camera_targets::CameraTargets,
         players: TabKey,
-        scroll: usize,
+        scroll: Option<&GameAction>,
         sim_world: &mut ee_sim::World,
     ) -> [f32; 4];
     fn load_thread(
@@ -377,7 +375,7 @@ pub struct EditorForm {
     /// Stable key of the world form that owns this editor.
     shell: FormKey,
     /// The action scrolling the map at the window's edges.
-    edge_scroll: AtomicUsize,
+    edge_scroll: Mutex<Option<GameAction>>,
     /// The load thread, from the form's opening to its exit.
     load_thread: Mutex<Option<Loader>>,
     /// The form owns one quick-save file action, shared by Quick Save and Quick Load.
@@ -422,7 +420,7 @@ impl EditorForm {
             #[cfg(not(test))]
             shortcuts: Mutex::default(),
             quick_action: Mutex::default(),
-            edge_scroll: AtomicUsize::default(),
+            edge_scroll: Mutex::default(),
             load_thread: Mutex::default(),
             selected: Mutex::new(Vec::new()),
         }
@@ -444,8 +442,9 @@ impl EditorForm {
         self.quick_action.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(GameAction::share)
     }
 
-    pub(crate) fn edge_scroll(&self) -> usize {
-        self.edge_scroll.load(Ordering::Relaxed)
+    /// Another hold on the edge scroll, `None` before the form is built.
+    pub(crate) fn edge_scroll(&self) -> Option<GameAction> {
+        self.edge_scroll.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(GameAction::share)
     }
 
     pub(crate) fn load_thread(&self) -> Option<Loader> {
@@ -506,7 +505,7 @@ impl EditorForm {
     /// The constructor's controls and events (after `SetRectangle`; the civilization and the music name are the
     /// shell's), the map tab checked last.
     pub(crate) fn build<H: EditorFormHost + ?Sized>(&self, h: &mut H, sim_world: &mut ee_sim::World) {
-        self.edge_scroll.store(h.new_scroll(sim_world), Ordering::Relaxed);
+        *self.edge_scroll.lock().unwrap_or_else(|e| e.into_inner()) = Some(h.new_scroll());
         {
             let mut state = self.model();
             state.entity_group_enabled = false;
@@ -587,7 +586,7 @@ impl EditorForm {
 
     /// The destructor's releases and deletes, in the original's order.
     pub(crate) fn destroy<H: EditorFormHost + ?Sized>(&self, h: &mut H, sim_world: &mut ee_sim::World) {
-        h.release_action(self.edge_scroll(), sim_world);
+        drop(self.edge_scroll.lock().unwrap_or_else(|e| e.into_inner()).take());
         for page in EditorPage::ALL {
             h.delete_tab(self, page, sim_world);
         }
@@ -733,7 +732,7 @@ impl EditorForm {
             self.leave_full_view(h);
         }
         let players = self.tab(EditorPage::Players);
-        let saved = h.open_world(&self.session.camera, players, self.edge_scroll(), sim_world);
+        let saved = h.open_world(&self.session.camera, players, self.edge_scroll().as_ref(), sim_world);
         self.model().saved_view = saved;
         self.group_call(h, GroupCall::Enter, sim_world);
         self.group_call(h, GroupCall::Load, sim_world);
@@ -763,8 +762,8 @@ impl EditorForm {
             sim_world,
         );
         self.group_call(h, GroupCall::Update, sim_world);
-        if !self.current_tab().full_view {
-            h.edge_scroll(self.edge_scroll(), sim_world);
+        if let Some(scroll) = self.edge_scroll().filter(|_| !self.current_tab().full_view) {
+            h.edge_scroll(&scroll, sim_world);
         }
     }
 

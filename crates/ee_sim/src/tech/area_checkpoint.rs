@@ -236,7 +236,7 @@ impl AreaCheckpoint {
             let template = world.area_template(e.template).cloned();
             let handle = world.area_effects.construct(template, || 0).expect("validated area template");
             world.units_mut().add_holder(owner).expect("validated owner");
-            let unit = AreaOwnerHandle::from_u64(world.units().handle_of(owner).unwrap());
+            let unit = AreaOwnerHandle::from_raw(world.units().key_of(owner).unwrap().raw());
             world.area_effects.effects.update(handle, |r| {
                 r.count.mReferenceCount = count;
                 let f = &mut r.fields;

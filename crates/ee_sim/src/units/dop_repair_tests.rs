@@ -106,7 +106,7 @@ fn repair_links_before_the_next_callback_and_keep_a_previous_failure() {
     }));
     let (key, unit) = world.units_mut().insert_unit(ship, true);
     world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
-    world.unit_ids.register(11, unit.raw());
+    world.unit_ids.register(11, unit);
     let holders = world.units().holders(key).unwrap();
     let mut walk = GoalRepairs::new(OLD, RepairPhase::Classless);
     assert!(matches!((&mut walk, Returned::Start).apply(&mut world,unit), GoalWork::Repair(g,_) if g==Some(gather)));

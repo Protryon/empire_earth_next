@@ -1,6 +1,7 @@
 //! Save and load forms on the iced navigation stack. The host hands a pending
 //! save to the network or local action queue and forwards control events.
 
+use crate::iced_ui::ScreenId;
 use std::cell::RefCell;
 
 use ee_sim::World;
@@ -59,21 +60,21 @@ pub(crate) fn lines_of(names: Vec<Vec<u8>>, extension: &[u8]) -> Vec<Vec<u8>> {
     lines
 }
 
-/// The files of `directory` with `extension` into the list `control` of `form`'s screen, the file `name` selected when
+/// The files of `directory` with `extension` into the list `control` of `screen`, the file `name` selected when
 /// it is there.
-pub(crate) fn fill_files(form: u32, control: u32, directory: &[u8], extension: &[u8], name: &[u8]) {
+pub(crate) fn fill_files(screen: ScreenId, control: u32, directory: &[u8], extension: &[u8], name: &[u8]) {
     let source = FileSource { directory: directory.to_vec(), extension: extension.to_vec() };
     let lines = file_lines(&source);
-    pick_on_model(form, |m| {
+    pick_on_model(screen, |m| {
         m.fill_files(control, lines, source);
         m.list_find(control, name).and_then(|line| m.list_select(control, line, true))
     });
 }
 
 /// Ask even if nothing is selected, as before. Only Yes on a valid selection carries a deletion.
-pub(crate) fn ask_delete(form: u32, control: u32, text: &[u8]) {
+pub(crate) fn ask_delete(screen: ScreenId, control: u32, text: &[u8]) {
     use crate::menu::dialog::request::{Answer, Request};
-    let yes = crate::iced_ui::delete_question(form, control).map(Answer::Delete);
+    let yes = crate::iced_ui::delete_question(screen, control).map(Answer::Delete);
     crate::menu::dialog_inputs_ffi::show(
         crate::menu::dialog::Display::Question,
         Request::new(text.to_vec(), [yes, None]),
@@ -89,23 +90,23 @@ pub(crate) fn delete_answered(target: crate::iced_ui::nav::DeleteFile) {
 
 impl SaveLoadHost for Form {
     type Save = PendingSave;
-    fn open_screen(&mut self, id: u32, world: &mut World) {
-        ui_objects_ffi::open_form(id, world);
+    fn open_screen(&mut self, screen: ScreenId, world: &mut World) {
+        ui_objects_ffi::open_form(screen, world);
     }
     fn close_screen(&mut self) {
         ui_objects_ffi::close_form();
     }
-    fn push(&mut self, form: u32, world: &mut World) {
-        crate::iced_ui::navigate(form, false, world);
+    fn push(&mut self, screen: ScreenId, world: &mut World) {
+        crate::iced_ui::navigate(screen, false, world);
     }
-    fn swap(&mut self, form: u32, world: &mut World) {
-        crate::iced_ui::navigate(form, true, world);
+    fn swap(&mut self, screen: ScreenId, world: &mut World) {
+        crate::iced_ui::navigate(screen, true, world);
     }
     fn pop(&mut self, world: &mut World) {
         crate::iced_ui::close_top(world);
     }
-    fn current_form_is(&mut self, form: u32) -> bool {
-        crate::iced_ui::current_form_is(form)
+    fn current_form_is(&mut self, screen: ScreenId) -> bool {
+        crate::iced_ui::current_form_is(screen)
     }
     fn open_saved_main_form(&mut self, world: &mut World) {
         game_calls::open_saved_main_form(&mut Ffi, world);
@@ -132,19 +133,19 @@ impl SaveLoadHost for Form {
     fn typed(&mut self, control: u32) -> Vec<u8> {
         crate::iced_ui::nav_edit_text(control)
     }
-    fn set_box(&mut self, form: u32, control: u32, text: &[u8]) {
-        on_model(form, |m| m.set_edit_text(control, text));
+    fn set_box(&mut self, screen: ScreenId, control: u32, text: &[u8]) {
+        on_model(screen, |m| m.set_edit_text(control, text));
     }
-    fn selected(&mut self, form: Option<u32>, control: u32) -> Option<Vec<u8>> {
-        let form = form.or_else(crate::iced_ui::nav_event_form)?;
-        on_model(form, |m| m.list_selection_checked(control).map(|line| m.list_line(control, line)))
+    fn selected(&mut self, screen: Option<ScreenId>, control: u32) -> Option<Vec<u8>> {
+        let screen = screen.or_else(crate::iced_ui::nav_event_screen)?;
+        on_model(screen, |m| m.list_selection_checked(control).map(|line| m.list_line(control, line)))
     }
-    fn fill(&mut self, form: u32, control: u32, directory: &[u8], extension: &[u8], name: &[u8]) {
-        fill_files(form, control, directory, extension, name);
+    fn fill(&mut self, screen: ScreenId, control: u32, directory: &[u8], extension: &[u8], name: &[u8]) {
+        fill_files(screen, control, directory, extension, name);
     }
     fn ask_delete(&mut self, control: u32, text: &[u8]) {
-        if let Some(form) = crate::iced_ui::nav_event_form() {
-            ask_delete(form, control, text);
+        if let Some(screen) = crate::iced_ui::nav_event_screen() {
+            ask_delete(screen, control, text);
         }
     }
 
