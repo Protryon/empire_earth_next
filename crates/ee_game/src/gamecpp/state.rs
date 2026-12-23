@@ -290,7 +290,7 @@ fn create_loaded(
     if named && !file.is_null() && super::db_text::file_open_read(*file).is_ok() {
         if super::persist_save::validate(*file, err, sim_world) {
             launch = super::persist_save::load_state(*file, sim_world, owner);
-            if launch.is_none() {
+            if launch.is_none() && !super::persist_save::tell_missing_mods(*file, err, sim_world) {
                 res_string_verify(err, (KEESL_SAVE_GAME_INVALID, 759));
             }
         }

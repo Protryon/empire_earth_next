@@ -596,11 +596,10 @@ fn facing_a_point_ahead() {
     assert!(faces_point(&wide, none), "45 degrees within a 1.6 arc");
     wide.firing_arc = 1.5;
     assert!(!faces_point(&wide, none));
-    wide.unit_type = TYPE_CAPITAL_SHIP_YAMATO;
-    wide.special_attack = 1;
+    wide.main_gun = true;
     wide.firing_arc = 6.2831855;
     assert!(!faces_point(&wide, none), "the special arc replaces the full one");
-    wide.unit_type = 0;
+    wide.main_gun = false;
     assert!(faces_point(&wide, none), "the full arc");
     // broadside: behind counts
     let mut behind = facing([0.0, -5.0]);

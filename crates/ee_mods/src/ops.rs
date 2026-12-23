@@ -31,7 +31,6 @@ pub const PROPERTY_SET: Function = Function::new::<SetProperty>();
 
 /// The events of OpenEE64's that this game does not have: most are the scenario editor's.
 const NOT_YET: &[&str] = &[
-    "can_buy_civ_attribute",
     "editor_action",
     "editor_can_place",
     "editor_create_map",
@@ -52,7 +51,6 @@ const NOT_YET: &[&str] = &[
     "editor_units_closed",
     "editor_units_made",
     "editor_units_update",
-    "unit_limit_step",
 ];
 
 /// `ee.on("unit_placed", function(unit) ... end)`
