@@ -2022,7 +2022,7 @@ pub mod game {
                 TileMove::Transform => {
                     let final_pose = crate::units::u12a_small::place_transform(
                         &mut crate::units::cu_body::game::Game::for_owner(owner),
-                        UnitHandle::opt_u64(unit),
+                        unit,
                         matrix,
                         true,
                         sim_world,

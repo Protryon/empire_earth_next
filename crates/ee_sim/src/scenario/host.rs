@@ -294,13 +294,9 @@ impl Host for EeScenarioHost<'_> {
     fn reaches(&mut self, unit: UnitHandle, target: ReachTarget, sim_world: &mut crate::World) -> bool {
         let mut game = crate::units::cu_body::game::Game::for_owner(self.scene.owner());
         match target {
-            ReachTarget::Unit(other) => crate::units::u12a_small::is_in_reach(
-                Default::default(),
-                &mut game,
-                unit.raw_u64(),
-                UnitHandle::opt_u64(other),
-                sim_world,
-            ),
+            ReachTarget::Unit(other) => {
+                crate::units::u12a_small::is_in_reach(Default::default(), &mut game, Some(unit), other, sim_world)
+            }
             ReachTarget::Tile((x, y)) => {
                 crate::units::cu_world::can_reach_tile(&mut game, Some(unit), i64::from(x), i64::from(y), sim_world)
             }

@@ -375,15 +375,9 @@ impl UnitTransition for CleanupOperation {
             CleanupCall::Viewer(part, ViewChange::Clear(player)) => {
                 h.player_clear_selected_viewed(part, player, sim_world)
             }
-            CleanupCall::Move(part, z) => super::u12a_small::game::cu_set_location(
-                owner,
-                UnitHandle::opt_u64(part),
-                -10000.,
-                -10000.,
-                z,
-                true,
-                sim_world,
-            ),
+            CleanupCall::Move(part, z) => {
+                super::u12a_small::game::cu_set_location(owner, part, -10000., -10000., z, true, sim_world)
+            }
             CleanupCall::Idle => {
                 h.start_action(unit, ACTION_IDLE, sim_world);
                 h.action_changed(unit, sim_world);

@@ -750,8 +750,8 @@ fn missile_sweep(
                 );
                 ee_sim::units::u12a_small::set_owner(
                     &mut ee_sim::units::cu_body::game::Game::for_owner(arena),
-                    m as u64,
-                    a as u64,
+                    ee_sim::ids::UnitHandle::from_raw(m),
+                    ee_sim::ids::UnitHandle::from_raw(a),
                     sim_world,
                 );
                 let point = crate::gamecpp::gameops_direct::unit_position(target, sim_world);

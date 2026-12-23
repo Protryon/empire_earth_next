@@ -223,7 +223,7 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
         crate::units::cu_misc::clear_goal_queue(self, unit, index as u32 as i64, sim_world);
     }
     fn set_owner(&mut self, unit: Option<UnitHandle>, owner: Option<UnitHandle>, sim_world: &mut crate::World) {
-        crate::units::u12a_small::set_owner(self, UnitHandle::opt_u64(unit), UnitHandle::opt_u64(owner), sim_world);
+        crate::units::u12a_small::set_owner(self, unit, owner, sim_world);
     }
     fn release_sound(&mut self, unit: Option<UnitHandle>, sim_world: &mut crate::World) {
         super::audio::VoiceChange::Clear.apply(self.world_owner(), UnitHandle::opt_u64(unit), sim_world);

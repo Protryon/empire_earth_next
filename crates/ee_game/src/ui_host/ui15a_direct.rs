@@ -598,7 +598,13 @@ pub(crate) fn sh_turn_unit(
     let mut placement = r::complex_location_in(unit, sim_world);
     placement.set_orientation(ee_base::math::transform::RotationOrder::Ypr, angle, 0.0, 0.0);
     let cx = r::complex_of(unit, sim_world);
-    ee_sim::units::u12a_small::game::set_transformation_of(world_cell, cx as u64, &placement.m, true, sim_world);
+    ee_sim::units::u12a_small::game::set_transformation_of(
+        world_cell,
+        UnitHandle::from_raw(cx),
+        &placement.m,
+        true,
+        sim_world,
+    );
 }
 
 pub(crate) fn sh_editor_selected_count() -> u32 {

@@ -39,16 +39,36 @@ impl UnitChanges for World {
     fn reset_deaths(&mut self, unit: UnitHandle) {
         self.log.push(format!("reset_deaths {unit}"));
     }
-    fn join_town(&mut self, _: &dyn crate::world::game_hooks::GameWorld, unit: UnitHandle, _sim_world: &mut crate::World) {
+    fn join_town(
+        &mut self,
+        _: &dyn crate::world::game_hooks::GameWorld,
+        unit: UnitHandle,
+        _sim_world: &mut crate::World,
+    ) {
         self.log.push(format!("join_town {unit}"));
     }
-    fn join_herd(&mut self, _: &dyn crate::world::game_hooks::GameWorld, unit: UnitHandle, _sim_world: &mut crate::World) {
+    fn join_herd(
+        &mut self,
+        _: &dyn crate::world::game_hooks::GameWorld,
+        unit: UnitHandle,
+        _sim_world: &mut crate::World,
+    ) {
         self.log.push(format!("join_herd {unit}"));
     }
-    fn leave_town(&mut self, _: &dyn crate::world::game_hooks::GameWorld, unit: UnitHandle, _sim_world: &mut crate::World) {
+    fn leave_town(
+        &mut self,
+        _: &dyn crate::world::game_hooks::GameWorld,
+        unit: UnitHandle,
+        _sim_world: &mut crate::World,
+    ) {
         self.log.push(format!("leave_town {unit}"));
     }
-    fn leave_herd(&mut self, _: &dyn crate::world::game_hooks::GameWorld, unit: UnitHandle, _sim_world: &mut crate::World) {
+    fn leave_herd(
+        &mut self,
+        _: &dyn crate::world::game_hooks::GameWorld,
+        unit: UnitHandle,
+        _sim_world: &mut crate::World,
+    ) {
         self.log.push(format!("leave_herd {unit}"));
     }
     fn remove_site(&mut self, _: &dyn crate::world::game_hooks::GameWorld, unit: UnitHandle) {
@@ -99,9 +119,8 @@ impl PlayerHost for World {
         self
     }
     fn next_unit(&mut self, previous: Option<UnitHandle>) -> Option<UnitHandle> {
-        let index = previous.map_or(0, |previous| {
-            self.order.iter().position(|&u| u == previous.raw_u64()).map_or(0, |i| i + 1)
-        });
+        let index = previous
+            .map_or(0, |previous| self.order.iter().position(|&u| u == previous.raw_u64()).map_or(0, |i| i + 1));
         self.order.get(index).copied().and_then(UnitHandle::from_u64)
     }
     fn player_count(&mut self) -> u32 {

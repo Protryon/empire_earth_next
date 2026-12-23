@@ -280,7 +280,15 @@ impl TrHost for ClsGame<'_> {
         length
     }
     fn set_location(&mut self, unit: u64, point: Ge3DPoint, sim_world: &mut crate::World) {
-        crate::units::u12a_small::game::cu_set_location(self.owner, unit, point.x, point.y, point.z, false, sim_world);
+        crate::units::u12a_small::game::cu_set_location(
+            self.owner,
+            UnitHandle::from_u64(unit),
+            point.x,
+            point.y,
+            point.z,
+            false,
+            sim_world,
+        );
     }
 }
 
@@ -539,8 +547,8 @@ impl CondHost for ClsGame<'_> {
         crate::units::u12a_small::is_in_reach(
             Default::default(),
             &mut crate::units::cu_body::game::Game::for_owner(self.owner),
-            unit,
-            target,
+            UnitHandle::from_u64(unit),
+            UnitHandle::from_u64(target),
             sim_world,
         )
     }

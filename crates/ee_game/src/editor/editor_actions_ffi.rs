@@ -216,8 +216,14 @@ impl SelectionHost for Selection<'_> {
         let unit = unit_handle_opt_in(Some(unit), world);
         let mut t = crate::gamecpp::records::complex_location_in(unit, world);
         t.set_orientation(ee_base::math::transform::RotationOrder::Ypr, yaw, 0.0, 0.0);
-        let complex = crate::gamecpp::records::complex_of_in(unit, world) as u64;
-        ee_sim::units::u12a_small::game::set_transformation_of(self.0, complex, &t.m, true, world);
+        let complex = crate::gamecpp::records::complex_of_in(unit, world);
+        ee_sim::units::u12a_small::game::set_transformation_of(
+            self.0,
+            ee_sim::ids::UnitHandle::from_raw(complex),
+            &t.m,
+            true,
+            world,
+        );
     }
     fn remove_simple(&mut self, unit: UnitId, world: &mut World) {
         remove(self.0, unit, world);

@@ -1280,7 +1280,7 @@ pub trait UcHost {
         #[cfg(not(test))]
         crate::units::u12a_small::set_transformation(
             &mut crate::units::cu_body::game::Game::for_owner(self.action_owner()),
-            UnitHandle::opt_u64(unit),
+            unit,
             m,
             true,
             sim_world,

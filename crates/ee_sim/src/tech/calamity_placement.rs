@@ -43,7 +43,7 @@ pub(super) fn set_transformation(
     transform: &GeTransformation,
     sim_world: &mut crate::World,
 ) {
-    crate::units::u12a_small::game::set_transformation_of(owner, unit.raw_u64(), &transform.m, true, sim_world);
+    crate::units::u12a_small::game::set_transformation_of(owner, unit, &transform.m, true, sim_world);
 }
 
 /// Suspending the parts runs selection and action callbacks. Resolve the

@@ -204,13 +204,7 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game<'
         other: Option<UnitHandle>,
         sim_world: &mut crate::World,
     ) -> bool {
-        crate::units::u12a_small::is_in_reach(
-            Default::default(),
-            self,
-            UnitHandle::opt_u64(other),
-            UnitHandle::opt_u64(unit),
-            sim_world,
-        )
+        crate::units::u12a_small::is_in_reach(Default::default(), self, other, unit, sim_world)
     }
     fn reference_other(&mut self, _unit: Option<UnitHandle>, other: Option<UnitHandle>, sim_world: &mut crate::World) {
         add_unit_ref_in(self.world_owner(), other, sim_world);

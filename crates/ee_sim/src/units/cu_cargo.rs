@@ -2421,13 +2421,7 @@ impl TransferCallback {
                 if let Some(height) = lift {
                     location[2][3] += height;
                 }
-                super::u12a_small::game::set_transformation_of(
-                    owner,
-                    UnitHandle::opt_u64(cargo),
-                    &location,
-                    true,
-                    sim_world,
-                );
+                super::u12a_small::game::set_transformation_of(owner, cargo, &location, true, sim_world);
             }
             Self::Release(last) => last.finish(owner, sim_world),
             Self::Panel(panel) => panel.deliver(sim_world),

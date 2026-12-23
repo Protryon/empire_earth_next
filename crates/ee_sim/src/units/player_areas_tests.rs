@@ -156,10 +156,10 @@ impl AreaRoster for World {
             |herd| self.takes.contains(&(herd, unit.raw_u64())),
             |herd, u| self.herd_has(herd, u),
         )
-            .unwrap_or_else(|| {
-                self.log.push(format!("new Herd {unit}"));
-                Break(Membership::NewHerd { animal: 1, id: 1 })
-            })
+        .unwrap_or_else(|| {
+            self.log.push(format!("new Herd {unit}"));
+            Break(Membership::NewHerd { animal: 1, id: 1 })
+        })
     }
 }
 
@@ -365,7 +365,11 @@ fn leaving_units_drop_the_emptied_areas() {
 #[test]
 fn the_assignments_take_the_units_no_area_holds() {
     let sim_world = &mut crate::World::new();
-    let unit = |complex: u64, land: bool| EeUnitsPlayerUnit { complex: UnitHandle::from_u64(complex), land_building: land, ..Default::default() };
+    let unit = |complex: u64, land: bool| EeUnitsPlayerUnit {
+        complex: UnitHandle::from_u64(complex),
+        land_building: land,
+        ..Default::default()
+    };
     let mut w = World {
         units: vec![unit(1, true), unit(2, true), unit(3, false), unit(0, true)],
         towns: vec![100],
