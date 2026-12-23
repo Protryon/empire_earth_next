@@ -7,7 +7,6 @@ use ee_sim::ids::{PlayerId, SavedUnitId};
 use ee_sim::units::{
     kinds::EE_OBJECT_COMPLEX_UNIT,
     placement,
-    player_objects::UnitPtrHandle,
     player_save::SaveCtx,
     world_save::{OrderSection, SavedOrder},
 };
@@ -35,14 +34,14 @@ fn session(ids: [u32; 2]) -> WorldStore {
         unit.tile_node = Some(Default::default());
         let (key, handle) = world.units_mut().insert(unit, false);
         let bucket = &mut player.buckets[id as usize & 127];
-        bucket.first = handle as usize;
+        bucket.first = ee_sim::ids::UnitHandle::from_u64(handle);
         bucket.count = 1;
         (key, handle)
     });
     world.units_mut().get_mut(first).unwrap().rts.mNext = Some(last);
     world.units_mut().get_mut(last).unwrap().rts.mPrevious = Some(first);
-    player.objects.mFirstUnit = UnitPtrHandle::from_raw(a as usize);
-    player.objects.mLastUnit = UnitPtrHandle::from_raw(b as usize);
+    player.objects.mFirstUnit = ee_sim::ids::UnitHandle::from_u64(a);
+    player.objects.mLastUnit = ee_sim::ids::UnitHandle::from_u64(b);
     world.set_player(slot, player);
     placement::link_in(&mut world, UnitHandle::from_u64(a).unwrap(), placement::HEAD);
     placement::link_in(&mut world, UnitHandle::from_u64(b).unwrap(), a as usize);
@@ -100,7 +99,7 @@ fn restore_order_sections_between_independent_worlds_without_duplicate_holders()
             assert_eq!(active_ffi::active_list_in(world, StepList::Update), [B, A]);
             for id in [A, B] {
                 let owner = world.player(PlayerId::new(2).unwrap()).unwrap();
-                let handle = owner.buckets[id as usize & 127].first as u64;
+                let handle = owner.buckets[id as usize & 127].first;
                 let key = world.unit_id_of_handle(handle).unwrap();
                 assert_eq!(world.units().holders(key), Some(4));
             }
@@ -117,7 +116,7 @@ fn unit_order_can_be_restored_from_the_saved_id_index_before_players_are_install
     target.update(|world| {
         let owner = world.take_player(PlayerId::new(2).unwrap()).unwrap();
         for id in [A, B] {
-            let handle = owner.buckets[id as usize & 127].first as u64;
+            let handle = owner.buckets[id as usize & 127].first;
             let key = world.unit_id_of_handle(handle).unwrap();
             world.units_mut().register_saved_id(SavedUnitId::new(id), key);
         }

@@ -23,7 +23,6 @@ const POWER_ENEMY_SIGHT: i32 = 5;
 /// The old game can still own those same player IDs. References are not
 /// retained for the Allies list, so no callbacks interrupt this traversal.
 pub fn restore_shared_sight(w: &mut crate::World, players: &[PlayerHandle]) {
-    use super::player_lists::PlayerList;
     for (i, &other) in players.iter().enumerate() {
         for (j, &player) in players.iter().enumerate() {
             if i == j {
@@ -38,7 +37,7 @@ pub fn restore_shared_sight(w: &mut crate::World, players: &[PlayerHandle]) {
                     .player_by_handle_mut(player)
                     .and_then(|p| p.lists.as_deref_mut())
                     .expect("live player for mLists");
-                lists[PlayerList::Allies].push(other.raw_u64());
+                lists.allies.push(other);
             }
         }
     }
@@ -229,7 +228,7 @@ impl PlayerEdit<'_> {
     fn list(
         &mut self,
         player: Option<PlayerHandle>,
-        list: super::player_lists::PlayerList,
+        list: impl FnOnce(&mut super::player_lists::EeUnitsPlayerLists) -> &mut Vec<PlayerHandle>,
         other: Option<PlayerHandle>,
         add: bool,
     ) {
@@ -247,11 +246,11 @@ impl PlayerEdit<'_> {
             }
             seat.lists = Some(Box::default());
         }
-        let lists = seat.lists.as_deref_mut().expect("live player for mLists");
+        let entries = list(seat.lists.as_deref_mut().expect("live player for mLists"));
         if add {
-            lists[list].push(other.raw_u64())
+            entries.push(other)
         } else {
-            lists.remove(list, other.raw_u64());
+            super::player_lists::remove_first(entries, other);
         }
     }
 }
@@ -274,13 +273,13 @@ impl Relations for PlayerEdit<'_> {
         Reconcile { other, change }.apply_in(self.world)
     }
     fn ally(&mut self, player: Option<PlayerHandle>, other: Option<PlayerHandle>, add: bool) {
-        self.list(player, super::player_lists::PlayerList::Allies, other, add)
+        self.list(player, |lists| &mut lists.allies, other, add)
     }
     fn share_sight(&mut self, enabled: bool) {
         self.world.player_by_handle_mut(self.player).expect("sight owner").saved.mSharedLOS = enabled;
     }
     fn set_sharer(&mut self, other: PlayerHandle, add: bool) {
-        self.list(None, super::player_lists::PlayerList::SightSharers, Some(other), add)
+        self.list(None, |lists| &mut lists.sight_sharers, Some(other), add)
     }
     fn reset_wonders(&mut self, other: PlayerHandle) {
         super::player_rest::WonderChange::Restart { other }.update(self.world, self.player);
@@ -290,8 +289,7 @@ impl Relations for PlayerEdit<'_> {
     }
     fn viewing(&self, other: PlayerHandle) -> bool {
         let Some(pl) = self.world.player_by_handle(self.player) else { return false };
-        let handle = pl.objects.mViewedUnit.raw() as u64;
-        super::rec::unit_in(self.world, handle)
+        super::rec::unit_in(self.world, pl.objects.mViewedUnit)
             .and_then(|u| u.rts.mPlayer)
             .is_some_and(|id| self.world.player_key(id) == Some(other))
     }

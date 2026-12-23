@@ -158,8 +158,8 @@ impl PlayerArchive for Mock {
         OK
     }
     type HerdSnapshot = (u32, bool);
-    fn new_herd(&mut self, _sim_world: &mut crate::World) -> u64 {
-        1
+    fn new_herd(&mut self, _sim_world: &mut crate::World) -> HerdHandle {
+        HerdHandle::fixture(1)
     }
     fn transfer_herd(&mut self, (index, save): Self::HerdSnapshot, _sim_world: &mut crate::World) -> i32 {
         self.log.push((Trace::HerdTransfer, index, i64::from(save)));
@@ -207,7 +207,7 @@ impl PlayerRecords for Mock {
         self.log.push((Trace::WondersForgotten, 0, 0));
     }
     type Herd = (u32, bool);
-    fn herd_snapshot(&mut self, index: u32, replacement: Option<u64>) -> Self::Herd {
+    fn herd_snapshot(&mut self, index: u32, replacement: Option<HerdHandle>) -> Self::Herd {
         self.log.push((Trace::HerdSnapshot, index, i64::from(replacement.is_none())));
         (index, replacement.is_none())
     }
@@ -810,14 +810,13 @@ fn archive_resolves_replaced_technology_tree_after_copy() {
 fn patrol_records_stay_with_the_saved_player_after_the_arena_changes() {
     use crate::units::patrol_group::new_group_in;
     use crate::units::player::PlayerQuery;
-    use crate::units::player_lists::PlayerList;
 
     let mut world = crate::World::new();
     let first = new_group_in(world.patrol_groups_mut());
     let second = new_group_in(world.patrol_groups_mut());
     let mut owner = Box::new(crate::world::Player::new());
     owner.lists = Some(Box::default());
-    owner.lists.as_mut().unwrap()[PlayerList::Patrols].extend([second.to_raw(), 0, first.to_raw(), second.to_raw()]);
+    owner.lists.as_mut().unwrap().patrols.extend([second, first, second]);
     let player = world.register_unplaced_player(owner);
     let records = SavedPatrols.read(&world, Some(player));
     world.patrol_groups_mut().clear();

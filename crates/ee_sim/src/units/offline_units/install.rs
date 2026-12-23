@@ -3,7 +3,7 @@
 use super::{Row, UnitArchive, EE_OBJECT_COMPLEX_UNIT, EE_OBJECT_UNIT};
 use crate::{
     ids::{PlayerId, SavedUnitId, StatsHandle},
-    units::player_objects::{UnitPtrHandle, EE_UNITS_PLAYER_UNIT_BUCKETS},
+    units::player_objects::EE_UNITS_PLAYER_UNIT_BUCKETS,
     world::{Unit, WorldView},
     World,
 };
@@ -24,9 +24,9 @@ impl UnitArchive {
             if seat.raw_id() != u32::from(id.raw())
                 || seat.rts.mUnitCount != 0
                 || seat.lists.as_deref().is_some_and(|lists| !lists.off_map.is_empty())
-                || !seat.objects.mFirstUnit.is_null()
-                || !seat.objects.mLastUnit.is_null()
-                || seat.buckets.iter().any(|bucket| bucket.count != 0 || bucket.first != 0)
+                || seat.objects.mFirstUnit.is_some()
+                || seat.objects.mLastUnit.is_some()
+                || seat.buckets.iter().any(|bucket| bucket.count != 0 || bucket.first.is_some())
             {
                 return Err("expected empty unit roster");
             }
@@ -168,15 +168,15 @@ impl UnitArchive {
             previous = (!b.last).then_some(key);
             let seat = world.player_mut(b.owner).unwrap();
             if b.first {
-                seat.objects.mFirstUnit = UnitPtrHandle::from_raw(handle.raw());
+                seat.objects.mFirstUnit = Some(handle);
             }
             if b.last {
-                seat.objects.mLastUnit = UnitPtrHandle::from_raw(handle.raw());
+                seat.objects.mLastUnit = Some(handle);
             }
             seat.rts.mUnitCount += 1;
             let bucket = &mut seat.buckets[id.sequence() as usize & 0x7f];
             if bucket.count == 0 {
-                bucket.first = handle.raw();
+                bucket.first = Some(handle);
             }
             bucket.count += 1;
         }

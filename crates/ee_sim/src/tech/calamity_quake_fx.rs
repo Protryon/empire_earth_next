@@ -28,7 +28,7 @@ pub(super) fn launch(
     links: &super::calamity_record::EeCalamityLinks,
     graphic_effect: u64,
 ) -> Option<Ge3DPoint> {
-    let (_, unit) = UnitKey::ComplexOf(crate::ids::UnitHandle::opt_u64(links.mCasterUnit)).resolve(world)?;
+    let (_, unit) = UnitKey::ComplexOf(links.mCasterUnit).resolve(world)?;
     let t = &unit.physical_model.location;
     let from = Ge3DPoint::new(t.x(), t.y(), t.z());
     if graphic_effect != 0 {

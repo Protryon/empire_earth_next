@@ -874,7 +874,7 @@ fn member_callbacks_recheck_live_ids_for_freeze_and_the_held_unit_for_kill() {
     let scene = arena.scene();
 
     use super::lists::ScenarioElementKind::Objects;
-    use crate::units::player_lists::{EeUnitsPlayerLists, PlayerList};
+    use crate::units::player_lists::EeUnitsPlayerLists;
     use crate::world::view_tests::FakeWorld;
     let mut header = FakeWorld::default();
     let slot = crate::ids::PlayerId::new(1).unwrap();
@@ -895,7 +895,7 @@ fn member_callbacks_recheck_live_ids_for_freeze_and_the_held_unit_for_kill() {
         world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
         let mut owner = Box::new(crate::world::Player::new());
         owner.lists = Some(Box::<EeUnitsPlayerLists>::default());
-        owner.buckets[7].first = held as usize;
+        owner.buckets[7].first = crate::ids::UnitHandle::from_u64(held);
         owner.buckets[7].count = 1;
         header.rts.mNumPlayers = 2;
         header.rts.mPlayers[1] = world.name_player(&mut owner).raw();
@@ -983,7 +983,7 @@ fn member_callbacks_recheck_live_ids_for_freeze_and_the_held_unit_for_kill() {
     });
     assert_eq!(calls, 3);
     arena.update(|world| {
-        assert_eq!(world.player(slot).unwrap().lists.as_deref().unwrap()[PlayerList::Killed], [held]);
+        assert_eq!(world.player(slot).unwrap().lists.as_deref().unwrap().killed, [UnitHandle::from_u64(held).unwrap()]);
         world.take_player(slot);
     });
 }
@@ -1013,7 +1013,7 @@ fn names_graphics_and_casts_resolve_only_current_members() {
         let (id, handle) = world.units_mut().insert(unit, false);
         let mut player = Box::new(crate::world::Player::new());
         player.objects.upgrades.push(upgrade.raw_u64());
-        player.buckets[7].first = handle as usize;
+        player.buckets[7].first = crate::ids::UnitHandle::from_u64(handle);
         player.buckets[7].count = 1;
         header.rts.mNumPlayers = 2;
         header.rts.mPlayers[1] = world.name_player(&mut player).raw();
