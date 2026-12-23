@@ -289,21 +289,19 @@ fn update_citizen<H: CitizenHost + ?Sized>(
     loop {
         stage = match h.citizen_stage(unit, stage, sim_world) {
             CitizenAction::Work { goal, step } => {
-                h.work(goal, UnitHandle::from_u64(unit.handle), sim_world);
+                h.work(goal, unit.handle, sim_world);
                 CitizenStage::AfterWork(step)
             }
             CitizenAction::Sample(sample) => CitizenStage::AfterPalette(sample.tint()),
-            CitizenAction::Research(technology) => {
-                return finish_citizen(h, UnitHandle::from_u64(unit.handle), Some(technology), sim_world)
-            }
+            CitizenAction::Research(technology) => return finish_citizen(h, unit.handle, Some(technology), sim_world),
             CitizenAction::Effect { technology, stop } => {
                 if let Some(stop) = stop {
-                    play_unit_effect(h, UnitHandle::from_u64(unit.handle), technology, stop, sim_world);
+                    play_unit_effect(h, unit.handle, technology, stop, sim_world);
                 }
                 // The normal citizen path always clears the production effect,
                 // even if the technology found a dead unit or killed it.
                 if queued {
-                    finish_citizen(h, UnitHandle::from_u64(unit.handle), None, sim_world);
+                    finish_citizen(h, unit.handle, None, sim_world);
                 }
                 return;
             }
