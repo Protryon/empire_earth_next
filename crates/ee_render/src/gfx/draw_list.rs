@@ -343,13 +343,24 @@ impl System {
     /// `f`'s list built, read and replayed in this system; `draws`: with a draw's reads, and the scene's states are then
     /// as the list left them.
     pub fn drawn<T>(&mut self, draws: bool, f: impl FnOnce(&mut DrawList<'_>) -> T) -> T {
-        let reads = draws.then(|| SceneReads::of(self.renderer()));
-        let mut list = DrawList::held(Resources::Live, reads, self);
-        let result = f(&mut list);
-        if let Some(state) = list.replay_held() {
+        let (result, state) = self.replayed(draws, f);
+        if let Some(state) = state {
             *self.renderer().scene_state_mut() = state;
         }
         result
+    }
+
+    /// [`System::drawn`] that leaves the scene's states as they are: the next draw finds what this one found.
+    pub fn drawn_apart<T>(&mut self, draws: bool, f: impl FnOnce(&mut DrawList<'_>) -> T) -> T {
+        self.replayed(draws, f).0
+    }
+
+    /// `f`'s result and the states as its list left them, the list replayed.
+    fn replayed<T>(&mut self, draws: bool, f: impl FnOnce(&mut DrawList<'_>) -> T) -> (T, Option<SceneState>) {
+        let reads = draws.then(|| SceneReads::of(self.renderer()));
+        let mut list = DrawList::held(Resources::Live, reads, self);
+        let result = f(&mut list);
+        (result, list.replay_held())
     }
 }
 
