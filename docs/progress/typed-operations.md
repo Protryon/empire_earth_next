@@ -450,7 +450,7 @@ December 23, on `rust-ops2-next4`. Numbered constants in `hud`, `menu`, `ui_runt
 
 - No number that a mod, a key binding or the fixture's commands use has changed. `every_control_that_can_be_set_has_a_name` and `the_hot_keys_keep_their_scan_codes` hold the settings form and the main form's keys to that.
 - Three tests that compared the HUD's copies with the headers went with the copies. The check of the control types stays.
-- The 86 that stay have a name that says all there is: limits, table columns (the statistics' series, the files of an intro), result codes of the old calls, and controls that the port adds.
+- The 86 that are left are listed under "The constants that are left".
 
 ## Sixteenth round: ui_host's thread locals
 
@@ -471,3 +471,52 @@ recorder's thread number in `sgvw.rs`. `input` lost one block with two statics.
 
 What is left in `menu`, `lobby`, `editor`, `iced_ui` and `input/camera_ffi.rs` is state of the UI thread kept by the
 module that uses it, as the forms and the hot keys are since the interface step.
+
+## Seventeenth round: what outlives a game
+
+December 23, on `rust-ops2-next6`. All 31 `thread_local!` blocks that `game_statics.py` counts, read for one question:
+does a value survive the end of a game, a load or the lobby, and is that meant? From reading the code; the three fixes
+have tests.
+
+| State | Lives | Meant |
+| --- | --- | --- |
+| The orders given with Shift (`input`, now in the main form) | outlived the game | No. Fixed in the sixteenth round, tested in this one |
+| The settings' music (`menu/settings_form_ffi.rs` and its model) | silent in a game; the end of a game closed the form without the Cancel or OK that undoes it | No. Each opening starts with the form's music |
+| The launch of a lobby game (`lobby_launch.rs`) | went on after the player left the lobby | No. Leaving gives it up, with its session and its relay |
+| The settings' "opened in a game" | until the next opening is done | Yes. Nothing reads it while the form is closed or opening |
+| The game a lobby launched (`lobby_launch.rs`) | until the lobby is back | Yes. It is how the player leaves that game |
+| The lobby's shell | reset when the lobby opens and when it closes | Yes |
+| The lobby form's chosen save, its random map options, the load type for Cancel | the program | Yes. Each is written before the step that reads it |
+| The lobby form's menus and colours | written again when the form opens and shows a player | Yes |
+| Options menu's Play Scenario, the save screen's "saved", the intro's sound, the campaign editor's model | reset by their screen's opening | Yes |
+| The campaign screen's descriptions and first scenarios | read again at each opening; when a file does not load, the text says so and the last first scenario stays | Yes. The same file gave it |
+| World forms, hot keys, scenario editors, camera grabs | end with their owner: the manager's reset, the form, the editor | Yes |
+| The editor's technology lists | filled again for each editor | Yes |
+| The db compiler's content (`db_text.rs`) | the program | Yes. Tables are read at the start, and a change of mods needs a restart |
+| The lobby services, the archives, the iced runtime, the random stream of the interface, a thread's number | the program | Yes |
+| Counters and guards of a call in progress (`sim_world.rs`, `gamecpp/mod.rs`, `net.rs`, `map_capture.rs`, `mods/running.rs`) | the call | Yes. A guard's drop ends them |
+| `picker.rs`, `hud_views.rs`, `hotkeyobj_tests.rs`, `lobby_form/golden.rs`, `sed_run.rs` | tests and EE-SIM only | Yes |
+
+The launch was the serious one. The player could leave the lobby, by Back or by closing its window, while the relay
+opened or the players connected (up to 90 s). At the next visit the launch went on: it started the game he had left, or
+deleted the session of that moment when its time was up. A relay that opened after he had left carried the next session,
+a single player's too. `relay_host::install` is split for it: `open` on the launch's thread, `OpenRelay::install` on
+the user interface thread when the launch goes on.
+
+### The constants that are left
+
+86 in `hud`, `menu`, `ui_runtime` and `input`, without the numbers of recorded cases and tests.
+
+| Constants | Number | Why |
+| --- | --- | --- |
+| Limits and sizes: chat lines, icons of a bar, characters of a name, rows of a form, sound channels, events a call may run | 9 | They stay. They are amounts |
+| Control numbers and places of rows: name boxes, the first row of the diplomacy form, the trades, the saved groups, the formations, the bars of the loading screen, the statistics' labels | 11 | They stay. Each stands beside the one function that turns it into a number of `dbuicontrols` |
+| Columns of a table or a file: the statistics' series, the files of an intro, the slot of a key | 13 | They stay, but the series of epochs is named in two files |
+| Cells of a frame and colours of the mini map | 8 | They stay: indexes into a picture and a palette |
+| The settings' "Custom", any checksum, a line for help only, the first event of the main game | 4 | They stay. One value with a meaning of its own |
+| `EE_SCREENS_UM_*` and the template of the texture combo | 14 | Three are read by the game. The other 11 serve recorded cases only and belong in `ui_manager/legacy.rs` |
+| "No technology" (100000 three times), "no icon", "no slot" | 5 | They should be an `Option` |
+| Result codes of the old calls (0, 9, 13) and the read access | 11 | They should be a `Result` |
+| The volcano's technology, the carbon media, a unit's actions and goal, the camera's modes, physics messages, the load percent message, the old statistics form | 11 | They should have the simulation's or the queue's own type |
+
+So 45 stay and 41 can still go.
