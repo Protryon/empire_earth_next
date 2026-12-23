@@ -134,13 +134,18 @@ fn the_civ_choice() {
 #[test]
 fn the_lobby_copy() {
     let sim_world = &mut ee_sim::World::new();
-    let mut f = Fake::default();
-    run(&mut f, EE_SCREENS_GAME_LE_RANDOM_MAP_OPTIONS, 0, 0, 0, 0, sim_world);
-    assert_eq!(
-        f.calls(),
-        "lobby_copy_exists()\nlobby_copy_new()\nlobby_copy_from_options()\nlobby_copy_clear_load_type()\n\
-         options_from_lobby_copy()"
-    );
+    for (kept, made) in [(0, "lobby_copy_new()\n"), (7, "")] {
+        let mut f = Fake::default();
+        f.answer("lobby_copy", &[kept]).answer("lobby_copy_new", &[7]);
+        run(&mut f, EE_SCREENS_GAME_LE_RANDOM_MAP_OPTIONS, 0, 0, 0, 0, sim_world);
+        assert_eq!(
+            f.calls(),
+            format!(
+                "lobby_copy()\n{made}lobby_copy_from_options(7)\nlobby_copy_clear_load_type(7)\n\
+                 options_from_lobby_copy(7)"
+            )
+        );
+    }
 }
 
 #[test]

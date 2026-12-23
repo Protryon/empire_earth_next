@@ -7,6 +7,8 @@ use crate::hud::main_form::{ControlGroup, HotKeyMode, MainPanel, UnitMenu};
 use crate::hud::main_form_fields::PanelKey;
 use crate::hud::resource::Resource;
 use crate::iced_ui::ScreenId;
+use crate::menu::campaign_model::Directory;
+use crate::menu::debug_sound::Slider;
 use crate::rts::mouse::PointerShape;
 use crate::ui_runtime::cpp_events::ScreenEvent;
 use crate::ui_runtime::world_form::FormKey;
@@ -171,6 +173,10 @@ impl ShimRet for HotKeyMode {
 impl ShimArg for ControlGroup {}
 #[cfg(test)]
 impl ShimArg for UnitMenu {}
+#[cfg(test)]
+impl ShimArg for Directory {}
+#[cfg(test)]
+impl ShimArg for Slider {}
 #[cfg(test)]
 impl ShimArg for ScreenId {}
 #[cfg(test)]
@@ -679,6 +685,16 @@ impl ShimRet for Option<bool> {
         (v != 0).then_some(v == 2)
     }
 }
+/// The fake answers its texts, all in one call.
+#[cfg(test)]
+impl ShimRet for Vec<Vec<u8>> {
+    fn from_fake(_: i64) -> Self {
+        Self::new()
+    }
+    fn take(fake: &mut Fake, name: &'static str) -> Self {
+        fake.texts.remove(name).unwrap_or_default()
+    }
+}
 /// The fake answers the point, then 1 and the height of a tile.
 #[cfg(test)]
 impl ShimRet for PointPick {
@@ -814,6 +830,10 @@ use crate::input::input_direct;
 #[cfg(not(test))]
 use crate::lobby::lobby_form;
 #[cfg(not(test))]
+use crate::lobby::lobby_form_ffi;
+#[cfg(not(test))]
+use crate::menu::debug_sound_ffi;
+#[cfg(not(test))]
 use crate::ui_host::cpp_direct;
 #[cfg(not(test))]
 use crate::ui_host::fs_direct;
@@ -897,10 +917,6 @@ shims! {
     fn window_set_fullscreen(window: GameWindow, full: i32) = es_direct::window_set_fullscreen;
     fn display_logical_size(width: EeScreensShimI32Out, height: EeScreensShimI32Out) -> i32 = es_direct::display_logical_size;
     fn window_set_size(window: GameWindow, size: [i32;2]) = es_direct::window_set_size;
-    fn civ_clear_upgrades() = ui15a_direct::civ_clear_upgrades;
-    fn civ_reset_points() = ui15a_direct::civ_reset_points;
-    fn civ_builder_points() -> i32 = es_direct::civ_builder_points;
-    fn civ_set_points_and_max(points: i32) = ui15a_direct::civ_set_points_and_max;
     fn open_civ_builder() = ui15a_direct::open_civ_builder;
     @sim_world: &ee_sim::World; fn lobby_options_write_lock() = es_direct::lobby_options_write_lock;
     @sim_world: &ee_sim::World; fn options_from_last_game() = ui15a_direct::options_from_last_game;
@@ -956,7 +972,7 @@ shims! {
     @sim_world: &ee_sim::World; fn send_full_player(index: u32) = es_direct::send_full_player;
     fn find_generator(options: usize, line: EeScreensShimULongOut) -> i32 = es_direct::find_generator;
     fn server_refuse_boot(player: &crate::lobby::lobby_form::LobbyPlayer) = es_direct::server_refuse_boot;
-    fn lobby_keep_save(header: SaveHeader) = fs_direct::lobby_keep_save;
+    fn lobby_keep_save(header: SaveHeader) = lobby_form_ffi::keep_save;
     @world_cell: &crate::sim_world::WorldCell; fn physics_post(message: u32) = es_direct::physics_post;
     fn post_enter_scenario_editor() -> i32 = es_direct::post_enter_scenario_editor;
     fn post_user_pause() = ui15a_direct::post_user_pause;
@@ -1053,11 +1069,10 @@ shims! {
     fn civ_request_send(player: u8, name: EeScreensShimText, upgrades: &[u32]) = civ_direct2::civ_request_send;
     @sim_world: &mut ee_sim::World; @world_cell: &crate::sim_world::WorldCell; fn civ_request_run(player: u8, name: EeScreensShimText, upgrades: &[u32]) = civ_direct2::civ_request_run;
     fn comms_multiplayer() -> bool = es_direct::comms_multiplayer;
-    fn lobby_copy_exists() -> bool = es_direct::lobby_copy_exists;
-    @sim_world: &ee_sim::World; fn lobby_copy_new() = ui15a_direct::lobby_copy_new;
-    @sim_world: &ee_sim::World; fn lobby_copy_from_options() = ui15a_direct::lobby_copy_from_options;
-    fn lobby_copy_clear_load_type() = ui15a_direct::lobby_copy_clear_load_type;
-    @sim_world: &ee_sim::World; fn options_from_lobby_copy() = ui15a_direct::options_from_lobby_copy;
+    @sim_world: &ee_sim::World; fn lobby_copy_new() -> usize = ui15a_direct::lobby_copy_new;
+    @sim_world: &ee_sim::World; fn lobby_copy_from_options(copy: usize) = ui15a_direct::lobby_copy_from_options;
+    fn lobby_copy_clear_load_type(copy: usize) = ui15a_direct::lobby_copy_clear_load_type;
+    @sim_world: &ee_sim::World; fn options_from_lobby_copy(copy: usize) = ui15a_direct::options_from_lobby_copy;
     // EEUserInterface.cpp's (ui_calls.rs)
     fn gfx_post_pause() = gfx_direct::post_pause;
     fn gfx_paused() -> bool = uit_direct::gfx_paused;
@@ -1411,12 +1426,8 @@ shims! {
     @sim_world: &mut ee_sim::World; fn cem_save() -> u32 = ui15a_direct::cem_save;
     @sim_world: &mut ee_sim::World; fn cem_list(lines: &mut Vec<Vec<u8>>) -> u32 = ui15a_direct::cem_list;
     fn cem_delete(name: EeScreensShimText) -> bool = fs_direct::cem_delete;
-    fn cem_files_clear() = str_direct::cem_files_clear;
-    fn cem_path_new(index: u32) = fs_direct::cem_path_new;
     fn cem_set_directory() = es_direct::cem_set_directory;
-    fn cem_path_add(index: u32) = fs_direct::cem_path_add;
-    fn cem_list_scenario_files() = str_direct::cem_list_scenario_files;
-    fn cem_list_campaign_files() = str_direct::cem_list_campaign_files;
+    fn files_in(folder: Directory) -> Vec<Vec<u8>> = str_direct::files_in;
     @sim_world: &mut ee_sim::World; fn cem_built_in(text: EeScreensShimText) -> u32 = es_direct::cem_built_in;
     fn cem_find_campaign() -> ee_base::fs::Result<FileHandle> = ui15a_direct::cem_find_campaign;
     fn cem_archive_new(campaign: FileHandle) -> ArchiveKey = fs_direct::cem_archive_new;
@@ -1430,7 +1441,6 @@ shims! {
     fn cem_file_checksum(text: EeScreensShimText) -> u64 = fs_direct::cem_file_checksum;
     fn cem_differs_show(scenario: EeScreensShimText, campaign: EeScreensShimText) = scr_direct::cem_differs_show;
     fn cem_file_close(file: FileHandle) = fs_direct::cem_file_close;
-    fn cem_path_dereference(index: u32) = fs_direct::cem_path_dereference;
     fn cem_name(out: EeScreensShimOut) = es_direct::cem_name;
     fn cem_author(out: EeScreensShimOut) = es_direct::cem_author;
     fn cem_email(out: EeScreensShimOut) = es_direct::cem_email;
@@ -1441,8 +1451,6 @@ shims! {
     fn cem_scenario_count() -> u32 = ui15a_direct::cem_scenario_count;
     fn cem_scenario(index: u32, out: EeScreensShimOut) = ui15a_direct::cem_scenario;
     fn cem_kept(out: EeScreensShimOut) = str_direct::cem_kept;
-    fn cem_file_count() -> u32 = str_direct::cem_file_count;
-    fn cem_file_name(index: u32, out: EeScreensShimOut) = str_direct::cem_file_name;
     fn cem_scenario_extension(out: EeScreensShimOut) = str_direct::cem_scenario_extension;
     fn cem_campaign_extension(out: EeScreensShimOut) = str_direct::cem_campaign_extension;
     // what the screens read of the game (game_view.rs)
@@ -1460,7 +1468,7 @@ shims! {
     @sim_world: &ee_sim::World; fn gv_screen_active() -> bool = uit_direct::game_screen_active;
     fn gv_saved_main_form() -> bool = es_direct::gv_saved_main_form;
     fn gv_hidden_mode() -> i32 = es_direct::gv_hidden_mode;
-    fn gv_header_players() -> u32 = fs_direct::lobby_header_players;
+    fn gv_header_players() -> u32 = lobby_form_ffi::saved_players;
     fn gv_comms() -> bool = es_direct::gv_comms;
     fn gv_is_server() -> bool = es_direct::gv_is_server;
     fn gv_is_client() -> bool = es_direct::gv_is_client;
@@ -1516,8 +1524,8 @@ shims! {
     fn gt_map_type(options: usize, out: EeScreensShimOut) = es_direct::gt_map_type;
     // EEUICCommandUnits.cpp's (command_units_calls.rs)
     // EEScreens.cpp's lobby (lobby_calls.rs)
-    fn lobby_header_options() -> Option<usize> = fs_direct::lobby_header_options;
-    fn lobby_copy() -> usize = es_direct::lobby_copy;
+    fn lobby_header_options() -> Option<usize> = lobby_form_ffi::saved_options;
+    fn lobby_copy() -> Option<usize> = lobby_form_ffi::random_map_options;
     @sim_world: &ee_sim::World; fn game_options_ptr() -> usize = es_direct::game_options_ptr;
     fn options_player(options: usize, index: u32) -> usize = es_direct::options_player;
     fn read_player(slot: usize) -> LobbyPlayer = scr_rec::read_player;
@@ -1549,22 +1557,10 @@ shims! {
     fn sc_preferences_save() -> i32 = cpp_direct::sc_preferences_save;
     // (the shim sweep: Rust called directly, by its symbol)
     fn world_pause(pause: bool) -> i32 = crate::gamecpp::world::pause;
-    fn sc_dsu_clear() = es_direct::sc_dsu_clear;
-    fn sc_dsu_unit_clear() = es_direct::sc_dsu_unit_clear;
-    @sim_world: &ee_sim::World; fn sc_dsu_first_selected() -> bool = es_direct::sc_dsu_first_selected;
-    @sim_world: &ee_sim::World; fn sc_dsu_has_complex() -> bool = es_direct::sc_dsu_has_complex;
-    @sim_world: &ee_sim::World; fn sc_dsu_sound1() = es_direct::sc_dsu_sound1;
-    @sim_world: &ee_sim::World; fn sc_dsu_sound2() = es_direct::sc_dsu_sound2;
-    @sim_world: &ee_sim::World; fn sc_dsu_sound3() = es_direct::sc_dsu_sound3;
-    @sim_world: &ee_sim::World; fn sc_dsu_sound4() = es_direct::sc_dsu_sound4;
-    @sim_world: &ee_sim::World; fn sc_dsu_sound5() = es_direct::sc_dsu_sound5;
-    @sim_world: &ee_sim::World; fn sc_dsu_sound6() = es_direct::sc_dsu_sound6;
-    @sim_world: &ee_sim::World; fn sc_dsu_sound7() = ui15a_direct::sc_dsu_sound7;
-    @sim_world: &ee_sim::World; fn sc_dsu_sound8() = ui15a_direct::sc_dsu_sound8;
-    @sim_world: &ee_sim::World; fn sc_dsu_sound9() = ui15a_direct::sc_dsu_sound9;
-    @sim_world: &ee_sim::World; fn sc_dsu_sound10() = ui15a_direct::sc_dsu_sound10;
-    fn sc_dsu_has_sound() -> bool = es_direct::sc_dsu_has_sound;
-    fn sc_dsu_volume(volume: f32) = ui15a_direct::sc_dsu_volume;
+    @sim_world: &ee_sim::World; fn first_selected_unit() -> Option<UnitHandle> = debug_sound_ffi::first_selected_unit;
+    @sim_world: &ee_sim::World; fn debug_sound_has_complex(unit: Option<UnitHandle>) -> bool = debug_sound_ffi::has_complex;
+    @sim_world: &ee_sim::World; fn debug_sound_of(unit: Option<UnitHandle>, slider: Slider) -> SoundObjectHandle = debug_sound_ffi::sound_of;
+    fn sound_set_volume(sound: SoundObjectHandle, volume: f32) = debug_sound_ffi::set_volume;
     fn sc_send_player_information(info: PlayerInformation) = es_direct::sc_send_player_information;
     fn sc_send_game_option(option: i32, value: i32) = es_direct::sc_send_game_option;
     fn sc_send_start_loading(flag: u8, time: i32) = es_direct::sc_send_start_loading;
@@ -1595,13 +1591,6 @@ shims! {
     fn tt_spec_installed_directory(spec: FileHandle) = es_direct::tt_spec_installed_directory;
     fn tt_spec_fopen_read(spec: FileHandle) -> ee_base::fs::Result<()> = fs_direct::tt_spec_fopen_read;
     fn tt_server_address(spec: FileHandle, out: EeScreensShimOut) = ui15a_direct::tt_server_address;
-    fn tt_cf_files_clear() = str_direct::tt_cf_files_clear;
-    fn tt_cf_path_new() = fs_direct::tt_cf_path_new;
-    fn tt_cf_path_add() = fs_direct::tt_cf_path_add;
-    fn tt_cf_list_campaigns() = str_direct::tt_cf_list_campaigns;
-    fn tt_cf_path_dereference() = fs_direct::tt_cf_path_dereference;
-    fn tt_lines_count() -> u32 = str_direct::tt_lines_count;
-    fn tt_line(index: u32, out: EeScreensShimOut) = str_direct::tt_line;
     fn tt_adapters(out: EeScreensShimOut) = ui15a_direct::tt_adapters;
     fn tt_cs_scenarios(out: EeScreensShimOut) = ui15a_direct::tt_cs_scenarios;
     @sim_world: &mut ee_sim::World; fn tt_cs_completed(out: EeScreensShimOut) = ui15a_direct::tt_cs_completed;

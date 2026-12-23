@@ -160,7 +160,7 @@ pub(super) fn civ<R: Default>(
     sim_world: &ee_sim::World,
 ) -> R {
     match source {
-        CivSource::Menu => crate::ui_host::ui15a_direct::read_menu_civ(f),
+        CivSource::Menu => f(&crate::ui_host::ui15a_direct::menu_civ()),
         CivSource::Editor(form) => {
             // The editable may still own the editor after its world form has closed.
             let editor = crate::ui_runtime::world_form::editor_civ(form)

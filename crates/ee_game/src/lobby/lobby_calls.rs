@@ -64,8 +64,7 @@ pub(crate) fn options_of<C: Cpp + ?Sized>(c: &mut C, source: u32, sim_world: &ee
         }
     }
     if source == EE_SCREENS_LE_SOURCE_COPY {
-        let copy = c.lobby_copy();
-        if copy != 0 {
+        if let Some(copy) = c.lobby_copy() {
             return copy;
         }
     }

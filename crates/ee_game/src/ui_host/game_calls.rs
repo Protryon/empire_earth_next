@@ -111,10 +111,6 @@ pub(crate) fn intro_map_file<C: Cpp + ?Sized>(c: &mut C) -> Vec<u8> {
 }
 
 pub(crate) fn new_civilization<C: Cpp + ?Sized>(c: &mut C) {
-    c.civ_clear_upgrades();
-    c.civ_reset_points();
-    let points = c.civ_builder_points();
-    c.civ_set_points_and_max(points);
     c.open_civ_builder();
 }
 
@@ -486,12 +482,13 @@ pub(crate) fn pdcs_request<C: Cpp + ?Sized>(
 }
 
 pub(crate) fn le_random_map_options<C: Cpp + ?Sized>(c: &mut C, sim_world: &mut ee_sim::World) {
-    if !c.lobby_copy_exists() {
-        c.lobby_copy_new(sim_world);
-    }
-    c.lobby_copy_from_options(sim_world);
-    c.lobby_copy_clear_load_type();
-    c.options_from_lobby_copy(sim_world);
+    let copy = match c.lobby_copy() {
+        Some(copy) => copy,
+        None => c.lobby_copy_new(sim_world),
+    };
+    c.lobby_copy_from_options(copy, sim_world);
+    c.lobby_copy_clear_load_type(copy);
+    c.options_from_lobby_copy(copy, sim_world);
 }
 
 pub(crate) fn hk_shift<C: Cpp + ?Sized>(c: &mut C) -> u32 {

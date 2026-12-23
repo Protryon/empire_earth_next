@@ -46,8 +46,6 @@ mod sys {
     pub(crate) use ee_sim::units::uu_fill::game::ee_units_lf_can_heal;
 }
 
-use crate::ui_host::scratch::values as slots;
-
 /// A shim's text slice (empty for NULL/len 0).
 fn shim_bytes(t: EeScreensShimText<'_>) -> &[u8] {
     t.bytes()
@@ -104,7 +102,8 @@ pub(crate) fn cem_find_campaign() -> ee_base::fs::Result<FileHandle> {
     let mut joined = Vec::new();
     es_direct::cem_name(EeScreensShimOut::of(&mut joined));
     joined.extend_from_slice(gobj::gCampaignExtension);
-    slots::with_campaign_path(0, |path| path.find_owned(&joined)).map(|found| found.into_handle())
+    let campaigns = crate::ui_host::fs_direct::folder_path(crate::menu::campaign_model::Directory::Campaigns);
+    campaigns.find_owned(&joined).map(|found| found.into_handle())
 }
 
 /// The scenario `text` in the campaign's archive; the caller deletes it.
@@ -150,33 +149,17 @@ pub(crate) fn sound_hot_key_alarm() -> SoundObjectHandle {
     sound_object(ee_sim::game_ids::EESoundID::kSoundHotKeyAlarm as u32)
 }
 
-// Only the UI thread sets it and shows its builder.
-thread_local! {
-    static BUILDER_CIV: std::cell::RefCell<EeGameCivFields> = std::cell::RefCell::new(EeGameCivFields {
+/// The civilization a builder opened from the main menu starts with: nothing bought, every point to spend.
+pub(crate) fn menu_civ() -> EeGameCivFields {
+    let points = es_direct::civ_builder_points() as u32;
+    EeGameCivFields {
         mName: ee_sim::wide_text::WideText::new(),
         mNoPointsAdded: true,
         mUnchanged: true,
+        mMaxPoints: points,
+        mAvailablePoints: points,
         ..Default::default()
-    });
-}
-
-pub(crate) fn read_menu_civ<R>(read: impl FnOnce(&EeGameCivFields) -> R) -> R {
-    BUILDER_CIV.with_borrow(read)
-}
-
-pub(crate) fn civ_clear_upgrades() {
-    BUILDER_CIV.with_borrow_mut(|civ| civ.mPurchasedUpgrades.clear());
-}
-
-pub(crate) fn civ_reset_points() {
-    BUILDER_CIV.with_borrow_mut(|civ| civ.mAvailablePoints = civ.mMaxPoints);
-}
-
-pub(crate) fn civ_set_points_and_max(points: i32) {
-    BUILDER_CIV.with_borrow_mut(|civ| {
-        civ.mMaxPoints = points as u32;
-        civ.mAvailablePoints = points as u32;
-    });
+    }
 }
 
 pub(crate) fn open_civ_builder() {
@@ -350,38 +333,29 @@ pub(crate) fn selected_group_take_formation(
     set_player_formation_in(player, FormationOrder::Menu(formation), sim_world);
 }
 
-// ---- lobby options scratch (`kScratchLobbyCopy`)
+// ---- the random map's copy of the lobby options
 
 fn new_options(sim_world: &ee_sim::World) -> usize {
     let key = gobj::new_options();
     options::init(sim_world.tech().epoch_count(), key);
     key
 }
-pub(crate) fn lobby_copy_new(sim_world: &ee_sim::World) {
-    let p = new_options(sim_world);
-    slots::keep(|k| k.lobby_copy = p);
+pub(crate) fn lobby_copy_new(sim_world: &ee_sim::World) -> usize {
+    let copy = new_options(sim_world);
+    crate::lobby::lobby_form_ffi::keep_random_map_options(copy);
+    copy
 }
 
-pub(crate) fn lobby_copy_from_options(sim_world: &ee_sim::World) {
-    options::assign(
-        r::user_interface().owner,
-        es_direct::lobby_copy(),
-        r::lobby_options_ptr(&sim_world.shared),
-        sim_world,
-    );
+pub(crate) fn lobby_copy_from_options(copy: usize, sim_world: &ee_sim::World) {
+    options::assign(r::user_interface().owner, copy, r::lobby_options_ptr(&sim_world.shared), sim_world);
 }
 
-pub(crate) fn lobby_copy_clear_load_type() {
-    crate::gamecpp::records::edit_options(es_direct::lobby_copy(), |r| r.mLoadType = 0);
+pub(crate) fn lobby_copy_clear_load_type(copy: usize) {
+    crate::gamecpp::records::edit_options(copy, |r| r.mLoadType = 0);
 }
 
-pub(crate) fn options_from_lobby_copy(sim_world: &ee_sim::World) {
-    options::assign(
-        r::user_interface().owner,
-        r::lobby_options_ptr(&sim_world.shared),
-        es_direct::lobby_copy(),
-        sim_world,
-    );
+pub(crate) fn options_from_lobby_copy(copy: usize, sim_world: &ee_sim::World) {
+    options::assign(r::user_interface().owner, r::lobby_options_ptr(&sim_world.shared), copy, sim_world);
 }
 
 /// The save game file of a lobby's check.
@@ -447,32 +421,6 @@ pub(crate) fn sc_mg_entity_group(
     crate::ui_host::ui14a_direct::with_form_call(crate::sim_world::WorldScope::outputs(sim_world), form, |call| {
         main_form_ffi::ee_screens_main_form_entity_group(call, group, sim_world);
     });
-}
-
-fn dsu_model_sound(second: bool, index: usize, sim_world: &ee_sim::World) {
-    let unit = slots::kept().debug_unit;
-    let model = r::try_with_unit_class(r::complex_unit(unit, sim_world), |class| class.links.mModel.raw(), sim_world)
-        .unwrap_or(0);
-    let sound = preload_media::graphic_sound(model, second, index, sim_world);
-    slots::keep(|k| k.debug_sound = sound);
-}
-
-pub(crate) fn sc_dsu_sound7(sim_world: &ee_sim::World) {
-    dsu_model_sound(false, 0, sim_world);
-}
-pub(crate) fn sc_dsu_sound8(sim_world: &ee_sim::World) {
-    dsu_model_sound(true, 0, sim_world);
-}
-pub(crate) fn sc_dsu_sound9(sim_world: &ee_sim::World) {
-    dsu_model_sound(false, 13, sim_world);
-}
-pub(crate) fn sc_dsu_sound10(sim_world: &ee_sim::World) {
-    dsu_model_sound(true, 13, sim_world);
-}
-
-/// `EEScratch<EESoundObject*>(kScratchDebugSound)->SetVolume(volume)`.
-pub(crate) fn sc_dsu_volume(volume: f32) {
-    preload_media::sound_set_volume(slots::kept().debug_sound, volume);
 }
 
 /// Loads the campaign named `campaign` as the active one.

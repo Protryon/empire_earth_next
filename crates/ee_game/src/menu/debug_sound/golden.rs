@@ -23,22 +23,20 @@ struct World {
     range: i32,
     sounds: [i32; 10],
     ids: BTreeMap<u32, u32>,
-    kept: Option<i32>,
 }
 
 impl DebugSoundHost for World {
-    fn select_sound(&mut self, slider: Slider, _sim_world: &mut ee_sim::World) -> bool {
+    fn selected_sound(&mut self, slider: Slider, _sim_world: &mut ee_sim::World) -> Option<SoundObjectHandle> {
         self.out.push(format!("  firstselected -> {}", self.selection as u32));
-        self.kept = None;
         if !self.selection || !self.complex {
-            return false;
+            return None;
         }
+        // (the driver counts its sounds from 0, and a handle of 0 is none)
         let sound = self.sounds[slider as usize];
-        self.kept = (sound >= 0).then_some(sound);
-        self.kept.is_some()
+        (sound >= 0).then(|| SoundObjectHandle::from_raw(sound as usize + 1))
     }
-    fn set_volume(&mut self, volume: f32, _sim_world: &mut ee_sim::World) {
-        self.out.push(format!("  volume {} {:08x}", self.kept.unwrap(), volume.to_bits()));
+    fn set_volume(&mut self, sound: SoundObjectHandle, volume: f32, _sim_world: &mut ee_sim::World) {
+        self.out.push(format!("  volume {} {:08x}", sound.raw() - 1, volume.to_bits()));
     }
     fn show_value(&mut self, slider: Slider, value: i32) {
         let id = DSU_VALUE_LABELS[slider as usize];
