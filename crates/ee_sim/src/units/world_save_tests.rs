@@ -618,7 +618,7 @@ fn match_reset_forgets_queued_contacts_ghosts_and_old_formation_handles() {
     let old = formation_new_in(&mut world, 1);
     world.executing_local_selection = true;
     world.sight_updates_enabled = false;
-    world.dop_contacts_loaded.push((12, 42, vec![34]));
+    world.dop_contacts_loaded.push((UnitHandle::fixture(12), 42, vec![34]));
     world.world_save_ghosts.records.push(EeUnitsWorldGhost { id: 42, ..Default::default() });
     world.world_save_ghosts.made.push(12);
     world.clear();

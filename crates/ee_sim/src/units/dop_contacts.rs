@@ -17,17 +17,14 @@ impl UnitStep<'_> {
     /// present list, even an empty one, orders the two-pass repair before
     /// that unit's state and all subsequent contact-bearing units.
     pub(super) fn stage_live_state(self, mut state: super::dop_load::EeUnitsLiveState) {
+        let unit = self.handle.expect("a loaded unit has a handle");
         if let Some(contacts) = state.contacts.take() {
             if self.world.dop_contacts_loaded.is_empty() {
                 self.world.fixups.queue(WorldFixup::ReleaseContacts);
             }
-            self.world.dop_contacts_loaded.push((crate::ids::UnitHandle::opt_u64(self.handle), self.id, contacts));
+            self.world.dop_contacts_loaded.push((unit, self.id, contacts));
         }
-        self.world.fixups.queue(WorldFixup::Unit {
-            unit: crate::ids::UnitHandle::opt_u64(self.handle),
-            saved_id: self.id,
-            state: Box::new(state),
-        });
+        self.world.fixups.queue(WorldFixup::Unit { unit, saved_id: self.id, state: Box::new(state) });
     }
 }
 
@@ -35,7 +32,7 @@ impl UnitStep<'_> {
 fn contact_restore_begins_with_the_first_present_list_and_preserves_loaded_ids() {
     use crate::world::game_hooks::LoadQueue;
     let mut world = crate::World::new();
-    let (key, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+    let (key, unit) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), true);
     world.units_mut().get_mut(key).unwrap().rts.mUnitID = 73;
     UnitStep::for_tick(&mut world, unit).stage_live_state(Default::default());
     assert!(world.dop_contacts_loaded.is_empty());

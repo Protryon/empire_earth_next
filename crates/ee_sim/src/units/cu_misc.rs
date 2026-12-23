@@ -252,7 +252,7 @@ impl Cleanup {
                 }
                 #[cfg(not(test))]
                 Self::Tools => {
-                    if !super::host_fwd::high_tech_tools(step.world, UnitHandle::opt_u64(unit)) {
+                    if !unit.is_some_and(|unit| super::host_fwd::high_tech_tools(step.world, unit)) {
                         return CleanupCall::NoTools;
                     }
                     *self = Self::ClassEffect;
@@ -375,15 +375,9 @@ impl UnitTransition for CleanupOperation {
             CleanupCall::Viewer(part, ViewChange::Clear(player)) => {
                 h.player_clear_selected_viewed(part, player, sim_world)
             }
-            CleanupCall::Move(part, z) => super::u12a_small::game::cu_set_location(
-                owner,
-                UnitHandle::opt_u64(part),
-                -10000.,
-                -10000.,
-                z,
-                true,
-                sim_world,
-            ),
+            CleanupCall::Move(part, z) => {
+                super::u12a_small::game::cu_set_location(owner, part, -10000., -10000., z, true, sim_world)
+            }
             CleanupCall::Idle => {
                 h.start_action(unit, ACTION_IDLE, sim_world);
                 h.action_changed(unit, sim_world);
@@ -581,7 +575,9 @@ pub(super) fn finish_media<H: CuHost + ?Sized>(
     }
     h.write_record(unit, Change::Field(Field::Foundation(foundation)), sim_world);
     #[cfg(not(test))]
-    super::host_fwd::ModelSource::load_media(h.world_owner(), UnitHandle::opt_u64(unit), foundation, sim_world);
+    if let Some(unit) = unit {
+        super::host_fwd::ModelSource::load_media(h.world_owner(), unit, foundation, sim_world);
+    }
     #[cfg(test)]
     {
         if foundation {
@@ -1142,11 +1138,9 @@ pub fn play_effect<H: CuHost + ?Sized>(
     sim_world: &mut crate::World,
 ) {
     #[cfg(not(test))]
-    super::tech_cases::ResearchChange::Play(technology as i32).run(
-        h.world_owner(),
-        UnitHandle::opt_u64(unit),
-        sim_world,
-    );
+    if let Some(unit) = unit {
+        super::tech_cases::ResearchChange::Play(technology as i32).run(h.world_owner(), unit, sim_world);
+    }
     #[cfg(test)]
     {
         if h.read_record(unit, Query::Research, sim_world) != 100000 {

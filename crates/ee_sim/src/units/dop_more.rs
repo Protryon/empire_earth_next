@@ -1,6 +1,6 @@
 //! Complex doppelganger media and the pre-0.201 foundation fix.
 
-use crate::ids::UnitHandle;
+use crate::ids::{PlayerHandle, UnitHandle};
 use crate::units::dm_dop::SavedImage;
 #[cfg(test)]
 use crate::units::dop_records::RecordEdit;
@@ -24,7 +24,7 @@ impl RecordUpdate<u64> for RestoreImage {
         use super::dm_body::Records;
         let saved = TakeImage.apply(world, d);
         let unit = super::player_units::UnitQuery::WorldId(saved.unit).resolve(world);
-        bind_source(world, d, UnitHandle::opt_u64(unit));
+        bind_source(world, d, unit);
         let player = world.player_at(i64::from(saved.player));
         let (linked, image) = bind_viewer(world, d, player);
         let media = super::dm_dop::ImageMedia::read(world, image.unit, image.complex);
@@ -33,18 +33,18 @@ impl RecordUpdate<u64> for RestoreImage {
     }
 }
 
-fn bind_source(world: &mut crate::World, d: u64, unit: u64) {
-    super::dm_dop::Links { unit: Some(unit), ..Default::default() }.apply(world, d);
-    if unit != 0 {
+fn bind_source(world: &mut crate::World, d: u64, unit: Option<UnitHandle>) {
+    super::dm_dop::Links { unit: Some(UnitHandle::opt_u64(unit)), ..Default::default() }.apply(world, d);
+    if unit.is_some() {
         let _ = super::step::UnitStep::for_tick(world, unit).retain();
     }
 }
 
-fn bind_viewer(world: &mut crate::World, d: u64, player: u64) -> (bool, super::dm_body::Image) {
+fn bind_viewer(world: &mut crate::World, d: u64, player: Option<PlayerHandle>) -> (bool, super::dm_body::Image) {
     use super::dm_body::Records;
-    super::dm_dop::Links { player: Some(player), ..Default::default() }.apply(world, d);
+    super::dm_dop::Links { player: Some(PlayerHandle::opt_u64(player)), ..Default::default() }.apply(world, d);
     let image = world.image(d);
-    let linked = image.unit != 0 && player != 0;
+    let linked = image.unit != 0 && player.is_some();
     if linked && !image.complex && image.tile != 0 {
         if let (Some(id), Some(map)) = (super::obj_fields::doppelganger_id(d), world.map_mut()) {
             if let Some(tile) =
@@ -70,9 +70,9 @@ pub(super) fn install_native(
     use super::dop_records::{ImageEdit, ModelView, NewImage};
     let map = world.map().ok_or("missing native image map")?;
     let anchor = map.tile_by_array_index(tile as usize).ok_or("missing native image tile")?.as_handle();
-    let player = world.player(viewer).ok_or("missing native image viewer")?.as_handle();
+    let player = world.player(viewer).ok_or("missing native image viewer")?.handle();
     let Some(record) = world.units().get_by_saved(source) else { return Ok(None) };
-    let unit = record.as_handle();
+    let unit = record.key();
     if let Some(state) = appearance {
         let class = record.unit.mUnitClass.and_then(|id| world.class(id)).ok_or("missing native image class")?;
         if !(1..=map.size()).contains(&i64::from(class.fields.mTileSize))

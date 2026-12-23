@@ -249,11 +249,11 @@ pub(super) fn live_state<H: SaveIo + ?Sized>(
 /// The unit saved by the loader may have been removed or its ID reused.
 pub(crate) fn live_apply(
     world: &mut crate::World,
-    unit: u64,
-    current: u64,
+    unit: UnitHandle,
+    current: Option<UnitHandle>,
     s: EeUnitsLiveState,
 ) -> Option<LoadedTurrets> {
-    if unit != current {
+    if current != Some(unit) {
         return None;
     }
     let id = world.units().id_of_handle(unit)?;

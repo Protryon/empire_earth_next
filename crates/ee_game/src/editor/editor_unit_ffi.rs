@@ -158,7 +158,7 @@ impl Host<'_> {
             &mut crate::gamecpp::ghost_preview::footprint(self.owner, &self.session.ghost_units),
             0.0,
             ee_sim::ids::UnitClassHandle::from_u64(gate.unit_class as u64),
-            player as u64,
+            ee_sim::ids::PlayerHandle::from_raw(player),
             sim_world,
         );
         // The preview can turn the gate from the direction of the wall it was found on.

@@ -339,7 +339,8 @@ impl TickData for LiveTick<'_> {
         if self.capture {
             self.world.unit_notes().update(52, i64::from(opacity.to_bits()), 0);
         }
-        super::player_rest::CloakChange::Opacity(opacity).apply_in(self.world.units_mut(), self.queries.unit.handle);
+        super::player_rest::CloakChange::Opacity(opacity)
+            .apply_in(self.world.units_mut(), crate::ids::UnitHandle::from_u64(self.queries.unit.handle));
     }
 }
 

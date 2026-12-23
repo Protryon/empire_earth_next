@@ -328,7 +328,7 @@ impl Jit {
         use std::ops::ControlFlow;
         if self.refunded {
             Change::Field(Field::PopQueue).apply(step.world, step.handle);
-        } else if let Some(current) = CurrentResearch::read(step.world, UnitHandle::opt_u64(step.handle)) {
+        } else if let Some(current) = step.handle.and_then(|unit| CurrentResearch::read(step.world, unit)) {
             let node = current.handle();
             if node != 0 {
                 self.changed |= Refund::Jit.release_in(&mut step, node);
@@ -391,7 +391,7 @@ pub(super) fn release_queued_hero<H: CuHost + ?Sized>(
 
 impl UnitStep<'_> {
     pub(super) fn release_current_hero(&mut self) -> Option<CurrentResearch> {
-        let current = CurrentResearch::read(self.world, UnitHandle::opt_u64(self.handle))?;
+        let current = CurrentResearch::read(self.world, self.handle?)?;
         if current.handle() != 0 {
             HeroSlot::Release.apply_node(self, current.handle());
         }
@@ -507,7 +507,7 @@ impl CancellationQueue for UnitStep<'_> {
             return None;
         }
         let node =
-            CurrentResearch::read(self.world, UnitHandle::opt_u64(self.handle)).map_or(0, |current| current.handle());
+            self.handle.and_then(|unit| CurrentResearch::read(self.world, unit)).map_or(0, |current| current.handle());
         Refund::Cancel.release_in(self, node);
         Some(node)
     }
@@ -633,7 +633,7 @@ enum ProductionQueue {
 #[cfg(not(test))]
 enum Outcome {
     Done(Option<ProductionNotice>),
-    StopResearch(u64),
+    StopResearch(UnitHandle),
 }
 
 #[cfg(not(test))]
@@ -724,7 +724,7 @@ impl ProductionQueue {
             }
             super::cu_body::refund_order(world, unit, node, 1.);
             if matches!(refund, RefundTarget::Current(_)) {
-                break Outcome::StopResearch(UnitHandle::opt_u64(unit));
+                break unit.map_or(Outcome::Done(None), Outcome::StopResearch);
             }
         };
         let trace = trace.map(|record| {
@@ -827,11 +827,9 @@ pub fn replace_research<H: CuHost + ?Sized>(
 ) {
     let (technology, new) = (long(technology), long(new));
     #[cfg(not(test))]
-    super::tech_cases::ResearchChange::Replace { technology, new }.run(
-        h.world_owner(),
-        UnitHandle::opt_u64(unit),
-        sim_world,
-    );
+    if let Some(unit) = unit {
+        super::tech_cases::ResearchChange::Replace { technology, new }.run(h.world_owner(), unit, sim_world);
+    }
     #[cfg(test)]
     {
         let replace_current = long(h.read_record(unit, Query::Research, sim_world)) == technology;
@@ -2421,13 +2419,7 @@ impl TransferCallback {
                 if let Some(height) = lift {
                     location[2][3] += height;
                 }
-                super::u12a_small::game::set_transformation_of(
-                    owner,
-                    UnitHandle::opt_u64(cargo),
-                    &location,
-                    true,
-                    sim_world,
-                );
+                super::u12a_small::game::set_transformation_of(owner, cargo, &location, true, sim_world);
             }
             Self::Release(last) => last.finish(owner, sim_world),
             Self::Panel(panel) => panel.deliver(sim_world),

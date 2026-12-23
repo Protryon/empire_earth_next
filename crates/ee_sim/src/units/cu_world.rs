@@ -1257,7 +1257,7 @@ pub(crate) fn go_fanatic(
 /// `CanDelete()`: whether the unit may be deleted (a built unit of the citizen tech's types not with one capitol).
 pub fn can_delete(world: &crate::World, unit: Option<UnitHandle>) -> bool {
     Query::Deletable.get(world, unit) != 0
-        && !(super::tech_cases::citizen_tech_has_type(world, UnitHandle::opt_u64(unit))
+        && !(unit.is_some_and(|unit| super::tech_cases::citizen_tech_has_type(world, unit))
             && Query::Built.get(world, unit) != 0
             && Query::Capitols.get(world, unit) == 1)
 }

@@ -87,7 +87,7 @@ impl Window<'_> {
         });
         (p, can)
     }
-    pub(crate) fn blocking_inputs(&self, [x, y]: [i32; 2]) -> Option<(u64, u64, i32)> {
+    pub(crate) fn blocking_inputs(&self, [x, y]: [i32; 2]) -> Option<(Option<crate::ids::PlayerHandle>, u64, i32)> {
         let p = self.placement().filter(|p| p.class.handle.is_some())?;
         let tile = self.world.map().and_then(|m| m.tile(x.into(), y.into())).map_or(0, |t| t.as_handle());
         Some((p.player, tile, p.class.kind as i32))
@@ -348,8 +348,8 @@ mod tests {
         let slots = [id];
         let list = Window { world: &world, count: 1, slots: &slots };
         assert!(list.mining_site().1);
-        assert_eq!(list.blocking_inputs([0, 0]), Some((0, tile, 1)));
-        assert_eq!(list.blocking_inputs([0, 1]), Some((0, 0, 1)));
+        assert_eq!(list.blocking_inputs([0, 0]), Some((None, tile, 1)));
+        assert_eq!(list.blocking_inputs([0, 1]), Some((None, 0, 1)));
         assert!(world.map_mut().unwrap().tile_mut(0, 0).unwrap().remove_unit_raw(handle));
         world.ghost_mut(id).unwrap().fields.mUnitClass = None;
         finish_location(&mut world, id, [0.; 3]);

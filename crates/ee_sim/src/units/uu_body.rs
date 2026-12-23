@@ -2022,7 +2022,7 @@ pub mod game {
                 TileMove::Transform => {
                     let final_pose = crate::units::u12a_small::place_transform(
                         &mut crate::units::cu_body::game::Game::for_owner(owner),
-                        UnitHandle::opt_u64(unit),
+                        unit,
                         matrix,
                         true,
                         sim_world,
@@ -2287,7 +2287,7 @@ pub mod game {
             let mut host = cu_body::game::Game::for_owner(self.owner);
             cu_small::clear_all_goal_queues(&mut host, unit, sim_world);
             cu_world::clear_production(&mut host, unit, sim_world);
-            ResearchChange::finish_production(self.owner, UnitHandle::opt_u64(unit), sim_world)
+            unit.is_some_and(|unit| ResearchChange::finish_production(self.owner, unit, sim_world))
         }
 
         fn drop_unsuited_goals(&mut self, unit: Option<UnitHandle>, sim_world: &mut crate::World) {

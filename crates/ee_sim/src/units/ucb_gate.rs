@@ -672,8 +672,7 @@ pub mod game {
         }
         fn place_post(&mut self, piece: u64, point: [f32; 3], sim_world: &mut crate::World) {
             let complex =
-                rec::with_unit_in(self.0, rec::UnitKey::ComplexOf(piece), crate::world::Unit::as_handle, sim_world)
-                    .unwrap_or_default();
+                rec::with_unit_in(self.0, rec::UnitKey::ComplexOf(piece), crate::world::Unit::key, sim_world).flatten();
             u12a_small::game::cu_set_location(self.0, complex, point[0], point[1], point[2], true, sim_world);
         }
         fn set_health(&mut self, piece: u64, health: f32, sim_world: &mut crate::World) {
@@ -723,7 +722,7 @@ pub mod game {
                 },
                 sim_world,
             );
-            u12a_small::game::set_transformation_of(self.0, piece, &t.m, true, sim_world);
+            u12a_small::game::set_transformation_of(self.0, UnitHandle::from_u64(piece), &t.m, true, sim_world);
             cu_body::set_animation(
                 &mut Game::for_owner(self.0),
                 crate::ids::UnitHandle::from_u64(piece),

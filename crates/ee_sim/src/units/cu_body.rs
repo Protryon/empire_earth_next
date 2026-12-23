@@ -3322,7 +3322,7 @@ pub mod game {
             m: &[[f32; 4]; 4],
             sim_world: &mut crate::World,
         ) {
-            crate::units::u12a_small::set_transformation(self, UnitHandle::opt_u64(target), m, true, sim_world);
+            crate::units::u12a_small::set_transformation(self, target, m, true, sim_world);
         }
 
         fn ballistic_pitch(&mut self, unit: Option<UnitHandle>, to: [f32; 3], sim_world: &crate::World) -> bool {

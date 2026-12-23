@@ -6,7 +6,7 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use crate::ids::UnitClassHandle;
+use crate::ids::{UnitClassHandle, UnitHandle};
 use crate::units::uc_body::*;
 #[cfg(test)]
 use crate::units::ucg_ground::UcgRust;
@@ -438,7 +438,15 @@ pub(crate) mod game {
     }
     impl UcgSeaRust for crate::units::uc_body::game::SessionGame<'_> {
         fn place(&mut self, unit: u64, [x, y, z]: [f32; 3], sim_world: &mut crate::World) {
-            crate::units::u12a_small::game::cu_set_location(self.records.owner, unit, x, y, z, true, sim_world);
+            crate::units::u12a_small::game::cu_set_location(
+                self.records.owner,
+                UnitHandle::from_u64(unit),
+                x,
+                y,
+                z,
+                true,
+                sim_world,
+            );
         }
     }
 

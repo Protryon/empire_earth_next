@@ -527,7 +527,7 @@ pub mod game {
                     Phase::Enemy => {
                         self.phase = Phase::Health;
                         if let Some(target) =
-                            rec::unit_in(world, unit).and_then(|u| threat(world, u, self.hit.attacker))
+                            rec::unit_in(world, unit).and_then(|u| threat(world, u, self.hit.attacker?))
                         {
                             self.source = Some(target.attacker);
                             if let Some(last) = target.remember(world) {
@@ -559,10 +559,8 @@ pub mod game {
                         continue;
                     }
                     Phase::Report => {
-                        if unit != 0 {
-                            if let Some(work) = self.report(world, unit) {
-                                return work;
-                            }
+                        if let Some(work) = self.report(world, unit) {
+                            return work;
                         }
                         let outcome = if self.points > 0 {
                             Damage::Survived(self.points)
@@ -630,8 +628,7 @@ pub mod game {
         fn report(&mut self, world: &mut crate::World, unit: UnitHandle) -> Option<Work> {
             if self.events.is_none() {
                 if self.defender.is_none() {
-                    self.defender =
-                        Some(unit).and_then(|unit| DamageTaken::begin_in(world, unit, (self.hit.player, self.damage)));
+                    self.defender = DamageTaken::begin_in(world, unit, (self.hit.player, self.damage));
                 }
                 if let Some(response) = self.defender.as_mut().and_then(|d| d.advance_in(world)) {
                     return Some(Work::React(response));
@@ -639,9 +636,7 @@ pub mod game {
                 if let Some(id) =
                     u8::try_from(self.hit.player).ok().filter(|&id| id != 0).and_then(crate::ids::PlayerId::new)
                 {
-                    if let Some(victim) = Some(unit) {
-                        crate::ai::units_bind::on_dealt_in(world, id, self.damage, victim);
-                    }
+                    crate::ai::units_bind::on_dealt_in(world, id, self.damage, unit);
                 }
                 if world.hears(SimEvent::UnitDamaged) {
                     let attacker = world.script_unit(self.hit.attacker);

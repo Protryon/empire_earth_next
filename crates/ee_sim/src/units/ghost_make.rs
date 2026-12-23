@@ -2,7 +2,7 @@
 //! ghost, an airport's runways, a granary's farm ghosts), `CreateGate` (a gate's three parts) and `EEBuildWallGhosts`
 //! (one ghost per planned wall tile). Construction follows the original statement order.
 
-use crate::ids::UnitClassHandle;
+use crate::ids::{PlayerHandle, UnitClassHandle};
 use crate::units::{ghost_body::*, obj_fields::GhostEdit};
 /// `kUnitTypeAirport`, `kUnitTypeAirportRunway`, the granaries, `kUnitTypeRoboticFarm`
 const UNIT_TYPE_AIRPORT: i64 = ee_data::known::unit::B_AIRPORT as i64;
@@ -29,7 +29,7 @@ enum Piece {
 fn new_ghost<H: GhostHost + ?Sized>(
     h: &mut H,
     class: Class,
-    player: u64,
+    player: Option<PlayerHandle>,
     piece: Piece,
     rotation: f32,
     sim_world: &mut crate::World,
@@ -56,7 +56,7 @@ fn new_ghost<H: GhostHost + ?Sized>(
 pub fn create<H: GhostHost + ?Sized>(
     h: &mut H,
     kind: i64,
-    player: u64,
+    player: Option<PlayerHandle>,
     rotation: f32,
     is_move: bool,
     sim_world: &mut crate::World,
@@ -101,7 +101,7 @@ pub fn create_gate<H: GhostHost + ?Sized>(
     h: &mut H,
     rotation: f32,
     class: Option<UnitClassHandle>,
-    player: u64,
+    player: Option<PlayerHandle>,
     sim_world: &mut crate::World,
 ) {
     let class = h.read_ghosts(|r| r.gate_class(class), sim_world);
@@ -125,7 +125,7 @@ pub fn build_wall_ghosts<H: GhostHost + ?Sized>(
     tiles: &[[i32; 2]],
     corners: &[i32],
     technology: i64,
-    player: u64,
+    player: Option<PlayerHandle>,
     rotation: f32,
     sim_world: &mut crate::World,
 ) {

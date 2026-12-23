@@ -330,9 +330,7 @@ impl ModelTarget {
         };
         let (id, placement) = self.replace();
         let parts = animated.map(|(library, graphic)| library.components(graphic));
-        if let Some(unit) = Some(handle) {
-            ModelInstall { id, placement, change, parts }.commit_in(owner, unit, sim_world);
-        }
+        ModelInstall { id, placement, change, parts }.commit_in(owner, handle, sim_world);
     }
 
     /// The next edit rechecks the generation before publishing placement.

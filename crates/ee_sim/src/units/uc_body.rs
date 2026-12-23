@@ -100,9 +100,8 @@ impl ProductionTick<super::tech_cases::CompletionPlan> {
             UnitEdit::ProductionTime(left).apply_in(world, unit);
             Self::Running
         } else {
-            Self::Expired(
-                super::tech_cases::Completion::Queued.plan(world, UnitHandle::opt_u64(unit)).unwrap_or_default(),
-            )
+            let plan = unit.and_then(|unit| super::tech_cases::Completion::Queued.plan(world, unit));
+            Self::Expired(plan.unwrap_or_default())
         }
     }
 }
@@ -1280,7 +1279,7 @@ pub trait UcHost {
         #[cfg(not(test))]
         crate::units::u12a_small::set_transformation(
             &mut crate::units::cu_body::game::Game::for_owner(self.action_owner()),
-            UnitHandle::opt_u64(unit),
+            unit,
             m,
             true,
             sim_world,
@@ -2096,11 +2095,13 @@ pub fn update_building<H: BuildingHost + ?Sized>(
         }
         ProductionTick::Expired(None) => {
             #[cfg(not(test))]
-            super::tech_cases::ResearchChange::FinishProduction { technology: None }.run(
-                h.action_owner(),
-                UnitHandle::opt_u64(unit),
-                sim_world,
-            );
+            if let Some(unit) = unit {
+                super::tech_cases::ResearchChange::FinishProduction { technology: None }.run(
+                    h.action_owner(),
+                    unit,
+                    sim_world,
+                );
+            }
             #[cfg(test)]
             {
                 h.stop_unit_effect(unit, sim_world);

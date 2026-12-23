@@ -131,14 +131,15 @@ pub(super) fn repair_research_in(world: &mut crate::World, key: UnitId) {
     let class = record.unit.mUnitClass;
     let owner = record.rts.mPlayer;
     let queue = std::mem::take(&mut record.complex.mBuildQueue);
-    let player = owner.map_or(0, |id| world.player_handle(id));
+    let player = owner.and_then(|id| world.player_key(id));
     let building = class
         .and_then(|id| world.class(id))
         .is_some_and(|c| super::cls_dispatch::is_land_building(c.fields.mCategory as usize));
     // Special production actions at and above TECH_LIMIT can be current,
     // but the pending build queue contains only technology orders.
-    let clear = current == TECH_NONE || (current < TECH_LIMIT && !repair_technology(world, player, current, building));
-    let queue = repair_build_queue(queue, |tech| repair_technology(world, player, tech, true));
+    let mut repaired = |tech, building| player.is_some_and(|player| repair_technology(world, player, tech, building));
+    let clear = current == TECH_NONE || (current < TECH_LIMIT && !repaired(current, building));
+    let queue = repair_build_queue(queue, |tech| repaired(tech, true));
     let record = world.units_mut().get_mut(key).expect("queue repair retains its unit");
     if clear {
         record.complex.mCurrentResearch = TECH_NONE;

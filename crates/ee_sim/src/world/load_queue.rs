@@ -50,9 +50,9 @@ pub(crate) enum WorldFixup {
     ClearGhosts,
     ReleaseContacts,
     #[cfg(not(test))]
-    Contacts(Vec<(u64, u32, Vec<u32>)>),
+    Contacts(Vec<(crate::ids::UnitHandle, u32, Vec<u32>)>),
     Unit {
-        unit: u64,
+        unit: crate::ids::UnitHandle,
         saved_id: u32,
         state: Box<crate::units::dop_load::EeUnitsLiveState>,
     },
@@ -76,7 +76,7 @@ pub(crate) enum OutsideWorld {
     #[cfg(not(test))]
     Ghosts(Vec<usize>),
     #[cfg(not(test))]
-    Contacts(Vec<(u64, u32, Vec<u32>)>),
+    Contacts(Vec<(crate::ids::UnitHandle, u32, Vec<u32>)>),
     #[cfg(not(test))]
     Model(crate::units::dop_load::LoadedTurrets, crate::units::host_fwd::UnitModel),
 }
@@ -194,8 +194,7 @@ impl WorldFixup {
             #[cfg(not(test))]
             Self::Unit { unit, saved_id, state } => {
                 let current = crate::units::uu_cases::world_unit_in(world, saved_id);
-                let angles =
-                    crate::units::dop_load::live_apply(world, unit, crate::ids::UnitHandle::opt_u64(current), *state)?;
+                let angles = crate::units::dop_load::live_apply(world, unit, current, *state)?;
                 let model = crate::units::host_fwd::UnitModel::linked(world, world.units().get_by_handle(unit));
                 return Some(OutsideWorld::Model(angles, model));
             }

@@ -462,7 +462,7 @@ impl PmHost for World {
         let unit = self.u(obj);
         let mut route = AirRoute {
             yaw_rate: unit.cx.mAngularVelocity.yaw,
-            carrier: unit.home,
+            carrier: unit.home.into(),
             location: unit.location,
             traffic: unit.air_traffic_type,
             command: unit.command,
@@ -472,8 +472,8 @@ impl PmHost for World {
             max_velocity: unit.stats.max_velocity,
             ..AirRoute::default()
         };
-        if route.carrier != 0 {
-            let carrier = self.u(route.carrier);
+        if let Some(carrier) = route.carrier {
+            let carrier = self.u(carrier);
             route.carrier_pose = carrier.location;
             route.carrier_speed = carrier.cx.mVelocity;
         }

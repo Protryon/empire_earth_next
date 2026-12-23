@@ -270,7 +270,14 @@ impl LoadHost for Worker<'_> {
                 0.0
             };
             let ghosts = &mut crate::gamecpp::ghost_preview::footprint(self.owner, self.preview);
-            ee_sim::units::ghost_make::create(ghosts, i64::from(unit_type), player as u64, angle, false, world);
+            ee_sim::units::ghost_make::create(
+                ghosts,
+                i64::from(unit_type),
+                ee_sim::ids::PlayerHandle::from_raw(player),
+                angle,
+                false,
+                world,
+            );
         });
     }
 

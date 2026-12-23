@@ -120,7 +120,7 @@ impl AircraftStart {
 /// One aircraft and the home base linked at the time of a docking or speed decision.
 #[derive(Default)]
 pub struct AirRoute {
-    pub carrier: UnitHandle,
+    pub carrier: Option<UnitHandle>,
     pub carrier_pose: GeTransformation,
     pub carrier_speed: f32,
     pub yaw_rate: f32,
@@ -142,7 +142,7 @@ impl AirRoute {
         let view = target.view();
         let path = u.waypoints.as_deref();
         Self {
-            carrier: carrier.map_or(0, |c| c.as_handle()),
+            carrier: carrier.and_then(crate::world::Unit::key),
             carrier_pose: carrier.map_or_else(GeTransformation::default, |c| c.physical_model.location),
             carrier_speed: carrier.map_or(0., |c| c.complex.mVelocity),
             yaw_rate: u.complex.mAngularVelocity.yaw,
@@ -515,7 +515,7 @@ impl CollisionCandidate {
         }
         let class = class?;
         Some(Self {
-            body: body.as_handle(),
+            body: body.key()?,
             category: class.fields.mCategory,
             flies: super::cls_dispatch::flies_over(class.fields.mCategory as usize, class.fields.mDomains),
             radius: body.unit.mUnitClass.and_then(|id| world.class(id)).map_or(0., |c| c.fields.mInnerCollisionSphere),
@@ -3086,7 +3086,7 @@ impl StepStart {
         sim_world: &mut crate::World,
     ) -> Option<PhysicsStep> {
         let mut host = super::pm_host::Game { owner, recording, unit, aircraft: None, ending: None };
-        let obj = unit.handle;
+        let obj = UnitHandle::from_u64(unit.handle)?;
         let kind = origin.kind;
         match self {
             // Neither flight model has an AfterStep operation.
@@ -3282,7 +3282,7 @@ impl PhysicsStep {
                 return Some(ControlFlow::Continue((StepStart::Aircraft(tick, flight), origin)));
             }
             Self::Finish { origin, tick, end } => {
-                let pose = end.advance(step.world, unit.handle);
+                let pose = end.advance(step.world, step.handle?);
                 if pose.is_none()
                     && !step.world.has_outputs()
                     && origin.work.is_some_and(|work| work.checks_contacts(origin.kind))

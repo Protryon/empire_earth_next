@@ -569,7 +569,7 @@ mod live {
                         state.mFace.set_orientation(ee_base::math::transform::RotationOrder::Ypr, yaw, 0., 0.);
                         crate::units::u12a_small::game::set_transformation_of(
                             self.scene.owner(),
-                            UnitHandle::opt_u64(complex),
+                            complex,
                             &state.mFace.m,
                             true,
                             sim_world,

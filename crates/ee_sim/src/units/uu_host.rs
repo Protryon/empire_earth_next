@@ -249,7 +249,7 @@ impl crate::units::uu::UnitEdits for Session<'_> {
     ) -> [[f32; 4]; 4] {
         crate::units::u12a_small::place_transform(
             &mut crate::units::cu_body::game::Game::for_owner(self.0),
-            UnitHandle::opt_u64(complex),
+            complex,
             &m.m,
             true,
             sim_world,

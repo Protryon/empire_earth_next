@@ -722,7 +722,7 @@ mod live {
                             }
                             Destination::SetTransform(unit) => units::u12a_small::set_transformation(
                                 &mut units::cu_body::game::Game::for_owner(scene.owner()),
-                                UnitHandle::opt_u64(unit),
+                                unit,
                                 &state.mTransformation.m,
                                 true,
                                 sim_world,
@@ -943,7 +943,7 @@ mod live {
                     s.mCreateTransform.set_orientation(RotationOrder::Ypr, heading, 0., 0.);
                     units::u12a_small::game::set_transformation_of(
                         scene.owner(),
-                        UnitHandle::opt_u64(handle),
+                        handle,
                         &s.mCreateTransform.m,
                         true,
                         sim_world,

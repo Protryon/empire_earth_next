@@ -178,14 +178,9 @@ impl NativeSetup {
                 let bucket = player.buckets[base.id.sequence() as usize % EE_UNITS_PLAYER_UNIT_BUCKETS];
                 let current = player_units::find_bucket_unit(self.world.units(), bucket, base.id.raw());
                 let unit = self.world.units().get_by_saved(base.id).ok_or("missing native override unit")?;
-                let handle = unit.as_handle();
-                let angles = crate::units::dop_load::live_apply(
-                    &mut self.world,
-                    handle,
-                    UnitHandle::opt_u64(current),
-                    cx.live.clone(),
-                )
-                .ok_or("stale native unit override")?;
+                let handle = unit.key().ok_or("unregistered native override unit")?;
+                let angles = crate::units::dop_load::live_apply(&mut self.world, handle, current, cx.live.clone())
+                    .ok_or("stale native unit override")?;
                 angles.apply(&mut self.world);
             }
         }

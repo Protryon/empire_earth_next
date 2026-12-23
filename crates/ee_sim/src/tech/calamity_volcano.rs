@@ -96,7 +96,7 @@ impl Clearance {
 #[cfg(not(test))]
 impl Move {
     pub(super) fn deliver(self, owner: &dyn GameWorld, sim_world: &mut crate::World) -> Option<UnitHandle> {
-        u12a_small::game::set_transformation_of(owner, self.unit.raw_u64(), &self.transform.m, true, sim_world);
+        u12a_small::game::set_transformation_of(owner, self.unit, &self.transform.m, true, sim_world);
         self.reset_path.then_some(self.unit)
     }
 
