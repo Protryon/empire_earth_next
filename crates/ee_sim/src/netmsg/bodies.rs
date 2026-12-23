@@ -2721,6 +2721,22 @@ mod tests {
     }
 
     #[test]
+    fn an_aircraft_is_not_sent_far_beside_the_map() {
+        let sim_world = &mut crate::World::new();
+        for (v, sent) in [(i32::MIN, 0), (-0x4001, 0), (0x4001, 0), (i32::MAX, 0), (-1, 1), (900, 1)] {
+            for field in [1, 2] {
+                let mut host = Script::default()
+                    .on(Question::FindUnit, 0x70)
+                    .on(Question::Unit(UnitField::Complex), 0x70)
+                    .on(Question::Unit(UnitField::Category), CATEGORY_AIRPLANE.into());
+                let mut r = record(t::SCRAMBLE_AIRCRAFT, &[(field, &v.to_le_bytes())]);
+                run(&mut host, t::SCRAMBLE_AIRCRAFT, &mut r, &[], sim_world);
+                assert_eq!(host.commands.len(), sent, "field {field}, tile {v}");
+            }
+        }
+    }
+
+    #[test]
     fn an_order_far_beside_the_map_is_skipped() {
         let sim_world = &mut crate::World::new();
         let point = |x: f32, y: f32| [x.to_le_bytes(), y.to_le_bytes()].concat();
