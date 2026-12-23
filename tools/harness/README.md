@@ -189,7 +189,7 @@ the discovery browser, the Internet's staging room, and the launch over the LAN 
 offset, no relay). Pass: `RESULT PASS lan-game`; evidence `build/lan_game/<time>[-s<K>]/`.
 
 ```
-python -I tools/harness/slot.py run --owner <branch> -- python -I tools/harness/lan_game.py --data TREE [--return-via-summary] [--chat-smoke] [--direct-join] [--password-join] [--share-file saved] [--mods DIR [--joiner-without-mods]] [--mod-command] [--mod-map]
+python -I tools/harness/slot.py run --owner <branch> -- python -I tools/harness/lan_game.py --data TREE [--return-via-summary] [--chat-smoke] [--direct-join] [--password-join] [--share-file saved] [--mods DIR [--joiner-without-mods]] [--mod-command] [--mod-screen] [--mod-map]
 ```
 
 - The run: the host opens the LAN page (its Direct Connect tab and Add dialog, Options with the lobby's name

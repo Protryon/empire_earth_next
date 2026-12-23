@@ -7,6 +7,8 @@ pub(super) mod campaign_editor;
 pub(super) mod editor;
 pub(super) mod hud;
 pub(super) mod menus;
+#[cfg(not(test))]
+pub(super) mod mod_form;
 pub(super) mod post_game;
 pub(super) mod setup;
 

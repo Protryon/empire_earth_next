@@ -46,6 +46,8 @@ pub struct ActiveMods {
     /// The textures that every player's units are drawn with. Not summed: each player's own.
     pub(crate) retextures: Vec<Retexture>,
     pub(crate) camera: ee_mods::CameraShape,
+    /// The mods' own forms and what is on them.
+    pub(crate) screens: Arc<ee_mods::ui::Made>,
     /// The scripts that hear the game's events, for each game to come.
     pub(crate) scripts: Option<ee_mods::Scripts>,
     /// The properties that the mods keep in a game.
@@ -211,6 +213,7 @@ impl ActiveMods {
             civilizations: loaded.civilizations,
             layers: loaded.layers,
             retextures: loaded.retextures,
+            screens: loaded.screens,
             camera: loaded.camera,
             maps,
             string_ids: made.map(|s| (s.key.clone(), s.id)).collect(),

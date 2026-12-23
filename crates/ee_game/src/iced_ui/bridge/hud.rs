@@ -308,6 +308,7 @@ pub(super) fn run_in_game_action(action: InGameAction, sim_world: &mut ee_sim::W
             }
         },
         InGameAction::DebugSound(message) => crate::menu::debug_sound_ffi::run(message, sim_world),
+        InGameAction::ModForm(action) => super::mod_form::act(action, sim_world),
         InGameAction::ChatInput(act) => match act {
             chat_input::Action::SetEditText(text) => {
                 use crate::menu::menus::MenuHost;
