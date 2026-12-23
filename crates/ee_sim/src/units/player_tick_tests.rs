@@ -129,7 +129,7 @@ fn herds_skip_missing_and_inactive_slots_and_recheck_after_update() {
         assert_eq!(index, 1);
         assert_eq!(members, [UnitHandle::fixture(91)]);
         let Some((_, PlayerAction::UpdateHerd { index, herd })) =
-            sweep.advance(&mut world, PlayerResume::HerdKilled { player: player, index })
+            sweep.advance(&mut world, PlayerResume::HerdKilled { player, index })
         else {
             panic!("due herd")
         };
@@ -141,7 +141,7 @@ fn herds_skip_missing_and_inactive_slots_and_recheck_after_update() {
         });
         assert_ne!(world.areas().herd_fields(due).unwrap().mBirthTimer, 4321);
         world.player_by_handle_mut(player).unwrap().lists.as_mut().unwrap().herds[0] = Some(replacement);
-        let action = sweep.advance(&mut world, PlayerResume::HerdUpdated { player: player, index, write }).unwrap().1;
+        let action = sweep.advance(&mut world, PlayerResume::HerdUpdated { player, index, write }).unwrap().1;
         let fields = world.areas().herd_fields(due).unwrap();
         assert_eq!((fields.mBirthTimer, fields.mNumYoung), (4321, 2));
         assert_ne!(world.areas().herd_fields(replacement).unwrap().mBirthTimer, 4321);
@@ -462,7 +462,7 @@ fn growth_releases_parent_before_reading_the_next_young_member() {
     assert_eq!(world.units().get(other).unwrap().complex.mGrowth, 0.25);
     world.units_mut().get_mut(other).unwrap().complex.mGrowth = 0.5;
     let Some((_, PlayerAction::UpdateHerd { herd, .. })) =
-        sweep.advance(&mut world, PlayerResume::Growing { player: player, index, herd })
+        sweep.advance(&mut world, PlayerResume::Growing { player, index, herd })
     else {
         panic!("finish growth")
     };

@@ -473,10 +473,8 @@ impl UnitHandle {
     }
 }
 
-/// The game's roster seam logs the player of a call.
-impl ee_base::seam::FakeArg for PlayerHandle {}
-
-/// What a player lookup takes: a handle, or a handle that may be missing.
+/// What a player lookup takes: a handle, a handle that may be missing, or the integer that code of the game crate not
+/// yet converted passes on. `ee_sim` itself passes handles only.
 pub trait PlayerKey: Copy {
     fn key(self) -> Option<PlayerHandle>;
 }
@@ -492,6 +490,20 @@ impl PlayerKey for Option<PlayerHandle> {
     #[inline]
     fn key(self) -> Option<PlayerHandle> {
         self
+    }
+}
+
+impl PlayerKey for u64 {
+    #[inline]
+    fn key(self) -> Option<PlayerHandle> {
+        PlayerHandle::from_u64(self)
+    }
+}
+
+impl PlayerKey for usize {
+    #[inline]
+    fn key(self) -> Option<PlayerHandle> {
+        PlayerHandle::from_raw(self)
     }
 }
 
