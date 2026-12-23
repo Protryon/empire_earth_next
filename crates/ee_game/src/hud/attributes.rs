@@ -8,6 +8,7 @@
 
 use crate::hud::status_box::BoxBar;
 use crate::menu::settings::float_to_long;
+use ee_sim::game_ids::EEImprovementKind;
 use ee_sim::unit_ids::EEUnitCategory;
 
 /// `GetAttributeText`: the base and the bonus shown as "base+bonus", each rounded half up (`(long)(x + 0.5f)`, the
@@ -112,20 +113,6 @@ pub struct EeScreensHudIcons {
     pub icons: [EeScreensHudIcon; 6],
 }
 
-// The improvements (`ee/EEImprovementIDs.h`).
-const AREA_EFFECT: i32 = 0;
-const ATTACK: i32 = 1;
-const ARROW_ARMOR: i32 = 2;
-const GUN_ARMOR: i32 = 3;
-const LASER_ARMOR: i32 = 4;
-const MISSILE_ARMOR: i32 = 5;
-const PIERCE_ARMOR: i32 = 6;
-const SHOCK_ARMOR: i32 = 7;
-const RANGE: i32 = 11;
-const REPAIR: i32 = 12;
-const SPEED: i32 = 14;
-const TRANSPORT: i32 = 15;
-
 // The unit categories and types the box tests (`ee/EEUnitClassIDs.h`).
 /// The flaming archers and the royal cuirassier (their power on the fourth bar).
 const FLAMING_TYPES: [u32; 4] = [
@@ -157,11 +144,16 @@ pub fn fill_icons(unit: &EeScreensHudUnit) -> EeScreensHudIcons {
     group(
         0,
         &[
-            (0, unit.class_attack > 0 && unit.category != EEUnitCategory::kUnitCategoryNavalCitizen as u32, 0, ATTACK),
-            (1, unit.upgrades_range, 2, RANGE),
-            (2, unit.class_speed > 0.0, 4, SPEED),
-            (3, unit.upgrades_area_effect, 6, AREA_EFFECT),
-            (10, unit.upgrades_repair, 20, REPAIR),
+            (
+                0,
+                unit.class_attack > 0 && unit.category != EEUnitCategory::kUnitCategoryNavalCitizen as u32,
+                0,
+                EEImprovementKind::kImprovementAttack as i32,
+            ),
+            (1, unit.upgrades_range, 2, EEImprovementKind::kImprovementRange as i32),
+            (2, unit.class_speed > 0.0, 4, EEImprovementKind::kImprovementSpeed as i32),
+            (3, unit.upgrades_area_effect, 6, EEImprovementKind::kImprovementAreaEffect as i32),
+            (10, unit.upgrades_repair, 20, EEImprovementKind::kImprovementRepair as i32),
         ],
         false,
     )
@@ -170,12 +162,12 @@ pub fn fill_icons(unit: &EeScreensHudUnit) -> EeScreensHudIcons {
 /// `FillArmorAttributes`' icons from icon `start`: the armor kinds the class upgrades.
 pub fn armor_icons(start: i32, upgrades: [bool; 6]) -> EeScreensHudIcons {
     let kinds = [
-        (8, SHOCK_ARMOR),
-        (10, PIERCE_ARMOR),
-        (12, ARROW_ARMOR),
-        (14, GUN_ARMOR),
-        (16, MISSILE_ARMOR),
-        (18, LASER_ARMOR),
+        (8, EEImprovementKind::kImprovementShockArmor as i32),
+        (10, EEImprovementKind::kImprovementPierceArmor as i32),
+        (12, EEImprovementKind::kImprovementArrowArmor as i32),
+        (14, EEImprovementKind::kImprovementGunArmor as i32),
+        (16, EEImprovementKind::kImprovementMissileArmor as i32),
+        (18, EEImprovementKind::kImprovementLaserArmor as i32),
     ];
     let mut entries = [(0u32, false, 0u32, 0_i32); 6];
     for (k, &(bitmap, improvement)) in kinds.iter().enumerate() {
@@ -186,7 +178,11 @@ pub fn armor_icons(start: i32, upgrades: [bool; 6]) -> EeScreensHudIcons {
 
 /// `Fill`'s transport icon at icon `start`: a carrying class whose owner is friendly.
 pub fn transport_icon(start: i32, unit: &EeScreensHudUnit) -> EeScreensHudIcons {
-    group(start, &[(12, unit.class_transport > 0 && unit.friendly, 46, TRANSPORT)], false)
+    group(
+        start,
+        &[(12, unit.class_transport > 0 && unit.friendly, 46, EEImprovementKind::kImprovementTransport as i32)],
+        false,
+    )
 }
 
 /// What a complex unit's first bar measures.

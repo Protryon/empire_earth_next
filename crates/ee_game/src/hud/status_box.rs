@@ -5,6 +5,7 @@
 //! ([`StatusBoxHost`]) keeps the box's fields and controls and reads the shown unit.
 
 use ee_base::string_ids;
+use ee_sim::game_ids::EEImprovementKind;
 use ee_sim::World;
 
 use crate::hud::attributes::{self as hud, ComplexBar, EeScreensHudIcon, EeScreensHudUnit};
@@ -159,12 +160,6 @@ pub trait StatusBoxHost {
 }
 
 // The improvements (`ee/EEImprovementIDs.h`) and string ids (`ee/EEStringIDs.h`) the box sets.
-/// `kImprovementFlightTimeOrPower`.
-pub const EE_SCREENS_BOX_IMPROVEMENT_FLIGHT_OR_POWER: i32 = 8;
-/// `kImprovementHitPoints`.
-pub const EE_SCREENS_BOX_IMPROVEMENT_HIT_POINTS: i32 = 9;
-/// `kImprovementTransport`.
-pub const EE_SCREENS_BOX_IMPROVEMENT_TRANSPORT: i32 = 15;
 
 /// The background panels `fill` and `hide_backgrounds` show or hide (the last, 124, is always shown).
 const BACKGROUNDS: [u32; 5] = [100, 111, 112, 113, 124];
@@ -291,7 +286,7 @@ fn fill_unit<H: StatusBoxHost + ?Sized>(h: &mut H, world: &World) {
     if bars.hit_points {
         let bar = BoxBar::HitPoints;
         h.set_bar_face(bar, BarFace { cell: 24, color: None, max: view.max_hit_points, current: view.hit_points });
-        h.set_improvement(BoxControl::Bar(bar), EE_SCREENS_BOX_IMPROVEMENT_HIT_POINTS);
+        h.set_improvement(BoxControl::Bar(bar), EEImprovementKind::kImprovementHitPoints as i32);
         h.show(BoxControl::Bar(bar), true);
     }
     let icons = hud::fill_icons(&view);
@@ -310,16 +305,16 @@ fn fill_unit<H: StatusBoxHost + ?Sized>(h: &mut H, world: &World) {
     if bars.complex == Some(ComplexBar::FlightTime) {
         let bar = BoxBar::Middle;
         let face = BarFace { cell: 26, color: Some(BarColor::Green), max: bars.max, current: bars.current };
-        fill_bar(h, bar, face, EE_SCREENS_BOX_IMPROVEMENT_FLIGHT_OR_POWER, true);
+        fill_bar(h, bar, face, EEImprovementKind::kImprovementFlightTimeOrPower as i32, true);
     } else if let Some(ComplexBar::Power(bar)) = bars.complex {
         let face = BarFace { cell: 42, color: Some(BarColor::Blue), max: bars.max, current: bars.current };
-        fill_bar(h, bar, face, EE_SCREENS_BOX_IMPROVEMENT_FLIGHT_OR_POWER, true);
+        fill_bar(h, bar, face, EEImprovementKind::kImprovementFlightTimeOrPower as i32, true);
         h.set_help(bar, string_ids::IDS_IMPROVEMENT_GARRISON);
     }
     if bars.garrison {
         let color = Some(BarColor::Yellow);
         let face = BarFace { cell: 44, color, max: bars.garrison_max, current: bars.garrison_current };
-        fill_bar(h, BoxBar::Middle, face, EE_SCREENS_BOX_IMPROVEMENT_TRANSPORT, false);
+        fill_bar(h, BoxBar::Middle, face, EEImprovementKind::kImprovementTransport as i32, false);
         h.set_help(BoxBar::Middle, string_ids::IDS_IMPROVEMENT_GARRISON);
     }
     let count = h.count(IconCount::All);
@@ -396,7 +391,7 @@ pub fn refresh<H: StatusBoxHost + ?Sized>(h: &mut H, world: &World) {
         let icon = h.count(IconCount::All);
         let control = BoxControl::Icon(icon);
         if !h.resource_shown() {
-            h.set_improvement(control, EE_SCREENS_BOX_IMPROVEMENT_TRANSPORT);
+            h.set_improvement(control, EEImprovementKind::kImprovementTransport as i32);
             h.set_cost_label(icon, Some(icon));
             h.show(control, true);
             h.show(BoxControl::Label(icon), true);
