@@ -2,6 +2,12 @@
 
 ## Retesting close decisions
 
+On [eight stalled docks](CLASSIC_DOCK_LAUNCH.md), moving
+the first fishing boat briefly brought the second one out
+35 minutes sooner on average. Food gathered by minute 60
+rose 19.4%. All eight were known stalls. An independent
+sample will measure how often the rule applies.
+
 The [local scout route](CLASSIC_SCOUT_ROUTE.md) found no
 additional iron or gold sites close to town across ten selected
 starts. Fewer sites got workers. Retain ordinary exploration
