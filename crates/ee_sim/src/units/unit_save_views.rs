@@ -38,13 +38,13 @@ impl RetainedLink {
         }
     }
 
-    fn retained_in(self, world: &crate::World, source: u64) -> Option<u64> {
+    fn retained_in(self, world: &crate::World, source: UnitHandle) -> Option<Option<UnitHandle>> {
         let cx = &world.units().get_by_handle(source)?.complex;
         let id = match self {
             Self::LastAttacker => cx.mLastAttacker,
             Self::Owner => cx.mOwner,
         }?;
-        Some(world.units().handle_of(id).unwrap_or_default())
+        Some(world.units().key_of(id))
     }
 }
 
@@ -54,7 +54,7 @@ impl RecordUpdate for RetainedLink {
     type Output = Option<super::cu_records::FinalRelease>;
     fn apply(self, world: &mut crate::World, source: UnitHandle) -> Self::Output {
         let handle = self.retained_in(world, source)?;
-        if let Some(last) = super::cu_records::FinalRelease::take(world, Some(handle)) {
+        if let Some(last) = super::cu_records::FinalRelease::take(world, handle) {
             return Some(last);
         }
         self.clear().apply(super::rec::unit_mut_in(world, source)?);

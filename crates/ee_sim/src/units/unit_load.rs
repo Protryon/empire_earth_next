@@ -767,9 +767,9 @@ impl SavedPose {
     }
 }
 
-impl RecordUpdate<(u64, LoadSource)> for SavedPose {
+impl RecordUpdate<(UnitHandle, LoadSource)> for SavedPose {
     type Output = Option<i64>;
-    fn apply(self, world: &mut crate::World, (unit, source): (u64, LoadSource)) -> Self::Output {
+    fn apply(self, world: &mut crate::World, (unit, source): (UnitHandle, LoadSource)) -> Self::Output {
         RecordEdit::Scale { saved: self.scale, source }.apply(world, unit);
         if let Some(index) = self.launcher {
             RecordEdit::LauncherClass(index).apply(world, unit);

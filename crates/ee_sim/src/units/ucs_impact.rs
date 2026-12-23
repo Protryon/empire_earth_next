@@ -155,7 +155,10 @@ impl ImpactRequest {
             }
             if !water {
                 input.flight_time = actor.map_or(0, |u| u.complex.mFlightTime);
-                let launcher = super::player_upgrades::launcher_in(world, unit).unwrap_or_default().unit_type;
+                let launcher = UnitHandle::from_u64(unit)
+                    .and_then(|unit| super::player_upgrades::launcher_in(world, unit))
+                    .unwrap_or_default()
+                    .unit_type;
                 input.launcher_cp_base = i32::from(launcher == 749);
                 input.launcher_missile_base = i32::from(launcher == 67);
             }

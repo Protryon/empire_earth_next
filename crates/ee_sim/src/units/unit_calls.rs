@@ -63,7 +63,7 @@ impl NodeEdit {
                 }
             }
             Self::Verified(key) => {
-                if !super::eu_more::release_verified(step.world, crate::ids::UnitHandle::opt_u64(unit), key, last) {
+                if !super::eu_more::release_verified(step.world, unit.expect("live unit"), key, last) {
                     return NodeRelease::Replaced;
                 }
                 key

@@ -379,7 +379,7 @@ impl PlayerRecordIo for PlayerRecord {
                 super::uc_create::create_at_point(
                     &mut super::uc_body::game::Game::for_owner(owner),
                     class,
-                    Some(player),
+                    PlayerHandle::opt_u64(Some(player)),
                     [off, off, 0.0],
                     -10000,
                     -10000,
@@ -388,7 +388,9 @@ impl PlayerRecordIo for PlayerRecord {
                     sim_world,
                 )
             }
-            UnitPlan::ComplexStandIn => super::u12a_small::game::create_unit(owner, sim_world),
+            UnitPlan::ComplexStandIn => {
+                UnitHandle::opt_u64(Some(super::u12a_small::game::create_unit(owner, sim_world)))
+            }
             UnitPlan::SimpleStandIn(unit) => unit,
         };
         (unit, super::unit_file::load_unit(owner, unit, self.0, sim_world))

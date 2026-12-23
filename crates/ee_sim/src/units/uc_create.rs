@@ -169,7 +169,7 @@ impl Publication {
         if let Some(c) = world.unit_classes_mut().by_handle_mut(class) {
             c.fields.mNumUnits += 1;
         }
-        if let Some(unit) = unlisted {
+        if let Some(unit) = unlisted.and_then(crate::ids::UnitHandle::from_u64) {
             crate::units::us_fill::insert(world, unit, None);
         }
         None

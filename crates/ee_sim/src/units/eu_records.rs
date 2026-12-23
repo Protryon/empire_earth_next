@@ -177,13 +177,13 @@ mod eu_world_tests {
         for handle in [src, dst] {
             rec::unit_mut_in(&mut w, handle).unwrap().rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_UNIT;
         }
-        crate::units::eu_more::copy_from(&mut w, dst, src);
-        crate::units::eu_more::copy_from(&mut w, dst, dst);
+        crate::units::eu_more::copy_from(&mut w, dst, Some(src));
+        crate::units::eu_more::copy_from(&mut w, dst, Some(dst));
         assert_eq!(rec::unit_in(&w, dst).unwrap().unit.mResourceAmount, i32::MAX);
         let mut other = crate::World::new();
         ResourceAmount(7).apply_in(&mut other, dst);
         assert_eq!(rec::unit_in(&w, dst).unwrap().unit.mResourceAmount, i32::MAX);
-        crate::units::eu_more::copy_from(&mut w, dst, 0);
+        crate::units::eu_more::copy_from(&mut w, dst, None);
         assert_eq!(rec::unit_in(&w, dst).unwrap().unit.mResourceAmount, 0);
     }
 

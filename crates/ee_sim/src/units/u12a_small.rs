@@ -107,12 +107,12 @@ impl RecordUpdate for &mut Position {
 
 #[cfg(not(test))]
 impl Position {
-    fn place(mut self, h: &mut (impl CuHost + ?Sized), unit: u64, sim_world: &mut crate::World) -> PushResult {
+    fn place(mut self, h: &mut (impl CuHost + ?Sized), unit: UnitHandle, sim_world: &mut crate::World) -> PushResult {
         loop {
             if let Some(result) = self.commit_in(h.world_owner(), unit, sim_world) {
                 return result;
             }
-            super::cu_body::set_animation(h, crate::ids::UnitHandle::from_u64(unit), 0xd, -1, true, sim_world);
+            super::cu_body::set_animation(h, Some(unit), 0xd, -1, true, sim_world);
         }
     }
 }

@@ -262,7 +262,7 @@ fn last_dereference(h: &mut impl Lifecycle, unit: UnitHandle, sim_world: &mut cr
 }
 fn removal_media(world: &mut crate::World, unit: UnitHandle, complex: bool, now: i32) -> bool {
     let foundation = complex && rec::unit_in(world, unit).is_some_and(|u| u.complex.mIsFoundation);
-    crate::units::uc_rest::unit_removed(world, unit, || now);
+    crate::units::uc_rest::unit_removed(world, unit.raw_u64(), || now);
     foundation
         && !world.shared.shutting_down()
         && !crate::world::WorldView::from_world(world).is_some_and(|v| v.clearing())

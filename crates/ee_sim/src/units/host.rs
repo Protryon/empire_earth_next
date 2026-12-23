@@ -935,7 +935,8 @@ pub mod game {
                 let world = &*sim_world;
                 member_ids(world, group, out);
                 if let GroupRead::Airport { player, target, result } = &mut request {
-                    **result = target.as_ref().and_then(|target| target.resolve(world, player));
+                    let player = crate::ids::PlayerHandle::from_u64(player.0);
+                    **result = target.as_ref().zip(player).and_then(|(target, player)| target.resolve(world, player));
                 }
                 request.needs_draw(out).then(|| world.defer_gameplay_draw())
             };

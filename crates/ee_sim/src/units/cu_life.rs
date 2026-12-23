@@ -331,7 +331,8 @@ impl CopyPair<'_> {
     }
     fn upgrades(&self) -> [u64; 2] {
         [self.destination.handle, self.source].map(|handle| {
-            super::player_upgrades::class_upgrade_in(self.destination.world, UnitHandle::opt_u64(handle), None)
+            handle
+                .and_then(|unit| super::player_upgrades::class_upgrade_in(self.destination.world, unit, None))
                 .unwrap_or(0)
         })
     }

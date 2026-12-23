@@ -827,7 +827,7 @@ impl RepairRecords for crate::World {
     ) -> Option<super::dop_repair::PendingRepair> {
         use super::dop_records::RecordUpdate;
         while let Some(unit) = super::player_units::next_unit_in(self, player, previous) {
-            if let Some(repair) = super::dop_repair::BeginRepair(version).apply(self, unit.raw_u64()) {
+            if let Some(repair) = super::dop_repair::BeginRepair(version).apply(self, unit) {
                 return Some(repair);
             }
             previous = Some(unit);

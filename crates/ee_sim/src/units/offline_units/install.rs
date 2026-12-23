@@ -143,7 +143,8 @@ impl UnitArchive {
             row.apply(&mut u, command);
             models.apply(id, &mut u);
             let units = world.units_mut();
-            let (key, handle) = units.insert(u, false);
+            let (key, _) = units.insert(u, false);
+            let handle = units.key_of(key).expect("a new unit has a handle");
             if complex {
                 units.get_mut(key).unwrap().unit.mComplexUnit = Some(key);
             }

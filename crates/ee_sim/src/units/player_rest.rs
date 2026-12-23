@@ -235,7 +235,7 @@ impl LoadUnits {
             let row = world.units().get_by_handle(unit)?;
             if row.rts.mObjectKind.mValue == super::kinds::EE_OBJECT_COMPLEX_UNIT {
                 let edit = RecordEdit::FinishFractions { legacy: self.legacy };
-                if let Some(media) = edit.apply(world, unit.raw_u64()) {
+                if let Some(media) = edit.apply(world, unit) {
                     return Some(FoundationReload { unit, media });
                 }
             }
