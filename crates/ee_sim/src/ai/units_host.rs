@@ -5,7 +5,7 @@
 
 #![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
 
-use crate::ids::{PlayerHandle, UnitHandle};
+use crate::ids::{MapHandle, PlayerHandle, UnitHandle};
 use crate::units::rust_goal::GoalAction;
 
 use super::more::EeAiUnitsTuning;
@@ -230,7 +230,7 @@ pub(super) fn tuning(
 
 /// IsPathBlocked (EECPWallManager::PlanWall): a land building on the line or within 2 tiles of it, the player's own
 /// wall pieces on the line excepted.
-pub(super) fn wall_blocked(me: CpHandle, state: StateRef, published: u64, sim_world: &crate::World) -> bool {
+pub(super) fn wall_blocked(me: CpHandle, state: StateRef, published: MapHandle, sim_world: &crate::World) -> bool {
     // Keep the noted ring queries outside the state borrow. The original
     // line stays in the script for the own-wall exception below.
     let mut all = state.read_in(|_, st| st.tiles.iter().map(|&(x, y)| [x, y]).collect::<Vec<_>>(), sim_world);
@@ -267,7 +267,7 @@ pub(super) fn wall_blocked(me: CpHandle, state: StateRef, published: u64, sim_wo
 }
 
 /// The side (1..4) a gate fits on over the player's finished wall at the tile, as the classic wall manager picks it.
-pub(super) fn gate_side(world: &crate::World, player: CpHandle, published: u64, [x, y]: [i32; 2]) -> i64 {
+pub(super) fn gate_side(world: &crate::World, player: CpHandle, published: MapHandle, [x, y]: [i32; 2]) -> i64 {
     let (units, candidate) = crate::ai::wall_scan::scan(world, published, &[[x, y]], |u, class| {
         (class.wall()
             && u.hit_points() > 0

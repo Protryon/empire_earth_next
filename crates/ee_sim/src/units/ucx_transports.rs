@@ -123,7 +123,7 @@ pub trait TransportCargo: UcRust {
     fn unload_event(&mut self, unit: Option<UnitHandle>, tile: [i32; 2], sim_world: &mut crate::World);
 }
 pub trait UcxRust: UcHost {
-    fn evacuate(&mut self, unit: Option<UnitHandle>, passengers: Vec<u64>, sim_world: &mut crate::World);
+    fn evacuate(&mut self, unit: Option<UnitHandle>, passengers: Vec<UnitHandle>, sim_world: &mut crate::World);
     fn clear_built(&mut self, unit: Option<UnitHandle>, sim_world: &mut crate::World);
 }
 
@@ -177,7 +177,7 @@ pub fn transport_created<H: UcHost + ?Sized>(
 /// Unloading can change the list or even remove a passenger.
 pub(super) struct UnloadPassengers {
     transport: Option<UnitHandle>,
-    passengers: Vec<u64>,
+    passengers: Vec<UnitHandle>,
 }
 
 impl UnloadPassengers {
@@ -191,8 +191,8 @@ impl UnloadPassengers {
             return None;
         }
         let transport = world.units().get(unit.unit.mComplexUnit?)?;
-        let passengers = transport.complex.mCargo.iter().filter_map(|&id| world.units().handle_of(id?)).collect();
-        Some(Self { transport: UnitHandle::from_u64(transport.as_handle()), passengers })
+        let passengers = transport.complex.mCargo.iter().filter_map(|&id| world.units().key_of(id?)).collect();
+        Some(Self { transport: transport.key(), passengers })
     }
 
     /// `LandTransportBadlyHurt`: unload the original list in order, skipping holes.
@@ -347,8 +347,8 @@ pub(crate) mod game {
         }
     }
     impl UcxRust for crate::units::uc_body::game::SessionGame<'_> {
-        fn evacuate(&mut self, unit: Option<UnitHandle>, passengers: Vec<u64>, sim_world: &mut crate::World) {
-            let passengers = passengers.into_iter().map(UnitHandle::from_u64).collect();
+        fn evacuate(&mut self, unit: Option<UnitHandle>, passengers: Vec<UnitHandle>, sim_world: &mut crate::World) {
+            let passengers = passengers.into_iter().map(Some).collect();
             cu_cargo::evacuate(self.records.owner, unit, passengers, sim_world);
         }
         fn clear_built(&mut self, unit: Option<UnitHandle>, sim_world: &mut crate::World) {

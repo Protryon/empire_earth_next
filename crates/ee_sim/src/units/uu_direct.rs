@@ -138,29 +138,19 @@ impl super::world::SiteRecords for super::uu_cases::View<'_> {
             let tiles = footprint_in(self.0, unit);
             let mut units = Vec::new();
             ffi::units_on_tiles(self, &tiles, &mut units, self.0);
-            units.into_iter().filter_map(UnitHandle::from_u64).collect()
+            units
         })
     }
     fn blocking_units(&mut self, player: Option<PlayerHandle>, unit_type: i32, x: i32, y: i32) -> Vec<UnitHandle> {
         game!({
             let tile = super::rec::TileSource::Order(x.into(), y.into());
-            ffi::standing_units(self, (player, tile), (unit_type, 2), false, self.0)
-                .finish(self.0)
-                .1
-                .into_iter()
-                .filter_map(UnitHandle::from_u64)
-                .collect()
+            ffi::standing_units(self, (player, tile), (unit_type, 2), false, self.0).finish(self.0).1
         })
     }
     fn movable_units(&mut self, player: Option<PlayerHandle>, unit_type: i32, x: i32, y: i32) -> Vec<UnitHandle> {
         game!({
             let tile = super::rec::TileSource::Order(x.into(), y.into());
-            ffi::standing_units(self, (player, tile), (unit_type, 1), false, self.0)
-                .finish(self.0)
-                .1
-                .into_iter()
-                .filter_map(UnitHandle::from_u64)
-                .collect()
+            ffi::standing_units(self, (player, tile), (unit_type, 1), false, self.0).finish(self.0).1
         })
     }
     fn tile_standing(
@@ -185,7 +175,12 @@ pub(crate) fn pick_adjacent(
 }
 
 /// `EEGetPlayerUnitsOfType` (into an empty list).
-pub fn player_units_of_type(owner: &dyn GameWorld, unit_type: i32, index: i32, sim_world: &crate::World) -> Vec<u64> {
+pub fn player_units_of_type(
+    owner: &dyn GameWorld,
+    unit_type: i32,
+    index: i32,
+    sim_world: &crate::World,
+) -> Vec<UnitHandle> {
     game!({
         let mut units = Vec::new();
         ffi::player_units_of_type_in(owner, unit_type, index, &mut units, sim_world);

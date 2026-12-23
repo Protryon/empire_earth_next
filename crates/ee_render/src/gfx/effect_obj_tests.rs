@@ -3,7 +3,7 @@
 //! repair, a save and load round trip of a kind with no state of its own (the explosion's 2D parts), the render
 //! queues. The log is one per test binary, so the tests share it behind a lock.
 
-use ee_base::fs::FileHandle;
+use ee_base::fs::MemoryBuffer;
 use std::sync::{Mutex, MutexGuard};
 
 use super::*;
@@ -78,7 +78,7 @@ fn world_with_a_map() -> ee_sim::World {
     use ee_sim::world::view::PublishedWorld;
     let mut world = ee_sim::World::new();
     let map = world.install_map(Box::new(ee_sim::world::Map::new(1.0)));
-    let rts = ee_sim::records::EeRtsWorldFields { mMap: map as _, ..Default::default() };
+    let rts = ee_sim::records::EeRtsWorldFields { mMap: map.raw(), ..Default::default() };
     let records = PublishedWorld::standalone(rts, Default::default(), Default::default(), Default::default());
     GameSession::publish(&mut world, records);
     world
@@ -695,87 +695,9 @@ fn a_repair_resolves_the_saved_ids_or_drops_the_effect() {
     token.session.graphic_effects.replace(Vec::new());
 }
 
-/// An effect file over a byte vector (FSFile's little-endian values, a bool as a byte), under its handle in
-/// [`FILES`] (handle n: the (n - 1)th).
-#[derive(Default)]
-struct Bytes {
-    data: Vec<u8>,
-    at: usize,
-}
-
-static FILES: Mutex<Vec<Bytes>> = Mutex::new(Vec::new());
-
-fn with_bytes<R>(c: FileHandle, f: impl FnOnce(&mut Bytes) -> R) -> R {
-    f(&mut FILES.lock().unwrap()[c.raw() - 1])
-}
-
-fn read<const N: usize>(c: FileHandle) -> Option<[u8; N]> {
-    with_bytes(c, |b| {
-        let v: [u8; N] = b.data.get(b.at..b.at + N)?.try_into().ok()?;
-        b.at += N;
-        Some(v)
-    })
-}
-
-fn is_open(_: FileHandle) -> bool {
-    true
-}
-fn ru(c: FileHandle, v: &mut u32) -> i32 {
-    let Some(b) = read::<4>(c) else { return 0xe };
-    *v = u32::from_le_bytes(b);
-    0
-}
-fn ri(c: FileHandle, v: &mut i32) -> i32 {
-    let Some(b) = read::<4>(c) else { return 0xe };
-    *v = i32::from_le_bytes(b);
-    0
-}
-fn rf(c: FileHandle, v: &mut f32) -> i32 {
-    let Some(b) = read::<4>(c) else { return 0xe };
-    *v = f32::from_le_bytes(b);
-    0
-}
-fn rb(c: FileHandle, v: &mut bool) -> i32 {
-    let Some(b) = read::<1>(c) else { return 0xe };
-    *v = b[0] != 0;
-    0
-}
-fn wu(c: FileHandle, v: u32) -> i32 {
-    with_bytes(c, |b| b.data.extend_from_slice(&v.to_le_bytes()));
-    0
-}
-fn wi(c: FileHandle, v: i32) -> i32 {
-    with_bytes(c, |b| b.data.extend_from_slice(&v.to_le_bytes()));
-    0
-}
-fn wf(c: FileHandle, v: f32) -> i32 {
-    with_bytes(c, |b| b.data.extend_from_slice(&v.to_le_bytes()));
-    0
-}
-fn wb(c: FileHandle, v: bool) -> i32 {
-    with_bytes(c, |b| b.data.push(u8::from(v)));
-    0
-}
-
 /// A new empty file.
-fn file() -> EeGfxEffectFile {
-    let context = {
-        let mut files = FILES.lock().unwrap();
-        files.push(Bytes::default());
-        FileHandle::from_raw(files.len())
-    };
-    EeGfxEffectFile {
-        context,
-        is_open,
-        read_u32: ru,
-        read_i32: ri,
-        read_f32: rf,
-        read_bool: rb,
-        write_u32: wu,
-        write_i32: wi,
-        write_f32: wf,
-        write_bool: wb,
-    }
+fn file() -> MemoryBuffer {
+    MemoryBuffer::new(1000, true, 1)
 }
 
 #[test]
@@ -810,9 +732,9 @@ fn particle_draws_follow_visible_motion_without_moving_the_save_or_expiration() 
             fx.record.particle.duration = 1000.0;
         });
         let save = |sim_world: &mut ee_sim::World| {
-            let f = file();
-            assert_eq!(e.save(token, &f, SaveVersion::minor(0x100), sim_world), 0);
-            with_bytes(f.context, |b| b.data.clone())
+            let mut f = file();
+            assert_eq!(e.save(token, &mut f, SaveVersion::minor(0x100), sim_world), Ok(()));
+            f.contents().to_vec()
         };
         let hidden = save(sim_world);
         for i in 1..=2 {
@@ -878,9 +800,9 @@ fn a_plain_step_matches_the_whole_operation() {
             e
         });
         let save = |e: EffectRef<'_>, sim_world: &mut ee_sim::World| {
-            let f = file();
-            assert_eq!(e.save(token, &f, SaveVersion::minor(0x100), sim_world), 0);
-            with_bytes(f.context, |b| b.data.clone())
+            let mut f = file();
+            assert_eq!(e.save(token, &mut f, SaveVersion::minor(0x100), sim_world), Ok(()));
+            f.contents().to_vec()
         };
         let mut steps = 0;
         loop {
@@ -932,12 +854,13 @@ fn loading_fallback_parts_takes_one_draw_each_and_preserves_saved_bytes() {
         fx.parts.push(Part { tag: 71, object: handle, ..Default::default() });
         fx.parts.push(Part { tag: 82, object: handle, ..Default::default() });
     });
-    let saved = file();
+    let mut saved = file();
     let mut expected = ee_base::random::LcgRandom::default();
-    assert_eq!(original.save(token, &saved, SaveVersion::minor(0x100), sim_world), 0);
+    assert_eq!(original.save(token, &mut saved, SaveVersion::minor(0x100), sim_world), Ok(()));
     assert_eq!(sim_world.gameplay_seed(), expected.seed);
     let copy = EffectRef::new_loaded(regions(), &MockUnits, graphics, kind::EXPLOSION).unwrap();
-    assert_eq!(copy.load(token, &saved, SaveVersion::minor(0x100), sim_world), 0);
+    saved.rewind();
+    assert_eq!(copy.load(token, &mut saved, SaveVersion::minor(0x100), sim_world), Ok(()));
     expected.next_in_series();
     expected.next_in_series();
     assert_eq!(sim_world.gameplay_seed(), expected.seed);
@@ -945,11 +868,10 @@ fn loading_fallback_parts_takes_one_draw_each_and_preserves_saved_bytes() {
         assert_eq!((fx.parts[0].object, fx.parts[1].object), (handle, handle));
         fx.head.unit = crate::gfx::effect_obj::EffectUnitSlot::Empty;
     });
-    let restored = file();
-    assert_eq!(copy.save(token, &restored, SaveVersion::minor(0x100), sim_world), 0);
+    let mut restored = file();
+    assert_eq!(copy.save(token, &mut restored, SaveVersion::minor(0x100), sim_world), Ok(()));
     assert_eq!(sim_world.gameplay_seed(), expected.seed);
-    let bytes = |file: &EeGfxEffectFile| with_bytes(file.context, |b| b.data.clone());
-    assert_eq!(bytes(&saved), bytes(&restored));
+    assert_eq!(saved.contents(), restored.contents());
     original.release(sim_world);
     copy.release(sim_world);
 }
@@ -983,9 +905,8 @@ fn a_2d_effect_saves_and_loads_its_parts() {
     });
     fx(e, |o| o.record.handle = 12);
     take();
-    let f = file();
-    // SAFETY: a live effect; the test's file
-    assert_eq!(e.save(token, &f, SaveVersion::minor(0x100), sim_world), 0);
+    let mut f = file();
+    assert_eq!(e.save(token, &mut f, SaveVersion::minor(0x100), sim_world), Ok(()));
     // Restore by the saved slot, not the prior live row's address.
     let mut rows: Vec<_> = (0..43).map(|_| None).collect();
     rows[42] = Some(ee_sim::world::graphic_effects::EffectRow {
@@ -998,10 +919,10 @@ fn a_2d_effect_saves_and_loads_its_parts() {
     assert_ne!(restored, 0);
     assert_ne!(restored, g.0);
     let copy = EffectRef::new_loaded(regions(), &MockUnits, graphics, kind::EXPLOSION).unwrap();
-    // SAFETY: the copy; the test's file
-    assert_eq!(copy.load(token, &f, SaveVersion::minor(0x100), sim_world), 0);
-    let (len, at) = with_bytes(f.context, |b| (b.data.len(), b.at));
-    assert!(len != 0 && at == len, "every byte read back");
+    f.rewind();
+    assert_eq!(copy.load(token, &mut f, SaveVersion::minor(0x100), sim_world), Ok(()));
+    let len = f.length();
+    assert!(len != 0 && f.position() == len as i64, "every byte read back");
     assert_eq!(fx(copy, |o| o.record.handle), 12);
     assert!(matches!(fx(copy, |o| o.head.unit), EffectUnitSlot::Saved(_)));
     assert_eq!(fx(copy, |o| o.head.graphic_effect), crate::gfx::effect_reads::GraphicEffectId::from_handle(restored));
@@ -1281,7 +1202,8 @@ fn low_detail_hides_surviving_icons_but_cannot_suppress_retirement() {
 fn selecting_a_moving_area_effect_changes_only_its_display_region() {
     let graphics = &stage();
     let sim_world = &mut ee_sim::World::new();
-    use crate::gfx::effect_2d_mock::{Host, Mem};
+    use crate::gfx::effect_2d_mock::Host;
+    use crate::gfx::effect_file_mock::TypedFile;
     use crate::gfx::raster::LogRaster;
     let (_lock, _g, _o) = setup();
     for selected in [false, true] {
@@ -1298,11 +1220,14 @@ fn selecting_a_moving_area_effect_changes_only_its_display_region() {
         fx(e, |fx| {
             let r = &mut fx.record;
             let save = |r: &mut EeGfxEffectRecord, h: &mut Host| {
-                let mut f = Mem::default();
+                let mut f = TypedFile::default();
                 let mut parts = LoadParts { media: None, parts: &mut Vec::new() };
-                assert_eq!(effect_state::save_base(r, &mut f, 42, 2), 0);
-                assert_eq!(effect_state::save_2d(r, &mut f, &mut parts), 0);
-                assert_eq!(effect_2d::effect2d_file(EeGfxEffect3DOp::Save, r, &mut f, SaveVersion::default(), h), 0);
+                assert_eq!(effect_state::save_base(r, &mut f, 42, 2), Ok(()));
+                assert_eq!(effect_state::save_2d(r, &mut f, &mut parts), Ok(()));
+                assert_eq!(
+                    effect_2d::effect2d_file(EeGfxEffect3DOp::Save, r, &mut f, SaveVersion::default(), h),
+                    Ok(())
+                );
                 f.items
             };
             let create = EeGfxEffect3DOp::Create;

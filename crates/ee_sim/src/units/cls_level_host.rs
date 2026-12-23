@@ -39,7 +39,7 @@ impl RunwayHost for ClsGame<'_> {
 /// callback. Gate tint clears are a single uninterrupted pass.
 pub(super) enum Construction<'a> {
     Runway(super::cls_level::RunwayConstruction<'a>),
-    Walls(&'a [u64], super::ucb_gate::WallFacing),
+    Walls(&'a [UnitHandle], super::ucb_gate::WallFacing),
 }
 impl Construction<'_> {
     fn advance(&mut self, world: &mut crate::World) -> Option<super::cu_records::FinalRelease> {

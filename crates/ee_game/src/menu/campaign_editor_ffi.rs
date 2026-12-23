@@ -2,7 +2,7 @@
 //! Keep calls into the game and its dialogs outside the navigation model lock.
 
 use crate::iced_ui::nav::Model;
-use crate::iced_ui::FORM_CAMPAIGN_EDITOR;
+use crate::iced_ui::ScreenId;
 use crate::menu::campaign_editor::*;
 use crate::menu::campaign_model::{CampaignList, Field};
 use crate::menu::campaign_model_calls::CampaignFiles;
@@ -24,7 +24,7 @@ const SCENARIOS: &[u8] = b"data\\Scenarios\\";
 
 /// `call` on the screen's model; nothing (and no value) while the editor is not on the screen stack.
 fn on_model<R: Default>(call: impl FnOnce(&mut Model) -> R) -> R {
-    crate::iced_ui::with_nav_model(FORM_CAMPAIGN_EDITOR, call).unwrap_or_default()
+    crate::iced_ui::with_nav_model(ScreenId::CampaignEditor, call).unwrap_or_default()
 }
 
 impl EditorControls for Editor {

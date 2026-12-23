@@ -62,7 +62,7 @@ fn create_camera(
     CloakChange::Cloakable(true).apply_to_complex(world, unit);
     CloakChange::Cloaked(true).apply_to_complex(world, unit);
     let point = Ge3DPoint { x: t.m[0][3], y: t.m[1][3], z: t.m[2][3] };
-    let map = world.rts_record.mMap as u64;
+    let map = ee_sim::ids::MapHandle::from_raw(world.rts_record.mMap);
     ee_sim::units::player_units::place_editor_camera(world, unit, map, point);
     unit.raw_u64()
 }
@@ -223,7 +223,7 @@ impl PlacementHost for Host<'_> {
 
     fn lift(&mut self, unit: SavedUnitId, world: &mut World) {
         let Some(owner) = self.world() else { return };
-        let unit = handle(unit, world) as u64;
+        let Some(unit) = UnitHandle::from_raw(handle(unit, world)) else { return };
         ee_sim::units::eu_body::game::move_to_in(owner, unit, (-10000, -10000), true, world);
     }
 
@@ -242,7 +242,8 @@ impl PlacementHost for Host<'_> {
             0 => handle(unit, world),
             complex => complex,
         };
-        ee_sim::units::eu_body::game::move_to_in(owner, target as u64, (x.into(), y.into()), true, world);
+        let Some(target) = UnitHandle::from_raw(target) else { return };
+        ee_sim::units::eu_body::game::move_to_in(owner, target, (x.into(), y.into()), true, world);
     }
 
     fn set_location(&mut self, unit: SavedUnitId, t: &GeTransformation, world: &mut World) {

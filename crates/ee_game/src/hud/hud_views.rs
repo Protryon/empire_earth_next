@@ -268,7 +268,7 @@ impl PanelUnit {
                 let owner = u.rts.mPlayer.map_or(0, |id| world.player_handle(id));
                 let class = u.unit.mUnitClass.and_then(|id| world.class(id));
                 Some(UnitTraits {
-                    complex: world.units().handle_of_opt(u.unit.mComplexUnit) != 0,
+                    complex: world.units().key_of_opt(u.unit.mComplexUnit).is_some(),
                     local: owner == local,
                     land_citizen: class.is_some_and(|c| c.fields.mCategory as u64 == CATEGORY_LAND_CITIZEN),
                     market: class.is_some_and(|c| c.fields.mUnitType as u64 == TYPE_MARKET_CP),

@@ -75,7 +75,7 @@ pub(crate) enum OutsideWorld {
     #[cfg(not(test))]
     Groups(Box<crate::units::group_obj::GroupRestore>, crate::units::group_obj::RestorePause),
     #[cfg(not(test))]
-    Ghosts(Vec<usize>),
+    Ghosts(Vec<UnitHandle>),
     #[cfg(not(test))]
     Contacts(Vec<(UnitHandle, u32, Vec<u32>)>),
     #[cfg(not(test))]
@@ -105,7 +105,7 @@ impl OutsideWorld {
             #[cfg(not(test))]
             Self::Ghosts(units) => {
                 for unit in units {
-                    crate::units::cu_fwd_view::release_unit_ref_in(owner, UnitHandle::from_u64(unit as u64), sim_world);
+                    crate::units::cu_fwd_view::release_unit_ref_in(owner, Some(unit), sim_world);
                 }
                 return Some(WorldFixup::ClearGhosts);
             }

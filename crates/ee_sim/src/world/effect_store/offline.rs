@@ -35,9 +35,11 @@ impl Attachment {
             Self::Glow => owner.unit.mHitPoints == 0,
             Self::Farm => {
                 owner.unit.mHitPoints <= 0
-                    && !owner.rts.mTile.and_then(|pos| world.map()?.tile_at_pos(pos)).is_some_and(|tile| {
-                        crate::units::dm_body::has_doppelganger(world, tile.as_handle(), owner.as_handle())
-                    })
+                    && !owner
+                        .rts
+                        .mTile
+                        .and_then(|pos| world.map()?.tile_at_pos(pos))
+                        .is_some_and(|tile| crate::units::dm_body::has_tile_image(world, tile, owner))
             }
             Self::Damage { finished, children } => {
                 use super::damage::{Action, DamageTick};
