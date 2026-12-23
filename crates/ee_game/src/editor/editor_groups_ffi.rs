@@ -1,6 +1,7 @@
 //! An editor's tabs by page. Dispatch clones a tab before calling reentrant host code.
 
-use std::sync::{Arc, Mutex};
+use std::cell::RefCell;
+use std::rc::Rc;
 
 use crate::editor::editor_elevation::*;
 use crate::editor::editor_elevation_ffi::*;
@@ -20,27 +21,27 @@ use crate::editor::editor_unit_ffi::*;
 
 #[derive(Clone)]
 enum TabObj {
-    Map(Arc<MapTab>),
+    Map(Rc<MapTab>),
     Instructions((crate::editor::editor_form::SharedEditorModel, &'static crate::sim_world::WorldCell)),
-    Elevation(Arc<ElevationTab>),
-    Terrain(Arc<TerrainTab>),
-    Units(Arc<UnitTab>),
-    Players(Arc<editor_players_ffi::Tab>),
-    Triggers(Arc<TriggerPages>),
+    Elevation(Rc<ElevationTab>),
+    Terrain(Rc<TerrainTab>),
+    Units(Rc<UnitTab>),
+    Players(Rc<editor_players_ffi::Tab>),
+    Triggers(Rc<TriggerPages>),
 }
 
-/// The tabs an editor form has made and not deleted. The lock is held for one copy or change.
+/// The tabs an editor form has made and not deleted. Borrowed for one copy or change.
 #[derive(Default)]
-pub(crate) struct Tabs(Mutex<[Option<TabObj>; EditorPage::ALL.len()]>);
+pub(crate) struct Tabs(RefCell<[Option<TabObj>; EditorPage::ALL.len()]>);
 
 impl Tabs {
     fn get(&self, page: EditorPage) -> Option<TabObj> {
-        self.0.lock().unwrap_or_else(|e| e.into_inner())[page.index()].clone()
+        self.0.borrow()[page.index()].clone()
     }
 
     /// The tab that was there goes back to the caller: dropping trigger pages can come back here.
     fn replace(&self, page: EditorPage, tab: Option<TabObj>) -> Option<TabObj> {
-        std::mem::replace(&mut self.0.lock().unwrap_or_else(|e| e.into_inner())[page.index()], tab)
+        std::mem::replace(&mut self.0.borrow_mut()[page.index()], tab)
     }
 }
 
@@ -49,7 +50,7 @@ fn find(key: TabKey) -> Option<TabObj> {
 }
 
 /// The map tab `key`, if it is one and made.
-pub(crate) fn map_tab(key: TabKey) -> Option<Arc<MapTab>> {
+pub(crate) fn map_tab(key: TabKey) -> Option<Rc<MapTab>> {
     match find(key)? {
         TabObj::Map(t) => Some(t),
         _ => None,
@@ -64,7 +65,7 @@ pub(crate) fn store_mouse_tile(sim_world: &ee_sim::World) {
 }
 
 /// The terrain tab `key`, if it is one and made.
-pub(crate) fn terrain_tab(key: TabKey) -> Option<Arc<TerrainTab>> {
+pub(crate) fn terrain_tab(key: TabKey) -> Option<Rc<TerrainTab>> {
     match find(key)? {
         TabObj::Terrain(t) => Some(t),
         _ => None,
@@ -72,7 +73,7 @@ pub(crate) fn terrain_tab(key: TabKey) -> Option<Arc<TerrainTab>> {
 }
 
 /// The unit tab `key`, if it is one and made. The form may already be gone when a queued update arrives.
-pub(crate) fn unit_tab(key: TabKey) -> Option<Arc<UnitTab>> {
+pub(crate) fn unit_tab(key: TabKey) -> Option<Rc<UnitTab>> {
     match find(key)? {
         TabObj::Units(t) => Some(t),
         _ => None,
@@ -80,7 +81,7 @@ pub(crate) fn unit_tab(key: TabKey) -> Option<Arc<UnitTab>> {
 }
 
 /// The players' tab `key`, if it is one and made.
-pub(crate) fn players_tab(key: TabKey) -> Option<Arc<editor_players_ffi::Tab>> {
+pub(crate) fn players_tab(key: TabKey) -> Option<Rc<editor_players_ffi::Tab>> {
     match find(key)? {
         TabObj::Players(t) => Some(t),
         _ => None,
@@ -88,7 +89,7 @@ pub(crate) fn players_tab(key: TabKey) -> Option<Arc<editor_players_ffi::Tab>> {
 }
 
 /// The triggers' tab `key`, if it is one and made: all its detail pages stay alive during a dispatch.
-pub(crate) fn trigger_tab(key: TabKey) -> Option<Arc<TriggerPages>> {
+pub(crate) fn trigger_tab(key: TabKey) -> Option<Rc<TriggerPages>> {
     match find(key)? {
         TabObj::Triggers(t) => Some(t),
         _ => None,
@@ -108,11 +109,14 @@ pub(crate) fn create(editor: &EditorForm, page: EditorPage, index: &mut u32, sim
         EditorPage::Elevation => TabObj::Elevation(mount_elevation(form, index)),
         EditorPage::Terrain => TabObj::Terrain(mount_terrain(form, index, sim_world)),
         EditorPage::Units => TabObj::Units(ee_screens_seun_new(form, index, sim_world)),
-        EditorPage::Triggers => TabObj::Triggers(Arc::new(TriggerPages::new(form, index, sim_world))),
+        EditorPage::Triggers => TabObj::Triggers(Rc::new(TriggerPages::new(form, index, sim_world))),
         EditorPage::Players => TabObj::Players(editor_players_ffi::create(form, index, sim_world)),
         EditorPage::Instructions => TabObj::Instructions(editor_instructions_ffi::create(form, index)),
     };
     editor.tabs.replace(page, Some(tab));
+    if page == EditorPage::Units {
+        sim_world.editor.placement_yaw = editor.model.edit().unit_rotation.yaw();
+    }
 }
 
 /// Unregister before callbacks.
@@ -122,6 +126,7 @@ pub(crate) fn remove(editor: &EditorForm, page: EditorPage, sim_world: &mut ee_s
         Some(TabObj::Terrain(t)) => t.canvas.cancel(),
         Some(TabObj::Units(t)) => {
             sim_world.editor.unit_under_mouse = None;
+            sim_world.editor.placement_yaw = 0.0;
             ee_screens_seun_free(t)
         }
         _ => {}

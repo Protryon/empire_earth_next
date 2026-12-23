@@ -1,0 +1,254 @@
+//! A few orders carry the number of a player or of a unit they are for. The interface only fills in its own player
+//! and that player's units, and the order runs only when both still belong to the sender.
+//!
+//! One is not only the interface's: a finished granary asks for its fields itself, and every machine sends that for
+//! every player's granary. The host's message counts for all of them, the computer players' too, which have no
+//! machine of their own. Another machine's counts for its player's granaries.
+use super::accepted::{linked_unit, seat, sender};
+use super::{t, Record};
+use crate::ids::PlayerHandle;
+use crate::netmsg::session::SLOT_SERVER;
+use crate::world::Player;
+use crate::World;
+
+/// Whether the sender in `slot` may give this order. The world alone decides, so every machine answers alike.
+pub fn is_for_its_sender(world: &World, slot: u8, record: &Record<'_>) -> bool {
+    let own_seat = |index: i32| {
+        let named = usize::try_from(index).ok().and_then(|index| seat(world, index));
+        named.is_some() && named == sender(world, slot).map(Player::handle)
+    };
+    let own_unit = |id: u32| {
+        let owner = owner(world, id);
+        owner.is_some() && owner == sender(world, slot).map(Player::handle)
+    };
+    match record.message_type {
+        t::BUILD_WALL => own_seat(record.i32(4)),
+        t::BUILD_GATE => own_seat(record.gate_order().player),
+        t::CIV_UPGRADES_REQUESTED => own_seat(record.u8(1).into()),
+        t::IMPROVE_UNIT => own_unit(record.u32(1)),
+        t::SET_RALLY_GOAL => own_unit(record.u32(3)),
+        t::SCRAMBLE_AIRCRAFT => own_unit(record.u32(3)),
+        // (all ones: the sender's selection)
+        t::REPLANT_FARMS => {
+            let granary = record.u32(1);
+            granary == u32::MAX || slot == SLOT_SERVER || own_unit(granary)
+        }
+        t::CAST_CALAMITY => own_unit(record.u32(1)),
+        // A friend's transport shows its passengers too.
+        t::IMMEDIATE_CARGO_UNLOAD => own_unit(record.u32(1)) || own_unit(record.u32(2)),
+        // A click on a friend's unit takes it aboard (-1: the sender's selection).
+        t::LOAD_TRANSPORT => record.i32(2) == -1 || is_friends_unit(world, slot, record.u32(2)),
+        _ => true,
+    }
+}
+
+/// The player that has the unit now. Its number still names the first one.
+fn owner(world: &World, id: u32) -> Option<PlayerHandle> {
+    world.player_key(world.units().get_by_handle(linked_unit(world, id)?)?.rts.mPlayer?)
+}
+
+/// Whether the player that has the unit counts the sender a friend. A player is its own friend.
+fn is_friends_unit(world: &World, slot: u8, id: u32) -> bool {
+    let (Some(owner), Some(sender)) = (owner(world, id), sender(world, slot)) else { return false };
+    let index = sender.rts.mPlayerID as usize;
+    world.player_by_handle(owner).is_some_and(|owner| owner.saved.mEnemies.get(index) == Some(&0))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ids::{PlayerId, UnitHandle};
+    use crate::netmsg::records::EE_NETMSG_RECORD_BYTES;
+    use crate::units::game_over::Migration;
+    use crate::world::Unit;
+
+    /// Player 2 sends as slot 3. Player 1 is its friend, player 4 its enemy, and nobody has seat 3.
+    const SLOT: u8 = 3;
+    /// A unit of each player.
+    const FRIENDS: u32 = 0x0100_0005;
+    const OWN: u32 = 0x0200_0005;
+    const ENEMYS: u32 = 0x0400_0005;
+    /// A unit the sender lost to player 4, and one it won from there: the numbers stay.
+    const LOST: u32 = 0x0200_0006;
+    const WON: u32 = 0x0400_0006;
+
+    fn table() -> World {
+        let mut world = World::new();
+        let id = |index| PlayerId::new(index).unwrap();
+        for (index, slot) in [(1, 0xfe), (2, SLOT), (4, 5)] {
+            let mut player = Box::new(Player::new());
+            (player.rts.mPlayerID, player.rts.mSlot) = (index.into(), slot);
+            world.set_player(id(index), player);
+        }
+        for (one, other) in [(2, 4_usize), (4, 2)] {
+            world.player_mut(id(one)).unwrap().saved.mEnemies[other] = 1;
+        }
+        for (number, owner) in [(FRIENDS, 1), (OWN, 2), (ENEMYS, 4), (LOST, 4), (WON, 2)] {
+            let mut unit = Box::new(Unit::new(false));
+            (unit.rts.mUnitID, unit.rts.mPlayer) = (number, Some(id(owner)));
+            let (_, handle) = world.units_mut().insert(unit, false);
+            let bucket = &mut world.player_mut(id((number >> 24) as u8)).unwrap().buckets[(number & 127) as usize];
+            (bucket.first, bucket.count) = (UnitHandle::from_u64(handle), 1);
+        }
+        world
+    }
+
+    /// Whether the message runs with `value` in its member `index`, from the sender and from a slot without a player.
+    #[track_caller]
+    fn check(kind: u8, index: u32, value: u32, runs: bool) {
+        let world = table();
+        let mut fields = [0; EE_NETMSG_RECORD_BYTES];
+        let mut record = Record::new(kind, &mut fields);
+        record.set_u32(index, value);
+        assert_eq!(is_for_its_sender(&world, SLOT, &record), runs, "message {kind:#x}, {value:#x}");
+        assert!(!is_for_its_sender(&world, 9, &record), "message {kind:#x}, {value:#x} without a player");
+    }
+
+    const SEATS: [(i32, bool); 7] =
+        [(2, true), (0, false), (1, false), (3, false), (4, false), (-1, false), (0x102, false)];
+    const UNITS: [(u32, bool); 7] =
+        [(OWN, true), (WON, true), (LOST, false), (FRIENDS, false), (ENEMYS, false), (0, false), (u32::MAX, false)];
+
+    #[test]
+    fn other_messages_run() {
+        let mut fields = [0; EE_NETMSG_RECORD_BYTES];
+        assert!(is_for_its_sender(&table(), SLOT, &Record::new(t::HALT_SELECTED_GROUP, &mut fields)));
+    }
+
+    #[test]
+    fn a_wall_is_built_by_the_senders_player() {
+        for (index, runs) in SEATS {
+            check(t::BUILD_WALL, 4, index.cast_unsigned(), runs);
+        }
+    }
+
+    #[test]
+    fn the_sender_asks_only_for_an_own_civilization() {
+        for (index, runs) in &SEATS[..5] {
+            let mut fields = [0; EE_NETMSG_RECORD_BYTES];
+            fields[crate::netmsg::records::record_member(t::CIV_UPGRADES_REQUESTED, 1).offset as usize] = *index as u8;
+            let record = Record::new(t::CIV_UPGRADES_REQUESTED, &mut fields);
+            assert_eq!(is_for_its_sender(&table(), SLOT, &record), *runs, "player {index}");
+        }
+    }
+
+    #[test]
+    fn a_gate_is_built_for_the_sender() {
+        for (index, runs) in SEATS {
+            check(t::BUILD_GATE, 4, index.cast_unsigned(), runs);
+        }
+    }
+
+    #[test]
+    fn the_sender_improves_only_own_units() {
+        for (unit, runs) in UNITS {
+            check(t::IMPROVE_UNIT, 1, unit, runs);
+        }
+    }
+
+    #[test]
+    fn the_sender_sets_only_an_own_rally_point() {
+        for (unit, runs) in UNITS {
+            check(t::SET_RALLY_GOAL, 3, unit, runs);
+        }
+    }
+
+    #[test]
+    fn the_sender_sends_off_only_own_aircraft() {
+        for (unit, runs) in UNITS {
+            check(t::SCRAMBLE_AIRCRAFT, 3, unit, runs);
+        }
+    }
+
+    #[test]
+    fn the_sender_replants_only_own_farms() {
+        for (unit, runs) in &UNITS[..6] {
+            check(t::REPLANT_FARMS, 1, *unit, *runs);
+        }
+        let mut fields = [0; EE_NETMSG_RECORD_BYTES];
+        let mut record = Record::new(t::REPLANT_FARMS, &mut fields);
+        record.set_u32(1, u32::MAX);
+        assert!(is_for_its_sender(&table(), SLOT, &record));
+    }
+
+    /// Whether the message that a finished granary makes on the machine in `slot` counts.
+    fn plants(world: &World, slot: u8, granary: u32) -> bool {
+        let mut fields = [0; EE_NETMSG_RECORD_BYTES];
+        let mut record = Record::new(t::REPLANT_FARMS, &mut fields);
+        record.set_u32(1, granary);
+        is_for_its_sender(world, slot, &record)
+    }
+
+    /// Player 4 without a machine: it has a computer player, and no message carries its slot.
+    #[test]
+    fn a_computer_players_granary_is_planted_by_the_hosts_message() {
+        let world = table();
+        assert!(plants(&world, SLOT_SERVER, ENEMYS));
+        assert!(!plants(&world, SLOT, ENEMYS));
+    }
+
+    #[test]
+    fn a_joiners_granary_is_planted_by_the_hosts_message_and_its_own() {
+        let world = table();
+        assert!(plants(&world, SLOT_SERVER, OWN));
+        assert!(plants(&world, SLOT, OWN));
+    }
+
+    #[test]
+    fn the_hosts_granary_is_planted_by_its_own_message_alone() {
+        let world = table();
+        assert!(plants(&world, SLOT_SERVER, FRIENDS));
+        assert!(!plants(&world, SLOT, FRIENDS));
+    }
+
+    /// The host without a player of its own: a game of computer players.
+    #[test]
+    fn a_granary_is_planted_when_the_host_does_not_play() {
+        let mut world = table();
+        world.player_mut(PlayerId::new(1).unwrap()).unwrap().rts.mSlot = 0xff;
+        assert!(plants(&world, SLOT_SERVER, ENEMYS));
+    }
+
+    /// The host left and player 2's machine runs the game: its messages carry the host's slot from then on.
+    #[test]
+    fn the_machine_that_took_the_game_over_plants_for_every_player() {
+        let mut world = table();
+        world.player_mut(PlayerId::new(1).unwrap()).unwrap().rts.mSlot = 0xff;
+        assert!(Migration { seat: 2, slot: SLOT_SERVER }.begin(&mut world).is_none());
+        for granary in [OWN, FRIENDS, ENEMYS] {
+            assert!(plants(&world, SLOT_SERVER, granary), "{granary:#x}");
+            assert!(!plants(&world, SLOT, granary), "{granary:#x}: nobody has that slot now");
+        }
+        // the player who stayed a guest
+        assert!(plants(&world, 5, ENEMYS));
+        assert!(!plants(&world, 5, OWN));
+    }
+
+    #[test]
+    fn the_sender_casts_only_with_own_units() {
+        for (unit, runs) in UNITS {
+            check(t::CAST_CALAMITY, 1, unit, runs);
+        }
+    }
+
+    #[test]
+    fn the_sender_unloads_an_own_transport_or_an_own_passenger() {
+        for (unit, runs) in UNITS {
+            check(t::IMMEDIATE_CARGO_UNLOAD, 1, unit, runs);
+        }
+        for (unit, runs) in UNITS {
+            check(t::IMMEDIATE_CARGO_UNLOAD, 2, unit, runs);
+        }
+    }
+
+    #[test]
+    fn a_transport_takes_only_a_friends_unit_aboard() {
+        for (unit, runs) in &UNITS[..6] {
+            check(t::LOAD_TRANSPORT, 2, *unit, *runs || *unit == FRIENDS);
+        }
+        let mut fields = [0; EE_NETMSG_RECORD_BYTES];
+        let mut record = Record::new(t::LOAD_TRANSPORT, &mut fields);
+        record.set_i32(2, -1);
+        assert!(is_for_its_sender(&table(), SLOT, &record));
+    }
+}

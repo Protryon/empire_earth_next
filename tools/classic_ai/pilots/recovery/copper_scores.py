@@ -142,6 +142,18 @@ def check_missed(report, lines, seat):
         raise ValueError("inconsistent pre-Copper finish")
 
 
+def overlay_files(candidate, modules):
+    """pair.prepare installs the private groups library under the candidate seat."""
+    files = set(candidate)
+    if "lib/groups.lua" in files:
+        if ("trial_groups.lua" in files or
+                modules.get("trial_groups.lua") != candidate["lib/groups.lua"]):
+            raise ValueError("private groups script does not match its overlay")
+        files.remove("lib/groups.lua")
+        files.add("trial_groups.lua")
+    return files
+
+
 def load(root, seed, arm, changes, offset, seen, *, repeat=False, world=False, focus="all",
          keep_openings=False):
     tag = "rng" + arm + ("again" if repeat else f"{offset:02d}")
@@ -161,7 +173,7 @@ def load(root, seed, arm, changes, offset, seen, *, repeat=False, world=False, f
     modules, other = (verified_modules(script, i) for i in (seat, 3-seat))
     same(seen, "opponent", other, path)
     changed = {k for k in set(modules) | set(other) if modules.get(k) != other.get(k)}
-    if changed != set(candidate):
+    if changed != overlay_files(candidate, modules):
         raise ValueError(f"wrong staged modules in {path}")
     # The unmodified seat supplies the original script for this exact game.
     main = (script / bank.duel.ENGINES[2-seat] / "main.lua").read_bytes()
@@ -268,11 +280,15 @@ def compare(run, base, *, earliest=None):
 
 def check_replay(run, other, *, observation=None):
     # Discard only the draw receipts and any explicitly named passive observer.
+    names = observation or ()
+    if isinstance(names, str):
+        names = (names,)
+    markers = tuple(f" p{run.seat} next next.print classic_lua {name} " for name in names)
+
     def diagnostic(line):
         if any(tag in line for tag in ("rng.copper ", "rng.land ", "rng.align ", "rng.price ")):
             return True
-        return (observation is not None
-                and f" p{run.seat} next next.print classic_lua {observation} " in line)
+        return any(marker in line for marker in markers)
 
     def log(folder):
         return (line for line in extension_rows.events(folder) if not diagnostic(line))

@@ -2,6 +2,94 @@
 
 ## Retesting close decisions
 
+[Two spending limits](CLASSIC_TRAINING_LIMITS.md) each saved
+citizens just after an emergency purchase. The rule that
+required a stronger threat saved 43 in the early windows
+and lost 232 more overall. Offset zero alone would have
+suggested fewer deaths. Keep ordinary training and track
+the extra military losses separately.
+
+[The loss audit](CLASSIC_TOWER_LOSSES.md) found that six of
+eight maps lost more military resources to towers later in
+the half-income trial. Soldiers previously sent on ordinary
+land attacks accounted for 13,050 of 22,435 extra tower
+losses. Three selected replays also exposed naval losses
+and a group whose defense moves never got a receipt.
+
+[The replacement trial on eight fresh maps](CLASSIC_EMERGENCY_TRAINING.md)
+saved 66 citizens in the ten minutes after the first order.
+Every map with a payment by the shared cutoff improved in
+that interval. By the cutoff the towns had lost 115 more
+citizens and 502 more military units. Only 144 of 947
+orders through this rule came with fewer than eight
+soldiers. Test an army limit and a threat check separately.
+
+[Holding 16 soldiers for another raid](CLASSIC_RAID_RETURN.md)
+cut three delays of 14–53 minutes to 51 seconds. All three
+new raids fled with zero hits. The combination with crew
+targeting won one extra game when timeouts were extended,
+but orders changed on only one of the four maps. Keep
+the ordinary transfers to the main land force.
+
+[Eight fresh metal maps](CLASSIC_METAL_SUPPLY.md) changed
+the case for sending another scout. The ordinary player
+staffed three iron mines together in 23 of 24 games. On
+two maps selected for high citizen losses, the more pressing
+question was why the town stopped training defenders. A
+frigate stayed in production at one dock for forty minutes
+and counted as a busy military queue for emergency training.
+
+[Preferring enemy mining crews](CLASSIC_RAID_CONTACT.md)
+won one extra game on four selected maps. Enemy iron and
+gold deposits fell by 6,718. On one roll the main army took
+just two returning raiders to fill requests. The next raid
+left in 51 seconds. On three other runs it took eight or nine
+of the same party and the next raid waited 14 to 53 minutes.
+Check the targeting on fresh maps.
+
+[Training from surplus income](CLASSIC_REPLACEMENT_TRAINING.md)
+helped a town with long gaps in its army queue. With a
+half-income limit on the purchase, the land force grew from
+105 to 159 soldiers across four rolls at minute 150. Citizen
+deaths fell from 194 to 157. Raids fell too, military losses
+cost more and by minute 300 the town had fewer workers. Test
+the narrower rules against the same ordinary docks.
+
+On [five selected maps](CLASSIC_METAL_JOBS.md) a local survey
+with a check for open jobs lifted iron deliveries 31% across
+twenty games. Almost all the benefit came from surveying.
+On fresh maps the same rule changed just one decision.
+
+On [128 new openings](CLASSIC_DOCK_CLEARANCE.md) a
+three-minute wait identified three blocked docks. Every
+second boat arrived over 36 minutes earlier. One of the
+three towns still ended with a much smaller army on land.
+Check the other seats and the late training decisions.
+
+In the [first half hour of Copper](CLASSIC_ROLL_GROWTH.md)
+the stronger rolls had more workers on 12 of 15 maps.
+One scouting order reproduced the stronger roll's 22-boat
+fleet on 1240. It cost a large part of the army on 1235.
+Keep the route experimental.
+
+On [16 fresh maps](CLASSIC_RETREAT_FRESH.md) remembering a
+retreat destination saved 24 citizens in the first ten
+minutes after it acted but lost 35 more later. Even after
+collapsing repeated orders the workers got 189 more
+instructions to turn back. A [narrower response](CLASSIC_RETREAT_TURNS.md)
+on three towns reduced returns from 391 to 142. Among
+the first 64 workers affected, deaths rose from 24 to 27.
+Keep the current partial withdrawal.
+
+[The fleet audit](CLASSIC_DOCK_COSTS.md) found that the
+three-minute launch rule brought in 32,831 more fishing
+food across 32 games on known stalls. It also cost
+112 extra boats. On two coasts, 93 boats under that rule
+sank before delivering once. [Pausing production](CLASSIC_DOCK_FIRE.md)
+on those maps cost wood and food even though the dock often
+identified the attacker correctly. Keep the independent
+timer test separate.
+
 [Remembering a retreat destination](CLASSIC_RETREAT_ROLLS.md)
 cut citizen deaths from 1,680 to 1,190 over twelve games
 on three exposed maps. With ordinary draws alone they
@@ -16,7 +104,7 @@ minutes also worked on every stall and avoided an
 unnecessary move on 1300 P1. The [90-second screen](CLASSIC_DOCK_FRESH.md)
 found two long stalls and that slow launch on 128 maps.
 Deaths fell on ordinary draws alone and rose across four
-rolls. Keep the longer timer for a separate fresh test.
+rolls. The [longer timer](CLASSIC_DOCK_CLEARANCE.md) has a separate test.
 
 [Waiting for the last guard to fall](CLASSIC_LAST_GUARD.md)
 before buying emergency troops recovered a Bronze arrival.

@@ -32,9 +32,6 @@ mod real {
     };
 
     pub(crate) use editor_form_ffi::{exit_after_save, run_form_command};
-    pub fn sefm_selected_count() -> u32 {
-        editor_form_ffi::selected_unit_count()
-    }
     pub(crate) fn send_trigger(tab: Option<TabKey>, command: TriggerCommand, sim_world: &mut ee_sim::World) {
         if let Some(tab) = tab.and_then(editor_groups_ffi::trigger_tab) {
             tab.handle(command, sim_world);
@@ -53,9 +50,6 @@ mod real {
 mod real {
     pub(crate) fn exit_after_save() {}
     pub(crate) fn run_form_command(_: crate::editor::editor_form::FormCommand, _sim_world: &mut ee_sim::World) {}
-    pub(crate) fn sefm_selected_count() -> u32 {
-        0
-    }
     pub(crate) fn send_trigger(
         _: Option<super::TabKey>,
         _: crate::editor::editor_tscreen::TriggerCommand,

@@ -11,6 +11,7 @@ import retreats
 import worker_orders
 
 POLICIES = ("attending", "precise", "closeby", "remember")
+COURSES = ("course", "holdcourse")
 
 
 def check_passive(base, changed):
@@ -31,6 +32,11 @@ def verify_counts(policy, record):
             or not 0 < counts["kept"] <= counts["moving"]):
         raise ValueError("inconsistent withdrawal counts")
     expected = {"precise": counts["same"], "closeby": counts["close"], "remember": counts["kept"]}
+    if policy in COURSES:
+        turns = int(record["turns"])
+        if not 0 <= turns <= counts["kept"] or (policy == "course" and turns != counts["kept"]):
+            raise ValueError("inconsistent return count")
+        return
     if expected.get(policy) != counts["kept"]:
         raise ValueError("wrong withdrawal rule")
 
@@ -70,6 +76,24 @@ def preceding(histories, selected, first, requested):
     return dict(prior_same=same, prior_different=different, prior_other=other)
 
 
+def returning(orders, first, requested):
+    """Check the last two distinct accepted withdrawals against the new group goal."""
+    last = None
+    recent = first
+    for order in reversed(orders):
+        if order["ms"] >= first:
+            continue
+        if not order.get("withdrawal") or recent-order["ms"] >= worker_orders.REPEAT_MS:
+            break
+        pos = order["a"], order["b"]
+        if last is None:
+            last = pos
+        elif last != pos:
+            return pos == requested and sum((a-b)**2 for a, b in zip(last, pos, strict=True)) > 144
+        recent = order["ms"]
+    return False
+
+
 def origin(game, selected, first, requested):
     def prefix():
         for line in audit.LOG.path_lines(game.path/"game.log"):
@@ -78,7 +102,11 @@ def origin(game, selected, first, requested):
                     break
                 yield line
     report = worker_orders.order_summary(prefix(), game.seat, history_for=selected)
-    return preceding(report["histories"], selected, first, requested)
+    data = preceding(report["histories"], selected, first, requested)
+    if game.arm in COURSES:
+        data["prior_return"] = sum(returning(report["histories"][w]["orders"], first, requested)
+                                   for w in selected)
+    return data
 
 
 def matched(base, changed, row, unchanged):
@@ -107,6 +135,8 @@ def matched(base, changed, row, unchanged):
                y=int(details["y"]), retained=len(selected), workers="/".join(map(str, sorted(selected))),
                groups=len(notices), total_retained=sum(int(n["kept"]) for _, n in notices))
     out.update(origin(changed, selected, first, (out["x"], out["y"])))
+    if policy in COURSES:
+        out.update(first_turns=int(details["turns"]), total_turns=sum(int(n["turns"]) for _, n in notices))
     for name, events, receipts in (("before_", control, control_loads), ("after_", report, loads)):
         values = retreats.follow(events, receipts, selected, first, stop)
         values.update(pressure(events, first, end))
@@ -147,7 +177,7 @@ if __name__ == "__main__":
     p.add_argument("root", type=Path)
     p.add_argument("output", type=Path)
     p.add_argument("cases", nargs="+", help="seed or seed,offset")
-    p.add_argument("--arms", nargs="+", choices=POLICIES, default=POLICIES)
+    p.add_argument("--arms", nargs="+", choices=POLICIES+COURSES, default=POLICIES)
     p.add_argument("--iron", action="store_true")
     args = p.parse_args()
     if (len(set(args.arms)) != len(args.arms) or
@@ -156,7 +186,10 @@ if __name__ == "__main__":
     results, traces = [], []
     for case in args.cases:
         n, _, offset = case.partition(",")
-        paired, detail = score(args.root, int(n), [int(offset)] if offset else [0, 1, 5, 10], args.arms, args.iron)
+        offsets = list(map(int, offset.split(","))) if offset else [0, 1, 5, 10]
+        if len(set(offsets)) != len(offsets):
+            p.error("repeated offset")
+        paired, detail = score(args.root, int(n), offsets, args.arms, args.iron)
         results.extend(paired)
         traces.extend(detail)
     args.output.mkdir(parents=True, exist_ok=True)

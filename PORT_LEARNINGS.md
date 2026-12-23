@@ -49037,3 +49037,26 @@ first, its stack walk can fault again before ASan can resolve the original acces
 - **Why:** the server's main thread took the event that tells it to end and, in that state only, did nothing with it. The
   event was gone then, and `Server::stop_threads` waits for the thread without a limit.
 - **Fix:** the thread ends in every state. Its other thread, the client's two and the lag simulator's have no such state.
+
+## State that moved to one thread still had readers on others: the mods' handlers (2026-12-23)
+
+- **Seen:** the interface step made the open editors a local of the UI thread. A mod's handler that asked for the
+  editor while the frame was drawn, or from the physics thread, found none and logged the wrong-thread line.
+- **Why:** the handlers run on three threads. A search for the callers of the state shows one function in
+  `ee_game::mods`, and nothing in it says which thread it runs on.
+- **Fix:** the other threads read the copy that the UI loop publishes (`editor/editor_open.rs`); the UI thread reads
+  the live editor. The copy goes when the editor goes.
+- **When state moves to a thread,** list the threads of every reader, the mods' handlers among them, and test from a
+  second thread. The test must fail with the plain read of the local.
+
+## A finished granary planted no fields for a computer player (2026-12-23)
+
+- **Seen:** two long games with a late start: 17 and 14 planted granaries before a change, none after it. The short
+  games never get a computer player's granary, and every test passed.
+- **Why:** when a granary is finished, the simulation asks for its fields with a message, on every machine and for every
+  player's granary. The message carries the slot of the machine that sent it. A new check took that slot for the player
+  who wants the order, and a computer player has no machine.
+- **Fix:** the host's message counts for every granary, another machine's only for its own player's
+  (`ee_sim::netmsg::bodies`, `named.rs`).
+- **An order's sender is not always the one who wants it.** Before a check reads the sender, list every place that sends
+  the message, the simulation's outputs as well as the interface (`Output::ProposeReplant` is the only one that does).

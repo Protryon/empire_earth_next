@@ -164,7 +164,6 @@ mod tests {
 pub mod app;
 pub mod commands;
 pub mod editor;
-mod frame;
 pub mod hud;
 pub mod input;
 pub mod menu;
