@@ -1,5 +1,14 @@
 # Classic AI campaign
 
+## Choosing a worker close to a vacant farm
+
+The [nearest idle worker](CLASSIC_JOB_DISTANCE.md) got the
+first load home 18 to 51 seconds sooner in five matched farm
+assignments. The same people brought in exactly as much in three
+minutes in all eight towns. The first four towns lost 33 fewer
+citizens and the second four lost 33 more. Keep this off pending
+a better way to avoid sending workers back and forth.
+
 ## Stone shortages at working mines
 
 We tested [wooden towers](CLASSIC_WOODEN_TOWERS.md) when a
