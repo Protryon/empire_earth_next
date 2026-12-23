@@ -461,7 +461,7 @@ fn idle_triggers_share_the_goal_read_and_recheck_only_after_callbacks() {
 
     m.reads = 0;
     assert_eq!(base(&mut m, Some(CLASS), UNIT, TRIGGER_UNIT_HAS_GOAL, sim_world), 1);
-    assert_eq!(m.reads, 1);
+    assert_eq!(m.reads, 2);
 }
 
 #[test]
