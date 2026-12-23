@@ -25,6 +25,12 @@ impl LobbyStrings {
         self.texts.extend(all.map(|(at, name)| (key(at + 1), name)));
     }
 
+    /// Names the map sizes that mods add, after the game's own.
+    fn add_map_sizes(&mut self, names: &[String]) {
+        let key = |n: usize| ("GameOptionsCtrl".to_owned(), format!("MapSize{n}"));
+        self.texts.extend(names.iter().cloned().zip(OWN_MAP_SIZES + 1..).map(|(name, n)| (key(n), name)));
+    }
+
     /// The number of texts.
     pub fn len(&self) -> usize {
         self.texts.len()
@@ -37,6 +43,22 @@ impl LobbyStrings {
 
 /// The epochs lobby.csv names, before the random choice.
 const OWN_EPOCHS: usize = 15;
+
+/// The map sizes lobby.csv names.
+const OWN_MAP_SIZES: usize = 6;
+
+/// The names of the map sizes that mods add.
+static MOD_MAP_SIZES: OnceLock<Vec<String>> = OnceLock::new();
+
+/// Names every map size of the rules, the game's first: before the first text is asked for.
+pub fn set_map_sizes(names: impl Iterator<Item = String>) {
+    let _ = MOD_MAP_SIZES.set(names.skip(OWN_MAP_SIZES).collect());
+}
+
+/// The number of map sizes with a name.
+pub fn map_sizes() -> usize {
+    OWN_MAP_SIZES + MOD_MAP_SIZES.get().map_or(0, Vec::len)
+}
 
 /// The names of the epochs when mods changed them.
 static MOD_EPOCHS: OnceLock<Vec<String>> = OnceLock::new();
@@ -88,6 +110,7 @@ pub fn strings() -> &'static LobbyStrings {
         if let Some(names) = MOD_EPOCHS.get() {
             strings.set_epochs(names);
         }
+        strings.add_map_sizes(MOD_MAP_SIZES.get().map_or(&[], Vec::as_slice));
         strings
     })
 }
@@ -181,6 +204,17 @@ mod tests {
             assert_eq!((epoch(1), epoch(count)), (Some("age 0"), names.last().map(String::as_str)));
             assert_eq!((epoch(count + 1), epoch(count + 2)), (Some("Random Epoch"), None));
             assert_eq!(s.len() + OWN_EPOCHS, en.len() + count);
+        }
+    }
+
+    #[test]
+    fn mods_map_sizes_follow_the_games() {
+        for tag in ["en", "de"] {
+            let mut s = load_lobby(language::language_root(), tag);
+            let size = |s: &LobbyStrings, n: usize| s.get("GameOptionsCtrl", &format!("MapSize{n}")).map(str::to_owned);
+            assert_eq!((size(&s, OWN_MAP_SIZES).is_some(), size(&s, OWN_MAP_SIZES + 1)), (true, None));
+            s.add_map_sizes(&["Enormous".to_string(), "Vast".to_string()]);
+            assert_eq!([7, 8, 9].map(|n| size(&s, n)), [Some("Enormous".to_string()), Some("Vast".to_string()), None]);
         }
     }
 

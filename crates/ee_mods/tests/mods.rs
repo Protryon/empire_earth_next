@@ -628,3 +628,43 @@ fn a_mods_random_maps_are_its_scripts_and_a_cosmetic_mods_are_not_read() {
     put("hills/More/Data/random map scripts/Common/hills.rmv", "// changed");
     assert_ne!(run().running[0].media.as_ref().unwrap().files, media.files);
 }
+
+#[test]
+fn map_sizes_follow_the_games_in_the_order_of_the_mods() {
+    let one = r#"
+        ee.text("size_enormous", "Enormous!")
+        ee.map_size("Enormous", { text = "size_enormous", width = 300, height = 300 })
+        ee.map_size("Between", { width = 90, height = 90 })
+        local function refused(why, name, size)
+            local ok, said = pcall(ee.map_size, name, size)
+            assert(not ok and said:find(why, 1, true), said)
+        end
+        refused("a size of that name", "Enormous", { width = 100, height = 100 })
+        refused("42 to 500", "Dot", { width = 41, height = 41 })
+        refused("42 to 500", "World", { width = 501, height = 501 })
+        refused("42 to 500", "Half", { width = 99.5, height = 99.5 })
+        refused("42 to 500", "Line", { width = 100 })
+        refused("maps are square", "Strip", { width = 100, height = 200 })
+        refused("a text, a width", "Deep", { width = 100, height = 100, depth = 3 })
+    "#;
+    let two = r#"ee.map_size("Enormous", { text = "no such string", width = 220, height = 220 })"#;
+    let mods = [("one", "", one), ("two", "", two), ("look", "Kind=cosmetic", two)];
+    let loaded = run(mods_folder("map_sizes", &mods));
+    assert_eq!(loaded.left_out.len(), 1, "{:?}", loaded.log);
+    assert!(loaded.left_out[0].1.contains("a cosmetic mod changes nothing of a game"));
+    assert_eq!(loaded.texts.keys().collect::<Vec<_>>(), [&"gameoptions"]);
+    let source = loaded.source(&game_data());
+    let mut content = Content::new(Box::new(move |name| source(name)));
+    let (mut rules, mut own) = (ee_data::rules::Rules::default(), ee_data::rules::Rules::default());
+    assert!(rules.load(&mut content).is_ok());
+    let game = game_data();
+    assert!(own.load(&mut Content::new(Box::new(move |name| game(name)))).is_ok());
+    let sizes = &rules.game_options.map_sizes;
+    assert_eq!(sizes[..6], own.game_options.map_sizes[..]);
+    let title = |id: i32| loaded.strings.iter().find(|s| s.id == id as u32).unwrap().text.as_str();
+    let added: Vec<_> = sizes[6..].iter().map(|s| (title(s.name_id), s.tiles, s.script_size)).collect();
+    assert_eq!(added, [("Enormous!", 300, 5), ("Between", 90, 3), ("Enormous", 220, 5)]);
+    assert_eq!(sizes[8].id, b"enormous_2");
+    rules.game_options.map_sizes.truncate(6);
+    assert!(rules.game_options == own.game_options, "the rest of the document is the game's");
+}

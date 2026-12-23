@@ -32,7 +32,8 @@ pub fn words(text: &str) -> String {
     parts.collect::<Vec<_>>().join("_")
 }
 
-fn next_id(name: &str, word: &str, used: &mut BTreeSet<Bytes>) -> Bytes {
+/// An id made from a name, that is not `used` yet; `word` goes in front of one that no id starts like.
+pub fn next_id(name: &str, word: &str, used: &mut BTreeSet<Bytes>) -> Bytes {
     let mut base = words(name);
     if !is_id(base.as_bytes()) {
         base = format!("{word}_{base}").trim_end_matches('_').to_string();
@@ -444,7 +445,7 @@ fn is_plain_zero(v: f64) -> bool {
     v == 0.0 && v.is_sign_positive()
 }
 
-fn plain(text: &[u8]) -> Node {
+pub fn plain(text: &[u8]) -> Node {
     Node::scalar(text.to_vec(), false, 0)
 }
 
@@ -553,6 +554,15 @@ fn prune(document: &str, node: &mut Node, gone: &BTreeSet<(&str, Bytes)>) -> boo
     changed
 }
 
+/// A document's text.
+pub fn write_document(doc: &Node) -> Vec<u8> {
+    let mut out = Vec::new();
+    for (key, value) in doc.keys.iter().zip(&doc.items) {
+        write_entry(key, value, 0, &mut out);
+    }
+    out
+}
+
 /// The rules documents without what named the rows that the mods took out, for those that had such entries.
 fn documents(db: &mut Database, moved: &BTreeSet<&str>) -> Result<Texts, String> {
     let mut gone = BTreeSet::new();
@@ -565,11 +575,7 @@ fn documents(db: &mut Database, moved: &BTreeSet<&str>) -> Result<Texts, String>
     for name in RULES.iter().filter(|_| !gone.is_empty()) {
         let Some(mut doc) = db.document(name)? else { continue };
         if prune(name, &mut doc, &gone) {
-            let mut out = Vec::new();
-            for (key, value) in doc.keys.iter().zip(&doc.items) {
-                write_entry(key, value, 0, &mut out);
-            }
-            texts.insert(name, out);
+            texts.insert(name, write_document(&doc));
         }
     }
     Ok(texts)
@@ -749,10 +755,7 @@ mod tests {
     fn nested_yaml_reads_back() {
         let text = "a:\n  b: 1\n  c: [x, \"y, z\"]\nl:\n  - k: 1\n    v: 2\n  - k: 3\ne: []\n";
         let doc = ee_data::text::parse_yaml(text.as_bytes()).unwrap();
-        let mut out = Vec::new();
-        for (k, v) in doc.keys.iter().zip(&doc.items) {
-            write_entry(k, v, 0, &mut out);
-        }
+        let out = write_document(&doc);
         let again = ee_data::text::parse_yaml(&out).unwrap();
         assert_eq!(String::from_utf8_lossy(&out), text);
         assert_eq!(again.keys, doc.keys);

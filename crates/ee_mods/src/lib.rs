@@ -12,6 +12,7 @@
 //!   things          what a script does to them, by OpenEE64's rules
 //!   upgrade_line    the technologies, effects and buttons of a line of upgrades
 //!   civilizations   the traits, tags and civilizations that scripts declare
+//!   map_size        the map sizes that scripts add
 //!   script          the Lua state over `things`
 //!   handlers        the handlers of a game's events, in states of its own
 //!   game, ops       the running game as handlers see it, and what they do with it
@@ -27,6 +28,7 @@ mod handlers;
 pub mod ini;
 mod kinds;
 pub mod manifest;
+mod map_size;
 pub mod media;
 mod ops;
 mod script;
@@ -191,8 +193,11 @@ pub fn load(base: &Source, options: &Options) -> Result<Loaded, String> {
     properties.sort_by(property_order);
     let added = things.resolve_civilizations(&mut log)?;
     let Things { mut db, strings, declared } = things;
-    let texts = Arc::new(emit::emit(&mut db)?);
+    let mut texts = Arc::new(emit::emit(&mut db)?);
     emit::verify(&db, base, &texts)?;
+    if !declared.map_sizes.is_empty() {
+        map_size::write(&declared.map_sizes, db.document("gameoptions")?, Arc::make_mut(&mut texts))?;
+    }
     let civilizations = civilizations::resolve(&db, &declared, added, &mut log);
     for name in texts.keys() {
         log.push(format!("table {name}: written by the mods"));

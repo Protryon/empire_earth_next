@@ -5,6 +5,7 @@
 use crate::database::{Database, TECH_TREE, UNITS};
 use crate::kinds::KindId;
 use crate::manifest::{find_file, Mod};
+use crate::map_size::MapSize;
 use crate::table::{ModTable, Serial, Value};
 use crate::things::{Arg, Done, Key, RowRef, Things, EPOCH_GIVEN};
 use crate::upgrade_line::{technology, BUTTONS};
@@ -32,6 +33,8 @@ pub struct Declarations {
     named: Vec<String>,
     /// The random maps that are not offered, by their scripts' names.
     pub maps_left_out: Vec<String>,
+    /// The map sizes that scripts added (`map_size`), in the order the game numbers them.
+    pub map_sizes: Vec<MapSize>,
 }
 
 #[derive(Clone, Debug)]
@@ -108,7 +111,7 @@ fn places(value: &Arg) -> Vec<&Arg> {
     (1..).map_while(at).collect()
 }
 
-fn table<'a>(value: &'a Arg, what: &str) -> Done<&'a [(Key, Arg)]> {
+pub fn table<'a>(value: &'a Arg, what: &str) -> Done<&'a [(Key, Arg)]> {
     if let Arg::Table(entries) = value {
         Ok(entries)
     } else {
@@ -129,7 +132,7 @@ fn tag(value: &Arg, what: &str) -> Done<String> {
     key.ok_or_else(|| format!("{what}: a tag is a text with a letter or a digit"))
 }
 
-fn simulation_only(m: &Mod, what: &str) -> Done<()> {
+pub fn simulation_only(m: &Mod, what: &str) -> Done<()> {
     if m.cosmetic {
         return Err(format!("{what}: a cosmetic mod changes nothing of a game (kind = simulation in its mod.ini)"));
     }
