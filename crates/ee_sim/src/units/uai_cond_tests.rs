@@ -2,6 +2,8 @@ use super::*;
 use crate::ids::{GoalId, UnitClassHandle};
 use std::collections::BTreeMap;
 
+const U: UnitHandle = UnitHandle::fixture(7);
+
 /// Test-only observation tags. Production calls typed methods directly.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum Step {
@@ -109,12 +111,12 @@ impl Mock {
     }
 }
 impl TargetInput for Mock {
-    fn allocate_attack(&mut self, unit: u64, target: u64) -> GoalId {
+    fn allocate_attack(&mut self, unit: UnitHandle, target: UnitHandle) -> GoalId {
         let sim_world = &mut crate::World::new();
         self.new_attack(unit, target, sim_world)
     }
-    fn current_goal(&mut self, unit: u64) -> Option<(u8, bool)> {
-        assert_eq!(unit, 7);
+    fn current_goal(&mut self, unit: UnitHandle) -> Option<(u8, bool)> {
+        assert_eq!(unit, U);
         self.log.push((Step::GoalState, 0, 0, 0));
         let goal = self.answers.get(&(Step::GoalState, 0)).copied().unwrap_or(0) as u64;
         if goal == 0 {
@@ -123,27 +125,27 @@ impl TargetInput for Mock {
         let kind = self.goal_kind(GoalId::tagged(goal));
         Some((kind, kind == GOAL_ATTACK_UNIT && self.goal_b1c(GoalId::tagged(goal))))
     }
-    fn is_land_building(&mut self, target: u64) -> bool {
-        self.log.push((Step::IsLandBuilding, target, 0, 0));
-        self.answers.get(&(Step::IsLandBuilding, target)).copied().unwrap_or(0) != 0
+    fn is_land_building(&mut self, target: UnitHandle) -> bool {
+        self.log.push((Step::IsLandBuilding, target.raw_u64(), 0, 0));
+        self.answers.get(&(Step::IsLandBuilding, target.raw_u64())).copied().unwrap_or(0) != 0
     }
-    fn attack_of(&mut self, target: u64) -> f32 {
-        self.log.push((Step::AttackOf, target, 0, 0));
-        self.floats.get(&(Step::AttackOf, target)).copied().unwrap_or_default()
+    fn attack_of(&mut self, target: UnitHandle) -> f32 {
+        self.log.push((Step::AttackOf, target.raw_u64(), 0, 0));
+        self.floats.get(&(Step::AttackOf, target.raw_u64())).copied().unwrap_or_default()
     }
-    fn category(&mut self, unit: u64) -> u32 {
-        assert_eq!(unit, 7);
+    fn category(&mut self, unit: UnitHandle) -> u32 {
+        assert_eq!(unit, U);
         self.log.push((Step::Category, 0, 0, 0));
         self.answers.get(&(Step::Category, 0)).copied().unwrap_or(0) as u32
     }
-    fn as_complex(&mut self, target: u64) -> u64 {
-        self.log.push((Step::AsComplex, target, 0, 0));
-        self.answers.get(&(Step::AsComplex, target)).copied().unwrap_or(0) as u64
+    fn as_complex(&mut self, target: UnitHandle) -> Option<UnitHandle> {
+        self.log.push((Step::AsComplex, target.raw_u64(), 0, 0));
+        UnitHandle::from_u64(self.answers.get(&(Step::AsComplex, target.raw_u64())).copied().unwrap_or(0) as u64)
     }
 }
 
-fn attack_nearby(host: &mut Mock, unit: u64, goal: Option<GoalId>, sim_world: &mut crate::World) -> bool {
-    assert_eq!(unit, 7);
+fn attack_nearby(host: &mut Mock, unit: UnitHandle, goal: Option<GoalId>, sim_world: &mut crate::World) -> bool {
+    assert_eq!(unit, U);
     let search = Search { host, goal }.plan();
     let search = search.map(|search| {
         let target = if let Some([x, y]) = search.contact_tile() {
@@ -156,79 +158,104 @@ fn attack_nearby(host: &mut Mock, unit: u64, goal: Option<GoalId>, sim_world: &m
     super::attack_nearby(host, unit, goal, search, sim_world)
 }
 impl Mock {
-    fn find_target_near(&mut self, unit: u64, x: i32, y: i32, radius: f32) -> u64 {
-        assert_eq!(unit, 7);
+    fn find_target_near(&mut self, unit: UnitHandle, x: i32, y: i32, radius: f32) -> Option<UnitHandle> {
+        assert_eq!(unit, U);
         self.log.push((Step::FindTargetNear, 0, i64::from(x), i64::from(y)));
         self.radius = Some(radius);
-        self.answers.get(&(Step::FindTargetNear, 0)).copied().unwrap_or(0) as u64
+        UnitHandle::from_u64(self.answers.get(&(Step::FindTargetNear, 0)).copied().unwrap_or(0) as u64)
     }
-    fn find_nearby_target(&mut self, unit: u64) -> u64 {
-        assert_eq!(unit, 7);
+    fn find_nearby_target(&mut self, unit: UnitHandle) -> Option<UnitHandle> {
+        assert_eq!(unit, U);
         self.log.push((Step::FindNearbyTarget, 0, 0, 0));
-        self.answers.get(&(Step::FindNearbyTarget, 0)).copied().unwrap_or(0) as u64
+        UnitHandle::from_u64(self.answers.get(&(Step::FindNearbyTarget, 0)).copied().unwrap_or(0) as u64)
     }
 }
 impl UaiHost for Mock {
-    fn conversion(&mut self, priest: u64, target: u64, _sim_world: &mut crate::World) -> (bool, Option<bool>) {
-        assert_eq!((priest, target), (7, 56));
+    fn conversion(
+        &mut self,
+        priest: UnitHandle,
+        target: UnitHandle,
+        _sim_world: &mut crate::World,
+    ) -> (bool, Option<bool>) {
+        assert_eq!((priest, target), (U, UnitHandle::fixture(56)));
         self.conversion
     }
-    fn target_decision(&mut self, unit: u64, target: u64, sim_world: &mut crate::World) -> TargetDecision {
+    fn target_decision(
+        &mut self,
+        unit: UnitHandle,
+        target: UnitHandle,
+        sim_world: &mut crate::World,
+    ) -> TargetDecision {
         let decision = self.decide(unit, target);
         if matches!(decision, TargetDecision::Ignore) {
             self.finish_search(unit, None, sim_world);
         }
         decision
     }
-    fn new_attack(&mut self, unit: u64, target: u64, _sim_world: &mut crate::World) -> GoalId {
-        assert_eq!(unit, 7);
-        self.log.push((Step::NewAttack, target, 0, 0));
-        GoalId::tagged(self.answers.get(&(Step::NewAttack, target)).copied().unwrap_or(0) as u64).unwrap()
+    fn new_attack(&mut self, unit: UnitHandle, target: UnitHandle, _sim_world: &mut crate::World) -> GoalId {
+        assert_eq!(unit, U);
+        self.log.push((Step::NewAttack, target.raw_u64(), 0, 0));
+        GoalId::tagged(self.answers.get(&(Step::NewAttack, target.raw_u64())).copied().unwrap_or(0) as u64).unwrap()
     }
-    fn set_goal(&mut self, unit: u64, goal: GoalId, keep: bool, _sim_world: &mut crate::World) {
-        assert_eq!(unit, 7);
+    fn set_goal(&mut self, unit: UnitHandle, goal: GoalId, keep: bool, _sim_world: &mut crate::World) {
+        assert_eq!(unit, U);
         self.log.push((Step::SetGoal, GoalId::tag(goal), i64::from(keep), 0));
     }
-    fn finish_search(&mut self, unit: u64, attacked: Option<u64>, _sim_world: &mut crate::World) {
-        assert_eq!(unit, 7);
+    fn finish_search(&mut self, unit: UnitHandle, attacked: Option<UnitHandle>, _sim_world: &mut crate::World) {
+        assert_eq!(unit, U);
         if let Some(target) = attacked {
-            self.log.push((Step::NoticeForeign, target, 0, 0));
+            self.log.push((Step::NoticeForeign, target.raw_u64(), 0, 0));
         }
         self.log.push((Step::RestartSearch, 0, 0, 0));
     }
-    fn find_drop(&mut self, unit: u64, point: &mut [f32; 3], _sim_world: &mut crate::World) -> u64 {
-        assert_eq!(unit, 7);
+    fn find_drop(
+        &mut self,
+        unit: UnitHandle,
+        point: &mut [f32; 3],
+        _sim_world: &mut crate::World,
+    ) -> Option<UnitHandle> {
+        assert_eq!(unit, U);
         self.log.push((Step::FindDrop, 0, 0, 0));
         self.point_input = Some(*point);
         *point = self.point;
-        self.answers.get(&(Step::FindDrop, 0)).copied().unwrap_or(0) as u64
+        UnitHandle::from_u64(self.answers.get(&(Step::FindDrop, 0)).copied().unwrap_or(0) as u64)
     }
-    fn pop_build_target(&mut self, unit: u64, _sim_world: &mut crate::World) -> u64 {
-        assert_eq!(unit, 7);
+    fn pop_build_target(&mut self, unit: UnitHandle, _sim_world: &mut crate::World) -> Option<UnitHandle> {
+        assert_eq!(unit, U);
         self.log.push((Step::PopBuildTarget, 0, 0, 0));
-        self.answers.get(&(Step::PopBuildTarget, 0)).copied().unwrap_or(0) as u64
+        UnitHandle::from_u64(self.answers.get(&(Step::PopBuildTarget, 0)).copied().unwrap_or(0) as u64)
     }
-    fn new_build_repair(&mut self, unit: u64, site: u64, _sim_world: &mut crate::World) -> GoalId {
-        assert_eq!(unit, 7);
-        self.log.push((Step::NewBuildRepair, site, 0, 0));
-        GoalId::tagged(self.answers.get(&(Step::NewBuildRepair, site)).copied().unwrap_or(0) as u64).unwrap()
+    fn new_build_repair(&mut self, unit: UnitHandle, site: UnitHandle, _sim_world: &mut crate::World) -> GoalId {
+        assert_eq!(unit, U);
+        self.log.push((Step::NewBuildRepair, site.raw_u64(), 0, 0));
+        GoalId::tagged(self.answers.get(&(Step::NewBuildRepair, site.raw_u64())).copied().unwrap_or(0) as u64).unwrap()
     }
-    fn start_action(&mut self, unit: u64, action: i32, _sim_world: &mut crate::World) {
-        assert_eq!(unit, 7);
+    fn start_action(&mut self, unit: UnitHandle, action: i32, _sim_world: &mut crate::World) {
+        assert_eq!(unit, U);
         self.log.push((Step::StartAction, 0, i64::from(action), 0));
     }
-    fn select_to_release(&mut self, unit: u64, class: Option<UnitClassHandle>, _sim_world: &mut crate::World) -> bool {
-        assert_eq!(unit, 7);
+    fn select_to_release(
+        &mut self,
+        unit: UnitHandle,
+        class: Option<UnitClassHandle>,
+        _sim_world: &mut crate::World,
+    ) -> bool {
+        assert_eq!(unit, U);
         self.log.push((Step::SelectToRelease, UnitClassHandle::opt_u64(class), 0, 0));
         self.answers.get(&(Step::SelectToRelease, UnitClassHandle::opt_u64(class))).copied().unwrap_or(0) != 0
     }
-    fn erupt_volcano(&mut self, unit: u64, class: Option<UnitClassHandle>, _sim_world: &mut crate::World) -> bool {
-        assert_eq!(unit, 7);
+    fn erupt_volcano(
+        &mut self,
+        unit: UnitHandle,
+        class: Option<UnitClassHandle>,
+        _sim_world: &mut crate::World,
+    ) -> bool {
+        assert_eq!(unit, U);
         self.log.push((Step::EruptVolcano, UnitClassHandle::opt_u64(class), 0, 0));
         self.answers.get(&(Step::EruptVolcano, UnitClassHandle::opt_u64(class))).copied().unwrap_or(0) != 0
     }
-    fn has_sunk(&mut self, unit: u64, class: Option<UnitClassHandle>, _sim_world: &crate::World) -> bool {
-        assert_eq!(unit, 7);
+    fn has_sunk(&mut self, unit: UnitHandle, class: Option<UnitClassHandle>, _sim_world: &crate::World) -> bool {
+        assert_eq!(unit, U);
         self.log.push((Step::HasSunk, UnitClassHandle::opt_u64(class), 0, 0));
         self.answers.get(&(Step::HasSunk, UnitClassHandle::opt_u64(class))).copied().unwrap_or(0) != 0
     }
@@ -238,7 +265,7 @@ impl UaiHost for Mock {
 fn empty_queue_does_not_set_a_goal() {
     let sim_world = &mut crate::World::new();
     let mut h = Mock::default();
-    assert!(!start_next_build(&mut h, 7, sim_world));
+    assert!(!start_next_build(&mut h, U, sim_world));
     assert_eq!(h.ops(), vec![Step::PopBuildTarget]);
 }
 
@@ -246,7 +273,7 @@ fn empty_queue_does_not_set_a_goal() {
 fn attack_nearby_waits_for_the_search_timer() {
     let sim_world = &mut crate::World::new();
     let mut h = Mock::default().answer(Step::SearchTimer, 0, 5);
-    assert!(!attack_nearby(&mut h, 7, None, sim_world));
+    assert!(!attack_nearby(&mut h, U, None, sim_world));
     assert_eq!(h.ops(), vec![Step::SearchTimer]);
 }
 
@@ -262,7 +289,7 @@ fn attack_nearby_near_the_initial_contact_keeps_a_move_goal() {
         .answer(Step::NewAttack, 55, 66);
     h.behavior.mReturnsToInitialContactLocation = true;
     h.point = [3.7, -0.5, 0.0];
-    assert!(attack_nearby(&mut h, 7, Some(GoalId::fixture(40)), sim_world));
+    assert!(attack_nearby(&mut h, U, Some(GoalId::fixture(40)), sim_world));
     let near = *h.asked(Step::FindTargetNear).unwrap();
     assert_eq!((near.2, near.3), (3, -1));
     let set = *h.asked(Step::SetGoal).unwrap();
@@ -304,18 +331,18 @@ fn a_priest_does_not_attack_a_unit_it_cannot_convert() {
         .answer(Step::AsComplex, 55, 56)
         .answer(Step::NewAttack, 55, 40);
     h.conversion = (true, Some(true));
-    assert!(!attack_nearby(&mut h, 7, None, sim_world));
+    assert!(!attack_nearby(&mut h, U, None, sim_world));
     assert!(h.asked(Step::NewAttack).is_none());
     assert_eq!(*h.ops().last().unwrap(), Step::RestartSearch);
     h.conversion = (false, None);
-    assert!(!attack_nearby(&mut h, 7, None, sim_world));
+    assert!(!attack_nearby(&mut h, U, None, sim_world));
 
     // A shielded result must not veto the next target when cyber units skip
     // the shield check and the conversion succeeds without writing that flag.
     h.conversion = (false, Some(true));
-    assert!(!attack_nearby(&mut h, 7, None, sim_world));
+    assert!(!attack_nearby(&mut h, U, None, sim_world));
     h.conversion = (true, None);
-    assert!(attack_nearby(&mut h, 7, None, sim_world));
+    assert!(attack_nearby(&mut h, U, None, sim_world));
     assert!(h.asked(Step::NewAttack).is_some());
 }
 
@@ -329,7 +356,7 @@ fn an_attack_on_a_defenceless_building_is_kept() {
         .answer(Step::GoalKind, 30, 2)
         .answer(Step::IsLandBuilding, 55, 1)
         .float(Step::AttackOf, 55, 0.0);
-    assert!(!attack_nearby(&mut h, 7, None, sim_world));
+    assert!(!attack_nearby(&mut h, U, None, sim_world));
     assert!(h.asked(Step::Category).is_none());
 }
 
@@ -415,14 +442,14 @@ fn owner_and_ranges() {
     let computer = OwnerState { flags: Owner { human: false, computer: true }, range: 0. };
     assert_eq!(computer.response(|| panic!("computer without a brain uses zero")), 0.);
     let mut h = Mock::default().answer(Step::HasSunk, 4, 1);
-    assert!(member(&mut h, 7, Some(UnitClassHandle::fixture(4)), Member::HasSunk, sim_world));
+    assert!(member(&mut h, U, Some(UnitClassHandle::fixture(4)), Member::HasSunk, sim_world));
 }
 
 #[test]
 fn drop_location_starts_clear() {
     let sim_world = &mut crate::World::new();
     let mut h = Mock { point: [1., 2., 3.], ..Default::default() }.answer(Step::FindDrop, 0, 44);
-    let (target, point) = drop_location(&mut h, 7, sim_world);
+    let (target, point) = drop_location(&mut h, U, sim_world);
     assert_eq!(h.point_input, Some([0.0; 3]));
     assert_eq!((target, point), (44, [1.0, 2.0, 3.0]));
     assert_eq!(h.ops(), vec![Step::FindDrop]);
@@ -432,7 +459,7 @@ fn drop_location_starts_clear() {
 fn the_build_queue_starts_the_next_site() {
     let sim_world = &mut crate::World::new();
     let mut h = Mock::default().answer(Step::PopBuildTarget, 0, 31).answer(Step::NewBuildRepair, 31, 32);
-    assert!(start_next_build(&mut h, 7, sim_world));
+    assert!(start_next_build(&mut h, U, sim_world));
     let set = *h.asked(Step::SetGoal).unwrap();
     assert_eq!((set.1, set.2), (32, 0));
     assert_eq!(h.asked(Step::StartAction).unwrap().2, 8017);

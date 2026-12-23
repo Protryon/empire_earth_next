@@ -93,7 +93,7 @@ impl Destination {
             Self::Explore { goal, state, target } => {
                 // Exploration announces its claim before publishing the finished search.
                 if let Some(target) = target {
-                    step.notice_foreign(target.raw_u64());
+                    step.notice_foreign(target);
                 }
                 let world = step.reserve_destination(point);
                 GoalUpdate::Explore { state, reset_attempts: true }.apply_in(world.goals_mut(), goal);
