@@ -9,7 +9,7 @@ use crate::ui_runtime::world_form::{self, FormKey, FormSpec, Slot};
 
 pub(crate) fn uh_post_screen_shot(size: i32, plain: bool) {
     if let Some(ui) = crate::ui_runtime::ui_objects::ui().filter(|ui| ui.mThread.is_some()) {
-        let id = crate::gamecpp::render_to::ScreenCapture::request(size);
+        let id = crate::gamecpp::render_to::ScreenCapture::request(size, plain);
         crate::ui_runtime::ui_objects::UiSignal::Capture { request: id, plain }.post_to(&ui);
     }
 }
