@@ -10,6 +10,7 @@ use crate::units::unit_queries::UnitQueries;
 use ee_base::math::types::{Ge3DPoint, GeOrientation, GeTransformation, GeVector};
 
 use crate::app::capture_record;
+use crate::combat::captured::{bytes_of, CaptureBytes};
 
 use crate::units::eu_hit::game::run_take_hit;
 use crate::units::pm::{
@@ -727,11 +728,11 @@ impl FlightHost for Game<'_> {
         let matrix = std::array::from_fn(|r| std::array::from_fn(|c| m[4 * r + c]));
         crate::units::uu_body::game::update_tile(self.owner, crate::ids::UnitHandle::from_u64(obj), &matrix, sim_world);
     }
-    fn capture(&mut self, tag: u32, input: &[u8], output: &[u8]) {
+    fn capture(&mut self, tag: u32, input: &dyn CaptureBytes, output: &dyn CaptureBytes) {
         let Some(owner) = self.recording else { return };
         let mut r = capture_record::Record::for_recording(tag, owner.clone());
-        r.bytes(input);
-        r.bytes(output);
+        r.bytes(&bytes_of(input));
+        r.bytes(&bytes_of(output));
         r.commit();
     }
 }
