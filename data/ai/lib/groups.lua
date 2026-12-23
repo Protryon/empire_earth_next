@@ -1,4 +1,4 @@
--- Army groups over the per-unit interface (docs/AI_LUA_UNITS.md §8 L5: EECPNextArmy's groups as Lua data).
+-- Army groups over the per-unit interface (docs/Ai/AI_LUA_UNITS.md §8 L5: EECPNextArmy's groups as Lua data).
 -- require("lib.groups"). A group is a table in the script's memory: its task, its soldiers' ids (held through
 -- ai.take), its place and its state. G.step(view, mem) runs every group once a step: it drops the dead, gives each
 -- unit its target (ai.attack) or the group its leg (ai.move), and keeps the state machine of EECPNextArmy.cpp:

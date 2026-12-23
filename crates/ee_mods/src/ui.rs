@@ -73,7 +73,8 @@ pub struct Place {
 /// A rectangle of the window: its left, top, right and bottom.
 pub type Area = [f32; 4];
 
-/// A window, and the size that a form was designed at. The form keeps its shape: its design lies in the window's middle.
+/// A window, and the size that a form was designed at. The form keeps its shape: its design lies in the middle of the
+/// window.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Window {
     pub width: f32,

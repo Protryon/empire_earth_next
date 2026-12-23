@@ -1033,6 +1033,8 @@ impl<H: ServerHost> Server<H> {
         let mut i = 0;
         while i < self.host.msg_get(m, TICK_RESPONSE_INPUTS) {
             if let Some(input) = self.host.msg_tick_response_input(m, i) {
+                // its sender is the connection it came over
+                self.host.msg_set_slot(input, true, self.msg_slot(m));
                 self.host.msg_reference(input);
                 self.record(input);
             }

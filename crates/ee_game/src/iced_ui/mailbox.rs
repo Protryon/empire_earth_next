@@ -311,7 +311,7 @@ impl Mailbox {
     /// A loading screen covers every layer. Make it drawable as soon as its open event has filled
     /// the model, before the first frame at the game resolution can reuse the setup screen.
     pub(super) fn publish_splash(&mut self) {
-        let Some(model) = self.nav.model_of(splash::FORM_SPLASH) else { return };
+        let Some(model) = self.nav.model_of(ScreenId::Splash) else { return };
         let snapshot = OpenedTexts::Splash(splash::Snapshot::read(model));
         self.opened.clear();
         self.publish_stack(vec![ScreenId::Splash], splash::FORM_SPLASH, vec![snapshot], false);
@@ -439,7 +439,7 @@ impl Mailbox {
             }
             OpenedTexts::ModForm(_) => self.updated_mod_form = None,
             OpenedTexts::ChatInput(s) => {
-                if let Some(model) = self.nav.model_of(super::FORM_CHAT_INPUT) {
+                if let Some(model) = self.nav.model_of(ScreenId::ChatInput) {
                     model.chat_observer = Some(s.is_observer);
                 }
             }

@@ -3,10 +3,12 @@
 use super::*;
 use crate::gfx::effect_2d::{effect2d, effect2d_file};
 use crate::gfx::effect_confirm::{EeGfxConfirmGoal, EeGfxConfirmUnit};
+use crate::gfx::effect_file_mock::WordFile;
 use crate::gfx::effect_state::SaveVersion;
 use crate::gfx::effect_state::EE_GFX_EFFECT_KIND_SHOCKWAVE;
 use crate::gfx::effect_vent::EeGfxFrames;
 use crate::gfx::raster::{EeGfxModel, EeGfxTexture, LogRaster};
+use ee_base::fs::Error;
 
 #[derive(Default)]
 struct Host {
@@ -156,57 +158,21 @@ fn the_draw_swells_and_fades() {
     assert_eq!(x.calls[9], "ambient 0.5 0.5 0.5");
 }
 
-struct Mem(Vec<u32>, usize);
-
-impl EffectFile for Mem {
-    fn is_open(&mut self) -> bool {
-        true
-    }
-    fn read_u32(&mut self, v: &mut u32) -> i32 {
-        let Some(&x) = self.0.get(self.1) else { return 3 };
-        self.1 += 1;
-        *v = x;
-        0
-    }
-    fn read_i32(&mut self, _v: &mut i32) -> i32 {
-        panic!("read_i32")
-    }
-    fn read_f32(&mut self, v: &mut f32) -> i32 {
-        let mut x = 0;
-        let res = self.read_u32(&mut x);
-        *v = f32::from_bits(x);
-        res
-    }
-    fn read_bool(&mut self, _v: &mut bool) -> i32 {
-        panic!("read_bool")
-    }
-    fn write_u32(&mut self, v: u32) -> i32 {
-        self.0.push(v);
-        0
-    }
-    fn write_i32(&mut self, _v: i32) -> i32 {
-        panic!("write_i32")
-    }
-    fn write_f32(&mut self, v: f32) -> i32 {
-        self.write_u32(v.to_bits())
-    }
-    fn write_bool(&mut self, _v: bool) -> i32 {
-        panic!("write_bool")
-    }
-}
-
 #[test]
 fn load_and_save_the_age() {
     let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_SHOCKWAVE);
     r.aged.age = 0.375;
     let mut h = Host::default();
-    let mut f = Mem(Vec::new(), 0);
-    assert_eq!(effect2d_file(EeGfxEffect3DOp::Save, &mut r, &mut f, SaveVersion::default(), &mut h), 0);
-    assert_eq!(f.0, [0.375f32.to_bits()]);
+    let mut f = WordFile::new(Vec::new());
+    assert_eq!(effect2d_file(EeGfxEffect3DOp::Save, &mut r, &mut f, SaveVersion::default(), &mut h), Ok(()));
+    assert_eq!(f.items, [0.375f32.to_bits()]);
     let mut back = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_SHOCKWAVE);
-    assert_eq!(effect2d_file(EeGfxEffect3DOp::Load, &mut back, &mut f, SaveVersion::default(), &mut h), 0);
+    assert_eq!(effect2d_file(EeGfxEffect3DOp::Load, &mut back, &mut f, SaveVersion::default(), &mut h), Ok(()));
     assert_eq!((back.aged.age, h.calls.as_slice()), (0.375, ["media".to_string()].as_slice()));
     // a short file: the read's error (the media's result ignored)
     let mut h = Host { media: 5, ..Default::default() };
-    assert_eq!(effect2d_file(EeGfxEffect3DOp::Load, &mut back, &mut f, SaveVersion::default(), &mut h), 3);
+    assert_eq!(
+        effect2d_file(EeGfxEffect3DOp::Load, &mut back, &mut f, SaveVersion::default(), &mut h),
+        Err(Error::EndOfFile)
+    );
 }

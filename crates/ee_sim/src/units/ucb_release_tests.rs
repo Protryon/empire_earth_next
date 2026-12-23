@@ -135,8 +135,8 @@ impl UcbRust for Mock {
         (UnitHandle::from_u64(cargo), orders)
     }
 
-    fn set_home(&mut self, cargo: Option<UnitHandle>, base: u64, _sim_world: &mut crate::World) {
-        self.building.home = Some((UnitHandle::opt_u64(cargo), base, self.log.len()))
+    fn set_home(&mut self, cargo: Option<UnitHandle>, base: Option<UnitHandle>, _sim_world: &mut crate::World) {
+        self.building.home = Some((UnitHandle::opt_u64(cargo), UnitHandle::opt_u64(base), self.log.len()))
     }
 
     fn clear_built(&mut self, unit: Option<UnitHandle>, _sim_world: &mut crate::World) {

@@ -2,8 +2,11 @@
 //! Save.
 
 use super::*;
-use crate::gfx::effect_rising::effect3d;
+use crate::gfx::effect_file_mock::WordFile;
+use crate::gfx::effect_rising::{effect3d, effect3d_file};
+use crate::gfx::effect_state::SaveVersion;
 use crate::gfx::raster::{EeGfxModel, EeGfxTexture, LogRaster};
+use ee_base::fs::Error;
 use ee_base::math::types::GeVector;
 
 #[derive(Default)]
@@ -11,6 +14,7 @@ struct Host {
     calls: Vec<String>,
     unit: EeGfxBeamUnit,
     hidden: bool,
+    media: i32,
 }
 
 impl Effect3DHost for Host {
@@ -32,7 +36,7 @@ impl Effect3DHost for Host {
     }
     fn load_media(&mut self) -> i32 {
         self.calls.push("media".into());
-        0
+        self.media
     }
     fn model(&mut self) -> EeGfxModel {
         EeGfxModel::NULL
@@ -165,68 +169,31 @@ fn queued_on_it_draws_additively() {
     assert_eq!(h.calls.last().map(String::as_str), Some("queue 4"));
 }
 
-/// A file of typed values.
-#[derive(Default)]
-struct Mem(Vec<u32>, usize);
-
-impl EffectFile for Mem {
-    fn is_open(&mut self) -> bool {
-        true
-    }
-    fn read_u32(&mut self, v: &mut u32) -> i32 {
-        self.1 += 1;
-        *v = self.0[self.1 - 1];
-        0
-    }
-    fn read_i32(&mut self, v: &mut i32) -> i32 {
-        let mut u = 0;
-        let r = self.read_u32(&mut u);
-        *v = u as i32;
-        r
-    }
-    fn read_f32(&mut self, v: &mut f32) -> i32 {
-        let mut u = 0;
-        let r = self.read_u32(&mut u);
-        *v = f32::from_bits(u);
-        r
-    }
-    fn read_bool(&mut self, v: &mut bool) -> i32 {
-        let mut u = 0;
-        let r = self.read_u32(&mut u);
-        *v = u != 0;
-        r
-    }
-    fn write_u32(&mut self, v: u32) -> i32 {
-        self.0.push(v);
-        0
-    }
-    fn write_i32(&mut self, v: i32) -> i32 {
-        self.write_u32(v as u32)
-    }
-    fn write_f32(&mut self, v: f32) -> i32 {
-        self.write_u32(v.to_bits())
-    }
-    fn write_bool(&mut self, v: bool) -> i32 {
-        self.write_u32(v as u32)
-    }
-}
-
 #[test]
 fn it_saves_and_loads_its_end_line_middle_and_flag() {
     let mut h = Host { unit: EeGfxBeamUnit { complex: true, animation: 4, frame: 10 }, ..Default::default() };
     let mut r = made(&mut h);
     run(EeGfxEffect3DOp::Step, &mut r, &facts(), &mut h);
-    let mut m = Mem::default();
-    assert_eq!(save_beam(&r, &mut m, 0), 0);
-    assert_eq!(m.0.len(), 1 + 3 + 6 + 3 + 1);
+    let mut m = WordFile::default();
+    assert_eq!(save_beam(&r, &mut m), Ok(()));
+    assert_eq!(m.items.len(), 1 + 3 + 6 + 3 + 1);
     // the base's error stops the save
-    assert_eq!(save_beam(&r, &mut Mem::default(), 4), 4);
+    let mut none = WordFile::default();
+    assert_eq!(
+        effect3d_file(EeGfxEffect3DOp::Save, Err(Error::NotOpen), &mut r, &mut none, SaveVersion::default(), &mut h),
+        Err(Error::NotOpen)
+    );
+    assert!(none.items.is_empty());
     let mut back = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_CITIZEN_BEAM);
-    assert_eq!(load_beam(&mut back, &mut Mem(m.0.clone(), 0), 0), 0);
+    assert_eq!(load_beam(&mut back, &mut WordFile::new(m.items.clone())), Ok(()));
     let (s, t) = (back.shot, r.shot);
     assert_eq!((s.end, s.path, s.middle, s.active), (t.end, t.path, t.middle, true));
     // the media's error stops the load before any read
-    let mut f = Mem(m.0, 0);
-    assert_eq!(load_beam(&mut back, &mut f, 3), 3);
-    assert_eq!(f.1, 0);
+    let mut f = WordFile::new(m.items);
+    h.media = 3;
+    assert_eq!(
+        effect3d_file(EeGfxEffect3DOp::Load, Ok(()), &mut back, &mut f, SaveVersion::default(), &mut h),
+        Err(Error::NotFound)
+    );
+    assert_eq!(f.at, 0);
 }

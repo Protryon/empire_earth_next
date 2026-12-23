@@ -188,7 +188,7 @@ pub const FORM_LOBBY_INTERNET: u32 = lobby_internet::FORM_LOBBY_INTERNET;
 pub const FORM_MODAL_DIALOG: u32 = modal_dialog::FORM_MODAL_DIALOG;
 
 /// Screens implemented in iced.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum ScreenId {
     MainMenu,
     SinglePlayer,
@@ -311,6 +311,12 @@ impl ScreenId {
         })
     }
 
+    /// The number the recordings have for the screen.
+    #[cfg(test)]
+    pub(crate) fn number(self) -> u32 {
+        self.toolkit_form().expect("a screen with a form")
+    }
+
     /// The screen of toolkit form `id` (the scenario editor's form names its main shell: [`screen_for`] picks among
     /// the editor's three screens).
     pub const fn from_form(id: u32) -> Option<ScreenId> {
@@ -373,7 +379,7 @@ impl ScreenId {
 
     /// Whether the screen is model-backed: its toolkit form is never created, and it lives on the screen stack
     /// ([`nav`]). It has no off path.
-    const fn is_model_backed(self) -> bool {
+    pub(crate) const fn is_model_backed(self) -> bool {
         match self.toolkit_form() {
             Some(form) => matches!(nav::model_backed(form), Some(s) if s as u32 == self as u32),
             None => false,
@@ -548,18 +554,28 @@ pub(crate) fn creates_toolkit_control(form: u32, slot: u32) -> bool {
     form == FORM_MAIN_GAME && !hud_model::owns_control(slot)
 }
 
-/// A model-backed screen can be opened before it is on the stack. Only world
-/// forms depend on an allocated manager entry.
-pub(crate) fn form_available(id: u32) -> bool {
-    nav::model_backed(id).is_some() || (creates_toolkit_form(id) && world_stack::form_by_id(id).is_some())
+/// Whether the screen is the game's or the editor's, which have a form.
+fn has_world_form(screen: ScreenId) -> bool {
+    screen.toolkit_form().is_some_and(creates_toolkit_form)
 }
 
-/// Navigate by screen ID. A swap removes exactly one layer, even when it crosses
+/// That form; `None` before it is made.
+fn world_form(screen: ScreenId) -> Option<FormKey> {
+    screen.toolkit_form().filter(|_| has_world_form(screen)).and_then(world_stack::form_by_id)
+}
+
+/// A model-backed screen can be opened before it is on the stack. Only world
+/// forms depend on an allocated manager entry.
+pub(crate) fn form_available(screen: ScreenId) -> bool {
+    screen.is_model_backed() || world_form(screen).is_some()
+}
+
+/// Go to `screen`. A swap removes exactly one layer, even when it crosses
 /// between an iced overlay and the running game or editor.
-pub(crate) fn navigate(id: u32, swap: bool, sim_world: &mut ee_sim::World) {
+pub(crate) fn navigate(screen: ScreenId, swap: bool, sim_world: &mut ee_sim::World) {
     let replace_world = swap && !nav_pop_swapped(sim_world);
-    if creates_toolkit_form(id) {
-        let form = world_stack::form_by_id(id);
+    if has_world_form(screen) {
+        let form = world_form(screen);
         if replace_world {
             world_stack::swap(form, sim_world);
         } else {
@@ -569,7 +585,7 @@ pub(crate) fn navigate(id: u32, swap: bool, sim_world: &mut ee_sim::World) {
         if replace_world {
             world_stack::pop(sim_world);
         }
-        nav_push(id, sim_world);
+        nav_push(screen, sim_world);
     }
 }
 
@@ -580,20 +596,22 @@ pub(crate) fn close_top(sim_world: &mut ee_sim::World) {
     }
 }
 
-pub(crate) fn current_form_is(id: u32) -> bool {
-    if let Some(top) = nav_top_form() {
-        return top == id;
+pub(crate) fn current_form_is(screen: ScreenId) -> bool {
+    if let Some(top) = nav_top() {
+        return screen == top;
     }
     // World-form lookups preserve the legacy equality of two absent handles.
-    creates_toolkit_form(id) && world_stack::current_key() == world_stack::form_by_id(id)
+    has_world_form(screen) && world_stack::current_key() == world_form(screen)
 }
 
-/// The screens' push of form `form` (`EE_SCREENS_OP_PUSH`): a model-backed screen goes on the screen stack, over the
-/// toolkit's forms -> true (the toolkit pushes nothing); false for a toolkit form.
-pub(crate) fn nav_push(form: u32, sim_world: &mut ee_sim::World) -> bool {
-    let Some(screen) = nav::model_backed(form) else { return false };
+/// A model-backed screen goes on the screen stack, over the world's forms -> true; false for the game's and the
+/// editor's, which have a form.
+pub(crate) fn nav_push(screen: ScreenId, sim_world: &mut ee_sim::World) -> bool {
+    if !screen.is_model_backed() {
+        return false;
+    }
     if screen == ScreenId::ModalDialog {
-        return true; // no form to push by id alone, only an owned request can open a dialog
+        return true; // only an owned request can open a dialog
     }
     push_screen(screen, None, sim_world);
     true
@@ -648,8 +666,7 @@ pub(crate) fn nav_set_edit_text(control: u32, text: &[u8]) {
 
 /// The model-backed top screen of all, if it is form `form`'s.
 fn nav_top_screen(form: u32) -> Option<ScreenId> {
-    let toolkit = toolkit_stack();
-    mailbox(|m| m.nav.top(&toolkit)).filter(|s| s.toolkit_form() == Some(form))
+    nav_top().filter(|s| s.toolkit_form() == Some(form))
 }
 
 /// A click of control `control` of form `form` when that is the model-backed top screen of all (the fixture's
@@ -666,8 +683,7 @@ pub(crate) fn nav_click(form: u32, control: u32, sim_world: &mut ee_sim::World) 
 /// The event of control `control` of the model-backed `screen`: the one its opener hung on the button (its model's),
 /// else the one its form's factory made, in the game's state now.
 fn nav_control_event(screen: ScreenId, control: u32, sim_world: &mut ee_sim::World) -> Option<MenuEvent> {
-    let form = screen.toolkit_form()?;
-    let hung = mailbox(|m| m.nav.model_of(form).and_then(|model| model.trigger(control, nav::Trigger::ButtonUp)));
+    let hung = mailbox(|m| m.nav.model_of(screen).and_then(|model| model.trigger(control, nav::Trigger::ButtonUp)));
     hung.or_else(|| nav::control_event(screen, control, game_state(sim_world)))
 }
 
@@ -675,7 +691,7 @@ fn nav_control_event(screen: ScreenId, control: u32, sim_world: &mut ee_sim::Wor
 /// it -> whether it has one.
 #[cfg_attr(test, allow(dead_code))]
 pub(crate) fn nav_press(control: u32, sim_world: &mut ee_sim::World) -> bool {
-    let Some(screen) = mailbox(|m| m.nav.last_form()).and_then(nav::model_backed) else { return false };
+    let Some(screen) = mailbox(|m| m.nav.last_screen()) else { return false };
     let Some(event) = nav_control_event(screen, control, sim_world) else { return false };
     queue_nav_event(event);
     true
@@ -695,17 +711,16 @@ fn game_state(_sim_world: &mut ee_sim::World) -> nav::GameState {
     nav::GameState::default()
 }
 
-/// The form of the model-backed screen pushed last: the event's form of the logic that runs without a form (its
-/// open, its controls' events), as the toolkit handed an event its form.
+/// The model-backed screen pushed last: the one whose logic runs (its open, its controls' events).
 #[cfg_attr(test, allow(dead_code))]
-pub(crate) fn nav_event_form() -> Option<u32> {
-    mailbox(|m| m.nav.last_form())
+pub(crate) fn nav_event_screen() -> Option<ScreenId> {
+    mailbox(|m| m.nav.last_screen())
 }
 
 /// The requesting screen owns the list. Keep file I/O outside the mailbox lock.
 #[cfg(not(test))]
-pub(crate) fn delete_question(form: u32, control: u32) -> Option<nav::DeleteFile> {
-    mailbox(|m| m.nav.delete_question(form, control))
+pub(crate) fn delete_question(screen: ScreenId, control: u32) -> Option<nav::DeleteFile> {
+    mailbox(|m| m.nav.delete_question(screen, control))
 }
 
 #[cfg(not(test))]
@@ -717,31 +732,25 @@ pub(crate) fn confirm_delete(target: nav::DeleteFile, remove: impl FnOnce(&[u8])
 
 /// The event a form's opener hangs on it before the push (0: none): the lobby and the in-game load screen
 /// take one, the other screens' lifecycle is fixed (`nav`).
-pub(crate) fn set_open_event(form: u32, event: u32) {
-    match form {
+pub(crate) fn set_open_event(screen: ScreenId, event: u32) {
+    match screen {
         #[cfg(not(test))]
-        FORM_RANDOM_MAP => crate::lobby::lobby_form_ffi::set_open_event(event),
-        FORM_IN_GAME_LOAD => set_nav_open_event(form, event),
+        ScreenId::RandomMap => crate::lobby::lobby_form_ffi::set_open_event(event),
+        ScreenId::InGameLoad => mailbox(|m| m.nav.set_open_event(screen, event)),
         _ => {}
     }
 }
 
-/// The open event set on model-backed form `form` (0: none), run when it is pushed.
-fn set_nav_open_event(form: u32, event: u32) {
-    mailbox(|m| m.nav.set_open_event(form, event));
-}
-
-/// The open event set on model-backed form `form`, if any.
+/// The open event set on `screen`, if any.
 #[cfg_attr(test, allow(dead_code))]
-pub(crate) fn nav_open_event(form: u32) -> Option<u32> {
-    mailbox(|m| m.nav.open_event(form))
+pub(crate) fn nav_open_event(screen: ScreenId) -> Option<u32> {
+    mailbox(|m| m.nav.open_event(screen))
 }
 
-/// `SwitchToForm` (`open` false) or `OpenForm` of form `form` when it is a model-backed screen's: the request queued
+/// `SwitchToForm` (`open` false) or `OpenForm` of a model-backed `screen`: the request queued
 /// for the UI thread's message (true; the caller posts it), else false (a toolkit form, posted with its form).
-pub(crate) fn request_screen(form: u32, open: bool) -> bool {
-    let Some(screen) = nav::model_backed(form) else { return false };
-    if screen == ScreenId::ModalDialog {
+pub(crate) fn request_screen(screen: ScreenId, open: bool) -> bool {
+    if screen == ScreenId::ModalDialog || !screen.is_model_backed() {
         return false;
     }
     let request = if open { nav::ScreenRequest::Open(screen) } else { nav::ScreenRequest::SwitchTo(screen) };
@@ -762,20 +771,20 @@ pub(crate) fn request_modal(model: crate::menu::dialog::model::Model) {
 
 /// The UI thread processes one queued request. A modal carries its entire model and
 /// opens directly. Ordinary form requests continue through the screen push/swap ops.
-pub(crate) fn take_screen_request(sim_world: &mut ee_sim::World) -> Option<(u32, bool)> {
+pub(crate) fn take_screen_request(sim_world: &mut ee_sim::World) -> Option<(ScreenId, bool)> {
     let request = mailbox(|m| m.screen_requests.pop_front())?;
     match request {
         nav::ScreenRequest::Modal(model) => {
             push_screen(ScreenId::ModalDialog, Some(model), sim_world);
             None
         }
-        other => Some((other.form()?, matches!(other, nav::ScreenRequest::Open(_)))),
+        other => Some((other.screen(), matches!(other, nav::ScreenRequest::Open(_)))),
     }
 }
 
-/// `f` on the model of the model-backed screen of form `form` (its controls' state), if one is on the stack.
-pub(crate) fn with_nav_model<R>(form: u32, f: impl FnOnce(&mut nav::Model) -> R) -> Option<R> {
-    mailbox(|m| m.nav.model_of(form).map(f))
+/// `f` on the model of the model-backed `screen` (its controls' state), if it is on the stack.
+pub(crate) fn with_nav_model<R>(screen: ScreenId, f: impl FnOnce(&mut nav::Model) -> R) -> Option<R> {
+    mailbox(|m| m.nav.model_of(screen).map(f))
 }
 
 /// List `control` of `screen` when it is the model-backed top screen of all: its lines and its selection, if it has
@@ -786,7 +795,7 @@ pub(crate) fn nav_list(screen: ScreenId, control: u32) -> Option<(Vec<Vec<u8>>, 
         if m.nav.top(&toolkit) != Some(screen) {
             return None;
         }
-        let model = m.nav.model_of(screen.toolkit_form()?)?;
+        let model = m.nav.model_of(screen)?;
         Some((model.list_lines(control), model.list_selection_checked(control)))
     })
 }
@@ -800,7 +809,7 @@ pub(crate) fn nav_list_select(screen: ScreenId, control: u32, line: u32) -> bool
         if m.nav.top(&toolkit) != Some(screen) {
             return None;
         }
-        m.nav.model_of(screen.toolkit_form()?).map(|model| model.list_select(control, line, true))
+        m.nav.model_of(screen).map(|model| model.list_select(control, line, true))
     });
     match selected {
         Some(fired) => {
@@ -840,7 +849,7 @@ pub(crate) fn dispatch_nav_events(mut dispatch: impl FnMut(MenuEvent)) {
 pub(crate) fn nav_event_control(form: u32, event: MenuEvent, sim_world: &mut ee_sim::World) -> Option<u32> {
     let screen = nav_top_screen(form)?;
     // the control its open hung the event on, else the first whose event it is
-    let hung = mailbox(|m| m.nav.model_of(form).and_then(|model| model.control_of_trigger(event)));
+    let hung = mailbox(|m| m.nav.model_of(screen).and_then(|model| model.control_of_trigger(event)));
     hung.or_else(|| nav::event_control(event, |control| nav_control_event(screen, control, sim_world)))
 }
 
@@ -1080,10 +1089,8 @@ pub(crate) enum FixtureAct {
 /// The list boxes of model-backed form `form` when it is the top screen of all and its model keeps them (the
 /// campaign editor's): each control's selection, if it has one, and lines (the fixture's `list` lines).
 pub(crate) fn fixture_nav_lists(form: u32) -> Option<nav::ListView> {
-    if nav_top_form() != Some(form) {
-        return None;
-    }
-    mailbox(|m| m.nav.model_of(form).map(|model| model.list_view()))
+    let screen = nav_top_screen(form)?;
+    mailbox(|m| m.nav.model_of(screen).map(|model| model.list_view()))
 }
 
 /// The fixture's act on control `control` of model-backed form `form` (the lobby's or the settings form's), queued for
@@ -1098,13 +1105,17 @@ pub(crate) fn fixture_model_act(form: u32, control: u32, act: FixtureAct) -> boo
         return match act {
             // `ChangeSelection(line, true, ..)`: the list's event fires when the selection changed
             FixtureAct::Pick(line) => {
-                let lines = mailbox(|m| m.nav.model_of(form).map(|model| model.list_count(control))).unwrap_or(0);
+                let lines =
+                    mailbox(|m| m.nav.model_of(ScreenId::CampaignEditor).map(|model| model.list_count(control)))
+                        .unwrap_or(0);
                 line < lines && nav_list_select(ScreenId::CampaignEditor, control, line)
             }
-            FixtureAct::Number(n) => {
-                mailbox(|m| m.nav.model_of(form).map(|model| model.set_edit_text(control, n.to_string().as_bytes())))
-                    .is_some()
-            }
+            FixtureAct::Number(n) => mailbox(|m| {
+                m.nav
+                    .model_of(ScreenId::CampaignEditor)
+                    .map(|model| model.set_edit_text(control, n.to_string().as_bytes()))
+            })
+            .is_some(),
             _ => false,
         };
     }
@@ -1146,7 +1157,7 @@ pub(crate) fn with_settings<R>(f: impl FnOnce(&mut crate::menu::settings_model::
 
 /// The fixture's `lselect` on list `control` of the model-backed `screen`, the top screen of all -> whether it was.
 pub(crate) fn fixture_nav_list_select(screen: ScreenId, control: u32, line: u32) -> bool {
-    let has_list = screen.toolkit_form().and_then(|form| with_nav_model(form, |m| m.has_list(control)));
+    let has_list = with_nav_model(screen, |m| m.has_list(control));
     has_list == Some(true) && nav_list_select(screen, control, line)
 }
 
@@ -1196,19 +1207,23 @@ pub(crate) fn defer_lobby_return() -> bool {
     mailbox(|m| m.nav.defer_lobby_return(&toolkit))
 }
 
-/// The form id of the top screen of all when it is a model-backed one (`EE_SCREENS_OP_CURRENT_FORM_IS`, the
-/// fixture's `form` line).
-pub(crate) fn nav_top_form() -> Option<u32> {
+/// The top screen of all when it is a model-backed one.
+pub(crate) fn nav_top() -> Option<ScreenId> {
     let toolkit = toolkit_stack();
-    mailbox(|m| m.nav.top(&toolkit)).and_then(ScreenId::toolkit_form)
+    mailbox(|m| m.nav.top(&toolkit))
 }
 
-/// Whether the model-backed screen of form `form` is drawn (`IsFormVisible`: up, or under a form that does not cover
+/// Its form id (the fixture's `form` line).
+pub(crate) fn nav_top_form() -> Option<u32> {
+    nav_top().and_then(ScreenId::toolkit_form)
+}
+
+/// Whether the model-backed `screen` is drawn (`IsFormVisible`: up, or under a form that does not cover
 /// it).
 #[cfg_attr(test, allow(dead_code))]
-pub(crate) fn nav_drawn(form: u32) -> bool {
+pub(crate) fn nav_drawn(screen: ScreenId) -> bool {
     let toolkit = toolkit_stack();
-    mailbox(|m| m.nav.drawn(&toolkit).iter().any(|(s, _)| s.toolkit_form() == Some(form)))
+    mailbox(|m| m.nav.drawn(&toolkit).iter().any(|&(drawn, _)| drawn == screen))
 }
 
 /// A loading overlay gives way to a new world. With no overlay, replace the current world.
@@ -1222,7 +1237,7 @@ pub(crate) fn swap_toolkit_form(form: Option<FormKey>, sim_world: &mut ee_sim::W
 
 #[cfg(not(test))]
 fn sync_top_covered() {
-    world_stack::set_top_covered(nav_top_form().is_some());
+    world_stack::set_top_covered(nav_top().is_some());
 }
 
 #[cfg(test)]
@@ -1584,8 +1599,7 @@ fn hot_key_action(screen: ScreenId, event: &Event, focused: bool) -> Option<acti
 
 /// The event of model-backed `screen`'s hot key on `key` with `modifier`, if the screen is up and has one.
 fn nav_hot_key(screen: ScreenId, key: u32, modifier: u32) -> Option<MenuEvent> {
-    let form = screen.toolkit_form()?;
-    mailbox(|m| m.nav.model_of(form).and_then(|model| model.hot_key(key, modifier)))
+    mailbox(|m| m.nav.model_of(screen).and_then(|model| model.hot_key(key, modifier)))
 }
 
 /// A keyboard, text or window event to the top screen; for a paste into its focused input (`focused`), the
@@ -1816,10 +1830,10 @@ pub fn fixture_splash_line() -> String {
 /// answer the screens read, and how many of the four recipient radios its open left shown on its model).
 #[cfg(not(test))]
 pub fn fixture_chat_input_line() -> Option<String> {
-    if nav_top_form() != Some(FORM_CHAT_INPUT) {
+    if nav_top() != Some(ScreenId::ChatInput) {
         return None;
     }
-    mailbox(|m| chat_input_line(m.nav.model_of(FORM_CHAT_INPUT)?))
+    mailbox(|m| chat_input_line(m.nav.model_of(ScreenId::ChatInput)?))
 }
 
 // The poll holds the UI lock. Reading the game view here would require the world lock in the opposite order.

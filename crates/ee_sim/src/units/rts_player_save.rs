@@ -374,7 +374,7 @@ impl PlayerRecordIo for PlayerRecord {
         let unit = match plan {
             UnitPlan::Class(class) => {
                 let off = (-10000i32 as u32) as f32 + 0.5;
-                UnitHandle::from_u64(super::uc_create::create_at_point(
+                super::uc_create::create_at_point(
                     &mut super::uc_body::game::Game::for_owner(owner),
                     class,
                     Some(player),
@@ -384,7 +384,7 @@ impl PlayerRecordIo for PlayerRecord {
                     0,
                     std::f32::consts::PI,
                     sim_world,
-                ))
+                )
                 .expect("a loaded unit is created")
             }
             UnitPlan::ComplexStandIn => super::u12a_small::game::create_unit(owner, sim_world),

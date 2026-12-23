@@ -70,8 +70,8 @@ impl PostGameHost for GameHost {
         game_calls::pgs_campaign_clear(&mut Ffi);
     }
 
-    fn open_screen(&mut self, id: u32, world: &mut ee_sim::World) {
-        crate::ui_runtime::ui_objects_ffi::open_form(id, world);
+    fn open_screen(&mut self, screen: crate::iced_ui::ScreenId, world: &mut ee_sim::World) {
+        crate::ui_runtime::ui_objects_ffi::open_form(screen, world);
     }
     fn close_screen(&mut self) {
         crate::ui_runtime::ui_objects_ffi::close_form();

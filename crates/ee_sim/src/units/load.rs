@@ -691,7 +691,7 @@ impl NewManifest {
 
 /// The registered units of a load order, in the list's order.
 pub(super) fn passengers_of(world: &crate::World, ids: &[u32]) -> Vec<UnitHandle> {
-    super::uh_body::units_in(world, ids).into_iter().filter_map(UnitHandle::from_u64).collect()
+    super::uh_body::units_in(world, ids).into_iter().flatten().collect()
 }
 
 /// Existing orders append in command order. An absent unit takes no place in
@@ -1950,7 +1950,7 @@ mod tests {
             let unit = world.units_mut().get_mut(key).unwrap();
             unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
             unit.unit.mComplexUnit = Some(key);
-            world.unit_ids.register(saved, handle as usize);
+            world.unit_ids.register(saved, UnitHandle::from_u64(handle));
             (key, handle)
         };
         let (ship_id, ship) = register(1);

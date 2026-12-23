@@ -4,8 +4,8 @@
 //! can enqueue work and create more effects in this same manager.
 
 use crate::gfx::effect_kinds::EffectKind;
-use crate::gfx::effect_state::EffectFile;
 use crate::gfx::effect_state::SaveVersion;
+use ee_base::fs::{FileIo, Result};
 use ee_sim::world::effect_store::tracer::Projectile;
 use ee_sim::world::effect_store::{EffectAction, EffectKey as EffectPtr, EffectStore, EffectTick, EffectUpdate};
 
@@ -39,10 +39,10 @@ pub trait ManagerHost {
     fn above_detail(&mut self, e: EffectPtr) -> bool;
     /// a load-time effect of a saved kind (0: a kind that has none)
     fn new_loaded(&mut self, kind: EffectKind, _sim_world: &ee_sim::World) -> EffectPtr;
-    fn load<F: EffectFile>(&mut self, e: EffectPtr, file: &mut F, sim_world: &mut ee_sim::World) -> i32;
-    fn save<F: EffectFile>(&mut self, e: EffectPtr, file: &mut F, sim_world: &mut ee_sim::World) -> i32;
+    fn load<F: FileIo>(&mut self, e: EffectPtr, file: &mut F, sim_world: &mut ee_sim::World) -> Result<()>;
+    fn save<F: FileIo>(&mut self, e: EffectPtr, file: &mut F, sim_world: &mut ee_sim::World) -> Result<()>;
     fn goals_update(&mut self, sim_world: &mut ee_sim::World);
-    fn goals_load<F: EffectFile>(&mut self, file: &mut F) -> i32;
+    fn goals_load<F: FileIo>(&mut self, file: &mut F) -> Result<()>;
     fn goals_repair(&mut self) -> i32;
 }
 
@@ -131,94 +131,58 @@ pub fn repair<S: StoreAccess, H: ManagerHost>(s: &mut S, h: &mut H, sim_world: &
 /// effect reads nothing more); an effect is added even when its load fails, under its own handle unless a save
 /// before 0.200 has none or one past the counter; then the goal markers and the destruction queue. Returns the
 /// first error.
-pub fn load<S: StoreAccess, H: ManagerHost, F: EffectFile>(
+pub fn load<S: StoreAccess, H: ManagerHost, F: FileIo>(
     s: &mut S,
     h: &mut H,
     file: &mut F,
     version: SaveVersion,
     sim_world: &mut ee_sim::World,
-) -> i32 {
+) -> Result<()> {
     // the original's local starts uninitialized (the counter of a failed read is garbage there)
-    let mut last: u32 = 0;
-    let mut result = file.read_u32(&mut last);
-    s.with(|s| s.set_last_handle(last));
-    if result != 0 {
-        return result;
-    }
-    let mut count: i32 = 0;
-    result = file.read_i32(&mut count);
-    if result != 0 {
-        return result;
-    }
-    let mut i: i32 = 0;
-    while i < count {
-        if result != 0 {
-            return result;
-        }
-        let mut kind: u32 = 0;
-        result = file.read_u32(&mut kind);
-        if result != 0 {
-            return result;
-        }
+    let last = file.read_u32();
+    s.with(|s| s.set_last_handle(last.unwrap_or(0)));
+    let last = last?;
+    for _ in 0..file.read_i32()? {
+        let kind = file.read_u32()?;
         let e = h.new_loaded(EffectKind(kind as i32), sim_world);
         if e != 0 {
-            result = h.load(e, file, sim_world);
+            let loaded = h.load(e, file, sim_world);
             let handle = h.handle(e);
             let new_handle = version <= SaveVersion::minor(0xc8) && (handle == NO_HANDLE || handle > last);
             let registration = h.loaded_registration(e);
             add_effect(s, h, e, new_handle, registration);
-        }
-        i += 1;
-    }
-    if result == 0 {
-        result = h.goals_load(file);
-        if result == 0 {
-            let mut queued: u32 = 0;
-            result = file.read_u32(&mut queued);
-            let mut j: u32 = 0;
-            while j < queued && result == 0 {
-                let mut handle: u32 = 0;
-                result = file.read_u32(&mut handle);
-                if result == 0 && handle != NO_HANDLE {
-                    s.with(|s| s.queue_destroy(handle));
-                }
-                j += 1;
-            }
+            loaded?;
         }
     }
-    result
+    h.goals_load(file)?;
+    for _ in 0..file.read_u32()? {
+        let handle = file.read_u32()?;
+        if handle != NO_HANDLE {
+            s.with(|s| s.queue_destroy(handle));
+        }
+    }
+    Ok(())
 }
 
 /// `Save`: the handle counter, the saved effects' count, each saved effect in handle order (its kind, then its own
 /// save: a write error can be overwritten by the next effect's result), the destruction queue.
-pub fn save<S: StoreAccess, H: ManagerHost, F: EffectFile>(
+pub fn save<S: StoreAccess, H: ManagerHost, F: FileIo>(
     s: &mut S,
     h: &mut H,
     file: &mut F,
     mut absent: Vec<super::effect_storm::ArchivedStorm>,
     sim_world: &mut ee_sim::World,
-) -> i32 {
-    let last = s.with(|s| s.last_handle());
-    let mut result = file.write_u32(last);
-    if result != 0 {
-        return result;
-    }
+) -> Result<()> {
+    file.write_u32(s.with(|s| s.last_handle()))?;
     let mut effects = Vec::new();
     let mut cursor: u64 = 0;
     while let Some((handle, e)) = s.with(|s| s.at_or_after(cursor)) {
         cursor = handle as u64 + 1;
         effects.push((handle, e));
     }
-    let mut count = absent.len() as i32;
-    for &(_, e) in &effects {
-        if h.saved(e) {
-            count = count.wrapping_add(1);
-        }
-    }
-    result = file.write_i32(count);
-    if result != 0 {
-        return result;
-    }
+    let saved = effects.iter().filter(|&&(_, e)| h.saved(e)).count();
+    file.write_i32((absent.len() + saved) as i32)?;
+    let mut result = Ok(());
     absent.sort_by_key(|storm| std::cmp::Reverse(storm.handle));
     for (handle, e) in effects {
         while absent.last().is_some_and(|storm| storm.handle < handle) {
@@ -228,25 +192,18 @@ pub fn save<S: StoreAccess, H: ManagerHost, F: EffectFile>(
             continue;
         }
         let kind = h.kind(e).0 as u32;
-        result = file.write_u32(kind);
-        if result == 0 {
-            result = h.save(e, file, sim_world);
-        }
+        result = file.write_u32(kind).and_then(|()| h.save(e, file, sim_world));
     }
     for storm in absent.into_iter().rev() {
         result = storm.save(file);
     }
-    if result == 0 {
-        let queued = s.with(|s| s.destroyed_len()) as u32;
-        result = file.write_u32(queued);
-        let mut i: u32 = 0;
-        while i < queued && result == 0 {
-            let handle = s.with(|s| s.destroyed_at(i as usize));
-            result = file.write_u32(handle);
-            i += 1;
-        }
+    result?;
+    let queued = s.with(|s| s.destroyed_len());
+    file.write_u32(queued as u32)?;
+    for i in 0..queued {
+        file.write_u32(s.with(|s| s.destroyed_at(i)))?;
     }
-    result
+    Ok(())
 }
 
 /// Drive the simulation's plan without holding store references across
@@ -278,6 +235,8 @@ pub fn update<S: StoreAccess, H: ManagerHost>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::gfx::effect_file_mock::TypedFile;
+    use ee_base::fs::Error;
     use std::collections::BTreeMap;
 
     fn destroy_queued(s: &mut Plain, h: &mut Host, sim_world: &mut ee_sim::World) -> i32 {
@@ -387,96 +346,27 @@ mod tests {
             }
             self.new_fx(Fx { kind: kind.0, saved: true, ..Fx::default() })
         }
-        fn load<F: EffectFile>(&mut self, e: EffectPtr, file: &mut F, _sim_world: &mut ee_sim::World) -> i32 {
-            let mut handle = 0;
-            let mut r = file.read_u32(&mut handle);
-            let mut data = 0;
-            if r == 0 {
-                r = file.read_u32(&mut data);
-            }
+        fn load<F: FileIo>(&mut self, e: EffectPtr, file: &mut F, _sim_world: &mut ee_sim::World) -> Result<()> {
             let f = self.fx.get_mut(&e).unwrap();
-            f.handle = handle;
-            f.data = data;
-            r
+            f.handle = file.read_u32()?;
+            f.data = file.read_u32()?;
+            Ok(())
         }
-        fn save<F: EffectFile>(&mut self, e: EffectPtr, file: &mut F, _sim_world: &mut ee_sim::World) -> i32 {
-            let f = self.fx[&e].clone();
-            let r = file.write_u32(f.handle);
-            if r != 0 {
-                return r;
-            }
+        fn save<F: FileIo>(&mut self, e: EffectPtr, file: &mut F, _sim_world: &mut ee_sim::World) -> Result<()> {
+            let f = &self.fx[&e];
+            file.write_u32(f.handle)?;
             file.write_u32(f.data)
         }
         fn goals_update(&mut self, _sim_world: &mut ee_sim::World) {
             self.log.push("goals".into());
         }
-        fn goals_load<F: EffectFile>(&mut self, file: &mut F) -> i32 {
-            let mut g = 0;
-            let r = file.read_i32(&mut g);
-            self.goals = g;
-            r
+        fn goals_load<F: FileIo>(&mut self, file: &mut F) -> Result<()> {
+            self.goals = file.read_i32()?;
+            Ok(())
         }
         fn goals_repair(&mut self) -> i32 {
             self.log.push("goals repair".into());
             self.goals
-        }
-    }
-
-    #[derive(Default)]
-    struct Mem {
-        items: Vec<(char, u32)>,
-        at: usize,
-        fail_at: Option<usize>,
-    }
-
-    impl Mem {
-        fn read(&mut self, ty: char) -> Result<u32, i32> {
-            if self.fail_at == Some(self.at) || self.at >= self.items.len() {
-                return Err(5);
-            }
-            let (t, v) = self.items[self.at];
-            assert_eq!(t, ty, "item {}", self.at);
-            self.at += 1;
-            Ok(v)
-        }
-        fn write(&mut self, ty: char, v: u32) -> i32 {
-            if self.fail_at == Some(self.items.len()) {
-                // one failure: the next write goes through
-                self.fail_at = None;
-                return 5;
-            }
-            self.items.push((ty, v));
-            0
-        }
-    }
-
-    impl EffectFile for Mem {
-        fn is_open(&mut self) -> bool {
-            true
-        }
-        fn read_u32(&mut self, v: &mut u32) -> i32 {
-            self.read('u').map(|x| *v = x).err().unwrap_or(0)
-        }
-        fn read_i32(&mut self, v: &mut i32) -> i32 {
-            self.read('i').map(|x| *v = x as i32).err().unwrap_or(0)
-        }
-        fn read_f32(&mut self, v: &mut f32) -> i32 {
-            self.read('f').map(|x| *v = f32::from_bits(x)).err().unwrap_or(0)
-        }
-        fn read_bool(&mut self, v: &mut bool) -> i32 {
-            self.read('b').map(|x| *v = x != 0).err().unwrap_or(0)
-        }
-        fn write_u32(&mut self, v: u32) -> i32 {
-            self.write('u', v)
-        }
-        fn write_i32(&mut self, v: i32) -> i32 {
-            self.write('i', v as u32)
-        }
-        fn write_f32(&mut self, v: f32) -> i32 {
-            self.write('f', v.to_bits())
-        }
-        fn write_bool(&mut self, v: bool) -> i32 {
-            self.write('b', v as u32)
         }
     }
 
@@ -661,8 +551,8 @@ mod tests {
                 radius: 3.,
                 intensity: 0.5,
             };
-            let mut file = Mem::default();
-            assert_eq!(save(&mut store, &mut host, &mut file, vec![archive], sim_world), 0);
+            let mut file = TypedFile::default();
+            assert_eq!(save(&mut store, &mut host, &mut file, vec![archive], sim_world), Ok(()));
             // The original serializer writes the graphic ID as signed
             // and the reader consumes exactly those four bytes unsigned.
             assert_eq!(
@@ -673,11 +563,11 @@ mod tests {
             file.at = 6;
             let mut record = state::EeGfxEffectRecord::new(kind);
             let mut base = state::EeGfxEffectLoaded::default();
-            assert_eq!(state::load_base(&mut record, &mut file, &mut base), 0);
+            assert_eq!(state::load_base(&mut record, &mut file, &mut base), Ok(()));
             assert_eq!((record.handle, base.graphic_effect_id, base.unit_id), (2, graphic_id as u32, u32::MAX));
-            assert_eq!(state::load_3d(&mut record, &mut file), 0);
+            assert_eq!(state::load_3d(&mut record, &mut file), Ok(()));
             let mut lists = storm::EeGfxStormLists::default();
-            assert_eq!(storm::load_storm(&mut record, &mut lists, &mut file), 0);
+            assert_eq!(storm::load_storm(&mut record, &mut lists, &mut file), Ok(()));
             assert_eq!(lists.tiles, tiles);
             assert_eq!((record.storm.center_x, record.storm.center_y, record.storm.intensity), (1, 2, 0.5));
             assert_eq!(&file.items[file.at..], &[('u', 6), ('u', 3), ('u', 0), ('u', 1), ('u', 1)]);
@@ -698,8 +588,8 @@ mod tests {
         h.fx.get_mut(&c).unwrap().data = 33;
         s.0.queue_destroy(9);
         s.0.queue_destroy(2);
-        let mut f = Mem::default();
-        assert_eq!(save(&mut s, &mut h, &mut f, Vec::new(), sim_world), 0);
+        let mut f = TypedFile::default();
+        assert_eq!(save(&mut s, &mut h, &mut f, Vec::new(), sim_world), Ok(()));
         assert_eq!(
             f.items,
             vec![
@@ -720,7 +610,7 @@ mod tests {
         f.items.insert(8, ('i', 0));
         let mut t = Plain(EffectStore::new());
         let mut g = Host::default();
-        assert_eq!(load(&mut t, &mut g, &mut f, SaveVersion::minor(0x10c), sim_world), 0);
+        assert_eq!(load(&mut t, &mut g, &mut f, SaveVersion::minor(0x10c), sim_world), Ok(()));
         assert_eq!(t.0.last_handle(), 3);
         let l = list(&t);
         assert_eq!(
@@ -735,7 +625,7 @@ mod tests {
     fn old_saves_give_handles_anew_and_errors_stop_the_load() {
         let sim_world = &mut ee_sim::World::new();
         // 0.200 and before: an effect without a handle or past the counter takes a new one
-        let file = |items: Vec<(char, u32)>| Mem { items, ..Mem::default() };
+        let file = |items: Vec<(char, u32)>| TypedFile { items, ..TypedFile::default() };
         // two effects (no handle; handle 9 past the counter 5), then kind 0x11, which has no load-time effect and
         // reads nothing more, then the goal markers and a queue of one handle 0 (not queued)
         let items2 = vec![
@@ -754,7 +644,7 @@ mod tests {
         ];
         let mut s = Plain(EffectStore::new());
         let mut h = Host::default();
-        assert_eq!(load(&mut s, &mut h, &mut file(items2.clone()), SaveVersion::minor(0xc8), sim_world), 0);
+        assert_eq!(load(&mut s, &mut h, &mut file(items2.clone()), SaveVersion::minor(0xc8), sim_world), Ok(()));
         let got: Vec<_> = list(&s).iter().map(|e| (h.fx[e].kind, h.fx[e].handle)).collect();
         assert_eq!(got, vec![(4, 7), (4, 6)]);
         assert_eq!(s.0.last_handle(), 7);
@@ -762,19 +652,22 @@ mod tests {
         // later saves keep the handles
         let mut s = Plain(EffectStore::new());
         let mut h = Host::default();
-        assert_eq!(load(&mut s, &mut h, &mut file(items2), SaveVersion::minor(0xc9), sim_world), 0);
+        assert_eq!(load(&mut s, &mut h, &mut file(items2), SaveVersion::minor(0xc9), sim_world), Ok(()));
         let got: Vec<_> = list(&s).iter().map(|e| (h.fx[e].kind, h.fx[e].handle)).collect();
         assert_eq!(got, vec![(4, 9), (4, 0)]);
         // an effect's failed load: it is still added, and the load stops there
         let mut s = Plain(EffectStore::new());
         let mut h = Host::default();
         let mut f = file(vec![('u', 5), ('i', 2), ('u', 4), ('u', 3)]);
-        assert_eq!(load(&mut s, &mut h, &mut f, SaveVersion::minor(0x10c), sim_world), 5);
+        assert_eq!(load(&mut s, &mut h, &mut f, SaveVersion::minor(0x10c), sim_world), Err(Error::EndOfFile));
         assert_eq!(s.0.list_len(), 1);
         // a failed counter read still sets the counter (to the local's value)
         let mut s = Plain(EffectStore::new());
         s.0.set_last_handle(9);
-        assert_eq!(load(&mut s, &mut h, &mut file(vec![]), SaveVersion::minor(0x10c), sim_world), 5);
+        assert_eq!(
+            load(&mut s, &mut h, &mut file(vec![]), SaveVersion::minor(0x10c), sim_world),
+            Err(Error::EndOfFile)
+        );
         assert_eq!(s.0.last_handle(), 0);
         // a negative count loads nothing and goes on to the goals
         let mut s = Plain(EffectStore::new());
@@ -786,7 +679,7 @@ mod tests {
                 SaveVersion::minor(0x10c),
                 sim_world
             ),
-            0
+            Ok(())
         );
     }
 
@@ -798,12 +691,12 @@ mod tests {
         made(&mut s, &mut h, 4, sim_world);
         made(&mut s, &mut h, 5, sim_world);
         // the first effect's kind write fails; the second's succeed: the save goes on to the queue
-        let mut f = Mem { fail_at: Some(2), ..Mem::default() };
-        assert_eq!(save(&mut s, &mut h, &mut f, Vec::new(), sim_world), 0);
+        let mut f = TypedFile { fail_at: Some(2), ..TypedFile::default() };
+        assert_eq!(save(&mut s, &mut h, &mut f, Vec::new(), sim_world), Ok(()));
         assert_eq!(f.items, vec![('u', 2), ('i', 2), ('u', 5), ('u', 2), ('u', 0), ('u', 0)]);
         // the last effect's error stops it before the queue
-        let mut f = Mem { fail_at: Some(5), ..Mem::default() };
-        assert_eq!(save(&mut s, &mut h, &mut f, Vec::new(), sim_world), 5);
+        let mut f = TypedFile { fail_at: Some(5), ..TypedFile::default() };
+        assert_eq!(save(&mut s, &mut h, &mut f, Vec::new(), sim_world), Err(Error::Failed));
         assert_eq!(f.items.len(), 5);
     }
 }

@@ -692,7 +692,7 @@ impl AttackSearch {
             crate::astar::pm_entry::find_path_visited(
                 owner,
                 Some(unit),
-                MapHandle::opt_u64(path.map),
+                path.map,
                 path.from,
                 path.to,
                 path.window,

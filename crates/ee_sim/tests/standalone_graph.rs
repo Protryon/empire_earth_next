@@ -202,6 +202,7 @@ fn restored_graph_request_reaches_the_neighbor_across_a_straight_edge() {
                 sim_world,
             )
             .request()
+            .unwrap()
         });
         let mut tick = store.update(|sim_world| pm::PathUpdate::begin(&store, sim_world).unwrap());
         assert!(store.update(|sim_world| tick.run(sim_world).is_none()), "isolated routes need no sector repair");
@@ -280,6 +281,7 @@ fn released_lookup_grids_preserve_pending_path_hashes_and_sparse_queries() {
                     sim_world,
                 )
                 .request()
+                .unwrap()
             });
             let pending =
                 StormSchedule::default().checkpoint_with_requests(&store, weather_key(1), &[(1, request)]).unwrap();

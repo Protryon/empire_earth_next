@@ -1,4 +1,4 @@
--- TEST ONLY: the wall, gate, lock, tribute, trade and diplomacy commands (docs/AI_LUA_UNITS.md §3.3). Needs the test
+-- TEST ONLY: the wall, gate, lock, tribute, trade and diplomacy commands (docs/Ai/AI_LUA_UNITS.md §3.3). Needs the test
 -- folder as EE_AI_SCRIPTS (sim_bench --ai-scripts tests/ai_units --env EE_AI_NEXT_SCRIPT=commands).
 --
 -- At 30 s three citizens lay a palisade of 7 tiles 6 tiles east of the town; from 90 s on, every 10 s, a gate is tried

@@ -1,4 +1,4 @@
--- Drop sites that touch their resource (docs/AI_RESEARCH.md §8.51; the owner: every settlement and granary directly
+-- Drop sites that touch their resource (docs/Ai/AI_RESEARCH.md §8.51; the owner: every settlement and granary directly
 -- touches its patch, mine or forest, so the gatherers never walk). The placement is policy, so it lives here, on the
 -- per-unit interface: the resource units' tiles and footprints (ai.resources, ai.unit, ai.class), the game's own
 -- legality (ai.can_place: no AI margin), and the build at that exact tile (ai.build); the C++ build verb's near=site

@@ -22,7 +22,7 @@ pub(super) fn repair_contacts(world: &mut World, unit: UnitId, saved: &NativeCom
         if !peer.is_complex_alloc()
             || peer.rts.mObjectKind.mValue != EE_OBJECT_COMPLEX_UNIT
             || peer.rts.mUnitID != id
-            || UnitLookup::Live.resolve_in(world, id) as u64 != peer.as_handle()
+            || UnitLookup::Live.resolve_in(world, id) != peer.key()
         {
             return Err("invalid native contact");
         }
@@ -50,14 +50,14 @@ mod tests {
     use super::*;
     use crate::world::Unit;
 
-    fn register(world: &mut World, id: u32) -> (UnitId, u64) {
+    fn register(world: &mut World, id: u32) -> (UnitId, crate::ids::UnitHandle) {
         let mut unit = Box::new(Unit::new(true));
         unit.rts.mUnitID = id;
         unit.rts.mIsValid = true;
         unit.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
-        let (key, handle) = world.units_mut().insert(unit, false);
+        let (key, handle) = world.units_mut().insert_unit(unit, false);
         world.units_mut().register_saved_id(SavedUnitId::new(id), key);
-        world.unit_ids.register(id, handle as usize);
+        world.unit_ids.register(id, handle);
         (key, handle)
     }
 
@@ -104,7 +104,7 @@ mod tests {
         let (peer, handle) = register(&mut world, 2);
         assert!(repair_contacts(&mut world, unit, &record(2, vec![2, 77])).is_err());
         assert!(repair_contacts(&mut world, unit, &record(77, vec![2])).is_err());
-        assert!(world.unit_ids.unregister(2, handle as usize));
+        assert!(world.unit_ids.unregister(2, handle));
         assert!(repair_contacts(&mut world, unit, &record(u32::MAX, vec![2])).is_err());
         assert_eq!(world.units().holders(peer), Some(1));
         assert!(world.units().get(unit).unwrap().contacts().is_empty());

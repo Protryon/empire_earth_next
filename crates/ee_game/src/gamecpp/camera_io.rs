@@ -155,7 +155,7 @@ pub(crate) fn unit(
     }
     {
         let w = sim_world;
-        ee_sim::units::ffi::UnitLookup::Live.resolve_in(w, id)
+        ee_sim::ids::UnitHandle::opt_raw(ee_sim::units::ffi::UnitLookup::Live.resolve_in(w, id))
     }
 }
 
@@ -277,7 +277,9 @@ pub(crate) fn swap_unit(
     let mut host = CameraIoHost::new(sim_world, owner, targets);
     let (a, b) = {
         let w = &*sim_world;
-        let resolve = |slot| ee_sim::units::ffi::UnitLookup::Live.resolve_in(w, targets.unit(slot));
+        let resolve = |slot| {
+            ee_sim::ids::UnitHandle::opt_raw(ee_sim::units::ffi::UnitLookup::Live.resolve_in(w, targets.unit(slot)))
+        };
         (resolve(EE_APP_CAMERA_UNIT_A), resolve(EE_APP_CAMERA_UNIT_B))
     };
     if b == old && a == old {
@@ -385,7 +387,7 @@ impl<'a> CameraIoHost<'a> {
         if id == EE_APP_CAMERA_NO_UNIT {
             return 0;
         }
-        ee_sim::units::ffi::UnitLookup::Live.resolve_in(sim_world, id)
+        ee_sim::ids::UnitHandle::opt_raw(ee_sim::units::ffi::UnitLookup::Live.resolve_in(sim_world, id))
     }
 
     fn read_active<R>(
@@ -907,7 +909,8 @@ mod reading_tests {
         let callback = |is_ref: bool, id: u32, handle: usize, sim_world: &mut ee_sim::World| {
             // Verify the callback sees the same live generation.
             assert_ne!(handle, 0);
-            let verified = ee_sim::units::ffi::UnitLookup::Live.resolve_in(sim_world, id);
+            let verified =
+                ee_sim::ids::UnitHandle::opt_raw(ee_sim::units::ffi::UnitLookup::Live.resolve_in(sim_world, id));
             assert_eq!(verified, handle);
             *counts.borrow_mut().entry((id, handle)).or_default() += if is_ref { 1 } else { -1 };
             if !is_ref && id == shared_id && !switched.replace(true) {

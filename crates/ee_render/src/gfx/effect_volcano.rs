@@ -11,12 +11,13 @@
 
 use crate::gestate::{BlendFactor, ZBufferMode};
 use crate::gfx::effect_kinds::EffectKind;
+use ee_base::fs::{Error, FileIo, Result};
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 use ee_base::random::float_to_long;
 
 use crate::gfx::draw_list::DrawList;
 use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts, Effect3DHost, NOT_SHOWN};
-use crate::gfx::effect_state::{load_point, save_point, EeGfxEffectRecord, EffectFile};
+use crate::gfx::effect_state::{load_point, save_point, EeGfxEffectRecord};
 use crate::gfx::lighting::EeGfxLighting;
 use crate::gfx::mesh::{EeGfxMeshTriangle, EeGfxMeshVertex};
 use crate::gfx::raster::EeGfxModel;
@@ -262,97 +263,55 @@ pub fn volcano<H: Effect3DHost>(
 }
 
 /// `GERectangle::Load` of the area's edges.
-pub(crate) fn load_area<F: EffectFile>(f: &mut F, a: &mut EeGfxVolcanoArea) -> i32 {
+pub(crate) fn load_area<F: FileIo>(f: &mut F, a: &mut EeGfxVolcanoArea) -> Result<()> {
     if !f.is_open() {
-        return 4; // kErrorNotOpen
+        return Err(Error::NotOpen);
     }
-    let mut res = f.read_f32(&mut a.left);
-    if res == OK {
-        res = f.read_f32(&mut a.top);
-        if res == OK {
-            res = f.read_f32(&mut a.right);
-            if res == OK {
-                res = f.read_f32(&mut a.bottom);
-            }
-        }
-    }
-    res
+    a.left = f.read_f32()?;
+    a.top = f.read_f32()?;
+    a.right = f.read_f32()?;
+    a.bottom = f.read_f32()?;
+    Ok(())
 }
 
 /// `GERectangle::Save` of the area's edges.
-pub(crate) fn save_area<F: EffectFile>(f: &mut F, a: &EeGfxVolcanoArea) -> i32 {
+pub(crate) fn save_area<F: FileIo>(f: &mut F, a: &EeGfxVolcanoArea) -> Result<()> {
     if !f.is_open() {
-        return 4; // kErrorNotOpen
+        return Err(Error::NotOpen);
     }
-    let mut res = f.write_f32(a.left);
-    if res == OK {
-        res = f.write_f32(a.top);
-        if res == OK {
-            res = f.write_f32(a.right);
-            if res == OK {
-                res = f.write_f32(a.bottom);
-            }
-        }
-    }
-    res
+    f.write_f32(a.left)?;
+    f.write_f32(a.top)?;
+    f.write_f32(a.right)?;
+    f.write_f32(a.bottom)
 }
 
 /// `Load` (0x500b46) and `Save` (0x500bf7) after `EEEffect3D`'s, whose result both ignore: the area, centre, growth,
 /// time left, rise timer and grown flag; the first error. The load loads the media (its result ignored) and marks
 /// the mesh for reshaping.
-pub fn volcano_file<H: Effect3DHost, F: EffectFile>(
+pub fn volcano_file<H: Effect3DHost, F: FileIo>(
     load: bool,
     r: &mut EeGfxEffectRecord,
     f: &mut F,
     h: &mut H,
-) -> i32 {
+) -> Result<()> {
     let v = &mut r.volcano;
     if load {
         h.load_media();
         v.done = false;
-        let mut res = load_area(f, &mut v.area);
-        if res != OK {
-            return res;
-        }
-        res = load_point(f, &mut v.area.center);
-        if res != OK {
-            return res;
-        }
-        res = f.read_f32(&mut v.growth);
-        if res != OK {
-            return res;
-        }
-        res = f.read_i32(&mut v.time_left);
-        if res != OK {
-            return res;
-        }
-        res = f.read_i32(&mut v.time);
-        if res == OK {
-            res = f.read_bool(&mut v.grown);
-        }
-        res
+        load_area(f, &mut v.area)?;
+        v.area.center = load_point(f)?;
+        v.growth = f.read_f32()?;
+        v.time_left = f.read_i32()?;
+        v.time = f.read_i32()?;
+        v.grown = f.read_bool()?;
+        Ok(())
     } else {
-        let mut res = save_area(f, &v.area);
-        if res != OK {
-            return res;
-        }
-        res = save_point(f, &v.area.center);
-        if res != OK {
-            return res;
-        }
-        res = f.write_f32(v.growth);
-        if res != OK {
-            return res;
-        }
-        res = f.write_i32(v.time_left);
-        if res != OK {
-            return res;
-        }
-        res = f.write_i32(v.time);
-        if res == OK {
-            res = f.write_bool(v.grown);
-        }
-        res
+        save_area(f, &v.area)?;
+        save_point(f, &v.area.center)?;
+        f.write_f32(v.growth)?;
+        f.write_i32(v.time_left)?;
+        f.write_i32(v.time)?;
+        f.write_bool(v.grown)
     }
 }
 

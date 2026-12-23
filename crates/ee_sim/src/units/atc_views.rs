@@ -125,7 +125,7 @@ pub(super) fn kill(owner: &dyn GameWorld, unit: UnitId, complex: bool, sim_world
     if complex {
         super::cu_body::kill(&mut super::cu_body::game::Game::for_owner(owner), handle, true, false, false, sim_world);
     } else {
-        super::eu_body::game::kill_in(owner, crate::ids::UnitHandle::opt_u64(handle), true, false, false, sim_world);
+        super::eu_body::game::kill_in(owner, handle, true, false, false, sim_world);
     }
 }
 #[cfg(not(test))]

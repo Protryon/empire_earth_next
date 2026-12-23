@@ -7,6 +7,7 @@ use crate::astar::{
     pm, request,
     world_view::search_terrain,
 };
+use crate::ids::PathRequestId;
 use crate::world::game_hooks::WorldStore;
 use ee_base::fs::{Error, FsFile, FsWrite, MemoryBuffer, Result};
 
@@ -29,7 +30,8 @@ impl External {
         world: &crate::World,
     ) -> Result<Self> {
         let active = if let Some(node) = node {
-            let (kind, revs) = GraphSearch::plain_budget(world, node.graph_machine).ok_or(Error::Failed)?;
+            let machine = node.graph_machine.ok_or(Error::Failed)?;
+            let (kind, revs) = GraphSearch::plain_budget(world, machine).ok_or(Error::Failed)?;
             Some(Plan { kind, revs, passes: node.passes })
         } else {
             None
@@ -128,7 +130,7 @@ impl External {
         Ok(Self { key, record, active })
     }
 
-    pub fn issue(self, store: &WorldStore, sim_world: &mut crate::World) -> Result<u64> {
+    pub fn issue(self, store: &WorldStore, sim_world: &mut crate::World) -> Result<PathRequestId> {
         let Some(plan) = self.active else {
             return pm::restore_completed(store, self.record, sim_world).ok_or(Error::Failed);
         };
@@ -147,11 +149,10 @@ impl External {
             },
             sim_world,
         )
-        .request();
-        if handle == 0 || !pm::replay_graph(store, handle, Some(plan.passes), sim_world) {
-            if handle != 0 {
-                request::cancel_and_release(store, handle, sim_world);
-            }
+        .request()
+        .ok_or(Error::Failed)?;
+        if !pm::replay_graph(store, handle, Some(plan.passes), sim_world) {
+            request::cancel_and_release(store, handle, sim_world);
             return Err(Error::Failed);
         }
         Ok(handle)

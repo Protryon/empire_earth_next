@@ -124,7 +124,7 @@ lockstep (EEPhysics::DrainInput: the same in multiplayer and replays), and `EE-G
 human's selection changes. The verbs and fields are in `include/ee/EEGameLog.h`. It only reads; the sim (no game
 log) is unchanged by it. Off in the headless simulation.
 
-**AI decision trace and benchmark** (docs/AI_RESEARCH.md stage 0). `EE_AI_TRACE=1` in the environment makes the
+**AI decision trace and benchmark** (docs/Ai/AI_RESEARCH.md stage 0). `EE_AI_TRACE=1` in the environment makes the
 game write one `EE-AI` debug string per computer-player decision (`ee/EECPTrace.h`); `EE_AI_CHEATS` keeps only the
 named AI cheats (`none` turns every one off; sets separated by `/` go to the players in turn from player 1, the idle
 human, so `none/all` makes p2 cheat and p3 honest; TEST ONLY). `EE_AI_DEMAND` (`0`, `1`, or per player
@@ -193,8 +193,10 @@ python -I tools/harness/slot.py run --owner <branch> -- python -I tools/harness/
   page, out of the game (its LAN session ended). `--chat-smoke`: a staging chat line each way.
   `--password-join`: a wrong password first (the refusal's message box), then the right one.
   `--share-file saved`: after the play the host saves the game (`GateShare`), both leave through the summary, and the
-  host hosts a second game that plays the save. The joiner, on a second stage and with its own copy deleted, gets the
-  file from the host's pocket lobby; after the launch its file must equal the host's, and both play again.
+  host hosts a second game that plays the save. The joiner, on a second stage and with another file of that name, gets
+  the file from the host's pocket lobby; after the launch its file must equal the host's, its own must be there as
+  `GateShare (2).ees`, and both play again. `--joiner-orders`: the joiner's units gather and walk before the play, and
+  both ends' game logs must hold the same orders, all the joiner's.
   `--mod-map`: the host chooses a random map and a map size (240 tiles) of a mod that the run stages; both machines
   must have a map of that size.
 - The fixture's line, from the LAN page's lobby service (`lan_protocol_live::lannet_line`; parsed by

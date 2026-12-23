@@ -12,7 +12,6 @@ mod archive;
 pub mod archive_obj;
 mod chunk;
 pub mod cppobj;
-pub mod effect_file;
 pub mod error;
 pub mod field_io;
 mod file;

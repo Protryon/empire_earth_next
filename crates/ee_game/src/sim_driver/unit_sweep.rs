@@ -1,6 +1,6 @@
 //! Five-minute EE-SIM unit exercise. Each gameplay command runs after
 //! the read that chose it, so placement and production can reenter.
-use ee_sim::ids::UnitClassHandle;
+use ee_sim::ids::{PlayerHandle, UnitClassHandle, UnitHandle};
 use ee_sim::units::{
     sweep_game::UnitSweepHost,
     unit_sweep::{ring_tiles, Command, Orders, ProducerPlans, Production},
@@ -14,11 +14,11 @@ trait PlacementHost {
         player_id: i32,
         tile: (i64, i64),
         sim_world: &mut ee_sim::World,
-    ) -> u64;
-    fn add_pending(&mut self, player: u64, sim_world: &mut ee_sim::World);
+    ) -> Option<UnitHandle>;
+    fn add_pending(&mut self, player: PlayerHandle, sim_world: &mut ee_sim::World);
     fn flush_placements(&mut self, sim_world: &mut ee_sim::World);
-    fn finish(&mut self, unit: u64, sim_world: &mut ee_sim::World);
-    fn place_on_ground(&mut self, world: &mut ee_sim::World, unit: u64);
+    fn finish(&mut self, unit: Option<UnitHandle>, sim_world: &mut ee_sim::World);
+    fn place_on_ground(&mut self, world: &mut ee_sim::World, unit: UnitHandle);
 }
 
 impl PlacementHost for UnitSweepHost<'_> {
@@ -28,8 +28,8 @@ impl PlacementHost for UnitSweepHost<'_> {
         player_id: i32,
         (x, y): (i64, i64),
         sim_world: &mut ee_sim::World,
-    ) -> u64 {
-        ee_sim::ids::UnitHandle::opt_u64(ee_sim::units::uck_dispatch::game::create_unit(
+    ) -> Option<UnitHandle> {
+        ee_sim::units::uck_dispatch::game::create_unit(
             self.0,
             Some(class),
             None,
@@ -37,27 +37,19 @@ impl PlacementHost for UnitSweepHost<'_> {
             player_id,
             false,
             sim_world,
-        ))
+        )
     }
-    fn add_pending(&mut self, player: u64, sim_world: &mut ee_sim::World) {
-        if let Some(player) = ee_sim::ids::PlayerHandle::from_u64(player) {
-            ee_sim::units::player_units::add_pending_units(self.0, player, false, true, sim_world);
-        }
+    fn add_pending(&mut self, player: PlayerHandle, sim_world: &mut ee_sim::World) {
+        ee_sim::units::player_units::add_pending_units(self.0, player, false, true, sim_world);
     }
     fn flush_placements(&mut self, sim_world: &mut ee_sim::World) {
         ee_sim::units::placement::flush_in(self.0, sim_world);
     }
-    fn finish(&mut self, unit: u64, sim_world: &mut ee_sim::World) {
-        ee_sim::units::cu_body::game::set_built(
-            self.0,
-            ee_sim::ids::UnitHandle::from_u64(unit),
-            true,
-            false,
-            sim_world,
-        );
+    fn finish(&mut self, unit: Option<UnitHandle>, sim_world: &mut ee_sim::World) {
+        ee_sim::units::cu_body::game::set_built(self.0, unit, true, false, sim_world);
     }
-    fn place_on_ground(&mut self, world: &mut ee_sim::World, unit: u64) {
-        ee_sim::units::cu_more::game::place_unit_on_ground(world, ee_sim::ids::UnitHandle::from_u64(unit));
+    fn place_on_ground(&mut self, world: &mut ee_sim::World, unit: UnitHandle) {
+        ee_sim::units::cu_more::game::place_unit_on_ground(world, Some(unit));
     }
 }
 /// Class `class`'s new unit at (x, y) for `player`: its id first (the player's insert gives it: finishing it
@@ -67,30 +59,22 @@ fn create(
     h: &mut impl PlacementHost,
     owner: &dyn GameWorld,
     class: UnitClassHandle,
-    player: u64,
+    player: PlayerHandle,
     (x, y): (i64, i64),
     sim_world: &mut ee_sim::World,
 ) -> i64 {
     let player_id = {
         let world = &*sim_world;
-        world
-            .player_id_of_addr(player as usize)
-            .and_then(|slot| world.player(slot))
-            .map_or(0, |pl| pl.rts.mPlayerID as i32)
+        world.player_id_of_addr(player).and_then(|slot| world.player(slot)).map_or(0, |pl| pl.rts.mPlayerID as i32)
     };
-    let unit = h.create_unit(class, player_id, (x, y), sim_world);
-    if unit == 0 {
-        return 0;
-    }
+    let Some(unit) = h.create_unit(class, player_id, (x, y), sim_world) else { return 0 };
     h.add_pending(player, sim_world);
     h.flush_placements(sim_world);
     // Placement and completion can both change the arena. Resolve the unit
     // after the flush, release the borrow, then finish it before grounding it.
     let placed = {
         let world = &*sim_world;
-        UnitView::from_world_handle(world, unit)
-            .filter(UnitView::has_tile_node)
-            .map(|u| ee_sim::ids::UnitHandle::opt_u64(u.complex_key_in(world)))
+        UnitView::from_world_handle(world, unit).filter(UnitView::has_tile_node).map(|u| u.complex_key_in(world))
     };
     if let Some(producer) = placed {
         h.finish(producer, sim_world);
@@ -112,9 +96,11 @@ fn produce(
     let player = {
         let world = &*sim_world;
         let id = world.units().get_by_handle(request.producer.unit).and_then(|u| u.rts.mPlayer);
-        id.map_or(0, |pid| world.player_handle(pid))
+        id.and_then(|pid| world.player_key(pid))
     };
-    h.add_pending(player, sim_world);
+    if let Some(player) = player {
+        h.add_pending(player, sim_world);
+    }
     h.flush_placements(sim_world);
     done
 }
@@ -122,7 +108,7 @@ fn produce(
 fn find_spot(
     owner: &dyn GameWorld,
     world: WorldView<'_>,
-    player: u64,
+    player: PlayerHandle,
     ty: i64,
     (cx, cy): (i64, i64),
     sim_world: &ee_sim::World,
@@ -135,7 +121,7 @@ fn find_spot(
             && map.tile(x, y).is_some()
             && ee_sim::units::uu_ffi::can_build_at(
                 owner,
-                ee_sim::ids::PlayerHandle::from_u64(player),
+                Some(player),
                 ty as i32,
                 [x as i32, y as i32],
                 true,
@@ -149,9 +135,9 @@ fn make_producers(
     owner: &dyn GameWorld,
     world: Header,
     producers: &mut [u32; 5],
-    player: u64,
+    player: PlayerHandle,
     sim_world: &mut ee_sim::World,
-) -> u64 {
+) -> Option<UnitHandle> {
     // The anchor is chosen once. A placement may change its position or
     // remove it, so revalidate it before planning another producer.
     let mut pending = ProducerPlans::default();
@@ -199,29 +185,24 @@ impl UnitSweep {
         if producers.len() < n {
             producers.resize(n, [0; 5]);
         }
-        let mut anchors = vec![0u64; n];
+        let mut anchors = vec![None; n];
         for (p, a) in anchors.iter_mut().enumerate().skip(1) {
-            let Some(player) = world.of(sim_world).player_handle(p) else { continue };
+            let Some(player) = world.of(sim_world).player_key(p) else { continue };
             *a = make_producers(h, owner, world, &mut producers[p], player, sim_world);
         }
         let (mut made, mut failed) = (0, 0);
         let mut class_count = None;
         for p in 1..n {
-            if anchors[p] == 0 {
-                continue;
-            }
-            let Some(player) = world.of(sim_world).player_handle(p) else { continue };
+            let Some(anchor) = anchors[p] else { continue };
+            let Some(player) = world.of(sim_world).player_key(p) else { continue };
             let mut q = p;
             loop {
                 q = if q + 1 < n { q + 1 } else { 1 };
-                if q == p || anchors[q] != 0 {
+                if q == p || anchors[q].is_some() {
                     break;
                 }
             }
-            if q == p {
-                continue;
-            }
-            let town = anchors[q];
+            let Some(town) = anchors[q].filter(|_| q != p) else { continue };
             // Freeze the class range for the sweep and targets for this player.
             // No callback precedes the first candidate scan. Subsequent scans
             // still resolve each class and producer afresh after every order.
@@ -235,7 +216,7 @@ impl UnitSweep {
                         Orders::start(w, (p + usize::from(odd_sweep)) & 1, end, &producers[q], town)
                     });
                     let Some(view) = PlayerView::from_world_handle(w, player) else { break };
-                    cursor.next(w, view, anchors[p], &producers[p], pending.take(), &mut failed)
+                    cursor.next(w, view, anchor, &producers[p], pending.take(), &mut failed)
                 };
                 match step {
                     None => break,
@@ -261,8 +242,8 @@ impl UnitSweep {
 fn completion_runs_after_placement_and_before_grounding() {
     use ee_sim::world::game_hooks::WorldStore;
     struct Placement {
-        unit: u64,
-        player: u64,
+        unit: UnitHandle,
+        player: PlayerHandle,
         placed: bool,
     }
     impl PlacementHost for Placement {
@@ -272,11 +253,11 @@ fn completion_runs_after_placement_and_before_grounding() {
             player_id: i32,
             tile: (i64, i64),
             _sim_world: &mut ee_sim::World,
-        ) -> u64 {
+        ) -> Option<UnitHandle> {
             assert_eq!((class.raw_u64(), player_id, tile), (1, 2, (3, 4)));
-            self.unit
+            Some(self.unit)
         }
-        fn add_pending(&mut self, player: u64, _sim_world: &mut ee_sim::World) {
+        fn add_pending(&mut self, player: PlayerHandle, _sim_world: &mut ee_sim::World) {
             assert_eq!(player, self.player);
         }
         fn flush_placements(&mut self, sim_world: &mut ee_sim::World) {
@@ -286,8 +267,8 @@ fn completion_runs_after_placement_and_before_grounding() {
                 u.rts.mTileNode = ee_sim::ids::TileNodeHandle::from_u64(u64::from(self.placed));
             }
         }
-        fn finish(&mut self, complex: u64, sim_world: &mut ee_sim::World) {
-            assert_eq!(complex, self.unit);
+        fn finish(&mut self, complex: Option<UnitHandle>, sim_world: &mut ee_sim::World) {
+            assert_eq!(complex, Some(self.unit));
             {
                 let w = &mut *sim_world;
                 let u = w.units_mut().get_by_handle_mut(complex).unwrap();
@@ -295,7 +276,7 @@ fn completion_runs_after_placement_and_before_grounding() {
                 u.rts.mUnitID += 1;
             }
         }
-        fn place_on_ground(&mut self, world: &mut ee_sim::World, unit: u64) {
+        fn place_on_ground(&mut self, world: &mut ee_sim::World, unit: UnitHandle) {
             assert_eq!(unit, self.unit);
             assert_eq!(world.units().get_by_handle(unit).unwrap().rts.mUnitID, if self.placed { 8 } else { 7 });
         }
@@ -305,11 +286,11 @@ fn completion_runs_after_placement_and_before_grounding() {
     p.rts.mPlayerID = 2;
     let slot = ee_sim::ids::PlayerId::new(2).unwrap();
     world.set_player(slot, p);
-    let player = world.player_handle(slot);
+    let player = world.player_key(slot).unwrap();
     let mut u = Box::new(ee_sim::world::unit::Unit::new(true));
     u.rts.mObjectKind.mValue = ee_sim::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     u.rts.mUnitID = 7;
-    let (id, unit) = world.units_mut().insert(u, false);
+    let (id, unit) = world.units_mut().insert_unit(u, false);
     world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
     let owner = WorldStore::new(world);
     let mut host = Placement { unit, player, placed: false };

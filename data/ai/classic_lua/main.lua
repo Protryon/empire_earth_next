@@ -1,5 +1,5 @@
 -- The classic computer player in Lua: a port of the original's managers (src/Empire Earth/AI Thread/EEComputerPlayer
--- and the EECP* managers) on the per-unit interface (docs/AI_LUA_UNITS.md). ORIGIN in this folder maps every C++ file
+-- and the EECP* managers) on the per-unit interface (docs/Ai/AI_LUA_UNITS.md). ORIGIN in this folder maps every C++ file
 -- to its module here (PORTED / PARTLY / ENGINE / NOT STARTED) and lists the deviations. require("classic_lua.main").
 --
 -- The personality and the difficulty come from the rules data, as for the C++ classic: ai.tuning() (aipersonalities

@@ -8,7 +8,7 @@ use crate::gfx::effect_confirm::{EeGfxConfirmGoal, EeGfxConfirmUnit};
 use crate::gfx::effect_glow::{EeGfxGlowArea, EeGfxGlowPlace, EeGfxGlowSetUp};
 use crate::gfx::effect_icons::EeGfxIconUnit;
 use crate::gfx::effect_sprite::EeGfx2DPoint;
-use crate::gfx::effect_state::{EeGfxParticleTick, EffectFile};
+use crate::gfx::effect_state::EeGfxParticleTick;
 use crate::gfx::effect_vent::EeGfxFrames;
 use crate::gfx::raster::EeGfxModel;
 
@@ -102,58 +102,5 @@ impl Effect2DHost for Host {
     }
     fn particle_tick(&mut self, _at: Ge3DPoint) -> EeGfxParticleTick {
         self.tick
-    }
-}
-
-/// A file of tagged 32-bit values (a read of the wrong type or past the end fails with 3).
-#[derive(Default)]
-pub struct Mem {
-    pub items: Vec<(char, u32)>,
-    pub at: usize,
-}
-
-impl Mem {
-    fn read(&mut self, t: char) -> Result<u32, i32> {
-        match self.items.get(self.at) {
-            Some(&(k, v)) if k == t => {
-                self.at += 1;
-                Ok(v)
-            }
-            _ => Err(3),
-        }
-    }
-}
-
-impl EffectFile for Mem {
-    fn is_open(&mut self) -> bool {
-        true
-    }
-    fn read_u32(&mut self, v: &mut u32) -> i32 {
-        self.read('u').map(|x| *v = x).err().unwrap_or(0)
-    }
-    fn read_i32(&mut self, v: &mut i32) -> i32 {
-        self.read('i').map(|x| *v = x as i32).err().unwrap_or(0)
-    }
-    fn read_f32(&mut self, v: &mut f32) -> i32 {
-        self.read('f').map(|x| *v = f32::from_bits(x)).err().unwrap_or(0)
-    }
-    fn read_bool(&mut self, v: &mut bool) -> i32 {
-        self.read('b').map(|x| *v = x != 0).err().unwrap_or(0)
-    }
-    fn write_u32(&mut self, v: u32) -> i32 {
-        self.items.push(('u', v));
-        0
-    }
-    fn write_i32(&mut self, v: i32) -> i32 {
-        self.items.push(('i', v as u32));
-        0
-    }
-    fn write_f32(&mut self, v: f32) -> i32 {
-        self.items.push(('f', v.to_bits()));
-        0
-    }
-    fn write_bool(&mut self, v: bool) -> i32 {
-        self.items.push(('b', v as u32));
-        0
     }
 }

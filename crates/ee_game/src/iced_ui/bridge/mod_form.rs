@@ -6,7 +6,7 @@ use ee_mods::ui::{ControlKind, Made};
 
 use super::super::mailbox::mailbox;
 use super::super::mod_form::{self, Action};
-use super::super::{nav_pop, nav_push, toolkit_stack, ScreenId, FORM_MOD_FORM};
+use super::super::{nav_pop, nav_push, toolkit_stack, ScreenId};
 use crate::gamecpp::WorldReadGuard;
 use crate::mods::presentation;
 
@@ -42,7 +42,7 @@ pub(in crate::iced_ui) fn run(world: &mut ee_sim::World) {
         let _frame = crate::frame::FrameGuard::hold();
         let _world = WorldReadGuard::acquire();
         if opens {
-            nav_push(FORM_MOD_FORM, world);
+            nav_push(ScreenId::ModForm, world);
         } else if closes {
             nav_pop(world);
         }

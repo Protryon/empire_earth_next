@@ -318,8 +318,8 @@ pub(super) fn run_in_game_action(action: InGameAction, sim_world: &mut ee_sim::W
             // the radio checked on the screen's model, which fires the event its open hung on the radio's check
             // (the recipients' chat type), as the toolkit's radio did
             chat_input::Action::SelectRecipient(control) => {
-                if let Some(form) = crate::iced_ui::nav_top_form() {
-                    crate::menu::menus_ffi::pick_on_model(form, |m| m.check_radio(control));
+                if let Some(screen) = crate::iced_ui::nav_top() {
+                    crate::menu::menus_ffi::pick_on_model(screen, |m| m.check_radio(control));
                 }
             }
             chat_input::Action::Event(event) => {

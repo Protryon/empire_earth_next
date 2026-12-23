@@ -26,7 +26,7 @@ impl Held {
             return Ok(());
         }
         let saved = |key| {
-            let handle = world.units().handle_of(key).ok_or("stale growth link")?;
+            let handle = world.units().key_of(key).ok_or("stale growth link")?;
             ids.saved(world, handle).map_err(|_| "unregistered growth link")
         };
         let parent = cx.mHolder.map(saved).transpose()?;

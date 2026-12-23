@@ -260,7 +260,7 @@ ops! {
         let s = &mut *job.session.borrow_mut();
         s.may_show()?;
         let text = s.filled(a, 1)?;
-        s.change(a, ControlKind::shows_text, "the control shows no text (a label, a button or an edit box does)", |s, at| {
+        s.change(a, ControlKind::shows_text, "the control shows no text (labels, buttons and edit boxes do)", |s, at| {
             s.screens.change(at, |now| now.text = text);
             Ok(())
         })
@@ -337,7 +337,7 @@ ops! {
     Fill = "ee.ui.fill" (job, a) {
         let s = &mut *job.session.borrow_mut();
         s.may_show()?;
-        let (layer, filled) = (a.text(1, "a layer's name")?, number(a, 2, "how much of it shows", None)?.clamp(0.0, 1.0));
+        let (layer, filled) = (a.text(1, "a layer's name")?, number(a, 2, "how much shows", None)?.clamp(0.0, 1.0));
         let part = if *a.value(3) == Arg::Nil { String::new() } else { a.text(3, "a part of the art")? };
         s.change(a, |kind| kind == ControlKind::Art, NO_ART, |s, at| {
             let is_it = |l: &super::art::Layer| l.name == layer && (part.is_empty() || l.part == part);
@@ -363,7 +363,7 @@ ops! {
     }
     /// `ee.ui.scroll("Control", x, y)`
     Scroll = "ee.ui.scroll" (job, a) {
-        let scroll = [number(a, 1, "how far it is scrolled", None)?, number(a, 2, "how far down it is scrolled", Some(0.0))?];
+        let scroll = [number(a, 1, "how far across", None)?, number(a, 2, "how far down", Some(0.0))?];
         job.session.borrow_mut().change(a, |kind| kind == ControlKind::Art, NO_ART, |s, at| {
             s.screens.change(at, |now| now.scroll = scroll);
             Ok(())
@@ -407,7 +407,7 @@ ops! {
             ControlKind::Slider { .. } => Ok(Out::Whole(now.range[2])),
             ControlKind::CheckBox | ControlKind::Radio => Ok(Out::Bool(now.checked)),
             ControlKind::EditBox { .. } => Ok(Out::Value(Value::Text(now.text.clone().into_bytes()))),
-            _ => Err("the control has no value (a slider, a check box, a radio button and an edit box have)".to_string()),
+            _ => Err("the control has no value (sliders, check boxes, radio buttons and edit boxes have)".to_string()),
         }
     }
     /// `ee.ui.age()`: which of the 5 sets of pictures the panels of the game have, nil without a game
