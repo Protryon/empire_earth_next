@@ -173,8 +173,8 @@ impl Scripts {
         bytes
     }
 
-    /// Fresh states: the simulation's and the questions' for each game, the presentation's once. A cosmetic mod's scripts
-    /// run in the presentation's only.
+    /// Fresh states: the simulation's and the questions' for each game, the presentation's once. A cosmetic mod's
+    /// scripts run in the presentation's only.
     pub fn start(&self, part: Part) -> Result<Handlers, String> {
         let strings = Strings::new(self.options.language, self.options.game_text.clone());
         let things = Things { db: Database::new(&self.base), strings, declared: Declarations::default() };
@@ -344,6 +344,7 @@ impl Handlers {
             let made = &session.screens.made;
             match handler.target {
                 Target::Form(at) => made.forms[at].name.clone(),
+                Target::GameForm(at) => made.followed[at].name.clone(),
                 Target::Control(at) => made.controls[at].name.clone(),
             }
         };
@@ -370,10 +371,23 @@ impl Handlers {
 
     /// Opens a mod's form over the ones that are open, and calls its handlers of that.
     pub(crate) fn open_form(&self, game: Option<&dyn Game>, form: usize, pauses: bool) {
-        let ran = self.commands_ran.iter().map(|n| n.load(Ordering::Acquire)).collect();
+        let ran = self.count_commands();
         if self.session.borrow_mut().screens.open(form, pauses, ran) {
             self.hear(game, &[form_event(form, Word::Open)]);
         }
+    }
+
+    /// How many commands of each mod have run.
+    fn count_commands(&self) -> Vec<u64> {
+        self.commands_ran.iter().map(|n| n.load(Ordering::Acquire)).collect()
+    }
+
+    /// Tells the handlers which of the game's own forms opened and closed: `open` are the ones that are open now, from
+    /// the bottom, each by its number and which opening of it this is.
+    pub fn follow_game_forms(&self, game: Option<&dyn Game>, open: &[(u32, u64)]) {
+        let ran = self.count_commands();
+        let heard = self.session.borrow_mut().screens.follow(open, &ran);
+        self.hear(game, &heard);
     }
 
     /// The window that the mods' forms are laid in, and whether a screen of the game's lies over them.
@@ -383,26 +397,23 @@ impl Handlers {
     }
 
     /// Calls the handlers of the open forms that wait for a command of their mod's or for the game to go on: `ticks`
-    /// is how far it is.
+    /// is how far it is. Neither happens without a game.
     pub fn run_screens(&self, game: Option<&dyn Game>, ticks: u64) {
-        let open = self.session.borrow().screens.open_forms();
+        let goes_on = self.ticks.replace(ticks) != ticks && game.is_some();
+        let open = self.session.borrow().screens.all_open();
         if open.is_empty() {
             return;
         }
         let game = game.map(|game| GameCall { game, cause: Cause::Screen, changes: false });
         for (of, ran) in self.commands_ran.iter().enumerate() {
             let due = self.session.borrow_mut().screens.commands_due(of, ran.load(Ordering::Acquire));
-            let waits = |h: &&ScreenHandler| {
-                h.of == of && h.word == Word::Command && due.iter().any(|&form| h.target == Target::Form(form))
-            };
+            let waits = |h: &&ScreenHandler| (h.of, h.word) == (of, Word::Command) && due.contains(&h.target);
             self.screen_handlers.iter().filter(waits).for_each(|h| self.hear_one(game, h, &Given::Nothing));
         }
-        if self.ticks.replace(ticks) != ticks {
-            for form in open {
-                // (a handler of the one before may have closed it)
-                if self.session.borrow().screens.is_open(form) {
-                    self.hear(game.map(|g| g.game), &[form_event(form, Word::Tick)]);
-                }
+        for target in open.into_iter().filter(|_| goes_on) {
+            // (a handler of the one before may have closed it)
+            if self.session.borrow().screens.has(target) {
+                self.hear(game.map(|g| g.game), &[Heard { target, word: Word::Tick, given: Given::Nothing }]);
             }
         }
     }

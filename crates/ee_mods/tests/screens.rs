@@ -365,3 +365,118 @@ fn forms_that_open_and_close_each_other_come_to_an_end() {
     let log = handlers.take_log();
     assert!(log.len() == 1 && log[0].contains("the mod's script does not end"), "{log:?}");
 }
+
+/// The form's number as the game knows it: its place in dbuiforms.
+fn number(loaded: &Loaded, name: &str) -> u32 {
+    loaded.screens.followed.iter().find(|f| f.name == name).unwrap_or_else(|| panic!("{name} is not followed")).id
+}
+
+#[test]
+fn the_games_own_forms_are_heard_also_without_a_game() {
+    let lua = format!(
+        r#"{MARKET}
+        ee.command("buy", function() end)
+        ee.properties.game {{ wave = 1 }}
+        local function say(name, what) ee.log(name .. " " .. what) end
+        for _, form in ipairs {{ "Main Menu Screen", "scott main game form", "Market" }} do
+            for _, word in ipairs {{ "open", "close", "tick", "command" }} do ee.ui.on(form, word, say) end
+        end
+        ee.ui.on("Main Menu Screen", "open", function() ee.ui.open("Market", {{ pause = true }}) end)
+        ee.ui.on("Market", "open", function()
+            assert(ee.ui.player() == nil and ee.ui.age() == nil and ee.ui.text("Market Title", "one.title", "Ur"))
+            for want, call in pairs {{
+                ["no game is in play"] = function() ee.ui.send("buy") end,
+                ["no game runs"] = function() return ee.player(1).epoch end,
+                ["ee.game.kind"] = function() return ee.game.kind end,
+                ["ee.properties"] = function() return ee.properties.game.wave end,
+            }} do
+                local fine, why = pcall(call)
+                assert(not fine and why:find(want, 1, true) and why:find("no game", 1, true), why)
+            end
+        end)
+        ee.ui.on("Main Menu Screens", "open", say)
+        ee.ui.on("Diplomacy Screen", "click", say)
+        "#
+    );
+    let loaded = run("followed", "", &lua);
+    let handlers = present(&loaded);
+    let left_out: Vec<_> = loaded.log.iter().filter(|l| l.contains("is left out")).collect();
+    assert_eq!(left_out.len(), 2, "{left_out:?}");
+    assert!(left_out[0].ends_with("ee.ui.on(\"Main Menu Screens\", \"open\") is left out: there is no such form"));
+    assert!(left_out[1].ends_with("is left out: no mod made this control"));
+    let (menu, panels) = (number(&loaded, "Main Menu Screen"), number(&loaded, "Scott Main Game Form"));
+    assert_eq!((menu, panels, loaded.screens.followed.len()), (12, 11, 2));
+
+    let log =
+        || -> Vec<String> { handlers.take_log().iter().map(|l| l.trim_start_matches("one: ").to_string()).collect() };
+    // a form of the mod's opens in the menu, once for each time that the menu does
+    for _ in 0..2 {
+        handlers.follow_game_forms(None, &[(6, 1), (menu, 2)]);
+        assert_eq!(handlers.open_forms(), 1);
+    }
+    assert_eq!(log(), ["Main Menu Screen open", "Market open"]);
+    assert_eq!(now(&loaded, &handlers, "Market Title").unwrap().text, "Market of Ur");
+    // no game goes on there
+    for ticks in 1..4 {
+        handlers.run_screens(None, ticks);
+    }
+    assert_eq!(log(), Vec::<String>::new());
+    handlers.close_front_form(None);
+    // it closed and opened again in between
+    handlers.follow_game_forms(None, &[(menu, 3)]);
+    assert_eq!(log(), ["Market close", "Main Menu Screen close", "Main Menu Screen open", "Market open"]);
+    handlers.close_front_form(None);
+    log();
+
+    // the panels of a game
+    let game = Played::default();
+    let seen = Some(&game as &dyn Game);
+    handlers.follow_game_forms(seen, &[(panels, 0)]);
+    assert_eq!(log(), ["Main Menu Screen close", "Scott Main Game Form open"]);
+    handlers.run_screens(seen, 4);
+    let simulation = loaded.scripts.as_ref().unwrap().start(Part::Simulation).unwrap();
+    let bytes = ModCommand { owner: "one".into(), name: "buy".into(), values: Vec::new() }.encode().unwrap();
+    simulation.command(&game, Some(PlayerNumber(3)), &bytes);
+    handlers.run_screens(seen, 4);
+    handlers.run_screens(seen, 4);
+    assert_eq!(log(), ["Scott Main Game Form tick", "Scott Main Game Form command"]);
+    handlers.follow_game_forms(seen, &[]);
+    handlers.run_screens(seen, 5);
+    assert_eq!(log(), ["Scott Main Game Form close"]);
+}
+
+#[test]
+fn a_mod_that_only_follows_a_form_of_the_games_has_its_scripts() {
+    let loaded =
+        run("only", "Kind=cosmetic", r#"ee.ui.on("Main Menu Screen", "open", function() ee.log("there") end)"#);
+    assert!(loaded.texts.is_empty(), "the tables are the game's");
+    let handlers = present(&loaded);
+    handlers.follow_game_forms(None, &[(number(&loaded, "Main Menu Screen"), 1)]);
+    assert_eq!(handlers.take_log(), ["one: there"]);
+}
+
+#[test]
+fn a_form_over_the_whole_screen_covers_a_window_of_any_shape() {
+    let lua = r#"
+        ee.ui.form("Whole", { based_on = "Diplomacy Screen", left_offset = 0, right_offset = 1, top_offset = 0,
+            bottom_offset = 1 })
+        background "Whole: Diplomacy Background" {
+            left_offset_type = 0, left_offset = 0, right_offset_type = 3, right_offset = 0, attribute1 = 0,
+        }
+        ee.ui.form("Part", { based_on = "Diplomacy Screen", left_offset = 0.25, right_offset = 0.75 })
+        background "Part: Diplomacy Background" { attribute2 = 1 }
+    "#;
+    let loaded = run("whole", "", lua);
+    assert!(loaded.left_out.is_empty(), "{:?}", loaded.log);
+    let [whole, part] = &loaded.screens.forms[..] else { panic!("{:?}", loaded.screens.forms) };
+    let wide = Window { width: 1536.0, height: 768.0, designed: (1024.0, 768.0) };
+    assert_eq!(whole.area(&wide), [0.0, 0.0, 1536.0, 768.0]);
+    let [left, _, right, _] = part.area(&wide);
+    assert_eq!((left, right), (512.0, 1024.0));
+    // a panel without its frame is a plain one
+    let ground = &whole.backgrounds[0];
+    assert_eq!(ground.kind, BackgroundKind::Plain);
+    let [left, _, right, _] = wide.area(&ground.place);
+    assert_eq!((left, right), (0.0, 1536.0));
+    assert_eq!(part.backgrounds[0].kind, BackgroundKind::Panel { large_corners: true });
+}

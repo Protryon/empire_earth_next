@@ -32,6 +32,8 @@ use super::{
 pub(crate) struct NavEntry {
     // A question can refer to this push without keeping the screen alive.
     instance: Arc<()>,
+    /// Which push of the program's this is.
+    opening: u64,
     pub(super) modal: Option<Box<Modal>>,
     /// The lobby's return action arrived while this match summary was still up.
     pub(super) resume_lobby: bool,
@@ -607,6 +609,8 @@ impl DeleteFile {
 #[derive(Default)]
 pub(crate) struct Nav {
     entries: Vec<NavEntry>,
+    /// How many screens were pushed.
+    openings: u64,
     /// the events set to run when a model-backed form opens (`SetEvent(kFormOpen, ..)` by its opener: the lobby's on
     /// the load screen), by form id; kept across its pushes, as the form kept its event
     open_events: BTreeMap<ScreenId, u32>,
@@ -714,8 +718,10 @@ impl Nav {
 
     pub(super) fn push_entry(&mut self, screen: ScreenId, toolkit: &[u32], modal: Option<Box<Modal>>) {
         self.prune(toolkit);
+        self.openings += 1;
         self.entries.push(NavEntry {
             instance: Arc::new(()),
+            opening: self.openings,
             resume_lobby: false,
             modal,
             screen,
@@ -867,12 +873,18 @@ impl Nav {
     /// The whole stack as form ids, bottom first: the toolkit's forms with each model-backed screen's form id at the
     /// depth it was pushed (the fixture's `stack` line, as the toolkit's stack read when the screen was a form).
     pub(crate) fn merged(&self, toolkit: &[u32]) -> Vec<u32> {
+        self.openings(toolkit).into_iter().map(|(form, _)| form).collect()
+    }
+
+    /// The whole stack as [`Nav::merged`], each form with which opening of it this is: 0 for the toolkit's.
+    pub(crate) fn openings(&self, toolkit: &[u32]) -> Vec<(u32, u64)> {
         let live: Vec<&NavEntry> = self.entries.iter().filter(|e| toolkit.starts_with(&e.under)).collect();
         let mut out = Vec::with_capacity(toolkit.len() + live.len());
         for depth in 0..=toolkit.len() {
-            out.extend(live.iter().filter(|e| e.under.len() == depth).filter_map(|e| e.screen.toolkit_form()));
+            let here = live.iter().filter(|e| e.under.len() == depth);
+            out.extend(here.filter_map(|e| Some((e.screen.toolkit_form()?, e.opening))));
             if let Some(&id) = toolkit.get(depth) {
-                out.push(id);
+                out.push((id, 0));
             }
         }
         out
