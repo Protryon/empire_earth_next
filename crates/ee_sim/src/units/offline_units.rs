@@ -401,10 +401,11 @@ impl UnitArchive {
                 return Err("inconsistent unit ID");
             }
             let handle = u.as_handle();
+            let unit = u.key();
             let live = crate::units::ffi::UnitLookup::Live.resolve_in(world, id.raw());
             // A retained native ghost has only the lookup registration.
             // Its detached tile node is allocated, never in the x chain.
-            let ghost = !r.mIsValid && !r.mInUnitStore && live == handle as usize;
+            let ghost = !r.mIsValid && !r.mInUnitStore && live == unit;
             let retired = ghost && r.mIsQueuedForDelete;
             if retired {
                 let detached_node = if u.is_complex_alloc() {
@@ -414,10 +415,7 @@ impl UnitArchive {
                 };
                 if !detached_node
                     || r.mTile.is_none()
-                    || seat
-                        .lists
-                        .as_deref()
-                        .is_some_and(|lists| lists[crate::units::player_lists::PlayerList::Killed].contains(&handle))
+                    || seat.lists.as_deref().is_some_and(|lists| unit.is_some_and(|unit| lists.killed.contains(&unit)))
                 {
                     return Err("invalid retired unit");
                 }
@@ -515,8 +513,8 @@ impl UnitArchive {
                 None if u.unit.mStats.is_none() => None,
                 None => return Err("unit stats without a class"),
             };
-            if live != if r.mInUnitStore || ghost { handle as usize } else { 0 }
-                || world.unit_store.object_of(id.raw()) != r.mInUnitStore.then_some(handle)
+            if live != u.key().filter(|_| r.mInUnitStore || ghost)
+                || world.unit_store.object_of(id.raw()) != r.mInUnitStore.then(|| u.key()).flatten()
             {
                 return Err("inconsistent live unit registration");
             }
@@ -526,8 +524,8 @@ impl UnitArchive {
                 class,
                 previous: r.mPrevious.map(linked).transpose()?,
                 next: r.mNext.map(linked).transpose()?,
-                first: seat.objects.mFirstUnit.raw() as u64 == handle,
-                last: seat.objects.mLastUnit.raw() as u64 == handle,
+                first: seat.objects.mFirstUnit.is_some_and(|u| u.raw_u64() == handle),
+                last: seat.objects.mLastUnit.is_some_and(|u| u.raw_u64() == handle),
                 registered: entry.saved_id.is_some(),
                 indexed: crate::units::player_units::player_unit_in(world, seat.handle(), id.raw())
                     .is_some_and(|found| found.as_handle() == handle),

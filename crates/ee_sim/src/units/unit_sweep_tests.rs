@@ -39,13 +39,14 @@ fn producers_by_traffic_and_domain() {
 
 #[test]
 fn targets_fall_back_to_the_town() {
-    assert_eq!(target_of(MOVEMENT_SPACE, 0, 9, 8, 7, 6), 9);
-    assert_eq!(target_of(MOVEMENT_SPACE, 0, 0, 8, 7, 6), 6);
-    assert_eq!(target_of(MOVEMENT_SEA, 0, 9, 8, 7, 6), 8);
-    assert_eq!(target_of(MOVEMENT_SEA, 0, 9, 0, 7, 6), 7);
-    assert_eq!(target_of(1, 2, 9, 8, 7, 6), 8);
-    assert_eq!(target_of(1, 1, 9, 8, 7, 6), 6);
-    assert_eq!(target_of(1, 2, 9, 0, 7, 6), 6);
+    let unit = UnitHandle::fixture;
+    assert_eq!(target_of(MOVEMENT_SPACE, 0, Some(unit(9)), Some(unit(8)), Some(unit(7)), unit(6)), unit(9));
+    assert_eq!(target_of(MOVEMENT_SPACE, 0, None, Some(unit(8)), Some(unit(7)), unit(6)), unit(6));
+    assert_eq!(target_of(MOVEMENT_SEA, 0, Some(unit(9)), Some(unit(8)), Some(unit(7)), unit(6)), unit(8));
+    assert_eq!(target_of(MOVEMENT_SEA, 0, Some(unit(9)), None, Some(unit(7)), unit(6)), unit(7));
+    assert_eq!(target_of(1, 2, Some(unit(9)), Some(unit(8)), Some(unit(7)), unit(6)), unit(8));
+    assert_eq!(target_of(1, 1, Some(unit(9)), Some(unit(8)), Some(unit(7)), unit(6)), unit(6));
+    assert_eq!(target_of(1, 2, Some(unit(9)), None, Some(unit(7)), unit(6)), unit(6));
 }
 
 #[test]
@@ -63,7 +64,7 @@ fn production_uses_list_order_and_rechecks_the_current_arena() {
         u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         u.rts.mUnitID = id;
         u.unit.mUnitClass = Some(class_id);
-        let (uid, h) = world.units_mut().insert(u, true);
+        let (uid, h) = world.units_mut().insert_unit(u, true);
         world.units_mut().get_mut(uid).unwrap().unit.mComplexUnit = Some(uid);
         (uid, h)
     };
@@ -75,7 +76,7 @@ fn production_uses_list_order_and_rechecks_the_current_arena() {
     unit.rts.mNext = Some(last);
     unit.unit.mStats = Some(stats);
     let mut player = crate::world::Player::new();
-    player.objects.mFirstUnit = crate::units::player_objects::UnitPtrHandle::from_raw(head as usize);
+    player.objects.mFirstUnit = Some(head);
     let p = PlayerView::from_player(&player);
     assert_eq!(produced_unit(&world, p, handle, 10), Some((tail, true)));
     assert_eq!(produced_unit(&world, p, handle, 11), Some((head, false)));
@@ -108,15 +109,15 @@ fn production_resumes_after_callbacks_and_rechecks_the_producer() {
     airport.unit.mUnitClass = Some(ClassId::new(2));
     airport.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     airport.rts.mUnitID = 42;
-    let (id, handle) = world.units_mut().insert(airport, false);
+    let (id, handle) = world.units_mut().insert_unit(airport, false);
     let u = world.units_mut().get_mut(id).unwrap();
     u.unit.mComplexUnit = Some(id);
     u.rts.mTileNode = TileNodeHandle::from_u64(id.to_raw());
     world.units_mut().register_saved_id(SavedUnitId::new(42), id);
     let mut owner = crate::world::Player::new();
-    owner.objects.mFirstUnit = crate::units::player_objects::UnitPtrHandle::from_raw(handle as usize);
+    owner.objects.mFirstUnit = Some(handle);
     let player = PlayerView::from_player(&owner);
-    assert_eq!(anchor(&world, player), handle);
+    assert_eq!(anchor(&world, player), Some(handle));
     let producers = [42, 0, 0, 0, 0];
     let mut failed = 0;
     let mut classes = (0..world.class_count()).step_by(2);
@@ -124,7 +125,7 @@ fn production_resumes_after_callbacks_and_rechecks_the_producer() {
     assert_eq!(producer_plan(&world, anchor, 42, 2), None);
     assert_eq!(producer_plan(&world, anchor, 0, 3), None);
     let Some(ProductionStep::Produce(plan)) =
-        next_production(&world, player, 100, &producers, &mut classes, None, &mut failed)
+        next_production(&world, player, UnitHandle::fixture(100), &producers, &mut classes, None, &mut failed)
     else {
         panic!("expected the first producer request")
     };
@@ -132,11 +133,14 @@ fn production_resumes_after_callbacks_and_rechecks_the_producer() {
     assert_eq!((plan.producer.unit, plan.index, plan.before), (handle, 2, 42));
     assert_eq!(failed, 0);
     world.units_mut().get_mut(id).unwrap().unit.mHitPoints = 0;
-    assert_eq!(super::anchor(&world, player), 0);
+    assert_eq!(super::anchor(&world, player), None);
     let replacement = producer_plan(&world, world.units().get(id).unwrap(), 42, 2).unwrap();
     assert_eq!(replacement.0, plan.class);
     // The first producer reported success without adding a unit. The same
     // scan must count that miss and the second class's now-dead producer.
-    assert_eq!(next_production(&world, player, 100, &producers, &mut classes, Some(plan), &mut failed), None);
+    assert_eq!(
+        next_production(&world, player, UnitHandle::fixture(100), &producers, &mut classes, Some(plan), &mut failed),
+        None
+    );
     assert_eq!(failed, 2);
 }

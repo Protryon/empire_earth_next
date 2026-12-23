@@ -1,4 +1,4 @@
-//! The per-unit Lua interface in the game (EECPNextUnits.cpp before; docs/AI_LUA_UNITS.md): the state's C ABI, the
+//! The per-unit Lua interface in the game (EECPNextUnits.cpp before; docs/Ai/AI_LUA_UNITS.md): the state's C ABI, the
 //! game's hooks, the enemy memory and the danger layers' rebuild, and the `ai.*` bindings that read the world
 //! (queries, the danger layers, the route, the held set). Absent from a test binary (`units_state.rs` holds the tested logic).
 //!
@@ -12,7 +12,7 @@
 
 use crate::cp::player_game::Cp;
 use crate::cp::Selection;
-use crate::ids::{PlayerHandle, UnitHandle};
+use crate::ids::{MapHandle, PlayerHandle, UnitHandle};
 use std::ffi::{c_int, CStr, CString};
 
 use crate::ai::lua_api::*;
@@ -173,7 +173,7 @@ impl<'a> StateRef<'a> {
 
     /// Snapshot the admitted standalone grid when opening the binding. A
     /// published null map during loading still takes precedence.
-    fn on_order_map(l: LuaCtx<'a>, input: BindingWorld<'_>) -> (Self, Option<u64>) {
+    fn on_order_map(l: LuaCtx<'a>, input: BindingWorld<'_>) -> (Self, Option<MapHandle>) {
         if input.header.is_some() || !l.standalone() {
             let state = Self::of(l, input.player);
             return (state, state.read(|world, _| input.map_in(world)));
@@ -326,7 +326,7 @@ impl<'t> BindingWorld<'t> {
         self.header.map(|header| header.of(world))
     }
 
-    fn map_in(self, world: &crate::World) -> Option<u64> {
+    fn map_in(self, world: &crate::World) -> Option<MapHandle> {
         self.view(world)?.map_handle()
     }
 
@@ -549,7 +549,7 @@ impl<'t> CommandSeat<'t> {
     fn pending_in<'w>(&self, world: &'w crate::World, id: i32) -> Option<UnitView<'w>> {
         let me = self.me.view(world)?;
         (0..me.pending_units_len())
-            .filter_map(|i| UnitView::from_world_handle(world, me.pending_unit_handle(i)))
+            .filter_map(|i| UnitView::from_world_handle(world, me.pending_unit_key(i)))
             .find(|u| u.id() as i32 == id)
     }
 
@@ -571,7 +571,7 @@ impl<'t> CommandSeat<'t> {
             unit
         } else {
             if let Some(p) = self.pending_in(world, forwarded) {
-                if p.class_in(world).is_some() && p.complex_unit_handle_in(world) != 0 {
+                if p.class_in(world).is_some() && p.complex_key_in(world).is_some() {
                     return Some(KnownUnit { unit: p, gaia }); // The player's own foundation may still lack an owner.
                 }
             }
@@ -2370,7 +2370,7 @@ fn admit(g: &CommandSeat<'_>, s: StateRef, inside: bool, test: Test) -> Result<(
             // Keep the existing diagnostic order for bucket-only actors.
             if (!matches!(test, Test::Gate | Test::CanAttack)
                 && g.t.header().is_none()
-                && world.unit_store.object_of(c.id() as u32) != Some(c.handle()))
+                && world.unit_store.object_of(c.id() as u32) != Some(c.key()))
                 || c.complex_fields().mIsDisabled
                 || (!inside && (contained(world, &c) || c.tile_xy().0 == NO_TILE))
                 || !passes_test(world, &c, class, test)
@@ -2508,7 +2508,7 @@ fn begin_selection<'a, 't>(
     Ok((g, state))
 }
 
-fn order_tiles(world: &crate::World, g: &CommandSeat<'_>, tiles: &[(i32, i32)]) -> Option<u64> {
+fn order_tiles(world: &crate::World, g: &CommandSeat<'_>, tiles: &[(i32, i32)]) -> Option<MapHandle> {
     let map = match g.t.view_in(world) {
         Some(view) => view.in_arena(world).map()?,
         None => crate::world::MapView::from_map(crate::units::rec::MapSource::Order.select(world)?),
@@ -2516,7 +2516,7 @@ fn order_tiles(world: &crate::World, g: &CommandSeat<'_>, tiles: &[(i32, i32)]) 
     for &(x, y) in tiles {
         map.tile(i64::from(x), i64::from(y))?;
     }
-    Some(map.handle())
+    map.as_map().key()
 }
 
 /// `ai.move(ids, x, y, {queue, forced, formation})`
@@ -2581,7 +2581,7 @@ fn lua_attack(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         // An installed order must resolve the same target in the group
         // command roster as it did in the player's bucket. Check this only
         // after visibility, so hidden targets cannot reveal registration.
-        if input.header.is_none() && world.unit_store.object_of(id as u32) != Some(target.handle()) {
+        if input.header.is_none() && world.unit_store.object_of(id as u32) != Some(target.key()) {
             return (id, BAD_ARGUMENT);
         }
         (id, OK)
@@ -2718,7 +2718,7 @@ impl PlayerMutation for ClaimFoundation<'_, '_> {
         let me = g.me.view(world).expect("registered player");
         while best == 0 && k < me.pending_units_len() {
             // A null pending slot ends the search.
-            let Some(u) = UnitView::from_world_handle(world, me.pending_unit_handle(k)) else { break };
+            let Some(u) = UnitView::from_world_handle(world, me.pending_unit_key(k)) else { break };
             let (ux, uy) = u.tile_xy();
             if u.class_in(world).is_some_and(|c| c.unit_type() as i32 == unit_type) && ux == x as i64 && uy == y as i64
             {
@@ -2814,7 +2814,7 @@ fn repair_heal(l: LuaCtx<'_>, input: BindingWorld<'_>, heal: bool) -> i32 {
         if !g.is_ally(&target.player_in(world)?) {
             return None;
         }
-        (input.header.is_some() || world.unit_store.object_of(id as u32) == Some(target.handle())).then_some(id)
+        (input.header.is_some() || world.unit_store.object_of(id as u32) == Some(target.key())).then_some(id)
     }) else {
         return result(l, BAD_ARGUMENT, 0, 0);
     };
@@ -2856,7 +2856,7 @@ fn load_into(l: LuaCtx<'_>, input: BindingWorld<'_>, garrison: bool) -> i32 {
         // Boarding resolves a live container by saved ID after the selection
         // is installed. Reject stale links before detaching passengers.
         if input.header.is_none()
-            && (world.unit_store.object_of(id as u32) != Some(carrier.handle())
+            && (world.unit_store.object_of(id as u32) != Some(carrier.key())
                 || !carrier.has_tile_node()
                 || carrier.tile_in(world).is_none()
                 || (!garrison && crate::units::rec::order_terrain(world).is_none()))
@@ -3100,7 +3100,7 @@ fn place_or_unit(l: LuaCtx<'_>, g: &CommandSeat<'_>, s: StateRef, order: TargetC
             (-1, raw, y)
         } else {
             let u = g.known_in(world, state, raw).ok_or(NOT_SEEN)?.unit;
-            if installed && world.unit_store.object_of(u.id()) != Some(u.handle()) {
+            if installed && world.unit_store.object_of(u.id()) != Some(u.key()) {
                 return Err(BAD_ARGUMENT);
             }
             let (x, y) = u.tile_xy();
@@ -3214,7 +3214,7 @@ fn installed_pack(world: &crate::World, player: PlayerHandle, ids: &[i32], pack:
         let x = i32::from(tile.x);
         let y = i32::from(tile.y);
         if unit.rts.mPlayer != Some(seat)
-            || world.units().handle_of_opt(unit.unit.mComplexUnit) != handle
+            || unit.unit.mComplexUnit.and_then(|id| world.units().key_of(id)) != Some(handle)
             || unit.complex.mPreviousPart.is_some()
             || unit.complex.mNextPart.is_some()
             || unit.complex.mIsFoundation
@@ -3223,10 +3223,7 @@ fn installed_pack(world: &crate::World, player: PlayerHandle, ids: &[i32], pack:
             || unit.rts.mTileX != x
             || unit.rts.mTileY != y
             || !map.terrain.is_valid_tile(tile.x.into(), tile.y.into())
-            || !map
-                .tile(x.into(), y.into())
-                .zip(crate::ids::UnitHandle::from_u64(handle))
-                .is_some_and(|(tile, unit)| tile.has_unit(unit))
+            || !map.tile(x.into(), y.into()).is_some_and(|t| t.has_unit(handle))
             || !installed_land_class(world, owner, class)
             || !installed_land_class(world, owner, next)
             || unit.unit.mStats.map(|stats| stats.raw_u64()) != owner.objects.upgrades.get(class.id().index()).copied()
@@ -3319,12 +3316,8 @@ fn lua_replant(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
             return None;
         }
         if input.header.is_none()
-            && (world.unit_store.object_of(id as u32) != Some(c.handle())
-                || !crate::units::uc_create::FarmPlot::installed(
-                    world,
-                    crate::ids::UnitHandle::from_u64(c.handle()),
-                    PlayerHandle::from_u64(g.me.key().raw_u64()),
-                ))
+            && (world.unit_store.object_of(id as u32) != Some(c.key())
+                || !crate::units::uc_create::FarmPlot::installed(world, Some(c.key()), Some(g.me.key())))
         {
             return None;
         }
@@ -3576,7 +3569,7 @@ fn lua_enemy_force(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
             scanned += 1;
             let Some(st) = u.stats() else { continue };
             let Some(class) = u.class_in(world) else { continue };
-            if u.complex_unit_handle_in(world) == 0 || !(u.hit_points() > 0) || attack_of(&st) == 0.0 {
+            if u.complex_key_in(world).is_none() || !(u.hit_points() > 0) || attack_of(&st) == 0.0 {
                 continue;
             }
             if crate::units::player_views::land_building(&class) {

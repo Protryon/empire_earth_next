@@ -3,7 +3,7 @@
 //! hit point and sight callbacks need to resume the walk in a fresh world.
 
 use super::*;
-use crate::ids::PlayerHandle;
+use crate::ids::{PlayerHandle, UnitHandle};
 #[cfg(test)]
 use crate::units::player::PlayerBacking;
 use crate::units::player::PlayerQuery;
@@ -83,7 +83,7 @@ fn transition(state: &mut EeUnitsPlayerWonders, unit: &EeUnitsPlayerUnit, add: b
 
 #[derive(Clone, Copy)]
 struct Change {
-    unit: u64,
+    unit: UnitHandle,
     add: bool,
     loading: bool,
 }
@@ -216,15 +216,15 @@ pub(crate) struct Pause {
 impl Pending {
     /// Disable uses the complex unit and its current player, including a
     /// staged player. An ordinary building has no wonder list entry.
-    pub(crate) fn disabled(world: &crate::World, unit: u64) -> Option<Self> {
-        let player = Roster::OwnerOf(unit).resolve_key(world)?;
+    pub(crate) fn disabled(world: &crate::World, unit: UnitHandle) -> Option<Self> {
+        let player = Roster::OwnerOf(Some(unit)).resolve_key(world)?;
         crate::units::player::RemovedWonder(unit).read(world, Some(player)).then(|| Self::removed(player, unit))
     }
 
     /// On restoration the action callback may have changed the owner or
     /// class. Check the original part against the installed player's tree,
     /// then register the current complex link.
-    pub(crate) fn restored(world: &crate::World, target: u64) -> Option<Self> {
+    pub(crate) fn restored(world: &crate::World, target: UnitHandle) -> Option<Self> {
         let part = crate::units::rec::unit_in(world, target)?;
         let class = world.class(part.unit.mUnitClass?)?;
         let tree = world.player(part.rts.mPlayer?)?.objects.mTechnologies?;
@@ -232,16 +232,16 @@ impl Pending {
         if world.tech().node_data(node)?.fields.mKind != NODE_KIND_WONDER {
             return None;
         }
-        let player = Roster::OwnerOf(target).resolve_key(world)?;
-        let unit = world.units().handle_of_opt(part.unit.mComplexUnit);
+        let player = Roster::OwnerOf(Some(target)).resolve_key(world)?;
+        let unit = world.units().key_of(part.unit.mComplexUnit?)?;
         Some(Self::added(player, unit, false))
     }
 
-    pub(in crate::units) fn added(player: PlayerHandle, unit: u64, loading: bool) -> Self {
+    pub(in crate::units) fn added(player: PlayerHandle, unit: UnitHandle, loading: bool) -> Self {
         Self { player, add: true, walk: Walk::Start(Change { unit, loading, add: true }), cleanup: None }
     }
 
-    pub(super) fn removed(player: PlayerHandle, unit: u64) -> Self {
+    pub(super) fn removed(player: PlayerHandle, unit: UnitHandle) -> Self {
         Self { player, add: false, walk: Walk::Start(Change { unit, loading: false, add: false }), cleanup: None }
     }
 
@@ -284,11 +284,11 @@ impl Pause {
 
 #[cfg(test)]
 impl<H: PlayerHost + ?Sized> Player<'_, H> {
-    pub fn add_wonder(&mut self, owner: &dyn GameWorld, unit: u64, loading: bool, sim_world: &mut crate::World) {
+    pub fn add_wonder(&mut self, owner: &dyn GameWorld, unit: UnitHandle, loading: bool, sim_world: &mut crate::World) {
         self.change_wonder(owner, Change { unit, loading, add: true }, sim_world);
     }
 
-    pub fn remove_wonder(&mut self, owner: &dyn GameWorld, unit: u64, sim_world: &mut crate::World) {
+    pub fn remove_wonder(&mut self, owner: &dyn GameWorld, unit: UnitHandle, sim_world: &mut crate::World) {
         self.change_wonder(owner, Change { unit, loading: false, add: false }, sim_world);
     }
 
@@ -307,11 +307,16 @@ impl<H: PlayerHost + ?Sized> Player<'_, H> {
         }
     }
 
-    pub(super) fn add_wonder_power(&mut self, owner: &dyn GameWorld, unit: u64, sim_world: &mut crate::World) {
+    pub(super) fn add_wonder_power(&mut self, owner: &dyn GameWorld, unit: UnitHandle, sim_world: &mut crate::World) {
         let u = self.unit(unit);
         self.fixture_power(owner, Power::of(&u, true), sim_world);
     }
-    pub(super) fn remove_wonder_power(&mut self, owner: &dyn GameWorld, unit: u64, sim_world: &mut crate::World) {
+    pub(super) fn remove_wonder_power(
+        &mut self,
+        owner: &dyn GameWorld,
+        unit: UnitHandle,
+        sim_world: &mut crate::World,
+    ) {
         let u = self.unit(unit);
         self.fixture_power(owner, Power::of(&u, false), sim_world);
     }
@@ -419,7 +424,6 @@ mod tests {
     #[test]
     fn installed_sight_wonder_walk_resumes_across_sparse_seats_and_live_stances() {
         use crate::ids::PlayerId;
-        use crate::units::player_lists::PlayerList;
         use crate::world::game_hooks::WorldStore;
         let mut world = crate::World::new();
         let [owner, first, last] = [1, 4, 16].map(|i| PlayerId::new(i).unwrap());
@@ -444,7 +448,10 @@ mod tests {
         let next = (&store as &dyn crate::world::game_hooks::GameWorld)
             .update(|sim_world| first_pause.resume(&store, sim_world));
         store.update(|w| {
-            assert_eq!(w.player(first).unwrap().lists.as_ref().unwrap()[PlayerList::SightSharers], [player]);
+            assert_eq!(
+                w.player(first).unwrap().lists.as_ref().unwrap().sight_sharers,
+                [PlayerHandle::from_u64(player).unwrap()]
+            );
             w.player_mut(owner).unwrap().saved.mEnemies[last.index()] = 0;
             assert!(next.advance(w).is_none());
             assert!(w.player(last).unwrap().lists.is_none());
@@ -456,7 +463,7 @@ mod tests {
                 .update(|sim_world| pause.resume(&store, sim_world));
         }
         store.inspect(|w| {
-            assert!(w.player(first).unwrap().lists.as_ref().unwrap()[PlayerList::SightSharers].is_empty());
+            assert!(w.player(first).unwrap().lists.as_ref().unwrap().sight_sharers.is_empty());
             assert!(w.player(last).unwrap().lists.is_none());
         });
     }
@@ -479,20 +486,19 @@ mod tests {
 
     #[test]
     fn removing_a_final_wonder_holder_pauses_before_changing_its_power() {
-        use crate::units::player_lists::PlayerList;
         let mut world = crate::World::new();
-        let (_, unit) = world.units_mut().insert(Box::new(Unit::new(false)), false);
+        let (_, unit) = world.units_mut().insert_unit(Box::new(Unit::new(false)), false);
         let mut p = Box::new(Player::new());
         p.lists = Some(Box::default());
-        p.lists.as_mut().unwrap()[PlayerList::Wonders].push(unit);
+        p.lists.as_mut().unwrap().wonders.push(unit);
         p.fields.mWonderState.counts.insert(42, 1);
         let player = world.register_unplaced_player(p);
         let pause = Pending::removed(player, unit).advance(&mut world).expect("last holder");
         let Callback::FinalRelease(release) = pause.call else { panic!("expected teardown") };
-        assert_eq!(release.unit, crate::ids::UnitHandle::from_u64(unit));
+        assert_eq!(release.unit, Some(unit));
         assert!(matches!(pause.active.walk, Walk::Power(Change { unit: pending, add: false, .. }) if pending == unit));
         let owner = world.player_by_handle(player).unwrap();
-        assert!(owner.lists.as_ref().unwrap()[PlayerList::Wonders].is_empty());
+        assert!(owner.lists.as_ref().unwrap().wonders.is_empty());
         assert_eq!(owner.fields.mWonderState.counts[&42], 1);
     }
 
@@ -508,7 +514,7 @@ mod tests {
         unit.complex.mCloaked = 123;
         unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         unit.unit.mUnitClass = Some(id);
-        let (id, unit) = world.units_mut().insert(unit, false);
+        let (id, unit) = world.units_mut().insert_unit(unit, false);
         world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
         let mut p = Box::new(Player::new());
         p.stats_store.clear();

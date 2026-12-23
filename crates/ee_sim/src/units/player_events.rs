@@ -497,8 +497,8 @@ use crate::world::game_hooks::GameWorld;
 /// Alerts whose destination is the current owner and tile of a unit.
 pub(super) enum UnitAlert {
     Text(i32),
-    Attack(u64),
-    Conversion(u64),
+    Attack(Option<crate::ids::UnitHandle>),
+    Conversion(crate::ids::UnitHandle),
 }
 
 impl UnitAlert {
@@ -514,7 +514,7 @@ impl UnitAlert {
                 if i64::from(tile.0) == crate::units::eu_body::OFF_MAP {
                     return None;
                 }
-                let other = world.units().get_by_handle(attacker);
+                let other = crate::units::rec::unit_in(world, attacker);
                 let owner = other
                     .filter(|o| o.rts.mTileNode.is_some())
                     .and_then(|o| world.units().get(o.unit.mComplexUnit?))
@@ -529,7 +529,7 @@ impl UnitAlert {
 
     /// Resolve the source and reserve its owner's list in one operation.
     /// Reentrant alerts are queued on the same placeholder as direct adds.
-    fn begin(self, world: &mut crate::World, handle: u64) -> Option<(ListAccess, DeferredAdd)> {
+    fn begin(self, world: &mut crate::World, handle: crate::ids::UnitHandle) -> Option<(ListAccess, DeferredAdd)> {
         let unit = crate::units::rec::unit_in(world, handle)?;
         let owner = unit.rts.mPlayer?;
         let add = self.prepare(world, unit)?;
@@ -541,11 +541,8 @@ impl UnitAlert {
 type ReservedEvent = (ListAccess, DeferredAdd);
 
 fn flare_allies(world: &crate::World, sender: PlayerHandle) -> Vec<PlayerHandle> {
-    use super::player_lists::{with_player_lists_in, PlayerList};
-    with_player_lists_in(world, sender, |lists| {
-        lists[PlayerList::Allies].iter().filter_map(|&ally| PlayerHandle::from_u64(ally)).collect()
-    })
-    .unwrap_or_default()
+    use super::player_lists::with_player_lists_in;
+    with_player_lists_in(world, sender, |lists| lists.allies.clone()).unwrap_or_default()
 }
 
 /// The simulation harness sends only the AI notifications. There are no
@@ -607,7 +604,8 @@ struct Sight {
 struct SightCall {
     player: PlayerHandle,
     sight: Sight,
-    source: Option<(u64, crate::world::view::WorldPublication)>,
+    /// The tile, absent when the map has none there, and the world it was read from.
+    source: Option<(Option<crate::ids::TileHandle>, crate::world::view::WorldPublication)>,
     /// The viewer sees what this player sees.
     shown: bool,
 }
@@ -621,7 +619,11 @@ impl Sight {
         let [x, y] = self.tile;
         // A published world without a tile still captures a null tile.
         let tile = match view {
-            Some(w) => Some(w.map().and_then(|m| m.tile(x.into(), y.into())).map_or(0, |t| t.handle())),
+            Some(w) => Some(
+                w.map()
+                    .and_then(|m| m.tile(x.into(), y.into()))
+                    .and_then(|t| crate::ids::TileHandle::from_u64(t.handle())),
+            ),
             None if super::rec::standalone_orders(world) => Some(super::tile_sight::tile_at(world, None, self.tile)),
             None => None,
         };
@@ -642,7 +644,7 @@ impl SightCall {
             let Sight { tile: coords, show } = self.sight;
             player_change(
                 &mut OwnedGame { owner: session, token: &token },
-                self.player.raw_u64(),
+                Some(self.player),
                 tile,
                 coords,
                 true,
@@ -943,12 +945,17 @@ impl EventBatch {
     }
 
     /// The builder receives the message even for a site owned by an ally.
-    pub(super) fn site(world: &crate::World, player: PlayerHandle, target: u64, repair: bool) -> Self {
-        let tile = world.units().get_by_handle(target).map_or((0, 0), |u| (u.rts.mTileX, u.rts.mTileY));
+    pub(super) fn site(
+        world: &crate::World,
+        player: PlayerHandle,
+        target: Option<crate::ids::UnitHandle>,
+        repair: bool,
+    ) -> Self {
+        let tile = crate::units::rec::unit_in(world, target).map_or((0, 0), |u| (u.rts.mTileX, u.rts.mTileY));
         Self::message(player, tile, if repair { 0x7c42 } else { 0x273a })
     }
 
-    pub(super) fn unit(world: &mut crate::World, unit: u64, alert: UnitAlert) -> Self {
+    pub(super) fn unit(world: &mut crate::World, unit: crate::ids::UnitHandle, alert: UnitAlert) -> Self {
         let next = alert.begin(world, unit).map(|(access, add)| Delivery::Reserved(access, Edit::Add(add)));
         Self { next, ..Self::default() }
     }

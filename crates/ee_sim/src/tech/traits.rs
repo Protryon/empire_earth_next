@@ -45,7 +45,7 @@ pub(crate) fn tags_of(mods: &CivilizationMods, player: &Player, given: Option<&G
 
 /// The traits of a player, in the order the mods declared them: by its tags, by the upgrades it has bought, and those
 /// given to it.
-fn traits_of<'a>(mods: &'a CivilizationMods, player: &Player, given: Option<&Given>) -> Vec<&'a Trait> {
+pub(crate) fn traits_of<'a>(mods: &'a CivilizationMods, player: &Player, given: Option<&Given>) -> Vec<&'a Trait> {
     if mods.traits.is_empty() {
         return Vec::new();
     }
@@ -94,6 +94,11 @@ impl crate::World {
     /// What mods' handlers gave the player.
     pub(crate) fn given_to(&self, player: &Player) -> Option<&Given> {
         self.mods.given(u8::try_from(player.raw_id()).ok().and_then(crate::ids::PlayerId::new)?)
+    }
+
+    /// The traits a player has, in the order the mods declared them.
+    pub fn player_traits(&self, player: &Player) -> Vec<&Trait> {
+        traits_of(&self.data.civilizations, player, self.given_to(player))
     }
 
     /// The units the player has in the place of others, in the order they were replaced.

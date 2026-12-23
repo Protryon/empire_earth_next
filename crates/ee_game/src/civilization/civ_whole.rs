@@ -127,25 +127,6 @@ pub enum CivQuestion {
     Accept,
 }
 
-impl CivQuestion {
-    /// Its number in a dialog's answer (`Question::Civilization`).
-    pub(crate) const fn code(self) -> u32 {
-        match self {
-            CivQuestion::Overwrite => 0,
-            CivQuestion::Delete => 1,
-            CivQuestion::Accept => 2,
-        }
-    }
-
-    pub(crate) const fn from_code(code: i64) -> Self {
-        match code {
-            0 => CivQuestion::Overwrite,
-            1 => CivQuestion::Delete,
-            _ => CivQuestion::Accept,
-        }
-    }
-}
-
 /// The main game form's controls that call the player to the builder.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MainControl {

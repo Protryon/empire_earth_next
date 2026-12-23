@@ -69,9 +69,9 @@ impl StatusHost for UnitStep<'_> {
     fn detected(&mut self, source: st::CloakSource, radius: f32) -> bool {
         let mut view = super::uu_cases::View(self.world);
         let peers = super::cls_building::BuildingHost::units_near(&mut view, source.position, radius);
-        peers.into_iter().any(|other| {
-            source.detector(view.0, UnitHandle::from_u64(other)).is_some_and(|id| view.hostile(source.player, id))
-        })
+        peers
+            .into_iter()
+            .any(|other| source.detector(view.0, Some(other)).is_some_and(|id| view.hostile(source.player, id)))
     }
     fn camouflage_start(&mut self) -> st::CamouflageStart {
         let (world, key, id, capture) = (&*self.world, self.key, self.id, self.capture);
@@ -106,7 +106,7 @@ impl StatusHost for UnitStep<'_> {
         if let Some(id) = capture {
             world.unit_notes().step(st::STEP_CLOAK_FADE, id, &words);
         }
-        super::player_rest::CloakChange::Opacity(opacity).apply_in(world.units_mut(), UnitHandle::opt_u64(unit));
+        super::player_rest::CloakChange::Opacity(opacity).apply_in(world.units_mut(), unit);
     }
     fn note(&mut self, kind: u32, id: u32, words: &[u32]) {
         self.world.unit_notes().step(kind, id, words);
@@ -122,7 +122,7 @@ impl StatusHost for UnitStep<'_> {
         Some(Output::Map(dot, if show { Movement::Show } else { Movement::Hide }))
     }
     fn set_cloaked_chain(&mut self, on: bool) {
-        super::player_rest::CloakChange::Cloaked(on).apply_in(self.world.units_mut(), UnitHandle::opt_u64(self.handle));
+        super::player_rest::CloakChange::Cloaked(on).apply_in(self.world.units_mut(), self.handle);
     }
 }
 

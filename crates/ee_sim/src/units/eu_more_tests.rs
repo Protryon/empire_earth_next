@@ -20,10 +20,11 @@ impl Fixture {
     fn new() -> Self {
         Self { world: crate::World::new(), log: vec![] }
     }
-    fn add(&mut self) -> (UnitId, u64) {
-        self.world.units_mut().insert(Box::new(Unit::new(true)), false)
+    fn add(&mut self) -> (UnitId, UnitHandle) {
+        let (id, _) = self.world.units_mut().insert(Box::new(Unit::new(true)), false);
+        (id, self.world.units().key_of(id).unwrap())
     }
-    fn unit(&self, u: u64) -> &Unit {
+    fn unit(&self, u: UnitHandle) -> &Unit {
         rec::unit_in(&self.world, u).unwrap()
     }
 }
@@ -33,7 +34,7 @@ impl UnitRecords for Fixture {
     }
 }
 impl Lifecycle for Fixture {
-    fn reset_complex(&mut self, u: u64) {
+    fn reset_complex(&mut self, u: UnitHandle) {
         let unit = self.unit(u);
         assert_eq!(unit.rts.mObjectKind.mValue, EE_OBJECT_COMPLEX_UNIT);
         assert_eq!(unit.rts.mUnitID, u32::MAX);
@@ -42,19 +43,19 @@ impl Lifecycle for Fixture {
         assert!(unit.waypoints.is_some());
         self.log.push(ComplexReset)
     }
-    fn free_node(&mut self, u: u64) {
+    fn free_node(&mut self, u: UnitHandle) {
         self.log.push(Free(self.unit(u).rts.mObjectKind.mValue))
     }
-    fn removed(&mut self, unit: u64, _sim_world: &mut crate::World) {
+    fn removed(&mut self, unit: UnitHandle, _sim_world: &mut crate::World) {
         self.log.push(Removed);
-        crate::units::uc_rest::unit_removed(&mut self.world, crate::ids::UnitHandle::from_u64(unit), || 81);
+        crate::units::uc_rest::unit_removed(&mut self.world, Some(unit), || 81);
     }
-    fn invalidate(&mut self, u: u64, _sim_world: &mut crate::World) {
+    fn invalidate(&mut self, u: UnitHandle, _sim_world: &mut crate::World) {
         deactivate(&mut self.world, u);
         // Observe the real queued deactivation before invalidating its unit.
         let waiting = crate::app::active::Lists::InWorld(&std::cell::RefCell::new(&mut self.world)).take_unborn();
         if !waiting.is_empty() {
-            assert_eq!(waiting, crate::ids::UnitHandle::list(vec![u]));
+            assert_eq!(waiting, [u]);
             assert_eq!(self.unit(u).unit.mHitPoints, 0);
             self.log.push(Deactivate)
         }
@@ -112,7 +113,8 @@ fn copy_from_scales_the_health_fraction() {
     u.unit.mHitPoints = 7;
     u.unit.mResourceType = 3;
     u.unit.mResourceAmount = 91;
-    copy_from(&mut h.world, to, from);
+    let [from, to] = [from, to].map(|unit| UnitHandle::from_u64(unit).unwrap());
+    copy_from(&mut h.world, to, Some(from));
     let u = &h.unit(to).unit;
     assert_eq!((u.mHitPoints, u.mResourceType, u.mResourceAmount), (10, 3, 91));
 }
@@ -120,7 +122,7 @@ fn copy_from_scales_the_health_fraction() {
 #[test]
 fn the_inits() {
     let mut h = Fixture::new();
-    let u = create_simple(&mut h.world, None, [-2, 3], 0);
+    let u = create_simple(&mut h.world, None, [-2, 3], None);
     let id = h.world.units().id_of_handle(u).unwrap();
     assert_eq!((h.unit(u).rts.mTileX, h.unit(u).rts.mTileY), (-2, 3));
     assert_eq!(h.unit(u).rts.mObjectKind.mValue, EE_OBJECT_UNIT);
@@ -130,7 +132,7 @@ fn the_inits() {
     assert_eq!(h.unit(u).unit.mComplexUnit, None);
     h.world.units_mut().set_holders(id, 2);
     h.log.clear();
-    init_complex(&mut h.world, u, None, 0);
+    init_complex(&mut h.world, u, None, None);
     assert!(h.log.is_empty());
     assert!(h.unit(u).rts.mIsValid);
     assert_eq!(h.unit(u).rts.mTileNode, crate::ids::TileNodeHandle::from_u64(id.to_raw()));
@@ -200,7 +202,7 @@ fn base_release_resets_holders_and_detaches_the_deferred_id_in_the_same_edit() {
     let record = h.world.units_mut().get_mut(id).unwrap();
     record.rts.mUnitID = 123;
     record.rts.mIsValid = false;
-    h.world.unit_ids.register(123, unit as usize);
+    h.world.unit_ids.register(123, unit);
     release_node(&mut h.world, unit, None).unwrap();
     let Ok(Some(detached)) = Retirement::AfterFree(unit).advance(&mut h.world) else {
         panic!("invalidated unit should detach without verification");
@@ -209,7 +211,7 @@ fn base_release_resets_holders_and_detaches_the_deferred_id_in_the_same_edit() {
     assert_eq!(detached.unit.rts.mObjectKind.mValue, 0);
     assert!(detached.unit.rts.mIsNodeFreed);
     assert!(h.world.units().get(id).is_none());
-    assert_eq!(h.world.unit_ids.resolve(123, crate::units::ffi::UnitLookup::Held), 0);
+    assert_eq!(h.world.unit_ids.resolve(123, crate::units::ffi::UnitLookup::Held), None);
 }
 
 #[test]
@@ -268,18 +270,18 @@ fn rts_link_and_deferred_id_are_retired_together() {
     let record = h.world.units_mut().get_mut(id).unwrap();
     record.rts.mUnitID = key;
     record.rts.mIsValid = false;
-    h.world.unit_ids.register(key, unit as usize);
-    crate::units::us_fill::insert(&mut h.world, unit, Some((0, 0)));
+    h.world.unit_ids.register(key, unit);
+    crate::units::us_fill::insert(&mut h.world, unit, Some((0, None)));
     assert!(h.world.unit_store.contains(key));
     release_node(&mut h.world, unit, None).unwrap();
     let u = h.unit(unit);
     assert!(u.tile_node.is_none() && u.rts.mTileNode.is_none() && u.rts.mIsNodeFreed);
     assert!(!u.rts.mInUnitStore);
     assert!(!h.world.unit_store.contains(key));
-    assert_eq!(h.world.unit_ids.resolve(key, crate::units::ffi::UnitLookup::Live), 0);
-    assert_eq!(h.world.unit_ids.resolve(key, crate::units::ffi::UnitLookup::Held), unit as usize);
+    assert_eq!(h.world.unit_ids.resolve(key, crate::units::ffi::UnitLookup::Live), None);
+    assert_eq!(h.world.unit_ids.resolve(key, crate::units::ffi::UnitLookup::Held), Some(unit));
     release_node(&mut h.world, unit, None).unwrap();
-    assert_eq!(h.world.unit_ids.resolve(key, crate::units::ffi::UnitLookup::Held), 0);
+    assert_eq!(h.world.unit_ids.resolve(key, crate::units::ffi::UnitLookup::Held), None);
     initialize_rts(&mut h.world, unit, false);
     let u = h.unit(unit);
     assert!(u.rts.mIsValid && !u.rts.mIsNodeFreed && u.tile_node.is_none());
@@ -295,7 +297,8 @@ fn replacement_after_verification_keeps_its_link() {
     let old = h.world.units_mut().remove(id).unwrap();
     let (new, handle) = h.world.units_mut().insert(old.unit, false);
     assert_ne!(new, id);
-    assert_eq!(handle, unit);
+    assert_eq!(handle, unit.raw_u64());
+    let handle = unit;
     initialize_rts(&mut h.world, handle, true);
     h.world.units_mut().set_holders(new, 2);
     assert!(!release_verified(&mut h.world, unit, id, true));
@@ -330,7 +333,7 @@ fn pool_policy_belongs_to_the_publishing_world() {
     for _ in 0..2 {
         let (_, handle) = publish(&mut pool.world, Box::new(Unit::new(true)), true, false);
         publish(&mut heap.world, Box::new(Unit::new(true)), true, false);
-        assert_eq!(pool.world.units().pooled_handles(), [handle]);
+        assert_eq!(pool.world.units().pooled_handles(), [handle.raw_u64()]);
         assert!(heap.world.units().pooled_handles().is_empty());
         drop(pool.world.units_mut().drain_all());
         drop(heap.world.units_mut().drain_all());
@@ -372,15 +375,15 @@ fn last_simple_release_runs_both_unregisters_before_dropping_the_record() {
     row.rts.mObjectKind.mValue = EE_OBJECT_UNIT;
     row.rts.mUnitID = key;
     row.rts.mIsValid = false;
-    h.world.unit_ids.register(key, unit as usize);
-    crate::units::us_fill::insert(&mut h.world, unit, Some((0, 0)));
+    h.world.unit_ids.register(key, unit);
+    crate::units::us_fill::insert(&mut h.world, unit, Some((0, None)));
     assert!(h.world.unit_store.contains(key));
     let NodeRelease::Base(base) = NodeRelease::begin(UnitStep::for_tick(&mut h.world, unit), true) else {
         panic!("simple last release should not call back");
     };
     assert!(!h.world.units().contains(id));
     assert!(!h.world.unit_store.contains(key));
-    assert_eq!(h.world.unit_ids.resolve(key, UnitLookup::Held), 0);
+    assert_eq!(h.world.unit_ids.resolve(key, UnitLookup::Held), None);
     assert!(base.finish().is_none());
 }
 
@@ -408,8 +411,8 @@ fn release_resumes_after_model_and_verification_without_restarting_either() {
     assert_eq!(h.world.units().holders(key), Some(0));
     let old = h.world.units_mut().remove(key).unwrap();
     let (other, reused) = h.world.units_mut().insert(old.unit, false);
-    assert_eq!(unit, reused);
-    initialize_rts(&mut h.world, reused, true);
+    assert_eq!(unit.raw_u64(), reused);
+    initialize_rts(&mut h.world, unit, true);
     assert!(matches!(
         NodeEdit::Verified(key).apply(UnitStep::for_tick(&mut h.world, unit), true, true),
         NodeRelease::Replaced

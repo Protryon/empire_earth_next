@@ -2,10 +2,12 @@
 
 use super::*;
 use crate::gfx::effect_beam::EeGfxBeamUnit;
+use crate::gfx::effect_file_mock::NoFile;
 use crate::gfx::effect_rising::{effect3d, effect3d_file};
+use crate::gfx::effect_state::EffectRandom;
 use crate::gfx::effect_state::SaveVersion;
-use crate::gfx::effect_state::{EffectFile, EffectRandom};
 use crate::gfx::raster::{EeGfxModel, EeGfxTexture, LogRaster};
+use ee_base::fs::Error;
 
 #[derive(Default)]
 struct Host {
@@ -285,44 +287,35 @@ fn the_vent_queues_and_draws_its_jets() {
     }
 }
 
-struct NoFile;
-
-impl EffectFile for NoFile {
-    fn is_open(&mut self) -> bool {
-        panic!("open")
-    }
-    fn read_u32(&mut self, _v: &mut u32) -> i32 {
-        panic!("read")
-    }
-    fn read_i32(&mut self, _v: &mut i32) -> i32 {
-        panic!("read")
-    }
-    fn read_f32(&mut self, _v: &mut f32) -> i32 {
-        panic!("read")
-    }
-    fn read_bool(&mut self, _v: &mut bool) -> i32 {
-        panic!("read")
-    }
-    fn write_u32(&mut self, _v: u32) -> i32 {
-        panic!("write")
-    }
-    fn write_i32(&mut self, _v: i32) -> i32 {
-        panic!("write")
-    }
-    fn write_f32(&mut self, _v: f32) -> i32 {
-        panic!("write")
-    }
-    fn write_bool(&mut self, _v: bool) -> i32 {
-        panic!("write")
-    }
-}
-
 #[test]
 fn the_vent_loads_its_media_and_saves_the_base() {
     let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_DAMAGE_VENT);
     let mut h = host();
-    assert_eq!(effect3d_file(EeGfxEffect3DOp::Load, 5, &mut r, &mut NoFile, SaveVersion::minor(268), &mut h), 3);
+    assert_eq!(
+        effect3d_file(
+            EeGfxEffect3DOp::Load,
+            Err(Error::AlreadyOpen),
+            &mut r,
+            &mut NoFile,
+            SaveVersion::minor(268),
+            &mut h
+        ),
+        Err(Error::NotFound)
+    );
     assert_eq!(h.calls, ["media"]);
-    assert_eq!(effect3d_file(EeGfxEffect3DOp::Save, 5, &mut r, &mut NoFile, SaveVersion::minor(268), &mut h), 5);
-    assert_eq!(effect3d_file(EeGfxEffect3DOp::Save, 0, &mut r, &mut NoFile, SaveVersion::minor(268), &mut h), 0);
+    assert_eq!(
+        effect3d_file(
+            EeGfxEffect3DOp::Save,
+            Err(Error::AlreadyOpen),
+            &mut r,
+            &mut NoFile,
+            SaveVersion::minor(268),
+            &mut h
+        ),
+        Err(Error::AlreadyOpen)
+    );
+    assert_eq!(
+        effect3d_file(EeGfxEffect3DOp::Save, Ok(()), &mut r, &mut NoFile, SaveVersion::minor(268), &mut h),
+        Ok(())
+    );
 }

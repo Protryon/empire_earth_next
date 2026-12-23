@@ -16,6 +16,7 @@ use crate::gfx::capture::{object_place, object_scale, sway_fraction};
 use crate::gfx::effects::EeGfxColor;
 use crate::gfx::rfil::EeGfxListUnit;
 use crate::gfx::walk::{owned_food, waypoint_tint, EeGfxUnitFacts};
+use crate::renderer::textures::AnimatedTextureId;
 
 const EE_GFX_FILL_RESOURCE_FOOD: u64 = 2;
 const EE_GFX_FILL_TECH_NONE: i32 = 100000;
@@ -61,6 +62,8 @@ pub struct EeGfxFillUnit {
     /// the graphic object, set before the fill, and the scaffolding's
     pub source: GraphicObjectHandle,
     pub source2: GraphicObjectHandle,
+    /// Drawn in the place of the graphic object's texture, set after the fill.
+    pub texture: Option<AnimatedTextureId>,
     pub scale: f32,
     pub selection_size: f32,
     pub shadow_scale: f32,
@@ -243,7 +246,7 @@ pub fn fill_object_fields<H: FillHost>(
         out.f1c = 0.0;
     }
     let editor_selected = unit.rts_fields().mIsEditorSelected;
-    if unit.handle() == player.viewed_unit_handle() || frame.free_camera && (editor_selected || picked(frame, id)) {
+    if player.viewed_unit_key() == Some(unit.key()) || frame.free_camera && (editor_selected || picked(frame, id)) {
         out.selection_size = class.unit_class().fields.mSelectionSize;
         selected = true;
     }
@@ -361,7 +364,7 @@ pub fn fill_unit_fields<H: FillHost>(
             host.parts(out, ch);
         }
         let selected = (!frame.free_camera
-            && (host.group_contains(current.key(), ch) || current.selected_viewed_unit_handle() == unit.handle()))
+            && (host.group_contains(current.key(), ch) || current.selected_viewed_unit_key() == Some(unit.key())))
             || (frame.free_camera && editor_selected)
             || picked(frame, unit.id());
         if selected {
@@ -428,7 +431,7 @@ pub fn fill_unit_fields<H: FillHost>(
         }
     } else {
         out.head.scale = stats.scale();
-        if unit.handle() == current.selected_viewed_unit_handle()
+        if current.selected_viewed_unit_key() == Some(unit.key())
             || (frame.free_camera && editor_selected)
             || picked(frame, unit.id())
         {
@@ -573,7 +576,7 @@ impl EeGfxUnitOpacityFacts {
             1 => {
                 let flags = unit.hidden_flags.load(std::sync::atomic::Ordering::Relaxed);
                 (obstacle || flags & EE_GFX_FILL_HIDDEN_MOVED == EE_GFX_FILL_HIDDEN_MOVED)
-                    && ee_sim::units::hidden::update_hidden_in(world, unit_handle)
+                    && unit.key().is_some_and(|unit| ee_sim::units::hidden::update_hidden_in(world, unit))
             }
             2 => obstacle,
             _ => false,

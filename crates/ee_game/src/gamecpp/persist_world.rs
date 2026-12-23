@@ -16,7 +16,7 @@ use ee_sim::astar::cm_file;
 use ee_sim::astar::cm_io;
 use ee_sim::astar::pm::{CFile, LoadedPaths, SavedPart};
 use ee_sim::cp::player_game::{experiment_timers, resource_state};
-use ee_sim::ids::UnitHandle;
+use ee_sim::ids::{MapHandle, UnitHandle, UnitId};
 use ee_sim::save_versions::*;
 use ee_sim::units::group_host::{ee_units_groups_save_active, read_active_groups};
 use ee_sim::units::world_save::*;
@@ -301,6 +301,7 @@ fn predicate(feature: SaveFeature) -> fn(u32, u32) -> bool {
         SaveFeature::PlayerRules => EESaveHasPlayerRules,
         SaveFeature::SharedFormations => EESaveHasSharedFormations,
         SaveFeature::ImprovedStats => EESaveHasImprovedStats,
+        SaveFeature::TextureLayers => EESaveHasTextureLayers,
         SaveFeature::Mods => EESaveHasModState,
     }
 }
@@ -548,13 +549,14 @@ impl WorldHost for PwCtx<'_> {
             schedule::queue_restore(saved, &mut world.fixups)
         });
     }
-    fn ghosts(&self, sim_world: &ee_sim::World) -> (Vec<u64>, usize) {
-        let (dead, simple) = gather_ghosts(self.owner, sim_world);
-        let complex = dead.len();
-        (dead.into_iter().chain(simple).map(|u| u as u64).collect(), complex)
+    fn ghosts(&self, sim_world: &ee_sim::World) -> (Vec<UnitHandle>, usize) {
+        let (mut units, simple) = gather_ghosts(self.owner, sim_world);
+        let complex = units.len();
+        units.extend(simple);
+        (units, complex)
     }
-    fn ghost_fields(&self, unit: u64, complex: bool, sim_world: &ee_sim::World) -> EeUnitsWorldGhost {
-        let u = unit as P;
+    fn ghost_fields(&self, unit: UnitHandle, complex: bool, sim_world: &ee_sim::World) -> EeUnitsWorldGhost {
+        let u = unit.raw();
         let r = crate::gamecpp::records::with_unit(u, |rec| rec.rts, sim_world);
         let class = super::records::unit_class(u, sim_world);
         let pl = super::records::unit_player(u, sim_world);
@@ -592,63 +594,72 @@ impl WorldHost for PwCtx<'_> {
         WorldBlock::Ghosts(records).transfer(self, sim_world);
     }
 }
-fn add_held_ghost(u: P, complex: &mut Vec<P>, simple: &mut Vec<P>, sim_world: &ee_sim::World) {
-    if u == 0 || world_unit(unit_id(u, sim_world), sim_world) == u {
-        return;
+fn add_held_ghost(
+    unit: Option<UnitHandle>,
+    complex: &mut Vec<UnitHandle>,
+    simple: &mut Vec<UnitHandle>,
+    sim_world: &ee_sim::World,
+) {
+    let Some(unit) = unit.filter(|&unit| !in_the_world(unit, sim_world)) else { return };
+    // (a removed unit's store fields read 0)
+    let list = if super::complex_cast(unit.raw(), sim_world) != 0 { complex } else { simple };
+    if !list.contains(&unit) {
+        list.push(unit);
     }
-    let cx = super::complex_cast(u, sim_world); // (a removed unit's store fields read 0)
-    if cx != 0 {
-        if !complex.contains(&cx) {
-            complex.push(cx);
-        }
-    } else if !simple.contains(&u) {
-        simple.push(u);
-    }
+}
+
+/// Whether the unit's saved id still names it.
+fn in_the_world(unit: UnitHandle, sim_world: &ee_sim::World) -> bool {
+    world_unit(unit_id(unit.raw(), sim_world), sim_world) == unit.raw()
 }
 
 /// 0.262: the dead attackers the units hold, then (0.272, 0.275) the goals' resources, drop sites and attack targets
 /// out of the world, then the dead casters and targets of the calamities under way: the complex ones first, then the
 /// simple ones. The list has no fixed length, so a new kind of holder needs no new save version.
-fn gather_ghosts(owner: &dyn ee_sim::world::game_hooks::GameWorld, sim_world: &ee_sim::World) -> (Vec<P>, Vec<P>) {
-    let mut dead: Vec<P> = Vec::new();
-    let mut simple: Vec<P> = Vec::new();
+fn gather_ghosts(
+    owner: &dyn ee_sim::world::game_hooks::GameWorld,
+    sim_world: &ee_sim::World,
+) -> (Vec<UnitHandle>, Vec<UnitHandle>) {
+    let mut dead = Vec::new();
+    let mut simple = Vec::new();
+    let key_of = |unit: Option<UnitId>| sim_world.units().key_of(unit?);
     let roster = super::records::PublishedWorld::from_world(sim_world);
     let players = roster.count;
     for p in 0..players as u64 {
         let pl = roster.at(p as i64);
-        let mut u =
-            if pl != 0 { super::records::with_player(pl, |p| p.objects.mFirstUnit, sim_world).raw() } else { 0 };
+        let mut u = if pl != 0 {
+            super::records::with_player(pl, |p| ee_sim::ids::UnitHandle::opt_raw(p.objects.mFirstUnit), sim_world)
+        } else {
+            0
+        };
         while u != 0 {
             let cx = crate::gamecpp::records::complex_of(u, sim_world);
-            let attacker = if cx != 0 {
-                crate::gamecpp::records::unit_handle_opt(
-                    crate::gamecpp::records::with_unit(cx, |rec| rec.complex.mLastAttacker, sim_world),
-                    sim_world,
-                )
-            } else {
-                0
-            };
-            if !(attacker == 0
-                || world_unit(unit_id(attacker, sim_world), sim_world) == attacker
-                || dead.contains(&attacker))
-            {
-                dead.push(attacker);
+            if cx != 0 {
+                let attacker = super::records::with_unit(cx, |rec| rec.complex.mLastAttacker, sim_world);
+                if let Some(attacker) = key_of(attacker).filter(|&unit| !in_the_world(unit, sim_world)) {
+                    if !dead.contains(&attacker) {
+                        dead.push(attacker);
+                    }
+                }
             }
             u = crate::gamecpp::records::unit_next(u, sim_world);
         }
     }
     for p in 0..players as u64 {
         let pl = roster.at(p as i64);
-        let mut u =
-            if pl != 0 { super::records::with_player(pl, |p| p.objects.mFirstUnit, sim_world).raw() } else { 0 };
+        let mut u = if pl != 0 {
+            super::records::with_player(pl, |p| ee_sim::ids::UnitHandle::opt_raw(p.objects.mFirstUnit), sim_world)
+        } else {
+            0
+        };
         while u != 0 {
             let cx = crate::gamecpp::records::complex_of(u, sim_world);
             if cx != 0 {
                 let launcher = super::records::with_unit(cx, |rec| rec.complex.mOwner, sim_world);
-                add_held_ghost(super::records::unit_handle_opt(launcher, sim_world), &mut dead, &mut simple, sim_world);
+                add_held_ghost(key_of(launcher), &mut dead, &mut simple, sim_world);
                 // the exhausted resource whose load a citizen still carries home: the drop site's bonus asks for it
                 let last = super::records::with_unit(cx, |rec| rec.complex.mLastResource, sim_world);
-                add_held_ghost(super::records::unit_handle_opt(last, sim_world), &mut dead, &mut simple, sim_world);
+                add_held_ghost(key_of(last), &mut dead, &mut simple, sim_world);
             }
             let queues = if cx != 0 { crate::gamecpp::gameops_direct::cx_num_goal_queues(cx, sim_world) } else { 0 };
             for q in 0..queues {
@@ -658,9 +669,7 @@ fn gather_ghosts(owner: &dyn ee_sim::world::game_hooks::GameWorld, sim_world: &e
                     let attack = super::goal_cast(owner, goal, 2, sim_world);
                     if attack.is_some() {
                         add_held_ghost(
-                            UnitHandle::opt_raw(
-                                ee_sim::combat::goal_attack::attack_of_for(owner, attack, sim_world).target,
-                            ),
+                            ee_sim::combat::goal_attack::attack_of_for(owner, attack, sim_world).target,
                             &mut dead,
                             &mut simple,
                             sim_world,
@@ -670,8 +679,8 @@ fn gather_ghosts(owner: &dyn ee_sim::world::game_hooks::GameWorld, sim_world: &e
                         if let Some(gather) = gather {
                             let (resource, storage) =
                                 crate::gamecpp::gameops_direct::pw_gather_units(owner, gather, sim_world);
-                            add_held_ghost(resource, &mut dead, &mut simple, sim_world);
-                            add_held_ghost(storage, &mut dead, &mut simple, sim_world);
+                            add_held_ghost(UnitHandle::from_raw(resource), &mut dead, &mut simple, sim_world);
+                            add_held_ghost(UnitHandle::from_raw(storage), &mut dead, &mut simple, sim_world);
                         }
                     }
                 }
@@ -680,8 +689,8 @@ fn gather_ghosts(owner: &dyn ee_sim::world::game_hooks::GameWorld, sim_world: &e
         }
     }
     for cast in sim_world.active_casts.iter() {
-        add_held_ghost(UnitHandle::opt_raw(cast.links.mCasterUnit), &mut dead, &mut simple, sim_world);
-        add_held_ghost(UnitHandle::opt_raw(cast.links.mTargetUnit), &mut dead, &mut simple, sim_world);
+        add_held_ghost(cast.links.mCasterUnit, &mut dead, &mut simple, sim_world);
+        add_held_ghost(cast.links.mTargetUnit, &mut dead, &mut simple, sim_world);
     }
     (dead, simple)
 }
@@ -753,7 +762,7 @@ fn load_tech_allowed(file: Pf, _owner: &crate::sim_world::WorldCell, sim_world: 
 
 /// Take the map snapshot before any writes to the file.
 fn save_tile_types(_owner: &crate::sim_world::WorldCell, file: Pf, sim_world: &ee_sim::World) -> i64 {
-    let map = super::map::map_in(sim_world) as u64;
+    let map = MapHandle::from_raw(super::map::map_in(sim_world));
     let (size, runs) = {
         let world = sim_world;
         terrain_runs(world, map)
@@ -806,7 +815,7 @@ fn load_tile_types(file: Pf, grid: &mut Option<Vec<i32>>) -> i64 {
 /// The current game may still own the published map while the replacement
 /// is being read. Its players need the saved tile types before roster repair
 /// tests for stranded units. Reapply them after placement as usual.
-pub(super) fn install_tile_types(world: &mut ee_sim::World, map: u64, types: Vec<i32>) {
+pub(super) fn install_tile_types(world: &mut ee_sim::World, map: Option<MapHandle>, types: Vec<i32>) {
     restore_terrain(world, map, &types);
     world.fixups.restore_terrain(types);
 }
@@ -826,7 +835,7 @@ mod tests {
             let (i, _) = m.take_next_tile(0.0).unwrap();
             m.set_grid_slot(0, 0, Some(i));
             m.tile_by_grid_index_mut(0).unwrap().set_terrain_type(9);
-            world.install_map(m)
+            Some(world.install_map(m))
         };
         let staged = map();
         let other = map();
@@ -872,6 +881,40 @@ mod tests {
         assert!(std::ptr::eq(ctx.owner, &source));
         let _ = ctx.timers(sim_world);
         assert!(source.inspect(std::panic::Location::caller(), |world| world.fixups.is_empty()));
+    }
+
+    #[test]
+    fn the_dead_units_of_a_cast_are_saved_the_complex_ones_first() {
+        use ee_sim::units::kinds::{EE_OBJECT_COMPLEX_UNIT, EE_OBJECT_UNIT};
+        let sim_world = &mut ee_sim::World::new();
+        let mut dead = |id, complex| {
+            let mut unit = Box::new(ee_sim::world::Unit::new(complex));
+            unit.rts.mUnitID = id;
+            unit.rts.mObjectKind.mValue = if complex { EE_OBJECT_COMPLEX_UNIT } else { EE_OBJECT_UNIT };
+            unit.unit.mHitPoints = -5;
+            unit.complex.mIsBuilt = complex;
+            unit.physical_model.scale = 1.25;
+            sim_world.units_mut().insert_unit(unit, false).1
+        };
+        let (tree, caster) = (dead(41, false), dead(40, true));
+        let fields = ee_sim::tech::calamity_class::EeCalamityClassFields { mClassEnum: 13, ..Default::default() };
+        let class = crate::gamecpp::calamity_objects::install_test_class(fields, sim_world);
+        // A second cast at the same tree does not save it twice.
+        for caster in [Some(caster), None] {
+            let mut record = Box::new(ee_sim::world::heads::CalamityHead::empty());
+            record.links.mClass = class.handle;
+            record.links.mCasterUnit = caster;
+            record.links.mTargetUnit = Some(tree);
+            sim_world.active_casts.activate_order(record, &class);
+        }
+        let ctx = PwCtx::new(FileHandle::NULL, 0, 301, crate::sim_world::cell());
+        assert_eq!(ctx.ghosts(sim_world), (vec![caster, tree], 1));
+        let first = ctx.ghost_fields(caster, true, sim_world);
+        assert_eq!((first.id, first.hit_points, first.is_complex, first.is_built), (40, -5, true, true));
+        assert_eq!(first.model_scale, Some(1.25));
+        let second = ctx.ghost_fields(tree, false, sim_world);
+        assert_eq!((second.id, second.hit_points, second.is_complex, second.is_built), (41, -5, false, false));
+        assert_eq!(second.model_scale, None);
     }
 
     #[test]
@@ -928,6 +971,7 @@ mod tests {
             (SharedFormations, 299),
             (ImprovedStats, 300),
             (Mods, 301),
+            (TextureLayers, 302),
         ] {
             let mut ctx = PwCtx::new(FileHandle::NULL, 0, minor - 1, crate::sim_world::cell());
             assert!(!ctx.has(feature), "{feature:?}");

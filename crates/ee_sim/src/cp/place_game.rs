@@ -222,10 +222,7 @@ impl PlaceHost for Game<'_> {
         Owner::Player(self.ctx.player).read_in(self.world, pw::owned_placements_in).unwrap_or_default()
     }
     fn units_of_type(&mut self, unit_type: i32, player_id: u32, units: &mut Vec<UnitHandle>) {
-        super::with_unit_numbers(units, |units| {
-            crate::units::uu_ffi::PlayerUnits::collect(self.world, unit_type, player_id as i32, units)
-                .record(self.world)
-        });
+        crate::units::uu_ffi::PlayerUnits::collect(self.world, unit_type, player_id as i32, units).record(self.world);
     }
     fn dock_inputs(&mut self, class: i32) -> Option<super::place_host::DockInputs> {
         use super::place_host::{existing_docks, DockInputs};
@@ -335,7 +332,7 @@ impl PlaceHost for Game<'_> {
         if id == crate::units::host::EE_UNIT_ID_NONE {
             return None;
         }
-        UnitHandle::from_raw(crate::units::ffi::UnitLookup::Live.resolve_in(self.world, id))
+        crate::units::ffi::UnitLookup::Live.resolve_in(self.world, id)
     }
     fn unit(&mut self, unit: impl Into<Option<UnitHandle>>) -> EeCpUnitInfo {
         unit.into().and_then(|unit| super::read_unit_in(self.world, unit, pw::unit_info_in)).unwrap_or_default()
@@ -911,7 +908,7 @@ fn center_tile(world: &crate::World, center: &lists::CpCenter, noted: bool) -> O
             if id == crate::units::host::EE_UNIT_ID_NONE {
                 return None;
             }
-            let handle = UnitHandle::from_raw(crate::units::ffi::UnitLookup::Live.resolve_in(world, id))?;
+            let handle = crate::units::ffi::UnitLookup::Live.resolve_in(world, id)?;
             let unit = crate::world::UnitView::from_world_handle(world, handle)
                 .map(|u| pw::unit_info_in(world, u))
                 .unwrap_or_default();

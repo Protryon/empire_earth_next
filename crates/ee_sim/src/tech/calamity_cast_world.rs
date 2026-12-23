@@ -213,7 +213,7 @@ impl CastQueries for Cast<'_> {
                     RegionFilter::Near(center, c.w),
                     &mut near,
                 );
-                self.near = UnitHandle::list(near);
+                self.near = near;
                 out.id = self.near.len() as u32;
                 out.value = out.id as i32;
             }
@@ -231,7 +231,7 @@ impl CastQueries for Cast<'_> {
             }
             #[cfg(not(test))]
             Op::TileUnblocked => {
-                let tile = self.world.map().and_then(|m| m.tile(x.into(), y.into())).map_or(0, |t| t.as_handle());
+                let tile = self.world.map().and_then(|m| m.tile(x.into(), y.into())?.key());
                 out.ok = crate::units::uu_ffi::is_tile_unblocked_in_world(
                     self.world,
                     (self.player, tile),
@@ -395,9 +395,7 @@ pub fn capture_sweep(world: &World) {
     let Some(map) = view.map() else { return };
     let size = map.size() as i32;
     let players: Vec<_> = (1..view.num_players() as usize)
-        .map(|p| {
-            view.player(p).map(|pl| participants(world, UnitHandle::from_raw(pl.player().objects.mFirstUnit.raw())))
-        })
+        .map(|p| view.player(p).map(|pl| participants(world, pl.player().objects.mFirstUnit)))
         .collect();
     for row in 0..db.class_count() {
         let Some(class) = db.class(ClassKey::Index(row)).filter(|c| c.handle.is_some()) else { continue };
@@ -431,9 +429,7 @@ impl CastSweep {
         use super::calamity_record::{CastOrder, CastTarget};
         let view = WorldView::from_world(world)?;
         let n = *self.count.get_or_insert_with(|| view.num_players() as usize);
-        let living = |slot| {
-            living_units(world, UnitHandle::from_raw(view.player(slot)?.player().objects.mFirstUnit.raw())).next()
-        };
+        let living = |slot| living_units(world, view.player(slot)?.player().objects.mFirstUnit).next();
         loop {
             for p in self.slots.by_ref() {
                 let next = if p + 1 < n { p + 1 } else { 2 };
@@ -527,7 +523,6 @@ mod tests {
 
     #[test]
     fn cast_sweep_wraps_at_slot_two_and_rereads_surviving_units() {
-        use crate::units::player_objects::UnitPtrHandle;
         use crate::world::{game_hooks::GameSession, view_tests::FakeWorld, Player};
         let mut world = World::new();
         let mut header = FakeWorld::default();
@@ -541,7 +536,7 @@ mod tests {
             unit.unit.mComplexUnit = Some(id);
             let mut player = Box::new(Player::new());
             player.rts.mPlayerID = slot as u32;
-            player.objects.mFirstUnit = UnitPtrHandle::from_raw(handle.raw());
+            player.objects.mFirstUnit = Some(handle);
             header.rts.mPlayers[slot] = world.name_player(&mut player).raw();
             world.set_player(crate::ids::PlayerId::new(slot as u8).unwrap(), player);
         }
@@ -610,7 +605,7 @@ mod tests {
         let map = world.install_map(Box::new(Map::new(1.0)));
         let host = Cast::read(&world, class, Some(h), Some(h), false);
         let other_cast = Cast::read(&other, class, None, None, false);
-        assert_eq!(host.world.map().map(Map::as_handle), Some(map));
+        assert_eq!(host.world.map().and_then(Map::key), Some(map));
         assert!(other_cast.world.map().is_none());
         assert_eq!(host.ids, [43, 43]);
         assert_eq!(host.power, 48);

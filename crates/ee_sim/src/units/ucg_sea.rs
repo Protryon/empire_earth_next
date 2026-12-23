@@ -6,7 +6,7 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use crate::ids::UnitClassHandle;
+use crate::ids::{UnitClassHandle, UnitHandle};
 use crate::units::uc_body::*;
 #[cfg(test)]
 use crate::units::ucg_ground::UcgRust;
@@ -39,21 +39,21 @@ pub trait SeaPlacement: SeabedHost + crate::units::uc_body::PlacementHost {
         t: GeTransformation,
         player: i32,
         foundation: bool,
-        creator: u64,
+        creator: Option<UnitHandle>,
         sim_world: &mut crate::World,
-    ) -> u64;
+    ) -> Option<UnitHandle>;
 }
 pub trait UcgSeaRust {
     #[cfg(test)]
     fn mesh_z(&mut self, x: f32, y: f32) -> f32;
-    fn place(&mut self, unit: u64, at: [f32; 3], sim_world: &mut crate::World);
+    fn place(&mut self, unit: Option<UnitHandle>, at: [f32; 3], sim_world: &mut crate::World);
 }
 
 /// Submerged creation queries the same arena where the unit was installed.
 pub trait SeabedHost: UcgSeaRust {
     /// `ee_units_uu_seabed(0, unit, at)` (its UUTL note is the original call's)
     #[cfg(test)]
-    fn seabed(&mut self, unit: u64, at: [f32; 3]) -> f32;
+    fn seabed(&mut self, unit: Option<UnitHandle>, at: [f32; 3]) -> f32;
 }
 
 /// `min(a, b)` (windows.h's: `a < b ? a : b`)
@@ -127,9 +127,9 @@ pub fn naval_citizen_create_unit<H: SeaPlacement + ?Sized>(
     y: i32,
     player: i64,
     foundation: bool,
-    creator: u64,
+    creator: Option<UnitHandle>,
     sim_world: &mut crate::World,
-) -> u64 {
+) -> Option<UnitHandle> {
     let mut t = GeTransformation::IDENTITY;
     t.m[0][3] = x as f32;
     t.m[1][3] = y as f32;
@@ -144,9 +144,9 @@ pub fn naval_priest_create_unit_at<H: SeaPlacement + ?Sized>(
     t: &[[f32; 4]; 4],
     player: i64,
     foundation: bool,
-    creator: u64,
+    creator: Option<UnitHandle>,
     sim_world: &mut crate::World,
-) -> u64 {
+) -> Option<UnitHandle> {
     let mut t = GeTransformation { m: *t };
     t.m[2][3] = 0.0;
     h.create_at(class, t, player as i32, foundation, creator, sim_world)
@@ -179,23 +179,19 @@ pub fn submerged_ground_location<H: UcgSeaRust + ?Sized>(h: &mut H, location: &m
 /// The unit's seabed placement after a creation: `unit->mComplexUnit->SetLocation(position at the seabed's depth)`
 fn to_seabed<H: UcHost + SeabedHost + ?Sized>(
     h: &mut H,
-    unit: u64,
+    unit: Option<UnitHandle>,
     mut position: [f32; 3],
     sim_world: &mut crate::World,
 ) {
     #[cfg(not(test))]
-    let (complex, depth) = crate::units::uu_world::Dive::Placement(crate::ids::UnitHandle::from_u64(unit)).sample(
-        h.action_owner(),
-        position,
-        sim_world,
-    );
+    let (complex, depth) = crate::units::uu_world::Dive::Placement(unit).sample(h.action_owner(), position, sim_world);
     #[cfg(test)]
     let (complex, depth) = {
-        let complex = h.complex_handle(crate::ids::UnitHandle::from_u64(unit), sim_world);
-        (complex, h.seabed(crate::ids::UnitHandle::opt_u64(complex), position))
+        let complex = h.complex_handle(unit, sim_world);
+        (complex, h.seabed(complex, position))
     };
     position[2] = depth;
-    h.place(crate::ids::UnitHandle::opt_u64(complex), position, sim_world);
+    h.place(complex, position, sim_world);
 }
 
 /// `SubmergedNavalCreateUnitAt(t, player, foundation, creator)`: the unit at the grounded point of `t`, then on the
@@ -206,9 +202,9 @@ pub fn submerged_create_unit_at<H: SeaPlacement + ?Sized>(
     t: &[[f32; 4]; 4],
     player: i64,
     foundation: bool,
-    creator: u64,
+    creator: Option<UnitHandle>,
     sim_world: &mut crate::World,
-) -> u64 {
+) -> Option<UnitHandle> {
     let mut t = GeTransformation { m: *t };
     let mut position = [t.m[0][3], t.m[1][3], t.m[2][3]];
     h.ground_location(class, None, &mut position, sim_world);
@@ -229,9 +225,9 @@ pub fn submerged_create_unit<H: SeaPlacement + ?Sized>(
     mut position: [f32; 3],
     player: i64,
     foundation: bool,
-    creator: u64,
+    creator: Option<UnitHandle>,
     sim_world: &mut crate::World,
-) -> u64 {
+) -> Option<UnitHandle> {
     h.ground_location(class, None, &mut position, sim_world);
     let mut t = GeTransformation::IDENTITY;
     t.m[0][3] = position[0];
@@ -249,14 +245,14 @@ pub fn submerged_create_unit<H: SeaPlacement + ?Sized>(
 pub fn submerged_add_to_tile<H: crate::units::ucg_ground::TileHost + ?Sized>(
     h: &mut H,
     _class: Option<UnitClassHandle>,
-    unit: u64,
+    unit: Option<UnitHandle>,
     sim_world: &crate::World,
 ) {
-    let complex = h.complex_handle(crate::ids::UnitHandle::from_u64(unit), sim_world);
+    let complex = h.complex_handle(unit, sim_world);
     let ([x, y], _) = h.tile_status(unit);
     let tile = h.tile_at([x as i32, y as i32]);
     if tile != 0 {
-        h.tile_membership(tile, crate::ids::UnitHandle::opt_u64(complex), true);
+        h.tile_membership(tile, complex, true);
     }
 }
 
@@ -268,7 +264,7 @@ pub fn submerged_add_to_tile<H: crate::units::ucg_ground::TileHost + ?Sized>(
 pub fn submerged_has_arrived<H: UcHost + UcgRust + ?Sized>(
     h: &mut H,
     _class: Option<UnitClassHandle>,
-    unit: u64,
+    unit: Option<UnitHandle>,
     value: f32,
     sim_world: &mut crate::World,
 ) -> bool {
@@ -277,11 +273,10 @@ pub fn submerged_has_arrived<H: UcHost + UcgRust + ?Sized>(
         return true;
     }
     let (count, position) = h.waypoints(unit);
-    if h.tile_coords(crate::ids::UnitHandle::from_u64(unit), sim_world)
-        == [floor(position[0]) as i32, floor(position[1]) as i32]
+    if h.tile_coords(unit, sim_world) == [floor(position[0]) as i32, floor(position[1]) as i32]
         && (count > 1
-            || (h.queued_goal_at(crate::ids::UnitHandle::from_u64(unit), (0, 1), sim_world).is_some() && {
-                let goal = h.current_goal(crate::ids::UnitHandle::from_u64(unit), sim_world);
+            || (h.queued_goal_at(unit, (0, 1), sim_world).is_some() && {
+                let goal = h.current_goal(unit, sim_world);
                 goal.is_some() && h.goal_type(goal, sim_world) == GOAL_LOCATION
             }))
     {
@@ -407,13 +402,14 @@ impl SeaDepth {
 }
 
 /// `EEComplexUnit::UpdateWheels()`: each wheel's update.
-pub fn update_wheels<H: UcHost + ?Sized>(h: &mut H, unit: u64, sim_world: &mut crate::World) {
+pub fn update_wheels<H: UcHost + ?Sized>(h: &mut H, unit: Option<UnitHandle>, sim_world: &mut crate::World) {
     h.edit_unit(unit, UnitEdit::AdvanceWheels, sim_world);
 }
 
 #[cfg(not(test))]
 pub(crate) mod game {
     use super::*;
+    use crate::ids::UnitHandle;
 
     impl SeaPlacement for crate::units::uc_body::game::SessionGame<'_> {
         fn create_at(
@@ -422,22 +418,22 @@ pub(crate) mod game {
             t: GeTransformation,
             player: i32,
             foundation: bool,
-            creator: u64,
+            creator: Option<UnitHandle>,
             sim_world: &mut crate::World,
-        ) -> u64 {
-            crate::ids::UnitHandle::opt_u64(crate::units::uc_create::base_create_unit_at(
+        ) -> Option<UnitHandle> {
+            crate::units::uc_create::base_create_unit_at(
                 self,
                 class,
                 t.m,
                 i64::from(player),
                 foundation,
-                crate::ids::UnitHandle::from_u64(creator),
+                creator,
                 sim_world,
-            ))
+            )
         }
     }
     impl UcgSeaRust for crate::units::uc_body::game::SessionGame<'_> {
-        fn place(&mut self, unit: u64, [x, y, z]: [f32; 3], sim_world: &mut crate::World) {
+        fn place(&mut self, unit: Option<UnitHandle>, [x, y, z]: [f32; 3], sim_world: &mut crate::World) {
             crate::units::u12a_small::game::cu_set_location(self.records.owner, unit, x, y, z, true, sim_world);
         }
     }

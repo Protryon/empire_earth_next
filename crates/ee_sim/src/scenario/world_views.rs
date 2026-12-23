@@ -415,7 +415,7 @@ impl<'a, 'view> ScenarioEdit<'a, 'view> {
         state: &mut super::run_state::EeScenarioRunState,
         phase: super::group_orders::PatrolPhase,
         destination: [f32; 2],
-    ) -> Option<(u64, [f32; 2], super::group_orders::PatrolPhase)> {
+    ) -> Option<(crate::ids::PatrolGroupId, [f32; 2], super::group_orders::PatrolPhase)> {
         phase.advance(self.world, state, destination)
     }
 
@@ -1145,13 +1145,13 @@ impl<'a> ScenarioRecords<'a> {
 
     /// Garrison orders keep the group's order and its missing slots. Resolve
     /// each member through the saved player bucket before preparing the goal.
-    pub(super) fn garrison_members(&self, group: Option<crate::ids::GroupId>, load: &mut Vec<u64>) {
+    pub(super) fn garrison_members(&self, group: Option<crate::ids::GroupId>, load: &mut Vec<Option<UnitHandle>>) {
         load.clear();
         let Some(group) = group else {
             return;
         };
         let members = crate::units::group_obj::members(self.world, group);
-        load.extend(members.iter().map(|&unit| UnitHandle::opt_u64(self.complex_handle(self.member_id(unit)))));
+        load.extend(members.iter().map(|&unit| self.complex_handle(self.member_id(unit))));
     }
 
     /// Decide whether to reuse a load goal against the same generation of
@@ -2107,7 +2107,7 @@ pub(super) fn capture_player(world: &crate::World, player: Option<PlayerHandle>,
         sees_all: p.sees_all(),
         observer: p.observer(),
         enemies: (0..players).map(|i| p.enemy(i) as i32).collect(),
-        patrols: p.list(crate::units::player_lists::PlayerList::Patrols).len() as u32,
+        patrols: p.patrols().len() as u32,
         available: d.civilization.mAvailablePoints as u32,
         maximum: d.civilization.mMaxPoints as u32,
         favorites,

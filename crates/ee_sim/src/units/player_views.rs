@@ -17,15 +17,15 @@ pub(crate) fn land_building(c: &ClassView<'_>) -> bool {
 }
 
 /// Bookkeeping record of unit `u` (the C++ read the class, then the unit, then its complex unit)
-pub(crate) fn unit_info(world: &crate::World, handle: u64) -> EeUnitsPlayerUnit {
-    let Some(u) = UnitView::from_world_handle(world, handle) else { return EeUnitsPlayerUnit::default() };
+pub(crate) fn unit_info(world: &crate::World, handle: impl Into<Option<crate::ids::UnitHandle>>) -> EeUnitsPlayerUnit {
+    let Some(u) = UnitView::from_world_handle(world, handle.into()) else { return EeUnitsPlayerUnit::default() };
     unit_info_from(world, u)
 }
 
 pub(super) fn unit_info_from(world: &crate::World, u: UnitView<'_>) -> EeUnitsPlayerUnit {
     let mut r = EeUnitsPlayerUnit::default();
     let x = u.complex_unit_in(world);
-    r.complex = x.map_or(0, |c| c.handle());
+    r.complex = x.map(|c| c.key());
     if let Some(c) = u.class_in(world) {
         r.unit_type = c.unit_type() as u32;
         r.technology = c.technology() as i32;
@@ -43,11 +43,11 @@ pub(super) fn unit_info_from(world: &crate::World, u: UnitView<'_>) -> EeUnitsPl
     }
     r.on_tile = u.has_tile_node();
     r.built = x.is_some_and(|x| x.is_built());
-    r.first_part = x.is_some_and(|x| world.units().handle_of_opt(x.previous_part_id()) == 0);
+    r.first_part = x.is_some_and(|x| world.units().key_of_opt(x.previous_part_id()).is_none());
     r.hit_points = u.hit_points() as i32;
     r.tile_x = u.tile_xy().0 as i32;
     r.resource_amount = u.resource_amount() as i32;
-    r.container = x.map_or(0, |x| world.units().handle_of_opt(x.container_id()));
+    r.container = x.and_then(|x| world.units().key_of(x.container_id()?));
     r.current_research = x.map_or(0, |x| x.current_research() as i32);
     r.build_queue = x.map_or(0, |x| x.build_queue_len() as i32);
     r
@@ -68,7 +68,7 @@ impl PlayerQuery for TotalPopulation {
         let view = crate::world::PlayerView::from_player(player);
         // Pending placements count only after the player occupies its slot.
         if self.pending && w.players().any(|(_, installed)| installed.as_handle() == PlayerHandle::opt_u64(p)) {
-            for &unit in view.list(super::player_lists::PlayerList::Pending) {
+            for &unit in view.pending_units() {
                 if let Some(class) = UnitView::from_world_handle(w, unit).and_then(|u| u.class_in(w)) {
                     total = total.wrapping_add(population(&class));
                 }

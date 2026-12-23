@@ -66,12 +66,12 @@ impl RealAuditHost {
 }
 
 impl crate::menu::menus::MenuHost for RealAuditHost {
-    fn push(&mut self, _form: u32, _sim_world: &mut ee_sim::World) {}
+    fn push(&mut self, _form: crate::iced_ui::ScreenId, _sim_world: &mut ee_sim::World) {}
     fn pop(&mut self, _sim_world: &mut ee_sim::World) {}
-    fn switch_to(&mut self, _form: u32, _sim_world: &mut ee_sim::World) {}
+    fn switch_to(&mut self, _form: crate::iced_ui::ScreenId, _sim_world: &mut ee_sim::World) {}
     fn set_open_event(
         &mut self,
-        _form: u32,
+        _form: crate::iced_ui::ScreenId,
         _event: crate::menu::menu_event::MenuEvent,
         _sim_world: &mut ee_sim::World,
     ) {
@@ -82,12 +82,12 @@ impl crate::menu::menus::MenuHost for RealAuditHost {
     fn set_edit_text(&mut self, _control: u32, _text: &[u8]) {}
     fn set_close_event(
         &mut self,
-        _form: u32,
+        _form: crate::iced_ui::ScreenId,
         _event: crate::menu::menu_event::MenuEvent,
         _sim_world: &mut ee_sim::World,
     ) {
     }
-    fn open_form(&mut self, _form: u32, _sim_world: &mut ee_sim::World) {}
+    fn open_form(&mut self, _form: crate::iced_ui::ScreenId, _sim_world: &mut ee_sim::World) {}
     fn string(&mut self, id: u32, _sim_world: &mut ee_sim::World) -> Vec<u8> {
         self.real_str(id).into_bytes()
     }
@@ -106,7 +106,7 @@ impl crate::menu::menus::MenuHost for RealAuditHost {
     fn apply(&mut self, _: crate::menu::menus::MenuEffect, _sim_world: &mut ee_sim::World) {}
     fn lobby_fill(
         &mut self,
-        _slots: &[crate::menu::single_player::EeScreensSinglePlayerSlot; 16],
+        _slots: &[crate::menu::single_player::StartSlot; 16],
         _h: &[u8],
         _c: &[u8],
         _sim_world: &ee_sim::World,
@@ -315,7 +315,7 @@ impl crate::menu::settings_form::SettingsHost for RealAuditHost {
 impl crate::menu::main_game_options::OptionsHost for RealAuditHost {
     fn pause(&mut self) {}
     fn return_to_editor(&mut self) {}
-    fn toggle_user_pause(&mut self, _: &mut ee_sim::World) {}
+    fn toggle_user_pause(&mut self) {}
     fn request_pause(&mut self) {}
     fn open_scenario_load(&mut self, _: &mut ee_sim::World) {}
     fn show_briefing(&mut self, _: &mut ee_sim::World) {}
@@ -324,7 +324,7 @@ impl crate::menu::main_game_options::OptionsHost for RealAuditHost {
 
     fn resign(&mut self) {}
     fn restart(&mut self) {}
-    fn open_screen(&mut self, _: u32, _: &mut ee_sim::World) -> i32 {
+    fn open_screen(&mut self, _: crate::iced_ui::ScreenId, _: &mut ee_sim::World) -> i32 {
         0
     }
     fn close_screen(&mut self, _: &mut ee_sim::World) -> i32 {
@@ -395,7 +395,7 @@ impl crate::menu::post_game::PostGameHost for RealAuditHost {
     fn page(&mut self) -> u32 {
         0
     }
-    fn set_page(&mut self, _: u32) {}
+    fn set_page(&mut self, _: crate::menu::post_game::Tab) {}
     fn save_preferences(&mut self) {}
     fn rejoin(&mut self) {}
     fn stats_server(&mut self) -> Option<crate::menu::post_game::StatsServer> {
@@ -412,7 +412,7 @@ impl crate::menu::post_game::PostGameHost for RealAuditHost {
     fn set_campaign_name(&mut self, _: &[u8]) {}
     fn prepare_campaign(&mut self) {}
     fn clear_campaign(&mut self) {}
-    fn open_screen(&mut self, _: u32, _: &mut ee_sim::World) {}
+    fn open_screen(&mut self, _: crate::iced_ui::ScreenId, _: &mut ee_sim::World) {}
     fn close_screen(&mut self) {}
     fn string(&mut self, id: u32) -> Vec<u8> {
         self.real_str(id).into_bytes()
@@ -715,6 +715,7 @@ fn audit_every_screen(
                 text: "Food: 500".into(),
                 disabled: false,
                 queue_count: 0,
+                number: None,
                 button_icon_id: None,
                 sprite_source: None,
                 blink_start: None,
@@ -731,6 +732,7 @@ fn audit_every_screen(
                 text: "Wood: 350".into(),
                 disabled: false,
                 queue_count: 0,
+                number: None,
                 button_icon_id: None,
                 sprite_source: None,
                 blink_start: None,
@@ -747,6 +749,7 @@ fn audit_every_screen(
                 text: "Gold: 200".into(),
                 disabled: false,
                 queue_count: 0,
+                number: None,
                 button_icon_id: None,
                 sprite_source: None,
                 blink_start: None,
@@ -763,6 +766,7 @@ fn audit_every_screen(
                 text: "Pop: 12/25".into(),
                 disabled: false,
                 queue_count: 0,
+                number: None,
                 button_icon_id: None,
                 sprite_source: None,
                 blink_start: None,

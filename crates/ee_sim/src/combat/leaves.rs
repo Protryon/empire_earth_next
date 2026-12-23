@@ -38,18 +38,6 @@ const TYPE_ANTI_MATTER_STORM: u32 = ee_data::known::unit::ANTI_MATTER_STORM as u
 /// the anti-air ammunition (`mAmmoType` 0x3c): its targets by the damage table
 pub(crate) const AMMO_ANTI_AIR: i32 = 0x3c;
 
-/// The capture record of a formula (the input's and the output's bytes), as `EECombatCapture` wrote it.
-fn capture<H: WorldHost, I: crate::combat::captured::CaptureBytes, O: crate::combat::captured::CaptureBytes>(
-    h: &mut H,
-    tag: u32,
-    input: &I,
-    output: &O,
-) {
-    let first = crate::combat::captured::bytes_of(input);
-    let second = crate::combat::captured::bytes_of(output);
-    h.capture_bytes(tag, &first, &second);
-}
-
 #[cfg(test)]
 fn hit_distance<H: WorldHost>(h: &mut H, target: Option<UnitHandle>, sim_world: &mut crate::World) -> f32 {
     h.hit_distance_squared(sim_world, target)
@@ -121,7 +109,7 @@ fn finish_range<H: WorldHost>(
     sim_world: &mut crate::World,
 ) -> bool {
     let out = range(&input);
-    capture(h, TAG_RANGE, &input, &out);
+    h.capture_bytes(TAG_RANGE, &input, &out);
     if out == 0 {
         return false;
     }
@@ -201,7 +189,7 @@ pub(crate) fn goal_contact(world: &crate::World, unit: Option<UnitHandle>, targe
 
 fn finish_contact(h: &mut impl WorldHost, input: EeCombatReachIn) -> bool {
     let out = can_reach(&input);
-    capture(h, TAG_REACH, &input, &out);
+    h.capture_bytes(TAG_REACH, &input, &out);
     out != 0
 }
 
@@ -605,7 +593,7 @@ pub(super) fn sight_in(
     }
     Sight::Visible(crate::units::tile_sight::sees_tile_in(
         world,
-        player.raw_u64(),
+        Some(player),
         [record.tile_x, record.tile_y],
         explored,
     ))
@@ -617,7 +605,7 @@ pub(super) fn footprint_seen(
     tiles: impl IntoIterator<Item = [i32; 2]>,
     explored: bool,
 ) -> bool {
-    tiles.into_iter().any(|at| crate::units::tile_sight::sees_tile_in(world, player.raw_u64(), at, explored))
+    tiles.into_iter().any(|at| crate::units::tile_sight::sees_tile_in(world, Some(player), at, explored))
 }
 
 /// Include the footprint capture in the same read as the single-tile test.
@@ -891,7 +879,7 @@ impl DropPlan {
                 (victim, id, input, location)
             }
         };
-        capture(h, TAG_DROP, &input, &DropRecord { x: location.x, y: location.y, z: location.z, target: id });
+        h.capture_bytes(TAG_DROP, &input, &DropRecord { x: location.x, y: location.y, z: location.z, target: id });
         (target, location)
     }
 }
@@ -942,7 +930,7 @@ fn hit_distance_squared(
     };
     let input = EeCombatHitDistanceIn { from: [from.x, from.y, from.z], to: [to.x, to.y, to.z], x, y };
     let distance = screen_hit_distance(&input);
-    capture(h, TAG_HIT_DISTANCE, &input, &distance);
+    h.capture_bytes(TAG_HIT_DISTANCE, &input, &distance);
     distance
 }
 

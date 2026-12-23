@@ -52,7 +52,7 @@ it.
 
 ## ee_net and ee_net_tcp
 
-14 mutable statics before (outside tests), 2 after. `ee_net_tcp` has none.
+14 mutable statics before (outside tests), 1 after. `ee_net_tcp` has none.
 
 | Static | Written by | Threads | Verdict |
 |---|---|---|---|
@@ -61,7 +61,7 @@ it.
 | `ffi_comms.rs` `COMMS` | a session's start and end | UI, physics, the engine's threads | gone: `Arc<Comms>`, shared by the session and its server or client |
 | `ffi_server.rs` `SERVERS`; `ffi_client.rs` `CLIENTS` | a session's start and end | the same | gone: a `ServerHandle` or `ClientHandle` shares the slot its object lives in; a freed one is empty for every copy |
 | `protocol.rs` `PROTOCOL` (new) | the engine's start and shutdown | UI, launch, LLM calls | stays: the shutdown list, the lobby's launch and the LLM calls reach it without a session |
-| `relay_host.rs` `INSTALLED` | the lobby's launch, `admit_peers` | launch, UI | stays: the host's launch installs the relay before the game has a session, the game admits the peers later from another place; it goes when the launch hands the relay to the session |
+| `relay_host.rs` `INSTALLED` | the lobby's launch, the session's start | launch, UI | gone: the launch gets the held clients (`HeldPeers`) from `install` and hands them to the session it makes |
 | `relay_host.rs` and `tokio_host.rs` `LAST_ERROR` | a failed socket call | its own | gone: a `Host`'s calls answer their error |
 
 `HTTP` and `FALLBACK_RUNTIME` in `llm.rs` and `REAL_EPOCH` in `native.rs` are `OnceLock`s.
@@ -248,3 +248,16 @@ and found nobody. The unit tests did not see it: they put a fake world beside th
 
 The HUD's reads of the current player (`hud_views`) take the `World` itself now, so a scope cannot be passed.
 `a_panels_call_finds_the_local_players_unit` publishes a real `World` and loads a unit through such a call.
+
+## Forms, panels and the lobby's records by name
+
+- A form is a `FormKey` and a command panel a `PanelKey`, or `None`. The selected group is read from the `&World` a
+  button is given, as the current player is.
+- A lobby slot and the lobby's options are read and written as one record (`scr_rec.rs`); 41 functions that each moved
+  one field are gone.
+- A game action is posted with one named call. Before, a screen asked for an action as a number, sent the number and
+  released it.
+- The civilization builder's dialog keeps the question itself, not a code for it.
+- The original's lobby service, which Art of Conquest never had, is gone with the counters kept for it.
+- "Is this machine the server", the sound manager, the conductor and the graphics object are a yes or no or an
+  `Option`. The calls that pause or resume name the current session themselves.

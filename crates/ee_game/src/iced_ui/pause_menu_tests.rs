@@ -55,7 +55,7 @@ impl OptionsHost for FakeOptionsHost {
     fn return_to_editor(&mut self) {
         unreachable!("opening the options form cannot invoke return_to_editor");
     }
-    fn toggle_user_pause(&mut self, _world: &mut ee_sim::World) {
+    fn toggle_user_pause(&mut self) {
         unreachable!("opening the options form cannot invoke toggle_user_pause");
     }
     fn request_pause(&mut self) {
@@ -80,7 +80,7 @@ impl OptionsHost for FakeOptionsHost {
     fn restart(&mut self) {
         unreachable!("opening the options form cannot invoke restart");
     }
-    fn open_screen(&mut self, _id: u32, _world: &mut ee_sim::World) -> i32 {
+    fn open_screen(&mut self, _id: crate::iced_ui::ScreenId, _world: &mut ee_sim::World) -> i32 {
         unreachable!("opening the options form cannot invoke open_screen");
     }
     fn close_screen(&mut self, _world: &mut ee_sim::World) -> i32 {

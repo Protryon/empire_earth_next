@@ -2,7 +2,7 @@
 //! follow the target's complex unit when the disable delay expires.
 use super::{calamity_class::ClassSnapshot, calamity_record::EeCalamityLinks};
 use crate::{
-    ids::{StatsHandle, UnitHandle},
+    ids::StatsHandle,
     units::{kinds::EE_OBJECT_COMPLEX_UNIT, rec, unit_geom, uu_body},
     world::{
         effects::{EffectPlace, EffectRequest},
@@ -85,7 +85,7 @@ pub(super) fn disable_effect(world: &mut World, links: &EeCalamityLinks, class: 
     if graphic_effect == 0 || links.mTargetUnit.is_none() {
         return None;
     }
-    let (_, complex) = rec::UnitKey::ComplexOf(UnitHandle::opt_u64(links.mTargetUnit)).resolve(world)?;
+    let (_, complex) = rec::UnitKey::ComplexOf(links.mTargetUnit).resolve(world)?;
     if complex.unit.mHitPoints <= 0 {
         return None;
     }
@@ -152,7 +152,7 @@ mod tests {
         let at = Ge3DPoint::new(4.5, 4.5, 12.);
         let ground = map.terrain.mesh_z(at.x, at.y);
         let mut header = Box::new(FakeWorld::default());
-        header.rts.mMap = world.install_map(map) as usize;
+        header.rts.mMap = world.install_map(map).raw();
         GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
         let graphic = |kind| {
             world

@@ -391,7 +391,7 @@ impl UcHost for Mock {
         _sim_world: &mut crate::World,
     ) {
         let unit = unit.into().handle;
-        self.edits.push((unit, edit));
+        self.edits.push((UnitHandle::opt_u64(unit), edit));
     }
 }
 
@@ -400,14 +400,11 @@ fn heal_step_drops_path_even_when_patient_has_moved_out_of_range() {
     use crate::units::step::UnitStep;
     use crate::world::{GoalKind, Unit};
     let mut world = crate::World::new();
-    let (target, handle) = world.units_mut().insert(Box::new(Unit::new(true)), false);
+    let (target, handle) = world.units_mut().insert_unit(Box::new(Unit::new(true)), false);
     let goal = world.goals_mut().alloc(crate::unit_ids::EEUnitGoalKind::kGoalHealUnit as u8, true, 9);
     world.goals_mut().set_kind_state(
         goal,
-        GoalKind::Heal(crate::combat::goal_heal::EeCombatHealGoal {
-            target: UnitHandle::from_u64(handle),
-            ..Default::default()
-        }),
+        GoalKind::Heal(crate::combat::goal_heal::EeCombatHealGoal { target: Some(handle), ..Default::default() }),
     );
     let mut healer = Box::new(Unit::new(true));
     healer.complex.mGoalState = Some(goal);
@@ -446,10 +443,7 @@ fn heal_draws_its_effect_by_kind_and_keeps_the_handle() {
         h.requests,
         [EffectRequest {
             graphic_effect: 30,
-            place: EffectPlace::BetweenUnits {
-                from: crate::ids::UnitHandle::from_u64(1),
-                to: crate::ids::UnitHandle::from_u64(10)
-            }
+            place: EffectPlace::BetweenUnits { from: UnitHandle::from_u64(1), to: UnitHandle::from_u64(10) }
         }]
     );
     assert!(h.emitted.is_empty());
@@ -462,12 +456,7 @@ fn heal_draws_its_effect_by_kind_and_keeps_the_handle() {
         h.requests,
         [EffectRequest {
             graphic_effect: 30,
-            place: EffectPlace::Unit {
-                unit: crate::ids::UnitHandle::from_u64(10),
-                keeps_unit: false,
-                tag_point: 0,
-                goal_index: 0
-            }
+            place: EffectPlace::Unit { unit: UnitHandle::from_u64(10), keeps_unit: false, tag_point: 0, goal_index: 0 }
         }]
     );
     assert!(h.heal_changes.is_empty(), "the same handle is not stored again");
@@ -695,14 +684,14 @@ fn class_edits_use_the_supplied_world_and_leave_unassigned_amounts_alone() {
     let mut unit = Box::new(crate::world::Unit::new(true));
     unit.unit.mResourceAmount = 18;
     unit.complex.mLauncherClass = Some(class);
-    let (id, handle) = world.units_mut().insert(unit, false);
+    let (id, handle) = world.units_mut().insert_unit(unit, false);
     UnitEdit::ResourceFrom(Some(source)).apply_in(&mut world, handle).unwrap();
     assert_eq!(world.units().get(id).unwrap().unit.mResourceAmount, 18);
     world.unit_classes_mut().get_mut(class).unwrap().fields.mResourceType = 2;
     for edit in [UnitEdit::ResourceFrom(Some(source)), UnitEdit::RaiseToCruise(Some(source)), UnitEdit::LaunchTimers] {
         edit.apply_in(&mut world, handle).unwrap();
     }
-    EditTarget::Direct(UnitHandle::from_u64(handle)).edit(&mut world, UnitEdit::LaunchYaw(-0.0), sim_world).unwrap();
+    EditTarget::Direct(Some(handle)).edit(&mut world, UnitEdit::LaunchYaw(-0.0), sim_world).unwrap();
     let u = world.units().get(id).unwrap();
     assert_eq!(u.complex.mLaunchYaw.to_bits(), (-0.0_f32).to_bits());
     assert_eq!((u.unit.mResourceType, u.unit.mResourceAmount), (2, 47));
@@ -825,19 +814,17 @@ fn production_samples_the_owners_instant_build_before_callbacks() {
     u.unit.mHitPoints = 5;
     u.complex.mProductionTime = 23;
     u.rts.mPlayer = Some(pid);
-    let (key, unit) = w.units_mut().insert(Box::new(u), true);
-    let ProductionTick::Expired(plan) = ProductionTick::begin(&mut w, UnitHandle::from_u64(unit)) else {
-        panic!("instant order")
-    };
-    assert_eq!(plan.player, w.player_handle(pid));
+    let (key, unit) = w.units_mut().insert_unit(Box::new(u), true);
+    let ProductionTick::Expired(plan) = ProductionTick::begin(&mut w, Some(unit)) else { panic!("instant order") };
+    assert_eq!(plan.player, w.player_key(pid));
     assert_eq!(w.units().get(key).unwrap().complex.mProductionTime, 23);
     w.player_mut(pid).unwrap().fields.mInstantBuild = false;
-    assert!(matches!(ProductionTick::begin(&mut w, UnitHandle::from_u64(unit)), ProductionTick::Running));
+    assert!(matches!(ProductionTick::begin(&mut w, Some(unit)), ProductionTick::Running));
     assert_eq!(w.units().get(key).unwrap().complex.mProductionTime, 22);
     w.units_mut().get_mut(key).unwrap().complex.mIsDisabled = true;
-    assert!(matches!(ProductionTick::begin(&mut w, UnitHandle::from_u64(unit)), ProductionTick::Disabled));
+    assert!(matches!(ProductionTick::begin(&mut w, Some(unit)), ProductionTick::Disabled));
     w.units_mut().get_mut(key).unwrap().unit.mHitPoints = 0;
-    assert!(matches!(ProductionTick::begin(&mut w, UnitHandle::from_u64(unit)), ProductionTick::Running));
+    assert!(matches!(ProductionTick::begin(&mut w, Some(unit)), ProductionTick::Running));
     assert_eq!(w.units().get(key).unwrap().complex.mProductionTime, 22);
 }
 
@@ -853,7 +840,7 @@ fn editor_edits_resolve_the_parent_and_part_in_the_supplied_session() {
         let mut parent = Box::new(crate::world::Unit::new(false));
         parent.unit.mComplexUnit = Some(part);
         let (_, handle) = world.units_mut().insert(parent, false);
-        world.unit_ids.register(editor_id, handle as usize);
+        world.unit_ids.register(editor_id, UnitHandle::from_u64(handle));
         (world, part)
     };
     let (old, old_part) = session(7);
@@ -867,7 +854,7 @@ fn editor_edits_resolve_the_parent_and_part_in_the_supplied_session() {
 fn goal_edits_keep_optional_slots_and_replace_the_load() {
     let sim_world = &mut crate::World::new();
     let mut world = crate::World::new();
-    let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+    let (id, unit) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), false);
     let record = world.units_mut().get_mut(id).unwrap();
     record.unit.mResourceAmount = 7;
     for edit in [
@@ -876,7 +863,7 @@ fn goal_edits_keep_optional_slots_and_replace_the_load() {
         UnitEdit::EmptyLoad(91),
         UnitEdit::SpecialAttack(true),
     ] {
-        EditTarget::Direct(UnitHandle::from_u64(unit)).edit(&mut world, edit, sim_world).unwrap();
+        EditTarget::Direct(Some(unit)).edit(&mut world, edit, sim_world).unwrap();
     }
     let record = world.units().get(id).unwrap();
     assert_eq!((record.complex.mFormationSlot, record.complex.mFormationRank), (12, -1));
@@ -1047,12 +1034,12 @@ fn creation_uses_the_current_producers_gameplay_id() {
     let mut unit = Box::new(crate::world::Unit::new(true));
     let slot = crate::ids::PlayerId::new(2).unwrap();
     unit.rts.mPlayer = Some(slot);
-    let (_, handle) = world.units_mut().insert(unit, true);
-    assert_eq!(spawn_owner_in(&world, UnitHandle::from_u64(handle)), None);
+    let (_, handle) = world.units_mut().insert_unit(unit, true);
+    assert_eq!(spawn_owner_in(&world, Some(handle)), None);
     let mut player = Box::new(crate::world::Player::new());
     player.rts.mPlayerID = 7;
     world.set_player(slot, player);
-    assert_eq!(spawn_owner_in(&world, UnitHandle::from_u64(handle)), Some(7));
+    assert_eq!(spawn_owner_in(&world, Some(handle)), Some(7));
 }
 
 #[test]
@@ -1084,13 +1071,13 @@ fn trail_uses_the_class_after_delivery_to_reset_its_delay() {
     world.shared.graphic_effects.replace(vec![Some(row)]);
     let effect = world.shared.graphic_effects.get(0);
     let handle = world.unit_classes_mut().insert(crate::ids::ClassId::new(1), crate::world::UnitClass::new());
-    let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
-    assert!(emit_trail_if_due(&mut world, Some(handle), UnitHandle::from_u64(unit)));
+    let (id, unit) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), false);
+    assert!(emit_trail_if_due(&mut world, Some(handle), Some(unit)));
     assert_eq!(world.take_outputs().unwrap().len(), 1);
     world.unit_classes_mut().by_handle_mut(handle).unwrap().links.mTrailEffect = GraphicEffectHandle::from_raw(effect);
     UnitEdit::ResetTrailFrom(Some(handle)).apply_in(&mut world, unit).unwrap();
     assert_eq!(world.units().get(id).unwrap().complex.mTrailEffectTimer, 75);
-    assert!(!emit_trail_if_due(&mut world, Some(handle), UnitHandle::from_u64(unit)));
+    assert!(!emit_trail_if_due(&mut world, Some(handle), Some(unit)));
     assert!(world.take_outputs().is_none());
 }
 
@@ -1127,9 +1114,9 @@ fn standalone_production_pauses_only_for_the_active_cinematic_manager() {
     building.unit.mHitPoints = 100;
     building.complex.mIsDisabled = false;
     building.complex.mProductionTime = 2000;
-    let (id, handle) = world.units_mut().insert(building, false);
+    let (id, handle) = world.units_mut().insert_unit(building, false);
     let tick = |world: &mut crate::World| {
-        assert!(matches!(ProductionTick::begin(world, UnitHandle::from_u64(handle)), ProductionTick::Running));
+        assert!(matches!(ProductionTick::begin(world, Some(handle)), ProductionTick::Running));
         world.units().get(id).unwrap().complex.mProductionTime
     };
 

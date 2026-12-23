@@ -30,7 +30,7 @@ pub(super) enum Launch {
 
 impl Launch {
     pub(super) fn prepare(world: &mut crate::World, target: Option<UnitHandle>) -> Self {
-        let Some((key, unit)) = UnitKey::ComplexOf(UnitHandle::opt_u64(target)).resolve(world) else {
+        let Some((key, unit)) = UnitKey::ComplexOf(target).resolve(world) else {
             return Self::Missing;
         };
         if unit.unit.mHitPoints <= 0 {
@@ -133,7 +133,7 @@ impl Phase {
         step: &mut UnitSpell<'_>,
         elapsed: f32,
     ) -> Option<Event> {
-        let target = UnitKey::ComplexOf(UnitHandle::opt_u64(step.links.mTargetUnit));
+        let target = UnitKey::ComplexOf(step.links.mTargetUnit);
         loop {
             *self = match *self {
                 Phase::Check => {
@@ -286,7 +286,7 @@ fn resume_action(class: Option<&crate::world::UnitClass>) -> crate::unit_ids::EE
 /// generation while borrowing the active cast and remove its tint before
 /// clearing orders. A dead or missing target has no callbacks left here.
 pub(super) fn prepare_stop(world: &mut crate::World, step: &mut UnitSpell<'_>) -> Option<UnitHandle> {
-    let target = UnitKey::ComplexOf(UnitHandle::opt_u64(step.links.mTargetUnit));
+    let target = UnitKey::ComplexOf(step.links.mTargetUnit);
     if let Some((id, _)) = target.resolve(world).filter(|(_, unit)| unit.unit.mHitPoints > 0) {
         let live = world.units_mut().get_mut(id).expect("resolved warp target");
         live.complex.mIsTinted = false;
@@ -314,7 +314,7 @@ pub(super) fn stop(step: &mut UnitSpell<'_>, complex: UnitHandle, sim_world: &mu
     );
     if let Some((unit @ Some(_), action)) = next {
         cu_body::start_action(&mut Game::for_owner(owner), unit, action as i64, sim_world);
-        uck_kinds::game::current_action(owner, UnitHandle::opt_u64(unit), false, sim_world);
+        uck_kinds::game::current_action(owner, unit, false, sim_world);
     }
     destroy_effect(step, sim_world);
 }

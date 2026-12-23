@@ -25,12 +25,12 @@ impl<'a, C: Cpp> Messages<'a, C> {
         Self(GameHost { c, ui })
     }
 
-    /// The main game form (0 without the UI manager).
-    fn main_form(&mut self) -> usize {
+    /// The main game form (`None` without the UI manager).
+    fn main_form(&mut self) -> Option<FormKey> {
         if self.0.c.uim_has_manager() {
             self.0.c.uim_main_form()
         } else {
-            0
+            None
         }
     }
 
@@ -55,6 +55,10 @@ pub(crate) fn take_capture<C: Cpp + ?Sized>(c: &mut C, width: i32, plain: bool) 
 }
 
 impl<C: Cpp> MessageHost for Messages<'_, C> {
+    #[cfg(not(test))]
+    fn defer_join_loading(&mut self) -> bool {
+        crate::lobby::shell::defer_join_loading()
+    }
     fn lock(&mut self, lock: UiLock) {
         match lock {
             UiLock::Frame => crate::frame::enter(),
@@ -81,11 +85,8 @@ impl<C: Cpp> MessageHost for Messages<'_, C> {
     fn post_graphics_resume(&mut self) {
         self.0.c.uim_gfx_post_resume();
     }
-    fn graphics_paused(&mut self) -> bool {
-        self.0.c.uim_gfx_paused()
-    }
-    fn sleep(&mut self) {
-        self.0.c.sleep(1);
+    fn wait_graphics_paused(&mut self, paused: bool) {
+        self.0.c.gfx_wait_paused(paused);
     }
     fn change_rasterizer(&mut self, world: &mut World) {
         ui_calls::change_rasterizer(self.0.c, world);
@@ -103,21 +104,21 @@ impl<C: Cpp> MessageHost for Messages<'_, C> {
     fn main_form_visible(&mut self) -> bool {
         world_stack::is_visible(ui_objects::main_game_form())
     }
-    fn current_form_is(&mut self, id: u32) -> bool {
-        iced_ui::current_form_is(id)
+    fn current_form_is(&mut self, screen: iced_ui::ScreenId) -> bool {
+        iced_ui::current_form_is(screen)
     }
-    fn screen_visible(&mut self, id: u32) -> bool {
-        iced_ui::nav_drawn(id)
+    fn screen_visible(&mut self, screen: iced_ui::ScreenId) -> bool {
+        iced_ui::nav_drawn(screen)
     }
-    fn swap_screen(&mut self, id: u32, world: &mut World) {
-        iced_ui::navigate(id, true, world);
+    fn swap_screen(&mut self, screen: iced_ui::ScreenId, world: &mut World) {
+        iced_ui::navigate(screen, true, world);
     }
-    fn push_screen(&mut self, id: u32, world: &mut World) {
-        iced_ui::navigate(id, false, world);
+    fn push_screen(&mut self, screen: iced_ui::ScreenId, world: &mut World) {
+        iced_ui::navigate(screen, false, world);
     }
     fn run_screen_request(&mut self, world: &mut World) {
-        if let Some((form, swap)) = iced_ui::take_screen_request(world) {
-            iced_ui::navigate(form, swap, world);
+        if let Some((screen, swap)) = iced_ui::take_screen_request(world) {
+            iced_ui::navigate(screen, swap, world);
         }
     }
     fn swap_form(&mut self, form: Option<FormKey>, world: &mut World) {
@@ -149,8 +150,8 @@ impl<C: Cpp> MessageHost for Messages<'_, C> {
     fn activate_game_screen(&mut self, world: &mut World) {
         self.0.c.uim_screen_active(world);
     }
-    fn set_bar(&mut self, id: u32, bar: u32, value: i32) {
-        iced_ui::with_nav_model(id, |model| model.set_bar_value(bar, value));
+    fn set_bar(&mut self, screen: iced_ui::ScreenId, bar: u32, value: i32) {
+        iced_ui::with_nav_model(screen, |model| model.set_bar_value(bar, value));
     }
     fn show_loading_text(&mut self, text: i32) {
         self.0.c.uim_show_loading_text(text);
@@ -166,7 +167,7 @@ impl<C: Cpp> MessageHost for Messages<'_, C> {
         self.update_hud(HudUpdate::BackgroundMedia { only_if_visible: true }, world);
     }
     fn refresh_group(&mut self) {
-        crate::hud::main_form_fields::with_fields(ui_objects::main_game_word(), |r| r.mRefreshGroup = true);
+        crate::hud::main_form_fields::with_fields(ui_objects::main_game_form(), |r| r.mRefreshGroup = true);
     }
     fn update_icon_bar(&mut self, world: &mut World) {
         self.update_hud(HudUpdate::IconBar, world);
@@ -184,7 +185,7 @@ impl<C: Cpp> MessageHost for Messages<'_, C> {
     }
 
     fn show_information(&mut self, key: usize, dialog: &QueuedDialog, world: &mut World) {
-        self.0.c.uim_show_information(ui_objects::main_game_word(), key, dialog.clone(), world);
+        self.0.c.uim_show_information(ui_objects::main_game_form(), key, dialog.clone(), world);
     }
     fn log_dialog(&mut self, dialog: &QueuedDialog) {
         crate::menu::chat_log_ffi::log_dialog(self.0.ui.owner, &dialog.message);
@@ -193,7 +194,7 @@ impl<C: Cpp> MessageHost for Messages<'_, C> {
         crate::menu::question_answers_ffi::run(answer, world);
     }
     fn show_chat(&mut self, line: &ChatLogEntry) {
-        if self.main_form() != 0 {
+        if self.main_form().is_some() {
             let name = String::from_utf8_lossy(&line.name).into_owned();
             let text = String::from_utf8_lossy(&line.text).into_owned();
             iced_ui::hud_model::chat::post(name, text, line.colour, line.time);
@@ -204,15 +205,12 @@ impl<C: Cpp> MessageHost for Messages<'_, C> {
     }
 
     fn process_event(&mut self, event: &UiEvent, world: &mut World) {
-        event.process(0, None, world);
+        event.process(None, None, world);
     }
-    fn quick_load(&mut self, world: &mut World) {
+    fn quick_load(&mut self, _: &mut World) {
         // The editor owns the shared quick-save file. Loading reads from
         // disk and must not change the flags of an already queued save.
-        let c = &mut *self.0.c;
-        let load = c.new_editor_quick_load();
-        c.post_action(load, world);
-        c.action_dereference(load, world);
+        self.0.c.post_editor_quick_load();
     }
     fn quit(&mut self) {
         if let Some(ui) = UI.matching(self.0.ui) {
@@ -294,7 +292,7 @@ mod tests {
             h.update_icon_bar(w);
             assert!(posts.icon_bar_once());
         });
-        assert_eq!(calls, "uim_has_manager()\nuim_main_form()\nhud_update(8, IconBar)");
+        assert_eq!(calls, "uim_has_manager()\nuim_main_form()\nhud_update(Some(FormKey(8)), IconBar)");
     }
 
     #[test]
@@ -310,19 +308,12 @@ mod tests {
 
     #[test]
     fn quick_load_posts_its_own_action() {
-        let mut fake = Fake::default();
-        fake.answer("new_editor_quick_load", &[73]);
-        assert_eq!(
-            asked(fake, |h, w| h.quick_load(w)).1,
-            "new_editor_quick_load()\npost_action(73)\naction_dereference(73)"
-        );
+        assert_eq!(asked(Fake::default(), |h, w| h.quick_load(w)).1, "post_editor_quick_load()");
     }
 
     #[test]
     fn the_answers_and_the_dialogs() {
-        let mut fake = Fake::default();
-        fake.answer("uim_gfx_paused", &[1]);
-        assert!(asked(fake, |h, _| h.graphics_paused()).0);
+        assert_eq!(asked(Fake::default(), |h, _| h.wait_graphics_paused(true)).1, "gfx_wait_paused(true)");
         let logged = |h: &mut Messages<'_, Fake>, _: &mut World| {
             crate::menu::chat_log_ffi::clear(h.0.ui.owner);
             let message = std::sync::Arc::new(ee_sim::scenario::elements::EESMDialogMessage::new());

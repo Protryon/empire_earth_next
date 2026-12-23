@@ -139,8 +139,8 @@ impl RoutePlan {
             }
             Self::SpaceshipHolding(class, from) => {
                 let home = step.key.and_then(|id| step.world.units().get(id)).and_then(|u| u.complex.mHomeBase);
-                let home = step.world.units().handle_of_opt(home);
-                if step.holding_route(class, from, UnitHandle::from_u64(home)) {
+                let home = step.world.units().key_of_opt(home);
+                if step.holding_route(class, from, home) {
                     step.update_route_height(class, super::cls_carrier::RouteHeight::Spaceship);
                 }
                 return None;
@@ -154,11 +154,11 @@ impl RoutePlan {
             Self::Dock(class) => class,
             Self::OrientAndDock(orientation) => step.orient_on_deck(orientation),
         };
-        let mut note = super::ucn_noted::dock_inputs(step.world, class, UnitHandle::opt_u64(unit));
+        let mut note = super::ucn_noted::dock_inputs(step.world, class, unit);
         let to = super::cls_carrier_host::dock_target(&mut step);
         mv::RouteEdit::Flight { from: None, to, snap: true }.install(&mut step);
         if note.is_on() {
-            note.s(step.world, UnitHandle::opt_u64(unit));
+            note.s(step.world, unit);
         }
         Some(FollowUp::Dock(note))
     }
@@ -181,9 +181,7 @@ impl RoutePlan {
                         sim_world,
                     );
                 }
-                Some(FollowUp::Airfield(class, flight, start)) => {
-                    start.finish(owner, class, UnitHandle::opt_u64(unit), flight, sim_world)
-                }
+                Some(FollowUp::Airfield(class, flight, start)) => start.finish(owner, class, unit, flight, sim_world),
                 Some(FollowUp::Centre(action)) => match action {
                     super::uc_create::CentreMove::Step(t) => {
                         super::uu_body::game::update_tile(owner, unit, &t.m, sim_world);
@@ -333,13 +331,13 @@ impl MoveHost for ClsGame<'_> {
     fn location(&mut self, unit: Option<UnitHandle>, sim_world: &crate::World) -> GeTransformation {
         self.queries.location(unit, sim_world)
     }
-    fn occupants(&mut self, at: Tile, sim_world: &crate::World) -> Option<Vec<u64>> {
+    fn occupants(&mut self, at: Tile, sim_world: &crate::World) -> Option<Vec<Option<UnitHandle>>> {
         use super::uu::PlacementRead;
         self.queries.read_placement(
             |reader| {
                 let map = reader.map_handle();
                 let tile = reader.tile_handle(map, at);
-                (tile != 0).then(|| reader.tile_occupants(tile))
+                tile.map(|tile| reader.tile_occupants(tile))
             },
             sim_world,
         )
@@ -549,7 +547,7 @@ impl MoveHost for ClsGame<'_> {
                 let limit = u.map_or(50, |u| {
                     mv::detour_limit(domains, u.complex.mCollisionState, u.waypoints.as_deref().map_or(0, |p| p.len()))
                 });
-                (world.map().map_or(0, |m| m.as_handle()), mv::bounded_kind(domains), at, limit)
+                (world.map().and_then(crate::world::Map::key), mv::bounded_kind(domains), at, limit)
             },
             sim_world,
         );
@@ -579,7 +577,7 @@ impl MoveHost for ClsGame<'_> {
         unit: Option<UnitHandle>,
         sim_world: &mut crate::World,
     ) {
-        crate::units::uck_kinds::game::action_changed_in(self.owner, class, UnitHandle::opt_u64(unit), sim_world);
+        crate::units::uck_kinds::game::action_changed_in(self.owner, class, unit, sim_world);
     }
     fn route_to_goal(
         &mut self,

@@ -1,0 +1,9 @@
+--- a/classic_lua/units.lua
++++ b/classic_lua/units.lua
+@@ -669,5 +669,5 @@
+                 print(string.format("classic_lua reserve.slots kind=%s class=%s n=%d free=%d stock=%d price=%d need=%d",
+                     r, q.class, count, free, view.stock[r], cost[r], target[r]-view.stock[r]))
+-                return count
++                return free
+             end
+         end

@@ -13,7 +13,7 @@ use super::dop_repair::{BeginRepair, PendingRepair};
 use super::player::PlayerQuery;
 use super::player_objects::EeRtsUnitBucket;
 use super::player_save::SavedUnit;
-use crate::ids::PlayerHandle;
+use crate::ids::{PlayerHandle, UnitHandle};
 #[cfg(not(test))]
 use crate::units::player_save::SaveFile;
 use crate::world::{game_hooks::GameWorld, Player};
@@ -41,11 +41,11 @@ trait PlayerRecordIo {
         player: PlayerHandle,
         plan: UnitPlan,
         sim_world: &mut crate::World,
-    ) -> (u64, i32);
+    ) -> (UnitHandle, i32);
     fn repair_stand_in(
         &mut self,
         owner: &dyn GameWorld,
-        unit: u64,
+        unit: UnitHandle,
         repair: Option<PendingRepair>,
         sim_world: &mut crate::World,
     );
@@ -107,7 +107,7 @@ fn unit_header(h: &mut impl PlayerRecordIo, major: u32, minor: u32) -> ee_base::
 enum UnitPlan {
     Class(Option<crate::ids::UnitClassHandle>),
     ComplexStandIn,
-    SimpleStandIn(u64),
+    SimpleStandIn(UnitHandle),
 }
 
 impl UnitPlan {
@@ -125,11 +125,11 @@ impl UnitPlan {
 
     /// Re-resolve the transferred unit even on a short read. A stand-in's
     /// saved ID must be recorded before repair can reenter the simulation.
-    fn finish(self, world: &mut crate::World, player: PlayerHandle, unit: u64) -> Option<u64> {
+    fn finish(self, world: &mut crate::World, player: PlayerHandle, unit: UnitHandle) -> Option<UnitHandle> {
         let loaded = world.units().get_by_handle(unit);
         match self {
             Self::Class(_) => {
-                if loaded.is_some_and(|u| u.rts.mIsQueuedForDelete) {
+                if let Some(unit) = loaded.filter(|u| u.rts.mIsQueuedForDelete).and_then(|u| u.key()) {
                     super::player_units::queue_kill_in(world, player, unit, true);
                 }
                 None
@@ -140,7 +140,7 @@ impl UnitPlan {
                     .player_by_handle_mut(player)
                     .and_then(|p| p.lists.as_deref_mut())
                     .expect("live player for mLists");
-                lists[super::player_lists::PlayerList::LoadedIds].push(u64::from(id));
+                lists.loaded_ids.push(id);
                 Some(unit)
             }
         }
@@ -149,7 +149,7 @@ impl UnitPlan {
 
 enum LoadAction {
     Unit(UnitPlan),
-    Repair(u64, Option<PendingRepair>),
+    Repair(UnitHandle, Option<PendingRepair>),
     AddPending,
     Done(i32),
 }
@@ -161,7 +161,7 @@ struct RosterLoad<'a, S> {
     buckets: u32,
     remaining: u32,
     count: u32,
-    loaded: Option<(UnitPlan, u64)>,
+    loaded: Option<(UnitPlan, UnitHandle)>,
     pending_added: bool,
     result: i32,
 }
@@ -237,16 +237,15 @@ fn save_header(h: &mut impl PlayerRecordIo, player: &Player) -> ee_base::fs::Res
 
 /// The head's save can change the links. Resolve them after that callback,
 /// staying inside the bucket even when the chain continues into another.
-fn bucket_tail(world: &crate::World, player: PlayerHandle, bucket: EeRtsUnitBucket) -> u64 {
-    (1..bucket.count)
-        .fold(bucket.first as u64, |unit, _| super::player_units::next_unit_in(world, player, unit).unwrap_or(0))
+fn bucket_tail(world: &crate::World, player: PlayerHandle, bucket: EeRtsUnitBucket) -> Option<UnitHandle> {
+    (1..bucket.count).fold(bucket.first, |unit, _| super::player_units::next_unit_in(world, player, Some(unit?)))
 }
 
 /// The head is saved first. The tail and each preceding link are read
 /// only when the previous unit save has returned.
 enum Link {
     Tail(EeRtsUnitBucket),
-    Previous { unit: u64, remaining: u32 },
+    Previous { unit: Option<UnitHandle>, remaining: u32 },
 }
 
 struct RosterSave<'a, S: PlayerRecordIo> {
@@ -292,25 +291,25 @@ impl<S: PlayerRecordIo> RosterSave<'_, S> {
             let (unit, remaining) = match link {
                 Link::Tail(bucket) => (bucket_tail(world, player, bucket), bucket.count - 1),
                 Link::Previous { unit, remaining } => {
-                    let previous = super::player_units::UnitQuery::Previous(unit).resolve(world).unwrap_or(0);
+                    let previous = unit.and_then(|unit| super::player_units::UnitQuery::Previous(unit).resolve(world));
                     (previous, remaining)
                 }
             };
             if remaining > 1 {
                 self.link = Some(Link::Previous { unit, remaining: remaining - 1 });
             }
-            return Ok(Some(SavedUnit::read(world, unit)));
+            return Ok(Some(SavedUnit::read(world, unit.expect("saved unit"))));
         }
         let pl = world.player_by_handle(player);
         while self.next_bucket < BUCKETS as usize {
             let bucket = pl.map(|pl| pl.buckets[self.next_bucket]).unwrap_or_default();
             self.next_bucket += 1;
             h.write_ulong(bucket.count).map_err(Error::code)?;
-            if bucket.first != 0 {
+            if let Some(first) = bucket.first {
                 if bucket.count > 1 {
                     self.link = Some(Link::Tail(bucket));
                 }
-                return Ok(Some(SavedUnit::read(world, bucket.first as u64)));
+                return Ok(Some(SavedUnit::read(world, first)));
             }
         }
         h.write_bool(self.observer.expect("saved header")).map_err(Error::code)?;
@@ -371,7 +370,7 @@ impl PlayerRecordIo for PlayerRecord {
         player: PlayerHandle,
         plan: UnitPlan,
         sim_world: &mut crate::World,
-    ) -> (u64, i32) {
+    ) -> (UnitHandle, i32) {
         let unit = match plan {
             UnitPlan::Class(class) => {
                 let off = (-10000i32 as u32) as f32 + 0.5;
@@ -386,6 +385,7 @@ impl PlayerRecordIo for PlayerRecord {
                     std::f32::consts::PI,
                     sim_world,
                 )
+                .expect("a loaded unit is created")
             }
             UnitPlan::ComplexStandIn => super::u12a_small::game::create_unit(owner, sim_world),
             UnitPlan::SimpleStandIn(unit) => unit,
@@ -395,7 +395,7 @@ impl PlayerRecordIo for PlayerRecord {
     fn repair_stand_in(
         &mut self,
         owner: &dyn GameWorld,
-        unit: u64,
+        unit: UnitHandle,
         repair: Option<PendingRepair>,
         sim_world: &mut crate::World,
     ) {
@@ -403,7 +403,7 @@ impl PlayerRecordIo for PlayerRecord {
             repair.finish(owner, sim_world);
         }
         super::unit_calls::game::clear(owner, unit, sim_world);
-        super::cu_fwd_view::release_unit_ref_in(owner, crate::ids::UnitHandle::from_u64(unit), sim_world);
+        super::cu_fwd_view::release_unit_ref_in(owner, Some(unit), sim_world);
     }
     type Pause = super::unit_file::SavePause;
     type Resume = super::unit_file::Resume;
@@ -547,14 +547,14 @@ mod tests {
     fn tail_respects_the_bucket_length_and_stale_links() {
         let mut world = crate::World::new();
         let [(a, head), (b, middle), (c, end)] =
-            [(); 3].map(|_| world.units_mut().insert(Box::new(crate::world::Unit::new(false)), false));
+            [(); 3].map(|_| world.units_mut().insert_unit(Box::new(crate::world::Unit::new(false)), false));
         world.units_mut().get_mut(a).unwrap().rts.mNext = Some(b);
         world.units_mut().get_mut(b).unwrap().rts.mNext = Some(c);
-        let bucket = |count| EeRtsUnitBucket { count, first: head as usize };
-        assert_eq!(bucket_tail(&world, PlayerHandle::fixture(999), bucket(2)), middle);
-        assert_eq!(bucket_tail(&world, PlayerHandle::fixture(999), bucket(3)), end);
+        let bucket = |count| EeRtsUnitBucket { count, first: Some(head) };
+        assert_eq!(bucket_tail(&world, PlayerHandle::fixture(999), bucket(2)), Some(middle));
+        assert_eq!(bucket_tail(&world, PlayerHandle::fixture(999), bucket(3)), Some(end));
         world.units_mut().remove(c);
-        assert_eq!(bucket_tail(&world, PlayerHandle::fixture(999), bucket(3)), 0);
+        assert_eq!(bucket_tail(&world, PlayerHandle::fixture(999), bucket(3)), None);
     }
 
     use crate::world::game_hooks::TestOwner;
@@ -574,15 +574,15 @@ mod tests {
             let mut unit = Box::new(crate::world::Unit::new(false));
             unit.unit.mUnitClass = Some(class);
             unit.rts.mPrevious = last;
-            let (id, handle) = world.units_mut().insert(unit, false);
+            let (id, handle) = world.units_mut().insert_unit(unit, false);
             if let Some(previous) = last {
                 world.units_mut().get_mut(previous).unwrap().rts.mNext = Some(id);
             }
             last = Some(id);
-            units.push(handle);
+            units.push(handle.raw_u64());
         }
         if let Some(&first) = units.first() {
-            pl.buckets[5] = EeRtsUnitBucket { first: first as usize, count: count as u32 };
+            pl.buckets[5] = EeRtsUnitBucket { first: crate::ids::UnitHandle::from_u64(first), count: count as u32 };
         }
         let player = world.register_unplaced_player(pl);
         (TestOwner(std::sync::Mutex::new(world)), player.raw_u64(), units)
@@ -730,7 +730,7 @@ mod tests {
             player: PlayerHandle,
             plan: UnitPlan,
             sim_world: &mut crate::World,
-        ) -> (u64, i32) {
+        ) -> (UnitHandle, i32) {
             let unit = {
                 let world = &mut *sim_world;
                 {
@@ -744,7 +744,7 @@ mod tests {
                     } else {
                         assert!(matches!(plan, UnitPlan::Class(_)));
                     }
-                    world.units_mut().insert(u, false).1
+                    world.units_mut().insert_unit(u, false).1
                 }
             };
             self.log.push(LoadUnit);
@@ -754,7 +754,7 @@ mod tests {
         fn repair_stand_in(
             &mut self,
             _owner: &dyn GameWorld,
-            unit: u64,
+            unit: UnitHandle,
             repair: Option<PendingRepair>,
             sim_world: &mut crate::World,
         ) {
@@ -794,12 +794,12 @@ mod tests {
             sim_world: &mut crate::World,
         ) -> i32 {
             self.log.push(SaveUnit);
-            self.saved.push(unit.handle);
+            self.saved.push(unit.handle.raw_u64());
             if self.relink {
                 {
                     let w = &mut *sim_world;
                     {
-                        let first = w.player_by_handle(player).unwrap().buckets[5].first as u64;
+                        let first = w.player_by_handle(player).unwrap().buckets[5].first;
                         let first = w.units().id_of_handle(first).unwrap();
                         let second = w.units().get(first).unwrap().rts.mNext.unwrap();
                         let third = w.units().get(second).unwrap().rts.mNext.unwrap();
@@ -817,7 +817,7 @@ mod tests {
                     }
                 };
             }
-            if self.fail_unit == Some(unit.handle) {
+            if self.fail_unit == Some(unit.handle.raw_u64()) {
                 7
             } else {
                 OK
@@ -855,7 +855,6 @@ mod tests {
 
     #[test]
     fn a_partial_stand_in_is_recorded_and_repaired_before_pending_units() {
-        use crate::units::player_lists::PlayerList;
         let mut f = File { stand_in: true, ..Default::default() };
         save(&mut f, &sample());
         f.log.clear();
@@ -875,7 +874,7 @@ mod tests {
         assert!(f.log.ends_with(&[LoadUnit, Repair, AddPending]));
         session.inspect(|world| {
             let pl = world.player_by_handle(player).unwrap();
-            assert_eq!(pl.lists.as_deref().unwrap()[PlayerList::LoadedIds], [45]);
+            assert_eq!(pl.lists.as_deref().unwrap().loaded_ids, [45]);
             assert!(!pl.rts.mObserverMode);
         });
     }

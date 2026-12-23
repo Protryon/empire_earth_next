@@ -91,7 +91,7 @@ pub(super) struct Scatter {
 impl Scatter {
     fn prepare(world: &World, step: &UnitSpell<'_>) -> Self {
         let tiles = tiles(world, step);
-        let caster = UnitKey::ComplexOf(UnitHandle::opt_u64(step.links.mCasterUnit));
+        let caster = UnitKey::ComplexOf(step.links.mCasterUnit);
         let from = caster.resolve(world).map_or(step.links.mTargetLocation, |(_, unit)| {
             let t = &unit.physical_model.location;
             Ge3DPoint::new(t.x(), t.y(), t.z())
@@ -393,7 +393,7 @@ mod tests {
         map.reset_grid(64);
         let (slot, _) = map.take_next_tile(3.).unwrap();
         map.set_grid_slot(3, 4, Some(slot));
-        header.rts.mMap = world.install_map(map) as usize;
+        header.rts.mMap = world.install_map(map).raw();
         GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
         world.restore_gameplay_seed(82);
         world.observe_draws(move |_, world| {
@@ -432,7 +432,7 @@ mod tests {
         map.reset_grid(64);
         let (slot, _) = map.take_next_tile(3.25).unwrap();
         map.set_grid_slot(3, 4, Some(slot));
-        header.rts.mMap = world.install_map(map) as usize;
+        header.rts.mMap = world.install_map(map).raw();
         GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
         let db = world.shared.environment.calamities.clone();
         let graphic = world
@@ -480,7 +480,7 @@ mod tests {
             let (slot, _) = map.take_next_tile(3.25).unwrap();
             map.set_grid_slot(x, 4, Some(slot));
         }
-        header.rts.mMap = world.install_map(map) as usize;
+        header.rts.mMap = world.install_map(map).raw();
         GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
         let scene = Scene { store: WorldStore::new(world), outputs: Default::default() };
         let class =

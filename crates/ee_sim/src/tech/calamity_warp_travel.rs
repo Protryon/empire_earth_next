@@ -114,7 +114,7 @@ pub(super) fn return_target(
     let Some(mut transform) =
         placement.and_then(|request| calamity_placement::find_placement(owner, &request, sim_world))
     else {
-        crate::units::unit_calls::game::kill_for(owner, complex.raw_u64(), true, false, false, sim_world);
+        crate::units::unit_calls::game::kill_for(owner, Some(complex), true, false, false, sim_world);
         return None;
     };
     // Placement can run unit callbacks. Read the live class on resumption.
@@ -171,7 +171,7 @@ mod tests {
         let (_, part) = world.units_mut().insert_unit(part, false);
         let class = ClassSnapshot::default();
         let tile = EeCalamityTile { mX: 4, mY: 7 };
-        let target = rec::UnitKey::ComplexOf(part.raw_u64());
+        let target = rec::UnitKey::ComplexOf(Some(part));
         let pending = prepare_return(&mut world, target, &class, tile).unwrap();
         assert_eq!((pending.key, pending.complex), (key, complex));
         assert!(pending.placement.is_none());
@@ -198,9 +198,9 @@ mod tests {
         let owner = TestOwner(std::sync::Mutex::new(world));
         let depart =
             |owner: &TestOwner, unit| super::depart(&mut owner.0.lock().unwrap(), rec::UnitKey::ComplexOf(unit));
-        assert_eq!(depart(&owner, 0), Departure::Absent);
+        assert_eq!(depart(&owner, None), Departure::Absent);
         assert_eq!(
-            depart(&owner, target.raw_u64()),
+            depart(&owner, Some(target)),
             Departure::Away { complex, position: Ge3DPoint::new(4.5, 4.5, 5.), height: 3., yaw: t.yaw() }
         );
         assert!(!owner.0.lock().unwrap().units().get(id).unwrap().complex.mIsTinted);
@@ -212,7 +212,7 @@ mod tests {
                 unit.unit.mHitPoints = hp;
                 unit.complex.mIsTinted = true;
             }
-            assert_eq!(depart(&owner, target.raw_u64()), Departure::Finished);
+            assert_eq!(depart(&owner, Some(target)), Departure::Finished);
             assert!(owner.0.lock().unwrap().units().get(id).unwrap().complex.mIsTinted);
         }
     }

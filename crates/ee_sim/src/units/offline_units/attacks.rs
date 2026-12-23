@@ -30,7 +30,7 @@ impl Attack {
         owner: SavedUnitId,
         goal: EeCombatAttackGoal,
     ) -> Result<Self, &'static str> {
-        let attacker = UnitHandle::opt_u64(goal.attacker);
+        let attacker = goal.attacker;
         if ids.saved(world, attacker) != Ok(owner) {
             return Err("unsupported attack owner");
         }
@@ -43,12 +43,12 @@ impl Attack {
     pub fn for_actor(
         world: &World,
         ids: &UnitsById,
-        actor: u64,
+        actor: Option<UnitHandle>,
         goal: EeCombatAttackGoal,
     ) -> Result<Self, &'static str> {
         let owner = ids.saved(world, actor).map_err(|_| "missing attack actor")?;
-        let target = UnitHandle::opt_u64(goal.target);
-        let unit = |handle: u64| world.units().get_by_handle(handle).ok_or("missing attack unit");
+        let target = goal.target;
+        let unit = |handle: Option<UnitHandle>| world.units().get_by_handle(handle).ok_or("missing attack unit");
         let class = |handle| {
             world.class(unit(handle)?.unit.mUnitClass.ok_or("classless attack unit")?).ok_or("missing attack class")
         };
@@ -132,10 +132,15 @@ impl Attack {
         }
     }
 
-    pub fn bind(self, world: &mut World, ids: &UnitsById, attacker: u64, fresh: bool) -> EeCombatAttackGoal {
+    pub fn bind(
+        self,
+        world: &mut World,
+        ids: &UnitsById,
+        attacker: Option<UnitHandle>,
+        fresh: bool,
+    ) -> EeCombatAttackGoal {
         let key = ids.resolve(self.target).expect("validated attack target");
         let target = world.units().key_of(key);
-        let attacker = UnitHandle::from_u64(attacker);
         if fresh {
             world.units_mut().add_holder(key).expect("retained attack target");
             RESTORE.apply(world, attacker, target);

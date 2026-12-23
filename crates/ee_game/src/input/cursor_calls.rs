@@ -92,6 +92,9 @@ impl<C: Cpp + ?Sized> CursorHost for LiveCursor<'_, '_, C> {
     fn can_gather(&mut self, kind: UnitKinds, world: &World) -> bool {
         self.calls.cur_can_gather(self.read, kind.0, world)
     }
+    fn may_gather(&mut self, world: &World) -> bool {
+        crate::mods::presentation::gathers(world, self.read.target_handle(world) as u64)
+    }
     fn can_heal(&mut self, world: &World) -> bool {
         self.calls.cur_can_heal(self.read, world)
     }
@@ -145,7 +148,7 @@ impl<C: Cpp + ?Sized> CursorHost for LiveCursor<'_, '_, C> {
         self.target(world).is_some_and(|u| u.has_tile_node() && u.complex_unit().is_some_and(|c| c.is_built()))
     }
     fn target_is_complex(&mut self, world: &World) -> bool {
-        self.target(world).is_some_and(|u| u.complex_unit_handle() != 0)
+        self.target(world).is_some_and(|u| u.complex_key().is_some())
     }
     /// The model's default point scaled and placed, else the tile's centre.
     fn target_aim(&mut self, world: &World) -> Ge3DPoint {
@@ -199,7 +202,7 @@ impl<C: Cpp + ?Sized> CursorHost for LiveCursor<'_, '_, C> {
         self.calls.cur_sel_priest(self.read, unit, world)
     }
     fn unit_is_complex(&mut self, unit: u32, world: &World) -> bool {
-        self.unit(unit, world).is_some_and(|u| u.complex_unit_handle() != 0)
+        self.unit(unit, world).is_some_and(|u| u.complex_key().is_some())
     }
     fn unit_position(&mut self, unit: u32, world: &World) -> Ge3DPoint {
         position(self.unit(unit, world).and_then(|u| u.complex_unit()))

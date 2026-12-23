@@ -29,7 +29,7 @@ impl SplashHost for Form {
     }
     fn init_bar(&mut self, bar: u32, player_slot: Option<u32>, sim_world: &mut ee_sim::World) {
         let colour = player_slot.map_or([1.0; 3], |slot| game_view::slot_colour(&mut Ffi, slot, sim_world));
-        crate::iced_ui::with_nav_model(crate::iced_ui::FORM_SPLASH, |model| {
+        crate::iced_ui::with_nav_model(crate::iced_ui::ScreenId::Splash, |model| {
             model.set_bar_colour(bar, colour);
             model.set_bar_value(bar, 0);
         });

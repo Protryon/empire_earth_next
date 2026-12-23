@@ -51,9 +51,9 @@ pub(crate) enum WorldFixup {
     ClearGhosts,
     ReleaseContacts,
     #[cfg(not(test))]
-    Contacts(Vec<(u64, u32, Vec<u32>)>),
+    Contacts(Vec<(UnitHandle, u32, Vec<u32>)>),
     Unit {
-        unit: Option<UnitHandle>,
+        unit: UnitHandle,
         saved_id: u32,
         state: Box<crate::units::dop_load::EeUnitsLiveState>,
     },
@@ -75,9 +75,9 @@ pub(crate) enum OutsideWorld {
     #[cfg(not(test))]
     Groups(Box<crate::units::group_obj::GroupRestore>, crate::units::group_obj::RestorePause),
     #[cfg(not(test))]
-    Ghosts(Vec<usize>),
+    Ghosts(Vec<UnitHandle>),
     #[cfg(not(test))]
-    Contacts(Vec<(u64, u32, Vec<u32>)>),
+    Contacts(Vec<(UnitHandle, u32, Vec<u32>)>),
     #[cfg(not(test))]
     Model(crate::units::dop_load::LoadedTurrets, crate::units::host_fwd::UnitModel),
 }
@@ -105,23 +105,14 @@ impl OutsideWorld {
             #[cfg(not(test))]
             Self::Ghosts(units) => {
                 for unit in units {
-                    crate::units::cu_fwd_view::release_unit_ref_in(
-                        owner,
-                        crate::ids::UnitHandle::from_u64(unit as u64),
-                        sim_world,
-                    );
+                    crate::units::cu_fwd_view::release_unit_ref_in(owner, Some(unit), sim_world);
                 }
                 return Some(WorldFixup::ClearGhosts);
             }
             #[cfg(not(test))]
             Self::Contacts(saved) => {
                 for &(unit, id, _) in &saved {
-                    crate::units::cu_world::clear_loaded_contacts(
-                        owner,
-                        crate::ids::UnitHandle::from_u64(unit),
-                        id,
-                        sim_world,
-                    );
+                    crate::units::cu_world::clear_loaded_contacts(owner, Some(unit), id, sim_world);
                 }
                 return Some(WorldFixup::Contacts(saved));
             }
@@ -195,8 +186,7 @@ impl WorldFixup {
             #[cfg(not(test))]
             Self::Unit { unit, saved_id, state } => {
                 let current = crate::units::uu_cases::world_unit_in(world, saved_id);
-                let (unit_raw, current) = (UnitHandle::opt_u64(unit), UnitHandle::opt_u64(current));
-                let angles = crate::units::dop_load::live_apply(world, unit_raw, current, *state)?;
+                let angles = crate::units::dop_load::live_apply(world, unit, current, *state)?;
                 let model = crate::units::host_fwd::UnitModel::linked(world, world.units().get_by_handle(unit));
                 return Some(OutsideWorld::Model(angles, model));
             }

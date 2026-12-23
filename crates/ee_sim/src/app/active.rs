@@ -49,7 +49,7 @@ pub struct ActiveLists {
     /// Waiting deactivations before assignment of an RTS id. Each holds its unit alive.
     unborn: Vec<UnitHandle>,
     /// Ordered (unit, creator) pairs. Each entry holds its unit alive until flush.
-    pub(crate) placements: Vec<(u64, u64)>,
+    pub(crate) placements: Vec<(crate::ids::UnitHandle, Option<crate::ids::UnitHandle>)>,
     /// `mActiveUnits`' keys (each holds a reference, as does its entry in the stepped list)
     pub active: BTreeSet<u32>,
 }
@@ -331,7 +331,7 @@ fn release(world: &mut crate::World, handle: impl UnitHandleKey, count: usize) -
 }
 
 fn held(world: &crate::World, id: u32) -> Option<UnitHandle> {
-    UnitHandle::from_raw(world.unit_ids.resolve(id, crate::units::ffi::UnitLookup::Held))
+    world.unit_ids.resolve(id, crate::units::ffi::UnitLookup::Held)
 }
 
 impl Transfers {
@@ -443,7 +443,10 @@ impl ClearLists {
 
 /// Release the detached queue in order. Only a final holder can trigger
 /// destruction, and placements queued by that destructor belong to a later batch.
-fn release_placements(world: &mut crate::World, queued: &mut impl Iterator<Item = (u64, u64)>) -> DrainStep {
+fn release_placements(
+    world: &mut crate::World,
+    queued: &mut impl Iterator<Item = crate::units::placement::QueuedPlacement>,
+) -> DrainStep {
     queued.find_map(|(unit, _)| release(world, unit, 1)).into()
 }
 
@@ -531,7 +534,7 @@ enum Phase<'a> {
     Placement {
         physics: bool,
         batch: Option<crate::units::placement::PlacementBatch>,
-        releasing: Option<std::vec::IntoIter<(u64, u64)>>,
+        releasing: Option<std::vec::IntoIter<crate::units::placement::QueuedPlacement>>,
     },
     Roster(crate::units::player_roster::RosterWalk),
     Additions(crate::units::player_roster::RosterWalk, usize),
@@ -1012,7 +1015,7 @@ mod swap_tests {
         let mut unit = Box::new(crate::world::Unit::new(true));
         unit.rts.mUnitID = id;
         let (key, handle) = world.units_mut().insert(unit, false);
-        world.unit_ids.register(id, handle as usize);
+        world.unit_ids.register(id, UnitHandle::from_u64(handle));
         assert!(world.units_mut().set_holders(key, holders));
         key
     }
@@ -1024,15 +1027,15 @@ mod swap_tests {
         let mut world = crate::World::new();
         let id = 0x0100_0007;
         let key = install(&mut world, id, 1);
-        let object = world.units().handle_of(key).unwrap();
-        crate::units::us_fill::insert(&mut world, object, Some((1, 0)));
+        let object = world.units().key_of(key).unwrap();
+        crate::units::us_fill::insert(&mut world, object, Some((1, None)));
         assert!(world.unit_store.contains(id));
         for list in StepList::SAVE_ORDER {
             active_set_list_in(&mut world, list, &[id]);
         }
         set_active_in(&mut world, id, true);
         assert!(world.queue_unit_swap(UnitSwap { old: key, new: key }));
-        world.active_lists.placements.push((object, 0));
+        world.active_lists.placements.push((object, None));
         assert!(world.active_lists.has_pending_handles());
 
         world.clear();
@@ -1049,8 +1052,8 @@ mod swap_tests {
     fn placement_release_stops_at_the_last_holder_and_leaves_reentrant_work_queued() {
         let mut world = crate::World::new();
         let [a, b, c] = [1, 2, 3].map(|id| install(&mut world, id, 2));
-        let [first, last, next] = [a, b, c].map(|id| world.units().handle_of(id).unwrap());
-        world.active_lists.placements = vec![(first, 0), (last, 0), (last, first), (next, 0)];
+        let [first, last, next] = [a, b, c].map(|id| world.units().key_of(id).unwrap());
+        world.active_lists.placements = vec![(first, None), (last, None), (last, Some(first)), (next, None)];
         assert!(world.active_lists.has_pending_handles());
         let mut batch = crate::units::placement::take_queued(&mut world).into_iter();
         assert!(!world.active_lists.has_pending_handles());
@@ -1060,10 +1063,10 @@ mod swap_tests {
         assert_eq!(held.generation, b);
         assert_eq!(world.units().holders(a), Some(1));
         assert_eq!(world.units().holders(c), Some(2));
-        world.active_lists.placements.push((first, next));
+        world.active_lists.placements.push((first, Some(next)));
         assert!(matches!(release_placements(&mut world, &mut batch), DrainStep::Done));
         assert_eq!(world.units().holders(c), Some(1));
-        assert_eq!(world.active_lists.placements, [(first, next)]);
+        assert_eq!(world.active_lists.placements, [(first, Some(next))]);
     }
 
     #[test]

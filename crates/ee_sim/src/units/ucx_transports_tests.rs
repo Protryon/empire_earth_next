@@ -1,5 +1,5 @@
 use super::*;
-use crate::ids::GoalId;
+use crate::ids::{GoalId, UnitHandle};
 use crate::units::uc_mock::Mock;
 
 #[derive(Default)]
@@ -15,37 +15,43 @@ pub(crate) struct Transport {
     event: Option<(u64, [i32; 2])>,
 }
 impl HelicopterPath for Mock {
-    fn destination(&mut self, unit: u64, goal: Option<GoalId>) -> [f32; 3] {
-        assert_eq!((unit, goal), (2, GoalId::tagged(5)));
+    fn destination(&mut self, unit: Option<UnitHandle>, goal: Option<GoalId>) -> [f32; 3] {
+        assert_eq!((unit, goal), (UnitHandle::from_raw(2), GoalId::tagged(5)));
         [1.0, 2.0, 0.0]
     }
-    fn landing_point(&mut self, unit: u64, target: &mut [f32; 3]) {
-        self.transport.landing = Some((unit, *target));
+    fn landing_point(&mut self, unit: Option<UnitHandle>, target: &mut [f32; 3]) {
+        self.transport.landing = Some((UnitHandle::opt_u64(unit), *target));
         target[2] = 9.0;
     }
 }
 impl TransportCargo for Mock {
-    fn pick_adjacent(&mut self, transport: u64, cargo: u64, out: &mut [f32; 3], _sim_world: &crate::World) -> bool {
-        self.transport.adjacent = Some((transport, cargo));
+    fn pick_adjacent(
+        &mut self,
+        transport: Option<UnitHandle>,
+        cargo: Option<UnitHandle>,
+        out: &mut [f32; 3],
+        _sim_world: &crate::World,
+    ) -> bool {
+        self.transport.adjacent = Some((UnitHandle::opt_u64(transport), UnitHandle::opt_u64(cargo)));
         *out = [4.0, 5.0, 1.0];
         true
     }
-    fn unload(&mut self, unit: u64, tile: [i32; 2], tower: bool, _sim_world: &mut crate::World) {
-        self.transport.unloaded = Some((unit, tile, tower))
+    fn unload(&mut self, unit: Option<UnitHandle>, tile: [i32; 2], tower: bool, _sim_world: &mut crate::World) {
+        self.transport.unloaded = Some((UnitHandle::opt_u64(unit), tile, tower))
     }
-    fn unload_event(&mut self, unit: u64, tile: [i32; 2], _sim_world: &mut crate::World) {
-        self.transport.event = Some((unit, tile))
+    fn unload_event(&mut self, unit: Option<UnitHandle>, tile: [i32; 2], _sim_world: &mut crate::World) {
+        self.transport.event = Some((UnitHandle::opt_u64(unit), tile))
     }
 }
 impl UcxRust for Mock {
-    fn evacuate(&mut self, unit: u64, passengers: Vec<u64>, _sim_world: &mut crate::World) {
+    fn evacuate(&mut self, unit: Option<UnitHandle>, passengers: Vec<UnitHandle>, _sim_world: &mut crate::World) {
         for cargo in passengers {
             self.transport.passengers.clear();
-            self.transport.released.push((unit, cargo));
+            self.transport.released.push((UnitHandle::opt_u64(unit), cargo.raw_u64()));
         }
     }
-    fn clear_built(&mut self, unit: u64, _sim_world: &mut crate::World) {
-        self.transport.cleared = Some((unit, self.log.len()))
+    fn clear_built(&mut self, unit: Option<UnitHandle>, _sim_world: &mut crate::World) {
+        self.transport.cleared = Some((UnitHandle::opt_u64(unit), self.log.len()))
     }
 }
 
@@ -54,8 +60,16 @@ fn a_cargo_that_cannot_move_leaves_by_a_tile_around() {
     let sim_world = &mut crate::World::new();
     let mut h = Mock::default();
     let mut out = [0.0f32; 3];
-    let boarding = Boarding::read(&crate::World::new(), 2, 3);
-    assert!(boarding_location(&mut h, boarding, 2, 3, [4.5, 5.5, 0.0], &mut out, sim_world));
+    let boarding = Boarding::read(&crate::World::new(), UnitHandle::from_raw(2), UnitHandle::from_raw(3));
+    assert!(boarding_location(
+        &mut h,
+        boarding,
+        UnitHandle::from_raw(2),
+        UnitHandle::from_raw(3),
+        [4.5, 5.5, 0.0],
+        &mut out,
+        sim_world
+    ));
     assert_eq!(h.transport.adjacent, Some((2, 3)));
     assert_eq!(out, [4.0, 5.0, 1.0]);
     assert!(h.placements.is_empty());
@@ -68,7 +82,15 @@ fn a_moving_cargo_takes_a_free_placement_or_the_location() {
     let boarding = Boarding::Moving { domains: 4, size: 1, position: [9., 8., 7.] };
     h.placement = true;
     let mut out = [0.0f32; 3];
-    assert!(boarding_location(&mut h, boarding, 2, 3, [4.5, 5.5, 0.0], &mut out, sim_world));
+    assert!(boarding_location(
+        &mut h,
+        boarding,
+        UnitHandle::from_raw(2),
+        UnitHandle::from_raw(3),
+        [4.5, 5.5, 0.0],
+        &mut out,
+        sim_world
+    ));
     assert_eq!(h.placements[0].point, [9., 8., 7.]);
     assert_eq!((h.placements[0].x, h.placements[0].y), (4, 5));
     assert_eq!(h.placements[0].flags, [false, true, false, true]);
@@ -77,7 +99,15 @@ fn a_moving_cargo_takes_a_free_placement_or_the_location() {
     let mut h = Mock::default();
     let boarding = Boarding::Moving { domains: 0, size: 0, position: [0.; 3] };
     let mut out = [0.0f32; 3];
-    assert!(!boarding_location(&mut h, boarding, 2, 3, [4.5, 5.5, 0.25], &mut out, sim_world));
+    assert!(!boarding_location(
+        &mut h,
+        boarding,
+        UnitHandle::from_raw(2),
+        UnitHandle::from_raw(3),
+        [4.5, 5.5, 0.25],
+        &mut out,
+        sim_world
+    ));
     assert_eq!(out, [4.5, 5.5, 0.25]);
 }
 
@@ -109,10 +139,10 @@ fn siege_towers_unload_with_the_tower_flag() {
     let sim_world = &mut crate::World::new();
     let (world, unit) = transport_world(0x10, UNIT_TYPE_SIEGE06_HEAVY_TOWER, 0);
     let mut h = Mock::default();
-    assert!(unload_plan(&world, unit).run(&mut h, unit, [3, 4], sim_world).is_none());
+    assert!(unload_plan(&world, unit).run(&mut h, UnitHandle::from_u64(unit), [3, 4], sim_world).is_none());
     assert_eq!(h.transport.unloaded, Some((unit, [3, 4], true)));
     let (world, unit) = transport_world(0x1d, 0, 0);
-    assert!(unload_plan(&world, unit).run(&mut h, unit, [3, 4], sim_world).is_none());
+    assert!(unload_plan(&world, unit).run(&mut h, UnitHandle::from_u64(unit), [3, 4], sim_world).is_none());
     assert_eq!(h.transport.unloaded, Some((unit, [3, 4], false)));
 }
 
@@ -145,15 +175,15 @@ fn a_transport_helicopter_lifts_off_after_its_set_up() {
     let mut h = Mock::default();
     h.transport.height = 6.0;
     let mut pose = GeTransformation::IDENTITY;
-    h.read_transform(crate::ids::UnitHandle::from_raw(2), &mut pose.m, sim_world);
+    h.read_transform(UnitHandle::from_raw(2), &mut pose.m, sim_world);
     Lift::HelicopterTransport.create(
         &mut h,
         Some(UnitClassHandle::fixture(1)),
-        2,
+        UnitHandle::from_raw(2),
         pose,
         |host| {
-            host.transport.resource_at_lift = host
-                .edited(crate::ids::UnitHandle::from_raw(2), UnitEdit::ResourceFrom(Some(UnitClassHandle::fixture(1))));
+            host.transport.resource_at_lift =
+                host.edited(UnitHandle::from_raw(2), UnitEdit::ResourceFrom(Some(UnitClassHandle::fixture(1))));
             host.transport.height
         },
         sim_world,
@@ -163,24 +193,24 @@ fn a_transport_helicopter_lifts_off_after_its_set_up() {
     assert!(h.edits[completed..].iter().any(|e| e.2 == UnitEdit::HealDelayFrom(Some(UnitClassHandle::fixture(1)))));
     assert!(h.transport.resource_at_lift);
     assert_eq!(h.transform_writes[0].2, 6.0);
-    assert!(h.edited(crate::ids::UnitHandle::from_raw(2), UnitEdit::Height(6.0)));
+    assert!(h.edited(UnitHandle::from_raw(2), UnitEdit::Height(6.0)));
     let mut h = Mock::default();
     let mut pose = GeTransformation::IDENTITY;
-    h.read_transform(crate::ids::UnitHandle::from_raw(2), &mut pose.m, sim_world);
+    h.read_transform(UnitHandle::from_raw(2), &mut pose.m, sim_world);
     Lift::SpaceTransport.create(
         &mut h,
         Some(UnitClassHandle::fixture(1)),
-        2,
+        UnitHandle::from_raw(2),
         pose,
         |host| {
-            host.transport.resource_at_lift = host
-                .edited(crate::ids::UnitHandle::from_raw(2), UnitEdit::ResourceFrom(Some(UnitClassHandle::fixture(1))));
+            host.transport.resource_at_lift =
+                host.edited(UnitHandle::from_raw(2), UnitEdit::ResourceFrom(Some(UnitClassHandle::fixture(1))));
             host.transport.height
         },
         sim_world,
     );
     assert!(!h.transport.resource_at_lift);
-    assert!(h.edited(crate::ids::UnitHandle::from_raw(2), UnitEdit::ResourceFrom(Some(UnitClassHandle::fixture(1)))));
+    assert!(h.edited(UnitHandle::from_raw(2), UnitEdit::ResourceFrom(Some(UnitClassHandle::fixture(1)))));
     assert_eq!(h.transform_writes, [(h.edit_at(UnitEdit::ResourceFrom(Some(UnitClassHandle::fixture(1)))), 2, 0.0)]);
 }
 
@@ -191,7 +221,7 @@ fn the_helicopter_paths_to_its_landing_point() {
         .with_goal(Some(GoalId::fixture(5)))
         .with_goal_kind(crate::unit_ids::EEUnitGoalKind::kGoalExplore as u8)
         .cruise(3.0);
-    helicopter_path(&mut h, Some(UnitClassHandle::fixture(1)), 2, sim_world);
+    helicopter_path(&mut h, Some(UnitClassHandle::fixture(1)), UnitHandle::from_raw(2), sim_world);
     assert_eq!(h.transport.landing, Some((2, [1.0, 2.0, 3.0])));
     assert_eq!(h.ground.path, Some((2, false)));
 }
@@ -199,9 +229,9 @@ fn the_helicopter_paths_to_its_landing_point() {
 #[test]
 fn a_space_transport_sits_on_its_own_tile() {
     let sim_world = &mut crate::World::new();
-    let mut h = Mock::default().with_complex(crate::ids::UnitHandle::from_raw(8)).with_tile(4);
-    space_tile(&mut h, Some(UnitClassHandle::fixture(1)), 2, true, sim_world);
-    space_tile(&mut h, Some(UnitClassHandle::fixture(1)), 2, false, sim_world);
+    let mut h = Mock::default().with_complex(UnitHandle::from_raw(8)).with_tile(4);
+    space_tile(&mut h, Some(UnitClassHandle::fixture(1)), UnitHandle::from_raw(2), true, sim_world);
+    space_tile(&mut h, Some(UnitClassHandle::fixture(1)), UnitHandle::from_raw(2), false, sim_world);
     assert_eq!(h.ground.tiles, [(4, 8, true), (4, 8, false)]);
 }
 
@@ -209,9 +239,9 @@ fn a_space_transport_sits_on_its_own_tile() {
 fn a_fortress_clears_built_before_setting_its_timer() {
     let sim_world = &mut crate::World::new();
     let mut h = Mock::default();
-    fortress_created(&mut h, Some(UnitClassHandle::fixture(1)), 2, sim_world);
+    fortress_created(&mut h, Some(UnitClassHandle::fixture(1)), UnitHandle::from_raw(2), sim_world);
     assert_eq!(h.transport.cleared, Some((2, 0)));
-    assert!(h.edited(crate::ids::UnitHandle::from_raw(2), UnitEdit::RegenerationTimer(1000)));
+    assert!(h.edited(UnitHandle::from_raw(2), UnitEdit::RegenerationTimer(1000)));
 }
 
 #[test]
@@ -219,7 +249,7 @@ fn a_teleporter_spends_faith_by_the_cargo_unloaded() {
     let sim_world = &mut crate::World::new();
     let (mut world, unit) = transport_world(0x1d, UNIT_TYPE_TELEPORTER, 250);
     let mut h = Mock::default();
-    let charge = unload_plan(&world, unit).run(&mut h, unit, [3, 4], sim_world).unwrap();
+    let charge = unload_plan(&world, unit).run(&mut h, UnitHandle::from_u64(unit), [3, 4], sim_world).unwrap();
     assert_eq!(h.transport.unloaded, Some((unit, [3, 4], false)));
     // The unload callback can change power as well as room. Four of
     // eight slots emptied, so subtract 50 from the refreshed balance.
@@ -231,7 +261,7 @@ fn a_teleporter_spends_faith_by_the_cargo_unloaded() {
     assert_eq!(world.units().get(id).unwrap().complex.mPower, 160);
     let (world, unit) = transport_world(0x1d, UNIT_TYPE_TELEPORTER, 99);
     let mut h = Mock::default();
-    assert!(unload_plan(&world, unit).run(&mut h, unit, [3, 4], sim_world).is_none());
+    assert!(unload_plan(&world, unit).run(&mut h, UnitHandle::from_u64(unit), [3, 4], sim_world).is_none());
     assert_eq!(h.transport.event, Some((unit, [3, 4])));
     assert!(h.transport.unloaded.is_none());
 }

@@ -13,7 +13,7 @@ fn the_first_game_sized_frame_has_the_splash_even_before_the_window_pump_runs() 
     state.text_focused = true;
     state.hud_mouse_captured = true;
     state.nav.push(ScreenId::Splash, &[]);
-    let model = state.nav.model_of(splash::FORM_SPLASH).unwrap();
+    let model = state.nav.model_of(ScreenId::Splash).unwrap();
     model.set_label(splash::CTL_LOAD_LABEL, b"Loading");
     model.set_bar_value(splash::CTL_LOAD_STATUS, 15);
     state.publish_splash();
@@ -32,9 +32,8 @@ fn the_first_game_sized_frame_has_the_splash_even_before_the_window_pump_runs() 
 
 #[test]
 fn scenario_picker_swap_uses_model_screens_before_any_form_is_allocated() {
-    assert!(form_available(FORM_SCENARIO_INTRO));
-    assert!(form_available(FORM_SCENARIO_LOAD));
-    assert!(!form_available(0));
+    assert!(form_available(ScreenId::ScenarioIntro));
+    assert!(form_available(ScreenId::ScenarioPicker));
     let mut state = mailbox::Mailbox::default();
     state.stack.push(ScreenId::PauseMenu);
     state.activated_music = Some(ScreenId::ScenarioPicker);
@@ -222,9 +221,9 @@ fn a_screen_set_holds_each_screen_once_and_the_civ_builder_as_one() {
     }
     let others = ALL_SCREENS.iter().filter(|&&s| set.contains(s)).count();
     assert_eq!(others, 5);
-    // every layer its own bit: 35 screens, the builder's four forms one layer
+    // every layer its own bit: 36 screens, the builder's four forms one layer
     let bits: BTreeSet<u64> = ALL_SCREENS.iter().map(|&s| ScreenSet::bit(s)).collect();
-    assert_eq!(bits.len(), 32);
+    assert_eq!(bits.len(), 33);
 }
 
 pub(super) fn font_test_lock() -> std::sync::MutexGuard<'static, ()> {
@@ -403,6 +402,7 @@ fn the_model_backed_screens_and_the_others() {
         PauseMenu,
         ChatInput,
         DebugSound,
+        ModForm,
         Diplomacy,
         Splash,
         PostGame,
@@ -447,11 +447,11 @@ fn nav_events_queued_from_a_callback_follow_the_existing_events() {
 fn a_model_backed_screens_requests_queue_in_order() {
     let sim_world = &mut ee_sim::World::new();
     // a toolkit form's switch is posted with its form; a model-backed screen's waits on the queue
-    assert!(!request_screen(FORM_MAIN_GAME, false));
-    assert!(request_screen(FORM_CAMPAIGN, false));
-    assert!(request_screen(FORM_CUSTOM_CAMPAIGN, true));
-    assert_eq!(take_screen_request(sim_world), Some((FORM_CAMPAIGN, false)));
-    assert_eq!(take_screen_request(sim_world), Some((FORM_CUSTOM_CAMPAIGN, true)));
+    assert!(!request_screen(ScreenId::Hud, false));
+    assert!(request_screen(ScreenId::Campaign, false));
+    assert!(request_screen(ScreenId::CustomCampaign, true));
+    assert_eq!(take_screen_request(sim_world), Some((ScreenId::Campaign, false)));
+    assert_eq!(take_screen_request(sim_world), Some((ScreenId::CustomCampaign, true)));
     assert_eq!(take_screen_request(sim_world), None);
 }
 
@@ -530,6 +530,7 @@ fn menus_draw_over_a_cleared_backdrop_and_in_game_screens_over_the_frame() {
         ScreenId::PauseMenu,
         ScreenId::ChatInput,
         ScreenId::DebugSound,
+        ScreenId::ModForm,
         ScreenId::ChatLog,
         ScreenId::Diplomacy,
         ScreenId::ScenarioEditor,
@@ -561,7 +562,8 @@ fn screen_action_click_sound_classification() {
         .plays_click_sound());
     assert!(!ScreenAction::Menu(MenuAction::SetEditText { control: 1, text: "hi".into() }).plays_click_sound());
     assert!(!settings_action(settings::CTL_MUSIC_VOLUME, SettingsAct::Range(50)).plays_click_sound());
-    assert!(!ScreenAction::Menu(MenuAction::ListSelect { form: 1, control: 1, line: 0 }).plays_click_sound());
+    assert!(!ScreenAction::Menu(MenuAction::ListSelect { screen: ScreenId::Campaign, control: 1, line: 0 })
+        .plays_click_sound());
     assert!(!ScreenAction::PlaySound(theme::BUTTON_DOWN_SOUND).plays_click_sound());
     assert!(ScreenAction::Lobby(LobbyAction::LobbyInternet(lobby_internet::Action::RefreshGames)).plays_click_sound());
     assert!(ScreenAction::Lobby(LobbyAction::LobbyDialogs(lobby_dialogs::Action::DismissDialog)).plays_click_sound());
@@ -1018,7 +1020,7 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
         fn page(&mut self) -> u32 {
             0
         }
-        fn set_page(&mut self, _: u32) {}
+        fn set_page(&mut self, _: crate::menu::post_game::Tab) {}
         fn save_preferences(&mut self) {}
         fn rejoin(&mut self) {}
         fn stats_server(&mut self) -> Option<crate::menu::post_game::StatsServer> {
@@ -1035,7 +1037,7 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
         fn set_campaign_name(&mut self, _: &[u8]) {}
         fn prepare_campaign(&mut self) {}
         fn clear_campaign(&mut self) {}
-        fn open_screen(&mut self, _: u32, _: &mut ee_sim::World) {}
+        fn open_screen(&mut self, _: crate::iced_ui::ScreenId, _: &mut ee_sim::World) {}
         fn close_screen(&mut self) {}
         fn string(&mut self, id: u32) -> Vec<u8> {
             self.resolve(id).into_bytes()
@@ -1066,12 +1068,12 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
     }
 
     impl crate::menu::menus::MenuHost for RealStringHost {
-        fn push(&mut self, _form: u32, _sim_world: &mut ee_sim::World) {}
+        fn push(&mut self, _form: crate::iced_ui::ScreenId, _sim_world: &mut ee_sim::World) {}
         fn pop(&mut self, _sim_world: &mut ee_sim::World) {}
-        fn switch_to(&mut self, _form: u32, _sim_world: &mut ee_sim::World) {}
+        fn switch_to(&mut self, _form: crate::iced_ui::ScreenId, _sim_world: &mut ee_sim::World) {}
         fn set_open_event(
             &mut self,
-            _form: u32,
+            _form: crate::iced_ui::ScreenId,
             _event: crate::menu::menu_event::MenuEvent,
             _sim_world: &mut ee_sim::World,
         ) {
@@ -1082,12 +1084,12 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
         fn set_edit_text(&mut self, _control: u32, _text: &[u8]) {}
         fn set_close_event(
             &mut self,
-            _form: u32,
+            _form: crate::iced_ui::ScreenId,
             _event: crate::menu::menu_event::MenuEvent,
             _sim_world: &mut ee_sim::World,
         ) {
         }
-        fn open_form(&mut self, _form: u32, _sim_world: &mut ee_sim::World) {}
+        fn open_form(&mut self, _form: crate::iced_ui::ScreenId, _sim_world: &mut ee_sim::World) {}
         fn string(&mut self, id: u32, _sim_world: &mut ee_sim::World) -> Vec<u8> {
             self.resolve(id).into_bytes()
         }
@@ -1108,7 +1110,7 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
         fn apply(&mut self, _: crate::menu::menus::MenuEffect, _sim_world: &mut ee_sim::World) {}
         fn lobby_fill(
             &mut self,
-            _slots: &[crate::menu::single_player::EeScreensSinglePlayerSlot; 16],
+            _slots: &[crate::menu::single_player::StartSlot; 16],
             _h: &[u8],
             _c: &[u8],
             _sim_world: &ee_sim::World,
@@ -1207,7 +1209,7 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
         fn set_toggle_event(&mut self, _: u32, _: crate::menu::diplomacy::DiplomacyEvent) {}
         fn set_click_event(&mut self, _: u32, _: crate::menu::diplomacy::DiplomacyEvent) {}
         fn set_right_click_event(&mut self, _: u32, _: crate::menu::diplomacy::DiplomacyEvent) {}
-        fn change_resource(&mut self, _: u32, _: u32, _: u32, _: bool) {}
+        fn change_resource(&mut self, _: u32, _: crate::hud::resource::Resource, _: u32, _: bool) {}
         fn send_stance(&mut self, _: u32, _: bool) {}
         fn send_custom_chat(&mut self, _: u32, _: bool) {}
         fn close_screen(&mut self) {}
@@ -1241,7 +1243,7 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
     impl crate::menu::main_game_options::OptionsHost for RealStringHost {
         fn pause(&mut self) {}
         fn return_to_editor(&mut self) {}
-        fn toggle_user_pause(&mut self, _: &mut ee_sim::World) {}
+        fn toggle_user_pause(&mut self) {}
         fn request_pause(&mut self) {}
         fn open_scenario_load(&mut self, _: &mut ee_sim::World) {}
         fn show_briefing(&mut self, _: &mut ee_sim::World) {}
@@ -1251,7 +1253,7 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
         // (paused in an editor test: the menu asks for its Unpause and Return to Editor strings)
         fn resign(&mut self) {}
         fn restart(&mut self) {}
-        fn open_screen(&mut self, _: u32, _: &mut ee_sim::World) -> i32 {
+        fn open_screen(&mut self, _: crate::iced_ui::ScreenId, _: &mut ee_sim::World) -> i32 {
             0
         }
         fn close_screen(&mut self, _: &mut ee_sim::World) -> i32 {
@@ -1608,6 +1610,9 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
         "ui_db.rs",
         "golden.rs",
         "hud_model.rs",
+        // the mods' screens take their texts from the mods
+        "mod_form.rs",
+        "mod_form_widgets.rs",
     ];
     let mut static_ids = BTreeSet::new();
     let mut screen_files = 0usize;
@@ -2201,9 +2206,9 @@ fn chat_fixture_reads_the_opening_snapshot_and_live_recipient_controls() {
     let mut m = mailbox::Mailbox::default();
     for is_observer in [true, false] {
         m.nav.push(ScreenId::ChatInput, &[]);
-        assert_eq!(chat_input_line(m.nav.model_of(FORM_CHAT_INPUT).unwrap()), None);
+        assert_eq!(chat_input_line(m.nav.model_of(ScreenId::ChatInput).unwrap()), None);
         m.remember_opened(&OpenedTexts::ChatInput(chat_input::Snapshot { is_observer, ..Default::default() }));
-        let model = m.nav.model_of(FORM_CHAT_INPUT).unwrap();
+        let model = m.nav.model_of(ScreenId::ChatInput).unwrap();
         if is_observer {
             assert_eq!(chat_input_line(model).as_deref(), Some("chat_input observer 1 radios 4\n"));
             for c in [chat_input::CTL_ALLY, chat_input::CTL_ALL, chat_input::CTL_ENEMY, chat_input::CTL_CUSTOM] {
@@ -2502,21 +2507,23 @@ fn sliced_and_tiled_widgets_have_no_seams_at_fractional_render_scales() {
 #[test]
 fn only_the_load_screen_keeps_an_open_event_here() {
     for event in [19, 27, 0] {
-        for form in [FORM_MAIN_GAME, FORM_SCENARIO_EDITOR, FORM_IN_GAME_LOAD, FORM_CAMPAIGN, FORM_PAUSE_MENU] {
-            set_open_event(form, event);
+        for screen in
+            [ScreenId::Hud, ScreenId::ScenarioEditor, ScreenId::InGameLoad, ScreenId::Campaign, ScreenId::PauseMenu]
+        {
+            set_open_event(screen, event);
         }
-        for form in [FORM_MAIN_GAME, FORM_SCENARIO_EDITOR, FORM_CAMPAIGN, FORM_PAUSE_MENU] {
-            assert_eq!(nav_open_event(form), None, "{form}");
+        for screen in [ScreenId::Hud, ScreenId::ScenarioEditor, ScreenId::Campaign, ScreenId::PauseMenu] {
+            assert_eq!(nav_open_event(screen), None, "{screen:?}");
         }
-        assert_eq!(nav_open_event(FORM_IN_GAME_LOAD), (event != 0).then_some(event));
+        assert_eq!(nav_open_event(ScreenId::InGameLoad), (event != 0).then_some(event));
     }
 }
 
 #[test]
 fn an_absent_world_form_equals_no_current_form() {
-    assert!(current_form_is(FORM_MAIN_GAME));
+    assert!(current_form_is(ScreenId::Hud));
     // a model-backed screen is current only on the screen stack
-    assert!(!current_form_is(FORM_PAUSE_MENU));
+    assert!(!current_form_is(ScreenId::PauseMenu));
 }
 
 /// The HUD keeps its texts from showing through a dialog, so each dialog has to say where it lies: the place of its form
@@ -2534,15 +2541,15 @@ fn every_dialog_over_the_hud_gives_it_the_place_of_its_form() {
     for form in (0..64).chain([FORM_MODAL_DIALOG]).filter(|&form| !nav::covers(form)) {
         let Some(screen) = ScreenId::from_form(form).filter(|screen| !screen.covers_frame()) else { continue };
         dialogs.push(screen);
-        let areas = areas_over_hud(&[ScreenId::SinglePlayer, ScreenId::Hud, screen]);
+        let areas = areas_over_hud(&[ScreenId::SinglePlayer, ScreenId::Hud, screen], &[]);
         // The message boxes are built by the code.
         let expected = if screen == ScreenId::ModalDialog { modal_dialog::RECT_PANEL } else { place(form) };
         assert_eq!(areas, Some(vec![expected]), "{screen:?}");
     }
     assert_eq!(dialogs.len(), 7, "{dialogs:?}");
     // The question to resign lies over the pause menu.
-    let both = areas_over_hud(&[ScreenId::Hud, ScreenId::PauseMenu, ScreenId::ModalDialog]);
+    let both = areas_over_hud(&[ScreenId::Hud, ScreenId::PauseMenu, ScreenId::ModalDialog], &[]);
     assert_eq!(both, Some(vec![pause_menu::PANEL_RECT, modal_dialog::RECT_PANEL]));
-    assert_eq!(areas_over_hud(&[ScreenId::Hud]), Some(vec![]));
-    assert_eq!(areas_over_hud(&[ScreenId::MainMenu]), None);
+    assert_eq!(areas_over_hud(&[ScreenId::Hud], &[]), Some(vec![]));
+    assert_eq!(areas_over_hud(&[ScreenId::MainMenu], &[]), None);
 }

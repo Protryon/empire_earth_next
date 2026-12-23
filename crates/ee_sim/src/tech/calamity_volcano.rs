@@ -56,7 +56,7 @@ pub(super) fn launch(world: &mut crate::World, class: &ClassSnapshot, target: Ge
 #[cfg(not(test))]
 pub(super) struct Clearance {
     class: Option<crate::ids::UnitClassHandle>,
-    scan: Option<(VolcanoSite, std::vec::IntoIter<u64>)>,
+    scan: Option<(VolcanoSite, std::vec::IntoIter<UnitHandle>)>,
     tiles: Vec<[i32; 2]>,
 }
 
@@ -84,7 +84,7 @@ impl Clearance {
             (site, parts.into_iter())
         });
         parts.find_map(|part| {
-            let displacement = site.displacement(world, UnitHandle::from_u64(part), &mut self.tiles)?;
+            let displacement = site.displacement(world, Some(part), &mut self.tiles)?;
             let unit = displacement.unit?;
             let mut transform = world.units().get_by_handle(unit)?.physical_model.location;
             [transform.m[0][3], transform.m[1][3], transform.m[2][3]] = displacement.point;
@@ -96,7 +96,7 @@ impl Clearance {
 #[cfg(not(test))]
 impl Move {
     pub(super) fn deliver(self, owner: &dyn GameWorld, sim_world: &mut crate::World) -> Option<UnitHandle> {
-        u12a_small::game::set_transformation_of(owner, self.unit.raw_u64(), &self.transform.m, true, sim_world);
+        u12a_small::game::set_transformation_of(owner, self.unit, &self.transform.m, true, sim_world);
         self.reset_path.then_some(self.unit)
     }
 
@@ -107,7 +107,7 @@ impl Move {
             crate::unit_ids::EEUnitActionID::kActionIdle as i64,
             sim_world,
         );
-        uck_kinds::game::current_action(owner, unit.raw_u64(), false, sim_world);
+        uck_kinds::game::current_action(owner, Some(unit), false, sim_world);
     }
 }
 
@@ -134,7 +134,7 @@ fn emit_smoke(world: &mut crate::World, smoke: EffectRequest<'static>) -> i32 {
 
 #[cfg(not(test))]
 pub(super) fn kill_target(owner: &dyn GameWorld, target: UnitHandle, sim_world: &mut crate::World) {
-    unit_calls::game::kill_for(owner, target.raw_u64(), false, false, false, sim_world);
+    unit_calls::game::kill_for(owner, Some(target), false, false, false, sim_world);
     selection::deselect_owned_unit(&mut GameGroups::for_owner(owner), target, sim_world);
 }
 

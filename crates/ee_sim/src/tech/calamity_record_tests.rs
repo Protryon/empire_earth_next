@@ -425,7 +425,7 @@ fn cast_holds_the_caster_first_and_samples_the_live_target_afterwards() {
         unit.rts.mPlayer = Some(seat);
         unit.rts.mUnitID = 0x0100_0000 + n as u32;
         let (key, handle) = w.units_mut().insert_unit(unit, false);
-        player.buckets[n].first = handle.raw();
+        player.buckets[n].first = Some(handle);
         player.buckets[n].count = 1;
         key
     });
@@ -600,7 +600,7 @@ fn assetless_repair_holds_both_links_in_one_edit_of_the_issuing_session() {
         unit.rts.mPlayer = Some(seat);
         unit.rts.mUnitID = 0x0100_0000 + n as u32;
         let (id, handle) = world.units_mut().insert_unit(unit, false);
-        player.buckets[n].first = handle.raw();
+        player.buckets[n].first = Some(handle);
         player.buckets[n].count = 1;
         id
     });
@@ -1904,7 +1904,7 @@ fn a_loaded_storm_names_no_target_and_a_loaded_cast_at_a_unit_does() {
         unit.rts.mUnitID = 0x0100_0001;
         let (key, handle) = w.units_mut().insert_unit(unit, false);
         let mut player = Box::new(Player::new());
-        player.buckets[1].first = handle.raw();
+        player.buckets[1].first = Some(handle);
         player.buckets[1].count = 1;
         w.set_player(seat, player);
         let class = ClassSnapshot { kind, handle: Some(CalamityClassHandle::fixture(17)), ..Default::default() };
@@ -1978,5 +1978,5 @@ fn a_loaded_cast_keeps_its_dead_caster_from_the_saves_ghosts() {
     assert_eq!((unit.rts.mUnitID, unit.unit.mHitPoints, unit.rts.mIsValid), (0x0100_0008, -5, false));
     // The load's own reference goes at the first tick, the cast's stays.
     assert_eq!(world.units().holders(key), Some(2));
-    assert_eq!(take_ghost_references(&mut world), [UnitHandle::opt_raw(caster)]);
+    assert_eq!(take_ghost_references(&mut world).into_iter().map(Some).collect::<Vec<_>>(), [caster]);
 }

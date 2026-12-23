@@ -2,7 +2,8 @@
 //! each listed point holds a backlink, and towns and goals add their own holds.
 //! Point order is significant for both traversal and closest-point ties.
 use super::{PlayerId, SavedUnitId, UnitArchive, UnitsById, World};
-use crate::units::{patrol_group::GroupFields, player_lists::PlayerList, select::EE_UNIT_TYPE_PATH_POINT};
+use crate::ids::{PatrolGroupId, TownHandle};
+use crate::units::{patrol_group::GroupFields, select::EE_UNIT_TYPE_PATH_POINT};
 use ee_base::fs::{FsFile, FsWrite, MemoryBuffer};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -22,14 +23,11 @@ pub(super) struct Patrols {
     lists: BTreeMap<PlayerId, Vec<Route>>,
 }
 
-fn town_handle(world: &World, seat: PlayerId, id: i32) -> Result<u64, &'static str> {
+fn town_handle(world: &World, seat: PlayerId, id: i32) -> Result<TownHandle, &'static str> {
     let player = world.player(seat).ok_or("missing patrol owner")?;
     let lists = player.lists.as_deref().ok_or("missing patrol owner lists")?;
     let mut found = None;
-    for &handle in &lists[PlayerList::Towns] {
-        if handle == 0 {
-            continue;
-        }
+    for &handle in lists.towns.iter().flatten() {
         let town = &world.towns().get(handle).ok_or("missing patrol town")?.town;
         if town.mTownID != id {
             continue;
@@ -58,41 +56,37 @@ impl Patrols {
         let mut backlinks = 0;
         for (seat, p) in world.players().filter(|(seat, _)| player.is_none_or(|id| id == *seat)) {
             let Some(lists) = p.lists.as_deref() else { continue };
-            let mut links = BTreeMap::<u64, Vec<i32>>::new();
-            for &handle in &lists[PlayerList::Towns] {
-                if handle == 0 {
-                    continue;
-                }
+            let mut links = BTreeMap::<PatrolGroupId, Vec<i32>>::new();
+            for &handle in lists.towns.iter().flatten() {
                 let town = &world.towns().get(handle).ok_or("missing patrol town")?.town;
                 if let Some(group) = town.mPatrolGroup {
                     if town_handle(world, seat, town.mTownID)? != handle {
                         return Err("mismatched patrol town");
                     }
-                    links.entry(group.to_raw()).or_default().push(town.mTownID);
+                    links.entry(group).or_default().push(town.mTownID);
                 }
             }
-            for &raw in &lists[PlayerList::Patrols] {
+            for &group in &lists.patrols {
                 if player.is_some() {
                     return Err("patrols require a full unit archive");
                 }
-                if !seen.insert(raw) {
+                if !seen.insert(group) {
                     return Err("duplicate player patrol");
                 }
-                let route = groups.get_raw(raw).ok_or("missing player patrol")?;
+                let route = groups.get(group).ok_or("missing player patrol")?;
                 let mut points = Vec::new();
                 for &handle in route.points() {
                     let point = world.units().get_by_handle(handle).ok_or("missing patrol point")?;
-                    if point.complex.mPatrolGroup.map(|id| id.to_raw()) != Some(raw) || point.rts.mPlayer != Some(seat)
-                    {
+                    if point.complex.mPatrolGroup != Some(group) || point.rts.mPlayer != Some(seat) {
                         return Err("mismatched patrol point");
                     }
-                    points.push(ids.saved(world, handle).map_err(|_| "unknown patrol point")?);
+                    points.push(ids.saved(world, handle.raw_u64()).map_err(|_| "unknown patrol point")?);
                     backlinks += 1;
                 }
                 let fields =
                     GroupFields { id: route.id(), is_loop: route.is_loop(), is_town_patrol: route.is_town_patrol() };
                 let references = route.references().try_into().map_err(|_| "too many patrol references")?;
-                let mut towns = links.remove(&raw).unwrap_or_default();
+                let mut towns = links.remove(&group).unwrap_or_default();
                 towns.sort_unstable();
                 saved.lists.entry(seat).or_default().push(Route { fields, points, towns, references });
             }
@@ -168,9 +162,7 @@ impl Patrols {
     pub(super) fn preflight(&self, world: &World) -> Result<(), &'static str> {
         if !world.patrol_groups().is_empty()
             || world.patrol_groups().cursor() != 0
-            || world
-                .players()
-                .any(|(_, p)| p.lists.as_deref().is_some_and(|lists| !lists[PlayerList::Patrols].is_empty()))
+            || world.players().any(|(_, p)| p.lists.as_deref().is_some_and(|lists| !lists.patrols.is_empty()))
         {
             return Err("destination patrols already initialized");
         }
@@ -193,13 +185,13 @@ impl Patrols {
         for (&seat, list) in &self.lists {
             for route in list {
                 let keys = route.points.iter().map(|&point| ids.resolve(point).expect("installed patrol point"));
-                let handles = keys.clone().map(|key| world.units().handle_of(key).unwrap()).collect();
+                let handles = keys.clone().map(|key| world.units().key_of(key).unwrap()).collect();
                 let group = world.patrol_groups_mut().restore_listed(route.fields, handles);
-                world.player_mut(seat).unwrap().lists.as_deref_mut().unwrap()[PlayerList::Patrols].push(group.to_raw());
+                world.player_mut(seat).unwrap().lists.as_deref_mut().unwrap().patrols.push(group);
                 for &id in &route.towns {
                     let handle = town_handle(world, seat, id).expect("validated patrol town");
                     world.towns_mut().get_mut(handle).unwrap().town.mPatrolGroup = Some(group);
-                    world.patrol_groups_mut().get_raw_mut(group.to_raw()).unwrap().retain();
+                    world.patrol_groups_mut().get_mut(group).unwrap().retain();
                 }
                 for key in keys {
                     world.units_mut().get_mut(key).unwrap().complex.mPatrolGroup = Some(group);

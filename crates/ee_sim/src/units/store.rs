@@ -9,7 +9,7 @@
 //! Determinism: the game only looks entries up by id. The walks (`clear_player`, the checksums, the checks) are in
 //! key order and what they return does not depend on it.
 
-use crate::ids::{SavedUnitId, UnitId};
+use crate::ids::{PlayerHandle, SavedUnitId, UnitHandle, UnitId};
 use crate::units::kinds::{EE_OBJECT_COMPLEX_UNIT, EE_OBJECT_UNIT};
 use crate::world::unit::{Unit, Units};
 use std::collections::BTreeMap;
@@ -36,7 +36,7 @@ pub struct EeUnitRecord {
     /// the player id of the list the unit is in (`RTSPlayer::mPlayerID` at the insert)
     pub owner: u32,
     /// the player object whose list holds it
-    pub player: u64,
+    pub player: Option<PlayerHandle>,
     /// `RTSUnit::mObjectKind` (ee_units' `EE_OBJECT_*`)
     pub object_kind: u8,
     /// `EE_UNIT_COMPLEX_*`
@@ -153,11 +153,11 @@ pub struct EeUnitStoreCheck {
 pub(crate) struct Listing {
     /// Its generation in this world's arena, and its address.
     pub unit: UnitId,
-    pub object: u64,
+    pub object: UnitHandle,
     /// The list's player: its id at the insert and its object (temporary players of the editor's forms may share an
     /// id). They stay the list's even if the unit's own player differs.
     pub owner: u32,
-    pub player: u64,
+    pub player: Option<PlayerHandle>,
 }
 
 /// The entries by saved id.
@@ -168,7 +168,7 @@ pub(crate) struct Listing {
 #[derive(Debug, Default)]
 pub(crate) struct Store {
     listed: BTreeMap<u32, Listing>,
-    unlisted: BTreeMap<u64, Listing>,
+    unlisted: BTreeMap<UnitHandle, Listing>,
 }
 
 impl Store {
@@ -188,7 +188,7 @@ impl Store {
     }
 
     /// Only the entry of that object goes. True when it was held by id.
-    fn remove(&mut self, id: u32, object: u64) -> bool {
+    fn remove(&mut self, id: u32, object: UnitHandle) -> bool {
         if self.listed.get(&id).is_some_and(|l| l.object == object) {
             self.listed.remove(&id);
             return true;
@@ -204,7 +204,7 @@ impl Store {
     }
 
     /// The object of the unit listed under `id`.
-    pub fn object_of(&self, id: u32) -> Option<u64> {
+    pub fn object_of(&self, id: u32) -> Option<UnitHandle> {
         self.listed.get(&id).map(|l| l.object)
     }
 
@@ -218,7 +218,7 @@ impl Store {
     }
 
     /// The units of no id, in address order (TEST ONLY: the USCK check reads them again).
-    pub fn unlisted_objects(&self) -> Vec<u64> {
+    pub fn unlisted_objects(&self) -> Vec<UnitHandle> {
         self.unlisted.keys().copied().collect()
     }
 
@@ -263,7 +263,7 @@ impl Store {
 
     /// TEST ONLY: the world's unit chain (its units' ids and objects) against the entries: the chain's units with no
     /// entry of that object, plus the entries on the map the chain does not hold. 0: the two sets are the same.
-    pub fn check_on_map(&self, units: &Units, chain: &[(u32, u64)]) -> u32 {
+    pub fn check_on_map(&self, units: &Units, chain: &[(u32, UnitHandle)]) -> u32 {
         let on_map = |l: &Listing| units.get(l.unit).is_some_and(|u| on_map(units, u));
         let found = chain.iter().filter(|(id, object)| {
             self.listed.get(id).is_some_and(|l| l.object == *object && on_map(l))
@@ -288,20 +288,20 @@ impl crate::World {
         }
     }
 
-    fn remove_listing(&mut self, id: u32, object: u64) {
+    fn remove_listing(&mut self, id: u32, object: UnitHandle) {
         if self.unit_store.remove(id, object) {
             self.unregister_listing(id, object);
         }
     }
 
-    fn unregister_listing(&mut self, id: u32, object: u64) {
+    fn unregister_listing(&mut self, id: u32, object: UnitHandle) {
         if let Some(unit) = self.units().id_of_handle(object) {
             self.units_mut().unregister_saved_id(SavedUnitId::new(id), unit);
         }
     }
 
     /// A unit leaves its list, or is destroyed. A removed or replaced saved ID must not clear its replacement.
-    pub(super) fn remove_stored_unit(&mut self, object: u64) {
+    pub(super) fn remove_stored_unit(&mut self, object: UnitHandle) {
         let Some(u) = self.units_mut().get_by_handle_mut(object) else { return };
         if std::mem::take(&mut u.rts.mInUnitStore) {
             let id = u.rts.mUnitID;
@@ -310,14 +310,19 @@ impl crate::World {
     }
 
     /// A player object goes: every entry of its list goes. The count removed.
-    pub(super) fn clear_listings(&mut self, player: u64) -> usize {
-        let gone: Vec<(u32, u64)> =
-            self.unit_store.listed.iter().filter(|(_, l)| l.player == player).map(|(&id, l)| (id, l.object)).collect();
+    pub(super) fn clear_listings(&mut self, player: PlayerHandle) -> usize {
+        let gone: Vec<(u32, UnitHandle)> = self
+            .unit_store
+            .listed
+            .iter()
+            .filter(|(_, l)| l.player == Some(player))
+            .map(|(&id, l)| (id, l.object))
+            .collect();
         for &(id, object) in &gone {
             self.unit_store.listed.remove(&id);
             self.unregister_listing(id, object);
         }
-        self.unit_store.unlisted.retain(|_, l| l.player != player);
+        self.unit_store.unlisted.retain(|_, l| l.player != Some(player));
         gone.len()
     }
 
@@ -386,21 +391,28 @@ pub(crate) fn stage(world: &mut crate::World, r: EeUnitRecord) -> u64 {
     u.complex.mCommand = command;
     u.complex.mGoalState = goal;
     u.rts.mInUnitStore = true;
-    let object = u.as_handle();
+    let object = u.key().expect("a unit in its arena");
     world.insert_listing(r.id, Listing { unit, object, owner: r.owner, player: r.player });
-    object
+    object.raw_u64()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn listing(slot: u32, object: u64, player: u64) -> Listing {
+    fn listing(slot: u32, object: usize, player: usize) -> Listing {
+        let (object, player) = (UnitHandle::fixture(object), PlayerHandle::from_raw(player));
         Listing { unit: UnitId::from_parts(slot, 1), object, owner: 1, player }
     }
 
     fn complex(id: u32) -> EeUnitRecord {
-        EeUnitRecord { id, owner: 2, player: 22, object_kind: EE_OBJECT_COMPLEX_UNIT, ..Default::default() }
+        EeUnitRecord {
+            id,
+            owner: 2,
+            player: PlayerHandle::from_raw(22),
+            object_kind: EE_OBJECT_COMPLEX_UNIT,
+            ..Default::default()
+        }
     }
 
     #[test]
@@ -409,10 +421,10 @@ mod tests {
         let (first, second) = (listing(1, 100, 5), listing(2, 200, 5));
         assert!(s.insert(7, first));
         assert!(s.insert(7, second));
-        assert_eq!(s.object_of(7), Some(200));
-        assert!(!s.remove(7, 100));
+        assert_eq!(s.object_of(7), Some(UnitHandle::fixture(200)));
+        assert!(!s.remove(7, UnitHandle::fixture(100)));
         assert!(s.contains(7));
-        assert!(s.remove(7, 200));
+        assert!(s.remove(7, UnitHandle::fixture(200)));
         assert!(s.is_empty());
         assert_eq!(s.object_of(7), None);
     }
@@ -422,11 +434,11 @@ mod tests {
         let mut s = Store::new();
         assert!(!s.insert(EE_UNIT_ID_UNLISTED, listing(1, 200, 5)));
         assert!(!s.insert(EE_UNIT_ID_UNLISTED, listing(2, 100, 5)));
-        assert_eq!(s.unlisted_objects(), [100, 200]);
+        assert_eq!(s.unlisted_objects(), [100, 200].map(UnitHandle::fixture));
         assert!(!s.contains(EE_UNIT_ID_UNLISTED));
         assert!(s.insert(9, listing(1, 200, 5)));
-        assert_eq!(s.unlisted_objects(), [100]);
-        assert!(!s.remove(EE_UNIT_ID_UNLISTED, 100));
+        assert_eq!(s.unlisted_objects(), [100].map(UnitHandle::fixture));
+        assert!(!s.remove(EE_UNIT_ID_UNLISTED, UnitHandle::fixture(100)));
         assert!(s.unlisted_objects().is_empty());
         assert!(s.contains(9));
     }
@@ -447,7 +459,7 @@ mod tests {
         assert_eq!(s.check(&[(7, a), (8, b), (EE_UNIT_ID_UNLISTED, shot)]).mismatches, 0);
         assert_eq!(s.check_unlisted(&[shot]), 0);
         assert_eq!(s.check_unlisted(&[]), 1);
-        assert_eq!(s.check_unlisted(&[Listing { player: 1, ..shot }]), 1);
+        assert_eq!(s.check_unlisted(&[Listing { player: Some(PlayerHandle::fixture(1)), ..shot }]), 1);
     }
 
     #[test]
@@ -495,14 +507,14 @@ mod tests {
     fn a_players_entries_go_together_with_their_saved_ids() {
         let mut w = crate::World::new();
         let ours = stage(&mut w, complex(7));
-        let theirs = stage(&mut w, EeUnitRecord { player: 33, ..complex(8) });
+        let theirs = stage(&mut w, EeUnitRecord { player: Some(PlayerHandle::fixture(33)), ..complex(8) });
         stage(&mut w, complex(EE_UNIT_ID_UNLISTED));
         let saved = |w: &crate::World, id| w.units().id_by_saved(SavedUnitId::new(id));
         assert_eq!(saved(&w, 7), w.units().id_of_handle(ours));
-        assert_eq!(w.clear_listings(22), 1);
+        assert_eq!(w.clear_listings(PlayerHandle::fixture(22)), 1);
         assert_eq!((saved(&w, 7), saved(&w, 8)), (None, w.units().id_of_handle(theirs)));
         assert!(!w.unit_store.contains(7) && w.unit_store.unlisted_objects().is_empty());
-        w.remove_stored_unit(theirs);
+        w.remove_stored_unit(UnitHandle::from_u64(theirs).unwrap());
         assert_eq!(saved(&w, 8), None);
         assert!(w.unit_store.is_empty());
     }
@@ -511,10 +523,10 @@ mod tests {
     fn removing_a_replaced_unit_keeps_its_replacement() {
         let mut w = crate::World::new();
         let old = stage(&mut w, complex(7));
-        let (unit, object) = w.units_mut().insert(Box::new(Unit::new(true)), false);
+        let (unit, object) = w.units_mut().insert_unit(Box::new(Unit::new(true)), false);
         w.units_mut().get_mut(unit).unwrap().rts.mUnitID = 7;
-        w.insert_listing(7, Listing { unit, object, owner: 2, player: 22 });
-        w.remove_stored_unit(old);
+        w.insert_listing(7, Listing { unit, object, owner: 2, player: Some(PlayerHandle::fixture(22)) });
+        w.remove_stored_unit(UnitHandle::from_u64(old).unwrap());
         assert_eq!(w.unit_store.object_of(7), Some(object));
         assert_eq!(w.units().id_by_saved(SavedUnitId::new(7)), Some(unit));
     }
@@ -533,16 +545,29 @@ mod tests {
             u.unit.mHitPoints = 40;
         }
         let part = |w: &crate::World, object| crate::units::cu_life::tile_physics_parts(w, object);
-        let [first, second] = [on, shot].map(|object| part(&w, crate::ids::UnitHandle::from_u64(object)));
+        let [first, second] = [on, shot].map(|object| part(&w, UnitHandle::from_u64(object)));
         let sum: [u32; 2] = std::array::from_fn(|i| u32::wrapping_add(first[i], second[i]));
         assert_eq!(w.listed_checksums(), sum);
         assert_eq!(w.checksum_inputs(1).0, sum[0]);
         assert_eq!(w.checksum_inputs(2).0, sum[1]);
         assert_eq!(w.checksum_inputs(3).0, sum[0].wrapping_add(sum[1]));
         assert_eq!(w.checksum_inputs(0), (0, 0));
-        let check = |chain: &[(u32, u64)]| w.unit_store.check_on_map(w.units(), chain);
-        assert_eq!(check(&[(7, on), (EE_UNIT_ID_UNLISTED, shot)]), 0);
-        assert_eq!(check(&[(7, on)]), 1);
-        assert_eq!(check(&[(7, on), (EE_UNIT_ID_UNLISTED, shot), (8, off)]), 1);
+        let check = |chain: &[(u32, UnitHandle)]| w.unit_store.check_on_map(w.units(), chain);
+        assert_eq!(
+            check(&[
+                (7, UnitHandle::from_u64(on).unwrap()),
+                (EE_UNIT_ID_UNLISTED, UnitHandle::from_u64(shot).unwrap())
+            ]),
+            0
+        );
+        assert_eq!(check(&[(7, UnitHandle::from_u64(on).unwrap())]), 1);
+        assert_eq!(
+            check(&[
+                (7, UnitHandle::from_u64(on).unwrap()),
+                (EE_UNIT_ID_UNLISTED, UnitHandle::from_u64(shot).unwrap()),
+                (8, UnitHandle::from_u64(off).unwrap())
+            ]),
+            1
+        );
     }
 }

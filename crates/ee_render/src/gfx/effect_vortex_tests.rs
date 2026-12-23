@@ -3,6 +3,7 @@
 use super::*;
 use crate::gfx::effect_2d::{effect2d, effect2d_file};
 use crate::gfx::effect_confirm::{EeGfxConfirmGoal, EeGfxConfirmUnit};
+use crate::gfx::effect_file_mock::WordFile;
 use crate::gfx::effect_orbit::EeGfxOrbital;
 use crate::gfx::effect_state::SaveVersion;
 use crate::gfx::effect_vent::EeGfxFrames;
@@ -62,49 +63,6 @@ impl Effect2DHost for Host {
     }
 }
 
-/// A file of floats.
-#[derive(Default)]
-struct Mem {
-    items: Vec<f32>,
-    at: usize,
-}
-
-impl EffectFile for Mem {
-    fn is_open(&mut self) -> bool {
-        true
-    }
-    fn read_u32(&mut self, _v: &mut u32) -> i32 {
-        3
-    }
-    fn read_i32(&mut self, _v: &mut i32) -> i32 {
-        3
-    }
-    fn read_f32(&mut self, v: &mut f32) -> i32 {
-        if self.at >= self.items.len() {
-            return 3;
-        }
-        *v = self.items[self.at];
-        self.at += 1;
-        0
-    }
-    fn read_bool(&mut self, _v: &mut bool) -> i32 {
-        3
-    }
-    fn write_u32(&mut self, _v: u32) -> i32 {
-        3
-    }
-    fn write_i32(&mut self, _v: i32) -> i32 {
-        3
-    }
-    fn write_f32(&mut self, v: f32) -> i32 {
-        self.items.push(v);
-        0
-    }
-    fn write_bool(&mut self, _v: bool) -> i32 {
-        3
-    }
-}
-
 #[test]
 fn vortex_spins_ages_and_fades() {
     let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_VORTEX);
@@ -142,10 +100,10 @@ fn vortex_spins_ages_and_fades() {
     assert!(x.calls.iter().any(|c| c.starts_with("opacity 0.49") || c.starts_with("opacity 0.50")));
     assert_eq!(x.calls.last().unwrap(), "opacity 1");
     // a load copies the graphic's orbitals; the draw poses them
-    let mut m = Mem::default();
-    effect2d_file(EeGfxEffect3DOp::Save, &mut r, &mut m, SaveVersion::default(), &mut h);
+    let mut m = WordFile::default();
+    let _ = effect2d_file(EeGfxEffect3DOp::Save, &mut r, &mut m, SaveVersion::default(), &mut h);
     let mut back = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_VORTEX);
-    assert_eq!(effect2d_file(EeGfxEffect3DOp::Load, &mut back, &mut m, SaveVersion::default(), &mut h), 0);
+    assert_eq!(effect2d_file(EeGfxEffect3DOp::Load, &mut back, &mut m, SaveVersion::default(), &mut h), Ok(()));
     assert_eq!((back.orbit.count, back.sprite.age, back.sprite.angle), (2, r.sprite.age, r.sprite.angle));
     let mut x = LogRaster::default();
     // SAFETY: as above

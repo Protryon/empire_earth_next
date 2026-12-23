@@ -127,7 +127,7 @@ impl<'w> UnitStep<'w> {
         let row = unit.id_in(world.units()).and_then(|id| Some((id, world.units().get(id)?)));
         let id = row.map_or(0, |(_, u)| u.rts.mUnitID);
         let key = row.map(|(key, _)| key);
-        Self { world, handle: UnitHandle::from_u64(unit.handle), key, id, capture }
+        Self { world, handle: unit.handle, key, id, capture }
     }
 
     /// The step of a unit named by its handle, or resolved earlier in its update. A resolved unit that has gone
@@ -139,7 +139,7 @@ impl<'w> UnitStep<'w> {
 
     /// This step's unit for a later phase, or for a query under the same borrow.
     pub(crate) fn unit(&self) -> UnitRef {
-        UnitRef { handle: UnitHandle::opt_u64(self.handle), id: self.key }
+        UnitRef { handle: self.handle, id: self.key }
     }
 
     pub(crate) fn retained(world: &'w mut crate::World, key: crate::ids::UnitId) -> Self {
@@ -161,7 +161,7 @@ impl<'w> UnitStep<'w> {
                 use super::unit_queries::{SavedComplex, UnitAddress};
                 SavedComplex(id).handle(world)
             }
-            StepUnit::Live(id) => UnitHandle::from_raw(super::ffi::UnitLookup::Live.resolve_in(world, id)),
+            StepUnit::Live(id) => super::ffi::UnitLookup::Live.resolve_in(world, id),
         };
         Self::for_tick(world, handle)
     }
@@ -455,7 +455,7 @@ mod tests {
         let (key, handle) = world.units_mut().insert(unit, false);
         let mut seat = Box::new(crate::world::Player::new());
         let slot = saved as usize & 127;
-        seat.buckets[slot].first = handle as usize;
+        seat.buckets[slot].first = crate::ids::UnitHandle::from_u64(handle);
         seat.buckets[slot].count = 1;
         world.set_player(player, seat);
         let walker = || StepUnit::Saved(saved);
@@ -484,7 +484,7 @@ mod tests {
     fn saved_effect_cannot_retain_a_live_id_outside_the_player_bucket() {
         let mut world = crate::World::new();
         let (key, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(false)), false);
-        world.unit_ids.register(10, handle as usize);
+        world.unit_ids.register(10, UnitHandle::from_u64(handle));
         let holders = world.units().holders(key);
         {
             let mut step = UnitStep::resolve(&mut world, StepUnit::Saved(10));

@@ -889,7 +889,7 @@ impl TimedEffect {
                     for (_, p) in world.players().filter(|(slot, _)| slot.index() != 0) {
                         let active = p.objects.mActiveGroup.map_or(0, crate::ids::GroupId::to_raw);
                         let selected = p.objects.mSelectedGroup.map_or(0, crate::ids::GroupId::to_raw);
-                        if active == 0 && selected == 0 && p.objects.mViewedUnit.raw() == 0 {
+                        if active == 0 && selected == 0 && p.objects.mViewedUnit.is_none() {
                             continue;
                         }
                         if world.groups().get_raw(active).is_none() || world.groups().get_raw(selected).is_none() {

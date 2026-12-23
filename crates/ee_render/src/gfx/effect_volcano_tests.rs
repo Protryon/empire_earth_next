@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::gfx::effect_beam::EeGfxBeamUnit;
+use crate::gfx::effect_file_mock::WordFile;
 use crate::gfx::effect_rising::{effect3d, effect3d_file};
 use crate::gfx::effect_state::EffectRandom;
 use crate::gfx::effect_state::SaveVersion;
@@ -233,55 +234,6 @@ fn the_queue_morphs_the_mesh_and_the_draw_restores_the_depth() {
     );
 }
 
-#[derive(Default)]
-struct Mem {
-    items: Vec<u32>,
-    at: usize,
-}
-
-impl EffectFile for Mem {
-    fn is_open(&mut self) -> bool {
-        true
-    }
-    fn read_u32(&mut self, v: &mut u32) -> i32 {
-        let Some(&x) = self.items.get(self.at) else { return 3 };
-        self.at += 1;
-        *v = x;
-        0
-    }
-    fn read_i32(&mut self, v: &mut i32) -> i32 {
-        let mut x = 0;
-        let res = self.read_u32(&mut x);
-        *v = x as i32;
-        res
-    }
-    fn read_f32(&mut self, v: &mut f32) -> i32 {
-        let mut x = 0;
-        let res = self.read_u32(&mut x);
-        *v = f32::from_bits(x);
-        res
-    }
-    fn read_bool(&mut self, v: &mut bool) -> i32 {
-        let mut x = 0;
-        let res = self.read_u32(&mut x);
-        *v = x != 0;
-        res
-    }
-    fn write_u32(&mut self, v: u32) -> i32 {
-        self.items.push(v);
-        0
-    }
-    fn write_i32(&mut self, v: i32) -> i32 {
-        self.write_u32(v as u32)
-    }
-    fn write_f32(&mut self, v: f32) -> i32 {
-        self.write_u32(v.to_bits())
-    }
-    fn write_bool(&mut self, v: bool) -> i32 {
-        self.write_u32(v as u32)
-    }
-}
-
 #[test]
 fn repainting_a_rising_volcano_cannot_change_the_save_or_rng() {
     let mut h = Host::default();
@@ -297,10 +249,10 @@ fn repainting_a_rising_volcano_cannot_change_the_save_or_rng() {
         run(EeGfxEffect3DOp::Queue, &mut visible, &mut h, &mut x);
         assert_eq!(x.model(visible.volcano.model).points, vertices);
         let mut save = |effect: &mut EeGfxEffectRecord| {
-            let mut data = Mem::default();
+            let mut data = WordFile::default();
             assert_eq!(
-                effect3d_file(EeGfxEffect3DOp::Save, 0, effect, &mut data, SaveVersion::minor(0x10c), &mut h),
-                0
+                effect3d_file(EeGfxEffect3DOp::Save, Ok(()), effect, &mut data, SaveVersion::minor(0x10c), &mut h),
+                Ok(())
             );
             data.items
         };
@@ -318,19 +270,42 @@ fn load_and_save_ignore_the_base() {
     r.volcano.time = 12;
     r.volcano.grown = true;
     r.volcano.done = true;
-    let mut f = Mem::default();
+    let mut f = WordFile::default();
     let mut h = Host::default();
-    assert_eq!(effect3d_file(EeGfxEffect3DOp::Save, 5, &mut r, &mut f, SaveVersion::minor(0x10c), &mut h), 0);
+    assert_eq!(
+        effect3d_file(
+            EeGfxEffect3DOp::Save,
+            Err(Error::AlreadyOpen),
+            &mut r,
+            &mut f,
+            SaveVersion::minor(0x10c),
+            &mut h
+        ),
+        Ok(())
+    );
     assert_eq!(f.items.len(), 4 + 3 + 4);
     let mut back = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_VOLCANO);
     back.volcano.done = true;
-    assert_eq!(effect3d_file(EeGfxEffect3DOp::Load, 5, &mut back, &mut f, SaveVersion::minor(0x10c), &mut h), 0);
+    assert_eq!(
+        effect3d_file(
+            EeGfxEffect3DOp::Load,
+            Err(Error::AlreadyOpen),
+            &mut back,
+            &mut f,
+            SaveVersion::minor(0x10c),
+            &mut h
+        ),
+        Ok(())
+    );
     assert_eq!(h.calls, ["media"]);
     let mut want = r.volcano.clone();
     want.done = false;
     want.mesh = None;
     assert_eq!(back.volcano, want);
     // a short file: the first error
-    let mut short = Mem { items: f.items[..5].to_vec(), at: 0 };
-    assert_eq!(effect3d_file(EeGfxEffect3DOp::Load, 0, &mut back, &mut short, SaveVersion::minor(0x10c), &mut h), 3);
+    let mut short = WordFile { items: f.items[..5].to_vec(), at: 0 };
+    assert_eq!(
+        effect3d_file(EeGfxEffect3DOp::Load, Ok(()), &mut back, &mut short, SaveVersion::minor(0x10c), &mut h),
+        Err(Error::EndOfFile)
+    );
 }

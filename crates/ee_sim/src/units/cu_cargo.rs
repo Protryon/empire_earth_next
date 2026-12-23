@@ -329,7 +329,7 @@ impl Jit {
         use std::ops::ControlFlow;
         if self.refunded {
             Change::Field(Field::PopQueue).apply(step.world, step.handle);
-        } else if let Some(current) = CurrentResearch::read(step.world, UnitHandle::opt_u64(step.handle)) {
+        } else if let Some(current) = step.handle.and_then(|unit| CurrentResearch::read(step.world, unit)) {
             let node = current.handle();
             if node != 0 {
                 self.changed |= Refund::Jit.release_in(&mut step, node);
@@ -338,7 +338,7 @@ impl Jit {
         match (QueueTail { changed: self.changed }).resolve(step.world, step.handle) {
             Tail::Empty(notice) => ControlFlow::Break(notice),
             Tail::Technology(id) => {
-                let node = queued_node(step.world, UnitHandle::opt_u64(step.handle), id as i32);
+                let node = queued_node(step.world, step.handle, id as i32);
                 if node != 0 {
                     self.changed |= Refund::Jit.release_in(&mut step, node);
                 }
@@ -392,7 +392,7 @@ pub(super) fn release_queued_hero<H: CuHost + ?Sized>(
 
 impl UnitStep<'_> {
     pub(super) fn release_current_hero(&mut self) -> Option<CurrentResearch> {
-        let current = CurrentResearch::read(self.world, UnitHandle::opt_u64(self.handle))?;
+        let current = CurrentResearch::read(self.world, self.handle?)?;
         if current.handle() != 0 {
             HeroSlot::Release.apply_node(self, current.handle());
         }
@@ -400,7 +400,7 @@ impl UnitStep<'_> {
     }
 
     fn cancel_order(&mut self, technology: i64) -> u64 {
-        let node = queued_node(self.world, UnitHandle::opt_u64(self.handle), technology as i32);
+        let node = queued_node(self.world, self.handle, technology as i32);
         Refund::Cancel.release_in(self, node);
         node
     }
@@ -508,7 +508,7 @@ impl CancellationQueue for UnitStep<'_> {
             return None;
         }
         let node =
-            CurrentResearch::read(self.world, UnitHandle::opt_u64(self.handle)).map_or(0, |current| current.handle());
+            self.handle.and_then(|unit| CurrentResearch::read(self.world, unit)).map_or(0, |current| current.handle());
         Refund::Cancel.release_in(self, node);
         Some(node)
     }
@@ -634,7 +634,7 @@ enum ProductionQueue {
 #[cfg(not(test))]
 enum Outcome {
     Done(Option<ProductionNotice>),
-    StopResearch(u64),
+    StopResearch(UnitHandle),
 }
 
 #[cfg(not(test))]
@@ -658,14 +658,14 @@ impl ProductionQueue {
         let node = crate::ids::TechNodeId::from_raw(offer.node);
         let query = AffordQuery { node, unit_type: offer.kind, count: 1 };
         let purchase = Purchase { query, base: false };
-        if offer.player == 0 || !purchase.read(step.world, crate::ids::PlayerHandle::from_u64(offer.player)) {
+        if offer.player.is_none() || !purchase.read(step.world, offer.player) {
             return None;
         }
         match ResearchAdmission(offer.node).resolve(step.world, unit) {
             Eligibility::Disallowed => return None,
             Eligibility::CheckHeroes(limit) => {
                 let heroes = Heroes(HeroTotal { living: true, orders: true });
-                if heroes.read(step.world, crate::ids::PlayerHandle::from_u64(offer.player)) >= limit {
+                if heroes.read(step.world, offer.player) >= limit {
                     return None;
                 }
             }
@@ -677,7 +677,7 @@ impl ProductionQueue {
         Change::Field(edit).apply(step.world, unit);
         let notice = ProductionNotice::new();
         HeroSlot::Reserve.apply_node(&mut step, offer.node);
-        if let Some(player) = crate::ids::PlayerHandle::from_u64(offer.player) {
+        if let Some(player) = offer.player {
             crate::cp::player_game::pay_in(step.world, player, node, offer.kind, 1.);
         }
         let node = super::tech_cases::nd(offer.node).expect("live node");
@@ -725,7 +725,7 @@ impl ProductionQueue {
             }
             super::cu_body::refund_order(world, unit, node, 1.);
             if matches!(refund, RefundTarget::Current(_)) {
-                break Outcome::StopResearch(UnitHandle::opt_u64(unit));
+                break unit.map_or(Outcome::Done(None), Outcome::StopResearch);
             }
         };
         let trace = trace.map(|record| {
@@ -808,7 +808,7 @@ impl UnitStep<'_> {
         if i64::from(new) == TECH_NONE {
             self.change(Change::Field(Field::ProductionTime(0)));
         } else {
-            let node = queued_node(self.world, UnitHandle::opt_u64(self.handle), new);
+            let node = queued_node(self.world, self.handle, new);
             if node != 0 {
                 HeroSlot::Reserve.apply_node(&mut self, node);
             }
@@ -828,11 +828,9 @@ pub fn replace_research<H: CuHost + ?Sized>(
 ) {
     let (technology, new) = (long(technology), long(new));
     #[cfg(not(test))]
-    super::tech_cases::ResearchChange::Replace { technology, new }.run(
-        h.world_owner(),
-        UnitHandle::opt_u64(unit),
-        sim_world,
-    );
+    if let Some(unit) = unit {
+        super::tech_cases::ResearchChange::Replace { technology, new }.run(h.world_owner(), unit, sim_world);
+    }
     #[cfg(test)]
     {
         let replace_current = long(h.read_record(unit, Query::Research, sim_world)) == technology;
@@ -942,11 +940,11 @@ impl Stow {
             let class = super::rec::unit_and_class_in(world, unit).and_then(|(_, c)| c);
             (class.is_some_and(|c| c.fields.is_transport()), Query::Class(ClassField::UnitType).get(world, unit))
         });
-        if let Some(reason) = reason {
-            super::player_lists::set_reason_in(world, UnitHandle::opt_u64(cargo), reason);
+        if let Some((cargo, reason)) = cargo.zip(reason) {
+            super::player_lists::set_reason_in(world, cargo, reason);
         }
         if matches!(self, Self::Load { preserve_population: false }) {
-            super::uck_dispatch::adjust_population(world, UnitHandle::opt_u64(unit), UnitHandle::opt_u64(cargo), false);
+            super::uck_dispatch::adjust_population(world, unit, cargo, false);
         }
     }
     fn finish(
@@ -1350,12 +1348,7 @@ impl Removal {
         let index = match self {
             Self::Release => {
                 let index = CargoIndex::Last(cargo).resolve(step.world, step.handle)?;
-                super::uck_dispatch::adjust_population(
-                    step.world,
-                    UnitHandle::opt_u64(step.handle),
-                    UnitHandle::opt_u64(cargo),
-                    true,
-                );
+                super::uck_dispatch::adjust_population(step.world, step.handle, cargo, true);
                 index
             }
             Self::Unload(index) => index,
@@ -1412,12 +1405,7 @@ fn prepare_unload(step: &mut UnitStep<'_>, index: usize) -> (Option<UnitHandle>,
     let cargo = LinkedUnit::Cargo(index).get(step.world, step.handle);
     let alive = long(Query::HitPoints.get(step.world, cargo)) > 0;
     if alive {
-        super::uck_dispatch::adjust_population(
-            step.world,
-            UnitHandle::opt_u64(step.handle),
-            UnitHandle::opt_u64(cargo),
-            true,
-        );
+        super::uck_dispatch::adjust_population(step.world, step.handle, cargo, true);
     }
     (cargo, alive)
 }
@@ -1643,7 +1631,7 @@ impl TransferStep {
                             if LinkedUnit::PreviousPart.get(step.world, cargo).is_none() {
                                 let on_map =
                                     Query::TileX.get(step.world, cargo) as i32 != super::eu_body::OFF_MAP as i32;
-                                crate::app::active_ffi::queue_unit_in(step.world, UnitHandle::opt_u64(cargo), on_map);
+                                crate::app::active_ffi::queue_unit_in(step.world, cargo, on_map);
                             }
                             self = Self::Unload(passenger, CheckIdle);
                             continue;
@@ -1685,7 +1673,7 @@ impl TransferStep {
                         Self::ReleasePassenger { cargo, swap: None }
                     };
                     if let Some(panel) =
-                        super::player_units::selected_panel_in(step.world, UnitHandle::opt_u64(unit), 0)
+                        unit.and_then(|unit| super::player_units::selected_panel_in(step.world, unit, None))
                     {
                         return ControlFlow::Continue((self, TransferCallback::Panel(panel)));
                     }
@@ -1699,8 +1687,8 @@ impl TransferStep {
                     if let TransferEnd::Land { yaw, orders } = end {
                         **orders = super::ucb_release::ReleaseOrders::landed(
                             step.world,
-                            UnitHandle::opt_u64(step.handle),
-                            UnitHandle::opt_u64(retained.unwrap_or_default()),
+                            step.handle,
+                            retained.unwrap_or_default(),
                             *yaw,
                         );
                     }
@@ -2233,10 +2221,9 @@ impl Manifest {
                 if first.is_some() {
                     return UnloadAction::Done;
                 }
-                let cargo = crate::world::UnitView::from_world_handle(world, unit).map_or(0, |u| u.cargo_handle(0));
-                *first = Some(UnitHandle::from_u64(cargo));
-                Passenger::aboard(world, unit, UnitHandle::from_u64(cargo))
-                    .map_or(UnloadAction::Done, UnloadAction::Passenger)
+                let cargo = crate::world::UnitView::from_world_handle(world, unit).and_then(|u| u.cargo_key(0));
+                *first = Some(cargo);
+                Passenger::aboard(world, unit, cargo).map_or(UnloadAction::Done, UnloadAction::Passenger)
             }
             #[cfg(not(test))]
             Self::NoPower(_) => UnloadAction::Done,
@@ -2252,7 +2239,7 @@ impl Manifest {
         match *self {
             Self::Tile { transport: Some(transport), .. } => {
                 let text = UnloadFailure { transport }.resolve(world, unit)?;
-                Some(EventBatch::unit(world, UnitHandle::opt_u64(unit), UnitAlert::Text(text)))
+                unit.map(|unit| EventBatch::unit(world, unit, UnitAlert::Text(text)))
             }
             Self::NoPower([x, y]) => {
                 let player = world.player_key(super::rec::unit_in(world, unit)?.rts.mPlayer?)?;
@@ -2422,19 +2409,13 @@ impl TransferCallback {
                 if let Some(height) = lift {
                     location[2][3] += height;
                 }
-                super::u12a_small::game::set_transformation_of(
-                    owner,
-                    UnitHandle::opt_u64(cargo),
-                    &location,
-                    true,
-                    sim_world,
-                );
+                super::u12a_small::game::set_transformation_of(owner, cargo, &location, true, sim_world);
             }
             Self::Release(last) => last.finish(owner, sim_world),
             Self::Panel(panel) => panel.deliver(sim_world),
             Self::Idle(cargo) => {
                 super::cu_body::CommandChange::Start { unit: cargo, action: ACTION_IDLE as i32 }.run(owner, sim_world);
-                super::uck_kinds::game::current_action(owner, UnitHandle::opt_u64(cargo), false, sim_world);
+                super::uck_kinds::game::current_action(owner, cargo, false, sim_world);
             }
         }
     }
@@ -2565,14 +2546,7 @@ impl ImmediateUnload {
         use super::cu_records::RecordQuery;
         let Passenger { cargo, index, check } = passenger;
         if let Some(check) = check {
-            if !transport
-                || !super::ucn_noted::has_room_in(
-                    world,
-                    check.class,
-                    UnitHandle::opt_u64(unit),
-                    UnitHandle::opt_u64(check.complex),
-                )
-            {
+            if !transport || !super::ucn_noted::has_room_in(world, check.class, unit, check.complex) {
                 return None;
             }
         }
@@ -2753,7 +2727,7 @@ impl BuildOrder {
         let target = match self {
             Self::Direct { target, .. } => target,
             Self::Live { target, .. } | Self::Linked { target, .. } => {
-                UnitHandle::from_u64(super::ffi::UnitLookup::Live.resolve_in(step.world, target) as u64)
+                super::ffi::UnitLookup::Live.resolve_in(step.world, target)
             }
         };
         let mut queue = UnitStep::for_tick(step.world, worker);
@@ -2855,9 +2829,10 @@ pub fn add_build_target<H: CuHost + ?Sized>(
 
 /// `AddContact(other)`: `other` added to the contacts unless there.
 pub(super) fn add_contact_in(world: &mut crate::World, unit: Option<UnitHandle>, other: Option<UnitHandle>) {
+    let Some(peer) = other else { return };
     if Query::ContactMissing(other).get(world, unit) != 0 {
         super::step::UnitStep::for_tick(world, other).retain();
-        Change::Field(Field::AddContact(other)).apply(world, unit);
+        Change::Field(Field::AddContact(peer)).apply(world, unit);
     }
 }
 
@@ -2868,9 +2843,10 @@ pub fn add_contact<H: CuHost + ?Sized>(
     other: Option<UnitHandle>,
     sim_world: &mut crate::World,
 ) {
+    let Some(peer) = other else { return };
     if h.read_record(unit, Query::ContactMissing(other), sim_world) != 0 {
         h.reference_other(unit, other, sim_world);
-        h.write_record(unit, Change::Field(Field::AddContact(other)), sim_world);
+        h.write_record(unit, Change::Field(Field::AddContact(peer)), sim_world);
     }
 }
 

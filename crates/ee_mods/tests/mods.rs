@@ -212,6 +212,35 @@ fn an_epoch_can_be_left_out() {
     assert!(!text(&loaded, "dbtechtree").lines().any(|l| l.starts_with("space_age,") || l.starts_with("dark_age,")));
 }
 
+/// A field that names a row takes the row, its name or its id; what a script writes as numbers stays what it was.
+#[test]
+fn a_reference_is_given_by_name() {
+    let by_name = r#"
+        unit "Citizen" { mProjectileType = "Artillery Shell", mShellHoleEffect = -1, mCommand0 = button "Stop" }
+        unit "b  Granary" { mProjectileType = unit "Artillery Shell", mAttributes = { [2] = "Gas Lamp", [3] = -1 } }
+        event("Epoch Nano").effects:append "@epoch_nano_5"
+        event("Epoch Nano").effects:remove(effect "@epoch_nano_6")
+        technology "Gas Lamp" { prerequisites = { "@irrigation" } }
+        graphic "Arrow" { mSound1Index0 = -1 }
+        local list = unit("b  Granary").mAttributes
+        assert(list:find("Gas Lamp") == 2 and list:find(technology "Steam Engine Tech") == nil)
+        list[4] = "Irrigation"
+    "#;
+    let by_number = r#"
+        local shell, effects = unit("Artillery Shell"):index(), event("Epoch Nano").effects
+        unit "Citizen" { mProjectileType = shell, mShellHoleEffect = -1, mCommand0 = 3 }
+        local lamp, irrigation = technology("Gas Lamp").mID, technology("Irrigation").mID
+        unit "b  Granary" { mProjectileType = shell, mAttributes = { [2] = lamp, [3] = 4294967295, [4] = irrigation } }
+        effects:append(effects[5])
+        effects:remove(effects[6])
+        technology "Gas Lamp" { prerequisites = { irrigation } }
+        graphic "Arrow" { mSound1Index0 = 4294967295 }
+    "#;
+    let (a, b) = (run_one("by_name", by_name), run_one("by_number", by_number));
+    assert!(a.texts.len() >= 4 && a.texts == b.texts);
+    compiles(&a);
+}
+
 /// The mod that comes with the game (mods/, made by tools/eedata/classic.py) still fits the tables in data/db.
 #[test]
 fn empire_earth_classic_runs_on_the_games_tables() {
@@ -244,6 +273,16 @@ fn a_run_gives_the_same_bytes_every_time() {
 #[test]
 fn mistakes_are_told_and_undone() {
     let cases = [
+        (
+            "no_such_row",
+            r#"unit "Citizen" { mProjectileType = "Artilery Shell" }"#,
+            r#"unit "Citizen": projectile_type: there is no unit "Artilery Shell""#,
+        ),
+        (
+            "row_of_another_kind",
+            r#"event("Epoch Nano").effects:append(unit "Citizen")"#,
+            r#"event "Epoch Nano": effects: a unit where a effect belongs"#,
+        ),
         (
             "no_field",
             r#"unit("s08 Imperial Battleship").hitpoint = 3"#,
@@ -694,6 +733,71 @@ fn traits_name_units_and_epochs_as_the_game_numbers_them() {
 }
 
 #[test]
+fn texture_layers_are_a_trait_s_a_tag_s_or_every_player_s() {
+    use ee_data::traits::LayerMode;
+    let layers = r##"
+        local E = ee.epochs
+        ee.trait("dark", { tags = { "egypt" }, texture_layers = { "Skin", color = "#8D5524" } })
+        ee.trait("two", { texture_layers = { { "skin", mode = "tone", colour = { 1, 2, 255 }, from = E.bronze },
+                                             { "cloth-2", units = { "x06 Samurai" }, ages = { E.dark, E.stone } } } })
+        ee.civilization_tag("china"):texture_layer("skin", { color = "ffffff", mode = "scale" })
+        for _, wrong in ipairs {
+            { "../skin" }, { "" }, { 5 }, { "skin", 5 }, { "skin", { mode = "tone" } }, { "skin", { mode = "glow" } },
+            { "skin", { color = "red" } }, { "skin", { color = { 1, 2 } } }, { "skin", { color = { 1, 2, 256 } } },
+            { "skin", { from = E.dark, to = E.stone } }, { "skin", { ages = {} } }, { "skin", { size = 2 } },
+            { "skin", { units = { "No Such" } } }, { "skin", { units = {} } }, { "skin", { "cloth", "skin" } },
+            { "skin", { from = E.dark, ages = { E.stone } } },
+        } do
+            assert(not pcall(ee.texture_layer, wrong[1], wrong[2]), _)
+        end
+    "##;
+    let everyone = r#"ee.texture_layer("Dirt") ee.texture_layer("dirt", { mode = "multiply", to = ee.epochs.paleo })"#;
+    let mods = mods_folder("layers", &[("one", "", layers), ("two", "Kind=cosmetic", everyone)]);
+    let mut options = options(mods.clone());
+    options.media = Some(mods.join(".imported"));
+    fs::create_dir_all(mods.join("two/Data/Layers/Dirt")).unwrap();
+    let picture = [0x10, 0x20, 0x30, 0x80];
+    let frame = ee_base::png::PngFrame { width: 1, height: 1, channels: 4, pixels: picture.to_vec() };
+    let Ok(png) = ee_base::png::frame_to_png(&frame, None) else { panic!("no PNG") };
+    fs::write(mods.join("two/Data/Layers/Dirt/Bear@1.PNG"), &png).unwrap();
+    let loaded = load(&game_data(), &options).unwrap();
+    assert!(loaded.left_out.is_empty() && loaded.texts.is_empty(), "{:?}", loaded.log);
+
+    let traits = &loaded.civilizations.traits;
+    let said = |t: usize| {
+        let of = |l: &ee_data::traits::TextureLayer| (l.name.clone(), l.mode, l.color, l.units.len(), l.epochs.clone());
+        traits[t].layers.iter().map(of).collect::<Vec<_>>()
+    };
+    let all: Vec<i32> = (0..=14).collect();
+    assert_eq!(said(0), [("skin".into(), LayerMode::Recolor, Some([0x8d, 0x55, 0x24]), 0, all.clone())]);
+    assert_eq!(
+        said(1),
+        [
+            ("skin".into(), LayerMode::Tone, Some([1, 2, 255]), 0, all[3..].to_vec()),
+            ("cloth-2".into(), LayerMode::Paint, None, 1, vec![1, 4]),
+        ]
+    );
+    assert_eq!(said(2), [("skin".into(), LayerMode::Scale, Some([255; 3]), 0, all.clone())]);
+    let dirt: Vec<_> = loaded.layers.iter().map(|l| (l.name.as_str(), l.mode, l.epochs.len())).collect();
+    assert_eq!(dirt, [("dirt", LayerMode::Paint, 15), ("dirt", LayerMode::Multiply, 1)]);
+
+    // its pictures come in as they are, a frame of a picture that has no first one too
+    let media = loaded.running[1].media.as_ref().unwrap();
+    assert_eq!(fs::read(media.folder.join("layers/dirt/bear@1.png")).unwrap(), png);
+}
+
+#[test]
+fn a_trait_s_units_have_another_texture_with_layers_on_it() {
+    let lua = r##"ee.trait("Red", { tags = { "japan" },
+        retexture = { "Inf04 - Phalanx", "textures/red_phalanx", from = ee.epochs.bronze },
+        texture_layers = { "skin", color = "#8d5524", units = { "Inf04 - Phalanx" } } })"##;
+    let loaded = run_one("both", lua);
+    let [red] = &loaded.civilizations.traits[..] else { panic!("{:?}", loaded.log) };
+    let ([painted], [skin]) = (&red.retextures[..], &red.layers[..]) else { panic!("{red:?}") };
+    assert!(skin.units.contains(&painted.unit) && skin.epochs.len() > painted.epochs.len(), "{red:?}");
+}
+
+#[test]
 fn what_a_failed_or_a_cosmetic_mod_declares_is_not_there() {
     let trait_of = "ee.trait('A', { tags = { 'japan' }, replace_unit = { 'Inf04 - Phalanx', 'x04 Chinese Pikeman' } })";
     let mods = [
@@ -705,6 +809,80 @@ fn what_a_failed_or_a_cosmetic_mod_declares_is_not_there() {
     assert_eq!(loaded.left_out.len(), 2);
     assert!(loaded.civilizations.is_empty() && loaded.texts.is_empty());
     assert!(loaded.left_out[1].1.contains("a cosmetic mod changes nothing of a game"), "{}", loaded.left_out[1].1);
+}
+
+#[test]
+fn a_mods_random_maps_are_its_scripts_and_a_cosmetic_mods_are_not_read() {
+    let mods = mods_folder(
+        "maps",
+        &[("hills", "", "ee.mod.use('More')"), ("look", "Kind=cosmetic", ""), ("last", "", "error('no')")],
+    );
+    let put = |name: &str, data: &str| {
+        let file = mods.join(name);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(file, data).unwrap();
+    };
+    put("hills/Data/Random Map Scripts/_Two Hills.rmv", "UseMapGenerator \"Default\"");
+    put("hills/Data/Random Map Scripts/Common/Hills.RMV", "// from its own folder");
+    put("hills/Data/Random Map Scripts/read me.txt", "");
+    put("hills/More/Data/random map scripts/Lake.rmv", "UseMapGenerator \"Default\"");
+    put("hills/More/Data/random map scripts/Common/hills.rmv", "// from the folder on top");
+    put("look/Data/Random Map Scripts/Sea.rmv", "UseMapGenerator \"Default\"");
+    let run = || load(&game_data(), &Options { media: Some(mods.join(".imported")), ..options(mods.clone()) }).unwrap();
+    let loaded = run();
+    assert_eq!(loaded.running.len(), 2, "{:?}", loaded.log);
+    let media = loaded.running[0].media.clone().unwrap();
+    assert_eq!(media.maps, ["_Two Hills", "Lake"]);
+    let files = ["_two hills.rmv", "common/hills.rmv", "lake.rmv"].map(|name| format!("random map scripts/{name}"));
+    assert_eq!(media.files.keys().collect::<Vec<_>>(), files.iter().collect::<Vec<_>>());
+    assert_eq!(fs::read(media.folder.join(&files[1])).unwrap(), b"// from the folder on top");
+    assert!(loaded.running[1].media.is_none());
+    let said = "look: Data/Random Map Scripts: not read, a cosmetic mod brings no random map";
+    assert!(loaded.log.iter().any(|l| l == said), "{:?}", loaded.log);
+    // the maps are known when nothing is imported again, and another script is another sum
+    assert_eq!(run().running[0].media.as_ref(), Some(&media));
+    put("hills/More/Data/random map scripts/Common/hills.rmv", "// changed");
+    assert_ne!(run().running[0].media.as_ref().unwrap().files, media.files);
+}
+
+#[test]
+fn map_sizes_follow_the_games_in_the_order_of_the_mods() {
+    let one = r#"
+        ee.text("size_enormous", "Enormous!")
+        ee.map_size("Enormous", { text = "size_enormous", width = 300, height = 300 })
+        ee.map_size("Between", { width = 90, height = 90 })
+        local function refused(why, name, size)
+            local ok, said = pcall(ee.map_size, name, size)
+            assert(not ok and said:find(why, 1, true), said)
+        end
+        refused("a size of that name", "Enormous", { width = 100, height = 100 })
+        refused("42 to 500", "Dot", { width = 41, height = 41 })
+        refused("42 to 500", "World", { width = 501, height = 501 })
+        refused("42 to 500", "Half", { width = 99.5, height = 99.5 })
+        refused("42 to 500", "Line", { width = 100 })
+        refused("maps are square", "Strip", { width = 100, height = 200 })
+        refused("a text, a width", "Deep", { width = 100, height = 100, depth = 3 })
+    "#;
+    let two = r#"
+        local sizes = ee.rules.gameoptions.map_sizes
+        assert(#sizes == 8 and sizes.enormous.tiles == 300 and sizes.between.script_size == 3)
+        sizes:remove("tiny")
+        ee.rules.gameoptions.defeat_without_recovery = false
+        ee.map_size("Enormous", { text = "no such string", width = 220, height = 220 })
+        sizes.enormous_2.tiles = 210"#;
+    let look = r#"ee.map_size("Small", { width = 50, height = 50 })"#;
+    let mods = [("one", "", one), ("two", "Priority=2", two), ("look", "Kind=cosmetic", look)];
+    let loaded = run(mods_folder("map_sizes", &mods));
+    assert_eq!(loaded.left_out.len(), 1, "{:?}", loaded.log);
+    assert!(loaded.left_out[0].1.contains("a cosmetic mod changes nothing of a game"));
+    assert_eq!(loaded.texts.keys().collect::<Vec<_>>(), [&"gameoptions"]);
+    let (rules, own) = (rules(&loaded), rules(&Loaded::default()));
+    let sizes = &rules.game_options.map_sizes;
+    assert_eq!(sizes[..5], own.game_options.map_sizes[1..]);
+    assert!(!rules.game_options.defeat_without_recovery);
+    let title = |id: i32| loaded.strings.iter().find(|s| s.id == id as u32).unwrap().text.as_str();
+    let added: Vec<_> = sizes[5..].iter().map(|s| (title(s.name_id), s.tiles, s.script_size)).collect();
+    assert_eq!(added, [("Enormous!", 300, 5), ("Between", 90, 3), ("Enormous", 210, 5)]);
 }
 
 #[test]

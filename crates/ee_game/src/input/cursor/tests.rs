@@ -31,6 +31,8 @@ struct World {
     flags: UnitKinds,
     first: i32,
     gather: [u32; 2],
+    /// A mod does not let them gather.
+    refused: bool,
     medic: bool,
     t_kind: UnitKinds,
     t_disabled: bool,
@@ -105,6 +107,9 @@ impl CursorHost for Host<'_> {
         let k = self.w.units.iter().position(|u| u.0.kind.has_any(kind)).expect("a unit with the flags");
         self.tr(format!("gather {} {k}", kind.0));
         (if kind == UnitKinds::CITIZEN { self.w.gather[0] } else { self.w.gather[1] }) != 0
+    }
+    fn may_gather(&mut self, _: &ee_sim::World) -> bool {
+        !self.w.refused
     }
     fn can_heal(&mut self, _: &ee_sim::World) -> bool {
         self.tr("heal".into());
@@ -408,4 +413,25 @@ fn nothing_without_a_live_first_or_outside_the_view() {
     let mut w = soldier_world();
     w.t_disabled = true;
     assert_eq!(run(&w, sim_world), (2, "pick 0;seen;release;".to_string()));
+}
+
+#[test]
+fn a_mod_that_refuses_a_gather_shows_the_red_x() {
+    let sim_world = &mut ee_sim::World::new();
+    let worker = |kind| vec![(Unit { kind, ..Default::default() }, Vec::new())];
+    for refused in [false, true] {
+        let want = if refused { PointerShape::InvalidCalamity } else { PointerShape::Gather };
+        let w = World {
+            targetable: true,
+            gather: [1, 1],
+            refused,
+            units: worker(UnitKinds::CITIZEN),
+            ..Default::default()
+        };
+        let mut host = Host { w: &w, trace: String::new() };
+        assert_eq!(command_on_unit(&mut host, UnitKinds::default(), UnitKinds::CITIZEN, false, sim_world), want);
+        let w = World { units: worker(UnitKinds::NAVAL_CITIZEN), ..w };
+        let mut host = Host { w: &w, trace: String::new() };
+        assert_eq!(repair_command(&mut host, sim_world), want);
+    }
 }

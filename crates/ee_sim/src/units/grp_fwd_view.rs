@@ -13,8 +13,8 @@ use crate::units::{
 };
 
 impl Target<'_> {
-    pub(super) fn target(&self, id: u32) -> u64 {
-        self.world.unit_ids.resolve(id, UnitLookup::Live) as u64
+    pub(super) fn target(&self, id: u32) -> Option<UnitHandle> {
+        self.world.unit_ids.resolve(id, UnitLookup::Live)
     }
     pub(super) fn load_farm(&self) -> u32 {
         let Some(goal) = self.unit().and_then(|u| u.complex.mActiveGoal).and_then(|id| self.world.goals().get(id))
@@ -23,21 +23,16 @@ impl Target<'_> {
         };
         match &goal.state {
             crate::world::GoalKind::Gather(g) if goal.kind == 6 => {
-                crate::units::uh_body::farm_id(self.world, UnitHandle::opt_u64(g.handles().0))
+                crate::units::uh_body::farm_id(self.world, g.handles().0)
             }
             _ => u32::MAX,
         }
     }
-    pub(super) fn patrol_route(&self) -> u64 {
-        let Some(goal) = self.unit().and_then(|u| u.complex.mGoalState).and_then(|id| self.world.goals().get(id))
-        else {
-            return 0;
-        };
+    pub(super) fn patrol_route(&self) -> Option<crate::ids::PatrolGroupId> {
+        let goal = self.unit().and_then(|u| u.complex.mGoalState).and_then(|id| self.world.goals().get(id))?;
         match &goal.state {
-            crate::world::GoalKind::Patrol(p) if goal.kind == 9 => {
-                p.group_handle().map_or(0, crate::ids::PatrolGroupId::to_raw)
-            }
-            _ => 0,
+            crate::world::GoalKind::Patrol(p) if goal.kind == 9 => p.group_handle(),
+            _ => None,
         }
     }
 }
@@ -49,7 +44,7 @@ impl crate::units::uh_body::game::UhGame<'_> {
             |order| {
                 crate::units::uh_body::accepts_delivery(
                     order.world,
-                    UnitHandle::opt_u64(order.handle),
+                    order.handle,
                     order.target(site),
                     check_load.then_some(unit),
                 )
@@ -62,8 +57,14 @@ impl crate::units::uh_body::UnitOrders for crate::units::uh_body::game::UhGame<'
     fn start_unit_action(&mut self, id: u32, action: OrderAction, sim_world: &mut crate::World) {
         super::cu_body::CommandChange::Order { id, request: action }.run(self.0, sim_world);
     }
-    fn create_building(&mut self, kind: i32, player: i32, tile: [i32; 2], sim_world: &mut crate::World) -> u64 {
-        let Ok(slot) = u16::try_from(kind) else { return 0 };
+    fn create_building(
+        &mut self,
+        kind: i32,
+        player: i32,
+        tile: [i32; 2],
+        sim_world: &mut crate::World,
+    ) -> Option<UnitHandle> {
+        let slot = u16::try_from(kind).ok()?;
         crate::units::uck_dispatch::game::create_from_slot(
             self.0,
             crate::ids::ClassId::new(slot),
@@ -71,7 +72,7 @@ impl crate::units::uh_body::UnitOrders for crate::units::uh_body::game::UhGame<'
             player,
             sim_world,
         )
-        .unwrap_or(0) as u64
+        .flatten()
     }
     fn add_build_target(&mut self, id: u32, target: u32, sim_world: &mut crate::World) {
         super::cu_cargo::BuildOrder::Linked { part: id, target }.append(self.0, sim_world);
@@ -119,11 +120,12 @@ impl FarmSearch {
                 (complex, Some(first))
             }
         };
-        let handle = UnitLookup::Live.resolve_in(world, site) as u64;
-        super::uh_body::collect_farm_ids(handle, out, |ring| {
-            let farm = notes.free_farm(world, UnitHandle::from_u64(handle), ring);
-            farm.map(|farm| world.units().get_by_handle(farm).map_or(0, |u| u.rts.mUnitID))
-        });
+        if let Some(site) = UnitLookup::Live.resolve_in(world, site) {
+            super::uh_body::collect_farm_ids(out, |ring| {
+                let farm = notes.free_farm(world, Some(site), ring);
+                farm.map(|farm| world.units().get_by_handle(farm).map_or(0, |u| u.rts.mUnitID))
+            });
+        }
         if let Some(worker) = worker.filter(|_| !out.is_empty()) {
             let at = world.unit_record(worker).map_or((0, 0), |u| (u.tile_x, u.tile_y));
             super::uh_body::sort_farms(world, out, at.0, at.1, false);

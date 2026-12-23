@@ -5,7 +5,6 @@ use ee_sim::netmsg::batch::TickHeader;
 use ee_sim::netmsg::bodies::replay::{Cursor, Error, LocalInputs, Message, Rules, Supplement};
 use ee_sim::netmsg::records::{record_member, EE_NETMSG_RECORD_BYTES};
 use ee_sim::units::game_over::OfflineVictory;
-use ee_sim::units::player_objects::UnitPtrHandle;
 use ee_sim::world::{game_hooks::WorldStore, Group, GroupKind, Player, Unit, UnitClass};
 
 const RULES: Rules = Rules { ticks_per_second: 2, cheats_enabled: false, victory: None };
@@ -69,7 +68,7 @@ fn collision_mode_is_sampled_per_message_and_propagates_to_other_owners_sea_unit
             unit.rts.mPlayer = Some(player(seat));
             unit.rts.mObjectKind.mValue = ee_sim::units::kinds::EE_OBJECT_COMPLEX_UNIT;
             unit.unit.mUnitClass = Some(class);
-            let (id, handle) = world.units_mut().insert(unit, false);
+            let (id, handle) = world.units_mut().insert_unit(unit, false);
             world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
             // A rejected selection ID clears the sender's active group.
             // The group's reference must be distinct from the arena holder.
@@ -87,14 +86,11 @@ fn collision_mode_is_sampled_per_message_and_propagates_to_other_owners_sea_unit
                     })
                     .to_raw() as usize
             };
-            let active = ee_sim::ids::GroupId::from_raw(alloc(
-                GroupKind::Selected,
-                vec![ee_sim::ids::UnitHandle::from_u64(handle).unwrap()],
-            ) as u64);
+            let active = ee_sim::ids::GroupId::from_raw(alloc(GroupKind::Selected, vec![handle]) as u64);
             let selected = ee_sim::ids::GroupId::from_raw(alloc(GroupKind::Selected, vec![]) as u64);
             let saved = std::array::from_fn(|_| ee_sim::ids::GroupId::from_raw(alloc(GroupKind::Saved, vec![]) as u64));
             let p = world.player_mut(player(seat)).unwrap();
-            p.objects.mFirstUnit = UnitPtrHandle::from_raw(handle as usize);
+            p.objects.mFirstUnit = Some(handle);
             p.objects.mActiveGroup = active;
             p.objects.mSelectedGroup = selected;
             p.objects.mGroups = saved;
@@ -310,7 +306,7 @@ fn direct_playback_binds_and_releases_cinematic_damage_protection() {
         let mut target = Box::new(Unit::new(true));
         target.rts.mObjectKind.mValue = ee_sim::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         target.unit.mHitPoints = 100;
-        let (id, unit) = world.units_mut().insert(target, false);
+        let (id, unit) = world.units_mut().insert_unit(target, false);
         (world.scenario_mut().new_manager(), id, unit)
     });
     let scene =
@@ -321,7 +317,7 @@ fn direct_playback_binds_and_releases_cinematic_damage_protection() {
     let mut cursor = Cursor::default();
     for (victory, expected) in [(Some(scene), 100), (None, 93)] {
         cursor.play_with_local(&store, Rules { victory, ..RULES }, header(1), &mut [warning], local).unwrap();
-        store.update(|sim_world| ee_sim::units::eu_hit::game::run_take_hit(&store, (unit, 0), 7, 0, 0, sim_world));
+        store.update(|sim_world| ee_sim::units::eu_hit::game::run_take_hit(&store, (unit, None), 7, 0, 0, sim_world));
         assert_eq!(store.inspect(|world| world.units().get(id).unwrap().unit.mHitPoints), expected);
     }
 }

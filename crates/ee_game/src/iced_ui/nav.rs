@@ -579,11 +579,10 @@ pub(crate) enum ScreenRequest {
 }
 
 impl ScreenRequest {
-    /// The screen's form id (the screens' push and swap name it so).
-    pub(crate) fn form(&self) -> Option<u32> {
+    pub(crate) fn screen(&self) -> ScreenId {
         match self {
-            ScreenRequest::Modal(_) => Some(FORM_MODAL_DIALOG),
-            ScreenRequest::SwitchTo(s) | ScreenRequest::Open(s) => s.toolkit_form(),
+            ScreenRequest::Modal(_) => ScreenId::ModalDialog,
+            ScreenRequest::SwitchTo(screen) | ScreenRequest::Open(screen) => *screen,
         }
     }
 }
@@ -610,7 +609,7 @@ pub(crate) struct Nav {
     entries: Vec<NavEntry>,
     /// the events set to run when a model-backed form opens (`SetEvent(kFormOpen, ..)` by its opener: the lobby's on
     /// the load screen), by form id; kept across its pushes, as the form kept its event
-    open_events: BTreeMap<u32, u32>,
+    open_events: BTreeMap<ScreenId, u32>,
 }
 
 /// The model-backed screen of toolkit form id `form`: its form is never created, and pushing it pushes the screen
@@ -631,6 +630,7 @@ pub(crate) const fn model_backed(form: u32) -> Option<ScreenId> {
         FORM_CHAT_LOG => Some(ScreenId::ChatLog),
         FORM_CHAT_INPUT => Some(ScreenId::ChatInput),
         super::FORM_DEBUG_SOUND => Some(ScreenId::DebugSound),
+        super::FORM_MOD_FORM => Some(ScreenId::ModForm),
         FORM_DIPLOMACY => Some(ScreenId::Diplomacy),
         FORM_POST_GAME => Some(ScreenId::PostGame),
         FORM_PAUSE_MENU => Some(ScreenId::PauseMenu),
@@ -694,10 +694,10 @@ const MAX_CONTROLS: u32 = 64;
 /// Whether toolkit form `form`, stacked over a model-backed screen, covers it (the toolkit's full-screen forms); the
 /// modal dialog's box and the dialog forms (`dbuiforms.csv` rows whose offsets lie inside the screen: the civilization
 /// builder's dialogs 15..17, chat 18, the debug sound screen 22, diplomacy 27, the in-game options 28, the chat log
-/// 29, the custom campaign 34, the account and server forms 36..38, the test form 2) do not: the screen stays drawn
-/// under them, as the toolkit kept a form under them visible.
+/// 29, the custom campaign 34, the account and server forms 36..38, the test form 2, the mods' own) do not: the
+/// screen stays drawn under them, as the toolkit kept a form under them visible.
 pub(crate) const fn covers(form: u32) -> bool {
-    !matches!(form, FORM_MODAL_DIALOG | 2 | 15..=18 | 22 | 27..=29 | 34 | 36..=38)
+    !matches!(form, FORM_MODAL_DIALOG | super::FORM_MOD_FORM | 2 | 15..=18 | 22 | 27..=29 | 34 | 36..=38)
 }
 
 impl Nav {
@@ -776,29 +776,29 @@ impl Nav {
         self.entries.last_mut().map(|e| &mut e.model)
     }
 
-    /// The open event set on form `form` (0: none).
-    pub(crate) fn set_open_event(&mut self, form: u32, event: u32) {
+    /// The open event set on `screen` (0: none).
+    pub(crate) fn set_open_event(&mut self, screen: ScreenId, event: u32) {
         if event == 0 {
-            self.open_events.remove(&form);
+            self.open_events.remove(&screen);
         } else {
-            self.open_events.insert(form, event);
+            self.open_events.insert(screen, event);
         }
     }
 
-    /// The open event set on form `form`, if any.
-    pub(crate) fn open_event(&self, form: u32) -> Option<u32> {
-        self.open_events.get(&form).copied()
+    /// The open event set on `screen`, if any.
+    pub(crate) fn open_event(&self, screen: ScreenId) -> Option<u32> {
+        self.open_events.get(&screen).copied()
     }
 
-    /// The form id of the screen pushed last: the "event's form" of the logic that runs with no form (its open, its
+    /// The screen pushed last: the one of the logic that runs with no form (its open, its
     /// controls' events).
-    pub(crate) fn last_form(&self) -> Option<u32> {
-        self.entries.last().and_then(|e| e.screen.toolkit_form())
+    pub(crate) fn last_screen(&self) -> Option<ScreenId> {
+        self.entries.last().map(|e| e.screen)
     }
 
     /// Capture only the named list of the screen whose event is asking the question.
-    pub(crate) fn delete_question(&self, form: u32, control: u32) -> Option<DeleteFile> {
-        let entry = self.entries.iter().rev().find(|e| e.screen.toolkit_form() == Some(form))?;
+    pub(crate) fn delete_question(&self, screen: ScreenId, control: u32) -> Option<DeleteFile> {
+        let entry = self.entries.iter().rev().find(|e| e.screen == screen)?;
         let model = &entry.model;
         let source = model.files.get(&control)?.clone();
         let line = model.list_selection_checked(control)?;
@@ -823,14 +823,19 @@ impl Nav {
         }
     }
 
-    /// The model of the screen of form `form` pushed last (the logic names its form's controls by the form's id).
-    pub(crate) fn model_of(&mut self, form: u32) -> Option<&mut Model> {
-        self.entries.iter_mut().rev().find(|e| e.screen.toolkit_form() == Some(form)).map(|e| &mut e.model)
+    /// The model of `screen`, of its last push.
+    pub(crate) fn model_of(&mut self, screen: ScreenId) -> Option<&mut Model> {
+        self.entries.iter_mut().rev().find(|e| e.screen == screen).map(|e| &mut e.model)
     }
 
     /// The top screen of all, when it is a model-backed one.
     pub(crate) fn top(&self, toolkit: &[u32]) -> Option<ScreenId> {
         self.up(toolkit).last().copied()
+    }
+
+    /// Whether the screen is open, though another lies over it.
+    pub(crate) fn has(&self, screen: ScreenId) -> bool {
+        self.entries.iter().any(|e| e.screen == screen)
     }
 
     /// A pop: the top screen of all closes when it is a model-backed one (its screen); else `None`, and the toolkit

@@ -62,7 +62,7 @@ fn world() -> (crate::World, crate::ids::PlayerHandle, TechTreeId) {
         tags: vec!["england".into()],
         replacements: vec![Replacement { old: SWORD, new: GUARD, button: shown(40), upgrade_name: Some(NAME) }],
         looks: vec![Look { unit: BOW, model: LookModel::Unit(GUARD), epochs: vec![2, 3], button: shown(41) }],
-        level: None,
+        ..Default::default()
     };
     // (declared later, so that it says nothing of swords)
     let late = Trait {

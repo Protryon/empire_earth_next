@@ -1,6 +1,7 @@
 //! Placement footprints and cursor previews. Ghosts are checked simulation handles.
 //! Editor simulation fills the same squares without querying a viewport.
 use super::obj_fields::{GhostEdit, GhostObj};
+use crate::ids::{PlayerHandle, UnitHandle};
 
 /// Class data copied before running media or placement operations.
 #[derive(Default, Clone, Copy, Debug)]
@@ -26,7 +27,7 @@ pub struct Placement {
     pub class: Class,
     pub tile: [i32; 2],
     pub transformation: ee_base::math::types::GeTransformation,
-    pub player: u64,
+    pub player: Option<PlayerHandle>,
     pub player_id: Option<u32>,
     pub free_camera: bool,
     pub placeable: bool,
@@ -63,7 +64,7 @@ pub trait GhostHost {
     fn lock(&self) -> Self::Guard;
     fn changed(&mut self, on: bool);
     fn clear(&mut self, sim_world: &mut crate::World);
-    fn create(&mut self, class: Class, player: u64, sim_world: &mut crate::World) -> u64;
+    fn create(&mut self, class: Class, player: Option<PlayerHandle>, sim_world: &mut crate::World) -> u64;
     fn wall_piece(&mut self, index: i32) -> (usize, bool);
     fn can_place(&mut self, p: Placement, at: [f32; 3], x: i32, y: i32, sim_world: &crate::World) -> bool;
     fn space_site_open(&self, p: Placement, sim_world: &crate::World) -> bool;
@@ -71,8 +72,8 @@ pub trait GhostHost {
     fn facing(&self, tile: [i32; 2], airport: bool, sim_world: &crate::World) -> usize;
     fn in_view(&self) -> bool;
     fn ground(&mut self, sim_world: &crate::World) -> (bool, [f32; 3]);
-    fn pick(&self, sim_world: &mut crate::World) -> u64;
-    fn release(&mut self, unit: u64, sim_world: &mut crate::World);
+    fn pick(&self, sim_world: &mut crate::World) -> Option<UnitHandle>;
+    fn release(&mut self, unit: UnitHandle, sim_world: &mut crate::World);
     fn cursor_tile(&self, sim_world: &crate::World) -> [i32; 2];
 }
 
@@ -95,8 +96,8 @@ pub trait GhostRecords {
         self.classes([index])[0]
     }
     fn gate_class(&self, handle: Option<crate::ids::UnitClassHandle>) -> Class;
-    fn wall_class(&self, player: u64, tech: i64) -> Class;
-    fn farm_type(&self, player: u64) -> i64;
+    fn wall_class(&self, player: Option<PlayerHandle>, tech: i64) -> Class;
+    fn farm_type(&self, player: Option<PlayerHandle>) -> i64;
     fn orient_wall(&mut self, g: u64, corner: i32);
     fn animate(&mut self, g: u64, index: i32);
     fn placement(&self, g: u64) -> Placement;
@@ -113,7 +114,7 @@ pub trait GhostRecords {
     fn mining_site(&mut self, g: u64) -> (Placement, bool);
     fn land_building(&self, class: Class) -> bool;
     fn locate(&mut self, g: u64, position: [f32; 3]);
-    fn wall(&self, unit: u64) -> Option<Wall>;
+    fn wall(&self, unit: UnitHandle) -> Option<Wall>;
     fn gate_site(&self, tile: [i32; 2], direction: i64) -> Option<GateSite>;
     fn turn_gate(&mut self, g: u64, direction: i32, part: i32);
 }
@@ -503,9 +504,10 @@ pub fn preview_gate<H: GhostHost + ?Sized>(h: &mut H, direction: &mut i64, sim_w
     }
     h.changed(true);
     let unit = h.pick(sim_world);
-    let tile = if unit != 0 { h.read_ghosts(|r| r.wall(unit), sim_world) } else { None }
+    let tile = unit
+        .and_then(|unit| h.read_ghosts(|r| r.wall(unit), sim_world))
         .map_or_else(|| h.cursor_tile(sim_world), |w| w.tile);
-    if unit != 0 {
+    if let Some(unit) = unit {
         h.release(unit, sim_world);
     }
     h.edit_ghosts(|r| place_gate(r, tile, direction), sim_world);

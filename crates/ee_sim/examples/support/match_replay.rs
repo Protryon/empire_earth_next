@@ -91,7 +91,7 @@ fn citizen(driver: &Driver, id: SavedUnitId, tile: [u16; 2], class: ee_sim::ids:
         actor.rts.mTileNode = TileNodeHandle::from_u64(key.to_raw());
         actor.tile_node = Some(Default::default());
         let after = world.units().get_by_saved(SavedUnitId::new(super::physics::AMBIENT[0])).unwrap().as_handle();
-        placement::link_in(world, handle, after as usize);
+        placement::link_in(world, UnitHandle::from_u64(handle).unwrap(), after as usize);
         // Transfer the initial arena hold to the starting tile. The
         // roster and active queues acquire their own holds on registration.
         world
@@ -104,7 +104,9 @@ fn citizen(driver: &Driver, id: SavedUnitId, tile: [u16; 2], class: ee_sim::ids:
     });
     let refs = player::refs_of(driver.store.as_ref(), PlayerHandle::from_u64(player)).unwrap();
     let owner = driver.store.as_ref();
-    player::with_ref(&refs, |p| owner.update(|sim_world| p.add_unit(owner, worker, true, sim_world)));
+    player::with_ref(&refs, |p| {
+        owner.update(|sim_world| p.add_unit(owner, ee_sim::ids::UnitHandle::from_u64(worker).unwrap(), true, sim_world))
+    });
     worker
 }
 
@@ -500,11 +502,11 @@ impl MatchRun {
             ScenarioNotice::{LocalPlayerOut, SeatOut},
         };
         use ee_sim::world::ui_posts::UiPost;
-        // What the player is shown, apart from the requests to the media loader and the interface's own queue.
+        // What the player is shown, apart from the interface's own queue. The media loader is asked for nothing: a
+        // graphic is loaded when it is first drawn.
         let (requests, shown): (Vec<_>, Vec<_>) =
             step.outputs.iter().partition(|output| matches!(output, Loader(_) | Interface(_)));
         match tick {
-            1 => assert!(matches!(requests[..], [Loader(_)]), "a technology's media: {requests:?}"),
             9 => assert_eq!(requests, [&Interface(UiPost::SavedGroup(4)); 2]),
             _ => assert!(requests.is_empty(), "unexpected requests at {tick}: {requests:?}"),
         }
@@ -703,7 +705,7 @@ fn ground_attack_rebinds_the_group_and_member_then_resumes_combat() -> io::Resul
     let (player, group) = replay.driver.store.inspect(|world| {
         let seat = world.player(WORKER.player().unwrap()).unwrap();
         assert!(!world.map().unwrap().terrain.is_valid_tile(9, 9));
-        (seat.as_handle(), seat.objects.mActiveGroup.map_or(0, ee_sim::ids::GroupId::to_raw))
+        (Some(seat.handle()), seat.objects.mActiveGroup.map_or(0, ee_sim::ids::GroupId::to_raw))
     });
     for (x, y) in [(9.5, 9.5), (-0.1, 5.5), (f32::NAN, 6.), (5.5, f32::INFINITY)] {
         ee_sim::units::ffi::unit_order(
@@ -851,7 +853,7 @@ fn stale_delete_clears_the_selection_and_only_the_recalled_worker_dies() -> io::
     for line in [&reference, &replay] {
         line.driver.store.inspect(|world| {
             assert!(world.units().get_by_saved(WORKER).is_none_or(|worker| worker.unit.mHitPoints == 0));
-            let other = world.player(opponent()).unwrap().objects.mFirstUnit.raw() as u64;
+            let other = world.player(opponent()).unwrap().objects.mFirstUnit;
             assert_eq!(world.units().get_by_handle(other).unwrap().unit.mHitPoints, 10);
         });
     }

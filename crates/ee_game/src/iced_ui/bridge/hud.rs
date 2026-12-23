@@ -241,7 +241,7 @@ pub(crate) fn dispatch_hud_action(action: hud::Action, sim_world: &mut ee_sim::W
                     crate::ui_host::ui14a_direct::mm_send_flare(x, y);
                     crate::rts::mouse::set_pointer(crate::rts::mouse::PointerShape::Normal);
                     crate::hud::main_form_ffi::set_ui_state_of(
-                        crate::ui_runtime::ui_objects::main_game_word(),
+                        crate::ui_runtime::ui_objects::main_game_form(),
                         crate::input::mouse_modes::MouseMode::Normal,
                         sim_world,
                     );
@@ -308,6 +308,7 @@ pub(super) fn run_in_game_action(action: InGameAction, sim_world: &mut ee_sim::W
             }
         },
         InGameAction::DebugSound(message) => crate::menu::debug_sound_ffi::run(message, sim_world),
+        InGameAction::ModForm(action) => super::mod_form::act(action, sim_world),
         InGameAction::ChatInput(act) => match act {
             chat_input::Action::SetEditText(text) => {
                 use crate::menu::menus::MenuHost;
@@ -317,8 +318,8 @@ pub(super) fn run_in_game_action(action: InGameAction, sim_world: &mut ee_sim::W
             // the radio checked on the screen's model, which fires the event its open hung on the radio's check
             // (the recipients' chat type), as the toolkit's radio did
             chat_input::Action::SelectRecipient(control) => {
-                if let Some(form) = crate::iced_ui::nav_top_form() {
-                    crate::menu::menus_ffi::pick_on_model(form, |m| m.check_radio(control));
+                if let Some(screen) = crate::iced_ui::nav_top() {
+                    crate::menu::menus_ffi::pick_on_model(screen, |m| m.check_radio(control));
                 }
             }
             chat_input::Action::Event(event) => {

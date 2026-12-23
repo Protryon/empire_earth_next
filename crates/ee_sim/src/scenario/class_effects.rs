@@ -264,7 +264,6 @@ impl ClassTarget {
             let animal = world.data.find_animal_id(ty as i32)?;
             let player = world.player_by_handle(self.player)?;
             let herds = crate::units::player_lists::matching_herds(world, player, animal as u32);
-            let herds: Vec<_> = herds.into_iter().filter_map(HerdHandle::from_raw).collect();
             set_herd_activity(world, &herds, active);
         }
         None
@@ -369,8 +368,7 @@ impl ClassEffects for crate::scenario::host::EeScenarioHost<'_> {
         while let Some(action) =
             self.scene.edit(|edit| edit.change_class(slot, ty, change, phase, record.as_mut()), sim_world)
         {
-            phase = action
-                .resume(|unit, on| crate::units::unit_calls::game::sight_here_in(owner, unit.raw_u64(), on, sim_world));
+            phase = action.resume(|unit, on| crate::units::unit_calls::game::sight_here_in(owner, unit, on, sim_world));
         }
         if let Some((seed, record)) = seed.zip(record) {
             let args = capture_args(change, record.id, record.unit_type);
@@ -435,8 +433,8 @@ mod tests {
         let arena = crate::scenario::world_views::fixture_scene(None).owner();
         let class = crate::ids::ClassId::new(0);
         let (soldier, cargo) = arena.update(|w| {
-            let soldier = w.units().handle_of(f.soldier_id).unwrap();
-            let cargo = w.units().handle_of(f.cargo_id).unwrap();
+            let soldier = w.units().key_of(f.soldier_id).unwrap();
+            let cargo = w.units().key_of(f.cargo_id).unwrap();
             let u = w.units_mut().get_mut(f.cargo_id).unwrap();
             u.unit.mUnitClass = Some(class);
             u.unit.mComplexUnit = Some(f.soldier_id);
@@ -479,7 +477,6 @@ mod tests {
                 });
             });
         }
-        let [soldier, cargo] = [soldier, cargo].map(|unit| UnitHandle::from_u64(unit).unwrap());
         assert_eq!(log, [(soldier, false, 3.), (soldier, false, 3.), (soldier, true, 12.), (cargo, true, 12.)]);
         assert_eq!(record.unit_type, None);
         assert_eq!(record.fields.unwrap().mLineOfSight, 24.);

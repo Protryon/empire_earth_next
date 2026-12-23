@@ -1,4 +1,5 @@
 use super::*;
+use crate::ids::UnitHandle;
 use crate::world::game_hooks::{GameWorld, WorldAccess};
 use std::panic::Location;
 use std::sync::Mutex;
@@ -13,25 +14,28 @@ impl GameWorld for LocalOwner {
     }
 }
 
-fn image(owner: &dyn GameWorld, dop: u64) -> crate::units::obj_fields::DoppelgangerObj {
-    owner.inspect(|w| *w.doppelganger(doppelganger_id(dop).unwrap()).unwrap())
+fn image(owner: &dyn GameWorld, dop: DoppelgangerId) -> crate::units::obj_fields::DoppelgangerObj {
+    owner.inspect(|w| *w.doppelganger(dop).unwrap())
 }
-fn configure(owner: &dyn GameWorld, dop: u64, edit: impl FnOnce(&mut crate::units::obj_fields::DoppelgangerObj)) {
-    owner.update(|w| edit(w.doppelganger_mut(doppelganger_id(dop).unwrap()).unwrap()));
+fn configure(
+    owner: &dyn GameWorld,
+    dop: DoppelgangerId,
+    edit: impl FnOnce(&mut crate::units::obj_fields::DoppelgangerObj),
+) {
+    owner.update(|w| edit(w.doppelganger_mut(dop).unwrap()));
 }
-fn view(owner: &dyn GameWorld) -> u64 {
-    owner.update(|w| w.register_doppelganger(Default::default()).to_raw())
+fn view(owner: &dyn GameWorld) -> DoppelgangerId {
+    owner.update(|w| w.register_doppelganger(Default::default()))
 }
 #[test]
 fn saved_links_are_unsigned_unit_and_signed_player_before_airport_placement() {
-    use crate::units::{player_objects::HumanPlayerHandle, player_objects::UnitPtrHandle};
     let mut world = crate::World::new();
     let mut object = crate::units::obj_fields::DoppelgangerObj::default();
-    object.base.mUnit = UnitPtrHandle::from_raw(u32::MAX as usize);
-    object.base.mPlayer = HumanPlayerHandle::from_raw(u32::MAX as usize);
+    object.base.mUnit = ImageLink::Saved(u32::MAX);
+    object.base.mPlayer = ImageLink::Saved(u32::MAX);
     object.base.mIsComplex = true;
     let id = world.register_doppelganger(object);
-    let saved = TakeImage.apply(&mut world, id.to_raw());
+    let saved = TakeImage.apply(&mut world, id);
     assert_eq!((saved.unit, saved.player, saved.model), (u32::MAX, -1, Some(0)));
     let mut class = crate::world::UnitClass::new();
     class.fields.mUnitType = crate::unit_ids::EEUnitTypeID::kUnitTypeAirport as u32;
@@ -49,10 +53,10 @@ fn saved_links_are_unsigned_unit_and_signed_player_before_airport_placement() {
     world.unit_classes_mut().insert(kind, class);
     let mut unit = Box::new(crate::world::Unit::new(true));
     unit.unit.mUnitClass = Some(kind);
-    let (_, handle) = world.units_mut().insert(unit, false);
-    world.doppelganger_mut(id).unwrap().base.mUnit = UnitPtrHandle::from_raw(handle as usize);
+    let (_, handle) = world.units_mut().insert_unit(unit, false);
+    world.doppelganger_mut(id).unwrap().base.mUnit = ImageLink::Live(handle);
     let model = GraphicObjectHandle::from_raw(12);
-    assert_eq!(PlaceModel { model, last: 4 }.apply(&mut world, id.to_raw()), Some((true, 0, 0)));
+    assert_eq!(PlaceModel { model, last: 4 }.apply(&mut world, id), Some((true, 0, 0)));
     for y in 0..4 {
         assert_eq!(world.map().unwrap().tile(0, y).unwrap().doppelgangers(), &[id]);
     }
@@ -145,15 +149,25 @@ fn commit_in_isolates_record_updates_across_two_independent_worlds() {
     let (owner_b, uid_b, uhandle_b, did_b) = make_owner(77, 202, 5);
     assert_eq!(uid_a, uid_b);
     assert_eq!(did_a, did_b);
-    let dop_raw = did_a.to_raw();
+    let dop_raw = did_a;
 
     // FinishFractions in world A marks only world A's unit as foundation.
-    (&owner_a as &dyn crate::world::game_hooks::GameWorld)
-        .update(|sim_world| (RecordEdit::FinishFractions { legacy: true }).commit_in(&owner_a, uhandle_a, sim_world));
+    (&owner_a as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| {
+        (RecordEdit::FinishFractions { legacy: true }).commit_in(
+            &owner_a,
+            UnitHandle::from_u64(uhandle_a).unwrap(),
+            sim_world,
+        )
+    });
     assert!((&owner_a as &dyn GameWorld).inspect(|w| w.units().get(uid_a).unwrap().complex.mIsFoundation));
     assert!(!(&owner_b as &dyn GameWorld).inspect(|w| w.units().get(uid_b).unwrap().complex.mIsFoundation));
-    (&owner_b as &dyn crate::world::game_hooks::GameWorld)
-        .update(|sim_world| (RecordEdit::FinishFractions { legacy: true }).commit_in(&owner_b, uhandle_b, sim_world));
+    (&owner_b as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| {
+        (RecordEdit::FinishFractions { legacy: true }).commit_in(
+            &owner_b,
+            UnitHandle::from_u64(uhandle_b).unwrap(),
+            sim_world,
+        )
+    });
     assert!((&owner_b as &dyn GameWorld).inspect(|w| w.units().get(uid_b).unwrap().complex.mIsFoundation));
 
     // TakeImage + ModelRepair in world A leaves world B's identically numbered doppelganger untouched.
@@ -208,12 +222,17 @@ fn restore_links_retains_the_saved_source_and_publishes_the_simple_tile_before_m
     let mut source = Box::new(crate::world::Unit::new(true));
     source.rts.mUnitID = 0x0100_0001;
     let (key, unit) = world.units_mut().insert(source, true);
-    player.buckets[1].first = unit as usize;
+    player.buckets[1].first = crate::ids::UnitHandle::from_u64(unit);
     player.buckets[1].count = 1;
     GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
     world.set_player(crate::ids::PlayerId::new(1).unwrap(), player);
     let target = world.register_doppelganger(Default::default());
-    Links { unit: Some(0x0100_0001), player: Some(1), tile: Some(tile) }.apply(&mut world, target.to_raw());
+    Links {
+        unit: Some(ImageLink::Saved(0x0100_0001)),
+        player: Some(ImageLink::Saved(1)),
+        tile: Some(crate::ids::TileHandle::from_u64(tile)),
+    }
+    .apply(&mut world, target);
     let count = world.units().holders(key).unwrap();
     world.restorables.push(Restorable::Doppelganger(target));
     let mut repairs = RepairWalk::default();
@@ -223,7 +242,7 @@ fn restore_links_retains_the_saved_source_and_publishes_the_simple_tile_before_m
     let (model, restored) = repair.bound.expect("image bound");
     assert_eq!(model, None);
     assert!(restored.linked && !restored.complex);
-    assert_eq!(world.image(target.to_raw()).player, viewer.raw_u64());
+    assert_eq!(world.image(target).player, Some(viewer));
     assert_eq!(world.units().holders(key), Some(count + 1));
     assert_eq!(world.map().unwrap().tile_by_array_index(index as usize).unwrap().doppelgangers(), &[target]);
 }
@@ -239,7 +258,7 @@ fn model_completion_places_the_last_image_and_observes_new_registrations() {
         Some(Restorable::Environment(manager)) if manager == crate::ids::EnvironmentHandle::fixture(7)
     ));
     let model = GraphicObjectHandle::from_raw(77);
-    let repair = || ModelRepair { dop: id.to_raw(), model };
+    let repair = || ModelRepair { dop: id, model };
     world.doppelganger_mut(id).unwrap().complex.mFrame = 25;
     repairs.model_loaded(repair(), Some(12));
     world.restorables.push(Restorable::Calamities(crate::ids::CalamityHelperHandle::fixture(9)));
@@ -270,7 +289,7 @@ fn failed_model_disposes_before_the_next_registration_is_bound() {
     };
     assert!(session.update(|sim_world| discard.deliver(session, sim_world)).is_none());
     session.update(|world| {
-        assert!(world.doppelganger(doppelganger_id(dop).unwrap()).is_none());
+        assert!(world.doppelganger(dop).is_none());
         world.restorables.unregister(Restorable::Environment(crate::ids::EnvironmentHandle::fixture(3)));
         world.restorables.push(Restorable::Effects(5));
         assert!(matches!(repairs.advance(world), Some(Restorable::Effects(5))));

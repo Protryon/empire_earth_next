@@ -59,7 +59,7 @@ impl UnitMutation for DetachTask {
         let unit = world.units().get_by_handle(part)?;
         let owner = unit.rts.mPlayer.and_then(|id| world.player_key(id));
         let complex = unit.unit.mComplexUnit.and_then(|id| world.units().key_of(id));
-        crate::units::player_kind::detach_in(world, owner, UnitHandle::opt_u64(complex));
+        crate::units::player_kind::detach_in(world, owner, complex);
         complex
     }
 }
@@ -466,7 +466,7 @@ mod live {
                     MemberAction::Kill(handle, kill) => {
                         crate::units::unit_calls::game::kill_for(
                             self.scene.owner(),
-                            handle.raw_u64(),
+                            Some(handle),
                             kill,
                             false,
                             false,
@@ -569,7 +569,7 @@ mod live {
                         state.mFace.set_orientation(ee_base::math::transform::RotationOrder::Ypr, yaw, 0., 0.);
                         crate::units::u12a_small::game::set_transformation_of(
                             self.scene.owner(),
-                            UnitHandle::opt_u64(complex),
+                            complex,
                             &state.mFace.m,
                             true,
                             sim_world,
@@ -617,7 +617,7 @@ mod live {
                 self.scene,
                 state,
                 Members::Stance(id),
-                |records, _| records.saved(id).town_patrol(),
+                |records, _| records.saved(id).town_patrol().and_then(|(route, target)| Some((route, target?))),
                 sim_world,
             ) else {
                 return;
@@ -784,7 +784,7 @@ impl MemberEffect {
             Some(MemberAction::Kill(handle, _)) => {
                 use crate::units::player_units::{queue_kill_in, Roster};
                 if world.units().get_by_handle(handle).is_some_and(|u| u.rts.mTileNode.is_none()) {
-                    queue_kill_in(world, Roster::OwnerOf(handle.raw_u64()), handle.raw_u64(), false);
+                    queue_kill_in(world, Roster::OwnerOf(Some(handle)), handle, false);
                 }
             }
             None => {}
@@ -874,7 +874,7 @@ fn member_callbacks_recheck_live_ids_for_freeze_and_the_held_unit_for_kill() {
     let scene = arena.scene();
 
     use super::lists::ScenarioElementKind::Objects;
-    use crate::units::player_lists::{EeUnitsPlayerLists, PlayerList};
+    use crate::units::player_lists::EeUnitsPlayerLists;
     use crate::world::view_tests::FakeWorld;
     let mut header = FakeWorld::default();
     let slot = crate::ids::PlayerId::new(1).unwrap();
@@ -895,7 +895,7 @@ fn member_callbacks_recheck_live_ids_for_freeze_and_the_held_unit_for_kill() {
         world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
         let mut owner = Box::new(crate::world::Player::new());
         owner.lists = Some(Box::<EeUnitsPlayerLists>::default());
-        owner.buckets[7].first = held as usize;
+        owner.buckets[7].first = crate::ids::UnitHandle::from_u64(held);
         owner.buckets[7].count = 1;
         header.rts.mNumPlayers = 2;
         header.rts.mPlayers[1] = world.name_player(&mut owner).raw();
@@ -983,7 +983,7 @@ fn member_callbacks_recheck_live_ids_for_freeze_and_the_held_unit_for_kill() {
     });
     assert_eq!(calls, 3);
     arena.update(|world| {
-        assert_eq!(world.player(slot).unwrap().lists.as_deref().unwrap()[PlayerList::Killed], [held]);
+        assert_eq!(world.player(slot).unwrap().lists.as_deref().unwrap().killed, [UnitHandle::from_u64(held).unwrap()]);
         world.take_player(slot);
     });
 }
@@ -1013,7 +1013,7 @@ fn names_graphics_and_casts_resolve_only_current_members() {
         let (id, handle) = world.units_mut().insert(unit, false);
         let mut player = Box::new(crate::world::Player::new());
         player.objects.upgrades.push(upgrade.raw_u64());
-        player.buckets[7].first = handle as usize;
+        player.buckets[7].first = crate::ids::UnitHandle::from_u64(handle);
         player.buckets[7].count = 1;
         header.rts.mNumPlayers = 2;
         header.rts.mPlayers[1] = world.name_player(&mut player).raw();
@@ -1122,11 +1122,11 @@ fn names_graphics_and_casts_resolve_only_current_members() {
     });
     owner.update(|world| {
         use crate::units::unit_queries::{SavedComplex, UnitAddress};
-        let part = world.units().handle_of(id).unwrap();
-        world.unit_ids.register(saved, part as usize);
+        let part = world.units().key_of(id).unwrap();
+        world.unit_ids.register(saved, part);
         let unit = SavedComplex(saved).handle(world);
-        assert_eq!(unit, UnitHandle::from_u64(world.units().handle_of(root).unwrap()));
-        assert_ne!(unit, UnitHandle::from_u64(part));
+        assert_eq!(unit, Some(world.units().key_of(root).unwrap()));
+        assert_ne!(unit, Some(part));
     });
     let (group, root_handle) = owner.update(|world| {
         use crate::units::group_obj;
@@ -1134,14 +1134,14 @@ fn names_graphics_and_casts_resolve_only_current_members() {
         let part = world.units().key_of(id).unwrap();
         world.groups_mut().get_raw_mut(group.to_raw()).unwrap().units =
             vec![part, crate::ids::UnitHandle::fixture(999), part];
-        (group, world.units().handle_of(root).unwrap())
+        (group, world.units().key_of(root))
     });
     owner.update(|sim_world| {
         scene.records(
             |records| {
-                let mut members = vec![42];
+                let mut members = vec![crate::ids::UnitHandle::from_raw(42)];
                 records.garrison_members(Some(group), &mut members);
-                assert_eq!(members, [root_handle, 0, root_handle]);
+                assert_eq!(members, [root_handle, None, root_handle]);
                 records.garrison_members(None, &mut members);
                 assert!(members.is_empty());
             },

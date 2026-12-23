@@ -695,7 +695,7 @@ mod tests {
                 rec::with_unit(unit, |u| {
                     let cleared = op == Trace::ClearModel;
                     assert_eq!(u.waypoints.is_none(), cleared);
-                    assert_eq!(u.contacts(), &[2]);
+                    assert_eq!(u.contacts(), &[UnitHandle::fixture(2)]);
                     assert_eq!(u.goal_queue_count(), 1);
                 })
                 .unwrap();
@@ -719,13 +719,12 @@ mod tests {
             actor.reference_count
         }
         let mut world = crate::World::new();
-        let (old, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(false)), false);
+        let (old, unit) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(false)), false);
         let reused = world.units_mut().remove(old).unwrap().unit;
-        let (key, again) = world.units_mut().insert(reused, false);
+        let (key, again) = world.units_mut().insert_unit(reused, false);
         assert_eq!(again, unit);
         assert_eq!(world.units_mut().add_holder(key), Some(2));
-        let release =
-            |id| ReleaseStep::Holder { unit: UnitHandle::from_u64(unit), generation: Some(id), inspect: project };
+        let release = |id| ReleaseStep::Holder { unit: Some(unit), generation: Some(id), inspect: project };
         assert!(matches!(release(old).advance(&mut world, &mut None), Break(None)));
         assert_eq!(world.units().holders(key), Some(2));
         assert!(matches!(release(key).advance(&mut world, &mut None), Break(Some(1))));
@@ -792,8 +791,8 @@ mod tests {
         };
         let mut reused = world.units_mut().remove(old).unwrap().unit;
         reused.complex.mTurretAngles.push(12.);
-        let (new, again) = world.units_mut().insert(reused, false);
-        assert_eq!(handle, again);
+        let (new, again) = world.units_mut().insert_unit(reused, false);
+        assert_eq!(handle, again.raw_u64());
         assert_ne!(old, new);
         let resume = Destruction::Node(target, NodeEdit::Cleared(model, ModelPlacement::cleared()));
         let Some(Boundary::Base(base)) = resume.advance(&mut world, &mut order) else {
@@ -812,15 +811,15 @@ mod tests {
         let mut world = crate::World::new();
         let mut actor = Box::new(crate::world::Unit::new(false));
         actor.rts.mIsValid = true;
-        let (old, unit) = world.units_mut().insert(actor, false);
+        let (old, unit) = world.units_mut().insert_unit(actor, false);
         let mut order = None;
-        let start = Destruction::Node(NodeTarget::Simple(UnitHandle::from_u64(unit)), NodeEdit::Begin);
+        let start = Destruction::Node(NodeTarget::Simple(Some(unit)), NodeEdit::Begin);
         let Some(Boundary::Verify(target, key)) = start.advance(&mut world, &mut order) else {
             panic!("valid unit requires verification");
         };
         assert_eq!(key, old);
         let reused = world.units_mut().remove(old).unwrap().unit;
-        let (new, again) = world.units_mut().insert(reused, false);
+        let (new, again) = world.units_mut().insert_unit(reused, false);
         assert_eq!(unit, again);
         let resume = Destruction::Node(target, NodeEdit::Verified(key));
         assert!(resume.advance(&mut world, &mut order).is_none());
@@ -859,13 +858,13 @@ mod tests {
         let id = rec::with_units_mut(|units| {
             let id = units.id_of_handle(unit).unwrap();
             let u = units.get_mut(id).unwrap();
-            u.add_contact_head(2);
+            u.add_contact_head(UnitHandle::fixture(2));
             u.push_owned_goal_queue(Box::default());
             id
         });
-        let mut r = Rec { live: Some(unit), ..Rec::default() };
+        let mut r = Rec { live: Some(unit.raw_u64()), ..Rec::default() };
         let pending = super::super::step::UnitStep::live(unit, super::super::cu_life::PendingModelRelease::free_parts);
-        last_dereference(&mut r, UnitHandle::from_u64(unit), pending, sim_world);
+        last_dereference(&mut r, Some(unit), pending, sim_world);
         assert_eq!(ops(&r), [Trace::FreeNode, Trace::ClearReferences, Trace::ClearModel]);
         assert!(rec::with_unit(unit, |_| ()).is_none());
         assert!(rec::with_world_unit(rec::UnitKey::Id(id), |_, _, _| ()).is_none());
@@ -921,14 +920,14 @@ mod tests {
         let old = ModelId::from_raw(4);
         let u = world.units_mut().get_mut(id).unwrap();
         u.physical_model.model = old;
-        u.add_contact_head(7);
+        u.add_contact_head(UnitHandle::fixture(7));
         u.push_owned_goal_queue(Box::new(crate::units::goals::EeUnitsGoalQueue {
             goals: vec![Some(crate::ids::GoalId::fixture(7))],
             ..Default::default()
         }));
         assert!(matches!(detach(&mut world, id, &mut effects, None), Some(Detached::Model)));
         assert_eq!(world.units().get(id).unwrap().physical_model.model, old);
-        assert_eq!(world.units().get(id).unwrap().contacts(), &[7]);
+        assert_eq!(world.units().get(id).unwrap().contacts(), &[UnitHandle::fixture(7)]);
         let cleared = || Some(ModelPlacement::cleared());
         assert!(matches!(detach(&mut world, id, &mut effects, cleared()),Some(Detached::Queues(q)) if q.len()==1));
         let u = world.units().get(id).unwrap();
@@ -983,13 +982,13 @@ mod tests {
         use crate::world::Unit;
         let mut world = crate::World::new();
         let (child, young) = world.units_mut().insert(Box::new(Unit::new(true)), false);
-        let (old, first) = world.units_mut().insert(Box::new(Unit::new(true)), false);
-        let (parent, next) = world.units_mut().insert(Box::new(Unit::new(true)), false);
-        assert!(PendingLink::hold(UnitStep::new(&mut world, young, false), UnitHandle::from_u64(first)).is_none());
+        let (old, first) = world.units_mut().insert_unit(Box::new(Unit::new(true)), false);
+        let (parent, next) = world.units_mut().insert_unit(Box::new(Unit::new(true)), false);
+        assert!(PendingLink::hold(UnitStep::new(&mut world, young, false), Some(first)).is_none());
         assert_eq!(world.units().holders(child), Some(2));
         assert_eq!(world.units().holders(old), Some(2));
         assert_eq!(world.units().get(old).unwrap().complex.mHeldUnits, [Some(child)]);
-        assert!(PendingLink::hold(UnitStep::new(&mut world, young, false), UnitHandle::from_u64(next)).is_none());
+        assert!(PendingLink::hold(UnitStep::new(&mut world, young, false), Some(next)).is_none());
         assert_eq!(world.units().holders(old), Some(1));
         assert_eq!(world.units().get(child).unwrap().complex.mHolder, Some(parent));
         assert_eq!(world.units().get(parent).unwrap().complex.mHeldUnits, [Some(child)]);

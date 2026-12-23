@@ -317,6 +317,51 @@ impl TriggerRecords for Mock {
         rule.allows(self.behavior, || self.state(unit, Focus::Orders).location_queued)
     }
 }
+impl Asked {
+    /// A base trigger left open, of a unit with no goal.
+    pub(in crate::units) fn open(class: Option<UnitClassHandle>, event: u32) -> Self {
+        let x = Condition { class, cls: ClassFacts::default(), unit: None, event };
+        Self { x, check: Check::Base, pending: None }
+    }
+}
+
+impl std::fmt::Debug for Asked {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "trigger {} of class {:?}", self.x.event, self.x.class)
+    }
+}
+
+/// The same trigger of the same class.
+impl PartialEq for Asked {
+    fn eq(&self, other: &Self) -> bool {
+        (self.x.class, self.x.event) == (other.x.class, other.x.event)
+    }
+}
+
+impl Eq for Asked {}
+
+/// A trigger's whole answer: what the records say, then what the host has to decide.
+fn condition(
+    m: &mut Mock,
+    class: Option<UnitClassHandle>,
+    unit: Option<UnitHandle>,
+    event: u32,
+    sim_world: &mut crate::World,
+) -> Answer {
+    let asked = m.assess(
+        |r| {
+            let x = Condition { class, cls: r.class_facts(class), unit, event };
+            let check = specialized(r, &x, sim_world);
+            Asked::read(r, x, check)
+        },
+        sim_world,
+    );
+    match asked {
+        std::ops::ControlFlow::Break(answer) => Answer::Value(answer),
+        std::ops::ControlFlow::Continue(asked) => asked.finish(m, sim_world),
+    }
+}
+
 impl CondHost for Mock {
     type TriggerRecords<'w> = Mock;
     fn assess<R>(&mut self, decision: impl FnOnce(&mut Self::TriggerRecords<'_>) -> R, _sim_world: &crate::World) -> R {
@@ -987,8 +1032,8 @@ fn post_evaluation_reads_follow_current_orders_but_time_the_original_generation(
         goals: vec![Some(current), Some(active)],
         ..Default::default()
     }));
-    let (id, handle) = world.units_mut().insert(unit, false);
-    let automatic = |world: &crate::World| crate::units::waypoints::auto_waypoint_queued(world, handle);
+    let (id, handle) = world.units_mut().insert_unit(unit, false);
+    let automatic = |world: &crate::World| crate::units::waypoints::auto_waypoint_queued(world, Some(handle));
     let elapsed = |world: &crate::World| {
         TriggerState::read(world, world.units().get_by_handle(handle), Focus::GoalClock(active)).elapsed
     };
@@ -1059,7 +1104,7 @@ fn the_attack_goal_flags() {
     t.rts.mPlayer = Some(other);
     t.rts.mTileNode = crate::ids::TileNodeHandle::from_u64(1);
     t.complex.mIsDisabled = true;
-    let (tid, target) = world.units_mut().insert(t, true);
+    let (tid, target) = world.units_mut().insert_unit(t, true);
     world.units_mut().get_mut(tid).unwrap().unit.mComplexUnit = Some(tid);
     let mut s = Box::new(crate::world::Unit::new(true));
     s.rts.mPlayer = Some(pid);
@@ -1073,7 +1118,7 @@ fn the_attack_goal_flags() {
     assert_eq!(info(&world), Some(AttackGoal::default()));
     world.goals_mut().get_mut(goal).unwrap().state =
         crate::world::GoalKind::AttackUnit(crate::combat::goal_attack::EeCombatAttackGoal {
-            target: UnitHandle::from_u64(target),
+            target: Some(target),
             convert: 1,
             ..Default::default()
         });

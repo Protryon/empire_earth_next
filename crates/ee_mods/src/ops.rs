@@ -3,15 +3,17 @@
 //!
 //! An operation that asks the game holds no borrow of the session: a change of the game's calls the handlers again.
 
+use crate::civilizations::layer_name;
 use crate::database::UNITS;
 use crate::game::{Change, PlayerNumber, Resource};
-use crate::handlers::{CommandHandler, Handler};
+use crate::handlers::{CommandHandler, Event, Handler};
 use crate::kinds::{KindId, KINDS};
-use crate::script::{answer, answer_job, give, like, Args, GameCall, Handle, Job, Out, Session};
+use crate::script::{answer, answer_job, give, like, Args, Cause, GameCall, Handle, Job, Out, Session};
 use crate::table::Value;
 use crate::things::{Arg, Done, Key};
 use ee_data::mod_commands;
-use ee_data::mod_events::{Property, PropertyOf, ScriptValue, SimEvent};
+use ee_data::mod_events::{Property, PropertyOf, ScriptValue, ViewEvent};
+use ee_data::traits::LayerChoice;
 use ee_lua::{
     Callback, Context, Function, LUA_TBOOLEAN, LUA_TFUNCTION, LUA_TNIL, LUA_TNUMBER, LUA_TSTRING, LUA_TTABLE,
 };
@@ -27,12 +29,8 @@ pub const PROPERTIES_SET: Function = Function::new::<SetProperty>();
 pub const PROPERTY_GET: Function = Function::new::<InGame<PropertyGet>>();
 pub const PROPERTY_SET: Function = Function::new::<SetProperty>();
 
-/// The events of OpenEE64's that this game does not have: the interface's, the scenario editor's, the lobby's.
+/// The events of OpenEE64's that this game does not have: most are the scenario editor's.
 const NOT_YET: &[&str] = &[
-    "camera_follow_ends",
-    "camera_pitch",
-    "can_gather",
-    "command_buttons",
     "editor_action",
     "editor_can_place",
     "editor_create_map",
@@ -53,12 +51,6 @@ const NOT_YET: &[&str] = &[
     "editor_units_closed",
     "editor_units_made",
     "editor_units_update",
-    "frame_shown",
-    "lobby_key_needed",
-    "production_number",
-    "selection_card",
-    "selection_card_number",
-    "unit_opacity",
 ];
 
 /// `ee.on("unit_placed", function(unit) ... end)`
@@ -72,18 +64,20 @@ impl Callback for On {
             if !is_function {
                 return Err(format!("ee.on(\"{name}\"): the handler is a function"));
             }
-            if let Some(event) = SimEvent::find(&name) {
-                if event.is_question() && s.running().cosmetic {
+            if let Some(event) = Event::find(&name) {
+                if matches!(event, Event::Game(e) if e.is_question()) && s.running().cosmetic {
                     return Err(format!(
                         "ee.on(\"{name}\"): a cosmetic mod answers no question of the game's (Kind = simulation in its \
                          mod.ini for a mod that does)"
                     ));
                 }
-                s.say(&format!("listens for {name}"));
-                return Ok(Out::Whole(event as i64));
+                let never = event == Event::View(ViewEvent::LobbyKeyNeeded);
+                let never = if never { ", which this game never needs" } else { "" };
+                s.say(&format!("listens for {name}{never}"));
+                return Ok(Out::Whole(Event::all().position(|e| e == event).unwrap_or_default() as i64));
             }
             if !NOT_YET.contains(&name.as_str()) {
-                let known: Vec<_> = SimEvent::ALL.iter().map(|e| e.name()).collect();
+                let known: Vec<_> = Event::all().map(Event::name).collect();
                 return Err(format!("there is no event \"{name}\" (the events: {})", known.join(", ")));
             }
             if !s.skip_unsupported {
@@ -96,7 +90,7 @@ impl Callback for On {
         if l.type_of(-1) == LUA_TNIL {
             return 0;
         }
-        let event = SimEvent::ALL[l.to_integer(-1) as usize];
+        let Some(event) = Event::all().nth(l.to_integer(-1) as usize) else { return 0 };
         l.push_value(2);
         let function = l.ref_registry();
         let kept = answer(l, |s| {
@@ -184,10 +178,10 @@ macro_rules! game_ops {
 impl<'a> Job<'a> {
     fn in_game(&self, what: &str) -> Done<GameCall<'a>> {
         self.game.ok_or_else(|| match self.session.borrow().cause {
-            Some(cause) => format!("{what}: no game runs when {} is asked", cause.name()),
             None => {
                 format!("{what} while the mod's scripts first run: it is a running game's, for the handler of an event")
             }
+            Some(cause) => format!("{what} in the handler of {}: no game runs", cause.name()),
         })
     }
 
@@ -207,9 +201,12 @@ impl<'a> Job<'a> {
         if game.changes {
             return Ok(());
         }
+        let why = match game.cause {
+            Cause::Event(Event::View(_)) => "that is of what this machine shows",
+            _ => "the interface asks that question too",
+        };
         Err(format!(
-            "{what} in the handler of {}: the interface asks that question too, so its handlers change nothing (the \
-             players' games would differ)",
+            "{what} in the handler of {}: {why}, so its handlers change nothing (the players' games would differ)",
             game.cause.name()
         ))
     }
@@ -242,7 +239,7 @@ fn player_of(a: &Args) -> Done<PlayerNumber> {
     }
 }
 
-const METHODS: [(&str, Function); 13] = [
+const METHODS: [(&str, Function); 14] = [
     ("researched", Function::new::<InGame<Researched>>()),
     ("tech_shown", Function::new::<InGame<TechShown>>()),
     ("available", Function::new::<InGame<Available>>()),
@@ -256,6 +253,7 @@ const METHODS: [(&str, Function); 13] = [
     ("add_tag", Function::new::<InGame<AddTag>>()),
     ("give_trait", Function::new::<InGame<GiveTrait>>()),
     ("replace_unit", Function::new::<InGame<ReplaceUnit>>()),
+    ("texture_layer", Function::new::<InGame<PlayerLayer>>()),
 ];
 
 game_ops! {
@@ -288,7 +286,6 @@ game_ops! {
             "computer" => Out::Bool(facts()?.computer),
             "epoch" => Out::Whole(facts()?.epoch.into()),
             "tags" => Out::Texts(game.tags(player)),
-            "texture_layer" => return Err("player:texture_layer(): this game does not have it yet".to_string()),
             _ => {
                 let methods: Vec<_> = METHODS.iter().map(|(word, _)| *word).collect();
                 return Err(format!(
@@ -366,6 +363,23 @@ game_ops! {
         let what = "player:replace_unit(from, to)";
         let (from, to) = (job.unit_type(a.value(1), what)?, job.unit_type(a.value(2), what)?);
         job.change(player_of(a)?, what, Change::ReplaceUnit { from, to }).map(|_| Out::Nil)
+    }
+    /// `player:texture_layer("skin", { color = "#8d5524" })`; false: the player has none of that name; nil: as
+    /// declared again.
+    PlayerLayer(job, a) {
+        let what = "player:texture_layer(name, { color = ... })";
+        let name = layer_name(a.value(1), what)?;
+        let choice = match a.value(2) {
+            Arg::Nil => LayerChoice::Declared,
+            Arg::Bool(false) => LayerChoice::Hidden,
+            options @ Arg::Table(_) => {
+                let things = &mut job.session.borrow_mut().things;
+                let layer = things.layer(a.value(1), options, what)?;
+                things.layer_in_numbers(&layer)?.map_or(LayerChoice::Hidden, LayerChoice::Laid)
+            }
+            _ => return Err(format!("{what} takes a table, false (none) or nil (as the traits say)")),
+        };
+        job.change(player_of(a)?, what, Change::TextureLayer { name, choice }).map(|_| Out::Nil)
     }
 
     // ---- the mod's values in the game

@@ -178,7 +178,7 @@ def gate():
     print("== sim-locks", flush=True)
     if subprocess.run([sys.executable, "-I", ROOT / "tools" / "port" / "sim_locks.py"]).returncode:
         sys.exit("rust gate: sim-locks failed")
-    steps = [("test", ["test", "--workspace"]),
+    steps = [("test", ["test", "--workspace", "--no-fail-fast"]),
              ("standalone replay", ["run", "--locked", "-p", "ee_sim", "--example", "standalone_physics"]),
              ("clippy", ["clippy", "--workspace", "--no-deps", "--all-targets", "--", "-D", "warnings"]),
              ("rustfmt", ["fmt", "--check", *fmt_packages()])]

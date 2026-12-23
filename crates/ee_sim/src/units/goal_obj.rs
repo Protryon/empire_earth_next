@@ -451,16 +451,14 @@ impl GoalSeed {
                 return Some(goal);
             }
             Self::TownPatrol(group) => {
-                let last = world.patrol_groups().get(group).and_then(|r| r.points().last().copied());
-                let target = last.and_then(UnitHandle::from_u64);
+                let target = world.patrol_groups().get(group).and_then(|r| r.points().last().copied());
                 return Self::PatrolRoute { group: Some(group), target }.insert_in(world, arg);
             }
             Self::CopyPatrol(patrol) => {
                 let group = patrol.group_handle();
-                let target = group.and_then(|group| world.patrol_groups().get(group)).and_then(|route| {
-                    let point = UnitHandle::opt_u64(patrol.target_handle());
-                    UnitHandle::from_u64(route.adjacent_to(world.units(), point, false))
-                });
+                let target = group
+                    .and_then(|group| world.patrol_groups().get(group))
+                    .and_then(|route| route.adjacent_to(world.units(), patrol.target_handle(), false));
                 return Self::PatrolRoute { group, target }.insert_in(world, arg);
             }
             Self::PatrolRoute { group, target } => {
@@ -608,7 +606,7 @@ impl GoalMutation for (GoalId, GoalLinks) {
 }
 
 pub(super) fn retain_saved(world: &mut World, id: u32, lookup: super::ffi::UnitLookup) -> Option<UnitHandle> {
-    let handle = UnitHandle::from_raw(lookup.resolve_in(world, id));
+    let handle = lookup.resolve_in(world, id);
     super::step::UnitStep::for_tick(world, handle).retain();
     handle
 }
@@ -1504,10 +1502,10 @@ mod tests {
         use crate::combat::goal_heal::{EeCombatHealGoal, GOAL_HEAL_UNIT};
         let mut world = World::new();
         world.goals_mut().enable_fixture_orders();
-        let (parent, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
-        let (part, child) = world.units_mut().insert(Box::new(crate::world::Unit::new(false)), false);
+        let (parent, handle) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), false);
+        let (part, child) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(false)), false);
         world.units_mut().get_mut(part).unwrap().unit.mComplexUnit = Some(parent);
-        world.unit_ids.register(41, child as usize);
+        world.unit_ids.register(41, child);
         let goal = world.goals_mut().alloc(GOAL_HEAL_UNIT, false, 0);
         let version = crate::units::dop_repair::Version { major: 1, minor: 0 };
         for (target, status) in [(43, 3), (41, 0)] {
@@ -1519,10 +1517,10 @@ mod tests {
             };
             world.goals_mut().set_kind_state(goal, crate::world::GoalKind::Heal(saved));
             assert_eq!(GoalLinks::repair_queued(&mut world, goal, version), Some(status));
-            let expected = if status == 0 { handle } else { 0 };
+            let expected = (status == 0).then_some(handle);
             assert_eq!(
                 GoalRecord::in_world(&world, goal).heal(),
-                EeCombatHealGoal { target: UnitHandle::from_u64(expected), saved: None, ..saved }
+                EeCombatHealGoal { target: expected, saved: None, ..saved }
             );
         }
         assert_eq!(world.units().holders(parent), Some(2));
@@ -1537,7 +1535,7 @@ mod tests {
         let mut add = || {
             let mut carrier = Box::new(crate::world::Unit::new(true));
             carrier.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-            let (key, handle) = world.units_mut().insert(carrier, true);
+            let (key, handle) = world.units_mut().insert_unit(carrier, true);
             world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
             (key, handle)
         };
@@ -1546,10 +1544,10 @@ mod tests {
         let id = 0x0100_0007;
         world.units_mut().get_mut(loaded).unwrap().rts.mUnitID = id;
         let mut player = Box::new(crate::world::Player::new());
-        player.buckets[7].first = saved as usize;
+        player.buckets[7].first = Some(saved);
         player.buckets[7].count = 1;
         world.set_player(crate::ids::PlayerId::new(1).unwrap(), player);
-        world.unit_ids.register(id, live as usize);
+        world.unit_ids.register(id, live);
         let holders = world.units().holders(loaded).unwrap();
         let live_holders = world.units().holders(registered).unwrap();
         let (first, pending) =
@@ -1568,7 +1566,7 @@ mod tests {
         {
             let record = world.goals().get(goal).unwrap();
             let crate::world::GoalKind::Unload(u) = &record.state else { panic!("expected unload state") };
-            assert_eq!((u.transport(), u.destination(), record.b1c), (UnitHandle::from_u64(transport), tile, arg));
+            assert_eq!((u.transport(), u.destination(), record.b1c), (Some(transport), tile, arg));
         }
         assert_eq!(world.units().holders(loaded), Some(holders + 2));
         assert_eq!(world.units().holders(registered), Some(live_holders + 1));
@@ -1610,17 +1608,13 @@ mod tests {
             patient.rts.mUnitID = 41;
             patient.physical_model.location.m[0][3] = -0.;
             patient.physical_model.location.m[1][3] = 8.5;
-            let (id, target) = world.units_mut().insert(patient, false);
+            let (id, target) = world.units_mut().insert_unit(patient, false);
             let heal = world.goals_mut().alloc(GOAL_HEAL_UNIT, false, 0);
             let attack = world.goals_mut().alloc(GOAL_ATTACK_UNIT, false, 0);
             world.goals_mut().get_mut(attack).unwrap().path_attempts = i32::MAX;
             world.goals_mut().set_kind_state(
                 heal,
-                GoalKind::Heal(EeCombatHealGoal {
-                    target: UnitHandle::from_u64(target),
-                    elapsed: 11,
-                    ..Default::default()
-                }),
+                GoalKind::Heal(EeCombatHealGoal { target: Some(target), elapsed: 11, ..Default::default() }),
             );
             let link = GoalLink::read(world, Some(heal));
             let point = link.prepare(GoalAction::Location);
@@ -1722,7 +1716,7 @@ mod tests {
         let id = world.goals_mut().alloc(GOAL_LOCATION, true, 0);
         let mut unit = Box::new(crate::world::Unit::new(true));
         unit.complex.mGoalState = Some(id);
-        let (key, handle) = world.units_mut().insert(unit, false);
+        let (key, handle) = world.units_mut().insert_unit(unit, false);
         let call = UnitStep::new(&mut world, handle, false).current_goal_call(GoalAction::Work);
         world.goals_mut().remove(id);
         let other = world.goals_mut().alloc(GOAL_GATHER, true, 0);
@@ -1743,14 +1737,14 @@ mod tests {
         let goal = world.goals_mut().alloc(GOAL_LOCATION, false, 123);
         let mut unit = Box::new(crate::world::Unit::new(true));
         unit.complex.mGoalState = Some(goal);
-        let (_, handle) = world.units_mut().insert(unit, false);
+        let (_, handle) = world.units_mut().insert_unit(unit, false);
         world.goals_mut().get_mut(goal).unwrap().start_time = 42;
-        start_current(&mut world, UnitHandle::from_u64(handle).unwrap());
+        start_current(&mut world, handle);
         assert_eq!(goal_start_time_in(&world, goal), 0);
         world.goals_mut().remove(goal);
         let other = world.goals_mut().alloc(GOAL_LOCATION, false, 321);
         world.goals_mut().get_mut(other).unwrap().start_time = 17;
-        start_current(&mut world, UnitHandle::from_u64(handle).unwrap());
+        start_current(&mut world, handle);
         assert_eq!(goal_start_time_in(&world, other), 17);
     }
 
@@ -1816,10 +1810,10 @@ mod tests {
         world.units_mut().name(&mut shipyard);
         crate::units::goals::grow_unit_goal_queues(&mut shipyard, 3);
         shipyard.owned_goal_queue_mut(2).unwrap().goals.push(Some(goal));
-        let (_, unit) = world.units_mut().insert(shipyard, false);
+        let (_, unit) = world.units_mut().insert_unit(shipyard, false);
         for (index, expected) in [(0, false), (2, true)] {
             let order = CloneOrder { goal: Some(goal), dispatch_missing: false };
-            let (clone, append) = (order, Some((UnitHandle::from_u64(unit).unwrap(), index))).prepare_in(&mut world);
+            let (clone, append) = (order, Some((unit, index))).prepare_in(&mut world);
             assert_eq!(append, expected);
             assert!(matches!(clone,Some(PreparedClone::Copied(copy)) if copy!=goal));
         }
@@ -2197,7 +2191,7 @@ mod tests {
                 u.unit.mUnitClass = Some(cid);
                 u.complex.mGoalState = Some(goal);
                 u.complex.mCommand = Some(crate::units::script::fixture_command(w, 11002));
-                let (uid, uh) = w.units_mut().insert(u, true);
+                let (uid, uh) = w.units_mut().insert_unit(u, true);
                 w.units_mut().get_mut(uid).unwrap().unit.mComplexUnit = Some(uid);
                 (goal, uh)
             });
@@ -2210,18 +2204,8 @@ mod tests {
         let second: &dyn crate::world::game_hooks::GameWorld = &second_cell;
 
         let prepared_a = first.inspect(|w| GoalLink::read(w, Some(goal_a)).prepare(GoalAction::Step));
-        first.update(|sim_world| {
-            prepared_a.invoke_in(first, GoalArgs::Unit(crate::ids::UnitHandle::from_u64(unit_a)), sim_world)
-        });
-        second.update(|sim_world| {
-            invoke_in(
-                second,
-                goal_b,
-                GoalAction::Step,
-                GoalArgs::Unit(crate::ids::UnitHandle::from_u64(unit_b)),
-                sim_world,
-            )
-        });
+        first.update(|sim_world| prepared_a.invoke_in(first, GoalArgs::Unit(Some(unit_a)), sim_world));
+        second.update(|sim_world| invoke_in(second, goal_b, GoalAction::Step, GoalArgs::Unit(Some(unit_b)), sim_world));
 
         let mut io_a = EeUnitsGoalIo::default();
         let mut io_b = EeUnitsGoalIo::default();
@@ -2273,7 +2257,7 @@ mod tests {
                     u.rts.mTileX = tx;
                     u.rts.mTileY = ty;
                     u.unit.mUnitClass = Some(cid);
-                    let (id, handle) = w.units_mut().insert(u, true);
+                    let (id, handle) = w.units_mut().insert_unit(u, true);
                     w.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
                     handle
                 };
@@ -2314,30 +2298,20 @@ mod tests {
         assert_eq!(loc_a, loc_b);
         assert_eq!(goal_base(loc_a, sim_world), None);
 
-        let gather_a = first.update(|sim_world| {
-            gather_in(first, true, UnitHandle::from_u64(res_a), UnitHandle::from_u64(sto_a), sim_world)
-        });
-        let gather_b = second.update(|sim_world| {
-            gather_in(second, false, UnitHandle::from_u64(res_b), UnitHandle::from_u64(sto_b), sim_world)
-        });
+        let gather_a = first.update(|sim_world| gather_in(first, true, Some(res_a), Some(sto_a), sim_world));
+        let gather_b = second.update(|sim_world| gather_in(second, false, Some(res_b), Some(sto_b), sim_world));
         assert_eq!(gather_a, gather_b);
 
-        let mut list_a = vec![UnitHandle::from_u64(pax_a).unwrap()];
-        let mut list_b = vec![UnitHandle::from_u64(pax_b).unwrap()];
-        let load_a = first.update(|sim_world| {
-            new_load_in(first, GOAL_LOAD_TRANSPORT, true, UnitHandle::from_u64(tr_a), &mut list_a, sim_world)
-        });
-        let load_b = second.update(|sim_world| {
-            new_load_in(second, GOAL_LOAD_TRANSPORT, false, UnitHandle::from_u64(tr_b), &mut list_b, sim_world)
-        });
+        let mut list_a = vec![pax_a];
+        let mut list_b = vec![pax_b];
+        let load_a =
+            first.update(|sim_world| new_load_in(first, GOAL_LOAD_TRANSPORT, true, Some(tr_a), &mut list_a, sim_world));
+        let load_b = second
+            .update(|sim_world| new_load_in(second, GOAL_LOAD_TRANSPORT, false, Some(tr_b), &mut list_b, sim_world));
         assert_eq!(load_a, load_b);
 
-        let patrol_a = first.update(|sim_world| {
-            patrol_in(first, true, PatrolGroupId::from_raw(route_a), UnitHandle::from_u64(res_a), sim_world)
-        });
-        let patrol_b = second.update(|sim_world| {
-            patrol_in(second, false, PatrolGroupId::from_raw(route_b), UnitHandle::from_u64(res_b), sim_world)
-        });
+        let patrol_a = first.update(|sim_world| patrol_in(first, true, Some(route_a), Some(res_a), sim_world));
+        let patrol_b = second.update(|sim_world| patrol_in(second, false, Some(route_b), Some(res_b), sim_world));
         assert_eq!(patrol_a, patrol_b);
 
         let explore_a = first.update(|sim_world| explore_in(first, true, sim_world));
@@ -2356,7 +2330,7 @@ mod tests {
             assert_eq!(location_goal_of_in(w, loc_a).location, [4.5, 5.5, 6.5]);
             assert!(location_goal_of_in(w, loc_a).group_movement);
             assert_eq!(goal_location_yaw_any_in(w, loc_a), 0.25);
-            assert_eq!(gather_units_in(w, gather_a), (UnitHandle::from_u64(res_a), UnitHandle::from_u64(sto_a)));
+            assert_eq!(gather_units_in(w, gather_a), (Some(res_a), Some(sto_a)));
             assert!(!is_valid_in(w, load_a));
             assert_eq!(load_unit_tile_in(w, load_a), [0, 0]);
         });
@@ -2366,27 +2340,15 @@ mod tests {
             assert_eq!(goal_location_point_any_in(w, loc_b).x, 9.0);
             assert!(!location_goal_of_in(w, loc_b).group_movement);
             assert_eq!(goal_location_yaw_any_in(w, loc_b), 1.5);
-            assert_eq!(gather_units_in(w, gather_b), (UnitHandle::from_u64(res_b), UnitHandle::from_u64(sto_b)));
+            assert_eq!(gather_units_in(w, gather_b), (Some(res_b), Some(sto_b)));
         });
 
         // Dispatch mutations through invoke_in / invoke_io_in touch only the specified owner.
         first.update(|sim_world| {
-            invoke_in(
-                first,
-                gather_a,
-                GoalAction::GatherSetStorage,
-                GoalArgs::Unit(crate::ids::UnitHandle::from_u64(alt_a)),
-                sim_world,
-            )
+            invoke_in(first, gather_a, GoalAction::GatherSetStorage, GoalArgs::Unit(Some(alt_a)), sim_world)
         });
         first.update(|sim_world| {
-            invoke_in(
-                first,
-                load_a,
-                GoalAction::LoadAddUnit,
-                GoalArgs::Unit(crate::ids::UnitHandle::from_u64(extra_a)),
-                sim_world,
-            )
+            invoke_in(first, load_a, GoalAction::LoadAddUnit, GoalArgs::Unit(Some(extra_a)), sim_world)
         });
         let mut tile_io = EeUnitsGoalIo::default();
         tile_io.i[0] = 13;
@@ -2402,23 +2364,19 @@ mod tests {
         let _ = alt_b;
         let _ = extra_b;
 
-        first.inspect(|w| {
-            assert_eq!(gather_units_in(w, gather_a), (UnitHandle::from_u64(res_a), UnitHandle::from_u64(alt_a)))
-        });
-        second.inspect(|w| {
-            assert_eq!(gather_units_in(w, gather_b), (UnitHandle::from_u64(res_b), UnitHandle::from_u64(sto_b)))
-        });
+        first.inspect(|w| assert_eq!(gather_units_in(w, gather_a), (Some(res_a), Some(alt_a))));
+        second.inspect(|w| assert_eq!(gather_units_in(w, gather_b), (Some(res_b), Some(sto_b))));
         first.inspect(|w| assert_eq!(crate::units::load::passengers_in(w, load_a).len(), 2));
         second.inspect(|w| assert_eq!(crate::units::load::passengers_in(w, load_b).len(), 1));
         assert_eq!(
             first.update(|sim_world| invoke_in(first, patrol_a, GoalAction::PatrolTarget, GoalArgs::None, sim_world))
                 as u64,
-            res_a
+            res_a.raw_u64()
         );
         assert_eq!(
             second.update(|sim_world| invoke_in(second, patrol_b, GoalAction::PatrolTarget, GoalArgs::None, sim_world))
                 as u64,
-            res_b
+            res_b.raw_u64()
         );
 
         let mut out_a = EeUnitsGoalIo::default();
@@ -2441,11 +2399,11 @@ mod tests {
         assert_eq!(gather_copy_a, gather_copy_b);
         first.inspect(|w| {
             assert_eq!(location_goal_of_in(w, loc_copy_a).location, [4.5, 5.5, 6.5]);
-            assert_eq!(gather_units_in(w, gather_copy_a), (UnitHandle::from_u64(res_a), UnitHandle::from_u64(alt_a)));
+            assert_eq!(gather_units_in(w, gather_copy_a), (Some(res_a), Some(alt_a)));
         });
         second.inspect(|w| {
             assert_eq!(location_goal_of_in(w, loc_copy_b).location, [9.0, 8.0, 7.0]);
-            assert_eq!(gather_units_in(w, gather_copy_b), (UnitHandle::from_u64(res_b), UnitHandle::from_u64(sto_b)));
+            assert_eq!(gather_units_in(w, gather_copy_b), (Some(res_b), Some(sto_b)));
         });
 
         // Deleting in the first world retires only that world's goals, leaving equal handles in the second world live.
@@ -2457,7 +2415,7 @@ mod tests {
         second.inspect(|w| {
             assert_eq!(w.goals().len(), 7);
             assert_eq!(goal_kind_at_in(w, gather_b), GOAL_GATHER);
-            assert_eq!(gather_units_in(w, gather_b), (UnitHandle::from_u64(res_b), UnitHandle::from_u64(sto_b)));
+            assert_eq!(gather_units_in(w, gather_b), (Some(res_b), Some(sto_b)));
         });
     }
 
@@ -2500,13 +2458,10 @@ mod tests {
                 u.physical_model.location.m[0][3] = pos[0];
                 u.physical_model.location.m[1][3] = pos[1];
                 u.physical_model.location.m[2][3] = pos[2];
-                let (id, handle) = w.units_mut().insert(u, true);
+                let (id, handle) = w.units_mut().insert_unit(u, true);
                 let u_mut = w.units_mut().get_mut(id).unwrap();
                 u_mut.unit.mComplexUnit = Some(id);
-                u_mut.push_owned_goal_queue(Box::new(EeUnitsGoalQueue {
-                    unit: UnitHandle::from_u64(handle),
-                    ..Default::default()
-                }));
+                u_mut.push_owned_goal_queue(Box::new(EeUnitsGoalQueue { unit: Some(handle), ..Default::default() }));
                 handle
             });
             (cell, unit)
@@ -2585,36 +2540,18 @@ mod tests {
         assert_eq!(first.update(|sim_world| queued_goal_in(unit_a, 0, sim_world)), Some(auto_a));
         assert_eq!(second.update(|sim_world| queued_goal_in(unit_b, 0, sim_world)), Some(auto_b));
 
-        let call = first.update(|sim_world| {
-            GoalCall::queued(first, UnitHandle::from_u64(unit_a).unwrap(), (0, 1), GoalAction::Checksum, sim_world)
-        });
+        let call = first.update(|sim_world| GoalCall::queued(first, unit_a, (0, 1), GoalAction::Checksum, sim_world));
         assert_eq!(call.goal, Some(dest_a));
         assert_eq!(
             first.update(|sim_world| call.invoke_in(first, GoalArgs::None, sim_world)),
             first.update(|sim_world| invoke_in(first, dest_a, GoalAction::Checksum, GoalArgs::None, sim_world))
         );
         assert_eq!(
-            second
-                .update(|sim_world| GoalCall::queued(
-                    second,
-                    UnitHandle::from_u64(unit_b).unwrap(),
-                    (1, 0),
-                    GoalAction::Abandon,
-                    sim_world
-                ))
-                .goal,
+            second.update(|sim_world| GoalCall::queued(second, unit_b, (1, 0), GoalAction::Abandon, sim_world)).goal,
             None
         );
         assert_eq!(
-            second
-                .update(|sim_world| GoalCall::queued(
-                    second,
-                    UnitHandle::from_u64(unit_b).unwrap(),
-                    (0, 2),
-                    GoalAction::Abandon,
-                    sim_world
-                ))
-                .goal,
+            second.update(|sim_world| GoalCall::queued(second, unit_b, (0, 2), GoalAction::Abandon, sim_world)).goal,
             None
         );
 

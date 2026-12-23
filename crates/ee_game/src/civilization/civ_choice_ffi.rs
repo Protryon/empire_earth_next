@@ -3,13 +3,11 @@
 
 use crate::civilization::civ_choice::{self, ChoiceCalls, CivChoiceEvent, CivChoiceGame, FormHost};
 use crate::civilization::civ_whole_ffi::Host;
+use crate::iced_ui::ScreenId;
 use crate::ui_host::game_calls;
 use crate::ui_host::game_cpp::{Cpp, EeScreensShimText, Ffi};
 use ee_sim::tech::capture_rec::CivilizationFiles;
 use ee_sim::tech::civ_file::Civilization;
-
-/// Form 35 (`kFormPredefinedCiv`).
-const FORM_CIV_CHOICE: u32 = 35;
 
 impl CivChoiceGame for Host {
     fn civilizations(&mut self) -> (Vec<i32>, Vec<(i32, i32)>) {
@@ -28,7 +26,7 @@ pub(crate) fn dispatch(event: CivChoiceEvent, sim_world: &mut ee_sim::World) {
 
 /// The form pushed (`gUIManager->Push`): the screen on the screen stack, then its open event.
 pub(crate) fn push(sim_world: &mut ee_sim::World) {
-    crate::iced_ui::nav_push(FORM_CIV_CHOICE, sim_world);
+    crate::iced_ui::nav_push(ScreenId::CivChoice, sim_world);
     dispatch(CivChoiceEvent::Open, sim_world);
 }
 
@@ -75,7 +73,7 @@ impl ChoiceCalls<Host> for Ffi {
     }
     fn pop(&mut self, sim_world: &mut ee_sim::World) {
         // Cancel pops the choice immediately.
-        if crate::iced_ui::nav_top_form() == Some(FORM_CIV_CHOICE) {
+        if crate::iced_ui::nav_top() == Some(ScreenId::CivChoice) {
             crate::iced_ui::nav_pop(sim_world);
         }
     }

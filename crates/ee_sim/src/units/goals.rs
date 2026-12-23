@@ -1161,7 +1161,7 @@ impl RecordUpdate<UnitHandle> for &mut QueuePass {
                 AfterQueue::Passenger { building, refresh, rally } => {
                     if std::mem::take(refresh) {
                         refresh_both_in(world, unit);
-                        *rally = super::ucb_release::RallyOrder::first(world, unit.raw_u64());
+                        *rally = super::ucb_release::RallyOrder::first(world, Some(unit));
                         // A rally triggers a second main-queue clear. Let every
                         // destructor finish before sampling the exiting ID.
                         if rally.is_some() {
@@ -1882,8 +1882,8 @@ mod tests {
         let (old, new) = (make_unit(), make_unit());
         let timer = || (7, QueueCommand::Timer { index: 0, update: TimerUpdate::Extend { delay: 9 } });
         assert!(!timer().prepare_in(&mut world));
-        world.unit_ids.register(7, old as usize);
-        world.unit_ids.register(7, new as usize);
+        world.unit_ids.register(7, UnitHandle::from_u64(old));
+        world.unit_ids.register(7, UnitHandle::from_u64(new));
         assert!(timer().prepare_in(&mut world));
         let read = |u| with_queue_in(&world, u, 0, |q| q.timer.time).unwrap();
         assert_eq!((read(old), read(new)), (0, 9));
@@ -2289,7 +2289,7 @@ mod tests {
         assert!(world.goals().get(auto).is_some());
         use super::goal_obj::GoalMutation;
         let mut pass = QueuePass::new(0, Phase::Set { goal: Some(replacement), keep: false });
-        world.unit_ids.register(7, unit as usize);
+        world.unit_ids.register(7, UnitHandle::from_u64(unit));
         let mut missing = QueuePass::new(0, Phase::RequireQueue);
         let saved = (crate::units::unit_queries::SavedComplex(7), &mut missing).prepare_in(&mut world);
         assert!(saved.is_none());
@@ -2298,7 +2298,7 @@ mod tests {
         assert_eq!(recipient.raw_u64(), unit);
         assert!(matches!(pending, Some(Callback::Delete(_))));
         let other = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false).1;
-        world.unit_ids.register(7, other as usize);
+        world.unit_ids.register(7, UnitHandle::from_u64(other));
         assert!(world.goals().get(auto).is_none());
         let u = world.units_mut().get_mut(id).unwrap();
         assert!(u.complex.mActiveGoal.is_none());

@@ -6,7 +6,7 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use crate::ids::UnitClassHandle;
+use crate::ids::{UnitClassHandle, UnitHandle};
 use crate::units::uc_body::*;
 use crate::units::uc_create::*;
 use ee_base::math::transform::RotationOrder;
@@ -40,31 +40,43 @@ pub trait ParatroopHost: UcHost + PathToward {
     fn create_plane(
         &mut self,
         class: Option<UnitClassHandle>,
-        creator: u64,
+        creator: Option<UnitHandle>,
         t: &GeTransformation,
         sim_world: &mut crate::World,
-    ) -> u64;
-    fn unload_goal(&mut self, plane: u64, tile: [i32; 2], sim_world: &mut crate::World) -> crate::ids::GoalId;
+    ) -> Option<UnitHandle>;
+    fn unload_goal(
+        &mut self,
+        plane: Option<UnitHandle>,
+        tile: [i32; 2],
+        sim_world: &mut crate::World,
+    ) -> crate::ids::GoalId;
 }
 #[cfg(test)]
 pub trait TileHost: UcHost {
-    fn tile_status(&self, unit: u64) -> ([i32; 2], bool);
-    fn tile_membership(&mut self, tile: u64, unit: u64, add: bool);
+    fn tile_status(&self, unit: Option<UnitHandle>) -> ([i32; 2], bool);
+    fn tile_membership(&mut self, tile: u64, unit: Option<UnitHandle>, add: bool);
 }
 #[cfg(test)]
 pub trait UcgRust {
-    fn initialize_health(&mut self, unit: u64);
-    fn hull(&self, unit: u64) -> Hull;
-    fn waypoints(&self, unit: u64) -> (usize, [f32; 3]);
+    fn initialize_health(&mut self, unit: Option<UnitHandle>);
+    fn hull(&self, unit: Option<UnitHandle>) -> Hull;
+    fn waypoints(&self, unit: Option<UnitHandle>) -> (usize, [f32; 3]);
 }
 pub trait PathToward {
     /// `ee_units_mv_path_toward(unit, from, to, snap)`
-    fn path_toward(&mut self, unit: u64, from: [f32; 3], to: [f32; 3], snap: bool, sim_world: &mut crate::World);
+    fn path_toward(
+        &mut self,
+        unit: Option<UnitHandle>,
+        from: [f32; 3],
+        to: [f32; 3],
+        snap: bool,
+        sim_world: &mut crate::World,
+    );
 }
 
 /// Walk the footprint from its own tile, even for a size-zero class.
 #[cfg(test)]
-fn footprint<H: TileHost + ?Sized>(h: &mut H, unit: u64, add: bool, size: i32, [x, y]: [i32; 2]) {
+fn footprint<H: TileHost + ?Sized>(h: &mut H, unit: Option<UnitHandle>, add: bool, size: i32, [x, y]: [i32; 2]) {
     let (end_x, end_y) = (x.wrapping_add(size), y.wrapping_add(size));
     let tile = h.tile_at([x, y]);
     if tile != 0 {
@@ -89,7 +101,7 @@ fn footprint<H: TileHost + ?Sized>(h: &mut H, unit: u64, add: bool, size: i32, [
 pub fn ambient_tiles<H: TileHost + ?Sized>(
     h: &mut H,
     class: Option<UnitClassHandle>,
-    unit: u64,
+    unit: Option<UnitHandle>,
     add: bool,
     sim_world: &mut crate::World,
 ) {
@@ -104,7 +116,7 @@ pub fn ambient_tiles<H: TileHost + ?Sized>(
 pub fn resource_add<H: TileHost + ?Sized>(
     h: &mut H,
     class: Option<UnitClassHandle>,
-    unit: u64,
+    unit: Option<UnitHandle>,
     sim_world: &mut crate::World,
 ) {
     let size = h.class_profile(class, sim_world).tile_size;
@@ -119,7 +131,7 @@ pub fn resource_add<H: TileHost + ?Sized>(
 pub fn resource_created<H: UcHost + UcgRust + ?Sized>(
     h: &mut H,
     class: Option<UnitClassHandle>,
-    unit: u64,
+    unit: Option<UnitHandle>,
     sim_world: &mut crate::World,
 ) {
     UcgRust::initialize_health(h, unit);
@@ -130,16 +142,16 @@ pub fn resource_created<H: UcHost + UcgRust + ?Sized>(
 pub fn land_created<H: UcHost + ?Sized>(
     h: &mut H,
     class: Option<UnitClassHandle>,
-    unit: u64,
+    unit: Option<UnitHandle>,
     sim_world: &mut crate::World,
 ) {
-    base_unit_created(&mut *h, class, crate::ids::UnitHandle::from_u64(unit), sim_world);
+    base_unit_created(&mut *h, class, unit, sim_world);
     #[cfg(not(test))]
     h.edit_unit(unit, UnitEdit::LandResources(class), sim_world);
     #[cfg(test)]
     {
         h.edit_unit(unit, UnitEdit::ResourceFrom(class), sim_world);
-        if h.unit_type_id(crate::ids::UnitHandle::from_u64(unit), sim_world) == UNIT_TYPE_RADIO_MAN {
+        if h.unit_type_id(unit, sim_world) == UNIT_TYPE_RADIO_MAN {
             h.edit_unit(unit, UnitEdit::PowerFromClass, sim_world);
         }
     }
@@ -158,7 +170,7 @@ pub(crate) fn approach_tile([x, mut y]: [i32; 2], mut exists: impl FnMut(i32, i3
 pub fn call_paratroop_plane<H: ParatroopHost + ?Sized>(
     h: &mut H,
     _class: Option<UnitClassHandle>,
-    unit: u64,
+    unit: Option<UnitHandle>,
     [x, y]: [i32; 2],
     sim_world: &mut crate::World,
 ) {
@@ -175,28 +187,28 @@ pub fn call_paratroop_plane<H: ParatroopHost + ?Sized>(
         sim_world,
     );
     let mut target = [0.0f32; 3];
-    let goal = h.current_goal(crate::ids::UnitHandle::from_u64(unit), sim_world);
+    let goal = h.current_goal(unit, sim_world);
     h.read_goal_location(goal, &mut target, sim_world);
     let unload = h.unload_goal(plane, [target[0] as i32, target[1] as i32], sim_world);
-    h.queue_goal(crate::ids::UnitHandle::from_u64(plane), Some(unload), sim_world);
+    h.queue_goal(plane, Some(unload), sim_world);
     h.edit_unit(plane, UnitEdit::FlightTime(1_000_000), sim_world);
     let start = [t.m[0][3], t.m[1][3], t.m[2][3]];
     h.path_toward(plane, start, target, true, sim_world);
-    h.start_unit_action(crate::ids::UnitHandle::from_u64(plane), ACTION_FLY, sim_world);
-    h.unit_action_changed(crate::ids::UnitHandle::from_u64(plane), sim_world);
+    h.start_unit_action(plane, ACTION_FLY, sim_world);
+    h.unit_action_changed(plane, sim_world);
 }
 
 /// `NavalUnitCreated(unit)`: a new ship at sea level (z 0), with the class's resource type and amount.
 pub fn naval_created<H: UcHost + ?Sized>(
     h: &mut H,
     class: Option<UnitClassHandle>,
-    unit: u64,
+    unit: Option<UnitHandle>,
     mut t: GeTransformation,
     sim_world: &mut crate::World,
 ) {
-    base_unit_created(&mut *h, class, crate::ids::UnitHandle::from_u64(unit), sim_world);
+    base_unit_created(&mut *h, class, unit, sim_world);
     t.m[2][3] = 0.0;
-    h.apply_transform(crate::ids::UnitHandle::from_u64(unit), &t.m, sim_world);
+    h.apply_transform(unit, &t.m, sim_world);
     h.edit_unit(unit, UnitEdit::ResourceFrom(class), sim_world);
 }
 
@@ -208,7 +220,7 @@ pub fn naval_created<H: UcHost + ?Sized>(
 pub fn naval_arrived<H: UcHost + UcgRust + ?Sized>(
     h: &mut H,
     _class: Option<UnitClassHandle>,
-    unit: u64,
+    unit: Option<UnitHandle>,
     value: f32,
     sim_world: &mut crate::World,
 ) -> bool {
@@ -217,12 +229,11 @@ pub fn naval_arrived<H: UcHost + UcgRust + ?Sized>(
         return true;
     }
     let (count, position) = h.waypoints(unit);
-    if h.tile_coords(crate::ids::UnitHandle::from_u64(unit), sim_world)
-        == [floor(position[0]) as i32, floor(position[1]) as i32]
+    if h.tile_coords(unit, sim_world) == [floor(position[0]) as i32, floor(position[1]) as i32]
         && (count > 1
             || hull.radius >= 2.0
-            || (h.queued_goal_at(crate::ids::UnitHandle::from_u64(unit), (0, 1), sim_world).is_some() && {
-                let goal = h.current_goal(crate::ids::UnitHandle::from_u64(unit), sim_world);
+            || (h.queued_goal_at(unit, (0, 1), sim_world).is_some() && {
+                let goal = h.current_goal(unit, sim_world);
                 goal.is_some() && h.goal_type(goal, sim_world) == GOAL_LOCATION
             }))
     {
@@ -235,10 +246,10 @@ pub fn naval_arrived<H: UcHost + UcgRust + ?Sized>(
 pub fn update_resource_unit<H: UcHost + ?Sized>(
     h: &mut H,
     _class: Option<UnitClassHandle>,
-    unit: u64,
+    unit: Option<UnitHandle>,
     sim_world: &mut crate::World,
 ) {
-    h.advance_orbitals(crate::ids::UnitHandle::from_u64(unit), sim_world);
+    h.advance_orbitals(unit, sim_world);
     h.finish_tick(unit.into(), None, Some(CommandTick::BodyOrResources), sim_world);
 }
 
@@ -253,10 +264,10 @@ pub(crate) mod game {
         fn create_plane(
             &mut self,
             class: Option<UnitClassHandle>,
-            creator: u64,
+            creator: Option<UnitHandle>,
             t: &GeTransformation,
             sim_world: &mut crate::World,
-        ) -> u64 {
+        ) -> Option<UnitHandle> {
             let unit = crate::units::uck_dispatch::game::create_unit_at(
                 self.records.owner,
                 class,
@@ -268,7 +279,7 @@ pub(crate) mod game {
             );
             let (plane, load) = self.map_records(
                 |world| {
-                    let plane = rec::complex_handle_in(world, unit as u64);
+                    let plane = rec::complex_of(world, unit);
                     let load = UnitView::from_world_handle(world, creator)
                         .and_then(|u| u.player_in(world))
                         .map(|p| crate::units::uca_air::CarrierLoad::read(world, plane, p.id() as i32));
@@ -281,13 +292,13 @@ pub(crate) mod game {
             }
             plane
         }
-        fn unload_goal(&mut self, plane: u64, tile: [i32; 2], sim_world: &mut crate::World) -> crate::ids::GoalId {
-            crate::units::uc_host_fwd::new_unload(
-                self.records.owner,
-                crate::ids::UnitHandle::from_u64(plane),
-                tile,
-                sim_world,
-            )
+        fn unload_goal(
+            &mut self,
+            plane: Option<UnitHandle>,
+            tile: [i32; 2],
+            sim_world: &mut crate::World,
+        ) -> crate::ids::GoalId {
+            crate::units::uc_host_fwd::new_unload(self.records.owner, plane, tile, sim_world)
         }
     }
 }

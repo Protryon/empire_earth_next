@@ -206,9 +206,9 @@ pub(crate) trait MouseHost: FormHost {
     /// The placement's `Cancel()`.
     fn cancel_placement(&mut self, world: &mut World);
     /// `GetEntityGroup(group)->GetIsEnabled()`.
-    fn entity_group_enabled(&mut self, group: i64) -> bool;
+    fn entity_group_enabled(&mut self, group: ControlGroup) -> bool;
     /// `SetEntityGroup(group)`.
-    fn select_entity_group(&mut self, group: i64, world: &mut World);
+    fn select_entity_group(&mut self, group: ControlGroup, world: &mut World);
     /// The camera's `ClearUnitA()` and `ClearUnitB()`.
     fn clear_camera_targets(&mut self, world: &mut World);
     /// The camera's `Follow(NULL, false, 1, 0, 0)`.
@@ -905,11 +905,11 @@ impl Modes {
         }
     }
 
-    /// The main panel's entity group back when it is off.
+    /// The unit's panel back when it is off.
     fn main_panel(&self, h: &mut impl MouseHost, world: &mut World) {
-        if !h.entity_group_enabled(1) {
-            h.set_current_group(0);
-            h.select_entity_group(1, world);
+        if !h.entity_group_enabled(ControlGroup::Unit) {
+            h.set_main_panel(MainPanel::Unit);
+            h.select_entity_group(ControlGroup::Unit, world);
         }
     }
 

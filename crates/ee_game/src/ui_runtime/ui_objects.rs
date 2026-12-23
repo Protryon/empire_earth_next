@@ -277,15 +277,6 @@ pub(crate) fn editor_form() -> Option<FormKey> {
     manager()?.editor_form()
 }
 
-/// Legacy host calls encode a missing form as zero.
-pub(crate) fn main_game_word() -> usize {
-    FormKey::word(main_game_form())
-}
-
-pub(crate) fn editor_word() -> usize {
-    FormKey::word(editor_form())
-}
-
 pub(crate) fn in_scenario_editor() -> bool {
     manager().is_some_and(|m| m.mInScenarioEditor.load(Ordering::Acquire))
 }

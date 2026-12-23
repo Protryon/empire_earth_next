@@ -5,7 +5,7 @@ use std::sync::atomic::Ordering;
 use crate::civilization::CivSource;
 use crate::sim_world::{ReleasedWorld, WorldCell};
 use crate::ui_host::game_cpp::{Cpp, Ffi};
-use crate::ui_runtime::ui_game::{lag_status, publish_lag_status, run, LoopHost};
+use crate::ui_runtime::ui_game::{lag_status, publish_lag_status, run, LoopHost, StartHost};
 use crate::ui_runtime::ui_game_calls::GameHost;
 use crate::ui_runtime::ui_objects::{self, UiSignal, UI};
 use ee_sim::World;
@@ -77,12 +77,23 @@ impl LoopHost for GameHost<'_, Ffi> {
     fn updating(&mut self) -> bool {
         UI.matching(self.ui).is_some_and(|ui| ui.is_updating())
     }
-    fn headless(&mut self) -> bool {
-        self.c.ug_sim_run()
+    fn pause_after_signal(&mut self) {
+        if !crate::rts::ge_direct::sim_mode() {
+            self.sleep(1);
+        }
     }
-    fn wait_signal(&mut self) {
-        // The lobby needs its rounds. In a game nobody watches, each round only takes the World from the simulation.
-        let limit = if crate::lobby::shell::driving() { 20 } else { 100 };
+    fn pause_after_pass(&mut self) {
+        if !crate::rts::ge_direct::sim_mode() {
+            return self.sleep(1);
+        }
+        crate::sim_driver::interface_passed();
+        // The menus and the lobby need their rounds. In a game nobody watches, each round only takes the World from the
+        // simulation.
+        let limit = match (self.c.ug_sim_run(), crate::lobby::shell::driving()) {
+            (false, _) => 1,
+            (true, true) => 20,
+            (true, false) => 100,
+        };
         self.ui.posts.wait(std::time::Duration::from_millis(limit));
     }
     fn receive(&mut self) -> Option<UiSignal> {
@@ -126,7 +137,7 @@ pub fn ee_screens_ui_show_lag_status(player: u32, lagging: bool, sim_world: &mut
     let current = crate::ui_runtime::world_stack::current_key();
     let main_game =
         current.is_some() && current == crate::ui_runtime::world_stack::form_by_id(crate::iced_ui::FORM_MAIN_GAME);
-    let lobby = !main_game && crate::iced_ui::nav_top_form() == Some(crate::iced_ui::FORM_RANDOM_MAP);
+    let lobby = !main_game && crate::iced_ui::nav_top() == Some(crate::iced_ui::ScreenId::RandomMap);
     let status = lag_status(main_game, lobby, player, lagging);
     let mut host = crate::menu::menus_ffi::Form::model();
     publish_lag_status(&mut host, status, sim_world);

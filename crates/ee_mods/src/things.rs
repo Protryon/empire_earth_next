@@ -3,7 +3,7 @@
 
 use crate::civilizations::Declarations;
 use crate::database::{epoch_name, epoch_row, Database, TECH_TREE, UNITS};
-use crate::kinds::{Kind, KindId, TECHNOLOGY_COSTS, UNIT_STATS};
+use crate::kinds::{word_of, Kind, KindId, TECHNOLOGY_COSTS, UNIT_STATS};
 use crate::strings::Strings;
 use crate::table::{holds_string_id, FieldId, ModTable, Serial, Slot, Value};
 
@@ -337,6 +337,44 @@ impl Things {
 
     // ---- writes
 
+    /// A value for a field, or a list of them, with numbers for the rows it names. A field that names rows of another
+    /// table takes a row itself, its name, or -1 for none also where it holds none as 4294967295; any other field of
+    /// whole numbers takes a row for its number. What is none of these stays as it is, for the field to take or refuse.
+    fn with_numbers(&mut self, row: RowRef, field: FieldId, value: &Arg, title: &str) -> Done<Arg> {
+        if let Arg::Table(entries) = value {
+            let numbered = entries.iter().map(|(key, v)| Ok((key.clone(), self.with_number(row, field, v, title)?)));
+            return numbered.collect::<Done<_>>().map(Arg::Table);
+        }
+        self.with_number(row, field, value, title)
+    }
+
+    fn with_number(&mut self, row: RowRef, field: FieldId, value: &Arg, title: &str) -> Done<Arg> {
+        let (t, _) = self.at(row)?;
+        // (an epoch's number is counted in different ways: `epoch` and `obsolete` take it)
+        let table = t.named_table(field).filter(|table| *table != "epochs");
+        let name = &t.name_at(field).script;
+        match (value, table) {
+            (Arg::Row(other), _) if t.takes_rows(field) => {
+                let (word, name) = (other.kind.get().word, name.clone());
+                if let Some(table) = table.filter(|table| *table != other.kind.get().table) {
+                    return Err(format!("{title}: {name}: a {word} where a {} belongs", word_of(table)));
+                }
+                let (t, place) = self.at(*other)?;
+                Ok(Arg::Number(t.row_number(place) as f64))
+            }
+            (Arg::Text(_), Some(table)) => {
+                let (name, other) = (name.clone(), value.text().unwrap_or_default());
+                let t = self.db.open(table)?;
+                let place = t.find_row(&other);
+                let place =
+                    place.ok_or_else(|| format!("{title}: {name}: there is no {} \"{other}\"", word_of(table)))?;
+                Ok(Arg::Number(t.row_number(place) as f64))
+            }
+            (Arg::Number(-1.0), Some(_)) => Ok(Arg::Number(t.no_row(field))),
+            _ => Ok(value.clone()),
+        }
+    }
+
     /// `thing.field = value`, and each field of a block.
     pub fn set(&mut self, row: RowRef, name: &str, value: &Arg) -> Done<()> {
         let title = self.title(row)?;
@@ -389,6 +427,7 @@ impl Things {
         if t.is(UNITS) && layout == "mUnitType" {
             self.check_unit_type(row, value, title)?;
         }
+        let value = &self.with_numbers(row, at, value, title)?;
         let (t, place) = self.at(row)?;
         if let Arg::Table(entries) = value {
             return Self::set_values(t, place, at, name, entries, title);
@@ -594,31 +633,55 @@ impl Things {
 
     pub fn list_set(&mut self, row: RowRef, field: FieldId, k: i64, value: &Arg) -> Done<()> {
         let title = self.title(row)?;
+        let value = self.with_number(row, field, value, &title)?;
         let (t, place) = self.at(row)?;
         let value = value.value(&title, &t.name_at(field).script)?;
         t.set(place, field, usize::try_from(k - 1).unwrap_or(usize::MAX), &value).map_err(|e| format!("{title}: {e}"))
     }
 
-    /// Adds a value at the trailing list's end, or takes the first one equal to it out.
-    pub fn list_change(&mut self, row: RowRef, field: FieldId, value: f64, append: bool) -> Done<()> {
-        let title = self.title(row)?;
-        let (t, place) = self.at(row)?;
-        let name = t.name_at(field).script.clone();
-        if !matches!(t.name_at(field).slot, Slot::List) {
-            return Err(format!("{title}: {name} is not a list that grows"));
+    /// The number that a value of a list stands for.
+    fn list_number(&mut self, row: RowRef, field: FieldId, value: &Arg, title: &str) -> Done<f64> {
+        match self.with_number(row, field, value, title)? {
+            Arg::Number(n) => Ok(n),
+            _ => Err("a list's value is a number".to_string()),
         }
-        let mut values = Vec::new();
+    }
+
+    fn list_numbers(&mut self, row: RowRef, field: FieldId) -> Done<Vec<f64>> {
+        let (t, place) = self.at(row)?;
+        let mut values = Vec::with_capacity(t.count(place, field));
         for k in 0..t.count(place, field) {
             if let Value::Number(n) = t.get(place, field, k)? {
                 values.push(n);
             }
         }
+        Ok(values)
+    }
+
+    /// The first place that holds the value, counted from 1.
+    pub fn list_find(&mut self, row: RowRef, field: FieldId, value: &Arg) -> Done<Option<usize>> {
+        let title = self.title(row)?;
+        let value = self.list_number(row, field, value, &title)?;
+        Ok(self.list_numbers(row, field)?.iter().position(|v| *v == value).map(|at| at + 1))
+    }
+
+    /// Adds a value at the trailing list's end, or takes the first one equal to it out.
+    pub fn list_change(&mut self, row: RowRef, field: FieldId, value: &Arg, append: bool) -> Done<()> {
+        let title = self.title(row)?;
+        let value = self.list_number(row, field, value, &title)?;
+        let (t, _) = self.at(row)?;
+        let name = t.name_at(field).script.clone();
+        if !matches!(t.name_at(field).slot, Slot::List) {
+            return Err(format!("{title}: {name} is not a list that grows"));
+        }
+        let mut values = self.list_numbers(row, field)?;
         if append {
             values.push(value);
         } else {
             let at = values.iter().position(|v| *v == value);
             values.remove(at.ok_or_else(|| format!("{title}: {name} does not hold that value"))?);
         }
+        let (t, place) = self.at(row)?;
         t.set_list(place, field, &values).map_err(|e| format!("{title}: {e}"))
     }
 

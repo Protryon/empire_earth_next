@@ -2,10 +2,12 @@
 
 use super::*;
 use crate::gfx::effect_beam::EeGfxBeamUnit;
+use crate::gfx::effect_file_mock::WordFile;
 use crate::gfx::effect_orbit::{EeGfxAnimation, EeGfxOrbital};
 use crate::gfx::effect_rising::{effect3d, effect3d_file};
 use crate::gfx::effect_state::SaveVersion;
 use crate::gfx::raster::{EeGfxModel, EeGfxTexture, LogRaster};
+use ee_base::fs::Error;
 use ee_base::math::types::GeVector;
 
 #[derive(Default)]
@@ -276,55 +278,6 @@ fn repair_reloads_and_copies_the_orbitals_again() {
     assert_eq!(r.orbit.orbitals.as_deref().unwrap().list.len(), 4);
 }
 
-#[derive(Default)]
-struct Words {
-    items: Vec<u32>,
-    at: usize,
-}
-
-impl EffectFile for Words {
-    fn is_open(&mut self) -> bool {
-        true
-    }
-    fn read_u32(&mut self, v: &mut u32) -> i32 {
-        let Some(&x) = self.items.get(self.at) else { return 3 };
-        self.at += 1;
-        *v = x;
-        0
-    }
-    fn read_i32(&mut self, v: &mut i32) -> i32 {
-        let mut x = 0;
-        let res = self.read_u32(&mut x);
-        *v = x as i32;
-        res
-    }
-    fn read_f32(&mut self, v: &mut f32) -> i32 {
-        let mut x = 0;
-        let res = self.read_u32(&mut x);
-        *v = f32::from_bits(x);
-        res
-    }
-    fn read_bool(&mut self, v: &mut bool) -> i32 {
-        let mut x = 0;
-        let res = self.read_u32(&mut x);
-        *v = x != 0;
-        res
-    }
-    fn write_u32(&mut self, v: u32) -> i32 {
-        self.items.push(v);
-        0
-    }
-    fn write_i32(&mut self, v: i32) -> i32 {
-        self.write_u32(v as u32)
-    }
-    fn write_f32(&mut self, v: f32) -> i32 {
-        self.write_u32(v.to_bits())
-    }
-    fn write_bool(&mut self, v: bool) -> i32 {
-        self.write_u32(v as u32)
-    }
-}
-
 #[test]
 fn the_goal_saves_its_time_left_after_the_icon() {
     let mut h = Host::default();
@@ -332,21 +285,24 @@ fn the_goal_saves_its_time_left_after_the_icon() {
     r.icon.age = 2.5;
     r.icon.follow_unit = true;
     r.icon.time_left = 90_000;
-    let mut f = Words::default();
-    assert_eq!(effect3d_file(EeGfxEffect3DOp::Save, 0, &mut r, &mut f, SaveVersion::default(), &mut h), 0);
+    let mut f = WordFile::default();
+    assert_eq!(effect3d_file(EeGfxEffect3DOp::Save, Ok(()), &mut r, &mut f, SaveVersion::default(), &mut h), Ok(()));
     assert_eq!(f.items, [2.5f32.to_bits(), 1, 90_000]);
     let mut back = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_GOAL);
-    assert_eq!(effect3d_file(EeGfxEffect3DOp::Load, 0, &mut back, &mut f, SaveVersion::default(), &mut h), 0);
+    assert_eq!(effect3d_file(EeGfxEffect3DOp::Load, Ok(()), &mut back, &mut f, SaveVersion::default(), &mut h), Ok(()));
     assert_eq!((back.icon.age, back.icon.follow_unit, back.icon.time_left), (2.5, true, 90_000));
     // the base's error stops both
-    let mut none = Words::default();
-    assert_eq!(effect3d_file(EeGfxEffect3DOp::Save, 3, &mut r, &mut none, SaveVersion::default(), &mut h), 3);
+    let mut none = WordFile::default();
+    assert_eq!(
+        effect3d_file(EeGfxEffect3DOp::Save, Err(Error::NotFound), &mut r, &mut none, SaveVersion::default(), &mut h),
+        Err(Error::NotFound)
+    );
     assert!(none.items.is_empty());
     // the icon writes no time left
     let mut icon = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_ICON);
     icon.icon.follow_unit = true;
-    let mut f = Words::default();
-    effect3d_file(EeGfxEffect3DOp::Save, 0, &mut icon, &mut f, SaveVersion::default(), &mut h);
+    let mut f = WordFile::default();
+    let _ = effect3d_file(EeGfxEffect3DOp::Save, Ok(()), &mut icon, &mut f, SaveVersion::default(), &mut h);
     assert_eq!(f.items.len(), 2);
     assert!(h.calls.is_empty());
 }

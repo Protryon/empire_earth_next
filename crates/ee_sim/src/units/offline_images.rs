@@ -6,8 +6,7 @@ use crate::{
     ids::{DoppelgangerId, SavedUnitId},
     units::{
         dop_file::{read_image, write_tail, NativeImage},
-        obj_fields::{DoppelgangerObj, EeUnitsComplexDopFields, EeUnitsDopFields},
-        player_objects::{HumanPlayerHandle, UnitPtrHandle},
+        obj_fields::{DoppelgangerObj, EeUnitsComplexDopFields, EeUnitsDopFields, ImageLink},
     },
     world::{unit::UnitsById, unit_class_fields::GraphicObjectHandle},
 };
@@ -15,7 +14,7 @@ use ee_base::fs::field_io::BufferIo;
 use std::collections::{BTreeMap, BTreeSet};
 
 fn source(world: &World, image: &DoppelgangerObj) -> Result<SavedUnitId> {
-    let unit = world.units().get_by_handle(image.base.mUnit.raw() as u64).ok_or("missing terrain image source")?;
+    let unit = world.units().get_by_handle(image.base.mUnit.live()).ok_or("missing terrain image source")?;
     Ok(SavedUnitId::new(unit.rts.mUnitID))
 }
 
@@ -107,7 +106,7 @@ impl Writer {
             }
             let (viewer, _) = world
                 .players()
-                .find(|(_, p)| p.as_handle() == image.base.mPlayer.raw() as u64)
+                .find(|(_, p)| image.base.mPlayer.live() == Some(p.handle()))
                 .ok_or("missing terrain image viewer")?;
             validate(anchor, image.complex_fields(), limit)?;
             self.bytes.extend(anchor.to_le_bytes());
@@ -231,8 +230,8 @@ impl Images {
             *count = count.checked_add(1).ok_or("too many terrain image holders")?;
             let base = EeUnitsDopFields {
                 mTile: (row.tile != u32::MAX).then_some(row.tile),
-                mUnit: UnitPtrHandle::from_raw(unit.as_handle() as usize),
-                mPlayer: HumanPlayerHandle::from_raw(viewer.as_handle() as usize),
+                mUnit: ImageLink::to(unit.key()),
+                mPlayer: ImageLink::Live(viewer.handle()),
                 mIsComplex: row.appearance.is_some(),
             };
             let complex = row.appearance.map(|(_, fields)| fields).unwrap_or_default();

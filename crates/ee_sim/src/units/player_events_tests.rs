@@ -458,25 +458,25 @@ fn alerts_resolve_owner_and_distinguish_a_projectile_from_a_converter() {
     let mut source = Box::new(Unit::new(true));
     source.rts.mTileX = -5;
     source.rts.mTileY = 6;
-    let (id, attacker) = w.units_mut().insert(source, false);
+    let (id, attacker) = w.units_mut().insert_unit(source, false);
     let text = UnitAlert::Text(19).prepare(&w, &victim).unwrap();
     assert_eq!((text.player, text.kind, text.text, text.from), (handle, 2, 19, (-10000, -10000)));
-    let damage = UnitAlert::Attack(attacker).prepare(&w, &victim).unwrap();
+    let damage = UnitAlert::Attack(Some(attacker)).prepare(&w, &victim).unwrap();
     assert_eq!((damage.tile, damage.from), ((7, 8), (7, 8)));
     assert_eq!(UnitAlert::Conversion(attacker).prepare(&w, &victim).unwrap().from, (-5, 6));
     let mut container = Box::new(Unit::new(true));
     container.rts.mTileX = 21;
     container.rts.mTileY = 22;
-    let carrier = w.units_mut().insert(container, false).0;
-    let owner = w.units_mut().insert(Box::new(Unit::new(true)), false).0;
+    let carrier = w.units_mut().insert_unit(container, false).0;
+    let owner = w.units_mut().insert_unit(Box::new(Unit::new(true)), false).0;
     w.units_mut().get_mut(owner).unwrap().complex.mContainer = Some(carrier);
     let u = w.units_mut().get_mut(id).unwrap();
     u.rts.mTileNode = crate::ids::TileNodeHandle::from_u64(id.to_raw());
     u.unit.mComplexUnit = Some(id);
     u.complex.mOwner = Some(owner);
-    assert_eq!(UnitAlert::Attack(attacker).prepare(&w, &victim).unwrap().from, (21, 22));
+    assert_eq!(UnitAlert::Attack(Some(attacker)).prepare(&w, &victim).unwrap().from, (21, 22));
     victim.rts.mTileX = -10000;
-    assert!(UnitAlert::Attack(attacker).prepare(&w, &victim).is_none());
+    assert!(UnitAlert::Attack(Some(attacker)).prepare(&w, &victim).is_none());
     assert!(UnitAlert::Conversion(attacker).prepare(&w, &victim).is_some());
     w.units_mut().remove(id);
     assert!(UnitAlert::Conversion(attacker).prepare(&w, &victim).is_none());
@@ -495,8 +495,9 @@ fn unit_alert_reserves_the_correct_list_and_defers_nested_messages() {
     unit.rts.mPlayer = Some(slot);
     unit.rts.mTileX = 10;
     unit.rts.mTileY = 11;
-    let (_, u) = w.units_mut().insert(unit, false);
-    assert!(UnitAlert::Conversion(0).begin(&mut w, u).is_none());
+    let (_, u) = w.units_mut().insert_unit(unit, false);
+    let missing = crate::ids::UnitHandle::fixture(usize::MAX);
+    assert!(UnitAlert::Conversion(missing).begin(&mut w, u).is_none());
     assert!(w.player(slot).unwrap().events.deferred.is_none());
     let (ListAccess::Owned { owner, mut list }, add) = UnitAlert::Text(4).begin(&mut w, u).unwrap() else {
         panic!("first event must own list")
@@ -591,7 +592,7 @@ fn shared_alert_sight_immediately_updates_only_the_published_terrain() {
         map
     };
     let published = world.install_map(make_map());
-    header.rts.mMap = published as usize;
+    header.rts.mMap = published.raw();
     // The editor may install another map while the RTS game is still published.
     world.install_map(make_map());
     let [local, ally] = [1, 2].map(|id| {
@@ -648,7 +649,6 @@ fn shared_alert_sight_immediately_updates_only_the_published_terrain() {
 
 #[test]
 fn flare_keeps_ally_order_across_callbacks_and_reserves_live_lists() {
-    use crate::units::player_lists::PlayerList;
     let mut world = crate::World::new();
     let mut player = || {
         let mut p = Box::new(crate::world::Player::new());
@@ -657,12 +657,12 @@ fn flare_keeps_ally_order_across_callbacks_and_reserves_live_lists() {
         world.register_unplaced_player(p)
     };
     let (sender, first, second) = (player(), player(), player());
-    let allies = &mut world.player_by_handle_mut(sender).unwrap().lists.as_mut().unwrap()[PlayerList::Allies];
-    allies.extend([first.raw_u64(), 0, second.raw_u64(), first.raw_u64()]);
+    let allies = &mut world.player_by_handle_mut(sender).unwrap().lists.as_mut().unwrap().allies;
+    allies.extend([first, second, first]);
     let flare = Flare { sender, tile: (5, 3), allies: None, notify: None };
     let (Some((ListAccess::Queued, add)), Some(mut flare)) = flare.reserve(&mut world) else { panic!("sender event") };
     assert_eq!(add.player, sender);
-    world.player_by_handle_mut(sender).unwrap().lists.as_mut().unwrap()[PlayerList::Allies].clear();
+    world.player_by_handle_mut(sender).unwrap().lists.as_mut().unwrap().allies.clear();
     for expected in [first, second, first] {
         let (Some((ListAccess::Queued, add)), Some(next)) = flare.reserve(&mut world) else { panic!("ally event") };
         assert_eq!((add.player, add.tile, add.force), (expected, (5, 3), true));
@@ -685,8 +685,8 @@ fn deferred_build_messages_follow_the_site_but_stay_with_the_builder() {
     site.rts.mPlayer = crate::ids::PlayerId::new(2);
     site.rts.mTileX = 8;
     site.rts.mTileY = 11;
-    let (_, handle) = world.units_mut().insert(site, false);
-    for (target, repair) in [(handle, false), (0, true)] {
+    let (_, handle) = world.units_mut().insert_unit(site, false);
+    for (target, repair) in [(Some(handle), false), (None, true)] {
         let mut batch = EventBatch::site(&world, owner, target, repair);
         assert!(batch.advance(&mut world).is_none());
     }
@@ -708,7 +708,7 @@ fn a_scenario_flare_and_a_unit_message_stay_in_their_original_order_during_reent
     u.rts.mPlayer = Some(slot);
     u.rts.mTileX = 8;
     u.rts.mTileY = 9;
-    let (_, unit) = world.units_mut().insert(u, false);
+    let (_, unit) = world.units_mut().insert_unit(u, false);
     assert!(EventBatch::scenario_flare(handle, (5, 7), Some(true)).advance(&mut world).is_none());
     assert!(EventBatch::unit(&mut world, unit, UnitAlert::Text(11)).advance(&mut world).is_none());
     let messages = world.player(slot).unwrap().events.deferred.as_ref().unwrap();

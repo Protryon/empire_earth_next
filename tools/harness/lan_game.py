@@ -14,8 +14,10 @@ instead of the LAN list. --lobby-only and --launch-holds capture the lobby's scr
 With --chat-smoke: a staging chat line each way.
 With --share-file saved: the host saves the game, both leave it and the host hosts another that plays the save. The
 joiner runs on a second stage without the save, so it can only have it from the host's pocket lobby.
+The joiner has another file of that name, which the game must keep under a new one.
 With --mods DIR both ends run with the mods in DIR (those with DefaultOn=1). --joiner-without-mods gives them to the
-host only: the run passes when the join is refused with a message.
+host only: the run passes when the join is refused with a message. --host-only-mods is the same for cosmetic mods, with
+which the game must be joined and stay in step.
 With --return-via-summary, the joiner exits through the pause menu and the post-game summary.
 Both the summary and the resumed LAN lobby must draw before the run passes (the joiner back on the LAN page, out of
 the game).
@@ -603,22 +605,27 @@ def mp_row_center(rect, height, count, current, target):
     return left + width // 2, y + 1 + (target - first) * line + line // 2
 
 
+def choose_mp_row(g, key, count, current, target):
+    """Clicks entry `target` of the staging room's list `ws_<key>`, which has `count` and shows `current`."""
+    widget = f'ws_{key}'
+    g.iclick(widget, f'open {key}')
+    fixture_game.wait_iced_synced(g, f'{key} list drawn')
+    st = g.state()
+    rect = next((w['rect'] for w in st['iced'].values() if w['key'] == widget), None)
+    window = fixture_driver.window_state(g)['window']
+    if not rect or not window:
+        raise RuntimeError(f'cannot locate {widget} in the staging window')
+    x, y = mp_row_center(rect, window[1], count, current, target)
+    fixture_game.lclick(g, st['form'], x, y, f'select {key}: entry {target}')
+
+
 def configure_mp_capture(g):
     """Choose the same match on any initial defaults, using the host's actual staging controls."""
     state = g.wait_net(lambda s: MP_SETTINGS.keys() <= s.keys(), 'the LAN launch settings', 30)
     for key, target in MP_SETTINGS.items():
         if state[key] == target:
             continue
-        widget = f'ws_{key}'
-        g.iclick(widget, f'open {key}')
-        fixture_game.wait_iced_synced(g, f'{key} list drawn')
-        st = g.state()
-        rect = next((w['rect'] for w in st['iced'].values() if w['key'] == widget), None)
-        window = fixture_driver.window_state(g)['window']
-        if not rect or not window:
-            raise RuntimeError(f'cannot locate {widget} in the staging window')
-        x, y = mp_row_center(rect, window[1], MP_ROWS[key], mp_row(key, state[key]), mp_row(key, target))
-        fixture_game.lclick(g, st['form'], x, y, f'select {key} {target}')
+        choose_mp_row(g, key, MP_ROWS[key], mp_row(key, state[key]), mp_row(key, target))
         state = g.wait_net(lambda s: s.get(key) == target, f'{key} set to {target}', 30)
         fixture_game.wait_iced_synced(g, f'{key} drawn')
     wait_mp_settings(g)
@@ -855,11 +862,11 @@ def add_computer(a, host, summary):
     host.capture('computer')
 
 
-def check_computer(summary, stages):
-    """The computer player of --computer played, and the machines did not part. (Both write a game log named by the
-    second into one stage: of two that start in the same one, one log is left.)"""
-    engines = [p.get('engine') for path in summary['game_logs'] for p in
-               fixture_driver.game_log_of(pathlib.Path(path))['players'].values() if p.get('kind') == 'computer']
+def check_computer(out, summary, stages):
+    """The computer player of --computer played on both machines, and they did not part. (Without a stage of its own
+    for the joiner, both write a log named by the second into one: then one may be left.)"""
+    engines = [p.get('engine') for path in sorted(out.rglob('game-*.log')) for p in
+               fixture_driver.game_log_of(path)['players'].values() if p.get('kind') == 'computer']
     summary['engines'] = engines
     if not engines or any(e != summary['computer'] for e in engines):
         raise RuntimeError(f'the computer players are {engines}, not {summary["computer"]}')
@@ -897,7 +904,10 @@ def share_saved_game(a, host, joiner, ends, out, summary, saves):
         net_return_via_summary(g)
     net_host_game(host, a.game_name + 'b')
     net_join_game(joiner, a.discovery_timeout)
-    joiner_shared.unlink(missing_ok=True)
+    own = b'the joiner\'s own file of that name'
+    joiner_shared.write_bytes(own)
+    kept = joiner_shared.with_name(f'{joiner_shared.stem} (2){joiner_shared.suffix}')
+    kept.unlink(missing_ok=True)
     rows = choose_saved_game(host, shared)
     for g in ends:
         g.wait_net(lambda s: s['file'] == 1, 'the saved game held', 120)
@@ -909,6 +919,8 @@ def share_saved_game(a, host, joiner, ends, out, summary, saves):
             raise RuntimeError(f'the launch did not write {path} from the room\'s file')
     if joiner_shared.read_bytes() != shared.read_bytes():
         raise RuntimeError(f'{joiner_shared} is not the host\'s {shared.name}')
+    if not kept.is_file() or kept.read_bytes() != own:
+        raise RuntimeError(f'the joiner\'s own {shared.name} is not kept as {kept.name}')
     again = summary['again'] = dict(saved=size, rows=rows)
     play(a, ends, out, again, 'again')
 
@@ -979,6 +991,78 @@ end)
 '''
 
 
+SCREEN_MOD = '''
+ee.text("lan_buy", "Buy")
+ee.text("lan_leave", "Leave")
+ee.text("lan_bought", "You have {1} food")
+ee.command("buy", function(player, food)
+    local p = ee.player(player)
+    local had = p:resource("food")
+    local paid = p:spend { food = food }
+    ee.log(string.format("BOUGHT player %d less %d paid %s food %d", player, had - p:resource("food"),
+        tostring(paid), food))
+end)
+ee.ui.form("LAN Market", { based_on = "Diplomacy Screen" })
+local function control(name, block)
+    block.based_on, block.form = "D OK Button", "LAN Market"
+    ee.ui.control(name, block)
+end
+control("lan_market_title", { control_type = 15, top_offset = 0.4, bottom_offset = 0.44 })
+control("lan_market_buy", { string_table_begin = "lan_buy", top_offset = 0.5, bottom_offset = 0.54 })
+control("lan_market_leave", { string_table_begin = "lan_leave" })
+local function show_food()
+    ee.ui.text("lan_market_title", "lan_bought", ee.player(ee.ui.player()):resource("food"))
+end
+ee.ui.on("LAN Market", "open", show_food)
+ee.ui.on("LAN Market", "command", function() ee.log("HEARD") show_food() end)
+ee.ui.on("lan_market_buy", "click", function() ee.ui.send("buy", 13) end)
+ee.ui.on("lan_market_leave", "click", function() ee.ui.close("LAN Market") end)
+local is_open = false
+ee.on("frame_shown", function() if not is_open then is_open = ee.ui.open("LAN Market", { pause = true }) end end)
+'''
+
+
+MAP_MOD = '''
+ee.text("lan_map_title", "D LAN Map")   -- second in the list, after Continental
+ee.map_size("LAN Vast", { width = 240, height = 240 })
+'''
+MAP_SCRIPT = '''UseMapGenerator "Default"
+StringTableID lan_map_title
+#include "LAN Map\\Water"
+#include "Plains"
+'''
+
+
+def stage_map_mod(stage):
+    folder = stage / 'Mods' / 'LAN Map'
+    scripts = folder / 'Data' / 'Random Map Scripts'
+    (scripts / 'LAN Map').mkdir(parents=True)
+    (folder / 'mod.ini').write_text('[Mod]\nId = lan.map\nVersion = 1\nKind = simulation\nDefaultOn = 1\n')
+    (folder / 'main.lua').write_text(MAP_MOD)
+    (scripts / 'LAN Map.rmv').write_text(MAP_SCRIPT)
+    (scripts / 'LAN Map' / 'Water.rmv').write_text('// a file of the mod that the map includes\n')
+
+
+def choose_mod_map(g):
+    """--mod-map: the host takes the mod's map and its size (240 tiles) in the staging room."""
+    # the lists: the game's six sizes and the mod's; the game's scripts, the mod's and Age of AI
+    maps = len(list((fixture_game.STAGE / 'Data' / 'Random Map Scripts').glob('*.rmv'))) + 2
+    for key, count, target in (('map_size', 7, 6), ('map_type', maps, 1)):
+        choose_mp_row(g, key, count, g.wait_net(lambda s: key in s, f'the {key}', 30)[key], target)
+        g.wait_net(lambda s: s.get(key) == target, f'{key} set to {target}', 30)
+        fixture_game.wait_iced_synced(g, f'{key} drawn')
+    g.capture('staging-mod-map')
+
+
+def check_mod_map(ends, summary):
+    """Both machines play on the mod's 240 tiles (the camera counts half tiles)."""
+    sizes = {g.label: fixture_driver.wait_running(g, timeout=240)['camera']['size'] for g in ends}
+    summary['mod_map'] = sizes
+    if set(sizes.values()) != {480}:
+        raise RuntimeError(f'the mod\'s map does not have its size on both machines: {sizes}')
+    ends[0].note(f'MOD MAP of 240 tiles on both machines: {sizes}')
+
+
 def stage_command_mod(stage):
     folder = stage / 'Mods' / 'LAN Command'
     folder.mkdir(parents=True)
@@ -1025,6 +1109,76 @@ def mod_commands(ends, summary):
     ends[0].note(f'MOD COMMAND ran on both machines: {said[::2]}')
 
 
+def joiner_orders(joiner, summary):
+    """--joiner-orders: the joiner's units gather and walk. An order executes once the host has sent it back to
+    everybody; order_step judges the units after that."""
+    form = joiner.state()['form']
+    steps = [fixture_driver.order_step(joiner, form, name) for name in ('gather', 'move')]
+    summary['joiner_orders'] = [dict(step=s['step'], skipped=s['skipped'], ok=s['ok']) for s in steps]
+    if all(s['skipped'] for s in steps):
+        raise RuntimeError(f'the joiner could give no order: {steps}')
+
+
+def check_joiner_orders(out, summary):
+    """Only the joiner gave orders: both ends' game logs must hold the same ones, all of one player, not the host's."""
+    given = {}
+    for path in sorted(out.rglob('game-*.log')):
+        lines = [line.split(' ', 2)[2] for line in path.read_text(errors='replace').splitlines()
+                 if line.startswith('EE-GAME ') and ' order ' in line]
+        given[path.relative_to(out).as_posix()] = lines
+    summary['executed_orders'] = given
+    logs = [lines for lines in given.values() if lines]   # (nobody gives one in the saved game's second play)
+    if len(logs) != 2 or logs[0] != logs[1]:
+        raise RuntimeError(f'the ends did not execute the same orders: {given}')
+    players = {line.split()[0] for line in logs[0]}
+    if len(players) != 1 or players == {'p1'}:
+        raise RuntimeError(f'the joiner\'s orders ran for {players}: {given}')
+    verbs = [word[5:] for line in logs[0] for word in line.split() if word.startswith('verb=')]
+    print(f'JOINER ORDERS on the host\'s machine: {players.pop()} {", ".join(verbs)}', flush=True)
+
+
+def stage_screen_mod(stage):
+    folder = stage / 'Mods' / 'LAN Screen'
+    folder.mkdir(parents=True)
+    (folder / 'mod.ini').write_text('[Mod]\nId = lan.screen\nVersion = 1\nKind = simulation\nDefaultOn = 1\n')
+    (folder / 'main.lua').write_text(SCREEN_MOD)
+
+
+def mod_screen(ends, summary):
+    """--mod-screen: each player presses a button on the screen of a mod (ee.ui), whose handler sends a command that
+    spends that player's food. Both machines must run each command, and both screens hear of it. The game is never
+    paused."""
+    for g in ends:
+        g.iclick('lan_market_buy', 'a button of the mod\'s screen', 120)
+        time.sleep(1)
+    log = fixture_game.STAGE / 'Mods' / 'mods.log'
+    end = time.monotonic() + 30
+    while True:
+        lines = [line for line in log.read_text().splitlines() if 'BOUGHT ' in line or 'HEARD' in line]
+        said = [line.split('BOUGHT ')[1] for line in lines if 'BOUGHT ' in line]
+        if (len(said) >= 4 and len(lines) >= 8) or time.monotonic() > end:
+            break
+        time.sleep(1)
+    summary['mod_screen'] = lines
+    ends[0].capture('mod-screen')
+    players = {line.split()[1] for line in said}
+    wanted = sorted(f'player {player} less 13 paid true food 13' for player in players for _ in ends)
+    if len(players) != 2 or sorted(said) != wanted or len(lines) != 8:
+        raise RuntimeError(f'the buttons of the mod\'s screen did not buy once on each machine: {lines}')
+    # the form was opened with pause, which holds a game of one player only: this one goes on under it and after it
+    def goes_on(what):
+        for g in ends:
+            before = g.state()['telemetry']
+            g.wait(lambda s: s['telemetry']['ct'] > before['ct'] + 2, f'the game going on {what}', 60)
+            if before['paused'] or g.state()['telemetry']['paused']:
+                raise RuntimeError(f'[{g.label}] the game is paused {what}')
+    goes_on('under the mod\'s screen')
+    for g in ends:
+        g.iclick('lan_market_leave', 'the mod\'s screen closed')
+    goes_on('after the mod\'s screen')
+    ends[0].note(f'MOD SCREEN bought on both machines: {said}')
+
+
 def exercise_lobby(a, host, joiner, ends, out, summary, password, saves=None):
     """The LAN game on the lobby protocol: the host's pocket lobby, the join by discovery (or --direct-join), the
     staging room, the launch over the LAN sockets, the play, the return."""
@@ -1042,6 +1196,9 @@ def exercise_lobby(a, host, joiner, ends, out, summary, password, saves=None):
     if a.chat_smoke:
         net_staging_chat(host, joiner)
         summary['chat_smoke'] = True
+    if a.mod_map:
+        choose_mod_map(host)
+        st = host.wait_net(lambda s: s['staging'] >= 2, 'the joiner still there', 30)
     if a.computer:
         add_computer(a, host, summary)
     before = st['ready']
@@ -1058,10 +1215,20 @@ def exercise_lobby(a, host, joiner, ends, out, summary, password, saves=None):
         return
     host.iclick('ws_launch', 'Start Game')
     wait_launched(ends, 1)
+    if a.mod_map:
+        check_mod_map(ends, summary)
     if a.mod_command:
         for g in ends:
             fixture_driver.wait_running(g, timeout=240)
         mod_commands(ends, summary)
+    if a.joiner_orders:
+        for g in ends:
+            fixture_driver.wait_running(g, timeout=240)
+        joiner_orders(joiner, summary)
+    if a.mod_screen:
+        for g in ends:
+            fixture_driver.wait_running(g, timeout=240)
+        mod_screen(ends, summary)
     play(a, ends, out, summary)
     if saves is not None:
         share_saved_game(a, host, joiner, ends, out, summary, saves)
@@ -1117,7 +1284,11 @@ def exercise_lan(a, info=None):
         summary['mods'] = str(a.mods)
     if a.mod_command:
         stage_command_mod(fixture_game.STAGE)
-    if a.joiner_without_mods:
+    if a.mod_screen:
+        stage_screen_mod(fixture_game.STAGE)
+    if a.mod_map:
+        stage_map_mod(fixture_game.STAGE)
+    if a.joiner_without_mods or a.host_only_mods:
         joiner_stage = fixture_game.second_stage('joiner')
         shutil.rmtree(joiner_stage / 'Mods')
     if a.share_file:
@@ -1157,13 +1328,17 @@ def exercise_lan(a, info=None):
             summary['game_logs'] = [str(p) for p in (fixture_game.STAGE / 'Logs').glob('game-*.log')]
             fixture_driver.copy_game_logs(fixture_game.STAGE, out)
             if joiner_stage is not None:
-                fixture_driver.copy_game_logs(joiner_stage, out)
+                fixture_driver.copy_game_logs(joiner_stage, out / 'joiner')   # (both name a log by the second)
+            if a.joiner_orders and summary['result'] == 'PASS':
+                check_joiner_orders(out, summary)
             if a.computer and summary['result'] == 'PASS':
-                check_computer(summary, [fixture_game.STAGE])
+                check_computer(out, summary, [s for s in (fixture_game.STAGE, joiner_stage) if s is not None])
         except RuntimeError as error:
             summary.update(result='FAIL', error=str(error))
         except OSError as error:
             summary['game_log_error'] = str(error)
+        except RuntimeError as error:
+            summary.update(result='FAIL', error=str(error))
         summary['log'] = sum((g.log_lines for g in ends), [])
         summary['milestones'] = sum((g.rows for g in ends), [])
         summary['gx_errors'] = {g.label: fixture_game.gx_errors(g) for g in ends}
@@ -1212,6 +1387,14 @@ def main():
     ap.add_argument('--mods', type=pathlib.Path, help='a folder of mods for both ends (each on by its DefaultOn=1)')
     ap.add_argument('--mod-command', action='store_true',
                     help='a small mod for both ends, whose command each player sends once the game runs')
+    ap.add_argument('--mod-screen', action='store_true',
+                    help='a small mod for both ends, on whose screen each player presses a button that spends food')
+    ap.add_argument('--host-only-mods', action='store_true',
+                    help='only the host has the --mods, all of them cosmetic: the game is played in step all the same')
+    ap.add_argument('--joiner-orders', action='store_true',
+                    help='the joiner\'s units gather and walk; both ends must execute the same orders, for the joiner')
+    ap.add_argument('--mod-map', action='store_true',
+                    help='play on the random map and the map size of a mod')
     ap.add_argument('--computer', metavar='ENTRY=AI',
                     help="the host fills the third slot with this entry of its menu (0 is Open), whose computer player "
                          "must be the AI of this id on both machines")
@@ -1235,8 +1418,8 @@ def main():
         ap.error('--return-via-summary requires a played LAN match')
     if a.share_file and a.lobby_only:
         ap.error('--share-file needs a played LAN match')
-    if a.joiner_without_mods and (not a.mods or a.share_file):
-        ap.error('--joiner-without-mods needs --mods, and no --share-file')
+    if (a.joiner_without_mods or a.host_only_mods) and (not a.mods or a.share_file):
+        ap.error('--joiner-without-mods and --host-only-mods need --mods, and no --share-file')
     if a.computer and (a.lobby_only or a.share_file):
         ap.error('--computer needs a played LAN match, and no --share-file')
     if a.launch_holds and not a.lobby_only:

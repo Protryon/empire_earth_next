@@ -773,7 +773,7 @@ pub(crate) fn is_attack_reachable_for(
 
 /// Record work reach before the caller asks for surrounding tiles.
 pub(crate) fn cgq_in_work_reach(world: &crate::World, unit: Option<UnitHandle>, target: Option<UnitHandle>) -> bool {
-    let source = crate::units::rec::unit_in(world, UnitHandle::opt_u64(unit)).expect("a live unit");
+    let source = crate::units::rec::unit_in(world, unit).expect("a live unit");
     let recording = &world.shared.recording;
     reach_in(world, source, [unit, target], None).finish(recording.active().then_some(recording.as_ref()))
 }
@@ -785,7 +785,7 @@ pub(crate) fn cgq_in_gather_reach(
     unit: Option<UnitHandle>,
     target: Option<UnitHandle>,
 ) -> Measurement<7> {
-    let source = crate::units::rec::unit_in(world, UnitHandle::opt_u64(unit)).expect("a live unit");
+    let source = crate::units::rec::unit_in(world, unit).expect("a live unit");
     reach_in(world, source, [unit, target], Some(distance_squared))
 }
 

@@ -206,13 +206,7 @@ fn civ_upgrades_requested(_owner: &dyn ee_sim::world::game_hooks::GameWorld, _m:
 }
 
 #[cfg(not(test))]
-use crate::ui_host::game_cpp::{Cpp, Ffi};
-
-#[cfg(not(test))]
-pub(crate) fn execute_local_civ_request(m: P, sim_world: &mut ee_sim::World, world_cell: &crate::sim_world::WorldCell) {
-    let owner = world_cell;
-    civ_upgrades_requested(owner, m, sim_world);
-}
+use crate::ui_host::game_cpp::Ffi;
 
 /// Validate the same immutable message snapshot used for grant or refusal.
 #[cfg(not(test))]
@@ -230,7 +224,7 @@ pub(crate) fn civ_upgrades_requested(
     let request = UpgradeRequest { name: &name, upgrades: &upgrades };
     let rules = RequestRules {
         game: crate::civilization::civ_direct::request_options(sim_world),
-        editor: Ffi.civf_in_scenario_editor(),
+        editor: crate::ui_runtime::ui_objects::in_scenario_editor(),
         lobby_custom: crate::civilization::allow_custom(sim_world),
     };
     match request.validate(sim_world, requester, local, rules) {
@@ -241,27 +235,25 @@ pub(crate) fn civ_upgrades_requested(
                 ee_sim::message_ids::EEMessageID::kMessageCivUpgradesPurchased as u8,
                 &[V::integer(i64::from(index)), V::integer(i64::from(name_id)), list, V::string(&name)],
             );
-            if Ffi.civf_multiplayer() {
-                Ffi.civf_send(message);
+            if crate::civilization::civ_direct::cbh_multiplayer() {
+                crate::editor::es_direct::send_local(message);
             } else {
                 civ_upgrades_purchased(owner, message, sim_world);
-                Ffi.civf_release(message);
+                crate::lle::nemsg::release(message);
             }
         }
         Err(refusal) => {
-            use crate::ui_host::scratch::WideSlot as S;
-            use crate::ui_host::str_direct::scratch;
-            Ffi.civf_strings_clear();
-            Ffi.civf_text_clear();
-            Ffi.civf_refuse_format();
-            let format = super::wstr::bytes(scratch(S::kScratchCFFormat));
+            use super::mrecord::{new_record, EeGamecppMrValue as V};
+            use ee_sim::message_ids::EEMessageID as M;
+            let format = crate::hud::hud_direct::resource_string(
+                ee_base::string_ids::IDS_PLAYER_HAS_CIVILIZATION_NAMED_WHICH.into(),
+            );
             let names = [refusal.requester.as_slice(), name.as_ref(), refusal.local.as_slice()];
             use crate::editor::editor_selt::{c_format, EeScreensSeltArg};
             let args: Vec<EeScreensSeltArg> = names.into_iter().map(EeScreensSeltArg::Text).collect();
-            let text = c_format(&format, &args);
-            super::wstr::assign(scratch(S::kScratchCFText), &text);
-            Ffi.civf_chat_type();
-            Ffi.civf_chat();
+            let text = c_format(format.unwrap_or_default(), &args);
+            crate::editor::es_direct::send_local(new_record(M::kMessageSelectPlayerChatType as u8, &[V::integer(0)]));
+            crate::editor::es_direct::send_local(new_record(M::kMessageInGameChat as u8, &[V::string(&text)]));
             refusal.finish(owner, sim_world);
         }
     }
@@ -277,19 +269,10 @@ fn load_main_screen(
 ) {
     if get_byte(m, 1) != 0 {
         super::gfx_resume_pause(true);
-        loop {
-            if !crate::rts::graphics::is_paused() {
-                break;
-            }
-            ee_base::plat_core::time::sleep(1);
-        }
+        crate::rts::graphics::wait_paused(false);
     } else {
         super::gfx_resume_pause(false);
-        let mut started = crate::rts::graphics::is_paused();
-        while !started {
-            ee_base::plat_core::time::sleep(1);
-            started = crate::rts::graphics::is_paused();
-        }
+        crate::rts::graphics::wait_paused(true);
         if sim_world.world_record.mGameScreenActive {
             md::ui_swap_to_main_game(sim_world);
             super::records::with_main_form(|f| {
@@ -381,7 +364,7 @@ pub(super) fn apply_selection(
 ) {
     let local = input.recall().and_then(|recall| {
         let pl = player_by_slot(i64::from(recall.slot), sim_world);
-        let form = crate::ui_runtime::ui_objects::main_game_word();
+        let form = crate::ui_runtime::ui_objects::main_game_form();
         let panel = crate::hud::main_form_fields::main_group_key(form);
         (pl != 0 && recall.slot == super::records::player_rts(current(sim_world), sim_world).mSlot).then_some((
             pl,
@@ -390,11 +373,13 @@ pub(super) fn apply_selection(
         ))
     });
     input.apply(owner, sim_world);
-    let Some((pl, main_group, center_camera)) = local else { return };
+    let Some((pl, panel, center_camera)) = local else { return };
     if sim_world.executing_local_selection {
         crate::rts::mouse::set_pointer(crate::rts::mouse::PointerShape::Normal);
-        md::game_ui_show_commands(main_group, sim_world);
-        md::main_group_reset(main_group);
+        if let Some(panel) = panel {
+            md::game_ui_show_commands(panel, sim_world);
+            md::main_group_reset(panel);
+        }
         md::main_form_set_ui_state(crate::input::mouse_modes::MouseMode::Normal, sim_world);
         super::records::with_main_form(|f| {
             f.mIsCursorLocked = false;
@@ -411,7 +396,8 @@ pub(super) fn apply_selection(
             // The UI and camera callbacks may have changed the selection.
             ({
                 let world = &mut *sim_world;
-                ee_sim::units::upgrade_media::GroupCue::SavedSelection(unit as u64).queue_in(world, pl as u64)
+                ee_sim::units::upgrade_media::GroupCue::SavedSelection(ee_sim::ids::UnitHandle::from_u64(unit as u64))
+                    .queue_in(world, pl as u64)
             });
         }
     }
@@ -551,9 +537,7 @@ pub fn msg_start_loading(
     let comms = super::net::global();
     comms.set(EeNetCommsField::NumHumanPlayers, get_byte(m, 1) as u32);
     comms.set(EeNetCommsField::IsMultiplayerSession, (get_byte(m, 1) > 1) as u32);
-    if !crate::lobby::launch::defer_join_loading() {
-        crate::ui_runtime::ui_objects::ui_post_start_loading();
-    }
+    crate::ui_runtime::ui_objects::ui_post_start_loading();
 }
 
 /// The simulation only returns a rejection for the local owner. Even a
@@ -884,22 +868,21 @@ pub(crate) fn group_marker(
     }
     let resolve = |id, sim_world: &mut ee_sim::World| {
         let world = &*sim_world;
-        world.units().handle_of(id)
+        world.units().key_of(id)
     };
     let (effect, unit, point) = match marker.placement {
         MarkerPlacement::Move { unit, point } => {
             let Some(handle) = resolve(unit, sim_world) else { return };
-            (EFFECT_MOVE, handle, Some(point))
+            (EFFECT_MOVE, Some(handle), Some(point))
         }
-        MarkerPlacement::AttackGround(point) => (EFFECT_ATTACK, 0, Some(point)),
+        MarkerPlacement::AttackGround(point) => (EFFECT_ATTACK, None, Some(point)),
         MarkerPlacement::TargetUnit(id) => {
             let Some(handle) = resolve(id, sim_world) else { return };
-            (EFFECT_TARGET, handle, None)
+            (EFFECT_TARGET, Some(handle), None)
         }
-        MarkerPlacement::TargetPoint(point) => (EFFECT_TARGET, 0, Some(point)),
+        MarkerPlacement::TargetPoint(point) => (EFFECT_TARGET, None, Some(point)),
     };
     let Some(effect) = owner.shared().graphic_effects.id(effect as u32) else { return };
-    let unit = ee_sim::ids::UnitHandle::from_u64(unit);
     let queue = marker.queue;
     let made = if let Some([x, y, z]) = point {
         fx_world::create(

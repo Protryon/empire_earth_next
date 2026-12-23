@@ -279,16 +279,15 @@ fn attack_goal(world: &crate::World, unit: Option<UnitHandle>, id: GoalId) -> Op
     let crate::world::GoalKind::AttackUnit(attack) = &goal.state else {
         return Some(AttackGoal::default());
     };
-    let target = UnitHandle::opt_u64(attack.target);
+    let target = attack.target;
     let on_map = rec::unit_in(world, target).is_some_and(|u| u.rts.mTileNode.is_some());
     Some(AttackGoal {
-        valid: target != 0
+        valid: target.is_some()
             && (!on_map
                 || Query::ComplexDisabled.get(world, target) == 0
                 || Query::ComplexProtected.get(world, target) != 0),
-        friendly: target != 0
-            && (Query::SamePlayer(UnitHandle::from_u64(target)).get(world, unit) != 0
-                || Query::Stance(UnitHandle::from_u64(target)).get(world, unit) == 0),
+        friendly: target.is_some()
+            && (Query::SamePlayer(target).get(world, unit) != 0 || Query::Stance(target).get(world, unit) == 0),
         conversion: attack.convert != 0,
     })
 }
@@ -534,7 +533,7 @@ impl TriggerRecords for Records<'_> {
             super::ucn_noted::gate_near_in(
                 &mut super::uu_cases::View(self.world),
                 source.class,
-                UnitHandle::opt_u64(source.unit),
+                source.unit,
                 passers,
                 sim_world,
             )
@@ -900,20 +899,61 @@ pub fn can_attack_move(kinds: u64) -> bool {
         != 0
 }
 
-/// `EEUnitClass::EvaluateCondition`: the kinds tested deepest first, as the vtables resolved an override.
-pub fn condition<H: CondHost + ?Sized>(
-    h: &mut H,
-    class: Option<UnitClassHandle>,
+/// One unit's triggers, answered from the records of a single read of the world.
+pub(super) struct TriggerReader<'w> {
+    records: Records<'w>,
     unit: Option<UnitHandle>,
-    event: u32,
-    sim_world: &mut crate::World,
-) -> Answer {
-    evaluate(h, super::unit_queries::UnitQueries { unit, class }, event, Dispatch::Specialized, sim_world)
+    class: Option<UnitClassHandle>,
+    cls: ClassFacts,
 }
 
-enum Dispatch {
-    Base,
-    Specialized,
+impl<'w> TriggerReader<'w> {
+    pub(super) fn new(world: &'w crate::World, unit: Option<UnitHandle>, class: Option<UnitClassHandle>) -> Self {
+        let mut records = Records::new(world);
+        records.unit(unit);
+        let cls = records.class_facts(class);
+        Self { records, unit, class, cls }
+    }
+
+    /// The trigger's answer, or what the records said to it when the world's operations have to decide.
+    pub(super) fn ask(&mut self, event: u32) -> std::ops::ControlFlow<i32, Asked> {
+        let x = Condition { class: self.class, cls: self.cls, unit: self.unit, event };
+        let world = self.records.world;
+        let check = specialized(&mut self.records, &x, world);
+        Asked::read(&mut self.records, x, check)
+    }
+}
+
+/// A trigger that the records alone do not answer. Finish it before anything else changes the world.
+pub(super) struct Asked {
+    x: Condition,
+    check: Check,
+    pending: Option<PendingGoal>,
+}
+
+impl Asked {
+    fn read(r: &mut impl TriggerRecords, x: Condition, check: Check) -> std::ops::ControlFlow<i32, Self> {
+        use std::ops::ControlFlow::{Break, Continue};
+        // Only classes that delegate to a goal may touch it. A citizen's
+        // work trigger asks for a match without reading the common flags.
+        let pending = match check {
+            Check::Base | Check::TempleConversion => Some(prepare_goal(r, &x, true)),
+            Check::CitizenGoal => Some(prepare_goal(r, &x, false)),
+            _ => None,
+        };
+        match known(&check, &pending) {
+            Some(answer) => Break(answer),
+            None => Continue(Self { x, check, pending }),
+        }
+    }
+
+    pub(super) fn condition(&self) -> &Condition {
+        &self.x
+    }
+
+    pub(super) fn finish<H: CondHost + ?Sized>(self, h: &mut H, sim_world: &mut crate::World) -> Answer {
+        self.check.finish(h, &self.x, self.pending, sim_world)
+    }
 }
 
 /// Run the base condition even when a specialized class overrides this trigger.
@@ -924,48 +964,20 @@ pub fn base<H: CondHost + ?Sized>(
     event: u32,
     sim_world: &mut crate::World,
 ) -> i32 {
-    let source = super::unit_queries::UnitQueries { unit, class };
-    let Answer::Value(answer) = evaluate(h, source, event, Dispatch::Base, sim_world) else {
-        unreachable!("base never dispatches combat")
-    };
-    answer
-}
-
-fn evaluate<H: CondHost + ?Sized>(
-    h: &mut H,
-    source: super::unit_queries::UnitQueries,
-    event: u32,
-    dispatch: Dispatch,
-    sim_world: &mut crate::World,
-) -> Answer {
     use std::ops::ControlFlow::{Break, Continue};
-    let super::unit_queries::UnitQueries { unit, class } = source;
     let asked = h.assess(
         |r| {
             let x = Condition { class, cls: r.class_facts(class), unit, event };
-            let check = match dispatch {
-                Dispatch::Specialized => specialized(r, &x, sim_world),
-                Dispatch::Base => Check::Base,
-            };
-            // Only classes that delegate to a goal may touch it. A citizen's
-            // work trigger asks for a match without reading the common flags.
-            let pending = match check {
-                Check::Base | Check::TempleConversion => Some(prepare_goal(r, &x, true)),
-                Check::CitizenGoal => Some(prepare_goal(r, &x, false)),
-                _ => None,
-            };
-            // Most triggers are answered by the records alone.
-            match known(&check, &pending) {
-                Some(answer) => Break(answer),
-                None => Continue((x, check, pending)),
-            }
+            Asked::read(r, x, Check::Base)
         },
         sim_world,
     );
-    match asked {
-        Break(answer) => Answer::Value(answer),
-        Continue((x, check, pending)) => check.finish(h, &x, pending, sim_world),
-    }
+    let asked = match asked {
+        Break(answer) => return answer,
+        Continue(asked) => asked,
+    };
+    let Answer::Value(answer) = asked.finish(h, sim_world) else { unreachable!("base never dispatches combat") };
+    answer
 }
 
 /// The answer that needs nothing more from the world.
@@ -1094,6 +1106,7 @@ fn landing(r: &mut impl TriggerRecords, x: &Condition, animal: bool, sim_world: 
     }
 }
 
+/// `EEUnitClass::EvaluateCondition`: the kinds tested deepest first, as the vtables resolved an override.
 fn specialized<T: TriggerRecords>(r: &mut T, x: &Condition, sim_world: &crate::World) -> Check {
     let k = x.cls.kinds;
     if k & EE_CLASS_KIND_AIR_ANIMAL != 0 {

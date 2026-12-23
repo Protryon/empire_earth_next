@@ -68,8 +68,9 @@ impl Collection {
         player: crate::ids::PlayerHandle,
     ) {
         use crate::units::player_units::next_unit_in;
-        let mut unit = next_unit_in(world, player, 0).unwrap_or(0);
-        while unit != 0 {
+        let mut previous = None;
+        while let Some(unit) = next_unit_in(world, player, previous) {
+            previous = Some(unit);
             let target = world.units().get_by_handle(unit).and_then(|u| world.units().get(u.unit.mComplexUnit?));
             if let Some(target) = target.and_then(crate::world::Unit::key) {
                 let check = world.area_effects.coverage_in(world, effect, target, Some((self.player, self.point)));
@@ -78,7 +79,6 @@ impl Collection {
                     scope.apply(records, units, effect, self.source, Some(target));
                 }
             }
-            unit = next_unit_in(world, player, unit).unwrap_or(0);
         }
     }
 }
@@ -99,7 +99,7 @@ impl Cursor {
         let (area, count) = Collection::read(world, world.units().get(source)?, &world.area_effects)?;
         let mut alive = Vec::new();
         uu_ffi::collect_matching(world, area.rect(), uu_ffi::RegionFilter::Alive, &mut alive);
-        let alive = alive.into_iter().map(UnitHandle::from_u64).collect();
+        let alive = alive.into_iter().map(Some).collect();
         Some(Self { area, alive, effects: 0..count, nearby: None })
     }
 
@@ -183,7 +183,7 @@ impl Scope {
         units.get_by_handle_mut(target).expect("covered target").complex.mAffectingAreaEffects.items.push(effect);
         let fields = records.fields(effect);
         if affects_cloak(&fields) {
-            crate::units::player_rest::set_cloakable_chain(units, UnitHandle::opt_u64(target), true);
+            crate::units::player_rest::CloakChange::Cloakable(true).apply_in(units, target);
         }
         if !healing {
             return None;
@@ -271,7 +271,7 @@ mod tests {
     #[test]
     fn global_pass_follows_the_roster_across_simple_units_and_checks_built_state() {
         use crate::app::unit_sets;
-        use crate::units::{kinds::EE_OBJECT_COMPLEX_UNIT, player_objects::UnitPtrHandle};
+        use crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
 
         let mut world = crate::World::new();
         let mut row = vec![0u8; unit_sets::ee_unit_sets_record_size()];
@@ -302,7 +302,7 @@ mod tests {
         }
         let pid = crate::ids::PlayerId::new(1).unwrap();
         let mut p = Box::new(crate::world::Player::new());
-        p.objects.mFirstUnit = UnitPtrHandle::from_raw(head as usize);
+        p.objects.mFirstUnit = crate::ids::UnitHandle::from_u64(head);
         world.set_player(pid, p);
         let player = world.player_handle(pid);
         let collection =

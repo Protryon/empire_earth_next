@@ -28,7 +28,7 @@ pub(crate) fn unit_stranded(world: &mut crate::World, unit: UnitHandle) {
     if let Some(note) = scope.as_mut() {
         note.word(super::LiveUnit(unit.into()).select_in(world).map_or(0xffff_fffe, |u| u.id()));
     }
-    Stranded { player, unit: unit.raw_u64() }.apply_in(world);
+    Stranded { player, unit: Some(unit) }.apply_in(world);
     if let Some(note) = scope {
         note.finish_event(world);
     }
@@ -399,8 +399,7 @@ impl TurnCursor {
         }
         let p = world.player_by_handle(player).expect("registered player");
         let kills = &p.computer().expect("computer player").fields.lists().kill;
-        let resolve =
-            |index: usize| UnitHandle::from_raw(crate::units::ffi::UnitLookup::Live.resolve_in(world, kills[index]));
+        let resolve = |index: usize| crate::units::ffi::UnitLookup::Live.resolve_in(world, kills[index]);
         let remaining = match *self {
             Self::Start | Self::Strategy(_) | Self::Engine => unreachable!(),
             Self::Kills => kills.len(),
@@ -884,7 +883,7 @@ mod tests {
             Some(std::sync::Arc::new(super::super::placement::EeCpPlacementObj::new(PlayerHandle::fixture(1))));
         p.objects.mTechnologies = Some(crate::ids::TechTreeId::from_parts(0, 1));
         let (_, unit) = w.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), false);
-        p.objects.mFirstUnit = crate::units::player_objects::UnitPtrHandle::from_raw(unit.raw());
+        p.objects.mFirstUnit = Some(unit);
         let player = w.register_unplaced_player(p);
         let mut cursor = TurnCursor::default();
         assert!(cursor.begin_in(&mut w, player, Some(false)).unwrap().computer().unwrap().fields.mIsStarted);
@@ -892,7 +891,7 @@ mod tests {
         let fields = &mut w.player_by_handle_mut(player).unwrap().computer_mut().unwrap().fields;
         fields.mNextPopulationTime = 7;
         fields.lists_mut().kill.push(2);
-        w.unit_ids.register(2, 202);
+        w.unit_ids.register(2, UnitHandle::from_raw(202));
         assert!(cursor.begin_in(&mut w, player, None).is_none());
         assert_eq!(cursor.next_in(&mut w, player, 7), Some(TurnAction::Engine { population: true }));
         // Movement and capture can resume the engine multiple times. A
@@ -902,7 +901,7 @@ mod tests {
             assert!(cursor.begin_in(&mut w, player, None).is_none());
         }
         w.player_by_handle_mut(player).unwrap().computer_mut().unwrap().fields.lists_mut().kill.push(3);
-        w.unit_ids.register(3, 303);
+        w.unit_ids.register(3, UnitHandle::from_raw(303));
         cursor.finish_engine();
         assert_eq!(cursor.next_in(&mut w, player, 7), Some(TurnAction::Kill(Some(UnitHandle::fixture(303)))));
         assert_eq!(cursor.next_in(&mut w, player, 7), Some(TurnAction::Release(Some(UnitHandle::fixture(303)))));
@@ -915,16 +914,16 @@ mod tests {
         let mut p = Box::new(crate::world::Player::new_computer());
         p.computer_mut().unwrap().fields.mLists = Some(Box::default());
         let (_, unit) = w.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), false);
-        p.objects.mFirstUnit = crate::units::player_objects::UnitPtrHandle::from_raw(unit.raw());
+        p.objects.mFirstUnit = Some(unit);
         let player = w.register_unplaced_player(p);
         let mut cursor = TurnCursor::default();
         assert!(cursor.begin_in(&mut w, player, None).is_some());
         w.player_by_handle_mut(player).unwrap().computer_mut().unwrap().fields.lists_mut().kill.extend([1, 2]);
-        w.unit_ids.register(1, 101);
-        w.unit_ids.register(2, 202);
+        w.unit_ids.register(1, UnitHandle::from_raw(101));
+        w.unit_ids.register(2, UnitHandle::from_raw(202));
         assert_eq!(cursor.next_in(&mut w, player, 7), Some(TurnAction::Kill(Some(UnitHandle::fixture(202)))));
-        w.unit_ids.unregister(2, 202);
-        w.unit_ids.register(2, 222);
+        w.unit_ids.unregister(2, UnitHandle::from_raw(202));
+        w.unit_ids.register(2, UnitHandle::from_raw(222));
         w.player_by_handle_mut(player).unwrap().computer_mut().unwrap().fields.lists_mut().kill.push(3);
         assert_eq!(cursor.next_in(&mut w, player, 7), Some(TurnAction::Release(Some(UnitHandle::fixture(222)))));
         assert_eq!(cursor.next_in(&mut w, player, 7), Some(TurnAction::Kill(Some(UnitHandle::fixture(101)))));
@@ -1050,7 +1049,7 @@ mod tests {
         world.units_mut().get_mut(first).unwrap().rts.mNext = Some(second);
         let mut p = Box::new(crate::world::Player::new_computer());
         p.computer_mut().unwrap().fields.mActive = false;
-        p.objects.mFirstUnit = crate::units::player_objects::UnitPtrHandle::from_raw(handle.raw());
+        p.objects.mFirstUnit = Some(handle);
         let player = world.register_unplaced_player(p);
         let active = |w: &crate::World| w.player_by_handle(player).unwrap().computer().unwrap().fields.mActive;
         #[derive(Clone, Default)]
@@ -1261,7 +1260,7 @@ mod tests {
         let (first, a) = insert(33, Some(class));
         let (missing, _) = insert(8, None);
         let (last, b) = insert(-7, Some(class));
-        owner.objects.mFirstUnit = crate::units::player_objects::UnitPtrHandle::from_raw(a.raw());
+        owner.objects.mFirstUnit = Some(a);
         w.units_mut().get_mut(first).unwrap().rts.mNext = Some(missing);
         w.units_mut().get_mut(missing).unwrap().rts.mNext = Some(last);
         w.set_player(crate::ids::PlayerId::new(2).unwrap(), Box::new(owner));

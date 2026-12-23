@@ -18,12 +18,12 @@ const IDS_THERE_WAS_ERROR_TRYING_TO_LOAD: u32 = 10047;
 const PHYSICS_START: u64 = 0x404;
 const PHYSICS_STOP: u64 = 0x402;
 
-/// The screen `form` in the main game form's place, once the World is cleared: the pause and chat screens over the form
+/// `screen` in the main game form's place, once the World is cleared: the pause and chat screens over the form
 /// go first, so that the swap removes the form itself without resuming play. A HUD left below would read players that
 /// are gone.
-pub(super) fn replace_game(form: u32, world: &mut World) {
+pub(super) fn replace_game(screen: iced_ui::ScreenId, world: &mut World) {
     while iced_ui::nav_pop_swapped(world) {}
-    iced_ui::navigate(form, true, world);
+    iced_ui::navigate(screen, true, world);
 }
 
 /// Game starts on the UI that received the request.
@@ -78,16 +78,16 @@ impl<C: Cpp> StartHost for GameHost<'_, C> {
         iced_ui::swap_toolkit_form(ui_objects::editor_form(), world);
     }
     fn swap_in_loading_screen(&mut self, world: &mut World) {
-        iced_ui::navigate(iced_ui::FORM_SPLASH, true, world);
+        iced_ui::navigate(iced_ui::ScreenId::Splash, true, world);
     }
     fn replace_game_with_loading_screen(&mut self, world: &mut World) {
-        replace_game(iced_ui::FORM_SPLASH, world);
+        replace_game(iced_ui::ScreenId::Splash, world);
     }
     fn push_loading_screen(&mut self, world: &mut World) {
-        iced_ui::navigate(iced_ui::FORM_SPLASH, false, world);
+        iced_ui::navigate(iced_ui::ScreenId::Splash, false, world);
     }
     fn swap_in_summary(&mut self, world: &mut World) {
-        replace_game(iced_ui::FORM_POST_GAME, world);
+        replace_game(iced_ui::ScreenId::PostGame, world);
     }
     fn pop_form(&mut self, world: &mut World) {
         world_stack::pop(world);
@@ -282,7 +282,7 @@ impl<C: Cpp> StartHost for GameHost<'_, C> {
         self.c.server_set_multiplayer(false);
     }
     fn new_client(&mut self) {
-        if self.c.communications() != 0 {
+        if self.c.ug_has_communications() {
             self.c.delete_communications();
             new_client(self.c, self.ui.owner);
         }
@@ -296,14 +296,11 @@ impl<C: Cpp> StartHost for GameHost<'_, C> {
     fn set_quit_flag(&mut self) {
         self.c.set_quit_flag();
     }
-    fn boot_client(&mut self, message: Option<u32>, world: &mut World) {
-        let action = self.c.boot_client_new(message.map_or(0, |id| id as i32));
-        self.c.post_action(action, world);
-        self.c.action_dereference(action, world);
+    fn boot_client(&mut self, message: Option<u32>, _: &mut World) {
+        self.c.post_boot_client(message);
     }
     fn pause_for_editor(&mut self) {
-        let server = self.c.server_dynamic();
-        self.c.server_pause(server);
+        self.c.server_pause();
         self.c.music_pause();
         self.c.ambient_stop_sounds();
         self.c.ambient_pause();

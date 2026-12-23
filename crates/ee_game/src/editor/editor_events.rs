@@ -23,7 +23,12 @@ impl EditorEvent {
 }
 
 impl game_event::Event for EditorEvent {
-    fn process(&self, _: usize, _: Option<crate::input::hotkeyobj::HotKey>, world: &mut ee_sim::World) -> i32 {
+    fn process(
+        &self,
+        _: Option<crate::ui_runtime::world_form::FormKey>,
+        _: Option<crate::input::hotkeyobj::HotKey>,
+        world: &mut ee_sim::World,
+    ) -> i32 {
         #[cfg(not(test))]
         {
             crate::editor::editor_form_ffi::deliver(*self, world)

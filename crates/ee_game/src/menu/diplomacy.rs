@@ -8,6 +8,7 @@
 //! the icon, the custom chat check box, the name, the civilization, the stance, the allied check box and the five
 //! tribute buttons (food, wood, stone, gold, iron); 184 OK, 185 Clear Tributes, 186 Cancel.
 
+use crate::hud::resource::Resource;
 use crate::menu::menu_event::screen_events;
 
 screen_events! {
@@ -96,8 +97,8 @@ pub trait DiplomacyHost {
     fn disable(&mut self, _control: u32) {}
     /// A resource string.
     fn string(&mut self, id: u32, sim_world: &mut ee_sim::World) -> Vec<u8>;
-    /// `amount` of `resource` (2 food, 3 wood, 4 stone, 5 gold, 6 iron) given to `player` or taken from it, sent.
-    fn change_resource(&mut self, player: u32, resource: u32, amount: u32, add: bool);
+    /// `amount` of `resource` given to `player` or taken from it, sent.
+    fn change_resource(&mut self, player: u32, resource: Resource, amount: u32, add: bool);
     /// The local player's stance towards `player`, sent.
     fn send_stance(&mut self, player: u32, hostile: bool);
     /// Whether `player` gets the custom chat's messages, sent.
@@ -278,23 +279,18 @@ fn tribute_limit<H: DiplomacyHost + ?Sized>(h: &mut H, control: u32, fee: f32) -
     truncate((available as f32 + 0.0001) / (fee + 1.0001))
 }
 
-/// `GetTributeResource`: a tribute button's resource (2 food, 3 wood, 4 stone, 5 gold, 6 iron; 0 for no button).
-pub fn tribute_resource(control: u32) -> u32 {
-    match (control.wrapping_sub(DS_FIRST_ROW) % 11).wrapping_sub(6) {
-        k @ 0..=4 => 2 + k,
-        _ => 0,
-    }
+/// `GetTributeResource`: a tribute button's resource.
+pub fn tribute_resource(control: u32) -> Option<Resource> {
+    let button = (control.wrapping_sub(DS_FIRST_ROW) % 11).checked_sub(6)?;
+    Resource::ALL.get(button as usize).copied()
 }
 
 /// `AddTribute`: an amount (negative: removed) added to the player's shown resource, and that change posted.
-fn add_tribute<H: DiplomacyHost + ?Sized>(h: &mut H, resource: u32, amount: i32, sim_world: &mut ee_sim::World) {
+fn add_tribute<H: DiplomacyHost + ?Sized>(h: &mut H, resource: Resource, amount: i32, sim_world: &mut ee_sim::World) {
     if !h.has_player(sim_world) {
         return;
     }
-    let control = match resource {
-        2..=6 => 12 + resource,
-        _ => 13,
-    };
+    let control = 12 + resource as u32;
     let value = h.label_number(control);
     h.set_label(control, value.wrapping_add(amount).to_string().as_bytes());
     let Some(player) = current(h, sim_world) else { return };
@@ -317,10 +313,10 @@ fn refund<H: DiplomacyHost + ?Sized>(h: &mut H, sim_world: &mut ee_sim::World) {
         }
         i += 1;
     }
-    for (k, sum) in sums.into_iter().enumerate() {
+    for (resource, sum) in Resource::ALL.into_iter().zip(sums) {
         if sum > 0 {
             let fee = current(h, sim_world).map_or(0.0, |p| p.tribute_fee);
-            add_tribute(h, 2 + k as u32, truncate(fee * sum as f32).wrapping_add(sum), sim_world);
+            add_tribute(h, resource, truncate(fee * sum as f32).wrapping_add(sum), sim_world);
         }
     }
 }
@@ -349,7 +345,8 @@ fn tribute_click<H: DiplomacyHost + ?Sized>(h: &mut H, raise: bool, sim_world: &
     }
     let fee = current(h, sim_world).map_or(0.0, |p| p.tribute_fee);
     let change = old.wrapping_sub(amount);
-    add_tribute(h, tribute_resource(control), truncate((change as f32 + 0.0001) * (fee + 1.0001)), sim_world);
+    let Some(resource) = tribute_resource(control) else { return };
+    add_tribute(h, resource, truncate((change as f32 + 0.0001) * (fee + 1.0001)), sim_world);
 }
 
 /// `EEUIEDSOKButton`: per other player its tribute, its stance (unless the teams are locked) and its custom chat
@@ -426,9 +423,9 @@ mod tests {
         // the rows skip the current player's: player 1's is the first when the current one is 3, player 4's the third
         assert_eq!(row_of(1, 3), 19);
         assert_eq!(row_of(4, 3), 41);
-        assert_eq!(tribute_resource(19 + 6), 2);
-        assert_eq!(tribute_resource(41 + 10), 6);
-        assert_eq!(tribute_resource(41 + 5), 0);
+        assert_eq!(tribute_resource(19 + 6), Some(Resource::Food));
+        assert_eq!(tribute_resource(41 + 10), Some(Resource::Iron));
+        assert_eq!(tribute_resource(41 + 5), None);
         assert_eq!(truncate(3.0e9), i32::MIN);
         assert_eq!(truncate(-7.9), -7);
     }

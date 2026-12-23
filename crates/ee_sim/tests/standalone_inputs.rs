@@ -255,7 +255,7 @@ impl Session {
                 let (key, handle) = world.units_mut().insert(gate, false);
                 world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
                 let bucket = &mut world.player_mut(owner).unwrap().buckets[(id & 127) as usize];
-                bucket.first = handle as usize;
+                bucket.first = ee_sim::ids::UnitHandle::from_u64(handle);
                 bucket.count = 1;
                 key
             })
@@ -775,14 +775,14 @@ fn register_citizen(store: &WorldStore) -> u64 {
         unit.unit.mHitPoints = 50;
         unit.unit.mUnitClass = Some(class);
         unit.complex.mIsCommandable = true;
-        let (key, worker) = world.units_mut().insert(unit, false);
+        let (key, worker) = world.units_mut().insert_unit(unit, false);
         world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
         (world.player(player_id).unwrap().as_handle(), worker)
     });
     with_ref(&refs_of(store, PlayerHandle::from_u64(player)).unwrap(), |p| {
         store.update(|sim_world| p.add_unit(store, worker, true, sim_world))
     });
-    worker
+    worker.raw_u64()
 }
 
 #[test]
@@ -1174,6 +1174,7 @@ fn mixed_graph_and_land_routes_resume_under_separate_budgets() {
             sim_world,
         )
         .request()
+        .unwrap()
     });
     queue_land(&a.store, first);
     let requests = [(99, graph)];

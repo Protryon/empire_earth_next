@@ -124,7 +124,7 @@ impl UnitMutation for ChangePhase {
                 (unit.complex.mGarrisonCount == capacity).then_some(FollowUp::QueueLoad(complex))
             }
             Self::LoadQueued => Some(FollowUp::WaitForCost(complex_of(world, part))),
-            Self::CommandStarted => Some(FollowUp::Notify(ActionChange::for_part(world, UnitHandle::opt_u64(part)))),
+            Self::CommandStarted => Some(FollowUp::Notify(ActionChange::for_part(world, part))),
         }
     }
 }
@@ -358,7 +358,9 @@ mod tests {
                     (state.garrison == capacity).then_some(FollowUp::QueueLoad(state.complex_handle))
                 }
                 ChangePhase::LoadQueued => Some(FollowUp::WaitForCost(state.complex_handle)),
-                ChangePhase::CommandStarted => Some(FollowUp::Notify(ActionChange::for_part(&crate::World::new(), 0))),
+                ChangePhase::CommandStarted => {
+                    Some(FollowUp::Notify(ActionChange::for_part(&crate::World::new(), None)))
+                }
             }
         }
         fn random(&mut self, low: i32, high: i32, _: &mut crate::World) -> i32 {
@@ -442,10 +444,7 @@ mod tests {
             let built = AttributeChange { attribute: 16, ..scale };
             assert_eq!(
                 ChangePhase::Start(built).apply(world, UnitHandle::from_u64(handle)),
-                Some(FollowUp::Built {
-                    complex: UnitHandle::from_u64(world.units().handle_of(replacement).unwrap()),
-                    built: true
-                })
+                Some(FollowUp::Built { complex: Some(world.units().key_of(replacement).unwrap()), built: true })
             );
         });
     }

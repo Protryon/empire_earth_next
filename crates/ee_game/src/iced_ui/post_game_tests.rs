@@ -14,7 +14,7 @@ const SIZE: Size = Size::new(1024.0, 768.0);
 
 #[derive(Debug, PartialEq)]
 enum CampaignAction {
-    Page(u32),
+    Page(Tab),
     Send(Vec<u8>),
     Cleanup,
     Save,
@@ -44,7 +44,7 @@ impl PostGameHost for FakePostGameHost {
     fn page(&mut self) -> u32 {
         self.saved_page
     }
-    fn set_page(&mut self, page: u32) {
+    fn set_page(&mut self, page: Tab) {
         self.actions.push(CampaignAction::Page(page));
     }
     fn save_preferences(&mut self) {
@@ -81,8 +81,8 @@ impl PostGameHost for FakePostGameHost {
     fn clear_campaign(&mut self) {
         self.actions.push(CampaignAction::Clear);
     }
-    fn open_screen(&mut self, id: u32, _: &mut ee_sim::World) {
-        self.actions.push(CampaignAction::Open(nav::model_backed(id).expect("a screen on the nav stack")));
+    fn open_screen(&mut self, screen: crate::iced_ui::ScreenId, _: &mut ee_sim::World) {
+        self.actions.push(CampaignAction::Open(screen));
     }
     fn close_screen(&mut self) {
         self.actions.push(CampaignAction::Close);
@@ -382,7 +382,7 @@ fn summary_lifecycle_keeps_preferences_and_uses_no_form_controls() {
     ] {
         dispatch(&mut host, ev, sim_world);
     }
-    assert_eq!(host.actions, [Page(1), Cleanup, Page(2), Save, Rejoin]);
+    assert_eq!(host.actions, [Page(Tab::Summary), Cleanup, Page(Tab::TimeLine), Save, Rejoin]);
 }
 
 fn reporting_host() -> FakePostGameHost {
@@ -434,7 +434,7 @@ fn summary_reports_finished_games_in_record_order_with_graph_maxima() {
             packet([1001, 100, 3, 7, 1], b"\x01Ann\0"),
             packet([1001, 100, 6, 5, 2], b"\x00CPU01\0"),
             packet([1001, 100, 1, 4, 1], b"\x01Bob\0"),
-            Page(1),
+            Page(Tab::Summary),
             Cleanup,
         ]
     );
@@ -453,7 +453,7 @@ fn summary_skips_report_graphs_when_no_report_will_be_sent() {
     for mut host in hosts {
         dispatch(&mut host, PostGameEvent::Open, sim_world);
         assert!(host.series_reads.is_empty());
-        assert_eq!(host.actions, [Page(1), Cleanup]);
+        assert_eq!(host.actions, [Page(Tab::Summary), Cleanup]);
     }
 }
 
@@ -514,7 +514,7 @@ fn scenario_summary_aligns_the_six_remaining_tabs_and_ignores_hidden_economy() {
     s.set_texts(Texts::read(&mut host, sim_world));
     assert_eq!(s.active_tab(), Tab::Economy);
     dispatch(&mut host, PostGameEvent::Page(Tab::Economy), sim_world);
-    assert_eq!(host.actions, [CampaignAction::Page(4)]);
+    assert_eq!(host.actions, [CampaignAction::Page(Tab::Economy)]);
     let found = ee_iced::probe::probe(s.view::<Cpu>(SIZE), SIZE, &mut renderer);
     for def in TABS {
         assert_eq!(found.iter().find(|p| p.key == def.key).unwrap().bounds, theme::scale_frac_rect(def.rect, SIZE));

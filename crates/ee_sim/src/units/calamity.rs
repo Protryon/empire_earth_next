@@ -158,7 +158,7 @@ impl Cast {
             return if range == 0 {
                 crate::combat::leaves::goal_contact(world, Some(unit), Some(t))
             } else {
-                distance_squared_to_unit_of_in(world, unit.raw_u64(), t.raw_u64()) <= limit
+                distance_squared_to_unit_of_in(world, unit, t) <= limit
             };
         }
         let from = position_of_in(world, unit);
@@ -418,8 +418,8 @@ impl CastCondition {
             CastTrigger::EnemyGone { check_death } => order.enemy_gone(world, unit, check_death),
             #[cfg(not(test))]
             CastTrigger::ValidTarget => {
-                let Some(class) = super::tech_cases::Caster::read_in(world, unit.raw_u64(), order.technology)
-                    .and_then(|caster| caster.class)
+                let Some(class) =
+                    super::tech_cases::Caster::read_in(world, unit, order.technology).and_then(|caster| caster.class)
                 else {
                     return Self::Known(false);
                 };
@@ -729,9 +729,9 @@ mod tests {
         world.goals_mut().enable_fixture_orders();
         let (src, caster) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
         let (dst, target) = world.units_mut().insert(Box::new(crate::world::Unit::new(false)), false);
-        world.unit_ids.register(10, caster as usize);
-        world.unit_ids.register(11, target as usize);
-        world.unit_ids.unregister(11, target as usize);
+        world.unit_ids.register(10, UnitHandle::from_u64(caster));
+        world.unit_ids.register(11, UnitHandle::from_u64(target));
+        world.unit_ids.unregister(11, UnitHandle::from_u64(target));
         let saved = Cast { source: Held::Saved(10), target: Held::Saved(11), ..EMPTY };
         let goal = GoalSeed::Bare(GOAL_CAST_CALAMITY).insert_in(&mut world, true).unwrap();
         world.goals_mut().set_kind_state(goal, GoalKind::Calamity(saved));
@@ -744,7 +744,7 @@ mod tests {
         assert!(
             matches!(world.goals().get(fresh).unwrap().state,GoalKind::Calamity(c) if c.x==3 && c.y==4 && c.technology==5)
         );
-        world.unit_ids.unregister(10, caster as usize);
+        world.unit_ids.unregister(10, UnitHandle::from_u64(caster));
         let missing = GoalSeed::Bare(GOAL_CAST_CALAMITY).insert_in(&mut world, false).unwrap();
         world.goals_mut().set_kind_state(missing, GoalKind::Calamity(saved));
         assert_eq!((missing, GoalLinks::SavedCast).prepare_in(&mut world), 3);

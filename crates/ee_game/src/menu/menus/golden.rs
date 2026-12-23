@@ -94,17 +94,17 @@ impl Driver {
 }
 
 impl MenuHost for Driver {
-    fn push(&mut self, form: u32, _sim_world: &mut ee_sim::World) {
-        self.line(format!("push {form}"));
+    fn push(&mut self, screen: ScreenId, _sim_world: &mut ee_sim::World) {
+        self.line(format!("push {}", screen.number()));
     }
     fn pop(&mut self, _sim_world: &mut ee_sim::World) {
         self.line("pop".into());
     }
-    fn switch_to(&mut self, form: u32, _sim_world: &mut ee_sim::World) {
-        self.line(format!("switch {form}"));
+    fn switch_to(&mut self, screen: ScreenId, _sim_world: &mut ee_sim::World) {
+        self.line(format!("switch {}", screen.number()));
     }
-    fn set_open_event(&mut self, form: u32, event: MenuEvent, _sim_world: &mut ee_sim::World) {
-        self.line(format!("openevent {form} {}", event_name(event)));
+    fn set_open_event(&mut self, screen: ScreenId, event: MenuEvent, _sim_world: &mut ee_sim::World) {
+        self.line(format!("openevent {} {}", screen.number(), event_name(event)));
     }
     fn edit_text(&mut self, control: u32) -> Vec<u8> {
         assert_eq!(control, SP_NAME_BOX);
@@ -129,11 +129,11 @@ impl MenuHost for Driver {
             }
         }
     }
-    fn set_close_event(&mut self, form: u32, event: MenuEvent, _sim_world: &mut ee_sim::World) {
-        self.line(format!("closeevent {form} {}", event_name(event)));
+    fn set_close_event(&mut self, screen: ScreenId, event: MenuEvent, _sim_world: &mut ee_sim::World) {
+        self.line(format!("closeevent {} {}", screen.number(), event_name(event)));
     }
-    fn open_form(&mut self, form: u32, _sim_world: &mut ee_sim::World) {
-        self.line(format!("openform {form}"));
+    fn open_form(&mut self, screen: ScreenId, _sim_world: &mut ee_sim::World) {
+        self.line(format!("openform {}", screen.number()));
     }
     fn string_checked(&mut self, id: u32, sim_world: &mut ee_sim::World) -> Option<Vec<u8>> {
         (!(self.missing && id == IDS_PLEASE_WAIT)).then(|| self.string(id, sim_world))
@@ -189,8 +189,8 @@ impl MenuHost for Driver {
             MenuEffect::ReleaseOptions => self.line("writeunlock".into()),
         }
     }
-    fn lobby_fill(&mut self, slots: &[EeScreensSinglePlayerSlot; 16], _: &[u8], _: &[u8], _sim_world: &ee_sim::World) {
-        assert_eq!(slots, &single_player::random_map_slots());
+    fn lobby_fill(&mut self, slots: &[StartSlot; 16], _: &[u8], _: &[u8], _sim_world: &ee_sim::World) {
+        assert_eq!(slots, &single_player::RANDOM_MAP_SLOTS);
         self.lobby_mp = false;
         self.line("writeunlock".into());
     }

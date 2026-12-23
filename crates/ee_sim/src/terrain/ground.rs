@@ -90,7 +90,7 @@ pub(crate) fn record_tilt(
     result
 }
 
-pub(crate) fn project_in(world: &crate::World, map: u64, [x, y, z]: [f32; 3]) -> [f32; 3] {
+pub(crate) fn project_in(world: &crate::World, map: Option<crate::ids::MapHandle>, [x, y, z]: [f32; 3]) -> [f32; 3] {
     use crate::units::rec::MapSource;
     let source = MapSource::order_terrain(map);
     let map = source.select(world).expect("terrain map");
@@ -98,9 +98,12 @@ pub(crate) fn project_in(world: &crate::World, map: u64, [x, y, z]: [f32; 3]) ->
     [point.x, point.y, point.z]
 }
 
-pub(crate) fn closest_tile_in(m: &crate::world::Map, [x, y, z]: [f32; 3]) -> (u64, i32, i32) {
+pub(crate) fn closest_tile_in(
+    m: &crate::world::Map,
+    [x, y, z]: [f32; 3],
+) -> (Option<crate::ids::TileHandle>, i32, i32) {
     let (tx, ty) = m.terrain.closest_tile_to_point(Ge3DPoint::new(x, y, z));
-    let handle = m.tile(i64::from(tx as u32), i64::from(ty as u32)).map_or(0, |tile| tile.as_handle());
+    let handle = m.tile(i64::from(tx as u32), i64::from(ty as u32)).and_then(crate::world::Tile::key);
     (handle, tx, ty)
 }
 
@@ -241,7 +244,7 @@ mod tests {
         let mut map = Box::new(crate::world::Map::new(1.));
         map.terrain = terrain;
         world.install_map(map);
-        assert_eq!(project_in(&world, 0, [8., 8., 99.]), [8., 8., 3.]);
+        assert_eq!(project_in(&world, None, [8., 8., 99.]), [8., 8., 3.]);
         let store = crate::world::game_hooks::WorldStore::new(world);
         assert_eq!(
             store.inspect(|sim_world| sample_slopes(

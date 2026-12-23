@@ -9,12 +9,13 @@
 use crate::gestate::{BlendFactor, ZBufferMode};
 use crate::gfx::effect_kinds::EffectKind;
 use crate::gfx::effect_state::SaveVersion;
+use ee_base::fs::{FileIo, Result};
 use ee_base::math::types::Ge3DPoint;
 
 use crate::gfx::draw_list::DrawList;
 use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts, Effect3DHost};
 use crate::gfx::effect_state::{
-    identity, timed_step, EeGfxEffectRecord, EeGfxTimedTick, EffectFile, EE_GFX_EFFECT_KIND_BLAST_WAVE,
+    identity, timed_step, EeGfxEffectRecord, EeGfxTimedTick, EE_GFX_EFFECT_KIND_BLAST_WAVE,
 };
 use crate::gfx::effects::EeGfxColor;
 use crate::gfx::lighting::EeGfxLighting;
@@ -228,41 +229,26 @@ pub(crate) fn follow<H: Effect3DHost>(
 
 /// The shield's own Load after the base's and the media load (both ignored): the age, opacity, hit points, scroll
 /// and, from version 0.180, the scroll direction; the first error.
-pub fn load_shield<F: EffectFile>(r: &mut EeGfxEffectRecord, f: &mut F, version: SaveVersion) -> i32 {
-    let mut res = f.read_f32(&mut r.aged.age);
+pub fn load_shield<F: FileIo>(r: &mut EeGfxEffectRecord, f: &mut F, version: SaveVersion) -> Result<()> {
+    r.aged.age = f.read_f32()?;
     let s = &mut r.shield;
-    if res == 0 {
-        res = f.read_f32(&mut s.opacity);
+    s.opacity = f.read_f32()?;
+    s.hit_points = f.read_i32()?;
+    s.scroll = f.read_f32()?;
+    if version >= SaveVersion::minor(0xb4) {
+        s.scrolling_down = f.read_bool()?;
     }
-    if res == 0 {
-        res = f.read_i32(&mut s.hit_points);
-    }
-    if res == 0 {
-        res = f.read_f32(&mut s.scroll);
-    }
-    if res == 0 && version >= SaveVersion::minor(0xb4) {
-        res = f.read_bool(&mut s.scrolling_down);
-    }
-    res
+    Ok(())
 }
 
 /// The shield's own Save after the base's (ignored).
-pub fn save_shield<F: EffectFile>(r: &EeGfxEffectRecord, f: &mut F) -> i32 {
+pub fn save_shield<F: FileIo>(r: &EeGfxEffectRecord, f: &mut F) -> Result<()> {
     let s = &r.shield;
-    let mut res = f.write_f32(r.aged.age);
-    if res == 0 {
-        res = f.write_f32(s.opacity);
-    }
-    if res == 0 {
-        res = f.write_i32(s.hit_points);
-    }
-    if res == 0 {
-        res = f.write_f32(s.scroll);
-    }
-    if res == 0 {
-        res = f.write_bool(s.scrolling_down);
-    }
-    res
+    f.write_f32(r.aged.age)?;
+    f.write_f32(s.opacity)?;
+    f.write_i32(s.hit_points)?;
+    f.write_f32(s.scroll)?;
+    f.write_bool(s.scrolling_down)
 }
 
 #[cfg(test)]

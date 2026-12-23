@@ -1,6 +1,6 @@
 //! Access player-owned records without holding a borrow across a load or callback.
 use super::*;
-use crate::ids::PlayerHandle;
+use crate::ids::{HerdHandle, PlayerHandle, UnitHandle};
 use crate::units::player::PlayerQuery;
 #[cfg(not(test))]
 use crate::units::player_native::PlayerMutation;
@@ -83,26 +83,28 @@ impl PlayerFile {
 }
 
 impl ArchiveRecords<'_> {
-    pub fn publish_route(&mut self, route: patrol_group::RestoredRoute) -> Result<(), (u64, ee_base::fs::Error)> {
-        route.publish(self.owner, self.player.raw_u64())
+    pub fn publish_route(
+        &mut self,
+        route: patrol_group::RestoredRoute,
+    ) -> Result<(), (crate::ids::PatrolGroupId, ee_base::fs::Error)> {
+        route.publish(self.owner, self.player)
     }
 }
 
 impl PlayerRecords for PlayerFile<&mut crate::World, &mut EeUnitsQueued> {
     type Herd = crate::cp::herd_game::HerdArchive;
-    fn herd_snapshot(&mut self, index: u32, replacement: Option<u64>) -> Self::Herd {
+    fn herd_snapshot(&mut self, index: u32, replacement: Option<HerdHandle>) -> Self::Herd {
         let lists = self
             .owner
             .player_by_handle_mut(self.player)
             .and_then(|p| p.lists.as_deref_mut())
             .expect("live player for mLists");
-        let handle =
-            crate::ids::HerdHandle::from_u64(lists[PlayerList::Herds].get_mut(index as usize).map_or(0, |slot| {
-                if let Some(herd) = replacement {
-                    *slot = herd;
-                }
-                *slot
-            }));
+        let handle = lists.herds.get_mut(index as usize).and_then(|slot| {
+            if let Some(herd) = replacement {
+                *slot = Some(herd);
+            }
+            *slot
+        });
         use crate::cp::herd_game::HerdArchive;
         if replacement.is_some() {
             HerdArchive::Load(Box::new(crate::astar::objects::HerdSnapshot::archive(self.owner, handle)))
@@ -211,7 +213,7 @@ impl PlayerRecords for PlayerFile<&mut crate::World, &mut EeUnitsQueued> {
             .apply_in(self.owner)
     }
     fn store_player_table(&mut self, enemies: [u32; 17], send_chat: [bool; 17]) {
-        crate::units::players::load_stances(self.owner, self.player.raw_u64(), enemies, send_chat);
+        crate::units::players::load_stances(self.owner, self.player, enemies, send_chat);
     }
     fn clear_patrols(&mut self) {
         let lists = self
@@ -219,7 +221,7 @@ impl PlayerRecords for PlayerFile<&mut crate::World, &mut EeUnitsQueued> {
             .player_by_handle_mut(self.player)
             .and_then(|p| p.lists.as_deref_mut())
             .expect("live player lists");
-        lists[PlayerList::Patrols].clear();
+        lists.patrols.clear();
     }
     fn take_wonders(&mut self) -> WonderReleases {
         WonderReleases::take(self.owner, self.player)
@@ -230,7 +232,7 @@ impl PlayerRecords for PlayerFile<&mut crate::World, &mut EeUnitsQueued> {
             .player_by_handle_mut(self.player)
             .and_then(|p| p.lists.as_deref_mut())
             .expect("live player lists");
-        lists[PlayerList::Wonders].clear();
+        lists.wonders.clear();
     }
     fn patrols(&mut self) -> Vec<PatrolSave> {
         SavedPatrols.read(self.owner, Some(self.player))
@@ -238,16 +240,16 @@ impl PlayerRecords for PlayerFile<&mut crate::World, &mut EeUnitsQueued> {
     fn sites_and_herds(&mut self) -> (Vec<u32>, u32) {
         let w = &*self.owner;
         let lists = w.player_by_handle(self.player).and_then(|p| p.lists.as_deref()).expect("live player for mLists");
-        let sites = lists[PlayerList::Sites].iter().map(|&unit| unit_id_in(w, unit) as u32).collect();
-        (sites, lists[PlayerList::Herds].len() as u32)
+        let sites = lists.sites.iter().map(|&unit| unit_id_in(w, unit) as u32).collect();
+        (sites, lists.herds.len() as u32)
     }
     fn install_sites(&mut self, sites: Vec<i32>, herds: Option<u32>) {
         let w = &mut *self.owner;
         let lists =
             w.player_by_handle_mut(self.player).and_then(|p| p.lists.as_deref_mut()).expect("live player for mLists");
-        lists[PlayerList::SiteIds].extend(sites.into_iter().map(|id| id as u64));
+        lists.site_ids.extend(sites.into_iter().map(|id| id as u32));
         if let Some(count) = herds {
-            lists[PlayerList::Herds].resize(count as usize, 0);
+            lists.herds.resize(count as usize, None);
         }
     }
     fn offmap_and_wonders(&mut self) -> (Vec<(EeUnitsOffMapInfo, u32)>, Vec<u32>) {
@@ -257,11 +259,11 @@ impl PlayerRecords for PlayerFile<&mut crate::World, &mut EeUnitsQueued> {
             .off_map
             .iter()
             .map(|&r| {
-                let id = if r.mUnit.is_null() { u32::MAX } else { unit_id_in(w, r.mUnit.raw() as u64) as u32 };
+                let id = UnitHandle::from_raw(r.mUnit.raw()).map_or(u32::MAX, |unit| unit_id_in(w, unit) as u32);
                 (r, id)
             })
             .collect();
-        let wonders = lists[PlayerList::Wonders].iter().map(|&unit| unit_id_in(w, unit) as u32).collect();
+        let wonders = lists.wonders.iter().map(|&unit| unit_id_in(w, unit) as u32).collect();
         (records, wonders)
     }
     fn install_offmap(&mut self, records: Vec<EeUnitsOffMapInfo>, wonders: Vec<i32>) {
@@ -269,7 +271,7 @@ impl PlayerRecords for PlayerFile<&mut crate::World, &mut EeUnitsQueued> {
         let lists =
             w.player_by_handle_mut(self.player).and_then(|p| p.lists.as_deref_mut()).expect("live player for mLists");
         lists.off_map = records;
-        lists[PlayerList::WonderIds].extend(wonders.into_iter().map(|id| id as u64));
+        lists.wonder_ids.extend(wonders.into_iter().map(|id| id as u32));
     }
     fn load_queue(&mut self, id: u32) -> i32 {
         let file = SaveCtx(self.file.file);

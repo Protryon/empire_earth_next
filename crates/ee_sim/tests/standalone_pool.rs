@@ -72,7 +72,6 @@ fn live_pool_slot_and_overflow_rebind_by_saved_identity_across_seats() {
         ids::{ClassId, PlayerId, SavedUnitId},
         units::{
             kinds::EE_OBJECT_COMPLEX_UNIT,
-            player_objects::UnitPtrHandle,
             tick_driver::offline::{Roster, Seat},
         },
         world::UnitClass,
@@ -106,9 +105,9 @@ fn live_pool_slot_and_overflow_rebind_by_saved_identity_across_seats() {
         source.units_mut().register_saved_id(ids[i], key);
         let owner = source.player_mut(seats[i]).unwrap();
         owner.rts.mUnitCount = 1;
-        owner.objects.mFirstUnit = UnitPtrHandle::from_raw(handle as usize);
+        owner.objects.mFirstUnit = ee_sim::ids::UnitHandle::from_u64(handle);
         owner.objects.mLastUnit = owner.objects.mFirstUnit;
-        owner.buckets[7].first = handle as usize;
+        owner.buckets[7].first = ee_sim::ids::UnitHandle::from_u64(handle);
         owner.buckets[7].count = 1;
     }
     assert!(UnitArchive::capture_player(&source, seats[0]).is_err());

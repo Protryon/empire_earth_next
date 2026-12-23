@@ -429,7 +429,7 @@ impl crate::units::step::UnitStep<'_> {
 impl AirRoute {
     pub(super) fn may_dock(&self) -> bool {
         matches!(self.traffic, 2 | 4)
-            && self.carrier != 0
+            && self.carrier.is_some()
             && matches!(self.command, ACTION_TAXI | ACTION_BRAKE)
             && self.clearance
     }
@@ -452,9 +452,10 @@ pub(crate) fn docked(c: &mut Ctx, route: &AirRoute, sim_world: &crate::World) ->
     }
     let t = route.carrier_pose;
     let next = route.next;
-    let tags =
-        c.h.carrier_deck(route.carrier, sim_world)
-            .unwrap_or_else(|| CarrierDeck { deck: Ge3DPoint { x: t.x(), y: t.y(), z: 1.0 }, start: None });
+    let tags = route
+        .carrier
+        .and_then(|carrier| c.h.carrier_deck(carrier, sim_world))
+        .unwrap_or_else(|| CarrierDeck { deck: Ge3DPoint { x: t.x(), y: t.y(), z: 1.0 }, start: None });
     let deck = tags.deck;
     (next.x != deck.x || next.y != deck.y || next.z != deck.z).then_some(tags)
 }
@@ -575,7 +576,7 @@ pub(crate) fn airplane_step1(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit, sim_world: 
     let step = c.t.tick_seconds;
     let attack = c.h.motion_goal(u.obj, sim_world).attack;
     let mut target = Ge3DPoint::default();
-    if attack.unit != 0 {
+    if attack.unit.is_some() {
         target = attack.point;
         target.z = rd!(sim_world, c, u, mHeight);
     } else {

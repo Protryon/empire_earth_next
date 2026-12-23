@@ -479,7 +479,7 @@ impl EventRoster for crate::World {
     }
     fn pending(&self, player: PlayerHandle, index: usize) -> Option<UnitHandle> {
         let p = crate::world::PlayerView::from_player(self.player_by_handle(player)?);
-        (index < p.pending_units_len()).then(|| p.pending_unit_handle(index)).and_then(UnitHandle::from_u64)
+        (index < p.pending_units_len()).then(|| p.pending_unit_key(index)).flatten()
     }
     fn model_progress(
         &self,
@@ -2068,7 +2068,7 @@ impl EvHost for EeScenarioEvGame<'_> {
         crate::tech::capture_rec::ee_tech_capture_rescale(&self.recording, what, unit, value, old, new, amount);
     }
     fn units_of_type(&mut self, unit_type: i32, index: i32, sim_world: &crate::World) -> Vec<UnitHandle> {
-        UnitHandle::list(crate::units::uu_direct::player_units_of_type(self.scene.owner(), unit_type, index, sim_world))
+        crate::units::uu_direct::player_units_of_type(self.scene.owner(), unit_type, index, sim_world)
     }
     type Records = crate::World;
     fn read_targets<R>(

@@ -1,5 +1,5 @@
 use super::*;
-use crate::ids::UnitClassHandle;
+use crate::ids::{UnitClassHandle, UnitHandle};
 #[derive(Default)]
 struct Mock {
     hp: i32,
@@ -79,7 +79,7 @@ impl Relocation for Moves<'_> {
         self.log.push("leave tile");
         same
     }
-    fn relocate(&mut self, world: &mut crate::World, unit: u64, to: (i64, i64)) -> Option<bool> {
+    fn relocate(&mut self, world: &mut crate::World, unit: UnitHandle, to: (i64, i64)) -> Option<bool> {
         self.log.push("relocate");
         if world.map().is_some() {
             return write_position(world, unit, to);
@@ -110,13 +110,13 @@ impl crate::units::eu_more::UnitRecords for MoveOwner<'_> {
     }
 }
 
-fn moving_pair(xs: [i32; 2]) -> (std::cell::RefCell<crate::World>, [u64; 2]) {
+fn moving_pair(xs: [i32; 2]) -> (std::cell::RefCell<crate::World>, [UnitHandle; 2]) {
     let mut world = crate::World::new();
     let class = crate::ids::ClassId::new(1);
     world.unit_classes_mut().insert(class, crate::world::UnitClass::new());
     let mut after = crate::units::placement::HEAD;
     let handles = xs.map(|x| {
-        let (id, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+        let (id, handle) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), false);
         let u = world.units_mut().get_mut(id).unwrap();
         u.unit.mUnitClass = Some(class);
         u.unit.mComplexUnit = Some(id);
@@ -125,7 +125,7 @@ fn moving_pair(xs: [i32; 2]) -> (std::cell::RefCell<crate::World>, [u64; 2]) {
         u.rts.mUnitID = if after == crate::units::placement::HEAD { 1 } else { 2 };
         u.tile_node = Some(Default::default());
         crate::units::placement::link_in(&mut world, handle, after);
-        after = handle as usize;
+        after = handle.raw();
         handle
     });
     (std::cell::RefCell::new(world), handles)
@@ -146,7 +146,7 @@ fn a_move_within_a_region_keeps_the_region() {
         sim_world,
     );
     assert_eq!(h.log, ["sight", "leave tile", "relocate", "enter tile"]);
-    assert_eq!(world.borrow().units().first_placed().unwrap().as_handle(), other);
+    assert_eq!(world.borrow().units().first_placed().unwrap().key(), Some(other));
     assert_eq!(owner.edits, 1);
 }
 #[test]
@@ -156,7 +156,7 @@ fn a_move_into_another_region_updates_the_influence() {
     let mut owner = MoveOwner { world: &world, edits: 0 };
     let mut entry = || {
         let mut w = world.borrow_mut();
-        assert_eq!(w.units().first_placed().unwrap().as_handle(), unit);
+        assert_eq!(w.units().first_placed().unwrap().key(), Some(unit));
         w.units_mut().get_by_handle_mut(unit).unwrap().rts.mTileX = 10;
     };
     let mut h = Moves { on_entry: Some(&mut entry), ..Default::default() };
@@ -170,7 +170,7 @@ fn a_move_into_another_region_updates_the_influence() {
     );
     assert_eq!(owner.edits, 2);
     assert_eq!(h.log, ["sight", "leave region", "leave tile", "relocate", "enter tile", "enter region"]);
-    assert_eq!(world.borrow().units().first_placed().unwrap().as_handle(), other);
+    assert_eq!(world.borrow().units().first_placed().unwrap().key(), Some(other));
 }
 
 #[test]
@@ -190,8 +190,8 @@ fn leaving_the_map_sorts_in_the_position_edit_but_a_missing_map_cancels_sorting(
         assert_eq!(owner.edits, 1); // position only, visibility was ready before callbacks
         assert_eq!(h.log, ["sight", "leave region", "leave tile", "relocate"]);
         assert_eq!(
-            world.borrow().units().first_placed().unwrap().as_handle(),
-            if destination.is_some() { unit } else { other }
+            world.borrow().units().first_placed().unwrap().key(),
+            Some(if destination.is_some() { unit } else { other })
         );
     }
 }
@@ -225,14 +225,14 @@ fn returning_to_the_map_activates_and_sorts_in_one_edit_after_entry() {
     assert_eq!(&h.log[..2], &["release", "sight"]);
     assert_eq!(world.borrow().units().get_by_handle(unit).unwrap().complex.mF24C, 5.0);
     let w = world.borrow();
-    assert_eq!(w.units().first_placed().unwrap().as_handle(), other);
+    assert_eq!(w.units().first_placed().unwrap().key(), Some(other));
     assert_eq!(crate::app::active_ffi::active_list_in(&w, crate::app::active::StepList::Activate), [1]);
 }
 
 #[test]
 fn unchanged_initial_and_normal_moves_have_distinct_collision_and_visibility_work() {
     let mut world = crate::World::new();
-    let (key, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+    let (key, handle) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), false);
     let unit = world.units_mut().get_mut(key).unwrap();
     unit.rts.mTileX = 3;
     unit.rts.mTileY = 4;
@@ -262,8 +262,8 @@ fn unchanged_initial_and_normal_moves_have_distinct_collision_and_visibility_wor
 fn camera_releases_keep_the_last_target_visible_until_teardown() {
     use crate::units::{cu_records::Release, step::UnitStep};
     let mut world = crate::World::new();
-    let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(false)), false);
-    world.unit_ids.register(23, unit as usize);
+    let (id, unit) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(false)), false);
+    world.unit_ids.register(23, unit);
     world.units_mut().add_holder(id);
     let session = std::sync::Arc::downgrade(&world.shared);
     let camera = world.shared.camera.clone();
@@ -271,7 +271,7 @@ fn camera_releases_keep_the_last_target_visible_until_teardown() {
     camera.set_unit(1, 23);
     let mut slots = 0..2;
     let pending = UnitStep::for_tick(&mut world, unit).release_camera(&mut slots).unwrap();
-    assert_eq!((pending.unit, pending.slot, pending.id), (unit, 1, 23));
+    assert_eq!((pending.unit, pending.slot, pending.id), (Some(unit), 1, 23));
     assert!(matches!(pending.release, Release::Simple));
     // The last holder stays in the arena until the deferred destructor runs.
     assert_eq!(world.units().holders(id), Some(1));
@@ -295,7 +295,7 @@ fn simple_on_map_death_marks_once_in_the_admitting_step() {
     let mut u = Box::new(crate::world::Unit::new(false));
     u.unit.mHitPoints = 5;
     u.rts.mTileX = 10;
-    let (id, unit) = world.units_mut().insert(u, false);
+    let (id, unit) = world.units_mut().insert_unit(u, false);
     let mut step = UnitStep::for_tick(&mut world, unit);
     let death = Departure::Death { killed: true };
     assert!(matches!(
@@ -318,9 +318,9 @@ fn death_clears_resources_only_after_the_last_media_callback() {
     u.unit.mHitPoints = 5;
     u.unit.mResourceAmount = 42;
     u.rts.mTileX = OFF_MAP as i32;
-    let (id, unit) = world.units_mut().insert(u, false);
+    let (id, unit) = world.units_mut().insert_unit(u, false);
     let start = UnitStep::for_tick(&mut world, unit).start_death(true);
-    assert!(matches!(start, Some(DepartureStart::OffMap { tile: 0, player: None })));
+    assert!(matches!(start, Some(DepartureStart::OffMap { tile: None, player: None })));
     assert_eq!(world.units().get(id).unwrap().unit.mHitPoints, 5);
     let mut stats = crate::world::UnitClassUpgrade::new(None);
     stats.links.mDeathSound = crate::world::unit_class_fields::SoundObjectHandle::from_raw(55);
@@ -344,7 +344,7 @@ fn death_clears_resources_only_after_the_last_media_callback() {
     u.unit.mHitPoints = 3;
     assert!(matches!(
         UnitStep::for_tick(&mut world, unit).start_death(true),
-        Some(DepartureStart::Sight { tile: 0, at: [10, 11] })
+        Some(DepartureStart::Sight { tile: None, at: [10, 11] })
     ));
     assert_eq!(world.units().get(id).unwrap().unit.mHitPoints, 3);
     assert!(matches!(
@@ -402,7 +402,7 @@ fn gathering_uses_the_current_target_and_player_records() {
     resource.unit.mResourceType = 2;
     resource.unit.mUnitClass = Some(class);
     resource.rts.mPlayer = Some(mine);
-    let (id, _) = world.units_mut().insert(Box::new(Unit::new(true)), false);
+    let (id, _) = world.units_mut().insert_unit(Box::new(Unit::new(true)), false);
     resource.unit.mComplexUnit = Some(id);
     let land = |w: &crate::World, r: &Unit| can_gather(w, &citizen, CATEGORY_LAND_CITIZEN, r, (4, 5), (true, false));
     resource.unit.mHitPoints = 10;
@@ -462,13 +462,13 @@ fn gathering_uses_the_current_target_and_player_records() {
     world.unit_classes_mut().insert(worker, worker_class);
     citizen.unit.mUnitClass = Some(worker);
     resource.rts.mPlayer = Some(theirs);
-    let (_, actor) = world.units_mut().insert(Box::new(citizen), true);
-    let (_, target) = world.units_mut().insert(Box::new(resource), true);
+    let (_, actor) = world.units_mut().insert_unit(Box::new(citizen), true);
+    let (_, target) = world.units_mut().insert_unit(Box::new(resource), true);
     assert_eq!(
-        gather_class_in(&world, (actor, target), (0, 0), (true, true)),
+        gather_class_in(&world, (Some(actor), Some(target)), (0, 0), (true, true)),
         Some(Some(world.class(worker).unwrap().as_handle()))
     );
-    assert_eq!(gather_class_in(&world, (actor, target), (0, 0), (true, false)), None);
+    assert_eq!(gather_class_in(&world, (Some(actor), Some(target)), (0, 0), (true, false)), None);
 }
 
 #[test]
@@ -496,9 +496,9 @@ fn hit_points_set_and_an_exhausted_resource_leaves() {
     let sim_world = &mut crate::World::new();
     let mut h = Mock { hp: 5, category: CATEGORY_RESOURCE, amount: 12, ..Default::default() };
     let mut world = crate::World::new();
-    let (id, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(false)), false);
+    let (id, handle) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(false)), false);
     set_points_key(&mut world, id, 5);
-    set_points_in(&mut world, handle, 5);
+    set_points_in(&mut world, Some(handle), 5);
     assert_eq!(world.units().get(id).unwrap().unit.mHitPoints, 5);
     world.units_mut().remove(id);
     assert!(set_points_key(&mut world, id, 9).is_none());
@@ -513,7 +513,7 @@ fn hit_points_set_and_an_exhausted_resource_leaves() {
 #[test]
 fn movement_reads_links_before_marking_and_only_changes_coordinates() {
     let mut world = crate::World::new();
-    let (id, _) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+    let (id, _) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), true);
     let u = world.units_mut().get_mut(id).unwrap();
     u.rts.mTileX = 12;
     u.rts.mTileY = -17;
@@ -555,7 +555,7 @@ fn a_stationary_obstacle_checks_visibility_before_linking_even_without_a_map() {
     unit.rts.mTile = Some(old);
     unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     unit.unit.mUnitClass = Some(class);
-    let (key, handle) = world.units_mut().insert(unit, true);
+    let (key, handle) = world.units_mut().insert_unit(unit, true);
     use crate::units::hidden::EE_UNITS_HIDDEN_HIDDEN;
     use std::sync::atomic::Ordering;
     world.units().get(key).unwrap().hidden_flags.store(EE_UNITS_HIDDEN_HIDDEN, Ordering::Relaxed);
@@ -579,12 +579,12 @@ fn the_passenger_search_uses_its_original_tile_and_the_carriers_class() {
     carrier.rts.mTileX = 1;
     carrier.rts.mTileY = 1;
     carrier.unit.mUnitClass = Some(class);
-    let (carrier, _) = world.units_mut().insert(carrier, true);
+    let (carrier, _) = world.units_mut().insert_unit(carrier, true);
     let mut passenger = Box::new(crate::world::Unit::new(true));
     passenger.complex.mContainer = Some(carrier);
     passenger.rts.mTileX = 5;
     passenger.rts.mTileY = 5;
-    let (_, handle) = world.units_mut().insert(passenger, true);
+    let (_, handle) = world.units_mut().insert_unit(passenger, true);
     let mut cm = EeAStarCmRecord::new();
     cm.width = 8;
     cm.height = 8;
@@ -620,7 +620,7 @@ fn depletion_removes_only_an_exhausted_resource_in_the_issuing_world() {
     assert_eq!(w.units().get_by_handle(unit).unwrap().unit.mResourceAmount, 2);
     assert!(matches!(exhausted.begin(&mut UnitStep::for_tick(&mut w, unit)), Some(DepartureStart::Exhausted)));
     assert_eq!(w.units().get_by_handle(unit).unwrap().unit.mResourceAmount, 0);
-    assert!(!take_resource(&mut w, other, 3));
+    assert!(!take_resource(&mut w, Some(other), 3));
     assert_eq!(w.units().get_by_handle(other).unwrap().unit.mResourceAmount, 0);
 }
 
@@ -636,7 +636,7 @@ fn death_effect_keeps_resources_until_the_sound_decision() {
     u.unit.mUnitClass = Some(cls);
     u.unit.mResourceAmount = 8;
     u.rts.mTileX = OFF_MAP as i32;
-    let (id, unit) = world.units_mut().insert(u, false);
+    let (id, unit) = world.units_mut().insert_unit(u, false);
     let mut step = crate::units::step::UnitStep::for_tick(&mut world, unit);
     assert!(matches!(step.mark_dead(true), DeathPhase::Effect(41)));
     assert_eq!(step.world.units().get(id).unwrap().unit.mResourceAmount, 8);
@@ -680,7 +680,7 @@ fn region_callback_observes_new_tiles_and_references_before_activation() {
     let mut owner = MoveOwner { world: &world, edits: 0 };
     let mut entry = || {
         let mut w = world.borrow_mut();
-        assert_eq!(w.map().unwrap().tile(0, 0).unwrap().units(), crate::ids::UnitHandle::list(vec![unit]));
+        assert_eq!(w.map().unwrap().tile(0, 0).unwrap().units(), [unit]);
         assert_eq!(w.units().holders(key), Some(2));
         assert!(crate::app::active_ffi::active_list_in(&w, crate::app::active::StepList::Activate).is_empty());
         w.units_mut().get_mut(key).unwrap().unit.mComplexUnit = None;
@@ -706,7 +706,7 @@ fn dying_marks_the_generation_but_only_defers_the_complex_death() {
         u.unit.mHitPoints = 8;
         u.rts.mTileX = 3;
         u.rts.mTileY = 4;
-        let (key, unit) = world.units_mut().insert(u, complex);
+        let (key, unit) = world.units_mut().insert_unit(u, complex);
         let death = Departure::Dying { killed: false };
         let start = death.begin(&mut UnitStep::for_tick(&mut world, unit));
         assert_eq!(world.units().life(key), Some(Life::Dying));

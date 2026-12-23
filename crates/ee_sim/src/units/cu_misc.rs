@@ -83,13 +83,13 @@ impl super::cu_records::RecordQuery for ViewerScan {
             |w, index| (index < count).then(|| Query::PlayerAt(index as u16).get(w, unit)),
             |w, player| {
                 with_player_in(w, PlayerLookup::SlotOf(PlayerHandle::from_u64(player as u64)), |p| {
-                    p.objects.mViewedUnit.raw() as u64 == UnitHandle::opt_u64(self.part)
+                    p.objects.mViewedUnit == self.part
                 })
                 .unwrap_or(false)
             },
             |w, player| {
                 with_player_in(w, PlayerLookup::SlotOf(PlayerHandle::from_u64(player as u64)), |p| {
-                    p.objects.mSelectedViewedUnit.raw() as u64 == UnitHandle::opt_u64(self.part)
+                    p.objects.mSelectedViewedUnit == self.part
                 })
                 .unwrap_or(false)
             },
@@ -154,16 +154,12 @@ impl CleanupEnd {
             }
             Self::Single | Self::Detached => {}
             Self::Spell(reason) => {
-                super::player_lists::set_reason_in(step.world, UnitHandle::opt_u64(unit), reason);
+                unit.and_then(|unit| super::player_lists::set_reason_in(step.world, unit, reason));
             }
             Self::Cargo { carrier, method } => {
                 method.apply(step.world, carrier, unit);
                 if matches!(method, super::cu_cargo::Stow::Load { .. }) {
-                    return super::player_units::selected_panel_in(
-                        step.world,
-                        UnitHandle::opt_u64(carrier),
-                        UnitHandle::opt_u64(unit),
-                    );
+                    return super::player_units::selected_panel_in(step.world, carrier?, unit);
                 }
             }
         }
@@ -236,7 +232,7 @@ impl Cleanup {
                     return CleanupCall::Move(part, z);
                 }
                 Self::Deactivate(part) => {
-                    crate::app::active_ffi::queue_unit_in(step.world, UnitHandle::opt_u64(part), false);
+                    crate::app::active_ffi::queue_unit_in(step.world, part, false);
                     let next = LinkedUnit::NextPart.get(step.world, part);
                     if next.is_some() {
                         *self = Self::Move(next);
@@ -256,7 +252,7 @@ impl Cleanup {
                 }
                 #[cfg(not(test))]
                 Self::Tools => {
-                    if !super::host_fwd::high_tech_tools(step.world, UnitHandle::opt_u64(unit)) {
+                    if !unit.is_some_and(|unit| super::host_fwd::high_tech_tools(step.world, unit)) {
                         return CleanupCall::NoTools;
                     }
                     *self = Self::ClassEffect;
@@ -282,7 +278,7 @@ impl Cleanup {
                 }
                 Self::ClearCloak(key) => {
                     // The callback can replace the unit at the same address.
-                    if let Some(handle) = step.world.units().handle_of(key) {
+                    if let Some(handle) = step.world.units().key_of(key) {
                         super::uc_body::UnitEdit::Cloaked(0).apply_in(step.world, handle);
                     }
                     *self = Self::Finish;
@@ -379,15 +375,9 @@ impl UnitTransition for CleanupOperation {
             CleanupCall::Viewer(part, ViewChange::Clear(player)) => {
                 h.player_clear_selected_viewed(part, player, sim_world)
             }
-            CleanupCall::Move(part, z) => super::u12a_small::game::cu_set_location(
-                owner,
-                UnitHandle::opt_u64(part),
-                -10000.,
-                -10000.,
-                z,
-                true,
-                sim_world,
-            ),
+            CleanupCall::Move(part, z) => {
+                super::u12a_small::game::cu_set_location(owner, part, -10000., -10000., z, true, sim_world)
+            }
             CleanupCall::Idle => {
                 h.start_action(unit, ACTION_IDLE, sim_world);
                 h.action_changed(unit, sim_world);
@@ -553,7 +543,7 @@ impl super::step::UnitStep<'_> {
             if class.is_none() {
                 return;
             }
-            let Some(tile) = super::rec::TileSource::Unit(UnitHandle::opt_u64(self.handle)).in_world(self.world) else {
+            let Some(tile) = super::rec::TileSource::Unit(self.handle).in_world(self.world) else {
                 return;
             };
             if !water_or_space(tile.terrain_type()) {
@@ -582,7 +572,9 @@ pub(super) fn install_model<H: CuHost + ?Sized>(
 ) {
     h.write_record(unit, Change::Field(Field::Foundation(foundation)), sim_world);
     #[cfg(not(test))]
-    super::host_fwd::ModelSource::install(h.world_owner(), UnitHandle::opt_u64(unit), foundation, sim_world);
+    if let Some(unit) = unit {
+        super::host_fwd::ModelSource::install(h.world_owner(), unit, foundation, sim_world);
+    }
     #[cfg(test)]
     {
         if foundation {
@@ -897,7 +889,7 @@ pub fn set_gathered_resource<H: CuHost + ?Sized>(
 
 struct WaitingSearch {
     old: Option<UnitHandle>,
-    units: Vec<u64>,
+    units: Vec<UnitHandle>,
     sample: f32,
 }
 
@@ -1143,11 +1135,9 @@ pub fn play_effect<H: CuHost + ?Sized>(
     sim_world: &mut crate::World,
 ) {
     #[cfg(not(test))]
-    super::tech_cases::ResearchChange::Play(technology as i32).run(
-        h.world_owner(),
-        UnitHandle::opt_u64(unit),
-        sim_world,
-    );
+    if let Some(unit) = unit {
+        super::tech_cases::ResearchChange::Play(technology as i32).run(h.world_owner(), unit, sim_world);
+    }
     #[cfg(test)]
     {
         if h.read_record(unit, Query::Research, sim_world) != 100000 {
@@ -1368,7 +1358,7 @@ impl PartLink {
                 Self::Install => {
                     attach_part(&mut step, previous);
                     if deactivate {
-                        crate::app::active_ffi::queue_unit_in(step.world, UnitHandle::opt_u64(step.handle), false);
+                        crate::app::active_ffi::queue_unit_in(step.world, step.handle, false);
                     }
                     return None;
                 }

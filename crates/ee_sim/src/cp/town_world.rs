@@ -57,7 +57,7 @@ fn area_tile<'w>(
     unit: crate::world::UnitView<'_>,
 ) -> (&'w crate::astar::cm::EeAStarCmRecord, (i32, i32)) {
     let cm = search_terrain(world).expect("town units require installed continent terrain");
-    let (x, y) = crate::units::eu_body::area_tile_in(world, cm, unit.handle(), true, 1, unit.is_complex());
+    let (x, y) = crate::units::eu_body::area_tile_in(world, cm, unit.key(), true, 1, unit.is_complex());
     (cm, (x as i32, y as i32))
 }
 
@@ -176,9 +176,9 @@ impl PatrolPoints {
     pub fn apply(self, owner: &dyn crate::world::game_hooks::GameWorld, sim_world: &mut crate::World) {
         crate::units::patrol_group::game_set_points(
             owner,
-            self.group.to_raw(),
+            self.group,
             &self.points,
-            PlayerHandle::opt_u64(self.player),
+            self.player.expect("live town owner"),
             sim_world,
         );
     }
@@ -286,7 +286,8 @@ impl TownHost for TownPhase<'_> {
         }
     }
     fn new_patrol(&mut self, f: &mut EeTownFields) {
-        f.mPatrolGroup = Some(TownPatrol(f.mPlayer.raw() as u64).apply_in(self.world));
+        f.mPatrolGroup =
+            Some(TownPatrol(PlayerHandle::from_raw(f.mPlayer.raw()).expect("live town owner")).apply_in(self.world));
     }
     fn set_patrol(&mut self, f: &EeTownFields, points: &[Point]) {
         self.patrol = Some(PatrolAction::Set {
@@ -309,7 +310,6 @@ mod tests {
 
     #[test]
     fn the_next_patrol_scan_publishes_only_the_previous_surviving_generation() {
-        use crate::units::player_lists::PlayerList;
         use crate::units::player_rest::{PatrolScan, TownRefresh};
         let mut world = crate::World::new();
         let mut player = Box::new(crate::world::Player::new());
@@ -322,7 +322,7 @@ mod tests {
             hull.push(EeHullPoint::new(6, 3));
             town
         });
-        player.lists.as_mut().unwrap()[PlayerList::Towns].extend(towns.map(crate::ids::TownHandle::raw_u64));
+        player.lists.as_mut().unwrap().towns.extend(towns.map(Some));
         let player = world.register_unplaced_player(player);
         let mut scan = PatrolScan::default();
         let route = scan.advance(&mut world, player, TownRefresh::Assigned).unwrap();

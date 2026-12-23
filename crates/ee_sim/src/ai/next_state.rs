@@ -115,6 +115,9 @@ impl LiveNext {
     }
 }
 
+/// Looking through a script's whole memory after each step took 4% of the simulation, and a valid script always passes.
+pub(super) const MEMORY_CHECK_STEPS: i32 = 16;
+
 /// The record (`EECPNextState`).
 #[derive(Debug)]
 pub struct NextState {
@@ -343,6 +346,13 @@ impl NextState {
         let slot = (self.income_steps % RING as i32) as usize;
         self.income_ring[slot] = self.income_total;
         self.income_steps = self.income_steps.wrapping_add(1);
+    }
+
+    /// Whether the script's memory is looked through after this step (once [`Self::ring_step`] has counted it): the
+    /// player's first step and every [`MEMORY_CHECK_STEPS`]th from there. The count is part of the simulation and of
+    /// the save, so every machine looks at the same steps, and so does a loaded game.
+    pub(super) fn memory_check_due(&self) -> bool {
+        self.income_steps % MEMORY_CHECK_STEPS == 1
     }
 
     /// What came in over the last 60 steps, by resource (the view's income)
@@ -768,6 +778,18 @@ mod tests {
             assert!(state.restore && state.lua.is_none());
             assert_eq!(state.to_save(&state.restore_bytes), saved);
         }
+    }
+
+    #[test]
+    fn a_loaded_game_checks_the_memory_at_the_same_steps() {
+        let due = |state: &mut NextState, steps: std::ops::RangeInclusive<i32>| -> Vec<i32> {
+            steps.filter(|_| (state.ring_step(), state.memory_check_due()).1).collect()
+        };
+        let mut played = NextState::default();
+        assert_eq!(due(&mut played, 1..=20), [1, 17]);
+        let mut loaded = NextState::from_native(None, Some(played.to_save(&[]))).unwrap();
+        assert_eq!(due(&mut played, 21..=70), [33, 49, 65]);
+        assert_eq!(due(&mut loaded, 21..=70), [33, 49, 65]);
     }
 
     #[test]

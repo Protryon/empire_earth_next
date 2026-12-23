@@ -116,7 +116,7 @@ pub fn confirm_enemy(world: &World, unit: Option<UnitView<'_>>, player: Option<P
 
 /// The effect has a unit with a complex unit.
 pub fn has_complex(world: &World, unit: Option<UnitView<'_>>) -> bool {
-    unit.is_some_and(|u| u.complex_unit_handle_in(world) != 0)
+    unit.is_some_and(|u| u.complex_key_in(world).is_some())
 }
 
 /// `mUnit->mStats->mMaxHitPoints`

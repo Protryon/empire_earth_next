@@ -37,7 +37,7 @@ fn spawn(
         step.fields.mPlayerNumber as i32,
         sim_world,
     )?;
-    Some((created.class, UnitHandle::from_u64(created.unit)?))
+    Some((created.class, created.unit?))
 }
 
 /// The timer is visible before creation. Test the retained target in
@@ -100,7 +100,7 @@ pub(super) fn bind_target(step: &mut DisasterStep<'_>, mut state: Target, sim_wo
         };
         let pause = step.owner.update_in(sim_world, |world| {
             if let Some(unit) = reset.take() {
-                crate::units::waypoints::drop_path(world, unit.raw_u64());
+                crate::units::waypoints::drop_path(world, unit);
                 return Pause::Idle(unit);
             }
             if publish_timer {

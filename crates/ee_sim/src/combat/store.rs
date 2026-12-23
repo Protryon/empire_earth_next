@@ -183,7 +183,7 @@ pub fn player_of_in(w: &crate::World, player: Option<PlayerHandle>) -> Option<Ee
     if let Some(p) = w.combat_records.players.get(&player).copied() {
         return Some(p);
     }
-    if let Some(p) = w.unit_players.get(player.raw_u64()) {
+    if let Some(p) = w.unit_players.get(player) {
         return Some(EeCombatStoredPlayer { id: p.id, enemies: p.enemies });
     }
     let pl = w.player_by_handle(player)?;

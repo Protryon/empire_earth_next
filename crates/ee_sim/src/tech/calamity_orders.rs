@@ -185,7 +185,7 @@ impl SightChange {
             #[cfg(not(test))]
             projection: crate::units::sight_host::PreparedSight::complex(
                 world,
-                world.units().handle_of_opt(unit.unit.mComplexUnit),
+                crate::ids::UnitHandle::opt_u64(world.units().key_of_opt(unit.unit.mComplexUnit)),
                 None,
             ),
         };
@@ -369,7 +369,7 @@ impl PreparedOrder {
                 if let Some(Spell { target, player, node, unit_type }) = spell {
                     player_kind::pay(owner, player, node, unit_type, 1., sim_world);
                     cu_misc::play_effect(&mut Game::for_owner(owner), Some(target), 0x138d, sim_world);
-                    ucp_people::game::play_effect(owner, target.raw_u64(), 0x138d, sim_world);
+                    ucp_people::game::play_effect(owner, Some(target), 0x138d, sim_world);
                 }
                 1
             }

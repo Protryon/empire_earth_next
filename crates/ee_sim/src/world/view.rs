@@ -10,7 +10,8 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::ids::{
-    GoalId, GroupId, HandleKey, MapHandle, PlayerHandle, StatsHandle, TileHandle, UnitClassHandle, UnitHandle,
+    GoalId, GroupId, HandleKey, HerdHandle, MapHandle, PatrolGroupId, PlayerHandle, StatsHandle, TileHandle,
+    TownHandle, UnitClassHandle, UnitHandle,
 };
 use crate::world::game_hooks::{Access, GameWorld, Host, ScriptCommand, WorldStore};
 use crate::world::unit::UnitKey;
@@ -19,7 +20,7 @@ use std::marker::PhantomData;
 use crate::app::options_fields::EeAppOptionsFields;
 use crate::records::{EeRtsWorldFields, EeWorldFields};
 use crate::units::physics_save::EeUnitsPhysicsSaved;
-use crate::units::player_lists::PlayerList;
+use crate::units::player_lists::EeUnitsPlayerLists;
 use crate::units::player_objects::EeUnitsPlayerObjects;
 use crate::world::map_fields::{EeUnitsMapFields, EeUnitsRtsMapFields};
 use crate::world::player_fields::{EeUnitsPlayerFields, EeUnitsPlayerSaved, EeUnitsRtsPlayerFields};
@@ -679,17 +680,9 @@ impl<'t> UnitView<'t> {
             id => world.units().key_of(id),
         }
     }
-    /// [`Self::complex_key_in`] as an integer (0: none), for the callers that still pass one.
-    pub fn complex_unit_handle_in(&self, world: &crate::World) -> u64 {
-        crate::ids::UnitHandle::opt_u64(self.complex_key_in(world))
-    }
-    /// `mComplexUnit`'s handle (0: none; the unit itself for every complex unit on the map)
-    pub fn complex_unit_handle(&self) -> u64 {
-        match self.unit_fields().mComplexUnit {
-            None => 0,
-            Some(id) if self.unit_id == id => self.object.raw_u64(),
-            Some(id) => self.handle_of_opt(Some(id)),
-        }
+    /// [`Self::complex_key_in`] in this view's own world
+    pub fn complex_key(&self) -> Option<crate::ids::UnitHandle> {
+        self.complex_key_in(self.world)
     }
     /// `mComplexUnit`
     pub fn complex_unit(&self) -> Option<UnitView<'t>> {
@@ -809,9 +802,8 @@ impl<'t> UnitView<'t> {
     pub fn herd_handle(&self) -> u64 {
         crate::ids::HerdHandle::opt_u64(self.complex_fields().mHerd)
     }
-    fn handle_of_opt(&self, id: Option<crate::ids::UnitId>) -> u64 {
-        let Some(id) = id else { return 0 };
-        self.world.units().handle_of(id).unwrap_or(0)
+    fn key_of(&self, id: Option<crate::ids::UnitId>) -> Option<crate::ids::UnitHandle> {
+        self.world.units().key_of(id?)
     }
 
     fn view_of_id(&self, id: Option<crate::ids::UnitId>) -> Option<Self> {
@@ -827,9 +819,9 @@ impl<'t> UnitView<'t> {
     pub fn container_id(&self) -> Option<crate::ids::UnitId> {
         self.complex_fields().mContainer
     }
-    /// `mContainer`'s handle (0: none)
-    pub fn container_handle(&self) -> u64 {
-        self.handle_of_opt(self.complex_fields().mContainer)
+    /// `mContainer`'s handle
+    pub fn container_key(&self) -> Option<crate::ids::UnitHandle> {
+        self.key_of(self.complex_fields().mContainer)
     }
     /// `mContainer` (an airport holding an aircraft, a transport its cargo)
     pub fn container(&self) -> Option<UnitView<'t>> {
@@ -839,9 +831,9 @@ impl<'t> UnitView<'t> {
     pub fn previous_part_id(&self) -> Option<crate::ids::UnitId> {
         self.complex_fields().mPreviousPart
     }
-    /// `mPreviousPart`'s handle (0: none, the first part of a linked group or a single unit)
-    pub fn previous_part_handle(&self) -> u64 {
-        self.handle_of_opt(self.complex_fields().mPreviousPart)
+    /// `mPreviousPart`'s handle (none: the first part of a linked group or a single unit)
+    pub fn previous_part_key(&self) -> Option<crate::ids::UnitHandle> {
+        self.key_of(self.complex_fields().mPreviousPart)
     }
     /// `mPreviousPart`
     pub fn previous_part(&self) -> Option<UnitView<'t>> {
@@ -851,9 +843,9 @@ impl<'t> UnitView<'t> {
     pub fn next_part_id(&self) -> Option<crate::ids::UnitId> {
         self.complex_fields().mNextPart
     }
-    /// `mNextPart`'s handle (0: none)
-    pub fn next_part_handle(&self) -> u64 {
-        self.handle_of_opt(self.complex_fields().mNextPart)
+    /// `mNextPart`'s handle
+    pub fn next_part_key(&self) -> Option<crate::ids::UnitHandle> {
+        self.key_of(self.complex_fields().mNextPart)
     }
     /// `mCurrentResearch`
     pub fn current_research(&self) -> i64 {
@@ -879,9 +871,9 @@ impl<'t> UnitView<'t> {
     pub fn cargo_id(&self, i: usize) -> Option<crate::ids::UnitId> {
         self.complex_fields().mCargo.get(i).copied().flatten()
     }
-    /// `mCargo[i]`'s handle (0 past the end or for a NULL entry)
-    pub fn cargo_handle(&self, i: usize) -> u64 {
-        self.handle_of_opt(self.cargo_id(i))
+    /// `mCargo[i]`'s handle (none past the end or for a NULL entry)
+    pub fn cargo_key(&self, i: usize) -> Option<crate::ids::UnitHandle> {
+        self.key_of(self.cargo_id(i))
     }
     /// `mCargo[i]` resolved against `world` without re-entering the global world lock.
     pub fn cargo_in(&self, world: &'t crate::World, i: usize) -> Option<UnitView<'t>> {
@@ -908,47 +900,26 @@ impl<'t> UnitView<'t> {
     pub fn home_base_id(&self) -> Option<crate::ids::UnitId> {
         self.complex_fields().mHomeBase
     }
-    pub fn home_base_handle(&self) -> u64 {
-        self.handle_of_opt(self.complex_fields().mHomeBase)
-    }
     pub fn gathered_resource_id(&self) -> Option<crate::ids::UnitId> {
         self.complex_fields().mGatheredResource
-    }
-    pub fn gathered_resource_handle(&self) -> u64 {
-        self.handle_of_opt(self.complex_fields().mGatheredResource)
     }
     pub fn last_attacker_id(&self) -> Option<crate::ids::UnitId> {
         self.complex_fields().mLastAttacker
     }
-    pub fn last_attacker_handle(&self) -> u64 {
-        self.handle_of_opt(self.complex_fields().mLastAttacker)
-    }
     pub fn owner_id(&self) -> Option<crate::ids::UnitId> {
         self.complex_fields().mOwner
-    }
-    pub fn owner_handle(&self) -> u64 {
-        self.handle_of_opt(self.complex_fields().mOwner)
     }
     pub fn mine_id(&self) -> Option<crate::ids::UnitId> {
         self.complex_fields().mMine
     }
-    pub fn mine_handle(&self) -> u64 {
-        self.handle_of_opt(self.complex_fields().mMine)
-    }
     pub fn holder_id(&self) -> Option<crate::ids::UnitId> {
         self.complex_fields().mHolder
-    }
-    pub fn holder_handle(&self) -> u64 {
-        self.handle_of_opt(self.complex_fields().mHolder)
     }
     pub fn behavior_id(&self) -> Option<crate::ids::BehaviorId> {
         self.complex_fields().mBehavior
     }
     pub fn last_resource_id(&self) -> Option<crate::ids::UnitId> {
         self.complex_fields().mLastResource
-    }
-    pub fn last_resource_handle(&self) -> u64 {
-        self.handle_of_opt(self.complex_fields().mLastResource)
     }
     /// `mHeldUnits`' [`crate::ids::UnitId`]s
     pub fn held_unit_ids(&self) -> &[Option<crate::ids::UnitId>] {
@@ -963,7 +934,7 @@ impl<'t> UnitView<'t> {
         self.complex_fields().mBoundedPathTiles.iter().map(|t| (t.mX as i64, t.mY as i64)).collect()
     }
     /// `mContacts.mCount` and the contact unit handles in H5 prepend order, resolved against `world`.
-    pub fn contacts_in(&self, world: &crate::World) -> (u64, Vec<u64>) {
+    pub fn contacts_in(&self, world: &crate::World) -> (u64, Vec<crate::ids::UnitHandle>) {
         self.need_complex();
         if let Some(u) = world.units().get(self.unit_id) {
             let list = u.contacts().to_vec();
@@ -972,7 +943,7 @@ impl<'t> UnitView<'t> {
         (0, Vec::new())
     }
     /// `mContacts.mCount` and the contact unit handles in H5 prepend order (from `Unit::contacts`).
-    pub fn contacts(&self) -> (u64, Vec<u64>) {
+    pub fn contacts(&self) -> (u64, Vec<crate::ids::UnitHandle>) {
         self.need_complex();
         let list = self.unit_ref().contacts().to_vec();
         (list.len() as u64, list)
@@ -1302,13 +1273,13 @@ impl<'t> PlayerView<'t> {
     pub fn selected_group(&self, token: &'t RecordRead<'t>) -> Option<GroupView<'t>> {
         GroupView::of(token, self.selected_group_id()?)
     }
-    /// `mViewedUnit`'s handle (an `RTSUnit*`, 0: none)
-    pub fn viewed_unit_handle(&self) -> u64 {
-        self.player().objects.mViewedUnit.raw() as u64
+    /// `mViewedUnit`'s handle (an `RTSUnit*`)
+    pub fn viewed_unit_key(&self) -> Option<UnitHandle> {
+        self.player().objects.mViewedUnit
     }
-    /// `mSelectedViewedUnit`'s handle (an `RTSUnit*`, 0: none)
-    pub fn selected_viewed_unit_handle(&self) -> u64 {
-        self.player().objects.mSelectedViewedUnit.raw() as u64
+    /// `mSelectedViewedUnit`'s handle (an `RTSUnit*`)
+    pub fn selected_viewed_unit_key(&self) -> Option<UnitHandle> {
+        self.player().objects.mSelectedViewedUnit
     }
     /// `mComputerPlayer != NULL`
     pub fn has_computer_player(&self) -> bool {
@@ -1336,7 +1307,7 @@ impl<'t> PlayerView<'t> {
     }
     /// `mFirstUnit` resolved against `world` without re-entering the global world lock.
     pub fn first_unit_in(&self, world: &'t crate::World) -> Option<UnitView<'t>> {
-        UnitView::from_world_handle(world, self.player().objects.mFirstUnit.raw() as u64)
+        UnitView::from_world_handle(world, self.player().objects.mFirstUnit)
     }
     /// Its units in list order resolved against `world` without re-entering the global world lock.
     pub fn units_in(&self, world: &'t crate::World) -> impl Iterator<Item = UnitView<'t>> + 't {
@@ -1350,46 +1321,37 @@ impl<'t> PlayerView<'t> {
     pub fn save_vis_map(&self) -> bool {
         self.player().rts.mSaveVisMap
     }
-    /// The player's Rust list `list` (`mLists`, ee_units player_lists.rs; empty without one)
-    pub fn list(&self, list: PlayerList) -> &[u64] {
-        self.player().lists.as_deref().map_or(&[], |lists| lists[list].as_slice())
+    fn list<T>(&self, list: impl FnOnce(&EeUnitsPlayerLists) -> &Vec<T>) -> &[T] {
+        self.player().lists.as_deref().map_or(&[], |lists| list(lists))
     }
-    fn list_at(&self, list: PlayerList, i: usize) -> u64 {
-        self.list(list).get(i).copied().unwrap_or(0)
+    pub fn allies(&self) -> &[PlayerHandle] {
+        self.list(|l| &l.allies)
     }
-    /// `mAllies.size()`, `mAllies[i]`'s handle (0 past the end)
-    pub fn allies_len(&self) -> usize {
-        self.list(PlayerList::Allies).len()
+    pub fn sight_sharers(&self) -> &[PlayerHandle] {
+        self.list(|l| &l.sight_sharers)
     }
-    pub fn ally_handle(&self, i: usize) -> u64 {
-        self.list_at(PlayerList::Allies, i)
+    pub fn pending_units(&self) -> &[UnitHandle] {
+        self.list(|l| &l.pending)
     }
-    /// `mSightSharers.size()`, `mSightSharers[i]`'s handle
-    pub fn sight_sharers_len(&self) -> usize {
-        self.list(PlayerList::SightSharers).len()
-    }
-    pub fn sight_sharer_handle(&self, i: usize) -> u64 {
-        self.list_at(PlayerList::SightSharers, i)
-    }
-    /// `mPendingUnits.size()`, `mPendingUnits[i]`'s handle
     pub fn pending_units_len(&self) -> usize {
-        self.list(PlayerList::Pending).len()
+        self.pending_units().len()
     }
-    pub fn pending_unit_handle(&self, i: usize) -> u64 {
-        self.list_at(PlayerList::Pending, i)
+    pub fn pending_unit_key(&self, i: usize) -> Option<UnitHandle> {
+        self.pending_units().get(i).copied()
     }
-    /// `mTowns`, `mHerds`: their sizes and entries' handles (`EETown*`, `EEHerd*`)
-    pub fn towns_len(&self) -> usize {
-        self.list(PlayerList::Towns).len()
+    /// The town slots, holes included
+    pub fn towns(&self) -> &[Option<TownHandle>] {
+        self.list(|l| &l.towns)
     }
-    pub fn town_handle(&self, i: usize) -> u64 {
-        self.list_at(PlayerList::Towns, i)
+    /// The herd slots, holes included
+    pub fn herds(&self) -> &[Option<HerdHandle>] {
+        self.list(|l| &l.herds)
     }
-    pub fn herds_len(&self) -> usize {
-        self.list(PlayerList::Herds).len()
+    pub fn wonders(&self) -> &[UnitHandle] {
+        self.list(|l| &l.wonders)
     }
-    pub fn herd_handle(&self, i: usize) -> u64 {
-        self.list_at(PlayerList::Herds, i)
+    pub fn patrols(&self) -> &[PatrolGroupId] {
+        self.list(|l| &l.patrols)
     }
 }
 
@@ -1483,9 +1445,8 @@ impl<'t> WorldView<'t> {
     pub fn current_player_handle(&self) -> Option<u64> {
         self.current_player_key().map(PlayerHandle::raw_u64)
     }
-    pub fn map_handle(&self) -> Option<u64> {
-        let handle = self.records.rts().mMap as u64;
-        (handle != 0).then_some(handle)
+    pub fn map_handle(&self) -> Option<MapHandle> {
+        MapHandle::from_raw(self.records.rts().mMap)
     }
     /// `mGameSpeed`
     pub fn game_speed(&self) -> f32 {

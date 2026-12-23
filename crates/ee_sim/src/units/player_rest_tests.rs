@@ -1,5 +1,5 @@
 use super::*;
-use crate::ids::PlayerHandle;
+use crate::ids::{PlayerHandle, UnitHandle};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Call {
     ContinentId,
@@ -16,8 +16,6 @@ enum Call {
 }
 use Call::*;
 
-use crate::units::player_lists::PlayerList;
-
 /// Model game state separately from the trace. Queries read typed values, including
 /// full-width handles, regardless of the representation used to log their arguments.
 #[derive(Default)]
@@ -33,7 +31,7 @@ struct World {
 
     calls: Vec<(Call, u64, i64, i64)>,
     refs: Vec<(char, u64)>,
-    rect_units: Vec<u64>,
+    rect_units: Vec<UnitHandle>,
     ring: Vec<[i32; 2]>,
 }
 
@@ -61,7 +59,8 @@ impl ReloadHost for World {
 }
 
 impl FootprintRecords for World {
-    fn advance_outside(&mut self, unit: u64, _: [f32; 4]) -> Option<[f32; 3]> {
+    fn advance_outside(&mut self, unit: UnitHandle, _: [f32; 4]) -> Option<[f32; 3]> {
+        let unit = unit.raw_u64();
         self.observe(Waypoints, unit, 0, 0);
         if self.waypoint_unit != Some(unit) {
             return None;
@@ -70,7 +69,7 @@ impl FootprintRecords for World {
         self.observe(PathStart, unit, 0, 0);
         Some([0.; 3])
     }
-    fn free_tile(&mut self, _: u64, (x, y): (i32, i32)) -> Option<bool> {
+    fn free_tile(&mut self, _: UnitHandle, (x, y): (i32, i32)) -> Option<bool> {
         self.observe(TileEmpty, 0, x as i64, y as i64);
         if !self.tiles_empty || x == 9 {
             return None;
@@ -78,15 +77,15 @@ impl FootprintRecords for World {
         self.observe(MeshValid, 0, x as i64, y as i64);
         Some(self.valid_mesh_x == Some(x))
     }
-    fn footprint(&mut self, building: u64) -> Option<Footprint> {
-        let (x, y) = self.tile(building);
+    fn footprint(&mut self, building: UnitHandle) -> Option<Footprint> {
+        let (x, y) = self.tile(building.raw_u64());
         self.observe(SetManagerContains, 0, 5, SET_NO_FOOTPRINT);
         Some(Footprint { x, y, size: 2 })
     }
-    fn movable_complex(&mut self, u: u64, building: u64) -> Option<u64> {
-        (u != 0 && u != building && u != 0x66).then_some(u)
+    fn movable_complex(&mut self, u: Option<UnitHandle>, building: UnitHandle) -> Option<UnitHandle> {
+        u.filter(|&u| u != building && u.raw() != 0x66)
     }
-    fn units_in_rectangle(&mut self, bounds: [f32; 4], units: &mut Vec<u64>) {
+    fn units_in_rectangle(&mut self, bounds: [f32; 4], units: &mut Vec<UnitHandle>) {
         self.refs.push(('r', bounds[2] as u64));
         units.extend_from_slice(&self.rect_units);
     }
@@ -101,8 +100,15 @@ impl TownSearch for World {
         self.observe(ContinentId, 0, x as i64, y as i64);
         self.continent
     }
-    fn nearest_town(&mut self, _player: PlayerHandle, (x, y): (i32, i32), continent: Option<u16>) -> u64 {
-        closest_in_order((x, y), &self.towns.clone(), |town| {
+    fn nearest_town(
+        &mut self,
+        _player: PlayerHandle,
+        (x, y): (i32, i32),
+        continent: Option<u16>,
+    ) -> Option<TownHandle> {
+        let towns: Vec<_> = self.towns.iter().map(|&town| TownHandle::from_u64(town)).collect();
+        closest_in_order((x, y), &towns, |town| {
+            let town = town.raw_u64();
             if let Some(expected) = continent {
                 self.observe(TownContinent, town, 0, 0);
                 if self.town_continents.iter().find(|v| v.0 == town).map_or(0, |v| v.1) != expected {
@@ -116,8 +122,8 @@ impl TownSearch for World {
 }
 
 impl RestHost for World {
-    fn kill_herd_unit(&mut self, unit: u64, killed: bool, _sim_world: &mut crate::World) {
-        self.observe(KillKilled, unit, killed as i64, 0);
+    fn kill_herd_unit(&mut self, unit: UnitHandle, killed: bool, _sim_world: &mut crate::World) {
+        self.observe(KillKilled, unit.raw_u64(), killed as i64, 0);
     }
 }
 
@@ -130,11 +136,11 @@ fn the_nearest_town_is_the_last_of_equals_from_the_end() {
         ..Default::default()
     };
     // town 11 (distance 4) is found before town 10 (also 4): the strict compare keeps 11
-    assert_eq!(nearest_area(&mut w, PlayerHandle::fixture(1), 0, 0, false), 11);
+    assert_eq!(nearest_area(&mut w, PlayerHandle::fixture(1), 0, 0, false), Some(TownHandle::fixture(11)));
     // on continent 7 only town 11
     w.continent = 7;
-    assert_eq!(nearest_area(&mut w, PlayerHandle::fixture(1), 0, 0, true), 11);
-    assert_eq!(nearest_area(&mut World::default(), PlayerHandle::fixture(1), 0, 0, false), 0);
+    assert_eq!(nearest_area(&mut w, PlayerHandle::fixture(1), 0, 0, true), Some(TownHandle::fixture(11)));
+    assert_eq!(nearest_area(&mut World::default(), PlayerHandle::fixture(1), 0, 0, false), None);
 }
 
 #[test]
@@ -172,13 +178,13 @@ fn herds_of_type_skip_unmatched_and_stale_entries_in_reverse_order() {
         world.areas_mut().herd_fields_mut(herd).unwrap().mAnimalID = animal;
         herd
     });
-    let mut lists = EeUnitsPlayerLists::default();
-    lists[PlayerList::Herds] = [first, other, last].map(crate::ids::HerdHandle::raw_u64).to_vec();
+    let herds = [first, other, last].map(Some).to_vec();
+    let lists = EeUnitsPlayerLists { herds, ..Default::default() };
     player.lists = Some(Box::new(lists));
-    assert_eq!(matching_herds(&world, &player, 3), vec![last.raw(), first.raw()]);
+    assert_eq!(matching_herds(&world, &player, 3), vec![last, first]);
     assert!(matching_herds(&world, &player, 9).is_empty());
     world.areas_mut().remove_herd(first);
-    assert_eq!(matching_herds(&world, &player, 3), vec![last.raw()]);
+    assert_eq!(matching_herds(&world, &player, 3), vec![last]);
 }
 
 #[test]
@@ -186,16 +192,16 @@ fn restore_removes_only_the_first_matching_ally_from_each_retained_player() {
     let mut world = crate::World::new();
     let players = [1, 2, 3].map(|id| {
         let mut player = Box::new(crate::world::Player::new());
-        player.lists.get_or_insert_with(Default::default)[PlayerList::Allies].extend([4, 5, 5]);
+        player.lists.get_or_insert_with(Default::default).allies.extend([4, 5, 5].map(PlayerHandle::fixture));
         let handle = world.name_player(&mut player);
         world.set_player(crate::ids::PlayerId::new(id).unwrap(), player);
         handle
     });
-    remove_ally(&mut world, &players[..2].iter().map(|p| p.raw_u64()).collect::<Vec<_>>(), PlayerHandle::fixture(5));
-    let allies = |p| &world.player_by_handle(p).unwrap().lists.as_ref().unwrap()[PlayerList::Allies];
-    assert_eq!(allies(players[0]), &[4, 5]);
-    assert_eq!(allies(players[1]), &[4, 5]);
-    assert_eq!(allies(players[2]), &[4, 5, 5]);
+    remove_ally(&mut world, &players[..2], PlayerHandle::fixture(5));
+    let allies = |p| &world.player_by_handle(p).unwrap().lists.as_ref().unwrap().allies;
+    assert_eq!(allies(players[0]), &[4, 5].map(PlayerHandle::fixture));
+    assert_eq!(allies(players[1]), &[4, 5].map(PlayerHandle::fixture));
+    assert_eq!(allies(players[2]), &[4, 5, 5].map(PlayerHandle::fixture));
 }
 
 #[test]
@@ -212,7 +218,7 @@ fn goal_completion_decides_on_the_live_group_before_callbacks() {
     unit.complex.mActiveGroup = Some(group);
     unit.complex.mIsDetachedFromAI = true;
     unit.complex.mCitizenBuildQueue.push(None);
-    let (id, unit) = world.units_mut().insert(unit, false);
+    let (id, unit) = world.units_mut().insert_unit(unit, false);
     world.player_by_handle_mut(player).unwrap().kind.mKind = EeUnitsPlayerKindTag::Computer;
     assert_eq!(UnitStep::new(&mut world, unit, false).finish_goal(), GoalFinish::Computer(player));
     assert!(world.units().get(id).unwrap().complex.mIsDetachedFromAI);
@@ -229,7 +235,7 @@ fn goal_completion_decides_on_the_live_group_before_callbacks() {
 #[test]
 fn a_zero_camouflage_delay_is_distinct_from_disabling_the_power() {
     let mut w = crate::World::new();
-    let (id, unit) = w.units_mut().insert(Box::new(crate::world::unit::Unit::new(true)), false);
+    let (id, unit) = w.units_mut().insert_unit(Box::new(crate::world::unit::Unit::new(true)), false);
     let c = &mut w.units_mut().get_mut(id).unwrap().complex;
     c.mIsCloakable = true;
     c.mIsCloaked = true;
@@ -246,10 +252,10 @@ fn a_zero_camouflage_delay_is_distinct_from_disabling_the_power() {
 #[test]
 fn delay_visits_repeated_wonders_and_wraps_time() {
     let mut world = crate::World::new();
-    let (id, wonder) = world.units_mut().insert(Box::new(crate::world::unit::Unit::new(true)), false);
+    let (id, wonder) = world.units_mut().insert_unit(Box::new(crate::world::unit::Unit::new(true)), false);
     let mut p = Box::new(crate::world::Player::new());
     p.lists = Some(Box::default());
-    p.lists.as_mut().unwrap()[PlayerList::Wonders].extend([wonder, 0, wonder]);
+    p.lists.as_mut().unwrap().wonders.extend([wonder, wonder]);
     let player = world.register_unplaced_player(p);
     WonderChange::Delay(-1).update(&mut world, player);
     assert_eq!(world.units().get(id).unwrap().complex.mCloaked, u32::MAX - 1);
@@ -261,9 +267,9 @@ fn alliance_resets_both_wonder_lists() {
     let [a, b, c] = [(); 3].map(|_| {
         let mut u = Box::new(crate::world::Unit::new(true));
         u.complex.mCloaked = 77;
-        let (_, handle) = world.units_mut().insert(u, false);
+        let (_, handle) = world.units_mut().insert_unit(u, false);
         let mut pl = Box::new(crate::world::Player::new());
-        pl.lists.get_or_insert_with(Default::default)[PlayerList::Wonders].push(handle);
+        pl.lists.get_or_insert_with(Default::default).wonders.push(handle);
         world.register_unplaced_player(pl)
     });
     WonderChange::Restart { other: b }.update(&mut world, a);
@@ -374,7 +380,7 @@ fn a_footprint_is_cleared_onto_waypoints_or_the_free_ring() {
     // the building 0x40 at (3, 4), size 2: units 0x40 (itself), 0x66 (not movable), 0x70 (a waypoint outside), 0x71
     // (no path: every free tile but x 9)
     let mut w = World {
-        rect_units: vec![0x40, 0x66, 0x70, 0x71],
+        rect_units: [0x40, 0x66, 0x70, 0x71].map(UnitHandle::fixture).to_vec(),
         ring: vec![[9, 4], [5, 5], [5, 4]],
         waypoint_unit: Some(0x70),
         valid_mesh_x: Some(5),
@@ -382,14 +388,21 @@ fn a_footprint_is_cleared_onto_waypoints_or_the_free_ring() {
         ..Default::default()
     };
     // the building's tile is (3, 4) (World::tile)
-    let mut scan = Clearance::begin(&mut w, 0x40).unwrap();
+    let mut scan = Clearance::begin(&mut w, UnitHandle::fixture(0x40)).unwrap();
     let mut moves = Vec::new();
     while let Some((unit, target)) = scan.next(&mut w) {
         moves.push((unit, target.point(1.0, |x, y| x + y), matches!(target, FootprintTarget::Ring { .. })));
     }
     assert_eq!(w.refs[0], ('r', 4), "the rectangle's right: 3 + 2 - 1");
     // The waypoint keeps its z. The two valid ring tiles sample the mesh at their centers.
-    assert_eq!(moves, vec![(0x70, [0.0; 3], false), (0x71, [5.5, 4.5, 10.0], true), (0x71, [5.5, 5.5, 11.0], true)]);
+    assert_eq!(
+        moves,
+        vec![
+            (UnitHandle::fixture(0x70), [0.0; 3], false),
+            (UnitHandle::fixture(0x71), [5.5, 4.5, 10.0], true),
+            (UnitHandle::fixture(0x71), [5.5, 5.5, 11.0], true)
+        ]
+    );
     // the ring sorted by the distance to the building's top right (4, 4): (5, 4) before (5, 5)
     let moved: Vec<i64> = w.calls.iter().filter(|c| c.0 == MeshValid).map(|c| c.3).collect();
     assert_eq!(moved, vec![4, 5]);
@@ -397,10 +410,15 @@ fn a_footprint_is_cleared_onto_waypoints_or_the_free_ring() {
 
 #[test]
 fn clearance_rechecks_occupancy_after_each_move_without_restarting_the_ring() {
-    let mut w = World { rect_units: vec![0x71], ring: vec![[5, 5], [5, 4]], tiles_empty: true, ..Default::default() };
-    let mut scan = Clearance::begin(&mut w, 0x40).unwrap();
+    let mut w = World {
+        rect_units: vec![UnitHandle::fixture(0x71)],
+        ring: vec![[5, 5], [5, 4]],
+        tiles_empty: true,
+        ..Default::default()
+    };
+    let mut scan = Clearance::begin(&mut w, UnitHandle::fixture(0x40)).unwrap();
     let (unit, target) = scan.next(&mut w).unwrap();
-    assert_eq!(unit, 0x71);
+    assert_eq!(unit.raw(), 0x71);
     assert_eq!(target.point(8.0, |_, _| panic!("invalid mesh")), [5.5, 4.5, 8.0]);
     w.tiles_empty = false;
     assert!(scan.next(&mut w).is_none());
@@ -497,41 +515,37 @@ struct Chain {
 }
 
 impl CloakHost for Chain {
-    fn change_cloakable(&mut self, u: u64, value: bool) -> bool {
-        if self.flags[u as usize - 1][0] == value {
+    fn change_cloakable(&mut self, u: UnitHandle, value: bool) -> bool {
+        if self.flags[u.raw() - 1][0] == value {
             return false;
         }
-        self.writes.push((u, 0, value));
-        self.flags[u as usize - 1][0] = value;
+        self.writes.push((u.raw_u64(), 0, value));
+        self.flags[u.raw() - 1][0] = value;
         true
     }
-    fn change_cloaked(&mut self, u: u64, value: bool) -> bool {
-        if self.flags[u as usize - 1][1] == value {
+    fn change_cloaked(&mut self, u: UnitHandle, value: bool) -> bool {
+        if self.flags[u.raw() - 1][1] == value {
             return false;
         }
-        self.writes.push((u, 1, value));
-        self.flags[u as usize - 1][1] = value;
+        self.writes.push((u.raw_u64(), 1, value));
+        self.flags[u.raw() - 1][1] = value;
         true
     }
-    fn next_part(&mut self, u: u64) -> u64 {
-        if u < 3 {
-            u + 1
-        } else {
-            0
-        }
+    fn next_part(&mut self, u: UnitHandle) -> Option<UnitHandle> {
+        (u.raw() < 3).then(|| UnitHandle::fixture(u.raw() + 1))
     }
 }
 
 #[test]
 fn the_cloak_chains_walk_the_parts_until_one_is_so() {
     let mut c = Chain { flags: vec![[true, true], [true, true], [false, false]], writes: Vec::new() };
-    set_cloakable_chain(&mut c, 1, false);
+    set_cloakable_chain(&mut c, UnitHandle::fixture(1), false);
     // cloakable off down the chain (part 3 already off stops it), then each part uncloaked from its own call up
     assert_eq!(c.writes, vec![(1, 0, false), (2, 0, false), (2, 1, false), (1, 1, false)]);
     let mut c = Chain { flags: vec![[false, false], [false, true], [false, false]], writes: Vec::new() };
-    set_cloaked_chain(&mut c, 1, true);
+    set_cloaked_chain(&mut c, UnitHandle::fixture(1), true);
     assert_eq!(c.writes, vec![(1, 1, true)], "part 2 already cloaked stops the walk");
-    set_cloakable_chain(&mut c, 2, true);
+    set_cloakable_chain(&mut c, UnitHandle::fixture(2), true);
     assert_eq!(c.writes[1..], [(2, 0, true), (3, 0, true)]);
 }
 
@@ -539,7 +553,7 @@ fn the_cloak_chains_walk_the_parts_until_one_is_so() {
 fn a_herd_dies_from_its_last_unit() {
     let sim_world = &mut crate::World::new();
     let mut w = World::default();
-    kill_herd_units(&mut w, &[0x41, 0x42], false, sim_world);
+    kill_herd_units(&mut w, &[0x41, 0x42].map(UnitHandle::fixture), false, sim_world);
     let kills: Vec<u64> = w.calls.iter().filter(|c| c.0 == KillKilled).map(|c| c.1).collect();
     assert_eq!(kills, vec![0x42, 0x41]);
 }
@@ -556,7 +570,7 @@ fn a_leak_report_walks_only_pooled_units_the_last_first() {
         let mut unit = Box::new(Unit::new(true));
         unit.unit.mUnitClass = Some(class);
         unit.rts.mUnitID = id;
-        world.units_mut().insert(unit, id != 2);
+        world.units_mut().insert_unit(unit, id != 2);
     }
     let leaks = leaked_units(&world);
     assert_eq!(leaks.iter().map(|leak| leak.id).collect::<Vec<_>>(), [3, 1]);
@@ -574,14 +588,14 @@ fn repatrol_follows_the_current_owner_and_retains_only_new_entries() {
         world.stage_player(slot, handle.raw());
         slot
     });
-    let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+    let (id, unit) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), false);
     for slot in [first, first, second] {
         world.units_mut().get_mut(id).unwrap().rts.mPlayer = Some(slot);
         add_to_repatrol(&mut world, unit);
     }
     for slot in [first, second] {
         let pl = world.player_by_handle(world.player_handle(slot)).unwrap();
-        assert_eq!(pl.lists.as_ref().unwrap()[PlayerList::Repatrol], [unit]);
+        assert_eq!(pl.lists.as_ref().unwrap().repatrol, [unit]);
     }
     assert_eq!(world.units().holders(id), Some(3));
 }
@@ -628,10 +642,11 @@ fn cloak_chain_uses_live_part_links_and_clears_both_flags() {
     use crate::world::unit::{Unit, Units};
 
     let mut units = Units::new();
-    let (child, part) = units.insert(Box::new(Unit::new(true)), false);
+    let (child, part) = units.insert_unit(Box::new(Unit::new(true)), false);
     let mut first = Unit::new(true);
     first.complex.mNextPart = Some(child);
-    let (_, root) = units.insert(Box::new(first), false);
+    let (_, root) = units.insert_unit(Box::new(first), false);
+    let [root, part] = [root, part].map(|unit| unit);
     set_cloakable_chain(&mut units, root, true);
     set_cloaked_chain(&mut units, root, true);
     let child = &units.get_by_handle(part).unwrap().complex;
@@ -658,14 +673,14 @@ fn finish_load_rebuilds_the_foundations_of_old_saves_only() {
         unit.unit.mHitPoints = 1;
         unit.complex.mIsBuilt = false;
         unit.complex.mIsFoundation = false;
-        world.units_mut().insert(unit, false)
+        world.units_mut().insert_unit(unit, false)
     };
     let (key, first) = foundation();
     let (last, _) = foundation();
     let (unlisted, _) = foundation();
     world.units_mut().get_mut(key).unwrap().rts.mNext = Some(last);
     let mut player = Box::new(crate::world::Player::new());
-    player.objects.mFirstUnit = crate::units::player_objects::UnitPtrHandle::from_raw(first as usize);
+    player.objects.mFirstUnit = Some(first);
     let handle = world.register_unplaced_player(player);
 
     let foundations =
@@ -688,15 +703,15 @@ fn nearest_town_reads_one_players_live_slots_in_reverse() {
         let record = world.towns_mut().get_mut(town).unwrap();
         record.area.tiles.set.insert(ee_base::sparse::TilePoint { x, y: 1 });
         record.town.mContinent = continent;
-        slots.push(town.raw_u64());
+        slots.push(town);
     }
     owner.lists = Some(Box::default());
-    owner.lists.as_mut().unwrap()[PlayerList::Towns].extend([slots[0], 0, slots[1]]);
+    owner.lists.as_mut().unwrap().towns.extend([Some(slots[0]), None, Some(slots[1])]);
     let handle = world.register_unplaced_player(owner);
     let nearest = |continent| NearestTown { point: (3, 1), continent }.read(&world, Some(handle));
-    assert_eq!(nearest(None), slots[1]);
-    assert_eq!(nearest(Some(5)), slots[0]);
-    assert_eq!(nearest(Some(8)), 0);
+    assert_eq!(nearest(None), Some(slots[1]));
+    assert_eq!(nearest(Some(5)), Some(slots[0]));
+    assert_eq!(nearest(Some(8)), None);
 }
 
 #[test]
@@ -706,11 +721,11 @@ fn patrol_adoption_rechecks_the_towns_live_link() {
     let owner_handle = world.name_player(&mut owner);
     let town = world.towns_mut().alloc_town(owner_handle).1;
     owner.lists = Some(Box::default());
-    owner.lists.as_mut().unwrap()[PlayerList::Towns].extend([0, town.raw_u64()]);
+    owner.lists.as_mut().unwrap().towns.extend([None, Some(town)]);
     let player = world.register_unplaced_player(owner);
     let route = world.patrol_groups_mut().alloc(Default::default());
     assert_eq!(town_needing_refresh(&mut world, player, 0, true), None);
-    assert_eq!(town_needing_refresh(&mut world, player, 1, true), Some(town.raw_u64()));
+    assert_eq!(town_needing_refresh(&mut world, player, 1, true), Some(town));
     world.towns_mut().get_mut(town).unwrap().town.mPatrolGroup = Some(route);
     assert_eq!(town_needing_refresh(&mut world, player, 1, true), None);
 }
@@ -722,8 +737,8 @@ fn repair_refresh_rechecks_live_slots_within_the_original_length() {
     owner.kind.mKind = crate::units::player_kind::EeUnitsPlayerKindTag::Computer;
     owner.lists = Some(Box::default());
     let owner_handle = world.name_player(&mut owner);
-    let towns = [(); 3].map(|_| world.towns_mut().alloc_town(owner_handle).1.raw_u64());
-    owner.lists.as_mut().unwrap()[PlayerList::Towns].extend([towns[0], 0, towns[1]]);
+    let towns = [(); 3].map(|_| world.towns_mut().alloc_town(owner_handle).1);
+    owner.lists.as_mut().unwrap().towns.extend([Some(towns[0]), None, Some(towns[1])]);
     let player = world.register_unplaced_player(owner);
     assert_eq!(TownRefresh::Normal.next(&mut world, player, &mut None), None);
     assert_eq!(TownRefresh::Assigned.next(&mut world, player, &mut None), Some(towns[1]));
@@ -731,8 +746,8 @@ fn repair_refresh_rechecks_live_slots_within_the_original_length() {
     let mut remaining = None;
     assert_eq!(repair.next(&mut world, player, &mut remaining), Some(towns[1]));
     let lists = world.player_by_handle_mut(player).unwrap().lists.as_deref_mut().unwrap();
-    lists[PlayerList::Towns][0] = towns[2];
-    lists[PlayerList::Towns].push(towns[0]);
+    lists.towns[0] = Some(towns[2]);
+    lists.towns.push(Some(towns[0]));
     assert_eq!(repair.next(&mut world, player, &mut remaining), Some(towns[2]));
     assert_eq!(repair.next(&mut world, player, &mut remaining), None);
 }
@@ -749,7 +764,7 @@ fn death_series_reads_the_live_class_and_ignores_missing_units() {
     let mut unit = Box::new(crate::world::Unit::new(true));
     unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     unit.unit.mUnitClass = Some(id);
-    let (id, unit) = world.units_mut().insert(unit, false);
+    let (id, unit) = world.units_mut().insert_unit(unit, false);
     world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
     assert_eq!(death_series(&world, unit), 14);
     world.units_mut().get_mut(id).unwrap().rts.mObjectKind.mValue = 0;
@@ -758,5 +773,6 @@ fn death_series_reads_the_live_class_and_ignores_missing_units() {
     assert_eq!(death_series(&world, unit), 14);
     world.units_mut().get_mut(id).unwrap().unit.mUnitClass = None;
     assert_eq!(death_series(&world, unit), 0);
-    assert_eq!(death_series(&world, 0), 0);
+    world.units_mut().remove(id);
+    assert_eq!(death_series(&world, unit), 0);
 }

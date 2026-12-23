@@ -175,8 +175,8 @@ impl Candidate {
     fn carrier(self, units: &ee_sim::world::unit::Units) -> Option<P> {
         // Geometric tests and ranking happen after releasing the arena.
         // Reject a successor that reused a previous hit's address.
-        let handle = units.handle_of(self.id)?;
-        Some(super::records::outer_part_with_id_in(units, self.id, handle as P).0)
+        let handle = units.key_of(self.id)?;
+        Some(super::records::outer_part_with_id_in(units, self.id, handle.raw()).0)
     }
 }
 

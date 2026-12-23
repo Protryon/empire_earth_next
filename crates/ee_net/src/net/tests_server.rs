@@ -1,5 +1,6 @@
 //! The server's golden (`golden_server.txt`, recorded by tests/net/ne_server_test over the Rust side, whose world
-//! traces equal the original C++ unit's; the transfer thread and the transfers' calls were taken out with that code): each recorded call is made again on a fresh Rust server whose hosts answer
+//! traces equal the original C++ unit's; the transfer thread and the transfers' calls were taken out with that code;
+//! the lines that give a tick answer's inputs their sender were added by hand): each recorded call is made again on a fresh Rust server whose hosts answer
 //! from the record, and every op the Rust makes must be the next recorded one, with the same arguments. The main
 //! and send threads are real threads here too, handed the baton where the record's `sw` lines say; the
 //! server's state after each step must be the recorded one. Then the out-of-sync order's edges.

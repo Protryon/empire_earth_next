@@ -9,8 +9,6 @@ pub(crate) mod values;
 pub(crate) enum WideSlot {
     kScratchCBFormat,
     kScratchCBString,
-    kScratchCFFormat,
-    kScratchCFText,
     kScratchCampaignEditorKept,
     kScratchCampaignError,
     kScratchCivcName,

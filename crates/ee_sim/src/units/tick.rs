@@ -3,6 +3,8 @@
 //! resolved in reverse order after the preceding step returns.
 
 use super::rec::UnitRef;
+#[cfg(test)]
+use crate::ids::UnitHandle;
 use crate::unit_ids::EEUnitCategory;
 use crate::World;
 
@@ -124,7 +126,7 @@ fn disabled_units_skip_ai_but_still_receive_their_class_update() {
     record.unit.mUnitClass = Some(class);
     let (key, unit) = world.units_mut().insert(record, false);
     let id = 0xf1000001;
-    world.unit_ids.register(id, unit as usize);
+    world.unit_ids.register(id, UnitHandle::from_u64(unit));
     world.update_order.reset(&[id]);
     assert!(matches!(step_target(&mut world, 0).2, UnitTurn::Ai));
     world.units_mut().get_mut(key).unwrap().complex.mIsDisabled = true;
@@ -135,7 +137,7 @@ fn disabled_units_skip_ai_but_still_receive_their_class_update() {
 /// registration of a later unit, so only the current step may use this unit.
 fn step_target(world: &mut World, index: usize) -> (u32, UnitRef, UnitTurn) {
     let id = world.update_order.ids().get(index).copied().unwrap_or(u32::MAX);
-    let handle = world.unit_ids.resolve(id, crate::units::ffi::UnitLookup::Live) as u64;
+    let handle = world.unit_ids.resolve(id, crate::units::ffi::UnitLookup::Live);
     let unit = UnitRef { handle, id: world.units().id_of_handle(handle) };
     let turn = match unit.id.and_then(|id| world.units().get(id)) {
         Some(row) if !row.complex.mIsDisabled => UnitTurn::Ai,
@@ -204,7 +206,7 @@ mod tests {
     #[test]
     fn scheduled_units_resolve_after_player_updates_and_each_step() {
         let owner = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(World::new()));
-        let (a, b, replacement) = (1usize, 2usize, 3usize);
+        let [a, b, replacement] = [1, 2, 3].map(UnitHandle::fixture);
         let first = 0xf1000001;
         let second = 0xf1000002;
         {
@@ -220,7 +222,7 @@ mod tests {
         let mut sweep = UnitSweep::default();
         while !sweep.finished() {
             let (id, unit, _) = sweep.next(&mut owner.0.try_lock().unwrap()).unwrap();
-            seen.push((id, unit.handle as usize));
+            seen.push((id, unit.handle));
             if id == second {
                 let mut world = owner.0.try_lock().unwrap();
                 world.unit_ids.register(first, replacement);
@@ -232,7 +234,7 @@ mod tests {
         begin_unit_tick(&mut world);
         // Growth is deferred for this sweep, then counted at the start of the next tick.
         assert_eq!(world.collision_period, 3);
-        assert_eq!(seen, [(second, b), (first, replacement)]);
+        assert_eq!(seen, [(second, Some(b)), (first, Some(replacement))]);
     }
 
     #[test]

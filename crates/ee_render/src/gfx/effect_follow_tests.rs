@@ -1,6 +1,7 @@
 //! `effect_follow.rs`'s tests: the blast wave's and shield's virtuals over a mock host and the logging rasterizer.
 
 use super::*;
+use crate::gfx::effect_file_mock::WordFile;
 use crate::gfx::effect_rising::effect3d;
 use crate::gfx::effect_state::EeGfxEffectShield;
 use crate::gfx::raster::{EeGfxModel, EeGfxTexture, LogRaster};
@@ -136,67 +137,21 @@ fn the_shield_scrolls_flashes_and_fades() {
     assert_eq!(x.calls.last().map(String::as_str), Some("restore"));
 }
 
-/// A file of typed values.
-#[derive(Default)]
-struct Mem(Vec<u32>, usize);
-
-impl EffectFile for Mem {
-    fn is_open(&mut self) -> bool {
-        true
-    }
-    fn read_u32(&mut self, v: &mut u32) -> i32 {
-        self.1 += 1;
-        *v = self.0[self.1 - 1];
-        0
-    }
-    fn read_i32(&mut self, v: &mut i32) -> i32 {
-        let mut u = 0;
-        self.read_u32(&mut u);
-        *v = u as i32;
-        0
-    }
-    fn read_f32(&mut self, v: &mut f32) -> i32 {
-        let mut u = 0;
-        self.read_u32(&mut u);
-        *v = f32::from_bits(u);
-        0
-    }
-    fn read_bool(&mut self, v: &mut bool) -> i32 {
-        let mut u = 0;
-        self.read_u32(&mut u);
-        *v = u != 0;
-        0
-    }
-    fn write_u32(&mut self, v: u32) -> i32 {
-        self.0.push(v);
-        0
-    }
-    fn write_i32(&mut self, v: i32) -> i32 {
-        self.write_u32(v as u32)
-    }
-    fn write_f32(&mut self, v: f32) -> i32 {
-        self.write_u32(v.to_bits())
-    }
-    fn write_bool(&mut self, v: bool) -> i32 {
-        self.write_u32(v as u32)
-    }
-}
-
 #[test]
 fn the_shield_saves_and_loads_by_version() {
     let mut s = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_SHIELD);
     s.aged.age = 0.5;
     s.shield =
         EeGfxEffectShield { scroll: 0.25, opacity: 0.75, hit_points: 9, scrolling_down: true, ..Default::default() };
-    let mut m = Mem::default();
-    assert_eq!(save_shield(&s, &mut m), 0);
-    assert_eq!(m.0.len(), 5);
+    let mut m = WordFile::default();
+    assert_eq!(save_shield(&s, &mut m), Ok(()));
+    assert_eq!(m.items.len(), 5);
     let mut back = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_SHIELD);
-    assert_eq!(load_shield(&mut back, &mut Mem(m.0.clone(), 0), SaveVersion::minor(0xb4)), 0);
+    assert_eq!(load_shield(&mut back, &mut WordFile::new(m.items.clone()), SaveVersion::minor(0xb4)), Ok(()));
     assert_eq!((back.aged.age, back.shield), (0.5, s.shield));
     // before 0.180 the direction was not saved
     let mut old = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_SHIELD);
-    let mut f = Mem(m.0[..4].to_vec(), 0);
-    assert_eq!(load_shield(&mut old, &mut f, SaveVersion::minor(0xb3)), 0);
-    assert!(!old.shield.scrolling_down && f.1 == 4);
+    let mut f = WordFile::new(m.items[..4].to_vec());
+    assert_eq!(load_shield(&mut old, &mut f, SaveVersion::minor(0xb3)), Ok(()));
+    assert!(!old.shield.scrolling_down && f.at == 4);
 }

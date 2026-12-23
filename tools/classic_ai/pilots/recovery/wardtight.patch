@@ -1,0 +1,9 @@
+--- a/classic_lua/build.lua
++++ b/classic_lua/build.lua
+@@ -684,4 +684,6 @@
+         if tx and #ai.units{type = class, near = {tx, ty, 12}, limit = 1} == 0 then
+             local x, y = R.find_site(class, tx, ty, {min = 3, max = 12, margin = true, safe = true})
++            if x and d2(x, y, tx, ty) <= 144 then return x, y end
++            x, y = R.find_site(class, tx, ty, {min = 5, max = 12, safe = true})
+             if x and d2(x, y, tx, ty) <= 144 then return x, y end
+         end

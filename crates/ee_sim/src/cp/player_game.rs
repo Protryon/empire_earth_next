@@ -710,7 +710,7 @@ pub(crate) fn stage_current(
 pub(crate) fn unit_placed_in(cp: Cp<'_>, unit: UnitHandle, sim_world: &mut crate::World) {
     let (owner, player) = (cp.owner, cp.me());
     let scope = Scope::open_in(&cp.ctx, owner, cpev::UNIT_PLACED, true, Some(unit), sim_world);
-    pk::own_unit_placed(owner, player, unit.raw_u64(), sim_world);
+    pk::own_unit_placed(owner, player, unit, sim_world);
     let kind = UnitArrival::Placed(&cp.session().recording);
     cp.notify(ArrivalNotice { kind, player: cp.cp_handle(), unit }, sim_world);
     scope.finish_event(sim_world);
@@ -733,7 +733,7 @@ pub(crate) fn unit_completed_in(
     let cp = Cp { owner, ctx };
     let (owner, player) = (cp.owner, cp.me());
     let scope = Scope::open_in(&cp.ctx, owner, cpev::UNIT_COMPLETED, true, Some(unit), sim_world);
-    pk::own_unit_completed(owner, player, unit.raw_u64(), sim_world);
+    pk::own_unit_completed(owner, player, unit, sim_world);
     cp.notify(ArrivalNotice { kind: UnitArrival::Completed(&cp.ctx), player: cp.cp_handle(), unit }, sim_world);
     scope.finish_event(sim_world);
 }
@@ -797,7 +797,7 @@ pub(crate) fn unit_taken_in(cp: Cp<'_>, unit: UnitHandle, swapped: bool, sim_wor
     let (owner, player) = (cp.owner, cp.me());
     let s = Scope::open_in(&cp.ctx, owner, cpev::UNIT_TAKEN, true, Some(unit), sim_world);
     s.i(swapped as i64);
-    pk::own_unit_taken(owner, player, unit.raw_u64(), swapped, sim_world);
+    pk::own_unit_taken(owner, player, unit, swapped, sim_world);
     let phase = if swapped {
         Departure::Swap
     } else if cp.trace_on() {
@@ -1588,7 +1588,7 @@ impl<'t> Update<'t> {
         };
         if self.start == ops::Start::Islands {
             if cheat(world, ops::CHEAT_REVEAL) {
-                crate::units::tile_sight_host::explore_unseen(world, player.raw_u64());
+                crate::units::tile_sight_host::explore_unseen(world, player);
             }
             let p = world.player_by_handle(player).expect("registered player");
             trace_start(world, &self.cp.ctx, p, scripts.catalog);
@@ -1679,16 +1679,8 @@ impl<'t> Update<'t> {
                 }
                 host.edit(|world| self.finish_engine(world));
             }
-            ops::TurnAction::Kill(unit) => host.edit(|world| {
-                crate::units::unit_calls::game::kill_for(
-                    scripts.owner,
-                    UnitHandle::opt_u64(unit),
-                    true,
-                    false,
-                    false,
-                    world,
-                )
-            }),
+            ops::TurnAction::Kill(unit) => host
+                .edit(|world| crate::units::unit_calls::game::kill_for(scripts.owner, unit, true, false, false, world)),
             ops::TurnAction::Release(unit) => {
                 host.edit(|world| crate::units::cu_fwd_view::release_unit_ref_in(scripts.owner, unit, world))
             }
@@ -1782,14 +1774,14 @@ impl PlayerMutation for RestoreRoster {
                 ops::stranded(
                     self.version,
                     x as i32,
-                    u.complex_unit_handle_in(world) != 0,
+                    u.complex_key_in(world).is_some(),
                     terrain,
                     c.map_or(0, |c| c.unit_type()) as u32,
                     c.map_or(0, |c| c.domains()),
                     c.is_some_and(|c| c.unit_class().fields.mIsProjectile),
                     || pw::can_move_on(world, &u, ops::TERRAIN_CLIFF as i32),
                 )
-                .then(|| u.handle())
+                .then(|| u.key())
             })
             .collect();
         crate::units::player_lists::append_stranded(world, self.player, stranded);
@@ -1873,7 +1865,7 @@ fn choose_favorites(cp: &Cp<'_>, load: Option<(i32, RestoreRoster)>, sim_world: 
         pass.selected = Some(lines.draw(sim_world));
     }
     for unit in pass.retirements.into_iter().rev() {
-        crate::units::unit_calls::game::kill_for(cp.owner, unit.raw_u64(), true, false, false, sim_world);
+        crate::units::unit_calls::game::kill_for(cp.owner, Some(unit), true, false, false, sim_world);
     }
     pass.result
 }
@@ -2112,7 +2104,7 @@ pub(crate) fn count_heroes_in(w: &crate::World, owner: &crate::world::Player, by
         if by_class
             && unit.class_in(w).is_some_and(|c| {
                 ops::hero_walk_counts(
-                    unit.complex_unit_handle_in(w) != 0,
+                    unit.complex_key_in(w).is_some(),
                     unit.hit_points() as i32,
                     c.category() as u32,
                     c.unit_type() as u32,

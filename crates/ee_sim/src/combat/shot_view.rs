@@ -41,7 +41,7 @@ impl ImpactEffect {
             }
             Self::Death { graphic, at: [x, y, z], project } => {
                 // Project against the published map, which can differ from the map under construction.
-                let height = if project { crate::terrain::ground::project_in(world, 0, [x, y, z])[2] } else { z };
+                let height = if project { crate::terrain::ground::project_in(world, None, [x, y, z])[2] } else { z };
                 UnitEdit::Position(x, y, Some(height)).apply_in(world, unit);
                 EffectRequest {
                     graphic_effect: graphic,
@@ -141,7 +141,7 @@ impl PostFire {
         };
         let w = &mut *step.world;
         if matches!(self, Self::Fired | Self::Clear) {
-            if let Some(notice) = crate::units::eu_body::set_points_in(w, UnitHandle::opt_u64(unit), 0) {
+            if let Some(notice) = crate::units::eu_body::set_points_in(w, unit, 0) {
                 return Ok(Resume::Notify(notice, sight));
             }
         }
@@ -224,7 +224,7 @@ impl Shot<'_> {
         if sound != 0 {
             let at = crate::units::uck_dispatch::SpatialSound::read(
                 world,
-                UnitHandle::opt_u64(step.handle),
+                step.handle,
                 crate::units::unit_queries::DispatchClass::Given(class),
             )
             .parameters(world, sound);
@@ -285,7 +285,7 @@ impl Shot<'_> {
             .and_then(|id| w.units().get(id))
             .and_then(|cx| cx.complex.mGoalState);
         let target = attack_target(w, goal);
-        let tid = crate::units::rec::unit_in(w, UnitHandle::opt_u64(target)).map_or(0, |t| t.rts.mUnitID);
+        let tid = crate::units::rec::unit_in(w, target).map_or(0, |t| t.rts.mUnitID);
         Some(CastOrder { class: 0x18, caster: u32::MAX, player, target: CastTarget::Unit(tid) }.issue(w))
     }
 
@@ -449,8 +449,7 @@ impl UnitStep<'_> {
                 u.tile_in(w).map_or(0., |t| t.height())
             }
         }) {
-            crate::units::player_rest::CloakChange::Opacity(opacity)
-                .apply_in(w.units_mut(), UnitHandle::opt_u64(self.handle));
+            crate::units::player_rest::CloakChange::Opacity(opacity).apply_in(w.units_mut(), self.handle);
         }
         let clock = w.unit_clock();
         let elapsed = clock.map_or(1, |p| if p.mTickTimeMs == 0 { 1 } else { p.mTickTimeMs });
@@ -500,13 +499,7 @@ impl Shot<'_> {
         cu_body::start_action(&mut cu_body::game::Game::for_owner(self.owner), self.unit, i64::from(action), sim_world);
     }
     pub(super) fn action_changed(&self, sim_world: &mut crate::World) {
-        crate::units::uck_kinds::game::action_in_scope_in(
-            self.owner,
-            self.capture,
-            self.class,
-            UnitHandle::opt_u64(self.unit),
-            sim_world,
-        );
+        crate::units::uck_kinds::game::action_in_scope_in(self.owner, self.capture, self.class, self.unit, sim_world);
     }
     pub(super) fn create_remains(&self, sim_world: &mut crate::World) {
         self.remains().spawn(self.owner, sim_world);

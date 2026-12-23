@@ -61,7 +61,7 @@ impl TabHost for Host {
 
 impl EditorFormHost for Host {
     fn release_action(&mut self, action: usize, sim_world: &mut ee_sim::World) {
-        Ffi.action_dereference(action, sim_world);
+        crate::gamecpp::game_actions_cpp_host::release(action, sim_world);
     }
     fn make_tab(&mut self, editor: &EditorForm, page: EditorPage, index: &mut u32, sim_world: &mut ee_sim::World) {
         editor_groups_ffi::create(editor, page, index, sim_world);
@@ -143,7 +143,7 @@ impl EditorFormHost for Host {
     fn post_exit(&mut self, sim_world: &mut ee_sim::World) {
         let action = crate::gamecpp::editor_actions_host::sea_new(SewKind::Exit, sim_world);
         crate::commands::runtime::post(action);
-        Ffi.action_dereference(action, sim_world);
+        crate::gamecpp::game_actions_cpp_host::release(action, sim_world);
     }
 
     fn edge_scroll(&mut self, scroll: usize, sim_world: &mut ee_sim::World) {
@@ -224,7 +224,7 @@ impl EditorFormHost for Host {
     }
     fn unit(&mut self, id: u32, sim_world: &mut ee_sim::World) -> Option<UnitHandle> {
         editor_owner(None)?;
-        UnitHandle::from_raw(ee_sim::units::ffi::UnitLookup::Live.resolve_in(sim_world, id))
+        ee_sim::units::ffi::UnitLookup::Live.resolve_in(sim_world, id)
     }
 
     /// Preserve platform text-mode output for the trigger report.

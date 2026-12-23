@@ -269,7 +269,7 @@ impl OrderHost for CommandContext<'_> {
         unit_view(unit, world).and_then(|unit| unit.player()).map_or(0, |player| player.id())
     }
     fn complex_unit(&mut self, unit: UnitHandle, world: &World) -> Option<UnitHandle> {
-        handle(unit_view(unit, world)?.complex_unit_handle())
+        unit_view(unit, world)?.complex_key()
     }
     fn on_tile(&mut self, unit: UnitHandle, world: &World) -> bool {
         unit_view(unit, world).is_some_and(|unit| unit.has_tile_node())
@@ -333,12 +333,15 @@ impl OrderHost for CommandContext<'_> {
             && records::with_unit_in(
                 target.raw(),
                 |unit| {
-                    let units = (worker.raw_u64(), target.raw_u64());
+                    let units = (Some(worker), Some(target));
                     let tile = (i64::from(unit.rts.mTileX), i64::from(unit.rts.mTileY));
                     ee_sim::units::eu_body::gather_class_in(world, units, tile, (false, false)).is_some()
                 },
                 world,
             )
+    }
+    fn may_gather(&mut self, target: UnitHandle, world: &World) -> bool {
+        crate::mods::presentation::gathers(world, target)
     }
     fn can_heal(&mut self, healer: Option<UnitHandle>, patient: Option<UnitHandle>, world: &World) -> bool {
         use ee_sim::units::uu_fill::game::ee_units_lf_can_heal;
@@ -347,7 +350,7 @@ impl OrderHost for CommandContext<'_> {
     }
     fn only_drop_site(&mut self, farm: Option<UnitHandle>, world: &World) -> Option<u32> {
         match ee_sim::units::uu_ffi::farm_drop_sites_in(world, farm)[..] {
-            [site] => Some(records::with_unit(site as usize, |unit| unit.rts.mUnitID, world)),
+            [site] => Some(records::with_unit(site.raw(), |unit| unit.rts.mUnitID, world)),
             _ => None,
         }
     }
@@ -547,7 +550,7 @@ impl ViewHost for CommandContext<'_> {
         next.flatten().map(<[i32; 2]>::from)
     }
     fn container(&mut self, unit: UnitHandle, world: &World) -> Option<UnitHandle> {
-        handle(unit_view(unit, world)?.container_handle())
+        unit_view(unit, world)?.container_key()
     }
     fn position(&mut self, unit: UnitHandle, world: &World) -> [f32; 3] {
         unit_view(unit, world).map_or([0.0; 3], |unit| unit.location())
@@ -901,7 +904,7 @@ impl EditorHost for CommandContext<'_> {
     fn held_unit(&mut self, id: u32, world: &World) -> Option<UnitHandle> {
         // an action that holds a unit keeps its session
         self.owner?;
-        UnitHandle::from_raw(ee_sim::units::ffi::UnitLookup::Live.resolve_in(world, id))
+        ee_sim::units::ffi::UnitLookup::Live.resolve_in(world, id)
     }
     fn unit_hold_id(&mut self, unit: UnitHandle, world: &World) -> u32 {
         crate::rts::units::unit_handle_id(&world.units().get_by_handle(unit.raw_u64()).expect("live unit").rts)
@@ -1134,8 +1137,7 @@ pub fn set_location(r: &mut EeScreensGaFields, x: i32, y: i32, sim_world: &mut e
 /// Resolve the selection by id at dispatch. An expired unit is a no-op.
 pub(crate) fn set_camera_unit(r: &mut EeScreensGaFields, id: u32, sim_world: &mut ee_sim::World) {
     dispatch(None, crate::sim_world::WorldScope::outputs(sim_world), |h| {
-        let unit = ee_sim::units::ffi::UnitLookup::Live.resolve_in(sim_world, id);
-        if let Some(unit) = UnitHandle::from_raw(unit) {
+        if let Some(unit) = ee_sim::units::ffi::UnitLookup::Live.resolve_in(sim_world, id) {
             Ga::new(r, h).set_unit(unit, sim_world);
         }
     })

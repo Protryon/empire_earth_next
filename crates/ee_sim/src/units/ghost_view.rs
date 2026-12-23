@@ -1,5 +1,7 @@
 //! Copy only owned placement data before invoking game services.
-use crate::ids::UnitClassHandle;
+#[cfg(not(test))]
+use crate::ids::UnitHandle;
+use crate::ids::{PlayerHandle, UnitClassHandle};
 
 use super::ghost_body::*;
 use super::obj_fields::{GhostKey, GhostView};
@@ -37,7 +39,7 @@ impl Placement {
     fn from_view(view: GhostView<'_>) -> Self {
         let GhostView { world: w, ghost: o, class } = view;
         let f = &o.fields;
-        let player = f.mPlayer.raw() as u64;
+        let player = PlayerHandle::from_raw(f.mPlayer.raw());
         let owner = w.player_by_handle(player);
         let upgrade = class.and_then(|c| owner?.objects.upgrades.get(c.kind as u32 as usize).copied());
         Self {
@@ -62,7 +64,7 @@ mod live {
         obj_fields::{self, ghost_id, GhostObj},
         rec, ucn_noted, uu_cloak,
     };
-    fn wall_in(w: &crate::World, unit: u64) -> Option<Wall> {
+    fn wall_in(w: &crate::World, unit: UnitHandle) -> Option<Wall> {
         let u = rec::unit_in(w, unit)?;
         let cls = w.class(u.unit.mUnitClass?)?;
         if !cls.fields.mIsWall {
@@ -106,7 +108,7 @@ mod live {
     impl Placement {
         pub fn space_site_open(self, mut world: &World) -> bool {
             let [x, y] = self.tile;
-            uu_cloak::space_dock_site_open(&mut world, x, y, crate::ids::PlayerHandle::from_u64(self.player))
+            uu_cloak::space_dock_site_open(&mut world, x, y, self.player)
         }
 
         pub fn facing_in(world: &World, [x, y]: [i32; 2], airport: bool) -> usize {
@@ -138,11 +140,11 @@ mod live {
         fn gate_class(&self, handle: Option<crate::ids::UnitClassHandle>) -> Class {
             Class::resolve(self, host_fwd::class_of_kind_in(self, handle, crate::units::kinds::EE_CLASS_KIND_GATE))
         }
-        fn wall_class(&self, player: u64, tech: i64) -> Class {
+        fn wall_class(&self, player: Option<PlayerHandle>, tech: i64) -> Class {
             Class::resolve(self, crate::units::tech_cases::wall_class_in(self, player, tech))
         }
-        fn farm_type(&self, player: u64) -> i64 {
-            i64::from(crate::units::uc_create::farm_type_in(self, crate::ids::PlayerHandle::from_u64(player)))
+        fn farm_type(&self, player: Option<PlayerHandle>) -> i64 {
+            i64::from(crate::units::uc_create::farm_type_in(self, player))
         }
         fn orient_wall(&mut self, g: u64, corner: i32) {
             self.pose(g, |_, t| crate::units::uu_ffi::orient_wall_piece(t, corner));
@@ -174,11 +176,7 @@ mod live {
             else {
                 return false;
             };
-            crate::units::uu_ffi::is_tile_unblocked_in_world(
-                self,
-                (crate::ids::PlayerHandle::from_u64(player), tile),
-                kind,
-            )
+            crate::units::uu_ffi::is_tile_unblocked_in_world(self, (player, tile), kind)
         }
         fn edge(&self, x: i32, y: i32) -> bool {
             self.map().is_some_and(|m| crate::terrain::ground::is_edge_tile(&m.rts, x, y))
@@ -196,13 +194,13 @@ mod live {
             let Some(id) = ghost_id(g) else { return };
             ghosts::finish_location(self, id, position);
         }
-        fn wall(&self, unit: u64) -> Option<Wall> {
+        fn wall(&self, unit: UnitHandle) -> Option<Wall> {
             wall_in(self, unit)
         }
         fn gate_site(&self, [x, y]: [i32; 2], direction: i64) -> Option<GateSite> {
             let world = self;
             let tile = world.map()?.tile(x.into(), y.into())?;
-            let marked = tile.units().iter().find_map(|u| wall_in(world, u.raw_u64())).and_then(|w| w.marked_direction);
+            let marked = tile.units().iter().find_map(|&u| wall_in(world, u)).and_then(|w| w.marked_direction);
             let ghosts = std::array::from_fn(|i| ghosts::at_in(world, i).map_or(0, |id| id.to_raw()));
             let mut points = Vec::new();
             ucn_noted::wall_gate_tiles_into(world, x, y, marked.unwrap_or(direction) as i32, &mut points);
@@ -268,7 +266,7 @@ mod tests {
         let p = Placement::read(&world, ghost).unwrap();
         assert_eq!(p.model, Some(47));
         assert_eq!(p.player_id, Some(12));
-        assert_eq!(p.player, handle.raw_u64());
+        assert_eq!(p.player, Some(handle));
         assert_eq!(p.class.kind, 1);
         world.remove_upgrade(stats).unwrap();
         assert!(Placement::read(&world, ghost).unwrap().model.is_none());

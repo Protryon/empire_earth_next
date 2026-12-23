@@ -2,20 +2,25 @@
 //! the tables as all the mods left them.
 //!
 //! Every game starts from states of its own ([`Scripts::start`] runs the scripts again): what a script keeps in a
-//! local outside a handler never comes from the game before.
+//! local outside a handler never comes from the game before. Only the presentation's states ([`Part::Presentation`])
+//! stay from game to game: they hold what this machine shows, and nothing of a game follows from them.
 
 use crate::database::{Database, Snapshot, Source};
 use crate::game::{Game, PlayerNumber};
-use crate::script::{self, Call, Cause, GameCall, Session, Sources};
+use crate::script::{self, Call, Cause, GameCall, Part, Session, Sources};
 use crate::strings::Strings;
 use crate::things::Things;
+use crate::ui::ops::{form_event, Asked};
+use crate::ui::screens::{Did, Given, Heard, Screens, Shown, Target, Word};
+use crate::ui::Made;
 use crate::{civilizations::Declarations, manifest::Mod, Options};
-use ee_data::mod_commands::ModCommand;
-use ee_data::mod_events::{EventSet, Property, ScriptValue, SimEvent};
+use ee_data::mod_commands::{CommandValue, ModCommand};
+use ee_data::mod_events::{EventSet, Property, ScriptValue, SimEvent, ViewEvent, ViewSet};
 use ee_lua::Vm;
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeSet;
 use std::ops::RangeInclusive;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 /// How deep events call each other: a handler that researches a technology calls the ones of research_completed.
@@ -25,12 +30,44 @@ const MOST_LIMITS: usize = 1000;
 /// How many failures of handlers a game's log takes.
 const MOST_FAILURES: usize = 200;
 
+/// An event that `ee.on` takes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Event {
+    Game(SimEvent),
+    View(ViewEvent),
+}
+
+impl Event {
+    pub fn all() -> impl Iterator<Item = Event> {
+        SimEvent::ALL.into_iter().map(Event::Game).chain(ViewEvent::ALL.into_iter().map(Event::View))
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Event::Game(event) => event.name(),
+            Event::View(event) => event.name(),
+        }
+    }
+
+    pub fn find(name: &str) -> Option<Event> {
+        Self::all().find(|e| e.name() == name)
+    }
+}
+
+/// A question's answer after all its handlers.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Answered {
+    pub value: ScriptValue,
+    /// The last handler that gave another answer than the one before it, by its place among the handlers.
+    pub by: Option<usize>,
+}
+
 /// A function that a mod gave for an event.
 #[derive(Clone, Copy, Debug)]
 pub struct Handler {
     /// The mod's place among the ones that run.
     pub of: usize,
-    pub event: SimEvent,
+    pub event: Event,
     /// Its place in the registry of the mod's state.
     pub function: i32,
 }
@@ -41,6 +78,15 @@ pub struct CommandHandler {
     pub of: usize,
     pub name: String,
     pub function: i32,
+}
+
+/// A function that a mod gave for an event of its screens (`ee.ui.on`).
+#[derive(Clone, Copy, Debug)]
+struct ScreenHandler {
+    of: usize,
+    target: Target,
+    word: Word,
+    function: i32,
 }
 
 /// The state of a mod that has handlers.
@@ -61,8 +107,13 @@ pub struct Scripts {
     pub(crate) declared: Declarations,
     pub(crate) properties: Vec<Property>,
     pub(crate) events: EventSet,
+    pub(crate) watched: EventSet,
+    pub(crate) views: ViewSet,
     /// The commands: the mod's id and the name.
     pub(crate) commands: Vec<(String, String)>,
+    /// How many commands of each mod have run on this machine, for its screens.
+    pub(crate) commands_ran: Arc<Vec<AtomicU64>>,
+    pub(crate) screens: Arc<Made>,
 }
 
 /// The handlers of one game. One thread calls them at a time; an event that a handler causes comes in again.
@@ -70,7 +121,11 @@ pub struct Handlers {
     states: Vec<Kept>,
     handlers: Vec<Handler>,
     commands: Vec<CommandHandler>,
+    commands_ran: Arc<Vec<AtomicU64>>,
+    screen_handlers: Vec<ScreenHandler>,
     session: RefCell<Session>,
+    /// How far the game was when the handlers of a tick last ran.
+    ticks: Cell<u64>,
     depth: Cell<u32>,
     failures: RefCell<BTreeSet<String>>,
 }
@@ -80,9 +135,24 @@ pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 impl Scripts {
-    /// Which events the mods hear.
+    /// Which events the simulation's handlers hear: those of the mods that are not cosmetic.
     pub fn events(&self) -> EventSet {
         self.events
+    }
+
+    /// Which of the simulation's events cosmetic mods hear, in the presentation's states.
+    pub fn watched(&self) -> EventSet {
+        self.watched
+    }
+
+    /// Which events of what this machine shows the mods hear.
+    pub fn views(&self) -> ViewSet {
+        self.views
+    }
+
+    /// Whether a mod has a command.
+    pub fn has_commands(&self) -> bool {
+        !self.commands.is_empty()
     }
 
     /// Whether the mod `owner` (its id) has the command.
@@ -106,16 +176,22 @@ impl Scripts {
         bytes
     }
 
-    /// Fresh states for a game.
-    pub fn start(&self) -> Result<Handlers, String> {
+    /// Fresh states: the simulation's and the questions' for each game, the presentation's once. A cosmetic mod's scripts
+    /// run in the presentation's only.
+    pub fn start(&self, part: Part) -> Result<Handlers, String> {
         let strings = Strings::new(self.options.language, self.options.game_text.clone());
         let things = Things { db: Database::new(&self.base), strings, declared: Declarations::default() };
-        let mut session = Session::new(things, self.mods.clone(), self.options.skip_unsupported);
+        let mut session = Session::new(things, self.mods.clone(), &self.options, Some(part));
+        let presents = matches!(session.part, Some(Part::Presentation(_)));
         session.sources = self.sources.clone();
         let mut states = Vec::new();
         for at in 0..session.mods.len() {
             session.current = at;
             let m = session.mods[at].clone();
+            if m.cosmetic && !presents {
+                session.ran.push(m.id);
+                continue;
+            }
             session.things.strings.read(&m.directory, &m.folder, m.cosmetic, &mut session.log);
             let (after, result) = script::run(session);
             session = after;
@@ -130,16 +206,34 @@ impl Scripts {
         session.things.strings = self.strings.clone();
         session.things.declared = self.declared.clone();
         session.log.clear();
-        let handlers = std::mem::take(&mut session.handlers);
+        let mut handlers = std::mem::take(&mut session.handlers);
+        // (each event is heard in one part's states: a cosmetic mod's in the presentation's)
+        let mods = &session.mods;
+        handlers.retain(|h| matches!(h.event, Event::View(_)) == presents || mods[h.of].cosmetic);
         let commands = std::mem::take(&mut session.commands);
-        let (depth, failures) = (Cell::new(0), RefCell::default());
-        Ok(Handlers { states, handlers, commands, session: RefCell::new(session), depth, failures })
+        let asked = std::mem::take(&mut session.screen_handlers);
+        let asked = asked.into_iter().filter(|_| presents);
+        let handler = |h: Asked| {
+            Some(ScreenHandler { of: h.of, target: h.target(&self.screens)?, word: h.word, function: h.function })
+        };
+        let screen_handlers = asked.filter_map(handler).collect();
+        session.screens = Screens::new(self.screens.clone());
+        Ok(Handlers {
+            states,
+            handlers,
+            commands,
+            commands_ran: self.commands_ran.clone(),
+            screen_handlers,
+            session: RefCell::new(session),
+            ticks: Cell::new(0),
+            depth: Cell::new(0),
+            failures: RefCell::default(),
+        })
     }
 }
 
 impl Handlers {
-    /// Calls the event's handlers, in the mods' order and each mod's in the order it asked. `answer` is a question's
-    /// first answer: each handler gets the one before it and may give another -> the last one.
+    /// Calls the handlers of an event of the simulation's -> the last answer to a question.
     pub fn call(
         &self,
         game: &dyn Game,
@@ -147,8 +241,29 @@ impl Handlers {
         args: &[ScriptValue],
         answer: Option<ScriptValue>,
     ) -> Option<ScriptValue> {
-        let game = GameCall { game, cause: Cause::Event(event), changes: !event.interface_asks() };
-        self.call_each(Some(game), event, args, answer)
+        let presents = matches!(self.session.borrow().part, Some(Part::Presentation(_)));
+        let changes = !event.interface_asks() && !presents;
+        let event = Event::Game(event);
+        self.call_all(Some(GameCall { game, cause: Cause::Event(event), changes }), event, args, answer).0
+    }
+
+    /// Tells the handlers of an event of what this machine shows. `game` is None when none runs.
+    pub fn show(&self, game: Option<&dyn Game>, event: ViewEvent, args: &[ScriptValue]) {
+        let event = Event::View(event);
+        self.call_all(
+            game.map(|game| GameCall { game, cause: Cause::Event(event), changes: false }),
+            event,
+            args,
+            None,
+        );
+    }
+
+    /// Asks the handlers of a question about what this machine shows.
+    pub fn ask(&self, game: &dyn Game, event: ViewEvent, args: &[ScriptValue], answer: ScriptValue) -> Answered {
+        let event = Event::View(event);
+        let call = GameCall { game, cause: Cause::Event(event), changes: false };
+        let (given, by) = self.call_all(Some(call), event, args, Some(answer));
+        Answered { value: given.unwrap_or(answer), by }
     }
 
     /// The unit limits that the set-up screens list, from the least to the most, with the steps that the handlers of
@@ -159,38 +274,41 @@ impl Handlers {
         while let Some(limit) = next.filter(|limit| range.contains(limit) && limits.len() < MOST_LIMITS) {
             limits.push(limit);
             let whole = |n: u32| ScriptValue::Whole(n.into());
-            let answer = self.call_each(None, SimEvent::UnitLimitStep, &[whole(limit)], Some(whole(step)));
+            let answer =
+                self.call_all(None, Event::Game(SimEvent::UnitLimitStep), &[whole(limit)], Some(whole(step))).0;
             let Some(ScriptValue::Whole(step)) = answer else { break };
             next = u32::try_from(step).ok().and_then(|step| limit.checked_add(step));
         }
         limits
     }
 
-    fn call_each(
+    /// Calls the event's handlers, in the mods' order and each mod's in the order it asked. `answer` is a question's
+    /// first answer: each handler gets the one before it and may give another -> the last one, and whose it is.
+    fn call_all(
         &self,
         game: Option<GameCall<'_>>,
-        event: SimEvent,
+        event: Event,
         args: &[ScriptValue],
         answer: Option<ScriptValue>,
-    ) -> Option<ScriptValue> {
-        let mut answer = answer;
+    ) -> (Option<ScriptValue>, Option<usize>) {
+        let (mut answer, mut by) = (answer, None);
         if self.depth.get() == DEEPEST {
             self.failed(format!("{} is not heard: the handlers cause each other without an end", event.name()));
-            return answer;
+            return (answer, by);
         }
         self.depth.set(self.depth.get() + 1);
-        for handler in self.handlers.iter().filter(|h| h.event == event) {
+        for (at, handler) in self.handlers.iter().enumerate().filter(|(_, h)| h.event == event) {
             let Some(kept) = self.states.iter().find(|s| s.of == handler.of) else { continue };
-            let cause = Cause::Event(event);
-            let call = Call { function: handler.function, args, values: &[], answer, cause, game };
-            let given = script::call(kept, &self.session, &call).and_then(|given| match given {
-                Some(ScriptValue::Whole(step)) if event == SimEvent::UnitLimitStep && step < 1 => {
+            let call = Call { function: handler.function, args, values: &[], answer, cause: Cause::Event(event), game };
+            let given = script::call(kept, &self.session, self, &call).and_then(|given| match given {
+                Some(ScriptValue::Whole(step)) if event == Event::Game(SimEvent::UnitLimitStep) && step < 1 => {
                     Err(format!("it answered the step {step} (1 or more)"))
                 }
                 given => Ok(given),
             });
             match given {
-                Ok(given) => answer = given,
+                Ok(given) if given == answer => {}
+                Ok(given) => (answer, by) = (given, Some(at)),
                 Err(why) => {
                     let folder = self.session.borrow().mods[handler.of].folder.clone();
                     self.failed(format!("{folder}: its handler of {} failed: {why}", event.name()));
@@ -198,7 +316,7 @@ impl Handlers {
             }
         }
         self.depth.set(self.depth.get() - 1);
-        answer
+        (answer, by)
     }
 
     /// Runs the command that a player's machine sent, as its bytes came. Nothing of them is to be trusted; what is no
@@ -225,11 +343,127 @@ impl Handlers {
         let game = Some(GameCall { game, cause, changes: true });
         let args = [ScriptValue::Whole(player.0.into())];
         let call = Call { function: handler.function, args: &args, values: &command.values, answer: None, cause, game };
-        if let Err(why) = script::call(kept, &self.session, &call) {
+        if let Err(why) = script::call(kept, &self.session, self, &call) {
             let folder = self.session.borrow().mods[handler.of].folder.clone();
             self.failed(format!("{folder}: its handler of the command {} failed: {why}", handler.name));
         }
         self.depth.set(self.depth.get() - 1);
+        self.commands_ran[handler.of].fetch_add(1, Ordering::Release);
+    }
+
+    /// Calls the handlers of what happened on the mods' screens. `game` is None when none runs.
+    pub(crate) fn hear(&self, game: Option<&dyn Game>, all: &[Heard]) {
+        let game = game.map(|game| GameCall { game, cause: Cause::Screen, changes: false });
+        for heard in all {
+            let is_it = |h: &&ScreenHandler| (h.target, h.word) == (heard.target, heard.word);
+            for handler in self.screen_handlers.iter().filter(is_it) {
+                self.hear_one(game, handler, &heard.given);
+            }
+        }
+    }
+
+    fn hear_one(&self, game: Option<GameCall<'_>>, handler: &ScreenHandler, given: &Given) {
+        let word = handler.word.name();
+        let name = {
+            let session = self.session.borrow();
+            let made = &session.screens.made;
+            match handler.target {
+                Target::Form(at) => made.forms[at].name.clone(),
+                Target::Control(at) => made.controls[at].name.clone(),
+            }
+        };
+        if self.depth.get() == DEEPEST {
+            return self.failed(format!("{word} of {name} is not heard: the handlers cause each other without an end"));
+        }
+        let Some(kept) = self.states.iter().find(|s| s.of == handler.of) else { return };
+        self.depth.set(self.depth.get() + 1);
+        let mut values =
+            vec![CommandValue::Text(name.clone().into_bytes()), CommandValue::Text(word.as_bytes().to_vec())];
+        match given {
+            Given::Nothing => {}
+            Given::Whole(n) => values.push(CommandValue::Whole(*n as i32)),
+            Given::Text(text) => values.push(CommandValue::Text(text.clone().into_bytes())),
+        }
+        let cause = Cause::Screen;
+        let call = Call { function: handler.function, args: &[], values: &values, answer: None, cause, game };
+        if let Err(why) = script::call(kept, &self.session, self, &call) {
+            let folder = self.session.borrow().mods[handler.of].folder.clone();
+            self.failed(format!("{folder}: its handler of {word} of {name} failed: {why}"));
+        }
+        self.depth.set(self.depth.get() - 1);
+    }
+
+    /// Opens a mod's form over the ones that are open, and calls its handlers of that.
+    pub(crate) fn open_form(&self, game: Option<&dyn Game>, form: usize, pauses: bool) {
+        let ran = self.commands_ran.iter().map(|n| n.load(Ordering::Acquire)).collect();
+        if self.session.borrow_mut().screens.open(form, pauses, ran) {
+            self.hear(game, &[form_event(form, Word::Open)]);
+        }
+    }
+
+    /// The window that the mods' forms are laid in, and whether a screen of the game's lies over them.
+    pub fn set_window(&self, size: (f32, f32), covered: bool) {
+        let screens = &mut self.session.borrow_mut().screens;
+        (screens.window, screens.covered) = (size, covered);
+    }
+
+    /// Calls the handlers of the open forms that wait for a command of their mod's or for the game to go on: `ticks`
+    /// is how far it is.
+    pub fn run_screens(&self, game: Option<&dyn Game>, ticks: u64) {
+        let open = self.session.borrow().screens.open_forms();
+        if open.is_empty() {
+            return;
+        }
+        let game = game.map(|game| GameCall { game, cause: Cause::Screen, changes: false });
+        for (of, ran) in self.commands_ran.iter().enumerate() {
+            let due = self.session.borrow_mut().screens.commands_due(of, ran.load(Ordering::Acquire));
+            let waits = |h: &&ScreenHandler| {
+                h.of == of && h.word == Word::Command && due.iter().any(|&form| h.target == Target::Form(form))
+            };
+            self.screen_handlers.iter().filter(waits).for_each(|h| self.hear_one(game, h, &Given::Nothing));
+        }
+        if self.ticks.replace(ticks) != ticks {
+            for form in open {
+                // (a handler of the one before may have closed it)
+                if self.session.borrow().screens.is_open(form) {
+                    self.hear(game.map(|g| g.game), &[form_event(form, Word::Tick)]);
+                }
+            }
+        }
+    }
+
+    /// The player did something to a control of an open form.
+    pub fn did(&self, game: Option<&dyn Game>, control: usize, did: Did) {
+        let heard = self.session.borrow_mut().screens.did(control, did);
+        self.hear(game, &heard);
+    }
+
+    /// Closes the form in front, as the player or the game does.
+    pub fn close_front_form(&self, game: Option<&dyn Game>) {
+        let closed = self.session.borrow_mut().screens.close_front();
+        if let Some(form) = closed {
+            self.hear(game, &[form_event(form, Word::Close)]);
+        }
+    }
+
+    pub fn has_open_forms(&self) -> bool {
+        self.open_forms() > 0
+    }
+
+    /// How many forms are open.
+    pub fn open_forms(&self) -> usize {
+        self.session.borrow().screens.open_forms().len()
+    }
+
+    /// Whether an open form holds the game (`ee.ui.open`'s pause).
+    pub fn pauses(&self) -> bool {
+        self.session.borrow().screens.pauses()
+    }
+
+    /// The open forms as they are to be drawn and their revision, when that is not `seen`.
+    pub fn shown_forms(&self, seen: Option<u64>) -> Option<(u64, Vec<Shown>)> {
+        let screens = &self.session.borrow().screens;
+        (Some(screens.revision) != seen).then(|| (screens.revision, screens.shown()))
     }
 
     /// Each failure is told once: the handler of a tick fails at every one.

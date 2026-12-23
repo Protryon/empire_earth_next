@@ -135,7 +135,7 @@ pub struct Carrier {
     pub tile: Tile,
     pub range: f32,
     pub count: u32,
-    pub first: u64,
+    pub first: Option<UnitHandle>,
 }
 
 impl Carrier {
@@ -860,7 +860,7 @@ mod tests {
                 tile: (self.tile.0 as i32, self.tile.1 as i32),
                 range: self.range,
                 count: self.cargo,
-                first: 0,
+                first: None,
             }
         }
         fn departure(&mut self, _: UnitHandle, _sim_world: &crate::World) -> Departure {

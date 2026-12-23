@@ -100,9 +100,8 @@ impl ProductionTick<super::tech_cases::CompletionPlan> {
             UnitEdit::ProductionTime(left).apply_in(world, unit);
             Self::Running
         } else {
-            Self::Expired(
-                super::tech_cases::Completion::Queued.plan(world, UnitHandle::opt_u64(unit)).unwrap_or_default(),
-            )
+            let plan = unit.and_then(|unit| super::tech_cases::Completion::Queued.plan(world, unit));
+            Self::Expired(plan.unwrap_or_default())
         }
     }
 }
@@ -700,7 +699,7 @@ pub(super) fn placement_tile(
     [x, y]: [i32; 2],
 ) -> Option<(&crate::world::Map, &crate::world::Tile)> {
     use super::rec::MapSource;
-    let handle = MapSource::Published.select(world).map_or(0, |m| m.as_handle());
+    let handle = MapSource::Published.select(world).and_then(|m| m.key());
     let map = MapSource::Active(handle).select(world)?;
     Some((map, map.tile(x.into(), y.into())?))
 }
@@ -948,30 +947,28 @@ pub trait UcHost {
     ) -> u32 {
         let unit = unit.handle;
         if let Some(class) = sound_class {
-            if let Some(SoundSchedule { tick, id, audio }) = self.sound_schedule(UnitHandle::from_u64(unit)) {
-                if refresh_due(id, tick, || self.sound_in_view(UnitHandle::from_u64(unit))) {
+            if let Some(SoundSchedule { tick, id, audio }) = self.sound_schedule(unit) {
+                if refresh_due(id, tick, || self.sound_in_view(unit)) {
                     let sample = self.playing_sample(&audio);
-                    let sounds = self.model_sounds(UnitHandle::from_u64(unit), None);
+                    let sounds = self.model_sounds(unit, None);
                     if let Some(sound) =
                         sounds.into_iter().find(|&s| s != 0 && self.sample_id(&audio.catalog, s) == sample)
                     {
-                        self.adjust_sound(UnitSound { class, unit: UnitHandle::from_u64(unit), sound }, sim_world);
+                        self.adjust_sound(UnitSound { class, unit, sound }, sim_world);
                     }
                 }
             }
         }
         let Some(policy) = command else { return 0 };
         if let CommandTick::Priest { class } = policy {
-            self.regenerate_power(class, UnitHandle::from_u64(unit));
+            self.regenerate_power(class, unit);
         }
-        let command = self.unit_command(UnitHandle::from_u64(unit), sim_world);
+        let command = self.unit_command(unit, sim_world);
         match command {
             ACTION_UNIT_ROTTING => {
-                self.advance_rot(UnitHandle::from_u64(unit));
+                self.advance_rot(unit);
             }
-            ACTION_RESOURCES_ROTTING if matches!(policy, CommandTick::BodyOrResources) => {
-                self.decay_resources(UnitHandle::from_u64(unit))
-            }
+            ACTION_RESOURCES_ROTTING if matches!(policy, CommandTick::BodyOrResources) => self.decay_resources(unit),
             _ => {}
         }
         command
@@ -1029,13 +1026,7 @@ pub trait UcHost {
         sim_world: &mut crate::World,
     ) {
         #[cfg(not(test))]
-        crate::units::uck_dispatch::game::launch_projectile(
-            self.action_owner(),
-            class,
-            UnitHandle::opt_u64(unit),
-            location,
-            sim_world,
-        );
+        crate::units::uck_dispatch::game::launch_projectile(self.action_owner(), class, unit, location, sim_world);
         #[cfg(test)]
         panic!("unexpected launch {class:?} {unit:?} {location:?}");
     }
@@ -1116,7 +1107,7 @@ pub trait UcHost {
             crate::units::uc_anim::RippleStep::read(self.action_owner(), class, unit, projectile, sim_world)
         }
         #[cfg(test)]
-        panic!("unexpected ripple timing for {class:?}, {} (projectile={projectile})", unit.handle)
+        panic!("unexpected ripple timing for {class:?}, {:?} (projectile={projectile})", unit.handle)
     }
     #[cfg(test)]
     fn emit_ripple(&mut self, graphic_effect: u64, at: &ee_base::math::types::GeTransformation) {
@@ -1280,7 +1271,7 @@ pub trait UcHost {
         #[cfg(not(test))]
         crate::units::u12a_small::set_transformation(
             &mut crate::units::cu_body::game::Game::for_owner(self.action_owner()),
-            UnitHandle::opt_u64(unit),
+            unit,
             m,
             true,
             sim_world,
@@ -1344,7 +1335,7 @@ pub trait UcHost {
         self.map_records(
             |world| {
                 if let Some(map) = map {
-                    *at = crate::terrain::ground::project_in(world, map, *at);
+                    *at = crate::terrain::ground::project_in(world, crate::ids::MapHandle::from_u64(map), *at);
                 }
                 crate::units::uck_dispatch::game::ground_location(world, class, at);
             },
@@ -1404,18 +1395,13 @@ pub trait UcHost {
         sim_world: &mut crate::World,
     ) {
         #[cfg(not(test))]
-        crate::units::uck_kinds::game::action_changed_in(
-            self.action_owner(),
-            class,
-            UnitHandle::opt_u64(unit),
-            sim_world,
-        );
+        crate::units::uck_kinds::game::action_changed_in(self.action_owner(), class, unit, sim_world);
         #[cfg(test)]
         panic!("unexpected action change for class {class:?} unit {unit:?}");
     }
     fn unit_action_changed(&mut self, unit: Option<UnitHandle>, sim_world: &mut crate::World) {
         #[cfg(not(test))]
-        crate::units::uck_kinds::game::current_action(self.action_owner(), UnitHandle::opt_u64(unit), true, sim_world);
+        crate::units::uck_kinds::game::current_action(self.action_owner(), unit, true, sim_world);
         #[cfg(test)]
         {
             let class = self.class_of_unit(unit);
@@ -1550,8 +1536,7 @@ pub trait UcHost {
         sim_world: &mut crate::World,
     ) -> Option<(u64, crate::units::audio::UnitAudio)> {
         let sound = match output.sound {
-            1 | 2 => self.model_sounds(UnitHandle::from_u64(unit.handle), Some(input.state as usize))
-                [output.sound as usize - 1],
+            1 | 2 => self.model_sounds(unit.handle, Some(input.state as usize))[output.sound as usize - 1],
             _ => 0,
         };
         if !input.paused {
@@ -1561,7 +1546,7 @@ pub trait UcHost {
                 sim_world,
             );
         }
-        (sound != 0).then(|| (sound, self.unit_audio(UnitHandle::from_u64(unit.handle))))
+        (sound != 0).then(|| (sound, self.unit_audio(unit.handle)))
     }
     #[cfg(test)]
     fn unit_audio(&self, unit: Option<UnitHandle>) -> crate::units::audio::UnitAudio {
@@ -1591,12 +1576,7 @@ pub trait UcHost {
     }
     fn set_unit_hit_points(&mut self, unit: Option<UnitHandle>, hit_points: i32, sim_world: &mut crate::World) {
         #[cfg(not(test))]
-        crate::units::eu_body::game::set_hit_points_in(
-            self.action_owner(),
-            UnitHandle::opt_u64(unit),
-            i64::from(hit_points),
-            sim_world,
-        );
+        crate::units::eu_body::game::set_hit_points_in(self.action_owner(), unit, i64::from(hit_points), sim_world);
         #[cfg(test)]
         panic!("unexpected hit point update on {unit:?}: {hit_points}");
     }
@@ -1641,13 +1621,7 @@ pub trait UcHost {
     }
     fn attach_effect(&mut self, unit: Option<UnitHandle>, effect: u64, keep: bool, sim_world: &mut crate::World) {
         #[cfg(not(test))]
-        crate::units::host_fwd::emit_unit_effect(
-            self.action_owner(),
-            UnitHandle::opt_u64(unit),
-            effect,
-            keep,
-            sim_world,
-        );
+        crate::units::host_fwd::emit_unit_effect(self.action_owner(), unit, effect, keep, sim_world);
         #[cfg(test)]
         panic!("unexpected attachment {effect} on {unit:?} (keep={keep})");
     }
@@ -1676,7 +1650,8 @@ pub trait UcHost {
     ) -> f32 {
         let (result, recording) = self.map_records(
             |world| {
-                crate::terrain::ground::sample_tilt(world, crate::units::rec::MapSource::Installed(map), location, axis)
+                let source = crate::units::rec::MapSource::Installed(crate::ids::MapHandle::from_u64(map));
+                crate::terrain::ground::sample_tilt(world, source, location, axis)
             },
             sim_world,
         );
@@ -1686,7 +1661,7 @@ pub trait UcHost {
     fn edit_unit(&mut self, unit: impl Into<UnitRef>, edit: UnitEdit, sim_world: &mut crate::World);
 
     #[cfg(test)]
-    fn snapshot_units(&mut self, _tile: u64) -> Vec<u64> {
+    fn snapshot_units(&mut self, _tile: u64) -> Vec<UnitHandle> {
         Vec::new()
     }
 
@@ -1917,7 +1892,7 @@ impl super::step::UnitStep<'_> {
     ) -> Option<crate::world::ui_posts::IconRefresh> {
         UnitEdit::HealDelayFrom(class).apply_in(self.world, self.handle);
         let maximum = crate::world::UnitView::from_world_handle(self.world, self.handle)?.stats()?.max_hit_points();
-        super::eu_body::set_points_in(self.world, UnitHandle::opt_u64(self.handle), maximum)
+        super::eu_body::set_points_in(self.world, self.handle, maximum)
     }
 
     pub(super) fn initialize_loadout(&mut self, class: Option<UnitClassHandle>) {
@@ -2099,11 +2074,13 @@ pub fn update_building<H: BuildingHost + ?Sized>(
         }
         ProductionTick::Expired(None) => {
             #[cfg(not(test))]
-            super::tech_cases::ResearchChange::FinishProduction { technology: None }.run(
-                h.action_owner(),
-                UnitHandle::opt_u64(unit),
-                sim_world,
-            );
+            if let Some(unit) = unit {
+                super::tech_cases::ResearchChange::FinishProduction { technology: None }.run(
+                    h.action_owner(),
+                    unit,
+                    sim_world,
+                );
+            }
             #[cfg(test)]
             {
                 h.stop_unit_effect(unit, sim_world);
@@ -2219,15 +2196,15 @@ pub(crate) mod game {
             player: i32,
             sim_world: &mut crate::World,
         ) -> Option<UnitHandle> {
-            UnitHandle::from_u64(crate::units::uck_dispatch::game::create_unit(
+            crate::units::uck_dispatch::game::create_unit(
                 self.records.owner,
                 class,
-                UnitHandle::opt_u64(creator),
+                creator,
                 tile,
                 player,
                 false,
                 sim_world,
-            ) as u64)
+            )
         }
     }
     impl PlacementHost for SessionGame<'_> {
@@ -2239,15 +2216,15 @@ pub(crate) mod game {
             player: i32,
             sim_world: &mut crate::World,
         ) -> Option<UnitHandle> {
-            UnitHandle::from_u64(crate::units::uck_dispatch::game::create_unit_at(
+            crate::units::uck_dispatch::game::create_unit_at(
                 self.records.owner,
                 class,
-                UnitHandle::opt_u64(creator),
+                creator,
                 Some(m),
                 i64::from(player),
                 0,
                 sim_world,
-            ) as u64)
+            )
         }
         fn placement_owner(&self) -> &dyn crate::world::game_hooks::GameWorld {
             self.records.owner
@@ -2272,10 +2249,9 @@ pub(crate) mod game {
                 Placement::Tile { tile, initialize } => {
                     let (unit, refresh) = self.records.records(
                         |world| {
-                            let unit =
-                                crate::units::eu_more::create_simple(world, class, tile, PlayerHandle::opt_u64(player));
+                            let unit = crate::units::eu_more::create_simple(world, class, tile, player);
                             let refresh = if initialize {
-                                crate::units::uck_dispatch::game::initialize_simple(world, class, unit)
+                                crate::units::uck_dispatch::game::initialize_simple(world, class, Some(unit))
                             } else {
                                 None
                             };
@@ -2289,18 +2265,16 @@ pub(crate) mod game {
                             self.edit_unit(unit, UnitEdit::ResourceFrom(class), sim_world);
                         }
                     }
-                    UnitHandle::from_u64(unit)
+                    Some(unit)
                 }
-                Placement::Complex { matrix, queues } => {
-                    UnitHandle::from_u64(crate::units::u12a_small::game::cu_create_init(
-                        self.placement_owner(),
-                        class,
-                        &matrix,
-                        PlayerHandle::opt_u64(player),
-                        queues,
-                        sim_world,
-                    ))
-                }
+                Placement::Complex { matrix, queues } => crate::units::u12a_small::game::cu_create_init(
+                    self.placement_owner(),
+                    class,
+                    &matrix,
+                    player,
+                    queues,
+                    sim_world,
+                ),
             }
         }
         fn placement_world(
@@ -2317,13 +2291,21 @@ pub(crate) mod game {
                     let placement = PlacementForClass(class).read(world, player);
                     match site {
                         PlacementSite::TileCenter(center) if placement.profile.needs_transform() => {
-                            *center = crate::terrain::ground::project_in(world, placement.map, *center);
+                            *center = crate::terrain::ground::project_in(
+                                world,
+                                crate::ids::MapHandle::from_u64(placement.map),
+                                *center,
+                            );
                         }
                         PlacementSite::Building(tile, point) => {
                             *point =
                                 crate::units::ucb_release::building_site(placement.profile.unit_type, tile, |center| {
                                     placement_tile(world, tile)?;
-                                    Some(crate::terrain::ground::project_in(world, placement.map, center))
+                                    Some(crate::terrain::ground::project_in(
+                                        world,
+                                        crate::ids::MapHandle::from_u64(placement.map),
+                                        center,
+                                    ))
                                 });
                         }
                         PlacementSite::Mine(tile, height) => {
@@ -2373,13 +2355,7 @@ pub(crate) mod game {
                 sim_world,
             );
             if let Some(origin) = origin {
-                crate::units::eu_body::game::finish_move(
-                    self.placement_owner(),
-                    UnitHandle::opt_u64(unit),
-                    origin,
-                    to,
-                    sim_world,
-                );
+                crate::units::eu_body::game::finish_move(self.placement_owner(), unit, origin, to, sim_world);
             }
             class
         }

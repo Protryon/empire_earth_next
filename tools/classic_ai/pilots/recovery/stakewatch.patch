@@ -1,0 +1,20 @@
+--- a/classic_lua/build.lua
++++ b/classic_lua/build.lua
+@@ -1141,4 +1141,17 @@
+                 or not U().can_afford(view, memory, U().cost(req.class), 1, req.class) then
+                 -- (CanProduceUnitType: producible and affordable, the classic's CanAfford)
++                if req.class == T.tower_class(view.era) and view.era >= ERA.copper and view.era <= ERA.middle
++                        and not memory.t.deathmatch and (view.time % 15000) < 3100
++                        and view.stock.stone < (U().cost(req.class).stone or 0) then
++                    local pal = "b_guard_tower_palisades"
++                    local info = U().class_tech(view, pal)
++                    local cost = info and U().cost(pal) or {}
++                    local open = info and info.producible and not info.obsolete
++                    local target = req.guard and R.unit(req.guard)
++                    print(string.format("classic_lua tower.wait age=%d class=%s tag=%d crew=%d wood=%d stone=%d tech=%d open=%d price=%d ready=%d",
++                        view.epoch, req.class, req.guard or 0, target and R.gatherers(req.guard) or 0, view.stock.wood,
++                        view.stock.stone, info and info.id or 0, open and 1 or 0, cost.wood or 0,
++                        open and U().can_afford(view, memory, cost, 1, pal) and 1 or 0))
++                end
+                 list[#list + 1] = req
+                 break

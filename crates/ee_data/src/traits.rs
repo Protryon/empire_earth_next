@@ -1,6 +1,6 @@
 //! What the running mods say of civilizations (docs/MODS.md "Civilizations"): the traits that civilizations with a tag
 //! have, the tags of the premade ones, and the premade ones that mods add. `ee_mods` fills it, the simulation reads it.
-//! Without mods it is empty.
+//! Without mods it is empty. The texture layers are here too, since a trait may have some: only the drawing reads them.
 
 /// Everything of it, in the order the mods declared it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -58,6 +58,8 @@ pub struct Trait {
     pub level: Option<i32>,
     pub replacements: Vec<Replacement>,
     pub looks: Vec<Look>,
+    pub layers: Vec<TextureLayer>,
+    pub retextures: Vec<Retexture>,
 }
 
 /// A unit that a player has in the place of another, by their unit types.
@@ -82,12 +84,110 @@ pub struct Look {
     pub button: Option<i32>,
 }
 
+/// A unit drawn with another texture on the parts that have its graphic's own.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Retexture {
+    pub unit: i32,
+    /// The texture's name as the tables have one (`textures\\name`), without an extension.
+    pub texture: String,
+    /// The epochs it is drawn so in, by their places, in order.
+    pub epochs: Vec<i32>,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LookModel {
     /// The model of another unit type.
     Unit(i32),
     /// A row of dbgraphics.
     Graphic(i32),
+}
+
+/// How a texture layer changes the texels it covers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum LayerMode {
+    /// Their mean becomes the colour.
+    Recolor,
+    /// Times the colour, or the layer's own.
+    Multiply,
+    /// The colour, or the layer's own, in their place.
+    Paint,
+    /// Times the colour, of which 128 changes nothing.
+    Scale,
+    /// The colour, as much lighter and darker as they were.
+    Tone,
+}
+
+impl LayerMode {
+    pub const ALL: [Self; 5] = [Self::Recolor, Self::Multiply, Self::Paint, Self::Scale, Self::Tone];
+
+    pub fn word(self) -> &'static str {
+        match self {
+            Self::Recolor => "recolor",
+            Self::Multiply => "multiply",
+            Self::Paint => "paint",
+            Self::Scale => "scale",
+            Self::Tone => "tone",
+        }
+    }
+
+    pub fn needs_color(self) -> bool {
+        matches!(self, Self::Recolor | Self::Scale | Self::Tone)
+    }
+}
+
+/// A picture laid on the textures of a player's units: `Data/Layers/<name>/<the texture's name>.png`.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct TextureLayer {
+    /// Its folder, in lower case.
+    pub name: String,
+    pub mode: LayerMode,
+    pub color: Option<[u8; 3]>,
+    /// The unit types it is for; empty: all.
+    pub units: Vec<i32>,
+    /// The epochs it is drawn in, by their places, in order.
+    pub epochs: Vec<i32>,
+}
+
+/// What a mod's handler chose for a player of the layers of a name, in place of every declared one of that name.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ChosenLayer {
+    pub name: String,
+    /// None: the player has no layer of that name.
+    pub laid: Option<TextureLayer>,
+}
+
+/// What a handler asks for the layers of a name.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum LayerChoice {
+    Laid(TextureLayer),
+    Hidden,
+    /// As the traits and `ee.texture_layer` say.
+    Declared,
+}
+
+/// The layers a player has in an epoch, in the order they are laid: the chosen ones, its `traits`', then those that
+/// every player has.
+pub fn layers_of<'a>(
+    epoch: i32,
+    chosen: &'a [ChosenLayer],
+    traits: &[&'a Trait],
+    everyone: &'a [TextureLayer],
+) -> Vec<&'a TextureLayer> {
+    let declared = traits.iter().flat_map(|t| &t.layers).chain(everyone);
+    let declared = declared.filter(|l| !chosen.iter().any(|c| c.name == l.name));
+    let all = chosen.iter().filter_map(|c| c.laid.as_ref()).chain(declared);
+    all.filter(|l| l.epochs.contains(&epoch)).collect()
+}
+
+/// Those of a player's layers that a unit type has: of each name the first that is for it.
+pub fn layers_on<'a>(unit: i32, layers: &[&'a TextureLayer]) -> Vec<&'a TextureLayer> {
+    let mut on: Vec<&TextureLayer> = Vec::new();
+    for layer in layers {
+        if (layer.units.is_empty() || layer.units.contains(&unit)) && !on.iter().any(|l| l.name == layer.name) {
+            on.push(layer);
+        }
+    }
+    on
 }
 
 /// A premade civilization that no file of the game's holds.
@@ -177,6 +277,32 @@ mod tests {
             let bonus = AddedPower { id: String::new(), level: 61, cost }.bonus() * 100.0;
             assert_eq!((bonus as i32, bonus.round_ties_even() as i32), (cost, cost));
         }
+    }
+
+    #[test]
+    fn a_unit_has_the_first_layer_of_each_name_that_is_for_it() {
+        let layer = |name: &str, red: u8, units: &[i32], epochs: &[i32]| TextureLayer {
+            name: name.into(),
+            mode: LayerMode::Paint,
+            color: Some([red, 0, 0]),
+            units: units.to_vec(),
+            epochs: epochs.to_vec(),
+        };
+        let reds = |layers: &[&TextureLayer]| layers.iter().map(|l| l.color.unwrap()[0]).collect::<Vec<_>>();
+        let of = |layers: Vec<TextureLayer>| Trait { layers, ..Default::default() };
+        let one = of(vec![layer("skin", 1, &[7], &[2, 3]), layer("skin", 2, &[], &[3]), layer("cloth", 3, &[], &[3])]);
+        let everyone = [layer("skin", 4, &[], &[3]), layer("dirt", 5, &[], &[3])];
+        let all = layers_of(3, &[], &[&one], &everyone);
+        assert_eq!(reds(&all), [1, 2, 3, 4, 5]);
+        assert_eq!((reds(&layers_on(7, &all)), reds(&layers_on(8, &all))), (vec![1, 3, 5], vec![2, 3, 5]));
+        assert_eq!(reds(&layers_of(2, &[], &[&one], &everyone)), [1]);
+
+        // a choice stands for every layer of its name, in any epoch and for any unit
+        let choice = |name: &str, laid| ChosenLayer { name: name.into(), laid };
+        let chosen = [choice("skin", Some(layer("skin", 9, &[7], &[3]))), choice("dirt", None)];
+        let all = layers_of(3, &chosen, &[&one], &everyone);
+        assert_eq!((reds(&layers_on(7, &all)), reds(&layers_on(8, &all))), (vec![9, 3], vec![3]));
+        assert!(layers_of(2, &chosen, &[&one], &everyone).is_empty());
     }
 
     #[test]

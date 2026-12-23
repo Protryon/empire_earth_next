@@ -9,7 +9,7 @@ use crate::iced_ui::{
     chat_input::{Recipient, CTL_EDIT},
     chat_log::CTL_LOG,
     nav::{HotKey, Model, Trigger},
-    FORM_CHAT_LOG,
+    ScreenId,
 };
 use crate::menu::chat::*;
 use crate::menu::menus_ffi::{on_model, pick_on_model, Form};
@@ -21,11 +21,11 @@ use crate::ui_host::{
 use crate::ui_runtime::ui_objects;
 
 fn input<R: Default>(f: impl FnOnce(&mut Model) -> R) -> R {
-    iced_ui::nav_top_form().map_or_else(R::default, |form| on_model(form, f))
+    iced_ui::nav_top().map_or_else(R::default, |screen| on_model(screen, f))
 }
 
 fn log(change: impl FnOnce(&mut Model)) {
-    iced_ui::with_nav_model(FORM_CHAT_LOG, change);
+    iced_ui::with_nav_model(ScreenId::ChatLog, change);
 }
 
 impl ChatInputView for Form {
@@ -54,8 +54,8 @@ impl ChatInputHost for Form {
         input(|m| m.clear_hot_keys());
     }
     fn check(&mut self, recipient: Recipient) {
-        if let Some(form) = iced_ui::nav_top_form() {
-            pick_on_model(form, |m| m.check_radio(recipient.control()));
+        if let Some(screen) = iced_ui::nav_top() {
+            pick_on_model(screen, |m| m.check_radio(recipient.control()));
         }
     }
     fn on_check(&mut self, recipient: Recipient, event: ChatEvent) {
@@ -72,7 +72,7 @@ impl ChatInputHost for Form {
     }
     fn set_tab_stop(&mut self, _: u32) {}
     fn mouse_inside(&mut self) -> bool {
-        game_calls::ch_mouse_inside(&mut Ffi, self.word())
+        game_calls::ch_mouse_inside(&mut Ffi, self.0)
     }
     fn close(&mut self) -> i32 {
         ui_objects::UiSignal::CloseForm(ui_objects::main_game_form()).post();
@@ -126,7 +126,7 @@ impl ChatLogHost for Form {
         log(|model| model.set_label_start_line(CTL_LOG, model.label_line_count(CTL_LOG).wrapping_sub(1)));
     }
     fn mouse_inside(&mut self) -> bool {
-        game_calls::ch_mouse_inside(&mut Ffi, self.word())
+        game_calls::ch_mouse_inside(&mut Ffi, self.0)
     }
     fn pop(&mut self, world: &mut World) {
         iced_ui::close_top(world);

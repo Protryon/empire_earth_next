@@ -196,7 +196,7 @@ impl GoalMutation for RegisteredLoad<'_> {
     type Pending = super::load::NewManifest;
     fn prepare_in(self, world: &mut crate::World) -> Self::Pending {
         let mut handles = super::load::passengers_of(world, self.passengers);
-        let container = UnitHandle::from_raw(super::ffi::UnitLookup::Live.resolve_in(world, self.carrier));
+        let container = super::ffi::UnitLookup::Live.resolve_in(world, self.carrier);
         LoadOrder { kind: self.kind, arg: self.arg, container, handles: &mut handles }.prepare_in(world)
     }
 }
@@ -462,7 +462,7 @@ pub(super) fn empty_goal(world: &mut crate::World, kind: u8) -> Option<crate::wo
         1 => GoalKind::Location(Default::default()),
         9 => GoalKind::Patrol({
             let route = patrol_group::new_group_in(world.patrol_groups_mut());
-            patrol::Patrol::empty(PatrolGroupId::from_raw(route).expect("a new patrol route"))
+            patrol::Patrol::empty(route)
         }),
         8 => GoalKind::Unload(unload::EMPTY),
         15 => GoalKind::Heal(Default::default()),
@@ -537,8 +537,8 @@ mod tests {
         let mut insert = |id| {
             let mut record = Box::new(crate::world::Unit::new(true));
             record.rts.mUnitID = id;
-            let (_, handle) = world.units_mut().insert(record, true);
-            world.unit_ids.register(id, handle as usize);
+            let (_, handle) = world.units_mut().insert_unit(record, true);
+            world.unit_ids.register(id, handle);
             handle
         };
         let carrier = insert(40);
@@ -559,19 +559,19 @@ mod tests {
             assert_eq!(holders(&world, unit), Some(2));
         }
         use super::super::load::{passengers_in, AddPassengers};
-        assert_eq!(passengers_in(&world, goal), UnitHandle::known([early, late]));
-        world.unit_ids.unregister(40, carrier as usize);
-        world.unit_ids.unregister(3, early as usize);
+        assert_eq!(passengers_in(&world, goal), [early, late]);
+        world.unit_ids.unregister(40, carrier);
+        world.unit_ids.unregister(3, early);
         let pending = RegisteredLoad { kind, arg: false, carrier: 40, passengers: &[3] }.prepare_in(&mut world).goal;
         assert!(passengers_in(&world, pending).is_empty());
         assert_eq!(
             LoadPhase::Append(AddPassengers::Registered(goal, &[3, 99, 99])).prepare_in(&mut world).break_value(),
             Some(goal)
         );
-        assert_eq!(passengers_in(&world, goal), UnitHandle::known([early, late]));
+        assert_eq!(passengers_in(&world, goal), [early, late]);
         assert_eq!(holders(&world, late), Some(2));
-        AddPassengers::Handles(goal, &UnitHandle::known([carrier, early, carrier])).prepare_in(&mut world);
-        assert_eq!(passengers_in(&world, goal), UnitHandle::known([early, late, carrier]));
+        AddPassengers::Handles(goal, &[carrier, early, carrier]).prepare_in(&mut world);
+        assert_eq!(passengers_in(&world, goal), [early, late, carrier]);
         assert_eq!(holders(&world, carrier), Some(3));
         world.goals_mut().remove(goal);
         let retired = world.units().id_of_handle(carrier).unwrap();
@@ -579,7 +579,7 @@ mod tests {
         let replacement = RegisteredLoad { kind, arg: false, carrier: 40, passengers: &[] }.prepare_in(&mut world).goal;
         assert_ne!(goal, replacement);
         assert_eq!(LoadPhase::Publish(manifest).prepare_in(&mut world).break_value(), Some(goal));
-        AddPassengers::Handles(goal, &[UnitHandle::from_u64(late).unwrap()]).prepare_in(&mut world);
+        AddPassengers::Handles(goal, &[late]).prepare_in(&mut world);
         assert!(passengers_in(&world, replacement).is_empty());
         assert_eq!(holders(&world, late), Some(2));
     }
@@ -590,13 +590,13 @@ mod tests {
         let mut insert = |id| {
             let mut unit = Box::new(crate::world::Unit::new(true));
             unit.rts.mUnitID = id;
-            units.insert(unit, false).1
+            units.insert_unit(unit, false).1
         };
         let late = insert(99);
         let early = insert(3);
-        let mut handles = UnitHandle::known([late, early, late, early]).to_vec();
+        let mut handles = [late, early, late, early].to_vec();
         sort_load_units_in(&units, &mut handles);
-        assert_eq!(handles, UnitHandle::known([early, late]));
+        assert_eq!(handles, [early, late]);
     }
 
     #[test]
@@ -709,11 +709,10 @@ mod tests {
         use super::super::load::{GOAL_LOAD_GARRISON, GOAL_LOAD_TRANSPORT};
         let mut world = crate::World::new();
         world.goals_mut().enable_fixture_orders();
-        let (unit, container) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+        let (unit, container) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), false);
         for (kind, expected) in [(GOAL_LOAD_GARRISON, Some(unit)), (GOAL_LOAD_TRANSPORT, None)] {
-            let manifest =
-                LoadOrder { kind, arg: false, container: UnitHandle::from_u64(container), handles: &mut Vec::new() }
-                    .prepare_in(&mut world);
+            let manifest = LoadOrder { kind, arg: false, container: Some(container), handles: &mut Vec::new() }
+                .prepare_in(&mut world);
             let holders = world.units().holders(unit);
             assert_eq!(visual_target_in(&world, manifest.goal), expected);
             assert_eq!(world.units().holders(unit), holders);
@@ -724,14 +723,11 @@ mod tests {
     fn visual_attack_target_follows_the_live_unit_without_taking_a_holder() {
         use crate::combat::{goal_attack::EeCombatAttackGoal, goal_dispatch::GOAL_ATTACK_UNIT};
         let mut world = crate::World::new();
-        let (unit, target) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+        let (unit, target) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), false);
         let goal = world.goals_mut().alloc(GOAL_ATTACK_UNIT, false, 0);
         world.goals_mut().set_kind_state(
             goal,
-            crate::world::GoalKind::AttackUnit(EeCombatAttackGoal {
-                target: UnitHandle::from_u64(target),
-                ..Default::default()
-            }),
+            crate::world::GoalKind::AttackUnit(EeCombatAttackGoal { target: Some(target), ..Default::default() }),
         );
         let holders = world.units().holders(unit);
         assert_eq!(visual_target_in(&world, goal), Some(unit));

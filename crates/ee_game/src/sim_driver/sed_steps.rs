@@ -649,7 +649,11 @@ fn with_command(
                 if p == 0 {
                     continue;
                 }
-                let mut u = crate::gamecpp::records::with_player(p, |p| p.objects.mFirstUnit, sim_world).raw();
+                let mut u = crate::gamecpp::records::with_player(
+                    p,
+                    |p| ee_sim::ids::UnitHandle::opt_raw(p.objects.mFirstUnit),
+                    sim_world,
+                );
                 while u != 0 {
                     out.push(format!(
                         "  unit {} type={} player={i} tile={},{}",
@@ -780,7 +784,7 @@ fn with_command(
                 ee_sim::units::ghost_make::create(
                     &mut gc::ghost_preview::footprint(target().0, &owner().ghost_units),
                     i64::from(l(2) as i32),
-                    player as u64,
+                    ee_sim::ids::PlayerHandle::from_raw(player),
                     f(5),
                     false,
                     sim_world,
@@ -1998,7 +2002,7 @@ fn with_command(
                     let id = unit_ref(target().0, w.get(2).map_or("", |s| s.as_str()), sim_world) as u32;
                     let u = {
                         let world = &*sim_world;
-                        ee_sim::ids::UnitHandle::from_raw(ee_sim::units::ffi::UnitLookup::Live.resolve_in(world, id))
+                        ee_sim::units::ffi::UnitLookup::Live.resolve_in(world, id)
                     };
                     match u {
                         Some(u) if w1 == "add" => x::form_call(FormCommand::Select(u), sim_world),

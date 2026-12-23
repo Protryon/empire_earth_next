@@ -12,13 +12,13 @@ mod archive;
 pub mod archive_obj;
 mod chunk;
 pub mod cppobj;
-pub mod effect_file;
 pub mod error;
 pub mod field_io;
 mod file;
 pub mod game_file;
 pub mod handle;
 mod memfile;
+mod name;
 pub mod path;
 pub mod path_obj;
 pub mod spec;
@@ -33,6 +33,7 @@ pub use file::{FileIo, FsFile, FsWrite, TextDecoding};
 pub use game_file::GameFile;
 pub use handle::FileHandle;
 pub use memfile::MemoryBuffer;
+pub use name::is_plain_file_name;
 
 #[cfg(test)]
 mod golden;

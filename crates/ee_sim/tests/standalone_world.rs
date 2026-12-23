@@ -36,13 +36,13 @@ fn standalone_physics_commits_only_the_issuing_worlds_pending_groups() {
     let setup = |world: &mut World| {
         let mut player = Box::new(Player::new());
         player.lists = Some(Box::default());
-        let (_, unit) = world.units_mut().insert(Box::new(Unit::new(true)), false);
+        let (_, unit) = world.units_mut().insert_unit(Box::new(Unit::new(true)), false);
         let holder = world.name_player(&mut player);
         let group = world.groups_mut().alloc(Group {
             player: Some(holder),
             kind: GroupKind::Active,
             references: 1,
-            units: vec![ee_sim::ids::UnitHandle::from_u64(unit).unwrap()],
+            units: vec![unit],
             ..Default::default()
         });
         player.group_lists = Some(EeUnitsPlayerGroups { pending: vec![group], ..Default::default() });
@@ -222,7 +222,7 @@ fn standalone_worlds_keep_tech_pricing_and_unit_lookups_isolated_without_hooks()
     assert_eq!(cost_b, 350);
 
     first.update(|w| {
-        assert_eq!(UnitLookup::Live.resolve_in(w, 7), 0);
+        assert_eq!(UnitLookup::Live.resolve_in(w, 7), None);
         assert!(resolve_unit_in(w, 7).is_none());
         let _ = set_clearing_in(w, true);
         let _ = set_clearing_in(w, false);
@@ -283,10 +283,10 @@ fn standalone_worlds_keep_classes_groups_areas_and_doppelgangers_isolated_withou
     // Flares resolve allies on the issuing world. A foreign handle cannot
     // discover the sender through a process-wide world.
     use ee_sim::units::player_events::{notify_flare, EventBatch};
-    use ee_sim::units::player_lists::{EeUnitsPlayerLists, PlayerList};
+    use ee_sim::units::player_lists::EeUnitsPlayerLists;
     first.update(|w| {
         let mut lists = Box::<EeUnitsPlayerLists>::default();
-        lists[PlayerList::Allies].push(player_a.raw_u64());
+        lists.allies.push(player_a);
         w.player_by_handle_mut(player_a).unwrap().lists = Some(lists);
     });
     assert_eq!(first.update(|w| notify_flare(w, player_a, (1, 1))), 1);
@@ -365,24 +365,34 @@ fn standalone_worlds_keep_classes_groups_areas_and_doppelgangers_isolated_withou
     first.update(|sim_world| group_obj::show_selection_areas(&mut groups_a, group_a, sim_world));
     second.update(|sim_world| group_obj::show_selection_areas(&mut groups_b, group_b, sim_world));
     first.update(|sim_world| {
-        ee_sim::units::player_body::set_selected_viewed_unit(&mut groups_a, player_a, unit_a, sim_world)
+        ee_sim::units::player_body::set_selected_viewed_unit(
+            &mut groups_a,
+            player_a,
+            UnitHandle::from_u64(unit_a),
+            sim_world,
+        )
     });
     second.update(|sim_world| {
-        ee_sim::units::player_body::set_selected_viewed_unit(&mut groups_b, player_b, unit_b, sim_world)
+        ee_sim::units::player_body::set_selected_viewed_unit(
+            &mut groups_b,
+            player_b,
+            UnitHandle::from_u64(unit_b),
+            sim_world,
+        )
     });
     assert_eq!(
-        first.inspect(|w| w.player_by_handle(player_a).unwrap().objects.mSelectedViewedUnit.raw()),
-        unit_a as usize
+        first.inspect(|w| w.player_by_handle(player_a).unwrap().objects.mSelectedViewedUnit),
+        ee_sim::ids::UnitHandle::from_u64(unit_a)
     );
     assert_eq!(
-        second.inspect(|w| w.player_by_handle(player_b).unwrap().objects.mSelectedViewedUnit.raw()),
-        unit_b as usize
+        second.inspect(|w| w.player_by_handle(player_b).unwrap().objects.mSelectedViewedUnit),
+        ee_sim::ids::UnitHandle::from_u64(unit_b)
     );
     first.update(|sim_world| {
-        ee_sim::units::player_body::set_selected_viewed_unit(&mut groups_a, player_a, 0, sim_world)
+        ee_sim::units::player_body::set_selected_viewed_unit(&mut groups_a, player_a, None, sim_world)
     });
     second.update(|sim_world| {
-        ee_sim::units::player_body::set_selected_viewed_unit(&mut groups_b, player_b, 0, sim_world)
+        ee_sim::units::player_body::set_selected_viewed_unit(&mut groups_b, player_b, None, sim_world)
     });
 
     let town_a = first.update(|sim_world| new_town_in(&first, player_a, 1, sim_world));
@@ -415,10 +425,10 @@ fn standalone_worlds_keep_classes_groups_areas_and_doppelgangers_isolated_withou
     let dm_a = first.update(|w| w.register_doppelganger(Default::default()));
     let dm_b = second.update(|w| w.register_doppelganger(Default::default()));
     assert_eq!(dm_a, dm_b);
-    first.update(|sim_world| dm_body::free(&mut dm_body::game::Game::for_owner(&first), dm_a.to_raw(), sim_world));
+    first.update(|sim_world| dm_body::free(&mut dm_body::game::Game::for_owner(&first), dm_a, sim_world));
     assert!(first.inspect(|w| w.doppelganger(dm_a).is_none()));
     assert!(second.inspect(|w| w.doppelganger(dm_b).is_some()));
-    second.update(|sim_world| dm_body::free(&mut dm_body::game::Game::for_owner(&second), dm_b.to_raw(), sim_world));
+    second.update(|sim_world| dm_body::free(&mut dm_body::game::Game::for_owner(&second), dm_b, sim_world));
     assert!(second.inspect(|w| w.doppelganger(dm_b).is_none()));
 }
 
@@ -520,7 +530,9 @@ mod goals {
         assert_eq!(route, other_route);
         let previous = add_unit(&first, 101, 3.5);
         let current = add_unit(&first, 102, 7.5);
-        first.update(|w| patrol_group::set_group_points(w, route, &[previous, current]));
+        first.update(|w| {
+            patrol_group::set_group_points(w, route, &[previous, current].map(|p| UnitHandle::from_u64(p).unwrap()))
+        });
         let order =
             first.update(|sim_world| patrol_in(&first, true, Some(route), UnitHandle::from_u64(current), sim_world));
         let copy = first.update(|sim_world| clone_goal_in(&first, order, sim_world)).unwrap();
@@ -639,34 +651,30 @@ fn effect_holders_survive_handle_reuse_without_releasing_the_replacement() {
     fn run(store: &WorldStore) -> (u32, u32, u32) {
         let owner: &dyn GameWorld = store;
         let mut effects = EffectStore::new();
-        let (id, unit) = store.update(|w| w.units_mut().insert(Box::new(Unit::new(true)), false));
+        let (id, unit) = store.update(|w| w.units_mut().insert_unit(Box::new(Unit::new(true)), false));
         assert!(plan(EffectEntry::Unit, GraphicKind(9), true, true, false).create);
         let first = effects.add(1, true, 0);
-        let held =
-            store.update(|sim_world| owner.retain_effect_unit(ee_sim::ids::UnitHandle::from_u64(unit), sim_world));
+        let held = store.update(|sim_world| owner.retain_effect_unit(Some(unit), sim_world));
         assert_eq!(held, Some(id));
         assert_eq!(store.inspect(|w| w.units().holders(id)), Some(2));
 
         let (next, reused) = store.update(|w| {
             let old = w.units_mut().remove(id).unwrap();
-            w.units_mut().insert(old.unit, false)
+            w.units_mut().insert_unit(old.unit, false)
         });
         assert_eq!(unit, reused);
         assert_ne!(next, id);
         let second = effects.add(2, true, 0);
-        let current =
-            store.update(|sim_world| owner.retain_effect_unit(ee_sim::ids::UnitHandle::from_u64(reused), sim_world));
+        let current = store.update(|sim_world| owner.retain_effect_unit(Some(reused), sim_world));
         assert_eq!(current, Some(next));
         effects.queue_destroy(first);
         assert_eq!(effects.take_destroyed(), Some(first));
-        store.update(|sim_world| owner.release_effect_unit(ee_sim::ids::UnitHandle::from_u64(unit), held, sim_world));
+        store.update(|sim_world| owner.release_effect_unit(Some(unit), held, sim_world));
         effects.unlink(effects.find(first));
         assert!(effects.erase(first));
         assert_eq!(effects.head(), effects.find(second));
         assert_eq!(store.inspect(|w| w.units().holders(next)), Some(2));
-        store.update(|sim_world| {
-            owner.release_effect_unit(ee_sim::ids::UnitHandle::from_u64(reused), current, sim_world)
-        });
+        store.update(|sim_world| owner.release_effect_unit(Some(reused), current, sim_world));
         (first, second, store.inspect(|w| w.units().holders(next).unwrap()))
     }
 
@@ -878,18 +886,18 @@ fn pending_granary(store: &WorldStore) -> (ee_sim::ids::PlayerId, ee_sim::ids::S
         record.rts.mUnitID = farm.raw();
         record.rts.mTileNode = TileNodeHandle::from_u64(1);
         record.unit.mUnitClass = Some(class);
-        let (key, handle) = world.units_mut().insert(record, false);
+        let (key, handle) = world.units_mut().insert_unit(record, false);
         world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
         let mut player = Box::new(Player::new());
         player.lists = Some(Box::default());
-        player.buckets[7].first = handle as usize;
+        player.buckets[7].first = Some(handle);
         player.buckets[7].count = 1;
         let holder = world.name_player(&mut player);
         let group = world.groups_mut().alloc(Group {
             player: Some(holder),
             kind: GroupKind::Active,
             references: 1,
-            units: vec![ee_sim::ids::UnitHandle::from_u64(handle).unwrap()],
+            units: vec![handle],
             ..Default::default()
         });
         player.group_lists = Some(EeUnitsPlayerGroups { pending: vec![group], ..Default::default() });

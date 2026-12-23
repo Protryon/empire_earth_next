@@ -166,14 +166,7 @@ mod live {
         if step.capture {
             OrderObservation::TakeHit { unit: id, damage, player, mode }.emit(step.owner, sim_world);
         }
-        eu_hit::game::run_take_hit(
-            step.owner,
-            (unit.raw_u64(), UnitHandle::opt_u64(attacker)),
-            i64::from(damage),
-            player,
-            i64::from(mode),
-            sim_world,
-        );
+        eu_hit::game::run_take_hit(step.owner, (unit, attacker), i64::from(damage), player, i64::from(mode), sim_world);
     }
 
     #[derive(Debug, PartialEq)]
@@ -267,7 +260,7 @@ mod live {
                     }
                 };
                 let at = step.links.mTargetLocation;
-                let units = UnitHandle::list(uu_ffi::units_near_in(world, [at.x, at.y, at.z], radius));
+                let units = uu_ffi::units_near_in(world, [at.x, at.y, at.z], radius);
                 let count = units.len() as u32;
                 match &mut sweep {
                     Sweep::Quake { hits, .. } => hits.units = units,

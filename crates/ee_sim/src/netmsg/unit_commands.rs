@@ -59,10 +59,8 @@ impl UnitCommand {
     ) -> Option<Replaced> {
         let mut game = Game::for_owner(owner);
         match self {
-            Self::Kill => unit_calls::game::kill_for(owner, UnitHandle::opt_u64(unit), true, false, false, sim_world),
-            Self::Disband { .. } => {
-                unit_calls::game::kill_for(owner, UnitHandle::opt_u64(unit), false, false, false, sim_world)
-            }
+            Self::Kill => unit_calls::game::kill_for(owner, unit, true, false, false, sim_world),
+            Self::Disband { .. } => unit_calls::game::kill_for(owner, unit, false, false, false, sim_world),
             Self::Halt => {
                 cu_life::clear_goals(&mut game, unit, 0, sim_world);
                 crate::units::cu_body::start_action(
@@ -71,7 +69,7 @@ impl UnitCommand {
                     crate::unit_ids::EEUnitActionID::kActionIdle as i64,
                     sim_world,
                 );
-                crate::units::uck_kinds::game::current_action(owner, UnitHandle::opt_u64(unit), false, sim_world);
+                crate::units::uck_kinds::game::current_action(owner, unit, false, sim_world);
             }
             Self::Jit => {
                 cu_cargo::toggle_jit(&mut game, unit, sim_world);
@@ -139,12 +137,12 @@ pub(super) fn change_sphere(world: &mut crate::World, unit: UnitHandle, mode: i3
     }
     let mut related = Vec::new();
     let mut collect = |owner: &crate::world::Player| {
-        let mut handle = owner.objects.mFirstUnit.raw() as u64;
+        let mut handle = owner.objects.mFirstUnit;
         while let Some(other) = world.units().get_by_handle(handle) {
             if other.unit.mUnitClass.and_then(|c| world.class(c)).is_some_and(|c| c.fields.mUnitType == kind) {
                 related.extend(other.unit.mComplexUnit);
             }
-            handle = world.units().handle_of_opt(other.rts.mNext);
+            handle = world.units().key_of_opt(other.rts.mNext);
         }
     };
     if let Some(roster) = crate::world::WorldView::from_world(world) {
@@ -204,7 +202,7 @@ mod tests {
         let (same, _) = insert(crate::ids::ClassId::new(3), 71);
         world.units_mut().get_mut(other).unwrap().rts.mNext = Some(same);
         let mut player = Box::new(crate::world::Player::new());
-        player.objects.mFirstUnit = crate::units::player_objects::UnitPtrHandle::from_raw(head.raw());
+        player.objects.mFirstUnit = Some(head);
         let mut header = FakeWorld::default();
         header.rts.mNumPlayers = 2;
         header.rts.mPlayers[1] = world.name_player(&mut player).raw();

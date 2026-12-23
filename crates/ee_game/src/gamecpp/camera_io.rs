@@ -155,7 +155,7 @@ pub(crate) fn unit(
     }
     {
         let w = sim_world;
-        ee_sim::units::ffi::UnitLookup::Live.resolve_in(w, id)
+        ee_sim::ids::UnitHandle::opt_raw(ee_sim::units::ffi::UnitLookup::Live.resolve_in(w, id))
     }
 }
 
@@ -277,7 +277,9 @@ pub(crate) fn swap_unit(
     let mut host = CameraIoHost::new(sim_world, owner, targets);
     let (a, b) = {
         let w = &*sim_world;
-        let resolve = |slot| ee_sim::units::ffi::UnitLookup::Live.resolve_in(w, targets.unit(slot));
+        let resolve = |slot| {
+            ee_sim::ids::UnitHandle::opt_raw(ee_sim::units::ffi::UnitLookup::Live.resolve_in(w, targets.unit(slot)))
+        };
         (resolve(EE_APP_CAMERA_UNIT_A), resolve(EE_APP_CAMERA_UNIT_B))
     };
     if b == old && a == old {
@@ -385,7 +387,7 @@ impl<'a> CameraIoHost<'a> {
         if id == EE_APP_CAMERA_NO_UNIT {
             return 0;
         }
-        ee_sim::units::ffi::UnitLookup::Live.resolve_in(sim_world, id)
+        ee_sim::ids::UnitHandle::opt_raw(ee_sim::units::ffi::UnitLookup::Live.resolve_in(sim_world, id))
     }
 
     fn read_active<R>(
@@ -472,14 +474,36 @@ impl CameraIoHost<'_> {
         self.apply(|c, h| camera::set_location(c, h, location, immediate, follow_terrain, sim_world));
     }
 
+    /// Whether a press on the map lets go of the unit that the camera follows: a mod may keep it.
+    fn follow_ends(&mut self, sim_world: &ee_sim::World) -> bool {
+        use crate::mods::presentation;
+        use ee_data::mod_events::{ScriptValue, ViewEvent};
+        if !presentation::hears(ViewEvent::CameraFollowEnds) {
+            return true;
+        }
+        match self.unit(EE_APP_CAMERA_UNIT_A, sim_world) {
+            EE_APP_CAMERA_NO_UNIT => true,
+            id => {
+                let unit = [ScriptValue::Whole(id.into())];
+                presentation::ask_yes(sim_world, ViewEvent::CameraFollowEnds, &unit, true)
+            }
+        }
+    }
+
     /// Hack mode releases both targets before the map point is inspected.
     pub(crate) fn clear_targets(&mut self, sim_world: &mut ee_sim::World) {
+        if !self.follow_ends(sim_world) {
+            return;
+        }
         camera::clear_unit_a(self, sim_world);
         self.apply(|c, h| camera::clear_unit_b(c, h, sim_world));
     }
 
     /// Camera mode starts the original one-second transition to no unit.
     pub(crate) fn stop_following(&mut self, sim_world: &mut ee_sim::World) {
+        if !self.follow_ends(sim_world) {
+            return;
+        }
         self.apply(|c, h| camera::follow(c, h, EE_APP_CAMERA_NO_UNIT, false, 1., 0., 0., sim_world));
     }
 
@@ -511,6 +535,12 @@ impl CameraIoHost<'_> {
 }
 
 impl CameraHost for CameraIoHost<'_> {
+    fn shown_pitch(&mut self, zoom: f32, mode: i32, pitch: f32, sim_world: &ee_sim::World) -> f32 {
+        crate::mods::presentation::pitch(sim_world, zoom, mode, pitch)
+    }
+    fn view_distance(&mut self) -> f32 {
+        crate::mods::active().camera.view_distance.unwrap_or(ee_render::gfx::camera::REAR_NORMAL)
+    }
     fn unit(&mut self, slot: u32, sim_world: &ee_sim::World) -> u32 {
         let id = self.targets.unit(slot);
         if self.resolve_live(id, sim_world) != 0 {
@@ -816,9 +846,13 @@ mod reading_tests {
                     });
                     let (uid, handle) = w.units_mut().insert(unit, false);
                     w.units_mut().get_mut(uid).unwrap().unit.mComplexUnit = Some(uid);
-                    w.player_by_handle_mut(player).unwrap().lists.as_mut().unwrap()
-                        [ee_sim::units::player_lists::PlayerList::Pending]
-                        .push(handle);
+                    w.player_by_handle_mut(player)
+                        .unwrap()
+                        .lists
+                        .as_mut()
+                        .unwrap()
+                        .pending
+                        .push(ee_sim::ids::UnitHandle::from_u64(handle).unwrap());
                     out.push(handle as usize);
                 }
                 (player, out)
@@ -875,7 +909,8 @@ mod reading_tests {
         let callback = |is_ref: bool, id: u32, handle: usize, sim_world: &mut ee_sim::World| {
             // Verify the callback sees the same live generation.
             assert_ne!(handle, 0);
-            let verified = ee_sim::units::ffi::UnitLookup::Live.resolve_in(sim_world, id);
+            let verified =
+                ee_sim::ids::UnitHandle::opt_raw(ee_sim::units::ffi::UnitLookup::Live.resolve_in(sim_world, id));
             assert_eq!(verified, handle);
             *counts.borrow_mut().entry((id, handle)).or_default() += if is_ref { 1 } else { -1 };
             if !is_ref && id == shared_id && !switched.replace(true) {

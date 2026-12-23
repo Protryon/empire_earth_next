@@ -575,10 +575,7 @@ impl Query {
                 return UnitSetHandle::opt_u64(crate::app::unit_sets::set_handle_in(world, index as usize)) as i64
             }
             Self::InUnitSet(index) => {
-                return i64::from(
-                    crate::units::UnitMembership { unit: UnitHandle::from_u64(handle), index: index as usize }
-                        .resolve(world),
-                );
+                return i64::from(crate::units::UnitMembership { unit: handle, index: index as usize }.resolve(world));
             }
             Self::SetHasType(id) => {
                 let ty = units
@@ -715,13 +712,11 @@ impl Query {
             }
             #[cfg(test)]
             Self::TownCount => lists().map_or(0, |l| {
-                use crate::units::player_lists::PlayerList;
-                i64::from(l[PlayerList::Towns].len() as u32)
+                i64::from(l.towns.len() as u32)
             }),
             #[cfg(test)]
             Self::TownAt(index) => lists().map_or(0, |l| {
-                use crate::units::player_lists::PlayerList;
-                l[PlayerList::Towns].get(index).copied().unwrap_or(0) as i64
+                l.towns.get(index).copied().flatten().map_or(0, |town| town.raw_u64() as i64)
             }),
             Self::SamePlayer(other) => {
                 i64::from(player(other) == x.rts.mPlayer.map_or(0, |id| world.player_handle(id)))
@@ -816,7 +811,7 @@ impl Query {
                     .and_then(|id| units.get(id))
                     .is_some_and(|held| held.complex.mHolder == rec::unit_id_in(world, handle)),
             ),
-            Self::ContactMissing(other) => i64::from(!x.has_contact(UnitHandle::opt_u64(other))),
+            Self::ContactMissing(other) => i64::from(!other.is_some_and(|other| x.has_contact(other))),
             Self::FindHeld(other) => {
                 let target = rec::unit_id_in(world, other);
                 cx.mHeldUnits.iter().position(|&held| held == target).map_or(-1, |i| i as i64)
@@ -879,7 +874,7 @@ pub enum Change {
     Link(Link, Option<UnitHandle>),
     PreviousNext(bool),
     Stop,
-    PatrolGroup(u64),
+    PatrolGroup(Option<PatrolGroupId>),
     Field(Field),
 }
 
@@ -934,8 +929,8 @@ pub enum Field {
     PrependProduction(EeUnitsProductionEntry),
     AppendProduction(EeUnitsProductionEntry),
     QueueTechnology(usize, i32),
-    AddContact(Option<UnitHandle>),
-    RemoveContact(Option<UnitHandle>),
+    AddContact(UnitHandle),
+    RemoveContact(UnitHandle),
 }
 
 /// Match the first passenger in cargo order. A vacant or stale link has
@@ -969,10 +964,10 @@ impl Change {
         }
         if let Self::PatrolGroup(route) = self {
             if let Some(unit) = id.and_then(|id| world.units_mut().get_mut(id)) {
-                unit.complex.mPatrolGroup = PatrolGroupId::from_raw(route);
+                unit.complex.mPatrolGroup = route;
             }
-            if route != 0 {
-                world.patrol_groups_mut().get_raw_mut(route).expect("live patrol group handle").retain();
+            if let Some(route) = route {
+                world.patrol_groups_mut().get_mut(route).expect("live patrol group handle").retain();
             }
             return false;
         }
@@ -1203,8 +1198,8 @@ impl Field {
             Self::PrependProduction(value) => cx.mBuildQueue.insert(0, value),
             Self::AppendProduction(value) => cx.mBuildQueue.push(value),
             Self::QueueTechnology(index, tech) => cx.mBuildQueue[index].mTechnology = tech,
-            Self::AddContact(value) => record.add_contact_head(UnitHandle::opt_u64(value)),
-            Self::RemoveContact(value) => return record.remove_contact(UnitHandle::opt_u64(value)),
+            Self::AddContact(value) => record.add_contact_head(value),
+            Self::RemoveContact(value) => return record.remove_contact(value),
         }
         false
     }
@@ -1770,7 +1765,7 @@ mod recording {
                     0,
                     0,
                 ),
-                Self::PatrolGroup(x) => (Trace::SetPatrolGroup, x, 0, 0),
+                Self::PatrolGroup(x) => (Trace::SetPatrolGroup, x.map_or(0, PatrolGroupId::to_raw), 0, 0),
                 Self::Field(field) => match field {
                     Field::Sound(x) => (Trace::SetSound, SoundInstanceHandle::opt_raw(x) as u64, 0, 0),
                     Field::TimeWarp => (Trace::SetTimeWarp, 0, 0, 0),
@@ -1823,8 +1818,8 @@ mod recording {
                         (Trace::SetAppendProduction, 0, i64::from(x.mTechnology), i64::from(x.mFlag))
                     }
                     Field::QueueTechnology(x, y) => (Trace::SetQueueTechnology, 0, x as i64, i64::from(y)),
-                    Field::AddContact(x) => (Trace::SetAddContact, UnitHandle::opt_u64(x), 0, 0),
-                    Field::RemoveContact(x) => (Trace::SetRemoveContact, UnitHandle::opt_u64(x), 0, 0),
+                    Field::AddContact(x) => (Trace::SetAddContact, x.raw_u64(), 0, 0),
+                    Field::RemoveContact(x) => (Trace::SetRemoveContact, x.raw_u64(), 0, 0),
                 },
             };
             (key, peer.unwrap_or(a), b, c)
@@ -1874,9 +1869,9 @@ mod tests {
     fn removing_a_contact_reports_only_the_first_release() {
         let mut world = World::new();
         let (_, source) = world.units_mut().insert(Box::new(Unit::new(true)), true);
-        let (_, peer) = world.units_mut().insert(Box::new(Unit::new(true)), true);
-        Change::Field(Field::AddContact(UnitHandle::from_u64(peer))).apply(&mut world, UnitHandle::from_u64(source));
-        let remove = || Change::Field(Field::RemoveContact(UnitHandle::from_u64(peer)));
+        let (_, peer) = world.units_mut().insert_unit(Box::new(Unit::new(true)), true);
+        Change::Field(Field::AddContact(peer)).apply(&mut world, UnitHandle::from_u64(source));
+        let remove = || Change::Field(Field::RemoveContact(peer));
         assert!(!remove().apply(&mut world, None));
         assert!(remove().apply(&mut world, UnitHandle::from_u64(source)));
         assert!(!remove().apply(&mut world, UnitHandle::from_u64(source)));

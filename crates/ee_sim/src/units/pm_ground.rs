@@ -18,6 +18,7 @@
 use ee_base::math::types::{Ge2DPoint, Ge3DPoint, GeTransformation, GeVector};
 use ee_base::math::um::{floor, um_arccos, um_arctan2};
 
+use crate::ids::UnitHandle;
 use crate::units::pm::*;
 
 /// The unit or point a step turns to (`Step1`): the attacked unit (its location, or its tile's centre when it is no
@@ -32,7 +33,7 @@ pub(crate) fn step1_target(
 ) -> (Ge3DPoint, bool) {
     let goal = c.h.sample_goal(u.obj, MotionAim::Turn { with_tile, calamity }, sim_world);
     let attack = goal.attack;
-    if attack.unit != 0 && (attack.complex || with_tile) {
+    if attack.unit.is_some() && (attack.complex || with_tile) {
         return (attack.point, attack.planet);
     }
     let target = goal.heal.unwrap_or(goal.location);
@@ -220,7 +221,7 @@ fn tile_clip_step(
             }
             // A slide probes a different tile. Only its first impassable
             // occupant can block the waypoint, never a previous probe.
-            let mut blocker = 0;
+            let mut blocker = None;
             result = false;
             if let StepTile::Open(ai_value) = tile {
                 result = true;
@@ -233,7 +234,7 @@ fn tile_clip_step(
                         result = c.h.passable_by(unit, u.obj, sim_world)
                             || (shore == Shore::Land && c.h.unbuilt_land_building(unit, sim_world));
                         if !result {
-                            blocker = unit;
+                            blocker = Some(unit);
                             break;
                         }
                     }
@@ -252,7 +253,7 @@ fn tile_clip_step(
                     }
                 }
             }
-            if blocker != 0 {
+            if let Some(blocker) = blocker {
                 if c.h
                     .waypoint_leg(u.obj, sim_world)
                     .map(|leg| leg.target)
@@ -1035,30 +1036,30 @@ fn collapse_pose(
 /// Freeze the tick and current part before the two jitter draws. Draw
 /// observers may reenter movement, so no unit or class borrow escapes.
 pub(super) struct Collapse {
-    unit: u64,
+    unit: UnitHandle,
     original: GeTransformation,
     unit_type: u32,
     gate: bool,
     jitter: crate::world::game_hooks::GameplayPair,
     tick: EeUnitsPmTick,
-    pending: Vec<u64>,
+    pending: Vec<UnitHandle>,
 }
 
 pub(super) struct FallenPart {
-    unit: u64,
+    unit: UnitHandle,
     transform: GeTransformation,
     gate: bool,
     tick: EeUnitsPmTick,
-    pending: Vec<u64>,
+    pending: Vec<UnitHandle>,
 }
 
 impl Collapse {
     pub(super) fn begin(step: crate::units::step::UnitStep<'_>) -> Self {
         let tick = EeUnitsPmTick::from_world(step.world);
-        Self::read(step.world, crate::ids::UnitHandle::opt_u64(step.handle), tick, Vec::new())
+        Self::read(step.world, step.handle.expect("a collapsing unit"), tick, Vec::new())
     }
 
-    fn read(world: &mut crate::World, unit: u64, tick: EeUnitsPmTick, pending: Vec<u64>) -> Self {
+    fn read(world: &mut crate::World, unit: UnitHandle, tick: EeUnitsPmTick, pending: Vec<UnitHandle>) -> Self {
         let row = world.units().get_by_handle(unit);
         let class = row.and_then(|u| world.class(u.unit.mUnitClass?));
         Self {
@@ -1094,7 +1095,7 @@ impl FallenPart {
         if let Some(parts) = step.collapse(&self.transform, self.gate) {
             // The carrier falls first. Capture the last part's pose only
             // after the carrier and any of its descendants have finished.
-            self.pending.extend(parts.into_iter().rev().filter(|&part| part != 0));
+            self.pending.extend(parts.into_iter().rev().flatten());
         }
         let next = self.pending.pop()?;
         Some(Collapse::read(world, next, self.tick, self.pending))
@@ -1104,17 +1105,18 @@ impl FallenPart {
 impl crate::units::step::UnitStep<'_> {
     /// Publish the new transform (including the unit store mirror) before
     /// selecting a gate's remaining parts. Step them outside the borrow.
-    pub(super) fn collapse(self, transform: &GeTransformation, gate: bool) -> Option<[u64; 2]> {
+    pub(super) fn collapse(self, transform: &GeTransformation, gate: bool) -> Option<[Option<UnitHandle>; 2]> {
         crate::units::uc_body::UnitEdit::Transform(transform.m).apply_in(self.world, self.handle)?;
         if !gate {
             return None;
         }
         let units = self.world.units();
         let u = units.get(self.key?)?;
-        if units.handle_of_opt(u.complex.mPreviousPart) != 0 || units.handle_of_opt(u.complex.mNextPart) == 0 {
+        let live = |id: Option<crate::ids::UnitId>| id.and_then(|id| units.key_of(id));
+        if live(u.complex.mPreviousPart).is_some() || live(u.complex.mNextPart).is_none() {
             return None;
         }
         let last = crate::units::uu_cases::linked_tail_in(self.world, u);
-        Some([units.handle_of_opt(last.complex.mPreviousPart), last.as_handle()])
+        Some([live(last.complex.mPreviousPart), last.key()])
     }
 }

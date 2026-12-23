@@ -277,12 +277,8 @@ impl UnitStep<'_> {
         let units = self.world.units_mut();
         for &event in events {
             match event {
-                CamouflageEvent::Cloakable(on) => {
-                    CloakChange::Cloakable(on).apply_in(units, UnitHandle::opt_u64(self.handle))
-                }
-                CamouflageEvent::Cloaked(on) => {
-                    CloakChange::Cloaked(on).apply_in(units, UnitHandle::opt_u64(self.handle))
-                }
+                CamouflageEvent::Cloakable(on) => CloakChange::Cloakable(on).apply_in(units, self.handle),
+                CamouflageEvent::Cloaked(on) => CloakChange::Cloaked(on).apply_in(units, self.handle),
                 _ => set_timer(&mut units.get_mut(key).expect("camouflage source").complex, event),
             }
         }
@@ -983,10 +979,10 @@ mod tests {
                     }
                     if index == 1 {
                         let replacement = owner.update(|world| {
-                            let handle = world.units().handle_of(victim).unwrap();
+                            let handle = world.units().key_of(victim);
                             let unit = world.units_mut().remove(victim).unwrap().unit;
                             let (replacement, address) = world.units_mut().insert(unit, false);
-                            assert_eq!(address, handle);
+                            assert_eq!(UnitHandle::from_u64(address), handle);
                             assert_ne!(replacement, victim);
                             replacement
                         });
@@ -1102,13 +1098,13 @@ mod tests {
         use crate::world::game_hooks::{GameWorld, TestOwner};
         use std::sync::{Arc, Mutex};
         let (mut world, complex, victim) = moving_space_unit();
-        let handle = world.units().handle_of(complex).unwrap();
+        let handle = world.units().key_of(complex);
         world.observe_draws(move |_, world| {
             world.ignore_draws();
             let unit = world.units_mut().remove(complex).unwrap().unit;
             let (new_key, new_handle) = world.units_mut().insert(unit, false);
             assert_ne!(new_key, complex);
-            assert_eq!(new_handle, handle);
+            assert_eq!(UnitHandle::from_u64(new_handle), handle);
         });
         let owner = Arc::new(TestOwner(Mutex::new(world)));
         let owner: &dyn GameWorld = owner.as_ref();

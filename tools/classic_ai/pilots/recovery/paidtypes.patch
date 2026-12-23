@@ -1,0 +1,27 @@
+--- a/classic_lua/units.lua
++++ b/classic_lua/units.lua
+@@ -199,14 +199,20 @@
+     local cols = ai.get(ids, {"producing", "queued"})
+     local tree = M.tree(view)
+-    local function count(tid)
++    local report = view.time % 15000 < 1000 and view.army_count < 8
++    local function count(tid, id, pos)
+         local t = tid ~= nil and tree.byId ~= nil and tree.byId[tid] or nil
+         if t ~= nil and t.makes ~= nil and M.is_military_class(t.makes) then
+             n = n + 1
++            if report then
++                local c = R.class_of(t.makes)
++                print(string.format("classic_lua forces.paid id=%d pos=%d tech=%d class=%s domain=%s kind=%s",
++                    id, pos, tid, t.makes, c.domain or "none", c.category or "none"))
++            end
+         end
+     end
+     for k = 1, #ids do
+-        count(cols.producing[k])
+-        for _, q in ipairs(cols.queued[k] or {}) do
+-            count(q)
++        count(cols.producing[k], ids[k], 0)
++        for pos, q in ipairs(cols.queued[k] or {}) do
++            count(q, ids[k], pos)
+         end
+     end

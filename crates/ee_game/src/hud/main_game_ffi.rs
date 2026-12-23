@@ -1,6 +1,6 @@
 //! Bind a main game event to its originating form and borrowed world.
 
-use crate::hud::main_form::{ClockMode, HotKeyMode};
+use crate::hud::main_form::{ClockMode, ControlGroup, HotKeyMode, MainPanel, UnitMenu};
 use crate::hud::main_game::*;
 use crate::hud::{hud_direct, hud_sends};
 use crate::iced_ui::{hud, hud_model};
@@ -45,11 +45,11 @@ impl MainGameHost for Form {
     fn hot_key_mode(&mut self, _: &ee_sim::World) -> HotKeyMode {
         game_view::hot_key_mode(&mut Ffi)
     }
-    fn hidden_mode(&mut self, _: &ee_sim::World) -> u32 {
-        game_view::hidden_mode(&mut Ffi)
+    fn hidden_mode(&mut self, _: &ee_sim::World) -> HiddenUnits {
+        HiddenUnits::from_number(game_view::hidden_mode(&mut Ffi))
     }
-    fn camera_mode(&mut self, _: &ee_sim::World) -> u32 {
-        game_view::camera_mode()
+    fn camera_mode(&mut self, _: &ee_sim::World) -> ZoomMode {
+        ZoomMode::from_number(game_view::camera_mode())
     }
     fn speed_locked(&mut self, world: &ee_sim::World) -> bool {
         game_view::speed_locked(&mut Ffi, world)
@@ -64,22 +64,22 @@ impl MainGameHost for Form {
         game_calls::string(id)
     }
     fn ui_state(&mut self) -> MouseMode {
-        hud_direct::ui_state(self.word())
+        hud_direct::ui_state(self.0)
     }
     fn ghosts(&mut self, world: &ee_sim::World) -> u32 {
         game_view::ghost_count(world)
     }
     fn unlock_cursor(&mut self) {
-        hud_direct::lock_cursor(self.word(), false);
+        hud_direct::lock_cursor(self.0, false);
     }
     fn show_cancel(&mut self, shown: bool) {
         hud_model::record_visible(hud::CTL_CANCEL_UI_MODE, shown);
     }
     fn refresh_group(&mut self) {
-        crate::hud::main_form_fields::with_fields(ui_objects::main_game_word(), |r| r.mRefreshGroup = true);
+        crate::hud::main_form_fields::with_fields(ui_objects::main_game_form(), |r| r.mRefreshGroup = true);
     }
-    fn set_current_group(&mut self, group: u32) {
-        hud_direct::set_current_group(self.word(), group);
+    fn set_main_panel(&mut self, panel: MainPanel) {
+        hud_direct::set_main_panel(self.0, panel);
     }
     fn clock_mode(&mut self) -> ClockMode {
         hud_model::clock_mode(None)
@@ -88,15 +88,13 @@ impl MainGameHost for Form {
         hud_model::clock_mode(Some(mode));
     }
     fn close_behaviors(&mut self) {
-        // the behaviours' panel: entity group 9 and its background
-        hud_model::record_group(9, false);
-        hud_model::record_background(0x97, false);
+        hud_model::close_menu(UnitMenu::Behaviors);
     }
     fn copy_button_look(&mut self, slot: u32, source: u32) {
         hud_model::copy_command_sprites(slot, source);
     }
-    fn switch_screen(&mut self, id: u32) {
-        crate::ui_runtime::ui_objects_ffi::switch_to(id);
+    fn switch_screen(&mut self, screen: crate::iced_ui::ScreenId) {
+        crate::ui_runtime::ui_objects_ffi::switch_to(screen);
     }
     fn dialog_shown(&mut self, world: &ee_sim::World) -> bool {
         hud_model::dialog::shown() || WorldView::from_world(world).is_some_and(|w| w.in_cinematic())
@@ -118,13 +116,13 @@ impl MainGameHost for Form {
     }
 
     fn clear_ghosts(&mut self, world: &mut ee_sim::World) {
-        game_calls::mg_clear_ghosts(&mut Ffi, self.word(), world);
+        game_calls::mg_clear_ghosts(&mut Ffi, self.0, world);
     }
     fn clear_gate_ghosts(&mut self, world: &mut ee_sim::World) {
-        game_calls::mg_clear_gate_ghosts(&mut Ffi, self.word(), world);
+        game_calls::mg_clear_gate_ghosts(&mut Ffi, self.0, world);
     }
     fn set_ui_state(&mut self, mode: MouseMode, world: &mut ee_sim::World) {
-        game_calls::mg_set_ui_state(&mut Ffi, self.word(), mode, world);
+        game_calls::mg_set_ui_state(&mut Ffi, self.0, mode, world);
     }
     fn reset_pointer(&mut self, _world: &mut ee_sim::World) {
         game_calls::mg_pointer(&mut Ffi, crate::rts::mouse::PointerShape::Normal);
@@ -135,20 +133,20 @@ impl MainGameHost for Form {
     fn show_dialog(&mut self, _world: &mut ee_sim::World) -> i32 {
         game_calls::mg_show_dialog(&mut Ffi) as i32
     }
-    fn set_entity_group(&mut self, group: u32, world: &mut ee_sim::World) {
-        game_calls::mg_entity_group(&mut Ffi, self.word(), group, world);
+    fn set_entity_group(&mut self, group: ControlGroup, world: &mut ee_sim::World) {
+        game_calls::mg_entity_group(&mut Ffi, self.0, group, world);
     }
     fn set_shift(&mut self, pressed: bool, world: &mut ee_sim::World) {
         game_calls::mg_shift(&mut Ffi, pressed, world);
     }
     fn enter_editor(&mut self, world: &mut ee_sim::World) -> i32 {
-        game_calls::mg_to_editor(&mut Ffi, self.word(), world, event_owner()) as i32
+        game_calls::mg_to_editor(&mut Ffi, self.0, world, event_owner()) as i32
     }
     fn quick_save(&mut self, _world: &mut ee_sim::World) {
         game_calls::mg_quick_save(&mut Ffi);
     }
-    fn set_hidden_mode(&mut self, mode: u32, _world: &mut ee_sim::World) {
-        game_calls::mg_set_hidden_mode(&mut Ffi, mode);
+    fn set_hidden_mode(&mut self, mode: HiddenUnits, _world: &mut ee_sim::World) {
+        game_calls::mg_set_hidden_mode(&mut Ffi, mode as u32);
     }
     fn mark_hidden_moved(&mut self, world: &mut ee_sim::World) {
         crate::ui_host::scr_rec::mark_hidden_moved(world);
@@ -156,8 +154,8 @@ impl MainGameHost for Form {
     fn follow_lead(&mut self, world: &mut ee_sim::World) {
         game_calls::mg_follow_lead(&mut Ffi, false, world, event_owner());
     }
-    fn set_camera_mode(&mut self, mode: u32, world: &mut ee_sim::World) {
-        game_calls::mg_set_camera_mode(&mut Ffi, mode, world, event_owner());
+    fn set_camera_mode(&mut self, mode: ZoomMode, world: &mut ee_sim::World) {
+        game_calls::mg_set_camera_mode(&mut Ffi, mode as u32, world, event_owner());
     }
     fn save_zoom_style(&mut self, _: &mut ee_sim::World) {
         game_calls::mg_zoom_style(&mut Ffi, event_owner());
@@ -173,7 +171,7 @@ impl MainGameHost for Form {
     fn set_formation(&mut self, formation: i32, world: &mut ee_sim::World) {
         game_calls::mg_set_formation(&mut Ffi, formation, world);
     }
-    fn post_user_pause(&mut self, world: &mut ee_sim::World) {
-        game_calls::go_user_pause(&mut Ffi, world);
+    fn post_user_pause(&mut self) {
+        game_calls::go_user_pause(&mut Ffi);
     }
 }

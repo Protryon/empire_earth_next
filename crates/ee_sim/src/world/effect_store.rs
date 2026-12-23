@@ -16,7 +16,8 @@ pub mod smoke;
 pub mod tracer;
 pub mod wall;
 
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::hash::BuildHasherDefault;
 use std::sync::{
     atomic::{AtomicU32, Ordering},
     Arc,
@@ -24,6 +25,7 @@ use std::sync::{
 
 use super::effects::EFFECT_NOT_MADE;
 use super::graphic_effects::GraphicKind;
+use super::handle_map::HandleHasher;
 /// `kEffect3DMultiEffect`: created unsaved.
 const MULTI_EFFECT: i32 = 0x3b;
 
@@ -203,7 +205,8 @@ impl EffectHandles {
 pub struct EffectStore {
     handles: EffectHandles,
     by_handle: BTreeMap<u32, EffectKey>,
-    list: BTreeMap<EffectKey, Listed>,
+    /// Only ever looked up: the order is the links'.
+    list: HashMap<EffectKey, Listed, BuildHasherDefault<HandleHasher>>,
     head: EffectKey,
     destroyed: VecDeque<u32>,
 }

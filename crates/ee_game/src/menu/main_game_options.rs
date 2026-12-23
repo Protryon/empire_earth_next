@@ -2,6 +2,7 @@
 //! Each opening resets the Play Scenario button. The first press posts a
 //! follow-up event. That event and later presses enter the scenario picker.
 
+use crate::iced_ui::ScreenId;
 use std::cell::RefCell;
 
 use crate::menu::menu_event::{screen_events, MenuEvent};
@@ -76,8 +77,6 @@ impl Button {
 }
 
 // forms, keys and strings (ee/EEStringIDs.h)
-pub(crate) const GO_FORM_SETTINGS: u32 = 5;
-const GO_FORM_CHAT_LOG: u32 = 29;
 const GO_KEY_ESCAPE: u32 = 1;
 const GO_IDS_QUIT_AND_VIEW: u32 = 8549;
 const GO_IDS_QUIT: u32 = 10043;
@@ -109,7 +108,7 @@ impl Default for MainGameOptions {
 pub trait OptionsHost {
     fn pause(&mut self);
     fn return_to_editor(&mut self);
-    fn toggle_user_pause(&mut self, world: &mut ee_sim::World);
+    fn toggle_user_pause(&mut self);
     fn request_pause(&mut self);
     fn open_scenario_load(&mut self, world: &mut ee_sim::World);
     fn show_briefing(&mut self, world: &mut ee_sim::World);
@@ -120,7 +119,7 @@ pub trait OptionsHost {
     fn post_event(&mut self, event: MenuEvent);
 
     /// Both answer an error code, 0 for none.
-    fn open_screen(&mut self, id: u32, world: &mut ee_sim::World) -> i32;
+    fn open_screen(&mut self, screen: ScreenId, world: &mut ee_sim::World) -> i32;
     fn close_screen(&mut self, world: &mut ee_sim::World) -> i32;
     /// The event the settings screen runs when it opens.
     /// The settings opened over the game.
@@ -257,7 +256,7 @@ pub fn dispatch<H: OptionsHost + ?Sized>(
         OptionsEvent::Pause => {
             if h.ticks_processed(sim_world) > 0 {
                 if h.is_server(sim_world) {
-                    h.toggle_user_pause(sim_world);
+                    h.toggle_user_pause();
                 } else {
                     h.request_pause();
                 }
@@ -265,7 +264,7 @@ pub fn dispatch<H: OptionsHost + ?Sized>(
             result = h.close_screen(sim_world);
         }
         OptionsEvent::PreviousMessages => {
-            h.open_screen(GO_FORM_CHAT_LOG, sim_world);
+            h.open_screen(ScreenId::ChatLog, sim_world);
         }
         OptionsEvent::LoadScenario => {
             // the first press posts the event again; its later runs load (a single player host's)

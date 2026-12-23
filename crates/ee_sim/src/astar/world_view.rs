@@ -12,7 +12,7 @@ use crate::astar::modifier_obj;
 use crate::astar::modifiers::{ModView, Skip};
 use crate::astar::path_goals::PathView;
 use crate::astar::search_note;
-use crate::ids::{AreaHandle, GroupId, UnitHandle, UnitId};
+use crate::ids::{AreaHandle, GroupId, MapHandle, UnitHandle, UnitId};
 use crate::world::{Map, TileView, UnitView, WorldView};
 
 // ---- the C++ facts
@@ -38,17 +38,21 @@ fn view_area_at(
 
 #[cfg(test)]
 pub(crate) mod cpp {
-    pub(super) fn passable_by(_: &crate::World, _u: u64, _w: u64) -> bool {
+    pub(super) fn passable_by(
+        _: &crate::World,
+        _u: crate::ids::UnitHandle,
+        _w: Option<crate::ids::UnitHandle>,
+    ) -> bool {
         true
     }
 }
 #[cfg(test)]
 use cpp::*;
 
-/// A view of the world: `map` the search's map (an `EEMap*`), `quiet` a modifier's view whose answers are not noted.
+/// A view of the world: `map` the search's map, `quiet` a modifier's view whose answers are not noted.
 #[derive(Debug)]
 pub struct EeAStarWorldView {
-    pub map: u64,
+    pub map: Option<MapHandle>,
     pub quiet: bool,
     pub(crate) notes: search_note::Notes,
     pub(super) draws: SearchDraws,
@@ -60,7 +64,7 @@ pub struct EeAStarWorldView {
 impl Default for EeAStarWorldView {
     fn default() -> Self {
         Self {
-            map: 0,
+            map: None,
             quiet: true,
             choke: None,
             notes: Default::default(),
@@ -357,9 +361,7 @@ impl TileFacts {
 
 impl EeAStarWorldView {
     fn map_in<'w>(&self, world: &'w crate::World, standalone: bool) -> Option<&'w Map> {
-        if self.map == 0 {
-            return None;
-        }
+        self.map?;
         if standalone && WorldView::from_world(world).is_none() {
             return world.map_by_handle(self.map);
         }
@@ -467,9 +469,7 @@ fn foundation(u: &UnitView<'_>) -> bool {
 /// The original view treats the map handle as an enabled flag and reads
 /// the current map. Keep all tile and occupant lookups in that same World.
 fn tile_in<'w>(world: &'w crate::World, v: &EeAStarWorldView, x: i32, y: i32) -> Option<TileView<'w>> {
-    if v.map == 0 {
-        return None;
-    }
+    v.map?;
     world.map()?.tile(i64::from(x), i64::from(y)).map(TileView::from_tile)
 }
 
@@ -660,7 +660,7 @@ impl ModView for SearchView<'_> {
             return true;
         }
         let world = self.world;
-        let other = UnitHandle::opt_u64(self.walker_handle(walker));
+        let other = self.walker_handle(walker);
         let a = self.selected_map.and_then(|m| m.tile(i64::from(x), i64::from(y))).is_none_or(|tile| {
             let tile = TileView::from_tile(tile);
             let mut occupants = tile.units_in(world).flatten().filter_map(|u| {
@@ -669,7 +669,7 @@ impl ModView for SearchView<'_> {
                     Skip::Walls => u.class_in(world).is_some_and(|c| c.wall()),
                     Skip::Trees => u.class_in(world).is_some_and(|c| c.tree()),
                 };
-                (!skipped).then(|| u.handle())
+                (!skipped).then(|| u.key())
             });
             occupants.all(|unit| passable_by(world, unit, other))
         });

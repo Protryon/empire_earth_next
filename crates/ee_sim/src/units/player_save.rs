@@ -21,7 +21,7 @@
 // `c_ulong` and `c_long` are 32 bits on Windows and 64 elsewhere: the casts to and from the i64 slot are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use crate::ids::PlayerHandle;
+use crate::ids::{HerdHandle, PlayerHandle};
 pub use crate::world::player_fields::EeUnitsPlayerSaved;
 
 use crate::units::player::EeUnitsQueued;
@@ -63,13 +63,11 @@ impl crate::units::player::PlayerQuery for SavedPatrols {
     type Output = Vec<PatrolSave>;
 
     fn read(self, world: &crate::World, player: Option<crate::ids::PlayerHandle>) -> Self::Output {
-        use crate::units::player_lists::PlayerList;
         let lists = world.player_by_handle(player).and_then(|p| p.lists.as_deref()).expect("live player for mLists");
-        lists[PlayerList::Patrols]
+        lists
+            .patrols
             .iter()
-            .copied()
-            .filter(|&handle| handle != 0)
-            .map(|handle| world.patrol_groups().get_raw(handle).map(|g| g.snapshot(world)).unwrap_or_default())
+            .map(|&id| world.patrol_groups().get(id).map(|g| g.snapshot(world)).unwrap_or_default())
             .collect()
     }
 }
@@ -161,7 +159,7 @@ pub trait PlayerArchive {
     }
     fn load_rts(&mut self, sim_world: &mut crate::World) -> i32;
     fn save_rts(&mut self, sim_world: &mut crate::World) -> i32;
-    fn new_herd(&mut self, sim_world: &mut crate::World) -> u64;
+    fn new_herd(&mut self, sim_world: &mut crate::World) -> HerdHandle;
     fn transfer_herd(&mut self, herd: Self::HerdSnapshot, sim_world: &mut crate::World) -> i32;
     fn missing_upgrade(&mut self, line: u32);
     fn end_upgrades(&mut self, sim_world: &mut crate::World);
@@ -175,7 +173,7 @@ pub trait PlayerArchive {
 /// callbacks (RTS units, herds, tree replacement and media) require PlayerArchive.
 pub trait PlayerRecords: PlayerSaveHost {
     type Herd;
-    fn herd_snapshot(&mut self, index: u32, replacement: Option<u64>) -> Self::Herd;
+    fn herd_snapshot(&mut self, index: u32, replacement: Option<HerdHandle>) -> Self::Herd;
     type Tree;
     fn tech_header(&mut self) -> (u32, Option<Self::Tree>);
     fn before_delete(&mut self, goal_counter: Option<u32>) -> Option<Self::Tree>;
@@ -883,13 +881,13 @@ pub fn save<H: PlayerArchive>(h: &mut H, major: u32, minor: u32, sim_world: &mut
 /// needed to emit its header and the matching record before the nested save.
 pub(super) struct SavedUnit {
     pub(super) snapshot: Box<super::unit_save::UnitSnapshot>,
-    pub handle: u64,
+    pub handle: crate::ids::UnitHandle,
     unit_type: u32,
     complex: bool,
 }
 
 impl SavedUnit {
-    pub(super) fn read(world: &crate::World, handle: u64) -> Self {
+    pub(super) fn read(world: &crate::World, handle: crate::ids::UnitHandle) -> Self {
         let u = world.units().get_by_handle(handle).expect("saved unit");
         let class = u.unit.mUnitClass.and_then(|id| world.class(id)).expect("saved unit class");
         Self {

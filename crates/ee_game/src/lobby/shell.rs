@@ -71,6 +71,30 @@ enum Run {
     Ending(End),
 }
 
+/// A joining player's start of loading may arrive before its own launch has hidden the lobby. It waits then until the
+/// lobby is hidden, so the game form does not open under the lobby.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(test, allow(dead_code))]
+pub(crate) enum JoinLoad {
+    Idle,
+    Connecting,
+    Pending,
+}
+
+impl JoinLoad {
+    fn defer(&mut self) -> bool {
+        if *self == Self::Idle {
+            return false;
+        }
+        *self = Self::Pending;
+        true
+    }
+
+    fn finish(&mut self) -> bool {
+        std::mem::replace(self, Self::Idle) == Self::Pending
+    }
+}
+
 struct Shell {
     page: Page,
     /// The LAN page's tab (never `Game`).
@@ -85,6 +109,7 @@ struct Shell {
     game_done: bool,
     /// The back buffer's size when the lobby was last shown over it.
     back_buffer: [i32; 2],
+    join_load: JoinLoad,
 }
 
 impl Shell {
@@ -98,6 +123,7 @@ impl Shell {
             return_after_game: false,
             game_done: false,
             back_buffer: [0; 2],
+            join_load: JoinLoad::Idle,
         }
     }
 
@@ -154,6 +180,17 @@ fn with<R>(f: impl FnOnce(&mut Shell) -> R) -> R {
     }
     crate::ui_runtime::ui_objects::check_ui_thread("the lobby's shell");
     SHELL.with_borrow_mut(f)
+}
+
+#[cfg(not(test))]
+pub(crate) fn set_join_load(state: JoinLoad) {
+    with(|shell| shell.join_load = state);
+}
+
+/// The start of loading is there: true when it waits for the lobby to hide (a client still connecting).
+#[cfg(not(test))]
+pub(crate) fn defer_join_loading() -> bool {
+    with(|shell| shell.join_load.defer())
 }
 
 /// The lobby is open (from the main menu's Multiplayer until it is left, a launched game included).
@@ -471,7 +508,9 @@ mod game {
             set_pointer(PointerShape::Normal);
         }
         // a joining player's start of loading that came before the launch's end
-        crate::lobby::launch::finish_join_loading();
+        if with(|shell| shell.join_load.finish()) {
+            crate::ui_runtime::ui_objects::ui_post_start_loading();
+        }
     }
 
     /// The main menu's Multiplayer: the lobby opened on its Internet page, shown, its music on (when the player
@@ -589,6 +628,19 @@ mod tests {
         assert_eq!(shell.take_end(), None);
         assert!(shell.take_game_return());
         assert!(!shell.take_game_return());
+    }
+
+    #[test]
+    fn join_loading_posts_once_in_either_order() {
+        let mut early = JoinLoad::Connecting;
+        assert!(early.defer());
+        assert!(early.finish());
+        assert!(!early.finish());
+        assert!(!early.defer(), "the signal that finish posts again is not deferred");
+
+        let mut late = JoinLoad::Connecting;
+        assert!(!late.finish());
+        assert!(!late.defer());
     }
 
     #[test]

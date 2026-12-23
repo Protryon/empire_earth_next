@@ -45,7 +45,7 @@ impl Pass {
             }
             let player = player_at(world, self.slot);
             self.slot += 1;
-            link = player.and_then(|p| units.id_of_handle(p.player().objects.mFirstUnit.raw() as u64));
+            link = player.and_then(|p| units.id_of_handle(p.player().objects.mFirstUnit));
         }
     }
 }
@@ -87,7 +87,7 @@ impl Healing {
             let unit = self.target.or_else(|| self.pass.next(world))?;
             self.target = Some(unit);
             while let Some(points) = self.points(world, unit, elapsed) {
-                if let Some(ui) = crate::units::eu_body::set_points_in(world, unit.raw_u64(), i64::from(points)) {
+                if let Some(ui) = crate::units::eu_body::set_points_in(world, Some(unit), i64::from(points)) {
                     return Some(ui);
                 }
             }
@@ -165,7 +165,7 @@ mod live {
                 *self = match self {
                     Self::Clear(pass, resume) => {
                         while let Some((unit, index)) = resume.take().or_else(|| pass.next(world).map(|u| (u, 0))) {
-                            if let Some((next, dot)) = host_fwd::restore_cloaks(world, unit.raw_u64(), index) {
+                            if let Some((next, dot)) = host_fwd::restore_cloaks(world, unit, index) {
                                 *resume = Some((unit, next));
                                 return Some(Callback::Show(dot));
                             }
@@ -178,11 +178,7 @@ mod live {
                     Self::Apply(pass, cursor) => {
                         loop {
                             if let Some((target, graphic)) = cursor.as_mut().and_then(|c| c.advance(world)) {
-                                world.emit_effect(host_fwd::unit_request(
-                                    crate::ids::UnitHandle::opt_u64(target),
-                                    graphic.raw() as u64,
-                                    false,
-                                ));
+                                world.emit_effect(host_fwd::unit_request(target, graphic.raw() as u64, false));
                                 return Some(Callback::Publish);
                             }
                             let Some(unit) = pass.next(world) else { break };
@@ -264,7 +260,6 @@ mod live {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::units::player_objects::UnitPtrHandle;
     use crate::world::{game_hooks::GameSession, view_tests::FakeWorld, Player, Unit};
 
     #[test]
@@ -290,7 +285,7 @@ mod tests {
         world.groups_mut().get_mut(group).unwrap().units.push(handle);
         let mut player = Box::new(Player::new());
         player.objects.mSelectedGroup = Some(group);
-        player.objects.mFirstUnit = UnitPtrHandle::from_raw(handle.raw());
+        player.objects.mFirstUnit = Some(handle);
         header.rts.mPlayers[1] = world.name_player(&mut player).raw();
         world.set_player(slot, player);
         GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
@@ -333,7 +328,7 @@ mod tests {
             world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
             let mut player = Box::new(Player::new());
             player.rts.mPlayerID = slot as u32;
-            player.objects.mFirstUnit = UnitPtrHandle::from_raw(handle.raw());
+            player.objects.mFirstUnit = Some(handle);
             // Slot 2 has been installed but is not in the published game yet.
             if slot != 2 {
                 header.rts.mPlayers[slot] = world.name_player(&mut player).raw();

@@ -38,12 +38,12 @@ enum Work {
 
 impl Repair {
     // Repair uses the stats graphic, even while the linked model is a foundation.
-    fn stats_model(world: &crate::World, handle: u64) -> host_fwd::UnitModel {
+    fn stats_model(world: &crate::World, handle: UnitHandle) -> host_fwd::UnitModel {
         let record = rec::unit_in(world, handle);
         let model = record.and_then(|u| world.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats)));
         host_fwd::UnitModel::from_record(world, record, model.map_or(0, |stats| stats.links.mModel.raw() as u64))
     }
-    fn repair_model(world: &mut crate::World, unit: u64) -> Option<i64> {
+    fn repair_model(world: &mut crate::World, unit: UnitHandle) -> Option<i64> {
         let model = host_fwd::UnitModel::linked(world, rec::unit_in(world, unit));
         let parts = model.graphics.turret_count(model.handle);
         if let Some(u) = rec::unit_mut_in(world, unit) {
@@ -58,7 +58,7 @@ impl Repair {
         (last <= model.frame).then_some(i64::from(start))
     }
 
-    fn restore_behavior(&self, world: &mut crate::World, unit: u64) {
+    fn restore_behavior(&self, world: &mut crate::World, unit: UnitHandle) {
         let Some((u, class)) = rec::unit_and_class_in(world, unit) else {
             return;
         };
@@ -79,11 +79,12 @@ impl Repair {
         }
     }
 
-    fn restore_links(&self, world: &mut crate::World, unit: u64) {
+    fn restore_links(&self, world: &mut crate::World, unit: UnitHandle) {
         links::Held.apply(world, unit);
         if self.stranded {
-            let player =
-                crate::units::player_units::Roster::OwnerOf(unit).resolve_key(world).expect("live player for mLists");
+            let player = crate::units::player_units::Roster::OwnerOf(Some(unit))
+                .resolve_key(world)
+                .expect("live player for mLists");
             player_lists::append_stranded(world, player, vec![unit]);
         }
         self.restore_behavior(world, unit);
@@ -96,7 +97,7 @@ impl Repair {
 impl RecordUpdate for (&mut Repair, Stage) {
     type Output = Option<Work>;
 
-    fn apply(self, world: &mut crate::World, unit: u64) -> Self::Output {
+    fn apply(self, world: &mut crate::World, unit: UnitHandle) -> Self::Output {
         let (repair, mut stage) = self;
         let version = repair.walk.version;
         loop {
@@ -158,12 +159,7 @@ impl PendingRepair {
     pub fn finish(self, owner: &dyn crate::world::game_hooks::GameWorld, sim_world: &mut crate::World) {
         let Self { unit, version, phase } = self;
         if matches!(phase, RepairPhase::StartIdle) {
-            cu_body::start_action(
-                &mut Game::for_owner(owner),
-                crate::ids::UnitHandle::from_u64(unit),
-                ACTION_IDLE,
-                sim_world,
-            );
+            cu_body::start_action(&mut Game::for_owner(owner), Some(unit), ACTION_IDLE, sim_world);
         }
         if crate::save_versions::EESaveHasGhosts(version.major, version.minor) {
             use crate::units::world_save::{request_ghost, GhostRequest};
@@ -191,12 +187,7 @@ impl PendingRepair {
                     Stage::Goals(Returned::Cleared(queue))
                 }
                 Work::Idle => {
-                    cu_body::start_action(
-                        &mut Game::for_owner(owner),
-                        crate::ids::UnitHandle::from_u64(unit),
-                        ACTION_IDLE,
-                        sim_world,
-                    );
+                    cu_body::start_action(&mut Game::for_owner(owner), Some(unit), ACTION_IDLE, sim_world);
                     Stage::Goals(Returned::Idled)
                 }
                 Work::Create(init) => Stage::Ghost(links::CreatedAttacker {
@@ -206,7 +197,7 @@ impl PendingRepair {
                 Work::Frame(start) => {
                     crate::units::cu_small::set_animation_frame(
                         &mut Game::for_owner(owner),
-                        crate::ids::UnitHandle::from_u64(unit),
+                        Some(unit),
                         start,
                         sim_world,
                     );

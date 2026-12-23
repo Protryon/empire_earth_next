@@ -111,8 +111,13 @@ impl AcceptedSelection {
                     return None;
                 }
                 // A patrol group may change when a point is selected.
-                selection.points =
-                    world.patrol_groups().get_raw(unit.complex.mPatrolGroup?.to_raw())?.points().to_vec();
+                selection.points = world
+                    .patrol_groups()
+                    .get(unit.complex.mPatrolGroup?)?
+                    .points()
+                    .iter()
+                    .map(|p| p.raw_u64())
+                    .collect();
             }
             _ => {}
         }
@@ -335,7 +340,7 @@ mod tests {
             unit.rts.mUnitID = id;
             let (_, unit) = w.units_mut().insert_unit(unit, false);
             let bucket = &mut w.player_mut(slot).unwrap().buckets[id as usize & 0x7f];
-            bucket.first = unit.raw();
+            bucket.first = Some(unit);
             bucket.count = 1;
             assert_eq!(
                 input.prepare(&w),
@@ -362,7 +367,7 @@ mod tests {
             let (id, handle) = world.units_mut().insert(unit, false);
             world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = complex.then_some(id);
             let bucket = &mut world.player_mut(owner).unwrap().buckets[number as usize & 0x7f];
-            bucket.first = handle as usize;
+            bucket.first = crate::ids::UnitHandle::from_u64(handle);
             bucket.count = 1;
             id
         });

@@ -301,14 +301,14 @@ pub fn animate<H: UnitActionHost + ?Sized>(
         (i, idle)
     };
     #[cfg(test)]
-    let i = animation_fields(h, class, UnitHandle::from_u64(unit), sim_world);
+    let i = animation_fields(h, class, unit, sim_world);
     let o = animate_clock(&i);
     h.apply_clock(row, &o, sim_world);
     if o.stop_sound {
         #[cfg(not(test))]
         super::audio::VoiceChange::StopAndClear { unless_looping: true }.apply(h.action_owner(), unit, sim_world);
         #[cfg(test)]
-        assert!(h.unit_audio(UnitHandle::from_u64(unit)).current.is_none(), "unexpected sound stop on {unit}");
+        assert!(h.unit_audio(unit).current.is_none(), "unexpected sound stop on {unit:?}");
     }
     if o.idle_pick {
         #[cfg(not(test))]
@@ -317,12 +317,12 @@ pub fn animate<H: UnitActionHost + ?Sized>(
         };
         #[cfg(test)]
         let random = h.idle_draw();
-        if random < 0.5 || random.is_nan() || h.fires_over_walls(UnitHandle::from_u64(unit), sim_world) {
-            h.play_animation(UnitHandle::from_u64(unit), 7, sim_world);
+        if random < 0.5 || random.is_nan() || h.fires_over_walls(unit, sim_world) {
+            h.play_animation(unit, 7, sim_world);
         } else {
-            h.play_animation(UnitHandle::from_u64(unit), 8, sim_world);
+            h.play_animation(unit, 8, sim_world);
         }
-        h.update_horse_breath((class, UnitHandle::from_u64(unit)), i.state, sim_world);
+        h.update_horse_breath((class, unit), i.state, sim_world);
     }
     let steps = o.steps;
     let Some((sound, audio)) = h.finish_animation(row, &i, &o, sim_world) else { return steps };
@@ -330,11 +330,8 @@ pub fn animate<H: UnitActionHost + ?Sized>(
     if !same && audio.current.is_some() {
         super::audio::VoiceChange::StopAndClear { unless_looping: true }.apply(h.action_owner(), unit, sim_world);
     }
-    let params = if audio.catalog.unheard() {
-        [0.; 3]
-    } else {
-        h.sound_parameters(UnitSound { class, unit: UnitHandle::from_u64(unit), sound }, sim_world)
-    };
+    let params =
+        if audio.catalog.unheard() { [0.; 3] } else { h.sound_parameters(UnitSound { class, unit, sound }, sim_world) };
     audio.animation(same, sound as usize, params).apply(h.action_owner(), unit, sim_world);
     steps
 }
@@ -448,8 +445,8 @@ impl TurretAim {
                 let crate::world::GoalKind::AttackUnit(attack) = &goal.state else {
                     return Self::Point([0.; 2]);
                 };
-                let target = UnitHandle::opt_u64(attack.target);
-                let complex = crate::units::rec::complex_handle_in(world, target);
+                let target = attack.target;
+                let complex = crate::units::rec::complex_of(world, target);
                 if let Some(target) = crate::units::rec::unit_in(world, complex) {
                     let matrix = &target.physical_model.location.m;
                     Self::Point([matrix[0][3], matrix[1][3]])
@@ -607,7 +604,7 @@ pub fn update_ripples<H: UnitActionHost + ?Sized>(
 ) {
     let unit = unit.into();
     if let Some(step) = h.ripple_step(class, unit, false, sim_world) {
-        step.advance(h, class, UnitHandle::from_u64(unit.handle), sim_world);
+        step.advance(h, class, unit.handle, sim_world);
     }
 }
 
@@ -803,7 +800,7 @@ impl HealingPass {
         loop {
             if let Some((target, hp)) = self.pending.take() {
                 self.healed = true;
-                if let Some(panel) = super::eu_body::set_points_in(world, UnitHandle::opt_u64(target), i64::from(hp)) {
+                if let Some(panel) = super::eu_body::set_points_in(world, target, i64::from(hp)) {
                     return Some(HealingPause::Refresh(panel));
                 }
             }
@@ -862,7 +859,7 @@ impl HealingPass {
                 HealingStage::Finish => {
                     // Recheck selection after the last hit-point notification.
                     if self.healed
-                        && super::player_units::selected_panel_in(world, UnitHandle::opt_u64(unit), 0).is_some()
+                        && unit.and_then(|unit| super::player_units::selected_panel_in(world, unit, None)).is_some()
                     {
                         crate::world::ui_posts::UiPost::ResetPanel.queue(world);
                     }
@@ -942,14 +939,14 @@ pub(super) fn region(world: &mut crate::World, simple: Option<UnitHandle>, add: 
     {
         return;
     }
-    let complex = world.units().handle_of_opt(u.unit.mComplexUnit);
+    let complex = world.units().key_of_opt(u.unit.mComplexUnit);
     let tile = [u.rts.mTileX, u.rts.mTileY];
     let Some(table) = world.map_mut().and_then(|map| map.unit_regions_mut()) else { return };
     let [x, y] = tile.map(|axis| axis.wrapping_div(table.size()) as u32);
     if add {
-        table.add(x, y, UnitHandle::from_u64(complex))
+        table.add(x, y, complex)
     } else {
-        table.remove(x, y, UnitHandle::from_u64(complex))
+        table.remove(x, y, complex)
     }
 }
 

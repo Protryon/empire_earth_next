@@ -6,7 +6,6 @@ use ee_sim::{
     units::{
         game_over::OfflineVictory,
         kinds::EE_OBJECT_UNIT,
-        player_objects::UnitPtrHandle,
         tick_driver::offline::{MatchArchive, MatchSections, MatchUnits, Roster, Seat, Server},
     },
     world::{game_hooks::WorldStore, Unit},
@@ -26,9 +25,9 @@ fn install_unit(world: &mut World) -> UnitId {
     let (key, handle) = world.units_mut().insert(unit, false);
     let player = world.player_mut(human()).unwrap();
     player.rts.mUnitCount = 1;
-    player.objects.mFirstUnit = UnitPtrHandle::from_raw(handle as usize);
+    player.objects.mFirstUnit = ee_sim::ids::UnitHandle::from_u64(handle);
     player.objects.mLastUnit = player.objects.mFirstUnit;
-    player.buckets[1].first = handle as usize;
+    player.buckets[1].first = ee_sim::ids::UnitHandle::from_u64(handle);
     player.buckets[1].count = 1;
     key
 }
@@ -93,7 +92,7 @@ fn restored_sections_rebind_before_turn_and_scenario_replay() {
     let seat = world.player(human()).unwrap();
     assert_eq!(seat.rts.mUnitCount, 1);
     assert_eq!(seat.rts.mNextUniqueID, 77);
-    let unit = world.units().get_by_handle(seat.objects.mFirstUnit.raw() as u64).unwrap();
+    let unit = world.units().get_by_handle(seat.objects.mFirstUnit).unwrap();
     assert_eq!(unit.unit.mHitPoints, 37);
     assert_eq!(unit.rts.mUnitID, SavedUnitId::from_parts(human(), 1).raw());
     units.restore(&mut world).unwrap();
@@ -220,7 +219,7 @@ fn idle_units_install_only_after_the_entire_roster_and_upgrade_table_validate() 
     let seat = source.player_mut(human()).unwrap();
     seat.rts.mUnitCount = 2;
     seat.buckets[1].count = 2;
-    seat.objects.mLastUnit = UnitPtrHandle::from_raw(handle as usize);
+    seat.objects.mLastUnit = ee_sim::ids::UnitHandle::from_u64(handle);
     let bytes = UnitArchive::capture(&source).unwrap().encode().unwrap();
     let archive = UnitArchive::decode(&bytes).unwrap();
     let mut target = World::new();

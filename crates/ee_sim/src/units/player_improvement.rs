@@ -1,7 +1,7 @@
 //! Read the linked class, upgrade and queue from the same player. A payment
 //! can change all three, so the queue edit after payment resolves them again.
 use super::*;
-use crate::ids::{PlayerHandle, UnitClassHandle};
+use crate::ids::{PlayerHandle, UnitClassHandle, UnitHandle};
 use crate::units::player_upgrades::{ClassAt, Quote, UpgradeLevel};
 
 #[derive(Clone, Copy)]
@@ -307,12 +307,12 @@ impl PlayerEdit<'_> {
 /// A sight sweep snapshots complex handles. A hit point sweep only
 /// snapshots membership, since earlier notifications may change health.
 enum LevelNotice {
-    Sight(Vec<u64>, bool),
+    Sight(Vec<UnitHandle>, bool),
     Selected(crate::world::ui_posts::IconRefresh),
 }
 
 struct HealthChange {
-    units: std::vec::IntoIter<u64>,
+    units: std::vec::IntoIter<UnitHandle>,
     old: i32,
     new: i32,
 }
@@ -322,7 +322,7 @@ impl HealthChange {
         for unit in self.units.by_ref() {
             let u = crate::units::player_views::unit_info(world, unit);
             let Some(value) = u.rescaled_health(self.old, self.new) else { continue };
-            if let Some(ui) = crate::units::eu_body::set_points_in(world, unit, i64::from(value)) {
+            if let Some(ui) = crate::units::eu_body::set_points_in(world, Some(unit), i64::from(value)) {
                 return Some(LevelNotice::Selected(ui));
             }
         }
@@ -341,7 +341,7 @@ fn health_upgrade_rounds_up_and_skips_unfinished_and_dead_units() {
         u.unit.mComplexUnit = Some(id);
         u.unit.mHitPoints = hp;
         u.complex.mIsBuilt = built;
-        (id, handle)
+        (id, UnitHandle::from_u64(handle).unwrap())
     });
     let mut change = HealthChange { units: units.map(|(_, handle)| handle).to_vec().into_iter(), old: 10, new: 15 };
     assert!(change.resume(&mut world).is_none());
@@ -375,7 +375,7 @@ impl<H: PlayerHost + ?Sized> Player<'_, H> {
                     ImprovedUnits(unit_type)
                         .read(edit.world, Some(player))
                         .into_iter()
-                        .filter_map(|(_, u)| (u.complex != 0).then_some(u.complex))
+                        .filter_map(|(_, u)| u.complex)
                         .collect::<Vec<_>>()
                 };
                 if let Some(pass) = health {

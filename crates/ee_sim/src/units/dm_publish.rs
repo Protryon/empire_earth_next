@@ -3,39 +3,40 @@
 //! records, so resume by handle after each of those boundaries.
 
 use super::{Footprint, HiddenTile, ImageManager, ImageSource, Origin, Records, ShownTile, Unseen};
+use crate::ids::{DoppelgangerId, UnitHandle};
 use crate::units::dop_records::{NewImage, RecordUpdate};
 
 pub(super) trait ImageStore: Records {
-    fn create_image(&mut self, source: ImageSource) -> u64;
-    fn change_tiles(&mut self, image: u64, footprint: Footprint);
+    fn create_image(&mut self, source: ImageSource) -> DoppelgangerId;
+    fn change_tiles(&mut self, image: DoppelgangerId, footprint: Footprint);
 }
 
 impl ImageStore for crate::World {
-    fn create_image(&mut self, ImageSource { unit, player }: ImageSource) -> u64 {
-        let image = NewImage::Live.apply(self, unit);
+    fn create_image(&mut self, ImageSource { unit, player }: ImageSource) -> DoppelgangerId {
+        let image = NewImage::Live.apply(self, Some(unit));
         let id = image.id;
         image.initialize(self, unit, player);
         id
     }
-    fn change_tiles(&mut self, image: u64, footprint: Footprint) {
+    fn change_tiles(&mut self, image: DoppelgangerId, footprint: Footprint) {
         footprint.apply(self, image);
     }
 }
 
 pub(super) enum Images {
-    Unseen(u64),
+    Unseen(UnitHandle),
     Single { source: ImageSource, current: bool, airport: bool },
     Hidden(HiddenTile),
 }
 
 pub(in crate::units) enum PublicationStep {
     Create,
-    AfterMarker(u64),
+    AfterMarker(DoppelgangerId),
 }
 
 pub(in crate::units) enum Event {
     Retire(ShownTile),
-    Marker { image: u64, unit: u64, airport: bool },
+    Marker { image: DoppelgangerId, unit: UnitHandle, airport: bool },
 }
 
 pub struct ImageWalk {
@@ -67,7 +68,10 @@ impl ImageWalk {
 
         loop {
             let (source, current, airport) = match &self.images {
-                Images::Hidden(h) => (ImageSource { unit: h.part, player: h.player }, h.viewer.current, h.airport),
+                Images::Hidden(h) => {
+                    let unit = h.part.expect("a hidden tile stops at a part");
+                    (ImageSource { unit, player: h.player }, h.viewer.current, h.airport)
+                }
                 Images::Single { source, current, airport } => (*source, *current, *airport),
                 Images::Unseen(_) => unreachable!(),
             };

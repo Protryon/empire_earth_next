@@ -38,7 +38,7 @@
     clippy::unnecessary_cast
 )]
 
-use crate::ids::{UnitClassHandle, UnitHandle};
+use crate::ids::{TileHandle, UnitClassHandle, UnitHandle};
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge2DPoint, Ge3DLine, Ge3DPlane, Ge3DPoint, GeOrientation, GeTransformation, GeVector};
 use ee_base::math::um::{floor, um_arccos, um_arctan2};
@@ -82,7 +82,7 @@ impl Kind {
 #[derive(Clone, Copy, Debug)]
 pub struct EeUnitsPmUnit {
     /// the unit's handle
-    pub obj: u64,
+    pub obj: UnitHandle,
 }
 
 /// Clock, collision settings and movement constants for one simulation step.
@@ -120,7 +120,7 @@ impl AircraftStart {
 /// One aircraft and the home base linked at the time of a docking or speed decision.
 #[derive(Default)]
 pub struct AirRoute {
-    pub carrier: u64,
+    pub carrier: Option<UnitHandle>,
     pub carrier_pose: GeTransformation,
     pub carrier_speed: f32,
     pub yaw_rate: f32,
@@ -142,7 +142,7 @@ impl AirRoute {
         let view = target.view();
         let path = u.waypoints.as_deref();
         Self {
-            carrier: carrier.map_or(0, |c| c.as_handle()),
+            carrier: carrier.and_then(crate::world::Unit::key),
             carrier_pose: carrier.map_or_else(GeTransformation::default, |c| c.physical_model.location),
             carrier_speed: carrier.map_or(0., |c| c.complex.mVelocity),
             yaw_rate: u.complex.mAngularVelocity.yaw,
@@ -209,7 +209,7 @@ pub struct EeUnitsPmTile {
 /// Falling planes keep the unit's tile when sinking or moving off-map.
 /// Helicopters use the tile under their starting pose instead.
 pub struct AircraftFall {
-    pub plane: Option<u64>,
+    pub plane: Option<UnitHandle>,
     pub from: Ge3DPoint,
     pub moved: bool,
 }
@@ -218,12 +218,12 @@ impl AircraftFall {
     pub(super) fn resolve(
         &self,
         at: &mut Ge3DPoint,
-        mut tile: impl FnMut(i32, i32) -> u64,
-        unit_tile: impl FnOnce(u64) -> u64,
-    ) -> u64 {
+        mut tile: impl FnMut(i32, i32) -> Option<TileHandle>,
+        unit_tile: impl FnOnce(UnitHandle) -> Option<TileHandle>,
+    ) -> Option<TileHandle> {
         if self.moved {
             let dest = tile(floor(at.x), floor(at.y));
-            if dest != 0 {
+            if dest.is_some() {
                 return dest;
             }
             at.x = self.from.x;
@@ -240,7 +240,7 @@ impl AircraftFall {
 /// surface and velocity must then be resolved together on the live map.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct AircraftContact {
-    pub tile: u64,
+    pub tile: Option<TileHandle>,
     pub at: Ge3DPoint,
     pub plane: bool,
     pub splash: bool,
@@ -279,7 +279,7 @@ pub enum StepTile {
 }
 
 impl StepTile {
-    pub(super) fn read(world: &crate::World, map: &crate::world::Map, obj: u64, [x, y]: [i32; 2]) -> Self {
+    pub(super) fn read(world: &crate::World, map: &crate::world::Map, obj: UnitHandle, [x, y]: [i32; 2]) -> Self {
         let Some(tile) = map.tile(i64::from(x), i64::from(y)) else { return Self::Missing };
         let Some(unit) = world.units().get_by_handle(obj) else { return Self::Blocked };
         if unit.rts.mTile.and_then(|pos| map.tile_at_pos(pos)).is_some_and(|old| old.as_handle() == tile.as_handle()) {
@@ -301,7 +301,7 @@ impl StepTile {
 /// Land units use their cruise altitude while swimming. Descending aircraft
 /// always test against the mesh itself.
 pub enum GroundSurface {
-    Land { unit: u64, cruise_altitude: f32 },
+    Land { unit: UnitHandle, cruise_altitude: f32 },
     Mesh,
 }
 
@@ -380,14 +380,14 @@ pub struct CollisionMotion {
 /// Turning follows the complex unit's position or the plain target's tile centre.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct AttackTarget {
-    pub unit: u64,
+    pub unit: Option<UnitHandle>,
     pub point: Ge3DPoint,
     pub complex: bool,
     pub planet: bool,
 }
 
 impl AttackTarget {
-    pub(super) fn read(world: &crate::World, unit: u64) -> Self {
+    pub(super) fn read(world: &crate::World, unit: Option<UnitHandle>) -> Self {
         if let Some((_, body)) = crate::world::unit::UnitKey::ComplexOf(unit).resolve(world) {
             let t = &body.physical_model.location;
             let planet = body
@@ -420,7 +420,7 @@ pub struct MotionGoal {
     pub attack: AttackTarget,
     pub heal: Option<Ge3DPoint>,
     pub facing: Option<(f32, f32)>,
-    pub work_target: u64,
+    pub work_target: Option<UnitHandle>,
     pub location: Ge3DPoint,
     pub wood: bool,
 }
@@ -430,7 +430,7 @@ impl MotionGoal {
         use super::rust_goal::GoalAction;
         match aim {
             MotionAim::Turn { with_tile, calamity } => {
-                if self.attack.unit != 0 && (self.attack.complex || with_tile) {
+                if self.attack.unit.is_some() && (self.attack.complex || with_tile) {
                     None
                 } else if calamity && self.kind == crate::unit_ids::EEUnitGoalKind::kGoalCastCalamity as u8 {
                     Some(GoalAction::CalamityTargetLocation)
@@ -449,7 +449,7 @@ impl MotionGoal {
     ) -> (Self, Option<super::goal_obj::GoalCall>) {
         let link = target.current_goal();
         let mut goal = Self::linked(&target, &link);
-        if matches!(aim, MotionAim::AfterClear) && goal.kind == GOAL_GATHER && goal.work_target != 0 {
+        if matches!(aim, MotionAim::AfterClear) && goal.kind == GOAL_GATHER && goal.work_target.is_some() {
             goal.wood = crate::world::UnitView::from_world_handle(target.world, goal.work_target)
                 .is_some_and(|u| u.resource_type() as u32 == RESOURCE_WOOD);
         }
@@ -473,20 +473,16 @@ impl MotionGoal {
         let mut out = Self { kind: record.kind, ..Self::default() };
         match &record.state {
             GoalKind::AttackUnit(attack) if record.kind == GOAL_ATTACK_UNIT => {
-                out.attack = AttackTarget::read(target.world, UnitHandle::opt_u64(attack.target));
+                out.attack = AttackTarget::read(target.world, attack.target);
             }
             GoalKind::Heal(heal) if goal.is_kind(EEUnitGoalKind::kGoalHealUnit) && heal.target.is_some() => {
-                let pose = super::rec::unit_in(target.world, UnitHandle::opt_u64(heal.target))
+                let pose = super::rec::unit_in(target.world, heal.target)
                     .map(|u| u.physical_model.location)
                     .unwrap_or_default();
                 out.heal = Some(Ge3DPoint::new(pose.x(), pose.y(), 0.));
             }
-            GoalKind::Gather(_) if record.kind == GOAL_GATHER => {
-                out.work_target = UnitHandle::opt_u64(goal.gather_resource())
-            }
-            GoalKind::Build(build) if record.kind == GOAL_BUILD_REPAIR => {
-                out.work_target = UnitHandle::opt_u64(build.target())
-            }
+            GoalKind::Gather(_) if record.kind == GOAL_GATHER => out.work_target = goal.gather_resource(),
+            GoalKind::Build(build) if record.kind == GOAL_BUILD_REPAIR => out.work_target = build.target(),
             _ => {}
         }
         if record.kind == crate::units::location::GOAL_LOCATION || goal.is_kind(EEUnitGoalKind::kGoalHealUnit) {
@@ -501,7 +497,7 @@ impl MotionGoal {
 /// Domain and category come from the tile occupant, radius from its body.
 #[derive(Clone, Copy, Debug)]
 pub struct CollisionCandidate {
-    pub body: u64,
+    pub body: UnitHandle,
     pub category: u32,
     pub flies: bool,
     pub radius: f32,
@@ -519,7 +515,7 @@ impl CollisionCandidate {
         }
         let class = class?;
         Some(Self {
-            body: body.as_handle(),
+            body: body.key()?,
             category: class.fields.mCategory,
             flies: super::cls_dispatch::flies_over(class.fields.mCategory as usize, class.fields.mDomains),
             radius: body.unit.mUnitClass.and_then(|id| world.class(id)).map_or(0., |c| c.fields.mInnerCollisionSphere),
@@ -558,10 +554,10 @@ impl PushInputs {
     pub(super) fn after_near_misses<'c>(
         world: &crate::World,
         own: &crate::world::Unit,
-        contacts: &'c [u64],
-    ) -> &'c [u64] {
+        contacts: &'c [UnitHandle],
+    ) -> &'c [UnitHandle] {
         let units = world.units();
-        let near = |&peer: &u64| units.get_by_handle(peer).is_some_and(|peer| Self::near_miss(own, peer));
+        let near = |&peer: &UnitHandle| units.get_by_handle(peer).is_some_and(|peer| Self::near_miss(own, peer));
         &contacts[contacts.iter().take_while(|&peer| near(peer)).count()..]
     }
 
@@ -720,31 +716,36 @@ pub trait PmHost {
     /// the capture runs (the USST notes)
     fn noting(&mut self) -> bool;
     fn note(&mut self, kind: u32, id: u32, words: &[u32], sim_world: &crate::World);
-    fn view(&mut self, obj: u64) -> EeUnitsPmUnit;
-    fn with_cx(&mut self, obj: u64, f: &mut dyn FnMut(&EeUnitsComplexUnitFields), sim_world: &crate::World);
-    fn with_cx_mut(&mut self, obj: u64, f: &mut dyn FnMut(&mut EeUnitsComplexUnitFields), sim_world: &mut crate::World);
+    fn view(&mut self, obj: UnitHandle) -> EeUnitsPmUnit;
+    fn with_cx(&mut self, obj: UnitHandle, f: &mut dyn FnMut(&EeUnitsComplexUnitFields), sim_world: &crate::World);
+    fn with_cx_mut(
+        &mut self,
+        obj: UnitHandle,
+        f: &mut dyn FnMut(&mut EeUnitsComplexUnitFields),
+        sim_world: &mut crate::World,
+    );
     /// `(mUnitID, mTileX, mTileY)` from `RTSUnit`.
-    fn rts_summary(&mut self, obj: u64, sim_world: &crate::World) -> (u32, i32, i32);
-    fn class(&mut self, obj: u64, sim_world: &crate::World) -> EeUnitsPmClass;
-    fn stats(&mut self, obj: u64, sim_world: &crate::World) -> EeUnitsPmStats;
+    fn rts_summary(&mut self, obj: UnitHandle, sim_world: &crate::World) -> (u32, i32, i32);
+    fn class(&mut self, obj: UnitHandle, sim_world: &crate::World) -> EeUnitsPmClass;
+    fn stats(&mut self, obj: UnitHandle, sim_world: &crate::World) -> EeUnitsPmStats;
     /// `mPhysicalModel.GetLocation()`
-    fn location(&mut self, obj: u64, sim_world: &crate::World) -> GeTransformation;
+    fn location(&mut self, obj: UnitHandle, sim_world: &crate::World) -> GeTransformation;
     /// `SetTransformation(t, true)`
-    fn set_transformation(&mut self, obj: u64, t: &GeTransformation, sim_world: &mut crate::World);
+    fn set_transformation(&mut self, obj: UnitHandle, t: &GeTransformation, sim_world: &mut crate::World);
     /// `SetTransformation(mPhysicalModel.GetLocation(), true)`
-    fn refresh_transformation(&mut self, obj: u64, sim_world: &mut crate::World);
+    fn refresh_transformation(&mut self, obj: UnitHandle, sim_world: &mut crate::World);
     /// `mPhysicalModel.SetLocation(t)`
-    fn set_location(&mut self, obj: u64, t: &GeTransformation, sim_world: &mut crate::World);
+    fn set_location(&mut self, obj: UnitHandle, t: &GeTransformation, sim_world: &mut crate::World);
     /// `SetLocation(point, true)`
-    fn set_location_point(&mut self, obj: u64, p: Ge3DPoint, sim_world: &mut crate::World);
+    fn set_location_point(&mut self, obj: UnitHandle, p: Ge3DPoint, sim_world: &mut crate::World);
     /// Move past tile/contact callbacks, then update the pose and collision state together.
-    fn push_to(&mut self, obj: u64, push: PushMove, sim_world: &mut crate::World) -> PushResult;
+    fn push_to(&mut self, obj: UnitHandle, push: PushMove, sim_world: &mut crate::World) -> PushResult;
     /// `EEUpdateUnitTile(&t, unit, ...)`
-    fn update_tile(&mut self, obj: u64, t: &GeTransformation, sim_world: &mut crate::World);
+    fn update_tile(&mut self, obj: UnitHandle, t: &GeTransformation, sim_world: &mut crate::World);
     /// Read the pose after any deck movement and scale from its altitude.
-    fn aircraft_start(&mut self, obj: u64, follow: bool, sim_world: &mut crate::World) -> AircraftStart;
-    fn motion(&mut self, obj: u64, sim_world: &crate::World) -> MotionSample;
-    fn steady_turn_inputs(&mut self, obj: u64, sim_world: &crate::World) -> SteadyTurnInputs {
+    fn aircraft_start(&mut self, obj: UnitHandle, follow: bool, sim_world: &mut crate::World) -> AircraftStart;
+    fn motion(&mut self, obj: UnitHandle, sim_world: &crate::World) -> MotionSample;
+    fn steady_turn_inputs(&mut self, obj: UnitHandle, sim_world: &crate::World) -> SteadyTurnInputs {
         let stats = self.stats(obj, sim_world);
         let mut rate = 0.;
         let mut order = 0;
@@ -766,7 +767,7 @@ pub trait PmHost {
         }
     }
     /// The instantaneous inputs for one turn. The tick and target come from the caller.
-    fn turn_input(&mut self, obj: u64, source: TurnSource, sim_world: &crate::World) -> TurnSample {
+    fn turn_input(&mut self, obj: UnitHandle, source: TurnSource, sim_world: &crate::World) -> TurnSample {
         let facing = source.facing();
         let sample = self.motion(obj, sim_world);
         let Rates { accel, max, inverse_accel } = sample.angular;
@@ -785,7 +786,7 @@ pub trait PmHost {
         TurnSample { input, location: self.location(obj, sim_world), has_parts: false }
     }
     /// Motion and waypoint inputs, before a terrain query can re-enter the host.
-    fn speed_input(&mut self, obj: u64, helicopter: bool, sim_world: &crate::World) -> EeUnitsSpeedIn {
+    fn speed_input(&mut self, obj: UnitHandle, helicopter: bool, sim_world: &crate::World) -> EeUnitsSpeedIn {
         let motion = self.motion(obj, sim_world);
         let leg = self.waypoint_leg(obj, sim_world);
         let mut i = EeUnitsSpeedIn {
@@ -803,25 +804,25 @@ pub trait PmHost {
         }
         i
     }
-    fn waypoint_leg(&mut self, obj: u64, sim_world: &crate::World) -> Option<RouteLeg>;
+    fn waypoint_leg(&mut self, obj: UnitHandle, sim_world: &crate::World) -> Option<RouteLeg>;
     /// `mCommand ? mCommand->mType : 0`
-    fn command_type(&mut self, obj: u64, sim_world: &crate::World) -> u32;
-    fn fall_tile(&mut self, fall: AircraftFall, at: &mut Ge3DPoint, sim_world: &crate::World) -> u64;
-    fn sample_goal(&mut self, obj: u64, aim: MotionAim, sim_world: &mut crate::World) -> MotionGoal;
-    fn motion_goal(&mut self, obj: u64, sim_world: &mut crate::World) -> MotionGoal {
+    fn command_type(&mut self, obj: UnitHandle, sim_world: &crate::World) -> u32;
+    fn fall_tile(&mut self, fall: AircraftFall, at: &mut Ge3DPoint, sim_world: &crate::World) -> Option<TileHandle>;
+    fn sample_goal(&mut self, obj: UnitHandle, aim: MotionAim, sim_world: &mut crate::World) -> MotionGoal;
+    fn motion_goal(&mut self, obj: UnitHandle, sim_world: &mut crate::World) -> MotionGoal {
         self.sample_goal(obj, MotionAim::Inspect, sim_world)
     }
-    fn collision_candidate(&mut self, unit: u64, sim_world: &crate::World) -> Option<CollisionCandidate>;
-    fn place_on_ground(&mut self, obj: u64, p: Ge3DPoint, sim_world: &mut crate::World);
-    fn movement_end(&mut self, obj: u64, end: MovementEnd, sim_world: &mut crate::World);
-    fn set_animation(&mut self, obj: u64, a: i32, b: i32, paused: bool, sim_world: &mut crate::World);
-    fn blocked(&mut self, obj: u64, reason: Blocked, sim_world: &mut crate::World);
+    fn collision_candidate(&mut self, unit: UnitHandle, sim_world: &crate::World) -> Option<CollisionCandidate>;
+    fn place_on_ground(&mut self, obj: UnitHandle, p: Ge3DPoint, sim_world: &mut crate::World);
+    fn movement_end(&mut self, obj: UnitHandle, end: MovementEnd, sim_world: &mut crate::World);
+    fn set_animation(&mut self, obj: UnitHandle, a: i32, b: i32, paused: bool, sim_world: &mut crate::World);
+    fn blocked(&mut self, obj: UnitHandle, reason: Blocked, sim_world: &mut crate::World);
     /// `EECanStandOn(EETileCoordinate(x, y), unit)`
-    fn can_stand_on(&mut self, obj: u64, x: i32, y: i32, sim_world: &crate::World) -> bool;
+    fn can_stand_on(&mut self, obj: UnitHandle, x: i32, y: i32, sim_world: &crate::World) -> bool;
     fn resolve_contact(&mut self, pair: Contact, stage: ContactStage, sim_world: &mut crate::World) -> ContactResult;
     /// the trample's damage: `EECombatComputeDamage(kDamageTrample, ...)` and `TakeHit`
-    fn trample(&mut self, obj: u64, other: u64, sim_world: &mut crate::World);
-    fn idle_shuffle(&mut self, obj: u64, sim_world: &crate::World) -> bool {
+    fn trample(&mut self, obj: UnitHandle, other: UnitHandle, sim_world: &mut crate::World);
+    fn idle_shuffle(&mut self, obj: UnitHandle, sim_world: &crate::World) -> bool {
         let mut shuffle = false;
         if self.command_type(obj, sim_world) == ACTION_IDLE {
             self.with_cx(obj, &mut |cx| shuffle = cx.mAnimation == 0xd, sim_world);
@@ -830,17 +831,22 @@ pub trait PmHost {
     }
     /// Collision radius and contact handles in prepend order, detached from the world before collision callbacks.
     /// Near misses may be left out in front.
-    fn contact_snapshot(&mut self, obj: u64, sim_world: &crate::World) -> (f32, Vec<u64>);
+    fn contact_snapshot(&mut self, obj: UnitHandle, sim_world: &crate::World) -> (f32, ContactList);
     /// The rest of a snapshot, near misses left out in front.
-    fn next_contacts<'c>(&mut self, _obj: u64, contacts: &'c [u64], _sim_world: &crate::World) -> &'c [u64] {
+    fn next_contacts<'c>(
+        &mut self,
+        _obj: UnitHandle,
+        contacts: &'c [UnitHandle],
+        _sim_world: &crate::World,
+    ) -> &'c [UnitHandle] {
         contacts
     }
-    fn step_tile(&mut self, obj: u64, tile: [i32; 2], sim_world: &crate::World) -> StepTile;
+    fn step_tile(&mut self, obj: UnitHandle, tile: [i32; 2], sim_world: &crate::World) -> StepTile;
     /// Preserve tile order and release the arena before collision callbacks.
-    fn occupants(&mut self, x: i32, y: i32, sim_world: &crate::World) -> Vec<u64>;
+    fn occupants(&mut self, x: i32, y: i32, sim_world: &crate::World) -> Vec<UnitHandle>;
     /// `unit->IsPassableBy(obj)`; `unit->mUnitClass->IsLandBuilding() && !unit->mComplexUnit->mIsBuilt`
-    fn passable_by(&mut self, unit: u64, obj: u64, sim_world: &crate::World) -> bool;
-    fn unbuilt_land_building(&mut self, unit: u64, sim_world: &crate::World) -> bool;
+    fn passable_by(&mut self, unit: UnitHandle, obj: UnitHandle, sim_world: &crate::World) -> bool;
+    fn unbuilt_land_building(&mut self, unit: UnitHandle, sim_world: &crate::World) -> bool;
     /// the map's `GetGroundPoint`, `GetTerrainPitch`, `GetTerrainRoll`; the terrain mesh's left, right, front and back
     /// planes; the mesh height at a point (0 off the mesh's tiles: `GetIsValidTile` of the floors)
     fn ground_point(&mut self, p: Ge3DPoint, surface: GroundSurface, sim_world: &crate::World) -> Ge3DPoint;
@@ -848,15 +854,21 @@ pub trait PmHost {
         -> (f32, f32);
     fn clip_to_map(&mut self, mv: GeVector, io: &mut Ge3DPoint, sim_world: &crate::World) -> bool;
     /// `EEAdjustDiveDepth(unit, io)`
-    fn adjust_dive_depth(&mut self, obj: u64, io: &mut Ge3DPoint, sim_world: &crate::World);
+    fn adjust_dive_depth(&mut self, obj: UnitHandle, io: &mut Ge3DPoint, sim_world: &crate::World);
     /// Apply terrain contact and emit splash, death and decal effects in that order.
-    fn aircraft_contact(&mut self, obj: u64, contact: AircraftContact, sim_world: &mut crate::World);
+    fn aircraft_contact(&mut self, obj: UnitHandle, contact: AircraftContact, sim_world: &mut crate::World);
     /// Record the arrival flag before emitting any ripple at a surface crossing.
-    fn record_arrival(&mut self, obj: u64, distance: f32, ripple: Option<Ge3DPoint>, sim_world: &mut crate::World);
-    fn air_route(&mut self, obj: u64, sim_world: &crate::World) -> AirRoute;
+    fn record_arrival(
+        &mut self,
+        obj: UnitHandle,
+        distance: f32,
+        ripple: Option<Ge3DPoint>,
+        sim_world: &mut crate::World,
+    );
+    fn air_route(&mut self, obj: UnitHandle, sim_world: &crate::World) -> AirRoute;
     /// Point two is the deck. A nonempty list also has a taxi start at point zero.
-    fn carrier_deck(&mut self, carrier: u64, sim_world: &crate::World) -> Option<CarrierDeck>;
-    fn route_dock_waypoint(&mut self, obj: u64, orientation: GeOrientation, sim_world: &mut crate::World);
+    fn carrier_deck(&mut self, carrier: UnitHandle, sim_world: &crate::World) -> Option<CarrierDeck>;
+    fn route_dock_waypoint(&mut self, obj: UnitHandle, orientation: GeOrientation, sim_world: &mut crate::World);
 }
 
 // ---- the records, read and written via PmHost
@@ -1283,12 +1295,12 @@ impl MovementEnd {
     }
 
     #[cfg(not(test))]
-    fn advance(self, world: &mut crate::World, unit: u64) -> Option<GeTransformation> {
+    fn advance(self, world: &mut crate::World, unit: UnitHandle) -> Option<GeTransformation> {
         let (row, class) = super::rec::unit_and_class_in(world, unit)?;
         if matches!(self, Self::WaypointHeight) {
             let next = RouteLeg::read(row)?.target;
             let class = class.map(crate::world::UnitClass::as_handle);
-            let height = super::ucn_noted::height_at_in(world, class, unit, [next.x, next.y, next.z]);
+            let height = super::ucn_noted::height_at_in(world, class, Some(unit), [next.x, next.y, next.z]);
             let cx = &mut super::rec::unit_mut_in(world, unit)?.complex;
             if cx.mHeight != height {
                 cx.mHeight = height;
@@ -2227,7 +2239,7 @@ impl AfterMotion {
 /// else `Push`) until one is handled; closed gates and citizens working elsewhere skipped.
 pub(crate) fn collide_base(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit, sim_world: &mut crate::World) {
     let (radius, contacts) = c.h.contact_snapshot(u.obj, sim_world);
-    let mut rest = contacts.as_slice();
+    let mut rest = &contacts[..];
     while let [other, after @ ..] = rest {
         if Contact::run(c, u.obj, *other, ContactStage::Walk(k, radius), sim_world) {
             return;
@@ -2237,12 +2249,45 @@ pub(crate) fn collide_base(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit, sim_world: &m
     }
 }
 
+/// A copy of a unit's contacts for one collision pass. A few of them, the usual case, need no memory of their own.
+pub enum ContactList {
+    /// The first so many are the contacts. The others only fill the array.
+    Few([UnitHandle; 8], usize),
+    Many(Vec<UnitHandle>),
+}
+
+impl From<&[UnitHandle]> for ContactList {
+    fn from(contacts: &[UnitHandle]) -> Self {
+        // An empty vector has no memory of its own either.
+        let Some(&first) = contacts.first() else { return Self::Many(Vec::new()) };
+        let mut few = [first; 8];
+        match few.get_mut(..contacts.len()) {
+            Some(place) => {
+                place.copy_from_slice(contacts);
+                Self::Few(few, contacts.len())
+            }
+            None => Self::Many(contacts.to_vec()),
+        }
+    }
+}
+
+impl std::ops::Deref for ContactList {
+    type Target = [UnitHandle];
+
+    fn deref(&self) -> &[UnitHandle] {
+        match self {
+            Self::Few(contacts, count) => &contacts[..*count],
+            Self::Many(contacts) => contacts,
+        }
+    }
+}
+
 /// A collision uses a single arena borrow until a blocker destructor, goal
 /// lookup or hit can reenter. Only handles and computed geometry cross a pause.
 #[derive(Clone, Copy)]
 pub struct Contact {
-    pub(super) u: u64,
-    pub(super) o: u64,
+    pub(super) u: UnitHandle,
+    pub(super) o: UnitHandle,
     pub(super) tick: EeUnitsPmTick,
 }
 
@@ -2301,12 +2346,12 @@ impl Overlap {
 /// Record access limited to the lifetime of a borrowed contact. The mock
 /// uses the same collision maths over its own boxed unit fields.
 pub(super) trait CollisionUnits {
-    fn body(&mut self, unit: u64) -> Option<&mut EeUnitsComplexUnitFields>;
-    fn priority(&mut self, unit: u64) -> (f32, u32);
-    fn pose(&mut self, unit: u64) -> GeTransformation;
-    fn max_speed(&mut self, unit: u64) -> f32;
-    fn inspected_goal(&mut self, unit: u64) -> MotionGoal;
-    fn tile_size(&mut self, unit: u64) -> i32;
+    fn body(&mut self, unit: UnitHandle) -> Option<&mut EeUnitsComplexUnitFields>;
+    fn priority(&mut self, unit: UnitHandle) -> (f32, u32);
+    fn pose(&mut self, unit: UnitHandle) -> GeTransformation;
+    fn max_speed(&mut self, unit: UnitHandle) -> f32;
+    fn inspected_goal(&mut self, unit: UnitHandle) -> MotionGoal;
+    fn tile_size(&mut self, unit: UnitHandle) -> i32;
 }
 
 /// The world during one contact, with both units already resolved.
@@ -2316,44 +2361,44 @@ pub(super) struct ContactUnits<'w> {
 }
 
 impl ContactUnits<'_> {
-    fn id(&self, unit: u64) -> Option<crate::ids::UnitId> {
-        self.pair.iter().find(|row| row.handle == unit)?.id
+    fn id(&self, unit: UnitHandle) -> Option<crate::ids::UnitId> {
+        self.pair.iter().find(|row| row.handle == Some(unit))?.id
     }
 
-    fn row(&self, unit: u64) -> Option<&crate::world::Unit> {
+    fn row(&self, unit: UnitHandle) -> Option<&crate::world::Unit> {
         self.world.units().get(self.id(unit)?)
     }
 }
 
 impl CollisionUnits for ContactUnits<'_> {
-    fn body(&mut self, unit: u64) -> Option<&mut EeUnitsComplexUnitFields> {
+    fn body(&mut self, unit: UnitHandle) -> Option<&mut EeUnitsComplexUnitFields> {
         let id = self.id(unit)?;
         Some(&mut self.world.units_mut().get_mut(id)?.complex)
     }
-    fn priority(&mut self, unit: u64) -> (f32, u32) {
+    fn priority(&mut self, unit: UnitHandle) -> (f32, u32) {
         self.row(unit)
             .map(|r| (RouteLeg::read(r).map_or(0., |l| l.remaining), r.rts.mUnitID as u32))
             .unwrap_or_default()
     }
-    fn pose(&mut self, unit: u64) -> GeTransformation {
+    fn pose(&mut self, unit: UnitHandle) -> GeTransformation {
         self.row(unit).map(|r| r.physical_model.location).unwrap_or_default()
     }
-    fn max_speed(&mut self, unit: u64) -> f32 {
+    fn max_speed(&mut self, unit: UnitHandle) -> f32 {
         self.row(unit).map_or(0., |r| super::pm_flight::rates_in(self.world, r).linear.max)
     }
-    fn inspected_goal(&mut self, unit: u64) -> MotionGoal {
-        let unit = UnitRef { handle: unit, id: self.id(unit) };
+    fn inspected_goal(&mut self, unit: UnitHandle) -> MotionGoal {
+        let unit = UnitRef { handle: Some(unit), id: self.id(unit) };
         let target = super::unit_queries::UnitQueries { unit, class: None }.resolve(self.world);
         MotionGoal::read(target, MotionAim::Inspect).0
     }
-    fn tile_size(&mut self, unit: u64) -> i32 {
+    fn tile_size(&mut self, unit: UnitHandle) -> i32 {
         let class = self.row(unit).and_then(|u| self.world.class(u.unit.mUnitClass?));
         class.map_or(0, |c| c.fields.mTileSize as i32)
     }
 }
 
 impl Contact {
-    fn run(c: &mut Ctx, u: u64, o: u64, mut stage: ContactStage, sim_world: &mut crate::World) -> bool {
+    fn run(c: &mut Ctx, u: UnitHandle, o: UnitHandle, mut stage: ContactStage, sim_world: &mut crate::World) -> bool {
         let pair = Self { u, o, tick: c.t };
         loop {
             stage = match c.h.resolve_contact(pair, stage, sim_world) {
@@ -2691,16 +2736,16 @@ impl Contact {
 /// only records the blocker. A blocked waypoint also ends the current step.
 #[derive(Clone, Copy)]
 pub enum Blocked {
-    Contact(u64),
-    Waypoint(u64),
+    Contact(UnitHandle),
+    Waypoint(UnitHandle),
     GiveUp,
 }
 
 impl Blocked {
-    pub(super) fn target(self) -> u64 {
+    pub(super) fn target(self) -> Option<UnitHandle> {
         match self {
-            Self::Waypoint(target) | Self::Contact(target) => target,
-            Self::GiveUp => 0,
+            Self::Waypoint(target) | Self::Contact(target) => Some(target),
+            Self::GiveUp => None,
         }
     }
 
@@ -2731,7 +2776,7 @@ pub(super) enum BlockerCall {
 }
 
 pub(super) struct BlockerChange {
-    pub unit: u64,
+    pub unit: UnitHandle,
     pub reason: Blocked,
     pub phase: BlockerPhase,
 }
@@ -2755,8 +2800,7 @@ impl BlockerChange {
         match phase {
             BlockerPhase::Begin => {
                 let previous = LinkedUnit::Blocking.get(world, unit);
-                let change =
-                    LinkChange { previous, next: UnitHandle::from_u64(self.reason.target()), link: Link::BlockingUnit };
+                let change = LinkChange { previous, next: self.reason.target(), link: Link::BlockingUnit };
                 if let Some((pending, last)) = PendingLink::begin(UnitStep::for_tick(world, unit), change) {
                     self.phase = BlockerPhase::Publish(pending);
                     return Continue(Pause::Release(last));
@@ -2893,7 +2937,7 @@ impl Contact {
             let mut other_move_x = move_x;
             let mut other_move_y = move_y;
             let goal = arena.inspected_goal(u);
-            if goal.kind == GOAL_ATTACK_UNIT && o == goal.attack.unit {
+            if goal.kind == GOAL_ATTACK_UNIT && goal.attack.unit == Some(o) {
                 other_move_x = move_x * 0.25;
                 other_move_y = move_y * 0.25;
             }
@@ -3078,7 +3122,7 @@ impl StepStart {
         sim_world: &mut crate::World,
     ) -> Option<PhysicsStep> {
         let mut host = super::pm_host::Game { owner, recording, unit, aircraft: None, ending: None };
-        let obj = unit.handle;
+        let obj = unit.handle?;
         let kind = origin.kind;
         match self {
             // Neither flight model has an AfterStep operation.
@@ -3225,7 +3269,7 @@ impl StepOrigin {
 #[cfg(not(test))]
 enum PhysicsStep {
     First(Kind),
-    Class(Option<UnitClassHandle>),
+    Class(Kind, StepInputs),
     Collapse { origin: StepOrigin, part: Option<super::pm_ground::FallenPart> },
     Flight { origin: StepOrigin, resume: super::pm_flight::FlightResume },
     After { origin: StepOrigin, tick: EeUnitsPmTick, roll: bool },
@@ -3248,10 +3292,7 @@ impl PhysicsStep {
         let mut step = super::step::UnitStep::for_tick(world, unit);
         let (kind, input) = match self {
             Self::First(kind) => (kind, None),
-            Self::Class(class) => {
-                let (kind, input) = StepInputs::for_class(step.world, class, step.unit())?;
-                (kind, Some(input))
-            }
+            Self::Class(kind, input) => (kind, Some(input)),
             Self::Collapse { origin, part } => {
                 if let Some(next) = part?.commit(step.world) {
                     return Some(ControlFlow::Continue((StepStart::Collapse(next), origin)));
@@ -3274,7 +3315,7 @@ impl PhysicsStep {
                 return Some(ControlFlow::Continue((StepStart::Aircraft(tick, flight), origin)));
             }
             Self::Finish { origin, tick, end } => {
-                let pose = end.advance(step.world, unit.handle);
+                let pose = end.advance(step.world, step.handle?);
                 if pose.is_none()
                     && !step.world.has_outputs()
                     && origin.work.is_some_and(|work| work.checks_contacts(origin.kind))
@@ -3365,7 +3406,7 @@ pub fn ee_units_pm_step0(
     unit: crate::ids::UnitId,
     sim_world: &mut crate::World,
 ) {
-    if let Some(unit) = sim_world.units().handle_of(unit) {
+    if let Some(unit) = sim_world.units().key_of(unit) {
         PhysicsStep::First(kind).run(owner, unit.into(), sim_world);
     }
 }
@@ -3395,5 +3436,12 @@ pub(crate) fn step_of_class_in(
     unit: impl Into<UnitRef>,
     sim_world: &mut crate::World,
 ) {
-    PhysicsStep::Class(class).run(owner, unit.into(), sim_world);
+    let unit = unit.into();
+    // Most units stand still and touch nothing. They end here, before the full step sets itself up.
+    let step = StepInputs::for_class(sim_world, class, unit)
+        .filter(|(kind, input)| input.work(*kind) != ModelWork::Done || sim_world.shared.recording.active());
+    match step {
+        Some((kind, input)) => PhysicsStep::Class(kind, input).run(owner, unit, sim_world),
+        None => owner.flush_outputs_in(sim_world),
+    }
 }

@@ -4,7 +4,7 @@ import sys
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from enemy_power import edge, sight, stock, weapons
+from enemy_power import edge, prices, sight, stock, weapons
 from granary_pairs import check_weapons
 
 
@@ -82,6 +82,14 @@ class EnemyPower(unittest.TestCase):
         for kw in (dict(units=0), dict(idle=2), dict(waiting=-1)):
             with self.subTest(kw=kw), self.assertRaises(ValueError):
                 list(stock([(17, dict(d, **kw))]))
+
+    def test_order_may_leave_untouched_resources_below_goal(self):
+        d = dict(price="0/150/0/150/0", stock="0/150/0/650/0", reserve="500/0/0/1001/0",
+                 share=500, idle=1, shops=1)
+        a, b, c = list(prices(enumerate([d, dict(d, share=501), dict(d, stock="0/149/0/650/0")])))
+        self.assertEqual([(r["enough"], r["preserves"]) for r in (a, b, c)], [(1, 1), (1, 0), (0, 0)])
+        with self.assertRaises(ValueError):
+            list(prices([(7, dict(d, share=1001))]))
 
 
 if __name__ == "__main__":

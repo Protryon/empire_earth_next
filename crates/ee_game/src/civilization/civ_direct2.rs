@@ -7,9 +7,11 @@ use ee_base::fs::spec::FileSpec;
 use ee_base::fs::{self, FileHandle};
 use ee_base::ustring::startup_path;
 
+use crate::civilization::civ_whole::CivQuestion;
 use crate::civilization::CivSource;
 use crate::ui_host::game_cpp::{Cpp as _, EeScreensShimFileOut, EeScreensShimOut, EeScreensShimText, Ffi};
 use ee_base::fs::ResultCode as _;
+use ee_sim::ids::PlayerId;
 
 // ---- the civilization manager's db file (civ_manager_obj.rs)
 
@@ -173,29 +175,9 @@ pub(crate) fn civl_delete(s: FileHandle) {
 
 // ---- the builder's calls other hosts already make (EEScreens.cpp's shims)
 
-pub(crate) fn cbh_send_server(message: usize) {
-    Ffi.send_to_server(message);
-}
-
-pub(crate) fn cbh_message_release(message: usize) {
-    Ffi.message_dereference(message);
-}
-
 /// `gUIManager->DisplayMessage(text, 1, NULL, NULL, true)`.
 pub(crate) fn cbh_message(t: EeScreensShimText) {
     Ffi.display_message(t, true);
-}
-
-pub(crate) fn cbh_post_action(action: usize, sim_world: &mut ee_sim::World) {
-    Ffi.post_action(action, sim_world);
-}
-
-pub(crate) fn cbh_action_release(action: usize, sim_world: &mut ee_sim::World) {
-    Ffi.action_dereference(action, sim_world);
-}
-
-pub(crate) fn civf_release(message: usize) {
-    Ffi.message_dereference(message);
 }
 
 // ---- the civilizations' and the players' names (their Rust records)
@@ -231,8 +213,6 @@ pub(crate) fn cbh_player_civ_file_is(player: u32, file: EeScreensShimText, sim_w
 // ---- the civilization files' loads and the upgrade lists (player/tech round 13: the lists were
 // `std::vector<EECivUpgrade>` scratch slots and a C++ context's member behind EECivilizationBuilder.cpp's and
 // EEScreens.cpp's shims; they are Rust lists, the messages made from them Rust's)
-
-use crate::civilization::civ_load::upgrades_of;
 
 /// `EEGetCivilizationDirectory(user)`: the user's full path (`gStartupDirectory + "Users\\default\\Civilizations\\"`)
 /// or the relative one (`"Civilizations\\"`).
@@ -274,18 +254,27 @@ pub(crate) fn civ_upgrades_message(kind: u8, player: u8, points: i32, upgrades: 
     new_record(kind, &[V::integer(i64::from(player)), V::integer(points as i64), list, V::string(name)])
 }
 
-/// `new EEMRecord(kMessageCivUpgradesRequested, {player, 0, the upgrades, UWideString(name)})`.
-pub(crate) fn cbh_request_new(player: u8, name: EeScreensShimText, upgrades: EeScreensShimText) -> usize {
+fn civ_request(player: u8, name: EeScreensShimText, upgrades: &[u32]) -> usize {
     let kind = ee_sim::message_ids::EEMessageID::kMessageCivUpgradesRequested as u8;
-    let list = upgrades_of(raw_bytes(&upgrades));
-    civ_upgrades_message(kind, player, 0, &list, name.bytes())
+    civ_upgrades_message(kind, player, 0, upgrades, name.bytes())
 }
 
-/// `new EEMRecord(kMessageCivUpgradesRequested, {gWorld.mCurrentPlayer, 0, the upgrades, the name})`.
-pub(crate) fn civ_request_new(name: EeScreensShimText, upgrades: &[u32], sim_world: &ee_sim::World) -> usize {
-    let kind = ee_sim::message_ids::EEMessageID::kMessageCivUpgradesRequested as u8;
-    let player = crate::civilization::civ_direct::cbh_player_id(sim_world);
-    civ_upgrades_message(kind, player, 0, upgrades, name.bytes())
+/// Asks the server for a civilization's upgrades for `player`.
+pub(crate) fn civ_request_send(player: u8, name: EeScreensShimText, upgrades: &[u32]) {
+    crate::editor::es_direct::send_to_server(civ_request(player, name, upgrades));
+}
+
+/// Without a server the request is answered here.
+pub(crate) fn civ_request_run(
+    player: u8,
+    name: EeScreensShimText,
+    upgrades: &[u32],
+    sim_world: &mut ee_sim::World,
+    owner: &crate::sim_world::WorldCell,
+) {
+    let request = civ_request(player, name, upgrades);
+    crate::gamecpp::message::civ_upgrades_requested(owner, request, sim_world);
+    crate::lle::nemsg::release(request);
 }
 
 // ---- the list's line rectangle (`EEScratch<GERectangle>(kScratchCBRect)`: the record is Rust's) and the campaign's
@@ -324,14 +313,11 @@ pub(crate) fn cbh_quote(text: EeScreensShimText, out: EeScreensShimOut) {
     shim_out(out, &ee_data::text::quote_text(raw_bytes(&text)));
 }
 
-pub(crate) fn cbh_question(text: EeScreensShimText, form: usize, answer: u32) {
+pub(crate) fn cbh_question(text: EeScreensShimText, form: i64, question: CivQuestion) {
     use crate::menu::dialog::request::{Answer, Question, Request};
-    if answer > 2 {
-        return;
-    }
     let b = raw_bytes(&text);
     let line = ee_base::ustring::until_nul(b);
-    let yes = Question::Civilization { which: i64::from(answer), form };
+    let yes = Question::Civilization { question, form };
     crate::menu::dialog_inputs_ffi::show(
         crate::menu::dialog::Display::Question,
         Request::new(line.to_vec(), [Some(Answer::Question(yes)), None]),
@@ -344,28 +330,13 @@ pub(crate) fn cbh_set_blink_flag(value: bool) {
     });
 }
 
-pub(crate) fn cbh_reset_players_new(players: &[u32]) -> usize {
-    crate::gamecpp::game_actions_cpp_host::reset_players_new(players)
-}
-
-pub(crate) fn civf_send(message: usize) {
-    crate::editor::es_direct::send_local(message);
-}
-
-pub(crate) fn civf_chat_type() {
-    use crate::gamecpp::mrecord::{new_record, EeGamecppMrValue as V};
-    use ee_sim::message_ids::EEMessageID as M;
-    let m = new_record(M::kMessageSelectPlayerChatType as u8, &[V::integer(0)]);
-    crate::editor::es_direct::send_local(m);
-}
-
-pub(crate) fn civf_chat() {
-    use crate::gamecpp::mrecord::{new_record, EeGamecppMrValue as V};
-    use crate::ui_host::scratch::WideSlot as S;
-    use ee_sim::message_ids::EEMessageID as M;
-    let text = crate::ui_host::str_direct::scratch(S::kScratchCFText);
-    let m = new_record(M::kMessageInGameChat as u8, &[V::string(&crate::gamecpp::wstr::bytes(text))]);
-    crate::editor::es_direct::send_local(m);
+/// These players' civilization is read again from its file.
+pub(crate) fn cbh_reset_players(players: &[PlayerId]) {
+    use crate::gamecpp::game_actions_cpp_host::GameAction;
+    let kind = crate::commands::game_actions::ActionKind::ResetPlayers;
+    crate::commands::runtime::post_owned(GameAction::new_with(kind, |action| {
+        action.data.players.extend_from_slice(players);
+    }));
 }
 
 pub(crate) fn civm_powers_cost() -> i64 {

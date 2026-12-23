@@ -170,15 +170,23 @@ pub fn levels_a4r4g4b4(mut image: Image, load: TextureLoad) -> Vec<Image> {
     out
 }
 
-/// One texture: its levels, and its view on the device once a pass has drawn with it.
+/// One texture. The device keeps its pixels once a pass has drawn with it.
 pub struct Texture {
-    levels: Arc<[Image]>,
-    view: Option<wgpu::TextureView>,
+    width: u32,
+    height: u32,
+    mip_mapped: bool,
+    pixels: Pixels,
+}
+
+enum Pixels {
+    Decoded(Arc<[Image]>),
+    Uploaded(wgpu::TextureView),
 }
 
 impl Texture {
     fn new(levels: Vec<Image>) -> Texture {
-        Texture { levels: levels.into(), view: None }
+        let (width, height) = (levels[0].width, levels[0].height);
+        Texture { width, height, mip_mapped: levels.len() > 1, pixels: Pixels::Decoded(levels.into()) }
     }
 }
 
@@ -215,13 +223,12 @@ impl Textures {
 
     /// The size of the texture's top level.
     pub fn size(&self, id: TextureId) -> Option<(u32, u32)> {
-        let t = self.table.get(id)?;
-        t.levels.first().map(|l| (l.width, l.height))
+        self.table.get(id).map(|t| (t.width, t.height))
     }
 
     /// Whether the texture has a MIP chain (it is sampled through it).
     pub fn mip_mapped(&self, id: TextureId) -> bool {
-        self.table.get(id).is_some_and(|t| t.levels.len() > 1)
+        self.table.get(id).is_some_and(|t| t.mip_mapped)
     }
 
     pub fn len(&self) -> usize {
@@ -434,6 +441,18 @@ impl AnimatedTextures {
     }
 }
 
+/// A loaded texture's files and settings, for one made of it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct MadeFrom {
+    /// Its cache name (`textures\\x`), whatever pack it came from.
+    pub name: String,
+    /// The first frame's file; the others are `<file>@1`, ...
+    pub file: String,
+    pub load: TextureLoad,
+    pub frames: usize,
+    pub stage: TextureStage,
+}
+
 /// The two texture tables: the decoded textures and the textures materials hold.
 #[derive(Default)]
 pub struct TextureTables {
@@ -538,6 +557,60 @@ impl TextureLibrary {
         animated.insert_frames(&files, ids, stage)
     }
 
+    /// What another texture is made of a loaded one with ([`TextureLibrary::insert_made`]): the file of its first frame
+    /// (the texture pack's when it came from the pack) and how that frame was decoded.
+    pub fn made_from(&self, texture: AnimatedTextureId) -> Option<MadeFrom> {
+        let tables = self.animated();
+        let (name, load) = tables.loaded_as(texture)?;
+        let (file, decoded) = tables.packed_as(texture).unwrap_or((name, load));
+        let held = tables.table.get(texture)?;
+        Some(MadeFrom {
+            name: name.to_owned(),
+            file: file.to_owned(),
+            load: decoded,
+            frames: held.frames.len(),
+            stage: held.stage,
+        })
+    }
+
+    /// A texture of `frames`, decoded as the one they were made from -> its id and the bytes of its levels. Whoever
+    /// asked for it owns it: [`TextureLibrary::remove_made`].
+    pub fn insert_made(
+        &self,
+        from: &MadeFrom,
+        frames: Vec<ee_base::png::PngFrame>,
+    ) -> Option<(AnimatedTextureId, usize)> {
+        // (as `texture_files::frame_loads` has them: the later frames bare)
+        let bare = TextureLoad { drop_levels: 0, mip_maps: false, ..from.load };
+        let loads = std::iter::once(from.load).chain(std::iter::repeat(bare));
+        let mut bytes = 0;
+        let made: Option<Vec<_>> = frames
+            .into_iter()
+            .take(from.frames)
+            .zip(loads)
+            .map(|(frame, load)| {
+                let levels = levels(Image::from_frame(Cow::Owned(frame))?, load);
+                bytes += levels.iter().map(|level| level.rgba.len()).sum::<usize>();
+                Some(Texture::new(levels))
+            })
+            .collect();
+        let made = made.filter(|made| !made.is_empty())?;
+        let mut tables = self.lock();
+        let TextureTables { textures, animated } = &mut *tables;
+        let ids = made.into_iter().map(|texture| Some(textures.table.insert(texture))).collect();
+        Some((animated.insert(ids, 0, from.stage), bytes))
+    }
+
+    /// A made texture and its frames gone. A pass that has their views draws them to its end.
+    pub fn remove_made(&self, texture: AnimatedTextureId) {
+        let mut tables = self.lock();
+        let TextureTables { textures, animated } = &mut *tables;
+        let frames = animated.table.remove(texture).map_or_else(Vec::new, |t| t.frames);
+        for frame in frames.into_iter().flatten() {
+            textures.table.remove(frame);
+        }
+    }
+
     /// Both tables.
     pub fn lock(&self) -> TexturesHeld<'_, TextureTables> {
         self.held(|t| t)
@@ -613,27 +686,28 @@ impl TextureLibrary {
         ids: impl IntoIterator<Item = Option<TextureId>>,
     ) -> TextureViews {
         let mut views = HashMap::new();
-        let mut new = Vec::new();
+        let mut new: Vec<(TextureId, Arc<[Image]>, bool)> = Vec::new();
         {
             let textures = self.textures();
             for id in ids.into_iter().flatten() {
                 let Entry::Vacant(entry) = views.entry(id) else { continue };
                 let Some(texture) = textures.table.get(id) else { continue };
-                let mip_mapped = texture.levels.len() > 1;
-                match &texture.view {
-                    Some(view) => drop(entry.insert((view.clone(), mip_mapped))),
-                    None if new.iter().any(|(other, _)| *other == id) => {}
-                    None => new.push((id, Arc::clone(&texture.levels))),
+                match &texture.pixels {
+                    Pixels::Uploaded(view) => drop(entry.insert((view.clone(), texture.mip_mapped))),
+                    Pixels::Decoded(_) if new.iter().any(|(other, ..)| *other == id) => {}
+                    Pixels::Decoded(levels) => new.push((id, Arc::clone(levels), texture.mip_mapped)),
                 }
             }
         }
         if !new.is_empty() {
-            let uploaded: Vec<_> =
-                new.into_iter().map(|(id, levels)| (id, upload(device, queue, &levels), levels.len() > 1)).collect();
+            let uploaded: Vec<_> = new
+                .into_iter()
+                .map(|(id, levels, mip_mapped)| (id, upload(device, queue, &levels), mip_mapped))
+                .collect();
             let mut textures = self.textures();
             for (id, view, mip_mapped) in uploaded {
                 if let Some(texture) = textures.table.get_mut(id) {
-                    texture.view = Some(view.clone());
+                    texture.pixels = Pixels::Uploaded(view.clone());
                 }
                 views.insert(id, (view, mip_mapped));
             }

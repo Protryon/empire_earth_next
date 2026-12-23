@@ -93,7 +93,7 @@ impl Destination {
             Self::Explore { goal, state, target } => {
                 // Exploration announces its claim before publishing the finished search.
                 if let Some(target) = target {
-                    step.notice_foreign(target.raw_u64());
+                    step.notice_foreign(target);
                 }
                 let world = step.reserve_destination(point);
                 GoalUpdate::Explore { state, reset_attempts: true }.apply_in(world.goals_mut(), goal);
@@ -215,12 +215,11 @@ impl GoalPhase {
                                     0,
                                     sim_world,
                                 )
-                                .unwrap_or_else(|| create_unit(owner, None, 0, tree.tile, 0, false, sim_world))
-                                    as u64
+                                .unwrap_or_else(|| create_unit(owner, None, None, tree.tile, 0, false, sim_world))
                             };
                             #[cfg(test)]
-                            let handle = 0;
-                            GatherStep::Created(tree, handle)
+                            let handle = None;
+                            GatherStep::Created(tree, UnitHandle::opt_u64(handle))
                         }
                     },
                 ),
@@ -628,12 +627,6 @@ fn read_unit_for<R>(
     super::unit_geom::geometry_for(owner, unit, |world, view| Some(f(world, view)), sim_world).expect("a unit handle")
 }
 
-/// The utilities still name lists of units by their numbers.
-#[cfg(not(test))]
-fn raw_units(units: &[UnitHandle]) -> Vec<u64> {
-    units.iter().map(|unit| unit.raw_u64()).collect()
-}
-
 fn same_player_in(world: &crate::World, u: &crate::world::UnitView, other: Option<UnitHandle>) -> bool {
     let other = crate::world::UnitView::from_world_handle(world, other).expect("a unit handle");
     u.player_in(world).map(|p| p.key()) == other.player_in(world).map(|p| p.key())
@@ -887,7 +880,7 @@ impl GoalHost for OpHost<'_> {
         super::unit_geom::position_of_for(self.owner, unit, sim_world)
     }
     fn tile_location(&mut self, x: i64, y: i64, sim_world: &crate::World) -> [f32; 3] {
-        super::rec::MapSource::Active(0)
+        super::rec::MapSource::Active(None)
             .read(self.owner, |_, map| map.tile_location(x as i32, y as i32), sim_world)
             .flatten()
             .unwrap_or_default()
@@ -933,7 +926,7 @@ impl PatrolHost for OpHost<'_> {
         #[cfg(test)]
         let _ = group;
         #[cfg(not(test))]
-        pg::game_dereference(self.owner, group.to_raw(), sim_world);
+        pg::game_dereference(self.owner, group, sim_world);
     }
     fn details(
         &mut self,
@@ -1066,7 +1059,7 @@ impl StorageAction {
 
 impl CastClass {
     pub(super) fn read_in(world: &crate::World, unit: UnitHandle, technology: i32) -> Option<Self> {
-        let caster = super::tech_cases::Caster::read_in(world, unit.raw_u64(), technology)?;
+        let caster = super::tech_cases::Caster::read_in(world, unit, technology)?;
         let class = caster.class?;
         class.handle.is_some().then_some(Self {
             index: i64::from(caster.index),
@@ -1100,8 +1093,7 @@ impl super::step::UnitStep<'_> {
         });
         // Count the attempt even on rejection. Charge only admitted casts,
         // before any conscription can change the caster or its owner.
-        super::player_stats::series(super::player_units::Roster::OwnerOf(UnitHandle::opt_u64(source)), 6)
-            .raise_in(self.world, 1);
+        super::player_stats::series(super::player_units::Roster::OwnerOf(source), 6).raise_in(self.world, 1);
         if matches!(&admission, Some(cast) if cast.accepted()) {
             if let Some(unit) = self.goal_unit() {
                 unit.complex.mPower = unit.complex.mPower.wrapping_sub(class.cost);
@@ -1194,17 +1186,15 @@ impl ExploreHost for OpHost<'_> {
             // resource type, remaining stock, space and reachability.
             let range =
                 read_unit_for(self.owner, unit, |_, u| super::unit_geom::line_of_sight(u).ceil() as i32 + 2, sim_world);
-            UnitHandle::from_u64(
-                ResourceSearch {
-                    unit: unit.raw_u64(),
-                    resource: 0,
-                    kind: super::world::RESOURCE_FOOD as u32,
-                    taken: &[],
-                    farms: false,
-                }
-                .around(self.owner, unit.raw_u64(), range, sim_world)
-                .0,
-            )
+            ResourceSearch {
+                unit: Some(unit),
+                resource: None,
+                kind: super::world::RESOURCE_FOOD as u32,
+                taken: &[],
+                farms: false,
+            }
+            .around(self.owner, Some(unit), range, sim_world)
+            .0
         }
         #[cfg(test)]
         {
@@ -1361,7 +1351,7 @@ impl crate::units::world::WorldHost for OpHost<'_> {
                 });
                 let (center, radius) = range.circle(&record);
                 let units = super::uu_ffi::units_in_radius_in(world, center, radius);
-                (record, units.into_iter().filter_map(UnitHandle::from_u64).collect())
+                (record, units)
             },
             sim_world,
         );
@@ -1375,7 +1365,7 @@ impl crate::units::world::WorldHost for OpHost<'_> {
         #[cfg(not(test))]
         {
             // Starting an action may replace the class.
-            super::uck_kinds::game::current_action(self.owner, unit.raw_u64(), true, sim_world);
+            super::uck_kinds::game::current_action(self.owner, Some(unit), true, sim_world);
         }
         #[cfg(test)]
         {
@@ -1464,18 +1454,11 @@ impl crate::units::world::GatheringHost for OpHost<'_> {
     }
     fn take_hit(&mut self, resource: Option<UnitHandle>, unit: UnitHandle, sim_world: &mut crate::World) {
         #[cfg(not(test))]
-        {
+        if let Some(resource) = resource {
             use super::cu_records::{FloatField, RecordQuery};
             let damage =
                 ee_base::math::um::lrintf(FloatField::Attack.live_in(self.owner, unit.into(), sim_world)) as i64;
-            super::eu_hit::game::run_take_hit(
-                self.owner,
-                (UnitHandle::opt_u64(resource), unit.raw_u64()),
-                damage,
-                0,
-                1,
-                sim_world,
-            );
+            super::eu_hit::game::run_take_hit(self.owner, (resource, Some(unit)), damage, 0, 1, sim_world);
         }
         #[cfg(test)]
         {
@@ -1493,7 +1476,7 @@ impl crate::units::world::GatheringHost for OpHost<'_> {
         let phase = if take {
             // Depletion may retire the worker or change its previous resource.
             #[cfg(not(test))]
-            super::eu_body::game::deplete_resource_in(self.owner, UnitHandle::opt_u64(resource), 1, sim_world);
+            super::eu_body::game::deplete_resource_in(self.owner, resource, 1, sim_world);
             GatherStep::Credit
         } else {
             GatherStep::Regrow
@@ -1533,11 +1516,9 @@ impl crate::units::world::GatheringHost for OpHost<'_> {
         let super::world::FishSearch { fish, kind, range } = search;
         #[cfg(not(test))]
         {
-            UnitHandle::from_u64(
-                ResourceSearch { unit: unit.raw_u64(), resource: fish, kind, taken: &[], farms: true }
-                    .around(self.owner, fish, range, sim_world)
-                    .0,
-            )
+            ResourceSearch { unit: Some(unit), resource: UnitHandle::from_u64(fish), kind, taken: &[], farms: true }
+                .around(self.owner, UnitHandle::from_u64(fish), range, sim_world)
+                .0
         }
         #[cfg(test)]
         {
@@ -1589,7 +1570,7 @@ impl OpHost<'_> {
 /// Recover saved transport links. A held unit can exist without a complex
 /// unit, which the save format treats differently from a missing unit.
 pub(super) fn saved_complex(world: &crate::World, id: u32) -> Option<UnitHandle> {
-    let unit = UnitHandle::from_raw(super::ffi::UnitLookup::Held.resolve_in(world, id))?;
+    let unit = super::ffi::UnitLookup::Held.resolve_in(world, id)?;
     crate::world::UnitView::from_world_handle(world, unit).expect("a unit handle").complex_key_in(world)
 }
 
@@ -1607,7 +1588,7 @@ pub(super) fn carrier_in(world: &crate::World, unit: UnitHandle, u: &crate::worl
         range: class.as_ref().map_or(0.0, |c| c.unload_range()),
         tile: (x as i32, y as i32),
         count: u.cargo_len() as u32,
-        first: UnitHandle::opt_u64(u.cargo_id(0).and_then(|id| world.units().key_of(id))),
+        first: u.cargo_id(0).and_then(|id| world.units().key_of(id)),
     }
 }
 
@@ -1723,8 +1704,7 @@ impl UnloadHost for OpHost<'_> {
         {
             use super::eu_more::UnitRecords;
             let mut host = super::uc_body::game::Game::for_owner(self.owner);
-            if let Some(charge) = carrier.unloading.run(&mut host, carrier.unit.raw_u64(), [tile.0, tile.1], sim_world)
-            {
+            if let Some(charge) = carrier.unloading.run(&mut host, Some(carrier.unit), [tile.0, tile.1], sim_world) {
                 return host.records.records(
                     |world| {
                         charge.apply_in(world);
@@ -1805,7 +1785,7 @@ impl LoadHost for OpHost<'_> {
             super::ucn_noted::can_load(
                 self.owner,
                 crate::units::unit_queries::UnitQueries { class: Some(class), unit: Some(container) },
-                unit.raw_u64(),
+                Some(unit),
                 sim_world,
             )
         });
@@ -1825,14 +1805,8 @@ impl LoadHost for OpHost<'_> {
     ) {
         #[cfg(not(test))]
         {
-            *out = super::ucn_noted::boarding_location(
-                self.owner,
-                unit.raw_u64(),
-                container.raw_u64(),
-                location,
-                *out,
-                sim_world,
-            );
+            *out =
+                super::ucn_noted::boarding_location(self.owner, Some(unit), Some(container), location, *out, sim_world);
         }
         #[cfg(test)]
         let _ = (unit, container, location, out);
@@ -1877,7 +1851,7 @@ impl LoadHost for OpHost<'_> {
             let [transport, passenger] = super::ucn_noted::rendezvous_tiles(
                 self.owner,
                 crate::units::unit_queries::UnitQueries { class, unit: container },
-                &raw_units(units),
+                units,
                 tiles.map(Into::into),
                 sim_world,
             );
@@ -1903,8 +1877,7 @@ impl LoadHost for OpHost<'_> {
             container,
             |world, u| {
                 let class = load_class_in(world, u);
-                let upgrade =
-                    super::tech_cases::garrison_upgrade(world, container.raw_u64(), class.garrison_technology);
+                let upgrade = super::tech_cases::garrison_upgrade(world, container, class.garrison_technology);
                 (class, upgrade)
             },
             sim_world,
@@ -2197,16 +2170,14 @@ impl BuildHost for OpHost<'_> {
     fn nearest_site(&mut self, unit: UnitHandle, sim_world: &crate::World) -> Option<UnitHandle> {
         #[cfg(not(test))]
         {
-            UnitHandle::from_u64(super::unit_queries::UnitQueries { unit: Some(unit), class: None }.inspect_link_for(
+            super::unit_queries::UnitQueries { unit: Some(unit), class: None }.inspect_link_for(
                 self.owner,
                 |world, record| {
-                    let player = record.and_then(|u| world.player_key(u.rts.mPlayer?));
-                    player.map_or(0, |player| {
-                        super::player_body::nearest_construction_site(world, player, unit.raw_u64())
-                    })
+                    let player = world.player_key(record?.rts.mPlayer?)?;
+                    super::player_body::nearest_construction_site(world, player, unit)
                 },
                 sim_world,
-            ))
+            )
         }
         #[cfg(test)]
         {
@@ -2329,6 +2300,30 @@ impl goal_obj::GoalMutation for GatherPath {
     }
 }
 
+/// Whether a worker is on its farm's tile, or within reach of another resource.
+pub(super) fn resource_in_reach(
+    world: &crate::World,
+    worker: &crate::world::UnitView<'_>,
+    resource: UnitHandle,
+) -> bool {
+    let farm = crate::world::UnitView::from_world_handle(world, resource)
+        .expect("a unit handle")
+        .class_in(world)
+        .is_some_and(|c| c.unit_type() == UNIT_TYPE_FARM);
+    if !farm {
+        return super::uu_direct::within_reach_in(world, Some(worker.key()), Some(resource), None);
+    }
+    let (x, y) = worker.tile_xy();
+    super::rec::MapSource::Order
+        .select(world)
+        .and_then(|map| map.tile(x, y))
+        .is_some_and(|tile| tile.has_unit(resource))
+}
+
+pub(super) fn is_naval_citizen(world: &crate::World, unit: &crate::world::UnitView<'_>) -> bool {
+    unit.class_in(world).is_some_and(|c| c.category() == CATEGORY_NAVAL_CITIZEN)
+}
+
 impl GatherHost for OpHost<'_> {
     fn gather_unit(&mut self, unit: Option<UnitHandle>, sim_world: &crate::World) -> GatherUnit {
         let Some(unit) = unit else { return GatherUnit::default() };
@@ -2369,16 +2364,8 @@ impl GatherHost for OpHost<'_> {
     ) -> Option<UnitHandle> {
         #[cfg(not(test))]
         {
-            UnitHandle::from_u64(
-                ResourceSearch {
-                    unit: unit.raw_u64(),
-                    resource: UnitHandle::opt_u64(resource),
-                    kind: kind as u32,
-                    taken: &raw_units(passed),
-                    farms: true,
-                }
-                .near_worker(self.owner, sim_world),
-            )
+            ResourceSearch { unit: Some(unit), resource, kind: kind as u32, taken: passed, farms: true }
+                .near_worker(self.owner, sim_world)
         }
         #[cfg(test)]
         {
@@ -2389,7 +2376,7 @@ impl GatherHost for OpHost<'_> {
     fn find_storage(&mut self, unit: UnitHandle, new: bool, sim_world: &mut crate::World) -> Option<UnitHandle> {
         #[cfg(not(test))]
         {
-            UnitHandle::from_u64(StorageRequest::Worker { any: new }.find(self.owner, unit.raw_u64(), sim_world))
+            StorageRequest::Worker { any: new }.find(self.owner, Some(unit), sim_world)
         }
         #[cfg(test)]
         {
@@ -2437,13 +2424,13 @@ impl GatherHost for OpHost<'_> {
             sim_world,
         );
         #[cfg(not(test))]
-        let found = StorageRequest::Released { command }.find(self.owner, unit.raw_u64(), sim_world);
+        let found = StorageRequest::Released { command }.find(self.owner, Some(unit), sim_world);
         #[cfg(test)]
         let found = {
             let _ = (unit, command);
-            0
+            None
         };
-        (found != u64::MAX).then(|| UnitHandle::from_u64(found))
+        Some(found)
     }
     fn gather_spot(
         &mut self,
@@ -2453,12 +2440,7 @@ impl GatherHost for OpHost<'_> {
     ) -> Option<[f32; 3]> {
         // EEGatherFindSpot (gather_spot.rs; the goal host's case once)
         #[cfg(not(test))]
-        return crate::units::gather_spot::game_find_spot(
-            self.owner,
-            unit.raw_u64(),
-            UnitHandle::opt_u64(resource),
-            sim_world,
-        );
+        return crate::units::gather_spot::game_find_spot(self.owner, unit, resource, sim_world);
         #[cfg(test)]
         {
             let _ = (unit, resource);
@@ -2531,21 +2513,7 @@ impl GatherHost for OpHost<'_> {
         let (result, naval) = read_unit_for(
             self.owner,
             unit,
-            |world, u| {
-                let resource = crate::world::UnitView::from_world_handle(world, resource).expect("a unit handle");
-                let farm = resource.class_in(world).is_some_and(|c| c.unit_type() == UNIT_TYPE_FARM);
-                let occupied = farm.then(|| {
-                    let (x, y) = u.tile_xy();
-                    super::rec::MapSource::Order
-                        .select(world)
-                        .and_then(|map| map.tile(x, y))
-                        .is_some_and(|tile| tile.has_unit(resource.key()))
-                });
-                let reached = occupied.unwrap_or_else(|| {
-                    super::uu_direct::within_reach_in(world, Some(unit), UnitHandle::from_u64(resource.handle()), None)
-                });
-                (reached, u.class_in(world).is_some_and(|c| c.category() == CATEGORY_NAVAL_CITIZEN))
-            },
+            |world, u| (resource_in_reach(world, u, resource), is_naval_citizen(world, u)),
             sim_world,
         );
         if result && !naval {
@@ -2586,12 +2554,7 @@ impl GatherHost for OpHost<'_> {
     fn accessible(&mut self, unit: UnitHandle, resource: Option<UnitHandle>, sim_world: &crate::World) -> bool {
         // EEGatherAccessible (gather_spot.rs; the goal host's case once)
         #[cfg(not(test))]
-        return crate::units::gather_spot::game_accessible(
-            self.owner,
-            unit.raw_u64(),
-            UnitHandle::opt_u64(resource),
-            sim_world,
-        );
+        return crate::units::gather_spot::game_accessible(self.owner, unit, resource, sim_world);
         #[cfg(test)]
         {
             let _ = (unit, resource);
@@ -2991,14 +2954,14 @@ impl crate::units::gather_world::GatherWorldHost for OpHost<'_> {
         {
             use super::gather_world::{NEAR_BUILDING_KIND, NEAR_BUILDING_RANGE};
             let (nearest, taken) = ResourceSearch {
-                unit: search.worker.raw_u64(),
-                resource: 0,
+                unit: Some(search.worker),
+                resource: None,
                 kind: NEAR_BUILDING_KIND as u32,
-                taken: &raw_units(taken),
+                taken,
                 farms: false,
             }
-            .around(self.owner, UnitHandle::opt_u64(search.storage), NEAR_BUILDING_RANGE, sim_world);
-            (UnitHandle::from_u64(nearest), taken.and_then(UnitHandle::from_u64))
+            .around(self.owner, search.storage, NEAR_BUILDING_RANGE, sim_world);
+            (nearest, taken)
         }
         #[cfg(test)]
         {
@@ -3046,31 +3009,21 @@ mod work_site_tests {
             world.units_mut().name(&mut unit);
             goals::grow_unit_goal_queues(&mut unit, 1);
             unit.owned_goal_queue_mut(0).unwrap().goals.clone_from(&queue);
-            let (_, handle) = world.units_mut().insert(unit, true);
+            let (_, handle) = world.units_mut().insert_unit(unit, true);
             cases.push((handle, queue, other));
         }
         let session = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
         let table = EeUnitsGoalHost::default();
         let mut host = OpHost::with_owner(&table, &session);
         for (handle, queue, expected) in cases {
-            assert_eq!(
-                host.owner.update(|sim_world| host.goal_queue_len(UnitHandle::from_u64(handle).unwrap(), sim_world)),
-                queue.len() as i64
-            );
+            assert_eq!(host.owner.update(|sim_world| host.goal_queue_len(handle, sim_world)), queue.len() as i64);
             (&session as &dyn crate::world::game_hooks::GameWorld)
                 .update(|sim_world| {
                     crate::units::rec::with_world_unit_in(
                         &session,
                         handle,
                         |world, _, u| {
-                            assert_eq!(
-                                crate::units::build::other_goal_queued(
-                                    world,
-                                    UnitHandle::from_u64(handle).unwrap(),
-                                    current
-                                ),
-                                expected
-                            );
+                            assert_eq!(crate::units::build::other_goal_queued(world, handle, current), expected);
                             assert_eq!(u.owned_goal_queue(0).unwrap().goals, queue);
                         },
                         sim_world,
@@ -3097,7 +3050,7 @@ mod work_site_tests {
             goals::grow_unit_goal_queues(&mut unit, 2);
             unit.owned_goal_queue_mut(0).unwrap().goals.push(Some(another));
             unit.owned_goal_queue_mut(1).unwrap().goals.clone_from(&queue);
-            let (_, handle) = world.units_mut().insert(unit, true);
+            let (_, handle) = world.units_mut().insert_unit(unit, true);
             cases.push((handle, queue, kind));
         }
         let session = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
@@ -3106,12 +3059,7 @@ mod work_site_tests {
         use super::super::load::Replacement;
         let (old, new) = (cases[0].0, cases[1].0);
         assert_eq!(
-            host.owner.update(|sim_world| host.replacement(
-                UnitHandle::from_u64(old).unwrap(),
-                UnitHandle::from_u64(new),
-                None,
-                sim_world
-            )),
+            host.owner.update(|sim_world| host.replacement(old, Some(new), None, sim_world)),
             Replacement::SamePlayer
         );
         for (handle, queue, kind) in cases {
@@ -3121,21 +3069,11 @@ mod work_site_tests {
                 Replacement::SamePlayer
             };
             assert_eq!(
-                host.owner.update(|sim_world| host.replacement(
-                    UnitHandle::from_u64(old).unwrap(),
-                    UnitHandle::from_u64(new),
-                    Some(UnitHandle::from_u64(handle).unwrap()),
-                    sim_world
-                )),
+                host.owner.update(|sim_world| host.replacement(old, Some(new), Some(handle), sim_world)),
                 expected
             );
             assert_eq!(
-                host.owner.update(|sim_world| host.replacement(
-                    UnitHandle::from_u64(old).unwrap(),
-                    UnitHandle::from_u64(new),
-                    None,
-                    sim_world
-                )),
+                host.owner.update(|sim_world| host.replacement(old, Some(new), None, sim_world)),
                 Replacement::SamePlayer
             );
             assert_eq!(
@@ -3160,24 +3098,24 @@ mod work_site_tests {
         u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         u.complex.mNumBuilders = i32::MAX;
         u.complex.mTargetSearchTimer = -1;
-        let (key, unit) = world.units_mut().insert(u, false);
+        let (key, unit) = world.units_mut().insert_unit(u, false);
         let owner = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
         let table = EeUnitsGoalHost::default();
         let mut host = OpHost::with_owner(&table, &owner);
-        host.count_builder(UnitHandle::from_u64(unit).unwrap(), BuilderChange::Join);
+        host.count_builder(unit, BuilderChange::Join);
         let mut destination = crate::units::location::EeUnitsLocationGoal {
             location: [40., 5., 0.],
             forced_move: true,
             ..Default::default()
         };
-        host.owner.update(|sim_world| host.start_location(UnitHandle::from_u64(unit).unwrap(), destination, sim_world));
+        host.owner.update(|sim_world| host.start_location(unit, destination, sim_world));
         host.owner.inspect(|w| {
             let c = &w.units().get(key).unwrap().complex;
             assert_eq!(c.mNumBuilders, i32::MIN);
             assert_eq!(c.mTargetSearchTimer, -1);
         });
         destination.forced_move = false;
-        host.owner.update(|sim_world| host.start_location(UnitHandle::from_u64(unit).unwrap(), destination, sim_world));
+        host.owner.update(|sim_world| host.start_location(unit, destination, sim_world));
         assert_eq!(host.owner.inspect(|w| w.units().get(key).unwrap().complex.mTargetSearchTimer), 0);
     }
 
@@ -3192,20 +3130,20 @@ mod work_site_tests {
         unit.complex.mGoalState = Some(replacement);
         unit.complex.mProductionTime = 50;
         unit.complex.mNumBuilders = 0;
-        let (key, handle) = world.units_mut().insert(unit, false);
+        let (key, handle) = world.units_mut().insert_unit(unit, false);
         let owner = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
         let table = EeUnitsGoalHost::default();
         let mut host = OpHost::with_owner(&table, &owner);
-        assert!(!host.finish_production(UnitHandle::from_u64(handle).unwrap(), original));
-        host.count_builder(UnitHandle::from_u64(handle).unwrap(), BuilderChange::Leave);
-        host.count_builder(UnitHandle::from_u64(handle).unwrap(), BuilderChange::Join);
+        assert!(!host.finish_production(handle, original));
+        host.count_builder(handle, BuilderChange::Leave);
+        host.count_builder(handle, BuilderChange::Join);
         host.owner.inspect(|world| {
             let c = &world.units().get(key).unwrap().complex;
             assert_eq!(c.mProductionTime, 0);
             assert_eq!(c.mGoalState, Some(replacement));
             assert_eq!(c.mNumBuilders, 1);
         });
-        assert!(host.finish_production(UnitHandle::from_u64(handle).unwrap(), replacement));
+        assert!(host.finish_production(handle, replacement));
     }
 
     #[test]
@@ -3213,10 +3151,10 @@ mod work_site_tests {
         let mut world = crate::World::new();
         let mut unit = Box::new(crate::world::Unit::new(true));
         unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-        let (key, handle) = world.units_mut().insert(unit, false);
+        let (key, handle) = world.units_mut().insert_unit(unit, false);
         let before = world.units().holders(key).unwrap();
-        world.unit_ids.register(9, handle as usize);
-        assert!(world.unit_ids.unregister(9, handle as usize));
+        world.unit_ids.register(9, handle);
+        assert!(world.unit_ids.unregister(9, handle));
         let session = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
         let table = EeUnitsGoalHost::default();
         let mut host = OpHost::with_owner(&table, &session);
@@ -3224,29 +3162,17 @@ mod work_site_tests {
         host.owner.update(|world| {
             assert_eq!(goal_obj::retain_saved(world, 9, UnitLookup::Live), None);
             assert_eq!(world.units().holders(key), Some(before));
-            assert_eq!(goal_obj::retain_saved(world, 9, UnitLookup::Held), UnitHandle::from_u64(handle));
+            assert_eq!(goal_obj::retain_saved(world, 9, UnitLookup::Held), Some(handle));
             assert_eq!(world.units().holders(key), Some(before + 1));
         });
-        assert_eq!(
-            host.owner.inspect(|w| super::super::explore::area_bounds(w, UnitHandle::from_u64(handle).unwrap())),
-            None
-        );
-        assert!(host.owner.inspect(|w| crate::units::explore::screened(
-            w,
-            UnitHandle::from_u64(handle).unwrap(),
-            (3, 4),
-            false
-        )));
+        assert_eq!(host.owner.inspect(|w| super::super::explore::area_bounds(w, handle)), None);
+        assert!(host.owner.inspect(|w| crate::units::explore::screened(w, handle, (3, 4), false)));
         let mut expected =
             ee_base::random::LcgRandom { seed: host.owner.inspect(|w| w.gameplay_seed()), ..Default::default() };
         expected.generate_int(0, -1);
         expected.generate_int(0, -1);
         assert_eq!(
-            host.owner.update(|sim_world| host.fallback(
-                UnitHandle::from_u64(handle).unwrap(),
-                &mut Default::default(),
-                sim_world
-            )),
+            host.owner.update(|sim_world| host.fallback(handle, &mut Default::default(), sim_world)),
             Some((-2, 0))
         );
         assert_eq!(host.owner.inspect(|w| w.gameplay_seed()), expected.seed);
@@ -3257,18 +3183,14 @@ mod work_site_tests {
         let mut world = crate::World::new();
         let mut unit = Box::new(crate::world::Unit::new(true));
         unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-        let (key, handle) = world.units_mut().insert(unit, false);
+        let (key, handle) = world.units_mut().insert_unit(unit, false);
         world.restore_gameplay_seed(27);
         world.observe_draws(move |_, world| assert!(world.units().get(key).is_some()));
         let store = std::rc::Rc::new(crate::world::game_hooks::WorldStore::new(world));
         let table = EeUnitsGoalHost::default();
         let mut host = OpHost::with_owner(&table, store.as_ref());
         assert_eq!(
-            host.owner.update(|sim_world| host.fallback(
-                UnitHandle::from_u64(handle).unwrap(),
-                &mut Default::default(),
-                sim_world
-            )),
+            host.owner.update(|sim_world| host.fallback(handle, &mut Default::default(), sim_world)),
             Some((-2, 0))
         );
         let mut expected = ee_base::random::URandom::new(27);
@@ -3291,12 +3213,12 @@ mod work_site_tests {
         row.fields.mUnitType = 42;
         world.unit_classes_mut().insert(class, row);
         farm.unit.mUnitClass = Some(class);
-        let (_, farm) = world.units_mut().insert(farm, false);
+        let (_, farm) = world.units_mut().insert_unit(farm, false);
         let mut worker = Box::new(Unit::new(true));
         worker.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         worker.rts.mTileX = 3;
         worker.rts.mTileY = 4;
-        let (_, worker) = world.units_mut().insert(worker, false);
+        let (_, worker) = world.units_mut().insert_unit(worker, false);
         let mut map = Box::new(Map::new(1.));
         map.rts.mSize = 8;
         map.reserve_tiles(2);
@@ -3305,53 +3227,21 @@ mod work_site_tests {
             let (tile, _) = map.take_next_tile(0.).unwrap();
             map.set_grid_slot(3, y, Some(tile));
         }
-        map.tile_mut(3, 4).unwrap().add_unit_raw(crate::ids::UnitHandle::from_u64(farm).unwrap());
+        map.tile_mut(3, 4).unwrap().add_unit_raw(farm);
         world.install_map(map);
         let session = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
         let table = EeUnitsGoalHost::default();
         let mut host = OpHost::with_owner(&table, &session);
         // During loading the map alone cannot supply gameplay records.
-        assert!(host.owner.inspect(|w| crate::units::explore::screened(
-            w,
-            UnitHandle::from_u64(worker).unwrap(),
-            (3, 4),
-            false
-        )));
-        assert!(!host.owner.update(|sim_world| host.at_resource(
-            UnitHandle::from_u64(worker).unwrap(),
-            UnitHandle::from_u64(farm).unwrap(),
-            sim_world
-        )));
+        assert!(host.owner.inspect(|w| crate::units::explore::screened(w, worker, (3, 4), false)));
+        assert!(!host.owner.update(|sim_world| host.at_resource(worker, farm, sim_world)));
         host.owner.update(|w| w.set_standalone_rate(10, 1.));
-        assert!(!host.owner.inspect(|w| crate::units::explore::screened(
-            w,
-            UnitHandle::from_u64(worker).unwrap(),
-            (3, 4),
-            false
-        )));
-        assert!(host.owner.inspect(|w| crate::units::explore::screened(
-            w,
-            UnitHandle::from_u64(worker).unwrap(),
-            (3, 4),
-            true
-        )));
-        assert!(host.owner.inspect(|w| crate::units::explore::screened(
-            w,
-            UnitHandle::from_u64(worker).unwrap(),
-            (3, 3),
-            false
-        )));
-        assert!(host.owner.update(|sim_world| host.at_resource(
-            UnitHandle::from_u64(worker).unwrap(),
-            UnitHandle::from_u64(farm).unwrap(),
-            sim_world
-        )));
+        assert!(!host.owner.inspect(|w| crate::units::explore::screened(w, worker, (3, 4), false)));
+        assert!(host.owner.inspect(|w| crate::units::explore::screened(w, worker, (3, 4), true)));
+        assert!(host.owner.inspect(|w| crate::units::explore::screened(w, worker, (3, 3), false)));
+        assert!(host.owner.update(|sim_world| host.at_resource(worker, farm, sim_world)));
         host.owner.update(|w| w.units_mut().get_by_handle_mut(worker).unwrap().rts.mTileY = 3);
-        assert!(!host.owner.update(|sim_world| host.at_resource(
-            UnitHandle::from_u64(worker).unwrap(),
-            UnitHandle::from_u64(farm).unwrap(),
-            sim_world
-        )));
+        assert!(!host.owner.update(|sim_world| host.at_resource(worker, farm, sim_world)));
     }
 
     #[test]
@@ -3363,9 +3253,8 @@ mod work_site_tests {
             caster.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
             caster.complex.mCurrentPhysicsAction = 6;
             caster.complex.mCommand = Some(crate::units::script::fixture_command(&mut world, kind));
-            let (key, unit) = world.units_mut().insert(caster, true);
-            let action = BeginCastStep { unit: UnitHandle::from_u64(unit).unwrap(), goal: GoalId::fixture(1) }
-                .prepare_in(&mut world);
+            let (key, unit) = world.units_mut().insert_unit(caster, true);
+            let action = BeginCastStep { unit, goal: GoalId::fixture(1) }.prepare_in(&mut world);
             assert_eq!(action.is_some(), kind != 0);
             assert_eq!(world.units().get(key).unwrap().complex.mCurrentPhysicsAction, expected);
         }
@@ -3377,7 +3266,7 @@ mod work_site_tests {
         let mut unit = Box::new(crate::world::Unit::new(true));
         unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         unit.complex.mPower = 9;
-        let (key, handle) = world.units_mut().insert(unit, false);
+        let (key, handle) = world.units_mut().insert_unit(unit, false);
         let admission = super::super::step::UnitStep::for_tick(&mut world, handle)
             .cast_after_animation(super::super::calamity::EMPTY);
         assert!(admission.is_none());
@@ -3395,27 +3284,27 @@ mod work_site_tests {
         world.set_player(owner, payer);
         let mut paying_unit = Box::new(crate::world::Unit::new(true));
         paying_unit.rts.mPlayer = Some(owner);
-        let (_, unit) = world.units_mut().insert(paying_unit, false);
+        let (_, unit) = world.units_mut().insert_unit(paying_unit, false);
         let mut victim = Box::new(crate::world::Unit::new(true));
         victim.rts.mUnitID = 0x206;
-        let (_, target) = world.units_mut().insert(victim, false);
+        let (_, target) = world.units_mut().insert_unit(victim, false);
         let cast = |kind, target| {
             PendingCast {
                 class: 17,
                 caster: 0x104,
-                payer: UnitHandle::from_u64(unit),
+                payer: Some(unit),
                 target: CastAim::from_goal(kind, target, (30, -31)),
             }
             .resolve(&world)
         };
         let expected = CastOrder { class: 17, caster: 0x104, player: 3, target: CastTarget::Unit(0x206) };
-        assert_eq!(cast(3, UnitHandle::from_u64(target)), expected);
+        assert_eq!(cast(3, Some(target)), expected);
         assert_eq!(cast(2, None), CastOrder { target: CastTarget::Location(30, -31), ..expected });
         assert_eq!(cast(1, None), CastOrder { target: CastTarget::Global, ..expected });
         let class = world.unit_classes_mut().insert(crate::ids::ClassId::new(5), crate::world::UnitClass::new());
-        assert!(replacement_for(&world, UnitHandle::from_u64(unit).unwrap(), -1).is_none());
-        let request = replacement_for(&world, UnitHandle::from_u64(unit).unwrap(), 5).unwrap();
-        assert_eq!((request.unit, request.class, request.player), (UnitHandle::from_u64(unit), Some(class), 3));
+        assert!(replacement_for(&world, unit, -1).is_none());
+        let request = replacement_for(&world, unit, 5).unwrap();
+        assert_eq!((request.unit, request.class, request.player), (Some(unit), Some(class), 3));
     }
 
     #[test]
@@ -3437,27 +3326,22 @@ mod work_site_tests {
         worker.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         worker.rts.mPlayer = Some(owner);
         worker.complex.mCommand = Some(crate::units::script::fixture_command(&mut world, ACTION_FIND_NEW_STORAGE));
-        let (_, unit) = world.units_mut().insert(worker, true);
-        let next = |world: &crate::World, command| {
-            StorageRequest::Released { command }.resolve(world, UnitHandle::from_u64(unit))
-        };
+        let (_, unit) = world.units_mut().insert_unit(worker, true);
+        let next = |world: &crate::World, command| StorageRequest::Released { command }.resolve(world, Some(unit));
         assert_eq!(
-            StorageRequest::Worker { any: false }.resolve(&world, UnitHandle::from_u64(unit)),
+            StorageRequest::Worker { any: false }.resolve(&world, Some(unit)),
             StorageAction::Search(None, false)
         );
         assert_eq!(
             StorageRequest::Dispatched { class: Some(UnitClassHandle::fixture(73)), any: true }
-                .resolve(&world, UnitHandle::from_u64(unit)),
+                .resolve(&world, Some(unit)),
             StorageAction::Search(Some(UnitClassHandle::fixture(73)), true)
         );
         assert_eq!(next(&world, ACTION_FIND_STORAGE), StorageAction::Search(None, true));
-        world.groups_mut().get_mut(group).unwrap().units.push(crate::ids::UnitHandle::from_u64(unit).unwrap());
+        world.groups_mut().get_mut(group).unwrap().units.push(unit);
         assert_eq!(next(&world, ACTION_FIND_STORAGE), StorageAction::Clear(group));
         // A group callback may reselect units. Never clear the group twice.
-        assert_eq!(
-            StorageRequest::Cleared.resolve(&world, UnitHandle::from_u64(unit)),
-            StorageAction::Search(None, true)
-        );
+        assert_eq!(StorageRequest::Cleared.resolve(&world, Some(unit)), StorageAction::Search(None, true));
         assert_eq!(next(&world, 0), StorageAction::Search(None, true));
         world.player_mut(owner).unwrap().kind.mKind = EeUnitsPlayerKindTag::Human;
         assert_eq!(next(&world, ACTION_FIND_NEW_STORAGE), StorageAction::Search(None, true));
@@ -3475,15 +3359,12 @@ mod work_site_tests {
             goal,
             crate::world::GoalKind::Load(crate::units::load::Load::empty(GOAL_LOAD_TRANSPORT).into()),
         );
-        let (key, handle) = world.units_mut().insert(unit, true);
+        let (key, handle) = world.units_mut().insert_unit(unit, true);
         world.restore_gameplay_seed(8000);
         let session = std::sync::Arc::new(crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world)));
         let table = EeUnitsGoalHost::default();
         let mut host = OpHost::with_owner(&table, session.as_ref());
-        assert!(host
-            .owner
-            .update(|sim_world| host.loading_action(goal, UnitHandle::from_u64(handle).unwrap(), sim_world))
-            .is_none());
+        assert!(host.owner.update(|sim_world| host.loading_action(goal, handle, sim_world)).is_none());
         {
             let mut world = session.0.try_lock().unwrap();
             assert_eq!(world.gameplay_seed(), 8000);
@@ -3491,7 +3372,7 @@ mod work_site_tests {
             world.units_mut().get_mut(key).unwrap().complex.mAnimation = 0;
         }
         assert!(matches!(
-            host.owner.update(|sim_world| host.loading_action(goal, UnitHandle::from_u64(handle).unwrap(), sim_world)),
+            host.owner.update(|sim_world| host.loading_action(goal, handle, sim_world)),
             Some(crate::units::load::LoadingAction::Animate(8))
         ));
         let after_one = ee_base::random::URandom::new(8000).next_in_series();
@@ -3507,7 +3388,7 @@ mod work_site_tests {
             });
         });
         assert!(matches!(
-            host.owner.update(|sim_world| host.loading_action(goal, UnitHandle::from_u64(handle).unwrap(), sim_world)),
+            host.owner.update(|sim_world| host.loading_action(goal, handle, sim_world)),
             Some(crate::units::load::LoadingAction::Animate(7))
         ));
         assert_eq!(host.owner.inspect(|world| world.gameplay_seed()), after_one);
@@ -3528,24 +3409,20 @@ mod work_site_tests {
         target.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_UNIT;
         target.unit.mUnitClass = Some(class);
         target.unit.mResourceType = 3;
-        let (_, target) = world.units_mut().insert(target, false);
+        let (_, target) = world.units_mut().insert_unit(target, false);
         let mut worker = Box::new(crate::world::Unit::new(true));
         worker.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         worker.complex.mSight = 7.;
         worker.complex.mCurrentPhysicsAction = 6;
-        let (key, worker) = world.units_mut().insert(worker, false);
+        let (key, worker) = world.units_mut().insert_unit(worker, false);
         let goal = world.goals_mut().alloc(gather::GOAL_GATHER, false, 0);
         let session = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
         let table = EeUnitsGoalHost::default();
         let mut host = OpHost::with_owner(&table, &session);
-        assert!(matches!(
-            host.owner.update(|sim_world| host.naval_start(UnitHandle::from_u64(worker).unwrap(), goal, sim_world)),
-            NavalAction::Idle
-        ));
-        gather::Edit::Resource(Held::Object(UnitHandle::from_u64(target).unwrap()))
-            .apply_in(session.0.lock().unwrap().goals_mut(), goal);
+        assert!(matches!(host.owner.update(|sim_world| host.naval_start(worker, goal, sim_world)), NavalAction::Idle));
+        gather::Edit::Resource(Held::Object(target)).apply_in(session.0.lock().unwrap().goals_mut(), goal);
         assert!(
-            matches!(host.owner.update(|sim_world| host.naval_start(UnitHandle::from_u64(worker).unwrap(), goal, sim_world)), NavalAction::FindFish(crate::units::world::FishSearch { fish, kind: 3, range: 35 }) if fish == target)
+            matches!(host.owner.update(|sim_world| host.naval_start(worker, goal, sim_world)), NavalAction::FindFish(crate::units::world::FishSearch { fish, kind: 3, range: 35 }) if fish == target.raw_u64())
         );
         assert_eq!(session.0.lock().unwrap().units().get(key).unwrap().complex.mCurrentPhysicsAction, 6);
     }
@@ -3556,13 +3433,12 @@ mod work_site_tests {
         let mut world = crate::World::new();
         let mut worker = Box::new(crate::world::Unit::new(true));
         worker.rts.mObjectKind.mValue = super::super::kinds::EE_OBJECT_COMPLEX_UNIT;
-        let (key, worker) = world.units_mut().insert(worker, false);
+        let (key, worker) = world.units_mut().insert_unit(worker, false);
         let mut resource = Box::new(crate::world::Unit::new(false));
         resource.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_UNIT;
-        let (_, resource) = world.units_mut().insert(resource, false);
+        let (_, resource) = world.units_mut().insert_unit(resource, false);
         let goal = world.goals_mut().alloc(crate::units::gather::GOAL_GATHER, false, 0);
-        crate::units::gather::Edit::Resource(Held::Object(UnitHandle::from_u64(resource).unwrap()))
-            .apply_in(world.goals_mut(), goal);
+        crate::units::gather::Edit::Resource(Held::Object(resource)).apply_in(world.goals_mut(), goal);
         world.restore_gameplay_seed(8000);
         world.observe_draws(move |_, world| {
             assert_eq!(world.units().get(key).unwrap().complex.mCurrentPhysicsAction, 4);
@@ -3570,9 +3446,7 @@ mod work_site_tests {
         let session = std::sync::Arc::new(crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world)));
         let table = EeUnitsGoalHost::default();
         let mut host = OpHost::with_owner(&table, session.as_ref());
-        let NavalAction::Wait(draw) =
-            host.owner.update(|sim_world| host.naval_start(UnitHandle::from_u64(worker).unwrap(), goal, sim_world))
-        else {
+        let NavalAction::Wait(draw) = host.owner.update(|sim_world| host.naval_start(worker, goal, sim_world)) else {
             panic!("worker must wait")
         };
         let mut expected = ee_base::random::URandom::new(8000);
@@ -3587,30 +3461,19 @@ mod work_site_tests {
         let mut worker = Box::new(crate::world::Unit::new(true));
         worker.rts.mObjectKind.mValue = super::super::kinds::EE_OBJECT_COMPLEX_UNIT;
         worker.complex.mAnimation = 11;
-        let (_, worker) = world.units_mut().insert(worker, false);
+        let (_, worker) = world.units_mut().insert_unit(worker, false);
         let mut animal = Box::new(crate::world::Unit::new(false));
         animal.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_UNIT;
         animal.unit.mHitPoints = 4;
         animal.unit.mResourceType = 2;
-        let (key, animal) = world.units_mut().insert(animal, false);
+        let (key, animal) = world.units_mut().insert_unit(animal, false);
         let session = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
         let table = EeUnitsGoalHost::default();
         let mut host = OpHost::with_owner(&table, &session);
-        let before = host.owner.update(|sim_world| {
-            host.harvest(UnitHandle::from_u64(worker).unwrap(), UnitHandle::from_u64(animal), sim_world)
-        });
+        let before = host.owner.update(|sim_world| host.harvest(worker, Some(animal), sim_world));
         assert_eq!((before.animation, before.hit_points, before.resource_type), (11, 4, 2));
         host.owner.update(|w| w.units_mut().get_mut(key).unwrap().unit.mHitPoints = 0);
-        assert_eq!(
-            host.owner
-                .update(|sim_world| host.harvest(
-                    UnitHandle::from_u64(worker).unwrap(),
-                    UnitHandle::from_u64(animal),
-                    sim_world
-                ))
-                .hit_points,
-            0
-        );
+        assert_eq!(host.owner.update(|sim_world| host.harvest(worker, Some(animal), sim_world)).hit_points, 0);
     }
 
     #[test]
@@ -3631,7 +3494,7 @@ mod work_site_tests {
         passenger.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         passenger.unit.mHitPoints = 0;
         passenger.unit.mUnitClass = Some(citizen_id);
-        let (first, passenger) = world.units_mut().insert(passenger, true);
+        let (first, passenger) = world.units_mut().insert_unit(passenger, true);
         let mut ship = Box::new(Unit::new(true));
         ship.rts.mObjectKind.mValue = super::super::kinds::EE_OBJECT_COMPLEX_UNIT;
         ship.rts.mTileX = -7;
@@ -3639,85 +3502,45 @@ mod work_site_tests {
         ship.unit.mUnitClass = Some(ship_id);
         ship.unit.mHitPoints = 1;
         ship.complex.mCargo.push(Some(first));
-        let (key, unit) = world.units_mut().insert(ship, true);
+        let (key, unit) = world.units_mut().insert_unit(ship, true);
         world.units_mut().get_mut(first).unwrap().unit.mComplexUnit = Some(key);
-        world.unit_ids.register(11, passenger as usize);
+        world.unit_ids.register(11, passenger);
         let session = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
         let table = EeUnitsGoalHost::default();
         let mut host = OpHost::with_owner(&table, &session);
-        assert!(host.owner.update(|sim_world| host.carried(
-            UnitHandle::from_u64(unit).unwrap(),
-            UnitHandle::from_u64(passenger).unwrap(),
-            false,
-            sim_world
-        )));
-        assert!(host.owner.update(|sim_world| host.carried(
-            UnitHandle::from_u64(unit).unwrap(),
-            UnitHandle::from_u64(passenger).unwrap(),
-            true,
-            sim_world
-        )));
-        assert!(!host.owner.update(|sim_world| host.carried(
-            UnitHandle::from_u64(passenger).unwrap(),
-            UnitHandle::from_u64(unit).unwrap(),
-            false,
-            sim_world
-        )));
+        assert!(host.owner.update(|sim_world| host.carried(unit, passenger, false, sim_world)));
+        assert!(host.owner.update(|sim_world| host.carried(unit, passenger, true, sim_world)));
+        assert!(!host.owner.update(|sim_world| host.carried(passenger, unit, false, sim_world)));
         let holders = host.owner.inspect(|w| w.units().holders(key).unwrap());
         let restored = restore_carrier_in(&mut session.0.lock().unwrap(), 11).unwrap();
-        assert_eq!((restored.unit, restored.range), (UnitHandle::from_u64(unit).unwrap(), 3.25));
+        assert_eq!((restored.unit, restored.range), (unit, 3.25));
         assert!(restore_carrier_in(&mut session.0.lock().unwrap(), 12).is_none());
         assert_eq!(host.owner.inspect(|w| w.units().holders(key)), Some(holders + 1));
-        assert_eq!(
-            host.owner.update(|sim_world| host.transport_class(UnitHandle::from_u64(unit).unwrap(), sim_world)),
-            Some(ship_class)
-        );
-        let before = host.owner.update(|sim_world| host.carrier(UnitHandle::from_u64(unit).unwrap(), sim_world));
+        assert_eq!(host.owner.update(|sim_world| host.transport_class(unit, sim_world)), Some(ship_class));
+        let before = host.owner.update(|sim_world| host.carrier(unit, sim_world));
         assert_eq!(before.unloading, super::super::ucx_transports::UnloadPlan::Transport { tower: false });
         assert_eq!(
             (before.unit, before.class, before.first, before.count),
-            (UnitHandle::from_u64(unit).unwrap(), Some(ship_class), passenger, 1)
+            (unit, Some(ship_class), Some(passenger), 1)
         );
         assert_eq!(
             (before.range, before.kind, before.teleporter),
             (3.25, super::super::unload::TRANSPORT_CLASS, false)
         );
-        assert_eq!(
-            host.owner.update(|sim_world| host.departure(UnitHandle::from_u64(unit).unwrap(), sim_world)),
-            Departure::Recalculate
-        );
+        assert_eq!(host.owner.update(|sim_world| host.departure(unit, sim_world)), Departure::Recalculate);
         let mut tiles = [(0, 0); 2];
-        host.owner.update(|sim_world| {
-            host.rendezvous_tiles(
-                UnitHandle::from_u64(unit),
-                &[UnitHandle::from_u64(passenger).unwrap()],
-                true,
-                &mut tiles,
-                sim_world,
-            )
-        });
+        host.owner.update(|sim_world| host.rendezvous_tiles(Some(unit), &[passenger], true, &mut tiles, sim_world));
         assert_eq!(tiles, [(-7, 31); 2]);
         host.owner.update(|world| {
             let ship = world.units_mut().get_mut(key).unwrap();
             ship.complex.mCargo.clear();
             ship.unit.mUnitClass = Some(citizen_id);
         });
-        assert!(!host.owner.update(|sim_world| host.carried(
-            UnitHandle::from_u64(unit).unwrap(),
-            UnitHandle::from_u64(passenger).unwrap(),
-            false,
-            sim_world
-        )));
-        assert_eq!(
-            host.owner.update(|sim_world| host.transport_class(UnitHandle::from_u64(unit).unwrap(), sim_world)),
-            None
-        );
-        assert_eq!(
-            host.owner.update(|sim_world| host.departure(UnitHandle::from_u64(unit).unwrap(), sim_world)),
-            Departure::Empty
-        );
-        let after = host.owner.update(|sim_world| host.carrier(UnitHandle::from_u64(unit).unwrap(), sim_world));
-        assert_eq!((after.count, after.first, after.kind), (0, 0, 0));
+        assert!(!host.owner.update(|sim_world| host.carried(unit, passenger, false, sim_world)));
+        assert_eq!(host.owner.update(|sim_world| host.transport_class(unit, sim_world)), None);
+        assert_eq!(host.owner.update(|sim_world| host.departure(unit, sim_world)), Departure::Empty);
+        let after = host.owner.update(|sim_world| host.carrier(unit, sim_world));
+        assert_eq!((after.count, after.first, after.kind), (0, None, 0));
     }
 
     #[test]
@@ -3731,18 +3554,15 @@ mod work_site_tests {
         let mut unit = Box::new(crate::world::Unit::new(true));
         unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         unit.unit.mUnitClass = Some(id);
-        let (key, handle) = world.units_mut().insert(unit, true);
+        let (key, handle) = world.units_mut().insert_unit(unit, true);
         let session = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
         let table = EeUnitsGoalHost::default();
         let mut host = OpHost::with_owner(&table, &session);
         assert_eq!(host.owner.update(|sim_world| host.load_class(None, sim_world)), LoadClass::default());
-        let initial = host.owner.update(|sim_world| host.load_class(UnitHandle::from_u64(handle), sim_world));
+        let initial = host.owner.update(|sim_world| host.load_class(Some(handle), sim_world));
         assert_eq!((initial.transport_capacity, initial.load_range), (15, 3.5));
         host.owner.update(|world| world.units_mut().get_mut(key).unwrap().unit.mUnitClass = None);
-        assert_eq!(
-            host.owner.update(|sim_world| host.load_class(UnitHandle::from_u64(handle), sim_world)),
-            LoadClass::default()
-        );
+        assert_eq!(host.owner.update(|sim_world| host.load_class(Some(handle), sim_world)), LoadClass::default());
     }
 
     #[test]
@@ -3753,8 +3573,8 @@ mod work_site_tests {
         human.kind.mKind = crate::units::player_kind::EeUnitsPlayerKindTag::Human;
         let owner_handle = world.name_player(&mut human);
         world.stage_player(owner, owner_handle.raw());
-        let (first, first_handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
-        let (second, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+        let (first, first_handle) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), false);
+        let (second, handle) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), false);
         for id in [first, second] {
             world.units_mut().get_mut(id).unwrap().rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         }
@@ -3763,7 +3583,7 @@ mod work_site_tests {
         target.unit.mComplexUnit = Some(second);
         target.complex.mPreviousPart = Some(first);
         let view = crate::world::UnitView::from_world_handle(&world, handle).unwrap();
-        assert_eq!(work_site_in(&world, &view).outer, UnitHandle::from_u64(first_handle));
+        assert_eq!(work_site_in(&world, &view).outer, Some(first_handle));
         assert!(!build_unit_in(&world, &view, false).human);
         world.set_player(owner, human);
         let view = crate::world::UnitView::from_world_handle(&world, handle).unwrap();
@@ -3784,7 +3604,7 @@ mod work_site_tests {
         (unit.unit.mHitPoints, unit.unit.mResourceType, unit.unit.mResourceAmount) = (31, 2, 14);
         unit.unit.mUnitClass = Some(id);
         unit.complex.mIsDisabled = true;
-        let (_, handle) = world.units_mut().insert(unit, true);
+        let (_, handle) = world.units_mut().insert_unit(unit, true);
         let view = crate::world::UnitView::from_world_handle(&world, handle).unwrap();
         let read = GatherUnit::read(&world, &view);
         assert_eq!(read, build_unit_in(&world, &view, false).into());
@@ -3810,9 +3630,9 @@ mod archive_tests {
                 world.goals_mut().enable_fixture_orders();
                 let mut unit = Box::new(crate::world::Unit::new(true));
                 unit.rts.mUnitID = 41;
-                let (_, patient) = world.units_mut().insert(unit, true);
+                let (_, patient) = world.units_mut().insert_unit(unit, true);
                 let heal = EeCombatHealGoal {
-                    target: if target { crate::ids::UnitHandle::from_u64(patient) } else { None },
+                    target: if target { Some(patient) } else { None },
                     saved: None,
                     elapsed: 640,
                     location: [3f32, 4., 5.].map(f32::to_bits),

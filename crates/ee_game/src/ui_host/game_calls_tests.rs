@@ -6,7 +6,7 @@ use crate::ui_host::game_cpp::Fake;
 const FORM: usize = 0x100;
 
 fn run(fake: &mut Fake, op: u32, a: u32, b: u32, c: u32, sim_world: &mut ee_sim::World) -> Option<u32> {
-    call(fake, FORM, op, a, b, c, 0, sim_world, crate::sim_world::cell())
+    call(fake, FormKey::from_word(FORM), op, a, b, c, 0, sim_world, crate::sim_world::cell())
 }
 
 #[test]
@@ -140,13 +140,6 @@ fn the_campaign_backdrop() {
 #[test]
 fn the_lobby() {
     let sim_world = &mut ee_sim::World::new();
-    // WON's rejoin: closes unless the room says no
-    let mut f = Fake::default();
-    assert_eq!(run(&mut f, EE_SCREENS_GAME_LE_LOBBY_REJOIN, 0, 0, 0, sim_world), Some(1));
-    let mut f = Fake::default();
-    f.answer("lobby_net", &[1]).answer("lobby_rejoin_room", &[0]);
-    assert_eq!(run(&mut f, EE_SCREENS_GAME_LE_LOBBY_REJOIN, 0, 0, 0, sim_world), Some(0));
-    assert_eq!(f.calls(), "lobby_net()\nlobby_clear_game_list()\nlobby_rejoin_room(true)");
     // the generator's line, bit 31 for none
     let mut f = Fake::default();
     f.out("find_generator", 0x8000_0005u32 as i64);
@@ -160,43 +153,43 @@ fn the_lobby() {
 fn the_lobby_start_and_boot() {
     let sim_world = &mut ee_sim::World::new();
     let mut f = Fake::default();
-    run(&mut f, EE_SCREENS_GAME_LE_START_SERVER, 0, 0, 0, sim_world);
+    run(&mut f, EE_SCREENS_GAME_LE_START_SERVER, 3, 5, 0, sim_world);
     assert_eq!(
         f.calls(),
-        "server_allow_new_players(false)\nserver_set_game_state(2)\nserver_set_load_responses(false)\nserver_stop_ping()\n\
+        "server_allow_new_players(false)\nserver_set_game_state(2)\n\
+         server_set_load_responses(false)\nserver_stop_ping()\n\
          server_set_load_state(true)\nserver_allow_new_players(false)"
     );
-    // a computer slot's boot (4)
+    // a slot's boot
     let mut f = Fake::default();
-    f.answer("server_dynamic", &[50]);
+    f.answer("gv_is_server", &[1]);
     let mut p = crate::lobby::lobby_form::LobbyPlayer::default();
     p.r.kind = 4;
     super::boot_refuse(&mut f, &p);
-    assert_eq!(f.calls(), format!("server_dynamic()\nserver_refuse_boot(50, {p:?})"));
+    assert_eq!(f.calls(), format!("gv_is_server()\nserver_refuse_boot({p:?})"));
 }
 
 #[test]
 fn the_options_menu() {
     let sim_world = &mut ee_sim::World::new();
     let mut f = Fake::default();
-    f.text("form_music", b"menu.mp3").answer("server_dynamic", &[50]);
+    f.text("form_music", b"menu.mp3");
     run(&mut f, EE_SCREENS_GAME_GO_TO_SCENARIO_LOAD, 0, 0, 0, sim_world);
     assert_eq!(
         f.calls(),
-        "form_music(20, out)\nform_set_music(20, \"\")\nmanager_pop()\nmanager_swap(20)\n\
-         form_set_music(20, \"menu.mp3\")\nserver_dynamic()\nserver_pause(50)\npost_pause_information(true)\n\
+        "form_music(20, out)\nform_set_music(20, \"\")\nmanager_pop()\nmanager_swap(ScenarioPicker)\n\
+         form_set_music(20, \"menu.mp3\")\nserver_pause()\npost_pause_information(true)\n\
          intro_set_flag(InGame, false)\nintro_set_flag(LoadingFromGame, true)\nsave_main_game_form()"
     );
 }
 
 #[test]
-fn pause_from_options_or_hud_releases_the_posters_reference() {
+fn pause_from_options_or_hud_posts_one_action() {
     let sim_world = &mut ee_sim::World::new();
     for source in [0, 1] {
         let mut f = Fake::default();
-        f.answer("user_pause_new", &[8]);
         run(&mut f, EE_SCREENS_GAME_GO_USER_PAUSE, source, 0, 0, sim_world);
-        assert_eq!(f.calls(), "user_pause_new()\npost_action(8)\naction_dereference(8)");
+        assert_eq!(f.calls(), "post_user_pause()");
     }
 }
 
@@ -204,11 +197,11 @@ fn pause_from_options_or_hud_releases_the_posters_reference() {
 fn the_small_ones() {
     let sim_world = &mut ee_sim::World::new();
     let mut f = Fake::default();
-    f.answer("server_dynamic", &[50, 50]).answer("server_paused", &[1]);
+    f.answer("gv_is_server", &[1, 1]).answer("server_paused", &[1]);
     run(&mut f, EE_SCREENS_GAME_PAUSE_SERVER, 0, 0, 0, sim_world);
-    assert_eq!(f.calls(), "server_dynamic()\nserver_paused(50)");
+    assert_eq!(f.calls(), "gv_is_server()\nserver_paused()");
     run(&mut f, EE_SCREENS_GAME_PAUSE_SERVER, 0, 0, 0, sim_world);
-    assert_eq!(f.log[4..], ["server_pause(50)", "post_pause_information(true)"]);
+    assert_eq!(f.log[4..], ["server_pause()", "post_pause_information(true)"]);
     let mut f = Fake::default();
     run(&mut f, EE_SCREENS_GAME_SI_SET_FLAG, 4, 1, 0, sim_world);
     assert_eq!(f.calls(), "intro_set_flag(Campaign, true)");
@@ -268,8 +261,13 @@ fn random_map_hands_off_one_write_lock_to_fill_or_end() {
         assert_eq!(run(&mut f, EE_SCREENS_GAME_LOBBY_BEGIN, 0, 0, 0, sim_world), Some(0));
         assert_eq!(f.calls(), "lobby_options_write_lock()\noptions_from_last_game()");
         if valid {
-            let slots = crate::menu::single_player::random_map_slots();
-            crate::lobby::lobby_calls::fill(&mut f, &slots, b"Me", b"CPU", sim_world);
+            crate::lobby::lobby_calls::fill(
+                &mut f,
+                &crate::menu::single_player::RANDOM_MAP_SLOTS,
+                b"Me",
+                b"CPU",
+                sim_world,
+            );
         } else {
             assert_eq!(run(&mut f, EE_SCREENS_GAME_LOBBY_END, 0, 0, 0, sim_world), Some(0));
         }
@@ -277,4 +275,30 @@ fn random_map_hands_off_one_write_lock_to_fill_or_end() {
         assert_eq!(calls.matches("lobby_options_write_unlock()").count(), 1);
         assert!(calls.ends_with("lobby_options_write_unlock()"));
     }
+}
+
+#[test]
+fn a_saved_games_options_go_to_the_lobby_and_are_sent_once() {
+    let sim_world = &ee_sim::World::new();
+    let mut f = Fake::default();
+    crate::lobby::lobby_calls::apply_saved(&mut f, sim_world);
+    assert_eq!(f.calls(), "lobby_header_options()", "nothing without a header");
+
+    let mut f = Fake::default();
+    f.answer("lobby_header_options", &[7]);
+    f.options.map_size = 3;
+    f.options.epoch_start = -2;
+    f.options.victory = true;
+    crate::lobby::lobby_calls::apply_saved(&mut f, sim_world);
+    let calls = f.calls();
+    assert_eq!(calls.matches("read_options(7)").count(), 1, "{calls}");
+    assert_eq!(calls.matches("lobby_set_option(").count(), 16, "{calls}");
+    for (option, value) in [
+        (crate::lobby::options::EE_SCREENS_OPTION_MAP_SIZE, 3),
+        (crate::lobby::options::EE_SCREENS_OPTION_EPOCH_START, -2),
+        (17, 1),
+    ] {
+        assert!(calls.contains(&format!("lobby_set_option({option}, {value})")), "{calls}");
+    }
+    assert!(calls.ends_with("send_full_options()"), "{calls}");
 }

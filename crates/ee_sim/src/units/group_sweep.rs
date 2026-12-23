@@ -10,8 +10,8 @@
 //! with its field carry-over between cases (each case's record holds the fields its body reads).
 
 use crate::app::capture::Divergence;
+use crate::ids::PlayerHandle;
 use crate::units::dry::DryHost;
-use crate::units::host::PlayerRef;
 
 /// The bodies (the record's first word).
 pub const SWEEP_ATTACK_GROUND: u32 = 1;
@@ -548,7 +548,7 @@ pub fn record(c: &SweepCase, player_index: u32, units: &[u32], log: &[u32], mism
 /// Execute the same typed bodies as the live entry points, but require a case-owned dry host.
 fn run_body(
     c: &SweepCase,
-    player: PlayerRef,
+    player: Option<PlayerHandle>,
     host: &mut DryHost<'_, impl crate::units::dry::SweepReads>,
     sim_world: &mut crate::World,
 ) {
@@ -664,7 +664,7 @@ fn nodes(world: &crate::World, p: &PlayerView<'_>) -> Vec<(i64, Option<crate::te
 }
 
 struct PlayerInput {
-    handle: u64,
+    handle: PlayerHandle,
     facts: PlayerFacts,
     tiles: [Option<(i64, i64)>; 3],
     calamity_indices: Vec<(i32, u32)>,
@@ -736,7 +736,7 @@ impl PlayerInput {
                 calamities: Vec::new(),
                 research,
             },
-            handle: p.handle(),
+            handle: p.key(),
             tiles,
             calamity_indices,
             teleport,
@@ -791,7 +791,7 @@ impl GroupSweep {
     /// Resolve the calamity database and issue cases only after the World borrow ends.
     pub(crate) fn visit(
         self,
-        mut issue: impl FnMut(u64, u32, &SweepCase, &[u32]) -> Result<(), Divergence>,
+        mut issue: impl FnMut(PlayerHandle, u32, &SweepCase, &[u32]) -> Result<(), Divergence>,
     ) -> Result<(), Divergence> {
         for mut input in self.players {
             input.resolve(&self.classes);
@@ -817,7 +817,7 @@ impl GroupSweep {
         use crate::units::host::GameHost;
         let inputs = std::mem::take(&mut self.inputs);
         self.visit(|player, index, c, units| {
-            let player = PlayerRef(player);
+            let player = Some(player);
             let mut host = DryHost::new(GameHost::for_sweep(arena), units, &inputs);
             if c.body == SWEEP_RESEARCH_TECHNOLOGY {
                 host.research(player, c.target as u32, c.technology, c.queued, sim_world);

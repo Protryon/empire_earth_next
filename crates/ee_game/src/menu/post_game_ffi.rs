@@ -1,6 +1,6 @@
 //! The post-game summary reads statistics and dispatches game effects without a toolkit form.
 
-use crate::menu::post_game::{EeScreensPgsHistory, EeScreensPgsRecord, PostGameEvent, PostGameHost, StatsServer};
+use crate::menu::post_game::{EeScreensPgsHistory, EeScreensPgsRecord, PostGameEvent, PostGameHost, StatsServer, Tab};
 use crate::menu::post_game_calls;
 use crate::ui_host::game_cpp::{Cpp, EeScreensShimText, Ffi};
 use crate::ui_host::{game_calls, sgvw};
@@ -34,15 +34,14 @@ impl PostGameHost for GameHost {
     fn page(&mut self) -> u32 {
         sgvw::value("summary_page", 0, || Ffi.gv_pgs_page() as u32)
     }
-    fn set_page(&mut self, page: u32) {
-        game_calls::pgs_set_page(&mut Ffi, page as i32);
+    fn set_page(&mut self, page: Tab) {
+        game_calls::pgs_set_page(&mut Ffi, page.page() as i32);
     }
     fn save_preferences(&mut self) {
         game_calls::pgs_save(&mut Ffi);
     }
-    fn rejoin(&mut self) {
-        game_calls::pgs_rejoin(&mut Ffi);
-    }
+    /// There is no service with a room to go back to.
+    fn rejoin(&mut self) {}
 
     fn stats_server(&mut self) -> Option<StatsServer> {
         post_game_calls::stats_server(&mut Ffi)
@@ -71,8 +70,8 @@ impl PostGameHost for GameHost {
         game_calls::pgs_campaign_clear(&mut Ffi);
     }
 
-    fn open_screen(&mut self, id: u32, world: &mut ee_sim::World) {
-        crate::ui_runtime::ui_objects_ffi::open_form(id, world);
+    fn open_screen(&mut self, screen: crate::iced_ui::ScreenId, world: &mut ee_sim::World) {
+        crate::ui_runtime::ui_objects_ffi::open_form(screen, world);
     }
     fn close_screen(&mut self) {
         crate::ui_runtime::ui_objects_ffi::close_form();

@@ -17,7 +17,7 @@ fn a_simple_unit_is_created_on_its_tile_and_queued() {
         0.0,
         sim_world,
     );
-    assert_eq!(made, 70);
+    assert_eq!(made, UnitHandle::from_raw(70));
     assert_eq!(h.creation_reads, [(0, 1)]);
     assert_eq!(h.allocations, [(1, 50, Placement::Tile { tile: [3, 4], initialize: true })]);
     assert_eq!(
@@ -78,7 +78,7 @@ fn a_complex_unit_is_grounded_turned_and_levelled_on_the_map() {
         1.0,
         sim_world,
     );
-    assert_eq!(made, 80);
+    assert_eq!(made, UnitHandle::from_raw(80));
     assert_eq!(h.ground_calls, [(1, [3.5, 4.5, 2.])]);
     assert_eq!(h.pitch_maps, [9]);
     assert!(h.roll_maps.is_empty());
@@ -479,11 +479,11 @@ fn tag_offset_applies_child_before_parent() {
 fn counting_an_unlisted_unit_publishes_it_in_the_same_world() {
     let mut w = crate::World::new();
     let class = w.unit_classes_mut().insert(crate::ids::ClassId::new(2), crate::world::UnitClass::new());
-    let (id, unit) = w.units_mut().insert(Box::new(crate::world::Unit::new(false)), false);
+    let (id, unit) = w.units_mut().insert_unit(Box::new(crate::world::Unit::new(false)), false);
     w.units_mut().get_mut(id).unwrap().rts.mUnitID = u32::MAX;
     assert!(Publication::Count { unlisted: None }.publish(&mut w, Some(class)).is_none());
     assert!(!w.units().get(id).unwrap().rts.mInUnitStore);
-    assert!(Publication::Count { unlisted: Some(UnitHandle::from_u64(unit)) }.publish(&mut w, Some(class)).is_none());
+    assert!(Publication::Count { unlisted: Some(Some(unit)) }.publish(&mut w, Some(class)).is_none());
     assert!(w.units().get(id).unwrap().rts.mInUnitStore);
     assert_eq!(w.unit_classes().by_handle(class).unwrap().fields.mNumUnits, 2);
     assert_eq!(w.unit_store.unlisted_objects(), [unit]);
@@ -775,7 +775,7 @@ fn pending_and_placement_own_distinct_holders_in_the_creation_world() {
             request: EffectRequest {
                 graphic_effect: 55,
                 place: EffectPlace::Unit {
-                    unit: crate::ids::UnitHandle::from_u64(second),
+                    unit: UnitHandle::from_u64(second),
                     keeps_unit: true,
                     tag_point: 0,
                     goal_index: 0
@@ -786,9 +786,9 @@ fn pending_and_placement_own_distinct_holders_in_the_creation_world() {
     );
     assert_eq!(w.units().holders(key), Some(start + 1));
     assert_eq!(w.units().holders(other), Some(before + 2));
-    assert_eq!(w.active_lists.placements, [(second, 0)]);
+    assert_eq!(w.active_lists.placements, [(UnitHandle::from_u64(second).unwrap(), None)]);
     let lists = w.player(id).unwrap().lists.as_deref().unwrap();
-    assert_eq!(lists[crate::units::player_lists::PlayerList::Pending], [unit, second]);
+    assert_eq!(lists.pending, [unit, second].map(|unit| UnitHandle::from_u64(unit).unwrap()));
 
     w.unit_classes_mut().by_handle_mut(class).unwrap().fields.mUnitType = UNIT_TYPE_AIRPORT as u32;
     let (_, third) = w.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);

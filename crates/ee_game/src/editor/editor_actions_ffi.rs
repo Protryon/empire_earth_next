@@ -46,11 +46,13 @@ fn remove(owner: &WorldCell, id: UnitId, world: &mut World) {
     }
     kill(owner, unit, world);
     let player = crate::gamecpp::records::unit_player_in(unit as usize, world);
-    player_units::kill_unit(owner, player as u64, unit, false, world);
+    if let Some(unit) = ee_sim::ids::UnitHandle::from_u64(unit) {
+        player_units::kill_unit(owner, player as u64, unit, false, world);
+    }
 }
 
 fn kill(owner: &WorldCell, unit: u64, world: &mut World) {
-    ee_sim::units::unit_calls::game::kill_for(owner, unit, false, false, false, world);
+    ee_sim::units::unit_calls::game::kill_for(owner, UnitHandle::from_u64(unit), false, false, false, world);
 }
 
 impl SeaHost for Host<'_> {
@@ -106,7 +108,7 @@ impl SeaHost for Host<'_> {
         ) {
             let player = crate::gamecpp::player_id(player, world) as i32;
             let class = ee_sim::ids::UnitClassHandle::from_raw(uc_at_in(world, class as usize));
-            ee_sim::units::uck_dispatch::game::create_unit(self.owner(), class, 0, tile, player, false, world);
+            ee_sim::units::uck_dispatch::game::create_unit(self.owner(), class, None, tile, player, false, world);
         }
     }
     fn cliffs(&mut self, r: SeaRect, world: &mut World) {
@@ -215,8 +217,14 @@ impl SelectionHost for Selection<'_> {
         let unit = unit_handle_opt_in(Some(unit), world);
         let mut t = crate::gamecpp::records::complex_location_in(unit, world);
         t.set_orientation(ee_base::math::transform::RotationOrder::Ypr, yaw, 0.0, 0.0);
-        let complex = crate::gamecpp::records::complex_of_in(unit, world) as u64;
-        ee_sim::units::u12a_small::game::set_transformation_of(self.0, complex, &t.m, true, world);
+        let complex = crate::gamecpp::records::complex_of_in(unit, world);
+        ee_sim::units::u12a_small::game::set_transformation_of(
+            self.0,
+            ee_sim::ids::UnitHandle::from_raw(complex),
+            &t.m,
+            true,
+            world,
+        );
     }
     fn remove_simple(&mut self, unit: UnitId, world: &mut World) {
         remove(self.0, unit, world);
@@ -249,7 +257,9 @@ impl SelectionHost for Selection<'_> {
         let unit = unit_handle_opt_in(Some(unit), world) as u64;
         let player = player.map_or(0, |player| world.player_handle(player));
         kill(self.0, unit, world);
-        player_units::kill_unit(self.0, player, unit, false, world);
+        if let Some(unit) = ee_sim::ids::UnitHandle::from_u64(unit) {
+            player_units::kill_unit(self.0, player, unit, false, world);
+        }
     }
     fn unload(&mut self, container: UnitId, index: usize, world: &mut World) {
         let container = unit_handle_opt_in(Some(container), world);

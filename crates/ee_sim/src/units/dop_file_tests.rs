@@ -15,9 +15,9 @@ fn contact_rebuild_skips_replaced_units_and_retains_each_complex_peer_once() {
         if index != 4 {
             record.rts.mObjectKind.mValue = super::super::kinds::EE_OBJECT_COMPLEX_UNIT;
         }
-        let (_, handle) = world.units_mut().insert(record, true);
+        let (_, handle) = world.units_mut().insert_unit(record, true);
         let bucket = &mut player.buckets[index as usize];
-        bucket.first = handle as usize;
+        bucket.first = Some(handle);
         bucket.count = 1;
         handle
     });
@@ -131,15 +131,15 @@ fn observation_uses_the_complex_owner_and_the_simple_units_footprint() {
     linked.rts.mPlayer = Some(pid);
     linked.complex.mIsFoundation = true;
     linked.physical_model.frame = 11;
-    let (_, complex) = w.units_mut().insert(linked, false);
+    let (_, complex) = w.units_mut().insert_unit(linked, false);
     let mut source = Box::new(crate::world::Unit::new(false));
     source.unit.mUnitClass = Some(cid);
     source.unit.mHitPoints = 7;
     source.rts.mTileX = 15;
     source.rts.mTileY = 16;
-    let (_, unit) = w.units_mut().insert(source, false);
+    let (_, unit) = w.units_mut().insert_unit(source, false);
     let image = w.register_doppelganger(Default::default());
-    let Some(model) = (ObserveUnit { unit, complex }).apply(&mut w, image.to_raw()) else {
+    let Some(model) = (ObserveUnit { unit: Some(unit), complex: Some(complex) }).apply(&mut w, image) else {
         panic!("missing complex image")
     };
     assert_eq!(model.raw(), 37);
@@ -154,16 +154,16 @@ fn observation_uses_the_complex_owner_and_the_simple_units_footprint() {
         }
     }
     let mut header = Box::new(FakeWorld::default());
-    header.rts.mMap = w.name_map(&mut map) as usize;
+    header.rts.mMap = w.name_map(&mut map).raw();
     w.install_map(map);
     // A standalone unit can expose the same tile without an RTS header.
     // Its simple image must sample the installed mesh at the centre.
     w.set_standalone_rate(2, 1.);
     let offline = w.register_doppelganger(Default::default());
-    let model = (ObserveUnit { unit, complex: 0 }).apply(&mut w, offline.to_raw());
+    let model = (ObserveUnit { unit: Some(unit), complex: None }).apply(&mut w, offline);
     assert!(model.unwrap().is_null());
     GameSession::publish(&mut w, WorldView::fixture(&header).fixture_records());
-    let model = (ObserveUnit { unit, complex: 0 }).apply(&mut w, image.to_raw());
+    let model = (ObserveUnit { unit: Some(unit), complex: None }).apply(&mut w, image);
     assert!(model.unwrap().is_null());
     let view = &w.doppelganger(image).unwrap().complex;
     assert_eq!(view, &w.doppelganger(offline).unwrap().complex);
@@ -182,15 +182,15 @@ fn a_simple_image_retains_its_source_on_its_tile() {
     map.reserve_tiles(1);
     let (_, tile) = map.take_next_tile(0.0).unwrap();
     world.install_map(map);
-    let mut allocated = NewImage::Saved(false).apply(&mut world, 0);
-    allocated.tile = tile;
+    let mut allocated = NewImage::Saved(false).apply(&mut world, None);
+    allocated.tile = crate::ids::TileHandle::from_u64(tile);
     let target = allocated.id;
-    let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+    let (id, unit) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), true);
     let before = world.units().holders(id).unwrap();
-    allocated.initialize(&mut world, unit, 0x300);
+    allocated.initialize(&mut world, unit, Some(PlayerHandle::fixture(0x300)));
     let image = world.image(target);
-    assert_eq!((image.player, image.unit), (0x300, unit));
-    assert_eq!(world.image(target).tile, tile);
+    assert_eq!((image.player, image.unit), (Some(PlayerHandle::fixture(0x300)), Some(unit)));
+    assert_eq!(image.tile, crate::ids::TileHandle::from_u64(tile));
     assert_eq!(world.units().holders(id), Some(before + 1));
 }
 
@@ -239,7 +239,7 @@ fn native_images_preserve_file_order_and_complex_footprint_without_loading_media
     let mut unit = Box::new(crate::world::Unit::new(true));
     unit.unit.mUnitClass = Some(kind);
     unit.rts.mUnitID = 7;
-    let (key, source) = world.units_mut().insert(unit, false);
+    let (key, source) = world.units_mut().insert_unit(unit, false);
     world.units_mut().register_saved_id(crate::ids::SavedUnitId::new(7), key);
     let bytes = [saved_image(false), saved_image(true)].concat();
     let mut input = bytes.as_slice();
@@ -252,7 +252,7 @@ fn native_images_preserve_file_order_and_complex_footprint_without_loading_media
     let first = simple.installed.unwrap();
     let second = complex.installed.unwrap();
     let image = world.doppelganger(second).unwrap();
-    assert_eq!(image.base.mUnit.raw() as u64, source);
+    assert_eq!(image.base.mUnit, ImageLink::Live(source));
     assert_eq!(image.base.mTile, Some(0));
     assert_eq!(image.complex.mFrame, 7);
     assert_eq!(image.complex.mTransformation, ee_base::math::types::GeTransformation::IDENTITY);
