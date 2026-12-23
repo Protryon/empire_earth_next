@@ -223,7 +223,8 @@ impl Sample {
         if let Some((kind, local, name)) = self.slots.get(&index) {
             f.answer("options_player", &[1]);
             let r = EeScreensLobbyPlayerRecord {
-                kind: PlayerKind::from_number(*kind),
+                // (the driver filled some kinds with random numbers; the original read the low byte)
+                kind: PlayerKind::from_number(u32::from(*kind as u8)),
                 is_local: *local,
                 ..Default::default()
             };

@@ -1790,8 +1790,11 @@ fn change_player_type<H: LobbyHost + ?Sized>(
                 let mut changed = false;
                 if is_server(h, sim_world) && !p.r.is_local {
                     let mut menu = s.borrow().menus[p.r.slot as usize];
-                    let kind_of = |menu: Option<TypeMenu>, line| menu.and_then(|menu| menu.kind_of(line));
-                    changed = kind_of(menu, selection).is_some_and(|kind| kind != p.r.kind);
+                    // (a line past the menu's: no known kind)
+                    let kind_of = |menu: Option<TypeMenu>, line| {
+                        menu.and_then(|menu| menu.kind_of(line)).unwrap_or(PlayerKind::Unknown)
+                    };
+                    changed = kind_of(menu, selection) != p.r.kind;
                     if changed {
                         if p.r.kind.is_person() {
                             ask = true;
@@ -1805,8 +1808,8 @@ fn change_player_type<H: LobbyHost + ?Sized>(
                                 menu = Some(without);
                             }
                         }
-                        if let Some(kind) = kind_of(menu, selection).filter(|_| changed) {
-                            p.r.kind = kind;
+                        if changed {
+                            p.r.kind = kind_of(menu, selection);
                         }
                     }
                 } else {
