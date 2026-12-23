@@ -112,7 +112,7 @@ pub struct GraphicEffects {
     /// The catalog the rows' keys are numbered in, 0 until the session enters one.
     catalog: OnceLock<u16>,
     /// Media handles with their kind, in the order they were filed.
-    by_kind: Appended<Vec<(usize, usize)>>,
+    by_kind: Appended<Vec<(GraphicObjectHandle, usize)>>,
 }
 
 impl std::fmt::Debug for GraphicEffects {

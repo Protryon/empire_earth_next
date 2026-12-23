@@ -8,7 +8,7 @@
 //!
 //! A mod's handler can give a player tags, traits and replacements in the game too ([`crate::mods::Given`]).
 
-use crate::ids::{ButtonHandle, GraphicObjectHandle, TechNodeId, TechTreeId};
+use crate::ids::{GraphicObjectHandle, TechNodeId, TechTreeId};
 use crate::mods::Given;
 use crate::tech::store::{TechNodeData, TechStore};
 use crate::world::{Player, UnitClass};
@@ -217,7 +217,7 @@ impl TechStore {
 #[cfg(not(test))]
 mod live {
     use super::{class_at, traits_of, wanted, ReplacedUnit, CONVERT_UNITS, SET_BUTTON};
-    use crate::ids::PlayerHandle;
+    use crate::ids::{ButtonHandle, PlayerHandle};
     use crate::scenario::event::{run_trait_effect, set_model, EeScenarioEvEffect};
     use crate::tech::nodes::active_tree;
     use crate::world::game_hooks::GameWorld;

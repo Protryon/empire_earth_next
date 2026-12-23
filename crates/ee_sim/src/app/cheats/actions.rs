@@ -229,7 +229,9 @@ fn research_all(world: &mut World, player: PlayerHandle, mut slot: ResearchClass
                     continue;
                 }
                 let Some(class) = world.unit_classes().by_handle(slot.class) else { continue };
-                let Some(table) = world.data().upgrade_by_addr(class.links.mImprovements.raw()) else { continue };
+                let Some(table) = class.links.mImprovements.and_then(|table| table.fields(world.data())) else {
+                    continue;
+                };
                 let Some(upgrade) = world.upgrade(slot.upgrade) else { continue };
                 let count = table.mMaxLevel.wrapping_sub(upgrade.levels()[index as usize]).wrapping_add(1);
                 if count != 0 {

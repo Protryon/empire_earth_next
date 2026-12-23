@@ -775,10 +775,8 @@ fn scheduled_sound(world: &crate::World, unit: UnitRef) -> Option<crate::ids::So
     }
     let class = u.unit.mUnitClass.and_then(|id| world.class(id));
     let graphic = super::uu_body::linked_graphic(world, u, class);
-    let sounds = world
-        .graphics()
-        .part(graphic.raw() as u64, u.complex.mAnimation as usize, crate::geom::graphic::Tags::Count)
-        .sounds;
+    let sounds =
+        world.graphics().part(graphic, u.complex.mAnimation as usize, crate::geom::graphic::Tags::Count).sounds;
     sounds.into_iter().flatten().find(|&s| audio.catalog.sample_id(s).unwrap_or(u32::MAX) == sample)
 }
 

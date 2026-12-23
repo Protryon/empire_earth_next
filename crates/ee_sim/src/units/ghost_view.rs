@@ -259,7 +259,7 @@ mod tests {
         assert!(Placement::read(&world, id).unwrap().model.is_none());
         world.ghost_mut(id).unwrap().fields.mPlayer = Some(handle);
         let p = Placement::read(&world, id).unwrap();
-        assert_eq!(p.model, Some(47));
+        assert_eq!(p.model, GraphicObjectHandle::from_raw(47));
         assert_eq!(p.player_id, Some(12));
         assert_eq!(p.player, Some(handle));
         assert_eq!(p.class.kind, 1);
