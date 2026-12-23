@@ -162,10 +162,14 @@ impl Timer {
     }
 }
 
-/// Asks for the 1 ms timer resolution until the engine's shutdown.
+/// Asks for the 1 ms timer resolution until [`system_shutdown`].
 pub fn system_initialize() {
     plat::begin_period(1);
-    crate::util::system::register_shutdown(|_forced| plat::end_period(1));
+}
+
+/// Gives the 1 ms timer resolution back.
+pub fn system_shutdown() {
+    plat::end_period(1);
 }
 
 /// The game's clock in milliseconds (it wraps after 49 days), or the time pinned on this thread.
