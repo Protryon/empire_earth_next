@@ -48913,7 +48913,7 @@ first, its stack walk can fault again before ASan can resolve the original acces
 
 ## Letting the gate go inside an edit lets nobody in (2026-12-23)
 
-- **Seen:** the editor's Test Scenario, then Return to Editor, hung now and then. The reload waited for the media loader
+- **Seen:** the editor's Test Scenario, then Return to Editor, hung in nearly every run of `fixture_game.py --exercise editor`. The reload waited for the media loader
   inside an edit and let the frame gate go for the wait. An edit also holds the World's own mutex. The next thread that
   wanted the World passed the gate and waited for the mutex, the loader queued behind it, and the reload waited for the
   gate for ever. Without a thread in between it worked, because a loader with nothing queued needs no World.
