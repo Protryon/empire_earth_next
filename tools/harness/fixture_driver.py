@@ -890,6 +890,89 @@ def order_step(g, form, name, timeout=None):
     return row
 
 
+def press_key(g, letter):
+    """One letter pressed and released in the game's window (XTest on Linux, WM_KEYDOWN and WM_KEYUP on Windows)."""
+    import ctypes as ct
+    hold, settle = 0.4, 0.8   # a hot key acts at the release; the press must live through a pass of the UI
+    if sys.platform == 'win32':
+        from session_exercise import game_window
+        hwnd = game_window(g.proc.pid)
+        if not hwnd:
+            raise RuntimeError('key press: no visible game window')
+        code = ord(letter.upper())
+        scan = ct.windll.user32.MapVirtualKeyW(code, 0) << 16
+        ct.windll.user32.PostMessageW(hwnd, 0x100, code, 1 | scan)
+        time.sleep(hold)
+        ct.windll.user32.PostMessageW(hwnd, 0x101, code, 1 | scan | 0xC0000000)
+        time.sleep(settle)
+        return
+    if not sys.platform.startswith('linux'):
+        raise RuntimeError('key press: Windows and Linux/X11 only')
+    focus_game(g)
+    x, xtst = ct.CDLL('libX11.so.6'), ct.CDLL('libXtst.so.6')
+    x.XOpenDisplay.restype = ct.c_void_p
+    x.XOpenDisplay.argtypes = [ct.c_char_p]
+    x.XKeysymToKeycode.restype = ct.c_uint
+    x.XKeysymToKeycode.argtypes = [ct.c_void_p, ct.c_ulong]
+    x.XSync.argtypes = [ct.c_void_p, ct.c_int]
+    x.XCloseDisplay.argtypes = [ct.c_void_p]
+    xtst.XTestFakeKeyEvent.argtypes = [ct.c_void_p, ct.c_uint, ct.c_int, ct.c_ulong]
+    dpy = x.XOpenDisplay(None)
+    if not dpy:
+        raise RuntimeError('key press: XOpenDisplay failed')
+    try:
+        keycode = x.XKeysymToKeycode(dpy, ord(letter.lower()))
+        for down, wait in ((1, hold), (0, settle)):
+            xtst.XTestFakeKeyEvent(dpy, keycode, down, 0)
+            x.XSync(dpy, 0)
+            time.sleep(wait)
+    finally:
+        x.XCloseDisplay(dpy)
+
+
+# what a citizen's panel offers from the first age on: the button's hot key, its place in a 1024x768 window
+BUILDINGS = {'house': ('e', (329, 673)), 'barracks': ('b', (288, 673))}
+BUILD_SITES = ((200, 100), (200, -120), (-60, 130), (-220, 60), (0, -160), (260, 0), (-200, -120), (90, 170))
+
+
+def build_check(g, form):
+    """--build: a house by its hot key and a barracks by a click on its button, each placed on the ground by a click near
+    the view's middle. The proof is the price: the local player's stock drops -> evidence; raises when it does not.
+    (Both ways were dead on rust for some hours on 2026-12-23 while units could be trained; no exercise built anything.)"""
+    def stock():
+        t = g.state()['telemetry']
+        return next(p['stock'] for p in t['players'] if p['index'] == t['local'])
+
+    def click(x, y):
+        seq = g.command(f'lclick {form} {int(x)} {int(y)}')
+        g.wait(lambda s: s['command'] >= seq, 'a click of the build check', 30)
+        time.sleep(1.5)
+    width, height = g.state().get('window') or (1024, 768)
+    done = {}
+    for name, way in (('house', 'hot key'), ('barracks', 'click')):
+        left, top, right, bottom = box_state(g.raw())['view']
+        middle = (left + right) // 2, (top + bottom) // 2
+        box_step(g, form, f'build-{name}', 'select', (left + 40, top + 40, right - 40, bottom - 40))
+        time.sleep(1)
+        letter, (x, y) = BUILDINGS[name]
+        before = stock()
+        if way == 'hot key':
+            press_key(g, letter)
+        else:
+            click(x * width / 1024, y * height / 768)
+        for dx, dy in BUILD_SITES:
+            click(middle[0] + dx, middle[1] + dy)
+            after = stock()
+            # gathering citizens only add; a building's price is at least 40 of one resource
+            if any(b - a >= 40 for b, a in zip(before, after)):
+                done[name] = dict(way=way, before=before, after=after)
+                break
+        if name not in done:
+            raise RuntimeError(f'build check: no {name} placed by its {way}: the stock stayed at {before}')
+        g.note(f'BUILD {name} by {way}: stock {before} -> {after}')
+    return done
+
+
 def orders(g, form, names=tuple(ORDER_KINDS)):
     """The orders exercise on the game form (rust/crates/ee_game/src/fixture/orders.rs): gather, repair, repair queued (Shift), patrol,
     attack ground and move, each on a group of the local player's units, each unit judged after the message executed.

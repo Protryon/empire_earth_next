@@ -599,6 +599,9 @@ def tour(g, a, summary):
     if a.orders:
         summary['orders'] = fixture_driver.orders(g, GAME)
         g.note(f'ORDERS PASS: ran {summary["orders"]["ran"]} skipped {summary["orders"]["skipped"]}')
+    if a.build:
+        summary['build'] = fixture_driver.build_check(g, GAME)
+        g.note(f'BUILD PASS: {summary["build"]}')
     if a.scroll_check:
         summary['scroll_check'] = fixture_driver.scroll_check(g, GAME)
     if a.zoom_captures:
@@ -2485,6 +2488,8 @@ def main():
                     help='TEST ONLY, tour/random-game with --play-seconds: the read view in-game forms (SGVW)')
     ap.add_argument('--box-select', action='store_true',
                     help='tour/random-game: box selections in the game view (select, add with Shift, a dead unit)')
+    ap.add_argument('--build', action='store_true',
+                    help='tour/random-game: a house by its hot key and a barracks by its button (fixture_driver.build_check)')
     ap.add_argument('--orders', action='store_true',
                     help='tour/random-game: orders through the real input path, each unit judged (fixture_driver.orders)')
     ap.add_argument('--scroll-check', action='store_true',
