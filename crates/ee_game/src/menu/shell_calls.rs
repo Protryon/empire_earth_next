@@ -11,9 +11,6 @@ pub(crate) fn rotate<C: Cpp + ?Sized>(
     use ee_sim::app::ghosts;
 
     if ghosts::count_in(sim_world) > 0 {
-        // The count check precedes the recursive section. Re-read membership
-        // after locking, then rotate in place without any callback.
-        let _ghosts = owner.ghost_section.lock();
         ({
             let world = &mut *sim_world;
             for i in 0..ghosts::count_in(world) {

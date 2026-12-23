@@ -1,6 +1,6 @@
 //! The game's threads and their synchronization, on `std::thread` and `std::sync` (the Low-Level Engine's Thread
-//! System before): a reentrant mutex, events, a read/write lock, message threads with their queues, and the
-//! window-event pump of the UI thread.
+//! System before): events, a read/write lock, message threads with their queues, and the window-event pump of the
+//! UI thread.
 
 mod sync;
 mod thread;
@@ -8,7 +8,7 @@ mod thread;
 use std::cell::RefCell;
 use std::rc::Rc;
 
-pub use sync::{Event, ReadWriteLock, ReentrantArcGuard, ReentrantGuard, ReentrantMutex, INFINITE};
+pub use sync::{Event, ReadWriteLock, INFINITE};
 pub use thread::{MessageThread, Posted, ThreadPriority, MESSAGE_QUIT, MESSAGE_USER};
 
 /// Why a thread operation failed.

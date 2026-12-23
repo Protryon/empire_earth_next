@@ -45,7 +45,11 @@ A thread's messages (`ts/thread.rs`) had three locks: one for the messages, one 
 and a condition variable) around the ids, which the window pump let go for each event. Nothing else ever took that one. Now
 one mutex holds both queues, nothing is taken inside it, and it is not held while an event is handled.
 
-Kept: `ts/sync.rs`'s event, reentrant mutex and read/write lock, which are the primitives themselves; `time/mod.rs` `Timer`
+The reentrant mutex of `ts/sync.rs` had one user left, the section around the placement ghosts
+(`WorldCell::ghost_section`). The ghosts belong to the World, and everyone who took the section had the World borrowed for
+all of it, so it kept nobody out. Both are gone.
+
+Kept: `ts/sync.rs`'s event and read/write lock, which are the primitives themselves; `time/mod.rs` `Timer`
 and `plat_core/time.rs` `SystemTimer`, because the timer's thread and its owner share whether it still runs.
 `plat_ui/font.rs` `extra` caches the glyphs past the prepared ones, a leaf. `fs/path_obj.rs` `SharedPath` is an `Arc` of a
 path that never changes, no lock.

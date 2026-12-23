@@ -641,7 +641,6 @@ impl Modes {
             return;
         }
         if b.left.released {
-            h.lock_ghosts();
             let count = h.ghost_count(world);
             let blocked = (0..count).any(|i| {
                 let farm = h.ghost_is_farm(i, world);
@@ -656,9 +655,8 @@ impl Modes {
                     h.switch_ui_state(MouseMode::Normal, world);
                 }
             }
-            h.unlock_ghosts();
         } else if !b.right.down() && b.right.released {
-            clear_ghosts(h, world);
+            h.clear_ghosts(world);
             h.switch_ui_state(MouseMode::Normal, world);
         }
     }
@@ -868,7 +866,7 @@ impl Modes {
             }
             _ => return,
         }
-        clear_ghosts(h, world);
+        h.clear_ghosts(world);
         self.leave(h, world);
     }
 
@@ -1003,7 +1001,7 @@ pub(crate) fn wall_update(
         }
     } else if !b.right.down() {
         if b.right.released {
-            clear_ghosts(h, world);
+            h.clear_ghosts(world);
             if wall.get(|w| w.state) <= 1 {
                 h.cancel_placement(world);
             }
@@ -1014,7 +1012,7 @@ pub(crate) fn wall_update(
         let off = |p: EeScreensPoint| floor(p.x) as f32 != tx || floor(p.y) as f32 != ty;
         if off(start) && off(end) {
             if wall.get(|w| w.state) == 0 {
-                preview_wall_tiles(h, &[[tile[0] as i32, tile[1] as i32]], world);
+                h.preview_wall(&[[tile[0] as i32, tile[1] as i32]], world);
             }
             if wall.get(|w| w.state) == 1 {
                 wall.set(|w| w.end = centre(tile));
@@ -1022,7 +1020,7 @@ pub(crate) fn wall_update(
                 let mut tiles = Vec::new();
                 Ge2DPoint::new(start.x, start.y)
                     .interpolate_to(Ge2DPoint::new(end.x, end.y), 1.0, |p| tiles.push([p.x as i32, p.y as i32]));
-                preview_wall_tiles(h, &tiles, world);
+                h.preview_wall(&tiles, world);
             }
         }
     }
@@ -1066,7 +1064,7 @@ pub(crate) fn gate_update(
             let direction = h.preview_gate(at, direction, world);
             gate.set(|g| g.direction = direction as i32);
         } else {
-            clear_ghosts(h, world);
+            h.clear_ghosts(world);
         }
     }
 }

@@ -363,9 +363,6 @@ pub(crate) trait FormHost {
     /// `EEGhostUnit::CreateGate` of the gate mode's class and player, then `PreviewGate(mouse, direction)`: the
     /// direction it takes.
     fn preview_gate_at_mouse(&mut self, direction: i64, world: &mut World) -> i64;
-    /// `gWorld.mGhostUnitsLock`.
-    fn lock_ghosts(&mut self);
-    fn unlock_ghosts(&mut self);
     /// `gWorld.ClearGhostUnits()`.
     fn clear_ghosts(&mut self, world: &mut World);
     /// The wall mode's `mState`: 0 no start, 1 dragging.
@@ -637,13 +634,6 @@ pub(crate) fn preview(h: &mut impl FormHost, world: &mut World) {
     }
 }
 
-/// The ghosts cleared under their lock.
-pub(crate) fn clear_ghosts(h: &mut (impl FormHost + ?Sized), world: &mut World) {
-    h.lock_ghosts();
-    h.clear_ghosts(world);
-    h.unlock_ghosts();
-}
-
 /// The gate mode's preview: the wall under the mouse (a picked wall's tile, else the mouse's tile) and its direction.
 fn preview_gate(h: &mut impl FormHost, world: &mut World) {
     let picked = h.pick_under_mouse(world);
@@ -656,15 +646,8 @@ fn preview_gate(h: &mut impl FormHost, world: &mut World) {
         let direction = h.preview_gate_at_mouse(direction, world);
         h.set_gate_direction(direction);
     } else {
-        clear_ghosts(h, world);
+        h.clear_ghosts(world);
     }
-}
-
-/// The wall's tiles previewed under the ghosts' lock.
-pub(crate) fn preview_wall_tiles(h: &mut (impl FormHost + ?Sized), tiles: &[[i32; 2]], world: &mut World) {
-    h.lock_ghosts();
-    h.preview_wall(tiles, world);
-    h.unlock_ghosts();
 }
 
 /// The wall mode's preview: the mouse's tile alone (state 0), or the tiles from the start to it (state 1).
@@ -673,14 +656,14 @@ fn preview_wall(h: &mut impl FormHost, world: &mut World) {
     let mut end = Ge2DPoint::new(tile[0] as i32 as f32, tile[1] as i32 as f32);
     if h.wall_state() == 0 {
         end = Ge2DPoint::new(end.x + 0.5, end.y + 0.5);
-        preview_wall_tiles(h, &[[end.x as i32, end.y as i32]], world);
+        h.preview_wall(&[[end.x as i32, end.y as i32]], world);
     }
     if h.wall_state() == 1 {
         end = Ge2DPoint::new(end.x + 0.5, end.y + 0.5);
         let start = h.wall_start();
         let mut tiles = Vec::new();
         Ge2DPoint::new(start[0], start[1]).interpolate_to(end, 1.0, |p| tiles.push([p.x as i32, p.y as i32]));
-        preview_wall_tiles(h, &tiles, world);
+        h.preview_wall(&tiles, world);
     }
 }
 
@@ -1126,7 +1109,7 @@ pub(crate) fn set_hot_key_mode(h: &mut impl FormHost, mode: HotKeyMode) {
 /// `EEUIFMainGame::SetUIState` (0x2668ee): the ghosts cleared, the manager's update forced, the JIT manufacturing
 /// updated, a wall or gate placement ended, the new mode.
 pub(crate) fn set_ui_state(h: &mut impl FormHost, mode: MouseMode, world: &mut World) {
-    clear_ghosts(h, world);
+    h.clear_ghosts(world);
     h.force_ui_update();
     h.update_jit();
     match h.ui_state() {

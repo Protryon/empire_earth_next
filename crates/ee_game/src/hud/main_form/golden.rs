@@ -17,7 +17,7 @@ use ee_audio::sound::managerobj::SampleId;
 use ee_sim::game_ids::EESoundID;
 use ee_sim::World;
 
-/// The recorded calls. 130 and 141 are retired and never asked.
+/// The recorded calls. 130 and 141 are retired and never asked, nor is [`GHOST_LOCK`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u32)]
 pub(crate) enum Op {
@@ -42,7 +42,6 @@ pub(crate) enum Op {
     Release = 19,
     FindGateWall = 20,
     PreviewGate = 21,
-    GhostLock = 22,
     ClearGhosts = 23,
     WallStart = 24,
     PreviewWall = 25,
@@ -206,6 +205,9 @@ pub(crate) enum Op {
     MdKey = 185,
     MdCinematic = 186,
 }
+
+/// The recorded call that entered and left the original's `mGhostUnitsLock`, which is gone.
+pub(crate) const GHOST_LOCK: i64 = 22;
 
 /// The form's fields ([`Op::Field`], [`Op::SetField`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -607,12 +609,6 @@ impl<T: Trace> FormHost for T {
     }
     fn preview_gate_at_mouse(&mut self, direction: i64, _: &mut World) -> i64 {
         self.io(Op::PreviewGate, 0, 0, Io::n([direction, 0])).n[0]
-    }
-    fn lock_ghosts(&mut self) {
-        self.a(Op::GhostLock, 1);
-    }
-    fn unlock_ghosts(&mut self) {
-        self.a(Op::GhostLock, 0);
     }
     fn clear_ghosts(&mut self, _: &mut World) {
         self.a(Op::ClearGhosts, 0);

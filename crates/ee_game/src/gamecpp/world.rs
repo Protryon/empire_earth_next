@@ -265,10 +265,7 @@ fn world_clear(owner: &crate::sim_world::WorldCell, w: P, sim_world: &mut ee_sim
     {
         super::startup::update_data_paths(sim_world);
     }
-    {
-        let _guard = owner.ghost_section.lock();
-        clear_ghosts(owner, sim_world);
-    }
+    ee_sim::app::ghosts::clear_in(sim_world);
     if let Some(manager) = sim_world.world_record.mEnvironmentManager {
         super::weather::set_weather(owner, manager, false, sim_world);
         delete_environment(owner, sim_world);
@@ -434,15 +431,6 @@ fn world_remove_all_units(owner: &crate::sim_world::WorldCell, sim_world: &mut e
     ee_sim::units::placement::reset_in(sim_world);
     if was_clear {
         sim_world.world_record.mClearing = false;
-    }
-}
-
-/// EEWorld::ClearGhostUnits: every ghost unit deleted, under the ghost lock.
-pub fn clear_ghosts(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) {
-    let _world = super::WorldReadGuard::acquire();
-    if ee_sim::app::ghosts::count_in(sim_world) != 0 {
-        let _guard = owner.ghost_section.lock();
-        ee_sim::app::ghosts::clear_in(sim_world);
     }
 }
 
