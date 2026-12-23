@@ -66,7 +66,7 @@ impl GhostHost for Preview<'_> {
                 ee_sim::units::uu_adapt::can_place_at(
                     world,
                     p.free_camera,
-                    (p.player, p.class.kind as i32),
+                    (PlayerHandle::from_u64(p.player), p.class.kind as i32),
                     at,
                     [x, y],
                     false,

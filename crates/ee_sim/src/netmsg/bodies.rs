@@ -977,7 +977,7 @@ impl SelectedOrders {
                     if class.is_none() {
                         continue;
                     }
-                    let request = Replacement { unit: u, player: id, class };
+                    let request = Replacement { unit: crate::ids::UnitHandle::from_u64(u), player: id, class };
                     if !pack && !v.can_unpack(self.player, &request, map) {
                         return Some(SelectedAction::NoRoom);
                     }
@@ -1033,7 +1033,7 @@ impl PlacementMap {
                 && crate::units::uu_adapt::can_place_at(
                     world,
                     free_camera,
-                    (PlayerHandle::opt_u64(player), class.fields.mUnitType as i32),
+                    (player, class.fields.mUnitType as i32),
                     [at[0] as f32, at[1] as f32, 0.0],
                     tile.map(|coord| coord as i32),
                     false,
@@ -2087,7 +2087,11 @@ mod tests {
             assert!(matches!(map, PlacementMap::Published));
             assert_eq!(
                 (player, request.unit, request.class),
-                (Some(PlayerHandle::fixture(0x50)), 0x11, Some(UnitClassHandle::fixture(0x33)))
+                (
+                    Some(PlayerHandle::fixture(0x50)),
+                    crate::ids::UnitHandle::from_raw(0x11),
+                    Some(UnitClassHandle::fixture(0x33))
+                )
             );
             self.answer(Question::CanPlace) != 0
         }

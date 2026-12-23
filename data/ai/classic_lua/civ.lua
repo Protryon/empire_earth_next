@@ -652,8 +652,9 @@ function M.update(view, memory)
     local civ = M.state(memory)
     if not civ.first_done then
         -- the future research sentinel (dbtechtree 15020, the last epoch's): queued or requested at the start, it
-        -- keeps a later epoch's request standing, which lets AttemptEpochAdvance run
-        local s = ai.techs{id = 15020}[1]
+        -- keeps a later epoch's request standing, which lets AttemptEpochAdvance run. Without the Space Age it is the
+        -- time machine (14020), as in the original Empire Earth
+        local s = ai.techs{id = 15020}[1] or ai.techs{id = 14020}[1]
         if s ~= nil then
             if s.makes ~= nil then
                 if R.class_of(s.makes).building then

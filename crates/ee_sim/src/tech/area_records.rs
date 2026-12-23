@@ -1510,7 +1510,7 @@ mod tests {
             owner.objects.mFirstUnit = crate::units::player_objects::UnitPtrHandle::from_raw(unit as usize);
             world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
             let player = world.register_unplaced_player(owner);
-            crate::units::uu_body::mark_generated(world, player.raw_u64());
+            crate::units::uu_body::mark_generated(world, Some(player));
             world.take_player_by_addr(player.raw()).unwrap();
         });
         session.inspect(|w| assert_eq!(w.units().get(id).unwrap().complex.mAreaEffects.items, [morale, healing]));

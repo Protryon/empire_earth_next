@@ -1228,9 +1228,7 @@ impl EffectRef<'_> {
                 if ends.iter().any(|end| end.saved_value() != 0) {
                     // Neither endpoint owns its unit. Resolve both against one view of this effect's arena.
                     #[cfg(not(test))]
-                    let repaired = repair_line(ends, |id| {
-                        UnitHandle::from_u64(ee_sim::units::uu_cases::world_unit_in(sim_world, id))
-                    });
+                    let repaired = repair_line(ends, |id| ee_sim::units::uu_cases::world_unit_in(sim_world, id));
                     #[cfg(test)]
                     let repaired = repair_line(ends, |id| UnitHandle::from_u64(units.effect_unit_by_id(id)));
                     repaired

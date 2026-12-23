@@ -109,7 +109,12 @@ impl TransportMap for Mock {
     fn unit(&mut self, obj: u64) -> TrUnit {
         let u = self.u(obj);
         TrUnit {
-            uu: EeUnitsUuUnit { obj, player: u.player, location: u.location, ..Default::default() },
+            uu: EeUnitsUuUnit {
+                obj: crate::ids::UnitHandle::from_u64(obj),
+                player: crate::ids::PlayerHandle::from_u64(u.player),
+                location: u.location,
+                ..Default::default()
+            },
             tile: [u.rts.mTileX as i32, u.rts.mTileY as i32],
             class: *u.class,
             cx: (*u.cx).clone(),

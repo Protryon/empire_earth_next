@@ -3,16 +3,16 @@
 
 use ee_sim::World;
 
-use super::command_panel::ButtonIcon;
+use super::command_panel::{ButtonIcon, Command};
 use super::hud_direct::FormCallHead;
 use super::hud_views as views;
-use super::main_form::{self, FormHost, EE_SCREENS_MF_STATE_FLARE, EE_SCREENS_MF_STATE_PATROL};
+use super::main_form::{self, FormHost};
 use super::main_form_calls::Host;
 use super::status_button::*;
 use super::status_button_calls as calls;
 use crate::iced_ui::hud::CommandFace;
 use crate::iced_ui::hud_model;
-use crate::input::mouse_modes::MouseHost;
+use crate::input::mouse_modes::{MouseHost, MouseMode};
 use crate::sim_world::WorldScope;
 use crate::ui_host::game_cpp::{Cpp, Ffi};
 use crate::ui_host::{tk_direct, ui14a_direct as game, ui15a_direct};
@@ -33,7 +33,7 @@ impl<'scope> LiveHost<'_, 'scope> {
     fn research(&self) -> Option<Research> {
         match self.target {
             CommandTarget::Research(research) => Some(research),
-            CommandTarget::Button(_) => None,
+            CommandTarget::Command(_) => None,
         }
     }
     fn node(&self, world: &World) -> Option<usize> {
@@ -51,12 +51,12 @@ impl<'scope> LiveHost<'_, 'scope> {
 
 impl ButtonHost for LiveHost<'_, '_> {
     fn is_command(&mut self) -> bool {
-        matches!(self.target, CommandTarget::Button(_))
+        matches!(self.target, CommandTarget::Command(_))
     }
-    fn button(&mut self) -> u32 {
+    fn button(&mut self) -> Option<Command> {
         match self.target {
-            CommandTarget::Button(index) => index,
-            CommandTarget::Research(_) => 0,
+            CommandTarget::Command(command) => Some(command),
+            CommandTarget::Research(_) => None,
         }
     }
 
@@ -197,8 +197,8 @@ impl ButtonHost for LiveHost<'_, '_> {
         match (text, self.target) {
             (HelpText::String(id), _) => Ffi.sbt_text_string(self.call, id),
             (HelpText::UpgradeName(class), _) => Ffi.sbt_text_upgrade_name(self.call, class, world),
-            (HelpText::ObjectHotKey, CommandTarget::Button(index)) => {
-                return self.hot_key_name(game::mg_object_hot_key(index));
+            (HelpText::ObjectHotKey, CommandTarget::Command(command)) => {
+                return self.hot_key_name(game::mg_object_hot_key(command.button()));
             }
             (HelpText::NodeHotKey, CommandTarget::Research(_)) => {
                 let node = self.node(world)?;
@@ -248,17 +248,14 @@ impl ButtonHost for LiveHost<'_, '_> {
     fn set_pointer(&mut self, pointer: i64, _: &mut World) {
         self.form(|form| form.set_pointer(pointer as i32));
     }
-    fn set_ui_state(&mut self, state: i64, world: &mut World) {
-        self.form(|form| form.switch_ui_state(state, world));
+    fn set_ui_state(&mut self, mode: MouseMode, world: &mut World) {
+        self.form(|form| form.switch_ui_state(mode, world));
     }
     fn show_cancel(&mut self) {
         hud_model::record_visible(crate::iced_ui::hud::CTL_CANCEL_UI_MODE, true);
     }
-    fn start_patrol(&mut self, world: &mut World) {
-        self.form(|form| main_form::start_targeting(form, EE_SCREENS_MF_STATE_PATROL, world));
-    }
-    fn start_flare(&mut self, world: &mut World) {
-        self.form(|form| main_form::start_targeting(form, EE_SCREENS_MF_STATE_FLARE, world));
+    fn start_targeting(&mut self, mode: MouseMode, world: &mut World) {
+        self.form(|form| main_form::start_targeting(form, mode, world));
     }
     fn start_wall(&mut self, world: &mut World) {
         if let Some(r) = self.research() {

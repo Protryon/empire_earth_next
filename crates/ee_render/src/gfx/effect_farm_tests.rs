@@ -265,7 +265,9 @@ fn a_field_is_shown_once_its_textures_can_be_read() {
     assert!(x.calls.is_empty(), "{:?}", x.calls);
     call(EeGfxEffect3DOp::Step, &mut r, &mut h, &mut x);
     shown(&mut r, &mut h, &mut x);
-    assert_eq!(x.calls.iter().filter(|c| c.starts_with("store")).count(), 1);
+    // The model keeps its triangles, and only its points move.
+    assert_eq!(x.calls.iter().filter(|c| c.starts_with("store")).count(), 0);
+    assert!(!x.calls.is_empty());
 }
 
 #[test]
@@ -302,11 +304,14 @@ fn a_built_farm_grows_and_sways_its_crops() {
     assert_eq!(r.farm.sway.frame, Some(1));
     let after = x.model(crops).points.clone();
     call(EeGfxEffect3DOp::Step, &mut r, &mut h, &mut x);
+    // only a drawn field shows the simulation's pose
+    assert_eq!(x.model(crops).points, after);
     shown(&mut r, &mut h, &mut x);
     let moved = x.model(crops).points.clone();
     // the tops (the first row of each pair) move, the feet stay
     assert_ne!(moved[0], after[0]);
     assert_eq!(moved[3], after[3]);
+    h.calls.retain(|call| !call.starts_with("queue"));
     let mesh = h.field();
     assert_eq!(mesh.crops.vertex_arrays[0], moved);
     // LogRaster records Bounds without executing it. Check the submitted

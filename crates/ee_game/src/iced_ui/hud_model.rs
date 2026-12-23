@@ -16,6 +16,7 @@ use crate::hud::status_box::{BoxBar, BoxControl};
 use std::collections::BTreeMap;
 
 use super::hud::{CommandFace, PortraitFace, StatusBarDetail, UnitIconBarSnapshot};
+use crate::hud::command_panel::Command;
 use crate::hud::status_button::CommandTarget;
 
 /// The status box's bars, icons and colours, cleared on a selection change.
@@ -580,7 +581,7 @@ impl HudModel {
         use super::hud::{COMMAND_SLOT_KEYS, CTL_ACTION_FIRST};
         COMMAND_SLOT_KEYS.iter().enumerate().find_map(|(index, key)| {
             let slot = CTL_ACTION_FIRST + index as u32;
-            if self.command_input(slot)?.0 != CommandTarget::Button(button) {
+            if self.command_input(slot)?.0 != CommandTarget::Command(Command::from_button(button)) {
                 return None;
             }
             let point = probes.iter().find(|p| p.key == *key)?.bounds.center();

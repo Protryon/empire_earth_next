@@ -67,11 +67,6 @@ impl Layer {
         Self { vertices, triangles, place, size, texture, stored: false }
     }
 
-    fn move_point(&mut self, index: u32, point: Ge3DPoint) {
-        self.vertices[index as usize].point = point;
-        self.stored = false;
-    }
-
     /// Store the surface in `model`, which is made on first use.
     fn store<H: Effect3DHost>(&mut self, model: &mut EeGfxModel, name: &str, h: &mut H, x: &mut DrawList) {
         if self.stored {
@@ -104,6 +99,8 @@ pub struct EeGfxEffectFarm {
     /// The field's display meshes (none before the first ground)
     pub mesh: Option<Box<EeGfxFarmMesh>>,
     pub sway: farm::Sway,
+    /// The sway frame the crops' model shows (`None`: upright). The queue brings it up to the simulation's.
+    pub drawn_sway: Option<u8>,
     /// Retained only between file loading and attachment to the unit.
     pub pending_heights: Option<Box<farm::FarmHeights>>,
     /// `mRowLength`: the farm's tile size + 1
@@ -132,6 +129,7 @@ impl Default for EeGfxEffectFarm {
             crops: EeGfxModel::NULL,
             mesh: None,
             sway: Default::default(),
+            drawn_sway: None,
             pending_heights: None,
             row_length: 0,
             bb4: false,
@@ -284,6 +282,7 @@ fn build_crops<H: Effect3DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts
     // A failed media setup can leave no ground to attach the crops to.
     let Some(mesh) = &mut a.mesh else { return };
     mesh.crops = Some(crops);
+    a.drawn_sway = None;
     h.with_farm(|farm, _| {
         if let (Some(farm), Some(surface)) = (farm, built) {
             farm.replace_crops(surface);
@@ -337,6 +336,30 @@ fn preview_move(
         x.model_scale(model, field.tile_size);
     }
     a.preview = Some(tile);
+}
+
+/// Take the crops' pose from the simulation. Steps move only the simulation's
+/// geometry, so a field that is never drawn costs no model updates.
+fn show_sway<H: Effect3DHost>(a: &mut EeGfxEffectFarm, h: &mut H, x: &mut DrawList) {
+    if a.drawn_sway == a.sway.frame {
+        return;
+    }
+    let Some(crops) = a.mesh.as_mut().and_then(|mesh| mesh.crops.as_mut()) else { return };
+    // The model of a previewed move is not the field's.
+    crops.stored &= a.preview.is_none();
+    h.with_farm(|geometry, _| {
+        let Some(geometry) = geometry else { return };
+        for (i, (vertex, point)) in crops.vertices.iter_mut().zip(geometry.crop_points()).enumerate() {
+            vertex.point = *point;
+            if crops.stored {
+                x.set_vertex_point(a.crops, i as u32, point);
+            }
+        }
+        if crops.stored {
+            x.model_bounds(a.crops);
+        }
+        a.drawn_sway = a.sway.frame;
+    });
 }
 
 /// `ElevationChanged` rebuilds the field and reloads its media.
@@ -427,14 +450,8 @@ pub fn farm_effect<H: Effect3DHost>(
             let field_model = h.with_farm(|geometry, session| {
                 let geometry = geometry.as_mut()?;
                 if built && a.sway.frame.is_some() {
-                    let field = field(a, &u);
                     let circle = session.farm_sway.get_or_init(|| farm::SwayCircle::new(size, g.param3));
-                    let mut crops = a.mesh.as_mut().and_then(|mesh| mesh.crops.as_mut());
-                    geometry.apply_sway(circle, &a.sway, &field, |i, point| {
-                        if let Some(crops) = &mut crops {
-                            crops.move_point(i, point);
-                        }
-                    });
+                    geometry.apply_sway(circle, &a.sway, &field(a, &u));
                 }
                 Some(geometry.model())
             });
@@ -460,6 +477,7 @@ pub fn farm_effect<H: Effect3DHost>(
             let placed = u.tile_x != OFF_MAP && u.tile_y != OFF_MAP;
             let a = f(r);
             let moving = g.free_camera && placed && has_moved(a, &u);
+            show_sway(a, h, x);
             if let Some(mesh) = &mut a.mesh {
                 if !moving && a.preview.is_some() {
                     mesh.ground.stored = false;
@@ -555,12 +573,7 @@ pub fn farm_effect<H: Effect3DHost>(
                 let geometry = geometry.as_mut()?;
                 if animate {
                     let circle = session.farm_sway.get().expect("initialized on first step");
-                    let mut crops = a.mesh.as_mut().and_then(|mesh| mesh.crops.as_mut());
-                    geometry.sway(circle, &mut a.sway, g.tick_time / g.param2, &field, |i, point| {
-                        if let Some(crops) = &mut crops {
-                            crops.move_point(i, point);
-                        }
-                    });
+                    geometry.sway(circle, &mut a.sway, g.tick_time / g.param2, &field);
                 }
                 Some(geometry.model())
             });

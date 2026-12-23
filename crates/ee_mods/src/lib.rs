@@ -86,6 +86,8 @@ pub struct Loaded {
     pub strings: Vec<ModString>,
     /// What the mods say of civilizations.
     pub civilizations: CivilizationMods,
+    /// The random maps that are not offered, by their scripts' names.
+    pub maps_left_out: Vec<String>,
     /// The scripts, for the games to come: None when no mod has a handler or a property.
     pub scripts: Option<Scripts>,
     /// What the mods keep in a game, in the order that a [`Game`] knows them by.
@@ -142,7 +144,7 @@ pub fn load(base: &Source, options: &Options) -> Result<Loaded, String> {
         let m = session.mods[at].clone();
         let missing = m.requires.iter().find(|r| {
             let there = |id: &String| id.eq_ignore_ascii_case(r);
-            !r.eq_ignore_ascii_case(manifest::AOC) && !session.ran.iter().any(there)
+            !(r.eq_ignore_ascii_case(manifest::AOC) && session.has_aoc()) && !session.ran.iter().any(there)
         });
         let result = if let Some(id) = missing {
             Err(format!("it requires {id}, which is not running"))
@@ -202,6 +204,7 @@ pub fn load(base: &Source, options: &Options) -> Result<Loaded, String> {
         }
     }
     let given = strings.given();
+    let maps_left_out = declared.maps_left_out.clone();
     let mut events = EventSet::default();
     handlers.iter().for_each(|h| events.insert(h.event));
     let scripts = (!events.is_empty() || !properties.is_empty()).then(|| Scripts {
@@ -215,7 +218,18 @@ pub fn load(base: &Source, options: &Options) -> Result<Loaded, String> {
         properties: properties.clone(),
         events,
     });
-    Ok(Loaded { texts, strings: given, civilizations, scripts, properties, running, found, left_out, log })
+    Ok(Loaded {
+        texts,
+        strings: given,
+        civilizations,
+        maps_left_out,
+        scripts,
+        properties,
+        running,
+        found,
+        left_out,
+        log,
+    })
 }
 
 /// The properties' order: the same on every machine, whatever order the scripts declare them in.

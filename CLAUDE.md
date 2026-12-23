@@ -17,6 +17,7 @@ port's lessons), `PORT.md` (the port), `PORT_LEARNINGS.md` (every problem met an
 |---|---|
 | `crates/` | All the code: one Cargo workspace (below) |
 | `data/db`, `data/lang`, `data/ai` | The db tables and rules documents, the translations, the computer players' Lua: in git, edited here. The rest of `data/` is fetched media, never committed |
+| `mods/` | The mods that come with the game, each off by default: Empire Earth Classic, made by `tools/eedata/classic.py` (docs/CLASSIC_MOD.md) |
 | `src/Empire Earth` | Only the Windows resource script, icon, cursor and bitmap |
 | `tests/` | Data for checks: `iced_references` (frozen UI images), `ai_units`, `llm`. The Rust tests are in the crates |
 | `tools/` | Python tools: builds, gates, `harness/` (live game tests), `eedata/` (db converter), `eemodel/`, `port/` (censuses and ratchets), `sim_*.py` (headless simulation checks) |
@@ -248,6 +249,8 @@ Before merging or pushing any code change, all of these are required:
     (`check` fails otherwise);
   - `data/ai`: our own scripts;
   - `data/lang`: the translations, the game's strings and the lobby's texts (2026-11-30);
+  - `mods/Empire Earth Classic`: the mod that gives the game the original's content, made from its tables
+    (2026-12-23). What `classic.py compare` writes stays out;
   - `tests/iced_references`: the frozen reference images of the UI for the iced parity gate (2026-12-10).
 - Everything else stays out, in `data/` or anywhere else: media (models, textures, sounds, music, fonts, the 4x
   textures), retail binaries (`.dat`, `.ssa`, `.cem`, ...), logs and campaigns. The `.gitignore` covers `build/`,

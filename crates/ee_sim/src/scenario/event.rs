@@ -1354,7 +1354,7 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
                 if replace {
                     new = self.h.replace_unit(
                         crate::units::uu_body::Replacement {
-                            unit: u,
+                            unit: crate::ids::UnitHandle::from_u64(u),
                             player: i64::from(index as u32),
                             class: walk.class,
                         },

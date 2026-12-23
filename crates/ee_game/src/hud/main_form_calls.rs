@@ -6,13 +6,13 @@ use crate::hud::hud_sends;
 use crate::hud::hud_views::{self, Targets};
 use crate::hud::main_form::*;
 use crate::hud::main_form_fields::EeScreensMainFormFields;
-use crate::hud::main_game::EE_SCREENS_MG_PAUSE;
+use crate::hud::main_game::MainGameEvent;
 use crate::hud::statistics::STATISTICS_PANEL;
 use crate::iced_ui::hud_model;
 use crate::input::mouse_modes::*;
 use crate::sim_world::WorldScope;
 use crate::ui_host::game_cpp::{Cpp, EeScreensShimLongOut as OutL, EeScreensShimULongOut as OutUL};
-use crate::ui_runtime::game_event::EventKey;
+use crate::ui_runtime::cpp_events::ScreenEvent;
 use crate::ui_runtime::{ui_objects, world_form, world_stack};
 use ee_audio::sound::managerobj::current as sound_manager;
 use ee_sim::World;
@@ -44,11 +44,9 @@ impl<'scope, C: Cpp> Host<'_, 'scope, C> {
     fn has_session(&self) -> bool {
         self.rec.session.is_some()
     }
-    fn post_event(&mut self, event: Option<EventKey>) {
-        if let Some(event) = event {
-            self.c.post_event(event);
-            self.c.event_dereference(event);
-        }
+    fn post_event(&mut self, event: ScreenEvent) {
+        let event = self.c.screen_event_new(event);
+        self.c.post_event(event);
     }
     fn camera(&self, world: &mut World, act: impl FnOnce(&mut crate::gamecpp::camera_io::CameraIoHost, &mut World)) {
         if let Some(owner) = self.rec.owner.filter(|_| self.has_session()) {
@@ -158,11 +156,11 @@ impl<C: Cpp> FormHost for Host<'_, '_, C> {
     fn refresh_main_form(&mut self) {
         crate::hud::main_form_fields::with_fields(ui_objects::main_game_word(), |r| r.mRefreshGroup = true);
     }
-    fn ui_state(&mut self) -> i64 {
-        self.read(|r| r.mUIState).into()
+    fn ui_state(&mut self) -> MouseMode {
+        self.read(|r| r.mUIState)
     }
-    fn set_ui_state_field(&mut self, state: i64) {
-        self.write(|r| r.mUIState = state as i32);
+    fn set_ui_state_field(&mut self, mode: MouseMode) {
+        self.write(|r| r.mUIState = mode);
     }
     fn clock_mode(&mut self) -> i32 {
         hud_model::clock_mode(None) as i32
@@ -220,12 +218,6 @@ impl<C: Cpp> FormHost for Host<'_, '_, C> {
     }
     fn set_hot_key_mode_field(&mut self, mode: u32) {
         self.write(|r| r.mHotKeyMode = mode);
-    }
-    fn set_mouse_mode(&mut self, state: usize, mode: MouseMode) {
-        self.write(|r| r.mMouseModes[state] = mode);
-    }
-    fn set_keyboard_mode(&mut self, state: usize, mode: KeyboardMode) {
-        self.write(|r| r.mKeyboardModes[state] = mode);
     }
     fn set_build_technology(&mut self, technology: i64) {
         self.c.mf_set_build_tech(self.rec, technology);
@@ -539,8 +531,7 @@ impl<C: Cpp> FormHost for Host<'_, '_, C> {
         }
     }
     fn add_hot_key(&mut self, key: &FormHotKey) {
-        let events =
-            key.events.map(|code| if code == EE_SCREENS_MF_NO_EVENT { None } else { self.c.screen_event_new(code) });
+        let events = key.events.map(|event| event.map(|event| self.c.screen_event_new(event)));
         let [m1, m2, m3] = key.modifiers.map(u32::from);
         // (every one of the form's own keys is in the first group)
         self.c.mf_add_hot_key(self.rec, key.key.into(), m1, m2, m3, events, 0, key.always);
@@ -708,10 +699,7 @@ impl<C: Cpp> MouseHost for Host<'_, '_, C> {
 
     fn mouse_and_mode(&mut self) -> ([f32; 2], MouseMode) {
         let at = [self.c.mf_mouse_x(self.rec), self.c.mf_mouse_y(self.rec)];
-        let mode = self.read(|r| {
-            usize::try_from(r.mUIState).ok().and_then(|state| r.mMouseModes.get(state)).copied().unwrap_or_default()
-        });
-        (at, mode)
+        (at, self.read(|r| r.mUIState))
     }
     fn buttons(&mut self) -> MouseButtons {
         MouseButtons {
@@ -943,8 +931,8 @@ impl<C: Cpp> MouseHost for Host<'_, '_, C> {
 
     // ---- the form
 
-    fn switch_ui_state(&mut self, state: i64, world: &mut World) {
-        self.c.mf_set_ui_state(self.rec, state as i32, world);
+    fn switch_ui_state(&mut self, mode: MouseMode, world: &mut World) {
+        self.c.mf_set_ui_state(self.rec, mode, world);
     }
     fn cancel_placement(&mut self, world: &mut World) {
         if self.c.mf_has_wall(self.rec) {
@@ -1011,15 +999,13 @@ impl<C: Cpp> MouseHost for Host<'_, '_, C> {
     // ---- the cinematic
 
     fn end_cinematic(&mut self) {
-        let event = self.c.end_cinematic_event_new();
-        self.post_event(event);
+        self.post_event(ScreenEvent::EndCinematic);
     }
     fn cinematic_ending(&mut self, world: &mut World) -> bool {
         self.c.cinematic_ending(world)
     }
     fn pause_cinematic(&mut self) {
-        let event = self.c.screen_event_new(EE_SCREENS_MG_PAUSE);
-        self.post_event(event);
+        self.post_event(ScreenEvent::Game(MainGameEvent::Pause));
     }
     fn take_screenshot(&mut self) {
         self.c.post_cinematic_screen_shot();

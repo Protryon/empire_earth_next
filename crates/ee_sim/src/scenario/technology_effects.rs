@@ -238,7 +238,8 @@ pub(super) fn advance_technology(
     let research = match phase {
         TechnologyPhase::Begin(TechnologyChange::Remove) => {
             let id = require_tree();
-            let node = world.tech().tree_get(id, technology).expect("the tree's tech node");
+            // (a scenario may name a technology that a mod left out)
+            let node = world.tech().tree_get(id, technology)?;
             let data = &world.tech().node_data(node).expect("live node data").fields;
             if data.mMakesUnit {
                 if let Some(class) =
@@ -264,7 +265,7 @@ pub(super) fn advance_technology(
         TechnologyPhase::Extended => false,
     };
     let id = require_tree();
-    let node = world.tech().tree_get(id, technology).expect("the tree's tech node");
+    let node = world.tech().tree_get(id, technology)?;
     crate::tech::nodes::grant_scenario_node(world, node, research);
     if !research {
         return None;
@@ -323,7 +324,7 @@ mod live {
                 |handle, class, sim_world| {
                     crate::units::uu_body::replace_queued_technology(
                         &mut crate::units::uu_body::game::Game::for_owner(owner),
-                        crate::ids::PlayerHandle::opt_u64(handle),
+                        handle,
                         class,
                         100000,
                         sim_world,

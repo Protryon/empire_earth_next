@@ -1,6 +1,6 @@
 //! Compound unit operations preserve the order of model queries, actions and trace events.
 
-use crate::ids::UnitClassHandle;
+use crate::ids::{PlayerHandle, UnitClassHandle, UnitHandle};
 
 /// the UUTL notes' third values (the C++'s UUEvent)
 const EVENT_BUILD_TARGET: i32 = 1;
@@ -17,77 +17,87 @@ const TYPE_WALL_SPACE: i32 = ee_data::known::unit::B_WALL_SPACE;
 /// Read-only unit data for one uninterrupted part of an operation.
 /// Calls that may change the world are unavailable until this borrow ends.
 pub trait Records {
-    fn top_point(&mut self, unit: u64) -> Option<[f32; 3]>;
-    fn box_top(&mut self, unit: u64) -> [f32; 3];
-    fn unit_id(&mut self, unit: u64) -> i32;
-    fn class_type(&mut self, unit: u64) -> i32;
-    fn space_wall_available(&mut self, player: u64) -> bool;
-    fn deletable(&mut self, unit: u64) -> bool;
-    fn resource_amount(&mut self, unit: u64) -> i32;
-    fn complex(&mut self, unit: u64) -> u64;
-    fn player(&mut self, unit: u64) -> u64;
-    fn transport_capacity(&mut self, unit: u64) -> i32;
-    fn cargo_room(&mut self, unit: u64) -> i32;
-    fn is_wall_not_tower(&mut self, unit: u64) -> bool;
-    fn tile_visibility(&mut self, unit: u64, player: u64) -> u32;
-    fn max_hit_points(&mut self, unit: u64) -> i32;
-    fn paid(&mut self, unit: u64) -> bool;
-    fn category(&mut self, unit: u64) -> i32;
-    fn complex_built(&mut self, unit: u64) -> bool;
+    fn top_point(&mut self, unit: Option<UnitHandle>) -> Option<[f32; 3]>;
+    fn box_top(&mut self, unit: Option<UnitHandle>) -> [f32; 3];
+    fn unit_id(&mut self, unit: Option<UnitHandle>) -> i32;
+    fn class_type(&mut self, unit: Option<UnitHandle>) -> i32;
+    fn space_wall_available(&mut self, player: Option<PlayerHandle>) -> bool;
+    fn deletable(&mut self, unit: Option<UnitHandle>) -> bool;
+    fn resource_amount(&mut self, unit: Option<UnitHandle>) -> i32;
+    fn complex(&mut self, unit: Option<UnitHandle>) -> Option<UnitHandle>;
+    fn player(&mut self, unit: Option<UnitHandle>) -> Option<PlayerHandle>;
+    fn transport_capacity(&mut self, unit: Option<UnitHandle>) -> i32;
+    fn cargo_room(&mut self, unit: Option<UnitHandle>) -> i32;
+    fn is_wall_not_tower(&mut self, unit: Option<UnitHandle>) -> bool;
+    fn tile_visibility(&mut self, unit: Option<UnitHandle>, player: Option<PlayerHandle>) -> u32;
+    fn max_hit_points(&mut self, unit: Option<UnitHandle>) -> i32;
+    fn paid(&mut self, unit: Option<UnitHandle>) -> bool;
+    fn category(&mut self, unit: Option<UnitHandle>) -> i32;
+    fn complex_built(&mut self, unit: Option<UnitHandle>) -> bool;
     fn unit_under_mouse(&mut self) -> i32;
-    fn world_unit(&mut self, id: i32) -> u64;
+    fn world_unit(&mut self, id: i32) -> Option<UnitHandle>;
     fn type_weight(&mut self, kind: i32) -> i32;
-    fn type_can_enter(&mut self, unit: u64, kind: i32) -> bool;
-    fn stats_scale(&mut self, unit: u64) -> f32;
-    fn complex_hp(&mut self, unit: u64) -> f32;
-    fn complex_max_hp(&mut self, unit: u64) -> f32;
-    fn hit_points(&mut self, unit: u64) -> i32;
-    fn position(&mut self, unit: u64) -> [f32; 3];
-    fn has_complex(&mut self, unit: u64) -> bool;
-    fn is_ambient(&mut self, unit: u64) -> bool;
-    fn gate_positions(&mut self, gate: u64) -> [[f32; 3]; 2];
-    fn scale(&mut self, unit: u64) -> f32;
-    fn apply(&mut self, unit: u64, point: [f32; 3]) -> [f32; 3];
+    fn type_can_enter(&mut self, unit: Option<UnitHandle>, kind: i32) -> bool;
+    fn stats_scale(&mut self, unit: Option<UnitHandle>) -> f32;
+    fn complex_hp(&mut self, unit: Option<UnitHandle>) -> f32;
+    fn complex_max_hp(&mut self, unit: Option<UnitHandle>) -> f32;
+    fn hit_points(&mut self, unit: Option<UnitHandle>) -> i32;
+    fn position(&mut self, unit: Option<UnitHandle>) -> [f32; 3];
+    fn has_complex(&mut self, unit: Option<UnitHandle>) -> bool;
+    fn is_ambient(&mut self, unit: Option<UnitHandle>) -> bool;
+    fn gate_positions(&mut self, gate: Option<UnitHandle>) -> [[f32; 3]; 2];
+    fn scale(&mut self, unit: Option<UnitHandle>) -> f32;
+    fn apply(&mut self, unit: Option<UnitHandle>, point: [f32; 3]) -> [f32; 3];
 }
 
 /// Simulation operations used by the live world and the order-checking tests.
 pub trait UuOps {
     fn read<R>(&mut self, f: impl FnOnce(&mut dyn Records) -> R, sim_world: &crate::World) -> R;
-    fn add_build_target(&mut self, unit: u64, piece: u64, sim_world: &mut crate::World);
-    fn clear_goals(&mut self, unit: u64, sim_world: &mut crate::World);
-    fn start_idle(&mut self, unit: u64, sim_world: &mut crate::World);
-    fn action_changed(&mut self, unit: u64, sim_world: &mut crate::World);
-    fn kill(&mut self, unit: u64, sim_world: &mut crate::World);
-    fn player_kill(&mut self, unit: u64, sim_world: &mut crate::World);
+    fn add_build_target(&mut self, unit: Option<UnitHandle>, piece: Option<UnitHandle>, sim_world: &mut crate::World);
+    fn clear_goals(&mut self, unit: Option<UnitHandle>, sim_world: &mut crate::World);
+    fn start_idle(&mut self, unit: Option<UnitHandle>, sim_world: &mut crate::World);
+    fn action_changed(&mut self, unit: Option<UnitHandle>, sim_world: &mut crate::World);
+    fn kill(&mut self, unit: Option<UnitHandle>, sim_world: &mut crate::World);
+    fn player_kill(&mut self, unit: Option<UnitHandle>, sim_world: &mut crate::World);
     fn step_aside(&mut self, movement: super::uu_world::SiteMove, sim_world: &mut crate::World);
     fn create_unit(
         &mut self,
         class: Option<UnitClassHandle>,
-        player: u64,
+        player: Option<PlayerHandle>,
         x: i32,
         y: i32,
         foundation: bool,
         sim_world: &mut crate::World,
-    ) -> u64;
-    fn set_hit_points(&mut self, unit: u64, amount: i32, sim_world: &mut crate::World);
-    fn add_unseen(&mut self, unit: u64, sim_world: &mut crate::World);
-    fn pay(&mut self, class: Option<UnitClassHandle>, player: u64, sim_world: &mut crate::World);
-    fn finish_wall(&mut self, unit: u64, completed_by: Option<u64>, sim_world: &mut crate::World);
+    ) -> Option<UnitHandle>;
+    fn set_hit_points(&mut self, unit: Option<UnitHandle>, amount: i32, sim_world: &mut crate::World);
+    fn add_unseen(&mut self, unit: Option<UnitHandle>, sim_world: &mut crate::World);
+    fn pay(&mut self, class: Option<UnitClassHandle>, player: Option<PlayerHandle>, sim_world: &mut crate::World);
+    fn finish_wall(&mut self, unit: Option<UnitHandle>, completed_by: Option<u64>, sim_world: &mut crate::World);
     /// `UUEvent(a, b, c)` (TEST ONLY: UUTL)
     fn note_event(&mut self, words: [i32; 3], sim_world: &crate::World) {
         super::uu_note::event(sim_world, words);
     }
     /// `ee_units_uu_shape_wall(complex, corner, raised)`
-    fn shape_new_wall(&mut self, piece: u64, at: [i32; 2], corner: i32, sim_world: &mut crate::World) -> u64;
+    fn shape_new_wall(
+        &mut self,
+        piece: Option<UnitHandle>,
+        at: [i32; 2],
+        corner: i32,
+        sim_world: &mut crate::World,
+    ) -> Option<UnitHandle>;
 }
 
 /// Capture both IDs while the group's live slot is still borrowed.
-pub(super) fn build_target_note(records: &mut dyn Records, unit: u64, piece: u64) -> [i32; 3] {
+pub(super) fn build_target_note(
+    records: &mut dyn Records,
+    unit: Option<UnitHandle>,
+    piece: Option<UnitHandle>,
+) -> [i32; 3] {
     [records.unit_id(unit), records.unit_id(piece), EVENT_BUILD_TARGET]
 }
 
 /// the goals cleared and the idle action restarted, with its UUTL note
-pub fn restart_idle<H: UuOps + ?Sized>(h: &mut H, unit: u64, sim_world: &mut crate::World) {
+pub fn restart_idle<H: UuOps + ?Sized>(h: &mut H, unit: Option<UnitHandle>, sim_world: &mut crate::World) {
     let a = h.read(|r| r.unit_id(unit), sim_world);
     h.note_event([a, 0, EVENT_RESTART], sim_world);
     h.clear_goals(unit, sim_world);
@@ -96,7 +106,7 @@ pub fn restart_idle<H: UuOps + ?Sized>(h: &mut H, unit: u64, sim_world: &mut cra
 }
 
 /// The resource check is last and only runs on removable ambient units.
-pub(super) fn ambient_resource(r: &mut (impl Records + ?Sized), unit: u64) -> Option<bool> {
+pub(super) fn ambient_resource(r: &mut (impl Records + ?Sized), unit: Option<UnitHandle>) -> Option<bool> {
     if !r.is_ambient(unit) || r.class_type(unit) == TYPE_PATH_POINT || !r.deletable(unit) {
         return None;
     }
@@ -104,7 +114,7 @@ pub(super) fn ambient_resource(r: &mut (impl Records + ?Sized), unit: u64) -> Op
 }
 
 /// Complete removal after the borrowed scan has emptied the unit.
-pub(super) fn kill_ambient(h: &mut impl UuOps, unit: u64, sim_world: &mut crate::World) {
+pub(super) fn kill_ambient(h: &mut impl UuOps, unit: Option<UnitHandle>, sim_world: &mut crate::World) {
     h.kill(unit, sim_world);
     h.player_kill(unit, sim_world);
 }
@@ -116,21 +126,21 @@ pub(super) fn step_aside(h: &mut impl UuOps, movement: super::uu_world::SiteMove
 }
 
 /// `EEEditorCanPlace`'s transport under the mouse takes a unit of the type
-pub fn editor_transport_takes(r: &mut impl Records, player: u64, unit_type: i32) -> bool {
+pub fn editor_transport_takes(r: &mut impl Records, player: Option<PlayerHandle>, unit_type: i32) -> bool {
     let id = r.unit_under_mouse();
     if id == -1 {
         return false;
     }
     let carrier = r.world_unit(id);
-    let transport = if carrier != 0 { r.complex(carrier) } else { 0 };
-    transport != 0
+    let transport = if carrier.is_some() { r.complex(carrier) } else { None };
+    transport.is_some()
         && r.player(transport) == player
         && r.transport_capacity(carrier) > 0
         && r.cargo_room(transport) >= r.type_weight(unit_type)
         && r.type_can_enter(transport, unit_type)
 }
 
-pub(super) fn needs_energy_wall(r: &mut dyn Records, unit: u64, player: u64) -> bool {
+pub(super) fn needs_energy_wall(r: &mut dyn Records, unit: Option<UnitHandle>, player: Option<PlayerHandle>) -> bool {
     r.class_type(unit) == TYPE_WALL_SPACE && r.space_wall_available(player)
 }
 
@@ -139,13 +149,13 @@ pub(super) fn needs_energy_wall(r: &mut dyn Records, unit: u64, player: u64) -> 
 pub fn make_wall_piece<H: UuOps + ?Sized>(
     h: &mut H,
     class: Option<UnitClassHandle>,
-    player: u64,
+    player: Option<PlayerHandle>,
     x: i32,
     y: i32,
     corner: i32,
     placement: &mut crate::units::uu_world::WallPlacement<'_>,
     sim_world: &mut crate::World,
-) -> u64 {
+) -> Option<UnitHandle> {
     use crate::units::uu_world::WallPlacement;
     let foundation = matches!(placement, WallPlacement::Foundation);
     let piece = h.create_unit(class, player, x, y, foundation, sim_world);
@@ -165,12 +175,12 @@ pub fn make_wall_piece<H: UuOps + ?Sized>(
             complete(complex, sim_world);
         }
     }
-    h.finish_wall(complex, (!foundation).then_some(player), sim_world);
+    h.finish_wall(complex, (!foundation).then_some(PlayerHandle::opt_u64(player)), sim_world);
     piece
 }
 
 /// Keep the original operand order for partially built walls.
-fn scaled_rise(r: &mut (impl Records + ?Sized), wall: u64, z: f32) -> f32 {
+fn scaled_rise(r: &mut (impl Records + ?Sized), wall: Option<UnitHandle>, z: f32) -> f32 {
     let rise = z * r.stats_scale(wall);
     if r.complex_built(wall) {
         return rise;
@@ -182,7 +192,7 @@ fn scaled_rise(r: &mut (impl Records + ?Sized), wall: u64, z: f32) -> f32 {
 
 /// Gates have a fixed rise. All other frames resolve from the installed geometry
 /// table, so no renderer callback separates the frame from its transform.
-pub fn wall_rise<H: UuOps + ?Sized>(h: &mut H, wall: u64, sim_world: &crate::World) -> f32 {
+pub fn wall_rise<H: UuOps + ?Sized>(h: &mut H, wall: Option<UnitHandle>, sim_world: &crate::World) -> f32 {
     h.read(
         |r| {
             let z = if r.category(wall) == CATEGORY_GATE {
@@ -198,7 +208,7 @@ pub fn wall_rise<H: UuOps + ?Sized>(h: &mut H, wall: u64, sim_world: &crate::Wor
 }
 
 /// Transform a dead unit's model top when available, otherwise return its position.
-pub fn drop_point(r: &mut dyn Records, target: u64) -> [f32; 3] {
+pub fn drop_point(r: &mut dyn Records, target: Option<UnitHandle>) -> [f32; 3] {
     if r.hit_points(target) > 0 || !r.has_complex(target) {
         return r.position(target);
     }

@@ -11,6 +11,7 @@ OUT gets:
     --data repeats, each copied over the ones before: the media, 4x textures and db parts of the releases, or the
     folder tools/fetch_data.py unzipped them into. No
     data.ssa and nothing of the original Empire Earth's install is needed or referenced;
+  - Mods: the mods that come with the game (mods/), each off until the player turns it on;
   - no movies: the game has no movie player (2026-11-17) and skips every movie (the intro, a scenario's).
 Run OUT\\EE-AOC.exe. The game keeps its settings in OUT\\config.yaml (it creates the file). OUT must be outside the
 repository or under its build/ folder (git-ignored). --force replaces an existing OUT made by this script.
@@ -103,6 +104,7 @@ def main():
         sys.exit(f"{exe} does not exist: build it first (python -I tools/build_game.py)")
     sys.path.insert(0, str(ROOT / "tools"))
     import open_data   # noqa: E402
+    import own_mods    # noqa: E402
     fetched = open_data.fetched_root()
     datas = a.data or [TREE if (TREE / "open_data.json").exists() or fetched is None else fetched]
     if a.data is None and datas == [TREE] and not (TREE / "open_data.json").exists():
@@ -133,6 +135,7 @@ def main():
     open_data.refresh_languages(out)
     open_data.install_cjk_fonts(out)
     print("Data/db, Data/lang and Data/ai from this checkout's data/db, data/lang and data/ai", flush=True)
+    print("Mods: " + ", ".join(own_mods.install(out)), flush=True)
     # seed the AgeOfAI options file only if the tree did not already bring one
     opts_file = out / "Data" / "Random Map Scripts" / "AgeOfAI Options.txt"
     src_opts = ROOT / "tools" / "AgeOfAI Options.txt"

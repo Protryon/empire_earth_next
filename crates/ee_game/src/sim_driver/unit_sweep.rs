@@ -133,7 +133,14 @@ fn find_spot(
         x >= 0
             && y >= 0
             && map.tile(x, y).is_some()
-            && ee_sim::units::uu_ffi::can_build_at(owner, player, ty as i32, [x as i32, y as i32], true, sim_world)
+            && ee_sim::units::uu_ffi::can_build_at(
+                owner,
+                ee_sim::ids::PlayerHandle::from_u64(player),
+                ty as i32,
+                [x as i32, y as i32],
+                true,
+                sim_world,
+            )
     })
 }
 

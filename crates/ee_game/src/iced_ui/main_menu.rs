@@ -13,7 +13,7 @@ use iced_core::{Color, Length, Rectangle, Size};
 use iced_widget::{container, text, Stack};
 
 use super::theme::{self, DESIGN};
-use crate::hud::main_game::{EE_SCREENS_MG_DUMP_MEDIA, EE_SCREENS_MG_DUMP_MEDIA_ALL};
+use crate::hud::main_game::MainGameEvent;
 use crate::menu::menus::{MenuCommand, MenuHost, MenuText};
 
 /// The help banner's delay (`dbuiforms.csv` main_menu_screen: `mHelpTextTimeDelay` 2000).
@@ -82,13 +82,23 @@ pub(crate) struct HotKey {
     pub(crate) key: u32,
     pub(crate) m1: u32,
     pub(crate) m2: u32,
-    pub(crate) event: u32,
+    pub(crate) event: MainGameEvent,
 }
 
 /// The media dump (`EEUIEMGDumpLoadedMedia`): Ctrl+D the loaded media, Ctrl+Shift+D all of it.
 pub(crate) const HOT_KEYS: [HotKey; 2] = [
-    HotKey { key: KEY_D, m1: KEY_CONTROL, m2: KEY_NONE, event: EE_SCREENS_MG_DUMP_MEDIA },
-    HotKey { key: KEY_D, m1: KEY_CONTROL, m2: KEY_SHIFT, event: EE_SCREENS_MG_DUMP_MEDIA_ALL },
+    HotKey {
+        key: KEY_D,
+        m1: KEY_CONTROL,
+        m2: KEY_NONE,
+        event: MainGameEvent::DumpMedia { replace: false, leaks: true },
+    },
+    HotKey {
+        key: KEY_D,
+        m1: KEY_CONTROL,
+        m2: KEY_SHIFT,
+        event: MainGameEvent::DumpMedia { replace: true, leaks: true },
+    },
 ];
 
 /// The screen event of form 12's control `control` (the fixture's `click 12 n`, EE-SIM's), if it has one.
@@ -101,7 +111,7 @@ pub(crate) fn control_event(control: u32) -> Option<u32> {
 
 /// The hot key's event for a key pressed with `modifiers` (the toolkit's match: every named modifier down, and with
 /// `KEY_NONE` for the second, Shift up), if it is one of [`HOT_KEYS`].
-pub(crate) fn hot_key_event(key: &Key, modifiers: Modifiers) -> Option<u32> {
+pub(crate) fn hot_key_event(key: &Key, modifiers: Modifiers) -> Option<MainGameEvent> {
     let pressed = |code: u32| match code {
         KEY_D => matches!(key, Key::Character(c) if c.eq_ignore_ascii_case("d")),
         KEY_CONTROL => modifiers.control(),

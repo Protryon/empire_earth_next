@@ -59,7 +59,7 @@ impl NativeSetup {
         let store = WorldStore::new(candidate);
         for (player, tree) in plan {
             store.update(|world| tree.walk_in(&store).apply_saved_state(true, true, world));
-            store.update(|world| crate::units::uu_body::initialize_hit_points(&store, player.raw_u64(), world));
+            store.update(|world| crate::units::uu_body::initialize_hit_points(&store, Some(player), world));
         }
         finish_replay(&mut self.world, store)
     }

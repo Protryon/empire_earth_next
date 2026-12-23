@@ -1308,7 +1308,7 @@ pub mod game {
             // EECanPlaceOnTile(player, type, x, y, false, true) (uu_ffi.rs)
             crate::units::uu_ffi::can_build_at(
                 self.owner,
-                player.raw(),
+                crate::ids::PlayerHandle::from_u64(player.raw()),
                 unit_type,
                 [x as i32, y as i32],
                 true,
@@ -1807,7 +1807,7 @@ pub mod game {
             let Some(player) = crate::ids::PlayerHandle::from_u64(player.raw()) else { return EE_UNIT_ID_NONE };
             let building =
                 crate::units::uu_body::game::place(self.owner, player, unit_type, [x as i32, y as i32], sim_world);
-            if building == 0 {
+            if building.is_none() {
                 return EE_UNIT_ID_NONE;
             }
             UnitQueries { unit: building, class: None }.inspect_target_for(

@@ -86,8 +86,6 @@ pub trait ActionHost: PlacementHost {
     /// The player that owns the unit; none when the unit is gone.
     fn unit_player(&self, unit: SavedUnitId, world: &World) -> Option<PlayerId>;
 
-    /// Pause the renderer and wait for it with both locks let go.
-    fn pause(&mut self);
     /// Reset the world, with a new scenario manager and environment manager.
     fn reset_world(&mut self, world: &mut World);
     fn new_map(&mut self, grid: GridHeader, terrain: i32, world: &mut World);
@@ -267,6 +265,11 @@ impl SewActionRef {
     pub fn with_ref<R>(&self, f: impl FnOnce(&SewAction) -> R) -> Option<R> {
         let g = self.0.lock().unwrap_or_else(|e| e.into_inner());
         g.value.as_ref().map(f)
+    }
+
+    /// A new map takes the place of the one the renderer draws, so the renderer must have paused before the action runs.
+    pub(crate) fn makes_a_map(&self) -> bool {
+        self.with_ref(|a| matches!(a.kind, SewKind::BlankMap { .. } | SewKind::RandomMap { .. })).unwrap_or(false)
     }
 
     /// Takes the inner `SewAction` out permanently (for explicit destructor teardown).
@@ -513,9 +516,8 @@ fn min_macro(a: f32, b: f32) -> f32 {
     }
 }
 
-/// `EESEACreateBlankMap::Virtual4`.
+/// `EESEACreateBlankMap::Virtual4`. The renderer is paused already ([`SewActionRef::makes_a_map`]).
 fn blank_map<H: ActionHost + ?Sized>(h: &mut H, width: u32, height: &mut u32, terrain: i32, world: &mut World) {
-    h.pause();
     h.reset_world(world);
     create_map(h, width, height, terrain, world);
     h.clear_continents(world);
@@ -645,10 +647,10 @@ pub fn create_map<H: ActionHost + ?Sized>(h: &mut H, width: u32, height: &mut u3
 }
 
 /// `EESEACreateRandomMap::Virtual4`: the new world's map from the generator of `style` for the players not
-/// observing (the local player's index among them; the start epoch the lowest of the human players', at most 14).
+/// observing (the local player's index among them; the start epoch the lowest of the human players', at most 14). The
+/// renderer is paused already.
 fn random_map<H: ActionHost + ?Sized>(h: &mut H, size: u32, style: u32, world: &mut World) {
     let local = h.local_player(world);
-    h.pause();
     let (width, height) = h.map_dimensions(size);
     let players = h.player_count(world);
     h.reset_world(world);
@@ -820,9 +822,6 @@ mod tests {
             PlayerId::from_index(3).filter(|_| unit.raw() == 7)
         }
 
-        fn pause(&mut self) {
-            self.note("pause");
-        }
         fn reset_world(&mut self, _: &mut World) {
             self.note("reset");
         }
@@ -1092,7 +1091,6 @@ mod tests {
             h.log,
             [
                 "post: 256",
-                "pause",
                 "reset",
                 "map: 40x40 players 6 terrain 9",
                 "clear continents",
@@ -1188,11 +1186,11 @@ mod tests {
             .to_vec();
         SewAction::new(&mut h, 1, SewKind::RandomMap { size: 2, style: 4 }).run(&mut h, world);
         let plan = RandomMapPlan { players: vec![0, 1, 3, 4], local: 2, style: 4, epoch: 3 };
-        assert_eq!(h.log[..2], ["pause", "reset"]);
-        assert_eq!(h.log[2], "map: 100x90 players 6 terrain 5");
-        assert_eq!(h.log[3..6], ["clear continents", "influence", "set minimap"]);
-        assert_eq!(h.log[6..8], [format!("{plan:?}"), "camera: [5.0, 6.0, 0.0]".to_string()]);
-        assert_eq!(h.log[8..13], [0, 1, 2, 3, 4].map(|slot| format!("add pending: {slot}")));
-        assert_eq!(h.log[13..], ["clear continents", "build continents", "redraw minimap", "resume"]);
+        assert_eq!(h.log[0], "reset");
+        assert_eq!(h.log[1], "map: 100x90 players 6 terrain 5");
+        assert_eq!(h.log[2..5], ["clear continents", "influence", "set minimap"]);
+        assert_eq!(h.log[5..7], [format!("{plan:?}"), "camera: [5.0, 6.0, 0.0]".to_string()]);
+        assert_eq!(h.log[7..12], [0, 1, 2, 3, 4].map(|slot| format!("add pending: {slot}")));
+        assert_eq!(h.log[12..], ["clear continents", "build continents", "redraw minimap", "resume"]);
     }
 }
