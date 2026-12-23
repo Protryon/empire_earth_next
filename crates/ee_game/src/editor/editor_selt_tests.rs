@@ -1,5 +1,9 @@
 use super::*;
 
+fn player(slot: u8) -> PlayerId {
+    PlayerId::new(slot).unwrap()
+}
+
 /// What the load thread or a text action asked its host for. Reads that change nothing are not recorded.
 #[derive(Clone, Debug, PartialEq)]
 enum Step {
@@ -7,7 +11,7 @@ enum Step {
     ReadUnlock,
     WriteLock,
     WriteUnlock,
-    Player(u32),
+    Player(PlayerId),
     AllMedia(usize, bool),
     EpochMedia(usize, u32, bool),
     ClassMedia(usize, i32, bool),
@@ -52,7 +56,7 @@ impl LoadHost for Loader {
         self.log.push(WriteUnlock);
         result
     }
-    fn player(&mut self, slot: u32) -> usize {
+    fn player(&mut self, slot: PlayerId) -> usize {
         self.log.push(Player(slot));
         self.player
     }
@@ -207,7 +211,7 @@ fn the_jobs_dispatch() {
 #[test]
 fn loading_epochs_shows_each_title() {
     let mut h = Loader { player: 77, ..Default::default() };
-    run_job(&mut h, LoadJob::LoadEpochs { player: 2, count: 2 });
+    run_job(&mut h, LoadJob::LoadEpochs { player: player(2), count: 2 });
     assert_eq!(h.title_reads, 1);
     let format = resource_string(EE_SCREENS_SELTX_IDS_LOADING_EPOCH_FOR_PLAYER).unwrap();
     assert!(format.windows(2).any(|w| w == b"%s"));
@@ -219,7 +223,7 @@ fn loading_epochs_shows_each_title() {
         h.log,
         [
             ReadLock,
-            Player(2),
+            Player(player(2)),
             ReadUnlock,
             line(0),
             AllMedia(77, true),
@@ -238,7 +242,7 @@ fn a_terrain_loads_and_unloads_its_classes() {
     let mut h = Loader { player: 10, classes: vec![(5, class), (7, class)], ..Default::default() };
     // no terrain: nothing past the reads
     run_job(&mut h, LoadJob::LoadTerrain(3));
-    assert_eq!(h.log, [Player(0)]);
+    assert_eq!(h.log, [Player(player(0))]);
     h.log.clear();
     // class 6 does not exist
     h.terrain = Some(TerrainMedia { terrain: 20, name_id: 0, classes: [5, 6, 5, 7].into() });
@@ -247,13 +251,13 @@ fn a_terrain_loads_and_unloads_its_classes() {
     let media = |load| {
         [5, 5, 7].into_iter().flat_map(move |class| [ClassMedia(10, class, load), ClassButtons(10, class, load)])
     };
-    let mut want = vec![Player(0), TerrainMesh(20, true)];
+    let mut want = vec![Player(player(0)), TerrainMesh(20, true)];
     want.extend(media(true));
     want.push(Progress(Vec::new()));
     assert_eq!(h.log, want);
     h.log.clear();
     run_job(&mut h, LoadJob::UnloadTerrain(3));
-    let mut want = vec![Player(0), TerrainMesh(20, false)];
+    let mut want = vec![Player(player(0)), TerrainMesh(20, false)];
     want.extend(media(false));
     assert_eq!(h.log, want);
 }
@@ -262,13 +266,13 @@ fn a_terrain_loads_and_unloads_its_classes() {
 fn a_ghost_is_made_between_loading_and_unloading_its_media() {
     let mut class = PlacementClass { unit_type: 12, ..Default::default() };
     let mut h = Loader { player: 10, classes: vec![(4, class)], ..Default::default() };
-    run_job(&mut h, LoadJob::Ghost { class: 4, player: 1 });
+    run_job(&mut h, LoadJob::Ghost { class: 4, player: player(1) });
     assert!(matches!(h.log.remove(3), Progress(text) if text.ends_with(b"(1)")));
     assert_eq!(
         h.log,
         [
             ReadLock,
-            Player(1),
+            Player(player(1)),
             ReadUnlock,
             ClassMedia(10, 12, true),
             Ghost(10, 12, true),
@@ -280,23 +284,23 @@ fn a_ghost_is_made_between_loading_and_unloading_its_media() {
     class.land_building = true;
     h.classes = vec![(4, class)];
     h.log.clear();
-    run_job(&mut h, LoadJob::Ghost { class: 4, player: 1 });
+    run_job(&mut h, LoadJob::Ghost { class: 4, player: player(1) });
     assert!(h.log.contains(&Ghost(10, 12, false)));
     // a missing class: nothing after the unlock
     h.log.clear();
-    run_job(&mut h, LoadJob::Ghost { class: 9, player: 1 });
-    assert_eq!(h.log, [ReadLock, Player(1), ReadUnlock]);
+    run_job(&mut h, LoadJob::Ghost { class: 9, player: player(1) });
+    assert_eq!(h.log, [ReadLock, Player(player(1)), ReadUnlock]);
 }
 
 #[test]
 fn a_tech_reload_settles_the_units_under_one_lock() {
     let mut h = Loader { player: 10, ..Default::default() };
-    run_job(&mut h, LoadJob::ReloadTech { player: 2, full: true });
+    run_job(&mut h, LoadJob::ReloadTech { player: player(2), full: true });
     assert_eq!(
         h.log,
         [
             WriteLock,
-            Player(2),
+            Player(player(2)),
             ReloadTech(10, true),
             FlushPlacements,
             AddPending(10),
@@ -306,8 +310,8 @@ fn a_tech_reload_settles_the_units_under_one_lock() {
         ]
     );
     h.log.clear();
-    run_job(&mut h, LoadJob::UnloadEpochs { player: 2, count: 3 });
-    assert_eq!(h.log[..4], [ReadLock, Player(2), ReadUnlock, AllMedia(10, false)]);
+    run_job(&mut h, LoadJob::UnloadEpochs { player: player(2), count: 3 });
+    assert_eq!(h.log[..4], [ReadLock, Player(player(2)), ReadUnlock, AllMedia(10, false)]);
     assert_eq!(h.log[4..], [EpochMedia(10, 0, false), EpochMedia(10, 1, false), EpochMedia(10, 2, false)]);
 }
 

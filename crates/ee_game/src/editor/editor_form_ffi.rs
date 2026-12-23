@@ -182,10 +182,15 @@ pub(crate) fn player_counts(shell: Option<FormKey>) -> crate::editor::editor_pla
 
 pub(crate) fn technologies(
     shell: Option<FormKey>,
-) -> Option<(crate::editor::editor_players::tech::Lists, u32, crate::editor::editor_players::TechFilter, bool)> {
+) -> Option<(
+    crate::editor::editor_players::tech::Lists,
+    ee_sim::ids::PlayerId,
+    crate::editor::editor_players::TechFilter,
+    bool,
+)> {
     read_editor(shell, |form| {
         let model = form.model.lock();
-        (model.tech_lists.clone(), model.player_selector.index() as u32, model.tech_filter, model.display_epochs)
+        (model.tech_lists.clone(), model.player_selector.player(), model.tech_filter, model.display_epochs)
     })
 }
 

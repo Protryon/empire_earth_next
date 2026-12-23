@@ -196,8 +196,8 @@ impl LoadHost for Worker<'_> {
         work(self)
     }
 
-    fn player(&mut self, slot: u32) -> usize {
-        self.owner.command(|world| crate::gamecpp::records::player_at(world, slot as usize) as usize)
+    fn player(&mut self, slot: ee_sim::ids::PlayerId) -> usize {
+        self.owner.command(|world| crate::gamecpp::records::player_at(world, slot.index()) as usize)
     }
 
     fn class(&mut self, index: u32) -> Option<PlacementClass> {

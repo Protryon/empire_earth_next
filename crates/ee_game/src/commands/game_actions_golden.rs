@@ -7,7 +7,7 @@
 use std::collections::HashMap;
 
 use ee_base::math::types::GeRectangle;
-use ee_sim::ids::UnitHandle;
+use ee_sim::ids::{PlayerId, UnitHandle};
 use ee_sim::message_ids::EEMessageID;
 
 use crate::commands::game_actions::*;
@@ -402,10 +402,10 @@ fn call(
 }
 
 /// The players a logged reset went over: the count it was answered, each by its place in the list.
-fn reset_players(ops: &[&str]) -> Vec<u32> {
+fn reset_players(ops: &[&str]) -> Vec<PlayerId> {
     let asked = format!("o {EDITOR} 0 {E_RESET_COUNT}||");
     let count = ops.iter().find_map(|l| l.strip_prefix(&asked)).and_then(|answer| answer.split('|').next());
-    (0..count.map_or(0, |count| count.parse().unwrap())).collect()
+    (0..count.map_or(0, |count| count.parse().unwrap())).map(|slot| PlayerId::new(slot).unwrap()).collect()
 }
 
 /// Every case of the log replayed; the number of calls.

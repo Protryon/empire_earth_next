@@ -7,6 +7,7 @@ use crate::editor::editor_players::{CAPPED_RESOURCES, EE_SCREENS_SEPL_AI_COUNT};
 use crate::sim_world::WorldCell;
 use crate::tech_tree::objects as to;
 use ee_sim::cp::fields::EeCpFields;
+use ee_sim::ids::PlayerId;
 use ee_sim::tech::nodes::EeTechTreeFields;
 use ee_sim::units::player::{with_player_in, with_player_mut_in};
 use ee_sim::units::player_units::Roster;
@@ -51,22 +52,22 @@ pub(crate) struct TreeEpochs {
     pub end: u32,
 }
 
-pub(crate) fn epochs(player: u32, sim_world: &ee_sim::World) -> TreeEpochs {
+pub(crate) fn epochs(player: PlayerId, sim_world: &ee_sim::World) -> TreeEpochs {
     let read = |t: &EeTechTreeFields| TreeEpochs {
         start: t.mStartEpoch as u32,
         current: t.mCurrentEpoch as u32,
         end: t.mEndEpoch as u32,
     };
-    with_player_tree(to::world_player(i64::from(player), sim_world) as usize, read, sim_world)
+    with_player_tree(to::world_player(player.raw().into(), sim_world) as usize, read, sim_world)
 }
 
 pub(crate) fn set_epochs(
     owner: &WorldCell,
-    player: u32,
+    player: PlayerId,
     epochs: std::ops::RangeInclusive<u32>,
     sim_world: &mut ee_sim::World,
 ) {
-    let player = to::world_player(i64::from(player), sim_world);
+    let player = to::world_player(player.raw().into(), sim_world);
     crate::tech_tree::host::tree(owner, to::player_tree(player, sim_world)).reset_epoch_range(
         *epochs.start() as i32,
         *epochs.end() as i32,
@@ -77,18 +78,18 @@ pub(crate) fn set_epochs(
 /// A row caps the resources from this one on.
 const FIRST_CAPPED: usize = 2;
 
-pub(crate) fn resource_cap(player: u32, column: usize, sim_world: &ee_sim::World) -> i32 {
+pub(crate) fn resource_cap(player: PlayerId, column: usize, sim_world: &ee_sim::World) -> i32 {
     debug_assert!(column < CAPPED_RESOURCES);
-    with_player_in(sim_world, Roster::Slot(player as usize), |p| {
+    with_player_in(sim_world, Roster::Slot(player.index()), |p| {
         p.saved.mResourceCaps.get(FIRST_CAPPED + column).copied().unwrap_or_default()
     })
     .unwrap_or_default()
 }
 
 /// Returns the cap as it now stands.
-pub(crate) fn set_resource_cap(player: u32, (column, cap): (usize, i32), sim_world: &mut ee_sim::World) -> i32 {
+pub(crate) fn set_resource_cap(player: PlayerId, (column, cap): (usize, i32), sim_world: &mut ee_sim::World) -> i32 {
     debug_assert!(column < CAPPED_RESOURCES);
-    with_player_mut_in(sim_world, Roster::Slot(player as usize), |p| {
+    with_player_mut_in(sim_world, Roster::Slot(player.index()), |p| {
         if let Some(slot) = p.saved.mResourceCaps.get_mut(FIRST_CAPPED + column) {
             *slot = cap;
         }
@@ -96,30 +97,30 @@ pub(crate) fn set_resource_cap(player: u32, (column, cap): (usize, i32), sim_wor
     resource_cap(player, column, sim_world)
 }
 
-pub(crate) fn shared_los(player: u32, sim_world: &ee_sim::World) -> bool {
-    with_player_in(sim_world, Roster::Slot(player as usize), |p| p.saved.mSharedLOS).unwrap_or_default()
+pub(crate) fn shared_los(player: PlayerId, sim_world: &ee_sim::World) -> bool {
+    with_player_in(sim_world, Roster::Slot(player.index()), |p| p.saved.mSharedLOS).unwrap_or_default()
 }
 
 /// Reads the AI of a player that has one attached.
-fn with_ai<R: Default>(player: u32, read: impl FnOnce(&EeCpFields) -> R, sim_world: &ee_sim::World) -> R {
-    with_player_in(sim_world, Roster::Slot(player as usize), |p| {
+fn with_ai<R: Default>(player: PlayerId, read: impl FnOnce(&EeCpFields) -> R, sim_world: &ee_sim::World) -> R {
+    with_player_in(sim_world, Roster::Slot(player.index()), |p| {
         p.computer().filter(|_| linked(p)).map(|ai| read(&ai.fields)).unwrap_or_default()
     })
     .unwrap_or_default()
 }
 
-pub(crate) fn citizens(player: u32, sim_world: &ee_sim::World) -> f32 {
+pub(crate) fn citizens(player: PlayerId, sim_world: &ee_sim::World) -> f32 {
     with_ai(player, |ai| ai.mCitizenPercentage, sim_world)
 }
 
-pub(crate) fn ai_flag(player: u32, flag: usize, sim_world: &ee_sim::World) -> bool {
+pub(crate) fn ai_flag(player: PlayerId, flag: usize, sim_world: &ee_sim::World) -> bool {
     with_ai(player, |ai| ai_flags(ai)[flag], sim_world)
 }
 
 /// Not for the first flag, active: setting it notifies the unit manager (`player_ops::set_active_in`).
-pub(crate) fn set_ai_flag(player: u32, flag: usize, on: bool, sim_world: &mut ee_sim::World) {
+pub(crate) fn set_ai_flag(player: PlayerId, flag: usize, on: bool, sim_world: &mut ee_sim::World) {
     debug_assert_ne!(flag, 0);
-    with_player_mut_in(sim_world, Roster::Slot(player as usize), |p| {
+    with_player_mut_in(sim_world, Roster::Slot(player.index()), |p| {
         if !linked(p) {
             return;
         }
@@ -159,8 +160,9 @@ mod tests {
     #[test]
     fn missing_player_has_no_ai_record() {
         let sim_world = &mut ee_sim::World::new();
-        assert_eq!(citizens(0, sim_world), 0.);
-        assert!(!ai_flag(0, 1, sim_world));
+        let gaia = PlayerId::new(0).unwrap();
+        assert_eq!(citizens(gaia, sim_world), 0.);
+        assert!(!ai_flag(gaia, 1, sim_world));
     }
 
     #[test]

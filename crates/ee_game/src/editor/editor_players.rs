@@ -102,6 +102,11 @@ impl PlayerSelector {
         self.selected.unwrap_or(0)
     }
 
+    /// The player shown. The first line is player 1, Gaia has none.
+    pub(crate) fn player(self) -> PlayerId {
+        PlayerId::from_index(self.index() + 1).expect("the selector has 16 lines")
+    }
+
     pub(crate) fn labels(self, mut string: impl FnMut(u32) -> String) -> Vec<String> {
         let prefix = string(EE_SCREENS_SEPL_IDS_SE_PLAYER);
         (1..=self.count)
@@ -266,19 +271,22 @@ pub struct UnitLimits {
     pub default: i32,
 }
 
+/// The world's own player.
+pub(crate) const GAIA: PlayerId = PlayerId::new(0).unwrap();
+
 /// The resources a player row caps.
 pub const CAPPED_RESOURCES: usize = 5;
 
-/// The world and its players as the tab reads and changes them. A player is its slot in the world, 0 being Gaia.
+/// The world and its players as the tab reads and changes them.
 pub trait PlayersHost {
     fn civilizations(
         &mut self,
         #[cfg(not(test))] owner: &dyn ee_sim::world::game_hooks::GameWorld,
         sim_world: &mut ee_sim::World,
     ) -> civs::Catalog;
-    fn civilization(&mut self, player: u32, sim_world: &ee_sim::World) -> Vec<u8>;
+    fn civilization(&mut self, player: PlayerId, sim_world: &ee_sim::World) -> Vec<u8>;
     /// Whether the player's civilization changed. `None` leaves it alone.
-    fn apply_civilization(&mut self, player: u32, file: Option<&[u8]>, sim_world: &mut ee_sim::World) -> bool;
+    fn apply_civilization(&mut self, player: PlayerId, file: Option<&[u8]>, sim_world: &mut ee_sim::World) -> bool;
 
     /// The number of AI engines a player can be given.
     fn engine_count(&mut self) -> u32;
@@ -289,46 +297,51 @@ pub trait PlayersHost {
     fn collect_technologies(&mut self, sim_world: &mut ee_sim::World);
     fn technology_lists(&mut self, request: tech::Request, sim_world: &mut ee_sim::World) -> tech::Lists;
 
-    fn player_name(&mut self, player: u32, sim_world: &ee_sim::World) -> Vec<u8>;
-    fn set_player_name(&mut self, player: u32, name: &[u8], sim_world: &mut ee_sim::World);
-    fn diplomacy_name(&mut self, player: u32, sim_world: &ee_sim::World) -> String;
+    fn player_name(&mut self, player: PlayerId, sim_world: &ee_sim::World) -> Vec<u8>;
+    fn set_player_name(&mut self, player: PlayerId, name: &[u8], sim_world: &mut ee_sim::World);
+    fn diplomacy_name(&mut self, player: PlayerId, sim_world: &ee_sim::World) -> String;
 
     /// The world's players, Gaia included.
     fn num_players(&mut self, sim_world: &ee_sim::World) -> u32;
     fn max_players(&mut self, sim_world: &ee_sim::World) -> u32;
-    fn player_exists(&mut self, player: u32, sim_world: &ee_sim::World) -> bool;
-    fn is_computer(&mut self, player: u32, sim_world: &ee_sim::World) -> bool;
-    fn player_id(&mut self, player: u32, sim_world: &ee_sim::World) -> u32;
+    fn player_exists(&mut self, player: PlayerId, sim_world: &ee_sim::World) -> bool;
+    fn is_computer(&mut self, player: PlayerId, sim_world: &ee_sim::World) -> bool;
+    fn player_id(&mut self, player: PlayerId, sim_world: &ee_sim::World) -> Option<PlayerId>;
     /// Whether `player` holds `other` for an enemy. The other way round can differ.
-    fn is_enemy(&mut self, player: u32, other: u32, sim_world: &ee_sim::World) -> bool;
-    fn set_enemy(&mut self, player: u32, other: u32, enemy: bool, sim_world: &mut ee_sim::World);
+    fn is_enemy(&mut self, player: PlayerId, other: PlayerId, sim_world: &ee_sim::World) -> bool;
+    fn set_enemy(&mut self, player: PlayerId, other: PlayerId, enemy: bool, sim_world: &mut ee_sim::World);
     /// Post the action that changes the world's player count (Gaia included).
     fn post_player_count(&mut self, count: u32, sim_world: &mut ee_sim::World);
 
-    fn resource_caps(&mut self, player: u32, sim_world: &ee_sim::World) -> [i32; CAPPED_RESOURCES];
-    fn set_resource_caps(&mut self, player: u32, caps: [i32; CAPPED_RESOURCES], sim_world: &mut ee_sim::World);
-    fn current_epoch(&mut self, player: u32, sim_world: &ee_sim::World) -> u32;
-    fn end_epoch(&mut self, player: u32, sim_world: &ee_sim::World) -> u32;
-    fn set_epochs(&mut self, player: u32, epochs: std::ops::RangeInclusive<u32>, sim_world: &mut ee_sim::World);
-    fn shared_los(&mut self, player: u32, sim_world: &ee_sim::World) -> bool;
-    fn set_shared_los(&mut self, player: u32, shared: bool, sim_world: &mut ee_sim::World);
+    fn resource_caps(&mut self, player: PlayerId, sim_world: &ee_sim::World) -> [i32; CAPPED_RESOURCES];
+    fn set_resource_caps(&mut self, player: PlayerId, caps: [i32; CAPPED_RESOURCES], sim_world: &mut ee_sim::World);
+    fn current_epoch(&mut self, player: PlayerId, sim_world: &ee_sim::World) -> u32;
+    fn end_epoch(&mut self, player: PlayerId, sim_world: &ee_sim::World) -> u32;
+    fn set_epochs(&mut self, player: PlayerId, epochs: std::ops::RangeInclusive<u32>, sim_world: &mut ee_sim::World);
+    fn shared_los(&mut self, player: PlayerId, sim_world: &ee_sim::World) -> bool;
+    fn set_shared_los(&mut self, player: PlayerId, shared: bool, sim_world: &mut ee_sim::World);
     /// Give the player a palette colour. Returns whether it had another one.
-    fn apply_color(&mut self, player: u32, color: u32, sim_world: &mut ee_sim::World) -> bool;
+    fn apply_color(&mut self, player: PlayerId, color: u32, sim_world: &mut ee_sim::World) -> bool;
 
     /// The player's slot in the game options: palette colour, reserved for a computer, AI engine.
-    fn option_color(&mut self, player: u32, sim_world: &ee_sim::World) -> u32;
-    fn set_option_color(&mut self, player: u32, color: u32, sim_world: &mut ee_sim::World);
-    fn option_cpu_only(&mut self, player: u32, sim_world: &ee_sim::World) -> bool;
-    fn set_option_cpu_only(&mut self, player: u32, cpu_only: bool, sim_world: &mut ee_sim::World);
-    fn option_engine(&mut self, player: u32, sim_world: &ee_sim::World) -> u32;
-    fn set_option_engine(&mut self, player: u32, engine: u32, sim_world: &mut ee_sim::World);
+    fn option_color(&mut self, player: PlayerId, sim_world: &ee_sim::World) -> u32;
+    fn set_option_color(&mut self, player: PlayerId, color: u32, sim_world: &mut ee_sim::World);
+    fn option_cpu_only(&mut self, player: PlayerId, sim_world: &ee_sim::World) -> bool;
+    fn set_option_cpu_only(&mut self, player: PlayerId, cpu_only: bool, sim_world: &mut ee_sim::World);
+    fn option_engine(&mut self, player: PlayerId, sim_world: &ee_sim::World) -> u32;
+    fn set_option_engine(&mut self, player: PlayerId, engine: u32, sim_world: &mut ee_sim::World);
 
     /// The computer player's flags, its citizen percentage (0 to 1, set in percent) and its AI engine.
-    fn ai_flags(&mut self, player: u32, sim_world: &ee_sim::World) -> [bool; EE_SCREENS_SEPL_AI_COUNT];
-    fn set_ai_flags(&mut self, player: u32, flags: [bool; EE_SCREENS_SEPL_AI_COUNT], sim_world: &mut ee_sim::World);
-    fn citizens(&mut self, player: u32, sim_world: &ee_sim::World) -> f32;
-    fn set_citizens(&mut self, player: u32, percent: i32, sim_world: &mut ee_sim::World);
-    fn apply_engine(&mut self, player: u32, engine: u32, sim_world: &mut ee_sim::World);
+    fn ai_flags(&mut self, player: PlayerId, sim_world: &ee_sim::World) -> [bool; EE_SCREENS_SEPL_AI_COUNT];
+    fn set_ai_flags(
+        &mut self,
+        player: PlayerId,
+        flags: [bool; EE_SCREENS_SEPL_AI_COUNT],
+        sim_world: &mut ee_sim::World,
+    );
+    fn citizens(&mut self, player: PlayerId, sim_world: &ee_sim::World) -> f32;
+    fn set_citizens(&mut self, player: PlayerId, percent: i32, sim_world: &mut ee_sim::World);
+    fn apply_engine(&mut self, player: PlayerId, engine: u32, sim_world: &mut ee_sim::World);
 
     fn unit_limits(&mut self, sim_world: &ee_sim::World) -> UnitLimits;
     fn population_limit(&mut self, sim_world: &ee_sim::World) -> i32;
@@ -342,7 +355,7 @@ pub trait PlayersHost {
     fn set_option_wonders(&mut self, wonders: i32, sim_world: &mut ee_sim::World);
     fn set_option_rule(&mut self, rule: Rule, on: bool, sim_world: &mut ee_sim::World);
 
-    fn post_job(&mut self, job: PlayerJob, player: u32, sim_world: &mut ee_sim::World);
+    fn post_job(&mut self, job: PlayerJob, player: PlayerId, sim_world: &mut ee_sim::World);
     fn redraw_minimap(&mut self, sim_world: &mut ee_sim::World);
     fn recolor_minimap(&mut self, sim_world: &mut ee_sim::World);
 }
@@ -384,6 +397,7 @@ const IDS_CPU: u32 = EE_SCREENS_SEPL_IDS_GAME_GAME_UNIT_LIMIT + 7;
 // ---- the object
 
 use crate::editor::editor_form::SharedEditorModel;
+use ee_sim::ids::PlayerId;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct RowChecks {
@@ -573,9 +587,14 @@ impl PlayerIdentity {
 }
 
 /// A player row (`EESEPlayerRow`): row 0 edits all players (no title, name, colour, CPU-only or shared LOS).
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Row {
-    player: usize,
+    player: PlayerId,
+}
+
+/// The players in `slots`, up to the last a world can have.
+fn players(slots: std::ops::Range<u32>) -> impl Iterator<Item = PlayerId> {
+    slots.filter_map(|slot| PlayerId::from_index(slot as usize))
 }
 
 /// One shared stance per unordered pair. A cell stays blank until loaded or clicked.
@@ -680,7 +699,6 @@ impl DiplomacyGrid {
 
 /// The player tab (`EESEPlayerScreen`).
 #[derive(Debug)]
-#[cfg_attr(test, derive(Default))]
 pub struct Players {
     #[cfg(not(test))]
     owner: &'static crate::sim_world::WorldCell,
@@ -834,6 +852,11 @@ pub fn pair_index(player: u32) -> u32 {
     120u32.wrapping_sub((remaining.wrapping_add(1).wrapping_mul(remaining) as f32 * 0.5f32) as u32)
 }
 
+/// The diplomacy button of a player and one that comes after it.
+fn pair_of(player: PlayerId, other: PlayerId) -> usize {
+    pair_index(player.raw().into()) as usize + other.index() - player.index() - 1
+}
+
 impl Players {
     /// `EESEPlayerScreen`'s constructor on the form: the player pages' controls, the tech tree page's, the game
     /// options page's (ids from 1200); `index` is the form's next control index (advanced).
@@ -882,7 +905,7 @@ impl Players {
             #[cfg(not(test))]
             owner,
             model,
-            rows: std::array::from_fn(|player| Row { player }),
+            rows: std::array::from_fn(|slot| Row { player: PlayerId::from_index(slot).expect("a row for each slot") }),
         }
     }
 }
@@ -895,13 +918,13 @@ impl Row {
     fn hide(&self, model: &SharedEditorModel) {
         {
             let mut state = model.lock();
-            state.player_resources[self.player].shown = false;
-            state.player_epochs[self.player].shown = false;
-            state.player_engines[self.player].shown = false;
-            state.player_civs[self.player].shown = false;
-            state.player_identities[self.player].title_shown = false;
-            state.player_identities[self.player].name_shown = false;
-            let flags = &mut state.player_checks[self.player];
+            state.player_resources[self.player.index()].shown = false;
+            state.player_epochs[self.player.index()].shown = false;
+            state.player_engines[self.player.index()].shown = false;
+            state.player_civs[self.player.index()].shown = false;
+            state.player_identities[self.player.index()].title_shown = false;
+            state.player_identities[self.player.index()].name_shown = false;
+            let flags = &mut state.player_checks[self.player.index()];
             flags.show_cpu = false;
             flags.show_los = false;
             flags.show_ai = false;
@@ -917,11 +940,12 @@ impl Row {
         model: &SharedEditorModel,
         sim_world: &mut ee_sim::World,
     ) {
-        let player = self.player as u32;
-        let exists = player > 0 && h.player_exists(player, sim_world);
+        let player = self.player;
+        let one_player = player.index() > 0;
+        let exists = one_player && h.player_exists(player, sim_world);
         self.hide(model);
-        if player > 0 {
-            let identity = &mut model.lock().player_identities[self.player];
+        if one_player {
+            let identity = &mut model.lock().player_identities[self.player.index()];
             identity.title_shown =
                 matches!(page, EE_SCREENS_SEPL_PAGE1 | EE_SCREENS_SEPL_PAGE2 | EE_SCREENS_SEPL_AI_SETTINGS);
             identity.name_shown = page == EE_SCREENS_SEPL_PAGE2;
@@ -929,26 +953,26 @@ impl Row {
         match page {
             EE_SCREENS_SEPL_PAGE1 => {
                 let mut state = model.lock();
-                state.player_resources[self.player].shown = true;
-                state.player_epochs[self.player].shown = true;
+                state.player_resources[self.player.index()].shown = true;
+                state.player_epochs[self.player.index()].shown = true;
             }
             EE_SCREENS_SEPL_PAGE2 => {
-                model.lock().player_civs[self.player].shown = true;
+                model.lock().player_civs[self.player.index()].shown = true;
                 if !exists {
                     return;
                 }
-                model.lock().player_checks[self.player].show_los = true;
+                model.lock().player_checks[self.player.index()].show_los = true;
                 if !h.is_computer(player, sim_world) {
                     return;
                 }
-                model.lock().player_checks[self.player].show_cpu = true;
-                model.lock().player_engines[self.player].shown = true;
+                model.lock().player_checks[self.player.index()].show_cpu = true;
+                model.lock().player_engines[self.player.index()].shown = true;
             }
             EE_SCREENS_SEPL_AI_SETTINGS => {
                 if exists && !h.is_computer(player, sim_world) {
                     return;
                 }
-                model.lock().player_checks[self.player].show_ai = true;
+                model.lock().player_checks[self.player.index()].show_ai = true;
             }
             _ => {}
         }
@@ -958,36 +982,39 @@ impl Row {
     fn copy_from(&self, from: &Row, model: &SharedEditorModel) {
         {
             let mut state = model.lock();
-            if state.player_civs[self.player].shown {
-                let source = &state.player_civs[from.player];
+            if state.player_civs[self.player.index()].shown {
+                let source = &state.player_civs[from.player.index()];
                 if source.to_save().is_some() {
                     let index = source.index() as u32;
-                    state.player_civs[self.player].select(index);
+                    state.player_civs[self.player.index()].select(index);
                 }
             }
-            if self.player != 0 && from.player != 0 {
-                state.player_identities[self.player].name = state.player_identities[from.player].name.clone();
-                if state.player_identities[self.player].title_shown {
-                    state.player_identities[self.player].color = state.player_identities[from.player].color;
+            if self.player.index() != 0 && from.player.index() != 0 {
+                state.player_identities[self.player.index()].name =
+                    state.player_identities[from.player.index()].name.clone();
+                if state.player_identities[self.player.index()].title_shown {
+                    state.player_identities[self.player.index()].color =
+                        state.player_identities[from.player.index()].color;
                 }
-                if state.player_engines[self.player].shown {
-                    if let Some(choice) = state.player_engines[from.player].to_save() {
-                        state.player_engines[self.player].select(choice);
+                if state.player_engines[self.player.index()].shown {
+                    if let Some(choice) = state.player_engines[from.player.index()].to_save() {
+                        state.player_engines[self.player.index()].select(choice);
                     }
                 }
             }
-            let source_epochs = state.player_epochs[from.player];
-            state.player_epochs[self.player].copy_shown(source_epochs);
-            if state.player_resources[self.player].shown {
-                state.player_resources[self.player].caps = state.player_resources[from.player].caps.clone();
+            let source_epochs = state.player_epochs[from.player.index()];
+            state.player_epochs[self.player.index()].copy_shown(source_epochs);
+            if state.player_resources[self.player.index()].shown {
+                state.player_resources[self.player.index()].caps =
+                    state.player_resources[from.player.index()].caps.clone();
             }
             let rows = &mut state.player_checks;
-            let source = rows[from.player];
-            let target = &mut rows[self.player];
-            if from.player != 0 && target.show_cpu {
+            let source = rows[from.player.index()];
+            let target = &mut rows[self.player.index()];
+            if from.player.index() != 0 && target.show_cpu {
                 target.cpu_only = source.cpu_only;
             }
-            if from.player != 0 && target.show_los {
+            if from.player.index() != 0 && target.show_los {
                 target.shared_los = source.shared_los;
             }
             if target.show_ai {
@@ -999,34 +1026,34 @@ impl Row {
 
     /// `Load`: the civilizations; for a player its caps, colour, flags, epochs, name, civilization and AI.
     fn load<H: PlayersHost + ?Sized>(&self, h: &mut H, model: &SharedEditorModel, sim_world: &mut ee_sim::World) {
-        let player = self.player as u32;
-        if player == 0 {
+        let player = self.player;
+        if player.index() == 0 {
             return;
         }
         let caps = h.resource_caps(player, sim_world).map(|cap| PlayerResource::text(&(cap as u32).to_string()));
-        model.lock().player_resources[self.player].caps = caps;
+        model.lock().player_resources[self.player.index()].caps = caps;
         let color = h.option_color(player, sim_world);
-        model.lock().player_identities[self.player].set_color(color as i32);
+        model.lock().player_identities[self.player.index()].set_color(color as i32);
         let cpu = h.option_cpu_only(player, sim_world);
-        model.lock().player_checks[self.player].cpu_only = cpu;
+        model.lock().player_checks[self.player.index()].cpu_only = cpu;
         let los = h.shared_los(player, sim_world);
-        model.lock().player_checks[self.player].shared_los = los;
+        model.lock().player_checks[self.player.index()].shared_los = los;
         let start = h.current_epoch(player, sim_world);
         let end = h.end_epoch(player, sim_world);
-        model.lock().player_epochs[self.player].load(start, end);
+        model.lock().player_epochs[self.player.index()].load(start, end);
         let name = h.player_name(player, sim_world);
-        model.lock().player_identities[self.player].edit(&name);
+        model.lock().player_identities[self.player.index()].edit(&name);
         let count = h.engine_count();
         let engine = h.option_engine(player, sim_world);
-        model.lock().player_engines[self.player].load(engine, count);
+        model.lock().player_engines[self.player.index()].load(engine, count);
         if !h.is_computer(player, sim_world) {
             return;
         }
         let flags = h.ai_flags(player, sim_world);
-        model.lock().player_checks[self.player].ai = flags;
+        model.lock().player_checks[self.player.index()].ai = flags;
         let citizens = h.citizens(player, sim_world);
         // (long)(percentage * 100 + 0.0001): two f32 operations, truncated
-        model.lock().player_checks[self.player].citizens.set((citizens * 100.0f32 + 0.0001f32) as i32);
+        model.lock().player_checks[self.player.index()].citizens.set((citizens * 100.0f32 + 0.0001f32) as i32);
     }
 }
 
@@ -1037,15 +1064,14 @@ impl Players {
         let n = h.num_players(sim_world).min(17);
         let mut pairs = [PairStance::default(); PAIRS];
         let mut names = core::array::from_fn(|_| String::new());
-        for i in 1..n {
-            let start = pair_index(i);
+        for player in players(1..n) {
+            let i = u32::from(player.raw());
             if i + 1 < n {
-                names[i as usize - 1] = h.diplomacy_name(i, sim_world);
+                names[player.index() - 1] = h.diplomacy_name(player, sim_world);
             }
-            for j in i + 1..n {
-                let index = start.wrapping_add(j).wrapping_sub(i).wrapping_sub(1) as usize;
-                let enemies = h.is_enemy(i, j, sim_world) | h.is_enemy(j, i, sim_world);
-                pairs[index] = PairStance { allies: !enemies, drawn: true };
+            for other in players(i + 1..n) {
+                let enemies = h.is_enemy(player, other, sim_world) | h.is_enemy(other, player, sim_world);
+                pairs[pair_of(player, other)] = PairStance { allies: !enemies, drawn: true };
             }
         }
         {
@@ -1069,21 +1095,20 @@ impl Players {
             let model = self.model.lock();
             (model.diplomacy.clone(), model.game_options)
         };
-        for i in 1..=16u32 {
-            if !h.player_exists(i, sim_world) {
+        for player in players(1..17) {
+            if !h.player_exists(player, sim_world) {
                 continue;
             }
-            let start = pair_index(i);
-            for j in i + 1..=16u32 {
-                if !h.player_exists(j, sim_world) {
+            for other in players(u32::from(player.raw()) + 1..17) {
+                if !h.player_exists(other, sim_world) {
                     continue;
                 }
-                let enemy = !grid.pairs[(start + j - i - 1) as usize].allies;
-                h.set_enemy(i, j, enemy, sim_world);
-                h.set_enemy(j, i, enemy, sim_world);
+                let enemy = !grid.pairs[pair_of(player, other)].allies;
+                h.set_enemy(player, other, enemy, sim_world);
+                h.set_enemy(other, player, enemy, sim_world);
             }
         }
-        if !h.player_exists(0, sim_world) {
+        if !h.player_exists(GAIA, sim_world) {
             return;
         }
         let limit = options.population.value;
@@ -1152,10 +1177,10 @@ impl Players {
             self.owner,
             sim_world,
         );
-        for i in 0..n.min(17) {
-            let file = if i == 0 { Vec::new() } else { h.civilization(i, sim_world) };
-            self.model.lock().player_civs[i as usize].load(catalog.clone(), &file);
-            self.rows[i as usize].load(h, &self.model, sim_world);
+        for player in players(0..n) {
+            let file = if player == GAIA { Vec::new() } else { h.civilization(player, sim_world) };
+            self.model.lock().player_civs[player.index()].load(catalog.clone(), &file);
+            self.rows[player.index()].load(h, &self.model, sim_world);
         }
         self.load_options(h, sim_world);
     }
@@ -1189,19 +1214,17 @@ impl Players {
     }
 
     /// `MarkPlayerChanged`: changed, and needing a full tech tree reload when `refresh`.
-    pub fn mark_changed(&self, player: u32, refresh: bool) {
-        let mut model = self.model.lock();
-        if let Some(pending) = model.player_updates.reloads.get_mut(player as usize) {
-            *pending = Some(refresh || pending.unwrap_or_default());
-        }
+    pub fn mark_changed(&self, player: PlayerId, refresh: bool) {
+        let pending = &mut self.model.lock().player_updates.reloads[player.index()];
+        *pending = Some(refresh || pending.unwrap_or_default());
     }
 
     /// `Store`: the rows' epochs saved, all settings applied, each changed player's epoch media and tech tree
     /// reloaded by the load thread, the mini-map redrawn after a colour change.
     pub fn store<H: PlayersHost + ?Sized>(&self, h: &mut H, sim_world: &mut ee_sim::World) {
         let count = self.player_count() + 1;
-        for i in 1..count.min(17) {
-            self.save_row(h, i, sim_world);
+        for player in players(1..count) {
+            self.save_row(h, player, sim_world);
         }
         self.apply_player_settings(h, sim_world);
         // A callback can mark another change while the work is being posted.
@@ -1210,9 +1233,9 @@ impl Players {
         let jobs: [fn(bool) -> PlayerJob; 3] =
             [|_| PlayerJob::LoadEpochs, |full| PlayerJob::ReloadTechTree { full }, |_| PlayerJob::UnloadEpochs];
         for job in jobs {
-            for (player, &reload) in updates.reloads.iter().enumerate() {
-                if let Some(full) = reload {
-                    h.post_job(job(full), player as u32, sim_world);
+            for player in players(0..17) {
+                if let Some(full) = updates.reloads[player.index()] {
+                    h.post_job(job(full), player, sim_world);
                 }
             }
         }
@@ -1222,8 +1245,8 @@ impl Players {
     }
 
     /// `EESEPlayerRow::Save`: row `player`'s epochs to its tech tree, the player marked changed if the start moved.
-    fn save_row<H: PlayersHost + ?Sized>(&self, h: &mut H, player: u32, sim_world: &mut ee_sim::World) {
-        let range = self.model.lock().player_epochs[player as usize];
+    fn save_row<H: PlayersHost + ?Sized>(&self, h: &mut H, player: PlayerId, sim_world: &mut ee_sim::World) {
+        let range = self.model.lock().player_epochs[player.index()];
         let (start, end) = (range.start, range.end);
         if start != h.current_epoch(player, sim_world) {
             self.mark_changed(player, true);
@@ -1232,28 +1255,28 @@ impl Players {
     }
 
     /// `EESEPlayerRow::ApplySettings`: row `player` to its player.
-    fn apply_row<H: PlayersHost + ?Sized>(&self, h: &mut H, player: u32, sim_world: &mut ee_sim::World) {
-        let row = &self.rows[player as usize];
-        let caps = self.model.lock().player_resources[row.player]
+    fn apply_row<H: PlayersHost + ?Sized>(&self, h: &mut H, player: PlayerId, sim_world: &mut ee_sim::World) {
+        let row = &self.rows[player.index()];
+        let caps = self.model.lock().player_resources[row.player.index()]
             .caps
             .each_ref()
             .map(|text| crate::hud::hud_direct::atoi(text.as_bytes()));
         h.set_resource_caps(player, caps, sim_world);
-        let color = self.model.lock().player_identities[row.player].color;
+        let color = self.model.lock().player_identities[row.player.index()].color;
         if h.apply_color(player, color, sim_world) {
             self.model.lock().player_updates.redraw_minimap = true;
         }
         h.set_option_color(player, color, sim_world);
-        let flags = self.model.lock().player_checks[row.player];
+        let flags = self.model.lock().player_checks[row.player.index()];
         h.set_option_cpu_only(player, flags.cpu_only, sim_world);
-        let engine = self.model.lock().player_engines[row.player].to_save();
+        let engine = self.model.lock().player_engines[row.player.index()].to_save();
         if let Some(engine) = engine {
             h.set_option_engine(player, engine, sim_world);
         }
-        let name = self.model.lock().player_identities[row.player].name.clone();
+        let name = self.model.lock().player_identities[row.player.index()].name.clone();
         h.set_player_name(player, &name, sim_world);
         h.set_shared_los(player, flags.shared_los, sim_world);
-        let civ = self.model.lock().player_civs[row.player].clone();
+        let civ = self.model.lock().player_civs[row.player.index()].clone();
         let changed = h.apply_civilization(player, civ.to_save(), sim_world);
         if h.is_computer(player, sim_world) {
             h.set_ai_flags(player, flags.ai, sim_world);
@@ -1263,8 +1286,9 @@ impl Players {
             }
         }
         if changed {
-            let id = h.player_id(player, sim_world);
-            self.mark_changed(id, false);
+            if let Some(id) = h.player_id(player, sim_world) {
+                self.mark_changed(id, false);
+            }
         }
     }
 
@@ -1280,9 +1304,9 @@ impl Players {
     /// recoloured.
     pub fn apply_player_settings<H: PlayersHost + ?Sized>(&self, h: &mut H, sim_world: &mut ee_sim::World) {
         let n = h.num_players(sim_world);
-        for i in 1..n.min(17) {
-            if h.player_exists(i, sim_world) {
-                self.apply_row(h, i, sim_world);
+        for player in players(1..n) {
+            if h.player_exists(player, sim_world) {
+                self.apply_row(h, player, sim_world);
             }
         }
         self.save_options(h, sim_world);
@@ -1312,7 +1336,7 @@ impl Players {
                 #[cfg(not(test))]
                 owner: self.owner,
                 filter: model.tech_filter,
-                player: model.player_selector.index() as u32 + 1,
+                player: model.player_selector.player(),
                 by_epoch: model.display_epochs,
                 rebuild: rebuild.then(|| model.tech_lists.clone()),
             }
@@ -1344,29 +1368,33 @@ impl Players {
 mod tests {
     use super::*;
 
+    fn player(slot: u8) -> PlayerId {
+        PlayerId::new(slot).unwrap()
+    }
+
     /// What the tab changed or asked for. Plain reads are answered and not recorded.
     #[derive(Clone, Debug, PartialEq)]
     enum Event {
         PostCount(u32),
         CollectTechs,
-        FillTechs(TechFilter, u32),
-        Enemy(u32, u32, bool),
-        Caps(u32, [i32; CAPPED_RESOURCES]),
-        Epochs(u32, u32, u32),
-        SharedLos(u32, bool),
-        Color(u32, u32),
-        OptionColor(u32, u32),
-        OptionCpuOnly(u32, bool),
-        AiFlags(u32, [bool; EE_SCREENS_SEPL_AI_COUNT]),
-        Citizens(u32, i32),
-        ApplyEngine(u32, u32),
+        FillTechs(TechFilter, PlayerId),
+        Enemy(PlayerId, PlayerId, bool),
+        Caps(PlayerId, [i32; CAPPED_RESOURCES]),
+        Epochs(PlayerId, u32, u32),
+        SharedLos(PlayerId, bool),
+        Color(PlayerId, u32),
+        OptionColor(PlayerId, u32),
+        OptionCpuOnly(PlayerId, bool),
+        AiFlags(PlayerId, [bool; EE_SCREENS_SEPL_AI_COUNT]),
+        Citizens(PlayerId, i32),
+        ApplyEngine(PlayerId, u32),
         Population(i32),
         Wonders(i32),
         Rule(Rule, bool),
         OptionUnitLimit(i32),
         OptionWonders(i32),
         OptionRule(Rule, bool),
-        Job(PlayerJob, u32),
+        Job(PlayerJob, PlayerId),
         RedrawMinimap,
         RecolorMinimap,
     }
@@ -1379,17 +1407,17 @@ mod tests {
         current_epoch: u32,
         engines: [u32; 17],
         on_post: Option<std::sync::Arc<Players>>,
-        names: std::collections::HashMap<u32, Vec<u8>>,
+        names: std::collections::HashMap<PlayerId, Vec<u8>>,
     }
 
     impl PlayersHost for Rec {
         fn civilizations(&mut self, _: &mut ee_sim::World) -> civs::Catalog {
             Default::default()
         }
-        fn civilization(&mut self, _: u32, _: &ee_sim::World) -> Vec<u8> {
+        fn civilization(&mut self, _: PlayerId, _: &ee_sim::World) -> Vec<u8> {
             Vec::new()
         }
-        fn apply_civilization(&mut self, _: u32, _: Option<&[u8]>, _: &mut ee_sim::World) -> bool {
+        fn apply_civilization(&mut self, _: PlayerId, _: Option<&[u8]>, _: &mut ee_sim::World) -> bool {
             false
         }
         fn engine_count(&mut self) -> u32 {
@@ -1403,14 +1431,14 @@ mod tests {
             self.log.push(Event::FillTechs(request.filter, request.player));
             Default::default()
         }
-        fn player_name(&mut self, player: u32, _: &ee_sim::World) -> Vec<u8> {
+        fn player_name(&mut self, player: PlayerId, _: &ee_sim::World) -> Vec<u8> {
             self.names.get(&player).cloned().unwrap_or_default()
         }
-        fn set_player_name(&mut self, player: u32, name: &[u8], _: &mut ee_sim::World) {
+        fn set_player_name(&mut self, player: PlayerId, name: &[u8], _: &mut ee_sim::World) {
             self.names.insert(player, name.to_vec());
         }
-        fn diplomacy_name(&mut self, player: u32, _: &ee_sim::World) -> String {
-            format!("Player {player}")
+        fn diplomacy_name(&mut self, player: PlayerId, _: &ee_sim::World) -> String {
+            format!("Player {}", player.raw())
         }
         fn num_players(&mut self, _: &ee_sim::World) -> u32 {
             self.players
@@ -1418,81 +1446,81 @@ mod tests {
         fn max_players(&mut self, _: &ee_sim::World) -> u32 {
             4
         }
-        fn player_exists(&mut self, player: u32, _: &ee_sim::World) -> bool {
-            player < self.players
+        fn player_exists(&mut self, player: PlayerId, _: &ee_sim::World) -> bool {
+            u32::from(player.raw()) < self.players
         }
-        fn is_computer(&mut self, _: u32, _: &ee_sim::World) -> bool {
+        fn is_computer(&mut self, _: PlayerId, _: &ee_sim::World) -> bool {
             self.computer
         }
-        fn player_id(&mut self, player: u32, _: &ee_sim::World) -> u32 {
-            player
+        fn player_id(&mut self, player: PlayerId, _: &ee_sim::World) -> Option<PlayerId> {
+            Some(player)
         }
         // Asymmetric on purpose, player 2 considers player 1 an enemy.
-        fn is_enemy(&mut self, player: u32, other: u32, _: &ee_sim::World) -> bool {
-            (player, other) == (2, 1)
+        fn is_enemy(&mut self, player: PlayerId, other: PlayerId, _: &ee_sim::World) -> bool {
+            (player.raw(), other.raw()) == (2, 1)
         }
-        fn set_enemy(&mut self, player: u32, other: u32, enemy: bool, _: &mut ee_sim::World) {
+        fn set_enemy(&mut self, player: PlayerId, other: PlayerId, enemy: bool, _: &mut ee_sim::World) {
             self.log.push(Event::Enemy(player, other, enemy));
         }
         fn post_player_count(&mut self, count: u32, _: &mut ee_sim::World) {
             self.log.push(Event::PostCount(count));
         }
-        fn resource_caps(&mut self, _: u32, _: &ee_sim::World) -> [i32; CAPPED_RESOURCES] {
+        fn resource_caps(&mut self, _: PlayerId, _: &ee_sim::World) -> [i32; CAPPED_RESOURCES] {
             [0; CAPPED_RESOURCES]
         }
-        fn set_resource_caps(&mut self, player: u32, caps: [i32; CAPPED_RESOURCES], _: &mut ee_sim::World) {
+        fn set_resource_caps(&mut self, player: PlayerId, caps: [i32; CAPPED_RESOURCES], _: &mut ee_sim::World) {
             self.log.push(Event::Caps(player, caps));
         }
-        fn current_epoch(&mut self, _: u32, _: &ee_sim::World) -> u32 {
+        fn current_epoch(&mut self, _: PlayerId, _: &ee_sim::World) -> u32 {
             self.current_epoch
         }
-        fn end_epoch(&mut self, _: u32, _: &ee_sim::World) -> u32 {
+        fn end_epoch(&mut self, _: PlayerId, _: &ee_sim::World) -> u32 {
             0
         }
-        fn set_epochs(&mut self, player: u32, epochs: std::ops::RangeInclusive<u32>, _: &mut ee_sim::World) {
+        fn set_epochs(&mut self, player: PlayerId, epochs: std::ops::RangeInclusive<u32>, _: &mut ee_sim::World) {
             self.log.push(Event::Epochs(player, *epochs.start(), *epochs.end()));
         }
-        fn shared_los(&mut self, _: u32, _: &ee_sim::World) -> bool {
+        fn shared_los(&mut self, _: PlayerId, _: &ee_sim::World) -> bool {
             false
         }
-        fn set_shared_los(&mut self, player: u32, shared: bool, _: &mut ee_sim::World) {
+        fn set_shared_los(&mut self, player: PlayerId, shared: bool, _: &mut ee_sim::World) {
             self.log.push(Event::SharedLos(player, shared));
         }
-        fn apply_color(&mut self, player: u32, color: u32, _: &mut ee_sim::World) -> bool {
+        fn apply_color(&mut self, player: PlayerId, color: u32, _: &mut ee_sim::World) -> bool {
             self.log.push(Event::Color(player, color));
             false
         }
-        fn option_color(&mut self, _: u32, _: &ee_sim::World) -> u32 {
+        fn option_color(&mut self, _: PlayerId, _: &ee_sim::World) -> u32 {
             0
         }
-        fn set_option_color(&mut self, player: u32, color: u32, _: &mut ee_sim::World) {
+        fn set_option_color(&mut self, player: PlayerId, color: u32, _: &mut ee_sim::World) {
             self.log.push(Event::OptionColor(player, color));
         }
-        fn option_cpu_only(&mut self, _: u32, _: &ee_sim::World) -> bool {
+        fn option_cpu_only(&mut self, _: PlayerId, _: &ee_sim::World) -> bool {
             false
         }
-        fn set_option_cpu_only(&mut self, player: u32, cpu_only: bool, _: &mut ee_sim::World) {
+        fn set_option_cpu_only(&mut self, player: PlayerId, cpu_only: bool, _: &mut ee_sim::World) {
             self.log.push(Event::OptionCpuOnly(player, cpu_only));
         }
-        fn option_engine(&mut self, player: u32, _: &ee_sim::World) -> u32 {
-            self.engines[player as usize]
+        fn option_engine(&mut self, player: PlayerId, _: &ee_sim::World) -> u32 {
+            self.engines[player.index()]
         }
-        fn set_option_engine(&mut self, player: u32, engine: u32, _: &mut ee_sim::World) {
-            self.engines[player as usize] = engine;
+        fn set_option_engine(&mut self, player: PlayerId, engine: u32, _: &mut ee_sim::World) {
+            self.engines[player.index()] = engine;
         }
-        fn ai_flags(&mut self, _: u32, _: &ee_sim::World) -> [bool; EE_SCREENS_SEPL_AI_COUNT] {
+        fn ai_flags(&mut self, _: PlayerId, _: &ee_sim::World) -> [bool; EE_SCREENS_SEPL_AI_COUNT] {
             Default::default()
         }
-        fn set_ai_flags(&mut self, player: u32, flags: [bool; EE_SCREENS_SEPL_AI_COUNT], _: &mut ee_sim::World) {
+        fn set_ai_flags(&mut self, player: PlayerId, flags: [bool; EE_SCREENS_SEPL_AI_COUNT], _: &mut ee_sim::World) {
             self.log.push(Event::AiFlags(player, flags));
         }
-        fn citizens(&mut self, _: u32, _: &ee_sim::World) -> f32 {
+        fn citizens(&mut self, _: PlayerId, _: &ee_sim::World) -> f32 {
             0.0
         }
-        fn set_citizens(&mut self, player: u32, percent: i32, _: &mut ee_sim::World) {
+        fn set_citizens(&mut self, player: PlayerId, percent: i32, _: &mut ee_sim::World) {
             self.log.push(Event::Citizens(player, percent));
         }
-        fn apply_engine(&mut self, player: u32, engine: u32, _: &mut ee_sim::World) {
+        fn apply_engine(&mut self, player: PlayerId, engine: u32, _: &mut ee_sim::World) {
             self.log.push(Event::ApplyEngine(player, engine));
         }
         fn unit_limits(&mut self, _: &ee_sim::World) -> UnitLimits {
@@ -1525,9 +1553,9 @@ mod tests {
         fn set_option_rule(&mut self, rule: Rule, on: bool, _: &mut ee_sim::World) {
             self.log.push(Event::OptionRule(rule, on));
         }
-        fn post_job(&mut self, job: PlayerJob, player: u32, _: &mut ee_sim::World) {
+        fn post_job(&mut self, job: PlayerJob, player: PlayerId, _: &mut ee_sim::World) {
             if let Some(tab) = self.on_post.take() {
-                tab.mark_changed(2, true);
+                tab.mark_changed(PlayerId::new(2).unwrap(), true);
             }
             self.log.push(Event::Job(job, player));
         }
@@ -1540,7 +1568,7 @@ mod tests {
     }
 
     impl Rec {
-        fn jobs(&self) -> Vec<(PlayerJob, u32)> {
+        fn jobs(&self) -> Vec<(PlayerJob, PlayerId)> {
             self.log
                 .iter()
                 .filter_map(|e| if let Event::Job(job, player) = e { Some((*job, *player)) } else { None })
@@ -1663,11 +1691,11 @@ mod tests {
         assert!(tab.model.lock().player_selector.select(2));
         assert!(!tab.model.lock().player_selector.select(3));
         tab.fill_tech_lists(&mut host, sim_world);
-        assert_eq!(host.log.last(), Some(&Event::FillTechs(TechFilter::Units, 3)));
+        assert_eq!(host.log.last(), Some(&Event::FillTechs(TechFilter::Units, player(3))));
         tab.choose_count(&mut host, 2, sim_world);
         assert_eq!(tab.model.lock().player_selector.selected, None);
         tab.fill_tech_lists(&mut host, sim_world);
-        assert_eq!(host.log.last(), Some(&Event::FillTechs(TechFilter::Units, 1)));
+        assert_eq!(host.log.last(), Some(&Event::FillTechs(TechFilter::Units, player(1))));
     }
 
     #[test]
@@ -1705,7 +1733,7 @@ mod tests {
             tab.model.lock().tech_filter = filter;
             host.log.clear();
             tab.fill_tech_lists(&mut host, sim_world);
-            assert_eq!(host.log, [Event::FillTechs(filter, 1)]);
+            assert_eq!(host.log, [Event::FillTechs(filter, player(1))]);
         }
         assert_eq!(TechFilter::from_id(0x14e), None);
     }
@@ -1772,20 +1800,20 @@ mod tests {
         tab.copy_first_to_all(&mut h, sim_world);
         row.show(&mut h, EE_SCREENS_SEPL_PAGE1, &tab.model, sim_world);
         assert!(!tab.model.lock().player_engines[2].shown);
-        tab.apply_row(&mut h, 2, sim_world);
+        tab.apply_row(&mut h, player(2), sim_world);
         assert_eq!(h.engines[2], 3);
-        assert!(h.log.contains(&Event::ApplyEngine(2, 3)));
+        assert!(h.log.contains(&Event::ApplyEngine(player(2), 3)));
         row.load(&mut h, &tab.model, sim_world);
         assert_eq!(tab.model.lock().player_engines[2].to_save(), Some(3));
 
         h.log.clear();
         h.engines[2] = 99;
         row.load(&mut h, &tab.model, sim_world);
-        tab.apply_row(&mut h, 2, sim_world);
+        tab.apply_row(&mut h, player(2), sim_world);
         assert_eq!(h.engines[2], 99);
         assert!(!h.log.iter().any(|e| matches!(e, Event::ApplyEngine(..))));
         tab.model.lock().player_engines[2].select(0);
-        tab.apply_row(&mut h, 2, sim_world);
+        tab.apply_row(&mut h, player(2), sim_world);
         assert_eq!(h.engines[2], 0);
 
         h.log.clear();
@@ -1794,7 +1822,7 @@ mod tests {
         row.load(&mut h, &tab.model, sim_world);
         row.show(&mut h, EE_SCREENS_SEPL_PAGE2, &tab.model, sim_world);
         assert!(!tab.model.lock().player_engines[2].shown);
-        tab.apply_row(&mut h, 2, sim_world);
+        tab.apply_row(&mut h, player(2), sim_world);
         assert_eq!(h.engines[2], 4);
         assert!(!h.log.iter().any(|e| matches!(e, Event::ApplyEngine(..))));
     }
@@ -1817,9 +1845,9 @@ mod tests {
         }
         tab.copy_first_to_all(&mut h, sim_world);
         row.show(&mut h, EE_SCREENS_SEPL_AI_SETTINGS, &tab.model, sim_world);
-        tab.apply_row(&mut h, 2, sim_world);
-        assert!(h.log.contains(&Event::Color(2, 14)));
-        assert!(h.log.contains(&Event::OptionColor(2, 14)));
+        tab.apply_row(&mut h, player(2), sim_world);
+        assert!(h.log.contains(&Event::Color(player(2), 14)));
+        assert!(h.log.contains(&Event::OptionColor(player(2), 14)));
         assert_eq!(PlayerIdentity::color_row(428), Some(1));
         assert_eq!(PlayerIdentity::color_row(788), Some(16));
         assert_eq!(PlayerIdentity::color_row(812), None);
@@ -1830,7 +1858,7 @@ mod tests {
         let sim_world = &mut ee_sim::World::new();
         let (mut h, tab, _) = made(sim_world);
         let row = tab.rows[2];
-        h.names.insert(2, vec![b'A', 0x81]);
+        h.names.insert(player(2), vec![b'A', 0x81]);
         row.load(&mut h, &tab.model, sim_world);
         row.show(&mut h, EE_SCREENS_SEPL_PAGE2, &tab.model, sim_world);
         {
@@ -1842,8 +1870,8 @@ mod tests {
         tab.model.lock().player_identities[2].edit("é".repeat(51).as_bytes());
         row.show(&mut h, EE_SCREENS_SEPL_PAGE1, &tab.model, sim_world);
         tab.copy_first_to_all(&mut h, sim_world);
-        tab.apply_row(&mut h, 2, sim_world);
-        assert_eq!(h.names[&2], "é".repeat(50).as_bytes());
+        tab.apply_row(&mut h, player(2), sim_world);
+        assert_eq!(h.names[&player(2)], "é".repeat(50).as_bytes());
         let state = tab.model.lock();
         assert!(state.player_identities[2].title_shown && !state.player_identities[2].name_shown);
         assert_eq!(PlayerIdentity::title(2, |_| "Player".into()), "Player 2");
@@ -1931,9 +1959,9 @@ mod tests {
     fn store_posts_the_changed_players_then_clears_them() {
         let sim_world = &mut ee_sim::World::new();
         let (mut h, p, _) = made(sim_world);
-        p.mark_changed(2, false);
-        p.mark_changed(5, true);
-        p.mark_changed(5, false);
+        p.mark_changed(player(2), false);
+        p.mark_changed(player(5), true);
+        p.mark_changed(player(5), false);
         // Every player starts in the same epoch as its unchanged row.
         h.current_epoch = 0;
         h.log.clear();
@@ -1941,12 +1969,12 @@ mod tests {
         assert_eq!(
             h.jobs(),
             [
-                (PlayerJob::LoadEpochs, 2),
-                (PlayerJob::LoadEpochs, 5),
-                (PlayerJob::ReloadTechTree { full: false }, 2),
-                (PlayerJob::ReloadTechTree { full: true }, 5),
-                (PlayerJob::UnloadEpochs, 2),
-                (PlayerJob::UnloadEpochs, 5),
+                (PlayerJob::LoadEpochs, player(2)),
+                (PlayerJob::LoadEpochs, player(5)),
+                (PlayerJob::ReloadTechTree { full: false }, player(2)),
+                (PlayerJob::ReloadTechTree { full: true }, player(5)),
+                (PlayerJob::UnloadEpochs, player(2)),
+                (PlayerJob::UnloadEpochs, player(5)),
             ]
         );
         assert_eq!(p.model.lock().player_updates, PlayerUpdates::default());
@@ -1957,7 +1985,7 @@ mod tests {
         let sim_world = &mut ee_sim::World::new();
         let (mut h, p, _) = made(sim_world);
         let players = std::sync::Arc::new(p);
-        players.mark_changed(2, false);
+        players.mark_changed(player(2), false);
         h.on_post = Some(players.clone());
         players.store(&mut h, sim_world);
         assert_eq!(players.model.lock().player_updates.reloads[2], Some(true));
@@ -1965,7 +1993,11 @@ mod tests {
         players.store(&mut h, sim_world);
         assert_eq!(
             h.jobs(),
-            [(PlayerJob::LoadEpochs, 2), (PlayerJob::ReloadTechTree { full: true }, 2), (PlayerJob::UnloadEpochs, 2),]
+            [
+                (PlayerJob::LoadEpochs, player(2)),
+                (PlayerJob::ReloadTechTree { full: true }, player(2)),
+                (PlayerJob::UnloadEpochs, player(2)),
+            ]
         );
         assert_eq!(players.model.lock().player_updates, PlayerUpdates::default());
     }
@@ -1978,11 +2010,11 @@ mod tests {
         p.model.lock().player_epochs[2].load(0, 0);
         h.current_epoch = 0;
         h.log.clear();
-        p.save_row(&mut h, 1, sim_world);
-        p.save_row(&mut h, 2, sim_world);
+        p.save_row(&mut h, player(1), sim_world);
+        p.save_row(&mut h, player(2), sim_world);
         assert_eq!(p.model.lock().player_updates.reloads[1], Some(true));
         assert_eq!(p.model.lock().player_updates.reloads[2], None);
-        assert_eq!(h.log, [Event::Epochs(1, 2, 5), Event::Epochs(2, 0, 0)]);
+        assert_eq!(h.log, [Event::Epochs(player(1), 2, 5), Event::Epochs(player(2), 0, 0)]);
     }
 
     #[test]
@@ -2032,7 +2064,7 @@ mod tests {
         let pairs: Vec<_> = h
             .log
             .iter()
-            .filter_map(|e| if let Event::Enemy(a, b, on) = e { Some((*a, *b, *on)) } else { None })
+            .filter_map(|e| if let Event::Enemy(a, b, on) = e { Some((a.raw(), b.raw(), *on)) } else { None })
             .collect();
         assert_eq!(pairs.len(), 12);
         assert!(pairs.contains(&(2, 3, false)) && pairs.contains(&(3, 2, false)));

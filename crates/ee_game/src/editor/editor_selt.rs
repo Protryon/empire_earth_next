@@ -7,10 +7,12 @@
 
 #[path = "editor_selt_queue.rs"]
 pub(crate) mod queue;
+use crate::editor::editor_players::GAIA;
 use crate::ui_runtime::game_event::UiEvent;
 use crate::ui_runtime::world_form::FormKey;
 use ee_base::fs::FileHandle;
 use ee_base::util::fp;
+use ee_sim::ids::PlayerId;
 use queue::{Command, Inbox};
 
 use crate::hud::hud_direct::{atoi, resource_string};
@@ -92,19 +94,19 @@ pub(crate) enum LoadJob {
     /// The placement ghost of a unit class, by its index.
     Ghost {
         class: u32,
-        player: u32,
+        player: PlayerId,
     },
     ReloadTech {
-        player: u32,
+        player: PlayerId,
         full: bool,
     },
     /// The player's unit media and the first `count` epochs' technology media.
     LoadEpochs {
-        player: u32,
+        player: PlayerId,
         count: u32,
     },
     UnloadEpochs {
-        player: u32,
+        player: PlayerId,
         count: u32,
     },
     LoadTerrain(u32),
@@ -119,7 +121,7 @@ pub(crate) trait LoadHost {
     fn reading<R>(&mut self, work: impl FnOnce(&mut Self) -> R) -> R;
     fn writing<R>(&mut self, work: impl FnOnce(&mut Self) -> R) -> R;
     /// 0 for a slot without a player.
-    fn player(&mut self, slot: u32) -> usize;
+    fn player(&mut self, slot: PlayerId) -> usize;
     fn class(&mut self, index: u32) -> Option<PlacementClass>;
     fn terrain(&mut self, index: u32) -> Option<TerrainMedia>;
     fn has_map(&mut self) -> bool;
@@ -296,11 +298,12 @@ fn run_job<H: LoadHost>(h: &mut H, job: LoadJob) {
 }
 
 /// `Handle406`: "Loading <epoch>" is shown for each epoch.
-fn load_epochs<H: LoadHost>(h: &mut H, slot: u32, count: u32) {
+fn load_epochs<H: LoadHost>(h: &mut H, slot: PlayerId, count: u32) {
     let (mut format, mut text, mut name) = (Vec::new(), Vec::new(), Vec::new());
     let player = h.reading(|h| h.player(slot));
     get_string(EE_SCREENS_SELTX_IDS_LOADING_EPOCH_FOR_PLAYER, &mut format);
-    let line = |name: &[u8]| c_format(&format, &[EeScreensSeltArg::Text(name), EeScreensSeltArg::Number(slot as i64)]);
+    let line =
+        |name: &[u8]| c_format(&format, &[EeScreensSeltArg::Text(name), EeScreensSeltArg::Number(slot.raw().into())]);
     let titles = (!format.is_empty()).then(|| h.epoch_titles());
     if let Some(titles) = &titles {
         get_string(i64::from(titles.title_id(0)), &mut name);
@@ -327,7 +330,7 @@ fn terrain<H: LoadHost>(h: &mut H, index: u32) -> Option<TerrainMedia> {
 
 /// `Handle408`: a terrain type and its unit classes' media and buttons loaded for player 0, "Loading <terrain>" shown.
 fn load_terrain<H: LoadHost>(h: &mut H, index: u32) {
-    let player = h.player(0);
+    let player = h.player(GAIA);
     let Some(media) = terrain(h, index) else { return };
     let format = string(EE_SCREENS_SELTX_IDS_LOADING_TERRAIN);
     let name = string(i64::from(media.name_id));
@@ -338,7 +341,7 @@ fn load_terrain<H: LoadHost>(h: &mut H, index: u32) {
 
 /// `Handle409`: the same unloaded.
 fn unload_terrain<H: LoadHost>(h: &mut H, index: u32) {
-    let player = h.player(0);
+    let player = h.player(GAIA);
     let Some(media) = terrain(h, index) else { return };
     terrain_media(h, player, &media, false);
 }
@@ -360,7 +363,7 @@ pub fn is_land_building(category: u32) -> bool {
 
 /// `Handle402`: a unit class's media loaded for a player, its placement ghost made at the mouse (turned as the unit
 /// tab's unless it is a land building), the media unloaded again.
-fn make_ghost<H: LoadHost>(h: &mut H, class: u32, slot: u32) {
+fn make_ghost<H: LoadHost>(h: &mut H, class: u32, slot: PlayerId) {
     let (mut format, mut name, mut text) = (Vec::new(), Vec::new(), Vec::new());
     let (class, player) = h.reading(|h| (h.class(class), h.player(slot)));
     let Some(class) = class else { return };
@@ -370,7 +373,7 @@ fn make_ghost<H: LoadHost>(h: &mut H, class: u32, slot: u32) {
     get_string(EE_SCREENS_SELTX_IDS_LOADING_FOR_PLAYER, &mut format);
     get_string(class.name_id, &mut name);
     if !format.is_empty() {
-        text = c_format(&format, &[EeScreensSeltArg::Text(&name), EeScreensSeltArg::Number(slot as i64)]);
+        text = c_format(&format, &[EeScreensSeltArg::Text(&name), EeScreensSeltArg::Number(slot.raw().into())]);
     }
     h.show_progress(&text);
     h.class_media(player, class.unit_type, true);
@@ -380,7 +383,7 @@ fn make_ghost<H: LoadHost>(h: &mut H, class: u32, slot: u32) {
 }
 
 /// `Handle403`: the player's tech tree reloaded under the world's write lock, its pending and killed units settled.
-fn reload_tech<H: LoadHost>(h: &mut H, slot: u32, full: bool) {
+fn reload_tech<H: LoadHost>(h: &mut H, slot: PlayerId, full: bool) {
     h.writing(|h| {
         let player = h.player(slot);
         h.reload_tech(player, full);
@@ -392,7 +395,7 @@ fn reload_tech<H: LoadHost>(h: &mut H, slot: u32, full: bool) {
 }
 
 /// `Handle407`: the player's unit media and the first `count` epochs' tech media unloaded.
-fn unload_epochs<H: LoadHost>(h: &mut H, slot: u32, count: u32) {
+fn unload_epochs<H: LoadHost>(h: &mut H, slot: PlayerId, count: u32) {
     let player = h.reading(|h| h.player(slot));
     h.all_media(player, false);
     for epoch in 0..count {
