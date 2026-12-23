@@ -7,7 +7,7 @@ use ee_sim::{
     ids::{PlayerId, SavedUnitId, TileNodeHandle, TilePos},
     units::{
         kinds::EE_OBJECT_UNIT,
-        placement::{link_in, HEAD},
+        placement::link_in,
         tick_driver::offline::{MatchArchive, MatchSections, MatchUnits, Roster, Seat, Server, TerrainArchive},
     },
     world::{game_hooks::WorldStore, Map, Unit},
@@ -53,7 +53,7 @@ fn generated(occupied: bool) -> WorldStore {
     if occupied {
         // Opposite to the destination allocation order. Tile insertion
         // prepends, so the tile and x chain must remain independent.
-        let mut previous = HEAD;
+        let mut previous = ee_sim::world::unit::Before::Head;
         for n in [2, 1] {
             let owner = player(n);
             let id = SavedUnitId::from_parts(owner, 34);
@@ -77,8 +77,9 @@ fn generated(occupied: bool) -> WorldStore {
             seat.objects.mLastUnit = seat.objects.mFirstUnit;
             seat.buckets[34].first = ee_sim::ids::UnitHandle::from_u64(handle);
             seat.buckets[34].count = 1;
-            link_in(&mut world, UnitHandle::from_u64(handle).unwrap(), previous);
-            previous = handle as usize;
+            let unit = UnitHandle::from_u64(handle).unwrap();
+            link_in(&mut world, unit, previous);
+            previous = ee_sim::world::unit::Before::Unit(unit);
             world.units_mut().add_holder(key);
             let map = world.map_mut().unwrap();
             map.tile_mut(2, 1).unwrap().add_unit_raw(UnitHandle::from_u64(handle).unwrap());

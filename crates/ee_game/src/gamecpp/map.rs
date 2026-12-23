@@ -14,7 +14,7 @@ use ee_base::math::types::{Ge2DPoint, Ge3DLine, Ge3DPoint, GeVector};
 use ee_base::math::um;
 use ee_render::renderer::terrain_state::{TerrainRender, TerrainTextureSet, TextureSetId};
 use ee_sim::app::map::{self as app_map, tile_count, EeAppMapDims, MapHost, Terrain};
-use ee_sim::ids::PlayerHandle;
+use ee_sim::ids::{PlayerHandle, PlayerKey, UnitHandle};
 use ee_sim::terrain::TerrainField;
 use ee_sim::world::map_fields::{EeUnitsMapFields, EeUnitsRtsMapFields};
 
@@ -54,9 +54,14 @@ pub(crate) fn num_players(sim_world: &ee_sim::World) -> i64 {
     i64::from(super::records::PublishedWorld::from_world(sim_world).count)
 }
 
-/// `gWorld.mPlayers[gWorld.mCurrentPlayer]` (0: none).
-pub(crate) fn local_player(sim_world: &ee_sim::World) -> P {
+/// `gWorld.mPlayers[gWorld.mCurrentPlayer]` of the published world.
+pub(crate) fn local(sim_world: &ee_sim::World) -> Option<PlayerHandle> {
     super::records::PublishedWorld::from_world(sim_world).current()
+}
+
+/// [`local`] as a number, for the callers that other lanes are changing.
+pub(crate) fn local_player(sim_world: &ee_sim::World) -> P {
+    PlayerHandle::opt_raw(local(sim_world))
 }
 
 #[cfg(test)]
@@ -94,7 +99,12 @@ pub(crate) fn rts_create(
     );
 }
 
-/// `gWorld.GetUnit(id)` (0: none).
+/// The unit the world knows by its saved id.
+pub(crate) fn unit_by_id(id: u32, sim_world: &ee_sim::World) -> Option<UnitHandle> {
+    UnitHandle::from_raw(crate::rts::world::g_world_unit(id, sim_world))
+}
+
+/// [`unit_by_id`] as a number, for the callers that other lanes are changing.
 pub(crate) fn world_unit(id: i64, sim_world: &ee_sim::World) -> P {
     crate::rts::world::g_world_unit(id as u32, sim_world) as P
 }
@@ -124,9 +134,9 @@ pub(crate) fn tile_visibility(t: P, player: usize, sim_world: &ee_sim::World) ->
 }
 
 /// Snapshot before processing a unit, which can itself update the tile list.
-pub(crate) fn tile_units(tile: P, sim_world: &ee_sim::World) -> impl Iterator<Item = P> {
+pub(crate) fn tile_units(tile: P, sim_world: &ee_sim::World) -> impl Iterator<Item = UnitHandle> {
     let handles = if tile == 0 { Vec::new() } else { with_tile(tile, |tile| tile.unit_snapshot(), sim_world) };
-    handles.into_iter().map(|unit| unit.raw() as P)
+    handles.into_iter()
 }
 
 /// `tile->mTerrainType`.
@@ -142,7 +152,7 @@ pub(crate) struct Sight {
     all: bool,
 }
 impl Sight {
-    pub(crate) fn capture(player: P, world: &ee_sim::World) -> Self {
+    pub(crate) fn capture(player: impl PlayerKey, world: &ee_sim::World) -> Self {
         super::records::with_player(player, |p| Self { id: p.rts.mPlayerID as usize, all: p.rts.mSeesAll }, world)
     }
     pub(crate) fn word(self, tile: P, sim_world: &ee_sim::World) -> (u32, bool) {
@@ -156,7 +166,8 @@ impl Sight {
     }
 }
 
-pub(crate) fn player_is_ally(player: P, other: P, world: &ee_sim::World) -> bool {
+pub(crate) fn player_is_ally(player: impl PlayerKey, other: impl PlayerKey, world: &ee_sim::World) -> bool {
+    let (player, other) = (player.key(), other.key());
     if player == other {
         return true;
     }

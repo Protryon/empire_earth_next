@@ -853,7 +853,7 @@ pub(crate) fn cur_can_gather(ctx: &CursorRead, flags: u32, sim_world: &ee_sim::W
     };
     let target = ctx.target_handle(sim_world);
     r::read_unit_in(
-        r::UnitKey::Handle(target),
+        r::UnitKey::of(target),
         |world, unit| {
             let tile = (i64::from(unit.rts.mTileX), i64::from(unit.rts.mTileY));
             let worker = ee_sim::units::group_obj::find_unit_with_flags(world, group, flags);

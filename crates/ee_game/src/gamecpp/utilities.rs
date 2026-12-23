@@ -14,6 +14,7 @@ use ee_base::error::checksum::ErrorChecksum;
 use ee_base::math::types::{Ge2DPoint, Ge3DPoint};
 
 use super::P;
+use ee_sim::ids::UnitHandleKey;
 
 /// `kGraphicEffectCommandConfirmationMouseClickNoUnit`, `...Unit`.
 const EFFECT_CLICK_NO_UNIT: i64 = 0xd1;
@@ -197,7 +198,7 @@ pub fn order_at_cursor(
     owner: &crate::sim_world::WorldCell,
     session: &ee_sim::world::game_hooks::SharedWorld,
     screen: &Ge2DPoint,
-    unit: P,
+    unit: impl UnitHandleKey,
     sim_world: &mut ee_sim::World,
 ) {
     let point = point_unit_or_tile(*screen, true, sim_world).position;
@@ -209,30 +210,31 @@ pub fn make_click_effect(
     _owner: &crate::sim_world::WorldCell,
     session: &ee_sim::world::game_hooks::SharedWorld,
     location: &Ge3DPoint,
-    u: P,
+    unit: impl UnitHandleKey,
     sim_world: &mut ee_sim::World,
 ) {
+    let unit = unit.key();
     let mut at = *location;
-    let graphic = if u == 0 {
+    let graphic = if unit.is_none() {
         let graphic = session.graphic_effects.id(EFFECT_CLICK_NO_UNIT as u32);
         at.z = super::map::terrain_in(sim_world).mesh_z(at.x, at.y);
         graphic
     } else {
         let graphic = session.graphic_effects.id(EFFECT_CLICK_UNIT as u32);
-        let target = if crate::gamecpp::gameops_direct::has_tile_node(u, sim_world) {
-            crate::gamecpp::records::complex_of_in(u, sim_world)
+        let target = if crate::gamecpp::gameops_direct::has_tile_node(unit, sim_world) {
+            crate::gamecpp::records::complex_unit(unit, sim_world)
         } else {
-            u
+            unit
         };
         at = crate::gamecpp::gameops_direct::unit_position(target, sim_world);
         graphic
     };
     let made = super::fx_world::create(
         graphic,
-        super::fx_world::EffectSite::UnitToPoint { unit: ee_sim::ids::UnitHandle::from_raw(u), at, goal_index: 0 },
+        super::fx_world::EffectSite::UnitToPoint { unit, at, goal_index: 0 },
         sim_world,
     );
-    let local = crate::gamecpp::map::local_player(sim_world);
+    let local = crate::gamecpp::map::local(sim_world);
     let id = super::records::player_rts(local, sim_world).mPlayerID;
     super::fx_world::set_local(made.handle.unwrap_or(0), id as i32, sim_world);
 }
@@ -241,9 +243,9 @@ pub fn make_click_effect(
 pub fn first_selected_unit(
     _owner: &dyn ee_sim::world::game_hooks::GameWorld,
     sim_world: &ee_sim::World,
-) -> Option<u64> {
-    let player = crate::gamecpp::map::local_player(sim_world);
-    super::message::with_selected_members(player, |members| members.first().map(|unit| unit.raw_u64()), sim_world)
+) -> Option<ee_sim::ids::UnitHandle> {
+    let player = crate::gamecpp::map::local(sim_world);
+    super::message::with_selected_members(player, |members| members.first().copied(), sim_world)
 }
 
 /// A miss still has a position and may have a closest tile. Only a direct

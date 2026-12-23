@@ -10,16 +10,20 @@ pub(crate) use stubs::*;
 #[cfg(test)]
 mod stubs {
     use super::super::P;
-    pub(crate) fn unit_position(_: P, _: &ee_sim::World) -> ee_base::math::types::Ge3DPoint {
+    use ee_sim::ids::{UnitClassHandle, UnitHandle, UnitHandleKey};
+    pub(crate) fn unit_position(_: impl UnitHandleKey, _: &ee_sim::World) -> ee_base::math::types::Ge3DPoint {
         unreachable!("no C++ in the tests")
     }
-    pub(crate) fn unit_model_in(_: P, _: &ee_sim::World) -> ee_sim::world::unit_class_fields::GraphicObjectHandle {
+    pub(crate) fn unit_model_in(
+        _: impl UnitHandleKey,
+        _: &ee_sim::World,
+    ) -> ee_sim::world::unit_class_fields::GraphicObjectHandle {
         unreachable!("no C++ in the tests")
     }
     pub(crate) fn verify(_: bool, _: i64) {
         unreachable!("no C++ in the tests")
     }
-    pub(crate) fn has_tile_node(_: P, _: &ee_sim::World) -> bool {
+    pub(crate) fn has_tile_node(_: impl UnitHandleKey, _: &ee_sim::World) -> bool {
         unreachable!("no C++ in the tests")
     }
     pub(crate) fn pw_gather_goal(
@@ -33,16 +37,16 @@ mod stubs {
         _: &dyn ee_sim::world::game_hooks::GameWorld,
         _: ee_sim::ids::GoalId,
         _: &ee_sim::World,
-    ) -> (P, P) {
+    ) -> (Option<UnitHandle>, Option<UnitHandle>) {
         unreachable!("no C++ in the tests")
     }
-    pub(crate) fn cx_num_goal_queues(_: P, _: &ee_sim::World) -> usize {
+    pub(crate) fn cx_num_goal_queues(_: UnitHandle, _: &ee_sim::World) -> usize {
         unreachable!("no C++ in the tests")
     }
-    pub(crate) fn cx_set_launcher_class(_: P, _: P, _: &mut ee_sim::World) {
+    pub(crate) fn cx_set_launcher_class(_: UnitHandle, _: Option<UnitClassHandle>, _: &mut ee_sim::World) {
         unreachable!("no C++ in the tests")
     }
-    pub(crate) fn cx_set_velocity(_: P, _: f32, _: &mut ee_sim::World) {
+    pub(crate) fn cx_set_velocity(_: UnitHandle, _: f32, _: &mut ee_sim::World) {
         unreachable!("no C++ in the tests")
     }
     pub(crate) fn sound_object_get(_: u32) -> ee_sim::world::unit_class_fields::SoundObjectHandle {
@@ -83,44 +87,30 @@ mod imp {
     use ee_sim::world::unit_class_fields::SoundObjectHandle;
 
     use super::super::records as rec;
-    use super::super::{map, P};
-
-    /// `EEUnitCast<EEComplexUnit>(unit)`.
-    fn complex_cast(u: P, sim_world: &ee_sim::World) -> P {
-        if u == 0 {
-            return 0;
-        }
-        let kind = crate::gamecpp::records::with_unit(u, |rec| rec.rts.mObjectKind.mValue, sim_world) as usize;
-        if ee_sim::units::kinds::EE_UNIT_OBJECT_KINDS[kind] & ee_sim::units::kinds::EE_OBJECT_KIND_COMPLEX_UNIT != 0 {
-            u
-        } else {
-            0
-        }
-    }
+    use super::super::{complex_cast, P};
+    use ee_sim::ids::{UnitClassHandle, UnitHandle, UnitHandleKey};
 
     /// `EEUnit::GetPosition`: a complex unit's model's location, else the centre of its tile at ground height.
-    pub(crate) fn unit_position(u: P, sim_world: &ee_sim::World) -> Ge3DPoint {
-        if complex_cast(u, sim_world) != 0 {
+    pub(crate) fn unit_position(u: impl UnitHandleKey, sim_world: &ee_sim::World) -> Ge3DPoint {
+        let u = u.key();
+        if complex_cast(u, sim_world).is_some() {
             let t = rec::with_unit(u, |unit| unit.physical_model.location, sim_world);
             return Ge3DPoint { x: t.x(), y: t.y(), z: t.z() };
         }
         let r = rec::with_unit(u, |rec| rec.rts, sim_world);
-        Ge3DPoint {
-            x: r.mTileX as f32 + 0.5,
-            y: r.mTileY as f32 + 0.5,
-            z: map::tile_height(rec::unit_tile(u, sim_world), sim_world),
-        }
+        let tile = r.mTile.and_then(|tile| sim_world.map()?.tile_at_pos(tile)).expect("live map tile");
+        Ge3DPoint { x: r.mTileX as f32 + 0.5, y: r.mTileY as f32 + 0.5, z: tile.height() }
     }
 
     /// `EEUnit::GetModel`: a complex foundation's is its player's foundation graphic, else its upgrade's model.
     pub(crate) fn unit_model_in(
-        u: P,
+        u: impl UnitHandleKey,
         sim_world: &ee_sim::World,
     ) -> ee_sim::world::unit_class_fields::GraphicObjectHandle {
-        let cx = complex_cast(u, sim_world);
-        if cx != 0 && crate::gamecpp::records::with_unit(cx, |rec| rec.complex.mIsFoundation, sim_world) {
+        let u = u.key();
+        if complex_cast(u, sim_world).is_some_and(|cx| rec::with_unit(cx, |rec| rec.complex.mIsFoundation, sim_world)) {
             return rec::read_unit_in(
-                rec::UnitKey::Handle(u),
+                rec::UnitKey::of(u),
                 |world, unit| {
                     let class = unit.unit.mUnitClass.and_then(|id| world.class(id));
                     Some(ee_sim::units::uu_body::foundation_graphic(world, unit.rts.mPlayer, class))
@@ -154,7 +144,7 @@ mod imp {
         }
     }
 
-    pub(crate) fn has_tile_node(unit: P, sim_world: &ee_sim::World) -> bool {
+    pub(crate) fn has_tile_node(unit: impl UnitHandleKey, sim_world: &ee_sim::World) -> bool {
         rec::with_unit(unit, |unit| unit.rts.mTileNode.is_some(), sim_world)
     }
 
@@ -172,13 +162,12 @@ mod imp {
         _owner: &dyn ee_sim::world::game_hooks::GameWorld,
         goal: ee_sim::ids::GoalId,
         sim_world: &ee_sim::World,
-    ) -> (P, P) {
-        let (resource, storage) = ee_sim::units::goal_obj::gather_units_in(sim_world, goal);
-        (ee_sim::ids::UnitHandle::opt_raw(resource), ee_sim::ids::UnitHandle::opt_raw(storage))
+    ) -> (Option<UnitHandle>, Option<UnitHandle>) {
+        ee_sim::units::goal_obj::gather_units_in(sim_world, goal)
     }
 
     /// Count live queues without copying their handles.
-    pub(crate) fn cx_num_goal_queues(p: P, sim_world: &ee_sim::World) -> usize {
+    pub(crate) fn cx_num_goal_queues(p: UnitHandle, sim_world: &ee_sim::World) -> usize {
         rec::try_with_unit_in(
             p,
             |unit| {
@@ -193,12 +182,16 @@ mod imp {
         .unwrap_or(0)
     }
 
-    pub(crate) fn cx_set_launcher_class(unit: P, class: P, sim_world: &mut ee_sim::World) {
-        let id = rec::try_with_class_in(sim_world, class, ee_sim::world::UnitClass::id);
+    pub(crate) fn cx_set_launcher_class(
+        unit: UnitHandle,
+        class: Option<UnitClassHandle>,
+        sim_world: &mut ee_sim::World,
+    ) {
+        let id = ee_sim::units::rec::ClassRef::Handle(class).resolve(sim_world).map(ee_sim::world::UnitClass::id);
         crate::gamecpp::records::with_unit_mut(unit, |rec| rec.complex.mLauncherClass = id, sim_world);
     }
 
-    pub(crate) fn cx_set_velocity(p: P, velocity: f32, sim_world: &mut ee_sim::World) {
+    pub(crate) fn cx_set_velocity(p: UnitHandle, velocity: f32, sim_world: &mut ee_sim::World) {
         let stats = rec::with_unit(p, |rec| rec.unit.mStats, sim_world);
         let bc = stats.map_or(0.0, |s| {
             rec::with_upgrade(ee_sim::ids::StatsHandle::opt_raw(Some(s)), |u| u.fields.mBC, sim_world)

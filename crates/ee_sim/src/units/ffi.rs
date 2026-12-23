@@ -227,14 +227,14 @@ pub(super) fn fill_members(ids: &[u32], slot: i64) -> Vec<u32> {
 pub fn unit_order(
     owner: &dyn crate::world::game_hooks::GameWorld,
     player: Option<PlayerHandle>,
-    group: u64,
+    group: Option<crate::ids::GroupId>,
     order: Order,
     sim_world: &mut crate::World,
 ) -> OrderResult {
     use crate::units::{boarding, commands, group, hack, rally, research};
     let h = &mut GameHost::orders(owner);
     use Order::*;
-    let g = crate::ids::GroupId::from_raw(group).map_or(GroupRef::Missing, GroupRef::Live);
+    let g = group.map_or(GroupRef::Missing, GroupRef::Live);
     match order {
         AddPatrolPoint { x, y } => group::add_patrol_point(h, player, g, x, y, sim_world),
         AttackGround { x, y } => group::attack_ground(h, player, g, x, y, sim_world),

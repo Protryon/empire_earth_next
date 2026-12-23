@@ -270,7 +270,7 @@ impl Store {
 
 /// In the world's unit chain.
 fn on_map(units: &Units, unit: &Unit) -> bool {
-    super::us_fill::tile_link(units, unit).is_some_and(|link| link.prev != 0)
+    super::us_fill::tile_link(units, unit).is_some_and(|link| link.prev.is_some())
 }
 
 impl crate::World {
@@ -338,7 +338,7 @@ impl crate::World {
 
     /// Store contributions wrap at 32 bits. Flags 8 and 0x20 require a separate
     /// traversal of the live chain, including units absent from this store.
-    pub fn checksum_inputs(&self, flags: u32) -> (u32, usize) {
+    pub fn checksum_inputs(&self, flags: u32) -> (u32, Option<UnitHandle>) {
         let sum = if flags & 3 == 0 {
             0
         } else {
@@ -346,7 +346,7 @@ impl crate::World {
             let position = if flags & 1 != 0 { first } else { 0 };
             position.wrapping_add(if flags & 2 != 0 { second } else { 0 })
         };
-        let head = if flags & (8 | 0x20) != 0 { super::placement::first_in(self.units()) } else { 0 };
+        let head = if flags & (8 | 0x20) != 0 { super::placement::first_in(self.units()) } else { None };
         (sum, head)
     }
 }
@@ -533,7 +533,8 @@ mod tests {
             let unit = w.units().id_of_handle(object).unwrap();
             let u = w.units_mut().get_mut(unit).unwrap();
             u.rts.mTileNode = crate::ids::TileNodeHandle::from_u64(unit.to_raw());
-            u.tile_node = Some(crate::world::unit::RtsUnitLink { prev: 1, next: 0 });
+            u.tile_node =
+                Some(crate::world::unit::RtsUnitLink { prev: Some(crate::world::unit::Before::Head), next: None });
             u.rts.mTileX = 5;
             u.unit.mHitPoints = 40;
         }
@@ -544,7 +545,7 @@ mod tests {
         assert_eq!(w.checksum_inputs(1).0, sum[0]);
         assert_eq!(w.checksum_inputs(2).0, sum[1]);
         assert_eq!(w.checksum_inputs(3).0, sum[0].wrapping_add(sum[1]));
-        assert_eq!(w.checksum_inputs(0), (0, 0));
+        assert_eq!(w.checksum_inputs(0), (0, None));
         let check = |chain: &[(u32, UnitHandle)]| w.unit_store.check_on_map(w.units(), chain);
         assert_eq!(
             check(&[
