@@ -979,10 +979,31 @@ impl Gather {
     }
 
     pub(super) fn known_answer(&self, world: &crate::World, unit: &crate::world::Unit, event: i64) -> Option<bool> {
+        if event == TRIGGER_RESOURCE_IN_RANGE {
+            return self.known_reach(world, unit);
+        }
         self.read_answer(unit.key().expect("a live unit"), event, |handle| {
             let view = crate::world::UnitView::from_world_handle(world, handle).expect("a unit handle");
             GatherUnit::read(world, &view)
         })
+    }
+
+    /// Whether the resource is in range. `None` when the worker has yet to turn to it, and in a recording, which
+    /// notes the reach.
+    fn known_reach(&self, world: &crate::World, unit: &crate::world::Unit) -> Option<bool> {
+        use crate::world::UnitView;
+        if world.shared.recording.active() {
+            return None;
+        }
+        let Some(resource) = self.resource.object() else { return Some(false) };
+        let worker = UnitView::from_world_handle(world, unit.key()).expect("a live unit");
+        let valid = UnitView::from_world_handle(world, resource).expect("a unit handle").valid();
+        if !valid || !super::rust_goal::resource_in_reach(world, &worker, resource) {
+            return Some(false);
+        }
+        let settled =
+            super::rust_goal::is_naval_citizen(world, &worker) || super::cu_more::faces_target(world, unit, resource);
+        settled.then_some(true)
     }
 }
 
@@ -2144,5 +2165,47 @@ mod tests {
         assert_eq!((s.resource, s.storage, s.gathering, s.waiting), (Held::None, Held::Object(B), false, false));
         destroy(l, &mut w, sim_world);
         assert_eq!(w.refs[&B], 0);
+    }
+
+    #[test]
+    fn a_farmer_knows_its_farm_in_range_once_it_has_turned_to_it() {
+        use crate::world::{Map, Unit, UnitClass};
+        let mut world = crate::World::new();
+        let mut map = Box::new(Map::new(1.));
+        map.rts.mSize = 12;
+        map.reserve_tiles(1);
+        map.reset_grid(144);
+        let (slot, _) = map.take_next_tile(0.).unwrap();
+        map.set_grid_slot(6, 6, Some(slot));
+        let class = crate::ids::ClassId::new(1);
+        let mut farm_class = UnitClass::new();
+        farm_class.fields.mUnitType = UNIT_TYPE_FARM as _;
+        world.unit_classes_mut().insert(class, farm_class);
+        let [(worker, _), (farm, handle)] = [None, Some(class)].map(|class| {
+            let mut unit = Box::new(Unit::new(true));
+            unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+            [unit.rts.mTileX, unit.rts.mTileY] = [6, 6];
+            unit.rts.mIsValid = true;
+            unit.unit.mUnitClass = class;
+            world.units_mut().insert(unit, true)
+        });
+        let m = &mut world.units_mut().get_mut(worker).unwrap().physical_model.location.m;
+        [m[0][3], m[1][3]] = [6.25, 6.75];
+        let resource = UnitHandle::from_u64(handle).unwrap();
+        map.tile_mut(6, 6).unwrap().add_unit_raw(resource);
+        world.install_map(map);
+        let gather = Gather { resource: Held::Object(resource), ..Gather::empty() };
+        let known = |world: &crate::World, gather: Gather| {
+            gather.known_answer(world, world.units().get(worker).unwrap(), TRIGGER_RESOURCE_IN_RANGE)
+        };
+        assert_eq!(known(&world, gather), None, "it has yet to turn");
+        world.units_mut().get_mut(worker).unwrap().turn([0.25, -0.25]);
+        assert_eq!(known(&world, gather), Some(true));
+        world.units_mut().get_mut(worker).unwrap().rts.mTileX = 5;
+        assert_eq!(known(&world, gather), Some(false), "off the farm");
+        world.units_mut().get_mut(worker).unwrap().rts.mTileX = 6;
+        world.units_mut().get_mut(farm).unwrap().rts.mIsValid = false;
+        assert_eq!(known(&world, gather), Some(false), "the farm is gone");
+        assert_eq!(known(&world, Gather::empty()), Some(false));
     }
 }

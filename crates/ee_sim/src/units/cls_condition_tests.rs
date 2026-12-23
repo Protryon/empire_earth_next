@@ -317,6 +317,51 @@ impl TriggerRecords for Mock {
         rule.allows(self.behavior, || self.state(unit, Focus::Orders).location_queued)
     }
 }
+impl Asked {
+    /// A base trigger left open, of a unit with no goal.
+    pub(in crate::units) fn open(class: Option<UnitClassHandle>, event: u32) -> Self {
+        let x = Condition { class, cls: ClassFacts::default(), unit: None, event };
+        Self { x, check: Check::Base, pending: None }
+    }
+}
+
+impl std::fmt::Debug for Asked {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "trigger {} of class {:?}", self.x.event, self.x.class)
+    }
+}
+
+/// The same trigger of the same class.
+impl PartialEq for Asked {
+    fn eq(&self, other: &Self) -> bool {
+        (self.x.class, self.x.event) == (other.x.class, other.x.event)
+    }
+}
+
+impl Eq for Asked {}
+
+/// A trigger's whole answer: what the records say, then what the host has to decide.
+fn condition(
+    m: &mut Mock,
+    class: Option<UnitClassHandle>,
+    unit: Option<UnitHandle>,
+    event: u32,
+    sim_world: &mut crate::World,
+) -> Answer {
+    let asked = m.assess(
+        |r| {
+            let x = Condition { class, cls: r.class_facts(class), unit, event };
+            let check = specialized(r, &x, sim_world);
+            Asked::read(r, x, check)
+        },
+        sim_world,
+    );
+    match asked {
+        std::ops::ControlFlow::Break(answer) => Answer::Value(answer),
+        std::ops::ControlFlow::Continue(asked) => asked.finish(m, sim_world),
+    }
+}
+
 impl CondHost for Mock {
     type TriggerRecords<'w> = Mock;
     fn assess<R>(&mut self, decision: impl FnOnce(&mut Self::TriggerRecords<'_>) -> R, _sim_world: &crate::World) -> R {
