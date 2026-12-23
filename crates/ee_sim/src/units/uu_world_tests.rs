@@ -3,7 +3,7 @@
 
 #![allow(clippy::unnecessary_cast)]
 use crate::astar::cm_query::PathRegion;
-use crate::ids::{PlayerHandle, UnitClassHandle, UnitHandle};
+use crate::ids::{AreaHandle, GroupId, MapHandle, PlayerHandle, TileHandle, UnitClassHandle, UnitHandle};
 use std::collections::BTreeMap;
 
 use ee_base::math::types::GeTransformation;
@@ -93,11 +93,12 @@ impl World {
     }
 }
 
-fn tile_handle(x: i32, y: i32) -> u64 {
-    0x1_0000_0000 | ((x as u32 as u64) << 16) | (y as u32 as u64)
+fn tile_handle(x: i32, y: i32) -> TileHandle {
+    TileHandle::from_u64(0x1_0000_0000 | ((x as u32 as u64) << 16) | (y as u32 as u64)).unwrap()
 }
 
-fn tile_of(tile: u64) -> (i32, i32) {
+fn tile_of(tile: TileHandle) -> (i32, i32) {
+    let tile = tile.raw_u64();
     (((tile >> 16) & 0xffff) as u16 as i16 as i32, (tile & 0xffff) as u16 as i16 as i32)
 }
 
@@ -129,10 +130,10 @@ impl SearchTerrain for World {
         Vec::new()
     }
 
-    fn container_continent(&mut self, _container: Option<UnitHandle>, _unit: Option<UnitHandle>) -> u64 {
-        1
+    fn container_continent(&mut self, _container: Option<UnitHandle>, _unit: Option<UnitHandle>) -> Option<AreaHandle> {
+        AreaHandle::from_u64(1)
     }
-    fn linked(&mut self, _a: u64, _b: u64) -> bool {
+    fn linked(&mut self, _a: Option<AreaHandle>, _b: Option<AreaHandle>) -> bool {
         false
     }
     fn passable_flags(&mut self, _class: Option<UnitClassHandle>, _unit: Option<UnitHandle>) -> i32 {
@@ -141,29 +142,29 @@ impl SearchTerrain for World {
     fn build_continent(&mut self, _at: Tile) -> u16 {
         1
     }
-    fn build_region(&mut self, id: u16) -> u64 {
-        u64::from(id)
+    fn build_region(&mut self, id: u16) -> Option<AreaHandle> {
+        AreaHandle::from_u64(id.into())
     }
-    fn selected_region(&mut self, _player: Option<PlayerHandle>) -> Option<(u64, u8)> {
+    fn selected_region(&mut self, _player: Option<PlayerHandle>) -> Option<(AreaHandle, u8)> {
         None
     }
     fn citizen_flags(&mut self, _player: Option<PlayerHandle>) -> i32 {
         1
     }
-    fn surface(&mut self, tile: u64) -> i32 {
+    fn surface(&mut self, tile: TileHandle) -> i32 {
         self.surfaces += 1;
         self.tile_terrain(tile)
     }
     fn flat_site(&mut self, [x, y]: Tile) -> bool {
         self.is_tile_flat(x, y)
     }
-    fn tile_continent(&mut self, _tile: Tile) -> u64 {
-        1
+    fn tile_continent(&mut self, _tile: Tile) -> Option<AreaHandle> {
+        AreaHandle::from_u64(1)
     }
-    fn connected_for(&mut self, _unit: Option<UnitHandle>, [a, b]: [u64; 2]) -> bool {
+    fn connected_for(&mut self, _unit: Option<UnitHandle>, [a, b]: [Option<AreaHandle>; 2]) -> bool {
         a == b
     }
-    fn connected(&mut self, [a, b]: [u64; 2], _flags: i32) -> bool {
+    fn connected(&mut self, [a, b]: [Option<AreaHandle>; 2], _flags: i32) -> bool {
         a == b
     }
     fn drop_point(&mut self, target: Option<UnitHandle>) -> [f32; 3] {
@@ -209,31 +210,31 @@ impl UuHost for World {
     }
     fn published_map(&mut self, _sim_world: &crate::World) -> PublishedMap {
         self.map_reads += 1;
-        PublishedMap { handle: UnitHandle::from_raw(7), size: 16 }
+        PublishedMap { handle: MapHandle::from_raw(7), size: 16 }
     }
-    fn map_tile(&mut self, _map: u64, x: i32, y: i32, _sim_world: &crate::World) -> u64 {
+    fn map_tile(&mut self, _map: Option<MapHandle>, x: i32, y: i32, _sim_world: &crate::World) -> Option<TileHandle> {
         if self.tiles.contains_key(&(x, y)) {
-            tile_handle(x, y)
+            Some(tile_handle(x, y))
         } else {
-            0
+            None
         }
     }
-    fn tile_terrain(&mut self, _tile: u64) -> i32 {
+    fn tile_terrain(&mut self, _tile: TileHandle) -> i32 {
         0
     }
-    fn tile_height(&mut self, tile: u64) -> f32 {
+    fn tile_height(&mut self, tile: TileHandle) -> f32 {
         self.heights.get(&tile_of(tile)).copied().unwrap_or(0.0)
     }
-    fn tile_units(&mut self, tile: u64) -> Vec<Option<UnitHandle>> {
+    fn tile_units(&mut self, tile: TileHandle) -> Vec<Option<UnitHandle>> {
         self.tiles[&tile_of(tile)].iter().map(|&unit| UnitHandle::from_u64(unit)).collect()
     }
     fn is_edge_tile(&mut self, _x: i32, _y: i32, _sim_world: &crate::World) -> bool {
         false
     }
-    fn raised_corners(&mut self, _map: u64, _x: i32, _y: i32) -> i32 {
+    fn raised_corners(&mut self, _map: Option<MapHandle>, _x: i32, _y: i32) -> i32 {
         0
     }
-    fn mesh_z(&mut self, _map: u64, x: i32, y: i32) -> f32 {
+    fn mesh_z(&mut self, _map: Option<MapHandle>, x: i32, y: i32) -> f32 {
         (x + y) as f32 * 0.1
     }
     fn mesh_ground(&mut self, _x: f32, _y: f32) -> f32 {
@@ -253,7 +254,7 @@ impl UuHost for World {
             class_obj: UnitClassHandle::from_u64(UnitHandle::opt_u64(obj) + 1),
             complex: obj,
             player: PlayerHandle::from_u64(u.player),
-            tile: tile_handle(u.rts.mTileX as i32, u.rts.mTileY as i32),
+            tile: Some(tile_handle(u.rts.mTileX as i32, u.rts.mTileY as i32)),
             player_id: u.player as i32,
             on_map: u8::from(self.off_map != Some(UnitHandle::opt_u64(obj))),
             location: u.location,
@@ -308,7 +309,7 @@ impl UuHost for World {
         }
         out
     }
-    fn reserved(&mut self, _group: u64, _point: [f32; 3], _sim_world: &crate::World) -> bool {
+    fn reserved(&mut self, _group: GroupId, _point: [f32; 3], _sim_world: &crate::World) -> bool {
         false
     }
     fn enemy(&mut self, player: Option<PlayerHandle>, other_id: i32, _sim_world: &crate::World) -> bool {
@@ -343,7 +344,7 @@ impl UuHost for World {
     fn is_tile_flat(&mut self, _x: i32, _y: i32) -> bool {
         true
     }
-    fn tile_visible_to(&mut self, tile: u64, _player: Option<PlayerHandle>) -> bool {
+    fn tile_visible_to(&mut self, tile: TileHandle, _player: Option<PlayerHandle>) -> bool {
         tile_of(tile).0 >= 3
     }
     fn saves_visibility(&mut self, _player: Option<PlayerHandle>) -> bool {
@@ -377,7 +378,7 @@ impl WorldSearch for World {
     fn placement_position(&mut self, unit: Option<UnitHandle>) -> [f32; 3] {
         self.position(unit)
     }
-    fn wall_crew(&mut self, group: u64, _: &[Option<UnitHandle>]) -> WallCrew {
+    fn wall_crew(&mut self, group: GroupId, _: &[Option<UnitHandle>]) -> WallCrew {
         WallCrew {
             group,
             count: self.group.len() as i32,
@@ -387,7 +388,7 @@ impl WorldSearch for World {
     fn record_assignment(&mut self, unit: Option<UnitHandle>, piece: Option<UnitHandle>) {
         self.assignments.push((UnitHandle::opt_u64(unit), UnitHandle::opt_u64(piece)));
     }
-    fn group_unit(&mut self, _group: u64, i: i32) -> Option<UnitHandle> {
+    fn group_unit(&mut self, _group: GroupId, i: i32) -> Option<UnitHandle> {
         UnitHandle::from_u64(self.group[i as usize])
     }
     fn line_of_sight(&mut self, _complex: Option<UnitHandle>) -> f32 {
@@ -452,7 +453,7 @@ impl UuWorld for World {
         _walls: bool,
         _sim_world: &mut crate::World,
     ) -> Option<Tile> {
-        assert_eq!(search.map, 7);
+        assert_eq!(search.map, MapHandle::from_raw(7));
         let b = search.bounds;
         self.acts.push(format!("path {from:?} {to:?} {b:?} {limit}"));
         self.path
@@ -595,7 +596,7 @@ fn the_gather_reach_measures_to_the_targets_point() {
     let seen = w.add(3, 2, 1, 1, |_| {});
     let visible = UuView(w.unit(UnitHandle::from_u64(seen), sim_world));
     assert!(footprint_visible(&mut w, visible, map, PlayerHandle::from_raw(1)));
-    assert!(!footprint_visible(&mut w, visible, 0, PlayerHandle::from_raw(1)));
+    assert!(!footprint_visible(&mut w, visible, None, PlayerHandle::from_raw(1)));
 }
 
 #[test]
@@ -640,7 +641,7 @@ fn footprint_map() -> Box<crate::world::Map> {
 fn footprint_holders_follow_only_installed_tiles_and_yield_at_the_last_release() {
     use crate::units::step::UnitStep;
     let mut world = crate::World::new();
-    let map = world.install_map(footprint_map());
+    let map = MapHandle::from_u64(world.install_map(footprint_map()));
     let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
     let mut tiles = footprint_order([0, 0], 3);
     assert!(link_footprint(UnitStep::for_tick(&mut world, unit), map, &mut tiles, true).is_none());
@@ -829,10 +830,10 @@ fn the_wall_builders_spread_then_step_along() {
     let pieces: Vec<_> = (0..5).map(|i| UnitHandle::from_u64(w.add(i, 0, 0x60, 1, |_| {}))).collect();
     w.group = (0..3).map(|i| w.add(i, 5, 1, 1, |_| {})).collect();
     w.units[h_of(w.group[1])].goal = 7;
-    build_wall(&mut w, 9, &pieces, sim_world);
+    build_wall(&mut w, GroupId::from_raw(1 << 32 | 9).unwrap(), &pieces, sim_world);
     assert_eq!(w.acts, vec!["build 5 0", "build 6 2", "build 7 4", "build 5 1", "build 6 1", "build 7 3", "restart 6"]);
     w.acts.clear();
-    build_wall(&mut w, 9, &[], sim_world);
+    build_wall(&mut w, GroupId::from_raw(1 << 32 | 9).unwrap(), &[], sim_world);
     assert!(w.acts.is_empty());
 }
 
@@ -845,7 +846,7 @@ fn wall_rechecks_the_next_builder_and_goal_after_each_assignment() {
     let next = w.add(2, 5, 1, 1, |_| {});
     w.units[h_of(next)].goal = 7;
     w.replacement_builder = Some(next);
-    build_wall(&mut w, 9, &pieces, sim_world);
+    build_wall(&mut w, GroupId::from_raw(1 << 32 | 9).unwrap(), &pieces, sim_world);
     assert_eq!(w.search_reads, 2, "crew, first assignment and IDs share a borrow");
     assert_eq!(w.assignments, [(w.group[0], UnitHandle::opt_u64(pieces[0])), (next, UnitHandle::opt_u64(pieces[1]))]);
     assert_eq!(w.acts, vec!["build 2 0", "build 4 1", "restart 4"]);

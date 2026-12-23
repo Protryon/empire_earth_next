@@ -584,7 +584,7 @@ pub fn release_unit<H: UcCreateRust + BuildingActions + ?Sized>(
             let height = if exit.traffic == 3 || exit.id == u32::MAX {
                 0.
             } else {
-                super::rec::TileSource::Unit(UnitHandle::opt_u64(unit)).in_world(world).map_or(0., |tile| tile.height())
+                super::rec::TileSource::Unit(unit).in_world(world).map_or(0., |tile| tile.height())
             };
             let passenger = if exit.id == u32::MAX || matches!(exit.traffic, 1 | 3) {
                 None
@@ -906,7 +906,7 @@ fn mine_deposit(
     size: i32,
 ) -> Option<Option<UnitHandle>> {
     use super::rec::{self, MapSource};
-    let published = MapSource::Published.select(world).map_or(0, |m| m.as_handle());
+    let published = MapSource::Published.select(world).and_then(|m| m.key());
     let map = MapSource::Active(published).select(world)?;
     for [x, y] in mine_tiles(origin, size) {
         let Some(tile) = map.tile(x.into(), y.into()) else { continue };

@@ -71,7 +71,7 @@ impl<'a> ClsGame<'a> {
 pub struct TransportView<'w> {
     world: &'w crate::World,
     manager: Option<&'w crate::astar::cm::EeAStarCmRecord>,
-    map: u64,
+    map: Option<crate::ids::MapHandle>,
 }
 
 impl<'w> TransportView<'w> {
@@ -117,10 +117,10 @@ impl tr::TransportMap for TransportView<'_> {
     }
     fn map_tile(&mut self, x: i32, y: i32, _sim_world: &crate::World) -> Option<TileHandle> {
         use super::uu::PlacementReader;
-        TileHandle::from_u64(super::uu_cases::View(self.world).tile_handle(self.map, [x, y]))
+        super::uu_cases::View(self.world).tile_handle(self.map, [x, y])
     }
     fn tile_terrain(&mut self, tile: TileHandle) -> i32 {
-        rec::TileSource::Handle(tile.raw_u64())
+        rec::TileSource::Handle(Some(tile))
             .in_world(self.world)
             .map_or(0, |t| crate::world::TileView::from_tile(t).terrain_type() as i32)
     }
@@ -190,7 +190,7 @@ impl tr::TransportMap for TransportView<'_> {
     ) -> bool {
         super::uu_ffi::standing_units(
             &mut super::uu_cases::View(self.world),
-            (player, rec::TileSource::Handle(tile.raw_u64())),
+            (player, rec::TileSource::Handle(Some(tile))),
             (unit_type as i32, 2),
             false,
             sim_world,
@@ -307,10 +307,10 @@ impl air::HeightMap for super::uu_cases::View<'_> {
     fn height_tile(&mut self, x: i32, y: i32, _sim_world: &crate::World) -> Option<TileHandle> {
         use super::uu::PlacementReader;
         let map = self.map_handle();
-        TileHandle::from_u64(self.tile_handle(map, [x, y]))
+        self.tile_handle(map, [x, y])
     }
     fn ground_z(&mut self, tile: TileHandle) -> f32 {
-        super::uu::PlacementReader::height(self, tile.raw_u64())
+        super::uu::PlacementReader::height(self, Some(tile))
     }
     fn mesh_z(&mut self, x: i32, y: i32, _sim_world: &crate::World) -> f32 {
         use super::uu::PlacementReader;

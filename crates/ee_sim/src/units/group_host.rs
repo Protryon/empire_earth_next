@@ -360,7 +360,7 @@ mod live {
             go::Outlines::Draw { areas, continents } => (areas, continents),
         };
         let Some((handle, space, mut runs)) = MapWrite::Plain(MapSource::Published)
-            .edit_in(world, |map| (map.as_handle(), map.terrain.is_space_map(), std::mem::take(&mut map.tile_runs)))
+            .edit_in(world, |map| (map.key(), map.terrain.is_space_map(), std::mem::take(&mut map.tile_runs)))
         else {
             MapWrite::ShowOutlines(None).edit_in(world, |_| ());
             return;
@@ -378,7 +378,7 @@ mod live {
             },
             &mut runs,
         );
-        MapWrite::ShowOutlines(Some(handle)).edit_in(world, |map| map.tile_runs = runs);
+        MapWrite::ShowOutlines(handle).edit_in(world, |map| map.tile_runs = runs);
     }
 
     #[cfg(not(test))]

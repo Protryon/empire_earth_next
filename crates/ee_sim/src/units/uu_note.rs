@@ -77,7 +77,7 @@ pub(super) fn stand_check(
     reader: &mut super::uu_cases::View<'_>,
     [x, y]: Tile,
     unit: Option<UnitHandle>,
-    tile: u64,
+    tile: Option<crate::ids::TileHandle>,
     _sim_world: &crate::World,
 ) -> bool {
     let world = reader.0;

@@ -1263,7 +1263,7 @@ pub mod game {
             pieces
         }
         fn wall_build(&mut self, group: GroupRef, pieces: &[Option<UnitHandle>], sim_world: &mut crate::World) {
-            crate::units::uu_ffi::build_wall(self.owner, group.id().to_raw(), pieces, sim_world)
+            crate::units::uu_ffi::build_wall(self.owner, group.id(), pieces, sim_world)
         }
         fn group_spread_for_unload(&mut self, group: GroupRef, [x, y]: [i64; 2], sim_world: &mut crate::World) {
             crate::units::ag::spread_around_tile(

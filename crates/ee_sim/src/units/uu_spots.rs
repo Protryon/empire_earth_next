@@ -148,8 +148,8 @@ pub fn find_open_spot<H: SearchHost + ?Sized>(
         loop {
             let p = points[i];
             // The original samples the reservation first, but ignores the answer.
-            if me.0.active_group != 0 {
-                h.reservation(me.0.active_group, [p[0], p[1], 0.]);
+            if let Some(group) = me.0.active_group {
+                h.reservation(group, [p[0], p[1], 0.]);
             }
             let tile: Tile = [crate::units::uu_tiles::trunc_long(p[0]), crate::units::uu_tiles::trunc_long(p[1])];
             free = can_stand_at(h, tile, unit);

@@ -1580,7 +1580,7 @@ fn pass_in(owner: &crate::World, map: u64) -> Option<Pass> {
     }
     let world = crate::world::WorldView::from_world(owner);
     let published = match &world {
-        Some(view) => view.map_handle().unwrap_or(0),
+        Some(view) => crate::ids::MapHandle::opt_u64(view.map_handle()),
         None if crate::units::rec::standalone_orders(owner) => map,
         None => return None,
     };

@@ -2513,7 +2513,8 @@ impl Endpoints {
 
     pub(super) fn read(world: &crate::World, map: u64, tiles: [(i32, i32); 2]) -> Self {
         use crate::units::rec::MapSource;
-        let source = if map == 0 { MapSource::Active(0) } else { MapSource::Installed(map) };
+        let source =
+            if map == 0 { MapSource::Active(None) } else { MapSource::Installed(crate::ids::MapHandle::from_u64(map)) };
         source
             .select(world)
             .map(|selected| {

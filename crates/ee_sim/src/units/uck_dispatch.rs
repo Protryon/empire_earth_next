@@ -425,7 +425,7 @@ fn edit_tiles<I: Iterator<Item = [i32; 2]>>(
     // map after teardown. A base unit's mTile uses the active map (0).
     let map = fixed_map.unwrap_or_else(|| super::rec::MapSource::Published.select(world).map_or(0, |m| m.as_handle()));
     let step = super::step::UnitStep::for_tick(world, unit);
-    if let Some(last) = super::uu_world::link_footprint(step, map, &mut tiles, add) {
+    if let Some(last) = super::uu_world::link_footprint(step, crate::ids::MapHandle::from_u64(map), &mut tiles, add) {
         TileWork::Release { last, remaining: tiles, fixed_map }
     } else {
         TileWork::Done

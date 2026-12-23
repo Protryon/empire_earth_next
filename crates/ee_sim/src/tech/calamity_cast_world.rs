@@ -231,7 +231,7 @@ impl CastQueries for Cast<'_> {
             }
             #[cfg(not(test))]
             Op::TileUnblocked => {
-                let tile = self.world.map().and_then(|m| m.tile(x.into(), y.into())).map_or(0, |t| t.as_handle());
+                let tile = self.world.map().and_then(|m| m.tile(x.into(), y.into())?.key());
                 out.ok = crate::units::uu_ffi::is_tile_unblocked_in_world(
                     self.world,
                     (self.player, tile),

@@ -5,7 +5,7 @@
 #![cfg(not(test))]
 
 use crate::astar::cm_query::PathRegion;
-use crate::ids::{AreaHandle, PlayerHandle, UnitClassHandle, UnitHandle};
+use crate::ids::{AreaHandle, GroupId, MapHandle, PlayerHandle, TileHandle, UnitClassHandle, UnitHandle};
 use crate::units::uu_world_ops;
 
 use ee_base::math::types::GeTransformation;
@@ -44,10 +44,10 @@ impl UuHost for &crate::World {
     fn published_map(&mut self, _sim_world: &crate::World) -> PublishedMap {
         rec::MapSource::Published
             .select(self)
-            .map(|m| PublishedMap { handle: UnitHandle::from_u64(m.as_handle()), size: m.size() as i32 })
+            .map(|m| PublishedMap { handle: m.key(), size: m.size() as i32 })
             .unwrap_or_default()
     }
-    fn map_tile(&mut self, map: u64, x: i32, y: i32, _sim_world: &crate::World) -> u64 {
+    fn map_tile(&mut self, map: Option<MapHandle>, x: i32, y: i32, _sim_world: &crate::World) -> Option<TileHandle> {
         super::uu_cases::View(self).tile_handle(map, [x, y])
     }
     fn is_edge_tile(&mut self, x: i32, y: i32, _sim_world: &crate::World) -> bool {
@@ -67,12 +67,12 @@ impl UuHost for &crate::World {
 
 impl super::uu::SearchTerrain for super::uu_cases::View<'_> {
     fn ground_point(&mut self, point: [f32; 3]) -> [f32; 3] {
-        crate::terrain::ground::project_in(self.0, 0, point)
+        crate::terrain::ground::project_in(self.0, None, point)
     }
     fn terrain_tilt(&mut self, m: &GeTransformation, roll: bool) -> f32 {
         use crate::terrain::ground::{record_tilt, sample_tilt, SlopeAxis};
         let axis = if roll { SlopeAxis::Roll } else { SlopeAxis::Pitch };
-        let (result, recording) = sample_tilt(self.0, rec::MapSource::Active(0), m, axis);
+        let (result, recording) = sample_tilt(self.0, rec::MapSource::Active(None), m, axis);
         record_tilt(recording, result, m, axis)
     }
     fn continent_of(&mut self, [x, y]: Tile, kind: PathRegion) -> u16 {
@@ -87,27 +87,26 @@ impl super::uu::SearchTerrain for super::uu_cases::View<'_> {
         crate::astar::world_view::search_terrain(self.0)
             .map_or(0, |r| r.continent_id_at_in(self.0, crate::astar::continent_grid::TilePoint { x, y }))
     }
-    fn build_region(&mut self, id: u16) -> u64 {
+    fn build_region(&mut self, id: u16) -> Option<AreaHandle> {
         continent_by_id(crate::astar::world_view::search_terrain(self.0), id)
     }
-    fn selected_region(&mut self, player: Option<PlayerHandle>) -> Option<(u64, u8)> {
+    fn selected_region(&mut self, player: Option<PlayerHandle>) -> Option<(AreaHandle, u8)> {
         let group = self.0.player_by_handle(player)?.objects.mActiveGroup?;
         if self.0.groups().get(group)?.units.is_empty() {
             return None;
         }
         let id = super::group_obj::continent_in(self.0, self.0, group);
-        let region = self.build_region(id);
-        (region != 0)
-            .then(|| (region, crate::astar::objects::inspect_continent_in(self.0, region, |c| c.category).unwrap_or(0)))
+        let region = self.build_region(id)?;
+        Some((region, crate::astar::objects::inspect_continent_in(self.0, region, |c| c.category).unwrap_or(0)))
     }
     fn citizen_flags(&mut self, player: Option<PlayerHandle>) -> i32 {
         player.map_or(0, |player| super::player_body::citizen_passability_in(self.0, player))
     }
-    fn surface(&mut self, tile: u64) -> i32 {
-        rec::TileSource::Handle(tile).in_world(self.0).map_or(0, |t| TileView::from_tile(t).terrain_type() as i32)
+    fn surface(&mut self, tile: TileHandle) -> i32 {
+        rec::TileSource::Handle(Some(tile)).in_world(self.0).map_or(0, |t| TileView::from_tile(t).terrain_type() as i32)
     }
     fn flat_site(&mut self, [x, y]: Tile) -> bool {
-        rec::MapSource::Active(0).select(self.0).is_some_and(|m| m.tile_flat(x as u32, y as u32))
+        rec::MapSource::Active(None).select(self.0).is_some_and(|m| m.tile_flat(x as u32, y as u32))
     }
     fn surrounding_tiles(&mut self, target: Option<UnitHandle>, virtual_call: bool) -> Vec<Tile> {
         // `target->mUnitClass->GetSurroundingTiles(target, tiles, 1, false)` (ucn_noted.rs) or its
@@ -123,36 +122,29 @@ impl super::uu::SearchTerrain for super::uu_cases::View<'_> {
         tiles
     }
 
-    fn container_continent(&mut self, container: Option<UnitHandle>, unit: Option<UnitHandle>) -> u64 {
-        let Some((u, class)) = rec::unit_and_class_in(self.0, container) else { return 0 };
+    fn container_continent(&mut self, container: Option<UnitHandle>, unit: Option<UnitHandle>) -> Option<AreaHandle> {
+        let (u, class) = rec::unit_and_class_in(self.0, container)?;
         let cls = class.map(crate::world::UnitClass::as_handle);
-        let cx = self.0.units().handle_of_opt(u.unit.mComplexUnit);
-        let continent = crate::units::uc_rest::container_continent(self, cls, UnitHandle::from_u64(cx), unit);
-        crate::ids::AreaHandle::opt_u64(continent)
+        let cx = self.0.units().key_of_opt(u.unit.mComplexUnit);
+        crate::units::uc_rest::container_continent(self, cls, cx, unit)
     }
-    fn linked(&mut self, a: u64, b: u64) -> bool {
+    fn linked(&mut self, a: Option<AreaHandle>, b: Option<AreaHandle>) -> bool {
         let number =
             |continent| crate::astar::objects::inspect_continent_in(self.0, continent, |c| c.id).unwrap_or(0) as usize;
         let row = number(a);
         let column = number(b);
         rec::order_terrain(self.0).is_some_and(|r| r.adjacent(row, column))
     }
-    fn tile_continent(&mut self, [x, y]: Tile) -> u64 {
-        let Some(r) = rec::order_terrain(self.0) else { return 0 };
+    fn tile_continent(&mut self, [x, y]: Tile) -> Option<AreaHandle> {
+        let r = rec::order_terrain(self.0)?;
         let id = r.continent_id_at_in(self.0, crate::astar::continent_grid::TilePoint { x, y });
-        AreaHandle::opt_u64(r.continent_of_id(id))
+        r.continent_of_id(id)
     }
-    fn connected_for(&mut self, unit: Option<UnitHandle>, pair: [u64; 2]) -> bool {
-        let [from, to] = pair.map(AreaHandle::from_u64);
+    fn connected_for(&mut self, unit: Option<UnitHandle>, [from, to]: [Option<AreaHandle>; 2]) -> bool {
         crate::astar::cm_unit::connected_for_unit_in(self.0, unit, from, to)
     }
-    fn connected(&mut self, pair: [u64; 2], flags: i32) -> bool {
-        crate::astar::cm_queries::are_connected(
-            self.0,
-            AreaHandle::from_u64(pair[0]),
-            AreaHandle::from_u64(pair[1]),
-            flags,
-        )
+    fn connected(&mut self, [from, to]: [Option<AreaHandle>; 2], flags: i32) -> bool {
+        crate::astar::cm_queries::are_connected(self.0, from, to, flags)
     }
     fn drop_point(&mut self, target: Option<UnitHandle>) -> [f32; 3] {
         uu_world_ops::drop_point(self, target)
@@ -276,22 +268,21 @@ impl UuHost for Session<'_> {
         // LevelGround must see no world map until start_game attaches it.
         self.read_map(
             super::rec::MapSource::Published,
-            |_, m| PublishedMap { handle: UnitHandle::from_u64(m.as_handle()), size: m.size() as i32 },
+            |_, m| PublishedMap { handle: m.key(), size: m.size() as i32 },
             sim_world,
         )
         .unwrap_or_default()
     }
-    fn map_tile(&mut self, map: u64, x: i32, y: i32, sim_world: &crate::World) -> u64 {
-        self.read_map(
-            super::rec::MapSource::Active(map),
-            |_, m| m.tile(x.into(), y.into()).map_or(0, |t| t.as_handle()),
-            sim_world,
-        )
-        .unwrap_or(0)
+    fn map_tile(&mut self, map: Option<MapHandle>, x: i32, y: i32, sim_world: &crate::World) -> Option<TileHandle> {
+        self.read_map(super::rec::MapSource::Active(map), |_, m| m.tile(x.into(), y.into())?.key(), sim_world).flatten()
     }
     fn is_edge_tile(&mut self, x: i32, y: i32, sim_world: &crate::World) -> bool {
-        self.read_map(rec::MapSource::Active(0), |_, m| crate::terrain::ground::is_edge_tile(&m.rts, x, y), sim_world)
-            .unwrap_or(false)
+        self.read_map(
+            rec::MapSource::Active(None),
+            |_, m| crate::terrain::ground::is_edge_tile(&m.rts, x, y),
+            sim_world,
+        )
+        .unwrap_or(false)
     }
 
     fn tile_line(
@@ -307,17 +298,17 @@ impl UuHost for Session<'_> {
 }
 
 /// Preserve slot zero for GetContinentByID. GetContinentAt treats zero as no continent.
-fn continent_by_id(manager: Option<&crate::astar::cm::EeAStarCmRecord>, id: u16) -> u64 {
+fn continent_by_id(manager: Option<&crate::astar::cm::EeAStarCmRecord>, id: u16) -> Option<AreaHandle> {
     let table = crate::astar::cm::EeAStarCmTable::Continents;
-    AreaHandle::opt_u64(manager.and_then(|r| r.table_at(table, id as usize)))
+    manager.and_then(|r| r.table_at(table, id as usize))
 }
 
 impl super::uu_world::WorldSearch for super::uu_cases::View<'_> {
     fn valid_ground(&mut self, [x, y]: Tile) -> bool {
         rec::MapSource::Order.select(self.0).is_some_and(|m| m.terrain.is_valid_tile(x as u32, y as u32))
     }
-    fn wall_crew(&mut self, group: u64, pieces: &[Option<UnitHandle>]) -> super::uu_world::WallCrew {
-        let count = self.0.groups().get_raw(group).map_or(0, |g| g.units.len() as i32);
+    fn wall_crew(&mut self, group: GroupId, pieces: &[Option<UnitHandle>]) -> super::uu_world::WallCrew {
+        let count = self.0.groups().get(group).map_or(0, |g| g.units.len() as i32);
         let ids = super::uu_note::noted_pieces(self.0, pieces);
         let note = super::uu_note::Note::begin(self.0, 73);
         note.i(count.into()).ids(ids.into_iter());
@@ -327,8 +318,8 @@ impl super::uu_world::WorldSearch for super::uu_cases::View<'_> {
         let words = uu_world_ops::build_target_note(self, builder, piece);
         super::uu_note::event(self.0, words);
     }
-    fn group_unit(&mut self, group: u64, index: i32) -> Option<UnitHandle> {
-        self.0.groups().get_raw(group).and_then(|g| g.units.get(index as usize)).copied()
+    fn group_unit(&mut self, group: GroupId, index: i32) -> Option<UnitHandle> {
+        self.0.groups().get(group).and_then(|g| g.units.get(index as usize)).copied()
     }
     fn line_of_sight(&mut self, complex: Option<UnitHandle>) -> f32 {
         let u = crate::world::UnitView::from_world_handle(self.0, complex).expect("a live unit");
@@ -406,7 +397,7 @@ impl UuWorld for Session<'_> {
             crate::astar::pm_entry::find_path(
                 self.0,
                 unit,
-                map,
+                MapHandle::opt_u64(map),
                 (from[0], from[1]),
                 (to[0], to[1]),
                 window,

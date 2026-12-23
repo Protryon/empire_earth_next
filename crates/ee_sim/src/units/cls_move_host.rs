@@ -337,7 +337,7 @@ impl MoveHost for ClsGame<'_> {
             |reader| {
                 let map = reader.map_handle();
                 let tile = reader.tile_handle(map, at);
-                (tile != 0).then(|| reader.tile_occupants(tile))
+                tile.map(|tile| reader.tile_occupants(tile))
             },
             sim_world,
         )

@@ -858,12 +858,8 @@ pub mod game {
             if !crate::combat::leaves::can_target_class(&input) {
                 return None;
             }
-            let complex = if mode == TargetMode::List {
-                rec::complex_handle_in(w, UnitHandle::opt_u64(t))
-            } else {
-                UnitHandle::opt_u64(t)
-            };
-            if (complex != 0 && cu_fwd_view::is_foundation_in(w, UnitHandle::from_u64(complex)))
+            let complex = if mode == TargetMode::List { rec::complex_of(w, t) } else { t };
+            if (complex.is_some() && cu_fwd_view::is_foundation_in(w, complex))
                 || (mode == TargetMode::List && target.unit.mHitPoints <= 0)
             {
                 return None;

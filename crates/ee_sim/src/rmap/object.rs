@@ -293,7 +293,7 @@ pub struct World<'a> {
 impl World<'_> {
     /// The generated map, also while the editor shows another one.
     fn source(&self) -> MapSource {
-        MapSource::Installed(MapHandle::opt_u64(self.map))
+        MapSource::Installed(self.map)
     }
 
     fn complete_building(&self, unit: Option<UnitHandle>, sim_world: &mut crate::World) {
@@ -674,13 +674,12 @@ impl WallLine {
         player: Option<PlayerHandle>,
         class: u32,
     ) -> Option<(Tile, i32, ClassProfile)> {
-        let map = installed.as_handle();
         if self.next == 0 {
             self.tiles.retain(|&[x, y]| {
                 installed.tile(x.into(), y.into()).is_some_and(|tile| tile.terrain_type() != TERRAIN_CLIFF)
                     && !crate::terrain::ground::is_edge_tile(&installed.rts, x, y)
             });
-            self.corners = crate::units::uu::pick_wall_pieces_in(world, map as u64, &self.tiles);
+            self.corners = crate::units::uu::pick_wall_pieces_in(world, installed.key(), &self.tiles);
         }
         while let Some(&[x, y]) = self.tiles.get(self.next) {
             let corner = self.corners[self.next];
@@ -717,7 +716,7 @@ mod walls {
         map: Option<MapHandle>,
         sim_world: &mut crate::World,
     ) {
-        uu::make_wall_junctions(&mut Session(owner), units, placed, player, MapHandle::opt_u64(map), sim_world)
+        uu::make_wall_junctions(&mut Session(owner), units, placed, player, map, sim_world)
     }
     pub fn shape_wall(
         owner: &dyn crate::world::game_hooks::GameWorld,
@@ -726,7 +725,7 @@ mod walls {
         piece: (Tile, i32),
         sim_world: &mut crate::World,
     ) {
-        crate::units::uu_ffi::shape_wall_in(owner, complex, MapHandle::opt_u64(map), piece, sim_world);
+        crate::units::uu_ffi::shape_wall_in(owner, complex, map, piece, sim_world);
     }
 }
 

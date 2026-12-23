@@ -72,11 +72,11 @@ impl ag::AgRecords for crate::World {
         (x as i32, y as i32)
     }
     fn has_tile(&self, x: i32, y: i32) -> bool {
-        super::rec::MapSource::Active(0).select(self).is_some_and(|m| m.tile(i64::from(x), i64::from(y)).is_some())
+        super::rec::MapSource::Active(None).select(self).is_some_and(|m| m.tile(i64::from(x), i64::from(y)).is_some())
     }
     fn tile_at(&self, p: [f32; 3]) -> Option<(f32, i32)> {
         let (x, y) = (ee_base::math::um::floor_unsigned(p[0]), ee_base::math::um::floor_unsigned(p[1]));
-        let map = super::rec::MapSource::Active(0).select(self)?;
+        let map = super::rec::MapSource::Active(None).select(self)?;
         let tile = map.tile(i64::from(x), i64::from(y))?;
         Some((tile.height(), tile.terrain_type()))
     }
@@ -87,7 +87,7 @@ impl ag::AgRecords for crate::World {
         super::rec::UnitKey::ComplexOf(Some(u)).resolve(self).map_or(0, |(_, cx)| cx.complex.mCargo.len() as u32)
     }
     fn tile_units(&self, x: i32, y: i32) -> Vec<UnitHandle> {
-        super::rec::MapSource::Active(0)
+        super::rec::MapSource::Active(None)
             .select(self)
             .and_then(|m| m.tile(i64::from(x), i64::from(y)).map(|t| t.unit_snapshot()))
             .unwrap_or_default()

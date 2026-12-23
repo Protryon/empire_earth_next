@@ -543,7 +543,7 @@ impl super::step::UnitStep<'_> {
             if class.is_none() {
                 return;
             }
-            let Some(tile) = super::rec::TileSource::Unit(UnitHandle::opt_u64(self.handle)).in_world(self.world) else {
+            let Some(tile) = super::rec::TileSource::Unit(self.handle).in_world(self.world) else {
                 return;
             };
             if !water_or_space(tile.terrain_type()) {

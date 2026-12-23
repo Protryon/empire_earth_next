@@ -41,7 +41,7 @@ impl ImpactEffect {
             }
             Self::Death { graphic, at: [x, y, z], project } => {
                 // Project against the published map, which can differ from the map under construction.
-                let height = if project { crate::terrain::ground::project_in(world, 0, [x, y, z])[2] } else { z };
+                let height = if project { crate::terrain::ground::project_in(world, None, [x, y, z])[2] } else { z };
                 UnitEdit::Position(x, y, Some(height)).apply_in(world, unit);
                 EffectRequest {
                     graphic_effect: graphic,

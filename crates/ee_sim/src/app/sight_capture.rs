@@ -159,7 +159,7 @@ pub(crate) fn record_pass(
 /// Captures refer to the active map only once the game publishes it.
 /// A different editor map can remain installed during game testing.
 fn published_map<'a>(view: Option<WorldView<'_>>, active: &'a crate::world::Map) -> Option<MapView<'a>> {
-    (view?.map_handle()? == active.as_handle()).then(|| MapView::from_map(active))
+    (view?.map_handle()? == active.key()?).then(|| MapView::from_map(active))
 }
 
 impl Scope {

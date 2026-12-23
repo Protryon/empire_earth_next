@@ -699,7 +699,7 @@ pub(super) fn placement_tile(
     [x, y]: [i32; 2],
 ) -> Option<(&crate::world::Map, &crate::world::Tile)> {
     use super::rec::MapSource;
-    let handle = MapSource::Published.select(world).map_or(0, |m| m.as_handle());
+    let handle = MapSource::Published.select(world).and_then(|m| m.key());
     let map = MapSource::Active(handle).select(world)?;
     Some((map, map.tile(x.into(), y.into())?))
 }
@@ -1335,7 +1335,7 @@ pub trait UcHost {
         self.map_records(
             |world| {
                 if let Some(map) = map {
-                    *at = crate::terrain::ground::project_in(world, map, *at);
+                    *at = crate::terrain::ground::project_in(world, crate::ids::MapHandle::from_u64(map), *at);
                 }
                 crate::units::uck_dispatch::game::ground_location(world, class, at);
             },
@@ -1650,7 +1650,8 @@ pub trait UcHost {
     ) -> f32 {
         let (result, recording) = self.map_records(
             |world| {
-                crate::terrain::ground::sample_tilt(world, crate::units::rec::MapSource::Installed(map), location, axis)
+                let source = crate::units::rec::MapSource::Installed(crate::ids::MapHandle::from_u64(map));
+                crate::terrain::ground::sample_tilt(world, source, location, axis)
             },
             sim_world,
         );
@@ -2290,13 +2291,21 @@ pub(crate) mod game {
                     let placement = PlacementForClass(class).read(world, player);
                     match site {
                         PlacementSite::TileCenter(center) if placement.profile.needs_transform() => {
-                            *center = crate::terrain::ground::project_in(world, placement.map, *center);
+                            *center = crate::terrain::ground::project_in(
+                                world,
+                                crate::ids::MapHandle::from_u64(placement.map),
+                                *center,
+                            );
                         }
                         PlacementSite::Building(tile, point) => {
                             *point =
                                 crate::units::ucb_release::building_site(placement.profile.unit_type, tile, |center| {
                                     placement_tile(world, tile)?;
-                                    Some(crate::terrain::ground::project_in(world, placement.map, center))
+                                    Some(crate::terrain::ground::project_in(
+                                        world,
+                                        crate::ids::MapHandle::from_u64(placement.map),
+                                        center,
+                                    ))
                                 });
                         }
                         PlacementSite::Mine(tile, height) => {

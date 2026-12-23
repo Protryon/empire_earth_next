@@ -110,7 +110,7 @@ pub(super) fn restore_sight(
             }
         }
         if display {
-            tile_sight_host::terrain_sight(world, MapSource::Active(0), at, true);
+            tile_sight_host::terrain_sight(world, MapSource::Active(None), at, true);
         }
     }
     Ok(())

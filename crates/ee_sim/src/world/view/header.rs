@@ -314,7 +314,7 @@ mod tests {
         assert_eq!(live.map().unwrap().handle(), first);
         let header = WorldView::header_of(&world).unwrap();
         assert_eq!(header.current_player_handle(), Some(player_id.raw_u64()));
-        assert_eq!(header.map_handle(), Some(first));
+        assert_eq!(header.map_handle(), crate::ids::MapHandle::from_u64(first));
         assert_eq!(header.in_arena(&world).map().unwrap().handle(), first);
         let other = World::new();
         assert!(header.in_arena(&other).current_player().is_none());

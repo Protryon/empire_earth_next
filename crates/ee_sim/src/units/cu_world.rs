@@ -767,7 +767,7 @@ pub(super) fn follows_height(mut field: impl FnMut(ClassField) -> i64) -> bool {
 /// for moves with tile updates disabled.
 #[derive(Clone, Copy)]
 pub(super) struct ContactMove {
-    old_tile: u64,
+    old_tile: Option<crate::ids::TileHandle>,
     moved: bool,
 }
 impl ContactMove {
@@ -777,7 +777,7 @@ impl ContactMove {
         update: bool,
     ) -> (Self, Option<super::eu_body::MoveOrigin>) {
         let row = step.key.and_then(|id| step.world.units().get(id));
-        let old_tile = super::rec::tile_handle_in(step.world, row.and_then(|u| u.rts.mTile));
+        let old_tile = super::rec::tile_of(step.world, row.and_then(|u| u.rts.mTile));
         let moved = row
             .is_some_and(|u| u.complex.mIsCollidable != 0 && to != (i64::from(u.rts.mTileX), i64::from(u.rts.mTileY)));
         let origin = super::eu_body::begin_move(step.world, step.unit(), to, update);
@@ -799,7 +799,7 @@ impl ContactMove {
             super::cu_body::find_contacts_in(world, unit);
         }
         let position = key.and_then(|id| world.units().get(id)?.rts.mTile);
-        let tile = super::rec::tile_handle_in(world, position);
+        let tile = super::rec::tile_of(world, position);
         if tile != self.old_tile {
             if let Some((point, _)) = super::waypoints::list_in(world, unit).and_then(|path| path.path_start()) {
                 if follows_height(|field| Query::Class(field).get(world, unit)) {

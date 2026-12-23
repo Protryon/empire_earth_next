@@ -872,7 +872,7 @@ impl GoalHost for OpHost<'_> {
         super::unit_geom::position_of_for(self.owner, unit, sim_world)
     }
     fn tile_location(&mut self, x: i64, y: i64, sim_world: &crate::World) -> [f32; 3] {
-        super::rec::MapSource::Active(0)
+        super::rec::MapSource::Active(None)
             .read(self.owner, |_, map| map.tile_location(x as i32, y as i32), sim_world)
             .flatten()
             .unwrap_or_default()

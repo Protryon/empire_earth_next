@@ -89,7 +89,7 @@ impl SurfaceImpact {
             }
             Self::Decal(at) => at,
             Self::Aircraft(mut contact) => {
-                let tile = rec::TileSource::Handle(TileHandle::opt_u64(contact.tile))
+                let tile = rec::TileSource::Handle(contact.tile)
                     .in_world(step.world)
                     .map(|t| EeUnitsPmTile { height: t.height(), terrain_type: t.terrain_type() })
                     .unwrap_or_default();
@@ -453,7 +453,7 @@ impl PmHost for Game<'_> {
         at: &mut Ge3DPoint,
         sim_world: &crate::World,
     ) -> Option<TileHandle> {
-        rec::MapSource::Active(0)
+        rec::MapSource::Active(None)
             .read(
                 self.owner,
                 |w, map| {
@@ -572,7 +572,7 @@ impl PmHost for Game<'_> {
         }
     }
     fn occupants(&mut self, x: i32, y: i32, sim_world: &crate::World) -> Vec<UnitHandle> {
-        rec::MapSource::Active(0)
+        rec::MapSource::Active(None)
             .read(
                 self.owner,
                 |_, map| map.tile(i64::from(x), i64::from(y)).map(|t| t.units().to_vec()).unwrap_or_default(),
@@ -581,7 +581,7 @@ impl PmHost for Game<'_> {
             .unwrap_or_default()
     }
     fn step_tile(&mut self, obj: UnitHandle, tile: [i32; 2], sim_world: &crate::World) -> StepTile {
-        rec::MapSource::Active(0)
+        rec::MapSource::Active(None)
             .read(self.owner, |world, map| StepTile::read(world, map, obj, tile), sim_world)
             .unwrap_or_default()
     }
@@ -633,7 +633,7 @@ impl PmHost for Game<'_> {
         crate::terrain::ground::sample_slopes(rec::MapSource::Order, self.owner, t, pitch, roll, sim_world)
     }
     fn clip_to_map(&mut self, mv: GeVector, io: &mut Ge3DPoint, sim_world: &crate::World) -> bool {
-        rec::MapSource::Active(0)
+        rec::MapSource::Active(None)
             .read(
                 self.owner,
                 |w, map| {

@@ -370,7 +370,7 @@ pub fn farm_drop_sites_in(world: &crate::World, unit: Option<UnitHandle>) -> Vec
 /// `EEPickWallPieces`: one piece per tile into `out`.
 pub fn ee_units_uu_pick_wall_pieces(
     owner: &dyn GameWorld,
-    map: u64,
+    map: Option<crate::ids::MapHandle>,
     tiles: &[Tile],
     out: &mut [i32],
     sim_world: &crate::World,
@@ -452,7 +452,7 @@ pub(super) fn standing_units(
 /// `EEIsTileUnblocked` (50).
 pub(crate) fn is_tile_unblocked_in_world(
     world: &crate::World,
-    (player, tile): (Option<PlayerHandle>, u64),
+    (player, tile): (Option<PlayerHandle>, Option<crate::ids::TileHandle>),
     unit_class: i32,
 ) -> bool {
     let (occupancy, player_id) = standing_tile(world, super::rec::TileSource::Handle(tile), player);
@@ -1007,7 +1007,12 @@ pub(crate) fn step_aside_in(owner: &dyn GameWorld, site: uu_world::ClearanceSite
 }
 
 /// `EEBuildWall` (73).
-pub fn build_wall(owner: &dyn GameWorld, group: u64, pieces: &[Option<UnitHandle>], sim_world: &mut crate::World) {
+pub fn build_wall(
+    owner: &dyn GameWorld,
+    group: crate::ids::GroupId,
+    pieces: &[Option<UnitHandle>],
+    sim_world: &mut crate::World,
+) {
     uu_world::build_wall(&mut Scoped(owner), group, pieces, sim_world);
 }
 
@@ -1129,7 +1134,7 @@ pub fn plan_wall_in(
 pub fn shape_wall_in(
     owner: &dyn GameWorld,
     complex: Option<UnitHandle>,
-    map: u64,
+    map: Option<crate::ids::MapHandle>,
     ([x, y], corner): (Tile, i32),
     sim_world: &mut crate::World,
 ) {
@@ -1224,7 +1229,7 @@ pub fn path_length_to_in(
             let record = uu::UuView(uu::unit_record(reader.0, unit));
             let map = super::rec::MapSource::Order
                 .select(reader.0)
-                .map(|m| uu::PublishedMap { handle: UnitHandle::from_u64(m.as_handle()), size: m.size() as i32 })
+                .map(|m| uu::PublishedMap { handle: m.key(), size: m.size() as i32 })
                 .unwrap_or_default();
             (record, map)
         },
@@ -1422,7 +1427,7 @@ impl uu_reads::VolcanoSite {
             if !map.tile(i64::from(x as u32), i64::from(y as u32)).is_some_and(|tile| tile.is_units_empty()) {
                 continue;
             }
-            let tile = reader.tile_handle(map.as_handle(), [x, y]);
+            let tile = reader.tile_handle(map.key(), [x, y]);
             if !stand_check(&mut reader, [x, y], UnitHandle::from_u64(unit), tile, world) {
                 continue;
             }

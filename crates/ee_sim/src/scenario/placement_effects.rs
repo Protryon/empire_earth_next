@@ -470,7 +470,7 @@ fn destination(
     }
     state.reset_ground();
     let tilt = |axis| {
-        let (result, recording) = sample_tilt(world, MapSource::Active(0), &state.mGround, axis);
+        let (result, recording) = sample_tilt(world, MapSource::Active(None), &state.mGround, axis);
         record_tilt(recording, result, &state.mGround, axis)
     };
     if pitch {

@@ -922,7 +922,7 @@ mod clearance {
             }
             let valid = map.as_map().terrain.is_valid_tile(x as u32, y as u32);
             let active = self.map().is_some_and(|m| m.as_handle() == map.handle());
-            let tile = if active { tile.handle() } else { 0 };
+            let tile = if active { tile.as_tile().key() } else { None };
             crate::units::uu_note::stand_check(
                 &mut crate::units::uu_cases::View(self),
                 [x, y],

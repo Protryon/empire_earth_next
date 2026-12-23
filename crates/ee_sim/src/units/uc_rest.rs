@@ -814,7 +814,7 @@ pub mod game {
             let world = self.0;
             use crate::units::rec::MapSource;
             let manager = crate::units::rec::order_terrain(world)?;
-            let selected = MapSource::Order.select(world).map_or(0, |m| m.as_handle());
+            let selected = MapSource::Order.select(world).and_then(|m| m.key());
             let map = MapSource::Active(selected).select(world);
             let candidates = tiles.into_iter().rev().map(|[x, y]| {
                 let continent = manager.continent_at_in(world, crate::astar::continent_grid::TilePoint { x, y });
@@ -884,7 +884,7 @@ pub mod game {
         fn volcano_tile_height(&mut self, [x, y]: [i32; 2], sim_world: &mut crate::World) -> Option<f32> {
             self.records.records(
                 |world| {
-                    crate::units::rec::MapSource::Active(0)
+                    crate::units::rec::MapSource::Active(None)
                         .select(world)?
                         .tile(i64::from(x as u32), i64::from(y as u32))
                         .map(|t| t.height())

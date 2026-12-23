@@ -1445,9 +1445,8 @@ impl<'t> WorldView<'t> {
     pub fn current_player_handle(&self) -> Option<u64> {
         self.current_player_key().map(PlayerHandle::raw_u64)
     }
-    pub fn map_handle(&self) -> Option<u64> {
-        let handle = self.records.rts().mMap as u64;
-        (handle != 0).then_some(handle)
+    pub fn map_handle(&self) -> Option<MapHandle> {
+        MapHandle::from_raw(self.records.rts().mMap)
     }
     /// `mGameSpeed`
     pub fn game_speed(&self) -> f32 {

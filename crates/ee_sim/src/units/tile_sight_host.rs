@@ -29,7 +29,7 @@ impl OwnedGame<'_> {
         if self.token.header().is_some() {
             MapSource::Published
         } else {
-            MapSource::Active(0)
+            MapSource::Active(None)
         }
     }
 
@@ -412,8 +412,8 @@ impl super::player::PlayerQuery for WaterSearch<'_> {
                 return None;
             }
             let map = match view.and_then(|v| v.in_arena(w).map()) {
-                Some(m) => m.handle(),
-                None => w.map().map_or(0, crate::world::Map::as_handle),
+                Some(m) => m.as_map().key(),
+                None => w.map().and_then(crate::world::Map::key),
             };
             *source = MapSource::Installed(map);
             let local = tile_sight::local_player(w, view);
@@ -482,7 +482,7 @@ pub fn sight_near_in(
         |game, sim_world| {
             let rec = map_recording(game.token.view_in(sim_world).map(|v| v.in_arena(sim_world)));
             Scope::near(player, [x, y], radius, shared, add).run(game.token, rec.as_deref(), sim_world, |sim_world| {
-                let mut near = Nearby { game, source: MapSource::Active(0), player };
+                let mut near = Nearby { game, source: MapSource::Active(None), player };
                 crate::app::map::sight(&mut near, x, y, radius, shared, add, sim_world);
             })
         },
@@ -578,16 +578,16 @@ mod tests {
         let [editor, game] = [1., 2.].map(|scale| {
             let mut map = Box::new(Map::new(scale));
             map.terrain.create_flat_mesh(4, 4);
-            world.install_map(map)
+            crate::ids::MapHandle::from_u64(world.install_map(map))
         });
-        for source in [MapSource::Installed(editor), MapSource::Active(0), MapSource::Installed(editor)] {
+        for source in [MapSource::Installed(editor), MapSource::Active(None), MapSource::Installed(editor)] {
             let mut edit = Visibility::Terrain { source, at: [4, 3], on: true };
             assert!(edit.advance(&mut world, None, None).is_none());
         }
         assert_eq!(world.map_by_handle(editor).unwrap().terrain.tile(4, 3).reference_count, 3);
         assert_eq!(world.map_by_handle(game).unwrap().terrain.tile(4, 3).reference_count, 2);
         world.remove_map(game);
-        terrain_sight(&mut world, MapSource::Active(0), [4, 3], false);
+        terrain_sight(&mut world, MapSource::Active(None), [4, 3], false);
         assert_eq!(world.map_by_handle(editor).unwrap().terrain.tile(4, 3).reference_count, 2);
     }
 
