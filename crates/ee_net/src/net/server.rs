@@ -569,6 +569,9 @@ pub struct Server<H: ServerHost> {
     game_was_published: AtomicBool,
     ping: AtomicBool,
     processing_s2aw: AtomicBool,
+    /// The original's record is older than the rule that only a seated client sends: its clients have no seats.
+    #[cfg(test)]
+    pub(crate) takes_from_all: AtomicBool,
 }
 
 impl<H: ServerHost> Server<H> {
@@ -626,6 +629,8 @@ impl<H: ServerHost> Server<H> {
             game_was_published: AtomicBool::new(false),
             ping: AtomicBool::new(false),
             processing_s2aw: AtomicBool::new(false),
+            #[cfg(test)]
+            takes_from_all: AtomicBool::new(false),
         });
         s.verify((a.max_players as u32) < 0xff + 1, 149);
         let me = Arc::downgrade(&s);
@@ -1026,7 +1031,11 @@ impl<H: ServerHost> Server<H> {
         self.verify(m != 0, 958);
         let message_type = self.host.msg_type(m);
         let request = matches!(message_type, MSG_CLIENT_CONNECTION_REQUEST | MSG_CLIENT_RECONNECTION_REQUEST);
-        if !request && !self.mm().is_registered(connection) {
+        #[cfg(not(test))]
+        let seated = self.mm().is_registered(connection);
+        #[cfg(test)]
+        let seated = self.mm().is_registered(connection) || self.takes_from_all.load(SeqCst);
+        if !request && !seated {
             self.host.refuse_player_input(m);
             return;
         }

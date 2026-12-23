@@ -326,7 +326,11 @@ mod tests {
         for (message_type, runs) in [(0x4d, 0xff), (0x7d, 0xff), (0x39, 0xff), (0x7e, 0xfe), (0x98, 0xfe), (0x9a, 0xfe)]
         {
             for named in [0xfe, 0xff, 0, 1, 5] {
-                let m = crate::gamecpp::mrecord::new_record(message_type, &[]);
+                // (the engine's own request to pause, and the game's messages)
+                let m = match message_type {
+                    0x39 => (queue().io.make_fixed)(message_type, &[]),
+                    _ => crate::gamecpp::mrecord::new_record(message_type, &[]),
+                };
                 set_slot(m, true, named);
                 set_slot(m, false, named);
                 set_from_client(m, 2);

@@ -471,6 +471,7 @@ fn replay(lines: Vec<String>) {
                 c.set(BaseField::NumHumanPlayers, 1);
                 comms = Some(c.clone());
                 let s = Server::new(host.clone(), c, a);
+                s.takes_from_all.store(true, Ordering::SeqCst);
                 server = Some(s);
             }
             "free" => {

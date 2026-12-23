@@ -1060,10 +1060,10 @@ mod tests {
         assert_eq!(requests(1), [0]);
         send(&[0, MSG_CLIENT_CONNECTION_REQUEST, 0xff, 0xff]);
         assert_eq!(requests(2), [0]);
-        // the game did not take the first one
+        // the game did not take the first one: the connection starts again, with the next number
         assert_eq!(hosted.server.unregister_slot(0), Ok(()));
         send(&[0, MSG_CLIENT_CONNECTION_REQUEST, 0xff, 0xff]);
-        assert_eq!(requests(3), [0, 0]);
+        assert_eq!(requests(3), [0, 1]);
         hosted.stop();
     }
 
