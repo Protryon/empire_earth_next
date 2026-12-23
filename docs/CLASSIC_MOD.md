@@ -12,9 +12,9 @@ is false, so that mods for both games choose their version for the original.
 | Step | Delivers | State |
 |---|---|---|
 | 1 | What the two games' tables differ in: `tools/eedata/classic.py` | Done |
-| 2 | The game runs without *The Art of Conquest*'s content: an epoch left out, rows the code names absent, no civilization powers, Japan or Korea | In progress |
-| 3 | The mod, made from the comparison. It runs before every other mod. Check: `data/db` with the mod equals the original's tables but for a written list | `classic.py mod` and `check` are there; the mod itself is to be committed (the owner's decision, 2026-12-23) |
-| 4 | Games on it: the normal game bit for bit as before; whole games against the computer players on Classic | - |
+| 2 | The game runs without *The Art of Conquest*'s content: an epoch left out, rows the code names absent, no civilization powers, Japan or Korea | Done |
+| 3 | The mod, made from the comparison. It runs before every other mod. Check: `data/db` with the mod equals the original's tables but for a written list | Done: `mods/Empire Earth Classic` |
+| 4 | Games on it: the normal game bit for bit as before; whole games against the computer players on Classic | Done on Linux (below); Windows and macOS not run |
 
 ## The tool
 
@@ -79,6 +79,17 @@ only one is gone, a test hero. So Classic is mostly a list of what to leave out.
   original.
 - Strings: *The Art of Conquest* replaces 126 of the original's, adds 355 and takes 46 out.
 - Random maps: Earth, Mars and the three kinds of planets are *The Art of Conquest*'s.
+
+## The games played (2026-12-23, Linux)
+
+- **Without mods nothing changed.** Four seeded EE-SIM games, each played by the program and data from before this work
+  and by the new ones: the checksum traces are the same, line for line. They start in the Prehistoric Age, the Middle
+  Ages, the Atomic Age and the Space Age, one of them on islands, with all three AIs.
+- **On Classic** the three AIs played headless on five kinds of maps, from starts between the Prehistoric and the Nano
+  Age. Side by side with the same games without the mod, they build up and advance at the same pace.
+- On screen: the lobby lists fourteen epochs and no maps of *The Art of Conquest*'s; the civilization builder has no
+  powers; the civilizations are the original's 21 in its four ages; games from the Prehistoric and the Nano Age.
+- Not run: Windows, macOS, a LAN game with Classic on.
 
 ## What Classic leaves as it is
 
