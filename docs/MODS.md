@@ -88,7 +88,7 @@ for u in unit:rows() do if u.epoch == nil then ee.log(u.mName) end end
 - Mistakes are errors: an unknown field, thing, epoch, string key or global stops the mod. A mod that fails leaves no
   trace, and the mods that require it do not run either.
 - `ee` has `text`, `log`, `include`, `setting`, `mod`, `mods.active` and `epochs`, and what the next sections name.
-  Everything else OpenEE64 has there (forms, sockets, commands) is refused by name. So are a unit's `roles`.
+  Everything else OpenEE64 has there (forms, sockets) is refused by name. So are a unit's `roles`.
 - *The Art of Conquest* is built in: `ee.mods.active("unearthed.aoc")` is true, and a mod may require it. A mod with
   `Replaces = unearthed.aoc` leaves its content out (Classic, [CLASSIC_MOD.md](CLASSIC_MOD.md)): it runs before all
   others, and with it on, that is false.
@@ -219,6 +219,31 @@ Different from OpenEE64:
 The simulation tells its events through `ee_sim::mods` (`World::announce`, `ask_mods`, `inquire_mods`); `ee_game::mods`
 joins them to the scripts (`ee_mods::handlers`). Each game starts the scripts again, twice: one state for the
 simulation, one for what the interface asks.
+
+## Commands
+
+```lua
+ee.command("hire", function(player, count, note)     -- in a simulation mod, while its scripts first run
+    if ee.player(player):spend { gold = 100 * count } then ... end
+end)
+```
+
+A command is what a player asks of the game through a mod. It travels as one of that player's inputs, and its handler
+runs in the same tick on every machine; it can do what the handler of an event can.
+
+- `player` is the player whose machine sent it. The message does not say who that is: the host does, by the connection
+  it came through.
+- After it come up to five values: whole numbers of 32 bits, finite numbers, true or false, and texts of up to 255
+  bytes. A name has up to 64 bytes and a whole message up to 512. These limits are OpenEE64's.
+- Check what the values say. A player's machine can send anything that has the right form, at any time.
+- A command that is not whole, or that no running mod has, is dropped on every machine, with a line in `mods.log`.
+- Replays hold the commands with the other inputs.
+- **Nothing sends one yet**: `ee.ui.send` comes with the mods' own screens. A command is dropped, not kept, while a game
+  with other players is paused.
+
+In the code: `ee_data::mod_commands` is what the message `EEMModCommand` carries, `ee_mods::handlers::Handlers::command`
+runs it and `ee_game::mods::running::send_command` sends it. The fixture's `modcommand` sends one in a test
+(`lan_game.py --mod-command`).
 
 ## Models, pictures and sounds
 
