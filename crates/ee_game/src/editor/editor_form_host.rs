@@ -139,8 +139,7 @@ impl EditorFormHost for Host {
     }
     fn post_exit(&mut self, sim_world: &mut ee_sim::World) {
         let action = crate::gamecpp::editor_actions_host::sea_new(SewKind::Exit, sim_world);
-        crate::commands::runtime::post(action);
-        Ffi.action_dereference(action, sim_world);
+        crate::commands::runtime::post_owned(action);
     }
 
     fn edge_scroll(&mut self, scroll: &GameAction, sim_world: &mut ee_sim::World) {

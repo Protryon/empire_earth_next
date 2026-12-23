@@ -170,11 +170,10 @@ mod live {
     }
 
     #[cfg(not(test))]
-    pub(crate) fn action_ref(action: usize) -> Option<crate::editor::editor_whole::SewActionRef> {
-        if action == 0 {
-            return None;
-        }
-        crate::gamecpp::game_actions_cpp_host::with_fields(action, |fields| fields.mAction.clone()).flatten()
+    pub(crate) fn action_ref(
+        action: &crate::gamecpp::game_actions_cpp_host::GameAction,
+    ) -> Option<crate::editor::editor_whole::SewActionRef> {
+        crate::gamecpp::game_actions_cpp_host::with_fields(action.handle(), |fields| fields.mAction.clone()).flatten()
     }
     pub(crate) fn terrain_tab() -> Option<std::sync::Arc<crate::editor::editor_terrain::TerrainTab>> {
         fwd!(crate::editor::editor_terrain_ffi::active_tab())

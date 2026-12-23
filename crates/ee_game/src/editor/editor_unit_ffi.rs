@@ -402,8 +402,7 @@ impl UnitHost for Host<'_> {
     fn delete_selection(&mut self, group: bool, sim_world: &mut ee_sim::World) {
         traced(sim_world, EE_SCREENS_SEUN_OP_DELETE_SELECTION, [i32::from(group), 0, 0, 0], |world| {
             // Making the action deletes the units.
-            let action = crate::gamecpp::editor_actions_host::sea_new(SewKind::DeleteSelection { group }, world);
-            Ffi.action_dereference(action, world);
+            crate::gamecpp::editor_actions_host::sea_new(SewKind::DeleteSelection { group }, world).release(world);
         });
     }
 

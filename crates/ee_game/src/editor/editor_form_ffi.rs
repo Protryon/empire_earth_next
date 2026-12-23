@@ -411,8 +411,7 @@ pub(crate) fn quick_file(command: QuickFile, sim_world: &mut ee_sim::World) {
                 crate::editor::editor_whole::SewKind::QuickSave { save },
                 sim_world,
             );
-            crate::commands::runtime::post(action);
-            crate::gamecpp::game_actions_cpp_host::release(action, sim_world);
+            crate::commands::runtime::post_owned(action);
         }
     }
 }

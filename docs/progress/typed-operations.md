@@ -340,6 +340,8 @@ December 23, on `rust-editor-keys`.
 - One test went with the slot table it read and wrote number by number. The test that released the seven actions by number now checks that closing the tab lets an open gesture go.
 - On `rust-editor-players`: the Players tab (`PlayersHost`, `CivHost`), the load thread's jobs and the reset of all players take a `PlayerId`. The load thread's host answers with a `PlayerHandle`, and a job for a slot without a player does nothing.
 - On the same branch: the queued load, the queued quick save and the form own the file action (`GameAction`). Four places that gave a hold back by its number are gone.
-- What is left in `editor/`: unit classes and terrains are plain type numbers, and the edge scroll's action is held by number.
+- On `rust-editor-classes`: the Units tab's list, the lasso and the terrain's ambient units name a unit class by its `ClassId`. A lasso over every class has none, where it had class 0.
+- On the same branch: the palette and the load thread hold a `TerrainIndex`, and the numbers that stood for one are gone. The form owns its edge scroll. A new editor action (`sea_new`) belongs to its caller, who posts it, releases it or drops it.
+- What is left in `editor/`: scenario records and quick numbers of the paint tools (terrain and texture ids as the tables store them), and unit handles where `ee_sim` or `gamecpp` take a number.
 
 The Units tab ran live on `04ab73a31a`, with real button presses: placing, lasso, click selection, moving, turning, a wall, leaving the tab while placing, another player's unit and a second editor.

@@ -487,8 +487,7 @@ pub(crate) fn tt_engine_ai_name(ai: usize, out: EeScreensShimOut) {
 
 use crate::editor::editor_whole::SewKind;
 fn sea_new_and_release(kind: SewKind, sim_world: &mut ee_sim::World) {
-    let action = crate::gamecpp::editor_actions_host::sea_new(kind, sim_world);
-    crate::gamecpp::game_actions_cpp_host::release(action, sim_world);
+    crate::gamecpp::editor_actions_host::sea_new(kind, sim_world).release(sim_world);
 }
 
 /// Live camera bounds in editor coordinate order.

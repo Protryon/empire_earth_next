@@ -105,15 +105,14 @@ impl ActionHost for Host<'_> {
         let record = crate::gamecpp::db_media::terrain_slot(terrain as usize);
         let texture = record.map_or(0, |record| crate::gamecpp::records::terrain_record(record).mColorType);
         let last = (size as i32).wrapping_sub(1);
-        let paint = crate::gamecpp::game_actions_cpp_host::ga_new_with(
+        let paint = crate::gamecpp::game_actions_cpp_host::GameAction::new_with(
             crate::commands::game_actions::ActionKind::EditorPaint,
             |action| {
                 action.mPaint = Some(PaintRef::new(SePaintKind::Terrain { terrain, texture }));
                 crate::commands::game_actions_ffi::paint_set_area(action, 0, last, last, 0, world);
             },
         );
-        crate::commands::runtime::post(paint);
-        crate::gamecpp::game_actions_cpp_host::release(paint, world);
+        crate::commands::runtime::post_owned(paint);
     }
     fn create_influence_table(&mut self, world: &mut World) {
         world.create_influence_table();

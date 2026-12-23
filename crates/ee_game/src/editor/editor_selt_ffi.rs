@@ -156,15 +156,11 @@ impl TextHost for TextFiles<'_> {
 /// Post exactly once, either directly for a new file or on confirmation.
 pub(crate) fn post_localization(job: Localization, sim_world: &mut ee_sim::World) {
     use crate::editor::editor_whole::{SewAction, SewActionRef, SewKind};
-    let action = crate::gamecpp::game_actions_cpp_host::ga_new_with(
-        crate::commands::game_actions::ActionKind::EditorWhole,
-        |owner| {
-            let sew = SewAction { owner: owner.data.owner, kind: SewKind::Text(job) };
-            owner.mAction = Some(SewActionRef::from_action(sew));
-        },
-    );
-    crate::commands::runtime::post(action);
-    crate::gamecpp::game_actions_cpp_host::release(action, sim_world);
+    let action = GameAction::new_with(crate::commands::game_actions::ActionKind::EditorWhole, |owner| {
+        let sew = SewAction { owner: owner.data.owner, kind: SewKind::Text(job) };
+        owner.mAction = Some(SewActionRef::from_action(sew));
+    });
+    crate::commands::runtime::post_owned(action);
 }
 
 /// The load thread's host. Each call is one command on the world, which holds the world's lock while it runs.

@@ -15,7 +15,7 @@ use crate::editor::editor_tscreen_ffi::TriggerPages;
 use crate::editor::editor_unit_ffi::{send_unit_event, UnitEvent};
 use crate::editor::editor_whole::SewKind;
 use crate::editor::scenario_editor::{EditorAction, SeHost};
-use crate::gamecpp::game_actions_cpp_host::{ga_new, with_fields};
+use crate::gamecpp::game_actions_cpp_host::GameAction;
 use crate::ui_host::game_cpp::{Cpp as _, Ffi};
 
 const IDS_SAVE_SCENARIO_BEFORE_EXITING: i64 = 10014;
@@ -37,9 +37,9 @@ fn center_camera(
     target: impl FnOnce(&mut crate::commands::game_actions::EeScreensGaFields, &mut ee_sim::World),
     sim_world: &mut ee_sim::World,
 ) {
-    let action = ga_new(ActionKind::CenterCamera);
-    with_fields(action, |fields| target(fields, sim_world));
-    Ffi.action_dereference(action, sim_world);
+    let action = GameAction::new(ActionKind::CenterCamera);
+    target(&mut action.fields(), sim_world);
+    action.release(sim_world);
 }
 
 impl SeHost for Editor {
@@ -129,8 +129,7 @@ impl SeHost for Editor {
             EditorAction::Exit => SewKind::Exit,
         };
         let action = crate::gamecpp::editor_actions_host::sea_new(kind, sim_world);
-        crate::commands::runtime::post(action);
-        Ffi.action_dereference(action, sim_world);
+        crate::commands::runtime::post_owned(action);
     }
     fn ask_exit(&mut self) {
         use crate::menu::dialog::request::{Answer, Request};

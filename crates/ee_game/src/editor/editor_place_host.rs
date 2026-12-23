@@ -273,8 +273,7 @@ impl PlacementHost for Host<'_> {
 
     fn delete_unit(&mut self, unit: SavedUnitId, world: &mut World) {
         // Begin either posted its own reference or declined a stale unit.
-        let action = crate::gamecpp::editor_actions_host::sea_new(SewKind::delete_unit(unit.raw()), world);
-        crate::gamecpp::game_actions_cpp_host::release(action, world);
+        crate::gamecpp::editor_actions_host::sea_new(SewKind::delete_unit(unit.raw()), world).release(world);
     }
 }
 
