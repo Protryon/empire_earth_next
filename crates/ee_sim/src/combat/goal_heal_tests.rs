@@ -753,7 +753,7 @@ fn the_heal_goal_through_the_dispatch() {
         for unit in [first, second] {
             let u = world.units_mut().get_by_handle_mut(unit).unwrap();
             u.unit.mUnitClass = Some(id);
-            u.unit.mStats = crate::ids::StatsHandle::from_u64(handle);
+            u.unit.mStats = Some(handle);
             u.unit.mHitPoints = 50;
             u.complex.mIsBuilt = true;
         }

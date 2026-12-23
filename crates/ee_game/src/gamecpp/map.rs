@@ -125,7 +125,7 @@ pub(crate) fn tile_visibility(t: P, player: usize, sim_world: &ee_sim::World) ->
 /// Snapshot before processing a unit, which can itself update the tile list.
 pub(crate) fn tile_units(tile: P, sim_world: &ee_sim::World) -> impl Iterator<Item = P> {
     let handles = if tile == 0 { Vec::new() } else { with_tile(tile, |tile| tile.unit_snapshot(), sim_world) };
-    handles.into_iter().map(|unit| unit as P)
+    handles.into_iter().map(|unit| unit.raw() as P)
 }
 
 /// `tile->mTerrainType`.
@@ -184,13 +184,7 @@ fn release_tile_holders(owner: &crate::sim_world::WorldCell, m: P, sim_world: &m
             break;
         };
         for unit in units {
-            if unit != 0 {
-                ee_sim::units::cu_fwd_view::release_unit_ref_in(
-                    owner,
-                    ee_sim::ids::UnitHandle::from_u64(unit),
-                    sim_world,
-                );
-            }
+            ee_sim::units::cu_fwd_view::release_unit_ref_in(owner, Some(unit), sim_world);
         }
     }
 }

@@ -4,6 +4,7 @@
 #![allow(clippy::unnecessary_cast, clippy::excessive_precision)] // the C++'s float constants as written
 
 use super::rec::MapSource;
+use crate::ids::{PlayerHandle, UnitHandle};
 use crate::units::uu::EeUnitsUuUnit;
 use crate::units::uu_tiles::Tile;
 use crate::{world::Map, World};
@@ -13,16 +14,16 @@ use ee_base::math::um::um_arctan2;
 /// The world the helpers ask (the game's: cls_host.rs).
 pub trait BuildingHost {
     /// a unit's records and pointer members (the unit utilities' read)
-    fn unit(&mut self, obj: u64, sim_world: &crate::World) -> EeUnitsUuUnit;
+    fn unit(&mut self, obj: Option<UnitHandle>, sim_world: &crate::World) -> EeUnitsUuUnit;
     /// `unit->GetPosition(out)` (virtual); `EEGetUnitsNear(point, radius, out)`
-    fn position(&mut self, unit: u64) -> [f32; 3];
+    fn position(&mut self, unit: Option<UnitHandle>) -> [f32; 3];
     fn units_near(&mut self, point: [f32; 3], radius: f32) -> Vec<u64>;
     /// The player's enemy flag and a complex unit's
     /// `mNextPart` (`next`) or `mPreviousPart`
-    fn enemy(&mut self, player: u64, other_id: i32, sim_world: &crate::World) -> bool;
-    fn gate_pieces(&mut self, unit: u64) -> [u64; 3];
+    fn enemy(&mut self, player: Option<PlayerHandle>, other_id: i32, sim_world: &crate::World) -> bool;
+    fn gate_pieces(&mut self, unit: Option<UnitHandle>) -> [Option<UnitHandle>; 3];
     /// The occupant and its membership in the gate set.
-    fn gate_unit(&mut self, unit: u64, sim_world: &crate::World) -> (EeUnitsUuUnit, bool);
+    fn gate_unit(&mut self, unit: Option<UnitHandle>, sim_world: &crate::World) -> (EeUnitsUuUnit, bool);
 }
 
 /// the quarter of each side (0x4c8ef8) and the steps along the four sides (0x4c8f08)
@@ -263,7 +264,7 @@ fn opening_range(inner_sphere: f32) -> f32 {
 /// The gate piece and its next two: whether `other` is within `range` of any of them.
 fn near_gate<H: BuildingHost + ?Sized>(
     h: &mut H,
-    pieces: &[u64; 3],
+    pieces: &[Option<UnitHandle>; 3],
     other: &EeUnitsUuUnit,
     range: f32,
     sim_world: &crate::World,
@@ -278,7 +279,7 @@ fn near_gate<H: BuildingHost + ?Sized>(
 }
 
 /// The gate piece, its next piece and the one after, and the units near it (from the last).
-fn gate_search<H: BuildingHost + ?Sized>(h: &mut H, unit: u64) -> ([u64; 3], Vec<u64>) {
+fn gate_search<H: BuildingHost + ?Sized>(h: &mut H, unit: Option<UnitHandle>) -> ([Option<UnitHandle>; 3], Vec<u64>) {
     let position = h.position(unit);
     let pieces = h.gate_pieces(unit);
     let units = h.units_near(position, GATE_SEARCH_RADIUS);
@@ -286,7 +287,7 @@ fn gate_search<H: BuildingHost + ?Sized>(h: &mut H, unit: u64) -> ([u64; 3], Vec
 }
 
 /// `AreEnemiesNear`: a living enemy unit of the gate set within reach of the gate or its next two pieces.
-pub fn enemies_near<H: BuildingHost + ?Sized>(h: &mut H, unit: u64, sim_world: &crate::World) -> bool {
+pub fn enemies_near<H: BuildingHost + ?Sized>(h: &mut H, unit: Option<UnitHandle>, sim_world: &crate::World) -> bool {
     let me = h.unit(unit, sim_world);
     let (pieces, units) = gate_search(h, unit);
     let mut found = false;
@@ -294,13 +295,9 @@ pub fn enemies_near<H: BuildingHost + ?Sized>(h: &mut H, unit: u64, sim_world: &
         if found {
             break;
         }
-        let (u, member) = h.gate_unit(other, sim_world);
+        let (u, member) = h.gate_unit(UnitHandle::from_u64(other), sim_world);
         let Some(class) = u.class_fields.as_ref() else { continue };
-        if !member
-            || u.unit.mHitPoints <= 0
-            || me.player == u.player
-            || !h.enemy(crate::ids::PlayerHandle::opt_u64(u.player), me.player_id, sim_world)
-        {
+        if !member || u.unit.mHitPoints <= 0 || me.player == u.player || !h.enemy(u.player, me.player_id, sim_world) {
             continue;
         }
         found = near_gate(h, &pieces, &u, opening_range(class.mInnerCollisionSphere), sim_world);
@@ -310,7 +307,7 @@ pub fn enemies_near<H: BuildingHost + ?Sized>(h: &mut H, unit: u64, sim_world: &
 
 /// `IsPasserNear`: a unit that may pass within reach of the gate or its next two pieces: a mobile land unit the
 /// owner is not hostile to, or an enemy of the gate set.
-pub fn passer_near<H: BuildingHost + ?Sized>(h: &mut H, unit: u64, sim_world: &crate::World) -> bool {
+pub fn passer_near<H: BuildingHost + ?Sized>(h: &mut H, unit: Option<UnitHandle>, sim_world: &crate::World) -> bool {
     let me = h.unit(unit, sim_world);
     let (pieces, units) = gate_search(h, unit);
     let mut found = false;
@@ -318,9 +315,8 @@ pub fn passer_near<H: BuildingHost + ?Sized>(h: &mut H, unit: u64, sim_world: &c
         if found {
             break;
         }
-        let (u, member) = h.gate_unit(other, sim_world);
-        let friend =
-            u.player == me.player || !h.enemy(crate::ids::PlayerHandle::opt_u64(me.player), u.player_id, sim_world);
+        let (u, member) = h.gate_unit(UnitHandle::from_u64(other), sim_world);
+        let friend = u.player == me.player || !h.enemy(me.player, u.player_id, sim_world);
         let Some(class) = u.class_fields.as_ref() else { continue };
         if u.unit.mHitPoints > 0 {
             let passes = if friend {
@@ -334,8 +330,8 @@ pub fn passer_near<H: BuildingHost + ?Sized>(h: &mut H, unit: u64, sim_world: &c
             };
             if passes {
                 // the complex unit's location (`GetComplexUnit()`: the unit itself for a complex one)
-                let c = if u.complex.is_some() && u.complex != crate::ids::UnitHandle::from_u64(other) {
-                    h.unit(crate::ids::UnitHandle::opt_u64(u.complex), sim_world)
+                let c = if u.complex.is_some() && u.complex != UnitHandle::from_u64(other) {
+                    h.unit(u.complex, sim_world)
                 } else {
                     u
                 };

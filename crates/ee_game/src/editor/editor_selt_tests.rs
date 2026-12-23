@@ -348,8 +348,8 @@ impl Files {
 }
 
 impl TextHost for Files {
-    fn typed_name(&mut self, form: usize) -> Vec<u8> {
-        assert_eq!(form, 9);
+    fn typed_name(&mut self, form: Option<FormKey>) -> Vec<u8> {
+        assert_eq!(form, FormKey::from_word(9));
         self.name.clone()
     }
     fn new_file(&mut self, name: &[u8]) -> FileHandle {
@@ -455,25 +455,25 @@ fn export_reports_success_or_error() {
 fn the_clicks_check_the_file_first() {
     // no name: the message, no file
     let mut h = Files::default();
-    export_event(&mut h, 9);
+    export_event(&mut h, FormKey::from_word(9));
     assert_eq!(h.log, [message(EE_SCREENS_SELTX_IDS_YOU_MUST_ENTER_FILE_NAME_BEFORE)]);
     // a new file: posted at once
     let mut h = Files { name: b"camp".to_vec(), fails: vec![Text::Open(OpenMode::Read)], ..Default::default() };
-    export_event(&mut h, 9);
+    export_event(&mut h, FormKey::from_word(9));
     let export = Localization::Export(camp());
     assert_eq!(h.log, [Text::New(camp()), Text::Open(OpenMode::Read), Text::Post(export.clone()), Text::Delete]);
     // a missing file cannot be imported
     h.log.clear();
-    import_event(&mut h, 9);
+    import_event(&mut h, FormKey::from_word(9));
     assert_eq!(h.log[2..], [message(EE_SCREENS_SELTX_IDS_FILE_NAME_NOT_FOUND), Text::Delete]);
     // an existing one asks, and the job keeps the name the question was about
     h.fails.clear();
     h.log.clear();
-    export_event(&mut h, 9);
+    export_event(&mut h, FormKey::from_word(9));
     let question = resource_string(EE_SCREENS_SELTX_IDS_REPLACE_FILE_ON_DISK).unwrap().to_vec();
     assert_eq!(h.log[2..], [Text::Close, Text::Ask(export, question), Text::Delete]);
     h.log.clear();
-    import_event(&mut h, 9);
+    import_event(&mut h, FormKey::from_word(9));
     let question = resource_string(EE_SCREENS_SELTX_IDS_IMPORTING_FILE_REPLACES_ALL_TEXT).unwrap().to_vec();
     let import = Localization::Import { file: camp(), validate: true };
     assert_eq!(h.log[2..], [Text::Ask(import, question), Text::Close, Text::Delete]);

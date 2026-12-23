@@ -205,7 +205,7 @@ use crate::World;
 fn unit_effect(unit: UnitHandle, graphic: usize) -> EffectRequest<'static> {
     EffectRequest {
         graphic_effect: graphic as u64,
-        place: EffectPlace::Unit { unit: unit.raw_u64(), keeps_unit: false, tag_point: 0, goal_index: 0 },
+        place: EffectPlace::Unit { unit: Some(unit), keeps_unit: false, tag_point: 0, goal_index: 0 },
     }
 }
 
@@ -328,7 +328,7 @@ impl ContagionFunctor {
                     .unwrap_or(0.);
                 world.emit_effect(EffectRequest {
                     graphic_effect: self.effects[1] as u64,
-                    place: EffectPlace::UnitToPoint { unit: unit.raw_u64(), at, goal_index: 0 },
+                    place: EffectPlace::UnitToPoint { unit: Some(unit), at, goal_index: 0 },
                 });
                 Done
             }

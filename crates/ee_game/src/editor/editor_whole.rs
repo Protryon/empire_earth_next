@@ -132,8 +132,8 @@ pub trait ActionHost: PlacementHost {
     fn add_pending(&mut self, slot: usize, world: &mut World);
 
     /// Load the media of the class a technology builds.
-    fn load_technology_media(&mut self, player: i32, technology: i32, world: &mut World);
-    fn unload_technology_media(&mut self, player: i32, technology: i32, world: &mut World);
+    fn load_technology_media(&mut self, player: PlayerId, technology: i32, world: &mut World);
+    fn unload_technology_media(&mut self, player: PlayerId, technology: i32, world: &mut World);
     fn plan_wall(&mut self, wall: SewWall, world: &mut World);
     fn build_gate(&mut self, gate: SewGate, world: &mut World);
     /// The unit tab places its selected class again.
@@ -145,7 +145,7 @@ pub trait ActionHost: PlacementHost {
 pub struct SewWall {
     pub start: (f32, f32),
     pub end: (f32, f32),
-    pub player: i32,
+    pub player: PlayerId,
     pub technology: i32,
 }
 
@@ -154,7 +154,7 @@ pub struct SewWall {
 pub struct SewGate {
     pub x: i32,
     pub y: i32,
-    pub player: i32,
+    pub player: PlayerId,
     pub technology: i32,
     pub direction: i32,
 }
@@ -932,17 +932,24 @@ mod tests {
             self.note(format!("add pending: {slot}"));
         }
 
-        fn load_technology_media(&mut self, player: i32, technology: i32, _: &mut World) {
-            self.note(format!("load media: {player} {technology}"));
+        fn load_technology_media(&mut self, player: PlayerId, technology: i32, _: &mut World) {
+            self.note(format!("load media: {} {technology}", player.index()));
         }
-        fn unload_technology_media(&mut self, player: i32, technology: i32, _: &mut World) {
-            self.note(format!("unload media: {player} {technology}"));
+        fn unload_technology_media(&mut self, player: PlayerId, technology: i32, _: &mut World) {
+            self.note(format!("unload media: {} {technology}", player.index()));
         }
         fn plan_wall(&mut self, wall: SewWall, _: &mut World) {
-            self.note(format!("wall: {:?} to {:?} {} {}", wall.start, wall.end, wall.player, wall.technology));
+            self.note(format!("wall: {:?} to {:?} {} {}", wall.start, wall.end, wall.player.index(), wall.technology));
         }
         fn build_gate(&mut self, gate: SewGate, _: &mut World) {
-            self.note(format!("gate: {} {} {} {} {}", gate.x, gate.y, gate.player, gate.technology, gate.direction));
+            self.note(format!(
+                "gate: {} {} {} {} {}",
+                gate.x,
+                gate.y,
+                gate.player.index(),
+                gate.technology,
+                gate.direction
+            ));
         }
         fn select_unit_type(&mut self, _: &mut World) {
             self.note("select unit type");
@@ -1075,11 +1082,12 @@ mod tests {
 
     #[test]
     fn walls_and_gates_run_last_queued_first() {
+        let player = |slot| PlayerId::new(slot).unwrap();
         let world = &mut World::new();
         let mut h = Rec::new();
         let mut w = make(&mut h, SewKind::PlaceWall { walls: Vec::new() }, world);
-        w.place_wall(&mut h, SewWall { start: (1.0, 2.0), end: (3.0, 4.0), player: 1, technology: 7 }, world);
-        w.place_wall(&mut h, SewWall { start: (5.0, 6.0), end: (7.0, 8.0), player: 2, technology: 8 }, world);
+        w.place_wall(&mut h, SewWall { start: (1.0, 2.0), end: (3.0, 4.0), player: player(1), technology: 7 }, world);
+        w.place_wall(&mut h, SewWall { start: (5.0, 6.0), end: (7.0, 8.0), player: player(2), technology: 8 }, world);
         assert_eq!(h.log, ["load media: 1 7", "post: 256", "load media: 2 8", "post: 256"]);
         h.log.clear();
         w.run(&mut h, world);
@@ -1095,11 +1103,11 @@ mod tests {
         let mut g = make(&mut h, SewKind::PlaceGate { gates: Vec::new() }, world);
         h.ghosts_ok = false;
         h.log.clear();
-        assert!(!g.place_gate(&mut h, SewGate { x: 1, y: 2, player: 1, technology: 3, direction: 2 }, world));
+        assert!(!g.place_gate(&mut h, SewGate { x: 1, y: 2, player: player(1), technology: 3, direction: 2 }, world));
         assert_eq!(h.log, ["enter", "leave"]);
         h.log.clear();
         h.ghosts_ok = true;
-        assert!(g.place_gate(&mut h, SewGate { x: 4, y: 5, player: 1, technology: 3, direction: 0 }, world));
+        assert!(g.place_gate(&mut h, SewGate { x: 4, y: 5, player: player(1), technology: 3, direction: 0 }, world));
         assert_eq!(h.log, ["enter", "load media: 1 3", "post: 256", "leave"]);
         h.log.clear();
         g.run(&mut h, world);

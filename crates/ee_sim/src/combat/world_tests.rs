@@ -722,7 +722,7 @@ fn high_shot_rechecks_mode_after_the_draw_and_uses_the_committed_timer() {
     let mut shooter = Box::new(crate::world::Unit::new(true));
     shooter.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     shooter.unit.mUnitClass = Some(id);
-    shooter.unit.mStats = crate::ids::StatsHandle::from_u64(world.register_upgrade(stats));
+    shooter.unit.mStats = Some(world.register_upgrade(stats));
     let (key, unit) = world.units_mut().insert(shooter, false);
     world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
     world.restore_gameplay_seed(1);
@@ -794,7 +794,7 @@ fn shot_rotation_uses_the_installed_animation_even_with_no_renderer_tags() {
     stats.links.mModel = GraphicObjectHandle::from_raw(handle);
     let mut unit = Box::new(crate::world::Unit::new(true));
     unit.unit.mUnitClass = Some(class);
-    unit.unit.mStats = crate::ids::StatsHandle::from_u64(world.register_upgrade(stats));
+    unit.unit.mStats = Some(world.register_upgrade(stats));
     unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     unit.complex.mAnimation = 1;
     let (id, unit) = world.units_mut().insert(unit, false);
@@ -1084,8 +1084,8 @@ fn combat_uses_the_supplied_map_and_keeps_each_scan_order() {
     let (index, _) = map.take_next_tile(0.).unwrap();
     map.set_grid_slot(3, 1, Some(index));
     let tile = map.tile_mut(3, 1).unwrap();
-    tile.add_unit_raw(12);
-    tile.add_unit_raw(13);
+    tile.add_unit_raw(crate::ids::UnitHandle::fixture(12));
+    tile.add_unit_raw(crate::ids::UnitHandle::fixture(13));
     map.init_unit_regions(2, 2);
     let regions = map.unit_regions_mut().unwrap();
     regions.add(1, 0, UnitHandle::from_raw(12));
