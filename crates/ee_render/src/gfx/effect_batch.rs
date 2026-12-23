@@ -13,11 +13,10 @@ use ee_base::math::types::{Ge3DPoint, GeTransformation};
 
 use crate::gfx::draw_list::{DrawList, GroundQuad, GroundStrip, Sprite, SpriteKind};
 use crate::gfx::effects::{self, EeGfxEffectFog, EeGfxEffectQuad, EeGfxTexCoord};
-use crate::gfx::game_scene::GameScene;
 use crate::gfx::lighting::EeGfxLighting;
 use crate::gfx::raster::System;
 use crate::gfx::raster::{EeGfxModel, EeGfxRaster, EeGfxTexture};
-use crate::renderer::built_models::ModelCounts;
+use crate::renderer::built_models::{BuiltCounts, EffectPlane, ModelCounts};
 use crate::renderer::effects::{EffectBatchKind, EffectVertex};
 use crate::renderer::scene_state::SceneState;
 use crate::renderer::vertex_color::{pack_argb, unit_to_byte};
@@ -347,29 +346,28 @@ impl<'a> BatchRecorder<'a> {
 /// `CreatePlaneModels` (0x1030ab): the horizontal plane, then the standing one, each replacing (dereferencing) the
 /// last: a model of two polygons and four vertices made, referenced, its mesh stored, material 0 over all of it, its
 /// bounding volumes.
-pub fn create_planes(x: &mut DrawList, scene: &GameScene) {
-    for standing in [false, true] {
-        let old = scene.set_effect_plane(standing, EeGfxModel::NULL);
-        if !old.is_null() {
-            x.model_dereference(old);
+pub fn create_planes(x: &mut DrawList, shared: &BuiltCounts) {
+    for plane in EffectPlane::ALL {
+        if let Some(old) = shared.set_effect_plane(plane, None) {
+            x.model_dereference(EeGfxModel::Built(old));
         }
         let model =
             x.create_model(ModelCounts { polygons: 2, vertices: 4, sub_models: 0 }, "EEEffect::sHorizontalPlane", 1);
         x.model_reference(model);
-        let (vertices, triangles) = effects::plane_arrays(standing);
+        let (vertices, triangles) = effects::plane_arrays(plane == EffectPlane::Standing);
         x.store_mesh(model, &vertices, &triangles);
         x.material_ranges(model, 2, 4);
         x.model_bounds(model);
-        scene.set_effect_plane(standing, model);
+        let EeGfxModel::Built(id) = model else { unreachable!("a list builds its models") };
+        shared.set_effect_plane(plane, Some(id));
     }
 }
 
 /// `ReleasePlaneModels` (0x104275): the horizontal plane, then the standing one, dereferenced.
-pub fn release_planes(x: &mut DrawList, scene: &GameScene) {
-    for standing in [false, true] {
-        let old = scene.set_effect_plane(standing, EeGfxModel::NULL);
-        if !old.is_null() {
-            x.model_dereference(old);
+pub fn release_planes(x: &mut DrawList, shared: &BuiltCounts) {
+    for plane in EffectPlane::ALL {
+        if let Some(old) = shared.set_effect_plane(plane, None) {
+            x.model_dereference(EeGfxModel::Built(old));
         }
     }
 }
@@ -462,15 +460,16 @@ mod tests {
     #[test]
     fn the_planes_replace_and_release_their_models() {
         let mut x = LogRaster::default();
-        let scene = GameScene::default();
-        x.drawn(false, |l| create_planes(l, &scene));
-        let (ground, standing) = (scene.effect_plane(false), scene.effect_plane(true));
+        let shared = BuiltCounts::default();
+        let plane = |plane| EeGfxModel::built(shared.effect_plane(plane));
+        x.drawn(false, |l| create_planes(l, &shared));
+        let (ground, standing) = (plane(EffectPlane::Ground), plane(EffectPlane::Standing));
         assert_eq!((log_id(ground), log_id(standing)), (1, 2));
         assert_eq!(x.model(ground).points[0], Ge3DPoint { x: -0.5, y: 0.5, z: 0.0 });
         assert_eq!(x.model(standing).triangles[1], [2, 1, 3]);
-        x.drawn(false, |l| create_planes(l, &scene));
-        x.drawn(false, |l| release_planes(l, &scene));
-        assert!(scene.effect_plane(false).is_null() && scene.effect_plane(true).is_null());
+        x.drawn(false, |l| create_planes(l, &shared));
+        x.drawn(false, |l| release_planes(l, &shared));
+        assert_eq!(EffectPlane::ALL.map(|plane| shared.effect_plane(plane)), [None, None]);
         let derefs: Vec<&String> = x.calls.iter().filter(|c| c.starts_with("dereference")).collect();
         assert_eq!(derefs, ["dereference 1", "dereference 2", "dereference 3", "dereference 4"]);
     }

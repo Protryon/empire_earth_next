@@ -1,5 +1,6 @@
 //! The game session shares its model cache and texture library with its renderer.
 
+use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 
 use crate::model_cache::ModelCache;
@@ -15,12 +16,10 @@ pub struct GameMedia {
     pub camera: Arc<crate::camera::GameCamera>,
     /// Counts of the renderer's built models, changed by threads that do not hold the renderer.
     pub built_counts: Arc<BuiltCounts>,
-    /// What the 3D scene keeps between frames.
-    pub scene: Arc<crate::gfx::game_scene::GameScene>,
+    /// Whether a scene has started and not ended yet. The threads that start and end one, or wait for its end, share it.
+    pub scene_started: Arc<AtomicBool>,
     /// The effects alive, their map regions and render queues.
     pub effects: Arc<crate::gfx::effect_arena::LiveEffects>,
-    /// The render fill's capture (`EE_RENDER_CAPTURE`).
-    pub fill_capture: Arc<crate::gfx::rfil::FillCapture>,
 }
 
 impl GameMedia {
@@ -46,7 +45,7 @@ mod tests {
         assert!(std::ptr::eq(a.raster_tables().models, first.models.as_ref()));
         assert!(std::ptr::eq(b.raster_tables().models, second.models.as_ref()));
         assert!(!Arc::ptr_eq(&a.media().models, &b.media().models));
-        assert!(Arc::ptr_eq(&a.media().scene, &first.scene));
-        assert!(!Arc::ptr_eq(&a.media().scene, &b.media().scene));
+        assert!(Arc::ptr_eq(&a.media().scene_started, &first.scene_started));
+        assert!(!Arc::ptr_eq(&a.media().scene_started, &b.media().scene_started));
     }
 }
