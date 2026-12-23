@@ -287,7 +287,8 @@ players under Xvfb and lavapipe:
 - Run 2, `graphics.texture_filtering=1`: seven saves, quick loads, F9 pictures and restarts in 13 minutes, no freeze, and
   a normal exit from the match to the desktop.
 - Run 2 also found that a restart can lose the loaded clock: `ui_game.rs` `clear_map` posts the physics' `Init` and the
-  load follows on another thread, so `Init` can come second. Not fixed here.
+  load follows on another thread, so `Init` can come second. Fixed since: the caller, which holds the World, resets the
+  physics itself, and no reset is posted any more (`a_restart_resets_the_clock_before_the_save_is_loaded`).
 - Run 3, on `00227cf62e` (with the records and the clock in the World), filtering at 1: a save, a quick load, F9, a restart
   and a normal exit. One gap of 2.9 s in the ticks fell in ordinary play, on a machine with a load of about 30 on 12 cores.
   Its cause is not known.
