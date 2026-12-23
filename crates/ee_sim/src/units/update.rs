@@ -65,7 +65,7 @@ const GATE_OPEN: f32 = 1.0;
 const GATE_CLOSED: f32 = 0.0;
 const GATE_STEP: f32 = 0.2;
 /// `mTileX` of a unit off the map
-const OFF_MAP: i32 = -10000;
+pub(super) const OFF_MAP: i32 = -10000;
 
 /// Preserve the distinction between an absent mine and a stale mine link
 /// (present, but resolved to the zero handle).

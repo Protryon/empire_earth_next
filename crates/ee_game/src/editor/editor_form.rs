@@ -12,12 +12,16 @@
 //! synchronously change tabs, so release model locks before calling out.
 
 use crate::editor::editor_events::{EditorEvent, QuickFile};
+use crate::editor::editor_groups::{EditorPage, TabKey};
+use crate::editor::editor_selt::queue::LoaderId;
 use crate::hud::main_game::MainGameEvent;
 use crate::ui_runtime::cpp_events::ScreenEvent;
 use crate::ui_runtime::game_event::UiEvent;
+use crate::ui_runtime::world_form::FormKey;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
 
+use ee_sim::ids::UnitHandle;
 use ee_sim::scenario::fields::{
     EeScenarioConditionFields, EeScenarioEffectFields, EeScenarioObjectFields, EeScenarioTConditionWrapper,
     EeScenarioTEffectWrapper, EeScenarioTriggerFields,
@@ -26,9 +30,8 @@ use ee_sim::scenario::fields::{
 use ee_sim::scenario::lists::ScenarioElementKind;
 use ee_sim::scenario::store::{ScenarioElement, ScenarioLists};
 
-// ---- Editor handles and model fields
+// ---- the form's first rows
 
-pub const EE_SCREENS_SEFM_EDGE_SCROLL: u32 = 1;
 pub(crate) const MINIMAP_INDEX: u32 = 0;
 pub(crate) const MINIMAP_ID: u32 = 8;
 pub(crate) const PLAYER_INDEX: u32 = 1;
@@ -38,25 +41,6 @@ pub(crate) const STATUS_INDEX: u32 = 2;
 pub(crate) const STATUS_ID: u32 = 9;
 pub(crate) const HELP_INDEX: u32 = 3;
 pub(crate) const HELP_ID: u32 = 0x10;
-/// The tab groups, by group (`kEditorTab*`): 12 .. 18.
-pub const EE_SCREENS_SEFM_GROUP: u32 = 12;
-pub const EE_SCREENS_SEFM_LOAD_THREAD: u32 = 43;
-pub const EE_SCREENS_SEFM_CURRENT_TAB: u32 = 44;
-pub const EE_SCREENS_SEFM_ENTITY_GROUP: u32 = 45;
-pub const EE_SCREENS_SEFM_NUM_CARGO_UNITS: u32 = 46;
-pub const EE_SCREENS_SEFM_ENTITY_GROUP_ENABLED: u32 = 47;
-pub const EE_SCREENS_SEFM_B2B1: u32 = 48;
-pub const EE_SCREENS_SEFM_B2B2: u32 = 49;
-pub const EE_SCREENS_SEFM_SWITCHING: u32 = 50;
-pub const EE_SCREENS_SEFM_SUSPENDED: u32 = 51;
-pub const EE_SCREENS_SEFM_UI_HIDDEN: u32 = 52;
-pub const EE_SCREENS_SEFM_WAS_UI_HIDDEN: u32 = 53;
-pub const EE_SCREENS_SEFM_EXIT_AFTER_SAVE: u32 = 54;
-/// The view rectangle saved by `Open` (left, top, right, bottom as `f32` bits): 55 .. 58.
-pub const EE_SCREENS_SEFM_SAVED_VIEW: u32 = 55;
-/// The bottom panel's rectangle (`mR1F0`, set by `CreateBackground`; `f32` bits): 59 .. 62.
-pub const EE_SCREENS_SEFM_PANEL: u32 = 59;
-const HANDLE_SLOTS: usize = EE_SCREENS_SEFM_CURRENT_TAB as usize;
 
 mod hover;
 mod model;
@@ -74,8 +58,9 @@ pub(crate) enum FormCommand {
     ResumeGroup,
     /// Post the event once the editor has suspended.
     PostLoad(UiEvent),
-    Select(usize),
-    Deselect(usize),
+    Select(UnitHandle),
+    /// Without a unit, the first selected one that is gone.
+    Deselect(Option<UnitHandle>),
     DeselectFirst,
     ClearSelection,
     SetView {
@@ -143,12 +128,11 @@ pub(crate) struct KeyState {
     pub held: bool,
 }
 
-/// One editor tab (0x4c46d0): its group, its order along the bottom, its help string, the normal and pressed corners
+/// One editor tab (0x4c46d0): its page (and place along the bottom), its help string, the normal and pressed corners
 /// in the button texture, its control group, whether it is a full view and whether it paints with the brush.
 #[derive(Clone, Copy, Debug)]
 pub struct EditorTab {
-    pub group: u32,
-    pub order: u32,
+    pub page: EditorPage,
     pub help: u32,
     pub normal: [f32; 2],
     pub pressed: [f32; 2],
@@ -158,7 +142,7 @@ pub struct EditorTab {
 }
 
 const fn tab(
-    group: u32,
+    page: EditorPage,
     help: u32,
     normal: [f32; 2],
     pressed: [f32; 2],
@@ -166,18 +150,18 @@ const fn tab(
     full_view: bool,
     brush: bool,
 ) -> EditorTab {
-    EditorTab { group, order: group, help, normal, pressed, flag, full_view, brush }
+    EditorTab { page, help, normal, pressed, flag, full_view, brush }
 }
 
 /// `sEditorTabs` (0x4c46d0): map, elevation, terrain, units, triggers, players, instructions.
 pub const EDITOR_TABS: [EditorTab; 7] = [
-    tab(0, 0x213a, [0.0, 50.0], [32.0, 50.0], 1, false, false),
-    tab(1, 0x213b, [128.0, 50.0], [160.0, 50.0], 2, false, true),
-    tab(2, 0x213c, [64.0, 50.0], [96.0, 50.0], 3, false, true),
-    tab(3, 0x213d, [0.0, 82.0], [32.0, 82.0], 6, false, false),
-    tab(4, 0x213e, [192.0, 50.0], [224.0, 50.0], 14, false, false),
-    tab(5, 0x1b61, [64.0, 82.0], [96.0, 82.0], 4, true, false),
-    tab(6, 0x2143, [128.0, 82.0], [160.0, 82.0], 7, true, false),
+    tab(EditorPage::Map, 0x213a, [0.0, 50.0], [32.0, 50.0], 1, false, false),
+    tab(EditorPage::Elevation, 0x213b, [128.0, 50.0], [160.0, 50.0], 2, false, true),
+    tab(EditorPage::Terrain, 0x213c, [64.0, 50.0], [96.0, 50.0], 3, false, true),
+    tab(EditorPage::Units, 0x213d, [0.0, 82.0], [32.0, 82.0], 6, false, false),
+    tab(EditorPage::Triggers, 0x213e, [192.0, 50.0], [224.0, 50.0], 14, false, false),
+    tab(EditorPage::Players, 0x1b61, [64.0, 82.0], [96.0, 82.0], 4, true, false),
+    tab(EditorPage::Instructions, 0x2143, [128.0, 82.0], [160.0, 82.0], 7, true, false),
 ];
 
 /// One tool bar button (0x4c47b0): its id, its location, the normal and pressed corners, its help string.
@@ -214,7 +198,7 @@ pub(crate) const HIDE_UI: u32 = crate::editor::editor_ids::EE_SCREENS_SE_SCENARI
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ToolbarRow {
-    Tab(usize),
+    Tab(EditorPage),
     CivBuilder,
     Button(usize),
     HideUi,
@@ -224,8 +208,10 @@ impl ToolbarRow {
     pub(crate) fn at(start: u32, index: u32) -> Option<Self> {
         let offset = index.checked_sub(start)? as usize;
         let tabs = EDITOR_TABS.len();
+        if let Some(page) = EditorPage::from_index(offset) {
+            return Some(Self::Tab(page));
+        }
         Some(match offset {
-            i if i < tabs => Self::Tab(i),
             i if i == tabs => Self::CivBuilder,
             i if i < tabs + 1 + TOOLBAR_BUTTONS.len() => Self::Button(i - tabs - 1),
             i if i == tabs + 1 + TOOLBAR_BUTTONS.len() => Self::HideUi,
@@ -235,7 +221,7 @@ impl ToolbarRow {
 
     pub(crate) fn id(self) -> u32 {
         match self {
-            Self::Tab(i) => TAB_BASE + i as u32,
+            Self::Tab(page) => TAB_BASE + page as u32,
             Self::CivBuilder => CIV_BUILDER_ID,
             Self::Button(i) => TOOLBAR_BUTTONS[i].id,
             Self::HideUi => HIDE_UI,
@@ -243,7 +229,7 @@ impl ToolbarRow {
     }
 
     pub(crate) fn visible(self, state: &EditorModel) -> bool {
-        self != Self::HideUi || state.current_tab == 4
+        self != Self::HideUi || state.current_tab == EditorPage::Triggers
     }
 }
 
@@ -286,14 +272,6 @@ const PLAYER_ACTION_MODIFY_TECH_TREE: u32 = 5;
 const OPERATOR_AND: i32 = 1;
 const OPERATOR_OR: i32 = 2;
 
-/// A handle returned directly to the editor. Only creating a tab advances
-/// the next logical row. No other request borrows that index.
-pub(crate) enum EditorHandle<'a> {
-    Tab { shell: usize, group: u32, index: &'a mut u32 },
-    QuickAction,
-    Unit(u32),
-}
-
 /// Unmarking can precede release while cargo and status panels still need the unit.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum SelectionChange {
@@ -304,7 +282,7 @@ pub enum SelectionChange {
 
 /// The active tab's group and the view it draws in.
 pub(crate) trait TabHost {
-    fn group_call(&mut self, group: usize, call: GroupCall, sim_world: &mut ee_sim::World);
+    fn group_call(&mut self, tab: TabKey, call: GroupCall, sim_world: &mut ee_sim::World);
     /// The game's render list: only its base object for a full view, else every object.
     fn set_full_view(&mut self, full: bool);
     /// Request the next editor frame.
@@ -317,25 +295,27 @@ pub(crate) trait TabHost {
 /// Keyboard shortcuts share the toolbar commands with the iced actions.
 pub(crate) trait EditorFormHost: TabHost {
     fn release_action(&mut self, action: usize, sim_world: &mut ee_sim::World);
-    fn delete_tab_group(&mut self, group: usize, sim_world: &mut ee_sim::World);
+    /// Make the tab `tab`, whose controls take the logical rows from `index`.
+    fn make_tab(&mut self, tab: TabKey, index: &mut u32, sim_world: &mut ee_sim::World);
+    fn delete_tab(&mut self, tab: TabKey, sim_world: &mut ee_sim::World);
     /// The active player changed: the unit and technology tabs follow.
     fn player_changed(&mut self, sim_world: &mut ee_sim::World);
 
     /// The unit's saved id.
-    fn unit_id(&mut self, unit: usize, sim_world: &ee_sim::World) -> u32;
+    fn unit_id(&mut self, unit: UnitHandle, sim_world: &ee_sim::World) -> u32;
     /// Whether the unit is placed and has cargo room or cargo.
-    fn carries_cargo(&mut self, unit: usize, sim_world: &ee_sim::World) -> bool;
-    /// The units tab's cargo panel, and its status panel for `unit` (0: none).
-    fn show_cargo(&mut self, group: usize, shown: bool, sim_world: &mut ee_sim::World);
-    fn show_status(&mut self, group: usize, unit: usize, sim_world: &mut ee_sim::World);
+    fn carries_cargo(&mut self, unit: UnitHandle, sim_world: &ee_sim::World) -> bool;
+    /// The units tab's cargo panel, and its status panel for `unit`.
+    fn show_cargo(&mut self, tab: TabKey, shown: bool, sim_world: &mut ee_sim::World);
+    fn show_status(&mut self, tab: TabKey, unit: Option<UnitHandle>, sim_world: &mut ee_sim::World);
 
-    fn post_to_loader(&mut self, thread: usize, post: LoadPost, sim_world: &mut ee_sim::World);
+    fn post_to_loader(&mut self, loader: Option<LoaderId>, post: LoadPost, sim_world: &mut ee_sim::World);
     /// Whether the user interface is in the scenario editor.
     fn in_editor(&mut self) -> bool;
     /// `Open`'s camera: the editor camera mode, the units refreshed, no sight updates, the editor's turn.
     fn open_camera(&mut self, sim_world: &mut ee_sim::World);
     /// `Open`'s end: the scenario's camera move off, the mini map redrawn, `UIForm::Open`.
-    fn open_form(&mut self, shell: usize, sim_world: &mut ee_sim::World);
+    fn open_form(&mut self, shell: FormKey, sim_world: &mut ee_sim::World);
     /// The editor's exit action posted.
     fn post_exit(&mut self, sim_world: &mut ee_sim::World);
 
@@ -348,7 +328,7 @@ pub(crate) trait EditorFormHost: TabHost {
 
     /// The scenario's triggers saved to ScenarioTriggers.scn; the open's result (0: saved).
     fn save_triggers(&mut self, sim_world: &mut ee_sim::World) -> i32;
-    fn mark(&mut self, form: &EditorForm, unit: usize, change: SelectionChange, sim_world: &mut ee_sim::World);
+    fn mark(&mut self, form: &EditorForm, unit: UnitHandle, change: SelectionChange, sim_world: &mut ee_sim::World);
     /// Create the editor's edge scroll action.
     fn new_scroll(&mut self, sim_world: &mut ee_sim::World) -> usize;
     fn preview_placement(
@@ -360,7 +340,7 @@ pub(crate) trait EditorFormHost: TabHost {
     fn open_world(
         &mut self,
         camera: &ee_sim::world::camera_targets::CameraTargets,
-        players: usize,
+        players: TabKey,
         scroll: usize,
         sim_world: &mut ee_sim::World,
     ) -> [f32; 4];
@@ -369,8 +349,11 @@ pub(crate) trait EditorFormHost: TabHost {
         #[cfg(not(test))] owner: &'static crate::sim_world::WorldCell,
         preview: std::sync::Arc<ee_sim::app::ghosts::GhostPreview>,
         sim_world: &mut ee_sim::World,
-    ) -> usize;
-    fn handle(&mut self, request: EditorHandle<'_>, sim_world: &mut ee_sim::World) -> usize;
+    ) -> Option<LoaderId>;
+    /// The action behind Quick Save and Quick Load.
+    fn quick_action(&mut self) -> usize;
+    /// The live unit with the id `id`.
+    fn unit(&mut self, id: u32, sim_world: &mut ee_sim::World) -> Option<UnitHandle>;
     fn write_trigger_report(&mut self, text: &[u8]);
     fn post_initial_tab(&mut self, tab: &EditorTab) -> bool;
     fn quick_file(&mut self, command: QuickFile, sim_world: &mut ee_sim::World);
@@ -391,8 +374,11 @@ pub struct EditorForm {
     pub(super) owner: &'static crate::sim_world::WorldCell,
     pub(super) session: std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>,
     /// Stable key of the world form that owns this editor.
-    shell: usize,
-    handles: [AtomicUsize; HANDLE_SLOTS],
+    shell: FormKey,
+    /// The action scrolling the map at the window's edges.
+    edge_scroll: AtomicUsize,
+    /// The load thread, from the form's opening to its exit.
+    load_thread: Mutex<Option<LoaderId>>,
     /// The form owns one quick-save file action, shared by Quick Save and Quick Load.
     pub(crate) quick_action: AtomicUsize,
     pub(crate) model: SharedEditorModel,
@@ -418,7 +404,7 @@ impl EditorForm {
     }
 
     pub(crate) fn new(
-        shell: usize,
+        shell: FormKey,
         #[cfg(not(test))] owner: &'static crate::sim_world::WorldCell,
         session: std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>,
     ) -> Self {
@@ -431,28 +417,33 @@ impl EditorForm {
             #[cfg(not(test))]
             shortcuts: Mutex::default(),
             quick_action: AtomicUsize::default(),
-            handles: core::array::from_fn(|_| AtomicUsize::new(0)),
+            edge_scroll: AtomicUsize::default(),
+            load_thread: Mutex::default(),
             selected: Mutex::new(Vec::new()),
         }
     }
 
+    /// An editor of no session.
+    #[cfg(test)]
+    pub(crate) fn alone() -> Self {
+        Self::new(FormKey::from_word(0x50).unwrap(), Default::default())
+    }
+
     /// The form registered with the editor shortcut owner.
-    pub fn shell(&self) -> usize {
+    pub(crate) fn shell(&self) -> FormKey {
         self.shell
     }
 
-    pub fn get(&self, slot: u32) -> usize {
-        match self.handles.get(slot as usize) {
-            Some(handle) => handle.load(Ordering::Relaxed),
-            None => self.model().slot(slot),
-        }
+    pub(crate) fn edge_scroll(&self) -> usize {
+        self.edge_scroll.load(Ordering::Relaxed)
     }
 
-    pub fn set(&self, slot: u32, value: usize) {
-        match self.handles.get(slot as usize) {
-            Some(handle) => handle.store(value, Ordering::Relaxed),
-            None => self.model().set_slot(slot, value),
-        }
+    pub(crate) fn load_thread(&self) -> Option<LoaderId> {
+        *self.load_thread.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn set_load_thread(&self, loader: Option<LoaderId>) {
+        *self.load_thread.lock().unwrap_or_else(|e| e.into_inner()) = loader;
     }
 
     // Host operations can reenter the form. Drop each guard before calling out.
@@ -465,20 +456,16 @@ impl EditorForm {
     }
 
     fn current_tab(&self) -> &'static EditorTab {
-        &EDITOR_TABS[self.model().current_tab.min(6)]
+        self.model().current_tab.tab()
     }
 
-    /// The current tab's group.
-    fn group(&self) -> usize {
-        self.get(EE_SCREENS_SEFM_GROUP + self.current_tab().group)
+    /// The form's tab `page`.
+    pub(super) fn tab(&self, page: EditorPage) -> TabKey {
+        TabKey { form: self.shell, page }
     }
 
     fn group_call<H: TabHost + ?Sized>(&self, h: &mut H, call: GroupCall, sim_world: &mut ee_sim::World) {
-        h.group_call(self.group(), call, sim_world);
-    }
-
-    fn unit_screen(&self) -> usize {
-        self.get(EE_SCREENS_SEFM_GROUP + 3)
+        h.group_call(self.tab(self.current_tab().page), call, sim_world);
     }
 
     /// The saved view rectangle (`mR1E0`).
@@ -495,15 +482,13 @@ impl EditorForm {
         self.selected.lock().ok().and_then(|s| s.get(index).copied()).unwrap_or(u32::MAX)
     }
 
-    fn resolve<H: EditorFormHost + ?Sized>(h: &mut H, id: u32, sim_world: &mut ee_sim::World) -> usize {
-        h.handle(EditorHandle::Unit(id), sim_world)
+    fn resolve<H: EditorFormHost + ?Sized>(h: &mut H, id: u32, sim_world: &mut ee_sim::World) -> Option<UnitHandle> {
+        h.unit(id, sim_world)
     }
 
-    fn first_unit<H: EditorFormHost + ?Sized>(&self, h: &mut H, sim_world: &mut ee_sim::World) -> usize {
-        match self.selected.lock().ok().and_then(|s| s.first().copied()) {
-            Some(id) => Self::resolve(h, id, sim_world),
-            None => 0,
-        }
+    fn first_unit<H: EditorFormHost + ?Sized>(&self, h: &mut H, sim_world: &mut ee_sim::World) -> Option<UnitHandle> {
+        let first = self.selected.lock().ok().and_then(|s| s.first().copied());
+        Self::resolve(h, first?, sim_world)
     }
 
     // ---- the constructor
@@ -511,7 +496,7 @@ impl EditorForm {
     /// The constructor's controls and events (after `SetRectangle`; the civilization and the music name are the
     /// shell's), the map tab checked last.
     pub(crate) fn build<H: EditorFormHost + ?Sized>(&self, h: &mut H, sim_world: &mut ee_sim::World) {
-        self.set(EE_SCREENS_SEFM_EDGE_SCROLL, h.new_scroll(sim_world));
+        self.edge_scroll.store(h.new_scroll(sim_world), Ordering::Relaxed);
         {
             let mut state = self.model();
             state.entity_group_enabled = false;
@@ -520,17 +505,17 @@ impl EditorForm {
             state.b2b2 = false;
             state.panel = PANEL;
         }
-        self.set(EE_SCREENS_SEFM_LOAD_THREAD, 0);
+        self.set_load_thread(None);
 
         // The first four logical rows belong to the minimap, player, status and help.
         let mut index = HELP_INDEX + 1;
         self.create_panels(h, &mut index, sim_world);
-        self.quick_action.store(h.handle(EditorHandle::QuickAction, sim_world), Ordering::Relaxed);
+        self.quick_action.store(h.quick_action(), Ordering::Relaxed);
         {
             let mut state = self.model();
             state.toolbar_start = Some(index);
-            state.entity_group = EDITOR_TABS[0].flag;
-            state.current_tab = 0;
+            state.entity_group = EditorPage::Map.tab().flag;
+            state.current_tab = EditorPage::Map;
         }
 
         self.create_camera_keys(h);
@@ -543,8 +528,8 @@ impl EditorForm {
             state.cargo_units = 0;
             state.exit_after_save = false;
         }
-        if !h.post_initial_tab(&EDITOR_TABS[0]) {
-            self.select_tab(h, EDITOR_TABS[0].flag, 0, sim_world);
+        if !h.post_initial_tab(EditorPage::Map.tab()) {
+            self.select_tab(h, EditorPage::Map.tab().flag, EditorPage::Map, sim_world);
         }
     }
 
@@ -579,27 +564,22 @@ impl EditorForm {
 
     /// `CreatePanels`: the brush group and the seven tab groups.
     fn create_panels<H: EditorFormHost + ?Sized>(&self, h: &mut H, index: &mut u32, sim_world: &mut ee_sim::World) {
-        let shell = self.shell;
         // Brush rows share the form's logical index space with the remaining toolkit controls.
         self.model().brush_start = Some(*index);
         *index += 1 + crate::editor::editor_brush::BrushRow::PRESETS;
         // The old form allocated Undo and Redo without adding them to the form or a group.
         // Their two holes remain part of the script's stable index space.
         *index += 2;
-        for t in &EDITOR_TABS {
-            let g = h.handle(EditorHandle::Tab { shell, group: t.group, index }, sim_world);
-            self.set(EE_SCREENS_SEFM_GROUP + t.group, g);
+        for page in EditorPage::ALL {
+            h.make_tab(self.tab(page), index, sim_world);
         }
     }
 
     /// The destructor's releases and deletes, in the original's order.
     pub(crate) fn destroy<H: EditorFormHost + ?Sized>(&self, h: &mut H, sim_world: &mut ee_sim::World) {
-        h.release_action(self.get(EE_SCREENS_SEFM_EDGE_SCROLL), sim_world);
-        for i in 0..7 {
-            let group = self.get(EE_SCREENS_SEFM_GROUP + i);
-            if group != 0 {
-                h.delete_tab_group(group, sim_world);
-            }
+        h.release_action(self.edge_scroll(), sim_world);
+        for page in EditorPage::ALL {
+            h.delete_tab(self.tab(page), sim_world);
         }
         h.release_action(self.quick_action.swap(0, Ordering::Relaxed), sim_world);
     }
@@ -615,17 +595,16 @@ impl EditorForm {
         self.model().entity_group_enabled = false;
     }
 
-    /// `SelectTab(flag, tab)`: the full view entered or left, the tab's controls enabled, its group entered and
+    /// `SelectTab(flag, page)`: the full view entered or left, the tab's controls enabled, its group entered and
     /// loaded, the brush highlight on for a painting tab.
     pub(crate) fn select_tab<H: TabHost + ?Sized>(
         &self,
         h: &mut H,
         flag: u32,
-        tab: usize,
+        page: EditorPage,
         sim_world: &mut ee_sim::World,
     ) {
-        let Some(next) = EDITOR_TABS.get(tab) else { return };
-        let (from, to) = (self.current_tab().full_view, next.full_view);
+        let (from, to) = (self.current_tab().full_view, page.tab().full_view);
         if from && !to {
             self.leave_full_view(h);
         } else if !from && to {
@@ -634,9 +613,9 @@ impl EditorForm {
         self.leave_tab(h, sim_world);
         {
             let mut state = self.model();
-            state.current_tab = tab;
+            state.current_tab = page;
             state.enable_group(flag);
-            if tab == 4 {
+            if page == EditorPage::Triggers {
                 state.viewport.enter_triggers(editor_width());
             }
         }
@@ -663,7 +642,7 @@ impl EditorForm {
     /// `ExitEditor(test)`: back on the map tab, the load thread asked to test the scenario (from the editor or the
     /// game) or to quit; the form suspended.
     pub(crate) fn exit_editor<H: EditorFormHost + ?Sized>(&self, h: &mut H, test: bool, sim_world: &mut ee_sim::World) {
-        self.select_tab(h, EDITOR_TABS[0].flag, 0, sim_world);
+        self.select_tab(h, EditorPage::Map.tab().flag, EditorPage::Map, sim_world);
         self.model().switching = true;
         let post = if test {
             #[cfg(not(test))]
@@ -677,7 +656,7 @@ impl EditorForm {
             LoadPost::Quit
         };
         self.post(h, post, sim_world);
-        self.set(EE_SCREENS_SEFM_LOAD_THREAD, 0);
+        self.set_load_thread(None);
         {
             let mut state = self.model();
             state.switching = false;
@@ -686,7 +665,7 @@ impl EditorForm {
     }
 
     fn post<H: EditorFormHost + ?Sized>(&self, h: &mut H, post: LoadPost, sim_world: &mut ee_sim::World) {
-        h.post_to_loader(self.get(EE_SCREENS_SEFM_LOAD_THREAD), post, sim_world);
+        h.post_to_loader(self.load_thread(), post, sim_world);
     }
 
     /// `PostLoadEvent` / `PostShowLoadedObject`: the form suspended, the object passed on.
@@ -734,22 +713,22 @@ impl EditorForm {
             state.suspended = false;
         }
         h.open_camera(sim_world);
-        if self.get(EE_SCREENS_SEFM_LOAD_THREAD) == 0 {
-            let t = h.load_thread(
+        if self.load_thread().is_none() {
+            let loader = h.load_thread(
                 #[cfg(not(test))]
                 self.owner,
                 self.session.ghost_units.clone(),
                 sim_world,
             );
-            self.set(EE_SCREENS_SEFM_LOAD_THREAD, t);
+            self.set_load_thread(loader);
         }
         if self.current_tab().full_view {
             self.enter_full_view(h);
         } else {
             self.leave_full_view(h);
         }
-        let (players, scroll) = (self.get(EE_SCREENS_SEFM_GROUP + 5), self.get(EE_SCREENS_SEFM_EDGE_SCROLL));
-        let saved = h.open_world(&self.session.camera, players, scroll, sim_world);
+        let players = self.tab(EditorPage::Players);
+        let saved = h.open_world(&self.session.camera, players, self.edge_scroll(), sim_world);
         self.model().saved_view = saved;
         self.group_call(h, GroupCall::Enter, sim_world);
         self.group_call(h, GroupCall::Load, sim_world);
@@ -780,7 +759,7 @@ impl EditorForm {
         );
         self.group_call(h, GroupCall::Update, sim_world);
         if !self.current_tab().full_view {
-            h.edge_scroll(self.get(EE_SCREENS_SEFM_EDGE_SCROLL), sim_world);
+            h.edge_scroll(self.edge_scroll(), sim_world);
         }
     }
 
@@ -848,11 +827,16 @@ impl EditorForm {
     }
 
     fn show_cargo<H: EditorFormHost + ?Sized>(&self, h: &mut H, shown: bool, sim_world: &mut ee_sim::World) {
-        h.show_cargo(self.unit_screen(), shown, sim_world);
+        h.show_cargo(self.tab(EditorPage::Units), shown, sim_world);
     }
 
-    fn show_status<H: EditorFormHost + ?Sized>(&self, h: &mut H, unit: usize, sim_world: &mut ee_sim::World) {
-        h.show_status(self.unit_screen(), unit, sim_world);
+    fn show_status<H: EditorFormHost + ?Sized>(
+        &self,
+        h: &mut H,
+        unit: Option<UnitHandle>,
+        sim_world: &mut ee_sim::World,
+    ) {
+        h.show_status(self.tab(EditorPage::Units), unit, sim_world);
     }
 
     /// `SelectUnit(unit)`: referenced and added; a placed carrier counts and shows the cargo panel; a lone unit's
@@ -860,7 +844,7 @@ impl EditorForm {
     pub(crate) fn select_unit<H: EditorFormHost + ?Sized>(
         &self,
         h: &mut H,
-        unit: usize,
+        unit: UnitHandle,
         sim_world: &mut ee_sim::World,
     ) {
         let id = h.unit_id(unit, sim_world);
@@ -875,7 +859,7 @@ impl EditorForm {
             self.show_cargo(h, true, sim_world);
         }
         if count == 1 {
-            self.show_status(h, unit, sim_world);
+            self.show_status(h, Some(unit), sim_world);
         }
     }
 
@@ -887,6 +871,14 @@ impl EditorForm {
         }
     }
 
+    /// A unit taken out of the selection: the cargo panel hidden with the last carrier, the unit dereferenced.
+    fn release_unit<H: EditorFormHost + ?Sized>(&self, h: &mut H, unit: UnitHandle, sim_world: &mut ee_sim::World) {
+        if h.carries_cargo(unit, sim_world) && self.cargo_add(-1) == 0 {
+            self.show_cargo(h, false, sim_world);
+        }
+        h.mark(self, unit, SelectionChange::Release, sim_world);
+    }
+
     /// `DeselectFirstUnit`: the first unit taken out (the cargo panel hidden with the last carrier), dereferenced,
     /// the next one's status shown.
     pub(crate) fn deselect_first<H: EditorFormHost + ?Sized>(&self, h: &mut H, sim_world: &mut ee_sim::World) {
@@ -894,12 +886,13 @@ impl EditorForm {
             return;
         }
         let unit = self.first_unit(h, sim_world);
-        h.mark(self, unit, SelectionChange::Unmark, sim_world);
-        self.remove(0);
-        if unit != 0 && h.carries_cargo(unit, sim_world) && self.cargo_add(-1) == 0 {
-            self.show_cargo(h, false, sim_world);
+        if let Some(unit) = unit {
+            h.mark(self, unit, SelectionChange::Unmark, sim_world);
         }
-        h.mark(self, unit, SelectionChange::Release, sim_world);
+        self.remove(0);
+        if let Some(unit) = unit {
+            self.release_unit(h, unit, sim_world);
+        }
         let first = self.first_unit(h, sim_world);
         self.show_status(h, first, sim_world);
     }
@@ -909,21 +902,25 @@ impl EditorForm {
     pub(crate) fn deselect_unit<H: EditorFormHost + ?Sized>(
         &self,
         h: &mut H,
-        unit: usize,
+        unit: Option<UnitHandle>,
         sim_world: &mut ee_sim::World,
     ) {
         let ids: Vec<u32> = self.selected.lock().map(|s| s.clone()).unwrap_or_default();
         let Some(k) = ids.iter().position(|&id| Self::resolve(h, id, sim_world) == unit) else {
             return;
         };
-        let found = Self::resolve(h, ids[k], sim_world);
-        h.mark(self, found, SelectionChange::Unmark, sim_world);
-        let first = found == Self::resolve(h, ids[0], sim_world);
-        if found != 0 && h.carries_cargo(found, sim_world) && self.cargo_add(-1) == 0 {
+        if let Some(unit) = unit {
+            h.mark(self, unit, SelectionChange::Unmark, sim_world);
+        }
+        let first = unit == Self::resolve(h, ids[0], sim_world);
+        let carrier = unit.is_some_and(|unit| h.carries_cargo(unit, sim_world));
+        if carrier && self.cargo_add(-1) == 0 {
             self.show_cargo(h, false, sim_world);
         }
         self.remove(k);
-        h.mark(self, found, SelectionChange::Release, sim_world);
+        if let Some(unit) = unit {
+            h.mark(self, unit, SelectionChange::Release, sim_world);
+        }
         if first {
             let next = self.first_unit(h, sim_world);
             self.show_status(h, next, sim_world);
@@ -936,14 +933,15 @@ impl EditorForm {
         loop {
             let last = self.selected.lock().ok().and_then(|s| s.last().copied());
             let Some(id) = last else { break };
-            let unit = Self::resolve(h, id, sim_world);
-            h.mark(self, unit, SelectionChange::Release, sim_world);
+            if let Some(unit) = Self::resolve(h, id, sim_world) {
+                h.mark(self, unit, SelectionChange::Release, sim_world);
+            }
             let mut s = self.selected.lock().unwrap_or_else(|e| e.into_inner());
             s.pop();
         }
         self.model().cargo_units = 0;
         self.show_cargo(h, false, sim_world);
-        self.show_status(h, 0, sim_world);
+        self.show_status(h, None, sim_world);
     }
 
     // ---- the trigger-only save (Ctrl+S)

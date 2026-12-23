@@ -7,6 +7,7 @@ use crate::editor::editor_subscreens::TypeChoice;
 use crate::editor::editor_trigger::StatementAction;
 use crate::editor::editor_tscreen::*;
 use crate::editor::editor_tsubs::*;
+use crate::ui_runtime::world_form::FormKey;
 
 struct Host<'a>(&'a TriggerPages);
 
@@ -88,7 +89,7 @@ pub(crate) struct TriggerPages {
 
 impl TriggerPages {
     /// Reserve the logical slots and create the pages in the original order.
-    pub(crate) fn new(form: usize, index: &mut u32, sim_world: &mut ee_sim::World) -> Self {
+    pub(crate) fn new(form: FormKey, index: &mut u32, sim_world: &mut ee_sim::World) -> Self {
         let (model, owner, session) = crate::editor::editor_form_ffi::building_tab(form);
         let tab = TriggerTab::new(index, model.clone());
         let pages = Self {

@@ -573,19 +573,16 @@ impl super::step::UnitStep<'_> {
     }
 }
 
-/// After loading unit media, populate buttons, the model and its moving parts.
-pub(super) fn finish_media<H: CuHost + ?Sized>(
+/// Install the model of the unit's class and its moving parts.
+pub(super) fn install_model<H: CuHost + ?Sized>(
     h: &mut H,
     unit: Option<UnitHandle>,
     foundation: bool,
     sim_world: &mut crate::World,
 ) {
-    if !h.is_land_building(unit, sim_world) {
-        h.load_buttons(unit, sim_world);
-    }
     h.write_record(unit, Change::Field(Field::Foundation(foundation)), sim_world);
     #[cfg(not(test))]
-    super::host_fwd::ModelSource::load_media(h.world_owner(), UnitHandle::opt_u64(unit), foundation, sim_world);
+    super::host_fwd::ModelSource::install(h.world_owner(), UnitHandle::opt_u64(unit), foundation, sim_world);
     #[cfg(test)]
     {
         if foundation {

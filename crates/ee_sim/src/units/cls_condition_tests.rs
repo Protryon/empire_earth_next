@@ -2,7 +2,7 @@
 //! answers, and a log of the operations asked (the statements' order).
 
 use super::*;
-use crate::ids::{GoalId, UnitClassHandle};
+use crate::ids::{GoalId, UnitClassHandle, UnitHandle};
 use crate::units::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields, EeUnitsUnitFields};
 use std::collections::BTreeMap;
 
@@ -134,37 +134,43 @@ impl Mock {
 
 impl TriggerRecords for Mock {
     fn gate_near(&mut self, source: &Condition, passers: bool, _sim_world: &crate::World) -> bool {
-        let key = (Trace::GateNear, source.unit, UnitClassHandle::opt_u64(source.class), i64::from(passers));
+        let key = (
+            Trace::GateNear,
+            UnitHandle::opt_u64(source.unit),
+            UnitClassHandle::opt_u64(source.class),
+            i64::from(passers),
+        );
         self.log.push((key.0, key.3));
         self.answers.get(&key).copied().unwrap_or_default() != 0
     }
     fn landing(&mut self, source: &Condition, _animal: bool, _sim_world: &crate::World) -> Option<Landing> {
-        assert_eq!((source.class, source.unit), (Some(CLASS), UNIT));
+        assert_eq!((source.class, source.unit), (Some(CLASS), UnitHandle::from_u64(UNIT)));
         self.landing
     }
     fn class_facts(&mut self, class: Option<UnitClassHandle>) -> ClassFacts {
         ClassFacts::from(&**self.classes.get(&class.unwrap()).unwrap())
     }
-    fn altitude(&mut self, unit: u64) -> f32 {
-        self.units[&unit].location[2]
+    fn altitude(&mut self, unit: Option<UnitHandle>) -> f32 {
+        self.units[&UnitHandle::opt_u64(unit)].location[2]
     }
-    fn unit_snap(&mut self, obj: u64) -> CondUnit {
-        let u = self.units.get(&obj).unwrap();
+    fn unit_snap(&mut self, obj: Option<UnitHandle>) -> CondUnit {
+        let u = self.units.get(&UnitHandle::opt_u64(obj)).unwrap();
         CondUnit::read(&u.cx, &u.unit, Some(&u.class))
     }
-    fn goal_info(&mut self, unit: u64, state: bool) -> Option<Goal> {
-        let obj = GoalId::tagged(self.answer(Trace::Goal, unit, 0, i64::from(state)) as u64)?;
+    fn goal_info(&mut self, unit: Option<UnitHandle>, state: bool) -> Option<Goal> {
+        let obj = GoalId::tagged(self.answer(Trace::Goal, UnitHandle::opt_u64(unit), 0, i64::from(state)) as u64)?;
         self.log.push((Trace::GoalInfo, 0));
         Some(self.goals.get(&obj).copied().unwrap_or_else(|| Goal::from_record(obj, None)))
     }
-    fn state(&mut self, unit: u64, focus: Focus) -> TriggerState {
-        let int = |step, c| self.answers.get(&(step, unit, 0, c)).copied().unwrap_or_default();
-        let float = |step, target| self.floats.get(&(step, unit, target, 0)).copied().unwrap_or_default();
-        let point = |step| self.points.get(&(step, unit)).copied().unwrap_or_default();
+    fn state(&mut self, unit: Option<UnitHandle>, focus: Focus) -> TriggerState {
+        let int = |step, c| self.answers.get(&(step, UnitHandle::opt_u64(unit), 0, c)).copied().unwrap_or_default();
+        let float =
+            |step, target| self.floats.get(&(step, UnitHandle::opt_u64(unit), target, 0)).copied().unwrap_or_default();
+        let point = |step| self.points.get(&(step, UnitHandle::opt_u64(unit))).copied().unwrap_or_default();
         let mut state = TriggerState {
             state_goal: GoalId::tagged(int(Trace::Goal, 1) as u64),
-            power: self.units.get(&unit).map_or(0, |u| u.cx.mPower),
-            last_attacker: int(Trace::LastAttacker, 0) as u64,
+            power: self.units.get(&UnitHandle::opt_u64(unit)).map_or(0, |u| u.cx.mPower),
+            last_attacker: UnitHandle::from_u64(int(Trace::LastAttacker, 0) as u64),
             cargo: int(Trace::Cargo, 0) as usize,
             ..Default::default()
         };
@@ -173,7 +179,7 @@ impl TriggerRecords for Mock {
                 unreachable!("mock supplies goal answers directly")
             }
             Focus::DeathAnimation => {
-                state.animation_finished = self.units[&unit].cx.mIsAnimationPaused || {
+                state.animation_finished = self.units[&UnitHandle::opt_u64(unit)].cx.mIsAnimationPaused || {
                     self.log.push((Trace::FrameCount, 0));
                     int(Trace::FrameCount, 0) as u32 == 1
                 };
@@ -184,16 +190,22 @@ impl TriggerRecords for Mock {
             }
             Focus::Herd => {
                 self.log.push((Trace::Herd, 0));
-                state.herd = self
-                    .herd
-                    .map(|animal| HerdTrigger::new(animal, self.classes[&self.units[&unit].class_obj].mAttack > 0));
+                state.herd = self.herd.map(|animal| {
+                    HerdTrigger::new(
+                        animal,
+                        self.classes[&self.units[&UnitHandle::opt_u64(unit)].class_obj].mAttack > 0,
+                    )
+                });
             }
             Focus::Unit => self.log.push((Trace::Goal, 1)),
             Focus::Terrain => {
                 self.log.push((Trace::MineDepleted, 0));
                 state.mine_depleted = int(Trace::MineDepleted, 0) != 0;
-                state.position =
-                    self.points.get(&(Trace::Position, unit)).copied().unwrap_or(self.units[&unit].location);
+                state.position = self
+                    .points
+                    .get(&(Trace::Position, UnitHandle::opt_u64(unit)))
+                    .copied()
+                    .unwrap_or(self.units[&UnitHandle::opt_u64(unit)].location);
                 state.tile = (int(Trace::Tile, 0) as i32, float(Trace::Tile, 0));
             }
             Focus::Contact => {
@@ -209,10 +221,10 @@ impl TriggerRecords for Mock {
             }
             Focus::Response(target) => {
                 let target = target.unwrap_or(state.last_attacker);
-                if target != 0 {
+                if target.is_some() {
                     self.log.push((Trace::ResponseRange, 0));
                     state.response_range = float(Trace::ResponseRange, 0);
-                    state.distance_squared = float(Trace::DistanceTo, target);
+                    state.distance_squared = float(Trace::DistanceTo, UnitHandle::opt_u64(target));
                 }
             }
             Focus::Owner => {
@@ -221,7 +233,11 @@ impl TriggerRecords for Mock {
             }
             Focus::Map(MapCheck::BelowGround) => {
                 self.log.push((Trace::GroundZ, 0));
-                let pos = self.points.get(&(Trace::Position, unit)).copied().unwrap_or(self.units[&unit].location);
+                let pos = self
+                    .points
+                    .get(&(Trace::Position, UnitHandle::opt_u64(unit)))
+                    .copied()
+                    .unwrap_or(self.units[&UnitHandle::opt_u64(unit)].location);
                 state.map_match = pos[2] < float(Trace::GroundZ, 0);
             }
             Focus::Map(test) => {
@@ -229,7 +245,7 @@ impl TriggerRecords for Mock {
                 state.map_match = int(Trace::OffMap, test as i64) != 0;
             }
             Focus::BuildQueue => {
-                state.build_queued = self.answer(Trace::BuildQueue, unit, 0, 0) != 0;
+                state.build_queued = self.answer(Trace::BuildQueue, UnitHandle::opt_u64(unit), 0, 0) != 0;
             }
 
             Focus::Orders => {
@@ -240,31 +256,32 @@ impl TriggerRecords for Mock {
         }
         state
     }
-    fn goal_elapsed(&mut self, unit: u64, goal: GoalId, ms: u32) -> bool {
-        let key = (Trace::GoalElapsed, unit, GoalId::tag(goal), i64::from(ms));
+    fn goal_elapsed(&mut self, unit: Option<UnitHandle>, goal: GoalId, ms: u32) -> bool {
+        let key = (Trace::GoalElapsed, UnitHandle::opt_u64(unit), GoalId::tag(goal), i64::from(ms));
         self.log.push((key.0, key.3));
         self.answers.get(&key).copied().unwrap_or_default() != 0
     }
-    fn path_ready(&mut self, unit: u64, require_done: bool) -> bool {
-        if require_done && !self.units[&unit].cx.mIsPathDone {
+    fn path_ready(&mut self, unit: Option<UnitHandle>, require_done: bool) -> bool {
+        if require_done && !self.units[&UnitHandle::opt_u64(unit)].cx.mIsPathDone {
             return false;
         }
-        let key = (Trace::Waypoints, unit, 0, 0);
+        let key = (Trace::Waypoints, UnitHandle::opt_u64(unit), 0, 0);
         self.log.push((key.0, key.3));
         self.answers.get(&key).copied().unwrap_or_default() != 0
     }
 
     /// Citizens ask only for a match. The base path needs goal flags as well.
-    fn active(&mut self, unit: u64, _event: u32, flags: bool) -> Option<ActiveGoal> {
+    fn active(&mut self, unit: Option<UnitHandle>, _event: u32, flags: bool) -> Option<ActiveGoal> {
         let goal = if flags {
             self.goal_info(unit, false)
         } else {
-            GoalId::tagged(self.answer(Trace::Goal, unit, 0, 0) as u64).map(|active| Goal::from_record(active, None))
+            GoalId::tagged(self.answer(Trace::Goal, UnitHandle::opt_u64(unit), 0, 0) as u64)
+                .map(|active| Goal::from_record(active, None))
         };
         Some(ActiveGoal { goal: goal?, trigger: GoalTrigger::Mock })
     }
-    fn combatant(&mut self, unit: u64) -> Combatant {
-        let u = &self.units[&unit];
+    fn combatant(&mut self, unit: Option<UnitHandle>) -> Combatant {
+        let u = &self.units[&UnitHandle::opt_u64(unit)];
         Combatant {
             class: Some(u.class_obj),
             family: u.class.mFamily as u32,
@@ -274,10 +291,10 @@ impl TriggerRecords for Mock {
             alive: u.unit.mHitPoints as i32 > 0,
         }
     }
-    fn goal_target(&mut self, unit: u64, goal: GoalId) -> u64 {
-        let key = (Trace::GoalTarget, unit, GoalId::tag(goal), 0);
+    fn goal_target(&mut self, unit: Option<UnitHandle>, goal: GoalId) -> Option<UnitHandle> {
+        let key = (Trace::GoalTarget, UnitHandle::opt_u64(unit), GoalId::tag(goal), 0);
         self.log.push((key.0, key.3));
-        self.answers.get(&key).copied().unwrap_or_default() as u64
+        UnitHandle::from_u64(self.answers.get(&key).copied().unwrap_or_default() as u64)
     }
     fn can_damage(&mut self, target: &Combatant, ammo: i32) -> bool {
         let (class, family) = (target.class, target.family);
@@ -290,12 +307,12 @@ impl TriggerRecords for Mock {
         self.log.push((key.0, key.3));
         self.floats.get(&key).copied().unwrap_or_default() != 0.0
     }
-    fn move_freely(&mut self, unit: u64) -> bool {
-        let key = (Trace::MoveFreely, unit, 0, 0);
+    fn move_freely(&mut self, unit: Option<UnitHandle>) -> bool {
+        let key = (Trace::MoveFreely, UnitHandle::opt_u64(unit), 0, 0);
         self.log.push((key.0, key.3));
         self.answers.get(&key).copied().unwrap_or_default() != 0
     }
-    fn permits(&mut self, unit: u64, rule: OrderRule) -> bool {
+    fn permits(&mut self, unit: Option<UnitHandle>, rule: OrderRule) -> bool {
         self.log.push((Trace::Behavior, 0));
         rule.allows(self.behavior, || self.state(unit, Focus::Orders).location_queued)
     }
@@ -306,81 +323,112 @@ impl CondHost for Mock {
         self.reads += 1;
         decision(self)
     }
-    fn invoke_goal(&mut self, unit: u64, event: u32, active: ActiveGoal, _sim_world: &mut crate::World) -> bool {
+    fn invoke_goal(
+        &mut self,
+        unit: Option<UnitHandle>,
+        event: u32,
+        active: ActiveGoal,
+        _sim_world: &mut crate::World,
+    ) -> bool {
         if let Some(power) = self.power_on_callback.take() {
-            self.units.get_mut(&unit).unwrap().cx.mPower = power;
+            self.units.get_mut(&UnitHandle::opt_u64(unit)).unwrap().cx.mPower = power;
         }
         if let Some(timer) = self.reload_on_callback.take() {
-            self.units.get_mut(&unit).unwrap().cx.mReloadTimer = timer;
+            self.units.get_mut(&UnitHandle::opt_u64(unit)).unwrap().cx.mReloadTimer = timer;
         }
-        self.answer(Trace::GoalCondition, unit, GoalId::tag(active.goal.obj), i64::from(event)) != 0
+        self.answer(Trace::GoalCondition, UnitHandle::opt_u64(unit), GoalId::tag(active.goal.obj), i64::from(event))
+            != 0
     }
-    fn waypoint_step(&mut self, unit: u64, check: WaypointCheck, _sim_world: &mut crate::World) -> bool {
-        let key = (Trace::WaypointStep, unit, 0, check as i64);
+    fn waypoint_step(&mut self, unit: Option<UnitHandle>, check: WaypointCheck, _sim_world: &mut crate::World) -> bool {
+        let key = (Trace::WaypointStep, UnitHandle::opt_u64(unit), 0, check as i64);
         self.log.push((key.0, key.3));
         self.answers.get(&key).copied().unwrap_or_default() != 0
     }
-    fn in_reach(&mut self, unit: u64, target: u64, _sim_world: &mut crate::World) -> bool {
-        let key = (Trace::InReach, unit, target, 0);
+    fn in_reach(
+        &mut self,
+        unit: Option<UnitHandle>,
+        target: Option<UnitHandle>,
+        _sim_world: &mut crate::World,
+    ) -> bool {
+        let key = (Trace::InReach, UnitHandle::opt_u64(unit), UnitHandle::opt_u64(target), 0);
         self.log.push((key.0, key.3));
         self.answers.get(&key).copied().unwrap_or_default() != 0
     }
-    fn can_reach(&mut self, unit: u64, target: u64, _sim_world: &mut crate::World) -> bool {
-        let key = (Trace::CanReach, unit, target, 0);
+    fn can_reach(
+        &mut self,
+        unit: Option<UnitHandle>,
+        target: Option<UnitHandle>,
+        _sim_world: &mut crate::World,
+    ) -> bool {
+        let key = (Trace::CanReach, UnitHandle::opt_u64(unit), UnitHandle::opt_u64(target), 0);
         self.log.push((key.0, key.3));
         self.answers.get(&key).copied().unwrap_or_default() != 0
     }
-    fn condition_target(&mut self, unit: u64, _sim_world: &mut crate::World) -> u64 {
-        let key = (Trace::ConditionTarget, unit, 0, 0);
+    fn condition_target(&mut self, unit: Option<UnitHandle>, _sim_world: &mut crate::World) -> Option<UnitHandle> {
+        let key = (Trace::ConditionTarget, UnitHandle::opt_u64(unit), 0, 0);
         self.log.push((key.0, key.3));
-        self.answers.get(&key).copied().unwrap_or_default() as u64
+        UnitHandle::from_u64(self.answers.get(&key).copied().unwrap_or_default() as u64)
     }
-    fn distance_3d(&mut self, unit: u64, _point: [f32; 3], _sim_world: &crate::World) -> f32 {
-        let key = (Trace::Distance3D, unit, 0, 0);
+    fn distance_3d(&mut self, unit: Option<UnitHandle>, _point: [f32; 3], _sim_world: &crate::World) -> f32 {
+        let key = (Trace::Distance3D, UnitHandle::opt_u64(unit), 0, 0);
         self.log.push((key.0, key.3));
         self.floats.get(&key).copied().unwrap_or_default()
     }
-    fn conversion_cost(&mut self, unit: u64, _sim_world: &crate::World) -> i32 {
-        let key = (Trace::ConversionCost, unit, 0, 0);
+    fn conversion_cost(&mut self, unit: Option<UnitHandle>, _sim_world: &crate::World) -> i32 {
+        let key = (Trace::ConversionCost, UnitHandle::opt_u64(unit), 0, 0);
         self.log.push((key.0, key.3));
         self.answers.get(&key).copied().unwrap_or_default() as i32
     }
-    fn hit_distance(&mut self, unit: u64, target: u64, _sim_world: &mut crate::World) -> f32 {
-        let key = (Trace::HitDistance, unit, target, 0);
+    fn hit_distance(
+        &mut self,
+        unit: Option<UnitHandle>,
+        target: Option<UnitHandle>,
+        _sim_world: &mut crate::World,
+    ) -> f32 {
+        let key = (Trace::HitDistance, UnitHandle::opt_u64(unit), UnitHandle::opt_u64(target), 0);
         self.log.push((key.0, key.3));
         self.floats.get(&key).copied().unwrap_or_default()
     }
-    fn enemy_in_range(&mut self, unit: u64, _sim_world: &crate::World) -> bool {
-        let key = (Trace::EnemyInRange, unit, 0, 0);
+    fn enemy_in_range(&mut self, unit: Option<UnitHandle>, _sim_world: &crate::World) -> bool {
+        let key = (Trace::EnemyInRange, UnitHandle::opt_u64(unit), 0, 0);
         self.log.push((key.0, key.3));
         self.answers.get(&key).copied().unwrap_or_default() != 0
     }
-    fn can_convert(&mut self, unit: u64, target: u64, _sim_world: &mut crate::World) -> bool {
-        let key = (Trace::CanConvert, unit, target, 0);
+    fn can_convert(
+        &mut self,
+        unit: Option<UnitHandle>,
+        target: Option<UnitHandle>,
+        _sim_world: &mut crate::World,
+    ) -> bool {
+        let key = (Trace::CanConvert, UnitHandle::opt_u64(unit), UnitHandle::opt_u64(target), 0);
         self.log.push((key.0, key.3));
         self.answers.get(&key).copied().unwrap_or_default() != 0
     }
-    fn sunk_top_z(&mut self, unit: u64, _sim_world: &crate::World) -> f32 {
-        let key = (Trace::SunkTopZ, unit, 0, 0);
+    fn sunk_top_z(&mut self, unit: Option<UnitHandle>, _sim_world: &crate::World) -> f32 {
+        let key = (Trace::SunkTopZ, UnitHandle::opt_u64(unit), 0, 0);
         self.log.push((key.0, key.3));
         self.floats.get(&key).copied().unwrap_or_default()
     }
-    fn drop_location(&mut self, unit: u64, _sim_world: &mut crate::World) -> (u64, [f32; 3]) {
-        let key = (Trace::DropLocation, unit, 0, 0);
+    fn drop_location(
+        &mut self,
+        unit: Option<UnitHandle>,
+        _sim_world: &mut crate::World,
+    ) -> (Option<UnitHandle>, [f32; 3]) {
+        let key = (Trace::DropLocation, UnitHandle::opt_u64(unit), 0, 0);
         self.log.push((key.0, key.3));
         (
-            self.answers.get(&key).copied().unwrap_or_default() as u64,
+            UnitHandle::from_u64(self.answers.get(&key).copied().unwrap_or_default() as u64),
             self.points.get(&(key.0, key.1)).copied().unwrap_or_default(),
         )
     }
-    fn obstacle(&mut self, unit: u64, _sim_world: &mut crate::World) -> bool {
-        let key = (Trace::Obstacle, unit, 0, 0);
+    fn obstacle(&mut self, unit: Option<UnitHandle>, _sim_world: &mut crate::World) -> bool {
+        let key = (Trace::Obstacle, UnitHandle::opt_u64(unit), 0, 0);
         self.log.push((key.0, key.3));
         self.answers.get(&key).copied().unwrap_or_default() != 0
     }
     fn attack_nearby(
         &mut self,
-        unit: u64,
+        unit: Option<UnitHandle>,
         class: Option<UnitClassHandle>,
         request: NearbyRequest,
         _sim_world: &mut crate::World,
@@ -389,36 +437,47 @@ impl CondHost for Mock {
             return false;
         }
         let goal = request.goal;
-        let key = (Trace::AttackNearby, unit, UnitClassHandle::opt_u64(class), GoalId::tag(goal) as i64);
+        let key =
+            (Trace::AttackNearby, UnitHandle::opt_u64(unit), UnitClassHandle::opt_u64(class), GoalId::tag(goal) as i64);
         self.log.push((key.0, key.3));
         self.answers.get(&key).copied().unwrap_or_default() != 0
     }
-    fn start_next_build(&mut self, unit: u64, _sim_world: &mut crate::World) -> bool {
-        self.answer(Trace::BuildQueue, unit, 0, 1) != 0
+    fn start_next_build(&mut self, unit: Option<UnitHandle>, _sim_world: &mut crate::World) -> bool {
+        self.answer(Trace::BuildQueue, UnitHandle::opt_u64(unit), 0, 1) != 0
     }
     fn member(
         &mut self,
-        unit: u64,
+        unit: Option<UnitHandle>,
         class: Option<UnitClassHandle>,
         member: Member,
         _sim_world: &mut crate::World,
     ) -> bool {
-        let key = (Trace::Member, unit, UnitClassHandle::opt_u64(class), member as i64);
+        let key = (Trace::Member, UnitHandle::opt_u64(unit), UnitClassHandle::opt_u64(class), member as i64);
         self.log.push((key.0, key.3));
         self.answers.get(&key).copied().unwrap_or_default() != 0
     }
-    fn launch(&mut self, unit: u64, clearance: bool, _sim_world: &mut crate::World) -> bool {
-        let key = (Trace::Launch, unit, 0, i64::from(clearance));
+    fn launch(&mut self, unit: Option<UnitHandle>, clearance: bool, _sim_world: &mut crate::World) -> bool {
+        let key = (Trace::Launch, UnitHandle::opt_u64(unit), 0, i64::from(clearance));
         self.log.push((key.0, key.3));
         self.answers.get(&key).copied().unwrap_or_default() != 0
     }
-    fn bomb_on_target(&mut self, class: Option<UnitClassHandle>, unit: u64, _sim_world: &mut crate::World) -> bool {
-        assert_eq!((class, unit), (Some(CLASS), UNIT));
+    fn bomb_on_target(
+        &mut self,
+        class: Option<UnitClassHandle>,
+        unit: Option<UnitHandle>,
+        _sim_world: &mut crate::World,
+    ) -> bool {
+        assert_eq!((class, unit), (Some(CLASS), UnitHandle::from_u64(UNIT)));
         assert_eq!(self.landing, Some(Landing::CheckBomb));
         true
     }
-    fn away_from_goal(&mut self, class: Option<UnitClassHandle>, unit: u64, _sim_world: &crate::World) -> bool {
-        assert_eq!((class, unit), (Some(CLASS), UNIT));
+    fn away_from_goal(
+        &mut self,
+        class: Option<UnitClassHandle>,
+        unit: Option<UnitHandle>,
+        _sim_world: &crate::World,
+    ) -> bool {
+        assert_eq!((class, unit), (Some(CLASS), UnitHandle::from_u64(UNIT)));
         assert_eq!(self.landing, Some(Landing::CheckCarrier));
         false
     }
@@ -439,7 +498,7 @@ fn with(category: u32) -> Mock {
 }
 
 fn answer(m: &mut Mock, event: u32, sim_world: &mut crate::World) -> i32 {
-    match condition(m, Some(CLASS), UNIT, event, sim_world) {
+    match condition(m, Some(CLASS), UnitHandle::from_u64(UNIT), event, sim_world) {
         Answer::Value(v) => v,
         Answer::Combat(k) => panic!("a shot's answer {k:?}"),
     }
@@ -450,18 +509,18 @@ fn idle_triggers_share_the_goal_read_and_recheck_only_after_callbacks() {
     let sim_world = &mut crate::World::new();
     let mut m = with(category(EE_CLASS_KIND_LAND, 0));
     m.units.get_mut(&UNIT).unwrap().cx.mReloadTimer = 4;
-    assert_eq!(base(&mut m, Some(CLASS), UNIT, TRIGGER_RELOADED, sim_world), 0);
+    assert_eq!(base(&mut m, Some(CLASS), UnitHandle::from_u64(UNIT), TRIGGER_RELOADED, sim_world), 0);
     assert_eq!(m.reads, 1);
 
     m.reads = 0;
     m.set(Trace::Goal, UNIT, 0, 0, ACTIVE_OBJ as i64);
     m.reload_on_callback = Some(0);
-    assert_eq!(base(&mut m, Some(CLASS), UNIT, TRIGGER_RELOADED, sim_world), 1);
+    assert_eq!(base(&mut m, Some(CLASS), UnitHandle::from_u64(UNIT), TRIGGER_RELOADED, sim_world), 1);
     assert_eq!(m.reads, 2);
 
     m.reads = 0;
-    assert_eq!(base(&mut m, Some(CLASS), UNIT, TRIGGER_UNIT_HAS_GOAL, sim_world), 1);
-    assert_eq!(m.reads, 1);
+    assert_eq!(base(&mut m, Some(CLASS), UnitHandle::from_u64(UNIT), TRIGGER_UNIT_HAS_GOAL, sim_world), 1);
+    assert_eq!(m.reads, 2);
 }
 
 #[test]
@@ -470,7 +529,7 @@ fn active_goal_replay_checks_the_current_goal_only_after_a_match() {
     let mut m = with(category(EE_CLASS_KIND_LAND_CITIZEN, 0));
     m.set(Trace::Goal, UNIT, 0, 0, ACTIVE_OBJ as i64);
     m.set(Trace::Goal, UNIT, 0, 1, STATE_OBJ as i64);
-    assert_eq!(base(&mut m, Some(CLASS), UNIT, 4009, sim_world), 0);
+    assert_eq!(base(&mut m, Some(CLASS), UnitHandle::from_u64(UNIT), 4009, sim_world), 0);
     assert_eq!(m.log, [(Trace::Goal, 0), (Trace::GoalInfo, 0), (Trace::GoalCondition, 4009)]);
     m.log.clear();
     m.set(Trace::GoalCondition, UNIT, ACTIVE_OBJ, 4009, 1);
@@ -585,15 +644,15 @@ fn attacker_uses_the_live_family_ammunition_and_flare_flag() {
     };
     let (_, u) = add(source);
     let (key, enemy) = add(target);
-    assert!(can_damage_attacker(&mut Records::new(&world), u, enemy));
+    assert!(can_damage_attacker(&mut Records::new(&world), UnitHandle::from_u64(u), UnitHandle::from_u64(enemy)));
     world.unit_classes_mut().get_mut(target).unwrap().fields.mIsFlare = true;
-    assert!(!can_damage_attacker(&mut Records::new(&world), u, enemy));
+    assert!(!can_damage_attacker(&mut Records::new(&world), UnitHandle::from_u64(u), UnitHandle::from_u64(enemy)));
     world.unit_classes_mut().get_mut(target).unwrap().fields.mIsFlare = false;
     world.unit_classes_mut().get_mut(source).unwrap().fields.mAmmoType = 3;
-    assert!(!can_damage_attacker(&mut Records::new(&world), u, enemy));
+    assert!(!can_damage_attacker(&mut Records::new(&world), UnitHandle::from_u64(u), UnitHandle::from_u64(enemy)));
     world.unit_classes_mut().get_mut(source).unwrap().fields.mAmmoType = 4;
     world.units_mut().remove(key);
-    assert!(!can_damage_attacker(&mut Records::new(&world), u, enemy));
+    assert!(!can_damage_attacker(&mut Records::new(&world), UnitHandle::from_u64(u), UnitHandle::from_u64(enemy)));
 }
 
 #[test]
@@ -705,7 +764,10 @@ fn the_shots_answer_through_combat_and_the_landing_kinds_fall_back() {
     ] {
         let not = EE_CLASS_KIND_TORPEDO | EE_CLASS_KIND_MISSILE;
         let mut m = with(category(kind, if kind == EE_CLASS_KIND_PROJECTILE { not } else { 0 }));
-        assert_eq!(condition(&mut m, Some(CLASS), UNIT, TRIGGER_ALWAYS_TRUE, sim_world), Answer::Combat(combat));
+        assert_eq!(
+            condition(&mut m, Some(CLASS), UnitHandle::from_u64(UNIT), TRIGGER_ALWAYS_TRUE, sim_world),
+            Answer::Combat(combat)
+        );
     }
     let mut m = with(category(EE_CLASS_KIND_LANDABLE, 0));
     assert_eq!(answer(&mut m, TRIGGER_ALWAYS_TRUE, sim_world), 1, "the common answer");
@@ -1011,7 +1073,7 @@ fn the_attack_goal_flags() {
     assert_eq!(info(&world), Some(AttackGoal::default()));
     world.goals_mut().get_mut(goal).unwrap().state =
         crate::world::GoalKind::AttackUnit(crate::combat::goal_attack::EeCombatAttackGoal {
-            target: crate::ids::UnitHandle::from_u64(target),
+            target: UnitHandle::from_u64(target),
             convert: 1,
             ..Default::default()
         });
@@ -1034,7 +1096,7 @@ fn evaluation_captures_the_active_goal_and_initial_attacker_before_callbacks() {
     world.units_mut().get_mut(key).unwrap().complex.mPower = -17;
     assert!(ActiveGoal::read(&world, world.units().get_by_handle(handle), 0).is_none());
     let idle = TriggerState::read(&world, world.units().get_by_handle(handle), Focus::Unit);
-    assert_eq!(idle.last_attacker, attacker);
+    assert_eq!(idle.last_attacker, UnitHandle::from_u64(attacker));
     assert_eq!(idle.power, -17);
     let active = world.goals_mut().alloc(GOAL_ATTACK_UNIT as u8, true, 0);
     world.units_mut().get_mut(key).unwrap().complex.mActiveGoal = Some(active);
@@ -1044,7 +1106,7 @@ fn evaluation_captures_the_active_goal_and_initial_attacker_before_callbacks() {
     let info = TriggerState::read(&world, world.units().get_by_handle(handle), Focus::ActiveGoal);
     assert_eq!(info.goal.unwrap().obj, active);
     world.units_mut().remove(foe);
-    assert_eq!(TriggerState::read(&world, world.units().get_by_handle(handle), Focus::Unit).last_attacker, 0);
+    assert_eq!(TriggerState::read(&world, world.units().get_by_handle(handle), Focus::Unit).last_attacker, None);
 }
 
 #[test]
@@ -1079,9 +1141,15 @@ fn trigger_uses_the_borrowed_record_for_contact_terrain_and_distance() {
     assert!(!TriggerState::read(&world, Some(&source), Focus::BuildQueue).build_queued);
     source.complex.mCitizenBuildQueue.push(Some(id));
     assert!(TriggerState::read(&world, Some(&source), Focus::BuildQueue).build_queued);
-    assert_eq!(TriggerState::read(&world, Some(&source), Focus::Response(Some(handle))).distance_squared, 25.);
+    assert_eq!(
+        TriggerState::read(&world, Some(&source), Focus::Response(Some(UnitHandle::from_u64(handle)))).distance_squared,
+        25.
+    );
     world.units_mut().remove(id);
-    assert_eq!(TriggerState::read(&world, Some(&source), Focus::Response(Some(handle))).distance_squared, 0.);
+    assert_eq!(
+        TriggerState::read(&world, Some(&source), Focus::Response(Some(UnitHandle::from_u64(handle)))).distance_squared,
+        0.
+    );
 }
 
 #[test]

@@ -13,6 +13,9 @@ use std::sync::Arc;
 
 use crate::unit_ids::EEUnitActionID;
 
+/// How far ahead an idle unit that was evaluated sets its next trigger time (ms).
+pub(super) const IDLE_TRIGGER_DELAY: u32 = 350;
+
 /// What `AIStep` reads of the unit.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 struct EeUnitsAIState {
@@ -390,7 +393,8 @@ impl AiStep {
                 }
                 Phase::CheckIdle => {
                     if step.read_ai().state.command as u32 == EEUnitActionID::kActionIdle as u32 {
-                        UnitEdit::NextTriggerTime(self.before[2].wrapping_add(350)).apply_in(step.world, step.unit());
+                        UnitEdit::NextTriggerTime(self.before[2].wrapping_add(IDLE_TRIGGER_DELAY))
+                            .apply_in(step.world, step.unit());
                     }
                 }
                 Phase::Finish => {
@@ -415,7 +419,13 @@ impl Effect {
     ) -> Option<Answer> {
         match self {
             Effect::Check { class, trigger } => {
-                let event = crate::units::cls_host::ee_units_cls_condition(owner, class, unit, trigger, sim_world);
+                let event = crate::units::cls_host::ee_units_cls_condition(
+                    owner,
+                    class,
+                    crate::ids::UnitHandle::from_u64(unit),
+                    trigger,
+                    sim_world,
+                );
                 return Some(Answer { trigger, event });
             }
             Effect::Start(action) => {

@@ -684,12 +684,9 @@ impl<C: Cpp> FormHost for Host<'_, '_, C> {
         self.c.mf_media_get(self.rec, media.into());
         self.c.mf_has_media(self.rec)
     }
-    fn load_media(&mut self) {
-        self.c.mf_media_load(self.rec);
-    }
-    fn unload_old_media(&mut self) {
-        self.c.mf_old_media_unload(self.rec);
-    }
+    // The HUD draws its own backgrounds.
+    fn load_media(&mut self) {}
+    fn unload_old_media(&mut self) {}
 }
 
 impl<C: Cpp> MouseHost for Host<'_, '_, C> {

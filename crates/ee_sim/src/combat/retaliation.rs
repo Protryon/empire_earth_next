@@ -248,7 +248,7 @@ pub(crate) fn attacked(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ids::{BehaviorId, ClassId, PlayerId, StatsHandle};
+    use crate::ids::{BehaviorId, ClassId, PlayerId};
     use crate::world::{Player, Unit, UnitClass, UnitClassUpgrade};
     use ee_data::tables::{EeDataUnitBehaviorFields, SimulationData};
 
@@ -299,7 +299,7 @@ mod tests {
         assert_eq!(response.destination(&w, false), None);
         let mut stats = UnitClassUpgrade::new(None);
         stats.fields.mMaxVelocity = 1.5;
-        let id = StatsHandle::from_u64(w.register_upgrade(stats));
+        let id = Some(w.register_upgrade(stats));
         w.units_mut().get_by_handle_mut(unit).unwrap().unit.mStats = id;
         assert_eq!(response.destination(&w, true), None);
         assert_eq!(response.destination(&w, false), Some([2., 5., 0.]));
@@ -397,7 +397,7 @@ mod tests {
         w.goals_mut().get_mut(goal).unwrap().b1c = false;
         let mut stats = UnitClassUpgrade::new(None);
         stats.fields.mAttack = 4.;
-        let id = StatsHandle::from_u64(w.register_upgrade(stats));
+        let id = Some(w.register_upgrade(stats));
         w.units_mut().get_by_handle_mut(target).unwrap().unit.mStats = id;
         assert!(!available_in(&w, helper));
         w.goals_mut().remove(goal);

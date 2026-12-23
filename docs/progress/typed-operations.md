@@ -322,14 +322,33 @@ The ground lies in the same place with the same textures. Single pixels differ, 
 
 **The population 5/1000 instead of 5/250** is a rule. `2259d7aa25` (December 21) raised `unit_limit_default` in `data/db/dbworld.csv` from 500 to 2,000 and the largest choice from 1,200 to 5,000. The limit is shared by the players, here two. It is below the limit in every picture of the HUD (290), and it is also why the editor's options page and the random map page show other numbers.
 
-## Ninth round: the screens' events
+## Ninth round: the scenario editor's keys
 
-December 23, on `rust-ops2-menus`, `rust-ops2-scen` and `rust-ops2-hud`.
+December 23, on `rust-editor-keys`.
+
+| Was | Now |
+| --- | --- |
+| The editor form's 63 numbered slots, read and written with `get(slot)` and `set(slot)` | fields and methods of `EditorForm` |
+| A page as 0 to 6 in four integer types | `EditorPage`. `from_index` is the one place that reads a number: a button's or a script's |
+| A tab as the word of its group, 0 for none | `TabKey` (the form and the page), in an `Option` |
+| A form as its word, 0 for the current editor | `FormKey`, in an `Option` where the current editor is meant |
+| A unit as a raw handle, a player as a slot, -1 for none (Units tab, walls and gates) | `UnitHandle`, `SavedUnitId`, `PlayerId` |
+| The Units tab's seven actions as numbers of a process-wide table | five fields of the tab; a click and a lasso need nothing kept |
+| The unit under the mouse, in the Units tab and in the World | only `World::editor` |
+
+- In `editor/`, parameters and fields named `form`, `shell`, `tab`, `group` or `unit` with a plain integer type went from 162 to 8.
+- One test went with the slot table it read and wrote number by number. The test that released the seven actions by number now checks that closing the tab lets an open gesture go.
+- What is left in `editor/`: the Players tab (`PlayersHost`) and the load thread's jobs (`LoadJob`) still take a player as a slot number, and unit classes are plain type numbers.
+
+## Tenth round: the screens' events
+
+December 23, on `rust-ops2-menus`, `rust-ops2-scen`, `rust-ops2-hud` and `rust-ops2-kinds`.
 
 - A screen's event is a value of its screen's own enum, and `MenuEvent` (`menu/menu_event.rs`) holds any of them: the front menus, options, settings, chat, chat log, diplomacy, load and save, campaigns, scenario introduction, campaign editor, post-game summary and sound debug panel. A question keeps the event of each answer the same way. The macro `screen_events!` writes an enum with its numbers.
 - The civilization choice and builder, the lobby and the scenario editor still send numbers (`MenuEvent::Numbered`). When they have enums too, that variant and `From<u32>` can go. The numbers themselves stay at the edges: the live tests' commands, EE-SIM and the recorded cases.
 - The interface builds its messages with the simulation's list of message kinds. It had its own copy of 37.
 - The mouse cursor's unit kinds (`UnitKinds`), the main form's groups of controls (`ControlGroup`), its two menus over the unit's panel (`UnitMenu`), how hidden units show, the camera's zoom mode and a player's resources (`Resource`) have types.
+- So do the settings' lists of values (`ValueList`), the slots a random map starts with (`StartSlot`), the summary's tab kept in the preferences and the sounds of the HUD's buttons (`EESoundID`).
 
 The replay of the main form leaves out 30 of its 54 group cases and runs 24. They set groups that no control is in, which neither the game's calls nor a save nor a message can.
 

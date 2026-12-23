@@ -92,7 +92,7 @@ fn turret_location_callback_rechecks_the_installed_graphic_before_applying_angle
     unit.complex.mGoalState = Some(goal);
     let mut stats = UnitClassUpgrade::new(None);
     stats.links.mModel = GraphicObjectHandle::from_raw(handle);
-    unit.unit.mStats = crate::ids::StatsHandle::from_u64(world.register_upgrade(stats));
+    unit.unit.mStats = Some(world.register_upgrade(stats));
     let (id, _) = world.units_mut().insert(unit, false);
     assert_eq!(UnitStep::retained(&mut world, id).aim_turrets(None), Some(goal));
     world.units_mut().get_mut(id).unwrap().unit.mStats = None;
@@ -257,7 +257,7 @@ fn a_placed_unit_joins_the_region_of_its_tile() {
 #[test]
 fn animation_snapshot_matches_statement_inputs_and_survives_unit_changes() {
     let sim_world = &mut crate::World::new();
-    use crate::ids::{ClassId, StatsHandle};
+    use crate::ids::ClassId;
     use crate::world::unit_class_fields::GraphicObjectHandle;
     use crate::world::{Unit, UnitClass, UnitClassUpgrade};
     let mut world = crate::World::new();
@@ -271,7 +271,7 @@ fn animation_snapshot_matches_statement_inputs_and_survives_unit_changes() {
     stats.links.mModel = GraphicObjectHandle::from_raw(47);
     let stats = world.register_upgrade(stats);
     let mut u = Unit::new(true);
-    u.unit.mStats = StatsHandle::from_u64(stats);
+    u.unit.mStats = Some(stats);
     u.complex.mAnimation = 8;
     u.complex.mAnimationTime = 17;
     u.complex.mVelocity = 4.5;
@@ -331,7 +331,6 @@ fn animation_snapshot_matches_statement_inputs_and_survives_unit_changes() {
 
 #[test]
 fn regeneration_checks_healing_and_cargo_before_reading_passengers() {
-    use crate::ids::StatsHandle;
     use crate::units::step::UnitStep;
     use crate::world::{Unit, UnitClassUpgrade};
     let mut world = crate::World::new();
@@ -340,7 +339,7 @@ fn regeneration_checks_healing_and_cargo_before_reading_passengers() {
     stats.fields.mRegeneration = 4;
     stats.fields.mMaxHitPoints = 9;
     let mut u = Unit::new(true);
-    u.unit.mStats = StatsHandle::from_u64(world.register_upgrade(stats));
+    u.unit.mStats = Some(world.register_upgrade(stats));
     u.unit.mHitPoints = 7;
     u.complex.mRegenerationTimer = 13;
     let (key, handle) = world.units_mut().insert(Box::new(u), true);
@@ -385,14 +384,13 @@ fn horse_weather_preserves_daylight_edges_and_distinguishes_snow_from_storms() {
 
 #[test]
 fn garrison_scan_refreshes_passengers_after_a_heal_but_keeps_the_initial_count() {
-    use crate::ids::StatsHandle;
     use crate::world::{Unit, UnitClassUpgrade};
     let mut world = crate::World::new();
     let mut stats = UnitClassUpgrade::new(None);
     stats.fields.mHealingPoints = 4;
     stats.fields.mMaxHitPoints = 11;
     let unit = || Box::new(Unit::new(true));
-    let shared = StatsHandle::from_u64(world.register_upgrade(stats));
+    let shared = Some(world.register_upgrade(stats));
     let mut cargo = unit();
     cargo.unit.mStats = shared;
     cargo.unit.mHitPoints = 3;
@@ -452,7 +450,7 @@ fn foundation_graphic_uses_actual_class_while_clock_follows_late_dispatch_state(
 
 #[test]
 fn attack_animation_and_picker_use_the_live_upgrade_and_actual_class() {
-    use crate::ids::{ClassId, StatsHandle};
+    use crate::ids::ClassId;
     use crate::world::unit_class_fields::GraphicObjectHandle;
     use crate::world::{Unit, UnitClass, UnitClassUpgrade};
     let mut world = crate::World::new();
@@ -466,7 +464,7 @@ fn attack_animation_and_picker_use_the_live_upgrade_and_actual_class() {
     stats.links.mModel = GraphicObjectHandle::from_raw(83);
     let mut unit = Unit::new(true);
     unit.complex.mIsFiringHigh = true;
-    unit.unit.mStats = StatsHandle::from_u64(world.register_upgrade(stats));
+    unit.unit.mStats = Some(world.register_upgrade(stats));
     assert_eq!(UnitGraphic::read(&world, &unit).attack_state(), 0);
     unit.unit.mUnitClass = Some(class);
     let graphic = UnitGraphic::read(&world, &unit);
@@ -560,7 +558,6 @@ fn missing_graphic_retries_the_state_then_reads_the_late_clock() {
 
 #[test]
 fn healing_pass_releases_for_capture_and_samples_the_next_live_slot() {
-    use crate::ids::StatsHandle;
     use crate::world::{Unit, UnitClassUpgrade};
     let mut world = crate::World::new();
     world.set_standalone_rate(10, 1.);
@@ -568,7 +565,7 @@ fn healing_pass_releases_for_capture_and_samples_the_next_live_slot() {
     stats.fields.mHealingPoints = 3;
     stats.fields.mRegeneration = 2;
     stats.fields.mMaxHitPoints = 9;
-    let stats = StatsHandle::from_u64(world.register_upgrade(stats));
+    let stats = Some(world.register_upgrade(stats));
     let mut spawn = |points| {
         let mut u = Box::new(Unit::new(true));
         u.unit.mStats = stats;

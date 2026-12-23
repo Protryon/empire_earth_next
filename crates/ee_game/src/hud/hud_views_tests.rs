@@ -123,7 +123,7 @@ fn hud_reads_over_the_views() {
                 u.rts.mTileNode = ee_sim::ids::TileNodeHandle::from_raw(1);
                 u.rts.mPlayer = Some(me_id);
                 u.unit.mUnitClass = Some(citizen_cid);
-                u.unit.mStats = ee_sim::ids::StatsHandle::from_raw(stats_handle as usize);
+                u.unit.mStats = Some(stats_handle);
                 u.rts.mUnitID = 77;
                 u.rts.mTileX = 5;
                 u.rts.mTileY = -3;
@@ -151,7 +151,7 @@ fn hud_reads_over_the_views() {
                 u.rts.mObjectKind.mValue = 1;
                 u.rts.mPlayer = Some(enemy_id);
                 u.unit.mUnitClass = Some(airport_cid);
-                u.unit.mStats = ee_sim::ids::StatsHandle::from_raw(stats_handle as usize);
+                u.unit.mStats = Some(stats_handle);
                 u
             },
             false,
@@ -169,7 +169,7 @@ fn hud_reads_over_the_views() {
     let group = ee_sim::world::game_hooks::with_world_mut(|w| {
         let group = ee_sim::units::group_obj::detached(w, &units);
         let me = w.player_mut(me_id).unwrap();
-        me.objects.upgrades = vec![stats_handle];
+        me.objects.upgrades = vec![stats_handle.raw_u64()];
         me.objects.mSelectedGroup = Some(group);
         me.objects.mSelectedViewedUnit = ee_sim::units::player_objects::RtsUnitHandle::from_raw(airport_h as usize);
         group
@@ -313,7 +313,7 @@ fn hud_reads_over_the_views() {
             assert!(selection_takes_facing(world));
             let selected = super::group(scope).unwrap();
             assert_eq!(selected.len(), 2);
-            let category = |i| category(&unit(scope, selected.unit_handle(i) as i64).unwrap());
+            let category = |i| category(&unit(scope, selected.unit_key(i).unwrap().raw_u64() as i64).unwrap());
             assert_eq!(category(0) as i64, CATEGORY_LAND_CITIZEN as i64);
             assert_eq!(category(1) as i64, CATEGORY_GATE as i64);
         });
@@ -352,7 +352,7 @@ fn hud_reads_over_the_views() {
                 u.rts.mObjectKind.mValue = 1;
                 u.rts.mPlayer = Some(enemy_id);
                 u.unit.mUnitClass = Some(citizen_cid);
-                u.unit.mStats = ee_sim::ids::StatsHandle::from_raw(stats_handle as usize);
+                u.unit.mStats = Some(stats_handle);
                 u
             },
             false,

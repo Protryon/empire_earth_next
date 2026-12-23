@@ -48,10 +48,9 @@ pub struct EeGfxAnimation {
 const OK: i32 = 0;
 use ee_base::math::um::{advance_orbital, TWO_PI};
 
-/// One orbiting part (`EEOrbital`): its model, its speed (radians a second) and its angle.
+/// One orbiting part (`EEOrbital`): its speed (radians a second) and its angle. A drawing asks the host for its model.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EeGfxOrbital {
-    pub model: EeGfxModel,
     pub speed: f32,
     pub angle: f32,
 }
@@ -173,7 +172,7 @@ pub(crate) fn keep_angles(r: &mut EeGfxEffectRecord) {
 ///
 /// # Safety
 /// As `orbit`.
-pub(crate) fn turn_orbitals(r: &mut EeGfxEffectRecord, x: &mut DrawList) {
+pub(crate) fn turn_orbitals<H: Effect3DHost>(r: &mut EeGfxEffectRecord, h: &mut H, x: &mut DrawList) {
     // SAFETY: the function's contract; the rasterizer does not reach the record
     {
         let count = r.orbit.count;
@@ -181,7 +180,7 @@ pub(crate) fn turn_orbitals(r: &mut EeGfxEffectRecord, x: &mut DrawList) {
         let mut t = identity();
         for i in 0..count.max(0) as usize {
             t.set_orientation(RotationOrder::Ypr, o.angles[i], 0.0, 0.0);
-            x.model_pre_transform(o.list[i].model, &t);
+            x.model_pre_transform(h.orbital_model(i as u32), &t);
         }
     }
 }
@@ -302,7 +301,7 @@ fn draw_projectile<H: Effect3DHost>(
     x.model_transform(model, &t);
     x.set_shading_source(0);
     x.model_scale(model, g.size);
-    turn_orbitals(r, x);
+    turn_orbitals(r, h, x);
     let texture = h.texture();
     x.model_own_texture(model, texture);
     draw_faded(x, model, if draw_position >= 0.8 { Some((1.0 - draw_position) * 5.0) } else { None })
@@ -493,7 +492,7 @@ fn draw_sick<H: Effect3DHost>(
     if virus {
         x.model_scroll_u(model, draw_scroll);
     }
-    turn_orbitals(r, x);
+    turn_orbitals(r, h, x);
     let texture = h.texture();
     x.model_own_texture(model, texture);
     let result = draw_faded(x, model, if draw_age >= 0.9 { Some((1.0 - draw_age) * 10.0) } else { None });

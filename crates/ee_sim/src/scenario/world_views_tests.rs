@@ -75,7 +75,7 @@ fn turn_eligibility_belongs_to_the_same_target_snapshot() {
         let id = w.units().get(f.soldier_id).unwrap().unit.mComplexUnit.unwrap();
         let mut stats = crate::world::UnitClassUpgrade::new(None);
         stats.fields.mMaxAngularVelocity = 1.;
-        let stats = crate::ids::StatsHandle::from_u64(w.register_upgrade(stats));
+        let stats = Some(w.register_upgrade(stats));
         let unit = w.units_mut().get_mut(id).unwrap();
         unit.unit.mStats = stats;
         unit.complex.mActiveGroup = None;

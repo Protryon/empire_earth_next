@@ -258,14 +258,6 @@ impl TagModels<ModelId> for ModelCatalog {
     fn bounding_box(&self, model: ModelId) -> GeBoundingBox {
         self.model(model).info.bounding_box(0).unwrap_or_default()
     }
-    fn material_names(&self, model: ModelId) -> Vec<Vec<u8>> {
-        self.model(model).info.materials.iter().map(|m| m.name.clone()).collect()
-    }
-    /// Colours are the renderer's.
-    fn set_material_color(&self, _: ModelId, _: usize, _: [f32; 3]) {}
-    /// The catalog's models live as long as it does.
-    fn reference(&self, _: ModelId) {}
-    fn dereference(&self, _: ModelId) {}
 }
 
 #[cfg(test)]

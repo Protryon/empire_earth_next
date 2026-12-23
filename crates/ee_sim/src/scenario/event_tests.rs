@@ -265,9 +265,7 @@ impl EventRoster for Fake {
         class: UnitClassHandle,
         upgrade: StatsHandle,
     ) -> Option<AnimationProgress> {
-        (self.unit_state(unit).class == Some(class)
-            && self.upgrade_slot == Some(upgrade)
-            && self.upgrade.mMediaCount != 0)
+        (self.unit_state(unit).class == Some(class) && self.upgrade_slot == Some(upgrade))
             .then_some(AnimationProgress { unit: Some(unit), state: 0, frame: 0 })
     }
 }
@@ -278,13 +276,13 @@ impl EventEdits for Fake {
     fn queue_sound(&mut self, _: NonZeroUsize) {
         panic!("missing sound")
     }
-    fn advance_button(&mut self, change: &mut EventButton) -> ButtonStep {
-        self.buttons.push((change.node, change.index));
-        assert_eq!(change.player, PLAYER);
-        ButtonStep::Complete(Some(ClassMedia {
+    fn set_button(&mut self, node: TechNodeId, player: PlayerHandle, index: u32) -> Option<ClassMedia> {
+        self.buttons.push((node, index));
+        assert_eq!(player, PLAYER);
+        Some(ClassMedia {
             class: EventClass { handle: CLASS, unit_type: self.class.mUnitType },
             active: self.upgrade_slot,
-        }))
+        })
     }
     fn set_tree_media(&mut self, _player: PlayerHandle, _media: i32) {}
     fn conversion_source(&self, _player: PlayerHandle, _source: ConversionSource) -> Option<(u32, bool)> {
@@ -379,20 +377,18 @@ fn the_effect_record_is_the_dbeffects_row() {
 }
 
 #[test]
-fn the_upgrade_block_zeroes_the_media_counts() {
-    let f = EeUnitsUnitClassUpgradeFields { mMediaCount: 5, mButtonLoadCount: 6, mAttack: 2.0, ..Default::default() };
+fn the_upgrade_block_holds_zeroes_for_the_media_counts() {
+    let f = EeUnitsUnitClassUpgradeFields { mHealingPoints: 5, mRegeneration: 6, mAttack: 2.0, ..Default::default() };
     let b = upgrade_bytes(&f);
     let size = 228usize; // C ABI offset of mIsInitialized (30*f32 + 26*i32/u32 + 4*bool)
     assert_eq!(b.len(), size + 4);
     assert_eq!(u32::from_le_bytes(b[0..4].try_into().unwrap()) as usize, size);
-    // mMediaCount and mButtonLoadCount sit at C ABI offsets 208 and 212 (after 30 f32 + 22 i32)
-    let media = 4 + (30 + 22) * 4;
-    assert!(b[media..media + 8].iter().all(|&x| x == 0));
+    // The counts sit at C ABI offsets 208 and 212 (after 30 f32 + 22 i32), between the healing points and the regeneration.
+    let healing = 4 + (30 + 21) * 4;
+    assert_eq!(b[healing..healing + 16], [5, 0, 0, 6].map(i32::to_le_bytes).concat());
     // mAttack is the 22nd f32 (index 21)
     let attack = 4 + 21 * 4;
     assert_eq!(&b[attack..attack + 4], &2.0f32.to_le_bytes());
-    // Changing media counts does not change the serialized bytes
-    assert_eq!(b, upgrade_bytes(&EeUnitsUnitClassUpgradeFields { mAttack: 2.0, ..Default::default() }));
 }
 
 #[test]
@@ -597,7 +593,7 @@ fn standalone_conversion_targets_only_the_attached_seat_and_respects_retained_pu
     let mut player = Box::new(Player::new());
     player.rts.mPlayerID = 1;
     player.objects.mTechnologies = Some(tree);
-    player.objects.upgrades = vec![upgrade, upgrade];
+    player.objects.upgrades = vec![upgrade.raw_u64(), upgrade.raw_u64()];
     world.set_player(slot, player);
     let actor = EventActor::from_tree(&world, tree, None);
     let change = EeScenarioEvEffect { mUnitClass: 0, mNewUnitClass: 1, ..effect(19, 0) };
@@ -623,7 +619,7 @@ fn conversion_uses_live_class_links_even_for_unplaced_players_and_stale_slots() 
     let class_handle = world.unit_classes_mut().insert(id, class);
     let handle = world.register_upgrade(UnitClassUpgrade::new(Some(id)));
     let mut player = Box::new(Player::new());
-    player.objects.upgrades = vec![handle, handle];
+    player.objects.upgrades = vec![handle.raw_u64(), handle.raw_u64()];
     let player = world.register_unplaced_player(player);
     let source = ClassTarget { player, unit_type: 0 };
     assert_eq!(world.convert_levels(source, 1), (Some(class_handle), 203));
@@ -744,13 +740,12 @@ fn event_targets_sample_current_units_between_capture_steps() {
 }
 
 #[test]
-fn model_progress_comes_from_the_same_class_and_loaded_upgrade() {
+fn model_progress_comes_from_the_same_class_and_a_live_upgrade() {
     let mut world = crate::World::new();
     let class_id = crate::ids::ClassId::new(3);
     let class = world.unit_classes_mut().insert(class_id, crate::world::UnitClass::new());
-    let mut upgrade = crate::world::UnitClassUpgrade::new(Some(class_id));
-    upgrade.fields.mMediaCount = 1;
-    let upgrade = crate::ids::StatsHandle::from_u64(world.register_upgrade(upgrade)).unwrap();
+    let upgrade = crate::world::UnitClassUpgrade::new(Some(class_id));
+    let upgrade = world.register_upgrade(upgrade);
     let mut u = Box::new(crate::world::Unit::new(true));
     u.unit.mUnitClass = Some(class_id);
     u.complex.mAnimation = 4;
@@ -763,15 +758,14 @@ fn model_progress_comes_from_the_same_class_and_loaded_upgrade() {
     world.units_mut().get_mut(key).unwrap().physical_model.frame = 36;
     assert_eq!((first.unit, first.state, first.frame), (crate::ids::UnitHandle::from_u64(unit), 4, 35));
     assert_eq!(world.model_progress(UnitHandle::from_u64(unit).unwrap(), class, upgrade).unwrap().frame, 36);
-    world.upgrade_mut(upgrade.raw_u64()).unwrap().fields.mMediaCount = 0;
+    world.remove_upgrade(upgrade.raw_u64());
     assert!(world.model_progress(UnitHandle::from_u64(unit).unwrap(), class, upgrade).is_none());
 }
 
 #[test]
-fn model_walk_refreshes_live_links_and_media_after_each_swap() {
+fn model_walk_refreshes_live_links_and_the_upgrade_after_each_swap() {
     let mut records = Fake::new();
     records.group_class = Some(CLASS);
-    records.upgrade.mMediaCount = 1;
     records.units.insert(10, (10, false, 20));
     records.units.insert(20, (10, true, 30));
     records.units.insert(30, (10, true, 0));
@@ -781,7 +775,7 @@ fn model_walk_refreshes_live_links_and_media_after_each_swap() {
     assert_eq!(walk.next_model(&records, CLASS, upgrade).map(|p| p.unit), Some(crate::ids::UnitHandle::from_raw(21)));
     records.units.get_mut(&20).unwrap().2 = 40;
     assert_eq!(walk.next_model(&records, CLASS, upgrade).map(|p| p.unit), Some(crate::ids::UnitHandle::from_raw(41)));
-    records.upgrade.mMediaCount = 0;
+    records.upgrade_slot = None;
     assert_eq!(walk.next_model(&records, CLASS, upgrade), None);
 }
 
@@ -873,7 +867,7 @@ fn event_edits_use_the_owned_class_and_projectile_and_preserve_the_last_name() {
     shot.fields.mAcceleration = 2.;
     world.unit_classes_mut().insert(projectile, shot);
     let handle = world.register_upgrade(UnitClassUpgrade::new(Some(own)));
-    let slot = crate::ids::StatsHandle::from_u64(handle);
+    let slot = Some(handle);
     world.set_velocity(slot, 2.);
     world.set_range(slot, 8.);
     let fields = world.fields(slot).unwrap();
@@ -1152,7 +1146,7 @@ fn event_media_uses_the_class_type_slot_and_requires_a_player_tree() {
     let upgrade = world.register_upgrade(UnitClassUpgrade::new(Some(id)));
     let slot = crate::ids::PlayerId::new(1).unwrap();
     let mut player = Box::new(Player::new());
-    player.objects.upgrades = vec![0, 0, upgrade];
+    player.objects.upgrades = vec![0, 0, upgrade.raw_u64()];
     world.set_player(slot, player);
     let handle = world.player_key(slot).unwrap();
     let effect = EeScenarioEvEffect { mUnitClass: 0, mKind: 6, ..Default::default() };
@@ -1166,11 +1160,11 @@ fn event_media_uses_the_class_type_slot_and_requires_a_player_tree() {
     assert_eq!(media.model.map(NonZeroUsize::get), Some(171));
     assert_eq!(target().read(&world, Some(handle)).unwrap().model.map(NonZeroUsize::get), Some(191));
     assert_eq!(media.target.class.handle, class_handle);
-    assert_eq!(Some(media.upgrade), crate::ids::StatsHandle::from_u64(upgrade));
+    assert_eq!(Some(media.upgrade), Some(upgrade));
     assert!(media.target.active.is_none()); // Sparse class table, unit type 2 is outside its current range.
     world.unit_classes_mut().insert(crate::ids::ClassId::new(1), UnitClass::new());
     world.unit_classes_mut().insert(crate::ids::ClassId::new(2), UnitClass::new());
-    assert_eq!(target().read(&world, Some(handle)).unwrap().target.active, crate::ids::StatsHandle::from_u64(upgrade));
+    assert_eq!(target().read(&world, Some(handle)).unwrap().target.active, Some(upgrade));
     world.native_restore = true;
     let run = |world: &mut crate::World, kind, run_on_load| {
         let context = world.event_context(Some(handle), 1);
@@ -1178,7 +1172,7 @@ fn event_media_uses_the_class_type_slot_and_requires_a_player_tree() {
         let row = EeScenarioEvEffect { mKind: kind, mRunOnLoad: run_on_load, ..effect };
         EventStep { key: 0, enabled: true, effect: Some(row) }.prepare(world, context, 1000).action
     };
-    assert!(matches!(run(&mut world, 6, 1), EventAction::UnitModel(_, m) if m.upgrade.raw_u64() == upgrade));
+    assert!(matches!(run(&mut world, 6, 1), EventAction::UnitModel(_, m) if m.upgrade == upgrade));
     assert!(matches!(run(&mut world, 6, 0), EventAction::Return(9)));
     assert!(matches!(run(&mut world, 15, 1), EventAction::Return(9)));
     world.player_mut(slot).unwrap().objects.upgrades[2] = 0;
@@ -1197,7 +1191,7 @@ fn class_edit_records_both_upgrade_snapshots_from_the_staged_player() {
     world.upgrade_mut(stats).unwrap().fields.mAttack = 12.;
     let before = upgrade_bytes(&world.upgrade(stats).unwrap().fields);
     let mut player = Box::new(Player::new());
-    player.objects.upgrades = vec![stats];
+    player.objects.upgrades = vec![stats.raw_u64()];
     let player = world.register_unplaced_player(player);
     let effect = EeScenarioEvEffect { mUnitClass: 0, mOffset: 3., ..effect(2, 1) };
     assert_eq!(world.attribute_classes(PlayerHandle::fixture(1), &effect), [Some(handle)]);
@@ -1214,100 +1208,42 @@ fn class_edit_records_both_upgrade_snapshots_from_the_staged_player() {
 }
 
 #[test]
-fn event_buttons_keep_the_class_list_but_refresh_the_owner_and_node_after_media_callbacks() {
-    use crate::units::player_objects::HumanPlayerHandle;
+fn an_event_button_changes_the_node_and_finds_the_players_present_upgrade() {
     use crate::world::unit_class_fields::ButtonHandle;
-    use ee_data::db_tables::Button;
-    use std::sync::Mutex;
+    let mut world = crate::World::new();
+    world.install_data(Arc::new(ee_data::tables::SimulationData {
+        buttons: vec![None, Some((20, std::sync::Weak::<NoButton>::new()))],
+        ..Default::default()
+    }));
+    let mut class = crate::world::UnitClass::new();
+    class.fields.mUnitType = 1;
+    let id = crate::ids::ClassId::new(1);
+    world.unit_classes_mut().insert(id, class);
+    let [_, present] = [0, 1].map(|_| world.register_upgrade(crate::world::UnitClassUpgrade::new(Some(id))));
+    let mut player = Box::new(crate::world::Player::new());
+    player.objects.upgrades = vec![0, present.raw_u64()];
+    let player = world.register_unplaced_player(player);
+    let store = world.tech_mut();
+    let node = store.new_node(false);
+    let data = store.new_data();
+    store.data_mut(data).unwrap().fields.mUnitClass = 1;
+    let fields = store.fields_mut(node);
+    fields.mData = Some(data);
+    fields.mButton = ButtonHandle::from_raw(10);
 
-    struct Asset(usize, Arc<Mutex<Vec<(usize, bool)>>>);
-    impl Button for Asset {
-        fn fields(&self) -> ee_data::tables::EeDataButtonFields {
-            Default::default()
-        }
-        fn name(&self) -> &std::ffi::CStr {
-            c"button"
-        }
-        fn count(&self) -> u32 {
-            0
-        }
-        fn load_media(&self, load: bool) -> i32 {
-            self.1.lock().unwrap().push((self.0, load));
-            0
-        }
+    let target = world.set_button(node, player, 1).expect("the class it makes");
+    assert_eq!(target.active, Some(present));
+    assert_eq!(world.tech().fields(node).mButton.raw(), 20);
+}
+
+struct NoButton;
+impl ee_data::db_tables::Button for NoButton {
+    fn fields(&self) -> ee_data::tables::EeDataButtonFields {
+        Default::default()
     }
-
-    let owner = crate::scenario::world_views::TestOwner::new();
-    let log = Arc::new(Mutex::new(Vec::new()));
-    let buttons: [Arc<dyn Button>; 3] = [10, 20, 30].map(|id| Arc::new(Asset(id, log.clone())) as Arc<dyn Button>);
-    let (node, player, second, second_upgrade) = owner.update(|world| {
-        world.install_data(Arc::new(ee_data::tables::SimulationData {
-            buttons: buttons.iter().zip([10, 20, 30]).map(|(b, id)| Some((id, Arc::downgrade(b)))).collect(),
-            ..Default::default()
-        }));
-        let mut install = |slot| {
-            let id = crate::ids::ClassId::new(slot);
-            let mut class = crate::world::UnitClass::new();
-            class.fields.mUnitType = u32::from(slot);
-            world.unit_classes_mut().insert(id, class);
-            let mut stats = crate::world::UnitClassUpgrade::new(Some(id));
-            stats.fields.mButtonLoadCount = 1;
-            let stats = world.register_upgrade(stats);
-            let mut p = Box::new(crate::world::Player::new());
-            p.objects.mHumanPlayer = HumanPlayerHandle::from_raw(world.name_player(&mut p).raw());
-            p.objects.upgrades = vec![0, 0];
-            p.objects.upgrades[slot as usize] = stats;
-            (world.register_unplaced_player(p), stats)
-        };
-        let (player, _) = install(0);
-        let (second, second_upgrade) = install(1);
-        let store = world.tech_mut();
-        let tree = store.new_tree();
-        store.tree_fields_mut(tree).mPlayer = HumanPlayerHandle::from_raw(player.raw());
-        let node = store.new_node(false);
-        let data = store.new_data();
-        store.data_mut(data).unwrap().classes.classes = vec![u32::MAX, 0, 1];
-        store.data_mut(data).unwrap().fields.mUnitClass = 0;
-        let fields = store.fields_mut(node);
-        fields.mTree = Some(tree);
-        fields.mData = Some(data);
-        fields.mButton = ButtonHandle::from_raw(10);
-        (node, player, second, second_upgrade)
-    });
-
-    let mut event = EventButton { node, player, index: 1, classes: Default::default() };
-    let ButtonStep::Swap(swap) = owner.update(|world| world.advance_button(&mut event)) else { panic!("first class") };
-    swap.apply();
-    assert_eq!(*log.lock().unwrap(), [(10, false)]);
-    // The old button's callback replaces the object behind the already
-    // selected handle. Only the replacement should receive the load.
-    let replacement: Arc<dyn Button> = Arc::new(Asset(21, log.clone()));
-    owner.update(|world| {
-        let mut data = world.data().as_ref().clone();
-        data.buttons[1] = Some((20, Arc::downgrade(&replacement)));
-        world.install_data(Arc::new(data));
-    });
-    let ButtonStep::Swap(load) = owner.update(|world| world.advance_button(&mut event)) else { panic!("first load") };
-    load.apply();
-    owner.update(|world| {
-        let store = world.tech_mut();
-        let tree = store.fields(node).mTree.unwrap();
-        assert_eq!(store.fields(node).mButton.raw(), 10);
-        store.tree_fields_mut(tree).mPlayer = HumanPlayerHandle::from_raw(second.raw());
-        store.fields_mut(node).mButton = ButtonHandle::from_raw(30);
-        store.node_data_mut(node).unwrap().classes.classes.clear();
-        world.player_by_handle_mut(player).unwrap().objects.upgrades[0] = second_upgrade;
-    });
-    let ButtonStep::Swap(swap) = owner.update(|world| world.advance_button(&mut event)) else { panic!("second class") };
-    swap.apply();
-    let ButtonStep::Swap(load) = owner.update(|world| world.advance_button(&mut event)) else { panic!("second load") };
-    load.apply();
-    let ButtonStep::Complete(Some(media)) = owner.update(|world| world.advance_button(&mut event)) else {
-        panic!("finished button")
-    };
-    assert_eq!(media.active, crate::ids::StatsHandle::from_u64(second_upgrade));
-    assert_eq!(owner.inspect(|w| w.tech().fields(node).mButton.raw()), 20);
-    assert_eq!(*log.lock().unwrap(), [(10, false), (21, true), (30, false), (21, true)]);
+    fn name(&self) -> &std::ffi::CStr {
+        c""
+    }
 }
 
 #[test]

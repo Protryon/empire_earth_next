@@ -46,7 +46,7 @@ impl Records for crate::World {
         self.map().and_then(|map| map.tile(i64::from(x as u32), i64::from(y as u32))).map_or(0, |t| t.as_handle())
     }
     fn snapshot_units(&self, t: u64) -> Vec<u64> {
-        tile(self, t).map(crate::world::Tile::unit_snapshot).unwrap_or_default()
+        tile(self, t).map(|t| t.units().iter().map(|unit| unit.raw_u64()).collect()).unwrap_or_default()
     }
     fn image(&self, handle: u64) -> Image {
         let Some(d) = doppelganger_id(handle).and_then(|id| self.doppelganger(id)) else { return Image::default() };

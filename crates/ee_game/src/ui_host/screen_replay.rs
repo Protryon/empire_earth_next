@@ -165,7 +165,7 @@ pub(crate) fn call(
             0
         }
         EE_SCREENS_GAME_PDCS_REQUEST => {
-            pdcs_request(c, sim_world, world_cell);
+            pdcs_request(c, &Default::default(), sim_world, world_cell);
             0
         }
         EE_SCREENS_GAME_LE_RANDOM_MAP_OPTIONS => {
@@ -187,7 +187,7 @@ pub(crate) fn call(
             0
         }
         EE_SCREENS_GAME_MG_POINTER => {
-            mg_pointer(c, crate::rts::mouse::PointerShape::from_slot(a as u32).unwrap());
+            mg_pointer(c, crate::rts::mouse::PointerShape::from_slot(a).unwrap());
             0
         }
         EE_SCREENS_GAME_MG_SHOW_DIALOG => mg_show_dialog(c),

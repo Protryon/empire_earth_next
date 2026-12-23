@@ -293,7 +293,7 @@ pub struct World<'a> {
 impl World<'_> {
     fn complete_building(&self, unit: Option<UnitHandle>, sim_world: &mut crate::World) {
         #[cfg(not(test))]
-        crate::units::cu_body::game::complete_building(self.owner, unit, false, false, sim_world);
+        crate::units::cu_body::game::complete_building(self.owner, unit, false, sim_world);
         #[cfg(test)]
         unreachable!("no live buildings in map tests: {unit:?}");
     }
@@ -1470,7 +1470,7 @@ mod tests {
             line.next_piece(&world, world.map_by_handle(handle as u64).unwrap(), None, 1).unwrap();
         assert_eq!((tile, corner, profile.handle), ([1, 1], 0, Some(original)));
         assert_eq!(line.tiles, [[1, 1], [2, 1]]);
-        world.map_mut().unwrap().tile_mut(2, 1).unwrap().add_unit_raw(913);
+        world.map_mut().unwrap().tile_mut(2, 1).unwrap().add_unit_raw(crate::ids::UnitHandle::fixture(913));
         assert!(line.next_piece(&world, world.map().unwrap(), None, 1).is_none());
         assert!(line.existing.is_empty());
     }

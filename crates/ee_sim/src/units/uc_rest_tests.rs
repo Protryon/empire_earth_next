@@ -247,13 +247,17 @@ fn a_new_helicopter_priest_takes_its_height() {
 
 #[test]
 fn the_next_resource_is_searched_around_the_storage_first() {
-    let origin = ResourceOrigin { storage: 30, range: lrintf(2.5 * 5.), ..Default::default() };
+    let origin = ResourceOrigin { storage: UnitHandle::from_raw(30), range: lrintf(2.5 * 5.), ..Default::default() };
     let (first, retry) = origin.centers(UnitHandle::from_raw(2), true);
     let mut calls = Vec::new();
-    let found = std::iter::once(first).chain(retry).find_map(|center| {
+    let found = first.into_iter().chain(retry).find_map(|center| {
+        let center = center.raw_u64();
         calls.push((center, origin.range));
         if center == 30 {
-            assert_eq!(ResourceOrigin::default().centers(UnitHandle::from_raw(9), false), (9, None));
+            assert_eq!(
+                ResourceOrigin::default().centers(UnitHandle::from_raw(9), false),
+                (UnitHandle::from_raw(9), None)
+            );
             None
         } else {
             Some(44)
@@ -299,8 +303,9 @@ fn resource_search_preserves_the_dispatch_and_reads_the_held_resource_before_sto
     world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
     let (actor, class) = crate::units::rec::unit_and_class_in(&world, unit).unwrap();
     let origin = ResourceOrigin::read(&world, actor, class);
-    assert_eq!((origin.class, origin.category, origin.storage, origin.range), (Some(handle), 17, 0, 0));
-    assert_eq!(origin.centers(UnitHandle::from_u64(unit), false), (unit, None));
+    assert_eq!((origin.class, origin.category, origin.storage, origin.range), (Some(handle), 17, None, 0));
+    let actor_unit = UnitHandle::from_u64(unit);
+    assert_eq!(origin.centers(actor_unit, false), (actor_unit, None));
 
     use crate::units::{gather::Edit, rust_goal::Held};
     let goal = world.goals_mut().alloc(crate::unit_ids::EEUnitGoalKind::kGoalGather as u8, false, 0);
@@ -309,8 +314,8 @@ fn resource_search_preserves_the_dispatch_and_reads_the_held_resource_before_sto
     crate::units::rec::unit_mut_in(&mut world, unit).unwrap().complex.mGoalState = Some(goal);
     let (actor, class) = crate::units::rec::unit_and_class_in(&world, unit).unwrap();
     let read = || ResourceOrigin::read(&world, actor, class);
-    assert_eq!(read().centers(UnitHandle::from_u64(unit), true), (30, Some(unit)));
-    assert_eq!(read().centers(UnitHandle::from_u64(unit), false), (unit, None));
+    assert_eq!(read().centers(actor_unit, true), (UnitHandle::from_raw(30), actor_unit));
+    assert_eq!(read().centers(actor_unit, false), (actor_unit, None));
 }
 
 #[test]
@@ -400,7 +405,7 @@ fn group_speed_takes_precedence_until_the_group_splits_or_retires() {
     let mut stats = crate::world::UnitClassUpgrade::new(None);
     stats.fields.mInverseMaxVelocity = 0.25;
     let mut unit = Box::new(crate::world::Unit::new(true));
-    unit.unit.mStats = crate::ids::StatsHandle::from_u64(world.register_upgrade(stats));
+    unit.unit.mStats = Some(world.register_upgrade(stats));
     let group = world.groups_mut().alloc(Default::default());
     unit.complex.mActiveGroup = Some(group);
     let (id, _) = world.units_mut().insert(unit, false);
@@ -450,7 +455,7 @@ fn healing_uses_base_sight_before_the_zero_range_fallback() {
     stats.fields.mLineOfSight = 4.;
     let stats = world.register_upgrade(stats);
     let mut unit = Box::new(crate::world::Unit::new(true));
-    unit.unit.mStats = crate::ids::StatsHandle::from_u64(stats);
+    unit.unit.mStats = Some(stats);
     unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     unit.complex.mSight = 1.5;
     let (_, handle) = world.units_mut().insert(unit, false);
@@ -555,6 +560,11 @@ fn upgrade_cursor_keeps_the_initial_bound_but_rechecks_reloaded_slots() {
     assert!(cursor.advance(5, &reloaded).is_none());
 }
 
+const MEDIA_SLOTS: [crate::units::upgrade_media::MediaSlot; 8] = {
+    use crate::units::upgrade_media::MediaSlot::*;
+    [Button, Model, Creation, Death, AcknowledgeFirst, AcknowledgeSecond, SelectionFirst, SelectionSecond]
+};
+
 #[test]
 fn an_upgrade_copies_its_class_then_reapplies() {
     use crate::world::unit_class_fields::{GraphicObjectHandle, SoundObjectHandle};
@@ -581,35 +591,23 @@ fn an_upgrade_copies_its_class_then_reapplies() {
         assert_eq!(u.links.mCreationSound.raw(), 23);
         assert_eq!(u.links.mDeathSound.raw(), 24);
         assert_eq!(u.links.mSelectionSounds.map(|s| s.raw()), [25, 26]);
-        assert_eq!((u.fields.mMediaCount, u.fields.mButtonLoadCount), (0, 0));
         let fields = u.fields;
         let mut p = Box::new(crate::world::Player::new());
         p.objects.upgrades = vec![0, handle];
         (w.register_unplaced_player(p), handle, fields)
     });
-    let mut media = Vec::new();
     owner.update(|world| {
         let u = world.upgrade_mut(upgrade).unwrap();
+        MEDIA_SLOTS.into_iter().for_each(|slot| u.links.set_media_slot(slot, 90));
         u.total_cost = 79;
         u.fields.mMaxHitPoints = 42;
     });
-    use crate::units::selection::{UpgradeAction, UpgradeRefresh};
+    use crate::units::selection::UpgradeRefresh;
     let mut refresh = UpgradeRefresh::default();
-    let Some(UpgradeAction::Media(handle, slots)) = owner.update(|world| refresh.advance(world, player)) else {
-        panic!("media must be delivered before resetting stats");
-    };
-    assert_eq!(owner.inspect(|w| w.upgrade(upgrade).unwrap().fields.mMaxHitPoints), 42);
-    for (slot, value) in slots {
-        assert!(owner.inspect(|w| w.is_live_upgrade(handle.raw_u64())));
-        media.push((handle.raw_u64(), slot as i64, value as u64));
-    }
     assert!(owner.update(|world| refresh.advance(world, player)).is_none());
     owner.update(|w| drop(w.take_player_by_addr(player.raw())));
-    assert_eq!(
-        media,
-        [(1, 20), (4, 21), (5, 22), (2, 23), (3, 24), (6, 25), (7, 26)].map(|(slot, value)| (upgrade, slot, value))
-    );
     let u = owner.update(|w| w.remove_upgrade(upgrade)).unwrap();
+    assert_eq!(MEDIA_SLOTS.map(|slot| u.links.media_slot(slot)), [19, 20, 23, 24, 21, 22, 25, 26]);
     assert_eq!(u.total_cost, 0);
     assert_eq!(u.fields, initial);
     assert_eq!((u.fields.mRange, u.fields.mScale), (11.0, 1.5));

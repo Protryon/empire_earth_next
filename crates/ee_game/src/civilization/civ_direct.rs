@@ -173,7 +173,7 @@ pub(super) fn civ<R: Default>(
         CivSource::Editor(form) => {
             // The editable may still own the editor after its world form has closed.
             let editor = crate::ui_runtime::world_form::editor_civ(form)
-                .or_else(|| crate::civilization::civ_whole::editable().and_then(|edit| edit.retained_editor(form)));
+                .or_else(|| crate::iced_ui::edited_civilization().and_then(|edit| edit.retained_editor(form)));
             editor.map(|editor| f(&editor.lock().unwrap())).unwrap_or_default()
         }
         CivSource::Player(player) => sim_world.player_by_handle(player).map(|p| f(&p.civilization)).unwrap_or_default(),
