@@ -1,0 +1,3 @@
+seed,seat,policy,from_ms,through_ms,first_ms,checks,below_minimum,quiet_lead,one_tower,two_towers,with_samson,with_guns,with_siege,any_siege,opened,allowed,raids,pushes,sent,small,retreats,back_losing,back_attrition,back_bled,back_time,finished,finished_sent,finished_left,nowhere
+846,2,control,2700232,7950020,6766415,0,0,0,0,0,0,0,0,0,0,0,25,4,192,0,0,0,0,0,0,4,192,177,4
+846,2,focusone,2700232,7950020,6766415,0,0,0,0,0,0,0,0,0,0,0,25,4,192,0,0,0,0,0,0,4,192,177,4

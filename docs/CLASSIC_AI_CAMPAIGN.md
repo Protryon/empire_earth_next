@@ -1,5 +1,15 @@
 # Classic AI campaign
 
+## A last visible target
+
+An intact party reaching an empty town can now attack the
+[last visible armed unit](CLASSIC_LAST_ATTACK.md) if it can
+reach the area. On 823 the troops killed an exposed Copper
+Frigate and won at 172:28 instead of 240:24. Three other
+games kept their original checksums, including the search
+for a hidden Prophet on 763. Sending earlier attacks is
+still experimental. On 840 it delayed victory by 33:31.
+
 ## Priests at home
 
 In [three late defenses](CLASSIC_TEMPLE_DEFENSE.md), commanding

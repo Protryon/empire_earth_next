@@ -1,5 +1,9 @@
 # Searching for the last opponent
 
+For the follow-up covering a [single visible, armed
+target](CLASSIC_LAST_ATTACK.md), see seed 823. The search
+in pairs described here still requires an empty contact list.
+
 ## An empty town on 763
 
 At 187:30 on seed 763, the first player had only [one

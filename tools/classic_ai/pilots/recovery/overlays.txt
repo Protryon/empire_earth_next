@@ -528,3 +528,7 @@ swapnear swapwatch +vigilwatch +vigil +convertnear
 swappost swapnear +towerpriest
 holdnew swapnear +holdold
 slownew holdnew +slowold
+darksearch safesweep +
+focuswatch safesweep +
+focusone safesweep +
+darkfocus darksearch +focusone
