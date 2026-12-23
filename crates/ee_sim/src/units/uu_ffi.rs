@@ -12,7 +12,7 @@ use crate::units::uu_host::Session as Scoped;
 pub(super) use crate::units::uu_note::{block_ring_in, stand_check};
 pub use crate::units::uu_note::{heading_between, tile_direction, tile_in_direction};
 use crate::units::uu_note::{
-    noted_player, noted_unit, noted_units, recorded_id, units_in_rectangle_in, Note, OpenNote,
+    noted_pieces, noted_player, noted_unit, noted_units, recorded_id, units_in_rectangle_in, Note, OpenNote,
 };
 use crate::units::uu_place;
 use crate::units::uu_reads;
