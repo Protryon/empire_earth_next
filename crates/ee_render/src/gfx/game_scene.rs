@@ -134,6 +134,7 @@ pub enum SceneChange {
 }
 
 /// The renderer's 3D scene (see the module's text).
+#[derive(Default)]
 pub struct GameScene {
     pub environment: SceneEnvironment,
     pub clocks: FrameClocks,
@@ -144,19 +145,6 @@ pub struct GameScene {
     cliffs: Vec<Option<AnimatedTextureId>>,
     /// The area effects' textures, from the sky models' creation to their release.
     pub area_textures: Option<EeGfxTerrainTextures>,
-}
-
-impl Default for GameScene {
-    fn default() -> Self {
-        Self {
-            environment: SceneEnvironment::default(),
-            clocks: FrameClocks::default(),
-            light: Light::new(),
-            light_slot: None,
-            cliffs: Vec::new(),
-            area_textures: None,
-        }
-    }
 }
 
 impl GameScene {
