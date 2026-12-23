@@ -6,9 +6,11 @@ What the crate's lines are, which modules hold each other, and what a split woul
 python -I tools/port/sim_graph.py lines | edges | items FROM TO | world | cycles
 ```
 
+The counts of calls alone, of the top layer's ties and of movable tests come from throwaway scripts over the same parser.
+
 ## The answer
 
-**A split is not worth it now.** The rules are one cycle of 510 files, 79% of the crate. The two pieces that come off easily are 2% and 6% of the code: taking either away saves at most 0.2 GB of the 2.4 GB that a check of the library needs, and no time that the measurements can see. A change in `units` would still recompile everything above it.
+**A split is not worth it now.** The rules are one cycle of 510 files, 79% of the crate. The two pieces that come off easily are 3% and 6% of the code: taking either away saves at most 0.2 GB of the 2.4 GB that a check of the library needs, and no time that the measurements can see. A change in `units` would still recompile everything above it.
 
 Two changes without any move save more:
 
@@ -54,7 +56,7 @@ Moving also costs: every file in `tests/` is a program to link, and there are 43
 
 ## The graph
 
-Counted by paths in the code without tests, a name that a module re-exports counted for the module that declares it. A method call has no path, so real ties are closer than these numbers say.
+Counted by paths in the code without tests, a name that a module re-exports counted for the module that declares it. A method call has no path, and `Type::function` counts as naming the type, so real ties are closer than these numbers say.
 
 - **One cycle holds 510 files and 272,103 lines** (79% of the code), from 15 of the 27 modules. `ids`, `arena`, `order`, `wide_text` and the constants are free of it.
 - Below it (it uses them, they don't use it): 99 files, 23,371 lines. Above it: 163 files, 42,390 lines. Beside it: 6,886 lines, most of them the map generator's.
@@ -76,7 +78,7 @@ One `rustc` each, dev profile, `CARGO_INCREMENTAL=0` as in `heavy.sh`, read with
 | What | Library: processor, peak | Library with tests: processor, peak |
 |---|---:|---:|
 | Check, today (two runs) | 29 and 25 s, 2.39 and 2.46 GB | 56 and 51 s, 3.68 and 3.57 GB |
-| Check, ids, constants and map generation in a crate below (2.3% of the code, moved for real) | 32 s, 2.30 GB, and 1 s, 0.24 GB for the new crate | 55 s, 3.54 GB |
+| Check, ids, constants and map generation in a crate below (8,862 lines, 2.6% of the code, moved for real) | 32 s, 2.30 GB, and 1 s, 0.24 GB for the new crate | 55 s, 3.54 GB |
 | Check, without the standalone driver and its archives (20,258 lines, 5.9%, cut out) | 28 s, 2.27 GB | 58 s, 3.55 GB |
 | Test build, today | 56 s, 3.09 GB | 111 s, 5.53 GB |
 | Incremental: first check | 33 s, 2.58 GB | 66 s, 3.83 GB |
