@@ -166,7 +166,7 @@ fn patrol_uses_the_cases_selection_and_records_its_town_lookup() {
 
     let case = SweepCase { body: SWEEP_PATROL, target: -1, ..SweepCase::default() };
     let mut dry = DryHost::new(MockHost::default(), &[42], &());
-    run_body(&case, PlayerRef::default(), &mut dry, sim_world);
+    run_body(&case, None, &mut dry, sim_world);
     // TOWN_POINT, unit, no point, EE_UNIT_ID_NONE
     assert_eq!(dry.finish(), (vec![18, 42, 0, u32::MAX], 0));
 }

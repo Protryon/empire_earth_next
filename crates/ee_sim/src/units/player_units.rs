@@ -912,7 +912,7 @@ impl Removal {
     ) -> Option<RosterCall> {
         use super::player::PlayerQuery;
         if matches!(self, Self::Population { swapped: false }) {
-            world.shared.log.unit_lost(world, PlayerHandle::opt_u64(player), unit.raw_u64());
+            world.shared.log.unit_lost(world, player, unit);
         }
         let state = crate::world::WorldView::from_world(world);
         let info = RemovalFacts {

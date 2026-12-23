@@ -98,9 +98,9 @@ impl ag::AgRecords for crate::World {
     fn passable_by(&self, obj: UnitHandle, by: UnitHandle) -> bool {
         super::unit_calls::game::is_passable_by_in(self, obj, Some(by))
     }
-    fn can_cast(&self, u: UnitHandle, (calamity, node): (u64, u64)) -> bool {
+    fn can_cast(&self, u: UnitHandle, (calamity, node): (Option<CalamityClassHandle>, u64)) -> bool {
         let Some((unit, class)) = super::rec::unit_and_class_in(self, u.raw_u64()) else { return false };
-        let calamity = crate::tech::calamity_class::ClassKey::Handle(CalamityClassHandle::from_u64(calamity));
+        let calamity = crate::tech::calamity_class::ClassKey::Handle(calamity);
         let cost = self.calamity_classes.class(calamity).map_or(0, |c| c.cost);
         unit.complex.mPower >= cost
             && class.is_some_and(|ty| {

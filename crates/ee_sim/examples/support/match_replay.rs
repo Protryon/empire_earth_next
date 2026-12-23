@@ -699,7 +699,7 @@ fn ground_attack_rebinds_the_group_and_member_then_resumes_combat() -> io::Resul
     let (player, group) = replay.driver.store.inspect(|world| {
         let seat = world.player(WORKER.player().unwrap()).unwrap();
         assert!(!world.map().unwrap().terrain.is_valid_tile(9, 9));
-        (seat.as_handle(), seat.objects.mActiveGroup.map_or(0, ee_sim::ids::GroupId::to_raw))
+        (Some(seat.handle()), seat.objects.mActiveGroup.map_or(0, ee_sim::ids::GroupId::to_raw))
     });
     for (x, y) in [(9.5, 9.5), (-0.1, 5.5), (f32::NAN, 6.), (5.5, f32::INFINITY)] {
         ee_sim::units::ffi::unit_order(

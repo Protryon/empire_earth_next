@@ -3,7 +3,7 @@
 //! Other orders visit every eligible building and may enqueue five times.
 
 use crate::ids::PlayerHandle;
-use crate::units::host::{GroupRef, Host, PlayerRef, EE_UNIT_ID_NONE};
+use crate::units::host::{GroupRef, Host, EE_UNIT_ID_NONE};
 
 /// `kTechNone`
 const TECH_NONE: i32 = 100000;
@@ -55,7 +55,7 @@ impl Candidate {
 pub(super) trait ResearchRead {
     fn building(&mut self, id: u32) -> Option<i64>;
     fn members(&mut self, selection: GroupRef, ids: &mut Vec<u32>);
-    fn research_node(&mut self, player: PlayerRef, technology: i32) -> Option<ResearchNode>;
+    fn research_node(&mut self, player: Option<PlayerHandle>, technology: i32) -> Option<ResearchNode>;
     fn research_candidate(&mut self, unit: u32, building_type: i64) -> Candidate;
     fn unit_research_state(&mut self, unit: u32) -> (usize, i32, bool);
     fn alive(&mut self, unit: u32) -> bool;
@@ -69,7 +69,7 @@ pub(super) enum Selection {
 /// Membership and the clicked technology are fixed at issue time. The
 /// next candidate and any interruption depend on the most recent queue.
 pub(super) struct Research {
-    player: PlayerRef,
+    player: Option<PlayerHandle>,
     technology: i32,
     five: bool,
     start: Option<(Selection, u32)>,
@@ -97,7 +97,13 @@ impl Queue {
 }
 
 impl Research {
-    pub(super) fn new(player: PlayerRef, selection: Selection, building: u32, technology: i32, five: bool) -> Self {
+    pub(super) fn new(
+        player: Option<PlayerHandle>,
+        selection: Selection,
+        building: u32,
+        technology: i32,
+        five: bool,
+    ) -> Self {
         Self {
             player,
             technology,
@@ -174,7 +180,7 @@ impl Research {
 #[cfg(test)]
 fn research_technology(
     host: &mut super::host::tests::MockHost,
-    player: PlayerRef,
+    player: Option<PlayerHandle>,
     selection: GroupRef,
     building: u32,
     technology: i32,
@@ -201,8 +207,8 @@ mod tests {
     const B: u32 = 0x0100_0002;
     const C: u32 = 0x0100_0003;
 
-    fn r<T: From<usize>>(raw: usize) -> T {
-        raw.into()
+    fn r<T: crate::units::host::Numbered>(tag: usize) -> T {
+        T::numbered(tag)
     }
 
     fn unit(id: u32, unit_type: i64) -> EeUnitRecord {

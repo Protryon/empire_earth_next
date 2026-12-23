@@ -130,7 +130,7 @@ pub enum Output {
     /// result announcement. This is presentation only, never a network order.
     PlayerDeparture {
         slot: u32,
-        player: u64,
+        player: crate::ids::PlayerHandle,
     },
     /// Deliver before the corresponding saved result is committed.
     ResultAnnouncement {
@@ -345,7 +345,7 @@ impl crate::World {
     }
 
     #[cfg(not(test))]
-    pub(crate) fn announce_departure(&mut self, slot: u32, player: u64) {
+    pub(crate) fn announce_departure(&mut self, slot: u32, player: crate::ids::PlayerHandle) {
         self.outputs.push(Output::PlayerDeparture { slot, player });
     }
 
@@ -392,8 +392,8 @@ impl crate::World {
     }
 
     #[cfg(not(test))]
-    pub(crate) fn local_feedback(&mut self, player: u64, event: Output) {
-        if crate::units::player_units::Roster::Current.resolve(self) == player {
+    pub(crate) fn local_feedback(&mut self, player: Option<crate::ids::PlayerHandle>, event: Output) {
+        if crate::units::player_units::Roster::Current.resolve_key(self) == player {
             self.outputs.push(event);
         }
     }

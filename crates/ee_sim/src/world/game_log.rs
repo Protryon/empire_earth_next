@@ -207,8 +207,13 @@ impl GameLog {
     }
 
     /// Resolve the unit and attacker before removal. Neither handle survives the read.
-    pub(crate) fn unit_lost(&self, world: &crate::World, owner: u64, unit: u64) {
-        if !self.is_open() || owner == 0 || unit == 0 {
+    pub(crate) fn unit_lost(
+        &self,
+        world: &crate::World,
+        owner: Option<crate::ids::PlayerHandle>,
+        unit: crate::ids::UnitHandle,
+    ) {
+        if !self.is_open() {
             return;
         }
         let Some(player) = world.player_by_handle(owner) else { return };
@@ -371,12 +376,12 @@ mod tests {
         victim.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         victim.unit.mUnitClass = Some(ClassId::new(0));
         victim.complex.mLastAttacker = Some(attacker);
-        let (id, unit) = w.units_mut().insert(victim, false);
+        let (id, unit) = w.units_mut().insert_unit(victim, false);
         w.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
         w.shared.log.open.store(true, Ordering::SeqCst);
-        w.shared.log.unit_lost(&w, handle.raw_u64(), unit);
+        w.shared.log.unit_lost(&w, Some(handle), unit);
         w.units_mut().get_mut(id).unwrap().complex.mLastAttacker = None;
-        w.shared.log.unit_lost(&w, handle.raw_u64(), unit);
+        w.shared.log.unit_lost(&w, Some(handle), unit);
         let writer = &w.shared.log;
         let sample = writer.take(1);
         assert_eq!(sample.lost, [2, 0, 0]);

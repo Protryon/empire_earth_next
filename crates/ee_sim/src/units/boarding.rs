@@ -12,7 +12,7 @@
 use crate::ids::PlayerHandle;
 use crate::units::group::{in_formation_slot, world_unit};
 use crate::units::host::{
-    EeGoalSpec, GroupGoal, GroupRef, GroupStart, Host, LoadCarrier, LoadGoalRef, PlayerRef, EE_UNITS_LOAD_CAN_GARRISON,
+    EeGoalSpec, GroupGoal, GroupRef, GroupStart, Host, LoadCarrier, LoadGoalRef, EE_UNITS_LOAD_CAN_GARRISON,
     EE_UNITS_LOAD_MOVES, EE_UNITS_LOAD_TRANSPORT, EE_UNIT_ID_NONE,
 };
 use crate::units::rally::selected;
@@ -63,7 +63,7 @@ fn board(host: &mut impl Host, goal: LoadGoalRef, units: &[u32], sim_world: &mut
 /// false, 0)`, unqueued), prepares to move, goes to the player's pending groups and plans; else it is released.
 fn send_rejected(
     host: &mut impl Host,
-    player: PlayerRef,
+    player: Option<PlayerHandle>,
     rejected: &[u32],
     x: f32,
     y: f32,
@@ -105,7 +105,7 @@ fn send_rejected(
 /// sender hears "cannot garrison there" at the garrison's tile. The units that cannot garrison move to its tile.
 pub fn load_garrison(
     host: &mut impl Host,
-    player: PlayerRef,
+    player: Option<PlayerHandle>,
     selection: GroupRef,
     garrison_id: u32,
     sim_world: &mut crate::World,
@@ -176,7 +176,7 @@ pub fn load_garrison(
 /// hears the transport's acknowledgement.
 pub fn load_transport(
     host: &mut impl Host,
-    player: PlayerRef,
+    player: Option<PlayerHandle>,
     selection: GroupRef,
     transport_id: u32,
     passenger_id: i32,
@@ -251,8 +251,8 @@ mod tests {
     const B: u32 = 0x0100_0003;
     const C: u32 = 0x0100_0004;
 
-    fn r<T: From<usize>>(raw: usize) -> T {
-        raw.into()
+    fn r<T: crate::units::host::Numbered>(tag: usize) -> T {
+        T::numbered(tag)
     }
 
     fn unit(id: u32, domains: u8) -> EeUnitRecord {

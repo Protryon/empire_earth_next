@@ -664,11 +664,11 @@ pub fn ee_gamecpp_world_remove_player(
 pub(crate) fn publish_departure(
     owner: &crate::sim_world::WorldCell,
     id: u32,
-    player: u64,
+    player: PlayerHandle,
     sim_world: &mut ee_sim::World,
 ) {
     mark_options_out(id, sim_world);
-    notify_departure(owner, player as P, sim_world);
+    notify_departure(owner, player.raw(), sim_world);
 }
 
 fn notify_departure(owner: &crate::sim_world::WorldCell, pl: P, sim_world: &mut ee_sim::World) {

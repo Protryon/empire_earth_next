@@ -110,7 +110,7 @@ impl Orders {
             match std::mem::take(&mut self.resume) {
                 Resume::Next => {}
                 Resume::UpdateJit => {
-                    world.local_feedback(PlayerHandle::opt_u64(self.player()), Output::UpdateJit);
+                    world.local_feedback(self.player(), Output::UpdateJit);
                     return Some(Action::Publish);
                 }
                 Resume::SetPacked(done) => done.finish(world),
@@ -128,7 +128,7 @@ impl Orders {
                 Some(SelectedAction::Replace(request, packed)) => return Some(Action::Replace(request, packed)),
                 Some(SelectedAction::NoRoom) => self.no_room = true,
                 None if std::mem::take(&mut self.no_room) => {
-                    world.local_feedback(PlayerHandle::opt_u64(orders.player), Output::MayNotUnpack);
+                    world.local_feedback(orders.player, Output::MayNotUnpack);
                     return Some(Action::Publish);
                 }
                 None => return None,
@@ -149,13 +149,7 @@ impl Orders {
             }
             Action::Unit { player, group, order } => {
                 // No network message survives to receive created classes or path results.
-                crate::units::ffi::unit_order(
-                    owner,
-                    PlayerHandle::opt_u64(player),
-                    group.map_or(0, GroupId::to_raw),
-                    order,
-                    sim_world,
-                );
+                crate::units::ffi::unit_order(owner, player, group.map_or(0, GroupId::to_raw), order, sim_world);
             }
             Action::Delete(u) => {
                 let _ = UnitCommand::Kill.apply(owner, Some(u), sim_world);

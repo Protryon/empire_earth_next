@@ -1,6 +1,7 @@
 //! The dry host's log over the mock host (its reads): the words the C++ dry host wrote, in its order.
 
 use super::*;
+use crate::ids::PlayerHandle;
 use crate::units::host::tests::{Call, MockHost};
 use crate::units::host::ConstructionHost;
 
@@ -47,8 +48,8 @@ fn dry(units: &[u32]) -> DryHost<'static, MockHost> {
     DryHost::new(MockHost::default(), units, &())
 }
 
-fn player() -> PlayerRef {
-    PlayerRef(7)
+fn player() -> Option<PlayerHandle> {
+    Some(PlayerHandle::fixture(7))
 }
 
 #[test]
@@ -285,7 +286,10 @@ fn technology_and_caster_reads_preserve_capture_order_and_short_circuiting() {
     assert!(h.caster(player(), 8, 42, CastCheck::RejectedTarget, sim_world).is_none());
     assert!(!h.caster(player(), 8, 42, CastCheck::All, sim_world).unwrap().allowed());
     h.game.contains.push(3);
-    assert!(!h.caster(player(), 8, 42, CastCheck::Single(1), sim_world).unwrap().allowed());
+    assert!(!h
+        .caster(player(), 8, 42, CastCheck::Single(Some(crate::ids::CalamityClassHandle::fixture(1))), sim_world)
+        .unwrap()
+        .allowed());
     assert!(h.caster(player(), 8, 42, CastCheck::All, sim_world).unwrap().allowed());
     let (log, _) = h.finish();
     assert_eq!(
