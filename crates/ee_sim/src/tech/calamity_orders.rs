@@ -373,7 +373,7 @@ impl PreparedOrder {
                 if let Some(Spell { target, player, node, unit_type }) = spell {
                     player_kind::pay(owner, player, node, unit_type, 1., sim_world);
                     cu_misc::play_effect(&mut Game::for_owner(owner), Some(target), 0x138d, sim_world);
-                    ucp_people::game::play_effect(owner, Some(target), 0x138d, sim_world);
+                    ucp_people::game::play_effect(owner, target.raw_u64(), 0x138d, sim_world);
                 }
                 1
             }
@@ -384,8 +384,8 @@ impl PreparedOrder {
                     Special::Attack { target, .. } => (CombatOrder::Attack { target, flag: true }, true),
                     Special::Location(point) => (CombatOrder::ForcedMove(point), false),
                 };
-                command.assign(owner, crate::ids::UnitHandle::from_u64(actor), sim_world);
-                cu_body::special_order_action(owner, crate::ids::UnitHandle::from_u64(actor), attack, sim_world);
+                command.assign(owner, actor, sim_world);
+                cu_body::special_order_action(owner, actor, attack, sim_world);
                 7
             }
         }

@@ -711,7 +711,7 @@ impl AreaRecords {
         variant: AreaVariant,
         sim_world: &mut crate::World,
     ) -> Option<AreaEffectHandle> {
-        self.install_at(session, crate::units::step::StepUnit::Handle(unit.raw_u64()), variant, sim_world)
+        self.install_at(session, crate::units::step::StepUnit::Handle(Some(unit)), variant, sim_world)
             .map(|(_, effect)| effect)
     }
 

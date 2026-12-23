@@ -2347,7 +2347,12 @@ impl Completion {
                     Some((ctx, part)) => crate::cp::player_game::unit_completed_in(owner, ctx, part, sim_world),
                     None => {
                         if let Some(player) = player {
-                            super::player_kind::own_unit_completed(owner, player, self.part, sim_world);
+                            super::player_kind::own_unit_completed(
+                                owner,
+                                player,
+                                UnitHandle::opt_u64(self.part),
+                                sim_world,
+                            );
                         }
                     }
                 },

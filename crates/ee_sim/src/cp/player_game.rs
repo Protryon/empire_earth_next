@@ -1683,8 +1683,16 @@ impl<'t> Update<'t> {
                 }
                 host.edit(|world| self.finish_engine(world));
             }
-            ops::TurnAction::Kill(unit) => host
-                .edit(|world| crate::units::unit_calls::game::kill_for(scripts.owner, unit, true, false, false, world)),
+            ops::TurnAction::Kill(unit) => host.edit(|world| {
+                crate::units::unit_calls::game::kill_for(
+                    scripts.owner,
+                    UnitHandle::opt_u64(unit),
+                    true,
+                    false,
+                    false,
+                    world,
+                )
+            }),
             ops::TurnAction::Release(unit) => {
                 host.edit(|world| crate::units::cu_fwd_view::release_unit_ref_in(scripts.owner, unit, world))
             }

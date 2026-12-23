@@ -313,7 +313,7 @@ pub(super) fn stop(step: &mut UnitSpell<'_>, complex: UnitHandle, sim_world: &mu
     );
     if let Some((unit @ Some(_), action)) = next {
         cu_body::start_action(&mut Game::for_owner(owner), unit, action as i64, sim_world);
-        uck_kinds::game::current_action(owner, unit, false, sim_world);
+        uck_kinds::game::current_action(owner, UnitHandle::opt_u64(unit), false, sim_world);
     }
     destroy_effect(step, sim_world);
 }
