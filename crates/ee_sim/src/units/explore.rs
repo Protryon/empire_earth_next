@@ -621,7 +621,6 @@ pub fn body(
         }
         (GoalAction::Checksum, _) => return host.search_state(goal, sim_world).checksum(),
         (GoalAction::Dump, _) => dump(goal, host, sim_world),
-        (GoalAction::DebugText, _) => host.append("Exploring"),
         (GoalAction::Location | GoalAction::Destination, _) => {
             let tile = host.search_state(goal, sim_world).tile();
             return ExploreRead::Location { tile, tell_group: op == GoalAction::Destination }
@@ -862,7 +861,6 @@ mod tests {
         fn append(&mut self, t: &str) {
             self.text.push_str(t);
         }
-        fn append_class_name(&mut self, _u: UnitHandle, _sim_world: &crate::World) {}
     }
 
     impl ExploreHost for World {
@@ -1279,9 +1277,6 @@ mod tests {
              OUT OF SYNCH DUMP:  EEUGExplore No NonVisible Areas flag 0\n"
         );
         let mut io = EeUnitsGoalIo::default();
-        w.text.clear();
-        body(GoalAction::DebugText, goal, GoalArgs::None, &mut io, &mut w, sim_world);
-        assert_eq!(w.text, "Exploring");
         body(GoalAction::Location, goal, GoalArgs::None, &mut io, &mut w, sim_world);
         assert_eq!(io.f[..3], [11.0, -12.0, 1.0]);
         body(GoalAction::ExploreTile, goal, GoalArgs::None, &mut io, &mut w, sim_world);

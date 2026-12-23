@@ -784,7 +784,6 @@ impl GoalOrder {
                         | GoalAction::Checksum
                         | GoalAction::Dump
                         | GoalAction::DebugLine
-                        | GoalAction::DebugText
                         | GoalAction::Location
                         | GoalAction::Destination
                         | GoalAction::Start

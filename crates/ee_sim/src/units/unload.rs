@@ -491,16 +491,6 @@ fn debug_line(state: &mut impl UnloadState, goal: GoalId, host: &mut dyn UnloadH
     host.append(&format!(" (transport id {id}, pointx {} pointy {}):", u.destination.0, u.destination.1));
 }
 
-/// `GetDebugText`: "UnLoad Transport", the transport's class name and the unload tile.
-fn debug_text(state: &mut impl UnloadState, goal: GoalId, host: &mut dyn UnloadHost, sim_world: &crate::World) {
-    let u = state.get(goal, sim_world);
-    host.append("UnLoad Transport\n Transport:");
-    if let Held::Object(t) = u.transport {
-        host.append_class_name(t, sim_world);
-    }
-    host.append(&format!("  at({},{}):", u.destination.0, u.destination.1));
-}
-
 /// `U2DPoint<long>::Save`
 fn save_tile(t: Tile, host: &mut dyn UnloadHost) -> i32 {
     if !host.file_open() {
@@ -637,7 +627,6 @@ fn body_with(
         (GoalAction::Checksum, _) => return checksum(state, goal, host, sim_world),
         (GoalAction::Dump, _) => dump(state, goal, host, sim_world),
         (GoalAction::DebugLine, _) => debug_line(state, goal, host, sim_world),
-        (GoalAction::DebugText, _) => debug_text(state, goal, host, sim_world),
         (GoalAction::Location | GoalAction::Destination, _) => {
             let u = state.get(goal, sim_world);
             // the destination is where the transport stops (no group is told), the location the unload tile
@@ -819,9 +808,6 @@ mod tests {
         }
         fn append(&mut self, t: &str) {
             self.text.push_str(t);
-        }
-        fn append_class_name(&mut self, u: UnitHandle, _sim_world: &crate::World) {
-            self.text.push_str(&format!("class of {u:x}"));
         }
     }
 
@@ -1121,11 +1107,7 @@ mod tests {
         );
         w.text.clear();
         debug_line(&mut sim, goal, &mut w, sim_world);
-        debug_text(&mut sim, goal, &mut w, sim_world);
-        assert_eq!(
-            w.text,
-            "unloadtransport (transport id 119, pointx -4 pointy 5):UnLoad Transport\n Transport:class of 7700  at(-4,5):"
-        );
+        assert_eq!(w.text, "unloadtransport (transport id 119, pointx -4 pointy 5):");
         destroy(&mut sim, goal, &mut w, sim_world);
         destroy(&mut sim, copy, &mut w, sim_world);
     }

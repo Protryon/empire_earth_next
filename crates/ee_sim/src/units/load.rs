@@ -1177,33 +1177,6 @@ pub fn debug_line(goal: GoalId, host: &mut dyn LoadHost, sim_world: &crate::Worl
     host.append(if garrison { "Load Garrison" } else { "Load Transport" });
 }
 
-/// `GetDebugText`: the class's header, the container, the passengers, the tiles and the distance (the base's own
-/// header was formatted, never appended).
-pub fn debug_text(goal: GoalId, host: &mut dyn LoadHost, sim_world: &crate::World) {
-    let Some(l) = state(host, goal, sim_world) else { return };
-    host.append(if l.garrison() { "Load Garrison - Part of:" } else { "Load Transport. Part of " });
-    if let Held::Object(c) = l.container {
-        host.append("Container: ");
-        host.append_class_name(c, sim_world);
-        let (x, y) = host.unit_tile(c, sim_world);
-        host.append(&format!(", ({x},{y})\n"));
-    }
-    host.append(&format!("Passengers: {}\n", l.units.len()));
-    for u in &l.units {
-        host.append_class_name(*u, sim_world);
-        let (x, y) = host.unit_tile(*u, sim_world);
-        host.append(&format!(" at {x},{y}\n"));
-    }
-    host.append(&format!(
-        "ContainerRendezvous:({},{})\nLoadableUnitRendezvous:({},{})\nMinLoadingDistance:{:.4}\n",
-        l.container_tile.0,
-        l.container_tile.1,
-        l.unit_tile.0,
-        l.unit_tile.1,
-        f64::from(l.distance)
-    ));
-}
-
 /// `U2DPoint<long>::Save`
 fn save_tile(t: Tile, host: &mut dyn LoadHost) -> i32 {
     if !host.file_open() {
@@ -1502,7 +1475,6 @@ pub fn body(
 
         (GoalAction::Dump, _) => dump(goal, host, sim_world),
         (GoalAction::DebugLine, _) => debug_line(goal, host, sim_world),
-        (GoalAction::DebugText, _) => debug_text(goal, host, sim_world),
 
         (GoalAction::Destination, Some(unit)) => {
             let mut out = [io.f[0], io.f[1], io.f[2]];
@@ -1671,9 +1643,6 @@ mod tests {
         }
         fn append(&mut self, t: &str) {
             self.text.push_str(t);
-        }
-        fn append_class_name(&mut self, u: UnitHandle, _sim_world: &crate::World) {
-            self.text.push_str(&format!("class{u:x}"));
         }
     }
 
@@ -2120,13 +2089,7 @@ mod tests {
         assert_eq!(checksum(g, &mut w, sim_world), i64::from(want as i32));
         w.text.clear();
         debug_line(g, &mut w, sim_world);
-        debug_text(g, &mut w, sim_world);
-        assert_eq!(
-            w.text,
-            "Load GarrisonLoad Garrison - Part of:Container: classc00, (12,10)\nPassengers: 3\nclass100 at 10,10\n\
-             class200 at 11,10\nclass300 at 40,10\nContainerRendezvous:(12,10)\nLoadableUnitRendezvous:(12,10)\n\
-             MinLoadingDistance:12.9600\n"
-        );
+        assert_eq!(w.text, "Load Garrison");
         w.text.clear();
         dump(g, &mut w, sim_world);
         assert!(w.text.starts_with(

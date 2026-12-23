@@ -271,20 +271,6 @@ pub fn debug_line(goal: GoalId, host: &mut dyn LocationHost, sim_world: &crate::
     host.append(&format!("loc {lx:.2},{ly:.2},{lz:.2}: auto({})", i32::from(x.auto_waypoint)));
 }
 
-/// `GetDebugText`: the location, auto-waypoint flag, yaw, attack move (not forced) and facing flag.
-pub fn debug_text(goal: GoalId, host: &mut dyn LocationHost, sim_world: &crate::World) {
-    let x = state(host, goal, sim_world);
-    let [lx, ly, lz] = x.location.map(f64::from);
-    let tf = |b: bool| if b { "true" } else { "false" };
-    host.append(&format!(
-        "Location: {lx:.2},{ly:.2},{lz:.2}\nAutoWaypoint:{}\nYaw:{:.4}\nAttackMove:{}\nShouldFace:{}\n",
-        tf(x.auto_waypoint),
-        f64::from(x.yaw),
-        tf(!x.forced_move),
-        tf(x.should_face)
-    ));
-}
-
 /// `FaceYaw`: whether the unit already faces the goal's yaw (within one degree); if so, it is turned to that yaw
 /// exactly (its transformation's orientation set, the position kept, its tiles updated).
 pub fn face_yaw(goal: GoalId, unit: UnitHandle, host: &mut dyn LocationHost, sim_world: &mut crate::World) -> bool {
@@ -574,7 +560,6 @@ pub fn body(
         (GoalAction::Checksum, _) => return checksum_of(state(host, goal, sim_world)),
         (GoalAction::Dump, _) => dump(goal, host, sim_world),
         (GoalAction::DebugLine, _) => debug_line(goal, host, sim_world),
-        (GoalAction::DebugText, _) => debug_text(goal, host, sim_world),
         (GoalAction::StartAction, _) => return ACTION_PREPARE_TO_MOVE,
         (GoalAction::Save, _) => return i64::from(save(goal, host, sim_world)),
         (GoalAction::Load, _) => return i64::from(load(goal, major, minor, host, sim_world)),

@@ -291,7 +291,6 @@ fn live_goal_diagnostics_preserve_unanswered_read_defaults() {
     let owner = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new()));
     let mut host = TableHost(&table, &owner);
     assert_eq!(host.text_id(UnitHandle::from_raw(0x100), &crate::World::new()), 0);
-    assert_eq!(host.text_tile(UnitHandle::from_raw(0x100)), (0, 0));
     assert_eq!(host.text_health(UnitHandle::from_raw(0x100)), 0);
 }
 

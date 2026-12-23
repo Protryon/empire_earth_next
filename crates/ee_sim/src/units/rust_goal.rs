@@ -270,7 +270,6 @@ pub trait GoalHost {
     fn read_bool(&mut self, value: &mut bool) -> i32;
     /// text onto the debug text or the out-of-synch dump; a unit's class name (`mUnitClass->mName`)
     fn append(&mut self, text: &str);
-    fn append_class_name(&mut self, unit: UnitHandle, sim_world: &crate::World);
 }
 
 /// `kTriggerUnitFacingNotRequired`: the base goal's one trigger
@@ -906,10 +905,6 @@ impl GoalHost for OpHost<'_> {
     }
     fn append(&mut self, text: &str) {
         self.host.append(text);
-    }
-    fn append_class_name(&mut self, unit: UnitHandle, sim_world: &crate::World) {
-        let _ =
-            super::rec::with_unit_class_in(self.owner, unit, |_, class| self.host.append(class.name_str()), sim_world);
     }
 }
 
@@ -2575,7 +2570,6 @@ pub enum GoalAction {
     Dump,
     Checksum,
     DebugLine,
-    DebugText,
     /// `io.f`: the location
     Location,
     /// `a`: the unit; `io.f`: the destination (the unit's active group told)

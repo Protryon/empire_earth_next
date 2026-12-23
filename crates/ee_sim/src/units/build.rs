@@ -1680,17 +1680,6 @@ pub fn debug_line(goal: GoalId, host: &mut dyn BuildHost, sim_world: &crate::Wor
     ));
 }
 
-/// `GetDebugText`: the site's tile, the building's name and the builder-counted flag.
-pub fn debug_text(goal: GoalId, host: &mut dyn BuildHost, sim_world: &crate::World) {
-    let b = state(host, goal, sim_world);
-    host.append(&format!("BuildRepair: at {},{}\nObject:", um_floor(b.location[0]), um_floor(b.location[1])));
-    match b.target {
-        Held::Object(t) => host.append_class_name(t, sim_world),
-        _ => host.append("None"),
-    }
-    host.append(&format!("\nConstructionWorkerCountIncremented:{}\n", flag(b.worker_counted)));
-}
-
 fn save_point(p: [f32; 3], host: &mut dyn BuildHost) -> i32 {
     if !host.file_open() {
         return 4;
@@ -1868,7 +1857,6 @@ pub fn body(
         (GoalAction::Checksum, _) => return checksum(goal, host, sim_world),
         (GoalAction::Dump, _) => dump(goal, host, sim_world),
         (GoalAction::DebugLine, _) => debug_line(goal, host, sim_world),
-        (GoalAction::DebugText, _) => debug_text(goal, host, sim_world),
         (GoalAction::StartAction, _) => return ACTION_MOVE_TO_REPAIR_SITE,
         (GoalAction::MaxPathAttempts, _) => return 3,
         (GoalAction::Suits, Some(unit)) => return i64::from(suits(unit, host, sim_world)),
@@ -2047,9 +2035,6 @@ pub(crate) mod tests {
         }
         fn append(&mut self, t: &str) {
             self.text.push_str(t);
-        }
-        fn append_class_name(&mut self, _u: UnitHandle, _sim_world: &crate::World) {
-            self.text.push_str("House");
         }
     }
 
@@ -2515,9 +2500,6 @@ pub(crate) mod tests {
         assert_eq!(w.refs[&B], 2);
         debug_line(g, &mut w, sim_world);
         assert_eq!(w.text, "build at 10,20, obj 11 (false):");
-        w.text.clear();
-        debug_text(g, &mut w, sim_world);
-        assert_eq!(w.text, "BuildRepair: at 10,20\nObject:House\nConstructionWorkerCountIncremented:false\n");
         w.text.clear();
         dump(g, &mut w, sim_world);
         assert!(w

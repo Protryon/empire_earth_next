@@ -83,12 +83,7 @@ fn needs_snapshot(kind: u8, op: GoalAction) -> bool {
     is_read(op)
         || matches!(
             op,
-            GoalAction::Save
-                | GoalAction::Load
-                | GoalAction::DebugText
-                | GoalAction::DebugLine
-                | GoalAction::Dump
-                | GoalAction::Suits
+            GoalAction::Save | GoalAction::Load | GoalAction::DebugLine | GoalAction::Dump | GoalAction::Suits
         )
         || (op == GoalAction::Destroy && kind == GOAL_HEAL_UNIT)
         || (op == GoalAction::Destination && kind == GOAL_ATTACK_GROUND)
@@ -251,9 +246,6 @@ impl<H: GoalHost + ?Sized> TextHost<'_, H> {
     fn name(&mut self, unit: Option<UnitHandle>, sim_world: &crate::World) -> String {
         self.host.description(unit, sim_world).0
     }
-    fn tile(&mut self, unit: Option<UnitHandle>) -> (i32, i32) {
-        self.host.text_tile(unit)
-    }
     fn hit_points(&mut self, unit: Option<UnitHandle>) -> i32 {
         self.host.text_health(unit)
     }
@@ -269,8 +261,7 @@ fn ground_text<H: GoalHost + ?Sized>(op: GoalAction, target: [u32; 3], h: &mut T
             f64::from(t[1]),
             f64::from(t[2])
         ),
-        GoalAction::DebugLine => format!(" attack grnd {:.2},{:.2}:", f64::from(t[0]), f64::from(t[1])),
-        _ => format!("Attack Ground {:.2},{:.2}\n", f64::from(t[0]), f64::from(t[1])),
+        _ => format!(" attack grnd {:.2},{:.2}:", f64::from(t[0]), f64::from(t[1])),
     };
     append(h, &text);
 }
@@ -311,32 +302,12 @@ fn attack_text<H: GoalHost + ?Sized>(
             );
             append(h, &format!("EEUGAttackUnit::DumpOOSInformation - Is this a convert goal? {:2}\n", a.convert != 0));
         }
-        GoalAction::DebugLine => {
+        _ => {
             append(h, "attack");
             if a.target.is_some() {
                 let (id, hp) = (h.id(a.target, sim_world), h.hit_points(a.target));
                 append(h, &format!(" unit (uid {}, hp {}):", id & 0xff_ffff, hp));
             }
-        }
-        _ => {
-            append(h, "Attack\n");
-            if a.target.is_none() {
-                return;
-            }
-            let (name, max) = h.host.description(a.target, sim_world);
-            let (tile, hp) = (h.tile(a.target), h.hit_points(a.target));
-            append(
-                h,
-                &format!(
-                    "Target Unit: {} at ({},{})\nTarget Health: {}/{} ({:.2}%)\n",
-                    name,
-                    tile.0,
-                    tile.1,
-                    hp,
-                    max,
-                    f64::from(hp as f32 / max as f32)
-                ),
-            );
         }
     }
 }
@@ -368,34 +339,9 @@ fn heal_text<H: GoalHost + ?Sized>(
                 ),
             );
         }
-        GoalAction::DebugLine => {
+        _ => {
             let l = floats(x.location);
             append(h, &format!("loc {:.2},{:.2},{:.2}: auto(0)", f64::from(l[0]), f64::from(l[1]), f64::from(l[2])));
-        }
-        _ => {
-            append(
-                h, "Heal
-",
-            );
-            if x.target.is_none() {
-                return;
-            }
-            let (name, max) = h.host.description(x.target, sim_world);
-            let (tile, hp) = (h.tile(x.target), h.hit_points(x.target));
-            append(
-                h,
-                &format!(
-                    "Target Unit: {} at ({},{})
-Target Health: {}/{} ({:.2}%)
-",
-                    name,
-                    tile.0,
-                    tile.1,
-                    hp,
-                    max,
-                    f64::from(100.0f32 * hp as f32 / max as f32)
-                ),
-            );
         }
     }
 }

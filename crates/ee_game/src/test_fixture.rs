@@ -31,7 +31,6 @@ pub fn fixture_direct(
     c: &mut EeFixtureCall,
     sim_world: &mut ee_sim::World,
 ) -> Option<i64> {
-
     use gc::records as rec;
     use EeFixtureOp as Op;
 

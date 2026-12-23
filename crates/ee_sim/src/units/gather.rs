@@ -1149,25 +1149,6 @@ pub fn debug_line(goal: GoalId, host: &mut dyn GatherHost, sim_world: &crate::Wo
     host.append(":");
 }
 
-/// `GetDebugText`: "Gathering" or "Dropping Off", the resource's name and tile (its type and amount when gathering).
-pub fn debug_text(goal: GoalId, host: &mut dyn GatherHost, sim_world: &crate::World) {
-    let g = state(host, goal, sim_world);
-    host.append(if g.gathering { "Gathering\n" } else { "Dropping Off\n" });
-    if let Held::Object(r) = g.resource {
-        let u = host.build_unit(Some(r), sim_world);
-        host.append("Unit: ");
-        host.append_class_name(r, sim_world);
-        if g.gathering {
-            host.append(&format!(
-                " at ({},{})\nType:{}\nAmount:{}\n",
-                u.tile_x, u.tile_y, u.resource_type, u.resource_amount
-            ));
-        } else {
-            host.append(&format!(" at ({},{})\n", u.tile_x, u.tile_y));
-        }
-    }
-}
-
 fn save_point(p: [f32; 3], host: &mut dyn GatherHost) -> i32 {
     if !host.file_open() {
         return 4;
@@ -1382,7 +1363,6 @@ pub fn body(
         (GoalAction::Checksum, _) => return checksum(goal, host, sim_world),
         (GoalAction::Dump, _) => dump(goal, host, sim_world),
         (GoalAction::DebugLine, _) => debug_line(goal, host, sim_world),
-        (GoalAction::DebugText, _) => debug_text(goal, host, sim_world),
         (GoalAction::Destination, Some(unit)) => {
             let mut out = [io.f[0], io.f[1], io.f[2]];
             destination(goal, unit, &mut out, host, sim_world);
@@ -1859,9 +1839,6 @@ mod tests {
         assert_eq!(w.refs[&R], 2);
         debug_line(g, &mut w, sim_world);
         assert_eq!(w.text, "gather(uid 3, at 5,6, type 4, amount 40):");
-        w.text.clear();
-        debug_text(g, &mut w, sim_world);
-        assert_eq!(w.text, "Gathering\nUnit: House at (5,6)\nType:4\nAmount:40\n");
         w.text.clear();
         dump(g, &mut w, sim_world);
         assert!(w.text.starts_with("OUT OF SYNCH DUMP:  EEUGGather - Waiting Area X: 5.000000\n"));

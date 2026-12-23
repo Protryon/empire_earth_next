@@ -151,9 +151,6 @@ pub trait GoalHost {
     fn text_id(&mut self, _unit: Option<UnitHandle>, _world: &crate::World) -> u32 {
         0
     }
-    fn text_tile(&mut self, _unit: Option<UnitHandle>) -> (i32, i32) {
-        (0, 0)
-    }
     fn text_health(&mut self, _unit: Option<UnitHandle>) -> i32 {
         0
     }
