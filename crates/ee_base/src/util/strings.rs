@@ -210,13 +210,18 @@ mod tests {
 
     #[test]
     fn english_matches_the_original_table() {
+        assert_eq!(catalog().strings.range(..=33180).count(), 3776);
+        // The scenario editor's undo and redo are gone. With their two words the table is the original's.
+        let mut table = catalog().strings.clone();
+        for (id, text) in [(20506, "UNDO"), (20507, "REDO")] {
+            assert_eq!(table.insert(id, text.into()), None);
+        }
         let mut h: u64 = 0xcbf2_9ce4_8422_2325;
-        for (&id, text) in catalog().strings.range(..=33180) {
+        for (&id, text) in table.range(..=33180) {
             for b in id.to_le_bytes().into_iter().chain(text.bytes()).chain([0]) {
                 h = (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3);
             }
         }
-        assert_eq!(catalog().strings.range(..=33180).count(), 3778);
         assert_eq!(h, 0x01e7_0e77_a32c_ccd2);
         assert_eq!(resource_strings_language(), 0x409);
         assert_eq!(resource_string(8556), Some("The player\u{2019}s current game status"));

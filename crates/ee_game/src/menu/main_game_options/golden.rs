@@ -253,10 +253,11 @@ fn golden_main_game_options() {
             "hotkey" => w.hot_key,
             "close" => Some(OptionsEvent::Close),
             "intro" => Some(OptionsEvent::DisplayIntro),
-            "posted" => {
-                let MenuEvent::Options(event) = w.posted.pop_front().unwrap() else { panic!("case {n}") };
-                Some(event)
-            }
+            // another screen's event is only taken off the queue
+            "posted" => match w.posted.pop_front().unwrap() {
+                MenuEvent::Options(event) => Some(event),
+                _ => None,
+            },
             "yes" => {
                 let yes = w.yes.take().unwrap();
                 dispatch(&mut w, &state, yes, sim_world);
