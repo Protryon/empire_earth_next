@@ -10,9 +10,8 @@ use iced_widget::{button, column, container, scrollable, Space, Stack};
 use super::theme::{self, DESIGN};
 use super::toolkit_text::{self, Align, FontCache, TextLayout};
 use super::ui_db::{ScreenFonts, UiDb};
-use crate::menu::custom_campaign::{
-    Command, CC_DESCRIPTION, EE_SCREENS_CC_CANCEL, EE_SCREENS_CC_OK, EE_SCREENS_CC_SELECT,
-};
+use crate::menu::custom_campaign::{Command, CC_DESCRIPTION};
+use crate::menu::menu_event::MenuEvent;
 
 /// Form ID (`dbuiforms.csv`, `choose_custom_campaign_form`).
 pub const FORM_CUSTOM_CAMPAIGN: u32 = 34;
@@ -20,10 +19,10 @@ pub const FORM_CUSTOM_CAMPAIGN: u32 = 34;
 pub const CTL_CAMPAIGN_LIST: u32 = 2;
 
 /// The screen event of form 34's control `control` (the fixture's `click 34 n`), if it has one.
-pub(crate) fn control_event(control: u32) -> Option<u32> {
+pub(crate) fn control_event(control: u32) -> Option<Command> {
     match control {
-        CTL_CANCEL => Some(EE_SCREENS_CC_CANCEL),
-        CTL_OK => Some(EE_SCREENS_CC_OK),
+        CTL_CANCEL => Some(Command::Cancel),
+        CTL_OK => Some(Command::Accept),
         _ => None,
     }
 }
@@ -73,9 +72,10 @@ impl Action {
     /// Update the screen model and return the one event to run before the next action in the batch.
     pub(super) fn apply(self, model: &mut super::nav::Model) -> Option<Command> {
         match self {
-            Self::SelectCampaign(line) => {
-                model.list_select(CTL_CAMPAIGN_LIST, line, true).and_then(|event| Command::decode(event.number()))
-            }
+            Self::SelectCampaign(line) => match model.list_select(CTL_CAMPAIGN_LIST, line, true) {
+                Some(MenuEvent::CustomCampaign(command)) => Some(command),
+                _ => None,
+            },
             Self::Accept => Some(Command::Accept),
             Self::Cancel => Some(Command::Cancel),
         }
@@ -403,9 +403,6 @@ impl CustomCampaignDialog {
         Stack::with_children(layers).width(Length::Fill).height(Length::Fill).into()
     }
 }
-
-/// The custom campaign selection event (`EE_SCREENS_CC_SELECT`).
-pub const EVENT_SELECT: u32 = EE_SCREENS_CC_SELECT;
 
 #[cfg(test)]
 #[path = "custom_campaign_tests.rs"]

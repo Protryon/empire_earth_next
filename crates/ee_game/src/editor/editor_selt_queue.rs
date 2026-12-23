@@ -1,11 +1,11 @@
 //! One FIFO per load worker. Only the worker holds the receiving end, and every flush has its own reply channel.
-use std::sync::{mpsc, Arc, Mutex, MutexGuard};
+use std::sync::{mpsc, Arc};
 
 use super::LoadJob;
 
 /// The sending end of one load worker's queue.
 #[derive(Clone, Debug)]
-pub(crate) struct Loader(Arc<Mutex<Option<mpsc::Sender<Command>>>>);
+pub(crate) struct Loader(Arc<mpsc::Sender<Command>>);
 
 impl PartialEq for Loader {
     fn eq(&self, other: &Self) -> bool {
@@ -19,54 +19,31 @@ pub(crate) enum Command {
     Barrier(mpsc::Sender<()>),
 }
 
-pub(crate) struct Inbox {
-    loader: Loader,
-    messages: mpsc::Receiver<Command>,
+/// The worker's end. What is still queued goes with it, and a later post returns its command.
+pub(crate) struct Inbox(mpsc::Receiver<Command>);
+
+/// The two ends of a new queue.
+pub(crate) fn open() -> (Loader, Inbox) {
+    let (sender, messages) = mpsc::channel();
+    (Loader(Arc::new(sender)), Inbox(messages))
 }
 
 impl Inbox {
-    pub(crate) fn new() -> Self {
-        let (sender, messages) = mpsc::channel();
-        Self { loader: Loader(Arc::new(Mutex::new(Some(sender)))), messages }
-    }
-
-    pub(crate) fn loader(&self) -> Loader {
-        self.loader.clone()
-    }
-
-    /// The next command, waited for. `None` once the inbox is closed and empty.
+    /// The next command, waited for. `None` once nobody can send one any more.
     pub(crate) fn wait(&self) -> Option<Command> {
-        self.messages.recv().ok()
+        self.0.recv().ok()
     }
 
+    #[cfg(test)]
     pub(crate) fn receive(&self) -> Option<Command> {
-        self.messages.try_recv().ok()
-    }
-
-    /// Remove the sender before draining any references still in the queue.
-    /// A concurrent post either gets drained or returns its payload to the caller.
-    pub(crate) fn close(&self) {
-        self.loader.sender().take();
-    }
-}
-
-impl Drop for Inbox {
-    fn drop(&mut self) {
-        self.close();
+        self.0.try_recv().ok()
     }
 }
 
 impl Loader {
-    fn sender(&self) -> MutexGuard<'_, Option<mpsc::Sender<Command>>> {
-        self.0.lock().unwrap_or_else(|e| e.into_inner())
-    }
-
     /// Post `item`, or give it back when the worker takes no more.
     pub(crate) fn send(&self, item: Command) -> Result<(), Command> {
-        // Held for the post: the worker drains its queue after it has closed it.
-        let sender = self.sender();
-        let Some(sender) = &*sender else { return Err(item) };
-        sender.send(item).map_err(|err| err.0)
+        self.0.send(item).map_err(|err| err.0)
     }
 
     /// Wait until the worker has done everything posted so far, or has ended.
@@ -83,27 +60,39 @@ impl Loader {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::commands::game_actions::ActionKind;
+    use crate::gamecpp::game_actions_cpp_host::GameAction;
 
     #[test]
     fn a_closed_queue_returns_the_message_to_its_owner() {
-        let old = Inbox::new();
-        let loader = old.loader();
+        let (loader, old) = open();
         let event = crate::ui_runtime::game_event::UiEvent::numbered(7);
-        loader.send(Command::Job(LoadJob::PostEvent(event.clone()))).unwrap();
-        old.close();
-        let next = Inbox::new();
-        assert_ne!(loader, next.loader());
-        let stale = loader.send(Command::Job(LoadJob::ShowLoaded(8)));
-        assert!(matches!(stale, Err(Command::Job(LoadJob::ShowLoaded(8)))));
+        for _ in 0..2 {
+            loader.send(Command::Job(LoadJob::PostEvent(event.clone()))).unwrap();
+        }
         assert!(matches!(old.receive(), Some(Command::Job(LoadJob::PostEvent(e))) if e == event));
-        assert!(old.receive().is_none() && next.receive().is_none());
+        drop(old);
+        assert_eq!(event.holders(), 1);
+        let (other, next) = open();
+        assert_ne!(loader, other);
+        let load = GameAction::new(ActionKind::ResetPlayers);
+        let held = load.handle();
+        let stale = loader.send(Command::Job(LoadJob::ShowLoaded(load)));
+        assert!(matches!(stale, Err(Command::Job(LoadJob::ShowLoaded(load))) if load.handle() == held));
+        assert!(next.receive().is_none());
         loader.drain();
     }
 
     #[test]
+    fn a_worker_without_senders_ends() {
+        let (loader, inbox) = open();
+        drop(loader);
+        assert!(inbox.wait().is_none());
+    }
+
+    #[test]
     fn concurrent_barriers_get_independent_replies_and_shutdown_cancels_waiters() {
-        let inbox = Inbox::new();
-        let loader = inbox.loader();
+        let (loader, inbox) = open();
         let (a, ack_a) = mpsc::channel();
         let (b, ack_b) = mpsc::channel();
         loader.send(Command::Barrier(a)).unwrap();

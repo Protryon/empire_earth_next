@@ -1,0 +1,30 @@
+--- a/classic_lua/econ.lua
++++ b/classic_lua/econ.lua
+@@ -979,4 +979,14 @@
+
+ -- AssignGatherers: every 10 s
++local function watch_boat(memory, b, dock, fish)
++    local pos = ai.tile(b.x, b.y)
++    local dest = ai.tile(fish.x, fish.y)
++    local home = ai.tile(dock.x, dock.y)
++    local ok = R.send_to_gather(memory, b.id, fish)
++    print(string.format("classic_lua fish.trip boat=%d pos=%d,%d sea=%d action=%s target=%d dock=%d berth=%d,%d coast=%d fish=%d site=%d,%d water=%d left=%d ok=%d",
++        b.id, b.x, b.y, (pos and pos.sea) or -1, b.action or "-", b.target or -1, dock.id, dock.x, dock.y,
++        (home and home.sea) or -1, fish.id, fish.x, fish.y, (dest and dest.sea) or -1, fish.amount or -1, ok and 1 or 0))
++end
++
+ local function assign_gatherers(view, memory)
+     release_boats(view, memory)
+@@ -1135,5 +1145,5 @@
+                                 break
+                             end
+-                            R.send_to_gather(memory, b.id, fish)
++                            watch_boat(memory, b, dock, fish)
+                             b.sent = true
+                         end
+@@ -1209,4 +1219,4 @@
+             if fish ~= nil then
+-                R.send_to_gather(memory, b.id, fish)
++                watch_boat(memory, b, dock, fish)
+             elseif b.action == "idle" then
+                 -- New (AI_RESEARCH 8.89; DEVIATION, fog): no fish known, the boat explores the water (the scout)

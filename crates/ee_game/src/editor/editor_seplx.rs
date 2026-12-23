@@ -6,6 +6,7 @@
 use crate::editor::editor_players::civs::Catalog;
 use crate::editor::editor_players::*;
 use crate::hud::hud_direct::resource_string;
+use ee_sim::ids::PlayerId;
 
 /// The strings (ee/EEStringIDs.h; EESERBUnitTypes.cpp asserts them).
 pub const EE_SCREENS_SEPX_IDS_NONE: i64 = 13001;
@@ -19,10 +20,10 @@ pub const EE_SCREENS_SEPX_IDS_UNIT_FAMILY_FIRST: i64 = 31951;
 pub(crate) trait CivHost {
     /// The players' own civilization files, without their extension, in the folder's order.
     fn custom_files(&mut self) -> Vec<Vec<u8>>;
-    fn file(&self, player: u32, sim_world: &ee_sim::World) -> Vec<u8>;
-    fn set_file(&mut self, player: u32, file: &[u8], sim_world: &mut ee_sim::World);
+    fn file(&self, player: PlayerId, sim_world: &ee_sim::World) -> Vec<u8>;
+    fn set_file(&mut self, player: PlayerId, file: &[u8], sim_world: &mut ee_sim::World);
     /// Apply the player's civilization file to its technology tree.
-    fn apply_file(&mut self, player: u32, sim_world: &mut ee_sim::World);
+    fn apply_file(&mut self, player: PlayerId, sim_world: &mut ee_sim::World);
 }
 
 /// `gResource->GetString(id, out)`: the string, or `out` left as it was when there is none.
@@ -53,7 +54,7 @@ pub(crate) fn civ_catalog(x: &mut impl CivHost, premade: &[ee_sim::tech::civ::Ee
 /// Apply only explicit changes. An unresolved scenario file has no replacement.
 pub(crate) fn civ_apply(
     x: &mut impl CivHost,
-    player: u32,
+    player: PlayerId,
     selected: Option<&[u8]>,
     sim_world: &mut ee_sim::World,
 ) -> bool {
@@ -115,9 +116,9 @@ pub(crate) fn collect_techs(sim_world: &mut ee_sim::World) {
 }
 
 #[cfg(not(test))]
-pub(crate) fn visible_techs(filter: TechFilter, player: u32, sim_world: &ee_sim::World) -> [Vec<i32>; 2] {
+pub(crate) fn visible_techs(filter: TechFilter, player: PlayerId, sim_world: &ee_sim::World) -> [Vec<i32>; 2] {
     use crate::tech_tree::objects::{get, nd, nf, player_tree};
-    let tree = player_tree(crate::gamecpp::records::player_at(sim_world, player as usize), sim_world);
+    let tree = player_tree(crate::gamecpp::records::player_at(sim_world, player.index()), sim_world);
     TECHS.with(|t| {
         let mut lists = [Vec::new(), Vec::new()];
         for &id in &t.borrow()[filter as usize] {

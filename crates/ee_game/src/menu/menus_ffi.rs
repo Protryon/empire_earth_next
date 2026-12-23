@@ -84,7 +84,7 @@ impl Form {
 impl crate::menu::custom_campaign::CustomCampaignHost for Form {
     fn reset_list(&mut self) {
         crate::iced_ui::with_nav_model(FORM_CUSTOM_CAMPAIGN, |model| {
-            model.set_selection_event(CTL_CAMPAIGN_LIST, crate::menu::custom_campaign::EE_SCREENS_CC_SELECT);
+            model.set_selection_event(CTL_CAMPAIGN_LIST, crate::menu::custom_campaign::Command::SelectionChanged);
             model.list_clear(CTL_CAMPAIGN_LIST);
         });
     }
@@ -166,7 +166,10 @@ impl MenuHost for Form {
         crate::ui_runtime::ui_objects_ffi::switch_to(form);
     }
     fn set_open_event(&mut self, form: u32, event: MenuEvent, _: &mut ee_sim::World) {
-        crate::iced_ui::set_open_event(form, event.number());
+        match event {
+            MenuEvent::Settings(event) => crate::menu::settings_form_ffi::set_open_event(event),
+            event => crate::iced_ui::set_open_event(form, event.number()),
+        }
     }
     fn edit_text(&mut self, control: u32) -> Vec<u8> {
         crate::iced_ui::nav_edit_text(control)
@@ -298,25 +301,28 @@ pub(crate) fn ee_screens_event(event: MenuEvent, form: Option<FormKey>, sim_worl
             crate::civilization::civ_choice_ffi::dispatch(event, sim_world);
             return 0;
         }
+        MenuEvent::CustomCampaign(command) => {
+            crate::menu::custom_campaign::execute(&mut host, command, sim_world);
+            return 0;
+        }
+        MenuEvent::CampaignScenarios(event) => {
+            crate::menu::scenario_screens_ffi::run_campaign_event(event, sim_world);
+            return 0;
+        }
+        MenuEvent::ScenarioIntro(event) => {
+            crate::menu::scenario_screens_ffi::run_intro_event(event, sim_world);
+            return 0;
+        }
+        MenuEvent::SaveLoad(event) => {
+            crate::menu::save_load_ffi::dispatch(&mut host, event, sim_world);
+            return 0;
+        }
+        MenuEvent::CampaignEditor(event) => return crate::menu::campaign_editor_ffi::dispatch(event, sim_world),
+        MenuEvent::Settings(event) => return crate::menu::settings_form_ffi::dispatch(event, sim_world),
         MenuEvent::Numbered(number) => number,
     };
-    if let Some(result) = crate::menu::campaign_editor_ffi::dispatch(event, sim_world) {
-        return result;
-    }
     if let Some(result) = crate::editor::scenario_editor_ffi::dispatch(form, event, sim_world) {
         return result;
-    }
-    if let Some(result) = crate::menu::settings_form_ffi::dispatch(event, sim_world) {
-        return result;
-    }
-    if crate::menu::custom_campaign::dispatch(&mut host, event, sim_world) {
-        return 0;
-    }
-    if crate::menu::save_load_ffi::dispatch(&mut host, event, sim_world) {
-        return 0;
-    }
-    if crate::menu::scenario_screens_ffi::dispatch(&mut host, event, sim_world) {
-        return 0;
     }
     if crate::lobby::lobby_form_ffi::dispatch(event, sim_world) {
         return 0;

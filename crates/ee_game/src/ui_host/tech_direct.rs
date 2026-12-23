@@ -11,16 +11,10 @@ use ee_sim::ids::{PlayerHandle, TechNodeId};
 use crate::tech_tree::objects::{get, player_tree, tree_data, with_tree};
 
 use crate::gamecpp::map::local_player as current_player;
-use crate::tech_tree::objects::world_player as player_at;
 
 /// The node `id` of `tree`'s data (`tree->Get(id)->mData`, a copy).
 fn data(tree: usize, id: i64, sim_world: &ee_sim::World) -> ee_sim::tech::nodes::EeTechNodeDataFields {
     tree_data(tree, id as i32, sim_world)
-}
-
-/// `gWorld.mPlayers[selection + 1]->GetTechTree()`.
-pub(crate) fn sh_player_tree(selection: u32, sim_world: &ee_sim::World) -> usize {
-    player_tree(player_at(selection as i64 + 1, sim_world), sim_world)
 }
 
 /// `tree->Get(technology)->mData->mID`.

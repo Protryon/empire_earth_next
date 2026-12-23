@@ -1,18 +1,7 @@
-//! Custom campaign picker. Iced sends commands and the driver posts legacy events.
-//! Both paths use the same selection, load and error handling.
+//! Custom campaign picker. Iced and the driver send the same commands, so the selection, load and error handling is
+//! the same for both.
 
 use ee_base::plat_core::utf8;
-
-// ---- the events (EEScreenEvent::mEvent)
-
-/// The form's open event (set by the play campaign screen), its close event (nothing), the campaign list's
-/// selection, OK, Cancel, and the no-campaigns message's callback (no event object).
-pub const EE_SCREENS_CC_OPEN: u32 = 0x2201;
-pub const EE_SCREENS_CC_CLOSE: u32 = 0x2202;
-pub const EE_SCREENS_CC_SELECT: u32 = 0x2203;
-pub const EE_SCREENS_CC_OK: u32 = 0x2204;
-pub const EE_SCREENS_CC_CANCEL: u32 = 0x2205;
-pub const EE_SCREENS_CC_NONE_FOUND: u32 = 0x2206;
 
 // ---- texts of the screens' shared view
 
@@ -21,30 +10,18 @@ pub const CC_DESCRIPTION: u32 = 1;
 const CC_IDS_NO_CUSTOM_CAMPAIGNS: u32 = 7175;
 const CC_IDS_PLEASE_WAIT: u32 = 31842;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Command {
-    Open,
-    SelectionChanged,
-    Accept,
-    Cancel,
-    Closed,
-}
-
-impl Command {
-    pub(crate) fn decode(event: u32) -> Option<Self> {
-        Some(match event {
-            EE_SCREENS_CC_OPEN => Self::Open,
-            EE_SCREENS_CC_SELECT => Self::SelectionChanged,
-            EE_SCREENS_CC_OK => Self::Accept,
-            EE_SCREENS_CC_CANCEL | EE_SCREENS_CC_NONE_FOUND => Self::Cancel,
-            EE_SCREENS_CC_CLOSE => Self::Closed,
-            _ => return None,
-        })
+crate::menu::menu_event::screen_events! {
+    /// What the form does, by the numbers of its events.
+    pub enum Command {
+        /// The form opened (from the play campaign screen).
+        Open = 0x2201,
+        Closed = 0x2202,
+        SelectionChanged = 0x2203,
+        Accept = 0x2204,
+        Cancel = 0x2205,
+        /// The player closed the message that there are no campaigns.
+        NoneFound = 0x2206,
     }
-}
-
-pub fn is_custom_campaign_event(event: u32) -> bool {
-    Command::decode(event).is_some()
 }
 
 #[derive(Default)]
@@ -97,12 +74,6 @@ pub fn campaign_name<'a>(file: &'a [u8], extension: &[u8]) -> &'a [u8] {
     file
 }
 
-pub fn dispatch(host: &mut impl CustomCampaignHost, event: u32, world: &mut ee_sim::World) -> bool {
-    let Some(command) = Command::decode(event) else { return false };
-    execute(host, command, world);
-    true
-}
-
 pub fn execute(host: &mut impl CustomCampaignHost, command: Command, world: &mut ee_sim::World) {
     match command {
         Command::Open => {
@@ -144,7 +115,7 @@ pub fn execute(host: &mut impl CustomCampaignHost, command: Command, world: &mut
             }
             host.open_scenarios(world);
         }
-        Command::Cancel => host.close_screen(world),
+        Command::Cancel | Command::NoneFound => host.close_screen(world),
         Command::Closed => {}
     }
 }
@@ -173,14 +144,5 @@ mod tests {
         assert_eq!(substring("a\u{eb}bc".as_bytes(), 1, 2), "\u{eb}b".as_bytes());
         assert_eq!(substring(b"abc", 0, 5), b"abc");
         assert_eq!(substring(b"abc", 3, 3), b"");
-    }
-
-    #[test]
-    fn events() {
-        assert_eq!(Command::decode(EE_SCREENS_CC_NONE_FOUND), Some(Command::Cancel));
-        assert_eq!(Command::decode(EE_SCREENS_CC_CLOSE), Some(Command::Closed));
-        assert_eq!(Command::decode(EE_SCREENS_CC_SELECT), Some(Command::SelectionChanged));
-        assert!(is_custom_campaign_event(EE_SCREENS_CC_OPEN) && is_custom_campaign_event(EE_SCREENS_CC_NONE_FOUND));
-        assert!(!is_custom_campaign_event(0x2200) && !is_custom_campaign_event(0x2207));
     }
 }

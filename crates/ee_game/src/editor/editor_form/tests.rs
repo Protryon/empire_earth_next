@@ -1,5 +1,5 @@
 use super::*;
-use crate::editor::editor_selt::queue::Inbox;
+use crate::editor::editor_selt::queue;
 
 /// A trigger: its numbers, name, description, condition and effect wrappers.
 type Trigger = (EeScenarioTriggerFields, &'static str, &'static str, Vec<[i32; 3]>, Vec<[i32; 3]>);
@@ -234,14 +234,14 @@ impl EditorFormHost for Rec {
         self.record(830, [logged(tab), UnitHandle::opt_raw(unit), 0], [0; 4], [0.0; 4]);
     }
 
-    fn post_to_loader(&mut self, loader: Option<Loader>, post: LoadPost, _: &mut ee_sim::World) {
+    fn post_to_loader(&mut self, loader: Option<Loader>, post: LoadPost) {
         self.posted_to.push(loader);
         let (post, object) = match post {
             LoadPost::Quit => (1, 0),
             LoadPost::TestFromEditor => (2, 0),
             LoadPost::TestFromGame => (3, 0),
             LoadPost::Event(event) => (4, event.number()),
-            LoadPost::LoadedObject(object) => (5, object),
+            LoadPost::LoadedObject(load) => (5, load.handle()),
         };
         self.record(832, [0, 0, object], [post, 0, 0, 0], [0.0; 4]);
     }
@@ -309,11 +309,11 @@ impl EditorFormHost for Rec {
     ) -> Option<Loader> {
         self.loader_preview = Some(preview);
         self.log.push("LoadThread".into());
-        Some(Inbox::new().loader())
+        Some(queue::open().0)
     }
-    fn quick_action(&mut self) -> usize {
+    fn quick_action(&mut self) -> GameAction {
         self.log.push("QuickAction".into());
-        0x201
+        GameAction::new(crate::commands::game_actions::ActionKind::EditorQuick)
     }
     fn unit(&mut self, id: u32, _: &mut ee_sim::World) -> Option<UnitHandle> {
         (id != u32::MAX).then(|| unit(id))
@@ -368,7 +368,7 @@ fn build_makes_the_controls_in_order() {
     assert!(!rows[14].visible(&form.snapshot()));
     assert_eq!(ToolbarRow::at(start, start + TOOLBAR_ROWS), None);
     assert_eq!((form.snapshot().entity_group, form.snapshot().current_tab), (1, EditorPage::Map));
-    assert_ne!(form.quick_action.load(Ordering::Relaxed), 0);
+    assert!(form.quick_action().is_some());
     assert_eq!(form.edge_scroll(), 0x100);
     assert!(form.snapshot().entity_group_enabled);
     assert!(h.log.last().unwrap().contains("[4, 0, 0, 0]"), "Map tab loaded");
@@ -535,7 +535,7 @@ fn exit_editor_posts_and_suspends() {
     let sim_world = &mut ee_sim::World::new();
     let form = EditorForm::alone();
     form.model().current_tab = EditorPage::Terrain;
-    let loader = Inbox::new().loader();
+    let loader = queue::open().0;
     form.set_load_thread(Some(loader.clone()));
     let mut h = Rec::default();
     form.run(&mut h, FormCommand::Exit { test: false }, sim_world);
@@ -556,7 +556,7 @@ fn form_commands_preserve_view_state_and_the_load_event_handle() {
     form.run(&mut h, FormCommand::SetView { rectangle, hidden: true }, world);
     assert!(form.snapshot().ui_hidden);
     assert!(h.log.iter().any(|line| line.ends_with("[3.0, 5.0, 1000.0, 606.0]")));
-    let loader = Inbox::new().loader();
+    let loader = queue::open().0;
     form.set_load_thread(Some(loader.clone()));
     form.run(&mut h, FormCommand::PostLoad(UiEvent::numbered(0xabc)), world);
     assert!(form.snapshot().suspended);
