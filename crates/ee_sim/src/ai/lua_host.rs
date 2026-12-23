@@ -1063,7 +1063,7 @@ const MEMORY_VERSION: u8 = 1;
 /// A gameplay script keeps up to 4 MB and throws away a view and many unit records each step. Fewer collections cost
 /// memory only. No script can see them: there is no `collectgarbage`, finalizer or weak table
 /// (`lua_setmetatable_fn`), and at the memory limit Lua collects before it fails.
-const GC_PAUSE: i32 = 400;
+const GC_PAUSE: i32 = 600;
 
 // ---- the state's entry points (`EECPLuaState`'s methods)
 

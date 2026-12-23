@@ -1,0 +1,5 @@
+seed,seat,policy,end_ms,pauses,ms,target,site,at,held,room,first_ms,prior,prior_near,steady,origin,repeats,people,follow_ms,old_orders,old_assigned,old_linked,old_store,old_deposited,old_off_map,old_killed,new_orders,new_assigned,new_linked,new_store,new_deposited,new_off_map,new_killed
+1100,1,doorcycle,8940053,1,7513856,16780485,b_town_center,"17,58",9,6,7212212,118,102,636,"22,60",570,26,600000,518,1046,0,0,375,0,0,23,60,0,0,554,0,0
+1101,2,doorcycle,8940053,1,8424431,33561235,b_settlement,"90,68",4,1,8118683,77,58,215,"84,64",152,9,515622,138,138,0,0,240,0,0,6,6,1,9,264,1,0
+1129,1,doorplan,8940053,1,7654418,16786974,b_settlement,"67,33",4,1,7516934,23,0,26,"86,51",3,3,600000,3,3,1,0,105,0,1,0,0,1,0,0,0,3
+1129,1,doorleave,8940053,1,7654418,16786974,b_settlement,"67,33",4,1,7516934,23,0,26,"86,51",3,3,600000,3,3,1,0,105,0,1,0,0,1,0,0,0,3

@@ -533,8 +533,6 @@ pub fn run(owner: &'static crate::sim_world::WorldCell, command_line: &str) -> i
             // started from: its Data, Users and config.yaml are found relative to it (the original used the current
             // directory)
             let _ = enter_data_root();
-            crate::cp_engine::load_manifest(&session.shared.log);
-            session.ai.configure_modules(crate::cp_engine::lua_modules());
             let (volume, directory) = ee_base::fs::spec::current_startup_paths();
             ee_base::ustring::set_startup_paths(volume, directory);
             super::preferences::init_defaults();
@@ -547,6 +545,9 @@ pub fn run(owner: &'static crate::sim_world::WorldCell, command_line: &str) -> i
             }
             session.shared.sounds.set_unheard(ee_audio::sound::managerobj::unheard());
             world.command(super::startup::update_data_paths);
+            // (after the mods have run: they may add computer players)
+            crate::cp_engine::load_manifest(&session.shared.log);
+            session.ai.configure_modules(crate::cp_engine::lua_modules());
             // the original tests the constant 1 here
             if !sim {
                 splash.start(); // the simulation shows no splash window

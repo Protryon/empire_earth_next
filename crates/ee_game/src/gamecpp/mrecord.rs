@@ -629,6 +629,25 @@ mod tests {
     }
 
     #[test]
+    fn the_longest_mod_command_fits_a_packet() {
+        use crate::lle::nemsg;
+        use ee_data::mod_commands::{LONGEST_MESSAGE, LONGEST_PAYLOAD};
+        let m = new_record(0xb0, &[]);
+        list_assign_slice(m, &[7; LONGEST_PAYLOAD]);
+        let wire = nemsg::export_msg_bytes(m);
+        assert_eq!((wire.len(), export_size(m) as usize), (LONGEST_MESSAGE, LONGEST_MESSAGE));
+        nemsg::release(m);
+        assert_eq!(new_record_from(&wire[..LONGEST_MESSAGE - 1]), 0);
+        // a count that promises more than came
+        let mut lying = wire.clone();
+        lying[5..9].copy_from_slice(&u32::MAX.to_le_bytes());
+        assert_eq!(new_record_from(&lying), 0);
+        let copy = new_record_from(&wire);
+        with_list(copy, |list| assert_eq!(list, [7; LONGEST_PAYLOAD]));
+        nemsg::release(copy);
+    }
+
+    #[test]
     fn a_game_action_value_is_a_senders_value() {
         let point = ga_value(&ActionValue::Point([1.5, 2.5]));
         assert_eq!((point.integer, point.is_float, point.floats), (0, true, [1.5, 2.5, 0.0]));

@@ -1,0 +1,6 @@
+seed,seat,policy,checks,first_ms,changed_ms,unit,slots,stock,follow_ms,old_first,old_paid,old_temple,old_last_ms,old_gold,old_staffed_ms,old_citizens,old_deposits,old_views,old_empty,old_peak,old_army,new_first,new_paid,new_temple,new_last_ms,new_gold,new_staffed_ms,new_citizens,new_deposits,new_views,new_empty,new_peak,new_army
+1078,2,mintgate,0,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+1140,2,mintgate,26,4524605,4525061,prophet,0,1130,600000,510,1120,850,35910,10,65664,26,7765,20,7,19,0,60,1130,200,35910,0,65664,13,6846,20,1,12,7
+1087,1,mintgate,0,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+1092,2,mintgate,0,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+1117,2,mintgate,4,4347107,4347221,emissary,0,431,600000,425,425,300,33858,6,63612,2,4241,19,6,16,0,355,420,200,33858,11,63612,1,3579,19,3,16,0

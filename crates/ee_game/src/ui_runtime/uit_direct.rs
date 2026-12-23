@@ -77,14 +77,7 @@ use crate::rts::graphics::is_paused as graphics_paused;
 pub(crate) fn ug_graphics_paused() -> bool {
     graphics_paused()
 }
-pub(crate) fn uim_gfx_paused() -> bool {
-    graphics_paused()
-}
 pub(crate) fn gfx_paused() -> bool {
-    graphics_paused()
-}
-/// ResumeGraphics' poll (ui_objects_ffi.rs).
-pub(crate) fn ui_graphics_paused() -> bool {
     graphics_paused()
 }
 pub(crate) fn mouse_shift_off() {

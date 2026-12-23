@@ -271,19 +271,10 @@ fn load_main_screen(
 ) {
     if get_byte(m, 1) != 0 {
         super::gfx_resume_pause(true);
-        loop {
-            if !crate::rts::graphics::is_paused() {
-                break;
-            }
-            ee_base::plat_core::time::sleep(1);
-        }
+        crate::rts::graphics::wait_paused(false);
     } else {
         super::gfx_resume_pause(false);
-        let mut started = crate::rts::graphics::is_paused();
-        while !started {
-            ee_base::plat_core::time::sleep(1);
-            started = crate::rts::graphics::is_paused();
-        }
+        crate::rts::graphics::wait_paused(true);
         UiSignal::ShowMainScreen { game: sim_world.world_record.mGameScreenActive }.post();
         super::camera_host::update(owner, session, 1.0, sim_world);
         // gCommunications->ProcessLocalUserInput(new EEMRecord(kMessageLoadMainScreenResponse, {the local

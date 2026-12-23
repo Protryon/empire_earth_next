@@ -619,6 +619,7 @@ digits and `_` only, so nothing outside `Data/ai` can be read. The sandbox is Â
 `debug`, no libm transcendentals, `ai.random` for randomness, `each` for ordered iteration, a per-call instruction
 budget and a memory limit, and a memory that must hold only nil, booleans, integers, strings and tables.
 `EE_AI_SCRIPTS` (TEST ONLY) reads `ais.json` and the scripts from another folder first.
+A mod adds AIs in the same way with a `Data/ai` of its own, behind the game's (docs/MODS.md "Computer players").
 
 **Starting a seat.** `EEComputerPlayer::Update`'s first tick calls `EECPNextPrepare` before anything else: it picks
 the script (the `EE_AI_NEXT_SCRIPT` override, TEST ONLY, else the AI's manifest entry) and loads it. If it does not
