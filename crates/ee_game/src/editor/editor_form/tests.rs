@@ -234,14 +234,14 @@ impl EditorFormHost for Rec {
         self.record(830, [logged(tab), UnitHandle::opt_raw(unit), 0], [0; 4], [0.0; 4]);
     }
 
-    fn post_to_loader(&mut self, loader: Option<LoaderId>, post: LoadPost, _: &mut ee_sim::World) {
+    fn post_to_loader(&mut self, loader: Option<LoaderId>, post: LoadPost) {
         self.posted_to.push(loader);
         let (post, object) = match post {
             LoadPost::Quit => (1, 0),
             LoadPost::TestFromEditor => (2, 0),
             LoadPost::TestFromGame => (3, 0),
             LoadPost::Event(event) => (4, event.number()),
-            LoadPost::LoadedObject(object) => (5, object),
+            LoadPost::LoadedObject(load) => (5, load.handle()),
         };
         self.record(832, [0, 0, object], [post, 0, 0, 0], [0.0; 4]);
     }

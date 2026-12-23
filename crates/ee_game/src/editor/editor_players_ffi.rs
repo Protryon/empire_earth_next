@@ -457,7 +457,7 @@ impl PlayersHost for Host {
                 PlayerJob::ReloadTechTree { full } => LoadJob::ReloadTech { player, full },
                 PlayerJob::UnloadEpochs => LoadJob::UnloadEpochs { player, count: count() },
             };
-            crate::editor::editor_selt_direct::post_editor(job, world);
+            crate::editor::editor_selt_direct::post_editor(job);
         });
     }
 

@@ -941,14 +941,14 @@ impl EditorHost for CommandContext<'_> {
         let record = player_in_slot(player.index(), world);
         crate::civilization::civ_whole_ffi::apply_player_civilization(self.action_owner(), record, world);
         let count = starting_epochs(player, world);
-        editor_selt_direct::post_editor(LoadJob::LoadEpochs { player, count }, world);
+        editor_selt_direct::post_editor(LoadJob::LoadEpochs { player, count });
     }
-    fn reload_technologies(&mut self, player: PlayerId, world: &mut World) {
-        editor_selt_direct::post_editor(LoadJob::ReloadTech { player, full: false }, world);
+    fn reload_technologies(&mut self, player: PlayerId, _: &mut World) {
+        editor_selt_direct::post_editor(LoadJob::ReloadTech { player, full: false });
     }
     fn unload_epochs(&mut self, player: PlayerId, world: &mut World) {
         let count = starting_epochs(player, world);
-        editor_selt_direct::post_editor(LoadJob::UnloadEpochs { player, count }, world);
+        editor_selt_direct::post_editor(LoadJob::UnloadEpochs { player, count });
     }
 
     fn editor_click(&mut self, message: MessageRef, world: &mut World) {

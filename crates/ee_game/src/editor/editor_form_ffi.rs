@@ -407,7 +407,8 @@ pub(crate) fn quick_file(command: QuickFile, sim_world: &mut ee_sim::World) {
     match command {
         QuickFile::Load => {
             if let Some(form) = EDITORS.current() {
-                form.post_suspended(&mut Host, LoadPost::LoadedObject(owner), sim_world);
+                let load = crate::gamecpp::game_actions_cpp_host::GameAction::held(owner);
+                form.post_suspended(&mut Host, LoadPost::LoadedObject(load));
             }
         }
         QuickFile::Save => {

@@ -14,6 +14,7 @@
 use crate::editor::editor_events::{EditorEvent, QuickFile};
 use crate::editor::editor_groups::{EditorPage, TabKey};
 use crate::editor::editor_selt::queue::LoaderId;
+use crate::gamecpp::game_actions_cpp_host::GameAction;
 use crate::hud::main_game::MainGameEvent;
 use crate::ui_runtime::cpp_events::ScreenEvent;
 use crate::ui_runtime::game_event::UiEvent;
@@ -87,7 +88,7 @@ pub(crate) enum GroupCall {
 }
 
 /// What the form posts to its load thread.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Debug)]
 pub(crate) enum LoadPost {
     /// The editor left and closed.
     Quit,
@@ -96,8 +97,8 @@ pub(crate) enum LoadPost {
     TestFromGame,
     /// A UI event to post once the editor has suspended.
     Event(UiEvent),
-    /// A loaded object to show.
-    LoadedObject(usize),
+    /// The action whose load is to be shown.
+    LoadedObject(GameAction),
 }
 
 /// The keys the form reads or binds.
@@ -309,7 +310,7 @@ pub(crate) trait EditorFormHost: TabHost {
     fn show_cargo(&mut self, tab: TabKey, shown: bool, sim_world: &mut ee_sim::World);
     fn show_status(&mut self, tab: TabKey, unit: Option<UnitHandle>, sim_world: &mut ee_sim::World);
 
-    fn post_to_loader(&mut self, loader: Option<LoaderId>, post: LoadPost, sim_world: &mut ee_sim::World);
+    fn post_to_loader(&mut self, loader: Option<LoaderId>, post: LoadPost);
     /// Whether the user interface is in the scenario editor.
     fn in_editor(&mut self) -> bool;
     /// `Open`'s camera: the editor camera mode, the units refreshed, no sight updates, the editor's turn.
@@ -394,7 +395,7 @@ impl EditorForm {
             FormCommand::Exit { test } => self.exit_editor(h, test, world),
             FormCommand::StoreGroup => self.store_group(h, world),
             FormCommand::ResumeGroup => self.resume_group(h, world),
-            FormCommand::PostLoad(event) => self.post_suspended(h, LoadPost::Event(event), world),
+            FormCommand::PostLoad(event) => self.post_suspended(h, LoadPost::Event(event)),
             FormCommand::Select(unit) => self.select_unit(h, unit, world),
             FormCommand::Deselect(unit) => self.deselect_unit(h, unit, world),
             FormCommand::DeselectFirst => self.deselect_first(h, world),
@@ -655,7 +656,7 @@ impl EditorForm {
         } else {
             LoadPost::Quit
         };
-        self.post(h, post, sim_world);
+        self.post(h, post);
         self.set_load_thread(None);
         {
             let mut state = self.model();
@@ -664,19 +665,14 @@ impl EditorForm {
         }
     }
 
-    fn post<H: EditorFormHost + ?Sized>(&self, h: &mut H, post: LoadPost, sim_world: &mut ee_sim::World) {
-        h.post_to_loader(self.load_thread(), post, sim_world);
+    fn post<H: EditorFormHost + ?Sized>(&self, h: &mut H, post: LoadPost) {
+        h.post_to_loader(self.load_thread(), post);
     }
 
     /// `PostLoadEvent` / `PostShowLoadedObject`: the form suspended, the object passed on.
-    pub(crate) fn post_suspended<H: EditorFormHost + ?Sized>(
-        &self,
-        h: &mut H,
-        post: LoadPost,
-        sim_world: &mut ee_sim::World,
-    ) {
+    pub(crate) fn post_suspended<H: EditorFormHost + ?Sized>(&self, h: &mut H, post: LoadPost) {
         self.model().suspended = true;
-        self.post(h, post, sim_world);
+        self.post(h, post);
     }
 
     /// `ResumeCurrentGroup`: the form resumed, the group loaded again.

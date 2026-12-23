@@ -8,11 +8,12 @@
 #[path = "editor_selt_queue.rs"]
 pub(crate) mod queue;
 use crate::editor::editor_players::GAIA;
+use crate::gamecpp::game_actions_cpp_host::GameAction;
 use crate::ui_runtime::game_event::UiEvent;
 use crate::ui_runtime::world_form::FormKey;
 use ee_base::fs::FileHandle;
 use ee_base::util::fp;
-use ee_sim::ids::PlayerId;
+use ee_sim::ids::{ClassId, PlayerHandle, PlayerId};
 use queue::{Command, Inbox};
 
 use crate::hud::hud_direct::{atoi, resource_string};
@@ -83,8 +84,8 @@ impl Localization {
     }
 }
 
-/// Work for the load thread. A loaded object stays referenced until the thread has handled it.
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// Work for the load thread.
+#[derive(Debug)]
 pub(crate) enum LoadJob {
     /// The editor closes. This and the tests end the thread.
     Quit,
@@ -93,7 +94,7 @@ pub(crate) enum LoadJob {
     TestFromGame,
     /// The placement ghost of a unit class, by its index.
     Ghost {
-        class: u32,
+        class: ClassId,
         player: PlayerId,
     },
     ReloadTech {
@@ -112,35 +113,35 @@ pub(crate) enum LoadJob {
     LoadTerrain(u32),
     UnloadTerrain(u32),
     PostEvent(UiEvent),
-    ShowLoaded(usize),
+    /// The action that asked for a load. The job holds it until the load has been posted.
+    ShowLoaded(GameAction),
 }
 
-/// The world, the media and the user interface as the load thread uses them. A `player` is a player's handle.
+/// The world, the media and the user interface as the load thread uses them.
 pub(crate) trait LoadHost {
     /// Hold the world's read or write lock over the whole of `work`.
     fn reading<R>(&mut self, work: impl FnOnce(&mut Self) -> R) -> R;
     fn writing<R>(&mut self, work: impl FnOnce(&mut Self) -> R) -> R;
-    /// 0 for a slot without a player.
-    fn player(&mut self, slot: PlayerId) -> usize;
-    fn class(&mut self, index: u32) -> Option<PlacementClass>;
+    fn player(&mut self, id: PlayerId) -> Option<PlayerHandle>;
+    fn class(&mut self, class: ClassId) -> Option<PlacementClass>;
     fn terrain(&mut self, index: u32) -> Option<TerrainMedia>;
     fn has_map(&mut self) -> bool;
     fn epoch_titles(&mut self) -> ee_sim::tech::tech_ids::EpochTitles;
 
     /// Load the media, or unload them.
-    fn all_media(&mut self, player: usize, load: bool);
-    fn epoch_media(&mut self, player: usize, epoch: u32, load: bool);
-    fn class_media(&mut self, player: usize, class: i32, load: bool);
-    fn class_buttons(&mut self, player: usize, class: i32, load: bool);
+    fn all_media(&mut self, player: PlayerHandle, load: bool);
+    fn epoch_media(&mut self, player: PlayerHandle, epoch: u32, load: bool);
+    fn class_media(&mut self, player: PlayerHandle, class: i32, load: bool);
+    fn class_buttons(&mut self, player: PlayerHandle, class: i32, load: bool);
     fn terrain_mesh(&mut self, terrain: usize, load: bool);
 
     /// Make the ghost at the mouse, turned as the Units tab's when `turned`.
-    fn make_ghost(&mut self, player: usize, unit_type: i32, turned: bool);
-    fn reload_tech(&mut self, player: usize, full: bool);
+    fn make_ghost(&mut self, player: PlayerHandle, unit_type: i32, turned: bool);
+    fn reload_tech(&mut self, player: PlayerHandle, full: bool);
     fn flush_placements(&mut self);
-    fn add_pending_units(&mut self, player: usize);
-    fn remove_killed_units(&mut self, player: usize);
-    fn release_pending_units(&mut self, player: usize);
+    fn add_pending_units(&mut self, player: PlayerHandle);
+    fn remove_killed_units(&mut self, player: PlayerHandle);
+    fn release_pending_units(&mut self, player: PlayerHandle);
 
     /// Show what is loading, nothing when empty.
     fn show_progress(&mut self, text: &[u8]);
@@ -148,8 +149,7 @@ pub(crate) trait LoadHost {
     fn test_from_editor(&mut self);
     fn test_from_game(&mut self);
     fn post_event(&mut self, event: UiEvent);
-    fn show_loaded(&mut self, object: usize);
-    fn release_object(&mut self, object: usize);
+    fn show_loaded(&mut self, load: GameAction);
 }
 
 // ---- the numbers
@@ -245,14 +245,6 @@ pub fn c_format(format: &[u8], args: &[EeScreensSeltArg]) -> Vec<u8> {
 
 // ------------------------------------------------------------------------------------------------ the load thread
 
-/// Return the references retained by the editor for a job that never ran.
-fn discard<H: LoadHost>(h: &mut H, item: Command) {
-    match item {
-        Command::Job(LoadJob::ShowLoaded(object)) => h.release_object(object),
-        Command::Job(_) | Command::Barrier(_) => {}
-    }
-}
-
 /// Run the jobs as they come, rounding to the nearest. Between jobs the thread waits without the world: a host's call
 /// takes its write lock, and a sleep under it kept the graphics thread from drawing.
 pub(crate) fn main<H: LoadHost>(h: &mut H, inbox: Inbox) {
@@ -271,10 +263,8 @@ pub(crate) fn main<H: LoadHost>(h: &mut H, inbox: Inbox) {
             }
         }
     }
+    // what is still queued goes with the inbox: the holds on actions, and the barriers, whose senders stop waiting
     inbox.close();
-    while let Some(item) = inbox.receive() {
-        discard(h, item);
-    }
 }
 
 /// `EESELoadThread::HandleMessage`.
@@ -290,17 +280,14 @@ fn run_job<H: LoadHost>(h: &mut H, job: LoadJob) {
         LoadJob::LoadTerrain(index) => load_terrain(h, index),
         LoadJob::UnloadTerrain(index) => unload_terrain(h, index),
         LoadJob::PostEvent(event) => h.post_event(event),
-        LoadJob::ShowLoaded(object) => {
-            h.show_loaded(object);
-            h.release_object(object);
-        }
+        LoadJob::ShowLoaded(load) => h.show_loaded(load),
     }
 }
 
 /// `Handle406`: "Loading <epoch>" is shown for each epoch.
 fn load_epochs<H: LoadHost>(h: &mut H, slot: PlayerId, count: u32) {
     let (mut format, mut text, mut name) = (Vec::new(), Vec::new(), Vec::new());
-    let player = h.reading(|h| h.player(slot));
+    let Some(player) = h.reading(|h| h.player(slot)) else { return };
     get_string(EE_SCREENS_SELTX_IDS_LOADING_EPOCH_FOR_PLAYER, &mut format);
     let line =
         |name: &[u8]| c_format(&format, &[EeScreensSeltArg::Text(name), EeScreensSeltArg::Number(slot.raw().into())]);
@@ -330,7 +317,7 @@ fn terrain<H: LoadHost>(h: &mut H, index: u32) -> Option<TerrainMedia> {
 
 /// `Handle408`: a terrain type and its unit classes' media and buttons loaded for player 0, "Loading <terrain>" shown.
 fn load_terrain<H: LoadHost>(h: &mut H, index: u32) {
-    let player = h.player(GAIA);
+    let Some(player) = h.player(GAIA) else { return };
     let Some(media) = terrain(h, index) else { return };
     let format = string(EE_SCREENS_SELTX_IDS_LOADING_TERRAIN);
     let name = string(i64::from(media.name_id));
@@ -341,15 +328,15 @@ fn load_terrain<H: LoadHost>(h: &mut H, index: u32) {
 
 /// `Handle409`: the same unloaded.
 fn unload_terrain<H: LoadHost>(h: &mut H, index: u32) {
-    let player = h.player(GAIA);
+    let Some(player) = h.player(GAIA) else { return };
     let Some(media) = terrain(h, index) else { return };
     terrain_media(h, player, &media, false);
 }
 
-fn terrain_media<H: LoadHost>(h: &mut H, player: usize, media: &TerrainMedia, load: bool) {
+fn terrain_media<H: LoadHost>(h: &mut H, player: PlayerHandle, media: &TerrainMedia, load: bool) {
     h.terrain_mesh(media.terrain, load);
     for &class in media.classes.iter() {
-        if h.class(class as u32).is_some() {
+        if u16::try_from(class).is_ok_and(|class| h.class(ClassId::new(class)).is_some()) {
             h.class_media(player, class, load);
             h.class_buttons(player, class, load);
         }
@@ -363,13 +350,10 @@ pub fn is_land_building(category: u32) -> bool {
 
 /// `Handle402`: a unit class's media loaded for a player, its placement ghost made at the mouse (turned as the unit
 /// tab's unless it is a land building), the media unloaded again.
-fn make_ghost<H: LoadHost>(h: &mut H, class: u32, slot: PlayerId) {
+fn make_ghost<H: LoadHost>(h: &mut H, class: ClassId, slot: PlayerId) {
     let (mut format, mut name, mut text) = (Vec::new(), Vec::new(), Vec::new());
     let (class, player) = h.reading(|h| (h.class(class), h.player(slot)));
-    let Some(class) = class else { return };
-    if player == 0 {
-        return;
-    }
+    let (Some(class), Some(player)) = (class, player) else { return };
     get_string(EE_SCREENS_SELTX_IDS_LOADING_FOR_PLAYER, &mut format);
     get_string(class.name_id, &mut name);
     if !format.is_empty() {
@@ -385,7 +369,7 @@ fn make_ghost<H: LoadHost>(h: &mut H, class: u32, slot: PlayerId) {
 /// `Handle403`: the player's tech tree reloaded under the world's write lock, its pending and killed units settled.
 fn reload_tech<H: LoadHost>(h: &mut H, slot: PlayerId, full: bool) {
     h.writing(|h| {
-        let player = h.player(slot);
+        let Some(player) = h.player(slot) else { return };
         h.reload_tech(player, full);
         h.flush_placements();
         h.add_pending_units(player);
@@ -396,7 +380,7 @@ fn reload_tech<H: LoadHost>(h: &mut H, slot: PlayerId, full: bool) {
 
 /// `Handle407`: the player's unit media and the first `count` epochs' tech media unloaded.
 fn unload_epochs<H: LoadHost>(h: &mut H, slot: PlayerId, count: u32) {
-    let player = h.reading(|h| h.player(slot));
+    let Some(player) = h.reading(|h| h.player(slot)) else { return };
     h.all_media(player, false);
     for epoch in 0..count {
         h.epoch_media(player, epoch, false);

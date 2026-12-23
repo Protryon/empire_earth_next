@@ -97,20 +97,16 @@ impl EditorFormHost for Host {
         send_unit_event(Some(tab), UnitEvent::ShowUnit(unit), sim_world);
     }
 
-    fn post_to_loader(&mut self, loader: Option<LoaderId>, post: LoadPost, sim_world: &mut ee_sim::World) {
-        // (the loaded object stays referenced for the thread)
+    fn post_to_loader(&mut self, loader: Option<LoaderId>, post: LoadPost) {
         use crate::editor::editor_selt::LoadJob;
         let job = match post {
             LoadPost::Quit => LoadJob::Quit,
             LoadPost::TestFromEditor => LoadJob::TestFromEditor,
             LoadPost::TestFromGame => LoadJob::TestFromGame,
             LoadPost::Event(event) => LoadJob::PostEvent(event),
-            LoadPost::LoadedObject(object) => {
-                crate::gamecpp::game_actions_cpp_host::retain(object);
-                LoadJob::ShowLoaded(object)
-            }
+            LoadPost::LoadedObject(load) => LoadJob::ShowLoaded(load),
         };
-        crate::editor::editor_selt_direct::post(loader, job, sim_world);
+        crate::editor::editor_selt_direct::post(loader, job);
     }
     fn in_editor(&mut self) -> bool {
         ui_objects::in_scenario_editor()
