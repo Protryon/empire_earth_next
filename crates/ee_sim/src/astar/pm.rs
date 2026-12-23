@@ -3384,7 +3384,7 @@ impl<'a, 'owner> PathMutation<'a, 'owner> {
         let running = schedule.running;
         let time = running.edit(world, |world, m| loop {
             if let Some(unit) = report.take() {
-                crate::cp::player_ops::unit_stranded(world, unit.raw_u64());
+                crate::cp::player_ops::unit_stranded(world, unit);
             }
             let next = schedule.resume.take().and_then(|resume| resume.read(world, m, PathClock::read(world)));
             match next {

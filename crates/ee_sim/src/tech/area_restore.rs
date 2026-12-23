@@ -106,7 +106,7 @@ impl AreaRestore {
                         continue;
                     };
                     self.phase = Phase::Replace(index, key);
-                    let handle = world.units().handle_of(key).expect("validated effect owner");
+                    let handle = world.units().key_of(key).expect("validated effect owner");
                     if let Some(links) =
                         AreaLinks::clear_unit(world, handle, crate::tech::area_effect::UnitEffectList::Affecting)
                     {

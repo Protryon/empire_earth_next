@@ -1,5 +1,6 @@
 //! The live host of the game starts (`ui_game.rs`) over the one-statement shims.
 
+use crate::civilization::CivSource;
 use crate::hud::hud_views;
 use crate::iced_ui;
 use crate::ui_host::game_calls::string;
@@ -245,9 +246,6 @@ impl<C: Cpp> StartHost for GameHost<'_, C> {
     fn show_load_error(&mut self) {
         self.message(IDS_THERE_WAS_ERROR_TRYING_TO_LOAD);
     }
-    fn take_saved_game(&mut self) -> Option<FileHandle> {
-        self.ui.take_saved_game().map(FileHandle::own)
-    }
     fn header_loads(&mut self, file: FileHandle, world: &mut World) -> bool {
         let header = self.c.header_new(world);
         self.c.header_set_versions(&header);
@@ -339,8 +337,8 @@ impl<C: Cpp> StartHost for GameHost<'_, C> {
     fn edit_civilization(&mut self, world: &mut World) {
         self.c.ug_edit_civilization(world, self.ui.owner);
     }
-    fn create_civilization(&mut self, civ: usize, reload: bool, world: &mut World) {
-        self.c.ug_create_civilization(civ, reload, world, self.ui.owner);
+    fn create_civilization(&mut self, civ: CivSource, world: &mut World) {
+        self.c.ug_create_civilization(civ, world, self.ui.owner);
     }
 }
 

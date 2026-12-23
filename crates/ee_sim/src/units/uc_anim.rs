@@ -238,7 +238,7 @@ impl<'w> UnitGraphic<'w> {
 #[cfg(not(test))]
 fn attack_model(
     owner: &dyn crate::world::game_hooks::GameWorld,
-    unit: u64,
+    unit: Option<UnitHandle>,
     sim_world: &crate::World,
 ) -> Option<(EeUnitsAnimateIn, u32)> {
     let query = crate::units::unit_queries::UnitQueries { unit, class: None };
@@ -262,7 +262,7 @@ fn attack_model(
 fn animation_fields<H: UcHost + ?Sized>(
     h: &mut H,
     class: Option<UnitClassHandle>,
-    unit: u64,
+    unit: Option<UnitHandle>,
     sim_world: &crate::World,
 ) -> EeUnitsAnimateIn {
     let (state, paused, _) = h.animation_progress(unit);
@@ -301,14 +301,14 @@ pub fn animate<H: UnitActionHost + ?Sized>(
         (i, idle)
     };
     #[cfg(test)]
-    let i = animation_fields(h, class, unit, sim_world);
+    let i = animation_fields(h, class, UnitHandle::from_u64(unit), sim_world);
     let o = animate_clock(&i);
     h.apply_clock(row, &o, sim_world);
     if o.stop_sound {
         #[cfg(not(test))]
         super::audio::VoiceChange::StopAndClear { unless_looping: true }.apply(h.action_owner(), unit, sim_world);
         #[cfg(test)]
-        assert!(h.unit_audio(unit).current.is_none(), "unexpected sound stop on {unit}");
+        assert!(h.unit_audio(UnitHandle::from_u64(unit)).current.is_none(), "unexpected sound stop on {unit}");
     }
     if o.idle_pick {
         #[cfg(not(test))]
@@ -317,12 +317,12 @@ pub fn animate<H: UnitActionHost + ?Sized>(
         };
         #[cfg(test)]
         let random = h.idle_draw();
-        if random < 0.5 || random.is_nan() || h.fires_over_walls(unit, sim_world) {
-            h.play_animation(unit, 7, sim_world);
+        if random < 0.5 || random.is_nan() || h.fires_over_walls(UnitHandle::from_u64(unit), sim_world) {
+            h.play_animation(UnitHandle::from_u64(unit), 7, sim_world);
         } else {
-            h.play_animation(unit, 8, sim_world);
+            h.play_animation(UnitHandle::from_u64(unit), 8, sim_world);
         }
-        h.update_horse_breath((class, unit), i.state, sim_world);
+        h.update_horse_breath((class, UnitHandle::from_u64(unit)), i.state, sim_world);
     }
     let steps = o.steps;
     let Some((sound, audio)) = h.finish_animation(row, &i, &o, sim_world) else { return steps };
@@ -330,8 +330,11 @@ pub fn animate<H: UnitActionHost + ?Sized>(
     if !same && audio.current.is_some() {
         super::audio::VoiceChange::StopAndClear { unless_looping: true }.apply(h.action_owner(), unit, sim_world);
     }
-    let params =
-        if audio.catalog.unheard() { [0.; 3] } else { h.sound_parameters(UnitSound { class, unit, sound }, sim_world) };
+    let params = if audio.catalog.unheard() {
+        [0.; 3]
+    } else {
+        h.sound_parameters(UnitSound { class, unit: UnitHandle::from_u64(unit), sound }, sim_world)
+    };
     audio.animation(same, sound as usize, params).apply(h.action_owner(), unit, sim_world);
     steps
 }
@@ -341,7 +344,7 @@ pub fn animate<H: UnitActionHost + ?Sized>(
 pub fn fire_on_attack_frame<H: crate::units::uc_body::TickHost + ?Sized>(
     h: &mut H,
     class: Option<UnitClassHandle>,
-    unit: u64,
+    unit: Option<UnitHandle>,
     steps: u32,
     frame: u32,
     sim_world: &mut crate::World,
@@ -473,7 +476,12 @@ impl TurretAim {
     }
 
     #[cfg(test)]
-    pub(super) fn turn<H: UnitActionHost + ?Sized>(self, h: &mut H, unit: u64, sim_world: &mut crate::World) {
+    pub(super) fn turn<H: UnitActionHost + ?Sized>(
+        self,
+        h: &mut H,
+        unit: Option<UnitHandle>,
+        sim_world: &mut crate::World,
+    ) {
         let input = self.input().unwrap_or_else(|goal| {
             let mut target = [0.; 3];
             h.read_goal_location(Some(goal), &mut target, sim_world);
@@ -487,7 +495,7 @@ impl TurretAim {
 pub fn update_trail<H: UcHost + ?Sized>(
     h: &mut H,
     class: Option<UnitClassHandle>,
-    unit: u64,
+    unit: Option<UnitHandle>,
     sim_world: &mut crate::World,
 ) {
     if let Some(reset) = h.trail_reset(class, unit, sim_world) {
@@ -540,8 +548,7 @@ impl RippleStep {
                 }
                 let rate = crate::units::uc_rest::inverse_max_velocity(world, unit) * unit.complex.mVelocity;
                 let tick = world.simulation_clock().map_or(0, |p| p.mTickTimeMs);
-                let effect =
-                    target.dispatch().map(|ctx| ClassEffect::new(world, ctx.class.links.mRippleEffect.raw() as u64));
+                let effect = target.dispatch().map(|ctx| ClassEffect::new(world, ctx.class.links.mRippleEffect));
                 let model = super::host_fwd::UnitModel::linked(world, Some(unit));
                 Some((
                     unit.complex.mWakeTimer,
@@ -569,7 +576,7 @@ impl RippleStep {
     fn source(
         self,
         h: &mut (impl UnitActionHost + ?Sized),
-        unit: u64,
+        unit: Option<UnitHandle>,
         sim_world: &crate::World,
     ) -> Option<RippleSource> {
         #[cfg(not(test))]
@@ -600,7 +607,7 @@ pub fn update_ripples<H: UnitActionHost + ?Sized>(
 ) {
     let unit = unit.into();
     if let Some(step) = h.ripple_step(class, unit, false, sim_world) {
-        step.advance(h, class, unit.handle, sim_world);
+        step.advance(h, class, UnitHandle::from_u64(unit.handle), sim_world);
     }
 }
 
@@ -609,7 +616,7 @@ impl RippleStep {
         self,
         h: &mut (impl UnitActionHost + ?Sized),
         class: Option<UnitClassHandle>,
-        unit: u64,
+        unit: Option<UnitHandle>,
         sim_world: &mut crate::World,
     ) {
         let RippleStep { timer, rate, interval: [min, max], tick, .. } = self;
@@ -638,7 +645,7 @@ pub struct RippleSource {
 fn create_ripples<H: UnitActionHost + ?Sized>(
     h: &mut H,
     class: Option<UnitClassHandle>,
-    unit: u64,
+    unit: Option<UnitHandle>,
     RippleSource { model, tags }: RippleSource,
     sim_world: &mut crate::World,
 ) {
@@ -737,7 +744,7 @@ enum HealingStage {
 pub(super) enum HealingFormula {
     Body(crate::combat::EeCombatRegenerateIn),
     Garrison(crate::combat::EeCombatRegenerateIn),
-    Passenger(u64, crate::combat::EeCombatHealIn),
+    Passenger(Option<UnitHandle>, crate::combat::EeCombatHealIn),
 }
 
 pub(super) enum HealingPause {
@@ -753,7 +760,7 @@ pub(super) struct HealingPass {
     stage: HealingStage,
     trace: Option<crate::combat::captured::FormulaTrace>,
     timer: i32,
-    pending: Option<(u64, i32)>,
+    pending: Option<(Option<UnitHandle>, i32)>,
     healed: bool,
 }
 
@@ -762,7 +769,7 @@ impl HealingPass {
         Self { stage: HealingStage::Begin(kind), trace: None, timer: 0, pending: None, healed: false }
     }
 
-    pub(super) fn calculate(&mut self, unit: u64, formula: HealingFormula) {
+    pub(super) fn calculate(&mut self, unit: Option<UnitHandle>, formula: HealingFormula) {
         let silent = crate::combat::captured::FormulaTrace::default();
         let trace = self.trace.as_ref().unwrap_or(&silent);
         match formula {
@@ -792,11 +799,11 @@ impl HealingPass {
         }
     }
 
-    pub(super) fn advance(&mut self, world: &mut crate::World, unit: u64) -> Option<HealingPause> {
+    pub(super) fn advance(&mut self, world: &mut crate::World, unit: Option<UnitHandle>) -> Option<HealingPause> {
         loop {
             if let Some((target, hp)) = self.pending.take() {
                 self.healed = true;
-                if let Some(panel) = super::eu_body::set_points_in(world, target, i64::from(hp)) {
+                if let Some(panel) = super::eu_body::set_points_in(world, UnitHandle::opt_u64(target), i64::from(hp)) {
                     return Some(HealingPause::Refresh(panel));
                 }
             }
@@ -854,7 +861,9 @@ impl HealingPass {
                 }
                 HealingStage::Finish => {
                     // Recheck selection after the last hit-point notification.
-                    if self.healed && super::player_units::selected_panel_in(world, unit, 0).is_some() {
+                    if self.healed
+                        && super::player_units::selected_panel_in(world, UnitHandle::opt_u64(unit), 0).is_some()
+                    {
                         crate::world::ui_posts::UiPost::ResetPanel.queue(world);
                     }
                     UnitEdit::RegenerationTimer(self.timer).apply_in(world, unit);
@@ -873,7 +882,7 @@ impl HealingPass {
 pub fn heal_garrison<H: UcHost + ?Sized>(
     h: &mut H,
     _class: Option<UnitClassHandle>,
-    unit: u64,
+    unit: Option<UnitHandle>,
     sim_world: &mut crate::World,
 ) {
     #[cfg(not(test))]
@@ -906,7 +915,7 @@ pub fn heal_garrison<H: UcHost + ?Sized>(
 pub fn regenerate<H: UcHost + ?Sized>(
     h: &mut H,
     _class: Option<UnitClassHandle>,
-    unit: u64,
+    unit: Option<UnitHandle>,
     sim_world: &mut crate::World,
 ) {
     #[cfg(not(test))]
@@ -924,7 +933,7 @@ pub fn regenerate<H: UcHost + ?Sized>(
 
 /// `BaseAddToRegion(unit)` (`add`) / `BaseRemoveFromRegion(unit)`: a placed unit (not a path marker) added to or
 /// removed from the map's unit region of its tile.
-pub(super) fn region(world: &mut crate::World, simple: u64, add: bool) {
+pub(super) fn region(world: &mut crate::World, simple: Option<UnitHandle>, add: bool) {
     let Some(u) = crate::units::rec::unit_in(world, simple) else { return };
     if u.rts.mTileNode.is_none()
         || u.unit.mUnitClass.and_then(|id| world.class(id)).is_some_and(|c| {

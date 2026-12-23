@@ -2111,7 +2111,7 @@ pub(super) fn update_free_unit_power(
                 if super::uc_produce::produce_unit(
                     &mut super::uc_body::game::Game::for_owner(owner),
                     Some(order.producer_class),
-                    order.producer,
+                    crate::ids::UnitHandle::from_u64(order.producer),
                     order.product_class,
                     false,
                     sim_world,

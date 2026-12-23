@@ -148,7 +148,7 @@ pub(crate) fn scope_begin_in(
     player: PlayerHandle,
     method: u32,
     events: bool,
-    unit: Option<u64>,
+    unit: Option<crate::ids::UnitHandle>,
     sim_world: &crate::World,
 ) -> Option<EeCpPlaceScope> {
     let mut unit_id = None;
@@ -318,19 +318,20 @@ mod tests {
 
     #[test]
     fn missing_placement_records_use_the_supplied_world() {
+        let gone = crate::ids::UnitHandle::fixture(usize::MAX);
         let sim_world = &mut crate::World::new();
         let world = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new()));
         let recording = Arc::new(Recording::default());
         recording.attach(std::io::sink(), &[]).unwrap();
         let mut scope =
-            scope_begin_in(&world, &recording, PlayerHandle::fixture(1), 2, false, Some(0), sim_world).unwrap();
+            scope_begin_in(&world, &recording, PlayerHandle::fixture(1), 2, false, Some(gone), sim_world).unwrap();
         assert_eq!(scope.player_id, u32::MAX);
         let owner: &dyn crate::world::game_hooks::GameWorld = &world;
         owner.inspect(|w| scope.record_centers_in(w, PlayerHandle::fixture(1)));
         assert_eq!(scope.words, [0xffff_fffe]);
         scope_end_in(&world, Some(scope), false, sim_world);
         let (unit, id) = owner.update(|world| {
-            let (key, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+            let (key, unit) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), false);
             (unit, world.units().get(key).unwrap().rts.mUnitID)
         });
         let next = owner
@@ -347,7 +348,7 @@ mod tests {
                 PlayerHandle::fixture(1),
                 3,
                 false,
-                Some(0),
+                Some(gone),
                 sim_world
             ))
             .is_none());

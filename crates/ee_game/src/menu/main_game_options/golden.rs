@@ -255,8 +255,11 @@ fn golden_main_game_options() {
             "close" => Some(OptionsEvent::Close),
             "intro" => Some(OptionsEvent::DisplayIntro),
             "posted" => {
-                let MenuEvent::Options(event) = w.posted.pop_front().unwrap() else { panic!("case {n}") };
-                Some(event)
+                // (the load and save screens' are not run here)
+                match w.posted.pop_front().unwrap() {
+                    MenuEvent::Options(event) => Some(event),
+                    _ => None,
+                }
             }
             "yes" => {
                 let yes = w.yes.take().unwrap();

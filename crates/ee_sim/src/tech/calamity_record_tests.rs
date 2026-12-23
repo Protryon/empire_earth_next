@@ -305,7 +305,8 @@ fn location_cast_uses_tile_center_and_only_accepts_explicit_absent_caster() {
     let (slot, _) = map.take_next_tile(3.25).unwrap();
     map.set_grid_slot(1, 0, Some(slot));
     world.install_map(map);
-    let class = ClassSnapshot { handle: 12, kind: kind::VOLCANO, ..Default::default() };
+    let class =
+        ClassSnapshot { handle: Some(CalamityClassHandle::fixture(12)), kind: kind::VOLCANO, ..Default::default() };
     let order = CastOrder { class: 9, caster: u32::MAX, player: 5, target: CastTarget::Location(1, 0) };
     let cast = order.resolve(&world, class).unwrap();
     assert_eq!((cast.caster, cast.player), (None, 5));
@@ -339,7 +340,11 @@ fn casts_pin_only_the_emitting_database_and_record_creation_after_start() {
     assert!(world.take_outputs().is_none());
     for index in [&mut world.calamity_classes, &mut other] {
         let row = |handle| Some(ClassSnapshot { handle, kind: kind::AREA_EFFECT, ..Default::default() });
-        index.replace_classes(vec![row(31), None, row(11)]);
+        index.replace_classes(vec![
+            row(Some(CalamityClassHandle::fixture(31))),
+            None,
+            row(Some(CalamityClassHandle::fixture(11))),
+        ]);
     }
 
     use crate::world::game_hooks::{Access, LocalHost, WorldStore};
@@ -376,7 +381,7 @@ fn casts_pin_only_the_emitting_database_and_record_creation_after_start() {
         assert!(start.request(&other).is_none());
         assert_eq!(other.unload(), 3);
         let (row, handle, cast) = start.request(&world.calamity_classes).unwrap();
-        assert_eq!((row, handle, cast.player), (2, 11, 5));
+        assert_eq!((row, handle, cast.player), (2, Some(CalamityClassHandle::fixture(11)), 5));
         assert!(matches!(cast.target, Destination::Location(_)));
         assert_eq!(Arc::strong_count(&start.classes), 2);
         let session = Session(WorldStore::new(world));
@@ -399,10 +404,11 @@ fn casts_pin_only_the_emitting_database_and_record_creation_after_start() {
     );
 }
 
-fn activate_fixture(db: &mut ActiveCasts, kind: i32, class_handle: u64) -> usize {
-    let class = ClassSnapshot { kind, handle: class_handle, ..Default::default() };
+fn activate_fixture(db: &mut ActiveCasts, kind: i32, class: usize) -> CastHandle {
+    let handle = CalamityClassHandle::from_raw(class);
+    let class = ClassSnapshot { kind, handle, ..Default::default() };
     let mut head = Box::new(CalamityHead::empty());
-    head.links.mClass = class_handle as usize;
+    head.links.mClass = handle;
     db.activate_order(head, &class).0
 }
 
@@ -418,8 +424,8 @@ fn cast_holds_the_caster_before_media_and_samples_the_live_target_afterwards() {
         let mut unit = Box::new(Unit::new(true));
         unit.rts.mPlayer = Some(seat);
         unit.rts.mUnitID = 0x0100_0000 + n as u32;
-        let (key, handle) = w.units_mut().insert(unit, false);
-        player.buckets[n].first = handle as usize;
+        let (key, handle) = w.units_mut().insert_unit(unit, false);
+        player.buckets[n].first = handle.raw();
         player.buckets[n].count = 1;
         key
     });
@@ -429,7 +435,7 @@ fn cast_holds_the_caster_before_media_and_samples_the_live_target_afterwards() {
     GameSession::publish(&mut w, WorldView::fixture(&header).fixture_records());
     let db = w.shared.environment.calamities.clone();
     w.calamity_classes.replace_classes(vec![Some(ClassSnapshot {
-        handle: 17,
+        handle: Some(CalamityClassHandle::fixture(17)),
         kind: kind::TIME_WARP,
         ..Default::default()
     })]);
@@ -439,7 +445,10 @@ fn cast_holds_the_caster_before_media_and_samples_the_live_target_afterwards() {
     let start = admission.pending.expect("warp starts in simulation");
     assert!(w.take_outputs().is_none());
     let media = start.begin(&mut w).unwrap();
-    assert_eq!((media.head.links.mClass, media.player), (17, Some(w.player_key(seat))));
+    assert_eq!(
+        (media.head.links.mClass, media.player),
+        (Some(CalamityClassHandle::fixture(17)), Some(w.player_key(seat)))
+    );
     assert_eq!((w.units().holders(caster), w.units().holders(target)), (Some(2), Some(1)));
     let unit = w.units_mut().get_mut(target).unwrap();
     unit.rts.mTileX = 5;
@@ -511,15 +520,15 @@ fn sound_unload_selects_caster_before_the_consumer_can_transfer_it() {
     world.set_player(first, Box::new(Player::new()));
     world.set_player(PlayerId::new(2).unwrap(), Box::new(Player::new()));
     let player = world.player_key(first).unwrap();
-    let (caster, handle) = world.units_mut().insert(Box::new(Unit::new(true)), false);
+    let (caster, handle) = world.units_mut().insert_unit(Box::new(Unit::new(true)), false);
     world.units_mut().get_mut(caster).unwrap().rts.mPlayer = Some(first);
     let sample = Arc::new(SoundRecord::new(Default::default()));
     world.shared.sounds.replace([(7, Arc::downgrade(&sample), b"rain.wav".as_slice())].into_iter());
     let owner = Session { store: WorldStore::new(world), caster, events: Default::default() };
     let class = ClassSnapshot { kind: kind::HURRICANE, unit_class: 4, sounds: [7, 0], ..Default::default() };
     (&owner as &dyn crate::world::game_hooks::GameWorld)
-        .update(|sim_world| class.unload_assets(&owner, handle, sim_world));
-    assert_ne!(owner.store.inspect(|world| media_player(world, handle)), Some(player));
+        .update(|sim_world| class.unload_assets(&owner, Some(handle), sim_world));
+    assert_ne!(owner.store.inspect(|world| media_player(world, Some(handle))), Some(player));
     assert_eq!(
         owner.events.into_inner().unwrap(),
         [
@@ -564,14 +573,14 @@ fn fire_reserves_in_target_binding_and_publishes_only_after_infection() {
     }
     for hp in [0, 12] {
         let mut world = crate::World::new();
-        let (key, target) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+        let (key, target) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), false);
         let row = world.units_mut().get_mut(key).unwrap();
         row.unit.mHitPoints = hp;
         row.unit.mComplexUnit = Some(key);
         let db = world.shared.environment.calamities.clone();
         world.calamity_classes.replace_classes(vec![Some(ClassSnapshot {
             kind: kind::FIRE,
-            handle: 78,
+            handle: Some(CalamityClassHandle::fixture(78)),
             functor: Some(Default::default()),
             class_flags: 8,
             ..Default::default()
@@ -596,7 +605,7 @@ fn fire_reserves_in_target_binding_and_publishes_only_after_infection() {
         let fields = state.0.active_casts.head(cast.handle).fields;
         assert_eq!((fields.mPlayerNumber, fields.mIntPlaceHolder1), (4, 1));
         let helper = state.0.contagions.helper(1).unwrap();
-        assert_eq!(helper.calamity, cast.handle as u64);
+        assert_eq!(helper.calamity, Some(cast.handle));
         assert_eq!(state.1, 1);
         if hp > 0 {
             assert_eq!(helper.units, [target]);
@@ -624,7 +633,7 @@ fn location_binding_needs_no_live_target_after_loading_media() {
     world.shared.sounds.replace([(7, Arc::downgrade(&sound), b"quake.wav".as_slice())].into_iter());
     world.calamity_classes.replace_classes(vec![Some(ClassSnapshot {
         kind: kind::EARTHQUAKE,
-        handle: 1,
+        handle: Some(CalamityClassHandle::fixture(1)),
         sounds: [7, 0],
         ..Default::default()
     })]);
@@ -655,17 +664,21 @@ fn assetless_repair_holds_both_links_in_one_edit_of_the_issuing_session() {
         let mut unit = Box::new(Unit::new(true));
         unit.rts.mPlayer = Some(seat);
         unit.rts.mUnitID = 0x0100_0000 + n as u32;
-        let (id, handle) = world.units_mut().insert(unit, false);
-        player.buckets[n].first = handle as usize;
+        let (id, handle) = world.units_mut().insert_unit(unit, false);
+        player.buckets[n].first = handle.raw();
         player.buckets[n].count = 1;
         id
     });
     world.set_player(seat, player);
-    let class = ClassSnapshot { kind: kind::CONSCRIPTION, handle: 27, ..Default::default() };
+    let class = ClassSnapshot {
+        kind: kind::CONSCRIPTION,
+        handle: Some(CalamityClassHandle::fixture(27)),
+        ..Default::default()
+    };
     world.calamity_classes.replace_classes(vec![Some(class)]);
     let saved = || {
         let mut head = CalamityHead::empty();
-        head.links.mClass = 27;
+        head.links.mClass = Some(CalamityClassHandle::fixture(27));
         head.fields.mOriginatingUnitID = 0x0100_0001;
         head.fields.mHasTargetUnit = true;
         head.fields.mTargetUnitID = 0x0100_0002;
@@ -680,10 +693,7 @@ fn assetless_repair_holds_both_links_in_one_edit_of_the_issuing_session() {
     assert_eq!(state.1, 1);
     assert_eq!(head.fields.mTimeAlive, 91.);
     assert_eq!(keys.map(|id| state.0.units().holders(id)), [Some(2), Some(2)]);
-    assert_eq!(
-        keys.map(|id| state.0.units().handle_of(id).unwrap() as usize),
-        [head.links.mCasterUnit, head.links.mTargetUnit]
-    );
+    assert_eq!(keys.map(|id| state.0.units().key_of(id)), [head.links.mCasterUnit, head.links.mTargetUnit]);
 }
 
 #[test]
@@ -701,7 +711,7 @@ fn admitted_area_effect_without_a_launch_is_never_queued_or_registered() {
     let db = world.shared.environment.calamities.clone();
     world.calamity_classes.replace_classes(vec![Some(ClassSnapshot {
         kind: kind::AREA_EFFECT,
-        handle: 17,
+        handle: Some(CalamityClassHandle::fixture(17)),
         ..Default::default()
     })]);
     let order = CastOrder { class: 0, caster: u32::MAX, target: CastTarget::Location(1, 0), player: 5 };
@@ -724,10 +734,10 @@ fn restored_infection_commits_helper_timers_without_overwriting_live_links() {
         let owner: &dyn GameWorld = &TestOwner(std::sync::Mutex::new(crate::World::new()));
         let db = Calamities::default();
         let mut classes = CalamityClasses::default();
-        let class = ClassSnapshot { kind, handle: 39, ..Default::default() };
+        let class = ClassSnapshot { kind, handle: Some(CalamityClassHandle::fixture(39)), ..Default::default() };
         classes.replace_classes(vec![Some(class)]);
         let mut head = CalamityHead::empty();
-        head.links.mClass = 39;
+        head.links.mClass = Some(CalamityClassHandle::fixture(39));
         head.fields.mTimeAlive = 15.;
         head.fields.mIntPlaceHolder1 = 5;
         head.fields.mBoolPlaceHolder1 = true;
@@ -769,9 +779,13 @@ fn restored_infection_commits_helper_timers_without_overwriting_live_links() {
 fn disaster_commit_publishes_geometry_but_keeps_camera_and_sound_changes() {
     let owner: &dyn GameWorld = &crate::world::game_hooks::TestOwner::default();
     let db = Calamities::default();
-    let class = ClassSnapshot { kind: crate::tech::calamity_update::kind::EARTHQUAKE, handle: 8, ..Default::default() };
+    let class = ClassSnapshot {
+        kind: crate::tech::calamity_update::kind::EARTHQUAKE,
+        handle: Some(CalamityClassHandle::fixture(8)),
+        ..Default::default()
+    };
     let snapshot = owner.update(|world| {
-        activate_fixture(&mut world.active_casts, class.kind, class.handle);
+        activate_fixture(&mut world.active_casts, class.kind, 8);
         world.active_casts.order(0).unwrap()
     });
     let handle = snapshot.0;
@@ -801,9 +815,9 @@ fn warp_commit_keeps_new_sound_nodes_and_the_original_return_tile() {
     let class = ClassSnapshot { kind: crate::tech::calamity_update::kind::TIME_WARP, ..Default::default() };
     let mut head = CalamityHead::empty();
     head.tail.mTilePlaceHolder1 = EeCalamityTile { mX: 2, mY: 9 };
-    let mut step = UnitSpell::read(&owner, class, 1, &head, true);
+    let mut step = UnitSpell::read(&owner, class, CastHandle::fixture(1), &head, true);
     assert_eq!(step.tile, head.tail.mTilePlaceHolder1);
-    assert_eq!(step.handle, 1);
+    assert_eq!(step.handle, CastHandle::fixture(1));
     assert!(step.capture);
     head.links.mSound = 7;
     head.links.mSecondarySound = 8;
@@ -857,20 +871,27 @@ fn only_the_pre_030_contagion_classes_are_omitted_on_restore() {
         classes.replace_classes(
             rows.into_iter()
                 .enumerate()
-                .map(|(i, kind)| Some(ClassSnapshot { handle: i as u64 + 1, kind, ..Default::default() }))
+                .map(|(i, kind)| {
+                    Some(ClassSnapshot {
+                        handle: CalamityClassHandle::from_u64(i as u64 + 1),
+                        kind,
+                        ..Default::default()
+                    })
+                })
                 .collect(),
         );
-        let slots = [1, 2, 3, 4].map(|handle| {
+        let handle = CalamityClassHandle::from_u64;
+        let slots = [1, 2, 3, 4].map(|class| {
             let mut record = CalamityHead::empty();
-            record.links.mClass = handle;
-            let Some(saved) = classes.stage_restore(record, version) else { return 0 };
+            record.links.mClass = handle(class);
+            let saved = classes.stage_restore(record, version)?;
             let restored = saved.links.mClass;
-            let class = classes.class(ClassKey::Handle(restored as u64)).unwrap();
+            let class = classes.class(ClassKey::Handle(restored)).unwrap();
             active.activate_order(Box::new(saved), &class);
             restored
         });
-        assert_eq!(slots, if version == (0, 29) { [0, 2, 0, 0] } else { [1, 2, 3, 4] });
-        let expected = if version == (0, 29) { vec![2] } else { vec![1, 2, 3, 4] };
+        assert_eq!(slots, if version == (0, 29) { [0, 2, 0, 0] } else { [1, 2, 3, 4] }.map(handle));
+        let expected = if version == (0, 29) { vec![handle(2)] } else { [1, 2, 3, 4].map(handle).to_vec() };
         let actual = (0..active.active_count()).map(|i| active.order(i).unwrap().3.mClass).collect::<Vec<_>>();
         assert_eq!(actual, expected);
     }
@@ -897,27 +918,30 @@ fn update_capture_uses_the_live_slot_and_post_update_time() {
 fn destruction_preserves_links_during_release_and_skips_unloaded_saved_media() {
     let mut head = CalamityHead::empty();
     head.fields.mOriginatingUnitID = 37;
-    head.links.mClass = 77;
+    head.links.mClass = Some(CalamityClassHandle::fixture(77));
     let mut release = Destruction::default();
     assert_eq!(release.advance(&head.fields, &mut head.links), Some(Release::StopSounds));
     assert_eq!(release.advance(&head.fields, &mut head.links), Some(Release::ReleaseSounds));
-    assert_eq!(head.links.mClass, 0);
+    assert_eq!(head.links.mClass, None);
     assert_eq!(release.advance(&head.fields, &mut head.links), None);
-    head.links.mClass = 77;
-    head.links.mTargetUnit = 31;
-    head.links.mCasterUnit = 41;
+    head.links.mClass = Some(CalamityClassHandle::fixture(77));
+    head.links.mTargetUnit = Some(UnitHandle::fixture(31));
+    head.links.mCasterUnit = Some(UnitHandle::fixture(41));
     let mut release = Destruction::default();
     assert_eq!(release.advance(&head.fields, &mut head.links), Some(Release::StopSounds));
-    assert_eq!(release.advance(&head.fields, &mut head.links), Some(Release::Media { class: 77, caster: 41 }));
-    assert_eq!(release.advance(&head.fields, &mut head.links), Some(Release::Unit(31)));
-    assert_eq!(head.links.mTargetUnit, 31);
-    assert_eq!(head.links.mClass, 0);
+    assert_eq!(
+        release.advance(&head.fields, &mut head.links),
+        Some(Release::Media { class: Some(CalamityClassHandle::fixture(77)), caster: Some(UnitHandle::fixture(41)) })
+    );
+    assert_eq!(release.advance(&head.fields, &mut head.links), Some(Release::Unit(UnitHandle::fixture(31))));
+    assert_eq!(head.links.mTargetUnit, Some(UnitHandle::fixture(31)));
+    assert_eq!(head.links.mClass, None);
     // A final release can replace the caster before its own release.
-    head.links.mCasterUnit = 42;
-    assert_eq!(release.advance(&head.fields, &mut head.links), Some(Release::Unit(42)));
-    assert_eq!(head.links.mTargetUnit, 0);
+    head.links.mCasterUnit = Some(UnitHandle::fixture(42));
+    assert_eq!(release.advance(&head.fields, &mut head.links), Some(Release::Unit(UnitHandle::fixture(42))));
+    assert_eq!(head.links.mTargetUnit, None);
     assert_eq!(release.advance(&head.fields, &mut head.links), Some(Release::ReleaseSounds));
-    assert_eq!(head.links.mCasterUnit, 0);
+    assert_eq!(head.links.mCasterUnit, None);
     assert_eq!(release.advance(&head.fields, &mut head.links), None);
 }
 
@@ -925,11 +949,15 @@ fn destruction_preserves_links_during_release_and_skips_unloaded_saved_media() {
 fn owned_order_addresses_and_slot_order_survive_growth_and_removal() {
     use crate::tech::calamity_update::kind;
     let mut db = ActiveCasts::default();
-    let class = ClassSnapshot { kind: kind::SPECIAL_ATTACK, handle: 92, ..Default::default() };
+    let class = ClassSnapshot {
+        kind: kind::SPECIAL_ATTACK,
+        handle: Some(CalamityClassHandle::fixture(92)),
+        ..Default::default()
+    };
     let make = || {
         let mut head = Box::new(CalamityHead::empty());
-        head.links.mClass = 92;
-        head.links.mTargetUnit = 103;
+        head.links.mClass = Some(CalamityClassHandle::fixture(92));
+        head.links.mTargetUnit = Some(UnitHandle::fixture(103));
         head.fields.mPlayerNumber = 4;
         head
     };
@@ -944,8 +972,8 @@ fn owned_order_addresses_and_slot_order_survive_growth_and_removal() {
     db.remove_active(0);
     let (handle, kind, fields, links) = db.order(0).unwrap();
     assert_eq!((handle, kind), (address, kind::SPECIAL_ATTACK));
-    assert_eq!((fields.mPlayerNumber, links.mTargetUnit), (4, 103));
-    assert_eq!(db.head(address).links.mTargetUnit, 103);
+    assert_eq!((fields.mPlayerNumber, links.mTargetUnit), (4, Some(UnitHandle::fixture(103))));
+    assert_eq!(db.head(address).links.mTargetUnit, Some(UnitHandle::fixture(103)));
     assert!(db.get(first).is_none());
     db.clear_active();
     assert_eq!(db.active_count(), 0);
@@ -1009,18 +1037,18 @@ fn drop_launch_uses_the_original_target_position_without_reserving_a_handle() {
         Unit,
     };
     let mut world = crate::World::new();
-    let (_, caster) = world.units_mut().insert(Box::new(Unit::new(true)), false);
+    let (_, caster) = world.units_mut().insert_unit(Box::new(Unit::new(true)), false);
     let owner: &dyn GameWorld = &TestOwner(std::sync::Mutex::new(world));
     let at = Ge3DPoint::new(4., 7., 0.);
     let mut links = CalamityHead::empty().links;
     links.mTargetLocation = at;
     // With no caster or no launch effect the positional sound still plays at the origin.
     assert_eq!(owner.update(|sim_world| links.launch_drop(owner, 151, false, sim_world)), Ge3DPoint::default());
-    links.mCasterUnit = caster as usize;
+    links.mCasterUnit = Some(caster);
     assert_eq!(owner.update(|sim_world| links.launch_drop(owner, 0, false, sim_world)), Ge3DPoint::default());
     assert!(owner.update(crate::World::take_outputs).is_none());
     assert_eq!(owner.update(|sim_world| links.launch_drop(owner, 151, false, sim_world)), at);
-    let place = EffectPlace::UnitToPoint { unit: caster, at, goal_index: 0 };
+    let place = EffectPlace::UnitToPoint { unit: caster.raw_u64(), at, goal_index: 0 };
     let request = EffectRequest { graphic_effect: 151, place };
     assert_eq!(owner.update(crate::World::take_outputs).unwrap(), [Output::Effect { request, reserved: None }]);
     assert_eq!(links.mEffectHandle.mValue, 0);
@@ -1032,7 +1060,7 @@ fn restored_cloak_keeps_its_age_and_media_when_earlier_orders_are_removed() {
     let mut classes = CalamityClasses::default();
     let class = ClassSnapshot {
         kind: kind::CLOAKING,
-        handle: 23,
+        handle: Some(CalamityClassHandle::fixture(23)),
         lifetime: 750.,
         effects: [84, 0, 0, 0],
         sounds: [12, 0],
@@ -1040,11 +1068,11 @@ fn restored_cloak_keeps_its_age_and_media_when_earlier_orders_are_removed() {
     };
     classes.replace_classes(vec![Some(class)]);
     let mut saved = CalamityHead::empty();
-    saved.links.mClass = class.handle as usize;
+    saved.links.mClass = class.handle;
     saved.links.mTargetLocation = Ge3DPoint::new(3., 4., 5.);
     saved.fields.mTimeAlive = 700.;
     let mut repaired = classes.stage_restore(saved, (0, 30)).unwrap();
-    repaired.links.mCasterUnit = 44;
+    repaired.links.mCasterUnit = Some(UnitHandle::fixture(44));
     let mut active = ActiveCasts::default();
     activate_fixture(&mut active, kind::VOLCANO, 17);
     let (address, slot) = active.activate_order(Box::new(repaired), &class);
@@ -1054,14 +1082,17 @@ fn restored_cloak_keeps_its_age_and_media_when_earlier_orders_are_removed() {
     assert_eq!(address, handle);
     assert_eq!(kind, class.kind);
     assert!(class.owns_media());
-    assert_eq!(links.mCasterUnit, 44);
+    assert_eq!(links.mCasterUnit, Some(UnitHandle::fixture(44)));
     assert_eq!(links.mTargetLocation, Ge3DPoint::new(3., 4., 5.));
     assert_eq!(fields.mTimeAlive, 700.);
     let mut destruction = Destruction::default();
     let mut links = links;
     assert_eq!(destruction.advance(&fields, &mut links), Some(Release::StopSounds));
-    assert_eq!(destruction.advance(&fields, &mut links), Some(Release::Media { class: 23, caster: 44 }));
-    assert_eq!(destruction.advance(&fields, &mut links), Some(Release::Unit(44)));
+    assert_eq!(
+        destruction.advance(&fields, &mut links),
+        Some(Release::Media { class: Some(CalamityClassHandle::fixture(23)), caster: Some(UnitHandle::fixture(44)) })
+    );
+    assert_eq!(destruction.advance(&fields, &mut links), Some(Release::Unit(UnitHandle::fixture(44))));
 }
 
 #[test]
@@ -1078,7 +1109,7 @@ fn a_saved_special_observation_cannot_expose_the_record_after_clear() {
     world.install_map(map);
     let db = world.shared.environment.calamities.clone();
     world.calamity_classes.replace_classes(vec![Some(ClassSnapshot {
-        handle: 53,
+        handle: Some(CalamityClassHandle::fixture(53)),
         kind: kind::SPECIAL_LOCATION,
         ..Default::default()
     })]);
@@ -1107,14 +1138,18 @@ fn targeted_launch_uses_bound_units_without_another_edit_or_read() {
         kind::CLOAKING,
     ] {
         let mut world = crate::World::new();
-        let (key, _) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+        let (key, _) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), true);
         let unit = world.units_mut().get_mut(key).unwrap();
         unit.unit.mComplexUnit = Some(key);
         unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         unit.unit.mHitPoints = 10;
         let caster = matches!(kind, kind::EARTHQUAKE | kind::CLOAKING).then_some(key);
         let db = world.shared.environment.calamities.clone();
-        world.calamity_classes.replace_classes(vec![Some(ClassSnapshot { kind, handle: 1, ..Default::default() })]);
+        world.calamity_classes.replace_classes(vec![Some(ClassSnapshot {
+            kind,
+            handle: Some(CalamityClassHandle::fixture(1)),
+            ..Default::default()
+        })]);
         let start = CalamityStart {
             order: CastOrder {
                 class: 0,
@@ -1194,12 +1229,12 @@ fn bomb_checks_protection_after_the_begin_observer_returns() {
         }
     }
     let mut world = crate::World::new();
-    let (key, _) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+    let (key, _) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), true);
     world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
     let db = world.shared.environment.calamities.clone();
     world.calamity_classes.replace_classes(vec![Some(ClassSnapshot {
         kind: kind::LOGIC_BOMB,
-        handle: 1,
+        handle: Some(CalamityClassHandle::fixture(1)),
         ..Default::default()
     })]);
     let start = CalamityStart {
@@ -1261,7 +1296,7 @@ fn bomb_preserves_the_launch_point_across_reentrant_capture() {
         }
     }
     let mut world = crate::World::new();
-    let (key, _) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+    let (key, _) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), true);
     let unit = world.units_mut().get_mut(key).unwrap();
     unit.unit.mComplexUnit = Some(key);
     unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
@@ -1275,7 +1310,7 @@ fn bomb_preserves_the_launch_point_across_reentrant_capture() {
     let db = world.shared.environment.calamities.clone();
     world.calamity_classes.replace_classes(vec![Some(ClassSnapshot {
         kind: kind::LOGIC_BOMB,
-        handle: 1,
+        handle: Some(CalamityClassHandle::fixture(1)),
         effects: [graphic, 0, 0, 0],
         ..Default::default()
     })]);
@@ -1363,11 +1398,11 @@ fn bomb_mark_precedes_disable_and_the_effect_can_relink_the_target() {
         let mut unit = Box::new(Unit::new(true));
         unit.unit.mHitPoints = 3;
         unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-        world.units_mut().insert(unit, false).0
+        world.units_mut().insert_unit(unit, false).0
     });
     let mut unit = Box::new(Unit::new(false));
     unit.unit.mComplexUnit = Some(first);
-    let (part, target) = world.units_mut().insert(unit, false);
+    let (part, target) = world.units_mut().insert_unit(unit, false);
     let graphic = world
         .shared
         .graphic_effects
@@ -1375,7 +1410,7 @@ fn bomb_mark_precedes_disable_and_the_effect_can_relink_the_target() {
         as u64;
     let db = world.shared.environment.calamities.clone();
     let class = ClassSnapshot {
-        handle: 1,
+        handle: Some(CalamityClassHandle::fixture(1)),
         kind: kind::LOGIC_BOMB,
         effects: [0, graphic, graphic, 0],
         lifetime: 100.,
@@ -1385,9 +1420,9 @@ fn bomb_mark_precedes_disable_and_the_effect_can_relink_the_target() {
     };
     let mut head = Box::new(CalamityHead::empty());
     head.fields.mTimeAlive = 12.;
-    head.links.mTargetUnit = target as usize;
+    head.links.mTargetUnit = Some(target);
     head.links.mTargetLocation = Ge3DPoint::new(4., 4., 0.);
-    head.links.mClass = 1;
+    head.links.mClass = Some(CalamityClassHandle::fixture(1));
     let (handle, _) = world.active_casts.activate_order(head, &class);
     world.calamity_classes.replace_classes(vec![Some(class)]);
     let owner = Session { store: WorldStore::new(world), part, next, events: Default::default() };
@@ -1416,14 +1451,14 @@ fn bomb_mark_precedes_disable_and_the_effect_can_relink_the_target() {
 fn quiet_bombs_and_warps_share_the_tick_edit_until_the_next_sound() {
     use crate::tech::calamity_update::kind;
     let mut world = crate::World::new();
-    let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+    let (id, unit) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), false);
     let target = world.units_mut().get_mut(id).unwrap();
     target.unit.mHitPoints = 10;
     target.unit.mComplexUnit = Some(id);
     let db = world.shared.environment.calamities.clone();
     let bomb = ClassSnapshot {
         kind: kind::LOGIC_BOMB,
-        handle: 10,
+        handle: Some(CalamityClassHandle::fixture(10)),
         bomb_time2: 40,
         bomb_time3: 50,
         lifetime: 100.,
@@ -1431,18 +1466,18 @@ fn quiet_bombs_and_warps_share_the_tick_edit_until_the_next_sound() {
     };
     let warp = ClassSnapshot {
         kind: kind::TIME_WARP,
-        handle: 11,
+        handle: Some(CalamityClassHandle::fixture(11)),
         warp_depart_time: 30,
         warp_away_time: 40,
         lifetime: 100.,
         ..Default::default()
     };
-    let audible = ClassSnapshot { handle: 12, sounds: [9, 0], ..bomb };
+    let audible = ClassSnapshot { handle: Some(CalamityClassHandle::fixture(12)), sounds: [9, 0], ..bomb };
     world.calamity_classes.replace_classes(vec![Some(bomb), Some(warp), Some(audible)]);
     for class in [bomb, warp, bomb, audible] {
         let mut head = Box::new(CalamityHead::empty());
-        head.links.mClass = class.handle as usize;
-        head.links.mTargetUnit = unit as usize;
+        head.links.mClass = class.handle;
+        head.links.mTargetUnit = Some(unit);
         world.active_casts.activate_order(head, &class);
     }
     let owner = CountEdits(std::sync::Mutex::new((world, 0)));
@@ -1496,10 +1531,15 @@ fn missing_plague_helper_advances_in_one_edit_but_capture_sees_the_old_age() {
     }
     let mut world = crate::World::new();
     let db = world.shared.environment.calamities.clone();
-    let class = ClassSnapshot { kind: kind::PLAGUE, handle: 3, lifetime: 100., ..Default::default() };
+    let class = ClassSnapshot {
+        kind: kind::PLAGUE,
+        handle: Some(CalamityClassHandle::fixture(3)),
+        lifetime: 100.,
+        ..Default::default()
+    };
     world.calamity_classes.replace_classes(vec![Some(class)]);
     let mut head = Box::new(CalamityHead::empty());
-    head.links.mClass = 3;
+    head.links.mClass = Some(CalamityClassHandle::fixture(3));
     head.fields.mIntPlaceHolder1 = -1;
     let (handle, _) = world.active_casts.activate_order(head, &class);
     let owner = CountEdits(std::sync::Mutex::new((world, 0)));
@@ -1534,12 +1574,13 @@ fn releasing_a_prefix_preserves_casts_appended_during_teardown() {
     assert_eq!(links.links, 0..1);
     assert!(links.next_stop(&casts, true).is_none());
     single.finish(&classes, &mut casts);
-    let class = ClassSnapshot { handle: 14, kind: kind::TIME_WARP, ..Default::default() };
+    let class =
+        ClassSnapshot { handle: Some(CalamityClassHandle::fixture(14)), kind: kind::TIME_WARP, ..Default::default() };
     classes.replace_classes(vec![Some(class)]);
     let mut head = Box::new(CalamityHead::empty());
-    head.links.mClass = 14;
+    head.links.mClass = Some(CalamityClassHandle::fixture(14));
     let mut restored = RepairedCasts(vec![None, Some(casts.issue(head))]);
-    let next = restored.handles()[1] as usize;
+    let next = restored.handles()[1].unwrap();
     let mut replace = ReleaseScope::Replace { count: 0, restored: Some(&mut restored) };
     let mut pass = replace.begin(&casts).unwrap();
     assert!(matches!(pass.next_stop(&casts,true),
@@ -1552,7 +1593,7 @@ fn releasing_a_prefix_preserves_casts_appended_during_teardown() {
     assert_eq!(pass.links, 0..2);
     replace.finish(&classes, &mut casts);
     assert_eq!(casts.active_handles(), [nested, next]);
-    assert_eq!(restored.handles(), [0, 0]);
+    assert_eq!(restored.handles(), [None, None]);
 
     ReleaseScope::Retire { slot: 0, handle: nested }.finish(&classes, &mut casts);
     assert_eq!(casts.active_handles(), [next]);
@@ -1562,9 +1603,9 @@ fn releasing_a_prefix_preserves_casts_appended_during_teardown() {
 fn cloak_release_keeps_the_flag_through_sound_and_clears_it_before_stopped() {
     use crate::tech::{calamity_cloak::Callback, calamity_update::kind};
     let mut world = crate::World::new();
-    let (key, caster) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+    let (key, caster) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), false);
     let cloak = activate_fixture(&mut world.active_casts, kind::CLOAKING, 1);
-    world.active_casts.edit_order(0, cloak, |head| head.links.mCasterUnit = caster as usize);
+    world.active_casts.edit_order(0, cloak, |head| head.links.mCasterUnit = Some(caster));
     let other = activate_fixture(&mut world.active_casts, kind::TELEPORT, 2);
     let mut pass = ReleaseScope::Replace { count: 0, restored: None }.begin(&world.active_casts).unwrap();
     assert!(matches!(pass.advance_stop(&mut world, true), Some(StopEvent::Observe(h)) if h == cloak));
@@ -1605,7 +1646,7 @@ fn stopping_resamples_live_spells_once_and_skips_unobserved_special_orders() {
 fn quiet_timers_share_one_edit_including_the_first_morale_increment() {
     use crate::tech::calamity_update::kind;
     let mut world = crate::World::new();
-    let (key, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+    let (key, handle) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), false);
     let unit = world.units_mut().get_mut(key).unwrap();
     unit.unit.mHitPoints = 1;
     unit.unit.mComplexUnit = Some(key);
@@ -1615,7 +1656,7 @@ fn quiet_timers_share_one_edit_including_the_first_morale_increment() {
     for kind in kinds {
         let class = ClassSnapshot {
             kind,
-            handle: classes.len() as u64 + 1,
+            handle: CalamityClassHandle::from_u64(classes.len() as u64 + 1),
             teleport_hold_time: 30,
             morale_delay: 10,
             positive: true,
@@ -1623,9 +1664,9 @@ fn quiet_timers_share_one_edit_including_the_first_morale_increment() {
             ..Default::default()
         };
         let mut head = Box::new(CalamityHead::empty());
-        head.links.mClass = class.handle as usize;
-        head.links.mTargetUnit = handle as usize;
-        head.links.mCasterUnit = handle as usize;
+        head.links.mClass = class.handle;
+        head.links.mTargetUnit = Some(handle);
+        head.links.mCasterUnit = Some(handle);
         world.active_casts.activate_order(head, &class);
         classes.push(Some(class));
     }
@@ -1674,7 +1715,7 @@ fn jump_capture_can_kill_the_caster_after_hold_without_repeating_either_action()
                         {
                             let (_, _, fields, links) = w.active_casts.order(0).unwrap();
                             assert!(fields.mBoolPlaceHolder1 && !fields.mBoolPlaceHolder2);
-                            w.units_mut().get_by_handle_mut(links.mCasterUnit as u64).unwrap().unit.mHitPoints = 0;
+                            w.units_mut().get_by_handle_mut(links.mCasterUnit).unwrap().unit.mHitPoints = 0;
                         }
                     };
                 }
@@ -1682,15 +1723,20 @@ fn jump_capture_can_kill_the_caster_after_hold_without_repeating_either_action()
         }
     }
     let mut world = crate::World::new();
-    let (_, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(false)), false);
+    let (_, handle) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(false)), false);
     world.units_mut().get_by_handle_mut(handle).unwrap().unit.mHitPoints = 1;
     let db = world.shared.environment.calamities.clone();
-    let class =
-        ClassSnapshot { kind: kind::TELEPORT, handle: 19, lifetime: 10., teleport_hold_time: 3, ..Default::default() };
+    let class = ClassSnapshot {
+        kind: kind::TELEPORT,
+        handle: Some(CalamityClassHandle::fixture(19)),
+        lifetime: 10.,
+        teleport_hold_time: 3,
+        ..Default::default()
+    };
     world.calamity_classes.replace_classes(vec![Some(class)]);
     let mut head = Box::new(CalamityHead::empty());
-    head.links.mClass = class.handle as usize;
-    head.links.mCasterUnit = handle as usize;
+    head.links.mClass = class.handle;
+    head.links.mCasterUnit = Some(handle);
     world.active_casts.activate_order(head, &class);
     let owner = Probe(WorldStore::new(world));
     recorded_on("teleport jump", db.recording.clone(), |_| {
@@ -1711,12 +1757,17 @@ fn quiet_sweep_hands_off_the_original_disaster_before_any_later_spell() {
     use crate::tech::calamity_update::kind;
     let mut world = crate::World::new();
     let db = world.shared.environment.calamities.clone();
-    let sight = ClassSnapshot { handle: 12, kind: kind::LINE_OF_SIGHT, lifetime: 100., ..Default::default() };
-    let storm = ClassSnapshot { handle: 13, kind: kind::HURRICANE, ..sight };
+    let sight = ClassSnapshot {
+        handle: Some(CalamityClassHandle::fixture(12)),
+        kind: kind::LINE_OF_SIGHT,
+        lifetime: 100.,
+        ..Default::default()
+    };
+    let storm = ClassSnapshot { handle: Some(CalamityClassHandle::fixture(13)), kind: kind::HURRICANE, ..sight };
     world.calamity_classes.replace_classes(vec![Some(sight), Some(storm)]);
     let [_, expected, _] = [sight, storm, sight].map(|class| {
         let mut head = Box::new(CalamityHead::empty());
-        head.links.mClass = class.handle as usize;
+        head.links.mClass = class.handle;
         world.active_casts.activate_order(head, &class).0
     });
     let owner = CountEdits(std::sync::Mutex::new((world, 0)));
@@ -1736,7 +1787,7 @@ fn quiet_sweep_hands_off_the_original_disaster_before_any_later_spell() {
 fn morale_without_a_reserved_effect_releases_its_counter_and_link_in_one_edit() {
     use crate::tech::{calamity_orders::EffectEnd, calamity_update::kind};
     let mut world = crate::World::new();
-    let (id, target) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+    let (id, target) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), false);
     let unit = world.units_mut().get_mut(id).unwrap();
     unit.unit.mComplexUnit = Some(id);
     unit.complex.mPositiveMorale = 1;
@@ -1788,9 +1839,13 @@ fn captured_quiet_cast_registers_only_after_started() {
     }
     for kind in [kind::MORALE, kind::DROP_OBJECT] {
         let mut world = crate::World::new();
-        let (key, _) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+        let (key, _) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), true);
         let db = world.shared.environment.calamities.clone();
-        world.calamity_classes.replace_classes(vec![Some(ClassSnapshot { kind, handle: 1, ..Default::default() })]);
+        world.calamity_classes.replace_classes(vec![Some(ClassSnapshot {
+            kind,
+            handle: Some(CalamityClassHandle::fixture(1)),
+            ..Default::default()
+        })]);
         let start = CalamityStart {
             order: CastOrder { class: 0, caster: u32::MAX, player: 7, target: CastTarget::Unit(1) },
             classes: world.calamity_classes.0.clone().unwrap(),
@@ -1818,7 +1873,7 @@ fn captured_quiet_cast_registers_only_after_started() {
 fn failed_bomb_returns_both_holders_in_one_edit_without_registering_a_slot() {
     use crate::tech::calamity_update::kind;
     let mut world = crate::World::new();
-    let (key, _) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+    let (key, _) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), true);
     let unit = world.units_mut().get_mut(key).unwrap();
     unit.unit.mComplexUnit = Some(key);
     unit.complex.mIsDisabled = true;
@@ -1826,7 +1881,7 @@ fn failed_bomb_returns_both_holders_in_one_edit_without_registering_a_slot() {
     let db = world.shared.environment.calamities.clone();
     world.calamity_classes.replace_classes(vec![Some(ClassSnapshot {
         kind: kind::LOGIC_BOMB,
-        handle: 1,
+        handle: Some(CalamityClassHandle::fixture(1)),
         ..Default::default()
     })]);
     let start = CalamityStart {
@@ -1885,17 +1940,18 @@ fn warp_stop_uses_post_observation_complex_and_commits_dead_target_immediately()
     let owner = TestOwner::default();
     let mut world = crate::World::new();
     let db = world.shared.environment.calamities.clone();
-    let class = ClassSnapshot { kind: kind::TIME_WARP, handle: 1, ..Default::default() };
+    let class =
+        ClassSnapshot { kind: kind::TIME_WARP, handle: Some(CalamityClassHandle::fixture(1)), ..Default::default() };
     let handle = activate_fixture(&mut world.active_casts, kind::TIME_WARP, 1);
-    let (part, target) = world.units_mut().insert(Box::new(Unit::new(false)), false);
+    let (part, target) = world.units_mut().insert_unit(Box::new(Unit::new(false)), false);
     let [(old, _), (new, live)] = [0, 1].map(|_| {
         let mut unit = Box::new(Unit::new(true));
         unit.unit.mHitPoints = 10;
         unit.complex.mIsTinted = true;
-        world.units_mut().insert(unit, false)
+        world.units_mut().insert_unit(unit, false)
     });
     world.units_mut().get_mut(part).unwrap().unit.mComplexUnit = Some(old);
-    world.active_casts.edit_order(0, handle, |head| head.links.mTargetUnit = target as usize);
+    world.active_casts.edit_order(0, handle, |head| head.links.mTargetUnit = Some(target));
     let mut pass = ReleaseScope::Retire { slot: 0, handle }.begin(&world.active_casts).unwrap();
     assert!(matches!(pass.advance_stop(&mut world,true),Some(StopEvent::Observe(h)) if h==handle));
     world.units_mut().get_mut(part).unwrap().unit.mComplexUnit = Some(new);
@@ -1920,12 +1976,12 @@ fn a_loaded_storm_names_no_target_and_a_loaded_cast_at_a_unit_does() {
         let mut unit = Box::new(Unit::new(true));
         unit.rts.mPlayer = Some(seat);
         unit.rts.mUnitID = 0x0100_0001;
-        let (key, handle) = w.units_mut().insert(unit, false);
+        let (key, handle) = w.units_mut().insert_unit(unit, false);
         let mut player = Box::new(Player::new());
-        player.buckets[1].first = handle as usize;
+        player.buckets[1].first = handle.raw();
         player.buckets[1].count = 1;
         w.set_player(seat, player);
-        let class = ClassSnapshot { kind, handle: 17, ..Default::default() };
+        let class = ClassSnapshot { kind, handle: Some(CalamityClassHandle::fixture(17)), ..Default::default() };
         let mut head = Box::new(CalamityHead::empty());
         head.fields.mHasTargetUnit = true;
         head.fields.mTargetUnitID = 0x0100_0001;
@@ -1933,7 +1989,7 @@ fn a_loaded_storm_names_no_target_and_a_loaded_cast_at_a_unit_does() {
         let cast = media.bind_target(&mut w);
         assert!(!cast.missing_link);
         let head = w.active_casts.head(cast.handle);
-        assert_eq!((head.links.mTargetUnit as u64, w.units().holders(key)), (handle, Some(2)));
+        assert_eq!((head.links.mTargetUnit, w.units().holders(key)), (Some(handle), Some(2)));
         assert_eq!(
             (head.fields.mHasTargetUnit, head.fields.mTargetUnitID),
             (true, if named { 0x0100_0001 } else { u32::MAX })
@@ -1963,11 +2019,15 @@ fn a_loaded_cast_keeps_its_dead_caster_from_the_saves_ghosts() {
     header.rts.mPlayers[1] = world.name_player(&mut player).raw();
     world.set_player(seat, player);
     header.publish_in(&mut world);
-    let class = ClassSnapshot { kind: kind::CONSCRIPTION, handle: 27, ..Default::default() };
+    let class = ClassSnapshot {
+        kind: kind::CONSCRIPTION,
+        handle: Some(CalamityClassHandle::fixture(27)),
+        ..Default::default()
+    };
     world.calamity_classes.replace_classes(vec![Some(class)]);
     let saved = || {
         let mut head = CalamityHead::empty();
-        head.links.mClass = 27;
+        head.links.mClass = Some(CalamityClassHandle::fixture(27));
         head.fields.mOriginatingUnitID = 0x0100_0008;
         vec![Some(head)]
     };
@@ -1986,11 +2046,11 @@ fn a_loaded_cast_keeps_its_dead_caster_from_the_saves_ghosts() {
     };
     install_ghost_records(&mut world, vec![dead]);
     let repaired = RepairedCasts::repair(&owner, saved(), &mut world);
-    let caster = repaired.0[0].as_ref().expect("the cast goes on").head.links.mCasterUnit as u64;
+    let caster = repaired.0[0].as_ref().expect("the cast goes on").head.links.mCasterUnit;
     let key = world.units().id_of_handle(caster).unwrap();
     let unit = world.units().get(key).unwrap();
     assert_eq!((unit.rts.mUnitID, unit.unit.mHitPoints, unit.rts.mIsValid), (0x0100_0008, -5, false));
     // The load's own reference goes at the first tick, the cast's stays.
     assert_eq!(world.units().holders(key), Some(2));
-    assert_eq!(take_ghost_references(&mut world), [caster as usize]);
+    assert_eq!(take_ghost_references(&mut world), [UnitHandle::opt_raw(caster)]);
 }

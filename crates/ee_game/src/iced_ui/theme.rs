@@ -10,6 +10,7 @@ use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
+use ee_audio::sound::managerobj::{InstanceId, SampleId};
 use ee_iced::{ButtonSkin, ComboSkin, Element, FlatButtonSkin, PanelSkin, Rgba, SliderSkin, ToggleSkin, UiRenderer};
 use iced_core::{Color, Font, Length, Point, Rectangle, Size};
 use iced_widget::{column, container, row, text, Space};
@@ -243,7 +244,7 @@ pub fn active_theme() -> &'static ThemeConfig {
 /// on sound-manager lifecycle rather than keyed by raw pointer addresses).
 #[derive(Default)]
 pub struct SoundCache {
-    samples: HashMap<String, u32>,
+    samples: HashMap<String, SampleId>,
 }
 
 impl SoundCache {
@@ -259,8 +260,8 @@ impl SoundCache {
         &mut self,
         manager_ready: bool,
         sound_path: &str,
-        mut load_fn: impl FnMut(&[u8]) -> Option<u32>,
-        mut play_fn: impl FnMut(u32) -> Option<u32>,
+        mut load_fn: impl FnMut(&[u8]) -> Option<SampleId>,
+        mut play_fn: impl FnMut(SampleId) -> Option<InstanceId>,
     ) -> bool {
         if !manager_ready {
             self.samples.clear();
@@ -295,7 +296,7 @@ impl SoundCache {
             self.play_with(
                 manager.is_some(),
                 sound_path,
-                |name| manager.and_then(|m| m.load(name, 0, 1)),
+                |name| manager.and_then(|m| m.load(name, ee_audio::sound::managerobj::CategoryId(0), 1)),
                 |id| manager.and_then(|m| m.play(id, 1.0, 0.0, 1.0, false)),
             )
         }
@@ -1203,12 +1204,13 @@ mod tests {
     #[test]
     fn sound_cache_loads_once_and_clears_on_lifecycle() {
         let mut cache = SoundCache::default();
+        let (sample, instance) = (SampleId::from_raw, InstanceId::from_raw);
         let mut loads = 0usize;
         let mut plays = Vec::new();
 
         // Unavailable manager or empty path is a safe no-op
-        assert!(!cache.play_with(false, BUTTON_DOWN_SOUND, |_| Some(42), |_| Some(1)));
-        assert!(!cache.play_with(true, "", |_| Some(42), |_| Some(1)));
+        assert!(!cache.play_with(false, BUTTON_DOWN_SOUND, |_| sample(42), |_| instance(1)));
+        assert!(!cache.play_with(true, "", |_| sample(42), |_| instance(1)));
 
         // First call loads and plays; second call hits cache
         for _ in 0..2 {
@@ -1218,11 +1220,11 @@ mod tests {
                 |name| {
                     loads += 1;
                     assert_eq!(name, BUTTON_DOWN_SOUND.as_bytes());
-                    Some(7)
+                    sample(7)
                 },
                 |id| {
-                    plays.push(id);
-                    Some(99)
+                    plays.push(id.raw());
+                    instance(99)
                 },
             ));
         }
@@ -1248,17 +1250,17 @@ mod tests {
         assert!(!cache.play_with(true, BUTTON_DOWN_SOUND, |_| panic!("cached"), |_| None));
 
         // Manager teardown (manager_ready == false) clears cached sample IDs; next session reloads cleanly
-        assert!(!cache.play_with(false, BUTTON_DOWN_SOUND, |_| Some(42), |_| Some(1)));
+        assert!(!cache.play_with(false, BUTTON_DOWN_SOUND, |_| sample(42), |_| instance(1)));
         assert!(cache.play_with(
             true,
             BUTTON_DOWN_SOUND,
             |_| {
                 loads += 1;
-                Some(8)
+                sample(8)
             },
             |id| {
-                plays.push(id);
-                Some(100)
+                plays.push(id.raw());
+                instance(100)
             },
         ));
         assert_eq!(loads, 2);

@@ -155,7 +155,7 @@ pub fn ee_gamecpp_capture_storm_sweep(
         return;
     }
     set_weather(world, m, true, sim_world);
-    let env = owner(m).expect("live weather manager");
+    let env = owner(m, sim_world).expect("live weather manager");
     for kind in [StormKind::Rain, StormKind::Snow, StormKind::Hurricane, StormKind::Blizzard] {
         let pending = PendingStorm::prepare(world, kind, sim_world);
         let visited = pending.footprint();
@@ -171,7 +171,7 @@ pub fn ee_gamecpp_capture_storm_sweep(
 
 // ---- the environment manager (p: an EEEnvironmentManager*)
 
-pub(super) fn new_manager(environment: Arc<Environment>) -> P {
+pub(super) fn new_manager(environment: Arc<Environment>, sim_world: &mut ee_sim::World) -> P {
     let schedule = StormSchedule::default();
     let fields = EeEnvironmentFields {
         environment,
@@ -189,21 +189,23 @@ pub(super) fn new_manager(environment: Arc<Environment>) -> P {
         mF40: 0.25,
         mF44: 0.75,
     };
-    super::global_objects::store_environment(fields)
+    sim_world.environments.insert(fields)
 }
 
-/// Retain the live manager's owner before any callback can mutate its fields.
-pub(crate) fn owner(m: P) -> Option<Arc<Environment>> {
-    if m == 0 {
-        return None;
-    }
-    Some(super::records::with_environment(m, |e| Arc::clone(&e.environment)))
+/// The environment of the manager `m`, if there is one.
+pub(crate) fn owner(m: P, sim_world: &ee_sim::World) -> Option<Arc<Environment>> {
+    Some(Arc::clone(&sim_world.environments.get(m)?.environment))
+}
+
+/// The record of the live manager `m`.
+fn record(m: P, sim_world: &mut ee_sim::World) -> &mut EeEnvironmentFields {
+    sim_world.environments.get_mut(m).expect("live weather")
 }
 
 /// A staged manager contributes no snow until installed.
 pub(super) fn install_manager(_world: &dyn GameWorld, manager: P, sim_world: &mut ee_sim::World) {
     if manager != 0 {
-        let enabled = crate::gamecpp::records::with_environment(manager, |e| e.mIsEnabled);
+        let enabled = record(manager, sim_world).mIsEnabled;
         sim_world.storms.install_manager_with_weather(manager, enabled);
     }
 }
@@ -212,7 +214,7 @@ pub(crate) fn delete_manager(world: &dyn GameWorld, m: P, sim_world: &mut ee_sim
     if m != 0 {
         clear_storms(world, m, sim_world);
         sim_world.storms.uninstall_manager(m);
-        super::global_objects::retire_environment(m);
+        sim_world.environments.remove(m);
     }
 }
 
@@ -220,7 +222,7 @@ pub(crate) fn delete_manager(world: &dyn GameWorld, m: P, sim_world: &mut ee_sim
 /// whole manager. Render calls hold no storm state or environment lock.
 pub(crate) fn publish_storms(update: ee_sim::units::tick_driver::StormUpdate, sim_world: &mut ee_sim::World) {
     let ee_sim::units::tick_driver::StormUpdate { manager: m, schedule, changes } = update;
-    crate::gamecpp::records::edit_environment(m, |e| schedule.publish(e));
+    schedule.publish(record(m, sim_world));
     for change in changes {
         let output = change.output;
         let effect = &change.state.visual;
@@ -233,9 +235,7 @@ pub(crate) fn publish_storms(update: ee_sim::units::tick_driver::StormUpdate, si
             }
         }
         if output.reset_color {
-            crate::gamecpp::records::edit_environment(m, |e| {
-                e.mC18 = ee_base::math::types::GeColor { red: 1., green: 1., blue: 1. }
-            });
+            record(m, sim_world).mC18 = ee_base::math::types::GeColor { red: 1., green: 1., blue: 1. };
         }
         if let (Some(effect), Some(intensity)) = (effect, output.intensity) {
             effect.set_intensity(intensity);
@@ -257,7 +257,7 @@ pub(super) fn load(world: &dyn GameWorld, m: P, f: Pf, sim_world: &mut ee_sim::W
     for StormRecord { state, effect } in storms {
         sim_world.storms.add_state(m, effect as usize, state);
     }
-    crate::gamecpp::records::edit_environment(m, |e| e.load_weather_fields(&mut file)).code()
+    record(m, sim_world).load_weather_fields(&mut file).code()
 }
 
 /// Reconnect visuals when available. Only a broken link in the original
@@ -287,7 +287,7 @@ pub(super) fn save(_world: &dyn GameWorld, m: P, f: Pf, sim_world: &ee_sim::Worl
     let storms = sim_world.storms.storm_states(m);
     let records = storms.into_iter().map(|(handle, state)| StormRecord { state, effect: handle as u32 });
     save_storms(&mut file, records)
-        .and_then(|()| crate::gamecpp::records::with_environment(m, |e| e.save_weather_fields(&mut file)))
+        .and_then(|()| sim_world.environments.get(m).expect("live weather").save_weather_fields(&mut file))
         .code()
 }
 
@@ -306,10 +306,9 @@ pub(super) fn set_weather(
 }
 
 pub(crate) fn project_weather(change: ee_sim::world::environment::WeatherProjection, sim_world: &mut ee_sim::World) {
-    let environment = crate::gamecpp::records::edit_environment(change.manager, |e| {
-        e.mIsEnabled = change.enabled;
-        e.environment.clone()
-    });
+    let manager = record(change.manager, sim_world);
+    manager.mIsEnabled = change.enabled;
+    let environment = manager.environment.clone();
     for visual in change.visuals {
         visual.release(sim_world);
     }
@@ -375,8 +374,8 @@ mod tests {
         let cell = crate::sim_world::WorldCell::isolated();
         let world: &dyn GameWorld = &cell;
         let env = cell.shared().environment.clone();
-        let live = new_manager(env.clone());
-        let staged = new_manager(env.clone());
+        let live = world.update(|sim_world| new_manager(env.clone(), sim_world));
+        let staged = world.update(|sim_world| new_manager(env.clone(), sim_world));
         world.update(|sim_world| install_manager(world, live, sim_world));
         let mut snow = StormState { fields: st::new_fields(st::STORM_SNOW), ..Default::default() };
         snow.area.set(StormRect::at([6, 9]));
@@ -405,7 +404,7 @@ mod tests {
         let cell = crate::sim_world::WorldCell::isolated();
         let world: &dyn GameWorld = &cell;
         let env = cell.shared().environment.clone();
-        let manager = new_manager(env.clone());
+        let manager = world.update(|sim_world| new_manager(env.clone(), sim_world));
         let file = super::super::persistent::MemFile::new(128, 1);
         let data = Pf(file.handle());
         assert_eq!(data.write_ulong(1), 0);
@@ -427,7 +426,7 @@ mod tests {
     #[test]
     fn weather_stays_with_its_owner_during_replacement() {
         assert_eq!(core::mem::offset_of!(EeEnvironmentFields, mState), 0);
-        assert!(owner(0).is_none());
+        assert!(owner(0, &ee_sim::World::new()).is_none());
         let first_cell = crate::sim_world::WorldCell::isolated();
         let second_cell = crate::sim_world::WorldCell::isolated();
         let world: &dyn GameWorld = &first_cell;
@@ -437,13 +436,12 @@ mod tests {
         let a = first_cell.shared().environment.clone();
         let b = second_cell.shared().environment.clone();
         let counts = (Arc::strong_count(&a), Arc::strong_count(&b));
-        let first = new_manager(a.clone());
-        let replacement = new_manager(a.clone());
-        let independent = new_manager(b.clone());
-        assert!(Arc::ptr_eq(&owner(first).unwrap(), &a));
-        assert!(Arc::ptr_eq(&owner(independent).unwrap(), &b));
-        assert_eq!(crate::gamecpp::records::with_environment(first, |e| e.mInterval), 5000);
-        assert!(!crate::gamecpp::records::with_environment(first, |e| e.mIsEnabled));
+        let first = world.update(|sim_world| new_manager(a.clone(), sim_world));
+        let replacement = world.update(|sim_world| new_manager(a.clone(), sim_world));
+        let independent = other.update(|sim_world| new_manager(b.clone(), sim_world));
+        assert!(world.inspect(|w| Arc::ptr_eq(&owner(first, w).unwrap(), &a)));
+        assert!(other.inspect(|w| Arc::ptr_eq(&owner(independent, w).unwrap(), &b)));
+        world.update(|w| assert_eq!((record(first, w).mInterval, record(first, w).mIsEnabled), (5000, false)));
         world.update(|sim_world| install_manager(world, first, sim_world));
         other.update(|sim_world| install_manager(other, independent, sim_world));
         world.update(|sim_world| install_manager(world, replacement, sim_world));

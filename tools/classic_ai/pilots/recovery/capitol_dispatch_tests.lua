@@ -1,4 +1,4 @@
--- Run on the prepared caplocal civ.lua, or pass "crew" for the single-step rule.
+-- Use caplocal, or pass "crew" for capready or "direct" for capdirect.
 package.path = "data/ai/?.lua;" .. package.path
 local C = require("classic_lua.tune").C
 local ERA = require("lib.era")
@@ -53,7 +53,25 @@ ai = {
     end,
 }
 
-if arg[2] == "crew" then
+if arg[2] == "direct" then
+    -- Preserve the first destination, even with a partial overlap.
+    -- A repeated order to the same building is allowed.
+    begin(5)
+    limit, available = 60, {11,12,13,14,15}
+    fill(view, memory, 2)
+    fill(view, memory, 2)
+    assert(#orders == 2 and orders[2].id == 2)
+    available = {11,16}
+    fill(view, memory, 1)
+    assert(#orders == 2)
+    available = {16}
+    fill(view, memory, 1)
+    assert(#orders == 3 and orders[3].id == 1 and #grants == 0)
+    advance(2000)
+    available = {11}
+    fill(view, memory, 1)
+    assert(#orders == 4 and orders[4].id == 1)
+elseif arg[2] == "crew" then
     -- An accepted batch belongs to one destination for one step.
     begin(5)
     limit, available = 60, {11,12,13,14,15}
@@ -71,7 +89,9 @@ if arg[2] == "crew" then
     available = {11,12,13,14,15}
     fill(view, memory, 1)
     assert(#orders == 3 and orders[3].n == 5 and #grants == 0)
+end
 
+if arg[2] == "crew" or arg[2] == "direct" then
     -- A failed selection does not get a grant or take workers away
     -- from gathering. An empty center may still use its normal grant.
     begin(0)

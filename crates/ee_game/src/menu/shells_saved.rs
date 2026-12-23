@@ -3,6 +3,7 @@
 
 use crate::iced_ui::hud::{CTL_CONTROL_GROUP_COUNT, CTL_CONTROL_GROUP_FIRST};
 use crate::ui_host::game_cpp::Cpp;
+use ee_sim::ids::UnitHandle;
 
 /// Occupancy is independent of the first unit having a portrait.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -11,10 +12,8 @@ pub(crate) struct SavedGroup {
     pub(crate) icon_id: Option<i32>,
 }
 
-fn face(c: &mut (impl Cpp + ?Sized), unit: usize, sim_world: &ee_sim::World) -> SavedGroup {
-    if unit == 0 {
-        return SavedGroup::default();
-    }
+fn face(c: &mut (impl Cpp + ?Sized), unit: Option<UnitHandle>, sim_world: &ee_sim::World) -> SavedGroup {
+    let Some(unit) = unit else { return SavedGroup::default() };
     let button = c.unit_stats_button(unit, sim_world);
     SavedGroup { occupied: true, icon_id: (button != 0).then(|| c.mg_object_id(button) as i32) }
 }
@@ -31,16 +30,8 @@ pub(crate) fn refresh(
     if group >= CTL_CONTROL_GROUP_COUNT as u32 || c.current_player(sim_world) == 0 {
         return false;
     }
-    let unit = if from_selection {
-        c.selected_first_unit(sim_world)
-    } else {
-        let saved = c.player_group(group, sim_world);
-        if saved != 0 && c.group_count(saved, sim_world) > 0 {
-            c.group_first_unit(saved, sim_world)
-        } else {
-            0
-        }
-    };
+    let unit =
+        if from_selection { c.selected_first_unit(sim_world) } else { c.saved_group_first_unit(group, sim_world) };
     record(group, face(c, unit, sim_world));
     true
 }

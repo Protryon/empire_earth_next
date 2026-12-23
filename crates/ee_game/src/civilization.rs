@@ -200,25 +200,35 @@ mod tests {
     }
 }
 
-pub mod civ_builder;
+/// Whose civilization the builder shows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum CivSource {
+    /// The one made in the main menu.
+    Menu,
+    /// The one of an open scenario editor.
+    Editor(crate::ui_runtime::world_form::FormKey),
+    Player(ee_sim::ids::PlayerHandle),
+}
+
+pub(crate) mod civ_builder;
 #[cfg(not(test))]
 pub(crate) mod civ_builder_ffi;
-pub mod civ_builder_model;
+pub(crate) mod civ_builder_model;
 pub(crate) mod civ_capture;
-pub mod civ_choice;
+pub(crate) mod civ_choice;
 #[cfg(not(test))]
 pub(crate) mod civ_choice_ffi;
 #[cfg(not(test))]
 pub(crate) mod civ_direct;
 #[cfg(not(test))]
 pub(crate) mod civ_direct2;
-pub mod civ_edit;
+pub(crate) mod civ_edit;
 pub(crate) mod civ_host;
-pub mod civ_list;
-pub mod civ_list_state;
+pub(crate) mod civ_list;
+pub(crate) mod civ_list_state;
 pub(crate) mod civ_load;
 pub(crate) mod civ_manager_calls;
 pub(crate) mod civ_manager_obj;
-pub mod civ_whole;
+pub(crate) mod civ_whole;
 #[cfg(not(test))]
 pub(crate) mod civ_whole_ffi;

@@ -7,6 +7,7 @@ use ee_base::fs::spec::FileSpec;
 use ee_base::fs::{self, FileHandle};
 use ee_base::ustring::startup_path;
 
+use crate::civilization::CivSource;
 use crate::ui_host::game_cpp::{Cpp as _, EeScreensShimFileOut, EeScreensShimOut, EeScreensShimText, Ffi};
 use ee_base::fs::ResultCode as _;
 
@@ -227,12 +228,12 @@ fn text_bytes(t: EeScreensShimText) -> Vec<u8> {
 }
 
 /// The civilization record's name (`EECivilization::mName`, a UWideString handle).
-fn civ_name(civ: usize, sim_world: &ee_sim::World) -> Vec<u8> {
+fn civ_name(civ: CivSource, sim_world: &ee_sim::World) -> Vec<u8> {
     crate::civilization::civ_direct::civ(civ, |c| c.mName.bytes_vec(), sim_world)
 }
 
 /// `EEShimOut(out, civ->mName)`.
-pub(crate) fn cbh_civ_name(civ: usize, o: EeScreensShimOut, sim_world: &ee_sim::World) {
+pub(crate) fn cbh_civ_name(civ: CivSource, o: EeScreensShimOut, sim_world: &ee_sim::World) {
     shim_out(o, &civ_name(civ, sim_world));
 }
 

@@ -192,7 +192,7 @@ fn a_hot_key_makes_an_event_for_each_code() {
     run(&mut f, |h, _| h.add_hot_key(&key));
     assert_eq!(
         f.calls(),
-        "screen_event_new(Screen(3))\nscreen_event_new(Camera(Rotate))\nmf_add_hot_key(form, 1, 2, 3, 4, \
+        "screen_event_new(Screen(Numbered(3)))\nscreen_event_new(Camera(Rotate))\nmf_add_hot_key(form, 1, 2, 3, 4, \
          [None, Some(Numbered(50)), Some(Numbered(51)), None], 0, true)"
     );
 }
@@ -202,7 +202,7 @@ fn the_held_units_nodes_and_media() {
     let mut f = Fake::default();
     f.answer("mf_unit", &[5]).answer("unit_has_complex", &[1]);
     assert_eq!(run(&mut f, |h, world| h.hold_unit(3, world)), HeldUnit::Complex);
-    assert_eq!(f.calls(), "mf_unit_load(form, 3)\nmf_unit(form)\nunit_has_complex(5)");
+    assert_eq!(f.calls(), "mf_unit_load(form, 3)\nmf_unit(form)\nunit_has_complex(UnitHandle(5))");
     let mut f = Fake::default();
     f.answer("selected_count", &[2]).answer("mf_has_caster", &[1]);
     assert!(run(&mut f, |h, world| h.hold_caster(world)));
@@ -215,7 +215,7 @@ fn the_held_units_nodes_and_media() {
     let mut f = Fake::default();
     f.answer("current_player", &[1]);
     run(&mut f, |h, world| h.refresh_saved_group(3, world));
-    assert_eq!(f.calls(), "current_player()\nplayer_group(3)");
+    assert_eq!(f.calls(), "current_player()\nsaved_group_first_unit(3)");
 }
 
 #[test]

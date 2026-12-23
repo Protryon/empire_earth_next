@@ -423,8 +423,8 @@ impl CastCondition {
                 else {
                     return Self::Known(false);
                 };
-                class.handle != 0
-                    && crate::tech::calamity_cast_world::Cast::prepare(world, [class.handle, unit.raw_u64(), 0])
+                class.handle.is_some()
+                    && crate::tech::calamity_cast_world::Cast::prepare(world, class.handle, [Some(unit), None])
                         .is_some_and(|cast| cast.check(&[0.; 3], [order.x as u32, order.y as u32], true) == 0)
             }
             #[cfg(not(test))]

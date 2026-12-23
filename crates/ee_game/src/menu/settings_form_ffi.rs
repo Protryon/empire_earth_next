@@ -306,8 +306,8 @@ impl SettingsActions for SettingsSession {
     fn resize_menu(&mut self, world: &mut ee_sim::World) {
         game_calls::resize_menu(&mut Ffi, world)
     }
-    fn change_rasterizer(&mut self, rasterizer: u32, screen: u32, _: &mut ee_sim::World) {
-        UiSignal::ChangeRasterizer(rasterizer.cast_signed(), screen.cast_signed()).post();
+    fn change_rasterizer(&mut self, _: u32, _: u32, _: &mut ee_sim::World) {
+        UiSignal::ChangeRasterizer.post();
     }
     fn rasterizer_count(&mut self, _: &mut ee_sim::World) -> u32 {
         game_view::rasterizer_count(&mut Ffi)

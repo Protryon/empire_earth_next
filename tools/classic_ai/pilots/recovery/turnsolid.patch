@@ -1,0 +1,23 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -4492,4 +4492,5 @@
+             if view.era >= ERA.copper and not memory.t.deathmatch then
+                 g.route = false
++                g.direct_home = true
+             end
+             G.retreat(view, a, g, g.home_x, g.home_y)
+--- a/classic_lua/lib/groups.lua
++++ b/classic_lua/lib/groups.lua
+@@ -717,7 +717,11 @@
+     -- The straight leg can fall on land between two water or space
+     -- tiles. Give the engine the real destination so it can route around it.
+-    if not g.sea and dist > M.LEG then
++    local finish = g.task == "retreat" and g.direct_home and dist <= M.LEG
++    if not finish and not g.sea and dist > M.LEG then
+         lx = cx + (x - cx) * M.LEG // dist
+         ly = cy + (y - cy) * M.LEG // dist
++        if g.task == "retreat" and g.direct_home and not ai.reach(cx, cy, lx, ly) then
++            lx, ly = x, y
++        end
+     end
+     if g.way_t ~= 0 and now - g.way_t < M.MOVE_MS and near(lx, ly, g.way_x, g.way_y, 4) then

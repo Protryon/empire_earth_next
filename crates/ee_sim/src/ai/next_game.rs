@@ -557,7 +557,7 @@ fn site_blocked(world: &crate::World, g: &Seat<'_>, s: &NextState, u: &UnitView<
 /// Count each living land citizen once per roster, keyed by its live gather target.
 /// The counts are discarded before the next script order can change the goals.
 #[derive(Default)]
-pub(super) struct Assignments(BTreeMap<u64, i32>);
+pub(super) struct Assignments(BTreeMap<UnitHandle, i32>);
 
 impl Assignments {
     pub(super) fn collect(world: &crate::World, me: PlayerView<'_>) -> Self {
@@ -568,7 +568,7 @@ impl Assignments {
             {
                 let Some(resource) = crate::units::gather::resource_of_in(world, c.active_goal_id()) else { continue };
                 if world.units().get_by_handle(resource).is_some() {
-                    counts.add(resource.raw_u64());
+                    counts.add(resource);
                 }
             }
         }
@@ -576,15 +576,14 @@ impl Assignments {
     }
 
     /// What [`Self::count`] and [`Self::has_room`] of this one resource need: a forage bush shares its patch's room.
-    pub(super) fn for_resource(world: &crate::World, me: PlayerView<'_>, resource: u64) -> Self {
+    pub(super) fn for_resource(world: &crate::World, me: PlayerView<'_>, resource: UnitHandle) -> Self {
         let mut counts = Self::default();
         let Some(unit) = UnitView::from_world_handle(world, resource) else { return counts };
         if unit.class_in(world).is_some_and(|k| k.unit_type() == TYPE_FORAGE_BUSH) {
             return Self::collect(world, me);
         }
         // The goals lie side by side in memory, the units do not. Often no goal names the resource.
-        let Some(handle) = UnitHandle::from_u64(resource) else { return counts };
-        let goals: Vec<_> = crate::units::gather::goals_for(world, handle).collect();
+        let goals: Vec<_> = crate::units::gather::goals_for(world, resource).collect();
         if goals.is_empty() {
             return counts;
         }
@@ -598,16 +597,16 @@ impl Assignments {
         counts
     }
 
-    fn add(&mut self, handle: u64) {
+    fn add(&mut self, handle: UnitHandle) {
         *self.0.entry(handle).or_default() += 1;
     }
 
-    pub(super) fn count(&self, resource: u64) -> i32 {
+    pub(super) fn count(&self, resource: UnitHandle) -> i32 {
         self.0.get(&resource).copied().unwrap_or(0)
     }
 
-    pub(super) fn has_room(&self, world: &mut crate::World, me: CpHandle, limit: i32, resource: u64) -> bool {
-        let (users, kind) = crate::units::gather_world::workers_and_type(world, UnitHandle::from_u64(resource));
+    pub(super) fn has_room(&self, world: &mut crate::World, me: CpHandle, limit: i32, resource: UnitHandle) -> bool {
+        let (users, kind) = crate::units::gather_world::workers_and_type(world, Some(resource));
         if users >= limit || self.count(resource) >= limit {
             return false;
         }
@@ -990,7 +989,7 @@ fn roster(world: &crate::World, g: &Seat<'_>, town: Option<(i32, i32)>, s: &mut 
             let hunting = target.and_then(|t| t.class_in(world)).is_some_and(|k| k.family() == FAMILY_ANIMAL);
             let resource = target.filter(|_| goal.is_some_and(|g| g.0 == GOAL_GATHER));
             if let Some(target) = resource {
-                assignments.add(target.handle());
+                assignments.add(target.key());
             }
             let r = match &resource {
                 Some(r) => r.resource_type() as i32 - RESOURCE_FOOD,
@@ -1214,7 +1213,7 @@ impl ViewInputs {
                     }
                     site.units += 1;
                     site.amount = site.amount.wrapping_add(u.resource_amount() as i32);
-                    site.workers += assignments.count(u.handle());
+                    site.workers += assignments.count(u.key());
                 }
                 site.capacity = site.units.wrapping_mul(limit);
                 if site.patch != 0 && site.capacity > PATCH_PLACES {
@@ -1850,7 +1849,7 @@ fn town_distance(player: PlayerView<'_>, x: i32, y: i32) -> i32 {
 
 /// Hit bookkeeping never enters a callback. Read the live roster and unit
 /// links while the damage notification still owns this world.
-pub(crate) fn trace_hit_in(world: &crate::World, me: CpHandle, attacker: i32, unit: u64) {
+pub(crate) fn trace_hit_in(world: &crate::World, me: CpHandle, attacker: i32, unit: UnitHandle) {
     let Some((player, objects)) = me.select_in(world) else { return };
     let id = player.raw_id();
     let session = player.ai_session();

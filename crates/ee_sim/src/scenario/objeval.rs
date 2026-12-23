@@ -420,6 +420,7 @@ pub(super) fn finish_rebuild<T>(fields: &mut EeScenarioObjectFields, shuffled: &
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ids::UnitHandle;
     use crate::scenario::placement::{NearScan, NearStep, Proximity};
 
     /// Units by id: (state, class type, player, command, attribute); players' unit chains; the object's list; a
@@ -460,11 +461,11 @@ mod tests {
         fn exists(&self, id: i32) -> bool {
             self.units.get(id.max(0) as usize).is_some_and(|u| u.0.is_some())
         }
-        fn complex(&self, id: i32) -> u64 {
-            id as u64
+        fn complex(&self, id: i32) -> Option<UnitHandle> {
+            UnitHandle::from_u64(id as u64)
         }
-        fn handle(&self, id: i32) -> u64 {
-            id as u64
+        fn handle(&self, id: i32) -> Option<UnitHandle> {
+            UnitHandle::from_u64(id as u64)
         }
         fn unit_tile(&self, id: i32) -> (i32, i32) {
             match id {
