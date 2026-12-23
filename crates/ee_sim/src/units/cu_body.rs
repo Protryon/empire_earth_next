@@ -3097,7 +3097,7 @@ impl RecordQuery for InsuranceQuote {
         let (unit, class) = super::rec::unit_and_class_in(world, handle)?;
         let player = super::rec::player_key_in(world, unit.rts.mPlayer);
         let node = crate::tech::nodes::PlayerTechnology(class?.fields.mTechnology as i32).read(world, player)?;
-        Some((player, node, RefundBalances(PlayerHandle::from_u64(player)).resolve(world, handle)))
+        Some((player, node, RefundBalances(player).resolve(world, handle)))
     }
     #[cfg(test)]
     fn recorded(
