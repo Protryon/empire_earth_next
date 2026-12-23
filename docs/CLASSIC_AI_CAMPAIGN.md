@@ -1,5 +1,15 @@
 # Classic AI campaign
 
+## Large armies outside fortified towns
+
+In six [unfinished rematches](CLASSIC_LATE_ASSAULTS.md) there
+were 1,321 checks with at least 20 candidates for a town attack.
+None met the strength requirement including all known defenses.
+Counting the strongest building alone let more parties leave.
+One rule cut the opponent on 1161 down to five workers, but 1160
+lost 73 more citizens at home. No additional game finished and
+the changes remain experimental.
+
 ## The game 3 rematch through four hours
 
 Classic through `a0f71d8ec4` reached Dark as Rome on the High
