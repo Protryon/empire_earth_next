@@ -1016,7 +1016,9 @@ impl MediaReport {
 pub(super) fn add_to_repatrol(world: &mut crate::World, unit: UnitHandle) {
     let Some(id) = world.units().id_of_handle(unit) else { return };
     let Some(owner) = world.units().get(id).and_then(|u| u.rts.mPlayer) else { return };
-    let Some(lists) = world.player_mut(owner).and_then(|pl| pl.lists.as_deref_mut()) else { return };
+    // while a game loads, the owner is only staged for its slot
+    let player = world.player_key(owner);
+    let Some(lists) = world.player_by_handle_mut(player).and_then(|pl| pl.lists.as_deref_mut()) else { return };
     if !lists[PlayerList::Repatrol].contains(&unit.raw_u64()) {
         lists[PlayerList::Repatrol].push(unit.raw_u64());
         world.units_mut().add_holder(id);

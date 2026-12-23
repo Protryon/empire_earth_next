@@ -455,11 +455,17 @@ fn repair_keeps_the_resolved_prefix_and_retains_each_unit_once() {
     let route = world.patrol_groups().get(group).unwrap();
     assert_eq!(route.points(), [a, b]);
     assert_eq!(route.refs, 3);
-    world.patrol_groups_mut().get_mut(group).unwrap().saved = vec![0x0100_0001, 987];
+    // a second loaded route: one unit named twice, then one that is gone
+    world.units_mut().get_by_handle_mut(a).unwrap().complex.mPatrolGroup = None;
+    host.file = vec![10, 3, 0x0100_0001, 0x0100_0001, 987, 1, 1, 41];
+    host.read_at = 0;
+    let (group, result) =
+        RestoredRoute::read(GroupFields::default(), 0, 254, &mut host).install(world.patrol_groups_mut());
+    assert_eq!(result, Ok(()));
     assert_eq!(Repair::default().advance(&mut world, group, None), Err(3));
     let route = world.patrol_groups().get(group).unwrap();
-    assert_eq!(route.points(), [a]);
-    assert_eq!(route.refs, 3);
+    assert_eq!(route.points(), [a, a]);
+    assert_eq!(route.refs, 2);
 }
 
 #[test]

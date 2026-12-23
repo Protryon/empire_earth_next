@@ -889,6 +889,13 @@ fn pending_entries_are_reloaded_after_each_add() {
     });
     assert_eq!(seen, [11, 12, 13]);
     owner.update(|w| assert_eq!(pending_unit(w, player, 3), None));
+    // an entry without a unit does not end the walk
+    owner.update(|w| {
+        w.player_by_handle_mut(player).unwrap().lists.as_deref_mut().unwrap()[PlayerList::Pending][1] = 0;
+    });
+    seen.clear();
+    visit_pending(owner, player.raw_u64(), PendingPass::Add { release: false }, |_, unit| seen.push(unit));
+    assert_eq!(seen, [11, 13]);
     owner.update(|w| {
         assert_eq!(UnitQuery::Pending { player: Some(player), index: 2 }.resolve(w), UnitHandle::from_u64(13));
         assert_eq!(UnitQuery::Pending { player: Some(player), index: 3 }.resolve(w), None);

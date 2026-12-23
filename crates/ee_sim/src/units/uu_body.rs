@@ -1815,7 +1815,7 @@ impl HealthUpgrade {
 
 impl HealthWalk {
     fn next(&mut self, w: &crate::World) -> Option<UnitHandle> {
-        use crate::units::player_units::{next_unit_in, pending_unit};
+        use crate::units::player_units::{next_pending, next_unit_in};
         if self.pending.is_none() {
             if let Some(unit) = next_unit_in(w, self.player, self.previous) {
                 self.previous = Some(unit);
@@ -1823,9 +1823,7 @@ impl HealthWalk {
             }
         }
         let index = self.pending.get_or_insert(0);
-        let unit = pending_unit(w, self.player, *index)?;
-        *index += 1;
-        Some(unit)
+        next_pending(w.player_by_handle(self.player)?, index)
     }
 
     fn linked_unit(w: &crate::World, unit: UnitHandle) -> Option<&crate::world::Unit> {
