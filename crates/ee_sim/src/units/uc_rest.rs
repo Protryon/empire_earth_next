@@ -290,7 +290,7 @@ impl Helicopter {
             }
             Approach::Heal(point) => point,
             Approach::Destination { call, cast } => {
-                let mut target = call.destination_for(owner, unit, sim_world);
+                let mut target = call.destination_for(owner, crate::ids::UnitHandle::from_u64(unit), sim_world);
                 if cast {
                     crate::units::uu_body::game::priest_destination(
                         owner,
@@ -367,11 +367,11 @@ impl ResourceOrigin {
     pub fn read(world: &crate::World, record: &crate::world::Unit, class: Option<&crate::world::UnitClass>) -> Self {
         let goal = super::goal_obj::GoalLink::read(world, record.complex.mGoalState);
         let storage =
-            if goal.is_kind(crate::unit_ids::EEUnitGoalKind::kGoalGather) { goal.gather_resource() } else { 0 };
+            if goal.is_kind(crate::unit_ids::EEUnitGoalKind::kGoalGather) { goal.gather_resource() } else { None };
         Self {
             class: class.map(crate::world::UnitClass::as_handle),
             category: class.map_or(0, |c| c.fields.mCategory),
-            storage,
+            storage: crate::ids::UnitHandle::opt_u64(storage),
             range: lrintf(sight_range(world, record.as_handle()) * 5.),
         }
     }

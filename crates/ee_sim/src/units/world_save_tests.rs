@@ -1,6 +1,7 @@
 //! The save protocol over mock I/O and first-tick repairs on live simulation records.
 
 use super::*;
+use crate::ids::UnitHandle;
 use crate::units::save_prim::Primitive;
 use std::collections::VecDeque;
 
@@ -595,13 +596,13 @@ fn goal_target_prefers_live_units_and_only_falls_back_for_a_missing_kind() {
     let goal = world.goals_mut().alloc(gather::GOAL_GATHER, false, 0);
     for target in [SavedTarget::Resource(42), SavedTarget::Storage(42)] {
         assert!(
-            matches!(RestoreTarget{goal: Some(goal),target}.prepare_in(&mut world),TargetRestore::Installed(handle) if handle==ghost)
+            matches!(RestoreTarget{goal: Some(goal),target}.prepare_in(&mut world),TargetRestore::Installed(handle) if handle==UnitHandle::from_u64(ghost))
         );
     }
-    assert_eq!(gather::gather_units_in(&world, goal), (ghost, ghost));
+    assert_eq!(gather::gather_units_in(&world, goal), (UnitHandle::from_u64(ghost), UnitHandle::from_u64(ghost)));
     let clear = RestoreTarget { goal: Some(goal), target: SavedTarget::Storage(41) };
-    assert!(matches!(clear.prepare_in(&mut world), TargetRestore::Installed(0)));
-    assert_eq!(gather::gather_units_in(&world, goal), (ghost, 0));
+    assert!(matches!(clear.prepare_in(&mut world), TargetRestore::Installed(None)));
+    assert_eq!(gather::gather_units_in(&world, goal), (UnitHandle::from_u64(ghost), None));
 }
 
 #[test]

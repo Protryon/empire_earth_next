@@ -28,6 +28,7 @@ use ee_base::math::{
     types::{GeTransformation, GeVector},
 };
 use ee_sim::ids::PlayerHandle;
+use ee_sim::tech::calamity_helper::CalamityHelper;
 use ee_sim::units::player_body as pb;
 
 use super::{state::Start, P};
@@ -257,9 +258,7 @@ fn world_clear(owner: &crate::sim_world::WorldCell, w: P, sim_world: &mut ee_sim
     };
     if !ee_base::util::system::shutdown_in_progress() && map(sim_world) != 0 {
         super::world_stats::record_statistics(w, sim_world);
-        let picker_guard = super::picker::lock_default();
         crate::gamecpp::sim_calls::picker_reset(owner);
-        drop(picker_guard);
     }
     if crate::ui_runtime::ui_objects::ready_manager().is_some() && super::editor_form() != 0 {
         super::ui_editor_clear_selection(sim_world);
@@ -581,7 +580,7 @@ fn world_add_computers(owner: &crate::sim_world::WorldCell, w: P, _st: P, sim_wo
     let name = super::str_new();
     let mut used = [false; 17];
     let mut i: u32 = 0;
-    while (i as usize) < super::state::players_len() {
+    while (i as usize) < sim_world.staged_roster.players.len() {
         for c in 0..=16usize {
             let col = crate::gamecpp::database::data().player_color(c as usize, 0);
             let pl_c = super::records::with_player(player(i, sim_world), |p| p.objects.mColor, sim_world);
@@ -592,7 +591,7 @@ fn world_add_computers(owner: &crate::sim_world::WorldCell, w: P, _st: P, sim_wo
         }
         i += 1;
     }
-    let mut i = super::state::players_len() as u32;
+    let mut i = sim_world.staged_roster.players.len() as u32;
     while i <= 16 {
         if player(i, sim_world) != 0 {
             i += 1;
@@ -697,8 +696,6 @@ pub(crate) fn start_game(
     let loaded = crate::gamecpp::records::state_record(st).mIsLoadedGame;
     let mut moved = false;
     sim_world.stats_history = Default::default();
-    // SAFETY: the state's lock, made by its constructor
-    super::ts_lock(crate::gamecpp::records::state_record(st).mLock as P).read_lock();
     crate::ui_runtime::ui_objects::ui_set_load_progress(0.5);
     super::options::assign(
         owner,
@@ -739,8 +736,8 @@ pub(crate) fn start_game(
     progress(17);
     if crate::gamecpp::net::global().get(ee_net::net::ffi_comms::EeNetCommsField::NumHumanPlayers) > 1 {
         let mut i: u32 = 0;
-        while (i as usize) < super::state::players_len() {
-            if !super::app_direct_ops::st_player_is_local_name(super::state::player(i as usize), sim_world) {
+        while (i as usize) < sim_world.staged_roster.players.len() {
+            if !super::app_direct_ops::st_player_is_local_name(super::state::player(i as usize, sim_world), sim_world) {
                 i += 1;
                 continue;
             }
@@ -878,18 +875,15 @@ pub(crate) fn start_game(
         super::weather::set_weather(owner, sim_world.world_record.mEnvironmentManager as P, enabled, sim_world);
     }
     set_calamity_helper(owner, crate::gamecpp::records::state_record(st).mCalamityHelper as P, sim_world);
-    // The loaded casts are installed outside the chunk's lock: installing reaches the world.
-    let helper = sim_world.world_record.mCalamityHelper as P;
-    let loaded = super::persist_parts::with_pch(helper, |c| {
-        c.owner = Some(environment.clone());
-        c.calamities.take()
-    });
-    if let Some(mut list) = loaded {
+    // Installing the loaded casts reaches the world, so they are out of it meanwhile.
+    let helper = sim_world.world_record.mCalamityHelper;
+    let record = sim_world.calamity_helpers.get_mut(helper).expect("live calamity helper");
+    record.owner = Some(environment.clone());
+    if let Some(mut list) = record.calamities.take() {
         list.install(owner, &environment.calamities, sim_world);
-        super::persist_parts::with_pch(helper, |c| c.calamities = Some(list));
+        sim_world.calamity_helpers.get_mut(helper).expect("live calamity helper").calamities = Some(list);
     }
     progress(26);
-    super::ts_lock(crate::gamecpp::records::state_record(st).mLock as P).read_unlock();
     super::music_io::request_intensity(1);
     #[cfg(not(test))]
     super::music_io::request_start();
@@ -899,9 +893,7 @@ pub(crate) fn start_game(
     // load response can immediately take that writer and wait for a graphics
     // pause. A queued scene edit ahead of the pause would need the same writer.
     super::render_object::initialise_scene(owner, &owner.camera);
-    let picker_guard = super::picker::lock_default();
     crate::gamecpp::sim_calls::picker_reset(owner);
-    drop(picker_guard);
     super::app_direct::path_manager_call(5, sim_world, owner);
     progress(27);
     for i in 1..num_players(sim_world) {
@@ -1019,8 +1011,8 @@ pub(crate) fn apply_standing_traits(owner: &crate::sim_world::WorldCell, sim_wor
         return;
     }
     #[cfg(not(test))]
-    for i in 1..super::state::players_len() {
-        if let Some(player) = ee_sim::ids::PlayerHandle::from_u64(super::state::player(i) as u64) {
+    for i in 1..sim_world.staged_roster.players.len() {
+        if let Some(player) = sim_world.staged_roster.players[i] {
             ee_sim::tech::traits::apply(owner, player, false, sim_world);
         }
     }
@@ -1033,8 +1025,8 @@ fn world_create_players(owner: &crate::sim_world::WorldCell, w: P, st: P, sim_wo
     let major = crate::gamecpp::records::state_record(st).mMajorVersion as i64;
     let minor = crate::gamecpp::records::state_record(st).mMinorVersion as i64;
     let mut i: i64 = 0;
-    while (i as usize) < super::state::players_len() {
-        let pl = super::state::player(i as usize);
+    while (i as usize) < sim_world.staged_roster.players.len() {
+        let pl = super::state::player(i as usize, sim_world);
         let player = PlayerHandle::from_raw(pl).expect("loaded player");
         let tree = set_player(owner, w, i as i32, pl, pb::TreeBinding::Bind, sim_world);
         let tree = ee_sim::tech::nodes::BoundTree::live(&owner.shared(), tree.expect("installed technology tree"));
@@ -1089,15 +1081,14 @@ fn world_create_players(owner: &crate::sim_world::WorldCell, w: P, st: P, sim_wo
     super::app_direct_ops::pl_add_pending_units(owner, player(0, sim_world), false, false, sim_world);
     let version = (major as u32, minor as u32);
     if loaded {
-        let players: Vec<_> =
-            (0..super::state::players_len()).filter_map(|i| PlayerHandle::from_raw(super::state::player(i))).collect();
+        let players: Vec<_> = sim_world.staged_roster.players.iter().flatten().copied().collect();
         let mut roster = {
             let world = &*sim_world;
             pb::RosterRepair::new(world, version, &players)
         };
         let mut i = 0;
-        while i < super::state::players_len() {
-            let player = PlayerHandle::from_raw(super::state::player(i)).expect("loaded player");
+        while i < sim_world.staged_roster.players.len() {
+            let player = sim_world.staged_roster.players[i].expect("loaded player");
             repair_loaded_player(owner, player, &mut roster, sim_world);
             if pb::RosterRepair::needs_replacement(sim_world, player) {
                 world_replace_player(
@@ -1119,14 +1110,9 @@ fn world_create_players(owner: &crate::sim_world::WorldCell, w: P, st: P, sim_wo
     } else {
         apply_standing_traits(owner, sim_world);
     }
-    let mut i: i64 = 0;
-    while (i as usize) < super::state::loaded_len() {
-        let pl = super::state::loaded(i as usize);
-        if let Some(player) = PlayerHandle::from_raw(pl) {
-            repair_loaded_player(owner, player, &mut pb::RosterRepair::individual(version), sim_world);
-        }
-        super::player_alloc::delete(owner, super::state::loaded(i as usize), sim_world);
-        i += 1;
+    for player in std::mem::take(&mut sim_world.staged_roster.closed) {
+        repair_loaded_player(owner, player, &mut pb::RosterRepair::individual(version), sim_world);
+        super::player_alloc::delete(owner, player.raw(), sim_world);
     }
     sim_world.announce(ee_data::mod_events::SimEvent::PlayersCreated, &[]);
 }
@@ -1185,14 +1171,13 @@ pub(crate) fn rebuild_active(owner: &crate::sim_world::WorldCell, sim_world: &mu
 pub fn reset(world: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) {
     let w = super::records::world_handle(&sim_world.shared);
     super::app_direct::clear_effects(sim_world.world_record.mEffectManager as P, sim_world);
-    let owner = super::persist_parts::calamity_owner(sim_world.world_record.mCalamityHelper as P);
+    let owner = super::persist_parts::calamity_owner(sim_world);
     if let Some(env) = &owner {
         if sim_world.calamity_classes.loaded() {
             super::calamity_objects::calamity_destroy_all(world, env, sim_world);
         }
     }
-    let helper = super::persist_parts::new_calamities();
-    super::persist_parts::with_pch(helper, |c| c.owner = owner);
+    let helper = sim_world.calamity_helpers.insert(CalamityHelper::new(owner));
     set_calamity_helper(world, helper, sim_world);
     world_remove_all_units(world, sim_world);
     super::app_direct_ops::w_delete_scenario(sim_world);
@@ -1239,8 +1224,11 @@ pub(crate) fn set_population_limit(
 }
 
 fn install_roster_size(owner: &crate::sim_world::WorldCell, state: P, world: &mut ee_sim::World) {
-    let count =
-        if super::records::state_record(state).mInScenarioEditor { 17 } else { super::state::players_len() as u32 };
+    let count = if super::records::state_record(state).mInScenarioEditor {
+        17
+    } else {
+        world.staged_roster.players.len() as u32
+    };
     set_player_count(owner, count, world);
 }
 
@@ -1528,17 +1516,13 @@ pub(crate) mod direct {
 
 /// `EEWorld::SetCalamityHelper` (0x13c1ad): the old chunk deleted unless it is the new one.
 fn set_calamity_helper(_owner: &crate::sim_world::WorldCell, helper: P, sim_world: &mut ee_sim::World) {
-    if helper != sim_world.world_record.mCalamityHelper as P {
-        super::persist_parts::delete_calamities(sim_world.world_record.mCalamityHelper as P);
-        let contagions = if helper == 0 {
+    if helper != sim_world.world_record.mCalamityHelper {
+        drop(sim_world.calamity_helpers.remove(sim_world.world_record.mCalamityHelper));
+        sim_world.contagions = if helper == 0 {
             Default::default()
         } else {
-            super::persist_parts::with_pch(helper, |c| c.take_contagions())
+            sim_world.calamity_helpers.get_mut(helper).expect("live calamity helper").take_contagions()
         };
-        ({
-            let world = &mut *sim_world;
-            world.contagions = contagions
-        });
         sim_world.world_record.mCalamityHelper = helper;
     }
 }

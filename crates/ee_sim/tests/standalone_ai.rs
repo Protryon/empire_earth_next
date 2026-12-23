@@ -1915,7 +1915,7 @@ fn installed_gather_orders_require_explored_registered_resources() {
                     [worker].map(|unit| ee_sim::ids::UnitHandle::from_u64(unit).unwrap())
                 );
                 let goal = group_obj::goal_of(world, group);
-                assert_eq!(gather::gather_units_in(world, goal), (resource, 0));
+                assert_eq!(gather::gather_units_in(world, goal), (ee_sim::ids::UnitHandle::from_u64(resource), None));
             }
             assert_eq!(groups.next(), None);
         });
@@ -2705,9 +2705,14 @@ fn installed_smart_farmers_order_fields_or_return_carried_food() {
             let goal = actor.complex.mActiveGoal.expect("smart farmer worker goal");
             let kind = world.goals().kind_state(goal).unwrap();
             match plan {
-                Plan::Field => assert_eq!(gather::gather_units_in(world, goal), (preferred, 0)),
+                Plan::Field => assert_eq!(
+                    gather::gather_units_in(world, goal),
+                    (ee_sim::ids::UnitHandle::from_u64(preferred), None)
+                ),
                 Plan::Finish => assert!(matches!(kind, GoalKind::Build(_)), "{kind:?}"),
-                Plan::Deliver => assert_eq!(gather::gather_units_in(world, goal), (0, granary)),
+                Plan::Deliver => {
+                    assert_eq!(gather::gather_units_in(world, goal), (None, ee_sim::ids::UnitHandle::from_u64(granary)))
+                }
                 Plan::Approach => assert!(matches!(kind, GoalKind::Location(_)), "{kind:?}"),
             }
         });
@@ -2743,7 +2748,7 @@ fn installed_dropoff_orders_distinguish_finished_storage_from_foundations() {
                     [worker].map(|unit| ee_sim::ids::UnitHandle::from_u64(unit).unwrap())
                 );
                 let goal = group_obj::goal_of(world, group);
-                assert_eq!(gather::gather_units_in(world, goal), (0, granary));
+                assert_eq!(gather::gather_units_in(world, goal), (None, ee_sim::ids::UnitHandle::from_u64(granary)));
             }
             assert_eq!(groups.next(), None);
         });
@@ -2769,7 +2774,9 @@ fn installed_dropoff_keeps_the_carriers_gather_goal_and_its_resource() {
     with_ref(&refs_of(store.as_ref(), PlayerHandle::from_u64(neutral)).unwrap(), |p| {
         store.update(|sim_world| p.add_unit(store.as_ref(), resource, true, sim_world))
     });
-    let goal = store.update(|sim_world| goal_calls::gather_in(store.as_ref(), false, resource, 0, sim_world));
+    let goal = store.update(|sim_world| {
+        goal_calls::gather_in(store.as_ref(), false, ee_sim::ids::UnitHandle::from_u64(resource), None, sim_world)
+    });
     store.update(|world| {
         // the town centre takes any resource; the citizen carries wood from the resource
         world.units_mut().get_by_handle_mut(granary).unwrap().unit.mResourceType = 1;
@@ -2786,7 +2793,10 @@ fn installed_dropoff_keeps_the_carriers_gather_goal_and_its_resource() {
         let actor = world.units().get_by_handle(worker).unwrap();
         let current = actor.complex.mGoalState.expect("the carrier keeps a goal");
         assert_eq!(current, goal, "the carrier's own gather goal");
-        assert_eq!(gather::gather_units_in(world, current), (resource, granary));
+        assert_eq!(
+            gather::gather_units_in(world, current),
+            (ee_sim::ids::UnitHandle::from_u64(resource), ee_sim::ids::UnitHandle::from_u64(granary))
+        );
     });
     retire(&store, player);
 }
@@ -2797,7 +2807,15 @@ fn installed_harvest_scan_counts_living_workers_and_only_uses_granaries_for_food
     let (store, player, worker) = citizen_session(16, false);
     let resource = store.update(install_resource);
     let granary = add_granary(&store, player, true);
-    let goal = store.update(|sim_world| goal_calls::gather_in(store.as_ref(), false, resource, granary, sim_world));
+    let goal = store.update(|sim_world| {
+        goal_calls::gather_in(
+            store.as_ref(),
+            false,
+            ee_sim::ids::UnitHandle::from_u64(resource),
+            ee_sim::ids::UnitHandle::from_u64(granary),
+            sim_world,
+        )
+    });
     store.update(|world| world.units_mut().get_by_handle_mut(worker).unwrap().complex.mGoalState = Some(goal));
     for tick in 1..=2 {
         if tick == 2 {
@@ -4430,7 +4448,14 @@ fn installed_garrison_finds_an_approach_before_admitting_the_worker() {
     });
     let mut io = EeUnitsGoalIo::default();
     store.update(|sim_world| {
-        goal_obj::invoke_io_in(store.as_ref(), goal, GoalAction::Destination, (worker, 0), &mut io, sim_world)
+        goal_obj::invoke_io_in(
+            store.as_ref(),
+            goal,
+            GoalAction::Destination,
+            ee_sim::units::rust_goal::GoalArgs::Unit(ee_sim::ids::UnitHandle::from_u64(worker)),
+            &mut io,
+            sim_world,
+        )
     });
     store.inspect(|world| {
         assert_eq!(io.f[..3], goal_calls::visual_location_in(world, goal));

@@ -135,7 +135,7 @@ impl EffectUnitSlot {
 pub struct SoundNode(pub std::num::NonZeroUsize);
 
 /// What the effects and their host read of an effect (`EEEffect`'s members).
-#[derive(Debug, Default)]
+#[derive(Clone, Copy, Debug, Default)]
 pub struct EeGfxEffectHead {
     /// `mUnit` (an `EEUnit*`, referenced; its saved id from `Load` to `RepairPointers`)
     pub unit: EffectUnitSlot,
@@ -159,6 +159,18 @@ pub struct EeGfxEffectHead {
     pub references: u32,
     /// a 2D kind (`effect_kinds.rs`)
     pub is_2d: bool,
+}
+
+/// The effect's head as [`EeGfxEffectAsk::head`] found it: a copy that cannot be written, so that nothing meant for the
+/// effect is lost in it ([`EeGfxEffectAsk::edit_head`] writes).
+#[derive(Clone, Copy, Debug)]
+pub struct HeadNow(EeGfxEffectHead);
+
+impl std::ops::Deref for HeadNow {
+    type Target = EeGfxEffectHead;
+    fn deref(&self) -> &EeGfxEffectHead {
+        &self.0
+    }
 }
 
 /// One sprite of a 2D effect (`EEEffect2D::mParts`' element).
@@ -241,9 +253,15 @@ impl EeGfxEffectAsk<'_> {
         token.world.effect_media_setup(token.session, graphic_handle(graphic))
     }
 
-    /// The effect's head, for the length of one answer's read or write.
-    pub fn head(&self) -> std::cell::RefMut<'_, EeGfxEffectHead> {
-        self.head.borrow_mut()
+    /// The effect's head as it is now. A copy: an answer reads the head several times, also while it holds what an
+    /// earlier read gave it.
+    pub fn head(&self) -> HeadNow {
+        HeadNow(*self.head.borrow())
+    }
+
+    /// Changes the effect's head. `edit` must not ask for the head itself.
+    pub fn edit_head(&self, edit: impl FnOnce(&mut EeGfxEffectHead)) {
+        edit(&mut self.head.borrow_mut());
     }
 
     /// The graphic object of the 2D part `index` (the impact's sound reads the first one's).
@@ -1491,31 +1509,30 @@ pub(super) fn a_queue_screen(token: EffectScope<'_>, ask: &EeGfxEffectAsk, index
 pub(super) fn a_media(token: EffectScope<'_>, ask: &EeGfxEffectAsk, sim_world: &mut ee_sim::World) -> i32 {
     let Some(media) = ask.media_setup(token) else { return 10 };
     let object = GraphicObjectHandle::from_raw(media.select(sim_world));
-    ask.head().graphic_object = object;
+    ask.edit_head(|head| head.graphic_object = object);
     0
 }
 /// the graphic object is the graphic effect's own (not `GetGraphicObject`)
 pub(super) fn a_own_media(token: EffectScope<'_>, ask: &EeGfxEffectAsk) {
     let g = ask.head().graphic_effect;
     let object = token.graphic(g).object().map_or(GraphicObjectHandle::NONE, |o| o.handle());
-    ask.head().graphic_object = object;
+    ask.edit_head(|head| head.graphic_object = object);
 }
 /// the additive pass's unit model (`mUnit->GetModel()`)
 pub(super) fn a_unit_model_media(ask: &EeGfxEffectAsk, sim_world: &ee_sim::World) {
     let unit = ask.head().unit.handle();
     let model = (ask.effect.world().unit_graphic)(ask.owner, unit, sim_world);
-    ask.head().unit_model = model;
+    ask.edit_head(|head| head.unit_model = model);
 }
 /// the tracer beam's target as its saved id (`USavedPointer`: sign-extended, so a saved "none" is the -1 pointer)
 pub(super) fn a_tracer_saved_target(ask: &EeGfxEffectAsk, id: u32) {
-    ask.head().target = EffectUnitSlot::Saved(id);
+    ask.edit_head(|head| head.target = EffectUnitSlot::Saved(id));
 }
 pub(super) fn a_march_set_unit(ask: &EeGfxEffectAsk, end: effect_rising::LineEnd, id: u32) {
-    let mut h = ask.head();
-    match end {
-        effect_rising::LineEnd::From => h.from_unit = EffectUnitSlot::Saved(id),
-        effect_rising::LineEnd::To => h.to_unit = EffectUnitSlot::Saved(id),
-    }
+    ask.edit_head(|head| match end {
+        effect_rising::LineEnd::From => head.from_unit = EffectUnitSlot::Saved(id),
+        effect_rising::LineEnd::To => head.to_unit = EffectUnitSlot::Saved(id),
+    });
 }
 pub(super) fn a_create_parts(
     token: EffectScope<'_>,

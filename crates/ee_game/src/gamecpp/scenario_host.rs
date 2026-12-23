@@ -1,6 +1,7 @@
 //! `EEScenarioManager.cpp` host functions answered directly in Rust (sim round 2).
 #![allow(clippy::unnecessary_cast, clippy::not_unsafe_ptr_arg_deref, clippy::missing_safety_doc)]
 
+use crate::rts::mouse::PointerShape;
 use ee_base::math::types::Ge3DPoint;
 
 use super::fx_world::EffectSite;
@@ -177,7 +178,7 @@ pub(crate) fn present_cinematic(cue: CinematicCue, sim_world: &mut ee_sim::World
                 sim_world,
             );
             crate::gamecpp::records::with_main_form(|r| r.mIsCursorLocked = entering);
-            crate::rts::mouse::with(|m| m.set_pointer(if entering { 6 } else { 0 }));
+            crate::rts::mouse::set_pointer(if entering { PointerShape::Hidden } else { PointerShape::Normal });
             if !entering {
                 let x = (window_size(false) / 2) as f32;
                 let y = (window_size(true) / 2) as f32;

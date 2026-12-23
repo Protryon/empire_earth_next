@@ -14,7 +14,7 @@ use ee_base::math::types::{Ge3DPoint, GeTransformation};
 use ee_base::math::um;
 use ee_render::gfx::effect_confirm::EeGfxConfirmGoal;
 use ee_render::gfx::effect_glow::EeGfxGlowArea;
-use ee_render::gfx::effect_obj::{set_transformation_for, EeGfxEffectAsk, EeGfxEffectHead, SoundNode};
+use ee_render::gfx::effect_obj::{set_transformation_for, EeGfxEffectAsk, SoundNode};
 use ee_render::gfx::effect_sprite::EeGfx2DPoint;
 use ee_render::gfx::effect_state::{EeGfxDamagedTick, EeGfxEffectRecord};
 use ee_render::gfx::effect_volcano::{EeGfxVolcanoMesh, EeGfxVolcanoShape};
@@ -87,11 +87,6 @@ const FX_GOAL_UNLOAD_TRANSPORT: i64 = 8;
 
 // ---- reads
 
-/// The effect's head as its operation lends it (no answer of the same effect while it is held).
-fn head<'a>(ask: &'a EeGfxEffectAsk<'_>) -> std::cell::RefMut<'a, EeGfxEffectHead> {
-    ask.head()
-}
-
 use crate::gamecpp::records::{outer_part_with_id_in, read_unit_in, with_unit_in};
 
 fn tile(world: &ee_sim::World, x: i32, y: i32) -> Option<ee_sim::world::TileView<'_>> {
@@ -130,9 +125,9 @@ fn set_sound(slot: &mut Option<SoundNode>, sound: Option<SoundNode>) {
 
 /// The effect's own sound slot (`mSound`) replaced.
 fn keep_sound(e: &EeGfxEffectAsk, sound: Option<SoundNode>) {
-    let mut slot = head(e).sound;
+    let mut slot = e.head().sound;
     set_sound(&mut slot, sound);
-    head(e).sound = slot;
+    e.edit_head(|head| head.sound = slot);
 }
 
 /// A rain sound's volume, pan and pitch from the camera's distance to the storm (range 5 times its radius), scaled by
@@ -185,7 +180,7 @@ impl VolcanoTerrain for MapVolcanoTerrain<'_> {
 /// The frame's sound at the unit, kept as the effect's (EEE3DDisease::Step and SetSound, 0xec6bd).
 fn animation_sound(ask: &EeGfxEffectAsk, frame: u32, changed: bool, sim_world: &ee_sim::World) {
     let e = ask;
-    let source = super::records::UnitKey::Handle(UnitHandle::opt_raw(head(e).unit.handle()));
+    let source = super::records::UnitKey::Handle(UnitHandle::opt_raw(e.head().unit.handle()));
     let at = read_unit_in(
         source,
         |world, unit| Some(position(&world.units().get(unit.unit.mComplexUnit?)?.physical_model.location)),
@@ -193,7 +188,7 @@ fn animation_sound(ask: &EeGfxEffectAsk, frame: u32, changed: bool, sim_world: &
     )
     .expect("live disease effect unit");
     let (object, sound) = {
-        let effect = head(e);
+        let effect = e.head();
         (effect.graphic_object, effect.sound)
     };
     let node = play_animation_sound(&at, object, sound, frame, changed, sim_world);
@@ -202,7 +197,7 @@ fn animation_sound(ask: &EeGfxEffectAsk, frame: u32, changed: bool, sim_world: &
 
 /// The energy wall's posts on a gate: its two end parts (EEE3DEnergyWall::Place, 0xed784).
 fn wall_gate_posts(ask: &EeGfxEffectAsk, sim_world: &ee_sim::World) -> Option<(Ge3DPoint, Ge3DPoint)> {
-    gate_posts(UnitHandle::opt_u64(head(ask).unit.handle()), sim_world)
+    gate_posts(UnitHandle::opt_u64(ask.head().unit.handle()), sim_world)
 }
 
 fn gate_posts(source: u64, sim_world: &ee_sim::World) -> Option<(Ge3DPoint, Ge3DPoint)> {
@@ -229,7 +224,7 @@ fn gate_posts(source: u64, sim_world: &ee_sim::World) -> Option<(Ge3DPoint, Ge3D
 
 /// The height of the last living, finished wall piece or gate side part of the wall's owner on a tile (0xee00c).
 fn wall_piece(ask: &EeGfxEffectAsk, x: i32, y: i32, sim_world: &ee_sim::World) -> Option<f32> {
-    let source = UnitHandle::opt_raw(head(ask).unit.handle());
+    let source = UnitHandle::opt_raw(ask.head().unit.handle());
     let height = {
         let world = sim_world;
         let units = world.units();
@@ -268,7 +263,7 @@ fn volcano_build(
     mesh: &mut EeGfxVolcanoMesh,
     world: &ee_sim::World,
 ) -> i32 {
-    let height_scale = token.graphic(head(ask).graphic_effect).fields().mSize;
+    let height_scale = token.graphic(ask.head().graphic_effect).fields().mSize;
     let area = record.volcano.area;
     let sizes = ee_render::gfx::volcano::sizes(area.right - area.left);
     let mut colors = vec![EeGfxColor::default(); sizes.vertices as usize];
@@ -333,7 +328,7 @@ fn farm_doppelganger_any(ask: &EeGfxEffectAsk, world: &ee_sim::World) -> bool {
 /// The current player's doppelganger of the farm: 1 built, 0 not, -1 none (or the free camera, or a player who sees
 /// everything).
 fn farm_doppelganger(ask: &EeGfxEffectAsk, sim_world: &ee_sim::World) -> i32 {
-    let Some(unit) = head(ask).unit.id() else { return -1 };
+    let Some(unit) = ask.head().unit.id() else { return -1 };
     read_unit_in(super::records::UnitKey::Id(unit), ee_sim::units::dm_body::remembered_built, sim_world)
         .map_or(-1, i32::from)
 }
@@ -341,7 +336,8 @@ fn farm_doppelganger(ask: &EeGfxEffectAsk, sim_world: &ee_sim::World) -> i32 {
 /// The farm's draw opacity (Fn23CEE2).
 fn farm_opacity(token: EffectScope<'_>, ask: &EeGfxEffectAsk, opacity: f32, sim_world: &ee_sim::World) -> f32 {
     let mut o = opacity;
-    let appearance = head(ask)
+    let appearance = ask
+        .head()
         .unit
         .id()
         .and_then(|id| {
@@ -381,13 +377,13 @@ fn rain_sounds(ask: &EeGfxEffectAsk, r: &EeGfxEffectRecord, start: bool, rumble:
     }
     if rumble != 0 {
         if let Some(node) = storm_sample(ids[rumble as usize]) {
-            let mut slot = head(e).rumble;
+            let mut slot = e.head().rumble;
             set_sound(&mut slot, node);
-            head(e).rumble = slot;
+            e.edit_head(|head| head.rumble = slot);
         }
     }
-    rain_sound_level(r, head(e).sound, 0.5, sim_world);
-    rain_sound_level(r, head(e).rumble, 1.0, sim_world);
+    rain_sound_level(r, e.head().sound, 0.5, sim_world);
+    rain_sound_level(r, e.head().rumble, 1.0, sim_world);
 }
 
 /// The emitter's animation sound at its place (its graphic effect's object, if any).
@@ -399,10 +395,8 @@ fn emitter_sound(
     sim_world: &ee_sim::World,
 ) {
     let e = ask;
-    // A statement of its own: in the `if let` the head would stay borrowed through the block, which reads it again.
-    let object = token.graphic(head(e).graphic_effect).object();
-    if let Some(object) = object {
-        let node = play_animation_sound(location, object.handle(), head(e).sound, 0, first, sim_world);
+    if let Some(object) = token.graphic(e.head().graphic_effect).object() {
+        let node = play_animation_sound(location, object.handle(), e.head().sound, 0, first, sim_world);
         keep_sound(e, node);
     }
 }
@@ -413,7 +407,7 @@ fn emitter_sound(
 /// the effect: blocked when the unit cannot stand there and its player sees it; forced; a move), else whether its
 /// active goal unloads a transport (EEE3DCommandConfirmation::SetUp).
 fn confirm_goal(ask: &EeGfxEffectAsk, queue: u32, [tx, ty]: [i32; 2], sim_world: &ee_sim::World) -> EeGfxConfirmGoal {
-    let unit = UnitHandle::opt_raw(head(ask).unit.handle());
+    let unit = UnitHandle::opt_raw(ask.head().unit.handle());
     if unit == 0 {
         return EeGfxConfirmGoal::NoUnit;
     }
@@ -464,8 +458,8 @@ fn confirm_goal(ask: &EeGfxEffectAsk, queue: u32, [tx, ty]: [i32; 2], sim_world:
 /// (EEE2DImpact::Step and SetSound, 0xe166b / 0xe17ed).
 fn part_sound(ask: &EeGfxEffectAsk, at: Ge3DPoint, frame: u32, changed: bool, part0: bool, sim_world: &ee_sim::World) {
     let e = ask;
-    let object = if part0 { e.part_object(0) } else { head(e).graphic_object };
-    let node = play_animation_sound(&at, object, head(e).sound, frame, changed, sim_world);
+    let object = if part0 { e.part_object(0) } else { e.head().graphic_object };
+    let node = play_animation_sound(&at, object, e.head().sound, frame, changed, sim_world);
     keep_sound(e, node);
 }
 
@@ -479,7 +473,7 @@ fn glow_area(ask: &EeGfxEffectAsk, sim_world: &ee_sim::World) -> EeGfxGlowArea {
     let window = terrain(sim_world).visible_window();
     let (x, y) = window.origin;
     let (width, height) = window.size;
-    let unit = UnitHandle::opt_raw(head(ask).unit.handle());
+    let unit = UnitHandle::opt_raw(ask.head().unit.handle());
     let (tile_x, tile_y) = with_unit_in(unit, |u| (u.rts.mTileX as i32, u.rts.mTileY as i32), sim_world);
     EeGfxGlowArea { x, y, width, height, rows: window.rows, tile_x, tile_y }
 }
@@ -862,5 +856,77 @@ mod tests {
             owner.update(|sim_world| gate_posts(source, sim_world)),
             Some((Ge3DPoint::new(4., 8., 2.), Ge3DPoint::new(5., 8., 2.)))
         );
+    }
+
+    /// An emitter's sound once read the head while an earlier read still held it, and the game stopped.
+    #[test]
+    fn an_emitters_sound_steps_through_the_games_answers() {
+        step_through_the_games_answers(0x3a);
+    }
+
+    #[test]
+    fn an_impact_steps_through_the_games_answers() {
+        step_through_the_games_answers(6);
+    }
+
+    #[test]
+    fn rains_sounds_step_through_the_games_answers() {
+        step_through_the_games_answers(0x2a);
+    }
+
+    /// An effect of a kind that needs no unit, made and stepped twice by a manager with the game's own answers.
+    fn step_through_the_games_answers(kind: i32) {
+        use crate::gamecpp::fx_world::{self, EffectSite};
+        use ee_data::tables::EeDataGraphicEffectFields;
+        use ee_render::gfx::effect_reads::GraphicEffectId;
+        use ee_render::gfx::gobj_media::{GraphicMedia, GraphicMediaLoader, LoadedGraphic};
+        use ee_sim::geom::graphic_store::{GraphicDefinition, GraphicRow, GraphicTable};
+        use ee_sim::world::{game_hooks::GameSession, view::PublishedWorld};
+
+        struct NoFiles;
+        impl GraphicMediaLoader for NoFiles {
+            fn want(&self, _: std::sync::Arc<GraphicRow>) {}
+            fn load(&self, _: &GraphicRow) -> LoadedGraphic {
+                LoadedGraphic::default()
+            }
+            fn unload(&self, _: &GraphicRow, _: LoadedGraphic) {}
+        }
+        let cell: &'static crate::sim_world::WorldCell = Box::leak(Box::new(crate::sim_world::WorldCell::isolated()));
+        let session = cell.shared();
+        let owner: &dyn GameWorld = cell;
+        owner.update(|world| {
+            let mut table = GraphicTable::default();
+            let mut row = GraphicDefinition::default();
+            row.fields.mMediaIndex = 1;
+            let media = GraphicMedia::new(std::sync::Arc::new(NoFiles));
+            let object = table.push_with_media(row, Default::default(), Some(Box::new(media)));
+            world.install_graphics(table);
+            let mut map = Box::new(ee_sim::world::Map::new(1.0));
+            map.rts.mSize = 4;
+            map.terrain.create_flat_mesh(2, 2); // the ground that the rain falls on
+            let map = world.install_map(map);
+            let player = world.register_unplaced_player(Box::new(ee_sim::world::Player::new()));
+            world.install_player_from_handle(ee_sim::ids::PlayerId::new(1).unwrap(), player);
+            let mut rts = ee_sim::records::EeRtsWorldFields { mMap: map as _, mNumPlayers: 2, ..Default::default() };
+            rts.mPlayers[1] = player.raw_u64() as _;
+            let fields = ee_sim::records::EeWorldFields { mCurrentPlayer: 1, ..Default::default() };
+            GameSession::publish(
+                world,
+                PublishedWorld::standalone(rts, fields, Default::default(), Default::default()),
+            );
+            let slot = super::super::persistent::new_effect_manager(cell, &session);
+            world.world_record.mEffectManager = slot as _;
+            let fields = EeDataGraphicEffectFields { mKind: kind, mDuration: 5000, ..Default::default() };
+            let graphic = GraphicEffectId::from_handle(session.graphic_effects.fixture(fields, object));
+            let at = Ge3DPoint::new(1.5, 1.5, 0.0);
+            let site = if kind == 0x2a { EffectSite::Weather(&[[1, 1]]) } else { EffectSite::Placed(at) };
+            let made = fx_world::create(graphic, site, world).handle.expect("an effect");
+            let manager = fx_world::current(world).unwrap();
+            for _ in 0..2 {
+                let tick = fx_world::with_display(world.effect_tick(), world);
+                crate::sim_world::WorldScope::outputs(world).apply(|scope| manager.update(scope.token(), tick, world));
+            }
+            assert!(manager.find(made).is_some());
+        });
     }
 }

@@ -2396,7 +2396,7 @@ impl MovementCommand {
         match self {
             Self::Prepare => super::location::ACTION_PREPARE_TO_MOVE as i32,
             Self::Location(destination) => {
-                destination.prepare_start(step.world, UnitHandle::opt_u64(step.handle)) as i32
+                destination.prepare_start(step.world, step.handle.expect("a unit handle")) as i32
             }
             Self::Displaced => {
                 // A unit pushed out of a footprint loses the old path even

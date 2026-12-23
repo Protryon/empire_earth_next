@@ -1342,7 +1342,14 @@ pub mod game {
             self.ctx.runtime.transition
         }
         fn goal_attack(&mut self, u: u64, target: u64, sim_world: &mut crate::World) -> bool {
-            let goal = crate::units::goal_calls::attack_in(self.owner, true, u, target, false, sim_world);
+            let goal = crate::units::goal_calls::attack_in(
+                self.owner,
+                true,
+                crate::ids::UnitHandle::from_u64(u),
+                crate::ids::UnitHandle::from_u64(target),
+                false,
+                sim_world,
+            );
             self.give_goal(u, Some(goal), false, ACTION_INITIAL_ATTACK_STATE, sim_world)
         }
         fn goal_move(&mut self, u: u64, at: Ge3DPoint, move_goal: MoveGoal, sim_world: &mut crate::World) -> bool {

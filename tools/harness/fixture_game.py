@@ -1928,7 +1928,7 @@ def iced_tour(g, a, summary):
     def box_at_held_tick(name, box, pt):
         seq = fixture_driver.box_drag(g, GAME, name, 'select', box)
         hold_at(pt, name)
-        return fixture_driver.box_settle(g, seq, name, 'select', box)
+        return fixture_driver.box_settle(g, seq, name, 'select', box, held=True)
 
     def capture_held(name):
         fixture_driver.dismiss(g, g.state())

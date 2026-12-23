@@ -21,7 +21,7 @@ use crate::menu::main_game_options::{
 };
 
 /// Form 28 panel rectangle (`dbuiback.csv` `in_game_options_background`: fractional `[left, top, right, bottom]`).
-const PANEL_RECT: [f32; 4] = [0.2252816, 0.08347245, 0.77597, 0.5175292];
+pub(super) const PANEL_RECT: [f32; 4] = [0.2252816, 0.08347245, 0.77597, 0.5175292];
 
 /// The help delay (`dbuiforms.csv` in_game_options_form: `mHelpTextTimeDelay` 1000).
 pub const HELP_DELAY: theme::HelpDelay = theme::HelpDelay::ms(1000);

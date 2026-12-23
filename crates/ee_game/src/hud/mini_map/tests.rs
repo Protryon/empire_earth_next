@@ -29,8 +29,9 @@ impl<T: Trace> MouseHost for T {
     fn left_button_down(&mut self) -> bool {
         self.op(Op::LeftDown, 0, 0) != 0
     }
-    fn pointer(&mut self) -> i64 {
-        self.op(Op::Pointer, 0, 0)
+    fn pointer(&mut self) -> PointerShape {
+        // The recording also has numbers past the last shape. The original only asked whether it is the flare's.
+        PointerShape::from_slot(self.op(Op::Pointer, 0, 0) as u32).unwrap_or_default()
     }
     fn center_camera(&mut self) {
         self.op(Op::Center, 0, 0);
@@ -130,7 +131,7 @@ fn update_extent_and_flare_release() {
         },
         answer: |op| match op {
             Op::HasCapture | Op::TileExists => 1,
-            Op::Pointer => FLARE_POINTER,
+            Op::Pointer => PointerShape::Flare as i64,
             _ => 0,
         },
     };

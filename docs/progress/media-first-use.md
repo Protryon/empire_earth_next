@@ -57,10 +57,13 @@ the other work merged since.
 
 - The core pictures of `render_compare.py` are the same in every scene of the editor, the map and the Prehistoric age.
   In the six home scenes of the Middle, Industrial and Nano ages 0.06% to 1.06% of the pixels differ: the citizens are
-  at another animation frame, the same in each run. The likely cause is the model event below, not proved.
+  at another animation frame, the same in each run. The likely cause is the model event below
+  (`5838d1f23a`); this is not proven.
 - A game with each of the eight calamities had no tick that waited for a renderer table, and no graphic of a unit or an
   effect was loaded at its first drawing. In the editor's scenes four trees were, in 5 to 20 ms: the editor places
   objects that no list can name before.
+- Rain and snow were not seen in a live game: only their unit tests ran. The first drawing of either reads the
+  texture of the drop or the flake from disk.
 
 ## What is gone
 

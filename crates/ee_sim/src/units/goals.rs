@@ -52,7 +52,13 @@ impl GoalWorld for ScopedGoals<'_> {
         goal_obj::clone_goal_in(self.0, goal, sim_world)
     }
     fn set_owner(&mut self, goal: Option<GoalId>, unit: Option<UnitHandle>, sim_world: &mut crate::World) {
-        goal_obj::invoke_in(self.0, goal, GoalAction::SetOwner, (UnitHandle::opt_u64(unit), 0), sim_world);
+        goal_obj::invoke_in(
+            self.0,
+            goal,
+            GoalAction::SetOwner,
+            crate::units::rust_goal::GoalArgs::Unit(unit),
+            sim_world,
+        );
     }
     fn delete(&mut self, goal: GoalId, sim_world: &mut crate::World) {
         goal_obj::delete_goal_in(self.0, goal, sim_world);
@@ -313,7 +319,7 @@ impl RecordUpdate<UnitHandle> for InsertGoal {
             Insertion::At(_) => owner?,
             Insertion::Copied => owner.flatten(),
         };
-        Some((owner, goal_obj::GoalCall::bind_owner(world.goals_mut(), goal, UnitHandle::opt_u64(owner))))
+        Some((owner, goal_obj::GoalCall::bind_owner(world.goals_mut(), goal, owner)))
     }
 }
 
@@ -338,7 +344,7 @@ impl InsertGoal {
         let out = self.commit_in(world_owner, unit, sim_world);
         let Some((owner, call)) = out else { return false };
         if let Some(call) = call {
-            call.invoke_in(world_owner, (UnitHandle::opt_u64(owner), 0), sim_world);
+            call.invoke_in(world_owner, crate::units::rust_goal::GoalArgs::Unit(owner), sim_world);
         }
         true
     }
@@ -825,28 +831,40 @@ impl QueuePass {
         while let Some(callback) = pending {
             match callback {
                 Callback::Abandon(call) => {
-                    call.invoke_in(owner, (unit.raw_u64(), 0), sim_world);
+                    call.invoke_in(owner, crate::units::rust_goal::GoalArgs::Unit(Some(unit)), sim_world);
                 }
                 Callback::StartOrCancel { suits, goal } => {
-                    if suits.invoke_in(owner, (unit.raw_u64(), 0), sim_world) != 0 {
-                        goal_obj::invoke_in(owner, goal, GoalAction::Start, (unit.raw_u64(), 0), sim_world);
+                    if suits.invoke_in(owner, crate::units::rust_goal::GoalArgs::Unit(Some(unit)), sim_world) != 0 {
+                        goal_obj::invoke_in(
+                            owner,
+                            goal,
+                            GoalAction::Start,
+                            crate::units::rust_goal::GoalArgs::Unit(Some(unit)),
+                            sim_world,
+                        );
                     } else {
                         self.phase = Phase::Cancel;
                     }
                 }
                 Callback::Delete(delete) => self.released = Some(delete.release(owner, sim_world)),
                 Callback::Bind { call, owner: recipient } => {
-                    call.invoke_in(owner, (UnitHandle::opt_u64(recipient), 0), sim_world);
+                    call.invoke_in(owner, crate::units::rust_goal::GoalArgs::Unit(recipient), sim_world);
                 }
                 Callback::Suits(call) => {
-                    if call.invoke_in(owner, (unit.raw_u64(), 0), sim_world) == 0 {
+                    if call.invoke_in(owner, crate::units::rust_goal::GoalArgs::Unit(Some(unit)), sim_world) == 0 {
                         self.phase = Phase::DropUnsuited;
                     }
                 }
                 Callback::TryStart { suits, goal } => {
-                    if suits.invoke_in(owner, (unit.raw_u64(), 0), sim_world) != 0 {
+                    if suits.invoke_in(owner, crate::units::rust_goal::GoalArgs::Unit(Some(unit)), sim_world) != 0 {
                         // Suits can change the goal body. Resolve Start only now.
-                        goal_obj::invoke_in(owner, goal, GoalAction::Start, (unit.raw_u64(), 0), sim_world);
+                        goal_obj::invoke_in(
+                            owner,
+                            goal,
+                            GoalAction::Start,
+                            crate::units::rust_goal::GoalArgs::Unit(Some(unit)),
+                            sim_world,
+                        );
                     }
                 }
             }
@@ -903,17 +921,12 @@ impl CombatOrder {
     pub(crate) fn begin(self, world: &mut crate::World, unit: Option<UnitHandle>) -> PendingCombatOrder {
         use super::goal_obj::GoalSeed;
         let unit = if matches!(self, Self::Launch { .. }) { super::rec::complex_of(world, unit) } else { unit };
-        let attack = |target| GoalSeed::Attack { attacker: UnitHandle::opt_u64(unit), target, convert: false };
+        let attack = |target| GoalSeed::Attack { attacker: unit, target, convert: false };
         let keep = matches!(self, Self::Retaliate { .. });
         let (seed, flag) = match self {
-            Self::Cast { target, tile, technology } => (
-                GoalSeed::Cast(super::calamity::Cast::new(
-                    (UnitHandle::opt_u64(unit), UnitHandle::opt_u64(target)),
-                    tile,
-                    technology,
-                )),
-                true,
-            ),
+            Self::Cast { target, tile, technology } => {
+                (GoalSeed::Cast(super::calamity::Cast::new(unit, target, tile, technology)), true)
+            }
             Self::Launch { target: None, point } => (GoalSeed::Ground(point), false),
             Self::Ground { point, flag } => (GoalSeed::Ground(point), flag),
             // A location handler can retire the source goal. Sample the flag
@@ -924,7 +937,7 @@ impl CombatOrder {
             Self::Retaliate { location: Some(location), .. } => {
                 (GoalSeed::Location(super::location::EeUnitsLocationGoal { location, ..Default::default() }), false)
             }
-            Self::Attack { target, flag } => (attack(UnitHandle::opt_u64(target)), flag),
+            Self::Attack { target, flag } => (attack(target), flag),
             Self::ForcedMove(location) => (
                 GoalSeed::Location(super::location::EeUnitsLocationGoal {
                     location,
@@ -933,9 +946,7 @@ impl CombatOrder {
                 }),
                 true,
             ),
-            Self::Launch { target, .. } | Self::Retaliate { target, .. } => {
-                (attack(UnitHandle::opt_u64(target)), false)
-            }
+            Self::Launch { target, .. } | Self::Retaliate { target, .. } => (attack(target), false),
         };
         let goal = seed.insert_in(world, flag).expect("combat goals accept absent targets");
         PendingCombatOrder::install(world, unit, goal, keep)
@@ -962,10 +973,10 @@ impl RecordUpdate<Option<UnitHandle>> for CombatOrder {
 /// previous gather goal, while mining and farming replace the front goal.
 /// Only queue callbacks (including old goal destruction) suspend the edit.
 pub(super) enum WorkerOrder<'a> {
-    Hunt { worker: u64, goal: GoalId, resource: u64 },
-    Mine { search: &'a mut super::gather_world::MineSearch, resource: u64 },
-    Gather { worker: u64, resource: u64, storage: u64 },
-    ScoutFish { worker: u64, goal: GoalId },
+    Hunt { worker: UnitHandle, goal: GoalId, resource: UnitHandle },
+    Mine { search: &'a mut super::gather_world::MineSearch, resource: Option<UnitHandle> },
+    Gather { worker: UnitHandle, resource: Option<UnitHandle>, storage: Option<UnitHandle> },
+    ScoutFish { worker: UnitHandle, goal: GoalId },
 }
 
 impl goal_obj::GoalMutation for WorkerOrder<'_> {
@@ -985,7 +996,7 @@ impl goal_obj::GoalMutation for WorkerOrder<'_> {
                 {
                     return None;
                 }
-                let attack = GoalSeed::Attack { attacker: worker, target: resource, convert: false };
+                let attack = GoalSeed::Attack { attacker: Some(worker), target: Some(resource), convert: false };
                 (worker, attack.insert_in(world, arg)?, true)
             }
             Self::Mine { search, resource } => {
@@ -1002,7 +1013,6 @@ impl goal_obj::GoalMutation for WorkerOrder<'_> {
                 (worker, GoalSeed::ScoutFish.insert_in(world, false)?, false)
             }
         };
-        let worker = UnitHandle::from_u64(worker)?;
         let mut pass = QueuePass::new(0, Phase::Set { goal: Some(goal), keep });
         let pending = pass.advance(world, worker);
         Some((worker, pass, pending))

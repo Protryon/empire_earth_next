@@ -3,7 +3,7 @@
 
 #![cfg(not(test))]
 
-use crate::ids::{GoalId, PlayerHandle};
+use crate::ids::{GoalId, PlayerHandle, UnitHandle};
 use crate::units::citizen::{CitizenRecords, CzTile, EeUnitsCzUnit, StorageRecords};
 use std::ops::Deref;
 
@@ -76,10 +76,11 @@ impl<W: Deref<Target = crate::World>> CitizenRecords for Arena<W> {
         crate::units::group_obj::GroupRecords::path_area_at(self.0.deref(), i64::from(x), i64::from(y))
     }
     fn gather_units(&mut self, goal: Option<GoalId>) -> (u64, u64) {
-        crate::units::gather::gather_units_in(&self.0, goal)
+        let (resource, storage) = crate::units::gather::gather_units_in(&self.0, goal);
+        (UnitHandle::opt_u64(resource), UnitHandle::opt_u64(storage))
     }
     fn active_resource(&mut self, goal: Option<GoalId>) -> u64 {
-        crate::units::gather::active_resource_in(&self.0, goal)
+        UnitHandle::opt_u64(crate::units::gather::active_resource_in(&self.0, goal))
     }
     fn wall_type(&mut self, goal: Option<GoalId>) -> Option<u32> {
         let world = self.0.deref();
