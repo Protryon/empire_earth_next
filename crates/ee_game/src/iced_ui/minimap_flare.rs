@@ -1,15 +1,13 @@
 //! The minimap ping is drawn over the current texture so it can blink even when the GPU texture is unchanged.
 
-#[cfg(not(test))]
-use std::sync::Mutex;
-
 use ee_iced::hud_widgets::MinimapFlare;
 use iced_core::image::Handle;
 
 #[cfg(not(test))]
-static SPRITE: Mutex<Option<Sprite>> = Mutex::new(None);
+use super::mailbox::mailbox;
 
-struct Sprite {
+/// The ping's two pictures, in the mailbox while the game's media are loaded, and which of them is next.
+pub(super) struct Sprite {
     red: Handle,
     white: Handle,
     blink_white: bool,
@@ -57,18 +55,18 @@ pub(crate) fn load() {
         .or_else(|| crate::gamecpp::ro_models::texture_png("textures\\Flare"))
         .and_then(|texture| texture.frames.into_iter().next())
         .and_then(Sprite::new);
-    *SPRITE.lock().unwrap_or_else(|e| e.into_inner()) = sprite;
+    mailbox(|m| m.minimap_flare = sprite);
 }
 
 #[cfg(not(test))]
 pub(crate) fn unload() {
-    *SPRITE.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    mailbox(|m| m.minimap_flare = None);
 }
 
 #[cfg(not(test))]
 pub(crate) fn current(point: Option<[f32; 2]>, w: u32, h: u32, rect_w: f32, rect_h: f32) -> Option<MinimapFlare> {
     let scale = crate::hud::mini_map::fractional_scale(w, h, rect_w, rect_h);
-    SPRITE.lock().unwrap_or_else(|e| e.into_inner()).as_mut()?.next(point, scale)
+    mailbox(|m| m.minimap_flare.as_mut()?.next(point, scale))
 }
 
 #[cfg(test)]
