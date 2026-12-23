@@ -27,7 +27,7 @@ pub(crate) fn refresh(
     sim_world: &ee_sim::World,
 ) -> bool {
     let Some(group) = control.checked_sub(CTL_CONTROL_GROUP_FIRST) else { return false };
-    if group >= CTL_CONTROL_GROUP_COUNT as u32 || c.current_player(sim_world) == 0 {
+    if group >= CTL_CONTROL_GROUP_COUNT as u32 || c.current_player(sim_world).is_none() {
         return false;
     }
     let unit =
@@ -53,7 +53,7 @@ pub(crate) fn hud_saved_group_click(
             c.send_saved_group_clear(group);
         }
         c.mf_play_sound(EE_SCREENS_MF_SOUND_BUTTON2);
-    } else if c.current_player(sim_world) != 0 {
+    } else if c.current_player(sim_world).is_some() {
         if click.double {
             if occupied {
                 c.send_saved_group_select(group, true);

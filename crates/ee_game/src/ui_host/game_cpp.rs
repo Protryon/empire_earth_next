@@ -186,6 +186,7 @@ use crate::gamecpp::persist_parts::Header as SaveHeader;
 use crate::hud::hud_direct::{BoxCallHead, EeScreensCursorRead as CursorRead, FormCallHead};
 use crate::hud::hud_sends::Msg as HudMessage;
 use crate::lobby::lobby_form::{EeScreensLobbyOptionsRecord, LobbyPlayer};
+use ee_audio::sound::conductorobj::ConductorId;
 
 #[cfg(test)]
 impl fmt::Debug for FormCallHead<'_> {
@@ -453,6 +454,14 @@ impl ShimRet for ee_base::fs::Result<u32> {
 impl ShimRet for ee_base::fs::Result<FileHandle> {
     fn from_fake(v: i64) -> Self {
         ee_base::fs::Result::<u32>::from_fake(v).map(|raw| FileHandle::from_raw(raw as usize))
+    }
+}
+
+/// The fake's answer is the mixer's number (0: none).
+#[cfg(test)]
+impl ShimRet for Option<ConductorId> {
+    fn from_fake(v: i64) -> Self {
+        ConductorId::from_raw(v as usize)
     }
 }
 
@@ -806,9 +815,8 @@ shims! {
     @sim_world: &ee_sim::World; fn options_from_last_game() = ui15a_direct::options_from_last_game;
     fn screen_event_new(event: ScreenEvent) -> UiEvent = UiEvent::new;
     fn post_event(event: UiEvent) = es_direct::post_event;
-    fn server_dynamic() -> usize = es_direct::server_dynamic;
-    fn server_paused(server: usize) -> bool = es_direct::server_paused;
-    fn server_pause(server: usize) = es_direct::server_pause;
+    fn server_paused() -> bool = es_direct::server_paused;
+    fn server_pause() = es_direct::server_pause;
     fn post_pause_information(paused: bool) = es_direct::post_pause_information;
     fn intro_set_flag(flag: IntroFlag, value: bool) = crate::menu::scenario_intro::live::set_flag;
     fn intro_get_sound(spec: FileHandle) = crate::menu::scenario_intro::live::sound_into;
@@ -856,7 +864,7 @@ shims! {
     fn server_set_game_state(state: u32) = es_direct::server_set_game_state;
     @sim_world: &ee_sim::World; fn send_full_player(index: u32) = es_direct::send_full_player;
     fn find_generator(options: usize, line: EeScreensShimULongOut) -> i32 = es_direct::find_generator;
-    fn server_refuse_boot(server: usize, player: &crate::lobby::lobby_form::LobbyPlayer) = es_direct::server_refuse_boot;
+    fn server_refuse_boot(player: &crate::lobby::lobby_form::LobbyPlayer) = es_direct::server_refuse_boot;
     fn lobby_keep_save(header: SaveHeader) = fs_direct::lobby_keep_save;
     @world_cell: &crate::sim_world::WorldCell; fn physics_post(message: u32) = es_direct::physics_post;
     fn post_enter_scenario_editor() -> i32 = es_direct::post_enter_scenario_editor;
@@ -932,7 +940,7 @@ shims! {
     fn settings_set_last_quick_save(name: EeScreensShimText) = es_direct::settings_set_last_quick_save;
     fn preferences_save() -> bool = cpp_direct::preferences_save;
     fn send_save_to_all(name: EeScreensShimText) = es_direct::send_save_to_all;
-    @sim_world: &ee_sim::World; fn current_player() -> usize = es_direct::current_player;
+    @sim_world: &ee_sim::World; fn current_player() -> Option<PlayerHandle> = uit_world::mg_current_player;
     @sim_world: &ee_sim::World; fn current_lead_unit() -> Option<UnitHandle> = scr_rec::current_lead_unit;
     @sim_world: &mut ee_sim::World; @world_cell: &crate::sim_world::WorldCell; fn camera_follow(unit: Option<UnitHandle>, follow: bool) = crate::gamecpp::camera_io::ee_screenscpp_camera_follow;
     @sim_world: &mut ee_sim::World; fn main_group_selected_unit() -> Option<UnitHandle> = ui15a_direct::main_group_selected_unit;
@@ -1006,7 +1014,6 @@ shims! {
     @sim_world: &mut ee_sim::World; @world_cell: &crate::sim_world::WorldCell; fn gfx_release_scene() = gfx_direct::release_scene;
     fn gfx_wait_for_queue() = crate::rts::graphics::wait_for_queue;
     @sim_world: &mut ee_sim::World; @world_cell: &crate::sim_world::WorldCell; fn physics_init() = cpp_direct::physics_init;
-    fn communications() -> usize = uit_globals::communications;
     @world_cell: &'static crate::sim_world::WorldCell; fn new_client() = ui15a_direct::new_client;
     fn client_start_threads() = ui14a_direct::client_start_threads;
     fn post_boot_client(message: Option<u32>) = ui15a_direct::post_boot_client;
@@ -1016,7 +1023,6 @@ shims! {
     @sim_world: &mut ee_sim::World; fn civ_builder_button_blinking(blinking: bool) = uit_globals::civ_builder_button_blinking;
     fn post_editor_quick_load() = editor_more_direct::post_editor_quick_load;
     fn set_quit_flag() = crate::lobby::entry::set_quit_flag;
-    fn conductor() -> usize = uit_globals::conductor;
     fn conductor_volume() -> f32 = ui15a_direct::conductor_volume;
     fn sound_manager() -> Option<ee_audio::sound::managerobj::SoundManagerId> = uit_globals::sound_manager;
     fn master_volume() -> f32 = uit_sound::master_volume;
@@ -1135,8 +1141,8 @@ shims! {
     @sim_world: &ee_sim::World; fn mf_calamity_target_kind(rec: &FormCallHead) -> i64 = ui14a_direct::mf_calamity_target_kind;
     fn mouse_shift_off() = uit_direct::mouse_shift_off;
     fn mouse_set_bounds(left: f32, top: f32, right: f32, bottom: f32) = tk_direct::mouse_set_bounds;
-    fn server_unpause(server: usize) = ui14a_direct::server_unpause;
-    fn graphics() -> usize = gfx_direct::graphics;
+    fn server_unpause() = ui14a_direct::server_unpause;
+    fn has_graphics() -> bool = gfx_direct::has_graphics;
     fn gfx_clear_render_objects() = gfx_direct::clear_render_objects;
     @sim_world: &mut ee_sim::World; fn mf_main_group_open(rec: &FormCallHead) = ui14a_direct::mf_main_group_open;
     fn mf_main_group_clear_l20(rec: &FormCallHead) = ui14a_direct::mf_main_group_clear_l20;
@@ -1363,9 +1369,8 @@ shims! {
     fn cem_scenario_extension(out: EeScreensShimOut) = str_direct::cem_scenario_extension;
     fn cem_campaign_extension(out: EeScreensShimOut) = str_direct::cem_campaign_extension;
     // what the screens read of the game (game_view.rs)
-    fn gv_sound_manager() -> usize = es_direct::gv_sound_manager;
     fn gv_has_conductor() -> bool = es_direct::gv_has_conductor;
-    fn gv_conductor() -> usize = es_direct::gv_conductor;
+    fn gv_conductor() -> Option<ConductorId> = ee_audio::sound::mixerobj::active_conductor;
     fn gv_rasterizer_count() -> u32 = es_direct::gv_rasterizer_count;
     fn gv_rasterizer_is_current(index: u32) -> bool = es_direct::gv_rasterizer_is_current;
     fn gv_display_rasterizers() -> u32 = es_direct::gv_display_rasterizers;
@@ -1428,9 +1433,9 @@ shims! {
     fn gt_intro_briefing(out: EeScreensShimOut) = crate::menu::scenario_intro::live::briefing;
     fn gt_intro_hints(out: EeScreensShimOut) = crate::menu::scenario_intro::live::hints;
     fn gt_intro_history(out: EeScreensShimOut) = crate::menu::scenario_intro::live::history;
-    @sim_world: &ee_sim::World; fn gt_player(index: u32) -> usize = es_direct::gt_player;
-    @sim_world: &ee_sim::World; fn gt_player_name_of(player: usize, out: EeScreensShimOut) = es_direct::gt_player_name_of;
-    @sim_world: &ee_sim::World; fn gt_player_civilization(player: usize, out: EeScreensShimOut) = es_direct::gt_player_civilization;
+    @sim_world: &ee_sim::World; fn gt_player(index: u32) -> Option<PlayerHandle> = es_direct::gt_player;
+    @sim_world: &ee_sim::World; fn gt_player_name_of(player: PlayerHandle, out: EeScreensShimOut) = es_direct::gt_player_name_of;
+    @sim_world: &ee_sim::World; fn gt_player_civilization(player: PlayerHandle, out: EeScreensShimOut) = es_direct::gt_player_civilization;
     fn gt_map_type(options: usize, out: EeScreensShimOut) = es_direct::gt_map_type;
     // EEUICCommandUnits.cpp's (command_units_calls.rs)
     // EEScreens.cpp's lobby (lobby_calls.rs)

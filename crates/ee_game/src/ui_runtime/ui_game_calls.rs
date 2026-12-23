@@ -282,7 +282,7 @@ impl<C: Cpp> StartHost for GameHost<'_, C> {
         self.c.server_set_multiplayer(false);
     }
     fn new_client(&mut self) {
-        if self.c.communications() != 0 {
+        if self.c.ug_has_communications() {
             self.c.delete_communications();
             new_client(self.c, self.ui.owner);
         }
@@ -300,8 +300,7 @@ impl<C: Cpp> StartHost for GameHost<'_, C> {
         self.c.post_boot_client(message);
     }
     fn pause_for_editor(&mut self) {
-        let server = self.c.server_dynamic();
-        self.c.server_pause(server);
+        self.c.server_pause();
         self.c.music_pause();
         self.c.ambient_stop_sounds();
         self.c.ambient_pause();

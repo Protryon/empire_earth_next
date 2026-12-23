@@ -979,8 +979,8 @@ fn comms() -> crate::gamecpp::net::Net {
     crate::gamecpp::net::global()
 }
 /// `server->UnpauseGame()`.
-pub(crate) fn server_unpause(server: usize) {
-    if let Some(s) = crate::gamecpp::net::for_session(server).server {
+pub(crate) fn server_unpause() {
+    if let Some(s) = comms().server {
         crate::gamecpp::net::pause_game(s, false);
     }
 }

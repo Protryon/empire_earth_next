@@ -91,12 +91,12 @@ fn the_scene_is_released() {
 #[test]
 fn the_network() {
     let mut f = Fake::default();
-    f.answer("communications", &[1]);
+    f.answer("ug_has_communications", &[1]);
     assert_eq!(
         asked(f, |h, _| h.new_client()).1,
-        "communications()\ndelete_communications()\nnew_client()\nclient_start_threads()"
+        "ug_has_communications()\ndelete_communications()\nnew_client()\nclient_start_threads()"
     );
-    assert_eq!(calls(|h, _| h.new_client()), "communications()");
+    assert_eq!(calls(|h, _| h.new_client()), "ug_has_communications()");
     assert_eq!(
         calls(|h, _| h.prepare_server_load()),
         "server_allow_new_players(false)\nserver_set_load_responses(false)\nserver_set_load_state(true)\n\

@@ -14,9 +14,8 @@ use ee_base::fs::FileHandle;
 
 pub(crate) fn boot_refuse<C: Cpp + ?Sized>(c: &mut C, player: &LobbyPlayer) {
     // the boot answered yes: the slot's client refused (the copy, reset)
-    let server = c.server_dynamic();
-    if server != 0 {
-        c.server_refuse_boot(server, player);
+    if c.gv_is_server() {
+        c.server_refuse_boot(player);
     }
 }
 
@@ -206,9 +205,8 @@ pub(crate) fn post_event<C: Cpp + ?Sized>(c: &mut C, event: impl Into<MenuEvent>
 
 pub(crate) fn pause_server<C: Cpp + ?Sized>(c: &mut C) {
     // (the save screen's original did not check the cast: a client crashed there)
-    let server = c.server_dynamic();
-    if server != 0 && !c.server_paused(server) {
-        c.server_pause(server);
+    if c.gv_is_server() && !c.server_paused() {
+        c.server_pause();
         c.post_pause_information(true);
     }
 }
@@ -346,8 +344,7 @@ pub(crate) fn go_to_scenario_load<C: Cpp + ?Sized>(c: &mut C, sim_world: &mut ee
     c.manager_pop(sim_world);
     c.manager_swap(SCENARIO_LOAD, sim_world);
     c.form_set_music(SCENARIO_LOAD, Text::of(&music));
-    let server = c.server_dynamic();
-    c.server_pause(server);
+    c.server_pause();
     c.post_pause_information(true);
     c.intro_set_flag(crate::ui_host::game_cpp::IntroFlag::InGame, false);
     c.intro_set_flag(crate::ui_host::game_cpp::IntroFlag::LoadingFromGame, true);

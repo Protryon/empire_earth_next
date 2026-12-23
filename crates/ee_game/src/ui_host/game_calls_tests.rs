@@ -162,23 +162,23 @@ fn the_lobby_start_and_boot() {
     );
     // a slot's boot
     let mut f = Fake::default();
-    f.answer("server_dynamic", &[50]);
+    f.answer("gv_is_server", &[1]);
     let mut p = crate::lobby::lobby_form::LobbyPlayer::default();
     p.r.kind = 4;
     super::boot_refuse(&mut f, &p);
-    assert_eq!(f.calls(), format!("server_dynamic()\nserver_refuse_boot(50, {p:?})"));
+    assert_eq!(f.calls(), format!("gv_is_server()\nserver_refuse_boot({p:?})"));
 }
 
 #[test]
 fn the_options_menu() {
     let sim_world = &mut ee_sim::World::new();
     let mut f = Fake::default();
-    f.text("form_music", b"menu.mp3").answer("server_dynamic", &[50]);
+    f.text("form_music", b"menu.mp3");
     run(&mut f, EE_SCREENS_GAME_GO_TO_SCENARIO_LOAD, 0, 0, 0, sim_world);
     assert_eq!(
         f.calls(),
         "form_music(20, out)\nform_set_music(20, \"\")\nmanager_pop()\nmanager_swap(20)\n\
-         form_set_music(20, \"menu.mp3\")\nserver_dynamic()\nserver_pause(50)\npost_pause_information(true)\n\
+         form_set_music(20, \"menu.mp3\")\nserver_pause()\npost_pause_information(true)\n\
          intro_set_flag(InGame, false)\nintro_set_flag(LoadingFromGame, true)\nsave_main_game_form()"
     );
 }
@@ -197,11 +197,11 @@ fn pause_from_options_or_hud_posts_one_action() {
 fn the_small_ones() {
     let sim_world = &mut ee_sim::World::new();
     let mut f = Fake::default();
-    f.answer("server_dynamic", &[50, 50]).answer("server_paused", &[1]);
+    f.answer("gv_is_server", &[1, 1]).answer("server_paused", &[1]);
     run(&mut f, EE_SCREENS_GAME_PAUSE_SERVER, 0, 0, 0, sim_world);
-    assert_eq!(f.calls(), "server_dynamic()\nserver_paused(50)");
+    assert_eq!(f.calls(), "gv_is_server()\nserver_paused()");
     run(&mut f, EE_SCREENS_GAME_PAUSE_SERVER, 0, 0, 0, sim_world);
-    assert_eq!(f.log[4..], ["server_pause(50)", "post_pause_information(true)"]);
+    assert_eq!(f.log[4..], ["server_pause()", "post_pause_information(true)"]);
     let mut f = Fake::default();
     run(&mut f, EE_SCREENS_GAME_SI_SET_FLAG, 4, 1, 0, sim_world);
     assert_eq!(f.calls(), "intro_set_flag(Campaign, true)");

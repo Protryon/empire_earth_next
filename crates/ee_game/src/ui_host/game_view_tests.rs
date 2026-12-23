@@ -83,7 +83,7 @@ fn the_sounds_do_nothing_without_their_objects() {
     stop_sound(&mut f, 1);
     set_sound_latency(&mut f, 20);
     assert!(!conductor_enabled(&mut f));
-    assert!(f.log.iter().all(|call| ["gv_has_conductor()", "gv_sound_manager()"].contains(&call.as_str())));
+    assert!(f.log.iter().all(|call| ["gv_has_conductor()", "sound_manager()"].contains(&call.as_str())));
 }
 
 #[test]

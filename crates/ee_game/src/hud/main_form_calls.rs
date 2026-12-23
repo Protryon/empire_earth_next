@@ -390,8 +390,7 @@ impl<C: Cpp> FormHost for Host<'_, '_, C> {
         self.c.gv_is_server()
     }
     fn unpause(&mut self) {
-        let server = self.c.server_dynamic();
-        self.c.server_unpause(server);
+        self.c.server_unpause();
         self.c.post_pause_information(false);
     }
     fn has_teams(&mut self, world: &mut World) -> bool {
@@ -663,7 +662,7 @@ impl<C: Cpp> FormHost for Host<'_, '_, C> {
         self.c.mf_mouse_position(x, y);
     }
     fn post_ui_render_object(&mut self) {
-        if self.c.graphics() != 0 {
+        if self.c.has_graphics() {
             self.c.gfx_clear_render_objects();
             self.c.gfx_push_ui_render_object();
         }
