@@ -336,8 +336,7 @@ impl SpawnAlignment {
             )
             .covered_in(world)
         {
-            crate::units::player_rest::CloakChange::Cloakable(true)
-                .apply_in(world.units_mut(), UnitHandle::opt_u64(created));
+            crate::units::player_rest::CloakChange::Cloakable(true).apply_in(world.units_mut(), created);
         }
         None
     }

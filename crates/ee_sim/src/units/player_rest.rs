@@ -46,7 +46,7 @@ trait FootprintRecords {
     /// The building tile and extent, unless its class needs no footprint clearance.
     fn footprint(&mut self, building: UnitHandle) -> Option<Footprint>;
     /// Resolve the complex unit and check its movement class together. Exclude the building itself.
-    fn movable_complex(&mut self, u: u64, building: UnitHandle) -> Option<u64>;
+    fn movable_complex(&mut self, u: u64, building: UnitHandle) -> Option<UnitHandle>;
     /// the unit utilities (uu_ffi.rs, with their captures' notes): `EEUnitsInRectangle` into the vector `units`,
     /// `EEBlockRing(0, ..)` into the vector `tiles`, `EECanStandOn`
     fn units_in_rectangle(&mut self, bounds: [f32; 4], units: &mut Vec<u64>);
@@ -235,7 +235,7 @@ impl LoadUnits {
             let row = world.units().get_by_handle(unit)?;
             if row.rts.mObjectKind.mValue == super::kinds::EE_OBJECT_COMPLEX_UNIT {
                 let edit = RecordEdit::FinishFractions { legacy: self.legacy };
-                if let Some(media) = edit.apply(world, unit.raw_u64()) {
+                if let Some(media) = edit.apply(world, unit) {
                     return Some(FoundationReload { unit, media });
                 }
             }
@@ -245,11 +245,11 @@ impl LoadUnits {
 
 #[cfg(not(test))]
 impl FoundationReload {
-    pub fn unload(self, owner: &dyn crate::world::game_hooks::GameWorld, sim_world: &mut crate::World) -> u64 {
+    pub fn unload(self, owner: &dyn crate::world::game_hooks::GameWorld, sim_world: &mut crate::World) -> UnitHandle {
         use super::{host_fwd, upgrade_media};
         let Self { unit, media } = self;
         host_fwd::player_class_media(owner, media.player, media.kind as i32, upgrade_media::Request::Unload, sim_world);
-        unit.raw_u64()
+        unit
     }
 }
 
@@ -574,7 +574,7 @@ struct Clearance {
     bounds: [f32; 4],
     units: std::vec::IntoIter<u64>,
     tiles: Vec<[i32; 2]>,
-    ring: Option<(u64, usize)>,
+    ring: Option<(UnitHandle, usize)>,
 }
 
 impl Clearance {
@@ -590,7 +590,7 @@ impl Clearance {
     }
 
     /// Visit every free tile in order, even after the first successful move.
-    fn next(&mut self, records: &mut impl FootprintRecords) -> Option<(u64, FootprintTarget)> {
+    fn next(&mut self, records: &mut impl FootprintRecords) -> Option<(UnitHandle, FootprintTarget)> {
         loop {
             if let Some((unit, start)) = self.ring.take() {
                 for (index, &[x, y]) in self.tiles.iter().enumerate().skip(start) {
@@ -820,7 +820,7 @@ pub fn media_warning(name: &[u8], buttons: bool, id: u32) -> Vec<u8> {
 pub trait CloakHost {
     fn change_cloakable(&mut self, unit: UnitHandle, value: bool) -> bool;
     fn change_cloaked(&mut self, unit: UnitHandle, value: bool) -> bool;
-    fn next_part(&mut self, unit: UnitHandle) -> u64;
+    fn next_part(&mut self, unit: UnitHandle) -> Option<UnitHandle>;
 }
 
 impl CloakHost for crate::world::unit::Units {
@@ -838,8 +838,8 @@ impl CloakHost for crate::world::unit::Units {
         u.complex.mIsCloaked = value;
         true
     }
-    fn next_part(&mut self, unit: UnitHandle) -> u64 {
-        self.get_by_handle(unit).map_or(0, |u| self.handle_of_opt(u.complex.mNextPart))
+    fn next_part(&mut self, unit: UnitHandle) -> Option<UnitHandle> {
+        self.key_of(self.get_by_handle(unit)?.complex.mNextPart?)
     }
 }
 
@@ -847,8 +847,7 @@ impl CloakHost for crate::world::unit::Units {
 /// stops the walk); turning it off uncloaks them.
 pub fn set_cloakable_chain<H: CloakHost + ?Sized>(h: &mut H, unit: UnitHandle, value: bool) {
     if h.change_cloakable(unit, value) {
-        let next = h.next_part(unit);
-        if next != 0 {
+        if let Some(next) = h.next_part(unit) {
             set_cloakable_chain(h, next, value);
         }
     }
@@ -863,8 +862,7 @@ pub fn set_cloaked_chain<H: CloakHost + ?Sized>(h: &mut H, unit: UnitHandle, val
     if !h.change_cloaked(unit, value) {
         return;
     }
-    let next = h.next_part(unit);
-    if next != 0 {
+    if let Some(next) = h.next_part(unit) {
         set_cloaked_chain(h, next, value);
     }
 }
@@ -880,15 +878,17 @@ impl CloakChange {
     pub fn apply_to_complex(self, world: &mut crate::World, source: u64) {
         let units = world.units_mut();
         let Some(complex) =
-            units.get_by_handle(source).and_then(|u| u.unit.mComplexUnit).and_then(|id| units.handle_of(id))
+            units.get_by_handle(source).and_then(|u| u.unit.mComplexUnit).and_then(|id| units.key_of(id))
         else {
             return;
         };
         self.apply_in(units, complex);
     }
-    pub(crate) fn apply_in(self, units: &mut crate::world::unit::Units, unit: UnitHandle) {
+    /// A missing unit has no chain.
+    pub(crate) fn apply_in(self, units: &mut crate::world::unit::Units, unit: impl Into<Option<UnitHandle>>) {
+        let Some(unit) = unit.into() else { return };
         match self {
-            Self::Opacity(value) => super::uca_air::set_opacity(units, unit, value),
+            Self::Opacity(value) => super::uca_air::set_opacity(units, unit.raw_u64(), value),
             Self::Cloakable(on) => set_cloakable_chain(units, unit, on),
             Self::Cloaked(on) => set_cloaked_chain(units, unit, on),
         }
@@ -910,7 +910,7 @@ pub(super) fn camouflage_timer(units: &mut crate::world::unit::Units, target: Un
 
 /// `KillHerdUnits(herd, killed)`: the herd's units, the last first, killed.
 pub fn kill_herd_units<H: RestHost + ?Sized>(h: &mut H, members: &[u64], killed: bool, sim_world: &mut crate::World) {
-    for &u in members.iter().rev() {
+    for u in members.iter().rev().filter_map(|&u| UnitHandle::from_u64(u)) {
         h.kill_herd_unit(u, killed, sim_world);
     }
 }
@@ -1014,10 +1014,9 @@ impl MediaReport {
 pub(super) fn add_to_repatrol(world: &mut crate::World, unit: UnitHandle) {
     let Some(id) = world.units().id_of_handle(unit) else { return };
     let Some(owner) = world.units().get(id).and_then(|u| u.rts.mPlayer) else { return };
-    let player = world.player_handle(owner);
-    let Some(lists) = world.player_by_handle_mut(player).and_then(|pl| pl.lists.as_deref_mut()) else { return };
-    if !lists[PlayerList::Repatrol].contains(&unit) {
-        lists[PlayerList::Repatrol].push(unit);
+    let Some(lists) = world.player_mut(owner).and_then(|pl| pl.lists.as_deref_mut()) else { return };
+    if !lists[PlayerList::Repatrol].contains(&unit.raw_u64()) {
+        lists[PlayerList::Repatrol].push(unit.raw_u64());
         world.units_mut().add_holder(id);
     }
 }
@@ -1124,9 +1123,9 @@ mod clearance {
             }
             Some(Footprint { x: unit.rts.mTileX, y: unit.rts.mTileY, size: class.fields.mTileSize })
         }
-        fn movable_complex(&mut self, u: u64, building: UnitHandle) -> Option<u64> {
+        fn movable_complex(&mut self, u: u64, building: UnitHandle) -> Option<UnitHandle> {
             let (_, unit) = rec::UnitKey::ComplexOf(u).resolve(self)?;
-            let handle = unit.as_handle();
+            let handle = unit.key()?;
             if handle == building {
                 return None;
             }
@@ -1162,7 +1161,7 @@ mod clearance {
             step: &mut crate::units::step::UnitStep<'_>,
         ) -> Option<Displacement> {
             if self.0.is_none() {
-                self.0 = Clearance::begin(step.world, crate::ids::UnitHandle::opt_u64(step.handle));
+                self.0 = Clearance::begin(step.world, step.handle?);
             }
             let (unit, target) = self.0.as_mut()?.next(step.world)?;
             let matrix = rec::unit_in(step.world, unit).map(|u| {
@@ -1190,7 +1189,7 @@ mod clearance {
             let Self { unit, matrix, idle } = self;
             if let Some(matrix) = matrix {
                 let game = &mut crate::units::cu_body::game::Game::for_owner(owner);
-                crate::units::u12a_small::set_transformation(game, unit, &matrix, true, sim_world);
+                crate::units::u12a_small::set_transformation(game, Some(unit), &matrix, true, sim_world);
             }
             if idle {
                 CommandChange::Movement { unit: Some(unit), command: MovementCommand::Displaced }.run(owner, sim_world);

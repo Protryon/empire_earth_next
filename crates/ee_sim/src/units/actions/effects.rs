@@ -45,9 +45,9 @@ impl UnitStep<'_> {
         use crate::units::player_rest::CloakChange;
         // Each chain stops at its own first unchanged part.
         self.note_action(ActionNote::CloakChain);
-        CloakChange::Cloaked(true).apply_in(self.world.units_mut(), crate::ids::UnitHandle::opt_u64(self.handle));
+        CloakChange::Cloaked(true).apply_in(self.world.units_mut(), self.handle);
         self.note_action(ActionNote::OpaqueChain);
-        CloakChange::Opacity(1.0).apply_in(self.world.units_mut(), crate::ids::UnitHandle::opt_u64(self.handle));
+        CloakChange::Opacity(1.0).apply_in(self.world.units_mut(), self.handle);
     }
 
     pub(super) fn finish_path(&mut self, hold: Option<u32>) {

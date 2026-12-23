@@ -108,8 +108,7 @@ impl StatusHost for UnitStep<'_> {
         if let Some(id) = capture {
             world.unit_notes().step(st::STEP_CLOAK_FADE, id, &words);
         }
-        super::player_rest::CloakChange::Opacity(opacity)
-            .apply_in(world.units_mut(), crate::ids::UnitHandle::opt_u64(unit));
+        super::player_rest::CloakChange::Opacity(opacity).apply_in(world.units_mut(), unit);
     }
     fn note(&mut self, kind: u32, id: u32, words: &[u32]) {
         self.world.unit_notes().step(kind, id, words);
@@ -125,8 +124,7 @@ impl StatusHost for UnitStep<'_> {
         Some(Output::Map(dot, if show { Movement::Show } else { Movement::Hide }))
     }
     fn set_cloaked_chain(&mut self, on: bool) {
-        super::player_rest::CloakChange::Cloaked(on)
-            .apply_in(self.world.units_mut(), crate::ids::UnitHandle::opt_u64(self.handle));
+        super::player_rest::CloakChange::Cloaked(on).apply_in(self.world.units_mut(), self.handle);
     }
 }
 
