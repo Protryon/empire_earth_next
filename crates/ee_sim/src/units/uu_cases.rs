@@ -469,8 +469,8 @@ impl Installation {
                 }
             }
             if let Self::Wall { completed_by } = self {
-                if completed_by.is_none() && View(world).is_wall_not_tower(unit) {
-                    crate::units::player_lists::register_site(world, UnitHandle::opt_u64(unit));
+                if let Some(unit) = unit.filter(|_| completed_by.is_none() && View(world).is_wall_not_tower(unit)) {
+                    crate::units::player_lists::register_site(world, unit);
                 }
                 UnitStep::for_tick(world, unit).ensure_paid();
             }

@@ -473,7 +473,7 @@ impl World {
         for index in 0..self.players.len() {
             if let Some(mut player) = self.players[index].take() {
                 player.events.shutdown(self);
-                self.unit_players.drop_player(player.as_handle());
+                self.unit_players.drop_player(player.handle());
             }
         }
         self.staging_players = [None; PlayerId::MAX_SLOTS];
@@ -1237,14 +1237,14 @@ mod tests {
         let mut world = World::new();
         let slot = PlayerId::new(1).unwrap();
         world.set_player(slot, Box::default());
-        let placed = world.player_handle(slot);
+        let placed = world.player_key(slot).unwrap();
         let unplaced = world.register_unplaced_player(Box::default());
-        for player in [placed, unplaced.raw_u64()] {
+        for player in [placed, unplaced] {
             world.unit_players.set(player, Default::default());
         }
         world.clear();
         assert!(world.unit_players.get(placed).is_none());
-        assert!(world.unit_players.get(unplaced.raw_u64()).is_some());
+        assert!(world.unit_players.get(unplaced).is_some());
     }
 
     #[test]

@@ -168,7 +168,7 @@ fn publish_stance(world: &mut crate::World, player: PlayerHandle, (target, stanc
             super::player_body::refresh_terrain_visibility(world, local);
         }
     }
-    super::players::set_stance(world, player.raw_u64(), target, stance);
+    super::players::set_stance(world, player, target, stance);
     if matches!(phase, StancePhase::Finish { .. }) {
         super::player_units::share_bonus_in(world, true);
         super::player_units::share_bonus_in(world, false);

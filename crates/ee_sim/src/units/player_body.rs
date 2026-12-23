@@ -576,7 +576,7 @@ impl super::player::PlayerMutation for CreateTechTree {
 /// releasing. Copy the database and initialize the controls in one edit.
 fn reset_records(world: &mut crate::World, player: PlayerHandle) -> Option<super::player_events::EventBatch> {
     use super::player::PlayerMutation;
-    super::players::reset_record(world, player.raw_u64());
+    super::players::reset_record(world, player);
     for index in 0..world.unit_classes().len() {
         let upgrade =
             u16::try_from(index).map_or(0, |id| super::uc_rest::create_upgrade(world, crate::ids::ClassId::new(id)));
@@ -584,7 +584,7 @@ fn reset_records(world: &mut crate::World, player: PlayerHandle) -> Option<super
     }
     let tree = CreateTechTree(player.raw_u64()).apply_in(world);
     assert!(world.tech_mut().begin_copy(tree).is_none(), "a fresh tree has no nodes to release");
-    super::atc::initialize_player(world, player.raw_u64());
+    super::atc::initialize_player(world, player);
     let starting = world.data.entry(WORLD_STARTING_CITIZENS).mLongValue;
     let limit = world.data.entry(WORLD_GATHERERS_MAX).mLongValue;
     let pl = world.player_by_handle_mut(player)?;
@@ -717,7 +717,7 @@ pub struct TrafficRepair {
 }
 
 fn repair_traffic(world: &mut crate::World, player: PlayerHandle) -> TrafficRepair {
-    super::atc::repair_player(world, player.raw_u64());
+    super::atc::repair_player(world, player);
     let pl = world.player_by_handle_mut(player).expect("air traffic owner");
     pl.lists.as_deref_mut().expect("live player for mLists")[PlayerList::LoadedIds].clear();
     TrafficRepair { status: OK, restore_towns: pl.raw_id() >= 1 }
@@ -1735,7 +1735,7 @@ impl RetireAssets {
                     if let Some(pl) = world.player_by_handle_mut(player) {
                         pl.objects.mTechnologies = None;
                     }
-                    *self = Self::Traffic(super::atc::RetireTraffic::new(player.raw_u64()));
+                    *self = Self::Traffic(super::atc::RetireTraffic::new(player));
                 }
                 Self::Traffic(cursor) => {
                     if let Some(airport) = cursor.advance(world) {
@@ -2277,7 +2277,7 @@ pub mod game {
                     }
                 }
                 fn replace_air_traffic(&mut self, player: PlayerHandle, swaps: &[(u64, u64)], sim_world: &mut crate::World) {
-                    crate::units::atc::replace_player_units(self.world_owner(), player.raw_u64(), swaps, sim_world);
+                    crate::units::atc::replace_player_units(self.world_owner(), player, swaps, sim_world);
                 }
                 fn list_op(&mut self, player: PlayerHandle, list: PlayerList, op: ListOp, sim_world: &mut crate::World) -> u64 {
                     self.drain_lists([player_lists::ListEdit::Entry(player.into(), list, op)], sim_world)
@@ -3210,7 +3210,7 @@ fn pointer_repair_consumes_id_lists_only_at_their_own_phase() {
     player.saved.mPopulationCount = 54;
     player.fields.mNumHeroes = 5;
     let handle = world.register_unplaced_player(player);
-    super::atc::initialize_player(&mut world, handle.raw_u64());
+    super::atc::initialize_player(&mut world, handle);
     let civilization = &mut world.player_by_handle_mut(handle).unwrap().civilization;
     civilization.mNoPointsAdded = false;
     civilization.mAvailablePoints = 1;
@@ -3322,7 +3322,7 @@ fn retirement_keeps_the_tree_during_delete_then_clears_current_slots() {
     assert_eq!(world.player_by_handle(player).unwrap().objects.mTechnologies, Some(tree));
     assert!(world.player_by_handle(player).unwrap().lists.as_ref().unwrap()[PlayerList::Media].is_empty());
     // Simulate slots installed by the deletion callback.
-    super::atc::initialize_player(&mut world, player.raw_u64());
+    super::atc::initialize_player(&mut world, player);
     let control = world.player_by_handle(player).unwrap().objects.mAirTraffic[0].unwrap();
     let (id, _) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
     world.units_mut().add_holder(id);

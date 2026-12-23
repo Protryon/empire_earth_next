@@ -53,6 +53,7 @@ pub(super) fn off_map(owner: &dyn GameWorld, unit: u64, reason: i32, sim_world: 
     crate::units::cu_misc::suspend_for_spell(owner, crate::ids::UnitHandle::from_u64(unit), reason, sim_world);
     #[cfg(test)]
     owner.update(|world| {
+        let unit = crate::ids::UnitHandle::from_u64(unit).expect("a unit leaves the map");
         crate::units::player_lists::set_reason_in(world, unit, reason);
     });
 }
