@@ -135,7 +135,6 @@ mod golden_volcano;
 #[cfg(test)]
 mod golden_walk;
 pub mod input_views;
-pub mod light;
 pub mod lighting;
 pub mod manager_obj;
 pub mod mesh;

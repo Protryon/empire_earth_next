@@ -141,7 +141,6 @@ fn a_held_list_builds_reads_and_replays_in_its_system_without_locking() {
 
 #[test]
 fn replay_keeps_typed_states_and_their_device_values() {
-    use crate::renderer::lights::SceneLights;
     use crate::renderer::models::Blend;
 
     held(|system| {
@@ -153,7 +152,7 @@ fn replay_keeps_typed_states_and_their_device_values() {
             assert_eq!(list.get_culling(), CullMode::Cw);
             assert_eq!(list.get_zcompare(), CompareFunction::LessEqual);
         });
-        let state = system.renderer().scene_state().model_state(&SceneLights::default());
+        let state = system.renderer().scene_state().model_state();
         assert_eq!(state.culling, CullMode::Cw);
         assert_eq!(state.blend, Blend::Other(BlendFactor::InvDestAlpha, BlendFactor::DestColor));
         assert_eq!(state.depth.test, Some(CompareFunction::LessEqual));

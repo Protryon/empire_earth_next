@@ -112,7 +112,6 @@ pub struct Renderer {
     /// the terrain's lights as the classic `Light` last gathered them (kept between frames, as its lit colours)
     terrain_lights: terrain::TerrainLights,
     /// the scene's light slots (`AddLight`, `UpdateLight`, `RemoveAllLights`)
-    scene_lights: lights::SceneLights,
     /// the 3D scene's draw state (the render states, ambient, fog, depth range and water clock the 3D draws set)
     scene_state: scene_state::SceneState,
     /// what the player's settings ask of the frame's 3D scene
@@ -599,16 +598,6 @@ impl Renderer {
         &self.terrain_lights
     }
 
-    /// The scene's light slots.
-    pub fn scene_lights(&self) -> &lights::SceneLights {
-        &self.scene_lights
-    }
-
-    /// The scene's light slots, to add, update or remove lights.
-    pub fn scene_lights_mut(&mut self) -> &mut lights::SceneLights {
-        &mut self.scene_lights
-    }
-
     /// What the 3D scene keeps between frames.
     pub fn game_scene(&self) -> &crate::gfx::game_scene::GameScene {
         &self.game_scene
@@ -632,14 +621,14 @@ impl Renderer {
         &mut self.effect_batches
     }
 
-    /// The state a 3D draw recorded now is drawn in (the scene's draw state, lit by the scene's lights).
+    /// The state a 3D draw recorded now is drawn in (the scene's draw state).
     pub fn model_state(&self) -> models::ModelState {
-        self.scene_state.model_state(&self.scene_lights)
+        self.scene_state.model_state()
     }
 
-    /// The terrain's lights from the scene's draw state and lights (`Light(mesh)`), none with no visible tile row.
+    /// The terrain's lights from the scene's draw state (`Light(mesh)`), none with no visible tile row.
     pub fn gather_terrain_lights(&self, visible_rows: usize) -> Option<terrain::TerrainLights> {
-        self.scene_state.terrain_lights(&self.scene_lights, visible_rows)
+        self.scene_state.terrain_lights(visible_rows)
     }
 
     /// The chunks of the map's points under `view` to upload this frame (new or changed since uploaded).

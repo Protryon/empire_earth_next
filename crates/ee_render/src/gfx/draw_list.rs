@@ -20,7 +20,7 @@ use ee_base::math::types::{Ge3DPoint, GeRectangle, GeTransformation};
 use crate::gfx::effect_batch::BatchRecorder;
 use crate::gfx::effect_reads::Gobj;
 use crate::gfx::effects::EeGfxColor;
-use crate::gfx::lighting::{lighting, EeGfxLighting, EeGfxLightingInputs, LightingOp};
+use crate::gfx::lighting::{EeGfxLighting, EeGfxLightingInputs};
 use crate::gfx::mesh::{EeGfxMeshTriangle, EeGfxMeshVertex};
 use crate::gfx::raster::{
     EeGfxFogAttributes, EeGfxLabel, EeGfxModel, EeGfxScreenLine, EeGfxTexture, EeGfxTextureLoad, LabelFont,
@@ -642,23 +642,7 @@ impl DrawList<'_> {
             self.push(DrawItem::Lighting(kind));
             return;
         };
-        let s = &mut reads.state;
-        lighting(kind, &reads.lighting, |op| match op {
-            LightingOp::Fog(on) => s.fog_on = on,
-            LightingOp::FogColor(color) => s.set_fog_color(color),
-            LightingOp::FogRange(start, end) => s.set_fog_range(start, end),
-            LightingOp::FogType(kind) => s.fog.kind = kind,
-            LightingOp::AmbientColor(color) => s.set_ambient_color(color),
-            LightingOp::AmbientIntensity(value) => s.set_ambient_intensity(value),
-            LightingOp::Lighting(on) => s.lighting = on,
-            // the scene's lights: not a state the draws read
-            LightingOp::RemoveLights
-            | LightingOp::LightColor(_)
-            | LightingOp::LightIntensity(_)
-            | LightingOp::LightDirection(_)
-            | LightingOp::AddLight
-            | LightingOp::UpdateLight => {}
-        });
+        reads.state.set_lighting(kind, &reads.lighting);
         self.push(DrawItem::Lighting(kind));
     }
 
