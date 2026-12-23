@@ -385,7 +385,7 @@ impl<F: ScenarioFile> Stream for EeScenarioStream<'_, F> {
         self.store.trigger_entries(id).put(slot, index as usize, entry);
     }
     fn element_load(&mut self, kind: ScenarioElementKind) -> i32 {
-        use super::ids::EE_SCENARIO_SM_CONDITION_OBJECT;
+        use super::kinds::ConditionKind;
         let mid = self.manager_id();
         let id = self.store.new_element(kind);
         let result = record_io_in(self.store, kind, id, self.file, self.version, false);
@@ -393,11 +393,11 @@ impl<F: ScenarioFile> Stream for EeScenarioStream<'_, F> {
         // effects only for saved games. Failed reads still free the new record.
         let keep = result == 0
             && match kind {
-                ScenarioElementKind::Conditions => {
-                    !self.store.element(id).and_then(|e| e.as_condition()).is_some_and(|c| {
-                        c.mFields.mType == EE_SCENARIO_SM_CONDITION_OBJECT as u32 && c.mFields.mObjectIndex == 0
-                    })
-                }
+                ScenarioElementKind::Conditions => !self
+                    .store
+                    .element(id)
+                    .and_then(|e| e.as_condition())
+                    .is_some_and(|c| c.mFields.is(ConditionKind::Object) && c.mFields.mObjectIndex == 0),
                 ScenarioElementKind::Pending => matches!(self.target, StreamTarget::Manager(_, LoadSource::SavedGame)),
                 _ => true,
             };
@@ -842,7 +842,7 @@ mod tests {
                     let id = store.new_element(kind);
                     if kind == Conditions {
                         let c = store.element_mut(id).unwrap().as_condition_mut().unwrap();
-                        c.mFields.mType = super::super::ids::EE_SCENARIO_SM_CONDITION_OBJECT as u32;
+                        c.mFields.mType = super::super::kinds::ConditionKind::Object.code();
                         c.mFields.mObjectIndex = 0;
                     } else if kind == Triggers {
                         use super::super::trigger_members::TriggerList;
@@ -854,7 +854,7 @@ mod tests {
                         }
                         let mut entries = store.trigger_entries(id);
                         entries.set_condition(0, true, 8);
-                        entries.set_operator(TriggerList::Effects, 0, 1);
+                        entries.set_operator(TriggerList::Effects, 0, super::super::kinds::Join::And);
                         entries.set_effect(1, u32::MAX, 17);
                     }
                     id

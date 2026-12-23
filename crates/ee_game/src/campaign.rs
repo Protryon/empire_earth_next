@@ -860,23 +860,15 @@ pub fn prefixed_at(file: &[u8], name: &[u8], prefix: &[u8]) -> Vec<u8> {
     }
 }
 
-/// `ListEffectSound`: a play-sound or dialogue effect's sound (.wav or .mp3, optionally prefixed) into the list
+/// `ListEffectSound`: an effect's sound (.wav or .mp3, optionally prefixed) into the list
 /// unless archived or listed; false with its name as the error when the sound is missing.
 fn list_effect_sound(
-    (ty, action, sound): (i32, i32, &[u8]),
+    sound: &[u8],
     files: &mut Vec<Vec<u8>>,
     error: &mut Vec<u8>,
     prefixed: bool,
     sim_world: &mut ee_sim::World,
 ) -> bool {
-    use ee_sim::scenario::ids::{
-        EE_SCENARIO_SM_EFFECT_MEDIA, EE_SCENARIO_SM_MEDIA_ACTION_PLAY_SOUND, EE_SCENARIO_SM_MEDIA_ACTION_SEND_DIALOGUE,
-    };
-    if ty != EE_SCENARIO_SM_EFFECT_MEDIA
-        || (action != EE_SCENARIO_SM_MEDIA_ACTION_PLAY_SOUND && action != EE_SCENARIO_SM_MEDIA_ACTION_SEND_DIALOGUE)
-    {
-        return true;
-    }
     if sound.is_empty() {
         return true;
     }
@@ -904,13 +896,13 @@ fn list_effect_sounds(
     prefixed: bool,
     sim_world: &mut ee_sim::World,
 ) -> bool {
-    let Ok(effects) = crate::gamecpp::persist_save::load_scenario_effects(file, sim_world) else {
+    let Ok(sounds) = crate::gamecpp::persist_save::scenario_effect_sounds(file, sim_world) else {
         return false;
     };
     let mut result = true;
     let mut missing = Vec::new();
-    for (ty, action, sound) in &effects {
-        if !list_effect_sound((*ty, *action, sound.as_slice()), files, &mut missing, prefixed, sim_world) {
+    for sound in &sounds {
+        if !list_effect_sound(sound, files, &mut missing, prefixed, sim_world) {
             result = false;
             error.extend_from_slice(&missing);
         }

@@ -145,9 +145,9 @@ impl FakeTriggersHost {
         h.checked.insert(CTL_HIDE_UI_CHECKBOX);
         h.rows.condition_names = vec!["<Player 1 Food >= 500>".into(), "<Player 1 Researched Bronze>".into()].into();
         h.rows.effect_names = vec!["<Give Player 1 250 Gold>".into(), "<Display Briefing Text>".into()].into();
-        h.rows.conditions[0].operator = 1;
+        h.rows.conditions[0].operator = Join::And;
         h.rows.conditions[1].target = 1;
-        h.rows.effects[0].operator = 1;
+        h.rows.effects[0].operator = Join::And;
         h.rows.effects[1].target = 1;
         h.rows.effects[0].delay = "0".into();
         h.rows.effects[1].delay = "3".into();
@@ -292,7 +292,7 @@ fn effect_player_picker_uses_its_own_groups_and_updates_the_other_player() {
 fn diplomacy_uses_both_player_lists_and_their_separate_selections() {
     let mut h = FakeTriggersHost::sample();
     h.active_sub = Some(1);
-    h.trigger_types.condition = 5;
+    h.trigger_types.condition = Some(ConditionKind::PlayerDiplomacy);
     h.draft.condition_players.count = Some(2);
     h.draft.condition_players.set_player(0, 1);
     h.draft.condition_players.set_player(1, 8);
@@ -312,7 +312,7 @@ fn diplomacy_uses_both_player_lists_and_their_separate_selections() {
 fn trigger_attribute_dropdown_uses_the_draft_for_display_and_selection() {
     let mut h = FakeTriggersHost::sample();
     h.active_sub = Some(1);
-    h.trigger_types.condition = 4;
+    h.trigger_types.condition = Some(ConditionKind::TriggerAttribute);
     h.draft.condition_trigger.names = vec![b"Intro".to_vec(), b"Next".to_vec()].into();
     h.draft.condition_trigger.select(1);
     let snapshot = Snapshot::read(&mut h);
@@ -331,7 +331,7 @@ fn trigger_attribute_dropdown_uses_the_draft_for_display_and_selection() {
 fn the_amount_and_elapsed_time_controls_follow_the_selected_condition() {
     let mut h = FakeTriggersHost::sample();
     h.active_sub = Some(1);
-    h.trigger_types.condition = 2;
+    h.trigger_types.condition = Some(ConditionKind::PlayerAttribute);
     h.draft.set_number(0, "456");
     h.draft.choices[1] =
         crate::editor::editor_tscreen::ConditionChoice::new([b"=".to_vec(), b">".to_vec()], [297, 646, 347, 664]);
@@ -355,7 +355,7 @@ fn the_amount_and_elapsed_time_controls_follow_the_selected_condition() {
     assert!(details.iter().any(|d| d.id == CTL_CONDITION_USE_ATTR && d.checked));
     assert!(details.iter().any(|d| d.id == CTL_CONDITION_USE_AMOUNT && !d.checked));
     assert!(!Snapshot::read(&mut h).detail_controls.iter().any(|d| d.id == CTL_CONDITION_NUM_EDIT));
-    h.trigger_types.condition = 6;
+    h.trigger_types.condition = Some(ConditionKind::GameAttribute);
     let mut game = EditorTriggersScreen::new(synthetic_assets(), Snapshot::read(&mut h));
     assert_eq!(
         game.update(Message::ClickDetailControl(CTL_CONDITION_CHECK_1)),
@@ -383,7 +383,7 @@ fn the_amount_and_elapsed_time_controls_follow_the_selected_condition() {
 fn condition_chat_uses_the_draft_and_commits_only_on_enter() {
     let mut h = FakeTriggersHost::sample();
     h.active_sub = Some(1);
-    h.trigger_types.condition = 7;
+    h.trigger_types.condition = Some(ConditionKind::ChatContains);
     h.draft.set_chat(b"hello\nignored");
     let snap = Snapshot::read(&mut h);
     let field = snap.detail_controls.iter().find(|d| d.id == CTL_CONDITION_CHAT_EDIT).unwrap();
@@ -409,7 +409,7 @@ fn the_condition_preview_ends_when_the_host_publishes_the_selected_page() {
     assert!(screen.snapshot().condition_preview.is_some());
     assert!(screen.update(Message::PropertyChanged(PropertyChange::Toggle(4, false))).is_empty());
     host.active_sub = Some(1);
-    host.trigger_types.condition = 6;
+    host.trigger_types.condition = Some(ConditionKind::GameAttribute);
     host.draft.condition_checks[2] = true;
     host.draft.hour.set(14);
     screen.refresh_snapshot(Snapshot::read(&mut host));
@@ -424,7 +424,7 @@ fn the_condition_preview_ends_when_the_host_publishes_the_selected_page() {
 #[test]
 fn built_in_types_hide_the_entry_controls_only_on_their_own_page() {
     let mut h = FakeTriggersHost::sample();
-    h.trigger_types = TriggerTypes { condition: 0, effect: 0 };
+    h.trigger_types = TriggerTypes { condition: Some(ConditionKind::AlwaysTrue), effect: Some(EffectKind::None) };
     for page in [1, 2] {
         h.active_sub = Some(page);
         let snap = Snapshot::read(&mut h);
@@ -518,7 +518,7 @@ fn snapshot_reads_live_area_coords_hour_slider_status_and_string_table_labels() 
     // 2. GameAttribute condition reads live hour slider + min/max edits + string table labels
     let mut g = FakeTriggersHost::sample();
     g.active_sub = Some(1);
-    g.trigger_types.condition = 6; // GameAttribute
+    g.trigger_types.condition = Some(ConditionKind::GameAttribute);
     g.draft.condition_checks[1] = true;
     g.draft.condition_checks[2] = true;
     g.draft.condition_numbers = ["60".into(), "300".into()];
@@ -526,7 +526,7 @@ fn snapshot_reads_live_area_coords_hour_slider_status_and_string_table_labels() 
     g.strings.insert(30399, "Stunde mindestens".into());
     g.strings.insert(30304, "Neu".into());
     let gsnap = Snapshot::read(&mut g);
-    assert_eq!(gsnap.condition_type, ConditionType::GameAttribute);
+    assert_eq!(gsnap.condition_type, ConditionKind::GameAttribute);
     assert_eq!(gsnap.new_label, "Neu");
     let field = |id| gsnap.detail_controls.iter().find(|c| c.id == id).unwrap();
     assert_eq!(field(CTL_CONDITION_NUM_EDIT).text, "60");
@@ -607,7 +607,7 @@ fn update_dispatches_trigger_statement_and_toolbar_events() {
     assert!(screen.snapshot().trigger_conditions[0].negated);
     assert_eq!(
         screen.update(Message::CycleConditionOperator(0)),
-        vec![Action::EditClause(ClauseEdit::Operator(EE_SCREENS_SETR_FIRST_CONDITION_OPERATOR, 2))]
+        vec![Action::EditClause(ClauseEdit::Operator(EE_SCREENS_SETR_FIRST_CONDITION_OPERATOR, Join::Or))]
     );
     assert_eq!(screen.snapshot().trigger_conditions[0].operator, LogicalOp::Or);
     assert_eq!(screen.update(Message::StepConditions(1)), vec![Action::Statement(StatementAction::Step(1))]);
@@ -621,7 +621,7 @@ fn update_dispatches_trigger_statement_and_toolbar_events() {
 
     assert_eq!(
         screen.update(Message::CycleEffectOperator(0)),
-        vec![Action::EditClause(ClauseEdit::Operator(EE_SCREENS_SETR_FIRST_EFFECT_OPERATOR, 2))]
+        vec![Action::EditClause(ClauseEdit::Operator(EE_SCREENS_SETR_FIRST_EFFECT_OPERATOR, Join::Or))]
     );
     assert_eq!(screen.update(Message::StepEffects(1)), vec![Action::Statement(StatementAction::Step(3))]);
     assert_eq!(screen.update(Message::StepEffects(-1)), vec![Action::Statement(StatementAction::Step(2))]);
@@ -650,10 +650,10 @@ fn update_dispatches_condition_effect_object_and_area_events() {
         vec![Action::ShowTab(TriggerSubScreen::Conditions)]
     );
     assert_eq!(
-        screen.update(Message::SelectConditionType(ConditionType::PlayerTechnology)),
-        vec![Action::SelectTriggerType(TypeChoice::Condition(3))]
+        screen.update(Message::SelectConditionType(ConditionKind::PlayerTechnology)),
+        vec![Action::SelectTriggerType(TypeChoice::Condition(ConditionKind::PlayerTechnology))]
     );
-    screen.update(Message::SelectConditionType(ConditionType::PlayerAttribute));
+    screen.update(Message::SelectConditionType(ConditionKind::PlayerAttribute));
     assert_eq!(
         screen.update(Message::ClickDetailControl(CTL_CONDITION_USE_ATTR)),
         vec![Action::CompareConditionPlayer(true)]
@@ -665,14 +665,14 @@ fn update_dispatches_condition_effect_object_and_area_events() {
         vec![Action::ShowTab(TriggerSubScreen::Effects)]
     );
     assert_eq!(
-        screen.update(Message::SelectEffectType(EffectType::Object)),
-        vec![Action::SelectTriggerType(TypeChoice::Effect(1))]
+        screen.update(Message::SelectEffectType(EffectKind::Object)),
+        vec![Action::SelectTriggerType(TypeChoice::Effect(EffectKind::Object))]
     );
     assert_eq!(
         screen.update(Message::PropertyChanged(PropertyChange::Toggle(2, false))),
         vec![Action::ChooseEffectRadio(1)]
     );
-    screen.update(Message::SelectEffectType(EffectType::Media));
+    screen.update(Message::SelectEffectType(EffectKind::Media));
     assert_eq!(
         screen.update(Message::PropertyChanged(PropertyChange::Toggle(2, true))),
         vec![Action::ChooseEffectRadio(0)]
@@ -804,7 +804,7 @@ fn simulator_clicks_tabs_toolbar_and_probes_all_sub_screens() {
         let mut ui = Simulator::with_size(Settings::default(), SIZE, screen.view::<Cpu>(SIZE));
         let _ = ui.click("Chat Message Contains").expect("Chat Message Contains option");
         let msgs: Vec<Message> = ui.into_messages().filter(|m| !matches!(m, Message::PointerMoved { .. })).collect();
-        assert!(msgs.contains(&Message::SelectConditionType(ConditionType::ChatMessage)), "got {msgs:?}");
+        assert!(msgs.contains(&Message::SelectConditionType(ConditionKind::ChatContains)), "got {msgs:?}");
     }
 
     // Switch to Effects & Actions and verify palette + property grid probes
@@ -984,7 +984,7 @@ fn effect_palette_all_chip_resets_the_category_and_reads_the_string_table() {
     let mut screen = EditorTriggersScreen::new(synthetic_assets(), snap);
 
     // choosing an effect type narrows the palette to that type's category
-    let _ = screen.update(Message::SelectEffectType(EffectType::Object));
+    let _ = screen.update(Message::SelectEffectType(EffectKind::Object));
     assert!(screen.action_category.is_some());
 
     // the "All" chip is drawn and clears the category
@@ -1620,7 +1620,7 @@ fn effect_captions_follow_action_visibility_and_alignment() {
 fn military_list_rows_receive_pointer_clicks_on_both_sides() {
     let mut host = FakeTriggersHost::sample();
     host.active_sub = Some(2);
-    host.trigger_types.effect = 6;
+    host.trigger_types.effect = Some(EffectKind::Computer);
     host.draft.effect_choices[0].lines =
         vec![b"Modify AI Military Target".to_vec(), b"Create AI Military Group".to_vec()].into();
     host.draft.effect_choices[0].select(1);

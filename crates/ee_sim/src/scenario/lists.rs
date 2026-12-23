@@ -8,10 +8,8 @@
 use super::store::ScenarioStore;
 use crate::ids::{ScenarioElementId, ScenarioManagerId};
 
-use crate::scenario::fields::{
-    self, EeScenarioConditionFields, EeScenarioEffectFields, EeScenarioObjectFields, EE_SCENARIO_RENUMBER_AREAS,
-    EE_SCENARIO_RENUMBER_OBJECTS, EE_SCENARIO_RENUMBER_TRIGGERS,
-};
+use crate::scenario::fields::{self, EeScenarioConditionFields, EeScenarioEffectFields, EeScenarioObjectFields};
+use crate::scenario::kinds::{ConditionKind, EffectKind};
 use crate::scenario::manager::{EeScenarioManagerFields, EeScenarioTimedQueue};
 
 /// Manager list slots shared by the editor, replay fixtures and save stream.
@@ -67,20 +65,33 @@ impl NameList {
     ];
 }
 
-/// The localized strings for `IDS_COPY`, `IDS_EXISTS` and the built-in names
-/// (`IDS_ALWAYS_TRUE`, `IDS_DO_NOTHING`, `IDS_NONE`, `IDS_OFF_MAP`, `IDS_PREVIOUS_LOCATION`).
-pub const EE_SCENARIO_STRING_COPY: usize = 0;
-pub const EE_SCENARIO_STRING_EXISTS: usize = 1;
-pub const EE_SCENARIO_STRING_ALWAYS_TRUE: usize = 2;
-pub const EE_SCENARIO_STRING_DO_NOTHING: usize = 3;
-pub const EE_SCENARIO_STRING_NONE: usize = 4;
-pub const EE_SCENARIO_STRING_OFF_MAP: usize = 5;
-pub const EE_SCENARIO_STRING_PREVIOUS_LOCATION: usize = 6;
-/// Their string ids (`IDS_COPY` .. `IDS_PREVIOUS_LOCATION`, ee/EEStringIDs.h).
-pub(crate) const EE_SCENARIO_STRING_IDS: [usize; 7] = [13002, 13003, 13004, 13005, 13001, 13006, 13007];
+/// The language's strings that the lists use: the word for a copy, the format for a name that exists, and the names of
+/// the built-in entries.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ListText {
+    Copy,
+    Exists,
+    AlwaysTrue,
+    DoNothing,
+    NoObject,
+    OffMap,
+    PreviousLocation,
+}
 
-/// `kSMConditionObject`: an object's Exists condition (they stay at the end of the conditions).
-const CONDITION_OBJECT: u32 = 1;
+impl ListText {
+    pub(crate) const fn string_id(self) -> u16 {
+        match self {
+            Self::NoObject => 13001,
+            Self::Copy => 13002,
+            Self::Exists => 13003,
+            Self::AlwaysTrue => 13004,
+            Self::DoNothing => 13005,
+            Self::OffMap => 13006,
+            Self::PreviousLocation => 13007,
+        }
+    }
+}
+
 /// The "deleted" new index of a renumbering (32 bits set, as the indices read from a scenario).
 const DELETED: u32 = 0xffff_ffff;
 
@@ -108,8 +119,7 @@ pub trait Lists {
     /// An effect's object list.
     fn with_effect_objects(&mut self, element: Element, f: &mut dyn FnMut(&mut [u32]));
     fn edit_references(&mut self, effects: bool, edit: &mut dyn FnMut(&mut u32));
-    /// The language's string `which` (`EE_SCENARIO_STRING_*`).
-    fn resource(&mut self, which: usize) -> Vec<u8>;
+    fn resource(&mut self, text: ListText) -> Vec<u8>;
     fn with_manager(&mut self, f: &mut dyn FnMut(&mut EeScenarioManagerFields));
     fn with_timed(&mut self, f: &mut dyn FnMut(&mut EeScenarioTimedQueue));
 }
@@ -167,7 +177,7 @@ fn first_object_condition<L: Lists + ?Sized>(l: &mut L) -> usize {
         .find(|&i| {
             let e = l.at(ScenarioElementKind::Conditions, i);
             let mut is_obj = false;
-            l.with_condition(e, &mut |c| is_obj = c.mType == CONDITION_OBJECT);
+            l.with_condition(e, &mut |c| is_obj = c.is(ConditionKind::Object));
             is_obj
         })
         .unwrap_or(n)
@@ -219,15 +229,10 @@ fn sort_range<L: Lists + ?Sized>(l: &mut L, list: ScenarioElementKind, from: usi
 pub fn renumber<L: Lists + ?Sized>(l: &mut L, list: ScenarioElementKind, old: u32, new: u32) {
     match list {
         ScenarioElementKind::Triggers | ScenarioElementKind::Objects | ScenarioElementKind::Areas => {
-            let kind = match list {
-                ScenarioElementKind::Triggers => EE_SCENARIO_RENUMBER_TRIGGERS,
-                ScenarioElementKind::Objects => EE_SCENARIO_RENUMBER_OBJECTS,
-                _ => EE_SCENARIO_RENUMBER_AREAS,
-            };
             if list != ScenarioElementKind::Areas {
                 for i in 0..l.count(ScenarioElementKind::Conditions) {
                     let e = l.at(ScenarioElementKind::Conditions, i);
-                    l.with_condition(e, &mut |c| fields::condition_renumber(c, kind, old, new));
+                    l.with_condition(e, &mut |c| fields::condition_renumber(c, list, old, new));
                 }
             }
             for effects in [ScenarioElementKind::Effects, ScenarioElementKind::Objects, ScenarioElementKind::Pending] {
@@ -237,13 +242,13 @@ pub fn renumber<L: Lists + ?Sized>(l: &mut L, list: ScenarioElementKind, old: u3
                     }
                     for i in 0..l.count(ScenarioElementKind::Objects) {
                         let e = l.at(ScenarioElementKind::Objects, i);
-                        l.with_object(e, &mut |o| fields::object_renumber(o, kind, old, new));
+                        l.with_object(e, &mut |o| fields::object_renumber(o, list, old, new));
                     }
                     continue;
                 }
                 for i in 0..l.count(effects) {
                     let e = l.at(effects, i);
-                    l.with_effect(e, &mut |ef| fields::effect_renumber(ef, kind, old, new));
+                    l.with_effect(e, &mut |ef| fields::effect_renumber(ef, list, old, new));
                     if list == ScenarioElementKind::Objects {
                         l.with_effect_objects(e, &mut |objs| {
                             for id in objs {
@@ -432,7 +437,7 @@ pub fn new<L: Lists + ?Sized>(l: &mut L, list: ScenarioElementKind) -> Element {
             }
             let c = add_object_condition(l);
             let id = bump(l, ScenarioElementKind::Conditions);
-            let exists = l.resource(EE_SCENARIO_STRING_EXISTS);
+            let exists = l.resource(ListText::Exists);
             let object_name = l.name(list, o);
             l.set_name(
                 ScenarioElementKind::Conditions,
@@ -442,7 +447,7 @@ pub fn new<L: Lists + ?Sized>(l: &mut L, list: ScenarioElementKind) -> Element {
             l.set_id(ScenarioElementKind::Conditions, c, id);
             let n = l.count(list);
             l.with_condition(c, &mut |f| {
-                f.mType = CONDITION_OBJECT;
+                f.mType = ConditionKind::Object.code();
                 f.mObjectIndex = (n - 1) as u32;
             });
             return o;
@@ -511,7 +516,7 @@ pub fn move_entry<L: Lists + ?Sized>(l: &mut L, list: ScenarioElementKind, index
         for k in 1..end {
             let c = l.at(ScenarioElementKind::Conditions, k);
             let mut matched = false;
-            l.with_condition(c, &mut |f| matched = f.mType == CONDITION_OBJECT && f.mObjectIndex == index);
+            l.with_condition(c, &mut |f| matched = f.is(ConditionKind::Object) && f.mObjectIndex == index);
             if !matched {
                 continue;
             }
@@ -549,7 +554,7 @@ pub fn delete<L: Lists + ?Sized>(l: &mut L, list: ScenarioElementKind, index: u3
         for k in 1..l.count(ScenarioElementKind::Conditions) {
             let c = l.at(ScenarioElementKind::Conditions, k);
             let mut matched = false;
-            l.with_condition(c, &mut |f| matched = f.mType == CONDITION_OBJECT && f.mObjectIndex == index);
+            l.with_condition(c, &mut |f| matched = f.is(ConditionKind::Object) && f.mObjectIndex == index);
             if matched {
                 delete(l, ScenarioElementKind::Conditions, k as u32);
                 break;
@@ -572,7 +577,7 @@ pub fn duplicate<L: Lists + ?Sized>(l: &mut L, list: ScenarioElementKind, index:
     let at = if list == ScenarioElementKind::Conditions { first_object_condition(l) } else { 0 };
     let source = l.at(list, i);
     let name = l.name(list, source);
-    let copy = l.resource(EE_SCENARIO_STRING_COPY);
+    let copy = l.resource(ListText::Copy);
     let new_name = if list == ScenarioElementKind::Objects && !(chars(&name) > 2 && char_at(&name, 0) == b'<') {
         cat(&[&name, b"_", &copy])
     } else if list == ScenarioElementKind::Objects {
@@ -602,12 +607,12 @@ pub fn duplicate<L: Lists + ?Sized>(l: &mut L, list: ScenarioElementKind, index:
         ScenarioElementKind::Objects => {
             l.push(list, e);
             let c = add_object_condition(l);
-            let exists = l.resource(EE_SCENARIO_STRING_EXISTS);
+            let exists = l.resource(ListText::Exists);
             let object_name = l.name(list, e);
             l.set_name(ScenarioElementKind::Conditions, c, &cat(&[&object_name, b" ", &exists]));
             let n = l.count(list);
             l.with_condition(c, &mut |f| {
-                f.mType = CONDITION_OBJECT;
+                f.mType = ConditionKind::Object.code();
                 f.mObjectIndex = (n - 1) as u32;
             });
             let id = bump(l, ScenarioElementKind::Conditions);
@@ -650,7 +655,7 @@ pub(super) fn set_object_name(
     let conditions = manager.lists.list(ScenarioElementKind::Conditions).clone();
     for id in conditions.into_iter().skip(1) {
         let Some(c) = store.element_mut(id).and_then(|e| e.as_condition_mut()) else { continue };
-        if c.mFields.mType == CONDITION_OBJECT && c.mFields.mObjectIndex == index {
+        if c.mFields.is(ConditionKind::Object) && c.mFields.mObjectIndex == index {
             c.mName.assign_bytes(&label);
         }
     }
@@ -723,7 +728,7 @@ pub fn names_in(
         let id = lists.list(list)[i];
         if list == ScenarioElementKind::Conditions {
             if let Some(c) =
-                store.element(id).and_then(|e| e.as_condition()).filter(|c| c.mFields.mType == CONDITION_OBJECT)
+                store.element(id).and_then(|e| e.as_condition()).filter(|c| c.mFields.is(ConditionKind::Object))
             {
                 if which == NameList::UserConditions {
                     continue;
@@ -849,8 +854,8 @@ impl Lists for LiveLists<'_> {
     fn edit_references(&mut self, effects: bool, edit: &mut dyn FnMut(&mut u32)) {
         self.store.edit_references(self.manager, effects, edit);
     }
-    fn resource(&mut self, which: usize) -> Vec<u8> {
-        resource_name(EE_SCENARIO_STRING_IDS[which] as u16)
+    fn resource(&mut self, text: ListText) -> Vec<u8> {
+        resource_name(text.string_id())
     }
     fn with_manager(&mut self, f: &mut dyn FnMut(&mut EeScenarioManagerFields)) {
         if let Some(m) = self.store.manager_mut(self.manager) {
@@ -863,10 +868,6 @@ impl Lists for LiveLists<'_> {
         }
     }
 }
-
-/// `kSMConditionAlwaysTrue`, `kSMEffectNone`: the built-in condition's and effect's types.
-const CONDITION_ALWAYS_TRUE: u32 = 0;
-const EFFECT_NONE: u32 = 0;
 
 fn resource_name(id: u16) -> Vec<u8> {
     match ee_base::util::strings::resource_string_for_get(id) {
@@ -901,27 +902,27 @@ fn reset_lists(
     super::manager::reset(&mut m.fields, &mut m.timed);
     store.delete_list(manager, Triggers);
     for (kind, name) in [
-        (Conditions, EE_SCENARIO_STRING_ALWAYS_TRUE),
-        (Effects, EE_SCENARIO_STRING_DO_NOTHING),
-        (Objects, EE_SCENARIO_STRING_NONE),
-        (Areas, EE_SCENARIO_STRING_OFF_MAP),
-        (Areas, EE_SCENARIO_STRING_PREVIOUS_LOCATION),
+        (Conditions, ListText::AlwaysTrue),
+        (Effects, ListText::DoNothing),
+        (Objects, ListText::NoObject),
+        (Areas, ListText::OffMap),
+        (Areas, ListText::PreviousLocation),
     ] {
-        if name != EE_SCENARIO_STRING_PREVIOUS_LOCATION {
+        if name != ListText::PreviousLocation {
             store.delete_list(manager, kind);
         }
         let id = store.new_element(kind);
-        let text = if localized { resource_name(EE_SCENARIO_STRING_IDS[name] as u16) } else { Vec::new() };
+        let text = if localized { resource_name(name.string_id()) } else { Vec::new() };
         if kind == Objects {
             set_object_name(store, current, id, &text);
         } else {
             let e = store.element_mut(id).unwrap();
             e.name_mut().assign_bytes(&text);
             match kind {
-                Conditions => e.as_condition_mut().unwrap().mFields.mType = CONDITION_ALWAYS_TRUE,
-                Effects => e.as_effect_mut().unwrap().mFields.mType = EFFECT_NONE,
+                Conditions => e.as_condition_mut().unwrap().mFields.mType = ConditionKind::AlwaysTrue.code(),
+                Effects => e.as_effect_mut().unwrap().mFields.mType = EffectKind::None.code(),
                 Areas => {
-                    let anchor = if name == EE_SCENARIO_STRING_OFF_MAP { -10000 } else { -1 };
+                    let anchor = if name == ListText::OffMap { -10000 } else { -1 };
                     let area = e.as_area_mut().unwrap();
                     area.mFields.set_anchor(anchor, anchor);
                     area.mTiles.items.clear();
@@ -996,7 +997,11 @@ mod tests {
                         let mut entries = store.trigger_entries(id);
                         for (i, &effect) in self.entries[source][1].iter().enumerate() {
                             if i != 0 {
-                                entries.set_operator(super::super::trigger_members::TriggerList::Effects, i - 1, 1);
+                                entries.set_operator(
+                                    super::super::trigger_members::TriggerList::Effects,
+                                    i - 1,
+                                    Join::And,
+                                );
                             }
                             entries.set_effect(i, 0, effect);
                         }
@@ -1081,9 +1086,16 @@ mod tests {
                 }
             }
         }
-        fn resource(&mut self, which: usize) -> Vec<u8> {
-            let names = ["Copy", "Exists", "Always True", "Do Nothing", "None", "Off Map", "Previous Location"];
-            names[which].as_bytes().to_vec()
+        fn resource(&mut self, text: ListText) -> Vec<u8> {
+            match text {
+                ListText::Copy => b"Copy".to_vec(),
+                ListText::Exists => b"Exists".to_vec(),
+                ListText::AlwaysTrue => b"Always True".to_vec(),
+                ListText::DoNothing => b"Do Nothing".to_vec(),
+                ListText::NoObject => b"None".to_vec(),
+                ListText::OffMap => b"Off Map".to_vec(),
+                ListText::PreviousLocation => b"Previous Location".to_vec(),
+            }
         }
         fn with_manager(&mut self, f: &mut dyn FnMut(&mut EeScenarioManagerFields)) {
             f(&mut self.manager);
@@ -1187,7 +1199,7 @@ mod tests {
         assert_eq!(anchors, [(-10000, -10000), (-1, -1)]);
         assert_eq!(
             store.element(lists.list(C)[0]).unwrap().as_condition().unwrap().mFields.mType,
-            CONDITION_ALWAYS_TRUE
+            ConditionKind::AlwaysTrue.code()
         );
     }
 

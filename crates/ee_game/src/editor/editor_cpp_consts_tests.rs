@@ -7,8 +7,6 @@
 use std::collections::HashMap;
 use std::sync::OnceLock;
 
-use ee_sim::scenario::ids::*;
-
 use crate::editor::editor_form::*;
 use crate::editor::editor_ids::*;
 use crate::editor::editor_object::*;
@@ -126,25 +124,11 @@ fn eesetseffect_cpp_editor_effects_rs_s_values() {
     assert_eq!(EE_SCREENS_SE_TRIGGER_SCREEN_NAME_LABEL as i64, 0x7dc);
     assert_eq!(EE_SCREENS_SE_TRIGGER_SCREEN_DUPLICATE_BUTTON as i64, 0x7d6);
     assert_eq!(EE_SCREENS_SE_TRIGGER_SCREEN_DELETE_BUTTON as i64, 0x7d7);
-    assert_eq!(EE_SCENARIO_SM_EFFECT_NONE as i64, 0);
-    assert_eq!(EE_SCENARIO_SM_EFFECT_OBJECT as i64, 1);
-    assert_eq!(EE_SCENARIO_SM_EFFECT_PLAYER as i64, 2);
-    assert_eq!(EE_SCENARIO_SM_EFFECT_TRIGGER as i64, 3);
-    assert_eq!(EE_SCENARIO_SM_EFFECT_MEDIA as i64, 4);
-    assert_eq!(EE_SCENARIO_SM_EFFECT_GAME as i64, 5);
-    assert_eq!(EE_SCENARIO_SM_EFFECT_AI as i64, 6);
 }
 
 /// Once EESETSEffect.cpp's static_assert "editor_conditions.rs's values".
 #[test]
 fn eesetseffect_cpp_editor_conditions_rs_s_values() {
-    assert_eq!(EE_SCENARIO_SM_CONDITION_ALWAYS_TRUE as i64, 0);
-    assert_eq!(EE_SCENARIO_SM_CONDITION_PLAYER_ATTRIBUTE as i64, 2);
-    assert_eq!(EE_SCENARIO_SM_CONDITION_PLAYER_TECHNOLOGY as i64, 3);
-    assert_eq!(EE_SCENARIO_SM_CONDITION_TRIGGER_ATTRIBUTE as i64, 4);
-    assert_eq!(EE_SCENARIO_SM_CONDITION_PLAYER_DIPLOMACY as i64, 5);
-    assert_eq!(EE_SCENARIO_SM_CONDITION_GAME_ATTRIBUTE as i64, 6);
-    assert_eq!(EE_SCENARIO_SM_CONDITION_CHAT_MESSAGE_CONTAINS as i64, 7);
     assert_eq!(EE_SCREENS_SE_TS_CONDITION_TITLE_LABEL as i64, 0x8fc);
     assert_eq!(EE_SCREENS_SE_TS_CONDITION_TYPE_COMBO_BOX as i64, 0x8fd);
 }
@@ -214,14 +198,6 @@ fn eesetstrigger_cpp_the_strings() {
     assert_eq!(EE_SCREENS_SETR_IDS_IF as i64 + 8, c("IDS_CONDITIONS_TRUE_FOR"));
     assert_eq!(EE_SCREENS_SETR_IDS_IF as i64 + 9, c("IDS_LOOPING"));
     assert_eq!(EE_SCREENS_SETR_IDS_INCLUDE_IN_CINEMATIC as i64, c("IDS_INCLUDE_IN_CINEMATIC"));
-}
-
-/// Once EESETSTrigger.cpp's static_assert "the operators".
-#[test]
-fn eesetstrigger_cpp_the_operators() {
-    assert_eq!(EE_SCREENS_SETR_END as i64, EE_SCENARIO_SM_TRIGGER_OPERATOR_END as i64);
-    assert_eq!(EE_SCREENS_SETR_AND as i64, EE_SCENARIO_SM_TRIGGER_OPERATOR_AND as i64);
-    assert_eq!(EE_SCREENS_SETR_OR as i64, EE_SCENARIO_SM_TRIGGER_OPERATOR_OR as i64);
 }
 
 /// Once EESETriggerScreen.cpp's static_assert "the strings".
@@ -319,16 +295,6 @@ fn eeuifseterrain_cpp_editor_terrain_rs_s_ids() {
 /// Once EEUIFScenarioEditor.cpp's static_assert "editor_form.rs's numbers".
 #[test]
 fn eeuifscenarioeditor_cpp_editor_form_rs_s_numbers() {
-    assert_eq!(EE_SCENARIO_SM_CONDITION_OBJECT as i64, 1);
-    assert_eq!(EE_SCENARIO_SM_CONDITION_PLAYER_ATTRIBUTE as i64, 2);
-    assert_eq!(EE_SCENARIO_SM_EFFECT_NONE as i64, 0);
-    assert_eq!(EE_SCENARIO_SM_EFFECT_OBJECT as i64, 1);
-    assert_eq!(EE_SCENARIO_SM_EFFECT_PLAYER as i64, 2);
-    assert_eq!(EE_SCENARIO_SM_OBJECT_ACTION_CLASS_NAME as i64, 10);
-    assert_eq!(EE_SCENARIO_SM_OBJECT_ACTION_CLASS_ATTRIBUTE as i64, 12);
-    assert_eq!(EE_SCENARIO_SM_PLAYER_ACTION_MODIFY_TECH_TREE as i64, 5);
-    assert_eq!(EE_SCENARIO_SM_TRIGGER_OPERATOR_AND as i64, 1);
-    assert_eq!(EE_SCENARIO_SM_TRIGGER_OPERATOR_OR as i64, 2);
     assert_eq!(EE_SCREENS_SE_TOOLBAR_BUTTON_EXIT as i64, 15);
     assert_eq!(c("IDS_CIVILIZATION_BUILDER_TOOL"), EE_SCREENS_SEFM_IDS_CIVILIZATION_BUILDER_TOOL as i64);
 }

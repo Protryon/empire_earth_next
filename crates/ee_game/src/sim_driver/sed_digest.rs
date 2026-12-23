@@ -707,6 +707,7 @@ pub fn controls_digest(condition: bool, out: &mut Vec<String>) {
 fn trigger_controls(model: &crate::editor::editor_form::EditorModel, condition: bool, out: &mut Vec<String>) {
     let draft = &model.trigger_draft;
     if condition {
+        use ee_sim::scenario::kinds::ConditionKind;
         out.push("  condition controls".into());
         let ty = model.trigger_types.condition;
         for (i, caption) in draft.condition_captions.items.iter().enumerate() {
@@ -714,13 +715,15 @@ fn trigger_controls(model: &crate::editor::editor_form::EditorModel, condition: 
             out.push(format!("  label{i} mode={} '{text}'", u8::from(caption.visible)));
         }
         out.push("  label4 mode=0 ''".into());
-        let mode = u8::from(ty == 6 && draft.condition_checks[2]);
+        let mode = u8::from(ty == Some(ConditionKind::GameAttribute) && draft.condition_checks[2]);
         out.push(format!("  slider0 mode={mode} value={}", draft.hour.value()));
         for (i, checked) in draft.condition_checks.iter().enumerate() {
-            let mode = u8::from(ty == 6 || (ty == 4 && i < 2));
+            let mode = u8::from(
+                ty == Some(ConditionKind::GameAttribute) || (ty == Some(ConditionKind::TriggerAttribute) && i < 2),
+            );
             out.push(format!("  check{i} mode={mode} checked={}", u8::from(*checked)));
         }
-        let mode = u8::from(ty == 2);
+        let mode = u8::from(ty == Some(ConditionKind::PlayerAttribute));
         for i in 0..2 {
             out.push(format!("  radio{i} mode={mode}"));
         }
@@ -728,7 +731,7 @@ fn trigger_controls(model: &crate::editor::editor_form::EditorModel, condition: 
             out.push(format!("  combo{i} mode={} lines={}", u8::from(choice.visible), choice.lines.len()));
         }
         let target = &draft.condition_trigger;
-        let mode = u8::from(model.trigger_types.condition == 4);
+        let mode = u8::from(ty == Some(ConditionKind::TriggerAttribute));
         out.push(format!(
             "  scenario0 mode={mode} kind=0 lines={} selection={}",
             target.names.len(),

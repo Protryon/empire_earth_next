@@ -12,6 +12,8 @@ use crate::editor::editor_tscreen::TriggerCommand;
 use crate::editor::editor_tsubs::{PageEvent, SUB_EFFECT, SUB_OBJECT};
 #[cfg(not(test))]
 use crate::ui_runtime::world_form::FormKey;
+#[cfg(not(test))]
+use ee_sim::scenario::kinds::{ComputerAction, ConditionKind, EffectKind};
 
 /// The first integer draw from a fresh generator seeded with the current clock.
 pub(crate) fn map_seed(seed: u32) -> i32 {
@@ -101,7 +103,8 @@ pub(crate) fn select_effect_choice(
         let Some(field) = choices.get_mut(index) else { return };
         field.select(line as u32);
         found = true;
-        ai_attribute = m.trigger_types.effect == 6 && choices[0].selected == Some(5);
+        ai_attribute = m.trigger_types.effect == Some(EffectKind::Computer)
+            && choices[0].selected == Some(ComputerAction::Variable.code());
     });
     if !found {
         return;
@@ -172,7 +175,7 @@ pub(crate) fn set_condition_check(form: Option<FormKey>, index: usize, checked: 
     }
     editor_form_ffi::update_model(form, |m| {
         m.trigger_draft.condition_checks[index] = checked;
-        if m.trigger_types.condition == crate::editor::editor_conditions::GAME_ATTRIBUTE {
+        if m.trigger_types.condition == Some(ConditionKind::GameAttribute) {
             m.trigger_draft.show_game_fields();
         }
     });

@@ -2,6 +2,7 @@
 //! must run after releasing the borrow of the upgrade and its class.
 use super::class_attribute::Adjustment;
 use super::effect_types::AttributeChange;
+use super::kinds::{EffectAction, ObjectAction};
 use crate::ids::{HerdHandle, PlayerHandle, StatsHandle, UnitClassHandle, UnitHandle};
 use crate::world::stats_fields::EeUnitsUnitClassUpgradeFields as Upgrade;
 use crate::world::unit_class_fields::EeUnitsUnitClassFields as Class;
@@ -77,9 +78,6 @@ const MAX_VELOCITY_PLUS: u32 = 38;
 const POWER_PLUS: u32 = 39;
 const ANIMAL_AI_ACTIVE_PLUS: u32 = 40;
 const CAMERA_FOCUS_PLUS: u32 = 41;
-// kSMEffectObject, kSMObjectActionUnitAttribute
-const EFFECT_OBJECT: u32 = 1;
-const OBJECT_ACTION_UNIT_ATTRIBUTE: u32 = 8;
 
 /// Resolve the same upgrade slot as ClassTarget before committing to a
 /// selection. A stand-in from a partial restore cannot supply base values.
@@ -159,8 +157,7 @@ fn queue_change(
     let effect = store.new_element(super::lists::ScenarioElementKind::Effects);
     let e = &mut store.element_mut(effect).unwrap().as_effect_mut().unwrap().mFields;
     e.mAttributeUnit = u32::MAX;
-    e.mType = EFFECT_OBJECT;
-    e.mObjectAction = OBJECT_ACTION_UNIT_ATTRIBUTE;
+    e.set_action(EffectAction::Object(ObjectAction::UnitAttribute));
     e.mAttributeUnitType = unit_type;
     e.mAttributePlayer = player;
     e.mObject = 0;

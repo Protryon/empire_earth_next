@@ -19,6 +19,7 @@ use ee_iced::{
     toggle_tree_node, EditorWidgetSkin, Element, FlatButton, FlatButtonSkin, PaletteItem, PaletteList, ProbeWrap,
     PropertyChange, PropertyGrid, PropertyRow, PropertyValue, TreeNode, UiRenderer,
 };
+use ee_sim::scenario::kinds::{ConditionKind, EffectKind, Join};
 use iced_core::{alignment, Background, Border, Color, ContentFit, Length, Point, Rectangle, Size};
 use iced_widget::{button, column, container, image, row, scrollable, text, Space, Stack};
 
@@ -38,7 +39,7 @@ use crate::editor::editor_object::{
     FilterState, ObjectCategory, ObjectChoice, ObjectFields, ObjectFilter, ObjectFlag, ObjectMode, ObjectNumber,
     ObjectPlayer, ObjectReference,
 };
-use crate::editor::editor_subscreens::{TriggerTypes, TypeChoice};
+use crate::editor::editor_subscreens::{TriggerTypes, TypeChoice, CONDITION_CHOICES, EFFECT_CHOICES};
 use crate::editor::editor_trigger::{
     ClauseEdit, StatementAction, TriggerFlag, TriggerOptions, TriggerRows, TriggerStatement,
 };
@@ -309,6 +310,25 @@ impl LogicalOp {
         }
     }
 
+    /// The page offers nothing for a number without a meaning: a negative one shows as the end, a larger one as OR.
+    pub fn from_join(join: Join) -> Self {
+        match join {
+            Join::End => LogicalOp::End,
+            Join::And => LogicalOp::And,
+            Join::Or => LogicalOp::Or,
+            Join::Other(code) if code < 0 => LogicalOp::End,
+            Join::Other(_) => LogicalOp::Or,
+        }
+    }
+
+    pub const fn join(self) -> Join {
+        match self {
+            LogicalOp::End => Join::End,
+            LogicalOp::And => Join::And,
+            LogicalOp::Or => Join::Or,
+        }
+    }
+
     pub const fn string_id(self) -> u32 {
         match self {
             LogicalOp::End => IDS_TRIGGER_EDITOR_END,
@@ -342,123 +362,36 @@ pub struct TriggerEffectClause {
     pub operator: LogicalOp,
 }
 
-/// Condition types from `editor_conditions.rs` (`kSMCondition*`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ConditionType {
-    AlwaysTrue,
-    Object,
-    PlayerAttribute,
-    PlayerTechnology,
-    TriggerAttribute,
-    PlayerDiplomacy,
-    GameAttribute,
-    ChatMessage,
-}
-
-impl ConditionType {
-    /// The six condition types populated in `CTL_CONDITION_TYPE_COMBO` (`IDS_TRIGGER_CONDITION_TYPE_FIRST..+6`).
-    pub const COMBO_TYPES: [ConditionType; 6] = [
-        ConditionType::PlayerAttribute,
-        ConditionType::PlayerTechnology,
-        ConditionType::TriggerAttribute,
-        ConditionType::PlayerDiplomacy,
-        ConditionType::GameAttribute,
-        ConditionType::ChatMessage,
-    ];
-
-    pub const fn probe_key(self) -> &'static str {
-        match self {
-            ConditionType::AlwaysTrue => "et_cond_always_true",
-            ConditionType::Object => "et_cond_object",
-            ConditionType::PlayerAttribute => "et_cond_player_attr",
-            ConditionType::PlayerTechnology => "et_cond_player_tech",
-            ConditionType::TriggerAttribute => "et_cond_trigger_attr",
-            ConditionType::PlayerDiplomacy => "et_cond_diplomacy",
-            ConditionType::GameAttribute => "et_cond_game_attr",
-            ConditionType::ChatMessage => "et_cond_chat",
-        }
-    }
-
-    pub const fn combo_index(self) -> u32 {
-        match self {
-            ConditionType::AlwaysTrue => 0,
-            ConditionType::Object => 0,
-            ConditionType::PlayerAttribute => 0,
-            ConditionType::PlayerTechnology => 1,
-            ConditionType::TriggerAttribute => 2,
-            ConditionType::PlayerDiplomacy => 3,
-            ConditionType::GameAttribute => 4,
-            ConditionType::ChatMessage => 5,
-        }
-    }
-
-    pub const fn from_combo_index(idx: usize) -> Self {
-        match idx {
-            1 => ConditionType::PlayerTechnology,
-            2 => ConditionType::TriggerAttribute,
-            3 => ConditionType::PlayerDiplomacy,
-            4 => ConditionType::GameAttribute,
-            5 => ConditionType::ChatMessage,
-            _ => ConditionType::PlayerAttribute,
-        }
+/// The name of a condition type's line for the interface tests.
+const fn condition_probe_key(kind: ConditionKind) -> &'static str {
+    match kind {
+        ConditionKind::AlwaysTrue => "et_cond_always_true",
+        ConditionKind::Object => "et_cond_object",
+        ConditionKind::PlayerAttribute => "et_cond_player_attr",
+        ConditionKind::PlayerTechnology => "et_cond_player_tech",
+        ConditionKind::TriggerAttribute => "et_cond_trigger_attr",
+        ConditionKind::PlayerDiplomacy => "et_cond_diplomacy",
+        ConditionKind::GameAttribute => "et_cond_game_attr",
+        ConditionKind::ChatContains => "et_cond_chat",
     }
 }
 
-/// Effect types from `editor_subscreens.rs` / `editor_effects.rs` (`EESETSEffect`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum EffectType {
-    Object,
-    Player,
-    Media,
-    Game,
-    Ai,
-    Trigger,
+/// The name of an effect type's line for the interface tests.
+const fn effect_probe_key(kind: EffectKind) -> &'static str {
+    match kind {
+        EffectKind::None => "et_eff_type_none",
+        EffectKind::Object => "et_eff_type_object",
+        EffectKind::Player => "et_eff_type_player",
+        EffectKind::Trigger => "et_eff_type_trigger",
+        EffectKind::Media => "et_eff_type_media",
+        EffectKind::Game => "et_eff_type_game",
+        EffectKind::Computer => "et_eff_type_ai",
+    }
 }
 
-impl EffectType {
-    /// Order matches `CTL_EFFECT_TYPE_COMBO` (`IDS_TRIGGER_EFFECT_TYPE_FIRST..+6`: Object, Player, Trigger, Media, Game, AI).
-    pub const ALL: [EffectType; 6] = [
-        EffectType::Object,
-        EffectType::Player,
-        EffectType::Trigger,
-        EffectType::Media,
-        EffectType::Game,
-        EffectType::Ai,
-    ];
-
-    pub const fn probe_key(self) -> &'static str {
-        match self {
-            EffectType::Object => "et_eff_type_object",
-            EffectType::Player => "et_eff_type_player",
-            EffectType::Trigger => "et_eff_type_trigger",
-            EffectType::Media => "et_eff_type_media",
-            EffectType::Game => "et_eff_type_game",
-            EffectType::Ai => "et_eff_type_ai",
-        }
-    }
-
-    pub const fn combo_index(self) -> u32 {
-        match self {
-            EffectType::Object => 0,
-            EffectType::Player => 1,
-            EffectType::Trigger => 2,
-            EffectType::Media => 3,
-            EffectType::Game => 4,
-            EffectType::Ai => 5,
-        }
-    }
-
-    pub const fn from_combo_index(idx: usize) -> Self {
-        match idx {
-            0 => EffectType::Object,
-            1 => EffectType::Player,
-            2 => EffectType::Trigger,
-            3 => EffectType::Media,
-            4 => EffectType::Game,
-            5 => EffectType::Ai,
-            _ => EffectType::Object,
-        }
-    }
+/// The line of a type in its menu; the first one for a type that is not offered.
+fn menu_line<K: PartialEq>(offered: &[K], kind: K) -> usize {
+    offered.iter().position(|k| *k == kind).unwrap_or(0)
 }
 
 /// Entry list toolbar buttons shared by `EESETriggerScreen` (`editor_tscreen.rs`).
@@ -639,10 +572,10 @@ pub struct Snapshot {
     pub first_condition: usize,
     pub first_effect: usize,
     // Condition sub-screen state
-    pub condition_type: ConditionType,
+    pub condition_type: ConditionKind,
     condition_preview: Option<Vec<PropertyRow>>,
     // Effect & Action sub-screen state
-    pub effect_type: EffectType,
+    pub effect_type: EffectKind,
     pub action_palette: Vec<PaletteItem>,
     pub selected_action: Option<u32>,
     pub effect_props: Vec<PropertyRow>,
@@ -725,8 +658,8 @@ impl Snapshot {
         let alpha_sort_visible = toolbar.alpha_sort_visible;
         let types = host.trigger_types();
         let built_in_entry = match active_sub {
-            TriggerSubScreen::Conditions => types.condition == 0,
-            TriggerSubScreen::Effects => types.effect == 0,
+            TriggerSubScreen::Conditions => types.condition == Some(ConditionKind::AlwaysTrue),
+            TriggerSubScreen::Effects => types.effect == Some(EffectKind::None),
             _ => false,
         };
         let duplicate_visible = has_sel && !built_in_entry;
@@ -781,11 +714,7 @@ impl Snapshot {
         let trigger_conditions = read_trigger_conditions(&rows);
         let trigger_effects = read_trigger_effects(&rows);
 
-        let condition_type = match types.condition {
-            0 => ConditionType::AlwaysTrue,
-            1 => ConditionType::Object,
-            id => ConditionType::from_combo_index((id - 2) as usize),
-        };
+        let condition_type = types.condition.unwrap_or(ConditionKind::PlayerAttribute);
         if active_sub == TriggerSubScreen::Conditions && has_sel {
             for (index, caption) in draft.condition_captions.items.iter().enumerate() {
                 if caption.visible {
@@ -803,11 +732,11 @@ impl Snapshot {
                 }
             }
             let player_rects: &[[f32; 4]] = match condition_type {
-                ConditionType::PlayerAttribute if draft.compare_player_attribute => {
+                ConditionKind::PlayerAttribute if draft.compare_player_attribute => {
                     &[[4.0, 646.0, 153.0, 665.0], [506.0, 646.0, 655.0, 665.0]]
                 }
-                ConditionType::PlayerAttribute | ConditionType::PlayerTechnology => &[[4.0, 646.0, 153.0, 665.0]],
-                ConditionType::PlayerDiplomacy => &[[4.0, 666.0, 153.0, 685.0], [163.0, 666.0, 312.0, 685.0]],
+                ConditionKind::PlayerAttribute | ConditionKind::PlayerTechnology => &[[4.0, 646.0, 153.0, 665.0]],
+                ConditionKind::PlayerDiplomacy => &[[4.0, 666.0, 153.0, 685.0], [163.0, 666.0, 312.0, 685.0]],
                 _ => &[],
             };
             for (index, &rect) in player_rects.iter().enumerate() {
@@ -843,7 +772,7 @@ impl Snapshot {
                     thumb: None,
                 });
             }
-            if condition_type == ConditionType::TriggerAttribute {
+            if condition_type == ConditionKind::TriggerAttribute {
                 let target = &draft.condition_trigger;
                 detail_controls.push(DetailControl {
                     id: CTL_CONDITION_SCEN_COMBO,
@@ -858,10 +787,10 @@ impl Snapshot {
                 });
             }
             let checks: &[(u32, f32, f32, f32)] = match condition_type {
-                ConditionType::TriggerAttribute => {
+                ConditionKind::TriggerAttribute => {
                     &[(IDS_IS_ON, 314.0, 666.0, 100.0), (IDS_HAS_FIRED, 314.0, 695.0, 100.0)]
                 }
-                ConditionType::GameAttribute => &[
+                ConditionKind::GameAttribute => &[
                     (IDS_DIFFICULTY_LEVEL_AT, 14.0, 646.0, 200.0),
                     (IDS_ELAPSED_TIME_IS, 224.0, 646.0, 200.0),
                     (IDS_HOUR_AT_LEAST, 433.0, 646.0, 200.0),
@@ -881,7 +810,7 @@ impl Snapshot {
                     thumb: None,
                 });
             }
-            if condition_type == ConditionType::GameAttribute && draft.condition_checks[2] {
+            if condition_type == ConditionKind::GameAttribute && draft.condition_checks[2] {
                 detail_controls.push(DetailControl {
                     id: CTL_CONDITION_HOUR_SLIDER,
                     kind: DetailControlKind::Slider,
@@ -894,7 +823,7 @@ impl Snapshot {
                     thumb: Some(draft.hour.thumb()),
                 });
             }
-            if condition_type == ConditionType::PlayerAttribute {
+            if condition_type == ConditionKind::PlayerAttribute {
                 for (id, label, y, checked) in [
                     (CTL_CONDITION_USE_AMOUNT, IDS_USE_AMOUNT, 646.0, !draft.compare_player_attribute),
                     (CTL_CONDITION_USE_ATTR, IDS_USE_PLAYER_ATTRIBUTE, 670.0, draft.compare_player_attribute),
@@ -926,15 +855,15 @@ impl Snapshot {
                 })
             };
             match condition_type {
-                ConditionType::ChatMessage => field(
+                ConditionKind::ChatContains => field(
                     CTL_CONDITION_CHAT_EDIT,
                     [14.0, 641.0, 304.0, 661.0],
                     String::from_utf8_lossy(&draft.chat).into_owned(),
                 ),
-                ConditionType::PlayerAttribute if !draft.compare_player_attribute => {
+                ConditionKind::PlayerAttribute if !draft.compare_player_attribute => {
                     field(CTL_CONDITION_NUM_EDIT, [506.0, 646.0, 565.0, 665.0], draft.condition_numbers[0].to_string());
                 }
-                ConditionType::GameAttribute if draft.condition_checks[1] => {
+                ConditionKind::GameAttribute if draft.condition_checks[1] => {
                     field(CTL_CONDITION_NUM_EDIT, [264.0, 691.0, 323.0, 710.0], draft.condition_numbers[0].to_string());
                     field(
                         CTL_CONDITION_NUM_EDIT_1,
@@ -947,8 +876,8 @@ impl Snapshot {
         }
         let condition_preview =
             (active_sub != TriggerSubScreen::Conditions).then(|| read_condition_preview(host, condition_type, &draft));
-        let effect_type = EffectType::from_combo_index(types.effect.saturating_sub(1) as usize);
-        let effect_category = effect_type_labels[effect_type.combo_index() as usize].clone();
+        let effect_type = types.effect.filter(|&kind| kind != EffectKind::None).unwrap_or(EffectKind::Object);
+        let effect_category = effect_type_labels[menu_line(&EFFECT_CHOICES, effect_type)].clone();
         let actions = &draft.effect_choices[0];
         let action_palette: Vec<PaletteItem> = actions
             .lines
@@ -1598,7 +1527,7 @@ fn append_clauses(
                 names.to_vec(),
                 (target < names.len()).then_some(target),
             );
-            let operator = clause.operator.clamp(0, 2) as usize;
+            let operator = LogicalOp::from_join(clause.operator).index();
             add(
                 op,
                 K::Combo,
@@ -1620,7 +1549,7 @@ fn read_trigger_conditions(rows: &TriggerRows) -> Vec<TriggerConditionClause> {
             Some(TriggerConditionClause {
                 negated: row.negated,
                 condition_name: rows.condition_names.get(row.target as usize)?.clone(),
-                operator: LogicalOp::ALL[row.operator.clamp(0, 2) as usize],
+                operator: LogicalOp::from_join(row.operator),
             })
         })
         .collect()
@@ -1633,7 +1562,7 @@ fn read_trigger_effects(rows: &TriggerRows) -> Vec<TriggerEffectClause> {
             Some(TriggerEffectClause {
                 delay_secs: row.delay.trim().parse().unwrap_or(0),
                 effect_name: rows.effect_names.get(row.target as usize)?.clone(),
-                operator: LogicalOp::ALL[row.operator.clamp(0, 2) as usize],
+                operator: LogicalOp::from_join(row.operator),
             })
         })
         .collect()
@@ -1643,7 +1572,7 @@ fn read_trigger_effects(rows: &TriggerRows) -> Vec<TriggerEffectClause> {
 /// controls on the next host refresh, including when it has no editable fields.
 fn read_condition_preview(
     host: &mut impl EditorTriggersHost,
-    ty: ConditionType,
+    ty: ConditionKind,
     draft: &crate::editor::editor_tscreen::TriggerDraft,
 ) -> Vec<PropertyRow> {
     let player_row = |host: &mut _, id, label, index: usize| PropertyRow {
@@ -1671,8 +1600,8 @@ fn read_condition_preview(
         },
     };
     match ty {
-        ConditionType::AlwaysTrue => Vec::new(),
-        ConditionType::Object => vec![
+        ConditionKind::AlwaysTrue => Vec::new(),
+        ConditionKind::Object => vec![
             target_row(tr(host, IDS_TAB_OBJECT)),
             PropertyRow {
                 id: 2,
@@ -1680,7 +1609,7 @@ fn read_condition_preview(
                 value: PropertyValue::Number { value: draft.number(0) as i32, min: 0, max: 500, step: 1 },
             },
         ],
-        ConditionType::PlayerAttribute => vec![
+        ConditionKind::PlayerAttribute => vec![
             player_row(host, 1, IDS_SE_PLAYER, 0),
             choice_row(2, tr(host, IDS_ATTRIBUTE), 0),
             choice_row(3, tr(host, IDS_STATE), 1),
@@ -1695,10 +1624,10 @@ fn read_condition_preview(
                 value: PropertyValue::Number { value: draft.number(0) as i32, min: 0, max: 100000, step: 50 },
             },
         ],
-        ConditionType::PlayerTechnology => {
+        ConditionKind::PlayerTechnology => {
             vec![player_row(host, 1, IDS_SE_PLAYER, 0), choice_row(2, tr(host, IDS_TECHNOLOGY), 0)]
         }
-        ConditionType::TriggerAttribute => vec![
+        ConditionKind::TriggerAttribute => vec![
             target_row(tr(host, IDS_TARGET_TRIGGER)),
             PropertyRow { id: 2, label: tr(host, IDS_IS_ON), value: PropertyValue::Toggle(draft.condition_checks[0]) },
             PropertyRow {
@@ -1707,12 +1636,12 @@ fn read_condition_preview(
                 value: PropertyValue::Toggle(draft.condition_checks[1]),
             },
         ],
-        ConditionType::PlayerDiplomacy => vec![
+        ConditionKind::PlayerDiplomacy => vec![
             player_row(host, 1, IDS_SE_PLAYER, 0),
             player_row(host, 2, IDS_TOWARDS, 1),
             choice_row(3, tr(host, IDS_DIPLOMACY), 0),
         ],
-        ConditionType::GameAttribute => {
+        ConditionKind::GameAttribute => {
             let hour = draft.hour.value();
             vec![
                 PropertyRow {
@@ -1748,7 +1677,7 @@ fn read_condition_preview(
                 },
             ]
         }
-        ConditionType::ChatMessage => {
+        ConditionKind::ChatContains => {
             vec![PropertyRow {
                 id: 1,
                 label: tr(host, IDS_GAME_CHAT),
@@ -1760,7 +1689,7 @@ fn read_condition_preview(
 
 fn read_effect_props(
     host: &mut impl EditorTriggersHost,
-    ty: EffectType,
+    ty: EffectKind,
     draft: &crate::editor::editor_tscreen::TriggerDraft,
 ) -> Vec<PropertyRow> {
     let amount = draft.effect_amount.value();
@@ -1797,7 +1726,7 @@ fn read_effect_props(
         },
     };
     match ty {
-        EffectType::Object => vec![
+        EffectKind::Object => vec![
             target_row(host, IDS_TAB_OBJECT, 1),
             PropertyRow {
                 id: 2,
@@ -1815,7 +1744,7 @@ fn read_effect_props(
                 value: PropertyValue::Number { value: amount, min: -10000, max: 10000, step: 25 },
             },
         ],
-        EffectType::Player => vec![
+        EffectKind::Player => vec![
             player_row(host),
             choice_row(host, IDS_ATTRIBUTE),
             PropertyRow {
@@ -1824,7 +1753,7 @@ fn read_effect_props(
                 value: PropertyValue::Number { value: amount, min: -50000, max: 50000, step: 50 },
             },
         ],
-        EffectType::Media => vec![
+        EffectKind::Media => vec![
             PropertyRow {
                 id: 1,
                 label: tr(host, IDS_MESSAGE),
@@ -1848,7 +1777,7 @@ fn read_effect_props(
                 value: PropertyValue::Number { value: amount, min: 0, max: 120, step: 1 },
             },
         ],
-        EffectType::Game => vec![
+        EffectKind::Game => vec![
             player_row(host),
             choice_row(host, IDS_WEATHER),
             PropertyRow {
@@ -1857,7 +1786,7 @@ fn read_effect_props(
                 value: PropertyValue::Number { value: amount, min: 0, max: 20, step: 1 },
             },
         ],
-        EffectType::Ai => vec![
+        EffectKind::Computer => vec![
             player_row(host),
             PropertyRow {
                 id: 2,
@@ -1870,7 +1799,7 @@ fn read_effect_props(
                 value: PropertyValue::Number { value: amount, min: 0, max: 100, step: 1 },
             },
         ],
-        EffectType::Trigger => {
+        EffectKind::Trigger => {
             vec![target_row(host, IDS_TARGET_TRIGGER, 0), choice_row(host, IDS_STATE)]
         }
     }
@@ -2056,9 +1985,9 @@ pub enum Message {
     RemoveEffectClause(usize),
     StepEffects(isize),
     // Condition sub-dialog
-    SelectConditionType(ConditionType),
+    SelectConditionType(ConditionKind),
     // Effect & Action sub-dialog
-    SelectEffectType(EffectType),
+    SelectEffectType(EffectKind),
     SelectAction(u32),
     ActionCategory(Option<String>),
     ActionFilter(String),
@@ -2318,7 +2247,7 @@ impl EditorTriggersScreen {
                     EE_SCREENS_SETR_SECOND_CONDITION_OPERATOR
                 };
                 self.snapshot.trigger_conditions.get(idx).map_or_else(Vec::new, |clause| {
-                    vec![Action::EditClause(ClauseEdit::Operator(control, clause.operator.index() as i32))]
+                    vec![Action::EditClause(ClauseEdit::Operator(control, clause.operator.join()))]
                 })
             }
             Message::RemoveConditionClause(slot) => {
@@ -2351,7 +2280,7 @@ impl EditorTriggersScreen {
                     EE_SCREENS_SETR_SECOND_EFFECT_OPERATOR
                 };
                 self.snapshot.trigger_effects.get(idx).map_or_else(Vec::new, |clause| {
-                    vec![Action::EditClause(ClauseEdit::Operator(control, clause.operator.index() as i32))]
+                    vec![Action::EditClause(ClauseEdit::Operator(control, clause.operator.join()))]
                 })
             }
             Message::RemoveEffectClause(slot) => {
@@ -2373,13 +2302,13 @@ impl EditorTriggersScreen {
             Message::SelectConditionType(ty) => {
                 self.snapshot.condition_type = ty;
                 self.open_combo = None;
-                vec![Action::SelectTriggerType(TypeChoice::Condition(ty.combo_index() + 2))]
+                vec![Action::SelectTriggerType(TypeChoice::Condition(ty))]
             }
             Message::SelectEffectType(ty) => {
                 self.snapshot.effect_type = ty;
                 self.open_combo = None;
-                self.action_category = Some(self.snapshot.effect_type_labels[ty.combo_index() as usize].clone());
-                vec![Action::SelectTriggerType(TypeChoice::Effect(ty.combo_index() + 1))]
+                self.action_category = Some(self.snapshot.effect_type_labels[menu_line(&EFFECT_CHOICES, ty)].clone());
+                vec![Action::SelectTriggerType(TypeChoice::Effect(ty))]
             }
             Message::SelectAction(id) => {
                 self.snapshot.selected_action = Some(id);
@@ -2676,22 +2605,25 @@ impl EditorTriggersScreen {
                 vec![Action::SetTriggerDuration(value.to_string())]
             }
             (TriggerSubScreen::Effects, PropertyChange::Cycle(1, line))
-                if matches!(self.snapshot.effect_type, EffectType::Player | EffectType::Ai | EffectType::Game) =>
+                if matches!(
+                    self.snapshot.effect_type,
+                    EffectKind::Player | EffectKind::Computer | EffectKind::Game
+                ) =>
             {
                 vec![Action::SetEffectPlayer(TriggerPlayer::Primary, *line as u32)]
             }
             (TriggerSubScreen::Effects, PropertyChange::Toggle(id, value))
-                if matches!((self.snapshot.effect_type, *id), (EffectType::Object, 3) | (EffectType::Ai, 2)) =>
+                if matches!((self.snapshot.effect_type, *id), (EffectKind::Object, 3) | (EffectKind::Computer, 2)) =>
             {
                 vec![Action::SetEffectCheck(0, *value)]
             }
             (TriggerSubScreen::Effects, PropertyChange::Toggle(2, use_area))
-                if self.snapshot.effect_type == EffectType::Object =>
+                if self.snapshot.effect_type == EffectKind::Object =>
             {
                 vec![Action::ChooseEffectRadio(usize::from(!*use_area))]
             }
             (TriggerSubScreen::Effects, PropertyChange::Toggle(2, clear))
-                if self.snapshot.effect_type == EffectType::Media =>
+                if self.snapshot.effect_type == EffectKind::Media =>
             {
                 vec![Action::ChooseEffectRadio(usize::from(!*clear))]
             }
@@ -3082,7 +3014,7 @@ impl EditorTriggersScreen {
             // 6c. Sub-screen upper-middle controls (`x = 329, y = 504..600`)
             match self.snapshot.active_sub {
                 TriggerSubScreen::Conditions if !self.snapshot.built_in_entry => {
-                    let cur_idx = self.snapshot.condition_type.combo_index() as usize;
+                    let cur_idx = menu_line(&CONDITION_CHOICES, self.snapshot.condition_type);
                     let cur_label = self.snapshot.condition_type_labels[cur_idx.min(5)].clone();
                     layers.push(place(
                         329.0,
@@ -3100,7 +3032,7 @@ impl EditorTriggersScreen {
                     ));
                 }
                 TriggerSubScreen::Effects if !self.snapshot.built_in_entry => {
-                    let cur_idx = self.snapshot.effect_type.combo_index() as usize;
+                    let cur_idx = menu_line(&EFFECT_CHOICES, self.snapshot.effect_type);
                     let cur_label = self.snapshot.effect_type_labels[cur_idx.min(5)].clone();
                     layers.push(place(
                         329.0,
@@ -3663,7 +3595,7 @@ impl EditorTriggersScreen {
         let border_gray = Color::from_rgba(0.75, 0.75, 0.75, 0.80);
 
         let (rect, items): ([f32; 4], Vec<(String, bool, Message)>) = if open_id == CTL_CONDITION_TYPE_COMBO {
-            let items = ConditionType::COMBO_TYPES
+            let items = CONDITION_CHOICES
                 .iter()
                 .enumerate()
                 .map(|(i, &ty)| {
@@ -3676,7 +3608,7 @@ impl EditorTriggersScreen {
                 .collect();
             ([329.0, 548.0, 200.0, 114.0], items)
         } else if open_id == CTL_EFFECT_TYPE_COMBO {
-            let items = EffectType::ALL
+            let items = EFFECT_CHOICES
                 .iter()
                 .enumerate()
                 .map(|(i, &ty)| {
@@ -3732,8 +3664,8 @@ impl EditorTriggersScreen {
                     .style(move |_| container::Style { background: bg, ..container::Style::default() });
                 let area_mode = if let Message::SetAreaMode(mode) = &msg { Some(*mode) } else { None };
                 let type_key = match &msg {
-                    Message::SelectConditionType(ty) => Some(ty.probe_key()),
-                    Message::SelectEffectType(ty) => Some(ty.probe_key()),
+                    Message::SelectConditionType(ty) => Some(condition_probe_key(*ty)),
+                    Message::SelectEffectType(ty) => Some(effect_probe_key(*ty)),
                     _ => None,
                 };
                 let row_button = button(row_el)

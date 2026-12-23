@@ -2,7 +2,7 @@
 
 use ee_base::ustring::until_nul;
 use ee_sim::ids::ScenarioElementId;
-use ee_sim::scenario::ids::EE_SCENARIO_SM_CONDITION_OBJECT;
+use ee_sim::scenario::kinds::{ConditionKind, Join};
 use ee_sim::scenario::lists::{NameList, ScenarioElementKind};
 use ee_sim::scenario::store::ScenarioLists;
 use ee_sim::scenario::trigger_members::TriggerList;
@@ -102,7 +102,7 @@ impl TriggerPageHost for Host {
         &mut self,
         trigger: u32,
         (list, index): (TriggerList, usize),
-        operator: i32,
+        operator: Join,
         sim_world: &mut ee_sim::World,
     ) {
         self.commit(trigger, Edit::Operator(list, index, operator), sim_world);
@@ -158,7 +158,7 @@ pub(crate) fn jump_to_entry(page: u32, selection: u32, sim_world: &mut ee_sim::W
         lists
             .element(ScenarioElementKind::Conditions, index)
             .and_then(|element| element.as_condition())
-            .is_some_and(|condition| condition.mFields.mType == EE_SCENARIO_SM_CONDITION_OBJECT as u32)
+            .is_some_and(|condition| condition.mFields.is(ConditionKind::Object))
     });
     let selection = (selection != u32::MAX).then_some(selection);
     let target = trigger_jump(page as usize, selection, first_object.map(|index| index as u32));

@@ -105,6 +105,7 @@ pub mod game {
     use crate::scenario::area;
     use crate::scenario::host::EeScenarioHost;
     use crate::scenario::lists;
+    use crate::scenario::placement::Placement;
     use crate::scenario::round::EeScenarioRoundHost;
     use crate::scenario::sm_capture::{self, AreaResult};
     use crate::scenario::sm_capture_game as cap;
@@ -355,11 +356,11 @@ pub mod game {
             location,
             sim_world,
         );
-        let found = if result == placement::EE_SCENARIO_PLACEMENT_RETRY {
+        let found = if result == Placement::Retry {
             let retry = scene.records(|records| placement::Search::read(&records.lists(), search.object), sim_world);
             attempt_placement(scene, retry, unit_type, location, false, sim_world)
         } else {
-            result == placement::EE_SCENARIO_PLACEMENT_FOUND
+            result == Placement::Found
         };
         if let Some(seed) = seed {
             let position = if found { *location } else { [0., 0.] };
@@ -963,12 +964,6 @@ mod tests {
         assert_eq!(media_file("<NONE>", "<NONE>", 2, None, &mut |_| true), Ok(None));
         assert_eq!(media_file("", "<NONE>", 1, None, &mut |_| true), Ok(None));
         assert_eq!(media_file("x", "<NONE>", 1, None, &mut |_| false), Err("x.wav".to_string()));
-    }
-
-    /// The trigger end operator (once EESMObject.cpp's static_assert).
-    #[test]
-    fn trigger_numbers() {
-        assert_eq!(crate::scenario::ids::EE_SCENARIO_SM_TRIGGER_OPERATOR_END, 0);
     }
 
     #[test]

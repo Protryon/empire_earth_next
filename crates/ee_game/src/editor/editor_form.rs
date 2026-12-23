@@ -27,6 +27,7 @@ use ee_sim::scenario::fields::{
     EeScenarioTEffectWrapper, EeScenarioTriggerFields,
 };
 
+use ee_sim::scenario::kinds::{ConditionKind, EffectAction, EffectKind, Join, ObjectAction, PlayerAction};
 use ee_sim::scenario::lists::ScenarioElementKind;
 use ee_sim::scenario::store::{ScenarioElement, ScenarioLists};
 
@@ -259,18 +260,6 @@ pub(crate) const CIV_BUILDER_ID: u32 = 17;
 pub const EE_SCREENS_SEFM_IDS_CIVILIZATION_BUILDER_TOOL: u32 = 8537;
 /// Numbered groups from the shared toolbar (0) through the trigger tab (14).
 pub(crate) const EDITOR_GROUP_COUNT: u32 = 15;
-
-// the scenario's records (`ee_sim scenario::ids`; the host static_asserts them)
-const CONDITION_OBJECT: u32 = 1;
-const CONDITION_PLAYER_ATTRIBUTE: u32 = 2;
-const EFFECT_NONE: u32 = 0;
-const EFFECT_OBJECT: u32 = 1;
-const EFFECT_PLAYER: u32 = 2;
-const OBJECT_ACTION_CLASS_NAME: u32 = 10;
-const OBJECT_ACTION_CLASS_ATTRIBUTE: u32 = 12;
-const PLAYER_ACTION_MODIFY_TECH_TREE: u32 = 5;
-const OPERATOR_AND: i32 = 1;
-const OPERATOR_OR: i32 = 2;
 
 /// Unmarking can precede release while cargo and status panels still need the unit.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -1020,11 +1009,11 @@ fn ld(v: i32) -> String {
     v.to_string()
 }
 
-fn operator(out: &mut Vec<u8>, op: i32) {
-    if op == OPERATOR_AND {
-        out.extend_from_slice(b" AND");
-    } else if op == OPERATOR_OR {
-        out.extend_from_slice(b" OR");
+fn operator(out: &mut Vec<u8>, op: Join) {
+    match op {
+        Join::And => out.extend_from_slice(b" AND"),
+        Join::Or => out.extend_from_slice(b" OR"),
+        Join::End | Join::Other(_) => {}
     }
 }
 
@@ -1100,7 +1089,7 @@ pub(crate) fn trigger_report<R: ScenarioRecords + ?Sized>(r: &R) -> Vec<u8> {
     let effect_objects: Vec<_> = (0..n_effects).map(|e| r.effect_objects(e)).collect();
     for (i, e) in effects.iter().enumerate().skip(1) {
         let Some(e) = e else { continue };
-        let mut unused = e.mType != EFFECT_NONE;
+        let mut unused = !e.is(EffectKind::None);
         for list in effects_of.iter() {
             if !unused {
                 break;
@@ -1119,7 +1108,7 @@ pub(crate) fn trigger_report<R: ScenarioRecords + ?Sized>(r: &R) -> Vec<u8> {
     let used_condition = |c: usize| conditions_of.iter().any(|l| l.iter().any(|entry| entry.mValue as usize == c));
     for (i, c) in conditions.iter().enumerate().skip(1) {
         let Some(c) = c else { continue };
-        let unused = c.mType >= CONDITION_PLAYER_ATTRIBUTE && !used_condition(i);
+        let unused = !c.is(ConditionKind::AlwaysTrue) && !c.is(ConditionKind::Object) && !used_condition(i);
         if unused {
             let name = r.name(Conditions, i);
             line(&mut out, &[b"Condition: (", &name, b") is not used in any trigger\n"]);
@@ -1157,7 +1146,7 @@ pub(crate) fn trigger_report<R: ScenarioRecords + ?Sized>(r: &R) -> Vec<u8> {
                 break;
             }
             let Some(c) = c else { continue };
-            if c.mType != CONDITION_OBJECT || c.mObjectIndex != iv {
+            if !c.is(ConditionKind::Object) || c.mObjectIndex != iv {
                 continue;
             }
             if used_condition(j) {
@@ -1203,9 +1192,10 @@ pub(crate) fn trigger_report<R: ScenarioRecords + ?Sized>(r: &R) -> Vec<u8> {
             let k = entry.mEffectIndex as usize;
             // a missing effect is listed as BAD EFFECT above
             let Some(e) = effects.get(k).copied().flatten() else { continue };
-            if (e.mType == EFFECT_OBJECT
-                && (e.mObjectAction == OBJECT_ACTION_CLASS_NAME || e.mObjectAction == OBJECT_ACTION_CLASS_ATTRIBUTE))
-                || (e.mType == EFFECT_PLAYER && e.mPlayerAction == PLAYER_ACTION_MODIFY_TECH_TREE)
+            if let Some(
+                EffectAction::Object(ObjectAction::ClassName | ObjectAction::ClassAttribute)
+                | EffectAction::Player(PlayerAction::ModifyTechTree),
+            ) = e.action()
             {
                 let tn = r.name(Triggers, t);
                 let en = r.name(Effects, k);

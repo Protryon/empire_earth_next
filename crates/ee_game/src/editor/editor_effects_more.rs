@@ -11,33 +11,33 @@
 
 use crate::editor::editor_effects::*;
 use crate::editor::editor_tscreen::EffectHelp;
-use std::sync::atomic::Ordering;
+use ee_sim::scenario::kinds::{ComputerAction, GameAction, MediaKind};
 
 // ---- media
 
 /// The media family (`EESETSETMedia`; its play-sound type always uses the file name).
 #[derive(Debug, Default)]
 pub struct MediaTypes {
-    pub family: Family,
+    pub action: Shown<MediaKind>,
 }
 
 impl MediaTypes {
     pub fn call<H: DetailHost + ?Sized>(&self, c: &mut Fx<H>, slot: DetailEvent, sim_world: &mut ee_sim::World) {
-        let cur = || self.family.current.load(Ordering::Relaxed);
+        let cur = || self.action.get();
         match slot {
             DetailEvent::ChangeAction => {
                 media(c, cur(), DetailEvent::Hide, sim_world);
-                if let Some(s) = c.choice(0).selected {
-                    self.family.current.store(s, Ordering::Relaxed);
+                if let Some(action) = c.choice(0).selected.and_then(MediaKind::from_code) {
+                    self.action.set(Some(action));
                 }
                 media(c, cur(), DetailEvent::Show, sim_world);
                 media(c, cur(), DetailEvent::Load, sim_world);
-                rename_by_action(c, cur().wrapping_add(IDS_TRIGGER_MEDIA_EFFECT_FIRST), sim_world);
+                rename_by_action(c, cur().map(|action| action.code() + IDS_TRIGGER_MEDIA_EFFECT_FIRST), sim_world);
             }
             DetailEvent::Store => {
-                if let Some(s) = c.choice(0).selected {
-                    c.fields.mMediaAction = s as u32;
-                    self.family.current.store(s, Ordering::Relaxed);
+                if let Some(action) = c.choice(0).selected.and_then(MediaKind::from_code) {
+                    c.fields.mMediaAction = action.code();
+                    self.action.set(Some(action));
                 }
                 media(c, cur(), DetailEvent::Hide, sim_world);
                 media(c, cur(), DetailEvent::Store, sim_world);
@@ -50,7 +50,8 @@ impl MediaTypes {
             }
             DetailEvent::Load => {
                 let action = c.fields.mMediaAction;
-                load_action(c, &self.family, action as u32);
+                self.action.set(MediaKind::from_code(action));
+                c.select_choice(0, action);
                 media(c, cur(), DetailEvent::Show, sim_world);
                 media(c, cur(), DetailEvent::Load, sim_world);
             }
@@ -63,7 +64,7 @@ impl MediaTypes {
                 sim_world,
             ),
             DetailEvent::UpdateName => {
-                rename_by_action(c, cur().wrapping_add(IDS_TRIGGER_MEDIA_EFFECT_FIRST), sim_world)
+                rename_by_action(c, cur().map(|action| action.code() + IDS_TRIGGER_MEDIA_EFFECT_FIRST), sim_world)
             }
         }
     }
@@ -76,23 +77,30 @@ fn file_name_text<H: DetailHost + ?Sized>(c: &mut Fx<H>, sim_world: &mut ee_sim:
     text
 }
 
-/// A media action's slot: play sound, change text, send dialogue, send chat message.
-fn media<H: DetailHost + ?Sized>(c: &mut Fx<H>, k: u32, slot: DetailEvent, sim_world: &mut ee_sim::World) {
-    match (k, slot) {
+/// The fields of one media action.
+fn media<H: DetailHost + ?Sized>(
+    c: &mut Fx<H>,
+    action: Option<MediaKind>,
+    slot: DetailEvent,
+    sim_world: &mut ee_sim::World,
+) {
+    use MediaKind::*;
+    let Some(action) = action else { return };
+    match (action, slot) {
         // play sound (`EESETSETMediaPlayGraphic`): the file name (`mTextEditBox`)
-        (0, DetailEvent::Store) => {
+        (PlaySound, DetailEvent::Store) => {
             let name = c.edit_text(EffectText::Line);
             c.set_record_text(RecordText::EffectFile, &name, sim_world);
         }
-        (0, DetailEvent::Hide) => {
+        (PlaySound, DetailEvent::Hide) => {
             c.hide(Caption, 2);
             c.hide_text(EffectText::Line);
         }
-        (0, DetailEvent::Load) => {
+        (PlaySound, DetailEvent::Load) => {
             let name = c.record_text(RecordText::EffectFile, sim_world);
             c.set_edit_text(EffectText::Line, &name);
         }
-        (0, DetailEvent::Show) => {
+        (PlaySound, DetailEvent::Show) => {
             let text = file_name_text(c, sim_world);
             c.set_rect(Caption, 2, 220.0, 641.0, 250.0, 20.0);
             c.text(2, &text);
@@ -100,7 +108,7 @@ fn media<H: DetailHost + ?Sized>(c: &mut Fx<H>, k: u32, slot: DetailEvent, sim_w
             c.show_text(EffectText::Line, 220.0, 666.0, 250);
         }
         // change text: the text object (`mEffectComboBoxes[1]`), clear or add a line (`mRadioButtons[0..2]`), the line
-        (1, DetailEvent::Store) => {
+        (ChangeText, DetailEvent::Store) => {
             if let Some(s) = c.choice(5).selected {
                 c.fields.mTextObject = s as u32;
             }
@@ -111,7 +119,7 @@ fn media<H: DetailHost + ?Sized>(c: &mut Fx<H>, k: u32, slot: DetailEvent, sim_w
                 c.set_record_text(RecordText::EffectDescription, &text, sim_world);
             }
         }
-        (1, DetailEvent::Hide) => {
+        (ChangeText, DetailEvent::Hide) => {
             c.hide(Caption, 2);
             c.hide_choice(5);
             c.hide_radio(0);
@@ -119,7 +127,7 @@ fn media<H: DetailHost + ?Sized>(c: &mut Fx<H>, k: u32, slot: DetailEvent, sim_w
             c.hide(Caption, 3);
             c.hide_text(EffectText::Line);
         }
-        (1, DetailEvent::Load) => {
+        (ChangeText, DetailEvent::Load) => {
             let (object, clear) = (c.fields.mTextObject, c.fields.mIsClearText);
             c.select_choice(5, object as u32);
             if clear {
@@ -132,7 +140,7 @@ fn media<H: DetailHost + ?Sized>(c: &mut Fx<H>, k: u32, slot: DetailEvent, sim_w
                 c.set_edit_text(EffectText::Line, &text);
             }
         }
-        (1, DetailEvent::Show) => {
+        (ChangeText, DetailEvent::Show) => {
             label(c, 2, IDS_TEXT_OBJECT, 220.0, 641.0, 150.0, 20.0, sim_world);
             c.show_choice_ids(5, [220.0, 666.0], 0x96, IDS_TRIGGER_HINTS..=IDS_TRIGGER_HISTORY, sim_world);
             let x = c.choice_rect(5)[2] + 10.0;
@@ -145,7 +153,7 @@ fn media<H: DetailHost + ?Sized>(c: &mut Fx<H>, k: u32, slot: DetailEvent, sim_w
             c.show_text(EffectText::Line, x, y, 250);
         }
         // send dialogue (`EESETSETMediaSendDialog`)
-        (2, DetailEvent::Store) => {
+        (SendDialogue, DetailEvent::Store) => {
             if let Some(s) = c.target(1).selected {
                 c.fields.mObject = s as u32;
             }
@@ -160,7 +168,7 @@ fn media<H: DetailHost + ?Sized>(c: &mut Fx<H>, k: u32, slot: DetailEvent, sim_w
             let v = c.slider(0);
             c.fields.mIntValue1 = v.wrapping_sub(1) as i32;
         }
-        (2, DetailEvent::Hide) => {
+        (SendDialogue, DetailEvent::Hide) => {
             c.hide(Caption, 2);
             c.display_player(0, false);
             c.hide(Caption, 3);
@@ -175,7 +183,7 @@ fn media<H: DetailHost + ?Sized>(c: &mut Fx<H>, k: u32, slot: DetailEvent, sim_w
             c.hide(Caption, 7);
             c.hide(Caption, 8);
         }
-        (2, DetailEvent::Load) => {
+        (SendDialogue, DetailEvent::Load) => {
             let (p, d, o, v) = (c.fields.mMessagePlayer, c.fields.mDuration, c.fields.mObject, c.fields.mIntValue1);
             c.set_player(0, p as u32);
             c.set_amount(d as i32);
@@ -187,7 +195,7 @@ fn media<H: DetailHost + ?Sized>(c: &mut Fx<H>, k: u32, slot: DetailEvent, sim_w
             c.set_slider(0, v.wrapping_add(1) as i32, sim_world);
             show_camera_scroll_speed(c, sim_world);
         }
-        (2, DetailEvent::Show) => {
+        (SendDialogue, DetailEvent::Show) => {
             label(c, 2, IDS_SE_PLAYER, 220.0, 616.0, 175.0, 20.0, sim_world);
             let y = c.bottom(Caption, 2) + 3.0;
             c.locate_player(0, 220.0, y);
@@ -227,7 +235,7 @@ fn media<H: DetailHost + ?Sized>(c: &mut Fx<H>, k: u32, slot: DetailEvent, sim_w
             c.show_target(1, [10.0, y], 200, Some((MODE_OBJECT, NameList::Objects)), sim_world);
         }
         // send chat message (`EESETSETMediaSendMessage`)
-        (3, DetailEvent::Store) => {
+        (SendChat, DetailEvent::Store) => {
             let p = c.player(0);
             c.fields.mMessagePlayer = p as u32;
             let d = c.amount().value();
@@ -235,7 +243,7 @@ fn media<H: DetailHost + ?Sized>(c: &mut Fx<H>, k: u32, slot: DetailEvent, sim_w
             let message = c.edit_text(EffectText::Message);
             c.set_record_text(RecordText::EffectMessage, &message, sim_world);
         }
-        (3, DetailEvent::Hide) => {
+        (SendChat, DetailEvent::Hide) => {
             c.hide(Caption, 2);
             c.display_player(0, false);
             c.hide(Caption, 3);
@@ -243,14 +251,14 @@ fn media<H: DetailHost + ?Sized>(c: &mut Fx<H>, k: u32, slot: DetailEvent, sim_w
             c.hide(Caption, 4);
             c.hide_text(EffectText::Message);
         }
-        (3, DetailEvent::Load) => {
+        (SendChat, DetailEvent::Load) => {
             let (p, d) = (c.fields.mMessagePlayer, c.fields.mDuration);
             c.set_player(0, p as u32);
             c.set_amount(d as i32);
             let message = c.record_text(RecordText::EffectMessage, sim_world);
             c.set_edit_text(EffectText::Message, &message);
         }
-        (3, DetailEvent::Show) => {
+        (SendChat, DetailEvent::Show) => {
             label(c, 2, IDS_SE_PLAYER, 220.0, 616.0, 175.0, 20.0, sim_world);
             let y = c.bottom(Caption, 2) + 3.0;
             c.locate_player(0, 220.0, y);
@@ -285,28 +293,28 @@ pub fn show_camera_scroll_speed<H: DetailHost + ?Sized>(c: &mut Fx<H>, sim_world
 /// The game family (`EESETSETGame`): the calamity and graphic effect types' lists, rebuilt by their Show.
 #[derive(Debug, Default)]
 pub struct GameTypes {
-    pub family: Family,
+    pub action: Shown<GameAction>,
     pub calamities: ChoiceIds,
     pub graphic_effects: ChoiceIds,
 }
 
 impl GameTypes {
     pub fn call<H: DetailHost + ?Sized>(&self, c: &mut Fx<H>, slot: DetailEvent, sim_world: &mut ee_sim::World) {
-        let cur = || self.family.current.load(Ordering::Relaxed);
+        let cur = || self.action.get();
         match slot {
             DetailEvent::ChangeAction => {
                 self.sub(c, cur(), DetailEvent::Hide, sim_world);
-                if let Some(s) = c.choice(0).selected {
-                    self.family.current.store(s, Ordering::Relaxed);
+                if let Some(action) = c.choice(0).selected.and_then(GameAction::from_code) {
+                    self.action.set(Some(action));
                 }
                 self.sub(c, cur(), DetailEvent::Show, sim_world);
                 self.sub(c, cur(), DetailEvent::Load, sim_world);
-                rename_by_action(c, cur().wrapping_add(IDS_TRIGGER_GAME_EFFECT_FIRST), sim_world);
+                rename_by_action(c, cur().map(|action| action.code() + IDS_TRIGGER_GAME_EFFECT_FIRST), sim_world);
             }
             DetailEvent::Store => {
-                if let Some(s) = c.choice(0).selected {
-                    c.fields.mGameAction = s as u32;
-                    self.family.current.store(s, Ordering::Relaxed);
+                if let Some(action) = c.choice(0).selected.and_then(GameAction::from_code) {
+                    c.fields.mGameAction = action.code();
+                    self.action.set(Some(action));
                 }
                 self.sub(c, cur(), DetailEvent::Hide, sim_world);
                 self.sub(c, cur(), DetailEvent::Store, sim_world);
@@ -319,7 +327,8 @@ impl GameTypes {
             }
             DetailEvent::Load => {
                 let action = c.fields.mGameAction;
-                load_action(c, &self.family, action as u32);
+                self.action.set(GameAction::from_code(action));
+                c.select_choice(0, action);
                 self.sub(c, cur(), DetailEvent::Show, sim_world);
                 self.sub(c, cur(), DetailEvent::Load, sim_world);
             }
@@ -327,20 +336,26 @@ impl GameTypes {
                 show_actions(c, IDS_GAME_EFFECT, 206.0, IDS_TRIGGER_GAME_EFFECT_FIRST, IDS_AMBIENT_WEATHER, sim_world)
             }
             DetailEvent::UpdateName => {
-                rename_by_action(c, cur().wrapping_add(IDS_TRIGGER_GAME_EFFECT_FIRST), sim_world)
+                rename_by_action(c, cur().map(|action| action.code() + IDS_TRIGGER_GAME_EFFECT_FIRST), sim_world)
             }
         }
     }
 
-    fn sub<H: DetailHost + ?Sized>(&self, c: &mut Fx<H>, k: u32, slot: DetailEvent, sim_world: &mut ee_sim::World) {
-        match k {
-            0 => hour_slider(c, false, slot, sim_world),
-            1 => cycle_time(c, slot, sim_world),
-            2 => place(c, &self.calamities, false, slot, sim_world),
-            3 => place(c, &self.graphic_effects, true, slot, sim_world),
-            4 => hour_slider(c, true, slot, sim_world),
-            6 => ambient_weather(c, slot),
-            _ => {}
+    fn sub<H: DetailHost + ?Sized>(
+        &self,
+        c: &mut Fx<H>,
+        action: Option<GameAction>,
+        slot: DetailEvent,
+        sim_world: &mut ee_sim::World,
+    ) {
+        match action {
+            Some(GameAction::DaylightHour) => hour_slider(c, false, slot, sim_world),
+            Some(GameAction::DayNightCycle) => cycle_time(c, slot, sim_world),
+            Some(GameAction::Calamity) => place(c, &self.calamities, false, slot, sim_world),
+            Some(GameAction::GraphicEffect) => place(c, &self.graphic_effects, true, slot, sim_world),
+            Some(GameAction::StartCinematic) => hour_slider(c, true, slot, sim_world),
+            Some(GameAction::AmbientWeather) => ambient_weather(c, slot),
+            Some(GameAction::EndCinematic) | None => {}
         }
     }
 }
@@ -549,7 +564,7 @@ fn ambient_weather<H: DetailHost + ?Sized>(c: &mut Fx<H>, slot: DetailEvent) {
 /// air, land and sea unit types.
 #[derive(Debug, Default)]
 pub struct AiTypes {
-    pub family: Family,
+    pub action: Shown<ComputerAction>,
     pub attributes: ChoiceIds,
     pub air: ChoiceIds,
     pub land: ChoiceIds,
@@ -558,21 +573,21 @@ pub struct AiTypes {
 
 impl AiTypes {
     pub fn call<H: DetailHost + ?Sized>(&self, c: &mut Fx<H>, slot: DetailEvent, sim_world: &mut ee_sim::World) {
-        let cur = || self.family.current.load(Ordering::Relaxed);
+        let cur = || self.action.get();
         match slot {
             DetailEvent::ChangeAction => {
                 self.sub(c, cur(), DetailEvent::Hide, sim_world);
-                if let Some(s) = c.choice(0).selected {
-                    self.family.current.store(s, Ordering::Relaxed);
+                if let Some(action) = c.choice(0).selected.and_then(ComputerAction::from_code) {
+                    self.action.set(Some(action));
                 }
                 self.sub(c, cur(), DetailEvent::Show, sim_world);
                 self.sub(c, cur(), DetailEvent::Load, sim_world);
-                rename_by_action(c, cur().wrapping_add(IDS_TRIGGER_AI_EFFECT_FIRST), sim_world);
+                rename_by_action(c, cur().map(|action| action.code() + IDS_TRIGGER_AI_EFFECT_FIRST), sim_world);
             }
             DetailEvent::Store => {
-                if let Some(s) = c.choice(0).selected {
-                    c.fields.mAIAction = s as u32;
-                    self.family.current.store(s, Ordering::Relaxed);
+                if let Some(action) = c.choice(0).selected.and_then(ComputerAction::from_code) {
+                    c.fields.mAIAction = action.code();
+                    self.action.set(Some(action));
                 }
                 let p = c.player(0);
                 c.fields.mPlayer = p as u32;
@@ -589,7 +604,8 @@ impl AiTypes {
             }
             DetailEvent::Load => {
                 let (action, p) = (c.fields.mAIAction, c.fields.mPlayer);
-                load_action(c, &self.family, action as u32);
+                self.action.set(ComputerAction::from_code(action));
+                c.select_choice(0, action);
                 c.set_player(0, p as u32);
                 self.sub(c, cur(), DetailEvent::Show, sim_world);
                 self.sub(c, cur(), DetailEvent::Load, sim_world);
@@ -601,19 +617,28 @@ impl AiTypes {
                 c.player_flags(0, 0x94);
                 c.display_player(0, true);
             }
-            DetailEvent::UpdateName => rename_by_action(c, cur().wrapping_add(IDS_TRIGGER_AI_EFFECT_FIRST), sim_world),
+            DetailEvent::UpdateName => {
+                rename_by_action(c, cur().map(|action| action.code() + IDS_TRIGGER_AI_EFFECT_FIRST), sim_world)
+            }
         }
     }
 
-    fn sub<H: DetailHost + ?Sized>(&self, c: &mut Fx<H>, k: u32, slot: DetailEvent, sim_world: &mut ee_sim::World) {
-        match k {
-            0 => military_target(c, slot, sim_world),
-            1 => self.military_group(c, slot, sim_world),
-            2 | 3 => build_object(c, slot, sim_world),
-            4 => toggle_ai(c, slot, sim_world),
-            5 => self.ai_attribute(c, slot, sim_world),
-            6 => self.favorite_units(c, slot, sim_world),
-            _ => {}
+    fn sub<H: DetailHost + ?Sized>(
+        &self,
+        c: &mut Fx<H>,
+        action: Option<ComputerAction>,
+        slot: DetailEvent,
+        sim_world: &mut ee_sim::World,
+    ) {
+        use ComputerAction::*;
+        match action {
+            Some(MilitaryTarget) => military_target(c, slot, sim_world),
+            Some(MilitaryGroup) => self.military_group(c, slot, sim_world),
+            Some(BuildObject | MaintainObject) => build_object(c, slot, sim_world),
+            Some(Toggle) => toggle_ai(c, slot, sim_world),
+            Some(Variable) => self.ai_attribute(c, slot, sim_world),
+            Some(FavoriteUnits) => self.favorite_units(c, slot, sim_world),
+            None => {}
         }
     }
 

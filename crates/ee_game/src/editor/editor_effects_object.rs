@@ -7,17 +7,7 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::editor::editor_effects::*;
-use std::sync::atomic::Ordering;
-
-/// `kSMObjectAction*`.
-const TASK_OBJECT: u32 = 5;
-const TASK_AREA: u32 = 6;
-const STANCE: u32 = 7;
-const UNIT_ATTRIBUTE: u32 = 8;
-const OWNER: u32 = 9;
-const CLASS_NAME: u32 = 10;
-const FACE_OBJECT: u32 = 11;
-const CLASS_ATTRIBUTE: u32 = 12;
+use ee_sim::scenario::kinds::ObjectAction;
 
 /// The task actions' first string and the value its line stores (`theIndex - 0x72bf`).
 const TASK_ACTION_BASE: u32 = 0x72bf;
@@ -25,28 +15,28 @@ const TASK_ACTION_BASE: u32 = 0x72bf;
 /// The object family: its action, the two task types' action lists (`mActions`).
 #[derive(Debug, Default)]
 pub struct ObjectTypes {
-    pub family: Family,
+    pub action: Shown<ObjectAction>,
     pub to_object: ChoiceIds,
     pub to_area: ChoiceIds,
 }
 
 impl ObjectTypes {
     pub fn call<H: DetailHost + ?Sized>(&self, c: &mut Fx<H>, slot: DetailEvent, sim_world: &mut ee_sim::World) {
-        let cur = || self.family.current.load(Ordering::Relaxed);
+        let cur = || self.action.get();
         match slot {
             DetailEvent::ChangeAction => {
                 self.sub(c, cur(), DetailEvent::Hide, sim_world);
-                if let Some(s) = c.choice(0).selected {
-                    self.family.current.store(s, Ordering::Relaxed);
+                if let Some(action) = c.choice(0).selected.and_then(ObjectAction::from_code) {
+                    self.action.set(Some(action));
                 }
                 self.sub(c, cur(), DetailEvent::Show, sim_world);
                 self.sub(c, cur(), DetailEvent::Load, sim_world);
                 self.update_name(c, sim_world);
             }
             DetailEvent::Store => {
-                if let Some(s) = c.choice(0).selected {
-                    c.fields.mObjectAction = s as u32;
-                    self.family.current.store(s, Ordering::Relaxed);
+                if let Some(action) = c.choice(0).selected.and_then(ObjectAction::from_code) {
+                    c.fields.mObjectAction = action.code();
+                    self.action.set(Some(action));
                 }
                 if let Some(s) = c.target(1).selected {
                     c.fields.mObject = s as u32;
@@ -64,8 +54,8 @@ impl ObjectTypes {
             }
             DetailEvent::Load => {
                 let action = c.fields.mObjectAction;
-                self.family.current.store(action as u32, Ordering::Relaxed);
-                c.select_choice(0, action as u32);
+                self.action.set(ObjectAction::from_code(action));
+                c.select_choice(0, action);
                 self.sub(c, cur(), DetailEvent::Show, sim_world);
                 let o = c.fields.mObject;
                 c.select_target(1, o as u32);
@@ -92,8 +82,8 @@ impl ObjectTypes {
         if !default_named(c, sim_world) {
             return;
         }
-        let cur = self.family.current.load(Ordering::Relaxed);
-        let text = c.string(cur.wrapping_add(IDS_TRIGGER_OBJECT_EFFECT_FIRST), sim_world);
+        let Some(action) = self.action.get() else { return };
+        let text = c.string(action.code() + IDS_TRIGGER_OBJECT_EFFECT_FIRST, sim_world);
         let mut name = b"<".to_vec();
         name.extend_from_slice(first_word(&text));
         // the original reads an unset selection when there is none: no object then
@@ -105,15 +95,11 @@ impl ObjectTypes {
             Some(s) => c.string(s.wrapping_add(first), sim_world),
             None => Vec::new(),
         };
-        let detail = match cur {
-            0..=6 | OWNER | CLASS_NAME | FACE_OBJECT => None,
-            STANCE => Some(detail(c, 1, IDS_TRIGGER_UNIT_BEHAVIOR_FIRST)),
-            UNIT_ATTRIBUTE => Some(detail(c, 0, IDS_TRIGGER_ATTRIBUTE_FIRST)),
-            CLASS_ATTRIBUTE => Some(detail(c, 0, IDS_TRIGGER_ARMOR_ATTRIBUTE_FIRST)),
-            _ => {
-                rename(c, &name, sim_world);
-                return;
-            }
+        let detail = match action {
+            ObjectAction::Stance => Some(detail(c, 1, IDS_TRIGGER_UNIT_BEHAVIOR_FIRST)),
+            ObjectAction::UnitAttribute => Some(detail(c, 0, IDS_TRIGGER_ATTRIBUTE_FIRST)),
+            ObjectAction::ClassAttribute => Some(detail(c, 0, IDS_TRIGGER_ARMOR_ATTRIBUTE_FIRST)),
+            _ => None,
         };
         name.push(b' ');
         name.extend_from_slice(&object);
@@ -125,18 +111,25 @@ impl ObjectTypes {
         rename(c, &name, sim_world);
     }
 
-    /// One action's slot (the empty actions 0..=4 have none).
-    fn sub<H: DetailHost + ?Sized>(&self, c: &mut Fx<H>, k: u32, slot: DetailEvent, sim_world: &mut ee_sim::World) {
-        match k {
-            TASK_OBJECT => task(c, &self.to_object, false, slot, sim_world),
-            TASK_AREA => task(c, &self.to_area, true, slot, sim_world),
-            STANCE => stance(c, slot, sim_world),
-            UNIT_ATTRIBUTE => attribute(c, false, slot, sim_world),
-            OWNER => owner(c, slot, sim_world),
-            CLASS_NAME => class_name(c, slot, sim_world),
-            FACE_OBJECT => face_object(c, slot, sim_world),
-            CLASS_ATTRIBUTE => attribute(c, true, slot, sim_world),
-            _ => {}
+    /// The fields of one action.
+    fn sub<H: DetailHost + ?Sized>(
+        &self,
+        c: &mut Fx<H>,
+        action: Option<ObjectAction>,
+        slot: DetailEvent,
+        sim_world: &mut ee_sim::World,
+    ) {
+        use ObjectAction::*;
+        match action {
+            Some(TaskObject) => task(c, &self.to_object, false, slot, sim_world),
+            Some(TaskArea) => task(c, &self.to_area, true, slot, sim_world),
+            Some(Stance) => stance(c, slot, sim_world),
+            Some(UnitAttribute) => attribute(c, false, slot, sim_world),
+            Some(Owner) => owner(c, slot, sim_world),
+            Some(ClassName) => class_name(c, slot, sim_world),
+            Some(Face) => face_object(c, slot, sim_world),
+            Some(ClassAttribute) => attribute(c, true, slot, sim_world),
+            Some(Create | Freeze | Unfreeze | Kill | Remove) | None => {}
         }
     }
 }

@@ -7,40 +7,32 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::editor::editor_effects::*;
-use std::sync::atomic::Ordering;
-
-/// `kSMPlayerAction*`.
-const SCRIPT_CAMERA: u32 = 1;
-const DIPLOMACY: u32 = 3;
-const ATTRIBUTE: u32 = 4;
-const TECH_TREE: u32 = 5;
-const CIV_POINTS: u32 = 6;
-const MINI_MAP_FLARE: u32 = 11;
+use ee_sim::scenario::kinds::PlayerAction;
 
 /// The player family: its action and the technology type's list (`mTechnologies`, built on its first Show).
 #[derive(Debug, Default)]
 pub struct PlayerTypes {
-    pub family: Family,
+    pub action: Shown<PlayerAction>,
     pub technologies: ChoiceIds,
 }
 
 impl PlayerTypes {
     pub fn call<H: DetailHost + ?Sized>(&self, c: &mut Fx<H>, slot: DetailEvent, sim_world: &mut ee_sim::World) {
-        let cur = || self.family.current.load(Ordering::Relaxed);
+        let cur = || self.action.get();
         match slot {
             DetailEvent::ChangeAction => {
                 self.sub(c, cur(), DetailEvent::Hide, sim_world);
-                if let Some(s) = c.choice(0).selected {
-                    self.family.current.store(s, Ordering::Relaxed);
+                if let Some(action) = c.choice(0).selected.and_then(PlayerAction::from_code) {
+                    self.action.set(Some(action));
                 }
                 self.sub(c, cur(), DetailEvent::Show, sim_world);
                 self.sub(c, cur(), DetailEvent::Load, sim_world);
                 self.update_name(c, sim_world);
             }
             DetailEvent::Store => {
-                if let Some(s) = c.choice(0).selected {
-                    c.fields.mPlayerAction = s as u32;
-                    self.family.current.store(s, Ordering::Relaxed);
+                if let Some(action) = c.choice(0).selected.and_then(PlayerAction::from_code) {
+                    c.fields.mPlayerAction = action.code();
+                    self.action.set(Some(action));
                 }
                 let p = c.player(0);
                 c.fields.mPlayer = p as u32;
@@ -57,7 +49,8 @@ impl PlayerTypes {
             }
             DetailEvent::Load => {
                 let action = c.fields.mPlayerAction;
-                load_action(c, &self.family, action as u32);
+                self.action.set(PlayerAction::from_code(action));
+                c.select_choice(0, action);
                 self.sub(c, cur(), DetailEvent::Show, sim_world);
                 let p = c.fields.mPlayer;
                 c.set_player(0, p as u32);
@@ -89,26 +82,26 @@ impl PlayerTypes {
         }
         let p = c.player(0);
         let player = player_name(c, p, sim_world);
-        let cur = self.family.current.load(Ordering::Relaxed);
-        let action = c.string(cur.wrapping_add(IDS_TRIGGER_PLAYER_EFFECT_FIRST), sim_world);
+        let Some(action) = self.action.get() else { return };
+        let title = c.string(action.code() + IDS_TRIGGER_PLAYER_EFFECT_FIRST, sim_world);
         let mut detail = Vec::new();
-        match cur {
-            DIPLOMACY => {
+        match action {
+            PlayerAction::Diplomacy => {
                 let other = c.player(1);
                 detail = player_name(c, other, sim_world);
                 detail.push(b' ');
                 detail.extend_from_slice(c.choice(5).text());
             }
-            ATTRIBUTE => detail = c.choice(5).text().to_vec(),
-            TECH_TREE => {
+            PlayerAction::SetAttribute => detail = c.choice(5).text().to_vec(),
+            PlayerAction::ModifyTechTree => {
                 detail.extend_from_slice(if c.radio_checked(2) { b" + " } else { b" - " });
                 detail.extend_from_slice(c.choice(5).text());
             }
-            CIV_POINTS => detail = c.amount().text.as_bytes().to_vec(),
+            PlayerAction::AwardCivPoints => detail = c.amount().text.as_bytes().to_vec(),
             _ => {}
         }
         let mut name = b"<".to_vec();
-        name.extend_from_slice(first_word(&action));
+        name.extend_from_slice(first_word(&title));
         name.push(b' ');
         name.extend_from_slice(&player);
         name.push(b' ');
@@ -117,16 +110,22 @@ impl PlayerTypes {
         rename(c, &name, sim_world);
     }
 
-    fn sub<H: DetailHost + ?Sized>(&self, c: &mut Fx<H>, k: u32, slot: DetailEvent, sim_world: &mut ee_sim::World) {
-        match k {
-            SCRIPT_CAMERA => camera(c, slot, sim_world),
-            DIPLOMACY => diplomacy(c, slot, sim_world),
-            ATTRIBUTE => attribute(c, slot, sim_world),
-            TECH_TREE => self.technology(c, slot, sim_world),
-            CIV_POINTS => civ_points(c, slot, sim_world),
-            MINI_MAP_FLARE => flare(c, slot, sim_world),
-            // victory, defeat, the camera fades, visibility on and off
-            0..=11 => match slot {
+    fn sub<H: DetailHost + ?Sized>(
+        &self,
+        c: &mut Fx<H>,
+        action: Option<PlayerAction>,
+        slot: DetailEvent,
+        sim_world: &mut ee_sim::World,
+    ) {
+        use PlayerAction::*;
+        match action {
+            Some(ScriptCamera) => camera(c, slot, sim_world),
+            Some(Diplomacy) => diplomacy(c, slot, sim_world),
+            Some(SetAttribute) => attribute(c, slot, sim_world),
+            Some(ModifyTechTree) => self.technology(c, slot, sim_world),
+            Some(AwardCivPoints) => civ_points(c, slot, sim_world),
+            Some(MiniMapFlare) => flare(c, slot, sim_world),
+            Some(Victory | Defeat | FadeIn | FadeOut | VisibilityOn | VisibilityOff) => match slot {
                 DetailEvent::Load => {
                     let p = c.fields.mPlayer;
                     c.set_player(0, p as u32);
@@ -134,7 +133,7 @@ impl PlayerTypes {
                 DetailEvent::Show => c.player_flags(0, 0xde),
                 _ => {}
             },
-            _ => {}
+            None => {}
         }
     }
 

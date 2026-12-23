@@ -9,14 +9,16 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::scenario::condition::EeScenarioCondition;
+use crate::scenario::kinds::{Comparison, ConditionKind, EffectKind, Join};
+use crate::scenario::lists::ScenarioElementKind;
 use crate::scenario::object::EeScenarioObjectFilter;
 
 impl From<&EeScenarioConditionFields> for EeScenarioCondition {
     /// The condition's test record (each field as the C++'s 32-bit cast).
     fn from(c: &EeScenarioConditionFields) -> Self {
         EeScenarioCondition {
-            kind: c.mType as u32,
-            op: c.mOperator as u32,
+            kind: ConditionKind::from_code(c.mType),
+            op: Comparison::from_code(c.mOperator),
             difficulty: c.mDifficulty as u32,
             diplomacy: c.mDiplomacy as u32,
             attribute: c.mAttribute as u32,
@@ -155,13 +157,13 @@ pub struct EeScenarioTriggerFields {
 }
 
 /// One condition entry of a trigger (`EESMTConditionWrapper`; elements.rs `EESMTrigger` boxes it
-/// value-initialized: every field 0, the operator `EE_SCENARIO_SM_TRIGGER_OPERATOR_END`): the condition's index,
+/// value-initialized: every field 0, the operator `Join::End`): the condition's index,
 /// the operator to the next entry, the negation.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeScenarioTConditionWrapper {
     pub mValue: u32,
-    pub mOperator: i32,
+    pub mOperator: Join,
     pub mIsNot: bool,
 }
 
@@ -170,7 +172,7 @@ pub struct EeScenarioTConditionWrapper {
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeScenarioTEffectWrapper {
-    pub mOperator: i32,
+    pub mOperator: Join,
     pub mDelay: u32,
     pub mEffectIndex: u32,
 }
@@ -242,11 +244,6 @@ pub struct EeScenarioObjectFields {
     pub mIsAttributePercent: bool,
 }
 
-/// `kSMEffectObject`, `kSMEffectNone` (ee_sim scenario::ids).
-pub const EE_SCENARIO_EFFECT_NONE: u32 = 0;
-pub const EE_SCENARIO_EFFECT_OBJECT: u32 = 1;
-/// `kSMPlayerActionTotal`: Load moves a later player action down by 2, then to Victory (0).
-pub const EE_SCENARIO_PLAYER_ACTION_TOTAL: u32 = 12;
 /// `kSMUnitAttributeConstructionComplete`: files before 0.0xcd number the attributes after it 3 lower.
 pub const EE_SCENARIO_ATTRIBUTE_CONSTRUCTION_COMPLETE: u32 = 16;
 /// `(unsigned long)-1` as C++ stores it in memory (all bits set on every data model).
@@ -260,7 +257,7 @@ pub fn effect_defaults() -> EeScenarioEffectFields {
         mNewOwner: 7,
         mPlayer: 7,
         mDiplomacyPlayer: 8,
-        mType: EE_SCENARIO_EFFECT_OBJECT,
+        mType: EffectKind::Object.code(),
         mDaylightHour: 0xf,
         mAttributePlayer: -1,
         mAttributeUnit: EE_SCENARIO_NONE,
@@ -279,10 +276,10 @@ pub fn effect_defaults() -> EeScenarioEffectFields {
 /// difficulty 1.
 pub fn condition_defaults() -> EeScenarioConditionFields {
     EeScenarioConditionFields {
-        mType: 2,
+        mType: ConditionKind::PlayerAttribute.code(),
         mPlayer: 7,
         mAttribute: 2,
-        mOperator: 2,
+        mOperator: Comparison::Equal.code(),
         mOtherPlayer: 8,
         mOtherAttribute: 2,
         mDifficulty: 1,
@@ -322,48 +319,42 @@ pub fn renumber(index: &mut u32, old: u32, new: u32) {
     }
 }
 
-/// What a renumbering follows (`EESMEffect::RenumberAreas`, `RenumberObjects`, `RenumberTriggers`; the condition's
-/// and the object's).
-pub const EE_SCENARIO_RENUMBER_AREAS: u32 = 0;
-pub const EE_SCENARIO_RENUMBER_OBJECTS: u32 = 1;
-pub const EE_SCENARIO_RENUMBER_TRIGGERS: u32 = 2;
-
-/// The effect's references of a kind, in the original's order (the object list's entries after these: the C++
+/// The effect's references to entries of a list, in the original's order (the object list's entries after these: the C++
 /// passes them to [`renumber`] one by one).
-pub fn effect_renumber(f: &mut EeScenarioEffectFields, kind: u32, old: u32, new: u32) {
-    match kind {
-        EE_SCENARIO_RENUMBER_AREAS => {
+pub fn effect_renumber(f: &mut EeScenarioEffectFields, list: ScenarioElementKind, old: u32, new: u32) {
+    match list {
+        ScenarioElementKind::Areas => {
             renumber(&mut f.mTaskArea, old, new);
             renumber(&mut f.mTargetArea, old, new);
             renumber(&mut f.mPlaceArea, old, new);
             renumber(&mut f.mLocationArea, old, new);
         }
-        EE_SCENARIO_RENUMBER_OBJECTS => {
+        ScenarioElementKind::Objects => {
             renumber(&mut f.mObject, old, new);
             renumber(&mut f.mLocationObject, old, new);
             renumber(&mut f.mTaskObject, old, new);
             renumber(&mut f.mPlaceObject, old, new);
             renumber(&mut f.mTargetObject, old, new);
         }
-        EE_SCENARIO_RENUMBER_TRIGGERS => renumber(&mut f.mTrigger, old, new),
+        ScenarioElementKind::Triggers => renumber(&mut f.mTrigger, old, new),
         _ => {}
     }
 }
 
-/// The condition's references of a kind (objects: its object index; triggers: its trigger).
-pub fn condition_renumber(f: &mut EeScenarioConditionFields, kind: u32, old: u32, new: u32) {
-    match kind {
-        EE_SCENARIO_RENUMBER_OBJECTS => renumber(&mut f.mObjectIndex, old, new),
-        EE_SCENARIO_RENUMBER_TRIGGERS => renumber(&mut f.mTrigger, old, new),
+/// The condition's references to entries of a list (objects: its object index; triggers: its trigger).
+pub fn condition_renumber(f: &mut EeScenarioConditionFields, list: ScenarioElementKind, old: u32, new: u32) {
+    match list {
+        ScenarioElementKind::Objects => renumber(&mut f.mObjectIndex, old, new),
+        ScenarioElementKind::Triggers => renumber(&mut f.mTrigger, old, new),
         _ => {}
     }
 }
 
-/// The object's references of a kind (areas: its area; objects: its parent, then its near object).
-pub fn object_renumber(f: &mut EeScenarioObjectFields, kind: u32, old: u32, new: u32) {
-    match kind {
-        EE_SCENARIO_RENUMBER_AREAS => renumber(&mut f.mArea, old, new),
-        EE_SCENARIO_RENUMBER_OBJECTS => {
+/// The object's references to entries of a list (areas: its area; objects: its parent, then its near object).
+pub fn object_renumber(f: &mut EeScenarioObjectFields, list: ScenarioElementKind, old: u32, new: u32) {
+    match list {
+        ScenarioElementKind::Areas => renumber(&mut f.mArea, old, new),
+        ScenarioElementKind::Objects => {
             renumber(&mut f.mParent, old, new);
             renumber(&mut f.mNearObject, old, new);
         }
@@ -377,11 +368,10 @@ mod tests {
 
     #[test]
     fn trigger_entries_start_at_zero_with_the_end_operator() {
-        use crate::scenario::ids::EE_SCENARIO_SM_TRIGGER_OPERATOR_END;
         let c = EeScenarioTConditionWrapper::default();
         let e = EeScenarioTEffectWrapper::default();
-        assert_eq!((c.mValue, c.mOperator as i32, c.mIsNot), (0, EE_SCENARIO_SM_TRIGGER_OPERATOR_END, false));
-        assert_eq!((e.mOperator as i32, e.mDelay, e.mEffectIndex), (EE_SCENARIO_SM_TRIGGER_OPERATOR_END, 0, 0));
+        assert_eq!((c.mValue, c.mOperator, c.mIsNot), (0, Join::End, false));
+        assert_eq!((e.mOperator, e.mDelay, e.mEffectIndex), (Join::End, 0, 0));
     }
 
     #[test]
@@ -432,15 +422,15 @@ mod tests {
     fn the_effect_renumbers_its_references_by_kind() {
         let mut f =
             EeScenarioEffectFields { mTaskArea: 4, mPlaceArea: 2, mObject: 4, mTrigger: 4, ..Default::default() };
-        effect_renumber(&mut f, EE_SCENARIO_RENUMBER_AREAS, 2, EE_SCENARIO_NONE);
+        effect_renumber(&mut f, ScenarioElementKind::Areas, 2, EE_SCENARIO_NONE);
         assert_eq!((f.mTaskArea, f.mPlaceArea, f.mObject, f.mTrigger), (3, 0, 4, 4));
-        effect_renumber(&mut f, EE_SCENARIO_RENUMBER_TRIGGERS, 4, 1);
+        effect_renumber(&mut f, ScenarioElementKind::Triggers, 4, 1);
         assert_eq!(f.mTrigger, 1);
         let mut o = EeScenarioObjectFields { mParent: 1, mNearObject: 2, mArea: 2, ..Default::default() };
-        object_renumber(&mut o, EE_SCENARIO_RENUMBER_OBJECTS, 1, 2);
+        object_renumber(&mut o, ScenarioElementKind::Objects, 1, 2);
         assert_eq!((o.mParent, o.mNearObject, o.mArea), (2, 1, 2));
         let mut c = EeScenarioConditionFields { mObjectIndex: 5, mTrigger: 5, ..Default::default() };
-        condition_renumber(&mut c, EE_SCENARIO_RENUMBER_OBJECTS, 0, EE_SCENARIO_NONE);
+        condition_renumber(&mut c, ScenarioElementKind::Objects, 0, EE_SCENARIO_NONE);
         assert_eq!((c.mObjectIndex, c.mTrigger), (4, 5));
     }
 }

@@ -8,10 +8,13 @@ use crate::ids::UnitHandle;
 use crate::scenario::aivar::ai_variable;
 use crate::scenario::class_attribute::modify_unit_attribute;
 use crate::scenario::condition::{choose_player_recorded, shuffle};
-use crate::scenario::effect_types::{AiToggle, Favorite, TriggerChange};
+use crate::scenario::effect_types::{Favorite, TriggerChange};
 use crate::scenario::fields::EeScenarioEffectFields;
 use crate::scenario::host::ScenarioRead;
 use crate::scenario::host::*;
+use crate::scenario::kinds::{
+    AiToggle, ComputerAction, EffectAction, EffectKind, GameAction, ObjectAction, PlayerAction, Stance, TriggerState,
+};
 use crate::scenario::object_effects::ObjectUse;
 use crate::scenario::player::SetAttribute;
 use crate::scenario::technology_effects::ComputerEffect;
@@ -24,14 +27,13 @@ pub use offline::{apply_offline, apply_offline_with_inputs, EffectError};
 #[cfg(not(test))]
 pub(super) use offline::{EffectCall, TimedEffect};
 
-fn trigger_changes(state: u32) -> &'static [super::effect_types::TriggerChange] {
-    use super::effect_types::TriggerChange::*;
+fn trigger_changes(state: TriggerState) -> &'static [TriggerChange] {
+    use TriggerChange::*;
     match state {
-        0 => &[ResetTimer, SetOn(true)],
-        1 => &[SetOn(false)],
-        2 => &[SetFired(true)],
-        3 => &[SetFired(false)],
-        _ => &[],
+        TriggerState::On => &[ResetTimer, SetOn(true)],
+        TriggerState::Off => &[SetOn(false)],
+        TriggerState::Fired => &[SetFired(true)],
+        TriggerState::NotFired => &[SetFired(false)],
     }
 }
 
@@ -237,8 +239,9 @@ pub(super) enum Action {
 
 impl Action {
     pub(super) fn read(fields: &EeScenarioEffectFields, filename: &[u8], message: &[u8]) -> Self {
-        if fields.mType == 3 {
-            return Self::Trigger { index: fields.mTrigger, changes: trigger_changes(fields.mTriggerState) };
+        if fields.is(EffectKind::Trigger) {
+            let changes = TriggerState::from_code(fields.mTriggerState).map_or(&[][..], trigger_changes);
+            return Self::Trigger { index: fields.mTrigger, changes };
         }
         match super::media_effects::MediaAction::read(fields, filename, message) {
             Some(action) => Self::Media(action),
@@ -260,66 +263,82 @@ pub(super) fn execute<H: EffectHost>(h: &mut H, action: &Action, cinematic: bool
         Action::Media(action) => return media_effect(h, action, cinematic, sim_world),
         Action::Gameplay(fields) => fields,
     };
-    match e.mType {
-        1 => match e.mObjectAction {
-            0 => {
+    if e.is(EffectKind::Player) {
+        // An action without a meaning still draws the random player of its choice.
+        return player_effect(h, e, PlayerAction::from_code(e.mPlayerAction), sim_world);
+    }
+    match e.action() {
+        Some(EffectAction::Object(action)) => match action {
+            ObjectAction::Create => {
                 h.create_effect_units(sim_world);
             }
-            1 => freeze_units(h, e, true, sim_world),
-            2 => freeze_units(h, e, false, sim_world),
-            3 => kill_units(h, e, true, sim_world),
-            4 => kill_units(h, e, false, sim_world),
-            5 => crate::scenario::task::task_units_to_object(h, e, sim_world),
-            6 => crate::scenario::task::task_units_to_area(h, e, sim_world),
-            7 => set_units_stance(h, e, sim_world),
-            9 => set_units_owner(h, e, sim_world),
-            8 | 12 => change_attribute(h, e, sim_world),
-            10 => set_class_name(h, e, sim_world),
-            11 => face_object(h, e, sim_world),
-            _ => {}
+            ObjectAction::Freeze => freeze_units(h, e, true, sim_world),
+            ObjectAction::Unfreeze => freeze_units(h, e, false, sim_world),
+            ObjectAction::Kill => kill_units(h, e, true, sim_world),
+            ObjectAction::Remove => kill_units(h, e, false, sim_world),
+            ObjectAction::TaskObject => crate::scenario::task::task_units_to_object(h, e, sim_world),
+            ObjectAction::TaskArea => crate::scenario::task::task_units_to_area(h, e, sim_world),
+            ObjectAction::Stance => set_units_stance(h, e, sim_world),
+            ObjectAction::Owner => set_units_owner(h, e, sim_world),
+            ObjectAction::UnitAttribute | ObjectAction::ClassAttribute => change_attribute(h, e, sim_world),
+            ObjectAction::ClassName => set_class_name(h, e, sim_world),
+            ObjectAction::Face => face_object(h, e, sim_world),
         },
-        2 => player_effect(h, e, sim_world),
-        5 => game_effect(h, e, sim_world),
-        6 => match e.mAIAction {
-            0 => crate::scenario::effect_ai::modify_ai_military_target(h, e),
-            1 => crate::scenario::effect_ai::create_ai_military_group(h, e),
-            2 => crate::scenario::effect_ai::build_object(h, e),
-            4 => set_ai_toggle(h, e, sim_world),
-            5 => set_ai_variable(h, e, sim_world),
-            6 => set_favorite_units(h, e, sim_world),
-            _ => {} // 3: MaintainObject does nothing
+        Some(EffectAction::Game(action)) => game_effect(h, e, action, sim_world),
+        Some(EffectAction::Computer(action)) => match action {
+            ComputerAction::MilitaryTarget => crate::scenario::effect_ai::modify_ai_military_target(h, e),
+            ComputerAction::MilitaryGroup => crate::scenario::effect_ai::create_ai_military_group(h, e),
+            ComputerAction::BuildObject => crate::scenario::effect_ai::build_object(h, e),
+            ComputerAction::MaintainObject => {}
+            ComputerAction::Toggle => set_ai_toggle(h, e, sim_world),
+            ComputerAction::Variable => set_ai_variable(h, e, sim_world),
+            ComputerAction::FavoriteUnits => set_favorite_units(h, e, sim_world),
         },
-        _ => {}
+        // The trigger and media effects are other kinds of `Action`; the rest does nothing.
+        Some(EffectAction::Player(_) | EffectAction::Trigger(_) | EffectAction::Media(_)) | None => {}
     }
 }
 
-fn player_effect<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields, sim_world: &mut crate::World) {
+fn player_effect<H: EffectHost>(
+    h: &mut H,
+    e: &EeScenarioEffectFields,
+    action: Option<PlayerAction>,
+    sim_world: &mut crate::World,
+) {
     use super::player_effects::RosterChange;
     let list = players(h, e.mPlayer, sim_world);
-    match e.mPlayerAction {
-        6 => return h.change_roster(&list, RosterChange::CivPoints(e.mCivPoints), sim_world),
-        9 | 10 => return h.change_roster(&list, RosterChange::Visibility(e.mPlayerAction == 9), sim_world),
+    let Some(action) = action else { return };
+    match action {
+        PlayerAction::AwardCivPoints => {
+            return h.change_roster(&list, RosterChange::CivPoints(e.mCivPoints), sim_world);
+        }
+        PlayerAction::VisibilityOn | PlayerAction::VisibilityOff => {
+            let on = action == PlayerAction::VisibilityOn;
+            return h.change_roster(&list, RosterChange::Visibility(on), sim_world);
+        }
         _ => {}
     }
     for &p in &list {
         let mut exists = |h: &mut H| h.read(ScenarioRead::PlayerExists(p), sim_world) != 0;
-        match e.mPlayerAction {
-            1 => {
+        match action {
+            // Done above for all of the players at once.
+            PlayerAction::AwardCivPoints | PlayerAction::VisibilityOn | PlayerAction::VisibilityOff => {}
+            PlayerAction::ScriptCamera => {
                 if h.current_player(sim_world) == p {
                     script_camera(h, e, sim_world);
                 }
             }
-            0 | 2 => {
+            PlayerAction::Victory | PlayerAction::Defeat => {
                 if p != 0 && exists(h) {
                     if !h.player_observer(p, sim_world) {
-                        h.player_result(p, e.mPlayerAction == 0, sim_world);
+                        h.player_result(p, action == PlayerAction::Victory, sim_world);
                     }
                     if h.read(ScenarioRead::PlayerComputer(p), sim_world) != 0 {
                         h.set_computer_active(p, false, sim_world);
                     }
                 }
             }
-            3 => {
+            PlayerAction::Diplomacy => {
                 if exists(h) {
                     let others = players(h, e.mDiplomacyPlayer, sim_world);
                     for &o in &others {
@@ -334,32 +353,31 @@ fn player_effect<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields, sim_world
                     }
                 }
             }
-            7 => {
+            PlayerAction::FadeIn => {
                 if p == h.current_player(sim_world) {
                     h.fade_screen(true, sim_world);
                 }
             }
-            8 => {
+            PlayerAction::FadeOut => {
                 if h.in_cinematic(sim_world) && p == h.current_player(sim_world) {
                     h.fade_screen(false, sim_world);
                 }
             }
-            4 => h.set_player_attribute(p, requested_attribute(e), sim_world),
-            5 => {
+            PlayerAction::SetAttribute => h.set_player_attribute(p, requested_attribute(e), sim_world),
+            PlayerAction::ModifyTechTree => {
                 if exists(h) {
                     use super::technology_effects::TechnologyChange;
                     let change = if e.mIsAddTechnology { TechnologyChange::Grant } else { TechnologyChange::Remove };
                     h.change_technology(p, change, sim_world);
                 }
             }
-            11 => {
+            PlayerAction::MiniMapFlare => {
                 if exists(h) {
                     if let Some(target) = flare_target(h, e, sim_world) {
                         h.flare(p, target, sim_world);
                     }
                 }
             }
-            _ => {}
         }
     }
 }
@@ -431,25 +449,24 @@ fn cinematic_speed(e: &EeScenarioEffectFields) -> f32 {
     speed + 0.1f32
 }
 
-fn game_effect<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields, sim_world: &mut crate::World) {
-    match e.mGameAction {
-        0 => {
+fn game_effect<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields, action: GameAction, sim_world: &mut crate::World) {
+    match action {
+        GameAction::DaylightHour => {
             h.set_time_of_day(daylight_hour(e), sim_world);
         }
-        1 => {
+        GameAction::DayNightCycle => {
             h.set_time_of_day_running(e.mCycleTime > 0, sim_world);
         }
-        2 => calamity(h, e, sim_world),
-        3 => graphic_effect(h, e, sim_world),
-        4 => {
+        GameAction::Calamity => calamity(h, e, sim_world),
+        GameAction::GraphicEffect => graphic_effect(h, e, sim_world),
+        GameAction::StartCinematic => {
             h.start_cinematic(sim_world);
             h.set_game_speed(cinematic_speed(e), sim_world);
         }
-        5 => h.end_after_dialogue(sim_world),
-        6 => {
+        GameAction::EndCinematic => h.end_after_dialogue(sim_world),
+        GameAction::AmbientWeather => {
             h.set_ambient_weather(e.mIsOn, sim_world);
         }
-        _ => {}
     }
 }
 
@@ -615,27 +632,33 @@ fn set_units_stance<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields, sim_wo
     if h.prepare_object(e.mObject, ObjectUse::Units, sim_world).is_none() {
         return;
     }
-    use super::unit_effects::Stance;
-    match e.mStance {
-        2 | 3 => return h.set_member_stance(e.mObject, Stance::Lock(e.mStance == 2), sim_world),
-        5..=10 => return h.set_member_stance(e.mObject, Stance::Behavior((e.mStance - 5) as usize), sim_world),
-        _ => {}
+    use super::unit_effects::Stance as MemberStance;
+    let stance = e.stance();
+    match stance {
+        Some(Stance::Locked | Stance::Unlocked) => {
+            let lock = MemberStance::Lock(stance == Some(Stance::Locked));
+            return h.set_member_stance(e.mObject, lock, sim_world);
+        }
+        Some(Stance::Behavior(index)) => {
+            return h.set_member_stance(e.mObject, MemberStance::Behavior(index), sim_world);
+        }
+        Some(Stance::Explore | Stance::Idle | Stance::TownPatrol) | None => {}
     }
     for i in 0..count(h, e.mObject, sim_world) {
         let id = unit_at(h, e.mObject, i, sim_world);
         if !alive_complex(h, id, sim_world) {
             continue;
         }
-        match e.mStance {
-            0 => {
+        match stance {
+            Some(Stance::Explore) => {
                 h.explore(id as u32, sim_world);
             }
-            1 => {
+            Some(Stance::Idle) => {
                 h.clear_queue(id as u32, 0, sim_world);
                 let action = if flies(i64::from(unit(h, id, sim_world).category)) { 0x3f0 } else { 0x1388 };
                 h.unit_action(id as u32, action, sim_world);
             }
-            4 => {
+            Some(Stance::TownPatrol) => {
                 h.patrol_town(id as u32, sim_world);
             }
             _ => {}
@@ -712,17 +735,7 @@ fn change_attribute<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields, sim_wo
 
 fn set_ai_toggle<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields, sim_world: &mut crate::World) {
     let list = players(h, e.mPlayer, sim_world);
-    let toggle = match e.mAIToggle {
-        0 => AiToggle::Active,
-        1 => AiToggle::Cheating,
-        2 => AiToggle::Attack,
-        3 => AiToggle::Defense,
-        4 => AiToggle::Building,
-        5 => AiToggle::Exploration,
-        6 => AiToggle::IgnoreOthers,
-        7 => AiToggle::Gathering,
-        _ => return,
-    };
+    let Some(toggle) = AiToggle::from_code(e.mAIToggle) else { return };
     h.computer_effect(&list, ComputerEffect::Toggle(toggle, e.mIsOn), sim_world);
 }
 

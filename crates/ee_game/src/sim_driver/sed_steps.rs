@@ -918,7 +918,9 @@ fn with_command(
             #[cfg(not(test))]
             crate::editor::editor_tabsx::select_trigger_type(
                 x::editor(),
-                crate::editor::editor_subscreens::TypeChoice::Condition(l(1) as u32),
+                crate::editor::editor_subscreens::TypeChoice::Condition(
+                    ee_sim::scenario::kinds::ConditionKind::from_code(l(1) as u32).unwrap_or_default(),
+                ),
                 sim_world,
             );
         }),
@@ -926,7 +928,9 @@ fn with_command(
             #[cfg(not(test))]
             crate::editor::editor_tabsx::select_trigger_type(
                 x::editor(),
-                crate::editor::editor_subscreens::TypeChoice::Effect(l(1) as u32),
+                crate::editor::editor_subscreens::TypeChoice::Effect(
+                    ee_sim::scenario::kinds::EffectKind::from_code(l(1) as u32).unwrap_or_default(),
+                ),
                 sim_world,
             );
             #[cfg(not(test))]

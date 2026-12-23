@@ -941,7 +941,7 @@ fn audit_every_screen(
     et_snap.active_sub = editor_triggers::TriggerSubScreen::Conditions;
     et_snap.has_live_entries = true;
     et_snap.selected_entry = Some(1);
-    et_snap.condition_type = editor_triggers::ConditionType::PlayerAttribute;
+    et_snap.condition_type = ee_sim::scenario::kinds::ConditionKind::PlayerAttribute;
     let s = editor_triggers::EditorTriggersScreen::new(editor_triggers::Assets { chrome }, et_snap);
     a.screen("editor_triggers", s.view::<AuditR>(SIZE), 6);
     a.audited += 1;

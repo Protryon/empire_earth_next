@@ -4,6 +4,9 @@ use super::{daylight_hour, requested_attribute, trigger_changes};
 use crate::ids::{PlayerId, ScenarioElementId};
 use crate::scenario::condition::PlayerChoice;
 use crate::scenario::fields::EeScenarioEffectFields;
+#[cfg(not(test))]
+use crate::scenario::kinds::{AiToggle, ComputerAction, ConditionKind, MediaKind, ObjectAction, Stance, TaskAction};
+use crate::scenario::kinds::{EffectAction, GameAction, PlayerAction};
 use crate::scenario::lists::ScenarioElementKind::Effects;
 use crate::scenario::player::{Plan, SetAttribute};
 use crate::scenario::player_effects::change_trigger_in;
@@ -23,17 +26,19 @@ pub enum EffectError {
     Unsupported { kind: u32, action: u32 },
 }
 
-enum PlayerAction {
+enum SeatAction {
     Result(bool),
     Attribute(SetAttribute, i32),
     Visibility(bool),
 }
 
-impl PlayerAction {
+impl SeatAction {
+    /// The actions done here on each chosen seat in turn. The others go to the live executor.
     fn read(e: &EeScenarioEffectFields, population: Option<PopulationRules>) -> Result<Self, EffectError> {
-        Ok(match e.mPlayerAction {
-            0 | 2 => Self::Result(e.mPlayerAction == 0),
-            4 => {
+        Ok(match e.action() {
+            Some(EffectAction::Player(PlayerAction::Victory)) => Self::Result(true),
+            Some(EffectAction::Player(PlayerAction::Defeat)) => Self::Result(false),
+            Some(EffectAction::Player(PlayerAction::SetAttribute)) => {
                 let limit = match e.mPlayerAttribute {
                     8 => population.ok_or(EffectError::UnsupportedAttribute(8))?.player_limit,
                     0..=6 | 10..=61 => 0, // These plans never consult the population limit.
@@ -41,9 +46,40 @@ impl PlayerAction {
                 };
                 Self::Attribute(requested_attribute(e), limit)
             }
-            9 | 10 => Self::Visibility(e.mPlayerAction == 9),
-            action => return Err(EffectError::Unsupported { kind: e.mType, action }),
+            Some(EffectAction::Player(PlayerAction::VisibilityOn)) => Self::Visibility(true),
+            Some(EffectAction::Player(PlayerAction::VisibilityOff)) => Self::Visibility(false),
+            _ => return Err(unsupported(e)),
         })
+    }
+}
+
+fn unsupported(e: &EeScenarioEffectFields) -> EffectError {
+    EffectError::Unsupported { kind: e.mType, action: e.action_code() }
+}
+
+/// Whether the live executor does an action, on state this one cannot reach.
+#[cfg(not(test))]
+fn needs_live(action: EffectAction, e: &EeScenarioEffectFields) -> bool {
+    match action {
+        EffectAction::Object(_) | EffectAction::Media(_) | EffectAction::Computer(_) => true,
+        EffectAction::Player(action) => match action {
+            PlayerAction::ScriptCamera
+            | PlayerAction::ModifyTechTree
+            | PlayerAction::AwardCivPoints
+            | PlayerAction::FadeIn
+            | PlayerAction::FadeOut
+            | PlayerAction::MiniMapFlare => true,
+            PlayerAction::Diplomacy => e.mDiplomacy <= 2,
+            PlayerAction::Victory
+            | PlayerAction::Defeat
+            | PlayerAction::SetAttribute
+            | PlayerAction::VisibilityOn
+            | PlayerAction::VisibilityOff => false,
+        },
+        EffectAction::Game(action) => {
+            matches!(action, GameAction::Calamity | GameAction::GraphicEffect | GameAction::AmbientWeather)
+        }
+        EffectAction::Trigger(_) => false,
     }
 }
 
@@ -89,12 +125,13 @@ fn installed_classes(
     trigger: OfflineTrigger,
     geography: &mut crate::scenario::area::Geography<'_, '_>,
     e: &EeScenarioEffectFields,
+    action: ObjectAction,
     sim_world: &crate::World,
 ) -> bool {
     use crate::scenario::{class_effects::installed_upgrade, object::ClassPick, world_views::ScenarioRecords};
     let records = ScenarioRecords::installed(world, trigger);
     let fields = &object.mFields;
-    let rename = e.mObjectAction == 10;
+    let rename = action == ObjectAction::ClassName;
     let selected = super::selects(fields);
     let rebuild = selected && !fields.mIsSelectOnMap && (fields.mIsDynamic || object.mUnits.items.is_empty());
     if selected || (rename && !object.mUnits.items.is_empty()) {
@@ -166,34 +203,59 @@ fn check_object(
     world: &crate::World,
     trigger: OfflineTrigger,
     e: &EeScenarioEffectFields,
+    action: ObjectAction,
     inputs: crate::scenario::round::OfflineInputs<'_>,
     sim_world: &crate::World,
 ) -> Result<(), EffectError> {
     use crate::scenario::{area::Geography, store::ScenarioLists, trigger_members::supported_object};
-    let unsupported = EffectError::Unsupported { kind: e.mType, action: e.mObjectAction };
-    match e.mObjectAction {
-        0..=4 | 9..=11 => {}
-        5 if e.mTaskAction <= 3 => {}
-        5 if e.mTaskAction > 6 => {
+    let unsupported = unsupported(e);
+    let (task, stance) = (e.task(), e.stance());
+    match action {
+        ObjectAction::Create
+        | ObjectAction::Freeze
+        | ObjectAction::Unfreeze
+        | ObjectAction::Kill
+        | ObjectAction::Remove
+        | ObjectAction::Owner
+        | ObjectAction::ClassName
+        | ObjectAction::Face => {}
+        ObjectAction::TaskObject => {
             use crate::tech::calamity_class::{target_kind, ClassKey, EE_CALAMITY_TARGET_LOCATION};
             // A location spell aimed at an object still prepares the group.
             // object_order then skips the cast. Unit casts require the caster's tech nodes.
-            let key = ClassKey::Index(e.mTaskAction - 6);
-            let class = world.calamity_classes.class(key).ok_or(unsupported)?;
-            if class.handle.is_none() || target_kind(class.kind) != EE_CALAMITY_TARGET_LOCATION {
+            match task {
+                TaskAction::Normal | TaskAction::Patrol | TaskAction::AttackMove | TaskAction::Load => {}
+                TaskAction::Calamity(index) => {
+                    let class = world.calamity_classes.class(ClassKey::Index(index)).ok_or(unsupported)?;
+                    if class.handle.is_none() || target_kind(class.kind) != EE_CALAMITY_TARGET_LOCATION {
+                        return Err(unsupported);
+                    }
+                }
+                TaskAction::Unload | TaskAction::Garrison | TaskAction::NoCalamity => return Err(unsupported),
+            }
+        }
+        ObjectAction::TaskArea => {
+            if !matches!(task, TaskAction::Normal | TaskAction::Patrol | TaskAction::AttackMove | TaskAction::Unload) {
                 return Err(unsupported);
             }
         }
-        6 if matches!(e.mTaskAction, 0..=2 | 4) => {}
-        7 => match e.mStance {
-            0..=4 => {}
-            5..=10 if crate::world::unit_fields::behavior_id_from_index(world, (e.mStance - 5) as usize).is_some() => {}
-            _ => return Err(unsupported),
-        },
+        ObjectAction::Stance => {
+            let known = match stance {
+                Some(Stance::Behavior(index)) => {
+                    crate::world::unit_fields::behavior_id_from_index(world, index).is_some()
+                }
+                stance => stance.is_some(),
+            };
+            if !known {
+                return Err(unsupported);
+            }
+        }
         // Carrier Strike uses NONE on an object attribute effect. The live
         // unsigned comparison selects the class path. It retains the pending
         // change for each selected class without modifying any statistic.
-        8 | 12 if (super::ATTRIBUTE_CLASS_FIRST..=41).contains(&e.mAttribute) || e.mAttribute == super::NONE => {
+        ObjectAction::UnitAttribute | ObjectAction::ClassAttribute
+            if (super::ATTRIBUTE_CLASS_FIRST..=41).contains(&e.mAttribute) || e.mAttribute == super::NONE =>
+        {
             if e.mAttributeUnitType != 0 || e.mAttributeUnit != super::NONE {
                 let player = usize::try_from(e.mAttributePlayer)
                     .ok()
@@ -209,7 +271,7 @@ fn check_object(
                 };
             }
         }
-        8 | 12 => {
+        ObjectAction::UnitAttribute | ObjectAction::ClassAttribute => {
             if !matches!(e.mAttribute, 0..=7 | 10 | 12..=15 | 17..=19) {
                 return Err(EffectError::UnsupportedAttribute(e.mAttribute));
             }
@@ -220,11 +282,10 @@ fn check_object(
                 return Err(unsupported);
             }
         }
-        _ => return Err(unsupported),
     }
     let lists = ScenarioLists::new(world.scenario(), Some(trigger.manager));
     let object = lists.object(e.mObject as usize).ok_or(EffectError::MissingObject(e.mObject))?;
-    if e.mObjectAction == 0 {
+    if action == ObjectAction::Create {
         // Reset installs the None object at slot zero. It is an empty map
         // selection, so the ordinary copy walk ends before any draw.
         if e.mObject == 0
@@ -239,7 +300,7 @@ fn check_object(
     }
     // Freeze and kill use an existing map selection without re-evaluating
     // the predicate, even when an area is unavailable after a load.
-    if matches!(e.mObjectAction, 1..=4)
+    if matches!(action, ObjectAction::Freeze | ObjectAction::Unfreeze | ObjectAction::Kill | ObjectAction::Remove)
         && (object.mFields.mIsSelectOnMap || (!object.mFields.mIsDynamic && !object.mUnits.items.is_empty()))
     {
         return Ok(());
@@ -252,30 +313,32 @@ fn check_object(
     }
     // A transfer evaluates even stored selections. Validate dependency
     // cycles first and cover every candidate before the live shuffle.
-    if e.mObjectAction == 9 {
+    if action == ObjectAction::Owner {
         let records = crate::scenario::world_views::ScenarioRecords::installed(world, trigger);
         let candidates = records.rebuild_candidates(e.mObject, &mut geography, sim_world).ok_or(unsupported)?;
         return crate::scenario::create::installed_conversion(world, &candidates.members, e.mNewOwner)
             .then_some(())
             .ok_or(unsupported);
     }
-    let stance_order = e.mObjectAction == 7 && matches!(e.mStance, 0 | 1 | 4);
-    if stance_order || matches!(e.mObjectAction, 5 | 6 | 11) {
+    let stance_order =
+        action == ObjectAction::Stance && matches!(stance, Some(Stance::Explore | Stance::Idle | Stance::TownPatrol));
+    let tasked = matches!(action, ObjectAction::TaskObject | ObjectAction::TaskArea);
+    if stance_order || tasked || action == ObjectAction::Face {
         let mut land_speed: Option<f32> = None;
-        if e.mObjectAction == 5 {
+        if action == ObjectAction::TaskObject {
             lists.object(e.mTaskObject as usize).ok_or(EffectError::MissingObject(e.mTaskObject))?;
             if !supported_object(&lists, &geography, e.mTaskObject) {
                 return Err(EffectError::UnsupportedObject(e.mTaskObject));
             }
             // Check all possible targets before selecting or shuffling either object.
-            if matches!(e.mTaskAction, 0 | 1 | 3) {
+            if matches!(task, TaskAction::Normal | TaskAction::Patrol | TaskAction::Load) {
                 let records = crate::scenario::world_views::ScenarioRecords::installed(world, trigger);
                 let targets =
                     records.rebuild_candidates(e.mTaskObject, &mut geography, sim_world).ok_or(unsupported)?;
                 for id in targets.members {
                     let saved = records.saved(id);
                     let Some(target) = saved.effect() else { continue };
-                    if e.mTaskAction == 1 {
+                    if task == TaskAction::Patrol {
                         let (x, y) = target.tile;
                         if target.on_tile
                             && !world.map().is_some_and(|map| map.terrain.is_valid_tile(x as u32, y as u32))
@@ -286,7 +349,7 @@ fn check_object(
                     }
                     let unit = world.units().get_by_handle(saved.handle).ok_or(unsupported)?;
                     let class = unit.unit.mUnitClass.and_then(|key| world.class(key)).ok_or(unsupported)?;
-                    if e.mTaskAction == 3 && target.transport && target.complex() {
+                    if task == TaskAction::Load && target.transport && target.complex() {
                         let carrier = world.units().get_by_handle(target.complex_handle).ok_or(unsupported)?;
                         if target.category == crate::unit_ids::EEUnitCategory::kUnitCategoryLandTransport as u32 {
                             let speed = class.fields.mMaxVelocity;
@@ -305,9 +368,9 @@ fn check_object(
                     }
                 }
             }
-        } else if e.mObjectAction == 6 {
+        } else if action == ObjectAction::TaskArea {
             let destination = lists.area(e.mTaskArea as usize).ok_or(unsupported)?;
-            if e.mTaskAction == 1
+            if task == TaskAction::Patrol
                 && !world.map().is_some_and(|map| crate::scenario::create::installed_rectangle(map, destination))
             {
                 return Err(unsupported);
@@ -320,7 +383,7 @@ fn check_object(
         // Group preparation detaches and enables sources. Validate every
         // possible mover before even drawing the area destination. Aircraft
         // and off-map placement have separate launch and placement paths.
-        let needs_group = matches!(e.mObjectAction, 5 | 6) || (stance_order && e.mStance != 1);
+        let needs_group = tasked || (stance_order && stance != Some(Stance::Idle));
         if needs_group && !geography.has_map() {
             return Err(unsupported);
         }
@@ -329,16 +392,16 @@ fn check_object(
         for id in candidates.members {
             let saved = crate::scenario::unit_views::SavedUnit::resolve(world, id);
             let Some(unit) = saved.effect() else { continue };
-            let selected = match e.mObjectAction {
-                7 => unit.alive_complex(),
-                11 => crate::scenario::unit_effects::can_face(unit),
+            let selected = match action {
+                ObjectAction::Stance => unit.alive_complex(),
+                ObjectAction::Face => crate::scenario::unit_effects::can_face(unit),
                 _ => crate::scenario::task::taskable(&unit),
             };
             if !selected {
                 continue;
             }
             let root = world.units().get_by_handle(unit.complex_handle).ok_or(unsupported)?;
-            if e.mObjectAction == 11 && e.mUsesPercent {
+            if action == ObjectAction::Face && e.mUsesPercent {
                 // Immediate facing reapplies the root's transform and settles it
                 // on the terrain. A different tile would also trigger relocation.
                 let map = crate::units::rec::MapSource::Order.select(world).ok_or(unsupported)?;
@@ -368,13 +431,12 @@ fn check_object(
             let slot = if stance_order { root.rts.mPlayer } else { PlayerId::from_index(unit.player_index as usize) };
             let slot = slot.ok_or(unsupported)?;
             let owner = world.player(slot).ok_or(unsupported)?;
-            if matches!(e.mObjectAction, 5 | 6)
-                && e.mTaskAction == 1
-                && !crate::scenario::create::installed_patrol(world, slot, root)
-            {
+            if tasked && task == TaskAction::Patrol && !crate::scenario::create::installed_patrol(world, slot, root) {
                 return Err(unsupported);
             }
-            if owner.group_lists.is_none() || (stance_order && e.mStance == 4 && owner.lists.is_none()) {
+            if owner.group_lists.is_none()
+                || (stance == Some(Stance::TownPatrol) && stance_order && owner.lists.is_none())
+            {
                 return Err(unsupported);
             }
             // Formation layout reads the complex root's class and stats.
@@ -391,8 +453,8 @@ fn check_object(
             // clearing any old orders. Land carriers compare continent IDs.
             // A missing terrain table would make two unknown regions equal.
             // Shoreline searches and fortress sight have extra dependencies.
-            if e.mObjectAction == 6
-                && e.mTaskAction == 4
+            if action == ObjectAction::TaskArea
+                && task == TaskAction::Unload
                 && unit.cargo > 0
                 && (!crate::units::rec::standalone_orders(world)
                     || class.fields.mCategory != crate::unit_ids::EEUnitCategory::kUnitCategoryLandTransport as u32
@@ -413,8 +475,9 @@ fn check_object(
             }
         }
     }
-    if (e.mObjectAction == 10 || (matches!(e.mObjectAction, 8 | 12) && e.mAttribute >= super::ATTRIBUTE_CLASS_FIRST))
-        && !installed_classes(world, object, trigger, &mut geography, e, sim_world)
+    let attribute = matches!(action, ObjectAction::UnitAttribute | ObjectAction::ClassAttribute);
+    if (action == ObjectAction::ClassName || (attribute && e.mAttribute >= super::ATTRIBUTE_CLASS_FIRST))
+        && !installed_classes(world, object, trigger, &mut geography, e, action, sim_world)
     {
         return Err(unsupported);
     }
@@ -431,8 +494,8 @@ fn check_placement(
     inputs: crate::scenario::round::OfflineInputs<'_>,
 ) -> Result<(), EffectError> {
     use crate::scenario::{trigger_members::supported_object, world_views::ScenarioRecords};
-    let unsupported = EffectError::Unsupported { kind: e.mType, action: e.mGameAction };
-    if e.mGameAction == 2 {
+    let unsupported = unsupported(e);
+    if e.action() == Some(EffectAction::Game(GameAction::Calamity)) {
         use crate::tech::{calamity_class::ClassKey, calamity_update::kind};
         // Row zero draws a random class, which can require other systems.
         // Do not consume that draw until all possible classes are supported.
@@ -518,7 +581,7 @@ fn check_message(
     for &id in lists.list(Kind::Conditions) {
         let Some(c) = lists.by_id(id).and_then(|e| e.as_condition()) else { continue };
         let fields = &c.mFields;
-        if fields.mType == 2
+        if fields.is(ConditionKind::PlayerAttribute)
             && fields.mAttribute == 8
             && needed(Reference::Player(fields.mID as i32))
             && !records.supports_population(fields.mPlayer, inputs.population.or(world.population_rules))
@@ -587,7 +650,7 @@ struct Entrance {
 }
 
 struct Players {
-    action: PlayerAction,
+    action: SeatAction,
     trigger: OfflineTrigger,
     targets: std::vec::IntoIter<i32>,
     drawn: Option<(PlayerId, SetAttribute)>,
@@ -717,121 +780,136 @@ impl TimedEffect {
             return Err(EffectError::MissingEffect);
         }
         let e = store.element(id).and_then(|e| e.as_effect()).ok_or(EffectError::MissingEffect)?.mFields;
-        match e.mType {
+        let action = e.action();
+        match action {
             #[cfg(not(test))]
-            kind if matches!(kind, 1 | 6)
-                || (kind == 4 && e.mMediaAction <= 3)
-                || (kind == 2
-                    && (matches!(e.mPlayerAction, 1 | 5..=8 | 11) || (e.mPlayerAction == 3 && e.mDiplomacy <= 2)))
-                || (kind == 5 && matches!(e.mGameAction, 2 | 3 | 6)) =>
-            {
-                if e.mType == 1 {
-                    check_object(world, trigger, &e, inputs, world)?;
-                } else if e.mType == 4 {
-                    if matches!(e.mMediaAction, 2 | 3) {
+            Some(action) if needs_live(action, &e) => {
+                match action {
+                    EffectAction::Object(action) => check_object(world, trigger, &e, action, inputs, world)?,
+                    EffectAction::Media(MediaKind::PlaySound | MediaKind::ChangeText) => {}
+                    EffectAction::Media(kind @ (MediaKind::SendDialogue | MediaKind::SendChat)) => {
                         let text = store.element(id).and_then(|element| element.as_effect()).unwrap().mMessage.bytes();
-                        check_message(world, trigger, inputs, (e.mMediaAction == 2).then_some(e.mObject), text)?;
+                        let speaker = (kind == MediaKind::SendDialogue).then_some(e.mObject);
+                        check_message(world, trigger, inputs, speaker, text)?;
                     }
-                } else if e.mType == 5 && matches!(e.mGameAction, 2 | 3) {
-                    check_placement(world, trigger, &e, inputs)?;
-                } else if e.mType == 5 {
-                    if !world.storms.has_manager() {
-                        return Err(EffectError::Unsupported { kind, action: e.mGameAction });
+                    EffectAction::Game(GameAction::Calamity | GameAction::GraphicEffect) => {
+                        check_placement(world, trigger, &e, inputs)?;
                     }
-                    // A capture needs the live effect after delivery. Earlier
-                    // outputs can also replace the installed storm manager.
-                    // Otherwise keep the toggle in the scheduler's borrow and
-                    // only yield when a live route must be cancelled.
-                    if !world.shared.recording.active() && !world.has_outputs() {
-                        let pending = ScenarioEdit::new(world, None).change_weather(e.mIsOn);
-                        return Ok(pending.map(|change| EffectCall(Call::CancelStormRoutes(change))));
-                    }
-                } else if e.mType == 2 && e.mPlayerAction == 1 {
-                    use crate::scenario::{area::Geography, store::ScenarioLists, trigger_members::supported_object};
-                    let lists = ScenarioLists::new(store, Some(manager));
-                    let mut geography = Geography::new(world, None);
-                    geography.continents = inputs.continents;
-                    // The live camera allows empty or missing endpoints. Validate
-                    // both existing targets before player selection or ResetPath.
-                    for (is_area, area, object) in [
-                        (e.mUsesLocationArea, e.mLocationArea, e.mLocationObject),
-                        (e.mUsesTargetArea, e.mTargetArea, e.mTargetObject),
-                    ] {
-                        if is_area {
-                            let Some(area) = lists.area(area as usize) else { continue };
-                            let area = &area.mFields;
-                            if !area.is_unset()
-                                && !area.is_off_map()
-                                && (!geography.has_map() || (area.mSelectMode == 1 && !geography.has_continents()))
-                            {
-                                return Err(EffectError::Unsupported { kind, action: e.mPlayerAction });
-                            }
-                        } else if object != 0
-                            && lists.object(object as usize).is_some()
-                            && !supported_object(&lists, &geography, object)
-                        {
-                            return Err(EffectError::UnsupportedObject(object));
+                    EffectAction::Game(_) => {
+                        if !world.storms.has_manager() {
+                            return Err(unsupported(&e));
+                        }
+                        // A capture needs the live effect after delivery. Earlier
+                        // outputs can also replace the installed storm manager.
+                        // Otherwise keep the toggle in the scheduler's borrow and
+                        // only yield when a live route must be cancelled.
+                        if !world.shared.recording.active() && !world.has_outputs() {
+                            let pending = ScenarioEdit::new(world, None).change_weather(e.mIsOn);
+                            return Ok(pending.map(|change| EffectCall(Call::CancelStormRoutes(change))));
                         }
                     }
-                } else if e.mType == 2 && e.mPlayerAction == 11 {
-                    use crate::scenario::{area::Geography, store::ScenarioLists, trigger_members::supported_object};
-                    let lists = ScenarioLists::new(store, Some(manager));
-                    let mut geography = Geography::new(world, None);
-                    geography.continents = inputs.continents;
-                    let unsupported = EffectError::Unsupported { kind, action: e.mPlayerAction };
-                    if !geography.has_map()
-                        || PlayerChoice::installed_players(world, (e.mPlayer as i32).into())
-                            .any(|p| p.events.events.is_none() && p.events.deferred.is_none())
-                    {
-                        return Err(unsupported);
+                    EffectAction::Player(PlayerAction::ScriptCamera) => {
+                        use crate::scenario::{
+                            area::Geography, store::ScenarioLists, trigger_members::supported_object,
+                        };
+                        let lists = ScenarioLists::new(store, Some(manager));
+                        let mut geography = Geography::new(world, None);
+                        geography.continents = inputs.continents;
+                        // The live camera allows empty or missing endpoints. Validate
+                        // both existing targets before player selection or ResetPath.
+                        for (is_area, area, object) in [
+                            (e.mUsesLocationArea, e.mLocationArea, e.mLocationObject),
+                            (e.mUsesTargetArea, e.mTargetArea, e.mTargetObject),
+                        ] {
+                            if is_area {
+                                let Some(area) = lists.area(area as usize) else { continue };
+                                let area = &area.mFields;
+                                if !area.is_unset()
+                                    && !area.is_off_map()
+                                    && (!geography.has_map() || (area.mSelectMode == 1 && !geography.has_continents()))
+                                {
+                                    return Err(unsupported(&e));
+                                }
+                            } else if object != 0
+                                && lists.object(object as usize).is_some()
+                                && !supported_object(&lists, &geography, object)
+                            {
+                                return Err(EffectError::UnsupportedObject(object));
+                            }
+                        }
                     }
-                    if e.mUsesLocationArea {
-                        let area = &lists.area(e.mLocationArea as usize).ok_or(unsupported)?.mFields;
-                        if area.mSelectMode == 1
-                            && !area.is_off_map()
-                            && !area.is_unset()
-                            && !geography.has_continents()
+                    EffectAction::Player(PlayerAction::MiniMapFlare) => {
+                        use crate::scenario::{
+                            area::Geography, store::ScenarioLists, trigger_members::supported_object,
+                        };
+                        let lists = ScenarioLists::new(store, Some(manager));
+                        let mut geography = Geography::new(world, None);
+                        geography.continents = inputs.continents;
+                        let unsupported = unsupported(&e);
+                        if !geography.has_map()
+                            || PlayerChoice::installed_players(world, (e.mPlayer as i32).into())
+                                .any(|p| p.events.events.is_none() && p.events.deferred.is_none())
                         {
                             return Err(unsupported);
                         }
-                    } else {
-                        lists
-                            .object(e.mLocationObject as usize)
-                            .ok_or(EffectError::MissingObject(e.mLocationObject))?;
-                        if !supported_object(&lists, &geography, e.mLocationObject) {
-                            return Err(EffectError::UnsupportedObject(e.mLocationObject));
+                        if e.mUsesLocationArea {
+                            let area = &lists.area(e.mLocationArea as usize).ok_or(unsupported)?.mFields;
+                            if area.mSelectMode == 1
+                                && !area.is_off_map()
+                                && !area.is_unset()
+                                && !geography.has_continents()
+                            {
+                                return Err(unsupported);
+                            }
+                        } else {
+                            lists
+                                .object(e.mLocationObject as usize)
+                                .ok_or(EffectError::MissingObject(e.mLocationObject))?;
+                            if !supported_object(&lists, &geography, e.mLocationObject) {
+                                return Err(EffectError::UnsupportedObject(e.mLocationObject));
+                            }
                         }
                     }
-                } else if e.mType == 2 && e.mPlayerAction == 5 {
-                    if !crate::scenario::technology_effects::installed_technology(world, &e) {
-                        return Err(EffectError::Unsupported { kind, action: e.mPlayerAction });
+                    EffectAction::Player(PlayerAction::ModifyTechTree) => {
+                        if !crate::scenario::technology_effects::installed_technology(world, &e) {
+                            return Err(unsupported(&e));
+                        }
                     }
-                } else if e.mType == 2 && e.mPlayerAction == 3 {
-                    // Team reconciliation also recomputes share bonuses. Both
-                    // scenario conditions and stance edits need the same rules.
-                    let inconsistent = inputs.population.zip(world.population_rules).is_some_and(|(a, b)| a != b);
-                    let missing_limit = inputs.population.or(world.population_rules).is_none()
-                        && world.players().any(|(_, p)| p.fields.mWonderState.powers.contains(&4));
-                    let sight = || world.players().filter(|(_, p)| p.rts.mSaveVisMap);
-                    let missing_lists = sight().nth(1).is_some() && sight().any(|(_, p)| p.lists.is_none());
-                    if inconsistent || missing_limit || missing_lists {
-                        return Err(EffectError::Unsupported { kind, action: e.mPlayerAction });
+                    EffectAction::Player(PlayerAction::Diplomacy) => {
+                        // Team reconciliation also recomputes share bonuses. Both
+                        // scenario conditions and stance edits need the same rules.
+                        let inconsistent = inputs.population.zip(world.population_rules).is_some_and(|(a, b)| a != b);
+                        let missing_limit = inputs.population.or(world.population_rules).is_none()
+                            && world.players().any(|(_, p)| p.fields.mWonderState.powers.contains(&4));
+                        let sight = || world.players().filter(|(_, p)| p.rts.mSaveVisMap);
+                        let missing_lists = sight().nth(1).is_some() && sight().any(|(_, p)| p.lists.is_none());
+                        if inconsistent || missing_limit || missing_lists {
+                            return Err(unsupported(&e));
+                        }
                     }
-                } else if e.mType == 6 {
-                    // Validate before any player selection or random draw.
-                    let available = match e.mAIAction {
-                        4 => e.mAIToggle <= 7,
-                        5 => crate::scenario::aivar::supported_variable(&e, options.as_ref()),
-                        // Classic AI scripts and MaintainObject are inert in the live executor.
-                        0..=3 | 6 => true,
-                        _ => false,
-                    };
-                    if !available {
-                        return Err(EffectError::Unsupported { kind: e.mType, action: e.mAIAction });
+                    EffectAction::Player(_) | EffectAction::Trigger(_) => {}
+                    EffectAction::Computer(action) => {
+                        // Validate before any player selection or random draw.
+                        let available = match action {
+                            ComputerAction::Toggle => AiToggle::from_code(e.mAIToggle).is_some(),
+                            ComputerAction::Variable => {
+                                crate::scenario::aivar::supported_variable(&e, options.as_ref())
+                            }
+                            // Classic AI scripts and MaintainObject are inert in the live executor.
+                            ComputerAction::MilitaryTarget
+                            | ComputerAction::MilitaryGroup
+                            | ComputerAction::BuildObject
+                            | ComputerAction::MaintainObject
+                            | ComputerAction::FavoriteUnits => true,
+                        };
+                        if !available {
+                            return Err(unsupported(&e));
+                        }
                     }
                 }
                 let effect = crate::scenario::manager_compose::ScheduledEffect::read(store, id);
-                if e.mType == 2 && e.mPlayerAction == 3 && world.population_rules.is_none() {
+                let diplomacy = EffectAction::Player(PlayerAction::Diplomacy);
+                if action == diplomacy && world.population_rules.is_none() {
                     world.population_rules = inputs.population;
                 }
                 return Ok(Some(EffectCall(Call::Gameplay {
@@ -844,8 +922,8 @@ impl TimedEffect {
                     cinematic: self.cinematic,
                 })));
             }
-            2 => {
-                let action = PlayerAction::read(&e, inputs.population.or(world.population_rules))?;
+            Some(EffectAction::Player(_)) => {
+                let action = SeatAction::read(&e, inputs.population.or(world.population_rules))?;
                 let count = world.players().last().map_or(0, |(id, _)| u32::from(id.raw()) + 1);
                 let choice = PlayerChoice::read((e.mPlayer as i32).into(), count, |slot, human| {
                     PlayerId::from_index(slot as usize).and_then(|id| world.player(id)).is_some_and(|p| {
@@ -865,16 +943,16 @@ impl TimedEffect {
                     Err(choice) => return Ok(Some(EffectCall(Call::Select(self, choice)))),
                 }
             }
-            3 if !trigger_changes(e.mTriggerState).is_empty() => {
-                if !change_trigger_in(world.scenario_mut(), manager, e.mTrigger, trigger_changes(e.mTriggerState)) {
+            Some(EffectAction::Trigger(state)) => {
+                if !change_trigger_in(world.scenario_mut(), manager, e.mTrigger, trigger_changes(state)) {
                     return Err(EffectError::MissingTrigger(e.mTrigger));
                 }
             }
-            5 if e.mGameAction == 0 => *time_of_day = daylight_hour(&e),
-            5 if e.mGameAction == 1 => world.set_scenario_cycle(e.mCycleTime),
+            Some(EffectAction::Game(GameAction::DaylightHour)) => *time_of_day = daylight_hour(&e),
+            Some(EffectAction::Game(GameAction::DayNightCycle)) => world.set_scenario_cycle(e.mCycleTime),
             #[cfg(not(test))]
-            5 if e.mGameAction == 4 => {
-                let unsupported = EffectError::Unsupported { kind: 5, action: 4 };
+            Some(EffectAction::Game(GameAction::StartCinematic)) => {
+                let unsupported = unsupported(&e);
                 let speed = round.map(|(_, speed)| speed);
                 let previous = speed
                     .as_deref()
@@ -908,20 +986,13 @@ impl TimedEffect {
                     *speed = next;
                 }
             }
-            5 if e.mGameAction == 5 => {
+            Some(EffectAction::Game(GameAction::EndCinematic)) => {
                 crate::scenario::cinematic::end_offline_after_dialogue(world, manager, id, victory.cinematic)
             }
-            kind => {
-                let action = match kind {
-                    1 => e.mObjectAction,
-                    3 => e.mTriggerState,
-                    4 => e.mMediaAction,
-                    5 => e.mGameAction,
-                    6 => e.mAIAction,
-                    _ => 0,
-                };
-                return Err(EffectError::Unsupported { kind, action });
-            }
+            Some(
+                EffectAction::Object(_) | EffectAction::Media(_) | EffectAction::Game(_) | EffectAction::Computer(_),
+            )
+            | None => return Err(unsupported(&e)),
         }
         Ok(None)
     }
@@ -941,12 +1012,12 @@ impl TimedEffect {
         }
         for slot in targets.by_ref().filter_map(|index| PlayerId::from_index(index as usize)) {
             match *action {
-                PlayerAction::Attribute(request, limit) => {
+                SeatAction::Attribute(request, limit) => {
                     if let Some(draw) = attribute(world, slot, request, limit, trigger, id) {
                         return Ok(Some(EffectCall(Call::Resource(self, slot, draw))));
                     }
                 }
-                PlayerAction::Result(won) => {
+                SeatAction::Result(won) => {
                     if slot.raw() == 0 {
                         continue;
                     }
@@ -965,7 +1036,7 @@ impl TimedEffect {
                         crate::cp::player_ops::set_active_in(world, handle, false);
                     }
                 }
-                PlayerAction::Visibility(enabled) => {
+                SeatAction::Visibility(enabled) => {
                     let mut edit = ScenarioEdit::new(world, None);
                     edit.offline = Some(trigger);
                     edit.visibility(i32::from(slot.raw()), enabled, victory.local == Some(slot));

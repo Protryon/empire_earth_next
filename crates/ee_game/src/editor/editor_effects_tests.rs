@@ -1,6 +1,6 @@
 //! Unit tests of the effect types (`editor_effects*.rs`) over a recording host: no game, data or window.
 
-use std::sync::atomic::Ordering;
+use ee_sim::scenario::kinds::{ComputerAction, EffectKind, GameAction, PlayerAction};
 
 use ee_sim::scenario::fields::EeScenarioEffectFields;
 
@@ -105,7 +105,7 @@ fn no_effect_never_touches_form_controls() {
     let (mut m, mut e) = (Mock::default(), EeScenarioEffectFields::default());
     let types = run(&mut m, &mut e, EffectTypes::new);
     m.log.clear();
-    run(&mut m, &mut e, |c| types.call(c, 0, DetailEvent::Show, sim_world));
+    run(&mut m, &mut e, |c| types.call(c, Some(EffectKind::None), DetailEvent::Show, sim_world));
     assert!(m.log.is_empty());
 }
 
@@ -116,15 +116,15 @@ fn trigger_store_keeps_fields_without_a_selection() {
         (Mock::default(), EeScenarioEffectFields { mTrigger: 7, mTriggerState: 2, ..Default::default() });
     let types = run(&mut m, &mut e, EffectTypes::new);
     run(&mut m, &mut e, |c| {
-        types.call(c, 3, DetailEvent::Show, sim_world);
+        types.call(c, Some(EffectKind::Trigger), DetailEvent::Show, sim_world);
         c.select_target(0, 4);
     });
-    run(&mut m, &mut e, |c| types.call(c, 3, DetailEvent::Store, sim_world));
+    run(&mut m, &mut e, |c| types.call(c, Some(EffectKind::Trigger), DetailEvent::Store, sim_world));
     // The mock has four entries, so line four is invalid and neither field should change.
     assert_eq!((e.mTrigger, e.mTriggerState), (7, 2));
     run(&mut m, &mut e, |c| {
         c.select_target(0, 3);
-        types.call(c, 3, DetailEvent::Store, sim_world);
+        types.call(c, Some(EffectKind::Trigger), DetailEvent::Store, sim_world);
     });
     assert_eq!((e.mTrigger, e.mTriggerState), (3, 2));
 }
@@ -145,8 +145,8 @@ fn player_diplomacy_names_both_players_and_the_stance() {
         c.set_player(1, 8);
         c.show_choice(5, [435.0, 713.0], 100, vec![b"Allied".to_vec(), b"Enemy".to_vec()]);
     });
-    types.player.family.current.store(3, Ordering::Relaxed);
-    run(&mut m, &mut e, |c| types.call(c, 2, DetailEvent::UpdateName, sim_world));
+    types.player.action.set(Some(PlayerAction::Diplomacy));
+    run(&mut m, &mut e, |c| types.call(c, Some(EffectKind::Player), DetailEvent::UpdateName, sim_world));
     let first = IDS_TRIGGER_PLAYER_EFFECT_FIRST + 3;
     let want = format!("<S{first} S{} F{}:2 Allied>", 2 + IDS_TRIGGER_PLAYER_FIRST, IDS_TRIGGER_PLAYER);
     assert_eq!(m.text(RecordText::EffectName, sim_world), want.as_bytes());
@@ -159,8 +159,8 @@ fn a_named_effect_is_not_renamed() {
     let (mut m, mut e) = (Mock::default(), EeScenarioEffectFields::default());
     let types = run(&mut m, &mut e, EffectTypes::new);
     m.set(RecordText::EffectName, b"Mine", sim_world);
-    for ty in 1..=6 {
-        run(&mut m, &mut e, |c| types.call(c, ty, DetailEvent::UpdateName, sim_world));
+    for &kind in EffectKind::ALL {
+        run(&mut m, &mut e, |c| types.call(c, Some(kind), DetailEvent::UpdateName, sim_world));
     }
     assert_eq!(m.text(RecordText::EffectName, sim_world), b"Mine");
     assert!(m.model.lock().trigger_draft.name.is_empty());
@@ -172,14 +172,14 @@ fn task_area_lists_the_actions_then_the_calamities() {
     let (mut m, mut e) =
         (Mock::default(), EeScenarioEffectFields { mObjectAction: 6, mTaskAction: 18, ..Default::default() });
     let types = run(&mut m, &mut e, EffectTypes::new);
-    run(&mut m, &mut e, |c| types.call(c, 1, DetailEvent::Load, sim_world));
+    run(&mut m, &mut e, |c| types.call(c, Some(EffectKind::Object), DetailEvent::Load, sim_world));
     let mut want: Vec<i32> = (IDS_NORMAL..=IDS_TRIGGER_GARRISON).map(|id| (id - 0x72bf) as i32).collect();
     want.extend([16, 18]);
     assert_eq!(types.object.to_area.snapshot(), want);
     // the stored action 18 (the calamity class 2, id 12) is the last line
     assert_eq!(m.model.lock().trigger_draft.effect_choices[4].selected, Some(want.len() as u32 - 1));
     m.model.lock().trigger_draft.effect_choices[4].select(0);
-    run(&mut m, &mut e, |c| types.call(c, 1, DetailEvent::Store, sim_world));
+    run(&mut m, &mut e, |c| types.call(c, Some(EffectKind::Object), DetailEvent::Store, sim_world));
     assert_eq!(e.mTaskAction, want[0] as u32);
 }
 
@@ -224,7 +224,7 @@ fn attribute_ranges_hide_an_empty_range_and_scale_the_float() {
     let n = m.log.len();
     run(&mut m, &mut e, |c| ai.show_ranges(c, u32::MAX, sim_world));
     assert_eq!(m.log.len(), n);
-    ai.family.current.store(5, Ordering::Relaxed);
+    ai.action.set(Some(ComputerAction::Variable));
     run(&mut m, &mut e, |c| ai.call(c, DetailEvent::Hide, sim_world));
     assert_eq!(m.model.lock().trigger_draft.effect_help, Default::default());
 }
@@ -236,7 +236,7 @@ fn loading_stance_selects_the_line_without_a_toolkit_event() {
         (Mock::default(), EeScenarioEffectFields { mStance: 2, mObjectAction: 7, ..Default::default() });
     let types = run(&mut m, &mut e, EffectTypes::new);
     m.log.clear();
-    run(&mut m, &mut e, |c| types.call(c, 1, DetailEvent::Load, sim_world));
+    run(&mut m, &mut e, |c| types.call(c, Some(EffectKind::Object), DetailEvent::Load, sim_world));
     let draft = &m.model.lock().trigger_draft;
     assert_eq!(draft.effect_choices[5].selected, Some(2));
     assert_eq!(draft.effect_choices[5].lines.len(), (IDS_AGGRESSIVE - IDS_TRIGGER_UNIT_BEHAVIOR_FIRST + 1) as usize);
@@ -247,13 +247,13 @@ fn the_action_menu_loads_and_stores_the_selected_family_action() {
     let sim_world = &mut ee_sim::World::new();
     let (mut m, mut e) = (Mock::default(), EeScenarioEffectFields { mGameAction: 6, ..Default::default() });
     let types = run(&mut m, &mut e, EffectTypes::new);
-    run(&mut m, &mut e, |c| types.call(c, 5, DetailEvent::Show, sim_world));
-    run(&mut m, &mut e, |c| types.call(c, 5, DetailEvent::Load, sim_world));
-    assert_eq!(types.game.family.current.load(Ordering::Relaxed), 6);
+    run(&mut m, &mut e, |c| types.call(c, Some(EffectKind::Game), DetailEvent::Show, sim_world));
+    run(&mut m, &mut e, |c| types.call(c, Some(EffectKind::Game), DetailEvent::Load, sim_world));
+    assert_eq!(types.game.action.get(), Some(GameAction::AmbientWeather));
     assert_eq!(m.model.lock().trigger_draft.effect_choices[0].selected, Some(6));
     m.model.lock().trigger_draft.effect_choices[0].select(1);
-    run(&mut m, &mut e, |c| types.call(c, 5, DetailEvent::Store, sim_world));
-    assert_eq!((e.mGameAction, types.game.family.current.load(Ordering::Relaxed)), (1, 1));
+    run(&mut m, &mut e, |c| types.call(c, Some(EffectKind::Game), DetailEvent::Store, sim_world));
+    assert_eq!((e.mGameAction, types.game.action.get()), (1, Some(GameAction::DayNightCycle)));
 }
 
 #[test]
@@ -262,13 +262,13 @@ fn civilization_points_round_trip_through_the_effect_draft() {
     let (mut m, mut e) = (Mock::default(), EeScenarioEffectFields::default());
     let types = run(&mut m, &mut e, EffectTypes::new);
     e.mPlayerAction = 6;
-    run(&mut m, &mut e, |c| types.call(c, 2, DetailEvent::Show, sim_world));
-    run(&mut m, &mut e, |c| types.call(c, 2, DetailEvent::Load, sim_world));
+    run(&mut m, &mut e, |c| types.call(c, Some(EffectKind::Player), DetailEvent::Show, sim_world));
+    run(&mut m, &mut e, |c| types.call(c, Some(EffectKind::Player), DetailEvent::Load, sim_world));
     m.model.lock().trigger_draft.effect_amount.text = "300".into();
-    run(&mut m, &mut e, |c| types.call(c, 2, DetailEvent::Store, sim_world));
+    run(&mut m, &mut e, |c| types.call(c, Some(EffectKind::Player), DetailEvent::Store, sim_world));
     assert_eq!(e.mCivPoints, 300);
     m.model.lock().trigger_draft.effect_amount.text = "".into();
-    run(&mut m, &mut e, |c| types.call(c, 2, DetailEvent::Load, sim_world));
+    run(&mut m, &mut e, |c| types.call(c, Some(EffectKind::Player), DetailEvent::Load, sim_world));
     assert_eq!(m.model.lock().trigger_draft.effect_amount.value(), 300);
 }
 
@@ -278,18 +278,18 @@ fn ambient_weather_uses_the_draft_through_store_hide_and_load() {
     let (mut m, mut e) = (Mock::default(), EeScenarioEffectFields::default());
     let types = run(&mut m, &mut e, EffectTypes::new);
     e.mGameAction = 6;
-    run(&mut m, &mut e, |c| types.call(c, 5, DetailEvent::Show, sim_world));
-    run(&mut m, &mut e, |c| types.call(c, 5, DetailEvent::Show, sim_world));
-    run(&mut m, &mut e, |c| types.call(c, 5, DetailEvent::Load, sim_world));
+    run(&mut m, &mut e, |c| types.call(c, Some(EffectKind::Game), DetailEvent::Show, sim_world));
+    run(&mut m, &mut e, |c| types.call(c, Some(EffectKind::Game), DetailEvent::Show, sim_world));
+    run(&mut m, &mut e, |c| types.call(c, Some(EffectKind::Game), DetailEvent::Load, sim_world));
     assert_eq!(m.model.lock().trigger_draft.effect_checks[0].bounds, Some([220, 666, 419, 685]));
     m.model.lock().trigger_draft.effect_checks[0].checked = true;
-    run(&mut m, &mut e, |c| types.call(c, 5, DetailEvent::Store, sim_world));
+    run(&mut m, &mut e, |c| types.call(c, Some(EffectKind::Game), DetailEvent::Store, sim_world));
     assert!(e.mIsOn);
-    run(&mut m, &mut e, |c| types.call(c, 5, DetailEvent::Hide, sim_world));
+    run(&mut m, &mut e, |c| types.call(c, Some(EffectKind::Game), DetailEvent::Hide, sim_world));
     assert!(m.model.lock().trigger_draft.effect_checks[0].bounds.is_none());
     m.model.lock().trigger_draft.effect_checks[0].checked = false;
-    run(&mut m, &mut e, |c| types.call(c, 5, DetailEvent::Show, sim_world));
-    run(&mut m, &mut e, |c| types.call(c, 5, DetailEvent::Load, sim_world));
+    run(&mut m, &mut e, |c| types.call(c, Some(EffectKind::Game), DetailEvent::Show, sim_world));
+    run(&mut m, &mut e, |c| types.call(c, Some(EffectKind::Game), DetailEvent::Load, sim_world));
     assert!(m.model.lock().trigger_draft.effect_checks[0].checked);
 }
 
@@ -375,18 +375,18 @@ fn military_group_round_trips_object_ids_through_the_effect_host() {
     Edit::Objects(&[2]).apply(sim_world.scenario_mut(), id).unwrap();
     let mut e = EeScenarioEffectFields { mAIAction: 1, ..Default::default() };
     let types = run(&mut m, &mut e, EffectTypes::new);
-    run(&mut m, &mut e, |c| types.call(c, 6, DetailEvent::Show, sim_world));
-    run(&mut m, &mut e, |c| types.call(c, 6, DetailEvent::Load, sim_world));
+    run(&mut m, &mut e, |c| types.call(c, Some(EffectKind::Computer), DetailEvent::Show, sim_world));
+    run(&mut m, &mut e, |c| types.call(c, Some(EffectKind::Computer), DetailEvent::Load, sim_world));
     {
         let group = &mut m.model.lock().trigger_draft.military;
         assert_eq!(group.lines(0), ["Target 1", "Target 3"]);
         group.move_line(0, 1);
         group.move_line(1, 0);
     }
-    run(&mut m, &mut e, |c| types.call(c, 6, DetailEvent::Store, sim_world));
+    run(&mut m, &mut e, |c| types.call(c, Some(EffectKind::Computer), DetailEvent::Store, sim_world));
     assert_eq!(sim_world.scenario().element(id).unwrap().as_effect().unwrap().mObjects.items, [3]);
     m.model.lock().trigger_draft.military = Default::default();
-    run(&mut m, &mut e, |c| types.call(c, 6, DetailEvent::Load, sim_world));
+    run(&mut m, &mut e, |c| types.call(c, Some(EffectKind::Computer), DetailEvent::Load, sim_world));
     assert_eq!(m.model.lock().trigger_draft.military.lines(1), ["Target 3"]);
 }
 

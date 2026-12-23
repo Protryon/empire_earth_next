@@ -4,23 +4,17 @@
 
 #![allow(clippy::unnecessary_cast, clippy::collapsible_match)]
 
+use crate::scenario::calamity_effects::CalamityIndex;
 use crate::scenario::effect::*;
 use crate::scenario::effect_types::{LoadKind, TaskTarget};
 use crate::scenario::fields::EeScenarioEffectFields;
 use crate::scenario::group_orders::{GroupFinish, TaskBatch, TaskDestination};
 use crate::scenario::host::ScenarioRead;
 use crate::scenario::host::*;
+use crate::scenario::kinds::TaskAction;
 use crate::scenario::transport_orders::LoadPreparation;
 use crate::tech::calamity_class::{EE_CALAMITY_TARGET_LOCATION, EE_CALAMITY_TARGET_UNIT};
 
-const TASK_NORMAL: u32 = 0;
-const TASK_PATROL: u32 = 1;
-const TASK_ATTACK_MOVE: u32 = 2;
-const TASK_LOAD: u32 = 3;
-const TASK_UNLOAD: u32 = 4;
-const TASK_GARRISON: u32 = 5;
-/// `kSMTaskActionCalamityBase`: above it, calamity `mTaskAction - 6`.
-const TASK_CALAMITY_BASE: u32 = 6;
 /// No tile (`-10000`).
 const OFF: i64 = -10000;
 
@@ -100,7 +94,7 @@ pub fn task_units_to_object<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields
         return;
     }
     evaluate(h, task, sim_world);
-    let ta = e.mTaskAction;
+    let action = e.task();
     let TaskBatch { sources, targets } = h.prepare_task(object, TaskDestination::Object(task), sim_world);
     if sources.is_empty() || targets.is_empty() {
         return;
@@ -110,7 +104,7 @@ pub fn task_units_to_object<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields
     for (s, &id) in sources.iter().enumerate() {
         buckets[s % pairs].push(id);
     }
-    let normal = ta == TASK_NORMAL;
+    let normal = action == TaskAction::Normal;
     for (t, &target) in targets.iter().take(pairs).enumerate() {
         let (tx, ty) = tile(h, target, sim_world);
         if tx == OFF || ty == OFF {
@@ -122,10 +116,9 @@ pub fn task_units_to_object<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields
                 continue;
             }
             let p = p as u32;
-            let spell =
-                (ta > TASK_CALAMITY_BASE).then(|| super::calamity_effects::CalamityIndex(ta - TASK_CALAMITY_BASE));
+            let spell = calamity(action);
             h.task_group(p, units, true, spell, sim_world);
-            let next = object_order(h, ta, p, target, (tx, ty), sim_world);
+            let next = object_order(h, action, p, target, (tx, ty), sim_world);
             if let Next::Done = next {
                 continue;
             }
@@ -137,11 +130,15 @@ pub fn task_units_to_object<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields
             let (x, y) = (x as i32 as f32, y as i32 as f32);
             h.group_keep_mobile(sim_world);
             let Some(first) = h.group_slot(0, sim_world).id else { continue };
-            match ta {
-                TASK_PATROL => {
+            match action {
+                TaskAction::Patrol => {
                     h.group_patrol_to(p, x, y, false, sim_world);
                 }
-                TASK_NORMAL | TASK_ATTACK_MOVE | TASK_LOAD | TASK_UNLOAD | TASK_GARRISON => {
+                TaskAction::Normal
+                | TaskAction::AttackMove
+                | TaskAction::Load
+                | TaskAction::Unload
+                | TaskAction::Garrison => {
                     if idle_aircraft(&unit(h, i64::from(first), sim_world)) {
                         for_group(
                             h,
@@ -159,28 +156,34 @@ pub fn task_units_to_object<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields
                         h.group_move(x, y, normal, sim_world);
                     }
                 }
-                _ => {}
+                TaskAction::NoCalamity | TaskAction::Calamity(_) => {}
             }
         }
+    }
+}
+
+/// The calamity a task casts.
+fn calamity(action: TaskAction) -> Option<CalamityIndex> {
+    match action {
+        TaskAction::Calamity(index) => Some(CalamityIndex(index)),
+        _ => None,
     }
 }
 
 /// The order of one player's group against `target` before any move: `Move` when it falls to the move.
 fn object_order<H: EffectHost>(
     h: &mut H,
-    ta: u32,
+    action: TaskAction,
     p: u32,
     target: i64,
     (tx, ty): (i64, i64),
     sim_world: &mut crate::World,
 ) -> Next {
-    if ta == TASK_ATTACK_MOVE || ta == TASK_PATROL {
+    if matches!(action, TaskAction::AttackMove | TaskAction::Patrol) {
         return Next::Move;
     }
-    if ta > TASK_CALAMITY_BASE {
-        if h.task_calamity_target(super::calamity_effects::CalamityIndex(ta - TASK_CALAMITY_BASE), sim_world)
-            != Some(EE_CALAMITY_TARGET_UNIT)
-        {
+    if let Some(calamity) = calamity(action) {
+        if h.task_calamity_target(calamity, sim_world) != Some(EE_CALAMITY_TARGET_UNIT) {
             return Next::Done;
         }
         cast_group(h, p, TaskTarget::Unit(target as u32), sim_world);
@@ -199,7 +202,7 @@ fn object_order<H: EffectHost>(
             i64::from(unit(h, i64::from(id), sim_world).category) != EE_SCENARIO_K_CATEGORY_NAVAL_CITIZEN
         })
     {
-        if ta != TASK_NORMAL {
+        if action != TaskAction::Normal {
             return Next::Move;
         }
         h.group_attack(target as u32, sim_world);
@@ -221,7 +224,7 @@ fn object_order<H: EffectHost>(
     if target_player != me {
         return Next::Move;
     }
-    if ta == TASK_GARRISON && target_complex && unit(h, target, sim_world).garrison > 0 {
+    if action == TaskAction::Garrison && target_complex && unit(h, target, sim_world).garrison > 0 {
         h.group_spread(tx as i32, ty as i32, sim_world);
         let prepared = h.prepare_load_goal(LoadKind::Garrison, target as u32, sim_world);
         if prepared == LoadPreparation::Empty {
@@ -246,7 +249,7 @@ fn object_order<H: EffectHost>(
         }
         return Next::Done;
     }
-    if ta == TASK_LOAD && target_complex {
+    if action == TaskAction::Load && target_complex {
         let prepared = h.prepare_load_goal(LoadKind::Transport, target as u32, sim_world);
         if prepared == LoadPreparation::NotTransport {
             return Next::Move;
@@ -318,8 +321,8 @@ pub fn task_units_to_area<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields, 
         evaluate(h, object, sim_world);
         let moving = h.prepare_task(object, TaskDestination::Area { unset }, sim_world);
         let per = by_player(h, &moving.sources, sim_world);
-        let ta = e.mTaskAction;
-        let normal = ta == TASK_NORMAL;
+        let action = e.task();
+        let normal = action == TaskAction::Normal;
         let (tx, ty) = target;
         let (ix, iy) = (tx as i64 as i32, ty as i64 as i32);
         for (p, units) in per.iter().enumerate() {
@@ -330,8 +333,7 @@ pub fn task_units_to_area<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields, 
                 continue;
             }
             let p = p as u32;
-            let spell =
-                (ta > TASK_CALAMITY_BASE).then(|| super::calamity_effects::CalamityIndex(ta - TASK_CALAMITY_BASE));
+            let spell = calamity(action);
             h.task_group(p, units, false, spell, sim_world);
             h.group_keep_mobile(sim_world);
             let first = h.group_slot(0, sim_world);
@@ -339,8 +341,8 @@ pub fn task_units_to_area<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields, 
                 continue;
             }
             let first = first.id.map_or(-1, i64::from);
-            match ta {
-                TASK_NORMAL | TASK_ATTACK_MOVE => {
+            match action {
+                TaskAction::Normal | TaskAction::AttackMove => {
                     if idle_aircraft(&unit(h, first, sim_world)) {
                         for_group(
                             h,
@@ -353,10 +355,10 @@ pub fn task_units_to_area<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields, 
                         h.group_move(tx, ty, normal, sim_world);
                     }
                 }
-                TASK_PATROL => {
+                TaskAction::Patrol => {
                     h.group_patrol_to(p, tx, ty, true, sim_world);
                 }
-                TASK_UNLOAD => {
+                TaskAction::Unload => {
                     for_group(
                         h,
                         |h, id, sim_world| {
@@ -365,16 +367,12 @@ pub fn task_units_to_area<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields, 
                         sim_world,
                     );
                 }
-                _ if ta > TASK_CALAMITY_BASE => {
-                    if h.task_calamity_target(
-                        super::calamity_effects::CalamityIndex(ta - TASK_CALAMITY_BASE),
-                        sim_world,
-                    ) == Some(EE_CALAMITY_TARGET_LOCATION)
-                    {
+                TaskAction::Calamity(index) => {
+                    if h.task_calamity_target(CalamityIndex(index), sim_world) == Some(EE_CALAMITY_TARGET_LOCATION) {
                         cast_group(h, p, TaskTarget::Tile(ix, iy), sim_world);
                     }
                 }
-                _ => {}
+                TaskAction::Load | TaskAction::Garrison | TaskAction::NoCalamity => {}
             }
         }
     }

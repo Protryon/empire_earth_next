@@ -4,6 +4,7 @@
 
 use crate::scenario::fields::*;
 use crate::scenario::ftol;
+use crate::scenario::kinds::{EffectAction, MediaKind, PlayerAction};
 use crate::scenario::stream::{EeScenarioEntry, Seq, Stream};
 use crate::scenario::trigger_members::TriggerList;
 use ee_base::fs::ResultCode as _;
@@ -50,10 +51,11 @@ pub fn effect_load<S: Stream>(s: &mut S, f: &mut EeScenarioEffectFields, major: 
     q.ulong(&mut f.mMediaAction);
     q.ulong(&mut f.mULF4);
     q.ulong(&mut f.mPlayerAction);
-    if f.mPlayerAction >= EE_SCENARIO_PLAYER_ACTION_TOTAL {
+    // a later player action moves down by 2, then to Victory (0)
+    if f.mPlayerAction >= PlayerAction::ALL.len() as u32 {
         f.mPlayerAction -= 2;
     }
-    if f.mPlayerAction >= EE_SCENARIO_PLAYER_ACTION_TOTAL {
+    if f.mPlayerAction >= PlayerAction::ALL.len() as u32 {
         f.mPlayerAction = 0;
     }
     q.ulong(&mut f.mTriggerState);
@@ -563,20 +565,16 @@ pub struct MessageNumbers {
     pub cinematic: bool,
 }
 
-/// Scans a saved `PS_TAG_SCENARIO` chunk's payload directly into `(mType, mMediaAction, mFileName)` tuples for every
-/// effect in the scenario, without allocating or mutating [`crate::World`] or [`crate::scenario::store::ScenarioStore`].
-pub fn scan_manager_effects(
-    file: &mut dyn ee_base::fs::FsFile,
-    major: u32,
-    minor: u32,
-) -> Result<Vec<(i32, i32, Vec<u8>)>, i32> {
+/// The sound file names of a saved `PS_TAG_SCENARIO` chunk's effects that play a sound or send a dialogue, in the
+/// file's order, without allocating or mutating [`crate::World`] or [`crate::scenario::store::ScenarioStore`].
+pub fn scan_effect_sounds(file: &mut dyn ee_base::fs::FsFile, major: u32, minor: u32) -> Result<Vec<Vec<u8>>, i32> {
     struct FileScan<'a> {
         file: &'a mut dyn ee_base::fs::FsFile,
         major: u32,
         minor: u32,
         reading_effect: bool,
         file_name: Vec<u8>,
-        effects: Vec<(i32, i32, Vec<u8>)>,
+        sounds: Vec<Vec<u8>>,
     }
 
     impl Stream for FileScan<'_> {
@@ -652,8 +650,10 @@ pub fn scan_manager_effects(
                     let mut f = effect_defaults();
                     let r = effect_load(self, &mut f, self.major, self.minor);
                     self.reading_effect = false;
-                    if r == 0 {
-                        self.effects.push((f.mType as i32, f.mMediaAction as i32, std::mem::take(&mut self.file_name)));
+                    let sound =
+                        matches!(f.action(), Some(EffectAction::Media(MediaKind::PlaySound | MediaKind::SendDialogue)));
+                    if r == 0 && sound {
+                        self.sounds.push(std::mem::take(&mut self.file_name));
                     }
                     r
                 }
@@ -679,11 +679,11 @@ pub fn scan_manager_effects(
         }
     }
 
-    let mut scan = FileScan { file, major, minor, reading_effect: false, file_name: Vec::new(), effects: Vec::new() };
+    let mut scan = FileScan { file, major, minor, reading_effect: false, file_name: Vec::new(), sounds: Vec::new() };
     let mut mgr_fields = crate::scenario::manager::EeScenarioManagerFields::default();
     let r = crate::scenario::manager::load(&mut scan, &mut mgr_fields, minor, None);
     if r == 0 {
-        Ok(scan.effects)
+        Ok(scan.sounds)
     } else {
         Err(r)
     }
@@ -912,7 +912,7 @@ mod tests {
     }
 
     #[test]
-    fn scan_manager_effects_reads_effect_media_without_touching_world() {
+    fn the_scan_gives_the_files_of_the_effects_that_play_a_sound() {
         use ee_base::fs::{FsWrite, MemoryBuffer};
 
         struct MemWriter<'a> {
@@ -963,16 +963,21 @@ mod tests {
 
         let mut mem = MemoryBuffer::new(1024, true, 1);
         let write_u32 = |m: &mut MemoryBuffer, v: u32| assert_eq!(m.write_u32(v), Ok(()));
-        // 0 triggers, 0 conditions, 1 effect (`mType = 2`, `mMediaAction = 0`, `mFileName = "horn.wav"`)
+        // no triggers or conditions; a player's effect has the media action 0 too, but plays nothing
+        let effects: [(EffectAction, &[u8]); 4] = [
+            (EffectAction::Player(PlayerAction::Victory), b"unused.wav"),
+            (EffectAction::Media(MediaKind::PlaySound), b"horn.wav"),
+            (EffectAction::Media(MediaKind::ChangeText), b"text.wav"),
+            (EffectAction::Media(MediaKind::SendDialogue), b"speech.mp3"),
+        ];
         write_u32(&mut mem, 0);
         write_u32(&mut mem, 0);
-        write_u32(&mut mem, 1);
-        {
+        write_u32(&mut mem, effects.len() as u32);
+        for (action, sound) in effects {
             let mut eff = effect_defaults();
-            eff.mType = 2;
-            eff.mMediaAction = 0;
+            eff.set_action(action);
             let mut strings = vec![Vec::new(); 8];
-            strings[EE_SCENARIO_EFFECT_FILE_NAME as usize] = b"horn.wav".to_vec();
+            strings[EE_SCENARIO_EFFECT_FILE_NAME as usize] = sound.to_vec();
             let mut w = MemWriter { mem: &mut mem, strings };
             assert_eq!(effect_save(&mut w, &eff, 1, 0x2a), 0);
         }
@@ -1003,7 +1008,7 @@ mod tests {
         }
         assert_eq!(mem.set_position(0, 0), Ok(()));
 
-        let scanned = scan_manager_effects(&mut mem, 1, 0x2a).expect("valid scenario chunk");
-        assert_eq!(scanned, vec![(2, 0, b"horn.wav".to_vec())]);
+        let scanned = scan_effect_sounds(&mut mem, 1, 0x2a).expect("valid scenario chunk");
+        assert_eq!(scanned, [b"horn.wav".to_vec(), b"speech.mp3".to_vec()]);
     }
 }

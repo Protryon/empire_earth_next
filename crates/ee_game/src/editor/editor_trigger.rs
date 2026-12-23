@@ -6,6 +6,7 @@
 
 use std::sync::atomic::{AtomicI32, Ordering};
 
+use ee_sim::scenario::kinds::Join;
 use ee_sim::scenario::trigger_members::TriggerList;
 
 use crate::editor::editor_effects::ListEdit;
@@ -25,7 +26,7 @@ pub struct TriggerSettings {
 pub struct ConditionClause {
     pub negated: bool,
     pub condition: u32,
-    pub operator: i32,
+    pub operator: Join,
 }
 
 /// One of a trigger's effects: the scenario's effect `effect` after `delay` seconds.
@@ -33,7 +34,7 @@ pub struct ConditionClause {
 pub struct EffectClause {
     pub delay: i32,
     pub effect: u32,
-    pub operator: i32,
+    pub operator: Join,
 }
 
 /// A trigger as the scenario holds it.
@@ -72,16 +73,11 @@ pub trait TriggerPageHost {
         &mut self,
         trigger: u32,
         clause: (TriggerList, usize),
-        operator: i32,
+        operator: Join,
         sim_world: &mut ee_sim::World,
     );
     fn delete_clause(&mut self, trigger: u32, clause: (TriggerList, usize), sim_world: &mut ee_sim::World);
 }
-
-/// `kSMTriggerOperatorEnd`, `And`, `Or`.
-pub const EE_SCREENS_SETR_END: i32 = 0;
-pub const EE_SCREENS_SETR_AND: i32 = 1;
-pub const EE_SCREENS_SETR_OR: i32 = 2;
 
 // ---- the language's strings (`ee/EEStringIDs.h`; the host `static_assert`s them)
 
@@ -109,7 +105,7 @@ pub struct TriggerRow {
     pub negated: bool,
     pub delay: std::sync::Arc<str>,
     pub target: u32,
-    pub operator: i32,
+    pub operator: Join,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -125,7 +121,7 @@ pub enum ClauseEdit {
     Negate(usize, bool),
     Delay(usize, String),
     Select(u32, u32),
-    Operator(u32, i32),
+    Operator(u32, Join),
 }
 
 impl TriggerRows {
@@ -142,7 +138,7 @@ impl TriggerRows {
                     0x9d6 | 0x9d7 => &mut self.effects,
                     _ => return None,
                 };
-                rows[slot].operator = operator.clamp(0, 2);
+                rows[slot].operator = operator;
                 return Some(StatementAction::Operator(control));
             }
             ClauseEdit::Select(control, line) => {
@@ -152,8 +148,9 @@ impl TriggerRows {
                         self.conditions[slot].target = line
                     }
                     0x9d4 | 0x9d5 if (line as usize) < self.effect_names.len() => self.effects[slot].target = line,
-                    0x9d0 | 0x9d1 | 0x9d6 | 0x9d7 if line < 2 => {
-                        return self.edit(ClauseEdit::Operator(control, line as i32 + 1));
+                    0x9d0 | 0x9d1 | 0x9d6 | 0x9d7 => {
+                        let operator = [Join::And, Join::Or].get(line as usize)?;
+                        return self.edit(ClauseEdit::Operator(control, *operator));
                     }
                     _ => {}
                 }
@@ -522,11 +519,11 @@ mod tests {
             let operator = self.stored.effects[index].operator;
             self.stored.effects[index] = EffectClause { operator, ..clause };
         }
-        fn set_operator(&mut self, _: u32, (list, index): (TriggerList, usize), operator: i32, _: &mut ee_sim::World) {
+        fn set_operator(&mut self, _: u32, (list, index): (TriggerList, usize), operator: Join, _: &mut ee_sim::World) {
             assert_eq!(list, TriggerList::Conditions);
             let list = &mut self.stored.conditions;
             list[index].operator = operator;
-            if index + 1 == list.len() && operator != EE_SCREENS_SETR_END {
+            if index + 1 == list.len() && operator != Join::End {
                 list.push(ConditionClause::default());
             }
         }
@@ -542,11 +539,11 @@ mod tests {
         }
     }
 
-    fn condition(negated: bool, condition: u32, operator: i32) -> ConditionClause {
+    fn condition(negated: bool, condition: u32, operator: Join) -> ConditionClause {
         ConditionClause { negated, condition, operator }
     }
 
-    fn effect(delay: i32, effect: u32, operator: i32) -> EffectClause {
+    fn effect(delay: i32, effect: u32, operator: Join) -> EffectClause {
         EffectClause { delay, effect, operator }
     }
 
@@ -569,7 +566,7 @@ mod tests {
         rows.edit(ClauseEdit::Select(0x9ce, 9));
         assert_eq!(rows.conditions[0].target, 1);
         assert_eq!(rows.edit(ClauseEdit::Select(0x9d7, 1)), Some(StatementAction::Operator(0x9d7)));
-        assert_eq!(rows.effects[1].operator, EE_SCREENS_SETR_OR);
+        assert_eq!(rows.effects[1].operator, Join::Or);
     }
 
     #[test]
@@ -585,15 +582,15 @@ mod tests {
     fn load_shows_the_rows_and_store_writes_them_back() {
         let sim_world = &mut ee_sim::World::new();
         let (mut h, t, _) = made();
-        h.stored.conditions = vec![condition(true, 4, 1), condition(false, 2, 0)];
-        h.stored.effects = vec![effect(30, 7, 0)];
+        h.stored.conditions = vec![condition(true, 4, Join::And), condition(false, 2, Join::End)];
+        h.stored.effects = vec![effect(30, 7, Join::End)];
         h.stored.settings.duration = 12;
         t.load(&mut h, 0, sim_world);
         let rows = t.model.lock().trigger_rows.clone();
         assert!(rows.conditions[0].negated);
         assert_eq!(rows.conditions[0].target, 4);
-        assert_eq!(rows.conditions[0].operator, EE_SCREENS_SETR_AND);
-        assert_eq!(rows.conditions[1].operator, EE_SCREENS_SETR_END);
+        assert_eq!(rows.conditions[0].operator, Join::And);
+        assert_eq!(rows.conditions[1].operator, Join::End);
         assert_eq!(&*rows.effects[0].delay, "30");
         assert!(t.model.lock().trigger_options.timer);
         assert_eq!(t.model.lock().trigger_options.seconds(), 12);
@@ -606,8 +603,8 @@ mod tests {
         t.model.lock().trigger_options.timer = false;
         t.model.lock().trigger_options.cinematic = true;
         t.store(&mut h, 0, sim_world);
-        assert_eq!(h.stored.conditions[1], condition(true, 9, 0));
-        assert_eq!(h.stored.effects[0], effect(45, 7, 0));
+        assert_eq!(h.stored.conditions[1], condition(true, 9, Join::End));
+        assert_eq!(h.stored.effects[0], effect(45, 7, Join::End));
         assert_eq!(h.stored.settings, TriggerSettings { cinematic: true, ..Default::default() });
     }
 
@@ -626,13 +623,13 @@ mod tests {
     fn a_second_rows_operator_steps_on_and_a_removal_steps_back() {
         let sim_world = &mut ee_sim::World::new();
         let (mut h, t, _) = made();
-        h.stored.conditions = vec![condition(false, 1, 1), condition(false, 2, 0)];
-        h.stored.effects = vec![effect(0, 3, 0)];
+        h.stored.conditions = vec![condition(false, 1, Join::And), condition(false, 2, Join::End)];
+        h.stored.effects = vec![effect(0, 3, Join::End)];
         t.load(&mut h, 0, sim_world);
         t.model.lock().trigger_rows.edit(ClauseEdit::Select(0x9d1, 1));
         t.change_operator(&mut h, 0, EE_SCREENS_SETR_SECOND_CONDITION_OPERATOR, sim_world);
         assert_eq!(h.stored.conditions.len(), 3);
-        assert_eq!(h.stored.conditions[1].operator, 2);
+        assert_eq!(h.stored.conditions[1].operator, Join::Or);
         assert_eq!(t.first_condition.load(Ordering::Relaxed), 1);
         assert_eq!(t.model.lock().trigger_statement.unwrap().conditions, ClauseWindow { first: 1, count: 3 });
         t.remove_entry(&mut h, 0, EE_SCREENS_SETR_REMOVE_SECOND_CONDITION, sim_world);

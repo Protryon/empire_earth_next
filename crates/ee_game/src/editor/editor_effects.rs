@@ -13,13 +13,11 @@
 // the entry's `c_ulong`/`c_long` fields are 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use std::sync::{
-    atomic::{AtomicU32, Ordering},
-    Mutex,
-};
+use std::sync::Mutex;
 
 pub(crate) use ee_render::gestate::TextAlignment;
 use ee_sim::scenario::fields::EeScenarioEffectFields;
+use ee_sim::scenario::kinds::EffectKind;
 
 pub(crate) use crate::editor::editor_tscreen::sliders::Role as SliderRole;
 
@@ -581,8 +579,10 @@ pub(crate) fn rename<H: DetailHost + ?Sized>(c: &mut Fx<H>, name: &[u8], sim_wor
     c.set_name_box(name);
 }
 
-/// `"<" + first word of the string id + ">"` (the media, game and AI types' names).
-pub(crate) fn rename_by_action<H: DetailHost + ?Sized>(c: &mut Fx<H>, id: u32, sim_world: &mut ee_sim::World) {
+/// `"<" + first word of the action's string + ">"` (the media, game and AI types' names); an unknown action gives no
+/// name.
+pub(crate) fn rename_by_action<H: DetailHost + ?Sized>(c: &mut Fx<H>, id: Option<u32>, sim_world: &mut ee_sim::World) {
+    let Some(id) = id else { return };
     if default_named(c, sim_world) {
         let s = c.string(id, sim_world);
         let mut name = b"<".to_vec();
@@ -607,10 +607,29 @@ pub(crate) fn player_name<H: DetailHost + ?Sized, F>(
 
 // ---- the effect types
 
-/// The currently loaded action within one family.
-#[derive(Debug, Default)]
-pub struct Family {
-    pub current: AtomicU32,
+/// The kind a page shows now: none for a number that no version of the game knew, which shows no fields and stays
+/// in the entry.
+#[derive(Debug)]
+pub struct Shown<K>(Mutex<Option<K>>);
+
+impl<K: Copy + Default> Default for Shown<K> {
+    fn default() -> Self {
+        Self::new(K::default())
+    }
+}
+
+impl<K: Copy> Shown<K> {
+    pub fn new(kind: K) -> Self {
+        Self(Mutex::new(Some(kind)))
+    }
+
+    pub fn get(&self) -> Option<K> {
+        *self.0.lock().unwrap()
+    }
+
+    pub fn set(&self, kind: Option<K>) {
+        *self.0.lock().unwrap() = kind;
+    }
 }
 
 /// Every effect type (`EESETSEffect::mTypes`): no effect, object, player, trigger, media, game, AI.
@@ -633,19 +652,19 @@ impl EffectTypes {
     pub fn call<H: DetailHost + ?Sized>(
         &self,
         c: &mut Fx<H>,
-        ty: u32,
+        ty: Option<EffectKind>,
         slot: DetailEvent,
         sim_world: &mut ee_sim::World,
     ) {
         match ty {
-            0 => {} // The editor model hides the built-in entry controls.
-            1 => self.object.call(c, slot, sim_world),
-            2 => self.player.call(c, slot, sim_world),
-            3 => trigger(c, slot, sim_world),
-            4 => self.media.call(c, slot, sim_world),
-            5 => self.game.call(c, slot, sim_world),
-            6 => self.ai.call(c, slot, sim_world),
-            _ => {}
+            Some(EffectKind::Object) => self.object.call(c, slot, sim_world),
+            Some(EffectKind::Player) => self.player.call(c, slot, sim_world),
+            Some(EffectKind::Trigger) => trigger(c, slot, sim_world),
+            Some(EffectKind::Media) => self.media.call(c, slot, sim_world),
+            Some(EffectKind::Game) => self.game.call(c, slot, sim_world),
+            Some(EffectKind::Computer) => self.ai.call(c, slot, sim_world),
+            // The editor model hides the built-in entry controls.
+            Some(EffectKind::None) | None => {}
         }
     }
 }
@@ -722,12 +741,6 @@ pub(crate) fn show_actions<H: DetailHost + ?Sized>(
     label(c, 0, title, 4.0, 616.0, title_w, 20.0, sim_world);
     label(c, 1, IDS_ACTION, 10.0, 641.0, 200.0, 20.0, sim_world);
     c.show_choice_ids(0, [10.0, 666.0], 200, first..=last, sim_world);
-}
-
-/// Loading a saved action changes the choice without dispatching another user action.
-pub(crate) fn load_action<H: DetailHost + ?Sized>(c: &mut Fx<H>, family: &Family, action: u32) {
-    family.current.store(action, Ordering::Relaxed);
-    c.select_choice(0, action);
 }
 
 /// The combo row to scenario identifier mapping. Return copies so that a host

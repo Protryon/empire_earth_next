@@ -37,10 +37,9 @@ fn token_value(lists: &ScenarioLists<'_>, number: i32) -> (u32, bool, u32) {
 }
 
 fn token_condition(lists: &ScenarioLists<'_>, number: i32) -> Option<(u32, u32)> {
-    const PLAYER_ATTRIBUTE: u32 = 2;
     let id = find(lists, Kind::Conditions, number)?;
     let condition = &lists.by_id(id)?.as_condition()?.mFields;
-    (condition.mType == PLAYER_ATTRIBUTE).then_some((condition.mPlayer, condition.mAttribute))
+    condition.is(super::kinds::ConditionKind::PlayerAttribute).then_some((condition.mPlayer, condition.mAttribute))
 }
 
 #[cfg(not(test))]

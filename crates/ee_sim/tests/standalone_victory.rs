@@ -4,7 +4,7 @@ use ee_sim::{
     app::teams_ffi,
     ids::PlayerId,
     scenario::{
-        condition::EE_SCENARIO_CONDITION_GAME_ATTRIBUTE,
+        kinds::ConditionKind,
         lists::ScenarioElementKind::{Conditions, Effects, Triggers},
         round::{OfflineRound, RoundError},
     },
@@ -111,7 +111,7 @@ fn headerless_round_schedules_then_runs_a_delayed_win_before_checking_victory() 
     manager.lists.list_mut(Effects).push(effect);
     manager.fields.mIsMovingCamera = true;
     let fields = &mut store.element_mut(condition).unwrap().as_condition_mut().unwrap().mFields;
-    fields.mType = EE_SCENARIO_CONDITION_GAME_ATTRIBUTE;
+    fields.mType = ConditionKind::GameAttribute.code();
     fields.mUsesDifficulty = true;
     fields.mDifficulty = 2;
     let fields = &mut store.element_mut(effect).unwrap().as_effect_mut().unwrap().mFields;

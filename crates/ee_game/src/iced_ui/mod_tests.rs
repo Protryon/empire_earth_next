@@ -705,7 +705,7 @@ fn probed_editor_state_reports_rendered_tab_and_trigger_sub_independently_of_too
     ] {
         let mut s = et_snap.clone();
         s.active_sub = sub;
-        s.condition_type = editor_triggers::ConditionType::PlayerAttribute;
+        s.condition_type = ee_sim::scenario::kinds::ConditionKind::PlayerAttribute;
         let et = editor_triggers::EditorTriggersScreen::new(editor_triggers::Assets { chrome: chrome.clone() }, s);
         let probed = probe(et.view::<iced_tiny_skia::Renderer>(size), size, &mut renderer);
         assert_eq!(
@@ -822,7 +822,7 @@ fn render_time_font_audit_rejects_unknown_families_and_passes_real_screens() {
     et_snap.active_sub = editor_triggers::TriggerSubScreen::Conditions;
     et_snap.has_live_entries = true;
     et_snap.selected_entry = Some(1);
-    et_snap.condition_type = editor_triggers::ConditionType::PlayerAttribute;
+    et_snap.condition_type = ee_sim::scenario::kinds::ConditionKind::PlayerAttribute;
     let et = editor_triggers::EditorTriggersScreen::new(editor_triggers::Assets { chrome }, et_snap);
     let et_fonts = audit_rendered_fonts(et.view::<AuditR>(size), size, make_inner())
         .expect("EditorTriggersScreen must use only built-in font families");

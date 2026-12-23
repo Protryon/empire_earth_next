@@ -1011,9 +1011,8 @@ fn restore_players(chunk: &super::persist_parts::PlayerChunk, sim_world: &mut ee
     }
 }
 
-/// Reads `(mType, mMediaAction, mFileName)` tuples for all effects in a saved scenario file's `PS_TAG_SCENARIO`
-/// chunk without allocating a persistent object or touching `World`.
-pub fn load_scenario_effects(name: &[u8], sim_world: &ee_sim::World) -> Result<Vec<(i32, i32, Vec<u8>)>, i32> {
+/// The sound file names of a saved scenario file's effects that play a sound or send a dialogue, without allocating a persistent object or touching `World`.
+pub fn scenario_effect_sounds(name: &[u8], sim_world: &ee_sim::World) -> Result<Vec<Vec<u8>>, i32> {
     let header = super::persist_parts::Header::new(sim_world);
     let mut memory = super::persistent::MemFile::new(1000, 1);
     let name = if name.contains(&0) { &[] } else { name };
@@ -1022,7 +1021,7 @@ pub fn load_scenario_effects(name: &[u8], sim_world: &ee_sim::World) -> Result<V
         Some(Err(error)) => (i64::from(error.code()), None),
         None => (i64::from(ee_base::fs::Error::NotFound.code()), None),
     };
-    let mut effects = None;
+    let mut sounds = None;
     if let Some(found) = found {
         r = Pf(found).open(PS_READ);
         if r == PF_OK {
@@ -1036,8 +1035,8 @@ pub fn load_scenario_effects(name: &[u8], sim_world: &ee_sim::World) -> Result<V
                     if r == PF_OK {
                         let (cmaj, cmin) = (chunk.0.major, chunk.0.minor);
                         if let Some(payload) = chunk.0.payload_mut() {
-                            match ee_sim::scenario::save::scan_manager_effects(payload, cmaj, cmin) {
-                                Ok(list) => effects = Some(list),
+                            match ee_sim::scenario::save::scan_effect_sounds(payload, cmaj, cmin) {
+                                Ok(list) => sounds = Some(list),
                                 Err(err) => r = i64::from(err),
                             }
                         } else {
@@ -1051,7 +1050,7 @@ pub fn load_scenario_effects(name: &[u8], sim_world: &ee_sim::World) -> Result<V
         }
         super::file_spec_delete(found);
     }
-    match (r, effects) {
+    match (r, sounds) {
         (r, Some(list)) if r == PF_OK => Ok(list),
         (r, None) if r == PF_OK => Ok(Vec::new()),
         (r, _) => Err(r as i32),

@@ -42,7 +42,6 @@
 //! - [`area_fields`]: `EESMArea`'s numbers as a record the C++ class derives from; `BuildRegions`' area inputs.
 //! - [`sm_capture`]: TEST ONLY, the simulation capture's scenario records (SMCE .. SMCU) over the C++ reads.
 
-pub mod ai_store;
 pub mod aivar;
 pub mod area;
 pub mod area_fields;
@@ -67,7 +66,7 @@ pub mod fields;
 pub mod host;
 #[cfg(not(test))]
 pub mod host_native;
-pub mod ids;
+pub mod kinds;
 pub mod lists;
 pub mod manager;
 pub mod manager_compose;

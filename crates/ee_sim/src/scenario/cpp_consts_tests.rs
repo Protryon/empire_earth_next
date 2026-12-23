@@ -6,9 +6,9 @@
 use std::collections::HashMap;
 use std::sync::OnceLock;
 
-use super::lists::EE_SCENARIO_STRING_IDS;
+use super::lists::ListText;
 use super::object_reads::{TERRAIN_DEEP_WATER, TERRAIN_SHALLOW_WATER};
-use super::text::ERROR_FORMATS;
+use super::text::TextError;
 use super::unit_change::ACTION_WAIT_FOR_GARRISON_COST;
 
 /// The headers the C++ names come from.
@@ -47,33 +47,33 @@ fn c(name: &str) -> i64 {
 #[test]
 fn list_built_in_names_are_the_string_ids() {
     let ids = [
-        "IDS_COPY",
-        "IDS_EXISTS",
-        "IDS_ALWAYS_TRUE",
-        "IDS_DO_NOTHING",
-        "IDS_NONE",
-        "IDS_OFF_MAP",
-        "IDS_PREVIOUS_LOCATION",
+        (ListText::Copy, "IDS_COPY"),
+        (ListText::Exists, "IDS_EXISTS"),
+        (ListText::AlwaysTrue, "IDS_ALWAYS_TRUE"),
+        (ListText::DoNothing, "IDS_DO_NOTHING"),
+        (ListText::NoObject, "IDS_NONE"),
+        (ListText::OffMap, "IDS_OFF_MAP"),
+        (ListText::PreviousLocation, "IDS_PREVIOUS_LOCATION"),
     ];
-    for (k, name) in ids.iter().enumerate() {
-        assert_eq!(EE_SCENARIO_STRING_IDS[k] as i64, c(name), "{name}");
+    for (text, name) in ids {
+        assert_eq!(i64::from(text.string_id()), c(name), "{name}");
     }
 }
 
 #[test]
 fn text_import_errors_are_the_string_ids() {
     let ids = [
-        "IDS_IS_INVALID_TOKEN",
-        "IDS_IS_INVALID_EFFECT_ID_FOR_TOKEN",
-        "IDS_IS_INVALID_EFFECT_TYPE_TO_BE_TOKEN",
-        "IDS_TEXT_FILE_EFFECT_NAME_DOES_NOT_MATCH_SCENARIOS",
-        "IDS_IS_INVALID_CONDITION_ID_FOR_TOKEN",
-        "IDS_IS_INVALID_CONDITION_TYPE_TO_BE_TOKEN",
-        "IDS_TEXT_FILE_EFFECT_NAME_DOES_NOT_MATCH_SCENARIOS_2747",
-        "IDS_INVALID_PLAYER_NUMBER_FOR_THIS_SCENARIO",
+        (TextError::Token, "IDS_IS_INVALID_TOKEN"),
+        (TextError::EffectId, "IDS_IS_INVALID_EFFECT_ID_FOR_TOKEN"),
+        (TextError::EffectType, "IDS_IS_INVALID_EFFECT_TYPE_TO_BE_TOKEN"),
+        (TextError::EffectName, "IDS_TEXT_FILE_EFFECT_NAME_DOES_NOT_MATCH_SCENARIOS"),
+        (TextError::ConditionId, "IDS_IS_INVALID_CONDITION_ID_FOR_TOKEN"),
+        (TextError::ConditionType, "IDS_IS_INVALID_CONDITION_TYPE_TO_BE_TOKEN"),
+        (TextError::ConditionName, "IDS_TEXT_FILE_EFFECT_NAME_DOES_NOT_MATCH_SCENARIOS_2747"),
+        (TextError::Player, "IDS_INVALID_PLAYER_NUMBER_FOR_THIS_SCENARIO"),
     ];
-    for (k, name) in ids.iter().enumerate() {
-        assert_eq!(ERROR_FORMATS[k] as i64, c(name), "{name}");
+    for (error, name) in ids {
+        assert_eq!(i64::from(error.string_id()), c(name), "{name}");
     }
 }
 
