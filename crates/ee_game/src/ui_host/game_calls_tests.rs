@@ -277,8 +277,13 @@ fn random_map_hands_off_one_write_lock_to_fill_or_end() {
         assert_eq!(run(&mut f, EE_SCREENS_GAME_LOBBY_BEGIN, 0, 0, 0, sim_world), Some(0));
         assert_eq!(f.calls(), "lobby_options_write_lock()\noptions_from_last_game()");
         if valid {
-            let slots = crate::menu::single_player::random_map_slots();
-            crate::lobby::lobby_calls::fill(&mut f, &slots, b"Me", b"CPU", sim_world);
+            crate::lobby::lobby_calls::fill(
+                &mut f,
+                &crate::menu::single_player::RANDOM_MAP_SLOTS,
+                b"Me",
+                b"CPU",
+                sim_world,
+            );
         } else {
             assert_eq!(run(&mut f, EE_SCREENS_GAME_LOBBY_END, 0, 0, 0, sim_world), Some(0));
         }

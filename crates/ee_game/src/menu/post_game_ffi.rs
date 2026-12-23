@@ -34,8 +34,8 @@ impl PostGameHost for GameHost {
     fn page(&mut self) -> u32 {
         sgvw::value("summary_page", 0, || Ffi.gv_pgs_page() as u32)
     }
-    fn set_page(&mut self, page: u32) {
-        game_calls::pgs_set_page(&mut Ffi, page as i32);
+    fn set_page(&mut self, page: Tab) {
+        game_calls::pgs_set_page(&mut Ffi, page.page() as i32);
     }
     fn save_preferences(&mut self) {
         game_calls::pgs_save(&mut Ffi);
