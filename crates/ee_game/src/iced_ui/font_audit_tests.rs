@@ -316,7 +316,7 @@ impl crate::menu::settings_form::SettingsHost for RealAuditHost {
 impl crate::menu::main_game_options::OptionsHost for RealAuditHost {
     fn pause(&mut self) {}
     fn return_to_editor(&mut self) {}
-    fn toggle_user_pause(&mut self, _: &mut ee_sim::World) {}
+    fn toggle_user_pause(&mut self) {}
     fn request_pause(&mut self) {}
     fn open_scenario_load(&mut self, _: &mut ee_sim::World) {}
     fn show_briefing(&mut self, _: &mut ee_sim::World) {}

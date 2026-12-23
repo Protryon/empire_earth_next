@@ -487,7 +487,7 @@ fn build(g: &Golden, f: &KFrame) -> World {
         let tile = w.sim_world.map_mut().unwrap().tile_mut(*x as i64, *y as i64).unwrap();
         // the list as printed, first entry first (H5 prepend order)
         for id in ids.iter().rev() {
-            tile.add_unit_raw(ee_sim::ids::UnitHandle::from_raw(handles[w.by_id[id]] as usize).unwrap());
+            tile.add_unit_raw(ee_sim::ids::UnitHandle::from_raw(handles[w.by_id[id]]).unwrap());
         }
     }
     let current = w.sim_world.player_mut(ee_sim::ids::PlayerId::new(f.current as u8).unwrap()).unwrap();

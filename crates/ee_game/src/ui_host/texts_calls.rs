@@ -98,8 +98,8 @@ pub(crate) fn generator_name<C: Cpp + ?Sized>(c: &mut C, index: u32) -> Vec<u8> 
 
 /// An engine choice: the strings Classic and Random, or an AI's manifest name.
 pub(crate) fn engine_name<C: Cpp + ?Sized>(c: &mut C, engine: u32) -> Vec<u8> {
-    let ai = if engine == TT_ENGINE_CLASSIC { 0 } else { c.tt_engine_ai(engine.into()) };
-    if ai != 0 {
+    let ai = if engine == TT_ENGINE_CLASSIC { None } else { c.tt_engine_ai(engine.into()) };
+    if let Some(ai) = ai {
         out_text(|o| c.tt_engine_ai_name(ai, o))
     } else {
         string(TT_ENGINE_CLASSIC_STRING + u32::from(engine == TT_ENGINE_RANDOM))

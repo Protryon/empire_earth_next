@@ -1,0 +1,10 @@
+--- a/classic_lua/build.lua
++++ b/classic_lua/build.lua
+@@ -600,5 +600,6 @@
+         if sx and (not x or (n or 0) > (plots or 0)) and not R.danger_at(memory, sx, sy)
+                 and not M.stalled_site(view, memory, C.granary, sx, sy) then
+-            if R.enemy_near(sx, sy) and (backup or fields_blocked(sx, sy)) then
++            if R.enemy_near(sx, sy) and (backup or (fields_blocked(sx, sy)
++                    and #ai.units{type = C.granary, built = true, limit = 1} > 0)) then
+                 blocked = true
+                 return

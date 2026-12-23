@@ -22,8 +22,8 @@ pub(crate) fn named_editor_quick_action(load: bool, name: &[u8]) -> GameAction {
     })
 }
 
-pub(crate) fn new_editor_quick_load() -> usize {
-    editor_quick_action(true).into_handle()
+pub(crate) fn post_editor_quick_load() {
+    crate::commands::runtime::post_owned(editor_quick_action(true));
 }
 
 /// Read one selection into a private status model. The call record lives only through Fill.

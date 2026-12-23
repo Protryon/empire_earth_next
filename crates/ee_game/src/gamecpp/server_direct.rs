@@ -8,7 +8,7 @@ use ee_base::fs::FileHandle;
 use super::wstr;
 use super::P;
 use crate::editor::editor_selt::{c_format, EeScreensSeltArg as Arg};
-use crate::ui_runtime::{world_form::FormKey, world_stack};
+use crate::ui_runtime::world_stack;
 
 // PlatMbsCmp and PlatMbsICmp operate on the text up to the first NUL.
 // Use the same platform comparisons on bounded slices.
@@ -140,22 +140,12 @@ pub(crate) fn error_display(text: &[u8], handler: Option<fn(&[u8])>, flag: bool)
     let _ = (text, handler, flag);
 }
 
-/// `gUIManager->GetFormByID(id)`.
-pub(crate) fn form_by_id(id: i64) -> P {
-    FormKey::word(world_stack::form_by_id(id as u32)) as P
-}
-
-/// `gUIManager->GetCurrentForm()`.
-pub fn current_form() -> P {
-    FormKey::word(world_stack::current_key()) as P
-}
-
 /// Whether form `id` is the current form; a model-backed form (`iced_ui::nav`) is current when its screen tops
 /// the screen stack.
 pub(crate) fn form_is_current(id: i64) -> bool {
     match u32::try_from(id) {
         Ok(form) if !crate::iced_ui::creates_toolkit_form(form) => crate::iced_ui::nav_top_form() == Some(form),
-        _ => current_form() == form_by_id(id),
+        _ => world_stack::current_key() == world_stack::form_by_id(id as u32),
     }
 }
 

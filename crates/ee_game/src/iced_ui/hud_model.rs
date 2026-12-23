@@ -399,7 +399,7 @@ pub(crate) fn dispatch_command(control: u32, right_button: bool, shift: bool, si
     let Some((target, mut last)) = super::mailbox::mailbox(|m| m.hud.command_input(control)) else { return };
     let previous = last;
     crate::hud::status_button::dispatch_live_click(
-        crate::ui_runtime::ui_objects::main_game_word(),
+        crate::ui_runtime::ui_objects::main_game_form(),
         target,
         &mut last,
         right_button,

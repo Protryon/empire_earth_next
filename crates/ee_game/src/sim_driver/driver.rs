@@ -493,6 +493,12 @@ impl Driver {
         self.done.notify_all();
     }
 
+    /// Whether the run is an `--editor-script`'s.
+    #[cfg(not(test))]
+    pub(crate) fn edits_scenario(&self) -> bool {
+        !self.opt().editor_script.is_empty()
+    }
+
     #[cfg(not(test))]
     pub(crate) fn observes_ticks(&self) -> bool {
         self.observe_ticks.load(std::sync::atomic::Ordering::Acquire)

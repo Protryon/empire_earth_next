@@ -130,8 +130,7 @@ pub(crate) fn hud_portrait(
 ) -> crate::iced_ui::hud_model::SelectedPortrait {
     use crate::iced_ui::hud::{PortraitFace, PortraitProgress};
     let Some(unit) = unit else { return Default::default() };
-    let button = uit_direct::unit_stats_button(unit, sim_world);
-    let icon_id = (button != 0).then(|| uit_direct::mg_object_id(button) as i32);
+    let icon_id = uit_direct::unit_stats_icon(unit, sim_world);
     let mut host = HudPortrait::new(unit, false, sim_world);
     portrait::update(&mut host);
     let progress = PortraitProgress {

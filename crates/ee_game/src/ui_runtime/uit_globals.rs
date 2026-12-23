@@ -7,17 +7,11 @@ use crate::ui_host::game_cpp::EeScreensShimULongOut;
 
 // ---- the globals
 
-pub(crate) fn communications() -> usize {
-    crate::gamecpp::session_objs::current().map_or(0, |session| session.raw())
-}
 pub(crate) fn comms_present() -> bool {
     crate::gamecpp::net::present()
 }
 pub(crate) fn ug_has_communications() -> bool {
     crate::gamecpp::net::present()
-}
-pub(crate) fn conductor() -> usize {
-    ee_audio::sound::mixerobj::active().map_or(0, |m| m.raw())
 }
 /// The current sound manager.
 pub(crate) fn sound_manager() -> Option<ee_audio::sound::managerobj::SoundManagerId> {

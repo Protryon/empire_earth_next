@@ -5,6 +5,7 @@
 // (the casts of `long`s are no-ops on Windows and conversions on LP64)
 #![allow(clippy::unnecessary_cast)]
 
+use crate::ui_runtime::world_form::FormKey;
 use core::num::NonZeroUsize;
 use ee_sim::ids::{CalamityClassHandle, PlayerHandle, TechNodeId, UnitClassHandle, UnitHandle, UnitHandleKey};
 
@@ -26,13 +27,13 @@ use crate::hud::main_group_ffi::Panel;
 // ---- the objects the shims' arguments name
 
 /// Registry key for this call, including when a different HUD is now active.
-fn form(rec: &FormCallHead) -> usize {
+fn form(rec: &FormCallHead) -> Option<FormKey> {
     rec.o.mForm
 }
 /// Extract a slot before invoking any game callbacks. A nested call may tear
 /// down the form or install a replacement action. Neither may be overwritten.
 fn dispatch_action<R>(
-    form: usize,
+    form: Option<FormKey>,
     slot: fn(&mut MfO) -> &mut GameAction,
     run: impl FnOnce(&mut GaF) -> R,
 ) -> Option<R> {
@@ -51,8 +52,8 @@ fn dispatch_action<R>(
 }
 
 /// `gUIManager->GetMainGameForm()`.
-fn main_game_form() -> usize {
-    crate::ui_runtime::ui_objects::main_game_word()
+fn main_game_form() -> Option<FormKey> {
+    crate::ui_runtime::ui_objects::main_game_form()
 }
 /// `unit->mUnitClass` (`GetUnitClass()`, `GetClass()`).
 fn class_of(unit: usize, sim_world: &ee_sim::World) -> usize {
@@ -162,7 +163,7 @@ pub(crate) fn mf_group_reset(rec: &FormCallHead) {
     update_group(form(rec), |group| group.mReset.set(true))
 }
 fn panel(rec: &FormCallHead) -> Option<Panel> {
-    Panel::of_group(main_group_key(form(rec)))
+    Panel::of_group(main_group_key(form(rec))?)
 }
 pub(crate) fn mf_group_refresh(rec: &FormCallHead, sim_world: &mut ee_sim::World) {
     if let Some(mut panel) = panel(rec) {
@@ -182,8 +183,10 @@ pub(crate) fn mf_main_group_clear_l20(rec: &FormCallHead) {
 }
 /// An update may synchronously replace the main group. Mutate only the
 /// selected field, with no retained reference to the old group.
-fn update_group(form: usize, set: impl FnOnce(&mut crate::hud::main_form_fields::EeScreensMainGroupFields)) {
-    with_group(main_group_key(form), |group| set(&mut group.fields));
+fn update_group(form: Option<FormKey>, set: impl FnOnce(&mut crate::hud::main_form_fields::EeScreensMainGroupFields)) {
+    if let Some(panel) = main_group_key(form) {
+        with_group(panel, |group| set(&mut group.fields));
+    }
 }
 /// The form owns its timer. Replacing or clearing it releases the previous poll.
 pub(crate) fn mf_poll_new(rec: &FormCallHead, milliseconds: u32) {
@@ -199,7 +202,7 @@ pub(crate) fn mf_poll_start(rec: &FormCallHead) {
 pub(crate) fn mf_poll(rec: &FormCallHead) -> i64 {
     with_poll(form(rec), |slot| slot.as_mut().map_or(0, |poll| i64::from(poll.poll()))).unwrap_or_default()
 }
-pub(crate) fn mfb_poll_delete(form: usize) {
+pub(crate) fn mfb_poll_delete(form: Option<FormKey>) {
     with_poll(form, |slot| *slot = None);
 }
 pub(crate) fn mf_pause_text(rec: &FormCallHead, value: i64, sim_world: &mut ee_sim::World) {
@@ -612,7 +615,7 @@ pub(crate) fn mf_new_unit_hack(rec: &FormCallHead, sim_world: &ee_sim::World) {
     drop(with_unit_hack_slot(form(rec), |slot| slot.replace(state)));
 }
 
-pub(crate) fn mfb_unit_hack_delete(form: usize) {
+pub(crate) fn mfb_unit_hack_delete(form: Option<FormKey>) {
     drop(with_unit_hack_slot(form, Option::take));
 }
 
@@ -696,8 +699,8 @@ pub(crate) fn ui_resume_graphics() {
     crate::ui_runtime::ui_objects_ffi::ee_screens_ui_resume_graphics()
 }
 /// `gUserInterface->OpenForm(form)`.
-pub(crate) fn ev_open_form(form: usize) -> i32 {
-    crate::ui_runtime::ui_objects::UiSignal::OpenForm(crate::ui_runtime::world_form::FormKey::from_word(form)).post();
+pub(crate) fn ev_open_form(form: Option<FormKey>) -> i32 {
+    crate::ui_runtime::ui_objects::UiSignal::OpenForm(form).post();
     0
 }
 /// `gUserInterface->PostSelectEditorTab(tab, page)`.
@@ -733,7 +736,7 @@ pub(crate) fn menu_height() -> u32 {
 /// Each HUD action owns its temporary text and starts with no picked object.
 pub(crate) fn with_form_call<R>(
     scope: crate::sim_world::WorldScope<'static>,
-    form: usize,
+    form: Option<FormKey>,
     f: impl FnOnce(&mut FormCallHead) -> R,
 ) -> R {
     with_form_args(scope, form, |_| {}, f)
@@ -741,14 +744,14 @@ pub(crate) fn with_form_call<R>(
 
 pub(crate) fn with_form_args<R>(
     mut scope: crate::sim_world::WorldScope<'static>,
-    form: usize,
+    form: Option<FormKey>,
     init: impl FnOnce(&mut crate::hud::hud_direct::EeScreensFormCallObjects),
     f: impl FnOnce(&mut FormCallHead) -> R,
 ) -> R {
     let mut o = crate::hud::hud_direct::EeScreensFormCallObjects { mForm: form, ..Default::default() };
     init(&mut o);
     // A stale form must never pick up the replacement HUD's owner.
-    let state = crate::ui_runtime::world_form::get_by_key(form);
+    let state = crate::ui_runtime::world_form::find(form);
     let hud = state.as_ref().and_then(|state| state.hud.as_ref());
     scope.owner = hud.map(|hud| hud.owner);
     f(&mut FormCallHead {
@@ -977,8 +980,8 @@ fn comms() -> crate::gamecpp::net::Net {
     crate::gamecpp::net::global()
 }
 /// `server->UnpauseGame()`.
-pub(crate) fn server_unpause(server: usize) {
-    if let Some(s) = crate::gamecpp::net::for_session(server).server {
+pub(crate) fn server_unpause() {
+    if let Some(s) = comms().server {
         crate::gamecpp::net::pause_game(s, false);
     }
 }
@@ -1180,7 +1183,7 @@ pub(crate) fn cancel_command() {
 /// height for the arrow and rechecks the target beneath the press on release.
 pub(crate) fn update_command(
     owner: &'static crate::sim_world::WorldCell,
-    form: usize,
+    form: Option<FormKey>,
     begin: Option<&std::sync::Arc<ee_render::camera::GameCamera>>,
     sim_world: &mut ee_sim::World,
 ) {
@@ -1266,7 +1269,7 @@ pub(crate) fn cancel_selection() {
 /// Run the simulation actions only after releasing the HUD lock.
 pub(crate) fn update_selection(
     owner: &'static crate::sim_world::WorldCell,
-    form: usize,
+    form: Option<FormKey>,
     begin: bool,
     sim_world: &mut ee_sim::World,
 ) {
