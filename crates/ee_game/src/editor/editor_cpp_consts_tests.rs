@@ -55,7 +55,6 @@ fn c(name: &str) -> i64 {
 /// Once EESELoadThread.cpp's static_assert "editor_selt.rs's numbers".
 #[test]
 fn eeseloadthread_cpp_editor_selt_rs_s_numbers() {
-    assert_eq!(EE_SCREENS_SELTX_IDS_LOADING_EPOCH_FOR_PLAYER as i64, c("IDS_LOADING_EPOCH_FOR_PLAYER"));
     assert_eq!(EE_SCREENS_SELTX_IDS_LOADING_FOR_PLAYER as i64, c("IDS_LOADING_FOR_PLAYER"));
     assert_eq!(EE_SCREENS_SELTX_IDS_LOADING_TERRAIN as i64, c("IDS_LOADING_TERRAIN"));
     assert_eq!(EE_SCREENS_SELTX_IDS_YOU_MUST_ENTER_FILE_NAME_BEFORE as i64, c("IDS_YOU_MUST_ENTER_FILE_NAME_BEFORE"));

@@ -71,20 +71,6 @@ pub fn fixture_direct(
                 0
             }
         }
-        Op::FxMouseLock => {
-            #[cfg(not(test))]
-            if crate::rts::mouse::present() {
-                crate::rts::ge_direct::mouse_input_enter();
-            }
-            0
-        }
-        Op::FxMouseUnlock => {
-            #[cfg(not(test))]
-            if crate::rts::mouse::present() {
-                crate::rts::ge_direct::mouse_input_leave();
-            }
-            0
-        }
         Op::FxMouseX => {
             c.f[0] = crate::rts::mouse::position().x;
             0

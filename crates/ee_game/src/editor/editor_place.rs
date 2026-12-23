@@ -167,9 +167,7 @@ pub trait PlacementHost {
 
     /// The transport under the mouse that a unit of `class` may board, referenced.
     fn board(&mut self, boarding: Boarding, class: ClassId, world: &mut World) -> Option<SavedUnitId>;
-    fn load_class_media(&mut self, player: PlayerId, class: ClassId, world: &mut World);
-    /// Make a queued unit, built and powered, inside its transport when it has one. The media and the transport are
-    /// released.
+    /// Make a queued unit, built and powered, inside its transport when it has one. The transport is released.
     fn create(&mut self, unit: SepPlaced, world: &mut World);
 
     /// Reference every part of a unit; none when the unit is gone.
@@ -255,7 +253,6 @@ impl SepPlace {
                     set_position(&mut t, x, y, z);
                 }
                 let container = h.board(Boarding::Player(player), g.class, world);
-                h.load_class_media(player, g.class, world);
                 self.units.push(SepPlaced { container, t, player, class: g.class, animation: g.animation });
                 placed = true;
                 if g.airport {
@@ -480,9 +477,6 @@ mod tests {
             self.note(("board", under, boarding, class.raw()));
             Some(id(under + 1000))
         }
-        fn load_class_media(&mut self, player: PlayerId, class: ClassId, _: &mut World) {
-            self.note(("load media", player.raw(), class.raw()));
-        }
         fn create(&mut self, unit: SepPlaced, _: &mut World) {
             let container = unit.container.map(SavedUnitId::raw);
             self.note(("create", unit.player.raw(), unit.class.raw(), unit.animation, container));
@@ -552,7 +546,7 @@ mod tests {
         assert_eq!(position(&p.units[1].t), [4.5, 5.5, 1.0]);
         assert_eq!(p.units[1].container, Some(id(1042)));
         assert_eq!(p.units[0].animation, 3);
-        assert_eq!(h.names(), ["enter", "board", "load media", "board", "load media", "post", "leave"]);
+        assert_eq!(h.names(), ["enter", "board", "board", "post", "leave"]);
         assert!(h.log.contains(&format!("{:?}", ("board", 42, Boarding::Player(player(1)), 32))));
         h.log.clear();
         p.run(&mut h, world);

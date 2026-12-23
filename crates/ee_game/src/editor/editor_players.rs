@@ -37,7 +37,7 @@ pub const EE_SCREENS_SEPL_OP_SET_STANCE: u32 = 51;
 /// One of the world's values (`EE_SCREENS_SEPL_WORLD_*`) read or set.
 pub const EE_SCREENS_SEPL_OP_WORLD_GET: u32 = 52;
 pub const EE_SCREENS_SEPL_OP_WORLD_SET: u32 = 53;
-/// A [`PlayerJob`] posted to the load thread.
+/// A tech tree's reload posted to the load thread.
 pub const EE_SCREENS_SEPL_OP_LOAD_THREAD: u32 = 54;
 
 /// A player's values in the trace.
@@ -252,17 +252,6 @@ impl Rule {
     }
 }
 
-/// What the editor's load thread does for a changed player.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum PlayerJob {
-    LoadEpochs,
-    /// Reload the tech tree, all of it when `full`.
-    ReloadTechTree {
-        full: bool,
-    },
-    UnloadEpochs,
-}
-
 /// The game rules' bounds and default of the unit limit.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct UnitLimits {
@@ -355,7 +344,8 @@ pub trait PlayersHost {
     fn set_option_wonders(&mut self, wonders: i32, sim_world: &mut ee_sim::World);
     fn set_option_rule(&mut self, rule: Rule, on: bool, sim_world: &mut ee_sim::World);
 
-    fn post_job(&mut self, job: PlayerJob, player: PlayerId, sim_world: &mut ee_sim::World);
+    /// Have the load thread reload the player's tech tree, all of it when `full`.
+    fn reload_tech_tree(&mut self, player: PlayerId, full: bool, sim_world: &mut ee_sim::World);
     fn redraw_minimap(&mut self, sim_world: &mut ee_sim::World);
     fn recolor_minimap(&mut self, sim_world: &mut ee_sim::World);
 }
@@ -1219,8 +1209,8 @@ impl Players {
         *pending = Some(refresh || pending.unwrap_or_default());
     }
 
-    /// `Store`: the rows' epochs saved, all settings applied, each changed player's epoch media and tech tree
-    /// reloaded by the load thread, the mini-map redrawn after a colour change.
+    /// `Store`: the rows' epochs saved, all settings applied, each changed player's tech tree reloaded by the
+    /// load thread, the mini-map redrawn after a colour change.
     pub fn store<H: PlayersHost + ?Sized>(&self, h: &mut H, sim_world: &mut ee_sim::World) {
         let count = self.player_count() + 1;
         for player in players(1..count) {
@@ -1230,13 +1220,9 @@ impl Players {
         // A callback can mark another change while the work is being posted.
         // Take only this batch and never keep the model lock while calling the host.
         let updates = std::mem::take(&mut self.model.lock().player_updates);
-        let jobs: [fn(bool) -> PlayerJob; 3] =
-            [|_| PlayerJob::LoadEpochs, |full| PlayerJob::ReloadTechTree { full }, |_| PlayerJob::UnloadEpochs];
-        for job in jobs {
-            for player in players(0..17) {
-                if let Some(full) = updates.reloads[player.index()] {
-                    h.post_job(job(full), player, sim_world);
-                }
+        for player in players(0..17) {
+            if let Some(full) = updates.reloads[player.index()] {
+                h.reload_tech_tree(player, full, sim_world);
             }
         }
         if updates.redraw_minimap {
@@ -1394,7 +1380,7 @@ mod tests {
         OptionUnitLimit(i32),
         OptionWonders(i32),
         OptionRule(Rule, bool),
-        Job(PlayerJob, PlayerId),
+        ReloadTech(PlayerId, bool),
         RedrawMinimap,
         RecolorMinimap,
     }
@@ -1553,11 +1539,11 @@ mod tests {
         fn set_option_rule(&mut self, rule: Rule, on: bool, _: &mut ee_sim::World) {
             self.log.push(Event::OptionRule(rule, on));
         }
-        fn post_job(&mut self, job: PlayerJob, player: PlayerId, _: &mut ee_sim::World) {
+        fn reload_tech_tree(&mut self, player: PlayerId, full: bool, _: &mut ee_sim::World) {
             if let Some(tab) = self.on_post.take() {
                 tab.mark_changed(PlayerId::new(2).unwrap(), true);
             }
-            self.log.push(Event::Job(job, player));
+            self.log.push(Event::ReloadTech(player, full));
         }
         fn redraw_minimap(&mut self, _: &mut ee_sim::World) {
             self.log.push(Event::RedrawMinimap);
@@ -1568,10 +1554,10 @@ mod tests {
     }
 
     impl Rec {
-        fn jobs(&self) -> Vec<(PlayerJob, PlayerId)> {
+        fn reloads(&self) -> Vec<(PlayerId, bool)> {
             self.log
                 .iter()
-                .filter_map(|e| if let Event::Job(job, player) = e { Some((*job, *player)) } else { None })
+                .filter_map(|e| if let Event::ReloadTech(player, full) = e { Some((*player, *full)) } else { None })
                 .collect()
         }
     }
@@ -1966,17 +1952,7 @@ mod tests {
         h.current_epoch = 0;
         h.log.clear();
         p.store(&mut h, sim_world);
-        assert_eq!(
-            h.jobs(),
-            [
-                (PlayerJob::LoadEpochs, player(2)),
-                (PlayerJob::LoadEpochs, player(5)),
-                (PlayerJob::ReloadTechTree { full: false }, player(2)),
-                (PlayerJob::ReloadTechTree { full: true }, player(5)),
-                (PlayerJob::UnloadEpochs, player(2)),
-                (PlayerJob::UnloadEpochs, player(5)),
-            ]
-        );
+        assert_eq!(h.reloads(), [(player(2), false), (player(5), true)]);
         assert_eq!(p.model.lock().player_updates, PlayerUpdates::default());
     }
 
@@ -1991,14 +1967,7 @@ mod tests {
         assert_eq!(players.model.lock().player_updates.reloads[2], Some(true));
         h.log.clear();
         players.store(&mut h, sim_world);
-        assert_eq!(
-            h.jobs(),
-            [
-                (PlayerJob::LoadEpochs, player(2)),
-                (PlayerJob::ReloadTechTree { full: true }, player(2)),
-                (PlayerJob::UnloadEpochs, player(2)),
-            ]
-        );
+        assert_eq!(h.reloads(), [(player(2), true)]);
         assert_eq!(players.model.lock().player_updates, PlayerUpdates::default());
     }
 

@@ -9,7 +9,7 @@ use crate::arena::Arena;
 use crate::ids::{ScenarioCondEntryId, ScenarioEffEntryId, ScenarioElementId, ScenarioManagerId};
 use crate::scenario::elements::{
     EESMArea, EESMCondition, EESMEffect, EESMMediaStrings, EESMObject, EESMTrigger, EeScenarioManagerData,
-    EeScenarioMediaList, EeScenarioMessages, EeScenarioStrings,
+    EeScenarioMessages, EeScenarioStrings,
 };
 use crate::scenario::fields::{EeScenarioTConditionWrapper, EeScenarioTEffectWrapper};
 use crate::scenario::lists::ScenarioElementKind;
@@ -244,7 +244,6 @@ impl ScenarioManager {
             data: EeScenarioManagerData {
                 mExportFileName: WideText::new(),
                 mLastChatText: WideText::new(),
-                mUnitClassMedia: EeScenarioMediaList { items: Vec::new() },
                 mImportErrors: EeScenarioStrings { items: Vec::new() },
             },
             messages: EeScenarioMessages { items: Vec::new() },

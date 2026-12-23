@@ -16,7 +16,7 @@
 use core::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use ee_base::ts::Event;
 use ee_render::renderer::system::Graphics;
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 
 use crate::rts::render_objects::{RenderObject, RenderPass};
 
@@ -87,6 +87,28 @@ impl PauseState {
     }
 }
 
+/// The message that marks a place in the graphics thread's queue: its parameter is the mark.
+pub(crate) const MESSAGE_MARK: u32 = 0x50a;
+
+/// The last mark the graphics thread has reached in its queue. Several threads can wait at once, each for its own.
+#[derive(Default)]
+pub(crate) struct QueueMarks {
+    reached: Mutex<usize>,
+    moved: Condvar,
+}
+
+impl QueueMarks {
+    pub(crate) fn reach(&self, mark: usize) {
+        *self.reached.lock().unwrap_or_else(PoisonError::into_inner) = mark;
+        self.moved.notify_all();
+    }
+
+    fn wait_for(&self, mark: usize) {
+        let reached = self.reached.lock().unwrap_or_else(PoisonError::into_inner);
+        drop(self.moved.wait_while(reached, |reached| *reached < mark).unwrap_or_else(PoisonError::into_inner));
+    }
+}
+
 /// The physics, save and graphics threads may use these signals concurrently.
 /// A waiter keeps its own reference and never holds the sender lock while waiting.
 #[derive(Default)]
@@ -96,7 +118,7 @@ pub(crate) struct GraphicsSignals {
     render_now: Option<Event>,
     created: Option<Event>,
     done: Option<Event>,
-    pub(crate) queue_done: Option<Event>,
+    pub(crate) marks: QueueMarks,
 }
 
 /// The graphics system the running graphics thread draws with.
@@ -133,6 +155,8 @@ struct GraphicsSender {
     state: Arc<GraphicsSignals>,
     world: &'static crate::sim_world::WorldCell,
     stopping: bool,
+    /// How many marks were posted: the last one's number.
+    marks: usize,
 }
 
 struct Registration {
@@ -159,6 +183,25 @@ impl GraphicsSender {
         self.thread.post(message, first, second, true);
         Ok(())
     }
+
+    /// The next mark posted behind everything queued so far. The caller has the registration, so the marks are queued
+    /// in their numbers' order.
+    fn post_mark(&mut self) -> Result<usize, ee_base::ts::Error> {
+        self.post(MESSAGE_MARK, (self.marks + 1, 0))?;
+        self.marks += 1;
+        Ok(self.marks)
+    }
+}
+
+/// Waits until the graphics thread has handled every message queued so far; at once without a thread to handle them.
+pub(crate) fn wait_for_queue() {
+    let (state, mark) = {
+        let mut slot = registration();
+        let Some(sender) = slot.sender.as_mut() else { return };
+        let Ok(mark) = sender.post_mark() else { return };
+        (Arc::clone(&sender.state), mark)
+    };
+    state.marks.wait_for(mark);
 }
 
 pub(crate) fn request_pause(pause: bool) -> Result<(), ee_base::ts::Error> {
@@ -249,10 +292,7 @@ ee_base::seam! {
     fn render_scene(system: &mut FrameSystem, worker: &mut GraphicsWorker) = rust::render_scene;
     fn frame_done(system: &mut FrameSystem, worker: &mut GraphicsWorker) = rust::game_frame_done;
     fn sim_mode() -> bool = crate::rts::ge_direct::sim_mode;
-    fn mouse_input_enter() = crate::rts::ge_direct::mouse_input_enter;
-    fn mouse_input_leave() = crate::rts::ge_direct::mouse_input_leave;
-    fn mouse_refresh_xy() = crate::rts::ge_direct::mouse_refresh_xy;
-    fn mouse_update() = crate::rts::ge_direct::mouse_update;
+    fn mouse_follow() = crate::rts::ge_direct::mouse_follow;
     fn lobby_shown() -> bool = crate::won_glue::entry::lobby_shown;
     fn begin_scene(system: &mut FrameSystem) -> bool = crate::rts::ge_direct::begin_scene;
     fn draw_interface(system: &mut FrameSystem) -> Option<crate::iced_ui::FrameLeftovers> = rust::draw_interface;
@@ -382,10 +422,7 @@ pub fn main_pass<C: GraphicsCpp, P: GraphicsPlat>(c: &mut C, p: &mut P, worker: 
     match next_frame(c, worker, &REDRAW) {
         None => {}
         Some(Frame::Game) => {
-            c.mouse_input_enter();
-            c.mouse_refresh_xy();
-            c.mouse_update();
-            c.mouse_input_leave();
+            c.mouse_follow();
             c.render(worker, true, true);
         }
         #[cfg(not(test))]
@@ -401,11 +438,8 @@ pub fn main_pass<C: GraphicsCpp, P: GraphicsPlat>(c: &mut C, p: &mut P, worker: 
 fn render_iced_lobby<C: GraphicsCpp>(c: &mut C, worker: &GraphicsWorker) {
     let owner = worker.signals.owner.as_ref().expect("frame with no graphics worker");
     let Some((width, height)) = owner.settings().with_screen(|screen| screen.frame).flatten() else { return };
-    // the mouse and the pointer read before the graphics system is held (the mouse's lock is not taken under it)
-    c.mouse_input_enter();
-    c.mouse_refresh_xy();
-    c.mouse_update();
-    c.mouse_input_leave();
+    // the mouse and the pointer read before the graphics system is held (its lock is not taken under it)
+    c.mouse_follow();
     let pointer = super::frame::pointer();
     let whole = ee_base::math::types::GeRectangle { bottom: height as f32, left: 0.0, right: width as f32, top: 0.0 };
     let leftovers = owner.access(|g| {
@@ -628,7 +662,6 @@ pub fn construct_direct(
         render_now: Some(Event::new(false)),
         created: Some(Event::new(true)),
         done: Some(Event::new(true)),
-        queue_done: Some(Event::new(true)),
         ..Default::default()
     });
     let worker = GraphicsWorker { session: Some((owner, shared)), ..GraphicsWorker::new(Arc::clone(&state)) };
@@ -649,7 +682,8 @@ pub fn construct_direct(
         created.wait();
     }
     thread.set_name(crate::rts::ge_direct::graphics_thread_name_str());
-    registration().sender = Some(GraphicsSender { address: id, thread, state, world: owner, stopping: false });
+    registration().sender =
+        Some(GraphicsSender { address: id, thread, state, world: owner, stopping: false, marks: 0 });
 }
 
 /// `EEGraphics::~EEGraphics`: the game's teardown, then the thread's queue given back. The worker ended in
@@ -722,25 +756,66 @@ mod tests {
     #[test]
     fn a_physics_signal_survives_worker_release_and_resets_after_one_wait() {
         let mut f = worker();
-        f.signals = Arc::new(GraphicsSignals {
-            render_now: Some(Event::new(false)),
-            queue_done: Some(Event::new(true)),
-            ..Default::default()
-        });
+        f.signals = Arc::new(GraphicsSignals { render_now: Some(Event::new(false)), ..Default::default() });
         let waiter = Arc::clone(&f.signals);
         let sender = Arc::clone(&f.signals);
         drop(f);
         let worker = std::thread::spawn(move || {
             sender.render_now.as_ref().unwrap().set();
-            sender.queue_done.as_ref().unwrap().set();
+            sender.marks.reach(1);
         });
         worker.join().unwrap();
         let render = waiter.render_now.as_ref().unwrap();
         assert!(render.wait_timeout(0));
         assert!(!render.wait_timeout(0));
-        let queue = waiter.queue_done.as_ref().unwrap();
-        assert!(queue.wait_timeout(0));
-        assert!(queue.wait_timeout(0));
+        waiter.marks.wait_for(1);
+    }
+
+    /// The queue's one event was never reset: only the first barrier of a run waited, the later ones came back at once.
+    #[test]
+    fn every_waiter_on_the_queue_waits_for_its_own_mark() {
+        use std::sync::mpsc::{channel, RecvTimeoutError};
+        use std::time::Duration;
+        let scheduler = ee_base::ts::Scheduler::new();
+        let thread = scheduler.register_current();
+        let state = Arc::new(GraphicsSignals::default());
+        let world = crate::sim_world::cell();
+        let mut sender = GraphicsSender {
+            address: id(),
+            thread: Arc::clone(&thread),
+            state: Arc::clone(&state),
+            world,
+            stopping: false,
+            marks: 0,
+        };
+        let session = world.shared();
+        let mut worker = GraphicsWorker::new(Arc::clone(&state));
+        let waiting: Vec<_> = (0..2)
+            .map(|_| {
+                let (done, finished) = channel();
+                let (mark, state) = (sender.post_mark().unwrap(), Arc::clone(&state));
+                std::thread::spawn(move || {
+                    state.marks.wait_for(mark);
+                    done.send(()).unwrap();
+                });
+                finished
+            })
+            .collect();
+        for finished in waiting {
+            assert_eq!(finished.recv_timeout(Duration::from_millis(50)), Err(RecvTimeoutError::Timeout));
+            let message = thread.receive(&scheduler).unwrap();
+            crate::gamecpp::graphics::ee_gamecpp_gfx_handle_message(
+                world,
+                &session,
+                &mut worker,
+                message.message,
+                message.first,
+            );
+            finished.recv_timeout(Duration::from_secs(20)).expect("the mark was reached");
+        }
+        sender.stopping = true;
+        assert_eq!(sender.post_mark(), Err(ee_base::ts::Error::NotFound));
+        scheduler.shutdown();
     }
 
     #[test]
