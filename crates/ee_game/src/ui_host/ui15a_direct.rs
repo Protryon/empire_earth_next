@@ -7,7 +7,6 @@
 use crate::civilization::CivSource;
 use crate::editor::editor_groups::EditorPage;
 use crate::input::hotkeyobj::HotKey;
-use crate::ui_host::scratch::geometry;
 use crate::ui_runtime::ui_game::BuilderRequest;
 use crate::ui_runtime::ui_objects::UiSignal;
 use crate::ui_runtime::world_form::FormKey;
@@ -64,14 +63,13 @@ use crate::iced_ui::with_editor_campaign;
 
 // ---- hot keys (EEScreens.cpp)
 
-/// Resolve the aircraft target under the viewport centre.
-pub(crate) fn hk_location_at(sim_world: &ee_sim::World) -> bool {
+/// The aircraft target under the viewport centre; `None` off the map.
+pub(crate) fn hk_location_at(sim_world: &ee_sim::World) -> Option<Ge2DPoint> {
     let map = sim_world.rts_record.mMap;
     let (tile, point) = crate::gamecpp::map_more::location_at(map, viewport_center(), true, sim_world);
-    if let Some(point) = point {
-        geometry::HOT_KEY_TARGET.set(point);
-    }
-    tile.is_some()
+    tile?;
+    let point = point.unwrap_or_default();
+    Some(Ge2DPoint { x: point.x, y: point.y })
 }
 
 /// Closest tile to the viewport center.
@@ -558,10 +556,6 @@ pub(crate) fn ib_select_these(ids: &[i32]) -> usize {
 
 // ---- shell / bars / sf shims
 
-pub(crate) fn shim_tile_height() -> f32 {
-    geometry::PICK_HEIGHT.get().unwrap_or_default()
-}
-
 pub(crate) fn map_tile_height(x: u32, y: u32, height: &mut f32, sim_world: &ee_sim::World) -> bool {
     let map = sim_world.rts_record.mMap;
     let Some(tile) = crate::gamecpp::map::map_tile(map, x as i64, y as i64, sim_world) else {
@@ -644,9 +638,8 @@ pub(crate) fn sh_key_down(key: EditorKey) -> bool {
     sh_key(key).is_some_and(|key| key.value() > 0)
 }
 
-pub(crate) fn sh_screen_line(x: f32, y: f32) {
-    let p = Ge2DPoint { x, y };
-    geometry::SCREEN_LINE.set(crate::gamecpp::map::screen_line(p));
+pub(crate) fn sh_screen_line(x: f32, y: f32) -> ee_base::math::types::Ge3DLine {
+    crate::gamecpp::map::screen_line(Ge2DPoint { x, y })
 }
 
 pub(crate) fn improvement_name(unit: UnitHandle, attr: i32, sim_world: &ee_sim::World) -> Option<Vec<u8>> {
@@ -851,15 +844,12 @@ pub(crate) fn cur_can_gather(ctx: &CursorRead, flags: u32, sim_world: &ee_sim::W
     .expect("live unit")
 }
 
-pub(crate) fn cur_convert(ctx: &CursorRead, index: u32, sim_world: &mut ee_sim::World) -> bool {
+/// Whether the unit converts the target, and whether something shields the target when it was asked.
+pub(crate) fn cur_convert(ctx: &CursorRead, index: u32, sim_world: &mut ee_sim::World) -> (bool, Option<bool>) {
     let target = r::complex_unit(ctx.target_unit(sim_world), sim_world);
     let owner = ctx.owner.unwrap_or_else(|| r::user_interface().owner);
     let u = ctx.members(sim_world).get(index as usize).copied();
-    let (result, shielded) = ee_sim::units::ucp_people::game::conversion(owner, u, target, sim_world);
-    if let Some(value) = shielded {
-        crate::ui_host::obj_direct::cur_set_shielded(value);
-    }
-    result
+    ee_sim::units::ucp_people::game::conversion(owner, u, target, sim_world)
 }
 
 pub(crate) fn cur_seen(ctx: &CursorRead, sim_world: &ee_sim::World) -> bool {
@@ -1176,11 +1166,16 @@ pub(crate) fn mf_calamity_load(call: &mut FormCallHead, calamity: i64, sim_world
     call.o.mCalamity = class.and_then(|class| core::num::NonZeroUsize::new(class.raw()));
 }
 
-pub(crate) fn md_point(call: &mut FormCallHead, x: f32, y: f32, sim_world: &ee_sim::World) -> bool {
+/// Whether the point hits the map, and where.
+pub(crate) fn md_point(
+    call: &mut FormCallHead,
+    x: f32,
+    y: f32,
+    sim_world: &ee_sim::World,
+) -> (bool, ee_base::math::types::Ge3DPoint) {
     let pick = crate::gamecpp::utilities::point_unit_or_tile(Ge2DPoint { x, y }, true, sim_world);
     call.o.mTile = pick.tile.and_then(|t| t.key());
-    geometry::MOUSE_POINT.set(pick.position);
-    pick.hit
+    (pick.hit, pick.position)
 }
 
 pub(crate) fn md_point_xy(
@@ -1203,7 +1198,8 @@ pub(crate) fn md_tile_seen(call: &FormCallHead, sim_world: &ee_sim::World) -> bo
     player.mSeesAll || crate::gamecpp::map::tile_visibility(call.o.mTile, player.mPlayerID as usize, sim_world) > 1
 }
 
-pub(crate) fn md_can_convert(call: &FormCallHead, unit: i64, sim_world: &mut ee_sim::World) -> bool {
+/// Whether the unit converts the picked one, and whether that is in its range when it was asked.
+pub(crate) fn md_can_convert(call: &FormCallHead, unit: i64, sim_world: &mut ee_sim::World) -> (bool, Option<bool>) {
     let pl = r::current_player_in(sim_world);
     let owner = call.owner.or(call.scope.owner).expect("live conversion owner");
     let u = crate::gamecpp::message::with_selected_members(
@@ -1212,11 +1208,7 @@ pub(crate) fn md_can_convert(call: &FormCallHead, unit: i64, sim_world: &mut ee_
         sim_world,
     );
     let picked = r::complex_unit(sim_world.units().key_of_opt(call.o.mPicked), sim_world);
-    let (result, in_range) = ee_sim::units::ucp_people::game::conversion(owner, u, picked, sim_world);
-    if let Some(value) = in_range {
-        crate::ui_host::obj_direct::md_in_range_set(value);
-    }
-    result
+    ee_sim::units::ucp_people::game::conversion(owner, u, picked, sim_world)
 }
 
 pub(crate) fn md_order_at_picked(call: &FormCallHead, x: f32, y: f32, sim_world: &mut ee_sim::World) {

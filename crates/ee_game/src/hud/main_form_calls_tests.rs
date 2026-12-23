@@ -89,16 +89,19 @@ fn the_mouse_modes_reads() {
     assert_eq!(run(&mut f, |h, world| h.ghost_tile(1, world)), [9, -2]);
     // the point: the map point, or the tile (from -10000)
     let mut f = Fake::default();
-    f.answer("md_point", &[1]).answer("md_point_x", &[5]).answer("md_point_z", &[2]);
+    f.answer("md_point", &[1, 5, 0, 2]);
     assert_eq!(run(&mut f, |h, world| h.point(AT, world)), (true, [5.0, 0.0, 2.0]));
-    assert!(f.calls().starts_with("md_point_reset()\nmd_point(form, 1.0, 2.0)"));
+    assert_eq!(f.calls(), "md_point(form, 1.0, 2.0)");
     let mut f = Fake::default();
     assert_eq!(run(&mut f, |h, world| h.point_tile(AT, world)), (false, [0, 0]));
     assert_eq!(f.calls(), "md_point_xy(form, 1.0, 2.0, out, out)");
     let mut f = Fake::default();
-    f.answer("md_can_convert", &[1]).answer("md_in_range", &[1]);
+    f.answer("md_can_convert", &[1, 0, 0, 1]);
+    // (the flag keeps its value when the conversion never asks for the range)
     let check = run(&mut f, |h, world| h.can_convert(2, true, world));
     assert_eq!(check, ConversionCheck { converts: true, in_range: true });
+    let check = run(&mut f, |h, world| h.can_convert(2, true, world));
+    assert_eq!(check, ConversionCheck { converts: false, in_range: false });
     let mut f = Fake::default();
     f.answer("md_damage", &[2]);
     assert_eq!(run(&mut f, |h, world| h.damage_factor(1, 2, world)), 2.0);

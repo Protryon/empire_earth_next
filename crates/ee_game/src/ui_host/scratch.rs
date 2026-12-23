@@ -1,7 +1,5 @@
 //! Named UI scratch slots. The string table owns each slot for the process.
 #[cfg_attr(test, allow(dead_code))]
-pub(crate) mod geometry;
-#[cfg_attr(test, allow(dead_code))]
 pub(crate) mod values;
 
 #[allow(non_camel_case_types, clippy::enum_variant_names)]

@@ -764,9 +764,8 @@ impl<C: Cpp> MouseHost for Host<'_, '_, C> {
         self.c.md_in_game_view(self.rec, x, y)
     }
     fn point(&mut self, [x, y]: [f32; 2], world: &mut World) -> (bool, [f32; 3]) {
-        self.c.md_point_reset();
-        let found = self.c.md_point(self.rec, x, y, world);
-        (found, [self.c.md_point_x(), self.c.md_point_y(), self.c.md_point_z()])
+        let (found, point) = self.c.md_point(self.rec, x, y, world);
+        (found, [point.x, point.y, point.z])
     }
     fn point_tile(&mut self, [x, y]: [f32; 2], world: &mut World) -> (bool, [i64; 2]) {
         let (mut tile_x, mut tile_y) = (-10000, -10000);
@@ -852,9 +851,8 @@ impl<C: Cpp> MouseHost for Host<'_, '_, C> {
         self.c.md_is_caster(self.rec, world)
     }
     fn can_convert(&mut self, unit: u32, in_range: bool, world: &mut World) -> ConversionCheck {
-        self.c.md_in_range_set(in_range);
-        let converts = self.c.md_can_convert(self.rec, unit.into(), world);
-        ConversionCheck { converts, in_range: self.c.md_in_range() }
+        let (converts, answer) = self.c.md_can_convert(self.rec, unit.into(), world);
+        ConversionCheck { converts, in_range: answer.unwrap_or(in_range) }
     }
 
     // ---- the orders

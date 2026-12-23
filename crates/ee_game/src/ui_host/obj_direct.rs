@@ -179,32 +179,6 @@ pub(crate) use round13::*;
 
 #[cfg(not(test))]
 mod round13 {
-    use crate::ui_host::scratch::geometry;
-
-    pub(crate) fn sh_line_start_x() -> f32 {
-        geometry::SCREEN_LINE.get().start.x
-    }
-    pub(crate) fn sh_line_start_y() -> f32 {
-        geometry::SCREEN_LINE.get().start.y
-    }
-    pub(crate) fn sh_line_start_z() -> f32 {
-        geometry::SCREEN_LINE.get().start.z
-    }
-    pub(crate) fn sh_line_direction_x() -> f32 {
-        geometry::SCREEN_LINE.get().direction.x
-    }
-    pub(crate) fn sh_line_direction_y() -> f32 {
-        geometry::SCREEN_LINE.get().direction.y
-    }
-    pub(crate) fn sh_line_direction_z() -> f32 {
-        geometry::SCREEN_LINE.get().direction.z
-    }
-    pub(crate) fn cur_set_shielded(shielded: bool) {
-        geometry::CURSOR_SHIELDED.set(shielded);
-    }
-    pub(crate) fn cur_shielded() -> bool {
-        geometry::CURSOR_SHIELDED.get()
-    }
     /// Whether the frame's view rectangle contains the point (false while the display is closed).
     pub(crate) fn rasterizer_view_contains(x: f32, y: f32) -> bool {
         let graphics = crate::rts::graphics::current_graphics();
@@ -222,25 +196,6 @@ mod round13 {
     }
     pub(crate) fn game_size_height() -> u32 {
         crate::gamecpp::records::with_settings(|s| s.mGameWindowHeight)
-    }
-
-    pub(crate) fn md_point_reset() {
-        geometry::MOUSE_POINT.set(Default::default());
-    }
-    pub(crate) fn md_point_x() -> f32 {
-        geometry::MOUSE_POINT.get().x
-    }
-    pub(crate) fn md_point_y() -> f32 {
-        geometry::MOUSE_POINT.get().y
-    }
-    pub(crate) fn md_point_z() -> f32 {
-        geometry::MOUSE_POINT.get().z
-    }
-    pub(crate) fn md_in_range_set(value: bool) {
-        geometry::MOUSE_IN_RANGE.set(value);
-    }
-    pub(crate) fn md_in_range() -> bool {
-        geometry::MOUSE_IN_RANGE.get()
     }
 
     // ---- the keys, the settings, the window and the tables' plain reads (LLE/UI round 13)

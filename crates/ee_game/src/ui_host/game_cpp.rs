@@ -1,6 +1,7 @@
 //! Screen host calls. The production implementation dispatches directly to Rust functions.
 //! Tests use a recording fake generated from the same list of signatures.
 
+use crate::editor::editor_paint::{PointPick, TilePick};
 use crate::hud::command_panel::PanelMode;
 use crate::hud::main_form::{ControlGroup, HotKeyMode, MainPanel, UnitMenu};
 use crate::hud::main_form_fields::PanelKey;
@@ -11,7 +12,7 @@ use crate::ui_runtime::cpp_events::ScreenEvent;
 use crate::ui_runtime::world_form::FormKey;
 use core::fmt;
 use ee_base::fs::FileHandle;
-use ee_base::math::types::Ge2DPoint;
+use ee_base::math::types::{Ge2DPoint, Ge3DLine, Ge3DPoint};
 use ee_base::plat_winit::GameWindow;
 
 use crate::civilization::CivSource;
@@ -638,6 +639,69 @@ impl ShimRet for bool {
     }
 }
 
+/// The fake's answers are the coordinates, one after the other.
+#[cfg(test)]
+impl ShimRet for Ge3DPoint {
+    fn from_fake(_: i64) -> Self {
+        unreachable!("a point has three answers")
+    }
+    fn take(fake: &mut Fake, name: &'static str) -> Self {
+        let [x, y, z] = std::array::from_fn(|_| fake.next(name) as f32);
+        Self::new(x, y, z)
+    }
+}
+/// The fake answers the start, then the direction.
+#[cfg(test)]
+impl ShimRet for Ge3DLine {
+    fn from_fake(_: i64) -> Self {
+        unreachable!("a line has six answers")
+    }
+    fn take(fake: &mut Fake, name: &'static str) -> Self {
+        let start = Ge3DPoint::take(fake, name);
+        let to = Ge3DPoint::take(fake, name);
+        Self { start, direction: ee_base::math::types::GeVector::new(to.x, to.y, to.z) }
+    }
+}
+/// The fake answers the parts in their order.
+#[cfg(test)]
+impl<A: ShimRet, B: ShimRet> ShimRet for (A, B) {
+    fn from_fake(_: i64) -> Self {
+        unreachable!("a pair has two answers")
+    }
+    fn take(fake: &mut Fake, name: &'static str) -> Self {
+        (A::take(fake, name), B::take(fake, name))
+    }
+}
+/// The fake's answer: 0 for none, 1 for false, 2 for true.
+#[cfg(test)]
+impl ShimRet for Option<bool> {
+    fn from_fake(v: i64) -> Self {
+        (v != 0).then_some(v == 2)
+    }
+}
+/// The fake answers the point, then 1 and the height of a tile.
+#[cfg(test)]
+impl ShimRet for PointPick {
+    fn from_fake(_: i64) -> Self {
+        unreachable!("a pick has several answers")
+    }
+    fn take(fake: &mut Fake, name: &'static str) -> Self {
+        let point = [f32::take(fake, name), f32::take(fake, name)];
+        Self { point, height: bool::take(fake, name).then(|| f32::take(fake, name)) }
+    }
+}
+/// The fake answers 1 and the place of a tile that was hit, then 1 and the height of a tile.
+#[cfg(test)]
+impl ShimRet for TilePick {
+    fn from_fake(_: i64) -> Self {
+        unreachable!("a pick has several answers")
+    }
+    fn take(fake: &mut Fake, name: &'static str) -> Self {
+        let tile = bool::take(fake, name).then(|| [i32::take(fake, name), i32::take(fake, name)]);
+        Self { tile, height: bool::take(fake, name).then(|| f32::take(fake, name)) }
+    }
+}
+
 /// The recording fake: every call logged as `name(args)`; answers and out texts from per-shim queues (0 and an
 /// empty text once a queue is empty).
 #[cfg(test)]
@@ -1185,15 +1249,9 @@ shims! {
     fn send_saved_group_create(group: u32) = ui14a_direct::send_saved_group_create;
     fn send_saved_group_clear(group: u32) = ui14a_direct::send_saved_group_clear;
     @sim_world: &ee_sim::World; fn unit_stats_icon(unit: UnitHandle) -> Option<i32> = uit_direct::unit_stats_icon;
-    fn shim_tile_clear() = uit_pick::shim_tile_clear;
-    fn shim_point_clear() = uit_pick::shim_point_clear;
-    @sim_world: &ee_sim::World; fn pick_tile_xy(x: f32, y: f32, tile_x: EeScreensShimLongOut, tile_y: EeScreensShimLongOut) -> bool = uit_pick::pick_tile_xy;
-    fn shim_tile_exists() -> bool = uit_pick::shim_tile_exists;
-    fn shim_tile_height() -> f32 = ui15a_direct::shim_tile_height;
-    @sim_world: &ee_sim::World; fn pick_map_location(x: f32, y: f32) = uit_pick::pick_map_location;
-    @sim_world: &ee_sim::World; fn pick_unit_or_tile(x: f32, y: f32) = uit_pick::pick_unit_or_tile;
-    fn shim_point_x() -> f32 = uit_pick::shim_point_x;
-    fn shim_point_y() -> f32 = uit_pick::shim_point_y;
+    @sim_world: &ee_sim::World; fn pick_tile_xy(x: f32, y: f32) -> TilePick = uit_pick::pick_tile_xy;
+    @sim_world: &ee_sim::World; fn pick_map_location(x: f32, y: f32) -> PointPick = uit_pick::pick_map_location;
+    @sim_world: &ee_sim::World; fn pick_unit_or_tile(x: f32, y: f32) -> PointPick = uit_pick::pick_unit_or_tile;
     @sim_world: &ee_sim::World; fn map_tile_height(x: u32, y: u32, height: &mut f32) -> bool = ui15a_direct::map_tile_height;
     fn mouse_x() -> f32 = input_direct::mouse_x;
     fn mouse_y() -> f32 = input_direct::mouse_y;
@@ -1636,11 +1694,7 @@ shims! {
     @sim_world: &ee_sim::World; fn mf_using_carbon() -> bool = uit_direct::mf_using_carbon;
     fn mf_media_get(rec: &mut FormCallHead, media: i64) = ui14a_direct::mf_media_get;
     fn mf_has_media(rec: &FormCallHead) -> bool = uit_direct::mf_has_media;
-    fn md_point_reset() = obj_direct::md_point_reset;
-    @sim_world: &ee_sim::World; fn md_point(rec: &mut FormCallHead, x: f32, y: f32) -> bool = ui15a_direct::md_point;
-    fn md_point_x() -> f32 = obj_direct::md_point_x;
-    fn md_point_y() -> f32 = obj_direct::md_point_y;
-    fn md_point_z() -> f32 = obj_direct::md_point_z;
+    @sim_world: &ee_sim::World; fn md_point(rec: &mut FormCallHead, x: f32, y: f32) -> (bool, Ge3DPoint) = ui15a_direct::md_point;
     @sim_world: &ee_sim::World; fn md_point_xy(rec: &mut FormCallHead, x: f32, y: f32, tile_x: EeScreensShimLongOut, tile_y: EeScreensShimLongOut) -> bool = ui15a_direct::md_point_xy;
     @sim_world: &ee_sim::World; fn md_tile_seen(rec: &FormCallHead) -> bool = ui15a_direct::md_tile_seen;
     @sim_world: &mut ee_sim::World; fn md_pick(rec: &mut FormCallHead, x: f32, y: f32) -> bool = tk_direct::md_pick;
@@ -1649,9 +1703,7 @@ shims! {
     @sim_world: &ee_sim::World; fn md_in_wonder_set(rec: &FormCallHead) -> bool = ui14a_direct::md_in_wonder_set;
     @sim_world: &ee_sim::World; fn md_damage(rec: &FormCallHead, a: i64, b: i64) -> f32 = uit_direct::md_damage;
     @sim_world: &ee_sim::World; fn md_is_caster(rec: &FormCallHead) -> bool = uit_direct::md_is_caster;
-    fn md_in_range_set(value: bool) = obj_direct::md_in_range_set;
-    @sim_world: &mut ee_sim::World; fn md_can_convert(rec: &FormCallHead, unit: i64) -> bool = ui15a_direct::md_can_convert;
-    fn md_in_range() -> bool = obj_direct::md_in_range;
+    @sim_world: &mut ee_sim::World; fn md_can_convert(rec: &FormCallHead, unit: i64) -> (bool, Option<bool>) = ui15a_direct::md_can_convert;
     @sim_world: &ee_sim::World; fn md_send_load_garrison(rec: &FormCallHead) = ui14a_direct::md_send_load_garrison;
     @sim_world: &ee_sim::World; fn md_send_unload(rec: &FormCallHead, x: i64, y: i64) = ui14a_direct::md_send_unload;
     @sim_world: &ee_sim::World; fn md_send_heal(rec: &FormCallHead) = ui14a_direct::md_send_heal;
@@ -1676,13 +1728,7 @@ shims! {
     fn sh_key_just_pressed(key: EditorKey) -> bool = ui15a_direct::sh_key_just_pressed;
     fn sh_key_just_unpressed(key: EditorKey) -> bool = ui15a_direct::sh_key_just_unpressed;
     fn sh_key_down(key: EditorKey) -> bool = ui15a_direct::sh_key_down;
-    fn sh_screen_line(x: f32, y: f32) = ui15a_direct::sh_screen_line;
-    fn sh_line_start_x() -> f32 = obj_direct::sh_line_start_x;
-    fn sh_line_start_y() -> f32 = obj_direct::sh_line_start_y;
-    fn sh_line_start_z() -> f32 = obj_direct::sh_line_start_z;
-    fn sh_line_direction_x() -> f32 = obj_direct::sh_line_direction_x;
-    fn sh_line_direction_y() -> f32 = obj_direct::sh_line_direction_y;
-    fn sh_line_direction_z() -> f32 = obj_direct::sh_line_direction_z;
+    fn sh_screen_line(x: f32, y: f32) -> Ge3DLine = ui15a_direct::sh_screen_line;
     // EEUIEScenarioIntroEvents.cpp's (sci_calls.rs)
     fn sci_main_form() -> Option<FormKey> = scr_direct::sci_main_form;
     fn hud_blink(index: u32, enabled: bool) = hud_model::record_blink;
@@ -1717,9 +1763,7 @@ shims! {
     @sim_world: &ee_sim::World; fn cur_t_tile_y(ctx: &CursorRead) -> i32 = ui14a_direct::cur_t_tile_y;
     @sim_world: &ee_sim::World; fn cur_t_tile_height(ctx: &CursorRead) -> f32 = ui14a_direct::cur_t_tile_height;
     @sim_world: &ee_sim::World; fn cur_can_gather(ctx: &CursorRead, flags: u32) -> bool = ui15a_direct::cur_can_gather;
-    fn cur_set_shielded(shielded: bool) = obj_direct::cur_set_shielded;
-    @sim_world: &mut ee_sim::World; fn cur_convert(ctx: &CursorRead, index: u32) -> bool = ui15a_direct::cur_convert;
-    fn cur_shielded() -> bool = obj_direct::cur_shielded;
+    @sim_world: &mut ee_sim::World; fn cur_convert(ctx: &CursorRead, index: u32) -> (bool, Option<bool>) = ui15a_direct::cur_convert;
     @sim_world: &ee_sim::World; fn cur_flags(ctx: &CursorRead) -> i32 = uit_direct::cur_flags;
     fn cur_in_view() -> bool = obj_direct::cur_in_view;
     @sim_world: &mut ee_sim::World; fn cur_release(ctx: &CursorRead) = obj_direct::cur_release;
@@ -1732,11 +1776,8 @@ shims! {
     @sim_world: &ee_sim::World; fn cur_sel_can_attack(ctx: &CursorRead, index: u32) -> bool = ui15a_direct::cur_sel_can_attack;
     @sim_world: &ee_sim::World; fn cur_cargo_can_attack(ctx: &CursorRead, index: u32, cargo: u32) -> bool = ui15a_direct::cur_cargo_can_attack;
     // EEScreens.cpp's hot keys (screens_more_calls.rs)
-    fn hk_target_reset() = es_direct::hk_target_reset;
-    @sim_world: &ee_sim::World; fn hk_location_at() -> bool = ui15a_direct::hk_location_at;
+    @sim_world: &ee_sim::World; fn hk_location_at() -> Option<Ge2DPoint> = ui15a_direct::hk_location_at;
     @sim_world: &ee_sim::World; fn hk_tile_at(x: EeScreensShimLongOut, y: EeScreensShimLongOut) = ui15a_direct::hk_tile_at;
-    fn hk_target_x() -> f32 = es_direct::hk_target_x;
-    fn hk_target_y() -> f32 = es_direct::hk_target_y;
     // EEScreens.cpp's chat log file (chat_log_ffi.rs)
     // EECivilizationBuilder.cpp's builder host whole and EECBUIListBox's list ops (civ_host.rs)
     fn cbh_close_form() -> i32 = civ_direct2::cbh_close_form;

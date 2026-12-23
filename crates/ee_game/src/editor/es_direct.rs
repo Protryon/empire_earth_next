@@ -681,20 +681,6 @@ pub fn rc_display_screens(rasterizer: u32) -> u32 {
     display_screen_count(rasterizer)
 }
 
-// ---- hot keys
-
-pub fn hk_target_reset() {
-    crate::ui_host::scratch::geometry::HOT_KEY_TARGET.set(Default::default());
-}
-
-pub fn hk_target_x() -> f32 {
-    crate::ui_host::scratch::geometry::HOT_KEY_TARGET.get().x
-}
-
-pub fn hk_target_y() -> f32 {
-    crate::ui_host::scratch::geometry::HOT_KEY_TARGET.get().y
-}
-
 // ---- the campaign form manager (LLE/UI round 11: its members read and written here, in place)
 
 use crate::iced_ui::with_campaign_manager as with_cfm;
