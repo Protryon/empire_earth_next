@@ -4,10 +4,10 @@
 
 use std::ffi::CStr;
 
-use crate::plat_core::sim::debug_handler;
+use crate::plat_core::sim::{debug_handler, DebugHandler};
 
-/// The message box a [`show_message`] opens (`None`: the default, stderr on POSIX).
-pub type MessageHandler = Option<fn(&CStr, &CStr, u32)>;
+/// The message box a [`show_message`] opens on POSIX (without one: stderr).
+pub type MessageHandler = fn(&CStr, &CStr, u32);
 
 /// [`show_message`]'s flag of an error (`MB_ICONERROR`).
 pub const MESSAGE_ERROR: u32 = 0x10;
@@ -129,13 +129,9 @@ mod imp {
 mod imp {
     use super::*;
     use std::os::unix::ffi::OsStringExt;
-    use std::sync::Mutex;
+    use std::sync::OnceLock;
 
-    static HANDLER: Mutex<MessageHandler> = Mutex::new(None);
-
-    fn handler() -> MessageHandler {
-        *HANDLER.lock().unwrap()
-    }
+    static HANDLER: OnceLock<MessageHandler> = OnceLock::new();
 
     fn write_stderr(bytes: &[u8]) {
         let _ = std::io::Write::write_all(&mut std::io::stderr(), bytes);
@@ -152,9 +148,13 @@ mod imp {
     }
 
     pub fn show(title: &CStr, text: &CStr, flags: u32) {
+        show_with(HANDLER.get().copied(), title, text, flags);
+    }
+
+    pub(super) fn show_with(handler: Option<MessageHandler>, title: &CStr, text: &CStr, flags: u32) {
         // the headless simulation: stderr (as on Windows), never a box (it has no display, and a box would wait for
         // ever)
-        let handler = if crate::plat_core::sim::SIM_MODE.get() { None } else { handler() };
+        let handler = if crate::plat_core::sim::SIM_MODE.get() { None } else { handler };
         if let Some(handler) = handler {
             handler(title, text, flags);
             return;
@@ -163,7 +163,7 @@ mod imp {
     }
 
     pub fn set_handler(handler: MessageHandler) {
-        *HANDLER.lock().unwrap() = handler;
+        let _ = HANDLER.set(handler);
     }
 
     pub fn debug_output(text: &CStr) {
@@ -218,18 +218,21 @@ pub fn show_message(title: &CStr, text: &CStr, flags: u32) {
     imp::show(title, text, flags)
 }
 
-/// Installs the message box [`show_message`] opens (POSIX; Windows has its own).
+/// Installs the message box [`show_message`] opens (POSIX; Windows has its own) for the rest of the process.
 pub fn set_message_handler(handler: MessageHandler) {
     imp::set_handler(handler)
 }
 
 /// A line for a developer: the debug handler's, else the debugger's (Windows) or stderr.
 pub fn debug_output(text: &CStr) {
-    if let Some(handler) = debug_handler() {
-        handler(text);
-        return;
+    debug_output_with(debug_handler(), text)
+}
+
+fn debug_output_with(handler: Option<DebugHandler>, text: &CStr) {
+    match handler {
+        Some(handler) => handler(text),
+        None => imp::debug_output(text),
     }
-    imp::debug_output(text)
 }
 
 /// Sends the process's standard error to a new file at `path` (replacing any file there): the stream's later writes,
@@ -258,7 +261,6 @@ mod tests {
     }
 
     use super::*;
-    use crate::plat_core::sim::set_debug_handler;
     use std::sync::Mutex;
 
     #[test]
@@ -305,12 +307,8 @@ mod tests {
 
     #[test]
     fn debug_output_goes_to_the_handler() {
-        let _guard = crate::plat_core::test_globals();
-        SEEN.lock().unwrap().clear();
-        set_debug_handler(Some(record_debug));
-        debug_output(c"one");
-        debug_output(c"");
-        set_debug_handler(None);
+        debug_output_with(Some(record_debug), c"one");
+        debug_output_with(Some(record_debug), c"");
         // no handler: the default path must not crash
         debug_output(c"to the debugger or stderr\n");
         assert_eq!(*SEEN.lock().unwrap(), vec![b"one".to_vec(), b"".to_vec()]);
@@ -349,13 +347,11 @@ mod tests {
                 CALLS.fetch_add(1, Ordering::SeqCst);
             }
             let _guard = crate::plat_core::test_globals();
-            set_message_handler(Some(handler));
-            imp::show(c"", c"x", 7);
+            imp::show_with(Some(handler), c"", c"x", 7);
             // the headless simulation never calls the handler (no box): the line goes to stderr
             crate::plat_core::sim::SIM_MODE.set(true);
-            imp::show(c"title", c"text", 7);
+            imp::show_with(Some(handler), c"title", c"text", 7);
             crate::plat_core::sim::SIM_MODE.set(false);
-            set_message_handler(None);
             assert_eq!(CALLS.load(Ordering::SeqCst), 1);
         }
 

@@ -231,12 +231,11 @@ pub fn run(start: impl FnOnce() -> i32 + Send + 'static, redraw: fn()) -> i32 {
 
 /// Installs the desktop message box. Call once before creating the window.
 pub fn start_window_system() {
-    crate::plat_core::message::set_message_handler(Some(services::show_message));
+    crate::plat_core::message::set_message_handler(services::show_message);
 }
 
-/// Removes the message box and drops pending input.
+/// Drops pending input. A message after this still opens its box while the event loop runs, then goes to stderr.
 pub fn stop_window_system() {
-    crate::plat_core::message::set_message_handler(None);
     INPUT.lock().unwrap().0.clear();
 }
 

@@ -2,10 +2,10 @@
 //! `debug_output`'s handler. TEST ONLY; all off in EE-AOC.exe.
 
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Mutex, OnceLock, PoisonError};
 
-/// `DebugHandler`: `None` is the default.
-pub type DebugHandler = Option<fn(&std::ffi::CStr)>;
+/// Takes a line for a developer.
+pub type DebugHandler = fn(&std::ffi::CStr);
 
 /// An atomic integer simulation switch (`get` / `set`).
 pub struct Switch(AtomicI32);
@@ -66,19 +66,22 @@ pub fn sim_display_size() -> Option<(i32, i32)> {
     SIM_MODE.get().then_some(SIM_DISPLAY_SIZE)
 }
 
-static DEBUG_HANDLER: Mutex<DebugHandler> = Mutex::new(None);
+/// Every thread writes developer lines, the tick too, so reading the handler takes no lock.
+static DEBUG_HANDLER: OnceLock<DebugHandler> = OnceLock::new();
 
+/// Gives the developer's lines to `handler` for the rest of the process (a second handler is ignored).
 pub fn set_debug_handler(handler: DebugHandler) {
-    *DEBUG_HANDLER.lock().unwrap_or_else(PoisonError::into_inner) = handler;
+    let _ = DEBUG_HANDLER.set(handler);
 }
 
-pub fn debug_handler() -> DebugHandler {
-    *DEBUG_HANDLER.lock().unwrap_or_else(PoisonError::into_inner)
+/// `None` is the default: the debugger's or stderr.
+pub fn debug_handler() -> Option<DebugHandler> {
+    DEBUG_HANDLER.get().copied()
 }
 
 /// Process-local paths supplied by the headless driver. All other clients
 /// retain their environment and executable-directory fallbacks.
-static DRIVER_PATHS: std::sync::OnceLock<(String, String)> = std::sync::OnceLock::new();
+static DRIVER_PATHS: OnceLock<(String, String)> = OnceLock::new();
 
 pub fn set_driver_paths(data: &str, config: &str) {
     DRIVER_PATHS.set((data.to_owned(), config.to_owned())).expect("single driver installation");
@@ -101,7 +104,6 @@ pub(super) fn config_override() -> Option<Vec<u8>> {
 mod tests {
     use super::*;
     use crate::plat_core::test_globals;
-    use std::sync::atomic::AtomicU32;
 
     #[test]
     fn switches_start_off() {
@@ -127,20 +129,5 @@ mod tests {
         set_sim_seed(Some(7));
         assert_eq!(sim_seed(), Some(7));
         set_sim_seed(None);
-    }
-
-    #[test]
-    fn debug_handler_set_get_and_clear() {
-        static CALLS: AtomicU32 = AtomicU32::new(0);
-        fn handler(_text: &std::ffi::CStr) {
-            CALLS.fetch_add(1, Ordering::SeqCst);
-        }
-        let _guard = test_globals();
-        assert!(debug_handler().is_none());
-        set_debug_handler(Some(handler));
-        debug_handler().unwrap()(c"x");
-        assert_eq!(CALLS.load(Ordering::SeqCst), 1);
-        set_debug_handler(None);
-        assert!(debug_handler().is_none());
     }
 }
