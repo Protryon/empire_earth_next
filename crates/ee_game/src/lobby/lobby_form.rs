@@ -447,7 +447,7 @@ pub enum LobbyCall {
     SendOption { option: u32, value: u32 },
     BootRefuse(u32),
     BootFree,
-    StartServer { humans: u32, players: u32 },
+    StartServer,
     SrandTime,
     Rand,
     StartLoading { humans: u32, seed: u32 },
@@ -513,7 +513,7 @@ impl LobbyCall {
             Self::SendOption { option, value } => (EE_SCREENS_GAME_LE_SEND_OPTION, [option, value, 0, 0]),
             Self::BootRefuse(value) => (EE_SCREENS_GAME_LE_BOOT_REFUSE, [value, 0, 0, 0]),
             Self::BootFree => (EE_SCREENS_GAME_LE_BOOT_FREE, [0, 0, 0, 0]),
-            Self::StartServer { humans, players } => (EE_SCREENS_GAME_LE_START_SERVER, [humans, players, 0, 0]),
+            Self::StartServer => (EE_SCREENS_GAME_LE_START_SERVER, [0, 0, 0, 0]),
             Self::SrandTime => (EE_SCREENS_OP_SRAND_TIME, [0, 0, 0, 0]),
             Self::Rand => (EE_SCREENS_OP_RAND, [0, 0, 0, 0]),
             Self::StartLoading { humans, seed } => (EE_SCREENS_GAME_LE_START_LOADING, [humans, seed, 0, 0]),
@@ -1915,21 +1915,14 @@ fn start<H: LobbyHost + ?Sized>(h: &mut H, sim_world: &mut ee_sim::World) {
         h,
         |h, sim_world| {
             if check_start(h, sim_world) {
-                let (mut humans, mut players) = (0u8, 0u8);
+                let mut humans = 0u8;
                 for i in 0..16 {
                     let k = lobby_player(h, i, sim_world).r.kind;
                     if k == LE_HUMAN || k == LE_OBSERVER {
                         humans = humans.wrapping_add(1);
                     }
-                    if k == LE_OPEN || k == LE_HUMAN || k == LE_OBSERVER {
-                        players = players.wrapping_add(1);
-                    }
                 }
-                h.call(
-                    LE_FORM_LOBBY,
-                    LobbyCall::StartServer { humans: humans as u32, players: players as u32 },
-                    sim_world,
-                );
+                h.call(LE_FORM_LOBBY, LobbyCall::StartServer, sim_world);
                 h.call(LE_FORM_LOBBY, LobbyCall::SrandTime, sim_world);
                 let seed = h.call(LE_FORM_LOBBY, LobbyCall::Rand, sim_world);
                 h.call(LE_FORM_LOBBY, LobbyCall::StartLoading { humans: humans as u32, seed }, sim_world);

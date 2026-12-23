@@ -7,6 +7,7 @@
 //! `EE_SCREENS_CPP_*` code of a C++ class, 0 for WON's server select Cancel (WON's own factory, after this table).
 
 use super::*;
+use crate::menu::save_load::SaveLoadEvent;
 
 const GOLDEN: &str = include_str!("../golden_factories.txt");
 
@@ -15,7 +16,7 @@ fn expected(what: &str) -> u32 {
         return u32::from_str_radix(code, 16).unwrap();
     }
     match what {
-        "cancel editor" | "cancel maingame" => EE_SCREENS_CPP_CANCEL_LOAD,
+        "cancel editor" | "cancel maingame" => SaveLoadEvent::CancelLoad.number(),
         "class EEUIELoadUnit" => EE_SCREENS_CPP_LOAD_UNIT,
         "class EEUIEWNSOpen" => EE_SCREENS_CPP_WNS_OPEN,
         "class EEUIEWNSCancel" => 0,
@@ -53,7 +54,7 @@ fn replays_the_golden() {
 fn the_first_table_that_knows_an_id_answers() {
     // the save and load forms' Cancel is theirs whatever the flags; their other ids depend on them
     for context in 0..4 {
-        assert_eq!(control_event_for(15, context & 1 != 0, context & 2 != 0), EE_SCREENS_CPP_CANCEL_LOAD);
+        assert_eq!(control_event_for(15, context & 1 != 0, context & 2 != 0), SaveLoadEvent::CancelLoad.number());
     }
     assert_eq!(control_event_for(0xffff_ffff, true, true), 0);
     assert_eq!(form_event_for(2), 0);

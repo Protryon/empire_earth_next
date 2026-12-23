@@ -99,9 +99,9 @@ pub struct World {
     /// Kept by [`World::clear`]: a load stages the new game while the game before it is still here.
     pub staged_game: StagedGame,
     /// Kept by [`World::clear`] too: one is the staged game's.
-    pub calamity_helpers: Keyed<crate::tech::calamity_helper::CalamityHelper>,
+    pub calamity_helpers: Keyed<crate::ids::CalamityHelperHandle, crate::tech::calamity_helper::CalamityHelper>,
     /// The environment managers' records. Kept by [`World::clear`] too.
-    pub environments: Keyed<crate::records::EeEnvironmentFields>,
+    pub environments: Keyed<crate::ids::EnvironmentHandle, crate::records::EeEnvironmentFields>,
     /// Kept by [`World::clear`], so no player or map gets the handle of an earlier one.
     player_keys: crate::ids::KeyIssuer<crate::ids::PlayerHandle>,
     map_keys: crate::ids::KeyIssuer<crate::ids::MapHandle>,
@@ -195,11 +195,14 @@ pub struct World {
     scenario: ScenarioStore,
     /// Test-run policy survives map clear until the driver begins its next game.
     pub defeat_guard: crate::units::player_rest::DefeatGuard,
+    /// TEST ONLY: the seed every game starts with, in place of its own (EE-SIM's and the harness's).
+    pub start_seed: Option<u32>,
     pub active_casts: crate::tech::calamity_record::ActiveCasts,
     /// The loaded calamity classes. Clearing the world for another game keeps them.
     pub calamity_classes: crate::tech::calamity_record::CalamityClasses,
     /// The game's record of each, by the class's handle.
-    pub calamity_class_records: Keyed<crate::tech::calamity_class::CalamityClassRecord>,
+    pub calamity_class_records:
+        Keyed<crate::ids::CalamityClassHandle, crate::tech::calamity_class::CalamityClassRecord>,
     /// Not part of a match: a cleared World keeps it.
     pub editor: super::ui_posts::EditorInput,
     /// Where the player looks from, for placing sounds. A cleared World keeps it too.
@@ -408,6 +411,7 @@ impl World {
             area_ids: Default::default(),
             scenario: ScenarioStore::new(),
             defeat_guard: Default::default(),
+            start_seed: None,
             active_casts: Default::default(),
             calamity_classes: Default::default(),
             calamity_class_records: Default::default(),

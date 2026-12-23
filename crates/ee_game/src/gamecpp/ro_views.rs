@@ -97,8 +97,8 @@ pub fn water_render_scene(g: &mut System, s: &Snapshot, owner: &crate::sim_world
         alpha_ref
     });
     let (off, fog) = (
-        super::render_object::lighting_ops(g.renderer().media(), EeGfxLighting::Off),
-        super::render_object::lighting_ops(g.renderer().media(), EeGfxLighting::SceneFog),
+        super::render_object::lighting_ops(g.renderer(), EeGfxLighting::Off),
+        super::render_object::lighting_ops(g.renderer(), EeGfxLighting::SceneFog),
     );
     let r = g.renderer();
     [off, fog].iter().for_each(|ops| apply_lighting(r, ops));
@@ -204,6 +204,7 @@ fn gs_lists(frame: &rfil::EeGfxRfilFrame<'_>, shadows: &mut Vec<EeGfxShadow>, un
 /// `quad` is the shadows' model ([`ee_render::gfx::shadows::shadow_model`], read before the system is held).
 pub fn ground_shadows_render_scene(
     g: &mut System,
+    owner: &crate::sim_world::WorldCell,
     s: &Snapshot,
     graphics: &ee_sim::geom::graphic_store::GraphicTable,
     quad: ee_render::gfx::raster::EeGfxModel,
@@ -212,7 +213,7 @@ pub fn ground_shadows_render_scene(
     let mut units = Vec::new();
     let draw = super::global_objects::with_settings(|p| p.mDisplayShadows);
     if draw {
-        super::ro_lists::with_view(Some(graphics), |frame| gs_lists(&frame, &mut shadows, &mut units));
+        gs_lists(&owner.frame_lists.lock().view(Some(graphics)), &mut shadows, &mut units);
     }
     let scene = EeGfxShadowScene {
         shadows: &shadows,
@@ -249,8 +250,10 @@ pub fn terrain_frame_starting(
 ) {
     let camera = &owner.camera;
     super::render_object::frame_clocks_and_camera(g, owner, camera, sim_world);
-    let scene = super::render_object::scene_of(g);
-    let (time_of_day, cloud_offset) = scene.environment(|e| (e.env.time_of_day, e.env.cloud_offset));
+    let (time_of_day, cloud_offset) = {
+        let env = &g.renderer().game_scene().environment.env;
+        (env.time_of_day, env.cloud_offset)
+    };
     let published = super::records::PublishedWorld::from_world(sim_world);
     let map = published.map;
     let dimensions = super::map::rts(map, sim_world);
@@ -268,10 +271,9 @@ pub fn terrain_frame_starting(
     let current = published.current();
     s.grid_runs = {
         // the terrain frame's fog and clouds, before its lighting pass
-        scene.environment(|e| {
-            e.fog = [out.fog.red, out.fog.green, out.fog.blue];
-            e.env.cloud_offset = out.cloud_offset;
-        });
+        let environment = &mut g.renderer().game_scene_mut().environment;
+        environment.fog = [out.fog.red, out.fog.green, out.fog.blue];
+        environment.env.cloud_offset = out.cloud_offset;
         super::render_object::terrain_setup(g, owner, camera, sim_world);
         let all_seen = super::records::player_rts(current, sim_world).mSeesAll || camera.free();
         let live = sim_world.map_by_handle(map as u64).expect("frame map");
@@ -388,7 +390,7 @@ fn te_terrain_frame(
         brush.into_iter().chain(s.colored.iter().map(|c| (c.mRect, c.mColor, c.mOpacity))).collect();
     let grid_runs = &s.grid_runs;
     let grid_mode = crate::rts::render_objects::grid_mode() != 0;
-    let grid_phase = super::render_object::scene_of(g).grid_phase();
+    let grid_phase = g.renderer().game_scene().clocks.grid_phase;
     let sampler = TerrainSampler::for_settings(
         frame.media.trilinear,
         super::global_objects::with_settings(|p| p.mTextureFiltering) as u32,
@@ -459,7 +461,7 @@ fn te_terrain_frame(
                 if !grid_runs.is_empty() {
                     let area_load = TextureLoad { drop_levels: 0, mip_maps: false, opaque: true };
                     let area_tex =
-                        match decoded_as(r, r.media().scene.area_effect_texture().material().map(|m| m.texture)) {
+                        match decoded_as(r, r.game_scene().area_effect_texture().material().map(|m| m.texture)) {
                             Some((file, packed)) => {
                                 r.texture_library().named(&file, packed, || pass_texture_png(&file, true))
                             }
@@ -531,21 +533,24 @@ pub(crate) fn te_terrain_ripple(g: &mut System, ripple: (ee_render::renderer::te
 
 /// The scene's camera and fog on the frame's terrain (when the new renderer draws it), before the terrain's scene.
 #[cfg(not(test))]
-pub fn te_place_terrain(g: &mut System) {
+pub fn te_place_terrain(g: &mut System, owner: &crate::sim_world::WorldCell) {
     use ee_render::renderer::terrain::{polyline_3d_corners, LineDraw};
     let viewport = super::rast::frame_viewport(g);
     let orthographic = orthographic();
-    let fog = super::render_object::scene_fog(g.renderer().media());
-    let lines: Vec<_> = super::ro_lists::lines_snapshot().into_iter().collect();
+    let fog = super::render_object::scene_fog(g.renderer());
+    let lines = owner.frame_lists.lock().lines.clone();
     let r = g.renderer();
     {
         // (the lines' texture at the frame it shows: the area-effect texture's one)
         let resolved: Vec<_> = lines
             .iter()
-            .map(|(pts, texture, width)| {
-                let tex =
-                    texture.material().and_then(|m| r.texture_library().animated().resolve(m)).and_then(|(t, _)| t);
-                (pts, tex, *width)
+            .map(|line| {
+                let tex = line
+                    .texture
+                    .material()
+                    .and_then(|m| r.texture_library().animated().resolve(m))
+                    .and_then(|(t, _)| t);
+                (&line.points, tex, line.width)
             })
             .collect();
         if let Some(t) = r.frame_mut().and_then(|f| f.terrain.as_mut()) {
@@ -565,7 +570,7 @@ pub fn te_place_terrain(g: &mut System) {
 /// The scene's camera and lights on the frame's sky (when the new renderer draws it), before the terrain's scene.
 #[cfg(not(test))]
 pub fn te_place_sky(g: &mut System) {
-    let (fade, cloud) = super::render_object::sky_lights(&super::render_object::scene_of(g));
+    let (fade, cloud) = super::render_object::sky_lights(g.renderer().game_scene());
     let viewport = super::rast::frame_viewport(g);
     let orthographic = orthographic();
     if let Some(sky) = g.renderer().frame_mut().and_then(|f| f.sky.as_mut()) {
@@ -575,16 +580,8 @@ pub fn te_place_sky(g: &mut System) {
 
 /// EEROTerrain::CreateSkyModel: the sky dome, the stars, the clouds (when on) and the area-effect textures (ee_gfx
 /// ro_terrain.rs).
-pub fn create_sky_model(l: &mut ee_render::gfx::draw_list::DrawList, scene: &ee_render::gfx::game_scene::GameScene) {
-    let media = te_media();
-    let textures = ro_terrain::create_sky_model(l, &media);
-    scene.set_area_textures(Some(textures));
-}
-
-/// EEROTerrain::ReleaseSkyModels: the sky, cloud and star models and textures, and the area-effect textures.
-pub fn release_sky_models(l: &mut ee_render::gfx::draw_list::DrawList, scene: &ee_render::gfx::game_scene::GameScene) {
-    ro_terrain::release_sky_models(l);
-    scene.set_area_textures(None);
+pub fn create_sky_model(l: &mut ee_render::gfx::draw_list::DrawList) -> ro_terrain::EeGfxTerrainTextures {
+    ro_terrain::create_sky_model(l, &te_media())
 }
 
 /// The brush highlight's colour (`gBrushHighlightColor` 0x5293e8: GEColor's default white).
@@ -695,16 +692,16 @@ fn sn_take_terrain(s: &mut Snapshot, map: usize, sim_world: &ee_sim::World) {
 /// RFIL's fill record of the frame (EERenderObject::FillRenderLists, under the world's read lock): the render lists'
 /// view and the world's key. `info` is FillRenderLists' frame state (EERenderFrameInfo).
 pub(super) fn rc_fill(
+    lists: &mut super::ro_lists::FrameLists,
+    g: &mut System,
     owner: &crate::sim_world::WorldCell,
     camera: &ee_render::camera::GameCamera,
     info: &super::render_object::FrameInfo,
-    sway: u32,
     unit_count: f32,
     sim_world: &ee_sim::World,
 ) {
-    let graphics = owner.graphics();
-    let media = graphics.media();
-    if !media.fill_capture.active() {
+    let renderer = g.renderer();
+    if !renderer.fill_capture.active() {
         return;
     }
     let ticks = owner.try_physics().map_or(0, |physics| physics.worker().rts.mTicksRun.get());
@@ -715,13 +712,11 @@ pub(super) fn rc_fill(
 
     // Snapshot list identities before borrowing the simulation. Resolving
     // model names and writing the record may acquire unrelated locks.
-    let handles = super::ro_lists::with_pools(|p| {
-        p.units[..p.unit_count as usize]
-            .iter()
-            .filter_map(|u| u.head.info)
-            .chain(p.ghosts.iter().filter_map(|g| g.unit.head.info))
-            .collect::<Vec<_>>()
-    });
+    let handles: Vec<_> = lists.units[..lists.unit_count as usize]
+        .iter()
+        .filter_map(|u| u.head.info)
+        .chain(lists.ghosts.iter().filter_map(|g| g.unit.head.info))
+        .collect();
     use ee_sim::units::group_obj::GroupRecords;
     let (picked, world_key, classes) = {
         let world = sim_world;
@@ -733,22 +728,21 @@ pub(super) fn rc_fill(
         (picked, world_key, rfil::ClassNames::capture(world, handles))
     };
     let session = owner.shared();
-    super::ro_lists::with_view(Some(session.graphics.active()), |lists| {
-        let f = rfil::EeGfxRfilFrame {
-            frame: info.frame,
-            ticks,
-            sway,
-            yaw: info.yaw,
-            world_transformation,
-            flags,
-            picked,
-            world_key,
-            fighting: info.fighting,
-            unit_count,
-            ..lists
-        };
-        media.fill_capture.write(&media.models, &classes, &f);
-    });
+    let f = rfil::EeGfxRfilFrame {
+        frame: info.frame,
+        ticks,
+        sway: info.scene.sway,
+        yaw: info.yaw,
+        world_transformation,
+        flags,
+        picked,
+        world_key,
+        fighting: info.fighting,
+        unit_count,
+        ..lists.view(Some(session.graphics.active()))
+    };
+    let models = renderer.media().models.clone();
+    renderer.fill_capture.write(&models, &classes, &f);
 }
 
 #[cfg(test)]

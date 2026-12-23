@@ -18,25 +18,48 @@ use crate::civilization::civ_list_state::CivListBox;
 use crate::civilization::civ_whole::CivCatalog;
 use ee_sim::tech::civ_file::Civilization;
 
-// ---- the events (EEScreenEvent::mEvent)
+/// An event of the form.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CivChoiceEvent {
+    Open,
+    /// The form's close event (empty).
+    Close,
+    /// The civilization list's selection changed.
+    Select,
+    /// Ok (its button, Enter, the keypad's Enter, a double click on the list).
+    Ok,
+    Cancel,
+    /// A button pressed on the civilization list: the statistics cleared without a selection past the first line.
+    Clear,
+    /// The posted load of the selected civilization, by its file's slot in [`PostedLoads`].
+    Load(u8),
+}
 
-pub const EE_SCREENS_PDCS_OPEN: u32 = 0x2301;
-/// The form's close event (empty).
-pub const EE_SCREENS_PDCS_CLOSE: u32 = 0x2302;
-/// The civilization list's selection changed.
-pub const EE_SCREENS_PDCS_SELECT: u32 = 0x2303;
-/// Ok (its button, Enter, the keypad's Enter, a double click on the list).
-pub const EE_SCREENS_PDCS_OK: u32 = 0x2304;
-pub const EE_SCREENS_PDCS_CANCEL: u32 = 0x2305;
-/// A button pressed on the civilization list: the statistics cleared without a selection past the first line.
-pub const EE_SCREENS_PDCS_CLEAR: u32 = 0x2306;
-/// The posted load of the selected civilization: `EE_SCREENS_PDCS_LOAD | slot << 16`, the slot (1..=255) the file's
-/// in [`CivChoice`].
-pub const EE_SCREENS_PDCS_LOAD: u32 = 0x2307;
+impl CivChoiceEvent {
+    pub(crate) fn from_number(number: u32) -> Option<Self> {
+        Some(match number {
+            0x2301 => Self::Open,
+            0x2302 => Self::Close,
+            0x2303 => Self::Select,
+            0x2304 => Self::Ok,
+            0x2305 => Self::Cancel,
+            0x2306 => Self::Clear,
+            _ if number & 0xffff == 0x2307 => Self::Load(u8::try_from(number >> 16).ok()?),
+            _ => return None,
+        })
+    }
 
-pub fn is_civ_choice_event(event: u32) -> bool {
-    (EE_SCREENS_PDCS_OPEN..=EE_SCREENS_PDCS_CLEAR).contains(&event)
-        || (event & 0xffff == EE_SCREENS_PDCS_LOAD && event >> 24 == 0)
+    pub(crate) fn number(self) -> u32 {
+        match self {
+            Self::Open => 0x2301,
+            Self::Close => 0x2302,
+            Self::Select => 0x2303,
+            Self::Ok => 0x2304,
+            Self::Cancel => 0x2305,
+            Self::Clear => 0x2306,
+            Self::Load(slot) => 0x2307 | u32::from(slot) << 16,
+        }
+    }
 }
 
 /// `gWorld.PauseGame()` in the screens' call traces (`ui_host/screen_replay.rs`).
@@ -116,23 +139,23 @@ impl Default for CivChoiceForm {
 /// The posted loads' files by slot (the original's `EEUIEPDCSLoadCiv::mFile`, which the event carried).
 #[derive(Debug, Default)]
 pub struct PostedLoads {
-    files: BTreeMap<u32, Vec<u8>>,
-    last: u32,
+    files: BTreeMap<u8, Vec<u8>>,
+    last: u8,
 }
 
 impl PostedLoads {
-    /// A posted load's code for `file`.
-    fn post(&mut self, file: Vec<u8>) -> u32 {
+    /// The event that loads `file`.
+    fn post(&mut self, file: Vec<u8>) -> CivChoiceEvent {
         self.last = self.last % 255 + 1;
         self.files.insert(self.last, file);
-        EE_SCREENS_PDCS_LOAD | self.last << 16
+        CivChoiceEvent::Load(self.last)
     }
 }
 
 /// The calls of the civilization choice form.
 pub trait CivChoiceHost {
     /// The event `event` run on `input`.
-    fn bind(&mut self, input: ChoiceInput, event: u32);
+    fn bind(&mut self, input: ChoiceInput, event: CivChoiceEvent);
     fn set_style(&mut self, list: ChoiceList, style: ListStyle);
     /// `gCivilizationManager.FillCivilizationList` on the civilization list.
     fn fill_civilizations(&mut self);
@@ -165,7 +188,7 @@ pub trait CivChoiceHost {
 
     fn string(&mut self, id: u32) -> Vec<u8>;
     fn message(&mut self, text: &[u8], sim_world: &mut ee_sim::World);
-    fn post(&mut self, event: u32, sim_world: &mut ee_sim::World);
+    fn post(&mut self, event: CivChoiceEvent, sim_world: &mut ee_sim::World);
     /// `gWorld.PauseGame()`.
     fn pause(&mut self, sim_world: &mut ee_sim::World);
     /// `gUserInterface->CloseForm(NULL)`: closed when the UI thread gets to it.
@@ -197,13 +220,13 @@ fn selected_file<H: CivChoiceHost>(h: &mut H) -> Option<Vec<u8>> {
 /// statistics shown (the selection event run on the list), the game paused.
 fn open<H: CivChoiceHost>(h: &mut H, state: &mut PostedLoads, sim_world: &mut ee_sim::World) {
     for (input, event) in [
-        (ChoiceInput::CancelReleased, EE_SCREENS_PDCS_CANCEL),
-        (ChoiceInput::OkReleased, EE_SCREENS_PDCS_OK),
-        (ChoiceInput::Enter, EE_SCREENS_PDCS_OK),
-        (ChoiceInput::KeypadEnter, EE_SCREENS_PDCS_OK),
-        (ChoiceInput::CivilizationDoubleClicked, EE_SCREENS_PDCS_OK),
-        (ChoiceInput::CivilizationSelected, EE_SCREENS_PDCS_SELECT),
-        (ChoiceInput::CivilizationPressed, EE_SCREENS_PDCS_CLEAR),
+        (ChoiceInput::CancelReleased, CivChoiceEvent::Cancel),
+        (ChoiceInput::OkReleased, CivChoiceEvent::Ok),
+        (ChoiceInput::Enter, CivChoiceEvent::Ok),
+        (ChoiceInput::KeypadEnter, CivChoiceEvent::Ok),
+        (ChoiceInput::CivilizationDoubleClicked, CivChoiceEvent::Ok),
+        (ChoiceInput::CivilizationSelected, CivChoiceEvent::Select),
+        (ChoiceInput::CivilizationPressed, CivChoiceEvent::Clear),
     ] {
         h.bind(input, event);
     }
@@ -222,11 +245,11 @@ fn open<H: CivChoiceHost>(h: &mut H, state: &mut PostedLoads, sim_world: &mut ee
 fn select<H: CivChoiceHost>(h: &mut H, state: &mut PostedLoads, sim_world: &mut ee_sim::World) {
     h.clear_statistics();
     let Some(file) = selected_file(h) else { return };
-    let code = state.post(file);
+    let event = state.post(file);
     let wait = h.string(PDCS_IDS_PLEASE_WAIT);
     h.set_label(&wait);
     h.show_label(true);
-    h.post(code, sim_world);
+    h.post(event, sim_world);
 }
 
 /// `EEUIEPDCSLoadCiv`: the posted civilization's file loaded: its upgrades in the statistics and the label hidden, or
@@ -259,34 +282,30 @@ fn ok<H: CivChoiceHost>(h: &mut H, sim_world: &mut ee_sim::World) {
     h.message(&text, sim_world);
 }
 
-/// One of the form's events; `None` for another form's, else its `ProcessEvent` result (always 0).
+/// Runs one of the form's events.
 pub fn dispatch<H: CivChoiceHost>(
     h: &mut H,
     state: &mut PostedLoads,
-    event: u32,
+    event: CivChoiceEvent,
     sim_world: &mut ee_sim::World,
-) -> Option<i32> {
-    if !is_civ_choice_event(event) {
-        return None;
-    }
+) {
     match event {
-        EE_SCREENS_PDCS_OPEN => open(h, state, sim_world),
-        EE_SCREENS_PDCS_CLOSE => {}
-        EE_SCREENS_PDCS_SELECT => select(h, state, sim_world),
-        EE_SCREENS_PDCS_OK => ok(h, sim_world),
-        EE_SCREENS_PDCS_CANCEL => h.pop(sim_world),
-        EE_SCREENS_PDCS_CLEAR => {
+        CivChoiceEvent::Open => open(h, state, sim_world),
+        CivChoiceEvent::Close => {}
+        CivChoiceEvent::Select => select(h, state, sim_world),
+        CivChoiceEvent::Ok => ok(h, sim_world),
+        CivChoiceEvent::Cancel => h.pop(sim_world),
+        CivChoiceEvent::Clear => {
             // no selection, or the first line
             if h.selected_index().is_none_or(|line| line == 0) {
                 h.clear_statistics();
             }
         }
-        _ => {
-            let file = state.files.remove(&(event >> 16)).unwrap_or_default();
+        CivChoiceEvent::Load(slot) => {
+            let file = state.files.remove(&slot).unwrap_or_default();
             load(h, &file, sim_world);
         }
     }
-    Some(0)
 }
 
 /// The game's side of the model-backed form: the civilization lists' lookups and strings ([`CivCatalog`]) and
@@ -311,7 +330,7 @@ pub trait ChoiceCalls<C: CivChoiceGame> {
     /// `gWorld.PauseGame()`.
     fn pause(&mut self, sim_world: &mut ee_sim::World);
     /// The screen event `event` posted.
-    fn post(&mut self, event: u32, sim_world: &mut ee_sim::World);
+    fn post(&mut self, event: CivChoiceEvent, sim_world: &mut ee_sim::World);
     /// `CloseForm(NULL)` and the manager's `Pop`.
     fn close(&mut self);
     fn pop(&mut self, sim_world: &mut ee_sim::World);
@@ -329,7 +348,7 @@ pub struct FormHost<'a, G: ChoiceCalls<C>, C: CivChoiceGame> {
 
 impl<G: ChoiceCalls<C>, C: CivChoiceGame> CivChoiceHost for FormHost<'_, G, C> {
     // the screen's own widgets and keys send the form's events, and it opens on its list
-    fn bind(&mut self, _: ChoiceInput, _: u32) {}
+    fn bind(&mut self, _: ChoiceInput, _: CivChoiceEvent) {}
     fn focus_civilizations(&mut self) {}
 
     // (the selection's colour is the screen's constant)
@@ -403,7 +422,7 @@ impl<G: ChoiceCalls<C>, C: CivChoiceGame> CivChoiceHost for FormHost<'_, G, C> {
     fn message(&mut self, text: &[u8], sim_world: &mut ee_sim::World) {
         self.game.message(text, sim_world);
     }
-    fn post(&mut self, event: u32, sim_world: &mut ee_sim::World) {
+    fn post(&mut self, event: CivChoiceEvent, sim_world: &mut ee_sim::World) {
         self.game.post(event, sim_world);
     }
     fn pause(&mut self, sim_world: &mut ee_sim::World) {
@@ -419,15 +438,15 @@ impl<G: ChoiceCalls<C>, C: CivChoiceGame> CivChoiceHost for FormHost<'_, G, C> {
 
 /// A click on the civilization list's line `line` (the list's `ButtonDown`): the line selected (the class's
 /// `ChangeSelectionIndex`, firing), then the list's button-down trigger. -> the events to run, in order.
-pub fn click_line(form: &mut CivChoiceForm, line: u32) -> Vec<u32> {
+pub fn click_line(form: &mut CivChoiceForm, line: u32) -> Vec<CivChoiceEvent> {
     let mut events = Vec::new();
     if (line as usize) < form.civs.lines.len() {
         civ_list::change_selection(&mut form.civs, line, true);
         if form.civs.take_fired() {
-            events.push(EE_SCREENS_PDCS_SELECT);
+            events.push(CivChoiceEvent::Select);
         }
     }
-    events.push(EE_SCREENS_PDCS_CLEAR);
+    events.push(CivChoiceEvent::Clear);
     events
 }
 
@@ -444,12 +463,16 @@ mod tests {
 
     #[test]
     fn events_and_tokens() {
-        assert!(is_civ_choice_event(EE_SCREENS_PDCS_OPEN) && is_civ_choice_event(EE_SCREENS_PDCS_CLEAR));
-        assert!(is_civ_choice_event(EE_SCREENS_PDCS_LOAD | 7 << 16));
-        assert!(!is_civ_choice_event(EE_SCREENS_PDCS_LOAD | 0x0f00_0000) && !is_civ_choice_event(0x2300));
+        assert_eq!(CivChoiceEvent::from_number(0x2301), Some(CivChoiceEvent::Open));
+        assert_eq!(CivChoiceEvent::from_number(0x2306), Some(CivChoiceEvent::Clear));
+        assert_eq!(CivChoiceEvent::from_number(0x0007_2307), Some(CivChoiceEvent::Load(7)));
+        assert_eq!(CivChoiceEvent::Load(7).number(), 0x0007_2307);
+        for number in [0x2300, 0x2308, 0x0001_2301, 0x0f00_2307] {
+            assert_eq!(CivChoiceEvent::from_number(number), None);
+        }
         assert_eq!(tokens(b"//a/b//c/"), [&b"a"[..], b"b", b"c"]);
         let mut s = PostedLoads { last: 254, ..PostedLoads::default() };
-        assert_eq!(s.post(b"x".to_vec()) >> 16, 255);
-        assert_eq!(s.post(b"y".to_vec()) >> 16, 1);
+        assert_eq!(s.post(b"x".to_vec()), CivChoiceEvent::Load(255));
+        assert_eq!(s.post(b"y".to_vec()), CivChoiceEvent::Load(1));
     }
 }

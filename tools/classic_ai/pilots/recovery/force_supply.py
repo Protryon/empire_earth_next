@@ -63,12 +63,17 @@ def options(lines, seat, end):
         raise ValueError("incomplete options at end of trace")
 
 
-def observations(folder):
+def observations(folder, reference=None):
     cfg, seed, start, end = arrivals.source(folder)
     seat = cfg["candidate_seat"]
     observed = (folder / "ticks").read_bytes()
-    if (folder.parent.name != "forcewatch" or not observed
-            or not (territory_rows.control_folder(cfg) / "ticks").read_bytes().startswith(observed)):
+    if reference is None:
+        if folder.parent.name not in ("forcewatch", "campwatch"):
+            raise ValueError(f"expected an observer of the control on {seed}")
+        reference = territory_rows.control_folder(cfg)
+    else:
+        window_pairs.check(reference, folder, ["army.lua"])
+    if not observed or not (reference / "ticks").read_bytes().startswith(observed):
         raise ValueError(f"unexpected observer drift on {seed}")
     samples = options(game_log.path_lines(folder / "game.log"), seat, end)
     return dict(seed=seed, seat=seat, start_ms=start, end_ms=end, **summary(samples))
@@ -171,8 +176,11 @@ if __name__ == "__main__":
     p.add_argument("--group", nargs="+", type=Path, action="append", required=True,
                    help="forcewatch and any trials from the same checkpoint")
     p.add_argument("--orders", type=Path, help="write order evidence for the trials")
+    p.add_argument("--against", type=Path, help="check a single observer against an uninstrumented policy trial")
     args = p.parse_args()
-    rows = [observations(group[0]) for group in args.group]
+    if args.against and len(args.group) != 1:
+        p.error("use --against with one group")
+    rows = [observations(group[0], args.against) for group in args.group]
     if len({(r["seed"], r["seat"]) for r in rows}) != len(rows):
         p.error("duplicate observation")
     if args.orders:

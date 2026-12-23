@@ -248,7 +248,7 @@ pub(crate) fn main<H: LoadHost>(h: &mut H, inbox: Inbox) {
         }
     }
     // what is still queued goes with the inbox: the holds on actions, and the barriers, whose senders stop waiting
-    inbox.close();
+    drop(inbox);
 }
 
 /// `EESELoadThread::HandleMessage`.

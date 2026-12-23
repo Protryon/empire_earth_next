@@ -2,12 +2,31 @@
 
 The [earlier performance work](CLASSIC_SAVE_REPLAY.md#performance-on-the-same-battles)
 also helped in longer runs through the middle of the game.
-All 424 timed replays matched their uninterrupted games,
+All 440 timed replays matched their uninterrupted games,
 including AI state and simulation checksums. We [replay
 each save](../tools/classic_ai/replay_timing.py) two or four
 times per executable.
 
 ## Through `d1b877558c`
+
+Across [the full interval from `f540575408`](classic_pressure_fishspan.csv)
+the same 105 game minutes took 260.34 seconds before and
+163.22 seconds after. Throughput rose **59.50%**. Each
+build played both maps four times. All eight pairs ran
+faster and all 118,016 checks matched. Seed 888 gained
+58.00% and seed 889 gained 61.20%. This direct comparison
+includes the earlier gains below.
+
+| Measure | `f540575408` | `d1b877558c` |
+|---|---:|---:|
+| Speed in simulation | 24.20× | 38.60× |
+| Speed including startup | 22.10× | 36.06× |
+| Total simulation seconds | 2,082.68 | 1,305.78 |
+| Total seconds with startup | 2,280.58 | 1,397.49 |
+| Total child CPU seconds | 2,260.46 | 1,385.10 |
+| Mean peak memory per game | 300.1 MiB | 181.1 MiB |
+
+### Last step from `47154a0c78`
 
 Seven of eight [long pairs](classic_pressure_fishmid.csv)
 and all 16 [late battle pairs](classic_pressure_fishbench.csv)
@@ -457,7 +476,8 @@ for spec in 'longleaf 855379d01a e36e8e30d7 0' \
             'tulipmid e36e8e30d7 2e1a94c3c9 0' \
             'handmid 2e1a94c3c9 d4b53524c7 0' \
             'crewmid 013c27381a 47154a0c78 0' \
-            'fishmid 47154a0c78 d1b877558c 0'; do
+            'fishmid 47154a0c78 d1b877558c 0' \
+            'fishspan f540575408 d1b877558c 6'; do
     read -r out before after first <<<"$spec"
     jobs=()
     for n in 888 889; do

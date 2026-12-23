@@ -51,9 +51,9 @@ impl ActionHost for Host<'_> {
         crate::gamecpp::map::prepare_save(self.live_world(), world);
     }
     fn open_save_screen(&mut self, scenario: bool) {
-        use crate::menu::save_load::{EE_SCREENS_SL_SAVE_SCREEN_GAME, EE_SCREENS_SL_SAVE_SCREEN_SCENARIO};
-        let screen = if scenario { EE_SCREENS_SL_SAVE_SCREEN_SCENARIO } else { EE_SCREENS_SL_SAVE_SCREEN_GAME };
-        let event = crate::ui_runtime::cpp_events::ScreenEvent::Screen(screen.into());
+        use crate::menu::save_load::{FileKind, SaveLoadEvent};
+        let event = SaveLoadEvent::OpenSave(FileKind::of(scenario));
+        let event = crate::ui_runtime::cpp_events::ScreenEvent::Screen(event.into());
         crate::ui_runtime::ui_objects::ui_post_event(crate::ui_runtime::game_event::UiEvent::new(event));
     }
     fn fill_tech_list(&mut self, left: bool, first: i32, last: i32, world: &mut World) {

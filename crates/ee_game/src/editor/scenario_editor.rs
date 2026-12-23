@@ -5,6 +5,7 @@
 //! the captured traces of the original, whose replay is in `scenario_editor/captured.rs`.
 
 use crate::editor::editor_tscreen::TriggerCommand;
+use crate::menu::save_load::{FileKind, SaveLoadEvent};
 
 /// The trigger tab's events (`EESEEvents.cpp`'s classes): the list's pick, new, duplicate, delete, up, down, sort,
 /// the debug ids, a name or text box's Enter; the camera centred on the area, the effect's action.
@@ -79,7 +80,7 @@ pub(crate) trait SeHost {
     /// Whether the UI manager is in the scenario editor.
     fn in_editor(&mut self) -> bool;
     /// The editor suspended and the screen event `screen` posted once it is.
-    fn post_load_event(&mut self, screen: u32, sim_world: &mut ee_sim::World);
+    fn post_load_event(&mut self, event: SaveLoadEvent, sim_world: &mut ee_sim::World);
     fn post_action(&mut self, action: EditorAction, sim_world: &mut ee_sim::World);
     /// The save question (Yes saves then exits, No exits, Cancel stays).
     fn ask_exit(&mut self);
@@ -125,12 +126,8 @@ pub(crate) fn dispatch(h: &mut dyn SeHost, event: u32, sim_world: &mut ee_sim::W
         EE_SCREENS_SE_LOAD_TRIGGERS_ONLY => h.load_triggers(sim_world),
         EE_SCREENS_SE_DISPLAY_EPOCH => h.rebuild_tech_lists(sim_world),
         EE_SCREENS_SE_LOAD_SCENARIO => {
-            let screen = if h.in_editor() {
-                crate::menu::save_load::EE_SCREENS_SL_LOAD_SCREEN_SCENARIO
-            } else {
-                crate::menu::save_load::EE_SCREENS_SL_LOAD_SCREEN_GAME
-            };
-            h.post_load_event(screen, sim_world);
+            let kind = FileKind::of(h.in_editor());
+            h.post_load_event(SaveLoadEvent::OpenLoad(kind), sim_world);
         }
         EE_SCREENS_SE_SAVE_SCENARIO => h.post_action(EditorAction::Save, sim_world),
         EE_SCREENS_SE_TEST_SCENARIO => h.post_action(EditorAction::Test, sim_world),

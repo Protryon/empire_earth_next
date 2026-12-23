@@ -202,7 +202,7 @@ impl SelectionHost for Selection<'_> {
     }
     fn pick(&mut self, rectangle: GeRectangle, class: Option<ClassId>, world: &World) -> Vec<SavedUnitId> {
         use crate::gamecpp::picker::{pick_ids, PickScope};
-        pick_ids(&rectangle, PickScope::Pickable, class, world).into_iter().map(SavedUnitId::new).collect()
+        pick_ids(self.0, &rectangle, PickScope::Pickable, class, world).into_iter().map(SavedUnitId::new).collect()
     }
     fn pick_at_mouse(&mut self, world: &mut World) -> Option<UnitId> {
         crate::gamecpp::editor_actions_host::pick_at_mouse(self.0, world)

@@ -132,17 +132,20 @@ pub(crate) fn construct(h: &mut impl ManagerHost, world: &mut World) {
     h.set_music_volume();
 }
 
-/// `EEUIManager::StartScenarioEditor` (0x674e69): under the lobby options' lock, a local server, the options'
-/// defaults, a ready local human in slot 0 (colour 0) and ready computers in slots 1..15 (colour = slot), each
-/// with the default starting citizens; then the load.
+/// `EEUIManager::StartScenarioEditor` (0x674e69): a local server; under the lobby options' lock, the options' defaults, a
+/// ready local human in slot 0 (colour 0) and ready computers in slots 1..15 (colour = slot), each with the default
+/// starting citizens; then the load.
+///
+/// The original replaced the server under the lock too. The old server's threads take that lock for a player's ping or
+/// slot, and replacing the server waits for them to end.
 pub(crate) fn start_scenario_editor<H: EditorHost>(h: &mut H, world: &mut World) {
+    h.enter_editor(world);
+    h.replace_server();
     crate::ui_host::game_calls::with_lobby_options(
         h,
         H::lock_options,
         H::unlock_options,
         |h, world| {
-            h.enter_editor(world);
-            h.replace_server();
             h.set_default_options(world);
             for slot in 0..16 {
                 match slot {
