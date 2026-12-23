@@ -2,10 +2,14 @@
 //! number. The numbers live only here. A test host that implements [`Trace`] gets the form's and the mouse modes' traits,
 //! each method answered from its recorded call.
 
-use crate::hud::main_form::{ChatHost, FormAction, FormHost, HeldUnit, MessageSound, Picked, Retired, StatusHost};
-use crate::hud::main_form::{FormHotKey, EE_SCREENS_MF_ERROR_LINES};
+use crate::hud::main_form::{
+    ChatHost, ClockMode, FormAction, FormHost, HeldUnit, HotKeyMode, MessageSound, Picked, Retired, StatusHost,
+};
+use crate::hud::main_form::{FormHotKey, HudControl, CHAT_LINES, EE_SCREENS_MF_ERROR_LINES};
+use crate::iced_ui::hud::{CTL_CHAT_LINE_FIRST, CTL_CONTROL_GROUP_FIRST};
 use crate::input::camera::CameraEvent;
 use crate::input::mouse_modes::*;
+use crate::rts::mouse::PointerShape;
 use crate::ui_runtime::cpp_events::ScreenEvent;
 use ee_sim::World;
 
@@ -280,15 +284,20 @@ pub(crate) trait Trace {
     }
 }
 
+/// A chat line's control.
+fn chat_control(line: usize) -> i64 {
+    i64::from(CTL_CHAT_LINE_FIRST) + line as i64
+}
+
 impl<T: Trace> ChatHost for T {
-    fn line_used(&mut self, line: u32) -> bool {
-        self.a(Op::Mode, line.into()) != 0
+    fn line_used(&mut self, line: usize) -> bool {
+        self.a(Op::Mode, chat_control(line)) != 0
     }
-    fn copy_next_line(&mut self, line: u32) {
-        self.a(Op::ChatCopy, line.into());
+    fn copy_next_line(&mut self, line: usize) {
+        self.a(Op::ChatCopy, chat_control(line));
     }
-    fn show_on_line(&mut self, line: u32) -> usize {
-        self.a(Op::ChatDisplay, line.into()) as usize
+    fn show_on_line(&mut self, line: usize) -> usize {
+        self.a(Op::ChatDisplay, chat_control(line)) as usize
     }
     fn message_length(&mut self) -> usize {
         self.a(Op::ChatLength, 0) as usize
@@ -361,7 +370,7 @@ impl<T: Trace> FormHost for T {
                 self.dirty([0.0, 0.0, width as f32, height as f32]);
             }
             Retired::SetDirty(control) => {
-                self.a(Op::SetDirty, control.into());
+                self.a(Op::SetDirty, control.id().into());
             }
             Retired::WheelZoom => {
                 self.a(Op::WheelZoom, number(ScreenEvent::Camera(CameraEvent::Wheel)).into());
@@ -392,29 +401,29 @@ impl<T: Trace> FormHost for T {
     fn hold_epoch_title(&mut self, _: &mut World) {
         self.a(Op::TextEpochTitle, 0);
     }
-    fn label_number(&mut self, label: u32) -> i32 {
-        self.a(Op::LabelInt, label.into()) as i32
+    fn label_number(&mut self, label: HudControl) -> i32 {
+        self.a(Op::LabelInt, label.id().into()) as i32
     }
-    fn set_label_number(&mut self, label: u32, value: i32) {
-        self.ab(Op::LabelSetLong, label.into(), value.into());
+    fn set_label_number(&mut self, label: HudControl, value: i32) {
+        self.ab(Op::LabelSetLong, label.id().into(), value.into());
     }
-    fn label_differs(&mut self, label: u32) -> bool {
-        self.a(Op::LabelDiffers, label.into()) != 0
+    fn label_differs(&mut self, label: HudControl) -> bool {
+        self.a(Op::LabelDiffers, label.id().into()) != 0
     }
-    fn show_text(&mut self, label: u32) {
-        self.a(Op::LabelSetText, label.into());
+    fn show_text(&mut self, label: HudControl) {
+        self.a(Op::LabelSetText, label.id().into());
     }
     fn show_title(&mut self) {
         self.a(Op::StatusText, 0);
     }
-    fn color_label(&mut self, label: u32, player: i64, _: &mut World) {
-        self.ab(Op::LabelPlayerColor, label.into(), player);
+    fn color_label(&mut self, label: HudControl, player: i64, _: &mut World) {
+        self.ab(Op::LabelPlayerColor, label.id().into(), player);
     }
-    fn color_lag_icon(&mut self, icon: u32, index: i64, _: &mut World) {
-        self.ab(Op::LagColor, icon.into(), index);
+    fn color_lag_icon(&mut self, icon: HudControl, index: i64, _: &mut World) {
+        self.ab(Op::LagColor, icon.id().into(), index);
     }
-    fn set_shown(&mut self, control: u32, shown: bool) {
-        self.ab(Op::SetMode, control.into(), shown.into());
+    fn set_shown(&mut self, control: HudControl, shown: bool) {
+        self.ab(Op::SetMode, control.id().into(), shown.into());
     }
     fn has_player(&mut self, _: &mut World) -> bool {
         self.t(Op::HasPlayer)
@@ -458,11 +467,11 @@ impl<T: Trace> FormHost for T {
     fn set_ui_state_field(&mut self, mode: MouseMode) {
         self.set_field(Field::UiState, mode_state(mode))
     }
-    fn clock_mode(&mut self) -> i32 {
-        self.field(Field::ClockMode) as i32
+    fn clock_mode(&mut self) -> ClockMode {
+        ClockMode::from_number(self.field(Field::ClockMode))
     }
-    fn set_clock_mode(&mut self, mode: u32) {
-        self.set_field(Field::ClockMode, mode.into())
+    fn set_clock_mode(&mut self, mode: ClockMode) {
+        self.set_field(Field::ClockMode, mode as i64)
     }
     fn cursor_locked(&mut self) -> bool {
         self.field(Field::CursorLocked) != 0
@@ -507,11 +516,11 @@ impl<T: Trace> FormHost for T {
     fn set_b5f0(&mut self, value: bool) {
         self.set_field(Field::B5f0, value.into())
     }
-    fn hot_key_mode(&mut self) -> u32 {
-        self.field(Field::HotKeyMode) as u32
+    fn hot_key_mode(&mut self) -> HotKeyMode {
+        HotKeyMode::from_number(self.field(Field::HotKeyMode)).unwrap()
     }
-    fn set_hot_key_mode_field(&mut self, mode: u32) {
-        self.set_field(Field::HotKeyMode, mode.into())
+    fn set_hot_key_mode_field(&mut self, mode: HotKeyMode) {
+        self.set_field(Field::HotKeyMode, mode as i64)
     }
     fn set_build_technology(&mut self, technology: i64) {
         self.set_field(Field::BuildTech, technology)
@@ -705,7 +714,7 @@ impl<T: Trace> FormHost for T {
         [f[0], f[1]]
     }
     fn message_shown(&mut self) -> bool {
-        self.a(Op::Mode, crate::hud::main_form::EE_SCREENS_MF_CTL_DIALOG_MESSAGE.into()) != 0
+        self.a(Op::Mode, HudControl::DialogMessage.id().into()) != 0
     }
     fn stop_message(&mut self) {
         self.a(Op::InfoStop, 0);
@@ -716,8 +725,10 @@ impl<T: Trace> FormHost for T {
     fn move_chat(&mut self, top: i64, _: &mut World) {
         self.a(Op::ChatTop, top);
     }
-    fn set_chat_offset(&mut self, line: u32, offset: i64) {
-        self.ab(Op::ChatShadow, line.into(), offset);
+    fn set_chat_offset(&mut self, offset: i64) {
+        for line in 0..CHAT_LINES {
+            self.ab(Op::ChatShadow, chat_control(line), offset);
+        }
     }
     fn hide_messages(&mut self, _: &mut World) {
         self.a(Op::HideMessages, 0);
@@ -775,8 +786,8 @@ impl<T: Trace> FormHost for T {
     fn show_main_background(&mut self, id: u32, shown: bool) {
         self.ab(Op::MainBackground, id.into(), shown.into());
     }
-    fn refresh_saved_group(&mut self, control: u32, _: &mut World) {
-        self.a(Op::SavedGroupRefresh, control.into());
+    fn refresh_saved_group(&mut self, group: u32, _: &mut World) {
+        self.a(Op::SavedGroupRefresh, (CTL_CONTROL_GROUP_FIRST + group).into());
     }
     fn update_icon_bar(&mut self, _: &mut World) {
         self.a(Op::IconBarUpdate, 0);
@@ -907,8 +918,8 @@ impl<T: Trace> MouseHost for T {
         let bits = self.a(Op::MdKey, code.into());
         (bits & 1 != 0).then_some(KeyState { held: bits & 2 != 0, just_pressed: bits & 4 != 0 })
     }
-    fn set_pointer(&mut self, pointer: i32) {
-        self.a(Op::MdPointer, pointer.into());
+    fn set_pointer(&mut self, pointer: PointerShape) {
+        self.a(Op::MdPointer, pointer as i64);
     }
     fn update_controls(&mut self, _: &mut World) -> i64 {
         self.a(Op::Base, 5)

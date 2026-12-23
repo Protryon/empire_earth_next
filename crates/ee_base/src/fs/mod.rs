@@ -21,7 +21,6 @@ pub mod handle;
 mod memfile;
 pub mod path;
 pub mod path_obj;
-pub mod persistent_list;
 pub mod spec;
 
 // the platform layer's files, which `spec` calls by their C names (linked into the tests here)

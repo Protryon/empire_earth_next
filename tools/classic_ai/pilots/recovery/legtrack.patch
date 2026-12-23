@@ -1,0 +1,18 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -4446,4 +4446,15 @@
+             return
+         end
++        if g.task == "retreat" and g.cx then
++            local cols = ai.get(g.units, {"x","y","action"})
++            local sample = {}
++            for i = 1, #g.units do
++                local x, y = cols.x[i] or -1, cols.y[i] or -1
++                sample[i] = string.format("%d,%d,%s", x, y, string.sub(cols.action[i] or "?", 1, 1))
++            end
++            print(string.format("classic_lua return.track id=%d n=%d at=%d,%d home=%d,%d way=%d,%d units=%s",
++                g.id, #g.units, g.cx, g.cy, g.home_x, g.home_y, g.way_x or -1, g.way_y or -1,
++                table.concat(sample,"/")))
++        end
+         if g.task ~= "push" or g.cx == nil then
+             return

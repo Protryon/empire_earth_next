@@ -54,7 +54,7 @@ fn replays_the_cpp_golden() {
             cancel_hidden: one("cancel") == "0",
             player: !observer,
             human: flag("human"),
-            mode: l(one("mode")),
+            mode: PanelMode::from_number(l(one("mode")).into()),
             fanatic: flag("fanatic") && flag("set"),
             jit: jit[0] == "1" && rally_point,
             jit_on: jit[1] == "1",

@@ -12,6 +12,7 @@ use super::units_bind::{CommandSeat, Seat};
 use crate::astar::cm_query::PathRegion;
 use crate::cp::player_game::Cp;
 use crate::cp::Selection;
+use crate::ids::UnitHandle;
 use crate::units::player::PlayerMutation;
 use std::collections::BTreeMap;
 use std::ffi::{CStr, CString};
@@ -565,9 +566,9 @@ impl Assignments {
             if u.class_in(world).is_some_and(|k| k.category() == CAT_LAND_CITIZEN)
                 && c.active_goal_in(world).is_some_and(|(kind, _)| kind == GOAL_GATHER)
             {
-                let resource = crate::units::gather::resource_of_in(world, c.active_goal_id());
+                let Some(resource) = crate::units::gather::resource_of_in(world, c.active_goal_id()) else { continue };
                 if world.units().get_by_handle(resource).is_some() {
-                    counts.add(resource);
+                    counts.add(resource.raw_u64());
                 }
             }
         }
@@ -582,7 +583,8 @@ impl Assignments {
             return Self::collect(world, me);
         }
         // The goals lie side by side in memory, the units do not. Often no goal names the resource.
-        let goals: Vec<_> = crate::units::gather::goals_for(world, resource).collect();
+        let Some(handle) = UnitHandle::from_u64(resource) else { return counts };
+        let goals: Vec<_> = crate::units::gather::goals_for(world, handle).collect();
         if goals.is_empty() {
             return counts;
         }
@@ -605,7 +607,7 @@ impl Assignments {
     }
 
     pub(super) fn has_room(&self, world: &mut crate::World, me: CpHandle, limit: i32, resource: u64) -> bool {
-        let (users, kind) = crate::units::gather_world::workers_and_type(world, resource);
+        let (users, kind) = crate::units::gather_world::workers_and_type(world, UnitHandle::from_u64(resource));
         if users >= limit || self.count(resource) >= limit {
             return false;
         }
