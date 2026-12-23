@@ -3,7 +3,7 @@
 
 #![allow(clippy::unnecessary_cast)]
 
-use crate::ids::{PlayerHandle, UnitClassHandle, UnitHandle};
+use crate::ids::{TileHandle, UnitClassHandle, UnitHandle};
 
 /// the off-map tile
 pub(super) const OFF_MAP: i64 = -10000;
@@ -159,13 +159,13 @@ pub(super) fn within_region((ox, oy): (i64, i64), (x, y): (i64, i64), size: i32)
         && (oy as i32).wrapping_div(size) == (y as i32).wrapping_div(size)
 }
 
-fn activate_on_entry(world: &mut crate::World, unit: u64) {
+fn activate_on_entry(world: &mut crate::World, unit: UnitHandle) {
     let Some(u) = crate::units::rec::unit_in(world, unit) else { return };
     let class = u.unit.mUnitClass.and_then(|id| world.class(id));
     let Some(cx) = u.unit.mComplexUnit.and_then(|id| world.units().get(id)) else { return };
     if cx.complex.mPreviousPart.is_none() && (class.is_none_or(|c| !c.fields.mIsInactive) || u.unit.mHitPoints <= 0) {
-        let handle = cx.as_handle();
-        crate::app::active_ffi::queue_unit_in(world, handle, true);
+        let complex = cx.key();
+        crate::app::active_ffi::queue_unit_in(world, complex, true);
     }
 }
 
@@ -177,7 +177,7 @@ struct AfterMove {
 impl AfterMove {
     fn finish(self, world: &mut crate::World, unit: UnitHandle) {
         if self.activate {
-            activate_on_entry(world, unit.raw_u64());
+            activate_on_entry(world, unit);
         }
         if self.resort {
             super::placement::Change::Resort.apply_in(world, Some(unit));
@@ -278,7 +278,7 @@ fn update_move(
 
 pub(super) fn selected_refresh_in(
     world: &crate::World,
-    unit: u64,
+    unit: Option<UnitHandle>,
     require_tile: bool,
 ) -> Option<crate::world::ui_posts::IconRefresh> {
     use crate::units::rec;
@@ -286,8 +286,8 @@ pub(super) fn selected_refresh_in(
     if require_tile && record.rts.mTileNode.is_none() {
         return None;
     }
-    let local = crate::world::WorldView::from_world(world)?.current_player()?.handle();
-    if rec::player_handle_in(world, record.rts.mPlayer) != local {
+    let local = crate::world::WorldView::from_world(world)?.current_player()?.key();
+    if world.player_key(record.rts.mPlayer?) != Some(local) {
         return None;
     }
     (crate::units::cu_records::Query::Selected.get(world, unit) != 0).then(crate::world::ui_posts::IconRefresh::new)
@@ -297,7 +297,7 @@ pub(super) fn selected_refresh_in(
 /// after the caller releases the World, even when the value did not change.
 pub(crate) fn set_points_in(
     world: &mut crate::World,
-    unit: u64,
+    unit: Option<UnitHandle>,
     points: i64,
 ) -> Option<crate::world::ui_posts::IconRefresh> {
     let key = world.units().id_of_handle(unit)?;
@@ -313,12 +313,12 @@ fn set_points_key(
     if i64::from(u.unit.mHitPoints) != points {
         u.unit.mHitPoints = points as i32;
     }
-    let unit = u.as_handle();
+    let unit = u.key();
     let complex = u.unit.mComplexUnit;
     let class = u.unit.mUnitClass;
     if u.unit.mHitPoints <= 0 && class.and_then(|id| world.class(id)).is_some_and(|class| class.fields.mIsInactive) {
-        if let Some(handle) = world.units().key_of_opt(complex) {
-            crate::app::active_ffi::queue_unit_in(world, handle, true);
+        if let Some(complex) = world.units().key_of_opt(complex) {
+            crate::app::active_ffi::queue_unit_in(world, complex, true);
         }
     }
     selected_refresh_in(world, unit, true)
@@ -327,8 +327,8 @@ fn set_points_key(
 pub(super) enum DepartureStart {
     Complex,
     Exhausted,
-    OffMap { tile: u64, player: Option<crate::ids::PlayerHandle> },
-    Sight { tile: u64, at: [u32; 2] },
+    OffMap { tile: Option<TileHandle>, player: Option<crate::ids::PlayerHandle> },
+    Sight { tile: Option<TileHandle>, at: [u32; 2] },
     Marked(DeathPhase),
 }
 
@@ -345,10 +345,10 @@ impl super::step::UnitStep<'_> {
         if u.unit.mHitPoints == 0 {
             return None;
         }
-        let tile = u.rts.mTile.and_then(|t| self.world.map()?.tile_at_pos(t)).map_or(0, |t| t.as_handle() as u64);
+        let tile = u.rts.mTile.and_then(|t| self.world.map()?.tile_at_pos(t)?.key());
         if i64::from(u.rts.mTileX) == OFF_MAP {
-            let player = super::rec::player_handle_in(self.world, u.rts.mPlayer);
-            return Some(DepartureStart::OffMap { tile, player: PlayerHandle::from_u64(player) });
+            let player = u.rts.mPlayer.and_then(|id| self.world.player_key(id));
+            return Some(DepartureStart::OffMap { tile, player });
         }
         if let Some((x, y)) = sight_origin(u) {
             return Some(DepartureStart::Sight { tile, at: [x, y] });
@@ -368,7 +368,7 @@ pub(super) enum DeathPhase<S = (u32, u32)> {
 impl super::step::UnitStep<'_> {
     pub(super) fn mark_dead(&mut self, killed: bool) -> DeathPhase {
         super::eu_more::record::UnitEdit::HitPoints(0).apply_in(self.world, self.handle);
-        let complex = super::rec::complex_handle_in(self.world, crate::ids::UnitHandle::opt_u64(self.handle)) != 0;
+        let complex = super::rec::complex_of(self.world, self.handle).is_some();
         if killed && !complex {
             let effect = super::rec::unit_and_class_in(self.world, self.handle)
                 .and_then(|(_, c)| c)
@@ -409,7 +409,7 @@ pub(super) struct CameraRelease {
     pub camera: std::sync::Arc<crate::world::camera_targets::CameraTargets>,
     pub slot: u32,
     pub id: u32,
-    pub unit: u64,
+    pub unit: Option<UnitHandle>,
     pub release: super::cu_records::Release<()>,
 }
 
@@ -422,15 +422,13 @@ impl super::step::UnitStep<'_> {
         let world = self.world;
         for slot in slots.by_ref() {
             let camera = &world.shared.camera;
-            if UnitLookup::Live.resolve_in(world, camera.unit(slot)) as u64
-                != crate::ids::UnitHandle::opt_u64(self.handle)
-            {
+            if UnitLookup::Live.resolve_in(world, camera.unit(slot)) != self.handle {
                 continue;
             }
             // The camera can change independently. Drop the holder the
             // release actually observes, which can differ from the match.
             let id = camera.unit(slot);
-            let unit = UnitLookup::Live.resolve_in(world, id) as u64;
+            let unit = UnitLookup::Live.resolve_in(world, id);
             let release = super::step::UnitStep::for_tick(world, unit).release(|_, _| ());
             match release {
                 None | Some(super::cu_records::Release::Retained(())) => world.shared.camera.finish_release(slot, id),
@@ -473,8 +471,9 @@ impl Departure {
                 step.start_death(killed)
             }
             Self::Death { killed } => step.start_death(killed),
-            Self::Gather { amount } => take_resource(step.world, crate::ids::UnitHandle::opt_u64(step.handle), amount)
-                .then_some(DepartureStart::Exhausted),
+            Self::Gather { amount } => {
+                take_resource(step.world, step.handle, amount).then_some(DepartureStart::Exhausted)
+            }
         }
     }
 }
@@ -501,12 +500,12 @@ fn kill(h: &mut impl UnitLife, killed: bool, keep_research: bool, other: bool, s
 /// that passed the gather test. No other query intervenes.
 pub fn gather_class_in(
     world: &crate::World,
-    units: (u64, u64),
+    (unit, target): (Option<UnitHandle>, Option<UnitHandle>),
     tile: (i64, i64),
     flags: (bool, bool),
 ) -> Option<Option<UnitClassHandle>> {
-    let (unit, class) = crate::units::rec::unit_and_class_in(world, units.0)?;
-    let target = if units.1 == 0 { unit } else { crate::units::rec::unit_in(world, units.1)? };
+    let (unit, class) = crate::units::rec::unit_and_class_in(world, unit)?;
+    let target = if target.is_none() { unit } else { crate::units::rec::unit_in(world, target)? };
     can_gather(world, unit, class.map_or(0, |c| i64::from(c.fields.mCategory)), target, tile, flags)
         .then(|| class.map(crate::world::UnitClass::as_handle))
 }
@@ -521,7 +520,6 @@ fn can_gather(
     (x, y): (i64, i64),
     (visible, ignore_amount): (bool, bool),
 ) -> bool {
-    use crate::units::rec::player_handle_in;
     let player = unit.rts.mPlayer.and_then(|id| world.player(id));
     if !visible {
         if !movement_map_ready(world) {
@@ -544,7 +542,8 @@ fn can_gather(
 
     let class = target.unit.mUnitClass.and_then(|id| world.class(id));
     let target_category = class.map_or(0, |c| i64::from(c.fields.mCategory));
-    let same_player = player_handle_in(world, unit.rts.mPlayer) == player_handle_in(world, target.rts.mPlayer);
+    let owner = |u: &crate::world::Unit| u.rts.mPlayer.and_then(|id| world.player_key(id));
+    let same_player = owner(unit) == owner(target);
     let enemy = || {
         !same_player
             && player
@@ -604,7 +603,7 @@ fn find_area_tile(
 pub(crate) fn area_tile_in(
     world: &crate::World,
     cm: &crate::astar::cm::EeAStarCmRecord,
-    unit: u64,
+    unit: UnitHandle,
     land: bool,
     range: i64,
     complex: bool,
@@ -651,7 +650,7 @@ pub(crate) fn nearest_footprint_tile((mx, my): (i32, i32), (tx, ty): (i32, i32),
     (best, out.0, out.1)
 }
 
-pub(super) fn take_resource(world: &mut crate::World, unit: u64, amount: i32) -> bool {
+pub(super) fn take_resource(world: &mut crate::World, unit: Option<UnitHandle>, amount: i32) -> bool {
     use crate::units::eu_more::record::UnitEdit;
     use crate::units::rec;
     UnitEdit::TakeResource(amount).apply_in(world, unit);
@@ -678,8 +677,13 @@ pub mod game {
     use crate::units::eu_more::Game;
     use crate::world::game_hooks::GameWorld;
 
-    pub fn move_to_in(owner: &dyn GameWorld, unit: u64, to: (i64, i64), update: bool, sim_world: &mut crate::World) {
-        let Some(unit) = UnitHandle::from_u64(unit) else { return };
+    pub fn move_to_in(
+        owner: &dyn GameWorld,
+        unit: UnitHandle,
+        to: (i64, i64),
+        update: bool,
+        sim_world: &mut crate::World,
+    ) {
         update_move(
             &mut Game::for_owner(owner),
             &mut OwnedLiveUnit { owner, unit: Some(unit) },
@@ -691,12 +695,12 @@ pub mod game {
     }
     pub(crate) fn finish_move(
         owner: &dyn GameWorld,
-        unit: u64,
+        unit: Option<UnitHandle>,
         origin: MoveOrigin,
         to: (i64, i64),
         sim_world: &mut crate::World,
     ) {
-        let Some(unit) = UnitHandle::from_u64(unit) else { return };
+        let Some(unit) = unit else { return };
         update_move(
             &mut Game::for_owner(owner),
             &mut OwnedLiveUnit { owner, unit: Some(unit) },
@@ -706,46 +710,48 @@ pub mod game {
             sim_world,
         )
     }
-    pub fn set_hit_points_in(owner: &dyn GameWorld, unit: u64, points: i64, sim_world: &mut crate::World) {
+    pub fn set_hit_points_in(
+        owner: &dyn GameWorld,
+        unit: Option<UnitHandle>,
+        points: i64,
+        sim_world: &mut crate::World,
+    ) {
         // Caller-facing health changes can refresh the currently selected
         // unit. The icon listener may read health and activation immediately.
-        crate::units::cu_body::CommandChange::Health { unit: crate::ids::UnitHandle::from_u64(unit), points }
-            .run(owner, sim_world);
+        crate::units::cu_body::CommandChange::Health { unit, points }.run(owner, sim_world);
     }
     pub(crate) fn kill_in(
         owner: &dyn GameWorld,
-        unit: u64,
+        unit: Option<UnitHandle>,
         killed: bool,
         keep_research: bool,
         other: bool,
         sim_world: &mut crate::World,
     ) {
-        super::kill(
-            &mut OwnedLiveUnit { owner, unit: crate::ids::UnitHandle::from_u64(unit) },
-            killed,
-            keep_research,
-            other,
-            sim_world,
-        )
+        super::kill(&mut OwnedLiveUnit { owner, unit }, killed, keep_research, other, sim_world)
     }
-    pub(crate) fn deplete_resource_in(owner: &dyn GameWorld, unit: u64, amount: i64, sim_world: &mut crate::World) {
-        super::deplete_resource(
-            &mut OwnedLiveUnit { owner, unit: crate::ids::UnitHandle::from_u64(unit) },
-            amount,
-            sim_world,
-        )
+    pub(crate) fn deplete_resource_in(
+        owner: &dyn GameWorld,
+        unit: Option<UnitHandle>,
+        amount: i64,
+        sim_world: &mut crate::World,
+    ) {
+        super::deplete_resource(&mut OwnedLiveUnit { owner, unit }, amount, sim_world)
     }
-    pub(crate) fn nearest_tile_in(world: &crate::World, (unit, other): (u64, u64)) -> (f32, i64, i64) {
+    pub(crate) fn nearest_tile_in(
+        world: &crate::World,
+        (unit, other): (Option<UnitHandle>, Option<UnitHandle>),
+    ) -> (f32, i64, i64) {
         nearest_tile_from(world, crate::units::rec::unit_in(world, unit), other)
     }
 
     pub(crate) fn nearest_tile_from(
         world: &crate::World,
         source: Option<&crate::world::Unit>,
-        other: u64,
+        other: Option<UnitHandle>,
     ) -> (f32, i64, i64) {
         let coords = |u: &crate::world::Unit| (u.rts.mTileX, u.rts.mTileY);
-        let target = if other == 0 { source } else { crate::units::rec::unit_in(world, other) };
+        let target = if other.is_none() { source } else { crate::units::rec::unit_in(world, other) };
         let source = source.map(coords).unwrap_or_default();
         let (target, size) = target
             .map(|u| {

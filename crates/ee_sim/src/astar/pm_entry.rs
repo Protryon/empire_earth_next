@@ -5,7 +5,7 @@
 
 use crate::astar::continent_grid::TilePoint;
 use crate::astar::path_splice::EePathPoint;
-use crate::ids::{MapHandle, UnitHandle};
+use crate::ids::UnitHandle;
 
 /// A bounded tile search's window (`EEAIAStarBounds`: top, left, bottom, right).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -84,6 +84,7 @@ pub(crate) struct WindowSearch {
 mod game {
     use super::*;
     use crate::astar::pm_capture::bounded;
+    use crate::ids::MapHandle;
     fn put(record: &mut crate::app::capture_record::Record, words: &[u32]) {
         for &word in words {
             record.u32(word);

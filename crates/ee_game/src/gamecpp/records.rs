@@ -984,7 +984,7 @@ pub mod dop {
 
     pub fn image(world: &ee_sim::World, id: DoppelgangerId) -> Image {
         let Some(&object) = world.doppelganger(id) else { return Image::default() };
-        let unit = world.units().get_by_handle(object.base.mUnit.raw() as u64);
+        let unit = world.units().get_by_handle(object.base.mUnit.live());
         let owner = unit.and_then(|u| u.rts.mPlayer).map_or(0, |id| world.player_handle(id));
         let class = unit.and_then(|u| world.class(u.unit.mUnitClass?));
         let live_foundation = unit.is_some_and(|u| {

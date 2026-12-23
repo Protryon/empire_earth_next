@@ -405,7 +405,7 @@ impl UnitArchive {
             let live = crate::units::ffi::UnitLookup::Live.resolve_in(world, id.raw());
             // A retained native ghost has only the lookup registration.
             // Its detached tile node is allocated, never in the x chain.
-            let ghost = !r.mIsValid && !r.mInUnitStore && live == handle as usize;
+            let ghost = !r.mIsValid && !r.mInUnitStore && live == unit;
             let retired = ghost && r.mIsQueuedForDelete;
             if retired {
                 let detached_node = if u.is_complex_alloc() {
@@ -513,7 +513,7 @@ impl UnitArchive {
                 None if u.unit.mStats.is_none() => None,
                 None => return Err("unit stats without a class"),
             };
-            if live != if r.mInUnitStore || ghost { handle as usize } else { 0 }
+            if live != u.key().filter(|_| r.mInUnitStore || ghost)
                 || world.unit_store.object_of(id.raw()) != r.mInUnitStore.then(|| u.key()).flatten()
             {
                 return Err("inconsistent live unit registration");

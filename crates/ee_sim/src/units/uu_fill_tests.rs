@@ -98,8 +98,8 @@ fn saved_healing_pair_resolves_inside_one_recorded_read() {
     let mut m = Mock::recording();
     let a = m.unit(1);
     let b = m.unit(2);
-    m.world.unit_ids.register(1, a as usize);
-    m.world.unit_ids.register(2, b as usize);
+    m.world.unit_ids.register(1, UnitHandle::from_u64(a));
+    m.world.unit_ids.register(2, UnitHandle::from_u64(b));
     assert!(!can_heal_target(&mut m, SavedComplex(1), SavedComplex(2), sim_world));
     assert_eq!(m.reads.get(), 1);
     assert!(!can_heal_target(&mut m, 0_u64, 0_u64, sim_world));

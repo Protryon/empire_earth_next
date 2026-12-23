@@ -360,7 +360,7 @@ mod live {
             go::Outlines::Draw { areas, continents } => (areas, continents),
         };
         let Some((handle, space, mut runs)) = MapWrite::Plain(MapSource::Published)
-            .edit_in(world, |map| (map.as_handle(), map.terrain.is_space_map(), std::mem::take(&mut map.tile_runs)))
+            .edit_in(world, |map| (map.key(), map.terrain.is_space_map(), std::mem::take(&mut map.tile_runs)))
         else {
             MapWrite::ShowOutlines(None).edit_in(world, |_| ());
             return;
@@ -378,7 +378,7 @@ mod live {
             },
             &mut runs,
         );
-        MapWrite::ShowOutlines(Some(handle)).edit_in(world, |map| map.tile_runs = runs);
+        MapWrite::ShowOutlines(handle).edit_in(world, |map| map.tile_runs = runs);
     }
 
     #[cfg(not(test))]
@@ -394,9 +394,9 @@ mod live {
         }
         fn has_doppelganger(&self, player: PlayerHandle, unit: UnitHandle) -> bool {
             let position = self.units().get_by_handle(unit).and_then(|u| u.rts.mTile);
-            let tile = crate::units::rec::tile_handle_in(self, position);
+            let tile = position.and_then(|pos| self.map()?.tile_at_pos(pos)?.key());
             let id = self.player_by_handle(player).map_or(0, |p| p.raw_id());
-            tile != 0 && crate::units::dm_body::get_doppelganger(self, tile, unit.raw_u64(), i64::from(id)).is_some()
+            tile.is_some_and(|tile| crate::units::dm_body::has_doppelganger_of(self, tile, unit, i64::from(id)))
         }
         fn sees_all(&self, player: impl PlayerKey) -> bool {
             self.player_by_handle(player).is_some_and(|p| p.rts.mSeesAll)

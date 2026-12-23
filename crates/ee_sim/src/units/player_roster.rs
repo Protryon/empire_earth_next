@@ -211,7 +211,7 @@ impl Action {
         let registered = u.mUnitID;
         u.mPlayer = crate::ids::PlayerId::new(owner as u8);
         if registered != u32::MAX {
-            w.unit_ids.register(registered, unit.raw());
+            w.unit_ids.register(registered, unit);
         }
         super::us_fill::insert(w, unit, Some((owner, Some(player))));
         insert(w, player, unit, SavedUnitId::new(registered));
@@ -219,7 +219,7 @@ impl Action {
         // on the live placement and ID after sight and roster registration.
         let complex = complex.and_then(|id| w.units().key_of(id));
         if let Some(complex) = complex.filter(|&complex| super::player_views::unit_info(w, complex).starts_active()) {
-            crate::app::active_ffi::queue_unit_in(w, complex.raw_u64(), true);
+            crate::app::active_ffi::queue_unit_in(w, Some(complex), true);
         }
         Self::Grant { unit, cursor: None, phase: UnitGrant::Begin }
     }
@@ -905,7 +905,7 @@ mod tests {
             assert_eq!(w.units().holders(key), Some(holders + 1));
             assert_eq!(w.unit_store.object_of(id), Some(unit));
             assert!(w.units().get_by_handle(unit).unwrap().rts.mInUnitStore);
-            assert_eq!(w.unit_ids.resolve(id, crate::units::ffi::UnitLookup::Live), unit.raw());
+            assert_eq!(w.unit_ids.resolve(id, crate::units::ffi::UnitLookup::Live), Some(unit));
         }
         let pl = w.player_by_handle_mut(p).unwrap();
         assert_eq!(pl.saved.mPopulationCount, 21);
@@ -930,7 +930,7 @@ mod tests {
                 Release { unit: LifecycleUnit::read(unit, w.units().get_by_handle(unit)), index: index + 1 }
             );
             if index == 0 {
-                assert_eq!(next(&w, a), b.raw_u64());
+                assert_eq!(next(&w, a), Some(b));
                 // An additional kill from a callback must join this pass.
                 w.player_by_handle_mut(p).unwrap().lists.as_mut().unwrap().killed.push(a);
             }

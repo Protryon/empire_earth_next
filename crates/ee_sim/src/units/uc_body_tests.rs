@@ -840,7 +840,7 @@ fn editor_edits_resolve_the_parent_and_part_in_the_supplied_session() {
         let mut parent = Box::new(crate::world::Unit::new(false));
         parent.unit.mComplexUnit = Some(part);
         let (_, handle) = world.units_mut().insert(parent, false);
-        world.unit_ids.register(editor_id, handle as usize);
+        world.unit_ids.register(editor_id, UnitHandle::from_u64(handle));
         (world, part)
     };
     let (old, old_part) = session(7);

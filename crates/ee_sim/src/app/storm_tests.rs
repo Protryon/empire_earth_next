@@ -49,7 +49,7 @@ fn the_step_routes_moves_lingers_and_ends() {
             map.set_grid_slot(x, y, Some(slot));
         }
     }
-    header.rts.mMap = world.install_map(map) as usize;
+    header.rts.mMap = world.install_map(map).raw();
     // An explicit game publication takes precedence over a standalone clock.
     world.set_standalone_rate(2, 1.);
     // Installed and published maps can diverge during editor transitions.

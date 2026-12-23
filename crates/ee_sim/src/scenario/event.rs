@@ -2067,7 +2067,7 @@ impl EvHost for EeScenarioEvGame<'_> {
         crate::tech::capture_rec::ee_tech_capture_rescale(&self.recording, what, unit, value, old, new, amount);
     }
     fn units_of_type(&mut self, unit_type: i32, index: i32, sim_world: &crate::World) -> Vec<UnitHandle> {
-        UnitHandle::list(crate::units::uu_direct::player_units_of_type(self.scene.owner(), unit_type, index, sim_world))
+        crate::units::uu_direct::player_units_of_type(self.scene.owner(), unit_type, index, sim_world)
     }
     type Records = crate::World;
     fn read_targets<R>(

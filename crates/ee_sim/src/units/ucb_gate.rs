@@ -383,7 +383,7 @@ pub fn find_gate_wall<H: GateHost + ?Sized>(h: &mut H, tile: [i32; 2], sim_world
 pub(super) fn nearest_target_building(world: &crate::World, unit: Option<UnitHandle>) -> Option<UnitHandle> {
     use super::rec;
     let [x, y] = rec::unit_in(world, unit).map_or([0, 0], |u| [u.rts.mTileX, u.rts.mTileY]);
-    let map = rec::MapSource::Active(0).select(world);
+    let map = rec::MapSource::Active(None).select(world);
     search_rings(|radius| {
         #[cfg(test)]
         let tiles = super::uu_tiles::square_ring_tiles(x, y, radius);
@@ -404,7 +404,7 @@ fn targetable_building(world: &crate::World, unit: Option<UnitHandle>) -> bool {
     let Some(class) = view.class_in(world) else { return false };
     view.hit_points() > 0
         && super::cls_dispatch::is_land_building(class.category() as usize)
-        && crate::combat::leaves::targetable(&super::uh_body::targetable_input(world, 0, class))
+        && crate::combat::leaves::targetable(&super::uh_body::targetable_input(world, None, class))
 }
 
 /// `GateGetSurroundingTiles(unit, out, corners, append)`: the footprint tiles of every gate piece not left out,
@@ -601,13 +601,11 @@ pub mod game {
             units: &mut Vec<UnitHandle>,
             sim_world: &crate::World,
         ) {
-            let mut found = Vec::new();
             if let Some(kind) = kind {
-                uu_ffi::units_of_type_on_tiles_in(self, tiles, kind, &mut found, sim_world);
+                uu_ffi::units_of_type_on_tiles_in(self, tiles, kind, units, sim_world);
             } else {
-                uu_ffi::units_on_tiles(self, tiles, &mut found, sim_world);
+                uu_ffi::units_on_tiles(self, tiles, units, sim_world);
             }
-            units.extend(UnitHandle::list(found));
         }
         fn level(&mut self, tiles: &[[i32; 2]]) -> bool {
             ucn_noted::tiles_level_in(self.0, tiles)
@@ -649,7 +647,7 @@ pub mod game {
         ) -> Vec<UnitHandle> {
             let mut out = Vec::new();
             uu_ffi::units_of_player(self.0, kind, uu_ffi::PlayerSource::WallOwner(player), &mut out, sim_world);
-            UnitHandle::list(out)
+            out
         }
         fn created(&mut self, UnitQueries { class, unit }: UnitQueries, sim_world: &mut crate::World) {
             ucb_release::unit_created(&mut crate::units::uc_body::game::Game::for_owner(self.0), class, unit, sim_world)
@@ -684,7 +682,7 @@ pub mod game {
                 self.inspect_unit(piece, |_, u| u.stats().map(|s| s.max_hit_points()), sim_world).flatten()
             {
                 let hp = ee_base::math::um::rint((max as i32 as f32) * health) as i32 as i64;
-                eu_body::game::set_hit_points_in(self.0, UnitHandle::opt_u64(piece), hp, sim_world);
+                eu_body::game::set_hit_points_in(self.0, piece, hp, sim_world);
             }
         }
         fn fits(

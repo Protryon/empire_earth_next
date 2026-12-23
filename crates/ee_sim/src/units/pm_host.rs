@@ -5,12 +5,13 @@
 #![allow(clippy::unnecessary_cast)]
 
 use super::cu_transition::{Pause, UnitTransition};
-use super::pm::{Blocked, BlockerCall, BlockerChange, BlockerPhase, Contact, ContactResult, ContactStage};
-use crate::ids::UnitHandle;
+use super::pm::{Blocked, BlockerCall, BlockerChange, BlockerPhase, Contact, ContactList, ContactResult, ContactStage};
+use crate::ids::{TileHandle, UnitHandle};
 use crate::units::unit_queries::UnitQueries;
 use ee_base::math::types::{Ge3DPoint, GeOrientation, GeTransformation, GeVector};
 
 use crate::app::capture_record;
+use crate::combat::captured::{bytes_of, CaptureBytes};
 
 use crate::units::eu_hit::game::run_take_hit;
 use crate::units::pm::{
@@ -447,22 +448,25 @@ impl PmHost for Game<'_> {
     fn command_type(&mut self, obj: UnitHandle, sim_world: &crate::World) -> u32 {
         with_unit(self.owner, self.row(obj), |u| u.command_type(), sim_world)
     }
-    fn fall_tile(&mut self, fall: super::pm::AircraftFall, at: &mut Ge3DPoint, sim_world: &crate::World) -> u64 {
-        rec::MapSource::Active(0)
+    fn fall_tile(
+        &mut self,
+        fall: super::pm::AircraftFall,
+        at: &mut Ge3DPoint,
+        sim_world: &crate::World,
+    ) -> Option<TileHandle> {
+        rec::MapSource::Active(None)
             .read(
                 self.owner,
                 |w, map| {
                     fall.resolve(
                         at,
-                        |x, y| map.tile(i64::from(x), i64::from(y)).map_or(0, crate::world::Tile::as_handle),
-                        |unit| {
-                            rec::TileSource::Unit(unit.raw_u64()).in_world(w).map_or(0, crate::world::Tile::as_handle)
-                        },
+                        |x, y| map.tile(i64::from(x), i64::from(y))?.key(),
+                        |unit| map.tile_at_pos(w.units().get_by_handle(unit)?.rts.mTile?)?.key(),
                     )
                 },
                 sim_world,
             )
-            .unwrap_or_else(|| fall.resolve(at, |_, _| 0, |_| 0))
+            .unwrap_or_else(|| fall.resolve(at, |_, _| None, |_| None))
     }
     fn sample_goal(&mut self, unit: UnitHandle, aim: super::pm::MotionAim, sim_world: &mut crate::World) -> MotionGoal {
         let (mut goal, call) = UnitQueries { unit: self.row(unit), class: None }.inspect_target_for(
@@ -552,32 +556,33 @@ impl PmHost for Game<'_> {
             sim_world,
         )
     }
-    fn contact_snapshot(&mut self, obj: UnitHandle, sim_world: &crate::World) -> (f32, Vec<u64>) {
-        let Some(unit) = self.row(obj).get_in(sim_world.units()) else { return Default::default() };
+    fn contact_snapshot(&mut self, obj: UnitHandle, sim_world: &crate::World) -> (f32, ContactList) {
+        let Some(unit) = self.row(obj).get_in(sim_world.units()) else { return (0., [][..].into()) };
         let contacts = PushInputs::after_near_misses(sim_world, unit, unit.contacts());
-        (unit.complex.mCollisionRadius, contacts.to_vec())
+        (unit.complex.mCollisionRadius, contacts.into())
     }
-    fn next_contacts<'c>(&mut self, obj: UnitHandle, contacts: &'c [u64], sim_world: &crate::World) -> &'c [u64] {
+    fn next_contacts<'c>(
+        &mut self,
+        obj: UnitHandle,
+        contacts: &'c [UnitHandle],
+        sim_world: &crate::World,
+    ) -> &'c [UnitHandle] {
         match self.row(obj).get_in(sim_world.units()) {
             Some(unit) if !contacts.is_empty() => PushInputs::after_near_misses(sim_world, unit, contacts),
             _ => contacts,
         }
     }
-    fn occupants(&mut self, x: i32, y: i32, sim_world: &crate::World) -> Vec<u64> {
-        rec::MapSource::Active(0)
+    fn occupants(&mut self, x: i32, y: i32, sim_world: &crate::World) -> Vec<UnitHandle> {
+        rec::MapSource::Active(None)
             .read(
                 self.owner,
-                |_, map| {
-                    map.tile(i64::from(x), i64::from(y))
-                        .map(|t| t.units().iter().map(|unit| unit.raw_u64()).collect())
-                        .unwrap_or_default()
-                },
+                |_, map| map.tile(i64::from(x), i64::from(y)).map(|t| t.units().to_vec()).unwrap_or_default(),
                 sim_world,
             )
             .unwrap_or_default()
     }
     fn step_tile(&mut self, obj: UnitHandle, tile: [i32; 2], sim_world: &crate::World) -> StepTile {
-        rec::MapSource::Active(0)
+        rec::MapSource::Active(None)
             .read(self.owner, |world, map| StepTile::read(world, map, obj, tile), sim_world)
             .unwrap_or_default()
     }
@@ -629,7 +634,7 @@ impl PmHost for Game<'_> {
         crate::terrain::ground::sample_slopes(rec::MapSource::Order, self.owner, t, pitch, roll, sim_world)
     }
     fn clip_to_map(&mut self, mv: GeVector, io: &mut Ge3DPoint, sim_world: &crate::World) -> bool {
-        rec::MapSource::Active(0)
+        rec::MapSource::Active(None)
             .read(
                 self.owner,
                 |w, map| {
@@ -720,11 +725,11 @@ impl FlightHost for Game<'_> {
         let matrix = std::array::from_fn(|r| std::array::from_fn(|c| m[4 * r + c]));
         crate::units::uu_body::game::update_tile(self.owner, Some(obj), &matrix, sim_world);
     }
-    fn capture(&mut self, tag: u32, input: &[u8], output: &[u8]) {
+    fn capture(&mut self, tag: u32, input: &dyn CaptureBytes, output: &dyn CaptureBytes) {
         let Some(owner) = self.recording else { return };
         let mut r = capture_record::Record::for_recording(tag, owner.clone());
-        r.bytes(input);
-        r.bytes(output);
+        r.bytes(&bytes_of(input));
+        r.bytes(&bytes_of(output));
         r.commit();
     }
 }

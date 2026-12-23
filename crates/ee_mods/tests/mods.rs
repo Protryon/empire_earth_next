@@ -2,6 +2,8 @@
 //! docs/MODS.md describes the format.
 
 use ee_data::content::Content;
+use ee_data::generated::rules_gen::DOCUMENTS;
+use ee_data::rules::Rules;
 use ee_data::spec::table;
 use ee_mods::{load, strings, Loaded, Options, Source};
 use std::fs;
@@ -33,6 +35,7 @@ fn options(mods: PathBuf) -> Options {
         language: strings::ENGLISH,
         game_text: Arc::new(|_| None),
         media: None,
+        game_ai: Some(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/ai")),
         skip_unsupported: false,
     }
 }
@@ -56,13 +59,21 @@ fn text(loaded: &Loaded, name: &str) -> String {
 fn compiles(loaded: &Loaded) {
     let source = loaded.source(&game_data());
     let mut content = Content::new(Box::new(move |name| source(name)));
-    for name in loaded.texts.keys().filter(|n| !["epochs", "civbuilder", "civpowers"].contains(n)) {
+    for name in loaded.texts.keys().filter(|n| **n != "epochs" && !DOCUMENTS.contains(n)) {
         if let Err(e) = content.compile(table(name)) {
             panic!("{name}: {}", String::from_utf8_lossy(&e.text));
         }
     }
     let loads = ee_data::rules::Rules::default().load(&mut content);
     assert!(loads.is_ok(), "{:?}", loads.err().map(|e| String::from_utf8_lossy(&e.text).into_owned()));
+}
+
+/// The rules documents as the game reads them.
+fn rules(loaded: &Loaded) -> Rules {
+    let source = loaded.source(&game_data());
+    let mut rules = Rules::default();
+    rules.load(&mut Content::new(Box::new(move |name| source(name)))).expect("the rules load");
+    rules
 }
 
 #[test]
@@ -516,7 +527,7 @@ fn rules_and_civilizations_follow_the_rows_that_are_left_out() {
     let civilizations = text(&loaded, "dbpremadecivs");
     let rows: Vec<&str> = civilizations.lines().filter(|l| l.starts_with(|c: char| c.is_ascii_digit())).collect();
     assert!(rows.len() == 1 && rows[0].contains("Babylon"), "{rows:?}");
-    assert_eq!(loaded.maps_left_out, ["Mars", "Earth"]);
+    assert_eq!(rules(&loaded).game_options.maps_left_out, [b"Mars".to_vec(), b"Earth".to_vec()]);
 }
 
 #[test]
@@ -593,4 +604,152 @@ fn what_a_failed_or_a_cosmetic_mod_declares_is_not_there() {
     assert_eq!(loaded.left_out.len(), 2);
     assert!(loaded.civilizations.is_empty() && loaded.texts.is_empty());
     assert!(loaded.left_out[1].1.contains("a cosmetic mod changes nothing of a game"), "{}", loaded.left_out[1].1);
+}
+
+#[test]
+fn rules_are_read_and_changed() {
+    let loaded = run_one(
+        "rules",
+        r#"
+        local damage = ee.rules.combat.damage
+        assert(damage.minimum == 1 and damage.fanatic_factor == "fanaticism.F2")
+        damage.minimum = 3
+        assert(damage.minimum == 3 and ee.rules.combat.damage.minimum == 3)
+        damage { ally_factor = 0.25, fanatic_factor = 2.5 }
+
+        -- entries of lists: by their ids, by their places, and one of a script's own
+        local options = ee.rules.gameoptions
+        assert(options.map_sizes.small.tiles == 58 and options.map_sizes[2].id == "small" and options.map_sizes[99] == nil)
+        ee.text("vast", "Vast")
+        options.map_sizes:append { id = "vast", name = "vast", tiles = 300, script_size = 5 }
+        assert(#options.map_sizes == 7 and options.map_sizes.vast.name == "vast")
+        options.map_size_default = "vast"
+        options.map_sizes:remove("tiny")
+        options.difficulties.hard.ai_cheats = { "reveal" }
+        local ids = {}
+        for _, size in ipairs(options.map_sizes) do ids[#ids + 1] = size.id end
+        assert(table.concat(ids, " ") == "small medium large huge gigantic vast")
+        assert(options.defeat_without_recovery == true)
+        options.defeat_without_recovery = nil
+
+        -- what names rows takes them, a new one too
+        local hut = unit "Test Hut" { based_on = "b  House" }
+        ee.rules.combat.morale.buildings:append(hut)
+        ee.rules.civpowers.powers.exploration.effects:append { ["do"] = "pulse_sight", unit_type = hut }
+        assert(ee.rules.combat.morale.buildings[2] == "test_hut")
+        assert(#ee.rules.civpowers.powers[civ_power "Exploration"].effects == 3)
+
+        ee.rules.aipersonalities.personalities.balanced.epoch_pressure { start = 0.9, full = 0.95 }
+        "#,
+    );
+    compiles(&loaded);
+    let rules = rules(&loaded);
+    assert_eq!((rules.combat.minimum_damage, rules.combat.ally_factor), (3, 0.25));
+    assert_eq!((rules.combat.fanatic_factor.world_row, rules.combat.fanatic_factor.float), (-1, 2.5));
+    assert_eq!(rules.combat.morale_buildings.len(), 2);
+    let options = &rules.game_options;
+    let vast = options.map_sizes.last().unwrap();
+    assert_eq!((&vast.id[..], vast.tiles, options.map_size_default), (&b"vast"[..], 300, 5));
+    assert_eq!(vast.name_id as i64, loaded.strings.iter().find(|s| s.key == "vast").unwrap().id as i64);
+    assert_eq!(options.difficulties[2].ai_cheats, 2);
+    assert_eq!(rules.ai_personalities.personalities[0].epoch_pressure_start, 0.9);
+    assert!(!loaded.texts.contains_key("civbuilder") && loaded.texts.contains_key("civpowers"));
+}
+
+/// Each wrong write is an error at its line, and leaves the document as it was.
+#[test]
+fn rules_refuse_what_the_game_cannot_read() {
+    let loaded = run_one(
+        "rules_refused",
+        r#"
+        local function refused(why, f, ...)
+            local done, message = pcall(f, ...)
+            assert(not done and message:find(why, 1, true), why .. ": " .. tostring(message))
+        end
+        local function set(where, key, value) where[key] = value end
+        local R = ee.rules
+        refused("no ee.rules.combats", function() return R.combats end)
+        refused("does not say \"minimun\"", function() return R.combat.damage.minimun end)
+        refused("minimun", set, R.combat.damage, "minimun", 2)
+        refused("minimum", set, R.combat.damage, "minimum", 1.5)
+        refused("minimum", set, R.combat.damage, "minimum", "many")
+        refused("must be a mapping", set, R.combat, "damage", 3)
+        refused("nope", set, R.combat.elevation, "attackers", { "land", "nope" })
+        refused("no_such_unit", set, R.combat.morale, "buildings", { "no_such_unit" })
+        refused("does not name a technology", set, R.combat.morale, "buildings", { technology "Gas Lamp" })
+        refused("not an entry of the list", set, R.gameoptions, "speed_default", "warp")
+        refused("tiles", set, R.gameoptions.map_sizes.small, "tiles", 0)
+        refused("duplicate", R.gameoptions.speeds.append, R.gameoptions.speeds, { id = "slow", factor = 1 })
+        refused("0 <= start < full", set, R.aipersonalities.personalities.balanced.epoch_pressure, "start", 0.9)
+        refused("has no \"eedata\"", set, R.combat, "eedata", "x")
+        refused("there is no string", set, R.gameoptions.speeds.slow, "name", "no_such_string")
+        local size = R.gameoptions.map_sizes.tiny
+        R.gameoptions.map_sizes:remove("tiny")
+        refused("took it out", function() return size.tiles end)
+        R.gameoptions.map_sizes:append { id = "tiny", tiles = 42 }
+        R.gameoptions.map_sizes:remove("tiny")
+        "#,
+    );
+    let source = game_data();
+    let mut own = Rules::default();
+    own.load(&mut Content::new(Box::new(move |name| source(name)))).unwrap();
+    own.game_options.map_sizes.remove(0);
+    own.game_options.map_size_default -= 1;
+    assert!(own.dump() == rules(&loaded).dump());
+}
+
+/// A cosmetic mod may read them alone, a failed mod's changes go, and an entry goes with the row it names.
+#[test]
+fn rules_belong_to_simulation_mods() {
+    let loaded = run(mods_folder(
+        "rules_mods",
+        &[
+            ("a", "", "ee.rules.combat.damage.minimum = 2"),
+            ("b", "Priority=2", "ee.rules.combat.damage.minimum = 9 error('no')"),
+            (
+                "c",
+                "Kind=cosmetic\nPriority=3",
+                "assert(ee.rules.combat.damage.minimum == 2) ee.rules.combat.damage.minimum = 5",
+            ),
+            ("d", "Priority=4", "unit('b  House'):remove()"),
+        ],
+    ));
+    let ran: Vec<_> = loaded.running.iter().map(|m| &m.info.id[..]).collect();
+    assert_eq!(ran, ["a", "d"], "{:?}", loaded.log);
+    assert!(loaded.left_out[1].1.contains("cosmetic"), "{:?}", loaded.left_out[1].1);
+    let combat = rules(&loaded).combat;
+    assert_eq!((combat.minimum_damage, combat.morale_buildings.len()), (2, 0));
+}
+
+/// Writes a file of a test's mod.
+fn put(root: &Path, file: &str, text: &str) {
+    fs::create_dir_all(root.join(file).parent().unwrap()).unwrap();
+    fs::write(root.join(file), text).unwrap();
+}
+
+#[test]
+fn a_mod_adds_computer_players_and_replaces_none() {
+    let mods: Vec<_> = ["a", "b", "c", "d", "e"].map(|name| (name, "", "")).into();
+    let root = mods_folder("computers", &mods);
+    let ais = r#"{"ais":[{"id":"mine","script":"mine.main"}]}"#;
+    put(&root, "a/Data/ai/ais.json", ais);
+    put(&root, "a/Data/AI/Mine/Main.lua", "return {}");
+    put(&root, "a/Data/ai/readme.txt", "");
+    put(&root, "b/Data/ai/ais.json", ais);
+    put(&root, "b/Data/ai/BOOM.lua", "return {}");
+    put(&root, "c/Data/ai/ais.json", ais);
+    put(&root, "c/Data/ai/mine/main.lua", "return {}");
+    put(&root, "d/Data/ai/d/main.lua", "return {}");
+    put(&root, "e/mod.ini", "[Mod]\nid=e\nversion=1\nDefaultOn=1\nKind=cosmetic\n");
+    put(&root, "e/Data/ai/ais.json", ais);
+    let loaded = run(root);
+    assert_eq!(loaded.running.len(), 1, "{:?}", loaded.log);
+    let mine = loaded.running[0].computers.as_ref().unwrap();
+    assert_eq!((&mine.folder[..], &mine.manifest[..]), ("a", ais.as_bytes()));
+    assert_eq!(mine.scripts.keys().collect::<Vec<_>>(), ["mine/main.lua"]);
+    let why: Vec<_> = loaded.left_out.iter().map(|(_, why)| &why[..]).collect();
+    for (why, part) in why.iter().zip(["ai/boom.lua", "ai/mine/main.lua", "no ais.json", "cosmetic"]) {
+        assert!(why.contains(part), "{why}");
+    }
+    assert!(loaded.log.contains(&"a: Data/ai/readme.txt: not a file the game reads".to_string()));
 }

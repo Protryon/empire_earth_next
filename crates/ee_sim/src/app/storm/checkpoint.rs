@@ -11,7 +11,7 @@ use crate::ids::{EnvironmentHandle, PathRequestId};
 #[cfg(not(test))]
 use crate::units::tick_driver::offline::GroupRoutes;
 use crate::world::game_hooks::WorldStore;
-use ee_base::fs::{field_io::FileFieldIo, Error, FsFile, FsWrite, MemoryBuffer, Result};
+use ee_base::fs::{Error, FsFile, FsWrite, MemoryBuffer, Result};
 use requests::External;
 
 enum RequestOwners {
@@ -149,9 +149,7 @@ impl StormSchedule {
         WeatherArchive { schedule: *self, ..Default::default() }.write(&mut file)?;
         for record in records {
             let state = record.state;
-            if save_footprint(&mut FileFieldIo(&mut file), &state.tiles, state.center) != 0 {
-                return Err(Error::Failed);
-            }
+            save_footprint(&mut file, &state.tiles, state.center).map_err(|_| Error::Failed)?;
         }
         if let Some(pending) = pending {
             pending.write(&mut file)?;
@@ -284,9 +282,7 @@ impl StormSchedule {
         for record in &mut records {
             let state = &mut record.state;
             let [x, y] = &mut state.center;
-            if load_footprint(&mut FileFieldIo(&mut file), &mut state.tiles, x, y) != 0 {
-                return Err(Error::Failed);
-            }
+            load_footprint(&mut file, &mut state.tiles, x, y).map_err(|_| Error::Failed)?;
         }
         let continuation = if file.position() as usize == bytes.len() {
             None

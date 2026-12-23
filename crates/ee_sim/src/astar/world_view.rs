@@ -361,9 +361,7 @@ impl TileFacts {
 
 impl EeAStarWorldView {
     fn map_in<'w>(&self, world: &'w crate::World, standalone: bool) -> Option<&'w Map> {
-        if self.map.is_none() {
-            return None;
-        }
+        self.map?;
         if standalone && WorldView::from_world(world).is_none() {
             return world.map_by_handle(self.map);
         }
@@ -471,9 +469,7 @@ fn foundation(u: &UnitView<'_>) -> bool {
 /// The original view treats the map handle as an enabled flag and reads
 /// the current map. Keep all tile and occupant lookups in that same World.
 fn tile_in<'w>(world: &'w crate::World, v: &EeAStarWorldView, x: i32, y: i32) -> Option<TileView<'w>> {
-    if v.map.is_none() {
-        return None;
-    }
+    v.map?;
     world.map()?.tile(i64::from(x), i64::from(y)).map(TileView::from_tile)
 }
 

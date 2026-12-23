@@ -621,7 +621,7 @@ impl SiteData for crate::World {
     }
 
     fn live_unit(&self, id: u32) -> Option<UnitHandle> {
-        UnitHandle::from_u64(super::ffi::UnitLookup::Live.resolve_in(self, id) as u64)
+        super::ffi::UnitLookup::Live.resolve_in(self, id)
     }
     fn calamity_cast(&self, unit: Option<UnitHandle>) -> Option<Cast> {
         let goal = super::unit_queries::UnitQueries { unit, class: None }.resolve(self).current_goal();
@@ -723,7 +723,7 @@ pub trait SiteEdit: SiteData {
 impl SiteEdit for crate::World {
     type Refresh = crate::world::ui_posts::IconRefresh;
     fn set_hit_points(&mut self, unit: Option<UnitHandle>, value: i32) -> Option<Self::Refresh> {
-        super::eu_body::set_points_in(self, UnitHandle::opt_u64(unit), i64::from(value))
+        super::eu_body::set_points_in(self, unit, i64::from(value))
     }
     fn raise_stat(&mut self, player: Option<PlayerHandle>, series: i32) {
         crate::units::player_stats::series(player, series).raise_in(self, 1);
@@ -823,7 +823,7 @@ pub trait UbHost {
         &mut self,
         player: Option<PlayerHandle>,
         unit_type: u32,
-        units: &mut Vec<u64>,
+        units: &mut Vec<UnitHandle>,
         sim_world: &crate::World,
     ) -> bool;
     fn replace_research(&mut self, unit: Option<UnitHandle>, change: [i32; 2], sim_world: &mut crate::World);
@@ -1412,7 +1412,7 @@ pub fn replace_queued_technology<H: UbHost + ?Sized>(
     for unit_type in producers {
         if h.append_units(player, unit_type, &mut units, sim_world) {
             for &unit in &units {
-                h.replace_research(UnitHandle::from_u64(unit), [id, new_technology as i32], sim_world);
+                h.replace_research(Some(unit), [id, new_technology as i32], sim_world);
             }
         }
     }
@@ -1630,14 +1630,14 @@ impl WaitingWorkers for super::uu_cases::View<'_> {
 pub fn waiting_gatherer<H: WaitingWorkers + ?Sized>(
     h: &mut H,
     unit: Option<UnitHandle>,
-    mut units: Vec<u64>,
+    mut units: Vec<UnitHandle>,
     random: f32,
 ) -> Option<UnitHandle> {
     crate::combat::search::permute(&mut units, ee_base::math::um::lrintf(random));
     units
         .into_iter()
         .find_map(|candidate| {
-            let (complex, resource) = h.waiting_resource(UnitHandle::from_u64(candidate))?;
+            let (complex, resource) = h.waiting_resource(Some(candidate))?;
             (resource == unit).then_some(complex)
         })
         .unwrap_or(None)
@@ -1826,7 +1826,7 @@ impl HealthWalk {
             if kind != self.unit_type || hp <= 0 || foundation {
                 continue;
             }
-            let handle = complex.as_handle();
+            let handle = complex.key();
             let scaled = ee_base::math::um::lrintf(hp as f32 * self.ratio).max(1);
             if let Some(ui) = crate::units::eu_body::set_points_in(w, handle, i64::from(scaled)) {
                 return Some(HealthUpgrade { walk: self, ui });
@@ -2014,13 +2014,7 @@ pub mod game {
                 }
                 TileMove::Snap(origin) => {
                     let [x, y] = update.tile;
-                    crate::units::eu_body::game::finish_move(
-                        owner,
-                        UnitHandle::opt_u64(unit),
-                        origin,
-                        (x.into(), y.into()),
-                        sim_world,
-                    );
+                    crate::units::eu_body::game::finish_move(owner, unit, origin, (x.into(), y.into()), sim_world);
                     pending = Some(update);
                 }
                 TileMove::Snapped => unreachable!("a snapped move has returned"),
@@ -2280,11 +2274,9 @@ pub mod game {
 
         fn add_unseen(&mut self, unit: Option<UnitHandle>, sim_world: &mut crate::World) {
             use crate::units::dm_body;
-            dm_body::add_for_unseen_unit(
-                &mut dm_body::game::Game::for_owner(self.owner),
-                UnitHandle::opt_u64(unit),
-                sim_world,
-            );
+            if let Some(unit) = unit {
+                dm_body::add_for_unseen_unit(&mut dm_body::game::Game::for_owner(self.owner), unit, sim_world);
+            }
         }
 
         fn start_action(&mut self, unit: Option<UnitHandle>, action: i64, sim_world: &mut crate::World) {
@@ -2408,7 +2400,7 @@ pub mod game {
             &mut self,
             player: Option<PlayerHandle>,
             unit_type: u32,
-            units: &mut Vec<u64>,
+            units: &mut Vec<UnitHandle>,
             sim_world: &crate::World,
         ) -> bool {
             crate::units::uu_ffi::units_of_player(

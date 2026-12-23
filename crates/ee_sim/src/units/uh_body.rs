@@ -24,8 +24,8 @@ const ACTION_PICKED_UP_LOADABLE_UNITS: i64 = 12003;
 
 #[derive(Clone, Copy)]
 pub enum Creation {
-    Unit { kind: i32, handle: u64 },
-    Building(u64),
+    Unit { kind: i32, unit: Option<UnitHandle> },
+    Building(Option<UnitHandle>),
 }
 
 #[derive(Default)]
@@ -87,12 +87,18 @@ use super::unit_queries::{Target, UnitQueries};
 
 #[cfg(test)]
 pub trait ResearchQueries {
-    fn research_properties(&mut self, player: u64, technology: i32) -> Option<ResearchProperties>;
+    fn research_properties(&mut self, player: PlayerHandle, technology: i32) -> Option<ResearchProperties>;
 }
 
 pub trait UnitOrders {
     fn start_unit_action(&mut self, id: u32, action: OrderAction, sim_world: &mut crate::World);
-    fn create_building(&mut self, kind: i32, player: i32, tile: [i32; 2], sim_world: &mut crate::World) -> u64;
+    fn create_building(
+        &mut self,
+        kind: i32,
+        player: i32,
+        tile: [i32; 2],
+        sim_world: &mut crate::World,
+    ) -> Option<UnitHandle>;
     fn add_build_target(&mut self, id: u32, target: u32, sim_world: &mut crate::World);
     fn order_repair(&mut self, id: u32, target: u32, sim_world: &mut crate::World);
     fn set_goal(&mut self, id: u32, goal: GoalId, sim_world: &mut crate::World);
@@ -117,7 +123,13 @@ pub trait UhHost: PlacementServices + UnitOrders {
         technology: i32,
         sim_world: &crate::World,
     ) -> Option<crate::tech::calamity_class::ClassSnapshot>;
-    fn create_on_ground(&mut self, unit_type: i32, player: i32, point: [f32; 2], sim_world: &mut crate::World) -> u64;
+    fn create_on_ground(
+        &mut self,
+        unit_type: i32,
+        player: i32,
+        point: [f32; 2],
+        sim_world: &mut crate::World,
+    ) -> Option<UnitHandle>;
     /// Register the route after the last point callback.
     fn pg_new_with_point(&mut self, player: PlayerHandle, at: [i32; 2], sim_world: &mut crate::World) -> PatrolGroupId;
     fn pg_goal_point(&mut self, player: PlayerHandle, goal: Option<GoalId>, at: [i32; 2], sim_world: &mut crate::World);
@@ -131,7 +143,8 @@ pub trait UhHost: PlacementServices + UnitOrders {
         arg: bool,
         sim_world: &mut crate::World,
     ) -> GoalId;
-    fn placed_building(&mut self, unit: u64, sim_world: &crate::World) -> Option<u64>;
+    /// The complex unit of `unit`, once it is on the map.
+    fn placed_building(&mut self, unit: Option<UnitHandle>, sim_world: &crate::World) -> Option<UnitHandle>;
 }
 
 /// A farm's sort key: built, paid for, its tile (units round 22: was ee_game msg_objs.rs's `EeGamecppFarmKey`).
@@ -238,7 +251,7 @@ impl Target<'_> {
     pub(super) fn rally_attack(&self, id: u32, viewer: Option<PlayerHandle>, aircraft: Option<u32>) -> bool {
         let world = self.world;
         let seen = crate::combat::leaves::seen_by_in(world, self.handle, Some(viewer), true);
-        rally_targetable(world, id, UnitHandle::opt_u64(self.handle), seen)
+        rally_targetable(world, id, self.handle, seen)
             && aircraft.is_none_or(|actor| {
                 let Some(target) = world.command_member(id).and_then(|u| u.class_in(world)) else {
                     return false;
@@ -329,10 +342,7 @@ pub fn free_farms<H: UhHost + ?Sized>(h: &mut H, unit: u32, out: &mut Vec<u32>) 
     h.free_farm_ids(unit, out);
 }
 
-pub(super) fn collect_farm_ids(site: u64, out: &mut Vec<u32>, mut next: impl FnMut(&mut i32) -> Option<u32>) {
-    if site == 0 {
-        return;
-    }
+pub(super) fn collect_farm_ids(out: &mut Vec<u32>, mut next: impl FnMut(&mut i32) -> Option<u32>) {
     let mut ring = 1;
     while let Some(id) = next(&mut ring) {
         out.push(id);
@@ -373,7 +383,7 @@ pub(super) fn sort_farms(world: &crate::World, farms: &mut [u32], x: i64, y: i64
 /// Load orders keep missing registrations and repeated IDs until the
 /// goal constructor sorts the complete list.
 pub(super) fn units_in(world: &crate::World, units: &[u32]) -> Vec<Option<UnitHandle>> {
-    units.iter().map(|&id| UnitHandle::from_raw(super::ffi::UnitLookup::Live.resolve_in(world, id))).collect()
+    units.iter().map(|&id| super::ffi::UnitLookup::Live.resolve_in(world, id)).collect()
 }
 
 pub(super) fn ids_of(world: &crate::World, units: &[Option<UnitHandle>]) -> Vec<u32> {
@@ -381,7 +391,7 @@ pub(super) fn ids_of(world: &crate::World, units: &[Option<UnitHandle>]) -> Vec<
 }
 
 /// A gather goal points at a resource part. Farm orders need the complex owner's saved unit ID.
-pub(super) fn farm_id(world: &crate::World, resource: u64) -> u32 {
+pub(super) fn farm_id(world: &crate::World, resource: Option<UnitHandle>) -> u32 {
     let Some(part) = world.units().get_by_handle(resource) else { return NONE };
     if part
         .unit
@@ -410,14 +420,17 @@ pub fn calamity_of<H: UhHost + ?Sized>(
 
 /// Delivered goods use the live RTS registry, while the amount carried by
 /// a non-farm worker comes from the refreshed store record.
-pub(super) fn accepts_delivery(world: &crate::World, carrier: u64, site: u64, check_load: Option<u32>) -> bool {
-    if carrier == 0 || site == 0 {
-        return false;
-    }
+pub(super) fn accepts_delivery(
+    world: &crate::World,
+    carrier: Option<UnitHandle>,
+    site: Option<UnitHandle>,
+    check_load: Option<u32>,
+) -> bool {
+    let (Some(carrier), Some(site)) = (carrier, site) else { return false };
     if check_load.is_some_and(|id| world.unit_record(id).is_none_or(|record| record.resource_amount <= 0)) {
         return false;
     }
-    let resource = |handle| world.units().get_by_handle(handle).map_or(0, |u| u.unit.mResourceType);
+    let resource = |unit| world.units().get_by_handle(unit).map_or(0, |u| u.unit.mResourceType);
     let have = resource(site);
     have == 1 || have == resource(carrier)
 }
@@ -433,12 +446,12 @@ pub(super) fn target_class(class: crate::world::ClassView<'_>) -> crate::combat:
 
 pub(crate) fn targetable_input(
     world: &crate::World,
-    attacker: u64,
+    attacker: Option<UnitHandle>,
     class: crate::world::ClassView<'_>,
 ) -> crate::combat::leaves::EeCombatTargetableIn {
     use crate::combat::leaves;
     let mut input = target_class(class);
-    input.attacker = i32::from(attacker != 0);
+    input.attacker = i32::from(attacker.is_some());
     if let Some(unit) = crate::world::UnitView::from_world_handle(world, attacker) {
         let ac = unit.class_in(world).expect("an attacker has a class");
         input.ammo_type = ac.unit_class().fields.mAmmoType;
@@ -454,7 +467,7 @@ pub(crate) fn targetable_input(
 /// `EEComplexUnit::CanAttackClass(class)`: its stats' attack is positive, the class can be attacked (`!mIsFlare`) and
 /// the damage table's entry of the class's family against the unit's ammo is positive (units round 20: was C++,
 /// EEMessage.cpp, through EEGroup.cpp's hosts).
-pub(crate) fn attack_class(world: &crate::World, unit: u64, class: Option<UnitClassHandle>) -> bool {
+pub(crate) fn attack_class(world: &crate::World, unit: Option<UnitHandle>, class: Option<UnitClassHandle>) -> bool {
     let Some(target) = world.unit_classes().by_handle(class) else { return false };
     let Some(u) = crate::world::UnitView::from_world_handle(world, unit) else { return false };
     can_attack_class_in(world, u, target)
@@ -475,8 +488,8 @@ pub fn can_attack_class_in(
 
 /// The ghost belongs to the live registry entry. The target class follows
 /// UnitView::of's saved index and store fallback, even across reload.
-pub(super) fn rally_targetable(world: &crate::World, id: u32, live: u64, seen: bool) -> bool {
-    if id == u32::MAX || (!seen && !unit_ghost_seen(world, live as usize)) {
+pub(super) fn rally_targetable(world: &crate::World, id: u32, live: Option<UnitHandle>, seen: bool) -> bool {
+    if id == u32::MAX || (!seen && !unit_ghost_seen(world, live)) {
         return false;
     }
     let key = crate::world::unit::UnitKey::SavedOrLegacy(crate::ids::SavedUnitId::new(id));
@@ -486,14 +499,14 @@ pub(super) fn rally_targetable(world: &crate::World, id: u32, live: u64, seen: b
     unit.unit
         .mUnitClass
         .and_then(|c| crate::world::ClassView::from_world(world, c))
-        .is_some_and(|class| crate::combat::leaves::targetable(&targetable_input(world, 0, class)))
+        .is_some_and(|class| crate::combat::leaves::targetable(&targetable_input(world, None, class)))
 }
 
 /// Look up the unit, tile and images in one World, ignoring any retired image IDs.
-pub(super) fn unit_ghost_seen(w: &crate::World, handle: usize) -> bool {
-    let Some(unit) = w.units().get_by_handle(handle as u64) else { return false };
+pub(super) fn unit_ghost_seen(w: &crate::World, unit: Option<UnitHandle>) -> bool {
+    let Some(unit) = w.units().get_by_handle(unit) else { return false };
     let Some(tile) = unit.rts.mTile.and_then(|pos| w.map()?.tile_at_pos(pos)) else { return false };
-    tile.doppelgangers().iter().any(|&id| w.doppelganger(id).is_some_and(|d| d.base.mUnit.raw() == handle))
+    tile.doppelgangers().iter().any(|&id| w.doppelganger(id).is_some_and(|d| d.base.mUnit.live() == unit.key()))
 }
 
 /// `ee_units_host_garrison_rally_load` (EEMSetRallyGoal's garrison): a new load goal the garrison takes when it is
@@ -515,7 +528,7 @@ pub fn garrison_rally_load<H: UhHost + ?Sized>(
 
 /// `ee_units_host_research_node`: the node's bits (`EE_UNITS_RESEARCH_*`; 0: no node) and kind.
 #[cfg(test)]
-pub fn research_node<H: ResearchQueries + ?Sized>(h: &mut H, player: u64, technology: i32) -> (u8, i32) {
+pub fn research_node<H: ResearchQueries + ?Sized>(h: &mut H, player: PlayerHandle, technology: i32) -> (u8, i32) {
     let Some(node) = h.research_properties(player, technology) else { return (0, 0) };
     let mut bits = EE_UNITS_RESEARCH_FOUND;
     if node.hero {
@@ -553,7 +566,7 @@ pub fn hack_create_unit<H: UhHost + ?Sized>(
     sim_world: &mut crate::World,
 ) {
     let unit = h.create_on_ground(unit_type, player_id as i32, [x, y], sim_world);
-    h.finish_placement(Creation::Unit { kind: unit_type, handle: unit }, player_id, sim_world);
+    h.finish_placement(Creation::Unit { kind: unit_type, unit }, player_id, sim_world);
 }
 
 /// `ee_units_host_hack_create_building` (the cheat's building): at its lower left corner, built; its creation sound
@@ -564,7 +577,7 @@ pub fn hack_create_building<H: UhHost + ?Sized>(
     x: i64,
     y: i64,
     player_id: i64,
-    complete: impl FnOnce(u64, &mut crate::World),
+    complete: impl FnOnce(UnitHandle, &mut crate::World),
     sim_world: &mut crate::World,
 ) {
     let unit = h.create_building(unit_type, player_id as i32, [x as i32, y as i32], sim_world);
@@ -598,12 +611,10 @@ pub(crate) mod game {
             player: i32,
             point: [f32; 2],
             sim_world: &mut crate::World,
-        ) -> u64 {
+        ) -> Option<UnitHandle> {
             let class = crate::units::rec::ClassRef::at(unit_type as usize)
                 .unwrap_or(crate::units::rec::ClassRef::Handle(None));
-            UnitHandle::opt_u64(crate::units::uck_dispatch::game::create_on_ground(
-                self.0, class, player, point, sim_world,
-            ))
+            crate::units::uck_dispatch::game::create_on_ground(self.0, class, player, point, sim_world)
         }
         fn pg_new_with_point(
             &mut self,
@@ -635,13 +646,13 @@ pub(crate) mod game {
         ) -> GoalId {
             crate::units::goal_calls::load_order(self.0, kind, arg, carrier, passengers, sim_world)
         }
-        fn placed_building(&mut self, unit: u64, sim_world: &crate::World) -> Option<u64> {
+        fn placed_building(&mut self, unit: Option<UnitHandle>, sim_world: &crate::World) -> Option<UnitHandle> {
             UnitQueries { unit, class: None }.inspect_target_for(
                 self.0,
                 |target| {
                     let part = target.unit()?;
                     part.rts.mTileNode?;
-                    Some(UnitHandle::opt_u64(target.world.units().key_of_opt(part.unit.mComplexUnit)))
+                    target.world.units().key_of_opt(part.unit.mComplexUnit)
                 },
                 sim_world,
             )

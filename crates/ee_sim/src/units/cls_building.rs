@@ -42,7 +42,7 @@ const MOVEMENT_LAND: u8 = 2;
 /// A published editor map may be behind the active test map. In that case
 /// no active tile belongs to the published map.
 fn active_grid(world: &World) -> Option<&Map> {
-    let published = MapSource::Published.select(world).map_or(0, Map::as_handle);
+    let published = MapSource::Published.select(world).and_then(Map::key);
     MapSource::Active(published).select(world)
 }
 

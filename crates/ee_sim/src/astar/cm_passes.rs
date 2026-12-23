@@ -1578,7 +1578,7 @@ fn pass_in(owner: &crate::World, map: Option<MapHandle>) -> Option<Pass> {
     map?;
     let world = crate::world::WorldView::from_world(owner);
     let published = match &world {
-        Some(view) => view.map_handle().and_then(MapHandle::from_u64),
+        Some(view) => view.map_handle(),
         None if crate::units::rec::standalone_orders(owner) => map,
         None => return None,
     };
@@ -2154,7 +2154,7 @@ mod tests {
                 map.set_grid_slot(x, y, Some(index));
             }
         }
-        let published = MapHandle::from_u64(world.install_map(map));
+        let published = Some(world.install_map(map));
         let recording = world.shared.recording.clone();
         let owner = Arc::new(TestOwner(Mutex::new(world)));
         let tiles = Arc::new(Mutex::new(Vec::new()));
@@ -2301,7 +2301,7 @@ mod tests {
         }
         let handle = world.install_map(map);
         if live {
-            header.rts.mMap = handle as usize;
+            header.rts.mMap = handle.raw();
             crate::world::game_hooks::GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
         }
         let mut continent = Box::<objects::EeAStarContinentObj>::default();
@@ -2610,7 +2610,7 @@ mod tests {
                 map.set_grid_slot(x, y, Some(index));
             }
         }
-        let published = MapHandle::from_u64(world.install_map(map));
+        let published = Some(world.install_map(map));
         let recording = world.shared.recording.clone();
         let owner = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
         let pass = Pass {
@@ -2660,8 +2660,8 @@ mod tests {
         let (index, _) = map.take_next_tile(-0.5).unwrap();
         map.set_grid_slot(0, 1, Some(index));
         map.tile_mut(0, 1).unwrap().set_terrain_type(3);
-        let published = MapHandle::from_u64(owner.install_map(map));
-        let handle = MapHandle::from_u64(owner.install_map(Box::new(crate::world::Map::new(1.))));
+        let published = Some(owner.install_map(map));
+        let handle = Some(owner.install_map(Box::new(crate::world::Map::new(1.))));
         let recording = owner.shared.recording.clone();
         let owner = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(owner));
         let pass = Pass {

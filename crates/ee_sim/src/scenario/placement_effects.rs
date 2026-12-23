@@ -468,7 +468,7 @@ fn destination(
     }
     state.reset_ground();
     let tilt = |axis| {
-        let (result, recording) = sample_tilt(world, MapSource::Active(0), &state.mGround, axis);
+        let (result, recording) = sample_tilt(world, MapSource::Active(None), &state.mGround, axis);
         record_tilt(recording, result, &state.mGround, axis)
     };
     if pitch {
@@ -776,7 +776,7 @@ mod live {
         );
         let wall = run.wall_pieces[0];
         run.wall_pieces.clear();
-        UnitHandle::from_u64(wall)
+        wall
     }
 
     /// Only host callbacks interrupt creation. The run retains the object

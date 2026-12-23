@@ -314,3 +314,17 @@ At bc694d2715 (with landing-b16 c22d5319ed), on Linux:
   graphics error.
 - Tests: all of `ee_render` (676), `ee_game`'s for start-up, loops, camera and input (415). Clippy of the workspace.
 - Not checked: Windows, macOS, the 4x texture pack, a game over the network.
+
+## Numbers that stood for something
+
+### The effects' files
+
+An effect's `load` and `save` took `EeGfxEffectFile`, a table of six functions over a raw context, and gave the
+original's error numbers. They are generic over `ee_base::fs::FileIo` now (`FsFile` and `FsWrite`, what every open file
+and memory buffer has) and give `ee_base::fs::Result<()>`, so an error ends a load with `?`. The numbers stay in the
+error (`Error::code`) for the save's messages. A save writes the same values in the same order.
+
+- `ee_base/src/fs/effect_file.rs`, the six wrappers in `fx_world.rs` and the two that only its tests used are gone.
+- The tests' three files (`gfx/effect_file_mock.rs`) give the real errors: `EndOfFile` for a read past the end.
+- One difference, in a damaged file only: a whole number that ends in the middle of its four bytes is an error at once.
+  Before, the missing bytes were zero and the next read failed.

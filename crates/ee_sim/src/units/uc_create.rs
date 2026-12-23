@@ -1487,7 +1487,7 @@ impl ShotPass {
                 }
                 ShotStage::Attack => {
                     let target = super::rec::unit_class_handle_in(world, self.target);
-                    if !super::uh_body::attack_class(world, UnitHandle::opt_u64(unit), target) {
+                    if !super::uh_body::attack_class(world, unit, target) {
                         return ShotCall::Idle;
                     }
                     ShotStage::Clear
@@ -1729,7 +1729,7 @@ impl TileCentre {
         let z = if u.unit.mUnitClass.and_then(|id| world.class(id)).is_some_and(|c| c.fields.mCanFly) {
             u.complex.mHeight
         } else {
-            super::rec::TileSource::Unit(UnitHandle::opt_u64(self.0)).in_world(world).map_or(0., |t| t.height())
+            super::rec::TileSource::Unit(self.0).in_world(world).map_or(0., |t| t.height())
         };
         [u.rts.mTileX as f32 + 0.5, u.rts.mTileY as f32 + 0.5, z]
     }

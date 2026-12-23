@@ -131,7 +131,7 @@ mod tests {
         assert!(world.units().is_empty());
         let handle = native_target(&mut world, attacker, true).unwrap();
         assert_eq!(native_target(&mut world, attacker, false), Ok(handle));
-        assert_eq!(UnitLookup::Live.resolve_in(&world, attacker.raw()), handle.raw());
+        assert_eq!(UnitLookup::Live.resolve_in(&world, attacker.raw()), Some(handle));
         assert!(world.units().get_by_saved(attacker).is_none());
         let key = world.units().id_of_handle(handle).unwrap();
         let ghost = world.units().get(key).unwrap();
@@ -143,7 +143,7 @@ mod tests {
         assert_eq!(ghost.physical_model.location.m[1][3], 2.75);
         assert_eq!(ghost.physical_model.scale, 1.25);
         assert_eq!(world.units_mut().add_holder(key), Some(2));
-        assert_eq!(take_ghost_references(&mut world), [handle.raw()]);
+        assert_eq!(take_ghost_references(&mut world), [handle]);
         assert_eq!(world.units_mut().release_holder(key), Some(1));
         assert!(take_ghost_references(&mut world).is_empty());
     }
@@ -166,7 +166,7 @@ mod tests {
         assert_eq!((tree.unit.mResourceType, tree.unit.mResourceAmount), (7, 12));
         assert!(world.map().unwrap().tile(2, 1).unwrap().is_units_empty());
         assert!(native_target(&mut world, resource, true).is_err());
-        assert_eq!(take_ghost_references(&mut world), [handle.raw()]);
+        assert_eq!(take_ghost_references(&mut world), [handle]);
     }
 
     /// The drop site's bonus asks for the resource a citizen gathered from last, also after it was used up.

@@ -527,9 +527,9 @@ fn roster_registration_is_republished_with_the_destination_handle() {
     let mut target = empty(9);
     archive.install(&mut target).unwrap();
     archive.restore(&mut target).unwrap();
-    let live = UnitLookup::Live.resolve_in(&target, id.raw()) as u64;
-    assert_ne!(live, handle.raw_u64());
-    assert_eq!(target.units().get_by_saved(id).unwrap().as_handle(), live);
+    let live = UnitLookup::Live.resolve_in(&target, id.raw());
+    assert!(live.is_some() && live != Some(handle));
+    assert_eq!(target.units().get_by_saved(id).unwrap().key(), live);
     assert!(target.units().get_by_handle(live).unwrap().rts.mInUnitStore);
     assert_eq!(UnitArchive::capture(&target).unwrap().encode().unwrap(), bytes);
 }
@@ -735,7 +735,7 @@ fn portable_roster_keeps_a_retained_last_attacker_outside_the_live_population() 
     assert_eq!(ghost.rts.mUnitID, attacker.raw());
     assert_eq!(ghost.reference_count, 1);
     assert!(!ghost.rts.mIsValid && ghost.tile_node == Some(Default::default()));
-    assert_eq!(UnitLookup::Live.resolve_in(&replay, attacker.raw()), ghost.as_handle() as usize);
+    assert_eq!(UnitLookup::Live.resolve_in(&replay, attacker.raw()), ghost.key());
     assert!(replay.units().first_placed().is_none());
     assert!(replay.units().get_by_saved(attacker).is_none());
     assert_eq!(replay.player(seat()).unwrap().rts.mUnitCount, 2);
@@ -766,14 +766,14 @@ fn collision_lists_rebind_in_order_and_repeated_restore_keeps_one_holder_per_edg
     let (mut source, actor, peers) = fixture(false);
     for key in peers {
         let handle = source.units().key_of(key).unwrap();
-        source.units_mut().get_mut(actor).unwrap().add_contact_head(handle.raw_u64());
+        source.units_mut().get_mut(actor).unwrap().add_contact_head(handle);
         source.units_mut().add_holder(key);
     }
     let bytes = UnitArchive::capture(&source).unwrap().encode().unwrap();
     assert_eq!(&bytes[..4], b"EEUF");
     let archive = UnitArchive::decode(&bytes).unwrap();
     let (mut target, other, [first, second]) = fixture(true);
-    let expected = [second, first].map(|key| target.units().key_of(key).unwrap().raw_u64());
+    let expected = [second, first].map(|key| target.units().key_of(key).unwrap());
     for _ in 0..2 {
         archive.restore(&mut target).unwrap();
         assert_eq!(target.units().get(other).unwrap().contacts(), expected);
@@ -1309,7 +1309,7 @@ fn retired_projectile_and_tree_keep_only_activity_and_resource_references() {
     archive.restore(&mut target).unwrap();
     for (id, count, complex) in [(tree, 1, false), (shot, 3, true)] {
         let handle = UnitLookup::Live.resolve_in(&target, id.raw());
-        let unit = target.units().get_by_handle(handle as u64).unwrap();
+        let unit = target.units().get_by_handle(handle).unwrap();
         assert_eq!(unit.reference_count, count);
         if complex {
             assert_eq!(script::registered_command(&target, unit.complex.mCommand), Some(kActionDead as u32));
@@ -1325,7 +1325,7 @@ fn retired_projectile_and_tree_keep_only_activity_and_resource_references() {
     let store = WorldStore::new(target);
     store.update(|sim_world| update_active_units(&store, sim_world));
     store.inspect(|world| {
-        assert_eq!(UnitLookup::Live.resolve_in(world, shot.raw()), 0);
-        assert_ne!(UnitLookup::Live.resolve_in(world, tree.raw()), 0);
+        assert_eq!(UnitLookup::Live.resolve_in(world, shot.raw()), None);
+        assert!(UnitLookup::Live.resolve_in(world, tree.raw()).is_some());
     });
 }

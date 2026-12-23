@@ -37,8 +37,7 @@ mod game {
     }
     pub(crate) fn nearby_allies(world: &crate::World, unit: Option<UnitHandle>, radius: f32) -> Vec<UnitHandle> {
         let center = UnitView::from_world_handle(world, unit).map_or([0.; 3], |u| u.location_in(world));
-        let near = crate::units::uu_ffi::units_near_in(world, center, radius);
-        near.into_iter().filter_map(UnitHandle::from_u64).collect()
+        crate::units::uu_ffi::units_near_in(world, center, radius)
     }
     pub(crate) fn firing_ring(
         owner: &dyn GameWorld,

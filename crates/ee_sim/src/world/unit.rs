@@ -8,8 +8,8 @@
 //!   to the arena's LIFO free list.
 //! - **Deterministic saved-id index (`BTreeMap<SavedUnitId, UnitId>`):** maps serialized/network unit ids
 //!   (`player << 24 | seq`) to in-memory [`UnitId`] keys in deterministic order.
-//! - **H5 contact lists (`Vec<u64>`):** replaces the pooled doubly-linked contact list (`EeUtilList` / `NODE_POOL`)
-//!   with a per-unit `Vec<u64>` preserving prepend order.
+//! - **H5 contact lists (`Vec<UnitHandle>`):** replaces the pooled doubly-linked contact list (`EeUtilList` / `NODE_POOL`)
+//!   with a per-unit `Vec<UnitHandle>` preserving prepend order.
 
 use std::collections::BTreeMap;
 
@@ -173,7 +173,7 @@ impl UnitKey {
             Self::Cargo { carrier, index } => {
                 units.get_by_handle(carrier)?.complex.mCargo.get(index).copied().flatten()?
             }
-            Self::Doppelganger(id) => units.id_of_handle(world.doppelganger(id)?.base.mUnit.raw() as u64)?,
+            Self::Doppelganger(id) => units.id_of_handle(world.doppelganger(id)?.base.mUnit.live())?,
             Self::Id(id) => id,
             Self::SavedOrLegacy(saved) => {
                 if let Some(id) = units.id_by_saved(saved) {
@@ -318,7 +318,7 @@ pub struct Unit {
     #[allow(clippy::vec_box)]
     owned_goal_queues: Vec<Box<crate::units::goals::EeUnitsGoalQueue>>,
     /// Contact unit handles in H5 prepend order (replaces `EeUtilList` + `NODE_POOL`).
-    contacts: Vec<u64>,
+    contacts: Vec<UnitHandle>,
     /// Whether this unit was constructed as an `EEComplexUnit` (vs a simple `EEUnit`).
     is_complex_alloc: bool,
     /// Issued by the arena that first took the unit in.
@@ -340,6 +340,15 @@ impl Unit {
         for (row, turned) in self.physical_model.location.m.iter_mut().zip(&turn.rotation) {
             row[..3].copy_from_slice(turned);
         }
+    }
+
+    /// Whether the unit stands as [`Self::turn`] would leave it.
+    pub(crate) fn faces(&self, way: [f32; 2]) -> bool {
+        self.last_turn.is_some_and(|last| {
+            let rows = self.physical_model.location.m.iter().zip(&last.rotation);
+            last.way.map(f32::to_bits) == way.map(f32::to_bits)
+                && rows.flat_map(|(row, turned)| row.iter().zip(turned)).all(|(a, b)| a.to_bits() == b.to_bits())
+        })
     }
 
     /// Creates a fresh default-initialized `Unit` with `reference_count = 1` and identity physical model.
@@ -418,23 +427,23 @@ impl Unit {
 
     /// Contact unit handles in H5 prepend order (most recently added first).
     #[inline]
-    pub fn contacts(&self) -> &[u64] {
+    pub fn contacts(&self) -> &[UnitHandle] {
         &self.contacts
     }
 
     /// Inserts `other` at the front of the contact list.
-    pub fn add_contact_head(&mut self, other: u64) {
+    pub fn add_contact_head(&mut self, other: UnitHandle) {
         self.contacts.insert(0, other);
     }
 
     /// Returns `true` if `other` is currently in this unit's contact list.
     #[inline]
-    pub fn has_contact(&self, other: u64) -> bool {
+    pub fn has_contact(&self, other: UnitHandle) -> bool {
         self.contacts.contains(&other)
     }
 
     /// Removes the first occurrence of `other` from this unit's contact list; returns `true` if found.
-    pub fn remove_contact(&mut self, other: u64) -> bool {
+    pub fn remove_contact(&mut self, other: UnitHandle) -> bool {
         if let Some(pos) = self.contacts.iter().position(|&c| c == other) {
             self.contacts.remove(pos);
             true
@@ -444,7 +453,7 @@ impl Unit {
     }
 
     /// Detach before dereferencing peers. A callback can clear this unit again or add new contacts.
-    pub(crate) fn take_contacts(&mut self) -> Vec<u64> {
+    pub(crate) fn take_contacts(&mut self) -> Vec<UnitHandle> {
         std::mem::take(&mut self.contacts)
     }
 
@@ -1103,12 +1112,11 @@ mod tests {
 
     #[test]
     fn image_selection_checks_the_image_generation_and_the_source_unit() {
-        use crate::units::obj_fields::DoppelgangerObj;
-        use crate::units::player_objects::UnitPtrHandle;
+        use crate::units::obj_fields::{DoppelgangerObj, ImageLink};
         let mut world = crate::World::new();
-        let (unit, handle) = world.units_mut().insert(Box::new(Unit::new(false)), false);
+        let (unit, handle) = world.units_mut().insert_unit(Box::new(Unit::new(false)), false);
         let mut image = DoppelgangerObj::default();
-        image.base.mUnit = UnitPtrHandle::from_raw(handle as usize);
+        image.base.mUnit = ImageLink::Live(handle);
         let id = world.register_doppelganger(image);
         let key = UnitKey::Doppelganger(id);
         assert_eq!(key.resolve(&world).unwrap().0, unit);
@@ -1228,21 +1236,22 @@ mod tests {
     #[test]
     fn detached_contacts_preserve_h5_prepend_order() {
         let mut u = Unit::new(true);
-        u.add_contact_head(100);
-        u.add_contact_head(200);
-        u.add_contact_head(300);
-        assert_eq!(u.contacts(), &[300, 200, 100]);
-        assert!(u.has_contact(200));
-        assert!(!u.has_contact(999));
+        let [first, second, third, fourth, stranger] = [100, 200, 300, 400, 999].map(UnitHandle::fixture);
+        u.add_contact_head(first);
+        u.add_contact_head(second);
+        u.add_contact_head(third);
+        assert_eq!(u.contacts(), &[third, second, first]);
+        assert!(u.has_contact(second));
+        assert!(!u.has_contact(stranger));
 
-        assert!(u.remove_contact(200));
-        assert_eq!(u.contacts(), &[300, 100]);
-        u.add_contact_head(100);
+        assert!(u.remove_contact(second));
+        assert_eq!(u.contacts(), &[third, first]);
+        u.add_contact_head(first);
         let batch = u.take_contacts();
         assert!(u.take_contacts().is_empty());
-        u.add_contact_head(400);
-        assert_eq!(batch, [100, 300, 100]);
-        assert_eq!(u.contacts(), &[400]);
+        u.add_contact_head(fourth);
+        assert_eq!(batch, [first, third, first]);
+        assert_eq!(u.contacts(), &[fourth]);
         u.clear_contacts();
         assert!(u.contacts().is_empty());
     }

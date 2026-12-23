@@ -12,7 +12,7 @@ impl Contacts {
         world: &World,
         ids: &UnitsById,
         id: SavedUnitId,
-        peers: &[u64],
+        peers: &[crate::ids::UnitHandle],
     ) -> Result<(), &'static str> {
         if !peers.is_empty() {
             let targets = peers

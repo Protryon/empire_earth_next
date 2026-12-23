@@ -1,0 +1,6 @@
+seed,seat,policy,end_ms,changed_ms,first_ms,orders,units,follow_ms,class,tech,age,army,slow,draw,cost,income,old_citizens,old_deposits,old_views,old_empty,old_peak,old_army,new_citizens,new_deposits,new_views,new_empty,new_peak,new_army
+1122,1,payline,8670044,5378351,5377724,1,arch03_simple_bowman:1,600000,arch03_simple_bowman,3018,2,0,iron,gold,30,105,34,5555,20,2,10,10,18,6070,20,1,10,10
+1132,1,payline,8820011,4799516,4799060,3,inf02_spearman:3,600000,inf02_spearman,2024,2,0,gold,iron,30,167,16,3956,20,5,6,6,17,4595,20,3,7,3
+1135,1,payline,10080053,4820036,4819580,2,arch03_simple_bowman:1 inf02_spearman:1,600000,arch03_simple_bowman,3018,2,0,iron,gold,30,165,10,4691,20,7,4,3,15,4606,20,1,4,3
+1078,2,payline,11430041,4901261,4901147,2,inf02_spearman:2,600000,inf02_spearman,2024,2,0,gold,iron,30,135,29,3790,19,5,1,1,29,3665,19,5,1,1
+1146,2,payline,12600023,7552616,7552331,3,arch06_cavalry_archer:2 inf05_pilum:1,600000,inf05_pilum,5036,4,0,iron,gold,30,113,19,9588,20,3,32,30,11,9253,20,2,42,42

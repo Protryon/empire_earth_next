@@ -2,10 +2,12 @@
 //! rasterizer.
 
 use super::*;
+use crate::gfx::effect_file_mock::WordFile;
 use crate::gfx::effect_rising::{effect3d, effect3d_file};
 use crate::gfx::effect_state::SaveVersion;
-use crate::gfx::effect_state::{EffectFile, EE_GFX_EFFECT_KIND_WATER_SPLASH};
+use crate::gfx::effect_state::EE_GFX_EFFECT_KIND_WATER_SPLASH;
 use crate::gfx::raster::{EeGfxModel, EeGfxTexture, LogRaster};
+use ee_base::fs::Error;
 use ee_base::math::types::{Ge3DPoint, GeVector};
 
 #[derive(Default)]
@@ -185,65 +187,36 @@ fn the_flash_sits_on_its_unit_and_draws_in_front() {
     );
 }
 
-/// A file of typed values.
-#[derive(Default)]
-struct Mem(Vec<u32>, usize);
-
-impl EffectFile for Mem {
-    fn is_open(&mut self) -> bool {
-        true
-    }
-    fn read_u32(&mut self, v: &mut u32) -> i32 {
-        self.1 += 1;
-        *v = self.0[self.1 - 1];
-        0
-    }
-    fn read_i32(&mut self, v: &mut i32) -> i32 {
-        let mut u = 0;
-        self.read_u32(&mut u);
-        *v = u as i32;
-        0
-    }
-    fn read_f32(&mut self, v: &mut f32) -> i32 {
-        let mut u = 0;
-        self.read_u32(&mut u);
-        *v = f32::from_bits(u);
-        0
-    }
-    fn read_bool(&mut self, v: &mut bool) -> i32 {
-        let mut u = 0;
-        self.read_u32(&mut u);
-        *v = u != 0;
-        0
-    }
-    fn write_u32(&mut self, v: u32) -> i32 {
-        self.0.push(v);
-        0
-    }
-    fn write_i32(&mut self, v: i32) -> i32 {
-        self.write_u32(v as u32)
-    }
-    fn write_f32(&mut self, v: f32) -> i32 {
-        self.write_u32(v.to_bits())
-    }
-    fn write_bool(&mut self, v: bool) -> i32 {
-        self.write_u32(v as u32)
-    }
-}
-
 #[test]
 fn both_save_and_load_their_age_ignoring_the_base_and_the_media() {
     for kind in [EE_GFX_EFFECT_KIND_WATER_SPLASH, EE_GFX_EFFECT_KIND_SCREEN_FLASH] {
         let mut h = Host::default();
         let mut r = EeGfxEffectRecord::new(kind);
         r.aged.age = 0.625;
-        let mut m = Mem::default();
-        assert_eq!(effect3d_file(EeGfxEffect3DOp::Save, 5, &mut r, &mut m, SaveVersion::default(), &mut h), 0);
-        assert_eq!(m.0, [0.625f32.to_bits()]);
+        let mut m = WordFile::default();
+        assert_eq!(
+            effect3d_file(
+                EeGfxEffect3DOp::Save,
+                Err(Error::AlreadyOpen),
+                &mut r,
+                &mut m,
+                SaveVersion::default(),
+                &mut h
+            ),
+            Ok(())
+        );
+        assert_eq!(m.items, [0.625f32.to_bits()]);
         let mut back = EeGfxEffectRecord::new(kind);
         assert_eq!(
-            effect3d_file(EeGfxEffect3DOp::Load, 5, &mut back, &mut Mem(m.0, 0), SaveVersion::default(), &mut h),
-            0
+            effect3d_file(
+                EeGfxEffect3DOp::Load,
+                Err(Error::AlreadyOpen),
+                &mut back,
+                &mut WordFile::new(m.items),
+                SaveVersion::default(),
+                &mut h
+            ),
+            Ok(())
         );
         assert_eq!((back.aged.age, h.calls.len()), (0.625, 1));
     }

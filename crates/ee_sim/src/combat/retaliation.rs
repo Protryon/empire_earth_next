@@ -121,7 +121,7 @@ fn available_in(world: &World, helper: Option<UnitHandle>) -> bool {
 #[cfg(not(test))]
 pub(super) fn can_attack_in(world: &World, unit: Option<UnitHandle>, target: Option<UnitHandle>) -> bool {
     let class = crate::units::rec::unit_class_handle_in(world, target);
-    crate::units::uh_body::attack_class(world, UnitHandle::opt_u64(unit), class)
+    crate::units::uh_body::attack_class(world, unit, class)
 }
 
 impl Retaliation {

@@ -41,7 +41,7 @@ impl ImpactEffect {
             }
             Self::Death { graphic, at: [x, y, z], project } => {
                 // Project against the published map, which can differ from the map under construction.
-                let height = if project { crate::terrain::ground::project_in(world, 0, [x, y, z])[2] } else { z };
+                let height = if project { crate::terrain::ground::project_in(world, None, [x, y, z])[2] } else { z };
                 UnitEdit::Position(x, y, Some(height)).apply_in(world, unit);
                 EffectRequest {
                     graphic_effect: graphic,
@@ -141,7 +141,7 @@ impl PostFire {
         };
         let w = &mut *step.world;
         if matches!(self, Self::Fired | Self::Clear) {
-            if let Some(notice) = crate::units::eu_body::set_points_in(w, UnitHandle::opt_u64(unit), 0) {
+            if let Some(notice) = crate::units::eu_body::set_points_in(w, unit, 0) {
                 return Ok(Resume::Notify(notice, sight));
             }
         }

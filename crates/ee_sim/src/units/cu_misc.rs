@@ -232,7 +232,7 @@ impl Cleanup {
                     return CleanupCall::Move(part, z);
                 }
                 Self::Deactivate(part) => {
-                    crate::app::active_ffi::queue_unit_in(step.world, UnitHandle::opt_u64(part), false);
+                    crate::app::active_ffi::queue_unit_in(step.world, part, false);
                     let next = LinkedUnit::NextPart.get(step.world, part);
                     if next.is_some() {
                         *self = Self::Move(next);
@@ -543,7 +543,7 @@ impl super::step::UnitStep<'_> {
             if class.is_none() {
                 return;
             }
-            let Some(tile) = super::rec::TileSource::Unit(UnitHandle::opt_u64(self.handle)).in_world(self.world) else {
+            let Some(tile) = super::rec::TileSource::Unit(self.handle).in_world(self.world) else {
                 return;
             };
             if !water_or_space(tile.terrain_type()) {
@@ -889,7 +889,7 @@ pub fn set_gathered_resource<H: CuHost + ?Sized>(
 
 struct WaitingSearch {
     old: Option<UnitHandle>,
-    units: Vec<u64>,
+    units: Vec<UnitHandle>,
     sample: f32,
 }
 
@@ -1358,7 +1358,7 @@ impl PartLink {
                 Self::Install => {
                     attach_part(&mut step, previous);
                     if deactivate {
-                        crate::app::active_ffi::queue_unit_in(step.world, UnitHandle::opt_u64(step.handle), false);
+                        crate::app::active_ffi::queue_unit_in(step.world, step.handle, false);
                     }
                     return None;
                 }

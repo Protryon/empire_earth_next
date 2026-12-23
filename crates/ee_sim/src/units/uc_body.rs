@@ -699,7 +699,7 @@ pub(super) fn placement_tile(
     [x, y]: [i32; 2],
 ) -> Option<(&crate::world::Map, &crate::world::Tile)> {
     use super::rec::MapSource;
-    let handle = MapSource::Published.select(world).map_or(0, |m| m.as_handle());
+    let handle = MapSource::Published.select(world).and_then(|m| m.key());
     let map = MapSource::Active(handle).select(world)?;
     Some((map, map.tile(x.into(), y.into())?))
 }
@@ -1335,7 +1335,7 @@ pub trait UcHost {
         self.map_records(
             |world| {
                 if let Some(map) = map {
-                    *at = crate::terrain::ground::project_in(world, map, *at);
+                    *at = crate::terrain::ground::project_in(world, crate::ids::MapHandle::from_u64(map), *at);
                 }
                 crate::units::uck_dispatch::game::ground_location(world, class, at);
             },
@@ -1576,12 +1576,7 @@ pub trait UcHost {
     }
     fn set_unit_hit_points(&mut self, unit: Option<UnitHandle>, hit_points: i32, sim_world: &mut crate::World) {
         #[cfg(not(test))]
-        crate::units::eu_body::game::set_hit_points_in(
-            self.action_owner(),
-            UnitHandle::opt_u64(unit),
-            i64::from(hit_points),
-            sim_world,
-        );
+        crate::units::eu_body::game::set_hit_points_in(self.action_owner(), unit, i64::from(hit_points), sim_world);
         #[cfg(test)]
         panic!("unexpected hit point update on {unit:?}: {hit_points}");
     }
@@ -1655,7 +1650,8 @@ pub trait UcHost {
     ) -> f32 {
         let (result, recording) = self.map_records(
             |world| {
-                crate::terrain::ground::sample_tilt(world, crate::units::rec::MapSource::Installed(map), location, axis)
+                let source = crate::units::rec::MapSource::Installed(crate::ids::MapHandle::from_u64(map));
+                crate::terrain::ground::sample_tilt(world, source, location, axis)
             },
             sim_world,
         );
@@ -1896,7 +1892,7 @@ impl super::step::UnitStep<'_> {
     ) -> Option<crate::world::ui_posts::IconRefresh> {
         UnitEdit::HealDelayFrom(class).apply_in(self.world, self.handle);
         let maximum = crate::world::UnitView::from_world_handle(self.world, self.handle)?.stats()?.max_hit_points();
-        super::eu_body::set_points_in(self.world, UnitHandle::opt_u64(self.handle), maximum)
+        super::eu_body::set_points_in(self.world, self.handle, maximum)
     }
 
     pub(super) fn initialize_loadout(&mut self, class: Option<UnitClassHandle>) {
@@ -2295,13 +2291,21 @@ pub(crate) mod game {
                     let placement = PlacementForClass(class).read(world, player);
                     match site {
                         PlacementSite::TileCenter(center) if placement.profile.needs_transform() => {
-                            *center = crate::terrain::ground::project_in(world, placement.map, *center);
+                            *center = crate::terrain::ground::project_in(
+                                world,
+                                crate::ids::MapHandle::from_u64(placement.map),
+                                *center,
+                            );
                         }
                         PlacementSite::Building(tile, point) => {
                             *point =
                                 crate::units::ucb_release::building_site(placement.profile.unit_type, tile, |center| {
                                     placement_tile(world, tile)?;
-                                    Some(crate::terrain::ground::project_in(world, placement.map, center))
+                                    Some(crate::terrain::ground::project_in(
+                                        world,
+                                        crate::ids::MapHandle::from_u64(placement.map),
+                                        center,
+                                    ))
                                 });
                         }
                         PlacementSite::Mine(tile, height) => {
@@ -2351,13 +2355,7 @@ pub(crate) mod game {
                 sim_world,
             );
             if let Some(origin) = origin {
-                crate::units::eu_body::game::finish_move(
-                    self.placement_owner(),
-                    UnitHandle::opt_u64(unit),
-                    origin,
-                    to,
-                    sim_world,
-                );
+                crate::units::eu_body::game::finish_move(self.placement_owner(), unit, origin, to, sim_world);
             }
             class
         }

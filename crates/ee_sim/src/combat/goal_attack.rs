@@ -192,11 +192,8 @@ fn verify_target(world: &crate::World, attacker: Option<UnitHandle>, target: Opt
     let (valid, weapon) = rec::unit_and_class_in(world, target)
         .map(|(_, class)| {
             let Some(class) = class else { return (false, -1) };
-            let input = crate::units::uh_body::targetable_input(
-                world,
-                UnitHandle::opt_u64(attacker),
-                crate::world::ClassView::from_class(class),
-            );
+            let input =
+                crate::units::uh_body::targetable_input(world, attacker, crate::world::ClassView::from_class(class));
             (crate::combat::leaves::targetable(&input), class.fields.mWeapon)
         })
         .unwrap_or((false, -1));
@@ -582,8 +579,7 @@ impl RestoreAttack {
             a.tile = tile(w, a.target);
         }
         let id = saved.attacker;
-        a.attacker =
-            (id != NO_ID).then(|| crate::units::ffi::UnitLookup::Live.resolve_in(w, id)).and_then(UnitHandle::from_raw);
+        a.attacker = (id != NO_ID).then(|| crate::units::ffi::UnitLookup::Live.resolve_in(w, id)).flatten();
         AttackActivity::Restore { live: self.live }.apply(w, a.attacker, a.target);
         a.publish(w, self.goal);
         0

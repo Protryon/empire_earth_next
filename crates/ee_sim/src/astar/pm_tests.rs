@@ -770,7 +770,7 @@ fn movement_map(world: &mut crate::World) -> Option<MapHandle> {
     movement_grid(world, 8)
 }
 
-fn movement_grid(world: &mut crate::World, size: usize) -> u64 {
+fn movement_grid(world: &mut crate::World, size: usize) -> Option<MapHandle> {
     let mut map = Box::new(crate::world::Map::new(1.0));
     map.rts.mSize = size as _;
     map.rts.mU19561C = 8;
@@ -782,7 +782,7 @@ fn movement_grid(world: &mut crate::World, size: usize) -> u64 {
             map.set_grid_slot(x, y, Some(id));
         }
     }
-    MapHandle::from_u64(world.install_map(map))
+    Some(world.install_map(map))
 }
 
 #[test]
@@ -886,7 +886,7 @@ fn captured_short_search_in_a_reset_pool_continues_with_a_full_route() {
         row.rts.mUnitID = 17;
         row.unit.mUnitClass = Some(class);
         let (_, unit) = world.units_mut().insert_unit(row, false);
-        world.unit_ids.register(17, unit.raw());
+        world.unit_ids.register(17, unit);
         (unit, world.shared.recording.clone())
     });
     let runs = Runs::default();
@@ -1584,7 +1584,7 @@ fn dump_lines() {
     let mut live = Box::new(crate::world::Unit::new(true));
     live.rts.mUnitID = 7;
     let (_, handle) = world.units_mut().insert_unit(live, false);
-    world.unit_ids.register(7, handle.raw());
+    world.unit_ids.register(7, handle);
     let mut search = crate::astar::path_search::PathSearch::new(false, 1, None);
     search.m.steps = 2;
     search.m.found = true;
@@ -1627,7 +1627,7 @@ fn search_snapshot_keeps_queue_order_and_reserves_only_until_output_returns() {
             let mut row = Box::new(crate::world::Unit::new(true));
             row.rts.mUnitID = id;
             let (_, unit) = world.units_mut().insert_unit(row, false);
-            world.unit_ids.register(id, unit.raw());
+            world.unit_ids.register(id, unit);
             let machine = crate::astar::path_search::PathSearch::new(id == 3, if id == 3 { 4 } else { 1 }, None);
             let path = world.tile_searches.insert(machine);
             let m = world.path_manager.as_mut().unwrap().queues_mut().unwrap();
@@ -2439,7 +2439,7 @@ fn tile_delivery_publishes_only_after_completing_a_live_failed_search() {
         row.complex.mIsPathDone = false;
         row.complex.mBoundedPathTiles.push(Default::default());
         let (_, handle) = world.units_mut().insert_unit(row, false);
-        world.unit_ids.register(17, handle.raw());
+        world.unit_ids.register(17, handle);
         handle
     });
     let probe = Probe { cell: cell.clone(), unit, writes: AtomicUsize::new(0) };
@@ -2661,7 +2661,7 @@ fn pool_destructor_observes_its_request_and_cannot_retire_reused_nodes() {
             let mut row = Box::new(crate::world::Unit::new(false));
             row.rts.mUnitID = 17;
             let (id, handle) = world.units_mut().insert_unit(row, false);
-            world.unit_ids.register(17, handle.raw());
+            world.unit_ids.register(17, handle);
             (id, handle)
         });
         let probe = Probe { cell: cell.clone(), armed: AtomicBool::new(false), request, reset };
@@ -2711,7 +2711,7 @@ fn graph_binding_and_pool_retirement_share_each_uninterrupted_edit() {
         let mut u = Box::new(crate::world::Unit::new(true));
         u.rts.mUnitID = 17;
         let (key, handle) = world.units_mut().insert_unit(u, false);
-        world.unit_ids.register(17, handle.raw());
+        world.unit_ids.register(17, handle);
         (key, handle)
     });
     let request = request::new(owner, 1, 1, [0, 0], [1, 1], &[false; 17]);
@@ -3080,8 +3080,8 @@ fn deferred_node_resolution_shares_graph_delivery_cancellation_and_release_edits
         row.rts.mUnitID = 17;
         let (key, handle) = world.units_mut().insert_unit(row, false);
         assert_eq!(world.units_mut().add_holder(key), Some(2));
-        world.unit_ids.register(7, handle.raw());
-        assert!(world.unit_ids.unregister(7, handle.raw()));
+        world.unit_ids.register(7, handle);
+        assert!(world.unit_ids.unregister(7, handle));
         (key, handle)
     });
     let probe = QueueProbe { owner: cell.clone(), writes: AtomicUsize::new(0) };
@@ -3423,7 +3423,7 @@ fn alternate_map_endpoints_use_the_owning_world_and_the_requested_mesh() {
         let mut alternate = Box::new(crate::world::Map::new(1.0));
         alternate.terrain.create_flat_mesh(6, 6);
         let expected = tiles.map(|p| alternate.terrain.closest_tile_to_point(crate::astar::pm_apply::tile_center(p)));
-        let editor = MapHandle::from_u64(world.install_map(alternate));
+        let editor = Some(world.install_map(alternate));
         let mut current = Box::new(crate::world::Map::new(1.0));
         current.terrain.create_flat_mesh(12, 12);
         world.install_map(current);
@@ -3440,7 +3440,7 @@ fn alternate_map_endpoints_use_the_owning_world_and_the_requested_mesh() {
 #[should_panic(expected = "path map does not belong to this session")]
 fn foreign_map_is_rejected_without_dereferencing_its_handle() {
     let mut other = crate::World::new();
-    let foreign = MapHandle::from_u64(other.install_map(Box::new(crate::world::Map::new(1.0))));
+    let foreign = Some(other.install_map(Box::new(crate::world::Map::new(1.0))));
     Endpoints::read(&crate::World::new(), foreign, [(0, 0); 2]);
 }
 
@@ -3461,8 +3461,8 @@ fn failed_restore_bindings_leave_spares_and_retired_units_untouched() {
         row.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         row.rts.mUnitID = 17;
         let (key, handle) = world.units_mut().insert_unit(row, false);
-        world.unit_ids.register(17, handle.raw());
-        assert!(world.unit_ids.unregister(17, handle.raw()));
+        world.unit_ids.register(17, handle);
+        assert!(world.unit_ids.unregister(17, handle));
         (key, handle)
     });
     let previous = request::new(owner, 1, 1, [0, 0], [1, 1], &[false; 17]);
@@ -3486,7 +3486,7 @@ fn failed_restore_bindings_leave_spares_and_retired_units_untouched() {
     }
     owner.update(|world| {
         assert_eq!(world.units().holders(key), Some(1));
-        assert!(!world.unit_ids.unregister(17, handle.raw()));
+        assert!(!world.unit_ids.unregister(17, handle));
     });
 }
 
@@ -3580,7 +3580,7 @@ fn a_search_started_before_the_unit_has_an_id_still_belongs_to_it() {
     owner.update(|world| {
         assert_eq!(world.units().holders(key), Some(2));
         world.units_mut().get_mut(key).unwrap().rts.mUnitID = 7;
-        world.unit_ids.register(7, handle.raw());
+        world.unit_ids.register(7, handle);
         world.path_manager.as_mut().unwrap().name_walker(handle, 7);
     });
     owner
@@ -3616,15 +3616,15 @@ fn queued_paths_keep_a_deferred_unit_that_new_searches_cannot_bind() {
     let owner: &dyn GameWorld = &TestOwner::default();
     let mut services = test_services(owner);
     owner.update(|world| {
-        world.unit_ids.register(7, 0x1100);
-        assert!(world.unit_ids.unregister(7, 0x1100));
+        world.unit_ids.register(7, UnitHandle::from_raw(0x1100));
+        assert!(world.unit_ids.unregister(7, UnitHandle::from_raw(0x1100)));
     });
     assert_eq!(services.held_unit(7), UnitHandle::from_raw(0x1100));
     assert_eq!(owner.inspect(|world| crate::astar::pm_host::saved_unit(world, 7)), None);
     let seed = owner.inspect(|world| world.gameplay_seed());
     assert!(services.begin_unit_path(PathWalker::Saved(7), PathOrigin::Pending { to: (2, 3) }, sim_world).is_none());
     assert_eq!(owner.inspect(|world| world.gameplay_seed()), seed);
-    owner.update(|world| assert!(!world.unit_ids.unregister(7, 0x1100)));
+    owner.update(|world| assert!(!world.unit_ids.unregister(7, UnitHandle::from_raw(0x1100))));
     assert_eq!(services.held_unit(7), None);
 }
 
@@ -3698,7 +3698,7 @@ fn request_endpoints_resolve_the_current_map_before_clamping() {
         let (idx, _) = map.take_next_tile(2.5).unwrap();
         map.set_grid_slot(x as usize, y as usize, Some(idx));
     }
-    let handle = MapHandle::from_u64(owner.update(|world| world.install_map(map)));
+    let handle = Some(owner.update(|world| world.install_map(map)));
     assert_eq!(owner.inspect(|world| Endpoints::read(world, None, tiles)), Endpoints { map: handle, tiles });
     assert_eq!(owner.inspect(|world| Endpoints::read(world, handle, tiles)), Endpoints { map: handle, tiles });
     let origin = PathOrigin::Explicit { from: tiles[0], to: tiles[1], graph: true };

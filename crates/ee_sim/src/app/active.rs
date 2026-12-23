@@ -331,7 +331,7 @@ fn release(world: &mut crate::World, handle: impl UnitHandleKey, count: usize) -
 }
 
 fn held(world: &crate::World, id: u32) -> Option<UnitHandle> {
-    UnitHandle::from_raw(world.unit_ids.resolve(id, crate::units::ffi::UnitLookup::Held))
+    world.unit_ids.resolve(id, crate::units::ffi::UnitLookup::Held)
 }
 
 impl Transfers {
@@ -1015,7 +1015,7 @@ mod swap_tests {
         let mut unit = Box::new(crate::world::Unit::new(true));
         unit.rts.mUnitID = id;
         let (key, handle) = world.units_mut().insert(unit, false);
-        world.unit_ids.register(id, handle as usize);
+        world.unit_ids.register(id, UnitHandle::from_u64(handle));
         assert!(world.units_mut().set_holders(key, holders));
         key
     }

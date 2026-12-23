@@ -663,11 +663,11 @@ pub(crate) mod game {
             return None;
         }
         let crate::world::GoalKind::AttackUnit(attack) = order.kind? else { return None };
-        let target = UnitHandle::opt_u64(attack.target);
+        let target = attack.target;
         let record = rec::unit_in(world, target)?;
         let tile = (i64::from(record.rts.mTileX), i64::from(record.rts.mTileY));
-        crate::units::eu_body::gather_class_in(world, (UnitHandle::opt_u64(created), target), tile, (false, true))?;
-        Some(UnitHandle::from_u64(target))
+        crate::units::eu_body::gather_class_in(world, (created, target), tile, (false, true))?;
+        Some(target)
     }
     fn place(world: &crate::World, request: FindPlacement, matrix: &mut [[f32; 4]; 4]) -> bool {
         let mut transform = ee_base::math::types::GeTransformation { m: *matrix };

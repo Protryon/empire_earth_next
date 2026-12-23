@@ -121,7 +121,7 @@ fn threat(world: &crate::World, unit: &crate::world::Unit, attacker: UnitHandle)
     let owner = complex.and_then(|cx| world.units().key_of(cx.complex.mOwner?));
     let candidate = if owner.is_none() { other } else { rec::unit_in(world, owner)? };
     let class = crate::world::ClassView::from_world(world, candidate.unit.mUnitClass?)?;
-    let input = super::uh_body::targetable_input(world, unit.as_handle(), class);
+    let input = super::uh_body::targetable_input(world, unit.key(), class);
     if !crate::combat::leaves::targetable(&input) {
         return None;
     }
@@ -656,7 +656,7 @@ pub mod game {
     impl DamageNotice {
         fn read(world: &crate::World, unit: UnitHandle, complex: bool) -> Self {
             let panel =
-                if complex { crate::units::eu_body::selected_refresh_in(world, unit.raw_u64(), false) } else { None };
+                if complex { crate::units::eu_body::selected_refresh_in(world, Some(unit), false) } else { None };
             Self { panel, ping: damage_ping(world, unit) }
         }
         fn deliver(self, sim_world: &mut crate::World) {

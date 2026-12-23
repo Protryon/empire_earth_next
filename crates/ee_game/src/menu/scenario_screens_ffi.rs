@@ -5,7 +5,7 @@ use std::cell::RefCell;
 
 use ee_sim::World;
 
-use crate::iced_ui::nav::Model;
+use crate::iced_ui::{nav::Model, ScreenId};
 use crate::menu::menus_ffi::{model_backdrop_file, model_set_backdrop, on_model, pick_on_model, Form};
 use crate::menu::scenario_screens::*;
 use crate::ui_host::{
@@ -32,12 +32,12 @@ pub(crate) fn run_intro_event(event: IntroEvent, world: &mut World) {
 
 /// `f` on the campaign scenario select screen's model.
 fn select<R: Default>(f: impl FnOnce(&mut Model) -> R) -> R {
-    on_model(SC_FORM_SELECT, f)
+    on_model(ScreenId::CampaignScenario, f)
 }
 
 /// `f` on the scenario intro screen's model.
 fn intro<R: Default>(f: impl FnOnce(&mut Model) -> R) -> R {
-    on_model(SC_FORM_INTRO, f)
+    on_model(ScreenId::ScenarioIntro, f)
 }
 
 impl CampaignView for Form {
@@ -91,7 +91,7 @@ impl CampaignHost for Form {
         select(|m| m.list_selection(SC_CS_SCENARIOS))
     }
     fn select_line(&mut self, line: u32) {
-        pick_on_model(SC_FORM_SELECT, |m| m.list_select(SC_CS_SCENARIOS, line, true));
+        pick_on_model(ScreenId::CampaignScenario, |m| m.list_select(SC_CS_SCENARIOS, line, true));
     }
     fn selected_campaign(&mut self) -> Vec<u8> {
         select(|m| m.list_line(SC_CS_CAMPAIGNS, m.list_selection(SC_CS_CAMPAIGNS)))
@@ -106,7 +106,7 @@ impl CampaignHost for Form {
         select(|m| m.combo_selection(SC_CS_DIFFICULTY))
     }
     fn select_difficulty(&mut self, level: u32) {
-        pick_on_model(SC_FORM_SELECT, |m| m.combo_select(SC_CS_DIFFICULTY, level));
+        pick_on_model(ScreenId::CampaignScenario, |m| m.combo_select(SC_CS_DIFFICULTY, level));
     }
     fn set_description(&mut self, text: &[u8]) {
         select(|m| m.set_label(SC_CS_DESCRIPTION, text));
@@ -121,10 +121,10 @@ impl CampaignHost for Form {
         select(|m| m.remove_backdrop());
     }
     fn show_map(&mut self) {
-        game_calls::campaign_backdrop(&mut Ffi, |_, file| model_set_backdrop(SC_FORM_SELECT, file));
+        game_calls::campaign_backdrop(&mut Ffi, |_, file| model_set_backdrop(ScreenId::CampaignScenario, file));
     }
     fn open_intro(&mut self, world: &mut World) {
-        ui_objects_ffi::open_form(SC_FORM_INTRO, world);
+        ui_objects_ffi::open_form(ScreenId::ScenarioIntro, world);
     }
     fn close_screen(&mut self) {
         ui_objects_ffi::close_form();
@@ -233,10 +233,10 @@ impl IntroHost for Form {
     fn show_map(&mut self) {
         let mut c = Ffi;
         let file = game_calls::intro_map_file(&mut c);
-        if model_backdrop_file(SC_FORM_INTRO).as_deref() != Some(file.as_slice()) {
+        if model_backdrop_file(ScreenId::ScenarioIntro).as_deref() != Some(file.as_slice()) {
             intro(|m| m.remove_backdrop());
             if c.intro_open_map() {
-                model_set_backdrop(SC_FORM_INTRO, &file);
+                model_set_backdrop(ScreenId::ScenarioIntro, &file);
             }
         }
     }
@@ -247,7 +247,7 @@ impl IntroHost for Form {
         crate::iced_ui::queue_nav_event(event);
     }
     fn open_scenario_load(&mut self, world: &mut World) {
-        ui_objects_ffi::open_form(SC_FORM_SCENARIO_LOAD, world);
+        ui_objects_ffi::open_form(ScreenId::ScenarioPicker, world);
     }
     fn open_main_game(&mut self) {
         ui_objects_ffi::open_main_game();

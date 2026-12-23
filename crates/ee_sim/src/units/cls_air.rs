@@ -695,7 +695,7 @@ pub(super) fn landing_condition(
         }
         TRIGGER_FLIGHT_TIME_ALARM => {
             use super::uu::PlacementReader;
-            let tile = super::rec::tile_handle_in(world, plane.and_then(|u| u.rts.mTile));
+            let tile = super::rec::tile_of(world, plane.and_then(|u| u.rts.mTile));
             let z = super::uu_cases::View(world).transform(source.handle).m[2][3];
             z != super::rec::TileSource::Handle(tile).in_world(world).map_or(0., |t| t.height())
                 && plane.is_none_or(|u| u.complex.mFlightTime == 0)

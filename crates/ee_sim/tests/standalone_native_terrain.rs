@@ -874,7 +874,7 @@ fn replay(path: &std::path::Path, bytes: &[u8], catalog: Option<&Catalog>) {
     let mut source = catalog.map_or_else(World::new, Catalog::world);
     let Native { mut map, regions, types, header, physics, weather } = chunks(path, bytes, catalog, &source);
     let speed = header.speed;
-    let handle = source.install_map(terrain(&mut map));
+    let handle = Some(source.install_map(terrain(&mut map)));
     world_save::restore_terrain(&mut source, handle, &types);
     let (_, runs) = world_save::terrain_runs(&source, handle);
     assert!(runs.into_iter().flat_map(|(count, kind)| std::iter::repeat_n(kind, count as usize)).eq(types));

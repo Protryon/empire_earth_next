@@ -425,8 +425,7 @@ impl UcaRust for crate::units::uc_body::game::SessionGame<'_> {
                 field.control?;
                 let t = field.transform;
                 UnitStep::for_tick(world, unit).drop_path();
-                let ground =
-                    rec::TileSource::Unit(UnitHandle::opt_u64(unit)).in_world(world).map_or(0., |tile| tile.height());
+                let ground = rec::TileSource::Unit(unit).in_world(world).map_or(0., |tile| tile.height());
                 let cruise = ClassProfile::in_world(world, class).unwrap_or_default().cruise;
                 let points = return_points(t, ground, cruise);
                 for [x, y, z] in points {

@@ -997,7 +997,7 @@ impl HerdSnapshot {
                     .mLists
                     .units
                     .iter()
-                    .map(|&id| world.unit_ids.resolve(id, crate::units::ffi::UnitLookup::Live) as u64)
+                    .filter_map(|&id| world.unit_ids.resolve(id, crate::units::ffi::UnitLookup::Live))
                     .collect()
             }),
         })

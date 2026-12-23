@@ -125,7 +125,7 @@ impl Session {
             let mut map = Self::sight_map();
             // The diamond must contain every corner of the volcano footprint.
             map.terrain.create_flat_mesh(7, 7);
-            header.rts.mMap = world.install_map(map) as usize;
+            header.rts.mMap = world.install_map(map).raw();
             spell.mUnitClassIndex = 99; // Absent unless the fixture installs a disaster class.
             spell.mLifeTime = 10.;
             spell.mTickTime = 5000;
@@ -162,7 +162,7 @@ impl Session {
             spell.mLifeTime = 10.;
             spell.mSightBonus = 3.;
             player.rts.mSaveVisMap = true;
-            header.rts.mMap = world.install_map(Self::sight_map()) as usize;
+            header.rts.mMap = world.install_map(Self::sight_map()).raw();
         }
         if matches!(kind, TELEPORT | TIME_WARP) {
             use ee_sim::world::group::{Group, GroupKind};
@@ -177,7 +177,7 @@ impl Session {
             player.objects.mSelectedGroup = selection();
             player.group_lists = Some(Default::default());
             player.lists = Some(Box::default());
-            header.rts.mMap = world.install_map(Self::sight_map()) as usize;
+            header.rts.mMap = world.install_map(Self::sight_map()).raw();
         }
         if kind == TIME_WARP {
             spell.mLifeTime = 14.;
@@ -997,11 +997,7 @@ fn drop_object_keeps_the_launch_point_and_skips_creation_if_the_caster_dies() {
         [Output::Effect {
             request: EffectRequest {
                 graphic_effect: session.store.shared().graphic_effects.get(0) as u64,
-                place: EffectPlace::UnitToPoint {
-                    unit: ee_sim::ids::UnitHandle::from_u64(unit),
-                    at: Ge3DPoint::new(5., 7., 0.),
-                    goal_index: 0
-                },
+                place: EffectPlace::UnitToPoint { unit: Some(unit), at: Ge3DPoint::new(5., 7., 0.), goal_index: 0 },
             },
             reserved: None,
         }]
@@ -1083,12 +1079,7 @@ fn teleport_rejects_a_dead_caster_at_start_and_releases_one_dying_before_hold() 
             use ee_sim::world::effects::{EffectPlace, EffectRequest};
             use ee_sim::world::outputs::Output;
             let unit = session.store.inspect(|world| world.units().key_of(session.ids[0]).unwrap());
-            let place = EffectPlace::Unit {
-                unit: ee_sim::ids::UnitHandle::from_u64(unit),
-                keeps_unit: false,
-                tag_point: 0,
-                goal_index: 0,
-            };
+            let place = EffectPlace::Unit { unit: Some(unit), keeps_unit: false, tag_point: 0, goal_index: 0 };
             let request = EffectRequest { graphic_effect: session.store.shared().graphic_effects.get(0) as u64, place };
             assert_eq!(events, [Output::Effect { request, reserved: None }]);
         }
@@ -1448,7 +1439,7 @@ fn hurricane_launches_above_the_target_and_expires_even_if_spawn_fails() {
     let session = Session::disaster(HURRICANE);
     let unit = session.store.inspect(|world| world.units().key_of(session.ids[0]).unwrap());
     let place = EffectPlace::UnitToPoint {
-        unit: ee_sim::ids::UnitHandle::from_u64(unit),
+        unit: Some(unit),
         at: ee_base::math::types::Ge3DPoint::new(6.5, 7.5, 2.),
         goal_index: 0,
     };

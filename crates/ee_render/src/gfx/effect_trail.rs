@@ -5,6 +5,7 @@
 
 use crate::gestate::{BlendFactor, ZBufferMode};
 use crate::gfx::effect_kinds::EffectKind;
+use ee_base::fs::{FileIo, Result};
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeVector};
 use ee_base::math::um;
 
@@ -12,7 +13,7 @@ use crate::gfx::draw_list::{DrawList, SpriteKind};
 use crate::gfx::effect_2d::Effect2DHost;
 use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts};
 use crate::gfx::effect_sprite::EeGfxEffectSprite;
-use crate::gfx::effect_state::{identity, load_point, save_point, EeGfxEffectRecord, EffectFile, OK};
+use crate::gfx::effect_state::{identity, load_point, save_point, EeGfxEffectRecord};
 use crate::gfx::effects::EeGfxColor;
 use crate::gfx::lighting::EeGfxLighting;
 
@@ -272,67 +273,62 @@ fn breath_draw(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, x: &mut DrawLis
     0
 }
 
-/// Reads or writes one value (the files' chains stop at the first error).
-macro_rules! chain {
-    ($res:ident, $e:expr) => {
-        if $res == OK {
-            $res = $e;
-        }
-    };
-}
-
 /// `Load` (`load`) or `Save` after `EEEffect2D`'s (whose result each ignores): the breath's direction, age, rotation,
 /// drawn place and age, timings and rotation again (0xe85f1 / 0xe8725); the projectile's progress, speed, path, time,
 /// frame and path again (0xe3561 / 0xe3780).
-pub fn trail_file<H: Effect2DHost, F: EffectFile>(load: bool, r: &mut EeGfxEffectRecord, f: &mut F, h: &mut H) -> i32 {
+pub fn trail_file<H: Effect2DHost, F: FileIo>(
+    load: bool,
+    r: &mut EeGfxEffectRecord,
+    f: &mut F,
+    h: &mut H,
+) -> Result<()> {
     let breath = r.kind == EE_GFX_EFFECT_KIND_WINTER_BREATH;
     let s = &mut r.sprite;
-    let mut res = OK;
     if load {
         h.object_media();
         if breath {
-            chain!(res, load_point(f, &mut s.velocity));
-            chain!(res, f.read_f32(&mut s.age));
-            chain!(res, f.read_f32(&mut s.rotation));
-            chain!(res, load_point(f, &mut s.draw_position));
-            chain!(res, f.read_f32(&mut s.draw_age));
-            chain!(res, f.read_u32(&mut s.duration));
-            chain!(res, f.read_f32(&mut s.fade));
-            chain!(res, f.read_f32(&mut s.speed));
-            chain!(res, f.read_f32(&mut s.slow_down));
-            chain!(res, f.read_f32(&mut s.rotation));
+            s.velocity = load_point(f)?;
+            s.age = f.read_f32()?;
+            s.rotation = f.read_f32()?;
+            s.draw_position = load_point(f)?;
+            s.draw_age = f.read_f32()?;
+            s.duration = f.read_u32()?;
+            s.fade = f.read_f32()?;
+            s.speed = f.read_f32()?;
+            s.slow_down = f.read_f32()?;
+            s.rotation = f.read_f32()?;
         } else {
-            chain!(res, f.read_f32(&mut s.age));
-            chain!(res, f.read_f32(&mut s.speed));
-            chain!(res, load_point(f, &mut s.start));
-            chain!(res, load_point(f, &mut s.velocity));
-            chain!(res, f.read_f32(&mut s.time));
-            chain!(res, f.read_u32(&mut s.frame));
-            chain!(res, load_point(f, &mut s.start));
-            chain!(res, load_point(f, &mut s.velocity));
+            s.age = f.read_f32()?;
+            s.speed = f.read_f32()?;
+            s.start = load_point(f)?;
+            s.velocity = load_point(f)?;
+            s.time = f.read_f32()?;
+            s.frame = f.read_u32()?;
+            s.start = load_point(f)?;
+            s.velocity = load_point(f)?;
         }
     } else if breath {
-        chain!(res, save_point(f, &s.velocity));
-        chain!(res, f.write_f32(s.age));
-        chain!(res, f.write_f32(s.rotation));
-        chain!(res, save_point(f, &s.draw_position));
-        chain!(res, f.write_f32(s.draw_age));
-        chain!(res, f.write_u32(s.duration));
-        chain!(res, f.write_f32(s.fade));
-        chain!(res, f.write_f32(s.speed));
-        chain!(res, f.write_f32(s.slow_down));
-        chain!(res, f.write_f32(s.rotation));
+        save_point(f, &s.velocity)?;
+        f.write_f32(s.age)?;
+        f.write_f32(s.rotation)?;
+        save_point(f, &s.draw_position)?;
+        f.write_f32(s.draw_age)?;
+        f.write_u32(s.duration)?;
+        f.write_f32(s.fade)?;
+        f.write_f32(s.speed)?;
+        f.write_f32(s.slow_down)?;
+        f.write_f32(s.rotation)?;
     } else {
-        chain!(res, f.write_f32(s.age));
-        chain!(res, f.write_f32(s.speed));
-        chain!(res, save_point(f, &s.start));
-        chain!(res, save_point(f, &s.velocity));
-        chain!(res, f.write_f32(s.time));
-        chain!(res, f.write_u32(s.frame));
-        chain!(res, save_point(f, &s.start));
-        chain!(res, save_point(f, &s.velocity));
+        f.write_f32(s.age)?;
+        f.write_f32(s.speed)?;
+        save_point(f, &s.start)?;
+        save_point(f, &s.velocity)?;
+        f.write_f32(s.time)?;
+        f.write_u32(s.frame)?;
+        save_point(f, &s.start)?;
+        save_point(f, &s.velocity)?;
     }
-    res
+    Ok(())
 }
 
 #[cfg(test)]

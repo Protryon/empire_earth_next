@@ -11,7 +11,7 @@
 //!   duplicate check before a publish find nothing.
 //! - A client's datagrams are held until the host is on the relay (the relay drops what a client sends before).
 //! - The host holds its clients' frames until its game socket is made, and, once the game asks for it ([`install`]:
-//!   until [`admit_peers`]), until its own connection request is in: the game's server forgets every client's seat when
+//!   until [`HeldPeers::admit`]), until its own connection request is in: the game's server forgets every client's seat when
 //!   the host's own request arrives, so a client accepted before it would be dropped at the start.
 //! - When a peer leaves, its datagrams stop, as with UDP, and the lockstep's own timeouts notice. Sends fail once the
 //!   relay closed.
@@ -247,30 +247,30 @@ impl Drop for RelayHost {
 /// `options.tls`, the relay trusts `config.yaml`'s `lobby.ca_file` besides the webpki roots, as the lobby's REST
 /// client does ([`RelayOptions::for_settings`]).
 ///
-/// The host's side holds its clients' frames until [`admit_peers`]: call it once the game's server has taken the host's
-/// own connection request.
-pub fn install(protocol: &Protocol, launch: &Launch, mut options: RelayOptions) -> Result<(), RelayError> {
+/// The host's side holds its clients' frames until [`HeldPeers::admit`]: call it once the game's server has taken the
+/// host's own connection request.
+pub fn install(protocol: &Protocol, launch: &Launch, mut options: RelayOptions) -> Result<HeldPeers, RelayError> {
     if options.tls.is_none() {
         options.tls = RelayOptions::for_settings(&crate::lobby::settings::read())?.tls;
     }
     let host = RelayHost::open(protocol.runtime(), launch, options)?;
     host.hold_peers();
-    *installed() = Arc::downgrade(&host.shared);
+    let held = HeldPeers(Arc::downgrade(&host.shared));
     protocol.select_next_host(Box::new(host));
-    Ok(())
+    Ok(held)
 }
 
-/// The state of the relay host [`install`] made last.
-fn installed() -> MutexGuard<'static, Weak<Shared>> {
-    static INSTALLED: Mutex<Weak<Shared>> = Mutex::new(Weak::new());
-    INSTALLED.lock().unwrap_or_else(PoisonError::into_inner)
-}
+/// The clients an installed relay host holds back, for the launch to pass on to the session it makes. It does not keep
+/// the relay open.
+#[derive(Debug)]
+pub struct HeldPeers(Weak<Shared>);
 
-/// [`RelayHost::admit_peers`] on the relay host [`install`] made (nothing when it is gone).
-pub fn admit_peers() {
-    let shared = std::mem::take(&mut *installed()).upgrade();
-    if let Some(shared) = shared {
-        shared.admit();
+impl HeldPeers {
+    /// [`RelayHost::admit_peers`] on the relay host [`install`] made (nothing when it is gone).
+    pub fn admit(self) {
+        if let Some(shared) = self.0.upgrade() {
+            shared.admit();
+        }
     }
 }
 
@@ -505,5 +505,25 @@ mod tests {
         }
         assert_eq!(peer_of(Ipv4Addr::new(10, 88, 0, 0)), None);
         assert_eq!(peer_of(Ipv4Addr::LOCALHOST), None);
+    }
+
+    #[test]
+    fn a_launch_admits_the_held_peers_of_its_own_relay() {
+        let host = |tag: u8| {
+            let mut state =
+                State { is_host: true, holding: true, game_made: true, game: Some(1), ..Default::default() };
+            state.sockets.insert(1, Socket::default());
+            state.data(3, vec![tag]);
+            Arc::new(Shared(Mutex::new(state)))
+        };
+        let waiting = |shared: &Shared| shared.lock().sockets[&1].inbox.len();
+        let (first, second) = (host(1), host(2));
+        let held = [&first, &second].map(|shared| HeldPeers(Arc::downgrade(shared)));
+        let [of_first, of_second] = held;
+        of_first.admit();
+        assert_eq!((waiting(&first), waiting(&second)), (1, 0));
+        // a relay that closed meanwhile has nobody to admit
+        drop(second);
+        of_second.admit();
     }
 }

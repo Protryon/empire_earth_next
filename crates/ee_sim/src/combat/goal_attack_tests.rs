@@ -73,7 +73,7 @@ fn world() -> World {
             u.unit.mHitPoints = 50;
             let (key, handle) = world.units_mut().insert(u, false);
             world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
-            world.unit_ids.register(u32::from(n), handle as usize);
+            world.unit_ids.register(u32::from(n), crate::ids::UnitHandle::from_u64(handle));
             handle
         });
         let parent = world.units().id_of_handle(handles[2]);

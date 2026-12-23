@@ -9,12 +9,13 @@
 //! previous spot's: the original read an uninitialised local or the spot array's garbage).
 
 use crate::gfx::effect_kinds::EffectKind;
+use ee_base::fs::{FileIo, Result};
 use ee_base::math::types::Ge3DPoint;
 
 use crate::gfx::draw_list::{DrawList, SpriteKind};
 use crate::gfx::effect_2d::Effect2DHost;
 use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts};
-use crate::gfx::effect_state::{EeGfxEffectRecord, EffectFile};
+use crate::gfx::effect_state::EeGfxEffectRecord;
 use crate::gfx::effects::EeGfxColor;
 
 /// `kEffect2DLightGlow`.
@@ -350,9 +351,10 @@ fn place<H: Effect2DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &
 }
 
 /// `Load` (`load`) or `Save` of the glow after `EEEffect2D`'s (whose result each ignores): the age.
-pub fn glow_file<F: EffectFile>(load: bool, r: &mut EeGfxEffectRecord, f: &mut F) -> i32 {
+pub fn glow_file<F: FileIo>(load: bool, r: &mut EeGfxEffectRecord, f: &mut F) -> Result<()> {
     if load {
-        f.read_f32(&mut r.glow.age)
+        r.glow.age = f.read_f32()?;
+        Ok(())
     } else {
         f.write_f32(r.glow.age)
     }

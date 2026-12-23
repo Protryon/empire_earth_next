@@ -849,33 +849,20 @@ pub mod game {
             let w = self.0;
             let (target, class) = rec::unit_and_class_in(w, t)?;
             let class = class?;
-            let input = crate::units::uh_body::targetable_input(
-                w,
-                UnitHandle::opt_u64(unit),
-                crate::world::ClassView::from_class(class),
-            );
+            let input = crate::units::uh_body::targetable_input(w, unit, crate::world::ClassView::from_class(class));
             if !crate::combat::leaves::can_target_class(&input) {
                 return None;
             }
-            let complex = if mode == TargetMode::List {
-                rec::complex_handle_in(w, UnitHandle::opt_u64(t))
-            } else {
-                UnitHandle::opt_u64(t)
-            };
-            if (complex != 0 && cu_fwd_view::is_foundation_in(w, UnitHandle::from_u64(complex)))
+            let complex = if mode == TargetMode::List { rec::complex_of(w, t) } else { t };
+            if (complex.is_some() && cu_fwd_view::is_foundation_in(w, complex))
                 || (mode == TargetMode::List && target.unit.mHitPoints <= 0)
             {
                 return None;
             }
             let player = rec::player_handle_in(w, rec::unit_in(w, unit).and_then(|u| u.rts.mPlayer));
             let class = class.as_handle();
-            (crate::combat::leaves::seen_by_in(
-                w,
-                UnitHandle::from_u64(complex),
-                Some(crate::ids::PlayerHandle::from_u64(player)),
-                true,
-            ) && (mode == TargetMode::Region
-                || !uck_dispatch::part_left_out_in(w, Some(class), UnitHandle::from_u64(complex))))
+            (crate::combat::leaves::seen_by_in(w, complex, Some(crate::ids::PlayerHandle::from_u64(player)), true)
+                && (mode == TargetMode::Region || !uck_dispatch::part_left_out_in(w, Some(class), complex)))
             .then_some(class)
         }
         fn stats(&self, unit: Option<UnitHandle>) -> EeCombatSearchIn {
@@ -890,10 +877,7 @@ pub mod game {
             neighbors(self.0.units(), unit)
         }
         fn footprint(&mut self, unit: Option<UnitHandle>, target: Option<UnitHandle>) -> (i32, i32) {
-            let (_, x, y) = crate::units::eu_body::game::nearest_tile_in(
-                self.0,
-                (UnitHandle::opt_u64(unit), UnitHandle::opt_u64(target)),
-            );
+            let (_, x, y) = crate::units::eu_body::game::nearest_tile_in(self.0, (unit, target));
             (x as i32, y as i32)
         }
         fn pursuing(&mut self, t: Option<UnitHandle>, unit: Option<UnitHandle>, include_gather: bool) -> bool {
@@ -912,7 +896,7 @@ pub mod game {
             self.0.unit_classes().by_handle(class).is_some_and(|c| c.fields.is_priest())
         }
         fn can_attack_class(&mut self, unit: Option<UnitHandle>, class: Option<UnitClassHandle>) -> bool {
-            crate::units::uh_body::attack_class(self.0, UnitHandle::opt_u64(unit), class)
+            crate::units::uh_body::attack_class(self.0, unit, class)
         }
         fn has_ignored(&mut self, unit: Option<UnitHandle>) -> bool {
             rec::unit_in(self.0, unit).is_some_and(|u| !u.complex.mIgnoredTargets.is_empty())

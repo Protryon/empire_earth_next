@@ -75,9 +75,6 @@ pub const EE_SCREENS_GAME_CAMPAIGN_UPDATE_CHECKSUM: u32 = 0x196; // the campaign
 pub const EE_SCREENS_GAME_CS_SET_DIFFICULTY: u32 = 0x19a; // (level) the campaign's, the game's and the options'
 
 /// The forms.
-pub const SC_FORM_INTRO: u32 = 19;
-pub const SC_FORM_SELECT: u32 = 33;
-pub(crate) const SC_FORM_SCENARIO_LOAD: u32 = 20;
 // the controls (ee/EEUIManager.h), backgrounds and strings (ee/EEStringIDs.h)
 const SC_SI_MAP_BUTTON: u32 = 0;
 const SC_SI_MOVIE_BUTTON: u32 = 4;

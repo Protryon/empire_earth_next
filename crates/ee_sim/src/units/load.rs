@@ -1950,7 +1950,7 @@ mod tests {
             let unit = world.units_mut().get_mut(key).unwrap();
             unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
             unit.unit.mComplexUnit = Some(key);
-            world.unit_ids.register(saved, handle as usize);
+            world.unit_ids.register(saved, UnitHandle::from_u64(handle));
             (key, handle)
         };
         let (ship_id, ship) = register(1);

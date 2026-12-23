@@ -423,7 +423,7 @@ impl ConversionHost for Priest {
             ConversionQuery::Area(area) => {
                 assert_eq!(area.converted, UnitHandle::from_raw(50));
                 if area.stats.replace(StatsHandle::from_raw(60)).is_none() && self.area {
-                    area.near = UnitHandle::list(vec![11, 12]);
+                    area.near = [11, 12].map(UnitHandle::fixture).to_vec();
                 }
                 loop {
                     let Some(other) = area.near.pop() else {
@@ -872,7 +872,7 @@ fn conversion_area_resolves_parts_and_sight_again_after_each_callback() {
         converted: UnitHandle::from_u64(unit),
         old_player: None,
         stats: Some(StatsHandle::from_raw(5)),
-        near: vec![UnitHandle::from_u64(unit).unwrap(); 3],
+        near: [unit, unit, unit, u64::MAX].map(|u| UnitHandle::from_u64(u).unwrap()).to_vec(),
     };
     let next = |area: &mut ConversionArea, world: &crate::World| {
         let player = query.resolve(world).view().and_then(|u| u.player_in(world));

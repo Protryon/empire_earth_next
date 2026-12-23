@@ -103,11 +103,11 @@ impl<R: RecordHost> MessageHost for R {
     fn post_graphics_resume(&mut self) {
         self.ask(Op::GfxPostResume, &[]);
     }
-    fn graphics_paused(&mut self) -> bool {
-        self.ask(Op::GfxPaused, &[]) != 0
-    }
-    fn sleep(&mut self) {
-        self.ask(Op::Sleep, &[]);
+    /// The original asked and slept a millisecond in turns.
+    fn wait_graphics_paused(&mut self, paused: bool) {
+        while (self.ask(Op::GfxPaused, &[]) != 0) != paused {
+            self.ask(Op::Sleep, &[]);
+        }
     }
     fn change_rasterizer(&mut self, _: &mut World) {
         self.ask(Op::ChangeRasterizer, &[]);
@@ -126,17 +126,17 @@ impl<R: RecordHost> MessageHost for R {
         let main = self.ask(Op::MainForm, &[]);
         self.ask(Op::Visible, &[main]) != 0
     }
-    fn current_form_is(&mut self, id: u32) -> bool {
-        self.ask(Op::CurrentFormIs, &[id.into()]) != 0
+    fn current_form_is(&mut self, screen: ScreenId) -> bool {
+        self.ask(Op::CurrentFormIs, &[screen.number().into()]) != 0
     }
-    fn screen_visible(&mut self, id: u32) -> bool {
-        self.ask(Op::VisibleId, &[id.into()]) != 0
+    fn screen_visible(&mut self, screen: ScreenId) -> bool {
+        self.ask(Op::VisibleId, &[screen.number().into()]) != 0
     }
-    fn swap_screen(&mut self, id: u32, _: &mut World) {
-        self.ask(Op::SwapId, &[id.into()]);
+    fn swap_screen(&mut self, screen: ScreenId, _: &mut World) {
+        self.ask(Op::SwapId, &[screen.number().into()]);
     }
-    fn push_screen(&mut self, id: u32, _: &mut World) {
-        self.ask(Op::PushId, &[id.into()]);
+    fn push_screen(&mut self, screen: ScreenId, _: &mut World) {
+        self.ask(Op::PushId, &[screen.number().into()]);
     }
     fn run_screen_request(&mut self, _: &mut World) {
         self.ask(Op::ScreenRequest, &[]);
@@ -165,8 +165,8 @@ impl<R: RecordHost> MessageHost for R {
     fn activate_game_screen(&mut self, _: &mut World) {
         self.ask(Op::ScreenActive, &[]);
     }
-    fn set_bar(&mut self, id: u32, bar: u32, value: i32) {
-        self.ask(Op::StatusValueId, &[id.into(), bar.into(), value.into()]);
+    fn set_bar(&mut self, screen: ScreenId, bar: u32, value: i32) {
+        self.ask(Op::StatusValueId, &[screen.number().into(), bar.into(), value.into()]);
     }
     fn show_loading_text(&mut self, text: i32) {
         self.ask(Op::LoadingText, &[text.into()]);

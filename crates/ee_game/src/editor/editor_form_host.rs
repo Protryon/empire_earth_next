@@ -224,7 +224,7 @@ impl EditorFormHost for Host {
     }
     fn unit(&mut self, id: u32, sim_world: &mut ee_sim::World) -> Option<UnitHandle> {
         editor_owner(None)?;
-        UnitHandle::from_raw(ee_sim::units::ffi::UnitLookup::Live.resolve_in(sim_world, id))
+        ee_sim::units::ffi::UnitLookup::Live.resolve_in(sim_world, id)
     }
 
     /// Preserve platform text-mode output for the trigger report.

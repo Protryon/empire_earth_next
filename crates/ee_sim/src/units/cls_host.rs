@@ -71,7 +71,7 @@ impl<'a> ClsGame<'a> {
 pub struct TransportView<'w> {
     world: &'w crate::World,
     manager: Option<&'w crate::astar::cm::EeAStarCmRecord>,
-    map: u64,
+    map: Option<crate::ids::MapHandle>,
 }
 
 impl<'w> TransportView<'w> {
@@ -117,10 +117,10 @@ impl tr::TransportMap for TransportView<'_> {
     }
     fn map_tile(&mut self, x: i32, y: i32, _sim_world: &crate::World) -> Option<TileHandle> {
         use super::uu::PlacementReader;
-        TileHandle::from_u64(super::uu_cases::View(self.world).tile_handle(self.map, [x, y]))
+        super::uu_cases::View(self.world).tile_handle(self.map, [x, y])
     }
     fn tile_terrain(&mut self, tile: TileHandle) -> i32 {
-        rec::TileSource::Handle(tile.raw_u64())
+        rec::TileSource::Handle(Some(tile))
             .in_world(self.world)
             .map_or(0, |t| crate::world::TileView::from_tile(t).terrain_type() as i32)
     }
@@ -190,7 +190,7 @@ impl tr::TransportMap for TransportView<'_> {
     ) -> bool {
         super::uu_ffi::standing_units(
             &mut super::uu_cases::View(self.world),
-            (player, rec::TileSource::Handle(tile.raw_u64())),
+            (player, rec::TileSource::Handle(Some(tile))),
             (unit_type as i32, 2),
             false,
             sim_world,
@@ -307,10 +307,10 @@ impl air::HeightMap for super::uu_cases::View<'_> {
     fn height_tile(&mut self, x: i32, y: i32, _sim_world: &crate::World) -> Option<TileHandle> {
         use super::uu::PlacementReader;
         let map = self.map_handle();
-        TileHandle::from_u64(self.tile_handle(map, [x, y]))
+        self.tile_handle(map, [x, y])
     }
     fn ground_z(&mut self, tile: TileHandle) -> f32 {
-        super::uu::PlacementReader::height(self, tile.raw_u64())
+        super::uu::PlacementReader::height(self, Some(tile))
     }
     fn mesh_z(&mut self, x: i32, y: i32, _sim_world: &crate::World) -> f32 {
         use super::uu::PlacementReader;
@@ -438,7 +438,7 @@ impl BuildingHost for super::uu_cases::View<'_> {
         super::unit_geom::position_of_in(self.0, unit)
     }
     fn units_near(&mut self, point: [f32; 3], radius: f32) -> Vec<UnitHandle> {
-        UnitHandle::list(super::uu_ffi::units_near_in(self.0, point, radius))
+        super::uu_ffi::units_near_in(self.0, point, radius)
     }
     fn enemy(&mut self, player: Option<PlayerHandle>, other_id: i32, _sim_world: &crate::World) -> bool {
         use super::uu::PlacementReader;
@@ -641,16 +641,15 @@ impl CondHost for ClsGame<'_> {
     }
 }
 
-/// Resolve the condition directly, including any shot-specific goal test.
-pub fn ee_units_cls_condition(
+/// Answer a trigger that the records left open, including any shot-specific goal test.
+pub(super) fn finish_condition(
     owner: &dyn crate::world::game_hooks::GameWorld,
-    class: Option<UnitClassHandle>,
-    unit: Option<UnitHandle>,
-    event: u32,
+    asked: cond::Asked,
     sim_world: &mut crate::World,
 ) -> i32 {
     use crate::combat::goals::CombatGoal;
-    let kind = match cond::condition(&mut ClsGame::new(owner), class, unit, event, sim_world) {
+    let &cond::Condition { class, unit, event, .. } = asked.condition();
+    let kind = match asked.finish(&mut ClsGame::new(owner), sim_world) {
         Answer::Value(value) => return value,
         Answer::Combat(CombatKind::Torpedo) => CombatGoal::Torpedo,
         Answer::Combat(CombatKind::Missile) => CombatGoal::Missile,

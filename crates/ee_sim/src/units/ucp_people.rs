@@ -417,7 +417,7 @@ impl ConversionQuery<'_> {
                     let m = &u.physical_model.location.m;
                     [m[0][3], m[1][3], m[2][3]]
                 });
-                area.near = UnitHandle::list(crate::units::uu_ffi::units_near_in(world, location, radius));
+                area.near = crate::units::uu_ffi::units_near_in(world, location, radius);
             }
             stats
         };

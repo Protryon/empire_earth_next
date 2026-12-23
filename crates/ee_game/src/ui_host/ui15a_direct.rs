@@ -256,7 +256,13 @@ pub(crate) fn preview_wall_rust(
     let mut corners = vec![0 as i32; long_tiles.len()];
     let world = sim_world.rts_record;
     let world_player = world.mPlayers[player as usize];
-    sys::ee_units_uu_pick_wall_pieces(owner, world.mMap as usize as u64, &long_tiles, &mut corners, sim_world);
+    sys::ee_units_uu_pick_wall_pieces(
+        owner,
+        ee_sim::ids::MapHandle::from_raw(world.mMap),
+        &long_tiles,
+        &mut corners,
+        sim_world,
+    );
     ee_sim::units::ghost_make::build_wall_ghosts(
         &mut crate::gamecpp::ghost_preview::footprint(owner, &session.ghost_units),
         &long_tiles,
@@ -847,7 +853,7 @@ pub(crate) fn cur_can_gather(ctx: &CursorRead, flags: u32, sim_world: &ee_sim::W
             Some(
                 ee_sim::units::eu_body::gather_class_in(
                     world,
-                    (UnitHandle::opt_u64(worker), target as u64),
+                    (worker, UnitHandle::from_raw(target)),
                     tile,
                     (false, false),
                 )

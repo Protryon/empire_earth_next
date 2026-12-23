@@ -632,11 +632,11 @@ pub(super) fn restore_all(world: &mut crate::World, player: PlayerHandle, versio
                 .resolve(world)
                 .and_then(|h| world.units().get_by_handle(h))
                 .map_or(lists::EE_CP_LISTS_NONE, |u| u.rts.mUnitID);
-            let handle = UnitLookup::Live.resolve_in(world, id) as u64;
+            let handle = UnitLookup::Live.resolve_in(world, id);
             if let Some(key) = world.units().id_of_handle(handle) {
                 world.units_mut().add_holder(key);
             }
-            (id, if handle == 0 { 3 } else { 0 })
+            (id, if handle.is_none() { 3 } else { 0 })
         };
         let owner = world.player_by_handle_mut(player).unwrap().computer_mut().unwrap();
         let center = &mut owner.fields.lists_mut().centers[index];

@@ -434,6 +434,10 @@ fn load_game_options(d: &Node, r: &mut GameOptionRules) -> Res<()> {
         x.done()?;
     }
     m.bool("defeat_without_recovery", &mut r.defeat_without_recovery)?;
+    if let Some(v) = m.list("maps_left_out")? {
+        let name = |x: &Node| node_scalar(Some(x), &m.where_at(x), "maps_left_out").map(<[u8]>::to_vec);
+        r.maps_left_out = v.items.iter().map(name).collect::<Res<_>>()?;
+    }
     m.done()
 }
 
@@ -814,6 +818,26 @@ pub fn world_value<W: Part + ?Sized>(text_value: &[u8], where_: &W, name: &str) 
     fail!(where_, ": ", name, ": '", text_value, "' is neither a number nor a dbworld value (<id>.F ...)");
 }
 
+/// Checks one rules document as the game's load reads it, over the ids of `c`. The civilization builder's is checked
+/// with the levels of dbcivilization that name its attributes.
+pub fn check_document(name: &str, document: &Node, c: &mut Content) -> Res<()> {
+    let mut rules = Rules::default();
+    match name {
+        "combat" => load_combat(c, document, &mut rules.combat),
+        "gameoptions" => load_game_options(document, &mut rules.game_options),
+        "civbuilder" => {
+            load_civ_builder(c, document, &mut rules.civ_builder)?;
+            match c.document("dbcivilization")? {
+                Some(categories) => load_civ_categories(&categories, &mut rules.civ_builder),
+                None => Ok(()),
+            }
+        }
+        "civpowers" => load_civ_powers(c, document, &mut rules.civ_powers),
+        "aipersonalities" => load_ai_personalities(document, &mut rules.ai_personalities),
+        _ => fail!(name, ": not a rules document"),
+    }
+}
+
 impl Rules {
     /// Epoch media clamps to the first or last configured age. A ruleset
     /// with no epochs lets each caller use its own missing-media default.
@@ -982,6 +1006,13 @@ impl<'a> Json<'a> {
             }
             self.out.extend_from_slice(v.to_string().as_bytes());
         }
+        self.out.push(b']');
+    }
+    pub fn strings(&mut self, key: &[u8], values: &[Vec<u8>]) {
+        self.key(key);
+        let texts: Vec<_> = values.iter().map(|v| [b"\"", &v[..], b"\""].concat()).collect();
+        self.out.push(b'[');
+        self.out.extend_from_slice(&texts.join(&b","[..]));
         self.out.push(b']');
     }
     pub fn open(&mut self, key: Option<&[u8]>, bracket: u8) {

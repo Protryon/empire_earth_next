@@ -105,17 +105,12 @@ pub(super) fn restore_sight(
             at,
         );
         while let Some((handle, recipient)) = change.restore_next(world) {
-            if let Some(images) = ShownTile::prepare(
-                world,
-                handle.raw_u64(),
-                crate::ids::PlayerHandle::opt_u64(recipient),
-                (x.into(), y.into()),
-            ) {
+            if let Some(images) = ShownTile::prepare(world, handle, recipient, (x.into(), y.into())) {
                 images.retire_native(world)?;
             }
         }
         if display {
-            tile_sight_host::terrain_sight(world, MapSource::Active(0), at, true);
+            tile_sight_host::terrain_sight(world, MapSource::Active(None), at, true);
         }
     }
     Ok(())
