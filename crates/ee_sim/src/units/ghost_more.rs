@@ -1,7 +1,5 @@
 //! Ghost construction, persistence and farm positions.
 use super::obj_fields::{EeUnitsGhostFields, GhostObj};
-#[cfg(not(test))]
-use crate::ids::PlayerHandle;
 
 impl GhostObj {
     /// Reset leaves orientation, the overlap set and the spare word intact.

@@ -394,7 +394,7 @@ impl ResearchChange {
         step.change(Change::Field(Field::Research(next)));
         let mut commit = ResearchCommit::default();
         if matches!(self, Self::Play(_) | Self::Replace { .. }) && next != NONE {
-            commit.load = Some(PreloadPost::read(step.world, crate::ids::UnitHandle::opt_u64(unit), next));
+            commit.load = Some(PreloadPost::read(step.world, unit, next));
         }
         match self {
             Self::FinishProduction { technology } => {

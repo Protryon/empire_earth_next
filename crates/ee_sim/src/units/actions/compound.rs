@@ -2,6 +2,8 @@
 //! and the next part is resolved again after every such call.
 use super::{ActionNote, ActionReads};
 #[cfg(not(test))]
+use crate::ids::UnitHandle;
+#[cfg(not(test))]
 use crate::units::rust_goal::GoalAction;
 #[cfg(not(test))]
 use crate::units::{uai_fwd_view as live, ucn_noted};
