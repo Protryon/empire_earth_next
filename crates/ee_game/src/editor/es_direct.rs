@@ -7,6 +7,7 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::iced_ui::ScreenId;
+use crate::ui_host::data_file::DataFile;
 use crate::ui_host::game_cpp::PlayerInformation;
 use core::sync::atomic::{AtomicUsize, Ordering};
 
@@ -1139,10 +1140,9 @@ pub fn last_quick_save(o: EeScreensShimOut) {
     str_direct::out_wide(o, settings_member(gobj::SET_LAST_QUICK_SAVE));
 }
 
-/// `spec->SetDirectory(gGamePreferences.GetSettings().mInstalledFromDirectory)`.
-pub fn tt_spec_installed_directory(spec: FileHandle) {
-    let directory = wstr::narrow::bytes(settings_member(gobj::SET_INSTALLED_DIRECTORY));
-    spec.with(|f| f.spec_mut().directory.assign_bytes(&directory));
+/// The folder the game was installed from.
+pub fn installed_directory() -> Vec<u8> {
+    wstr::narrow::bytes(settings_member(gobj::SET_INSTALLED_DIRECTORY))
 }
 
 // ---- the random map generators, the save checks and the world's media dump (LLE/UI round 12: were EEScreens.cpp's
@@ -1195,40 +1195,49 @@ pub fn server_refuse_boot(player: &crate::lobby::lobby_form::LobbyPlayer) {
     crate::gamecpp::session_objs::send_full_player_information(server, boot.0);
 }
 
-/// `validate(spec, &EEScratch<UWideString>(kScratchShimMessage))`.
-pub fn validate_save_game(spec: FileHandle, sim_world: &ee_sim::World) -> bool {
+/// The saved game's header read into `header`: 0, or the first error.
+pub(crate) fn header_load(
+    header: &crate::gamecpp::persist_parts::Header,
+    file: &mut DataFile,
+    sim_world: &ee_sim::World,
+) -> i32 {
+    crate::gamecpp::persist_parts::load_header_file(header, file.file(), sim_world)
+}
+
+/// Whether the saved game can be loaded; the shims' message says why not.
+pub(crate) fn validate_save_game(file: &mut DataFile, sim_world: &ee_sim::World) -> bool {
     let message = str_direct::scratch(S::kScratchShimMessage);
-    crate::gamecpp::persist_save::validate(spec, message as usize, sim_world)
+    crate::gamecpp::persist_save::validate(file.file(), message as usize, sim_world)
 }
 
 /// Dump media usage for the supplied world.
-pub fn world_dump_media(
-    spec: FileHandle,
+pub(crate) fn world_dump_media(
+    file: &mut DataFile,
     leaks: bool,
     sim_world: &mut ee_sim::World,
     world_cell: &crate::sim_world::WorldCell,
 ) {
-    crate::gamecpp::world::dump_media(world_cell, spec, leaks, sim_world);
+    crate::gamecpp::world::dump_media(world_cell, &mut file.0 .0, leaks, sim_world);
 }
 
-// ---- the names and map types taken from a file spec (LLE/UI round 12: were EEScreens.cpp's shims)
+// ---- the names and map types taken from a file
 
-/// The file name without its extension (its last four bytes), kept as `target`. A spec that names no file leaves
-/// the target as it was.
+/// The file name without its extension (its last four bytes), kept as `target`. An empty name leaves the
+/// target as it was.
 fn name_from_file(target: gobj::LoadName, name: &[u8]) {
     if !name.is_empty() {
         target.assign_bytes(&name[..name.len().saturating_sub(4)]);
     }
 }
 
-/// `gLoadSavedGameName = spec->GetFile().GetIndexedSubstring(0, length - 5)`.
-pub fn load_saved_game_name_from_spec(spec: FileHandle) {
-    name_from_file(gobj::LoadName::SavedGame, &spec.file_name())
+/// The saved game loaded last: the file `name` without its extension.
+pub fn load_saved_game_name_from_file(name: EeScreensShimText) {
+    name_from_file(gobj::LoadName::SavedGame, name.bytes())
 }
 
-/// `gLoadScenarioName = spec->GetFile().GetIndexedSubstring(0, length - 5)`.
-pub fn load_scenario_name_from_spec(spec: FileHandle) {
-    name_from_file(gobj::LoadName::Scenario, &spec.file_name())
+/// The scenario loaded last: the file `name` without its extension.
+pub fn load_scenario_name_from_file(name: EeScreensShimText) {
+    name_from_file(gobj::LoadName::Scenario, name.bytes())
 }
 
 /// The same of the scenario the intro found.
@@ -1236,12 +1245,7 @@ pub fn load_scenario_name_from_intro() {
     name_from_file(gobj::LoadName::Scenario, found_scenario().0.file.bytes())
 }
 
-/// `gWorld.mLobbyOptions.SetMapType((const char*)spec->GetFile())`.
-pub fn lobby_options_map_type_from_spec(spec: FileHandle, sim_world: &ee_sim::World) {
-    set_lobby_text(gobj::OPT_MAP_TYPE, &spec.file_name(), sim_world);
-}
-
-/// The same of the scenario the intro found.
+/// The map type of the lobby's options: the scenario the intro found.
 pub fn options_map_type_from_intro(sim_world: &ee_sim::World) {
     set_lobby_text(gobj::OPT_MAP_TYPE, found_scenario().0.file.bytes(), sim_world);
 }

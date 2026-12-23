@@ -2,6 +2,7 @@
 //! live models as the UI. The numbered operations below access world objects and actions.
 
 use crate::gamecpp as gc;
+use ee_base::fs::spec::{FileSpec, TempSpec};
 use ee_base::fs::FileHandle;
 use std::ffi::{CStr, CString};
 
@@ -884,49 +885,14 @@ pub fn sm_names(
 
 // ------------------------------------------------------------------------------------------------ the files
 
-/// A file spec in the startup directory's `dir` (its volume and directory set).
-pub fn spec_in(dir: &str) -> FileHandle {
-    let spec = gc::file_spec_new();
-    gc::set_volume_startup(spec);
-    spec.with(|file| {
-        if let ee_base::fs::spec::FsFileMut::Spec(spec) = file.as_file_mut() {
-            spec.directory = ee_base::ustring::startup_path(true).clone();
-            spec.directory.append_bytes(dir.as_bytes());
-        }
-    });
-    spec
-}
-
 /// data\Scenarios\`name`.
-pub fn scenario_spec(name: &str) -> FileHandle {
-    let spec = spec_in("data\\Scenarios\\");
-    gc::server_direct::file_set_file(spec, name.as_bytes());
-    spec
+pub fn scenario_spec(name: &str) -> TempSpec {
+    TempSpec::startup_file(b"data\\Scenarios\\", name.as_bytes())
 }
 
 /// The trigger text file `index` (data\Scenarios\smtext<index>.lcl).
-pub fn text_spec(index: i64) -> FileHandle {
+pub fn text_spec(index: i64) -> TempSpec {
     scenario_spec(&format!("smtext{index}.lcl"))
-}
-
-/// The spec's `FOpen(mode)` ("r", "w").
-pub fn spec_fopen(spec: FileHandle, mode: &str) -> ee_base::fs::Result<()> {
-    let mode = CString::new(mode).unwrap_or_default();
-    spec.with(|f| f.as_file_mut().fopen(&mode))
-}
-
-/// Read the text-mode stream through the file object that owns it.
-pub fn spec_text(spec: FileHandle) -> Vec<u8> {
-    spec.with(|file| match file.as_file_mut() {
-        ee_base::fs::spec::FsFileMut::Spec(s) => s.read_stream(),
-        ee_base::fs::spec::FsFileMut::Mem(_) => Vec::new(),
-    })
-}
-
-/// `fputs` to an FOpen'ed spec.
-pub fn spec_puts(spec: FileHandle, text: &[u8]) {
-    let first = ee_base::ustring::until_nul(text);
-    spec.try_with(|f| f.spec_mut().write_stream(first));
 }
 
 /// The scenario manager `manager`'s trigger texts exported to (`ExportTriggerText`) or imported from
@@ -934,20 +900,18 @@ pub fn spec_puts(spec: FileHandle, text: &[u8]) {
 pub fn transfer_text(
     owner: &'static crate::sim_world::WorldCell,
     manager: usize,
-    file: FileHandle,
+    file: &mut FileSpec,
     action: ee_sim::scenario::text_file::Action,
     sim_world: &mut ee_sim::World,
 ) -> i64 {
-    file.with(|file| {
-        gc::scenario_text::transfer_text(
-            owner,
-            sim_world.published(),
-            Some(ee_sim::ids::ScenarioManagerId::from_raw(manager as u64).expect("live text manager")),
-            file.spec_mut(),
-            action,
-            sim_world,
-        )
-    }) as i64
+    gc::scenario_text::transfer_text(
+        owner,
+        sim_world.published(),
+        Some(ee_sim::ids::ScenarioManagerId::from_raw(manager as u64).expect("live text manager")),
+        file,
+        action,
+        sim_world,
+    ) as i64
 }
 
 /// A memory file's position (0 when it has none).

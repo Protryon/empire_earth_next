@@ -30,7 +30,6 @@ use crate::gamecpp::map::tile_height;
 use crate::gamecpp::{cheats, options, persist_save, records as r, server_direct, startup, wstr};
 use crate::hud::main_form_ffi;
 use crate::preload_media;
-use crate::ui_host::fs_direct;
 use crate::ui_host::game_cpp::{
     EditorKey, EeScreensShimLongOut, EeScreensShimOut, EeScreensShimText, EeScreensShimULongOut,
 };
@@ -284,9 +283,9 @@ pub(crate) fn parse_cheat(
     cheats::parse(owner, text.bytes(), code.0, parameter.0, sim_world);
 }
 
-/// Retain the destination while copying and posting the saved game.
-pub(crate) fn post_load_saved_game(spec: FileHandle) {
-    UiSignal::LoadSavedGame(spec.with(|source| TempSpec::clone_from(source.spec()))).post();
+/// The file's load, for the UI thread's loop.
+pub(crate) fn post_load_saved_game(file: crate::ui_host::data_file::DataFile) {
+    UiSignal::LoadSavedGame(file.0).post();
 }
 
 /// `gUserInterface->PostLoadSavedGame(EEScreensScenario())`.
@@ -370,11 +369,6 @@ pub(crate) fn options_from_lobby_copy(sim_world: &ee_sim::World) {
         es_direct::lobby_copy(),
         sim_world,
     );
-}
-
-/// The save game file of a lobby's check.
-pub(crate) fn ll_open(file: EeScreensShimText, directory: EeScreensShimText) -> ee_base::fs::Result<FileHandle> {
-    find_save_game_file(file.bytes(), directory.bytes())
 }
 
 /// What keeps a save's players from the lobby's: against the lobby options with `load_type`, or as they are for the
@@ -1589,8 +1583,9 @@ pub(crate) fn ug_save_error() {
 }
 
 /// Whether the file's name holds the scenario extension.
-pub(crate) fn ug_file_is_scenario(file: FileHandle) -> bool {
-    file.with(|f| ee_base::ustring::find(&f.spec().file, gobj::gScenarioExtension, 0).is_some())
+pub(crate) fn ug_file_is_scenario(name: EeScreensShimText) -> bool {
+    let extension = gobj::gScenarioExtension;
+    name.bytes().windows(extension.len()).any(|part| part == extension)
 }
 
 /// `SIM_RUN`.
@@ -1643,11 +1638,6 @@ pub(crate) fn conductor_volume() -> f32 {
     crate::gamecpp::persist_save::volume(true)
 }
 
-/// `gWorld.mLobbyOptions.mMapType = UWideString(reinterpret_cast<FSFile*>(file)->GetFile())`.
-pub(crate) fn options_map_type_from_file(file: FileHandle, sim_world: &ee_sim::World) {
-    es_direct::lobby_options_map_type_from_spec(file, sim_world);
-}
-
 /// `gMusicManager->Pause()`.
 pub(crate) fn music_pause() {
     crate::gamecpp::music_io::request_pause();
@@ -1676,19 +1666,12 @@ pub(crate) fn mg_hot_key_copy(group: PanelKey, key: HotKey) -> HotKey {
 
 // ---- UI round 20: shims moved out of EEGraphics.cpp --------------------------------------------------------
 
-/// `EEOpenSaveGameFile(name, directory, spec)` = `gDataPath->FindFile(directory + name, spec)`: the file found.
-pub(crate) fn find_save_game_file(name: &[u8], directory: &[u8]) -> ee_base::fs::Result<FileHandle> {
-    fs_direct::find_data_file(&[directory, name].concat())
-}
-
-/// `EEOpenSaveGameFile(name, directory, *spec)` (`*spec` left as it was when the file is not found).
+/// The file `name` of `directory`, found on the data path.
 pub(crate) fn open_save_game_file(
     name: EeScreensShimText,
     directory: EeScreensShimText,
-    spec: crate::ui_host::game_cpp::EeScreensShimFileOut,
-) -> ee_base::fs::Result<()> {
-    *spec.0 = find_save_game_file(name.bytes(), directory.bytes())?;
-    Ok(())
+) -> ee_base::fs::Result<crate::ui_host::data_file::DataFile> {
+    crate::ui_host::data_file::DataFile::find(&[directory.bytes(), name.bytes()].concat())
 }
 
 pub(crate) fn cem_set_scenarios(lines: &[Vec<u8>]) {
@@ -1725,22 +1708,20 @@ fn put_names(out: EeScreensShimOut, names: &[Vec<u8>]) {
     }
 }
 
-/// The stats server's host and port from the open report file (`host\0port`; both empty without a stream).
-pub(crate) fn tt_server_address(spec: FileHandle, out: EeScreensShimOut) {
-    let fields = spec.with(|file| {
-        let stream = file.spec_mut();
-        stream.has_stream().then(|| {
-            let bytes = core::iter::from_fn(|| {
-                let mut byte = [0];
-                (stream.read_stream_chunk(&mut byte) == 1).then_some(byte[0])
-            });
-            crate::ui_host::ui15a_values::server_fields(bytes)
-        })
+/// The stats server that the file `report` of the install directory names; none without the file or a session.
+pub(crate) fn stats_server_of(report: EeScreensShimText) -> Option<crate::menu::post_game::StatsServer> {
+    let mut file = TempSpec::startup_file(b"", report.bytes());
+    file.0.directory.assign_bytes(&es_direct::installed_directory());
+    file.0.as_file_mut().fopen(c"r").ok()?;
+    if !es_direct::gv_comms() {
+        return None;
+    }
+    let bytes = core::iter::from_fn(|| {
+        let mut byte = [0];
+        (file.0.read_stream_chunk(&mut byte) == 1).then_some(byte[0])
     });
-    let (host, port) = fields.unwrap_or_default();
-    out.0.extend_from_slice(until_nul(&host));
-    out.0.push(0);
-    out.0.extend_from_slice(until_nul(&port));
+    let (host, port) = crate::ui_host::ui15a_values::server_fields(bytes);
+    Some(crate::menu::post_game::StatsServer::new(until_nul(&host), until_nul(&port)))
 }
 
 /// The network adapters' names; none without a protocol.

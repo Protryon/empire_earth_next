@@ -357,44 +357,6 @@ impl<K: Copy> Drop for OwnedPtr<K> {
     }
 }
 
-/// A new file spec ([`file_spec_new`]) freed on drop.
-pub(crate) struct OwnedSpec(FileHandle);
-
-impl OwnedSpec {
-    pub(crate) fn new() -> Self {
-        Self(file_spec_new())
-    }
-
-    /// The spec's handle (the spec stays this one's).
-    pub(crate) fn handle(&self) -> FileHandle {
-        self.0
-    }
-}
-
-impl Drop for OwnedSpec {
-    fn drop(&mut self) {
-        file_spec_delete(self.0);
-    }
-}
-
-/// Allocates a new `FSFileSpec` handle.
-pub(crate) fn file_spec_new() -> FileHandle {
-    ee_base::fs::path_obj::spec_object_new()
-}
-
-/// Frees an `FSFileSpec` or memory file handle (`delete_found_file`; NULL: nothing).
-pub(crate) fn file_spec_delete(p: FileHandle) {
-    p.free();
-}
-
-/// Sets a file spec's volume to the startup volume.
-pub(crate) fn set_volume_startup(spec: FileHandle) {
-    #[cfg(not(test))]
-    crate::ui_host::fs_direct::set_volume_startup(spec);
-    #[cfg(test)]
-    let _ = spec;
-}
-
 /// Registers a new empty text.
 pub(crate) fn str_new() -> P {
     global_objects::new_wide(ee_sim::wide_text::WideText::new())
@@ -726,22 +688,6 @@ pub(crate) fn post_action(action: P, sim_world: &mut ee_sim::World) {
     let _ = action;
 }
 
-/// Binds an archive to a file spec (`fs_direct::archive_set`).
-pub(crate) fn archive_set(archive: crate::menu::file_archive::ArchiveKey, file: FileHandle) {
-    #[cfg(not(test))]
-    crate::ui_host::fs_direct::archive_set_file(archive, file);
-    #[cfg(test)]
-    let _ = (archive, file);
-}
-
-/// Sets a file spec's directory to `<startup> + tail` (`fs_direct::set_directory_startup`).
-pub(crate) fn set_directory_startup(spec: FileHandle, tail: &[u8]) {
-    #[cfg(not(test))]
-    crate::ui_host::fs_direct::set_directory_startup(spec, tail);
-    #[cfg(test)]
-    let _ = (spec, tail);
-}
-
 /// The scenario editor's form (none under tests).
 pub(crate) fn editor_form() -> Option<crate::ui_runtime::world_form::FormKey> {
     #[cfg(not(test))]
@@ -794,23 +740,6 @@ pub(crate) fn ui_editor_clear_selection(sim_world: &mut ee_sim::World) {
 pub(crate) fn pl_civ_set_name(pl: Option<PlayerHandle>, name: P, sim_world: &mut ee_sim::World) {
     let name = wstr::bytes(name);
     crate::civilization::profile::Change::Civilization(&name).apply(pl, sim_world);
-}
-
-/// `((FSFileSpec*)spec)->SetFile(name)` (the spec's record, ee_base fs spec.rs).
-pub(crate) fn spec_set_file(spec: FileHandle, name: &[u8]) {
-    spec.with(|f| f.spec_mut().file.assign_bytes(name));
-}
-
-/// `spec->SetDirectory(gStartupDirectory + subdir)`.
-pub(crate) fn spec_set_startup_dir(spec: FileHandle, subdir: &[u8]) {
-    let mut dir = ee_base::ustring::startup_path(true).bytes().to_vec();
-    dir.extend_from_slice(subdir);
-    spec.with(|f| f.spec_mut().directory.assign_bytes(&dir));
-}
-
-/// `((FSFileSpec*)spec)->Create()`.
-pub(crate) fn spec_create(spec: FileHandle) {
-    let _ = spec.create();
 }
 
 /// A transformation's position.

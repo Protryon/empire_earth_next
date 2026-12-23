@@ -17,7 +17,8 @@ use ee_base::plat_winit::GameWindow;
 use crate::civilization::CivSource;
 use crate::input::hotkeyobj::HotKey;
 use crate::input::mouse_modes::MouseMode;
-use crate::menu::file_archive::ArchiveKey;
+use crate::menu::post_game::StatsServer;
+use crate::ui_host::data_file::DataFile;
 use crate::ui_runtime::game_event::UiEvent;
 use crate::ui_runtime::ui_objects::ManagerKey;
 use ee_sim::ids::{PlayerHandle, PlayerId, TechNodeId, UnitClassHandle, UnitHandle};
@@ -98,29 +99,6 @@ out_types!(
     /// A pointer out (as an address).
     EeScreensShimPtrOut: usize
 );
-
-/// A file out (`FSFileSpec*&`): the file a shim finds or opens.
-pub struct EeScreensShimFileOut<'a>(pub &'a mut FileHandle);
-
-impl<'a> EeScreensShimFileOut<'a> {
-    pub fn of(out: &'a mut FileHandle) -> Self {
-        EeScreensShimFileOut(out)
-    }
-}
-
-impl fmt::Debug for EeScreensShimFileOut<'_> {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("out")
-    }
-}
-
-impl ShimArg for EeScreensShimFileOut<'_> {
-    #[cfg(test)]
-    fn fake(self, name: &'static str, fake: &mut Fake) {
-        let v = fake.outs.get_mut(name).and_then(|q| if q.is_empty() { None } else { Some(q.remove(0)) });
-        *self.0 = FileHandle::from_raw(v.unwrap_or(0) as usize);
-    }
-}
 
 /// Cursor placement always writes a three-component point.
 pub struct EeScreensShimF32Out<'a>(pub &'a mut [f32; 3]);
@@ -327,7 +305,6 @@ plain_args!(
     f32,
     bool,
     EeScreensShimText<'_>,
-    ArchiveKey,
     SoundObjectHandle,
     ManagerKey,
     Option<FormKey>,
@@ -347,6 +324,9 @@ plain_args!(
     &[u32],
     &[PlayerId],
     &[Vec<u8>],
+    DataFile,
+    &DataFile,
+    &mut DataFile,
     &[[i32; 2]],
     &ee_sim::app::capture::Recording
 );
@@ -485,11 +465,24 @@ impl ShimRet for ee_base::fs::Result<u32> {
     }
 }
 
-/// A file: a negative answer is the negated error code, anything else the handle's number.
+/// A found file: a negative answer is the negated error code, anything else the file's name as a number.
 #[cfg(test)]
-impl ShimRet for ee_base::fs::Result<FileHandle> {
+impl ShimRet for ee_base::fs::Result<DataFile> {
     fn from_fake(v: i64) -> Self {
-        ee_base::fs::Result::<u32>::from_fake(v).map(|raw| FileHandle::from_raw(raw as usize))
+        ee_base::fs::Result::<u32>::from_fake(v).map(|name| DataFile::named(name.to_string().as_bytes()))
+    }
+}
+
+/// The server's `host\0port` is the fake's next text; without one there is no server.
+#[cfg(test)]
+impl ShimRet for Option<StatsServer> {
+    fn from_fake(_: i64) -> Self {
+        None
+    }
+    fn take(fake: &mut Fake, name: &'static str) -> Self {
+        let text = fake.texts.get_mut(name).filter(|q| !q.is_empty())?.remove(0);
+        let mut fields = text.split(|&b| b == 0);
+        Some(StatsServer::new(fields.next()?, fields.next()?))
     }
 }
 
@@ -574,14 +567,6 @@ impl ShimRet for UiEvent {
 impl ShimRet for Option<HotKey> {
     fn from_fake(v: i64) -> Self {
         core::num::NonZeroUsize::new(v as usize).map(ee_data::keys::IssuedKey::from_issued)
-    }
-}
-
-#[cfg(test)]
-impl ShimRet for ArchiveKey {
-    fn from_fake(v: i64) -> Self {
-        let value = core::num::NonZeroUsize::new(v as usize).expect("an answered archive");
-        ee_data::keys::IssuedKey::from_issued(value)
     }
 }
 
@@ -854,9 +839,6 @@ shims! {
     fn post_pause_information(paused: bool) = es_direct::post_pause_information;
     fn intro_set_flag(flag: IntroFlag, value: bool) = crate::menu::scenario_intro::live::set_flag;
     fn intro_get_sound(out: EeScreensShimOut) = crate::menu::scenario_intro::live::sound_name;
-    fn spec_new() -> FileHandle = fs_direct::spec_new;
-    fn spec_file(spec: FileHandle, out: EeScreensShimOut) = fs_direct::spec_file;
-    fn spec_delete(spec: FileHandle) = fs_direct::spec_delete;
     fn sound_set_latency(milliseconds: u32) = es_direct::sound_set_latency;
     fn load_sound(file: EeScreensShimText, sample: EeScreensShimULongOut, id: EeScreensShimULongOut) = ui15a_direct::load_sound;
     fn sound_register_one_shot(sample: u32, id: u32) = es_direct::sound_register_one_shot;
@@ -888,7 +870,7 @@ shims! {
     fn send_scenario_start_loading() = es_direct::send_scenario_start_loading;
     fn campaign_background_image(out: EeScreensShimOut) = es_direct::campaign_background_image;
     fn scenario_prefix(out: EeScreensShimOut) = str_direct::scenario_prefix;
-    fn data_find_file(file: EeScreensShimText, spec: EeScreensShimFileOut) -> ee_base::fs::Result<()> = fs_direct::data_find_file;
+    fn data_find_file(file: EeScreensShimText) -> ee_base::fs::Result<DataFile> = fs_direct::data_find_file;
     fn campaign_set_difficulty(level: i32) = es_direct::campaign_set_difficulty;
     fn set_difficulty_level(level: i32) = es_direct::set_difficulty_level;
     fn set_difficulty_level2(level: i32) = es_direct::set_difficulty_level2;
@@ -915,14 +897,11 @@ shims! {
     fn display_screen_name(rasterizer: u32, screen: u32, out: EeScreensShimOut) = es_direct::display_screen_name;
     fn rasterizer_count() -> u32 = es_direct::rasterizer_count;
     fn rasterizer_name(index: u32, out: EeScreensShimOut) = es_direct::rasterizer_name;
-    fn archive_new() -> ArchiveKey = fs_direct::archive_new;
-    fn archive_set(archive: ArchiveKey, spec: FileHandle) = fs_direct::archive_set_file;
-    @sim_world: &mut ee_sim::World; fn data_add_archive(archive: ArchiveKey) = fs_direct::data_add_archive;
+    @sim_world: &mut ee_sim::World; fn data_add_archive(file: &DataFile) = fs_direct::data_add_archive;
     fn set_data_paths() = cpp_direct::set_data_paths;
-    fn archive_delete(archive: ArchiveKey) = fs_direct::archive_delete;
     fn scenario_extension(out: EeScreensShimOut) = str_direct::scenario_extension;
     @sim_world: &ee_sim::World; fn header_new() -> SaveHeader = fs_direct::header_new;
-    @sim_world: &ee_sim::World; fn header_load(header: &SaveHeader, spec: FileHandle) -> i32 = crate::gamecpp::persist_parts::load_header_file;
+    @sim_world: &ee_sim::World; fn header_load(header: &SaveHeader, file: &mut DataFile) -> i32 = es_direct::header_load;
     fn header_set_versions(header: &SaveHeader) = crate::gamecpp::server::set_header_versions;
     @sim_world: &mut ee_sim::World; fn campaign_update_checksum() = es_direct::campaign_update_checksum;
     fn intro_media_from_header(header: &SaveHeader) = ui15a_direct::intro_media_from_header;
@@ -932,40 +911,35 @@ shims! {
     fn send_cheat(code: std::num::NonZeroI32, parameter: i32) = es_direct::send_cheat;
     fn last_auto_save(out: EeScreensShimOut) = es_direct::last_auto_save;
     fn last_quick_save(out: EeScreensShimOut) = es_direct::last_quick_save;
-    fn open_save_game_file(name: EeScreensShimText, directory: EeScreensShimText, spec: EeScreensShimFileOut) -> ee_base::fs::Result<()> = ui15a_direct::open_save_game_file;
-    fn spec_set_file(spec: FileHandle, file: EeScreensShimText) = fs_direct::spec_set_file;
-    fn post_load_saved_game(spec: FileHandle) = ui15a_direct::post_load_saved_game;
+    fn open_save_game_file(name: EeScreensShimText, directory: EeScreensShimText) -> ee_base::fs::Result<DataFile> = ui15a_direct::open_save_game_file;
+    fn post_load_saved_game(file: DataFile) = ui15a_direct::post_load_saved_game;
     fn display_message(text: EeScreensShimText, flag: bool) = scr_direct::display_message;
     fn campaign_extension(out: EeScreensShimOut) = str_direct::campaign_extension;
     fn campaign_error_reset() = str_direct::campaign_error_reset;
     @sim_world: &mut ee_sim::World; fn campaign_load(file: EeScreensShimText) -> bool = ui15a_direct::campaign_load;
     fn send_connection_request(name: EeScreensShimText) = ui15a_direct::send_connection_request;
-    fn spec_set_volume_startup(spec: FileHandle) = fs_direct::spec_set_volume_startup;
-    fn spec_set_directory_startup(spec: FileHandle, directory: EeScreensShimText) = fs_direct::spec_set_directory_startup;
-    fn spec_open_read(spec: FileHandle) -> ee_base::fs::Result<()> = fs_direct::spec_open_read;
-    fn spec_close(spec: FileHandle) = fs_direct::spec_close;
+    fn startup_file_opens(directory: EeScreensShimText, name: EeScreensShimText) -> bool = fs_direct::startup_file_opens;
+    fn data_file_open(file: &mut DataFile) -> ee_base::fs::Result<()> = fs_direct::data_file_open;
     fn shim_message_reset() = str_direct::shim_message_reset;
-    @sim_world: &ee_sim::World; fn validate_save_game(spec: FileHandle) -> bool = es_direct::validate_save_game;
+    @sim_world: &ee_sim::World; fn validate_save_game(file: &mut DataFile) -> bool = es_direct::validate_save_game;
     fn display_shim_message() = scr_direct::display_shim_message;
     @sim_world: &ee_sim::World; fn lobby_options_write_unlock() = es_direct::lobby_options_write_unlock;
     @sim_world: &ee_sim::World; fn lobby_options_set_defaults() = es_direct::lobby_options_set_defaults;
     @sim_world: &ee_sim::World; fn lobby_options_set_load_type(load_type: i32) = es_direct::lobby_options_set_load_type;
-    @sim_world: &ee_sim::World; fn lobby_options_map_type_from_spec(spec: FileHandle) = es_direct::lobby_options_map_type_from_spec;
-    fn load_saved_game_name_from_spec(spec: FileHandle) = es_direct::load_saved_game_name_from_spec;
+    @sim_world: &ee_sim::World; fn lobby_options_set_map_type(file: EeScreensShimText) = es_direct::tp_le_map_type;
+    fn load_saved_game_name_from_file(name: EeScreensShimText) = es_direct::load_saved_game_name_from_file;
     fn game_state_single() = es_direct::game_state_single;
     fn set_game_state_load_type(load_type: i32) = es_direct::set_game_state_load_type;
-    fn load_scenario_name_from_spec(spec: FileHandle) = es_direct::load_scenario_name_from_spec;
+    fn load_scenario_name_from_file(name: EeScreensShimText) = es_direct::load_scenario_name_from_file;
     fn pgs_send(host: EeScreensShimText, port: u32, payload: EeScreensShimText) = ui15a_direct::pgs_send;
     // EEScreens.cpp's more calls (game_calls_more.rs)
     fn post_player_event() = ui15a_direct::post_player_event;
     @world_cell: &crate::sim_world::WorldCell; fn camera_set_changed() = crate::gamecpp::camera_io::ee_screenscpp_camera_set_changed;
     @sim_world: &mut ee_sim::World; @world_cell: &crate::sim_world::WorldCell; fn camera_set_location(x: f32, y: f32, z: f32, flag1: bool, flag2: bool) = crate::gamecpp::camera_io::ee_screenscpp_camera_set_location;
     @sim_world: &mut ee_sim::World; fn sc_mg_clear_ghosts(form: Option<FormKey>) = uit_direct::sc_mg_clear_ghosts;
-    fn spec_delete_file(spec: FileHandle) -> ee_base::fs::Result<()> = fs_direct::spec_delete_file;
-    fn spec_create(spec: FileHandle) = fs_direct::spec_create;
-    fn spec_fopen_append(spec: FileHandle) -> ee_base::fs::Result<()> = fs_direct::spec_fopen_append;
+    fn media_dump_open(replace: bool) -> ee_base::fs::Result<DataFile> = fs_direct::media_dump_open;
     fn add_chat_log(text: EeScreensShimText, value: i32) = es_direct::add_chat_log;
-    @sim_world: &mut ee_sim::World; @world_cell: &crate::sim_world::WorldCell; fn world_dump_media(spec: FileHandle, leaks: bool) = es_direct::world_dump_media;
+    @sim_world: &mut ee_sim::World; @world_cell: &crate::sim_world::WorldCell; fn world_dump_media(file: &mut DataFile, leaks: bool) = es_direct::world_dump_media;
     @sim_world: &ee_sim::World; fn send_enter_shift() = es_direct::send_enter_shift;
     @sim_world: &ee_sim::World; fn send_exit_shift() = es_direct::send_exit_shift;
     @sim_world: &mut ee_sim::World; fn world_move_player_to_editor() = ui15a_direct::world_move_player_to_editor;
@@ -1036,7 +1010,6 @@ shims! {
     @sim_world: &ee_sim::World; fn select_default_scenario(name: EeScreensShimText) = uit_direct::select_default_scenario;
     fn server_set_humans(humans: u32) = ui14a_direct::server_set_humans;
     fn server_set_multiplayer(multiplayer: bool) = ui14a_direct::server_set_multiplayer;
-    @sim_world: &ee_sim::World; fn options_map_type_from_file(file: FileHandle) = ui15a_direct::options_map_type_from_file;
     fn mouse_resume() = input_direct::mouse_resume;
     fn keyboard_resume() = input_direct::keyboard_resume;
     fn mouse_suspend() = input_direct::mouse_suspend;
@@ -1467,7 +1440,6 @@ shims! {
     @sim_world: &ee_sim::World; fn send_full_options() = es_direct::send_full_options;
     @sim_world: &ee_sim::World; fn world_lobby_single() = scr_rec::world_lobby_single;
     @sim_world: &ee_sim::World; fn lobby_player_set_name(slot: u32, name: EeScreensShimText) = es_direct::lobby_player_set_name;
-    fn ll_open(file: EeScreensShimText, directory: EeScreensShimText) -> ee_base::fs::Result<FileHandle> = ui15a_direct::ll_open;
     @sim_world: &ee_sim::World; fn ll_problems(header: &SaveHeader, load_type: Option<u32>, lines: &mut Vec<Vec<u8>>) = ui15a_direct::ll_problems;
     fn lobby_missing_set(lines: &[Vec<u8>]) = str_direct::lobby_missing_set;
     fn le_map_display(options: usize, out: EeScreensShimOut) = es_direct::le_map_display;
@@ -1532,9 +1504,7 @@ shims! {
     fn tp_pgs_error_clear() = str_direct::tp_pgs_error_clear;
     @sim_world: &mut ee_sim::World; fn tp_pgs_campaign_load(campaign: EeScreensShimText) -> u32 = ui15a_direct::tp_pgs_campaign_load;
     fn tp_pgs_campaign_name(text: EeScreensShimText) = es_direct::tp_pgs_campaign_name;
-    fn tt_spec_installed_directory(spec: FileHandle) = es_direct::tt_spec_installed_directory;
-    fn tt_spec_fopen_read(spec: FileHandle) -> ee_base::fs::Result<()> = fs_direct::tt_spec_fopen_read;
-    fn tt_server_address(spec: FileHandle, out: EeScreensShimOut) = ui15a_direct::tt_server_address;
+    fn stats_server_of(report: EeScreensShimText) -> Option<StatsServer> = ui15a_direct::stats_server_of;
     fn tt_cf_files_clear() = str_direct::tt_cf_files_clear;
     fn tt_cf_path_new() = fs_direct::tt_cf_path_new;
     fn tt_cf_path_add() = fs_direct::tt_cf_path_add;
@@ -1820,8 +1790,7 @@ shims! {
     @world_cell: &crate::sim_world::WorldCell; fn ug_timer_running() -> bool = uit_direct::ug_timer_running;
     fn ug_stop_sounds() = crate::gamecpp::startup::stop_sounds;
     @sim_world: &ee_sim::World; fn ug_options_defaults() = uit_world::ug_options_defaults;
-    fn ug_file_is_scenario(file: FileHandle) -> bool = ui15a_direct::ug_file_is_scenario;
-    fn ug_delete_file(file: FileHandle) = fs_direct::spec_delete;
+    fn ug_file_is_scenario(name: EeScreensShimText) -> bool = ui15a_direct::ug_file_is_scenario;
     fn ug_sim_run() -> bool = ui15a_direct::ug_sim_run;
     fn ug_has_communications() -> bool = uit_globals::ug_has_communications;
     fn ug_is_client() -> bool = uit_globals::ug_is_client;

@@ -351,12 +351,7 @@ impl EditorStage for Stage {
 
 /// The trigger-only save's file, `ScenarioTriggers.scn` in the startup directory.
 fn triggers_file() -> FileHandle {
-    use crate::ui_host::fs_direct;
-    let file = fs_direct::spec_new();
-    fs_direct::set_volume_startup(file);
-    fs_direct::set_directory_startup(file, b"");
-    file.with(|f| f.spec_mut().file.assign_bytes(b"ScenarioTriggers.scn"));
-    file
+    FileHandle::own(ee_base::fs::spec::TempSpec::startup_file(b"", b"ScenarioTriggers.scn"))
 }
 
 fn finish(file: FileHandle) {

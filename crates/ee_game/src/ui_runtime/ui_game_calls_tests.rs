@@ -42,23 +42,23 @@ fn the_default_scenario() {
 
 #[test]
 fn a_saved_games_header_and_options() {
-    let file = FileHandle::from_raw(9);
+    let mut file = DataFile::named(b"9");
     for (error, ok) in [(0, true), (1, false)] {
         let mut f = Fake::default();
         f.answer("header_load", &[error]);
         assert_eq!(
-            asked(f, |h, w| h.header_loads(file, w)),
-            (ok, "header_new()\nheader_set_versions(header)\nheader_load(header, FileHandle(9))".to_string())
+            asked(f, |h, w| h.header_loads(&mut file, w)),
+            (ok, "header_new()\nheader_set_versions(header)\nheader_load(header, DataFile(\"9\"))".to_string())
         );
     }
     for scenario in [true, false] {
         let mut f = Fake::default();
         f.answer("ug_file_is_scenario", &[scenario.into()]);
-        assert_eq!(asked(f, |h, _| h.file_is_scenario(file)).0, scenario);
+        assert_eq!(asked(f, |h, _| h.file_is_scenario(&file)).0, scenario);
     }
     assert_eq!(
-        calls(|h, w| h.set_load_options(file, LoadType::SavedGame, w)),
-        "options_set_load_type(2)\noptions_map_type_from_file(FileHandle(9))"
+        calls(|h, w| h.set_load_options(&file, LoadType::SavedGame, w)),
+        "options_set_load_type(2)\nlobby_options_set_map_type(\"9\")"
     );
 }
 

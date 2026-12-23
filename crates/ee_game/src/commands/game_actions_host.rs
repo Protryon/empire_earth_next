@@ -6,7 +6,8 @@
 
 use core::num::NonZeroUsize;
 
-use ee_base::fs::FileHandle;
+use ee_base::fs::spec::TempSpec;
+use ee_base::fs::{FileHandle, GameFile};
 use ee_base::math::types::{Ge3DPlane, GeRectangle};
 use ee_base::string_ids::{IDS_HOST_IS_GONE, IDS_YOU_ARE_BEING_PROMOTED_TO_HOST};
 use ee_net::msgid::NESlot;
@@ -452,15 +453,16 @@ pub(super) fn mute(volume: impl Fn(bool) -> f32, mut set: impl FnMut(bool, f32))
 }
 
 /// The memory file written to `spec`, behind its length; nothing when the file does not open.
-pub(super) fn write_memory_file(memory: FileHandle, mut spec: FileHandle) {
-    let _ = spec.create();
-    if spec.open(2).is_ok() {
+pub(super) fn write_memory_file(memory: FileHandle, spec: &mut TempSpec) {
+    let file = GameFile::of_temp(spec);
+    let _ = file.as_file_mut().create();
+    if file.as_file_mut().open(2).is_ok() {
         memory.with(|source| {
             if let Some(memory) = source.as_memory_mut() {
-                let _ = memory.state_mut().save_prefixed(&mut spec);
+                let _ = memory.state_mut().save_prefixed(file);
             }
         });
-        let _ = spec.close();
+        let _ = file.as_file_mut().close();
     }
 }
 
@@ -543,20 +545,19 @@ mod tests {
         let memory = crate::gamecpp::persistent::MemFile::new(0x40, 100).into_handle();
         memory.write_text(b"game").unwrap();
         let write = |path: &std::path::Path| {
-            let spec = crate::gamecpp::file_spec_new();
+            let mut spec = TempSpec::startup();
             // (the game's form of the path: the POSIX layer maps it back)
             let native = path.display().to_string();
             let game = if cfg!(windows) { native } else { format!("C:{}", native.replace('/', "\\")) };
-            spec.with(|spec| spec.spec_mut().init_path(game.as_bytes(), b"", b""));
-            write_memory_file(memory, spec);
-            assert!(!spec.is_open());
-            crate::gamecpp::file_spec_delete(spec);
+            spec.0.init_path(game.as_bytes(), b"", b"");
+            write_memory_file(memory, &mut spec);
+            assert!(!spec.0.as_file().is_open());
         };
         write(&folder.join("no folder").join("quick.scn"));
         assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 0);
         write(&folder.join("quick.scn"));
         assert_eq!(std::fs::read(folder.join("quick.scn")).unwrap(), b"\x04\0\0\0game");
-        crate::gamecpp::file_spec_delete(memory);
+        memory.free();
         std::fs::remove_dir_all(&folder).unwrap();
     }
 

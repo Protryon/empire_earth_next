@@ -984,7 +984,7 @@ fn list_scenario_media(
     let mut media_failed = false;
     if let Some(spec) = find_data(file, sim_world) {
         let header = crate::gamecpp::persist_parts::Header::new(sim_world);
-        let loaded = crate::gamecpp::persist_parts::load_header_file(&header, spec, sim_world);
+        let loaded = spec.with(|spec| crate::gamecpp::persist_parts::load_header_file(&header, spec, sim_world));
         if loaded == ERROR_OK {
             // Copy just the sound and map names, releasing the header before looking up files.
             let names = header.media(|src| [src[4].bytes().to_vec(), src[6].bytes().to_vec()]);

@@ -484,17 +484,17 @@ pub fn gaia_stances(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim:
 /// EEWorld::DumpMedia: every loaded medium to the file (the leaks too when asked).
 pub fn dump_media(
     owner: &crate::sim_world::WorldCell,
-    file: ee_base::fs::FileHandle,
+    file: &mut ee_base::fs::spec::FileSpec,
     leaks: bool,
     sim_world: &mut ee_sim::World,
 ) {
     crate::preload_media::dump_graphic_objects(file, sim_world);
     crate::preload_media::dump_sounds(file);
-    super::db_media::terrain_dump(file, sim_world);
+    super::db_media::terrain_dump(file);
     super::app_direct::dump_models(owner, file);
     if leaks {
         super::unit_complex_host::dump_unit_leaks(file, ee_sim::units::player_rest::leaked_units(sim_world));
-        dump_file_bytes(file, b"REFERENCE COUNTED MEMORY LEAKS\n\n", sim_world);
+        file.write_stream(b"REFERENCE COUNTED MEMORY LEAKS\n\n");
     }
 }
 
@@ -1280,11 +1280,6 @@ pub(crate) fn screen_to_world(vp: &ee_sim::geom::viewport::GeViewport, [px, py]:
     let x = (px - vp.x_center) * scale;
     let y = (py - vp.y_center) * scale;
     [x * size, 0.0, -(y * size)]
-}
-
-/// `fwrite` to the dump file (`file`: a live `FSFileSpec*`).
-fn dump_file_bytes(file: ee_base::fs::FileHandle, bytes: &[u8], sim_world: &mut ee_sim::World) {
-    super::fwrite_bytes(file, bytes, sim_world);
 }
 
 fn delete_environment(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) {

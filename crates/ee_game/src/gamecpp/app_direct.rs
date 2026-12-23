@@ -86,8 +86,8 @@ pub(crate) fn mesh_reference_tile(sim_world: &mut ee_sim::World, x: i32, y: i32,
 }
 
 /// Append the model cache's report to the dump.
-pub(crate) fn dump_models(owner: &crate::sim_world::WorldCell, file: ee_base::fs::FileHandle) {
-    file.with(|dump| dump.spec_mut().write_stream(&owner.graphics().media().models.dump_text()));
+pub(crate) fn dump_models(owner: &crate::sim_world::WorldCell, file: &mut ee_base::fs::spec::FileSpec) {
+    file.write_stream(&owner.graphics().media().models.dump_text());
 }
 
 /// `EEStartingResources::sTable[level]->mAmounts[index]`.

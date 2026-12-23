@@ -3,13 +3,13 @@
 use crate::civilization::CivSource;
 use crate::hud::hud_views;
 use crate::iced_ui;
+use crate::ui_host::data_file::DataFile;
 use crate::ui_host::game_calls::string;
 use crate::ui_host::game_cpp::{Cpp, EeScreensShimOut as Out, EeScreensShimText as Text};
 use crate::ui_host::ui_calls::{new_client, pause_graphics};
 use crate::ui_runtime::ui_game::{LoadType, StartHost};
 use crate::ui_runtime::ui_objects::{self, EeScreensUserInterfaceFields};
 use crate::ui_runtime::world_stack;
-use ee_base::fs::FileHandle;
 use ee_sim::World;
 
 const IDS_SAVE_GAME_ISNT_VALID: u32 = 7153;
@@ -246,26 +246,23 @@ impl<C: Cpp> StartHost for GameHost<'_, C> {
     fn show_load_error(&mut self) {
         self.message(IDS_THERE_WAS_ERROR_TRYING_TO_LOAD);
     }
-    fn header_loads(&mut self, file: FileHandle, world: &mut World) -> bool {
+    fn header_loads(&mut self, file: &mut DataFile, world: &mut World) -> bool {
         let header = self.c.header_new(world);
         self.c.header_set_versions(&header);
         self.c.header_load(&header, file, world) == 0
     }
-    fn file_is_scenario(&mut self, file: FileHandle) -> bool {
-        self.c.ug_file_is_scenario(file)
+    fn file_is_scenario(&mut self, file: &DataFile) -> bool {
+        self.c.ug_file_is_scenario(Text::of(file.name()))
     }
     fn show_invalid_save(&mut self) {
         self.message(IDS_SAVE_GAME_ISNT_VALID);
     }
-    fn delete_file(&mut self, file: FileHandle) {
-        self.c.ug_delete_file(file);
-    }
     fn set_default_options(&mut self, world: &mut World) {
         self.c.ug_options_defaults(world);
     }
-    fn set_load_options(&mut self, file: FileHandle, load_type: LoadType, world: &mut World) {
+    fn set_load_options(&mut self, file: &DataFile, load_type: LoadType, world: &mut World) {
         self.c.options_set_load_type(load_type as i32, world);
-        self.c.options_map_type_from_file(file, world);
+        self.c.lobby_options_set_map_type(Text::of(file.name()), world);
     }
 
     fn new_server(&mut self) {

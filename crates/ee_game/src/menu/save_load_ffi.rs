@@ -194,7 +194,7 @@ impl SaveLoadHost for Form {
         }
     }
     fn file_exists(&mut self, file: &[u8], directory: &[u8]) -> bool {
-        game_texts::file_exists(&mut Ffi, file, directory)
+        Ffi.startup_file_opens(EeScreensShimText::of(directory), EeScreensShimText::of(file))
     }
     fn post_load(&mut self, file: &[u8], directory: &[u8]) -> bool {
         game_texts::post_load(&mut Ffi, file, directory)

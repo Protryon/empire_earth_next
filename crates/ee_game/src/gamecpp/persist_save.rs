@@ -9,7 +9,7 @@
 
 use crate::sim_world::ReleasedWorld;
 
-use ee_base::fs::FileHandle;
+use ee_base::fs::{FileHandle, GameFile};
 use ee_base::math::types::Ge3DPoint;
 use ee_sim::save_versions::LoadSource;
 use ee_sim::world::restore::Restorable;
@@ -289,7 +289,7 @@ pub fn reload_from_directory(
     if r != PF_OK {
         return r as i32;
     }
-    let r = FileHandle::lend_spec(&mut file.0, |file| reload_file(file, world, owner));
+    let r = reload_file(GameFile::of_temp(&mut file), world, owner);
     if i64::from(r) == PF_OK && !quiet && super::net::global().is_server() {
         // `gUserInterface->OpenForm(gUIManager->GetMainGameForm())`, then `gGraphics->mRenderNow->Wait(kTSWaitInfinite)`
         super::server_direct::ui_open_main_game_form();
@@ -303,7 +303,7 @@ pub fn reload_from_directory(
 /// `LoadSavedGameFile`: a saved game validated and the world restarted from it with the sound muted; 9 when the file is
 /// not a valid save.
 pub fn reload_file(
-    file: FileHandle,
+    file: &mut GameFile,
     world: &mut ReleasedWorld<'_>,
     owner: &'static crate::sim_world::WorldCell,
 ) -> i32 {
@@ -481,7 +481,7 @@ fn show_selection_areas(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_
 /// loading of a game ([`crate::preload`]) has the same gap: until the second edit the World is still the old one, and
 /// the loaded state is of no use to anybody but its owner.
 fn reload_into_game(
-    file: FileHandle,
+    file: &mut GameFile,
     world: &mut ReleasedWorld<'_>,
     owner: &'static crate::sim_world::WorldCell,
 ) -> i64 {
@@ -647,7 +647,7 @@ enum SaveError {
 }
 
 /// Keep localization and the fallback for missing resources at the UI boundary.
-pub(crate) fn validate(file: FileHandle, message: P, sim_world: &ee_sim::World) -> bool {
+pub(crate) fn validate(file: &mut GameFile, message: P, sim_world: &ee_sim::World) -> bool {
     super::wstr::assign(message, b"");
     let Err(error) = validate_file(file, sim_world) else { return true };
     let resource = match &error {
@@ -692,9 +692,9 @@ fn id_list(ids: &[String]) -> String {
     text
 }
 
-fn validate_file(file: FileHandle, sim_world: &ee_sim::World) -> Result<(), SaveError> {
-    Pf(file).close();
-    if Pf(file).open(PS_READ) != PF_OK {
+fn validate_file(file: &mut GameFile, sim_world: &ee_sim::World) -> Result<(), SaveError> {
+    let _ = file.as_file_mut().close();
+    if file.as_file_mut().open(PS_READ as u32).is_err() {
         return Err(SaveError::Open);
     }
     let header = super::persist_parts::Header::new(sim_world);
@@ -727,8 +727,8 @@ fn validate_file(file: FileHandle, sim_world: &ee_sim::World) -> Result<(), Save
         }
     }
     // The loader reads the same file from its beginning on success.
-    Pf(file).close();
-    Pf(file).open(PS_READ);
+    let _ = file.as_file_mut().close();
+    let _ = file.as_file_mut().open(PS_READ as u32);
     Ok(())
 }
 
@@ -758,18 +758,19 @@ fn validate_tags(tags: &[i32]) -> Result<(), SaveError> {
 
 /// `EEGameStateLoader::Load`: a saved game or scenario file loaded into memory and the game state restored from it.
 pub(super) fn load_state(
-    file: FileHandle,
+    file: &mut GameFile,
     sim_world: &mut ee_sim::World,
     world_cell: &'static crate::sim_world::WorldCell,
 ) -> Option<super::state::Launch> {
     let mut memory = super::persistent::MemFile::new(1000, 1);
-    let scenario = super::persist_text::is_scenario_file(&file.file_name());
+    let scenario = super::persist_text::is_scenario_file(file.as_file().file_name_bytes());
     let owner = world_cell;
     let source = if scenario { LoadSource::Scenario } else { LoadSource::SavedGame };
-    if !(Pf(file).is_open() || Pf(file).open(PS_READ) == PF_OK) || memory.load(file) != PF_OK {
+    let opened = file.as_file().is_open() || file.as_file_mut().open(PS_READ as u32).is_ok();
+    if !opened || memory.load(file) != PF_OK {
         return None;
     }
-    Pf(file).close();
+    let _ = file.as_file_mut().close();
     let result = load_game(owner, &mut memory, source, sim_world);
     Pf(memory.handle()).close();
     result
@@ -1010,13 +1011,14 @@ pub fn load_scenario_effects(name: &[u8], sim_world: &ee_sim::World) -> Result<V
     let mut memory = super::persistent::MemFile::new(1000, 1);
     let name = if name.contains(&0) { &[] } else { name };
     let (mut r, found) = match super::startup::with_data_path(|path| path.find_owned(name)) {
-        Some(Ok(found)) => (PF_OK, Some(found.into_handle())),
+        Some(Ok(found)) => (PF_OK, Some(found.into_spec())),
         Some(Err(error)) => (i64::from(error.code()), None),
         None => (i64::from(ee_base::fs::Error::NotFound.code()), None),
     };
     let mut effects = None;
-    if let Some(found) = found {
-        r = Pf(found).open(PS_READ);
+    if let Some(mut found) = found {
+        let found = GameFile::of_temp(&mut found);
+        r = i64::from(found.as_file_mut().open(PS_READ as u32).code());
         if r == PF_OK {
             memory.load(found);
             r = super::persist_parts::load_save_header(&header, &mut memory, sim_world);
@@ -1041,7 +1043,6 @@ pub fn load_scenario_effects(name: &[u8], sim_world: &ee_sim::World) -> Result<V
                 let _ = chunk.0.skip(&mut memory.handle());
             }
         }
-        super::file_spec_delete(found);
     }
     match (r, effects) {
         (r, Some(list)) if r == PF_OK => Ok(list),

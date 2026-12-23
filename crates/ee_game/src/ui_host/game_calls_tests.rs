@@ -125,16 +125,15 @@ fn the_scenario_start() {
 fn the_campaign_backdrop() {
     let mut f = Fake::default();
     f.text("campaign_background_image", b"bg.jpg").text("scenario_prefix", b"P\\");
-    f.answer("data_find_file", &[1]);
+    f.answer("data_find_file", &[-3]);
     campaign_backdrop(&mut f, |_, _| panic!("missing file was shown"));
-    assert_eq!(f.log[2], "data_find_file(\"Scenarios\\\\P\\\\bg.jpg\", out)");
+    assert_eq!(f.log[2], "data_find_file(\"Scenarios\\\\P\\\\bg.jpg\")");
     assert_eq!(f.log.len(), 3);
     let mut f = Fake::default();
-    f.text("campaign_background_image", b"bg.jpg").out("data_find_file", 66);
+    f.text("campaign_background_image", b"bg.jpg").answer("data_find_file", &[66]);
     let mut selected = Vec::new();
     campaign_backdrop(&mut f, |_, file| selected = file.to_vec());
     assert_eq!(selected, b"Scenarios\\bg.jpg");
-    assert_eq!(f.log[3], "spec_delete(FileHandle(66))");
 }
 
 #[test]

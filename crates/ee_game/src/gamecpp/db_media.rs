@@ -18,7 +18,8 @@ use std::sync::atomic::{AtomicI32, Ordering};
 use std::sync::Arc;
 
 use super::database;
-use ee_base::fs::{FileHandle, FsFile as _, GameFile, ResultCode as _};
+use ee_base::fs::spec::FileSpec;
+use ee_base::fs::{FsFile as _, GameFile, ResultCode as _};
 use ee_base::math::types::GeColor;
 use ee_base::ustring::ByteText;
 use ee_data::db_tables::Button;
@@ -36,7 +37,6 @@ use ee_render::renderer::textures::AnimatedTextureId;
 use ee_render::renderer::textures::TextureStage;
 use ee_sim::ids::ClassId;
 
-use super::persistent::Pf;
 use super::P;
 
 /// `kErrorOK`.
@@ -146,12 +146,6 @@ pub(super) fn read_records(
 }
 
 use ee_base::ustring::until_nul as before_nul;
-
-/// fprintf(file, "%s", text) on a media dump file (its stream).
-fn print(file: FileHandle, text: &[u8], sim_world: &mut ee_sim::World) {
-    let end = text.iter().position(|&b| b == 0).unwrap_or(text.len());
-    super::fwrite_bytes(file, &text[..end], sim_world);
-}
 
 fn use_count(usage: &MediaUse) -> u32 {
     usage.count()
@@ -421,8 +415,8 @@ pub fn terrain_unload() {
 }
 
 /// EETerrainTable::DumpAllLoadedMedia: each referenced terrain and each with a list-box preview.
-pub fn terrain_dump(file: FileHandle, sim_world: &mut ee_sim::World) {
-    print(file, b"\n\n**********Terrain Table*********\n\n", sim_world);
+pub fn terrain_dump(file: &mut FileSpec) {
+    crate::preload_media::print(file, b"\n\n**********Terrain Table*********\n\n");
     let count = terrains_len();
     for i in 0..count {
         let Some(t) = terrain_get(i as i32) else {
@@ -438,7 +432,7 @@ pub fn terrain_dump(file: FileHandle, sim_world: &mut ee_sim::World) {
             })
         });
         if let Some(line) = line {
-            print(file, &line, sim_world);
+            crate::preload_media::print(file, &line);
         }
     }
 }

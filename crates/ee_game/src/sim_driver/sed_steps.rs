@@ -9,6 +9,7 @@
 use crate::editor::editor_groups::EditorPage;
 use crate::gamecpp as gc;
 use crate::gamecpp::game_actions_cpp_host::GameAction;
+use ee_base::fs::spec::TempSpec;
 use std::sync::Mutex;
 
 use ee_base::math::transform::RotationOrder;
@@ -428,23 +429,18 @@ pub fn elevation_heights(width: i32, height: i32) -> Vec<i16> {
 
 /// An elevation file pair: NAME.txt holds "W H", NAME.dat W x H shorts.
 fn write_elevation_file(name: &str, width: i32, height: i32) {
-    const DIRECTORY: &str = "data\\Scenarios\\Elevation Maps\\";
-    let dir = x::spec_in(DIRECTORY);
-    let _ = dir.with(|f| f.spec_mut().create_directory());
-    gc::file_spec_delete(dir);
+    const DIRECTORY: &[u8] = b"data\\Scenarios\\Elevation Maps\\";
+    let _ = TempSpec::startup_file(DIRECTORY, b"").0.create_directory();
     let data: Vec<u8> = elevation_heights(width, height).iter().flat_map(|v| v.to_le_bytes()).collect();
     let info = format!("{width} {height}\n");
     for (extension, bytes) in [(".dat", data.as_slice()), (".txt", info.as_bytes())] {
-        let file = x::spec_in(DIRECTORY);
-        gc::server_direct::file_set_file(file, format!("{name}{extension}").as_bytes());
-        gc::spec_create(file);
+        let mut file = TempSpec::startup_file(DIRECTORY, format!("{name}{extension}").as_bytes());
+        let mut file = file.0.as_file_mut();
+        let _ = file.create();
         if file.open(2).is_ok() {
-            file.with(|f| {
-                let _ = f.as_file_mut().write(bytes);
-            });
+            let _ = file.write(bytes);
             let _ = file.close();
         }
-        gc::file_spec_delete(file);
     }
 }
 

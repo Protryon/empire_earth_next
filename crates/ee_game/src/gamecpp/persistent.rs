@@ -454,9 +454,9 @@ impl MemFile {
         self.with_state(|state| state.contents().to_vec())
     }
 
-    /// `Load(inFile)`: the contents from a length-prefixed block of `file` (a C++ `FSFile*`).
-    pub fn load(&mut self, mut file: FileHandle) -> i64 {
-        self.with_state(|state| state.load_prefixed(&mut file)).code() as i64
+    /// `Load(inFile)`: the contents from a length-prefixed block of `file`.
+    pub fn load(&mut self, file: &mut dyn FsFile) -> i64 {
+        self.with_state(|state| state.load_prefixed(file)).code() as i64
     }
     /// `Save(outFile)`: the length, then the compacted contents, to `file`.
     pub fn save(&mut self, mut file: FileHandle) -> i64 {
@@ -714,7 +714,7 @@ mod tests {
         assert_eq!(source.with_state(|s| s.write(b"abc")), Ok(3));
         assert_eq!(source.save(packed.0), PF_OK);
         assert_eq!(packed.with_state(|s| s.set_position(0, 0)), Ok(()));
-        assert_eq!(dest.load(packed.0), PF_OK);
+        assert_eq!(dest.load(&mut packed.0), PF_OK);
         assert_eq!(dest.with_state(|s| s.set_position(0, 0)), Ok(()));
         let mut bytes = [0; 3];
         assert_eq!(dest.contents(), b"abc");

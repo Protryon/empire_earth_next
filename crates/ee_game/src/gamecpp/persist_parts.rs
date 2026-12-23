@@ -13,7 +13,7 @@ use ee_base::fs::ResultCode as _;
 use std::ffi::CStr;
 
 use ee_base::error::checksum::ErrorChecksum;
-use ee_base::fs::FileHandle;
+use ee_base::fs::{FileHandle, GameFile};
 use ee_base::ustring::{load_wide_text, save_wide_text, ByteText};
 use ee_sim::ids::{CalamityHelperHandle, CastHandle, PlayerHandle};
 use ee_sim::tech::calamity_helper::CalamityHelper;
@@ -657,15 +657,15 @@ fn load_rows(f: &mut EeGameSaveHeaderFields, file: Pf) -> i64 {
 }
 
 /// `EEPSaveGameHeader::LoadFromFile`: a save file opened, copied into memory and its header read from there.
-pub(crate) fn load_header_file(header: &Header, file: FileHandle, sim_world: &ee_sim::World) -> i32 {
+pub(crate) fn load_header_file(header: &Header, file: &mut GameFile, sim_world: &ee_sim::World) -> i32 {
     let mut memory = super::persistent::MemFile::new(1000, 1);
-    let mut r = Pf(file).open(1);
-    if r != PF_OK {
-        return r as i32;
+    let r = file.as_file_mut().open(1).code();
+    if r != 0 {
+        return r;
     }
-    r = memory.load(file);
+    let mut r = memory.load(file);
     if r == PF_OK {
-        Pf(file).close();
+        let _ = file.as_file_mut().close();
         r = load_save_header(header, &mut memory, sim_world);
         Pf(memory.handle()).close();
     }

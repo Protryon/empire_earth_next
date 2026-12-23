@@ -10,7 +10,8 @@ use std::sync::{Arc, Mutex};
 use crate::gamecpp::database;
 use ee_audio::sound::conductorobj::{ConductorError, ConductorId};
 use ee_audio::sound::managerobj::{CategoryId, Node, SampleId, SoundManagerId};
-use ee_base::fs::{FileHandle, FsFile, GameFile};
+use ee_base::fs::spec::FileSpec;
+use ee_base::fs::{FsFile, GameFile};
 use ee_base::random::LcgRandom;
 use ee_base::ustring::ByteText;
 use ee_data::keys::KeyIssuer;
@@ -302,13 +303,9 @@ pub(crate) fn media_get(index: u64) -> P {
     usize::try_from(index).map_or(0, |index| database::data().media_handle(index))
 }
 
-/// `fprintf` of one line the Rust side formatted.
-pub(crate) fn print(file: FileHandle, line: &[u8]) {
-    if file.is_null() {
-        return;
-    }
-    let text = ee_base::ustring::until_nul(line);
-    file.try_with(|f| f.spec_mut().write_stream(text));
+/// One line of a dump, up to its first NUL, into the file's stream.
+pub(crate) fn print(file: &mut FileSpec, line: &[u8]) {
+    file.write_stream(ee_base::ustring::until_nul(line));
 }
 
 /// Sound handles are opaque keys. A playback operation holds a reference while the
@@ -457,7 +454,7 @@ fn unload_sample(id: SampleId) {
 // ---- EEGraphicObject
 
 /// `EEDumpGraphicObjectTable`: each graphic object that is loaded, with its file name.
-pub fn dump_graphic_objects(file: FileHandle, sim_world: &ee_sim::World) {
+pub fn dump_graphic_objects(file: &mut FileSpec, sim_world: &ee_sim::World) {
     print(file, b"\n\n**********Graphic Object Table*********\n\n");
     let graphics = sim_world.graphics();
     for row in graphics.keys().iter().filter_map(|&key| graphics.lookup(key)) {
@@ -487,7 +484,7 @@ pub(crate) fn unload_effects(session: &ee_sim::world::game_hooks::SharedWorld) {
 // ---- EESoundObject
 
 /// `EESoundObject::Dump`: each sound still loaded, with its use count.
-pub fn dump_sounds(file: FileHandle) {
+pub fn dump_sounds(file: &mut FileSpec) {
     print(file, b"\n\n**********Sound Object Table*********\n\n");
     for row in &database::sounds().rows {
         let count = row.usage.count() as i32;
