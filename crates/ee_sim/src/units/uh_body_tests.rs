@@ -717,5 +717,5 @@ fn order_targets_follow_live_registry_replacements_but_explicit_queries_keep_the
     world.unit_ids.register(23, replacement as usize);
     assert_eq!(order.resolve(&world).unit().unwrap().as_handle(), replacement);
     assert_eq!(direct.resolve(&world).unit().unwrap().as_handle(), original.raw_u64());
-    assert_eq!(ids_of(&world, &[original.raw_u64(), replacement, original]), [23, 23, 23]);
+    assert_eq!(ids_of(&world, &[original.raw_u64(), replacement, original.raw_u64()]), [23, 23, 23]);
 }

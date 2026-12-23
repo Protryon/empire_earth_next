@@ -65,13 +65,13 @@ fn create_camera(
     world: &mut World,
 ) -> u64 {
     let at = world.rts_record.mTransformation.m;
-    let unit = create_at(owner, class, player, at, world);
+    let unit = ee_sim::ids::UnitHandle::from_u64(create_at(owner, class, player, at, world)).expect("a new camera");
     CloakChange::Cloakable(true).apply_to_complex(world, unit);
     CloakChange::Cloaked(true).apply_to_complex(world, unit);
     let point = Ge3DPoint { x: t.m[0][3], y: t.m[1][3], z: t.m[2][3] };
     let map = world.rts_record.mMap as u64;
     ee_sim::units::player_units::place_editor_camera(world, unit, map, point);
-    unit
+    unit.raw_u64()
 }
 
 fn create_at(

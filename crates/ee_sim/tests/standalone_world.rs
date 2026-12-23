@@ -665,8 +665,7 @@ fn effect_holders_survive_handle_reuse_without_releasing_the_replacement() {
         assert_eq!(unit, reused);
         assert_ne!(next, id);
         let second = effects.add(2, true, 0);
-        let current =
-            store.update(|sim_world| owner.retain_effect_unit(ee_sim::ids::UnitHandle::from_u64(reused), sim_world));
+        let current = store.update(|sim_world| owner.retain_effect_unit(Some(reused), sim_world));
         assert_eq!(current, Some(next));
         effects.queue_destroy(first);
         assert_eq!(effects.take_destroyed(), Some(first));
@@ -675,9 +674,7 @@ fn effect_holders_survive_handle_reuse_without_releasing_the_replacement() {
         assert!(effects.erase(first));
         assert_eq!(effects.head(), effects.find(second));
         assert_eq!(store.inspect(|w| w.units().holders(next)), Some(2));
-        store.update(|sim_world| {
-            owner.release_effect_unit(ee_sim::ids::UnitHandle::from_u64(reused), current, sim_world)
-        });
+        store.update(|sim_world| owner.release_effect_unit(Some(reused), current, sim_world));
         (first, second, store.inspect(|w| w.units().holders(next).unwrap()))
     }
 

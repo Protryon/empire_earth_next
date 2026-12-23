@@ -26,7 +26,7 @@ use ee_base::math::{
     transform::RotationOrder,
     types::{GeTransformation, GeVector},
 };
-use ee_sim::ids::PlayerHandle;
+use ee_sim::ids::{PlayerHandle, UnitHandle};
 use ee_sim::tech::calamity_helper::CalamityHelper;
 use ee_sim::units::player_body as pb;
 
@@ -208,8 +208,8 @@ fn load_unit_media(
     sim_world: &mut ee_sim::World,
 ) {
     let mut u = super::records::with_player(pl, |p| p.objects.mFirstUnit, sim_world).raw();
-    while u != 0 {
-        ee_sim::units::unit_calls::game::load_media(owner, u as u64, super::is_foundation(u, sim_world), sim_world);
+    while let Some(unit) = UnitHandle::from_raw(u) {
+        ee_sim::units::unit_calls::game::load_media(owner, unit, super::is_foundation(u, sim_world), sim_world);
         let class = unit_class(u, sim_world);
         if ee_sim::units::cls_dispatch::class_is_land_building(ee_sim::ids::UnitClassHandle::from_raw(class), sim_world)
         {
@@ -425,8 +425,8 @@ pub fn sight_all(owner: &crate::sim_world::WorldCell, on: bool, sim_world: &mut 
         sim_world,
     )
     .unwrap_or_default();
-    while u != 0 {
-        ee_sim::units::unit_calls::game::sight_here_in(owner, u as u64, on, sim_world);
+    while let Some(unit) = UnitHandle::from_raw(u) {
+        ee_sim::units::unit_calls::game::sight_here_in(owner, unit, on, sim_world);
         u = tile_next(u, sim_world);
     }
     if let Some(player) = PlayerHandle::from_raw(super::records::current_player_in(sim_world)) {
@@ -1152,7 +1152,7 @@ fn world_create_players(owner: &crate::sim_world::WorldCell, w: P, sim_world: &m
             let Some(unit) = next else { break };
             ee_sim::units::cu_world::make_area_effects(
                 &mut ee_sim::units::cu_body::game::Game::for_owner(owner),
-                ee_sim::ids::UnitHandle::from_u64(unit),
+                Some(unit),
                 sim_world,
             );
         }

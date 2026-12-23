@@ -11,6 +11,7 @@
     clippy::neg_cmp_op_on_partial_ord
 )]
 
+use ee_sim::ids::PlayerHandle;
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
@@ -700,7 +701,7 @@ fn write_out_of_synch(
 ) {
     for i in 0..frame.view(sim_world).num_players() as usize {
         let pl = frame.view(sim_world).in_arena(sim_world).player(i).expect("installed player");
-        let (player, id) = (pl.handle() as usize, pl.id());
+        let (player, id) = (pl.key(), pl.id());
         put(file, "\n", sim_world);
         put(
             file,
@@ -709,9 +710,8 @@ fn write_out_of_synch(
         );
         let (dump, traffic) = {
             let world = &*sim_world;
-            let groups =
-                PlayerGroups::in_world(world, player as u64).expect("live player in synchronization dump").dump();
-            (groups, ee_sim::units::atc::dump_player(world, player as u64))
+            let groups = PlayerGroups::in_world(world, player).expect("live player in synchronization dump").dump();
+            (groups, ee_sim::units::atc::dump_player(world, player))
         };
         if let Some(ids) = dump.selected {
             put(file, "\n", sim_world);

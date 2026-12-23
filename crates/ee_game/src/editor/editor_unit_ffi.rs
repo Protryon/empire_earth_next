@@ -10,7 +10,7 @@ use crate::gamecpp::records::{player_at, try_with_unit_class_in, try_with_unit_i
 use crate::input::mouse_modes::UnitTools;
 use crate::ui_host::game_cpp::{Cpp as _, EditorKey, Ffi};
 use ee_base::math::types::Ge2DPoint;
-use ee_sim::ids::{PlayerId, SavedUnitId};
+use ee_sim::ids::{PlayerId, SavedUnitId, UnitHandle};
 use ee_sim::units::ucb_gate::{self, game::OwnedGate};
 use ee_sim::world::UnitClass;
 
@@ -315,7 +315,14 @@ impl UnitHost for Host<'_> {
             }
             let class = unit_class_in(unit, world);
             gate.set(|tool| tool.unit_class = class);
-            ee_sim::units::unit_calls::game::kill_for(self.owner, unit as u64, false, false, false, world);
+            ee_sim::units::unit_calls::game::kill_for(
+                self.owner,
+                UnitHandle::from_u64(unit as u64),
+                false,
+                false,
+                false,
+                world,
+            );
             let player = crate::editor::editor_tech::owner_id(unit, world);
             crate::input::placement_ffi::ee_screens_gate_initialize(self.owner, gate, player, world);
         });
