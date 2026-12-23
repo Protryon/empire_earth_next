@@ -234,7 +234,7 @@ impl ProductionRoute {
         if population.wrapping_add(weight) > limit {
             return None;
         }
-        if let Some(boarding) = Boarding::read(world, unit, product) {
+        if let Some(boarding) = Boarding::read(world, UnitHandle::opt_u64(unit), product) {
             let fits = boarding.fits(weight, free);
             return fits.then_some(Self::Aboard);
         }
@@ -328,10 +328,16 @@ impl SpawnAlignment {
         let player = unit.player_in(world).map_or(0, |p| p.id());
         if world
             .area_effects
-            .spawn_cloak_in(world, created, player, ee_base::math::types::Ge2DPoint { x: x as f32, y: y as f32 })
+            .spawn_cloak_in(
+                world,
+                UnitHandle::opt_u64(created),
+                player,
+                ee_base::math::types::Ge2DPoint { x: x as f32, y: y as f32 },
+            )
             .covered_in(world)
         {
-            crate::units::player_rest::CloakChange::Cloakable(true).apply_in(world.units_mut(), created);
+            crate::units::player_rest::CloakChange::Cloakable(true)
+                .apply_in(world.units_mut(), UnitHandle::opt_u64(created));
         }
         None
     }
@@ -459,7 +465,7 @@ pub fn produce_unit<H: Production + ?Sized>(
     let mut adjusted = identity();
     let mut goal_point = [0.0f32; 3];
     let mut goal_position = [0.0f32; 3];
-    let producer = UnitQueries { unit, class };
+    let producer = UnitQueries { unit: UnitHandle::from_u64(unit), class };
     let Some(route) = h.production_route(producer, made, sim_world) else {
         return false;
     };
@@ -502,7 +508,12 @@ pub fn produce_unit<H: Production + ?Sized>(
             return false;
         }
         let created = h.create_for_producer(unit, made, placement, sim_world);
-        h.finish_placement(UnitQueries { unit: created, class: made }, placement, &mut adjusted, sim_world);
+        h.finish_placement(
+            UnitQueries { unit: UnitHandle::from_u64(created), class: made },
+            placement,
+            &mut adjusted,
+            sim_world,
+        );
         created
     } else {
         placement[0][3] = -10000.;
@@ -708,13 +719,13 @@ pub(crate) mod game {
                     let site = ProductionSite::read(world, producer, made);
                     let domains = i64::from(site.domains);
                     if domains & (MOVEMENT_SEA | MOVEMENT_SPACE) == 0 {
-                        let request = site.ground(producer.unit, made, point, face, rings);
+                        let request = site.ground(UnitHandle::opt_u64(producer.unit), made, point, face, rings);
                         return place(world, request, placement);
                     }
                     crate::units::uu_ffi::dock_ship_placement_in(
                         world,
                         point,
-                        (made, producer.unit),
+                        (made, UnitHandle::opt_u64(producer.unit)),
                         (face, domains & MOVEMENT_SEA != 0),
                         placement,
                     )
@@ -746,7 +757,7 @@ pub(crate) mod game {
                 self.records.records(|world| alignment.advance(world, product, placement), sim_world)
             {
                 *adjusted = transform;
-                self.apply_transform(created, adjusted, sim_world);
+                self.apply_transform(UnitHandle::opt_u64(created), adjusted, sim_world);
             }
         }
         fn creation_sound(&mut self, producer: u64, created: u64, sim_world: &mut crate::World) {
@@ -756,14 +767,15 @@ pub(crate) mod game {
             struct LocalCreation(u64);
             impl RecordQuery for LocalCreation {
                 type Value = Option<audio::Cue>;
-                fn resolve(self, world: &crate::World, producer: u64) -> Self::Value {
+                fn resolve(self, world: &crate::World, producer: Option<UnitHandle>) -> Self::Value {
                     let local = crate::units::cu_view::LocalOwnership.resolve(world, producer);
-                    (local.owner == local.viewer.unwrap_or_default())
-                        .then(|| audio::UnitCue::Creation.resolve(world, self.0))
+                    (local.owner == local.viewer)
+                        .then(|| audio::UnitCue::Creation.resolve(world, UnitHandle::from_u64(self.0)))
                 }
             }
-            if let Some(cue) =
-                LocalCreation(created).live_in(self.records.owner, producer, sim_world).filter(|cue| cue.handle != 0)
+            if let Some(cue) = LocalCreation(created)
+                .live_in(self.records.owner, UnitHandle::from_u64(producer), sim_world)
+                .filter(|cue| cue.handle != 0)
             {
                 cue.play(self.records.owner, Playback::DefaultVolume, sim_world);
             }
@@ -771,8 +783,8 @@ pub(crate) mod game {
         fn inherit_build_target(&mut self, created: u64, target: u64, sim_world: &mut crate::World) {
             crate::units::cu_cargo::add_build_target(
                 &mut crate::units::cu_body::game::Game::for_owner(self.records.owner),
-                created,
-                target,
+                UnitHandle::from_u64(created),
+                UnitHandle::from_u64(target),
                 sim_world,
             );
         }
@@ -920,8 +932,8 @@ pub(crate) mod game {
         fn load_aircraft(&mut self, unit: u64, created: u64, sim_world: &mut crate::World) {
             crate::units::cu_cargo::load_cargo(
                 &mut crate::units::cu_body::game::Game::for_owner(self.records.owner),
-                unit,
-                created,
+                UnitHandle::from_u64(unit),
+                UnitHandle::from_u64(created),
                 true,
                 false,
                 sim_world,

@@ -502,10 +502,10 @@ pub enum GatherCycle {
 impl super::step::UnitStep<'_> {
     pub(super) fn gather_timer(mut self, resource: u64, cycle: GatherCycle) {
         use super::dop_records::RecordUpdate;
-        super::goal_split::GatherTime::start(self.world, self.handle, resource);
+        super::goal_split::GatherTime::start(self.world, crate::ids::UnitHandle::opt_u64(self.handle), resource);
         if cycle == GatherCycle::Begin {
             self.drop_path();
-            super::gather::ResetPath(None).apply(self.world, self.handle);
+            super::gather::ResetPath(None).apply(self.world, crate::ids::UnitHandle::opt_u64(self.handle));
             self.halt_goal(6);
         }
     }
@@ -559,11 +559,7 @@ impl crate::units::step::UnitStep<'_> {
             .and_then(|u| u.class_in(self.world))
             .is_some_and(|c| c.tree());
         if tree {
-            crate::astar::cm_world::Regrowth::begin(
-                self.world,
-                crate::ids::UnitHandle::from_u64(resource),
-                crate::ids::UnitHandle::from_u64(self.handle),
-            )
+            crate::astar::cm_world::Regrowth::begin(self.world, crate::ids::UnitHandle::from_u64(resource), self.handle)
         } else {
             None
         }
@@ -574,10 +570,10 @@ impl crate::units::step::UnitStep<'_> {
         if let Some(unit) = self.key.and_then(|id| self.world.units_mut().get_mut(id)) {
             unit.unit.mResourceAmount += 1;
         }
-        let previous = crate::units::cu_records::Query::LastResource.get(self.world, self.handle) as u64;
+        let previous = crate::units::cu_records::LinkedUnit::LastResource.get(self.world, self.handle);
         crate::units::cu_world::LinkChange {
             previous,
-            next: resource,
+            next: crate::ids::UnitHandle::from_u64(resource),
             link: crate::units::cu_records::Link::LastResource,
         }
     }
@@ -606,7 +602,7 @@ impl GatherStep {
         let unit = step.handle;
         let regrowth = match self {
             Self::Adopt(work) => {
-                if let Some(target) = work.apply(step.world, unit) {
+                if let Some(target) = work.apply(step.world, crate::ids::UnitHandle::opt_u64(unit)) {
                     return Some(GatherCall::Turn(target));
                 }
                 step.gather_timer(resource, GatherCycle::Begin);
@@ -838,7 +834,10 @@ mod gathering_tests {
         gatherer.unit.mResourceAmount = 7;
         let (id, handle) = world.units_mut().insert(gatherer, false);
         let change = UnitStep::new(&mut world, handle, false).credit_gatherer(17);
-        assert_eq!((change.previous, change.next), (resource, 17));
+        assert_eq!(
+            (change.previous, change.next),
+            (crate::ids::UnitHandle::from_u64(resource), crate::ids::UnitHandle::from_raw(17))
+        );
         assert!(matches!(change.link, crate::units::cu_records::Link::LastResource));
         let u = world.units().get(id).unwrap();
         assert_eq!(u.unit.mResourceAmount, 8);
@@ -869,7 +868,7 @@ mod gathering_tests {
             assert_eq!(world.units().get(id).unwrap().unit.mResourceAmount, 4);
             if last {
                 let Some(GatherCall::Release(link, release)) = pause else { panic!("missing resource destructor") };
-                assert_eq!(release.unit, previous);
+                assert_eq!(release.unit, crate::ids::UnitHandle::from_u64(previous));
                 let cx = &world.units().get(id).unwrap().complex;
                 assert_eq!(cx.mLastResource, Some(old));
                 assert_eq!(cx.mWorkTimer, 45);

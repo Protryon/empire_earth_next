@@ -19,7 +19,7 @@ fn data_present() -> (bool, String) {
 #[cfg(not(test))]
 mod sys {
 
-    // the platform's (ee_base) and the renderer's (ee_render gx ffi.rs) C entry points
+    // the platform's entry points
     pub(crate) use ee_base::plat_core::path::{data_root, enter_data_root};
     pub(crate) use ee_base::plat_core::time::sleep;
     pub(crate) use ee_base::plat_sys::game_file::is_directory;

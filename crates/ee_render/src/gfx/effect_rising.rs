@@ -192,7 +192,7 @@ pub type VolcanoBuild = fn(
 /// The C++'s answers for an `EEE3DRust`.
 pub struct EeGfxEffect3DHost<'a> {
     pub(super) world: &'a mut ee_sim::World,
-    pub(super) call: &'a crate::gfx::effect_obj::EeGfxEffectAsk,
+    pub(super) call: &'a crate::gfx::effect_obj::EeGfxEffectAsk<'a>,
     /// The effect's unit, or zero if absent or awaiting pointer repair.
     pub unit: crate::gfx::effect_reads::EffectUnit<'a>,
     /// the effect's members the Rust answers read (effect_reads.rs: the graphic objects, tag points and physical
@@ -718,11 +718,16 @@ impl Effect3DHost for EeGfxEffect3DHost<'_> {
         f(&mut self.call.farm.borrow_mut(), self.unit.token.session)
     }
     fn install_farm(&mut self, built: Option<ee_sim::world::unit::BuiltModel>) {
-        ee_sim::geom::farm::install(self.call.owner, self.unit.handle, built, self.world);
+        ee_sim::geom::farm::install(
+            self.call.owner,
+            ee_sim::ids::UnitHandle::opt_u64(self.unit.handle),
+            built,
+            self.world,
+        );
     }
     fn end_farm(&mut self) {
         if let Some(farm) = self.call.farm.borrow_mut().take() {
-            farm.end(ee_sim::ids::UnitHandle::from_u64(self.unit.handle), self.world);
+            farm.end(self.unit.handle, self.world);
         }
     }
     fn ground_point(&mut self, point: &Ge3DPoint) -> Ge3DPoint {
@@ -749,7 +754,7 @@ impl Effect3DHost for EeGfxEffect3DHost<'_> {
         crate::gfx::effect_obj::place(token, ripple, Ge3DPoint::new(x, y, 0.0), self.world);
     }
     fn rain_media(&mut self, r: &mut crate::gfx::effect_state::EeGfxEffectRecord) {
-        crate::gfx::effect_obj::a_rain_media(r.storm.sounds)
+        crate::gfx::effect_obj::a_rain_media(self.unit.token, r.storm.sounds)
     }
     fn rain_sounds(&mut self, r: &crate::gfx::effect_state::EeGfxEffectRecord, start: bool, rumble: i32) {
         (self.rain_sounds)(self.call, r, start, rumble, self.world)

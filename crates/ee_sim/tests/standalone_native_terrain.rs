@@ -9,6 +9,7 @@
 #[path = "support/native_reference.rs"]
 mod native_reference;
 use ee_base::fs::{field_io::FileFieldIo, FsFile, MemoryBuffer};
+use ee_sim::ids::UnitHandle;
 use ee_sim::{
     ai::manifest,
     app::storm::StormSchedule,
@@ -365,7 +366,7 @@ fn chunks(path: &std::path::Path, save: &[u8], catalog: Option<&Catalog>, source
                         let queue = unit.owned_goal_queue(index).unwrap();
                         assert_eq!(queue.timer, saved.timer);
                         assert_eq!(queue.goals.len(), saved.goals.len());
-                        assert_eq!(queue.unit, unit.as_handle());
+                        assert_eq!(queue.unit, UnitHandle::from_u64(unit.as_handle()));
                     }
                 }
             }

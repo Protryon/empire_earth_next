@@ -47,7 +47,11 @@ impl AcceptedUnload {
         }
         let passenger = units.get_by_handle(linked_unit(world, self.cargo)?)?.unit.mComplexUnit?;
         let carrier = units.handle_of(carrier)?;
-        let passenger = Passenger::aboard(world, carrier, units.handle_of(passenger)?)?;
+        let passenger = Passenger::aboard(
+            world,
+            crate::ids::UnitHandle::from_u64(carrier),
+            crate::ids::UnitHandle::from_u64(units.handle_of(passenger)?),
+        )?;
         Some(Unload { transport, carrier, passenger })
     }
 
@@ -87,7 +91,9 @@ impl UnloadPass {
         let source = match self {
             Self::Accepted(input) => {
                 let Unload { transport, carrier, passenger } = input.resolve(world)?;
-                if let Some(plan) = ImmediateUnload::prepare(world, carrier, passenger) {
+                if let Some(plan) =
+                    ImmediateUnload::prepare(world, crate::ids::UnitHandle::from_u64(carrier), passenger)
+                {
                     return Some(UnloadStep::Place { source: transport, carrier, plan });
                 }
                 transport
@@ -117,7 +123,8 @@ impl UnloadStep {
         match self {
             Self::Place { source, carrier, plan } => {
                 let mut game = crate::units::cu_body::game::Game::for_owner(owner);
-                (!plan.run(&mut game, carrier, sim_world)).then_some(UnloadPass::Failed(source))
+                (!plan.run(&mut game, crate::ids::UnitHandle::from_u64(carrier), sim_world))
+                    .then_some(UnloadPass::Failed(source))
             }
             Self::Notify(events, notice) => {
                 notice.deliver(owner, sim_world);
@@ -188,7 +195,11 @@ mod tests {
         assert_eq!(Some(unload.carrier), world.units().handle_of(carrier));
         assert_eq!(
             Some(unload.passenger),
-            Passenger::aboard(&world, unload.carrier, world.units().handle_of(passenger).unwrap())
+            Passenger::aboard(
+                &world,
+                crate::ids::UnitHandle::from_u64(unload.carrier),
+                crate::ids::UnitHandle::from_u64(world.units().handle_of(passenger).unwrap())
+            )
         );
         assert_eq!(Failure::read(&world, unload.transport).unwrap().text, 0);
         let source = world.units_mut().get_mut(transport).unwrap();

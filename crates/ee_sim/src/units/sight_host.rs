@@ -185,11 +185,11 @@ impl SightChange {
             owner,
             |target| {
                 let world = target.world;
-                match self.plan(world, unit)? {
+                match self.plan(world, crate::ids::UnitHandle::from_u64(unit))? {
                     SightPlan::Circle { player, path } => Some(SightDelivery::Circle {
-                        player,
+                        player: PlayerHandle::opt_u64(player),
                         path,
-                        publication: ts::SightPublication.read(world, PlayerHandle::from_u64(player)),
+                        publication: ts::SightPublication.read(world, player),
                     }),
                     SightPlan::Footprint { at, on, remove } => {
                         let (prepared, point) = PreparedSight::complex(world, unit, at)?;

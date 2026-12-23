@@ -291,7 +291,7 @@ fn restored_computer_can_scan_before_collection_without_a_game_driver() {
         use ee_sim::world::group::{Group, GroupKind};
         let player = world.name_player(&mut seat);
         let mut group = |kind| {
-            world.groups_mut().alloc(Group { player: player.raw_u64(), kind, ..Default::default() }).to_raw() as usize
+            world.groups_mut().alloc(Group { player: Some(player), kind, ..Default::default() }).to_raw() as usize
         };
         seat.objects.mActiveGroup = ee_sim::ids::GroupId::from_raw(group(GroupKind::Selected) as u64);
         seat.objects.mSelectedGroup = ee_sim::ids::GroupId::from_raw(group(GroupKind::Selected) as u64);
@@ -489,10 +489,10 @@ fn pending_path_output_precedes_area_rebuild_and_can_retire_the_session() {
         fn store(&self) -> &WorldStore {
             &self.store
         }
-        fn deliver(&self, batch: Vec<ee_sim::world::outputs::Output>) {
+        fn deliver_in(&self, batch: Vec<ee_sim::world::outputs::Output>, world: &mut World) {
             for output in batch {
                 let ee_sim::world::outputs::Output::ProposeReplant { unit_id } = output else { continue };
-                self.store.update(|world| match unit_id.raw() {
+                match unit_id.raw() {
                     // PathUpdate opens the first edit. Queue another notice
                     // for the edit consuming the area interval.
                     1 => world.request_replant(2),
@@ -505,7 +505,7 @@ fn pending_path_output_precedes_area_rebuild_and_can_retire_the_session() {
                         }
                     }
                     _ => unreachable!(),
-                });
+                }
             }
         }
     }
@@ -1031,15 +1031,13 @@ fn pending_output_can_reseed_before_both_tick_and_wind_draws() {
         fn store(&self) -> &WorldStore {
             &self.0
         }
-        fn deliver(&self, batch: Vec<ee_sim::world::outputs::Output>) {
+        fn deliver_in(&self, batch: Vec<ee_sim::world::outputs::Output>, world: &mut World) {
             for output in batch {
                 if let ee_sim::world::outputs::Output::ProposeReplant { unit_id } = output {
-                    self.0.update(|world| {
-                        let saved = world.saved_physics();
-                        assert_eq!(saved.mGameTime, 500);
-                        assert_eq!(saved.mTicksToProcess, u32::from(unit_id.raw() == 123));
-                        world.restore_gameplay_seed(unit_id.raw());
-                    });
+                    let saved = world.saved_physics();
+                    assert_eq!(saved.mGameTime, 500);
+                    assert_eq!(saved.mTicksToProcess, u32::from(unit_id.raw() == 123));
+                    world.restore_gameplay_seed(unit_id.raw());
                 }
             }
         }
@@ -1084,14 +1082,12 @@ fn replacing_the_arena_during_output_cancels_the_pending_draw() {
         fn store(&self) -> &WorldStore {
             &self.0
         }
-        fn deliver(&self, batch: Vec<ee_sim::world::outputs::Output>) {
+        fn deliver_in(&self, batch: Vec<ee_sim::world::outputs::Output>, world: &mut World) {
             for output in batch {
                 if matches!(output, ee_sim::world::outputs::Output::ProposeReplant { .. }) {
-                    self.0.update(|world| {
-                        *world = World::new();
-                        world.restore_gameplay_seed(72);
-                        world.storms.install_manager(1);
-                    });
+                    *world = World::new();
+                    world.restore_gameplay_seed(72);
+                    world.storms.install_manager(1);
                 }
             }
         }
@@ -1211,17 +1207,18 @@ fn a_connected_tick_delivers_its_outputs_in_order() {
             (self as &dyn TickHost).edit(edit)
         }
         fn note(&self, what: &str) {
-            let line = self.store.inspect(|world| {
-                let saved = world.saved_physics();
-                let areas = world.active_area_effects.items.len();
-                format!(
-                    "{what} time {} area {} areas {areas} done {} seed {}",
-                    saved.mGameTime,
-                    saved.mAreaEffectsClock,
-                    saved.mNumTicksDone,
-                    world.gameplay_seed()
-                )
-            });
+            self.store.inspect(|world| self.note_in(world, what));
+        }
+        fn note_in(&self, world: &World, what: &str) {
+            let saved = world.saved_physics();
+            let areas = world.active_area_effects.items.len();
+            let line = format!(
+                "{what} time {} area {} areas {areas} done {} seed {}",
+                saved.mGameTime,
+                saved.mAreaEffectsClock,
+                saved.mNumTicksDone,
+                world.gameplay_seed()
+            );
             self.trace.lock().unwrap().push(line);
         }
     }
@@ -1234,16 +1231,16 @@ fn a_connected_tick_delivers_its_outputs_in_order() {
         fn store(&self) -> &WorldStore {
             &self.store
         }
-        fn deliver(&self, batch: Vec<ee_sim::world::outputs::Output>) {
+        fn deliver_in(&self, batch: Vec<ee_sim::world::outputs::Output>, world: &mut World) {
             for output in batch {
                 let ee_sim::world::outputs::Output::ProposeReplant { unit_id } = output else {
-                    self.note("other");
+                    self.note_in(world, "other");
                     continue;
                 };
-                self.note(&format!("replant {}", unit_id.raw()));
+                self.note_in(world, &format!("replant {}", unit_id.raw()));
                 // A handler edits the World as well. Its notice comes before the rest of this batch.
                 if unit_id.raw() < 100 {
-                    self.edit(|world| world.request_replant(unit_id.raw() + 100));
+                    (self as &dyn GameWorld).update_in(world, |world| world.request_replant(unit_id.raw() + 100));
                 }
             }
         }

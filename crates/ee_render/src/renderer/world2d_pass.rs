@@ -9,7 +9,7 @@ use wgpu::util::DeviceExt;
 use super::frame::{Rect, Rgba};
 use super::sky::scaled_viewport;
 use super::targets::{FrameTargets, DEPTH_FORMAT};
-use super::textures::Textures;
+use super::textures::TextureLibrary;
 use super::world2d::{
     build_line_vertices, build_quad_vertices, build_textured_quad, scissor_rect, World2dAlign, World2dDraws,
     World2dLabel, World2dLine, World2dQuad, World2dVertex, WORLD2D_VERTEX_BYTES,
@@ -229,7 +229,7 @@ impl World2dPass {
     }
 
     /// Draws all recorded in-world 2D primitives; returns the number of GPU draw calls submitted.
-    pub fn draw(&mut self, draws: &World2dDraws, textures: &mut Textures, targets: &FrameTargets<'_>) -> u64 {
+    pub fn draw(&mut self, draws: &World2dDraws, textures: &TextureLibrary, targets: &FrameTargets<'_>) -> u64 {
         if draws.is_empty() {
             return 0;
         }
@@ -313,9 +313,10 @@ impl World2dPass {
         &mut self,
         lines: &[World2dLine],
         viewport: Option<[u32; 4]>,
-        textures: &mut Textures,
+        textures: &TextureLibrary,
         targets: &FrameTargets<'_>,
     ) -> u64 {
+        let views = textures.views(targets.device, targets.queue, lines.iter().map(|l| l.texture));
         let mut calls = 0u64;
         let mut i = 0;
         while i < lines.len() {
@@ -347,8 +348,7 @@ impl World2dPass {
                     targets.device,
                     (targets.color_format, wgpu::PrimitiveTopology::LineList, blend, depth_kind),
                 );
-                let view_owned = tex.and_then(|id| textures.view(targets.device, targets.queue, id));
-                let view = view_owned.unwrap_or_else(|| self.white.as_ref().expect("white initialized"));
+                let view = views.get(tex).unwrap_or_else(|| self.white.as_ref().expect("white initialized"));
                 let bg = self.bind_group(targets.device, view, tex.is_some());
                 let vb = vertex_buffer(targets.device, "world2d lines vb", &verts);
                 let mut encoder = targets.device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());

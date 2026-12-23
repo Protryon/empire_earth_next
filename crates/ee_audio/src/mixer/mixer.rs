@@ -147,6 +147,11 @@ impl SampleData {
         SampleData::new(file, &decoded.pcm, decoded.channels, decoded.rate)
     }
 
+    /// The sample without its audio, for a mixer that only advances: its length still ends its channel.
+    pub fn unheard(&self) -> Arc<SampleData> {
+        Arc::new(SampleData { pcm: Vec::new(), ..*self })
+    }
+
     #[cfg(test)]
     pub(crate) fn tone(frames: u32, channels: u32, rate: u32) -> Arc<SampleData> {
         let pcm = (0..frames * channels).map(|i| (i64::from(i) * 7 % 200 - 100) as f32 / 128.0).collect::<Vec<f32>>();
@@ -914,7 +919,7 @@ mod tests {
         // each call's frames, for both mixers alike
         let (mixed, advanced) = (mixer(), mixer());
         let heard: [Arc<Mutex<Vec<usize>>>; 2] = Default::default();
-        for (m, heard) in [&mixed, &advanced].into_iter().zip(&heard) {
+        for ((m, heard), unheard) in [&mixed, &advanced].into_iter().zip(&heard).zip([false, true]) {
             let heard = Arc::clone(heard);
             m.set_music_source(Some(Box::new(move |frames| {
                 assert!(frames.iter().all(|&v| v == 0.0), "a source adds to silence");
@@ -926,7 +931,9 @@ mod tests {
                 let rate = [11025, 22050, 44100, 48000][c % 4];
                 let pitch = [1.0, 0.937, 1.063, 3.7, 0.01, 0.0, f32::NAN, 1000.0][c / 4];
                 let frames = [1, 7, 480, 4800, 9001][c % 5];
-                bind(m, c, SampleData::tone(frames, 1 + c as u32 % 2, rate), 1.0, 0.0, pitch, c % 3 == 0);
+                let tone = SampleData::tone(frames, 1 + c as u32 % 2, rate);
+                let data = if unheard { tone.unheard() } else { tone };
+                bind(m, c, data, 1.0, 0.0, pitch, c % 3 == 0);
             }
             m.state().channels[5].playing = false;
             m.state().channels[6].data = None;
