@@ -1251,7 +1251,7 @@ fn retired_projectile_and_tree_keep_only_activity_and_resource_references() {
             if complex {
                 let mut commands = Box::<script::Script>::default();
                 commands.actions.insert(kActionDead as i32, Box::new(script::Action::new(kActionDead as u32)));
-                class.links.mAIScript = commands.install(w, b"spent projectile");
+                class.links.mAIScript = Some(commands.install(w, b"spent projectile"));
                 class.links.mPhysicsModel = Some(pm::Kind::Projectile);
             }
             w.unit_classes_mut().insert(id, class);

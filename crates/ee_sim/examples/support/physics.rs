@@ -85,7 +85,7 @@ pub(super) fn worker_definition(world: &mut World, slot: PlayerId) -> (ClassId, 
     class.fields.mTerrainTypes[0] = true;
     class.fields.mMaxVelocity = 0.25;
     class.fields.mInnerCollisionSphere = 0.25;
-    class.links.mAIScript = script.install(world, b"worker");
+    class.links.mAIScript = Some(script.install(world, b"worker"));
     class.links.mPhysicsModel = Some(pm::Kind::Land);
     let mut stats = UnitClassUpgrade::new(Some(id));
     stats.fields.mMaxVelocity = class.fields.mMaxVelocity;
@@ -377,7 +377,7 @@ impl Driver {
         script.actions.insert(action as i32, Box::new(script::Action::new(action)));
         let mut ambient_class = UnitClass::new();
         ambient_class.fields.mCategory = EEUnitCategory::kUnitCategoryAmbient as u32;
-        ambient_class.links.mAIScript = script.install(&mut world, b"ambient");
+        ambient_class.links.mAIScript = Some(script.install(&mut world, b"ambient"));
         let command = script::class_action(&world, &ambient_class, action as i32).unwrap();
         let ambient_id = ClassId::new(4);
         world.unit_classes_mut().insert(ambient_id, ambient_class);

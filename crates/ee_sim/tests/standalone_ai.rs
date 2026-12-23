@@ -3884,7 +3884,7 @@ fn prepare_walker(world: &mut World, worker: u64) {
     let movement = script.install(world, b"worker");
     let row = world.unit_classes_mut().get_mut(ee_sim::ids::ClassId::new(17)).unwrap();
     row.fields.mInnerCollisionSphere = 0.25;
-    row.links.mAIScript = movement;
+    row.links.mAIScript = Some(movement);
     row.links.mPhysicsModel = Some(pm::Kind::Land);
     let unit = world.units_mut().get_by_handle_mut(worker).unwrap();
     unit.complex.mCurrentPhysicsAction = 3;
@@ -4327,7 +4327,7 @@ fn install_worker_action(world: &mut World, condition: &[u8], action: &[u8]) {
     script::link(&mut script);
     let board = script.install(world, action);
     let row = world.unit_classes_mut().get_mut(ClassId::new(17)).unwrap();
-    row.links.mAIScript = board;
+    row.links.mAIScript = Some(board);
     row.links.mPhysicsModel = Some(pm::Kind::Land);
 }
 
@@ -4383,7 +4383,7 @@ fn installed_transport_round_trip_releases_and_reinstalls_the_passenger_tile() {
         script.actions.insert(start, Box::new(approach));
         script::link(&mut script);
         let drive = script.install(world, b"drive");
-        world.unit_classes_mut().get_mut(ClassId::new(52)).unwrap().links.mAIScript = drive;
+        world.unit_classes_mut().get_mut(ClassId::new(52)).unwrap().links.mAIScript = Some(drive);
         place_actor(world, worker, [7, 8]);
         place_actor(world, carrier, [8, 8]);
         world.set_standalone_rate(10, 1.);

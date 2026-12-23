@@ -14,8 +14,8 @@
 //! ignored, a single-event trigger replacing (or, with no actions, removing) the action's trigger on that event. The
 //! name tables keep the first registration of a name and of an id (`std::map::insert`): two triggers share 12007.
 
+use crate::ids::AiScriptHandle;
 use crate::ids::{ActionHandle, KeyIssuer};
-use crate::world::unit_class_fields::AiScriptHandle;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -480,15 +480,14 @@ impl Scripts {
 
 #[cfg(test)]
 pub(super) fn get_script(name: &[u8], source: &mut (impl ScriptSource + ?Sized)) -> AiScriptHandle {
-    let publish = |loaded| {
-        crate::world::game_hooks::with_world_mut(|w| Some(w.scripts.get_or_publish(name, loaded)?.0.raw() as u64))
-    };
+    let publish =
+        |loaded| crate::world::game_hooks::with_world_mut(|w| Some(w.scripts.get_or_publish(name, loaded)?.0));
     publish(None).unwrap_or_else(|| publish(Some(prepare_script(name, source))).unwrap())
 }
 
 /// Read the script of a class already resolved in this world.
 pub fn class_action(world: &crate::World, class: &crate::world::UnitClass, id: i32) -> Option<ActionHandle> {
-    find_action_in(&world.scripts, class.links.mAIScript, id)
+    find_action_in(&world.scripts, class.links.mAIScript?, id)
 }
 
 /// Register a leaf command with the same world that will execute the test unit.
@@ -507,9 +506,6 @@ pub(super) fn find_action(script: AiScriptHandle, id: i32) -> Option<ActionHandl
 }
 
 fn find_action_in(scripts: &Scripts, script: AiScriptHandle, id: i32) -> Option<ActionHandle> {
-    if script.is_null() {
-        return None;
-    }
     scripts.by_name.values().find(|s| s.key == script).and_then(|s| s.script.actions.get(&id)).and_then(|a| a.handle())
 }
 
@@ -792,7 +788,7 @@ mod tests {
         assert_eq!(class_action(&owner, &class, ACTION_IDLE), None);
         let name = b"world-owned action";
         let (key, script) = owner.scripts.get_or_publish(name, Some(prepare_script(name, &mut Files(vec![])))).unwrap();
-        class.links.mAIScript = key;
+        class.links.mAIScript = Some(key);
         let idle = script.actions[&ACTION_IDLE].handle();
         assert_eq!(class_action(&owner, &class, ACTION_IDLE), idle);
         assert_eq!(class_action(&crate::World::new(), &class, ACTION_IDLE), None);

@@ -32,7 +32,7 @@ fn definitions_after(serial: u32, name: &[u8], kind: u32, trigger: bool) -> Worl
     script.actions.insert(kind as i32, action);
     let mut class = UnitClass::new();
     class.fields.mCategory = EEUnitCategory::kUnitCategoryAmbient as u32;
-    class.links.mAIScript = script.install(&mut world, name);
+    class.links.mAIScript = Some(script.install(&mut world, name));
     world.unit_classes_mut().insert(CLASS, class);
     world
 }
@@ -154,7 +154,7 @@ fn linked_class_commands_rebind_pose_and_reject_changed_branches() {
             class.fields.mIsComplex = 1;
             class.fields.mCategory = category as u32;
             class.fields.mDomains = domain;
-            class.links.mAIScript = script;
+            class.links.mAIScript = Some(script);
             if let Some(model) = model {
                 class.links.mPhysicsModel = Some(model);
             }

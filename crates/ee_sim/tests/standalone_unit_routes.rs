@@ -184,7 +184,7 @@ fn worker_content(world: &mut World, arrival: bool) {
     let class = world.unit_classes_mut().get_mut(ClassId::new(18)).unwrap();
     class.fields.mCategory = EEUnitCategory::kUnitCategoryLandCitizen as u32;
     class.fields.mDomains = EE_MOVEMENT_LAND;
-    class.links.mAIScript = installed;
+    class.links.mAIScript = Some(installed);
     class.links.mPhysicsModel = Some(pm::Kind::Land);
 }
 
@@ -1684,7 +1684,7 @@ fn active_unload_restores_its_carrier_command_and_picked_tiles_without_repeating
         carrier.fields.mCategory = EEUnitCategory::kUnitCategoryLandTransport as u32;
         carrier.fields.mUnloadRange = 3.5;
         carrier.fields.mDomains = EE_MOVEMENT_LAND;
-        carrier.links.mAIScript = installed;
+        carrier.links.mAIScript = Some(installed);
         carrier.links.mPhysicsModel = Some(pm::Kind::Land);
     }
     let (mut world, [carrier, _, _]) = loaded_fortress();

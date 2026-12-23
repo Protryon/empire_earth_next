@@ -182,7 +182,7 @@ pub(crate) fn fixture_with_category(category: u32, sim_world: &mut crate::World)
         let name = b"unit view idle";
         sources.insert(name, vec![]).unwrap();
         let mut class = UnitClass::new();
-        class.links.mAIScript = sources.prepare(name).unwrap().install(w, name);
+        class.links.mAIScript = Some(sources.prepare(name).unwrap().install(w, name));
         (w.register_upgrade(stats).raw(), crate::units::script::class_action(w, &class, 5000))
     });
     f.stats = stats_addr as u64;

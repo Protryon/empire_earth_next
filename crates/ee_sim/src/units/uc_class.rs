@@ -272,7 +272,7 @@ impl Pending<'_> {
             let Some((key, script)) = world.scripts.get_or_publish(self.name.as_bytes(), loaded) else {
                 return Some(self);
             };
-            self.links.mAIScript = key;
+            self.links.mAIScript = Some(key);
             has_patrol_action = crate::units::unit_class_fields::has_patrol_action(script);
         }
         let tech = world.tech();

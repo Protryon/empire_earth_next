@@ -1007,7 +1007,7 @@ fn play(recorded: bool, changes: bool, turn: &Turn) -> (usize, String) {
         (turn.class)(&mut kind);
         let mut commands = Box::<script::Script>::default();
         commands.actions.insert(action as i32, Box::new(script::Action::new(action as u32)));
-        kind.links.mAIScript = commands.install(world, b"turn");
+        kind.links.mAIScript = Some(commands.install(world, b"turn"));
         let command = script::class_action(world, &kind, action as i32);
         world.unit_classes_mut().insert(class, kind);
         active_set_list_in(world, StepList::Update, &AMBIENT);

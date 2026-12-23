@@ -428,6 +428,8 @@ define_opaque_handle! {
     UnitClassHandle = UnitClass;
     /// Non-zero handle to a player's unit-class upgrade record (`UnitClassUpgrade`).
     StatsHandle = Upgrade;
+    /// A class's script of unit commands (`EEUnitAction::GetScript`).
+    AiScriptHandle = Script;
     /// Non-zero handle to a unit's active script action (`EEUnitAction`).
     ActionHandle = ScriptAction;
     /// Retained effect in a unit or manager list.

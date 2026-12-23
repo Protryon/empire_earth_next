@@ -85,8 +85,8 @@ mod upgrade_level_tests {
         assert!(world.class(ClassId::new(0)).is_none());
         batch.resume(pending, Box::default());
         assert!(batch.apply_in(&mut world).is_none());
-        let script = |i| world.class(ClassId::new(i)).unwrap().links.mAIScript.raw();
-        assert_ne!(script(0), 0);
+        let script = |i| world.class(ClassId::new(i)).unwrap().links.mAIScript;
+        assert!(script(0).is_some());
         assert_eq!(script(0), script(1));
     }
 

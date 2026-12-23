@@ -3006,7 +3006,7 @@ fn patrol_checkpoint(category: ee_sim::unit_ids::EEUnitCategory) {
         script::link(&mut movement);
         let installed = movement.install(w, b"scenario patrol");
         let links = &mut w.class_mut(class).unwrap().links;
-        links.mAIScript = installed;
+        links.mAIScript = Some(installed);
         let kind = if naval { pm::Kind::Naval } else { pm::Kind::Land };
         links.mPhysicsModel = Some(kind);
     };

@@ -691,7 +691,7 @@ fn exploration_group_and_member_keep_independent_searches_and_script_ownership()
         let class = world.unit_classes_mut().get_mut(CLASS).unwrap();
         class.fields.mCategory = EEUnitCategory::kUnitCategoryLandCitizen as u32;
         class.fields.mDomains = EE_MOVEMENT_LAND;
-        class.links.mAIScript = installed;
+        class.links.mAIScript = Some(installed);
         class.links.mPhysicsModel = Some(pm::Kind::Land);
         world
     }

@@ -8,7 +8,9 @@
 
 #![allow(non_snake_case)]
 
-use crate::ids::{BehaviorId, ButtonHandle, ClassId, GraphicObjectHandle, SoundObjectHandle, UpgradeDataHandle};
+use crate::ids::{
+    AiScriptHandle, BehaviorId, ButtonHandle, ClassId, GraphicObjectHandle, SoundObjectHandle, UpgradeDataHandle,
+};
 use crate::world::graphic_effects::GraphicEffectId;
 
 /// `EEUnitClass`'s plain members (ee/EEUnit.h), in the class's order.
@@ -196,53 +198,6 @@ pub struct EeUnitsUnitClassFields {
     pub mIsLandBuildingClass: bool,
 }
 
-macro_rules! define_opaque_handle {
-    ($($(#[$meta:meta])* $name:ident;)*) => {
-        $(
-            $(#[$meta])*
-            #[repr(transparent)]
-            #[derive(Copy, Clone, Debug, Default, PartialEq, Eq, Hash)]
-            pub struct $name(usize);
-
-            impl $name {
-                /// Null / absent handle.
-                pub const NONE: Self = Self(0);
-
-                /// Returns `true` when this handle is null (`0`).
-                #[inline]
-                pub const fn is_null(self) -> bool {
-                    self.0 == 0
-                }
-
-                /// Returns the raw `usize` address/handle value (`0` for null).
-                #[inline]
-                pub const fn raw(self) -> usize {
-                    self.0
-                }
-
-                /// Wraps a raw `usize` address/handle value (`0` for null).
-                #[inline]
-                pub const fn from_raw(raw: usize) -> Self {
-                    Self(raw)
-                }
-            }
-        )*
-    };
-}
-
-define_opaque_handle! {
-    /// Opaque handle to a class's AI script (`EEUnitAction::GetScript`).
-    AiScriptHandle;
-}
-
-impl crate::ids::IssuedKey for AiScriptHandle {
-    const KIND: crate::ids::KeyKind = crate::ids::KeyKind::Script;
-
-    fn from_issued(value: core::num::NonZeroUsize) -> Self {
-        Self(value.get())
-    }
-}
-
 /// `EEUnitClass`'s handle and ID members (units round 11; were C++ members of ee/EEUnit.h), the third base of
 /// `class EEUnitClass : public UReferenceCounter, public EeUnitsUnitClassFields, public EeUnitsUnitClassLinks`, in
 /// the original's member order (+0x060 `mAIScript` .. +0x118 `mBehavior`). A record of its own: `fill` writes the
@@ -252,7 +207,7 @@ impl crate::ids::IssuedKey for AiScriptHandle {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeUnitsUnitClassLinks {
     /// the class's AI script (EEUnitAction::GetScript of its name: a Rust script's handle)
-    pub mAIScript: AiScriptHandle,
+    pub mAIScript: Option<AiScriptHandle>,
     pub mAttachedEffect: Option<GraphicEffectId>,
     pub mDeathEffect: Option<GraphicEffectId>,
     pub mDamageEffect: Option<GraphicEffectId>,
