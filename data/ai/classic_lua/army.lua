@@ -4761,7 +4761,7 @@ function M.step(view, memory)
     -- instruction budget)
     a.step_max = GROUPS_A_STEP
     a.step_used_k = GROUPS_USED_K
-    G.step(view, a, U.tree_work(view))
+    G.step(view, a, U.tree_work(view), view.era >= ERA.copper and not memory.t.deathmatch)
     if tactics then
         local all = G.all(a)
         -- JUDGE's way home: a retreat (lib.groups: a forced move, then a defence there), the attack mission over (the
