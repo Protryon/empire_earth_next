@@ -1036,7 +1036,7 @@ mod tests {
         assert_eq!(next(), Work::Dialog);
         write_world(|w| {
             assert_eq!(w.scenario().manager(id).unwrap().fields.mTime, 0.);
-            let player = w.player_by_handle_mut(fixture.player_addr as u64).unwrap();
+            let player = w.player_by_handle_mut(crate::ids::PlayerHandle::from_raw(fixture.player_addr)).unwrap();
             player.kind.mKind = crate::units::player_kind::EeUnitsPlayerKindTag::Human;
             player.rts.mObserverMode = false;
         });

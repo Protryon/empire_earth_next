@@ -30,7 +30,7 @@ pub(crate) fn exchange_in(world: &mut crate::World, sender: Option<PlayerHandle>
     for _ in 0..count {
         // The original price calculation receives the seller flag even
         // though the price helper calls this argument "buy".
-        let price = player_trade_price_in(world, PlayerHandle::opt_raw(sender), resource, sell != 0);
+        let price = player_trade_price_in(world, sender, resource, sell != 0);
         let have = world
             .player_by_handle(sender)
             .and_then(|p| p.saved.mResourceCaps.get(payment as usize))

@@ -1583,7 +1583,8 @@ impl SavedHerd {
         let mut fields = world.areas().herd_fields(handle).cloned().unwrap_or_default();
         let unit = |id, missing| crate::units::ffi::resolve_unit_in(world, id).map_or(missing, |u| u.rts.mUnitID);
         fields.mAnimal = world.data().animal_fields(fields.mAnimal).unwrap_or_default().mAnimalID as u32 as u64;
-        fields.mPlayer = world.player_by_handle(fields.mPlayer).map_or(0, |p| p.raw_id() as u64);
+        fields.mPlayer =
+            world.player_by_handle(PlayerHandle::from_u64(fields.mPlayer)).map_or(0, |p| p.raw_id() as u64);
         fields.mLeader = unit(fields.mLeader, NO_UNIT);
         fields.mTarget = unit(fields.mTarget, NO_UNIT);
         for id in &mut fields.mLists.units {

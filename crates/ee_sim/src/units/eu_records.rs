@@ -29,9 +29,9 @@ impl UnitEdit {
     pub(in crate::units) fn apply_in(self, w: &mut crate::World, unit: impl Into<rec::UnitRef>) {
         // Stage the new owner before assigning the slot, even during a reload.
         let owner = if let Self::Player(Some(handle)) = self {
-            w.player_id_of_addr(handle.raw()).or_else(|| {
+            w.player_id_of_addr(handle).or_else(|| {
                 let id = w.player_by_handle(handle)?.player_id()?;
-                w.stage_player(id, handle.raw());
+                w.stage_player(id, handle);
                 Some(id)
             })
         } else {
@@ -276,13 +276,7 @@ mod eu_world_tests {
         SurvivedHit(1).apply_in(&mut world_b, unit_b);
         assert_eq!(world_a.units().get(id_a).unwrap().complex.mFlightTime, 0);
         assert_eq!(world_b.units().get(id_b).unwrap().complex.mFlightTime, 500);
-        assert_eq!(
-            rec::player_handle_in(&world_a, world_a.units().get(id_a).unwrap().rts.mPlayer),
-            player_handle_a.raw_u64()
-        );
-        assert_eq!(
-            rec::player_handle_in(&world_b, world_b.units().get(id_b).unwrap().rts.mPlayer),
-            player_handle_b.raw_u64()
-        );
+        assert_eq!(rec::player_key_in(&world_a, world_a.units().get(id_a).unwrap().rts.mPlayer), Some(player_handle_a));
+        assert_eq!(rec::player_key_in(&world_b, world_b.units().get(id_b).unwrap().rts.mPlayer), Some(player_handle_b));
     }
 }
