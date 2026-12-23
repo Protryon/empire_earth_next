@@ -1138,7 +1138,7 @@ impl RecordQuery for CamouflageSet {
             return 0;
         }
         let index = world.tech().civ.power(power).map_or(0, |r| r.mUnitSet as u32 as usize);
-        crate::app::unit_sets::set_handle_in(world, index)
+        crate::ids::UnitSetHandle::opt_u64(crate::app::unit_sets::set_handle_in(world, index))
     }
 
     #[cfg(test)]

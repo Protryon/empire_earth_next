@@ -278,7 +278,7 @@ fn swaps_transfer_holders_and_flags_after_camera_before_effects() {
     mark(active.units_mut(), old, 0x20, true);
     active.contagions.helpers.push(helper);
 
-    let pair = active.begin_unit_swap(old.raw_u64(), new.raw_u64());
+    let pair = active.begin_unit_swap(old, new);
     assert_eq!(active.take_outputs().unwrap(), [Output::SwapCamera(pair)]);
     assert_eq!(active.contagions.helper(1).unwrap().units, [old]);
     assert_eq!(active.units().holders(a), Some(2));
@@ -290,10 +290,10 @@ fn swaps_transfer_holders_and_flags_after_camera_before_effects() {
     assert_eq!(active.units().get(a).unwrap().complex.mCalamityFlags, 0x80);
     assert_eq!(active.units().get(b).unwrap().complex.mCalamityFlags, 0xa0);
 
-    let pair = active.begin_unit_swap(old.raw_u64(), dead.raw_u64());
+    let pair = active.begin_unit_swap(old, dead);
     active.finish_unit_swap(pair, None);
     assert_eq!(active.contagions.helper(1).unwrap().units, [new]);
-    let pair = active.begin_unit_swap(new.raw_u64(), dead.raw_u64());
+    let pair = active.begin_unit_swap(new, dead);
     active.finish_unit_swap(pair, None);
     assert!(active.contagions.helper(1).unwrap().units.is_empty());
     assert_eq!(active.units().holders(b), Some(1));

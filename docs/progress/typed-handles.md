@@ -186,9 +186,9 @@ The groups and the selection:
 - `refresh_terrain_visibility` (`world.rs`, twice), `remove_ally` (`persist_save.rs`) and `Departure::record` (`world.rs`): nothing to change.
 - `player_clear`, `flare` (`sim_host.rs`), `notify_loaded`, `kill_all`, `restart_towns_in`, `restore_patrols`, `kill_stranded_units`, `player_alloc::delete`, `load_player`, `add_pending` (`editor_whole_ffi.rs`) and `update_population_limit`: the old code already tested for 0 before the call.
 
-## Outside units/: cp/ and tech/
+## Outside units/: cp/, tech/, scenario/, netmsg/, ai/ and app/
 
-Lane `rust-handles1`, base `942f1ee738`. The computer player's herds, towns, resource centres and units, and in `tech/` the calamity casts, classes and contagions, the area effects' units and the tech tree's nodes. New handles in `ids.rs`: `CenterHandle`, `CastHandle`, `CalamityClassHandle` and `ContagionFunctorHandle`. Tech nodes are `Option<TechNodeId>` instead of the packed key. `units/` still takes integers in most places and converts at the call.
+Lane `rust-handles1`, base `942f1ee738`. The computer player's herds, towns, resource centres and units, and in `tech/` the calamity casts, classes and contagions, the area effects' units and the tech tree's nodes. New handles in `ids.rs`: `CenterHandle`, `CastHandle`, `CalamityClassHandle` and `ContagionFunctorHandle`, and `UnitSetHandle` for a unit set's index plus one. Tech nodes are `Option<TechNodeId>` instead of the packed key. `units/` still takes integers in most places and converts at the call.
 
 Counts of parameters and fields named like a unit, player, group, area, class or another record but typed `u64` or `usize`. Run `census.sh DIR` with this content:
 
@@ -201,8 +201,14 @@ grep -rnP "\b$N: *&?(mut )?(\[|Vec<|Option<|&\[|Box<|HashMap<|BTreeMap<|BTreeSet
 | --- | ---: | ---: |
 | `cp/` | 162 | 2 |
 | `tech/` | 167 | 3 |
+| `scenario/` | 85 | 11 |
+| `netmsg/` | 69 | 1 |
+| `ai/` | 27 | 5 |
+| `app/` | 24 | 1 |
 
-Four of the six are in test code. The other two hold integers that `units/` passes in.
+What is left there is not a handle: slot numbers, counts and masks of players, the number of a saved group, an area's packed fields, and plain numbers in tests.
+
+A network message keeps its bytes. Its readers and writers still use the 32-bit ids of the wire. Only what a message became after the lookup changed its type.
 
 ### Declared changes: calls without a unit, town or herd
 
@@ -214,6 +220,9 @@ Four of the six are in test code. The other two hold integers that `units/` pass
 | `order_common` in `ai/next_host.rs` for a zero unit | Every step found nothing | Returns first |
 | A calamity's drop or meteor, when the creation of its unit gave 0 | Flushed the (empty) output, then returned | Returns first |
 | An area effect for a zero unit (`AreaLinks::clear_unit`, `select`, `install_generated`) | A panic, or a load followed by a release | Does nothing |
+| A scenario effect's graphic or area refresh for a unit that is gone | Asked for the media of unit 0, which made nothing | Asks for nothing |
+| A Lua AI's resource centre with a unit that no longer resolves | Listed it as 0 | Leaves it out |
+| A damage notice to a Lua AI about unit 0 | Was queued, then found no unit | Is not queued |
 
 ## Traps
 

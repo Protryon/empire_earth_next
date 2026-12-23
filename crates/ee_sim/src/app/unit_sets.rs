@@ -4,6 +4,7 @@
 //! builder, the tech tree and the scenario editor ask. The C++ classes are inline readers (ee/EEUnitSetManager.h): an
 //! `EEUnitSet*` is this module's set, boxed (its address is stable until the table is cleared).
 
+use crate::ids::UnitSetHandle;
 use crate::world::unit_class::UnitClassTable;
 use std::collections::BTreeSet;
 
@@ -299,27 +300,20 @@ pub fn count_in(w: &crate::World) -> usize {
     w.unit_classes().unit_sets.sets.len()
 }
 
-/// A live slot has an ID of index + 1, never the set address. Zero denotes no set.
-pub fn set_handle_in(w: &crate::World, index: usize) -> u64 {
-    match w.unit_classes().unit_sets.sets.get(index) {
-        Some(Some(_)) => index as u64 + 1,
-        _ => 0,
-    }
+/// A live slot has a handle of index + 1, never the set address.
+pub fn set_handle_in(w: &crate::World, index: usize) -> Option<UnitSetHandle> {
+    w.unit_classes().unit_sets.sets.get(index)?.as_ref()?;
+    UnitSetHandle::from_raw(index + 1)
 }
 
-/// The table index of a [`set_handle_in`] (None for 0).
-fn handle_index(handle: u64) -> Option<usize> {
-    (handle as usize).checked_sub(1)
-}
-
-/// Check a set handle in the supplied world. The null handle contains no units.
-pub fn contains_handle_in(w: &crate::World, handle: u64, unit_type: u32) -> bool {
-    handle_index(handle).is_some_and(|index| contains_in(w, index, unit_type))
+/// Check a set handle in the supplied world. No set contains no units.
+pub fn contains_handle_in(w: &crate::World, handle: Option<UnitSetHandle>, unit_type: u32) -> bool {
+    handle.is_some_and(|set| contains_in(w, set.raw() - 1, unit_type))
 }
 
 /// The next member of a live set in this world, or zero at the end.
-pub fn next_in_handle_in(w: &crate::World, handle: u64, after: u32) -> u32 {
-    handle_index(handle).map_or(0, |index| next_type_in(w, index, after))
+pub fn next_in_handle_in(w: &crate::World, handle: UnitSetHandle, after: u32) -> u32 {
+    next_type_in(w, handle.raw() - 1, after)
 }
 
 /// Whether the slot is visible in the editor.
@@ -569,10 +563,10 @@ mod tests {
         replace_records(&[record(1, &[], &[12, 14], 0, 0), record(0, &[], &[], 0, 0), record(3, &[], &[13], 0, 0)]);
         assert_eq!(crate::world::game_hooks::with_world(count_in), 3);
         let s = crate::world::game_hooks::with_world(|w| {
-            assert_eq!((set_handle_in(w, 1), set_handle_in(w, 7)), (0, 0));
+            assert_eq!((set_handle_in(w, 1), set_handle_in(w, 7)), (None, None));
             let s = set_handle_in(w, 0);
-            assert_eq!(s, 1, "an id, not an address");
-            assert!(contains_handle_in(w, s, 12) && !contains_handle_in(w, s, 13) && !contains_handle_in(w, 0, 12));
+            assert_eq!(s, UnitSetHandle::from_raw(1), "an id, not an address");
+            assert!(contains_handle_in(w, s, 12) && !contains_handle_in(w, s, 13) && !contains_handle_in(w, None, 12));
             assert_eq!(unit_types_in(w, 0), [12, 14]);
             assert!(unit_types_in(w, 1).is_empty());
             s
@@ -584,9 +578,9 @@ mod tests {
         row.mShowInEditor = 1;
         load_db_record_in(&mut w, &row);
         link_in(&mut w);
-        assert_eq!(next_in_handle_in(&w, s, 0), 12);
-        assert_eq!(next_in_handle_in(&w, s, 12), 14);
-        assert_eq!(next_in_handle_in(&w, s, 14), 0);
+        assert_eq!(next_in_handle_in(&w, s.unwrap(), 0), 12);
+        assert_eq!(next_in_handle_in(&w, s.unwrap(), 12), 14);
+        assert_eq!(next_in_handle_in(&w, s.unwrap(), 14), 0);
         assert_eq!(set_name_in(&w, 0).as_deref(), Some(&b"set\0"[..]));
         assert_eq!(set_name_in(&w, 1), None);
         assert_eq!(editor_sets_in(&w), vec![(2, b"set".to_vec())]);

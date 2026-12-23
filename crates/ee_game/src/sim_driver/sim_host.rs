@@ -921,7 +921,7 @@ pub(super) fn capture_minute(
         crate::app::world_capture::ee_app_capture_minimap_snapshot(recording, map.layers());
     }
     let token = ee_sim::world::WorldRead::for_outputs(sim_world);
-    ee_sim::app::sight_capture::whole(&token, Some(recording), SIGHT_SNAPSHOT, 0, sim_world, |_| {});
+    ee_sim::app::sight_capture::whole(&token, Some(recording), SIGHT_SNAPSHOT, None, sim_world, |_| {});
 }
 
 /// One automatic dismissal per communications tick, using the same ordered

@@ -1,6 +1,6 @@
 //! Unit orders issued during scenario tasks. Each effect run owns its pending
 //! load and rejected lists. Unit IDs are resolved again after callbacks.
-use crate::ids::GoalId;
+use crate::ids::{GoalId, UnitHandle};
 use crate::scenario::effect_types::LoadKind;
 use crate::unit_ids::EEUnitActionID::kActionPrepareToMove;
 
@@ -145,7 +145,7 @@ fn matching_goal(kind: LoadKind, current: Option<(u8, GoalId)>) -> Option<GoalId
 enum LoadStep {
     Empty,
     Goal {
-        container: u64,
+        container: Option<UnitHandle>,
         reuse: Option<GoalId>,
     },
     #[cfg(not(test))]
@@ -184,7 +184,7 @@ impl LoadStep {
                 if !carrier.effect().is_some_and(|u| u.transport) {
                     return Self::NotTransport;
                 }
-                let note = carrier.filter_transport(state.task_group().to_raw(), state.lists());
+                let note = carrier.filter_transport(state.task_group(), state.lists());
                 if note.is_on() {
                     return Self::Capture(note);
                 }
@@ -329,7 +329,14 @@ mod live {
                 return LoadPreparation::Reused;
             }
             let mut load = std::mem::take(&mut state.lists().load);
-            let goal = goal_calls::new_load_in(owner, load_kind(kind), true, container, &mut load, sim_world);
+            let goal = goal_calls::new_load_in(
+                owner,
+                load_kind(kind),
+                true,
+                UnitHandle::opt_u64(container),
+                &mut load,
+                sim_world,
+            );
             let state = self.ctx.run_state_mut().expect("effect run");
             state.lists().load = load;
             state.mGoal = Some(goal);
@@ -477,7 +484,7 @@ mod tests {
         };
         assert!(matches!(prepare(&mut state), LoadStep::Empty));
         state.lists().load.push(7);
-        assert!(matches!(prepare(&mut state), LoadStep::Goal { container: 0, reuse: None }));
+        assert!(matches!(prepare(&mut state), LoadStep::Goal { container: None, reuse: None }));
         assert_eq!(state.lists().load, [7]);
         assert_eq!(state.lists().rejected, [9]);
     }

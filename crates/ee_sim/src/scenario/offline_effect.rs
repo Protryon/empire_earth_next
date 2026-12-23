@@ -442,7 +442,7 @@ fn check_placement(
             || class.handle.is_none()
             || class.functor.is_none()
             || !crate::units::rec::standalone_orders(world)
-            || crate::app::unit_sets::set_handle_in(world, class.unit_set as usize) == 0
+            || crate::app::unit_sets::set_handle_in(world, class.unit_set as usize).is_none()
             || (class.kind == kind::LEPROSY && world.map().and_then(|map| map.unit_regions_ref()).is_none())
         {
             return Err(unsupported);

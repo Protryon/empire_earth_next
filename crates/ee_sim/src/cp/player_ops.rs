@@ -74,11 +74,11 @@ pub(super) fn building_centers(world: &crate::World, player: PlayerHandle) -> Ve
 pub(super) fn next_drop_site(
     world: &crate::World,
     player: PlayerHandle,
-    pairs: &[(u64, u64)],
+    pairs: &[(UnitHandle, UnitHandle)],
     remaining: &mut std::ops::Range<usize>,
 ) -> Option<(UnitHandle, Vec<CenterHandle>)> {
     remaining.find_map(|i| {
-        let new = UnitHandle::from_u64(pairs[i].1)?;
+        let new = pairs[i].1;
         super::read_unit_in(world, new, |w, u| u.class_in(w).is_some_and(|c| c.unit_class().fields.is_drop_site()))
             .unwrap_or(false)
             .then(|| (new, building_centers(world, player)))
@@ -1014,7 +1014,8 @@ mod tests {
         w.units_mut().get_mut(id).unwrap().unit.mUnitClass = Some(class);
         let (other, b) = w.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), false);
         w.units_mut().get_mut(other).unwrap().rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_UNIT;
-        let pairs = [(1, 0), (2, a.raw_u64()), (3, a.raw_u64()), (4, b.raw_u64()), (4, b.raw_u64())];
+        let gone = UnitHandle::fixture(usize::MAX);
+        let pairs = [(gone, gone), (gone, a), (gone, a), (gone, b), (gone, b)];
         let mut cp = Box::new(crate::world::Player::new_computer());
         let mut lists = Box::<crate::cp::lists::EeCpLists>::default();
         lists.list_center(crate::cp::lists::new_center(), false);

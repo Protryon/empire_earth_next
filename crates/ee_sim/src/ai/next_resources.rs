@@ -2,13 +2,14 @@
 //! uses one borrowed world, including temporary mappings during reload.
 use super::CpHandle;
 use crate::cp::lists::{EeCpDangerZone, EeCpLists};
+use crate::ids::UnitHandle;
 use crate::units::ffi::UnitLookup;
 use crate::World;
 
 pub(super) struct Center {
-    pub main: u64,
+    pub main: Option<UnitHandle>,
     pub active: bool,
-    pub units: Vec<u64>,
+    pub units: Vec<UnitHandle>,
 }
 
 impl CpHandle {
@@ -30,11 +31,11 @@ impl CpHandle {
     }
 
     pub(super) fn centers(self, world: &World) -> impl ExactSizeIterator<Item = Center> + '_ {
-        let resolve = move |&id: &u32| UnitLookup::Live.resolve_in(world, id) as u64;
+        let resolve = move |&id: &u32| UnitHandle::from_raw(UnitLookup::Live.resolve_in(world, id));
         self.lists(world).centers.iter().map(move |c| Center {
             main: resolve(&c.main),
             active: c.active,
-            units: c.units.iter().map(resolve).collect(),
+            units: c.units.iter().filter_map(resolve).collect(),
         })
     }
 
@@ -106,11 +107,11 @@ mod tests {
         let (second, b) = setup(200);
         let center = a.centers(&first).next().unwrap();
         assert!(center.active);
-        assert_eq!(center.main, 100);
-        assert_eq!(center.units, [101, 0, 100]);
+        assert_eq!(center.main, Some(UnitHandle::fixture(100)));
+        assert_eq!(center.units, [101, 100].map(UnitHandle::fixture));
         first.unit_ids.unregister(9, 101);
-        assert_eq!(a.centers(&first).next().unwrap().units, [0, 0, 100]);
-        assert_eq!(b.centers(&second).next().unwrap().units, [201, 0, 200]);
+        assert_eq!(a.centers(&first).next().unwrap().units, [100].map(UnitHandle::fixture));
+        assert_eq!(b.centers(&second).next().unwrap().units, [201, 200].map(UnitHandle::fixture));
     }
 
     #[test]

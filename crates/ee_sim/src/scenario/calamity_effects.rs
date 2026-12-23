@@ -21,18 +21,18 @@ pub enum ImmediateCast {
 
 #[derive(Default)]
 pub(super) struct AreaScan {
-    occupants: std::vec::IntoIter<u64>,
-    seen: std::collections::BTreeSet<u64>,
+    occupants: std::vec::IntoIter<UnitHandle>,
+    seen: std::collections::BTreeSet<UnitHandle>,
 }
 
 impl AreaScan {
     fn next(
         &mut self,
         tiles: &mut impl Iterator<Item = (i32, i32)>,
-        mut occupants: impl FnMut(i32, i32) -> Vec<u64>,
-    ) -> Option<u64> {
+        mut occupants: impl FnMut(i32, i32) -> Vec<UnitHandle>,
+    ) -> Option<UnitHandle> {
         loop {
-            if let Some(unit) = self.occupants.find(|u| *u != 0 && !self.seen.contains(u)) {
+            if let Some(unit) = self.occupants.find(|u| !self.seen.contains(u)) {
                 return Some(unit);
             }
             let (x, y) = tiles.next()?;
@@ -96,10 +96,13 @@ fn collect_nodes(
     }
 }
 
-fn cast_destination(target: TaskTarget, unit: impl FnOnce(u32) -> u64) -> (u64, [i32; 2]) {
+fn cast_destination(
+    target: TaskTarget,
+    unit: impl FnOnce(u32) -> Option<UnitHandle>,
+) -> (Option<UnitHandle>, [i32; 2]) {
     match target {
         TaskTarget::Unit(id) => (unit(id), [-10000, -10000]),
-        TaskTarget::Tile(x, y) => (0, [x, y]),
+        TaskTarget::Tile(x, y) => (None, [x, y]),
     }
 }
 
@@ -168,13 +171,13 @@ impl CastScan {
                     world
                         .map()
                         .and_then(|map| map.tile(x.into(), y.into()))
-                        .map(crate::world::Tile::unit_snapshot)
+                        .map(|tile| UnitHandle::list(tile.unit_snapshot()))
                         .unwrap_or_default()
                 })?;
                 let Some(unit) = crate::units::rec::unit_in(world, handle) else { return Some(CastStep::Skip) };
                 let tile = [unit.rts.mTileX as u32, unit.rts.mTileY as u32];
                 let target = CastTarget::Unit(unit.rts.mUnitID);
-                let attempt = issue_checked(world, state, kind, tile, UnitHandle::from_u64(handle), target);
+                let attempt = issue_checked(world, state, kind, tile, Some(handle), target);
                 if matches!(attempt, CastStep::Issued(_)) {
                     scan.seen.insert(handle);
                 }
@@ -212,8 +215,8 @@ pub(super) struct CalamityChoices<'a> {
 
 struct CastGoal {
     technology: i32,
-    unit: u64,
-    destination: u64,
+    unit: UnitHandle,
+    destination: Option<UnitHandle>,
     tile: [i32; 2],
 }
 
@@ -248,15 +251,8 @@ impl<'a> CalamityChoices<'a> {
             return None;
         }
         let complex = ScenarioUnit::PlayerBucket(caster).complex_in(w);
-        let (destination, tile) =
-            cast_destination(target, |id| UnitHandle::opt_u64(crate::units::uu_cases::world_unit_in(w, id)));
-        let mut cast = calamity_cast_world::Cast::read(
-            w,
-            class,
-            complex.and_then(|v| UnitHandle::from_u64(v.0)),
-            UnitHandle::from_u64(destination),
-            false,
-        );
+        let (destination, tile) = cast_destination(target, |id| crate::units::uu_cases::world_unit_in(w, id));
+        let mut cast = calamity_cast_world::Cast::read(w, class, complex.map(|v| v.0), destination, false);
         let valid = match target {
             TaskTarget::Unit(_) => cast.valid_target(),
             TaskTarget::Tile(x, y) => cast.location(x as u32, y as u32),
@@ -314,7 +310,7 @@ mod live {
             state.mUnitGoal = Some(goal_calls::calamity_in(
                 scene.owner(),
                 true,
-                (goal.unit, goal.destination),
+                (goal.unit.raw_u64(), UnitHandle::opt_u64(goal.destination)),
                 goal.tile,
                 goal.technology,
                 sim_world,
@@ -375,7 +371,7 @@ impl<T: super::host::Host> CalamityEffects for T {
                 let mut tiles = tiles.into_iter();
                 let mut scan = AreaScan::default();
                 while let Some(handle) = scan.next(&mut tiles, |x, y| self.tile_units(x, y)) {
-                    if self.record(Trace::CalTryUnit, &[i64::from(kind.0), handle as i64]) != 0 {
+                    if self.record(Trace::CalTryUnit, &[i64::from(kind.0), handle.raw_u64() as i64]) != 0 {
                         scan.seen.insert(handle);
                     }
                 }
@@ -416,22 +412,22 @@ mod tests {
         assert_eq!(
             scan.next(&mut tiles, |x, _| {
                 assert_eq!(x, 0);
-                vec![0, 91, 92]
+                UnitHandle::list(vec![91, 92])
             }),
-            Some(91)
+            UnitHandle::from_u64(91)
         );
-        scan.seen.insert(91);
-        assert_eq!(scan.next(&mut tiles, |_, _| panic!("premature tile read")), Some(92));
+        scan.seen.insert(UnitHandle::fixture(91));
+        assert_eq!(scan.next(&mut tiles, |_, _| panic!("premature tile read")), UnitHandle::from_u64(92));
         // The refused unit remains eligible when it appears again.
         assert_eq!(
             scan.next(&mut tiles, |x, _| {
                 assert_eq!(x, 1);
-                vec![91, 92, 93]
+                UnitHandle::list(vec![91, 92, 93])
             }),
-            Some(92)
+            UnitHandle::from_u64(92)
         );
-        scan.seen.insert(92);
-        assert_eq!(scan.next(&mut tiles, |_, _| panic!("duplicate tile read")), Some(93));
+        scan.seen.insert(UnitHandle::fixture(92));
+        assert_eq!(scan.next(&mut tiles, |_, _| panic!("duplicate tile read")), UnitHandle::from_u64(93));
         assert_eq!(scan.next(&mut tiles, |_, _| panic!("past last tile")), None);
     }
 
@@ -576,7 +572,7 @@ mod tests {
         assert!(state.lists().calamities.is_empty());
         if let Some(CastGoal { technology, unit, destination, tile }) = choices.goal(&mut state, 0, TaskTarget::Unit(1))
         {
-            panic!("unexpected cast of {technology} from {unit} to {destination} at {tile:?}");
+            panic!("unexpected cast of {technology} from {unit:?} to {destination:?} at {tile:?}");
         }
     }
 
@@ -632,7 +628,10 @@ mod tests {
     #[test]
     fn cast_goal_preserves_unit_id_and_tile_coordinates() {
         let id = 0xffff_fffe;
-        assert_eq!(cast_destination(TaskTarget::Unit(id), u64::from), (u64::from(id), [-10000, -10000]));
-        assert_eq!(cast_destination(TaskTarget::Tile(-5, 7), |_| unreachable!()), (0, [-5, 7]));
+        assert_eq!(
+            cast_destination(TaskTarget::Unit(id), |id| UnitHandle::from_u64(id.into())),
+            (UnitHandle::from_u64(id.into()), [-10000, -10000])
+        );
+        assert_eq!(cast_destination(TaskTarget::Tile(-5, 7), |_| unreachable!()), (None, [-5, 7]));
     }
 }

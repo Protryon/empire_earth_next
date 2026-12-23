@@ -876,8 +876,7 @@ pub fn msg_player_act(
             }
         }
         PlayerCommand::Acknowledge { unit } => {
-            let player = ee_sim::ids::PlayerHandle::from_raw(pl);
-            if let Some((player, unit)) = player.zip(ee_sim::ids::UnitHandle::from_u64(unit)) {
+            if let Some((player, unit)) = ee_sim::ids::PlayerHandle::from_raw(pl).zip(unit) {
                 selection::play_acknowledgement(&mut gh::GameGroups::for_owner(owner), player, unit, sim_world);
             }
         }

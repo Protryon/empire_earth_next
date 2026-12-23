@@ -651,7 +651,9 @@ pub mod game {
                 if let Some(id) =
                     u8::try_from(self.hit.player).ok().filter(|&id| id != 0).and_then(crate::ids::PlayerId::new)
                 {
-                    crate::ai::units_bind::on_dealt_in(world, id, self.damage, unit);
+                    if let Some(victim) = crate::ids::UnitHandle::from_u64(unit) {
+                        crate::ai::units_bind::on_dealt_in(world, id, self.damage, victim);
+                    }
                 }
                 if world.hears(SimEvent::UnitDamaged) {
                     let attacker = world.script_unit(self.hit.attacker);

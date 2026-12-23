@@ -72,42 +72,35 @@ impl<'w> Forests<'w> {
 
 fn order_common(
     owner: &dyn crate::world::game_hooks::GameWorld,
-    unit: u64,
+    unit: UnitHandle,
     reference: bool,
     order: CombatOrder,
     sim_world: &mut crate::World,
 ) {
-    let Some(key) = UnitHandle::from_u64(unit) else { return };
     if reference {
-        crate::units::cu_fwd_view::add_unit_ref_in(owner, Some(key), sim_world);
+        crate::units::cu_fwd_view::add_unit_ref_in(owner, Some(unit), sim_world);
     }
-    pw::clear_goals(owner, key, sim_world);
-    order.assign(owner, Some(key), sim_world);
-    pw::start_action(owner, key, ACTION_PREPARE_TO_MOVE, sim_world);
+    pw::clear_goals(owner, unit, sim_world);
+    order.assign(owner, Some(unit), sim_world);
+    pw::start_action(owner, unit, ACTION_PREPARE_TO_MOVE, sim_world);
     if reference {
-        crate::units::cu_fwd_view::release_unit_ref_in(owner, Some(key), sim_world);
+        crate::units::cu_fwd_view::release_unit_ref_in(owner, Some(unit), sim_world);
     }
 }
 
 pub(super) fn order_attack(
     owner: &dyn crate::world::game_hooks::GameWorld,
-    unit: u64,
-    target: u64,
+    unit: UnitHandle,
+    target: Option<UnitHandle>,
     reference: bool,
     sim_world: &mut crate::World,
 ) {
-    order_common(
-        owner,
-        unit,
-        reference,
-        CombatOrder::Attack { target: UnitHandle::from_u64(target), flag: false },
-        sim_world,
-    );
+    order_common(owner, unit, reference, CombatOrder::Attack { target, flag: false }, sim_world);
 }
 
 pub(super) fn order_move(
     owner: &dyn crate::world::game_hooks::GameWorld,
-    unit: u64,
+    unit: UnitHandle,
     tile: [i32; 2],
     sim_world: &mut crate::World,
 ) {

@@ -651,7 +651,7 @@ impl PlayerMutation for ArrivalNotice<'_> {
             UnitArrival::Placed(_) => 3,
             UnitArrival::Completed(_) => 4,
         };
-        crate::ai::units_bind::unit_notice(player, event, unit.raw_u64()).apply_in(world);
+        crate::ai::units_bind::unit_notice(player, event, unit).apply_in(world);
         match kind {
             UnitArrival::Placed(recording) => {
                 let p = world.player_by_handle(player.0).expect("registered player");
@@ -762,12 +762,12 @@ impl PlayerMutation for &mut UnitDeparture<'_> {
             return Break(releases.advance(world, self.ctx, unit));
         }
         if matches!(phase, Departure::Taken | Departure::Trace) {
-            crate::ai::units_bind::on_taken_in(world, player, unit.raw_u64());
+            crate::ai::units_bind::on_taken_in(world, player, unit);
         }
         // Only tracing interrupts the loss. Re-resolve the class after the
         // trace and sample the list before releasing any building references.
         if matches!(phase, Departure::Trace) {
-            if let Some(trace) = crate::ai::next_game::trace::unit_lost(world, player, unit.raw_u64()) {
+            if let Some(trace) = crate::ai::next_game::trace::unit_lost(world, player, unit) {
                 return Continue(trace);
             }
         }
@@ -823,14 +823,14 @@ pub(crate) fn unit_taken_in(cp: Cp<'_>, unit: UnitHandle, swapped: bool, sim_wor
 /// callback, which can change the next recipient.
 pub(crate) struct SwapNotifications {
     slots: std::ops::Range<usize>,
-    pairs: Vec<(u64, u64)>,
+    pairs: Vec<(UnitHandle, UnitHandle)>,
     current: Option<PlayerHandle>,
     scope: Option<EeCpPlaceScope>,
 }
 
 impl SwapNotifications {
-    pub(crate) fn new(limit: usize, swaps: Vec<[usize; 2]>) -> Self {
-        let pairs = swaps.into_iter().map(|[old, new]| (old as u64, new as u64)).collect();
+    pub(crate) fn new(limit: usize, swaps: Vec<[UnitHandle; 2]>) -> Self {
+        let pairs = swaps.into_iter().map(|[old, new]| (old, new)).collect();
         Self { slots: 1..limit, pairs, current: None, scope: None }
     }
 
@@ -905,12 +905,11 @@ impl DamageTaken {
             me: crate::ai::CpHandle(player),
             attacker_player: attacker,
             amount,
-            unit: unit.raw_u64(),
+            unit,
             uid: view.and_then(|u| u.unit_id()),
         };
         crate::units::player_body::record_damage(world, player, attacker as usize, amount);
         let (building, complex) = notice.apply_in(world);
-        let complex = UnitHandle::from_u64(complex);
         Some(Self { ctx, scope, unit, attacker, building, complex, steps: ops::damage_steps(category, attacker) })
     }
 
@@ -930,9 +929,7 @@ impl DamageTaken {
                     if me.units_in(world).is_some_and(|s| !s.reflex_naval_flee) {
                         continue;
                     }
-                    if let Some(flight) =
-                        crate::ai::next_game::reflex::naval_flight_in(world, me, self.unit.raw_u64(), complex.raw_u64())
-                    {
+                    if let Some(flight) = crate::ai::next_game::reflex::naval_flight_in(world, me, self.unit, complex) {
                         return Some(DamageResponse::Naval(publication, flight));
                     }
                 }
@@ -940,7 +937,7 @@ impl DamageTaken {
                     let p = world.player_by_handle_mut(me.0).expect("registered player");
                     p.computer_mut().expect("computer player").fields.mCitizenDamaged = true;
                     if crate::ai::personality::trace_on(&self.ctx.session) {
-                        crate::ai::next_game::trace_hit_in(world, me, self.attacker, self.unit.raw_u64());
+                        crate::ai::next_game::trace_hit_in(world, me, self.attacker, self.unit);
                     }
                 }
                 ops::DamageStep::Danger => {
@@ -987,7 +984,7 @@ impl DamageTaken {
                 &cp,
                 &publication.read_for(owner),
                 me,
-                self.unit.raw_u64(),
+                self.unit,
                 self.attacker as u32,
                 militia,
                 sim_world,
@@ -1365,7 +1362,7 @@ impl GoalDone {
             && !crate::units::goals::with_queue_in(world, self.unit.raw_u64(), 0, |q| q.goals.len() > 1)
                 .unwrap_or(false)
         {
-            crate::ai::units_bind::unit_notice(self.player, 5, self.unit.raw_u64()).apply_in(world);
+            crate::ai::units_bind::unit_notice(self.player, 5, self.unit).apply_in(world);
             let held = world.player_by_handle(self.player.0).is_some_and(|p| held_in(world, p, self.uid));
             if let Some(group) = ops::finish_idle(world, self.uid, held) {
                 return Some(GoalCallback::Leave(group));

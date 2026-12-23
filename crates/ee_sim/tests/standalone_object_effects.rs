@@ -1889,7 +1889,7 @@ fn create_unit_in(mut s: Session, id: u16, category: ee_sim::unit_ids::EEUnitCat
             if id == 245 {
                 assert_eq!(unit.complex.mCloaked, 12345);
                 assert!(player.fields.mHealsUnits);
-                assert_eq!(player.objects.mHealedUnitSet.raw(), 55);
+                assert_eq!(player.objects.mHealedUnitSet, ee_sim::ids::UnitSetHandle::from_raw(55));
             }
         }
         if matches!(

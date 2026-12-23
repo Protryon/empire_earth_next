@@ -20,7 +20,7 @@ pub(super) enum ComplexEdit {
 
 impl UnitMutation for ComplexEdit {
     type Output = ();
-    fn apply(self, world: &mut crate::World, part: u64) {
+    fn apply(self, world: &mut crate::World, part: Option<UnitHandle>) {
         let Some(unit) = world.units().get_by_handle(part) else { return };
         if matches!(self, Self::Stance(_)) && unit.unit.mHitPoints <= 0 {
             return;
@@ -54,12 +54,12 @@ impl UnitMutation for ComplexEdit {
 pub(super) struct DetachTask;
 
 impl UnitMutation for DetachTask {
-    type Output = u64;
-    fn apply(self, world: &mut crate::World, part: u64) -> u64 {
-        let Some(unit) = world.units().get_by_handle(part) else { return 0 };
+    type Output = Option<UnitHandle>;
+    fn apply(self, world: &mut crate::World, part: Option<UnitHandle>) -> Option<UnitHandle> {
+        let unit = world.units().get_by_handle(part)?;
         let owner = unit.rts.mPlayer.and_then(|id| world.player_key(id));
-        let complex = world.units().handle_of_opt(unit.unit.mComplexUnit);
-        crate::units::player_kind::detach_in(world, owner, complex);
+        let complex = unit.unit.mComplexUnit.and_then(|id| world.units().key_of(id));
+        crate::units::player_kind::detach_in(world, owner, UnitHandle::opt_u64(complex));
         complex
     }
 }
@@ -70,7 +70,7 @@ pub(super) struct TaskPermissions {
 
 impl UnitMutation for TaskPermissions {
     type Output = ();
-    fn apply(self, world: &mut crate::World, part: u64) {
+    fn apply(self, world: &mut crate::World, part: Option<UnitHandle>) {
         let Some(unit) = world.units().get_by_handle(part) else { return };
         let Some(root) = unit.unit.mComplexUnit else { return };
         // Installed tasks read class records directly even without a published view.
@@ -89,23 +89,23 @@ impl UnitMutation for TaskPermissions {
 fn task_permissions_resolve_the_root_again_after_enabling() {
     use crate::world::Unit;
     let mut world = crate::World::new();
-    let (old, handle) = world.units_mut().insert(Box::new(Unit::new(true)), false);
+    let (old, handle) = world.units_mut().insert_unit(Box::new(Unit::new(true)), false);
     let (new, _) = world.units_mut().insert(Box::new(Unit::new(true)), false);
-    let (part, source) = world.units_mut().insert(Box::new(Unit::new(false)), false);
+    let (part, source) = world.units_mut().insert_unit(Box::new(Unit::new(false)), false);
     world.units_mut().get_mut(part).unwrap().unit.mComplexUnit = Some(old);
     world.units_mut().get_mut(old).unwrap().complex.mIsCommandable = false;
-    assert_eq!(DetachTask.apply(&mut world, source), handle);
+    assert_eq!(DetachTask.apply(&mut world, Some(source)), Some(handle));
     assert!(world.units().get(old).unwrap().complex.mIsDetachedFromAI);
     world.units_mut().get_mut(part).unwrap().unit.mComplexUnit = Some(new);
     world.units_mut().get_mut(new).unwrap().complex.mIsDeletable = true;
-    TaskPermissions { installed: false }.apply(&mut world, source);
+    TaskPermissions { installed: false }.apply(&mut world, Some(source));
     assert!(!world.units().get(old).unwrap().complex.mIsCommandable);
     let updated = &world.units().get(new).unwrap().complex;
     assert!(updated.mIsCommandable);
     assert!(!updated.mIsDeletable);
     world.units_mut().remove(new);
-    assert_eq!(DetachTask.apply(&mut world, source), 0);
-    TaskPermissions { installed: false }.apply(&mut world, source);
+    assert_eq!(DetachTask.apply(&mut world, Some(source)), None);
+    TaskPermissions { installed: false }.apply(&mut world, Some(source));
 }
 
 pub(super) fn can_face(target: super::effect::EffectUnit) -> bool {
@@ -149,7 +149,7 @@ fn member_scan_resumes_with_the_live_ids_and_original_count() {
     assert!(scan.finished());
     let mut unit = super::effect::EffectUnit {
         hit_points: 1,
-        complex_handle: 3,
+        complex_handle: UnitHandle::from_u64(3),
         turns: true,
         has_goal: true,
         command: 0,
@@ -331,22 +331,22 @@ fn stance_checks_the_selected_part_and_edits_its_live_root() {
     use crate::world::Unit;
     let mut world = crate::World::new();
     let (root, _) = world.units_mut().insert(Box::new(Unit::new(true)), false);
-    let (part, h) = world.units_mut().insert(Box::new(Unit::new(false)), false);
+    let (part, h) = world.units_mut().insert_unit(Box::new(Unit::new(false)), false);
     let data = &mut world.units_mut().get_mut(part).unwrap().unit;
     data.mComplexUnit = Some(root);
     data.mHitPoints = 0;
-    ComplexEdit::Stance(Stance::Lock(true)).apply(&mut world, h);
+    ComplexEdit::Stance(Stance::Lock(true)).apply(&mut world, Some(h));
     assert!(!world.units().get(root).unwrap().complex.mIsLocked);
     world.units_mut().get_mut(part).unwrap().unit.mHitPoints = 1;
-    ComplexEdit::Stance(Stance::Lock(true)).apply(&mut world, h);
-    ComplexEdit::Deletable(true).apply(&mut world, h);
-    ComplexEdit::Commandable(true).apply(&mut world, h);
-    ComplexEdit::Flight(15).apply(&mut world, h);
+    ComplexEdit::Stance(Stance::Lock(true)).apply(&mut world, Some(h));
+    ComplexEdit::Deletable(true).apply(&mut world, Some(h));
+    ComplexEdit::Commandable(true).apply(&mut world, Some(h));
+    ComplexEdit::Flight(15).apply(&mut world, Some(h));
     let fields = &world.units().get(root).unwrap().complex;
     assert!(fields.mIsLocked && fields.mIsDeletable && fields.mIsCommandable);
     assert_eq!(fields.mFlightTime, 15);
     world.units_mut().remove(root);
-    ComplexEdit::Stance(Stance::Behavior(1)).apply(&mut world, h);
+    ComplexEdit::Stance(Stance::Behavior(1)).apply(&mut world, Some(h));
 }
 
 /// A gate lock affects its root, second part and fourth part. These part
@@ -391,6 +391,7 @@ fn gate_lock_resolves_parts_from_the_end_and_ignores_a_stale_tail() {
 #[cfg(not(test))]
 mod live {
     use super::{AttributeChange, AttributeTargets, MemberAction, MemberEffect, Stance, UnitEffects};
+    use crate::ids::UnitHandle;
     use crate::scenario::{host::EeScenarioHost, world_views::ScenarioUnit::PlayerBucket};
     use crate::units::{cu_body::game::Game, cu_misc, unit_queries::SavedComplex};
 
@@ -400,12 +401,8 @@ mod live {
 
     impl super::UnitMutation for FaceGround {
         type Output = ();
-        fn apply(self, world: &mut crate::World, part: u64) {
-            crate::units::cu_more::place_on_ground(
-                world,
-                crate::units::step::StepUnit::ComplexOf(crate::ids::UnitHandle::from_u64(part)),
-                self.0,
-            );
+        fn apply(self, world: &mut crate::World, part: Option<UnitHandle>) {
+            crate::units::cu_more::place_on_ground(world, crate::units::step::StepUnit::ComplexOf(part), self.0);
         }
     }
 
@@ -415,7 +412,7 @@ mod live {
 
     impl super::UnitMutation for TurnGoal {
         type Output = Option<crate::ids::GoalId>;
-        fn apply(self, world: &mut crate::World, part: u64) -> Self::Output {
+        fn apply(self, world: &mut crate::World, part: Option<UnitHandle>) -> Self::Output {
             use crate::units::{goal_obj::GoalSeed, location::EeUnitsLocationGoal};
             let root = world.units().get_by_handle(part)?.unit.mComplexUnit?;
             let loc = world.units().get(root)?.physical_model.location;
@@ -469,7 +466,7 @@ mod live {
                     MemberAction::Kill(handle, kill) => {
                         crate::units::unit_calls::game::kill_for(
                             self.scene.owner(),
-                            handle,
+                            handle.raw_u64(),
                             kill,
                             false,
                             false,
@@ -496,7 +493,7 @@ mod live {
             if self.ctx.run_mut().is_some() {
                 crate::units::uu_body::game::convert(
                     self.scene.owner(),
-                    crate::ids::UnitHandle::from_u64(self.scene.records(|records| records.saved(id).handle, sim_world)),
+                    self.scene.records(|records| records.saved(id).handle, sim_world),
                     player.into(),
                     false,
                     sim_world,
@@ -511,7 +508,7 @@ mod live {
             }
             enum Action {
                 Next,
-                Face(u32, u64, Option<ee_base::math::types::GeTransformation>),
+                Face(u32, Option<UnitHandle>, Option<ee_base::math::types::GeTransformation>),
                 Apply(u32, Option<crate::ids::GoalId>),
             }
             let mut scan = super::MemberScan::default();
@@ -572,7 +569,7 @@ mod live {
                         state.mFace.set_orientation(ee_base::math::transform::RotationOrder::Ypr, yaw, 0., 0.);
                         crate::units::u12a_small::game::set_transformation_of(
                             self.scene.owner(),
-                            complex,
+                            UnitHandle::opt_u64(complex),
                             &state.mFace.m,
                             true,
                             sim_world,
@@ -584,7 +581,7 @@ mod live {
                         // Clearing goals can replace the unit. Resolve its location afterwards.
                         crate::units::cu_life::clear_goals(
                             &mut Game::for_owner(self.scene.owner()),
-                            crate::ids::UnitHandle::from_u64(complex),
+                            complex,
                             0,
                             sim_world,
                         );
@@ -620,15 +617,20 @@ mod live {
                 self.scene,
                 state,
                 Members::Stance(id),
-                |records, _| records.saved(id).town_patrol().filter(|(_, target)| *target != 0),
+                |records, _| records.saved(id).town_patrol(),
                 sim_world,
             ) else {
                 return;
             };
             self.group_keep_mobile(sim_world);
             let state = self.ctx.run_state_mut().expect("effect run");
-            state.mGroupGoal =
-                Some(crate::units::goal_calls::patrol_in(self.scene.owner(), true, patrol.to_raw(), target, sim_world));
+            state.mGroupGoal = Some(crate::units::goal_calls::patrol_in(
+                self.scene.owner(),
+                true,
+                patrol.to_raw(),
+                target.raw_u64(),
+                sim_world,
+            ));
             self.plan_group(GroupTask::Patrol, sim_world);
         }
         fn change_unit_attribute(
@@ -724,7 +726,7 @@ pub(super) enum MemberAction {
     Clear(u32),
     Start(u32, i32),
     Airport(u32, (Option<UnitHandle>, i64)),
-    Kill(u64, bool),
+    Kill(UnitHandle, bool),
 }
 
 impl MemberEffect {
@@ -782,7 +784,7 @@ impl MemberEffect {
             Some(MemberAction::Kill(handle, _)) => {
                 use crate::units::player_units::{queue_kill_in, Roster};
                 if world.units().get_by_handle(handle).is_some_and(|u| u.rts.mTileNode.is_none()) {
-                    queue_kill_in(world, Roster::OwnerOf(handle), handle, false);
+                    queue_kill_in(world, Roster::OwnerOf(handle.raw_u64()), handle.raw_u64(), false);
                 }
             }
             None => {}
@@ -963,7 +965,7 @@ fn member_callbacks_recheck_live_ids_for_freeze_and_the_held_unit_for_kill() {
             scene,
             0,
             |action, _sim_world| {
-                assert_eq!(action, MemberAction::Kill(held, true));
+                assert_eq!(action, MemberAction::Kill(UnitHandle::from_u64(held).unwrap(), true));
                 calls += 1;
                 {
                     let world = &mut *_sim_world;
@@ -1092,7 +1094,6 @@ fn names_graphics_and_casts_resolve_only_current_members() {
     };
     let Some(GraphicTarget::Between([first, second])) = next(sim_world) else { panic!("expected adjacent units") };
     assert_eq!(first, second);
-    assert_ne!(first, 0);
     let mut single = 0;
     let pair = GraphicPlacement::Object { object: 0, kind: GraphicKind::Pair };
     let Some(GraphicTarget::Unit(target)) =
@@ -1166,7 +1167,7 @@ fn names_graphics_and_casts_resolve_only_current_members() {
     ));
     let outputs = owner.update(crate::World::take_outputs).unwrap();
     assert!(matches!(outputs.as_slice(), [crate::world::outputs::Output::AreaIcon(icon)]
-        if icon.source == id && icon.unit == first && icon.graphic_effect == graphic && icon.reserved.is_none()));
+        if icon.source == id && icon.unit == first.raw_u64() && icon.graphic_effect == graphic && icon.reserved.is_none()));
     owner.update(|w| {
         let store = w.scenario_mut();
         store.element_mut(object).unwrap().as_object_mut().unwrap().mUnits.items.clear();

@@ -417,6 +417,8 @@ define_opaque_handle! {
     CalamityClassHandle;
     /// The contagion functor of a calamity class.
     ContagionFunctorHandle;
+    /// A unit set: its index in the table plus one.
+    UnitSetHandle;
     /// A computer player's resource centre.
     CenterHandle = ResourceCenter;
     /// Non-zero handle to a computer-player herd (`EEHerd`).

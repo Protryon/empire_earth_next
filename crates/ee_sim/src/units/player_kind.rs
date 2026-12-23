@@ -149,7 +149,7 @@ pub(crate) fn own_clear(
 pub fn own_units_swapped(
     owner: &dyn crate::world::game_hooks::GameWorld,
     p: PlayerHandle,
-    swaps: &[(u64, u64)],
+    swaps: &[(crate::ids::UnitHandle, crate::ids::UnitHandle)],
     sim_world: &mut crate::World,
 ) {
     #[cfg(not(test))]
