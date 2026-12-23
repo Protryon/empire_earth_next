@@ -262,6 +262,7 @@ fn a_control_that_the_mod_draws() {
             {{ area = "left", at = {{ 0, 0 }}, size = {{ 50, 29 }}, tip = "The left" }},
             wheel = "Market Amount",
         }} }})
+        ee.ui.control("Market Tips", {{ based_on = "D Tool Tips", form = "Market" }})
         ee.ui.on("Market Art", "click", function(name, what, area)
             ee.log(tostring(area))
             assert(ee.ui.fill("Market Art", "bar", 0.25))
@@ -282,6 +283,7 @@ fn a_control_that_the_mod_draws() {
     let at = place(&loaded, "Market Art");
     let control = &loaded.screens.controls[at];
     assert_eq!(control.kind, ControlKind::Art);
+    assert_eq!(loaded.screens.controls[place(&loaded, "Market Tips")].kind, ControlKind::ToolTip);
     handlers.set_window((1024.0, 768.0), false);
     handlers.did(None, at, Did::Click((70.0, 610.0)));
     handlers.did(None, at, Did::Click((200.0, 610.0)));

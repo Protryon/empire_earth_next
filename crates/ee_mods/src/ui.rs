@@ -173,6 +173,8 @@ pub enum ControlKind {
     Slider {
         upright: bool,
     },
+    /// The form's tool tip. Nothing of it is drawn: the help shows at the pointer, as on the game's own screens.
+    ToolTip,
     Art,
 }
 
@@ -191,13 +193,14 @@ impl ControlKind {
             8 => ControlKind::EditBox { numbers: false },
             0x11 => ControlKind::Slider { upright: false },
             0x12 => ControlKind::Slider { upright: true },
+            24 | 25 => ControlKind::ToolTip,
             ART => ControlKind::Art,
             _ => return None,
         })
     }
 
     pub fn shows_text(self) -> bool {
-        !matches!(self, ControlKind::Picture | ControlKind::Slider { .. } | ControlKind::Art)
+        !matches!(self, ControlKind::Picture | ControlKind::Slider { .. } | ControlKind::ToolTip | ControlKind::Art)
     }
 }
 
@@ -445,7 +448,7 @@ impl Things {
         if ControlKind::read(kind).is_none() {
             return Err(format!(
                 "this game draws no control of the type {kind} on a mod's form (it draws pictures 0, buttons 1 and 27, \
-                 check boxes 2, radio buttons 11, labels 15 and 16, edit boxes 6 and 8, sliders 17 and 18, and art)"
+                 check boxes 2, radio buttons 11, labels 15 and 16, edit boxes 6 and 8, sliders 17 and 18, tool tips 24, and art)"
             ));
         }
         Ok(())

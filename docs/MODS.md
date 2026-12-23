@@ -372,7 +372,7 @@ ee.on("command_buttons", function(unit) ee.ui.open("Market", { pause = true }) e
 - **The game's own forms cannot be changed**, only copied: this game does not make them from the tables. The kinds of
   control that a mod's form can have are pictures (`control_type` 0), buttons (1 and 28; 27 can blink), check boxes (2),
   radio buttons (11), labels (15, 16 for several lines), edit boxes (8, 6 for numbers), sliders (17, 18 upright), and
-  art.
+  art. A tool tip (24) may be there; the help shows at the pointer with it or without.
 - **Art** is a control that the mod draws: `art = { layer, ... }`. A layer is a piece of a texture of `Data/Textures`
   (`texture`, `rect = { left, top, right, bottom }`), a `picture` of a unit, a technology or a button, a `text`, or an
   `area` that answers the pointer. It has `at`, `size`, `color`, `opacity`, `saturation`, `fill`, `round` and `name`; an
