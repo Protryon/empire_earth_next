@@ -1,7 +1,7 @@
 //! Replay accepted input records without network queues. Selection IDs and
 //! removal notices belong to the session. Gameplay edits must land in its World.
 use ee_sim::ids::PlayerHandle;
-use ee_sim::ids::{ClassId, PlayerId, TileNodeHandle, UnitHandle, UnitId};
+use ee_sim::ids::{ClassId, PlayerId, UnitHandle, UnitId};
 use ee_sim::message_ids::EEMessageID;
 use ee_sim::netmsg::batch::{FastSelection, Framing, Removal, SelectionStep, Step, TickHeader};
 use ee_sim::netmsg::bodies::{AcceptedCommand, AcceptedSelection, Record};
@@ -251,7 +251,7 @@ impl Session {
                 gate.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
                 gate.rts.mUnitID = id;
                 gate.rts.mIsValid = true;
-                gate.rts.mTileNode = TileNodeHandle::from_u64(1);
+                gate.rts.mTileNode = Some(UnitId::from_parts(1, u32::MAX));
                 gate.unit.mHitPoints = 50;
                 gate.unit.mUnitClass = Some(class);
                 let (key, handle) = world.units_mut().insert(gate, false);

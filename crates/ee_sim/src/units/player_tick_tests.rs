@@ -303,7 +303,7 @@ fn selection_refresh_breaks_the_borrow_and_resumes_from_the_changed_link() {
     let u = w.units_mut().get_mut(ids[0]).unwrap();
     u.rts.mPlayer = PlayerId::new(1);
     u.unit.mComplexUnit = Some(ids[0]);
-    u.rts.mTileNode = crate::ids::TileNodeHandle::from_u64(1);
+    u.rts.mTileNode = Some(crate::ids::UnitId::from_parts(1, u32::MAX));
     let retained = std::sync::Arc::strong_count(&w.shared);
     let Some(TimerAction::Refresh { notice, unit, heal }) = TICK.timers(&mut w, p, Resume::Start) else {
         panic!("missing refresh")

@@ -79,11 +79,7 @@ pub(super) fn candidate(
 }
 
 pub(super) fn neighbors(units: &crate::world::unit::Units, unit: Option<UnitHandle>) -> RtsUnitLink {
-    units
-        .get_by_handle(unit)
-        .and_then(|u| crate::ids::UnitId::from_raw(crate::ids::TileNodeHandle::opt_u64(u.rts.mTileNode)))
-        .and_then(|id| units.get(id)?.tile_node)
-        .unwrap_or_default()
+    units.get_by_handle(unit).and_then(|u| units.get(u.rts.mTileNode?)?.tile_node).unwrap_or_default()
 }
 
 /// Keep targeting weights with the rest of the search snapshot, even if the source unit is gone.

@@ -839,7 +839,7 @@ fn conversion_claim_rechecks_disable_reason_before_queuing_indicator_release() {
     let (id, target) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
     let victim = world.units_mut().get_mut(id).unwrap();
     victim.rts.mPlayer = Some(slot);
-    victim.rts.mTileNode = crate::ids::TileNodeHandle::from_u64(1);
+    victim.rts.mTileNode = Some(crate::ids::UnitId::from_parts(1, u32::MAX));
     victim.unit.mComplexUnit = Some(id);
     victim.complex.mIsDisabled = true;
     victim.complex.mDisabledReason = 1;

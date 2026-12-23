@@ -1235,7 +1235,8 @@ mod tests {
             Ok(CreatedUnit { id: 0x0100_0002, .. })
         ));
         super::super::world_views::write_world(|world| {
-            world.units_mut().get_mut(f.soldier_id).unwrap().rts.mTileNode = crate::ids::TileNodeHandle::from_u64(1);
+            world.units_mut().get_mut(f.soldier_id).unwrap().rts.mTileNode =
+                Some(crate::ids::UnitId::from_parts(1, u32::MAX));
             assert!(matches!(Creation::New.apply(world, UnitHandle::from_u64(handle)),
                 Some(Preparation::FinishBuilding(h)) if h == UnitHandle::from_u64(handle)));
             let class = world.unit_classes_mut().get_mut(crate::ids::ClassId::new(0)).unwrap();

@@ -525,7 +525,6 @@ fn add_enemy_seat(world: &mut World) {
 
 fn attack_order(configure: fn(&mut World)) -> ee_sim::world::game_hooks::WorldStore {
     use ee_sim::{
-        ids::TileNodeHandle,
         units::{placement::link_in, sweep_game::UnitSweepHost, unit_sweep::Order},
         world::game_hooks::WorldStore,
     };
@@ -548,7 +547,7 @@ fn attack_order(configure: fn(&mut World)) -> ee_sim::world::game_hooks::WorldSt
     source.units_mut().register_saved_id(victim_id(), victim);
     let enemy = source.units_mut().get_mut(victim).unwrap();
     enemy.unit.mComplexUnit = Some(victim);
-    enemy.rts.mTileNode = TileNodeHandle::from_u64(victim.to_raw());
+    enemy.rts.mTileNode = Some(victim);
     enemy.tile_node = Some(Default::default());
     link_in(&mut source, UnitHandle::from_u64(target).unwrap(), ee_sim::world::unit::Before::Head);
     let seat = source.player_mut(victim_id().player().unwrap()).unwrap();
@@ -1993,7 +1992,7 @@ fn check_ship_encoding(bytes: &[u8]) {
 #[test]
 fn surface_ship_rebinds_movement_and_keeps_water_state_and_bob_phase() {
     use ee_sim::{
-        ids::{TileNodeHandle, TilePos},
+        ids::TilePos,
         unit_ids::EEUnitCategory,
         units::{group::EE_MOVEMENT_SEA, placement::link_in, pm, script, uu_ffi::can_stand_on_in},
     };
@@ -2029,7 +2028,7 @@ fn surface_ship_rebinds_movement_and_keeps_water_state_and_bob_phase() {
         unit.rts.mTile = Some(TilePos::new(3, 3));
         unit.rts.mTileX = 3;
         unit.rts.mTileY = 3;
-        unit.rts.mTileNode = TileNodeHandle::from_u64(key.to_raw());
+        unit.rts.mTileNode = Some(key);
         unit.tile_node = Some(Default::default());
         link_in(&mut source, UnitHandle::from_u64(original).unwrap(), ee_sim::world::unit::Before::Head);
         source.units_mut().add_holder(key);

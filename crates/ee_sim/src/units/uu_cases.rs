@@ -711,7 +711,7 @@ mod tests {
         u.unit.mResourceAmount = 27;
         UnitStep::new(&mut w, a, false).pay_placed_site();
         assert!(!View(&w).paid(Some(b)));
-        w.units_mut().get_mut(source).unwrap().rts.mTileNode = crate::ids::TileNodeHandle::from_u64(source.to_raw());
+        w.units_mut().get_mut(source).unwrap().rts.mTileNode = Some(source);
         let mut pending = crate::units::player_units::PendingCursor::construction(Some(a));
         assert_eq!(pending.next(&mut w, PlayerHandle::fixture(999)), None);
         assert!(View(&w).paid(Some(b)));
@@ -871,7 +871,7 @@ mod tests {
         let (id, unit) = w.units_mut().insert_unit(Box::new(Unit::new(true)), true);
         assert_eq!(super::super::uu_search::neighbors(w.units(), Some(unit)), RtsUnitLink::default());
         let u = w.units_mut().get_mut(id).unwrap();
-        u.rts.mTileNode = crate::ids::TileNodeHandle::from_u64(id.to_raw());
+        u.rts.mTileNode = Some(id);
         let link = RtsUnitLink { next: UnitHandle::from_raw(0x100), prev: Some(Before::Head) };
         u.tile_node = Some(link);
         assert_eq!(super::super::uu_search::neighbors(w.units(), Some(unit)), link);

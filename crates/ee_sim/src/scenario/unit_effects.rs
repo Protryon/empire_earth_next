@@ -884,7 +884,7 @@ fn member_callbacks_recheck_live_ids_for_freeze_and_the_held_unit_for_kill() {
         unit.rts.mPlayer = Some(slot);
         unit.rts.mUnitID = saved;
         unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-        unit.rts.mTileNode = crate::ids::TileNodeHandle::from_u64(1);
+        unit.rts.mTileNode = Some(crate::ids::UnitId::from_parts(1, u32::MAX));
         let class = crate::ids::ClassId::new(1);
         let mut airport = crate::world::UnitClass::new();
         airport.fields.mAirTrafficType = 1;

@@ -122,7 +122,7 @@ fn hud_reads_over_the_views() {
             {
                 let mut u = Box::new(Unit::new(true));
                 u.rts.mObjectKind.mValue = 2;
-                u.rts.mTileNode = ee_sim::ids::TileNodeHandle::from_raw(1);
+                u.rts.mTileNode = Some(ee_sim::ids::UnitId::from_parts(1, u32::MAX));
                 u.rts.mPlayer = Some(me_id);
                 u.unit.mUnitClass = Some(citizen_cid);
                 u.unit.mStats = Some(stats_handle);

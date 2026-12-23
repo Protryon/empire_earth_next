@@ -153,7 +153,7 @@ impl UnitArchive {
                 units.set_holders(key, 0);
                 if complex {
                     let unit = units.get_mut(key).unwrap();
-                    unit.rts.mTileNode = crate::ids::TileNodeHandle::from_u64(key.to_raw());
+                    unit.rts.mTileNode = Some(key);
                     unit.tile_node = Some(Default::default());
                 }
                 world.unit_ids.register(id.raw(), handle);

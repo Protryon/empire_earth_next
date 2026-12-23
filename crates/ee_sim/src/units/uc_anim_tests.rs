@@ -242,7 +242,7 @@ fn a_placed_unit_joins_the_region_of_its_tile() {
     let members = |w: &crate::World| w.map().unwrap().unit_regions_ref().unwrap().region(2, 1).unwrap().clone();
     region(&mut w, UnitHandle::from_u64(handle), true);
     assert!(members(&w).is_empty());
-    w.units_mut().get_mut(id).unwrap().rts.mTileNode = crate::ids::TileNodeHandle::from_u64(id.to_raw());
+    w.units_mut().get_mut(id).unwrap().rts.mTileNode = Some(id);
     region(&mut w, UnitHandle::from_u64(handle), true);
     assert_eq!(members(&w), [UnitHandle::from_u64(handle)]);
     region(&mut w, UnitHandle::from_u64(handle), false);

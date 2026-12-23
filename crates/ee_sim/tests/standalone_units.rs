@@ -267,10 +267,7 @@ fn placed() -> (World, [UnitId; 2]) {
 }
 
 fn linked(tiles: [bool; 2]) -> (World, [UnitId; 2]) {
-    use ee_sim::{
-        ids::{TileNodeHandle, TilePos},
-        units::placement::link_in,
-    };
+    use ee_sim::{ids::TilePos, units::placement::link_in};
     let (mut world, keys) = roster(false, true);
     if tiles.contains(&true) {
         terrain(&mut world);
@@ -282,7 +279,7 @@ fn linked(tiles: [bool; 2]) -> (World, [UnitId; 2]) {
         u.rts.mTile = tiled.then_some(TilePos::new(2, 1));
         u.rts.mTileX = 2;
         u.rts.mTileY = 1;
-        u.rts.mTileNode = TileNodeHandle::from_u64(key.to_raw());
+        u.rts.mTileNode = Some(key);
         u.tile_node = Some(Default::default());
         let handle = u.as_handle();
         let complex = u.is_complex_alloc();

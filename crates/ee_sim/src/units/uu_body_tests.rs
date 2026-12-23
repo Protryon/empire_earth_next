@@ -1162,7 +1162,7 @@ fn conversion_clears_only_the_new_queue_even_without_a_source_wall() {
 #[test]
 fn standalone_target_search_builds_influence_when_needed_and_tracks_region_changes() {
     use crate::cp::influence::InfluenceChange;
-    use crate::ids::{ClassId, PlayerId, TileNodeHandle, TilePos};
+    use crate::ids::{ClassId, PlayerId, TilePos, UnitId};
     use crate::world::{Map, Player, Unit, UnitClass};
     let mut world = crate::World::new();
     let other = PlayerId::new(5).unwrap();
@@ -1185,7 +1185,7 @@ fn standalone_target_search_builds_influence_when_needed_and_tracks_region_chang
     unit.rts.mIsValid = true;
     unit.rts.mPlayer = Some(other);
     unit.rts.mTile = Some(TilePos::new(2, 2));
-    unit.rts.mTileNode = TileNodeHandle::from_u64(1);
+    unit.rts.mTileNode = Some(UnitId::from_parts(1, u32::MAX));
     unit.rts.mTileX = 2;
     unit.rts.mTileY = 2;
     unit.unit.mUnitClass = Some(class);

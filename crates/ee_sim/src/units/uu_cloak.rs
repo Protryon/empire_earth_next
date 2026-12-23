@@ -472,8 +472,8 @@ mod tests {
 
     #[test]
     fn planet_scan_skips_ineligible_members_and_follows_the_tile_list() {
+        use crate::ids::ClassId;
         use crate::ids::UnitHandle;
-        use crate::ids::{ClassId, TileNodeHandle};
         use crate::world::{unit::RtsUnitLink, Unit, UnitClass};
         let mut world = crate::World::new();
         let class = ClassId::new(1);
@@ -483,7 +483,7 @@ mod tests {
         let mut make = |air: bool| {
             let (id, handle) = world.units_mut().insert(Box::new(Unit::new(true)), true);
             let u = world.units_mut().get_mut(id).unwrap();
-            u.rts.mTileNode = TileNodeHandle::from_u64(id.to_raw());
+            u.rts.mTileNode = Some(id);
             u.tile_node = Some(RtsUnitLink::default());
             u.unit.mComplexUnit = Some(id);
             u.unit.mUnitClass = air.then_some(class);

@@ -249,7 +249,6 @@ fn live_boarding_restores_player_departure_and_pending_deactivation() {
 fn saved_and_network_selections_resume_shared_formation_orders() {
     use ee_sim::{
         formations::units::{formation_fields_in, formation_fields_mut_in},
-        ids::TileNodeHandle,
         message_ids::EEMessageID,
         netmsg::{
             batch::FastSelection,
@@ -284,7 +283,7 @@ fn saved_and_network_selections_resume_shared_formation_orders() {
         for id in [A, B] {
             let key = w.units().id_by_saved(SavedUnitId::new(id)).unwrap();
             let row = w.units_mut().get_mut(key).unwrap();
-            row.rts.mTileNode = TileNodeHandle::from_u64(key.to_raw());
+            row.rts.mTileNode = Some(key);
             row.tile_node = Some(Default::default());
             let handle = row.as_handle();
             let handle = UnitHandle::from_u64(handle).unwrap();

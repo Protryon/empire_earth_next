@@ -1102,7 +1102,7 @@ fn the_attack_goal_flags() {
     world.set_player(other, enemy);
     let mut t = Box::new(crate::world::Unit::new(true));
     t.rts.mPlayer = Some(other);
-    t.rts.mTileNode = crate::ids::TileNodeHandle::from_u64(1);
+    t.rts.mTileNode = Some(crate::ids::UnitId::from_parts(1, u32::MAX));
     t.complex.mIsDisabled = true;
     let (tid, target) = world.units_mut().insert_unit(t, true);
     world.units_mut().get_mut(tid).unwrap().unit.mComplexUnit = Some(tid);

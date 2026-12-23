@@ -1330,7 +1330,7 @@ fn portable_danger_grid_survives_between_scans_and_is_local_to_the_match() {
 #[test]
 fn installed_enemy_near_respects_permission_diplomacy_health_and_search_timer() {
     use ee_sim::{
-        ids::{ClassId, TileNodeHandle, TilePos},
+        ids::{ClassId, TilePos, UnitId},
         units::kinds::EE_OBJECT_COMPLEX_UNIT,
         world::{Map, Unit, UnitClass, UnitClassUpgrade},
     };
@@ -1364,7 +1364,7 @@ fn installed_enemy_near_respects_permission_diplomacy_health_and_search_timer() 
             unit.rts.mTile = Some(TilePos::new(2, 2));
             unit.rts.mTileX = 2;
             unit.rts.mTileY = 2;
-            unit.rts.mTileNode = TileNodeHandle::from_u64(1);
+            unit.rts.mTileNode = Some(UnitId::from_parts(1, u32::MAX));
             unit.unit.mUnitClass = Some(class);
             let stats = Some(world.register_upgrade(stats));
             unit.unit.mStats = stats;
@@ -2371,7 +2371,7 @@ fn installed_delete_refunds_only_a_paid_foundation() {
 
 fn boarding_fixture(script: &str, garrison: bool) -> (Rc<WorldStore>, PlayerHandle, u64, u64) {
     use ee_sim::{
-        ids::{ClassId, TileNodeHandle, TilePos},
+        ids::{ClassId, TilePos, UnitId},
         unit_ids::EEUnitCategory,
         units::{goals::EeUnitsGoalQueue, group::EE_MOVEMENT_LAND, pm},
         world::UnitClassUpgrade,
@@ -2391,7 +2391,7 @@ fn boarding_fixture(script: &str, garrison: bool) -> (Rc<WorldStore>, PlayerHand
         passenger.rts.mTile = Some(TilePos::new(6, 6));
         passenger.rts.mTileX = 6;
         passenger.rts.mTileY = 6;
-        passenger.rts.mTileNode = TileNodeHandle::from_u64(1);
+        passenger.rts.mTileNode = Some(UnitId::from_parts(1, u32::MAX));
         let class = ClassId::new(52);
         let row = world.unit_classes_mut().get_mut(class).unwrap();
         row.fields.mGarrisonCapacity = 4;
@@ -2412,7 +2412,7 @@ fn boarding_fixture(script: &str, garrison: bool) -> (Rc<WorldStore>, PlayerHand
         stats.fields.mTerrainMask = 1;
         let stats = world.register_upgrade(stats);
         let unit = world.units_mut().get_by_handle_mut(carrier).unwrap();
-        unit.rts.mTileNode = TileNodeHandle::from_u64(2);
+        unit.rts.mTileNode = Some(UnitId::from_parts(1, u32::MAX));
         unit.unit.mStats = Some(stats);
         unit.complex.mCargoRoom = 8;
         unit.push_owned_goal_queue(Box::new(EeUnitsGoalQueue {
@@ -2610,7 +2610,7 @@ fn installed_cast_links_the_caster_and_only_a_known_target() {
 
 fn add_field(store: &WorldStore, player: PlayerHandle, id: u32, [x, y]: [u16; 2], built: bool) -> u64 {
     use ee_sim::{
-        ids::{ClassId, TileNodeHandle, TilePos},
+        ids::{ClassId, TilePos, UnitId},
         units::{
             kinds::EE_OBJECT_COMPLEX_UNIT,
             player::{refs_of, with_ref},
@@ -2649,7 +2649,7 @@ fn add_field(store: &WorldStore, player: PlayerHandle, id: u32, [x, y]: [u16; 2]
     });
     store.update(|world| {
         let key = world.units().id_of_handle(farm).unwrap();
-        world.units_mut().get_mut(key).unwrap().rts.mTileNode = TileNodeHandle::from_u64(key.to_raw());
+        world.units_mut().get_mut(key).unwrap().rts.mTileNode = Some(key);
         world.map_mut().unwrap().tile_mut(i64::from(x), i64::from(y)).unwrap().add_unit_raw(farm);
     });
     farm.raw_u64()
@@ -3903,7 +3903,7 @@ fn prepare_walker(world: &mut World, worker: u64) {
     unit.physical_model.location.m[0][3] = 5.5;
     unit.physical_model.location.m[1][3] = 1.5;
     let key = unit.unit.mComplexUnit.unwrap();
-    unit.rts.mTileNode = ee_sim::ids::TileNodeHandle::from_u64(key.to_raw());
+    unit.rts.mTileNode = Some(key);
     unit.tile_node = Some(Default::default());
     world.units_mut().add_holder(key);
     world.map_mut().unwrap().tile_mut(5, 1).unwrap().add_unit_raw(UnitHandle::from_u64(worker).unwrap());
@@ -4115,7 +4115,7 @@ fn installed_replant_budgets_only_farms_with_complete_grid_footprints() {
 /// `robotic`: whether the robotic farm's upgrade is researched (none: the tables have no such technology).
 fn check_replant(ready: bool, robotic: Option<bool>, edge: bool, first: u32, expected: Option<u32>) {
     use ee_sim::{
-        ids::{ClassId, SavedUnitId, TileNodeHandle},
+        ids::{ClassId, SavedUnitId, UnitId},
         tech_tree_ids::EETechTreeTechID,
         unit_ids::EEUnitCategory,
         world::{UnitClass, UnitClassUpgrade},
@@ -4134,7 +4134,7 @@ fn check_replant(ready: bool, robotic: Option<bool>, edge: bool, first: u32, exp
     let seat = PlayerId::new(1).unwrap();
     let farm = ClassId::new(if robotic == Some(true) { 0x33a } else { 42 });
     store.update(|world| {
-        world.units_mut().get_by_handle_mut(granary).unwrap().rts.mTileNode = TileNodeHandle::from_u64(2);
+        world.units_mut().get_by_handle_mut(granary).unwrap().rts.mTileNode = Some(UnitId::from_parts(1, u32::MAX));
         let mut row = UnitClass::new();
         row.fields.mCategory = EEUnitCategory::kUnitCategoryBuilding as u32;
         row.fields.mUnitType = farm.index() as u32;
@@ -4200,7 +4200,7 @@ fn check_replant(ready: bool, robotic: Option<bool>, edge: bool, first: u32, exp
 #[test]
 fn installed_pack_swaps_the_actor_and_scales_health_with_the_new_class() {
     use ee_sim::{
-        ids::{ClassId, TileNodeHandle, TilePos},
+        ids::{ClassId, TilePos, UnitId},
         unit_ids::EEUnitCategory,
         units::{group::EE_MOVEMENT_LAND, pm},
         world::UnitClassUpgrade,
@@ -4243,7 +4243,7 @@ fn installed_pack_swaps_the_actor_and_scales_health_with_the_new_class() {
             let unit = world.units_mut().get_mut(key).unwrap();
             unit.unit.mHitPoints = 25;
             unit.rts.mTile = Some(TilePos::new(6, 6));
-            unit.rts.mTileNode = TileNodeHandle::from_u64(key.to_raw());
+            unit.rts.mTileNode = Some(key);
             unit.rts.mTileX = 6;
             unit.rts.mTileY = 6;
             unit.complex.mIsPacked = !pack;
@@ -4340,7 +4340,7 @@ fn install_worker_action(world: &mut World, condition: &[u8], action: &[u8]) {
 }
 
 fn place_actor(world: &mut World, unit: u64, [x, y]: [i32; 2]) {
-    use ee_sim::ids::{TileNodeHandle, TilePos};
+    use ee_sim::ids::{TilePos, UnitId};
     let u = world.units_mut().get_by_handle_mut(unit).unwrap();
     let key = u.unit.mComplexUnit.unwrap();
     u.complex.mCurrentPhysicsAction = 3;
@@ -4348,7 +4348,7 @@ fn place_actor(world: &mut World, unit: u64, [x, y]: [i32; 2]) {
     u.rts.mTileX = x;
     u.rts.mTileY = y;
     u.rts.mTile = Some(TilePos::new(x as u16, y as u16));
-    u.rts.mTileNode = TileNodeHandle::from_u64(key.to_raw());
+    u.rts.mTileNode = Some(key);
     u.tile_node = Some(Default::default());
     u.physical_model.location.m[0][3] = x as f32 + 0.5;
     u.physical_model.location.m[1][3] = y as f32 + 0.5;

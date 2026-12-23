@@ -5,7 +5,7 @@
 //! tile list or combat region. A mapless chain records side zero.
 use super::{Row, UnitArchive};
 use crate::{
-    ids::{SavedUnitId, TileNodeHandle, TilePos},
+    ids::{SavedUnitId, TilePos},
     units::{
         kinds::{
             class_kinds_of, EE_CLASS_KIND_BUILDING, EE_CLASS_KIND_FORTRESS, EE_CLASS_KIND_MISSILE,
@@ -364,7 +364,7 @@ impl Placement {
             let key = ids.resolve(id).expect("validated unit");
             let unit = world.units_mut().get_mut(key).expect("validated unit");
             unit.rts.mTile = tiled.then(|| TilePos::new(unit.rts.mTileX as u16, unit.rts.mTileY as u16));
-            unit.rts.mTileNode = TileNodeHandle::from_u64(key.to_raw());
+            unit.rts.mTileNode = Some(key);
             unit.tile_node = Some(Default::default());
             let handle = unit.key().expect("validated handle");
             link_in(world, handle, previous);

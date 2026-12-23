@@ -421,7 +421,7 @@ impl Driver {
                 let (key, handle) = world.units_mut().insert(unit, false);
                 let actor = world.units_mut().get_mut(key).unwrap();
                 actor.unit.mComplexUnit = Some(key);
-                actor.rts.mTileNode = ee_sim::ids::TileNodeHandle::from_u64(key.to_raw());
+                actor.rts.mTileNode = Some(key);
                 // Real tile-chain membership makes both actors contribute to the
                 // normal network checksum once registered in the player roster.
                 ee_sim::units::placement::link_in(

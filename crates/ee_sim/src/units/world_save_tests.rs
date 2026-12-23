@@ -444,7 +444,7 @@ fn native_unit_order_rejects_bad_rows_before_acquiring_holders() {
         let handle = restored_unit(&w, id);
         let key = w.unit_id_of_handle(handle).unwrap();
         crate::units::placement::Change::Unlink.apply_in(&mut w, handle);
-        w.units_mut().get_mut(key).unwrap().rts.mTileNode = crate::ids::TileNodeHandle::from_u64(key.to_raw());
+        w.units_mut().get_mut(key).unwrap().rts.mTileNode = Some(key);
         key
     });
     // A detached node can have an active entry even while off the map.

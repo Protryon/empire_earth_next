@@ -532,7 +532,7 @@ mod tests {
         for object in [on, shot] {
             let unit = w.units().id_of_handle(object).unwrap();
             let u = w.units_mut().get_mut(unit).unwrap();
-            u.rts.mTileNode = crate::ids::TileNodeHandle::from_u64(unit.to_raw());
+            u.rts.mTileNode = Some(unit);
             u.tile_node =
                 Some(crate::world::unit::RtsUnitLink { prev: Some(crate::world::unit::Before::Head), next: None });
             u.rts.mTileX = 5;

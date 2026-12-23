@@ -1024,7 +1024,7 @@ mod tests {
 
     /// The unit stands on a tile, for the player.
     fn placed(unit: &mut Unit, player: usize) {
-        unit.rts.mTileNode = ee_sim::ids::TileNodeHandle::from_u64(1);
+        unit.rts.mTileNode = Some(ee_sim::ids::UnitId::from_parts(1, u32::MAX));
         unit.rts.mPlayer = PlayerId::from_index(player);
     }
 

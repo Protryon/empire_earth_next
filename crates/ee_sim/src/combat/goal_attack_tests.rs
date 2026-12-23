@@ -66,7 +66,7 @@ fn world() -> World {
             u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
             u.rts.mPlayer = Some(own);
             u.rts.mUnitID = u32::from(n);
-            u.rts.mTileNode = crate::ids::TileNodeHandle::from_u64(1);
+            u.rts.mTileNode = Some(crate::ids::UnitId::from_parts(1, u32::MAX));
             let class = ClassId::new(n);
             world.unit_classes_mut().insert(class, UnitClass::new());
             u.unit.mUnitClass = Some(class);

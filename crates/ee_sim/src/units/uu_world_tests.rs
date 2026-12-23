@@ -689,7 +689,7 @@ fn a_building_registers_before_clearing_and_rechecks_later_tiles_after_a_kill() 
     unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     unit.rts.mTileX = 0;
     unit.rts.mTileY = 0;
-    unit.rts.mTileNode = crate::ids::TileNodeHandle::from_u64(id.to_raw());
+    unit.rts.mTileNode = Some(id);
     unit.unit.mUnitClass = Some(building);
     unit.unit.mComplexUnit = Some(id);
     let fort_view = UuView(unit_record(&world, UnitHandle::from_u64(fort)));

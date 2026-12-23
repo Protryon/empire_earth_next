@@ -53,7 +53,7 @@ const BATTLE_POSITION: [f32; 3] = [10.5, 6.5, 0.];
 
 fn citizen(driver: &Driver, id: SavedUnitId, tile: [u16; 2], class: ee_sim::ids::ClassId) -> u64 {
     use ee_sim::{
-        ids::{StatsHandle, TileNodeHandle, TilePos},
+        ids::{StatsHandle, TilePos},
         units::{goals::grow_unit_goal_queues, kinds::EE_OBJECT_COMPLEX_UNIT, placement, player},
         world::Unit,
     };
@@ -88,7 +88,7 @@ fn citizen(driver: &Driver, id: SavedUnitId, tile: [u16; 2], class: ee_sim::ids:
         let (key, handle) = world.units_mut().insert(unit, false);
         let actor = world.units_mut().get_mut(key).unwrap();
         actor.unit.mComplexUnit = Some(key);
-        actor.rts.mTileNode = TileNodeHandle::from_u64(key.to_raw());
+        actor.rts.mTileNode = Some(key);
         actor.tile_node = Some(Default::default());
         let after = world.units().get_by_saved(SavedUnitId::new(super::physics::AMBIENT[0])).unwrap().key().unwrap();
         placement::link_in(world, UnitHandle::from_u64(handle).unwrap(), ee_sim::world::unit::Before::Unit(after));

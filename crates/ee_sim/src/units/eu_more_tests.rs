@@ -135,7 +135,7 @@ fn the_inits() {
     init_complex(&mut h.world, u, None, None);
     assert!(h.log.is_empty());
     assert!(h.unit(u).rts.mIsValid);
-    assert_eq!(h.unit(u).rts.mTileNode, crate::ids::TileNodeHandle::from_u64(id.to_raw()));
+    assert_eq!(h.unit(u).rts.mTileNode, Some(id));
     assert_eq!(h.world.units().holders(id), Some(2));
     assert_eq!(h.unit(u).unit.mComplexUnit, Some(id));
 }
@@ -264,7 +264,7 @@ fn rts_link_and_deferred_id_are_retired_together() {
     let (id, unit) = h.add();
     initialize_rts(&mut h.world, unit, true);
     assert!(h.unit(unit).tile_node.is_some());
-    assert_eq!(h.unit(unit).rts.mTileNode, crate::ids::TileNodeHandle::from_u64(id.to_raw()));
+    assert_eq!(h.unit(unit).rts.mTileNode, Some(id));
     assert_eq!(release_node(&mut h.world, unit, None), Err(id));
     let key = 120;
     let record = h.world.units_mut().get_mut(id).unwrap();

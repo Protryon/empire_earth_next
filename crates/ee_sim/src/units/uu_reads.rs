@@ -313,7 +313,7 @@ mod tests {
         let mut unit = crate::world::Unit::new(false);
         unit.unit.mComplexUnit = Some(key);
         unit.rts.mPlayer = Some(id);
-        unit.rts.mTileNode = crate::ids::TileNodeHandle::from_u64(key.to_raw());
+        unit.rts.mTileNode = Some(key);
         assert!(cloaked_enemy_in(&w, &unit, Some(other)));
         assert!(!cloaked_enemy_in(&w, &unit, Some(owner)));
         assert!(!cloaked_enemy_in(&w, &unit, None));

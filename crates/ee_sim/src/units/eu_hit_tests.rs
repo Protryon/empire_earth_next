@@ -217,7 +217,7 @@ fn a_dead_resource_just_drops_to_zero() {
 
 #[test]
 fn targetability_and_attacker_identity_follow_the_projectile_owner() {
-    use crate::ids::{ClassId, PlayerId, TileNodeHandle};
+    use crate::ids::{ClassId, PlayerId, UnitId};
     use crate::world::{Player, Unit, UnitClass};
     let mut world = crate::World::new();
     let mine = PlayerId::new(1).unwrap();
@@ -239,7 +239,7 @@ fn targetability_and_attacker_identity_follow_the_projectile_owner() {
         let mut unit = Box::new(Unit::new(true));
         unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         unit.unit.mUnitClass = Some(class);
-        unit.rts.mTileNode = TileNodeHandle::from_u64(1);
+        unit.rts.mTileNode = Some(UnitId::from_parts(1, u32::MAX));
         unit.rts.mPlayer = Some(player);
         let (id, handle) = world.units_mut().insert(unit, true);
         world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);

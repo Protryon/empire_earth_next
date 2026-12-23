@@ -416,8 +416,6 @@ macro_rules! define_opaque_handle {
 }
 
 define_opaque_handle! {
-    /// Non-zero handle to a unit's tile-chain link node (`RTSUnitLink`).
-    TileNodeHandle;
     /// A unit, from its insertion in the arena on. Saves use [`SavedUnitId`].
     UnitHandle = Unit;
     /// A player, installed in a slot or not.
