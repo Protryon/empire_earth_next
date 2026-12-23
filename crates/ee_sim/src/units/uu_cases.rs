@@ -514,7 +514,7 @@ impl Attachment {
     }
 
     pub(super) fn commit(self, world: &mut crate::World, change: super::uc_body::UnitEdit) {
-        if let Some(unit) = self.generation.and_then(|id| world.units().handle_of(id)) {
+        if let Some(unit) = self.generation.and_then(|id| world.units().key_of(id)) {
             change.apply_in(world, unit);
         }
     }
@@ -531,8 +531,8 @@ impl super::uu_world::DepositReader for View<'_> {
         super::uu_world::DepositSite { factor, unit: super::uu::unit_record(self.0, container) }
     }
     fn last_resource(&mut self, unit: Option<UnitHandle>) -> (Option<UnitHandle>, Self::Target) {
-        let resource = unit_in(self.0, unit).map_or(0, |u| self.0.units().handle_of_opt(u.complex.mLastResource));
-        (UnitHandle::from_u64(resource), Attachment::capture(self.0, unit))
+        let resource = unit_in(self.0, unit).and_then(|u| self.0.units().key_of_opt(u.complex.mLastResource));
+        (resource, Attachment::capture(self.0, unit))
     }
     fn distance_squared_to_unit(&mut self, complex: Option<UnitHandle>, other: Option<UnitHandle>) -> f32 {
         super::unit_geom::distance_squared_to_unit_of_in(self.0, complex, other)

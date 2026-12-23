@@ -82,8 +82,8 @@ impl Records for crate::World {
         };
         // Ordinary units have no part chain or cloak state of their own.
         if u.is_complex() {
-            info.previous = self.units().handle_of_opt(u.previous_part_id());
-            info.next = self.units().handle_of_opt(u.next_part_id());
+            info.previous = crate::ids::UnitHandle::opt_u64(self.units().key_of_opt(u.previous_part_id()));
+            info.next = crate::ids::UnitHandle::opt_u64(self.units().key_of_opt(u.next_part_id()));
             info.cloaked = u.cloakable() && u.cloaked();
         }
         if let Some(c) = u.class_in(self) {

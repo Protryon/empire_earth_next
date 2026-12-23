@@ -914,9 +914,9 @@ mod tests {
         assert_eq!(pl.objects.mLastUnit, Some(b));
         assert_eq!((pl.buckets[0x7f].first, pl.buckets[0x7f].count), (Some(a), 2));
         pl.lists.as_mut().unwrap().killed.push(c);
-        let next = |w: &World, handle| w.units().handle_of_opt(w.units().get_by_handle(handle).unwrap().rts.mNext);
-        assert_eq!(next(&w, a), c.raw_u64());
-        assert_eq!(next(&w, c), b.raw_u64());
+        let next = |w: &World, handle| w.units().key_of_opt(w.units().get_by_handle(handle).unwrap().rts.mNext);
+        assert_eq!(next(&w, a), Some(c));
+        assert_eq!(next(&w, c), Some(b));
         let mut action = Next(0);
         for (index, unit, id) in [(0, c, 0x0200_00ff), (1, a, 0x0200_007f)] {
             action = action.advance(&mut w, Some(p));

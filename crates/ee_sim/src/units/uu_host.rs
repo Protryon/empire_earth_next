@@ -126,8 +126,8 @@ impl super::uu::SearchTerrain for super::uu_cases::View<'_> {
     fn container_continent(&mut self, container: Option<UnitHandle>, unit: Option<UnitHandle>) -> u64 {
         let Some((u, class)) = rec::unit_and_class_in(self.0, container) else { return 0 };
         let cls = class.map(crate::world::UnitClass::as_handle);
-        let cx = self.0.units().handle_of_opt(u.unit.mComplexUnit);
-        let continent = crate::units::uc_rest::container_continent(self, cls, UnitHandle::from_u64(cx), unit);
+        let cx = self.0.units().key_of_opt(u.unit.mComplexUnit);
+        let continent = crate::units::uc_rest::container_continent(self, cls, cx, unit);
         crate::ids::AreaHandle::opt_u64(continent)
     }
     fn linked(&mut self, a: u64, b: u64) -> bool {

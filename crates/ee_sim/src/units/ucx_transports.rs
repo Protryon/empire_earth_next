@@ -191,13 +191,8 @@ impl UnloadPassengers {
             return None;
         }
         let transport = world.units().get(unit.unit.mComplexUnit?)?;
-        let passengers = transport
-            .complex
-            .mCargo
-            .iter()
-            .filter_map(|&id| UnitHandle::from_u64(world.units().handle_of(id?)?))
-            .collect();
-        Some(Self { transport: UnitHandle::from_u64(transport.as_handle()), passengers })
+        let passengers = transport.complex.mCargo.iter().filter_map(|&id| world.units().key_of(id?)).collect();
+        Some(Self { transport: transport.key(), passengers })
     }
 
     /// `LandTransportBadlyHurt`: unload the original list in order, skipping holes.

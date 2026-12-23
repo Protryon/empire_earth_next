@@ -290,7 +290,7 @@ pub fn outer_part_with_id_in(
         return (unit, id);
     };
     let carrier = outer_carrier(units, complex);
-    (units.handle_of(carrier).expect("live carrier") as P, carrier)
+    (units.key_of(carrier).expect("live carrier").raw(), carrier)
 }
 
 pub(super) fn outer_carrier(
@@ -322,7 +322,7 @@ pub fn unit_handle_opt(id: Option<ee_sim::ids::UnitId>, sim_world: &ee_sim::Worl
 pub fn complex_of_in(u: impl UnitHandleKey, sim_world: &ee_sim::World) -> P {
     read_unit_in(
         UnitKey::of(u),
-        |world, unit| world.units().handle_of(unit.unit.mComplexUnit?).map(|h| h as P),
+        |world, unit| world.units().key_of(unit.unit.mComplexUnit?).map(UnitHandle::raw),
         sim_world,
     )
     .unwrap_or(0)
@@ -519,8 +519,12 @@ pub fn unit_complex_class(unit: P, sim_world: &ee_sim::World) -> P {
 
 /// `static_cast<EEUnit*>(unit->mNext)`: the owner's next unit (0 at the end).
 pub fn unit_next(u: P, sim_world: &ee_sim::World) -> P {
-    read_unit_in(UnitKey::Handle(u), |world, unit| world.units().handle_of(unit.rts.mNext?).map(|h| h as P), sim_world)
-        .unwrap_or(0)
+    read_unit_in(
+        UnitKey::Handle(u),
+        |world, unit| world.units().key_of(unit.rts.mNext?).map(UnitHandle::raw),
+        sim_world,
+    )
+    .unwrap_or(0)
 }
 
 /// The following unit in the world's x-sorted chain.

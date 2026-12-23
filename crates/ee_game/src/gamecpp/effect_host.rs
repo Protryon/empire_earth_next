@@ -305,9 +305,9 @@ fn volcano_build(
 /// The farm's drop site: the first drop site's tile.
 fn farm_drop_site(ask: &EeGfxEffectAsk, world: &ee_sim::World) -> Option<(i32, i32)> {
     let units = world.units();
-    let source = units.get_by_handle(ask.head().unit.handle()?.raw_u64())?;
-    let farm = units.handle_of(source.unit.mComplexUnit?)?;
-    let sites = ee_sim::units::uu_ffi::farm_drop_sites_in(world, ee_sim::ids::UnitHandle::from_u64(farm));
+    let source = units.get_by_handle(ask.head().unit.handle()?)?;
+    let farm = units.key_of(source.unit.mComplexUnit?)?;
+    let sites = ee_sim::units::uu_ffi::farm_drop_sites_in(world, Some(farm));
     let first = units.get_by_handle(*sites.first()?)?;
     let site = units.get(first.unit.mComplexUnit?)?;
     Some((site.rts.mTileX, site.rts.mTileY))

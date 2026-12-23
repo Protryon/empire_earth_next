@@ -54,16 +54,12 @@ impl Contacts {
                 continue;
             }
             let handle = |world: &World, id| {
-                world.units().handle_of(ids.resolve(id).expect("validated contact")).expect("installed contact")
+                world.units().key_of(ids.resolve(id).expect("validated contact")).expect("installed contact")
             };
             let unit = handle(world, owner);
             for &peer in peers.iter().rev() {
                 let other = handle(world, peer);
-                crate::units::cu_cargo::add_contact_in(
-                    world,
-                    crate::ids::UnitHandle::from_u64(unit),
-                    crate::ids::UnitHandle::from_u64(other),
-                );
+                crate::units::cu_cargo::add_contact_in(world, Some(unit), Some(other));
             }
         }
     }

@@ -1327,10 +1327,11 @@ mod tests {
             state.mPlace.x = -10000.0;
             assert_eq!(destination(world, UnitHandle::from_u64(handle), &mut state, false), None);
             state.mPlace.x = 1.;
-            let container = world.units().handle_of(f.cargo_id).unwrap();
+            let container = world.units().key_of(f.cargo_id);
+            assert!(container.is_some());
             assert_eq!(
                 destination(world, UnitHandle::from_u64(handle), &mut state, false),
-                Some(Destination::Unload { container: UnitHandle::from_u64(container), id: 0x0100_0002 })
+                Some(Destination::Unload { container, id: 0x0100_0002 })
             );
         });
     }

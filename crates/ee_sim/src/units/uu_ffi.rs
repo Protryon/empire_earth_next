@@ -1403,7 +1403,7 @@ impl uu_reads::VolcanoSite {
         part: Option<UnitHandle>,
         tiles: &mut Vec<Tile>,
     ) -> Option<Displacement> {
-        let unit = world.units().handle_of(world.units().get_by_handle(part)?.unit.mComplexUnit?)?;
+        let unit = world.units().key_of(world.units().get_by_handle(part)?.unit.mComplexUnit?)?;
         let actor = UnitView::from_world_handle(world, unit)?;
         let class = actor.class_in(world).expect("a unit has a class");
         if !uu_reads::is_unit_movable(actor.hit_points(), class.category(), class.unit_class().fields.mMaxVelocity) {
@@ -1411,7 +1411,7 @@ impl uu_reads::VolcanoSite {
         }
         let source = super::rec::unit_mut_in(world, unit)?;
         if let Some(point) = super::waypoints::advance_outside(source, self.area) {
-            return Some(Displacement { unit: UnitHandle::from_u64(unit), point, reset_path: false });
+            return Some(Displacement { unit: Some(unit), point, reset_path: false });
         }
         let z = source.physical_model.location.z();
         block_ring_in(world, 0, self.square, tiles, false, true);
@@ -1423,19 +1423,18 @@ impl uu_reads::VolcanoSite {
                 continue;
             }
             let tile = reader.tile_handle(map.as_handle(), [x, y]);
-            if !stand_check(&mut reader, [x, y], UnitHandle::from_u64(unit), tile, world) {
+            if !stand_check(&mut reader, [x, y], Some(unit), tile, world) {
                 continue;
             }
             let actor = world.units().get_by_handle(unit).expect("displaced unit");
             let class = world.class(actor.unit.mUnitClass.expect("displaced unit class")).expect("live class");
             let mut point = [x as f32 + 0.5, y as f32 + 0.5, z];
             if class.fields.mDomains & uu::k::UU_MOVEMENT_AIR != 0 {
-                point[2] =
-                    super::ucn_noted::height_at_in(world, Some(class.as_handle()), UnitHandle::from_u64(unit), point);
+                point[2] = super::ucn_noted::height_at_in(world, Some(class.as_handle()), Some(unit), point);
             } else if map.terrain.is_valid_tile(x as u32, y as u32) {
                 point[2] = map.terrain.mesh_z(point[0], point[1]);
             }
-            return Some(Displacement { unit: UnitHandle::from_u64(unit), point, reset_path: true });
+            return Some(Displacement { unit: Some(unit), point, reset_path: true });
         }
         None
     }

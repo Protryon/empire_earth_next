@@ -63,7 +63,7 @@ impl MoveOrigin {
             coords: (i64::from(unit.rts.mTileX), i64::from(unit.rts.mTileY)),
             regions: map.and_then(|m| m.unit_regions_id()),
             on_tile: unit.rts.mTile.and_then(|pos| map?.tile_at_pos(pos)).is_some(),
-            complex: world.units().handle_of_opt(unit.unit.mComplexUnit) != 0,
+            complex: world.units().key_of_opt(unit.unit.mComplexUnit).is_some(),
             owner: unit.rts.mPlayer.and_then(|id| world.player_key(id)),
         }
     }
@@ -317,8 +317,7 @@ fn set_points_key(
     let complex = u.unit.mComplexUnit;
     let class = u.unit.mUnitClass;
     if u.unit.mHitPoints <= 0 && class.and_then(|id| world.class(id)).is_some_and(|class| class.fields.mIsInactive) {
-        let handle = world.units().handle_of_opt(complex);
-        if handle != 0 {
+        if let Some(handle) = world.units().key_of_opt(complex) {
             crate::app::active_ffi::queue_unit_in(world, handle, true);
         }
     }
