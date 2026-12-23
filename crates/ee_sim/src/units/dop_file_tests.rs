@@ -68,7 +68,8 @@ fn reads_and_writes_match_the_wire_format() {
         let mut r = EeUnitsComplexDopFields::default();
         let mut f = BufferIo::reader(expected.clone());
         assert_eq!(read_tail(&mut f, &mut r, major, minor), Ok(()));
-        assert_eq!(r, EeUnitsComplexDopFields { mIsFoundation: flag, ..sample() });
+        // the file's number stays a saved one until the image is repaired
+        assert_eq!(r, EeUnitsComplexDopFields { mModel: ImageLink::Saved(64), mIsFoundation: flag, ..sample() });
         assert_eq!(f.bytes.len() - f.position, usize::from(!flag));
     }
 }
