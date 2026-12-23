@@ -28,7 +28,7 @@
 #[path = "player_wonders.rs"]
 pub(crate) mod wonders;
 
-use crate::ids::{PlayerHandle, TechNodeId, UnitHandle};
+use crate::ids::{PlayerHandle, UnitHandle};
 use crate::units::player::PlayerMutation;
 pub use crate::world::player_fields::EeUnitsPlayerWonders;
 #[cfg(not(test))]
@@ -1653,7 +1653,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
         self.h.changes().pulse(unit, sim_world);
     }
     #[cfg(test)]
-    fn is_wonder_node(&mut self, node: Option<TechNodeId>) -> bool {
+    fn is_wonder_node(&mut self, node: Option<crate::ids::TechNodeId>) -> bool {
         node.is_some() && self.h.node_info(node).kind == NODE_KIND_WONDER
     }
 
