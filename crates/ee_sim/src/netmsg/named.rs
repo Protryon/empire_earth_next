@@ -71,8 +71,8 @@ mod tests {
             (player.rts.mPlayerID, player.rts.mSlot) = (index.into(), slot);
             world.set_player(id(index), player);
         }
-        for (one, other) in [(2, 4), (4, 2)] {
-            world.player_mut(id(one)).unwrap().saved.mEnemies[usize::from(other)] = 1;
+        for (one, other) in [(2, 4_usize), (4, 2)] {
+            world.player_mut(id(one)).unwrap().saved.mEnemies[other] = 1;
         }
         for (number, owner) in [(FRIENDS, 1), (OWN, 2), (ENEMYS, 4), (LOST, 4), (WON, 2)] {
             let mut unit = Box::new(Unit::new(false));
