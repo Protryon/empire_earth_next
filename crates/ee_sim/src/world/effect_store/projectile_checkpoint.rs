@@ -106,8 +106,8 @@ impl crate::World {
         file.write_u32(if extended { ATTACHED } else { MAGIC })?;
         file.write_u32(last)?;
         file.write_u32(u32::try_from(store.count()).map_err(|_| Error::Failed)?)?;
-        let mut key = store.head();
-        while key != 0 {
+        let mut walk = store.head();
+        while let Some(key) = walk {
             let held = session.holders.get(&key).ok_or(Error::Failed)?;
             let (handle, projectile) = match (store.projectile(key), store.list.get(&key).and_then(|l| l.icon.as_ref()))
             {
@@ -118,7 +118,7 @@ impl crate::World {
                 (None, None) if held.binding.attachment.is_some() && held.target.is_none() => (held.handle, None),
                 _ => return Err(Error::Failed),
             };
-            if handle == 0 || handle > last || store.find(handle) != key || held.released_once {
+            if handle == 0 || handle > last || store.find(handle) != Some(key) || held.released_once {
                 return Err(Error::Failed);
             }
             let index = table.index_of(held.graphic.handle());
@@ -162,7 +162,7 @@ impl crate::World {
                 }
                 _ => return Err(Error::Failed),
             }
-            key = store.next(key);
+            walk = store.next(key);
         }
         file.write_u32(u32::try_from(store.destroyed_len()).map_err(|_| Error::Failed)?)?;
         for &handle in &store.destroyed {

@@ -14,7 +14,7 @@
 use ee_base::math::types::GeVector;
 
 use crate::gfx::effects::EeGfxColor;
-use crate::gfx::lighting::{lighting, EeGfxLighting, EeGfxLightingInputs, EeGfxRasterOpKind as K};
+use crate::gfx::lighting::{lighting, EeGfxLighting, EeGfxLightingInputs, LightingOp as Op};
 
 const GOLDEN: &str = include_str!("golden_lighting.txt");
 
@@ -131,41 +131,39 @@ fn the_lighting_set_ups_match_the_cpp() {
         let kind = r.next() % 11;
         let mut text =
             format!("{case} {kind} {} {} {} |", i.orthographic as i32, i.unit_lighting as i32, b(i.light_fade));
-        let ops = lighting(KINDS[kind as usize], &i);
-        for op in ops.as_slice() {
-            let f3 = [op.f[0], op.f[1], op.f[2]];
-            let t = match op.kind {
-                K::Fog => format!(" fog {} {screen}", op.value),
-                K::FogColor => format!(" fogc{} {screen}", c(f3)),
-                K::FogRange => format!(" fogr {} {} {screen}", b(op.f[0]), b(op.f[1])),
-                K::FogType => format!(" fogt {} {screen}", op.value),
-                K::AmbientColor => format!(" ambc{} {screen}", c(f3)),
-                K::AmbientIntensity => format!(" ambi {} {screen}", b(op.f[0])),
-                K::RemoveLights => format!(" rem {screen}"),
-                K::Lighting => format!(" lit {} {screen}", op.value),
-                K::LightColor => {
-                    light.color = [clamp(f3[0]), clamp(f3[1]), clamp(f3[2])];
-                    light.computed = [f3[0] * light.intensity, f3[1] * light.intensity, f3[2] * light.intensity];
+        lighting(KINDS[kind as usize], &i, |op| {
+            let t = match op {
+                Op::Fog(on) => format!(" fog {} {screen}", on as u32),
+                Op::FogColor(color) => format!(" fogc{} {screen}", c(color)),
+                Op::FogRange(start, end) => format!(" fogr {} {} {screen}", b(start), b(end)),
+                Op::FogType(kind) => format!(" fogt {kind} {screen}"),
+                Op::AmbientColor(color) => format!(" ambc{} {screen}", c(color)),
+                Op::AmbientIntensity(value) => format!(" ambi {} {screen}", b(value)),
+                Op::RemoveLights => format!(" rem {screen}"),
+                Op::Lighting(on) => format!(" lit {} {screen}", on as u32),
+                Op::LightColor(color) => {
+                    light.color = color.map(clamp);
+                    light.computed = color.map(|v| v * light.intensity);
                     String::new()
                 }
-                K::LightIntensity => {
-                    light.intensity = op.f[0];
-                    light.computed = [light.color[0] * op.f[0], light.color[1] * op.f[0], light.color[2] * op.f[0]];
+                Op::LightIntensity(value) => {
+                    light.intensity = value;
+                    light.computed = light.color.map(|v| v * value);
                     String::new()
                 }
-                K::LightDirection => {
-                    light.direction = GeVector { x: -op.f[0], y: -op.f[1], z: -op.f[2] };
+                Op::LightDirection([x, y, z]) => {
+                    light.direction = GeVector { x: -x, y: -y, z: -z };
                     light.direction.normalize();
                     String::new()
                 }
-                K::AddLight => {
+                Op::AddLight => {
                     slot = 7;
                     format!(" add {screen}{}", light.text())
                 }
-                K::UpdateLight => format!(" upd {slot} {screen}{}", light.text()),
+                Op::UpdateLight => format!(" upd {slot} {screen}{}", light.text()),
             };
             text.push_str(&t);
-        }
+        });
         text.push_str(&format!(" | {slot}{}", light.text()));
         assert_eq!(text, lines.next().expect("a golden line"), "case {case}");
     }

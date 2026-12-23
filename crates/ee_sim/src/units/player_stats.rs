@@ -374,7 +374,7 @@ pub fn report(world: &mut crate::World, player: Option<PlayerHandle>, first: i32
 
 pub fn record_hotkey(world: &mut crate::World) {
     if let Some(player) =
-        crate::world::WorldView::from_world(world).and_then(|view| view.current_player().map(|p| p.handle()))
+        crate::world::WorldView::from_world(world).and_then(|view| view.current_player().map(|p| p.key()))
     {
         series(player, 0x14).raise_in(world, 1);
     }

@@ -73,7 +73,7 @@ impl Construction {
             repair: g.repair,
         };
         let site = order.site(w, owner, id)?;
-        if (g.player, g.class, g.node) != (Some(site.player), Some(site.class), site.node.to_raw()) {
+        if (g.player, g.class, g.node) != (Some(site.player), Some(site.class), Some(site.node)) {
             return Err("stale building links");
         }
         order.build_time = site.time;
@@ -114,7 +114,7 @@ impl Construction {
             player: Some(site.player),
             target: Held::Object(handle),
             class: Some(site.class),
-            node: site.node.to_raw(),
+            node: Some(site.node),
             technology: self.technology,
             target_type: self.target_type,
             scale: self.scale,

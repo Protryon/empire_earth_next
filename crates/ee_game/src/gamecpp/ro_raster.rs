@@ -4,7 +4,7 @@
 
 use ee_base::math::types::{GeRectangle, GeTransformation};
 use ee_render::gfx::effects::EeGfxColor;
-use ee_render::gfx::raster::{EeGfxLabel, EeGfxModel, EeGfxRaster};
+use ee_render::gfx::raster::{EeGfxLabel, EeGfxModel, EeGfxRaster, LabelFont};
 use ee_render::renderer::system::System;
 
 use super::ro_models::held;
@@ -27,23 +27,17 @@ fn depth_range(g: &mut System, near: f32, far: f32) {
 /// Goal text uses Tahoma 10 and the scene viewport.
 fn draw_text(g: &mut System, x: f32, y: f32, text: &[u8], color: EeGfxColor) {
     let rect = rast::scene_in(g, |s| s.view_rectangle);
-    held::record_label(g, text, x, y, [color.red, color.green, color.blue], 3, &[rect]);
+    held::record_label(g, text, x, y, [color.red, color.green, color.blue], LabelFont::Tahoma10, &[rect]);
 }
 
-/// The raster table's `label`: a transparent centred text in the labels' font (`font` 0 the default, 1 Tahoma 12,
-/// 2 Tahoma 16) and `color` at (`x`, `y`), drawn clipped by the targets ee_gfx gives for its height: the main game
+/// The raster table's `label`: a transparent centred text in `font` and `color` at (`x`, `y`), drawn clipped by the targets ee_gfx gives for its height: the main game
 /// form's `view` and `strip`, or the scenario editor's `view`.
 fn label(g: &mut System, l: &EeGfxLabel<'_>) {
     let EeGfxLabel { text, x, y, color, font, view, strip, bottom } = *l;
     let free_camera = g.renderer().media().camera.free();
-    let est_height = match font {
-        1 => 12.0,
-        2 => 16.0,
-        _ => 10.0,
-    };
     let rects = [*view, *strip];
-    let clips = label_clips(&rects, y, est_height, bottom, free_camera);
-    held::record_label(g, text, x, y, [color.red, color.green, color.blue], font as u8, clips);
+    let clips = label_clips(&rects, y, f32::from(font.height()), bottom, free_camera);
+    held::record_label(g, text, x, y, [color.red, color.green, color.blue], font, clips);
 }
 
 /// A label crossing the boundary is drawn once in each clip, in view then strip order.
@@ -123,7 +117,7 @@ mod tests {
         list.draw_text(0.0, 0.0, "goal\0tail", color);
         let view = GeRectangle::default();
         let strip = GeRectangle { top: 20.0, ..view };
-        list.label(b"unit\0tail", 0.0, 0.0, color, 0, &view, &strip, 0.0);
+        list.label(b"unit\0tail", 0.0, 0.0, color, LabelFont::Tahoma10, &view, &strip, 0.0);
         let items = list.items();
         assert!(matches!(items[0], DrawItem::BarSet { slot: BarSlot::Back, rect: None, colors: Some(_) }));
         assert!(matches!(items[1], DrawItem::BarDraw(BarSlot::Fill)));

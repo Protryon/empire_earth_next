@@ -17,7 +17,7 @@ pub mod tracer;
 pub mod wall;
 
 use std::collections::{BTreeMap, HashMap, VecDeque};
-use std::hash::BuildHasherDefault;
+use std::hash::{BuildHasherDefault, Hash};
 use std::sync::{
     atomic::{AtomicU32, Ordering},
     Arc,
@@ -165,14 +165,11 @@ pub fn unit_plan(
     )
 }
 
-/// An opaque record key. Zero means no record.
-pub type EffectKey = usize;
-
 /// An effect in the list, with what the simulation keeps for it.
-#[derive(Debug, Default)]
-struct Listed {
-    prev: EffectKey,
-    next: EffectKey,
+#[derive(Debug)]
+struct Listed<K> {
+    prev: Option<K>,
+    next: Option<K>,
     /// a shot's handle and flight; few effects have one
     projectile: Option<Box<(u32, tracer::Projectile)>>,
     icon: Option<IconBinding>,
@@ -200,20 +197,32 @@ impl EffectHandles {
     }
 }
 
-/// `EEEffectManager`'s containers.
-#[derive(Debug, Default)]
-pub struct EffectStore {
+/// `EEEffectManager`'s containers. `K` is the owner's id of an effect.
+#[derive(Debug)]
+pub struct EffectStore<K> {
     handles: EffectHandles,
-    by_handle: BTreeMap<u32, EffectKey>,
+    by_handle: BTreeMap<u32, K>,
     /// Only ever looked up: the order is the links'.
-    list: HashMap<EffectKey, Listed, BuildHasherDefault<HandleHasher>>,
-    head: EffectKey,
+    list: HashMap<K, Listed<K>, BuildHasherDefault<HandleHasher>>,
+    head: Option<K>,
     destroyed: VecDeque<u32>,
 }
 
-impl EffectStore {
-    pub fn new() -> EffectStore {
-        EffectStore::default()
+impl<K> Default for EffectStore<K> {
+    fn default() -> Self {
+        Self {
+            handles: EffectHandles::default(),
+            by_handle: BTreeMap::new(),
+            list: HashMap::default(),
+            head: None,
+            destroyed: VecDeque::new(),
+        }
+    }
+}
+
+impl<K: Copy + Eq + Hash> EffectStore<K> {
+    pub fn new() -> Self {
+        Self::default()
     }
 
     pub fn last_handle(&self) -> u32 {
@@ -234,37 +243,29 @@ impl EffectStore {
 
     /// `AddEffect`: a new handle when asked (else `own`), the effect at the head of the list and in the index under
     /// its handle (unless the handle is there already); returns the handle.
-    pub fn add(&mut self, effect: EffectKey, new_handle: bool, own: u32) -> u32 {
+    pub fn add(&mut self, effect: K, new_handle: bool, own: u32) -> u32 {
         self.admit(effect, new_handle, own, None)
     }
 
     /// Admit both freshly launched and restored projectiles at the same
     /// list position as their presentation record.
-    pub fn admit(
-        &mut self,
-        effect: EffectKey,
-        new_handle: bool,
-        own: u32,
-        projectile: Option<tracer::Projectile>,
-    ) -> u32 {
+    pub fn admit(&mut self, effect: K, new_handle: bool, own: u32, projectile: Option<tracer::Projectile>) -> u32 {
         let handle = if new_handle { self.handles.reserve() } else { own };
         self.unlink(effect);
         let old = self.head;
-        if old != 0 {
-            if let Some(l) = self.list.get_mut(&old) {
-                l.prev = effect;
-            }
+        if let Some(l) = old.and_then(|old| self.list.get_mut(&old)) {
+            l.prev = Some(effect);
         }
         let projectile = projectile.map(|projectile| Box::new((handle, projectile)));
-        self.list.insert(effect, Listed { next: old, projectile, ..Listed::default() });
-        self.head = effect;
+        self.list.insert(effect, Listed { prev: None, next: old, projectile, icon: None });
+        self.head = Some(effect);
         self.by_handle.entry(handle).or_insert(effect);
         handle
     }
 
     /// Fresh creations already hold the unit. Loaded effects bind only
     /// after pointer repair, when their source is a live generation again.
-    pub fn bind_icon(&mut self, effect: EffectKey, handle: u32, attachment: Option<crate::ids::UnitId>) {
+    pub fn bind_icon(&mut self, effect: K, handle: u32, attachment: Option<crate::ids::UnitId>) {
         let listed = self.list.get_mut(&effect);
         debug_assert!(listed.is_some());
         if let Some(listed) = listed {
@@ -276,7 +277,7 @@ impl EffectStore {
     /// Preserve elapsed flight and any already-created linked impact.
     pub fn rebind_projectile(
         &mut self,
-        effect: EffectKey,
+        effect: K,
         attachment: Option<crate::ids::UnitId>,
         beam_target: Option<crate::ids::UnitId>,
     ) {
@@ -286,35 +287,31 @@ impl EffectStore {
     }
 
     /// `RemoveEffect`'s unlink (the C++ releases the effect).
-    pub fn unlink(&mut self, effect: EffectKey) {
+    pub fn unlink(&mut self, effect: K) {
         let Some(l) = self.list.remove(&effect) else { return };
-        if l.prev != 0 {
-            if let Some(p) = self.list.get_mut(&l.prev) {
-                p.next = l.next;
-            }
+        if let Some(p) = l.prev.and_then(|prev| self.list.get_mut(&prev)) {
+            p.next = l.next;
         }
-        if l.next != 0 {
-            if let Some(n) = self.list.get_mut(&l.next) {
-                n.prev = l.prev;
-            }
+        if let Some(n) = l.next.and_then(|next| self.list.get_mut(&next)) {
+            n.prev = l.prev;
         }
-        if self.head == effect {
+        if self.head == Some(effect) {
             self.head = l.next;
         }
     }
 
-    /// The list's first effect (0: none).
-    pub fn head(&self) -> EffectKey {
+    /// The list's first effect.
+    pub fn head(&self) -> Option<K> {
         self.head
     }
 
-    /// The effect after `effect` in the list (0: none, or `effect` is not in it).
-    pub fn next(&self, effect: EffectKey) -> EffectKey {
-        self.list.get(&effect).map_or(0, |l| l.next)
+    /// The effect after `effect` in the list (none too when `effect` is not in it).
+    pub fn next(&self, effect: K) -> Option<K> {
+        self.list.get(&effect)?.next
     }
 
     /// A shot's handle and flight.
-    fn projectile(&self, effect: EffectKey) -> Option<&(u32, tracer::Projectile)> {
+    fn projectile(&self, effect: K) -> Option<&(u32, tracer::Projectile)> {
         self.list.get(&effect)?.projectile.as_deref()
     }
 
@@ -323,9 +320,9 @@ impl EffectStore {
         self.list.len()
     }
 
-    /// `GetEffect`'s lookup (0: none).
-    pub fn find(&self, handle: u32) -> EffectKey {
-        self.by_handle.get(&handle).copied().unwrap_or(0)
+    /// `GetEffect`'s lookup.
+    pub fn find(&self, handle: u32) -> Option<K> {
+        self.by_handle.get(&handle).copied()
     }
 
     /// The index's entry at `handle`, erased; whether there was one.
@@ -338,7 +335,7 @@ impl EffectStore {
     }
 
     /// The index's first entry at or after `cursor` (a handle, or one past the last as a u64), in handle order.
-    pub fn at_or_after(&self, cursor: u64) -> Option<(u32, EffectKey)> {
+    pub fn at_or_after(&self, cursor: u64) -> Option<(u32, K)> {
         if cursor > u32::MAX as u64 {
             return None;
         }
@@ -407,15 +404,20 @@ impl From<crate::units::physics_save::EeUnitsPhysicsSaved> for EffectTick {
 /// Drains the live FIFO, including requests made by either release.
 /// The record stays indexed through the second release. The first
 /// release can still see it in the step list.
-#[derive(Default)]
-pub struct DestroyQueue {
-    unlink: Option<(u32, EffectKey)>,
+pub struct DestroyQueue<K> {
+    unlink: Option<(u32, K)>,
     erase: Option<u32>,
     result: i32,
 }
 
-impl DestroyQueue {
-    pub fn next_release(&mut self, store: &mut EffectStore) -> Option<EffectKey> {
+impl<K> Default for DestroyQueue<K> {
+    fn default() -> Self {
+        Self { unlink: None, erase: None, result: 0 }
+    }
+}
+
+impl<K: Copy + Eq + Hash> DestroyQueue<K> {
+    pub fn next_release(&mut self, store: &mut EffectStore<K>) -> Option<K> {
         if let Some((handle, effect)) = self.unlink.take() {
             store.unlink(effect);
             self.erase = Some(handle);
@@ -427,8 +429,7 @@ impl DestroyQueue {
         while let Some(handle) = store.take_destroyed() {
             self.result = if handle == 0 { 9 } else { 3 };
             if handle != 0 {
-                let effect = store.find(handle);
-                if effect != 0 {
+                if let Some(effect) = store.find(handle) {
                     self.unlink = Some((handle, effect));
                     return Some(effect);
                 }
@@ -444,11 +445,11 @@ impl DestroyQueue {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub enum EffectAction {
+pub enum EffectAction<K> {
     UpdateGoals,
-    Release(EffectKey),
-    Step(EffectKey, EffectTick),
-    AreaIcon(EffectKey),
+    Release(K),
+    Step(K, EffectTick),
+    AreaIcon(K),
 }
 
 impl GraphicKind {
@@ -509,31 +510,48 @@ struct IconBinding {
 }
 
 #[derive(Clone, Copy)]
-enum Phase {
-    AreaIcon { effect: EffectKey, next: EffectKey, icon: IconBinding },
+enum Phase<K> {
+    AreaIcon {
+        effect: K,
+        next: Option<K>,
+        icon: IconBinding,
+    },
     Goals,
     Drain,
-    Walk(EffectKey),
-    Stepping { effect: EffectKey, next: EffectKey, victim: Option<crate::ids::UnitId>, retire: Option<u32> },
-    Finished { effect: EffectKey, handle: u32, next: EffectKey },
-    Release { effect: EffectKey, next: EffectKey },
+    /// the walk is at this effect (none: past the last)
+    Walk(Option<K>),
+    Stepping {
+        effect: K,
+        next: Option<K>,
+        victim: Option<crate::ids::UnitId>,
+        retire: Option<u32>,
+    },
+    Finished {
+        effect: K,
+        handle: u32,
+        next: Option<K>,
+    },
+    Release {
+        effect: K,
+        next: Option<K>,
+    },
 }
 
 /// A single physics tick. No arena or effect-store borrow spans an action.
 /// The driver reports the handle of an effect that finished its step.
 /// Newly created effects wait until next tick once the walk has begun.
-pub struct EffectUpdate {
+pub struct EffectUpdate<K> {
     tick: EffectTick,
-    phase: Phase,
-    destroy: DestroyQueue,
+    phase: Phase<K>,
+    destroy: DestroyQueue<K>,
 }
 
-impl EffectUpdate {
+impl<K: Copy + Eq + Hash> EffectUpdate<K> {
     pub fn new(tick: EffectTick) -> Self {
         Self { tick, phase: Phase::Goals, destroy: DestroyQueue::default() }
     }
 
-    pub fn advance(&mut self, store: &mut EffectStore) -> Option<EffectAction> {
+    pub fn advance(&mut self, store: &mut EffectStore<K>) -> Option<EffectAction<K>> {
         let effect = match self.phase {
             Phase::Goals => {
                 self.phase = Phase::Drain;
@@ -558,13 +576,13 @@ impl EffectUpdate {
                 return Some(EffectAction::Release(effect));
             }
         };
-        if effect == 0 {
-            self.phase = Phase::Walk(0);
+        let Some(effect) = effect else {
+            self.phase = Phase::Walk(None);
             return None;
-        }
+        };
         // (an effect a release took out of the list since is stepped still, as the last one)
         let mut listed = store.list.get_mut(&effect);
-        let next = listed.as_ref().map_or(0, |l| l.next);
+        let next = listed.as_ref().and_then(|l| l.next);
         if let Some(icon) = listed.as_ref().and_then(|l| l.icon) {
             self.phase = Phase::AreaIcon { effect, next, icon };
             return Some(EffectAction::AreaIcon(effect));
@@ -696,14 +714,8 @@ mod tests {
         );
     }
 
-    fn list(s: &EffectStore) -> Vec<EffectKey> {
-        let mut v = Vec::new();
-        let mut e = s.head();
-        while e != 0 {
-            v.push(e);
-            e = s.next(e);
-        }
-        v
+    fn list(s: &EffectStore<u32>) -> Vec<u32> {
+        std::iter::successors(s.head(), |&e| s.next(e)).collect()
     }
 
     #[test]
@@ -713,17 +725,17 @@ mod tests {
         assert_eq!(s.add(20, true, 0), 2);
         assert_eq!(s.add(30, false, 7), 7);
         assert_eq!(list(&s), vec![30, 20, 10]);
-        assert_eq!(s.find(2), 20);
+        assert_eq!(s.find(2), Some(20));
         // a handle already in the index keeps its effect; the list takes the new one
         assert_eq!(s.add(40, false, 2), 2);
-        assert_eq!(s.find(2), 20);
+        assert_eq!(s.find(2), Some(20));
         assert_eq!(list(&s), vec![40, 30, 20, 10]);
         s.unlink(30);
         s.unlink(99);
         assert_eq!(list(&s), vec![40, 20, 10]);
         s.unlink(40);
-        assert_eq!(s.head(), 20);
-        assert_eq!(s.next(10), 0);
+        assert_eq!(s.head(), Some(20));
+        assert_eq!(s.next(10), None);
         assert_eq!(s.at_or_after(3), Some((7, 30)));
         assert_eq!(s.at_or_after(8), None);
         assert!(s.erase(1) && !s.erase(1));
@@ -747,7 +759,7 @@ mod tests {
         loaded.activate(&handles);
         assert_eq!(handles.reserve(), 55);
         assert_eq!(loaded.last_handle(), 55);
-        assert_eq!(loaded.find(40), 80);
+        assert_eq!(loaded.find(40), Some(80));
         assert_eq!(loaded.add(81, true, 0), 56);
     }
 
@@ -766,9 +778,9 @@ mod tests {
         store.queue_destroy(second);
         assert_eq!(update.advance(&mut store), Some(Release(11)));
         assert_eq!(list(&store), [22]);
-        assert_eq!(store.find(first), 11);
+        assert_eq!(store.find(first), Some(11));
         assert_eq!(update.advance(&mut store), Some(Release(22)));
-        assert_eq!(store.find(first), 0);
+        assert_eq!(store.find(first), None);
         assert_eq!(update.advance(&mut store), Some(Release(22)));
         assert_eq!(update.advance(&mut store), None);
         assert_eq!((store.count(), store.destroyed_len()), (0, 0));
@@ -790,7 +802,7 @@ mod tests {
         (&owner as &dyn crate::world::game_hooks::GameWorld)
             .update(|world| update.finish_step(&owner, Some(second), world));
         assert_eq!(update.advance(&mut store), Some(Release(22)));
-        assert_eq!(store.find(second), 0);
+        assert_eq!(store.find(second), None);
         assert_eq!(list(&store), [33, 11]);
         assert_eq!(update.advance(&mut store), Some(Release(22)));
         assert_eq!(update.advance(&mut store), Some(Step(11, tick)));
@@ -938,7 +950,7 @@ mod tests {
         let owner = super::super::game_hooks::TestOwner(std::sync::Mutex::new(world));
         let mut store = EffectStore::new();
         for (key, id) in [(1, live), (2, old), (3, dead), (4, live)] {
-            let handle = store.add(key, false, key as u32);
+            let handle = store.add(key, false, key);
             store.bind_icon(key, handle, Some(id));
         }
         store.bind_icon(2, 2, Some(live));

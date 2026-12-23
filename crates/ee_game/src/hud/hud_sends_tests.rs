@@ -54,13 +54,14 @@ fn the_screens_sends() {
         let m = main_game(MainGameMessage::SetBehavior(behavior), 2);
         assert_eq!((m.kind, ints(&m)), (message::SET_UNIT_BEHAVIOR, vec![number]));
     }
-    let m = change_resource(1, Resource::Food, 3, true);
+    let player = |slot| PlayerId::new(slot).unwrap();
+    let m = change_resource(player(1), Resource::Food, 3, true);
     assert_eq!((m.kind, ints(&m)), (message::ADD_REMOVE_RESOURCES, vec![3, 1, 2, 1]));
-    let m = stance(4, true);
+    let m = stance(player(4), true);
     assert_eq!((m.kind, ints(&m)), (message::SET_DIPLOMATIC_STANCE, vec![4, 1]));
-    let m = custom_chat(4, false);
+    let m = custom_chat(player(4), false);
     assert_eq!((m.kind, ints(&m)), (message::SELECT_CUSTOM_PLAYER_FOR_CHAT, vec![4, 0]));
-    let m = computer_ai(5, 2, 1);
+    let m = computer_ai(player(5), 2, 1);
     assert_eq!((m.kind, ints(&m)), (message::COMPUTER_AI, vec![5, 2, 1]));
     let m = chat_type(3);
     assert_eq!((m.kind, ints(&m)), (message::SELECT_PLAYER_CHAT_TYPE, vec![3]));
@@ -69,7 +70,7 @@ fn the_screens_sends() {
 
 #[test]
 fn the_tribute_and_the_hud_sends() {
-    let m = tribute(0x103, &[10, 11, 12, 13, 14]);
+    let m = tribute(PlayerId::new(3).unwrap(), &[10, 11, 12, 13, 14]);
     assert_eq!((m.kind, ints(&m)), (message::PAY_TRIBUTE, vec![10, 12, 14, 13, 11, 3]));
     let id = ee_sim::ids::SavedUnitId::new;
     let m = icon_bar(Order::Scramble { aircraft: id(9), tile: (-2, 5) });

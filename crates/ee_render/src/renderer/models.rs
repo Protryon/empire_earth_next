@@ -21,6 +21,7 @@ use std::ops::Range;
 use super::ids::{Id, Table};
 use super::terrain::{multiply, DirectionalLight, Fog};
 use super::textures::TextureId;
+use crate::gestate::{BlendFactor, CompareFunction, CullMode, ZBufferMode};
 
 /// One vertex of a model's frame: position, normal, colour (a D3D `ARGB` dword: white for the uncoloured models),
 /// texture coordinate.
@@ -201,50 +202,22 @@ pub enum Blend {
     Alpha,
     /// one, one (the translucent units on a card that cannot modulate alpha)
     Add,
-    /// any other pair, as the GE blend values (source, destination)
-    Other(u32, u32),
+    /// any other pair (source, destination)
+    Other(BlendFactor, BlendFactor),
 }
 
-/// A depth or alpha comparison (GE's `kCompare*`).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-pub enum Compare {
-    Never,
-    Less,
-    #[default]
-    LessEqual,
-    Equal,
-    NotEqual,
-    GreaterEqual,
-    Greater,
-    Always,
-}
-
-impl Compare {
-    /// From GE's `kCompare*` (an unknown value: always).
-    pub fn from_ge(value: u32) -> Compare {
-        match value {
-            0 => Compare::Never,
-            1 => Compare::Less,
-            2 => Compare::LessEqual,
-            3 => Compare::Equal,
-            4 => Compare::NotEqual,
-            5 => Compare::GreaterEqual,
-            6 => Compare::Greater,
-            _ => Compare::Always,
-        }
-    }
-
+impl CompareFunction {
     /// The WGSL test's code (the shader's `passes`).
-    pub fn code(self) -> u32 {
+    pub fn shader_code(self) -> u32 {
         match self {
-            Compare::Never => 1,
-            Compare::Less => 2,
-            Compare::Equal => 3,
-            Compare::LessEqual => 4,
-            Compare::Greater => 5,
-            Compare::NotEqual => 6,
-            Compare::GreaterEqual => 7,
-            Compare::Always => 8,
+            CompareFunction::Never => 1,
+            CompareFunction::Less => 2,
+            CompareFunction::Equal => 3,
+            CompareFunction::LessEqual => 4,
+            CompareFunction::Greater => 5,
+            CompareFunction::NotEqual => 6,
+            CompareFunction::GreaterEqual => 7,
+            CompareFunction::Always => 8,
         }
     }
 }
@@ -252,23 +225,22 @@ impl Compare {
 /// The depth: tested by `test` (None: no test), written or not, over the viewport's depth range.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Depth {
-    pub test: Option<Compare>,
+    pub test: Option<CompareFunction>,
     pub write: bool,
     pub range: (f32, f32),
 }
 
 impl Default for Depth {
     fn default() -> Self {
-        Depth { test: Some(Compare::LessEqual), write: true, range: (0.0, 1.0) }
+        Depth { test: Some(CompareFunction::LessEqual), write: true, range: (0.0, 1.0) }
     }
 }
 
 impl Depth {
-    /// From GE's z buffer mode (bit 0: write; either bit: test), its compare and the viewport's depth range.
-    pub fn from_ge(mode: u32, compare: u32, range: (f32, f32)) -> Depth {
-        let write = mode & 1 != 0;
-        let test = (mode & 2 != 0 || write).then(|| Compare::from_ge(compare));
-        Depth { test, write, range }
+    /// The z buffer's mode and comparison over the viewport's depth range.
+    pub fn new(mode: ZBufferMode, compare: CompareFunction, range: (f32, f32)) -> Depth {
+        let test = (mode != ZBufferMode::Disabled).then_some(compare);
+        Depth { test, write: mode as u32 & 1 != 0, range }
     }
 }
 
@@ -306,14 +278,6 @@ pub enum StageOp {
 }
 
 impl StageOp {
-    pub fn from_ge(mode: u32) -> StageOp {
-        match mode {
-            0 => StageOp::Diffuse,
-            1 => StageOp::Texture,
-            _ => StageOp::Modulate,
-        }
-    }
-
     pub fn bits(self) -> u32 {
         match self {
             StageOp::Modulate => 0,
@@ -332,16 +296,6 @@ pub enum AddressMode {
     Mirror,
 }
 
-impl AddressMode {
-    pub fn from_ge(mode: u32) -> AddressMode {
-        match mode {
-            0 => AddressMode::Clamp,
-            1 => AddressMode::Mirror,
-            _ => AddressMode::Wrap,
-        }
-    }
-}
-
 /// The state the units' scene draws a piece in.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ModelState {
@@ -353,9 +307,8 @@ pub struct ModelState {
     pub blend: Blend,
     pub depth: Depth,
     /// the alpha test: its comparison and reference (0..255)
-    pub alpha_test: Option<(Compare, f32)>,
-    /// GE's culling: 0 none, 1 clockwise (the back faces of the classic winding), 2 counter-clockwise
-    pub culling: u32,
+    pub alpha_test: Option<(CompareFunction, f32)>,
+    pub culling: CullMode,
     /// GE's colour keying (`SetColorKeying`): discard texels with `t.a == 0.0`
     pub color_key: bool,
     /// GE's specular enable (`SetSpecular` / `GXRS_SPECULARENABLE`): additive Blinn-Phong specular highlight
@@ -649,7 +602,7 @@ pub fn state_words(s: &ModelState) -> [u32; 112] {
     let spec_enabled = s.specular && s.lighting.is_some();
     out[12] = u32::from(s.vertex_color) | (u32::from(s.color_key) << 1) | (u32::from(spec_enabled) << 2);
     if let Some((compare, reference)) = s.alpha_test {
-        out[14] = compare.code();
+        out[14] = compare.shader_code();
         out[15] = f(reference);
     }
     out

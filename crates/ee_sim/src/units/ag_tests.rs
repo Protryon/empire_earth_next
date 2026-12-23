@@ -106,8 +106,8 @@ impl AgRecords for Mock {
     fn live_handle(&self, id: u32) -> Option<UnitHandle> {
         self.replacement.or(UnitHandle::from_u64(id.into()))
     }
-    fn cast_target(&self, order: CastOrder) -> (u64, Option<UnitHandle>) {
-        (order.technology as u64, self.live_handle(order.target))
+    fn cast_target(&self, order: CastOrder) -> (Option<crate::ids::TechNodeId>, Option<UnitHandle>) {
+        (crate::ids::TechNodeId::tagged(order.technology as u64), self.live_handle(order.target))
     }
 
     fn group(&self, g: crate::ids::GroupId) -> EeUnitsAgGroup {
@@ -159,7 +159,11 @@ impl AgRecords for Mock {
     fn passable_by(&self, _o: UnitHandle, _b: UnitHandle) -> bool {
         false
     }
-    fn can_cast(&self, u: UnitHandle, _spell: (Option<crate::ids::CalamityClassHandle>, u64)) -> bool {
+    fn can_cast(
+        &self,
+        u: UnitHandle,
+        _spell: (Option<crate::ids::CalamityClassHandle>, Option<crate::ids::TechNodeId>),
+    ) -> bool {
         self.units[&u].power >= 5
     }
     fn location_fields(&self, goal: Option<GoalId>) -> LocationFields {

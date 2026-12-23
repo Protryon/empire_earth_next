@@ -97,10 +97,10 @@ impl<'a> Frame<'a> {
             objects0: &[],
             objects1: &[],
             selected_objects: &[],
-            selected_unit: -1,
-            selected_object: -1,
+            selected_unit: None,
+            selected_object: None,
             ghosts: &[],
-            debug_unit: -1,
+            debug_unit: None,
             debug_text: &[],
             draw_effects: &no_effects,
             models: no_models,
@@ -118,8 +118,8 @@ fn the_media_are_loaded_and_released() {
     let made = x.made_names();
     assert_eq!(made, ["area effect", "unit selection", "unit selection", "unit selection"]);
     let textures: Vec<_> = x.calls.iter().filter(|c| c.starts_with("texture ")).cloned().collect();
-    assert_eq!(textures[0], "texture textures\\DottedLine 16 false 0 0 2");
-    assert_eq!(textures[1], "texture textures\\UnitCommandConfirmation 16 true 1 1 2");
+    assert_eq!(textures[0], "texture textures\\DottedLine 16 false false 0 Wrap Modulate Modulate");
+    assert_eq!(textures[1], "texture textures\\UnitCommandConfirmation 16 true true -1 Wrap Modulate Modulate");
     assert_eq!(textures.len(), 6);
     assert_eq!(x.model(kept(&x, RING_MODEL)).triangles.len(), 10);
     assert_eq!(x.model(kept(&x, SELECTION0 + 2)).opacities, vec![1.0; 20]);
@@ -241,7 +241,7 @@ fn a_tinted_unit_is_drawn_in_its_fog_band_and_the_fog_put_back() {
     let mut f = Frame::new(vec![u]);
     let s = f.scene();
     let l = s.lists();
-    let mut x = LogRaster { fog: 7, can_modulate: false, ..LogRaster::default() };
+    let mut x = LogRaster { fog: false, can_modulate: false, ..LogRaster::default() };
     x.fog_attributes.kind = 3;
     x.drawn(true, |d| {
         draw_unit_models(d, &s, &l, l.units0);
@@ -250,7 +250,7 @@ fn a_tinted_unit_is_drawn_in_its_fog_band_and_the_fog_put_back() {
     let fog: Vec<_> = x.calls.iter().filter(|c| c.starts_with("fog")).cloned().collect();
     assert_eq!(fog[0], "fog 1");
     assert_eq!(fog[1], "fog color 0 0.5 1");
-    assert_eq!(&fog[3..5], ["fog 7", "fog type 3"]);
+    assert_eq!(&fog[3..5], ["fog 0", "fog type 3"]);
 }
 
 #[test]
@@ -284,7 +284,7 @@ fn labels_are_a_blank_led_command_name_or_the_debug_label() {
     d.player_color = c(0.25, 0.0, 0.0);
     let mut f = Frame::new(vec![a, b, d, unit()]);
     let mut s = f.scene();
-    s.debug_unit = 2;
+    s.debug_unit = Some(2);
     s.debug_text = debug;
     let mut x = LogRaster::default();
     x.drawn(false, |l| draw_labels(l, &s));

@@ -2336,8 +2336,8 @@ pub fn set_patrol_group<H: CuHost + ?Sized>(
     }
     #[cfg(test)]
     {
-        let old = h.read_record(unit, Query::PatrolGroup, sim_world) as u64;
-        if old != 0 {
+        let old = crate::ids::PatrolGroupId::tagged(h.read_record(unit, Query::PatrolGroup, sim_world) as u64);
+        if let Some(old) = old {
             h.patrol_dereference(unit, old, sim_world);
         }
         h.write_record(unit, Change::PatrolGroup(group), sim_world);

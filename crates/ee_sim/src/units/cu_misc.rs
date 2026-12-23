@@ -1142,7 +1142,7 @@ pub fn play_effect<H: CuHost + ?Sized>(
     {
         if h.read_record(unit, Query::Research, sim_world) != 100000 {
             let node = h.current_node(unit, sim_world);
-            if node != 0 {
+            if node.is_some() {
                 crate::units::cu_cargo::release_queued_hero(h, unit, node, sim_world);
             }
             if h.read_record(unit, Query::WorldClearing, sim_world) == 0 {

@@ -1258,14 +1258,10 @@ impl ScenarioEdit<'_, '_> {
             Change::AddTribute { received, resource, amount } => {
                 Tribute { resource, amount }.record_in(self.world, handle, received)
             }
-            Change::StatisticAdd(index, value) => {
-                series(PlayerHandle::opt_u64(handle), index).raise_in(self.world, value)
-            }
-            Change::StatisticSet(index, value) => {
-                series(PlayerHandle::opt_u64(handle), index).set_in(self.world, value)
-            }
+            Change::StatisticAdd(index, value) => series(handle, index).raise_in(self.world, value),
+            Change::StatisticSet(index, value) => series(handle, index).set_in(self.world, value),
             Change::Tribute { index, series: stat, delta, value } => {
-                series(PlayerHandle::opt_u64(handle), stat).raise_in(self.world, delta);
+                series(handle, stat).raise_in(self.world, delta);
                 if let Some(p) = self.attribute_player(slot) {
                     p.saved.mTributes[index] = value;
                 }

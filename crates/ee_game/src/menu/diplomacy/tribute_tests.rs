@@ -12,8 +12,8 @@ use ee_sim::world::{view::PublishedWorld, Player};
 use super::*;
 use crate::hud::hud_sends::{self, Msg};
 
-const LOCAL: u32 = 2;
-const RECEIVER: u32 = 3;
+const LOCAL: PlayerId = PlayerId::new(2).unwrap();
+const RECEIVER: PlayerId = PlayerId::new(3).unwrap();
 const PLAYERS: u32 = 4;
 const SLOT: u8 = 7;
 
@@ -39,8 +39,8 @@ impl DiplomacyHost for Controls {
     fn player_count(&mut self, _: &ee_sim::World) -> u32 {
         PLAYERS
     }
-    fn current_player(&mut self, _: &ee_sim::World) -> u32 {
-        LOCAL
+    fn current_player(&mut self, _: &ee_sim::World) -> Option<PlayerId> {
+        Some(LOCAL)
     }
     fn has_player(&mut self, _: &ee_sim::World) -> bool {
         true
@@ -54,13 +54,13 @@ impl DiplomacyHost for Controls {
     fn is_server(&mut self, _: &ee_sim::World) -> bool {
         false
     }
-    fn player(&mut self, index: u32, world: &ee_sim::World) -> Option<EeScreensDiplomacyPlayer> {
-        crate::hud::hud_views::diplomacy_player(index, || true, world)
+    fn player(&mut self, player: PlayerId, world: &ee_sim::World) -> Option<EeScreensDiplomacyPlayer> {
+        crate::hud::hud_views::diplomacy_player(player, || true, world)
     }
-    fn player_name(&mut self, _: u32, _: &mut ee_sim::World) -> Vec<u8> {
+    fn player_name(&mut self, _: PlayerId, _: &mut ee_sim::World) -> Vec<u8> {
         Vec::new()
     }
-    fn civilization_name(&mut self, _: u32, _: &mut ee_sim::World) -> Vec<u8> {
+    fn civilization_name(&mut self, _: PlayerId, _: &mut ee_sim::World) -> Vec<u8> {
         Vec::new()
     }
     fn event_control(&mut self) -> u32 {
@@ -91,16 +91,16 @@ impl DiplomacyHost for Controls {
     fn string(&mut self, _: u32, _: &mut ee_sim::World) -> Vec<u8> {
         Vec::new()
     }
-    fn change_resource(&mut self, player: u32, resource: Resource, amount: u32, add: bool) {
+    fn change_resource(&mut self, player: PlayerId, resource: Resource, amount: u32, add: bool) {
         self.sent.push(hud_sends::change_resource(player, resource, amount, add));
     }
-    fn send_stance(&mut self, player: u32, hostile: bool) {
+    fn send_stance(&mut self, player: PlayerId, hostile: bool) {
         self.sent.push(hud_sends::stance(player, hostile));
     }
-    fn send_custom_chat(&mut self, player: u32, selected: bool) {
+    fn send_custom_chat(&mut self, player: PlayerId, selected: bool) {
         self.sent.push(hud_sends::custom_chat(player, selected));
     }
-    fn pay_tribute(&mut self, to: u32, amounts: [u32; 5]) {
+    fn pay_tribute(&mut self, to: PlayerId, amounts: [u32; 5]) {
         self.sent.push(hud_sends::tribute(to, &amounts));
     }
 }
@@ -117,17 +117,17 @@ impl Table {
         let mut world = ee_sim::World::new();
         let mut rts = EeRtsWorldFields { mNumPlayers: PLAYERS, ..Default::default() };
         for index in 1..PLAYERS {
+            let id = PlayerId::from_index(index as usize).unwrap();
             let mut player = Box::new(Player::new());
             player.rts.mPlayerID = index;
-            player.rts.mSlot = if index == LOCAL { SLOT } else { index as u8 };
+            player.rts.mSlot = if id == LOCAL { SLOT } else { id.raw() };
             player.fields.mTributeFee = fee;
             player.saved.mResourceCaps[2..].copy_from_slice(&stock);
-            let id = PlayerId::from_index(index as usize).unwrap();
             assert!(world.set_player(id, player).is_none());
             world.initialize_player_groups(id);
             rts.mPlayers[index as usize] = world.player_key(id);
         }
-        let fields = EeWorldFields { mCurrentPlayer: LOCAL as i32, ..Default::default() };
+        let fields = EeWorldFields { mCurrentPlayer: LOCAL.raw().into(), ..Default::default() };
         let records = PublishedWorld::standalone(rts, fields, Default::default(), Default::default());
         let session = GameSession::publish(&mut world, records);
         let mut table = Self { store: WorldStore::new(world), form: Controls::default(), _session: session };
@@ -174,7 +174,7 @@ impl Table {
     }
 
     fn held(&self) -> [u32; 5] {
-        self.store.inspect(|world| world.player(PlayerId::new(LOCAL as u8).unwrap()).unwrap().fields.mTributeHeld)
+        self.store.inspect(|world| world.player(LOCAL).unwrap().fields.mTributeHeld)
     }
 }
 
