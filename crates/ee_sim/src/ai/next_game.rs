@@ -554,7 +554,7 @@ fn site_blocked(world: &crate::World, g: &Seat<'_>, s: &NextState, u: &UnitView<
 
 /// Count each living land citizen once per roster, keyed by its live gather target.
 /// The counts are discarded before the next script order can change the goals.
-#[derive(Default)]
+#[derive(Debug, Default)]
 pub(super) struct Assignments(BTreeMap<u64, i32>);
 
 impl Assignments {

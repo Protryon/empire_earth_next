@@ -67,24 +67,26 @@ pub(super) fn wall_line(
 }
 
 /// The goal's place and target, a gatherer's kind and wait, a stalled builder, the home
-/// base, the terrain it crosses, the garrison, the stance.
+/// base, the terrain it crosses, the garrison, the stance. What costs something is only found out when `wanted`.
+#[expect(clippy::too_many_arguments, reason = "the record's inputs and its two results")]
 pub(super) fn facts(
     state: StateRef,
     seat: &CommandSeat<'_>,
     gaia: Option<PlayerHandle>,
     own_id: Option<i32>,
     handle: u64,
+    wanted: Fields,
     f: &mut EeAiUnitsFacts,
     sim_world: &mut crate::World,
 ) -> Option<i32> {
     f.reset();
     let g = UnitView::from_world_handle(sim_world, handle)?.goal_id();
-    // A goal can run its own unit logic. Finish the entire goal query
-    // before the caller resumes pushing fields onto the Lua stack.
-    let command = g.is_some().then(|| state.command());
-    let owner = command.as_ref().map_or(state.owner, |cmd| cmd.state().owner);
-    if g.is_some() {
-        f.has_goal = true;
+    f.has_goal = g.is_some();
+    if f.has_goal && wanted.any(Fields::GOAL_PLACE) {
+        // A goal can run its own unit logic. Finish the entire goal query
+        // before the caller resumes pushing fields onto the Lua stack.
+        let command = state.command();
+        let owner = command.state().owner;
         let mut place = [0.0f32; 3];
         crate::units::goal_calls::goal_point_in(owner, GoalAction::Location, g, 0, &mut place, true, sim_world);
         f.tx = ee_base::math::um::floor(place[0]) as i32;
@@ -124,7 +126,7 @@ pub(super) fn facts(
                 .class_in(w)
                 .filter(|k| !is_building(k) && k.unit_class().fields.mMaxVelocity > 0.0)
                 .map(|k| k.handle());
-            if unbuilt {
+            if unbuilt && wanted.has(Field::Stalled) {
                 f.stalled = goal.site_taken(w);
             }
             if let Some(id) = target_id {
@@ -134,11 +136,16 @@ pub(super) fn facts(
                 f.home_base = id;
             }
             f.garrisoned = u.complex_fields().mGarrisonCount as i32;
-            if let Some(class) = moving_class {
+            if moving_class.is_some() {
                 f.moves = true;
+            }
+            if let Some(class) = moving_class.filter(|_| wanted.any(Fields::CROSSES)) {
                 let crosses = crate::units::gather_spot::class_terrain_flags_in(w, Some(class), u.handle());
                 f.crosses_forest = crosses[k::TILE_FOREST];
                 f.crosses_cliff = crosses[k::TILE_CLIFF];
+            }
+            if !wanted.has(Field::Attacker) {
+                return None;
             }
             seat.visible_attacker_in(w, own_id.and_then(|_| u.last_attacker_id())?, gaia)
         },
