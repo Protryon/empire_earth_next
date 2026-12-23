@@ -10,9 +10,11 @@ for i = 1, math.huge do
     assert(name, "missing push_step")
     if name == "push_step" then push = fn; break end
 end
-local moves, stopped, released, calls
+-- Also run the original hidden-unit cases against the frozen safesweep recipe.
+local focus = not arg[1] or arg[2] == "focus"
+local moves, stopped, released, calls, attacked
 local function start(o)
-    moves, stopped, released, calls = {}, nil, nil, 0
+    moves, stopped, released, calls, attacked = {}, nil, nil, 0, 0
     local view = {time = 6000000, era = o.era or ERA.bronze, town_x = 10, town_y = 30,
                   threat_strength = o.threat or 0}
     local players = {{id = 1, enemy = false, me = true, alive = true},
@@ -33,7 +35,11 @@ local function start(o)
             return ty ~= 4
         end,
         memory = function(q)
-            assert(q.player == 2 and q.limit == 1)
+            assert(q.player == 2 and q.limit == (focus and 2 or 1))
+            if o.contact then
+                local m = {id = 51, building = o.structure}
+                return o.more and {m, {id = 52}} or {m}
+            end
             return o.known and {{type = "b_settlement"}} or {}
         end,
         seen = function(q)
@@ -41,9 +47,26 @@ local function start(o)
                 assert(q.player == 2 and q.limit == 3)
                 return o.armed or {}
             end
-            assert(q.player == 2 and q.limit == 1)
-            if q.category == "building" then return o.building and {52} or {} end
+            assert(q.player == 2)
+            if q.category == "building" then
+                assert(q.limit == 1)
+                return o.building and {52} or {}
+            end
+            assert(q.limit == (focus and 2 or 1))
+            if o.contact then return o.visible or {51} end
             return o.seen and {51} or {}
+        end,
+        unit = function(id)
+            assert(id == 51)
+            if not o.hidden then
+                return {id = id, type = "s03_copper_frigate", player = o.owner or 2, attack = o.attack or 8,
+                        x = 24, y = o.far and 4 or 44, inside = o.inside}
+            end
+        end,
+        attack = function(ids, target)
+            assert(#ids == 24 and target == 51)
+            attacked = attacked + 1
+            return o.refused and "refused" or "ok"
         end,
         move = function(ids, x, y)
             assert(x ~= 4 and x ~= 12 and y ~= 4)
@@ -96,5 +119,37 @@ for _, reason in ipairs({"time", "threat", "loss", "town", "force"}) do
     push(view, memory)
     assert(#moves == 12 and stopped == #party.units and released == stopped)
     assert(not G.role(memory.army, "push") and not memory.army.push_hold)
+end
+if focus then
+    for _, o in ipairs({
+        {visible = {}}, {visible = {52}}, {visible = {51, 52}}, {more = true}, {structure = true},
+        {far = true}, {owner = 1}, {attack = 0}, {inside = 7}, {hidden = true}, {threat = 1},
+        {era = ERA.copper}, {multiple = true}, {left = 23}, {refused = true},
+    }) do
+        o.contact = true
+        local party = start(o)
+        assert(attacked == (o.refused and 1 or 0))
+        assert(#moves == 0 and not party.search_end and released == #party.units)
+    end
+    for _, reason in ipairs({"hidden", "converted", "inside", "town", "time", "loss", "force", "home"}) do
+        local o = {contact = true}
+        local party, view, memory = start(o)
+        assert(party.search_target == 51 and party.manual and party.search_end == view.time + 150000)
+        view.time = view.time + A.PUSH.judge_ms
+        push(view, memory)
+        assert(#moves == 0 and attacked == 1 and not released)
+        view.time = view.time + A.PUSH.judge_ms
+        if reason == "hidden" then o.hidden = true
+        elseif reason == "converted" then o.owner = 1
+        elseif reason == "inside" then o.inside = 7
+        elseif reason == "town" then o.building = true
+        elseif reason == "time" then view.time = party.search_end
+        elseif reason == "force" then o.armed = {50, 51, 52}
+        elseif reason == "home" then view.threat_strength = 5
+        else table.remove(party.units) end
+        push(view, memory)
+        assert(attacked == 1 and stopped == #party.units and released == stopped)
+        assert(not G.role(memory.army, "push") and not memory.army.push_hold)
+    end
 end
 print("Classic town search checks passed")

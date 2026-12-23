@@ -1,5 +1,26 @@
 # Classic AI campaign
 
+## A last visible target
+
+An intact party reaching an empty town can now attack the
+[last visible armed unit](CLASSIC_LAST_ATTACK.md) if it can
+reach the area. On 823 the troops killed an exposed Copper
+Frigate and won at 172:28 instead of 240:24. Three other
+games kept their original checksums, including the search
+for a hidden Prophet on 763. Sending earlier attacks is
+still experimental. On 840 it delayed victory by 33:31.
+
+## Priests at home
+
+In [three late defenses](CLASSIC_TEMPLE_DEFENSE.md), commanding
+idle Priests brought over 25 enemies worth 2,160 at listed prices.
+Automatic targeting brought over two worth 175. Twenty of the
+25 came on one map. On two later defenses the new orders cost
+93 more citizens in combat and lost one town before the cutoff.
+Posting Priests by existing towers also had mixed results.
+Both remain experiments. The new reports separate orders from
+confirmed changes of ownership.
+
 ## A late save and the faster simulator
 
 The [minute 121 reload on 804](CLASSIC_SAVE_REPLAY.md)
