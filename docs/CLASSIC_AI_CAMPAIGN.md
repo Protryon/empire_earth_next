@@ -111,8 +111,10 @@ improved these games by 15.0% and four late battles by
 through `2e1a94c3c9` ran 0.60% faster in long games and
 0.33% slower in late battles. The subsequent batch through
 `d4b53524c7` added 0.63% in long games. Late battles were
-flat (+0.025%). All 1,171,088 communication checks matched
-across 328 timed replays in 14 comparisons.
+flat (+0.025%). From `013c27381a` to `47154a0c78` the long
+games ran 0.34% slower and late battles ran 0.29% slower.
+All 1,358,704 simulation checks matched across 376 timed
+replays in 16 comparisons.
 
 ## Matching the attacker's visibility on reload
 
