@@ -1978,5 +1978,5 @@ fn a_loaded_cast_keeps_its_dead_caster_from_the_saves_ghosts() {
     assert_eq!((unit.rts.mUnitID, unit.unit.mHitPoints, unit.rts.mIsValid), (0x0100_0008, -5, false));
     // The load's own reference goes at the first tick, the cast's stays.
     assert_eq!(world.units().holders(key), Some(2));
-    assert_eq!(take_ghost_references(&mut world), [UnitHandle::opt_raw(caster)]);
+    assert_eq!(take_ghost_references(&mut world).into_iter().map(Some).collect::<Vec<_>>(), [caster]);
 }

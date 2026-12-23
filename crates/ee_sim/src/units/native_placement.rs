@@ -4,6 +4,7 @@ use super::{
     super::{restore_regions, NativeRoster, Pending, TileLists},
     NativeSetup,
 };
+use crate::ids::MapHandle;
 use crate::units::{player_units, uck_dispatch, unit_queries::UnitQueries};
 
 impl NativeSetup {
@@ -15,12 +16,12 @@ impl NativeSetup {
             return Err("invalid native placement sections");
         };
         let world = &mut self.world;
-        let map = world.map().ok_or("missing native placement map")?.as_handle();
+        let map = world.map().ok_or("missing native placement map")?.key();
         for (state, _) in &self.pending.players {
             for (base, _) in &state.staged.units {
                 let unit = world.units().get_by_saved(base.id).and_then(|unit| unit.key());
                 let unit = unit.ok_or("missing native placement unit")?;
-                let linked = player_units::update_tile_in(world, unit, map);
+                let linked = player_units::update_tile_in(world, unit, MapHandle::opt_u64(map));
                 let row = world.units().get_by_handle(unit).ok_or("stale native placement unit")?;
                 if !row.rts.mIsValid || row.rts.mTile.is_none() {
                     continue;

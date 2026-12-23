@@ -877,7 +877,11 @@ fn restore_persistents(
     }
     let staged = sim_world.staged_game.fields;
     if let Some(types) = tile_types {
-        super::persist_world::install_tile_types(sim_world, staged.mMap as u64, types);
+        super::persist_world::install_tile_types(
+            sim_world,
+            ee_sim::ids::MapHandle::from_raw(staged.mMap as usize),
+            types,
+        );
     }
     if let Some(weather) = staged.mEnvironmentManager {
         super::weather::restore_geometry(owner, weather, staged.mEffectManager, sim_world);

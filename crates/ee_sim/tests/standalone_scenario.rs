@@ -304,15 +304,16 @@ fn explicit_area_uses_the_installed_roster_map_and_tick_without_publication() {
 
 #[test]
 fn first_tick_restores_the_destination_map_and_discard_is_session_local() {
+    use ee_sim::ids::MapHandle;
     use ee_sim::units::world_save::{restore_terrain, terrain_runs};
-    fn install(world: &mut World, initial: i32) -> u64 {
+    fn install(world: &mut World, initial: i32) -> Option<MapHandle> {
         let mut map = Box::new(ee_sim::world::Map::new(1.0));
         map.rts.mSize = 1;
         map.reserve_tiles(1);
         map.reset_grid(1);
         let (index, _) = map.take_next_tile(0.).unwrap();
         map.set_grid_slot(0, 0, Some(index));
-        let handle = world.install_map(map);
+        let handle = MapHandle::from_u64(world.install_map(map));
         restore_terrain(world, handle, &[initial]);
         handle
     }
@@ -321,7 +322,7 @@ fn first_tick_restores_the_destination_map_and_discard_is_session_local() {
     let mut live = World::new();
     let published = install(&mut live, 1);
     let staging = install(&mut live, 2);
-    header.rts.mMap = published as usize;
+    header.rts.mMap = MapHandle::opt_raw(published);
     let publication = PublishedWorld::standalone(header.rts, header.fields, header.options, header.lobby);
     GameSession::publish(&mut live, publication);
     let live = WorldStore::new(live);

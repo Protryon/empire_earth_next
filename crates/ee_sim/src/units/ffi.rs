@@ -358,12 +358,19 @@ mod tests {
         world.unit_ids.register(9, 99);
         assert!(world.unit_ids.unregister(9, 99));
         world.unit_ids.register(u32::MAX, 1);
+        let h = UnitHandle::from_raw;
         let cell = std::cell::RefCell::new(&mut world);
         let lists = Lists::InWorld(&cell);
         lists.set_list(StepList::Activate, &[9, 4, u32::MAX, 0, 4]);
-        assert_eq!(crate::app::active_ffi::active_handles_in(&cell.borrow(), StepList::Activate), [0, 42, 0, 0, 42]);
+        assert_eq!(
+            crate::app::active_ffi::active_handles_in(&cell.borrow(), StepList::Activate),
+            [None, h(42), None, None, h(42)]
+        );
         cell.borrow_mut().unit_ids.clearing = true;
-        assert_eq!(crate::app::active_ffi::active_handles_in(&cell.borrow(), StepList::Activate), [0, 41, 0, 0, 41]);
+        assert_eq!(
+            crate::app::active_ffi::active_handles_in(&cell.borrow(), StepList::Activate),
+            [None, h(41), None, None, h(41)]
+        );
     }
 
     #[test]
