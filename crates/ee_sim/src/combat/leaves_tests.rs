@@ -265,7 +265,7 @@ fn contact_range_reads_the_hit_distance_only_when_negative_and_walls_count_as_on
     assert!(in_contact_range(&mut w, UNIT, TARGET, 8.3, sim_world));
     assert!(!in_contact_range(&mut w, UNIT, TARGET, 8.4, sim_world));
     // a wall: (0.071 + 2) * 1.42 = 2.941; 2.941^2 / 4 = 2.162
-    w.set(Field::ClassFlags, TARGET, EE_COMBAT_CLASS_WALL);
+    w.set(Field::Wall, TARGET, 1);
     assert!(in_contact_range(&mut w, UNIT, TARGET, 2.1, sim_world));
     assert!(!in_contact_range(&mut w, UNIT, TARGET, 2.2, sim_world));
     // negative: the hit distance
@@ -412,7 +412,7 @@ fn firing_position_of_melee_contact_wall_spot_and_new_target() {
     const COMPLEX: Option<UnitHandle> = UnitHandle::from_raw(0x30);
     let mut w = World::default();
     w.links.insert((Link::Complex, TARGET), COMPLEX);
-    w.set(Field::ClassFlags, UNIT, EE_COMBAT_CLASS_MELEE);
+    w.set(Field::Melee, UNIT, 1);
     w.real(Field::InnerSphere, UNIT, 1.0).real(Field::InnerSphere, TARGET, 1.0);
     w.real(Field::HitDistanceSquared, TARGET, 100.0);
     // out of contact, no wall spot: the point back as the host left it, then a new target near the old one

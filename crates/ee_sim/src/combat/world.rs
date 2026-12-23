@@ -456,8 +456,7 @@ pub(super) fn on_tile_bordering(world: &crate::World, unit: Option<UnitHandle>, 
         crate::units::uu_ffi::is_corner_blocked_in(world, [x, y], [x2, y2])
     });
     if let Some(sample) = ReadSample::read(world, source.id, || ReadCapture {
-        which: 1,
-        func: super::cg_query::EE_COMBAT_XR_BORDERING,
+        read: super::cg_query::CapturedRead::Extra(super::cg_query::ExtraRead::Bordering),
         target,
         result: i32::from(result),
         extra: [0; 3],
@@ -1122,7 +1121,7 @@ impl<H: WorldHost> ShotHost for Stored<'_, H> {
         sim_world: &mut crate::World,
     ) {
         use super::capture_units::game::ActionSample;
-        use super::cg_query::{shot_target_in, EE_COMBAT_XA_FIRE_SHOT};
+        use super::cg_query::{shot_target_in, ActionRecord};
         let class = self.combat_class();
         let mut events = events.peekable();
         while events.peek().is_some() {
@@ -1135,7 +1134,7 @@ impl<H: WorldHost> ShotHost for Stored<'_, H> {
                 }
             });
             if let Some(sample) = sample {
-                sample.commit(EE_COMBAT_XA_FIRE_SHOT, 0);
+                sample.commit(ActionRecord::FireShot, 0);
             }
         }
     }

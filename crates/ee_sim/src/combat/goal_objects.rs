@@ -55,7 +55,7 @@ impl GoalCapture {
                 [2, u32::from(kind), unit, target, u32::from(result), x, y, z, 0, 0]
             }
             Self::HealWork { elapsed } => {
-                let words = [6, unit, target, hp as u32, elapsed];
+                let words = [super::cg_query::ShotRecord::HealWork as u32, unit, target, hp as u32, elapsed];
                 return fold(Batch::Shots, words.map(u32::to_le_bytes).as_flattened());
             }
         };

@@ -395,12 +395,12 @@ impl<H: SrHost + ?Sized> SearchCallbacks for Search<'_, H> {
         let x = self.complex(unit, sim_world);
         self.h.ignore(self.unit, x, sim_world);
     }
-    fn trace(&mut self, unit: Option<UnitHandle>, code: i32, score: i32, sim_world: &crate::World) {
+    fn trace(&mut self, unit: Option<UnitHandle>, outcome: CandidateOutcome, score: i32, sim_world: &crate::World) {
         if self.record.is_none() {
             return;
         }
         let id = self.h.read(|data| data.id(unit), sim_world);
-        self.trace.extend([id, code, score]);
+        self.trace.extend([id, outcome as i32, score]);
     }
 }
 

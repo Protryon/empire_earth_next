@@ -34,14 +34,7 @@ use crate::ids::{PlayerHandle, UnitHandle};
 
 use crate::combat::geometry::matrix;
 use crate::combat::query_views::QueryReads;
-use crate::combat::store::{
-    self, EE_COMBAT_STORED_COMPLEX_NONE, EE_COMBAT_STORED_COMPLEX_SELF, EE_COMBAT_STORED_COMPLEX_UNIT,
-};
-
-pub const EE_COMBAT_CLASS_WALL: u32 = 1;
-pub const EE_COMBAT_CLASS_PROJECTILE: u32 = 2;
-pub const EE_COMBAT_CLASS_PARATROOPER_BOMBER: u32 = 4;
-pub const EE_COMBAT_CLASS_MELEE: u32 = 8;
+use crate::combat::store::{self, StoredComplex};
 
 // the constants the bodies compare with (ee/EEUnitClassIDs.h, ee/EEUnitAction.h, EEUnitClass.cpp)
 const TYPE_FLAMING_ARROW: u32 = ee_data::known::unit::FLAMING_ARROW as u32;
@@ -145,7 +138,9 @@ struct Body {
     player: Option<PlayerHandle>,
     category: u32,
     unit_type: u32,
-    flags: u32,
+    wall: bool,
+    projectile: bool,
+    paratrooper_bomber: bool,
     model: bool,
     scale: f32,
     built: bool,
@@ -197,7 +192,9 @@ impl ImpactWalk for crate::World {
             player: r.player,
             category: r.category,
             unit_type: r.unit_type.unwrap_or(u32::MAX),
-            flags: r.class_flags as u32,
+            wall: r.wall,
+            projectile: r.projectile,
+            paratrooper_bomber: r.paratrooper_bomber != 0,
             model: self
                 .units()
                 .get_by_handle(object)
@@ -213,7 +210,9 @@ impl ImpactWalk for crate::World {
     }
 
     fn at(&self, object: Option<UnitHandle>) -> Ge3DPoint {
-        if let Some(r) = store::unit_of_in(self, object).filter(|r| r.object_kind == EE_COMBAT_STORED_COMPLEX_UNIT) {
+        if let Some(r) =
+            store::unit_of_in(self, object).filter(|r| r.object_kind == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT)
+        {
             let [x, y, z] = r.location.map(f32::from_bits);
             return Ge3DPoint { x, y, z };
         }
@@ -269,11 +268,11 @@ impl ImpactWalk for crate::World {
     }
 }
 
-pub(super) fn complex_in(world: &crate::World, object: Option<UnitHandle>, kind: u8) -> Option<UnitHandle> {
+pub(super) fn complex_in(world: &crate::World, object: Option<UnitHandle>, kind: StoredComplex) -> Option<UnitHandle> {
     match kind {
-        EE_COMBAT_STORED_COMPLEX_SELF => object,
-        EE_COMBAT_STORED_COMPLEX_NONE => None,
-        _ => crate::world::UnitView::from_world_handle(world, object)?.complex_key_in(world),
+        StoredComplex::Itself => object,
+        StoredComplex::None => None,
+        StoredComplex::Other => crate::world::UnitView::from_world_handle(world, object)?.complex_key_in(world),
     }
 }
 
@@ -373,11 +372,11 @@ fn impact(h: &mut impl ImpactWalk, unit: Option<UnitHandle>, shot: Projectile) -
                 continue;
             }
             let body = h.body(candidate);
-            if body.flags & launcher.flags & EE_COMBAT_CLASS_PARATROOPER_BOMBER != 0 || !body.model {
+            if (body.paratrooper_bomber && launcher.paratrooper_bomber) || !body.model {
                 continue;
             }
             let lod = if body.scale >= LARGE_UNIT_SCALE { 2 } else { 1 };
-            if body.flags & EE_COMBAT_CLASS_WALL != 0 {
+            if body.wall {
                 if h.passable(candidate, unit) {
                     continue;
                 }
@@ -389,7 +388,7 @@ fn impact(h: &mut impl ImpactWalk, unit: Option<UnitHandle>, shot: Projectile) -
                 if body.player == source.player
                     || !h.enemies(source.player, body.player)
                     || body.hp <= 0
-                    || body.flags & EE_COMBAT_CLASS_PROJECTILE != 0
+                    || body.projectile
                 {
                     continue;
                 }
@@ -463,8 +462,7 @@ impl WeaponReach {
                 h.action_session(),
                 unit,
                 |view| ReadCapture {
-                    which: 0,
-                    func: super::cg_query::EE_COMBAT_HR_IN_REACH,
+                    read: super::cg_query::CapturedRead::Host(super::cg_query::HostRead::InReach),
                     target,
                     result: i32::from(reach),
                     extra: [before, view.map_or(0, |u| u.complex.mWeaponTagPoint), 0],
@@ -585,7 +583,7 @@ impl WeaponCycle {
 /// most 25 path attempts; if not, the unit starts ignoring the target (unless it already does).
 #[cfg(test)]
 pub fn still_reachable(h: &mut impl QueryHost, unit: Option<UnitHandle>, sim_world: &mut crate::World) -> bool {
-    let (target, melee) = (h.attack_target(), h.class_flags(unit) & EE_COMBAT_CLASS_MELEE != 0);
+    let (target, melee) = (h.attack_target(), h.is_melee(unit));
     let mut result = false;
     if !melee || h.can_reach_unit(sim_world, target) {
         let complex = h.complex_unit(target, sim_world);
@@ -937,9 +935,9 @@ pub(super) fn friendly_blocker(world: &crate::World, unit: Option<UnitHandle>, b
 /// The complex unit that the combat record names. The outer `None`: no record, or a link the record leaves to the arena.
 pub(super) fn stored_complex(world: &crate::World, object: Option<UnitHandle>) -> Option<Option<UnitHandle>> {
     match store::unit_of_in(world, object)?.complex {
-        EE_COMBAT_STORED_COMPLEX_SELF => Some(object),
-        EE_COMBAT_STORED_COMPLEX_NONE => Some(None),
-        _ => None,
+        StoredComplex::Itself => Some(object),
+        StoredComplex::None => Some(None),
+        StoredComplex::Other => None,
     }
 }
 
@@ -990,7 +988,7 @@ impl<H: QueryHost> QueryHost for Stored<'_, H> {
     fn position(&mut self, object: Option<UnitHandle>, sim_world: &crate::World) -> Ge3DPoint {
         if let Some(r) = self
             .read_records(|w| store::unit_of_in(w, object), sim_world)
-            .filter(|r| r.object_kind == EE_COMBAT_STORED_COMPLEX_UNIT)
+            .filter(|r| r.object_kind == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT)
         {
             return Ge3DPoint {
                 x: f32::from_bits(r.location[0]),

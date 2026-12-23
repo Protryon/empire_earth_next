@@ -8,16 +8,10 @@ pub const EE_SCREENS_HC_SET_DIRTY: u32 = 0;
 pub const EE_SCREENS_HC_SET_DISPLAY_MODE: u32 = 1;
 /// `SetRectangle(f[0..4])` (the virtual).
 pub const EE_SCREENS_HC_SET_RECTANGLE: u32 = 2;
-/// `SetBgRectangle(f[0..4])`.
-pub const EE_SCREENS_HC_SET_BG_RECTANGLE: u32 = 3;
-/// `SetBgOpacity(f[0])`.
-pub const EE_SCREENS_HC_SET_BG_OPACITY: u32 = 4;
 /// -> `UIControl::CopyData()`.
 pub const EE_SCREENS_HC_COPY_BASE: u32 = 5;
 /// -> `UIControl::DrawPolygons()`.
 pub const EE_SCREENS_HC_DRAW_BASE: u32 = 6;
-/// -> `UIControl::DrawTextA()`.
-pub const EE_SCREENS_HC_TEXT_BASE: u32 = 7;
 /// -> `UIControl::MouseLButtonDoublePressed()`.
 pub const EE_SCREENS_HC_DOUBLE_BASE: u32 = 8;
 /// `CaptureMouse()`.

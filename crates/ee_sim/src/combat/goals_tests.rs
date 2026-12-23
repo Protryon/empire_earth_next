@@ -377,15 +377,15 @@ fn a_shot_that_hits_a_unit_attacks_it() {
     let base = rec(CombatGoal::Projectile, T_PROJECTILE_HIT_UNIT);
     let found = (Read::ImpactUnit, 1);
     let (out, asked, _) = run(base, &[found, (Read::Targetable, 1)], sim_world);
-    assert_eq!(out, EeCombatConditionOut { result: 1, action: EE_COMBAT_CONDITION_ATTACK_IMPACT_UNIT });
+    assert_eq!(out, EeCombatConditionOut { result: 1, action: TriggerAction::AttackImpactUnit });
     assert_eq!(asked, vec![Read::ImpactUnit, Read::Targetable]);
     // a unit its class may not target: a hit without an attack
-    assert_eq!(run(base, &[found], sim_world).0, EeCombatConditionOut { result: 1, action: EE_COMBAT_CONDITION_NONE });
+    assert_eq!(run(base, &[found], sim_world).0, EeCombatConditionOut { result: 1, action: TriggerAction::None });
     assert_eq!(run(base, &[], sim_world).0, EeCombatConditionOut::default());
     // the missile attacks anything it hits, and with nothing hit ends when its lifetime flag is 0
     let missile = EeCombatConditionIn { kind: CombatGoal::Missile as i32, ..base };
     let (out, asked, _) = run(missile, &[found], sim_world);
-    assert_eq!(out, EeCombatConditionOut { result: 1, action: EE_COMBAT_CONDITION_ATTACK_IMPACT_UNIT });
+    assert_eq!(out, EeCombatConditionOut { result: 1, action: TriggerAction::AttackImpactUnit });
     assert_eq!(asked, vec![Read::ImpactUnit]);
     assert_eq!(run(missile, &[], sim_world).0.result, 1);
     assert_eq!(run(EeCombatConditionIn { cloaked: 1, ..missile }, &[], sim_world).0.result, 0);
@@ -457,7 +457,7 @@ fn the_torpedo_ignores_water_and_hands_the_rest_to_the_missile() {
     );
     let (out, asked, _) =
         run(EeCombatConditionIn { event: T_PROJECTILE_HIT_UNIT, ..base }, &[(Read::Base, 1)], sim_world);
-    assert_eq!((out, asked), (EeCombatConditionOut { result: 1, action: 0 }, vec![Read::Base]));
+    assert_eq!((out, asked), (EeCombatConditionOut { result: 1, action: TriggerAction::None }, vec![Read::Base]));
 }
 
 #[test]

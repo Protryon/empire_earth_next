@@ -1,7 +1,7 @@
 //! Capture the combat formula inputs from the same world snapshot for each calculation.
 use crate::app::capture_record::Record;
 use crate::combat::decide::{can_heal, EeCombatCanHealIn};
-use crate::combat::launch::{launch, EeCombatLaunchIn, EeCombatLaunchOut, EE_COMBAT_LAUNCH_KIND_ATTACH};
+use crate::combat::launch::{launch, EeCombatLaunchIn, EeCombatLaunchOut, LaunchKind};
 use crate::combat::{ballistic, EeCombatBallisticIn, EeCombatBallisticOut};
 use crate::ids::UnitHandle;
 use crate::units::rec::{player_key_in, unit_in};
@@ -35,9 +35,17 @@ fn write_can_heal_in(r: &mut Record, v: &EeCombatCanHealIn) {
 }
 
 fn write_launch_in(r: &mut Record, v: &EeCombatLaunchIn) {
-    for n in
-        [v.kind, v.special, v.has_special, v.capital, v.legionnaire, v.point_count, v.weapon_index, v.building, v.turn]
-    {
+    for n in [
+        v.kind as i32,
+        v.special,
+        v.has_special,
+        v.capital,
+        v.legionnaire,
+        v.point_count,
+        v.weapon_index,
+        v.building,
+        v.turn,
+    ] {
         r.i32(n);
     }
     for f in v.location {
@@ -228,7 +236,7 @@ impl<M> AttachPose<M> {
             model: h.model(w, u),
             slot: u.map_or(0, |u| u.complex.mAnimation as usize),
             input: EeCombatLaunchIn {
-                kind: EE_COMBAT_LAUNCH_KIND_ATTACH,
+                kind: LaunchKind::AttachPoint,
                 weapon_index: u.map_or(0, |u| u.complex.mWeaponTagPoint as i32),
                 scale: stats(w, u).map_or(0., |s| s.fields.mScale),
                 location: location(u),

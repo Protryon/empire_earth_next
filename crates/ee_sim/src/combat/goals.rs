@@ -35,10 +35,15 @@ enum Read {
     GroundImpact = 21,
     WaterImpact = 22,
 }
-/// No action.
-pub const EE_COMBAT_CONDITION_NONE: i32 = 0;
-/// `inUnit->SetGoal(new EEUGAttackUnit(inUnit, <the impact unit>, false, false), 0, 0)`.
-pub const EE_COMBAT_CONDITION_ATTACK_IMPACT_UNIT: i32 = 1;
+/// What the unit does on a trigger test's answer, as the test's record numbers it.
+#[repr(i32)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TriggerAction {
+    #[default]
+    None = 0,
+    /// `inUnit->SetGoal(new EEUGAttackUnit(inUnit, <the impact unit>, false, false), 0, 0)`.
+    AttackImpactUnit = 1,
+}
 
 /// One lazy read and its answer.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -123,8 +128,7 @@ pub struct EeCombatConditionIn {
 pub struct EeCombatConditionOut {
     /// the test's value (`bool` 0/1; the shots' `long`)
     pub result: i32,
-    /// `EE_COMBAT_CONDITION_*`
-    pub action: i32,
+    pub action: TriggerAction,
 }
 
 #[repr(i32)]
@@ -439,7 +443,7 @@ pub(super) fn condition<H: Triggers>(
 }
 
 fn goal_out(result: bool) -> EeCombatConditionOut {
-    EeCombatConditionOut { result: i32::from(result), action: EE_COMBAT_CONDITION_NONE }
+    EeCombatConditionOut { result: i32::from(result), action: TriggerAction::None }
 }
 
 /// `EEUnitGoal::EvaluateCondition`.
@@ -573,7 +577,7 @@ impl ImpactTest {
         let attack = missile || r.flag(Read::Targetable, |_| targetable());
         EeCombatConditionOut {
             result: 1,
-            action: if attack { EE_COMBAT_CONDITION_ATTACK_IMPACT_UNIT } else { EE_COMBAT_CONDITION_NONE },
+            action: if attack { TriggerAction::AttackImpactUnit } else { TriggerAction::None },
         }
     }
 }
@@ -592,7 +596,7 @@ fn shot<H: Triggers>(r: &mut Reads<'_, H>, missile: bool, sim_world: &mut crate:
         T_NEW_TARGET_SELECTED => true,
         T_UNIT_HIT_SPACE if missile => false,
         // the base class's test, its `long` returned as it is
-        _ => return EeCombatConditionOut { result: r.base(sim_world), action: EE_COMBAT_CONDITION_NONE },
+        _ => return EeCombatConditionOut { result: r.base(sim_world), action: TriggerAction::None },
     };
     goal_out(flag)
 }
@@ -603,7 +607,7 @@ fn torpedo<H: Triggers>(r: &mut Reads<'_, H>, sim_world: &mut crate::World) -> E
         T_PROJECTILE_HIT_WATER => 0,
         _ => r.base(sim_world),
     };
-    EeCombatConditionOut { result, action: EE_COMBAT_CONDITION_NONE }
+    EeCombatConditionOut { result, action: TriggerAction::None }
 }
 
 // ---- the steps

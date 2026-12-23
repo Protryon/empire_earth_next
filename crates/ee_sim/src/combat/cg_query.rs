@@ -50,53 +50,76 @@ impl CaptureScope {
     }
 }
 
-// ---- the TEST ONLY capture records' function codes (ee/EECombatGoals.h's enums before; the C++ uses these)
+// ---- the TEST ONLY capture records' functions. A record holds the number, and the recorded digests hold the records.
 
 /// CBQR: one call of a read behind the hosts, its outcome: the function, the unit's and target's ids (0 without
 /// one), the result and what the call left behind. A read made inside another captured read records nothing.
-/// FindImpactUnit: extra 0 the unit hit's id, 1 the owner's mIsFiringHigh
-pub const EE_COMBAT_HR_IMPACT_UNIT: u32 = 1;
-/// IsStillReachable: extra 0 mPathAttempts, 1 the ignored targets' count
-pub const EE_COMBAT_HR_STILL_REACHABLE: u32 = 2;
-/// IsGateClosed
-pub const EE_COMBAT_HR_GATE_CLOSED: u32 = 3;
-/// EEIsEnemyWithinRange: extra 0 mTargetSearchTimer
-pub const EE_COMBAT_HR_ENEMY_IN_RANGE: u32 = 4;
-/// IsInReach: extra 0 mWeaponTagPoint before, 1 after
-pub const EE_COMBAT_HR_IN_REACH: u32 = 5;
-/// FacesPoint: extra 0, 1 the point's x, y bits, 2 inUseTolerance
-pub const EE_COMBAT_HR_FACES_POINT: u32 = 6;
-/// FacesTarget: extra 2 inUseTolerance
-pub const EE_COMBAT_HR_FACES_TARGET: u32 = 7;
+#[repr(u32)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HostRead {
+    /// FindImpactUnit: extra 0 the unit hit's id, 1 the owner's mIsFiringHigh
+    ImpactUnit = 1,
+    /// IsStillReachable: extra 0 mPathAttempts, 1 the ignored targets' count
+    StillReachable = 2,
+    GateClosed = 3,
+    /// EEIsEnemyWithinRange: extra 0 mTargetSearchTimer
+    EnemyInRange = 4,
+    /// IsInReach: extra 0 mWeaponTagPoint before, 1 after
+    InReach = 5,
+    /// FacesPoint: extra 0, 1 the point's x, y bits, 2 inUseTolerance
+    FacesPoint = 6,
+    /// FacesTarget: extra 2 inUseTolerance
+    FacesTarget = 7,
+}
 
 /// CBSO: the outcome of a shot's ActionChanged or Update or of the heal goal's Work (only the outermost call of
 /// each kind)
-pub const EE_COMBAT_SO_PROJECTILE_ACTION: u32 = 1;
-pub const EE_COMBAT_SO_MISSILE_ACTION: u32 = 2;
-pub const EE_COMBAT_SO_PROJECTILE_UPDATE: u32 = 3;
-pub const EE_COMBAT_SO_MISSILE_UPDATE: u32 = 4;
-pub const EE_COMBAT_SO_TORPEDO_UPDATE: u32 = 5;
-pub const EE_COMBAT_SO_HEAL_WORK: u32 = 6;
+#[repr(u32)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ShotRecord {
+    ProjectileAction = 1,
+    MissileAction = 2,
+    ProjectileUpdate = 3,
+    MissileUpdate = 4,
+    TorpedoUpdate = 5,
+    HealWork = 6,
+}
 
-/// CBXR: one call of the eighth round's reads (every call records). IsTargetIgnored: extra 0 inCheckLocation, 1
-/// the list's size after, 2 its hash
-pub const EE_COMBAT_XR_IS_IGNORED: u32 = 1;
-/// IgnoreTarget: extra 1 the list's size after, 2 its hash
-pub const EE_COMBAT_XR_IGNORE: u32 = 2;
-/// CanReachUnit
-pub const EE_COMBAT_XR_CAN_REACH_UNIT: u32 = 3;
-/// EEIsAttackReachable: extra 0, 1 the tile's x, y after
-pub const EE_COMBAT_XR_ATTACK_REACHABLE: u32 = 4;
-/// IsOnTileBorderingTarget
-pub const EE_COMBAT_XR_BORDERING: u32 = 5;
+/// CBXR: one call of the eighth round's reads (every call records).
+#[repr(u32)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ExtraRead {
+    /// IsTargetIgnored: extra 0 inCheckLocation, 1 the list's size after, 2 its hash
+    IsIgnored = 1,
+    /// IgnoreTarget: extra 1 the list's size after, 2 its hash
+    Ignore = 2,
+    CanReachUnit = 3,
+    /// EEIsAttackReachable: extra 0, 1 the tile's x, y after
+    AttackReachable = 4,
+    /// IsOnTileBorderingTarget
+    Bordering = 5,
+}
 
 /// CBXA: the outcome of FireShot, Attacked, ApplyHit and ApplyAreaDamage at each call's end
-pub const EE_COMBAT_XA_FIRE_SHOT: u32 = 1;
-/// inBefore: the last attacker's id before
-pub const EE_COMBAT_XA_ATTACKED: u32 = 2;
-pub const EE_COMBAT_XA_APPLY_HIT: u32 = 3;
-/// inBefore: the victims' FNV-1a 32 (id, hit points, resource amount)
-pub const EE_COMBAT_XA_AREA_DAMAGE: u32 = 4;
+#[repr(u32)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ActionRecord {
+    FireShot = 1,
+    /// inBefore: the last attacker's id before
+    Attacked = 2,
+    ApplyHit = 3,
+    /// inBefore: the victims' FNV-1a 32 (id, hit points, resource amount)
+    AreaDamage = 4,
+}
+
+/// A captured read, with the record it goes to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CapturedRead {
+    /// CBQR
+    Host(HostRead),
+    /// CBXR
+    Extra(ExtraRead),
+}
 
 /// Combat decisions and the reads recorded alongside them.
 pub trait Queries {
@@ -146,8 +169,7 @@ pub trait Queries {
     #[cfg(test)]
     fn capture_read(
         &mut self,
-        which: u32,
-        func: u32,
+        read: CapturedRead,
         unit: Option<UnitHandle>,
         target: Option<UnitHandle>,
         result: bool,
@@ -300,7 +322,7 @@ pub(crate) fn near_old_in(
     let hit_points = source.unit.mHitPoints;
     let (accepted, read) = crate::combat::screen::screen_accepts(hit_points, range, || distance_squared(world, pair));
     let words = [
-        crate::combat::screen::EE_COMBAT_SCREEN_KIND_NEAR_OLD as u32,
+        crate::combat::screen::ScreenKind::NearOldTarget as u32,
         hit_points as u32,
         range.to_bits(),
         u32::from(read.is_some()),
@@ -347,7 +369,7 @@ pub(crate) fn still_reachable<Q: Queries + ?Sized>(
     let (reachable, ignored) = q.still_reachable(unit, goal);
     if !scope.query {
         let attempts = q.path_attempts(goal);
-        q.capture_read(0, EE_COMBAT_HR_STILL_REACHABLE, unit, target, reachable, [attempts, ignored]);
+        q.capture_read(CapturedRead::Host(HostRead::StillReachable), unit, target, reachable, [attempts, ignored]);
     }
     reachable
 }
@@ -364,7 +386,7 @@ pub fn is_attack_reachable<Q: Queries + ?Sized>(
 ) -> bool {
     let (reachable, tile) = q.attack_reachable(unit, target);
     let [x, y, _] = super::world::AttackRoute { target, reachable, tile }.write_tile(x, y);
-    q.capture_read(1, EE_COMBAT_XR_ATTACK_REACHABLE, unit, target, reachable, [x, y]);
+    q.capture_read(CapturedRead::Extra(ExtraRead::AttackReachable), unit, target, reachable, [x, y]);
     reachable
 }
 
@@ -410,10 +432,15 @@ impl Aim {
         let unit_type = u.unit.mUnitClass.and_then(|id| w.class(id)).expect("a unit's class").fields.mUnitType;
         let c = &w.unit_classes().by_handle(class).expect("a live class").fields;
         let (xy, func, target, extra) = match at {
-            AimAt::Target(target) => (aim_target(w, target), EE_COMBAT_HR_FACES_TARGET, target, [0, 0, 0]),
-            AimAt::Point([x, y]) => ([x, y], EE_COMBAT_HR_FACES_POINT, None, [x.to_bits(), y.to_bits(), 0]),
+            AimAt::Target(target) => (aim_target(w, target), HostRead::FacesTarget, target, [0, 0, 0]),
+            AimAt::Point([x, y]) => ([x, y], HostRead::FacesPoint, None, [x.to_bits(), y.to_bits(), 0]),
         };
-        let sample = ReadSample::read(w, u.rts.mUnitID, || ReadCapture { which: 0, func, target, result: 0, extra });
+        let sample = ReadSample::read(w, u.rts.mUnitID, || ReadCapture {
+            read: CapturedRead::Host(func),
+            target,
+            result: 0,
+            extra,
+        });
         Self {
             source,
             xy,
@@ -600,8 +627,7 @@ impl ReachCheck {
         unit: Option<UnitHandle>,
         goal: Option<GoalId>,
     ) -> Self {
-        let melee = super::store::unit_of_in(record.world, unit)
-            .is_some_and(|r| u32::from(r.class_flags) & super::reads::EE_COMBAT_CLASS_MELEE != 0);
+        let melee = super::store::unit_of_in(record.world, unit).is_some_and(|r| r.melee);
         Self { unit, goal, target: record.attack().target, melee }
     }
 }
@@ -612,11 +638,11 @@ impl crate::units::goal_obj::GoalMutation for (ReachCheck, Option<super::world::
         let (check, route) = self;
         let ReachCheck { unit, goal, target, .. } = check;
         #[cfg(not(test))]
-        let record = |w: &crate::World, which, func, target, result: bool, extra| {
+        let record = |w: &crate::World, read, target, result: bool, extra| {
             use super::capture_units::game::{ReadCapture, ReadSample};
             let id = w.units().get_by_handle(unit).map_or(0, |u| u.rts.mUnitID);
             if let Some(sample) =
-                ReadSample::read(w, id, || ReadCapture { which, func, target, result: i32::from(result), extra })
+                ReadSample::read(w, id, || ReadCapture { read, target, result: i32::from(result), extra })
             {
                 sample.commit();
             }
@@ -624,7 +650,7 @@ impl crate::units::goal_obj::GoalMutation for (ReachCheck, Option<super::world::
         #[cfg(not(test))]
         if let Some(path) = &route {
             let (destination, extra) = path.capture_from_zero();
-            record(w, 1, EE_COMBAT_XR_ATTACK_REACHABLE, destination, path.reachable, extra);
+            record(w, CapturedRead::Extra(ExtraRead::AttackReachable), destination, path.reachable, extra);
         }
         let attempts = super::goal_objects::GoalRecord::in_world(w, goal).attempts as u32;
         let reachable = route.is_some_and(|path| path.reachable) && attempts <= 25;
@@ -638,7 +664,7 @@ impl crate::units::goal_obj::GoalMutation for (ReachCheck, Option<super::world::
         #[cfg(not(test))]
         {
             let ignored = w.units().get_by_handle(unit).map_or(0, |u| u.complex.mIgnoredTargets.len() as u32);
-            record(w, 0, EE_COMBAT_HR_STILL_REACHABLE, target, reachable, [attempts, ignored, 0]);
+            record(w, CapturedRead::Host(HostRead::StillReachable), target, reachable, [attempts, ignored, 0]);
         }
         reachable
     }
@@ -686,9 +712,12 @@ impl ReachRequest<'_> {
         use std::ops::ControlFlow::{Break, Continue};
         let id = world.units().get_by_handle(unit).map_or(0, |u| u.rts.mUnitID);
         let record = |world: &crate::World, func, result: bool, extra| {
-            if let Some(sample) =
-                ReadSample::read(world, id, || ReadCapture { which: 1, func, target, result: i32::from(result), extra })
-            {
+            if let Some(sample) = ReadSample::read(world, id, || ReadCapture {
+                read: CapturedRead::Extra(func),
+                target,
+                result: i32::from(result),
+                extra,
+            }) {
                 sample.commit();
             }
         };
@@ -697,7 +726,7 @@ impl ReachRequest<'_> {
         } else {
             if matches!(self, Self::Direct | Self::Goal(ReachCheck { melee: true, .. })) {
                 let direct = super::world::can_reach_unit_in(world, unit, target);
-                record(world, EE_COMBAT_XR_CAN_REACH_UNIT, direct, [0; 3]);
+                record(world, ExtraRead::CanReachUnit, direct, [0; 3]);
                 if let Self::Goal(check) = self {
                     if !direct {
                         return Break((*check, None).prepare_in(world));
@@ -720,7 +749,7 @@ impl ReachRequest<'_> {
         match self {
             Self::Goal(check) => Break((*check, Some(route)).prepare_in(world)),
             Self::Candidate(x, y) => {
-                record(world, EE_COMBAT_XR_ATTACK_REACHABLE, route.reachable, route.write_tile(x, y));
+                record(world, ExtraRead::AttackReachable, route.reachable, route.write_tile(x, y));
                 Break(route.reachable)
             }
             Self::Direct => unreachable!(),
@@ -873,14 +902,16 @@ mod tests {
         }
         fn capture_read(
             &mut self,
-            which: u32,
-            func: u32,
+            read: CapturedRead,
             unit: Option<UnitHandle>,
             target: Option<UnitHandle>,
             result: bool,
             extra: [u32; 2],
         ) {
-            let w = if which == 0 { "capture" } else { "xcapture" };
+            let (w, func) = match read {
+                CapturedRead::Host(func) => ("capture", func as u32),
+                CapturedRead::Extra(func) => ("xcapture", func as u32),
+            };
             let [unit, target] = [unit, target].map(UnitHandle::opt_raw);
             self.log.push(format!("{w} {func} {unit} {target} {result} {extra:?}"));
         }

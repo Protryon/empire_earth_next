@@ -373,9 +373,9 @@ pub(crate) mod game {
             let (capture, outer) = scope.shot(false);
             let mut shot = Shot { owner, unit, class, capture, action: Some(entry) };
             let (func, end) = match kind {
-                Action::Missile => (EE_COMBAT_SO_MISSILE_ACTION, missile_action(&mut shot, self.start, sim_world)),
+                Action::Missile => (ShotRecord::MissileAction, missile_action(&mut shot, self.start, sim_world)),
                 Action::Projectile => {
-                    (EE_COMBAT_SO_PROJECTILE_ACTION, projectile_action(&mut shot, self.start, sim_world))
+                    (ShotRecord::ProjectileAction, projectile_action(&mut shot, self.start, sim_world))
                 }
             };
             let recording = (outer && entry.capture).then(|| sim_world.shared.recording.clone());
@@ -397,9 +397,9 @@ pub(crate) mod game {
             let mut shot = Shot { owner, unit, class, capture, action: None };
             let end = advance(&mut shot, self.tile_x, timer, sim_world);
             let func = match timer {
-                FlightTimer::Missile => EE_COMBAT_SO_MISSILE_UPDATE,
-                FlightTimer::Torpedo => EE_COMBAT_SO_TORPEDO_UPDATE,
-                FlightTimer::Projectile => EE_COMBAT_SO_PROJECTILE_UPDATE,
+                FlightTimer::Missile => ShotRecord::MissileUpdate,
+                FlightTimer::Torpedo => ShotRecord::TorpedoUpdate,
+                FlightTimer::Projectile => ShotRecord::ProjectileUpdate,
             };
             finish(&shot, end, recording, func, self.before, sim_world);
         }
@@ -409,7 +409,7 @@ pub(crate) mod game {
         shot: &Shot<'_>,
         end: ShotEnd,
         recording: Option<&crate::app::capture::Recording>,
-        func: u32,
+        func: ShotRecord,
         before: u32,
         sim_world: &mut crate::World,
     ) {
