@@ -302,3 +302,14 @@ that runs the tick, "UI" the UI thread, "loaders" the threads that load a sessio
 | `LEVEL`, `PACK`, `SEEN` (`renderer/texture_pack_log.rs`), statics | the texture loader, the interface's theme | the same | The texture pack's report, off by default. The theme and the fallback pictures report without an owner to ask; passing one to them only for a diagnostic is not worth it |
 
 `openformats/find.rs` borrows a lock of its caller (the data path) and has none of its own.
+
+### Checks
+
+At bc694d2715 (with landing-b16 c22d5319ed), on Linux:
+
+- Core pictures against rust with the menu's repair, the same scripts (0a768e61): 26 of 27 frames equal. In
+  `stone-volcano-later` 560 colour bytes differ by one level, at the volcano; that frame also varied between runs before.
+- A tour in a window, seed 4: menu, a random map, input, selection, orders, scrolling, a volcano and a hurricane. No
+  graphics error.
+- Tests: all of `ee_render` (676), `ee_game`'s for start-up, loops, camera and input (415). Clippy of the workspace.
+- Not checked: Windows, macOS, the 4x texture pack, a game over the network.
