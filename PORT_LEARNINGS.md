@@ -48770,6 +48770,10 @@ first, its stack walk can fault again before ASan can resolve the original acces
 - Groups share a formation by reference, and an order that places its group turns the formation for all of them. The save
   wrote the right values into every group, so the loaded game looked equal and parted only at a later order. Two holders
   of one mutable record are state themselves: save who shares, not only the values.
+- A player's improvement levels can match while the exact attributes differ. Research, epoch changes and civilization
+  bonuses can arrive in different orders. On Classic 804 the player 2 Composite Bow had attack 19.500002 in play and
+  19.5 after a load. The first changed hit came sixteen minutes later. Compare the classes right after loading, even
+  when the units agree. Save 0.300 keeps the exact fields of improved classes in the player's rules record.
 - Three saves of a long run parted for no reason in the code: a merge had brought new scripts into the checkout between
   the played game and the loaded ones, and every game takes its scripts from the checkout when it starts. The oracle
   now fails a run whose `data/ai` or `data/db` changed under it. Don't merge while games are queued.
@@ -48844,6 +48848,18 @@ first, its stack walk can fault again before ASan can resolve the original acces
 - The gate is taken before the World's own mutex, so the wait is at the gate. A caller that holds only the mutex, with the
   gate let go, is not covered.
 
+## Half of the LAN games started without the joiner (2026-12-22)
+
+- **Seen:** a joiner clicked Exit Game and nothing happened. The state files had `player 2 observer 1` from the start, in
+  10 of 19 LAN runs of that day, and `lan_game.py` had passed them: it only looked at the number of players and the ticks.
+- **Cause:** the host's own connection request emptied the server's table of network slots. It is sent after the edit
+  that launches the game, so on the LAN the joiner's request was often handled first, and its seat was lost. Without a
+  network slot a player is dropped when the game starts. The relay held the clients back for this reason; the LAN did not.
+- **Fix:** the request empties the table only where it also resets the lobby's players (`connection_request` in
+  `netmsg/session.rs`). A new server starts with an empty table, so a launched match needs no emptying.
+- **The harness:** `fixture_driver.check_all_play` fails a LAN or Internet game in which a player is an observer, at the
+  start and after the play. A pass must say that both sides *play*, not that both programs run.
+
 ## Leaving a multiplayer match entered the World twice on one thread (2026-12-22)
 
 - **Seen:** `lan_game.py --share-file saved` and `internet_game.py`: "nested World access on same thread", with
@@ -48857,3 +48873,12 @@ first, its stack walk can fault again before ASan can resolve the original acces
 - **The other callbacks of ee_net's server and client** that take the World run on a network thread, or come from a call
   that `net::before_local_delivery` holds back until the edit is over. A new call into the server from an edit needs one
   of the two: a published answer or the queue.
+
+## A reset that is posted can run after what it was meant to precede (2026-12-23)
+
+- About one restart in seven came back with the loaded units but the clock at 0, and the computer players then did
+  nothing for as long as the save was old: their next actions are set by the clock.
+- Leaving the map posted the physics' reset to their thread, as the original did, and the save's load went to the
+  loader's thread. Both want the World, and nothing said which gets it first.
+- The caller holds the World and has waited for the last tick, so it now does the reset itself. The message is gone.
+- When the next step runs on a third thread, do the reset where you are, or wait for it. Posting it first is no order.
