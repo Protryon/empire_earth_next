@@ -276,7 +276,7 @@ fn turn_in_place(world: &crate::World, unit: &crate::world::Unit, target: u64) -
     let target = world.units().get_by_handle(target)?;
     let class = target.unit.mUnitClass.and_then(|id| world.class(id));
     let tile = [target.rts.mTileX, target.rts.mTileY].map(|tile| tile as f32);
-    let size = class.map_or(0, |c| c.fields.mTileSize as i32);
+    let size = class.map_or(0, |c| c.fields.mTileSize);
     let point = if size > 1 {
         tile.map(|corner| floor(corner + size as f32 * 0.5) as f32 + 0.5)
     } else if let Some(part) = target.unit.mComplexUnit {
