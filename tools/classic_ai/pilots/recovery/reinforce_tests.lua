@@ -5,7 +5,7 @@ local T = require("classic_lua.tune")
 local R = require("classic_lua.resource")
 local U = dofile(assert(arg[1]))
 local policy = assert(arg[2])
-assert(policy == "recruit" or policy == "measured")
+assert(policy == "recruit" or policy == "measured" or policy == "eight" or policy == "pressure")
 local function upvalue(fn, wanted)
     for i = 1, math.huge do
         local name, value = debug.getupvalue(fn, i)
@@ -20,6 +20,8 @@ local function fresh()
     view = {era=ERA.bronze, epoch=3, army_count=17, threat_strength=0, army_strength=100,
         stock={food=800, wood=120, stone=0, gold=400, iron=250},
         income={food=200, wood=20, stone=0, gold=110, iron=100}}
+    if policy == "eight" then view.army_count = 7 end
+    if policy == "pressure" then view.threat_strength = 101 end
     goal = {food=1200, gold=1200, iron=1350}
     cost = {food=60, gold=50}
     um = {waiting={horse=2}, req={{}, {{class="horse", n=2}}, {}, {}}}
@@ -59,6 +61,17 @@ fresh()
 check(1)
 check(0)
 assert(ordered == 1)
+if policy == "eight" then
+    fresh()
+    view.army_count, view.threat_strength = 8, 500
+    check(0)
+elseif policy == "pressure" then
+    fresh()
+    view.army_count, view.threat_strength = 0, 100
+    check(0)
+    view.threat_strength = 101
+    check(1)
+end
 fresh()
 um.req[1] = {{class="siege", n=1}}
 check(1)
@@ -93,7 +106,7 @@ view.income.iron = 0
 check(0)
 fresh()
 cost.gold = 56
-check(policy == "recruit" and 1 or 0)
+check(policy == "measured" and 0 or 1)
 fresh()
 cost.gold = 55
 check(1)
