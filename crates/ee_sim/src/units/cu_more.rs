@@ -319,6 +319,11 @@ fn turn_in_place(world: &crate::World, unit: &crate::world::Unit, target: Option
     Some([point[0] - at[0], point[1] - at[1]])
 }
 
+/// Whether [`face_target`] would change nothing.
+pub(super) fn faces_target(world: &crate::World, unit: &crate::world::Unit, target: UnitHandle) -> bool {
+    turn_in_place(world, unit, Some(target)).is_some_and(|way| unit.faces(way))
+}
+
 /// `FaceTarget(target)`: a large target's footprint centre, else its scaled top point (or its position).
 pub fn face_target<H: CuMoreHost + ?Sized>(
     h: &mut H,

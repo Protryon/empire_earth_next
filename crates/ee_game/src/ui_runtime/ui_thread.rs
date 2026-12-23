@@ -45,9 +45,8 @@ pub(crate) trait MessageHost {
     /// Ask the graphics thread to pause: whether it was asked.
     fn post_graphics_pause(&mut self) -> bool;
     fn post_graphics_resume(&mut self);
-    fn graphics_paused(&mut self) -> bool;
-    /// A millisecond's sleep.
-    fn sleep(&mut self);
+    /// Wait until the graphics thread is paused, or runs again.
+    fn wait_graphics_paused(&mut self, paused: bool);
     fn change_rasterizer(&mut self, world: &mut World);
 
     // ---- the screens
@@ -150,9 +149,7 @@ fn pause_graphics_thread(h: &mut impl MessageHost) -> bool {
     if !h.post_graphics_pause() {
         return false;
     }
-    while !h.graphics_paused() {
-        h.sleep();
-    }
+    h.wait_graphics_paused(true);
     true
 }
 
@@ -283,9 +280,7 @@ pub(crate) fn handle_signal(h: &mut impl MessageHost, signal: UiSignal, world: &
             }
             h.change_rasterizer(world);
             h.post_graphics_resume();
-            while h.graphics_paused() {
-                h.sleep();
-            }
+            h.wait_graphics_paused(false);
             h.redraw();
         }
         UiSignal::PauseInformation(paused) => {

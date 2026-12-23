@@ -139,6 +139,34 @@ pub fn id_list(entries: &[Entry]) -> Vec<u8> {
     ids
 }
 
+/// The game's own entries, then those of the mods: a choice's number (2 + k) stays what it is without them.
+fn read_manifests(output: &ee_sim::world::game_log::GameLog, mods: &[ee_mods::Computers]) -> Vec<Entry> {
+    let mut entries = read_manifest(output);
+    let in_mod = |module: &[u8]| {
+        let name = format!("{}.lua", String::from_utf8_lossy(module).replace('.', "/").to_ascii_lowercase());
+        mods.iter().any(|m| m.scripts.contains_key(&name))
+    };
+    for added in mods {
+        let path = format!("Mods/{}/Data/ai/ais.json", added.folder);
+        let document = json::parse(&added.manifest, serde_json::from_slice);
+        let m = manifest::read(document, path.as_bytes(), &mut |module| in_mod(module) || script_exists(module));
+        m.log.iter().for_each(|line| log(output, line));
+        for ai in m.entries {
+            if manifest::find_id(&entries, &ai.id).is_some() || entries.len() == MAX_AIS {
+                log(
+                    output,
+                    &cat(&[path.as_bytes(), b": the id '", &ai.id, b"' is taken, or the list is full: skipped"]),
+                );
+                continue;
+            }
+            log(output, &cat(&[path.as_bytes(), b": adds ", &ai.id]));
+            // (the lobby's Classic is the game's)
+            entries.push(Entry { classic: false, ..ai });
+        }
+    }
+    entries
+}
+
 fn read_manifest(output: &ee_sim::world::game_log::GameLog) -> Vec<Entry> {
     let o = override_folder();
     let (path, text) = match (!o.is_empty()).then(|| read_file(&cat(&[o, b"ais.json"]))).flatten() {
@@ -183,7 +211,7 @@ static AIS: OnceLock<Vec<Entry>> = OnceLock::new();
 
 /// Called after the data root is selected, before the lobby can request AI choices.
 pub(crate) fn load_manifest(output: &ee_sim::world::game_log::GameLog) {
-    AIS.get_or_init(|| read_manifest(output));
+    AIS.get_or_init(|| read_manifests(output, &crate::mods::active().computers));
 }
 
 pub(crate) fn ais() -> &'static [Entry] {
@@ -521,6 +549,26 @@ mod tests {
         for choice in 2..=4 {
             assert_eq!(seat::resolve(choice, 1, 1, 1, &[], &random), choice);
         }
+    }
+
+    #[test]
+    fn a_mods_computers_follow_the_games_own_and_replace_none() {
+        let output = ee_sim::world::game_log::GameLog::default();
+        let own = read_manifest(&output);
+        let mine = |manifest: &str| ee_mods::Computers {
+            folder: "Mine".into(),
+            manifest: manifest.into(),
+            scripts: [("mine/main.lua".to_string(), b"return {}".to_vec())].into(),
+        };
+        let first = mine(
+            r#"{"ais":[{"id":"mine","script":"mine.Main","classic":true,"lobby_difficulties":["hard"]},
+                {"id":"mine","script":"mine.main"},{"id":"lost","script":"mine.lost"}]}"#,
+        );
+        let again = mine(r#"{"ais":[{"id":"mine","script":"mine.main"},{"id":"other","script":"mine.main"}]}"#);
+        let all = read_manifests(&output, &[first, again, mine("not a manifest")]);
+        assert_eq!(all[..own.len()], own);
+        let added: Vec<_> = all[own.len()..].iter().map(|ai| (&ai.id[..], ai.classic)).collect();
+        assert_eq!(added, [(&b"mine"[..], false), (b"other", false)]);
     }
 
     #[test]

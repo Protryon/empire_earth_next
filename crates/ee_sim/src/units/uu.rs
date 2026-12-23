@@ -1206,9 +1206,7 @@ pub(super) fn tile_unit_of_type_in(
     player: Option<Option<PlayerHandle>>,
 ) -> Option<UnitHandle> {
     let map = reader.map_handle();
-    if map.is_none() {
-        return None;
-    }
+    map?;
     for u in reader.occupants(map, at).into_iter().flatten() {
         let unit = reader.record(Some(u));
         let cls = unit.class();

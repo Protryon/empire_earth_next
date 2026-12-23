@@ -392,9 +392,9 @@ impl PmHost for World {
     fn trample(&mut self, obj: UnitHandle, other: UnitHandle, _sim_world: &mut crate::World) {
         self.trampled.push((obj, other));
     }
-    fn contact_snapshot(&mut self, obj: UnitHandle, _sim_world: &crate::World) -> (f32, Vec<UnitHandle>) {
+    fn contact_snapshot(&mut self, obj: UnitHandle, _sim_world: &crate::World) -> (f32, ContactList) {
         let u = self.u(obj);
-        (u.cx.mCollisionRadius, u.contacts.clone())
+        (u.cx.mCollisionRadius, u.contacts[..].into())
     }
     fn step_tile(&mut self, obj: UnitHandle, [x, y]: [i32; 2], _sim_world: &crate::World) -> StepTile {
         let Some(tile) = self.tile(x, y) else { return StepTile::Missing };
@@ -1296,6 +1296,14 @@ fn contact_push_filters_workers_and_gates_but_direct_pushes_keep_the_selected_pa
     world.units_mut().get_mut(peer_key).unwrap().unit.mUnitClass = Some(gate_id);
     assert!(!allowed(&world, PushSource::Contact));
     assert!(allowed(&world, PushSource::Direct));
+}
+
+#[test]
+fn a_contact_list_holds_any_number_of_contacts() {
+    for count in [0, 1, 8, 9, 40] {
+        let contacts: Vec<_> = (1..=count).map(UnitHandle::fixture).collect();
+        assert_eq!(ContactList::from(&contacts[..])[..], contacts[..]);
+    }
 }
 
 #[test]

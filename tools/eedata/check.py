@@ -6,12 +6,14 @@
 (b) files: data/db holds every table and rules document, and nothing else (no binary form, no stray file).
 (c) content: every table compiles (each field known and in range, each reference an id of its table) and every rules
     document validates.
+(d) mods: every name that mods may use is still there and names the same (modnames.py, mod_names.txt).
 """
 import collections
 import pathlib
 import time
 
 import binfmt
+import modnames
 import rules
 import specgen
 import tables
@@ -97,7 +99,9 @@ def run(a, spec):
     folder = pathlib.Path(a.text).resolve() if a.text else DB_TEXT
     ok = check_generated(spec)
     ok &= check_files(folder, spec)
-    ok &= check_content(read_texts(folder, spec), spec)
+    texts = read_texts(folder, spec)
+    good = check_content(texts, spec)
+    ok &= good and modnames.check(texts, spec)
     fields, size = collections.Counter(), collections.Counter()
     for s in spec['structs'].values():
         for f in s['fields']:

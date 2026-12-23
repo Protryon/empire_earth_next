@@ -541,6 +541,10 @@ mod sweep {
         }
     }
 
+    #[expect(
+        clippy::large_enum_variant,
+        reason = "an open trigger brings the facts already read for it: no allocation per unit"
+    )]
     enum Work {
         Begin,
         Player(crate::ids::PlayerHandle, Box<PlayerAction>),

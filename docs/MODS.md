@@ -66,7 +66,7 @@ mod that should run did and the tables load.
 | `main.lua` | The script; it includes the others. Without it, every `.lua` file runs, in the order of the names |
 | `Strings/<langid>.txt` | Texts by key, one file per language (`0409.txt` is English) |
 | `config.ini` | Settings the player can change; the player's values are in `Mods/<folder>.ini` |
-| `Data/` | Models, pictures and sounds (below) |
+| `Data/` | Models, pictures and sounds, and computer players (below) |
 
 ```lua
 unit "s08 Imperial Battleship" { hit_points = 3500 }      -- changes a thing that is there
@@ -88,16 +88,45 @@ for u in unit:rows() do if u.epoch == nil then ee.log(u.mName) end end
 - Mistakes are errors: an unknown field, thing, epoch, string key or global stops the mod. A mod that fails leaves no
   trace, and the mods that require it do not run either.
 - `ee` has `text`, `log`, `include`, `setting`, `mod`, `mods.active` and `epochs`, and what the next sections name.
-  Everything else OpenEE64 has there (forms, sockets, commands) is refused by name. So are a unit's `roles`.
+  Everything else OpenEE64 has there (forms, sockets) is refused by name. So are a unit's `roles`.
 - *The Art of Conquest* is built in: `ee.mods.active("unearthed.aoc")` is true, and a mod may require it. A mod with
   `Replaces = unearthed.aoc` leaves its content out (Classic, [CLASSIC_MOD.md](CLASSIC_MOD.md)): it runs before all
   others, and with it on, that is false.
 - A row can be left out (`unit("Zeppelin"):remove()`). Entries of civbuilder.yaml and civpowers.yaml that name it go
   with it.
-- Two words are this game's own: `civ_power`, the rows of dbcivpowers, and `ee.leave_out_maps { "Mars" }`, which takes
-  random maps off the lists.
+- Three words are this game's own: `civ_power`, the rows of dbcivpowers; `ee.rules` (next section); and
+  `ee.leave_out_maps { "Mars" }`, which takes random maps off the lists (it adds to `ee.rules.gameoptions.maps_left_out`).
 - An epoch can be added, moved or left out (`ee.epochs.space:remove()`). Its technologies go with it, a unit of that
   epoch is of none, and what was obsolete from it on never is.
+
+## Rules
+
+`ee.rules` holds the rules documents of `data/db` ([DATA_FORMATS.md](DATA_FORMATS.md) 8.8) by the names in the files:
+`combat`, `gameoptions`, `civbuilder`, `civpowers` and `aipersonalities`. OpenEE64 has no such thing, so a mod for both
+games tests `if ee.rules then`.
+
+```lua
+local rules = ee.rules
+rules.combat.damage.minimum = 2
+rules.combat.damage { ally_factor = 0.5, fanatic_factor = "fanaticism.F2" }   -- several keys, checked together
+rules.combat.morale.buildings:append(unit "b  Town Center")                    -- a row stands for its id
+
+local options = rules.gameoptions
+options.map_sizes:append { id = "vast", name = "vast_map", tiles = 300, script_size = 5 }   -- name: a string's key
+options.map_sizes.small.tiles = 64                -- an entry of a list by its id, or by its place: map_sizes[2]
+options.map_sizes:remove("tiny")
+options.defeat_without_recovery = nil             -- a key left out has the game's default
+for _, size in ipairs(options.map_sizes) do ee.log(size.id, size.tiles) end
+```
+
+- Each write is checked by the game's own reader of the document: an unknown key, a wrong type, a number out of its
+  range, or an id that names nothing is an error at that line, and changes nothing. Two keys that depend on each other
+  (`start` and `full` of `epoch_pressure`) are changed in one block.
+- A key that a document does not say is an error to read; in an entry of a list it is nil.
+- An entry of civpowers or an effect is found by its `power` or its place. An entry that names a row goes with it when a
+  mod takes the row out.
+- Only a simulation mod changes them, while its scripts first run. A cosmetic mod and a handler can read them.
+- What epochs.yaml says (songs, the citizen's looks) belongs to the epochs, not to `ee.rules`.
 
 ## Upgrade lines, civilizations and traits
 
@@ -220,6 +249,52 @@ The simulation tells its events through `ee_sim::mods` (`World::announce`, `ask_
 joins them to the scripts (`ee_mods::handlers`). Each game starts the scripts again, twice: one state for the
 simulation, one for what the interface asks.
 
+## Commands
+
+```lua
+ee.command("hire", function(player, count, note)     -- in a simulation mod, while its scripts first run
+    if ee.player(player):spend { gold = 100 * count } then ... end
+end)
+```
+
+A command is what a player asks of the game through a mod. It travels as one of that player's inputs, and its handler
+runs in the same tick on every machine; it can do what the handler of an event can.
+
+- `player` is the player whose machine sent it. The message does not say who that is: the host does, by the connection
+  it came through.
+- After it come up to five values: whole numbers of 32 bits, finite numbers, true or false, and texts of up to 255
+  bytes. A name has up to 64 bytes and a whole message up to 512. These limits are OpenEE64's.
+- Check what the values say. A player's machine can send anything that has the right form, at any time.
+- A command that is not whole, or that no running mod has, is dropped on every machine, with a line in `mods.log`.
+- Replays hold the commands with the other inputs.
+- **Nothing sends one yet**: `ee.ui.send` comes with the mods' own screens. A command is dropped, not kept, while a game
+  with other players is paused.
+
+In the code: `ee_data::mod_commands` is what the message `EEMModCommand` carries, `ee_mods::handlers::Handlers::command`
+runs it and `ee_game::mods::running::send_command` sends it. The fixture's `modcommand` sends one in a test
+(`lan_game.py --mod-command`).
+
+## Computer players
+
+A simulation mod adds computer players with a `Data/ai` of its own, laid out as the game's (`data/ai`): `ais.json` lists
+them, and their Lua scripts lie in a folder of the mod's own name, so that they cannot meet another mod's.
+
+```
+Mods/My AI/Data/ai/ais.json          { "ais": [ { "id": "my_ai", "name": "My AI", "script": "my_ai.main",
+                                                  "random": true, "lobby_difficulties": ["easy", "hard"] } ] }
+Mods/My AI/Data/ai/my_ai/main.lua
+```
+
+- The scripts are not a mod's scripts: they run where the game's own computer players do, with the same functions, in
+  the same closed state and under the same limits ([AI_LUA_PLAN.md](AI_LUA_PLAN.md)). They may `require` the game's
+  modules (`lib.units`), and an entry may name a script of the game's.
+- They come after the game's own in every list. `lobby_difficulties` puts one into the lobby's menu; `random` lets
+  Random pick it.
+- A mod replaces none: a script that the game or a mod before it has stops the mod, and an entry with an id that is taken
+  is left out, with a line in the game's log. The lobby's Classic stays the game's.
+- The files are read once, at the start, and are part of the sum that every player of a game must share. A saved game
+  holds the ids of its computer players and does not load without them.
+
 ## Models, pictures and sounds
 
 A file in the mod's `Data` goes before the game's of the same name; of two mods, the later one's. `ee.mod.use("Folder")`
@@ -237,22 +312,39 @@ puts that folder's own `Data` on top.
   `python -I tools/eemodel/eemodel.py convert x.cem x.gltf` converts the original forms, both ways.
 - A model's picture is the graphic's `texture_name`, in `Data/Textures`. One inside the glTF is not used.
 - A picture of a mod is used at its own size: the 4x texture pack does not replace it.
-- A model or picture that cannot be read stops the mod. So does any other folder in `Data` (map scripts, for one): it is
+- A model or picture that cannot be read stops the mod. So does any other folder in `Data` but `ai` (map scripts, for one): it is
   not read from a mod yet.
 
 At its start the game writes what it needs to `Mods/.imported/<folder>`: each model as one `.glb`, read back and compared
 with the model it came from, and each picture as PNG. This is done again only when the mod's files change. The folder can
 be deleted at any time.
 
+## The API's version
+
+The first line of `Mods/mods.log` has it: `mod API 1.0, after OpenEE64 3bbb546d, 2026-12-18`. The second part is the
+state of OpenEE64's `develop` branch whose words we follow: what it had then and we have not is refused by name.
+
+- The first number goes up when something that a mod may name is taken away or means another thing, the second when
+  something is added. Both are `ee_mods::API_VERSION`.
+- `python -I tools/eedata/eedata.py check` keeps the data's side of it. `tools/eedata/mod_names.txt` has every table
+  word, field, row (by its number), string key, rules key and event that a mod may name; the check fails when one is
+  removed, renamed or gets another number. So a new row goes to the end of its table, and a new technology takes a new
+  number.
+- After adding some: `eedata.py modnames` freezes them too. A break on purpose: raise the first number, run
+  `eedata.py modnames --accept-breaks`, and say here what goes. `tools/eedata/modnames.py` says how to freeze another
+  kind of name.
+
 ## How it works
 
 1. `manifest` finds the mods and puts them in order: the player's, with each mod after those it requires.
-2. The scripts edit the tables' compiled rows (`table`, `things`), so a number a script sees is the game's number.
+2. The scripts edit the tables' compiled rows (`table`, `things`), so a number a script sees is the game's number, and
+   the rules documents' text (`rules`).
 3. `emit` writes each changed table as text again, with an id on every row and every reference as an id. The epochs
    are numbered by their new order, and every table that names one is written too.
 4. The result is compiled and compared with the edited rows, byte for byte. A difference fails the load.
 
-5. `media` imports the mod's models, pictures and sounds.
+5. `media` imports the mod's models, pictures and sounds, and `computers` reads its computer players
+   (`ee_game::cp_engine` puts them behind the game's own).
 
 In the game, `ee_game::mods::start` does this once, when the data path is first made. `gamecpp::db_text` serves the
 changed texts, and `update_data_paths` puts the imported folders in front of `Data`. With no mod on, nothing is read and nothing changes.

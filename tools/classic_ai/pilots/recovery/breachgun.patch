@@ -1,0 +1,58 @@
+--- a/classic_lua/civ.lua
++++ b/classic_lua/civ.lua
+@@ -380,5 +380,45 @@
+ -- RepairBuildings: idle citizens to the buildings under 80% hit points (not farms), the nearest on the same land
+
++-- Give a worker on a long repair trip a place to shoot from.
++local function cover_segment(view, memory, b, w, a)
++    local class = T.tower_class(view.era)
++    local info = class and ai.class(class)
++    local range = info and info.range or 0
++    if range < 400 or B.tower_near(view, b.x, b.y, 36)
++        or not U.can_afford(view, memory, U.cost(class), 1, class) then return false end
++    local tx, ty = R.town(view)
++    if not tx then return false end
++    local offset = (info.size or 0) // 2
++    local dx, dy = tx-b.x, ty-b.y
++    local sites = {}
++    for i, v in ipairs({{3,0},{0,3},{-3,0},{0,-3},{2,2},{2,-2},{-2,2},{-2,-2},
++                        {4,0},{0,4},{-4,0},{0,-4},{3,2},{3,-2},{-3,2},{-3,-2},
++                        {2,3},{2,-3},{-2,3},{-2,-3}}) do
++        local x, y = b.x+v[1], b.y+v[2]
++        local dot = dx*v[1] + dy*v[2]
++        local ax, ay = a.x-b.x, a.y-b.y
++        if x >= offset and y >= offset and dot > 0 and ax*v[1] + ay*v[2] < 0
++                and R.d2(x,y,a.x,a.y) * 10000 <= range * range then
++            sites[#sites+1] = {x=x,y=y,dot=dot,order=i}
++        end
++    end
++    table.sort(sites,function(l,r) if l.dot ~= r.dot then return l.dot > r.dot end return l.order < r.order end)
++    for _, site in ipairs(sites) do
++        local x,y = site.x-offset, site.y-offset
++        if not B.tower_near(view, site.x, site.y, 36)
++                and #ai.seen{enemy=true,armed=true,near={site.x,site.y,2},limit=1} == 0
++                and ai.reach(w.x, w.y, x, y) and ai.find_site(class, x, y, {max=0,margin=true}) then
++            local result, reason, n, id = ai.build({w.id}, class, x, y)
++            print(string.format("classic_lua repair.guard wall=%d tower=%d worker=%d cls=%s at=%d,%d enemy=%d result=%s",
++                b.id,id or -1,w.id,class,x,y,a.id,result))
++            if result == "ok" then B.used(w.id); return true end
++            return false
++        end
++    end
++    return false
++end
++
+ local function repair_buildings(view, memory)
++    local sent = false
+     local damaged = {}
+     for _, id in ipairs(ai.units{category = "building"}) do
+@@ -422,5 +462,8 @@
+                 local watch = #ai.units{category="soldier", near={b.x,b.y,8}, limit=6}
+                 local near = #ai.seen{enemy=true, armed=true, near={b.x,b.y,8}, limit=6}
+-                hold = false
++                if not sent and firing and watch == 0 and bd > 144 and cover_segment(view, memory, b, best, a) then
++                    table.remove(workers, bk)
++                    hold, sent = true, true
++                end
+                 print(string.format("classic_lua repair.wall id=%d cls=%s at=%d,%d hp=%d max=%d worker=%d from=%d,%d fire=%d enemy=%s guards=%d nearby=%d wait=%d",
+                     b.id, b.type, b.x, b.y, b.hp, b.hp_max, best.id, best.x, best.y, firing and a.id or 0,

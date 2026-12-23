@@ -31,7 +31,6 @@ use ee_sim::world::unit_class_fields::GraphicObjectHandle;
 
 use crate::gfx::draw_list::DrawList;
 use crate::gfx::effect_2d::{self, EeGfxEffect2DHost};
-use crate::gfx::effect_common::{EeGfxEffectFile, File};
 use crate::gfx::effect_kinds::EffectKind;
 use crate::gfx::effect_parts::{EeGfx2DPart, EeGfx2DPlace};
 use crate::gfx::effect_reads::{self, EeGfxEffectRefs, EffectUnit, Gobj};
@@ -43,6 +42,7 @@ use crate::gfx::gobj_media::GraphicMedia;
 use crate::gfx::raster::{EeGfxModel, EeGfxRaster, EeGfxTexture, System};
 use crate::renderer::built_models::EffectPlane;
 use crate::renderer::textures::AnimatedTextureId;
+use ee_base::fs::{Error, FileIo, Result};
 
 /// The kinds this module tells apart (ee/EEEffectKindIDs.h).
 pub(crate) mod kind {
@@ -1067,8 +1067,8 @@ struct LoadParts<'a> {
 }
 
 impl EffectParts for LoadParts<'_> {
-    fn push(&mut self, p: &EeGfxEffectPart) -> i32 {
-        let Some((media, sim_world)) = &mut self.media else { return 10 };
+    fn push(&mut self, p: &EeGfxEffectPart) -> Result<()> {
+        let Some((media, sim_world)) = &mut self.media else { return Err(Error::BeyondEnd) };
         let object = GraphicObjectHandle::from_raw(media.select(sim_world));
         self.parts.push(Part {
             position: p.position,
@@ -1079,7 +1079,7 @@ impl EffectParts for LoadParts<'_> {
             time: p.time,
             done: p.done,
         });
-        0
+        Ok(())
     }
     fn count(&mut self) -> u32 {
         self.parts.len() as u32
@@ -1098,16 +1098,16 @@ impl EffectRef<'_> {
     pub fn load(
         self,
         token: EffectScope<'_>,
-        f: &EeGfxEffectFile,
+        f: &mut impl FileIo,
         version: SaveVersion,
         sim_world: &mut ee_sim::World,
-    ) -> i32 {
+    ) -> Result<()> {
         let k = self.with(|fx| fx.record.kind);
         if k == kind::CONFIRMATION {
-            return call_op(token, self, EeGfxEffect3DOp::Load, EffectArg::None, sim_world);
+            return Error::check(call_op(token, self, EeGfxEffect3DOp::Load, EffectArg::None, sim_world));
         }
         let mut loaded = EeGfxEffectLoaded::default();
-        self.with(|fx| effect_state::load_base(&mut fx.record, &mut File(f), &mut loaded));
+        let _ = self.with(|fx| effect_state::load_base(&mut fx.record, f, &mut loaded));
         if loaded.has_graphic_effect {
             let g = token.session.graphic_effects.id(loaded.graphic_effect_id);
             self.with(|fx| fx.head.graphic_effect = g);
@@ -1122,7 +1122,7 @@ impl EffectRef<'_> {
         });
         if !is_2d {
             let base = self.with(|fx| {
-                let base = effect_state::load_3d(&mut fx.record, &mut File(f));
+                let base = effect_state::load_3d(&mut fx.record, f);
                 if k == kind::TRACER_BEAM {
                     fx.head.target = EffectUnitSlot::Saved(NO_UNIT_SAVED);
                 }
@@ -1133,7 +1133,7 @@ impl EffectRef<'_> {
         let base = self.with(|fx| {
             let media = token.world.effect_media_setup(token.session, graphic_handle(fx.head.graphic_effect));
             let mut parts = LoadParts { media: media.map(|media| (media, &mut *sim_world)), parts: &mut fx.parts };
-            effect_state::load_2d(&mut fx.record, &mut File(f), &mut parts)
+            effect_state::load_2d(&mut fx.record, f, &mut parts)
         });
         if k == kind::DAMAGED {
             return self.with(|fx| crate::gfx::effect_common::load_damaged(&mut fx.record, f, version));
@@ -1141,7 +1141,7 @@ impl EffectRef<'_> {
         if k == kind::EXPLOSION {
             return base;
         }
-        file_op(token, self, EeGfxEffect3DOp::Load, f, 0, version, sim_world)
+        file_op(token, self, EeGfxEffect3DOp::Load, f, Ok(()), version, sim_world)
     }
 }
 
@@ -1152,14 +1152,14 @@ impl EffectRef<'_> {
     pub fn save(
         self,
         token: EffectScope<'_>,
-        f: &EeGfxEffectFile,
+        f: &mut impl FileIo,
         version: SaveVersion,
         sim_world: &mut ee_sim::World,
-    ) -> i32 {
+    ) -> Result<()> {
         let (k, position, drawn) =
             self.with(|fx| (fx.record.kind, fx.record.position, fx.record.particle.draw_position));
         if k == kind::CONFIRMATION {
-            return call_op(token, self, EeGfxEffect3DOp::Save, EffectArg::None, sim_world);
+            return Error::check(call_op(token, self, EeGfxEffect3DOp::Save, EffectArg::None, sim_world));
         }
         if k == kind::PARTICLE_2D && position != drawn {
             self.set_position(drawn);
@@ -1168,24 +1168,24 @@ impl EffectRef<'_> {
             .with(|fx| (fx.head.graphic_effect, fx.head.unit.is_set(), attached_unit(token, &fx.head), fx.head.is_2d));
         let g = token.graphic(graphic_effect);
         let unit_id = if has_unit { unit.read(sim_world, |_, u| u.id()) } else { 0xffff_ffff };
-        self.with(|fx| effect_state::save_base(&fx.record, &mut File(f), g.fields().mID as i32, unit_id));
+        let _ = self.with(|fx| effect_state::save_base(&fx.record, f, g.fields().mID as i32, unit_id));
         if !is_2d {
-            let base = self.with(|fx| effect_state::save_3d(&fx.record, &mut File(f)));
+            let base = self.with(|fx| effect_state::save_3d(&fx.record, f));
             return file_op(token, self, EeGfxEffect3DOp::Save, f, base, version, sim_world);
         }
         let base = self.with(|fx| {
             let mut parts = LoadParts { media: None, parts: &mut fx.parts };
-            effect_state::save_2d(&fx.record, &mut File(f), &mut parts)
+            effect_state::save_2d(&fx.record, f, &mut parts)
         });
         if k == kind::DAMAGED {
             return self.with(|fx| crate::gfx::effect_common::save_damaged(&mut fx.record, f, g.linked(1).is_some()));
         }
         if k == kind::EXPLOSION
-            || ((k == kind::MARCHING_ICONS_SQUARE || k == kind::MARCHING_ICONS_CIRCULAR) && base != 0)
+            || ((k == kind::MARCHING_ICONS_SQUARE || k == kind::MARCHING_ICONS_CIRCULAR) && base.is_err())
         {
             return base;
         }
-        file_op(token, self, EeGfxEffect3DOp::Save, f, 0, version, sim_world)
+        file_op(token, self, EeGfxEffect3DOp::Save, f, Ok(()), version, sim_world)
     }
 }
 
@@ -2038,11 +2038,11 @@ fn file_op(
     token: EffectScope<'_>,
     e: EffectRef<'_>,
     op: EeGfxEffect3DOp,
-    f: &EeGfxEffectFile,
-    base: i32,
+    f: &mut impl FileIo,
+    base: Result<()>,
     version: SaveVersion,
     sim_world: &mut ee_sim::World,
-) -> i32 {
+) -> Result<()> {
     e.with(|fx| {
         let ask = lend(e, fx, op, EffectArg::None, None);
         let (unit, is_2d) = {
@@ -2052,10 +2052,10 @@ fn file_op(
         let res = if is_2d {
             let is_confirm = fx.record.kind == kind::CONFIRMATION;
             let mut h = host2d(&ask, unit, is_confirm, sim_world);
-            effect_2d::effect2d_file(op, &mut fx.record, &mut File(f), version, &mut h)
+            effect_2d::effect2d_file(op, &mut fx.record, f, version, &mut h)
         } else {
             let mut h = host3d(&ask, unit, sim_world);
-            effect_rising::effect3d_file(op, base, &mut fx.record, &mut File(f), version, &mut h)
+            effect_rising::effect3d_file(op, base, &mut fx.record, f, version, &mut h)
         };
         restore(fx, ask);
         res

@@ -1,0 +1,41 @@
+--- a/classic_lua/civ.lua
++++ b/classic_lua/civ.lua
+@@ -380,4 +380,20 @@
+ -- RepairBuildings: idle citizens to the buildings under 80% hit points (not farms), the nearest on the same land
+
++-- Avoid a recent raid between the worker and the wall. Ignore
++-- danger centred on the last six tiles at the wall itself.
++local function through_raid(view, memory, w, b)
++    local dx, dy = b.x-w.x, b.y-w.y
++    local len = dx*dx+dy*dy
++    if len <= 144 then return false end
++    for _, z in ipairs(memory.rm and memory.rm.danger or {}) do
++        local x, y = z.x-w.x, z.y-w.y
++        local along = x*dx+y*dy
++        local cross = x*dy-y*dx
++        if view.time-z.t < 30000 and along > 0 and along < len and cross*cross <= 36*len
++                and R.d2(z.x,z.y,b.x,b.y) > 36 then return true end
++    end
++    return false
++end
++
+ local function repair_buildings(view, memory)
+     local damaged = {}
+@@ -422,5 +438,16 @@
+                 local watch = #ai.units{category="soldier", near={b.x,b.y,8}, limit=6}
+                 local near = #ai.seen{enemy=true, armed=true, near={b.x,b.y,8}, limit=6}
+-                hold = false
++                if through_raid(view, memory, best, b) then
++                    local other, dist, index
++                    for k, w in ipairs(workers) do
++                        local dd = R.d2(w.x,w.y,b.x,b.y)
++                        if k ~= bk and dd <= 2*bd and (not dist or dd < dist)
++                                and not through_raid(view,memory,w,b) and ai.reach(w.x,w.y,b.x,b.y) then
++                            other, dist, index = w, dd, k
++                        end
++                    end
++                    print(string.format("classic_lua repair.road id=%d original=%d other=%d", b.id, best.id, other and other.id or 0))
++                    if other then best, bd, bk = other, dist, index end
++                end
+                 print(string.format("classic_lua repair.wall id=%d cls=%s at=%d,%d hp=%d max=%d worker=%d from=%d,%d fire=%d enemy=%s guards=%d nearby=%d wait=%d",
+                     b.id, b.type, b.x, b.y, b.hp, b.hp_max, best.id, best.x, best.y, firing and a.id or 0,
