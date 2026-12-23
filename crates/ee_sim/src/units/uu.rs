@@ -464,7 +464,7 @@ impl PlacementReader for super::uu_cases::View<'_> {
     }
     fn sees_tile(&mut self, tile: u64, player: Option<PlayerHandle>) -> bool {
         use super::player::PlayerQuery;
-        super::tile_sight::VisibleTile(tile).query_in(self.0, player)
+        super::tile_sight::VisibleTile(crate::ids::TileHandle::from_u64(tile)).query_in(self.0, player)
     }
     fn ground_at(&mut self, x: f32, y: f32) -> f32 {
         super::rec::MapSource::Order.select(self.0).expect("terrain map").terrain.mesh_z(x, y)

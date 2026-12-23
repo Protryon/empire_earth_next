@@ -1,6 +1,6 @@
 //! Use production registration and queue transfers. The temporary creator
 //! references are released before saving, leaving only roster and list holds.
-use ee_sim::ids::{PathRequestId, PlayerHandle};
+use ee_sim::ids::{PathRequestId, PlayerHandle, UnitHandle};
 use ee_sim::{
     app::{
         active::{update_active_units, StepList},
@@ -287,7 +287,7 @@ fn saved_and_network_selections_resume_shared_formation_orders() {
             row.rts.mTileNode = TileNodeHandle::from_u64(key.to_raw());
             row.tile_node = Some(Default::default());
             let handle = row.as_handle();
-            link_in(w, handle, after);
+            link_in(w, UnitHandle::from_u64(handle).unwrap(), after);
             after = handle as usize;
         }
         w.player_key(slot()).unwrap()

@@ -1,0 +1,9 @@
+seed,seat,trial,policy,end_ms,views,exposed,decisions,followed,first_ms,first_paid,classes
+1058,1,spareguard,campwatch,8940053,205,20,0,0,,,
+1058,1,spareguard,spareguard,8940053,205,22,1,1,3495016,3496038,arch03_simple_bowman=1
+1058,1,ironspare,campwatch,8940053,205,20,0,0,,,
+1058,1,ironspare,ironspare,8940053,205,4,31,31,5955362,5956388,inf04_phalanx=31
+1061,1,spareguard,campwatch,8940053,205,59,0,0,,,
+1061,1,spareguard,spareguard,8940053,205,38,5,5,3810660,3811681,arch03_simple_bowman=2/inf04_phalanx=3
+1071,1,spareguard,campwatch,8940053,205,43,0,0,,,
+1071,1,spareguard,spareguard,8940053,205,23,3,3,4320944,4321970,cav03_horseman=3

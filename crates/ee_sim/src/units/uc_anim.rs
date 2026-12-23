@@ -306,7 +306,11 @@ pub fn animate<H: UnitActionHost + ?Sized>(
     h.apply_clock(row, &o, sim_world);
     if o.stop_sound {
         #[cfg(not(test))]
-        super::audio::VoiceChange::StopAndClear { unless_looping: true }.apply(h.action_owner(), unit, sim_world);
+        super::audio::VoiceChange::StopAndClear { unless_looping: true }.apply(
+            h.action_owner(),
+            UnitHandle::from_u64(unit),
+            sim_world,
+        );
         #[cfg(test)]
         assert!(h.unit_audio(UnitHandle::from_u64(unit)).current.is_none(), "unexpected sound stop on {unit}");
     }
@@ -328,14 +332,18 @@ pub fn animate<H: UnitActionHost + ?Sized>(
     let Some((sound, audio)) = h.finish_animation(row, &i, &o, sim_world) else { return steps };
     let same = h.sample_id(&audio.catalog, sound) == h.playing_sample(&audio);
     if !same && audio.current.is_some() {
-        super::audio::VoiceChange::StopAndClear { unless_looping: true }.apply(h.action_owner(), unit, sim_world);
+        super::audio::VoiceChange::StopAndClear { unless_looping: true }.apply(
+            h.action_owner(),
+            UnitHandle::from_u64(unit),
+            sim_world,
+        );
     }
     let params = if audio.catalog.unheard() {
         [0.; 3]
     } else {
         h.sound_parameters(UnitSound { class, unit: UnitHandle::from_u64(unit), sound }, sim_world)
     };
-    audio.animation(same, sound as usize, params).apply(h.action_owner(), unit, sim_world);
+    audio.animation(same, sound as usize, params).apply(h.action_owner(), UnitHandle::from_u64(unit), sim_world);
     steps
 }
 

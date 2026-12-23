@@ -1,0 +1,18 @@
+--- a/classic_lua/build.lua
++++ b/classic_lua/build.lua
+@@ -1130,4 +1130,15 @@
+     end
+     cancel_stalled(view, memory)
++    if view.era >= ERA.copper and view.time % 15000 < 3100 and view.stock.wood > 1000 then
++        local built = ai.units{type = PALISADE, built = true, limit = 1}
++        if #built > 0 then
++            local quote = ai.improve_cost(PALISADE, "range")
++            if quote and quote.level >= 1 and quote.level <= quote.max and view.stock.wood >= quote.wood + 1000
++                    and ai.improve(built[1], 11) == "ok" then
++                print(string.format("classic_lua tower.range class=%s id=%d level=%d price=%d/%d/%d/%d/%d",
++                    PALISADE, built[1], quote.level, quote.food, quote.wood, quote.stone, quote.gold, quote.iron))
++            end
++        end
++    end
+     local tried, started = 0, false
+     local priority, index = first_dock(view, memory, bm)

@@ -8,6 +8,8 @@
 use ee_base::math::types::GeVector;
 use ee_base::random::URandom;
 
+use crate::ids::TileHandle;
+
 /// `kTerrainCliff`: the terrain type `UpdateCliffs` gives a steep tile.
 pub(crate) const TERRAIN_CLIFF: i32 = 9;
 /// `kCliffNormalTolerance`.
@@ -70,8 +72,15 @@ pub trait MapHost {
 
 /// The simulation's sight changes, separated from terrain painting and asset loading.
 pub(crate) trait SightMap {
-    fn next_water(&mut self, scan: &mut SightScan, sim_world: &crate::World) -> Option<(u64, [i32; 2])>;
-    fn sight_at(&mut self, tile: u64, at: [i32; 2], add: bool, shared: bool, sim_world: &mut crate::World);
+    fn next_water(&mut self, scan: &mut SightScan, sim_world: &crate::World) -> Option<(Option<TileHandle>, [i32; 2])>;
+    fn sight_at(
+        &mut self,
+        tile: Option<TileHandle>,
+        at: [i32; 2],
+        add: bool,
+        shared: bool,
+        sim_world: &mut crate::World,
+    );
     /// Notify the minimap before changing the terrain reference count.
     fn show(&mut self, at: [i32; 2], on: bool, sim_world: &mut crate::World);
 }
@@ -171,8 +180,11 @@ impl SightScan {
         }
         Some(())
     }
-    /// A valid water tile can lack an RTS tile, in which case its handle is zero.
-    pub(crate) fn next_water(&mut self, mut water: impl FnMut([i32; 2]) -> Option<u64>) -> Option<(u64, [i32; 2])> {
+    /// A valid water tile can lack an RTS tile, in which case it has no handle.
+    pub(crate) fn next_water(
+        &mut self,
+        mut water: impl FnMut([i32; 2]) -> Option<Option<TileHandle>>,
+    ) -> Option<(Option<TileHandle>, [i32; 2])> {
         self.remaining.as_mut()?.find_map(|at| water(at).map(|tile| (tile, at)))
     }
 }

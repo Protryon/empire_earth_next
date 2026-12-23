@@ -1,7 +1,7 @@
 //! The game retains ownership of native sample lifetimes. Simulation reads the
 //! same rows during class construction and playback, even with the arena borrowed.
 use super::step::UnitStep;
-use crate::ids::SoundInstanceHandle;
+use crate::ids::{SoundInstanceHandle, UnitHandle};
 use crate::world::appended::Appended;
 use crate::world::game_hooks::GameWorld;
 use crate::world::outputs::MediaRequest;
@@ -121,7 +121,7 @@ pub(super) enum VoiceChange<'a> {
     StopAndClear { unless_looping: bool },
     Repeat { id: SoundInstanceHandle, handle: usize, params: [f32; 3] },
     Animation { catalog: &'a Sounds, handle: usize, params: [f32; 3] },
-    Copy(u64),
+    Copy(Option<UnitHandle>),
     Clear,
 }
 
@@ -132,7 +132,7 @@ enum VoicePhase<'a> {
 }
 
 impl VoiceChange<'_> {
-    pub(super) fn apply(self, _owner: &dyn GameWorld, unit: u64, sim_world: &mut crate::World) {
+    pub(super) fn apply(self, _owner: &dyn GameWorld, unit: Option<UnitHandle>, sim_world: &mut crate::World) {
         let mut phase = Some(VoicePhase::Start(self));
         while let Some(current) = phase {
             // Only the observer can supply the next voice. Never retain a
@@ -382,11 +382,8 @@ pub(crate) enum UnitCue {
 }
 
 impl UnitCue {
-    pub(super) fn handle(self, world: &crate::World, unit: u64) -> u64 {
-        let stats = world
-            .units()
-            .get_by_handle(unit)
-            .and_then(|u| world.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats)));
+    pub(super) fn handle(self, world: &crate::World, unit: Option<UnitHandle>) -> u64 {
+        let stats = world.units().get_by_handle(unit).and_then(|u| world.upgrade(u.unit.mStats));
         stats.map_or(0, |upgrade| match self {
             Self::Death => upgrade.links.mDeathSound.raw() as u64,
             #[cfg(not(test))]
@@ -398,8 +395,8 @@ impl UnitCue {
 #[cfg(not(test))]
 impl crate::units::cu_records::RecordQuery for UnitCue {
     type Value = Cue;
-    fn resolve(self, world: &crate::World, unit: Option<crate::ids::UnitHandle>) -> Cue {
-        Cue::new(world, self.handle(world, crate::ids::UnitHandle::opt_u64(unit)))
+    fn resolve(self, world: &crate::World, unit: Option<UnitHandle>) -> Cue {
+        Cue::new(world, self.handle(world, unit))
     }
 }
 
@@ -593,7 +590,9 @@ mod tests {
         let snapshot = || first.inspect(|world| UnitAudio::read(world, a));
         assert_eq!(snapshot().sample(), Some(0));
         assert!(second.inspect(|world| UnitAudio::read(world, b).sample()).is_none());
-        first.update(|sim_world| UnitAudio::read(sim_world, a).animation(true, 7, params).apply(&first, a, sim_world));
+        first.update(|sim_world| {
+            UnitAudio::read(sim_world, a).animation(true, 7, params).apply(&first, UnitHandle::from_u64(a), sim_world)
+        });
         drop(row);
         let _next = install(&sounds);
         assert_ne!(snapshot().sample(), sounds.sample_id(7));
@@ -617,7 +616,7 @@ mod tests {
         use crate::world::outputs::Output;
         struct Host {
             world: WorldStore,
-            unit: u64,
+            unit: UnitHandle,
             seen: Mutex<Vec<(Audio, Option<SoundInstanceHandle>)>>,
         }
         impl GameWorld for Host {
@@ -638,30 +637,31 @@ mod tests {
             }
         }
         let world = WorldStore::default();
-        let unit = world.update(|world| world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false).1);
+        let unit =
+            world.update(|world| world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), false).1);
         let host = Host { world, unit, seen: Mutex::default() };
         let sounds = host.world.shared().sounds.clone();
         let _row = install(&sounds);
         let params = [0.25, 0., 1.];
         // Without a published viewer the first frame must play silently.
         let frame_params = [0., 0., 1.];
-        host.world.update(|sim_world| VoiceChange::Frame(7).apply(&host, unit, sim_world));
+        host.world.update(|sim_world| VoiceChange::Frame(7).apply(&host, Some(unit), sim_world));
         let copy =
-            host.world.update(|world| world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false).1);
-        host.world.update(|sim_world| VoiceChange::Copy(unit).apply(&host, copy, sim_world));
+            host.world.update(|world| world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), false).1);
+        host.world.update(|sim_world| VoiceChange::Copy(Some(unit)).apply(&host, Some(copy), sim_world));
         let old = host.world.inspect(|world| {
             let old = UnitAudio::read(world, unit).current.unwrap();
             assert_eq!(UnitAudio::read(world, copy).current, Some(old));
             assert_eq!(world.voices.active[&old].holders, 2);
             old
         });
-        host.world.update(|sim_world| VoiceChange::Clear.apply(&host, copy, sim_world));
+        host.world.update(|sim_world| VoiceChange::Clear.apply(&host, Some(copy), sim_world));
         host.world.inspect(|world| {
             assert!(UnitAudio::read(world, copy).current.is_none());
             assert_eq!(world.voices.active[&old].holders, 1);
         });
         host.world.update(|sim_world| {
-            VoiceChange::Animation { catalog: &sounds, handle: 7, params }.apply(&host, unit, sim_world)
+            VoiceChange::Animation { catalog: &sounds, handle: 7, params }.apply(&host, Some(unit), sim_world)
         });
         let new = host.world.inspect(|world| {
             let id = UnitAudio::read(world, unit).current.unwrap();
@@ -679,7 +679,7 @@ mod tests {
             ]
         );
         host.world.update(|sim_world| {
-            VoiceChange::Animation { catalog: &sounds, handle: 0, params }.apply(&host, unit, sim_world)
+            VoiceChange::Animation { catalog: &sounds, handle: 0, params }.apply(&host, Some(unit), sim_world)
         });
         assert!(host
             .world
