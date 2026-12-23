@@ -97,8 +97,10 @@ impl<'w> GraphicsNeeded<'w> {
     }
 
     fn epoch(&mut self, owner: PlayerId, epoch: crate::ids::TechNodeId) {
-        for node in self.world.tech().epoch_nodes(epoch) {
-            if !self.world.tech().is_obsolete(node) {
+        let tech = self.world.tech();
+        for node in tech.epoch_nodes(epoch) {
+            // Nobody can have what the scenario editor hides, such as the campaigns' heroes in any other game.
+            if !tech.is_obsolete(node) && !tech.fields(node).mScenEditorObsoleted {
                 self.node(owner, node);
             }
         }
@@ -228,4 +230,58 @@ impl<'w> GraphicsNeeded<'w> {
 
 fn upgrade<'w>(world: &'w World, player: &Player, unit_type: i32) -> Option<&'w crate::world::UnitClassUpgrade> {
     world.upgrade(*player.objects.upgrades.get(usize::try_from(unit_type).ok()?)?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::geom::graphic_store::{GraphicDefinition, GraphicTable};
+    use crate::world::unit_class_fields::GraphicObjectHandle;
+
+    #[test]
+    fn a_match_start_lists_what_an_epoch_offers_but_nothing_hidden_that_is_not_on_the_map() {
+        let mut world = World::new();
+        let mut table = GraphicTable::default();
+        let models = [(); 3].map(|()| table.push(GraphicDefinition::default()));
+        world.install_graphics(table);
+        for (id, model) in (1_u16..).zip(models) {
+            let mut class = crate::world::UnitClass::new();
+            class.fields.mUnitType = id.into();
+            class.links.mModel = GraphicObjectHandle::from_raw(model);
+            world.unit_classes_mut().insert(ClassId::new(id), class);
+        }
+
+        let store = world.tech_mut();
+        let tree = store.new_tree();
+        let epoch = store.prepare_epoch(tree, 0);
+        for (id, class) in (1000..).zip(1..=3) {
+            let node = store.prepare_node(epoch);
+            let (fields, data) = store.node_and_data_mut(node).unwrap();
+            (data.fields.mID, data.fields.mMakesUnit, data.fields.mUnitClass) = (id, true, class);
+            // Hidden by the scenario editor, and obsolete.
+            (fields.mScenEditorObsoleted, fields.mIsObsolete) = (class == 2, class == 3);
+            store.index_database_node(epoch, 0, node);
+        }
+        let mut player = Box::new(Player::new());
+        player.objects.mTechnologies = Some(tree);
+        world.set_player(PlayerId::new(1).unwrap(), player);
+
+        let listed = |world: &World| {
+            let mut needed = GraphicsNeeded::new(world);
+            needed.match_start();
+            needed
+                .finish()
+                .iter()
+                .map(|row| world.graphics().rows().position(|r| Arc::ptr_eq(r, row)))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(listed(&world), [Some(0)]);
+
+        // A scenario, or the editor's Test game, that places the hidden one shows it from the start.
+        let mut hero = Box::new(crate::world::Unit::new(false));
+        hero.rts.mPlayer = PlayerId::new(1);
+        hero.unit.mUnitClass = Some(ClassId::new(2));
+        world.units_mut().insert(hero, false);
+        assert_eq!(listed(&world), [Some(1), Some(0)]);
+    }
 }
