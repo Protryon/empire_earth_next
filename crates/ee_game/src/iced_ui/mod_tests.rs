@@ -221,9 +221,9 @@ fn a_screen_set_holds_each_screen_once_and_the_civ_builder_as_one() {
     }
     let others = ALL_SCREENS.iter().filter(|&&s| set.contains(s)).count();
     assert_eq!(others, 5);
-    // every layer its own bit: 35 screens, the builder's four forms one layer
+    // every layer its own bit: 36 screens, the builder's four forms one layer
     let bits: BTreeSet<u64> = ALL_SCREENS.iter().map(|&s| ScreenSet::bit(s)).collect();
-    assert_eq!(bits.len(), 32);
+    assert_eq!(bits.len(), 33);
 }
 
 pub(super) fn font_test_lock() -> std::sync::MutexGuard<'static, ()> {
@@ -402,6 +402,7 @@ fn the_model_backed_screens_and_the_others() {
         PauseMenu,
         ChatInput,
         DebugSound,
+        ModForm,
         Diplomacy,
         Splash,
         PostGame,
@@ -529,6 +530,7 @@ fn menus_draw_over_a_cleared_backdrop_and_in_game_screens_over_the_frame() {
         ScreenId::PauseMenu,
         ScreenId::ChatInput,
         ScreenId::DebugSound,
+        ScreenId::ModForm,
         ScreenId::ChatLog,
         ScreenId::Diplomacy,
         ScreenId::ScenarioEditor,
@@ -1181,8 +1183,8 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
         fn player_count(&mut self, _: &ee_sim::World) -> u32 {
             0
         }
-        fn current_player(&mut self, _: &ee_sim::World) -> u32 {
-            0
+        fn current_player(&mut self, _: &ee_sim::World) -> Option<ee_sim::ids::PlayerId> {
+            None
         }
         fn has_player(&mut self, _: &ee_sim::World) -> bool {
             false
@@ -1207,21 +1209,21 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
         fn set_toggle_event(&mut self, _: u32, _: crate::menu::diplomacy::DiplomacyEvent) {}
         fn set_click_event(&mut self, _: u32, _: crate::menu::diplomacy::DiplomacyEvent) {}
         fn set_right_click_event(&mut self, _: u32, _: crate::menu::diplomacy::DiplomacyEvent) {}
-        fn change_resource(&mut self, _: u32, _: crate::hud::resource::Resource, _: u32, _: bool) {}
-        fn send_stance(&mut self, _: u32, _: bool) {}
-        fn send_custom_chat(&mut self, _: u32, _: bool) {}
+        fn change_resource(&mut self, _: ee_sim::ids::PlayerId, _: crate::hud::resource::Resource, _: u32, _: bool) {}
+        fn send_stance(&mut self, _: ee_sim::ids::PlayerId, _: bool) {}
+        fn send_custom_chat(&mut self, _: ee_sim::ids::PlayerId, _: bool) {}
         fn close_screen(&mut self) {}
         fn player(
             &mut self,
-            _index: u32,
+            _player: ee_sim::ids::PlayerId,
             _sim_world: &ee_sim::World,
         ) -> Option<crate::menu::diplomacy::EeScreensDiplomacyPlayer> {
             None
         }
-        fn player_name(&mut self, _: u32, _: &mut ee_sim::World) -> Vec<u8> {
+        fn player_name(&mut self, _player: ee_sim::ids::PlayerId, _: &mut ee_sim::World) -> Vec<u8> {
             Vec::new()
         }
-        fn civilization_name(&mut self, _: u32, _: &mut ee_sim::World) -> Vec<u8> {
+        fn civilization_name(&mut self, _player: ee_sim::ids::PlayerId, _: &mut ee_sim::World) -> Vec<u8> {
             Vec::new()
         }
         fn set_label(&mut self, _control: u32, _text: &[u8]) {}
@@ -1235,7 +1237,7 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
         fn string(&mut self, id: u32, _sim_world: &mut ee_sim::World) -> Vec<u8> {
             self.resolve(id).into_bytes()
         }
-        fn pay_tribute(&mut self, _to: u32, _amounts: [u32; 5]) {}
+        fn pay_tribute(&mut self, _to: ee_sim::ids::PlayerId, _amounts: [u32; 5]) {}
     }
 
     impl crate::menu::main_game_options::OptionsHost for RealStringHost {
@@ -1608,6 +1610,9 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
         "ui_db.rs",
         "golden.rs",
         "hud_model.rs",
+        // the mods' screens take their texts from the mods
+        "mod_form.rs",
+        "mod_form_widgets.rs",
     ];
     let mut static_ids = BTreeSet::new();
     let mut screen_files = 0usize;
@@ -2536,15 +2541,15 @@ fn every_dialog_over_the_hud_gives_it_the_place_of_its_form() {
     for form in (0..64).chain([FORM_MODAL_DIALOG]).filter(|&form| !nav::covers(form)) {
         let Some(screen) = ScreenId::from_form(form).filter(|screen| !screen.covers_frame()) else { continue };
         dialogs.push(screen);
-        let areas = areas_over_hud(&[ScreenId::SinglePlayer, ScreenId::Hud, screen]);
+        let areas = areas_over_hud(&[ScreenId::SinglePlayer, ScreenId::Hud, screen], &[]);
         // The message boxes are built by the code.
         let expected = if screen == ScreenId::ModalDialog { modal_dialog::RECT_PANEL } else { place(form) };
         assert_eq!(areas, Some(vec![expected]), "{screen:?}");
     }
     assert_eq!(dialogs.len(), 7, "{dialogs:?}");
     // The question to resign lies over the pause menu.
-    let both = areas_over_hud(&[ScreenId::Hud, ScreenId::PauseMenu, ScreenId::ModalDialog]);
+    let both = areas_over_hud(&[ScreenId::Hud, ScreenId::PauseMenu, ScreenId::ModalDialog], &[]);
     assert_eq!(both, Some(vec![pause_menu::PANEL_RECT, modal_dialog::RECT_PANEL]));
-    assert_eq!(areas_over_hud(&[ScreenId::Hud]), Some(vec![]));
-    assert_eq!(areas_over_hud(&[ScreenId::MainMenu]), None);
+    assert_eq!(areas_over_hud(&[ScreenId::Hud], &[]), Some(vec![]));
+    assert_eq!(areas_over_hud(&[ScreenId::MainMenu], &[]), None);
 }

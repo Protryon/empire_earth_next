@@ -3,6 +3,7 @@
 use std::sync::Mutex;
 
 use ee_iced::Probed;
+use ee_mods::ui::screens::Shown;
 use iced_core::{Event, Point, Rectangle};
 
 pub(super) use super::actions::ScreenAction;
@@ -45,6 +46,7 @@ pub(super) enum OpenedTexts {
     LobbyDialogs(Box<lobby_dialogs::Snapshot>),
     LobbyStaging(Box<lobby_staging::Snapshot>),
     ModalDialog(modal_dialog::Snapshot),
+    ModForm(Vec<Shown>),
 }
 
 impl OpenedTexts {
@@ -83,6 +85,7 @@ impl OpenedTexts {
             OpenedTexts::LobbyDialogs(_) => ScreenId::LobbyDialogs,
             OpenedTexts::LobbyStaging(_) => ScreenId::LobbyStaging,
             OpenedTexts::ModalDialog(_) => ScreenId::ModalDialog,
+            OpenedTexts::ModForm(_) => ScreenId::ModForm,
         }
     }
 }
@@ -120,6 +123,7 @@ pub(super) enum ScreenMessage {
     LobbyDialogs(lobby_dialogs::Message),
     LobbyStaging(lobby_staging::Message),
     ModalDialog(modal_dialog::Message),
+    ModForm(super::mod_form::Message),
 }
 
 /// What the threads hand each other.
@@ -263,6 +267,11 @@ pub(super) struct Mailbox {
     pub(super) updated_modal_dialog: Option<modal_dialog::Snapshot>,
     #[cfg_attr(test, allow(dead_code))]
     pub(super) last_modal_dialog: Option<modal_dialog::Snapshot>,
+    /// to the mods' screen: its forms, when a script or the player changed something of them
+    pub(super) updated_mod_form: Option<Vec<Shown>>,
+    /// the UI thread's: the mods' forms as they last were
+    #[cfg_attr(test, allow(dead_code))]
+    pub(super) mod_form: super::mod_form::Open,
     /// from the screen: actions for the UI thread
     pub(super) outbox: Vec<ScreenAction>,
     /// from the screen: its probed widgets, as of its last frame
@@ -428,6 +437,7 @@ impl Mailbox {
                 self.last_modal_dialog = Some(s.clone());
                 self.updated_modal_dialog = None;
             }
+            OpenedTexts::ModForm(_) => self.updated_mod_form = None,
             OpenedTexts::ChatInput(s) => {
                 if let Some(model) = self.nav.model_of(ScreenId::ChatInput) {
                     model.chat_observer = Some(s.is_observer);

@@ -1,0 +1,28 @@
+--- a/classic_lua/spears.lua
++++ b/classic_lua/spears.lua
+@@ -223,3 +223,25 @@
+     plan.next_boats = view.time + 10000
++    if not plan.sent_boat then
++        local waiting
++        if view.boats == 1 and view.population + 2 < view.population_cap then
++            local name = T.fishing_boat_class(view.era)
++            local id = ai.units{type = name}[1]
++            local b = id and ai.unit(id)
++            local d = b and R.nearest_dock(b)
++            local tech = d and U.class_tech(view, name)
++            if tech and d.producing == tech.id and b.action == "gather"
++                and R.d2(b.x, b.y, d.x, d.y) <= 36 then
++                waiting = plan.waiting_boat
++                if not waiting or waiting.id ~= d.id or waiting.boat ~= b.id then
++                    waiting = {id = d.id, boat = b.id, since = view.time}
++                elseif view.time - waiting.since >= 90000 then
++                    print(string.format("classic_lua dock.berth dock=%d x=%d y=%d boat=%d bx=%d by=%d queue=%d target=%d since=%d",
++                        d.id, d.x, d.y, b.id, b.x, b.y, d.queue, b.target or -1, waiting.since))
++                    plan.sent_boat = true
++                end
++            end
++        end
++        plan.waiting_boat = waiting
++    end
+     local wanted = math.min(BOATS, coast(view, memory) * 3 // 2)
+     if wanted == 0 or #ai.units{type = C.dock, built = true} == 0 then return end
