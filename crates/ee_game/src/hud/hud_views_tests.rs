@@ -428,7 +428,10 @@ fn hud_reads_over_the_views() {
         diplomacy_player(PlayerId::new(2).unwrap(), || true, sim_world)
     })
     .unwrap();
-    assert_eq!((d.player_id.raw(), d.slot, d.human, d.resources, d.enemies[1]), (2, 3, true, [1, 2, 3, 4, 5], 1));
+    assert_eq!(
+        (d.player_id.raw(), d.has_slot, d.human, d.resources, d.enemies[1]),
+        (2, true, true, [1, 2, 3, 4, 5], 1)
+    );
     assert!(d.send_chat[4] && !d.send_chat[3] && d.tribute_fee == 0.25);
     assert!(ee_sim::world::game_hooks::with_world(|sim_world| diplomacy_player(
         PlayerId::new(5).unwrap(),

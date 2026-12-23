@@ -239,11 +239,11 @@ impl crate::menu::settings_form::SettingsHost for RealAuditHost {
     fn entity_range(&mut self) -> i32 {
         50
     }
-    fn combo_selection(&mut self, _control: SettingsId) -> (i32, u32) {
-        (0, 0)
+    fn combo_selection(&mut self, _control: SettingsId) -> Option<u32> {
+        Some(0)
     }
-    fn list_selection(&mut self, _control: SettingsId) -> (i32, u32) {
-        (0, 0)
+    fn list_selection(&mut self, _control: SettingsId) -> Option<u32> {
+        Some(0)
     }
     fn combo_select(&mut self, _control: SettingsId, _line: u32) {}
     fn list_select(&mut self, _control: SettingsId, _line: u32) {}

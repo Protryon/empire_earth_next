@@ -170,11 +170,8 @@ fn snapshot_read_skips_local_and_defeated_players() {
     local.enemies[2] = 0; // allied with player 2
     let mut opp2 = EeScreensDiplomacyPlayer { human: false, ..EeScreensDiplomacyPlayer::empty(player(2)) };
     opp2.enemies[1] = 0; // friendly to local
-    let defeated = EeScreensDiplomacyPlayer {
-        game_result: 2,
-        human: false,
-        ..EeScreensDiplomacyPlayer::empty(player(3))
-    };
+    let defeated =
+        EeScreensDiplomacyPlayer { game_result: 2, human: false, ..EeScreensDiplomacyPlayer::empty(player(3)) };
 
     let mut host = FakeDiplomacyHost {
         current: Some(player(1)),

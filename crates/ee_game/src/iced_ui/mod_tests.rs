@@ -1369,11 +1369,11 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
         fn entity_range(&mut self) -> i32 {
             0
         }
-        fn combo_selection(&mut self, _control: SettingsId) -> (i32, u32) {
-            (0, 0)
+        fn combo_selection(&mut self, _control: SettingsId) -> Option<u32> {
+            Some(0)
         }
-        fn list_selection(&mut self, _control: SettingsId) -> (i32, u32) {
-            (0, 0)
+        fn list_selection(&mut self, _control: SettingsId) -> Option<u32> {
+            Some(0)
         }
         fn combo_select(&mut self, _control: SettingsId, _line: u32) {}
         fn list_select(&mut self, _control: SettingsId, _line: u32) {}

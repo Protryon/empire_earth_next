@@ -1,8 +1,8 @@
 //! Game shortcut database records and lifetime rules for their event slots.
 
+use ee_base::fs::Result;
 #[cfg(test)]
 use ee_base::input::hotkey::key_count;
-use ee_base::fs::Result;
 use ee_base::input::hotkey::{ScanCode, KEY_NONE};
 
 /// The calls the original's event setters made on an event.

@@ -30,7 +30,6 @@ pub(crate) fn with_model<R>(f: impl FnOnce(&mut super::nav::Model) -> R) -> Opti
 }
 
 const DS_MAX_ROWS: usize = ROWS as usize;
-const SLOT_NONE: u8 = 0xff;
 
 /// Static probe keys for up to 15 opponent rows (custom chat, ally, and 5 tribute buttons).
 const CHAT_KEYS: [&str; DS_MAX_ROWS] = [
@@ -275,7 +274,7 @@ impl Snapshot {
         for (row_index, opponent) in (0..DS_MAX_ROWS).zip(opponents(num_players, local.player_id)) {
             let cell = |cell| Control::Row(row_index as u32, cell);
             if let Some(p) = host.player(opponent, sim_world) {
-                let hidden = p.observer || (p.human && p.slot == SLOT_NONE) || p.game_result == 2;
+                let hidden = p.observer || (p.human && !p.has_slot) || p.game_result == 2;
                 if !hidden {
                     let name = String::from_utf8_lossy(&host.player_name(opponent, sim_world)).into_owned();
                     let civilization =

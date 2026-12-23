@@ -241,7 +241,7 @@ impl EeUiHotKey {
 
     /// `SetKey(key_code)`.
     pub fn set_key(&self, key_code: u32) {
-        SingleKey(self).get_entity(self.key, ScanCode(key_code), KEY_SLOT);
+        let _ = SingleKey(self).get_entity(self.key, ScanCode(key_code), KEY_SLOT);
         self.count_keys();
     }
 
