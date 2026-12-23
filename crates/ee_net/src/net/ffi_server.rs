@@ -637,13 +637,15 @@ impl ServerHandle {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::net::client::{ConnectionState, CONNECTION_ACCEPTED, MSG_CLIENT_CONNECTION_REQUEST_RESPONSE};
     use crate::net::ffi::tests::{io, Call as QueueCall, Log as QueueLog};
+    use crate::net::ffi_client::{ClientHandle, ClientServices, EeNetClMsgFlag as ClientFlag};
     use crate::net::protocol::tests::unused_plugin;
     use crate::net::server::{
         MsgFlag, MSG_CLIENT_CONNECTION_REQUEST, MSG_CLIENT_RECONNECTION_REQUEST, MSG_COMMUNICATIONS_TICK_RESPONSE,
         SLOT_SERVER,
     };
-    use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
     use std::sync::Mutex;
 
     /// One typed call the server or its message manager made on the game.
@@ -860,6 +862,8 @@ mod tests {
         refused: Mutex<Vec<(u8, u8)>>,
         /// The requests to join that the game answers: the sender of each.
         requests: Mutex<Vec<u8>>,
+        /// The server that sends the answers (none are sent without it).
+        answers: OnceLock<ServerHandle>,
     }
 
     impl ServerServices for Arc<Received> {
@@ -922,7 +926,11 @@ mod tests {
         fn report_laggers(&self, _: &[u8], _: bool) {}
         fn process_system_message(&self, m: Msg) {
             if self.msg_type(m) == MSG_CLIENT_CONNECTION_REQUEST {
-                self.requests.lock().unwrap().push(self.msg_slot(m));
+                let slot = self.msg_slot(m);
+                self.requests.lock().unwrap().push(slot);
+                if let Some(server) = self.answers.get() {
+                    server.send_message_to(slot, MSG_CLIENT_CONNECTION_REQUEST_RESPONSE.into(), true).unwrap();
+                }
             }
         }
     }
@@ -1065,6 +1073,116 @@ mod tests {
         send(&[0, MSG_CLIENT_CONNECTION_REQUEST, 0xff, 0xff]);
         assert_eq!(requests(3), [0, 0, 1]);
         hosted.stop();
+    }
+
+    /// A joining player's game: how its connection is doing, and the answers it got and gave back unread.
+    #[derive(Default)]
+    struct Joiner {
+        state: Mutex<Option<ConnectionState>>,
+        lost: AtomicUsize,
+    }
+
+    impl QueueServices for Arc<Joiner> {
+        fn msg_reference(&self, _: Msg) {}
+        fn msg_dereference(&self, m: Msg) {
+            if m as u8 == MSG_CLIENT_CONNECTION_REQUEST_RESPONSE {
+                self.lost.fetch_add(1, SeqCst);
+            }
+        }
+        fn msg_export_size(&self, _: Msg) -> u32 {
+            4
+        }
+    }
+
+    impl ClientServices for Arc<Joiner> {
+        fn msg_type(&self, m: Msg) -> u8 {
+            m as u8
+        }
+        fn msg_flag(&self, _: Msg, _: ClientFlag) -> bool {
+            true
+        }
+        fn msg_set_slot(&self, _: Msg, _: bool, _: u8) {}
+        fn msg_get(&self, _: Msg, i: u32) -> usize {
+            // (the first member is the answer's result)
+            usize::from(i == 0) * CONNECTION_ACCEPTED as usize
+        }
+        fn msg_add_input(&self, _: Msg, _: Msg) -> bool {
+            false
+        }
+        fn is_playback_recording_session(&self) -> bool {
+            false
+        }
+        fn connect_timeout(&self) -> u32 {
+            0
+        }
+        fn ignore_connection_timeout(&self) -> bool {
+            true
+        }
+        fn set_connection_state(&self, state: ConnectionState) {
+            *self.state.lock().unwrap() = Some(state);
+        }
+        fn handle_message(&self, _: Msg) {}
+        fn handle_user_input(&self, _: Msg) {}
+        fn handle_connection_lost(&self) {}
+        fn handle_start_game(&self, _: u32) -> u32 {
+            0
+        }
+        fn handle_stop_game(&self) {}
+        fn handle_connection_timeout_warning(&self, _: u32) {}
+    }
+
+    /// A client joins a server over the sockets of this machine, and its first `lost` answers do not arrive.
+    fn join_with_lost_answers(lost: usize) {
+        let hosted = Hosted::new();
+        assert!(hosted.received.answers.set(hosted.server.clone()).is_ok());
+        let joiner = Arc::new(Joiner::default());
+        let messages =
+            MessageIo { export: |m| vec![0, m as u8, 0xff, 0xff], import: Box::new(|bytes| bytes[1].into()), ..io() };
+        let plugin = sockets(&hosted.runtime, hosted.port);
+        plugin.get_status(); // (the cipher's key)
+        let services = Box::new(joiner.clone());
+        let client = ClientHandle::new(plugin, services, Box::new(joiner.clone()), messages, Arc::new(Comms::new(0)));
+        let state = || *joiner.state.lock().unwrap();
+        let loses = |on: bool| {
+            let client = client.downgrade().upgrade().unwrap();
+            if on {
+                client.lag().enable_receive_loss(101.);
+            } else {
+                client.lag().disable_receive_loss();
+            }
+        };
+        loses(lost > 0);
+        assert_eq!(client.start_threads(), Ok(()));
+        assert_eq!(client.connect_text(b"127.0.0.1", b"", b""), Ok(()));
+        assert_eq!(client.set_max_num_connection_trys(3), Ok(()));
+        let request = MSG_CLIENT_CONNECTION_REQUEST.into();
+        assert_eq!(client.send_start_connect_message(request), Ok(()));
+        assert_eq!(client.process_user_input(request, 0xff, false), Ok(()));
+        // it asks again after 10 seconds, then every 5, and says when it gives up
+        let patience = std::time::Instant::now() + std::time::Duration::from_secs(60);
+        while state() == Some(ConnectionState::Connecting) {
+            assert!(std::time::Instant::now() < patience);
+            if joiner.lost.load(SeqCst) >= lost {
+                loses(false);
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        let requests = hosted.received.requests.lock().unwrap().clone();
+        assert_eq!((state(), joiner.lost.load(SeqCst)), (Some(ConnectionState::Connected), lost), "{requests:?}");
+        assert_eq!(requests, vec![0; lost + 1], "each request was answered, on the connection's one seat");
+        assert_eq!(client.stop_threads(), Ok(()));
+        assert_eq!(client.disconnect(), Ok(()));
+        client.free();
+        hosted.stop();
+    }
+
+    #[test]
+    fn a_client_joins_although_its_first_answers_are_lost() {
+        std::thread::scope(|scope| {
+            for lost in 0..3 {
+                scope.spawn(move || join_with_lost_answers(lost));
+            }
+        });
     }
 
     /// Every call on a freed server's handle: reads `None`, operations [`NetError::Gone`], nothing done.
