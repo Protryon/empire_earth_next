@@ -2,6 +2,12 @@
 
 ## Retesting close decisions
 
+In the [first half hour of Copper](CLASSIC_ROLL_GROWTH.md)
+the stronger rolls had more workers on 12 of 15 maps.
+One scouting order reproduced the stronger roll's 22-boat
+fleet on 1240. It cost a large part of the army on 1235.
+Keep the route experimental.
+
 On [16 fresh maps](CLASSIC_RETREAT_FRESH.md) remembering a
 retreat destination saved 24 citizens in the first ten
 minutes after it acted but lost 35 more later. Even after
