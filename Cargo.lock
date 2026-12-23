@@ -1276,7 +1276,6 @@ dependencies = [
  "bytes",
  "csv",
  "ee_base",
- "parking_lot",
 ]
 
 [[package]]

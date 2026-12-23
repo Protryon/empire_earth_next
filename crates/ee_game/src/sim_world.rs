@@ -231,6 +231,10 @@ pub struct WorldCell {
     #[cfg(not(test))]
     pub(crate) llm: crate::ai_host::LlmInbox,
     pub(crate) terrain_views: crate::gamecpp::rast::TerrainViews,
+    /// What the graphics thread draws of the simulation. Taken after the World, never before it.
+    pub(crate) frame_lists: parking_lot::Mutex<crate::gamecpp::ro_lists::FrameLists>,
+    /// The units of the last filled frame, for the pointer. Taken with the World in hand.
+    pub(crate) picker: parking_lot::Mutex<crate::gamecpp::picker::UnitPicker>,
     // Map only the current UI queue entry to the session's logical dialog.
     // The physics thread publishes this after the camera callbacks finish.
     dialog: Mutex<Option<(usize, ee_sim::scenario::round::DialogId)>>,
@@ -380,6 +384,8 @@ impl WorldCell {
             #[cfg(not(test))]
             alerts: Default::default(),
             terrain_views: Default::default(),
+            frame_lists: Default::default(),
+            picker: Default::default(),
             session: OnceLock::new(),
             #[cfg(not(test))]
             shared,
@@ -418,6 +424,8 @@ impl WorldCell {
             order_capture: Default::default(),
             lobby_lock: ee_base::ts::ReadWriteLock::new(),
             terrain_views: Default::default(),
+            frame_lists: Default::default(),
+            picker: Default::default(),
             session: OnceLock::new(),
             camera: graphics.media().camera.clone(),
             graphics_run: crate::graphics_owner::RunGraphics::new(graphics),
@@ -1153,18 +1161,6 @@ impl WorldCell {
                 Output::ObserveCalamity(cast) => crate::gamecpp::calamity_capture::observe_cast(self, cast, sim_world),
                 Output::Ui(post) => self.ui.deliver(post),
                 Output::Preload(post) => self.preload.post_media(post),
-                Output::GraphicMedia(request) => {
-                    crate::preload_media::graphic_request(&self.shared().graphics, request.row, request.load);
-                }
-                Output::SoundMedia { handle, load } => {
-                    // A device failure affects playback only. The loader accounts
-                    // for the failed reference until the matching release.
-                    let _ = crate::preload_media::sound_media(
-                        &self.shared().sounds,
-                        ee_sim::world::unit_class_fields::SoundObjectHandle::from_raw(handle),
-                        load,
-                    );
-                }
                 #[cfg(test)]
                 Output::ScenarioFade { .. }
                 | Output::ScenarioDialog { .. }
@@ -1188,9 +1184,7 @@ impl WorldCell {
                     self.route_dialog(key, id);
                 }
                 #[cfg(not(test))]
-                Output::ScenarioGraphic(action) => {
-                    crate::gamecpp::scenario_host::present_graphic(&self.shared.environment, action, sim_world)
-                }
+                Output::ScenarioGraphic(action) => crate::gamecpp::scenario_host::present_graphic(action, sim_world),
                 #[cfg(not(test))]
                 Output::ScenarioCamera(command) => {
                     crate::gamecpp::scenario_host::present_camera(self, command, sim_world)
@@ -1224,10 +1218,6 @@ impl WorldCell {
                     );
                 }
                 Output::ShowEpochName => crate::tech_tree::host::show_epoch_name(),
-                Output::TechMedia(ee_sim::tech::node_media::Media::Button { asset, load }) => {
-                    asset.apply(load);
-                }
-                Output::TechMedia(ee_sim::tech::node_media::Media::Sleep) => ee_base::plat_core::time::sleep(1),
                 Output::RefreshGroup => {
                     if crate::ui_runtime::ui_objects::main_game_word() != 0 {
                         crate::gamecpp::records::with_main_form(|r| r.mRefreshGroup = true);
@@ -1385,69 +1375,6 @@ mod tests {
             let prev = self.0;
             TEST_ENFORCE_OVERRIDE.with(|c| c.set(prev));
         }
-    }
-
-    #[test]
-    fn connected_and_standalone_media_keep_identical_upgrade_state() {
-        use ee_sim::units::upgrade_media::{game, Request};
-        use ee_sim::world::game_hooks::{GameWorld, WorldStore};
-        fn exercise(owner: &dyn GameWorld) -> Vec<(i32, i32)> {
-            let handle = owner.update(|w| w.register_upgrade(ee_sim::world::UnitClassUpgrade::new(None)));
-            let mut results = Vec::new();
-            for request in [
-                Request::Load(0),
-                Request::LoadButtons,
-                Request::Load(0),
-                Request::Unload,
-                Request::UnloadButtons,
-                Request::Unload,
-            ] {
-                owner.update(|world| game::player_media(owner, handle.raw_u64(), 0, request, world));
-                results.push(owner.inspect(|w| {
-                    let u = w.upgrade(handle).unwrap();
-                    (u.fields.mMediaCount, u.fields.mButtonLoadCount)
-                }));
-            }
-            owner.update(|world| game::destroy_upgrade(owner, handle.raw_u64(), world));
-            assert!(owner.inspect(|w| w.upgrade(handle).is_none()));
-            results
-        }
-        let cell = WorldCell::isolated();
-        let actual = cell.defer_outputs(|| exercise(&cell));
-        assert_eq!(actual, [(1, 0), (1, 1), (2, 1), (1, 1), (1, 0), (0, 0)]);
-        assert_eq!(exercise(&WorldStore::default()), actual);
-    }
-
-    #[test]
-    fn unavailable_device_sample_cannot_change_the_simulation_link() {
-        let sim_world = &mut ee_sim::World::new();
-        use ee_sim::units::{
-            audio::SoundRecord,
-            upgrade_media::{game, MediaSlot, Request},
-        };
-        use ee_sim::world::game_hooks::{GameWorld, WorldStore};
-        fn exercise(owner: &dyn GameWorld, sim_world: &mut ee_sim::World) {
-            let row = std::sync::Arc::new(SoundRecord::new(Default::default()));
-            let slot = MediaSlot::AcknowledgeFirst;
-            // This row exists in the session, with no corresponding game sample.
-            let handle = owner.update(|world| {
-                world.shared.sounds.replace(std::iter::once((
-                    7,
-                    std::sync::Arc::downgrade(&row),
-                    b"missing.wav".as_slice(),
-                )));
-                let mut upgrade = ee_sim::world::UnitClassUpgrade::new(None);
-                upgrade.links.set_media_slot(slot, 7);
-                world.register_upgrade(upgrade)
-            });
-            for request in [Request::Load(0x7f), Request::Unload] {
-                game::player_media(owner, handle.raw_u64(), 0, request, sim_world);
-                assert_eq!(owner.inspect(|world| world.upgrade(handle).unwrap().links.media_slot(slot)), 7);
-            }
-            game::destroy_upgrade(owner, handle.raw_u64(), sim_world);
-        }
-        exercise(&WorldCell::isolated(), sim_world);
-        exercise(&WorldStore::default(), sim_world);
     }
 
     #[test]

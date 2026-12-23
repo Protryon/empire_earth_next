@@ -11,33 +11,43 @@ use std::cell::RefCell;
 use ee_base::plat_core::utf8;
 use ee_sim::World;
 
-// ---- the events (EEScreenEvent::mEvent)
+// ---- the events
 
-/// The campaign scenario select form: its open event (set by the play campaign and custom campaign screens and the
-/// post-game summary), its close event (nothing), the custom campaign list's and the scenario list's selection, the
-/// difficulty, Start, Back, and the open-error message's callback (no event object).
-pub const EE_SCREENS_CS_OPEN: u32 = 0x2101;
-pub const EE_SCREENS_CS_CLOSE: u32 = 0x2102;
-pub const EE_SCREENS_CS_SELECT_CAMPAIGN: u32 = 0x2103;
-pub const EE_SCREENS_CS_SELECT_SCENARIO: u32 = 0x2104;
-pub const EE_SCREENS_CS_DIFFICULTY: u32 = 0x2105;
-pub const EE_SCREENS_CS_START: u32 = 0x2106;
-pub const EE_SCREENS_CS_BACK: u32 = 0x2107;
-pub const EE_SCREENS_CS_CLOSE_CALLBACK: u32 = 0x2108;
-/// The scenario intro form: its open and close events, Back, the briefing, hints and history pages, the map, the movie
-/// button (the original played the scenario's movie, then the sound; no movie plays: the sound-over event is posted
-/// at once, as the original did for a scenario without a movie), Start, and the buttons' mouse over and out (nothing).
-pub const EE_SCREENS_SI_OPEN: u32 = 0x1301;
-pub const EE_SCREENS_SI_CLOSE: u32 = 0x1302;
-pub const EE_SCREENS_SI_BACK: u32 = 0x1303;
-pub const EE_SCREENS_SI_BRIEFING: u32 = 0x1304;
-pub const EE_SCREENS_SI_HINTS: u32 = 0x1305;
-pub const EE_SCREENS_SI_HISTORY: u32 = 0x1306;
-pub const EE_SCREENS_SI_MAP: u32 = 0x1307;
-pub const EE_SCREENS_SI_MOVIE: u32 = 0x1308;
-pub const EE_SCREENS_SI_SOUND_OVER: u32 = 0x1309;
-pub const EE_SCREENS_SI_START: u32 = 0x130a;
-pub const EE_SCREENS_SI_MOUSE: u32 = 0x130b;
+crate::menu::menu_event::screen_events! {
+    /// The campaign scenario select form's. The play campaign and custom campaign screens and the post-game summary
+    /// open it.
+    pub enum CampaignEvent {
+        Open = 0x2101,
+        Close = 0x2102,
+        SelectCampaign = 0x2103,
+        SelectScenario = 0x2104,
+        Difficulty = 0x2105,
+        Start = 0x2106,
+        Back = 0x2107,
+        /// The player closed the message that a file does not open.
+        MessageClosed = 0x2108,
+    }
+}
+
+crate::menu::menu_event::screen_events! {
+    /// The scenario intro form's.
+    pub enum IntroEvent {
+        Open = 0x1301,
+        Close = 0x1302,
+        Back = 0x1303,
+        Briefing = 0x1304,
+        Hints = 0x1305,
+        History = 0x1306,
+        Map = 0x1307,
+        /// The movie button. The original played the scenario's movie, then the sound. No movie plays now, so
+        /// `SoundOver` follows at once, as for a scenario without a movie.
+        Movie = 0x1308,
+        SoundOver = 0x1309,
+        Start = 0x130a,
+        /// The mouse over a button or out of it: nothing.
+        Mouse = 0x130b,
+    }
+}
 
 // ---- the numbers of the screens' shared view and of the replays
 
@@ -161,7 +171,7 @@ pub(crate) trait CampaignHost: CampaignView {
 
     fn show_difficulty(&mut self);
     /// The event of a list's or the box's selection, or of a button's press.
-    fn set_trigger(&mut self, control: u32, trigger: CampaignTrigger, event: u32);
+    fn set_trigger(&mut self, control: u32, trigger: CampaignTrigger, event: CampaignEvent);
     fn clear_scenarios(&mut self);
     fn append_scenario(&mut self, text: &[u8]);
     fn scenario_count(&mut self) -> u32;
@@ -243,9 +253,9 @@ pub(crate) trait IntroHost: IntroView {
     /// The scenario's map picture behind the screen, unless it shows already.
     fn show_map(&mut self);
     /// The event through the user interface's messages.
-    fn post_event(&mut self, event: u32, world: &mut World);
+    fn post_event(&mut self, event: IntroEvent, world: &mut World);
     /// The event with the next input.
-    fn queue_event(&mut self, event: u32);
+    fn queue_event(&mut self, event: IntroEvent);
     fn open_scenario_load(&mut self, world: &mut World);
     fn open_main_game(&mut self);
     fn close_screen(&mut self);
@@ -274,24 +284,22 @@ pub(crate) trait IntroHost: IntroView {
     fn start_game(&mut self, campaign: bool, world: &mut World);
 }
 
-/// The scenario intro form's event for a control event id (its buttons, their mouse over and out); 0 for another.
-pub fn scenario_intro_event_for(id: u32) -> u32 {
-    match id {
-        94 => EE_SCREENS_SI_BACK,
-        95 => EE_SCREENS_SI_BRIEFING,
-        96 => EE_SCREENS_SI_HINTS,
-        97 => EE_SCREENS_SI_HISTORY,
-        98 => EE_SCREENS_SI_MAP,
-        99 => EE_SCREENS_SI_MOVIE,
-        100 => EE_SCREENS_SI_START,
-        124..=137 => EE_SCREENS_SI_MOUSE,
-        _ => 0,
+#[cfg(test)]
+impl IntroEvent {
+    /// The event of a control event id: the form's buttons, and the mouse over and out of them.
+    pub(crate) fn of_control(id: u32) -> Option<Self> {
+        Some(match id {
+            94 => Self::Back,
+            95 => Self::Briefing,
+            96 => Self::Hints,
+            97 => Self::History,
+            98 => Self::Map,
+            99 => Self::Movie,
+            100 => Self::Start,
+            124..=137 => Self::Mouse,
+            _ => return None,
+        })
     }
-}
-
-pub fn is_scenario_event(event: u32) -> bool {
-    (EE_SCREENS_CS_OPEN..=EE_SCREENS_CS_CLOSE_CALLBACK).contains(&event)
-        || (EE_SCREENS_SI_OPEN..=EE_SCREENS_SI_MOUSE).contains(&event)
 }
 
 /// `name.GetIndexedSubstring(0, name.Find(suffix, 0) - 1)` of a `UWideString`: the characters before the first
@@ -439,42 +447,32 @@ fn page(host: &mut impl IntroHost, page: IntroPage, world: &mut World) {
     host.set_text(&text);
 }
 
-/// One of the two forms' events; false for another code (nothing called).
-pub(crate) fn dispatch<H: CampaignHost + IntroHost>(
-    host: &mut H,
-    state: &RefCell<ScenarioScreens>,
-    event: u32,
-    world: &mut World,
-) -> bool {
-    campaign_event(host, event, world) || intro_event(host, state, event, world)
-}
-
-/// An event of the campaign scenario select form; false for another code (nothing called).
-fn campaign_event(host: &mut impl CampaignHost, event: u32, world: &mut World) -> bool {
+/// An event of the campaign scenario select form.
+pub(crate) fn campaign_event(host: &mut impl CampaignHost, event: CampaignEvent, world: &mut World) {
     match event {
-        EE_SCREENS_CS_OPEN => {
+        CampaignEvent::Open => {
             let name = host.campaign_name(world);
             let built_in = host.built_in(&name, world);
             host.show_difficulty();
             for (control, trigger, code) in [
-                (SC_CS_CAMPAIGNS, CampaignTrigger::SelectionChanged, EE_SCREENS_CS_SELECT_CAMPAIGN),
-                (SC_CS_SCENARIOS, CampaignTrigger::SelectionChanged, EE_SCREENS_CS_SELECT_SCENARIO),
-                (SC_CS_DIFFICULTY, CampaignTrigger::SelectionChanged, EE_SCREENS_CS_DIFFICULTY),
-                (SC_CS_START, CampaignTrigger::ButtonUp, EE_SCREENS_CS_START),
-                (SC_CS_BACK, CampaignTrigger::ButtonUp, EE_SCREENS_CS_BACK),
+                (SC_CS_CAMPAIGNS, CampaignTrigger::SelectionChanged, CampaignEvent::SelectCampaign),
+                (SC_CS_SCENARIOS, CampaignTrigger::SelectionChanged, CampaignEvent::SelectScenario),
+                (SC_CS_DIFFICULTY, CampaignTrigger::SelectionChanged, CampaignEvent::Difficulty),
+                (SC_CS_START, CampaignTrigger::ButtonUp, CampaignEvent::Start),
+                (SC_CS_BACK, CampaignTrigger::ButtonUp, CampaignEvent::Back),
             ] {
                 host.set_trigger(control, trigger, code);
             }
             refresh(host, built_in, true, world);
         }
-        EE_SCREENS_CS_SELECT_CAMPAIGN => {
+        CampaignEvent::SelectCampaign => {
             let name = host.selected_campaign();
             host.set_campaign_name(&name);
             refresh(host, None, false, world);
         }
-        EE_SCREENS_CS_SELECT_SCENARIO => {
+        CampaignEvent::SelectScenario => {
             // the campaign's description for the selected scenario, whose name is remembered
-            let Some(name) = selected_scenario(host, world) else { return true };
+            let Some(name) = selected_scenario(host, world) else { return };
             if host.scenario_loads(&name, world) {
                 let mut text = host.description(world);
                 if text.is_empty() {
@@ -484,13 +482,13 @@ fn campaign_event(host: &mut impl CampaignHost, event: u32, world: &mut World) -
                 host.set_scenario_name(&name);
             }
         }
-        EE_SCREENS_CS_DIFFICULTY => {
+        CampaignEvent::Difficulty => {
             let level = host.selected_difficulty();
             host.set_difficulty(level as i32, world);
         }
-        EE_SCREENS_CS_START => {
+        CampaignEvent::Start => {
             // the selected scenario's header into the intro form, which opens; one that does not open is reported
-            let Some(name) = selected_scenario(host, world) else { return true };
+            let Some(name) = selected_scenario(host, world) else { return };
             if host.prepare_intro(&name, world) {
                 host.open_intro(world);
             } else {
@@ -498,18 +496,21 @@ fn campaign_event(host: &mut impl CampaignHost, event: u32, world: &mut World) -
                 close_campaign_message(host, &error, &name);
             }
         }
-        EE_SCREENS_CS_BACK | EE_SCREENS_CS_CLOSE_CALLBACK => host.close_screen(),
-        EE_SCREENS_CS_CLOSE => {}
-        _ => return false,
+        CampaignEvent::Back | CampaignEvent::MessageClosed => host.close_screen(),
+        CampaignEvent::Close => {}
     }
-    true
 }
 
-/// An event of the scenario intro form; false for another code (nothing called). No lock is held across a host call.
-fn intro_event(host: &mut impl IntroHost, state: &RefCell<ScenarioScreens>, event: u32, world: &mut World) -> bool {
+/// An event of the scenario intro form. No lock is held across a host call.
+pub(crate) fn intro_event(
+    host: &mut impl IntroHost,
+    state: &RefCell<ScenarioScreens>,
+    event: IntroEvent,
+    world: &mut World,
+) {
     match event {
-        EE_SCREENS_SI_MOUSE => {}
-        EE_SCREENS_SI_BACK => {
+        IntroEvent::Mouse => {}
+        IntroEvent::Back => {
             // back to the game, the main game form, the campaign or the scenario load screen
             host.show_title(None);
             let flags = host.flags(world);
@@ -523,7 +524,7 @@ fn intro_event(host: &mut impl IntroHost, state: &RefCell<ScenarioScreens>, even
                 host.open_scenario_load(world);
             }
         }
-        EE_SCREENS_SI_BRIEFING => {
+        IntroEvent::Briefing => {
             page(host, IntroPage::Briefing, world);
             if host.flags(world).scroll_to_end {
                 let lines = host.text_lines();
@@ -533,14 +534,14 @@ fn intro_event(host: &mut impl IntroHost, state: &RefCell<ScenarioScreens>, even
                 host.set_scroll_to_end(false);
             }
         }
-        EE_SCREENS_SI_HINTS => page(host, IntroPage::Hints, world),
-        EE_SCREENS_SI_HISTORY => page(host, IntroPage::History, world),
-        EE_SCREENS_SI_MAP => {
+        IntroEvent::Hints => page(host, IntroPage::Hints, world),
+        IntroEvent::History => page(host, IntroPage::History, world),
+        IntroEvent::Map => {
             host.show_title(None);
             host.clear_text();
             host.show_background(SC_BACKGROUND_TEXT, false);
         }
-        EE_SCREENS_SI_CLOSE => {
+        IntroEvent::Close => {
             // the briefing's blinking and sound stopped, the map backdrop dropped
             host.stop_blinking();
             host.clear_in_game();
@@ -553,11 +554,11 @@ fn intro_event(host: &mut impl IntroHost, state: &RefCell<ScenarioScreens>, even
             host.remove_map();
             host.sleep(500);
         }
-        EE_SCREENS_SI_MOVIE => {
+        IntroEvent::Movie => {
             // the sound at once (the original played the scenario's movie first when it had one)
-            host.post_event(EE_SCREENS_SI_SOUND_OVER, world);
+            host.post_event(IntroEvent::SoundOver, world);
         }
-        EE_SCREENS_SI_SOUND_OVER => {
+        IntroEvent::SoundOver => {
             // the briefing sound once, then the briefing page
             let last = state.borrow().sound;
             if let Some(sound) = last {
@@ -568,9 +569,9 @@ fn intro_event(host: &mut impl IntroHost, state: &RefCell<ScenarioScreens>, even
                 let sound = host.play_sound(last);
                 state.borrow_mut().sound = sound;
             }
-            host.post_event(EE_SCREENS_SI_BRIEFING, world);
+            host.post_event(IntroEvent::Briefing, world);
         }
-        EE_SCREENS_SI_OPEN => {
+        IntroEvent::Open => {
             // the map backdrop, the buttons that apply (the movie button for the sound alone: no movie plays), then the
             // sound or the briefing; no media: start at once
             state.borrow_mut().sound = None;
@@ -583,12 +584,12 @@ fn intro_event(host: &mut impl IntroHost, state: &RefCell<ScenarioScreens>, even
             let flags = host.flags(world);
             host.show_button(SC_SI_START_BUTTON, !flags.in_game);
             let next = if !flags.in_game && !flags.loading {
-                EE_SCREENS_SI_MOVIE
+                IntroEvent::Movie
             } else {
                 if flags.in_game {
                     host.set_scroll_to_end(true);
                 }
-                EE_SCREENS_SI_BRIEFING
+                IntroEvent::Briefing
             };
             let start = host.text(IntroPage::Briefing, world).is_empty()
                 && host.text(IntroPage::Hints, world).is_empty()
@@ -596,12 +597,12 @@ fn intro_event(host: &mut impl IntroHost, state: &RefCell<ScenarioScreens>, even
                 && !host.open_map()
                 && !host.open_sound();
             if start {
-                host.queue_event(EE_SCREENS_SI_START);
+                host.queue_event(IntroEvent::Start);
             } else {
                 host.post_event(next, world);
             }
         }
-        EE_SCREENS_SI_START => {
+        IntroEvent::Start => {
             // the saved game loaded, or a single player game of the scenario (or the campaign's) started
             host.show_title(None);
             if host.take_scenario() {
@@ -615,9 +616,7 @@ fn intro_event(host: &mut impl IntroHost, state: &RefCell<ScenarioScreens>, even
                 }
             }
         }
-        _ => return false,
     }
-    true
 }
 
 #[cfg(test)]
@@ -636,15 +635,14 @@ mod tests {
     }
 
     #[test]
-    fn events() {
-        assert_eq!(scenario_intro_event_for(94), EE_SCREENS_SI_BACK);
-        assert_eq!(scenario_intro_event_for(100), EE_SCREENS_SI_START);
-        assert_eq!(scenario_intro_event_for(101), 0);
-        assert_eq!(scenario_intro_event_for(124), EE_SCREENS_SI_MOUSE);
-        assert_eq!(scenario_intro_event_for(137), EE_SCREENS_SI_MOUSE);
-        assert_eq!(scenario_intro_event_for(138), 0);
-        assert!(is_scenario_event(EE_SCREENS_CS_CLOSE_CALLBACK) && is_scenario_event(EE_SCREENS_SI_MOUSE));
-        assert!(!is_scenario_event(0x2109) && !is_scenario_event(0x130c));
+    fn the_intros_control_table() {
+        assert_eq!(IntroEvent::of_control(93), None);
+        assert_eq!(IntroEvent::of_control(94), Some(IntroEvent::Back));
+        assert_eq!(IntroEvent::of_control(100), Some(IntroEvent::Start));
+        assert_eq!(IntroEvent::of_control(101), None);
+        assert_eq!(IntroEvent::of_control(124), Some(IntroEvent::Mouse));
+        assert_eq!(IntroEvent::of_control(137), Some(IntroEvent::Mouse));
+        assert_eq!(IntroEvent::of_control(138), None);
     }
 
     /// A briefing sound that opens; every other question gets a no.
@@ -685,8 +683,8 @@ mod tests {
         fn scroll_to(&mut self, _: u32) {}
         fn remove_map(&mut self) {}
         fn show_map(&mut self) {}
-        fn post_event(&mut self, _: u32, _: &mut World) {}
-        fn queue_event(&mut self, _: u32) {}
+        fn post_event(&mut self, _: IntroEvent, _: &mut World) {}
+        fn queue_event(&mut self, _: IntroEvent) {}
         fn open_scenario_load(&mut self, _: &mut World) {}
         fn open_main_game(&mut self) {}
         fn close_screen(&mut self) {}
@@ -718,17 +716,17 @@ mod tests {
         let world = &mut World::new();
         let state = RefCell::new(ScenarioScreens::new());
         let mut h = Sounds { play: Some(7), log: Vec::new() };
-        intro_event(&mut h, &state, EE_SCREENS_SI_SOUND_OVER, world);
+        intro_event(&mut h, &state, IntroEvent::SoundOver, world);
         assert_eq!(h.log, ["stop 0", "play after Some(0)"]);
         assert_eq!(state.borrow().sound, Some(7));
         h.log.clear();
         h.play = None;
-        intro_event(&mut h, &state, EE_SCREENS_SI_SOUND_OVER, world);
+        intro_event(&mut h, &state, IntroEvent::SoundOver, world);
         assert_eq!(h.log, ["stop 7", "play after Some(7)"]);
         assert_eq!(state.borrow().sound, None);
         h.log.clear();
-        intro_event(&mut h, &state, EE_SCREENS_SI_SOUND_OVER, world);
-        intro_event(&mut h, &state, EE_SCREENS_SI_CLOSE, world);
+        intro_event(&mut h, &state, IntroEvent::SoundOver, world);
+        intro_event(&mut h, &state, IntroEvent::Close, world);
         assert_eq!(h.log, ["play after None"]);
     }
 }

@@ -413,7 +413,7 @@ fn activate_fixture(db: &mut ActiveCasts, kind: i32, class: usize) -> CastHandle
 }
 
 #[test]
-fn cast_holds_the_caster_before_media_and_samples_the_live_target_afterwards() {
+fn cast_holds_the_caster_first_and_samples_the_live_target_afterwards() {
     use crate::tech::calamity_update::kind;
     use crate::world::{game_hooks::GameSession, view_tests::FakeWorld, Player, Unit, WorldView};
     let mut w = crate::World::new();
@@ -444,10 +444,10 @@ fn cast_holds_the_caster_before_media_and_samples_the_live_target_afterwards() {
     assert!(admission.accepted());
     let start = admission.pending.expect("warp starts in simulation");
     assert!(w.take_outputs().is_none());
-    let media = start.begin(&mut w).unwrap();
+    let targeting = start.begin(&mut w).unwrap();
     assert_eq!(
-        (media.head.links.mClass, media.player),
-        (Some(CalamityClassHandle::fixture(17)), Some(w.player_key(seat)))
+        (targeting.head.links.mClass, targeting.missing_caster),
+        (Some(CalamityClassHandle::fixture(17)), false)
     );
     assert_eq!((w.units().holders(caster), w.units().holders(target)), (Some(2), Some(1)));
     let unit = w.units_mut().get_mut(target).unwrap();
@@ -455,7 +455,7 @@ fn cast_holds_the_caster_before_media_and_samples_the_live_target_afterwards() {
     unit.rts.mTileY = 6;
     unit.unit.mHitPoints = 12;
     unit.unit.mComplexUnit = Some(target);
-    let cast = media.bind_target(&mut w);
+    let cast = targeting.bind_target(&mut w);
     let head = w.active_casts.head(cast.handle);
     assert_eq!((head.tail.mTilePlaceHolder1.mX, head.tail.mTilePlaceHolder1.mY), (5, 6));
     assert_eq!((head.links.mTargetLocation.x, head.links.mTargetLocation.y), (5., 6.));
@@ -472,71 +472,6 @@ fn cast_holds_the_caster_before_media_and_samples_the_live_target_afterwards() {
     assert_eq!(w.active_casts.last_active(kind::TIME_WARP), Some(handle));
     assert_eq!(w.active_casts.order(slot as usize).unwrap().2.mPlayerNumber, 4);
     start.finish(&w);
-}
-
-#[test]
-fn sound_unload_selects_caster_before_the_consumer_can_transfer_it() {
-    use crate::{
-        ids::{PlayerId, UnitId},
-        tech::calamity_update::kind,
-        units::{
-            audio::SoundRecord,
-            upgrade_media::{Request, UpgradeRequest},
-        },
-        world::{
-            game_hooks::{Access, LocalHost, WorldStore},
-            outputs::Output,
-            Player, Unit,
-        },
-    };
-    struct Session {
-        store: WorldStore,
-        caster: UnitId,
-        events: std::sync::Mutex<Vec<Output>>,
-    }
-    impl GameWorld for Session {
-        fn access(&self, _: &'static std::panic::Location<'static>) -> Access<'_> {
-            Access::Connected(self)
-        }
-    }
-    impl LocalHost for Session {
-        fn store(&self) -> &WorldStore {
-            &self.store
-        }
-        fn deliver_in(&self, batch: Vec<Output>, sim_world: &mut crate::World) {
-            for output in batch {
-                if matches!(output, Output::SoundMedia { .. }) {
-                    {
-                        let world = &mut *sim_world;
-                        world.units_mut().get_mut(self.caster).unwrap().rts.mPlayer = PlayerId::new(2)
-                    };
-                }
-                self.events.lock().unwrap().push(output);
-            }
-        }
-    }
-    let mut world = crate::World::new();
-    let first = PlayerId::new(1).unwrap();
-    world.set_player(first, Box::new(Player::new()));
-    world.set_player(PlayerId::new(2).unwrap(), Box::new(Player::new()));
-    let player = world.player_key(first).unwrap();
-    let (caster, handle) = world.units_mut().insert_unit(Box::new(Unit::new(true)), false);
-    world.units_mut().get_mut(caster).unwrap().rts.mPlayer = Some(first);
-    let sample = Arc::new(SoundRecord::new(Default::default()));
-    world.shared.sounds.replace([(7, Arc::downgrade(&sample), b"rain.wav".as_slice())].into_iter());
-    let owner = Session { store: WorldStore::new(world), caster, events: Default::default() };
-    let class = ClassSnapshot { kind: kind::HURRICANE, unit_class: 4, sounds: [7, 0], ..Default::default() };
-    (&owner as &dyn crate::world::game_hooks::GameWorld)
-        .update(|sim_world| class.unload_assets(&owner, Some(handle), sim_world));
-    assert_ne!(owner.store.inspect(|world| media_player(world, Some(handle))), Some(player));
-    assert_eq!(
-        owner.events.into_inner().unwrap(),
-        [
-            Output::SoundMedia { handle: 7, load: false },
-            Output::UpgradeMedia(UpgradeRequest::slot(player.raw_u64(), 4, Request::Unload)),
-            Output::UpgradeMedia(UpgradeRequest::slot(player.raw_u64(), 4, Request::UnloadButtons))
-        ]
-    );
 }
 
 struct CountEdits(std::sync::Mutex<(crate::World, usize)>);
@@ -915,34 +850,29 @@ fn update_capture_uses_the_live_slot_and_post_update_time() {
 }
 
 #[test]
-fn destruction_preserves_links_during_release_and_skips_unloaded_saved_media() {
+fn destruction_preserves_links_during_release() {
     let mut head = CalamityHead::empty();
-    head.fields.mOriginatingUnitID = 37;
     head.links.mClass = Some(CalamityClassHandle::fixture(77));
     let mut release = Destruction::default();
-    assert_eq!(release.advance(&head.fields, &mut head.links), Some(Release::StopSounds));
-    assert_eq!(release.advance(&head.fields, &mut head.links), Some(Release::ReleaseSounds));
+    assert_eq!(release.advance(&mut head.links), Some(Release::StopSounds));
+    assert_eq!(release.advance(&mut head.links), Some(Release::ReleaseSounds));
     assert_eq!(head.links.mClass, None);
-    assert_eq!(release.advance(&head.fields, &mut head.links), None);
+    assert_eq!(release.advance(&mut head.links), None);
     head.links.mClass = Some(CalamityClassHandle::fixture(77));
     head.links.mTargetUnit = Some(UnitHandle::fixture(31));
     head.links.mCasterUnit = Some(UnitHandle::fixture(41));
     let mut release = Destruction::default();
-    assert_eq!(release.advance(&head.fields, &mut head.links), Some(Release::StopSounds));
-    assert_eq!(
-        release.advance(&head.fields, &mut head.links),
-        Some(Release::Media { class: Some(CalamityClassHandle::fixture(77)), caster: Some(UnitHandle::fixture(41)) })
-    );
-    assert_eq!(release.advance(&head.fields, &mut head.links), Some(Release::Unit(UnitHandle::fixture(31))));
+    assert_eq!(release.advance(&mut head.links), Some(Release::StopSounds));
+    assert_eq!(release.advance(&mut head.links), Some(Release::Unit(UnitHandle::fixture(31))));
     assert_eq!(head.links.mTargetUnit, Some(UnitHandle::fixture(31)));
     assert_eq!(head.links.mClass, None);
     // A final release can replace the caster before its own release.
     head.links.mCasterUnit = Some(UnitHandle::fixture(42));
-    assert_eq!(release.advance(&head.fields, &mut head.links), Some(Release::Unit(UnitHandle::fixture(42))));
+    assert_eq!(release.advance(&mut head.links), Some(Release::Unit(UnitHandle::fixture(42))));
     assert_eq!(head.links.mTargetUnit, None);
-    assert_eq!(release.advance(&head.fields, &mut head.links), Some(Release::ReleaseSounds));
+    assert_eq!(release.advance(&mut head.links), Some(Release::ReleaseSounds));
     assert_eq!(head.links.mCasterUnit, None);
-    assert_eq!(release.advance(&head.fields, &mut head.links), None);
+    assert_eq!(release.advance(&mut head.links), None);
 }
 
 #[test]
@@ -1087,12 +1017,8 @@ fn restored_cloak_keeps_its_age_and_media_when_earlier_orders_are_removed() {
     assert_eq!(fields.mTimeAlive, 700.);
     let mut destruction = Destruction::default();
     let mut links = links;
-    assert_eq!(destruction.advance(&fields, &mut links), Some(Release::StopSounds));
-    assert_eq!(
-        destruction.advance(&fields, &mut links),
-        Some(Release::Media { class: Some(CalamityClassHandle::fixture(23)), caster: Some(UnitHandle::fixture(44)) })
-    );
-    assert_eq!(destruction.advance(&fields, &mut links), Some(Release::Unit(UnitHandle::fixture(44))));
+    assert_eq!(destruction.advance(&mut links), Some(Release::StopSounds));
+    assert_eq!(destruction.advance(&mut links), Some(Release::Unit(UnitHandle::fixture(44))));
 }
 
 #[test]
@@ -1985,8 +1911,8 @@ fn a_loaded_storm_names_no_target_and_a_loaded_cast_at_a_unit_does() {
         let mut head = Box::new(CalamityHead::empty());
         head.fields.mHasTargetUnit = true;
         head.fields.mTargetUnitID = 0x0100_0001;
-        let media = CastMedia { target: TargetBinding::Saved, class: &class, player: Some(None), head };
-        let cast = media.bind_target(&mut w);
+        let targeting = CastTargeting { target: TargetBinding::Saved, class: &class, missing_caster: false, head };
+        let cast = targeting.bind_target(&mut w);
         assert!(!cast.missing_link);
         let head = w.active_casts.head(cast.handle);
         assert_eq!((head.links.mTargetUnit, w.units().holders(key)), (Some(handle), Some(2)));

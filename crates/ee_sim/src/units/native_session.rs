@@ -45,21 +45,14 @@ impl NativeSession {
         }
         saved.install_catalog_world(&mut world)?;
         let store = Rc::new(WorldStore::new(world));
-        let weather = (1, StormSchedule::default().max_storms);
+        let manager = crate::ids::EnvironmentHandle::from_raw(1).expect("not zero");
+        let weather = (manager, StormSchedule::default().max_storms);
         let (server, round) = saved
             .resume(&store, Some(weather), None)
             .and_then(|(server, round)| round.map(|round| (server, round)).ok_or("missing native scenario"))
             .inspect_err(|_| close_strategies(&store))?;
         let session = Self { store, round, server, counters };
-        // Reconstructing active areas requests renderer resources in a
-        // connected world. Like native area staging, a private session has
-        // no renderer. Never replay these requests as first-tick events.
-        use crate::world::outputs::Output;
-        let pending = session.store.update(World::take_outputs).unwrap_or_default();
-        if pending.iter().any(|event| {
-            !matches!(event, Output::GraphicMedia(request) if request.load)
-                && !matches!(event, Output::SoundMedia { load: true, .. })
-        }) {
+        if session.store.update(World::take_outputs).is_some_and(|pending| !pending.is_empty()) {
             return Err("unexpected portable startup output");
         }
         Ok(session)

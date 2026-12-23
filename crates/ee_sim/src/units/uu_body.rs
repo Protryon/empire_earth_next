@@ -3,7 +3,6 @@
 //! can run without retaining an arena borrow.
 
 use crate::ids::{GoalId, PlayerHandle, UnitClassHandle, UnitHandle};
-use crate::units::upgrade_media::Request as MediaRequest;
 use crate::units::uu_note::{Note, OpenNote};
 use crate::world::outputs::Acquired;
 use crate::world::unit_class_fields::{GraphicEffectHandle, GraphicObjectHandle};
@@ -763,13 +762,6 @@ pub trait UbHost {
         replacement: Option<Option<UnitHandle>>,
         sim_world: &mut crate::World,
     );
-    fn class_media(
-        &mut self,
-        player: Option<PlayerHandle>,
-        unit_type: i32,
-        request: MediaRequest,
-        sim_world: &mut crate::World,
-    );
     /// Resolve the source generation and previous part in the same edit that retains the swap.
     fn swap_queues(
         &mut self,
@@ -934,12 +926,7 @@ pub fn convert_unit<H: ConstructionHost + ?Sized>(
     );
     h.deselect(selection, sim_world);
     transfer_groups(h, unit, None, sim_world);
-    // The original Rust media bridge read a class under the unit's handle, which
-    // names none. Preserve its slot-zero fallback and the load/copy/unload ordering.
-    let media_type = h.read_site(|r| r.class_summary(None).kind as i32, sim_world);
-    h.class_media(player, media_type, MediaRequest::Load(0x7f), sim_world);
     let new_unit = make_unit_copy(h, unit, player_index, class.handle, sim_world);
-    h.class_media(player, media_type, MediaRequest::Unload, sim_world);
     let (new, building) = h.edit_site(
         |r| {
             let new = r.placement(new_unit).complex;
@@ -2126,7 +2113,7 @@ pub mod game {
         fn rebuild(&mut self, complex: Option<UnitHandle>, sim_world: &mut crate::World) {
             use crate::units::cu_body::game::{clear_built, complete_building};
             clear_built(self.owner, complex, sim_world);
-            complete_building(self.owner, complex, false, true, sim_world);
+            complete_building(self.owner, complex, false, sim_world);
         }
 
         fn replace_children(
@@ -2219,22 +2206,6 @@ pub mod game {
                 Some(_) => group_obj::add(&mut groups, group, unit, sim_world),
                 None => group_obj::remove_unit(&mut groups, group, unit, sim_world),
             }
-        }
-
-        fn class_media(
-            &mut self,
-            player: Option<PlayerHandle>,
-            unit_type: i32,
-            request: MediaRequest,
-            sim_world: &mut crate::World,
-        ) {
-            crate::units::host_fwd::player_class_media(
-                self.owner,
-                PlayerHandle::opt_u64(player),
-                unit_type,
-                request,
-                sim_world,
-            );
         }
 
         fn swap_queues(

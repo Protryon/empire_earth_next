@@ -1,0 +1,9 @@
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -570,5 +570,5 @@
+         if u and not u.inside and (u.attack or 0) > 0 and (u.speed or 0) > 0 then
+             if near(u, target.x, target.y, 8) then near_count = near_count + 1 end
+-            if u.action ~= "attack" and not siege_weapon(u)
++            if u.action == "idle" and not siege_weapon(u)
+                     and (not mi.fight or view.time >= (mi.fight[id] or 0))
+                     and ai.can_hurt(u.type, target.type) then

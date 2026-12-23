@@ -847,12 +847,13 @@ pub(crate) fn mf_can_produce(rec: &mut FormCallHead, technology: i64, sim_world:
 /// The cost of a calamity class (0 without the class).
 pub(crate) fn sbt_calamity_cost(calamity: u32, sim_world: &ee_sim::World) -> i64 {
     let class = crate::gamecpp::calamity_objects::ee_gamecpp_calamity_class_of(&sim_world.calamity_classes, calamity);
-    let class = sim_world.calamity_class_records.get(CalamityClassHandle::opt_raw(class));
+    let class = class.and_then(|class| sim_world.calamity_class_records.get(class));
     class.map_or(0, |class| class.fields.mCost as i64)
 }
 pub(crate) fn mf_calamity_target_kind(rec: &FormCallHead, sim_world: &ee_sim::World) -> i64 {
     let Some(calamity) = rec.o.mCalamity else { return 0 };
-    let class = sim_world.calamity_class_records.get(calamity.get());
+    let class =
+        CalamityClassHandle::from_raw(calamity.get()).and_then(|class| sim_world.calamity_class_records.get(class));
     class.map_or(0, |class| ee_sim::tech::calamity_class::target_kind(class.fields.mClassEnum) as i32 as i64)
 }
 pub(crate) fn sbt_trade_price(resource: i64, buy: bool, sim_world: &ee_sim::World) -> i64 {
@@ -963,18 +964,6 @@ pub(crate) fn mf_media_old_load(rec: &mut FormCallHead) {
     let id = rec.with_fields(|fields| fields.mMediaID).unwrap_or(0);
     let media = media_row(id as u32);
     rec.o.mOldMedia = media
-}
-pub(crate) fn mf_media_load(rec: &FormCallHead) {
-    let Some(media) = rec.o.mMedia.map(NonZeroUsize::get) else { return };
-    if crate::gamecpp::database::data().media.contains(&media) {
-        crate::preload_media::media_load(media, true);
-    }
-}
-pub(crate) fn mf_old_media_unload(rec: &FormCallHead) {
-    let Some(media) = rec.o.mOldMedia.map(NonZeroUsize::get) else { return };
-    if crate::gamecpp::database::data().media.contains(&media) {
-        crate::preload_media::media_load(media, false);
-    }
 }
 pub(crate) fn sound_unload_media(sound: ee_sim::world::unit_class_fields::SoundObjectHandle) {
     crate::preload_media::sound_unload_media(sound);

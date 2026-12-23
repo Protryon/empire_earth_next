@@ -16,7 +16,7 @@ fn media_are_filed_by_kind_in_table_order() {
     assert!(table.kind_list(GraphicKind(0x48)).is_empty());
 }
 
-type Calls = Arc<Mutex<Vec<(bool, usize)>>>;
+type Calls = Arc<Mutex<Vec<usize>>>;
 fn effect(kind: i32, id: u32, object: usize, linked: [u32; 3]) -> Option<EffectRow> {
     Some(EffectRow { fields: EeDataGraphicEffectFields { mKind: kind, mID: id, ..Default::default() }, object, linked })
 }
@@ -31,11 +31,7 @@ fn linked_graphics_and_detached_rows_share_their_last_reference() {
         let mut row = GraphicDefinition::default();
         row.fields.mMediaIndex = id;
         let media = GraphicMedia::with_loaded(Default::default());
-        let handle = graphics.push_with_media(row, Default::default(), Some(media));
-        if id == 22 {
-            GraphicMedia::of(graphics.lookup(handle).unwrap()).unwrap().usage.set_count(1);
-        }
-        handle
+        graphics.push_with_media(row, Default::default(), Some(media))
     });
     let table = &world.graphic_effects;
     sim_world.install_graphics(graphics);
@@ -56,24 +52,19 @@ fn linked_graphics_and_detached_rows_share_their_last_reference() {
     assert_eq!(table.active_fields(second as u64).map(|f| f.mKind), Some(1));
     assert_eq!(table.active_fields(1), None);
     assert_eq!(table.active_fields(0), None);
-    let load = |handle, loading, on_demand| {
-        for row in table.media_rows(graphics, handle, on_demand) {
-            // Re-enter the registry during each synchronous load and unload.
+    let ask = |handle| {
+        for row in table.media_rows(graphics, handle) {
+            // Re-enter the registry during each request.
             let _ = table.count();
             let id = row.definition.fields.mMediaIndex;
-            calls.lock().unwrap().push((loading, id as usize));
+            calls.lock().unwrap().push(id as usize);
         }
     };
-    load(first, true, true);
-    load(second, true, true);
-    load(first, false, false);
-    assert_eq!(
-        *calls.lock().unwrap(),
-        vec![(true, 21), (true, 51), (true, 52), (true, 22), (false, 21), (false, 51), (false, 52)]
-    );
-    assert_eq!(table.ids(), vec![20]);
+    ask(first);
+    ask(second);
+    assert_eq!(*calls.lock().unwrap(), vec![21, 51, 52, 22]);
     // A replacement while processing the first row keeps its link.
-    let mut pending = table.media_rows(graphics, first, false);
+    let mut pending = table.media_rows(graphics, first);
     assert!(pending.next().is_some());
     table.replace(vec![None, None]);
     assert!(pending.next().is_some());
@@ -81,12 +72,12 @@ fn linked_graphics_and_detached_rows_share_their_last_reference() {
     assert_eq!(table.fields(1), None);
     assert_eq!(table.read(second, |r| r.fields.mID), Some(21));
     calls.lock().unwrap().clear();
-    load(second, false, false);
-    load(0, true, false);
-    assert_eq!(*calls.lock().unwrap(), vec![(false, 22)]);
+    ask(second);
+    ask(0);
+    assert_eq!(*calls.lock().unwrap(), vec![22]);
     table.replace(vec![effect(1, 20, a, [0, 1, 1]), effect(1, 21, b, [0, u32::MAX, u32::MAX])]);
     let rows: Vec<_> =
-        table.media_rows(graphics, table.get(0), false).take(4).map(|row| row.definition.fields.mMediaIndex).collect();
+        table.media_rows(graphics, table.get(0)).take(4).map(|row| row.definition.fields.mMediaIndex).collect();
     assert_eq!(rows, [21, 22, 22]);
     table.replace(vec![]);
     assert_eq!(table.count(), 0);

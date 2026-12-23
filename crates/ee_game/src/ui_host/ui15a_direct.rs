@@ -443,7 +443,7 @@ fn dsu_model_sound(second: bool, index: usize, sim_world: &ee_sim::World) {
     let unit = slots::kept().debug_unit;
     let model = r::try_with_unit_class(r::complex_of(unit, sim_world), |class| class.links.mModel.raw(), sim_world)
         .unwrap_or(0);
-    let sound = preload_media::graphic_sound(model, second, index);
+    let sound = preload_media::graphic_sound(model, second, index, sim_world);
     slots::keep(|k| k.debug_sound = sound);
 }
 
@@ -564,21 +564,19 @@ pub(crate) fn move_technology(
     sim_world: &mut ee_sim::World,
 ) {
     let from_enabled = arrow.moves_from_enabled();
-    let Some((lists, owner, _, _)) = crate::editor::editor_form_ffi::technologies(form) else { return };
+    let Some((lists, ..)) = crate::editor::editor_form_ffi::technologies(form) else { return };
     let list = &lists[usize::from(!from_enabled)];
     let selected = list.selected.map_or(-1, |i| i as i32);
     let count = list.ids.len();
     let Some([first, last]) = arrow.range(count as i32, selected) else { return };
-    let player = owner as i32;
-    if (0..16).contains(&player) {
-        sea_new_and_release(SewKind::TechTree { first, last, left: from_enabled }, sim_world);
-    }
+    sea_new_and_release(SewKind::TechTree { first, last, left: from_enabled }, sim_world);
 }
 
 pub(crate) fn sh_tree_mark_player(tree: usize, sim_world: &ee_sim::World) {
     // SetPlayer records the owner's ID in the tree, including on reset and copy.
-    let pid = crate::tech_tree::objects::with_tree(tree, |t| t.mPlayerIndex, sim_world) as u32;
-    se_player_call(|tab, _| tab.mark_changed(pid, false));
+    let pid = crate::tech_tree::objects::with_tree(tree, |t| t.mPlayerIndex, sim_world);
+    let Some(player) = usize::try_from(pid).ok().and_then(ee_sim::ids::PlayerId::from_index) else { return };
+    se_player_call(|tab, _| tab.mark_changed(player, false));
 }
 
 pub(crate) fn remove_cargo(shell: Option<FormKey>, sim_world: &mut ee_sim::World) {
@@ -703,7 +701,7 @@ pub(crate) fn delete_unit(unit: usize, sim_world: &mut ee_sim::World) {
 pub(crate) fn arrow_mesh_model(graphics: &ee_render::renderer::system::Graphics) -> ee_render::gfx::raster::EeGfxModel {
     use ee_render::renderer::built_models::ModelCounts;
     crate::gamecpp::ro_raster::media(graphics, |x| {
-        let model = x.create_model(ModelCounts { polygons: 2, vertices: 4, sub_models: 0 }, "Unit Direction Model", 1);
+        let model = x.create_model(ModelCounts { polygons: 2, vertices: 4 }, "Unit Direction Model", 1);
         let (vertices, triangles) = crate::input::command_units_calls::arrow_mesh();
         x.store_mesh(model, &vertices, &triangles);
         x.material_ranges(model, 2, 4);
@@ -793,7 +791,7 @@ fn can_attack_class(ctx: &CursorRead, index: u32, cargo: Option<u32>, sim_world:
 fn cursor_model(ctx: &CursorRead, sim_world: &ee_sim::World) -> Option<Ge3DPoint> {
     let target = ctx.target_handle(sim_world);
     let object = crate::gamecpp::gameops_direct::unit_model_in(target, sim_world);
-    crate::preload_media::graphic_default_point(object.raw())
+    crate::preload_media::graphic_default_point(object.raw(), sim_world)
 }
 
 pub(crate) fn cur_t_has_model(ctx: &CursorRead, sim_world: &ee_sim::World) -> bool {
@@ -1601,29 +1599,6 @@ pub(crate) fn ug_load_scendefault(
 }
 
 // ---- EEUserInterface.cpp's UI thread message host (uim_*)
-
-use crate::gamecpp::render_to::ScreenCapture;
-
-pub(crate) fn uim_capture_event(capture: usize) -> bool {
-    ScreenCapture::prepare(capture)
-}
-
-pub(crate) fn uim_capture_wait(capture: usize) {
-    ScreenCapture::wait(capture);
-}
-
-pub(crate) fn uim_capture_event_free(capture: usize) {
-    ScreenCapture::release_event(capture);
-}
-
-/// `ESVerify(__FILE__, line, "TSScheduler::CreateEvent(theCapture->mCaptureComplete) == keseOK")`.
-pub(crate) fn uim_verify(line: u32) {
-    ee_base::error::verify(
-        "C:\\EEX\\Empire Earth\\User Interface Thread\\EEUserInterface.cpp",
-        line,
-        "TSScheduler::CreateEvent(theCapture->mCaptureComplete) == keseOK",
-    );
-}
 
 /// `((EEUIFMainGame*)main)->ShowInformation(info)`.
 pub(crate) fn uim_show_information(

@@ -38,6 +38,11 @@ fn publish(world: &mut World, header: &Header) {
     GameSession::publish(world, publication);
 }
 
+/// The weather manager a test numbers so.
+fn weather_key(number: usize) -> ee_sim::ids::EnvironmentHandle {
+    ee_sim::ids::EnvironmentHandle::from_raw(number).expect("0 is no handle")
+}
+
 #[test]
 fn a_dialog_can_replace_the_manager_and_expose_a_previously_hidden_result() {
     use std::ops::ControlFlow::{Break, Continue};
@@ -110,18 +115,15 @@ fn pending_and_timed_effects_advance_without_a_game_callback() {
     let time_of_day = || owner.inspect(|world| world.published().unwrap().of(world).fields().get().mTimeOfDay);
     let shared = owner.shared();
 
-    owner.update(|world| world.storms.install_manager(1));
+    owner.update(|world| world.storms.install_manager(weather_key(1)));
     let mut startup = Startup::new(published(&owner), &owner, &shared);
-    let mut release = owner.inspect(|world| startup.prepare_media(world));
     let first = owner.update(|world| {
-        let store = world.scenario_mut();
-        assert!(release.resume(store).is_none());
-        let step = startup.resume(world).expect("empty media scan starts replay");
+        let step = startup.resume(world).expect("a pending effect");
         assert_eq!(world.scenario().manager(id).unwrap().fields.mTriggerTimer, TRIGGER_INTERVAL);
         step
     });
     owner.update(|sim_world| startup.apply(first, sim_world));
-    assert_eq!(owner.inspect(|world| world.storms.enabled_manager()), Some(1));
+    assert_eq!(owner.inspect(|world| world.storms.enabled_manager()), Some(weather_key(1)));
     // New slots belong to the next replay, even if the first action
     // changed the list before the second slot was read.
     owner.update(|world| {
@@ -1211,7 +1213,7 @@ fn saved_startup_arms_empty_managers_and_replays_only_pending_effects_once() {
         let victory =
             OfflineVictory { manager, enabled: true, cinematic: false, scenario: true, local: None, wonders: 1 };
         let mut round = OfflineRound { victory, difficulty: 1, speed: 1., time_of_day: 0.5 };
-        restored.storms.install_manager(1);
+        restored.storms.install_manager(weather_key(1));
         let owner = Session { store: WorldStore::new(restored), accesses: AtomicUsize::new(0) };
         support_session::update(&owner, |sim_world| round.start_saved(&owner, Default::default(), sim_world).unwrap());
         // One session admission and one edit, including both empty media
@@ -1220,7 +1222,7 @@ fn saved_startup_arms_empty_managers_and_replays_only_pending_effects_once() {
         assert_eq!(owner.accesses.load(Ordering::Relaxed), 2 + usize::from(weather));
         assert_eq!(round.time_of_day, if with_pending { 0.75 } else { 0.5 });
         owner.store.update(|world| {
-            assert_eq!(world.storms.enabled_manager(), (!weather).then_some(1));
+            assert_eq!(world.storms.enabled_manager(), (!weather).then_some(weather_key(1)));
             let state = world.scenario_mut().manager_mut(manager).unwrap();
             assert_eq!((state.fields.mTime, state.fields.mTriggerTimer), (1234., TRIGGER_INTERVAL));
             assert!(!state.fields.mB234);
@@ -1278,7 +1280,7 @@ fn a_weather_projection_can_replace_the_next_timed_cycle_change() {
     header.rts.mNumPlayers = 2;
     header.rts.mPlayers[1] = world.name_player(&mut human).raw();
     world.set_player(PlayerId::new(1).unwrap(), human);
-    world.storms.install_manager(1);
+    world.storms.install_manager(weather_key(1));
     world.publish_clock();
     let store = world.scenario_mut();
     let id = store.new_manager();

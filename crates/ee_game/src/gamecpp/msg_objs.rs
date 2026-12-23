@@ -83,6 +83,7 @@ pub fn ee_gamecpp_msg_select_units(
     let current = crate::gamecpp::map::local_player(sim_world);
     // the local player's units of the type (only the low 32 (24) bits of an id count)
     let ids = super::picker::pick_ids(
+        session,
         &rectangle,
         super::picker::PickScope::Owned(ee_sim::ids::PlayerHandle::from_raw(current)),
         unit_type,

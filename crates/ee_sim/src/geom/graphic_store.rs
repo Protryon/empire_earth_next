@@ -27,10 +27,7 @@ impl Default for GraphicDefinition {
 }
 
 /// What the renderer keeps for a row: it goes with the row, and the simulation never looks inside.
-pub trait RowMedia: std::any::Any + Send + Sync {
-    /// Whether something uses the loaded media. Only for the list of the effects used before their media.
-    fn in_use(&self) -> bool;
-}
+pub trait RowMedia: std::any::Any + Send + Sync {}
 
 pub struct GraphicRow {
     pub definition: GraphicDefinition,
@@ -47,6 +44,11 @@ impl GraphicRow {
     /// renderer. None in a table without installed models.
     pub fn models(&self) -> Option<&CatalogRow> {
         self.catalog.row(self.index)
+    }
+
+    /// The models of the row's table.
+    pub fn catalog(&self) -> &Arc<ModelCatalog> {
+        &self.catalog
     }
 
     /// The renderer's side of the row (None: the table was made without one).
@@ -70,36 +72,6 @@ impl GraphicRow {
 
     pub fn attack_point(&self, time: i32) -> Ge3DPoint {
         self.targets.pick(time)
-    }
-}
-
-/// Hold the exact row until delivery, even if the catalog changes
-/// while the simulation is between the lookup and the output dispatch.
-pub struct GraphicRequest {
-    pub row: Arc<GraphicRow>,
-    pub load: bool,
-}
-
-impl std::fmt::Debug for GraphicRequest {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("GraphicRequest").field("load", &self.load).finish_non_exhaustive()
-    }
-}
-
-impl PartialEq for GraphicRequest {
-    fn eq(&self, other: &Self) -> bool {
-        self.load == other.load && Arc::ptr_eq(&self.row, &other.row)
-    }
-}
-
-impl GraphicRow {
-    pub(crate) fn load_media(
-        self: Arc<Self>,
-        owner: &dyn crate::world::game_hooks::GameWorld,
-        load: bool,
-        sim_world: &mut crate::World,
-    ) {
-        crate::world::outputs::MediaRequest::graphic(GraphicRequest { row: self, load }).submit(owner, sim_world);
     }
 }
 
@@ -310,10 +282,10 @@ impl GraphicLibrary {
     }
 
     /// Number this library's rows in a catalog of their own, so their keys differ from every other library's. It must
-    /// happen before the first table. The catalog in use is returned.
-    pub fn enter_catalog(&self, catalog: u16) -> u16 {
+    /// happen before the first table. `next` numbers a new one. The catalog in use is returned.
+    pub fn enter_catalog(&self, next: impl FnOnce() -> u16) -> u16 {
         if self.tables.iter().next().is_none() {
-            self.catalog.get_or_init(|| catalog);
+            self.catalog.get_or_init(next);
         }
         self.catalog.get().copied().unwrap_or_default()
     }
@@ -381,9 +353,6 @@ fn part_snapshot(row: &GraphicRow, animation: usize, tags: Tags) -> GraphicPart 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::world::game_hooks::{GameWorld, TestOwner};
-    use crate::world::outputs::Output;
-    use std::panic::Location;
 
     fn definition() -> GraphicDefinition {
         let mut row = GraphicDefinition::default();
@@ -421,13 +390,13 @@ mod tests {
     #[test]
     fn the_keys_of_a_table_follow_every_earlier_one() {
         let library = GraphicLibrary::default();
-        assert_eq!(library.enter_catalog(5), 5);
+        assert_eq!(library.enter_catalog(|| 5), 5);
         let mut table = library.next_table();
         let first = table.push(definition());
         assert_eq!(ee_data::keys::catalog_of(first), 5);
         library.append(table);
         library.append(GraphicTable::default());
-        assert_eq!(library.enter_catalog(6), 5);
+        assert_eq!(library.enter_catalog(|| 6), 5);
         let mut table = library.next_table();
         assert_ne!(table.push(definition()), first);
         library.append(table);
@@ -556,55 +525,5 @@ mod tests {
             assert!(graphics.turret(empty as u64, 0).is_none());
         };
         check();
-        let owner: &dyn GameWorld = &TestOwner::default();
-        let row = graphics.lookup(id).unwrap();
-        row.clone().load_media(owner, true, sim_world);
-        row.clone().load_media(owner, false, sim_world);
-        drop(owner.update(crate::World::take_outputs));
-        check();
-    }
-
-    #[test]
-    fn headless_requests_keep_the_row_alive_in_order() {
-        let owner: &dyn GameWorld = &TestOwner::default();
-        let graphic = row();
-        owner.update(|sim_world| graphic.clone().load_media(owner, true, sim_world));
-        owner.update(|sim_world| graphic.clone().load_media(owner, false, sim_world));
-        let batch = owner.update(crate::World::take_outputs).unwrap();
-        assert_eq!(batch.len(), 2);
-        for (event, loading) in batch.into_iter().zip([true, false]) {
-            let Output::GraphicMedia(request) = event else { panic!() };
-            assert_eq!(request.load, loading);
-            assert!(Arc::ptr_eq(&graphic, &request.row));
-        }
-        assert_eq!(Arc::strong_count(&graphic), 1);
-    }
-
-    #[test]
-    fn nested_graphic_unload_is_delivered_after_the_borrow() {
-        struct Immediate(TestOwner, std::sync::Mutex<Vec<bool>>);
-        impl GameWorld for Immediate {
-            fn read(&self, at: &'static Location<'static>, f: &mut dyn FnMut(&crate::World)) {
-                self.0.read(at, f);
-            }
-            fn write(&self, at: &'static Location<'static>, f: &mut dyn FnMut(&mut crate::World)) {
-                let mut events = None;
-                self.0.write(at, &mut |world| {
-                    f(world);
-                    events = world.take_outputs();
-                });
-                for event in events.unwrap_or_default() {
-                    let Output::GraphicMedia(request) = event else { panic!() };
-                    self.1.lock().unwrap().push(request.load);
-                    if request.load {
-                        (self as &dyn GameWorld).update(|sim_world| request.row.load_media(self, false, sim_world));
-                    }
-                }
-            }
-        }
-        let owner = Immediate(TestOwner::default(), Default::default());
-        (&owner as &dyn crate::world::game_hooks::GameWorld)
-            .update(|sim_world| row().load_media(&owner, true, sim_world));
-        assert_eq!(*owner.1.lock().unwrap(), [true, false]);
     }
 }

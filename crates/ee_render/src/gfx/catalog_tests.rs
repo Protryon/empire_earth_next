@@ -1,9 +1,7 @@
-//! The model catalog against what a graphic's first use loads: the same models, triangles, tag points and scan points,
-//! row by row. All rows load into one cache, as in a session: each gets the frame lists it asks for, whatever loaded
+//! The model catalog against what a graphic's first use loads: the same models and triangles, row by row. All rows load into one cache, as in a session: each gets the frame lists it asks for, whatever loaded
 //! before it.
 
 use super::*;
-use crate::gfx::tags::EeGfxTagList;
 use crate::model_cache::NodeMesh;
 use crate::openformats::find::{find_model, FsPathHost, GraphicDefinitions};
 use ee_base::fs::path_obj::FsPath;
@@ -12,7 +10,6 @@ use ee_sim::geom::catalog::{ModelCatalog, ModelId};
 use ee_sim::geom::collision::CollisionModel;
 use ee_sim::geom::graphic::row_models;
 use std::collections::BTreeMap;
-use std::sync::Mutex;
 
 struct Row {
     shared: Vec<u8>,
@@ -25,18 +22,11 @@ struct Live<'a> {
     cache: &'a ModelCache,
     model: Option<ModelHandle>,
     models: [Option<ModelHandle>; PARTS],
-    tags: Box<EeGfxGraphicTags>,
-    points: ScanPoints,
 }
 
-fn load<'a>(row: &Row, path: Option<&Mutex<FsPath>>, cache: &'a ModelCache) -> Live<'a> {
-    let host = EeGfxGobjHost {
-        textures: &Default::default(),
-        sound_load: |_| {},
-        sound_unload: |_| {},
-        load_texture: |_, _, _| None,
-        release_texture: |_, _| {},
-    };
+fn load<'a>(row: &Row, path: Option<&FsPath>, cache: &'a ModelCache) -> Live<'a> {
+    let host =
+        EeGfxGobjHost { textures: &Default::default(), load_texture: |_, _, _| None, release_texture: |_, _| {} };
     let load = EeGfxGobjLoad {
         data_path: path,
         pixel_depth: 32,
@@ -50,11 +40,8 @@ fn load<'a>(row: &Row, path: Option<&Mutex<FsPath>>, cache: &'a ModelCache) -> L
     for (part, name) in row.parts.iter().enumerate() {
         definition.names[3 + 2 * part] = name[..].into();
     }
-    let mut loaded = LoadedGraphic::default();
-    loaded.load(&definition, &load);
-    let LoadedGraphic { mTags, mDefaultPoint, mTopPoint, mBar, mModel, mModels, .. } = loaded;
-    let points = ScanPoints { default_point: mDefaultPoint, top: mTopPoint, bar: mBar };
-    Live { cache, model: mModel, models: mModels, tags: mTags.unwrap(), points }
+    let loaded = LoadedGraphic::load(&definition, &load);
+    Live { cache, model: loaded.mModel, models: loaded.mModels }
 }
 
 /// The loaded nodes and the catalog's, paired from the roots down.
@@ -105,23 +92,6 @@ fn same_row(live: &Live<'_>, catalog: &ModelCatalog, index: usize) {
             same_model(live, catalog, handle, id, &mut pairs);
         }
     }
-    let same_list = |a: Option<&EeGfxTagList>, b: Option<&EeGfxTagList<ModelId>>| {
-        let a = a.map(|list| list.points().iter().map(|p| (pairs[&p.model], p.index)).collect::<Vec<_>>());
-        assert_eq!(a, b.map(|list| list.points().iter().map(|p| (p.model, p.index)).collect()));
-        a.map_or(0, |list| list.len())
-    };
-    for part in 0..PARTS {
-        same_list(live.tags.weapon(part), row.tags.weapon(part));
-        if let (Some(handle), Some(id)) = (live.models[part], row.models[part]) {
-            for kind in 0..64 {
-                same_list(live.tags.find(handle, kind), row.tags.find(id, kind));
-            }
-        }
-    }
-    for time in 0..32 {
-        assert_eq!(live.tags.pick(time), row.tags.pick(time));
-    }
-    assert_eq!(live.points, row.points);
 }
 
 #[test]

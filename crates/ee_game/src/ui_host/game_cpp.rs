@@ -810,17 +810,8 @@ shims! {
     fn lobby_net() -> usize = es_direct::lobby_net;
     fn lobby_clear_game_list() = es_direct::lobby_clear_game_list;
     fn lobby_rejoin_room(flag: bool) -> bool = es_direct::lobby_rejoin_room;
-    fn lobby_info_reset() = es_direct::lobby_info_reset;
     fn server_allow_new_players(allow: bool) = es_direct::server_allow_new_players;
     fn server_set_game_state(state: u32) = es_direct::server_set_game_state;
-    fn lobby_info_load() = es_direct::lobby_info_load;
-    fn lobby_info_flags() -> u32 = es_direct::lobby_info_flags;
-    fn lobby_info_set_flags(flags: u32) = es_direct::lobby_info_set_flags;
-    fn lobby_info_set_players(players: u8) = es_direct::lobby_info_set_players;
-    fn lobby_info_set_humans(humans: u8) = es_direct::lobby_info_set_humans;
-    fn lobby_info_players() -> u8 = es_direct::lobby_info_players;
-    fn lobby_info_humans() -> u8 = es_direct::lobby_info_humans;
-    fn lobby_info_store() = es_direct::lobby_info_store;
     @sim_world: &ee_sim::World; fn send_full_player(index: u32) = es_direct::send_full_player;
     fn find_generator(options: usize, line: EeScreensShimULongOut) -> i32 = es_direct::find_generator;
     fn server_refuse_boot(server: usize, player: &crate::lobby::lobby_form::LobbyPlayer) = es_direct::server_refuse_boot;
@@ -949,10 +940,7 @@ shims! {
     fn manager_unlock_for_copy() = uit_direct::manager_unlock_for_copy;
     @sim_world: &mut ee_sim::World; fn civ_choice_push() = crate::civilization::civ_choice_ffi::push;
     fn keyboard_refresh() = input_direct::keyboard_refresh;
-    fn mouse_input_lock_enter() = tk_direct::mouse_input_lock_enter;
-    fn mouse_refresh() = input_direct::mouse_refresh;
-    fn mouse_update() = input_direct::mouse_update;
-    fn mouse_input_lock_leave() = tk_direct::mouse_input_lock_leave;
+    fn mouse_refresh_and_update() = crate::rts::ge_direct::mouse_refresh_and_update;
     @sim_world: &mut ee_sim::World; fn manager_update_ui() = input_direct::manager_update_ui;
     fn lobby_shown() -> bool = crate::lobby::entry::lobby_shown;
     fn ui_resume_graphics() = ui14a_direct::ui_resume_graphics;
@@ -976,7 +964,7 @@ shims! {
     fn request_redraw() = crate::frame::request_redraw;
     fn gfx_post_resume() = gfx_direct::post_resume;
     @sim_world: &mut ee_sim::World; @world_cell: &crate::sim_world::WorldCell; fn gfx_release_scene() = gfx_direct::release_scene;
-    fn gfx_wait_50a() = gfx_direct::wait_50a;
+    fn gfx_wait_for_queue() = crate::rts::graphics::wait_for_queue;
     @sim_world: &mut ee_sim::World; @world_cell: &crate::sim_world::WorldCell; fn physics_init() = cpp_direct::physics_init;
     fn communications() -> usize = uit_globals::communications;
     @world_cell: &'static crate::sim_world::WorldCell; fn new_client() = ui15a_direct::new_client;
@@ -1114,8 +1102,6 @@ shims! {
     fn mf_main_group_clear_l20(rec: &FormCallHead) = ui14a_direct::mf_main_group_clear_l20;
     fn post_graphics_all() = gfx_direct::post_graphics_all;
     fn gfx_fade_in(value: u32) = gfx_direct::fade_in;
-    fn mf_media_load(rec: &FormCallHead) = ui14a_direct::mf_media_load;
-    fn mf_old_media_unload(rec: &FormCallHead) = ui14a_direct::mf_old_media_unload;
     fn mf_fps(rec: &FormCallHead) -> f32 = ui15a_direct::mf_fps;
     // EEUIShell.cpp's (shell_calls.rs)
     fn sound_unload_media(sound: SoundObjectHandle) = ui14a_direct::sound_unload_media;
@@ -1537,8 +1523,6 @@ shims! {
     fn tt_lines_count() -> u32 = str_direct::tt_lines_count;
     fn tt_line(index: u32, out: EeScreensShimOut) = str_direct::tt_line;
     fn tt_adapters(out: EeScreensShimOut) = ui15a_direct::tt_adapters;
-    fn tt_output_devices() -> u32 = es_direct::tt_output_devices;
-    fn tt_output_device(index: u32, out: EeScreensShimOut) = es_direct::tt_output_device;
     fn tt_cs_scenarios(out: EeScreensShimOut) = ui15a_direct::tt_cs_scenarios;
     @sim_world: &mut ee_sim::World; fn tt_cs_completed(out: EeScreensShimOut) = ui15a_direct::tt_cs_completed;
     fn tt_cs_progress(completed: u32, scenarios: u32, out: EeScreensShimOut) = str_direct::tt_cs_progress;
@@ -1817,12 +1801,7 @@ shims! {
     fn uim_gfx_paused() -> bool = uit_direct::uim_gfx_paused;
     fn uim_gfx_post_resume() = gfx_direct::post_resume;
     fn uim_reset_gfx_values() = crate::ui_runtime::ui_manager_ffi::ee_screens_reset_graphics_values;
-    fn uim_capture_event(capture: usize) -> bool = ui15a_direct::uim_capture_event;
-    fn uim_capture_post(capture: usize) = gfx_direct::capture_post;
-    fn uim_capture_wait(capture: usize) = ui15a_direct::uim_capture_wait;
-    fn uim_capture_event_free(capture: usize) = ui15a_direct::uim_capture_event_free;
-    fn uim_capture_delete(capture: usize) = ui_make::uim_capture_delete;
-    fn uim_verify(line: u32) = ui15a_direct::uim_verify;
+    fn uim_save_screenshot(width: i32, plain: bool) = crate::gamecpp::graphics::save_screenshot_and_wait;
     fn uim_post_gfx_all() = gfx_direct::post_graphics_all;
     @sim_world: &mut ee_sim::World; fn uim_show_information(main: usize, key: usize, dialog: crate::ui_runtime::ui_objects::QueuedDialog) = ui15a_direct::uim_show_information;
     @sim_world: &ee_sim::World; fn uim_show_epoch_name() = ui_direct::show_epoch_name;

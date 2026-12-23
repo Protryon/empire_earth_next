@@ -21,7 +21,7 @@ pub(crate) struct ActionData {
     pub file_name: Vec<u8>,
     pub description: Vec<u8>,
     pub name: Vec<u8>,
-    pub players: Vec<u32>,
+    pub players: Vec<ee_sim::ids::PlayerId>,
 }
 
 struct Entry {
@@ -163,8 +163,8 @@ pub(crate) fn ga_new_with(kind: ActionKind, configure: impl FnOnce(&mut EeScreen
 }
 
 /// One independently owned reference. A default value denotes an empty HUD slot.
-#[derive(Default, Debug)]
-pub(crate) struct GameAction(usize);
+#[derive(Default, Debug, PartialEq, Eq)]
+pub struct GameAction(usize);
 
 impl GameAction {
     pub(crate) fn new(kind: ActionKind) -> Self {
@@ -222,7 +222,7 @@ impl Drop for GameAction {
 /// Allocates an `EEAResetAllPlayerInfo` (`EEARust(ActionKind::ResetPlayers)` with `players`).
 pub(crate) fn reset_players_new(players: &[u32]) -> usize {
     ga_new_with(crate::commands::game_actions::ActionKind::ResetPlayers, |action| {
-        action.data.players.extend_from_slice(players);
+        action.data.players.extend(players.iter().filter_map(|&slot| ee_sim::ids::PlayerId::from_index(slot as usize)));
     }) as usize
 }
 

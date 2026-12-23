@@ -23,11 +23,6 @@ pub fn create_unit_classes(_owner: &crate::sim_world::WorldCell, sim_world: &mut
     }
 }
 
-/// `ee_gamecpp_picker_reset(&gUnitPicker)`
-pub fn picker_reset(owner: &crate::sim_world::WorldCell) {
-    super::picker::reset(owner);
-}
-
 /// Database teardown releases template slots first. Effects retain their
 /// templates independently, and can release units during their destruction.
 pub fn ae_clear(owner: &crate::sim_world::WorldCell, effects_only: bool, sim_world: &mut ee_sim::World) {

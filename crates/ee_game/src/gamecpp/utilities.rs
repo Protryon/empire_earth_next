@@ -137,17 +137,12 @@ pub fn play_animation_sound(
             let _ = m.node_set_parameters(n, v, pan, pitch);
         }
     };
-    let Some(Some([(first, first_frame), (second, second_frame)])) = crate::preload_media::with_graphic(go, |record| {
-        Some([
-            (*record.sounds[0].get(anim)?, record.fields.mSound1Frames[anim]),
-            (record.sounds[1][anim], record.fields.mSound2Frames[anim]),
-        ])
-        .map(|sounds| {
-            sounds.map(|(sound, frame)| (ee_sim::world::unit_class_fields::SoundObjectHandle::from_raw(sound), frame))
-        })
-    }) else {
-        return result;
-    };
+    let graphic = crate::preload_media::graphic(go, sim_world);
+    let Some(graphic) = graphic.filter(|graphic| anim < graphic.sounds[0].len()) else { return result };
+    let sound =
+        |index: usize| ee_sim::world::unit_class_fields::SoundObjectHandle::from_raw(graphic.sounds[index][anim]);
+    let (first, first_frame) = (sound(0), graphic.fields.mSound1Frames[anim]);
+    let (second, second_frame) = (sound(1), graphic.fields.mSound2Frames[anim]);
     if start {
         let sound = if frame == first_frame {
             first

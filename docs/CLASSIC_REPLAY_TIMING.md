@@ -2,10 +2,83 @@
 
 The [earlier performance work](CLASSIC_SAVE_REPLAY.md#performance-on-the-same-battles)
 also helped in longer runs through the middle of the game.
-All 328 timed replays matched their uninterrupted games,
+All 440 timed replays matched their uninterrupted games,
 including AI state and simulation checksums. We [replay
 each save](../tools/classic_ai/replay_timing.py) two or four
 times per executable.
+
+## Through `d1b877558c`
+
+Across [the full interval from `f540575408`](classic_pressure_fishspan.csv)
+the same 105 game minutes took 260.34 seconds before and
+163.22 seconds after. Throughput rose **59.50%**. Each
+build played both maps four times. All eight pairs ran
+faster and all 118,016 checks matched. Seed 888 gained
+58.00% and seed 889 gained 61.20%. This direct comparison
+includes the earlier gains below.
+
+| Measure | `f540575408` | `d1b877558c` |
+|---|---:|---:|
+| Speed in simulation | 24.20× | 38.60× |
+| Speed including startup | 22.10× | 36.06× |
+| Total simulation seconds | 2,082.68 | 1,305.78 |
+| Total seconds with startup | 2,280.58 | 1,397.49 |
+| Total child CPU seconds | 2,260.46 | 1,385.10 |
+| Mean peak memory per game | 300.1 MiB | 181.1 MiB |
+
+### Last step from `47154a0c78`
+
+Seven of eight [long pairs](classic_pressure_fishmid.csv)
+and all 16 [late battle pairs](classic_pressure_fishbench.csv)
+ran faster. The builds took turns on the same pairs of CPUs.
+The long run saved 4.06 seconds of simulation per 105 game
+minutes. All 187,616 checks matched. This measures the
+whole batch, including the change to how fish swim.
+
+| Window and measure | `47154a0c78` | `d1b877558c` | Throughput change |
+|---|---:|---:|---:|
+| Minutes 45–150, average simulation seconds | 168.11 | 164.06 | +2.47% |
+| Average seconds including startup | 179.98 | 175.95 | +2.29% |
+| Speed during simulation | 37.47× | 38.40× | |
+| Mean peak memory per game | 180.9 MiB | 181.0 MiB | |
+| Minutes 119–150, average simulation seconds | 54.44 | 52.28 | +4.12% |
+| Average seconds including startup | 66.44 | 64.29 | +3.35% |
+| Speed during simulation | 34.16× | 35.57× | |
+| Mean peak memory per game | 175.8 MiB | 176.4 MiB | |
+
+Long games gained 2.83% on 888 and 2.08% on 889. Late
+battles gained between 3.35% and 6.13% per map. Other
+tests shared this machine. Compare builds within a batch.
+
+## Through `47154a0c78`
+
+This batch showed little change. Across [two games from
+minute 45 to 150](classic_pressure_crewmid.csv), four of
+eight pairs got faster. Over [four late battles](classic_pressure_crewbench.csv),
+seven of 16 pairs got faster. Builds took turns using each
+core in a pair. The slightly slower mean is small relative
+to the differences between passes.
+
+| Window and measure | `013c27381a` | `47154a0c78` | Throughput change |
+|---|---:|---:|---:|
+| Minutes 45–150, average simulation seconds | 163.61 | 164.17 | −0.34% |
+| Average seconds including startup | 174.80 | 175.42 | −0.35% |
+| Speed during simulation | 38.50× | 38.37× | |
+| Mean peak memory per game | 181.1 MiB | 181.4 MiB | |
+| Minutes 119–150, average simulation seconds | 53.88 | 54.03 | −0.29% |
+| Average seconds including startup | 65.79 | 65.89 | −0.16% |
+| Speed during simulation | 34.52× | 34.42× | |
+| Mean peak memory per game | 175.8 MiB | 176.4 MiB | |
+
+All 187,616 checks matched. The starting executable here
+includes [the attacker tile repair](CLASSIC_ATTACKER_TILE.md).
+Both builds used the same frozen AI on each map. On the old
+build, a separate batch of 16 simultaneous games from
+Prehistoric covered 38.04 simulated hours in 212.23 seconds,
+or 645 times real time including startup. Each job peaked at
+242.4 MiB on average. A release build shared the machine.
+The parallel workload tests how quickly we can compare
+policies. Its speed depends on when each game finishes.
 
 ## Through `d4b53524c7`
 
@@ -355,7 +428,9 @@ for pair in 'newhandles 1b1cb2f7f6 41d8679e1e' \
             'netbench 340e483175 855379d01a' \
             'leafbench 855379d01a e36e8e30d7' \
             'tulipbench e36e8e30d7 2e1a94c3c9' \
-            'handbench 2e1a94c3c9 d4b53524c7'; do
+            'handbench 2e1a94c3c9 d4b53524c7' \
+            'crewbench 013c27381a 47154a0c78' \
+            'fishbench 47154a0c78 d1b877558c'; do
     read -r out before after <<<"$pair"
     jobs=()
     for spec in '914 2' '918 4' '922 10' '928 12'; do
@@ -391,7 +466,7 @@ done
 wait_all "${jobs[@]}"
 ```
 
-The last three tests use the same early checkpoint. Run
+The longer tests use the same early checkpoint. Run
 each pair on its listed CPUs.
 
 ```bash
@@ -399,7 +474,10 @@ group_base ebc298f42b
 for spec in 'longleaf 855379d01a e36e8e30d7 0' \
             'netleaf f540575408 e36e8e30d7 6' \
             'tulipmid e36e8e30d7 2e1a94c3c9 0' \
-            'handmid 2e1a94c3c9 d4b53524c7 0'; do
+            'handmid 2e1a94c3c9 d4b53524c7 0' \
+            'crewmid 013c27381a 47154a0c78 0' \
+            'fishmid 47154a0c78 d1b877558c 0' \
+            'fishspan f540575408 d1b877558c 6'; do
     read -r out before after first <<<"$spec"
     jobs=()
     for n in 888 889; do

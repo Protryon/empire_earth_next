@@ -668,3 +668,30 @@ earlystand earlycall +
 earlyanchor earlycall +
 earlybusy earlycall +
 earlyclose earlycall +
+crewtrip capdirect +
+earlydetail earlyanchor +
+earlyready earlyanchor +
+earlyenough earlyanchor +
+earlyreserve earlygroup +
+earlythin earlyanchor +
+earlysevere earlyanchor +
+earlyspace earlyanchor +
+earlyhold earlyanchor +
+earlycover earlyanchor +
+fishspot - econ@47154a0c78 +
+fishsea - econ@47154a0c78 resource@47154a0c78 +
+fishverify fishsea +fishspot
+fishdocks fishsea +
+fishnearby fishsea +
+fishport fishsea +
+fishguard fishsea militia@855379d01a +earlycall +earlyanchor +earlysevere
+earlyhalf earlysevere +
+earlyfair earlysevere +
+earlykeep earlysevere +
+campwatch - army@47154a0c78 +forcewatch
+keepwatch earlykeep army@47154a0c78 +forcewatch
+lastready - units@47154a0c78 +payready
+lastpay lastready +
+lastpush lastready +
+keeppay lastpay militia@855379d01a +earlycall +earlyanchor +earlysevere +earlykeep
+keeppush lastpush militia@855379d01a +earlycall +earlyanchor +earlysevere +earlykeep

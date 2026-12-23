@@ -497,7 +497,7 @@ mod tests {
         let field =
             EeGfxFarmField { left: mid, top: mid, right: mid + 1.0, bottom: mid + 1.0, row_length: 3, tile_size: 2.0 };
         let (ground, _) = Surface::ground(&field, &terrain, None);
-        let mut farm = FarmGeometry::new(ground);
+        let farm = FarmGeometry::new(ground);
         let mut plot = entry(42, 0.5);
         plot.model = None;
         let model = farm.model();

@@ -212,7 +212,7 @@ fn capture(
         return;
     }
     let mut r = camera_pose(session, &host.snapshot(), phase, elapsed);
-    let keys = camera.keys().clone();
+    let keys = camera.edit_keys(|keys| keys.clone());
     r.u32(keys.len() as u32);
     for k in keys {
         matrix(&mut r, &k.view_turn);

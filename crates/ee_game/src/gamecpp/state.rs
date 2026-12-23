@@ -11,6 +11,7 @@
 
 use ee_base::fs::FileHandle;
 use ee_base::math::types::Ge3DPoint;
+use ee_sim::ids::{CalamityHelperHandle, EnvironmentHandle};
 use ee_sim::tech::calamity_helper::CalamityHelper;
 use ee_sim::units::player_body::StartingResources;
 use ee_sim::units::player_lists::has_human_ally;
@@ -104,9 +105,9 @@ pub(crate) fn initialize(sim_world: &mut ee_sim::World) {
     staged.mMap = 0;
     staged.mZoom = 1.0;
     staged.mScenarioManager = 0;
-    staged.mEnvironmentManager = 0;
+    staged.mEnvironmentManager = None;
     staged.mEffectManager = 0;
-    staged.mCalamityHelper = 0;
+    staged.mCalamityHelper = None;
     staged.mLocalPlayer = 0;
     staged.mRandomSeed = 0;
     staged.mMajorVersion = 0;
@@ -134,9 +135,9 @@ pub(crate) fn reset(sim_world: &mut ee_sim::World) {
     let staged = &mut sim_world.staged_game.fields;
     staged.mMap = 0;
     staged.mScenarioManager = 0;
-    staged.mEnvironmentManager = 0;
+    staged.mEnvironmentManager = None;
     staged.mEffectManager = 0;
-    staged.mCalamityHelper = 0;
+    staged.mCalamityHelper = None;
     sim_world.staged_game.players.clear();
 }
 
@@ -145,14 +146,16 @@ pub(crate) fn reset(sim_world: &mut ee_sim::World) {
 pub(crate) fn clear(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) {
     super::app_direct_ops::st_delete_map(owner, sim_world.staged_game.fields.mMap as P, sim_world);
     sim_world.staged_game.fields.mMap = 0;
-    super::app_direct_ops::st_delete_scenario(owner, sim_world.staged_game.fields.mScenarioManager as P, sim_world);
+    super::app_direct_ops::st_delete_scenario(sim_world.staged_game.fields.mScenarioManager as P, sim_world);
     sim_world.staged_game.fields.mScenarioManager = 0;
     super::app_direct_ops::st_delete_effects(sim_world.staged_game.fields.mEffectManager as P, sim_world);
     sim_world.staged_game.fields.mEffectManager = 0;
-    drop(sim_world.calamity_helpers.remove(sim_world.staged_game.fields.mCalamityHelper));
-    sim_world.staged_game.fields.mCalamityHelper = 0;
-    super::delete_environment(owner, sim_world.staged_game.fields.mEnvironmentManager as P, sim_world);
-    sim_world.staged_game.fields.mEnvironmentManager = 0;
+    if let Some(helper) = sim_world.staged_game.fields.mCalamityHelper.take() {
+        sim_world.calamity_helpers.remove(helper);
+    }
+    if let Some(manager) = sim_world.staged_game.fields.mEnvironmentManager.take() {
+        super::delete_environment(owner, manager, sim_world);
+    }
     // Clear abandons the loaded state. Reset alone hands it to the world
     // and must retain the work scheduled for the first physics tick.
     ee_sim::World::abandon_load(sim_world);
@@ -168,7 +171,6 @@ pub(crate) fn clear(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim:
 
 /// EEGameState::RepairRestorables: every restorable repairs its pointers with the loaded save's versions.
 pub fn ee_gamecpp_state_repair_restorables(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) {
-    let shared = owner.shared();
     // Read one entry per iteration. Repairs can append to this same queue
     // and must be able to borrow the receiving World before returning.
     let mut repairs = ee_sim::units::dop_calls::RepairWalk::default();
@@ -184,7 +186,7 @@ pub fn ee_gamecpp_state_repair_restorables(owner: &crate::sim_world::WorldCell, 
                 }
             }
             Restorable::Environment(m) => {
-                super::weather::ee_gamecpp_env_repair(owner, m as P, sim_world);
+                super::weather::ee_gamecpp_env_repair(owner, m, sim_world);
             }
             Restorable::Calamities(helper) => {
                 super::persist_parts::pch_repair(owner, helper, sim_world);
@@ -192,11 +194,9 @@ pub fn ee_gamecpp_state_repair_restorables(owner: &crate::sim_world::WorldCell, 
             Restorable::Doppelganger(r) => {
                 if let Some(repair) = r.deliver(owner, sim_world) {
                     let handle = repair.handle();
-                    let frames = sim_world.graphics().lookup(handle).and_then(|row| {
-                        let status = crate::preload_media::graphic_request(&shared.graphics, row.clone(), true);
-                        let graphics = sim_world.graphics();
-                        (status == 0).then(|| graphics.models().frame(graphics.main(handle as u64), 0).count)
-                    });
+                    let graphics = sim_world.graphics();
+                    let frames =
+                        graphics.lookup(handle).map(|_| graphics.models().frame(graphics.main(handle as u64), 0).count);
                     repairs.model_loaded(repair, frames);
                 }
             }
@@ -205,19 +205,22 @@ pub fn ee_gamecpp_state_repair_restorables(owner: &crate::sim_world::WorldCell, 
 }
 
 /// EEGameState::SetCalamityHelper: the old helper reset and deleted (unless it is the new one).
-pub(crate) fn set_calamity_helper(helper: P, sim_world: &mut ee_sim::World) {
-    let old = sim_world.staged_game.fields.mCalamityHelper as P;
-    if helper == old {
-        return;
+pub(crate) fn set_calamity_helper(helper: CalamityHelperHandle, sim_world: &mut ee_sim::World) {
+    let old = sim_world.staged_game.fields.mCalamityHelper.replace(helper);
+    if let Some(old) = old.filter(|&old| old != helper) {
+        sim_world.calamity_helpers.remove(old);
     }
-    drop(sim_world.calamity_helpers.remove(old));
-    sim_world.staged_game.fields.mCalamityHelper = helper;
 }
 
 /// EEGameState::SetEnvironmentManager: the old manager deleted.
-pub(crate) fn set_environment(owner: &crate::sim_world::WorldCell, manager: P, sim_world: &mut ee_sim::World) {
-    super::delete_environment(owner, sim_world.staged_game.fields.mEnvironmentManager as P, sim_world);
-    sim_world.staged_game.fields.mEnvironmentManager = manager;
+pub(crate) fn set_environment(
+    owner: &crate::sim_world::WorldCell,
+    manager: EnvironmentHandle,
+    sim_world: &mut ee_sim::World,
+) {
+    if let Some(old) = sim_world.staged_game.fields.mEnvironmentManager.replace(manager) {
+        super::delete_environment(owner, old, sim_world);
+    }
 }
 
 /// Not in the original (PR #4): the campaign archive keeps its scenarios under
@@ -588,8 +591,8 @@ fn create_new(owner: &'static crate::sim_world::WorldCell, opt: P, l: &Locals, s
     sim_world.staged_game.fields.mScenarioManager = super::new_scenario_manager(owner, sim_world);
     let environment = session.environment.clone();
     sim_world.staged_game.fields.mEffectManager = super::persistent::new_effect_manager(owner, &session);
-    sim_world.staged_game.fields.mCalamityHelper = sim_world.calamity_helpers.insert(CalamityHelper::new(None));
-    sim_world.staged_game.fields.mEnvironmentManager = super::weather::new_manager(environment, sim_world);
+    sim_world.staged_game.fields.mCalamityHelper = Some(sim_world.calamity_helpers.insert(CalamityHelper::new(None)));
+    sim_world.staged_game.fields.mEnvironmentManager = Some(super::weather::new_manager(environment, sim_world));
     let mut i: u32 = 0;
     while (i as usize) < sim_world.staged_game.players.len() {
         let pl = player(i as usize, sim_world);

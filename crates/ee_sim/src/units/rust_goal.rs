@@ -1661,7 +1661,7 @@ impl UnloadHost for OpHost<'_> {
         #[cfg(not(test))]
         {
             let [destination, unload, first, stop] = tiles.map(<[i32; 2]>::from);
-            let class = super::cu_fwd_view::class_for(self.owner, unit.into(), sim_world);
+            let class = super::cu_fwd_view::class_for(self.owner, unit, sim_world);
             let [unload, first, stop] = super::ucn_noted::unload_tiles(
                 self.owner,
                 crate::units::unit_queries::UnitQueries { class, unit },
@@ -2104,7 +2104,7 @@ impl BuildHost for OpHost<'_> {
             super::cu_more::face_target(
                 &mut super::cu_body::game::Game::for_owner(self.owner),
                 unit.into(),
-                target.into(),
+                target,
                 sim_world,
             );
         }
@@ -2494,7 +2494,7 @@ impl GatherHost for OpHost<'_> {
             super::cu_misc::set_gathered_resource(
                 &mut super::cu_body::game::Game::for_owner(self.owner),
                 unit.into(),
-                resource.into(),
+                resource,
                 sim_world,
             );
         }
@@ -2510,7 +2510,7 @@ impl GatherHost for OpHost<'_> {
         arrival: Option<super::gather::Arrival>,
         sim_world: &mut crate::World,
     ) -> bool {
-        super::cu_misc::gather_room(self.owner, unit.into(), resource.into(), arrival, sim_world)
+        super::cu_misc::gather_room(self.owner, unit.into(), resource, arrival, sim_world)
     }
     fn path_taken(&mut self, goal: GoalId, unit: UnitHandle, sim_world: &mut crate::World) {
         use goal_obj::GoalMutation;

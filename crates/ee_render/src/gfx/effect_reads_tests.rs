@@ -21,8 +21,9 @@ use crate::gfx::effect_state::EeGfxEffectRecord;
 use crate::gfx::golden_fill_replay::{FClass, FStats};
 use ee_sim::world::unit::Unit;
 
-use crate::gfx::gobj_media::{EeOrbital, EeTurretPart};
+use crate::gfx::gobj_media::EeTurretPart;
 use ee_sim::geom::graphic_store::GraphicDefinition;
+use ee_sim::geom::tags::EeGfxTagList;
 
 use crate::gfx::geffect_table::TestEffect;
 
@@ -73,7 +74,6 @@ struct World<'a> {
     unit_model: GraphicObjectHandle,
     target: Option<UnitHandle>,
     none: Option<UnitHandle>,
-    volcano: EeGfxModel,
     plane: u64,
 }
 
@@ -95,23 +95,42 @@ fn moved(x: f32, y: f32, z: f32) -> [[f32; 4]; 4] {
     t.m
 }
 
-/// The geometry of a model with one attack point.
-fn attack_geometry(at: Ge3DPoint) -> ee_sim::geom::graphic::GraphicGeometry {
-    use ee_sim::geom::model_info::ModelInfo;
-    use ee_sim::geom::model_store::{CemFrame, CemModel, Counts};
-    let model = CemModel {
-        counts: Some(Counts { frame: 1, tag_point: 1, ..Default::default() }),
-        tag_point_names: vec![b"attack".to_vec()],
-        frames: vec![CemFrame { tag_points: vec![at], transform: GeTransformation::IDENTITY, ..Default::default() }],
-        ..Default::default()
-    };
-    ee_sim::geom::graphic::GraphicGeometry::from_model(&ModelInfo::from_cem(&model, &[]))
-}
-
 /// A row whose media is loaded.
 pub(crate) fn push_loaded(table: &mut GraphicTable, mut row: GraphicDefinition, loaded: LoadedGraphic) -> usize {
     row.fields.mMediaIndex = 1;
     table.push_with_media(row, Default::default(), Some(GraphicMedia::with_loaded(loaded)))
+}
+
+/// The default point of the shown graphic.
+const DEFAULT_POINT: Ge3DPoint = Ge3DPoint { x: 0.0, y: 0.0, z: 2.0 };
+
+/// The shown graphic's model: an attack point and two turrets.
+fn turret_body() -> ee_sim::geom::model_store::CemModel {
+    use ee_sim::geom::model_store::{CemFrame, CemModel, Counts};
+    let frame = |tag_points| CemFrame { tag_points, transform: GeTransformation::IDENTITY, ..Default::default() };
+    let part = |name: &str| CemModel {
+        name: name.into(),
+        counts: Some(Counts { frame: 1, ..Default::default() }),
+        frames: vec![frame(Vec::new())],
+        ..Default::default()
+    };
+    CemModel {
+        name: b"body".to_vec(),
+        counts: Some(Counts { frame: 1, tag_point: 1, sub_model: 3, ..Default::default() }),
+        tag_point_names: vec![b"attack".to_vec()],
+        frames: vec![frame(vec![DEFAULT_POINT])],
+        sub_models: vec![part("turret_a"), part("turret_b"), part("orbital_ccw_90_a")],
+        ..Default::default()
+    }
+}
+
+/// [`turret_body`] as the catalog's row 0.
+fn turret_models(fields: &EeDataGraphicObjectFields) -> std::sync::Arc<ee_sim::geom::catalog::ModelCatalog> {
+    use ee_sim::geom::{catalog::CatalogBuilder, graphic::ModelKey, model_tree::ModelTree};
+    let mut models = CatalogBuilder::default();
+    models.add_model(ModelKey::unshared(b"body"), ModelTree::from_cem(&turret_body(), &[]));
+    models.add_row(0, b"body", [b""; 14], fields);
+    std::sync::Arc::new(models.finish())
 }
 
 /// A complex unit (index 0) of class tile size 2 and a plain unit (index 1), the graphic object they show, the
@@ -123,8 +142,7 @@ fn world(owner: &dyn ee_sim::world::game_hooks::GameWorld, _kind: EffectKind) ->
     let mut stats = FStats::new(None);
     stats.fields.mScale = 1.5;
     stats.fields.mMaxHitPoints = 80;
-    let default_point = Ge3DPoint { x: 0.0, y: 0.0, z: 2.0 };
-    let mut loaded = LoadedGraphic { mDefaultPoint: default_point, ..Default::default() };
+    let mut loaded = LoadedGraphic::default();
     let mut graphic = GraphicDefinition::default();
     graphic.fields.mStartFrames[13] = 4;
     graphic.fields.mFrameTimes[13] = 50;
@@ -142,16 +160,21 @@ fn world(owner: &dyn ee_sim::world::game_hooks::GameWorld, _kind: EffectKind) ->
                 mTransformation: Default::default(),
             })
             .into(),
-        orbitals: vec![EeOrbital { mModel: h(0x9100), mSpeed: 2.0, mAngle: 0.25 }],
+        orbitals: vec![h(0x9100).unwrap()],
         ..Default::default()
     };
     let mut table = ee_sim::world::game_hooks::test_shared().graphics.next_table();
     graphic.fields.mMediaIndex = 1;
+    let graphic_fields = graphic.fields;
+    let geometry = ee_sim::geom::graphic::GraphicGeometry::from_model(&ee_sim::geom::model_info::ModelInfo::from_cem(
+        &turret_body(),
+        &[],
+    ));
     let media: Box<dyn ee_sim::geom::graphic_store::RowMedia> = GraphicMedia::with_loaded(loaded);
-    let graphic =
-        GraphicObjectHandle::from_raw(table.push_with_media(graphic, attack_geometry(default_point), Some(media)));
+    let graphic = GraphicObjectHandle::from_raw(table.push_with_media(graphic, geometry, Some(media)));
     let plane = LoadedGraphic { mModel: h(0x7400), ..Default::default() };
     let effect_object = push_loaded(&mut table, Default::default(), plane);
+    table.install_models(turret_models(&graphic_fields));
     owner.update(|w| w.install_graphics(table));
     stats.links.mModel = graphic;
     let effect = TestEffect::new(
@@ -210,7 +233,6 @@ fn world(owner: &dyn ee_sim::world::game_hooks::GameWorld, _kind: EffectKind) ->
         unit_model: kept,
         target: None,
         none: None,
-        volcano: EeGfxModel::NULL,
         plane: 0x7500,
     }
 }
@@ -224,7 +246,6 @@ fn refs(w: &World) -> std::cell::RefCell<EeGfxEffectHead> {
         from_unit: crate::gfx::effect_obj::EffectUnitSlot::held(w.none, None),
         to_unit: crate::gfx::effect_obj::EffectUnitSlot::held(w.none, None),
         model: ge(w.plane as u32),
-        volcano_model: w.volcano,
         ..EeGfxEffectHead::default()
     })
 }
@@ -255,10 +276,23 @@ fn the_kept_objects_members_and_records() {
     assert_eq!(a.frames(2).last, 9);
     assert!(a.loops(3) && !a.loops(2));
     assert_eq!(a.orbital_count(), 1);
-    assert_eq!(a.orbital(0), EeGfxOrbital { model: ge(0x9100), speed: 2.0, angle: 0.25 });
+    assert_eq!(a.orbital(0), EeGfxOrbital { speed: std::f32::consts::FRAC_PI_2, angle: 0.0 });
+    assert_eq!(a.orbital_model(0), ge(0x9100));
+    // An effect copies the orbiting parts when it is made, which can be before the graphic is loaded.
     let graphics = w.session.graphics.active();
-    assert_eq!(Gobj::of(graphics, w.graphic).unwrap().turret_part(|| h(0x8200).unwrap()), Some(Some(1)));
-    assert_eq!(Gobj::of(graphics, w.graphic).unwrap().turret_part(|| h(0x8300).unwrap()), Some(None));
+    let media = GraphicMedia::of(graphics.lookup(w.graphic.raw()).unwrap()).unwrap();
+    let loaded = media.loaded().take();
+    assert_eq!((a.orbital_count(), a.orbital_model(0)), (1, EeGfxModel::NULL));
+    *media.loaded() = loaded;
+    let graphic = Gobj::of(graphics, w.graphic).unwrap();
+    let (catalog, models) = (graphic.row().catalog(), graphic.row().models().unwrap());
+    let on = |model| {
+        let mut list = EeGfxTagList::default();
+        list.push(model, 0);
+        TagPoints::new(catalog, &list)
+    };
+    assert_eq!(graphic.turret_part(&on(models.turrets[1]), 0), Some(Some(1)));
+    assert_eq!(graphic.turret_part(&on(models.shared.unwrap()), 0), Some(None));
     assert!(Gobj::of(graphics, GraphicObjectHandle::NONE).is_none());
     let sim_world = &mut *owner.0.lock().unwrap();
     assert_eq!(a.default_point(sim_world), Ge3DPoint { x: 0.0, y: 0.0, z: 2.0 });
@@ -405,7 +439,6 @@ fn the_members_positions_and_ids() {
     let r = refs(&w);
     let a = ask(&w, &r, 0);
     assert_eq!(a.plane_model(), ge(0x7500));
-    assert!(a.volcano_model().is_null());
     assert_eq!(a.effect_duration(), 1500);
     let sim_world = &mut *owner.0.lock().unwrap();
     assert_eq!(a.tracer_target_id(sim_world), 0xffff_ffff);
@@ -529,4 +562,38 @@ fn tracer_constructor_picks_the_live_targets_point_before_editing_the_beam() {
     assert_eq!(tracer.target_point, Ge3DPoint { x: 0.0, y: 0.0, z: 2.0 });
     // Both graphics use their default point, from (10,20,3) to (13,24,3).
     assert!((tracer.length - 5.0).abs() < 0.001);
+}
+
+#[test]
+fn the_first_drawing_of_an_unloaded_graphic_asks_for_its_media_once_and_does_not_wait() {
+    use crate::gfx::gobj_media::GraphicMediaLoader;
+    #[derive(Default)]
+    struct Asked(std::sync::Mutex<Vec<std::sync::Arc<GraphicRow>>>);
+    impl GraphicMediaLoader for Asked {
+        fn want(&self, row: std::sync::Arc<GraphicRow>) {
+            self.0.lock().unwrap().push(row);
+        }
+        fn load(&self, _: &GraphicRow) -> LoadedGraphic {
+            LoadedGraphic { mModel: h(0x7300), ..Default::default() }
+        }
+        fn unload(&self, _: &GraphicRow, _: LoadedGraphic) {
+            panic!("a drawing does not unload")
+        }
+    }
+    let loader = std::sync::Arc::new(Asked::default());
+    let mut table = GraphicTable::default();
+    let mut row = GraphicDefinition::default();
+    row.fields.mMediaIndex = 1;
+    let handle = table.push_with_media(row, Default::default(), Some(Box::new(GraphicMedia::new(loader.clone()))));
+    let graphic = Gobj::of(&table, GraphicObjectHandle::from_raw(handle)).unwrap();
+    assert!(!graphic.is_loaded());
+    assert_eq!(graphic.shared_model(), None);
+    assert_eq!(graphic.texture(0), None);
+    let asked = std::mem::take(&mut *loader.0.lock().unwrap());
+    assert_eq!(asked.len(), 1);
+    // What the loading thread does with the row.
+    GraphicMedia::of(&asked[0]).unwrap().load(&asked[0]);
+    assert!(graphic.is_loaded());
+    assert_eq!(graphic.shared_model(), h(0x7300));
+    assert!(loader.0.lock().unwrap().is_empty());
 }

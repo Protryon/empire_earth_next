@@ -125,14 +125,18 @@ impl Server {
     /// installed weather pass the destination manager key and map storm cap.
     /// The cap must match the saved setting. Legacy tag 2 uses the supplied cap.
     /// Discard the destination if any subsystem rejects its saved state.
-    pub fn restore_turn(store: &WorldStore, bytes: &[u8], weather: Option<(usize, i32)>) -> Result<Self, &'static str> {
+    pub fn restore_turn(
+        store: &WorldStore,
+        bytes: &[u8],
+        weather: Option<(crate::ids::EnvironmentHandle, i32)>,
+    ) -> Result<Self, &'static str> {
         Self::restore_turn_for_match(store, bytes, weather, None)
     }
 
     pub(super) fn restore_turn_for_match(
         store: &WorldStore,
         bytes: &[u8],
-        weather: Option<(usize, i32)>,
+        weather: Option<(crate::ids::EnvironmentHandle, i32)>,
         saved: Option<&MatchArchive<'_>>,
     ) -> Result<Self, &'static str> {
         // V1 callers supplied the settings separately. Keep the installed
@@ -173,7 +177,7 @@ impl Server {
         let deadline = match (kind, weather) {
             (0, None) => None,
             (1, None) => Some(u32::from_le_bytes(input.read()?)),
-            (2 | 3, Some((manager, limit))) if manager != 0 && limit >= 0 => {
+            (2 | 3, Some((_, limit))) if limit >= 0 => {
                 if kind == 3 && i32::from_le_bytes(input.read()?) != limit {
                     return Err("mismatched storm cap");
                 }
@@ -184,7 +188,7 @@ impl Server {
         if !input.0.is_empty() {
             return Err("invalid weather configuration");
         }
-        let loads = store.update(|world| -> Result<_, &'static str> {
+        store.update(|world| -> Result<_, &'static str> {
             if let Some(archive) = saved {
                 archive.check_installed(world)?;
             }
@@ -203,7 +207,6 @@ impl Server {
             areas.restore(world).map_err(|_| "invalid area links")
         })?;
         store.update(|sim_world| {
-            loads.deliver(store, sim_world);
             let weather = if let Some((manager, limit)) = weather {
                 let schedule = if let Some(groups) = groups {
                     StormSchedule::restore_with_groups(store, manager, limit, routes, groups, sim_world)

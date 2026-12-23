@@ -415,8 +415,9 @@ fn draw<H: Effect3DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &m
         let mut turn = identity();
         for k in 0..count as usize {
             turn.set_orientation(RotationOrder::Ypr, o.angles[k], 0.0, 0.0);
-            x.model_texture(o.list[k].model, texture);
-            x.model_pre_transform(o.list[k].model, &turn);
+            let part = h.orbital_model(k as u32);
+            x.model_texture(part, texture);
+            x.model_pre_transform(part, &turn);
         }
     }
     let scroll = g.int_param2 > 0;

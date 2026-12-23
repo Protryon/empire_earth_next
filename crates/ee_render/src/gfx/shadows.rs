@@ -80,7 +80,7 @@ pub struct EeGfxShadowScene<'a, C> {
 
 /// `CreateShadowModel` (0x511df8): a unit square in the ground plane, white, opaque, two triangles.
 pub fn create_shadow_model(x: &mut DrawList) -> EeGfxModel {
-    let model = x.create_model(ModelCounts { polygons: 2, vertices: 4, sub_models: 0 }, "StaticShadow", 1);
+    let model = x.create_model(ModelCounts { polygons: 2, vertices: 4 }, "StaticShadow", 1);
     x.model_reference(model);
     let corners = [(-0.5, 0.5, 0.0, 0.0), (0.5, 0.5, 1.0, 0.0), (-0.5, -0.5, 0.0, 1.0), (0.5, -0.5, 1.0, 1.0)];
     let mut vertices = [EeGfxMeshVertex::default(); 4];
@@ -240,7 +240,7 @@ mod tests {
         l.log_lines(&mut x);
         assert_eq!(x.model(q).points[3], Ge3DPoint { x: 0.5, y: -0.5, z: 0.0 });
         assert_eq!(x.model(q).triangles, vec![[0, 3, 1], [0, 2, 3]]);
-        assert_eq!(x.calls[0], "create StaticShadow 2 4 0 1");
+        assert_eq!(x.calls[0], "create StaticShadow 2 4 1");
         assert_eq!(x.tables.borrow().media.shadow_model, ro_media::keep(q));
         let mut l = DrawList::unread(x.resources());
         release_shadow_model(&mut l);

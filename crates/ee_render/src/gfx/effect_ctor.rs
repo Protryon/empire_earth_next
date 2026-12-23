@@ -363,7 +363,7 @@ fn between_units(
             graphic(token, e, from, sim_world).and_then(|g| g.tag_points(animation, effect_reads::TagKind::MOUTH));
         crate::gfx::tags::scale(&mut t, physical.scale);
         let at = match mouths.as_ref() {
-            Some(list) => effect_reads::tag_point_in(&token.graphics.media().models, list, 0, physical.frame, &t, None),
+            Some(list) => list.at(0, physical.frame, &t, None),
             None => mouth_point(unit_type, &t),
         };
         let flag = mouths.is_some();

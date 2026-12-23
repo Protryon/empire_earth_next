@@ -71,20 +71,6 @@ pub fn fixture_direct(
                 0
             }
         }
-        Op::FxMouseLock => {
-            #[cfg(not(test))]
-            if crate::rts::mouse::present() {
-                crate::rts::ge_direct::mouse_input_enter();
-            }
-            0
-        }
-        Op::FxMouseUnlock => {
-            #[cfg(not(test))]
-            if crate::rts::mouse::present() {
-                crate::rts::ge_direct::mouse_input_leave();
-            }
-            0
-        }
         Op::FxMouseX => {
             c.f[0] = crate::rts::mouse::position().x;
             0
@@ -585,9 +571,8 @@ pub fn sed_direct(
             0
         }
         #[cfg(not(test))]
-        O::QuickSaveNew => {
-            crate::editor::editor_more_direct::named_editor_quick_action(false, s.unwrap_or_default()) as i64
-        }
+        O::QuickSaveNew => crate::editor::editor_more_direct::named_editor_quick_action(false, s.unwrap_or_default())
+            .into_handle() as i64,
         O::TerrainColorType => {
             gc::db_media::editor_terrain(a[0] as i32).map_or(0, |terrain| i64::from(terrain.color_type))
         }
