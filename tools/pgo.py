@@ -5,11 +5,15 @@ uses the counts. Rust's code and the C parts (Lua, mimalloc) are both covered. T
 clang-cl for that: MSVC's cl can't read the profile, and leaves out the jump table of Lua's main loop.
 
 A profile fits the code it was recorded from. A function that changed since is built without its counts, so an old
-profile still works and wins less. That is why --pgo records a new one unless --pgo-profile names one.
+profile still works and wins less. Every release build uses the last recording (the main checkout's build/pgo, for all
+its worktrees); --pgo makes a new one, --no-pgo builds without. To compare the speed of two versions of the code, build
+both with --no-pgo or record for both: otherwise the changed functions of one of them have no counts.
 
 The games play out the same as in a plain build: the profile only moves and inlines code.
 """
 import concurrent.futures
+import hashlib
+import json
 import os
 import pathlib
 import re
@@ -20,7 +24,6 @@ import time
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 OUT = ROOT / "build" / "pgo"
-PROFILE = OUT / "ee.profdata"
 TARGET = "x86_64-pc-windows-msvc"
 
 _CLASSIC = ["--difficulty", "Hard", "--engine", "classic", "--cheats", "none", "--personality", "balanced"]
@@ -46,15 +49,19 @@ TRAINING = [
 
 
 def _version(command, pattern):
-    text = subprocess.run(command, capture_output=True, text=True, check=True).stdout
+    text = subprocess.run(command, cwd=ROOT, capture_output=True, text=True, check=True).stdout
     found = re.search(pattern, text)
     return int(found.group(1)) if found else None
+
+
+class Unavailable(Exception):
+    """this machine can't build with a profile"""
 
 
 def tools():
     """clang-cl and llvm-profdata, of the LLVM major version that rustc has: an older one can't read its profiles"""
     if sys.platform != "win32":
-        sys.exit("build_game: --pgo is for Windows so far")
+        raise Unavailable("profiles are for Windows so far")
     rust = _version(["rustc", "-vV"], r"LLVM version: (\d+)")
     for folder in (shutil.which("clang-cl"), r"C:\Program Files\LLVM\bin\clang-cl.exe"):
         clang = pathlib.Path(folder) if folder else None
@@ -65,7 +72,26 @@ def tools():
         if profdata.is_file() and have == rust:
             return clang, profdata
         print(f"build_game: {clang.parent}: LLVM {have}, rustc has {rust}", file=sys.stderr)
-    sys.exit(f"build_game: --pgo needs LLVM {rust} with clang-cl and llvm-profdata")
+    raise Unavailable(f"a profile needs LLVM {rust} with clang-cl and llvm-profdata")
+
+
+def store():
+    """the folder of the last recording: the main checkout's, so that every worktree builds with it"""
+    sys.path.insert(0, str(ROOT / "tools"))
+    import sim  # noqa: E402
+    return sim.main_checkout() / "build" / "pgo"
+
+
+def last():
+    """-> the last recording, or None"""
+    return max(store().glob("ee-*.profdata"), key=lambda p: p.stat().st_mtime, default=None)
+
+
+def describe(profile):
+    about = profile.with_suffix(".json")
+    made = json.loads(about.read_text()) if about.is_file() else {}
+    days = (time.time() - profile.stat().st_mtime) / 86400
+    return f"{profile.name}, recorded {days:.0f} days ago" + (f" at {made['commit']}" if "commit" in made else "")
 
 
 def environment(clang, rust_flag, c_flag, *more):
@@ -126,7 +152,20 @@ def record(build, data="open"):
     for stray in raw.glob("*.profraw"):   # (of a build script, if any was instrumented)
         stray.unlink()
     train(exe, raw, data)
-    subprocess.run([str(profdata), "merge", "-o", str(PROFILE), *map(str, sorted(raw.glob("*.profraw")))], check=True)
+    merged = OUT / "merged.profdata"
+    subprocess.run([str(profdata), "merge", "-o", str(merged), *map(str, sorted(raw.glob("*.profraw")))], check=True)
     shutil.rmtree(raw, ignore_errors=True)
-    print(f"build_game: profile {PROFILE.relative_to(ROOT)}, {PROFILE.stat().st_size >> 20} MB", flush=True)
-    return PROFILE
+    # Named by its content: cargo sees the flags change, but would not see another file under the same name.
+    folder = store()
+    folder.mkdir(parents=True, exist_ok=True)
+    profile = folder / f"ee-{hashlib.sha256(merged.read_bytes()).hexdigest()[:12]}.profdata"
+    commit = subprocess.run(["git", "-C", str(ROOT), "rev-parse", "--short=10", "HEAD"], capture_output=True, text=True)
+    profile.with_suffix(".json").write_text(json.dumps(dict(commit=commit.stdout.strip())))
+    shutil.move(merged, profile)
+    os.utime(profile)
+    # Keep the one before: another worktree may be building with it.
+    for old in sorted(folder.glob("ee-*.profdata"), key=lambda p: p.stat().st_mtime)[:-2]:
+        old.unlink(missing_ok=True)
+        old.with_suffix(".json").unlink(missing_ok=True)
+    print(f"build_game: recorded {profile}, {profile.stat().st_size >> 20} MB", flush=True)
+    return profile
