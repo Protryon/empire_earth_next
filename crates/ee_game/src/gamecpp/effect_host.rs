@@ -899,9 +899,19 @@ mod tests {
         use crate::gamecpp::fx_world::{self, EffectSite};
         use ee_data::tables::EeDataGraphicEffectFields;
         use ee_render::gfx::effect_reads::GraphicEffectId;
-        use ee_sim::geom::graphic_store::{GraphicDefinition, GraphicTable};
+        use ee_render::gfx::gobj_media::{GraphicMedia, GraphicMediaLoader};
+        use ee_sim::geom::graphic_store::{GraphicDefinition, GraphicRow, GraphicTable};
         use ee_sim::world::{game_hooks::GameSession, view::PublishedWorld};
 
+        struct NoFiles;
+        impl GraphicMediaLoader for NoFiles {
+            fn load(&self, _: &GraphicRow) -> i32 {
+                0
+            }
+            fn unload(&self, _: &GraphicRow) -> bool {
+                true
+            }
+        }
         let cell: &'static crate::sim_world::WorldCell = Box::leak(Box::new(crate::sim_world::WorldCell::isolated()));
         let session = cell.shared();
         let owner: &dyn GameWorld = cell;
@@ -909,7 +919,8 @@ mod tests {
             let mut table = GraphicTable::default();
             let mut row = GraphicDefinition::default();
             row.fields.mMediaIndex = 1;
-            let object = table.push(row);
+            let media = GraphicMedia::new(std::sync::Arc::new(NoFiles));
+            let object = table.push_with_media(row, Default::default(), Some(Box::new(media)));
             world.install_graphics(table);
             let map = world.install_map(Box::new(ee_sim::world::Map::new(1.0)));
             let rts = ee_sim::records::EeRtsWorldFields { mMap: map as _, ..Default::default() };
