@@ -1,5 +1,15 @@
 # Classic AI campaign
 
+## Buying one substitute defender
+
+In three selected towns, [a cheaper backup unit](CLASSIC_BACKUP_DEFENDERS.md)
+helped two players avoid heavy losses. On 16 new maps Classic paid
+for all 32 additional requests, yet the observations with no soldiers
+under threat barely changed, from 142 to 141. The same two towns
+won. Citizen combat deaths rose by 20. We left this policy off.
+Ranking individual replacements by time to earn their price again
+changed only one of 141 observed choices.
+
 ## Keeping workers on the job under tower cover
 
 From Copper, [towers can handle a small raid](CLASSIC_TOWER_CREWS.md)
