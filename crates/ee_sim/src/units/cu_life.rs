@@ -13,6 +13,7 @@ use crate::units::cu_body::*;
 use crate::units::cu_records::Field;
 use crate::units::cu_records::{Change, ClassField, FloatField, LinkedUnit, Query};
 use crate::units::unit_bulk::{EeUnitsComplexCopyIn, EeUnitsComplexResetIn};
+use crate::world::unit_class_fields::GraphicObjectHandle;
 use crate::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsOrbital, EeUnitsWheel};
 
 // ResetEEComplexUnit's consecutive field writes, separated by host callbacks.
@@ -1308,9 +1309,9 @@ impl AnimationProgress {
         })
     }
 
-    fn model(&self, handle: u64) -> AnimationModel {
+    fn model(&self, graphic: GraphicObjectHandle) -> AnimationModel {
         AnimationModel {
-            handle,
+            handle: graphic.raw() as u64,
             #[cfg(not(test))]
             graphics: self.graphics.clone(),
         }
@@ -1349,14 +1350,14 @@ type GraphicSwap = ();
 pub(crate) fn swap_graphic<H: CuHost + ?Sized>(
     h: &mut H,
     progress: AnimationProgress,
-    old: Option<UnitHandle>,
-    new: Option<UnitHandle>,
+    old: GraphicObjectHandle,
+    new: GraphicObjectHandle,
     sim_world: &mut crate::World,
 ) -> GraphicSwap {
     let unit = progress.unit;
     let s = &mut S { h, unit };
     let (state, frame) = (i64::from(progress.state), progress.frame);
-    let (old, new) = (progress.model(UnitHandle::opt_u64(old)), progress.model(UnitHandle::opt_u64(new)));
+    let (old, new) = (progress.model(old), progress.model(new));
     let old_start = s.h.graphic_start_frame(&old, state, sim_world);
     // (float)(unsigned long)(frame - start) / (float)count
     let mut fraction = frame.wrapping_sub(old_start) as f32 / s.h.graphic_frame_count(&old, state, sim_world) as f32;
