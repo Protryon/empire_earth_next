@@ -196,7 +196,7 @@ impl LoadHost for Worker<'_> {
     }
 
     fn has_map(&mut self) -> bool {
-        self.owner.command(|world| world.rts_record.mMap != 0)
+        self.owner.command(|world| world.rts_record.mMap.is_some())
     }
 
     fn terrain_mesh(&mut self, terrain: TerrainIndex, load: bool) {

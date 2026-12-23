@@ -804,7 +804,7 @@ pub fn render_direct(worker: &mut GraphicsWorker, draw_mouse: bool, show_scene: 
 pub fn objects_pass_direct(system: &mut FrameSystem, worker: &mut GraphicsWorker, which: RenderPass) {
     let GraphicsWorker { session, mRenderObjects: objects, frame, .. } = worker;
     let (owner, session) = session.as_ref().expect("graphics session");
-    objects_pass(system, &mut Ffi, objects, frame.map != 0, which, |g, kind, pass| {
+    objects_pass(system, &mut Ffi, objects, frame.map.is_some(), which, |g, kind, pass| {
         crate::rts::render_objects::pass(g, frame, owner, session, kind, pass)
     })
 }

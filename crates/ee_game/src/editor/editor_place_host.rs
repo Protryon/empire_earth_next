@@ -61,7 +61,7 @@ fn create_camera(
     CloakChange::Cloakable(true).apply_to_complex(world, unit);
     CloakChange::Cloaked(true).apply_to_complex(world, unit);
     let point = Ge3DPoint { x: t.m[0][3], y: t.m[1][3], z: t.m[2][3] };
-    let map = ee_sim::ids::MapHandle::from_raw(world.rts_record.mMap);
+    let map = world.rts_record.mMap;
     ee_sim::units::player_units::place_editor_camera(world, unit, map, point);
     unit.raw_u64()
 }
@@ -130,7 +130,7 @@ impl PlacementHost for Host<'_> {
     }
 
     fn tile_height(&self, [x, y]: [i32; 2], world: &World) -> Option<f32> {
-        let map = world.map_by_handle(crate::gamecpp::map::map_in(world) as u64)?;
+        let map = world.map_by_handle(crate::gamecpp::map::map_in(world))?;
         Some(map.tile(x.into(), y.into())?.height())
     }
 
@@ -261,7 +261,7 @@ impl PlacementHost for Host<'_> {
             with_unit_in(airport, |unit| ([unit.rts.mTileX, unit.rts.mTileY], unit.complex.mNextPart), world);
         let facing = ee_sim::units::ucn_noted::facing_quarter_in(world, tile[0], tile[1]) as u32;
         turn(airport, facing, world);
-        let mesh = ee_sim::ids::MapHandle::from_raw(world.rts_record.mMap);
+        let mesh = world.rts_record.mMap;
         while let Some(part) = next {
             let part = unit_handle_opt_in(Some(part), world);
             if part == 0 {
@@ -275,7 +275,7 @@ impl PlacementHost for Host<'_> {
     }
 
     fn level_ground(&mut self, unit: SavedUnitId, tile: [i32; 2], mut z: f32, world: &mut World) -> f32 {
-        let mesh = ee_sim::ids::MapHandle::from_raw(world.rts_record.mMap);
+        let mesh = world.rts_record.mMap;
         LevelSite::Preview { id: unit.raw(), tile: tile.map(|v| v as u64) }.level(world, mesh, &mut z);
         z
     }

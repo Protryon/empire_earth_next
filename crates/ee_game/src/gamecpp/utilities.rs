@@ -236,7 +236,9 @@ pub fn make_click_effect(
     );
     let local = crate::gamecpp::map::local(sim_world);
     let id = super::records::player_rts(local, sim_world).mPlayerID;
-    super::fx_world::set_local(made.handle.unwrap_or(0), id as i32, sim_world);
+    if let Some(handle) = made {
+        super::fx_world::set_local(handle, id as i32, sim_world);
+    }
 }
 
 /// `EEGetFirstSelectedUnit`: the local player's first selected unit; None when nothing is selected.
@@ -258,14 +260,14 @@ pub(crate) struct GroundPick<'w, T> {
 
 fn resolve_ground_pick<T>(
     world: &ee_sim::World,
-    (key, position): (P, Option<T>),
-    closest: impl FnOnce() -> (P, T),
+    (key, position): (Option<ee_sim::ids::TileHandle>, Option<T>),
+    closest: impl FnOnce() -> (Option<ee_sim::ids::TileHandle>, T),
 ) -> GroundPick<'_, T> {
-    if let Some((position, tile)) = position.zip(world.tile_by_handle(key as u64)) {
+    if let Some((position, tile)) = position.zip(world.tile_by_handle(key)) {
         return GroundPick { hit: true, position, tile: Some(tile) };
     }
     let (key, position) = closest();
-    GroundPick { hit: false, position, tile: world.tile_by_handle(key as u64) }
+    GroundPick { hit: false, position, tile: world.tile_by_handle(key) }
 }
 
 pub(crate) fn point_tile_xy(screen: Ge2DPoint, water: bool, world: &ee_sim::World) -> GroundPick<'_, [i32; 2]> {
@@ -273,7 +275,7 @@ pub(crate) fn point_tile_xy(screen: Ge2DPoint, water: bool, world: &ee_sim::Worl
 }
 
 pub(super) fn point_tile_xy_on(
-    map: P,
+    map: Option<ee_sim::ids::MapHandle>,
     screen: Ge2DPoint,
     water: bool,
     world: &ee_sim::World,
@@ -291,7 +293,7 @@ pub(crate) fn point_unit_or_tile(screen: Ge2DPoint, water: bool, world: &ee_sim:
 }
 
 pub(super) fn point_unit_or_tile_on(
-    map: P,
+    map: Option<ee_sim::ids::MapHandle>,
     screen: Ge2DPoint,
     water: bool,
     world: &ee_sim::World,
@@ -342,7 +344,9 @@ mod tests {
         let (_, key) = map.take_next_tile(3.0).unwrap();
         world.install_map(map);
         world.install_map(Box::new(ee_sim::world::Map::new(1.0)));
-        let pick = resolve_ground_pick(&world, (key as P, Some([2, 4])), || panic!("unexpected fallback"));
+        let pick = resolve_ground_pick(&world, (ee_sim::ids::TileHandle::from_u64(key), Some([2, 4])), || {
+            panic!("unexpected fallback")
+        });
         assert!(pick.hit);
         assert_eq!(pick.position, [2, 4]);
         assert_eq!(pick.tile.unwrap().as_handle(), key);
@@ -356,12 +360,13 @@ mod tests {
         map.reserve_tiles(1);
         let (_, key) = map.take_next_tile(3.0).unwrap();
         world.install_map(map);
-        let pick = resolve_ground_pick(&world, (0, Some([-1, 0])), || (key as P, [0, 0]));
+        let pick =
+            resolve_ground_pick(&world, (None, Some([-1, 0])), || (ee_sim::ids::TileHandle::from_u64(key), [0, 0]));
         assert!(!pick.hit);
         assert_eq!(pick.position, [0, 0]);
         assert_eq!(pick.tile.unwrap().height(), 3.0);
 
-        let empty = resolve_ground_pick(&world, (0, None), || (0, [3, 5]));
+        let empty = resolve_ground_pick(&world, (None, None), || (None, [3, 5]));
         assert!(!empty.hit);
         assert!(empty.tile.is_none());
         assert_eq!(empty.position, [3, 5]);

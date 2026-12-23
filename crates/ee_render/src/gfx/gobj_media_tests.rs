@@ -133,7 +133,6 @@ fn an_unload_releases_a_shared_texture_once() {
         data_path: None,
         pixel_depth: 32,
         mip_levels_to_drop: 0,
-        trilinear: false,
         host: &host,
         models: &crate::model_cache::ModelCache::new(),
     };

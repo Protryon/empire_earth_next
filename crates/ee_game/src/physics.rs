@@ -763,7 +763,7 @@ fn write_out_of_synch(
         put(file, &pm_dump, sim_world);
     }
     if flags & 4 != 0 {
-        crate::gamecpp::map::map_dump(p.owner, sim_world.rts_record.mMap as usize, file, sim_world);
+        crate::gamecpp::map::map_dump(p.owner, sim_world.rts_record.mMap.expect("installed map"), file, sim_world);
     }
     if flags & 0x10 != 0 {
         let (casts, contagions) = {
@@ -1612,13 +1612,6 @@ impl Physics {
             let frame = PhysicsFrame::for_scope(scope);
             present_outcome(frame, VictoryCheck::forced(frame.view(sim_world).into(), victory), sim_world);
         })
-    }
-
-    pub(crate) fn checksum(&self, dump: bool, flags: u32, sim_world: &mut ee_sim::World) -> u32 {
-        let p = self.worker();
-        let mut scope = WorldScope::outputs(sim_world);
-        scope.owner = Some(p.owner);
-        out_of_synch_checksum(p, dump, flags, PhysicsFrame::for_scope(&scope), sim_world)
     }
 }
 

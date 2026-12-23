@@ -7,7 +7,7 @@
 
 #![allow(clippy::unnecessary_cast)] // c_long and c_ulong are 32 bits on Windows, 64 on LP64
 
-use crate::ids::PlayerHandle;
+use crate::ids::{PlayerHandle, TechNodeId};
 use std::thread::{self, ThreadId};
 
 use crate::units::player::{Player, PlayerHost, PlayerQuery, Rejection};
@@ -151,13 +151,13 @@ pub struct Balance {
     technology: Option<i32>,
 }
 
-pub(super) fn technology_id(world: &crate::World, node: u64) -> i32 {
-    crate::ids::TechNodeId::from_raw(node).and_then(|id| world.tech().node_data(id)).map_or(-1, |data| data.fields.mID)
+pub(super) fn technology_id(world: &crate::World, node: Option<TechNodeId>) -> i32 {
+    node.and_then(|id| world.tech().node_data(id)).map_or(-1, |data| data.fields.mID)
 }
 
 /// Payments and refunds record the technology *after* settlement. Its ID
 /// comes from the same snapshot as the installed player's final stock.
-struct Receipt(Option<u64>);
+struct Receipt(Option<Option<TechNodeId>>);
 impl PlayerQuery for Receipt {
     type Output = Balance;
     fn read(self, world: &crate::World, player: Option<crate::ids::PlayerHandle>) -> Balance {
@@ -183,11 +183,11 @@ pub trait EconHost {
     fn capturing(&mut self, sim_world: &crate::World) -> bool;
     fn commit(&mut self, record: &[i32]);
     #[cfg(test)]
-    fn node_id(&mut self, node: u64) -> i32;
+    fn node_id(&mut self, node: Option<TechNodeId>) -> i32;
     /// a `ByteText`'s `GetLength()`
     fn reason_text(&mut self, text: &mut ByteText, reason: Option<Rejection>) -> i32;
     /// the player's id, resources 2..6 and population
-    fn player_record(&mut self, payment: Option<u64>, sim_world: &crate::World) -> Balance;
+    fn player_record(&mut self, payment: Option<Option<TechNodeId>>, sim_world: &crate::World) -> Balance;
 }
 
 /// Each decision borrows the same player and capture owner. Only the outermost
@@ -201,7 +201,7 @@ impl<H: PlayerHost + ?Sized, E: EconHost + ?Sized> Economy<'_, '_, H, E> {
     pub fn can_afford(
         self,
         owner: &dyn crate::world::game_hooks::GameWorld,
-        node: u64,
+        node: Option<TechNodeId>,
         order: (i32, i32),
         sim_world: &crate::World,
     ) -> bool {
@@ -222,7 +222,7 @@ impl<H: PlayerHost + ?Sized, E: EconHost + ?Sized> Economy<'_, '_, H, E> {
         s.finish(Trace::Afford, &[id, ty, count], ok, sim_world)
     }
     #[cfg(test)]
-    pub fn pay(self, node: u64, ty: i32, fraction: f32, sim_world: &mut crate::World) {
+    pub fn pay(self, node: Option<TechNodeId>, ty: i32, fraction: f32, sim_world: &mut crate::World) {
         let s = Decision::new(self.e, sim_world);
         self.p.pay(node, ty, fraction, sim_world);
         s.record(Trace::Pay, &[ty, fraction.to_bits() as i32], 0, None, Some(node), sim_world);
@@ -236,7 +236,7 @@ impl<H: PlayerHost + ?Sized, E: EconHost + ?Sized> Economy<'_, '_, H, E> {
     pub fn refund(
         self,
         owner: &dyn crate::world::game_hooks::GameWorld,
-        node: u64,
+        node: Option<TechNodeId>,
         ty: i32,
         fraction: f32,
         sim_world: &mut crate::World,
@@ -360,7 +360,7 @@ impl<E: EconHost + ?Sized> Decision<'_, E> {
         args: &[i32],
         result: i32,
         text: Option<&mut ByteText>,
-        payment: Option<u64>,
+        payment: Option<Option<TechNodeId>>,
         sim_world: &crate::World,
     ) {
         if !self.outer {
@@ -377,7 +377,7 @@ impl<E: EconHost + ?Sized> Decision<'_, E> {
         args: &[i32],
         result: i32,
         text: Option<&mut ByteText>,
-        payment: Option<u64>,
+        payment: Option<Option<TechNodeId>>,
         sim_world: &crate::World,
     ) {
         let Balance { player, caps, population, technology } = self.host.player_record(payment, sim_world);
@@ -456,7 +456,7 @@ pub mod game {
             }
             text.char_count() as i32
         }
-        fn player_record(&mut self, payment: Option<u64>, sim_world: &crate::World) -> Balance {
+        fn player_record(&mut self, payment: Option<Option<TechNodeId>>, sim_world: &crate::World) -> Balance {
             match &self.source {
                 // Apply and Advance can call back into the game before the receipt.
                 BalanceSource::Live(_owner, player) => Receipt(payment).read(sim_world, *player),
@@ -514,12 +514,11 @@ pub mod game {
     pub(crate) fn refund_in(
         world: &mut crate::World,
         player: Option<PlayerHandle>,
-        technology: Option<crate::ids::TechNodeId>,
+        node: Option<TechNodeId>,
         kind: i32,
         fraction: f32,
     ) {
         let Some(player) = player else { return };
-        let node = technology.map_or(0, crate::ids::TechNodeId::to_raw);
         crate::units::player::PlayerEdit { world, player }.refund_technology(node, kind, fraction);
         let mut host = borrowed_host(world, Some(player));
         Decision::new(&mut host, world).record(
@@ -546,8 +545,14 @@ pub mod game {
 
     /// No economy call or callback occurs inside settlement. Like refund,
     /// record the technology and final balances after all ledger entries.
-    pub(crate) fn pay_in(world: &mut crate::World, player: PlayerHandle, node: u64, unit_type: i32, fraction: f32) {
-        if node != 0 {
+    pub(crate) fn pay_in(
+        world: &mut crate::World,
+        player: PlayerHandle,
+        node: Option<TechNodeId>,
+        unit_type: i32,
+        fraction: f32,
+    ) {
+        if node.is_some() {
             crate::units::player::PlayerEdit { world, player }.pay_technology(node, unit_type, fraction);
         }
         let mut host = borrowed_host(world, Some(player));
@@ -699,7 +704,6 @@ pub mod game {
         let AffordQuery { node, unit_type, count } = query;
         let mut host = borrowed_host(world, player);
         let decision = Decision::new(&mut host, world);
-        let node = node.map_or(0, crate::ids::TechNodeId::to_raw);
         let quote = crate::units::player::AffordQuote { node, unit_class: unit_type, count };
         let (id, ok) = if player.is_none() { (-1, false) } else { quote.read(world, player) };
         decision.finish(Trace::Afford, &[id, unit_type, count], ok, world)

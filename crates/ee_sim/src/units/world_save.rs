@@ -1706,7 +1706,7 @@ impl GhostInit {
             return None;
         }
         let player = *view.rts().get().mPlayers.get(ghost.player as usize)?;
-        Self::new(*ghost, Some(class), PlayerHandle::from_raw(player))
+        Self::new(*ghost, Some(class), player)
     }
 
     pub(super) fn new(

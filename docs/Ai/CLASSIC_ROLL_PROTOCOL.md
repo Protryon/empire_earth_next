@@ -113,9 +113,11 @@ and keep normal gameplay randomness unchanged.
 The historical cases are deliberate stress tests with today's scripts.
 Compare offsets 0, 1, 5 and 10. A different opening from the original
 study can remove the trigger. Keep these results separate.
+See the [rematches](CLASSIC_ROLL_RETESTS.md) and the
+[development decisions](CLASSIC_ROLL_DEVELOPMENT.md).
 
-Use seeds 1217–1224 with offsets 0, 5 and 10 for the first fresh
-screen. Test P1 on seeds with remainder 0 or 1 modulo four, P2
+Use seeds 1217–1224 with offsets 0, 5 and 10 for the
+[first fresh screen](CLASSIC_ROLL_SCREEN.md). Test P1 on seeds with remainder 0 or 1 modulo four, P2
 otherwise. Use 1225–1240 with 0, 1, 5 and 10 for the next independent
 comparison. Reserve 1241–1256 for a frozen candidate and further
 consecutive blocks for additional tests. Use a second seat check for

@@ -296,7 +296,7 @@ mod tests {
         let mut world = crate::World::new();
         let mut header = crate::world::view_tests::FakeWorld::default();
         let mut map = Box::new(crate::world::Map::new(1.0));
-        header.rts.mMap = world.name_map(&mut map).raw();
+        header.rts.mMap = Some(world.name_map(&mut map));
         world.install_map(map);
         crate::world::game_hooks::GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
         let token = WorldRead::for_outputs(&world);
@@ -316,12 +316,12 @@ mod tests {
         let mut world = crate::World::new();
         let mut old = Box::new(crate::world::Map::new(1.0));
         let mut active = Box::new(crate::world::Map::new(2.0));
-        let old_ptr = world.name_map(&mut old).raw();
-        let active_ptr = world.name_map(&mut active).raw();
+        let old_ptr = world.name_map(&mut old);
+        let active_ptr = world.name_map(&mut active);
         world.install_map(old);
         world.install_map(active);
         assert!(published_map(None, world.map().unwrap()).is_none());
-        for (published, expect_sight) in [(0, false), (old_ptr, false), (active_ptr, true)] {
+        for (published, expect_sight) in [(None, false), (Some(old_ptr), false), (Some(active_ptr), true)] {
             header.rts.mMap = published;
             let map = published_map(Some(WorldView::fixture(&header)), world.map().unwrap());
             assert_eq!(map.is_some(), expect_sight);

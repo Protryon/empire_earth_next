@@ -3,10 +3,10 @@
 //!
 //! Built on the CPU each frame and tested without a device; drawn by [`super::world2d_pass::World2dPass`].
 
+use crate::gestate::CompareFunction;
 use glam::{Vec2, Vec4};
 
 use super::frame::{Rect, Rgba};
-use super::models::Compare;
 use super::textures::TextureId;
 
 /// Line endpoint nudge (the original's `kLineOffset`).
@@ -69,7 +69,7 @@ pub struct World2dLine {
     pub blended: bool,
     /// The alpha test the line's fragments meet (the scene's, for an effect's line): the test and its reference
     /// (0..255) against the fragment's alpha (0..255, rounded), as the classic device's alpha test. None: no test.
-    pub alpha_test: Option<(Compare, f32)>,
+    pub alpha_test: Option<(CompareFunction, f32)>,
 }
 
 impl World2dLine {
@@ -81,12 +81,12 @@ impl World2dLine {
         let (a0, a1) = (self.start_color.a * 255.0, self.end_color.a * 255.0);
         // `round(a) OP reference` as a bound on the unrounded alpha: kept where `a >= bound` (above) or `a < bound`
         let (bound, above) = match test {
-            Compare::Always | Compare::NotEqual => return Some(*self),
-            Compare::Never | Compare::Equal => return None,
-            Compare::Greater => (reference + 0.5, true),
-            Compare::GreaterEqual => (reference - 0.5, true),
-            Compare::Less => (reference - 0.5, false),
-            Compare::LessEqual => (reference + 0.5, false),
+            CompareFunction::Always | CompareFunction::NotEqual => return Some(*self),
+            CompareFunction::Never | CompareFunction::Equal => return None,
+            CompareFunction::Greater => (reference + 0.5, true),
+            CompareFunction::GreaterEqual => (reference - 0.5, true),
+            CompareFunction::Less => (reference - 0.5, false),
+            CompareFunction::LessEqual => (reference + 0.5, false),
         };
         let keeps = |a: f32| if above { a >= bound } else { a < bound };
         match (keeps(a0), keeps(a1)) {
@@ -231,7 +231,7 @@ impl World2dDraws {
         start: [f32; 2],
         end: [f32; 2],
         opacity: (f32, f32),
-        alpha_test: Option<(Compare, f32)>,
+        alpha_test: Option<(CompareFunction, f32)>,
     ) {
         self.lines.push(World2dLine {
             start,

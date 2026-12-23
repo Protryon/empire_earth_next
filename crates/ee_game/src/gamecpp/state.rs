@@ -104,7 +104,7 @@ fn add_archive(archive: crate::menu::file_archive::ArchiveKey, file: FileHandle,
 pub(crate) fn initialize(sim_world: &mut ee_sim::World) {
     let staged = &mut sim_world.staged_game.fields;
     staged.mGameSpeed = 1.0;
-    staged.mMap = 0;
+    staged.mMap = None;
     staged.mZoom = 1.0;
     staged.mScenarioManager = 0;
     staged.mEnvironmentManager = None;
@@ -135,7 +135,7 @@ pub(crate) fn initialize(sim_world: &mut ee_sim::World) {
 /// EEGameState::Reset: the map, the managers and the player list forgotten (not deleted).
 pub(crate) fn reset(sim_world: &mut ee_sim::World) {
     let staged = &mut sim_world.staged_game.fields;
-    staged.mMap = 0;
+    staged.mMap = None;
     staged.mScenarioManager = 0;
     staged.mEnvironmentManager = None;
     staged.mEffectManager = 0;
@@ -146,8 +146,10 @@ pub(crate) fn reset(sim_world: &mut ee_sim::World) {
 /// EEGameState::Clear: the map, the scenario, effect, calamity and weather managers and every player deleted, then
 /// the state's defaults (Init) and Reset.
 pub(crate) fn clear(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) {
-    super::app_direct_ops::st_delete_map(owner, sim_world.staged_game.fields.mMap as P, sim_world);
-    sim_world.staged_game.fields.mMap = 0;
+    if let Some(map) = sim_world.staged_game.fields.mMap {
+        super::app_direct_ops::st_delete_map(owner, map, sim_world);
+    }
+    sim_world.staged_game.fields.mMap = None;
     super::app_direct_ops::st_delete_scenario(sim_world.staged_game.fields.mScenarioManager as P, sim_world);
     sim_world.staged_game.fields.mScenarioManager = 0;
     super::app_direct_ops::st_delete_effects(sim_world.staged_game.fields.mEffectManager as P, sim_world);
@@ -186,7 +188,7 @@ pub fn ee_gamecpp_state_repair_restorables(owner: &crate::sim_world::WorldCell, 
             Restorable::Effects(m) => {
                 // a loaded EEEffectManager: its one member, mRust, at offset 0 (no vtable)
                 if let Some(rust) = super::fx_world::manager_in(m as usize) {
-                    rust.repair(&ee_sim::world::WorldRead::for_outputs(sim_world), sim_world);
+                    let _ = rust.repair(&ee_sim::world::WorldRead::for_outputs(sim_world), sim_world);
                 }
             }
             Restorable::Environment(m) => {
@@ -590,7 +592,7 @@ fn create_new(owner: &'static crate::sim_world::WorldCell, opt: P, l: &Locals, s
         terrain,
         sim_world,
     );
-    sim_world.staged_game.fields.mMap = map;
+    sim_world.staged_game.fields.mMap = Some(map);
     let middle = 0.5f32 + ((width + height) as u32) as f32 * 0.5f32;
     sim_world.staged_game.fields.mMapCenter = Ge3DPoint::new(middle, middle, 0.0);
     sim_world.staged_game.fields.mScenarioManager = super::new_scenario_manager(owner, sim_world);
@@ -626,7 +628,7 @@ fn create_new(owner: &'static crate::sim_world::WorldCell, opt: P, l: &Locals, s
         let interface = super::records::user_interface();
         sim_world.staged_game.fields.mRandomSeed = interface.seed() as i64 as i32;
         let mut place = [0.0f32; 3];
-        let (seed, map) = (sim_world.staged_game.fields.mRandomSeed, sim_world.staged_game.fields.mMap as P);
+        let seed = sim_world.staged_game.fields.mRandomSeed;
         let generator = super::wstr::c_string(opt + super::global_objects::OPT_MAP_TYPE);
         let catalog = interface.generators.clone();
         drop(interface);
@@ -792,16 +794,19 @@ mod tests {
         let (mut first, mut second) = (ee_sim::World::new(), ee_sim::World::new());
         for world in [&mut first, &mut second] {
             initialize(world);
-            world.staged_game.fields.mMap = 5;
+            world.staged_game.fields.mMap = ee_sim::ids::MapHandle::from_raw(5);
             world.staged_game.fields.mGameSpeed = 2.0;
             world.staged_game.checksum.push(b"one", 7);
         }
         // The start takes the objects over. What it read of the numbers stays until the next game.
         reset(&mut first);
-        assert_eq!((first.staged_game.fields.mMap, first.staged_game.fields.mGameSpeed), (0, 2.0));
+        assert_eq!((first.staged_game.fields.mMap, first.staged_game.fields.mGameSpeed), (None, 2.0));
         initialize(&mut first);
         assert_eq!((first.staged_game.fields.mGameSpeed, first.staged_game.checksum.total()), (1.0, 0));
-        assert_eq!((second.staged_game.fields.mMap, second.staged_game.checksum.total()), (5, 7));
+        assert_eq!(
+            (second.staged_game.fields.mMap, second.staged_game.checksum.total()),
+            (ee_sim::ids::MapHandle::from_raw(5), 7)
+        );
     }
 
     #[test]

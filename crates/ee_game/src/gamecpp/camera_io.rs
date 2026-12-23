@@ -19,9 +19,7 @@ use crate::app::camera::{
 };
 
 use super::records::UnitKey;
-use ee_sim::ids::UnitHandle;
-
-use super::P;
+use ee_sim::ids::{HandleKey, MapHandle, UnitHandle};
 
 /// The tile coordinate of a unit off the map.
 const OFF_MAP: i32 = -10000;
@@ -352,7 +350,7 @@ pub fn switches(free: bool, far_rear: bool, cinematic: bool, orthographic: bool,
 
 /// Direct Rust [`CameraHost`] implementation for the world's `EECameraControl`.
 pub(crate) struct CameraIoHost<'a> {
-    map: P,
+    map: Option<MapHandle>,
     owner: &'a dyn ee_sim::world::game_hooks::GameWorld,
     targets: &'a GameCamera,
     #[cfg(test)]
@@ -367,7 +365,7 @@ impl<'a> CameraIoHost<'a> {
         targets: &'a GameCamera,
     ) -> Self {
         Self {
-            map: sim_world.rts_record.mMap as P,
+            map: sim_world.rts_record.mMap,
             owner,
             targets,
             #[cfg(test)]
@@ -629,7 +627,7 @@ impl CameraHost for CameraIoHost<'_> {
             super::records::with_settings(|s| s.mB5C6), // gFarRearClipping
             sim_world.world_record.mInCinematic,
             super::orthographic(),
-            self.map != 0,
+            self.map.is_some(),
         )
     }
     fn world_transformation(&mut self, sim_world: &ee_sim::World) -> GeTransformation {
@@ -656,8 +654,8 @@ impl CameraHost for CameraIoHost<'_> {
         super::map::screen_line(ee_base::math::types::Ge2DPoint { x, y })
     }
     fn location_on_line(&mut self, line: &Ge3DLine, sim_world: &ee_sim::World) -> Option<Ge3DPoint> {
-        let (tile, point) = super::map_more::location_on_line(self.map as usize, line, true, sim_world);
-        point.filter(|_| tile != 0)
+        let (tile, point) = super::map_more::location_on_line(self.map, line, true, sim_world);
+        point.filter(|_| tile.is_some())
     }
     fn viewport(&mut self) -> (f32, f32, f32) {
         let x = super::rast::game_viewport().x_center;
@@ -691,7 +689,13 @@ pub(super) fn add_key(owner: &crate::sim_world::WorldCell, key: EeAppCameraKey) 
 }
 
 /// `gWorld.GetMap()->mTerrainMesh->GetIsValidTile` (`tile`) or `GetIsValidPoint` at the floored coordinates.
-pub(crate) fn mesh_valid(map: P, x: f32, y: f32, tile: bool, sim_world: &ee_sim::World) -> bool {
+pub(crate) fn mesh_valid(
+    map: impl HandleKey<MapHandle>,
+    x: f32,
+    y: f32,
+    tile: bool,
+    sim_world: &ee_sim::World,
+) -> bool {
     let (tx, ty) = (ee_base::math::um::floor_unsigned(x) as u32, ee_base::math::um::floor_unsigned(y) as u32);
     crate::rts::map::read_terrain(
         map,
@@ -901,13 +905,15 @@ mod reading_tests {
             assert_eq!(verified, handle);
             *counts.borrow_mut().entry((id, handle)).or_default() += if is_ref { 1 } else { -1 };
             if !is_ref && id == shared_id && !switched.replace(true) {
-                let mut nested_host = CameraIoHost { map: 0, owner: first_owner, targets: &first_camera, refs: None };
+                let mut nested_host =
+                    CameraIoHost { map: None, owner: first_owner, targets: &first_camera, refs: None };
                 // Re-entering clear_unit_a during dereference must not release shared_id twice.
                 assert_eq!(nested_host.unit(EE_APP_CAMERA_UNIT_A, sim_world), EE_APP_CAMERA_NO_UNIT);
                 camera::clear_unit_a(&mut nested_host, sim_world);
             }
         };
-        let mut first_host = CameraIoHost { map: 0, owner: first_owner, targets: &first_camera, refs: Some(&callback) };
+        let mut first_host =
+            CameraIoHost { map: None, owner: first_owner, targets: &first_camera, refs: Some(&callback) };
 
         second_host.set_unit(EE_APP_CAMERA_UNIT_A, shared_id);
         assert_eq!(

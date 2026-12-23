@@ -540,17 +540,13 @@ pub fn gv_speed_step() -> f32 {
 
 /// `gWorldTable.GetFloatValue(kWorldGameSpeedRange)`.
 pub fn gv_speed_low() -> f32 {
-    world_entry(ee_data::world_constants::EEWorldConstant::kWorldGameSpeedRange).mFloatValue
+    ee_sim::netmsg::bodies::GameSpeed::range(&crate::gamecpp::database::data())[0]
 }
 
 /// The in-game speed's highest: the rules' last speed (the lobby's list's last entry), else the world table's
 /// `GetFloatValue2(kWorldGameSpeedRange)`. The rules extend past the retail 2.5 once a faster speed is added.
 pub fn gv_speed_high() -> f32 {
-    let data = crate::gamecpp::database::data();
-    data.rules.game_options.speeds.last().map_or_else(
-        || data.entry(ee_data::world_constants::EEWorldConstant::kWorldGameSpeedRange as u32).mFloatValue2,
-        |s| data.rule_float(&s.factor),
-    )
+    ee_sim::netmsg::bodies::GameSpeed::range(&crate::gamecpp::database::data())[1]
 }
 
 /// `gWorld.mGameOptions.GetLockSpeed()`.

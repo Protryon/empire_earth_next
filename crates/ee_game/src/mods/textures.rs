@@ -12,7 +12,6 @@ use std::sync::{Arc, Weak};
 use crate::gamecpp::texture_layers::texture_for;
 use ee_data::traits::Retexture;
 use ee_render::gfx::effect_reads::Gobj;
-use ee_render::gfx::raster::EeGfxTextureLoad;
 use ee_render::renderer::textures::{AnimatedTextureId, TextureLibrary};
 use ee_sim::ids::PlayerId;
 use ee_sim::World;
@@ -114,10 +113,9 @@ fn loaded(
     }
     read.textures.insert(name.to_string(), None);
     let (library, name) = (library.clone(), name.to_string());
-    let load = crate::gamecpp::global_objects::with_settings(|p| EeGfxTextureLoad {
-        pixel_depth: p.mTextureBitDepth as u32,
-        mip_levels_to_drop: p.mMIPLevelsToDrop as u32,
-        ..ee_render::gfx::gobj_media::object_texture_load(p.mTrilinearFilter, has_alpha, mip_maps, mip_bias)
+    let load = crate::gamecpp::global_objects::with_settings(|p| {
+        let detail = (p.mTextureBitDepth as u32, p.mMIPLevelsToDrop);
+        ee_render::gfx::gobj_media::object_texture_load(detail, has_alpha, mip_maps, mip_bias)
     });
     let started = std::thread::Builder::new().name("mods' textures".into()).spawn(move || {
         let texture = crate::gamecpp::ro_models::load_animated(&library, &name, &load);

@@ -82,7 +82,7 @@ pub(crate) fn build_chunks(owner: &crate::sim_world::WorldCell, sim_world: &ee_s
     vec![
         SaveChunk::Checksum(checksum),
         SaveChunk::Seed(ui.seed()),
-        SavedObject::Map(super::map::map_in(sim_world)).borrowed(ui.owner),
+        SavedObject::Map(super::map::map_in(sim_world).expect("a saved game has a map")).borrowed(ui.owner),
         SaveChunk::Camera(camera),
         SavedObject::Scenario(fields.mScenarioManager as P).borrowed(ui.owner),
         SavedObject::Effects(fields.mEffectManager as P).borrowed(ui.owner),
@@ -904,11 +904,7 @@ fn restore_persistents(
     }
     let staged = sim_world.staged_game.fields;
     if let Some(types) = tile_types {
-        super::persist_world::install_tile_types(
-            sim_world,
-            ee_sim::ids::MapHandle::from_raw(staged.mMap as usize),
-            types,
-        );
+        super::persist_world::install_tile_types(sim_world, staged.mMap, types);
     }
     if let Some(weather) = staged.mEnvironmentManager {
         super::weather::restore_geometry(owner, weather, staged.mEffectManager, sim_world);
@@ -924,9 +920,10 @@ fn restore_object(
 ) {
     match chunk.object {
         SavedObject::Map(object) => {
-            let old = sim_world.staged_game.fields.mMap as P;
-            super::app_direct_ops::st_delete_map(owner, old, sim_world);
-            sim_world.staged_game.fields.mMap = object;
+            if let Some(old) = sim_world.staged_game.fields.mMap {
+                super::app_direct_ops::st_delete_map(owner, old, sim_world);
+            }
+            sim_world.staged_game.fields.mMap = Some(object);
         }
         SavedObject::Scenario(object) => set_scenario(object, sim_world),
         SavedObject::Effects(object) => {
@@ -959,10 +956,7 @@ fn restore_object(
 
 /// `EEGameState::SetDefaultMapCenter`: the camera centred on the middle of the map, if there is one.
 fn default_map_center(sim_world: &mut ee_sim::World) {
-    let map = sim_world.staged_game.fields.mMap as P;
-    if map == 0 {
-        return;
-    }
+    let Some(map) = sim_world.staged_game.fields.mMap else { return };
     let mut center = {
         // SAFETY: the live map's record
         let r = super::map::rts(map, sim_world);

@@ -8,6 +8,7 @@
 //! Drawn only (the renderer's thread).
 
 use crate::gestate::{BlendFactor, CompareFunction, CullMode, ZBufferMode};
+use crate::renderer::scene_state::ShadingSource;
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 use ee_sim::geom::model_handle::ModelHandle;
@@ -28,6 +29,9 @@ use crate::gfx::units::{
     screen_point, selection_ring, unit_bar, unit_bar_point, EeGfxBarRects, EeGfxBarSizes, EeGfxPlacementLine,
 };
 use crate::renderer::built_models::ModelCounts;
+use crate::renderer::models::AddressMode;
+use crate::renderer::texture_files::TextureRequest;
+use crate::renderer::textures::TextureStage;
 use crate::renderer::world2d::BarSlot;
 
 const fn c(red: f32, green: f32, blue: f32) -> EeGfxColor {
@@ -57,8 +61,6 @@ const OBJECT_TURN: f32 = 0.7853982;
 const CATEGORY_AMBIENT: i32 = 0;
 const CATEGORY_RESOURCE: i32 = 1;
 /// `kMipFilterNone`; `kAddressingWrap`.
-const MIP_FILTER_NONE: u32 = 0;
-const ADDRESSING_WRAP: u32 = 2;
 /// A line batch's size (`sLines`, `new GELine[0x40]`) and the most edges a placement has.
 const LINE_BATCH: usize = 0x40;
 const PLACEMENT_LINES: usize = 320;
@@ -186,13 +188,13 @@ pub struct EeGfxUnitsScene<'a> {
     pub objects0: &'a [u32],
     pub objects1: &'a [u32],
     pub selected_objects: &'a [u32],
-    /// `mSelectedUnit`, `mSelectedObject` (-1: none)
-    pub selected_unit: i32,
-    pub selected_object: i32,
+    /// `mSelectedUnit`, `mSelectedObject` (none: no bars)
+    pub selected_unit: Option<usize>,
+    pub selected_object: Option<usize>,
     /// `mGhostRecords`
     pub ghosts: &'a [EeGfxGhostRecord<'a>],
-    /// the unit with the debug label (`gU529044`; -1: none) and that label (`gU529030`, without NUL)
-    pub debug_unit: i32,
+    /// the unit with the debug label (`gU529044`) and that label (`gU529030`, without NUL)
+    pub debug_unit: Option<usize>,
     pub debug_text: &'a [u8],
     /// the effects of render queue 3, batched per texture (`DrawPass5`), in the held graphics system
     pub draw_effects: &'a dyn Fn(&mut System),
@@ -232,18 +234,13 @@ fn vertex(set: u32) -> EeGfxMeshVertex {
 /// `LoadMedia` (0x516a97) but the rhombi and the line batch (the C++'s): the line texture, the command textures, the
 /// selection and area-effect textures, the area-effect ring and the three selection rings at `detail`.
 pub fn load_media(x: &mut DrawList, detail: i32) {
+    let load = EeGfxTextureLoad::effect(AddressMode::Wrap);
     let dotted = EeGfxTextureLoad {
-        has_alpha: false,
-        mip_maps: false,
-        min_filter: 0,
-        mag_filter: 0,
-        mip_filter: MIP_FILTER_NONE,
-        mip_bias: 0.0,
-        ..EeGfxTextureLoad::effect(ADDRESSING_WRAP)
+        request: TextureRequest { has_alpha: false, mip_maps: false, ..load.request },
+        stage: TextureStage { mip_map_bias: 0.0, ..load.stage },
     };
     let texture = x.load_texture("textures\\DottedLine", &dotted);
     set_texture(x, LINE_TEXTURE, texture);
-    let load = EeGfxTextureLoad::effect(ADDRESSING_WRAP);
     let texture = x.load_texture("textures\\UnitCommandConfirmation", &load);
     set_texture(x, COMMAND0, texture);
     let texture = x.load_texture("textures\\PathCommandConfirmation", &load);
@@ -254,7 +251,6 @@ pub fn load_media(x: &mut DrawList, detail: i32) {
     let area = x.load_texture("textures\\UnitAreaEffectCircle", &load);
     set_texture(x, SELECTION_TEXTURE, selection);
     set_texture(x, AREA_TEXTURE, area);
-    debug_assert_eq!(load.alpha_mode, crate::gestate::StageOperation::Modulate);
     let ring = x.create_model(ModelCounts { polygons: 0xa, vertices: 0x1a }, "area effect", 1);
     let r = area_effect_ring();
     let vertices: Vec<_> = (0..0x1a)
@@ -499,20 +495,20 @@ fn fog_band(
     u: &EeGfxRenderUnit,
     color: EeGfxColor,
     scale: f32,
-) -> (u32, crate::gfx::raster::EeGfxFogAttributes) {
+) -> (bool, crate::gfx::raster::EeGfxFogAttributes) {
     let fog = x.get_fog();
     let attributes = x.get_fog_attributes();
     let center = u.transformation.apply_point(u.center);
     let camera = s.viewport().camera_inverse.apply_point(center);
     let start = camera.y - FOG_DEPTH * scale;
     let end = FOG_DEPTH + start;
-    x.set_fog(1);
+    x.set_fog(true);
     x.set_fog_color(color);
     x.set_fog_range(start, end);
     (fog, attributes)
 }
 
-fn restore_fog(x: &mut DrawList, saved: (u32, crate::gfx::raster::EeGfxFogAttributes)) {
+fn restore_fog(x: &mut DrawList, saved: (bool, crate::gfx::raster::EeGfxFogAttributes)) {
     x.set_fog(saved.0);
     x.set_fog_attributes(&saved.1);
 }
@@ -604,7 +600,7 @@ fn draw_placement(x: &mut DrawList, s: &EeGfxUnitsScene, g: &EeGfxGhostRecord) {
     let mut u = g.unit.clone();
     u.opacity = 1.0;
     if u.scale != 0.0 {
-        x.set_shading_source(0);
+        x.set_shading_source(ShadingSource::Material);
         x.lighting(EeGfxLighting::Unit);
         if g.can_place {
             draw_unit_model(x, s, &u);
@@ -619,7 +615,7 @@ fn draw_placement(x: &mut DrawList, s: &EeGfxUnitsScene, g: &EeGfxGhostRecord) {
     }
     x.lighting(EeGfxLighting::White);
     x.lighting(EeGfxLighting::FogOff);
-    x.set_shading_source(1);
+    x.set_shading_source(ShadingSource::Vertex);
     x.depth_range(0.0, 0.0);
     x.set_zbuffer(ZBufferMode::TestOnly);
     x.set_zcompare(CompareFunction::Less);
@@ -749,11 +745,11 @@ fn draw_bars(x: &mut DrawList, s: &EeGfxUnitsScene, l: &Lists) {
     for &i in l.selected_objects {
         draw_object_bars(x, s, &sizes, &l.objects[i as usize]);
     }
-    if s.selected_unit >= 0 {
-        draw_unit_bars(x, s, &sizes, &l.units[s.selected_unit as usize]);
+    if let Some(i) = s.selected_unit {
+        draw_unit_bars(x, s, &sizes, &l.units[i]);
     }
-    if s.selected_object >= 0 {
-        draw_object_bars(x, s, &sizes, &l.objects[s.selected_object as usize]);
+    if let Some(i) = s.selected_object {
+        draw_object_bars(x, s, &sizes, &l.objects[i]);
     }
 }
 
@@ -778,7 +774,7 @@ pub fn render_scene(
             d.depth_range(0.0, 0.0);
             d.set_zbuffer(ZBufferMode::TestOnly);
             d.set_zcompare(CompareFunction::Less);
-            d.set_shading_source(1);
+            d.set_shading_source(ShadingSource::Vertex);
             draw_object_selection(d, &l);
             draw_selection(d, &l, s.collision_spheres);
             draw_rings(d, &l, s.camera_yaw);
@@ -786,7 +782,7 @@ pub fn render_scene(
             d.set_zbuffer(ZBufferMode::TestAndWrite);
             d.set_zcompare(CompareFunction::LessEqual);
         }
-        d.set_shading_source(0);
+        d.set_shading_source(ShadingSource::Material);
         d.lighting(EeGfxLighting::SceneFog);
     });
     // the models, recorded into the models' pass
@@ -805,7 +801,7 @@ pub fn render_scene(
             draw_placement(d, s, g);
         }
         if !s.cinematic {
-            d.set_shading_source(1);
+            d.set_shading_source(ShadingSource::Vertex);
             draw_selection_rings(d, &l);
             d.depth_range(0.0, 0.0);
             d.set_zbuffer(ZBufferMode::TestOnly);
@@ -835,7 +831,7 @@ pub fn draw_labels(x: &mut DrawList, s: &EeGfxUnitsScene<'_>) {
                 continue;
             }
             (name, screen_point(&vp, s.orthographic, position(&u.transformation)))
-        } else if s.debug_unit == i as i32 {
+        } else if s.debug_unit == Some(i) {
             color = u.player_color;
             let p = label_point(&vp, s.orthographic, &u.transformation, u.bar, u.scale, u.health_bars.len() as u64);
             (s.debug_text, p)

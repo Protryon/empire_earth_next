@@ -5,8 +5,10 @@ use crate::gfx::effect_2d::{effect2d, effect2d_file};
 use crate::gfx::effect_2d_mock::Host;
 use crate::gfx::effect_file_mock::TypedFile;
 use crate::gfx::effect_state::SaveVersion;
+use crate::gfx::effect_state::Stop;
 use crate::gfx::effect_state::EE_GFX_EFFECT_KIND_CIRCULAR_ICONS;
 use crate::gfx::raster::LogRaster;
+use ee_base::fs::Error;
 
 fn facts() -> EeGfxGraphicFacts {
     EeGfxGraphicFacts {
@@ -41,7 +43,8 @@ fn create_takes_the_graphic_effects_values() {
         let mut h = Host::default();
         let mut x = LogRaster::default();
         // SAFETY: the record is live and only reached through this pointer during the call
-        x.drawn(EeGfxEffect3DOp::Create.draws(), |l| effect2d(EeGfxEffect3DOp::Create, &mut r, &facts(), &mut h, l));
+        let _ = x
+            .drawn(EeGfxEffect3DOp::Create.draws(), |l| effect2d(EeGfxEffect3DOp::Create, &mut r, &facts(), &mut h, l));
         let m = r.marching;
         assert_eq!((m.count, m.area_type, m.visible, r.bounding_radius), (4, 7, false, radius));
         assert_eq!(m.speed, 90.0f32 * (1.0 / 180.0) * 3.141_592_7);
@@ -58,10 +61,10 @@ fn step_lays_out_the_uncovered_icons_and_turns() {
     h.covered.push((12.0, 20.0));
     // SAFETY (each call): as above
     {
-        x.drawn(EeGfxEffect3DOp::Create.draws(), |l| effect2d(EeGfxEffect3DOp::Create, &mut r, &g, &mut h, l));
+        let _ = x.drawn(EeGfxEffect3DOp::Create.draws(), |l| effect2d(EeGfxEffect3DOp::Create, &mut r, &g, &mut h, l));
         assert_eq!(
             x.drawn(EeGfxEffect3DOp::Step.draws(), |l| effect2d(EeGfxEffect3DOp::Step, &mut r, &g, &mut h, l)),
-            0
+            Ok(())
         );
         assert!(r.marching.visible);
         assert_eq!(lists(&mut r).offsets.len(), 3);
@@ -74,19 +77,19 @@ fn step_lays_out_the_uncovered_icons_and_turns() {
         g.icon = IconFrame::Hidden;
         assert_eq!(
             x.drawn(EeGfxEffect3DOp::Step.draws(), |l| effect2d(EeGfxEffect3DOp::Step, &mut r, &g, &mut h, l)),
-            0
+            Ok(())
         );
         assert!(!r.marching.visible);
         assert_eq!(
             x.drawn(EeGfxEffect3DOp::Queue.draws(), |l| effect2d(EeGfxEffect3DOp::Queue, &mut r, &g, &mut h, l)),
-            10
+            Err(Stop::Unseen)
         );
         // ghost units show it again
         g.icon = IconFrame::Visible;
-        x.drawn(EeGfxEffect3DOp::Step.draws(), |l| effect2d(EeGfxEffect3DOp::Step, &mut r, &g, &mut h, l));
+        let _ = x.drawn(EeGfxEffect3DOp::Step.draws(), |l| effect2d(EeGfxEffect3DOp::Step, &mut r, &g, &mut h, l));
         assert_eq!(
             x.drawn(EeGfxEffect3DOp::Queue.draws(), |l| effect2d(EeGfxEffect3DOp::Queue, &mut r, &g, &mut h, l)),
-            0
+            Ok(())
         );
         let l = lists(&mut r);
         assert_eq!(l.shown, l.offsets);
@@ -100,8 +103,8 @@ fn step_lays_out_the_uncovered_icons_and_turns() {
     let g = EeGfxGraphicFacts { int_param3: 0, ..facts() };
     // SAFETY: as above
     {
-        x.drawn(EeGfxEffect3DOp::Create.draws(), |l| effect2d(EeGfxEffect3DOp::Create, &mut r, &g, &mut h, l));
-        x.drawn(EeGfxEffect3DOp::Step.draws(), |l| effect2d(EeGfxEffect3DOp::Step, &mut r, &g, &mut h, l));
+        let _ = x.drawn(EeGfxEffect3DOp::Create.draws(), |l| effect2d(EeGfxEffect3DOp::Create, &mut r, &g, &mut h, l));
+        let _ = x.drawn(EeGfxEffect3DOp::Step.draws(), |l| effect2d(EeGfxEffect3DOp::Step, &mut r, &g, &mut h, l));
         assert_eq!(lists(&mut r).offsets.len(), 4);
     }
     assert!(!h.calls.iter().any(|c| c.starts_with("area")));
@@ -117,13 +120,13 @@ fn a_land_building_is_tested_from_its_centre_and_a_retiring_icon_is_hidden() {
     let g = EeGfxGraphicFacts { int_param1: 1, ..facts() };
     // SAFETY (each call): as above
     {
-        x.drawn(EeGfxEffect3DOp::Create.draws(), |l| effect2d(EeGfxEffect3DOp::Create, &mut r, &g, &mut h, l));
-        x.drawn(EeGfxEffect3DOp::Step.draws(), |l| effect2d(EeGfxEffect3DOp::Step, &mut r, &g, &mut h, l));
+        let _ = x.drawn(EeGfxEffect3DOp::Create.draws(), |l| effect2d(EeGfxEffect3DOp::Create, &mut r, &g, &mut h, l));
+        let _ = x.drawn(EeGfxEffect3DOp::Step.draws(), |l| effect2d(EeGfxEffect3DOp::Step, &mut r, &g, &mut h, l));
         assert_eq!(h.calls.iter().find(|c| c.starts_with("area")).unwrap(), "area 7 13.5 21.5 3");
         let g = EeGfxGraphicFacts { icon: IconFrame::Retire, ..g };
         assert_eq!(
             x.drawn(EeGfxEffect3DOp::Step.draws(), |l| effect2d(EeGfxEffect3DOp::Step, &mut r, &g, &mut h, l)),
-            7
+            Err(Stop::Ended)
         );
     }
     assert!(!r.marching.visible);
@@ -133,8 +136,10 @@ fn a_land_building_is_tested_from_its_centre_and_a_retiring_icon_is_hidden() {
     let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_CIRCULAR_ICONS);
     // SAFETY: as above
     {
-        x.drawn(EeGfxEffect3DOp::Create.draws(), |l| effect2d(EeGfxEffect3DOp::Create, &mut r, &facts(), &mut h, l));
-        x.drawn(EeGfxEffect3DOp::Step.draws(), |l| effect2d(EeGfxEffect3DOp::Step, &mut r, &facts(), &mut h, l));
+        let _ = x
+            .drawn(EeGfxEffect3DOp::Create.draws(), |l| effect2d(EeGfxEffect3DOp::Create, &mut r, &facts(), &mut h, l));
+        let _ =
+            x.drawn(EeGfxEffect3DOp::Step.draws(), |l| effect2d(EeGfxEffect3DOp::Step, &mut r, &facts(), &mut h, l));
         assert!(lists(&mut r).offsets.is_empty());
     }
 }
@@ -149,18 +154,18 @@ fn draw_puts_each_icon_on_the_ground_fog_lit() {
             vec![Ge3DPoint { x: 1.0, y: 0.0, z: 0.0 }, Ge3DPoint { x: -5.0, y: 0.0, z: 0.0 }, Ge3DPoint::default()];
     }
     let mut h = Host::default();
-    let mut x = LogRaster { fog: 9, fog_value: 0.5, ..Default::default() };
+    let mut x = LogRaster { fog: true, fog_value: 0.5, ..Default::default() };
     let g = EeGfxGraphicFacts { has_object: true, alpha_ref: 0.25, ..facts() };
     // SAFETY: as above
     let res =
         x.drawn(EeGfxEffect3DOp::DrawPass6.draws(), |l| effect2d(EeGfxEffect3DOp::DrawPass6, &mut r, &g, &mut h, l));
-    assert_eq!(res, 0);
+    assert_eq!(res, Ok(()));
     assert_eq!(&x.calls[..4], ["alpharef 0.25", "zbuffer 2", "blend 1 0", "lighting White"]);
     // the off-map icon (x -4) is skipped; the size 0 draws at scale 1
     assert_eq!(x.calls.iter().filter(|c| c.starts_with("draw")).count(), 2);
     assert!(x.calls.contains(&"transform 2 2 2.05".to_string()));
     assert!(x.calls.contains(&"scale 1".to_string()));
-    assert_eq!(x.calls.last().unwrap(), "fog 9");
+    assert_eq!(x.calls.last().unwrap(), "fog 1");
 }
 
 #[test]
@@ -185,7 +190,7 @@ fn files_round_trip_and_a_failed_media_stops_the_load() {
         Err(Error::EndOfFile)
     );
     assert_eq!(back.marching.area_type, 0);
-    h.media = 4;
+    h.media = Some(Error::NotOpen);
     let mut f = TypedFile::default();
     assert_eq!(
         effect2d_file(EeGfxEffect3DOp::Load, &mut back, &mut f, SaveVersion::default(), &mut h),
