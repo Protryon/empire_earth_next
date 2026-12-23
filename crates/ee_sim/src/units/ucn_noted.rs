@@ -184,9 +184,9 @@ pub(super) fn can_unload_at(
 pub(crate) fn filter_loadable_list(
     world: &crate::World,
     class: Option<UnitClassHandle>,
-    units: &mut Vec<u64>,
+    units: &mut Vec<Option<UnitHandle>>,
     transport: Option<UnitHandle>,
-    rejected: &mut Vec<u64>,
+    rejected: &mut Vec<Option<UnitHandle>>,
 ) -> Note {
     let mut n = note(world, CaptureTag::FilterLoadable);
     filter_in(&mut n, world, class, units, transport, rejected);
@@ -223,9 +223,9 @@ fn filter_in(
     n: &mut Note,
     w: &crate::World,
     class: Option<UnitClassHandle>,
-    units: &mut Vec<u64>,
+    units: &mut Vec<Option<UnitHandle>>,
     transport: Option<UnitHandle>,
-    rejected: &mut Vec<u64>,
+    rejected: &mut Vec<Option<UnitHandle>>,
 ) {
     if n.is_on() {
         n.c(w, class).ul(w, units).u(w, transport).ul(w, rejected);
@@ -282,7 +282,7 @@ pub(super) fn boarding_location(
 pub(super) fn rendezvous_tiles(
     owner: &dyn GameWorld,
     UnitQueries { class, unit: transport }: UnitQueries,
-    units: &[u64],
+    units: &[UnitHandle],
     [mut carrier, mut passenger]: [[i32; 2]; 2],
     sim_world: &crate::World,
 ) -> [[i32; 2]; 2] {
@@ -643,7 +643,7 @@ pub(super) struct ResourceSearch<'a> {
     pub unit: Option<UnitHandle>,
     pub resource: Option<UnitHandle>,
     pub kind: u32,
-    pub taken: &'a [u64],
+    pub taken: &'a [UnitHandle],
     pub farms: bool,
 }
 
@@ -868,7 +868,7 @@ impl<'c, 'a> CitizenSearch<'c, 'a> {
                                 Some(order) => order.first(owner, taken, sim_world),
                                 None => taken.first().copied(),
                             };
-                            return (None, mine.and_then(UnitHandle::from_u64));
+                            return (None, mine);
                         }
                         if search.result.is_some() || cursor.fallback.is_none() {
                             return (search.result, None);
@@ -1012,7 +1012,7 @@ pub(super) fn wall_gate_fit(
     tile: [i32; 2],
     direction: i32,
     unit_type: u32,
-    units: &mut Vec<u64>,
+    units: &mut Vec<UnitHandle>,
     sim_world: &crate::World,
 ) -> bool {
     super::uu_cases::read_records_in(
@@ -1042,7 +1042,7 @@ pub(super) fn wall_gate_fit_in(
     tile: [i32; 2],
     direction: i32,
     unit_type: u32,
-    units: &mut Vec<u64>,
+    units: &mut Vec<UnitHandle>,
     sim_world: &crate::World,
 ) -> bool {
     let mut n = note(reader.0, CaptureTag::DoesWallGateFit);

@@ -62,6 +62,11 @@ impl Tile {
     /// The tile's handle, which names its installed map and its index. A tile of a map that was never installed has
     /// none.
     #[inline]
+    pub fn key(&self) -> Option<TileHandle> {
+        self.handle
+    }
+
+    /// [`Self::key`] as an integer, for the callers that still pass one.
     pub fn as_handle(&self) -> u64 {
         debug_assert!(self.handle.is_some(), "a tile has no handle before its map is installed");
         TileHandle::opt_u64(self.handle)

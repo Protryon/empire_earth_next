@@ -80,7 +80,7 @@ impl OptionsHost for FakeOptionsHost {
     fn restart(&mut self) {
         unreachable!("opening the options form cannot invoke restart");
     }
-    fn open_screen(&mut self, _id: u32, _world: &mut ee_sim::World) -> i32 {
+    fn open_screen(&mut self, _id: crate::iced_ui::ScreenId, _world: &mut ee_sim::World) -> i32 {
         unreachable!("opening the options form cannot invoke open_screen");
     }
     fn close_screen(&mut self, _world: &mut ee_sim::World) -> i32 {

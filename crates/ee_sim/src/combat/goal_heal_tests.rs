@@ -155,7 +155,7 @@ fn world() -> World {
             unit.rts.mUnitID = if id == 0x41 { 0x0200_0041 } else { 0x0200_0042 };
             let (key, handle) = world.units_mut().insert(unit, false);
             world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = (id == 0x41).then_some(key);
-            world.unit_ids.register(id, handle as usize);
+            world.unit_ids.register(id, crate::ids::UnitHandle::from_u64(handle));
             handle
         })
     }))

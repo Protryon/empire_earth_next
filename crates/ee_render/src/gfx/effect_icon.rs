@@ -8,6 +8,7 @@
 
 use crate::gestate::{BlendFactor, ZBufferMode};
 use crate::gfx::effect_kinds::EffectKind;
+use ee_base::fs::{FileIo, Result};
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 use ee_base::math::um;
@@ -15,7 +16,7 @@ use ee_base::math::um;
 use crate::gfx::draw_list::DrawList;
 use crate::gfx::effect_orbit::{copy_orbitals, keep_angles, update_orbitals};
 use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts, Effect3DHost};
-use crate::gfx::effect_state::{identity, load_point, save_point, EeGfxEffectRecord, EffectFile};
+use crate::gfx::effect_state::{identity, load_point, save_point, EeGfxEffectRecord};
 use crate::gfx::effects::EeGfxColor;
 use crate::gfx::lighting::EeGfxLighting;
 
@@ -24,9 +25,6 @@ pub const EE_GFX_EFFECT_KIND_ICON: EffectKind = EffectKind(2);
 pub const EE_GFX_EFFECT_KIND_GOAL: EffectKind = EffectKind(0x3c);
 /// The goal's label stands this high over its location.
 const GOAL_LABEL_HEIGHT: f32 = 1.2;
-
-/// `kErrorOK`.
-const OK: i32 = 0;
 
 /// `EEE3DIcon`'s state (and `EEE3DGoal`'s time left).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -174,36 +172,31 @@ pub fn icon_queue(r: &mut EeGfxEffectRecord, param8: f32, param9: f32, param10: 
 
 /// `EEE3DIcon::Load`'s own reads after `EEEffect3D::Load`'s: the age, the follow flag, a fixed icon's location (and
 /// `EEE3DGoal::Load`'s time left); the first error.
-pub fn load_icon<F: EffectFile>(r: &mut EeGfxEffectRecord, f: &mut F) -> i32 {
-    let goal = r.kind == EE_GFX_EFFECT_KIND_GOAL;
+pub fn load_icon<F: FileIo>(r: &mut EeGfxEffectRecord, f: &mut F) -> Result<()> {
     let i = &mut r.icon;
-    let mut res = f.read_f32(&mut i.age);
-    if res == OK {
-        res = f.read_bool(&mut i.follow_unit);
-        if res == OK && !i.follow_unit {
-            res = load_point(f, &mut i.location);
-        }
+    i.age = f.read_f32()?;
+    i.follow_unit = f.read_bool()?;
+    if !i.follow_unit {
+        i.location = load_point(f)?;
     }
-    if res == OK && goal {
-        res = f.read_u32(&mut i.time_left);
+    if r.kind == EE_GFX_EFFECT_KIND_GOAL {
+        i.time_left = f.read_u32()?;
     }
-    res
+    Ok(())
 }
 
 /// `EEE3DIcon::Save`'s own writes after `EEEffect3D::Save`'s.
-pub fn save_icon<F: EffectFile>(r: &EeGfxEffectRecord, f: &mut F) -> i32 {
+pub fn save_icon<F: FileIo>(r: &EeGfxEffectRecord, f: &mut F) -> Result<()> {
     let i = &r.icon;
-    let mut res = f.write_f32(i.age);
-    if res == OK {
-        res = f.write_bool(i.follow_unit);
-        if res == OK && !i.follow_unit {
-            res = save_point(f, &i.location);
-        }
+    f.write_f32(i.age)?;
+    f.write_bool(i.follow_unit)?;
+    if !i.follow_unit {
+        save_point(f, &i.location)?;
     }
-    if res == OK && r.kind == EE_GFX_EFFECT_KIND_GOAL {
-        res = f.write_u32(i.time_left);
+    if r.kind == EE_GFX_EFFECT_KIND_GOAL {
+        f.write_u32(i.time_left)?;
     }
-    res
+    Ok(())
 }
 
 /// `EEE3DIcon::Clear`: `icon_clear` and the orbitals dropped (their angles kept, as the original's `mAngles`).
@@ -439,6 +432,8 @@ mod virtual_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::gfx::effect_file_mock::TypedFile;
+    use ee_base::fs::Error;
 
     fn tick() -> EeGfxIconTick {
         EeGfxIconTick {
@@ -550,73 +545,27 @@ mod tests {
         assert_eq!((r.icon.opacity, r.icon.fraction), (0.75, 0.0));
     }
 
-    #[derive(Default)]
-    struct Mem {
-        items: Vec<(char, u32)>,
-        at: usize,
-    }
-
-    impl EffectFile for Mem {
-        fn is_open(&mut self) -> bool {
-            true
-        }
-        fn read_u32(&mut self, _: &mut u32) -> i32 {
-            unreachable!()
-        }
-        fn read_i32(&mut self, _: &mut i32) -> i32 {
-            unreachable!()
-        }
-        fn read_f32(&mut self, v: &mut f32) -> i32 {
-            let Some(&(t, x)) = self.items.get(self.at) else { return 3 };
-            assert_eq!(t, 'f');
-            self.at += 1;
-            *v = f32::from_bits(x);
-            0
-        }
-        fn read_bool(&mut self, v: &mut bool) -> i32 {
-            let Some(&(t, x)) = self.items.get(self.at) else { return 3 };
-            assert_eq!(t, 'b');
-            self.at += 1;
-            *v = x != 0;
-            0
-        }
-        fn write_u32(&mut self, _: u32) -> i32 {
-            unreachable!()
-        }
-        fn write_i32(&mut self, _: i32) -> i32 {
-            unreachable!()
-        }
-        fn write_f32(&mut self, v: f32) -> i32 {
-            self.items.push(('f', v.to_bits()));
-            0
-        }
-        fn write_bool(&mut self, v: bool) -> i32 {
-            self.items.push(('b', v as u32));
-            0
-        }
-    }
-
     #[test]
     fn save_and_load_keep_a_fixed_location_only() {
         let mut r = EeGfxEffectRecord::new(EffectKind(0x31));
         r.icon.age = 12.5;
         r.icon.location = Ge3DPoint { x: 1.0, y: 2.0, z: 3.0 };
-        let mut m = Mem::default();
-        assert_eq!(save_icon(&r, &mut m), 0);
+        let mut m = TypedFile::default();
+        assert_eq!(save_icon(&r, &mut m), Ok(()));
         assert_eq!(m.items.len(), 5);
         let mut back = EeGfxEffectRecord::new(EffectKind(0x31));
-        assert_eq!(load_icon(&mut back, &mut m), 0);
+        assert_eq!(load_icon(&mut back, &mut m), Ok(()));
         assert_eq!((back.icon.age, back.icon.follow_unit, back.icon.location), (12.5, false, r.icon.location));
         r.icon.follow_unit = true;
-        let mut m = Mem::default();
-        assert_eq!(save_icon(&r, &mut m), 0);
+        let mut m = TypedFile::default();
+        assert_eq!(save_icon(&r, &mut m), Ok(()));
         assert_eq!(m.items.len(), 2);
         let mut back = EeGfxEffectRecord::new(EffectKind(0x31));
-        assert_eq!(load_icon(&mut back, &mut m), 0);
+        assert_eq!(load_icon(&mut back, &mut m), Ok(()));
         assert!(back.icon.follow_unit);
         assert_eq!(back.icon.location, Ge3DPoint::default());
         // a short file: the first error
-        let mut short = Mem { items: vec![('f', 0)], at: 0 };
-        assert_eq!(load_icon(&mut back, &mut short), 3);
+        let mut short = TypedFile { items: vec![('f', 0)], ..TypedFile::default() };
+        assert_eq!(load_icon(&mut back, &mut short), Err(Error::EndOfFile));
     }
 }

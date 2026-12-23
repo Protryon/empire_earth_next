@@ -8,13 +8,14 @@
 
 use crate::gestate::{BlendFactor, ZBufferMode};
 use crate::gfx::effect_kinds::EffectKind;
+use ee_base::fs::{FileIo, Result};
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeVector};
 use ee_base::math::um::{um_arccos, um_arctan2};
 use ee_sim::world::effect_store::tracer::{ProjectileFrame, ShotFlight, ShotStep};
 
 use crate::gfx::draw_list::DrawList;
 use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts, Effect3DHost};
-use crate::gfx::effect_state::{identity, load_point, save_point, EeGfxEffectRecord, EffectFile};
+use crate::gfx::effect_state::{identity, load_point, save_point, EeGfxEffectRecord};
 use crate::gfx::effects::EeGfxColor;
 use crate::gfx::lighting::EeGfxLighting;
 
@@ -22,9 +23,6 @@ use crate::gfx::lighting::EeGfxLighting;
 pub const EE_GFX_EFFECT_KIND_TRACERS: EffectKind = EffectKind(0x21);
 pub const EE_GFX_EFFECT_KIND_SHELLS: EffectKind = EffectKind(0x26);
 pub const EE_GFX_EFFECT_KIND_PULSE_CANNON_BALL: EffectKind = EffectKind(0x43);
-
-/// `kErrorOK`.
-const OK: i32 = 0;
 
 /// A shot's state.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -273,69 +271,45 @@ fn explode(s: &mut EeGfxEffectShot) {
 }
 
 /// `GE3DLine::Load`: the start, then the direction (`GEVector::Load`, the same reads).
-pub(crate) fn load_line<F: EffectFile>(f: &mut F, line: &mut Ge3DLine) -> i32 {
-    let mut res = load_point(f, &mut line.start);
-    if res == OK {
-        let d = line.direction;
-        let mut p = Ge3DPoint { x: d.x, y: d.y, z: d.z };
-        res = load_point(f, &mut p);
-        line.direction = GeVector { x: p.x, y: p.y, z: p.z };
-    }
-    res
+pub(crate) fn load_line<F: FileIo>(f: &mut F, line: &mut Ge3DLine) -> Result<()> {
+    line.start = load_point(f)?;
+    let p = load_point(f)?;
+    line.direction = GeVector { x: p.x, y: p.y, z: p.z };
+    Ok(())
 }
 
 /// `GE3DLine::Save`.
-pub(crate) fn save_line<F: EffectFile>(f: &mut F, line: &Ge3DLine) -> i32 {
-    let mut res = save_point(f, &line.start);
-    if res == OK {
-        let d = line.direction;
-        res = save_point(f, &Ge3DPoint { x: d.x, y: d.y, z: d.z });
-    }
-    res
+pub(crate) fn save_line<F: FileIo>(f: &mut F, line: &Ge3DLine) -> Result<()> {
+    save_point(f, &line.start)?;
+    let d = line.direction;
+    save_point(f, &Ge3DPoint { x: d.x, y: d.y, z: d.z })
 }
 
 /// A shot's own Load after the base's and the media load (both ignored): the position, speed, path and, the ball's,
 /// both scales; the first error.
-pub fn load_shot<F: EffectFile>(r: &mut EeGfxEffectRecord, f: &mut F) -> i32 {
-    let ball = r.kind == EE_GFX_EFFECT_KIND_PULSE_CANNON_BALL;
+pub fn load_shot<F: FileIo>(r: &mut EeGfxEffectRecord, f: &mut F) -> Result<()> {
     let s = &mut r.shot;
-    let mut res = f.read_f32(&mut s.position);
-    if res == OK {
-        res = f.read_f32(&mut s.speed);
+    s.position = f.read_f32()?;
+    s.speed = f.read_f32()?;
+    load_line(f, &mut s.path)?;
+    if r.kind == EE_GFX_EFFECT_KIND_PULSE_CANNON_BALL {
+        s.scale = f.read_f32()?;
+        s.glow_scale = f.read_f32()?;
     }
-    if res == OK {
-        res = load_line(f, &mut s.path);
-    }
-    if ball {
-        if res == OK {
-            res = f.read_f32(&mut s.scale);
-        }
-        if res == OK {
-            res = f.read_f32(&mut s.glow_scale);
-        }
-    }
-    res
+    Ok(())
 }
 
 /// A shot's own Save after the base's (ignored).
-pub fn save_shot<F: EffectFile>(r: &EeGfxEffectRecord, f: &mut F) -> i32 {
+pub fn save_shot<F: FileIo>(r: &EeGfxEffectRecord, f: &mut F) -> Result<()> {
     let s = &r.shot;
-    let mut res = f.write_f32(s.position);
-    if res == OK {
-        res = f.write_f32(s.speed);
-    }
-    if res == OK {
-        res = save_line(f, &s.path);
-    }
+    f.write_f32(s.position)?;
+    f.write_f32(s.speed)?;
+    save_line(f, &s.path)?;
     if r.kind == EE_GFX_EFFECT_KIND_PULSE_CANNON_BALL {
-        if res == OK {
-            res = f.write_f32(s.scale);
-        }
-        if res == OK {
-            res = f.write_f32(s.glow_scale);
-        }
+        f.write_f32(s.scale)?;
+        f.write_f32(s.glow_scale)?;
     }
-    res
+    Ok(())
 }
 
 #[cfg(test)]

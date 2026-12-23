@@ -34,7 +34,7 @@ use crate::astar::search_note::{CaptureRun, TAG_TILE_RUN};
 use crate::astar::storage::AStarRect;
 use crate::astar::tile_kind::EeTileUnit;
 use crate::astar::world_view::EeAStarWorldView;
-use crate::ids::{AreaHandle, AreaRef, UnitHandle};
+use crate::ids::{AreaHandle, AreaRef, MapHandle, UnitHandle};
 use crate::world::{TileView, UnitView};
 
 // the kinds (ee/EEAIKindIDs.h)
@@ -84,8 +84,8 @@ impl RegionOwner<'_> {
 /// which may be older than the most recently installed map during loading.
 struct Pass {
     recording: std::sync::Arc<crate::app::capture::Recording>,
-    handle: u64,
-    published: u64,
+    handle: Option<MapHandle>,
+    published: Option<MapHandle>,
     size: i32,
     region: i32,
     keep_continent_ids: bool,
@@ -1574,13 +1574,11 @@ pub(super) fn queue_wall_tiles(world: &mut crate::World, tiles: &[EeHullPoint]) 
         .expect("live continent manager");
 }
 
-fn pass_in(owner: &crate::World, map: u64) -> Option<Pass> {
-    if map == 0 {
-        return None;
-    }
+fn pass_in(owner: &crate::World, map: Option<MapHandle>) -> Option<Pass> {
+    map?;
     let world = crate::world::WorldView::from_world(owner);
     let published = match &world {
-        Some(view) => view.map_handle().unwrap_or(0),
+        Some(view) => view.map_handle(),
         None if crate::units::rec::standalone_orders(owner) => map,
         None => return None,
     };
@@ -1602,7 +1600,7 @@ fn pass_in(owner: &crate::World, map: u64) -> Option<Pass> {
 }
 
 /// A clear or build holds geometry and scan progress, never a world or
-/// manager pointer. A missing handle requests the current map during restore.
+/// manager pointer. No choice of a map requests the current one during restore.
 pub struct RegionJob {
     pass: Option<Pass>,
     scenario: (Vec<EeScenarioArea>, Vec<i32>),
@@ -1610,8 +1608,8 @@ pub struct RegionJob {
 }
 
 enum Stage {
-    Clear(Option<u64>),
-    Build(Option<u64>),
+    Clear(Option<Option<MapHandle>>),
+    Build(Option<Option<MapHandle>>),
     Terrain(Box<TerrainScan>, Option<(Landform, AStarRect)>),
     Paths(Box<RegionScan>),
     Chokes(Box<ChokeScan>),
@@ -1642,10 +1640,10 @@ enum Output {
 pub struct RegionOutput(RegionJob, Output);
 
 impl RegionJob {
-    pub fn clear(map: Option<u64>) -> Self {
+    pub fn clear(map: Option<Option<MapHandle>>) -> Self {
         Self { pass: None, scenario: Default::default(), stage: Stage::Clear(map) }
     }
-    pub fn build(map: Option<u64>) -> Self {
+    pub fn build(map: Option<Option<MapHandle>>) -> Self {
         Self { stage: Stage::Build(map), ..Self::clear(None) }
     }
 
@@ -1657,7 +1655,7 @@ impl RegionJob {
     fn advance_in(&mut self, world: &mut crate::World, cm: &mut Cm) -> Option<Output> {
         use std::ops::ControlFlow::{Break, Continue};
         if let Stage::Clear(map) | Stage::Build(map) = self.stage {
-            let map = map.unwrap_or_else(|| world.map().map_or(0, |m| m.as_handle()));
+            let map = map.unwrap_or_else(|| world.map().and_then(crate::world::Map::key));
             if matches!(self.stage, Stage::Clear(_)) {
                 cm.rec_mut().clearing = true;
                 cm.rec_mut().shutdown(world.areas_mut());
@@ -1830,7 +1828,7 @@ struct Rebuild {
 
 impl Rebuild {
     fn begin(world: &mut crate::World, cm: &mut Cm) -> Result<Self, bool> {
-        let map = world.map().map_or(0, |m| m.as_handle());
+        let map = world.map().and_then(crate::world::Map::key);
         let Some(p) = pass_in(world, map) else { return Err(cm.rec().tables().sector_tiles.is_empty()) };
         let pending = cm.rec_mut().take_pending_sector(world);
         let mut fill = Fill::new(EeAStarFloodKind::PathSector, 0xf, &p);
@@ -2156,7 +2154,7 @@ mod tests {
                 map.set_grid_slot(x, y, Some(index));
             }
         }
-        let published = world.install_map(map);
+        let published = Some(world.install_map(map));
         let recording = world.shared.recording.clone();
         let owner = Arc::new(TestOwner(Mutex::new(world)));
         let tiles = Arc::new(Mutex::new(Vec::new()));
@@ -2198,8 +2196,8 @@ mod tests {
         record.next_surface_region = -1;
         let pass = Pass {
             recording: world.shared.recording.clone(),
-            handle: 0,
-            published: 0,
+            handle: None,
+            published: None,
             size: 2,
             region: 0,
             keep_continent_ids: true,
@@ -2303,7 +2301,7 @@ mod tests {
         }
         let handle = world.install_map(map);
         if live {
-            header.rts.mMap = handle as usize;
+            header.rts.mMap = handle.raw();
             crate::world::game_hooks::GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
         }
         let mut continent = Box::<objects::EeAStarContinentObj>::default();
@@ -2514,8 +2512,8 @@ mod tests {
         let owner = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
         let pass = Pass {
             recording,
-            handle: 0,
-            published: 0,
+            handle: None,
+            published: None,
             size: 2,
             region: 0,
             keep_continent_ids: false,
@@ -2612,7 +2610,7 @@ mod tests {
                 map.set_grid_slot(x, y, Some(index));
             }
         }
-        let published = world.install_map(map);
+        let published = Some(world.install_map(map));
         let recording = world.shared.recording.clone();
         let owner = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
         let pass = Pass {
@@ -2662,8 +2660,8 @@ mod tests {
         let (index, _) = map.take_next_tile(-0.5).unwrap();
         map.set_grid_slot(0, 1, Some(index));
         map.tile_mut(0, 1).unwrap().set_terrain_type(3);
-        let published = owner.install_map(map);
-        let handle = owner.install_map(Box::new(crate::world::Map::new(1.)));
+        let published = Some(owner.install_map(map));
+        let handle = Some(owner.install_map(Box::new(crate::world::Map::new(1.))));
         let recording = owner.shared.recording.clone();
         let owner = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(owner));
         let pass = Pass {

@@ -14,10 +14,10 @@ use iced_widget::{container, image, mouse_area, text, Space, Stack};
 use super::theme::{self, DESIGN};
 use super::toolkit_text;
 use super::ui_db::{ScreenFonts, UiDb};
-use crate::menu::scenario_screens::{IntroEvent, IntroPage, IntroView, SC_FORM_INTRO};
+use crate::menu::scenario_screens::{IntroEvent, IntroPage, IntroView};
 
 /// Form ID (`dbuiforms.csv`).
-pub const FORM_SCENARIO_INTRO: u32 = SC_FORM_INTRO;
+pub const FORM_SCENARIO_INTRO: u32 = 19;
 
 /// Active text/map page on form 19.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

@@ -2,10 +2,12 @@
 
 use super::*;
 use crate::gfx::effect_beam::EeGfxBeamUnit;
+use crate::gfx::effect_file_mock::WordFile;
 use crate::gfx::effect_orbit::{EeGfxAnimation, EeGfxOrbital, EeGfxOrbitals};
 use crate::gfx::effect_rising::{effect3d, effect3d_file};
 use crate::gfx::effect_state::SaveVersion;
 use crate::gfx::raster::{EeGfxModel, EeGfxTexture, LogRaster};
+use ee_base::fs::Error;
 use ee_base::math::types::{Ge3DPoint, GeTransformation, GeVector};
 
 #[derive(Default)]
@@ -250,55 +252,6 @@ fn the_hurricane_queues_in_four_and_draws_with_clockwise_culling() {
     }
 }
 
-/// A file of typed values.
-#[derive(Default)]
-struct Mem(Vec<u32>, usize);
-
-impl EffectFile for Mem {
-    fn is_open(&mut self) -> bool {
-        true
-    }
-    fn read_u32(&mut self, v: &mut u32) -> i32 {
-        if self.1 >= self.0.len() {
-            return 9;
-        }
-        self.1 += 1;
-        *v = self.0[self.1 - 1];
-        0
-    }
-    fn read_i32(&mut self, v: &mut i32) -> i32 {
-        let mut u = 0;
-        let res = self.read_u32(&mut u);
-        *v = u as i32;
-        res
-    }
-    fn read_f32(&mut self, v: &mut f32) -> i32 {
-        let mut u = v.to_bits();
-        let res = self.read_u32(&mut u);
-        *v = f32::from_bits(u);
-        res
-    }
-    fn read_bool(&mut self, v: &mut bool) -> i32 {
-        let mut u = 0;
-        let res = self.read_u32(&mut u);
-        *v = u != 0;
-        res
-    }
-    fn write_u32(&mut self, v: u32) -> i32 {
-        self.0.push(v);
-        0
-    }
-    fn write_i32(&mut self, v: i32) -> i32 {
-        self.write_u32(v as u32)
-    }
-    fn write_f32(&mut self, v: f32) -> i32 {
-        self.write_u32(v.to_bits())
-    }
-    fn write_bool(&mut self, v: bool) -> i32 {
-        self.write_u32(v as u32)
-    }
-}
-
 #[test]
 fn the_hurricane_saves_and_loads_time_frame_timer_age_and_scale() {
     let mut h = host();
@@ -308,13 +261,23 @@ fn the_hurricane_saves_and_loads_time_frame_timer_age_and_scale() {
     r.orbit.spawn_time = 40.0;
     r.aged.age = 0.5;
     r.orbit.scale = 0.75;
-    let mut m = Mem::default();
-    assert_eq!(effect3d_file(EeGfxEffect3DOp::Save, 5, &mut r, &mut m, SaveVersion::default(), &mut h), 0);
-    assert_eq!(m.0.len(), 5);
+    let mut m = WordFile::default();
+    assert_eq!(
+        effect3d_file(EeGfxEffect3DOp::Save, Err(Error::AlreadyOpen), &mut r, &mut m, SaveVersion::default(), &mut h),
+        Ok(())
+    );
+    assert_eq!(m.items.len(), 5);
     let mut back = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_HURRICANE);
     assert_eq!(
-        effect3d_file(EeGfxEffect3DOp::Load, 5, &mut back, &mut Mem(m.0.clone(), 0), SaveVersion::default(), &mut h),
-        0
+        effect3d_file(
+            EeGfxEffect3DOp::Load,
+            Err(Error::AlreadyOpen),
+            &mut back,
+            &mut WordFile::new(m.items.clone()),
+            SaveVersion::default(),
+            &mut h
+        ),
+        Ok(())
     );
     assert_eq!(h.calls, ["media"]);
     let o = &back.orbit;
@@ -324,13 +287,13 @@ fn the_hurricane_saves_and_loads_time_frame_timer_age_and_scale() {
     assert_eq!(
         effect3d_file(
             EeGfxEffect3DOp::Load,
-            0,
+            Ok(()),
             &mut short,
-            &mut Mem(m.0[..4].to_vec(), 0),
+            &mut WordFile::new(m.items[..4].to_vec()),
             SaveVersion::default(),
             &mut h
         ),
-        9
+        Err(Error::EndOfFile)
     );
     assert_eq!(short.orbit.time, 12.5);
 }

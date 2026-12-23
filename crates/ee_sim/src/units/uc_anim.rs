@@ -445,8 +445,8 @@ impl TurretAim {
                 let crate::world::GoalKind::AttackUnit(attack) = &goal.state else {
                     return Self::Point([0.; 2]);
                 };
-                let target = UnitHandle::opt_u64(attack.target);
-                let complex = crate::units::rec::complex_handle_in(world, target);
+                let target = attack.target;
+                let complex = crate::units::rec::complex_of(world, target);
                 if let Some(target) = crate::units::rec::unit_in(world, complex) {
                     let matrix = &target.physical_model.location.m;
                     Self::Point([matrix[0][3], matrix[1][3]])
@@ -800,7 +800,7 @@ impl HealingPass {
         loop {
             if let Some((target, hp)) = self.pending.take() {
                 self.healed = true;
-                if let Some(panel) = super::eu_body::set_points_in(world, UnitHandle::opt_u64(target), i64::from(hp)) {
+                if let Some(panel) = super::eu_body::set_points_in(world, target, i64::from(hp)) {
                     return Some(HealingPause::Refresh(panel));
                 }
             }
@@ -939,14 +939,14 @@ pub(super) fn region(world: &mut crate::World, simple: Option<UnitHandle>, add: 
     {
         return;
     }
-    let complex = world.units().handle_of_opt(u.unit.mComplexUnit);
+    let complex = world.units().key_of_opt(u.unit.mComplexUnit);
     let tile = [u.rts.mTileX, u.rts.mTileY];
     let Some(table) = world.map_mut().and_then(|map| map.unit_regions_mut()) else { return };
     let [x, y] = tile.map(|axis| axis.wrapping_div(table.size()) as u32);
     if add {
-        table.add(x, y, UnitHandle::from_u64(complex))
+        table.add(x, y, complex)
     } else {
-        table.remove(x, y, UnitHandle::from_u64(complex))
+        table.remove(x, y, complex)
     }
 }
 

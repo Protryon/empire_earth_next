@@ -17,7 +17,7 @@ fn a_simple_unit_is_created_on_its_tile_and_queued() {
         0.0,
         sim_world,
     );
-    assert_eq!(made, 70);
+    assert_eq!(made, UnitHandle::from_raw(70));
     assert_eq!(h.creation_reads, [(0, 1)]);
     assert_eq!(h.allocations, [(1, 50, Placement::Tile { tile: [3, 4], initialize: true })]);
     assert_eq!(
@@ -78,7 +78,7 @@ fn a_complex_unit_is_grounded_turned_and_levelled_on_the_map() {
         1.0,
         sim_world,
     );
-    assert_eq!(made, 80);
+    assert_eq!(made, UnitHandle::from_raw(80));
     assert_eq!(h.ground_calls, [(1, [3.5, 4.5, 2.])]);
     assert_eq!(h.pitch_maps, [9]);
     assert!(h.roll_maps.is_empty());
@@ -775,7 +775,7 @@ fn pending_and_placement_own_distinct_holders_in_the_creation_world() {
             request: EffectRequest {
                 graphic_effect: 55,
                 place: EffectPlace::Unit {
-                    unit: crate::ids::UnitHandle::from_u64(second),
+                    unit: UnitHandle::from_u64(second),
                     keeps_unit: true,
                     tag_point: 0,
                     goal_index: 0

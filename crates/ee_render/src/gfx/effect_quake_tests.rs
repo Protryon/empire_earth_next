@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::gfx::effect_beam::EeGfxBeamUnit;
+use crate::gfx::effect_file_mock::WordFile;
 use crate::gfx::effect_rising::{effect3d, effect3d_file};
 use crate::gfx::effect_state::SaveVersion;
 use crate::gfx::raster::{EeGfxTexture, LogRaster};
@@ -178,61 +179,15 @@ fn it_grows_holds_and_closes() {
     assert_eq!(steps, 3);
 }
 
-#[derive(Default)]
-struct Mem(Vec<u32>, usize);
-
-impl EffectFile for Mem {
-    fn is_open(&mut self) -> bool {
-        true
-    }
-    fn read_u32(&mut self, v: &mut u32) -> i32 {
-        let Some(&x) = self.0.get(self.1) else { return 3 };
-        self.1 += 1;
-        *v = x;
-        0
-    }
-    fn read_i32(&mut self, v: &mut i32) -> i32 {
-        let mut x = 0;
-        let res = self.read_u32(&mut x);
-        *v = x as i32;
-        res
-    }
-    fn read_f32(&mut self, v: &mut f32) -> i32 {
-        let mut x = 0;
-        let res = self.read_u32(&mut x);
-        *v = f32::from_bits(x);
-        res
-    }
-    fn read_bool(&mut self, v: &mut bool) -> i32 {
-        let mut x = 0;
-        let res = self.read_u32(&mut x);
-        *v = x != 0;
-        res
-    }
-    fn write_u32(&mut self, v: u32) -> i32 {
-        self.0.push(v);
-        0
-    }
-    fn write_i32(&mut self, v: i32) -> i32 {
-        self.write_u32(v as u32)
-    }
-    fn write_f32(&mut self, v: f32) -> i32 {
-        self.write_u32(v.to_bits())
-    }
-    fn write_bool(&mut self, v: bool) -> i32 {
-        self.write_u32(v as u32)
-    }
-}
-
 #[test]
 fn a_saved_crack_loads_and_rebuilds() {
     let (mut r, mut h, mut x) = made();
     r.quake.distance = 1.25;
-    let mut f = Mem::default();
-    assert_eq!(effect3d_file(EeGfxEffect3DOp::Save, 0, &mut r, &mut f, SaveVersion::new(1, 0), &mut h), 0);
-    assert_eq!(f.0.len(), 6);
+    let mut f = WordFile::default();
+    assert_eq!(effect3d_file(EeGfxEffect3DOp::Save, Ok(()), &mut r, &mut f, SaveVersion::new(1, 0), &mut h), Ok(()));
+    assert_eq!(f.items.len(), 6);
     let mut l = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_EARTHQUAKE);
-    assert_eq!(effect3d_file(EeGfxEffect3DOp::Load, 0, &mut l, &mut f, SaveVersion::new(1, 0), &mut h), 0);
+    assert_eq!(effect3d_file(EeGfxEffect3DOp::Load, Ok(()), &mut l, &mut f, SaveVersion::new(1, 0), &mut h), Ok(()));
     assert_eq!((l.quake.distance, l.quake.length, l.quake.segment_count), (1.25, 2.5, 3));
     assert_eq!(call(EeGfxEffect3DOp::Repair, &mut l, &mut h, &mut x), 0);
     assert_eq!(l.quake.speed, r.quake.speed);

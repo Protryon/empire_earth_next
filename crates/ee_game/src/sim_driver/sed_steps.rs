@@ -2005,7 +2005,7 @@ fn with_command(
                     let id = unit_ref(target().0, w.get(2).map_or("", |s| s.as_str()), sim_world) as u32;
                     let u = {
                         let world = &*sim_world;
-                        ee_sim::ids::UnitHandle::from_raw(ee_sim::units::ffi::UnitLookup::Live.resolve_in(world, id))
+                        ee_sim::units::ffi::UnitLookup::Live.resolve_in(world, id)
                     };
                     match u {
                         Some(u) if w1 == "add" => x::form_call(FormCommand::Select(u), sim_world),

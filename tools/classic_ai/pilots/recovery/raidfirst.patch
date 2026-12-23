@@ -1,0 +1,12 @@
+--- a/classic_lua/lib/groups.lua
++++ b/classic_lua/lib/groups.lua
+@@ -714,5 +714,8 @@
+     -- point once the caller's deadline has passed.
+     local direct = g.task == "retreat" and g.direct_home_t and now >= g.direct_home_t
+-    if g.route and not direct then
++    -- Start a land raid's withdrawal toward home. Later legs can
++    -- detour around known defenses once the party has disengaged.
++    local leaving = g.task == "retreat" and g.role == "raid" and g.same_land and g.way_t == 0
++    if g.route and not direct and not leaving then
+         x, y = routed(g, cx, cy, x, y)
+     end

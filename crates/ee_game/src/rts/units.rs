@@ -30,7 +30,7 @@ mod tests {
     #[test]
     fn the_no_id_value_resolves_to_nothing() {
         let world = ee_sim::World::new();
-        assert_eq!(ee_sim::units::ffi::UnitLookup::Live.resolve_in(&world, NO_ID), 0);
+        assert_eq!(ee_sim::units::ffi::UnitLookup::Live.resolve_in(&world, NO_ID), None);
     }
 
     use super::*;

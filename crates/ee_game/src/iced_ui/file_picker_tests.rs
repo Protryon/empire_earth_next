@@ -94,7 +94,10 @@ fn buttons_press_their_controls() {
     let mut in_game = screen(FilePickerKind::InGameLoad, load_game_snapshot(Some(0)));
     assert_eq!(
         in_game.update(Message::SelectFile(0)),
-        vec![Action::SelectLine { form: 4, control: 4, line: 0 }, Action::Press(1)]
+        vec![
+            Action::SelectLine { screen: crate::iced_ui::ScreenId::InGameLoad, control: 4, line: 0 },
+            Action::Press(1)
+        ]
     );
 }
 
@@ -105,13 +108,16 @@ fn selecting_file_updates_selection_and_second_click_loads() {
     assert_eq!(s.files().len(), 3);
 
     // First click selects line 1
-    assert_eq!(s.update(Message::SelectFile(1)), vec![Action::SelectLine { form: 13, control: 4, line: 1 }]);
+    assert_eq!(
+        s.update(Message::SelectFile(1)),
+        vec![Action::SelectLine { screen: crate::iced_ui::ScreenId::LoadSave, control: 4, line: 1 }]
+    );
     assert_eq!(s.selected(), Some(1));
 
     // Second click on already-selected line 1 triggers load
     assert_eq!(
         s.update(Message::SelectFile(1)),
-        vec![Action::SelectLine { form: 13, control: 4, line: 1 }, Action::Press(1)]
+        vec![Action::SelectLine { screen: crate::iced_ui::ScreenId::LoadSave, control: 4, line: 1 }, Action::Press(1)]
     );
 
     // Out-of-bounds index is ignored

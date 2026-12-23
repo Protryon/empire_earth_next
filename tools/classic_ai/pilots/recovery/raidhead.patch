@@ -1,0 +1,14 @@
+--- a/classic_lua/lib/groups.lua
++++ b/classic_lua/lib/groups.lua
+@@ -713,6 +713,10 @@
+     -- that leave it no closer to home. Give the engine the rally
+     -- point once the caller's deadline has passed.
++    local leaving = g.task == "retreat" and g.role == "raid" and g.same_land and g.way_t == 0
+     local direct = g.task == "retreat" and g.direct_home_t and now >= g.direct_home_t
+-    if g.route and not direct then
++    if leaving then
++        print(string.format("raid.head id=%d from=%d,%d home=%d,%d", g.id, cx, cy, x, y))
++    end
++    if g.route and not direct and not leaving then
+         x, y = routed(g, cx, cy, x, y)
+     end

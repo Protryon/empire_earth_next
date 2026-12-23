@@ -206,7 +206,7 @@ fn detached_sweep_reads_the_owners_tech_records_and_emits_after_the_borrow() {
         .visit(|player, index, case, units| {
             if count == 0 {
                 assert_eq!(index, 1);
-                assert_eq!(player.raw(), f.player_addr as usize);
+                assert_eq!(player.raw(), f.player_addr);
                 assert_eq!(case.body, SWEEP_ATTACK_GROUND);
                 assert_eq!(units, [0x0100_0002]);
                 crate::world::game_hooks::with_world(|w| assert!(w.player_by_handle(player).is_some()));

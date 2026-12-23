@@ -20,14 +20,18 @@ struct Mock {
     occupants: Vec<u64>,
     posts: Vec<(u64, f32)>,
     ratios: VecDeque<f32>,
-    units: Vec<u64>,
+    units: Vec<UnitHandle>,
     level: bool,
     level_checks: usize,
     gate: Option<([i32; 2], i32)>,
     filter: Option<i32>,
-    player_lists: std::collections::VecDeque<Vec<u64>>,
-    sides: [Option<Vec<u64>>; 4],
+    player_lists: std::collections::VecDeque<Vec<UnitHandle>>,
+    sides: [Option<Vec<UnitHandle>>; 4],
     fits: Vec<([i32; 2], i32, u32)>,
+}
+
+fn handles(units: &[usize]) -> Vec<UnitHandle> {
+    units.iter().map(|&unit| UnitHandle::fixture(unit)).collect()
 }
 
 fn replace(h: &mut Mock, r: crate::units::uu_body::Replacement, _: &mut crate::World) -> Option<UnitHandle> {
@@ -40,7 +44,13 @@ impl GateSite for Mock {
         self.gate = Some((tile, direction));
         vec![tile]
     }
-    fn on_tiles(&mut self, tiles: &[[i32; 2]], kind: Option<i32>, units: &mut Vec<u64>, _sim_world: &crate::World) {
+    fn on_tiles(
+        &mut self,
+        tiles: &[[i32; 2]],
+        kind: Option<i32>,
+        units: &mut Vec<UnitHandle>,
+        _sim_world: &crate::World,
+    ) {
         assert_eq!(tiles, [self.gate.unwrap().0]);
         self.filter = kind;
         units.extend_from_slice(&self.units);
@@ -52,8 +62,8 @@ impl GateSite for Mock {
     fn wall_type(&mut self, _: Option<UnitHandle>) -> Option<u32> {
         Some(0x30)
     }
-    fn all_built_alive(&mut self, units: &[u64]) -> bool {
-        units.iter().all(|&u| {
+    fn all_built_alive(&mut self, units: &[UnitHandle]) -> bool {
+        units.iter().map(|u| u.raw_u64()).all(|u| {
             self.checked.push(u);
             self.dead != Some(u)
         })
@@ -69,7 +79,7 @@ impl GateConstruction for Mock {
             walls,
         })
     }
-    fn player_walls(&mut self, _: i32, _: Option<PlayerHandle>, _sim_world: &crate::World) -> Vec<u64> {
+    fn player_walls(&mut self, _: i32, _: Option<PlayerHandle>, _sim_world: &crate::World) -> Vec<UnitHandle> {
         self.player_lists.pop_front().unwrap()
     }
 
@@ -96,7 +106,7 @@ impl GateConstruction for Mock {
         tile: [i32; 2],
         direction: i32,
         kind: u32,
-        units: &mut Vec<u64>,
+        units: &mut Vec<UnitHandle>,
         _sim_world: &crate::World,
     ) -> bool {
         self.fits.push((tile, direction, kind));
@@ -195,7 +205,7 @@ impl GateHost for Mock {
 #[test]
 fn a_gate_fits_on_five_built_walls_on_level_tiles() {
     let sim_world = &mut crate::World::new();
-    let mut h = Mock { units: vec![1, 2, 3, 4, 5], level: true, ..Default::default() };
+    let mut h = Mock { units: handles(&[1, 2, 3, 4, 5]), level: true, ..Default::default() };
     let mut out = Vec::new();
     assert!(wall_gate_fit(&mut h, [3, 4], 2, 0x30, &mut out, sim_world));
     assert_eq!(h.gate, Some(([3, 4], 2)));
@@ -211,7 +221,7 @@ fn a_gate_fits_on_five_built_walls_on_level_tiles() {
 #[test]
 fn uneven_tiles_preserve_five_candidates_for_the_capture() {
     let sim_world = &mut crate::World::new();
-    let mut h = Mock { units: vec![1, 2, 3, 4, 5], ..Default::default() };
+    let mut h = Mock { units: handles(&[1, 2, 3, 4, 5]), ..Default::default() };
     let mut out = Vec::new();
     assert!(!wall_gate_fit(&mut h, [3, 4], 2, 0x30, &mut out, sim_world));
     assert_eq!(out, h.units);
@@ -221,7 +231,7 @@ fn uneven_tiles_preserve_five_candidates_for_the_capture() {
 fn a_dead_wall_stops_the_check() {
     let sim_world = &mut crate::World::new();
     let mut h = Mock { dead: Some(2), ..Default::default() };
-    h.units = vec![1, 2, 3, 4, 5];
+    h.units = handles(&[1, 2, 3, 4, 5]);
     let mut out = Vec::new();
     assert!(!wall_gate_fit(&mut h, [0, 0], 1, 1, &mut out, sim_world));
     assert!(out.is_empty());
@@ -231,8 +241,12 @@ fn a_dead_wall_stops_the_check() {
 #[test]
 fn a_gate_is_built_from_the_five_walls() {
     let sim_world = &mut crate::World::new();
-    let mut h = Mock { units: (10..16).collect(), ratios: [1., 0.75, 0.5, 0.75, 1.].into(), ..Default::default() };
-    h.sides[2] = Some(vec![10, 11, 12, 13, 14]);
+    let mut h = Mock {
+        units: handles(&[10, 11, 12, 13, 14, 15]),
+        ratios: [1., 0.75, 0.5, 0.75, 1.].into(),
+        ..Default::default()
+    };
+    h.sides[2] = Some(handles(&[10, 11, 12, 13, 14]));
     let completion =
         build_gate(&mut h, GateOrder { tile: [7, 8], player: 1, technology: 99, direction: 3 }, replace, sim_world);
     assert_eq!(h.replaced, (10..15).map(|u| (u, i64::from(u32::MAX), 42)).collect::<Vec<_>>());
@@ -306,8 +320,8 @@ fn a_broken_chain_does_not_take_the_gate_or_a_piece_twice() {
 #[test]
 fn the_middle_wall_of_the_one_fitting_direction_is_highlighted() {
     let sim_world = &mut crate::World::new();
-    let mut h = Mock { player_lists: [vec![50], vec![40]].into(), ..Default::default() };
-    h.sides[1] = Some(vec![50, 51, 52, 53]);
+    let mut h = Mock { player_lists: [handles(&[50]), handles(&[40])].into(), ..Default::default() };
+    h.sides[1] = Some(handles(&[50, 51, 52, 53]));
     highlight_gate_walls(&mut h, PlayerHandle::from_raw(9), 0x30, sim_world);
     assert_eq!(h.colors, [(50, None), (51, Some(2))]);
     assert_eq!(h.fits[1], ([0, 0], 2, 0x30));
@@ -412,10 +426,10 @@ fn target_search_uses_the_live_unit_and_class_in_the_supplied_world() {
 #[test]
 fn fitting_appends_to_the_callers_walls_and_skips_level_checks_for_a_dead_piece() {
     let sim_world = &mut crate::World::new();
-    let mut h = Mock { units: vec![2, 3, 4, 5], level: true, ..Default::default() };
-    let mut walls = vec![1];
+    let mut h = Mock { units: handles(&[2, 3, 4, 5]), level: true, ..Default::default() };
+    let mut walls = handles(&[1]);
     assert!(wall_gate_fit(&mut h, [3, 4], 2, 0x30, &mut walls, sim_world));
-    assert_eq!(walls, [1, 2, 3, 4, 5]);
+    assert_eq!(walls, handles(&[1, 2, 3, 4, 5]));
     h.dead = Some(3);
     h.checked.clear();
     walls.truncate(1);

@@ -270,8 +270,8 @@ pub(crate) fn pending_walkers(world: &World) -> Result<BTreeSet<crate::ids::Save
         let node = manager.nodes.get(index as usize).ok_or(Error::Failed)?;
         let actor = walker(world, node.unit).ok_or(Error::Failed)?;
         let unit = world.units().get(actor.key).ok_or(Error::Failed)?;
-        if node.request != 0
-            || node.graph_machine != 0
+        if node.request.is_some()
+            || node.graph_machine.is_some()
             || unit.rts.mUnitID != node.unit
             || unit.complex.mNumPathRequests == 0
             || unit.waypoints.is_none()
@@ -372,7 +372,7 @@ pub(crate) fn capture(
     let mut seen = BTreeSet::new();
     for &n in &m.paths {
         let node = m.node(n);
-        if node.request != 0 || node.graph_machine != 0 || !seen.insert(node.unit) {
+        if node.request.is_some() || node.graph_machine.is_some() || !seen.insert(node.unit) {
             return Err(Error::Failed);
         }
         let walker = roster.get(&node.unit).ok_or(Error::Failed)?;
@@ -507,7 +507,7 @@ impl Prepared {
             // Both the queue node and its machine own the walker.
             units.add_holder(key);
             units.add_holder(key);
-            node.path_machine = searches.insert(machine);
+            node.path_machine = Some(searches.insert(machine));
             m.paths.push_back(m.nodes.len() as u32);
             m.nodes.push(node);
         }

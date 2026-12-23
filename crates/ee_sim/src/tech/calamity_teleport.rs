@@ -158,11 +158,7 @@ impl Arrival {
             Landing::Health => {
                 let unit = step.world.units().get(self.key)?;
                 let points = arrival_health(unit.unit.mHitPoints, self.share);
-                if let Some(ui) = crate::units::eu_body::set_points_in(
-                    step.world,
-                    crate::ids::UnitHandle::opt_u64(step.handle),
-                    i64::from(points),
-                ) {
+                if let Some(ui) = crate::units::eu_body::set_points_in(step.world, step.handle, i64::from(points)) {
                     self.phase = Landing::Enable;
                     return Some(ui);
                 }

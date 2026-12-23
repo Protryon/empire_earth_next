@@ -15,9 +15,15 @@ sounds, and a tick could wait for a load. The simulation's models come from the 
 - **What the preloader loads.** `ee_sim::units::graphics_needed` lists it, reading the World and changing nothing: on
   the loading screen what is on the map, what each player can build now and the shared effects; later what a technology
   brings, while it is researched.
+  - Technologies that nobody can get are left out: the obsolete ones, and those that the scenario editor hides
+    (`mScenEditorObsoleted`). 70 of the 147 under the Prehistoric Age are hidden: the campaigns' heroes, the later ages'
+    houses, castles. A unit of theirs that a scenario or the editor's Test game has on the map is listed by its class.
 - **A graphic the list should have named** is loaded at its first drawing, and the game log has a line for it:
   `graphic media: NAME loaded at its first drawing in N ms`.
-- **Sounds**: a thread loads every sample after the sound table.
+- **Sounds**: a thread loads every sample after the sound table, about 24 MB. A sample stays as wide as in its file
+  (`Wave` in `ee_audio::mixer`): 8 bits, 16 bits, or floats where neither gives the same values back.
+- **A texture's decoded levels** go once the device has them (`renderer::textures::Pixels`). Another quality is another
+  entry of the library, so nobody needs them again.
 - **EE-SIM** loads a graphic when it is drawn, in the capture that draws it: a picture must not depend on a thread.
 
 ## A tick waits for no table of the renderer
@@ -47,13 +53,27 @@ of the Prehistoric pictures were missing, but no test failed. Each place has its
 
 ## Measured
 
-Against the build before this work (slice 3, `0b381dec46`), one run of each build, 2026-12-23. The newer build also has
-the other work merged since.
+Resident memory of the test profile's build, seed 2, median and range of two runs of each build on 2026-12-23. "Before"
+is `324d758fe9`, "after" `7f8bcd0700`; the next two rows add one commit each. The peaks are the same as the end.
 
-| Resident memory | Before | After |
+| Build | Main menu | After about 14 minutes with 3 computer players |
 |---|---:|---:|
-| Main menu | 270 MB | 372 MB |
-| End of a game with 3 computer players, about 12 minutes of game time | 504 MB | 712 MB |
+| Before | 270 MB (268-272) | 455 MB (442-469) |
+| After | 363 MB (360-365) | 566 MB (561-572) |
+| + samples as wide as their files | 312 MB (307-316) | 511 MB (495-526) |
+| + decoded texture levels dropped | 298 MB (292-305) | 492 MB (486-498) |
+
+Counters in one game of each build say where the rest goes. All of this is what was decoded during the run:
+
+| | Before | After |
+|---|---:|---:|
+| Sounds in the main menu, of it 27.5 MB the menu's music | 27.5 MB | 51.7 MB |
+| Textures | 177, 14.3 MB | 329, 28.8 MB |
+| Models | 68, 2.9 MB | 156, 12.6 MB |
+
+- Both builds drew the same textures (5.5 MB) and meshes (1.2 MB). The others belonged to the hidden technologies, which
+  were still in the list then, and to effects and calamities.
+- No sound, texture or model is loaded twice.
 
 - The core pictures of `render_compare.py` are the same in every scene of the editor, the map and the Prehistoric age.
   In the six home scenes of the Middle, Industrial and Nano ages 0.06% to 1.06% of the pixels differ: the citizens are
@@ -83,3 +103,21 @@ Changes for the player and the developer:
 
 - Ctrl+D's media dump lists the graphics that are loaded, without use counts, and nothing for each player or button.
 - The scenario editor no longer loads the media of an epoch or a terrain when it is chosen, so it has no line for it.
+
+## Considered, not done: the menu's music in pieces
+
+`sounds\eeintro.mp3` plays in the menus. Its file has 2.9 MB; decoded whole, its 3.43 million frames of floats take
+27.5 MB. A match asks for no music of this kind, so it does not pay for it.
+
+- In pieces: the file's bytes, half a second of decoded frames and one thread for each playing channel that decodes
+  ahead and starts again at the first packet for the loop. About 3 MB, in the menus only.
+- Against it: another thread and another lock, and the music would fall silent when the thread is late.
+- As 16-bit values: 13.7 MB and no thread, but the output would not be the same to the bit.
+
+## Open question
+
+Does another texture quality, chosen in the settings of a running game, load other texture levels? A load reads the
+settings once: `mMIPLevelsToDrop` for a unit or an effect (`crates/ee_game/src/preload_media.rs:285`) and
+`mTerrainMIPLevelsToDrop` for the ground (`crates/ee_game/src/gamecpp/db_media.rs:536`). A graphic that is loaded stays
+for the match, so it should keep its old levels. In a live run the ground and the crops looked the same at the lowest
+and the highest quality. This was only looked at, not changed.

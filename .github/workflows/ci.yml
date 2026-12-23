@@ -45,6 +45,13 @@ jobs:
       - name: Build ee-aoc and ee-sim
         run: cargo build --release -p ee_game --bin ee-aoc --bin ee-sim
 
+      # a crash report names its functions only if the exe asks for its symbols by the name they ship under
+      - name: Check the names of the symbol files
+        shell: bash
+        run: |
+          python -I tools/exe_pdb.py build/rust/release/ee-aoc.exe EE-AOC.pdb
+          python -I tools/exe_pdb.py build/rust/release/ee-sim.exe EE-SIM.pdb
+
   linux:
     runs-on: ubuntu-latest
     timeout-minutes: 60

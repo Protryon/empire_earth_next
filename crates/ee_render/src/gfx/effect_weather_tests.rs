@@ -3,11 +3,13 @@
 use super::*;
 use crate::gfx::effect_beam::EeGfxBeamUnit;
 use crate::gfx::effect_common::with_storm;
+use crate::gfx::effect_file_mock::WordFile;
 use crate::gfx::effect_rising::{effect3d, effect3d_file};
 use crate::gfx::effect_state::EffectRandom;
 use crate::gfx::effect_state::SaveVersion;
 use crate::gfx::effect_storm::EeGfxStormDrop;
 use crate::gfx::raster::{EeGfxModel, EeGfxTexture, LogRaster};
+use ee_base::fs::Error;
 use ee_base::math::types::GeVector;
 use std::sync::Arc;
 
@@ -260,64 +262,18 @@ fn the_rain_starts_its_sound_then_steps_its_drops() {
 fn a_storm_saves_and_loads_after_its_base() {
     let mut h = Host::default();
     let mut r = storm(EE_GFX_EFFECT_KIND_SNOW, &mut h);
-    let mut f = Mem::default();
+    let mut f = WordFile::default();
     let rr = &mut *r;
-    assert_eq!(effect3d_file(EeGfxEffect3DOp::Save, 3, rr, &mut f, SaveVersion::default(), &mut h), 3);
+    assert_eq!(
+        effect3d_file(EeGfxEffect3DOp::Save, Err(Error::NotFound), rr, &mut f, SaveVersion::default(), &mut h),
+        Err(Error::NotFound)
+    );
     assert!(f.items.is_empty());
-    assert_eq!(effect3d_file(EeGfxEffect3DOp::Save, 0, rr, &mut f, SaveVersion::default(), &mut h), 0);
+    assert_eq!(effect3d_file(EeGfxEffect3DOp::Save, Ok(()), rr, &mut f, SaveVersion::default(), &mut h), Ok(()));
     let mut l = Box::new(EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_SNOW));
     let lr = &mut *l;
-    assert_eq!(effect3d_file(EeGfxEffect3DOp::Load, 0, lr, &mut f, SaveVersion::default(), &mut h), 0);
+    assert_eq!(effect3d_file(EeGfxEffect3DOp::Load, Ok(()), lr, &mut f, SaveVersion::default(), &mut h), Ok(()));
     assert_eq!((lr.storm.center_x, lr.storm.center_y), (3, 3));
     // SAFETY: both live
     assert_eq!(l.storm_tile_count(), 4);
-}
-
-#[derive(Default)]
-struct Mem {
-    items: Vec<u32>,
-    at: usize,
-}
-
-impl EffectFile for Mem {
-    fn is_open(&mut self) -> bool {
-        true
-    }
-    fn read_u32(&mut self, v: &mut u32) -> i32 {
-        let Some(&x) = self.items.get(self.at) else { return 3 };
-        self.at += 1;
-        *v = x;
-        0
-    }
-    fn read_i32(&mut self, v: &mut i32) -> i32 {
-        let mut x = 0;
-        let res = self.read_u32(&mut x);
-        *v = x as i32;
-        res
-    }
-    fn read_f32(&mut self, v: &mut f32) -> i32 {
-        let mut x = 0;
-        let res = self.read_u32(&mut x);
-        *v = f32::from_bits(x);
-        res
-    }
-    fn read_bool(&mut self, v: &mut bool) -> i32 {
-        let mut x = 0;
-        let res = self.read_u32(&mut x);
-        *v = x != 0;
-        res
-    }
-    fn write_u32(&mut self, v: u32) -> i32 {
-        self.items.push(v);
-        0
-    }
-    fn write_i32(&mut self, v: i32) -> i32 {
-        self.write_u32(v as u32)
-    }
-    fn write_f32(&mut self, v: f32) -> i32 {
-        self.write_u32(v.to_bits())
-    }
-    fn write_bool(&mut self, v: bool) -> i32 {
-        self.write_u32(v as u32)
-    }
 }

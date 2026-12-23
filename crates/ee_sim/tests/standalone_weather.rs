@@ -1,9 +1,9 @@
 //! Storms must progress without a graphics manager or a presentation sink.
-use ee_base::fs::{field_io::FileFieldIo, MemoryBuffer};
+use ee_base::fs::MemoryBuffer;
 use ee_base::random::URandom;
 use ee_sim::app::storm::archive::{load_footprint, load_storms, save_footprint, save_storms, StormRecord};
 use ee_sim::app::storm::{new_fields, StormKind, StormRoute, StormSchedule, StormState, STORM_RAIN, STORM_SNOW};
-use ee_sim::ids::EnvironmentHandle;
+use ee_sim::ids::{EnvironmentHandle, PathRequestId};
 use ee_sim::records::EeEnvironmentFields;
 use ee_sim::units::physics_save::EeUnitsPhysicsSaved;
 use ee_sim::world::environment::{StormProjection, StormRect};
@@ -95,7 +95,7 @@ fn staged_snow_replays_movement_linger_and_expiry_without_a_renderer() {
     let saved = live.store.inspect(|world| world.storms.storm_state(weather_key(1), 11)).unwrap();
     let mut weather = MemoryBuffer::new(128, true, 1);
     let mut geometry = MemoryBuffer::new(128, true, 1);
-    assert_eq!(save_footprint(&mut FileFieldIo(&mut geometry), &saved.tiles, saved.center), 0);
+    assert_eq!(save_footprint(&mut geometry, &saved.tiles, saved.center), Ok(()));
     save_storms(&mut weather, std::iter::once(StormRecord { state: saved, effect: 0x1234 })).unwrap();
     let mut fields = EeEnvironmentFields {
         environment: a.environment.clone(),
@@ -136,7 +136,7 @@ fn staged_snow_replays_movement_linger_and_expiry_without_a_renderer() {
     assert_eq!(resumed, schedule);
     let mut tiles = Vec::new();
     let (mut x, mut y) = (0, 0);
-    assert_eq!(load_footprint(&mut FileFieldIo(&mut geometry), &mut tiles, &mut x, &mut y), 0);
+    assert_eq!(load_footprint(&mut geometry, &mut tiles, &mut x, &mut y), Ok(()));
     assert_eq!([x, y], [4, 4]);
     let mut previous = StormState { fields: new_fields(STORM_SNOW), ..Default::default() };
     previous.area.set(StormRect::at([9, 9]));
@@ -424,9 +424,8 @@ fn run_search(kind: StormKind, staged: bool) -> SearchRun {
         owner.update(|world| world.storms.add_state(weather_key(1), 11, storm.clone()));
         storm
     };
-    assert_ne!(storm.request, 0);
     assert_eq!(storm.fields.mState, 2);
-    let request = storm.request;
+    let request = storm.request.expect("a route request");
     let original = storm.tiles.clone();
     owner.update(|world| world.storms.install_manager(weather_key(1)));
     let mut schedule = StormSchedule { interval: 100, max_storms: 0, ..Default::default() };
@@ -434,7 +433,7 @@ fn run_search(kind: StormKind, staged: bool) -> SearchRun {
     let state = &ready[0].state;
     assert!(!ready[0].moved);
     assert_eq!(state.fields.mState, 3);
-    assert_eq!(state.request, 0);
+    assert_eq!(state.request, None);
     assert_eq!(state.path, [[10, 6], [6, 6], [2, 6]]);
     assert!(owner.update(|world| ee_sim::astar::request::take_completed(world, request)).is_none());
     let moved = session.advance(weather_key(1), 2, &mut schedule);
@@ -460,7 +459,7 @@ fn loading_a_pending_storm_reissues_the_route_in_the_receiving_world() {
     let visited = source.store.update(|sim_world| route.footprint(&source.store, STORM_RAIN.into(), sim_world));
     source.store.update(|sim_world| storm.begin(&source.store, visited.tiles, sim_world));
     let mut geometry = MemoryBuffer::new(128, true, 1);
-    assert_eq!(save_footprint(&mut FileFieldIo(&mut geometry), &storm.tiles, storm.center), 0);
+    assert_eq!(save_footprint(&mut geometry, &storm.tiles, storm.center), Ok(()));
     let mut archive = MemoryBuffer::new(128, true, 1);
     save_storms(&mut archive, std::iter::once(StormRecord { effect: visited.handle, state: storm.clone() })).unwrap();
     archive.rewind();
@@ -470,10 +469,10 @@ fn loading_a_pending_storm_reissues_the_route_in_the_receiving_world() {
     install_terrain(&receiver.store);
     let staged = load_storms(&mut archive).unwrap().next().unwrap();
     assert_eq!(staged.effect, visited.handle);
-    assert_eq!(staged.state.request, 0);
+    assert_eq!(staged.state.request, None);
     let mut tiles = Vec::new();
     let (mut x, mut y) = (0, 0);
-    assert_eq!(load_footprint(&mut FileFieldIo(&mut geometry), &mut tiles, &mut x, &mut y), 0);
+    assert_eq!(load_footprint(&mut geometry, &mut tiles, &mut x, &mut y), Ok(()));
     receiver.store.update(|world| {
         world.storms.add_state(weather_key(2), 33, staged.state);
         world.storms.storms_mut(weather_key(2))[0].state.restore([x, y], &tiles);
@@ -483,9 +482,9 @@ fn loading_a_pending_storm_reissues_the_route_in_the_receiving_world() {
     let mut schedule = StormSchedule { max_storms: 0, ..Default::default() };
     let pending = receiver.advance(weather_key(2), 1, &mut schedule);
     assert_eq!(pending[0].state.fields.mState, 2);
-    assert_ne!(pending[0].state.request, 0);
+    assert!(pending[0].state.request.is_some());
     let ready = receiver.advance(weather_key(2), 2, &mut schedule);
-    assert_eq!(ready[0].state.request, 0);
+    assert_eq!(ready[0].state.request, None);
     assert_eq!(ready[0].state.fields.mState, 3);
     assert_eq!(ready[0].state.path, [[10, 6], [6, 6], [2, 6]]);
     assert_eq!(ready[0].state.tiles, storm.tiles);
@@ -528,7 +527,7 @@ fn weather_load_preserves_partial_records_and_stops_at_the_first_failed_manager_
     geometry.rewind();
     let mut tiles = Vec::new();
     let (mut x, mut y) = (3, 4);
-    assert_eq!(load_footprint(&mut FileFieldIo(&mut geometry), &mut tiles, &mut x, &mut y), Error::EndOfFile.code());
+    assert_eq!(load_footprint(&mut geometry, &mut tiles, &mut x, &mut y), Err(Error::EndOfFile));
     assert_eq!(tiles, [[5, 6]]);
     assert_eq!([x, y], [3, 4]);
 }
@@ -866,7 +865,7 @@ fn portable_checkpoint_preserves_legacy_blocks_and_deferred_routes() {
     schedule.publish(&mut fields);
     fields.save_weather_fields(&mut legacy).unwrap();
     for _ in 0..3 {
-        assert_eq!(save_footprint(&mut FileFieldIo(&mut legacy), &state.tiles, state.center), 0);
+        assert_eq!(save_footprint(&mut legacy, &state.tiles, state.center), Ok(()));
     }
     let bytes = schedule.checkpoint(&origin.store, weather_key(5)).unwrap();
     assert_eq!(bytes[0], 1);
@@ -878,11 +877,11 @@ fn portable_checkpoint_preserves_legacy_blocks_and_deferred_routes() {
     assert_eq!(loaded, schedule);
     assert_eq!(loaded.checkpoint(&target.store, weather_key(17)).unwrap(), bytes);
     let deferred = target.store.inspect(|world| world.storms.storm_state(weather_key(17), 73)).unwrap();
-    assert_eq!(deferred.request, 0);
+    assert_eq!(deferred.request, None);
     assert_eq!(deferred.fields.mState, 8);
     let started = target.advance(weather_key(17), 182, &mut loaded);
     assert_eq!(started.len(), 3);
-    assert!(started.iter().all(|entry| entry.state.request != 0 && entry.state.fields.mState == 2));
+    assert!(started.iter().all(|entry| entry.state.request.is_some() && entry.state.fields.mState == 2));
 }
 
 #[test]
@@ -934,11 +933,11 @@ fn native_weather_binds_effect_footprints_by_id_before_starting_paths() {
         let state = session.store.inspect(|w| w.storms.storm_state(weather_key(7), shape.effect as usize)).unwrap();
         assert_eq!(state.center, shape.center);
         assert_eq!(state.tiles, shape.tiles);
-        assert_eq!((state.fields.mState, state.request), (8, 0));
+        assert_eq!((state.fields.mState, state.request), (8, None));
     }
     let updates = session.advance(weather_key(7), 7001, &mut restored);
     assert_eq!(updates.len(), 2);
-    assert!(updates.iter().all(|u| u.state.fields.mState == 2 && u.state.request != 0));
+    assert!(updates.iter().all(|u| u.state.fields.mState == 2 && u.state.request.is_some()));
 }
 
 #[test]
@@ -1081,10 +1080,10 @@ fn partially_expanded_storms_resume_the_shared_graph_budget_in_queue_order() {
             assert_eq!(original.handle, replay.handle);
             assert_eq!(original.state.fields, replay.state.fields);
             assert_eq!(original.state.path, replay.state.path);
-            assert_eq!(original.state.request == 0, replay.state.request == 0);
+            assert_eq!(original.state.request.is_none(), replay.state.request.is_none());
         }
         assert_eq!(seed(&live.store), seed(&restored.store));
-        if a.iter().all(|entry| entry.state.request == 0) {
+        if a.iter().all(|entry| entry.state.request.is_none()) {
             done = true;
             break;
         }
@@ -1110,10 +1109,10 @@ fn partially_expanded_storms_resume_the_shared_graph_budget_in_queue_order() {
     });
     let results = restored.advance(weather_key(4), 1, &mut schedule);
     assert_eq!(results.len(), 2);
-    assert!(results.iter().all(|p| p.state.fields.mState == 3 && p.state.request == 0 && p.state.path.len() > 90));
+    assert!(results.iter().all(|p| p.state.fields.mState == 3 && p.state.request.is_none() && p.state.path.len() > 90));
 }
 
-fn independent_graph(store: &WorldStore, goal: (i32, i32)) -> u64 {
+fn independent_graph(store: &WorldStore, goal: (i32, i32)) -> PathRequestId {
     use ee_sim::astar::{pm, request::EePathAsgFlags};
     store.update(|sim_world| {
         pm::call(
@@ -1131,6 +1130,7 @@ fn independent_graph(store: &WorldStore, goal: (i32, i32)) -> u64 {
             sim_world,
         )
         .request()
+        .unwrap()
     })
 }
 
@@ -1246,7 +1246,7 @@ fn match_archive_resumes_rain_and_snow_during_search_and_after_motion() {
     // direct path calls or clock and RNG copies participate in either reload.
     let first = running.step(&live, None, Turn::default()).tick.unwrap().unwrap().storms.unwrap();
     assert_eq!(first.changes.len(), 2);
-    assert!(first.changes.iter().all(|entry| entry.state.request != 0));
+    assert!(first.changes.iter().all(|entry| entry.state.request.is_some()));
     let bytes = save(&live, &running);
     assert!(bytes.windows(4).any(|tag| tag == b"SP01"));
     let (mut replay, mut resumed) = reload(&bytes, weather_key(2));

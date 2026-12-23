@@ -31,7 +31,7 @@ impl Airports {
     pub(super) fn capture(world: &World, ids: &UnitsById, player: Option<PlayerId>) -> Result<Self, &'static str> {
         let mut saved = Self::default();
         let id = |unit: Listed| {
-            let handle = world.units().handle_of_opt(unit.live());
+            let handle = world.units().key_of_opt(unit.live());
             ids.saved(world, handle).map_err(|_| "unregistered air traffic unit")
         };
         for (seat, owner) in world.players() {

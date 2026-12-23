@@ -46,7 +46,7 @@ use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Mutex;
 
-use ee_sim::ids::GoalId;
+use ee_sim::ids::{GoalId, UnitHandle};
 use ee_sim::world::{Header, PlayerView, UnitView, WorldRead, WorldView};
 
 use super::boxsel;
@@ -763,8 +763,8 @@ fn home_building(player: &PlayerView, plan: &mut OrderPlan, sim_world: &ee_sim::
     }
 }
 
-fn can_gather(worker: u64, unit: &UnitView, tile: (i64, i64), visible: bool, world: &ee_sim::World) -> bool {
-    ee_sim::units::eu_body::gather_class_in(world, (worker, unit.handle()), tile, (visible, false)).is_some()
+fn can_gather(worker: UnitHandle, unit: &UnitView, tile: (i64, i64), visible: bool, world: &ee_sim::World) -> bool {
+    ee_sim::units::eu_body::gather_class_in(world, (Some(worker), Some(unit.key())), tile, (visible, false)).is_some()
 }
 
 fn seen_by(scope: &crate::sim_world::WorldScope, unit: &UnitView, player: &PlayerView, world: &ee_sim::World) -> bool {
@@ -784,7 +784,7 @@ fn seen_by(scope: &crate::sim_world::WorldScope, unit: &UnitView, player: &Playe
 fn scout_target(
     fixture_owner: &crate::sim_world::WorldCell,
     header: Header,
-    worker: (u64, (i64, i64)),
+    worker: (UnitHandle, (i64, i64)),
     plan: &mut OrderPlan,
     sim_world: &mut ee_sim::World,
 ) {
@@ -802,7 +802,7 @@ fn scout_target(
             || u.resource_amount() <= 0
             || u.class().map_or(0, |c| c.family()) == EE_FIXTURE_FAMILY_ANIMAL
             || !can_gather(worker.0, &u, (x, y), true, sim_world)
-            || Call::new(Op::CanGetTo).h(worker.0).i(&[x, y]).go(fixture_owner, sim_world) == 0
+            || Call::new(Op::CanGetTo).h(worker.0.raw_u64()).i(&[x, y]).go(fixture_owner, sim_world) == 0
         {
             continue;
         }
@@ -878,7 +878,7 @@ fn choose(
         return;
     };
     if kind == EE_FIXTURE_GATHER {
-        let Some(worker) = own_complex(plan.units[0], sim_world).map(|u| (u.handle(), u.tile_xy())) else { return };
+        let Some(worker) = own_complex(plan.units[0], sim_world).map(|u| (u.key(), u.tile_xy())) else { return };
         for (&id, at) in &points {
             let Some(u) = unit_by_id(id, sim_world) else { continue };
             let owner = u.player();
@@ -1059,7 +1059,7 @@ fn scout(kind: i32, plan: &mut OrderPlan, worker: &'static crate::sim_world::Wor
                 (Some(u), Some(w), Some(p)) => {
                     u.resource_amount() > 0
                         && seen_by(&scope, &u, &p, sim_world)
-                        && can_gather(w.handle(), &u, (x, y), false, sim_world)
+                        && can_gather(w.key(), &u, (x, y), false, sim_world)
                 }
                 _ => false,
             }

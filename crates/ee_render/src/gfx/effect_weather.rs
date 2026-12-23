@@ -10,13 +10,14 @@
 
 use crate::gestate::{BlendFactor, ZBufferMode};
 use crate::gfx::effect_kinds::EffectKind;
+use ee_base::fs::{FileIo, Result};
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 
 use crate::gfx::draw_list::DrawList;
 use crate::gfx::effect_common::with_storm;
 use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts, Effect3DHost};
-use crate::gfx::effect_state::{identity, EeGfxEffectRecord, EffectFile};
+use crate::gfx::effect_state::{identity, EeGfxEffectRecord};
 use crate::gfx::effect_storm::{self, EeGfxStormDraws, StormHost, EE_GFX_EFFECT_KIND_RAIN, EE_GFX_EFFECT_KIND_SNOW};
 use crate::gfx::effects::{EeGfxColor, EeGfxTexCoord};
 use crate::gfx::lighting::EeGfxLighting;
@@ -255,10 +256,8 @@ pub fn weather<H: Effect3DHost>(
 
 /// The storms' `Load` and `Save` after `EEEffect3D`'s (result `base`): the storm's and the leaf's own state when the
 /// base's succeeded.
-pub fn weather_file<F: EffectFile>(load: bool, base: i32, r: &mut EeGfxEffectRecord, f: &mut F) -> i32 {
-    if base != OK {
-        return base;
-    }
+pub fn weather_file<F: FileIo>(load: bool, base: Result<()>, r: &mut EeGfxEffectRecord, f: &mut F) -> Result<()> {
+    base?;
     with_storm(r, |r, l| if load { effect_storm::load_storm(r, l, f) } else { effect_storm::save_storm(r, l, f) })
 }
 

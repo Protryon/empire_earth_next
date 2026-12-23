@@ -1,6 +1,6 @@
 //! The debug sound panel's host over the running game's calls.
 
-use crate::iced_ui::{with_nav_model, FORM_DEBUG_SOUND};
+use crate::iced_ui::{with_nav_model, ScreenId};
 use crate::menu::debug_sound::{DebugSoundHost, Slider};
 use crate::ui_host::{game_cpp::Cpp, sgvw};
 
@@ -38,7 +38,7 @@ impl<C: Cpp> DebugSoundHost for Host<C> {
         self.0.sc_dsu_volume(volume);
     }
     fn show_value(&mut self, slider: Slider, value: i32) {
-        with_nav_model(FORM_DEBUG_SOUND, |m| m.sound_values.set(slider, value));
+        with_nav_model(ScreenId::DebugSound, |m| m.sound_values.set(slider, value));
     }
     fn close(&mut self, world: &mut ee_sim::World) {
         crate::iced_ui::close_top(world);

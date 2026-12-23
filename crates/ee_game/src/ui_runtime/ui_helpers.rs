@@ -2,10 +2,10 @@
 //! "<string id>::text" reference and `EETranslateString`, the scenario's briefing (`EEDisplayScenarioIntro`) and the
 //! F9 screen shots (`EEPostF9Key`), over one-statement shims.
 
+use crate::iced_ui::ScreenId;
 use ee_base::lle_enums::ModifierState;
 
 use crate::ui_host::game_cpp::{Cpp, EeScreensShimOut, EeScreensShimText, IntroFlag};
-use crate::ui_runtime::ui_ids::EEFormID;
 
 /// `sscanf(text, "%lu")` on a 32-bit `unsigned long`: white space, a sign, digits (saturating); `None` without a digit.
 fn scan_unsigned(text: &[u8]) -> Option<u32> {
@@ -76,8 +76,8 @@ pub(crate) fn display_scenario_intro<C: Cpp + ?Sized>(c: &mut C, sim_world: &mut
     c.intro_set_flag(IntroFlag::LoadingFromGame, false);
     c.intro_set_flag(IntroFlag::InGame, true);
     c.server_pause();
-    let intro = EEFormID::kFormScenarioIntro as u32;
-    if c.uh_current_form_is(EEFormID::kFormGameOptions as u32) {
+    let intro = ScreenId::ScenarioIntro;
+    if c.uh_current_form_is(ScreenId::PauseMenu) {
         c.uh_open_form(intro, sim_world);
     } else {
         c.uh_switch_to_form(intro, sim_world);
@@ -199,14 +199,16 @@ mod tests {
             "gv_is_server()\nuh_comms_started()\nuh_comms_multiplayer()\nuh_has_scenario()\n\
              uh_intro_media_copy()\nuh_is_campaign()\nintro_prefix_media()\nuh_intro_has_media()\n\
              intro_set_flag(LoadingFromGame, false)\nintro_set_flag(InGame, true)\nserver_pause()\n\
-             uh_current_form_is(28)\nuh_open_form(19)\npost_pause_information(true)"
+             uh_current_form_is(PauseMenu)\nuh_open_form(ScenarioIntro)\npost_pause_information(true)"
         );
         // no scenario manager, media kept from before, another form current: switched to
         let mut f = Fake::default();
         f.answer("gv_is_server", &[1]).answer("uh_comms_started", &[1]);
         f.answer("uh_intro_has_media", &[1]).answer("uh_current_form_is", &[0]);
         display_scenario_intro(&mut f, sim_world);
-        assert!(f.calls().ends_with("uh_current_form_is(28)\nuh_switch_to_form(19)\npost_pause_information(true)"));
+        assert!(f.calls().ends_with(
+            "uh_current_form_is(PauseMenu)\nuh_switch_to_form(ScenarioIntro)\npost_pause_information(true)"
+        ));
         assert!(!f.calls().contains("media_copy"));
         // no media: nothing more; a multiplayer session: nothing
         let mut f = Fake::default();
