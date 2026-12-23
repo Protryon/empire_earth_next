@@ -11,7 +11,10 @@ with 50 more workers, 160 more soldiers and 58,292 more
 deposits overall. The second set lost 59 workers from
 the final count despite fewer combat deaths. Outcomes
 were unchanged. Town attacks cost more troops and killed
-more enemy citizens. The pursuit limits remain experimental.
+more enemy citizens. Limiting pursuits into [enemy tower
+range](CLASSIC_GUARD_COVER.md) saved 44 soldiers on one
+map but cost 33 more citizen deaths across six starts.
+The pursuit limits remain experimental.
 
 ## Simulator timing
 
