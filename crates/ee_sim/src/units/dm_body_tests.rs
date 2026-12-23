@@ -339,6 +339,39 @@ fn unregistering_frees_the_players_doppelgangers_everywhere() {
 }
 
 #[test]
+fn a_player_replaced_by_a_load_finds_its_images_on_its_own_map() {
+    let mut world = crate::World::new();
+    let player = world.register_unplaced_player(Box::new(crate::world::Player::new()));
+    let image = world.register_doppelganger(Default::default());
+    let mut map = |image: Option<crate::ids::DoppelgangerId>| {
+        let mut map = Box::new(crate::world::Map::new(1.0));
+        map.rts.mSize = 1;
+        map.rts.mU19561C = 1;
+        map.reserve_tiles(1);
+        map.reset_grid(1);
+        let (index, _) = map.take_next_tile(0.0).unwrap();
+        map.set_grid_slot(0, 0, Some(index));
+        if let Some(id) = image {
+            map.tile_mut(0, 0).unwrap().add_doppelganger(id);
+        }
+        world.install_map(map)
+    };
+    let old = map(Some(image));
+    let loaded = map(None);
+    world.rts_record.mMap = old as usize;
+    world.set_standalone_rate(20, 1.);
+    world.doppelganger_mut(image).unwrap().base.mPlayer =
+        crate::units::player_objects::HumanPlayerHandle::from_raw(player.raw());
+    let _ = crate::units::ffi::set_clearing_in(&mut world, true);
+    let found = ImageSweep::prepare(&world, player.raw_u64()).pending.map(|(image, ..)| image);
+    assert_eq!(found, Some(image.to_raw()));
+    assert!(world.remove_map(old).is_some());
+    assert!(world.map().is_none(), "nothing of the outgoing game touches the loaded map");
+    let _ = crate::units::ffi::set_clearing_in(&mut world, false);
+    assert_eq!(world.map().unwrap().as_handle(), loaded);
+}
+
+#[test]
 fn tile_images_queue_in_order_even_when_a_nested_record_is_short() {
     use crate::world::restore::Restorable::Doppelganger;
     let mut world = crate::World::new();
