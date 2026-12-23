@@ -122,7 +122,7 @@ local function members(g)
     if n == 0 then
         return recs, nil, nil, 0
     end
-    return recs, sx // n, sy // n, str
+    return recs, sx // n, sy // n, str, sx, sy
 end
 
 -- the land soldiers the engine holds (in no group, not held by the script), nearest a tile first
@@ -709,14 +709,18 @@ end
 -- a leg of LEG tiles from the centre towards (x, y), given again when the leg moved 4 tiles or after MOVE_MS
 local function move(g, cx, cy, x, y, forced)
     local now = ai.time()
-    if g.route then
+    -- A stalled group can keep choosing reachable waypoints
+    -- that leave it no closer to home. Give the engine the rally
+    -- point once the caller's deadline has passed.
+    local direct = g.task == "retreat" and g.direct_home_t and now >= g.direct_home_t
+    if g.route and not direct then
         x, y = routed(g, cx, cy, x, y)
     end
     local dist = isqrt(d2(cx, cy, x, y))
     local lx, ly = x, y
     -- The straight leg can fall on land between two water or space
     -- tiles. Give the engine the real destination so it can route around it.
-    if not g.sea and dist > M.LEG then
+    if not direct and not g.sea and dist > M.LEG then
         lx = cx + (x - cx) * M.LEG // dist
         ly = cy + (y - cy) * M.LEG // dist
     end
@@ -895,7 +899,7 @@ end
 
 -- one group's step
 local function group_step(g, view, mem, full_post)
-    local recs, cx, cy, str = members(g)
+    local recs, cx, cy, str, sx, sy = members(g)
     if #g.units == 0 then
         print(string.format("group gone id=%d task=%s lost=%d", g.id, g.task, g.lost or 0))
         mem.groups[g.id] = nil
@@ -918,7 +922,14 @@ local function group_step(g, view, mem, full_post)
         home_x, home_y = tx, ty
     end
     if g.task == "retreat" then
-        if near(cx, cy, g.x, g.y, M.ARRIVE + 2) then
+        -- A wide formation can spend minutes just outside the
+        -- arrival circle because both mean coordinates round down.
+        -- Scale the destination and radius by the same number of
+        -- unembarked members as the coordinate sums.
+        local radius = M.ARRIVE + 2
+        local n = #recs
+        if near(cx, cy, g.x, g.y, radius) or (g.direct_home_t and view.time >= g.direct_home_t
+                and near(sx, sy, g.x * n, g.y * n, radius * n)) then
             g.task = "defend"
             g.radius = (tx >= 0 and g.x == tx and g.y == ty) and view.claim_range or 12
             g.way_t = 0
