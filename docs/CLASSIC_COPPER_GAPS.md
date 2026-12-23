@@ -218,6 +218,104 @@ lost town. Keep the standard production rule. The time the
 barracks spent idle still deserves attention when workers
 cannot return to a mine.
 
+## Two more interruptions
+
+In [the next 16 games](CLASSIC_TOWN_ATTACKS.md#from-prehistoric)
+we found two more large releases with three quarters of both
+metals in the bank. The first decision was about Priests
+both times. The normal rule spent 1,055 of the missing metal
+in each update, across all accepted orders.
+
+* On 774 P1 at 88:35, Classic had 1,056 gold and 1,342 iron.
+  Its army had two units and the local threat measured 1,947.
+  [All three policies](classic_pressure_newore.csv) made
+  the same change. We saw six holds over five seconds. Their
+  ticks matched one another through minute 130. The advance
+  came at 96:20 instead of 109:06.
+* On 776 P2 at 102:57, Classic had 1,324 gold and 1,072 iron.
+  It had six military units and faced 82,702 local strength.
+  Blocking all metal purchases got the town to Bronze at
+  120:29, then it fell at 139:42. Allowing immediate defenders
+  held on until 143:14 in the extended game without reaching
+  Bronze. The one-minute limit lost at 132:17. Compare each
+  row with the control at the same `last_sample_ms`.
+
+We [extended all four interruptions](classic_pressure_orefinal.csv)
+to the end or 150 minutes with `quickbar`, which permits
+immediate defenders paid from the other metal. Exactly the
+same seat plays each position in both versions. The trial and
+control stop scoring at the earlier shared sample. On 776
+that was 138:30, before either defeat.
+
+| Four affected seats | Current | Protect both, allow defenders |
+| --- | ---: | ---: |
+| Bronze / Dark / Middle | 2 / 1 / 1 | 3 / 2 / 1 |
+| Land losses / combat deaths | 589 / 546 | 618 / 564 |
+| Military deaths | 580 | 502 |
+| Workers / army left | 240 / 27 | 252 / 45 |
+| Deposits | 208,822 | 223,678 |
+| Enemy deposits | 447,548 | 447,491 |
+| Military exchange | +20,660 | +31,005 |
+| Net advantage | −251,912 | −223,234 |
+
+All four delivered more resources. On 745 the trial had lost
+five more land workers by minute 120. At minute 150 it had
+lost 26 fewer, including 28 fewer in combat, but had 11 fewer
+workers and nine fewer troops left. On 757 the earlier Bronze
+advance came with 43 more combat deaths. These were selected
+for known losses of savings. The net gain on these four
+positions merits a fresh test before adopting the policy.
+
+## Who paid for the reserve?
+
+In [16 new games](classic_pressure_orebank.csv), `quickbar`
+did not change a tick. We used P1 on even seeds, P2 on odd
+seeds. On 779 the *opposite* player triggered the rule.
+
+At 133:22 P1 had 1,121 gold and 1,198 iron. It needed 1,320
+each and had no army. The normal player paid for 13 Spearmen
+at two barracks in the same update, spending 390 iron. In the
+[replay](classic_pressure_oreturn.csv) we saw 270 updates
+with a hold, starting with that order. Neither reached Bronze
+by minute 150. Combat deaths rose from 104 to 163. Ten workers
+remained against 53 in the control.
+
+On 745 the first loss of savings looked very different. The
+temple queued seven Priests and a Prophet in one update. At
+the base prices that accounts for 1,075 of the 1,235 gold
+spent. A rule that prevents the last defenders from training
+cannot distinguish these two cases by balance alone.
+
+We [started with those two positions](classic_pressure_oretrain.csv).
+`lightguard` permits land soldiers paid from either metal
+when outmatched and the order fits in idle producers. It
+keeps the joint three-quarter threshold. On 779 that allowed
+one Spearman and two other orders immediately. `savepriests`
+instead limits spending on Priests and Prophets while a crew
+is missing, with no joint threshold. It leaves military orders
+at the normal priority. The `lastguard` unit test isolates
+the case of no troops left, allowing payment from either metal
+only in that case.
+
+| [Five affected seats](classic_pressure_orecomplete.csv) | Current | Allow immediate defenders | Restrict temple spending |
+| --- | ---: | ---: | ---: |
+| Reached Bronze | 2 | 3 | 3 |
+| Land losses / combat deaths | 697 / 650 | 696 / 633 | 795 / 745 |
+| Military deaths | 707 | 739 | 774 |
+| Workers / army left | 293 / 29 | 337 / 58 | 311 / 60 |
+| Deposits | 250,224 | 270,704 | 260,805 |
+| Military exchange | +23,870 | +36,175 | +26,410 |
+| Net advantage | −312,778 | −282,129 | −277,638 |
+
+All three policies lost 776. On 779 immediate defenders
+reduced the penalty to 26 more combat deaths than the ordinary
+rule. The other four positions carried the overall gain.
+The [temple receipts](classic_pressure_orecomplete_temple.csv)
+also showed that delaying purchases can make the later queue
+longer. On 745 `lightguard` eventually paid for eight Prophets.
+Before we change how the army spends ore, check what it does
+with the units it orders. Keep the ordinary reserve rule.
+
 ## Reproduction
 
 Use [the second set of raid controls](CLASSIC_RAID_TARGETS.md#reproduction)
@@ -283,4 +381,56 @@ for kind in brass brassfinish; do
     results "$kind"
     python3 -I "$p/emergency_orders.py" "${games[@]}" >"$work/${kind}_emergency.csv"
 done
+```
+
+For [the next two positions](#two-more-interruptions) use
+the `run299` installation throughout, with the second pair
+of seeds from [the town attack controls](CLASSIC_TOWN_ATTACKS.md#reproduction).
+
+```bash
+set_base 854ad8df6b
+games=()
+play_window landore 774 1 45 130 quickbar twobar armedbar
+play_window landore 776 2 45 140 quickbar twobar armedbar
+results newore
+
+games=()
+set_base c497ad81fa
+play_window barclose 745 2 45 150 quickbar
+play_window barclose 757 1 45 150 quickbar
+set_base 854ad8df6b
+play_window barclose 774 1 45 150 quickbar
+play_window barclose 776 2 45 150 quickbar
+results orefinal
+
+seeds=({777..792})
+for n in "${seeds[@]}"; do
+    play_pressure "$work/saves" quickbar "$n" "$((1+n%2))" 9000
+    cmp "$work/saves/selfplan/$n/ticks" "$work/saves/quickbar/$n/ticks"
+done
+score_pair "$work/saves" selfplan quickbar orebank --module units.lua
+games=()
+play_window oreother 779 1 45 150 quickbar
+results oreturn
+
+games=()
+set_base c497ad81fa
+play_window unpaid 745 2 45 150 lightguard savepriests
+set_base 854ad8df6b
+play_window unpaid 779 1 45 150 lightguard savepriests
+results oretrain
+set_base c497ad81fa
+play_window unpaid 757 1 45 150 lightguard savepriests
+set_base 854ad8df6b
+play_window unpaid 774 1 45 150 lightguard savepriests
+play_window unpaid 776 2 45 150 lightguard savepriests
+games=()
+for n in 745 757 774 776 779; do
+    for tag in lightguard savepriests; do
+        games+=(--trial "$tag" "$work/unpaid/$tag/$n")
+    done
+done
+results orecomplete
+python3 -I "$p/temple_orders.py" "${games[@]}" >"$work/orecomplete_temple.csv"
+python3 -I "$p/temple_orders_tests.py"
 ```

@@ -16,6 +16,7 @@ local view = {time = 3000000, epoch = 2, era = ERA.copper, town_x = 5, town_y = 
               enemies = {{player = 2, town_x = 65, town_y = 64}}, threat_strength = 0}
 local promoted = false
 ai = {
+    me = function() return 1 end,
     keys = function(t)
         local out = {}
         for k in pairs(t) do out[#out + 1] = k end

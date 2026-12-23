@@ -487,11 +487,11 @@ pub(crate) fn entry_client_start_threads() {
 /// Replaces `world.mMap`, deleting any previous map.
 pub(crate) fn world_set_map(owner: &crate::sim_world::WorldCell, w: P, map: P, sim_world: &mut ee_sim::World) {
     let _ = w;
-    let old = records::world_rts(&sim_world.shared).mMap as P;
+    let old = sim_world.rts_record.mMap as P;
     if old != 0 {
         app_direct_ops::st_delete_map(owner, old, sim_world);
     }
-    records::with_world_rts_mut(&sim_world.shared, |r| r.mMap = map);
+    sim_world.rts_record.mMap = map;
 }
 
 pub(crate) use weather::delete_manager as delete_environment;

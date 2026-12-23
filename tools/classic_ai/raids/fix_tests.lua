@@ -139,10 +139,11 @@ do
 end
 
 local view = {epoch=1, era=require("lib.era").stone, time=61000, town_x=0, town_y=0, claim_range=10}
-local soldier = {id=11, category="soldier", type="bow", x=10, y=10, hp=100, attack=6, range=500}
+local soldier = {id=11, player=1, category="soldier", type="bow", x=10, y=10, hp=100, attack=6, range=500}
 local target = {id=5, category="citizen", type="citizen", x=16, y=10}
 local visible, armed, cover, stopped, attacked, released, moved
 ai = {
+    me=function() return 1 end,
     keys=keys, time=function() return view.time end,
     unit=function(id) return id == 1 and soldier or id == 5 and target or nil end,
     get=function() return {} end,
@@ -261,7 +262,7 @@ do
     end
     fill()
     ai.take = function() end
-    ai.unit = function(id) return {id=id, category="soldier", x=3, y=2, hp=100, attack=6} end
+    ai.unit = function(id) return {id=id, player=1, category="soldier", x=3, y=2, hp=100, attack=6} end
     ai.class = function(kind) return {attack=kind == "tower" and 12 or 0} end
     local reachable, defended = true, false
     ai.reach = function() return reachable end

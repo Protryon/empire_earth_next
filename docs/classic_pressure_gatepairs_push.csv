@@ -1,0 +1,13 @@
+pair,seed,seat,policy,last_sample_ms,first_ms,checks,below_minimum,quiet_lead,one_tower,two_towers,with_samson,with_guns,with_siege,any_siege,opened,allowed,raids,pushes,sent,small,retreats,back_losing,back_attrition,back_bled,back_time,finished,finished_sent,finished_left,nowhere
+loosecrew,747,1,crosscrew,6840002,4058884,0,0,0,0,0,0,0,0,0,0,0,12,5,137,0,4,0,0,4,0,4,95,58,0
+loosecrew,747,1,loosecrew,6840002,4058884,0,0,0,0,0,0,0,0,0,2,0,12,5,137,0,4,0,0,4,0,4,95,58,0
+smallcrew,747,1,crosscrew,6840002,4058884,0,0,0,0,0,0,0,0,0,0,0,12,5,137,0,4,0,0,4,0,4,95,58,0
+smallcrew,747,1,smallcrew,6840002,4058884,0,0,0,0,0,0,0,0,0,0,0,11,4,88,2,3,1,1,1,0,3,61,29,0
+loosecrew,748,1,crosscrew,5280026,3221254,0,0,0,0,0,0,0,0,0,0,0,0,1,20,0,0,0,0,0,0,1,20,20,1
+loosecrew,748,1,loosecrew,5280026,3221254,0,0,0,0,0,0,0,0,0,7,0,0,1,20,0,0,0,0,0,0,1,20,20,1
+smallcrew,748,1,crosscrew,5280026,3221254,0,0,0,0,0,0,0,0,0,0,0,0,1,20,0,0,0,0,0,0,1,20,20,1
+smallcrew,748,1,smallcrew,5280026,3149749,0,0,0,0,0,0,0,0,0,0,0,0,1,16,1,0,0,0,0,0,1,16,16,1
+loosecrew,756,1,crosscrew,6360005,4263488,0,0,0,0,0,0,0,0,0,0,0,10,2,68,0,1,0,0,1,0,2,68,60,1
+loosecrew,756,1,loosecrew,6360005,4263488,0,0,0,0,0,0,0,0,0,5,0,10,2,68,0,1,0,0,1,0,2,68,60,1
+smallcrew,756,1,crosscrew,6360005,4263488,0,0,0,0,0,0,0,0,0,0,0,10,2,68,0,1,0,0,1,0,2,68,60,1
+smallcrew,756,1,smallcrew,6360005,4263488,0,0,0,0,0,0,0,0,0,0,0,10,3,98,1,1,0,0,1,0,2,66,60,1

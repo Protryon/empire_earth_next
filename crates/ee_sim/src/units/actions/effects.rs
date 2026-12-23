@@ -326,7 +326,7 @@ impl ActionReads<'_> {
             // A live store keeps one session through both the stance and
             // hold draws. Resolve the animation again after the stance callback.
             let (graphics, (model, anim)) =
-                self.host.step(|step| (step.world.shared.graphics.clone(), step.animation_source()), sim_world);
+                self.host.step(|step| (step.world.graphics().clone(), step.animation_source()), sim_world);
             let hold = graphics.fields(model).map_or(0, |g| g.mHoldTimes[anim] as i32);
             Some(ee_base::random::RandomStream::integer_from_draw(self.random(sim_world)?, 0, hold) as u32)
         }

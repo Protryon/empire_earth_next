@@ -850,7 +850,7 @@ pub fn record(kind: i64, id: Option<u32>) -> usize {
 
 /// The scenario manager.
 pub fn sm(sim_world: &ee_sim::World) -> usize {
-    crate::gamecpp::records::world_fields(&sim_world.shared).mScenarioManager
+    sim_world.world_record.mScenarioManager
 }
 
 /// The scenario manager's name list `which` (GetNames).

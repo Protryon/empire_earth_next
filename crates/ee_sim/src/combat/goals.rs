@@ -447,6 +447,47 @@ fn goal_base(event: u32) -> bool {
     event == T_UNIT_FACING_NOT_REQUIRED
 }
 
+/// The answer of an attack goal to a trigger it leaves to the base goal. `None`: [`condition`] answers.
+pub(crate) fn known_answer(goal_kind: u8, event: u32) -> Option<bool> {
+    use super::goal_dispatch::{GOAL_ATTACK_GROUND, GOAL_ATTACK_UNIT};
+    let own = match goal_kind {
+        GOAL_ATTACK_UNIT => matches!(
+            event,
+            T_UNIT_IN_WEAPON_RANGE
+                | T_ENEMY_UNIT_REACHABLE
+                | T_ENEMY_UNIT_NO_LONGER_VISIBLE
+                | T_ENEMY_UNIT_LEFT_LOS
+                | T_UNIT_ON_TILE_BORDERING_TARGET
+                | T_ENEMY_UNIT_IN_LOS
+                | T_TARGET_IS_SPECIAL_ENEMY
+                | T_ENEMY_UNIT_MOVING
+                | T_FACING_ENEMY_UNIT
+                | T_ENEMY_UNIT_INSIDE_FIRING_ARCH
+                | T_ENEMY_UNIT_DESTROYED
+                | T_ENEMY_UNIT_UNDETECTABLE
+                | T_UNIT_NOT_ON_MAP
+                | T_READY_TO_FIRE_AGAIN
+                | T_ATTACKER_IS_RANGED_UNIT
+                | T_TARGET_IS_NOT_DEFENSIVE_BUILDING
+                | T_BLOCKED_BY_WALL
+                | T_ENEMY_IS_BUILDING
+                | T_CEASE_FIRE
+                | T_ENEMY_UNIT_MOVED
+                | T_ENEMY_UNIT_HAS_NOT_MOVED_ONE_TILE
+        ),
+        GOAL_ATTACK_GROUND => matches!(
+            event,
+            T_LOCATION_INSIDE_FIRING_ARCH
+                | T_LOCATION_IN_WEAPON_RANGE
+                | T_ATTACKER_IS_RANGED_UNIT
+                | T_READY_TO_FIRE_AGAIN
+                | T_FLY_OFF_MAP_AFTER_ATTACK
+        ),
+        _ => return None,
+    };
+    (!own).then(|| goal_base(event))
+}
+
 /// `EEUGAttackUnit::EvaluateCondition`.
 fn attack_unit<H: Triggers>(r: &mut Reads<'_, H>, sim_world: &mut crate::World) -> bool {
     let i = *r.rec;

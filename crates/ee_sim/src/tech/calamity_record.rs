@@ -503,14 +503,9 @@ impl ClassSnapshot {
         use cc::ClassAsset;
         for asset in self.assets() {
             match asset {
-                ClassAsset::Effect(effect) => shared.graphic_effects.load(
-                    owner,
-                    &shared.graphics,
-                    effect as usize,
-                    true,
-                    phase == AssetPhase::Cast,
-                    sim_world,
-                ),
+                ClassAsset::Effect(effect) => {
+                    shared.graphic_effects.load(owner, effect as usize, true, phase == AssetPhase::Cast, sim_world)
+                }
                 ClassAsset::Sound(sound) => shared.sounds.load_media(owner, sound as usize, true, sim_world),
                 ClassAsset::Unit(index) => {
                     let request = match phase {
@@ -542,10 +537,9 @@ impl ClassSnapshot {
         // A Lua callback can also release a cast. Pin only its media
         // catalogs across delivery, even when the VM outlives the tick.
         use crate::world::game_hooks::Access;
-        let catalogs = |s: &crate::world::game_hooks::SharedWorld| {
-            (s.graphic_effects.clone(), s.graphics.clone(), s.sounds.clone())
-        };
-        let (effects, graphics, sounds) = match owner.access(std::panic::Location::caller()) {
+        let catalogs = |s: &crate::world::game_hooks::SharedWorld| (s.graphic_effects.clone(), s.sounds.clone());
+        let graphics = sim_world.graphics().clone();
+        let (effects, sounds) = match owner.access(std::panic::Location::caller()) {
             Access::Standalone(store) => catalogs(&store.shared()),
             Access::Connected(host) => catalogs(host.session()),
             Access::ScriptCommand(command) => catalogs(command.resources()),

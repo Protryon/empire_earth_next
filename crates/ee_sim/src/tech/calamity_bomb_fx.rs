@@ -21,7 +21,7 @@ fn radius(world: &World, unit: &Unit) -> Option<f32> {
     } else {
         world.upgrade(StatsHandle::opt_u64(unit.unit.mStats))?.links.mModel
     };
-    world.shared.graphics.initial_radius(graphic.raw() as u64)
+    world.graphics().initial_radius(graphic.raw() as u64)
 }
 
 /// Launch and mark never retain a handle. Let the effect manager assign it
@@ -132,9 +132,21 @@ mod tests {
     }
 
     fn check_effect_heights(geometry: Option<crate::geom::graphic::GraphicGeometry>) {
-        use crate::geom::graphic_store::{GraphicAllocation, GraphicTable};
+        use crate::geom::graphic_store::{GraphicDefinition, GraphicTable};
         use crate::world::{unit_class_fields::GraphicObjectHandle, UnitClassUpgrade};
         let mut world = World::new();
+        let height = geometry.as_ref().and_then(|g| g.initial_radius).unwrap_or_default();
+        let stats = geometry.and_then(|definition| {
+            let mut table = GraphicTable::default();
+            let mut row = GraphicDefinition::default();
+            row.fields.mMediaIndex = 1;
+            let handle = table.push_with_geometry(row, definition);
+            world.install_graphics(table);
+            assert!(world.graphics().model(handle as u64, 0).is_none());
+            let mut stats = UnitClassUpgrade::new(None);
+            stats.links.mModel = GraphicObjectHandle::from_raw(handle);
+            StatsHandle::from_u64(world.register_upgrade(stats))
+        });
         let mut map = Box::new(Map::new(1.));
         map.terrain.create_flat_mesh(8, 8);
         let at = Ge3DPoint::new(4.5, 4.5, 12.);
@@ -150,22 +162,6 @@ mod tests {
                 as u64
         };
         let class = ClassSnapshot { effects: [graphic(0x14), graphic(0x3b), graphic(2), 0], ..Default::default() };
-        let height = geometry.as_ref().and_then(|g| g.initial_radius).unwrap_or_default();
-        let stats = geometry.and_then(|definition| {
-            let mut table = GraphicTable::default();
-            let mut row = GraphicAllocation {
-                record: Default::default(),
-                names: Box::new(std::array::from_fn(|_| Box::default())),
-                parts: Default::default(),
-            };
-            row.record.fields.mMediaIndex = 1;
-            let handle = table.push_with_geometry(row, &world.shared.collision, definition);
-            drop(world.shared.graphics.replace(table, |_| {}));
-            assert!(world.shared.graphics.model(handle as u64, 0).is_none());
-            let mut stats = UnitClassUpgrade::new(None);
-            stats.links.mModel = GraphicObjectHandle::from_raw(handle);
-            StatsHandle::from_u64(world.register_upgrade(stats))
-        });
         let (id, caster) = world.units_mut().insert_unit(Box::new(Unit::new(true)), false);
         let complex = world.units_mut().get_mut(id).unwrap();
         complex.unit.mStats = stats;

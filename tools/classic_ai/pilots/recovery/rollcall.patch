@@ -1,0 +1,42 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -4110,4 +4110,13 @@
+ end
+
++-- Roster chunks keep the combat log within the print limit. The
++-- corresponding swap records follow soldiers through class upgrades.
++local function log_members(g, epoch, label)
++    for k = 1, #g.units, 20 do
++        print(string.format("classic_lua %s.sent id=%d n=%d phase=%d members=%s",
++            label, g.id, #g.units, epoch, table.concat(g.units, ",", k, math.min(k + 19, #g.units))))
++    end
++end
++
+ local function raid_step(view, memory)
+     local a = army(memory)
+@@ -4205,8 +4214,5 @@
+     g.raid_n, g.raid_sent = #ids, view.time
+     if view.era >= ERA.copper then
+-        for k = 1, #g.units, 20 do
+-            print(string.format("classic_lua party.sent id=%d n=%d phase=%d members=%s",
+-                g.id, #g.units, view.epoch, table.concat(g.units, ",", k, math.min(k + 19, #g.units))))
+-        end
++        log_members(g, view.epoch, "party")
+     end
+     if warning then
+@@ -4473,4 +4479,5 @@
+     g.push_n, g.push_sent, g.push_str = #take, view.time, str
+     a.push_judge_t = view.time
++    log_members(g, view.epoch, "push")
+     print(string.format("classic_lua army.push sent=%d enemy=%d at=%d,%d town=%s own=%d army=%d towers=%d cit=%d/%d epoch=%d/%d",
+         #take, e.player, bx, by, tostring(e.town_x >= 0), str, army_foe, tower_foe, view.citizens, a.cit_seen[e.player],
+@@ -4519,6 +4526,7 @@
+                     g.units[k] = id
+                     g.aims[old] = nil
+-                    if g.role == "raid" then
+-                        print(string.format("classic_lua party.swap id=%d old=%d new=%d", g.id, old, id))
++                    if g.role == "raid" or g.role == "push" then
++                        local label = g.role == "raid" and "party" or "push"
++                        print(string.format("classic_lua %s.swap id=%d old=%d new=%d", label, g.id, old, id))
+                     end
+                 end

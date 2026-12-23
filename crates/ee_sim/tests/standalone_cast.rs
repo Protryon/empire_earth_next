@@ -6,7 +6,7 @@ use ee_sim::tech::calamity_record::{CalamityTick, CastOrder, CastTarget, Repaire
 use ee_sim::tech_tree_ids::EETechTreeTechID;
 use ee_sim::units::kinds::{EE_OBJECT_COMPLEX_UNIT, EE_OBJECT_UNIT};
 use ee_sim::world::game_hooks::{GameSession, WorldStore};
-use ee_sim::world::view::{PublishedWorld, WorldRecords};
+use ee_sim::world::view::PublishedWorld;
 use ee_sim::world::{Player, Unit, UnitClass};
 use ee_sim::World;
 
@@ -228,10 +228,7 @@ impl Session {
         header.rts.mNumPlayers = 2;
         header.rts.mPlayers[1] = world.name_player(&mut player).raw();
         if publish {
-            let publication = PublishedWorld::new(
-                WorldRecords::standalone(header.rts, header.fields, header.options, header.lobby),
-                &world.shared,
-            );
+            let publication = PublishedWorld::standalone(header.rts, header.fields, header.options, header.lobby);
             GameSession::publish(&mut world, publication);
         } else {
             world.set_standalone_rate(20, 1.);
@@ -1689,7 +1686,7 @@ fn disaster_cast_warns_before_the_first_media_reference_only() {
 
 #[test]
 fn restored_assets_are_synchronous_and_use_the_casters_current_player_on_release() {
-    use ee_sim::geom::graphic_store::{EeGameGraphicObject, GraphicAllocation, GraphicRequest, GraphicTable};
+    use ee_sim::geom::graphic_store::{GraphicDefinition, GraphicRequest, GraphicTable};
     use ee_sim::tech::calamity_record::OrderMedia;
     use ee_sim::world::game_hooks::{Access, GameWorld, LocalHost};
     use ee_sim::world::heads::CalamityHead;
@@ -1730,6 +1727,12 @@ fn restored_assets_are_synchronous_and_use_the_casters_current_player_on_release
         }
     }
     let session = Connected::default();
+    let mut graphics = GraphicTable::default();
+    let mut definition = GraphicDefinition::default();
+    definition.fields.mMediaIndex = 7;
+    let object = graphics.push(definition);
+    let row = graphics.lookup(object).unwrap().clone();
+    session.store.update(|world| world.install_graphics(graphics));
     let (first, second, caster) = session.store.update(|world| {
         let [first, second] = [1, 2].map(|slot| {
             let id = PlayerId::new(slot).unwrap();
@@ -1756,20 +1759,6 @@ fn restored_assets_are_synchronous_and_use_the_casters_current_player_on_release
         (first, second, handle)
     });
     let shared = session.store.shared();
-    let mut graphics = GraphicTable::default();
-    let mut record = EeGameGraphicObject::default();
-    record.fields.mMediaIndex = 7;
-    let object = graphics.push(
-        GraphicAllocation {
-            record,
-            names: Box::new(std::array::from_fn(|_| Box::default())),
-            parts: Default::default(),
-        },
-        &shared.collision,
-    );
-    let row = graphics.lookup(object).unwrap();
-    let old = shared.graphics.replace(graphics, |_| {});
-    shared.graphics.retire(old);
     shared.graphic_effects.replace(vec![Some(ee_sim::world::graphic_effects::EffectRow {
         fields: Default::default(),
         object,
