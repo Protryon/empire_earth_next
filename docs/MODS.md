@@ -298,7 +298,7 @@ Mods/My AI/Data/ai/my_ai/main.lua
 - A mod replaces none: a script that the game or a mod before it has stops the mod, and an entry with an id that is taken
   is left out, with a line in the game's log. The lobby's Classic stays the game's.
 - The files are read once, at the start, and are part of the sum that every player of a game must share. A saved game
-  holds the ids of its computer players and does not load without them.
+  holds the ids of its computer players and does not load without them: the message names the mod that is missing.
 
 ## Models, pictures and sounds
 
