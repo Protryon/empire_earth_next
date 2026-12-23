@@ -164,14 +164,7 @@ pub mod game {
                     sim_world,
                 )
             } else {
-                crate::units::eu_body::game::kill_in(
-                    owner,
-                    self.handle.raw_u64(),
-                    killed,
-                    keep_research,
-                    other,
-                    sim_world,
-                )
+                crate::units::eu_body::game::kill_in(owner, Some(self.handle), killed, keep_research, other, sim_world)
             }
         }
     }

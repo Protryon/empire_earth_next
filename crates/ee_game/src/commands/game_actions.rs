@@ -864,6 +864,9 @@ impl<H: OrderHost> Ga<'_, H> {
         let gathers = worker.is_some_and(|worker| self.h.can_gather(worker, target, world))
             || naval_worker.is_some_and(|worker| self.h.can_gather(worker, target, world));
         if gathers {
+            if !self.h.may_gather(target, world) {
+                return Order::Move;
+            }
             if owner != player {
                 return self.order(EEMessageID::kMessageGatherResource, &[target_id, shift]);
             }

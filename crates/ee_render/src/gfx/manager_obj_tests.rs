@@ -43,10 +43,6 @@ pub(crate) fn game() -> EeGfxManagerWorld {
         damaged_tick: |_, _, _, _, _, _| never(),
         current: |_| None,
         goals: &EmptySelection,
-        memory_file: || never(),
-        memory_file_data: |_| never(),
-        memory_file_rewind: |_| never(),
-        memory_file_free: |_| never(),
         save_version: SaveVersion::minor(0x100),
     }
 }

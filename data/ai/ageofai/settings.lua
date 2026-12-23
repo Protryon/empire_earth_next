@@ -389,7 +389,7 @@ return {
     behind_walls = false,           -- an enemy behind the walls no longer keeps the citizens from work
     ship_reach_exact = false,       -- an enemy ship keeps citizens off only within its range and a tile
     danger_routes = true,           -- ENGINE: this engine's ai.route (attack.lua, citizens by the danger layer)
-    avoid_lost_fights = true,       -- ENGINE: this engine's threat/lost layers (docs/AI_LUA_UNITS.md §4.4)
+    avoid_lost_fights = true,       -- ENGINE: this engine's threat/lost layers (docs/Ai/AI_LUA_UNITS.md §4.4)
     threat_memory = true,           -- ENGINE: the seen-and-remembered soldiers in the safety checks
     shelter_first = true,           -- the fortress ahead of everything it saves for
     counter_siege = true,           -- the soldiers near the base answer enemy siege (tactics.lua)

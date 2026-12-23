@@ -80,7 +80,7 @@ impl Centers {
                     .map_err(|_| "missing AI center unit")?;
                 let unit = world.units().get(key).ok_or("stale AI center unit")?;
                 if !unit.rts.mIsValid
-                    || UnitLookup::Live.resolve_in(world, id) as u64 != unit.as_handle()
+                    || UnitLookup::Live.resolve_in(world, id) != unit.key()
                     || world.units().id_by_saved(saved) != Some(key)
                     || (id == center.main
                         && (!unit.is_complex_alloc() || unit.rts.mObjectKind.mValue != EE_OBJECT_COMPLEX_UNIT))

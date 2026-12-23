@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::gfx::effect_beam::EeGfxBeamUnit;
+use crate::gfx::effect_file_mock::WordFile;
 use crate::gfx::effect_rising::{effect3d, effect3d_file};
 use crate::gfx::raster::{EeGfxModel, EeGfxTexture, LogRaster};
 use ee_base::math::types::GeVector;
@@ -213,76 +214,36 @@ fn a_timed_beam_projects_the_impact_flag_and_ends() {
     assert!(r.tracer.impact_created);
 }
 
-#[derive(Default)]
-struct Mem {
-    items: Vec<u32>,
-    at: usize,
-}
-
-impl EffectFile for Mem {
-    fn is_open(&mut self) -> bool {
-        true
-    }
-    fn read_u32(&mut self, v: &mut u32) -> i32 {
-        let Some(&x) = self.items.get(self.at) else { return 3 };
-        self.at += 1;
-        *v = x;
-        0
-    }
-    fn read_i32(&mut self, v: &mut i32) -> i32 {
-        let mut x = 0;
-        let res = self.read_u32(&mut x);
-        *v = x as i32;
-        res
-    }
-    fn read_f32(&mut self, v: &mut f32) -> i32 {
-        let mut x = 0;
-        let res = self.read_u32(&mut x);
-        *v = f32::from_bits(x);
-        res
-    }
-    fn read_bool(&mut self, v: &mut bool) -> i32 {
-        let mut x = 0;
-        let res = self.read_u32(&mut x);
-        *v = x != 0;
-        res
-    }
-    fn write_u32(&mut self, v: u32) -> i32 {
-        self.items.push(v);
-        0
-    }
-    fn write_i32(&mut self, v: i32) -> i32 {
-        self.write_u32(v as u32)
-    }
-    fn write_f32(&mut self, v: f32) -> i32 {
-        self.write_u32(v.to_bits())
-    }
-    fn write_bool(&mut self, v: bool) -> i32 {
-        self.write_u32(v as u32)
-    }
-}
-
 #[test]
 fn load_and_save_through_the_host() {
     let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_TRACER_BEAM);
     r.tracer.age = 0.5;
     r.tracer.weapon_tag_point = 2;
     let mut h = Host::default();
-    let mut f = Mem::default();
+    let mut f = WordFile::default();
     // the save stops at the base's error
-    assert_eq!(effect3d_file(EeGfxEffect3DOp::Save, 4, &mut r, &mut f, SaveVersion::minor(0x10c), &mut h), 4);
+    assert_eq!(
+        effect3d_file(EeGfxEffect3DOp::Save, Err(Error::NotOpen), &mut r, &mut f, SaveVersion::minor(0x10c), &mut h),
+        Err(Error::NotOpen)
+    );
     assert!(f.items.is_empty() && h.calls.is_empty());
-    assert_eq!(effect3d_file(EeGfxEffect3DOp::Save, 0, &mut r, &mut f, SaveVersion::minor(0x10c), &mut h), 0);
+    assert_eq!(effect3d_file(EeGfxEffect3DOp::Save, Ok(()), &mut r, &mut f, SaveVersion::minor(0x10c), &mut h), Ok(()));
     assert_eq!((f.items[0], f.items[1], f.items.len()), (42, 0.5f32.to_bits(), 10));
     // the load ignores the base's result; its target id goes to the host
     let mut back = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_TRACER_BEAM);
     let mut h = Host::default();
-    assert_eq!(effect3d_file(EeGfxEffect3DOp::Load, 4, &mut back, &mut f, SaveVersion::minor(0x10c), &mut h), 0);
+    assert_eq!(
+        effect3d_file(EeGfxEffect3DOp::Load, Err(Error::NotOpen), &mut back, &mut f, SaveVersion::minor(0x10c), &mut h),
+        Ok(())
+    );
     assert_eq!(h.calls, ["media", "saved 42"]);
     assert_eq!((back.tracer.age, back.tracer.weapon_tag_point), (0.5, 2));
     // the media's error stops it: no id, the weapon tag point 0
     let mut h = Host { media: 6, ..Default::default() };
     f.at = 0;
-    assert_eq!(effect3d_file(EeGfxEffect3DOp::Load, 0, &mut back, &mut f, SaveVersion::minor(0x10c), &mut h), 6);
+    assert_eq!(
+        effect3d_file(EeGfxEffect3DOp::Load, Ok(()), &mut back, &mut f, SaveVersion::minor(0x10c), &mut h),
+        Err(Error::Other(6))
+    );
     assert_eq!((h.calls.len(), back.tracer.weapon_tag_point, f.at), (1, 0, 0));
 }

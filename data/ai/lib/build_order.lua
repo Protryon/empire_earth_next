@@ -1,4 +1,4 @@
--- The owner's build order for boom (2026-11-11, docs/AI_RESEARCH.md §8.51; "if it does any more or less than this,
+-- The owner's build order for boom (2026-11-11, docs/Ai/AI_RESEARCH.md §8.51; "if it does any more or less than this,
 -- it's a failure"): the phases, each phase's exact gatherer targets and buildings, when the next epoch is saved for,
 -- and the phase signal the army reads (memory.phase; the raid answers in memory.raid.state, lib.raid).
 --

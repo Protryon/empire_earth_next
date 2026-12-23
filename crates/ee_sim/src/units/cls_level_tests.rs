@@ -16,7 +16,7 @@ fn installed(unit_type: u64, size: i32) -> (World, Option<UnitClassHandle>, u64)
             map.set_grid_slot(x as usize, y as usize, Some(index));
         }
     }
-    let mesh = world.install_map(map);
+    let mesh = world.install_map(map).raw_u64();
     let mut class = UnitClass::new();
     class.fields.mCategory = crate::unit_ids::EEUnitCategory::kUnitCategoryBuilding as u32;
     class.fields.mUnitType = unit_type as u32;

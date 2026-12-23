@@ -87,9 +87,8 @@ impl UnitArchive {
                     // Row::apply zeroed the link. Its holder and claim are still live.
                     world.units_mut().get_mut(worker).unwrap().complex.mGatheredResource = Some(resource);
                 } else {
-                    let target = world.units().handle_of(resource).unwrap();
-                    crate::units::step::UnitStep::retained(world, worker)
-                        .acquire_resource(crate::ids::UnitHandle::from_u64(target));
+                    let target = world.units().key_of(resource).unwrap();
+                    crate::units::step::UnitStep::retained(world, worker).acquire_resource(Some(target));
                 }
             }
             if let Some(saved) = links.last {

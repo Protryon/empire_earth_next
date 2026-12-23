@@ -1,0 +1,17 @@
+seed,seat,policy,end_ms,changed_ms,first_ms,orders,units,follow_ms,class,tech,age,army,slow,draw,cost,income,old_citizens,old_deposits,old_views,old_empty,old_peak,old_army,new_citizens,new_deposits,new_views,new_empty,new_peak,new_army
+1185,1,lastcare,9000017,,,0,,,,,,,,,,,,,,,,,,,,,,
+1186,2,lastcare,9000017,,,0,,,,,,,,,,,,,,,,,,,,,,
+1187,2,lastcare,9000017,,,0,,,,,,,,,,,,,,,,,,,,,,
+1188,1,lastcare,6030032,,,0,,,,,,,,,,,,,,,,,,,,,,
+1189,1,lastcare,9000017,,,0,,,,,,,,,,,,,,,,,,,,,,
+1190,2,lastcare,9000017,,,0,,,,,,,,,,,,,,,,,,,,,,
+1191,2,lastcare,9000017,,,0,,,,,,,,,,,,,,,,,,,,,,
+1192,1,lastcare,9000017,,,0,,,,,,,,,,,,,,,,,,,,,,
+1193,1,lastcare,9000017,,,0,,,,,,,,,,,,,,,,,,,,,,
+1194,2,lastcare,9000017,5335601,5335145,17,cav03_horseman:1 cav05_persian_cavalry:1 inf04_short_sword:6 inf05_barbarian:9,600000,inf04_short_sword,4023,3,0,gold,iron,30,132,2,9335,20,20,0,0,0,9980,20,1,4,4
+1195,2,lastcare,9000017,,,0,,,,,,,,,,,,,,,,,,,,,,
+1196,1,lastcare,9000017,,,0,,,,,,,,,,,,,,,,,,,,,,
+1197,1,lastcare,9000017,,,0,,,,,,,,,,,,,,,,,,,,,,
+1198,2,lastcare,9000017,,,0,,,,,,,,,,,,,,,,,,,,,,
+1199,2,lastcare,9000017,7859561,7859105,7,arch06_long_bow:7,600000,arch06_long_bow,6020,5,3,gold,gold,30,107,37,9291,20,15,5,5,23,10131,20,1,5,5
+1200,1,lastcare,9000017,,,0,,,,,,,,,,,,,,,,,,,,,,

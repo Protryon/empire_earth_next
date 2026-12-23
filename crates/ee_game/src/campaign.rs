@@ -128,6 +128,12 @@ pub fn make_key(campaign: &[u8], scenario: &[u8], checksum: u32) -> Vec<u8> {
     cat(&[campaign, b".", scenario, b".", format!("{}", checksum as i32).as_bytes()])
 }
 
+/// Whether the files of the player's progress in a campaign (after `scenario`) stay in the player's folder. The names
+/// can come from a saved game that another player made.
+fn names_files(campaign: &[u8], scenario: &[u8], checksum: u32) -> bool {
+    ee_base::fs::is_plain_file_name(&cat(&[&make_key(campaign, scenario, checksum), CIV_EXTENSION]))
+}
+
 /// "<name><index, at least three digits>" (`"%s%.03ld"`).
 fn indexed(name: &str, index: u32) -> Vec<u8> {
     format!("{}{:03}", name, index as i32).into_bytes()
@@ -264,6 +270,11 @@ impl EeCampaignProgress {
         extract: bool,
         sim_world: &mut ee_sim::World,
     ) -> i32 {
+        if !names_files(campaign, b"", checksum) {
+            self.clear();
+            self.count = 0;
+            return ee_base::fs::Error::Failed.code();
+        }
         let checksum_text = format!("{}", checksum as i32);
         let mut path = FsPath::default();
         add_user_directory(&mut path, user);
@@ -420,6 +431,9 @@ impl EeCampaignProgress {
         checksum: u32,
         sim_world: &mut ee_sim::World,
     ) -> i32 {
+        if !names_files(campaign, scenario, checksum) {
+            return ee_base::fs::Error::Failed.code();
+        }
         let key = make_key(campaign, scenario, checksum);
         let checksum_text = format!("{}", checksum as i32);
         let mut path = FsPath::default();
@@ -1291,6 +1305,21 @@ mod tests {
         }
         assert!(destination.field(Field::RequiredCiv).is_empty());
         assert_eq!(destination.field(Field::Directory), b"destinationdata\\");
+    }
+
+    #[test]
+    fn progress_is_kept_only_under_names_that_stay_in_the_player_s_folder() {
+        let world = &mut ee_sim::World::new();
+        let failed = ee_base::fs::Error::Failed.code();
+        for name in [&b"..\\..\\x"[..], b"a/b", b"C:x"] {
+            let mut progress = EeCampaignProgress { count: 1, completed: vec![b"One".to_vec()], ..Default::default() };
+            assert_eq!(progress.save_completed_scenario(b"default", b"Camp", name, 1, world), failed);
+            assert_eq!(progress.save_completed_scenario(b"default", name, b"Two", 1, world), failed);
+            assert_eq!((progress.count, progress.completed.len()), (1, 1));
+            assert_eq!(progress.load(b"default", name, 1, true, world), failed);
+            assert_eq!((progress.count, progress.completed.len()), (0, 0));
+        }
+        assert!(names_files(b"The Greeks", b"1. Coming Ashore", 0xffff_ffff));
     }
 
     #[test]

@@ -708,13 +708,14 @@ mod tests {
         let mut units = Units::new();
         let mut target = Box::new(Unit::new(true));
         target.rts.mUnitID = u32::MAX;
-        let (_, handle) = units.insert(target, false);
+        let (_, handle) = units.insert_unit(target, false);
+        let [gone, other] = [1, 2].map(|n| ee_sim::ids::UnitHandle::from_raw(handle.raw() + n).unwrap());
         let mut source = Unit::new(true);
         let mut line = String::new();
         append_contacts(&mut line, &units, &source);
         assert!(line.is_empty());
-        for other in [0, handle, 1, handle] {
-            source.add_contact_head(other);
+        for contact in [gone, handle, other, handle] {
+            source.add_contact_head(contact);
         }
         append_contacts(&mut line, &units, &source);
         assert_eq!(line, "4294967295,0,4294967295,0,");

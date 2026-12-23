@@ -282,10 +282,10 @@ mod tests {
             MarkerOrder { group, target: UnitHandle::from_u64(handle), player_id: 7, command: 0xba, queue: 1 }
                 .collect(&world, None);
         let MarkerPlacement::TargetUnit(target) = markers[0].placement else { panic!("target marker") };
-        assert_eq!(world.units().handle_of(target), Some(handle));
+        assert_eq!(world.units().key_of(target), UnitHandle::from_u64(handle));
         world.units_mut().remove(id);
         world.units_mut().insert(Box::new(Unit::new(true)), false);
-        assert!(world.units().handle_of(target).is_none());
+        assert!(world.units().key_of(target).is_none());
     }
 
     #[test]

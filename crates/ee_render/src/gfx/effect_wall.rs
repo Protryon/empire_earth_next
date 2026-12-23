@@ -3,19 +3,16 @@
 
 use crate::gfx::effect_kinds::EffectKind;
 use crate::gfx::effect_state::SaveVersion;
-use ee_base::math::types::Ge3DPoint;
+use ee_base::fs::{Error, FileIo, Result};
 use ee_sim::world::effect_store::wall::EnergyWall;
 
 use crate::gfx::draw_list::DrawList;
 use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts, Effect3DHost};
-use crate::gfx::effect_state::{load_point, save_point, EeGfxEffectRecord, EffectFile};
+use crate::gfx::effect_state::{load_point, save_point, EeGfxEffectRecord};
 use crate::gfx::effects::EeGfxColor;
 
 /// `kEffect3DEnergyWall`
 pub const EE_GFX_EFFECT_KIND_ENERGY_WALL: EffectKind = EffectKind(0x34);
-
-/// `kErrorOK`.
-const OK: i32 = 0;
 
 /// Saved simulation state alongside the renderer's queued appearance.
 #[derive(Clone, Debug, PartialEq)]
@@ -76,96 +73,50 @@ pub fn wall_step(r: &mut EeGfxEffectRecord, tick_time: f32) -> bool {
 /// `Load`'s own reads (0.250 on) after `EEEffect3D::Load`'s and the graphic's media load (`media`: its result, the
 /// reads only after it succeeded): the gate flag, the ten points, the segments, the timer, the placed flag; the
 /// first error.
-pub fn load_wall<F: EffectFile>(r: &mut EeGfxEffectRecord, f: &mut F, media: i32) -> i32 {
-    let w = &mut r.wall;
-    let mut res = media;
-    if res == OK {
-        res = f.read_bool(&mut w.state.gate);
+pub fn load_wall<F: FileIo>(r: &mut EeGfxEffectRecord, f: &mut F) -> Result<()> {
+    let w = &mut r.wall.state;
+    w.gate = f.read_bool()?;
+    for p in &mut w.points {
+        *p = load_point(f)?;
     }
-    if res == OK {
-        for p in &mut w.state.points {
-            res = load_point(f, p);
-            if res != OK {
-                break;
-            }
-        }
-    }
-    if res == OK {
-        res = f.read_u32(&mut w.state.segments);
-    }
-    if res == OK {
-        res = f.read_i32(&mut w.state.timer);
-    }
-    if res == OK {
-        res = f.read_bool(&mut w.state.placed);
-    }
-    res
+    w.segments = f.read_u32()?;
+    w.timer = f.read_i32()?;
+    w.placed = f.read_bool()?;
+    Ok(())
 }
 
 /// `LoadOldVersion`'s reads (files before 0.250) after the media load: two points, a float, the placed flag (all
 /// dropped), the gate flag, 18 points (dropped), the segments, the timer; the wall is placed again.
-pub fn load_wall_old<F: EffectFile>(r: &mut EeGfxEffectRecord, f: &mut F, media: i32) -> i32 {
-    let w = &mut r.wall;
-    let mut res = media;
-    let mut point = Ge3DPoint::default();
-    if res == OK {
-        res = load_point(f, &mut point);
-        if res == OK {
-            res = load_point(f, &mut point);
-        }
+pub fn load_wall_old<F: FileIo>(r: &mut EeGfxEffectRecord, f: &mut F) -> Result<()> {
+    let w = &mut r.wall.state;
+    w.placed = false;
+    let mut dropped = || {
+        load_point(f)?;
+        load_point(f)?;
+        f.read_f32()?;
+        f.read_bool()
+    };
+    if let Err(error) = dropped() {
+        w.gate = false;
+        return Err(error);
     }
-    if res == OK {
-        let mut value = 0.0f32;
-        res = f.read_f32(&mut value);
+    w.gate = f.read_bool()?;
+    for _ in 0..18 {
+        load_point(f)?;
     }
-    if res == OK {
-        res = f.read_bool(&mut w.state.placed);
-    }
-    if res == OK {
-        res = f.read_bool(&mut w.state.gate);
-        if res == OK {
-            for _ in 0..18 {
-                res = load_point(f, &mut point);
-                if res != OK {
-                    break;
-                }
-            }
-            if res == OK {
-                res = f.read_u32(&mut w.state.segments);
-            }
-            if res == OK {
-                res = f.read_i32(&mut w.state.timer);
-            }
-        }
-    } else {
-        w.state.gate = false;
-    }
-    w.state.placed = false;
-    res
+    w.segments = f.read_u32()?;
+    w.timer = f.read_i32()?;
+    Ok(())
 }
 
 /// `Save`'s own writes after `EEEffect3D::Save`'s.
-pub fn save_wall<F: EffectFile>(r: &EeGfxEffectRecord, f: &mut F) -> i32 {
-    let w = &r.wall;
-    let mut res = f.write_bool(w.state.gate);
-    if res != OK {
-        return res;
-    }
-    for p in &w.state.points {
-        res = save_point(f, p);
-        if res != OK {
-            return res;
-        }
-    }
-    res = f.write_u32(w.state.segments);
-    if res != OK {
-        return res;
-    }
-    res = f.write_i32(w.state.timer);
-    if res != OK {
-        return res;
-    }
-    f.write_bool(w.state.placed)
+pub fn save_wall<F: FileIo>(r: &EeGfxEffectRecord, f: &mut F) -> Result<()> {
+    let w = &r.wall.state;
+    f.write_bool(w.gate)?;
+    w.points.iter().try_for_each(|p| save_point(f, p))?;
+    f.write_u32(w.segments)?;
+    f.write_i32(w.timer)?;
+    f.write_bool(w.placed)
 }
 
 /// The segment search over the effect host's wall pieces.
@@ -332,22 +283,28 @@ pub fn wall<H: Effect3DHost>(
 /// The energy wall's `Load` (after the base's, whose result is ignored: the media's result, then the wall's reads,
 /// the files before 0.250 through `load_wall_old`) and `Save` (the base's error stops it).
 #[allow(clippy::too_many_arguments)]
-pub fn wall_file<H: Effect3DHost, F: EffectFile>(
+pub fn wall_file<H: Effect3DHost, F: FileIo>(
     load: bool,
-    base: i32,
+    base: Result<()>,
     r: &mut EeGfxEffectRecord,
     f: &mut F,
     version: SaveVersion,
     h: &mut H,
-) -> i32 {
+) -> Result<()> {
     if !load {
-        return if base != OK { base } else { save_wall(r, f) };
+        base?;
+        return save_wall(r, f);
     }
-    let media = h.load_media();
+    let media = Error::check(h.load_media());
     if version < SaveVersion::minor(0xfa) {
-        load_wall_old(r, f, media)
+        if media.is_err() {
+            (r.wall.state.gate, r.wall.state.placed) = (false, false);
+        }
+        media?;
+        load_wall_old(r, f)
     } else {
-        load_wall(r, f, media)
+        media?;
+        load_wall(r, f)
     }
 }
 
@@ -358,6 +315,8 @@ mod effect_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::gfx::effect_file_mock::TypedFile;
+    use ee_base::math::types::Ge3DPoint;
 
     /// Wall pieces at height 2 on the tiles left of and above-left of (10, 10) and at height 5 left of (20, 10).
     struct Map(Vec<(i32, i32)>);
@@ -423,76 +382,22 @@ mod tests {
         assert!(wall_step(&mut r, 100.9));
     }
 
-    #[derive(Default)]
-    struct Mem {
-        items: Vec<(char, u32)>,
-        at: usize,
-    }
-
-    impl Mem {
-        fn read(&mut self, ty: char) -> Result<u32, i32> {
-            let Some(&(t, v)) = self.items.get(self.at) else { return Err(3) };
-            assert_eq!(t, ty, "item {}", self.at);
-            self.at += 1;
-            Ok(v)
-        }
-    }
-
-    impl EffectFile for Mem {
-        fn is_open(&mut self) -> bool {
-            true
-        }
-        fn read_u32(&mut self, v: &mut u32) -> i32 {
-            self.read('u').map(|x| *v = x).err().unwrap_or(0)
-        }
-        fn read_i32(&mut self, v: &mut i32) -> i32 {
-            self.read('i').map(|x| *v = x as i32).err().unwrap_or(0)
-        }
-        fn read_f32(&mut self, v: &mut f32) -> i32 {
-            self.read('f').map(|x| *v = f32::from_bits(x)).err().unwrap_or(0)
-        }
-        fn read_bool(&mut self, v: &mut bool) -> i32 {
-            self.read('b').map(|x| *v = x != 0).err().unwrap_or(0)
-        }
-        fn write_u32(&mut self, v: u32) -> i32 {
-            self.items.push(('u', v));
-            0
-        }
-        fn write_i32(&mut self, v: i32) -> i32 {
-            self.items.push(('i', v as u32));
-            0
-        }
-        fn write_f32(&mut self, v: f32) -> i32 {
-            self.items.push(('f', v.to_bits()));
-            0
-        }
-        fn write_bool(&mut self, v: bool) -> i32 {
-            self.items.push(('b', v as u32));
-            0
-        }
-    }
-
     #[test]
     fn save_and_load_round_trip() {
         let mut r = wall(true);
         r.wall.state.segments = 0b1010;
         r.wall.state.timer = 123;
-        let mut m = Mem::default();
-        assert_eq!(save_wall(&r, &mut m), 0);
+        let mut m = TypedFile::default();
+        assert_eq!(save_wall(&r, &mut m), Ok(()));
         assert_eq!(m.items.len(), 1 + 30 + 3);
         let mut back = EeGfxEffectRecord::new(EffectKind(0x37));
-        assert_eq!(load_wall(&mut back, &mut m, 0), 0);
+        assert_eq!(load_wall(&mut back, &mut m), Ok(()));
         assert_eq!(back.wall, r.wall);
-        // a failed media load: nothing read
-        let mut none = EeGfxEffectRecord::new(EffectKind(0x37));
-        let mut m2 = Mem::default();
-        assert_eq!(load_wall(&mut none, &mut m2, 6), 6);
-        assert_eq!(m2.at, 0);
     }
 
     #[test]
     fn old_files_drop_their_points_and_place_again() {
-        let mut m = Mem::default();
+        let mut m = TypedFile::default();
         for _ in 0..6 {
             m.items.push(('f', 1.0f32.to_bits()));
         }
@@ -505,7 +410,7 @@ mod tests {
         m.items.push(('u', 0b11));
         m.items.push(('i', 250));
         let mut r = EeGfxEffectRecord::new(EffectKind(0x37));
-        assert_eq!(load_wall_old(&mut r, &mut m, 0), 0);
+        assert_eq!(load_wall_old(&mut r, &mut m), Ok(()));
         assert_eq!(m.at, m.items.len());
         assert_eq!(
             (r.wall.state.gate, r.wall.state.placed, r.wall.state.segments, r.wall.state.timer),
@@ -513,10 +418,10 @@ mod tests {
         );
         assert_eq!(r.wall.state.points, [Ge3DPoint::default(); 10]);
         // a short file before the gate flag: no gate
-        let mut short = Mem { items: vec![('f', 0)], at: 0 };
+        let mut short = TypedFile { items: vec![('f', 0)], ..TypedFile::default() };
         let mut s = EeGfxEffectRecord::new(EffectKind(0x37));
         s.wall.state.gate = true;
-        assert_eq!(load_wall_old(&mut s, &mut short, 0), 3);
+        assert_eq!(load_wall_old(&mut s, &mut short), Err(Error::EndOfFile));
         assert!(!s.wall.state.gate);
     }
 }

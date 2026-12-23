@@ -196,7 +196,7 @@ impl super::unit_queries::Target<'_> {
         let unit = self.unit()?;
         Some(Production {
             producer_class: self.world.class(unit.unit.mUnitClass?)?.as_handle(),
-            producer: self.world.units().handle_of_opt(unit.unit.mComplexUnit),
+            producer: crate::ids::UnitHandle::opt_u64(self.world.units().key_of_opt(unit.unit.mComplexUnit)),
             product_class: self.world.unit_classes().handle_at(made),
         })
     }

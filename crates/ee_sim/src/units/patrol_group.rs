@@ -579,7 +579,7 @@ impl RouteEdit<'_> {
             }
             Resume::Created { after, unit } => {
                 // A point that could not be made adds nothing.
-                let unit = unit.and_then(|unit| UnitHandle::from_u64(super::rec::complex_handle_in(w, unit.raw_u64())));
+                let unit = super::rec::complex_of(w, unit);
                 if let Some(unit) = unit {
                     if let std::ops::ControlFlow::Continue((retire, points)) =
                         (Release::Relink { unit, next: Some(group) }).prepare_in(w)

@@ -14,6 +14,7 @@
 use crate::gfx::effect_kinds::EffectKind;
 use crate::gfx::effect_reads::{EffectScope, GraphicEffectId};
 use crate::gfx::effect_state::SaveVersion;
+use ee_base::fs::{FileIo, FsWrite, MemoryBuffer, Result};
 use ee_sim::ids::{UnitHandle, UnitId};
 use ee_sim::world::{game_hooks::EffectResources, WorldRead};
 use parking_lot::Mutex;
@@ -21,11 +22,10 @@ use std::sync::Arc;
 
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeTransformation};
 
-use crate::gfx::effect_common::{EeGfxEffectFile, File};
 use crate::gfx::effect_manager::{self, ManagerHost, StoreAccess};
 use crate::gfx::effect_obj::{self as obj, EffectId, EffectLink, EffectRef};
 use crate::gfx::effect_reads::EffectUnit;
-use crate::gfx::effect_state::{self, EeGfxDamagedTick, EffectFile};
+use crate::gfx::effect_state::{self, EeGfxDamagedTick};
 use crate::gfx::goal_markers::{EeGfxGoalMarkers, GoalQueries, MarkerType};
 use ee_sim::world::effect_store::EffectEntry;
 use ee_sim::world::effect_store::{self, EffectStore};
@@ -56,11 +56,6 @@ pub struct EeGfxManagerWorld {
     pub current: fn(&ee_sim::World) -> Option<std::sync::Arc<EeGfxEffectManager>>,
     /// the goal markers' questions (their effect calls are answered here)
     pub goals: &'static dyn GoalQueries,
-    /// an `FSMemoryFile` as the effects' file (TEST ONLY: EFST and the sweep), its bytes, its rewind and its end
-    pub memory_file: fn() -> EeGfxEffectFile,
-    pub memory_file_data: fn(file: ee_base::fs::FileHandle) -> Vec<u8>,
-    pub memory_file_rewind: fn(file: ee_base::fs::FileHandle),
-    pub memory_file_free: fn(file: ee_base::fs::FileHandle),
     /// the save's version (`kSaveGameMajorVersion`, `kSaveGameMinorVersion`)
     pub save_version: SaveVersion,
 }
@@ -132,17 +127,16 @@ impl StoreAccess for Store<'_> {
     }
 }
 
-/// The effects as the manager calls them (the file and the save's versions for `Load` and `Save`).
+/// The effects as the manager calls them (the save's version for `Load` and `Save`).
 struct Objects<'a> {
     token: EffectScope<'a>,
     m: &'a EeGfxEffectManager,
-    file: Option<&'a EeGfxEffectFile>,
     version: SaveVersion,
 }
 
 impl<'a> Objects<'a> {
     fn of(token: EffectScope<'a>, m: &'a EeGfxEffectManager) -> Self {
-        Objects { token, m, file: None, version: SaveVersion::default() }
+        Objects { token, m, version: SaveVersion::default() }
     }
 }
 
@@ -220,13 +214,20 @@ impl ManagerHost for Objects<'_> {
         EffectRef::new_loaded((self.token.effects().world().regions)(sim_world), self.m.units, &self.m.graphics, kind)
             .map_or(0, |e| e.id().key())
     }
-    fn load<F: EffectFile>(&mut self, e: effect_store::EffectKey, _file: &mut F, sim_world: &mut ee_sim::World) -> i32 {
-        // the manager's own file (the one `file` wraps)
-        let file = self.file.expect("the manager's file");
+    fn load<F: FileIo>(
+        &mut self,
+        e: effect_store::EffectKey,
+        file: &mut F,
+        sim_world: &mut ee_sim::World,
+    ) -> Result<()> {
         self.m.live(e).load(self.token, file, self.version, sim_world)
     }
-    fn save<F: EffectFile>(&mut self, e: effect_store::EffectKey, _file: &mut F, sim_world: &mut ee_sim::World) -> i32 {
-        let file = self.file.expect("the manager's file");
+    fn save<F: FileIo>(
+        &mut self,
+        e: effect_store::EffectKey,
+        file: &mut F,
+        sim_world: &mut ee_sim::World,
+    ) -> Result<()> {
         self.m.live(e).save(self.token, file, self.version, sim_world)
     }
     fn goals_update(&mut self, sim_world: &mut ee_sim::World) {
@@ -234,8 +235,8 @@ impl ManagerHost for Objects<'_> {
         goals.update_in(self.token, self.token.effects().manager_world().goals, sim_world);
         self.m.containers.lock().goals = Some(goals);
     }
-    fn goals_load<F: EffectFile>(&mut self, _file: &mut F) -> i32 {
-        0
+    fn goals_load<F: FileIo>(&mut self, _file: &mut F) -> Result<()> {
+        Ok(())
     }
     fn goals_repair(&mut self) -> i32 {
         0
@@ -663,38 +664,30 @@ impl EeGfxEffectManager {
     pub fn load(
         &self,
         world: &WorldRead,
-        file: &EeGfxEffectFile,
+        file: &mut impl FileIo,
         version: SaveVersion,
         sim_world: &mut ee_sim::World,
-    ) -> i32 {
+    ) -> Result<()> {
         let session = self.session();
         let token = EffectScope { graphics: &self.graphics, world, session: &session };
-        let mut f = File(file);
-        effect_manager::load(
-            &mut Store(self),
-            &mut Objects { token, m: self, file: Some(file), version },
-            &mut f,
-            version,
-            sim_world,
-        )
+        effect_manager::load(&mut Store(self), &mut Objects { token, m: self, version }, file, version, sim_world)
     }
 
     /// `Save`: the handle counter, the saved effects (kind, then data), the destruction queue.
     pub fn save(
         &self,
         world: &WorldRead,
-        file: &EeGfxEffectFile,
+        file: &mut impl FileIo,
         version: SaveVersion,
         missing_storms: Vec<super::effect_storm::ArchivedStorm>,
         sim_world: &mut ee_sim::World,
-    ) -> i32 {
+    ) -> Result<()> {
         let session = self.session();
         let token = EffectScope { graphics: &self.graphics, world, session: &session };
-        let mut f = File(file);
         effect_manager::save(
             &mut Store(self),
-            &mut Objects { token, m: self, file: Some(file), version },
-            &mut f,
+            &mut Objects { token, m: self, version },
+            file,
             missing_storms,
             sim_world,
         )
@@ -771,27 +764,26 @@ impl EeGfxEffectManager {
         if !recording.active() {
             return;
         }
-        let file = (w.memory_file)();
-        let mut f = File(&file);
+        let mut file = memory_file();
         let mut count = 0u32;
         let mut cursor = 0u64;
         loop {
             let Some((handle, e)) = self.containers.lock().store.at_or_after(cursor) else { break };
             cursor = u64::from(handle) + 1;
             let (kind, player, local_only, saved) = self.record(e, |r| (r.kind, r.player, r.local_only, r.saved));
-            f.write_u32(handle);
-            f.write_i32(kind.0);
-            f.write_i32(player);
-            f.write_bool(local_only);
-            f.write_bool(saved);
+            // a memory file takes every write
+            let _ = file.write_u32(handle);
+            let _ = file.write_i32(kind.0);
+            let _ = file.write_i32(player);
+            let _ = file.write_bool(local_only);
+            let _ = file.write_bool(saved);
             if saved {
-                self.live(e).save(token, &file, w.save_version, sim_world);
+                let _ = self.live(e).save(token, &mut file, w.save_version, sim_world);
             }
             count += 1;
         }
-        let bytes = memory_bytes(w, &file);
-        (w.memory_file_free)(file.context);
-        let hash = fnv(FNV_START, &bytes);
+        let bytes = file.contents();
+        let hash = fnv(FNV_START, bytes);
         let words =
             [token.session.effect_random.random_seed(), count, bytes.len() as u32, hash as u32, (hash >> 32) as u32];
         recording.commit(EFST, &capture_payload(&words, &[]));
@@ -829,9 +821,9 @@ pub(crate) fn fnv(mut hash: u64, data: &[u8]) -> u64 {
 
 pub(crate) const FNV_START: u64 = 0xcbf29ce484222325;
 
-/// A memory file's bytes (TEST ONLY).
-pub(crate) fn memory_bytes(w: &EeGfxManagerWorld, f: &EeGfxEffectFile) -> Vec<u8> {
-    (w.memory_file_data)(f.context)
+/// An empty memory file for the captures and the sweep (TEST ONLY).
+pub(crate) fn memory_file() -> MemoryBuffer {
+    MemoryBuffer::new(1000, true, 1)
 }
 
 /// The game's manager's entry point (the effects' own creations: the linked effects); its result.

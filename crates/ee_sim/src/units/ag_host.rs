@@ -25,7 +25,7 @@ pub(crate) struct AgGame<'a> {
 
 impl ag::AgRecords for crate::World {
     fn live_handle(&self, id: u32) -> Option<UnitHandle> {
-        UnitHandle::from_raw(super::ffi::UnitLookup::Live.resolve_in(self, id))
+        super::ffi::UnitLookup::Live.resolve_in(self, id)
     }
     fn cast_target(&self, order: ag::CastOrder) -> (u64, Option<UnitHandle>) {
         super::player::PlayerQuery::read(
@@ -68,26 +68,26 @@ impl ag::AgRecords for crate::World {
         })
     }
     fn nearest_footprint(&self, u: UnitHandle, target: UnitHandle) -> (i32, i32) {
-        let (_, x, y) = crate::units::eu_body::game::nearest_tile_in(self, (u.raw_u64(), target.raw_u64()));
+        let (_, x, y) = crate::units::eu_body::game::nearest_tile_in(self, (Some(u), Some(target)));
         (x as i32, y as i32)
     }
     fn has_tile(&self, x: i32, y: i32) -> bool {
-        super::rec::MapSource::Active(0).select(self).is_some_and(|m| m.tile(i64::from(x), i64::from(y)).is_some())
+        super::rec::MapSource::Active(None).select(self).is_some_and(|m| m.tile(i64::from(x), i64::from(y)).is_some())
     }
     fn tile_at(&self, p: [f32; 3]) -> Option<(f32, i32)> {
         let (x, y) = (ee_base::math::um::floor_unsigned(p[0]), ee_base::math::um::floor_unsigned(p[1]));
-        let map = super::rec::MapSource::Active(0).select(self)?;
+        let map = super::rec::MapSource::Active(None).select(self)?;
         let tile = map.tile(i64::from(x), i64::from(y))?;
         Some((tile.height(), tile.terrain_type()))
     }
     fn can_attack_class(&self, u: UnitHandle, class: Option<UnitClassHandle>) -> bool {
-        attack_class(self, u.raw_u64(), class)
+        attack_class(self, Some(u), class)
     }
     fn num_cargo(&self, u: UnitHandle) -> u32 {
         super::rec::UnitKey::ComplexOf(Some(u)).resolve(self).map_or(0, |(_, cx)| cx.complex.mCargo.len() as u32)
     }
     fn tile_units(&self, x: i32, y: i32) -> Vec<UnitHandle> {
-        super::rec::MapSource::Active(0)
+        super::rec::MapSource::Active(None)
             .select(self)
             .and_then(|m| m.tile(i64::from(x), i64::from(y)).map(|t| t.unit_snapshot()))
             .unwrap_or_default()
@@ -158,7 +158,7 @@ impl MarkerSource {
                 (target, world.player_by_handle(player).map_or(0, crate::world::Player::raw_id), 0)
             }
             Self::Player { player, target, queue } => {
-                let unit = UnitHandle::from_raw(crate::units::ffi::UnitLookup::Live.resolve_in(world, target));
+                let unit = crate::units::ffi::UnitLookup::Live.resolve_in(world, target);
                 let id = crate::world::PlayerView::from_world_handle(world, player).map_or(0, |p| p.id());
                 (unit, id, queue)
             }

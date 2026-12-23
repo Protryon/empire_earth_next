@@ -1,4 +1,4 @@
-//! The computer player's reflexes (EECPReflexes.cpp before; lane A, round 3; docs/AI_LUA_VERBS.md §5): the citizen
+//! The computer player's reflexes (EECPReflexes.cpp before; lane A, round 3; docs/Ai/AI_LUA_VERBS.md §5): the citizen
 //! militia, the danger zones and the gatherers' flight from them, the naval flight. They act on the damage events
 //! (EEComputerPlayer::DamageTaken); ai.reflex turns them off and on for a seat. A child module of `next_game` (its
 //! host and its reads). The danger zones stay the computer player's member (`mDangerZones`), read and written

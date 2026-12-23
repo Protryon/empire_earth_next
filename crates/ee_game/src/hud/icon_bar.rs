@@ -38,6 +38,21 @@ pub(crate) enum Order {
     Scramble { aircraft: SavedUnitId, tile: (i32, i32) },
 }
 
+/// The card a mod puts a unit on: units for which the same handler gave the same number share one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) struct Card {
+    pub by: Option<usize>,
+    pub number: i32,
+}
+
+impl Card {
+    /// A unit with a card of its own.
+    pub(crate) const OWN: Card = Card { by: None, number: -1 };
+}
+
+/// The cards of the selected units: a unit is asked about once, as long as it stays selected.
+pub(crate) type CardsAsked = std::collections::BTreeMap<SavedUnitId, Card>;
+
 /// The families an air base scrambles (`kUnitFamily*`).
 const FAMILY_AIRCRAFT: i64 = 5;
 const FAMILY_BOMBER: i64 = 0x14;
@@ -67,6 +82,18 @@ pub(crate) trait IconBarHost {
     fn sound(&mut self, sound: Sound);
     fn send(&mut self, order: Order);
     fn select_these(&mut self, ids: &[i32]);
+    /// Whether the mods may put several units on one card
+    fn has_cards(&self) -> bool {
+        false
+    }
+    /// The card that the mods put a unit on
+    fn card(&mut self, _unit: IconUnit, _world: &ee_sim::World) -> Card {
+        Card::OWN
+    }
+    /// The number on the card of `count` units, less than 0 for none
+    fn card_number(&mut self, _first: IconUnit, _count: usize, number: i32, _world: &ee_sim::World) -> i32 {
+        number
+    }
     #[cfg(test)]
     fn dirty(&mut self);
     #[cfg(test)]
@@ -120,6 +147,9 @@ pub struct IconBar {
     pub spacing: f32,
     #[cfg(test)]
     pub copied_spacing: f32,
+    /// The number on each card, less than 0 for none. Empty when every unit has its own icon.
+    pub(crate) numbers: Vec<i32>,
+    pub(crate) asked: CardsAsked,
 }
 
 /// Input state shared by the HUD and the original icon bar. No button or bitmap references.
@@ -132,6 +162,8 @@ pub struct IconSelection {
     pub show_cargo: bool,
     /// Shift is collecting a selection.
     pub selecting: bool,
+    /// The units on each card. Empty when every unit has its own icon.
+    pub cards: Vec<Vec<i32>>,
 }
 
 /// The x86 float to `long` conversion (`cvttss2si`): truncation, `i32::MIN` for NaN and out of range.
@@ -182,6 +214,7 @@ impl IconBar {
                     button_id: if button == 0 { -1 } else { button_id(button) },
                     health: if hp.is_finite() { hp.clamp(0.0, 1.0) } else { 0.0 },
                     marked: false,
+                    number: self.numbers.get(i).copied().filter(|&n| n >= 0),
                 }
             })
             .collect();
@@ -203,8 +236,9 @@ impl IconBar {
         let cargo = first.filter(|_| count == 1).map_or(0, |unit| h.cargo_count(unit, world));
         let shown = if cargo != 0 { cargo } else { count }.min(MAX_ICONS);
         let width = h.width(world);
-        let icon = self.icon.width();
-        self.spacing = mac_min(1.0, ((width - icon - 25.0 + 1.0) / icon - 1.0) / (shown as f32 - 1.0));
+        self.space(width, shown);
+        self.numbers.clear();
+        self.selection.cards.clear();
         self.buttons.clear();
         self.health.clear();
         self.selection.select_ids.clear();
@@ -226,13 +260,89 @@ impl IconBar {
                 self.health.push(health);
             }
         }
+        if h.has_cards() && !self.selection.show_cargo {
+            self.fold(h, count, world);
+            if !self.numbers.is_empty() {
+                self.space(width, self.buttons.len().min(MAX_ICONS));
+            }
+        } else {
+            self.asked.clear();
+        }
         #[cfg(test)]
         h.dirty();
+    }
+
+    /// The step of so many icons in a bar of that width.
+    fn space(&mut self, width: f32, shown: usize) {
+        let icon = self.icon.width();
+        self.spacing = mac_min(1.0, ((width - icon - 25.0 + 1.0) / icon - 1.0) / (shown as f32 - 1.0));
+    }
+
+    /// Puts the units that the mods have on one card on the icon of the first of them, with the average of their
+    /// health. Nothing changes when no card has two units.
+    fn fold<H: IconBarHost + ?Sized>(&mut self, h: &mut H, count: usize, world: &ee_sim::World) {
+        struct Pile {
+            card: Card,
+            first: IconUnit,
+            button: i64,
+            health: f32,
+            units: Vec<i32>,
+        }
+        let mut asked = CardsAsked::new();
+        let mut piles: Vec<Pile> = Vec::new();
+        for i in 0..count {
+            let Some(unit) = h.group_unit(i, world) else { return };
+            let id = h.id(unit, world);
+            let card = self.asked.get(&id).copied().unwrap_or_else(|| h.card(unit, world));
+            asked.insert(id, card);
+            let (button, health, id) = (self.buttons[i], self.health[i], id.raw() as i32);
+            match piles.iter_mut().find(|pile| card.number >= 0 && pile.card == card) {
+                Some(pile) => {
+                    pile.health += health;
+                    pile.units.push(id);
+                }
+                None => piles.push(Pile { card, first: unit, button, health, units: vec![id] }),
+            }
+        }
+        self.asked = asked;
+        if piles.len() == count {
+            return;
+        }
+        self.buttons = piles.iter().map(|pile| pile.button).collect();
+        self.health = piles.iter().map(|pile| pile.health / pile.units.len() as f32).collect();
+        for pile in piles {
+            let units = pile.units.len();
+            let own = if units > 1 { units as i32 } else { -1 };
+            self.numbers.push(h.card_number(pile.first, units, own, world));
+            self.selection.cards.push(pile.units);
+        }
     }
 }
 
 impl IconSelection {
+    /// The selected units, and their ids.
+    fn selected<H: IconBarHost + ?Sized>(h: &mut H, world: &ee_sim::World) -> Vec<(IconUnit, i32)> {
+        let units: Vec<_> = (0..h.group_count(world)).filter_map(|i| h.group_unit(i, world)).collect();
+        units.into_iter().map(|unit| (unit, h.id(unit, world).raw() as i32)).collect()
+    }
+
+    /// The units of a card that are still selected.
+    fn on_card<H: IconBarHost + ?Sized>(
+        &self,
+        h: &mut H,
+        index: usize,
+        world: &ee_sim::World,
+    ) -> Option<Vec<(IconUnit, i32)>> {
+        let card = self.cards.get(index)?;
+        let mut units = Self::selected(h, world);
+        units.retain(|(_, id)| card.contains(id));
+        Some(units)
+    }
+
     fn unit<H: IconBarHost + ?Sized>(&self, h: &mut H, index: usize, world: &ee_sim::World) -> Option<IconUnit> {
+        if !self.cards.is_empty() {
+            return self.on_card(h, index, world)?.first().map(|&(unit, _)| unit);
+        }
         if index == NO_ICON as usize {
             return None;
         }
@@ -311,9 +421,15 @@ impl IconSelection {
         let ctrl = click.is_some_and(|c| c.ctrl);
         if ctrl {
             let ty = h.unit_type(unit, sim_world);
+            // (a card may have units of several types)
+            let on_cards = (!self.cards.is_empty()).then(|| Self::selected(h, sim_world));
             let mut ids = Vec::new();
-            for i in 0..count {
-                if let Some(other) = self.unit(h, i, sim_world) {
+            for i in 0..on_cards.as_ref().map_or(count, Vec::len) {
+                let other = match &on_cards {
+                    Some(units) => Some(units[i].0),
+                    None => self.unit(h, i, sim_world),
+                };
+                if let Some(other) = other {
                     if h.unit_type(other, sim_world) == ty {
                         ids.push(h.id(other, sim_world).raw() as i32);
                     }
@@ -328,21 +444,33 @@ impl IconSelection {
         #[cfg(not(test))]
         let collect = self.selecting || click.is_some_and(|c| c.shift);
         let id = h.id(unit, sim_world);
+        let card = self.on_card(h, index as usize, sim_world);
+        let card = card.map(|units| units.into_iter().map(|(_, id)| id).collect::<Vec<_>>());
         if collect {
             self.selecting = true;
-            self.select_ids.push(id.raw() as i32);
+            self.select_ids.extend(card.unwrap_or_else(|| vec![id.raw() as i32]));
             self.select_icons.push(index);
             h.sound(Sound::Collect);
             #[cfg(test)]
             h.dirty();
         } else {
             h.sound(Sound::Press);
-            h.send(Order::Select(id));
+            match card {
+                Some(ids) => h.select_these(&ids),
+                None => h.send(Order::Select(id)),
+            }
         }
     }
 
     fn right_click<H: IconBarHost + ?Sized>(&mut self, h: &mut H, index: i32, world: &ee_sim::World) {
         let Some(unit) = self.unit(h, index as usize, world) else { return };
+        if let Some(card) = self.cards.get(index as usize) {
+            let mut rest = Self::selected(h, world);
+            rest.retain(|(_, id)| !card.contains(id));
+            h.select_these(&rest.into_iter().map(|(_, id)| id).collect::<Vec<_>>());
+            h.sound(Sound::Press);
+            return;
+        }
         let order = if self.show_cargo {
             let Some(first) = h.group_unit(0, world).filter(|&first| h.class(first, world).transport) else { return };
             Order::Unload { transport: h.id(first, world), cargo: h.id(unit, world) }
@@ -365,5 +493,7 @@ impl IconSelection {
     }
 }
 
+#[cfg(test)]
+mod cards_tests;
 #[cfg(test)]
 mod golden;

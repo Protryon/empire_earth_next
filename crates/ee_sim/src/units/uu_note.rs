@@ -44,7 +44,7 @@ pub(super) fn block_ring_in(
 pub(super) fn units_in_rectangle_in(
     reader: &mut super::uu_cases::View<'_>,
     [left, top, right, bottom]: [f32; 4],
-    units: &mut Vec<u64>,
+    units: &mut Vec<UnitHandle>,
 ) -> i32 {
     let world = reader.0;
     let floor = ee_base::math::um::floor;
@@ -77,7 +77,7 @@ pub(super) fn stand_check(
     reader: &mut super::uu_cases::View<'_>,
     [x, y]: Tile,
     unit: Option<UnitHandle>,
-    tile: u64,
+    tile: Option<crate::ids::TileHandle>,
     _sim_world: &crate::World,
 ) -> bool {
     let world = reader.0;
@@ -151,9 +151,18 @@ pub(super) fn noted_player(world: &crate::World, player: Option<PlayerHandle>) -
 }
 
 /// [`noted_unit`] of a list, empty when nothing is noted.
-pub(super) fn noted_units(world: &crate::World, units: &[u64]) -> Vec<u32> {
+pub(super) fn noted_units(world: &crate::World, units: &[UnitHandle]) -> Vec<u32> {
     if recording(world) {
         unit_ids_in(world, units)
+    } else {
+        Vec::new()
+    }
+}
+
+/// [`noted_units`] of the pieces of a wall, one of which may be missing.
+pub(super) fn noted_pieces(world: &crate::World, pieces: &[Option<UnitHandle>]) -> Vec<u32> {
+    if recording(world) {
+        pieces.iter().map(|&piece| unit_id_in(world, piece) as u32).collect()
     } else {
         Vec::new()
     }
@@ -369,8 +378,8 @@ pub(crate) fn unit_id_in(w: &crate::World, unit: Option<UnitHandle>) -> i64 {
     super::rec::unit_in(w, unit).map_or(-2, |record| i64::from(record.rts.mUnitID))
 }
 
-pub(super) fn unit_ids_in(world: &crate::World, units: &[u64]) -> Vec<u32> {
-    units.iter().map(|&u| unit_id_in(world, UnitHandle::from_u64(u)) as u32).collect()
+pub(super) fn unit_ids_in(world: &crate::World, units: &[UnitHandle]) -> Vec<u32> {
+    units.iter().map(|&u| unit_id_in(world, Some(u)) as u32).collect()
 }
 
 // the unit tests' world: handles are ids, every tile empty
@@ -489,10 +498,10 @@ mod tests {
     fn capture_ids_use_the_borrowed_world_and_preserve_nulls() {
         let mut world = crate::World::new();
         let player = world.register_unplaced_player(Box::default());
-        assert!(noted_units(&world, &[0]).is_empty());
+        assert!(noted_units(&world, &[UnitHandle::fixture(1)]).is_empty());
         assert_eq!(noted_player(&world, Some(player)), -2);
         world.unit_diagnostics.utility_host.active = true;
-        assert_eq!(noted_units(&world, &[0, 0]), [(-2_i32) as u32; 2]);
+        assert_eq!(noted_pieces(&world, &[None, None]), [(-2_i32) as u32; 2]);
         assert_eq!(noted_unit(&world, None), -2);
         assert_eq!(noted_player(&world, Some(player)), i64::from(world.player_by_handle(player).unwrap().raw_id()));
         assert_eq!(noted_player(&noted_world(0), Some(player)), -2);
