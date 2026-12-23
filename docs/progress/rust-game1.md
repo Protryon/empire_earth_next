@@ -5,13 +5,16 @@ The hangs in the table were found by reading, and none of them was reproduced. T
 
 ## Counts
 
-`python3 -I tools/port/game_statics.py` (test code left out; "lock" includes our own types around one):
+`python3 -I tools/port/game_statics.py` (test code left out; "lock" includes our own types with one in them):
 
 | | lock | atomic | set once | thread local |
 |---|---|---|---|---|
-| All of ee_game | 45 | 41 | 27 | 47 |
-| `gamecpp` | 14 | 3 | 6 | 4 |
-| The first seven directories below | 7 | 11 | 8 | 24 |
+| All of ee_game | 37 | 44 | 30 | 45 |
+| `gamecpp` | 13 | 3 | 7 | 4 |
+| The first seven directories below | 5 | 14 | 8 | 24 |
+
+Until 2026-12-23 the script called a type it did not know a lock (a table of functions, the allocator, a struct of
+atomics). The old way the same tree has 45, 41, 27 and 47: eight of those locks were none.
 
 The first seven directories: `commands`, `sim_driver`, `rts`, `app`, `lobby` (not `launch.rs`), `iced_ui`, `ui_host`.
 
@@ -90,6 +93,85 @@ number of its own and waits until the graphics thread has reached it (`rts/graph
 | tick lock, then the World | the server's connect and disconnect paths. Nothing takes them the other way since hang 3 was fixed |
 | gate, then `SENDER` | `rts/physics.rs` posts to the renderer. `SENDER` is held for the post only |
 | record locks (`global_objects.rs`), last | a second use on one thread panics instead of hanging |
+
+## What is left, and the way out of each
+
+Read on `47ec508f82` (batch twenty). Threads as below; Lo = the loader, N = a network thread, M = the music thread. "Copy" means the lock
+is held while one `Arc` or a few numbers are copied, and nothing else is taken under it: it cannot take part in a
+deadlock, only cost time.
+
+### Locks (37)
+
+| Static | File | Owner; others | Way out |
+|---|---|---|---|
+| `FORMS`, `STATE` | `ui_runtime/world_form.rs`, `world_stack.rs` | UI; G asks which form is up, Lo rebuilds a shortcut | owned by UI; what the others ask is published, what they change is a signal. A HUD's own locks (nine a form) go with them |
+| `LIVE`, `HOT_KEYS` | `input/hotkeyobj.rs` | UI; Lo binds the dock's key | owned by UI; the dock's key is a signal |
+| `EDITORS` | `editor/editor_form_ffi.rs` | UI; the editor's loader, G | owned by UI, after `FORMS` |
+| `MANAGER`, `UI` | `ui_runtime/ui_objects.rs` | UI; all post to it | copy. One lock for the two later: the signals' queue belongs to the session's `WorldCell` |
+| `MAILBOX` | `iced_ui/mailbox.rs` | UI and G | stays: it is the message box between the two |
+| `REGISTRY` | `gamecpp/game_actions_cpp_host.rs` | UI; P and Lo make actions | an action is a value, moved from its maker to the queue. The ids go |
+| `ACTIONS` | `commands/runtime.rs` | UI; all post | stays: a message queue; a field of the session with `REGISTRY` |
+| `RECORDS` | `gamecpp/mrecord.rs`, `lle/netrecord.rs` | UI, P, N | a message is a value, moved from queue to queue. The largest change left, in several slices |
+| `SESSIONS` | `gamecpp/session_objs.rs` | UI; N, P | stays until the messages are values; then the network threads get their session as an argument |
+| `SETTINGS`, `TEXTS`, `OPTIONS` | `gamecpp/global_objects.rs` | UI; P, N, G | records with a check (a second use on one thread stops the game instead of hanging). The settings and texts belong to UI with a published copy; the options to the World and the session |
+| `MANAGERS` | `gamecpp/fx_world.rs` | the World, by a number; G | a field of the session: there is one effect manager a game |
+| `MANAGER` | `gamecpp/ambient_io.rs` | G plays; UI switches it on and off | owned by G, switched by messages |
+| `MANAGER` | `gamecpp/music_io.rs` | UI; G and M | copy: the music thread's signals. A field of the `WorldCell`, set once |
+| `GAME_VIEWPORT` | `gamecpp/rast.rs` | G writes each frame; UI and P read | copy. Published with the frame's camera |
+| `DATABASE` | `gamecpp/database.rs` | UI and Lo; all read | copy. Stays: the published tables |
+| `DATA_PATH`, `GAME_WINDOW` | `gamecpp/startup.rs`, `gamecpp/mod.rs` | UI; all read | copy. Stay |
+| `SENDER` | `rts/graphics.rs` | all post to G | one post. A field of the `WorldCell` beside `graphics_run` |
+| `STATE` | `preload.rs` | Lo; UI posts | Lo owns the queue: `queueing` is a message already |
+| `LOAD` | `lobby/launch.rs` | UI | owned by UI: only its thread uses it |
+| `KEYS` | `menu/file_archive.rs` | any | an archive belongs to its thread, and so does its number |
+| two `STATE`s | `native_runtime.rs` | UI | owned by UI, as on Windows |
+| `GATE`, `COPY` | `sim_world.rs`, `frame.rs` | all; UI and G | stay until G draws from snapshots only and nobody but P reads the World |
+| `NONE` | `mods.rs` | any | no lock in use: the empty set of mods |
+| `SINK` | `ui_host/sgvw.rs` | any | stays: a trace, off unless asked for |
+| `SHARED`, `ORDER`, `HOLD_AT`, `STATE` | `fixture/` | UI and F | tests only; one mailbox between F and UI for the four |
+
+### Atomics (44)
+
+| Static | File | Threads | Way out |
+|---|---|---|---|
+| the 21 of `fixture/` | `fixture/` | UI, G, F | tests only: with the four locks above, one mailbox |
+| `NEXT` (six) | `hud`, `ui_runtime` (two), `gamecpp/slots.rs`, `global_objects.rs`, `LAST` in `preload_media.rs` | any | stay: a number never given twice. `slots.rs` goes with `MANAGERS`, `global_objects.rs` with the records' keys |
+| `SCROLL_VELOCITY_X`, `_Y` | `commands/game_actions.rs` | UI, G | fields of the scroll action |
+| `SAVED_MAIN_FORM` | `editor/es_direct.rs` | UI | a field of the editor's session |
+| `REDRAW` | `frame.rs` | UI, G | stays: one flag |
+| `MUTE_IN_BACKGROUND` | `gamecpp/preferences.rs` | UI, main | stays: the main thread's copy of one setting |
+| `CONNECTION` | `iced_ui/lobby_screens/lobby_launch.rs` | UI, N | an answer by the launch's channel |
+| `OPEN`, `SHOWN` | `lobby/shell.rs` | UI, G | `OPEN` a field of the shell; `SHOWN` stays |
+| `ASKED` | `restart.rs` | UI, main | stays: one flag at the end of the program |
+| `REDRAW`, `GRID_MODE` | `rts` | main, UI, G | the first stays; the second a message to G |
+| `REPORTED` | `rts/units.rs` | P | stays: one log line |
+| `ROTATE`, `MOVE`, `PLACE` | `sim_driver/sed_steps.rs` | UI | fields of the scripted editor |
+| `LOCK_READY` | `sim_world.rs` | all | a field of the `WorldCell`, which is made with it |
+| `THREADS` | `ui_host/sgvw.rs` | any | stays with the trace |
+
+### Thread locals (45)
+
+| Static | File | Way out |
+|---|---|---|
+| `MENUS`, `SETTINGS`, `SAVE_LOAD`, `SCENARIO_SCREENS`, `MAIN_GAME_OPTIONS`, `MODEL`, `LOBBY`, `SHELL`, `BUILDER_CIV`, `LOBBY_SAVE`, `SERVICE`, `LIVE`, `PHASE`, `PLAYING`, `KEPT` | `menu`, `lobby`, `iced_ui`, `ui_host` | one value for the state of the UI's screens, made by the UI thread and handed down with the World |
+| `ARCHIVES` | `menu/file_archive.rs` | an archive is a value of the load that reads it |
+| the 6 of `geometry.rs`, `EDITOR_PATHS`, `PICKER_PATH`, `CAMPAIGN_FILES`, `EDITOR_FILES` | `ui_host` | return values and arguments |
+| `GRABS`, `AIRPORT_SHIFT`, `RALLY_SHIFT` | `input` | the same value, or fields of the HUD |
+| `TECHS` | `editor/editor_seplx.rs` | a field of the editor |
+| `PENDING_INPUTS`, `NESTED_WRITES` | `gamecpp` | arguments of the network callback |
+| `CONTENT`, `TEXT_DIRECTORY` | `gamecpp/db_text.rs` | fields of the database's load |
+| `CLOCK` | `sim_driver/sed_run.rs` | a field of the scripted editor |
+| `RUNTIME` | `iced_ui/runtime.rs` | a field of `GraphicsWorker` |
+| `DEPTH` (two), `IN_RENDER_DRAW_PASS`, `COUNTS`, `GATED_EDITS`, `SIMULATING`, `THREAD` | `frame.rs`, `app`, `sim_world.rs`, `mods`, `sgvw.rs` | stay: what this thread is doing now |
+| `TEST_WORLD`, `TEST_ENFORCE_OVERRIDE`, `TEST_READY` | `hud`, `sim_world.rs` | stay: tests |
+
+### Order
+
+1. The UI's own: the random numbers, the archives' numbers, `LOAD`, the hot keys, then the forms, the stack and the
+   editors (9 locks and those inside each HUD).
+2. The sound and the renderer: `ambient_io`, `music_io`, `SENDER`, `MANAGERS`, `GAME_VIEWPORT`, the loader's queue.
+3. The actions as values, then the messages as values, then the sessions.
+4. The settings' records; after them the screens' thread locals.
 
 ## The statics of this lane
 
