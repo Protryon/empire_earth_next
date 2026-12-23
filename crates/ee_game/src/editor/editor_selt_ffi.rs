@@ -185,16 +185,18 @@ struct Worker<'a> {
 }
 
 impl LoadHost for Worker<'_> {
+    // These three run at every turn of the idle thread and need nothing of the World. Taking it for them held the
+    // frame gate nearly all the time: the renderer, which passes over a held gate, drew a frame every few seconds.
     fn rounding(&mut self) -> u32 {
-        self.owner.command(|_| fp::rounding())
+        fp::rounding()
     }
 
     fn reset_rounding(&mut self) {
-        self.owner.command(|_| fp::round_to_nearest());
+        fp::round_to_nearest();
     }
 
     fn sleep(&mut self) {
-        self.owner.command(|_| ee_base::plat_core::time::sleep(1));
+        ee_base::plat_core::time::sleep(1);
     }
 
     // A player lookup and a tech reload each span several commands. The guard is held outside the commands: dropping

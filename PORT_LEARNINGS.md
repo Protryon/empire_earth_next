@@ -48733,3 +48733,12 @@ first, its stack walk can fault again before ASan can resolve the original acces
 - **Fix:** the reload, the editor's entry and the clearing at quit are two edits with the wait between them. Queued
   actions that wait (a quick load, a new map, a migration's owed ticks) run that part before the action
   (`Preparation`), with the World let go.
+
+## A thread that sleeps with the World held starves the renderer (2026-12-23)
+
+- **Seen:** the editor's tour failed at a different step in most runs (a check box, a list that did not scroll, "the
+  iced screens not synced"). It looked like machine load. The editor drew one frame in 3 s and used 0.6 of a core.
+- **Why:** the editor's load thread took the World to read the rounding mode and to sleep 1 ms, over and over, so the
+  frame gate was held nearly all the time and the renderer passed over its frames.
+- **How to tell it from load:** compare the process's CPU seconds with its frames. A game short of CPU uses all it can
+  get; one that waits uses little. Then take the stacks.
