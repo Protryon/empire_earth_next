@@ -1,11 +1,13 @@
 //! Connect the Units tab to placement actions, the world picker and the editor model.
 #![allow(clippy::unnecessary_cast)] // c_long and c_ulong are 32 bits on Windows, 64 on LP64
 
+use crate::commands::game_actions::ActionKind;
 use crate::editor::editor_groups::{EditorPage, TabKey};
 use crate::editor::editor_unit::build::{self, BuildTool, PlaceChoice, Placing};
 use crate::editor::editor_unit::*;
 use crate::editor::editor_whole::{SewActionRef, SewGate, SewKind, SewWall};
 use crate::editor::editor_world::{class_at, class_filters, traced, traced_at};
+use crate::gamecpp::game_actions_cpp_host::GameAction;
 use crate::gamecpp::ghost_preview::PlacementOwner;
 use crate::gamecpp::records::{player_at, try_with_unit_class_in, try_with_unit_in, unit_class_in, unit_player_in};
 use crate::input::mouse_modes::UnitTools;
@@ -33,41 +35,38 @@ fn rotation_keys(form: FormKey, sim_world: &mut ee_sim::World) {
     }
 }
 
-/// The Units page holds keys, never untyped pointers. A placement keeps
-/// the actual queue owner alive until its last in-flight callback returns.
-/// A click or lasso gets fresh fields per gesture, so a later input cannot
-/// change a selection still waiting in the action queue.
-pub(super) enum UnitAction {
-    Selection(crate::commands::game_actions::ActionKind),
-    Placement { _owner: crate::gamecpp::game_actions_cpp_host::GameAction, payload: SewActionRef },
+/// One placement action: the queue's reference to it, and what its gestures write.
+struct Placement {
+    /// Keeps the action alive as long as the tab, so also until a gesture that runs on it returns.
+    _action: GameAction,
+    payload: SewActionRef,
 }
 
-static ACTIONS: std::sync::Mutex<std::collections::BTreeMap<usize, Arc<UnitAction>>> =
-    std::sync::Mutex::new(std::collections::BTreeMap::new());
-
-impl UnitAction {
-    fn register(self) -> usize {
-        use std::sync::atomic::{AtomicUsize, Ordering};
-        static NEXT: AtomicUsize = AtomicUsize::new(1);
-        let key = NEXT.fetch_add(1, Ordering::Relaxed);
-        let old = ACTIONS.lock().unwrap().insert(key, Arc::new(self));
-        assert!(old.is_none());
-        key
-    }
-
-    fn placement(kind: SewKind, sim_world: &mut ee_sim::World) -> usize {
+impl Placement {
+    fn new(kind: SewKind, sim_world: &mut ee_sim::World) -> Self {
         let (action, payload) = crate::gamecpp::editor_actions_host::sea_new_with_payload(kind, sim_world);
-        Self::Placement { _owner: action, payload }.register()
+        Self { _action: action, payload }
     }
+}
 
-    fn lookup(key: usize) -> Option<Arc<Self>> {
-        ACTIONS.lock().unwrap().get(&key).cloned()
-    }
+/// The Units tab's placement actions. A click or a lasso gets a fresh action each time, so a later input cannot
+/// change a selection still waiting in the action queue.
+pub(crate) struct Placements {
+    unit: Placement,
+    gate: Placement,
+    wall: Placement,
+    moving: Placement,
+    rotation: Placement,
+}
 
-    fn selection(key: usize) -> Option<crate::gamecpp::game_actions_cpp_host::GameAction> {
-        match Self::lookup(key)?.as_ref() {
-            Self::Selection(kind) => Some(crate::gamecpp::game_actions_cpp_host::GameAction::new(*kind)),
-            _ => None,
+impl Placements {
+    fn new(sim_world: &mut ee_sim::World) -> Self {
+        Self {
+            unit: Placement::new(SewKind::PlaceUnit(Default::default()), sim_world),
+            gate: Placement::new(SewKind::PlaceGate { gates: Vec::new() }, sim_world),
+            wall: Placement::new(SewKind::PlaceWall { walls: Vec::new() }, sim_world),
+            moving: Placement::new(SewKind::MoveUnit(Default::default()), sim_world),
+            rotation: Placement::new(SewKind::Rotate { yaw: 0. }, sim_world),
         }
     }
 }
@@ -77,6 +76,7 @@ struct Host<'a> {
     owner: &'static crate::sim_world::WorldCell,
     /// The build tools the tab drives.
     tools: &'a UnitTools,
+    placements: &'a Placements,
     /// The form of its class list.
     form: FormKey,
 }
@@ -95,7 +95,11 @@ struct Choice<'w> {
     node: Option<ee_sim::ids::TechNodeId>,
 }
 
-impl Host<'_> {
+impl<'a> Host<'a> {
+    fn of(tab: &'a UnitTab) -> Self {
+        Host { session: &tab.session, owner: tab.owner, tools: &tab.tools, placements: &tab.placements, form: tab.form }
+    }
+
     fn unit_type(&self, line: usize) -> i32 {
         crate::editor::editor_form_ffi::unit_classes(Some(self.form)).ids.get(line).copied().unwrap_or(-1)
     }
@@ -171,35 +175,8 @@ impl Host<'_> {
     }
 }
 
-/// The payload of a placement action. The registry's lock is let go before a gesture runs on it.
-fn payload<R: Default>(action: usize, run: impl FnOnce(&SewActionRef) -> R) -> R {
-    match UnitAction::lookup(action).as_deref() {
-        Some(UnitAction::Placement { payload, .. }) => run(payload),
-        _ => R::default(),
-    }
-}
-
 impl UnitHost for Host<'_> {
-    fn make_action(&mut self, tool: UnitTool, sim_world: &mut ee_sim::World) -> usize {
-        use crate::commands::game_actions::ActionKind;
-        let kind = match tool {
-            UnitTool::Click => return UnitAction::Selection(ActionKind::EditorClick).register(),
-            UnitTool::Lasso => return UnitAction::Selection(ActionKind::EditorLasso).register(),
-            UnitTool::PlaceUnit => SewKind::PlaceUnit(Default::default()),
-            UnitTool::PlaceGate => SewKind::PlaceGate { gates: Vec::new() },
-            UnitTool::PlaceWall => SewKind::PlaceWall { walls: Vec::new() },
-            UnitTool::Move => SewKind::MoveUnit(Default::default()),
-            UnitTool::Rotate => SewKind::Rotate { yaw: 0. },
-        };
-        UnitAction::placement(kind, sim_world)
-    }
-
-    fn release_action(&mut self, action: usize) {
-        let removed = ACTIONS.lock().unwrap().remove(&action);
-        drop(removed);
-    }
-
-    fn place_wall(&mut self, action: usize, player: i32, sim_world: &mut ee_sim::World) {
+    fn place_wall(&mut self, player: i32, sim_world: &mut ee_sim::World) {
         let tool = self.tools.wall.snapshot();
         let wall = SewWall {
             start: (tool.start.x, tool.start.y),
@@ -207,35 +184,35 @@ impl UnitHost for Host<'_> {
             player,
             technology: tool.technology,
         };
-        payload(action, |payload| payload.place_wall(wall, sim_world));
+        self.placements.wall.payload.place_wall(wall, sim_world);
     }
 
-    fn place_gate(&mut self, action: usize, player: i32, sim_world: &mut ee_sim::World) {
+    fn place_gate(&mut self, player: i32, sim_world: &mut ee_sim::World) {
         let tool = self.tools.gate.snapshot();
         let gate =
             SewGate { x: tool.tile_x, y: tool.tile_y, player, technology: tool.technology, direction: tool.direction };
-        payload(action, |payload| payload.place_gate(gate, self.placement(), sim_world));
+        self.placements.gate.payload.place_gate(gate, self.placement(), sim_world);
     }
 
-    fn place_unit(&mut self, action: usize, player: i32, sim_world: &mut ee_sim::World) {
+    fn place_unit(&mut self, player: i32, sim_world: &mut ee_sim::World) {
         let player = PlayerId::from_index(player as usize).expect("a player slot");
-        payload(action, |payload| payload.place_unit(player, self.placement(), sim_world));
+        self.placements.unit.payload.place_unit(player, self.placement(), sim_world);
     }
 
-    fn is_moving(&mut self, action: usize) -> bool {
-        payload(action, SewActionRef::moving)
+    fn is_moving(&mut self) -> bool {
+        self.placements.moving.payload.moving()
     }
 
-    fn pick_up(&mut self, action: usize, unit: i32, sim_world: &mut ee_sim::World) {
-        payload(action, |payload| payload.pick_up(SavedUnitId::new(unit as u32), self.placement(), sim_world));
+    fn pick_up(&mut self, unit: i32, sim_world: &mut ee_sim::World) {
+        self.placements.moving.payload.pick_up(SavedUnitId::new(unit as u32), self.placement(), sim_world);
     }
 
-    fn put_down(&mut self, action: usize, sim_world: &mut ee_sim::World) {
-        payload(action, |payload| payload.put_down(self.placement(), sim_world));
+    fn put_down(&mut self, sim_world: &mut ee_sim::World) {
+        self.placements.moving.payload.put_down(self.placement(), sim_world);
     }
 
-    fn cancel_move(&mut self, action: usize, sim_world: &mut ee_sim::World) {
-        payload(action, |payload| payload.cancel(sim_world));
+    fn cancel_move(&mut self, sim_world: &mut ee_sim::World) {
+        self.placements.moving.payload.cancel(sim_world);
     }
 
     fn place_choice(&mut self, player: i32, line: usize, sim_world: &ee_sim::World) -> PlaceChoice {
@@ -473,24 +450,22 @@ impl UnitHost for Host<'_> {
 
     fn command_press(
         &mut self,
-        listener: usize,
         at: ee_base::math::types::Ge2DPoint,
         sim_world: &mut ee_sim::World,
     ) -> Option<ee_base::math::types::Ge3DPoint> {
         use crate::input::cu_direct;
         let hit = cu_direct::point_at(at, sim_world);
         if hit.is_none() {
-            if let Some(click) = UnitAction::selection(listener) {
-                cu_direct::execute_fields(
-                    self.owner,
-                    &mut click.fields(),
-                    None,
-                    ee_base::input::system::keyboard_modifiers(),
-                    None,
-                    false,
-                    sim_world,
-                );
-            }
+            let click = GameAction::new(ActionKind::EditorClick);
+            cu_direct::execute_fields(
+                self.owner,
+                &mut click.fields(),
+                None,
+                ee_base::input::system::keyboard_modifiers(),
+                None,
+                false,
+                sim_world,
+            );
         }
         hit
     }
@@ -504,10 +479,8 @@ impl UnitHost for Host<'_> {
             crate::ui_host::obj_direct::window_size(false) as f32,
         )
     }
-    fn rotate_units(&mut self, action: usize, angle: f32) {
-        if let Some(UnitAction::Placement { payload, .. }) = UnitAction::lookup(action).as_deref() {
-            payload.rotate(angle);
-        }
+    fn rotate_units(&mut self, angle: f32) {
+        self.placements.rotation.payload.rotate(angle);
     }
     fn delete_at_mouse(&mut self, sim_world: &mut ee_sim::World) {
         let unit = crate::ui_host::tk_direct::pick_at_mouse(self.owner, 0, sim_world);
@@ -527,21 +500,15 @@ impl UnitHost for Host<'_> {
             mouse_set_bounds(0.0, 0.0, window_size(false) as f32, window_size(true) as f32);
         }
     }
-    fn select_world(
-        &mut self,
-        action: usize,
-        rect: Option<ee_base::math::types::GeRectangle>,
-        sim_world: &mut ee_sim::World,
-    ) {
-        if let Some(action) = UnitAction::selection(action) {
-            crate::ui_host::ui14a_direct::select_world(
-                self.owner,
-                &mut action.fields(),
-                rect,
-                ee_base::input::system::keyboard_modifiers(),
-                sim_world,
-            );
-        }
+    fn select_world(&mut self, rect: Option<ee_base::math::types::GeRectangle>, sim_world: &mut ee_sim::World) {
+        let action = GameAction::new(if rect.is_some() { ActionKind::EditorLasso } else { ActionKind::EditorClick });
+        crate::ui_host::ui14a_direct::select_world(
+            self.owner,
+            &mut action.fields(),
+            rect,
+            ee_base::input::system::keyboard_modifiers(),
+            sim_world,
+        );
     }
     fn unit_status(&mut self, unit: Option<UnitHandle>, sim_world: &ee_sim::World) -> status::UnitStatus {
         traced(sim_world, EE_SCREENS_SEUN_OP_SHOW_UNIT, [0; 4], |world| {
@@ -584,12 +551,13 @@ use std::sync::Arc;
 pub(crate) fn ee_screens_seun_new(form: FormKey, index: &mut u32, sim_world: &mut ee_sim::World) -> Arc<UnitTab> {
     let (model, owner, session) = crate::editor::editor_form_ffi::building_tab(form);
     let tools = UnitTools::new();
-    let host = &mut Host { session: &session, owner, tools: &tools, form };
-    Arc::new(UnitTab::new(host, tools.clone(), form, index, model, session.clone(), owner, sim_world))
+    let placements = Placements::new(sim_world);
+    let view = crate::ui_host::obj_direct::view_rect();
+    Arc::new(UnitTab::new(view, tools, form, index, model, session, owner, placements))
 }
 
 pub(crate) fn ee_screens_seun_free(tab: &UnitTab) {
-    tab.destroy(&mut Host { session: &tab.session, owner: tab.owner, tools: &tab.tools, form: tab.form });
+    tab.destroy(&mut Host::of(tab));
 }
 
 pub(crate) enum UnitEvent {
@@ -633,7 +601,7 @@ pub(crate) fn send_unit_event(tab: Option<TabKey>, event: UnitEvent, sim_world: 
 }
 
 pub(crate) fn dispatch_unit(u: &UnitTab, event: UnitEvent, sim_world: &mut ee_sim::World) {
-    let h = &mut Host { session: &u.session, owner: u.owner, tools: &u.tools, form: u.form };
+    let h = &mut Host::of(u);
     match event {
         UnitEvent::Update => u.update(h, sim_world),
         UnitEvent::Leave => {
