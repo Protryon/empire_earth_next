@@ -56,6 +56,10 @@ fn played() -> World {
     given.tags.push("Île".into());
     given.traits.push("Riders".into());
     given.replacements.push(ReplacedUnit { old: 5, new: 1200 });
+    let skin =
+        |color| TextureLayer { name: "skin".into(), mode: LayerMode::Scale, color, units: vec![5, 9], epochs: vec![3] };
+    let laid = [Some(skin(Some([1, 2, 255]))), Some(skin(None)), None];
+    given.layers.extend(laid.map(|laid| ChosenLayer { name: "skin".into(), laid }));
     // (asked for, but nothing given)
     world.mods.give(player(1));
     world
@@ -83,7 +87,7 @@ fn a_save_brings_back_the_values_and_the_gifts() {
     let mut file = File::default();
     assert_eq!(SavedMods::capture(&world).save(&mut file), 0);
     let whole_file = file.0.clone();
-    let saved = SavedMods::load(&mut file).unwrap();
+    let saved = SavedMods::load(&mut file, true).unwrap();
     assert!(file.0.is_empty());
     assert_eq!(saved, SavedMods::capture(&world));
 
@@ -107,8 +111,24 @@ fn a_save_brings_back_the_values_and_the_gifts() {
 
     // A file that ends too soon is an error at every length.
     for length in 0..whole_file.len() {
-        assert!(SavedMods::load(&mut File(whole_file.iter().take(length).copied().collect())).is_err(), "{length}");
+        assert!(
+            SavedMods::load(&mut File(whole_file.iter().take(length).copied().collect()), true).is_err(),
+            "{length}"
+        );
     }
+}
+
+#[test]
+fn a_save_from_before_the_texture_layers_is_read_to_its_end() {
+    let mut saved = SavedMods::capture(&played());
+    saved.given.iter_mut().for_each(|(_, given)| given.layers.clear());
+    let mut file = File::default();
+    assert_eq!(saved.save(&mut file), 0);
+    // (the only player's empty list of layers, one word, ends the file)
+    assert_eq!(saved.given.len(), 1);
+    file.0.truncate(file.0.len() - 1);
+    assert_eq!(SavedMods::load(&mut file, false).unwrap(), saved);
+    assert!(file.0.is_empty());
 }
 
 #[test]
@@ -130,13 +150,15 @@ fn a_saved_value_finds_its_property_by_name() {
 #[test]
 fn the_checksum_sees_each_value_and_gift() {
     let base = played().mods.checksum();
-    let changes: [fn(&mut ModState); 6] = [
+    let changes: [fn(&mut ModState); 8] = [
         |m| m.set_property(0, 12, Whole(-4)),
         |m| m.set_property(0, 14, Whole(-3)),
         |m| m.set_property(1, 2, Number(0.1 + f64::EPSILON)),
         |m| m.set_property(2, 0, YesNo(false)),
         |m| m.give(player(2)).tags.clear(),
         |m| m.give(player(1)).traits.push("Riders".into()),
+        |m| m.give(player(2)).layers.truncate(2),
+        |m| m.give(player(2)).layers[1].laid.as_mut().unwrap().color = Some([0; 3]),
     ];
     for (at, change) in changes.into_iter().enumerate() {
         let mut world = played();

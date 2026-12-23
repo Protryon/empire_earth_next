@@ -501,23 +501,30 @@ pub(crate) fn tt_engine_ai_name(ai: usize, out: EeScreensShimOut) {
 
 use crate::editor::editor_whole::SewKind;
 fn sea_new_and_release(kind: SewKind, sim_world: &mut ee_sim::World) {
-    let action = crate::gamecpp::editor_actions_host::sea_new(kind, sim_world);
-    crate::gamecpp::game_actions_cpp_host::release(action, sim_world);
+    crate::gamecpp::editor_actions_host::sea_new(kind, sim_world).release(sim_world);
 }
 
 /// Live camera bounds in editor coordinate order.
 pub(crate) fn editor_scroll_edges() -> [f32; 4] {
-    let scroll = crate::editor::editor_form_ffi::shown_edge_scroll();
-    crate::gamecpp::game_actions_cpp_host::with_fields(scroll, |r| {
-        let e = r.data.edges;
-        [e.left, e.top, e.right, e.bottom]
-    })
-    .unwrap_or_default()
+    crate::editor::editor_form_ffi::shown_edge_scroll()
+        .and_then(|scroll| {
+            crate::gamecpp::game_actions_cpp_host::with_fields(scroll.handle(), |r| {
+                let e = r.data.edges;
+                [e.left, e.top, e.right, e.bottom]
+            })
+        })
+        .unwrap_or_default()
 }
 
 /// `EEARust::mEdges = GERectangle(left, top, right, bottom)`.
-pub(crate) fn ga_set_edges(action: usize, left: f32, top: f32, right: f32, bottom: f32) {
-    crate::gamecpp::game_actions_cpp_host::with_fields(action, |r| {
+pub(crate) fn ga_set_edges(
+    scroll: &crate::gamecpp::game_actions_cpp_host::GameAction,
+    left: f32,
+    top: f32,
+    right: f32,
+    bottom: f32,
+) {
+    crate::gamecpp::game_actions_cpp_host::with_fields(scroll.handle(), |r| {
         r.data.edges = ee_base::math::types::GeRectangle { bottom, left, right, top };
     });
 }
@@ -659,7 +666,7 @@ pub(crate) fn improvement_name(unit: UnitHandle, attr: i32, sim_world: &ee_sim::
     let fields = r::read_unit_in(
         r::UnitKey::of(unit),
         |world, u| {
-            let upgrade = world.upgrade(ee_sim::ids::StatsHandle::opt_u64(u.unit.mStats))?;
+            let upgrade = world.upgrade(u.unit.mStats)?;
             Some(world.class(upgrade.class_id()?)?.fields)
         },
         sim_world,
@@ -671,7 +678,7 @@ pub(crate) fn improvement_gain(unit: UnitHandle, level: i32, attr: i32, sim_worl
     r::read_unit_in(
         r::UnitKey::of(unit),
         |world, u| {
-            let up = world.upgrade(ee_sim::ids::StatsHandle::opt_u64(u.unit.mStats))?;
+            let up = world.upgrade(u.unit.mStats)?;
             let class = world.class(up.class_id()?)?;
             let table = class.links.mImprovements;
             let table = world.data().upgrade_by_addr(table.raw());
@@ -846,7 +853,7 @@ pub(crate) fn cur_can_gather(ctx: &CursorRead, flags: u32, sim_world: &ee_sim::W
     };
     let target = ctx.target_handle(sim_world);
     r::read_unit_in(
-        r::UnitKey::Handle(target),
+        r::UnitKey::of(target),
         |world, unit| {
             let tile = (i64::from(unit.rts.mTileX), i64::from(unit.rts.mTileY));
             let worker = ee_sim::units::group_obj::find_unit_with_flags(world, group, flags);
@@ -1047,9 +1054,8 @@ pub(crate) fn mf_info_load_sound(call: &FormCallHead, sample: EeScreensShimULong
 
 pub(crate) fn mf_scroll_set_edges(call: &FormCallHead, left: f32, top: f32, right: f32, bottom: f32) {
     let form = call.o.mForm;
-    let Some(scroll) = crate::hud::main_form_fields::with_scroll(form, |slot| slot.handle()) else { return };
-    if scroll != 0 {
-        ga_set_edges(scroll, left, top, right, bottom);
+    if let Some(scroll) = crate::hud::main_form_fields::with_scroll(form, |slot| slot.share()) {
+        ga_set_edges(&scroll, left, top, right, bottom);
     }
 }
 
@@ -1434,7 +1440,7 @@ fn box_upgrade_name(call: &BoxCallHead, sim_world: &ee_sim::World) -> Option<Vec
     r::read_unit_in(
         r::UnitKey::Id(call.o.mUnit?),
         |world, unit| {
-            let upgrade = world.upgrade(unit.unit.mStats?.raw_u64())?;
+            let upgrade = world.upgrade(unit.unit.mStats?)?;
             Some(upgrade.name().bytes_vec())
         },
         sim_world,

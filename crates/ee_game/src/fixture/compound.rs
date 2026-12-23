@@ -236,7 +236,7 @@ pub(super) fn run(
             let point = if route != 0 {
                 use crate::gamecpp::records::{read_unit_in, UnitKey};
                 read_unit_in(
-                    UnitKey::Handle(c.h as usize),
+                    UnitKey::of(c.h as usize),
                     |world, unit| {
                         let route = world.patrol_groups().get(ee_sim::ids::PatrolGroupId::from_raw(route)?)?;
                         let point = route.closest(world.units(), [unit.rts.mTileX, unit.rts.mTileY]);

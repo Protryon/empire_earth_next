@@ -5,7 +5,7 @@
 //! preserves their position relative to the samples. A thread of its own writes the
 //! file ([`write_records`]), so nothing in a tick waits for the disk.
 
-use ee_sim::ids::UnitHandle;
+use ee_sim::ids::{PlayerHandle, UnitHandle};
 pub use ee_sim::world::game_log::Kind;
 use ee_sim::world::game_log::EE_GAME_LOG_CATEGORY_NAVAL_CITIZEN;
 use ee_sim::world::game_log::{GameLog, LogRecord, Schedule, MAX_PLAYERS as EE_GAME_LOG_MAX_PLAYERS};
@@ -169,12 +169,12 @@ pub(crate) fn player_epochs(view: &WorldView, count: usize, sim_world: &ee_sim::
 }
 
 /// The player's civilization's name (`mCivilization.GetName()`).
-fn civ_name(_owner: &dyn ee_sim::world::game_hooks::GameWorld, pl: P, sim_world: &ee_sim::World) -> String {
-    String::from_utf8_lossy(&crate::civilization::profile::Text::Civilization.read(pl as u64, sim_world)).into_owned()
+fn civ_name(_owner: &dyn ee_sim::world::game_hooks::GameWorld, pl: PlayerHandle, sim_world: &ee_sim::World) -> String {
+    String::from_utf8_lossy(&crate::civilization::profile::Text::Civilization.read(pl, sim_world)).into_owned()
 }
 
 fn civilization(owner: &dyn ee_sim::world::game_hooks::GameWorld, p: &PlayerView, sim_world: &ee_sim::World) -> String {
-    narrow(&civ_name(owner, p.handle() as P, sim_world))
+    narrow(&civ_name(owner, p.key(), sim_world))
 }
 
 /// The custom civilization's display name alone cannot reproduce a playtest.
@@ -253,7 +253,7 @@ fn write_header(
     l.state.civ = vec![Default::default(); EE_GAME_LOG_MAX_PLAYERS];
     for i in 1..world.num_players() as usize {
         let Some(p) = world.in_arena(sim_world).player(i) else { continue };
-        let pl = p.handle() as P;
+        let pl = p.key();
         let ai = ee_sim::ai::CpHandle::for_player(p.player());
         let kind = if crate::gamecpp::records::player_is_human(pl, sim_world) {
             "human"
@@ -353,8 +353,8 @@ pub fn count(
 }
 
 /// A unit class's value in a sample: the cost of the player's tech node of the class's technology, every resource.
-pub fn unit_value(player: u64, technology: i32, unit_type: u32, sim_world: &ee_sim::World) -> i32 {
-    let tree = crate::tech_tree::objects::player_tree(player as usize, sim_world);
+pub fn unit_value(player: PlayerHandle, technology: i32, unit_type: u32, sim_world: &ee_sim::World) -> i32 {
+    let tree = crate::tech_tree::objects::player_tree(player, sim_world);
     let node = if tree != 0 { crate::tech_tree::objects::get(tree, technology, sim_world) } else { None };
     let mut value: i32 = 0;
     if let Some(node) = node.filter(|&n| crate::tech_tree::objects::has_data(n, sim_world)) {
@@ -462,7 +462,7 @@ fn sample(
         );
         // Price each living class once, after releasing the arena walk.
         let value = classes.into_iter().fold(0i32, |total, ((tech, class), n)| {
-            total.wrapping_add(n.wrapping_mul(unit_value(p.handle(), tech, class, sim_world)))
+            total.wrapping_add(n.wrapping_mul(unit_value(p.key(), tech, class, sim_world)))
         });
         let result = p.player().saved.mGameResult;
         let s: [i32; 7] = p.player().saved.mResourceCaps;

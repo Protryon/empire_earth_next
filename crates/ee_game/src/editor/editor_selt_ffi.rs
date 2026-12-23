@@ -2,6 +2,7 @@
 
 use crate::editor::editor_form::FormCommand;
 use crate::editor::editor_selt::*;
+use crate::gamecpp::db_media::TerrainIndex;
 use crate::gamecpp::game_actions_cpp_host::GameAction;
 use crate::sim_world::WorldScope;
 use crate::ui_runtime::game_event::UiEvent;
@@ -142,7 +143,7 @@ impl TextHost for TextFiles<'_> {
     }
 
     fn post(&mut self, job: Localization) {
-        post_localization(job, self.world);
+        post_localization(job);
     }
 
     fn ask(&mut self, job: Localization, question: &[u8]) {
@@ -153,17 +154,13 @@ impl TextHost for TextFiles<'_> {
 }
 
 /// Post exactly once, either directly for a new file or on confirmation.
-pub(crate) fn post_localization(job: Localization, sim_world: &mut ee_sim::World) {
+pub(crate) fn post_localization(job: Localization) {
     use crate::editor::editor_whole::{SewAction, SewActionRef, SewKind};
-    let action = crate::gamecpp::game_actions_cpp_host::ga_new_with(
-        crate::commands::game_actions::ActionKind::EditorWhole,
-        |owner| {
-            let sew = SewAction { owner: owner.data.owner, kind: SewKind::Text(job) };
-            owner.mAction = Some(SewActionRef::from_action(sew));
-        },
-    );
-    crate::commands::runtime::post(action);
-    crate::gamecpp::game_actions_cpp_host::release(action, sim_world);
+    let action = GameAction::new_with(crate::commands::game_actions::ActionKind::EditorWhole, |owner| {
+        let sew = SewAction { owner: owner.data.owner, kind: SewKind::Text(job) };
+        owner.mAction = Some(SewActionRef::from_action(sew));
+    });
+    crate::commands::runtime::post_owned(action);
 }
 
 /// The load thread's host. Each call is one command on the world, which holds the world's lock while it runs.
@@ -186,8 +183,7 @@ impl LoadHost for Worker<'_> {
     }
 
     fn player(&mut self, id: PlayerId) -> Option<PlayerHandle> {
-        self.owner
-            .command(|world| PlayerHandle::from_raw(crate::gamecpp::records::player_at(world, id.index()) as usize))
+        self.owner.command(|world| crate::gamecpp::records::player_in(world, id.index()))
     }
 
     fn class(&mut self, class: ClassId) -> Option<PlacementClass> {
@@ -203,7 +199,7 @@ impl LoadHost for Worker<'_> {
     fn terrain(&mut self, index: u32) -> Option<TerrainMedia> {
         self.owner.command(|_| {
             let (terrain, name_id) = crate::gamecpp::db_media::editor_terrain_media(index as i32)?;
-            (terrain != 0).then_some(TerrainMedia { terrain, name_id })
+            Some(TerrainMedia { terrain, name_id })
         })
     }
 
@@ -211,11 +207,10 @@ impl LoadHost for Worker<'_> {
         self.owner.command(|world| world.rts_record.mMap != 0)
     }
 
-    fn terrain_mesh(&mut self, terrain: usize, load: bool) {
-        use crate::gamecpp::db_media::{terrain_mesh, TerrainIndex};
+    fn terrain_mesh(&mut self, terrain: TerrainIndex, load: bool) {
         self.owner.command(|world| {
             let map = world.rts_record.mMap;
-            terrain_mesh(TerrainIndex::from_handle(terrain), &mut self.owner.terrain_views.write(map), load);
+            crate::gamecpp::db_media::terrain_mesh(Some(terrain), &mut self.owner.terrain_views.write(map), load);
         });
     }
 
@@ -236,7 +231,7 @@ impl LoadHost for Worker<'_> {
                 match reload.apply(self.owner, work, world) {
                     ReloadProgress::Continue => {}
                     ReloadProgress::RefreshPurchased => {
-                        crate::civilization::refresh_purchased(self.owner, player.raw_u64(), world)
+                        crate::civilization::refresh_purchased(self.owner, player, world)
                     }
                     ReloadProgress::Finished => break,
                 }

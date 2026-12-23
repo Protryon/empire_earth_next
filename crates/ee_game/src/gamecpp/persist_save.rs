@@ -111,7 +111,7 @@ fn fill_header(name: &[u8], header: &super::persist_parts::Header, list: &[SaveC
     #[cfg(not(test))]
     let scenario = sim_world.world_record.mScenarioManager as P;
     let names: Vec<Vec<u8>> =
-        (1..players).map(|i| super::player_name(super::records::player_at(sim_world, i as usize), sim_world)).collect();
+        (1..players).map(|i| super::player_name(super::records::player_in(sim_world, i as usize), sim_world)).collect();
     let date = super::persist_text::date_text();
     header.edit(|f| {
         f.mName.assign_bytes(name);
@@ -463,7 +463,7 @@ fn unmute(muted: Muted) {
 
 /// The local player's selection areas shown again after a save.
 fn show_selection_areas(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) {
-    let player = crate::gamecpp::map::local_player(sim_world);
+    let player = crate::gamecpp::map::local(sim_world);
     if let Some(group) = super::records::with_player(player, |p| p.objects.mActiveGroup, sim_world) {
         ee_sim::units::group_obj::show_selection_areas(
             &mut ee_sim::units::group_host::GameGroups::for_owner(owner),
@@ -985,17 +985,15 @@ fn restore_players(chunk: &super::persist_parts::PlayerChunk, sim_world: &mut ee
     staged.mNumPlayersMade = max as i32;
     let in_editor = sim_world.staged_game.fields.mInScenarioEditor;
     sim_world.staged_game.players.resize(if in_editor { players.len() } else { max as usize }, None);
-    for (i, &pl) in players.iter().enumerate() {
+    for (i, &player) in players.iter().enumerate() {
         if in_editor || (i as u32) < max {
-            super::state::player_set(i, pl, None, sim_world);
+            super::state::player_set(i, player, None, sim_world);
             continue;
         }
-        if let Some(player) = ee_sim::ids::PlayerHandle::from_raw(pl) {
-            let staged = &mut sim_world.staged_game;
-            staged.closed.push(player);
-            let retained: Vec<_> = staged.players.iter().flatten().copied().collect();
-            ee_sim::units::player_rest::remove_ally(sim_world, &retained, player);
-        }
+        let staged = &mut sim_world.staged_game;
+        staged.closed.push(player);
+        let retained: Vec<_> = staged.players.iter().flatten().copied().collect();
+        ee_sim::units::player_rest::remove_ally(sim_world, &retained, player);
         let options = crate::gamecpp::records::state_options_ptr();
         crate::gamecpp::records::edit_options_player(super::global_objects::opt_slot(options, i as u32 - 1), |r| {
             r.mType = 4

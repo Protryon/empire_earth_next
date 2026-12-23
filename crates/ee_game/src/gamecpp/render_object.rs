@@ -705,7 +705,7 @@ impl FillHost for GameFill<'_> {
         });
     }
     fn stats_name(&mut self, unit: UnitId) -> Vec<u8> {
-        let stats = ee_sim::ids::StatsHandle::opt_u64(self.unit_rec(unit).unit.mStats);
+        let stats = self.unit_rec(unit).unit.mStats;
         // the held World's upgrade (no second World access from inside the fill)
         self.world.upgrade(stats).map_or_else(Vec::new, |u| u.name().bytes().to_vec())
     }
@@ -910,9 +910,13 @@ fn fill_live(
             }
             let head = lists.units[pool_index as usize].head;
             let (opacity, animation, transformation) = (head.opacity, head.animation, head.transformation);
+            let own = graphic.texture(animation as usize);
+            let layered =
+                super::texture_layers::texture_for(head.player_id, head.unit_class_index as i32, own, sim_world);
+            lists.units[pool_index as usize].texture = layered;
             super::picker::add_unit(owner, unit, &transformation, opacity, sim_world);
             let slot = UnitSlot(pool_index);
-            lists.insert_unit(layer, graphic.texture(animation as usize), slot);
+            lists.insert_unit(layer, layered.or(own), slot);
             if complex != 0 && !is_foundation {
                 lists.insert_unit(Layer::Shadow, graphic.shadow_texture(), slot);
             }
@@ -1091,7 +1095,10 @@ fn fill_doppelganger_unit(
     head.command_type = 0;
     super::picker::add_unit(owner, unit, &t, 1.0, sim_world);
     let slot = UnitSlot(lists.unit_count);
-    lists.insert_unit(layer, graphic.texture(0), slot);
+    let own = graphic.texture(animation as usize);
+    let layered = super::texture_layers::texture_for(image.owner as i32, class.kind as i32, own, sim_world);
+    lists.units[slot.0 as usize].texture = layered;
+    lists.insert_unit(layer, layered.or(graphic.texture(0)), slot);
     lists.insert_unit(Layer::Shadow, graphic.shadow_texture(), slot);
     lists.unit_count = slot.0 + 1;
 }
@@ -1129,6 +1136,10 @@ fn fill_ghost_records(
         record.unit.head.current_frame = frame;
         record.unit.head.next_frame = frame;
         record.unit.head.animation = (g.mAnimation as i64) as i32;
+        let own = Gobj::of(owner.shared().graphics.active(), source)
+            .and_then(|graphic| graphic.texture(record.unit.head.animation as usize));
+        record.unit.texture =
+            super::texture_layers::texture_for(g.mPlayer.raw() as i32, unit_type as i32, own, sim_world);
         record.unit.head.source2 = GraphicObjectHandle::NONE;
         record.unit.head.is_fogged = false;
         record.unit.head.scale = sim_world.upgrade(upgrade as u64).expect("ghost stats").fields.mScale;
@@ -1208,7 +1219,7 @@ enum Part {
 impl Part {
     fn anchor(self) -> UnitKey {
         match self {
-            Self::Outer(unit) => UnitKey::Handle(unit),
+            Self::Outer(unit) => UnitKey::of(unit),
             Self::After(id) => UnitKey::Id(id),
         }
     }
@@ -1303,6 +1314,7 @@ pub fn fill_render_lists(
     g.renderer().game_scene_mut().clocks.sway.tick(time);
     let camera = &owner.camera;
     terrain_setup(g, owner, camera, sim_world);
+    super::texture_layers::begin_frame(g.renderer().texture_library(), sim_world);
     info.scene = FillScene::of(g.renderer().game_scene());
     let mut lists = owner.frame_lists.lock();
     unload_lists(&mut lists);
@@ -1321,7 +1333,7 @@ pub fn fill_render_lists(
         let editor = None::<ee_base::math::types::GeRectangle>;
         (editor, super::picker::PickScope::Pickable)
     };
-    lists.picked = rectangle.map_or_else(Vec::new, |r| super::picker::pick_ids(owner, &r, scope, 0, sim_world));
+    lists.picked = rectangle.map_or_else(Vec::new, |r| super::picker::pick_ids(owner, &r, scope, None, sim_world));
     info.fighting = 0.0;
     if !free_camera && super::ambient_io::game_count_frame() {
         info.ambient = Some(Default::default());
@@ -1338,7 +1350,7 @@ pub fn fill_render_lists(
     info.picked_unit = if !free_camera {
         let at = pointer_position();
         let unit = super::picker::pick_default_at(owner, [at.x, at.y], 1, false, sim_world);
-        UnitHandle::from_raw(unit).filter(|_| super::records::with_unit_in(unit, |u| u.unit.mHitPoints, sim_world) > 0)
+        unit.filter(|_| super::records::with_unit_in(unit, |u| u.unit.mHitPoints, sim_world) > 0)
     } else {
         None
     };
@@ -1353,7 +1365,7 @@ pub fn fill_render_lists(
                 continue;
             }
             for first in super::map::tile_units(tile, sim_world) {
-                let mut part = Part::Outer(first);
+                let mut part = Part::Outer(first.raw());
                 while let Some(candidate) =
                     drawn_unit(&lists, owner, part, tile, &mut drawn, player, info.scene.camera_yaw, sim_world)
                 {

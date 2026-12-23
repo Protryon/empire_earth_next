@@ -212,17 +212,11 @@ impl Default for GhostObj {
     }
 }
 
-/// The ghost an integer handle names (the ghost hosts' integer channels carry a [`GhostId`] as its `to_raw`):
-/// checked, None for 0 or a handle that never named one.
-pub fn ghost_id(handle: u64) -> Option<GhostId> {
-    GhostId::from_raw(handle)
-}
-
-/// A drawing slot follows placement order. A saved handle must still name
+/// A drawing slot follows placement order. An id must still name
 /// the same arena generation, even if its old slot has been reused.
 pub enum GhostKey {
     Index(usize),
-    Handle(u64),
+    Id(GhostId),
 }
 
 /// Copy the display fields and class facts together before game callbacks.
@@ -259,7 +253,7 @@ impl GhostKey {
     pub(super) fn read(self, world: &crate::World) -> Option<GhostView<'_>> {
         let id = match self {
             Self::Index(index) => crate::app::ghosts::at_in(world, index)?,
-            Self::Handle(handle) => ghost_id(handle)?,
+            Self::Id(id) => id,
         };
         let ghost = world.ghost(id)?;
         let class = ghost
@@ -280,24 +274,24 @@ impl GhostKey {
 /// that clear() must skip without editing the replacement generation.
 #[derive(Clone, Copy)]
 pub enum GhostEdit {
-    Update(u64),
-    Publish(u64),
+    Update(GhostId),
+    Publish(GhostId),
 }
 
-impl From<u64> for GhostEdit {
-    fn from(handle: u64) -> Self {
-        Self::Update(handle)
+impl From<GhostId> for GhostEdit {
+    fn from(id: GhostId) -> Self {
+        Self::Update(id)
     }
 }
 
 impl GhostEdit {
-    pub(super) fn handle(self) -> u64 {
+    pub(super) fn id(self) -> GhostId {
         match self {
             Self::Update(g) | Self::Publish(g) => g,
         }
     }
     pub(crate) fn apply<R>(self, world: &mut crate::World, edit: impl FnOnce(&mut GhostObj) -> R) -> Option<R> {
-        let id = ghost_id(self.handle())?;
+        let id = self.id();
         let result = world.ghost_mut(id).map(edit);
         if matches!(self, Self::Publish(_)) {
             crate::app::ghosts::push_in(world, id);
@@ -395,11 +389,11 @@ mod tests {
         let mut ghost = GhostObj::default();
         ghost.fields.mPlayer = HumanPlayerHandle::from_raw(owner.raw());
         ghost.fields.mUnitClass = Some(slot);
-        let id = w.register_ghost(ghost).to_raw();
-        let first = GhostKey::Handle(id).snapshot_in(&w).unwrap();
+        let id = w.register_ghost(ghost);
+        let first = GhostKey::Id(id).snapshot_in(&w).unwrap();
         w.player_by_handle_mut(owner).unwrap().objects.upgrades[1] = 42;
         assert_eq!(first.upgrade, 41);
-        assert_eq!(GhostKey::Handle(id).snapshot_in(&w).unwrap().upgrade, 42);
+        assert_eq!(GhostKey::Id(id).snapshot_in(&w).unwrap().upgrade, 42);
     }
 
     #[test]

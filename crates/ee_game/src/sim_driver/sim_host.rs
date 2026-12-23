@@ -8,6 +8,7 @@
 
 use crate::gamecpp as gc;
 
+use ee_sim::ids::{PlayerHandle, UnitHandle};
 use ee_sim::unit_ids::{EEUnitCategory, EEUnitTypeID};
 
 use crate::iced_ui::ScreenId;
@@ -365,24 +366,20 @@ fn world(id: u32) -> ee_data::tables::EeDataWorldEntry {
     crate::gamecpp::database::data().entry(id)
 }
 
-/// The player's first living building (0: none).
-fn first_building(player: u32, sim_world: &mut ee_sim::World) -> usize {
-    let p = crate::tech_tree::objects::world_player(player as i64, sim_world);
-    let mut u = if p != 0 {
-        crate::gamecpp::records::with_player(p, |p| ee_sim::ids::UnitHandle::opt_raw(p.objects.mFirstUnit), sim_world)
-    } else {
-        0
-    };
-    while u != 0 {
+/// The player's first living building.
+fn first_building(player: u32, sim_world: &mut ee_sim::World) -> Option<UnitHandle> {
+    let p = crate::tech_tree::objects::published_player(player as i64, sim_world);
+    let mut next = crate::gamecpp::records::first_unit(p, sim_world);
+    while let Some(u) = next {
         if crate::gamecpp::records::with_unit(u, |rec| rec.unit.mComplexUnit.is_some(), sim_world)
             && (crate::gamecpp::records::with_unit(u, |rec| rec.unit.mHitPoints, sim_world) as i64) as i32 > 0
-            && h(O::UnitIsBuilding, u, &[], sim_world) != 0
+            && h(O::UnitIsBuilding, u.raw(), &[], sim_world) != 0
         {
-            return u;
+            return Some(u);
         }
-        u = crate::gamecpp::records::unit_next(u, sim_world);
+        next = crate::gamecpp::records::next_unit(u, sim_world);
     }
-    0
+    None
 }
 
 /// --flare: the idle human's flare at the building, told to the human's allies as EEMSendFlare::Execute tells them
@@ -392,13 +389,13 @@ pub fn flare(
     player: u32,
     sim_world: &mut ee_sim::World,
 ) -> EeSimDriverSpot {
-    let human = crate::gamecpp::map::local_player(sim_world);
+    let human = crate::gamecpp::map::local(sim_world);
     let spot = first_building(player, sim_world);
-    let Some(human) = ee_sim::ids::PlayerHandle::from_raw(human).filter(|_| spot != 0) else {
+    let Some(human) = human.filter(|_| spot.is_some()) else {
         return EeSimDriverSpot::default();
     };
     owner.update_in(sim_world, |world| {
-        let Some(unit) = world.units().get_by_handle(spot as u64) else {
+        let Some(unit) = world.units().get_by_handle(spot) else {
             return EeSimDriverSpot::default();
         };
         let (x, y) = (unit.rts.mTileX as i32, unit.rts.mTileY as i32);
@@ -414,14 +411,14 @@ pub fn volcano(
     world_cell: &dyn ee_sim::world::game_hooks::GameWorld,
 ) -> EeSimDriverSpot {
     let spot = first_building(player, sim_world);
-    if spot == 0 {
+    if spot.is_none() {
         return EeSimDriverSpot::default();
     }
     use crate::gamecpp::records::{read_unit_in, UnitKey};
     use ee_sim::tech::calamity_record::{CastOrder, CastTarget};
     let owner = world_cell;
     let Some((x, y, order)) = read_unit_in(
-        UnitKey::Handle(spot),
+        UnitKey::of(spot),
         |_, unit| {
             let x = unit.rts.mTileX + 6;
             let y = unit.rts.mTileY + 6;
@@ -445,21 +442,13 @@ pub fn volcano_boulders(sim_world: &mut ee_sim::World) -> Vec<u32> {
     let boulder = EEUnitTypeID::kUnitTypeVolcanoProjectile as i64;
     let mut out = Vec::new();
     for i in 0..h(O::NumPlayers, 0, &[], sim_world) {
-        let p = crate::tech_tree::objects::world_player(i, sim_world);
-        let mut u = if p != 0 {
-            crate::gamecpp::records::with_player(
-                p,
-                |p| ee_sim::ids::UnitHandle::opt_raw(p.objects.mFirstUnit),
-                sim_world,
-            )
-        } else {
-            0
-        };
-        while u != 0 {
-            if h(O::UnitType, u, &[], sim_world) == boulder {
+        let p = crate::tech_tree::objects::published_player(i, sim_world);
+        let mut next = crate::gamecpp::records::first_unit(p, sim_world);
+        while let Some(u) = next {
+            if h(O::UnitType, u.raw(), &[], sim_world) == boulder {
                 out.push(gc::unit_id(u, sim_world) as u32);
             }
-            u = crate::gamecpp::records::unit_next(u, sim_world);
+            next = crate::gamecpp::records::next_unit(u, sim_world);
         }
     }
     out
@@ -539,21 +528,13 @@ fn combat_capture_sweep(
 }
 
 /// The list search keeps missiles and torpedoes but excludes priests.
-fn armed_units(player: usize, sim_world: &mut ee_sim::World) -> Vec<usize> {
+fn armed_units(player: PlayerHandle, sim_world: &mut ee_sim::World) -> Vec<usize> {
     let mut all = Vec::new();
-    let mut u = if player != 0 {
-        crate::gamecpp::records::with_player(
-            player,
-            |p| ee_sim::ids::UnitHandle::opt_raw(p.objects.mFirstUnit),
-            sim_world,
-        )
-    } else {
-        0
-    };
-    while u != 0 {
-        let c = crate::gamecpp::records::complex_of(u, sim_world);
-        if c != 0
-            && (crate::gamecpp::records::with_unit(u, |rec| rec.unit.mHitPoints, sim_world) as i64) as i32 > 0
+    let mut next = crate::gamecpp::records::first_unit(player, sim_world);
+    while let Some(u) = next {
+        next = crate::gamecpp::records::next_unit(u, sim_world);
+        let Some(c) = crate::gamecpp::records::complex_unit(u, sim_world).map(UnitHandle::raw) else { continue };
+        if (crate::gamecpp::records::with_unit(u, |rec| rec.unit.mHitPoints, sim_world) as i64) as i32 > 0
             && crate::gamecpp::records::with_unit(u, |rec| rec.unit.mStats.is_some(), sim_world)
             && h(O::ComplexOnMap, c, &[], sim_world) != 0
             && (crate::gamecpp::records::with_unit(c, |rec| rec.rts.mTileX, sim_world) as i64) as i32 != -10000
@@ -562,7 +543,6 @@ fn armed_units(player: usize, sim_world: &mut ee_sim::World) -> Vec<usize> {
         {
             all.push(c);
         }
-        u = crate::gamecpp::records::unit_next(u, sim_world);
     }
     all
 }
@@ -581,10 +561,8 @@ fn list_search_sweep(
 ) {
     capture_only(recording, tag(b"CBSL"));
     for p in 1..h(O::NumPlayers, 0, &[], sim_world) {
-        let player = crate::tech_tree::objects::world_player(p, sim_world);
-        if player == 0 {
-            continue;
-        }
+        let player = crate::tech_tree::objects::published_player(p, sim_world);
+        let Some(player) = player else { continue };
         let all = armed_units(player, sim_world);
         let first = all.len().saturating_sub(64);
         for &a in &all[first..] {
@@ -595,7 +573,7 @@ fn list_search_sweep(
             );
             ee_sim::units::uu_search::game::search_along_list_in(
                 owner,
-                ee_sim::ids::UnitHandle::from_u64(a as u64),
+                UnitHandle::from_u64(a as u64),
                 [x as i32, y as i32],
                 1.0,
                 sim_world,
@@ -607,7 +585,7 @@ fn list_search_sweep(
             );
             ee_sim::units::uu_search::game::search_along_list_in(
                 owner,
-                ee_sim::ids::UnitHandle::from_u64(a as u64),
+                UnitHandle::from_u64(a as u64),
                 [(x + 2) as i32, (y - 2) as i32],
                 1.5,
                 sim_world,
@@ -746,34 +724,32 @@ fn missile_sweep(
                 {
                     break;
                 }
-                let owner = crate::gamecpp::records::unit_player(a, sim_world);
+                let owner = crate::gamecpp::records::owner_of(a, sim_world);
                 let tile = crate::gamecpp::records::with_unit(a, |unit| [unit.rts.mTileX, unit.rts.mTileY], sim_world);
                 let player = gc::player_id(owner, sim_world) as i32;
-                let created = ee_sim::ids::UnitHandle::opt_raw(ee_sim::units::uck_dispatch::game::create_unit(
+                let created = ee_sim::units::uck_dispatch::game::create_unit(
                     arena,
                     ee_sim::ids::UnitClassHandle::from_raw(class),
-                    ee_sim::ids::UnitHandle::from_raw(a),
+                    UnitHandle::from_raw(a),
                     tile,
                     player,
                     false,
                     sim_world,
-                ));
-                let m = if created != 0 { crate::gamecpp::records::complex_of(created, sim_world) } else { 0 };
-                if m == 0 {
-                    continue;
-                }
+                );
+                let Some(m) = crate::gamecpp::records::complex_unit(created, sim_world) else { continue };
                 let mut start = super::sim_ops::location(a, sim_world); // the unit's physical model's location
                 start.m[2][3] += 1.5;
                 crate::gamecpp::records::with_unit_mut(m, |unit| unit.physical_model.location = start, sim_world);
                 crate::gamecpp::gameops_direct::cx_set_launcher_class(
                     m,
-                    if launcher != 0 { launcher } else { crate::gamecpp::records::unit_class(a, sim_world) },
+                    ee_sim::ids::UnitClassHandle::from_raw(launcher)
+                        .or_else(|| crate::gamecpp::records::class_of(a, sim_world)),
                     sim_world,
                 );
                 ee_sim::units::u12a_small::set_owner(
                     &mut ee_sim::units::cu_body::game::Game::for_owner(arena),
-                    ee_sim::ids::UnitHandle::from_raw(m),
-                    ee_sim::ids::UnitHandle::from_raw(a),
+                    Some(m),
+                    UnitHandle::from_raw(a),
                     sim_world,
                 );
                 let point = crate::gamecpp::gameops_direct::unit_position(target, sim_world);
@@ -782,8 +758,8 @@ fn missile_sweep(
                     ee_sim::units::goal_calls::attack_in(
                         arena,
                         false,
-                        ee_sim::ids::UnitHandle::from_raw(m),
-                        ee_sim::ids::UnitHandle::from_raw(target),
+                        Some(m),
+                        UnitHandle::from_raw(target),
                         false,
                         sim_world,
                     )
@@ -792,7 +768,7 @@ fn missile_sweep(
                 };
                 ee_sim::units::goals::unit_set_goal_in(
                     arena,
-                    m as u64,
+                    m,
                     ee_sim::units::goals::QueueEntry { goal: Some(goal), index: 0 },
                     false,
                     sim_world,
@@ -805,7 +781,7 @@ fn missile_sweep(
                 ee_sim::units::uck_dispatch::game::launch_projectile(
                     arena,
                     ee_sim::ids::UnitClassHandle::from_raw(class),
-                    ee_sim::ids::UnitHandle::from_raw(m),
+                    Some(m),
                     at,
                     sim_world,
                 );
@@ -814,7 +790,7 @@ fn missile_sweep(
                 }
                 // onto the map, as the next tick's EEPhysics::FlushWorld puts a launched shot
                 ee_sim::units::placement::flush_in(arena, sim_world);
-                if let Some(owner) = ee_sim::ids::PlayerHandle::from_raw(owner) {
+                if let Some(owner) = owner {
                     ee_sim::units::player_units::add_pending_units(arena, owner, false, true, sim_world);
                 }
                 let mut t = 0;
@@ -822,7 +798,7 @@ fn missile_sweep(
                     && (crate::gamecpp::records::with_unit(m, |rec| rec.rts.mTileX, sim_world) as i64) as i32 != -10000
                     && crate::gamecpp::records::with_unit(m, |rec| rec.complex.mGoalState.is_some(), sim_world)
                 {
-                    crate::test_fixture::class_step(arena, class, m, sim_world);
+                    crate::test_fixture::class_step(arena, class, m.raw(), sim_world);
                     let tick = sim_world.saved_physics().mTickTimeMs;
                     let elapsed = if tick != 0 { tick } else { 1 };
                     let flight = crate::gamecpp::records::with_unit(m, |rec| rec.complex.mFlightTime, sim_world);
@@ -836,13 +812,13 @@ fn missile_sweep(
                     if ee_sim::units::uck_dispatch::game::check_impact(
                         arena,
                         ee_sim::ids::UnitClassHandle::from_raw(class),
-                        ee_sim::ids::UnitHandle::from_raw(m),
+                        Some(m),
                         true,
                         sim_world,
                     ) || ee_sim::units::uck_dispatch::game::check_impact(
                         arena,
                         ee_sim::ids::UnitClassHandle::from_raw(class),
-                        ee_sim::ids::UnitHandle::from_raw(m),
+                        Some(m),
                         false,
                         sim_world,
                     ) {
@@ -873,8 +849,7 @@ pub fn sight_capture_sweep(
     let points = [[size * 0.5, size * 0.5], [5.5, 7.5], [size - 3.25, size * 0.3]];
     let n = gc::map::num_players(sim_world) as u32;
     for p in 1..n {
-        let player = crate::gamecpp::records::player_at(sim_world, p as usize);
-        let player = ee_sim::ids::PlayerHandle::from_raw(player);
+        let player = crate::gamecpp::records::player_in(sim_world, p as usize);
         if player.is_none() {
             continue;
         }
@@ -888,7 +863,7 @@ pub fn sight_capture_sweep(
         sight_near_in(arena, player, shared(points[0]), radius * 0.5, true, false, sim_world);
     }
     if n > 1 {
-        let last = ee_sim::ids::PlayerHandle::from_raw(crate::gamecpp::records::player_at(sim_world, (n - 1) as usize));
+        let last = crate::gamecpp::records::player_in(sim_world, (n - 1) as usize);
         if let Some(last) = last {
             ee_sim::units::tile_sight_host::explore_unseen_in(arena, last, sim_world);
         }

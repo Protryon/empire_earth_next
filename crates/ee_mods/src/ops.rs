@@ -3,6 +3,7 @@
 //!
 //! An operation that asks the game holds no borrow of the session: a change of the game's calls the handlers again.
 
+use crate::civilizations::layer_name;
 use crate::database::UNITS;
 use crate::game::{Change, PlayerNumber, Resource};
 use crate::handlers::{CommandHandler, Handler};
@@ -12,6 +13,7 @@ use crate::table::Value;
 use crate::things::{Arg, Done, Key};
 use ee_data::mod_commands;
 use ee_data::mod_events::{Property, PropertyOf, ScriptValue, SimEvent};
+use ee_data::traits::LayerChoice;
 use ee_lua::{
     Callback, Context, Function, LUA_TBOOLEAN, LUA_TFUNCTION, LUA_TNIL, LUA_TNUMBER, LUA_TSTRING, LUA_TTABLE,
 };
@@ -241,7 +243,7 @@ fn player_of(a: &Args) -> Done<PlayerNumber> {
     }
 }
 
-const METHODS: [(&str, Function); 13] = [
+const METHODS: [(&str, Function); 14] = [
     ("researched", Function::new::<InGame<Researched>>()),
     ("tech_shown", Function::new::<InGame<TechShown>>()),
     ("available", Function::new::<InGame<Available>>()),
@@ -255,6 +257,7 @@ const METHODS: [(&str, Function); 13] = [
     ("add_tag", Function::new::<InGame<AddTag>>()),
     ("give_trait", Function::new::<InGame<GiveTrait>>()),
     ("replace_unit", Function::new::<InGame<ReplaceUnit>>()),
+    ("texture_layer", Function::new::<InGame<PlayerLayer>>()),
 ];
 
 game_ops! {
@@ -287,7 +290,6 @@ game_ops! {
             "computer" => Out::Bool(facts()?.computer),
             "epoch" => Out::Whole(facts()?.epoch.into()),
             "tags" => Out::Texts(game.tags(player)),
-            "texture_layer" => return Err("player:texture_layer(): this game does not have it yet".to_string()),
             _ => {
                 let methods: Vec<_> = METHODS.iter().map(|(word, _)| *word).collect();
                 return Err(format!(
@@ -365,6 +367,23 @@ game_ops! {
         let what = "player:replace_unit(from, to)";
         let (from, to) = (job.unit_type(a.value(1), what)?, job.unit_type(a.value(2), what)?);
         job.change(player_of(a)?, what, Change::ReplaceUnit { from, to }).map(|_| Out::Nil)
+    }
+    /// `player:texture_layer("skin", { color = "#8d5524" })`; false: the player has none of that name; nil: as
+    /// declared again.
+    PlayerLayer(job, a) {
+        let what = "player:texture_layer(name, { color = ... })";
+        let name = layer_name(a.value(1), what)?;
+        let choice = match a.value(2) {
+            Arg::Nil => LayerChoice::Declared,
+            Arg::Bool(false) => LayerChoice::Hidden,
+            options @ Arg::Table(_) => {
+                let things = &mut job.session.borrow_mut().things;
+                let layer = things.layer(a.value(1), options, what)?;
+                things.layer_in_numbers(&layer)?.map_or(LayerChoice::Hidden, LayerChoice::Laid)
+            }
+            _ => return Err(format!("{what} takes a table, false (none) or nil (as the traits say)")),
+        };
+        job.change(player_of(a)?, what, Change::TextureLayer { name, choice }).map(|_| Out::Nil)
     }
 
     // ---- the mod's values in the game

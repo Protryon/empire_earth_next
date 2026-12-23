@@ -10,6 +10,7 @@ use crate::hud::hud_direct::{BoxCallHead, EeScreensCursorRead as CursorRead, For
 use crate::ui_host::game_cpp::EeScreensShimText;
 use crate::ui_host::str_direct;
 use crate::ui_runtime::world_form::FormKey;
+use ee_sim::ids::UnitHandle;
 
 // ---- gMouse, gUnitPicker, the sound manager
 
@@ -18,21 +19,28 @@ pub(crate) fn mouse_set_bounds(left: f32, top: f32, right: f32, bottom: f32) {
     crate::rts::mouse::with(|m| m.set_bounds(ee_base::math::types::GeRectangle { left, top, right, bottom }, true));
 }
 
-/// `gUnitPicker.PickUnit(GE2DPoint(x, y), flags)`: the unit under the point, referenced (0 if none).
-fn pick_at(owner: &crate::sim_world::WorldCell, x: f32, y: f32, flags: u32, sim_world: &mut ee_sim::World) -> usize {
+/// `gUnitPicker.PickUnit(GE2DPoint(x, y), flags)`: the unit under the point, referenced.
+fn pick_at(
+    owner: &crate::sim_world::WorldCell,
+    x: f32,
+    y: f32,
+    flags: u32,
+    sim_world: &mut ee_sim::World,
+) -> Option<UnitHandle> {
     crate::gamecpp::picker::pick_default_at(owner, [x, y], flags as i32, true, sim_world)
 }
 /// The same at `gMouse->mPosition`.
-pub(crate) fn pick_at_mouse(owner: &crate::sim_world::WorldCell, flags: u32, sim_world: &mut ee_sim::World) -> usize {
+pub(crate) fn pick_at_mouse(
+    owner: &crate::sim_world::WorldCell,
+    flags: u32,
+    sim_world: &mut ee_sim::World,
+) -> Option<UnitHandle> {
     let p = crate::rts::mouse::position();
     pick_at(owner, p.x, p.y, flags, sim_world)
 }
 /// The unit under the pointer.
-pub(crate) fn su_pick(
-    owner: &crate::sim_world::WorldCell,
-    sim_world: &mut ee_sim::World,
-) -> Option<ee_sim::ids::UnitHandle> {
-    ee_sim::ids::UnitHandle::from_raw(pick_at_mouse(owner, 0, sim_world))
+pub(crate) fn su_pick(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) -> Option<UnitHandle> {
+    pick_at_mouse(owner, 0, sim_world)
 }
 /// Keeps the unit under the pointer in the call; whether there is one.
 pub(crate) fn mf_pick(rec: &mut FormCallHead, sim_world: &mut ee_sim::World) -> bool {
@@ -41,8 +49,8 @@ pub(crate) fn mf_pick(rec: &mut FormCallHead, sim_world: &mut ee_sim::World) -> 
         return false;
     };
     let u = pick_at_mouse(owner, 0, sim_world);
-    rec.o.mPicked = crate::gamecpp::records::arena_unit_id_in(u as u64, sim_world);
-    u != 0
+    rec.o.mPicked = crate::gamecpp::records::arena_unit_id(u, sim_world);
+    u.is_some()
 }
 pub(crate) fn md_pick(rec: &mut FormCallHead, x: f32, y: f32, sim_world: &mut ee_sim::World) -> bool {
     let Some(owner) = rec.owner.or(rec.scope.owner) else {
@@ -50,13 +58,13 @@ pub(crate) fn md_pick(rec: &mut FormCallHead, x: f32, y: f32, sim_world: &mut ee
         return false;
     };
     let u = pick_at(owner, x, y, 0, sim_world);
-    rec.o.mPicked = crate::gamecpp::records::arena_unit_id_in(u as u64, sim_world);
-    u != 0
+    rec.o.mPicked = crate::gamecpp::records::arena_unit_id(u, sim_world);
+    u.is_some()
 }
 /// `CR(ctx)->mTarget = gUnitPicker.PickUnit(gMouse->mPosition, flags)`.
 pub(crate) fn cur_pick(ctx: &mut CursorRead, flags: u32, sim_world: &mut ee_sim::World) {
-    let u = ctx.owner.map_or(0, |owner| pick_at_mouse(owner, flags, sim_world));
-    ctx.target = sim_world.units().id_of_handle(u as u64);
+    let u = ctx.owner.and_then(|owner| pick_at_mouse(owner, flags, sim_world));
+    ctx.target = sim_world.units().id_of_handle(u);
 }
 
 // ---- the HUD controls' host cases (`ee_screenscpp_hud_ctl`, EEUIRustControl::HostOp)

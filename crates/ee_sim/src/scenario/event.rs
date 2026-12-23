@@ -190,7 +190,7 @@ impl ClassMedia {
     pub(super) fn read(world: &crate::World, player: PlayerHandle, class: EventClass) -> Self {
         let active = ClassTarget { player, unit_type: class.unit_type }
             .upgrade_in(world)
-            .filter(|handle| world.upgrade(handle.raw_u64()).is_some());
+            .filter(|&handle| world.upgrade(handle).is_some());
         Self { class, active }
     }
 }
@@ -242,7 +242,7 @@ impl EventMedia {
     ) -> Option<Self> {
         let upgrade = *world.player_by_handle(player)?.objects.upgrades.get(class.unit_type as usize)?;
         let upgrade = StatsHandle::from_u64(upgrade)?;
-        let old_model = world.upgrade(upgrade.raw_u64()).map_or(0, |u| u.model_handle());
+        let old_model = world.upgrade(upgrade).map_or(0, |u| u.model_handle());
         let owner = world.player_by_handle(player)?;
         let drawn = epoch.and_then(|epoch| world.drawn_as(owner, class.unit_type as i32, epoch));
         let model = drawn.and_then(|drawn| drawn.model).or(model);
@@ -487,7 +487,7 @@ impl EventRoster for crate::World {
         class: UnitClassHandle,
         upgrade: StatsHandle,
     ) -> Option<AnimationProgress> {
-        self.upgrade(upgrade.raw_u64())?;
+        self.upgrade(upgrade)?;
         AnimationProgress::read(self, Some(unit), Some(class))
     }
     fn group_starts_with(&self, target: GroupClass, index: usize) -> bool {
@@ -1019,14 +1019,13 @@ impl EventEdits for crate::World {
         (fields, slot.and_then(StatsHandle::from_u64))
     }
     fn change_max_hp(&mut self, upgrade: Option<StatsHandle>, base: i32, values: &EeTechEffectValues) -> (u32, i32) {
-        let handle = StatsHandle::opt_u64(upgrade);
         let unit_type = self
-            .upgrade(handle)
+            .upgrade(upgrade)
             .and_then(|u| u.class_id())
             .and_then(|id| self.class(id))
             .map_or(0, |c| c.fields.mUnitType);
         let factor = crate::units::player_civ::variant_factor(self, unit_type);
-        change_max_hp(self.upgrade_mut(handle).map(|u| &mut u.fields), base, factor, values)
+        change_max_hp(self.upgrade_mut(upgrade).map(|u| &mut u.fields), base, factor, values)
     }
 
     fn player_fields(&mut self, player: PlayerHandle) -> Option<&mut EeUnitsPlayerFields> {
@@ -1068,11 +1067,11 @@ impl EventEdits for crate::World {
     }
 
     fn fields(&mut self, upgrade: Option<StatsHandle>) -> Option<&mut EeUnitsUnitClassUpgradeFields> {
-        Some(&mut self.upgrade_mut(upgrade?.raw_u64())?.fields)
+        Some(&mut self.upgrade_mut(upgrade?)?.fields)
     }
     fn class_upgrade(&mut self, target: ClassTarget) -> Option<StatsHandle> {
         let handle = target.upgrade_in(self)?;
-        self.upgrade(handle.raw_u64())?;
+        self.upgrade(handle)?;
         Some(handle)
     }
     fn unit_types_in_set(&mut self, set: u32) -> Vec<u32> {
@@ -1086,12 +1085,12 @@ impl EventEdits for crate::World {
             self.scenario_ev_text = text;
         }
         let name = self.scenario_ev_text.clone();
-        if let Some(upgrade) = self.upgrade_mut(StatsHandle::opt_u64(upgrade)) {
+        if let Some(upgrade) = self.upgrade_mut(upgrade) {
             upgrade.name_mut().assign_bytes(&name);
         }
     }
     fn set_range(&mut self, upgrade: Option<StatsHandle>, value: f32) {
-        let Some((u, classes)) = self.upgrade_and_class_table_mut(StatsHandle::opt_u64(upgrade)) else { return };
+        let Some((u, classes)) = self.upgrade_and_class_table_mut(upgrade) else { return };
         let Some(own) = u.class_id().and_then(|id| classes.get(id)) else { return };
         let projectile = own.links.mProjectileClass.and_then(|id| classes.get(id));
         crate::units::improve::ee_units_upgrade_set_range(
@@ -1102,12 +1101,12 @@ impl EventEdits for crate::World {
         );
     }
     fn set_velocity(&mut self, upgrade: Option<StatsHandle>, value: f32) {
-        let Some((u, classes)) = self.upgrade_and_class_table_mut(StatsHandle::opt_u64(upgrade)) else { return };
+        let Some((u, classes)) = self.upgrade_and_class_table_mut(upgrade) else { return };
         let Some(own) = u.class_id().and_then(|id| classes.get(id)) else { return };
         crate::units::stats::ee_units_upgrade_set_max_velocity(&mut u.fields, &own.fields, value);
     }
     fn set_scale(&mut self, player: PlayerHandle, upgrade: StatsHandle, class: UnitClassHandle, scale: f32) {
-        if let Some(u) = self.upgrade_mut(upgrade.raw_u64()) {
+        if let Some(u) = self.upgrade_mut(upgrade) {
             u.fields.mScale = scale;
         }
         for unit in self.unit_handles(player) {

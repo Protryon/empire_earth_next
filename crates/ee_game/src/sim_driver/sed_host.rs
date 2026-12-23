@@ -170,11 +170,10 @@ mod live {
     }
 
     #[cfg(not(test))]
-    pub(crate) fn action_ref(action: usize) -> Option<crate::editor::editor_whole::SewActionRef> {
-        if action == 0 {
-            return None;
-        }
-        crate::gamecpp::game_actions_cpp_host::with_fields(action, |fields| fields.mAction.clone()).flatten()
+    pub(crate) fn action_ref(
+        action: &crate::gamecpp::game_actions_cpp_host::GameAction,
+    ) -> Option<crate::editor::editor_whole::SewActionRef> {
+        crate::gamecpp::game_actions_cpp_host::with_fields(action.handle(), |fields| fields.mAction.clone()).flatten()
     }
     pub(crate) fn terrain_tab() -> Option<std::sync::Arc<crate::editor::editor_terrain::TerrainTab>> {
         fwd!(crate::editor::editor_terrain_ffi::active_tab())
@@ -362,7 +361,7 @@ fn direct(
     let r = match op {
         // the world, the brush (the Rust bodies the C++ forwarded to)
         O::WorldMap => gc::map::map_in(sim_world) as i64,
-        O::NodeUnitPlayer => gc::records::unit_player(p, sim_world) as i64,
+        O::NodeUnitPlayer => ee_sim::ids::PlayerHandle::opt_raw(gc::records::owner_of(p, sim_world)) as i64,
         // the scenario manager's lists and texts (ee_sim scenario entry.rs)
         O::SmObjectIndex => {
             let objects = ee_sim::scenario::lists::ScenarioElementKind::Objects;
@@ -831,6 +830,14 @@ pub(crate) fn brush_row(word: &str) -> Option<crate::editor::editor_brush::Brush
 /// `gUserInterface->PostAction`.
 pub fn post_action(owner: &'static crate::sim_world::WorldCell, action: usize, sim_world: &mut ee_sim::World) {
     h(owner, O::PostAction, action, &[], sim_world);
+}
+
+/// Queue an action and give up the hold on it.
+pub(crate) fn post(action: gc::game_actions_cpp_host::GameAction) {
+    #[cfg(not(test))]
+    crate::commands::runtime::post_owned(action);
+    #[cfg(test)]
+    drop(action);
 }
 
 /// An action's `Dereference`.

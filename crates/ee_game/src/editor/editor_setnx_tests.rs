@@ -1,7 +1,7 @@
 use super::*;
 
 fn row(id: i32, colour_type: i32) -> Terrain {
-    Terrain { table: id as usize, id, colour_type }
+    Terrain { table: TerrainIndex::unloaded(id as u32), id, colour_type }
 }
 
 #[test]
