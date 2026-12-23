@@ -133,31 +133,18 @@ pub(crate) fn steps(text: &[u8], pattern: &[u8], start: i64, search: Search) -> 
     if start > text.len() as u64 {
         return 0;
     }
-    let mut at = start as usize;
-    let special = |c: &u8| b"^$*+?.([%-".contains(c);
-    if matches!(search, Search::Find { plain } if plain || !pattern.iter().any(special)) {
-        return plain_steps(&text[at..], pattern);
+    let start = start as usize;
+    if matches!(search, Search::Find { plain } if plain || !has_specials(pattern)) {
+        return plain_steps(&text[start..], pattern);
     }
-    let anchored = search != Search::Each && pattern.first() == Some(&b'^');
-    let mut m = Matcher { text, pattern, steps: 0, captures: [(0, Capture::Open); 32], level: 0, deep: 0 };
-    let mut last = None;
-    loop {
-        m.level = 0;
-        m.deep = 0;
-        match m.matches(at, usize::from(anchored)) {
-            Err(Stop) => return m.steps,
-            Ok(Some(_)) if matches!(search, Search::Find { .. } | Search::First) => return m.steps,
-            Ok(Some(end)) if last != Some(end) => {
-                at = end;
-                last = Some(end);
-            }
-            _ if at < text.len() => at += 1,
-            _ => return m.steps,
-        }
-        if anchored {
-            return m.steps;
-        }
-    }
+    let mut m = Matcher::new(text, pattern);
+    let _ = m.search(start, search, |_, _, _| ());
+    m.steps
+}
+
+/// Whether string.find takes it for a pattern (lstrlib.c nospecials).
+fn has_specials(pattern: &[u8]) -> bool {
+    pattern.iter().any(|c| b"^$*+?.([%-".contains(c))
 }
 
 fn plain_steps(text: &[u8], pattern: &[u8]) -> u64 {
@@ -196,7 +183,38 @@ struct Matcher<'a> {
     deep: u32,
 }
 
-impl Matcher<'_> {
+impl<'a> Matcher<'a> {
+    fn new(text: &'a [u8], pattern: &'a [u8]) -> Self {
+        Self { text, pattern, steps: 0, captures: [(0, Capture::Open); 32], level: 0, deep: 0 }
+    }
+
+    /// Goes through the text as the library's functions do -> `found` for each match: the matcher after it, and where
+    /// the match starts and ends.
+    fn search(&mut self, start: usize, search: Search, mut found: impl FnMut(&Self, usize, usize)) -> Result<(), Stop> {
+        let anchored = search != Search::Each && self.pattern.first() == Some(&b'^');
+        let mut at = start;
+        let mut last = None;
+        loop {
+            self.level = 0;
+            self.deep = 0;
+            match self.matches(at, usize::from(anchored))? {
+                Some(end) if last != Some(end) => {
+                    found(self, at, end);
+                    if matches!(search, Search::Find { .. } | Search::First) {
+                        return Ok(());
+                    }
+                    at = end;
+                    last = Some(end);
+                }
+                _ if at < self.text.len() => at += 1,
+                _ => return Ok(()),
+            }
+            if anchored {
+                return Ok(());
+            }
+        }
+    }
+
     fn step(&mut self, count: usize) -> Result<(), Stop> {
         self.steps += count as u64;
         if self.steps > MOST_STEPS {
@@ -267,8 +285,11 @@ impl Matcher<'_> {
                 }
                 (b'%', Some(digit @ b'0'..=b'9')) => {
                     let i = usize::from(digit).checked_sub(usize::from(b'1')).ok_or(Stop)?;
-                    let Some(&(from, Capture::Text(len))) = self.captures[..self.level].get(i) else {
-                        return Err(Stop);
+                    let (from, len) = match self.captures[..self.level].get(i) {
+                        Some(&(from, Capture::Text(len))) => (from, len),
+                        // (to the library a text too long to be there)
+                        Some((_, Capture::Place)) => return Ok(None),
+                        Some((_, Capture::Open)) | None => return Err(Stop),
                     };
                     self.step(len)?;
                     if !self.text[s..].starts_with(&self.text[from..from + len]) {
@@ -291,6 +312,8 @@ impl Matcher<'_> {
                     p = end + 1;
                 }
                 Some(b'+') if !one => return Ok(None),
+                // (no call of the library's: it does not count for how deep the attempt is)
+                Some(b'*' | b'-') if !one => p = end + 1,
                 Some(again @ (b'*' | b'+')) => {
                     let least = usize::from(again == b'+');
                     let mut count = 0;
@@ -309,6 +332,7 @@ impl Matcher<'_> {
                     if let Some(end) = self.matches(s, end + 1)? {
                         return Ok(Some(end));
                     }
+                    self.step(end - p)?;
                     if !self.single(s, p..end) {
                         return Ok(None);
                     }
@@ -411,6 +435,7 @@ fn in_class(c: u8, class: u8) -> bool {
         b'u' => c.is_ascii_uppercase(),
         b'w' => c.is_ascii_alphanumeric(),
         b'x' => c.is_ascii_hexdigit(),
+        b'z' => c == 0,
         _ => return class == c,
     };
     is != class.is_ascii_uppercase()
@@ -515,6 +540,111 @@ mod tests {
         for (ours, theirs) in named(&run::<Free>(chunk)).lines().zip(named(&library).lines()) {
             assert_eq!(ours, theirs);
         }
+    }
+
+    /// Every pattern at which the matcher stops and the library does not would run uncounted.
+    #[test]
+    fn the_matcher_finds_what_the_library_finds() {
+        const ITEMS: [&[u8]; 38] = [
+            b"a", b"b", b"x", b"%", b"^", b"$", b".", b"]", b"-", b"*", b"(", b"(", b")", b")", b"()", b"()", b"%1",
+            b"%2", b"%0", b"%a", b"%Z", b"%z", b"%S", b"%.", b"[ab]", b"[^a]", b"[a-b]", b"[]a]", b"[%w-]", b"[^%z]",
+            b"[", b"[%", b"%b()", b"%bab", b"%b", b"%f[%w]", b"%f[^a]", b"%f",
+        ];
+        const TEXT: &[u8] = b"aaabbx()1 ].\0-";
+        const RAW: &[u8] = b"ab%()[]^$*+?.-012zfw\0";
+        let vm = Vm::new((), usize::MAX, 1);
+        let l = vm.context();
+        l.requiref(c"string", Function::STRING, true);
+        l.set_top(1);
+        let mut state = 1u64;
+        let mut random = |below: usize| {
+            state = state.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+            (state >> 33) as usize % below
+        };
+        let (mut wrong, mut matches, mut errors) = (0, 0, 0);
+        for round in 0..150_000 {
+            let mut pattern = Vec::new();
+            // (many of one item, for how deep the library goes)
+            let deep = round % 50 == 0;
+            for _ in 0..=random(7) {
+                match round % 3 {
+                    0 => pattern.push(RAW[random(RAW.len())]),
+                    _ => {
+                        let mut item = ITEMS[random(ITEMS.len())].to_vec();
+                        item.extend(b"*+-?".get(random(9)));
+                        pattern.extend(item.repeat(if deep && random(3) == 0 { 195 + random(10) } else { 1 }));
+                    }
+                }
+            }
+            let text: Vec<u8> = (0..random(if deep { 3 } else { 9 })).map(|_| TEXT[random(TEXT.len())]).collect();
+            let show = || format!("{:?} in {:?}", pattern.escape_ascii().to_string(), text.escape_ascii().to_string());
+
+            // the first match, and whether a capture of it is still open, which the library reports only then
+            let mut m = Matcher::new(&text, &pattern);
+            let mut first = None;
+            let ended = m.search(0, Search::First, |m, from, end| {
+                let open = m.captures[..m.level].iter().any(|c| matches!(c.1, Capture::Open));
+                first = Some((from, end, open));
+            });
+            if m.steps > MOST_STEPS {
+                continue;
+            }
+            l.get_field(1, c"find");
+            l.push_bytes(&text);
+            l.push_bytes(&pattern);
+            let status = l.pcall(2, 2, 0);
+            let library = if status != LUA_OK {
+                Err(l.to_cstr(-1).unwrap().to_string_lossy().into_owned())
+            } else if l.type_of(-1) == LUA_TNUMBER {
+                Ok(Some((l.to_integer(-2) as usize - 1, l.to_integer(-1) as usize)))
+            } else {
+                Ok(None)
+            };
+            l.set_top(1);
+            let same = match (&library, ended, first) {
+                (Err(why), Ok(()), Some((.., open))) => open && why.contains("unfinished capture"),
+                (Err(why), Err(Stop), None) => !why.contains("unfinished capture"),
+                (Ok(theirs), Ok(()), ours) => {
+                    *theirs == ours.map(|(from, end, _)| (from, end)) && !ours.is_some_and(|(.., open)| open)
+                }
+                _ => false,
+            };
+            matches += u32::from(matches!(library, Ok(Some(_))));
+            errors += u32::from(library.is_err());
+            if !same && has_specials(&pattern) {
+                wrong += 1;
+                eprintln!("{}: {library:?}, not {first:?}", show());
+            }
+
+            // every match
+            let mut m = Matcher::new(&text, &pattern);
+            let (mut left, mut upto, mut count) = (Vec::new(), 0, 0);
+            let ended = m.search(0, Search::All, |_, from, end| {
+                left.extend_from_slice(&text[upto..from]);
+                upto = end;
+                count += 1;
+            });
+            if m.steps > MOST_STEPS {
+                continue;
+            }
+            left.extend_from_slice(&text[upto..]);
+            l.get_field(1, c"gsub");
+            for bytes in [&text[..], &pattern, b""] {
+                l.push_bytes(bytes);
+            }
+            let ran = l.pcall(3, 2, 0) == LUA_OK;
+            let same = match ended {
+                Ok(()) => ran && l.check_bytes(2) == &left[..] && l.to_integer(-1) == count,
+                Err(Stop) => !ran,
+            };
+            l.set_top(1);
+            if !same {
+                wrong += 1;
+                eprintln!("every {}: ran {ran}, not {count}", show());
+            }
+        }
+        assert_eq!(wrong, 0);
+        assert!(matches > 10_000 && errors > 10_000, "{matches} {errors}");
     }
 
     #[test]

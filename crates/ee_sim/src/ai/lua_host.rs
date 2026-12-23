@@ -1607,6 +1607,8 @@ mod tests {
             "while true do pcall(function() while true do end end) end",
             "local function f() return f() end f()",
             r#"while true do pcall(string.find, ("a"):rep(300), ("a*"):rep(30) .. "b") end"#,
+            r#"while true do pcall(string.find, ("a"):rep(300), ("a*"):rep(30) .. "()%1") end"#,
+            r#"while true do pcall(string.find, ("a"):rep(300), ("x*"):rep(300) .. ("a*"):rep(30) .. "b") end"#,
             r#"while true do pcall(table.move, {}, 1, 1 << 60, 2) end"#,
         ] {
             let (ran, status, used, _) = run(endless);
