@@ -56,6 +56,35 @@ def stage_binary(src_dir: Path, dst_dir: Path, cargo_name: str, win_name: str, i
     return dst_exe
 
 
+def build_with_profile(args: argparse.Namespace) -> int:
+    sys.path.insert(0, str(ROOT / "tools"))
+    import pgo
+
+    def build(env: dict[str, str], target_dir: Path, bins: list[str]) -> Path:
+        cmd = [find_cargo(), "build", "-p", "ee_game", "--release", "--target", pgo.TARGET]
+        cmd.extend(["--target-dir", str(target_dir)])
+        for name in bins:
+            cmd.extend(["--bin", name])
+        if args.jobs:
+            cmd.extend(["-j", str(args.jobs)])
+        print("build_game:", " ".join(cmd), flush=True)
+        code = subprocess.run(cmd, cwd=ROOT, env=env).returncode
+        if code:
+            raise SystemExit(code)
+        return target_dir / pgo.TARGET / "release"
+
+    if args.pgo_profile and not args.pgo_profile.is_file():
+        raise SystemExit(f"build_game: no profile {args.pgo_profile}")
+    clang, _ = pgo.tools()
+    profile = args.pgo_profile.resolve() if args.pgo_profile else pgo.record(build, args.data)
+    selected = [(c, w) for c, w in BINS if not args.bins or c in args.bins]
+    src_dir = build(pgo.using(clang, profile), pgo.OUT / "use", [c for c, _ in selected])
+    for cargo_name, win_name in selected:
+        dst = stage_binary(src_dir, args.out or ROOT / "build" / "game", cargo_name, win_name, True)
+        print(f"build_game: staged {dst.relative_to(ROOT) if dst.is_relative_to(ROOT) else dst}", flush=True)
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
@@ -76,7 +105,19 @@ def main(argv: list[str] | None = None) -> int:
         help="Build only the named binary (repeatable; default: both ee-aoc and ee-sim)",
     )
     parser.add_argument("--out", type=Path, help="Override output staging directory")
+    parser.add_argument(
+        "--pgo",
+        action="store_true",
+        help="Windows: record a profile with training games and build with it (tools/pgo.py): two builds and about "
+        "three minutes of games, for about a fifth less processor time a headless game",
+    )
+    parser.add_argument("--pgo-profile", type=Path, help="Build with this profile instead of recording one")
+    parser.add_argument("--data", default="open", help="--pgo: the data tree of the training games (as tools/sim.py)")
     args = parser.parse_args(argv)
+    if args.pgo or args.pgo_profile:
+        if args.debug or args.test_profile or args.target:
+            parser.error("--pgo builds the release profile for this machine only")
+        return build_with_profile(args)
 
     release = not args.debug
     profile_dir = "release" if release else "debug"

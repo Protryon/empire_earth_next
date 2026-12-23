@@ -145,14 +145,15 @@ pub fn write(stream: i32, bytes: &[u8], flush: bool) {
 }
 
 /// HostQuit: flush the standard streams and exit with the code (Windows: TerminateProcess,
-/// so no other thread runs on into the static destructors).
+/// so no other thread runs on into the static destructors). A build that records a profile (`pgo_gen`, tools/pgo.py)
+/// exits in the ordinary way: the counts are written at exit.
 pub fn quit(code: i32) -> ! {
     #[cfg(not(test))]
     {
         let _ = std::io::stdout().flush();
         let _ = std::io::stderr().flush();
     }
-    #[cfg(not(test))]
+    #[cfg(not(any(test, pgo_gen)))]
     // SAFETY: the C library's flush and exit; TerminateProcess on this process
     unsafe {
         libc::fflush(std::ptr::null_mut());
@@ -163,7 +164,7 @@ pub fn quit(code: i32) -> ! {
         );
         libc::_exit(code)
     }
-    #[cfg(test)]
+    #[cfg(any(test, pgo_gen))]
     std::process::exit(code)
 }
 

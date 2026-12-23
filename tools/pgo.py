@@ -1,0 +1,132 @@
+"""Profile-guided builds (Windows), for tools/build_game.py --pgo: about a fifth less processor time a headless game.
+
+Three steps: an instrumented ee-sim, which counts what runs; the training games below, played by it; and the build that
+uses the counts. Rust's code and the C parts (Lua, mimalloc) are both covered. The C parts are compiled by LLVM's
+clang-cl for that: MSVC's cl can't read the profile, and leaves out the jump table of Lua's main loop.
+
+A profile fits the code it was recorded from. A function that changed since is built without its counts, so an old
+profile still works and wins less. That is why --pgo records a new one unless --pgo-profile names one.
+
+The games play out the same as in a plain build: the profile only moves and inlines code.
+"""
+import concurrent.futures
+import os
+import pathlib
+import re
+import shutil
+import subprocess
+import sys
+import time
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+OUT = ROOT / "build" / "pgo"
+PROFILE = OUT / "ee.profdata"
+TARGET = "x86_64-pc-windows-msvc"
+
+_CLASSIC = ["--difficulty", "Hard", "--engine", "classic", "--cheats", "none", "--personality", "balanced"]
+
+
+def _game(seed, seconds, players, size, kind, *options):
+    return ["--seed", str(seed), "--game-seconds", str(seconds), "--ai", str(players), "--map-size", size,
+            "--map-type", kind, *options, *_CLASSIC]
+
+
+# Other seeds than the benches use (sim_time.py: 16 and up), so that a gain measured there is not one of having seen
+# the game. The lobby boxes: 183 the first epoch, 181 the starting resources.
+TRAINING = [
+    _game(104, 2700, 4, "Medium", "Continental"),
+    _game(105, 900, 4, "Medium", "Continental", "--lobby", "183=#10", "--lobby", "181=#4"),   # Atomic Age
+    _game(106, 2700, 4, "Medium", "Small Islands"),
+    _game(103, 2700, 2, "Small", "Continental"),
+    _game(108, 1800, 4, "Large", "Plains"),
+    _game(101, 1800, 2, "Small", "Continental"),
+    _game(102, 1800, 2, "Small", "Continental"),
+    _game(107, 600, 4, "Large", "Continental", "--lobby", "183=#13", "--lobby", "181=#4"),    # Nano Age
+]
+
+
+def _version(command, pattern):
+    text = subprocess.run(command, capture_output=True, text=True, check=True).stdout
+    found = re.search(pattern, text)
+    return int(found.group(1)) if found else None
+
+
+def tools():
+    """clang-cl and llvm-profdata, of the LLVM major version that rustc has: an older one can't read its profiles"""
+    if sys.platform != "win32":
+        sys.exit("build_game: --pgo is for Windows so far")
+    rust = _version(["rustc", "-vV"], r"LLVM version: (\d+)")
+    for folder in (shutil.which("clang-cl"), r"C:\Program Files\LLVM\bin\clang-cl.exe"):
+        clang = pathlib.Path(folder) if folder else None
+        if clang is None or not clang.is_file():
+            continue
+        profdata = clang.with_name("llvm-profdata.exe")
+        have = _version([str(clang), "--version"], r"version (\d+)")
+        if profdata.is_file() and have == rust:
+            return clang, profdata
+        print(f"build_game: {clang.parent}: LLVM {have}, rustc has {rust}", file=sys.stderr)
+    sys.exit(f"build_game: --pgo needs LLVM {rust} with clang-cl and llvm-profdata")
+
+
+def environment(clang, rust_flag, c_flag, *more):
+    """what cargo needs to build everything with the two flags; RUSTFLAGS replaces .cargo/config.toml's flags"""
+    env = os.environ.copy()
+    env.pop("CARGO_TARGET_DIR", None)
+    env["RUSTFLAGS"] = " ".join(["-C target-feature=+crt-static", f"-C {rust_flag}", *more])
+    env["CC_x86_64_pc_windows_msvc"] = str(clang)
+    env["CFLAGS_x86_64_pc_windows_msvc"] = f"-DLUA_USE_JUMPTABLE=1 {c_flag}"
+    return env
+
+
+def recording(clang, raw):
+    # rustc brings the runtime that writes the counts: without clang's own copy of it. pgo_gen: ee-sim ends by an
+    # ordinary exit, on which they are written (ee_game_platform::stdio::quit).
+    return environment(clang, f"profile-generate={raw.as_posix()}", f"-fprofile-generate={raw.as_posix()}",
+                       "-C link-arg=/NODEFAULTLIB:clang_rt.profile.lib",
+                       "-C link-arg=/NODEFAULTLIB:clang_rt.profile-x86_64.lib", "--cfg pgo_gen")
+
+
+def using(clang, profile):
+    return environment(clang, f"profile-use={profile.as_posix()}", f"-fprofile-use={profile.as_posix()}")
+
+
+def train(exe, raw, data="open", jobs=3):
+    """play the training games; every one leaves its counts in raw"""
+    sys.path.insert(0, str(ROOT / "tools"))
+    import sim  # noqa: E402
+    tree = sim.data_tree(data)
+    stages = [sim.prepare(tree, f"pgo{k}") for k in range(jobs)]
+
+    def play(numbered):
+        k, game = numbered
+        stage = stages.pop()
+        config = stage / "config.yaml"
+        config.unlink(missing_ok=True)
+        start = time.perf_counter()
+        env = dict(os.environ, LLVM_PROFILE_FILE=str(raw / f"{k}.profraw"))
+        run = subprocess.run(sim.command(exe, stage, [*game, "--report", str(raw / f"{k}.json")], config), env=env,
+                             stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, errors="replace")
+        stages.append(stage)
+        if run.returncode or not (raw / f"{k}.profraw").is_file():
+            sys.exit(f"build_game: training game {' '.join(game)}: exit code {run.returncode}, "
+                     f"{'counts' if (raw / f'{k}.profraw').is_file() else 'no counts'}\n{run.stderr[-2000:]}")
+        print(f"build_game: training game {k + 1} of {len(TRAINING)}: {time.perf_counter() - start:.0f} s", flush=True)
+
+    with concurrent.futures.ThreadPoolExecutor(jobs) as pool:
+        list(pool.map(play, enumerate(TRAINING)))
+
+
+def record(build, data="open"):
+    """-> the profile of the current code. build(env, target_dir, bins) runs cargo and returns the folder of its exes."""
+    clang, profdata = tools()
+    raw = OUT / "raw"
+    shutil.rmtree(raw, ignore_errors=True)
+    raw.mkdir(parents=True)
+    exe = build(recording(clang, raw), OUT / "record", ["ee-sim"]) / "ee-sim.exe"
+    for stray in raw.glob("*.profraw"):   # (of a build script, if any was instrumented)
+        stray.unlink()
+    train(exe, raw, data)
+    subprocess.run([str(profdata), "merge", "-o", str(PROFILE), *map(str, sorted(raw.glob("*.profraw")))], check=True)
+    shutil.rmtree(raw, ignore_errors=True)
+    print(f"build_game: profile {PROFILE.relative_to(ROOT)}, {PROFILE.stat().st_size >> 20} MB", flush=True)
+    return PROFILE
