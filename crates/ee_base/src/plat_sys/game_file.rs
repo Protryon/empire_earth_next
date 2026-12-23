@@ -250,6 +250,16 @@ pub fn delete_file(path: &[u8]) -> io::Result<()> {
     std::fs::remove_file(&native)
 }
 
+/// Renames a file, over an existing one: `destination` is the old file or the new one, never a part of either. A
+/// directory or a read-only file there is refused, as [`delete_file`] refuses it.
+pub fn replace_file(source: &[u8], destination: &[u8]) -> io::Result<()> {
+    let (from, to) = (resolve(source)?, resolve(destination)?);
+    if std::fs::symlink_metadata(&to).is_ok_and(|meta| meta.is_dir() || meta.permissions().readonly()) {
+        return Err(coded_error(io::ErrorKind::PermissionDenied, win32::ACCESS_DENIED));
+    }
+    crate::plat_core::config::rename_over(&from, &to)
+}
+
 /// Creates a directory (its parent must exist; `AlreadyExists`, `ERROR_ALREADY_EXISTS`, when it does).
 pub fn create_directory(path: &[u8]) -> io::Result<()> {
     let native = resolve(path)?;

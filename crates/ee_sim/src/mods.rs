@@ -31,6 +31,10 @@ pub trait Handlers: Send + Sync {
 
     /// Asks a question that the interface asks too: its handlers change nothing.
     fn ask(&self, world: &World, event: SimEvent, args: &[ScriptValue], answer: ScriptValue) -> ScriptValue;
+
+    /// Runs a command that a player sent (`ee_data::mod_commands`), as its bytes came from that player's machine.
+    /// `player` is None when nobody of the game sent it.
+    fn command(&self, world: &mut World, player: Option<PlayerId>, bytes: &[u8]);
 }
 
 /// What the mods gave a player in the game (`player:add_tag` and the like), past what its civilization has.
@@ -289,6 +293,13 @@ impl World {
     /// [`Self::inquire_mods`] for a yes or no.
     pub fn inquire_yes(&self, event: SimEvent, args: &[ScriptValue], answer: bool) -> bool {
         self.inquire_mods(event, args, ScriptValue::YesNo(answer)) == ScriptValue::YesNo(true)
+    }
+
+    /// A mod's command, at its place among the tick's inputs. A game without handlers has no commands.
+    pub fn run_mod_command(&mut self, player: Option<PlayerId>, bytes: &[u8]) {
+        if let Some(handlers) = self.mods.handlers.clone() {
+            handlers.command(self, player, bytes);
+        }
     }
 
     /// A unit as the scripts have it: its saved id, nil for none and for one that has no id yet.

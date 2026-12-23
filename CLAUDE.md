@@ -185,6 +185,8 @@ The table tool is `tools/eedata/eedata.py`. Run `-h` for the full list.
   - every table and rules document is there, and nothing else;
   - every table compiles (known fields, values in range, references that name a row) and every rules document validates;
   - record sizes;
+  - no name that mods may use is gone or has another number (`tools/eedata/mod_names.txt`; `eedata.py modnames`
+    freezes new ones);
   - `specs.json` and the generated Rust current.
 - `cppgate`: the game's text compiler (`crates/ee_data`, its `ee_data_gate` program) against the Python one
   (`tables.py`): every table and 146 edited texts byte for byte, the whole tree through the game's loader, and which
