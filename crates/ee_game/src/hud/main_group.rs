@@ -175,6 +175,8 @@ pub trait GroupHost {
 
     fn reset_queued(&mut self, control: u32);
     fn add_queued(&mut self, control: u32, count: i32);
+    /// The mods may give the button another number than its count.
+    fn number_button(&mut self, _unit: PanelUnit, _control: u32, _technology: i32, _world: &World) {}
     /// The technology a control researches, `None` for a command.
     fn research_technology(&mut self, control: u32) -> Option<i32>;
 }
@@ -398,6 +400,11 @@ pub fn update(h: &mut impl GroupHost, unit: PanelUnit, world: &mut World) {
                 }
             }
             j += 1;
+        }
+        for control in RESEARCH_BUTTONS {
+            if let Some(technology) = h.research_technology(control) {
+                h.number_button(unit, control, technology, world);
+            }
         }
         if timers {
             show_special_buttons(h, unit, world);

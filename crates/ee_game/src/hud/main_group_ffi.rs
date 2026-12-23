@@ -10,7 +10,9 @@ use crate::hud::status_button::CommandTarget;
 use crate::iced_ui::hud_model;
 use crate::input::hud_shortcuts::live::Shortcuts;
 use crate::input::mouse_modes::MouseMode;
+use crate::mods::presentation;
 use crate::ui_host::game_cpp::{Cpp, Ffi};
+use ee_data::mod_events::{ScriptValue, ViewEvent};
 use ee_sim::World;
 
 pub(crate) struct Panel {
@@ -200,6 +202,11 @@ impl GroupHost for Panel {
 
     fn show_commands(&mut self, unit: Option<PanelUnit>, world: &mut World) {
         main_group_calls::show_commands(&mut Ffi, self.group, unit, self, world);
+        let loading = || ee_sim::world::WorldView::from_world(world).is_some_and(|view| view.loading_saved_game());
+        if presentation::hears(ViewEvent::CommandButtons) && hud_model::has_commands() && !loading() {
+            let unit = unit.map_or(ScriptValue::Nil, |unit| world.script_unit(unit.0));
+            presentation::show(world, ViewEvent::CommandButtons, &[unit]);
+        }
     }
     fn button_exists(&mut self, command: Command) -> bool {
         Ffi.mg_button_exists(command.button())
@@ -237,6 +244,23 @@ impl GroupHost for Panel {
     }
     fn add_queued(&mut self, control: u32, count: i32) {
         hud_model::add_queued(control, count);
+    }
+    fn number_button(&mut self, unit: PanelUnit, control: u32, technology: i32, world: &World) {
+        if !presentation::hears(ViewEvent::ProductionNumber) {
+            return;
+        }
+        let Some(record) = world.units().get_by_handle(unit.0) else { return };
+        let making = ee_sim::units::uu_reads::is_same_research(record.complex.mCurrentResearch as i32, technology);
+        let queued = hud_model::queued(control);
+        let args = [
+            world.script_unit(unit.0),
+            ScriptValue::Whole(technology.into()),
+            ScriptValue::Whole(queued.into()),
+            ScriptValue::YesNo(making),
+        ];
+        let own = if queued > 0 { queued } else { -1 };
+        let number = presentation::ask_whole(world, ViewEvent::ProductionNumber, &args, own);
+        hud_model::number_command(control, number);
     }
     fn research_technology(&mut self, control: u32) -> Option<i32> {
         hud_model::research_technology(control)
