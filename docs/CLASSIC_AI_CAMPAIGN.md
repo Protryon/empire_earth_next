@@ -1,5 +1,18 @@
 # Classic AI campaign
 
+## Orders for returning armies and work crews
+
+From Copper, a town attack still withdrawing after three minutes
+gets a direct order home. From Bronze, workers sent to upgrade
+a building keep their first accepted destination during the
+update. [The paired tests](CLASSIC_HOME_ORDERS.md) finished
+with five wins and two losses in 32 games. Previously there
+were four wins and two losses. The extra win was on 948,
+one of the maps used to choose the rule. Six games changed.
+Classic lost 19 fewer citizens and 41 more soldiers in combat,
+and ended with 21 more workers and 131 more soldiers overall.
+On the second set alone it lost one more citizen.
+
 ## Guarding the full post
 
 From Copper, Classic's land guards now search their whole
