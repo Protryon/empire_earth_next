@@ -1,0 +1,9 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -4182,5 +4182,5 @@
+                 group, id, s.kind, s.x, s.y, view.time - s.ms, s.n, near, cover))
+             local value = s.ms + 15000 * math.min(6, s.n)
+-            if near == 0 and (not best or value > score) then best, score = s, value end
++            if s.n >= 4 and view.time - s.ms <= 90000 and near == 0 and (not best or value > score) then best, score = s, value end
+         end
+     end

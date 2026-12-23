@@ -107,6 +107,130 @@ units left and the enemy lost 23 fewer citizens. The gain on
 860 was large enough to justify a fresh comparison before
 changing the default.
 
+## A fresh comparison from Prehistoric
+
+We repeated [the half-size rule](../tools/classic_ai/pilots/recovery/nearhalf.patch)
+on Low seeds 897–912 from Prehistoric against unchanged Classic.
+Each map has one unchanged game, a candidate on the [first
+seat tested](classic_pressure_guardhome.csv) and a separate
+candidate on the [opposite seat](classic_pressure_guardback.csv).
+The controls below count each player once. The 32 comparisons
+share 16 maps. Each side still had four wins, four losses and
+24 time limits. All nine changed seats reached the limit.
+
+| At matched samples through minute 150 | Ordinary | Half after a hit |
+| --- | ---: | ---: |
+| Citizen combat deaths | 1,983 | 1,917 |
+| Workers left | 3,983 | 4,040 |
+| Military units left | 1,602 | 1,668 |
+| Military losses | 5,711 | 5,748 |
+| Enemy land losses | 2,693 | 2,689 |
+| Enemy military losses | 5,711 | 5,785 |
+| Deposits | 3,201,774 | 3,223,607 |
+| Military exchange | 0 | +5,250 |
+| Net advantage using deposits | 0 | +31,171 |
+
+Fourteen launches sent 135 of a possible 275 soldiers. Across
+all recorded Copper and later parties on [both](classic_pressure_guardhome_raid_parties.csv)
+[seats](classic_pressure_guardback_raid_parties.csv), deployments fell
+from 6,489 to 5,988. Party losses fell from 760 to 679. Their
+citizen kills rose from 656 to 661 and soldier kills stayed at 691.
+See also the [first](classic_pressure_guardhome_spend.csv) and
+[second](classic_pressure_guardback_spend.csv) purchase records.
+
+On the [High start](classic_pressure_guardhigh.csv) the guard
+changed one [departure](classic_pressure_guardhigh_raid_parties.csv)
+at 91:50. Both sides of the comparison reached Dark and lost
+120 citizens in combat. Classic [spent](classic_pressure_guardhigh_spend.csv)
+from a stronger income, depositing 3,825 more, but finished with
+11 fewer workers. The military exchange fell by 915.
+
+### Two towns after minute 150
+
+We extended the [games](classic_pressure_guardlong.csv) with a
+missed epoch (912 P1) or the largest loss of net advantage (908
+P2) to 210 minutes. Both versions reproduced **all 10,544 checks**
+of each original game through minute 150. On 912 the age gap
+closed. The guard side lost two more citizens and 37 fewer
+military units than the control. Both games reached the limit.
+
+On 908 watch the [party](classic_pressure_guardlong_raid_parties.csv)
+at 104:45. Classic had 22 soldiers in the pool and sent 20 to
+the enemy town. All returned. The party killed three citizens
+and three soldiers and destroyed four completed farms. The
+smaller party sent ten, killed one citizen and five soldiers,
+destroyed no completed farms and brought back seven. At minute
+150 the guard side had one fewer combat death and 22 more
+soldiers. The enemy already had 39 extra workers and 35 extra
+military units.
+
+At minute 210 the guard side had 60 workers against 177. Its
+citizen combat losses were 338 against 127 in the control. Its
+[spending](classic_pressure_guardlong_spend.csv) and deposit
+records show that a local escape can come with a large loss
+later. The first decision explains where play diverged. The
+farm losses alone cannot explain the next 105 minutes.
+
+We repeated 908, 912 and the High pair on a newer simulator
+with the faster Classic unit reads. All six uninterrupted traces
+matched byte for byte. The [positions](classic_pressure_guardrepeat.csv),
+[parties](classic_pressure_guardrepeat_raid_parties.csv) and
+[purchases](classic_pressure_guardrepeat_spend.csv) repeat the
+same observations. Count each map only once.
+
+### A smaller reserve
+
+We replayed the first affected departure in each of the nine
+changed seats with [passive logging](classic_pressure_guardprobes.csv).
+Four had zero threat strength inside the claim, even with a
+recent hit. On the other five the enemy strength inside the
+claim was at most 14% of our army strength. The visible threat
+on 908 P2 was 15,192 against 109,035. A check for any nonzero
+threat would still have cut that party in half.
+
+The next [rule](../tools/classic_ai/pilots/recovery/holdquarter.patch)
+kept back a quarter of the eligible soldiers, rounding the
+reserve down. On [seven seats](classic_pressure_quarter1.csv)
+and the [other two](classic_pressure_quarter2.csv) from minute
+45 to minute 150 the changes relative to unchanged Classic were
+
+| Measure | Keep half | Keep a quarter |
+|---|---:|---:|
+| Citizen combat deaths | −66 | −44 |
+| Workers left | +57 | +123 |
+| Own military left | +66 | +68 |
+| Military losses | +37 | +23 |
+| Enemy land losses | −4 | −52 |
+| Enemy military losses | +74 | +67 |
+| Deposits | +21,833 | +38,722 |
+| Military exchange | +5,250 | +1,070 |
+| Net advantage using deposits | +31,171 | +26,680 |
+
+The half-size comparisons include the unchanged openings.
+The quarter trials begin at the verified save. All nine first
+changes came after the save. The [smaller reserve](classic_pressure_quarter1_raid_parties.csv)
+and its [other seats](classic_pressure_quarter2_raid_parties.csv)
+saved 90 soldiers on recorded raids, but killed 27 fewer
+citizens. The enemy ended with 76 more workers. Both 908 P2
+and 912 P1 were an epoch behind their own controls.
+
+The [long quarter trials](classic_pressure_quarterlong.csv)
+ran from Prehistoric. Each matched 7,376 checks in the earlier
+window. By 210 minutes, 908 P2 had lost **466** citizens in
+combat against 127. It was still in Dark and its opponent had
+160 military units against 29. On 912 P1 the counts were 54
+deaths against 11. See the [long parties](classic_pressure_quarterlong_raid_parties.csv)
+and [orders](classic_pressure_quarterlong_spend.csv). On
+[High](classic_pressure_quarterhigh.csv), citizen losses rose
+from 120 to 159, despite 2,313 more deposits. The [parties](classic_pressure_quarterhigh_raid_parties.csv)
+and [spending](classic_pressure_quarterhigh_spend.csv) are
+reported separately.
+
+Keep the ordinary launch sizes. A recent hit on its own is
+a poor measure of the force needed at home. The two reserves
+helped some towns for more than an hour. Both allowed the same
+opponent to build a much larger workforce by minute 150.
+
 ## Reproduction
 
 Use [play_pressure and window_pressure](CLASSIC_BUILDING_PRESSURE.md#reproduction),
@@ -198,6 +322,132 @@ python3 -I "$p/raid_launches.py" "${observed[@]}" >"$work/raidlaunch.csv"
 python3 -I "$p/raid_launches_tests.py"
 lua tools/classic_ai/raid_targets_tests.lua "$work/scripts/nearhalf/classic_lua/army.lua" guard
 for f in docs/classic_pressure_{raidlaunch,failtimer,failfate,guardtest,moreguards,berryguards,halfagain}.csv; do
+    cmp "$f" "$work/${f#docs/classic_pressure_}"
+done
+```
+
+### Both seats and long games
+
+Start a fresh work directory using the same Bash helpers and
+`score_pressure` from the [placement trials](CLASSIC_BUILDING_PRESSURE.md#reproduction).
+Use `7b5928825a` for `exe`. All controls on 897–912 have
+verified minute 45 saves.
+
+```bash
+set -eo pipefail
+group_base ebc298f42b
+guard_totals() {
+    local label=$1
+    shift
+    local dir=$work/$label
+    score_pressure "$dir" nearhalf army.lua "$work/$label" "$@"
+    python3 -I "$p/raid_parties.py" --scores "$work/$label.csv" \
+        "$dir/selfplan" "$dir/nearhalf" >"$work/${label}_raid_parties.csv"
+}
+guard_pair() {
+    local label=$1 n=$2 seat=$3 cap=$4
+    play_pressure "$work/$label" selfplan "$n" "$seat" "$cap"
+    play_pressure "$work/$label" nearhalf "$n" "$seat" "$cap"
+}
+mkdir -p "$work/guardback"
+ln -s ../guardhome/selfplan "$work/guardback/selfplan"
+for n in {897..912}; do
+    seat=$((1+n%2))
+    at=
+    case $n in 898|902|906|910) at=2700000 ;; esac
+    play_pressure "$work/guardhome" selfplan "$n" "$seat" 9000 2700000
+    play_pressure "$work/guardhome" nearhalf "$n" "$seat" 9000 "$at"
+    play_pressure "$work/guardback" nearhalf "$n" "$((3-seat))" 9000
+done
+guard_totals guardhome {897..912}
+guard_totals guardback {897..912}
+guard_pair guardhigh 1323416794 2 9000
+guard_totals guardhigh 1323416794
+guard_pair guardlong 912 1 12600
+guard_pair guardlong 908 2 12600
+guard_totals guardlong 912 908
+guard_original() {
+    local dir=guardhome
+    if [[ $2 == 908 && $1 == nearhalf ]]; then dir=guardback; fi
+    if [[ $2 == 1323416794 ]]; then dir=guardhigh; fi
+    echo "$work/$dir/$1/$2/ticks"
+}
+for tag in selfplan nearhalf; do
+    for n in 912 908; do
+        orig=$(guard_original "$tag" "$n")
+        cmp -n "$(wc -c <"$orig")" "$orig" "$work/guardlong/$tag/$n/ticks"
+    done
+done
+```
+
+Switch `exe` to the release build of `340e483175` and keep
+the previous folders.
+
+```bash
+group_base cede6555d2
+guard_pair guardrepeat 912 1 9000
+guard_pair guardrepeat 908 2 9000
+guard_pair guardrepeat 1323416794 2 9000
+guard_totals guardrepeat 912 908 1323416794
+for tag in selfplan nearhalf; do
+    for n in 912 908 1323416794; do
+        cmp "$(guard_original "$tag" "$n")" "$work/guardrepeat/$tag/$n/ticks"
+    done
+done
+for f in docs/classic_pressure_guard{home,back,long,high,repeat}{,_raid_parties,_spend}.csv; do
+    cmp "$f" "$work/${f#docs/classic_pressure_}"
+done
+```
+
+### Smaller reserve
+
+Keep `guardhome` and the rest of the previous runs. Restore
+`exe` to `7b5928825a` and point the window helpers at those
+saves. Start with an unused `$work/saves` path.
+
+```bash
+group_base ebc298f42b
+mkdir -p "$work/saves"
+ln -s ../guardhome/selfplan "$work/saves/selfplan"
+seen=()
+for item in 903-2-105 903-1-118 906-1-116 907-1-132 908-1-86 908-2-108 909-1-132 911-2-105 912-1-66; do
+    IFS=- read -r n seat end <<<"$item"
+    play_window "lineguard$seat" "$n" "$seat" 45 "$end" newraidcoverwatch
+    seen+=("$work/lineguard$seat/newraidcoverwatch/$n")
+done
+python3 -I "$p/raid_launches.py" "${seen[@]}" >"$work/guardprobes.csv"
+quarter_score() {
+    python3 -I tools/classic_ai/territory_rows.py --deposits --withdrawals --fishing \
+        "${games[@]}" >"$work/$1.csv"
+    python3 -I "$p/raid_parties.py" "${games[@]}" >"$work/${1}_raid_parties.csv"
+    games=()
+}
+games=()
+play_window quarter1 908 2 45 150 holdquarter
+play_window quarter1 903 2 45 150 holdquarter
+play_window quarter1 906 1 45 150 holdquarter
+play_window quarter1 907 1 45 150 holdquarter
+play_window quarter1 909 1 45 150 holdquarter
+play_window quarter1 911 2 45 150 holdquarter
+play_window quarter1 912 1 45 150 holdquarter
+quarter_score quarter1
+play_window quarter2 903 1 45 150 holdquarter
+play_window quarter2 908 1 45 150 holdquarter
+quarter_score quarter2
+play_pressure "$work/guardlong" holdquarter 908 2 12600
+play_pressure "$work/guardlong" holdquarter 912 1 12600
+play_pressure "$work/guardhigh" holdquarter 1323416794 2 9000
+for label in long high; do
+    dir=$work/guard$label
+    file=$work/quarter$label
+    seeds=(908 912)
+    if [[ $label == high ]]; then seeds=(1323416794); fi
+    score_pressure "$dir" holdquarter army.lua "$file" "${seeds[@]}"
+    python3 -I "$p/raid_parties.py" --scores "$file.csv" \
+        "$dir/selfplan" "$dir/holdquarter" >"${file}_raid_parties.csv"
+done
+lua tools/classic_ai/raid_targets_tests.lua "$work/scripts/holdquarter/classic_lua/army.lua" quarter
+for f in docs/classic_pressure_{guardprobes,quarter{1,2}{,_raid_parties},quarter{high,long}{,_spend,_raid_parties}}.csv; do
     cmp "$f" "$work/${f#docs/classic_pressure_}"
 done
 ```
