@@ -51,7 +51,7 @@ impl<T, A: RecordAccess<T> + ?Sized> RecordAccess<T> for &mut A {
 /// The header and base unit are read directly in the opening edit.
 struct ArenaUnit<'a, O> {
     records: &'a mut O,
-    handle: u64,
+    handle: UnitHandle,
 }
 
 impl<O: super::eu_more::UnitRecords> RecordAccess<EeUnitsComplexUnitFields> for ArenaUnit<'_, O> {
@@ -157,12 +157,12 @@ impl Link {
 struct TakeSavedQueue(usize);
 impl RecordUpdate for TakeSavedQueue {
     type Output = Option<crate::units::goals::EeUnitsGoalQueue>;
-    fn apply(self, world: &mut crate::World, unit: u64) -> Self::Output {
+    fn apply(self, world: &mut crate::World, unit: UnitHandle) -> Self::Output {
         let u = crate::units::rec::unit_mut_in(world, unit)?;
         if self.0 >= u.goal_queue_count() {
             return None;
         }
-        let empty = crate::units::goals::EeUnitsGoalQueue { unit: UnitHandle::from_u64(unit), ..Default::default() };
+        let empty = crate::units::goals::EeUnitsGoalQueue { unit: Some(unit), ..Default::default() };
         Some(match u.owned_goal_queue_mut(self.0) {
             Some(slot) => std::mem::replace(slot, empty),
             None => empty,
@@ -767,9 +767,9 @@ impl SavedPose {
     }
 }
 
-impl RecordUpdate<(u64, LoadSource)> for SavedPose {
+impl RecordUpdate<(UnitHandle, LoadSource)> for SavedPose {
     type Output = Option<i64>;
-    fn apply(self, world: &mut crate::World, (unit, source): (u64, LoadSource)) -> Self::Output {
+    fn apply(self, world: &mut crate::World, (unit, source): (UnitHandle, LoadSource)) -> Self::Output {
         RecordEdit::Scale { saved: self.scale, source }.apply(world, unit);
         if let Some(index) = self.launcher {
             RecordEdit::LauncherClass(index).apply(world, unit);
@@ -918,7 +918,7 @@ fn load_morale(rd: &mut R<'_, impl SaveIo>, cx: &mut EeUnitsComplexUnitFields) -
 pub(super) fn load_with<H: Loader>(
     host: &mut H,
     records: &mut impl super::eu_more::UnitRecords,
-    handle: u64,
+    handle: UnitHandle,
     inp: &EeUnitsUnitSaveIn,
     sim_world: &mut crate::World,
 ) -> i32 {
@@ -1073,10 +1073,9 @@ pub(super) struct QueueStep {
 
 impl RecordUpdate for QueueStep {
     type Output = Option<EeUnitsGoalQueue>;
-    fn apply(self, world: &mut crate::World, unit: u64) -> Self::Output {
+    fn apply(self, world: &mut crate::World, unit: UnitHandle) -> Self::Output {
         if let Some((index, queue)) = self.finished {
-            crate::units::goals::QueueChange::Restore(index, queue)
-                .apply(world, crate::ids::UnitHandle::from_u64(unit)?);
+            crate::units::goals::QueueChange::Restore(index, queue).apply(world, unit);
         }
         TakeSavedQueue(self.next?).apply(world, unit)
     }

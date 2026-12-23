@@ -231,7 +231,7 @@ impl ImpactWalk for crate::World {
     }
     fn passable(&self, candidate: Option<UnitHandle>, unit: Option<UnitHandle>) -> bool {
         crate::units::rec::unit_and_class_in(self, UnitHandle::opt_u64(candidate))
-            .is_some_and(|(u, c)| crate::units::unit_calls::unit_is_passable_by(self, u, c, UnitHandle::opt_u64(unit)))
+            .is_some_and(|(u, c)| crate::units::unit_calls::unit_is_passable_by(self, u, c, unit))
     }
     fn carrier(&self, unit: Option<UnitHandle>) -> Option<UnitHandle> {
         first_part_in(self, unit)

@@ -53,7 +53,7 @@ mod imp {
 
     pub(crate) fn show_all_backgrounds(show: bool, sim_world: &mut ee_sim::World) {
         crate::hud::main_form_ffi::apply_update(
-            crate::ui_runtime::ui_objects::main_game_word(),
+            crate::ui_runtime::ui_objects::main_game_form(),
             crate::hud::main_form::HudUpdate::BackgroundVisibility(show),
             sim_world,
         );

@@ -5,6 +5,7 @@
 
 use crate::ui_host::game_cpp::{EeScreensShimOut, EeScreensShimText};
 use crate::ui_runtime::ui_objects;
+use crate::ui_runtime::world_form::FormKey;
 
 /// A text handed in (the bytes of the call).
 fn text(t: EeScreensShimText<'_>) -> &[u8] {
@@ -31,9 +32,8 @@ pub(crate) fn form_set_music(form: u32, t: EeScreensShimText) {
 }
 
 /// `form->GetRectangle().Contains(form->GetMouseLocation())` (edges included).
-pub(crate) fn sc_ch_mouse_inside(form: usize) -> bool {
-    crate::ui_runtime::world_form::get_by_key(form)
-        .is_some_and(|world| world.rectangle().contains(world.mouse_location()))
+pub(crate) fn sc_ch_mouse_inside(form: Option<FormKey>) -> bool {
+    crate::ui_runtime::world_form::find(form).is_some_and(|world| world.rectangle().contains(world.mouse_location()))
 }
 
 /// Play Scenario closes the pause overlay before replacing the world with the picker.
@@ -60,13 +60,8 @@ pub(crate) fn gv_main_form() -> bool {
 }
 
 /// `gUIManager->GetMainGameForm()`.
-pub(crate) fn sci_main_form() -> usize {
-    ui_objects::main_game_word()
-}
-
-/// `gUIManager->GetInScenarioEditor()`.
-pub(crate) fn civf_in_scenario_editor() -> bool {
-    ui_objects::in_scenario_editor()
+pub(crate) fn sci_main_form() -> Option<FormKey> {
+    ui_objects::main_game_form()
 }
 
 /// Hide the formation controls when a new formation is selected.

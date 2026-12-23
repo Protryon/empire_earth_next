@@ -269,7 +269,7 @@ pub struct World {
     pub(crate) pending_towns: Option<std::sync::Arc<crate::units::town_save::PendingTowns>>,
     /// Loaded unit contact lists awaiting first-tick restore (moved from `units::dop_contacts::LOADED`).
     #[cfg_attr(test, allow(dead_code))]
-    pub(crate) dop_contacts_loaded: Vec<(u64, u32, Vec<u32>)>,
+    pub(crate) dop_contacts_loaded: Vec<(crate::ids::UnitHandle, u32, Vec<u32>)>,
     /// Loaded ghost unit records and made handles (moved from `units::world_save::GHOSTS`).
     pub(crate) world_save_ghosts: crate::units::world_save::Ghosts,
     /// Fanaticism pulsing color cache (moved from `units::cu_life::FANATICISM`).
@@ -502,7 +502,7 @@ impl World {
         for index in 0..self.players.len() {
             if let Some(mut player) = self.players[index].take() {
                 player.events.shutdown(self);
-                self.unit_players.drop_player(player.as_handle());
+                self.unit_players.drop_player(player.handle());
             }
         }
         self.staging_players = [None; PlayerId::MAX_SLOTS];
@@ -1301,14 +1301,14 @@ mod tests {
         let mut world = World::new();
         let slot = PlayerId::new(1).unwrap();
         world.set_player(slot, Box::default());
-        let placed = world.player_handle(slot);
+        let placed = world.player_key(slot).unwrap();
         let unplaced = world.register_unplaced_player(Box::default());
-        for player in [placed, unplaced.raw_u64()] {
+        for player in [placed, unplaced] {
             world.unit_players.set(player, Default::default());
         }
         world.clear();
         assert!(world.unit_players.get(placed).is_none());
-        assert!(world.unit_players.get(unplaced.raw_u64()).is_some());
+        assert!(world.unit_players.get(unplaced).is_some());
     }
 
     #[test]

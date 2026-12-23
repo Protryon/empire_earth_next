@@ -4,9 +4,9 @@
 
 use crate::rts::render_objects as ro;
 
-/// The graphics object's key (0: none).
-pub fn graphics() -> usize {
-    crate::rts::graphics::GraphicsId::current().map_or(0, crate::rts::graphics::GraphicsId::raw)
+/// Whether the graphics object lives.
+pub fn has_graphics() -> bool {
+    crate::rts::graphics::GraphicsId::current().is_some()
 }
 
 /// `gGraphics->PostClearRenderObjects()`.

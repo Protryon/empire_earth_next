@@ -349,6 +349,9 @@ pub mod live {
         movement: Movement,
         sim_world: &mut crate::World,
     ) {
+        if !sim_world.minimap.installed() {
+            return;
+        }
         if let Some(dot) = crate::units::rec::with_world_unit_in(
             owner,
             unit.raw_u64(),
@@ -386,6 +389,9 @@ pub mod live {
         wall: bool,
         sim_world: &mut crate::World,
     ) {
+        if !sim_world.minimap.installed() {
+            return;
+        }
         let add = matches!(change, Building::AddAt(_));
         use crate::units::rec::{with_unit_and_class_in, UnitKey};
         let Some(image) = crate::units::obj_fields::doppelganger_id(handle.raw_u64()) else {

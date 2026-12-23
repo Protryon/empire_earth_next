@@ -137,7 +137,7 @@ fn state_in(world: &crate::World, goal: impl Into<Option<GoalId>>) -> Build {
 pub(super) fn site_events(world: &crate::World, goal: impl Into<Option<GoalId>>) -> super::player_events::EventBatch {
     let b = state_in(world, goal);
     b.player.map_or_else(Default::default, |player| {
-        super::player_events::EventBatch::site(world, player, UnitHandle::opt_u64(b.target.object()), b.repair)
+        super::player_events::EventBatch::site(world, player, b.target.object(), b.repair)
     })
 }
 
@@ -603,14 +603,10 @@ impl BuildingCheck {
         let outer = site.outer;
         if let Some(plan) = site.new_building {
             let player = plan.finish(host.world_owner(), sim_world).player;
-            super::cu_body::game::complete_researched(
-                host.world_owner(),
-                (crate::ids::PlayerHandle::from_u64(player), Some(outer)),
-                sim_world,
-            );
+            super::cu_body::game::complete_researched(host.world_owner(), (player, Some(outer)), sim_world);
         }
         let end = super::tech_cases::ResearchChange::FinishProduction { technology: None };
-        if end.run(host.world_owner(), unit.raw_u64(), sim_world).expect("a unit handle") != Some(goal) {
+        if end.run(host.world_owner(), unit, sim_world).expect("a unit handle") != Some(goal) {
             return false;
         }
         let mut parts = FinishParts { outer, goal, current: Some(outer) };
@@ -639,9 +635,8 @@ impl ReadySite {
         if (outer.hit_points() as i32) < maximum {
             return None;
         }
-        let new_building = (!(outer.is_complex() && outer.is_built())).then(|| {
-            super::tech_cases::Completion::Building(outer.handle()).plan(world, worker.raw_u64()).unwrap_or_default()
-        });
+        let new_building = (!(outer.is_complex() && outer.is_built()))
+            .then(|| super::tech_cases::Completion::Building(outer.key()).plan(world, worker).unwrap_or_default());
         Some(Self { outer: outer.key(), new_building })
     }
 }
@@ -869,13 +864,7 @@ impl Construction for crate::World {
         #[cfg(not(test))]
         {
             let player = super::rec::unit_in(self, worker).and_then(|u| self.player_key(u.rts.mPlayer?));
-            player.is_some()
-                && super::player_econ::game::can_repair_in(
-                    self,
-                    player,
-                    (UnitHandle::opt_u64(outer), worker.raw_u64()),
-                    amount as u32,
-                )
+            player.is_some() && super::player_econ::game::can_repair_in(self, player, (outer, worker), amount as u32)
         }
         #[cfg(test)]
         {
@@ -2854,7 +2843,7 @@ pub(crate) mod tests {
         world.units_mut().get_mut(id).unwrap().unit.mHitPoints = 1;
         let site = ReadySite::read(GoalRecord::in_world(&world, goal), UnitHandle::from_u64(worker).unwrap()).unwrap();
         assert_eq!(site.outer, UnitHandle::from_u64(outer).unwrap());
-        assert_eq!(site.new_building.unwrap().player, world.player_handle(pid));
+        assert_eq!(site.new_building.unwrap().player, world.player_key(pid));
         let mut parts = FinishParts {
             goal,
             outer: UnitHandle::from_u64(outer).unwrap(),

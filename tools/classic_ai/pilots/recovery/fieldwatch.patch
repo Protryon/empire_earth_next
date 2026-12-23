@@ -1,0 +1,25 @@
+--- a/classic_lua/build.lua
++++ b/classic_lua/build.lua
+@@ -636,4 +636,22 @@
+     if plots then
+         local recent, enemy = unsafe_fields(memory, x, y)
++        if R.enemy_near(x, y) then
++            local count, fixed, boats, newest, nearest = 0, 0, 0, -1, 999
++            for _, m in ipairs(ai.memory{enemy = true, armed = true}) do
++                if math.abs(m.x // 9 - x // 9) <= 1 and math.abs(m.y // 9 - y // 9) <= 1 then
++                    count = count + 1
++                    if R.class_of(m.type).category == "ship" then boats = boats + 1 end
++                    newest = math.max(newest, m.seen or -1)
++                    nearest = math.min(nearest, d2(m.x, m.y, x, y))
++                end
++            end
++            for _, m in ipairs(ai.memory{enemy = true, armed = true, buildings = true}) do
++                if math.abs(m.x // 9 - x // 9) <= 1 and math.abs(m.y // 9 - y // 9) <= 1 then
++                    fixed = fixed + 1
++                end
++            end
++            print(string.format("classic_lua granary.threat x=%d y=%d armed=%d fixed=%d boats=%d latest=%d distance2=%d",
++                x, y, count, fixed, boats, newest, nearest))
++        end
+         print(string.format("classic_lua granary.probe x=%d y=%d plots=%d town=%d,%d recent=%d enemy=%d center=%d home=%d",
+             x, y, plots, tx, ty, recent, enemy, R.enemy_near(x, y) and 1 or 0,

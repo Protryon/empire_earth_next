@@ -219,7 +219,7 @@ impl LoadHost for Worker<'_> {
         self.owner.command(|world| {
             let angle = if turned { crate::editor::editor_unit_ffi::placement_angle() } else { 0.0 };
             let ghosts = &mut crate::gamecpp::ghost_preview::footprint(self.owner, self.preview);
-            ee_sim::units::ghost_make::create(ghosts, i64::from(unit_type), player.raw_u64(), angle, false, world);
+            ee_sim::units::ghost_make::create(ghosts, i64::from(unit_type), Some(player), angle, false, world);
         });
     }
 
