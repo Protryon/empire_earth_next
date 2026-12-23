@@ -15,6 +15,7 @@
 // (the casts of the records' `long`s are no-ops on Windows and conversions on LP64)
 #![allow(clippy::unnecessary_cast)]
 
+use crate::hud::resource::Resource;
 use ee_sim::ids::{GroupId, UnitHandle};
 #[cfg(test)]
 use ee_sim::records::{EeRtsWorldFields, EeWorldFields};
@@ -38,10 +39,6 @@ pub(crate) const CATEGORY_GATE: u64 = 0x19;
 /// `kUnitTypeAirport`, `kUnitTypeMarketCP`.
 const TYPE_AIRPORT: u64 = ee_data::known::unit::B_AIRPORT as u64;
 const TYPE_MARKET_CP: u64 = ee_data::known::unit::B_MARKET_CP as u64;
-/// `kResourceFood` (ee/EEResourceType.h): the first of the five resources in `mResourceCaps`.
-const RESOURCE_FOOD: usize = 2;
-
-use crate::sim_world::WorldScope;
 
 /// One synchronous HUD read. The published world is a
 /// fixed-address object. Its player slots, map and units may all be replaced
@@ -198,13 +195,10 @@ pub(crate) fn portrait_queue(handle: UnitHandle, sim_world: &ee_sim::World) -> (
     .unwrap_or((None, 0.0))
 }
 
-/// The current player's `mSelectedGroup`.
-fn group<'t>(t: &'t WorldScope<'t>) -> Option<GroupView<'t>> {
-    current(t.token().arena()?)?.selected_group(t.token())
-}
-
-fn unit<'t>(t: &'t WorldScope<'t>, handle: i64) -> Option<UnitView<'t>> {
-    UnitView::from_world_handle(t.token().arena()?, handle as u64)
+/// Reads the current player's `mSelectedGroup`; `None` without a player or a group.
+fn with_group<R>(world: &ee_sim::World, read: impl FnOnce(&GroupView<'_>) -> R) -> Option<R> {
+    let token = WorldRead::borrowed(world);
+    Some(read(&current(world)?.selected_group(&token)?))
 }
 
 /// The unit's `mPlayer == gWorld.GetCurrentPlayer()`.
@@ -335,13 +329,11 @@ impl PanelUnit {
 
 /// The icon bar treats a missing local selection as empty.
 pub(crate) fn icon_count(world: &ee_sim::World) -> usize {
-    let scope = WorldScope::borrowed(world, None);
-    group(&scope).map_or(0, |g| g.len())
+    with_group(world, |group| group.len()).unwrap_or(0)
 }
 
 pub(crate) fn selected_icon(index: usize, world: &ee_sim::World) -> Option<IconUnit> {
-    let scope = WorldScope::borrowed(world, None);
-    group(&scope)?.unit_key(index).map(IconUnit)
+    with_group(world, |group| group.unit_key(index))?.map(IconUnit)
 }
 
 impl IconUnit {
@@ -395,14 +387,14 @@ pub(crate) fn portrait_research(handle: UnitHandle, world: &ee_sim::World) -> i3
 }
 
 /// The selected group's size; `None` without a group.
-pub(crate) fn group_count(t: &WorldScope) -> Option<u32> {
-    group(t).map(|g| g.len() as u32)
+pub(crate) fn group_count(world: &ee_sim::World) -> Option<u32> {
+    with_group(world, |group| group.len() as u32)
 }
 
 /// The type of the selected group's unit; `None` when it is gone.
-pub(crate) fn group_unit_type(t: &WorldScope, index: u32) -> Option<i64> {
-    let unit = unit(t, group(t)?.unit_key(index as usize)?.raw_u64() as i64)?;
-    Some(unit_type(&unit) as i64)
+pub(crate) fn group_unit_type(index: u32, world: &ee_sim::World) -> Option<i64> {
+    let unit = with_group(world, |group| group.unit_key(index as usize))??;
+    Some(unit_type(&UnitView::from_world_handle(world, unit.raw_u64())?) as i64)
 }
 
 /// The mouse modes' plain reads of the picked unit and of the first selected unit, both held by `call`.
@@ -487,9 +479,9 @@ pub(crate) fn has_player(world: &ee_sim::World) -> bool {
     current(world).is_some()
 }
 
-/// The current player's `mResourceCaps[resource + 2]`, kept in the table.
-pub(crate) fn resource(resource: i64, world: &ee_sim::World) -> i32 {
-    current(world).map_or(0, |p| p.player().saved.mResourceCaps[(resource + 2).clamp(0, 6) as usize])
+/// How much of `resource` the current player has.
+pub(crate) fn resource(resource: Resource, world: &ee_sim::World) -> i32 {
+    current(world).map_or(0, |p| p.player().saved.mResourceCaps[resource as usize])
 }
 
 pub(crate) fn victory_enabled(world: &ee_sim::World) -> bool {
@@ -617,7 +609,7 @@ pub(crate) fn diplomacy_player(
             observer: p.observer(),
             human,
             slot: p.slot(),
-            resources: std::array::from_fn(|r| caps[RESOURCE_FOOD + r]),
+            resources: Resource::ALL.map(|r| caps[r as usize]),
             enemies,
             send_chat: saved.mSendChatMessage,
             tribute_fee: p.player().fields.mTributeFee,

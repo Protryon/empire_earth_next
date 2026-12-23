@@ -1,0 +1,9 @@
+--- a/classic_lua/build.lua
++++ b/classic_lua/build.lua
+@@ -584,5 +584,5 @@
+         -- Keep its first valid site without reporting a made-up plot count.
+         if sx and (not x or (n or 0) > (plots or 0)) and not R.danger_at(memory, sx, sy)
+-                and (not backup or not R.enemy_near(sx, sy))
++                and not R.enemy_near(sx, sy)
+                 and not M.stalled_site(view, memory, C.granary, sx, sy) then
+             x, y, plots = sx, sy, n

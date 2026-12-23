@@ -5,7 +5,7 @@
 //! with its name and the problem (`ESVerify`).
 
 use crate::openformats::gltf_to_model;
-use ee_base::fs::path_obj::{FoundFile, FsPath};
+use ee_base::fs::path_obj::FsPath;
 use ee_base::png::{png_to_picture, png_to_texture, Failure, PngTexture};
 use ee_data::tables::EE_DATA_GRAPHIC_STATES;
 use ee_sim::geom::catalog::{CatalogBuilder, ModelCatalog};
@@ -13,7 +13,6 @@ use ee_sim::geom::graphic::{GraphicGeometry, ModelKey};
 use ee_sim::geom::model_info::ModelInfo;
 use ee_sim::geom::model_store::{CemModel, SharedFrames};
 use ee_sim::geom::model_tree::ModelTree;
-use std::sync::Mutex;
 
 /// Why a model or a texture was not found.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -42,8 +41,8 @@ pub trait OpenFormatHost {
     fn read(&self, name: &[u8]) -> Option<Vec<u8>>;
 }
 
-/// The game's search path (`FSPath`); no path finds nothing. The path is locked only while a file is looked up.
-pub struct FsPathHost<'a>(pub Option<&'a Mutex<FsPath>>);
+/// The game's search path (`FSPath`); no path finds nothing.
+pub struct FsPathHost<'a>(pub Option<&'a FsPath>);
 
 impl OpenFormatHost for FsPathHost<'_> {
     fn read(&self, name: &[u8]) -> Option<Vec<u8>> {
@@ -51,21 +50,8 @@ impl OpenFormatHost for FsPathHost<'_> {
         if name.contains(&0) {
             return None;
         }
-        let mut file = self.0?.lock().unwrap_or_else(std::sync::PoisonError::into_inner).find_owned(name).ok()?;
-        read_whole(&mut file)
+        self.0?.open_whole(name).ok()?.read()
     }
-}
-
-/// A whole file's bytes; None when it cannot be read (it is closed after a successful open).
-fn read_whole(file: &mut FoundFile) -> Option<Vec<u8>> {
-    const K_FILE_ACCESS_READ: u32 = 1;
-    file.as_file_mut().open(K_FILE_ACCESS_READ).ok()?;
-    let data = file.as_file().length().ok().and_then(|length| {
-        let mut data = vec![0; length as usize];
-        (length == 0 || file.as_file_mut().read(&mut data) == Ok(length as usize)).then_some(data)
-    });
-    let _ = file.as_file_mut().close();
-    data
 }
 
 /// "models\x" -> "models\" (the directory part, with its separator).
@@ -257,11 +243,7 @@ fn verified<T>(result: Result<T, FindError>) -> Result<T, FindError> {
 }
 
 /// A model on the game's search path (`FSPath` handle); the renderer uploads its meshes at its first draw.
-pub fn find_model_in_path(
-    path: Option<&Mutex<FsPath>>,
-    name: &[u8],
-    shared: &[(u32, i32)],
-) -> Result<CemModel, FindError> {
+pub fn find_model_in_path(path: Option<&FsPath>, name: &[u8], shared: &[(u32, i32)]) -> Result<CemModel, FindError> {
     verified(find_model(&FsPathHost(path), name, shared))
 }
 
@@ -270,7 +252,7 @@ pub use ee_sim::geom::model_tree::cem_to_collision_model;
 /// A texture on the game's search path (`FSPath`); no path finds nothing.
 /// Every read is reported to the texture pack's log (`renderer::texture_pack_log`): a `textures\<name>` the pack holds,
 /// read while the pack is on, is a load that bypassed the pack.
-pub fn find_texture_in_path(path: Option<&Mutex<FsPath>>, name: &[u8]) -> Result<PngTexture, FindError> {
+pub fn find_texture_in_path(path: Option<&FsPath>, name: &[u8]) -> Result<PngTexture, FindError> {
     let found = verified(find_texture(&FsPathHost(path), name));
     if found.is_ok() {
         report_texture_read(path, name);
@@ -280,13 +262,13 @@ pub fn find_texture_in_path(path: Option<&Mutex<FsPath>>, name: &[u8]) -> Result
 
 /// A picture without frames on the game's search path, by its file: a texture layer's. None: there is none, or it is no
 /// PNG.
-pub fn find_picture_in_path(path: Option<&Mutex<FsPath>>, file: &str) -> Option<ee_base::png::PngFrame> {
+pub fn find_picture_in_path(path: Option<&FsPath>, file: &str) -> Option<ee_base::png::PngFrame> {
     let bytes = FsPathHost(path).read(file.as_bytes())?;
     png_to_texture(&[&bytes]).ok()?.frames.pop()
 }
 
 /// [`find_texture_in_path`]'s report to the texture pack's log.
-fn report_texture_read(path: Option<&Mutex<FsPath>>, name: &[u8]) {
+fn report_texture_read(path: Option<&FsPath>, name: &[u8]) {
     use crate::renderer::texture_pack_log as log;
     const PACK: &[u8] = b"textures-4x\\";
     if name.len() > PACK.len() && name[..PACK.len()].eq_ignore_ascii_case(PACK) {

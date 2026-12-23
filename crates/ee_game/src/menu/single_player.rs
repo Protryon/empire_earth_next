@@ -28,40 +28,22 @@ pub fn valid_name(chars: &[u8]) -> bool {
     !chars.windows(2).any(|w| is_space(w[0]) && is_space(w[1]))
 }
 
-/// A slot of the random map's table: the human's, the computer's, or a closed one.
-pub const EE_SCREENS_SP_HUMAN: u32 = 0;
-pub const EE_SCREENS_SP_COMPUTER: u32 = 1;
-pub const EE_SCREENS_SP_CLOSED: u32 = 2;
-
-/// A slot's fields the random map sets (a closed slot: a new slot's, with `slot` 4, as the original's).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct EeScreensSinglePlayerSlot {
-    /// `EE_SCREENS_SP_*`: whose slot (the human's and the computer's take their names; a closed one keeps a new
-    /// slot's type and name).
-    pub source: u32,
-    pub kind: u32,
-    pub color: u32,
-    pub slot: u32,
-    pub local: bool,
-    pub ready: bool,
+/// Who a new random map's slot is for. An open slot has its own number as its colour and place.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StartSlot {
+    /// The local player.
+    Human,
+    Computer,
+    Closed,
 }
 
-/// The random map's slot table: slot 0 the local human (type 1, colour 0, ready), slot 1 a computer (type 0,
-/// colour 1, ready), slots 2..15 closed.
-pub fn random_map_slots() -> [EeScreensSinglePlayerSlot; 16] {
-    let mut slots = [EeScreensSinglePlayerSlot { source: EE_SCREENS_SP_CLOSED, slot: 4, ..Default::default() }; 16];
-    slots[0] =
-        EeScreensSinglePlayerSlot { source: EE_SCREENS_SP_HUMAN, kind: 1, color: 0, slot: 0, local: true, ready: true };
-    slots[1] = EeScreensSinglePlayerSlot {
-        source: EE_SCREENS_SP_COMPUTER,
-        kind: 0,
-        color: 1,
-        slot: 1,
-        local: false,
-        ready: true,
-    };
+/// The slots a random map starts with.
+pub const RANDOM_MAP_SLOTS: [StartSlot; 16] = {
+    let mut slots = [StartSlot::Closed; 16];
+    slots[0] = StartSlot::Human;
+    slots[1] = StartSlot::Computer;
     slots
-}
+};
 
 #[cfg(test)]
 mod golden;
@@ -87,9 +69,7 @@ mod tests {
 
     #[test]
     fn the_random_map_table() {
-        let s = random_map_slots();
-        assert_eq!((s[0].source, s[0].kind, s[0].local), (EE_SCREENS_SP_HUMAN, 1, true));
-        assert_eq!((s[1].source, s[1].kind, s[1].color), (EE_SCREENS_SP_COMPUTER, 0, 1));
-        assert!(s[2..].iter().all(|x| x.source == EE_SCREENS_SP_CLOSED && x.slot == 4));
+        assert_eq!(RANDOM_MAP_SLOTS[..2], [StartSlot::Human, StartSlot::Computer]);
+        assert!(RANDOM_MAP_SLOTS[2..].iter().all(|&slot| slot == StartSlot::Closed));
     }
 }

@@ -90,6 +90,7 @@ fn main() -> ExitCode {
         language: strings::ENGLISH,
         game_text: Arc::new(move |id| texts.get(&id).cloned()),
         media: c.media.clone(),
+        game_ai: c.db.parent().map(|data| data.join("ai")),
         skip_unsupported: c.skip_unsupported,
     };
     if !c.only.is_empty() {

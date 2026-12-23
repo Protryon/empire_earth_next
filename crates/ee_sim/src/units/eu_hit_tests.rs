@@ -1,10 +1,14 @@
 use super::*;
+use crate::ids::{PlayerHandle, UnitHandle};
+
+/// The unit that shot the projectile.
+const OWNER: UnitHandle = UnitHandle::fixture(51);
 
 #[derive(Debug, PartialEq)]
 enum Event {
-    Forward(u64, Hit),
+    Forward(UnitHandle, Hit),
     Adjusted,
-    Attacker(u64),
+    Attacker(UnitHandle),
     BadlyHurt,
     Taken(u32, i32),
     Dealt(u32, i32),
@@ -41,7 +45,7 @@ impl Combatant for Mock {
         };
         (self.state, damage)
     }
-    fn forward(&mut self, previous: u64, hit: Hit, _sim_world: &mut crate::World) {
+    fn forward(&mut self, previous: UnitHandle, hit: Hit, _sim_world: &mut crate::World) {
         self.events.push(Forward(previous, hit))
     }
     fn respond(&mut self, hit: Hit, defense: Defense, damage: i32, _sim_world: &mut crate::World) {
@@ -62,12 +66,12 @@ impl Combatant for Mock {
 }
 
 impl Mock {
-    fn remember_enemy(&mut self, attacker: u64) -> Option<u64> {
-        if attacker != 8 {
+    fn remember_enemy(&mut self, attacker: Option<UnitHandle>) -> Option<UnitHandle> {
+        if attacker != UnitHandle::from_raw(8) {
             return None;
         }
-        self.events.push(Attacker(51));
-        Some(51)
+        self.events.push(Attacker(OWNER));
+        Some(OWNER)
     }
     fn resolve_hit(&mut self, hit: Hit, change: HealthChange, complex: bool) -> (Damage, bool) {
         let HealthChange { hit_points, damage, source } = change;
@@ -77,21 +81,21 @@ impl Mock {
             self.events.push(BadlyHurt);
         }
         let points = result.hit_points;
-        let tracers = source == Some(51);
+        let tracers = source == Some(OWNER);
         let Hit { player, attacker, .. } = hit;
         self.events.push(Taken(player, damage));
         if player > 0 {
             self.events.push(Dealt(player, damage));
         }
-        let (x, y) = event_origin((10, 11), (attacker != 0).then_some((3, 4)));
+        let (x, y) = event_origin((10, 11), attacker.map(|_| (3, 4)));
         self.events.push(From(x, y));
         if points > 0 {
             self.events.push(DamageEffect);
             return (Damage::Survived(points), tracers);
         }
-        let loss = super::Loss { credited_player: u64::from(player), ..self.loss };
+        let loss = super::Loss { credited_player: PlayerHandle::from_raw(player as usize), ..self.loss };
         if let Some((player, series)) = loss.credit(player, complex) {
-            self.events.push(Event::Loss(player as u32, series));
+            self.events.push(Event::Loss(PlayerHandle::opt_raw(player) as u32, series));
         }
         (loss.outcome(points), tracers)
     }
@@ -121,15 +125,15 @@ impl Mock {
 fn alive() -> Mock {
     Mock { state: Defense { points: 100, complex: true, ..Default::default() }, ..Default::default() }
 }
-const HIT: Hit = Hit { attacker: 8, damage: 10, player: 2, mode: 1 };
+const HIT: Hit = Hit { attacker: Some(UnitHandle::fixture(8)), damage: 10, player: 2, mode: 1 };
 
 #[test]
 fn a_linked_part_passes_the_hit_to_its_first_part() {
     let sim_world = &mut crate::World::new();
     let mut h = alive();
-    h.state.previous = 9;
+    h.state.previous = Some(UnitHandle::fixture(9));
     take_hit(&mut h, HIT, sim_world);
-    assert_eq!(h.events, [Forward(9, HIT)]);
+    assert_eq!(h.events, [Forward(UnitHandle::fixture(9), HIT)]);
 }
 
 #[test]
@@ -152,7 +156,7 @@ fn an_enemy_hit_adjusts_the_damage_and_remembers_the_attacker() {
     take_hit(&mut h, HIT, sim_world);
     assert_eq!(
         h.events,
-        [Adjusted, Attacker(51), Taken(2, 8), Dealt(2, 8), From(3, 4), DamageEffect, Blood, Points(92), Timers]
+        [Adjusted, Attacker(OWNER), Taken(2, 8), Dealt(2, 8), From(3, 4), DamageEffect, Blood, Points(92), Timers]
     );
 }
 
@@ -184,7 +188,7 @@ fn a_killing_hit_kills_and_counts_the_loss() {
     h.icbm = true;
     h.local = true;
     h.loss = super::Loss { category: 3, complex_category: GATE, owner: 3, first: 0, ..Default::default() };
-    take_hit(&mut h, Hit { attacker: 0, damage: 200, player: 2, mode: 2 }, sim_world);
+    take_hit(&mut h, Hit { attacker: None, damage: 200, player: 2, mode: 2 }, sim_world);
     assert_eq!(
         h.events,
         [
@@ -207,7 +211,7 @@ fn a_dead_resource_just_drops_to_zero() {
     let sim_world = &mut crate::World::new();
     let mut h = alive();
     h.loss.category = RESOURCE;
-    take_hit(&mut h, Hit { attacker: 0, damage: 200, player: 2, mode: 2 }, sim_world);
+    take_hit(&mut h, Hit { attacker: None, damage: 200, player: 2, mode: 2 }, sim_world);
     assert_eq!(h.events, [BadlyHurt, Taken(2, 200), Dealt(2, 200), From(10, 11), Points(0)]);
 }
 
@@ -244,11 +248,15 @@ fn targetability_and_attacker_identity_follow_the_projectile_owner() {
     let (victim, defender) = add(mine, ordinary);
     let (owner, shooter) = add(theirs, ordinary);
     let (missile, shot) = add(theirs, projectile);
-    let select = |world: &crate::World| threat(world, world.units().get(victim).unwrap(), shot);
+    let select =
+        |world: &crate::World| threat(world, world.units().get(victim).unwrap(), UnitHandle::from_u64(shot).unwrap());
     assert!(select(&world).is_none());
     world.units_mut().get_mut(missile).unwrap().complex.mOwner = Some(owner);
     let target = select(&world).unwrap();
-    assert_eq!((target.defender, target.attacker), (defender, shooter));
+    assert_eq!(
+        (target.defender, target.attacker),
+        (UnitHandle::from_u64(defender), UnitHandle::from_u64(shooter).unwrap())
+    );
     world.units_mut().remove(owner);
     world.units_mut().insert(Box::new(Unit::new(true)), true);
     assert!(select(&world).is_none());
@@ -265,13 +273,18 @@ fn depleted_resources_and_surviving_parts_do_not_trigger_kill_effects() {
 
 #[test]
 fn resource_and_friendly_losses_never_credit_an_attacker() {
-    let mut loss = super::Loss { category: super::RESOURCE, owner: 1, credited_player: 10, ..Default::default() };
+    let mut loss = super::Loss {
+        category: super::RESOURCE,
+        owner: 1,
+        credited_player: PlayerHandle::from_raw(10),
+        ..Default::default()
+    };
     assert_eq!(loss.credit(2, true), None);
     loss.category = 2;
     loss.complex_category = super::GATE;
     assert_eq!(loss.credit(1, true), None);
     assert_eq!(loss.credit(2, false), None);
-    assert_eq!(loss.credit(2, true), Some((10, 2)));
+    assert_eq!(loss.credit(2, true), Some((Some(PlayerHandle::fixture(10)), 2)));
     loss.first = 1;
     assert_eq!(loss.credit(2, true), None);
 }
@@ -283,8 +296,8 @@ fn the_last_attacker_moves_its_reference_and_waits_for_final_release() {
     let (victim, defender) = add();
     let (first, a) = add();
     let (second, b) = add();
-    let old = Threat { defender, attacker: a };
-    let new = Threat { defender, attacker: b };
+    let old = Threat { defender: UnitHandle::from_u64(defender), attacker: UnitHandle::from_u64(a).unwrap() };
+    let new = Threat { defender: UnitHandle::from_u64(defender), attacker: UnitHandle::from_u64(b).unwrap() };
     assert!(old.remember(&mut world).is_none());
     assert!(old.remember(&mut world).is_none());
     assert_eq!(world.units().holders(first), Some(2));
@@ -314,23 +327,23 @@ fn hit_graphics_follow_the_live_gate_tail_and_current_class() {
     class.links.mImpactBloodEffect = GraphicEffectHandle::from_raw(21);
     class.links.mDamageEffect = GraphicEffectHandle::from_raw(22);
     let class = world.unit_classes_mut().insert(id, class);
-    let (head, unit) = world.units_mut().insert(Box::new(Unit::new(true)), false);
+    let (head, unit) = world.units_mut().insert_unit(Box::new(Unit::new(true)), false);
     let (tail, _) = world.units_mut().insert(Box::new(Unit::new(true)), false);
-    let (other, replacement) = world.units_mut().insert(Box::new(Unit::new(true)), false);
+    let (other, replacement) = world.units_mut().insert_unit(Box::new(Unit::new(true)), false);
     let record = world.units_mut().get_mut(head).unwrap();
     record.unit.mComplexUnit = Some(head);
     record.unit.mUnitClass = Some(id);
     record.complex.mNextPart = Some(tail);
     world.units_mut().get_mut(tail).unwrap().complex.mPreviousPart = Some(head);
-    assert_eq!(Impact::Surface { sparks: true }.read(&world, unit), Some((unit, 21)));
-    assert_eq!(Impact::GateTail.read(&world, unit), Some((unit, 22)));
+    assert_eq!(Impact::Surface { sparks: true }.read(&world, unit), Some((Some(unit), 21)));
+    assert_eq!(Impact::GateTail.read(&world, unit), Some((Some(unit), 22)));
     world.units_mut().get_mut(tail).unwrap().complex.mPreviousPart = Some(other);
     let links = &mut world.unit_classes_mut().by_handle_mut(class).unwrap().links;
     links.mDamageEffect = GraphicEffectHandle::from_raw(23);
     links.mImpactSparksEffect = GraphicEffectHandle::from_raw(24);
-    assert_eq!(Impact::Surface { sparks: true }.read(&world, unit), Some((unit, 24)));
-    assert_eq!(Impact::Surface { sparks: false }.read(&world, unit), Some((unit, 21)));
-    assert_eq!(Impact::GateTail.read(&world, unit), Some((replacement, 23)));
+    assert_eq!(Impact::Surface { sparks: true }.read(&world, unit), Some((Some(unit), 24)));
+    assert_eq!(Impact::Surface { sparks: false }.read(&world, unit), Some((Some(unit), 21)));
+    assert_eq!(Impact::GateTail.read(&world, unit), Some((Some(replacement), 23)));
     world.units_mut().remove(other);
-    assert_eq!(Impact::GateTail.read(&world, unit), Some((0, 23)));
+    assert_eq!(Impact::GateTail.read(&world, unit), Some((None, 23)));
 }

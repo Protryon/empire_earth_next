@@ -11,15 +11,18 @@
 //!   database        the tables as the scripts have left them, and the epochs' chain
 //!   things          what a script does to them, by OpenEE64's rules
 //!   upgrade_line    the technologies, effects and buttons of a line of upgrades
+//!   rules           the rules documents, as scripts change them
 //!   civilizations   the traits, tags and civilizations that scripts declare
 //!   script          the Lua state over `things`
 //!   handlers        the handlers of a game's events, in states of its own
 //!   game, ops       the running game as handlers see it, and what they do with it
 //!   emit            the changed tables as text
+//!   computers       the computer players it adds
 //!   media, texture  its models, pictures and sounds in the forms the game reads
 #![forbid(unsafe_code)]
 
 mod civilizations;
+pub mod computers;
 mod database;
 mod emit;
 mod game;
@@ -29,6 +32,7 @@ mod kinds;
 pub mod manifest;
 pub mod media;
 mod ops;
+mod rules;
 mod script;
 pub mod strings;
 mod table;
@@ -37,6 +41,7 @@ mod things;
 mod upgrade_line;
 
 use civilizations::Declarations;
+pub use computers::Computers;
 use database::Database;
 pub use database::Source;
 use ee_data::mod_events::{EventSet, Property};
@@ -51,6 +56,13 @@ use std::sync::Arc;
 use strings::{GameText, ModString, Strings};
 use things::Things;
 
+/// What mods may rely on: the names of `ee`, of the kinds and their fields, of rows, strings, rules and events. The
+/// second number goes up when something is added, the first when something is taken away or means another thing
+/// (`eedata.py modnames` keeps the names of the data; docs/MODS.md "The API's version").
+pub const API_VERSION: &str = "1.1";
+/// The state of OpenEE64's own API that this one follows: its `develop` branch.
+pub const API_FOLLOWS: &str = "OpenEE64 3bbb546d, 2026-12-18";
+
 /// Which mods to run, and for whom.
 #[derive(Clone)]
 pub struct Options {
@@ -64,6 +76,8 @@ pub struct Options {
     pub game_text: GameText,
     /// The folder that gets the mods' media, a folder for each mod (None: they are left alone).
     pub media: Option<PathBuf>,
+    /// The game's own `Data/ai`, whose scripts a mod may not replace.
+    pub game_ai: Option<PathBuf>,
     /// Goes on past the parts of the format that this game has not yet, as if they did nothing: for trying a mod's
     /// tables, never for play.
     pub skip_unsupported: bool,
@@ -75,6 +89,7 @@ pub struct RunningMod {
     pub info: Mod,
     pub layers: Vec<PathBuf>,
     pub media: Option<media::Media>,
+    pub computers: Option<Computers>,
 }
 
 /// What the mods made of the game's data.
@@ -88,8 +103,6 @@ pub struct Loaded {
     pub civilizations: CivilizationMods,
     /// The texture layers of every player.
     pub layers: Vec<TextureLayer>,
-    /// The random maps that are not offered, by their scripts' names.
-    pub maps_left_out: Vec<String>,
     /// The scripts, for the games to come: None when no mod has a handler, a command or a property.
     pub scripts: Option<Scripts>,
     /// What the mods keep in a game, in the order that a [`Game`] knows them by.
@@ -117,7 +130,7 @@ impl Loaded {
 pub fn load(base: &Source, options: &Options) -> Result<Loaded, String> {
     let mut log = Vec::new();
     let found = manifest::apply_order(manifest::find_mods(&options.mods, &mut log), &options.order);
-    log.insert(0, format!("{} mod folder(s) found", found.len()));
+    log.insert(0, format!("{} mod folder(s) found (mod API {API_VERSION}, after {API_FOLLOWS})", found.len()));
     for m in found.iter().filter(|m| !m.enabled) {
         log.push(format!("  off  {} ({} {})", m.folder, m.id, m.version));
     }
@@ -140,7 +153,8 @@ pub fn load(base: &Source, options: &Options) -> Result<Loaded, String> {
     let things = Things { db: Database::new(base), strings, declared: Declarations::default() };
     let mut session = Session::new(things, runs, options.skip_unsupported);
     session.log = log;
-    let mut running = Vec::new();
+    let mut running: Vec<RunningMod> = Vec::new();
+    let mut ai_scripts = computers::own_scripts(options.game_ai.as_deref());
     for at in 0..session.mods.len() {
         session.current = at;
         let m = session.mods[at].clone();
@@ -159,12 +173,14 @@ pub fn load(base: &Source, options: &Options) -> Result<Loaded, String> {
             let (after, result) = script::run(session);
             session = after;
             let result = result.and_then(|_| check(&session.things.db, &m)).and_then(|()| {
-                let Some(into) = &options.media else { return Ok(None) };
                 let mut said = Vec::new();
                 let folders: Vec<_> = std::iter::once(&m.directory).chain(&session.layers[at]).cloned().collect();
-                let media = media::import(&folders, &into.join(&m.folder), options.skip_unsupported, &mut said);
+                let computers = computers::read(&m.folder, &folders, m.cosmetic, &ai_scripts, &mut said)?;
+                let media = options.media.as_ref().map_or(Ok(None), |into| {
+                    media::import(&folders, &into.join(&m.folder), options.skip_unsupported, &mut said)
+                });
                 session.log.extend(said.iter().map(|line| format!("{}: {line}", m.folder)));
-                media
+                Ok((media?, computers))
             });
             if result.is_err() {
                 session.things.db.restore(before.0);
@@ -178,10 +194,11 @@ pub fn load(base: &Source, options: &Options) -> Result<Loaded, String> {
             result
         };
         match result {
-            Ok(media) => {
+            Ok((media, computers)) => {
+                ai_scripts.extend(computers.iter().flat_map(|c| c.scripts.keys().cloned()));
                 session.log.push(format!("{}: its scripts ran", m.folder));
                 session.ran.push(m.id.clone());
-                running.push(RunningMod { info: m, layers: std::mem::take(&mut session.layers[at]), media });
+                running.push(RunningMod { info: m, layers: std::mem::take(&mut session.layers[at]), media, computers });
             }
             Err(why) => {
                 session.log.push(format!("{}: NOT RUNNING, {why}", m.folder));
@@ -209,7 +226,6 @@ pub fn load(base: &Source, options: &Options) -> Result<Loaded, String> {
         }
     }
     let given = strings.given();
-    let maps_left_out = declared.maps_left_out.clone();
     let mut events = EventSet::default();
     handlers.iter().for_each(|h| events.insert(h.event));
     let scripts = (!events.is_empty() || !commands.is_empty() || !properties.is_empty()).then(|| Scripts {
@@ -224,19 +240,7 @@ pub fn load(base: &Source, options: &Options) -> Result<Loaded, String> {
         events,
         commands,
     });
-    Ok(Loaded {
-        texts,
-        strings: given,
-        civilizations,
-        layers,
-        maps_left_out,
-        scripts,
-        properties,
-        running,
-        found,
-        left_out,
-        log,
-    })
+    Ok(Loaded { texts, strings: given, civilizations, layers, scripts, properties, running, found, left_out, log })
 }
 
 /// The properties' order: the same on every machine, whatever order the scripts declare them in.

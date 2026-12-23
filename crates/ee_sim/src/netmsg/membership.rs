@@ -111,8 +111,13 @@ impl AcceptedSelection {
                     return None;
                 }
                 // A patrol group may change when a point is selected.
-                selection.points =
-                    world.patrol_groups().get_raw(unit.complex.mPatrolGroup?.to_raw())?.points().to_vec();
+                selection.points = world
+                    .patrol_groups()
+                    .get(unit.complex.mPatrolGroup?)?
+                    .points()
+                    .iter()
+                    .map(|p| p.raw_u64())
+                    .collect();
             }
             _ => {}
         }

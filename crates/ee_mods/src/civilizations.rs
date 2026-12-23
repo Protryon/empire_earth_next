@@ -33,8 +33,6 @@ pub struct Declarations {
     layers: Vec<(String, Laid)>,
     /// The premade civilizations scripts have a handle of, by their files' names.
     named: Vec<String>,
-    /// The random maps that are not offered, by their scripts' names.
-    pub maps_left_out: Vec<String>,
 }
 
 #[derive(Clone, Debug)]
@@ -179,7 +177,7 @@ fn tag(value: &Arg, what: &str) -> Done<String> {
     key.ok_or_else(|| format!("{what}: a tag is a text with a letter or a digit"))
 }
 
-fn simulation_only(m: &Mod, what: &str) -> Done<()> {
+pub fn simulation_only(m: &Mod, what: &str) -> Done<()> {
     if m.cosmetic {
         return Err(format!("{what}: a cosmetic mod changes nothing of a game (kind = simulation in its mod.ini)"));
     }
@@ -217,16 +215,6 @@ impl Things {
             return Err(format!("ee.civilization(\"{file}\"): no premade civilization of that file"));
         }
         Ok(self.premade_handle(file))
-    }
-
-    /// `ee.leave_out_maps { "Mars", ... }`: random maps by their scripts' names.
-    pub fn leave_out_maps(&mut self, m: &Mod, maps: &Arg) -> Done<()> {
-        let what = "ee.leave_out_maps { \"a random map's name\", ... }";
-        simulation_only(m, "ee.leave_out_maps()")?;
-        table(maps, what)?;
-        let names: Option<Vec<String>> = places(maps).into_iter().map(Arg::text).collect();
-        self.declared.maps_left_out.extend(names.ok_or(what)?);
-        Ok(())
     }
 
     /// `civilization:tag("england")`

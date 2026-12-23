@@ -55,7 +55,7 @@ impl OptionsHost for FakeOptionsHost {
     fn return_to_editor(&mut self) {
         unreachable!("opening the options form cannot invoke return_to_editor");
     }
-    fn toggle_user_pause(&mut self, _world: &mut ee_sim::World) {
+    fn toggle_user_pause(&mut self) {
         unreachable!("opening the options form cannot invoke toggle_user_pause");
     }
     fn request_pause(&mut self) {
@@ -86,8 +86,8 @@ impl OptionsHost for FakeOptionsHost {
     fn close_screen(&mut self, _world: &mut ee_sim::World) -> i32 {
         unreachable!("opening the options form cannot invoke close_screen");
     }
-    fn set_settings_open_event(&mut self, _event: u32) {
-        unreachable!("opening the options form cannot invoke set_settings_open_event");
+    fn open_settings(&mut self, _: &mut ee_sim::World) -> i32 {
+        unreachable!("opening the options form cannot open the settings");
     }
     fn ask(&mut self, _text: &[u8], _yes: OptionsEvent) {
         unreachable!("opening the options form cannot invoke ask");

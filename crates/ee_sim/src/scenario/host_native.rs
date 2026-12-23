@@ -62,19 +62,17 @@ impl ChangeHost for LiveChange<'_> {
         crate::units::eu_body::game::set_hit_points_in(self.scene.owner(), self.unit(), i64::from(hp), sim_world);
     }
     fn kill(&mut self, sim_world: &mut crate::World) {
-        crate::units::unit_calls::game::kill_for(self.scene.owner(), self.unit(), false, false, false, sim_world);
+        crate::units::unit_calls::game::kill_for(self.scene.owner(), self.unit, false, false, false, sim_world);
     }
     fn resource_taken(&mut self, owner: Option<crate::ids::PlayerHandle>, sim_world: &mut crate::World) {
-        resource_taken(self.scene.owner(), owner, self.unit(), sim_world);
+        if let Some(unit) = self.unit {
+            resource_taken(self.scene.owner(), owner, unit, sim_world);
+        }
     }
     fn kill_resource(&mut self, sim_world: &mut crate::World) {
-        crate::units::player_units::kill_unit(
-            self.scene.owner(),
-            crate::units::player_units::Roster::OwnerOf(self.unit()),
-            self.unit(),
-            false,
-            sim_world,
-        );
+        let Some(unit) = self.unit else { return };
+        let player = crate::units::player_units::Roster::OwnerOf(Some(unit));
+        crate::units::player_units::kill_unit(self.scene.owner(), player, unit, false, sim_world);
     }
     fn add_garrison(&mut self, change: GarrisonChange, sim_world: &mut crate::World) {
         crate::units::cu_cargo::add_garrison(

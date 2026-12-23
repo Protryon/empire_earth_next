@@ -59,7 +59,7 @@ impl UnitMutation for DetachTask {
         let unit = world.units().get_by_handle(part)?;
         let owner = unit.rts.mPlayer.and_then(|id| world.player_key(id));
         let complex = unit.unit.mComplexUnit.and_then(|id| world.units().key_of(id));
-        crate::units::player_kind::detach_in(world, owner, UnitHandle::opt_u64(complex));
+        crate::units::player_kind::detach_in(world, owner, complex);
         complex
     }
 }
@@ -466,7 +466,7 @@ mod live {
                     MemberAction::Kill(handle, kill) => {
                         crate::units::unit_calls::game::kill_for(
                             self.scene.owner(),
-                            handle.raw_u64(),
+                            Some(handle),
                             kill,
                             false,
                             false,
@@ -569,7 +569,7 @@ mod live {
                         state.mFace.set_orientation(ee_base::math::transform::RotationOrder::Ypr, yaw, 0., 0.);
                         crate::units::u12a_small::game::set_transformation_of(
                             self.scene.owner(),
-                            UnitHandle::opt_u64(complex),
+                            complex,
                             &state.mFace.m,
                             true,
                             sim_world,
@@ -617,7 +617,7 @@ mod live {
                 self.scene,
                 state,
                 Members::Stance(id),
-                |records, _| records.saved(id).town_patrol(),
+                |records, _| records.saved(id).town_patrol().and_then(|(route, target)| Some((route, target?))),
                 sim_world,
             ) else {
                 return;
@@ -784,7 +784,7 @@ impl MemberEffect {
             Some(MemberAction::Kill(handle, _)) => {
                 use crate::units::player_units::{queue_kill_in, Roster};
                 if world.units().get_by_handle(handle).is_some_and(|u| u.rts.mTileNode.is_none()) {
-                    queue_kill_in(world, Roster::OwnerOf(handle.raw_u64()), handle.raw_u64(), false);
+                    queue_kill_in(world, Roster::OwnerOf(Some(handle)), handle, false);
                 }
             }
             None => {}

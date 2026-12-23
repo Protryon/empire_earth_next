@@ -39,6 +39,7 @@ pub(crate) mod mm_direct;
 pub mod portrait;
 #[cfg(not(test))]
 pub(crate) mod portrait_ffi;
+pub mod resource;
 pub(crate) mod statistics;
 pub mod status_box;
 pub(crate) mod status_box_calls;

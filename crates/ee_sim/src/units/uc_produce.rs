@@ -331,8 +331,7 @@ impl SpawnAlignment {
             .spawn_cloak_in(world, created?, player, ee_base::math::types::Ge2DPoint { x: x as f32, y: y as f32 })
             .covered_in(world)
         {
-            crate::units::player_rest::CloakChange::Cloakable(true)
-                .apply_in(world.units_mut(), UnitHandle::opt_u64(created));
+            crate::units::player_rest::CloakChange::Cloakable(true).apply_in(world.units_mut(), created);
         }
         None
     }

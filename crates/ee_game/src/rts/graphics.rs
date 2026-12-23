@@ -98,6 +98,11 @@ pub(crate) struct QueueMarks {
 }
 
 impl QueueMarks {
+    #[cfg(test)]
+    pub(crate) fn reached(&self) -> usize {
+        *self.reached.lock().unwrap()
+    }
+
     pub(crate) fn reach(&self, mark: usize) {
         *self.reached.lock().unwrap_or_else(PoisonError::into_inner) = mark;
         self.moved.notify_all();
@@ -119,6 +124,8 @@ pub(crate) struct GraphicsSignals {
     created: Option<Event>,
     done: Option<Event>,
     pub(crate) marks: QueueMarks,
+    /// How many screenshots were saved or given up.
+    pub(crate) captures: QueueMarks,
 }
 
 /// The graphics system the running graphics thread draws with.
@@ -157,6 +164,8 @@ struct GraphicsSender {
     stopping: bool,
     /// How many marks were posted: the last one's number.
     marks: usize,
+    /// How many screenshots were asked for.
+    captures: usize,
 }
 
 struct Registration {
@@ -204,6 +213,22 @@ pub(crate) fn wait_for_queue() {
     state.marks.wait_for(mark);
 }
 
+/// Asks for a screenshot by its `message` and waits until it is saved. The graphics thread puts it off, behind later
+/// messages, while another thread has the World.
+#[cfg(not(test))]
+pub(crate) fn capture_and_wait(message: u32, width: i32) {
+    let (state, capture) = {
+        let mut slot = registration();
+        let Some(sender) = slot.sender.as_mut() else { return };
+        if sender.post(message, (width as u32 as usize, 0)).is_err() {
+            return;
+        }
+        sender.captures += 1;
+        (Arc::clone(&sender.state), sender.captures)
+    };
+    state.captures.wait_for(capture);
+}
+
 pub(crate) fn request_pause(pause: bool) -> Result<(), ee_base::ts::Error> {
     loop {
         {
@@ -229,6 +254,8 @@ pub struct GraphicsWorker {
     pub mIsSlowPlayback: bool,
     /// message 0x502: the frame lock mode ([`crate::gamecpp::graphics`])
     pub(crate) lock_mode: i32,
+    /// the changes asked of the scene since the last frame, in their order
+    pub(crate) scene_changes: Vec<ee_render::gfx::game_scene::SceneChange>,
     pub(crate) signals: Arc<GraphicsSignals>,
     session: Option<(&'static crate::sim_world::WorldCell, Arc<ee_sim::world::game_hooks::SharedWorld>)>,
     /// the render objects' kinds in draw order ([`super::render_objects`]; were a `std::vector<RTSRenderObject*>`,
@@ -236,6 +263,8 @@ pub struct GraphicsWorker {
     pub mRenderObjects: Vec<u8>,
     /// what the frame being drawn reads of the world, copied at its start
     pub(crate) frame: crate::gamecpp::ro_views::Snapshot,
+    /// how many screenshots were saved or given up
+    captured: usize,
 }
 
 /// The most render objects drawn; a further one is ignored.
@@ -247,11 +276,19 @@ impl GraphicsWorker {
             mIsQuitting: false,
             mIsSlowPlayback: false,
             lock_mode: 0,
+            scene_changes: Vec::new(),
             signals,
             session: None,
             mRenderObjects: Vec::new(),
             frame: Default::default(),
+            captured: 0,
         }
+    }
+
+    /// The oldest screenshot asked for is saved, or given up: whoever waits for it goes on.
+    pub(crate) fn capture_done(&mut self) {
+        self.captured += 1;
+        self.signals.captures.reach(self.captured);
     }
 }
 
@@ -683,7 +720,7 @@ pub fn construct_direct(
     }
     thread.set_name(crate::rts::ge_direct::graphics_thread_name_str());
     registration().sender =
-        Some(GraphicsSender { address: id, thread, state, world: owner, stopping: false, marks: 0 });
+        Some(GraphicsSender { address: id, thread, state, world: owner, stopping: false, marks: 0, captures: 0 });
 }
 
 /// `EEGraphics::~EEGraphics`: the game's teardown, then the thread's queue given back. The worker ended in
@@ -787,6 +824,7 @@ mod tests {
             world,
             stopping: false,
             marks: 0,
+            captures: 0,
         };
         let session = world.shared();
         let mut worker = GraphicsWorker::new(Arc::clone(&state));

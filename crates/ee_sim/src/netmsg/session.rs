@@ -868,6 +868,11 @@ pub fn filter_input<H: SessHost + ?Sized>(
             s.h.release(m);
             false
         }
+        // The host sends its own past this queue, to all at once: one that comes here is a client's.
+        MSG_LOAD_OR_SAVE => {
+            s.h.release(m);
+            false
+        }
         MSG_EDICT_VOTE => run_edit(&mut |sim_world| {
             let r = s.record(m);
             let origin = s.h.origin(m);
@@ -1935,6 +1940,14 @@ mod tests {
         let mut h = script();
         h.message_type = NE_DISCONNECTION;
         assert!(filter_input(&mut Session::new(&mut h, true), 77, |_| panic!("unexpected world edit")));
+    }
+
+    #[test]
+    fn only_the_host_asks_for_a_save() {
+        let mut h = script();
+        h.message_type = MSG_LOAD_OR_SAVE;
+        assert!(!filter_input(&mut Session::new(&mut h, true), 77, |_| panic!("unexpected world edit")));
+        assert_eq!(h.events, [Event::Release(77)]);
     }
 
     /// The server's send thread delivers a tick to the host under the tick lock and needs the World for it. The physics

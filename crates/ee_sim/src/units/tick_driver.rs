@@ -5,6 +5,7 @@
 use super::physics_tick::{CivTimer, PhysicsTick, Weather, WeatherSample};
 use crate::app::{active, capture::Divergence, storm::StormSchedule};
 use crate::astar::pm::{PathMutation, PathUpdate};
+use crate::ids::EnvironmentHandle;
 use crate::tech::calamity_record::CalamityTick;
 use crate::world::environment::StormProjection;
 use crate::world::game_hooks::{GameWorld, TickHost};
@@ -71,7 +72,7 @@ pub struct WeatherStep<'a> {
 /// checks deadlines alone, without admitting storm work or extra draws.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum WeatherManager {
-    Installed { manager: usize, schedule: StormSchedule },
+    Installed { manager: EnvironmentHandle, schedule: StormSchedule },
     ClockOnly { deadline: u32 },
 }
 
@@ -136,7 +137,7 @@ impl StandaloneTimers {
 }
 
 struct DueStorms {
-    manager: usize,
+    manager: EnvironmentHandle,
     schedule: StormSchedule,
     time: u32,
 }
@@ -151,7 +152,7 @@ pub struct StormStep<'a> {
 /// Carry the schedule forward to the next tick. Movement and expiration
 /// are already committed even if no renderer consumes the projections.
 pub struct StormUpdate {
-    pub manager: usize,
+    pub manager: EnvironmentHandle,
     pub schedule: StormSchedule,
     pub changes: Vec<StormProjection>,
 }

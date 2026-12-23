@@ -148,7 +148,7 @@ mod imp {
                 0
             }
             AppCmd::DataAddArchive(archive) => {
-                crate::gamecpp::startup::with_data_path_mut(|data| {
+                crate::gamecpp::startup::change_data_path(|data| {
                     crate::menu::file_archive::with(archive, |a| data.add_archive(a, true))
                 });
                 0
@@ -191,7 +191,9 @@ mod imp {
             }
             AppCmd::WCreateMiniMap(minimap) => {
                 let map = sim_world.rts_record.mMap;
-                crate::rts::minimap::install(minimap, sim_world);
+                if crate::rts::minimap::watched(sim_world) {
+                    crate::rts::minimap::install(minimap, sim_world);
+                }
                 super::super::minimap::ee_gamecpp_minimap_set_map(minimap, map as P, sim_world);
                 0
             }

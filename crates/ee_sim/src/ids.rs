@@ -434,8 +434,12 @@ define_opaque_handle! {
     AreaMediaHandle;
     /// A calamity cast while it is staged or active.
     CastHandle = Cast;
-    /// A row of the calamity classes: the game's class object, or the row's number plus one in a session without them.
-    CalamityClassHandle;
+    /// A row of the calamity classes: the world's class record, or the row's number plus one in a session without them.
+    CalamityClassHandle = CalamityClass;
+    /// The calamities and contagions that a saved game brought, for the world that takes them over.
+    CalamityHelperHandle = CalamityHelper;
+    /// A game's weather: the world's, or the one of a game being made or loaded.
+    EnvironmentHandle = Environment;
     /// The contagion functor of a calamity class.
     ContagionFunctorHandle;
     /// A unit set: its index in the table plus one.

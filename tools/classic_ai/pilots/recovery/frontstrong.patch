@@ -1,0 +1,22 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -4572,9 +4572,11 @@
+     local tower_foe = foe_strength(towers, o.tower_k)
+     local ahead = own * 100 >= (army_foe + tower_foe) * o.ratio
++    local breach
+     if not ahead and view.era >= ERA.bronze and U.hire_for_jobs(memory)
+             and view.epoch >= (e.epoch or 0) + 2 and view.threat_strength == 0
+             and e.town_x and e.town_x >= 0 and tower_foe > 0 and own >= 2 * army_foe then
+         local edge, cover, risk, n, power, samson, engines, ranged = exposed_tower(view, e, bx, by, ids, o)
+-        if edge and cover == 0 and power >= 2 * (army_foe + risk) and not G.role(a, "raid") then
++        if edge and cover <= 2 and power >= 3 * (army_foe + risk) and not G.role(a, "raid") then
++            breach = cover
+             bx, by, ahead = edge.x, edge.y, true
+             print(string.format("classic_lua push.breach id=%d at=%d,%d cover=%d power=%d army=%d risk=%d engines=%d",
+@@ -4606,5 +4608,5 @@
+                      home_x = view.town_x, home_y = view.town_y})
+     G.add(a, g, take)
+-    g.cover_max = o.cover_max
++    g.cover_max = breach or o.cover_max
+     g.route, g.route_avoid = true, RAID_ROUTE_AVOID   -- (lib.groups: the legs by ai.route round the known towers)
+     local cols = ai.get(take, {"hp", "attack"})

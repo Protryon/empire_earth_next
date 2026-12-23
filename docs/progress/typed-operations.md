@@ -322,6 +322,13 @@ The ground lies in the same place with the same textures. Single pixels differ, 
 
 **The population 5/1000 instead of 5/250** is a rule. `2259d7aa25` (December 21) raised `unit_limit_default` in `data/db/dbworld.csv` from 500 to 2,000 and the largest choice from 1,200 to 5,000. The limit is shared by the players, here two. It is below the limit in every picture of the HUD (290), and it is also why the editor's options page and the random map page show other numbers.
 
+**Decided on December 23, 2026: the frames stay as they are now, and the frozen pictures are replaced.** The owner keeps the whole pixels of `2a3086b7a2`, with their price at 1024x768. The pictures in `tests/iced_references` are replaced after a run of the gate on Windows. A run from this machine cannot replace them: its software renderer may be what changes the 3D ground. Until then they stay as they are. For that run, the 29 pictures are:
+
+- **19 differ on purpose**, by the first table: `main-menu`, `single-player`, `campaign-picker`, `game-tools`, `settings-interface`, `diplomacy`, `editor-terrain-tab`, `editor-hidden-ui`, and for the frames `load-game`, `scenario-picker`, `in-game-load`, `save-game`, `scenario-intro` and its three tabs, `custom-campaign`, `civ-choice` and `pause-menu`.
+- **10 differ only in the 3D ground**: `editor`, `editor-elevation-tab`, `editor-map-tab`, `editor-units-tab`, `editor-triggers-tab`, `-areas`, `-conditions`, `-effects`, `-objects`, and `chat-input`. On Windows they should equal the frozen ones. If they do not, the renderer has changed, and the cause comes before the new picture.
+- Four of the 19 have a different ground as well: `editor-terrain-tab`, `editor-hidden-ui`, `diplomacy` and `pause-menu`.
+- `diplomacy` needs a look before it is replaced: the texts of the HUD must not shine through the panel any more (`83097cac25`), and its red Capitol is not explained.
+
 ## Ninth round: the scenario editor's keys
 
 December 23, on `rust-editor-keys`.
@@ -338,4 +345,22 @@ December 23, on `rust-editor-keys`.
 
 - In `editor/`, parameters and fields named `form`, `shell`, `tab`, `group` or `unit` with a plain integer type went from 162 to 8.
 - One test went with the slot table it read and wrote number by number. The test that released the seven actions by number now checks that closing the tab lets an open gesture go.
-- What is left in `editor/`: the Players tab (`PlayersHost`) and the load thread's jobs (`LoadJob`) still take a player as a slot number, and unit classes are plain type numbers.
+- On `rust-editor-players`: the Players tab (`PlayersHost`, `CivHost`), the load thread's jobs and the reset of all players take a `PlayerId`. The load thread's host answers with a `PlayerHandle`, and a job for a slot without a player does nothing.
+- On the same branch: the queued load, the queued quick save and the form own the file action (`GameAction`). Four places that gave a hold back by its number are gone.
+- What is left in `editor/`: unit classes and terrains are plain type numbers, and the edge scroll's action is held by number.
+
+The Units tab ran live on `04ab73a31a`, with real button presses: placing, lasso, click selection, moving, turning, a wall, leaving the tab while placing, another player's unit and a second editor.
+
+## Tenth round: the screens' events
+
+December 23, on `rust-ops2-menus`, `rust-ops2-scen`, `rust-ops2-hud` and `rust-ops2-kinds`.
+
+- A screen's event is a value of its screen's own enum, and `MenuEvent` (`menu/menu_event.rs`) holds any of them: the front menus, options, settings, chat, chat log, diplomacy, load and save, campaigns, scenario introduction, campaign editor, post-game summary and sound debug panel. A question keeps the event of each answer the same way. The macro `screen_events!` writes an enum with its numbers.
+- The lobby and the scenario editor still send numbers (`MenuEvent::Numbered`). When they have enums too, that variant and `From<u32>` can go. The numbers themselves stay at the edges: the live tests' commands, EE-SIM and the recorded cases.
+- The interface builds its messages with the simulation's list of message kinds. It had its own copy of 37.
+- The mouse cursor's unit kinds (`UnitKinds`), the main form's groups of controls (`ControlGroup`), its two menus over the unit's panel (`UnitMenu`), how hidden units show, the camera's zoom mode and a player's resources (`Resource`) have types.
+- So do the settings' lists of values (`ValueList`), the slots a random map starts with (`StartSlot`), the summary's tab kept in the preferences and the sounds of the HUD's buttons (`EESoundID`).
+
+The replay of the main form leaves out 26 of its 54 group cases and runs 28. They set groups 4 to 7, which no control of the form is in. The original set only 1 and 2, and neither the game's calls nor a save nor a message can set another. Where only the group before was such a number, a group the form has takes its place in the recording, in the two calls that name it: 4 of the group cases and 14 of the form's `Open`.
+
+`const EE_` lines in `ee_game`: from 1,379 to 1,296 with the first branch, and from 1,270 (`landing-b17`) to 1,164 with the others.

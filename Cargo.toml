@@ -42,3 +42,8 @@ codegen-units = 1
 # tests build everything once more: no debug info, to keep build/rust small
 [profile.dev]
 debug = false
+
+# but the crate of the fault report: its test resolves the names of its own frames, and a Windows program has the names
+# of private functions only in the debug info (the release build has line tables too)
+[profile.dev.package.ee_game_platform]
+debug = "line-tables-only"

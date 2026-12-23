@@ -699,3 +699,99 @@ aimwatch - lib/groups@47154a0c78 +
 aimorder - lib/groups@47154a0c78 +
 aimpace - lib/groups@47154a0c78 +
 aimclose - lib/groups@47154a0c78 +
+netlook fishsea build@47154a0c78 +
+netsafe fishsea build@47154a0c78 +
+netring netsafe +
+plotwatch - build@47154a0c78 +netlook
+plotsafe - build@47154a0c78 +netsafe
+plotring plotsafe +netring
+plotclosed plotring +
+plotinner plotring +
+plotboth plotinner +plotclosed
+netshelter netring +plotclosed
+nethome netring +plotinner
+netclear fishsea build@47154a0c78 +
+plotclear - build@47154a0c78 +netclear
+netcore netclear +
+plotcore - build@47154a0c78 +netclear +netcore
+netfirst netclear +
+plotfirst - build@47154a0c78 +netclear +netfirst
+netquiet netclear +
+plotquiet - build@47154a0c78 +netclear +netquiet
+centerwatch plotwatch +
+fieldwatch centerwatch +
+netwatch fishsea build@47154a0c78 +netlook +centerwatch +fieldwatch
+netfixed netclear +
+plotfixed - build@47154a0c78 +netclear +netfixed
+gearwatch - army@47154a0c78 +
+gearhold - army@47154a0c78 +
+gearsmall gearhold +
+gearviewwatch gearwatch +
+gearpick - army@47154a0c78 +
+gearrank gearpick +
+gearyield - army@47154a0c78 +
+gearline - army@47154a0c78 +
+rallyfirewatch - militia@47154a0c78 +
+rallysizewatch rallyfirewatch +
+rallysize - militia@47154a0c78 +
+rallyfocus rallysize +
+rallyhome rallysize +
+rallycount rallysize +
+rallyreach rallycount +
+steelguard gearline militia@47154a0c78 +rallysize +rallycount
+enemywatch - army@47154a0c78 +
+sightfight - army@47154a0c78 +
+sightboth sightfight +
+sightunitwatch enemywatch +
+seenguard steelguard +sightfight +sightboth
+fronttowerwatch - army@47154a0c78 +
+frontsolo - army@47154a0c78 +
+frontstrong frontsolo +
+frontshopwatch fronttowerwatch +
+frontbillwatch fronttowerwatch +
+frontgun - army@47154a0c78 +
+frontwary frontstrong +
+guardfront steelguard +frontsolo +frontstrong
+pushgunwatch - army@47154a0c78 +
+pushguns pushgunwatch +
+bladeguns steelguard +pushgunwatch +pushguns
+towertwo steelguard +
+towernone towertwo +
+guardcrew seenguard +
+guardshot guardcrew +
+spareguard - army@47154a0c78 +spareblade
+ironspare spareguard +
+bladealt steelguard +spareblade
+bladealtwatch steelguard +forcewatch
+sparesix spareguard +
+bladesix bladealt +sparesix
+seenspare seenguard +spareblade
+seensparewatch seenguard +forcewatch
+shadealt guardshot +spareblade
+coasthitwatch steelguard +
+coastboats steelguard +
+coastshot steelguard +
+coastguard coastshot +
+shoreline seenguard +
+shorelinewatch seenguard +coasthitwatch
+beachcrew guardshot +shoreline
+stakewatch plotfixed +
+stakecrew plotfixed +
+stakerich stakecrew +
+stakequote stakerich +
+stakefar stakerich +
+stockade stakerich +
+stockreach stockade +stakefar
+walkwatch fishsea +
+shiftsite walkwatch +
+shiftfarm walkwatch +
+stayfield shiftfarm +
+staylocal shiftfarm +
+nearwatch aimwatch +
+guardnear nearwatch +
+nearspear guardnear +
+liveseenwatch nearwatch +
+nearlive liveseenwatch +
+nearwalk nearlive +
+nearciv nearlive +
+postguard nearciv +

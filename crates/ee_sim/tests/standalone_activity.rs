@@ -58,7 +58,7 @@ fn registered_pair(mut world: World, first_class: ClassId) -> WorldStore {
         actor.rts.mUnitID = id;
         actor.unit.mUnitClass = Some(if id == A { first_class } else { CLASS });
         actor.unit.mHitPoints = 100;
-        let (key, handle) = world.units_mut().insert(actor, false);
+        let (key, handle) = world.units_mut().insert_unit(actor, false);
         world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
         (key, handle)
     });
@@ -87,6 +87,11 @@ fn queue(store: &WorldStore, id: u32, on: bool) {
 
 fn save(store: &WorldStore) -> Vec<u8> {
     store.inspect(|w| UnitArchive::capture(w).unwrap().encode().unwrap())
+}
+
+/// The weather manager a test numbers so.
+fn weather_key(number: usize) -> ee_sim::ids::EnvironmentHandle {
+    ee_sim::ids::EnvironmentHandle::from_raw(number).expect("0 is no handle")
 }
 
 #[test]
@@ -611,7 +616,7 @@ fn partially_expanded_group_paths_resume_in_manager_order_with_or_without_weathe
                 .prepare_path(ee_sim::ids::GroupId::from_raw(g).expect("group key"), reply, None, sim_world)
                 .is_none()));
             if with_weather && id == B {
-                source.update(|world| world.storms.install_manager(7));
+                source.update(|world| world.storms.install_manager(weather_key(7)));
                 let mut rain = StormState {
                     fields: new_fields(STORM_RAIN),
                     route: StormRoute { start: [0, 0], goal: [11, 11] },
@@ -619,8 +624,9 @@ fn partially_expanded_group_paths_resume_in_manager_order_with_or_without_weathe
                 };
                 let footprint = source.update(|sim_world| rain.route.footprint(&source, STORM_RAIN.into(), sim_world));
                 source.update(|sim_world| rain.begin(&source, footprint.tiles, sim_world));
-                source.update(|world| world.storms.add_state(7, footprint.handle as usize, rain));
-                server.weather = Some(WeatherManager::Installed { manager: 7, schedule: StormSchedule::default() });
+                source.update(|world| world.storms.add_state(weather_key(7), footprint.handle as usize, rain));
+                server.weather =
+                    Some(WeatherManager::Installed { manager: weather_key(7), schedule: StormSchedule::default() });
             }
         }
         route::advance(&source);
@@ -629,8 +635,9 @@ fn partially_expanded_group_paths_resume_in_manager_order_with_or_without_weathe
         let snap = MatchArchive::decode(&saved).unwrap();
         let loaded = session();
         loaded.update(|w| snap.units.as_ref().unwrap().restore(w)).unwrap();
-        let restored =
-            snap.restore_turn(&loaded, with_weather.then_some((8, StormSchedule::default().max_storms))).unwrap();
+        let restored = snap
+            .restore_turn(&loaded, with_weather.then_some((weather_key(8), StormSchedule::default().max_storms)))
+            .unwrap();
         assert_eq!(saved, archive(&loaded, &restored));
         for _ in 0..16 {
             route::advance(&source);
@@ -641,7 +648,8 @@ fn partially_expanded_group_paths_resume_in_manager_order_with_or_without_weathe
         let snap = MatchArchive::decode(&completed).unwrap();
         let ready = session();
         ready.update(|w| snap.units.as_ref().unwrap().restore(w)).unwrap();
-        snap.restore_turn(&ready, with_weather.then_some((9, StormSchedule::default().max_storms))).unwrap();
+        snap.restore_turn(&ready, with_weather.then_some((weather_key(9), StormSchedule::default().max_storms)))
+            .unwrap();
         for id in [A, B] {
             let paths = [&source, &loaded, &ready].map(|store| {
                 let g = group(store, id);

@@ -14,6 +14,7 @@ use crate::handlers::{CommandHandler, Handler, Kept};
 use crate::kinds::{KindId, KINDS};
 use crate::manifest::{self, find_file, find_inside, Mod, OptionKind, AOC};
 use crate::ops;
+use crate::rules::{self, RulePath};
 use crate::table::{FieldId, Serial, Value};
 use crate::things::{Arg, Done, Got, Key, Method, RowRef, Things};
 use ee_data::mod_commands::CommandValue;
@@ -77,6 +78,8 @@ pub struct Session {
     files_ran: BTreeSet<String>,
     /// The names of things that were named and are not there.
     unmade: Vec<String>,
+    /// The places of the rules documents that scripts have a handle of; the first is `ee.rules`.
+    rule_paths: Vec<RulePath>,
     instructions: u64,
     /// Whose handler runs; None while the scripts first run.
     cause: Option<Cause>,
@@ -111,6 +114,7 @@ impl Session {
             properties: Vec::new(),
             files_ran: BTreeSet::new(),
             unmade: Vec::new(),
+            rule_paths: vec![RulePath::default()],
             instructions: 0,
             cause: None,
         }
@@ -211,6 +215,8 @@ pub(crate) enum Handle {
     Properties(PropertyOf),
     /// `ee.properties.unit[id]`
     PropertyOwner(PropertyOf, i64),
+    /// `ee.rules.combat`, by its place among the session's.
+    Rule(usize),
 }
 
 impl Handle {
@@ -226,6 +232,7 @@ impl Handle {
             Handle::Player(PlayerNumber(n)) => [6, u64::from(n)],
             Handle::Properties(of) => [7 | (of as u64) << 8, 0],
             Handle::PropertyOwner(of, owner) => [8 | (of as u64) << 8, owner as u64],
+            Handle::Rule(at) => [9, at as u64],
         }
     }
 
@@ -242,6 +249,7 @@ impl Handle {
             5 => Handle::CivilizationTag(TagTrait(b as usize)),
             6 => Handle::Player(PlayerNumber(b as u32)),
             7 => Handle::Properties(of),
+            9 => Handle::Rule(b as usize),
             _ => Handle::PropertyOwner(of, b as i64),
         }
     }
@@ -258,6 +266,7 @@ impl Handle {
             Handle::Player(_) => c"ee.player",
             Handle::Properties(_) => c"ee.properties",
             Handle::PropertyOwner(..) => c"ee.property_owner",
+            Handle::Rule(_) => c"ee.rule",
         }
     }
 }
@@ -375,6 +384,13 @@ impl Args {
         match self.handle(0) {
             Some(Handle::List(row, field)) => Ok((row, field)),
             _ => Err("a function of a list is called on it with a colon, as list:append(value)".to_string()),
+        }
+    }
+
+    fn rule(&self, s: &Session) -> Done<RulePath> {
+        match self.handle(0) {
+            Some(Handle::Rule(at)) => Ok(s.rule_paths[at].clone()),
+            _ => Err("a function of a rules' list is called on it with a colon, as list:append(value)".to_string()),
         }
     }
 
@@ -581,6 +597,25 @@ ops! {
         let (row, field) = a.list()?;
         s.things.list_len(row, field).map(|n| Out::Whole(n as i64))
     }
+    RuleGet(s, a) {
+        let path = a.rule(s)?;
+        Ok(match s.things.rule_get(&path, a.value(1))? {
+            rules::Got::Nil => Out::Nil,
+            rules::Got::Bool(b) => Out::Bool(b),
+            rules::Got::Value(v) => Out::Value(v),
+            rules::Got::Path(path) => {
+                let at = s.rule_paths.iter().position(|p| *p == path).unwrap_or_else(|| {
+                    s.rule_paths.push(path);
+                    s.rule_paths.len() - 1
+                });
+                Out::Handle(Handle::Rule(at))
+            }
+        })
+    }
+    RuleLen(s, a) {
+        let path = a.rule(s)?;
+        s.things.rule_len(&path).map(|n| Out::Whole(n as i64))
+    }
     EpochFind(s, a) {
         s.things.find_epoch(&a.text(1, "an epoch's name")?).map(|row| Out::Handle(Handle::Row(row)))
     }
@@ -657,6 +692,23 @@ ops! {
     ListRemove(s, a) {
         let (row, field) = a.list()?;
         s.things.list_change(row, field, a.number(1, "a list's value")?, false).map(|()| Out::Nil)
+    }
+    /// `ee.rules.combat.damage { minimum = 2 }`
+    RuleCall(s, a) {
+        let (path, m) = (a.rule(s)?, s.running().clone());
+        s.things.rule_change(&m, &path, a.value(1)).map(|()| Out::Nil)
+    }
+    RuleSet(s, a) {
+        let (path, m) = (a.rule(s)?, s.running().clone());
+        s.things.rule_set(&m, &path, a.value(1), a.value(2)).map(|()| Out::Nil)
+    }
+    RuleAppend(s, a) {
+        let (path, m) = (a.rule(s)?, s.running().clone());
+        s.things.rule_append(&m, &path, a.value(1)).map(|()| Out::Nil)
+    }
+    RuleRemove(s, a) {
+        let (path, m) = (a.rule(s)?, s.running().clone());
+        s.things.rule_remove(&m, &path, a.value(1)).map(|()| Out::Nil)
     }
     EpochAdd(s, a) {
         let (name, title) = (a.text(0, "an epoch's internal name")?, a.text(1, "an epoch's title")?);
@@ -835,16 +887,16 @@ impl Callback for KindGet {
     }
 }
 
-struct ListMember;
-impl Callback for ListMember {
+struct ListMember<Get, Append, Remove>(PhantomData<(Get, Append, Remove)>);
+impl<Get: Op, Append: Op, Remove: Op> Callback for ListMember<Get, Append, Remove> {
     fn invoke(l: Context<'_>) -> i32 {
-        for (name, f) in [(c"append", function::<ListAppend>()), (c"remove", function::<ListRemove>())] {
+        for (name, f) in [(c"append", function::<Append>()), (c"remove", function::<Remove>())] {
             if l.type_of(2) == LUA_TSTRING && l.str_eq(2, name) {
                 l.push_cfunction(f);
                 return 1;
             }
         }
-        Native::<ListGet>::invoke(l)
+        Native::<Get>::invoke(l)
     }
 }
 
@@ -953,7 +1005,7 @@ fn set_up(l: Context<'_>) {
     }
     let call = c"__call";
     let (get, set) = (c"__index", c"__newindex");
-    let metatables: [(&CStr, &[(&CStr, Function)]); 9] = [
+    let metatables: [(&CStr, &[(&CStr, Function)]); 10] = [
         (c"ee.kind", &[(call, function::<KindCall>()), (get, Function::new::<KindGet>())]),
         (
             c"ee.unmade",
@@ -962,7 +1014,20 @@ fn set_up(l: Context<'_>) {
         (c"ee.row", &[(call, function::<RowCall>()), (get, function::<RowGet>()), (set, function::<RowSet>())]),
         (
             c"ee.list",
-            &[(get, Function::new::<ListMember>()), (set, function::<ListSet>()), (c"__len", function::<ListLen>())],
+            &[
+                (get, Function::new::<ListMember<ListGet, ListAppend, ListRemove>>()),
+                (set, function::<ListSet>()),
+                (c"__len", function::<ListLen>()),
+            ],
+        ),
+        (
+            c"ee.rule",
+            &[
+                (call, function::<RuleCall>()),
+                (get, Function::new::<ListMember<RuleGet, RuleAppend, RuleRemove>>()),
+                (set, function::<RuleSet>()),
+                (c"__len", function::<RuleLen>()),
+            ],
         ),
         (c"ee.civilization", &[(c"tag", function::<CivilizationTagged>())]),
         (
@@ -1023,6 +1088,8 @@ fn set_up(l: Context<'_>) {
     set_function(l, c"has_civilization", function::<HasCivilization>());
     set_function(l, c"add_civilization", function::<AddCivilization>());
     set_function(l, c"leave_out_maps", function::<LeaveOutMaps>());
+    push_handle(l, Handle::Rule(0));
+    l.set_field(-2, c"rules");
     set_function(l, c"civilization_tag", function::<CivilizationTag>());
     set_function(l, c"trait", function::<Trait>());
     set_function(l, c"texture_layer", function::<TextureLayer>());
