@@ -35,7 +35,7 @@ impl VisibleTile {
     pub(super) fn for_owner(self, world: &crate::World, unit: impl crate::ids::UnitHandleKey) -> bool {
         use crate::units::{player::PlayerQuery, rec};
         let owner = rec::unit_in(world, unit).and_then(|u| u.rts.mPlayer);
-        self.read(world, owner.and_then(|id| world.player(id)).map(|player| player.handle()))
+        self.read(world, owner.and_then(|id| world.player_key(id)))
     }
 }
 
@@ -350,9 +350,7 @@ impl MapPass {
                     .map(|i| {
                         let player = match header {
                             Some(header) => header.of(w).player_handle(i).and_then(PlayerHandle::from_u64),
-                            None => crate::ids::PlayerId::from_index(i)
-                                .and_then(|id| w.player(id))
-                                .map(|player| player.handle()),
+                            None => crate::ids::PlayerId::from_index(i).and_then(|id| w.player_key(id)),
                         };
                         player_id(w, player)
                     })

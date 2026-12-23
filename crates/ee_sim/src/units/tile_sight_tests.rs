@@ -227,6 +227,9 @@ fn staged_owner_visibility_keeps_exploration_distinct_from_raw_tile_counts() {
     assert!(!sees_tile_in(&w, Some(player), [0, 0], false));
     assert!(!sees_tile_in(&w, Some(player), [-1, 0], true));
     assert!(!VisibleTile(None).read(&w, Some(player)));
+    // the save pass clears the staged player's explored mark
+    MapPass::PrepareSave.run(&mut w, None);
+    assert_eq!(w.map().unwrap().tile(0, 0).unwrap().visibility_words(), &[2]);
 }
 
 #[test]
