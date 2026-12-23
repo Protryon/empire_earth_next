@@ -1,0 +1,41 @@
+--- a/classic_lua/explore.lua
++++ b/classic_lua/explore.lua
+@@ -120,4 +120,31 @@
+ end
+
++-- Look through nearby unexplored land before sending a mounted scout
++-- across the map. Keep the normal explorer budget and fallback.
++local function survey(view, memory, ex, id, u)
++    if view.era < ERA.copper or view.era > ERA.bronze or not U.hire_for_jobs(memory)
++        or ai.class(u.type).domain ~= "land" then return false end
++    local tx, ty = R.town(view)
++    if not tx then return false end
++    local home = ai.tile(tx, ty)
++    local here = u.x and ai.tile(u.x, u.y)
++    if not here or not home or home.continent <= 0 or here.continent ~= home.continent then return false end
++    local skip = ex.last_goal and {ex.last_goal} or {}
++    local x, y
++    for _ = 1, 4 do
++        x, y = ai.unexplored(tx, ty, {land = home.continent, grid = 8, skip = skip})
++        if not x or (x - tx) * (x - tx) + (y - ty) * (y - ty) > 40 * 40 then return false end
++        if not R.danger_at(memory, x, y) and not R.enemy_near(x, y) then break end
++        skip[#skip + 1] = {x, y}
++        x = nil
++    end
++    if not x then return false end
++    if ai.move({id}, x, y, {forced = true}) ~= "ok" then return false end
++    ex.last_goal = {x, y}
++    print(string.format("classic_lua scout.survey id=%d class=%s from=%d,%d to=%d,%d",
++        id, u.type, u.x, u.y, x, y))
++    return true
++end
++
+ function M.step(view, memory)
+     local cp = memory.cp
+@@ -198,5 +225,5 @@
+                 ai.stance({id}, stance)
+             end
+-            ai.explore({id})
++            if not survey(view, memory, ex, id, u) then ai.explore({id}) end
+         end
+     end

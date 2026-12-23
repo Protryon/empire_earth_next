@@ -8,6 +8,18 @@ average, and checks whether each change did its intended job.
 The campaign starts with home defense, outgoing raids, repair
 crews, scouting for metal and Copper production.
 
+In the [historical rematches](CLASSIC_ROLL_RETESTS.md), all four
+early calls on 997 brought defeat forward. Skipping distant wall
+repairs under fire reduced the deaths linked to those trips from
+28 to two across eight pairs. We are checking the cost elsewhere
+and [following up on scout orders](CLASSIC_ROLL_DEVELOPMENT.md).
+
+On [16 fresh maps](CLASSIC_ROLL_COMPARISONS.md), changing the rolls
+reversed the sign of the hospital's economic effect on 13 maps.
+Hospital starts fell in 62 of 64 comparisons. The
+[army and scout experiments](CLASSIC_ROLL_STRATEGIES.md) reproduced
+early iron staffing on 1194 more reliably than the wins.
+
 ## How far can one roll move the result?
 
 On the same opening, advancing just P2’s random stream by zero
