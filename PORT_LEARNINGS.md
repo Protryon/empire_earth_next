@@ -49003,3 +49003,14 @@ first, its stack walk can fault again before ASan can resolve the original acces
 - **Seen:** `echo "$(date) tests exit $?"` after a failed `cargo test` printed 0.
 - **Why:** the shell runs `$(date)` first, and `$?` is then the exit code of `date`.
 - **Fix:** save it at once (`r=$?`), and read the test output's own `test result` lines as well.
+
+## State that moved to one thread still had readers on others: the mods' handlers (2026-12-23)
+
+- **Seen:** the interface step made the open editors a local of the UI thread. A mod's handler that asked for the
+  editor while the frame was drawn, or from the physics thread, found none and logged the wrong-thread line.
+- **Why:** the handlers run on three threads. A search for the callers of the state shows one function in
+  `ee_game::mods`, and nothing in it says which thread it runs on.
+- **Fix:** the other threads read the copy that the UI loop publishes (`editor/editor_open.rs`); the UI thread reads
+  the live editor. The copy goes when the editor goes.
+- **When state moves to a thread,** list the threads of every reader, the mods' handlers among them, and test from a
+  second thread. The test must fail with the plain read of the local.
