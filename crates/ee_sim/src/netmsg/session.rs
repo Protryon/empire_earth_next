@@ -543,6 +543,12 @@ pub fn connection_request<H: SessHost + ?Sized>(s: &mut Session<H>, slot: i64, c
             });
             break 'done;
         }
+        // A client asks again when the answer was lost. It is answered again, with the seat it has.
+        for i in 0..16i64 {
+            if i != index && i64::from(s.send_to(i)) == slot {
+                break 'done;
+            }
+        }
         s.h.respond(ConnectionReply {
             slot: slot as u8,
             error: CONNECTION_ACCEPTED as i32,
@@ -2038,6 +2044,19 @@ mod tests {
                 connection_request(&mut Session::new(&mut h, true), i64::from(slot), 0);
             }
             assert_eq!(h.slots[..3], [SLOT_SERVER, 7, SLOT_NONE], "{order:?}");
+        }
+    }
+
+    #[test]
+    fn a_client_that_asks_again_is_answered_with_the_seat_it_has() {
+        let mut h = script();
+        (h.version_match, h.multiplayer, h.slots) = (true, true, [SLOT_NONE; 16]);
+        for (name, answers) in [("Player 1", 1), ("Player 1", 2), ("Player 2", 2)] {
+            h.incoming.name = name.into();
+            connection_request(&mut Session::new(&mut h, true), 7, 0);
+            assert_eq!(h.slots[..4], [SLOT_NONE, 7, SLOT_NONE, SLOT_NONE], "{name}");
+            assert_eq!(h.responses.len(), answers, "{name}");
+            assert!(h.responses.iter().all(|r| (r.error, r.lobby_slot) == (CONNECTION_ACCEPTED as i32, 1)));
         }
     }
 
