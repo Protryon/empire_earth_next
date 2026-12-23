@@ -896,6 +896,8 @@ mod tests {
         inputs: Mutex<Vec<(u8, u8)>>,
         /// What the server did not take, the same.
         refused: Mutex<Vec<(u8, u8)>>,
+        /// The requests to join that the game answers: the sender of each.
+        requests: Mutex<Vec<u8>>,
     }
 
     impl ServerServices for Arc<Received> {
@@ -956,7 +958,11 @@ mod tests {
             false
         }
         fn report_laggers(&self, _: &[u8], _: bool) {}
-        fn process_system_message(&self, _: Msg) {}
+        fn process_system_message(&self, m: Msg) {
+            if self.msg_type(m) == MSG_CLIENT_CONNECTION_REQUEST {
+                self.requests.lock().unwrap().push(self.msg_slot(m));
+            }
+        }
     }
 
     const ORDER: u8 = 0x4d;
@@ -1073,6 +1079,27 @@ mod tests {
         second(&[0, ORDER, 0xff, 1]);
         order();
         assert_eq!(hosted.wait(5, 2)[0][3..], [(ORDER, 0); 2]);
+        hosted.stop();
+    }
+
+    /// A client asks again while its answer is late.
+    #[test]
+    fn a_second_request_to_join_changes_nothing() {
+        let hosted = Hosted::new();
+        let send = hosted.client();
+        let requests = |inputs| {
+            send(&[0, ORDER, 0xff, 0]);
+            hosted.wait(inputs, 0);
+            hosted.received.requests.lock().unwrap().clone()
+        };
+        send(&[0, MSG_CLIENT_CONNECTION_REQUEST, 0xff, 0xff]);
+        assert_eq!(requests(1), [0]);
+        send(&[0, MSG_CLIENT_CONNECTION_REQUEST, 0xff, 0xff]);
+        assert_eq!(requests(2), [0]);
+        // the game did not take the first one
+        assert_eq!(hosted.server.unregister_slot(0), Ok(()));
+        send(&[0, MSG_CLIENT_CONNECTION_REQUEST, 0xff, 0xff]);
+        assert_eq!(requests(3), [0, 0]);
         hosted.stop();
     }
 
