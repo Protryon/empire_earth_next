@@ -43,73 +43,6 @@ use crate::editor::editor_tscreen::TriggerPlayer;
 use crate::editor::editor_tsubs::TriggerSubScreen;
 use crate::editor::scenario_editor::ScenarioEvent;
 
-// Toolkit control IDs on `EESETriggerScreen` and its five sub-screens (`editor_tscreen.rs`, `editor_trigger.rs`,
-// `editor_subscreens.rs`, `editor_conditions.rs`, `editor_object.rs`, `editor_area.rs`).
-pub const CTL_HIDE_UI_CHECKBOX: u32 = crate::editor::editor_form::HIDE_UI;
-pub const CTL_NAME_EDIT: u32 = 0x7db;
-pub const CTL_TEXT_EDIT: u32 = 0x963;
-
-// Trigger sub-screen controls (`editor_trigger.rs`, group 9)
-pub const CTL_TRIGGER_COND_NOT: [u32; 2] = [0x9cc, 0x9cd];
-pub const CTL_TRIGGER_COND_COMBO: [u32; 2] = [0x9ce, 0x9cf];
-pub const CTL_TRIGGER_COND_OP: [u32; 2] = [0x9d0, 0x9d1];
-pub const CTL_TRIGGER_EFF_DELAY: [u32; 2] = [0x9d2, 0x9d3];
-pub const CTL_TRIGGER_EFF_COMBO: [u32; 2] = [0x9d4, 0x9d5];
-pub const CTL_TRIGGER_EFF_OP: [u32; 2] = [0x9d6, 0x9d7];
-/// The two conditions' remove buttons, then the two effects'.
-pub const CTL_TRIGGER_REMOVE: [u32; 4] = [0x9d8, 0x9d9, 0x9da, 0x9db];
-pub const CTL_TRIGGER_IS_ON: u32 = 0x9e0;
-pub const CTL_TRIGGER_TIMER: u32 = 0x9e1;
-pub const CTL_TRIGGER_DURATION: u32 = 0x9e2;
-pub const CTL_TRIGGER_LOOPING: u32 = 0x9e3;
-pub const CTL_TRIGGER_CINEMATIC: u32 = 0x9e8;
-pub const CTL_TRIGGER_COND_PREV: u32 = 0x9dc;
-pub const CTL_TRIGGER_COND_NEXT: u32 = 0x9dd;
-pub const CTL_TRIGGER_EFF_PREV: u32 = 0x9de;
-pub const CTL_TRIGGER_EFF_NEXT: u32 = 0x9df;
-
-// Condition & Effect type combo boxes and parameter controls (`editor_subscreens.rs`, groups 12 & 13)
-pub const CTL_CONDITION_TYPE_COMBO: u32 = 0x8fd;
-pub const CTL_CONDITION_NUM_EDIT: u32 = 0x910;
-pub const CTL_CONDITION_NUM_EDIT_1: u32 = 0x911;
-pub const CTL_CONDITION_CHAT_EDIT: u32 = 0x915;
-pub const CTL_CONDITION_USE_AMOUNT: u32 = 0x91a;
-pub const CTL_CONDITION_USE_ATTR: u32 = 0x91b;
-pub const CTL_CONDITION_CHECK_0: u32 = 0x924;
-pub const CTL_CONDITION_CHECK_1: u32 = 0x925;
-pub const CTL_CONDITION_CHECK_2: u32 = 0x926;
-pub const CTL_CONDITION_PLAYER_COMBO: u32 = 0x92e;
-pub const CTL_CONDITION_PLAYER2_COMBO: u32 = 0x92f;
-pub const CTL_CONDITION_COMBO_0: u32 = 0x933;
-pub const CTL_CONDITION_COMBO_1: u32 = 0x934;
-pub const CTL_CONDITION_COMBO_2: u32 = 0x935;
-pub const CTL_CONDITION_SCEN_COMBO: u32 = 0x936;
-pub const CTL_CONDITION_HOUR_SLIDER: u32 = 0x942;
-pub const CTL_EFFECT_TYPE_COMBO: u32 = 0x961;
-pub const CTL_EFFECT_NUM_EDIT: u32 = 0x979;
-pub const CTL_EFFECT_AREA_RADIO: u32 = 0x988;
-pub const CTL_EFFECT_PLAYER_COMBO: u32 = 0x992;
-pub const CTL_EFFECT_ACTION_COMBO: u32 = 0x997;
-pub const CTL_EFFECT_CHOICE: u32 = 0x99b;
-pub const CTL_EFFECT_SCEN_COMBO: u32 = 0x99d;
-pub const CTL_EFFECT_CHECK_0: u32 = 0x9b5;
-
-// Object & Area controls (`editor_object.rs` & `editor_area.rs`, groups 10 & 11)
-pub const CTL_OBJECT_UNITS_RADIO: u32 = 0x834;
-pub const CTL_OBJECT_SPEC_RADIO: u32 = 0x835;
-pub const CTL_OBJECT_UNIT_LIST: u32 = 0x836;
-pub const CTL_OBJECT_MIN_EDIT: u32 = 0x837;
-pub const CTL_OBJECT_OWNER_COMBO: u32 = 0x841;
-pub const CTL_OBJECT_FAMILY: u32 = 0x842;
-pub const CTL_OBJECT_CLASS: u32 = 0x843;
-pub const CTL_OBJECT_NEAR_MODE: u32 = 0x849;
-pub const CTL_OBJECT_NEAR_OBJECT: u32 = 0x854;
-pub const CTL_OBJECT_ATTR_MIN: u32 = 0x84d;
-pub const CTL_OBJECT_ATTR_MAX: u32 = 0x84c;
-pub const CTL_OBJECT_PARENT: u32 = 0x859;
-pub const CTL_AREA_MODE_COMBO: u32 = 0x898;
-
-/// "Filter...", the effect palette's search box. `ee_base::string_ids` has no name for it.
 const IDS_FILTER: u32 = 33176;
 
 // Fractional layout rectangles (1024 x 768 design).
@@ -291,7 +224,67 @@ impl EntryToolbarOp {
     }
 }
 
-/// Visual kind of a live toolkit detail control in the trigger editor's lower section.
+/// A slider of the trigger pages.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TriggerSlider {
+    /// The hour a condition waits for.
+    Hour,
+    Effect(usize),
+}
+
+/// What a control of the trigger pages shows, edits or does. Rows of one kind are numbered from zero.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TriggerField {
+    /// Text that takes no input.
+    Caption,
+    // every page
+    Name,
+    Description,
+    // the trigger page
+    Flag(TriggerFlag),
+    Duration,
+    Negated(usize),
+    Delay(usize),
+    Clause(ClauseRow),
+    Operator(ClauseRow),
+    Statement(StatementAction),
+    // the condition page
+    ConditionType,
+    ConditionPlayer(TriggerPlayer),
+    ConditionChoice(usize),
+    ConditionTrigger,
+    ConditionCheck(usize),
+    ConditionNumber(usize),
+    /// Whether the condition compares with another player's attribute instead of an amount.
+    ComparePlayers(bool),
+    Chat,
+    // the effect page
+    EffectType,
+    EffectPlayer(TriggerPlayer),
+    EffectChoice(usize),
+    EffectTarget(usize),
+    EffectCheck(usize),
+    EffectRadio(usize),
+    EffectAmount,
+    EffectText(EffectText),
+    /// The military group's objects: the available ones, then the added ones.
+    Military(usize),
+    Slider(TriggerSlider),
+    // the object page
+    ObjectMode(ObjectMode),
+    ObjectUnits,
+    ObjectNumber(ObjectNumber),
+    ObjectPlayer(ObjectPlayer),
+    ObjectCategory(ObjectCategory),
+    ObjectReference(ObjectReference),
+    ObjectChoice(ObjectChoice),
+    ObjectFilter(ObjectFilter),
+    ObjectFlag(ObjectFlag),
+    // the area page
+    AreaMode,
+}
+
+/// How a detail control in the trigger editor's lower section looks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DetailControlKind {
     Label,
@@ -307,10 +300,10 @@ pub enum DetailControlKind {
     List,
 }
 
-/// Snapshot of one visible toolkit control on the active trigger sub-screen (exact 1024x768 design geometry).
+/// One visible control of the active trigger page (exact 1024x768 design geometry).
 #[derive(Clone, Debug, PartialEq)]
 pub struct DetailControl {
-    pub id: u32,
+    pub field: TriggerField,
     pub kind: DetailControlKind,
     /// `[left, top, right, bottom]` in 1024x768 design coordinates.
     pub rect: [f32; 4],
@@ -321,6 +314,28 @@ pub struct DetailControl {
     pub selected: Option<usize>,
     /// A slider's thumb (the toolkit's thumb rectangle: left, top, right, bottom).
     pub thumb: Option<[i32; 4]>,
+}
+
+impl DetailControl {
+    fn new(field: TriggerField, kind: DetailControlKind, rect: [f32; 4], text: String) -> Self {
+        Self {
+            field,
+            kind,
+            rect,
+            text,
+            checked: false,
+            centered: false,
+            lines: Vec::new(),
+            selected: None,
+            thumb: None,
+        }
+    }
+
+    /// A drop-down list with the picked line's text.
+    fn combo(field: TriggerField, rect: [f32; 4], lines: Vec<String>, selected: Option<usize>) -> Self {
+        let text = selected.and_then(|line| lines.get(line)).cloned().unwrap_or_default();
+        Self { lines, selected, ..Self::new(field, DetailControlKind::Combo, rect, text) }
+    }
 }
 
 /// Read-only host interface for populating an [`EditorTriggersScreen`] [`Snapshot`] without `with_world_mut`.
@@ -542,21 +557,12 @@ impl Snapshot {
         let object_mode = host.object_mode();
         let object_select_on_map = object_mode.unwrap_or_default() == ObjectMode::Map;
         if active_sub == TriggerSubScreen::Objects && has_sel && object_mode.is_some() {
-            for (id, i, y) in [(CTL_OBJECT_UNITS_RADIO, 0, 504.0), (CTL_OBJECT_SPEC_RADIO, 1, 524.0)] {
-                detail_controls.insert(
-                    i,
-                    DetailControl {
-                        id,
-                        kind: DetailControlKind::Radio,
-                        rect: [329.0, y, 528.0, y + 19.0],
-                        text: object_mode_labels[i].clone(),
-                        checked: object_select_on_map == (i == 0),
-                        centered: false,
-                        lines: Vec::new(),
-                        selected: None,
-                        thumb: None,
-                    },
-                );
+            for (i, mode, y) in [(0, ObjectMode::Map, 504.0), (1, ObjectMode::Specification, 524.0)] {
+                let rect = [329.0, y, 528.0, y + 19.0];
+                let text = object_mode_labels[i].clone();
+                let radio = DetailControl::new(TriggerField::ObjectMode(mode), DetailControlKind::Radio, rect, text);
+                let checked = object_mode.unwrap_or_default() == mode;
+                detail_controls.insert(i, DetailControl { checked, ..radio });
             }
         }
         if active_sub == TriggerSubScreen::Objects && has_sel {
@@ -574,16 +580,11 @@ impl Snapshot {
         if active_sub == TriggerSubScreen::Conditions && has_sel {
             for (index, caption) in draft.condition_captions.items.iter().enumerate() {
                 if caption.visible {
+                    let text = caption.text(draft.hour.value(), |id| tr(host, id));
+                    let rect = caption.rect.map(|v| v as f32);
                     detail_controls.push(DetailControl {
-                        id: 0x906 + index as u32,
-                        kind: DetailControlKind::Label,
-                        rect: caption.rect.map(|v| v as f32),
-                        text: caption.text(draft.hour.value(), |id| tr(host, id)),
-                        checked: false,
                         centered: index == 2,
-                        lines: Vec::new(),
-                        selected: None,
-                        thumb: None,
+                        ..DetailControl::new(TriggerField::Caption, DetailControlKind::Label, rect, text)
                     });
                 }
             }
@@ -595,51 +596,25 @@ impl Snapshot {
                 ConditionKind::PlayerDiplomacy => &[[4.0, 666.0, 153.0, 685.0], [163.0, 666.0, 312.0, 685.0]],
                 _ => &[],
             };
-            for (index, &rect) in player_rects.iter().enumerate() {
-                let selected = draft.condition_players.lines[index].map(|v| v as usize);
+            for (role, &rect) in [TriggerPlayer::Primary, TriggerPlayer::Other].into_iter().zip(player_rects) {
+                let selected = draft.condition_players.lines[role as usize].map(|v| v as usize);
                 let lines = player_labels(host, draft.condition_players.list());
-                let text = selected.and_then(|i| lines.get(i)).cloned().unwrap_or_default();
-                detail_controls.push(DetailControl {
-                    id: CTL_CONDITION_PLAYER_COMBO + index as u32,
-                    kind: DetailControlKind::Combo,
-                    rect,
-                    text,
-                    checked: false,
-                    centered: false,
-                    lines,
-                    selected,
-                    thumb: None,
-                });
+                detail_controls.push(DetailControl::combo(TriggerField::ConditionPlayer(role), rect, lines, selected));
             }
-            for (index, choice) in draft.choices.iter().enumerate() {
-                if !choice.visible {
-                    continue;
-                }
-                let text = choice.selected.and_then(|i| choice.lines.get(i)).cloned().unwrap_or_default();
-                detail_controls.push(DetailControl {
-                    id: CTL_CONDITION_COMBO_0 + index as u32,
-                    kind: DetailControlKind::Combo,
-                    rect: choice.rect.map(|v| v as f32),
-                    text,
-                    checked: false,
-                    centered: false,
-                    lines: choice.lines.to_vec(),
-                    selected: choice.selected,
-                    thumb: None,
-                });
+            for (index, choice) in draft.choices.iter().enumerate().filter(|(_, choice)| choice.visible) {
+                detail_controls.push(DetailControl::combo(
+                    TriggerField::ConditionChoice(index),
+                    choice.rect.map(|v| v as f32),
+                    choice.lines.to_vec(),
+                    choice.selected,
+                ));
             }
             if condition_type == ConditionKind::TriggerAttribute {
                 let target = &draft.condition_trigger;
+                let rect = [14.0, 666.0, 304.0, 684.0];
                 detail_controls.push(DetailControl {
-                    id: CTL_CONDITION_SCEN_COMBO,
-                    kind: DetailControlKind::Combo,
-                    rect: [14.0, 666.0, 304.0, 684.0],
                     text: String::from_utf8_lossy(target.name()).into_owned(),
-                    checked: false,
-                    centered: false,
-                    lines: target.lines(),
-                    selected: target.selected,
-                    thumb: None,
+                    ..DetailControl::combo(TriggerField::ConditionTrigger, rect, target.lines(), target.selected)
                 });
             }
             let checks: &[(u32, f32, f32, f32)] = match condition_type {
@@ -654,83 +629,48 @@ impl Snapshot {
                 _ => &[],
             };
             for (index, &(label, x, y, width)) in checks.iter().enumerate() {
+                let rect = [x, y, x + width - 1.0, y + 19.0];
+                let field = TriggerField::ConditionCheck(index);
                 detail_controls.push(DetailControl {
-                    id: CTL_CONDITION_CHECK_0 + index as u32,
-                    kind: DetailControlKind::Check,
-                    rect: [x, y, x + width - 1.0, y + 19.0],
-                    text: tr(host, label),
                     checked: draft.condition_checks[index],
-                    centered: false,
-                    lines: Vec::new(),
-                    selected: None,
-                    thumb: None,
+                    ..DetailControl::new(field, DetailControlKind::Check, rect, tr(host, label))
                 });
             }
             if condition_type == ConditionKind::GameAttribute && draft.condition_checks[2] {
+                let rect = [493.0, 668.0, 592.0, 687.0];
+                let field = TriggerField::Slider(TriggerSlider::Hour);
                 detail_controls.push(DetailControl {
-                    id: CTL_CONDITION_HOUR_SLIDER,
-                    kind: DetailControlKind::Slider,
-                    rect: [493.0, 668.0, 592.0, 687.0],
-                    text: String::new(),
-                    checked: false,
-                    centered: false,
-                    lines: Vec::new(),
-                    selected: None,
                     thumb: Some(draft.hour.thumb()),
+                    ..DetailControl::new(field, DetailControlKind::Slider, rect, String::new())
                 });
             }
             if condition_type == ConditionKind::PlayerAttribute {
-                for (id, label, y, checked) in [
-                    (CTL_CONDITION_USE_AMOUNT, string_ids::IDS_USE_AMOUNT, 646.0, !draft.compare_player_attribute),
-                    (
-                        CTL_CONDITION_USE_ATTR,
-                        string_ids::IDS_USE_PLAYER_ATTRIBUTE,
-                        670.0,
-                        draft.compare_player_attribute,
-                    ),
-                ] {
+                for (compare, label, y) in
+                    [(false, string_ids::IDS_USE_AMOUNT, 646.0), (true, string_ids::IDS_USE_PLAYER_ATTRIBUTE, 670.0)]
+                {
+                    let rect = [352.0, y, 501.0, y + 19.0];
+                    let field = TriggerField::ComparePlayers(compare);
                     detail_controls.push(DetailControl {
-                        id,
-                        kind: DetailControlKind::Radio,
-                        rect: [352.0, y, 501.0, y + 19.0],
-                        text: tr(host, label),
-                        checked,
-                        centered: false,
-                        lines: Vec::new(),
-                        selected: None,
-                        thumb: None,
+                        checked: draft.compare_player_attribute == compare,
+                        ..DetailControl::new(field, DetailControlKind::Radio, rect, tr(host, label))
                     });
                 }
             }
-            let mut field = |id, rect, text| {
-                detail_controls.push(DetailControl {
-                    id,
-                    kind: DetailControlKind::Edit,
-                    rect,
-                    text,
-                    checked: false,
-                    centered: false,
-                    lines: Vec::new(),
-                    selected: None,
-                    thumb: None,
-                })
+            let mut edit = |field, rect, text| {
+                detail_controls.push(DetailControl::new(field, DetailControlKind::Edit, rect, text));
             };
+            let number = |index: usize| draft.condition_numbers[index].to_string();
             match condition_type {
-                ConditionKind::ChatContains => field(
-                    CTL_CONDITION_CHAT_EDIT,
-                    [14.0, 641.0, 304.0, 661.0],
-                    String::from_utf8_lossy(&draft.chat).into_owned(),
-                ),
+                ConditionKind::ChatContains => {
+                    let chat = String::from_utf8_lossy(&draft.chat).into_owned();
+                    edit(TriggerField::Chat, [14.0, 641.0, 304.0, 661.0], chat);
+                }
                 ConditionKind::PlayerAttribute if !draft.compare_player_attribute => {
-                    field(CTL_CONDITION_NUM_EDIT, [506.0, 646.0, 565.0, 665.0], draft.condition_numbers[0].to_string());
+                    edit(TriggerField::ConditionNumber(0), [506.0, 646.0, 565.0, 665.0], number(0));
                 }
                 ConditionKind::GameAttribute if draft.condition_checks[1] => {
-                    field(CTL_CONDITION_NUM_EDIT, [264.0, 691.0, 323.0, 710.0], draft.condition_numbers[0].to_string());
-                    field(
-                        CTL_CONDITION_NUM_EDIT_1,
-                        [334.0, 691.0, 393.0, 710.0],
-                        draft.condition_numbers[1].to_string(),
-                    );
+                    edit(TriggerField::ConditionNumber(0), [264.0, 691.0, 323.0, 710.0], number(0));
+                    edit(TriggerField::ConditionNumber(1), [334.0, 691.0, 393.0, 710.0], number(1));
                 }
                 _ => {}
             }
@@ -750,144 +690,90 @@ impl Snapshot {
             .collect();
         let selected_action = actions.selected;
         if active_sub == TriggerSubScreen::Effects && has_sel && draft.effect_amount.visible {
-            detail_controls.push(DetailControl {
-                id: CTL_EFFECT_NUM_EDIT,
-                kind: DetailControlKind::Edit,
-                rect: draft.effect_amount.rect(),
-                text: draft.effect_amount.text.to_string(),
-                checked: false,
-                centered: false,
-                lines: Vec::new(),
-                selected: None,
-                thumb: None,
-            });
+            let amount = &draft.effect_amount;
+            detail_controls.push(DetailControl::new(
+                TriggerField::EffectAmount,
+                DetailControlKind::Edit,
+                amount.rect(),
+                amount.text.to_string(),
+            ));
         }
         if active_sub == TriggerSubScreen::Effects && has_sel {
-            for (index, caption) in draft.effect_captions.iter().enumerate() {
-                if caption.visible {
-                    detail_controls.push(DetailControl {
-                        id: 0x96a + index as u32,
-                        kind: if caption.alignment == Some(ee_render::gestate::TextAlignment::Right) {
-                            DetailControlKind::RightLabel
-                        } else {
-                            DetailControlKind::Label
-                        },
-                        rect: caption.rect.map(|v| v as f32),
-                        text: String::from_utf8_lossy(&caption.text).into_owned(),
-                        centered: caption.alignment == Some(ee_render::gestate::TextAlignment::Center),
-                        checked: false,
-                        selected: None,
-                        lines: Vec::new(),
-                        thumb: None,
-                    });
-                }
+            for caption in draft.effect_captions.iter().filter(|caption| caption.visible) {
+                let kind = if caption.alignment == Some(ee_render::gestate::TextAlignment::Right) {
+                    DetailControlKind::RightLabel
+                } else {
+                    DetailControlKind::Label
+                };
+                let text = String::from_utf8_lossy(&caption.text).into_owned();
+                detail_controls.push(DetailControl {
+                    centered: caption.alignment == Some(ee_render::gestate::TextAlignment::Center),
+                    ..DetailControl::new(TriggerField::Caption, kind, caption.rect.map(|v| v as f32), text)
+                });
             }
             if draft.military.visible {
-                use crate::editor::editor_tscreen::military::{FIRST, RECTS};
-                for (index, rect) in RECTS.into_iter().enumerate() {
+                for (side, rect) in crate::editor::editor_tscreen::military::RECTS.into_iter().enumerate() {
+                    let field = TriggerField::Military(side);
                     detail_controls.push(DetailControl {
-                        id: FIRST + index as u32,
-                        kind: DetailControlKind::List,
-                        rect,
-                        text: String::new(),
-                        checked: false,
-                        centered: false,
-                        lines: draft.military.lines(index),
-                        selected: None,
-                        thumb: None,
+                        lines: draft.military.lines(side),
+                        ..DetailControl::new(field, DetailControlKind::List, rect, String::new())
                     });
                 }
             }
-            for (index, slider) in draft.effect_sliders.iter().enumerate() {
-                if slider.visible {
-                    detail_controls.push(DetailControl {
-                        id: crate::editor::editor_tscreen::sliders::FIRST + index as u32,
-                        kind: DetailControlKind::Slider,
-                        rect: slider.track.rect.map(|n| n as f32),
-                        text: String::new(),
-                        checked: false,
-                        centered: false,
-                        lines: Vec::new(),
-                        selected: None,
-                        thumb: Some(slider.track.thumb()),
-                    });
-                }
-            }
-            for (index, field) in draft.effect_radios.iter().enumerate() {
-                if field.visible {
-                    detail_controls.push(DetailControl {
-                        id: CTL_EFFECT_AREA_RADIO + index as u32,
-                        kind: DetailControlKind::Radio,
-                        rect: field.bounds.map(|v| v as f32),
-                        text: tr(host, field.label),
-                        checked: field.checked,
-                        centered: false,
-                        lines: Vec::new(),
-                        selected: None,
-                        thumb: None,
-                    });
-                }
-            }
-            for (index, field) in draft.effect_checks.iter().enumerate() {
-                let Some(rect) = field.bounds else { continue };
+            for (index, slider) in draft.effect_sliders.iter().enumerate().filter(|(_, slider)| slider.visible) {
+                let field = TriggerField::Slider(TriggerSlider::Effect(index));
+                let rect = slider.track.rect.map(|n| n as f32);
                 detail_controls.push(DetailControl {
-                    id: CTL_EFFECT_CHECK_0 + index as u32,
-                    kind: DetailControlKind::Check,
-                    rect: rect.map(|v| v as f32),
-                    text: field.label.map(|id| tr(host, id)).unwrap_or_default(),
-                    checked: field.checked,
-                    centered: false,
-                    lines: Vec::new(),
-                    selected: None,
-                    thumb: None,
+                    thumb: Some(slider.track.thumb()),
+                    ..DetailControl::new(field, DetailControlKind::Slider, rect, String::new())
+                });
+            }
+            for (index, radio) in draft.effect_radios.iter().enumerate().filter(|(_, radio)| radio.visible) {
+                let (field, rect) = (TriggerField::EffectRadio(index), radio.bounds.map(|v| v as f32));
+                detail_controls.push(DetailControl {
+                    checked: radio.checked,
+                    ..DetailControl::new(field, DetailControlKind::Radio, rect, tr(host, radio.label))
+                });
+            }
+            for (index, check) in draft.effect_checks.iter().enumerate() {
+                let Some(rect) = check.bounds else { continue };
+                let text = check.label.map(|id| tr(host, id)).unwrap_or_default();
+                let (field, rect) = (TriggerField::EffectCheck(index), rect.map(|v| v as f32));
+                detail_controls.push(DetailControl {
+                    checked: check.checked,
+                    ..DetailControl::new(field, DetailControlKind::Check, rect, text)
                 });
             }
             for field in EffectText::ALL {
                 let edit = &draft.effect_text[field as usize];
                 if edit.visible {
-                    detail_controls.push(DetailControl {
-                        id: field.id(),
-                        kind: DetailControlKind::Edit,
-                        rect: edit.rect.map(|v| v as f32),
-                        text: String::from_utf8_lossy(&edit.text).into_owned(),
-                        checked: false,
-                        centered: false,
-                        lines: Vec::new(),
-                        selected: None,
-                        thumb: None,
-                    });
+                    detail_controls.push(DetailControl::new(
+                        TriggerField::EffectText(field),
+                        DetailControlKind::Edit,
+                        edit.rect.map(|v| v as f32),
+                        String::from_utf8_lossy(&edit.text).into_owned(),
+                    ));
                 }
             }
-            for (id, choice) in
-                (CTL_EFFECT_ACTION_COMBO..).zip(draft.effect_choices.iter().chain(draft.effect_targets.choices.iter()))
-            {
+            let choices = (0..).map(TriggerField::EffectChoice).zip(&draft.effect_choices);
+            let targets = (0..).map(TriggerField::EffectTarget).zip(&draft.effect_targets.choices);
+            for (field, choice) in choices.chain(targets) {
                 let Some(rect) = choice.bounds else { continue };
+                let lines = choice.lines.iter().map(|v| String::from_utf8_lossy(v).into_owned()).collect();
+                let selected = choice.selected.map(|v| v as usize);
                 detail_controls.push(DetailControl {
-                    id,
-                    kind: DetailControlKind::Combo,
-                    rect: rect.map(|v| v as f32),
                     text: String::from_utf8_lossy(choice.text()).into_owned(),
-                    checked: false,
-                    centered: false,
-                    lines: choice.lines.iter().map(|v| String::from_utf8_lossy(v).into_owned()).collect(),
-                    selected: choice.selected.map(|v| v as usize),
-                    thumb: None,
+                    ..DetailControl::combo(field, rect.map(|v| v as f32), lines, selected)
                 });
             }
-            for (index, picker) in draft.effect_players.iter().enumerate().filter(|(_, picker)| picker.visible) {
-                let selected = picker.line.map(|v| v as usize);
-                let lines = player_labels(host, picker.list());
-                detail_controls.push(DetailControl {
-                    id: CTL_EFFECT_PLAYER_COMBO + index as u32,
-                    kind: DetailControlKind::Combo,
-                    rect: picker.rect(),
-                    text: selected.and_then(|i| lines.get(i)).cloned().unwrap_or_default(),
-                    checked: false,
-                    centered: false,
-                    lines,
-                    selected,
-                    thumb: None,
-                });
+            for (role, picker) in [TriggerPlayer::Primary, TriggerPlayer::Other].into_iter().zip(&draft.effect_players)
+            {
+                if picker.visible {
+                    let lines = player_labels(host, picker.list());
+                    let selected = picker.line.map(|v| v as usize);
+                    let field = TriggerField::EffectPlayer(role);
+                    detail_controls.push(DetailControl::combo(field, picker.rect(), lines, selected));
+                }
             }
         }
         let effect_props = read_effect_props(host, effect_type, &draft);
@@ -975,31 +861,22 @@ impl Snapshot {
     }
 }
 
-fn object_combo_key(id: u32) -> Option<&'static str> {
-    match id {
-        CTL_OBJECT_OWNER_COMBO => Some("et_obj_owner"),
-        0x84f => Some("et_obj_visible_player"),
-        0x853 => Some("et_obj_selected_player"),
-        CTL_OBJECT_FAMILY => Some("et_obj_family"),
-        CTL_OBJECT_CLASS => Some("et_obj_class"),
-        CTL_OBJECT_PARENT => Some("et_obj_parent"),
-        0x847 => Some("et_obj_area_name"),
-        CTL_OBJECT_NEAR_OBJECT => Some("et_obj_near_name"),
-        CTL_OBJECT_NEAR_MODE => Some("et_obj_proximity"),
-        0x84b => Some("et_obj_attribute_kind"),
-        0x851 => Some("et_obj_action"),
-        _ => None,
-    }
-}
-
-fn object_number(id: u32) -> Option<ObjectNumber> {
-    match id {
-        CTL_OBJECT_MIN_EDIT => Some(ObjectNumber::Minimum),
-        0x838 => Some(ObjectNumber::Maximum),
-        CTL_OBJECT_ATTR_MIN => Some(ObjectNumber::AttributeMin),
-        CTL_OBJECT_ATTR_MAX => Some(ObjectNumber::AttributeMax),
-        _ => None,
-    }
+/// An object page combo box as the live tests know it.
+fn object_combo_key(field: TriggerField) -> Option<&'static str> {
+    Some(match field {
+        TriggerField::ObjectPlayer(ObjectPlayer::Owner) => "et_obj_owner",
+        TriggerField::ObjectPlayer(ObjectPlayer::VisibleBy) => "et_obj_visible_player",
+        TriggerField::ObjectPlayer(ObjectPlayer::SelectedBy) => "et_obj_selected_player",
+        TriggerField::ObjectCategory(ObjectCategory::Family) => "et_obj_family",
+        TriggerField::ObjectCategory(ObjectCategory::Class) => "et_obj_class",
+        TriggerField::ObjectReference(ObjectReference::Parent) => "et_obj_parent",
+        TriggerField::ObjectReference(ObjectReference::Area) => "et_obj_area_name",
+        TriggerField::ObjectReference(ObjectReference::Near) => "et_obj_near_name",
+        TriggerField::ObjectChoice(ObjectChoice::Proximity) => "et_obj_proximity",
+        TriggerField::ObjectChoice(ObjectChoice::Attribute) => "et_obj_attribute_kind",
+        TriggerField::ObjectChoice(ObjectChoice::State) => "et_obj_action",
+        _ => return None,
+    })
 }
 
 fn object_players(host: &mut impl EditorTriggersHost, fields: &ObjectFields, role: ObjectPlayer) -> Vec<String> {
@@ -1022,111 +899,62 @@ fn append_object_fields(
     let has_attr = fields.filters[ObjectFilter::Attribute as usize] != FilterState::Off;
     let font = if fields.font_height == 0 { 16.0 } else { fields.font_height as f32 };
     if on_map {
+        let rect = [589.0, 458.0 + font, 788.0, 571.0 + 2.0 * font];
         controls.push(DetailControl {
-            id: CTL_OBJECT_UNIT_LIST,
-            kind: K::List,
-            rect: [589.0, 458.0 + font, 788.0, 571.0 + 2.0 * font],
-            text: String::new(),
-            checked: false,
-            centered: false,
             lines: fields.unit_labels.to_vec(),
             selected: fields.unit_line,
-            thumb: None,
+            ..DetailControl::new(TriggerField::ObjectUnits, K::List, rect, String::new())
         });
     }
-    let mut dropdown = |lines: Vec<String>, id, rect, value: Option<u32>| {
-        let selected = value.map(|line| line as usize);
-        controls.push(DetailControl {
-            id,
-            kind: K::Combo,
-            rect,
-            text: selected.and_then(|line| lines.get(line)).cloned().unwrap_or_default(),
-            checked: false,
-            centered: false,
-            lines,
-            selected,
-            thumb: None,
-        });
+    let mut dropdown = |field, lines: Vec<String>, rect, value: Option<u32>| {
+        controls.push(DetailControl::combo(field, rect, lines, value.map(|line| line as usize)));
     };
-    for (role, id, x, y, width, shown) in [
-        (ObjectPlayer::Owner, CTL_OBJECT_OWNER_COMBO, 589.0, 458.0 + font, 200.0, !on_map),
-        (
-            ObjectPlayer::VisibleBy,
-            0x84f,
-            508.0,
-            616.0,
-            150.0,
-            fields.filters[ObjectFilter::VisibleBy as usize] != FilterState::Off,
-        ),
-        (
-            ObjectPlayer::SelectedBy,
-            0x853,
-            508.0,
-            688.0,
-            150.0,
-            fields.filters[ObjectFilter::SelectedBy as usize] != FilterState::Off,
-        ),
+    let filtered = |filter: ObjectFilter| fields.filters[filter as usize] != FilterState::Off;
+    for (role, x, y, width, shown) in [
+        (ObjectPlayer::Owner, 589.0, 458.0 + font, 200.0, !on_map),
+        (ObjectPlayer::VisibleBy, 508.0, 616.0, 150.0, filtered(ObjectFilter::VisibleBy)),
+        (ObjectPlayer::SelectedBy, 508.0, 688.0, 150.0, filtered(ObjectFilter::SelectedBy)),
     ] {
         if shown {
-            dropdown(
-                object_players(host, fields, role),
-                id,
-                [x, y, x + width - 1.0, y + 19.0],
-                fields.player_lines[role as usize],
-            );
+            let rect = [x, y, x + width - 1.0, y + 19.0];
+            let lines = object_players(host, fields, role);
+            dropdown(TriggerField::ObjectPlayer(role), lines, rect, fields.player_lines[role as usize]);
         }
     }
     if !on_map {
-        for (id, list, y) in [
-            (CTL_OBJECT_FAMILY, &fields.families, 480.0 + 2.0 * font),
-            (CTL_OBJECT_CLASS, &fields.classes, 502.0 + 3.0 * font),
+        for (category, list, y) in [
+            (ObjectCategory::Family, &fields.families, 480.0 + 2.0 * font),
+            (ObjectCategory::Class, &fields.classes, 502.0 + 3.0 * font),
         ] {
-            dropdown(list.labels(), id, [589.0, y, 788.0, y + 19.0], Some(list.line as u32));
+            let field = TriggerField::ObjectCategory(category);
+            dropdown(field, list.labels(), [589.0, y, 788.0, y + 19.0], Some(list.line as u32));
         }
     }
     let parent_y = 524.0 + 4.0 * font;
-    for (reference, id, rect, shown) in [
-        (ObjectReference::Parent, CTL_OBJECT_PARENT, [589.0, parent_y, 788.0, parent_y + 19.0], !on_map),
-        (
-            ObjectReference::Area,
-            0x847,
-            [114.0, 616.0, 383.0, 635.0],
-            fields.filters[ObjectFilter::Area as usize] != FilterState::Off,
-        ),
-        (
-            ObjectReference::Near,
-            CTL_OBJECT_NEAR_OBJECT,
-            [114.0, 652.0, 383.0, 671.0],
-            fields.filters[ObjectFilter::Near as usize] != FilterState::Off,
-        ),
+    for (reference, rect, shown) in [
+        (ObjectReference::Parent, [589.0, parent_y, 788.0, parent_y + 19.0], !on_map),
+        (ObjectReference::Area, [114.0, 616.0, 383.0, 635.0], filtered(ObjectFilter::Area)),
+        (ObjectReference::Near, [114.0, 652.0, 383.0, 671.0], filtered(ObjectFilter::Near)),
     ] {
         if shown {
-            dropdown(reference.names(fields).to_vec(), id, rect, fields.references[reference as usize]);
+            let field = TriggerField::ObjectReference(reference);
+            dropdown(field, reference.names(fields).to_vec(), rect, fields.references[reference as usize]);
         }
     }
-    let mut choice =
-        |field: ObjectChoice, id, rect, value| dropdown(field.labels(|entry| host.string(entry)), id, rect, value);
+    let mut choice = |choice: ObjectChoice, rect, value| {
+        dropdown(TriggerField::ObjectChoice(choice), choice.labels(|entry| host.string(entry)), rect, value);
+    };
     // The original Iced view laid out the proximity selector and Has Attribute check itself
     // because they shared IDs with hidden controls. Keep their full 80 and 110 pixel widths.
-    choice(ObjectChoice::Proximity, CTL_OBJECT_NEAR_MODE, [27.0, 652.0, 107.0, 671.0], Some(fields.proximity));
+    choice(ObjectChoice::Proximity, [27.0, 652.0, 107.0, 671.0], Some(fields.proximity));
     if has_attr {
-        choice(ObjectChoice::Attribute, 0x84b, [4.0, 708.0, 228.0, 727.0], Some(fields.attribute));
+        choice(ObjectChoice::Attribute, [4.0, 708.0, 228.0, 727.0], Some(fields.attribute));
     }
-    if fields.filters[ObjectFilter::HasState as usize] != FilterState::Off {
-        choice(ObjectChoice::State, 0x851, [508.0, 652.0, 657.0, 671.0], fields.state_line);
+    if filtered(ObjectFilter::HasState) {
+        choice(ObjectChoice::State, [508.0, 652.0, 657.0, 671.0], fields.state_line);
     }
-    let mut add = |id, kind, rect, text, checked| {
-        controls.push(DetailControl {
-            id,
-            kind,
-            rect,
-            text,
-            checked,
-            centered: false,
-            lines: Vec::new(),
-            selected: None,
-            thumb: None,
-        })
+    let mut add = |field, kind, rect, text, checked| {
+        controls.push(DetailControl { checked, ..DetailControl::new(field, kind, rect, text) });
     };
     for filter in ObjectFilter::ALL {
         let rect = match filter {
@@ -1139,23 +967,29 @@ fn append_object_fields(
         };
         let state = fields.filters[filter as usize];
         add(
-            filter.id(),
+            TriggerField::ObjectFilter(filter),
             K::Filter(state),
             rect,
             filter.label().map(|id| tr(host, id)).unwrap_or_default(),
             state != FilterState::Off,
         );
     }
+    let number = TriggerField::ObjectNumber;
     if !on_map {
-        add(0x844, K::Check, [379.0, 545.0, 478.0, 564.0], tr(host, string_ids::IDS_DYNAMIC), fields.dynamic);
+        let dynamic = tr(host, string_ids::IDS_DYNAMIC);
+        let field = TriggerField::ObjectFlag(ObjectFlag::Dynamic);
+        add(field, K::Check, [379.0, 545.0, 478.0, 564.0], dynamic, fields.dynamic);
         let y = 567.0 + font;
-        add(CTL_OBJECT_MIN_EDIT, K::Edit, [341.0, y, 390.0, y + font + 5.0], fields.counts.min.to_string(), false);
-        add(0x838, K::Edit, [441.0, y, 490.0, y + font + 5.0], fields.counts.max.to_string(), false);
+        let (min, max) = (fields.counts.min.to_string(), fields.counts.max.to_string());
+        add(number(ObjectNumber::Minimum), K::Edit, [341.0, y, 390.0, y + font + 5.0], min, false);
+        add(number(ObjectNumber::Maximum), K::Edit, [441.0, y, 490.0, y + font + 5.0], max, false);
     }
     if has_attr {
-        add(CTL_OBJECT_ATTR_MIN, K::Edit, [243.0, 708.0, 287.0, 727.0], fields.attributes.min.to_string(), false);
-        add(CTL_OBJECT_ATTR_MAX, K::Edit, [293.0, 708.0, 337.0, 727.0], fields.attributes.max.to_string(), false);
-        add(0x857, K::Check, [343.0, 708.0, 362.0, 727.0], String::new(), fields.percent);
+        let (min, max) = (fields.attributes.min.to_string(), fields.attributes.max.to_string());
+        add(number(ObjectNumber::AttributeMin), K::Edit, [243.0, 708.0, 287.0, 727.0], min, false);
+        add(number(ObjectNumber::AttributeMax), K::Edit, [293.0, 708.0, 337.0, 727.0], max, false);
+        let field = TriggerField::ObjectFlag(ObjectFlag::Percent);
+        add(field, K::Check, [343.0, 708.0, 362.0, 727.0], String::new(), fields.percent);
     }
 }
 
@@ -1164,36 +998,38 @@ fn append_object_fields(
 fn append_object_labels(host: &mut impl EditorTriggersHost, controls: &mut Vec<DetailControl>) {
     let font = controls
         .iter()
-        .find(|c| matches!(c.id, CTL_OBJECT_OWNER_COMBO | CTL_OBJECT_UNIT_LIST))
+        .find(|c| matches!(c.field, TriggerField::ObjectPlayer(ObjectPlayer::Owner) | TriggerField::ObjectUnits))
         .map_or(16.0, |c| c.rect[1] - 458.0);
     let fields = controls.len();
     for i in 0..fields {
         let control = &controls[i];
         let [x, y, right, _] = control.rect;
-        let (id, resource, rect) = match control.id {
-            CTL_OBJECT_MIN_EDIT => (0x839, string_ids::IDS_TRIGGER_EDITOR_MIN, [329.0, 566.0, 403.0, y - 2.0]),
-            0x838 => (0x83a, string_ids::IDS_TRIGGER_EDITOR_MAX, [429.0, 566.0, 503.0, y - 2.0]),
-            CTL_OBJECT_OWNER_COMBO => (0x83e, string_ids::IDS_TRIGGER_EDITOR_OWNER, [x, y - font, right, y - 1.0]),
-            CTL_OBJECT_FAMILY => (0x83e, string_ids::IDS_FAMILY, [x, y - font, right, y - 1.0]),
-            CTL_OBJECT_CLASS => (0x83e, string_ids::IDS_CLASS, [x, y - font, right, y - 1.0]),
-            CTL_OBJECT_PARENT => (0x83e, string_ids::IDS_TRIGGER_EDITOR_USE_OBJECT, [x, y - font, right, y - 1.0]),
-            CTL_OBJECT_UNIT_LIST => (0x845, string_ids::IDS_UNIT_SELECTED_LIST, [x, y - font, right, y - 1.0]),
-            CTL_OBJECT_ATTR_MIN => (0x84b, string_ids::IDS_TRIGGER_EDITOR_MIN, [x, y - 20.0, right, y - 1.0]),
-            CTL_OBJECT_ATTR_MAX => (0x84d, string_ids::IDS_TRIGGER_EDITOR_MAX, [x, y - 20.0, right, y - 1.0]),
-            0x857 => (0x856, 0, [x, y - 20.0, right, y - 1.0]),
+        let over = [x, y - font, right, y - 1.0];
+        let attribute = [x, y - 20.0, right, y - 1.0];
+        let (text, rect) = match control.field {
+            TriggerField::ObjectNumber(ObjectNumber::Minimum) => {
+                (tr(host, string_ids::IDS_TRIGGER_EDITOR_MIN), [329.0, 566.0, 403.0, y - 2.0])
+            }
+            TriggerField::ObjectNumber(ObjectNumber::Maximum) => {
+                (tr(host, string_ids::IDS_TRIGGER_EDITOR_MAX), [429.0, 566.0, 503.0, y - 2.0])
+            }
+            TriggerField::ObjectPlayer(ObjectPlayer::Owner) => (tr(host, string_ids::IDS_TRIGGER_EDITOR_OWNER), over),
+            TriggerField::ObjectCategory(ObjectCategory::Family) => (tr(host, string_ids::IDS_FAMILY), over),
+            TriggerField::ObjectCategory(ObjectCategory::Class) => (tr(host, string_ids::IDS_CLASS), over),
+            TriggerField::ObjectReference(ObjectReference::Parent) => {
+                (tr(host, string_ids::IDS_TRIGGER_EDITOR_USE_OBJECT), over)
+            }
+            TriggerField::ObjectUnits => (tr(host, string_ids::IDS_UNIT_SELECTED_LIST), over),
+            TriggerField::ObjectNumber(ObjectNumber::AttributeMin) => {
+                (tr(host, string_ids::IDS_TRIGGER_EDITOR_MIN), attribute)
+            }
+            TriggerField::ObjectNumber(ObjectNumber::AttributeMax) => {
+                (tr(host, string_ids::IDS_TRIGGER_EDITOR_MAX), attribute)
+            }
+            TriggerField::ObjectFlag(ObjectFlag::Percent) => ("%".into(), attribute),
             _ => continue,
         };
-        controls.push(DetailControl {
-            id,
-            kind: DetailControlKind::Label,
-            rect,
-            text: if resource == 0 { "%".into() } else { tr(host, resource) },
-            centered: false,
-            checked: false,
-            lines: Vec::new(),
-            selected: None,
-            thumb: None,
-        });
+        controls.push(DetailControl::new(TriggerField::Caption, DetailControlKind::Label, rect, text));
     }
 }
 
@@ -1204,61 +1040,39 @@ fn append_statement(
     controls: &mut Vec<DetailControl>,
 ) {
     use DetailControlKind as K;
-    let mut add = |id, kind, x, y, width: f32, text, centered| {
-        controls.push(DetailControl {
-            id,
-            kind,
-            rect: [x, y, x + width - 1.0, y + 19.0],
-            text,
-            checked: false,
-            centered,
-            lines: Vec::new(),
-            selected: None,
-            thumb: None,
-        })
+    let mut add = |field, kind, x, y, width: f32, text, centered| {
+        let rect = [x, y, x + width - 1.0, y + 19.0];
+        controls.push(DetailControl { centered, ..DetailControl::new(field, kind, rect, text) });
     };
-    add(0x9c4, K::Label, 3.0, 664.0, 40.0, tr(host, string_ids::IDS_IF), true);
-    add(0x9c5, K::Label, 3.0, 711.0, 40.0, tr(host, string_ids::IDS_THEN), true);
-    add(0x9c6, K::Label, 0.0, 616.0, 150.0, tr(host, string_ids::IDS_TRIGGER_STATEMENT), false);
+    let caption = TriggerField::Caption;
+    add(caption, K::Label, 3.0, 664.0, 40.0, tr(host, string_ids::IDS_IF), true);
+    add(caption, K::Label, 3.0, 711.0, 40.0, tr(host, string_ids::IDS_THEN), true);
+    add(caption, K::Label, 0.0, 616.0, 150.0, tr(host, string_ids::IDS_TRIGGER_STATEMENT), false);
     let del = tr(host, string_ids::IDS_DEL);
-    for (window, y, header, label, remove, previous, header_text, noun) in [
-        (
-            statement.conditions,
-            641.0,
-            0x9c9,
-            0x9e4,
-            CTL_TRIGGER_REMOVE[0],
-            CTL_TRIGGER_COND_PREV,
-            string_ids::IDS_NOT,
-            string_ids::IDS_CONDITION,
-        ),
-        (
-            statement.effects,
-            689.0,
-            0x9c7,
-            0x9e6,
-            CTL_TRIGGER_REMOVE[2],
-            CTL_TRIGGER_EFF_PREV,
-            30389,
-            string_ids::IDS_EFFECT,
-        ),
+    // the conditions' remove buttons stand before the effects'
+    for (list, window, y, first_remove, header_text, noun) in [
+        (TriggerList::Conditions, statement.conditions, 641.0, 0, string_ids::IDS_NOT, string_ids::IDS_CONDITION),
+        (TriggerList::Effects, statement.effects, 689.0, 2, string_ids::IDS_DELAY, string_ids::IDS_EFFECT),
     ] {
         let title = tr(host, noun);
         for row in 0..window.count.saturating_sub(window.first).min(2) {
             let x = 308.0 * row as f32;
             let text = format!("{} {}", title, window.first + row);
-            add(header + row, K::Label, x + 45.0, y, 45.0, tr(host, header_text), header_text == string_ids::IDS_NOT);
-            add(label + row, K::Label, x + 103.0, y, 200.0, text.clone(), false);
+            let header = tr(host, header_text);
+            add(caption, K::Label, x + 45.0, y, 45.0, header, header_text == string_ids::IDS_NOT);
+            add(caption, K::Label, x + 103.0, y, 200.0, text.clone(), false);
             if window.count > 1 {
-                let offset = (remove + row - CTL_TRIGGER_REMOVE[0]) as f32;
-                add(remove + row, K::Button, 180.0 + 116.0 * offset, 616.0, 115.0, format!("{del} {text}"), true);
+                let remove = StatementAction::Remove(ClauseRow { list, slot: row as usize });
+                let x = 180.0 + 116.0 * (first_remove + row) as f32;
+                add(TriggerField::Statement(remove), K::Button, x, 616.0, 115.0, format!("{del} {text}"), true);
             }
         }
+        let step = |to| TriggerField::Statement(StatementAction::Step(list, to));
         if window.first > 0 {
-            add(previous, K::Button, 3.0, y, 20.0, "<".into(), true);
+            add(step(StepTo::Back), K::Button, 3.0, y, 20.0, "<".into(), true);
         }
         if window.first < window.count.saturating_sub(2) {
-            add(previous + 1, K::Button, 636.0, y, 20.0, ">".into(), true);
+            add(step(StepTo::On), K::Button, 636.0, y, 20.0, ">".into(), true);
         }
     }
 }
@@ -1269,30 +1083,21 @@ fn append_trigger_options(
     controls: &mut Vec<DetailControl>,
 ) {
     use DetailControlKind as K;
-    let mut add = |id, kind, rect, text, checked| {
-        controls.push(DetailControl {
-            id,
-            kind,
-            rect,
-            text,
-            checked,
-            centered: false,
-            lines: Vec::new(),
-            selected: None,
-            thumb: None,
-        })
+    let mut add = |field, kind, rect, text, checked| {
+        controls.push(DetailControl { checked, ..DetailControl::new(field, kind, rect, text) });
     };
-    for (id, label, x, y, checked) in [
-        (CTL_TRIGGER_IS_ON, string_ids::IDS_TRIGGER_IS_ON, 329.0, 510.0, options.on),
-        (CTL_TRIGGER_TIMER, string_ids::IDS_CONDITIONS_TRUE_FOR, 329.0, 535.0, options.timer),
-        (CTL_TRIGGER_LOOPING, string_ids::IDS_LOOPING, 329.0, 586.0, options.looping),
-        (CTL_TRIGGER_CINEMATIC, string_ids::IDS_INCLUDE_IN_CINEMATIC, 583.0, 586.0, options.cinematic),
+    for (flag, label, x, y, checked) in [
+        (TriggerFlag::On, string_ids::IDS_TRIGGER_IS_ON, 329.0, 510.0, options.on),
+        (TriggerFlag::Timer, string_ids::IDS_CONDITIONS_TRUE_FOR, 329.0, 535.0, options.timer),
+        (TriggerFlag::Looping, string_ids::IDS_LOOPING, 329.0, 586.0, options.looping),
+        (TriggerFlag::Cinematic, string_ids::IDS_INCLUDE_IN_CINEMATIC, 583.0, 586.0, options.cinematic),
     ] {
-        add(id, K::Check, [x, y, x + 249.0, y + 19.0], tr(host, label), checked);
+        add(TriggerField::Flag(flag), K::Check, [x, y, x + 249.0, y + 19.0], tr(host, label), checked);
     }
     if options.timer {
-        add(CTL_TRIGGER_DURATION, K::Edit, [349.0, 557.0, 408.0, 576.0], options.duration.to_string(), false);
-        add(0x9cb, K::Label, [411.0, 557.0, 510.0, 576.0], tr(host, string_ids::IDS_SECONDS), false);
+        add(TriggerField::Duration, K::Edit, [349.0, 557.0, 408.0, 576.0], options.duration.to_string(), false);
+        let seconds = tr(host, string_ids::IDS_SECONDS);
+        add(TriggerField::Caption, K::Label, [411.0, 557.0, 510.0, 576.0], seconds, false);
     }
 }
 
@@ -1340,64 +1145,33 @@ fn append_clauses(
     controls: &mut Vec<DetailControl>,
 ) {
     use DetailControlKind as K;
-    for (effect, window, slots, names, y) in [
-        (false, statement.conditions, &rows.conditions, &rows.condition_names, 664.0),
-        (true, statement.effects, &rows.effects, &rows.effect_names, 711.0),
+    for (list, window, slots, names, y) in [
+        (TriggerList::Conditions, statement.conditions, &rows.conditions, &rows.condition_names, 664.0),
+        (TriggerList::Effects, statement.effects, &rows.effects, &rows.effect_names, 711.0),
     ] {
         let count = window.count.saturating_sub(window.first).min(2) as usize;
         for (slot, clause) in slots.iter().take(count).enumerate() {
+            let row = ClauseRow { list, slot };
             let x = 308.0 * slot as f32;
-            let mut add = |id, kind, left: f32, width: f32, text, checked, lines, selected| {
-                controls.push(DetailControl {
-                    id,
-                    kind,
-                    rect: [x + left, y, x + left + width - 1.0, y + 19.0],
-                    text,
-                    checked,
-                    centered: false,
-                    lines,
-                    selected,
-                    thumb: None,
-                })
-            };
-            let (combo, op) = if effect {
-                add(
-                    CTL_TRIGGER_EFF_DELAY[slot],
-                    K::Edit,
-                    45.0,
-                    45.0,
-                    clause.delay.to_string(),
-                    false,
-                    Vec::new(),
-                    None,
-                );
-                (CTL_TRIGGER_EFF_COMBO[slot], CTL_TRIGGER_EFF_OP[slot])
-            } else {
-                add(CTL_TRIGGER_COND_NOT[slot], K::Check, 56.0, 22.0, String::new(), clause.negated, Vec::new(), None);
-                (CTL_TRIGGER_COND_COMBO[slot], CTL_TRIGGER_COND_OP[slot])
-            };
+            let rect = |left: f32, width: f32| [x + left, y, x + left + width - 1.0, y + 19.0];
+            controls.push(match list {
+                TriggerList::Effects => {
+                    DetailControl::new(TriggerField::Delay(slot), K::Edit, rect(45.0, 45.0), clause.delay.to_string())
+                }
+                TriggerList::Conditions => DetailControl {
+                    checked: clause.negated,
+                    ..DetailControl::new(TriggerField::Negated(slot), K::Check, rect(56.0, 22.0), String::new())
+                },
+            });
             let target = clause.target as usize;
-            add(
-                combo,
-                K::Combo,
-                92.0,
-                200.0,
-                names.get(target).cloned().unwrap_or_default(),
-                false,
-                names.to_vec(),
-                (target < names.len()).then_some(target),
-            );
+            let selected = (target < names.len()).then_some(target);
+            controls.push(DetailControl::combo(TriggerField::Clause(row), rect(92.0, 200.0), names.to_vec(), selected));
             let operator = LogicalOp::from_join(clause.operator).index();
-            add(
-                op,
-                K::Combo,
-                294.0,
-                55.0,
-                operators[operator].clone(),
-                false,
-                operators[1..].to_vec(),
-                operator.checked_sub(1),
-            );
+            let (lines, selected) = (operators[1..].to_vec(), operator.checked_sub(1));
+            controls.push(DetailControl {
+                text: operators[operator].clone(),
+                ..DetailControl::combo(TriggerField::Operator(row), rect(294.0, 55.0), lines, selected)
+            });
         }
     }
 }
@@ -1809,13 +1583,13 @@ pub enum Action {
     },
     /// Drag the condition or effect slider thumb to the design point.
     SliderDragTo {
-        control: u32,
+        slider: TriggerSlider,
         x: i32,
         y: i32,
     },
     /// Page toward the design point where the track click ended.
     SliderReleaseAt {
-        control: u32,
+        slider: TriggerSlider,
         x: i32,
         y: i32,
     },
@@ -1830,7 +1604,7 @@ pub enum Action {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Message {
     RevealTextRow {
-        control: u32,
+        field: TriggerField,
         row: usize,
         visible: usize,
     },
@@ -1867,32 +1641,23 @@ pub enum Message {
     SetAreaMode(AreaMode),
     CenterCameraOnArea,
     // Interactive parchment combo boxes & live detail controls
-    ToggleCombo(u32),
-    SelectDetailCombo {
-        control: u32,
-        line: usize,
-    },
-    ClickDetailControl(u32),
+    ToggleCombo(TriggerField),
+    SelectDetailCombo(TriggerField, usize),
+    ClickDetailControl(TriggerField),
     /// A toolbar button (the editor form's own: the same call as on the other tabs).
     Toolbar(ToolbarAction),
     /// An edit box's new text: the entry's name or description, or a detail control's edit box.
     CommitConditionChat,
-    EditText {
-        control: u32,
-        text: String,
-    },
+    EditText(TriggerField, String),
     /// A detail list's line clicked.
-    SelectDetailListLine {
-        control: u32,
-        line: usize,
-    },
+    SelectDetailListLine(TriggerField, usize),
     SliderDrag {
-        control: u32,
+        slider: TriggerSlider,
         x: i32,
         y: i32,
     },
     SliderRelease {
-        control: u32,
+        slider: TriggerSlider,
         x: i32,
         y: i32,
     },
@@ -1934,7 +1699,7 @@ pub struct EditorTriggersScreen {
     gpu_minimap: Option<(u64, MinimapSnapshot)>,
     action_category: Option<String>,
     action_filter: String,
-    open_combo: Option<u32>,
+    open_combo: Option<TriggerField>,
     /// The message and dialogue boxes are mutually exclusive.
     effect_top: usize,
     description_top: usize,
@@ -1975,6 +1740,17 @@ impl EditorTriggersScreen {
 
     pub fn snapshot(&self) -> &Snapshot {
         &self.snapshot
+    }
+
+    fn detail_mut(&mut self, field: TriggerField) -> Option<&mut DetailControl> {
+        self.snapshot.detail_controls.iter_mut().find(|control| control.field == field)
+    }
+
+    /// Switches a shown check box and says what it is now.
+    fn toggle_detail(&mut self, field: TriggerField) -> Option<bool> {
+        let control = self.detail_mut(field)?;
+        control.checked = !control.checked;
+        Some(control.checked)
     }
 
     pub fn set_snapshot(&mut self, snapshot: Snapshot) {
@@ -2185,10 +1961,8 @@ impl EditorTriggersScreen {
             Message::SetObjectSelectOnMap(on_map) => {
                 self.snapshot.object_select_on_map = on_map;
                 for control in &mut self.snapshot.detail_controls {
-                    match control.id {
-                        CTL_OBJECT_UNITS_RADIO => control.checked = on_map,
-                        CTL_OBJECT_SPEC_RADIO => control.checked = !on_map,
-                        _ => {}
+                    if let TriggerField::ObjectMode(mode) = control.field {
+                        control.checked = (mode == ObjectMode::Map) == on_map;
                     }
                 }
                 vec![Action::SetObjectMode(if on_map { ObjectMode::Map } else { ObjectMode::Specification })]
@@ -2210,219 +1984,154 @@ impl EditorTriggersScreen {
                 self.open_combo = if self.open_combo == Some(ctl) { None } else { Some(ctl) };
                 Vec::new()
             }
-            Message::SelectDetailCombo { control, line } => {
+            Message::SelectDetailCombo(field, line) => {
                 self.open_combo = None;
-                if let Some(dc) = self.snapshot.detail_controls.iter_mut().find(|d| d.id == control) {
+                if let Some(dc) = self.detail_mut(field) {
                     dc.selected = Some(line);
                     if let Some(txt) = dc.lines.get(line) {
                         dc.text = txt.clone();
                     }
                 }
-                if (CTL_EFFECT_ACTION_COMBO..=CTL_EFFECT_CHOICE + 1).contains(&control) {
-                    return vec![Action::SetEffectChoice((control - CTL_EFFECT_ACTION_COMBO) as usize, line)];
-                }
-                if (CTL_EFFECT_PLAYER_COMBO..=CTL_EFFECT_PLAYER_COMBO + 1).contains(&control) {
-                    let role =
-                        if control == CTL_EFFECT_PLAYER_COMBO { TriggerPlayer::Primary } else { TriggerPlayer::Other };
-                    return vec![Action::SetEffectPlayer(role, line as u32)];
-                }
-                if matches!(control, CTL_CONDITION_PLAYER_COMBO | CTL_CONDITION_PLAYER2_COMBO) {
-                    return vec![Action::SetConditionPlayer(
-                        if control == CTL_CONDITION_PLAYER_COMBO {
-                            TriggerPlayer::Primary
-                        } else {
-                            TriggerPlayer::Other
-                        },
-                        line as u32,
-                    )];
-                }
-                if (CTL_CONDITION_COMBO_0..=CTL_CONDITION_COMBO_2).contains(&control) {
-                    return vec![Action::SetConditionChoice((control - CTL_CONDITION_COMBO_0) as usize, line)];
-                }
-                if control == CTL_CONDITION_SCEN_COMBO {
-                    return vec![Action::SetConditionTrigger(line)];
-                }
-                if self.snapshot.active_sub == TriggerSubScreen::Objects {
-                    if let Some(reference) = ObjectReference::from_id(control) {
-                        return vec![Action::SetObjectReference(reference, line as u32)];
-                    }
-                    if let Some(role) = ObjectPlayer::from_id(control) {
-                        return vec![Action::SetObjectPlayer(role, line as u32)];
-                    }
-                    if let Some(choice) = ObjectChoice::from_id(control) {
-                        return vec![Action::SetObjectChoice(choice, line as u32)];
-                    }
-                    return match control {
-                        CTL_OBJECT_FAMILY => vec![Action::SetObjectCategory(ObjectCategory::Family, line)],
-                        CTL_OBJECT_CLASS => vec![Action::SetObjectCategory(ObjectCategory::Class, line)],
-                        _ => Vec::new(),
-                    };
-                }
-                if let Some(edit) = ClauseEdit::from_combo(control, line as u32) {
-                    return vec![Action::EditClause(edit)];
-                }
-                if (CTL_EFFECT_SCEN_COMBO..=CTL_EFFECT_SCEN_COMBO + 3).contains(&control) {
-                    return vec![Action::SetEffectTarget((control - CTL_EFFECT_SCEN_COMBO) as usize, line)];
-                }
-                Vec::new()
-            }
-            Message::ClickDetailControl(control) => {
-                self.open_combo = None;
-                if (CTL_EFFECT_AREA_RADIO..=CTL_EFFECT_AREA_RADIO + 5).contains(&control) {
-                    let index = control - CTL_EFFECT_AREA_RADIO;
-                    let pair = CTL_EFFECT_AREA_RADIO + (index ^ 1);
-                    let fields = &mut self.snapshot.detail_controls;
-                    if !fields.iter().any(|f| f.id == control && !f.checked) {
-                        return Vec::new();
-                    }
-                    for field in fields.iter_mut().filter(|f| f.id == control || f.id == pair) {
-                        field.checked = field.id == control;
-                    }
-                    return vec![Action::ChooseEffectRadio(index as usize)];
-                }
-                if (CTL_EFFECT_CHECK_0..=CTL_EFFECT_CHECK_0 + 1).contains(&control) {
-                    if let Some(c) = self.snapshot.detail_controls.iter_mut().find(|c| c.id == control) {
-                        c.checked = !c.checked;
-                        return vec![Action::SetEffectCheck((control - CTL_EFFECT_CHECK_0) as usize, c.checked)];
-                    }
-                    return Vec::new();
-                }
-                if (CTL_CONDITION_CHECK_0..=CTL_CONDITION_CHECK_2).contains(&control) {
-                    if let Some(c) = self.snapshot.detail_controls.iter_mut().find(|c| c.id == control) {
-                        c.checked = !c.checked;
-                        return vec![Action::SetConditionCheck((control - CTL_CONDITION_CHECK_0) as usize, c.checked)];
-                    }
-                    return Vec::new();
-                }
-                if matches!(control, CTL_CONDITION_USE_AMOUNT | CTL_CONDITION_USE_ATTR) {
-                    return vec![Action::CompareConditionPlayer(control == CTL_CONDITION_USE_ATTR)];
-                }
-                if let Some(filter) = ObjectFilter::from_id(control) {
-                    if let Some(c) = self.snapshot.detail_controls.iter_mut().find(|c| c.id == control) {
-                        if let DetailControlKind::Filter(state) = &mut c.kind {
-                            *state = state.next();
-                            c.checked = *state != FilterState::Off;
-                            return vec![Action::CycleObjectFilter(filter)];
-                        }
-                    }
-                    return Vec::new();
-                }
-                if matches!(control, 0x844 | 0x857) {
-                    if let Some(c) = self.snapshot.detail_controls.iter_mut().find(|c| c.id == control) {
-                        c.checked = !c.checked;
-                        let flag = if control == 0x844 { ObjectFlag::Dynamic } else { ObjectFlag::Percent };
-                        return vec![Action::SetObjectFlag(flag, c.checked)];
-                    }
-                    return Vec::new();
-                }
-                if matches!(control, CTL_OBJECT_UNITS_RADIO | CTL_OBJECT_SPEC_RADIO) {
-                    return self.update(Message::SetObjectSelectOnMap(control == CTL_OBJECT_UNITS_RADIO));
-                }
-                if let Some(slot) = CTL_TRIGGER_COND_NOT.iter().position(|&id| id == control) {
-                    if let Some(dc) = self.snapshot.detail_controls.iter_mut().find(|d| d.id == control) {
-                        dc.checked = !dc.checked;
-                        return vec![Action::EditClause(ClauseEdit::Negate(slot, dc.checked))];
-                    }
-                    return Vec::new();
-                }
-                if let Some(action) = StatementAction::from_control(control) {
-                    return vec![Action::Statement(action)];
-                }
-                let flag = match control {
-                    CTL_TRIGGER_IS_ON => TriggerFlag::On,
-                    CTL_TRIGGER_TIMER => TriggerFlag::Timer,
-                    CTL_TRIGGER_LOOPING => TriggerFlag::Looping,
-                    CTL_TRIGGER_CINEMATIC => TriggerFlag::Cinematic,
+                let row = line as u32;
+                vec![match field {
+                    TriggerField::EffectChoice(index) => Action::SetEffectChoice(index, line),
+                    TriggerField::EffectTarget(index) => Action::SetEffectTarget(index, line),
+                    TriggerField::EffectPlayer(role) => Action::SetEffectPlayer(role, row),
+                    TriggerField::ConditionPlayer(role) => Action::SetConditionPlayer(role, row),
+                    TriggerField::ConditionChoice(index) => Action::SetConditionChoice(index, line),
+                    TriggerField::ConditionTrigger => Action::SetConditionTrigger(line),
+                    TriggerField::ObjectReference(reference) => Action::SetObjectReference(reference, row),
+                    TriggerField::ObjectPlayer(role) => Action::SetObjectPlayer(role, row),
+                    TriggerField::ObjectChoice(choice) => Action::SetObjectChoice(choice, row),
+                    TriggerField::ObjectCategory(category) => Action::SetObjectCategory(category, line),
+                    TriggerField::Clause(clause) => Action::EditClause(ClauseEdit::Target(clause, row)),
+                    TriggerField::Operator(clause) => match [Join::And, Join::Or].get(line) {
+                        Some(&join) => Action::EditClause(ClauseEdit::Operator(clause, join)),
+                        None => return Vec::new(),
+                    },
                     _ => return Vec::new(),
-                };
-                let Some(dc) = self.snapshot.detail_controls.iter_mut().find(|d| d.id == control) else {
-                    return Vec::new();
-                };
-                dc.checked = !dc.checked;
-                vec![Action::SetTriggerFlag(flag, dc.checked)]
+                }]
             }
-            Message::RevealTextRow { control, row, visible } => {
-                let top = if control == CTL_TEXT_EDIT { &mut self.description_top } else { &mut self.effect_top };
-                *top = (*top).clamp((row + 1).saturating_sub(visible.max(1)), row);
-                Vec::new()
-            }
-            Message::EditText { control, text } => match control {
-                CTL_NAME_EDIT => {
-                    self.snapshot.entry_name = text.clone();
-                    vec![Action::SetTriggerName(text)]
-                }
-                CTL_TEXT_EDIT => {
-                    self.snapshot.entry_description = text.clone();
-                    vec![Action::SetTriggerDescription(text)]
-                }
-                _ => match self.snapshot.detail_controls.iter_mut().find(|d| d.id == control) {
-                    Some(dc) if dc.kind == DetailControlKind::Edit => {
-                        if let Some(field) = EffectText::from_id(control) {
-                            dc.text = field.edit(&text).to_owned();
-                            return vec![Action::SetEffectText(field, dc.text.clone())];
+            Message::ClickDetailControl(field) => {
+                self.open_combo = None;
+                match field {
+                    TriggerField::EffectRadio(index) => {
+                        if !self.detail_mut(field).is_some_and(|radio| !radio.checked) {
+                            return Vec::new();
                         }
-                        if control == CTL_EFFECT_NUM_EDIT {
-                            dc.text = crate::editor::editor_tscreen::TriggerDraft::number_text(&text);
-                            return vec![Action::SetEffectAmount(dc.text.clone())];
+                        // the radio buttons come in pairs
+                        for control in &mut self.snapshot.detail_controls {
+                            match control.field {
+                                TriggerField::EffectRadio(other) if other / 2 == index / 2 => {
+                                    control.checked = other == index;
+                                }
+                                _ => {}
+                            }
                         }
-                        if matches!(control, CTL_CONDITION_NUM_EDIT | CTL_CONDITION_NUM_EDIT_1) {
-                            let index = (control - CTL_CONDITION_NUM_EDIT) as usize;
-                            dc.text = crate::editor::editor_tscreen::TriggerDraft::number_text(&text);
-                            return vec![Action::SetConditionNumber(index, dc.text.clone())];
-                        }
-                        if control == CTL_CONDITION_CHAT_EDIT {
-                            let line = crate::editor::editor_tscreen::TriggerDraft::chat_line(text.as_bytes());
-                            dc.text = String::from_utf8_lossy(line).into_owned();
-                            return vec![Action::SetConditionChat(dc.text.clone())];
-                        }
-                        if let Some(field) = object_number(control) {
-                            dc.text = crate::editor::editor_object::numeric_edit(&text).to_string();
-                            return vec![Action::SetObjectNumber(field, dc.text.clone())];
-                        }
-                        if let Some(slot) = CTL_TRIGGER_EFF_DELAY.iter().position(|&id| id == control) {
-                            dc.text = text.clone();
-                            return vec![Action::EditClause(ClauseEdit::Delay(slot, text))];
-                        }
-                        if control == CTL_TRIGGER_DURATION {
-                            dc.text = text.clone();
-                            return vec![Action::SetTriggerDuration(text)];
+                        vec![Action::ChooseEffectRadio(index)]
+                    }
+                    TriggerField::ComparePlayers(compare) => vec![Action::CompareConditionPlayer(compare)],
+                    TriggerField::ObjectFilter(filter) => {
+                        if let Some(c) = self.detail_mut(field) {
+                            if let DetailControlKind::Filter(state) = &mut c.kind {
+                                *state = state.next();
+                                c.checked = *state != FilterState::Off;
+                                return vec![Action::CycleObjectFilter(filter)];
+                            }
                         }
                         Vec::new()
                     }
+                    TriggerField::ObjectMode(mode) => {
+                        self.update(Message::SetObjectSelectOnMap(mode == ObjectMode::Map))
+                    }
+                    TriggerField::Statement(action) => vec![Action::Statement(action)],
+                    TriggerField::EffectCheck(_)
+                    | TriggerField::ConditionCheck(_)
+                    | TriggerField::ObjectFlag(_)
+                    | TriggerField::Negated(_)
+                    | TriggerField::Flag(_) => {
+                        let Some(checked) = self.toggle_detail(field) else { return Vec::new() };
+                        vec![match field {
+                            TriggerField::EffectCheck(index) => Action::SetEffectCheck(index, checked),
+                            TriggerField::ConditionCheck(index) => Action::SetConditionCheck(index, checked),
+                            TriggerField::ObjectFlag(flag) => Action::SetObjectFlag(flag, checked),
+                            TriggerField::Negated(slot) => Action::EditClause(ClauseEdit::Negate(slot, checked)),
+                            TriggerField::Flag(flag) => Action::SetTriggerFlag(flag, checked),
+                            _ => return Vec::new(),
+                        }]
+                    }
                     _ => Vec::new(),
-                },
-            },
+                }
+            }
+            Message::RevealTextRow { field, row, visible } => {
+                let top = match field {
+                    TriggerField::Description => &mut self.description_top,
+                    _ => &mut self.effect_top,
+                };
+                *top = (*top).clamp((row + 1).saturating_sub(visible.max(1)), row);
+                Vec::new()
+            }
+            Message::EditText(TriggerField::Name, text) => {
+                self.snapshot.entry_name = text.clone();
+                vec![Action::SetTriggerName(text)]
+            }
+            Message::EditText(TriggerField::Description, text) => {
+                self.snapshot.entry_description = text.clone();
+                vec![Action::SetTriggerDescription(text)]
+            }
+            Message::EditText(field, text) => {
+                use crate::editor::editor_tscreen::TriggerDraft;
+                let Some(dc) = self.detail_mut(field).filter(|dc| dc.kind == DetailControlKind::Edit) else {
+                    return Vec::new();
+                };
+                let text = match field {
+                    TriggerField::EffectText(field) => field.edit(&text).to_owned(),
+                    TriggerField::EffectAmount | TriggerField::ConditionNumber(_) => TriggerDraft::number_text(&text),
+                    TriggerField::Chat => {
+                        String::from_utf8_lossy(TriggerDraft::chat_line(text.as_bytes())).into_owned()
+                    }
+                    TriggerField::ObjectNumber(_) => crate::editor::editor_object::numeric_edit(&text).to_string(),
+                    _ => text,
+                };
+                dc.text = text.clone();
+                vec![match field {
+                    TriggerField::EffectText(field) => Action::SetEffectText(field, text),
+                    TriggerField::EffectAmount => Action::SetEffectAmount(text),
+                    TriggerField::ConditionNumber(index) => Action::SetConditionNumber(index, text),
+                    TriggerField::Chat => Action::SetConditionChat(text),
+                    TriggerField::ObjectNumber(number) => Action::SetObjectNumber(number, text),
+                    TriggerField::Delay(slot) => Action::EditClause(ClauseEdit::Delay(slot, text)),
+                    TriggerField::Duration => Action::SetTriggerDuration(text),
+                    _ => return Vec::new(),
+                }]
+            }
             Message::Toolbar(act) => match scenario_editor::toolbar_call(act) {
                 scenario_editor::ToolbarCall::Event(ev) => vec![Action::ScenarioEvent(ev)],
                 scenario_editor::ToolbarCall::Command(command) => vec![Action::Toolbar(command)],
             },
-            Message::SelectDetailListLine { control, line } => {
+            Message::SelectDetailListLine(field, line) => {
                 self.open_combo = None;
-                match self.snapshot.detail_controls.iter_mut().find(|d| d.id == control) {
+                match self.detail_mut(field) {
                     Some(dc) if dc.kind == DetailControlKind::List && line < dc.lines.len() => {
                         dc.selected = Some(line);
-                        if control == CTL_OBJECT_UNIT_LIST {
-                            vec![Action::SelectObjectUnit(line as u32)]
-                        } else {
-                            use crate::editor::editor_tscreen::military::{FIRST, RECTS};
-                            let Some(side) = control.checked_sub(FIRST).filter(|&id| id < RECTS.len() as u32) else {
-                                return Vec::new();
-                            };
-                            vec![Action::MoveMilitaryObject { side: side as usize, line }]
+                        match field {
+                            TriggerField::ObjectUnits => vec![Action::SelectObjectUnit(line as u32)],
+                            TriggerField::Military(side) => vec![Action::MoveMilitaryObject { side, line }],
+                            _ => Vec::new(),
                         }
                     }
                     _ => Vec::new(),
                 }
             }
-            Message::SliderDrag { control, x, y } => {
+            Message::SliderDrag { slider, x, y } => {
                 self.open_combo = None;
-                vec![Action::SliderDragTo { control, x, y }]
+                vec![Action::SliderDragTo { slider, x, y }]
             }
             Message::Minimap(input) => vec![Action::Minimap(input)],
             Message::PointerMoved { x, y } => vec![Action::PointerAt { x, y }],
-            Message::SliderRelease { control, x, y } => {
+            Message::SliderRelease { slider, x, y } => {
                 self.open_combo = None;
-                vec![Action::SliderReleaseAt { control, x, y }]
+                vec![Action::SliderReleaseAt { slider, x, y }]
             }
         }
     }
@@ -2591,7 +2300,7 @@ impl EditorTriggersScreen {
         };
 
         let arrow = &self.assets.chrome.controls.combo.arrow;
-        let make_combo = |value: String, ctl_id: u32, probe_key: &'static str| -> Element<'a, Message, R> {
+        let make_combo = |value: String, field: TriggerField, probe_key: &'static str| -> Element<'a, Message, R> {
             let text_box = container(text(value.clone()).font(font).size(text_sz).color(gold))
                 .width(Length::Fill)
                 .height(Length::Fill)
@@ -2618,7 +2327,7 @@ impl EditorTriggersScreen {
                 .width(Length::Fill)
                 .height(Length::Fill)
                 .style(|_, _| button::Style { background: None, border: Border::default(), ..button::Style::default() })
-                .on_press(Message::ToggleCombo(ctl_id));
+                .on_press(Message::ToggleCombo(field));
             ProbeWrap::new(probe_key, value, btn).into()
         };
 
@@ -2826,7 +2535,7 @@ impl EditorTriggersScreen {
                             self.snapshot.entry_name.as_str(),
                             text_sz,
                             17.0 * sy,
-                            |text| Message::EditText { control: CTL_NAME_EDIT, text },
+                            |text| Message::EditText(TriggerField::Name, text),
                             None,
                         ),
                     )
@@ -2857,7 +2566,7 @@ impl EditorTriggersScreen {
                                 self.snapshot.entry_description.as_str(),
                                 text_sz,
                                 98.0 * sy,
-                                |text| Message::EditText { control: CTL_TEXT_EDIT, text },
+                                |text| Message::EditText(TriggerField::Description, text),
                                 None,
                             )
                         }),
@@ -2883,7 +2592,7 @@ impl EditorTriggersScreen {
                         527.0,
                         200.0,
                         19.0,
-                        make_combo(cur_label, CTL_CONDITION_TYPE_COMBO, "et_cond_type_combo"),
+                        make_combo(cur_label, TriggerField::ConditionType, "et_cond_type_combo"),
                     ));
                 }
                 TriggerSubScreen::Effects if !self.snapshot.built_in_entry => {
@@ -2901,7 +2610,7 @@ impl EditorTriggersScreen {
                         527.0,
                         200.0,
                         19.0,
-                        make_combo(cur_label, CTL_EFFECT_TYPE_COMBO, "et_eff_type_combo"),
+                        make_combo(cur_label, TriggerField::EffectType, "et_eff_type_combo"),
                     ));
                 }
                 TriggerSubScreen::Areas => {
@@ -2912,7 +2621,7 @@ impl EditorTriggersScreen {
                         504.0,
                         250.0,
                         20.0,
-                        make_combo(mode_label, CTL_AREA_MODE_COMBO, "et_area_mode_combo"),
+                        make_combo(mode_label, TriggerField::AreaMode, "et_area_mode_combo"),
                     ));
                     if self.snapshot.area_no_selection_visible {
                         layers.push(place(
@@ -2989,8 +2698,8 @@ impl EditorTriggersScreen {
         ));
 
         // 9. Active combo dropdown overlay (rendered above all panels so options are clickable)
-        if let Some(open_id) = self.open_combo {
-            self.push_open_combo_dropdown::<R>(&mut layers, open_id, sx, sy, font, text_sz);
+        if let Some(open) = self.open_combo {
+            self.push_open_combo_dropdown::<R>(&mut layers, open, sx, sy, font, text_sz);
         }
 
         // 10. The form's help label over everything (the toolkit's tool tip)
@@ -3028,14 +2737,14 @@ impl EditorTriggersScreen {
         let end = (top + view.visible as usize).min(view.lines.len());
         let visible = String::from_utf8_lossy(&view.lines[top..end].join(&b'\n')).into_owned();
         let input = Element::new(super::editor_multiline::Input {
-            key: CTL_TEXT_EDIT,
+            key: TriggerField::Description,
             value,
             geometry,
             font,
             top,
             size: Size::new(200.0, 98.0),
-            edit: |control, text| Message::EditText { control, text },
-            reveal: |control, row, visible| Message::RevealTextRow { control, row, visible },
+            edit: Message::EditText,
+            reveal: |field, row, visible| Message::RevealTextRow { field, row, visible },
             lookup: None,
         });
         Some(Stack::with_children(vec![render(visible), input]).width(Length::Fill).height(Length::Fill).into())
@@ -3085,14 +2794,14 @@ impl EditorTriggersScreen {
                     ..Default::default()
                 });
         let input = Element::new(super::editor_multiline::Input {
-            key: dc.id,
+            key: dc.field,
             value: &dc.text,
             geometry,
             font,
             top,
             size,
-            edit: |control, text| Message::EditText { control, text },
-            reveal: |control, row, visible| Message::RevealTextRow { control, row, visible },
+            edit: Message::EditText,
+            reveal: |field, row, visible| Message::RevealTextRow { field, row, visible },
             lookup: None,
         });
         let shown = theme::bevel_frame(shown.into(), 2.0, true);
@@ -3164,30 +2873,32 @@ impl EditorTriggersScreen {
                     if !multi {
                         c = c.align_y(alignment::Vertical::Center);
                     }
-                    let control = dc.id;
+                    let field = dc.field;
                     let multiline =
-                        matches!(EffectText::from_id(control), Some(EffectText::Message | EffectText::Dialogue));
+                        matches!(field, TriggerField::EffectText(EffectText::Message | EffectText::Dialogue));
                     let edit = multiline.then(|| self.media_input(dc, rect)).flatten().unwrap_or_else(|| {
                         editor_subscreens::typing_layer(
                             theme::bevel_frame(c.into(), 2.0, true),
                             dc.text.as_str(),
                             text_sz,
                             h * sy,
-                            move |text| Message::EditText { control, text },
-                            match control {
-                                CTL_OBJECT_MIN_EDIT | 0x838 => Some(Message::CommitObjectCounts),
-                                CTL_CONDITION_CHAT_EDIT => Some(Message::CommitConditionChat),
+                            move |text| Message::EditText(field, text),
+                            match field {
+                                TriggerField::ObjectNumber(ObjectNumber::Minimum | ObjectNumber::Maximum) => {
+                                    Some(Message::CommitObjectCounts)
+                                }
+                                TriggerField::Chat => Some(Message::CommitConditionChat),
                                 _ => None,
                             },
                         )
                     });
-                    let key = match control {
-                        0x97e => Some("et_effect_message"),
-                        0x97f => Some("et_effect_dialogue"),
-                        0x983 => Some("et_effect_text"),
-                        CTL_CONDITION_CHAT_EDIT => Some("et_condition_chat_edit"),
-                        CTL_CONDITION_NUM_EDIT => Some("et_condition_number"),
-                        CTL_CONDITION_NUM_EDIT_1 => Some("et_condition_max"),
+                    let key = match field {
+                        TriggerField::EffectText(EffectText::Message) => Some("et_effect_message"),
+                        TriggerField::EffectText(EffectText::Dialogue) => Some("et_effect_dialogue"),
+                        TriggerField::EffectText(EffectText::Line) => Some("et_effect_text"),
+                        TriggerField::Chat => Some("et_condition_chat_edit"),
+                        TriggerField::ConditionNumber(0) => Some("et_condition_number"),
+                        TriggerField::ConditionNumber(_) => Some("et_condition_max"),
                         _ => None,
                     };
                     if let Some(key) = key {
@@ -3230,31 +2941,31 @@ impl EditorTriggersScreen {
                             border: Border::default(),
                             ..button::Style::default()
                         })
-                        .on_press(Message::ToggleCombo(dc.id));
-                    let page = match dc.id {
-                        CTL_CONDITION_SCEN_COMBO => Some(TriggerSubScreen::Triggers),
-                        id if (CTL_EFFECT_SCEN_COMBO..=CTL_EFFECT_SCEN_COMBO + 3).contains(&id) => {
-                            Some(self.snapshot.effect_target_pages[(id - CTL_EFFECT_SCEN_COMBO) as usize])
+                        .on_press(Message::ToggleCombo(dc.field));
+                    // the page of the entry the box names
+                    let page = match dc.field {
+                        TriggerField::ConditionTrigger => Some(TriggerSubScreen::Triggers),
+                        TriggerField::EffectTarget(index) => Some(self.snapshot.effect_target_pages[index]),
+                        TriggerField::Clause(ClauseRow { list: TriggerList::Conditions, .. }) => {
+                            Some(TriggerSubScreen::Conditions)
                         }
-                        0x9ce | 0x9cf => Some(TriggerSubScreen::Conditions),
-                        0x9d4 | 0x9d5 => Some(TriggerSubScreen::Effects),
-                        0x847 => Some(TriggerSubScreen::Areas),
+                        TriggerField::Clause(ClauseRow { list: TriggerList::Effects, .. }) => {
+                            Some(TriggerSubScreen::Effects)
+                        }
+                        TriggerField::ObjectReference(ObjectReference::Area) => Some(TriggerSubScreen::Areas),
                         _ => None,
                     };
-                    let combo: Element<'_, Message, R> = if dc.id == CTL_CONDITION_PLAYER_COMBO {
-                        ProbeWrap::new("et_condition_player", dc.text.as_str(), combo).into()
-                    } else if dc.id == CTL_CONDITION_PLAYER2_COMBO {
-                        ProbeWrap::new("et_condition_player2", dc.text.as_str(), combo).into()
-                    } else if dc.id == CTL_CONDITION_COMBO_0 {
-                        ProbeWrap::new("et_condition_choice", dc.text.as_str(), combo).into()
-                    } else if dc.id == CTL_CONDITION_COMBO_1 {
-                        ProbeWrap::new("et_condition_operator", dc.text.as_str(), combo).into()
-                    } else if dc.id == CTL_CONDITION_SCEN_COMBO {
-                        ProbeWrap::new("et_condition_target", dc.text.as_str(), combo).into()
-                    } else if let Some(key) = object_combo_key(dc.id) {
-                        ProbeWrap::new(key, dc.text.as_str(), combo).into()
-                    } else {
-                        combo.into()
+                    let key = match dc.field {
+                        TriggerField::ConditionPlayer(TriggerPlayer::Primary) => Some("et_condition_player"),
+                        TriggerField::ConditionPlayer(TriggerPlayer::Other) => Some("et_condition_player2"),
+                        TriggerField::ConditionChoice(0) => Some("et_condition_choice"),
+                        TriggerField::ConditionChoice(1) => Some("et_condition_operator"),
+                        TriggerField::ConditionTrigger => Some("et_condition_target"),
+                        field => object_combo_key(field),
+                    };
+                    let combo: Element<'_, Message, R> = match key {
+                        Some(key) => ProbeWrap::new(key, dc.text.as_str(), combo).into(),
+                        None => combo.into(),
                     };
                     if let Some((page, target)) = page.zip(dc.selected) {
                         iced_widget::mouse_area(combo).on_right_press(Message::JumpToEntry(page, target as u32)).into()
@@ -3301,25 +3012,27 @@ impl EditorTriggersScreen {
                             border: Border::default(),
                             ..button::Style::default()
                         })
-                        .on_press(Message::ClickDetailControl(dc.id));
-                    let key = match dc.id {
-                        0x846 => Some("et_obj_area"),
-                        0x848 => Some("et_obj_near"),
-                        0x84a => Some("et_obj_attribute"),
-                        0x84e => Some("et_obj_visible"),
-                        0x850 => Some("et_obj_state"),
-                        0x852 => Some("et_obj_selected"),
-                        CTL_CONDITION_CHECK_0 => Some("et_condition_difficulty_or_on"),
-                        CTL_CONDITION_CHECK_1 => Some("et_condition_elapsed_or_fired"),
-                        CTL_CONDITION_CHECK_2 => Some("et_condition_hour"),
-                        CTL_CONDITION_USE_AMOUNT => Some("et_condition_amount"),
-                        CTL_CONDITION_USE_ATTR => Some("et_condition_attribute"),
-                        CTL_OBJECT_UNITS_RADIO => Some("et_obj_mode_map"),
-                        CTL_OBJECT_SPEC_RADIO => Some("et_obj_mode_spec"),
-                        CTL_TRIGGER_IS_ON => Some("et_trigger_on"),
-                        CTL_TRIGGER_TIMER => Some("et_trigger_timer"),
-                        CTL_TRIGGER_LOOPING => Some("et_trigger_looping"),
-                        CTL_TRIGGER_CINEMATIC => Some("et_trigger_cinematic"),
+                        .on_press(Message::ClickDetailControl(dc.field));
+                    let key = match dc.field {
+                        TriggerField::ObjectFilter(filter) => Some(match filter {
+                            ObjectFilter::Area => "et_obj_area",
+                            ObjectFilter::Near => "et_obj_near",
+                            ObjectFilter::Attribute => "et_obj_attribute",
+                            ObjectFilter::VisibleBy => "et_obj_visible",
+                            ObjectFilter::HasState => "et_obj_state",
+                            ObjectFilter::SelectedBy => "et_obj_selected",
+                        }),
+                        TriggerField::ConditionCheck(0) => Some("et_condition_difficulty_or_on"),
+                        TriggerField::ConditionCheck(1) => Some("et_condition_elapsed_or_fired"),
+                        TriggerField::ConditionCheck(_) => Some("et_condition_hour"),
+                        TriggerField::ComparePlayers(false) => Some("et_condition_amount"),
+                        TriggerField::ComparePlayers(true) => Some("et_condition_attribute"),
+                        TriggerField::ObjectMode(ObjectMode::Map) => Some("et_obj_mode_map"),
+                        TriggerField::ObjectMode(ObjectMode::Specification) => Some("et_obj_mode_spec"),
+                        TriggerField::Flag(TriggerFlag::On) => Some("et_trigger_on"),
+                        TriggerField::Flag(TriggerFlag::Timer) => Some("et_trigger_timer"),
+                        TriggerField::Flag(TriggerFlag::Looping) => Some("et_trigger_looping"),
+                        TriggerField::Flag(TriggerFlag::Cinematic) => Some("et_trigger_cinematic"),
                         _ => None,
                     };
                     if let Some(key) = key {
@@ -3348,22 +3061,22 @@ impl EditorTriggersScreen {
                             border: Border::default(),
                             ..button::Style::default()
                         })
-                        .on_press(Message::ClickDetailControl(dc.id))
+                        .on_press(Message::ClickDetailControl(dc.field))
                         .into()
                 }
                 DetailControlKind::Slider => {
+                    let TriggerField::Slider(slider) = dc.field else { continue };
                     // The thumb bounds distinguish dragging from paging along the track.
                     let vertical = h > w;
                     let [tl, tt, tr, tb] = dc.thumb.unwrap_or([x as i32, y as i32, x as i32 + 15, y as i32 + 15]);
                     let along = if vertical { (tt as f32, tb as f32) } else { (tl as f32, tr as f32) };
-                    let control = dc.id;
                     let mut input = EditorSliderInput::new(
                         "et_detail_slider",
                         dc.text.clone(),
                         along,
                         (sx, sy),
-                        move |p| Message::SliderDrag { control, x: p.x as i32, y: p.y as i32 },
-                        move |p| Message::SliderRelease { control, x: p.x as i32, y: p.y as i32 },
+                        move |p| Message::SliderDrag { slider, x: p.x as i32, y: p.y as i32 },
+                        move |p| Message::SliderRelease { slider, x: p.x as i32, y: p.y as i32 },
                     );
                     if vertical {
                         input = input.vertical();
@@ -3408,12 +3121,11 @@ impl EditorTriggersScreen {
                                 .padding(0)
                                 .width(Length::Fill)
                                 .style(|_, _| button::Style { background: None, ..button::Style::default() })
-                                .on_press(Message::SelectDetailListLine { control: dc.id, line: i });
-                            use crate::editor::editor_tscreen::military::FIRST;
-                            let key = match dc.id {
-                                CTL_OBJECT_UNIT_LIST => "et_obj_unit",
-                                FIRST => "et_military_available",
-                                id if id == FIRST + 1 => "et_military_added",
+                                .on_press(Message::SelectDetailListLine(dc.field, i));
+                            let key = match dc.field {
+                                TriggerField::ObjectUnits => "et_obj_unit",
+                                TriggerField::Military(0) => "et_military_available",
+                                TriggerField::Military(_) => "et_military_added",
                                 _ => return button.into(),
                             };
                             ProbeWrap::new(key, line.as_str(), button).into()
@@ -3438,7 +3150,7 @@ impl EditorTriggersScreen {
     fn push_open_combo_dropdown<'a, R: UiRenderer + 'static>(
         &'a self,
         layers: &mut Vec<Element<'a, Message, R>>,
-        open_id: u32,
+        open: TriggerField,
         sx: f32,
         sy: f32,
         font: iced_core::Font,
@@ -3449,7 +3161,7 @@ impl EditorTriggersScreen {
         let menu_bg = Color::from_rgba(0.06, 0.05, 0.03, 0.94);
         let border_gray = Color::from_rgba(0.75, 0.75, 0.75, 0.80);
 
-        let (rect, items): ([f32; 4], Vec<(String, bool, Message)>) = if open_id == CTL_CONDITION_TYPE_COMBO {
+        let (rect, items): ([f32; 4], Vec<(String, bool, Message)>) = if open == TriggerField::ConditionType {
             let items = CONDITION_CHOICES
                 .iter()
                 .enumerate()
@@ -3462,7 +3174,7 @@ impl EditorTriggersScreen {
                 })
                 .collect();
             ([329.0, 548.0, 200.0, 114.0], items)
-        } else if open_id == CTL_EFFECT_TYPE_COMBO {
+        } else if open == TriggerField::EffectType {
             let items = EFFECT_CHOICES
                 .iter()
                 .enumerate()
@@ -3475,7 +3187,7 @@ impl EditorTriggersScreen {
                 })
                 .collect();
             ([329.0, 548.0, 200.0, 114.0], items)
-        } else if open_id == CTL_AREA_MODE_COMBO {
+        } else if open == TriggerField::AreaMode {
             let items = AreaMode::ALL
                 .into_iter()
                 .map(|mode| {
@@ -3487,7 +3199,7 @@ impl EditorTriggersScreen {
                 })
                 .collect();
             ([329.0, 524.0, 250.0, 60.0], items)
-        } else if let Some(dc) = self.snapshot.detail_controls.iter().find(|d| d.id == open_id) {
+        } else if let Some(dc) = self.snapshot.detail_controls.iter().find(|d| d.field == open) {
             let w = (dc.rect[2] - dc.rect[0]).max(80.0);
             let h = (dc.lines.len() as f32 * 18.0 + 4.0).clamp(24.0, 110.0);
             let y = if dc.rect[3] + h <= 735.0 { dc.rect[3] } else { (dc.rect[1] - h).max(450.0) };
@@ -3495,9 +3207,7 @@ impl EditorTriggersScreen {
                 .lines
                 .iter()
                 .enumerate()
-                .map(|(i, lbl)| {
-                    (lbl.clone(), dc.selected == Some(i), Message::SelectDetailCombo { control: open_id, line: i })
-                })
+                .map(|(i, lbl)| (lbl.clone(), dc.selected == Some(i), Message::SelectDetailCombo(open, i)))
                 .collect();
             ([dc.rect[0], y, w, h], items)
         } else {
@@ -3541,16 +3251,15 @@ impl EditorTriggersScreen {
                     ProbeWrap::new(key, self.snapshot.area_mode_labels[mode as usize].as_str(), row_button).into()
                 } else if let Some(key) = type_key {
                     ProbeWrap::new(key, "", row_button).into()
-                } else if matches!(open_id, CTL_CONDITION_PLAYER_COMBO | CTL_CONDITION_PLAYER2_COMBO) {
-                    ProbeWrap::new("et_condition_player_option", "", row_button).into()
-                } else if (CTL_CONDITION_COMBO_0..=CTL_CONDITION_COMBO_2).contains(&open_id) {
-                    ProbeWrap::new("et_condition_option", "", row_button).into()
-                } else if open_id == CTL_CONDITION_SCEN_COMBO {
-                    ProbeWrap::new("et_condition_target_choice", "", row_button).into()
-                } else if object_combo_key(open_id).is_some() {
-                    ProbeWrap::new("et_obj_choice", "", row_button).into()
                 } else {
-                    row_button.into()
+                    let key = match open {
+                        TriggerField::ConditionPlayer(_) => "et_condition_player_option",
+                        TriggerField::ConditionChoice(_) => "et_condition_option",
+                        TriggerField::ConditionTrigger => "et_condition_target_choice",
+                        _ if object_combo_key(open).is_some() => "et_obj_choice",
+                        _ => return row_button.into(),
+                    };
+                    ProbeWrap::new(key, "", row_button).into()
                 }
             })
             .collect();

@@ -579,6 +579,7 @@ pub(crate) fn read_editor_triggers_snapshot() -> editor_triggers::Snapshot {
 
 #[cfg(not(test))]
 pub(crate) fn dispatch_editor_triggers_action(action: editor_triggers::Action, sim_world: &mut ee_sim::World) {
+    use editor_triggers::TriggerSlider;
     let form = editor_key();
     match action {
         editor_triggers::Action::Minimap(input) => dispatch_editor_minimap(input, sim_world),
@@ -699,21 +700,17 @@ pub(crate) fn dispatch_editor_triggers_action(action: editor_triggers::Action, s
                 model.trigger_draft.military.move_line(side, line)
             });
         }
-        editor_triggers::Action::SliderDragTo { control: editor_triggers::CTL_CONDITION_HOUR_SLIDER, x, .. } => {
+        editor_triggers::Action::SliderDragTo { slider: TriggerSlider::Hour, x, .. } => {
             crate::editor::editor_tabsx::update_condition_hour(form, |hour| hour.drag(x))
         }
-        editor_triggers::Action::SliderReleaseAt { control: editor_triggers::CTL_CONDITION_HOUR_SLIDER, x, y } => {
+        editor_triggers::Action::SliderReleaseAt { slider: TriggerSlider::Hour, x, y } => {
             crate::editor::editor_tabsx::update_condition_hour(form, |hour| hour.page(x, y))
         }
-        editor_triggers::Action::SliderDragTo { control, x, .. } => {
-            if let Some(index) = control.checked_sub(crate::editor::editor_tscreen::sliders::FIRST) {
-                crate::editor::editor_form_ffi::update_effect_slider(form, index as usize, |s| s.drag(x));
-            }
+        editor_triggers::Action::SliderDragTo { slider: TriggerSlider::Effect(index), x, .. } => {
+            crate::editor::editor_form_ffi::update_effect_slider(form, index, |s| s.drag(x));
         }
-        editor_triggers::Action::SliderReleaseAt { control, x, y } => {
-            if let Some(index) = control.checked_sub(crate::editor::editor_tscreen::sliders::FIRST) {
-                crate::editor::editor_form_ffi::update_effect_slider(form, index as usize, |s| s.page(x, y));
-            }
+        editor_triggers::Action::SliderReleaseAt { slider: TriggerSlider::Effect(index), x, y } => {
+            crate::editor::editor_form_ffi::update_effect_slider(form, index, |s| s.page(x, y));
         }
         editor_triggers::Action::SetTriggerName(text) => {
             crate::editor::editor_form_ffi::set_trigger_text(false, text.as_bytes());

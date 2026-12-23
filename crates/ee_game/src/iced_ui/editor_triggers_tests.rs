@@ -1,7 +1,7 @@
 //! Unit tests (Levels 1–3) for the iced Scenario Editor Triggers, Conditions, Effects & Actions sub-dialogs
 //! (`editor_triggers.rs`).
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use super::*;
 use crate::editor::editor_groups::EditorPage;
@@ -17,8 +17,8 @@ const SIZE: Size = Size::new(1024.0, 768.0);
 struct FakeTriggersHost {
     strings: BTreeMap<u32, String>,
     load_status: String,
-    visible: BTreeSet<u32>,
-    checked: BTreeSet<u32>,
+    /// Whether the Hide UI box shows and is checked.
+    hide_ui_box: (bool, bool),
     object_mode: Option<ObjectMode>,
     options: TriggerOptions,
     rows: TriggerRows,
@@ -141,8 +141,7 @@ impl FakeTriggersHost {
         h.draft.set(true, b"Checks victory resources");
         h.draft.compare_player_attribute = true; // The sample leaves Use Amount unchecked.
         h.options = TriggerOptions { duration: "5".into(), on: true, looping: true, ..Default::default() };
-        h.visible.insert(CTL_HIDE_UI_CHECKBOX);
-        h.checked.insert(CTL_HIDE_UI_CHECKBOX);
+        h.hide_ui_box = (true, true);
         h.rows.condition_names = vec!["<Player 1 Food >= 500>".into(), "<Player 1 Researched Bronze>".into()].into();
         h.rows.effect_names = vec!["<Give Player 1 250 Gold>".into(), "<Display Briefing Text>".into()].into();
         h.rows.conditions[0].operator = Join::And;
@@ -173,10 +172,8 @@ impl EditorTriggersHost for FakeTriggersHost {
         self.object_mode
     }
     fn ui_hidden(&mut self) -> bool {
-        scenario_editor::ui_hidden(
-            self.visible.contains(&CTL_HIDE_UI_CHECKBOX),
-            self.checked.contains(&CTL_HIDE_UI_CHECKBOX),
-        )
+        let (visible, checked) = self.hide_ui_box;
+        scenario_editor::ui_hidden(visible, checked)
     }
 
     fn trigger_rows(&mut self) -> TriggerRows {
@@ -236,13 +233,13 @@ fn effect_area_target_routes_both_selection_and_jump_to_its_own_page() {
     target.bounds = Some([405, 713, 580, 731]);
     target.select(1);
     let snapshot = Snapshot::read(&mut h);
-    let control = CTL_EFFECT_SCEN_COMBO + 1;
-    let field = snapshot.detail_controls.iter().find(|d| d.id == control).unwrap();
+    let control = TriggerField::EffectTarget(1);
+    let field = snapshot.detail_controls.iter().find(|d| d.field == control).unwrap();
     assert_eq!(field.text, "Harbor");
     assert_eq!(field.selected, Some(1));
     assert_eq!(snapshot.effect_target_pages.map(|page| page as u32), [0, 4, 3, 4]);
     let mut screen = EditorTriggersScreen::new(synthetic_assets(), snapshot);
-    assert_eq!(screen.update(Message::SelectDetailCombo { control, line: 0 }), vec![Action::SetEffectTarget(1, 0)]);
+    assert_eq!(screen.update(Message::SelectDetailCombo(control, 0)), vec![Action::SetEffectTarget(1, 0)]);
 }
 
 #[test]
@@ -254,13 +251,13 @@ fn effect_choice_defaults_to_the_first_caption_without_storing_a_selection() {
     choice.bounds = Some([435, 713, 535, 731]);
     choice.select(u32::MAX);
     let snapshot = Snapshot::read(&mut h);
-    let control = CTL_EFFECT_CHOICE + 1;
-    let target = snapshot.detail_controls.iter().find(|d| d.id == control).unwrap();
+    let control = TriggerField::EffectChoice(5);
+    let target = snapshot.detail_controls.iter().find(|d| d.field == control).unwrap();
     assert_eq!(target.lines, ["Allied", "Enemy"]);
     assert_eq!(target.text, "Allied");
     assert_eq!(target.selected, None);
     let mut screen = EditorTriggersScreen::new(synthetic_assets(), snapshot);
-    assert_eq!(screen.update(Message::SelectDetailCombo { control, line: 1 }), vec![Action::SetEffectChoice(5, 1)]);
+    assert_eq!(screen.update(Message::SelectDetailCombo(control, 1)), vec![Action::SetEffectChoice(5, 1)]);
 }
 
 #[test]
@@ -276,14 +273,14 @@ fn effect_player_picker_uses_its_own_groups_and_updates_the_other_player() {
     picker.select(5);
     assert_eq!(picker.player(), 8);
     let snapshot = Snapshot::read(&mut h);
-    let control = CTL_EFFECT_PLAYER_COMBO + 1;
-    let target = snapshot.detail_controls.iter().find(|d| d.id == control).unwrap();
+    let control = TriggerField::EffectPlayer(TriggerPlayer::Other);
+    let target = snapshot.detail_controls.iter().find(|d| d.field == control).unwrap();
     assert_eq!(target.lines.len(), 5);
     assert_eq!(target.selected, Some(4));
     assert_eq!(target.rect, [405.0, 666.0, 579.0, 685.0]);
     let mut screen = EditorTriggersScreen::new(synthetic_assets(), snapshot);
     assert_eq!(
-        screen.update(Message::SelectDetailCombo { control, line: 2 }),
+        screen.update(Message::SelectDetailCombo(control, 2)),
         vec![Action::SetEffectPlayer(TriggerPlayer::Other, 2)]
     );
 }
@@ -297,13 +294,17 @@ fn diplomacy_uses_both_player_lists_and_their_separate_selections() {
     h.draft.condition_players.set_player(0, 1);
     h.draft.condition_players.set_player(1, 8);
     let snapshot = Snapshot::read(&mut h);
-    let target = snapshot.detail_controls.iter().find(|d| d.id == CTL_CONDITION_PLAYER2_COMBO).unwrap();
+    let target = snapshot
+        .detail_controls
+        .iter()
+        .find(|d| d.field == TriggerField::ConditionPlayer(TriggerPlayer::Other))
+        .unwrap();
     assert_eq!(target.lines.len(), 7);
     assert_eq!(target.selected, Some(6));
     assert_eq!(target.rect, [163.0, 666.0, 312.0, 685.0]);
     let mut screen = EditorTriggersScreen::new(synthetic_assets(), snapshot);
     assert_eq!(
-        screen.update(Message::SelectDetailCombo { control: CTL_CONDITION_PLAYER2_COMBO, line: 2 }),
+        screen.update(Message::SelectDetailCombo(TriggerField::ConditionPlayer(TriggerPlayer::Other), 2)),
         vec![Action::SetConditionPlayer(TriggerPlayer::Other, 2)]
     );
 }
@@ -316,13 +317,13 @@ fn trigger_attribute_dropdown_uses_the_draft_for_display_and_selection() {
     h.draft.condition_trigger.names = vec![b"Intro".to_vec(), b"Next".to_vec()].into();
     h.draft.condition_trigger.select(1);
     let snapshot = Snapshot::read(&mut h);
-    let target = snapshot.detail_controls.iter().find(|d| d.id == CTL_CONDITION_SCEN_COMBO).unwrap();
+    let target = snapshot.detail_controls.iter().find(|d| d.field == TriggerField::ConditionTrigger).unwrap();
     assert_eq!(target.text, "Next");
     assert_eq!(target.lines, ["Intro", "Next"]);
     assert_eq!(target.selected, Some(1));
     let mut screen = EditorTriggersScreen::new(synthetic_assets(), snapshot);
     assert_eq!(
-        screen.update(Message::SelectDetailCombo { control: CTL_CONDITION_SCEN_COMBO, line: 0 }),
+        screen.update(Message::SelectDetailCombo(TriggerField::ConditionTrigger, 0)),
         vec![Action::SetConditionTrigger(0)]
     );
 }
@@ -338,43 +339,43 @@ fn the_amount_and_elapsed_time_controls_follow_the_selected_condition() {
     h.draft.choices[1].select(0);
     h.draft.compare_player_attribute = false;
     let snapshot = Snapshot::read(&mut h);
-    let field = snapshot.detail_controls.iter().find(|d| d.id == CTL_CONDITION_NUM_EDIT).unwrap();
+    let field = snapshot.detail_controls.iter().find(|d| d.field == TriggerField::ConditionNumber(0)).unwrap();
     assert_eq!(field.rect, [506.0, 646.0, 565.0, 665.0]);
     assert_eq!(field.text, "456");
     let mut radio = EditorTriggersScreen::new(synthetic_assets(), snapshot);
     assert_eq!(
-        radio.update(Message::SelectDetailCombo { control: CTL_CONDITION_COMBO_1, line: 1 }),
+        radio.update(Message::SelectDetailCombo(TriggerField::ConditionChoice(1), 1)),
         vec![Action::SetConditionChoice(1, 1)]
     );
     assert_eq!(
-        radio.update(Message::ClickDetailControl(CTL_CONDITION_USE_ATTR)),
+        radio.update(Message::ClickDetailControl(TriggerField::ComparePlayers(true))),
         vec![Action::CompareConditionPlayer(true)]
     );
     h.draft.compare_player_attribute = true;
     let details = Snapshot::read(&mut h).detail_controls;
-    assert!(details.iter().any(|d| d.id == CTL_CONDITION_USE_ATTR && d.checked));
-    assert!(details.iter().any(|d| d.id == CTL_CONDITION_USE_AMOUNT && !d.checked));
-    assert!(!Snapshot::read(&mut h).detail_controls.iter().any(|d| d.id == CTL_CONDITION_NUM_EDIT));
+    assert!(details.iter().any(|d| d.field == TriggerField::ComparePlayers(true) && d.checked));
+    assert!(details.iter().any(|d| d.field == TriggerField::ComparePlayers(false) && !d.checked));
+    assert!(!Snapshot::read(&mut h).detail_controls.iter().any(|d| d.field == TriggerField::ConditionNumber(0)));
     h.trigger_types.condition = Some(ConditionKind::GameAttribute);
     let mut game = EditorTriggersScreen::new(synthetic_assets(), Snapshot::read(&mut h));
     assert_eq!(
-        game.update(Message::ClickDetailControl(CTL_CONDITION_CHECK_1)),
+        game.update(Message::ClickDetailControl(TriggerField::ConditionCheck(1))),
         vec![Action::SetConditionCheck(1, true)]
     );
-    assert!(!game.snapshot.detail_controls.iter().any(|d| d.id == CTL_CONDITION_NUM_EDIT));
+    assert!(!game.snapshot.detail_controls.iter().any(|d| d.field == TriggerField::ConditionNumber(0)));
     h.draft.condition_checks[1] = true;
     h.draft.condition_checks[2] = true;
     h.draft.hour.set(23);
     let snapshot = Snapshot::read(&mut h);
-    let hour = snapshot.detail_controls.iter().find(|c| c.id == CTL_CONDITION_HOUR_SLIDER).unwrap();
+    let hour = snapshot.detail_controls.iter().find(|c| c.field == TriggerField::Slider(TriggerSlider::Hour)).unwrap();
     assert_eq!(hour.thumb, Some([574, 668, 593, 687]));
     let mut screen = EditorTriggersScreen::new(synthetic_assets(), Snapshot::read(&mut h));
     assert_eq!(
-        screen.update(Message::EditText { control: CTL_CONDITION_NUM_EDIT_1, text: "1234567".into() }),
+        screen.update(Message::EditText(TriggerField::ConditionNumber(1), "1234567".into())),
         vec![Action::SetConditionNumber(1, "123456".into())]
     );
     assert_eq!(
-        screen.update(Message::EditText { control: CTL_CONDITION_NUM_EDIT, text: "".into() }),
+        screen.update(Message::EditText(TriggerField::ConditionNumber(0), "".into())),
         vec![Action::SetConditionNumber(0, String::new())]
     );
 }
@@ -386,12 +387,12 @@ fn condition_chat_uses_the_draft_and_commits_only_on_enter() {
     h.trigger_types.condition = Some(ConditionKind::ChatContains);
     h.draft.set_chat(b"hello\nignored");
     let snap = Snapshot::read(&mut h);
-    let field = snap.detail_controls.iter().find(|d| d.id == CTL_CONDITION_CHAT_EDIT).unwrap();
+    let field = snap.detail_controls.iter().find(|d| d.field == TriggerField::Chat).unwrap();
     assert_eq!(field.text, "hello");
     assert_eq!(field.rect, [14.0, 641.0, 304.0, 661.0]);
     let mut screen = EditorTriggersScreen::new(synthetic_assets(), snap);
     assert_eq!(
-        screen.update(Message::EditText { control: CTL_CONDITION_CHAT_EDIT, text: "a".repeat(256) }),
+        screen.update(Message::EditText(TriggerField::Chat, "a".repeat(256))),
         vec![Action::SetConditionChat("a".repeat(255))]
     );
     assert_eq!(screen.update(Message::CommitConditionChat), vec![Action::ScenarioEvent(ScenarioEvent::SelectName)]);
@@ -403,7 +404,11 @@ fn the_condition_preview_ends_when_the_host_publishes_the_selected_page() {
     host.active_sub = Some(TriggerSubScreen::Effects);
     host.draft.effect_sliders[0].visible = true;
     let mut screen = EditorTriggersScreen::new(synthetic_assets(), Snapshot::read(&mut host));
-    assert!(screen.snapshot().detail_controls.iter().any(|control| control.id == 0x9a6));
+    assert!(screen
+        .snapshot()
+        .detail_controls
+        .iter()
+        .any(|control| control.field == TriggerField::Slider(TriggerSlider::Effect(0))));
     screen.update(Message::SelectSubScreen(TriggerSubScreen::Conditions));
     assert!(screen.snapshot().detail_controls.is_empty());
     assert!(screen.snapshot().condition_preview.is_some());
@@ -414,7 +419,7 @@ fn the_condition_preview_ends_when_the_host_publishes_the_selected_page() {
     host.draft.hour.set(14);
     screen.refresh_snapshot(Snapshot::read(&mut host));
     assert!(screen.snapshot().condition_preview.is_none());
-    assert!(screen.snapshot().detail_controls.iter().any(|c| c.id == CTL_CONDITION_HOUR_SLIDER));
+    assert!(screen.snapshot().detail_controls.iter().any(|c| c.field == TriggerField::Slider(TriggerSlider::Hour)));
     host.entries.selected = None;
     screen.refresh_snapshot(Snapshot::read(&mut host));
     assert!(screen.snapshot().detail_controls.is_empty());
@@ -467,9 +472,9 @@ fn snapshot_reads_host_and_detects_active_sub_screen() {
     let mut hidden_host = FakeTriggersHost::with_strings();
     hidden_host.load_status = "unrelated status".into();
     assert_eq!(Snapshot::read(&mut hidden_host).hide_ui_label, "Hide UI");
-    hidden_host.visible.insert(CTL_HIDE_UI_CHECKBOX);
+    hidden_host.hide_ui_box = (true, false);
     assert!(Snapshot::read(&mut hidden_host).ui_hidden);
-    hidden_host.checked.insert(CTL_HIDE_UI_CHECKBOX);
+    hidden_host.hide_ui_box = (true, true);
     assert!(!Snapshot::read(&mut hidden_host).ui_hidden);
 }
 
@@ -528,11 +533,11 @@ fn snapshot_reads_live_area_coords_hour_slider_status_and_string_table_labels() 
     let gsnap = Snapshot::read(&mut g);
     assert_eq!(gsnap.condition_type, ConditionKind::GameAttribute);
     assert_eq!(gsnap.new_label, "Neu");
-    let field = |id| gsnap.detail_controls.iter().find(|c| c.id == id).unwrap();
-    assert_eq!(field(CTL_CONDITION_NUM_EDIT).text, "60");
-    assert_eq!(field(CTL_CONDITION_NUM_EDIT_1).text, "300");
-    assert_eq!(field(CTL_CONDITION_CHECK_2).text, "Stunde mindestens");
-    assert_eq!(field(CTL_CONDITION_HOUR_SLIDER).thumb, Some([542, 668, 561, 687]));
+    let field = |field| gsnap.detail_controls.iter().find(|c| c.field == field).unwrap();
+    assert_eq!(field(TriggerField::ConditionNumber(0)).text, "60");
+    assert_eq!(field(TriggerField::ConditionNumber(1)).text, "300");
+    assert_eq!(field(TriggerField::ConditionCheck(2)).text, "Stunde mindestens");
+    assert_eq!(field(TriggerField::Slider(TriggerSlider::Hour)).thumb, Some([542, 668, 561, 687]));
 }
 
 #[test]
@@ -649,7 +654,7 @@ fn update_dispatches_condition_effect_object_and_area_events() {
     );
     screen.update(Message::SelectConditionType(ConditionKind::PlayerAttribute));
     assert_eq!(
-        screen.update(Message::ClickDetailControl(CTL_CONDITION_USE_ATTR)),
+        screen.update(Message::ClickDetailControl(TriggerField::ComparePlayers(true))),
         vec![Action::CompareConditionPlayer(true)]
     );
 
@@ -791,9 +796,9 @@ fn simulator_clicks_tabs_toolbar_and_probes_all_sub_screens() {
         let mut ui = Simulator::with_size(Settings::default(), SIZE, screen.view::<Cpu>(SIZE));
         let _ = ui.click("Player-Attribute").expect("Condition Type combo box");
         let msgs: Vec<Message> = ui.into_messages().filter(|m| !matches!(m, Message::PointerMoved { .. })).collect();
-        assert!(msgs.contains(&Message::ToggleCombo(CTL_CONDITION_TYPE_COMBO)), "got {msgs:?}");
+        assert!(msgs.contains(&Message::ToggleCombo(TriggerField::ConditionType)), "got {msgs:?}");
     }
-    screen.update(Message::ToggleCombo(CTL_CONDITION_TYPE_COMBO));
+    screen.update(Message::ToggleCombo(TriggerField::ConditionType));
     {
         let mut ui = Simulator::with_size(Settings::default(), SIZE, screen.view::<Cpu>(SIZE));
         let _ = ui.click("Chat Message Contains").expect("Chat Message Contains option");
@@ -817,7 +822,7 @@ fn simulator_clicks_tabs_toolbar_and_probes_all_sub_screens() {
         assert!(msgs.contains(&Message::CenterCameraOnArea), "got {msgs:?}");
     }
     for (mode, text) in [(AreaMode::ContinentTile, "Select Continent Tile"), (AreaMode::TownTile, "Select Town Tile")] {
-        screen.update(Message::ToggleCombo(CTL_AREA_MODE_COMBO));
+        screen.update(Message::ToggleCombo(TriggerField::AreaMode));
         let mut ui = Simulator::with_size(Settings::default(), SIZE, screen.view::<Cpu>(SIZE));
         let _ = ui.click(text).expect("area anchor mode");
         let msgs: Vec<_> = ui.into_messages().collect();
@@ -846,7 +851,7 @@ fn golden_snapshots_for_trigger_condition_effect_object_and_area_sub_dialogs() {
     }
 
     // All 5 sub-dialogs must produce visually distinct renders
-    let unique: BTreeSet<&String> = hashes.iter().collect();
+    let unique: std::collections::BTreeSet<&String> = hashes.iter().collect();
     assert_eq!(unique.len(), 5, "all 5 sub-dialog snapshots should be visually distinct");
 }
 
@@ -940,7 +945,7 @@ fn hide_ui_checkbox_dispatches_roundtrips_and_matches_toolkit_checked_state() {
     // 2. ToggleHideUi emits Action::Toolbar(ToolbarCommand::TogglePanels); host unchecks & refresh_snapshot keeps ui_hidden=true.
     assert_eq!(screen.update(Message::ToggleHideUi), vec![Action::Toolbar(ToolbarCommand::TogglePanels)]);
     assert!(screen.snapshot().ui_hidden);
-    host.checked.remove(&CTL_HIDE_UI_CHECKBOX);
+    host.hide_ui_box.1 = false;
     screen.refresh_snapshot(Snapshot::read(&mut host));
     assert!(screen.snapshot().ui_hidden, "refresh_snapshot must keep ui_hidden=true once host unchecks box");
 
@@ -961,7 +966,7 @@ fn hide_ui_checkbox_dispatches_roundtrips_and_matches_toolkit_checked_state() {
     );
 
     assert_eq!(screen.update(Message::ToggleHideUi), vec![Action::Toolbar(ToolbarCommand::TogglePanels)]);
-    host.checked.insert(CTL_HIDE_UI_CHECKBOX);
+    host.hide_ui_box.1 = true;
     screen.refresh_snapshot(Snapshot::read(&mut host));
     assert!(!screen.snapshot().ui_hidden);
 }
@@ -1002,12 +1007,7 @@ fn hide_ui_reads_the_box_as_the_scenario_editor_does() {
     // shown and checked: panels shown; shown and unchecked: hidden; a hidden box (a sub-screen's Leave): shown
     for (visible, checked) in [(true, true), (true, false), (false, false), (false, true)] {
         let mut host = FakeTriggersHost::with_strings();
-        if visible {
-            host.visible.insert(CTL_HIDE_UI_CHECKBOX);
-        }
-        if checked {
-            host.checked.insert(CTL_HIDE_UI_CHECKBOX);
-        }
+        host.hide_ui_box = (visible, checked);
         let snap = Snapshot::read(&mut host);
         assert_eq!(snap.ui_hidden, scenario_editor::ui_hidden(visible, checked), "visible {visible} checked {checked}");
         assert_eq!(snap.ui_hidden, visible && !checked);
@@ -1016,29 +1016,20 @@ fn hide_ui_reads_the_box_as_the_scenario_editor_does() {
 
 // ---- P3-5b: the edit boxes, the detail lists and sliders, the toolbar
 
-fn detail(id: u32, kind: DetailControlKind, rect: [f32; 4]) -> DetailControl {
-    DetailControl {
-        id,
-        kind,
-        rect,
-        text: String::new(),
-        checked: false,
-        centered: false,
-        lines: Vec::new(),
-        selected: None,
-        thumb: None,
-    }
+fn detail(field: TriggerField, kind: DetailControlKind, rect: [f32; 4]) -> DetailControl {
+    DetailControl::new(field, kind, rect, String::new())
 }
 
 /// The sample with a detail edit box, a list and the hour slider shown on the condition sub-screen.
 fn screen_with_details() -> EditorTriggersScreen {
     let mut sample = FakeTriggersHost::sample();
     let mut snap = Snapshot::read(&mut sample);
-    let mut list = detail(CTL_OBJECT_UNIT_LIST, DetailControlKind::List, [400.0, 620.0, 600.0, 700.0]);
+    let mut list = detail(TriggerField::ObjectUnits, DetailControlKind::List, [400.0, 620.0, 600.0, 700.0]);
     list.lines = vec!["Town Center #1".into(), "Citizen #2".into(), "Clubman #3".into()];
-    let mut edit = detail(0x910, DetailControlKind::Edit, [100.0, 620.0, 160.0, 640.0]);
+    let mut edit = detail(TriggerField::ConditionNumber(0), DetailControlKind::Edit, [100.0, 620.0, 160.0, 640.0]);
     edit.text = "12".into();
-    let mut slider = detail(0x942, DetailControlKind::Slider, [100.0, 660.0, 300.0, 680.0]);
+    let mut slider =
+        detail(TriggerField::Slider(TriggerSlider::Hour), DetailControlKind::Slider, [100.0, 660.0, 300.0, 680.0]);
     slider.thumb = Some([150, 660, 165, 680]);
     snap.detail_controls = vec![list, edit, slider];
     let mut screen = EditorTriggersScreen::new(synthetic_assets(), snap.clone());
@@ -1050,32 +1041,32 @@ fn screen_with_details() -> EditorTriggersScreen {
 fn edit_boxes_lists_and_sliders_dispatch_their_actions() {
     let mut screen = screen_with_details();
     assert_eq!(
-        screen.update(Message::EditText { control: CTL_NAME_EDIT, text: "Ambush".into() }),
+        screen.update(Message::EditText(TriggerField::Name, "Ambush".into())),
         vec![Action::SetTriggerName("Ambush".into())]
     );
     assert_eq!(screen.snapshot().entry_name, "Ambush");
     assert_eq!(
-        screen.update(Message::EditText { control: CTL_TEXT_EDIT, text: "at dawn".into() }),
+        screen.update(Message::EditText(TriggerField::Description, "at dawn".into())),
         vec![Action::SetTriggerDescription("at dawn".into())]
     );
     assert_eq!(
-        screen.update(Message::EditText { control: 0x910, text: "40".into() }),
+        screen.update(Message::EditText(TriggerField::ConditionNumber(0), "40".into())),
         vec![Action::SetConditionNumber(0, "40".into())]
     );
     // not an edit box
-    assert_eq!(screen.update(Message::EditText { control: CTL_OBJECT_UNIT_LIST, text: "x".into() }), vec![]);
+    assert_eq!(screen.update(Message::EditText(TriggerField::ObjectUnits, "x".into())), vec![]);
     assert_eq!(
-        screen.update(Message::SelectDetailListLine { control: CTL_OBJECT_UNIT_LIST, line: 2 }),
+        screen.update(Message::SelectDetailListLine(TriggerField::ObjectUnits, 2)),
         vec![Action::SelectObjectUnit(2)]
     );
     assert_eq!(
-        screen.update(Message::SelectDetailListLine { control: CTL_OBJECT_UNIT_LIST, line: 2 }),
+        screen.update(Message::SelectDetailListLine(TriggerField::ObjectUnits, 2)),
         vec![Action::SelectObjectUnit(2)]
     );
-    assert_eq!(screen.update(Message::SelectDetailListLine { control: CTL_OBJECT_UNIT_LIST, line: 3 }), vec![]);
+    assert_eq!(screen.update(Message::SelectDetailListLine(TriggerField::ObjectUnits, 3)), vec![]);
     assert_eq!(
-        screen.update(Message::SliderDrag { control: 0x942, x: 200, y: 670 }),
-        vec![Action::SliderDragTo { control: 0x942, x: 200, y: 670 }]
+        screen.update(Message::SliderDrag { slider: TriggerSlider::Hour, x: 200, y: 670 }),
+        vec![Action::SliderDragTo { slider: TriggerSlider::Hour, x: 200, y: 670 }]
     );
     assert_eq!(
         screen.update(Message::Toolbar(ToolbarAction::Test)),
@@ -1097,8 +1088,8 @@ fn simulator_clicks_a_list_line_drags_the_slider_and_types_a_box() {
     ui.simulate(ee_iced::events::click_at(Point::new(155.0, 630.0)));
     ui.typewrite("5");
     let msgs: Vec<Message> = ui.into_messages().filter(|m| !matches!(m, Message::PointerMoved { .. })).collect();
-    assert!(msgs.contains(&Message::SliderDrag { control: 0x942, x: 200, y: 670 }), "{msgs:?}");
-    assert!(msgs.contains(&Message::EditText { control: 0x910, text: "125".into() }), "{msgs:?}");
+    assert!(msgs.contains(&Message::SliderDrag { slider: TriggerSlider::Hour, x: 200, y: 670 }), "{msgs:?}");
+    assert!(msgs.contains(&Message::EditText(TriggerField::ConditionNumber(0), "125".into())), "{msgs:?}");
     // a list's line is a button
     let mut renderer = Cpu::new(Font::with_name("Fira Sans"), Pixels(16.0));
     let probed = ee_iced::probe::probe(screen.view::<Cpu>(SIZE), SIZE, &mut renderer);
@@ -1119,35 +1110,35 @@ fn trigger_flags_and_timer_are_driven_by_the_draft() {
     let mut host = FakeTriggersHost::sample();
     host.active_sub = Some(TriggerSubScreen::Triggers);
     host.options.visible = true;
-    host.checked.insert(CTL_TRIGGER_TIMER);
     let snapshot = Snapshot::read(&mut host);
-    assert!(snapshot.detail_controls.iter().all(|dc| dc.id != CTL_TRIGGER_DURATION));
+    assert!(snapshot.detail_controls.iter().all(|dc| dc.field != TriggerField::Duration));
     let mut screen = EditorTriggersScreen::new(synthetic_assets(), snapshot);
     assert_eq!(
-        screen.update(Message::ClickDetailControl(CTL_TRIGGER_TIMER)),
+        screen.update(Message::ClickDetailControl(TriggerField::Flag(TriggerFlag::Timer))),
         vec![Action::SetTriggerFlag(TriggerFlag::Timer, true)]
     );
     host.options.timer = true;
     let snapshot = Snapshot::read(&mut host);
-    let duration = snapshot.detail_controls.iter().find(|dc| dc.id == CTL_TRIGGER_DURATION).unwrap();
+    let duration = snapshot.detail_controls.iter().find(|dc| dc.field == TriggerField::Duration).unwrap();
     assert_eq!(duration.text, "5");
     assert_eq!(duration.rect, [349.0, 557.0, 408.0, 576.0]);
     let mut screen = EditorTriggersScreen::new(synthetic_assets(), snapshot);
     assert_eq!(
-        screen.update(Message::EditText { control: CTL_TRIGGER_DURATION, text: "12".into() }),
+        screen.update(Message::EditText(TriggerField::Duration, "12".into())),
         vec![Action::SetTriggerDuration("12".into())]
     );
-    for (control, flag, value) in [
-        (CTL_TRIGGER_TIMER, TriggerFlag::Timer, false),
-        (CTL_TRIGGER_LOOPING, TriggerFlag::Looping, false),
-        (CTL_TRIGGER_IS_ON, TriggerFlag::On, false),
-        (CTL_TRIGGER_CINEMATIC, TriggerFlag::Cinematic, true),
+    for (flag, value) in [
+        (TriggerFlag::Timer, false),
+        (TriggerFlag::Looping, false),
+        (TriggerFlag::On, false),
+        (TriggerFlag::Cinematic, true),
     ] {
-        assert_eq!(screen.update(Message::ClickDetailControl(control)), vec![Action::SetTriggerFlag(flag, value)]);
+        let click = Message::ClickDetailControl(TriggerField::Flag(flag));
+        assert_eq!(screen.update(click), vec![Action::SetTriggerFlag(flag, value)]);
     }
     host.active_sub = Some(TriggerSubScreen::Conditions);
     let snapshot = Snapshot::read(&mut host);
-    assert!(snapshot.detail_controls.iter().all(|dc| dc.id != CTL_TRIGGER_TIMER));
+    assert!(snapshot.detail_controls.iter().all(|dc| dc.field != TriggerField::Flag(TriggerFlag::Timer)));
 }
 
 #[test]
@@ -1160,25 +1151,31 @@ fn statement_buttons_and_row_names_follow_the_visible_clause_window() {
         effects: ClauseWindow { first: 0, count: 1 },
     });
     let snap = Snapshot::read(&mut host);
-    let item = |id| snap.detail_controls.iter().find(|d| d.id == id);
-    assert_eq!(item(0x9e4).unwrap().text, "Condition 1");
-    assert_eq!(item(0x9e5).unwrap().text, "Condition 2");
-    assert_eq!(item(0x9e6).unwrap().text, "Effect 0");
-    assert!(item(0x9e7).is_none());
-    assert!(item(0x9da).is_none());
-    assert_eq!(item(0x9d9).unwrap().text, "Del Condition 2");
-    assert_eq!(item(0x9d9).unwrap().rect, [296.0, 616.0, 410.0, 635.0]);
-    assert_eq!(item(CTL_TRIGGER_COND_NEXT).unwrap().text, ">");
-    assert_eq!(item(CTL_TRIGGER_COND_PREV).unwrap().text, "<");
-    assert!(item(CTL_TRIGGER_EFF_NEXT).is_none());
+    let item = |action| snap.detail_controls.iter().find(|d| d.field == TriggerField::Statement(action));
+    let remove_second = StatementAction::Remove(ClauseRow { list: TriggerList::Conditions, slot: 1 });
+    let remove_effect = StatementAction::Remove(ClauseRow { list: TriggerList::Effects, slot: 0 });
+    let back = StatementAction::Step(TriggerList::Conditions, StepTo::Back);
+    let captions: Vec<_> = snap
+        .detail_controls
+        .iter()
+        .filter(|d| d.field == TriggerField::Caption && d.rect[2] - d.rect[0] == 199.0)
+        .map(|d| d.text.as_str())
+        .collect();
+    assert_eq!(captions, ["Condition 1", "Condition 2", "Effect 0"]);
+    assert!(item(remove_effect).is_none());
+    assert_eq!(item(remove_second).unwrap().text, "Del Condition 2");
+    assert_eq!(item(remove_second).unwrap().rect, [296.0, 616.0, 410.0, 635.0]);
+    assert_eq!(item(StatementAction::Step(TriggerList::Conditions, StepTo::On)).unwrap().text, ">");
+    assert_eq!(item(back).unwrap().text, "<");
+    assert!(item(StatementAction::Step(TriggerList::Effects, StepTo::On)).is_none());
     let mut screen = EditorTriggersScreen::new(synthetic_assets(), snap);
     assert_eq!(
-        screen.update(Message::ClickDetailControl(0x9d9)),
-        vec![Action::Statement(StatementAction::Remove(ClauseRow { list: TriggerList::Conditions, slot: 1 }))]
+        screen.update(Message::ClickDetailControl(TriggerField::Statement(remove_second))),
+        vec![Action::Statement(remove_second)]
     );
     assert_eq!(
-        screen.update(Message::ClickDetailControl(CTL_TRIGGER_COND_PREV)),
-        vec![Action::Statement(StatementAction::Step(TriggerList::Conditions, StepTo::Back))]
+        screen.update(Message::ClickDetailControl(TriggerField::Statement(back))),
+        vec![Action::Statement(back)]
     );
 }
 
@@ -1192,24 +1189,25 @@ fn statement_edits_use_the_visible_operators_and_targets() {
         effects: ClauseWindow { first: 0, count: 1 },
     });
     let snap = Snapshot::read(&mut host);
-    let item = |id| snap.detail_controls.iter().find(|d| d.id == id);
-    assert_eq!(item(0x9cf).unwrap().selected, Some(1));
-    assert_eq!(item(0x9d0).unwrap().selected, Some(0));
-    assert_eq!(item(0x9d1).unwrap().selected, None);
-    assert_eq!(item(0x9d1).unwrap().text, "End");
-    assert_eq!(item(0x9d2).unwrap().text, "0");
-    assert!(item(0x9d3).is_none());
+    let item = |field| snap.detail_controls.iter().find(|d| d.field == field);
+    let [first, second] = [0, 1].map(|slot| ClauseRow { list: TriggerList::Conditions, slot });
+    assert_eq!(item(TriggerField::Clause(second)).unwrap().selected, Some(1));
+    assert_eq!(item(TriggerField::Operator(first)).unwrap().selected, Some(0));
+    assert_eq!(item(TriggerField::Operator(second)).unwrap().selected, None);
+    assert_eq!(item(TriggerField::Operator(second)).unwrap().text, "End");
+    assert_eq!(item(TriggerField::Delay(0)).unwrap().text, "0");
+    assert!(item(TriggerField::Delay(1)).is_none());
     let mut screen = EditorTriggersScreen::new(synthetic_assets(), snap);
     assert_eq!(
-        screen.update(Message::SelectDetailCombo { control: 0x9d1, line: 1 }),
-        vec![Action::EditClause(ClauseEdit::Operator(ClauseRow { list: TriggerList::Conditions, slot: 1 }, Join::Or))]
+        screen.update(Message::SelectDetailCombo(TriggerField::Operator(second), 1)),
+        vec![Action::EditClause(ClauseEdit::Operator(second, Join::Or))]
     );
     assert_eq!(
-        screen.update(Message::ClickDetailControl(0x9cd)),
+        screen.update(Message::ClickDetailControl(TriggerField::Negated(1))),
         vec![Action::EditClause(ClauseEdit::Negate(1, true))]
     );
     assert_eq!(
-        screen.update(Message::EditText { control: 0x9d2, text: "8".into() }),
+        screen.update(Message::EditText(TriggerField::Delay(0), "8".into())),
         vec![Action::EditClause(ClauseEdit::Delay(0, "8".into()))]
     );
     assert_eq!(
@@ -1230,7 +1228,7 @@ fn object_mode_radios_follow_selection_and_share_the_model_action() {
     assert!(!radios[0].checked && radios[1].checked);
     let mut screen = EditorTriggersScreen::new(synthetic_assets(), snap);
     assert_eq!(
-        screen.update(Message::ClickDetailControl(CTL_OBJECT_UNITS_RADIO)),
+        screen.update(Message::ClickDetailControl(TriggerField::ObjectMode(ObjectMode::Map))),
         vec![Action::SetObjectMode(ObjectMode::Map)]
     );
     assert!(screen.snapshot.detail_controls[0].checked);
@@ -1243,18 +1241,12 @@ fn object_mode_radios_follow_selection_and_share_the_model_action() {
 fn object_category_fields_have_distinct_targets_and_captions() {
     let mut h = FakeTriggersHost::sample();
     let mut controls = Vec::new();
-    for (id, y) in [(CTL_OBJECT_OWNER_COMBO, 474.0), (CTL_OBJECT_FAMILY, 512.0), (CTL_OBJECT_CLASS, 550.0)] {
-        controls.push(DetailControl {
-            id,
-            rect: [589.0, y, 788.0, y + 19.0],
-            kind: DetailControlKind::Combo,
-            text: String::new(),
-            checked: false,
-            centered: false,
-            lines: Vec::new(),
-            selected: None,
-            thumb: None,
-        });
+    for (field, y) in [
+        (TriggerField::ObjectPlayer(ObjectPlayer::Owner), 474.0),
+        (TriggerField::ObjectCategory(ObjectCategory::Family), 512.0),
+        (TriggerField::ObjectCategory(ObjectCategory::Class), 550.0),
+    ] {
+        controls.push(DetailControl::combo(field, [589.0, y, 788.0, y + 19.0], Vec::new(), None));
     }
     append_object_labels(&mut h, &mut controls);
     assert_eq!(controls.len(), 6);
@@ -1267,7 +1259,7 @@ fn object_category_fields_have_distinct_targets_and_captions() {
     snap.detail_controls = controls;
     let mut screen = EditorTriggersScreen::new(synthetic_assets(), snap);
     assert_eq!(
-        screen.update(Message::SelectDetailCombo { control: CTL_OBJECT_FAMILY, line: 3 }),
+        screen.update(Message::SelectDetailCombo(TriggerField::ObjectCategory(ObjectCategory::Family), 3)),
         vec![Action::SetObjectCategory(ObjectCategory::Family, 3)]
     );
     assert_eq!(screen.snapshot.detail_controls[0].selected, None);
@@ -1279,17 +1271,25 @@ fn object_numeric_edits_and_flags_follow_the_model_and_are_visible_by_mode() {
     let mut host = FakeTriggersHost::sample();
     host.active_sub = Some(TriggerSubScreen::Objects);
     host.object_mode = Some(ObjectMode::Map);
-    assert!(!Snapshot::read(&mut host).detail_controls.iter().any(|d| d.id == CTL_OBJECT_MIN_EDIT));
+    assert!(!Snapshot::read(&mut host)
+        .detail_controls
+        .iter()
+        .any(|d| d.field == TriggerField::ObjectNumber(ObjectNumber::Minimum)));
     host.object_mode = Some(ObjectMode::Specification);
     let mut screen = EditorTriggersScreen::new(synthetic_assets(), Snapshot::read(&mut host));
-    let item = screen.snapshot.detail_controls.iter().find(|d| d.id == CTL_OBJECT_MIN_EDIT).unwrap();
+    let item = screen
+        .snapshot
+        .detail_controls
+        .iter()
+        .find(|d| d.field == TriggerField::ObjectNumber(ObjectNumber::Minimum))
+        .unwrap();
     assert_eq!(item.rect, [341.0, 583.0, 390.0, 604.0]);
     assert_eq!(
-        screen.update(Message::EditText { control: CTL_OBJECT_MIN_EDIT, text: "123456".into() }),
+        screen.update(Message::EditText(TriggerField::ObjectNumber(ObjectNumber::Minimum), "123456".into())),
         vec![Action::SetObjectNumber(ObjectNumber::Minimum, "12345".into())]
     );
     assert_eq!(
-        screen.update(Message::ClickDetailControl(0x844)),
+        screen.update(Message::ClickDetailControl(TriggerField::ObjectFlag(ObjectFlag::Dynamic))),
         vec![Action::SetObjectFlag(ObjectFlag::Dynamic, true)]
     );
     assert_eq!(screen.update(Message::CommitObjectCounts), vec![Action::CommitObjectCounts]);
@@ -1304,10 +1304,11 @@ fn negated_filter_has_a_distinct_visual_state_and_cycles_to_off() {
     for filter in ObjectFilter::ALL {
         for next in [FilterState::On, FilterState::Negated, FilterState::Off] {
             assert_eq!(
-                screen.update(Message::ClickDetailControl(filter.id())),
+                screen.update(Message::ClickDetailControl(TriggerField::ObjectFilter(filter))),
                 vec![Action::CycleObjectFilter(filter)]
             );
-            let c = screen.snapshot.detail_controls.iter().find(|c| c.id == filter.id()).unwrap();
+            let c =
+                screen.snapshot.detail_controls.iter().find(|c| c.field == TriggerField::ObjectFilter(filter)).unwrap();
             assert_eq!(c.kind, DetailControlKind::Filter(next));
             assert_eq!(c.checked, next != FilterState::Off);
         }
@@ -1322,24 +1323,27 @@ fn proximity_is_always_available_and_attribute_choices_follow_the_filter() {
     host.strings.insert(29003, "Near".into());
     host.strings.insert(29104, "Wood".into());
     let mut snapshot = Snapshot::read(&mut host);
-    let units = snapshot.detail_controls.iter().find(|c| c.id == CTL_OBJECT_UNIT_LIST).unwrap();
+    let units = snapshot.detail_controls.iter().find(|c| c.field == TriggerField::ObjectUnits).unwrap();
     assert_eq!(units.rect, [589.0, 474.0, 788.0, 603.0]);
     assert_eq!(units.lines, ["Town Center #1", "Citizen #2"]);
-    assert!(!snapshot.detail_controls.iter().any(|c| c.id == 0x84b));
+    assert!(!snapshot.detail_controls.iter().any(|c| c.field == TriggerField::ObjectChoice(ObjectChoice::Attribute)));
     let mut fields = ObjectFields { proximity: 2, attribute: 4, ..Default::default() };
     fields.filters[ObjectFilter::Attribute as usize] = FilterState::Negated;
     fields.filters[ObjectFilter::HasState as usize] = FilterState::On;
     fields.state_line = Some(3);
     snapshot.detail_controls.clear();
     append_object_fields(&mut host, &mut snapshot.detail_controls, true, &fields);
-    for (id, label, count) in [(CTL_OBJECT_NEAR_MODE, "Near", 3), (0x84b, "Wood", 75), (0x851, "Fly", 24)] {
-        let combo = snapshot.detail_controls.iter().find(|c| c.id == id).unwrap();
+    for (choice, label, count) in
+        [(ObjectChoice::Proximity, "Near", 3), (ObjectChoice::Attribute, "Wood", 75), (ObjectChoice::State, "Fly", 24)]
+    {
+        let field = TriggerField::ObjectChoice(choice);
+        let combo = snapshot.detail_controls.iter().find(|c| c.field == field).unwrap();
         assert_eq!(combo.text, label);
         assert_eq!(combo.lines.len(), count);
     }
     let mut screen = EditorTriggersScreen::new(synthetic_assets(), snapshot);
     assert_eq!(
-        screen.update(Message::SelectDetailCombo { control: 0x84b, line: 2 }),
+        screen.update(Message::SelectDetailCombo(TriggerField::ObjectChoice(ObjectChoice::Attribute), 2)),
         vec![Action::SetObjectChoice(ObjectChoice::Attribute, 2)]
     );
 }
@@ -1349,10 +1353,10 @@ fn object_filters_preserve_the_two_directly_drawn_control_bounds() {
     let mut host = FakeTriggersHost::sample();
     let mut controls = Vec::new();
     append_object_fields(&mut host, &mut controls, true, &ObjectFields::default());
-    let rect = |id| controls.iter().find(|control| control.id == id).unwrap().rect;
-    assert_eq!(rect(CTL_OBJECT_NEAR_MODE), [27.0, 652.0, 107.0, 671.0]);
-    assert_eq!(rect(ObjectFilter::Attribute.id()), [4.0, 688.0, 114.0, 708.0]);
-    assert_eq!(rect(ObjectFilter::Near.id()), [4.0, 652.0, 25.0, 671.0]);
+    let rect = |field| controls.iter().find(|control| control.field == field).unwrap().rect;
+    assert_eq!(rect(TriggerField::ObjectChoice(ObjectChoice::Proximity)), [27.0, 652.0, 107.0, 671.0]);
+    assert_eq!(rect(TriggerField::ObjectFilter(ObjectFilter::Attribute)), [4.0, 688.0, 114.0, 708.0]);
+    assert_eq!(rect(TriggerField::ObjectFilter(ObjectFilter::Near)), [4.0, 652.0, 25.0, 671.0]);
 }
 
 #[test]
@@ -1362,23 +1366,22 @@ fn player_selectors_use_their_own_categories_and_follow_mode_and_filter_visibili
     h.object_mode = Some(ObjectMode::Specification);
     h.strings.insert(29057, "Player %d".into());
     let mut snap = Snapshot::read(&mut h);
-    assert!(!snap.detail_controls.iter().any(|c| matches!(c.id, 0x84f | 0x853)));
+    assert!(!snap
+        .detail_controls
+        .iter()
+        .any(|c| matches!(c.field, TriggerField::ObjectPlayer(ObjectPlayer::VisibleBy | ObjectPlayer::SelectedBy))));
     let mut fields = ObjectFields { player_count: 2, player_lines: [Some(5), Some(3), Some(1)], ..Default::default() };
     fields.filters[ObjectFilter::VisibleBy as usize] = FilterState::On;
     fields.filters[ObjectFilter::SelectedBy as usize] = FilterState::Negated;
     snap.detail_controls.clear();
     append_object_fields(&mut h, &mut snap.detail_controls, false, &fields);
     let mut screen = EditorTriggersScreen::new(synthetic_assets(), snap);
-    for (control, role, count) in
-        [(0x841, ObjectPlayer::Owner, 7), (0x84f, ObjectPlayer::VisibleBy, 5), (0x853, ObjectPlayer::SelectedBy, 3)]
-    {
-        let c = screen.snapshot.detail_controls.iter().find(|c| c.id == control).unwrap();
+    for (role, count) in [(ObjectPlayer::Owner, 7), (ObjectPlayer::VisibleBy, 5), (ObjectPlayer::SelectedBy, 3)] {
+        let field = TriggerField::ObjectPlayer(role);
+        let c = screen.snapshot.detail_controls.iter().find(|c| c.field == field).unwrap();
         assert_eq!(c.text, "Player 1");
         assert_eq!(c.lines.len(), count);
-        assert_eq!(
-            screen.update(Message::SelectDetailCombo { control, line: 2 }),
-            vec![Action::SetObjectPlayer(role, 2)]
-        );
+        assert_eq!(screen.update(Message::SelectDetailCombo(field, 2)), vec![Action::SetObjectPlayer(role, 2)]);
     }
 }
 
@@ -1399,17 +1402,13 @@ fn reference_dropdowns_share_names_but_have_distinct_selections() {
     fields.filters[ObjectFilter::Near as usize] = FilterState::Negated;
     append_object_fields(&mut h, &mut snap.detail_controls, false, &fields);
     let mut screen = EditorTriggersScreen::new(synthetic_assets(), snap);
-    for (control, role, label) in [
-        (0x847, ObjectReference::Area, "port"),
-        (CTL_OBJECT_NEAR_OBJECT, ObjectReference::Near, "None"),
-        (CTL_OBJECT_PARENT, ObjectReference::Parent, "caravan"),
-    ] {
-        let c = screen.snapshot.detail_controls.iter().find(|c| c.id == control).unwrap();
+    for (role, label) in
+        [(ObjectReference::Area, "port"), (ObjectReference::Near, "None"), (ObjectReference::Parent, "caravan")]
+    {
+        let field = TriggerField::ObjectReference(role);
+        let c = screen.snapshot.detail_controls.iter().find(|c| c.field == field).unwrap();
         assert_eq!(c.text, label);
-        assert_eq!(
-            screen.update(Message::SelectDetailCombo { control, line: 0 }),
-            vec![Action::SetObjectReference(role, 0)]
-        );
+        assert_eq!(screen.update(Message::SelectDetailCombo(field, 0)), vec![Action::SetObjectReference(role, 0)]);
     }
 }
 
@@ -1422,16 +1421,16 @@ fn effect_amount_tracks_the_selected_action_and_accepts_six_digits() {
     amount.origin = [405, 667];
     amount.text = "15".into();
     let snapshot = Snapshot::read(&mut host);
-    let field = snapshot.detail_controls.iter().find(|d| d.id == CTL_EFFECT_NUM_EDIT).unwrap();
+    let field = snapshot.detail_controls.iter().find(|d| d.field == TriggerField::EffectAmount).unwrap();
     assert_eq!(field.rect, [405.0, 667.0, 464.0, 686.0]);
     assert_eq!(field.text, "15");
     let mut screen = EditorTriggersScreen::new(synthetic_assets(), snapshot);
     assert_eq!(
-        screen.update(Message::EditText { control: CTL_EFFECT_NUM_EDIT, text: "1234567".into() }),
+        screen.update(Message::EditText(TriggerField::EffectAmount, "1234567".into())),
         vec![Action::SetEffectAmount("123456".into())]
     );
     host.draft.effect_amount.visible = false;
-    assert!(Snapshot::read(&mut host).detail_controls.iter().all(|d| d.id != CTL_EFFECT_NUM_EDIT));
+    assert!(Snapshot::read(&mut host).detail_controls.iter().all(|d| d.field != TriggerField::EffectAmount));
 }
 
 #[test]
@@ -1440,8 +1439,11 @@ fn only_visible_effect_flags_accept_clicks() {
     host.active_sub = Some(TriggerSubScreen::Effects);
     host.draft.effect_checks[0].bounds = Some([430, 692, 529, 711]);
     let mut screen = EditorTriggersScreen::new(synthetic_assets(), Snapshot::read(&mut host));
-    assert_eq!(screen.update(Message::ClickDetailControl(CTL_EFFECT_CHECK_0)), vec![Action::SetEffectCheck(0, true)]);
-    assert!(screen.update(Message::ClickDetailControl(CTL_EFFECT_CHECK_0 + 1)).is_empty());
+    assert_eq!(
+        screen.update(Message::ClickDetailControl(TriggerField::EffectCheck(0))),
+        vec![Action::SetEffectCheck(0, true)]
+    );
+    assert!(screen.update(Message::ClickDetailControl(TriggerField::EffectCheck(1))).is_empty());
 }
 
 #[test]
@@ -1455,17 +1457,20 @@ fn effect_text_drafts_keep_line_breaks_only_for_message_boxes() {
         edit.text = b"sample".as_slice().into();
     }
     let snapshot = Snapshot::read(&mut host);
-    let edit = snapshot.detail_controls.iter().find(|dc| dc.id == 0x97f).unwrap();
+    let edit =
+        snapshot.detail_controls.iter().find(|dc| dc.field == TriggerField::EffectText(EffectText::Dialogue)).unwrap();
     assert_eq!(edit.text, "sample");
     assert_eq!(edit.rect, [405.0, 639.0, 629.0, 718.0]);
     let mut screen = EditorTriggersScreen::new(synthetic_assets(), snapshot);
-    for (id, text, expected) in [(0x97f, "a\nb", "a\nb"), (0x983, "abc\r\nnext", "abc")] {
+    for (field, text, expected) in [(EffectText::Dialogue, "a\nb", "a\nb"), (EffectText::Line, "abc\r\nnext", "abc")] {
         assert_eq!(
-            screen.update(Message::EditText { control: id, text: text.into() }),
-            vec![Action::SetEffectText(EffectText::from_id(id).unwrap(), expected.into())]
+            screen.update(Message::EditText(TriggerField::EffectText(field), text.into())),
+            vec![Action::SetEffectText(field, expected.into())]
         );
     }
-    assert!(screen.update(Message::EditText { control: 0x97e, text: "hidden".into() }).is_empty());
+    assert!(screen
+        .update(Message::EditText(TriggerField::EffectText(EffectText::Message), "hidden".into()))
+        .is_empty());
     assert_eq!(EffectText::Line.edit(&"é".repeat(128)), "é".repeat(127));
 }
 
@@ -1516,11 +1521,15 @@ fn only_visible_effect_sliders_supply_their_model_thumb() {
     slider.track.set(11);
     slider.visible = true;
     let snapshot = Snapshot::read(&mut host);
-    let detail = snapshot.detail_controls.iter().find(|d| d.id == 0x9a6).unwrap();
+    let detail =
+        snapshot.detail_controls.iter().find(|d| d.field == TriggerField::Slider(TriggerSlider::Effect(0))).unwrap();
     assert_eq!(detail.rect, [634.0, 637.0, 744.0, 657.0]);
     assert_eq!(detail.thumb, Some([725, 637, 745, 657]));
     host.draft.effect_sliders[0].visible = false;
-    assert!(Snapshot::read(&mut host).detail_controls.iter().all(|d| d.id != 0x9a6));
+    assert!(Snapshot::read(&mut host)
+        .detail_controls
+        .iter()
+        .all(|d| d.field != TriggerField::Slider(TriggerSlider::Effect(0))));
 }
 
 #[test]
@@ -1563,11 +1572,17 @@ fn visible_effect_radio_pairs_toggle_independently() {
         field.label = string_ids::IDS_USE_AREA;
     }
     let mut screen = EditorTriggersScreen::new(synthetic_assets(), Snapshot::read(&mut host));
-    assert!(screen.update(Message::ClickDetailControl(0x98d)).is_empty());
-    assert_eq!(screen.update(Message::ClickDetailControl(0x989)), vec![Action::ChooseEffectRadio(1)]);
-    assert!(screen.update(Message::ClickDetailControl(0x989)).is_empty());
-    let checked = |id| screen.snapshot.detail_controls.iter().find(|field| field.id == id).unwrap().checked;
-    assert!(!checked(0x988) && checked(0x989) && checked(0x98a));
+    assert!(screen.update(Message::ClickDetailControl(TriggerField::EffectRadio(5))).is_empty());
+    assert_eq!(
+        screen.update(Message::ClickDetailControl(TriggerField::EffectRadio(1))),
+        vec![Action::ChooseEffectRadio(1)]
+    );
+    assert!(screen.update(Message::ClickDetailControl(TriggerField::EffectRadio(1))).is_empty());
+    let checked = |index| {
+        let field = TriggerField::EffectRadio(index);
+        screen.snapshot.detail_controls.iter().find(|radio| radio.field == field).unwrap().checked
+    };
+    assert!(!checked(0) && checked(1) && checked(2));
 }
 
 #[test]
@@ -1578,21 +1593,21 @@ fn military_lists_move_the_clicked_line_and_hide_on_page_change() {
     host.draft.military.visible = true;
     let mut screen = EditorTriggersScreen::new(synthetic_assets(), Snapshot::read(&mut host));
     assert_eq!(
-        screen.update(Message::SelectDetailListLine { control: 0x9bf, line: 0 }),
+        screen.update(Message::SelectDetailListLine(TriggerField::Military(0), 0)),
         vec![Action::MoveMilitaryObject { side: 0, line: 0 }]
     );
     host.draft.military.move_line(0, 0);
     screen.refresh_snapshot(Snapshot::read(&mut host));
-    let added = screen.snapshot().detail_controls.iter().find(|d| d.id == 0x9c0).unwrap();
+    let added = screen.snapshot().detail_controls.iter().find(|d| d.field == TriggerField::Military(1)).unwrap();
     assert_eq!(added.lines, ["Scout", "Officer"]);
     assert_eq!(added.rect, [601.0, 641.0, 796.0, 731.0]);
     assert_eq!(
-        screen.update(Message::SelectDetailListLine { control: 0x9c0, line: 1 }),
+        screen.update(Message::SelectDetailListLine(TriggerField::Military(1), 1)),
         vec![Action::MoveMilitaryObject { side: 1, line: 1 }]
     );
     host.draft.military.visible = false;
     screen.refresh_snapshot(Snapshot::read(&mut host));
-    assert!(screen.update(Message::SelectDetailListLine { control: 0x9bf, line: 0 }).is_empty());
+    assert!(screen.update(Message::SelectDetailListLine(TriggerField::Military(0), 0)).is_empty());
 }
 
 #[test]
@@ -1605,12 +1620,12 @@ fn effect_captions_follow_action_visibility_and_alignment() {
     caption.text = b"10:50".as_slice().into();
     caption.alignment = Some(ee_render::gestate::TextAlignment::Right);
     let snap = Snapshot::read(&mut host);
-    let field = snap.detail_controls.iter().find(|d| d.id == 0x96f).unwrap();
+    let field = snap.detail_controls.iter().find(|d| d.field == TriggerField::Caption).unwrap();
     assert_eq!(field.rect, [142., 688., 191., 708.]);
     assert_eq!(field.kind, DetailControlKind::RightLabel);
     assert_eq!(field.text, "10:50");
     host.draft.effect_captions[5].visible = false;
-    assert!(Snapshot::read(&mut host).detail_controls.iter().all(|d| d.id != 0x96f));
+    assert!(Snapshot::read(&mut host).detail_controls.iter().all(|d| d.field != TriggerField::Caption));
 }
 
 #[test]
@@ -1635,7 +1650,7 @@ fn military_list_rows_receive_pointer_clicks_on_both_sides() {
             ui.point_at(at);
             ui.simulate(ee_iced::events::click_at(at));
             let clicks: Vec<_> = ui.into_messages().filter(|m| !matches!(m, Message::PointerMoved { .. })).collect();
-            assert_eq!(clicks, [Message::SelectDetailListLine { control: 0x9bf + side as u32, line }], "{viewport:?}");
+            assert_eq!(clicks, [Message::SelectDetailListLine(TriggerField::Military(side), line)], "{viewport:?}");
             assert_eq!(screen.update(clicks[0].clone()), [Action::MoveMilitaryObject { side, line }]);
         }
     }
