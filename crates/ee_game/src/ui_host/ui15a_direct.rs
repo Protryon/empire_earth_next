@@ -1441,7 +1441,9 @@ pub(crate) fn sb_text_stats_name(call: &mut BoxCallHead, sim_world: &ee_sim::Wor
 pub(crate) fn sb_text_civ(call: &mut BoxCallHead, sim_world: &ee_sim::World) {
     let pl = r::unit_player_in(box_unit(call, sim_world), sim_world);
     let mut name = Vec::new();
-    es_direct::gt_player_civilization(pl, EeScreensShimOut(&mut name), sim_world);
+    if let Some(player) = ee_sim::ids::PlayerHandle::from_raw(pl) {
+        es_direct::gt_player_civilization(player, EeScreensShimOut(&mut name), sim_world);
+    }
     call.text.assign_bytes(&name);
 }
 

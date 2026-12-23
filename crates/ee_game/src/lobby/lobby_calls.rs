@@ -45,7 +45,7 @@ pub(crate) fn game_call<C: Cpp + ?Sized>(c: &mut C, request: LobbyCall, world: &
         // there is no service with a room to go back to: the lobby closes
         LobbyRejoin => return Some(1),
         Disconnect => game::le_disconnect(c),
-        RemoveHost => game::le_remove_host(c, world),
+        RemoveHost => game::le_remove_host(c),
         RandomMapOptions => game::le_random_map_options(c, world),
         _ => return None,
     }

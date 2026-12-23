@@ -295,7 +295,7 @@ pub(crate) fn le_difficulty_levels<C: Cpp + ?Sized>(c: &mut C, level: i32) {
     c.set_difficulty_level2(level);
 }
 
-pub(crate) fn le_remove_host<C: Cpp + ?Sized>(c: &mut C, sim_world: &mut ee_sim::World) {
+pub(crate) fn le_remove_host<C: Cpp + ?Sized>(c: &mut C) {
     c.post_remove_host();
 }
 
@@ -330,7 +330,7 @@ pub(crate) fn go_to_editor<C: Cpp + ?Sized>(c: &mut C, world_cell: &crate::sim_w
     c.post_pause_information(true);
 }
 
-pub(crate) fn go_user_pause<C: Cpp + ?Sized>(c: &mut C, sim_world: &mut ee_sim::World) {
+pub(crate) fn go_user_pause<C: Cpp + ?Sized>(c: &mut C) {
     c.post_user_pause();
 }
 

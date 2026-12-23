@@ -206,7 +206,7 @@ fn civ_upgrades_requested(_owner: &dyn ee_sim::world::game_hooks::GameWorld, _m:
 }
 
 #[cfg(not(test))]
-use crate::ui_host::game_cpp::{Cpp, Ffi};
+use crate::ui_host::game_cpp::Ffi;
 
 /// Validate the same immutable message snapshot used for grant or refusal.
 #[cfg(not(test))]

@@ -11,6 +11,7 @@ use crate::civilization::civ_whole::CivQuestion;
 use crate::civilization::CivSource;
 use crate::ui_host::game_cpp::{Cpp as _, EeScreensShimFileOut, EeScreensShimOut, EeScreensShimText, Ffi};
 use ee_base::fs::ResultCode as _;
+use ee_sim::ids::PlayerId;
 
 // ---- the civilization manager's db file (civ_manager_obj.rs)
 
@@ -330,7 +331,7 @@ pub(crate) fn cbh_set_blink_flag(value: bool) {
 }
 
 /// These players' civilization is read again from its file.
-pub(crate) fn cbh_reset_players(players: &[u32]) {
+pub(crate) fn cbh_reset_players(players: &[PlayerId]) {
     use crate::gamecpp::game_actions_cpp_host::GameAction;
     let kind = crate::commands::game_actions::ActionKind::ResetPlayers;
     crate::commands::runtime::post_owned(GameAction::new_with(kind, |action| {

@@ -18,7 +18,7 @@ use crate::input::mouse_modes::MouseMode;
 use crate::menu::file_archive::ArchiveKey;
 use crate::ui_runtime::game_event::UiEvent;
 use crate::ui_runtime::ui_objects::ManagerKey;
-use ee_sim::ids::{PlayerHandle, TechNodeId, UnitClassHandle, UnitHandle};
+use ee_sim::ids::{PlayerHandle, PlayerId, TechNodeId, UnitClassHandle, UnitHandle};
 use ee_sim::world::unit_class_fields::SoundObjectHandle;
 
 /// A borrow of the caller's bytes, including any embedded NULs.
@@ -318,6 +318,7 @@ plain_args!(
     TechNodeId,
     CivSource,
     &[u32],
+    &[PlayerId],
     &[Vec<u8>],
     &[[i32; 2]],
     &ee_sim::app::capture::Recording
@@ -1775,7 +1776,7 @@ shims! {
     fn cbh_startup_directory(out: EeScreensShimOut) = civ_direct2::cbh_startup_directory;
     @sim_world: &ee_sim::World; fn cbh_num_players() -> u32 = civ_direct::cbh_num_players;
     @sim_world: &ee_sim::World; fn cbh_player_civ_file_is(player: u32, file: EeScreensShimText) -> bool = civ_direct2::cbh_player_civ_file_is;
-    fn cbh_reset_players(players: &[u32]) = civ_direct2::cbh_reset_players;
+    fn cbh_reset_players(players: &[PlayerId]) = civ_direct2::cbh_reset_players;
     fn cbh_string_clear() = str_direct::cbh_string_clear;
     fn cbh_string_at() -> usize = str_direct::cbh_string_at;
     // EEUIShell.cpp's icon bar (icon_bar_ops.rs)

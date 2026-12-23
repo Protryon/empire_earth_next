@@ -2,6 +2,7 @@
 //! through the screens' calls ([`Cpp`]), with the civilization tables' queries read from `ee_sim::tech::civ` directly.
 //! `civ_whole_ffi.rs` adds the screen stack to it; the tests run it on the recording fake.
 
+use ee_sim::ids::PlayerId;
 use ee_sim::tech::capture_rec::CivilizationFiles;
 use ee_sim::tech::civ;
 use ee_sim::tech::civ_file::Civilization;
@@ -256,8 +257,10 @@ impl<C: Cpp> CivGame for Host<C> {
     fn reload_players(&mut self, file: &[u8], sim_world: &mut ee_sim::World) {
         let c = &mut self.io;
         let players = c.cbh_num_players(sim_world);
-        let players: Vec<u32> =
-            (1..players).filter(|&player| c.cbh_player_civ_file_is(player, shim(file), sim_world)).collect();
+        let players: Vec<PlayerId> = (1..players)
+            .filter(|&player| c.cbh_player_civ_file_is(player, shim(file), sim_world))
+            .filter_map(|player| PlayerId::from_index(player as usize))
+            .collect();
         if !players.is_empty() {
             c.cbh_reset_players(&players);
         }
@@ -313,7 +316,7 @@ mod tests {
             h.io.calls(),
             "cbh_num_players()\ncbh_player_civ_file_is(1, \"a.civ\")\n\
              cbh_player_civ_file_is(2, \"a.civ\")\ncbh_player_civ_file_is(3, \"a.civ\")\n\
-             cbh_reset_players([1, 3])"
+             cbh_reset_players([PlayerId(1), PlayerId(3)])"
         );
         // nobody plays it: no action
         let mut fake = Fake::default();

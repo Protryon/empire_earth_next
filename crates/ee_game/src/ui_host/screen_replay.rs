@@ -101,7 +101,7 @@ pub(crate) fn call(
             0
         }
         EE_SCREENS_GAME_LE_REMOVE_HOST => {
-            le_remove_host(c, sim_world);
+            le_remove_host(c);
             0
         }
         EE_SCREENS_GAME_LE_START_SERVER => {
@@ -118,7 +118,7 @@ pub(crate) fn call(
             0
         }
         EE_SCREENS_GAME_GO_USER_PAUSE => {
-            go_user_pause(c, sim_world);
+            go_user_pause(c);
             0
         }
         EE_SCREENS_GAME_GO_TO_SCENARIO_LOAD => {
