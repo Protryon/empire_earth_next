@@ -214,7 +214,7 @@ pub mod game {
             |world, row| {
                 (
                     row.is_some_and(|u| u.rts.mObjectKind.mValue == EE_OBJECT_COMPLEX_UNIT),
-                    foundation.then(|| PreloadPost::class(world, unit, true)),
+                    foundation.then(|| PreloadPost::class(world, Some(unit), true)),
                 )
             },
             sim_world,

@@ -229,9 +229,9 @@ impl MoveEdit {
                 if !same_region {
                     return MoveStage::Enter { class, after };
                 }
-                after.finish(world, unit.raw_u64());
+                after.finish(world, unit);
             }
-            Self::Finish(after) => after.finish(world, unit.raw_u64()),
+            Self::Finish(after) => after.finish(world, unit),
         }
         MoveStage::Done
     }

@@ -1,6 +1,7 @@
 //! Compound action changes. Calls that can re-enter the game operate on handles,
 //! and the next part is resolved again after every such call.
 use super::{ActionNote, ActionReads};
+use crate::ids::UnitHandle;
 #[cfg(not(test))]
 use crate::units::rust_goal::GoalAction;
 #[cfg(not(test))]
@@ -192,7 +193,7 @@ impl ActionReads<'_> {
                 return;
             }
             self.note(ActionNote::NextPartAction, i64::from(action), 0, sim_world);
-            live::start_action(self.owner, part, i64::from(action), sim_world);
+            live::start_action(self.owner, UnitHandle::from_u64(part), i64::from(action), sim_world);
             // Starting the part can replace its link or class.
             self.host
                 .inspect_link(
@@ -210,12 +211,7 @@ impl ActionReads<'_> {
         #[cfg(not(test))]
         {
             let unit = self.host.unit;
-            live::start_action(
-                self.owner,
-                crate::ids::UnitHandle::opt_u64(unit),
-                i64::from(super::ACTION_IDLE),
-                sim_world,
-            );
+            live::start_action(self.owner, unit, i64::from(super::ACTION_IDLE), sim_world);
             crate::units::uck_kinds::game::current_action(
                 self.owner,
                 crate::ids::UnitHandle::opt_u64(unit),
@@ -349,7 +345,7 @@ impl ActionReads<'_> {
             sim_world,
             |second, sim_world| self.host.inspect_link(|world, unit| door(world, unit, second), sim_world),
             |part, sim_world| {
-                live::start_action(self.owner, part, i64::from(action), sim_world);
+                live::start_action(self.owner, UnitHandle::from_u64(part), i64::from(action), sim_world);
             },
         );
     }

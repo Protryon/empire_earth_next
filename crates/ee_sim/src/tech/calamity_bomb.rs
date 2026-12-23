@@ -56,9 +56,9 @@ impl Disable {
                 if let Some(change) = UnitStep::retained(world, key).disable(LOGIC_BOMB) {
                     return Some(Callback::Disabled(head, change));
                 }
-                (head, wonders::Pending::disabled(world, head.unit.raw_u64()))
+                (head, wonders::Pending::disabled(world, head.unit))
             }
-            Disable::Remove(head) => (head, wonders::Pending::disabled(world, head.unit.raw_u64())),
+            Disable::Remove(head) => (head, wonders::Pending::disabled(world, head.unit)),
             Disable::Resume(head, pending) => (head, Some(pending)),
             Disable::Open(head) => {
                 // The gate action can relink both moving sections.

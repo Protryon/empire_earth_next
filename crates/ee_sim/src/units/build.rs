@@ -611,7 +611,7 @@ impl BuildingCheck {
             );
         }
         let end = super::tech_cases::ResearchChange::FinishProduction { technology: None };
-        if end.run(host.world_owner(), unit.raw_u64(), sim_world).expect("a unit handle") != Some(goal) {
+        if end.run(host.world_owner(), unit, sim_world).expect("a unit handle") != Some(goal) {
             return false;
         }
         let mut parts = FinishParts { outer, goal, current: Some(outer) };
@@ -642,8 +642,7 @@ impl ReadySite {
         }
         let new_building = (!(outer.is_complex() && outer.is_built())).then(|| {
             let kind = target.class_in(world).map_or(0, |c| c.unit_type() as i32);
-            let plan =
-                super::tech_cases::Completion::Building(outer.key()).plan(world, worker.raw_u64()).unwrap_or_default();
+            let plan = super::tech_cases::Completion::Building(outer.key()).plan(world, worker).unwrap_or_default();
             (kind, plan)
         });
         Some(Self { outer: outer.key(), new_building })

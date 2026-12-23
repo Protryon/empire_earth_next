@@ -404,7 +404,7 @@ impl PlayerRecordIo for PlayerRecord {
         if let Some(repair) = repair {
             repair.finish(owner, sim_world);
         }
-        super::unit_calls::game::clear(owner, unit.raw_u64(), sim_world);
+        super::unit_calls::game::clear(owner, unit, sim_world);
         super::cu_fwd_view::release_unit_ref_in(owner, Some(unit), sim_world);
     }
     type Pause = super::unit_file::SavePause;

@@ -630,8 +630,8 @@ pub mod game {
         fn report(&mut self, world: &mut crate::World, unit: UnitHandle) -> Option<Work> {
             if self.events.is_none() {
                 if self.defender.is_none() {
-                    self.defender = crate::ids::UnitHandle::from_u64(unit)
-                        .and_then(|unit| DamageTaken::begin_in(world, unit, (self.hit.player, self.damage)));
+                    self.defender =
+                        Some(unit).and_then(|unit| DamageTaken::begin_in(world, unit, (self.hit.player, self.damage)));
                 }
                 if let Some(response) = self.defender.as_mut().and_then(|d| d.advance_in(world)) {
                     return Some(Work::React(response));
@@ -639,7 +639,7 @@ pub mod game {
                 if let Some(id) =
                     u8::try_from(self.hit.player).ok().filter(|&id| id != 0).and_then(crate::ids::PlayerId::new)
                 {
-                    if let Some(victim) = crate::ids::UnitHandle::from_u64(unit) {
+                    if let Some(victim) = Some(unit) {
                         crate::ai::units_bind::on_dealt_in(world, id, self.damage, victim);
                     }
                 }
@@ -660,7 +660,8 @@ pub mod game {
     }
     impl DamageNotice {
         fn read(world: &crate::World, unit: UnitHandle, complex: bool) -> Self {
-            let panel = if complex { crate::units::eu_body::selected_refresh_in(world, unit, false) } else { None };
+            let panel =
+                if complex { crate::units::eu_body::selected_refresh_in(world, unit.raw_u64(), false) } else { None };
             Self { panel, ping: damage_ping(world, unit) }
         }
         fn deliver(self, sim_world: &mut crate::World) {

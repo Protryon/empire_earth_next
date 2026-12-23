@@ -1191,7 +1191,13 @@ mod clearance {
             let Self { unit, matrix, idle } = self;
             if let Some(matrix) = matrix {
                 let game = &mut crate::units::cu_body::game::Game::for_owner(owner);
-                crate::units::u12a_small::set_transformation(game, Some(unit), &matrix, true, sim_world);
+                crate::units::u12a_small::set_transformation(
+                    game,
+                    UnitHandle::opt_u64(Some(unit)),
+                    &matrix,
+                    true,
+                    sim_world,
+                );
             }
             if idle {
                 CommandChange::Movement { unit: Some(unit), command: MovementCommand::Displaced }.run(owner, sim_world);

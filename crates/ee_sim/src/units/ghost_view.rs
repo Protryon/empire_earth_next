@@ -1,5 +1,5 @@
 //! Copy only owned placement data before invoking game services.
-use crate::ids::UnitClassHandle;
+use crate::ids::{PlayerHandle, UnitClassHandle};
 
 use super::ghost_body::*;
 use super::obj_fields::{GhostKey, GhostView};
@@ -140,7 +140,7 @@ mod live {
             Class::resolve(self, host_fwd::class_of_kind_in(self, handle, crate::units::kinds::EE_CLASS_KIND_GATE))
         }
         fn wall_class(&self, player: u64, tech: i64) -> Class {
-            Class::resolve(self, crate::units::tech_cases::wall_class_in(self, player, tech))
+            Class::resolve(self, crate::units::tech_cases::wall_class_in(self, PlayerHandle::from_u64(player), tech))
         }
         fn farm_type(&self, player: u64) -> i64 {
             i64::from(crate::units::uc_create::farm_type_in(self, crate::ids::PlayerHandle::from_u64(player)))

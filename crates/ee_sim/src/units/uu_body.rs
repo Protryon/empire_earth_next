@@ -2513,13 +2513,7 @@ pub mod game {
             effect: GraphicEffectHandle,
             sim_world: &mut crate::World,
         ) {
-            crate::units::host_fwd::emit_unit_effect(
-                self.owner,
-                UnitHandle::opt_u64(unit),
-                effect.raw() as u64,
-                false,
-                sim_world,
-            );
+            crate::units::host_fwd::emit_unit_effect(self.owner, unit, effect.raw() as u64, false, sim_world);
         }
     }
 

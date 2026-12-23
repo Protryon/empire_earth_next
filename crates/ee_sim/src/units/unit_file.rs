@@ -68,7 +68,7 @@ pub(super) fn load_unit(
     sim_world: &mut crate::World,
 ) -> i32 {
     let mut ctx = Context::new(owner, unit, archive);
-    let status = load_with(&mut ctx, &mut OwnedGame { owner }, unit.raw_u64(), &input(archive), sim_world);
+    let status = load_with(&mut ctx, &mut OwnedGame { owner }, unit, &input(archive), sim_world);
     if let Some(mut spare) = ctx.spare {
         spare.clear_owned(&mut crate::units::goals::ScopedGoals(owner), sim_world);
     }
@@ -315,7 +315,7 @@ impl Restore for Context<'_> {
 
 impl Loader for Context<'_> {
     fn restore_pose(&mut self, pose: SavedPose, sim_world: &mut crate::World) {
-        if let Some(value) = pose.commit_in(self.owner, (self.unit.raw_u64(), self.source), sim_world) {
+        if let Some(value) = pose.commit_in(self.owner, (self.unit, self.source), sim_world) {
             crate::units::cu_body::start_action(&mut Game::for_owner(self.owner), Some(self.unit), value, sim_world);
         }
     }

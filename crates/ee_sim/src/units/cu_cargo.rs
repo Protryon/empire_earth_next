@@ -657,7 +657,7 @@ impl ProductionQueue {
         let node = crate::ids::TechNodeId::from_raw(offer.node);
         let query = AffordQuery { node, unit_type: offer.kind, count: 1 };
         let purchase = Purchase { query, base: false };
-        if offer.player == 0 || !purchase.read(step.world, crate::ids::PlayerHandle::from_u64(offer.player)) {
+        if offer.player.is_none() || !purchase.read(step.world, crate::ids::PlayerHandle::from_u64(offer.player)) {
             return None;
         }
         match ResearchAdmission(offer.node).resolve(step.world, unit) {

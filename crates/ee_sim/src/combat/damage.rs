@@ -528,7 +528,7 @@ fn immunity(world: &crate::World, kind: Option<u32>, victim: Option<UnitHandle>)
 #[cfg(not(test))]
 fn show_immunity(world: &mut crate::World, victim: Option<UnitHandle>, effect: usize) {
     if effect != 0 {
-        world.emit_effect(crate::units::host_fwd::unit_request(UnitHandle::opt_u64(victim), effect as u64, false));
+        world.emit_effect(crate::units::host_fwd::unit_request(victim, effect as u64, false));
     }
 }
 

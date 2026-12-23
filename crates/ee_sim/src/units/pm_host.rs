@@ -77,7 +77,7 @@ impl SurfaceImpact {
                 return None;
             }
             Self::Arrival { distance, ripple } => {
-                let arrived = super::ucn_noted::has_arrived_in(step.world, unit, distance);
+                let arrived = super::ucn_noted::has_arrived_in(step.world, unit.raw_u64(), distance);
                 if let Some(unit) = step.key.and_then(|id| step.world.units_mut().get_mut(id)) {
                     unit.complex.mHasArrived = arrived;
                 }
@@ -109,7 +109,7 @@ impl SurfaceImpact {
                         }
                         if death {
                             let graphic_effect = class_effect(&step, CLASS_EFFECT_DEATH);
-                            step.world.emit_effect(super::host_fwd::unit_request(unit, graphic_effect, false));
+                            step.world.emit_effect(super::host_fwd::unit_request(Some(unit), graphic_effect, false));
                             // Resolve the class anew after the death effect.
                             return decal.then_some(Self::Decal(contact.at));
                         }
@@ -353,7 +353,7 @@ impl PmHost for Game<'_> {
         // `SetLocation(GE3DPoint(x, y, z), true)`
         crate::units::u12a_small::set_location(
             &mut crate::units::cu_body::game::Game::for_owner(self.owner),
-            obj,
+            obj.raw_u64(),
             [p.x, p.y, p.z],
             true,
             sim_world,
@@ -365,7 +365,12 @@ impl PmHost for Game<'_> {
         push: super::pm::PushMove,
         sim_world: &mut crate::World,
     ) -> super::pm::PushResult {
-        super::u12a_small::push_to(&mut super::cu_body::game::Game::for_owner(self.owner), obj, push, sim_world)
+        super::u12a_small::push_to(
+            &mut super::cu_body::game::Game::for_owner(self.owner),
+            obj.raw_u64(),
+            push,
+            sim_world,
+        )
     }
     fn update_tile(&mut self, obj: UnitHandle, t: &GeTransformation, sim_world: &mut crate::World) {
         crate::units::uu_body::game::update_tile(self.owner, Some(obj), &t.m, sim_world);
@@ -455,7 +460,9 @@ impl PmHost for Game<'_> {
                     fall.resolve(
                         at,
                         |x, y| map.tile(i64::from(x), i64::from(y)).map_or(0, crate::world::Tile::as_handle),
-                        |unit| rec::TileSource::Unit(unit).in_world(w).map_or(0, crate::world::Tile::as_handle),
+                        |unit| {
+                            rec::TileSource::Unit(unit.raw_u64()).in_world(w).map_or(0, crate::world::Tile::as_handle)
+                        },
                     )
                 },
                 sim_world,
@@ -505,7 +512,7 @@ impl PmHost for Game<'_> {
                 sim_world,
             );
             let class = class_of(self.owner, obj, sim_world);
-            super::uck_kinds::game::action_changed_in(self.owner, class, obj, sim_world);
+            super::uck_kinds::game::action_changed_in(self.owner, class, obj.raw_u64(), sim_world);
         }
     }
     fn can_stand_on(&mut self, obj: UnitHandle, x: i32, y: i32, sim_world: &crate::World) -> bool {
@@ -682,7 +689,7 @@ impl PmHost for Game<'_> {
         Some(CarrierDeck { deck: point(2), start: (!mounts.is_empty()).then(|| point(0)) })
     }
     fn route_dock_waypoint(&mut self, obj: UnitHandle, orientation: GeOrientation, sim_world: &mut crate::World) {
-        super::cls_move_host::RoutePlan::OrientAndDock(orientation).apply(self.owner, obj, sim_world);
+        super::cls_move_host::RoutePlan::OrientAndDock(orientation).apply(self.owner, obj.raw_u64(), sim_world);
     }
     fn air_route(&mut self, obj: UnitHandle, sim_world: &crate::World) -> crate::units::pm::AirRoute {
         UnitQueries { unit: self.row(obj), class: None }.inspect_target_for(

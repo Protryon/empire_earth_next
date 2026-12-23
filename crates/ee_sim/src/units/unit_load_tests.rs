@@ -738,7 +738,8 @@ fn short_effect_read_seeds_from_the_record_after_reentry() {
             }
         }
     }
-    let handle = crate::world::game_hooks::with_world_mut(|w| w.units_mut().insert_unit(Box::new(Unit::new(true)), false).1);
+    let handle =
+        crate::world::game_hooks::with_world_mut(|w| w.units_mut().insert_unit(Box::new(Unit::new(true)), false).1);
     let mut records = crate::units::eu_more::Game;
     let mut cx = ArenaUnit { records: &mut records, handle };
     assert_eq!(load_effects(&mut Reader { unit: handle, first: true }, &mut cx, sim_world), 4);

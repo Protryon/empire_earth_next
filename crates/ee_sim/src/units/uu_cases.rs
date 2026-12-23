@@ -499,13 +499,7 @@ impl Attachment {
         keep: bool,
         sim_world: &mut crate::World,
     ) {
-        super::host_fwd::emit_unit_effect(
-            owner,
-            UnitHandle::opt_u64(self.unit),
-            self.effects.get(id as u32) as u64,
-            keep,
-            sim_world,
-        );
+        super::host_fwd::emit_unit_effect(owner, self.unit, self.effects.get(id as u32) as u64, keep, sim_world);
     }
 
     #[cfg(not(test))]
@@ -515,11 +509,7 @@ impl Attachment {
     ) -> (Self, crate::world::effects::EffectCreated) {
         let target =
             Self { unit: step.handle, generation: step.key, effects: step.world.shared.graphic_effects.clone() };
-        let request = super::host_fwd::unit_request(
-            UnitHandle::opt_u64(step.handle),
-            target.effects.get(id as u32) as u64,
-            false,
-        );
+        let request = super::host_fwd::unit_request(step.handle, target.effects.get(id as u32) as u64, false);
         (target, step.world.create_effect(request))
     }
 

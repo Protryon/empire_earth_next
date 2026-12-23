@@ -313,7 +313,7 @@ impl RecordUpdate for Repaired {
                     world.goals_mut().set_kind_state(goal, GoalKind::AttackUnit(attack));
                 }
             }
-            FollowUp::Repatrol => super::player_rest::add_to_repatrol(world, unit.raw_u64()),
+            FollowUp::Repatrol => super::player_rest::add_to_repatrol(world, unit),
             FollowUp::CheckWaypoint => return super::goal_calls::location_goal_of_in(world, goal).auto_waypoint,
             FollowUp::ResumeBuild => {
                 let tech = super::build::technology_in(world, goal);
