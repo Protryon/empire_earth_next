@@ -291,7 +291,7 @@ pub fn ee_preload_construct(
     ee_preload_reset();
     let loader = owner.preload.start(|| {
         let queue = owner.preload.clone();
-        let thread = MessageThread::spawn(0, move || {
+        let thread = MessageThread::spawn("loader", 0, move || {
             ee_preload_main(Dispatch { owner, queue: &queue });
         })
         .map_err(|_| ())?;
@@ -306,7 +306,6 @@ pub fn ee_preload_construct(
     };
     loader.thread.set_priority(priority);
     loader.created.wait();
-    loader.thread.set_name("DataPreLd");
 }
 
 /// Forget the preloader that was shut down.
@@ -360,7 +359,7 @@ mod tests {
     fn queue_wait_ignores_a_worker_from_another_session() {
         let first = PreloadQueue::default();
         let second = PreloadQueue::default();
-        let thread = std::sync::Arc::new(MessageThread::new());
+        let thread = std::sync::Arc::new(MessageThread::new("test"));
         let start = || {
             Ok::<_, ()>(Worker {
                 thread: thread.clone(),

@@ -93,6 +93,16 @@ fn tile(world: &ee_sim::World, x: i32, y: i32) -> Option<ee_sim::world::TileView
     ee_sim::world::WorldView::from_world(world)?.map()?.tile(i64::from(x as u32), i64::from(y as u32))
 }
 
+/// The sound engine's node an effect holds.
+fn node_of(held: SoundNode) -> Node {
+    Node::new(held.0)
+}
+
+/// The node as an effect's record holds it.
+fn held_by_effect(node: Node) -> SoundNode {
+    SoundNode(node.number())
+}
+
 /// `PlayAnimationSound(at, object, 0, sound, frame, start)`: a referenced node.
 fn play_animation_sound(
     at: &Ge3DPoint,
@@ -102,9 +112,8 @@ fn play_animation_sound(
     start: bool,
     sim_world: &ee_sim::World,
 ) -> Option<SoundNode> {
-    let held = sound.map_or(0, |node| node.0.get());
-    let node = super::utilities::play_animation_sound(at, object.raw(), 0, held, frame, start, sim_world);
-    std::num::NonZeroUsize::new(node).map(SoundNode)
+    let held = sound.map(node_of);
+    super::utilities::play_animation_sound(at, object.raw(), 0, held, frame, start, sim_world).map(held_by_effect)
 }
 
 /// The effect's sound slot replaced by a node (referenced), then the slot's reference dropped (`EESetEffectSound`,
@@ -112,14 +121,14 @@ fn play_animation_sound(
 fn set_sound(slot: &mut Option<SoundNode>, sound: Option<SoundNode>) {
     if sound != *slot {
         if let Some(old) = std::mem::replace(slot, sound) {
-            Node(old.0.get()).dereference();
+            node_of(old).dereference();
         }
         if let Some(new) = sound {
-            Node(new.0.get()).reference();
+            node_of(new).reference();
         }
     }
     if let Some(node) = *slot {
-        Node(node.0.get()).dereference();
+        node_of(node).dereference();
     }
 }
 
@@ -142,7 +151,7 @@ fn rain_sound_level(r: &EeGfxEffectRecord, sound: Option<SoundNode>, volume: f32
         v = EE_GFX_RAIN_FADE_SHARE * v;
     }
     if let Some(sm) = ee_audio::sound::managerobj::current() {
-        let _ = sm.node_set_parameters(Node(sound.0.get()), v, pan, pitch);
+        let _ = sm.node_set_parameters(node_of(sound), v, pan, pitch);
     }
 }
 
@@ -362,7 +371,7 @@ fn storm_sample(id: u32) -> Option<Option<SoundNode>> {
     let node = ee_audio::sound::managerobj::current()
         .zip(sample)
         .and_then(|(sm, sample)| sm.play_node(sample, fields.mVolume, 0.0, 1.0, fields.mLooping));
-    Some(node.and_then(|node| std::num::NonZeroUsize::new(node.0)).map(SoundNode))
+    Some(node.map(held_by_effect))
 }
 
 /// The rain's sounds (EEE3DRain::StartSounds, 0xf8195): the loop at the start or after a load, the thunder `rumble`
@@ -695,7 +704,7 @@ fn ground_at(world: &ee_sim::World, at: &Ge3DPoint) -> Option<Ge3DPoint> {
 
 /// A sound node stopped and dereferenced.
 pub(super) fn sound_release(node: SoundNode) {
-    let node = Node(node.0.get());
+    let node = node_of(node);
     if let Some(sm) = ee_audio::sound::managerobj::current() {
         sm.stop_node(node, false);
     }

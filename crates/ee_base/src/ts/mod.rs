@@ -85,7 +85,7 @@ mod tests {
             count.set(count.get() + 1);
             count.get() < 3
         })));
-        let me = MessageThread::new();
+        let me = MessageThread::new("test");
         // a dispatched event with no queued id: nothing to report
         assert_eq!(me.receive(), Err(Error::NotFound));
         dispatch_window_events();

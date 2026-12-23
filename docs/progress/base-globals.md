@@ -46,8 +46,9 @@ and a condition variable) around the ids, which the window pump let go for each 
 one mutex holds both queues, nothing is taken inside it, and it is not held while an event is handled.
 
 Kept: `ts/sync.rs`'s event, reentrant mutex and read/write lock, which are the primitives themselves; `time/mod.rs` `Timer`
-and `plat_core/time.rs` `SystemTimer`, because the timer's thread and its owner share whether it still runs. `plat_ui/font.rs` `extra` caches the glyphs past the prepared ones, a leaf. `fs/path_obj.rs` `SharedPath` is
-shared and never changed: no lock.
+and `plat_core/time.rs` `SystemTimer`, because the timer's thread and its owner share whether it still runs.
+`plat_ui/font.rs` `extra` caches the glyphs past the prepared ones, a leaf. `fs/path_obj.rs` `SharedPath` is an `Arc` of a
+path that never changes, no lock.
 
 ## Waiting for the main thread
 

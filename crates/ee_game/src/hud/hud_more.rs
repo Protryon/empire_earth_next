@@ -20,14 +20,14 @@ pub(crate) fn main_load(info: &mut bool, button: &mut bool, major: u32, minor: u
 }
 
 /// `EEUIFMainGame::Save(file)`: the two flags, the second only after the first was written.
-pub(crate) fn main_save(info: bool, button: bool, file: &mut GameFile) -> i32 {
+pub(crate) fn main_save(info: bool, button: bool, file: &mut dyn FsWrite) -> i32 {
     file.write_bool(info).and_then(|()| file.write_bool(button)).code()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::gamecpp::persistent::MemFile;
+    use crate::gamecpp::persistent::{FullFile, MemFile};
     use ee_base::fs::Error;
 
     #[test]
@@ -46,8 +46,8 @@ mod tests {
         assert_eq!(load(0, 2, 0), (0, true, false, 2));
         assert_eq!(load(1, 2, 0), (Error::EndOfFile.code(), false, true, 2), "the second flag is missing");
         // A file with room for one flag: the second one's error.
-        let mut full = MemFile::new_with(1, false, 1);
-        assert_ne!(main_save(true, false, full.file()), 0);
-        assert_eq!(full.contents(), [1]);
+        let mut full = FullFile { room: 1, written: Vec::new() };
+        assert_eq!(main_save(true, false, &mut full), Error::Failed.code());
+        assert_eq!(full.written, [1]);
     }
 }

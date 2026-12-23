@@ -19,13 +19,12 @@ pub(crate) fn new(
         worker.set_priority(ThreadPriority::AboveNormal);
         crate::editor::editor_selt_ffi::run_worker(inbox, owner, &preview);
     };
-    let Ok(thread) = MessageThread::spawn(0, run) else {
+    let Ok(thread) = MessageThread::spawn("editor loader", 0, run) else {
         const SOURCE: &[u8] = br"C:\EEX\Empire Earth\Scenario Editor\EEUIFScenarioEditor.cpp";
         ee_base::error::verify_bytes(SOURCE, 85, b"CreateThread(EESELoadThread::Main) == keseOK");
         return None;
     };
     thread.set_priority(ThreadPriority::Normal);
-    thread.set_name("ScenEdit");
     if start.send(thread).is_err() {
         return None;
     }

@@ -103,9 +103,9 @@ pub fn sleep_real(ms: u32) {
     std::thread::sleep(Duration::from_millis(u64::from(ms)));
 }
 
-/// `SetName(name)`
+/// `SetName(name)`: a thread has its name from its start ([`thread_new`]); this is the original's step, checked.
 pub fn thread_name(t: &Thread, name: &str) {
-    t.set_name(name)
+    debug_assert_eq!(t.name(), name);
 }
 
 /// `TSScheduler::DestroyThread`: the thread itself runs on.
@@ -133,7 +133,7 @@ pub fn round_to_nearest() {
     ee_base::util::fp::round_to_nearest()
 }
 
-/// `TSScheduler::CreateThread(out, the thread's body, 0, false)`
-pub fn thread_new(body: ThreadBody) -> Option<Thread> {
-    MessageThread::spawn(0, body).ok()
+/// `TSScheduler::CreateThread(out, the thread's body, 0, false)`, the thread called `name`.
+pub fn thread_new(name: &str, body: ThreadBody) -> Option<Thread> {
+    MessageThread::spawn(name, 0, body).ok()
 }

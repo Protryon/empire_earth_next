@@ -752,6 +752,7 @@ pub fn construct_direct(
     // The thread's queue is there before the thread starts.
     let (queue, own_queue) = std::sync::mpsc::channel();
     let thread = ee_base::ts::MessageThread::spawn_with(
+        "graphics",
         0,
         |thread| drop(queue.send(Arc::clone(thread))),
         move || {
@@ -764,7 +765,6 @@ pub fn construct_direct(
     if let Some(created) = &state.created {
         created.wait();
     }
-    thread.set_name(crate::rts::ge_direct::graphics_thread_name_str());
     registration().sender =
         Some(GraphicsSender { address: id, thread, state, world: owner, stopping: false, marks: 0, captures: 0 });
 }
@@ -858,7 +858,7 @@ mod tests {
     fn every_waiter_on_the_queue_waits_for_its_own_mark() {
         use std::sync::mpsc::{channel, RecvTimeoutError};
         use std::time::Duration;
-        let thread = Arc::new(ee_base::ts::MessageThread::new());
+        let thread = Arc::new(ee_base::ts::MessageThread::new("test"));
         let state = Arc::new(GraphicsSignals::default());
         let world = crate::sim_world::cell();
         let mut sender = GraphicsSender {
@@ -964,7 +964,7 @@ mod tests {
         let passes = std::sync::atomic::AtomicU32::new(0);
         std::thread::scope(|scope| {
             let graphics = scope.spawn(|| {
-                let queue = Arc::new(ee_base::ts::MessageThread::new());
+                let queue = Arc::new(ee_base::ts::MessageThread::new("test"));
                 registered.send(Arc::clone(&queue)).unwrap();
                 while !f.mIsQuitting {
                     if let Ok(m) = queue.receive() {

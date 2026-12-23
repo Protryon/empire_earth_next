@@ -361,8 +361,10 @@ fn loaded_state(r: &mut Record, head: &CalamityHead, sim_world: &ee_sim::World) 
             | (f.mHasTargetLocation as u32) << 3
             | (f.mHasTargetUnit as u32) << 4,
     );
-    let held =
-        links.mTargetUnit.is_some() || links.mCasterUnit.is_some() || links.mSound != 0 || links.mSecondarySound != 0;
+    let held = links.mTargetUnit.is_some()
+        || links.mCasterUnit.is_some()
+        || links.mSound.is_some()
+        || links.mSecondarySound.is_some();
     r.u32(held as u32);
 }
 
@@ -382,7 +384,7 @@ pub fn ee_gamecpp_capture_calamity_save(
     r.u32(index as u32);
     r.i32(class_kind(k, sim_world));
     r.u32(super::calamity_objects::ee_gamecpp_calamity_checksum(super::records::calamity(k, sim_world)) as u32);
-    let mut memory = super::persistent::MemFile::new_with(1000, true, 1);
+    let mut memory = super::persistent::MemFile::new(1000, 1);
     let file = memory.file();
     r.i32(super::calamity_save(k, file, sim_world));
     file_bytes(&mut r, file);
@@ -414,7 +416,7 @@ pub fn ee_gamecpp_capture_contagion_save(
     for helper in m.helpers() {
         r.u32(helper.checksum(&mut io, sim_world) as u32);
     }
-    let mut memory = super::persistent::MemFile::new_with(1000, true, 1);
+    let mut memory = super::persistent::MemFile::new(1000, 1);
     let file = memory.file();
     r.i32(m.save(&mut io, file, true, &casts) as i32);
     file_bytes(&mut r, file);
@@ -437,7 +439,7 @@ pub fn ee_gamecpp_capture_contagion_save(
     }
     // a helper loaded at the oldest version's layout (no update timer) from the first helper's bytes
     if let Some(first) = m.helpers().next() {
-        let mut helper_memory = super::persistent::MemFile::new_with(1000, true, 1);
+        let mut helper_memory = super::persistent::MemFile::new(1000, 1);
         let helper_file = helper_memory.file();
         r.i32(first.save(&mut io, helper_file) as i32);
         super::mem_file_rewind(helper_file);
@@ -628,7 +630,7 @@ fn start_state(
     for v in [rect.left, rect.top, rect.right, rect.bottom] {
         r.f32(v);
     }
-    r.u32((links.mSound != 0) as u32 | ((links.mSecondarySound != 0) as u32) << 1);
+    r.u32(links.mSound.is_some() as u32 | (links.mSecondarySound.is_some() as u32) << 1);
     unit_state(r, links.mTargetUnit, sim_world);
     unit_state(r, links.mCasterUnit, sim_world);
     let (count, next_id) = (sim_world.contagions.helpers().len(), sim_world.contagions.next_id);

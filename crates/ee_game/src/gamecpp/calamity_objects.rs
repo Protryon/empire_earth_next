@@ -15,6 +15,7 @@
 // the C++'s own tests, kept as written
 #![allow(clippy::neg_cmp_op_on_partial_ord, clippy::bool_comparison)]
 
+use ee_audio::sound::managerobj::Node;
 use ee_base::math::types::Ge3DPoint;
 use ee_sim::ids::{CalamityClassHandle, CastHandle};
 use ee_sim::tech::calamity_class::{
@@ -22,9 +23,9 @@ use ee_sim::tech::calamity_class::{
 };
 use ee_sim::tech::contagion_functor::{Cast, ContagionFunctor, EeContagionFunctorFields};
 
+use ee_sim::units::audio::SoundNode;
 use ee_sim::world::unit_class_fields::SoundObjectHandle;
 
-use super::P;
 use ee_sim::world::heads::CalamityHead;
 
 // ---- the records
@@ -36,19 +37,17 @@ fn class_sound(c: CastHandle, secondary: bool, sim_world: &ee_sim::World) -> Sou
 }
 
 /// The calamity's sound node member (`mSecondarySound` or `mSound`).
-fn sound_of(c: CastHandle, secondary: bool, sim_world: &ee_sim::World) -> P {
+fn sound_of(c: CastHandle, secondary: bool, sim_world: &ee_sim::World) -> Option<Node> {
     let l = super::records::calamity(c, sim_world).links;
-    if secondary {
-        l.mSecondarySound
-    } else {
-        l.mSound
-    }
+    let held = if secondary { l.mSecondarySound } else { l.mSound };
+    held.map(|held| Node::new(held.0))
 }
 
 /// Set the calamity's sound node member.
-fn set_sound_of(c: CastHandle, secondary: bool, node: P, sim_world: &mut ee_sim::World) {
+fn set_sound_of(c: CastHandle, secondary: bool, node: Option<Node>, sim_world: &mut ee_sim::World) {
     let links = &mut sim_world.active_casts.head_mut(c).links;
-    *(if secondary { &mut links.mSecondarySound } else { &mut links.mSound }) = node;
+    *(if secondary { &mut links.mSecondarySound } else { &mut links.mSound }) =
+        node.map(|node| SoundNode(node.number()));
 }
 
 /// The calamity's class record.
@@ -70,8 +69,7 @@ fn release_sounds(handle: CastHandle, sim_world: &mut ee_sim::World) {
 
 /// `StopSound` (`secondary` false) and `StopSecondarySound`: the sound stopped and released.
 pub fn calamity_stop_sound(c: CastHandle, secondary: bool, sim_world: &mut ee_sim::World) {
-    let node = sound_of(c, secondary, sim_world);
-    if node != 0 {
+    if let Some(node) = sound_of(c, secondary, sim_world) {
         crate::gamecpp::gameops_direct::sound_stop(node);
         calamity_release_sound(c, secondary, sim_world);
     }
@@ -79,11 +77,10 @@ pub fn calamity_stop_sound(c: CastHandle, secondary: bool, sim_world: &mut ee_si
 
 /// `ReleaseSound` and `ReleaseSecondarySound`: the sound released without stopping it.
 fn calamity_release_sound(c: CastHandle, secondary: bool, sim_world: &mut ee_sim::World) {
-    let node = sound_of(c, secondary, sim_world);
-    if node != 0 {
-        ee_audio::sound::objects::node_dereference(node);
+    if let Some(node) = sound_of(c, secondary, sim_world) {
+        node.dereference();
     }
-    set_sound_of(c, secondary, 0, sim_world);
+    set_sound_of(c, secondary, None, sim_world);
 }
 
 /// The C `%6.6f` (width 6, precision 6).
@@ -125,11 +122,11 @@ fn calamity_text(head: &CalamityHead, class_enum: i32) -> String {
 }
 
 /// `SetSound` (`secondary` false) and `SetSecondarySound`: the current one stopped, the new one kept referenced.
-pub fn calamity_set_sound(c: CastHandle, node: P, secondary: bool, sim_world: &mut ee_sim::World) {
+fn calamity_set_sound(c: CastHandle, node: Option<Node>, secondary: bool, sim_world: &mut ee_sim::World) {
     calamity_stop_sound(c, secondary, sim_world);
     set_sound_of(c, secondary, node, sim_world);
-    if node != 0 {
-        ee_audio::sound::objects::node_reference(node);
+    if let Some(node) = node {
+        node.reference();
     }
 }
 
@@ -463,10 +460,7 @@ pub fn calamity_class_update_sound(
     sim_world: &ee_sim::World,
 ) {
     let at = super::records::calamity(c, sim_world).links.mTargetLocation;
-    let node = sound_of(c, !primary, sim_world);
-    if node == 0 {
-        return;
-    }
+    let Some(node) = sound_of(c, !primary, sim_world) else { return };
     let [mut vol, pan, pitch] = projected_sound(owner, sound, at, sim_world);
     if volume != -1.0 {
         vol = if 1.0 < volume { 1.0 } else { wmax(0.0, volume) };
@@ -502,11 +496,10 @@ fn play_retained(
     secondary: bool,
     sim_world: &mut ee_sim::World,
 ) {
-    let node = if sound.is_null() { 0 } else { super::gameops_direct::so_play_node(sound, params) };
+    let node = if sound.is_null() { None } else { super::gameops_direct::so_play_node(sound, params) };
     calamity_set_sound(handle, node, secondary, sim_world);
-    let retained = sound_of(handle, secondary, sim_world);
-    if retained != 0 {
-        ee_audio::sound::objects::node_dereference(retained);
+    if let Some(retained) = sound_of(handle, secondary, sim_world) {
+        retained.dereference();
     }
 }
 
@@ -593,8 +586,8 @@ mod tests {
             ReleaseSounds { handle },
         ] {
             present_order(&owner, request, sim_world);
-            assert_eq!(sound_of(handle, false, sim_world), 0);
-            assert_eq!(sound_of(handle, true, sim_world), 0);
+            assert_eq!(sound_of(handle, false, sim_world), None);
+            assert_eq!(sound_of(handle, true, sim_world), None);
         }
     }
 
@@ -607,12 +600,13 @@ mod tests {
             install_test_class(EeCalamityClassFields { mClassEnum: 15, mID: 0, ..Default::default() }, sim_world);
         let mut record = Box::new(ee_sim::world::heads::CalamityHead::empty());
         record.links.mClass = class.handle;
-        record.links.mSound = 42;
+        let kept = std::num::NonZeroUsize::new(42).map(SoundNode);
+        record.links.mSound = kept;
         let (handle, _) = sim_world.active_casts.activate_order(record, &class);
         for request in [OrderMedia::StartSecondary { handle }, OrderMedia::UpdateSecondary { handle }] {
             present_order(&owner, request, sim_world);
-            assert_eq!(sim_world.active_casts.head(handle).links.mSound, 42);
-            assert_eq!(sim_world.active_casts.head(handle).links.mSecondarySound, 0);
+            assert_eq!(sim_world.active_casts.head(handle).links.mSound, kept);
+            assert_eq!(sim_world.active_casts.head(handle).links.mSecondarySound, None);
         }
     }
 
@@ -625,10 +619,11 @@ mod tests {
             install_test_class(EeCalamityClassFields { mClassEnum: 16, mID: 0, ..Default::default() }, sim_world);
         let mut record = Box::new(ee_sim::world::heads::CalamityHead::empty());
         record.links.mClass = class.handle;
-        record.links.mSecondarySound = 42;
+        let kept = std::num::NonZeroUsize::new(42).map(SoundNode);
+        record.links.mSecondarySound = kept;
         let (handle, _) = sim_world.active_casts.activate_order(record, &class);
         present_order(&owner, OrderMedia::StopPrimary { handle }, sim_world);
-        assert_eq!(sim_world.active_casts.head(handle).links.mSecondarySound, 42);
+        assert_eq!(sim_world.active_casts.head(handle).links.mSecondarySound, kept);
     }
 
     #[test]

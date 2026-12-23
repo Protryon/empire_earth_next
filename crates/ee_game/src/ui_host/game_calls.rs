@@ -11,6 +11,7 @@ use crate::ui_host::game_cpp::{
 };
 use crate::ui_runtime::cpp_events::ScreenEvent;
 use crate::ui_runtime::world_form::FormKey;
+use ee_audio::sound::managerobj::InstanceId;
 
 pub(crate) fn boot_refuse<C: Cpp + ?Sized>(c: &mut C, player: &LobbyPlayer) {
     // the boot answered yes: the slot's client refused (the copy, reset)
@@ -201,17 +202,12 @@ pub(crate) fn si_set_flag<C: Cpp + ?Sized>(c: &mut C, flag: IntroFlag, enabled: 
 }
 
 /// The briefing sound once (below Sounds\ unless its file names the folder): its instance.
-pub(crate) fn si_play_sound<C: Cpp + ?Sized>(c: &mut C, last: Option<u32>) -> Option<u32> {
-    // the sound manager's number for no instance
-    const NO_SOUND: u32 = u32::MAX;
+pub(crate) fn si_play_sound<C: Cpp + ?Sized>(c: &mut C) -> Option<InstanceId> {
     let mut file = Vec::new();
     c.intro_get_sound(Out::of(&mut file));
     let file = in_folder(file, b"Sounds\\");
     c.sound_set_latency(500);
-    let (mut sample, mut id): (u32, u32) = (0, last.unwrap_or(NO_SOUND));
-    c.load_sound(Text::of(&file), OutUL::of(&mut sample), OutUL::of(&mut id));
-    c.sound_register_one_shot(sample, id);
-    (id != NO_SOUND).then_some(id)
+    c.play_file_once(Text::of(&file))
 }
 
 pub(crate) fn si_start_game<C: Cpp + ?Sized>(

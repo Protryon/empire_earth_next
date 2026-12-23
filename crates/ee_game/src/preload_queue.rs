@@ -98,7 +98,7 @@ mod tests {
     #[test]
     fn media_posts_barrier_and_quit_share_order_and_identity() {
         let queue = PreloadQueue::default();
-        let thread = Arc::new(MessageThread::new());
+        let thread = Arc::new(MessageThread::new("test"));
         let start = || {
             Ok::<Worker, ()>(Worker {
                 thread: thread.clone(),

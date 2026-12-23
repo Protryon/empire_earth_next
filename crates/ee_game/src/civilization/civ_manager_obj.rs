@@ -43,7 +43,8 @@ mod tests {
         for _ in 0..2 {
             let (_, read) = read_database(&mut fake, file, CivFile::Powers).expect("the table");
             assert_eq!(read, bytes);
-            assert!(!file.is_open());
+            // (a memory file's own `is_open` always says yes)
+            assert!(!file.as_memory().unwrap().state().is_open());
         }
         assert_eq!(fake.calls(), "");
     }

@@ -94,45 +94,41 @@ pub struct MessageThread {
     queue: Mutex<Queue>,
     /// signalled by every post
     arrived: Condvar,
-    name: Mutex<String>,
+    /// What the system, a debugger and a crash report call it.
+    name: String,
     id: OnceLock<ThreadId>,
     priority: AtomicU8,
     native: Mutex<Native>,
 }
 
-impl Default for MessageThread {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 impl MessageThread {
-    /// The messages of a thread that runs already, or of one that is not started yet.
-    pub fn new() -> Self {
+    /// The messages of a thread called `name` that runs already, or that is not started yet.
+    pub fn new(name: &str) -> Self {
         MessageThread {
             queue: Mutex::default(),
             arrived: Condvar::new(),
-            name: Mutex::default(),
+            name: name.to_owned(),
             id: OnceLock::new(),
             priority: AtomicU8::new(ThreadPriority::Normal.index()),
             native: Mutex::default(),
         }
     }
 
-    /// Starts `body` on a new thread (`stack` bytes, 0 for the default). The thread runs on when its last owner drops
-    /// the object.
-    pub fn spawn(stack: u32, body: impl FnOnce() + Send + 'static) -> Result<Arc<Self>, Error> {
-        Self::spawn_with(stack, |_| {}, body)
+    /// Starts `body` on a new thread called `name` (`stack` bytes, 0 for the default). Linux shows the name's first 15
+    /// bytes. The thread runs on when its last owner drops the object.
+    pub fn spawn(name: &str, stack: u32, body: impl FnOnce() + Send + 'static) -> Result<Arc<Self>, Error> {
+        Self::spawn_with(name, stack, |_| {}, body)
     }
 
     /// As [`MessageThread::spawn`], with `publish` given the object before the thread starts (a worker may read where
     /// its creator keeps it at once).
     pub fn spawn_with(
+        name: &str,
         stack: u32,
         publish: impl FnOnce(&Arc<Self>),
         body: impl FnOnce() + Send + 'static,
     ) -> Result<Arc<Self>, Error> {
-        let thread = Arc::new(Self::new());
+        let thread = Arc::new(Self::new(name));
         publish(&thread);
         thread.start(stack, Box::new(body))?;
         Ok(thread)
@@ -189,12 +185,8 @@ impl MessageThread {
         }
     }
 
-    /// Stores the name (shown nowhere; spawned threads are named at their start).
-    pub fn set_name(&self, name: &str) {
-        *lock(&self.name) = name.to_owned();
-    }
-    pub fn name(&self) -> String {
-        lock(&self.name).clone()
+    pub fn name(&self) -> &str {
+        &self.name
     }
 
     pub fn priority(&self) -> ThreadPriority {
@@ -238,11 +230,7 @@ impl MessageThread {
 
     /// Starts `body` on this object's thread.
     fn start(self: &Arc<Self>, stack: u32, body: Box<dyn FnOnce() + Send + 'static>) -> Result<(), Error> {
-        let mut builder = std::thread::Builder::new();
-        let name = self.name();
-        if !name.is_empty() {
-            builder = builder.name(name);
-        }
+        let mut builder = std::thread::Builder::new().name(self.name.clone());
         if stack != 0 {
             builder = builder.stack_size((stack.max(65536) as usize).next_multiple_of(65536));
         }
@@ -361,7 +349,7 @@ mod tests {
 
     #[test]
     fn receive_counts_quit_and_user_messages_or_queued_ids() {
-        let t = MessageThread::new();
+        let t = MessageThread::new("test");
         assert_eq!(t.receive(), Err(Error::NotFound));
         t.post(0x11, 0, 0, false);
         assert_eq!(t.receive(), Err(Error::NotFound));
@@ -375,7 +363,7 @@ mod tests {
 
     #[test]
     fn a_wait_ends_with_a_post() {
-        let t = MessageThread::new();
+        let t = MessageThread::new("test");
         t.post(MESSAGE_USER, 0, 0, true);
         t.wait_posted(Duration::MAX); // at once: the message is there
         assert!(t.receive().is_ok());
@@ -396,11 +384,13 @@ mod tests {
         let (publish, published) = std::sync::mpsc::channel();
         let (send, got) = std::sync::mpsc::channel();
         let worker = MessageThread::spawn_with(
+            "worker",
             64 * 1024,
             |thread| publish.send(Arc::clone(thread)).unwrap(),
             move || {
                 let me: Arc<MessageThread> = published.try_recv().expect("published before it runs");
                 assert!(me.is_current());
+                assert_eq!((me.name(), std::thread::current().name()), ("worker", Some("worker")));
                 loop {
                     me.wait_posted(Duration::MAX);
                     match me.receive() {
@@ -421,7 +411,7 @@ mod tests {
     #[test]
     fn a_priority_is_kept() {
         // a thread not started yet: the value is only kept (applied at its start)
-        let t = MessageThread::new();
+        let t = MessageThread::new("test");
         assert_eq!(t.priority(), ThreadPriority::Normal);
         t.set_priority(ThreadPriority::BelowNormal);
         assert_eq!(t.priority(), ThreadPriority::BelowNormal);

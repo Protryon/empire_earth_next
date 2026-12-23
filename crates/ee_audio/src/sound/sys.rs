@@ -49,15 +49,12 @@ mod threads {
         let refs: Vec<&ts::Event> = events.iter().map(|e| &***e).collect();
         ts::Event::wait_any(&refs, timeout).map_or(WaitAny::TimedOut, WaitAny::Set)
     }
-    /// A thread running `f` (`stack` bytes, 0 for the default); None when it could not start.
-    pub(crate) fn thread_spawn(f: Box<dyn Fn() + Send + 'static>, stack: u32) -> Option<Thread> {
-        MessageThread::spawn(stack, f).ok()
+    /// A thread called `name` running `f` (`stack` bytes, 0 for the default); None when it could not start.
+    pub(crate) fn thread_spawn(name: &str, f: Box<dyn Fn() + Send + 'static>, stack: u32) -> Option<Thread> {
+        MessageThread::spawn(name, stack, f).ok()
     }
     /// `DestroyThread`: the object goes with its last holder (the thread runs on).
     pub(crate) fn thread_free(_thread: &Thread) {}
-    pub(crate) fn thread_set_name(thread: &Thread, name: &str) {
-        thread.set_name(name);
-    }
 }
 
 #[cfg(not(test))]
