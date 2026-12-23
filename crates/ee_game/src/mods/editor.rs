@@ -74,15 +74,16 @@ impl Editor for OpenEditor<'_> {
     }
 
     fn ask(&self, request: EditorRequest) -> bool {
+        // (the editor stays when it is left: in a game nothing would do what waits)
+        if !is_edited(self.0) {
+            return false;
+        }
         let mut waiting = WAITING.lock();
         if let EditorRequest::CreateMap { of } = request {
             if waiting.held_by != Some(of) {
                 return false;
             }
             waiting.held_by = None;
-        }
-        if form::current_model().is_none() {
-            return false;
         }
         waiting.asked.push(request);
         true

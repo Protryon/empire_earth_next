@@ -144,7 +144,8 @@ pub(crate) struct Screens {
     pub pauses: bool,
 }
 
-/// Calls `call` for the mods' screens, with the game when one is in play or edited. None without a mod that shows something.
+/// Calls `call` for the mods' screens, with the game when one is in play or edited. None without a mod that shows
+/// something.
 fn on_screens<R>(world: &World, call: impl FnOnce(&Handlers, Option<&dyn Game>) -> R) -> Option<R> {
     let in_play = world.world_record.mGameScreenActive;
     let p = presentation()?;
