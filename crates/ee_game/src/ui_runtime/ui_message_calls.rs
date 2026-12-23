@@ -55,6 +55,10 @@ pub(crate) fn take_capture<C: Cpp + ?Sized>(c: &mut C, width: i32, plain: bool) 
 }
 
 impl<C: Cpp> MessageHost for Messages<'_, C> {
+    #[cfg(not(test))]
+    fn defer_join_loading(&mut self) -> bool {
+        crate::lobby::shell::defer_join_loading()
+    }
     fn lock(&mut self, lock: UiLock) {
         match lock {
             UiLock::Frame => crate::frame::enter(),
