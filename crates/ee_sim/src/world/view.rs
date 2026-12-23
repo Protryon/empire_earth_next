@@ -934,7 +934,7 @@ impl<'t> UnitView<'t> {
         self.complex_fields().mBoundedPathTiles.iter().map(|t| (t.mX as i64, t.mY as i64)).collect()
     }
     /// `mContacts.mCount` and the contact unit handles in H5 prepend order, resolved against `world`.
-    pub fn contacts_in(&self, world: &crate::World) -> (u64, Vec<u64>) {
+    pub fn contacts_in(&self, world: &crate::World) -> (u64, Vec<crate::ids::UnitHandle>) {
         self.need_complex();
         if let Some(u) = world.units().get(self.unit_id) {
             let list = u.contacts().to_vec();
@@ -943,7 +943,7 @@ impl<'t> UnitView<'t> {
         (0, Vec::new())
     }
     /// `mContacts.mCount` and the contact unit handles in H5 prepend order (from `Unit::contacts`).
-    pub fn contacts(&self) -> (u64, Vec<u64>) {
+    pub fn contacts(&self) -> (u64, Vec<crate::ids::UnitHandle>) {
         self.need_complex();
         let list = self.unit_ref().contacts().to_vec();
         (list.len() as u64, list)

@@ -648,8 +648,8 @@ impl UnitStep<'_> {
                 || !u
                     .contacts()
                     .iter()
-                    .filter(|&&id| id != crate::ids::UnitHandle::opt_u64(self.handle))
-                    .filter_map(|&id| teammate(crate::ids::UnitHandle::from_u64(id)?))
+                    .filter(|&&id| Some(id) != self.handle)
+                    .filter_map(|&id| teammate(id))
                     .any(|p| p.rts.mTileX.abs_diff(x).max(p.rts.mTileY.abs_diff(y)) <= 3)
             {
                 return None;

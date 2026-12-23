@@ -30,7 +30,7 @@ fn contact_rebuild_skips_replaced_units_and_retains_each_complex_peer_once() {
         vec![(last, two, vec![two]), (unit, 0x0100_0001, vec![two, 0x0100_0004, 0, three, two])],
     );
     let get = |handle| world.units().get_by_handle(handle).unwrap();
-    assert_eq!(get(unit).contacts(), &[last.raw_u64(), first.raw_u64()]);
+    assert_eq!(get(unit).contacts(), &[last, first]);
     assert!(get(last).contacts().is_empty());
     assert_eq!(get(first).reference_count, 2);
     assert_eq!(get(last).reference_count, 2);

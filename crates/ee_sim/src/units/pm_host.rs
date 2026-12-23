@@ -6,7 +6,7 @@
 
 use super::cu_transition::{Pause, UnitTransition};
 use super::pm::{Blocked, BlockerCall, BlockerChange, BlockerPhase, Contact, ContactResult, ContactStage};
-use crate::ids::UnitHandle;
+use crate::ids::{TileHandle, UnitHandle};
 use crate::units::unit_queries::UnitQueries;
 use ee_base::math::types::{Ge3DPoint, GeOrientation, GeTransformation, GeVector};
 
@@ -89,7 +89,7 @@ impl SurfaceImpact {
             }
             Self::Decal(at) => at,
             Self::Aircraft(mut contact) => {
-                let tile = rec::TileSource::Handle(contact.tile)
+                let tile = rec::TileSource::Handle(TileHandle::opt_u64(contact.tile))
                     .in_world(step.world)
                     .map(|t| EeUnitsPmTile { height: t.height(), terrain_type: t.terrain_type() })
                     .unwrap_or_default();
@@ -447,22 +447,25 @@ impl PmHost for Game<'_> {
     fn command_type(&mut self, obj: UnitHandle, sim_world: &crate::World) -> u32 {
         with_unit(self.owner, self.row(obj), |u| u.command_type(), sim_world)
     }
-    fn fall_tile(&mut self, fall: super::pm::AircraftFall, at: &mut Ge3DPoint, sim_world: &crate::World) -> u64 {
+    fn fall_tile(
+        &mut self,
+        fall: super::pm::AircraftFall,
+        at: &mut Ge3DPoint,
+        sim_world: &crate::World,
+    ) -> Option<TileHandle> {
         rec::MapSource::Active(0)
             .read(
                 self.owner,
                 |w, map| {
                     fall.resolve(
                         at,
-                        |x, y| map.tile(i64::from(x), i64::from(y)).map_or(0, crate::world::Tile::as_handle),
-                        |unit| {
-                            rec::TileSource::Unit(unit.raw_u64()).in_world(w).map_or(0, crate::world::Tile::as_handle)
-                        },
+                        |x, y| map.tile(i64::from(x), i64::from(y))?.key(),
+                        |unit| map.tile_at_pos(w.units().get_by_handle(unit)?.rts.mTile?)?.key(),
                     )
                 },
                 sim_world,
             )
-            .unwrap_or_else(|| fall.resolve(at, |_, _| 0, |_| 0))
+            .unwrap_or_else(|| fall.resolve(at, |_, _| None, |_| None))
     }
     fn sample_goal(&mut self, unit: UnitHandle, aim: super::pm::MotionAim, sim_world: &mut crate::World) -> MotionGoal {
         let (mut goal, call) = UnitQueries { unit: self.row(unit), class: None }.inspect_target_for(
@@ -552,26 +555,27 @@ impl PmHost for Game<'_> {
             sim_world,
         )
     }
-    fn contact_snapshot(&mut self, obj: UnitHandle, sim_world: &crate::World) -> (f32, Vec<u64>) {
+    fn contact_snapshot(&mut self, obj: UnitHandle, sim_world: &crate::World) -> (f32, Vec<UnitHandle>) {
         let Some(unit) = self.row(obj).get_in(sim_world.units()) else { return Default::default() };
         let contacts = PushInputs::after_near_misses(sim_world, unit, unit.contacts());
         (unit.complex.mCollisionRadius, contacts.to_vec())
     }
-    fn next_contacts<'c>(&mut self, obj: UnitHandle, contacts: &'c [u64], sim_world: &crate::World) -> &'c [u64] {
+    fn next_contacts<'c>(
+        &mut self,
+        obj: UnitHandle,
+        contacts: &'c [UnitHandle],
+        sim_world: &crate::World,
+    ) -> &'c [UnitHandle] {
         match self.row(obj).get_in(sim_world.units()) {
             Some(unit) if !contacts.is_empty() => PushInputs::after_near_misses(sim_world, unit, contacts),
             _ => contacts,
         }
     }
-    fn occupants(&mut self, x: i32, y: i32, sim_world: &crate::World) -> Vec<u64> {
+    fn occupants(&mut self, x: i32, y: i32, sim_world: &crate::World) -> Vec<UnitHandle> {
         rec::MapSource::Active(0)
             .read(
                 self.owner,
-                |_, map| {
-                    map.tile(i64::from(x), i64::from(y))
-                        .map(|t| t.units().iter().map(|unit| unit.raw_u64()).collect())
-                        .unwrap_or_default()
-                },
+                |_, map| map.tile(i64::from(x), i64::from(y)).map(|t| t.units().to_vec()).unwrap_or_default(),
                 sim_world,
             )
             .unwrap_or_default()

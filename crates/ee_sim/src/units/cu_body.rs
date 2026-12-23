@@ -933,7 +933,7 @@ pub trait CuHost: UnitProperties + UnitServices + UnitActions {
     }
 
     #[cfg(test)]
-    fn take_contacts(&mut self, _unit: Option<UnitHandle>) -> Vec<Option<UnitHandle>> {
+    fn take_contacts(&mut self, _unit: Option<UnitHandle>) -> Vec<UnitHandle> {
         Vec::new()
     }
 

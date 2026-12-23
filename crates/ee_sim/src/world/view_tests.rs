@@ -608,7 +608,7 @@ fn unit_view_reads_arena_unit_by_id_saved_id_and_dying_h6() {
         u.physical_model.location.m[0][3] = 10.0;
         u.physical_model.location.m[1][3] = 20.0;
         u.physical_model.location.m[2][3] = 3.0;
-        u.add_contact_head(0x5000);
+        u.add_contact_head(crate::ids::UnitHandle::fixture(0x5000));
         u.push_owned_goal_queue(Box::default());
         let (id, h) = units.insert(u, true);
         units.register_saved_id(saved, id);
@@ -624,7 +624,7 @@ fn unit_view_reads_arena_unit_by_id_saved_id_and_dying_h6() {
     assert_eq!(v.model_scale_in(&world), 1.5);
     assert_eq!(v.model_frame_in(&world), 7);
     assert_eq!(v.location_in(&world), [10.0, 20.0, 3.0]);
-    assert_eq!(v.contacts_in(&world), (1, vec![0x5000]));
+    assert_eq!(v.contacts_in(&world), (1, vec![crate::ids::UnitHandle::fixture(0x5000)]));
     assert_eq!(v.goal_queue_count_in(&world), 1);
 
     // SavedUnitId lookup resolves directly to the arena unit.

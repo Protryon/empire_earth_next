@@ -2828,9 +2828,10 @@ pub fn add_build_target<H: CuHost + ?Sized>(
 
 /// `AddContact(other)`: `other` added to the contacts unless there.
 pub(super) fn add_contact_in(world: &mut crate::World, unit: Option<UnitHandle>, other: Option<UnitHandle>) {
+    let Some(peer) = other else { return };
     if Query::ContactMissing(other).get(world, unit) != 0 {
         super::step::UnitStep::for_tick(world, other).retain();
-        Change::Field(Field::AddContact(other)).apply(world, unit);
+        Change::Field(Field::AddContact(peer)).apply(world, unit);
     }
 }
 
@@ -2841,9 +2842,10 @@ pub fn add_contact<H: CuHost + ?Sized>(
     other: Option<UnitHandle>,
     sim_world: &mut crate::World,
 ) {
+    let Some(peer) = other else { return };
     if h.read_record(unit, Query::ContactMissing(other), sim_world) != 0 {
         h.reference_other(unit, other, sim_world);
-        h.write_record(unit, Change::Field(Field::AddContact(other)), sim_world);
+        h.write_record(unit, Change::Field(Field::AddContact(peer)), sim_world);
     }
 }
 

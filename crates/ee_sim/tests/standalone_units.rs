@@ -772,7 +772,7 @@ fn collision_lists_rebind_in_order_and_repeated_restore_keeps_one_holder_per_edg
     }
     let (mut source, actor, peers) = fixture(false);
     for key in peers {
-        let handle = source.units().handle_of(key).unwrap();
+        let handle = source.units().key_of(key).unwrap();
         source.units_mut().get_mut(actor).unwrap().add_contact_head(handle);
         source.units_mut().add_holder(key);
     }
@@ -780,7 +780,7 @@ fn collision_lists_rebind_in_order_and_repeated_restore_keeps_one_holder_per_edg
     assert_eq!(&bytes[..4], b"EEUF");
     let archive = UnitArchive::decode(&bytes).unwrap();
     let (mut target, other, [first, second]) = fixture(true);
-    let expected = [second, first].map(|key| target.units().handle_of(key).unwrap());
+    let expected = [second, first].map(|key| target.units().key_of(key).unwrap());
     for _ in 0..2 {
         archive.restore(&mut target).unwrap();
         assert_eq!(target.units().get(other).unwrap().contacts(), expected);

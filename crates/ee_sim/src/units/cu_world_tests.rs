@@ -68,7 +68,7 @@ impl CuHost for Mock {
         )
     }
 
-    fn take_contacts(&mut self, unit: Option<UnitHandle>) -> Vec<Option<UnitHandle>> {
+    fn take_contacts(&mut self, unit: Option<UnitHandle>) -> Vec<UnitHandle> {
         self.contacts_taken.push(UnitHandle::opt_u64(unit));
         Vec::new()
     }
@@ -802,9 +802,8 @@ fn clearing_contacts_survives_recursive_releases_on_both_sides() {
     }
 
     impl CuHost for Contacts {
-        fn take_contacts(&mut self, unit: Option<UnitHandle>) -> Vec<Option<UnitHandle>> {
-            let contacts = self.units.get_mut(&UnitHandle::opt_u64(unit)).unwrap().take_contacts();
-            contacts.into_iter().map(UnitHandle::from_u64).collect()
+        fn take_contacts(&mut self, unit: Option<UnitHandle>) -> Vec<UnitHandle> {
+            self.units.get_mut(&UnitHandle::opt_u64(unit)).unwrap().take_contacts()
         }
 
         fn record(
@@ -819,7 +818,10 @@ fn clearing_contacts_survives_recursive_releases_on_both_sides() {
         ) -> i64 {
             let unit = UnitHandle::opt_u64(unit);
             match op {
-                Trace::SetRemoveContact => return i64::from(self.units.get_mut(&unit).unwrap().remove_contact(other)),
+                Trace::SetRemoveContact => {
+                    let other = UnitHandle::from_u64(other).unwrap();
+                    return i64::from(self.units.get_mut(&unit).unwrap().remove_contact(other));
+                }
                 Trace::Dereference => {
                     self.released.push((unit, other));
                     if self.released.len() == 1 {
@@ -827,7 +829,7 @@ fn clearing_contacts_survives_recursive_releases_on_both_sides() {
                         let sim_world = &mut crate::World::new();
                         clear_contacts(self, UnitHandle::from_u64(U), sim_world);
                         clear_contacts(self, UnitHandle::from_raw(3), sim_world);
-                        self.units.get_mut(&U).unwrap().add_contact_head(4);
+                        self.units.get_mut(&U).unwrap().add_contact_head(UnitHandle::fixture(4));
                     }
                 }
                 _ => panic!("unexpected contact operation {op:?}"),
@@ -838,14 +840,14 @@ fn clearing_contacts_survives_recursive_releases_on_both_sides() {
 
     let mut h = Contacts { units: (1..=4).map(|id| (id, Unit::new(true))).collect(), released: Vec::new() };
     for peer in [3, 2] {
-        h.units.get_mut(&U).unwrap().add_contact_head(peer);
-        h.units.get_mut(&peer).unwrap().add_contact_head(U);
+        h.units.get_mut(&U).unwrap().add_contact_head(UnitHandle::from_u64(peer).unwrap());
+        h.units.get_mut(&peer).unwrap().add_contact_head(UnitHandle::from_u64(U).unwrap());
     }
     clear_contacts(&mut h, UnitHandle::from_u64(U), sim_world);
     assert_eq!(h.released, [(2, U), (3, U), (U, 2), (U, 3)]);
     assert!(h.units[&2].contacts().is_empty());
     assert!(h.units[&3].contacts().is_empty());
-    assert_eq!(h.units[&U].contacts(), &[4]);
+    assert_eq!(h.units[&U].contacts(), &[UnitHandle::fixture(4)]);
     // A one-sided contact only releases its own reference.
     clear_contacts(&mut h, UnitHandle::from_u64(U), sim_world);
     assert_eq!(&h.released[4..], &[(U, 4)]);
@@ -855,7 +857,7 @@ fn clearing_contacts_survives_recursive_releases_on_both_sides() {
 fn detaching_contacts_unlinks_only_the_first_peer_before_releases() {
     use crate::units::step::UnitStep;
     let mut world = crate::World::new();
-    let mut insert = || world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+    let mut insert = || world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), true);
     let (id, handle) = insert();
     let (a, first) = insert();
     let (b, next) = insert();
@@ -863,24 +865,23 @@ fn detaching_contacts_unlinks_only_the_first_peer_before_releases() {
         world.units_mut().get_mut(id).unwrap().add_contact_head(peer);
         world.units_mut().get_mut(key).unwrap().add_contact_head(handle);
     }
-    world.units_mut().get_mut(id).unwrap().add_contact_head(0);
     // It is allocated but not linked in a player ID bucket. A stale
     // saved contact must leave both sides intact for the normal drain.
     assert!(UnitStep::new(&mut world, handle, false).detach_loaded_contacts(42).is_none());
     let mut batch = UnitStep::new(&mut world, handle, false).detach_contacts().unwrap();
-    assert_eq!((batch.first, batch.reciprocal), (UnitHandle::from_u64(first), true));
-    assert_eq!(batch.pending.as_slice(), &[UnitHandle::from_u64(next)]);
+    assert_eq!((batch.first, batch.reciprocal), (Some(first), true));
+    assert_eq!(batch.pending.as_slice(), &[next]);
     assert!(world.units().get(a).unwrap().contacts().is_empty());
     assert_eq!(world.units().get(b).unwrap().contacts(), &[handle]);
     assert!(UnitStep::new(&mut world, handle, false).detach_contacts().is_none());
     world.units_mut().set_holders(id, 2);
     world.units_mut().set_holders(a, 1);
     world.units_mut().set_holders(b, 2);
-    assert_eq!(batch.advance(&mut world, UnitHandle::from_u64(handle)).unwrap().unit, UnitHandle::from_u64(first));
+    assert_eq!(batch.advance(&mut world, Some(handle)).unwrap().unit, Some(first));
     assert_eq!(world.units().get(b).unwrap().contacts(), &[handle]);
     // The first destructor removes the reciprocal link to the second peer.
     assert!(world.units_mut().get_mut(b).unwrap().remove_contact(handle));
-    assert!(batch.advance(&mut world, UnitHandle::from_u64(handle)).is_none());
+    assert!(batch.advance(&mut world, Some(handle)).is_none());
     assert_eq!(world.units().holders(id), Some(1));
     assert_eq!(world.units().holders(b), Some(1));
 }

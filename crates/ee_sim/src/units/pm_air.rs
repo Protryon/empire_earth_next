@@ -311,7 +311,7 @@ pub(crate) fn heli_collide(c: &mut Ctx, _k: Kind, u: EeUnitsPmUnit, sim_world: &
     let (min_x, max_x, min_y, max_y, _) = crate::units::pm_ground::sphere_tiles(c, u, sim_world);
     'tiles: for i in min_x..=max_x {
         for j in min_y..=max_y {
-            for unit in c.h.occupants(i, j, sim_world).into_iter().filter_map(UnitHandle::from_u64) {
+            for unit in c.h.occupants(i, j, sim_world) {
                 if unit == u.obj {
                     continue;
                 }

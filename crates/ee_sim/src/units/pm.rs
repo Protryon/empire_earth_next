@@ -38,7 +38,7 @@
     clippy::unnecessary_cast
 )]
 
-use crate::ids::{UnitClassHandle, UnitHandle};
+use crate::ids::{TileHandle, UnitClassHandle, UnitHandle};
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge2DPoint, Ge3DLine, Ge3DPlane, Ge3DPoint, GeOrientation, GeTransformation, GeVector};
 use ee_base::math::um::{floor, um_arccos, um_arctan2};
@@ -218,12 +218,12 @@ impl AircraftFall {
     pub(super) fn resolve(
         &self,
         at: &mut Ge3DPoint,
-        mut tile: impl FnMut(i32, i32) -> u64,
-        unit_tile: impl FnOnce(UnitHandle) -> u64,
-    ) -> u64 {
+        mut tile: impl FnMut(i32, i32) -> Option<TileHandle>,
+        unit_tile: impl FnOnce(UnitHandle) -> Option<TileHandle>,
+    ) -> Option<TileHandle> {
         if self.moved {
             let dest = tile(floor(at.x), floor(at.y));
-            if dest != 0 {
+            if dest.is_some() {
                 return dest;
             }
             at.x = self.from.x;
@@ -240,7 +240,7 @@ impl AircraftFall {
 /// surface and velocity must then be resolved together on the live map.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct AircraftContact {
-    pub tile: u64,
+    pub tile: Option<TileHandle>,
     pub at: Ge3DPoint,
     pub plane: bool,
     pub splash: bool,
@@ -554,10 +554,10 @@ impl PushInputs {
     pub(super) fn after_near_misses<'c>(
         world: &crate::World,
         own: &crate::world::Unit,
-        contacts: &'c [u64],
-    ) -> &'c [u64] {
+        contacts: &'c [UnitHandle],
+    ) -> &'c [UnitHandle] {
         let units = world.units();
-        let near = |&peer: &u64| units.get_by_handle(peer).is_some_and(|peer| Self::near_miss(own, peer));
+        let near = |&peer: &UnitHandle| units.get_by_handle(peer).is_some_and(|peer| Self::near_miss(own, peer));
         &contacts[contacts.iter().take_while(|&peer| near(peer)).count()..]
     }
 
@@ -807,7 +807,7 @@ pub trait PmHost {
     fn waypoint_leg(&mut self, obj: UnitHandle, sim_world: &crate::World) -> Option<RouteLeg>;
     /// `mCommand ? mCommand->mType : 0`
     fn command_type(&mut self, obj: UnitHandle, sim_world: &crate::World) -> u32;
-    fn fall_tile(&mut self, fall: AircraftFall, at: &mut Ge3DPoint, sim_world: &crate::World) -> u64;
+    fn fall_tile(&mut self, fall: AircraftFall, at: &mut Ge3DPoint, sim_world: &crate::World) -> Option<TileHandle>;
     fn sample_goal(&mut self, obj: UnitHandle, aim: MotionAim, sim_world: &mut crate::World) -> MotionGoal;
     fn motion_goal(&mut self, obj: UnitHandle, sim_world: &mut crate::World) -> MotionGoal {
         self.sample_goal(obj, MotionAim::Inspect, sim_world)
@@ -831,14 +831,19 @@ pub trait PmHost {
     }
     /// Collision radius and contact handles in prepend order, detached from the world before collision callbacks.
     /// Near misses may be left out in front.
-    fn contact_snapshot(&mut self, obj: UnitHandle, sim_world: &crate::World) -> (f32, Vec<u64>);
+    fn contact_snapshot(&mut self, obj: UnitHandle, sim_world: &crate::World) -> (f32, Vec<UnitHandle>);
     /// The rest of a snapshot, near misses left out in front.
-    fn next_contacts<'c>(&mut self, _obj: UnitHandle, contacts: &'c [u64], _sim_world: &crate::World) -> &'c [u64] {
+    fn next_contacts<'c>(
+        &mut self,
+        _obj: UnitHandle,
+        contacts: &'c [UnitHandle],
+        _sim_world: &crate::World,
+    ) -> &'c [UnitHandle] {
         contacts
     }
     fn step_tile(&mut self, obj: UnitHandle, tile: [i32; 2], sim_world: &crate::World) -> StepTile;
     /// Preserve tile order and release the arena before collision callbacks.
-    fn occupants(&mut self, x: i32, y: i32, sim_world: &crate::World) -> Vec<u64>;
+    fn occupants(&mut self, x: i32, y: i32, sim_world: &crate::World) -> Vec<UnitHandle>;
     /// `unit->IsPassableBy(obj)`; `unit->mUnitClass->IsLandBuilding() && !unit->mComplexUnit->mIsBuilt`
     fn passable_by(&mut self, unit: UnitHandle, obj: UnitHandle, sim_world: &crate::World) -> bool;
     fn unbuilt_land_building(&mut self, unit: UnitHandle, sim_world: &crate::World) -> bool;
@@ -2236,9 +2241,7 @@ pub(crate) fn collide_base(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit, sim_world: &m
     let (radius, contacts) = c.h.contact_snapshot(u.obj, sim_world);
     let mut rest = contacts.as_slice();
     while let [other, after @ ..] = rest {
-        let gave_up = UnitHandle::from_u64(*other)
-            .is_some_and(|other| Contact::run(c, u.obj, other, ContactStage::Walk(k, radius), sim_world));
-        if gave_up {
+        if Contact::run(c, u.obj, *other, ContactStage::Walk(k, radius), sim_world) {
             return;
         }
         // The contact can move any of the units, so look at the rest only now.

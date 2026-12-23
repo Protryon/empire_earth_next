@@ -718,7 +718,7 @@ fn contacts_are_mutual_ordered_and_retained_once_per_layer() {
         unit.rts.mObjectKind.mValue = super::super::kinds::EE_OBJECT_COMPLEX_UNIT;
         unit.physical_model.location.m[0][3] = 1.5;
         unit.physical_model.location.m[1][3] = 1.5;
-        let (id, h) = world.units_mut().insert(unit, true);
+        let (id, h) = world.units_mut().insert_unit(unit, true);
         world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
         (id, h)
     };
@@ -735,7 +735,7 @@ fn contacts_are_mutual_ordered_and_retained_once_per_layer() {
     for (x, y, h) in [(1, 1, a), (1, 2, c), (2, 1, d), (2, 2, b)] {
         let (index, _) = map.take_next_tile(0.).unwrap();
         map.set_grid_slot(x, y, Some(index));
-        map.tile_mut(x as i64, y as i64).unwrap().add_unit_raw(UnitHandle::from_u64(h).unwrap());
+        map.tile_mut(x as i64, y as i64).unwrap().add_unit_raw(h);
     }
     world.install_map(map);
     let u = world.units_mut().get_mut(actor).unwrap();
@@ -744,7 +744,7 @@ fn contacts_are_mutual_ordered_and_retained_once_per_layer() {
     u.tile_node = Some(Default::default());
     assert!(crate::units::step::UnitStep::for_tick(&mut world, unit).place_and_refresh(None, 1).is_none());
     assert_eq!(world.units().get(actor).unwrap().contacts(), [b, a]);
-    find_contacts_in(&mut world, UnitHandle::from_u64(unit));
+    find_contacts_in(&mut world, Some(unit));
     assert_eq!(world.units().get(actor).unwrap().contacts(), [b, a]);
     assert_eq!(world.units().holders(actor), Some(3));
     for id in [first, last] {
