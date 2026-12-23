@@ -36,7 +36,7 @@ use crate::gfx::effect_kinds::EffectKind;
 use crate::gfx::effect_parts::{EeGfx2DPart, EeGfx2DPlace};
 use crate::gfx::effect_reads::{self, EeGfxEffectRefs, EffectUnit, Gobj};
 use crate::gfx::effect_rising::{self, EeGfxEffect3DHost, EeGfxEffect3DOp, EeGfxGraphicFacts};
-use crate::gfx::effect_sprite::EeGfx2DPoint;
+use crate::gfx::effect_sprite::{self, EeGfx2DPoint};
 use crate::gfx::effect_state::{self, EeGfxEffectLoaded, EeGfxEffectPart, EeGfxEffectRecord, EffectParts};
 use crate::gfx::effect_vent::EeGfxFrames;
 use crate::gfx::gobj_media::GraphicMedia;
@@ -1863,7 +1863,49 @@ pub(super) fn step_at(
                 finished: fx.record.damaged.finished,
             });
         }
+        if let Some(res) = plain_step(token, e, fx, &tick, sim_world) {
+            return Ok((res, None));
+        }
         Ok(call_in(token, e, fx, EeGfxEffect3DOp::Step, EffectArg::None, tick, None, sim_world))
+    })
+}
+
+/// The step of the kinds that only age or drift: nearly all of a battle's effects, hundreds a tick. It does what
+/// [`call_in`] does for them, without the facts, answers and draw list they never look at. None: not such a kind, or
+/// a particle the renderer moved, which takes its new place.
+fn plain_step(
+    token: EffectScope<'_>,
+    e: EffectRef<'_>,
+    fx: &mut Effect,
+    tick: &EeGfxEffectTick,
+    sim_world: &ee_sim::World,
+) -> Option<i32> {
+    let r = &mut fx.record;
+    let g = fx.head.graphic_effect;
+    let duration = || g.map_or(0, |_| token.graphic(g).read(|row| row.fields.mDuration as u32));
+    Some(match r.kind {
+        kind::PARTICLE_2D | kind::PARTICLE_3D if r.particle_view.is_none() => {
+            effect_state::particle_step(r, tick.game_clock).err().unwrap_or(0)
+        }
+        kind::DECAL => effect_state::ambient_step(r, tick.tick_seconds, duration()),
+        kind::WATER_RIPPLE => {
+            let blocked = e.world().answers2d.tile_blocked;
+            effect_sprite::ripple_step(r, tick.tick_seconds, duration(), |[x, y]| blocked(sim_world, x, y))
+        }
+        effect_state::EE_GFX_EFFECT_KIND_SMOKE_PLUME if g.is_some() => {
+            let plume = token.graphic(g).read(|row| effect_state::EeGfxPlumeTick {
+                tick_seconds: tick.tick_seconds,
+                tick_time: tick.tick_time,
+                wind: tick.wind,
+                duration: row.fields.mDuration as u32,
+                int_param1: row.fields.mIntParam1 as i32,
+                param3: row.fields.mParam3,
+                flag1: row.fields.mFlag1,
+            });
+            // (only a velocity particle moves the effect)
+            effect_state::plume_step(r, &plume, &mut false)
+        }
+        _ => return None,
     })
 }
 
