@@ -10,7 +10,7 @@ use std::ops::Deref;
 use crate::units::{unit_geom, uu_direct};
 
 /// A unit's tile (`mTileX`, `mTileY`, 32-bit longs)
-fn tile_of(world: &crate::World, u: u64) -> (i32, i32) {
+fn tile_of(world: &crate::World, u: UnitHandle) -> (i32, i32) {
     let (x, y) = unit_geom::geometry_in(world, u, |_, v| Some(v.tile_xy())).expect("a live unit");
     (x as i32, y as i32)
 }
@@ -24,9 +24,14 @@ impl<W: Deref<Target = crate::World>> Arena<W> {
 }
 
 impl<W: Deref<Target = crate::World>> CitizenRecords for Arena<W> {
-    fn can_gather(&mut self, u: u64, target: u64, [x, y]: CzTile) -> bool {
-        crate::units::eu_body::gather_class_in(&self.0, (u, target), (i64::from(x), i64::from(y)), (false, false))
-            .is_some()
+    fn can_gather(&mut self, u: UnitHandle, target: UnitHandle, [x, y]: CzTile) -> bool {
+        crate::units::eu_body::gather_class_in(
+            &self.0,
+            (u.raw_u64(), target.raw_u64()),
+            (i64::from(x), i64::from(y)),
+            (false, false),
+        )
+        .is_some()
     }
     fn side_tiles(&mut self, x: i32, y: i32, size: i32, tiles: &mut Vec<CzTile>) {
         *tiles = uu_direct::square_ring(self.0.deref(), x, y, size, size, true);
@@ -37,7 +42,7 @@ impl<W: Deref<Target = crate::World>> CitizenRecords for Arena<W> {
     fn square_ring(&mut self, x: i32, y: i32, width: i32, height: i32, tiles: &mut Vec<CzTile>) {
         *tiles = uu_direct::square_ring(self.0.deref(), x, y, width, height, false);
     }
-    fn unit(&mut self, u: u64) -> EeUnitsCzUnit {
+    fn unit(&mut self, u: UnitHandle) -> EeUnitsCzUnit {
         unit_geom::geometry_in(&self.0, u, |w, v| Some(cz_unit_fields(w, v))).unwrap_or_default()
     }
     fn map_size(&mut self) -> (u32, u32) {
@@ -57,7 +62,7 @@ impl<W: Deref<Target = crate::World>> CitizenRecords for Arena<W> {
     fn tile_height(&mut self, tile: u64) -> f32 {
         self.tile_record(tile).map(|v| v.height()).unwrap_or(0.0)
     }
-    fn distance_2d(&mut self, u: u64, x: f32, y: f32) -> f32 {
+    fn distance_2d(&mut self, u: UnitHandle, x: f32, y: f32) -> f32 {
         // the unit's complex unit's DistanceSquared2D
         unit_geom::geometry_in(&self.0, u, |world, v| {
             let l = v.complex_unit_in(world).expect("a complex unit").location();
@@ -65,7 +70,7 @@ impl<W: Deref<Target = crate::World>> CitizenRecords for Arena<W> {
         })
         .expect("a live unit")
     }
-    fn tile_distance(&mut self, u: u64, center: u64) -> f32 {
+    fn tile_distance(&mut self, u: UnitHandle, center: UnitHandle) -> f32 {
         // GetTileDistanceSquared: the tiles' long differences, y first, squared and summed, then a float
         let (a, b) = (tile_of(&self.0, u), tile_of(&self.0, center));
         let dy = a.1.wrapping_sub(b.1);
@@ -75,12 +80,11 @@ impl<W: Deref<Target = crate::World>> CitizenRecords for Arena<W> {
     fn path_area(&mut self, x: i32, y: i32) -> u16 {
         crate::units::group_obj::GroupRecords::path_area_at(self.0.deref(), i64::from(x), i64::from(y))
     }
-    fn gather_units(&mut self, goal: Option<GoalId>) -> (u64, u64) {
-        let (resource, storage) = crate::units::gather::gather_units_in(&self.0, goal);
-        (UnitHandle::opt_u64(resource), UnitHandle::opt_u64(storage))
+    fn gather_units(&mut self, goal: Option<GoalId>) -> (Option<UnitHandle>, Option<UnitHandle>) {
+        crate::units::gather::gather_units_in(&self.0, goal)
     }
-    fn active_resource(&mut self, goal: Option<GoalId>) -> u64 {
-        UnitHandle::opt_u64(crate::units::gather::active_resource_in(&self.0, goal))
+    fn active_resource(&mut self, goal: Option<GoalId>) -> Option<UnitHandle> {
+        crate::units::gather::active_resource_in(&self.0, goal)
     }
     fn wall_type(&mut self, goal: Option<GoalId>) -> Option<u32> {
         let world = self.0.deref();
@@ -90,26 +94,24 @@ impl<W: Deref<Target = crate::World>> CitizenRecords for Arena<W> {
             .mIsWall
             .then_some(kind as u32)
     }
-    fn can_take(&mut self, storage: u64, resource_type: u32) -> bool {
+    fn can_take(&mut self, storage: Option<UnitHandle>, resource_type: u32) -> bool {
         // `storage->CanTake(u, type)` (ee/EEUnit.h): a storage of any resource, or of this one
         let held = crate::units::rec::unit_in(&self.0, storage).map_or(0, |u| u.unit.mResourceType);
         held == 1 || held == resource_type
     }
-    fn distance_to_unit(&mut self, a: u64, b: u64) -> f32 {
+    fn distance_to_unit(&mut self, a: UnitHandle, b: UnitHandle) -> f32 {
         unit_geom::distance_squared_to_unit_of_in(&self.0, a, b)
     }
-    fn distance_to(&mut self, a: u64, b: u64) -> f32 {
+    fn distance_to(&mut self, a: UnitHandle, b: UnitHandle) -> f32 {
         unit_geom::complex_distance_in(&self.0, a, b).expect("live units")
     }
-    fn player_units(&mut self, player: u64) -> Vec<u64> {
-        crate::units::player_units::Roster::Player(PlayerHandle::from_u64(player)).handles_in(&self.0, false)
+    fn player_units(&mut self, player: Option<PlayerHandle>) -> Vec<UnitHandle> {
+        crate::units::player_units::Roster::Player(player).handles_in(&self.0, false)
     }
 }
 impl StorageRecords for Arena<&mut crate::World> {
-    fn empty_load(&mut self, u: u64, resource_type: u32) {
-        if u != 0 {
-            super::uc_body::UnitEdit::EmptyLoad(resource_type).apply_in(self.0, u);
-        }
+    fn empty_load(&mut self, u: UnitHandle, resource_type: u32) {
+        super::uc_body::UnitEdit::EmptyLoad(resource_type).apply_in(self.0, u);
     }
 }
 /// The citizen bodies' reads of a unit (`EE_UNITS_CZ_UNIT`, once a C++ fill) over the views: the unit's, its
@@ -121,9 +123,9 @@ fn cz_unit_fields(world: &crate::World, u: &crate::world::UnitView) -> EeUnitsCz
     let x = u.complex_unit_in(world);
     let (tx, ty) = u.tile_xy();
     let mut o = EeUnitsCzUnit {
-        obj: u.handle(),
-        complex: u.complex_unit_handle_in(world),
-        player: u.player_in(world).map_or(0, |p| p.handle()),
+        obj: Some(u.key()),
+        complex: x.as_ref().map(|x| x.key()),
+        player: u.player_in(world).map(|p| p.key()),
         goal_state: x.and_then(|x| x.goal_id()),
         goal_kind: x.and_then(|x| x.goal_in(world)).map_or(-1, |g| i32::from(g.0)),
         tile_x: tx as i32,

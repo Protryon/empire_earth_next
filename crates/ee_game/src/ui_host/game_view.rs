@@ -230,10 +230,10 @@ fn conductor<C: Cpp + ?Sized>(c: &mut C) -> Option<ConductorId> {
     if !c.gv_has_conductor() {
         return None;
     }
-    ConductorId::from_raw(c.gv_conductor())
+    c.gv_conductor()
 }
 fn sound_manager<C: Cpp + ?Sized>(c: &mut C) -> Option<SoundManagerId> {
-    SoundManagerId::from_raw(c.gv_sound_manager())
+    c.sound_manager()
 }
 
 /// The music's volume set: the engine's code.
@@ -379,16 +379,14 @@ pub(crate) fn intro_text<C: Cpp + ?Sized>(c: &mut C, page: IntroPage) -> Vec<u8>
 /// A player's name, empty for a missing player.
 pub(crate) fn player_name<C: Cpp + ?Sized>(c: &mut C, player: u32, world: &World) -> Vec<u8> {
     text("player_name", player, |out| {
-        let player = c.gt_player(player, world);
-        if player != 0 {
+        if let Some(player) = c.gt_player(player, world) {
             c.gt_player_name_of(player, out, world);
         }
     })
 }
 pub(crate) fn current_player_name<C: Cpp + ?Sized>(c: &mut C, world: &World) -> Vec<u8> {
     text("current_player_name", 0, |out| {
-        let player = c.current_player(world);
-        if player != 0 {
+        if let Some(player) = c.current_player(world) {
             c.gt_player_name_of(player, out, world);
         }
     })
@@ -396,8 +394,7 @@ pub(crate) fn current_player_name<C: Cpp + ?Sized>(c: &mut C, world: &World) -> 
 /// A player's civilization, empty for a missing player.
 pub(crate) fn civilization_name<C: Cpp + ?Sized>(c: &mut C, player: u32, world: &World) -> Vec<u8> {
     text("civilization_name", player, |out| {
-        let player = c.gt_player(player, world);
-        if player != 0 {
+        if let Some(player) = c.gt_player(player, world) {
             c.gt_player_civilization(player, out, world);
         }
     })

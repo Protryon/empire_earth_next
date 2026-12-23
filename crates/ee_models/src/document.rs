@@ -1084,8 +1084,9 @@ impl<'a> Data<'a> {
         }
         let mut out = Vec::new();
         out.try_reserve_exact(n).ok()?;
-        out.resize(n, 0.0f32);
-        if a.view != 0 {
+        if a.view == 0 {
+            out.resize(n, 0.0f32);
+        } else {
             let view = &self.views[a.view as usize - 1];
             let data = self.view_data(view)?;
             let base = view.offset.checked_add(a.offset)?;
@@ -1093,11 +1094,9 @@ impl<'a> Data<'a> {
             if a.component == ComponentType::F32 && a.stride == per_element * 4 {
                 let start = usize::try_from(base).ok()?;
                 let end = start.checked_add(n * 4)?;
-                let bytes = data.get(start..end)?;
-                for (v, b) in out.iter_mut().zip(bytes.as_chunks::<4>().0.iter()) {
-                    *v = f32::from_le_bytes([b[0], b[1], b[2], b[3]]);
-                }
+                out.extend(data.get(start..end)?.as_chunks::<4>().0.iter().map(|&b| f32::from_le_bytes(b)));
             } else {
+                out.resize(n, 0.0f32);
                 let mut element = base;
                 for i in 0..(n / per) {
                     read_element(data, element, a, &mut out[i * per..i * per + per]).ok()?;
@@ -1106,28 +1105,37 @@ impl<'a> Data<'a> {
             }
         }
         if a.is_sparse {
-            let s = &a.sparse;
-            let iv = &self.views[s.indices_view as usize - 1];
-            let vv = &self.views[s.values_view as usize - 1];
-            let idata = self.view_data(iv)?;
-            let vdata = self.view_data(vv)?;
-            let mut index_at = iv.offset.wrapping_add(s.indices_offset);
-            let mut reader = vv.offset.wrapping_add(s.values_offset);
-            let istride = component_size(s.indices_component);
-            for _ in 0..s.count {
-                let writer = read_index_at(idata, index_at, s.indices_component)?;
-                let start = writer.checked_mul(per_element)?;
-                let start = usize::try_from(start).ok()?;
-                let per = per_element as usize;
-                if start.checked_add(per)? > out.len() {
-                    return None;
-                }
-                read_element(vdata, reader, a, &mut out[start..start + per]).ok()?;
-                index_at = index_at.wrapping_add(istride);
-                reader = reader.wrapping_add(a.stride);
-            }
+            let per = per_element as usize;
+            self.sparse_elements(a, |element, values| {
+                let start = usize::try_from(element.checked_mul(per_element)?).ok()?;
+                out.get_mut(start..start.checked_add(per)?)?.copy_from_slice(values);
+                Some(())
+            })?;
         }
         Some(out)
+    }
+
+    /// Hands `each` a sparse accessor's own elements in the file's order: the element's number and its values. `None`
+    /// when they cannot be read, or when `each` refuses one.
+    pub(crate) fn sparse_elements(&self, a: &Accessor, mut each: impl FnMut(u64, &[f32]) -> Option<()>) -> Option<()> {
+        let s = &a.sparse;
+        let iv = &self.views[s.indices_view as usize - 1];
+        let vv = &self.views[s.values_view as usize - 1];
+        let idata = self.view_data(iv)?;
+        let vdata = self.view_data(vv)?;
+        let mut index_at = iv.offset.wrapping_add(s.indices_offset);
+        let mut reader = vv.offset.wrapping_add(s.values_offset);
+        let istride = component_size(s.indices_component);
+        let mut values = [0.0f32; 16];
+        let values = &mut values[..num_components(a.ty) as usize];
+        for _ in 0..s.count {
+            let element = read_index_at(idata, index_at, s.indices_component)?;
+            read_element(vdata, reader, a, values).ok()?;
+            each(element, values)?;
+            index_at = index_at.wrapping_add(istride);
+            reader = reader.wrapping_add(a.stride);
+        }
+        Some(())
     }
 
     /// `cgltf_accessor_read_index` over the whole accessor (a sparse or view-less accessor reads as zeros). A read
@@ -1151,20 +1159,6 @@ impl<'a> Data<'a> {
             out.push(read_index_at(data, at, a.component)?);
         }
         Some(out)
-    }
-
-    /// `cgltf_accessor.sparse`'s indices as the frame fixes read them: (index component size, bytes base).
-    pub(crate) fn sparse_index_bytes(&self, a: &Accessor) -> Option<(usize, &[u8])> {
-        let s = &a.sparse;
-        let v = &self.views[s.indices_view as usize - 1];
-        let data = self.view_data(v)?;
-        let start = usize::try_from(v.offset.checked_add(s.indices_offset)?).ok()?;
-        let size = match s.indices_component {
-            ComponentType::U8 => 1,
-            ComponentType::U16 => 2,
-            _ => 4,
-        };
-        Some((size, data.get(start..)?))
     }
 }
 

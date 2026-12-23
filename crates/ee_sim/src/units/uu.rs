@@ -519,9 +519,8 @@ impl PlacementReader for super::uu_cases::View<'_> {
         self.0.areas().path_area(area).map_or(0, |pa| pa.rec.id)
     }
     fn passable(&mut self, obj: Option<UnitHandle>, by: Option<UnitHandle>) -> bool {
-        super::rec::unit_and_class_in(self.0, obj).is_some_and(|(unit, class)| {
-            super::unit_calls::unit_is_passable_by(self.0, unit, class, UnitHandle::opt_u64(by))
-        })
+        super::rec::unit_and_class_in(self.0, obj)
+            .is_some_and(|(unit, class)| super::unit_calls::unit_is_passable_by(self.0, unit, class, by))
     }
     fn capture(&self) -> crate::units::uu_line::CombatCapture {
         crate::units::uu_line::CombatCapture::new(&self.0.shared.recording)
@@ -1388,7 +1387,7 @@ pub fn farm_drop_sites(h: &mut dyn PlacementReader, unit: UuView, out: &mut Vec<
 /// tile centres. An installed grid can extend beyond the playable mesh.
 pub(crate) fn installed_harvest_target(world: &crate::World, id: u32, target: UnitView<'_>) -> bool {
     let (x, y) = target.tile_xy();
-    world.unit_store.object_of(id) == Some(target.handle())
+    world.unit_store.object_of(id) == Some(target.key())
         && target.class_in(world).is_some()
         && target.tile_in(world).is_some()
         && world.map().is_some_and(|map| map.terrain.is_valid_tile(x as u32, y as u32))

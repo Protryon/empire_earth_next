@@ -2,14 +2,17 @@
 //! removing, and every search ([`path_find`], [`path_list_directories`]).
 
 use std::ffi::{CStr, CString};
+use std::fs::File;
+use std::io::{ErrorKind, Read};
 use std::sync::Arc;
 
 use crate::fs::archive_obj::ArchiveFile;
-use crate::fs::error::Result;
+use crate::fs::error::{Error, Result};
 use crate::fs::handle::FileHandle;
 use crate::fs::memfile::MemoryBuffer;
 use crate::fs::path::{path_find, path_list_directories};
 use crate::fs::spec::{startup_directory, startup_volume, FileSpec, FsFileMut, FsFileRef, MemoryFile, TempSpec};
+use crate::plat_sys::game_file::open_with;
 use crate::ustring::compare;
 
 /// A file found on a path: its spec and, for an archive's member, the decompressed bytes. It owns them, so it stays
@@ -41,6 +44,43 @@ impl FoundFile {
     pub fn into_handle(self) -> FileHandle {
         FileHandle::own(self.0)
     }
+}
+
+/// A file of the path opened to be read whole ([`FsPath::open_whole`]).
+pub enum WholeFile {
+    /// A file of one of the path's directories, open.
+    Disk(File),
+    /// What the path's search found, not open yet.
+    Found(FoundFile),
+}
+
+impl WholeFile {
+    /// The file's bytes; None when it cannot be read.
+    pub fn read(self) -> Option<Vec<u8>> {
+        const K_FILE_ACCESS_READ: u32 = 1;
+        match self {
+            WholeFile::Disk(mut file) => {
+                let mut data = Vec::new();
+                file.read_to_end(&mut data).ok()?;
+                Some(data)
+            }
+            WholeFile::Found(mut found) => {
+                found.as_file_mut().open(K_FILE_ACCESS_READ).ok()?;
+                let data = found.as_file().length().ok().and_then(|length| {
+                    let mut data = vec![0; length as usize];
+                    (length == 0 || found.as_file_mut().read(&mut data) == Ok(length as usize)).then_some(data)
+                });
+                let _ = found.as_file_mut().close();
+                data
+            }
+        }
+    }
+}
+
+/// Whether opening `name` in a directory finds what a search for it does: no pattern, stream or volume in it, and only
+/// ASCII (the search reads other bytes in the system's code page).
+fn opens_as_found(name: &[u8]) -> bool {
+    !name.is_empty() && name.iter().all(|c| c.is_ascii() && !b"*?<>\":".contains(c))
 }
 
 /// Name a member before transferring the spec and contents to the returned file.
@@ -165,6 +205,29 @@ impl FsPath {
         path_find(&self.directories, &self.archives, name, None).map(FoundFile)
     }
 
+    /// The file [`find_owned`](Self::find_owned) finds, opened to be read whole. A file of the directories is opened
+    /// by its name, without the directory search that tells how the name is written on the disk.
+    pub fn open_whole(&self, name: &[u8]) -> Result<WholeFile> {
+        let name = crate::ustring::until_nul(name);
+        let plain = |d: &TempSpec| d.0.file.is_empty() && d.0.directory.ends_with(b"\\");
+        if opens_as_found(name) && self.directories.iter().all(plain) {
+            let mut missing = 0;
+            for directory in &self.directories {
+                let path = [directory.0.volume.bytes(), directory.0.directory.bytes(), name].concat();
+                match open_with(&path, true, false) {
+                    Ok(file) => return Ok(WholeFile::Disk(file)),
+                    Err(e) if e.kind() == ErrorKind::NotFound => missing += 1,
+                    // there, but not to be opened: the search has the last word on what that means
+                    Err(_) => break,
+                }
+            }
+            if missing == self.directories.len() && self.archives.is_empty() {
+                return Err(Error::NotFound);
+            }
+        }
+        self.find_owned(name).map(WholeFile::Found)
+    }
+
     pub fn has_file_bytes(&self, name: &[u8]) -> bool {
         self.find_owned(name).is_ok()
     }
@@ -233,6 +296,8 @@ impl FsNameList {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::plat_core::path::game_path;
+
     #[test]
     fn startup_searches_own_their_directory_and_do_not_modify_each_other() {
         let startup = startup_directory().bytes().to_vec();
@@ -245,6 +310,38 @@ mod tests {
             [startup.as_slice(), br"Users\default\Civilizations\"].concat()
         );
         assert_eq!(startup_directory().bytes(), startup);
+    }
+
+    #[test]
+    fn a_file_read_whole_is_the_one_a_search_finds() {
+        let base = std::env::temp_dir().join(format!("ee_open_whole_{}", std::process::id()));
+        for (file, bytes) in [("a/m/one.bin", &b"first"[..]), ("b/m/one.bin", b"second"), ("b/m/two.bin", b"")] {
+            let file = base.join(file);
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(file, bytes).unwrap();
+        }
+        // a directory of the first folder hides the second folder's file, and is no file itself
+        std::fs::create_dir_all(base.join("a/m/three.bin")).unwrap();
+        std::fs::write(base.join("b/m/three.bin"), b"hidden").unwrap();
+        let mut path = FsPath::default();
+        for folder in ["a", "b", "missing"] {
+            let mut directory = game_path(&base.join(folder)).unwrap();
+            directory.push(b'\\');
+            let mut spec = TempSpec::startup();
+            spec.0.init_path(&directory, startup_volume(), startup_directory());
+            path.add_directory(&spec.0, true);
+        }
+        let read = |name: &[u8]| path.open_whole(name).ok().and_then(WholeFile::read);
+        assert_eq!(read(b"m\\one.bin").as_deref(), Some(&b"first"[..]));
+        assert_eq!(read(b"M\\ONE.BIN").as_deref(), Some(&b"first"[..]));
+        assert_eq!(read(b"m\\two.bin").as_deref(), Some(&b""[..]));
+        assert_eq!(read(b"m\\two.b?n").as_deref(), Some(&b""[..]));
+        assert_eq!(read(b"m\\three.bin"), None);
+        assert!(matches!(path.open_whole(b"m\\four.bin"), Err(Error::NotFound)));
+        for name in [&b"m\\one.bin"[..], b"m\\two.bin", b"m\\two.b?n", b"m\\three.bin", b"m\\four.bin", b""] {
+            assert_eq!(read(name), path.find_owned(name).ok().and_then(|found| WholeFile::Found(found).read()));
+        }
+        std::fs::remove_dir_all(&base).unwrap();
     }
 
     fn spec(file: &str) -> TempSpec {

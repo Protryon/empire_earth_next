@@ -40,9 +40,8 @@ impl PostGameHost for GameHost {
     fn save_preferences(&mut self) {
         game_calls::pgs_save(&mut Ffi);
     }
-    fn rejoin(&mut self) {
-        game_calls::pgs_rejoin(&mut Ffi);
-    }
+    /// There is no service with a room to go back to.
+    fn rejoin(&mut self) {}
 
     fn stats_server(&mut self) -> Option<StatsServer> {
         post_game_calls::stats_server(&mut Ffi)

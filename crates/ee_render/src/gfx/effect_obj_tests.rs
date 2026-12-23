@@ -750,13 +750,13 @@ fn particle_draws_follow_visible_motion_without_moving_the_save_or_expiration() 
                 assert_eq!(save(sim_world), hidden);
                 effects(graphics).clear_queues(None, sim_world);
             }
-            assert_eq!(step_at(token, e, tick, sim_world).0, 0);
+            assert_eq!(step_at(token, e, tick, sim_world).ok().unwrap().0, 0);
             assert!(region(graphics, i - 1, 0).is_empty());
             assert_eq!(region(graphics, i, 0), [e.id()]);
             assert_eq!(save(sim_world), hidden);
         }
         assert_eq!(
-            step_at(token, e, EeGfxEffectTick { game_clock: 1001.0, ..Default::default() }, sim_world).0,
+            step_at(token, e, EeGfxEffectTick { game_clock: 1001.0, ..Default::default() }, sim_world).ok().unwrap().0,
             REMOVE
         );
         e.release(sim_world);

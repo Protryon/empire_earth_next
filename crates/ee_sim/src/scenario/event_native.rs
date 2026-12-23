@@ -35,7 +35,7 @@ impl EventEffects for EeScenarioEvGame<'_> {
         );
     }
     fn sight(&mut self, unit: UnitHandle, on: bool, sim_world: &mut crate::World) {
-        crate::units::unit_calls::game::sight_here_in(self.scene.owner(), unit.raw_u64(), on, sim_world);
+        crate::units::unit_calls::game::sight_here_in(self.scene.owner(), unit, on, sim_world);
     }
     fn set_flight(&mut self, unit: UnitHandle, value: i32, sim_world: &mut crate::World) {
         self.scene.edit_unit(unit, super::unit_effects::ComplexEdit::Flight(value), sim_world);
