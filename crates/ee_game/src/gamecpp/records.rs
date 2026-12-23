@@ -569,7 +569,7 @@ pub fn world_handle(shared: &ee_sim::world::game_hooks::SharedWorld) -> P {
 
 /// The player in slot `i` of the world's table, if one holds it.
 pub fn player_in(world: &ee_sim::World, i: usize) -> Option<PlayerHandle> {
-    world.rts_record.mPlayers[i]
+    *world.rts_record.mPlayers.get(i)?
 }
 
 /// [`player_in`] as a number, for the callers that other lanes are changing.
