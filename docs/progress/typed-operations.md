@@ -425,3 +425,13 @@ December 23, on `rust-editor-consts` and `rust-editor-controls`.
 - The full pages for Map, Areas and Groups are gone with their three pictures: no player could open them. The tabs of the editor's main screen do their work.
 - Control ids stay where they are keys: of `dbuicontrols` (places, fonts and texts), of the live tests' commands and of the scripted editor's steps with their recorded results.
 - `rust_build.py gate` runs `iced_view_coverage.py --check`, so an enum of views that is renamed, or a view without an entry, stops the gate.
+
+## Twelfth round: classes and units by their handles
+
+December 23, on `rust-ops2-next3`. A command button names the class it makes by `ClassId`. The recording has -1 and 0 for "no class", and the buttons treated both alike (they asked for `> 0`), so both are `None` now.
+
+`ui_host/ui14a_direct.rs` and `ui15a_direct.rs` pass units, classes and players as Options of their handles, where 0 was "none". Two places compare two absent things and keep their answer: `picked_owned_by_current` is true with neither a current player nor an owner, and the cursor's `target_owner` is the local player's under the same condition.
+
+Eleven number forms had no caller left and are gone: `records::unit_handle_opt`, `unit_handle_opt_in`, `complex_of`, `complex_of_in`, `unit_player`, `unit_player_in`, `unit_class` and `uc_at_in`, `es_direct::current_player`, and the cursor's `target_handle` and `first_handle`. The twelve numbers `EE_SCREENS_CU_DO_*` and `EE_SCREENS_SU_DO_*` are gone too: the recorded cases use letters.
+
+Still numbers: `records::player_at`, `map::local_player` and `map::world_unit` (the frame setup and the live tests' driver call them), the players of `mf_label_player_color` and `mf_wonder_print`, the gate placement's class, the tech tree and the media handles.
