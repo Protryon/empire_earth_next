@@ -22,7 +22,7 @@ pub(super) struct Version {
 pub(super) struct BeginRepair(pub (u32, u32));
 
 pub struct PendingRepair {
-    pub(super) unit: u64,
+    pub(super) unit: UnitHandle,
     version: Version,
     phase: RepairPhase,
 }

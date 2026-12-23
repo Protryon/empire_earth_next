@@ -11,7 +11,7 @@
 
 #![allow(clippy::unnecessary_cast)]
 
-use crate::ids::PlayerHandle;
+use crate::ids::{PlayerHandle, UnitHandle};
 use crate::units::player::PlayerMutation;
 use crate::units::player::{with_ref, EeUnitsPlayerRefs, Player, PlayerEdit, PlayerHost};
 use crate::world::game_hooks::GameWorld;
@@ -211,9 +211,9 @@ pub trait Diplomacy {
 }
 
 impl PlayerEdit<'_> {
-    fn next_sight(&self, previous: u64, land_only: bool) -> Option<u64> {
+    fn next_sight(&self, previous: Option<UnitHandle>, land_only: bool) -> Option<UnitHandle> {
         next_affected(previous, |previous| {
-            let unit = super::player_units::next_unit_in(self.world, self.player, previous).filter(|&u| u != 0)?;
+            let unit = super::player_units::next_unit_in(self.world, self.player, previous)?;
             let affects = !land_only
                 || crate::world::UnitView::from_world_handle(self.world, unit)
                     .and_then(|u| u.class_in(self.world))
@@ -297,12 +297,15 @@ impl Relations for PlayerEdit<'_> {
     }
 }
 
-fn next_affected(mut previous: u64, mut step: impl FnMut(u64) -> Option<(u64, bool)>) -> Option<u64> {
+fn next_affected(
+    mut previous: Option<UnitHandle>,
+    mut step: impl FnMut(Option<UnitHandle>) -> Option<(UnitHandle, bool)>,
+) -> Option<UnitHandle> {
     while let Some((unit, affects)) = step(previous) {
         if affects {
             return Some(unit);
         }
-        previous = unit;
+        previous = Some(unit);
     }
     None
 }

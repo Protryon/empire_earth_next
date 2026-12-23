@@ -1,7 +1,7 @@
 //! Owner lists and the 128 RTS unit buckets. The owner list is independent of
 //! the map's tile links. Unit IDs in the list identify arena generations.
 
-use crate::ids::{PlayerHandle, SavedUnitId, UnitId};
+use crate::ids::{PlayerHandle, SavedUnitId, UnitHandle, UnitId};
 use crate::units::player_objects::{EeRtsUnitBucket, UnitPtrHandle};
 use crate::world::unit::Units;
 use crate::World;
@@ -23,22 +23,21 @@ pub fn unit_ids(w: &World, index: u32) -> Vec<u32> {
 }
 
 pub(super) struct PlayerOrder {
-    pub units: Vec<u64>,
-    pub heads: Vec<(usize, u64)>,
+    pub units: Vec<UnitHandle>,
+    pub heads: Vec<(usize, UnitHandle)>,
 }
 
 /// Keep the first occurrence of each saved unit. Insert unlisted units
 /// immediately after their bucket's last member in current list order.
 pub(super) fn restored_order(
-    current: &[u64],
+    current: &[UnitHandle],
     ids: &[u32],
-    resolve: impl Fn(u32) -> u64,
-    unit_id: impl Fn(u64) -> u32,
+    resolve: impl Fn(u32) -> Option<UnitHandle>,
+    unit_id: impl Fn(UnitHandle) -> u32,
 ) -> Result<Option<PlayerOrder>, ()> {
     let mut units = Vec::with_capacity(current.len());
     for &id in ids {
-        let unit = resolve(id);
-        if unit != 0 && !units.contains(&unit) {
+        if let Some(unit) = resolve(id).filter(|unit| !units.contains(unit)) {
             units.push(unit);
         }
     }
@@ -73,11 +72,11 @@ pub(super) fn restored_order(
 pub fn restore_order(w: &mut World, index: u32, ids: &[u32]) -> bool {
     let Some(owner) = player_at(w, index) else { return true };
     let player = owner.handle();
-    let current: Vec<_> = crate::world::PlayerView::from_player(owner).units_in(w).map(|u| u.handle()).collect();
+    let current: Vec<_> = crate::world::PlayerView::from_player(owner).units_in(w).filter_map(|u| u.key()).collect();
     let Ok(order) = restored_order(
         &current,
         ids,
-        |id| super::player_units::find_bucket_unit(w.units(), owner.buckets[id as usize & 0x7f], id) as u64,
+        |id| super::player_units::find_bucket_unit(w.units(), owner.buckets[id as usize & 0x7f], id),
         |handle| w.units().get_by_handle(handle).expect("live player unit").rts.mUnitID,
     ) else {
         return false;
@@ -99,14 +98,14 @@ pub(super) fn publish_order(w: &mut World, player: PlayerHandle, order: PlayerOr
         unit.mNext = ids.get(index + 1).copied();
     }
     let owner = w.player_by_handle_mut(player).unwrap();
-    owner.objects.mFirstUnit = UnitPtrHandle::from_raw(order.units[0] as usize);
-    owner.objects.mLastUnit = UnitPtrHandle::from_raw(*order.units.last().unwrap() as usize);
+    owner.objects.mFirstUnit = UnitPtrHandle::from_raw(order.units[0].raw());
+    owner.objects.mLastUnit = UnitPtrHandle::from_raw(order.units.last().unwrap().raw());
     for (index, head) in order.heads {
-        owner.buckets[index].first = head as usize;
+        owner.buckets[index].first = head.raw();
     }
 }
 
-fn detach(units: &mut Units, unit: u64) {
+fn detach(units: &mut Units, unit: UnitHandle) {
     let links = &mut units.get_by_handle_mut(unit).expect("live unit").rts;
     let next = links.mNext.take();
     let prev = links.mPrevious.take();
@@ -118,12 +117,12 @@ fn detach(units: &mut Units, unit: u64) {
     }
 }
 
-fn insert(w: &mut World, player: PlayerHandle, unit: u64, id: SavedUnitId) {
+fn insert(w: &mut World, player: PlayerHandle, unit: UnitHandle, id: SavedUnitId) {
     let pl = w.player_by_handle_mut(player).expect("unit owner");
     pl.rts.mUnitCount = pl.rts.mUnitCount.wrapping_add(1);
     let bucket = &mut pl.buckets[id.sequence() as usize & 0x7f];
     let after = if pl.objects.mFirstUnit.is_null() {
-        pl.objects.mFirstUnit = UnitPtrHandle::from_raw(unit as usize);
+        pl.objects.mFirstUnit = UnitPtrHandle::from_raw(unit.raw());
         0
     } else if bucket.count == 0 {
         pl.objects.mLastUnit.raw()
@@ -131,7 +130,7 @@ fn insert(w: &mut World, player: PlayerHandle, unit: u64, id: SavedUnitId) {
         bucket.first
     };
     if after == 0 || bucket.count == 0 {
-        *bucket = EeRtsUnitBucket { first: unit as usize, count: 1 };
+        *bucket = EeRtsUnitBucket { first: unit.raw(), count: 1 };
     } else {
         bucket.count += 1;
     }
@@ -147,26 +146,26 @@ fn insert(w: &mut World, player: PlayerHandle, unit: u64, id: SavedUnitId) {
     links.mNext = next;
     links.mPrevious = prev;
     if next.is_none() {
-        w.player_by_handle_mut(player).unwrap().objects.mLastUnit = UnitPtrHandle::from_raw(unit as usize);
+        w.player_by_handle_mut(player).unwrap().objects.mLastUnit = UnitPtrHandle::from_raw(unit.raw());
     }
 }
 
-fn remove(w: &mut World, player: PlayerHandle, unit: u64, id: SavedUnitId) {
+fn remove(w: &mut World, player: PlayerHandle, unit: UnitHandle, id: SavedUnitId) {
     let links = &w.units().get_by_handle(unit).expect("killed unit").rts;
     let next = w.units().handle_of_opt(links.mNext) as usize;
     let prev = w.units().handle_of_opt(links.mPrevious) as usize;
     let pl = w.player_by_handle_mut(player).expect("unit owner");
-    if pl.objects.mFirstUnit.raw() == unit as usize {
+    if pl.objects.mFirstUnit.raw() == unit.raw() {
         pl.objects.mFirstUnit = UnitPtrHandle::from_raw(next);
     }
-    if pl.objects.mLastUnit.raw() == unit as usize {
+    if pl.objects.mLastUnit.raw() == unit.raw() {
         pl.objects.mLastUnit = UnitPtrHandle::from_raw(prev);
     }
     let bucket = &mut pl.buckets[id.sequence() as usize & 0x7f];
     bucket.count = bucket.count.wrapping_sub(1);
     if bucket.count == 0 {
         bucket.first = 0;
-    } else if bucket.first == unit as usize {
+    } else if bucket.first == unit.raw() {
         bucket.first = next;
     }
     detach(w.units_mut(), unit);
@@ -183,29 +182,29 @@ use super::unit_calls::LifecycleUnit;
 #[cfg_attr(test, derive(Debug, PartialEq))]
 enum Action {
     Pending(PendingCursor),
-    PendingSight { cursor: PendingCursor, unit: u64, complex: Option<UnitId> },
-    Grant { cursor: Option<PendingCursor>, unit: u64, phase: UnitGrant },
-    PendingAdded { cursor: PendingCursor, unit: u64 },
+    PendingSight { cursor: PendingCursor, unit: UnitHandle, complex: Option<UnitId> },
+    Grant { cursor: Option<PendingCursor>, unit: UnitHandle, phase: UnitGrant },
+    PendingAdded { cursor: PendingCursor, unit: UnitHandle },
     PendingRelease { cursor: PendingCursor, release: FinalRelease },
-    Register { unit: u64, keep_id: bool },
-    SightOn { unit: u64, complex: Option<UnitId> },
+    Register { unit: UnitHandle, keep_id: bool },
+    SightOn { unit: UnitHandle, complex: Option<UnitId> },
     BeginKills,
     Killing { id: UnitId, unit: LifecycleUnit, next: Option<UnitId> },
     Next(usize),
-    Removing { unit: u64, id: SavedUnitId, index: usize, sight: bool },
-    ClearQueue { unit: u64, index: usize, queue: u32 },
+    Removing { unit: UnitHandle, id: SavedUnitId, index: usize, sight: bool },
+    ClearQueue { unit: UnitHandle, index: usize, queue: u32 },
     Release { unit: LifecycleUnit, index: usize },
     FinalizeKilled { release: FinalRelease, index: usize },
     RemovalsDone,
-    Invalidate(u64),
-    InvalidUnit(u64),
+    Invalidate(UnitHandle),
+    InvalidUnit(UnitHandle),
     Done,
 }
 
 impl Action {
     // Sight callbacks can change the saved ID. Read it here, after the
     // callback, and retain the arena generation before publishing its links.
-    fn attach(w: &mut World, player: PlayerHandle, unit: u64, complex: Option<UnitId>) -> Self {
+    fn attach(w: &mut World, player: PlayerHandle, unit: UnitHandle, complex: Option<UnitId>) -> Self {
         let owner = w.player_by_handle(player).expect("unit owner").rts.mPlayerID;
         let id = w.units().id_of_handle(unit).expect("new unit");
         w.units_mut().add_holder(id);
@@ -213,15 +212,15 @@ impl Action {
         let registered = u.mUnitID;
         u.mPlayer = crate::ids::PlayerId::new(owner as u8);
         if registered != u32::MAX {
-            w.unit_ids.register(registered, unit as usize);
+            w.unit_ids.register(registered, unit.raw());
         }
         super::us_fill::insert(w, unit, Some((owner, player.raw_u64())));
         insert(w, player, unit, SavedUnitId::new(registered));
         // The complex part was selected before sight. Its activation depends
         // on the live placement and ID after sight and roster registration.
-        let complex = w.units().handle_of_opt(complex);
-        if complex != 0 && super::player_views::unit_info(w, complex).starts_active() {
-            crate::app::active_ffi::queue_unit_in(w, complex, true);
+        let complex = complex.and_then(|id| w.units().key_of(id));
+        if let Some(complex) = complex.filter(|&complex| super::player_views::unit_info(w, complex).starts_active()) {
+            crate::app::active_ffi::queue_unit_in(w, complex.raw_u64(), true);
         }
         Self::Grant { unit, cursor: None, phase: UnitGrant::Begin }
     }
@@ -256,7 +255,7 @@ impl Action {
                     }
                 }
                 PendingPass::Release => {
-                    if let Some(release) = FinalRelease::take(w, crate::ids::UnitHandle::from_u64(unit)) {
+                    if let Some(release) = FinalRelease::take(w, Some(unit)) {
                         return Self::PendingRelease { cursor, release };
                     }
                 }
@@ -267,7 +266,7 @@ impl Action {
 
     /// UnitRemoved checks the object kind once, but callbacks can change the
     /// queue count. Re-read it on every step. Invalidation uses the final kind.
-    fn after_removal(w: &mut World, player: PlayerHandle, (unit, index): (u64, usize), queue: u32) -> Self {
+    fn after_removal(w: &mut World, player: PlayerHandle, (unit, index): (UnitHandle, usize), queue: u32) -> Self {
         let row = w.units().get_by_handle(unit);
         if row.is_some_and(|u| {
             (queue != 0 || u.rts.mObjectKind.mValue == super::kinds::EE_OBJECT_COMPLEX_UNIT)
@@ -343,7 +342,7 @@ impl Action {
         }
     }
 
-    fn invalidate(w: &mut World, unit: u64, deactivated: bool) -> Self {
+    fn invalidate(w: &mut World, unit: UnitHandle, deactivated: bool) -> Self {
         if !deactivated {
             super::eu_more::deactivate(w, unit);
             if !w.units().get_by_handle(unit).expect("unit").rts.mIsValid {
@@ -360,9 +359,9 @@ impl Action {
 
     /// Capture the original complex unit and update population before assigning
     /// the new ID. Sight callbacks may change both the unit and its ID.
-    fn register(w: &mut World, player: PlayerHandle, unit: u64, keep_id: bool) -> Self {
+    fn register(w: &mut World, player: PlayerHandle, unit: UnitHandle, keep_id: bool) -> Self {
         let info = super::player_views::unit_info(w, unit);
-        let complex = w.units().id_of_handle(info.complex);
+        let complex = info.complex.and_then(|complex| w.units().id_of_handle(complex));
         let owner = w.player_by_handle_mut(player).expect("unit owner");
         owner.saved.mPopulationCount = owner.saved.mPopulationCount.wrapping_add(info.population);
         if !keep_id {
@@ -372,7 +371,7 @@ impl Action {
             let u = &mut w.units_mut().get_by_handle_mut(unit).expect("new unit").rts;
             u.mUnitID = id;
             let placed = u.mTileNode.is_some();
-            if let Some((paths, walker)) = w.path_manager.as_mut().zip(crate::ids::UnitHandle::from_u64(unit)) {
+            if let Some((paths, walker)) = w.path_manager.as_mut().zip(Some(unit)) {
                 paths.name_walker(walker, id);
             }
             if placed {
@@ -452,7 +451,7 @@ impl RosterWalk {
             if let (&mut Action::Grant { cursor, unit, ref mut phase }, Some(player)) = (&mut next, player) {
                 // Start with the roster edit that attached the unit. Each
                 // callback can change both the tree and the construction state.
-                let source = super::unit_queries::UnitQueries { unit, class: None };
+                let source = super::unit_queries::UnitQueries { unit: Some(unit), class: None };
                 self.grant = phase.next(source.resolve(world), player);
                 if self.grant.is_none() {
                     next = cursor.map_or(Action::Done, |cursor| Action::PendingAdded { cursor, unit });
@@ -485,7 +484,7 @@ pub(super) fn pending_units(
 pub(super) fn add_unit(
     owner: &dyn crate::world::game_hooks::GameWorld,
     player: PlayerHandle,
-    unit: u64,
+    unit: UnitHandle,
     keep_id: bool,
     sim_world: &mut crate::World,
 ) {
@@ -609,7 +608,11 @@ impl RosterWalk {
 }
 
 #[cfg(not(test))]
-pub(super) fn invalidate(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, sim_world: &mut crate::World) {
+pub(super) fn invalidate(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    unit: UnitHandle,
+    sim_world: &mut crate::World,
+) {
     change_roster(owner, None, Action::Invalidate(unit), sim_world);
 }
 
@@ -786,7 +789,7 @@ mod tests {
         let mut walk = RosterWalk::single(player, BeginKills);
         assert!(walk.advance(&mut world));
         let Some((_, PendingRelease { cursor, release })) = walk.current.take() else { panic!("last pending unit") };
-        assert_eq!(release.unit, crate::ids::UnitHandle::from_u64(unit));
+        assert_eq!(release.unit, Some(unit));
         world.units_mut().remove(key);
         walk.current = Some((Some(player), Pending(cursor)));
         assert!(!walk.advance(&mut world));
@@ -907,7 +910,7 @@ mod tests {
             assert_eq!(w.units().holders(key), Some(holders + 1));
             assert_eq!(w.unit_store.object_of(id), Some(unit));
             assert!(w.units().get_by_handle(unit).unwrap().rts.mInUnitStore);
-            assert_eq!(w.unit_ids.resolve(id, crate::units::ffi::UnitLookup::Live), unit as usize);
+            assert_eq!(w.unit_ids.resolve(id, crate::units::ffi::UnitLookup::Live), unit.raw());
         }
         let pl = w.player_by_handle_mut(p).unwrap();
         assert_eq!(pl.saved.mPopulationCount, 21);
@@ -1011,7 +1014,7 @@ mod tests {
         use crate::units::placement::{first_in, Change, HEAD};
         w.units_mut().get_mut(id).unwrap().tile_node = Some(Default::default());
         Change::Link(HEAD).apply_in(&mut w, unit);
-        assert_eq!(first_in(w.units()), unit as usize);
+        assert_eq!(first_in(w.units()), unit.raw());
         assert_eq!(Invalidate(unit).advance(&mut w, None), Done);
         assert_eq!(first_in(w.units()), 0);
         assert!(!w.units().get(id).unwrap().rts.mIsValid);

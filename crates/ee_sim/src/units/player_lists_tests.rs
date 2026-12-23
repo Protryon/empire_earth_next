@@ -276,9 +276,8 @@ fn area_snapshot_keeps_patrol_point_order_and_stale_groups() {
     point.rts.mTileX = -4;
     point.rts.mTileY = 19;
     let point = crate::ids::UnitHandle::from_u64(world.units_mut().insert(point, false).1).unwrap();
-    let patrol = world
-        .patrol_groups_mut()
-        .alloc(crate::units::patrol_group::EeUnitsPatrolGroup::for_test(vec![point, point]));
+    let patrol =
+        world.patrol_groups_mut().alloc(crate::units::patrol_group::EeUnitsPatrolGroup::for_test(vec![point, point]));
     let mut owner = Box::new(crate::world::Player::new());
     let mut lists = EeUnitsPlayerLists::default();
     lists[PlayerList::Patrols].extend([0, patrol.to_raw()]);

@@ -489,9 +489,7 @@ pub(super) fn advance_in(
     {
         return None;
     }
-    Some(p.advance(|forward| {
-        route?.adjacent_to(world.units(), current, forward)
-    }))
+    Some(p.advance(|forward| route?.adjacent_to(world.units(), current, forward)))
 }
 
 /// `Step`: turn back at either end and stay on a one-point patrol already reached.
@@ -816,7 +814,8 @@ mod tests {
         use crate::units::patrol_group::EeUnitsPatrolGroup;
         let mut world = crate::World::new();
         let (key, target) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
-        let route = world.patrol_groups_mut().alloc(EeUnitsPatrolGroup::for_test(vec![UnitHandle::from_u64(target).unwrap()]));
+        let route =
+            world.patrol_groups_mut().alloc(EeUnitsPatrolGroup::for_test(vec![UnitHandle::from_u64(target).unwrap()]));
         let before = world.units().holders(key).unwrap();
         let patrol = Patrol::from_checkpoint(&mut world, route, Some(key), false, true);
         assert_eq!(patrol.live_handles(), Some((route, UnitHandle::from_u64(target), false)));
@@ -850,8 +849,9 @@ mod tests {
         let mut patrol =
             Patrol { group: Held::None, target: Held::Object(UnitHandle::from_u64(target).unwrap()), forward: false };
         InstallRoute { goal, patrol, retain_point: true }.prepare_in(&mut world);
-        let group =
-            world.patrol_groups_mut().alloc(crate::units::patrol_group::EeUnitsPatrolGroup::for_test(vec![UnitHandle::from_u64(target).unwrap()]));
+        let group = world.patrol_groups_mut().alloc(crate::units::patrol_group::EeUnitsPatrolGroup::for_test(vec![
+            UnitHandle::from_u64(target).unwrap(),
+        ]));
         patrol.group = Held::Object(group);
         let assign = RoutePass::Begin { goal, change: RouteChange::Replace(patrol.group) };
         assert!(matches!(assign.prepare_in(&mut world),ControlFlow::Break(p) if p==patrol));
@@ -877,8 +877,9 @@ mod tests {
         let mut point = Box::new(crate::world::Unit::new(true));
         point.rts.mUnitID = u32::MAX - 1;
         let (key, unit) = world.units_mut().insert(point, false);
-        let group =
-            world.patrol_groups_mut().alloc(crate::units::patrol_group::EeUnitsPatrolGroup::for_test(vec![UnitHandle::from_u64(unit).unwrap()]));
+        let group = world
+            .patrol_groups_mut()
+            .alloc(crate::units::patrol_group::EeUnitsPatrolGroup::for_test(vec![UnitHandle::from_u64(unit).unwrap()]));
         let id = world.patrol_groups().get(group).unwrap().id() as i32;
         let goal = goal_new_in(&mut world, crate::units::rust_goal::GOAL_PATROL, false, 0);
         world.goals_mut().set_kind_state(
@@ -931,9 +932,9 @@ mod tests {
         world.goals_mut().enable_fixture_orders();
         let (a, first) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
         let (b, last) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
-        let group = world
-            .patrol_groups_mut()
-            .alloc(crate::units::patrol_group::EeUnitsPatrolGroup::for_test([first, last].map(|p| UnitHandle::from_u64(p).unwrap()).to_vec()));
+        let group = world.patrol_groups_mut().alloc(crate::units::patrol_group::EeUnitsPatrolGroup::for_test(
+            [first, last].map(|p| UnitHandle::from_u64(p).unwrap()).to_vec(),
+        ));
         let before = (world.units().holders(a).unwrap(), world.units().holders(b).unwrap());
         let original = GoalSeed::TownPatrol(group).insert_in(&mut world, true).unwrap();
         assert_eq!(order_point(&world, original), UnitHandle::from_u64(last));
@@ -961,9 +962,9 @@ mod tests {
             let (_, unit) = world.units_mut().insert(actor, true);
             let (first_id, first) = world.units_mut().insert(Box::new(crate::world::Unit::new(false)), true);
             let (last_id, last) = world.units_mut().insert(Box::new(crate::world::Unit::new(false)), true);
-            let group = world
-                .patrol_groups_mut()
-                .alloc(crate::units::patrol_group::EeUnitsPatrolGroup::for_test([first, last].map(|p| UnitHandle::from_u64(p).unwrap()).to_vec()));
+            let group = world.patrol_groups_mut().alloc(crate::units::patrol_group::EeUnitsPatrolGroup::for_test(
+                [first, last].map(|p| UnitHandle::from_u64(p).unwrap()).to_vec(),
+            ));
             let goal = crate::units::goal_obj::goal_new_in(&mut world, crate::units::rust_goal::GOAL_PATROL, false, 0);
             let patrol = Patrol {
                 group: Held::Object(group),
@@ -1019,11 +1020,7 @@ mod tests {
             let count = points.len();
             let group =
                 world.patrol_groups_mut().alloc(crate::units::patrol_group::EeUnitsPatrolGroup::for_test(points));
-            let p = Patrol {
-                group: Held::Object(group),
-                target: Held::Object(last),
-                forward: true,
-            };
+            let p = Patrol { group: Held::Object(group), target: Held::Object(last), forward: true };
             world.goals_mut().set_kind_state(goal, GoalKind::Patrol(p));
             let (status, details) = RouteInfo::Tiles.read(crate::units::goal_obj::GoalRecord::in_world(&world, goal));
             assert_eq!(status, p);
@@ -1248,9 +1245,7 @@ mod tests {
         world.set_player(pid, player);
         let before = world.units().holders(key).unwrap();
         for (index, (saved, expected, result)) in
-            [(route, Some(group), 0), (route + 1, None, 3), (u32::MAX, None, 0)]
-                .into_iter()
-                .enumerate()
+            [(route, Some(group), 0), (route + 1, None, 3), (u32::MAX, None, 0)].into_iter().enumerate()
         {
             let goal = world.goals_mut().alloc(crate::units::rust_goal::GOAL_PATROL, false, 0);
             let p = Patrol { group: Held::Saved(saved), target: Held::Saved(12), forward: false };

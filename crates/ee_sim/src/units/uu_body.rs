@@ -488,7 +488,7 @@ pub struct Placement {
     placed: bool,
     foundation: bool,
     pub(super) next: u64,
-    pub(super) previous: u64,
+    pub(super) previous: Option<UnitHandle>,
     complex: u64,
     player: u64,
 }
@@ -1707,7 +1707,7 @@ struct HealthWalk {
     player: PlayerHandle,
     unit_type: u32,
     ratio: f32,
-    previous: u64,
+    previous: Option<UnitHandle>,
     pending: Option<usize>,
 }
 
@@ -1726,7 +1726,7 @@ impl HealthUpgrade {
     ) -> Option<Self> {
         let ratio = world.upgrade_max_hp(upgrade, factor)?;
         let player = player?;
-        HealthWalk { player, unit_type: unit_type as u32, ratio, previous: 0, pending: None }.advance(world)
+        HealthWalk { player, unit_type: unit_type as u32, ratio, previous: None, pending: None }.advance(world)
     }
 
     pub(crate) fn apply(self, owner: &dyn crate::world::game_hooks::GameWorld, sim_world: &mut crate::World) {
@@ -1735,11 +1735,11 @@ impl HealthUpgrade {
 }
 
 impl HealthWalk {
-    fn next(&mut self, w: &crate::World) -> Option<u64> {
+    fn next(&mut self, w: &crate::World) -> Option<UnitHandle> {
         use crate::units::player_units::{next_unit_in, pending_unit};
         if self.pending.is_none() {
-            if let Some(unit) = next_unit_in(w, self.player, self.previous).filter(|&unit| unit != 0) {
-                self.previous = unit;
+            if let Some(unit) = next_unit_in(w, self.player, self.previous) {
+                self.previous = Some(unit);
                 return Some(unit);
             }
         }
@@ -1749,7 +1749,7 @@ impl HealthWalk {
         Some(unit)
     }
 
-    fn linked_unit(w: &crate::World, unit: u64) -> Option<&crate::world::Unit> {
+    fn linked_unit(w: &crate::World, unit: UnitHandle) -> Option<&crate::world::Unit> {
         w.units().get(w.units().get_by_handle(unit)?.unit.mComplexUnit?)
     }
 

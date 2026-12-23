@@ -190,7 +190,7 @@ pub(super) fn replace_player_units(
     use super::group_obj::GroupRecords;
     use std::ops::ControlFlow::{Break, Continue};
     let mut selection = None;
-    let mut previous = 0;
+    let mut previous = None;
     let mut current = None;
     let mut walk = ReplacementWalk::default();
     let mut host = super::cu_body::game::Game::for_owner(owner);
@@ -199,11 +199,8 @@ pub(super) fn replace_player_units(
         if pairs.is_empty() {
             return None;
         }
-        let unit = *current.get_or_insert_with(|| super::player_body::next_complex_unit(world, player, previous));
-        if unit == 0 {
-            return None;
-        }
-        let source = super::unit_queries::UnitQueries { unit, class: None }.resolve(world);
+        let unit = (*current.get_or_insert_with(|| super::player_body::next_complex_unit(world, player, previous)))?;
+        let source = super::unit_queries::UnitQueries { unit: Some(unit), class: None }.resolve(world);
         let Some((goal, pair)) = walk.next(source.unit(), pairs) else {
             let cargo = Query::CargoCount.get(world, unit) > 0 || LinkedUnit::Container.get(world, unit).is_some();
             return Some(Break((unit, cargo)));
@@ -214,12 +211,10 @@ pub(super) fn replace_player_units(
     })(sim_world)
     {
         match next {
-            Continue((unit, call, pair)) => {
-                call.replace_for(owner, UnitHandle::from_u64(unit), [pair.0, pair.1], sim_world)
-            }
+            Continue((unit, call, pair)) => call.replace_for(owner, Some(unit), [pair.0, pair.1], sim_world),
             Break((unit, cargo)) => {
-                finish_replacement(&mut host, UnitHandle::from_u64(unit), pairs, cargo, sim_world);
-                previous = unit;
+                finish_replacement(&mut host, Some(unit), pairs, cargo, sim_world);
+                previous = Some(unit);
                 current = None;
                 walk = ReplacementWalk::default();
             }

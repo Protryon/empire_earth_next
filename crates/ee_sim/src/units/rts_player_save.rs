@@ -13,7 +13,7 @@ use super::dop_repair::{BeginRepair, PendingRepair};
 use super::player::PlayerQuery;
 use super::player_objects::EeRtsUnitBucket;
 use super::player_save::SavedUnit;
-use crate::ids::PlayerHandle;
+use crate::ids::{PlayerHandle, UnitHandle};
 #[cfg(not(test))]
 use crate::units::player_save::SaveFile;
 use crate::world::{game_hooks::GameWorld, Player};
@@ -237,16 +237,17 @@ fn save_header(h: &mut impl PlayerRecordIo, player: &Player) -> ee_base::fs::Res
 
 /// The head's save can change the links. Resolve them after that callback,
 /// staying inside the bucket even when the chain continues into another.
-fn bucket_tail(world: &crate::World, player: PlayerHandle, bucket: EeRtsUnitBucket) -> u64 {
-    (1..bucket.count)
-        .fold(bucket.first as u64, |unit, _| super::player_units::next_unit_in(world, player, unit).unwrap_or(0))
+fn bucket_tail(world: &crate::World, player: PlayerHandle, bucket: EeRtsUnitBucket) -> Option<UnitHandle> {
+    (1..bucket.count).fold(UnitHandle::from_raw(bucket.first), |unit, _| {
+        super::player_units::next_unit_in(world, player, Some(unit?))
+    })
 }
 
 /// The head is saved first. The tail and each preceding link are read
 /// only when the previous unit save has returned.
 enum Link {
     Tail(EeRtsUnitBucket),
-    Previous { unit: u64, remaining: u32 },
+    Previous { unit: Option<UnitHandle>, remaining: u32 },
 }
 
 struct RosterSave<'a, S: PlayerRecordIo> {
@@ -292,7 +293,7 @@ impl<S: PlayerRecordIo> RosterSave<'_, S> {
             let (unit, remaining) = match link {
                 Link::Tail(bucket) => (bucket_tail(world, player, bucket), bucket.count - 1),
                 Link::Previous { unit, remaining } => {
-                    let previous = super::player_units::UnitQuery::Previous(unit).resolve(world).unwrap_or(0);
+                    let previous = unit.and_then(|unit| super::player_units::UnitQuery::Previous(unit).resolve(world));
                     (previous, remaining)
                 }
             };

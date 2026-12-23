@@ -6,7 +6,7 @@
 
 #![allow(clippy::unnecessary_cast)] // c_long and c_ulong are 32 bits on Windows, 64 on LP64
 
-use crate::ids::{PatrolGroupId, PlayerHandle};
+use crate::ids::{PatrolGroupId, PlayerHandle, UnitHandle};
 use crate::units::player_lists::PlayerList;
 use crate::units::player_upgrades::LoadedClass;
 
@@ -206,18 +206,19 @@ pub fn remove_ally(world: &mut crate::World, players: &[u64], other: PlayerHandl
 /// walk between complex and base repair while their media is reloaded.
 pub struct LoadUnits {
     player: PlayerHandle,
-    previous: Option<u64>,
+    /// The unit walked last. `None` after the end of the list.
+    previous: Option<Option<UnitHandle>>,
     legacy: bool,
 }
 
 pub struct FoundationReload {
-    unit: u64,
+    unit: UnitHandle,
     media: super::dop_records::FoundationMedia,
 }
 
 impl LoadUnits {
     pub fn new(player: PlayerHandle, version: (u32, u32)) -> Self {
-        Self { player, previous: Some(0), legacy: matches!(version, (0, 0..=200)) }
+        Self { player, previous: Some(None), legacy: matches!(version, (0, 0..=200)) }
     }
 
     /// After a callback both the base stats and the next link may have changed.
@@ -225,11 +226,12 @@ impl LoadUnits {
         use super::dop_records::{RecordEdit, RecordUpdate};
         loop {
             let previous = self.previous?;
-            if previous != 0 {
+            if let Some(previous) = previous {
                 super::step::UnitStep::for_tick(world, previous).finish_load();
             }
-            self.previous = super::player_units::next_unit_in(world, self.player, previous).filter(|&unit| unit != 0);
-            let unit = self.previous?;
+            let next = super::player_units::next_unit_in(world, self.player, previous);
+            self.previous = next.map(Some);
+            let unit = next?;
             let row = world.units().get_by_handle(unit)?;
             if row.rts.mObjectKind.mValue == super::kinds::EE_OBJECT_COMPLEX_UNIT {
                 let edit = RecordEdit::FinishFractions { legacy: self.legacy };
@@ -1063,7 +1065,7 @@ pub fn dead_unit_statistic(category: u64, family: u64, unit_type: u64, max_veloc
     }
 }
 
-pub(super) fn death_series(world: &crate::World, unit: u64) -> i32 {
+pub(super) fn death_series(world: &crate::World, unit: UnitHandle) -> i32 {
     let Some(u) = crate::world::UnitView::from_world_handle(world, unit) else { return 0 };
     // A release callback can leave only the RTS base while the arena
     // still resolves the handle. Its class and upgrade are no longer live.

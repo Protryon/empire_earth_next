@@ -1082,7 +1082,8 @@ fn nearest_town_reads_the_owners_hulls_in_order_and_preserves_missing_areas() {
     let mut point = Box::new(crate::world::Unit::new(true));
     point.rts.mUnitID = 77;
     let point = world.units_mut().insert(point, false).1;
-    let route = world.patrol_groups_mut().alloc(EeUnitsPatrolGroup::for_test(vec![UnitHandle::from_u64(point).unwrap()]));
+    let route =
+        world.patrol_groups_mut().alloc(EeUnitsPatrolGroup::for_test(vec![UnitHandle::from_u64(point).unwrap()]));
     world.towns_mut().get_mut(first).unwrap().town.mPatrolGroup = Some(route);
     world.unit_ids.register(5, handle as usize);
     for (x, y, expected) in [(7, 2, first), (8, 2, second), (11, 2, second), (0, 0, 999)] {

@@ -114,7 +114,13 @@ impl UhHost for Mock {
         self.record(Trace::AddPatrolGroup, player, 70, 0, 0);
         PatrolGroupId::from_parts(70, 1)
     }
-    fn pg_goal_point(&mut self, player: PlayerHandle, goal: Option<GoalId>, _: [i32; 2], _sim_world: &mut crate::World) {
+    fn pg_goal_point(
+        &mut self,
+        player: PlayerHandle,
+        goal: Option<GoalId>,
+        _: [i32; 2],
+        _sim_world: &mut crate::World,
+    ) {
         let player = player.raw_u64();
         self.record(Trace::GoalPatrolGroup, 0, GoalId::tag(goal), 0, 0);
         self.record(Trace::PlayerId, player, 0, 0, 0);

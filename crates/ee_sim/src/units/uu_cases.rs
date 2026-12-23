@@ -5,7 +5,7 @@
 // an arm's constant that is not in scope would bind everything: refuse it
 #![deny(non_snake_case, unreachable_patterns)]
 
-use crate::ids::PlayerHandle;
+use crate::ids::{PlayerHandle, UnitHandle};
 use crate::units::rec::{player_handle_in, unit_in};
 use crate::units::step::UnitStep;
 use crate::world::WorldView;
@@ -104,19 +104,19 @@ pub(crate) fn saved_order_unit(world: &World, id: u32) -> u64 {
 
 /// Resolve the RTS id via its owning player's hash bucket. During reload the
 /// header may point at a staged player, so use the actual slot in mPlayers.
-pub fn world_unit_in(w: &World, id: u32) -> u64 {
-    let Some(view) = crate::world::WorldView::header_of(w) else { return 0 };
+pub fn world_unit_in(w: &World, id: u32) -> Option<UnitHandle> {
+    let Some(view) = crate::world::WorldView::header_of(w) else { return None };
     world_unit_in_view(w, view, id)
 }
 
-pub(crate) fn world_unit_in_view(w: &World, view: crate::world::WorldView<'_>, id: u32) -> u64 {
+pub(crate) fn world_unit_in_view(w: &World, view: crate::world::WorldView<'_>, id: u32) -> Option<UnitHandle> {
     let index = (id >> 24) as usize;
     if index as u64 >= view.num_players() {
-        return 0;
+        return None;
     }
-    let Some(player) = view.in_arena(w).player(index) else { return 0 };
+    let player = view.in_arena(w).player(index)?;
     let bucket = player.player().buckets[id as usize & 0x7f];
-    crate::units::player_units::find_bucket_unit(w.units(), bucket, id) as u64
+    crate::units::player_units::find_bucket_unit(w.units(), bucket, id)
 }
 
 impl View<'_> {

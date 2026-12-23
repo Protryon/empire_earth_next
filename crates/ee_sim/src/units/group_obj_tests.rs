@@ -1977,18 +1977,16 @@ impl crate::units::player_body::PlayerBodyHost for World {
     fn delete_herd(&mut self, herd: u64, _sim_world: &mut crate::World) {
         self.log.push(format!("delete herd {herd:#x}"));
     }
-    fn next_complex(&mut self, player: PlayerHandle, walk: &mut super::player_body::SwapWalk) -> u64 {
+    fn next_complex(&mut self, player: PlayerHandle, walk: &mut super::player_body::SwapWalk) -> Option<UnitHandle> {
         let previous = walk.previous;
-        if previous == 0 {
+        if previous.is_none() {
             walk.active = self.selection_pair(player.raw_u64()).active;
         }
-        self.log.push(format!("body next_complex {:#x} 0 0", previous));
-        let i = if previous == 0 {
-            0
-        } else {
-            self.complex_order.iter().position(|&u| u == previous).map_or(usize::MAX, |i| i + 1)
-        };
-        self.complex_order.get(i).copied().unwrap_or_default()
+        self.log.push(format!("body next_complex {:#x} 0 0", UnitHandle::opt_u64(previous)));
+        let i = previous.map_or(0, |previous| {
+            self.complex_order.iter().position(|&u| u == previous.raw_u64()).map_or(usize::MAX, |i| i + 1)
+        });
+        self.complex_order.get(i).and_then(|&u| UnitHandle::from_u64(u))
     }
     fn swap_player_lists(&mut self, swap: super::player_lists::PlayerListSwap, sim_world: &mut crate::World) {
         let super::player_lists::PlayerListSwap { player, old, new } = swap;

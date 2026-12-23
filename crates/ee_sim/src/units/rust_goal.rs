@@ -2196,16 +2196,14 @@ impl BuildHost for OpHost<'_> {
     fn nearest_site(&mut self, unit: UnitHandle, sim_world: &crate::World) -> Option<UnitHandle> {
         #[cfg(not(test))]
         {
-            UnitHandle::from_u64(super::unit_queries::UnitQueries { unit: Some(unit), class: None }.inspect_link_for(
+            super::unit_queries::UnitQueries { unit: Some(unit), class: None }.inspect_link_for(
                 self.owner,
                 |world, record| {
-                    let player = record.and_then(|u| world.player_key(u.rts.mPlayer?));
-                    player.map_or(0, |player| {
-                        super::player_body::nearest_construction_site(world, player, unit.raw_u64())
-                    })
+                    let player = world.player_key(record?.rts.mPlayer?)?;
+                    super::player_body::nearest_construction_site(world, player, unit)
                 },
                 sim_world,
-            ))
+            )
         }
         #[cfg(test)]
         {

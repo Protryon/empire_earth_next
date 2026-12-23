@@ -79,7 +79,8 @@ impl Patrols {
                 if !seen.insert(raw) {
                     return Err("duplicate player patrol");
                 }
-                let route = PatrolGroupId::from_raw(raw).and_then(|id| groups.get(id)).ok_or("missing player patrol")?;
+                let route =
+                    PatrolGroupId::from_raw(raw).and_then(|id| groups.get(id)).ok_or("missing player patrol")?;
                 let mut points = Vec::new();
                 for &handle in route.points() {
                     let point = world.units().get_by_handle(handle).ok_or("missing patrol point")?;
