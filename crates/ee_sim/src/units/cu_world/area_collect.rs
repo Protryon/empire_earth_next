@@ -68,8 +68,9 @@ impl Collection {
         player: crate::ids::PlayerHandle,
     ) {
         use crate::units::player_units::next_unit_in;
-        let mut unit = next_unit_in(world, player, 0).unwrap_or(0);
-        while unit != 0 {
+        let mut previous = None;
+        while let Some(unit) = next_unit_in(world, player, previous) {
+            previous = Some(unit);
             let target = world.units().get_by_handle(unit).and_then(|u| world.units().get(u.unit.mComplexUnit?));
             if let Some(target) = target.and_then(crate::world::Unit::key) {
                 let check = world.area_effects.coverage_in(world, effect, target, Some((self.player, self.point)));
@@ -78,7 +79,6 @@ impl Collection {
                     scope.apply(records, units, effect, self.source, Some(target));
                 }
             }
-            unit = next_unit_in(world, player, unit).unwrap_or(0);
         }
     }
 }
@@ -183,7 +183,7 @@ impl Scope {
         units.get_by_handle_mut(target).expect("covered target").complex.mAffectingAreaEffects.items.push(effect);
         let fields = records.fields(effect);
         if affects_cloak(&fields) {
-            crate::units::player_rest::set_cloakable_chain(units, UnitHandle::opt_u64(target), true);
+            crate::units::player_rest::CloakChange::Cloakable(true).apply_in(units, target);
         }
         if !healing {
             return None;

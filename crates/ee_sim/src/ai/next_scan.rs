@@ -116,8 +116,10 @@ impl Roster<'_> {
         }
         let player = self.player(usize::from(slot))?;
         let bucket = player.player().buckets[id.raw() as usize & 0x7f];
-        let handle = crate::units::player_units::find_bucket_unit(world.units(), bucket, id.raw());
-        UnitView::from_world_handle(world, handle as u64)
+        UnitView::from_world_handle(
+            world,
+            crate::units::player_units::find_bucket_unit(world.units(), bucket, id.raw()),
+        )
     }
 }
 

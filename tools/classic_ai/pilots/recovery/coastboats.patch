@@ -1,0 +1,9 @@
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -799,5 +799,5 @@
+                     local at_home = targeted_retreat(memory) and memory.town_x and memory.town_x >= 0
+                         and near(v, memory.town_x, memory.town_y, FLEE_RANGE)
+-                    add_zone(memory, v.x, v.y, time, "naval", at_home)
++                    add_zone(memory, v.x, v.y, time, "naval", at_home or targeted_retreat(memory) and boat)
+                 end
+             end

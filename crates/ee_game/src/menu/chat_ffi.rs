@@ -72,7 +72,7 @@ impl ChatInputHost for Form {
     }
     fn set_tab_stop(&mut self, _: u32) {}
     fn mouse_inside(&mut self) -> bool {
-        game_calls::ch_mouse_inside(&mut Ffi, self.word())
+        game_calls::ch_mouse_inside(&mut Ffi, self.0)
     }
     fn close(&mut self) -> i32 {
         ui_objects::UiSignal::CloseForm(ui_objects::main_game_form()).post();
@@ -126,7 +126,7 @@ impl ChatLogHost for Form {
         log(|model| model.set_label_start_line(CTL_LOG, model.label_line_count(CTL_LOG).wrapping_sub(1)));
     }
     fn mouse_inside(&mut self) -> bool {
-        game_calls::ch_mouse_inside(&mut Ffi, self.word())
+        game_calls::ch_mouse_inside(&mut Ffi, self.0)
     }
     fn pop(&mut self, world: &mut World) {
         iced_ui::close_top(world);
