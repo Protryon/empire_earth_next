@@ -135,8 +135,8 @@ fn a_cinematic_hides_the_buttons_and_leaves_how_they_are() {
     let mut db = Form11Db::builtin();
     let buttons = [button(Line::Alerts, "Raid"), button(Line::TopBar, "Trade"), button(Line::Alerts, "Lowered")];
     db.add_buttons(&buttons);
-    let mut now = HudNow::default();
-    now.buttons = [true, true, false].map(|shown| ButtonNow { shown, blinking: shown }).to_vec();
+    let buttons = [true, true, false].map(|shown| ButtonNow { shown, blinking: shown }).to_vec();
+    let now = HudNow { buttons, ..HudNow::default() };
     let mut model = HudModel::default();
     let seen = |model: &HudModel| {
         let of = |at: usize| db.controls.iter().find(|c| button_of(c.index) == Some(at)).unwrap();
