@@ -168,11 +168,11 @@ impl MenuHost for Form {
             event => crate::iced_ui::set_open_event(screen, event.number()),
         }
     }
-    fn edit_text(&mut self, control: u32) -> Vec<u8> {
-        crate::iced_ui::nav_edit_text(control)
+    fn typed_name(&mut self) -> Vec<u8> {
+        crate::iced_ui::nav_edit_text(SP_NAME_BOX)
     }
-    fn set_edit_text(&mut self, control: u32, text: &[u8]) {
-        crate::iced_ui::nav_set_edit_text(control, text);
+    fn show_name(&mut self, name: &[u8]) {
+        crate::iced_ui::nav_set_edit_text(SP_NAME_BOX, name);
     }
     // (a screen's close event is fixed in the navigation)
     fn set_close_event(&mut self, _: ScreenId, _: MenuEvent, _: &mut ee_sim::World) {}

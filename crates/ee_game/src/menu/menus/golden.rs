@@ -106,11 +106,11 @@ impl MenuHost for Driver {
     fn set_open_event(&mut self, screen: ScreenId, event: MenuEvent, _sim_world: &mut ee_sim::World) {
         self.line(format!("openevent {} {}", screen.number(), event_name(event)));
     }
-    fn edit_text(&mut self, control: u32) -> Vec<u8> {
-        assert_eq!(control, SP_NAME_BOX);
+    fn typed_name(&mut self) -> Vec<u8> {
         self.typed.clone()
     }
-    fn set_edit_text(&mut self, control: u32, text: &[u8]) {
+    fn show_name(&mut self, text: &[u8]) {
+        let control = SP_NAME_BOX;
         self.typed = text.to_vec();
         self.out.push(cat(&[format!("  edit {control} '").as_bytes(), text, b"'"]));
     }

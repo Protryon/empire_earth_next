@@ -114,34 +114,48 @@ pub const EE_SCREENS_TEXT_LOAD_SCENARIO_NAME: u32 = 0x43; // gLoadScenarioName; 
 #[cfg(test)]
 pub const EE_SCREENS_TEXT_FILE_LIST: u32 = 0x44; // put (form << 16 | control, extension\0directory\0name): the fill
 
-// the forms, controls and strings (ee/EEUIManager.h, ee/EEStringIDs.h)
-const SL_LIST: u32 = 4; // the save, load and single player load forms' file list
-const SL_SCENARIO_LIST: u32 = 3; // the scenario load form's
-const SL_NAME_BOX: u32 = 5; // the save form's name edit box
 const SL_IDS_SAVE_GAME_ISNT_VALID: u32 = 7153;
 const SL_IDS_DELETE_SELECTED_FILE: u32 = 10013;
 const SL_IDS_YOU_MUST_ENTER_FILE_NAME: u32 = 10015;
 const SL_IDS_FILE_ALREADY_EXISTS: u32 = 10051;
 
-// the control events (ee/EEControlEventID.h)
-const SL_EVENT_LOAD_DELETE: u32 = 11;
-const SL_EVENT_SAVE_DELETE: u32 = 12;
-const SL_EVENT_LOAD_GAME: u32 = 13;
-const SL_EVENT_SAVE_GAME: u32 = 14;
-const SL_EVENT_CANCEL_LOAD: u32 = 15;
-const SL_EVENT_CANCEL_SAVE: u32 = 16;
-const SL_EVENT_LOAD_BY_DOUBLE_CLICK: u32 = 17;
-const SL_EVENT_SAVE_BY_ENTER: u32 = 18;
-const SL_EVENT_SAVE_BY_DOUBLE_CLICK: u32 = 19;
-const SL_EVENT_SAVE_FOCUSED_FILE: u32 = 20;
-const SL_EVENT_SP_LOAD: u32 = 41;
-const SL_EVENT_SP_LOAD_BY_DOUBLE_CLICK: u32 = 42;
-const SL_EVENT_SP_CANCEL: u32 = 43;
-const SL_EVENT_SP_DELETE: u32 = 44;
-const SL_EVENT_SCENARIO_LOAD: u32 = 101;
-const SL_EVENT_SCENARIO_LOAD_BY_DOUBLE_CLICK: u32 = 102;
-const SL_EVENT_SCENARIO_CANCEL: u32 = 103;
-const SL_EVENT_SCENARIO_DELETE: u32 = 104;
+/// The file list of a screen, by its control's number.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum FileList {
+    /// The scenario load form's.
+    Scenarios = 3,
+    /// The save, load and single player load forms'.
+    Files = 4,
+}
+
+/// The save form's name edit box.
+pub(super) const NAME_BOX: u32 = 5;
+
+crate::menu::menu_event::screen_events! {
+    /// The events of the forms' controls, by their `dbuicontrolevents` numbers.
+    enum ControlEvent {
+        LoadDelete = 11,
+        SaveDelete = 12,
+        LoadGame = 13,
+        SaveGame = 14,
+        CancelLoad = 15,
+        CancelSave = 16,
+        LoadByDoubleClick = 17,
+        SaveByEnter = 18,
+        SaveByDoubleClick = 19,
+        SaveFocusedFile = 20,
+        /// Of the single player load form.
+        SavedGamesLoad = 41,
+        SavedGamesLoadByDoubleClick = 42,
+        SavedGamesCancel = 43,
+        SavedGamesDelete = 44,
+        /// Of the scenario load form.
+        ScenariosLoad = 101,
+        ScenariosLoadByDoubleClick = 102,
+        ScenariosCancel = 103,
+        ScenariosDelete = 104,
+    }
+}
 
 /// The screens' state: a save was handed on (`sSaved`).
 #[derive(Default)]
@@ -206,15 +220,15 @@ pub(crate) trait SaveLoadHost {
 
     // ---- the controls
 
-    /// The typed line of an edit box of the event's form.
-    fn typed(&mut self, control: u32) -> Vec<u8>;
-    fn set_box(&mut self, screen: ScreenId, control: u32, text: &[u8]);
+    /// The name typed in the save form.
+    fn typed(&mut self) -> Vec<u8>;
+    fn show_name(&mut self, name: &[u8]);
     /// The selected line of a list, of the event's form without `screen`.
-    fn selected(&mut self, screen: Option<ScreenId>, control: u32) -> Option<Vec<u8>>;
+    fn selected(&mut self, screen: Option<ScreenId>, list: FileList) -> Option<Vec<u8>>;
     /// The files of `directory` with `extension` into a list, the file `name` selected when it is there.
-    fn fill(&mut self, screen: ScreenId, control: u32, directory: &[u8], extension: &[u8], name: &[u8]);
+    fn fill(&mut self, screen: ScreenId, list: FileList, directory: &[u8], extension: &[u8], name: &[u8]);
     /// The question before the selected file of a list of the event's form is deleted.
-    fn ask_delete(&mut self, control: u32, text: &[u8]);
+    fn ask_delete(&mut self, list: FileList, text: &[u8]);
 
     // ---- the game
 
@@ -257,35 +271,37 @@ impl SaveLoadEvent {
     /// The save and in-game load forms' event for a control event id. Made when the form is created: the screen and
     /// the editor then decide between the saved games and the scenarios.
     pub(crate) fn of_control(id: u32, screen_active: bool, in_editor: bool) -> Option<Self> {
-        Some(match id {
-            SL_EVENT_LOAD_DELETE | SL_EVENT_SAVE_DELETE => Self::Delete,
-            SL_EVENT_LOAD_GAME | SL_EVENT_LOAD_BY_DOUBLE_CLICK => Self::Load(FileKind::of(in_editor && !screen_active)),
-            SL_EVENT_CANCEL_LOAD => Self::CancelLoad,
-            SL_EVENT_SAVE_GAME | SL_EVENT_SAVE_BY_ENTER | SL_EVENT_SAVE_BY_DOUBLE_CLICK => {
+        Some(match ControlEvent::from_number(id)? {
+            ControlEvent::LoadDelete | ControlEvent::SaveDelete => Self::Delete,
+            ControlEvent::LoadGame | ControlEvent::LoadByDoubleClick => {
+                Self::Load(FileKind::of(in_editor && !screen_active))
+            }
+            ControlEvent::CancelLoad => Self::CancelLoad,
+            ControlEvent::SaveGame | ControlEvent::SaveByEnter | ControlEvent::SaveByDoubleClick => {
                 Self::Save(FileKind::of(in_editor))
             }
-            SL_EVENT_CANCEL_SAVE => Self::CancelSave,
-            SL_EVENT_SAVE_FOCUSED_FILE => Self::ShowSelected,
+            ControlEvent::CancelSave => Self::CancelSave,
+            ControlEvent::SaveFocusedFile => Self::ShowSelected,
             _ => return None,
         })
     }
 
     /// The single player load form's event for a control event id.
     pub(crate) fn of_saved_games_control(id: u32) -> Option<Self> {
-        Some(Self::SavedGames(match id {
-            SL_EVENT_SP_LOAD | SL_EVENT_SP_LOAD_BY_DOUBLE_CLICK => PickerEvent::Load,
-            SL_EVENT_SP_CANCEL => PickerEvent::Cancel,
-            SL_EVENT_SP_DELETE => PickerEvent::Delete,
+        Some(Self::SavedGames(match ControlEvent::from_number(id)? {
+            ControlEvent::SavedGamesLoad | ControlEvent::SavedGamesLoadByDoubleClick => PickerEvent::Load,
+            ControlEvent::SavedGamesCancel => PickerEvent::Cancel,
+            ControlEvent::SavedGamesDelete => PickerEvent::Delete,
             _ => return None,
         }))
     }
 
     /// The scenario load form's event for a control event id.
     pub(crate) fn of_scenarios_control(id: u32) -> Option<Self> {
-        Some(Self::Scenarios(match id {
-            SL_EVENT_SCENARIO_LOAD | SL_EVENT_SCENARIO_LOAD_BY_DOUBLE_CLICK => PickerEvent::Load,
-            SL_EVENT_SCENARIO_CANCEL => PickerEvent::Cancel,
-            SL_EVENT_SCENARIO_DELETE => PickerEvent::Delete,
+        Some(Self::Scenarios(match ControlEvent::from_number(id)? {
+            ControlEvent::ScenariosLoad | ControlEvent::ScenariosLoadByDoubleClick => PickerEvent::Load,
+            ControlEvent::ScenariosCancel => PickerEvent::Cancel,
+            ControlEvent::ScenariosDelete => PickerEvent::Delete,
             _ => return None,
         }))
     }
@@ -298,14 +314,21 @@ fn last_name(host: &mut impl SaveLoadHost, world: &mut World) -> Vec<u8> {
 }
 
 /// A file list filled with the files of `kind`, `name` selected when listed.
-fn fill(host: &mut impl SaveLoadHost, screen: ScreenId, control: u32, kind: FileKind, name: &[u8], world: &mut World) {
+fn fill(
+    host: &mut impl SaveLoadHost,
+    screen: ScreenId,
+    list: FileList,
+    kind: FileKind,
+    name: &[u8],
+    world: &mut World,
+) {
     let extension = host.extension(kind, world);
-    host.fill(screen, control, kind.directory(), &extension, name);
+    host.fill(screen, list, kind.directory(), &extension, name);
 }
 
-fn delete(host: &mut impl SaveLoadHost, control: u32, world: &mut World) {
+fn delete(host: &mut impl SaveLoadHost, list: FileList, world: &mut World) {
     let text = host.string(SL_IDS_DELETE_SELECTED_FILE, world);
-    host.ask_delete(control, &text);
+    host.ask_delete(list, &text);
 }
 
 fn message(host: &mut impl SaveLoadHost, id: u32, world: &mut World) {
@@ -331,7 +354,7 @@ fn save(host: &mut impl SaveLoadHost, state: &RefCell<SaveLoad>, kind: FileKind,
     }
     // (a saved game's message names the file alone)
     let directory = if kind == FileKind::Scenario { kind.directory() } else { b"" };
-    let name = host.typed(SL_NAME_BOX);
+    let name = host.typed();
     if name.is_empty() {
         message(host, SL_IDS_YOU_MUST_ENTER_FILE_NAME, world);
         return;
@@ -355,11 +378,11 @@ fn save(host: &mut impl SaveLoadHost, state: &RefCell<SaveLoad>, kind: FileKind,
 /// The selected file of a list of the event's form, with its kind's extension: its name, then the file.
 fn selected_file(
     host: &mut impl SaveLoadHost,
-    control: u32,
+    list: FileList,
     kind: FileKind,
     world: &mut World,
 ) -> Option<(Vec<u8>, Vec<u8>)> {
-    let name = host.selected(None, control)?;
+    let name = host.selected(None, list)?;
     let file = [name.as_slice(), &host.extension(kind, world)].concat();
     Some((name, file))
 }
@@ -379,11 +402,11 @@ pub(crate) fn dispatch(
     match event {
         SaveLoadEvent::Activate => state.borrow_mut().saved = false,
         SaveLoadEvent::Saved => state.borrow_mut().saved = true,
-        SaveLoadEvent::Delete | SaveLoadEvent::SavedGames(PickerEvent::Delete) => delete(host, SL_LIST, world),
-        SaveLoadEvent::Scenarios(PickerEvent::Delete) => delete(host, SL_SCENARIO_LIST, world),
+        SaveLoadEvent::Delete | SaveLoadEvent::SavedGames(PickerEvent::Delete) => delete(host, FileList::Files, world),
+        SaveLoadEvent::Scenarios(PickerEvent::Delete) => delete(host, FileList::Scenarios, world),
         SaveLoadEvent::Load(kind) => {
             // the selected file posted for loading, its name the last loaded one
-            let Some((name, file)) = selected_file(host, SL_LIST, kind, world) else { return };
+            let Some((name, file)) = selected_file(host, FileList::Files, kind, world) else { return };
             if host.post_load(&file, kind.load_directory()) {
                 let last = FileKind::of(!host.screen_active(world) && host.in_editor());
                 host.set_last_name(last, &name);
@@ -399,7 +422,7 @@ pub(crate) fn dispatch(
                 host.swap(ScreenId::InGameLoad, world);
                 host.pause_server();
                 let name = last_name(host, world);
-                fill(host, ScreenId::InGameLoad, SL_LIST, kind, &name, world);
+                fill(host, ScreenId::InGameLoad, FileList::Files, kind, &name, world);
             }
         }
         SaveLoadEvent::OpenSave(kind) => {
@@ -410,12 +433,12 @@ pub(crate) fn dispatch(
             }
             host.pause_server();
             let name = last_name(host, world);
-            fill(host, ScreenId::SaveGame, SL_LIST, kind, &name, world);
+            fill(host, ScreenId::SaveGame, FileList::Files, kind, &name, world);
             state.borrow_mut().saved = false;
         }
         SaveLoadEvent::ShowSelected => {
-            if let Some(name) = host.selected(Some(ScreenId::SaveGame), SL_LIST) {
-                host.set_box(ScreenId::SaveGame, SL_NAME_BOX, &name);
+            if let Some(name) = host.selected(Some(ScreenId::SaveGame), FileList::Files) {
+                host.show_name(&name);
             }
         }
         SaveLoadEvent::CancelSave => host.close_screen(),
@@ -427,22 +450,22 @@ pub(crate) fn dispatch(
         }
         SaveLoadEvent::SavedGames(PickerEvent::Fill) => {
             let name = last_name(host, world);
-            fill(host, ScreenId::LoadSave, SL_LIST, FileKind::SavedGame, &name, world);
+            fill(host, ScreenId::LoadSave, FileList::Files, FileKind::SavedGame, &name, world);
         }
         SaveLoadEvent::Scenarios(PickerEvent::Fill) => {
             let name = host.last_name(FileKind::Scenario, world);
-            fill(host, ScreenId::ScenarioPicker, SL_SCENARIO_LIST, FileKind::Scenario, &name, world);
+            fill(host, ScreenId::ScenarioPicker, FileList::Scenarios, FileKind::Scenario, &name, world);
         }
         SaveLoadEvent::SavedGames(PickerEvent::Load) => {
             // the selected saved game validated and loaded in a new local server (the host reports an invalid one)
             let kind = FileKind::SavedGame;
-            let Some((_, file)) = selected_file(host, SL_LIST, kind, world) else { return };
+            let Some((_, file)) = selected_file(host, FileList::Files, kind, world) else { return };
             host.load_saved_game(&file, kind.load_directory(), world);
         }
         SaveLoadEvent::Scenarios(PickerEvent::Load) => {
             // the selected scenario's header into the scenario intro, which opens; an invalid file reported
             let kind = FileKind::Scenario;
-            let Some((_, file)) = selected_file(host, SL_SCENARIO_LIST, kind, world) else { return };
+            let Some((_, file)) = selected_file(host, FileList::Scenarios, kind, world) else { return };
             if host.load_intro(&file, kind.load_directory(), world) {
                 host.open_screen(ScreenId::ScenarioIntro, world);
             } else {
