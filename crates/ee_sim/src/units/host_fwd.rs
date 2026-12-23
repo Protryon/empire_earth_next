@@ -438,12 +438,7 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
         entry: crate::units::goals::QueueEntry,
         sim_world: &mut crate::World,
     ) {
-        crate::units::goals::append_copy(
-            crate::units::cu_body::CuHost::world_owner(self),
-            UnitHandle::opt_u64(unit),
-            entry,
-            sim_world,
-        );
+        crate::units::goals::append_copy(crate::units::cu_body::CuHost::world_owner(self), unit, entry, sim_world);
     }
     fn queue_goal(&mut self, unit: Option<UnitHandle>, entry: (Option<GoalId>, i64), sim_world: &mut crate::World) {
         let (goal, queue) = entry;

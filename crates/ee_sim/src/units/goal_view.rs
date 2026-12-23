@@ -30,21 +30,24 @@ pub(super) enum SitePhase {
 }
 
 impl SitePhase {
-    pub(super) fn advance(self, world: &mut crate::World, (player, building): (u64, u64)) -> Option<Self> {
+    pub(super) fn advance(
+        self,
+        world: &mut crate::World,
+        (player, building): (Option<PlayerHandle>, Option<UnitHandle>),
+    ) -> Option<Self> {
         if matches!(self, Self::Start)
             && crate::world::UnitView::from_world_handle(world, building)
                 .and_then(|u| u.class_in(world))
                 .is_some_and(|c| c.unit_type() as i64 == UNIT_TYPE_WALL_SPACE)
-            && super::tech_cases::technology_available(world, PlayerHandle::from_u64(player), TECH_WALL_SPACE)
+            && super::tech_cases::technology_available(world, player, TECH_WALL_SPACE)
         {
             return Some(Self::AfterWall);
         }
         if !matches!(self, Self::AfterAudio) {
-            let current = crate::world::WorldView::from_world(world)
-                .and_then(|view| view.current_player())
-                .map_or(0, |p| p.handle());
+            let current =
+                crate::world::WorldView::from_world(world).and_then(|view| view.current_player()).map(|p| p.key());
             if player == current {
-                let cue = super::audio::UnitCue::Creation.resolve(world, crate::ids::UnitHandle::from_u64(building));
+                let cue = super::audio::UnitCue::Creation.resolve(world, building);
                 if cue.handle != 0 {
                     cue.queue(world, super::audio::Playback::DefaultVolume);
                     return Some(Self::AfterAudio);
@@ -66,13 +69,11 @@ fn announce_wonder(
     if !wonder {
         return false;
     }
-    let current =
-        crate::world::WorldView::from_world(world).and_then(|view| view.current_player()).map_or(0, |p| p.handle());
-    let player = crate::world::UnitView::from_world_handle(world, outer)
-        .and_then(|u| u.player_in(world))
-        .map_or(0, |p| p.handle());
+    let current = crate::world::WorldView::from_world(world).and_then(|view| view.current_player()).map(|p| p.key());
+    let player =
+        crate::world::UnitView::from_world_handle(world, outer).and_then(|u| u.player_in(world)).map(|p| p.key());
     if player != current {
-        world.announce_wonder(UnitHandle::opt_u64(outer), target.raw_u64());
+        world.announce_wonder(outer, target);
     }
     let clock = world.shared.sounds.handle(SOUND_WONDER_CLOCK as u32) as u64;
     if clock != 0 {
@@ -158,11 +159,8 @@ impl FoundationEffect {
 
 fn show_sight(owner: &dyn GameWorld, unit: UnitHandle, sim_world: &mut crate::World) {
     let source = super::unit_queries::UnitQueries { unit: Some(unit), class: None };
-    let sight = source.inspect_target_for(
-        owner,
-        |t| super::sight_host::PreparedSight::complex(t.world, unit.raw_u64(), None),
-        sim_world,
-    );
+    let sight =
+        source.inspect_target_for(owner, |t| super::sight_host::PreparedSight::complex(t.world, unit, None), sim_world);
     if let Some((prepared, point)) = sight {
         prepared.run(owner, point, true, sim_world);
     }

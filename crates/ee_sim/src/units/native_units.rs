@@ -102,7 +102,7 @@ impl NativeSetup {
         let mut sights = Vec::new();
         for entry in super::super::placed_units(&self.world) {
             let unit = entry.ok_or("missing native sight source")?;
-            if let Some(sight) = PreparedSight::complex(&self.world, unit.as_handle(), None) {
+            if let Some(sight) = PreparedSight::complex(&self.world, unit.key(), None) {
                 sights.push(sight);
             }
         }

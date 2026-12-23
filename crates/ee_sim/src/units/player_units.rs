@@ -390,7 +390,7 @@ pub(crate) fn selected_panel_in(
 pub(super) fn counts_death(world: &crate::World, unit: UnitHandle) -> bool {
     crate::world::UnitView::from_world_handle(world, unit)
         .and_then(|u| u.complex_unit_in(world))
-        .is_some_and(|complex| crate::app::active::swap_kind(world, complex.handle()) != 3)
+        .is_some_and(|complex| crate::app::active::swap_kind(world, complex.key()) != 3)
 }
 
 #[cfg(test)]
@@ -2158,7 +2158,7 @@ pub(super) fn update_free_unit_power(
                 if super::uc_produce::produce_unit(
                     &mut super::uc_body::game::Game::for_owner(owner),
                     Some(order.producer_class),
-                    crate::ids::UnitHandle::from_u64(order.producer),
+                    order.producer,
                     order.product_class,
                     false,
                     sim_world,

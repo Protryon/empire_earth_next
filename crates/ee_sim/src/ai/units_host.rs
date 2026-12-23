@@ -109,7 +109,7 @@ pub(super) fn facts(
             }
             f.held = own_id.is_some_and(|id| st.held.contains(&id));
             f.inside = u.complex_fields().mContainer.and_then(|id| units.get(id)).map(|v| v.rts.mUnitID as i32);
-            let target_u = target.and_then(|t| crate::ai::unit_id_in(w, t.raw_u64())).and_then(|id| units.get(id));
+            let target_u = target.and_then(|t| crate::ai::unit_id_in(w, t)).and_then(|id| units.get(id));
             let unbuilt = goal.is_build()
                 && u.command_type() == k::ACTION_WAIT_FOR_SITE
                 && target_u

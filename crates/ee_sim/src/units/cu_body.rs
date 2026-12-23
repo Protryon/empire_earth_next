@@ -2282,7 +2282,7 @@ impl Completion {
         Some(PartAction::Sight {
             on,
             #[cfg(not(test))]
-            source: super::sight_host::PreparedSight::complex(step.world, UnitHandle::opt_u64(step.handle), None)?,
+            source: super::sight_host::PreparedSight::complex(step.world, step.handle, None)?,
         })
     }
 
@@ -2298,10 +2298,7 @@ impl Completion {
         // A wall callback or queued cue returns to Finished without
         // repaying parts or repeating the class notifications.
         self.advance(step, |world| {
-            site.and_then(|(player, building)| {
-                phase.advance(world, (PlayerHandle::opt_u64(player), UnitHandle::opt_u64(building)))
-            })
-            .map_or(PartAction::Done, PartAction::Site)
+            site.and_then(|site| phase.advance(world, site)).map_or(PartAction::Done, PartAction::Site)
         })
     }
 

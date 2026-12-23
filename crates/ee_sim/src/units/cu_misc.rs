@@ -841,7 +841,7 @@ impl super::step::UnitStep<'_> {
         }
         if let Some(id) = id {
             units.add_holder(id);
-            units.set_gathering(UnitHandle::opt_u64(self.handle), true);
+            units.set_gathering(self.handle, true);
         }
     }
 
@@ -851,7 +851,7 @@ impl super::step::UnitStep<'_> {
         let id = self.key?;
         let resource_id = self.world.units().get(id)?.complex.mGatheredResource?;
         let resource = self.world.units().get(resource_id)?.as_handle();
-        self.world.units_mut().set_gathering(UnitHandle::opt_u64(self.handle), false);
+        self.world.units_mut().set_gathering(self.handle, false);
         let valid = self.world.units().get(resource_id)?.rts.mIsValid;
         if valid {
             let worker = crate::world::view::UnitView::from_world_id(self.world, id)?;
@@ -1458,7 +1458,7 @@ impl super::step::UnitStep<'_> {
         if self.world.class(class).is_some_and(|c| c.fields.is_air_base()) {
             return true;
         }
-        super::goals::refresh_both_in(self.world, UnitHandle::opt_u64(self.handle));
+        super::goals::refresh_both_in(self.world, self.handle);
         false
     }
 }

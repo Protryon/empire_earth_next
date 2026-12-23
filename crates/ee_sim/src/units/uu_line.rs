@@ -120,9 +120,9 @@ fn start_height<H: LfHost + ?Sized>(
             let complex = source.and_then(|u| w.units().get(u.unit.mComplexUnit?));
             let weapon = (!bare).then(|| {
                 let model = h.model(w, source);
-                let (handle, slot, frame, index, scale) = complex.map_or((0, 0, 0, 0, 1.), |u| {
+                let (handle, slot, frame, index, scale) = complex.map_or((None, 0, 0, 0, 1.), |u| {
                     (
-                        u.as_handle(),
+                        u.key(),
                         u.complex.mAnimation as usize,
                         u.physical_model.frame,
                         u.complex.mWeaponTagPoint as usize,

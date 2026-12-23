@@ -1152,7 +1152,7 @@ impl GoalCallback {
             Self::Return { goal } => {
                 let queued = crate::units::goals::append_and_set_owner_in(
                     owner,
-                    unit.raw_u64(),
+                    unit,
                     crate::units::goals::QueueEntry { index: 0, goal: Some(goal) },
                     sim_world,
                 );
@@ -1302,10 +1302,7 @@ impl GoalDone {
         let transport =
             u.class_in(world).is_some_and(|c| c.unit_class().fields.is_transport()) && !held_in(world, owner, uid);
         let seek_base = transport
-            && crate::units::goals::with_queue_in(world, crate::ids::UnitHandle::opt_u64(step.handle), 0, |q| {
-                q.goals.len() == 1
-            })
-            .unwrap_or(false);
+            && crate::units::goals::with_queue_in(world, step.handle, 0, |q| q.goals.len() == 1).unwrap_or(false);
         let action = transport.then(|| IdleTransport::read(world, owner, &u)).flatten();
         let mut scope = pc::event_in(world, &owner.ai_session().recording, player, cpev::UNIT_GOAL_DONE);
         if let Some(note) = scope.as_mut() {
@@ -1359,8 +1356,7 @@ impl GoalDone {
             return Some(GoalCallback::ClearGoals);
         }
         if !std::mem::replace(&mut self.finished, true)
-            && !crate::units::goals::with_queue_in(world, self.unit.raw_u64(), 0, |q| q.goals.len() > 1)
-                .unwrap_or(false)
+            && !crate::units::goals::with_queue_in(world, self.unit, 0, |q| q.goals.len() > 1).unwrap_or(false)
         {
             crate::ai::units_bind::unit_notice(self.player, 5, self.unit).apply_in(world);
             let held = world.player_by_handle(self.player.0).is_some_and(|p| held_in(world, p, self.uid));

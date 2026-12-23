@@ -289,11 +289,7 @@ impl super::goal_obj::GoalMutation for ResourceSite {
             let view = crate::world::UnitView::from_world_handle(world, unit).expect("a unit handle");
             super::rust_goal::build_unit_in(world, &view, false)
         });
-        let users = if fields.unit_type == UNIT_TYPE_FARM {
-            world.units_mut().resource_users(UnitHandle::opt_u64(unit))
-        } else {
-            0
-        };
+        let users = if fields.unit_type == UNIT_TYPE_FARM { world.units_mut().resource_users(unit) } else { 0 };
         (fields, users)
     }
 }
@@ -848,7 +844,7 @@ impl Construction for crate::World {
         other_goal_queued(self, worker, goal)
     }
     fn farm_users(&mut self, farm: Option<UnitHandle>) -> u32 {
-        self.units_mut().resource_users(UnitHandle::opt_u64(farm))
+        self.units_mut().resource_users(farm)
     }
     #[cfg(not(test))]
     fn prepare_part(&mut self, part: Foundation, receipt: &WorkReceipt) -> WorkEffect {

@@ -880,7 +880,7 @@ impl super::rec::ClassUnit<'_> {
         let class = self.world.class(self.class.links.mDeathSpawnClass?)?.as_handle();
         let owner = self
             .unit
-            .and_then(|u| crate::world::view::UnitView::from_world_handle(self.world, u.as_handle()))
+            .and_then(|u| crate::world::view::UnitView::from_world_handle(self.world, u.key()))
             .and_then(|u| u.player_in(self.world))
             .map(|p| p.id());
         let origin = self.unit.map(|u| u.complex.mContainer.and_then(|id| self.world.units().get(id)).unwrap_or(u));

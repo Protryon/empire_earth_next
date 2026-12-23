@@ -946,7 +946,7 @@ pub(super) fn placement_source(
     let (x, y) = unit.tile_xy();
     let (x, y) = (x as i32, y as i32);
     match mode {
-        0 => PlacementSource::Radius(x, y, line_of_sight(world, crate::ids::UnitHandle::opt_u64(handle))),
+        0 => PlacementSource::Radius(x, y, line_of_sight(world, handle)),
         1 => PlacementSource::Radius(x, y, unit.stats().map_or(0., |stats| stats.range())),
         2 => PlacementSource::Adjacent(x, y, unit.class_in(world).map_or(0, |class| class.tile_size() as i32)),
         _ => PlacementSource::Clear,

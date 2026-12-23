@@ -842,7 +842,7 @@ impl SelectionEdit {
             match self {
                 Self::RallyTimer { queue } => {
                     if let Some(airport) = unit.filter(|_| View(world).unit_type(unit) == UNIT_TYPE_AIRPORT) {
-                        crate::units::goals::extend_rally_timer(world, airport.raw_u64(), queue);
+                        crate::units::goals::extend_rally_timer(world, airport, queue);
                     }
                 }
                 Self::Gate { locked } => crate::units::uc_rest::set_gate_lock(world, unit, locked),

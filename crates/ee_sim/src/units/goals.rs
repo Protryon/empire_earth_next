@@ -212,7 +212,7 @@ impl RecordUpdate<UnitHandle> for QueueChange {
         let index = match &self {
             Self::Insert { index, .. } | Self::Empty(index) | Self::Restore(index, _) => *index,
         };
-        let queue = crate::units::rec::unit_mut_in(world, unit.raw_u64())?.owned_goal_queue_mut(index)?;
+        let queue = crate::units::rec::unit_mut_in(world, unit)?.owned_goal_queue_mut(index)?;
         match self {
             Self::Insert { at, goal, .. } => queue.goals.insert(at.min(queue.goals.len()), goal),
             Self::Empty(_) => {
@@ -243,8 +243,7 @@ impl<U: UnitAddress> RecordUpdate<U> for QueueCommand {
             return true;
         };
         let now = world.simulation_time_ms();
-        let Some(queue) = crate::units::rec::unit_mut_in(world, UnitHandle::opt_u64(unit))
-            .and_then(|u| u.owned_goal_queue_mut(index))
+        let Some(queue) = crate::units::rec::unit_mut_in(world, unit).and_then(|u| u.owned_goal_queue_mut(index))
         else {
             return false;
         };
@@ -1425,7 +1424,7 @@ fn update_links_in(world: &mut crate::World, unit: UnitHandle, change: LinkUpdat
             (main.then_some(goal), (main && !auto_waypoint_in(world.goals(), goal)).then_some(goal))
         }
     };
-    let u = crate::units::rec::unit_mut_in(world, unit.raw_u64()).expect("unit borrowed above");
+    let u = crate::units::rec::unit_mut_in(world, unit).expect("unit borrowed above");
     if matches!(change, LinkUpdate::Install { .. }) {
         u.complex.mIsFiringHigh = false;
     }

@@ -587,8 +587,7 @@ impl CivHost for Session<'_> {
         let mut walk = SightWalk { slot: player as usize, kind: unit as u32, previous: None };
         while let Some((sight, at)) = (|world: &crate::World| {
             while let Some(current) = walk.next(world) {
-                if let Some(prepared) = crate::units::sight_host::PreparedSight::complex(world, current.raw_u64(), None)
-                {
+                if let Some(prepared) = crate::units::sight_host::PreparedSight::complex(world, current, None) {
                     return Some(prepared);
                 }
             }

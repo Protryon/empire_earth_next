@@ -124,7 +124,7 @@ pub(super) fn repair_queues(world: &mut World, unit: UnitId, version: (u32, u32)
             auto = Repaired::native(goal, version, index == 0).apply(world, handle);
         }
     }
-    goals::refresh_both_in(world, handle.raw_u64());
+    goals::refresh_both_in(world, handle);
     Ok(auto)
 }
 

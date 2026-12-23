@@ -22,7 +22,7 @@ pub(crate) enum DispatchClass {
 impl DispatchClass {
     pub(crate) fn resolve(self, world: &crate::World, unit: impl crate::ids::UnitHandleKey) -> Option<UnitClassHandle> {
         match self {
-            Self::Own => super::rec::unit_class_handle_in(world, UnitHandle::opt_u64(unit.key())),
+            Self::Own => super::rec::unit_class_handle_in(world, unit.key()),
             Self::Given(class) => class,
         }
     }

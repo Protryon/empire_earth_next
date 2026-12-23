@@ -254,7 +254,7 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
         rec::with_unit_class_in(self.world_owner(), unit, |_, c| c.fields.is_air_base(), sim_world).unwrap_or(false)
     }
     fn queued_goal(&mut self, unit: Option<UnitHandle>, index: i64, sim_world: &crate::World) -> Option<GoalId> {
-        goals::queued_goal_in(UnitHandle::opt_u64(unit), index as u32 as usize, sim_world)
+        goals::queued_goal_in(unit, index as u32 as usize, sim_world)
     }
     fn refresh_goals(&mut self, unit: Option<UnitHandle>, sim_world: &mut crate::World) {
         goals::refresh_both_for(self.world_owner(), UnitHandle::opt_u64(unit), sim_world);

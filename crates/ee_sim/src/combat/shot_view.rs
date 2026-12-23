@@ -125,7 +125,7 @@ impl PostFire {
                 #[cfg(not(test))]
                 if sight {
                     if let Some((prepared, point)) =
-                        crate::units::sight_host::PreparedSight::complex(step.world, UnitHandle::opt_u64(unit), None)
+                        crate::units::sight_host::PreparedSight::complex(step.world, unit, None)
                     {
                         return Ok(Resume::Sight(prepared, point, false));
                     }
@@ -147,9 +147,7 @@ impl PostFire {
         }
         #[cfg(not(test))]
         if sight {
-            if let Some((prepared, point)) =
-                crate::units::sight_host::PreparedSight::complex(w, UnitHandle::opt_u64(unit), None)
-            {
+            if let Some((prepared, point)) = crate::units::sight_host::PreparedSight::complex(w, unit, None) {
                 return Ok(Resume::Sight(prepared, point, true));
             }
         }

@@ -381,7 +381,7 @@ impl CopyPair<'_> {
         if let Some(release) = passenger.and_then(|p| p.advance(step.world)) {
             return Some(release);
         }
-        super::goals::refresh_both_in(step.world, UnitHandle::opt_u64(step.handle));
+        super::goals::refresh_both_in(step.world, step.handle);
         super::eu_more::copy_from(step.world, step.handle?, rts);
         None
     }

@@ -468,7 +468,7 @@ impl UnitArchive {
             }
             let linked = |key: UnitId| {
                 let other = world.units().get(key).ok_or("stale unit link")?;
-                ids.saved(world, other.as_handle()).map_err(|_| "unregistered unit link")
+                ids.saved(world, other.key()).map_err(|_| "unregistered unit link")
             };
             let idle = match (r.mObjectKind.mValue, u.is_complex_alloc(), u.unit.mComplexUnit) {
                 (EE_OBJECT_UNIT, false, None)

@@ -117,7 +117,7 @@ impl Placement {
             return Ok(None);
         }
         tile_only.sort_unstable();
-        let saved = |handle| ids.saved(world, handle).map_err(|_| "invalid placed unit");
+        let saved = |handle: crate::ids::UnitHandle| ids.saved(world, handle).map_err(|_| "invalid placed unit");
         let (side, region_size) = world.map().map(dimensions).transpose()?.unwrap_or_default();
         let mut chain = Vec::new();
         let mut prev = Before::Head;
@@ -126,7 +126,7 @@ impl Placement {
             let unit = world.units().get(key).ok_or("broken unit chain")?;
             let link = unit.tile_node.ok_or("missing chain node")?;
             let handle = unit.key().ok_or("broken unit chain")?;
-            let id = saved(handle.raw_u64())?;
+            let id = saved(handle)?;
             if !placed.remove(&id) || link.prev != Some(prev) {
                 return Err("duplicate, foreign or mislinked placed unit");
             }
@@ -158,7 +158,7 @@ impl Placement {
             if !occupied.insert(tile.as_handle()) {
                 return Err("aliased unit tile");
             }
-            tiles.insert(i, tile.units().iter().map(|unit| saved(unit.raw_u64())).collect::<Result<_, _>>()?);
+            tiles.insert(i, tile.units().iter().copied().map(saved).collect::<Result<_, _>>()?);
         }
         if (0..map.tile_array_len()).any(|i| {
             map.tile_by_array_index(i).is_some_and(|t| !t.is_units_empty() && !occupied.contains(&t.as_handle()))
@@ -168,13 +168,7 @@ impl Placement {
         if let Some(table) = map.unit_regions_ref() {
             for i in 0..table.count() {
                 let Some(list) = table.at(i).filter(|list| !list.is_empty()) else { continue };
-                let units = list.iter().map(|&h| {
-                    if h.is_none() {
-                        Ok(NO_COMPLEX)
-                    } else {
-                        saved(crate::ids::UnitHandle::opt_u64(h))
-                    }
-                });
+                let units = list.iter().map(|&h| h.map_or(Ok(NO_COMPLEX), saved));
                 regions.insert(i, units.collect::<Result<_, _>>()?);
             }
         }

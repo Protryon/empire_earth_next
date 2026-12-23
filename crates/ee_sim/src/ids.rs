@@ -434,8 +434,6 @@ define_opaque_handle! {
     ActionHandle = ScriptAction;
     /// Retained effect in a unit or manager list.
     AreaEffectHandle = AreaEffect;
-    /// An area effect's retained complex unit.
-    AreaOwnerHandle;
     /// A template's graphic effect.
     AreaGraphicHandle;
     /// A template's sound media.
@@ -524,20 +522,6 @@ impl UnitHandleKey for Option<UnitHandle> {
     #[inline]
     fn key(self) -> Option<UnitHandle> {
         self
-    }
-}
-
-impl UnitHandleKey for u64 {
-    #[inline]
-    fn key(self) -> Option<UnitHandle> {
-        UnitHandle::from_u64(self)
-    }
-}
-
-impl UnitHandleKey for usize {
-    #[inline]
-    fn key(self) -> Option<UnitHandle> {
-        UnitHandle::from_raw(self)
     }
 }
 

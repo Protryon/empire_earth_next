@@ -521,7 +521,7 @@ impl RecordQuery for DeathSwap {
         if LinkedUnit::PreviousPart.get(world, self.0.unwrap_or(unit)).is_some() || world.shared.shutting_down() {
             return None;
         }
-        Some(crate::app::active::swap_kind(world, UnitHandle::opt_u64(unit)))
+        Some(crate::app::active::swap_kind(world, unit))
     }
 
     #[cfg(test)]

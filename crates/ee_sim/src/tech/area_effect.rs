@@ -13,7 +13,7 @@
 // the records keep the C++ member names; c_long is 32 bits on Windows
 #![allow(non_snake_case, clippy::unnecessary_cast)]
 
-use crate::ids::{AreaEffectHandle, AreaGraphicHandle, AreaMediaHandle, AreaOwnerHandle};
+use crate::ids::{AreaEffectHandle, AreaGraphicHandle, AreaMediaHandle, UnitHandle};
 use crate::tech::ftol;
 use ee_base::math::types::Ge2DPoint;
 use ee_base::math::um::lrintf;
@@ -206,7 +206,7 @@ pub struct EeAreaEffectFields {
     /// The location (= 0, 0; `EEUnitAreaEffectList::MoveAndUpdate` assigns it).
     pub mLocation: Ge2DPoint,
     /// The owner unit (referenced; NULL until `SetUnit`).
-    pub mUnit: Option<AreaOwnerHandle>,
+    pub mUnit: Option<UnitHandle>,
 }
 
 /// The reference count of an area effect or a template, their first base (player/tech round 8: both are

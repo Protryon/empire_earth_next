@@ -1439,9 +1439,7 @@ impl super::step::UnitStep<'_> {
             return None;
         }
         let candidate = UuView(unit_record(self.world, farm));
-        available_farm(candidate, player, free_only, |handle| {
-            self.world.units_mut().resource_users(UnitHandle::opt_u64(handle))
-        })
+        available_farm(candidate, player, free_only, |handle| self.world.units_mut().resource_users(handle))
     }
 }
 

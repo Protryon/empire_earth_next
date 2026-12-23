@@ -350,8 +350,8 @@ pub(super) fn is_passable_by(
     if carrier.complex.mIsDisabled && !matches!(carrier.complex.mDisabledReason, 0x1a | 0x1c) {
         return false;
     }
-    let handle = unit.as_handle();
-    if super::uu_cases::View(world).gate_side_part(UnitHandle::from_u64(handle)) {
+    let handle = unit.key();
+    if super::uu_cases::View(world).gate_side_part(handle) {
         return false;
     }
     let command = crate::world::UnitView::from_world_handle(world, handle).map_or(0, |u| u.command_type());

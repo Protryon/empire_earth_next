@@ -52,7 +52,7 @@ impl Collection {
     ) -> Option<(AreaEffectHandle, Scope)> {
         let effect = *crate::units::rec::unit_in(world, source)?.complex.mAreaEffects.items.get(index)?;
         let fields = records.fields(effect);
-        if let Some(owner) = fields.mUnit.and_then(|owner| crate::units::rec::unit_in(world, owner.raw() as u64)) {
+        if let Some(owner) = fields.mUnit.and_then(|owner| crate::units::rec::unit_in(world, owner)) {
             if owner.complex.mIsDisabled && matches!(owner.complex.mDisabledReason, 0x1a | 0x1c) {
                 return None;
             }
@@ -224,7 +224,7 @@ mod tests {
         unit.physical_model.location.m[0][3] = 7.;
         let (key, source) = w.units_mut().insert(unit, true);
         let (owner, handle) = w.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
-        records.effects.update(scaled, |r| r.fields.mUnit = crate::ids::AreaOwnerHandle::from_raw(handle as usize));
+        records.effects.update(scaled, |r| r.fields.mUnit = crate::ids::UnitHandle::from_raw(handle as usize));
         assert!(Collection::read(&w, w.units().get_by_handle(source).unwrap(), &records).is_none());
         w.units_mut().get_mut(key).unwrap().complex.mIsBuilt = true;
         assert_eq!(records.radius_in(&w, scaled), 0.);

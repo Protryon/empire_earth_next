@@ -188,7 +188,7 @@ impl Improvement {
 #[derive(Debug, PartialEq, Eq)]
 pub(super) struct Production {
     pub producer_class: UnitClassHandle,
-    pub producer: u64,
+    pub producer: Option<crate::ids::UnitHandle>,
     pub product_class: Option<UnitClassHandle>,
 }
 impl super::unit_queries::Target<'_> {
@@ -196,13 +196,13 @@ impl super::unit_queries::Target<'_> {
         let unit = self.unit()?;
         Some(Production {
             producer_class: self.world.class(unit.unit.mUnitClass?)?.as_handle(),
-            producer: crate::ids::UnitHandle::opt_u64(self.world.units().key_of_opt(unit.unit.mComplexUnit)),
+            producer: self.world.units().key_of_opt(unit.unit.mComplexUnit),
             product_class: self.world.unit_classes().handle_at(made),
         })
     }
 }
 
-pub(crate) struct UnitTechnology(pub u64);
+pub(crate) struct UnitTechnology(pub crate::ids::UnitHandle);
 impl PlayerQuery for UnitTechnology {
     type Output = Option<(Option<crate::ids::TechTreeId>, i32)>;
     fn read(self, w: &crate::World, _: Option<crate::ids::PlayerHandle>) -> Self::Output {

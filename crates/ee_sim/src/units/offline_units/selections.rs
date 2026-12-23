@@ -87,8 +87,8 @@ impl Selection {
     }
 
     fn capture(w: &World, p: &Player, ids: &UnitsById, with_group_routes: bool) -> Result<Option<Self>, &'static str> {
-        let saved = |h| ids.saved(w, h).map_err(|_| "unresolved selection member");
-        let view = |unit: Option<UnitHandle>| unit.map(|unit| saved(unit.raw_u64())).transpose();
+        let saved = |h: UnitHandle| ids.saved(w, h).map_err(|_| "unresolved selection member");
+        let view = |unit: Option<UnitHandle>| unit.map(saved).transpose();
         let views = [view(p.objects.mViewedUnit)?, view(p.objects.mSelectedViewedUnit)?];
         let mut keys = handles(p).to_vec();
         let lists = p.group_lists.as_ref().map(|l| GroupLists::capture(l, &mut keys)).transpose()?.unwrap_or_default();
@@ -147,7 +147,7 @@ impl Selection {
             let mut members = Vec::new();
             let mut flags = 0;
             for &unit in &group.units {
-                let id = saved(unit.raw_u64())?;
+                let id = saved(unit)?;
                 if active
                     && w.units().get_by_handle(unit).and_then(|u| u.complex.mActiveGroup) != GroupId::from_raw(key)
                 {

@@ -1300,7 +1300,7 @@ pub(super) struct RemovedWonder(pub UnitHandle);
 impl PlayerQuery for RemovedWonder {
     type Output = bool;
     fn read(self, w: &crate::World, p: Option<PlayerHandle>) -> bool {
-        super::player_upgrades::UnitTechnology(self.0.raw_u64())
+        super::player_upgrades::UnitTechnology(self.0)
             .read(w, p)
             .and_then(|(tree, technology)| w.tech().tree_get(tree?, technology))
             .and_then(|node| w.tech().node_data(node))

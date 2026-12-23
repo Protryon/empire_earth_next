@@ -185,7 +185,7 @@ impl SightChange {
             #[cfg(not(test))]
             projection: crate::units::sight_host::PreparedSight::complex(
                 world,
-                crate::ids::UnitHandle::opt_u64(world.units().key_of_opt(unit.unit.mComplexUnit)),
+                world.units().key_of_opt(unit.unit.mComplexUnit),
                 None,
             ),
         };
@@ -207,7 +207,7 @@ impl SightChange {
         *sight = if self.starting { *sight + self.bonus } else { *sight - self.bonus };
         #[cfg(not(test))]
         {
-            let handle = unit.as_handle();
+            let handle = unit.key();
             self.projection = crate::units::sight_host::PreparedSight::complex(world, handle, None);
         }
     }

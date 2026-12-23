@@ -675,7 +675,7 @@ fn exit_state_in(world: &crate::World, unit: Option<UnitHandle>) -> super::herd:
     if !placed(x, y) {
         return ExitState::Outside;
     }
-    let leaving = crate::units::goals::with_queue_in(world, UnitHandle::opt_u64(unit), 0, |q| {
+    let leaving = crate::units::goals::with_queue_in(world, unit, 0, |q| {
         q.goals.iter().rev().any(|&goal| {
             if goal.is_none()
                 || crate::units::goal_obj::goal_kind_at_in(world, goal) != crate::units::location::GOAL_LOCATION
@@ -1280,10 +1280,9 @@ pub mod game {
             self.ctx.data.animal_handle(index)
         }
         fn flee(&mut self, u: UnitHandle, sim_world: &mut crate::World) {
-            let raw = u.raw_u64();
             let class =
-                self.with_unit(Some(u), |w, _| crate::units::rec::unit_class_handle_in(w, raw), sim_world).flatten();
-            crate::units::cls_move_host::ee_units_mv_flee(self.owner, class, UnitHandle::from_u64(raw), sim_world);
+                self.with_unit(Some(u), |w, _| crate::units::rec::unit_class_handle_in(w, u), sim_world).flatten();
+            crate::units::cls_move_host::ee_units_mv_flee(self.owner, class, Some(u), sim_world);
         }
         fn can_damage(&mut self, unit: UnitHandle, ammo: i32, sim_world: &crate::World) -> bool {
             self.read_unit(unit, |w, u| vulnerable(w, u, ammo), sim_world).unwrap_or(false)

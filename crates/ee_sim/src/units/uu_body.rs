@@ -617,7 +617,7 @@ impl SiteData for crate::World {
     fn membership(&self, slot: usize, member: SavedMember) -> Option<Self::SavedGroup> {
         use super::group_obj::{contains, GroupRecords};
         let group = self.saved_group_at(member.player, slot as i64)?;
-        contains(self, group, UnitHandle::opt_u64(member.unit)).then_some(group)
+        contains(self, group, member.unit).then_some(group)
     }
 
     fn live_unit(&self, id: u32) -> Option<UnitHandle> {

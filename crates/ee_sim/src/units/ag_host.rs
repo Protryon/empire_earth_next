@@ -100,7 +100,7 @@ impl ag::AgRecords for crate::World {
         u: UnitHandle,
         (calamity, node): (Option<CalamityClassHandle>, Option<crate::ids::TechNodeId>),
     ) -> bool {
-        let Some((unit, class)) = super::rec::unit_and_class_in(self, u.raw_u64()) else { return false };
+        let Some((unit, class)) = super::rec::unit_and_class_in(self, u) else { return false };
         let calamity = crate::tech::calamity_class::ClassKey::Handle(calamity);
         let cost = self.calamity_classes.class(calamity).map_or(0, |c| c.cost);
         unit.complex.mPower >= cost

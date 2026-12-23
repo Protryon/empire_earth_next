@@ -1039,9 +1039,9 @@ impl Units {
         self.arena.iter()
     }
 
-    /// Returns transitional handles of all currently allocated pooled complex units.
-    pub fn pooled_handles(&self) -> Vec<u64> {
-        self.arena.values().filter(|e| e.pooled).map(UnitEntry::handle).collect()
+    /// The handles of all currently allocated pooled complex units.
+    pub fn pooled_handles(&self) -> Vec<UnitHandle> {
+        self.arena.values().filter(|e| e.pooled).filter_map(|e| e.unit.key()).collect()
     }
 
     /// Clear references only for pool allocations, last used slot first.

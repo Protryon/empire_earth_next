@@ -338,7 +338,7 @@ pub fn sim_direct(
         .map_or(-1, |kind| i64::from(kind as i32)),
         O::DmCxAffectingUnitId => {
             let Some(effect) = unit_effect(p, a[0], true, sim_world) else { return Some(0) };
-            let unit = ee_sim::ids::AreaOwnerHandle::opt_raw(effect.mUnit);
+            let unit = ee_sim::ids::UnitHandle::opt_raw(effect.mUnit);
             rec::try_with_unit_in(unit, |u| i64::from(u.rts.mUnitID), sim_world).unwrap_or(0)
         }
         O::DmCxAeCount => {

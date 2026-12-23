@@ -92,7 +92,7 @@ impl Attachment {
                     has_unit: true,
                     complex: complex.is_some(),
                     dead: complex
-                        .and_then(|c| crate::world::UnitView::from_world_handle(world, c.as_handle()))
+                        .and_then(|c| crate::world::UnitView::from_world_handle(world, c.key()))
                         .is_some_and(|c| c.command_type() == crate::unit_ids::EEUnitActionID::kActionDead as u32),
                     hit_points: complex.unwrap_or(owner).unit.mHitPoints,
                     ..Default::default()

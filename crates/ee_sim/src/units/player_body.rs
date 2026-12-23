@@ -78,8 +78,13 @@ pub trait PlayerBodyHost: SelectionHost {
     fn plan_patrol(&mut self, group: crate::ids::GroupId, sim_world: &mut crate::World);
     fn apply_camouflage(&mut self, player: PlayerHandle, on: bool, sim_world: &mut crate::World);
     #[cfg(test)]
-    fn replace_complex(&mut self, unit: UnitHandle, swaps: &[(u64, u64)]);
-    fn replace_air_traffic(&mut self, player: PlayerHandle, swaps: &[(u64, u64)], sim_world: &mut crate::World);
+    fn replace_complex(&mut self, unit: UnitHandle, swaps: &[(UnitHandle, UnitHandle)]);
+    fn replace_air_traffic(
+        &mut self,
+        player: PlayerHandle,
+        swaps: &[(UnitHandle, UnitHandle)],
+        sim_world: &mut crate::World,
+    );
     #[cfg(test)]
     fn lists(&mut self) -> &mut EeUnitsPlayerLists;
     /// Empty one of the lists that hold their units.
@@ -259,15 +264,12 @@ pub struct SwapWalk {
 pub fn units_swapped<H: PlayerBodyHost>(
     h: &mut H,
     p: PlayerHandle,
-    swaps: &[(u64, u64)],
+    swaps: &[(UnitHandle, UnitHandle)],
     sim_world: &mut crate::World,
 ) {
     #[cfg(not(test))]
     let group = {
-        let swaps: Vec<_> = swaps
-            .iter()
-            .map(|&(old, new)| (crate::ids::UnitHandle::from_u64(old), crate::ids::UnitHandle::from_u64(new)))
-            .collect();
+        let swaps: Vec<_> = swaps.iter().map(|&(old, new)| (Some(old), Some(new))).collect();
         super::cu_world::replace_player_units(h.world_owner(), p, &swaps, sim_world)
     };
     #[cfg(test)]
@@ -281,7 +283,6 @@ pub fn units_swapped<H: PlayerBodyHost>(
     };
     h.replace_air_traffic(p, swaps, sim_world);
     for &(old, new) in swaps {
-        let Some((old, new)) = UnitHandle::from_u64(old).zip(UnitHandle::from_u64(new)) else { continue };
         if let Some(group) = group {
             go::swap_selection(h, p, group, (old, new), sim_world);
         }
@@ -2103,7 +2104,7 @@ pub mod game {
                         }
                     }
                 }
-                fn replace_air_traffic(&mut self, player: PlayerHandle, swaps: &[(u64, u64)], sim_world: &mut crate::World) {
+                fn replace_air_traffic(&mut self, player: PlayerHandle, swaps: &[(UnitHandle, UnitHandle)], sim_world: &mut crate::World) {
                     crate::units::atc::replace_player_units(self.world_owner(), player, swaps, sim_world);
                 }
                 fn clear_units(&mut self, player: PlayerHandle, list: HeldUnits, sim_world: &mut crate::World) {
@@ -2169,8 +2170,7 @@ pub mod game {
         swaps: &[(UnitHandle, UnitHandle)],
         sim_world: &mut crate::World,
     ) {
-        let swaps: Vec<_> = swaps.iter().map(|&(old, new)| (old.raw_u64(), new.raw_u64())).collect();
-        units_swapped(&mut GameGroups::for_owner(owner), player, &swaps, sim_world)
+        units_swapped(&mut GameGroups::for_owner(owner), player, swaps, sim_world)
     }
 }
 

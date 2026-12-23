@@ -472,7 +472,7 @@ impl crate::units::player::PlayerMutation for ReturnToBase {
     type Output = ();
     fn apply_in(self, world: &mut crate::World) {
         if self.queued {
-            crate::units::goals::refresh_both_in(world, self.unit.raw_u64());
+            crate::units::goals::refresh_both_in(world, self.unit);
         }
         let Some(id) = super::unit_id_in(world, self.unit) else { return };
         let Some(unit) = world.units_mut().get_mut(id) else { return };
