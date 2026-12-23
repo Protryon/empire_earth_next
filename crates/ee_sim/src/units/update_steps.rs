@@ -43,7 +43,7 @@ impl Sequence {
                 LiveUpdate { owner, queries: self.queries(), capture: self.capture, conversion_due: false };
             let next = action.run(self.kind, self.target.frame, &mut effects, sim_world);
             if effects.conversion_due {
-                people::convert_due(owner, Some(self.class), self.target.unit.handle, sim_world);
+                people::convert_due(owner, Some(self.class), UnitHandle::from_u64(self.target.unit.handle), sim_world);
             }
             match next {
                 Some(next) => read = next,
@@ -233,7 +233,7 @@ impl TickData for LiveTick<'_> {
         let world = &*self.world;
         let unit = self.queries.resolve(world).unit();
         let Some(unit) = unit else { return MiningTick::default() };
-        let mine = unit.complex.mMine.map(|id| world.units().handle_of(id).unwrap_or(0));
+        let mine = unit.complex.mMine.map(|id| world.units().key_of(id));
         if unit.rts.mObjectKind.mValue != crate::units::kinds::EE_OBJECT_COMPLEX_UNIT
             || unit.unit.mUnitClass.and_then(|id| world.class(id)).is_none()
         {
@@ -358,7 +358,7 @@ impl UpdateSteps for LiveUpdate<'_> {
         people::hide_effects(
             &mut crate::units::uc_body::game::Game::for_owner(self.owner),
             self.queries.class,
-            self.queries.unit.handle,
+            UnitHandle::from_u64(self.queries.unit.handle),
             sim_world,
         );
     }
@@ -407,7 +407,7 @@ impl UpdateSteps for LiveUpdate<'_> {
         self.note(23, 0, 0, sim_world);
         update_wheels(
             &mut crate::units::uc_body::game::Game::for_owner(self.owner),
-            self.queries.unit.handle,
+            UnitHandle::from_u64(self.queries.unit.handle),
             sim_world,
         );
     }
@@ -490,7 +490,7 @@ impl UpdateSteps for LiveUpdate<'_> {
         update_resource_unit(
             &mut crate::units::uc_body::game::Game::for_owner(self.owner),
             self.queries.class,
-            self.queries.unit.handle,
+            UnitHandle::from_u64(self.queries.unit.handle),
             sim_world,
         );
     }
@@ -503,12 +503,12 @@ impl UpdateSteps for LiveUpdate<'_> {
         ucb_release::update_armed(
             &mut crate::units::uc_body::game::Game::for_owner(self.owner),
             self.queries.class,
-            self.queries.unit.handle,
+            UnitHandle::from_u64(self.queries.unit.handle),
             sim_world,
         );
     }
-    fn deplete_mine(&mut self, mine: u64, sim_world: &mut crate::World) {
+    fn deplete_mine(&mut self, mine: Option<crate::ids::UnitHandle>, sim_world: &mut crate::World) {
         self.note(60, 0, 0, sim_world);
-        crate::units::eu_body::game::deplete_resource_in(self.owner, mine, 1, sim_world);
+        crate::units::eu_body::game::deplete_resource_in(self.owner, UnitHandle::opt_u64(mine), 1, sim_world);
     }
 }

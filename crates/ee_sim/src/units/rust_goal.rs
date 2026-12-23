@@ -215,12 +215,11 @@ impl GoalPhase {
                                     0,
                                     sim_world,
                                 )
-                                .unwrap_or_else(|| create_unit(owner, None, 0, tree.tile, 0, false, sim_world))
-                                    as u64
+                                .unwrap_or_else(|| create_unit(owner, None, None, tree.tile, 0, false, sim_world))
                             };
                             #[cfg(test)]
-                            let handle = 0;
-                            GatherStep::Created(tree, handle)
+                            let handle = None;
+                            GatherStep::Created(tree, UnitHandle::opt_u64(handle))
                         }
                     },
                 ),
@@ -1185,17 +1184,15 @@ impl ExploreHost for OpHost<'_> {
             // resource type, remaining stock, space and reachability.
             let range =
                 read_unit_for(self.owner, unit, |_, u| super::unit_geom::line_of_sight(u).ceil() as i32 + 2, sim_world);
-            UnitHandle::from_u64(
-                ResourceSearch {
-                    unit: unit.raw_u64(),
-                    resource: 0,
-                    kind: super::world::RESOURCE_FOOD as u32,
-                    taken: &[],
-                    farms: false,
-                }
-                .around(self.owner, unit.raw_u64(), range, sim_world)
-                .0,
-            )
+            ResourceSearch {
+                unit: Some(unit),
+                resource: None,
+                kind: super::world::RESOURCE_FOOD as u32,
+                taken: &[],
+                farms: false,
+            }
+            .around(self.owner, Some(unit), range, sim_world)
+            .0
         }
         #[cfg(test)]
         {
@@ -1366,7 +1363,7 @@ impl crate::units::world::WorldHost for OpHost<'_> {
         #[cfg(not(test))]
         {
             // Starting an action may replace the class.
-            super::uck_kinds::game::current_action(self.owner, unit.raw_u64(), true, sim_world);
+            super::uck_kinds::game::current_action(self.owner, Some(unit), true, sim_world);
         }
         #[cfg(test)]
         {
@@ -1517,11 +1514,9 @@ impl crate::units::world::GatheringHost for OpHost<'_> {
         let super::world::FishSearch { fish, kind, range } = search;
         #[cfg(not(test))]
         {
-            UnitHandle::from_u64(
-                ResourceSearch { unit: unit.raw_u64(), resource: fish, kind, taken: &[], farms: true }
-                    .around(self.owner, fish, range, sim_world)
-                    .0,
-            )
+            ResourceSearch { unit: Some(unit), resource: UnitHandle::from_u64(fish), kind, taken: &[], farms: true }
+                .around(self.owner, UnitHandle::from_u64(fish), range, sim_world)
+                .0
         }
         #[cfg(test)]
         {
@@ -1589,7 +1584,7 @@ pub(super) fn carrier_in(world: &crate::World, unit: UnitHandle, u: &crate::worl
         range: class.as_ref().map_or(0.0, |c| c.unload_range()),
         tile: (x as i32, y as i32),
         count: u.cargo_len() as u32,
-        first: UnitHandle::opt_u64(u.cargo_id(0).and_then(|id| world.units().key_of(id))),
+        first: u.cargo_id(0).and_then(|id| world.units().key_of(id)),
     }
 }
 
@@ -1705,8 +1700,7 @@ impl UnloadHost for OpHost<'_> {
         {
             use super::eu_more::UnitRecords;
             let mut host = super::uc_body::game::Game::for_owner(self.owner);
-            if let Some(charge) = carrier.unloading.run(&mut host, carrier.unit.raw_u64(), [tile.0, tile.1], sim_world)
-            {
+            if let Some(charge) = carrier.unloading.run(&mut host, Some(carrier.unit), [tile.0, tile.1], sim_world) {
                 return host.records.records(
                     |world| {
                         charge.apply_in(world);
@@ -1787,7 +1781,7 @@ impl LoadHost for OpHost<'_> {
             super::ucn_noted::can_load(
                 self.owner,
                 crate::units::unit_queries::UnitQueries { class: Some(class), unit: Some(container) },
-                unit.raw_u64(),
+                Some(unit),
                 sim_world,
             )
         });
@@ -1807,14 +1801,8 @@ impl LoadHost for OpHost<'_> {
     ) {
         #[cfg(not(test))]
         {
-            *out = super::ucn_noted::boarding_location(
-                self.owner,
-                unit.raw_u64(),
-                container.raw_u64(),
-                location,
-                *out,
-                sim_world,
-            );
+            *out =
+                super::ucn_noted::boarding_location(self.owner, Some(unit), Some(container), location, *out, sim_world);
         }
         #[cfg(test)]
         let _ = (unit, container, location, out);
@@ -2348,16 +2336,8 @@ impl GatherHost for OpHost<'_> {
     ) -> Option<UnitHandle> {
         #[cfg(not(test))]
         {
-            UnitHandle::from_u64(
-                ResourceSearch {
-                    unit: unit.raw_u64(),
-                    resource: UnitHandle::opt_u64(resource),
-                    kind: kind as u32,
-                    taken: &raw_units(passed),
-                    farms: true,
-                }
-                .near_worker(self.owner, sim_world),
-            )
+            ResourceSearch { unit: Some(unit), resource, kind: kind as u32, taken: &raw_units(passed), farms: true }
+                .near_worker(self.owner, sim_world)
         }
         #[cfg(test)]
         {
@@ -2368,7 +2348,7 @@ impl GatherHost for OpHost<'_> {
     fn find_storage(&mut self, unit: UnitHandle, new: bool, sim_world: &mut crate::World) -> Option<UnitHandle> {
         #[cfg(not(test))]
         {
-            UnitHandle::from_u64(StorageRequest::Worker { any: new }.find(self.owner, unit.raw_u64(), sim_world))
+            StorageRequest::Worker { any: new }.find(self.owner, Some(unit), sim_world)
         }
         #[cfg(test)]
         {
@@ -2416,13 +2396,13 @@ impl GatherHost for OpHost<'_> {
             sim_world,
         );
         #[cfg(not(test))]
-        let found = StorageRequest::Released { command }.find(self.owner, unit.raw_u64(), sim_world);
+        let found = StorageRequest::Released { command }.find(self.owner, Some(unit), sim_world);
         #[cfg(test)]
         let found = {
             let _ = (unit, command);
-            0
+            None
         };
-        (found != u64::MAX).then(|| UnitHandle::from_u64(found))
+        Some(found)
     }
     fn gather_spot(
         &mut self,
@@ -2960,14 +2940,14 @@ impl crate::units::gather_world::GatherWorldHost for OpHost<'_> {
         {
             use super::gather_world::{NEAR_BUILDING_KIND, NEAR_BUILDING_RANGE};
             let (nearest, taken) = ResourceSearch {
-                unit: search.worker.raw_u64(),
-                resource: 0,
+                unit: Some(search.worker),
+                resource: None,
                 kind: NEAR_BUILDING_KIND as u32,
                 taken: &raw_units(taken),
                 farms: false,
             }
-            .around(self.owner, UnitHandle::opt_u64(search.storage), NEAR_BUILDING_RANGE, sim_world);
-            (UnitHandle::from_u64(nearest), taken.and_then(UnitHandle::from_u64))
+            .around(self.owner, search.storage, NEAR_BUILDING_RANGE, sim_world);
+            (nearest, taken)
         }
         #[cfg(test)]
         {
@@ -3527,7 +3507,7 @@ mod work_site_tests {
         assert_eq!(before.unloading, super::super::ucx_transports::UnloadPlan::Transport { tower: false });
         assert_eq!(
             (before.unit, before.class, before.first, before.count),
-            (unit, Some(ship_class), passenger.raw_u64(), 1)
+            (unit, Some(ship_class), Some(passenger), 1)
         );
         assert_eq!(
             (before.range, before.kind, before.teleporter),
@@ -3546,7 +3526,7 @@ mod work_site_tests {
         assert_eq!(host.owner.update(|sim_world| host.transport_class(unit, sim_world)), None);
         assert_eq!(host.owner.update(|sim_world| host.departure(unit, sim_world)), Departure::Empty);
         let after = host.owner.update(|sim_world| host.carrier(unit, sim_world));
-        assert_eq!((after.count, after.first, after.kind), (0, 0, 0));
+        assert_eq!((after.count, after.first, after.kind), (0, None, 0));
     }
 
     #[test]

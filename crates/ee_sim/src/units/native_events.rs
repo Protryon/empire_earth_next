@@ -85,9 +85,9 @@ pub(super) fn restore_sight(
     tiles: &[[i32; 2]],
 ) -> Result<(), &'static str> {
     use crate::units::{dm_body::ShownTile, rec::MapSource, tile_sight, tile_sight_host};
-    let player = world.player(owner).ok_or("missing native alert owner")?.as_handle();
-    let viewer = world.player(local).ok_or("missing native alert viewer")?.as_handle();
-    let display = tile_sight::shows(world, viewer, player);
+    let player = world.player(owner).ok_or("missing native alert owner")?.handle();
+    let viewer = world.player(local).ok_or("missing native alert viewer")?.handle();
+    let display = tile_sight::shows(world, Some(viewer), Some(player));
     for &at in tiles {
         let [x, y] = at;
         let map = world.map().ok_or("missing native alert map")?;
@@ -97,9 +97,20 @@ pub(super) fn restore_sight(
         if display && !map.terrain.is_valid_tile(x as u32, y as u32) {
             return Err("missing native alert terrain");
         }
-        let mut change = tile_sight::Change::player(true, true, player, Some(tile.as_handle()), at);
+        let mut change = tile_sight::Change::player(
+            true,
+            true,
+            Some(player),
+            Some(crate::ids::TileHandle::from_u64(tile.as_handle())),
+            at,
+        );
         while let Some((handle, recipient)) = change.restore_next(world) {
-            if let Some(images) = ShownTile::prepare(world, handle, recipient, (x.into(), y.into())) {
+            if let Some(images) = ShownTile::prepare(
+                world,
+                handle.raw_u64(),
+                crate::ids::PlayerHandle::opt_u64(recipient),
+                (x.into(), y.into()),
+            ) {
                 images.retire_native(world)?;
             }
         }

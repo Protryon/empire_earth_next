@@ -666,7 +666,7 @@ pub(crate) fn pl_gate_highlight(
 ) {
     ee_sim::units::ucb_gate::highlight_gate_walls(
         &mut ee_sim::units::ucb_gate::game::OwnedGate(owner),
-        r::player_at(sim_world, player as usize) as u64,
+        PlayerHandle::from_raw(r::player_at(sim_world, player as usize)),
         i64::from(wall_type),
         sim_world,
     )
@@ -679,7 +679,7 @@ pub(crate) fn pl_gate_unhighlight(
 ) {
     ee_sim::units::ucb_gate::clear_gate_highlights(
         &mut ee_sim::units::ucb_gate::game::OwnedGate(owner),
-        r::player_at(sim_world, player as usize) as u64,
+        PlayerHandle::from_raw(r::player_at(sim_world, player as usize)),
         i64::from(wall_type),
         sim_world,
     )

@@ -121,7 +121,8 @@ fn ints<const N: usize>(t: &[&str]) -> [i32; N] {
 #[test]
 fn mixers_equal_the_cpp() {
     let text = include_str!("golden_mixers.txt");
-    let golden: Vec<&str> = text.lines().collect();
+    // the C++ registered its shutdown itself; here the game's start-up does, so the mixers have no such call to compare
+    let golden: Vec<&str> = text.lines().filter(|&line| line != "register_shutdown").collect();
     let mut f = Fake::default();
     let mut scenarios = 0;
     for (i, line) in golden.iter().enumerate() {
@@ -137,7 +138,6 @@ fn mixers_equal_the_cpp() {
                 for k in 0..4 {
                     f.valid[k] = t[5 + k] == "1";
                 }
-                f.out.push_str("register_shutdown\n");
                 let r = mixers::initialize_mixers(&mut f);
                 writeln!(f.out, "< init {}", mixers::result_code(r)).unwrap();
                 dump(&mut f);
@@ -181,7 +181,7 @@ fn mixers_equal_the_cpp() {
     assert_eq!(scenarios, 60);
     let got: Vec<&str> = f.out.lines().collect();
     for (i, (w, g)) in golden.iter().zip(&got).enumerate() {
-        assert_eq!(w, g, "line {}", i + 1);
+        assert_eq!(w, g, "line {} without the register_shutdown lines", i + 1);
     }
     assert_eq!(golden.len(), got.len());
 }

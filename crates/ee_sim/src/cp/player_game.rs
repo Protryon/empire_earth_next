@@ -1588,7 +1588,7 @@ impl<'t> Update<'t> {
         };
         if self.start == ops::Start::Islands {
             if cheat(world, ops::CHEAT_REVEAL) {
-                crate::units::tile_sight_host::explore_unseen(world, player.raw_u64());
+                crate::units::tile_sight_host::explore_unseen(world, player);
             }
             let p = world.player_by_handle(player).expect("registered player");
             trace_start(world, &self.cp.ctx, p, scripts.catalog);

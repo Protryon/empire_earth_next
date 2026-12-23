@@ -577,7 +577,7 @@ mod live {
             let class =
                 rec::with_unit_and_class_in(owner, victim.key, |_, _, class| class.map(|k| k.as_handle()), sim_world);
             if let Some(Some(class)) = class {
-                uck_kinds::game::action_changed_in(owner, Some(class), cx.raw_u64(), sim_world);
+                uck_kinds::game::action_changed_in(owner, Some(class), Some(cx), sim_world);
             }
         }
 

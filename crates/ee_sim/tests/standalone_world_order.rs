@@ -44,8 +44,8 @@ fn session(ids: [u32; 2]) -> WorldStore {
     player.objects.mFirstUnit = UnitPtrHandle::from_raw(a as usize);
     player.objects.mLastUnit = UnitPtrHandle::from_raw(b as usize);
     world.set_player(slot, player);
-    placement::link_in(&mut world, a, placement::HEAD);
-    placement::link_in(&mut world, b, a as usize);
+    placement::link_in(&mut world, UnitHandle::from_u64(a).unwrap(), placement::HEAD);
+    placement::link_in(&mut world, UnitHandle::from_u64(b).unwrap(), a as usize);
     let mut map = Box::new(Map::new(1.));
     map.rts.mSize = 1;
     map.reserve_tiles(1);

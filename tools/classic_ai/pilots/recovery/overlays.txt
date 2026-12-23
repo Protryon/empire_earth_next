@@ -739,3 +739,39 @@ rallyhome rallysize +
 rallycount rallysize +
 rallyreach rallycount +
 steelguard gearline militia@47154a0c78 +rallysize +rallycount
+enemywatch - army@47154a0c78 +
+sightfight - army@47154a0c78 +
+sightboth sightfight +
+sightunitwatch enemywatch +
+seenguard steelguard +sightfight +sightboth
+fronttowerwatch - army@47154a0c78 +
+frontsolo - army@47154a0c78 +
+frontstrong frontsolo +
+frontshopwatch fronttowerwatch +
+frontbillwatch fronttowerwatch +
+frontgun - army@47154a0c78 +
+frontwary frontstrong +
+guardfront steelguard +frontsolo +frontstrong
+pushgunwatch - army@47154a0c78 +
+pushguns pushgunwatch +
+bladeguns steelguard +pushgunwatch +pushguns
+towertwo steelguard +
+towernone towertwo +
+guardcrew seenguard +
+guardshot guardcrew +
+spareguard - army@47154a0c78 +spareblade
+ironspare spareguard +
+bladealt steelguard +spareblade
+bladealtwatch steelguard +forcewatch
+sparesix spareguard +
+bladesix bladealt +sparesix
+seenspare seenguard +spareblade
+seensparewatch seenguard +forcewatch
+shadealt guardshot +spareblade
+coasthitwatch steelguard +
+coastboats steelguard +
+coastshot steelguard +
+coastguard coastshot +
+shoreline seenguard +
+shorelinewatch seenguard +coasthitwatch
+beachcrew guardshot +shoreline

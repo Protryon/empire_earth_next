@@ -58,7 +58,7 @@ impl GroupOrder {
                 GoalKind::AttackGround(g) if base.kind == GOAL_ATTACK_GROUND => Some((base, Plan::Ground(*g))),
                 GoalKind::AttackUnit(g) if base.kind == GOAL_ATTACK_UNIT && g.attacker.is_none() => {
                     let actor = *group.units.first().ok_or("empty group attack")?;
-                    Some((base, Plan::Attack(Attack::for_actor(w, ids, actor.raw_u64(), *g)?)))
+                    Some((base, Plan::Attack(Attack::for_actor(w, ids, Some(actor), *g)?)))
                 }
                 _ => return Err("unsupported group goal"),
             }
@@ -125,7 +125,7 @@ impl GroupOrder {
             Plan::Patrol(p) => GoalKind::Patrol(p.bind(w, ids, true)),
             Plan::Attack(a) => {
                 let actor = w.units().handle_of(ids.resolve(members[0]).unwrap()).unwrap();
-                let mut goal = a.bind(w, ids, actor, true);
+                let mut goal = a.bind(w, ids, crate::ids::UnitHandle::from_u64(actor), true);
                 goal.attacker = None;
                 GoalKind::AttackUnit(goal)
             }

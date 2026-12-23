@@ -110,7 +110,7 @@ impl Callback {
                         crate::unit_ids::EEUnitActionID::kActionOpen as i64,
                         sim_world,
                     );
-                    uck_kinds::game::current_action(owner, head.unit.raw_u64(), false, sim_world);
+                    uck_kinds::game::current_action(owner, Some(head.unit), false, sim_world);
                 }
                 Disable::Open(head)
             }
@@ -153,7 +153,7 @@ impl RestorePause {
                 #[cfg(test)]
                 owner.observe_phase(sim_world);
                 #[cfg(not(test))]
-                uck_kinds::game::action_changed_in(owner, class, UnitHandle::opt_u64(unit), sim_world);
+                uck_kinds::game::action_changed_in(owner, class, unit, sim_world);
                 #[cfg(test)]
                 let _ = (owner, class, unit);
                 Restore::Wonder

@@ -53,6 +53,26 @@ impl Replay {
     }
 }
 
+/// The recorder also gave the form an old group from 4 to 7. No control of the form is in one (`dbuicontrols`), and
+/// the original only ever set the groups 1 and 2. The form reads the old group just to turn it off, so a group it has
+/// takes the number's place in those two calls, and every call is still compared. The number of groups renamed.
+fn rename_unknown_groups(calls: &mut [Call]) -> usize {
+    let read = [Op::Field as i64, Field::EntityGroup as i64, 0];
+    let mut renamed = 0;
+    for at in 0..calls.len() {
+        let group = calls[at].head[3];
+        if calls[at].head[..3] != read || ControlGroup::from_number(group).is_some() {
+            continue;
+        }
+        assert!((4..=7).contains(&group), "group {group}");
+        assert_eq!(calls[at + 1].head[..3], [Op::EntityGroup as i64, group, 0], "the old group is turned off");
+        calls[at].head[3] = ControlGroup::Messages as i64;
+        calls[at + 1].head[1] = ControlGroup::Messages as i64;
+        renamed += 1;
+    }
+    renamed
+}
+
 impl Trace for Replay {
     fn op(&mut self, op: Op, a: i64, b: i64, io: &mut Io) -> i64 {
         let line = self.line;
@@ -227,7 +247,7 @@ const GOLDEN_MODES: &str = include_str!("../golden_main_form_modes.txt");
 fn golden_main_form_modes() {
     let world = &mut World::new();
     let mut kinds = std::collections::BTreeMap::new();
-    let (mut dropped, mut unknown_groups) = (0, 0);
+    let (mut dropped, mut unknown_groups, mut renamed) = (0, 0, 0);
     for (k, line) in GOLDEN_MODES.lines().enumerate() {
         let mut fields = line.split('|');
         let head: Vec<&str> = fields.next().unwrap().split(' ').collect();
@@ -238,13 +258,12 @@ fn golden_main_form_modes() {
             "K" => construct(&mut h, world),
             "E" => {
                 // The recording also sets groups that no control of the form is in.
-                let known = |group| ControlGroup::from_number(group).is_some();
-                let old = h.calls.iter().find(|call| call.head[..2] == [Op::Field as i64, Field::EntityGroup as i64]);
-                if !known(a) || !old.is_none_or(|call| known(call.head[3])) {
+                let Some(group) = ControlGroup::from_number(a) else {
                     unknown_groups += 1;
                     continue;
-                }
-                set_entity_group(&mut h, ControlGroup::from_number(a).unwrap(), world);
+                };
+                renamed += rename_unknown_groups(&mut h.calls);
+                set_entity_group(&mut h, group, world);
             }
             "U" => set_ui_state(&mut h, state_mode(a), world),
             "H" => {
@@ -267,7 +286,7 @@ fn golden_main_form_modes() {
         *kinds.entry(kind.to_string()).or_insert(0) += 1;
     }
     assert_eq!((dropped, kinds["H"]), (12, 47));
-    assert_eq!((unknown_groups, kinds["E"]), (30, 24));
+    assert_eq!((unknown_groups, kinds["E"], renamed), (26, 28, 4));
     for kind in ["K", "E", "U", "H", "B", "G", "W", "A", "F", "P"] {
         assert!(kinds.get(kind).copied().unwrap_or(0) >= 20, "{kinds:?}");
     }
@@ -295,13 +314,14 @@ const GOLDEN_MEMBERS: &str = include_str!("../golden_main_form_members.txt");
 fn golden_main_form_members() {
     let world = &mut World::new();
     let mut kinds = std::collections::BTreeMap::new();
+    let mut renamed = 0;
     for (k, line) in GOLDEN_MEMBERS.lines().enumerate() {
         let mut fields = line.split('|');
         let head: Vec<&str> = fields.next().unwrap().split(' ').collect();
         let (kind, a) = (head[0], head[1].parse::<i64>().unwrap());
         // The old media loader mirrored each epoch texture onto 23 toolkit bitmaps.
         // Check the retired writes against the original recording separately.
-        let (retired, calls): (Vec<_>, Vec<_>) = fields.map(parse).partition(|op| matches!(op.head[0], 130 | 141));
+        let (retired, mut calls): (Vec<_>, Vec<_>) = fields.map(parse).partition(|op| matches!(op.head[0], 130 | 141));
         // Opening the panel used to cache a toolkit background pointer.
         let retired: Vec<_> = retired.into_iter().filter(|op| op.head != [130, 0, 0, 0]).collect();
         if !retired.is_empty() {
@@ -309,6 +329,7 @@ fn golden_main_form_members() {
                 (103..=106).chain([100]).map(|id| [141, id, 8, 0]).chain((107..=124).map(|id| [141, id, 4, 0]));
             assert!(retired.into_iter().map(|op| op.head).eq(expected), "line {}", k + 1);
         }
+        renamed += rename_unknown_groups(&mut calls);
         let mut h = Replay { calls, at: 0, line: k + 1 };
         match kind {
             "a" => activate(&mut h, world),
@@ -332,6 +353,7 @@ fn golden_main_form_members() {
         assert_eq!(h.at, h.calls.len(), "line {}: calls missing", k + 1);
         *kinds.entry(kind.to_string()).or_insert(0) += 1;
     }
+    assert_eq!(renamed, 14);
     for kind in ["a", "d", "o", "c", "p", "m", "s", "h", "x", "t", "i", "q", "r", "u"] {
         assert!(kinds.get(kind).copied().unwrap_or(0) >= 20, "{kinds:?}");
     }

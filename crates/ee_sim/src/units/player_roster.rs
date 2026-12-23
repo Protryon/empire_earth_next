@@ -352,7 +352,7 @@ impl Action {
         }
         detach(w.units_mut(), unit);
         if w.units().get_by_handle(unit).unwrap().rts.mTileNode.is_some() {
-            super::placement::Change::Unlink.apply_in(w, unit.raw_u64());
+            super::placement::Change::Unlink.apply_in(w, Some(unit));
         }
         w.units_mut().get_by_handle_mut(unit).unwrap().rts.mIsValid = false;
         Self::Done
@@ -565,11 +565,11 @@ impl RosterWalk {
                 if sight {
                     game::sight_here_in(owner, unit, false, sim_world);
                 }
-                if let Some(class) = tiles::remove_from_tiles(owner, unit.raw_u64(), sim_world) {
+                if let Some(class) = tiles::remove_from_tiles(owner, Some(unit), sim_world) {
                     tiles::region_membership(
                         owner,
                         class,
-                        unit.raw_u64(),
+                        Some(unit),
                         crate::cp::influence::InfluenceChange::Remove,
                         sim_world,
                     );
@@ -1014,7 +1014,7 @@ mod tests {
         rts.mTileNode = crate::ids::TileNodeHandle::from_u64(id.to_raw());
         use crate::units::placement::{first_in, Change, HEAD};
         w.units_mut().get_mut(id).unwrap().tile_node = Some(Default::default());
-        Change::Link(HEAD).apply_in(&mut w, unit.raw_u64());
+        Change::Link(HEAD).apply_in(&mut w, Some(unit));
         assert_eq!(first_in(w.units()), unit.raw());
         assert_eq!(Invalidate(unit).advance(&mut w, None), Done);
         assert_eq!(first_in(w.units()), 0);

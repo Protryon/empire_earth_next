@@ -180,7 +180,7 @@ impl AfterMove {
             activate_on_entry(world, unit.raw_u64());
         }
         if self.resort {
-            super::placement::Change::Resort.apply_in(world, unit.raw_u64());
+            super::placement::Change::Resort.apply_in(world, Some(unit));
         }
     }
 }
@@ -216,7 +216,7 @@ impl MoveEdit {
                     None => return MoveStage::Done,
                     Some(false) => {
                         if after.resort {
-                            super::placement::Change::Resort.apply_in(world, unit.raw_u64());
+                            super::placement::Change::Resort.apply_in(world, Some(unit));
                         }
                         return MoveStage::Done;
                     }
@@ -388,7 +388,7 @@ impl super::step::UnitStep<'_> {
     /// Resolve the cue after effects have been delivered. Without a sound
     /// there is no further callback before resource and sight changes.
     pub(super) fn death_sound(&mut self) -> DeathPhase {
-        let link = super::audio::UnitCue::Death.handle(self.world, crate::ids::UnitHandle::opt_u64(self.handle));
+        let link = super::audio::UnitCue::Death.handle(self.world, self.handle);
         if link == 0 {
             DeathPhase::Ready { complex: false, sight: self.finish_death() }
         } else {
