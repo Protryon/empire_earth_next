@@ -1086,6 +1086,7 @@ fn a_mining_citizen_never_has_more_than_one_beam_and_leaves_none_behind() {
     use ee_sim::{
         game_ids::EEGraphicEffectID::kGraphicEffectSpaceCitizenMiningBeam,
         ids::ActionHandle,
+        tech_tree_ids::EETechTreeTechID,
         units::{
             cu_body,
             cu_body::game::Game,
@@ -1118,6 +1119,11 @@ fn a_mining_citizen_never_has_more_than_one_beam_and_leaves_none_behind() {
             store.shared().graphic_effects.replace((0..beam).map(|_| None).chain([Some(row)]).collect());
             let (worker, resource, goal) = store.update(|w| {
                 let tree = w.tech_mut().new_tree();
+                // The player asks the citizen's technology when a unit dies.
+                let first = w.tech_mut().prepare_epoch(tree, 0);
+                let node = w.tech_mut().prepare_node(first);
+                w.tech_mut().node_data_mut(node).unwrap().fields.mID = EETechTreeTechID::kTechCitizen as i32;
+                w.tech_mut().index_database_node(first, 0, node);
                 w.tech_mut().tree_mut(tree).unwrap().mCurrentEpoch = epoch;
                 w.player_mut(owner()).unwrap().objects.mTechnologies = Some(tree);
                 let mut ore = UnitClass::new();
@@ -1129,6 +1135,9 @@ fn a_mining_citizen_never_has_more_than_one_beam_and_leaves_none_behind() {
                 let resource = resource.as_handle();
                 let worker = w.units().get_by_saved(saved()).unwrap();
                 let found = (worker.as_handle(), resource, worker.complex.mActiveGoal.unwrap());
+                // No heal and no conversion, as a game's units start.
+                let effects = &mut w.units_mut().get_by_handle_mut(found.0).unwrap().complex;
+                (effects.mHealEffect.mValue, effects.mConversionEffect.mValue) = (u32::MAX, u32::MAX);
                 drop(w.take_outputs());
                 found
             });
@@ -1143,7 +1152,9 @@ fn a_mining_citizen_never_has_more_than_one_beam_and_leaves_none_behind() {
                                 let handle = reserved.expect("nobody can end a beam without a handle");
                                 assert!(beams.insert(handle.0));
                             }
-                            Output::DestroyEffect(handle) => assert!(beams.remove(&handle.0)),
+                            Output::DestroyEffect(handle) => {
+                                assert!(beams.remove(&handle.0), "{handle:?} is not one of {beams:?}")
+                            }
                             _ => {}
                         }
                     }
