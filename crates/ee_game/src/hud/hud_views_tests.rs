@@ -205,7 +205,12 @@ fn hud_reads_over_the_views() {
     assert_eq!(selection_read.player, Some(me_id));
     assert_eq!(selection_read.group, Some(group));
     assert_eq!(ee_sim::world::game_hooks::with_world(|world| selection_read.first_handle(world)), citizen_h);
-    assert_eq!(ee_sim::world::game_hooks::with_world(|w| local_player_id(&WorldScope::borrowed(w, None))), 1);
+    assert_eq!(
+        ee_sim::world::game_hooks::with_world(
+            |w| current(&WorldScope::borrowed(w, None)).map_or(0, |player| player.id())
+        ),
+        1
+    );
     assert_eq!(ee_sim::world::game_hooks::with_world(|sim_world| hot_key_group(u32::MAX, sim_world)), 0);
     assert_eq!(ee_sim::world::game_hooks::with_world(|sim_world| computer_player(1, sim_world)), None);
     assert_eq!(ee_sim::world::game_hooks::with_world(|sim_world| computer_player(u32::MAX, sim_world)), None);

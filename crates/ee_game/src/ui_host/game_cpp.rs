@@ -7,7 +7,6 @@ use crate::rts::mouse::PointerShape;
 use crate::ui_runtime::cpp_events::ScreenEvent;
 use core::fmt;
 use ee_base::fs::FileHandle;
-use ee_base::math::types::Ge2DPoint;
 use ee_base::plat_winit::GameWindow;
 
 use crate::input::hotkeyobj::HotKey;
@@ -500,13 +499,6 @@ impl ShimRet for HotKey {
     }
 }
 
-/// (none for 0, else the point (v, v))
-#[cfg(test)]
-impl ShimRet for Option<Ge2DPoint> {
-    fn from_fake(v: i64) -> Self {
-        (v != 0).then_some(Ge2DPoint { x: v as f32, y: v as f32 })
-    }
-}
 impl ShimRet for bool {
     fn from_fake(v: i64) -> Self {
         v != 0
@@ -1013,9 +1005,6 @@ shims! {
     @sim_world: &ee_sim::World; fn ghost_tile_y(rec: &FormCallHead, ghost: u32) -> i64 = uit_direct::ghost_tile_y;
     fn build_set_queued(rec: &FormCallHead, queued: bool) = uit_direct::build_set_queued;
     @sim_world: &mut ee_sim::World; fn build_at(rec: &FormCallHead, x: f32, y: f32) = ui14a_direct::build_at;
-    @sim_world: &ee_sim::World; fn hack_update(rec: &FormCallHead, x: f32, y: f32) = ui14a_direct::hack_update;
-    fn hack_point(rec: &FormCallHead, x: f32, y: f32) = ui14a_direct::hack_point;
-    @sim_world: &ee_sim::World; fn hack_place(rec: &FormCallHead, x: f32, y: f32) = ui14a_direct::hack_place;
     fn mf_mouse_x(rec: &FormCallHead) -> f32 = obj_direct::mf_mouse_x;
     fn mf_mouse_y(rec: &FormCallHead) -> f32 = obj_direct::mf_mouse_y;
     @sim_world: &ee_sim::World; fn cinematic_ending() -> bool = ui15a_direct::cinematic_ending;
@@ -1585,7 +1574,6 @@ shims! {
     @sim_world: &mut ee_sim::World; fn mf_chat_top(rec: &FormCallHead, value: i64) = ui14a_direct::mf_chat_top;
     @sim_world: &mut ee_sim::World; fn mf_hide_messages(rec: &FormCallHead) = ui14a_direct::mf_hide_messages;
     fn mf_create_group(rec: &FormCallHead, index: i64) = ui14a_direct::mf_create_group;
-    @sim_world: &ee_sim::World; fn mf_new_unit_hack(rec: &FormCallHead) = ui14a_direct::mf_new_unit_hack;
     @sim_world: &mut ee_sim::World; fn mf_wall_terminate(rec: &FormCallHead) = uit_direct::mf_wall_terminate;
     @sim_world: &mut ee_sim::World; fn mf_gate_terminate(rec: &FormCallHead) = uit_direct::mf_gate_terminate;
     @sim_world: &ee_sim::World; fn mf_node_load(rec: &mut FormCallHead, technology: i64) = ui14a_direct::mf_node_load;
@@ -1602,7 +1590,6 @@ shims! {
     @sim_world: &ee_sim::World; fn mf_user_paused() -> bool = uit_direct::mf_user_paused;
     fn mf_master_volume() = uit_sound::mf_master_volume;
     fn mf_mouse_position(x: f32, y: f32) = input_direct::mf_mouse_position;
-    fn mf_fill_hack(rec: &FormCallHead) = ui14a_direct::mf_fill_hack;
     @sim_world: &ee_sim::World; fn mf_has_techs() -> bool = tech_direct::mf_has_techs;
     @sim_world: &ee_sim::World; fn mf_text_epoch_title(rec: &mut FormCallHead) = ui14a_direct::mf_text_epoch_title;
     fn hud_send(message: &HudMessage) -> i64 = crate::hud::hud_sends::send;
@@ -1669,14 +1656,6 @@ shims! {
     @sim_world: &ee_sim::World; fn up_class_exists(unit_type: i64) -> bool = ui14a_direct::up_class_exists;
     @sim_world: &ee_sim::World; fn up_class_technology(unit_type: i64) -> i64 = ui14a_direct::up_class_technology;
     @sim_world: &ee_sim::World; fn up_node(technology: i64) -> usize = tech_direct::up_node;
-    // EEUIFMainGame.cpp's unit hack (unit_hack_calls.rs)
-    fn uh_control_value() -> i32 = input_direct::uh_control_value;
-    fn uh_send_place(unit_type: i32, x: f32, y: f32, flag: i32) = ui14a_direct::uh_send_place;
-    @sim_world: &ee_sim::World; fn uh_point(x: f32, y: f32) -> Option<Ge2DPoint> = ui15a_direct::uh_point;
-    @sim_world: &ee_sim::World; fn uh_tile(x: f32, y: f32) -> bool = ui14a_direct::uh_tile;
-    @sim_world: &ee_sim::World; fn uh_player_skipped(player: i32) -> bool = uit_world::uh_player_skipped;
-    fn uh_send_load(unit_type: i32) = ui14a_direct::uh_send_load;
-    fn uh_in_view(x: f32, y: f32) -> bool = obj_direct::uh_in_view;
     // EEUIFMainGame.cpp's cursor (cursor_calls.rs)
     fn cursor_on_map() -> bool = crate::iced_ui::cursor_on_map;
     @sim_world: &mut ee_sim::World; fn cur_pick(ctx: &mut CursorRead, flags: u32) = tk_direct::cur_pick;
@@ -1875,7 +1854,6 @@ shims! {
     fn mfb_poll_delete(form: usize) = ui14a_direct::mfb_poll_delete;
     fn mfb_build_dereference(form: usize) = obj_direct::mfb_build_dereference;
     fn mfb_calamity_dereference(form: usize) = obj_direct::mfb_calamity_dereference;
-    fn mfb_unit_hack_delete(form: usize) = ui14a_direct::mfb_unit_hack_delete;
     // the civilization manager's bodies (civ_manager_obj.rs, UI lane round 12)
     fn civm_file_open(file: FileHandle) -> ee_base::fs::Result<()> = civ_direct2::civm_file_open;
     fn civm_read_chunk(file: FileHandle) -> ee_base::fs::Result<()> = civ_direct2::civm_read_chunk;

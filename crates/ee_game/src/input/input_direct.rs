@@ -10,8 +10,7 @@ use ee_base::input::system;
 
 use crate::gamecpp::msg_direct;
 
-/// `kKeyControl`, `kKeyShift` (the either-side keys' scan codes).
-const KEY_CONTROL: u32 = 0xe0;
+/// `kKeyShift` (the either-side key's scan code).
 const KEY_SHIFT: u32 = 0xe1;
 
 /// The system keyboard's key (`None` for a code without one, or before initialization).
@@ -54,9 +53,6 @@ pub(crate) fn map_shift_value() -> i32 {
 
 pub(crate) fn map_modifiers(button: MouseButton) -> u32 {
     system::keyboard_modifiers() | u32::from(button.shifted_click())
-}
-pub(crate) fn uh_control_value() -> i32 {
-    key(KEY_CONTROL).map_or(0, Entity::value)
 }
 pub(crate) fn key_exists(code: u32) -> bool {
     key(code).is_some()

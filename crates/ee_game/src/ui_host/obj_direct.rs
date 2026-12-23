@@ -96,9 +96,6 @@ fn view_has(x: f32, y: f32) -> bool {
 pub(crate) fn view_contains(x: f32, y: f32) -> bool {
     view_has(x, y)
 }
-pub(crate) fn uh_in_view(x: f32, y: f32) -> bool {
-    view_has(x, y)
-}
 pub(crate) fn view_left() -> f32 {
     view_rect().left
 }

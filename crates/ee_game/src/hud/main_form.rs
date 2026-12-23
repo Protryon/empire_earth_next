@@ -370,10 +370,6 @@ pub(crate) trait FormHost {
 
     /// `CreateGroup(index)`.
     fn create_group(&mut self, index: i64);
-    /// `mUnitHack = new EEUIFMGUnitHack(form)`.
-    fn create_unit_hack(&mut self, world: &mut World);
-    /// `mUnitHack->FillComboBox()`.
-    fn fill_unit_hack(&mut self);
     /// `mPoll = new TMPoll(milliseconds, 0, false)`, then `mPoll->Start()`.
     fn start_poll(&mut self, milliseconds: u32);
     /// `gGameWindowWidth`, `gGameWindowHeight`.
@@ -501,6 +497,15 @@ pub enum Retired {
     GrabScroll,
     /// The cancel button's event on both releases.
     CancelEvent,
+    /// The unit hack: hidden lists of every class and player, from which a developer placed units.
+    CreateUnitHack,
+    FillUnitHack,
+    /// Its look at the mouse, before the controls.
+    UpdateUnitHack,
+    /// Its pick under a left press in the game's view, at the mouse.
+    PointUnitHack([f32; 2]),
+    /// Its unit placed on the release, at the mouse; whether that is in the game's view.
+    PlaceUnitHack([f32; 2], bool),
 }
 
 /// `UMCeil`: rounded to nearest (`lrintf`), then up when below the value.
@@ -976,7 +981,7 @@ pub(crate) fn hot_keys() -> Vec<FormHotKey> {
 }
 
 /// `EEUIFMainGame`'s constructor (0x262e73) after `UIForm`'s: the error lock, the flags, the six panel groups, the
-/// unit hack, the 200 ms poll, the mouse actions, the entity groups, every mode's mouse and keyboard test, the wheel
+/// 200 ms poll, the mouse actions, the entity groups, every mode's mouse and keyboard test, the wheel
 /// zoom and grab scroll, the hot keys. It reads no control (the form's controls are made after it).
 pub(crate) fn construct(h: &mut impl FormHost, world: &mut World) {
     #[cfg(test)]
@@ -991,7 +996,8 @@ pub(crate) fn construct(h: &mut impl FormHost, world: &mut World) {
     for index in 0..6 {
         h.create_group(index);
     }
-    h.create_unit_hack(world);
+    #[cfg(test)]
+    h.retired(Retired::CreateUnitHack);
     h.set_elapsed(0);
     h.start_poll(200);
     let [width, height] = h.game_size();
@@ -1224,7 +1230,7 @@ pub(crate) fn deactivate(h: &mut impl FormHost, world: &mut World) {
 }
 
 /// `EEUIFMainGame::Open` (0x266038): the sound's latency and volume, the mouse centred, the base's opening, an empty
-/// error log, the cancel button's event, the two blinkings, the unit hack's list, the main panel, the backgrounds'
+/// error log, the cancel button's event, the two blinkings, the main panel, the backgrounds'
 /// media, the mini map, entity groups 1 and 3, the epoch's title, the unit panel's background, the graphics posted
 /// and faded in, the main form's unit panels off.
 pub(crate) fn open(h: &mut impl FormHost, world: &mut World) {
@@ -1245,7 +1251,8 @@ pub(crate) fn open(h: &mut impl FormHost, world: &mut World) {
     h.blink_civ_builder_button(button, world);
     let info = h.info_blinking();
     h.blink_briefing(info);
-    h.fill_unit_hack();
+    #[cfg(test)]
+    h.retired(Retired::FillUnitHack);
     h.open_main_group(world);
     update_background_media(h, false, world);
     h.set_shown(EE_SCREENS_MF_CTL_MINI_MAP, true);
