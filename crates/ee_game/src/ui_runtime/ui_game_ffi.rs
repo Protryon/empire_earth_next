@@ -80,6 +80,11 @@ impl LoopHost for GameHost<'_, Ffi> {
     fn headless(&mut self) -> bool {
         self.c.ug_sim_run()
     }
+    fn wait_signal(&mut self) {
+        // The lobby needs its rounds. In a game nobody watches, each round only takes the World from the simulation.
+        let limit = if crate::lobby::shell::driving() { 20 } else { 100 };
+        self.ui.posts.wait(std::time::Duration::from_millis(limit));
+    }
     fn receive(&mut self) -> Option<UiSignal> {
         self.ui.posts.next()
     }

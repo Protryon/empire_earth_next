@@ -23,6 +23,8 @@ pub enum ProblemCode {
     GameFull,
     GameStarted,
     IdentityMismatch,
+    // The build and the data are the host's, the mods are not.
+    ModsMismatch,
     NotReady,
     FilesMissing,
     TooLarge,
@@ -38,7 +40,7 @@ pub enum ProblemCode {
 
 impl ProblemCode {
     /// Every code, in the spec's order.
-    pub const ALL: [ProblemCode; 22] = [
+    pub const ALL: [ProblemCode; 23] = [
         Self::BadCredentials,
         Self::NameTaken,
         Self::EmailTaken,
@@ -53,6 +55,7 @@ impl ProblemCode {
         Self::GameFull,
         Self::GameStarted,
         Self::IdentityMismatch,
+        Self::ModsMismatch,
         Self::NotReady,
         Self::FilesMissing,
         Self::TooLarge,
@@ -67,7 +70,7 @@ impl ProblemCode {
     pub fn status(self) -> u16 {
         match self {
             Self::BadCredentials | Self::Unauthorized => 401,
-            Self::Forbidden | Self::WrongPassword | Self::Banned | Self::IdentityMismatch => 403,
+            Self::Forbidden | Self::WrongPassword | Self::Banned | Self::IdentityMismatch | Self::ModsMismatch => 403,
             Self::NotFound => 404,
             Self::NameTaken
             | Self::EmailTaken
@@ -101,6 +104,7 @@ impl ProblemCode {
             Self::GameFull => "game_full",
             Self::GameStarted => "game_started",
             Self::IdentityMismatch => "identity_mismatch",
+            Self::ModsMismatch => "mods_mismatch",
             Self::NotReady => "not_ready",
             Self::FilesMissing => "files_missing",
             Self::TooLarge => "too_large",
@@ -129,6 +133,7 @@ impl ProblemCode {
             Self::GameFull => "The game is full",
             Self::GameStarted => "The game has started",
             Self::IdentityMismatch => "The build or the data differ from the host's",
+            Self::ModsMismatch => "The mods differ from the host's",
             Self::NotReady => "Not every player is ready",
             Self::FilesMissing => "A player lacks the game's files",
             Self::TooLarge => "Too large",

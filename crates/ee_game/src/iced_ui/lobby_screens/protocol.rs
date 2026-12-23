@@ -468,10 +468,10 @@ impl<B: LobbyBackend> ProtocolLobby<B> {
     fn join_game(&mut self, number: u32) {
         let Some(id) = self.games.id(number).cloned() else { return };
         let Some(game) = self.state().games.iter().find(|g| g.id == id) else { return };
-        // the build and data must match the host's: the server would refuse, so say why before asking
+        // the build, data and mods must match the host's: the server would refuse, so say why before asking
         if let (Some(mine), Some(theirs)) = (&self.state().identity, &game.identity) {
-            if mine != theirs {
-                return self.show_problem(ProblemCode::IdentityMismatch);
+            if let Some(code) = mine.refusal(theirs) {
+                return self.show_problem(code);
             }
         }
         if game.password_protected {
