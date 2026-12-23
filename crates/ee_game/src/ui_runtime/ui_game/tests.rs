@@ -118,6 +118,7 @@ trait Record {
     fn handled(&mut self, signal: u32) {
         self.ask(Op::Handle, &[signal.into()]);
     }
+    fn pumped(&mut self) {}
     fn only_gaia(&mut self, world: &mut World) -> bool;
     fn reset_physics(&mut self, _: &mut World) {
         self.ask(Op::PhysicsInit, &[1]);
@@ -424,6 +425,9 @@ impl<R: Record> LoopHost for R {
     fn receive(&mut self) -> Option<UiSignal> {
         self.next_signal()
     }
+    fn pump_window(&mut self) {
+        self.pumped();
+    }
     fn begin_message(&mut self) {}
     fn take_capture(&mut self, capture: usize, plain: bool, _: &mut ReleasedWorld<'_>) {
         self.ask(Op::TakeCapture, &[capture as i64, i64::from(plain)]);
@@ -466,11 +470,13 @@ struct Log<F: FnMut(Op) -> i64> {
     ops: Vec<(Op, i64, i64)>,
     queue: std::collections::VecDeque<UiSignal>,
     answer: F,
+    /// The window events handled, each as the number of calls before it.
+    pumps: Vec<usize>,
 }
 
 impl<F: FnMut(Op) -> i64> Log<F> {
     fn new(answer: F) -> Self {
-        Self { ops: Vec::new(), queue: Default::default(), answer }
+        Self { ops: Vec::new(), queue: Default::default(), answer, pumps: Vec::new() }
     }
     fn has(&self, op: Op) -> bool {
         self.ops.iter().any(|o| o.0 == op)
@@ -489,6 +495,9 @@ impl<F: FnMut(Op) -> i64> Record for Log<F> {
     fn next_signal(&mut self) -> Option<UiSignal> {
         self.ops.push((Op::Receive, 0, 0));
         self.queue.pop_front()
+    }
+    fn pumped(&mut self) {
+        self.pumps.push(self.ops.len());
     }
     fn only_gaia(&mut self, world: &mut World) -> bool {
         world.stats_history.records.len() == 1
@@ -518,6 +527,11 @@ fn run_handles_the_queue_then_quits() {
     assert_eq!(handled, [&(Op::Handle, 7, 0), &(Op::Handle, 9, 0)]);
     let camera = h.ops.iter().find(|o| o.0 == Op::UpdateCamera).unwrap();
     assert_eq!(f32::from_bits(camera.1 as u32), 0.25);
+    // Every pass handles one window event, after the receipt that found the queue empty: the menus live from it.
+    let passes = h.ops.iter().filter(|o| o.0 == Op::Updating).count();
+    assert!(passes > 0);
+    assert_eq!(h.pumps.len(), passes);
+    assert!(h.pumps.iter().all(|&at| h.ops[at - 1].0 == Op::Receive));
 }
 
 /// An invalid header: only the message, then the file deleted.
