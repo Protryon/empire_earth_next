@@ -510,7 +510,7 @@ fn map_with(world: &mut crate::World, ids: &[u32], terrain: &[i32; 4]) -> Option
     for &id in ids {
         map.tile_by_grid_index_mut(1).unwrap().add_unit_raw(restored_unit(world, id).unwrap());
     }
-    let map = MapHandle::from_u64(world.install_map(Box::new(map)));
+    let map = Some(world.install_map(Box::new(map)));
     restore_terrain(world, map, terrain);
     map
 }
@@ -757,7 +757,7 @@ fn tile_order_and_terrain_use_the_saved_grid_even_with_a_newer_map_installed() {
     let table = map.unit_regions_mut().unwrap();
     table.add(0, 0, Some(first));
     table.add(0, 0, Some(second));
-    let saved = MapHandle::from_u64(world.install_map(Box::new(map)));
+    let saved = Some(world.install_map(Box::new(map)));
     let other = world.install_map(Box::new(Map::new(1.0)));
     restore_terrain(&mut world, saved, &[3, 3, 7, 4]);
     assert_eq!(terrain_runs(&world, saved), (2, vec![(2, 3), (1, -1), (1, 4)]));

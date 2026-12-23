@@ -1310,7 +1310,7 @@ fn headerless_wall_reads_the_diagonal_slope_from_the_installed_mesh() {
     }
     map.terrain.set_z(16, 16, 1.);
     map.terrain.set_z(16, 17, 1.);
-    let handle = MapHandle::from_u64(world.install_map(map));
+    let handle = Some(world.install_map(map));
     let tiles = [[15, 15], [16, 16], [17, 17]];
     assert_eq!(crate::units::uu_cases::View(&world).map_handle(), None);
     world.set_standalone_rate(2, 1.);
@@ -1347,7 +1347,7 @@ fn placement_walk_retains_stale_slots_and_distinguishes_installed_from_published
     for unit in [first, UnitHandle::fixture(0x77), UnitHandle::fixture(usize::MAX), second] {
         tile.add_unit_raw(unit);
     }
-    let map = MapHandle::from_u64(w.install_map(map));
+    let map = Some(w.install_map(map));
     assert_eq!(crate::units::uu_cases::View(&w).map_handle(), None);
     assert_eq!(crate::units::uu_cases::View(&w).occupants(map, [4, 5]), [Some(second), None, None, Some(first)]);
     assert!(crate::units::uu_cases::View(&w).occupants(map, [-1, 5]).is_empty());

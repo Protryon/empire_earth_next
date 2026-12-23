@@ -1397,7 +1397,7 @@ mod tests {
         map.reset_grid(4);
         let (i, _) = map.take_next_tile(1.0).unwrap();
         map.set_grid_slot(1, 1, Some(i));
-        let installed = MapHandle::from_u64(arena.install_map(map));
+        let installed = Some(arena.install_map(map));
         let owner: &dyn GameWorld = &TestOwner(std::sync::Mutex::new(arena));
         let mut host = PassHost {
             world: World { owner, game: &TestGame { hostile: false }, players: &[], map: installed },
@@ -1471,12 +1471,11 @@ mod tests {
             map.set_grid_slot(x, 1, Some(i));
         }
         map.tile_mut(3, 1).unwrap().set_terrain_type(TERRAIN_CLIFF);
-        let handle = world.install_map(map) as usize;
+        let handle = world.install_map(map).raw();
         let mut line = WallLine { tiles: vec![[0, 1], [1, 1], [2, 1], [3, 1], [4, 1]], ..Default::default() };
         let class = crate::ids::ClassId::new(1);
         let original = world.unit_classes_mut().insert(class, crate::world::UnitClass::new());
-        let (tile, corner, profile) =
-            line.next_piece(&world, world.map_by_handle(handle as u64).unwrap(), None, 1).unwrap();
+        let (tile, corner, profile) = line.next_piece(&world, world.map_by_handle(handle).unwrap(), None, 1).unwrap();
         assert_eq!((tile, corner, profile.handle), ([1, 1], 0, Some(original)));
         assert_eq!(line.tiles, [[1, 1], [2, 1]]);
         world.map_mut().unwrap().tile_mut(2, 1).unwrap().add_unit_raw(crate::ids::UnitHandle::fixture(913));

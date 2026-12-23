@@ -12,7 +12,7 @@
 //! data (the personality, the cheats, the behaviour table) are host ops. Area queries run on the borrowed world.
 #![allow(clippy::missing_safety_doc)]
 
-use crate::ids::{PlayerHandle, UnitHandle};
+use crate::ids::{MapHandle, PlayerHandle, UnitHandle};
 use std::ffi::{c_int, CStr};
 
 use super::*;
@@ -1643,10 +1643,10 @@ fn push_tiles(l: LuaCtx<'_>, s: StateRef) {
 
 /// A published null map during loading is authoritative. Lua options can
 /// reenter before a scan, so validate the current map at the point of use.
-fn order_map_in(world: &crate::World, input: BindingWorld<'_>, standalone: bool) -> Option<u64> {
+fn order_map_in(world: &crate::World, input: BindingWorld<'_>, standalone: bool) -> Option<MapHandle> {
     match input.view(world) {
         Some(view) => view.map_handle(),
-        None if standalone => Some(crate::units::rec::MapSource::Order.select(world)?.as_handle()),
+        None if standalone => crate::units::rec::MapSource::Order.select(world)?.key(),
         None => None,
     }
 }
@@ -2050,7 +2050,7 @@ pub(super) fn lua_wall_route_result(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i
 /// `ai.wall_path`'s search: the own unit's FindPath inside the box of the two tiles (kind 1, 0x32 revs, the wall
 /// pather; its PMRQ record) into `s.tiles` -> its length.
 #[cfg(not(test))]
-fn wall_path_tiles(s: StateRef, unit: UnitHandle, map: u64, ends: [[i32; 2]; 2]) -> i64 {
+fn wall_path_tiles(s: StateRef, unit: UnitHandle, map: MapHandle, ends: [[i32; 2]; 2]) -> i64 {
     use crate::astar::modifier_obj::TilePlan;
     let (from, to) = ((ends[0][0] as i32, ends[0][1] as i32), (ends[1][0] as i32, ends[1][1] as i32));
     // `EEAIAStarBounds::Set(from)` then `Extend(to)`
@@ -2064,7 +2064,7 @@ fn wall_path_tiles(s: StateRef, unit: UnitHandle, map: u64, ends: [[i32; 2]; 2])
         crate::astar::pm_entry::find_path(
             s.command().state().owner,
             Some(unit),
-            crate::ids::MapHandle::from_u64(map),
+            Some(map),
             from,
             to,
             window,
@@ -2084,7 +2084,7 @@ fn wall_path_tiles(s: StateRef, unit: UnitHandle, map: u64, ends: [[i32; 2]; 2])
 }
 
 #[cfg(test)]
-fn wall_path_tiles(s: StateRef, _unit: UnitHandle, _map: u64, _ends: [[i32; 2]; 2]) -> i64 {
+fn wall_path_tiles(s: StateRef, _unit: UnitHandle, _map: MapHandle, _ends: [[i32; 2]; 2]) -> i64 {
     s.with_mut(|st| {
         st.used = true;
         st.tiles.clear();

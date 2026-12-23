@@ -782,7 +782,7 @@ fn movement_grid(world: &mut crate::World, size: usize) -> u64 {
             map.set_grid_slot(x, y, Some(id));
         }
     }
-    MapHandle::from_u64(world.install_map(map))
+    Some(world.install_map(map))
 }
 
 #[test]
@@ -3423,7 +3423,7 @@ fn alternate_map_endpoints_use_the_owning_world_and_the_requested_mesh() {
         let mut alternate = Box::new(crate::world::Map::new(1.0));
         alternate.terrain.create_flat_mesh(6, 6);
         let expected = tiles.map(|p| alternate.terrain.closest_tile_to_point(crate::astar::pm_apply::tile_center(p)));
-        let editor = MapHandle::from_u64(world.install_map(alternate));
+        let editor = Some(world.install_map(alternate));
         let mut current = Box::new(crate::world::Map::new(1.0));
         current.terrain.create_flat_mesh(12, 12);
         world.install_map(current);
@@ -3440,7 +3440,7 @@ fn alternate_map_endpoints_use_the_owning_world_and_the_requested_mesh() {
 #[should_panic(expected = "path map does not belong to this session")]
 fn foreign_map_is_rejected_without_dereferencing_its_handle() {
     let mut other = crate::World::new();
-    let foreign = MapHandle::from_u64(other.install_map(Box::new(crate::world::Map::new(1.0))));
+    let foreign = Some(other.install_map(Box::new(crate::world::Map::new(1.0))));
     Endpoints::read(&crate::World::new(), foreign, [(0, 0); 2]);
 }
 
@@ -3698,7 +3698,7 @@ fn request_endpoints_resolve_the_current_map_before_clamping() {
         let (idx, _) = map.take_next_tile(2.5).unwrap();
         map.set_grid_slot(x as usize, y as usize, Some(idx));
     }
-    let handle = MapHandle::from_u64(owner.update(|world| world.install_map(map)));
+    let handle = Some(owner.update(|world| world.install_map(map)));
     assert_eq!(owner.inspect(|world| Endpoints::read(world, None, tiles)), Endpoints { map: handle, tiles });
     assert_eq!(owner.inspect(|world| Endpoints::read(world, handle, tiles)), Endpoints { map: handle, tiles });
     let origin = PathOrigin::Explicit { from: tiles[0], to: tiles[1], graph: true };

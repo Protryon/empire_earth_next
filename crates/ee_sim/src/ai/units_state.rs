@@ -18,7 +18,7 @@ use std::ffi::CString;
 use crate::ai::units_lua::EeAiUnitsSortEntry;
 use crate::ai::units_save::{self, EeAiUnitsEvent, EeAiUnitsLimits, EeAiUnitsMark, EeAiUnitsRemembered, UnitsSave};
 use crate::cp::Selection;
-use crate::ids::{PathRequestId, UnitHandle};
+use crate::ids::{MapHandle, PathRequestId, UnitHandle};
 use crate::units::player::PlayerMutation;
 
 pub const EV_ATTACKED: i32 = 1;
@@ -455,7 +455,7 @@ pub(super) struct BindingEntry<'a> {
 
 pub(super) enum BindingInput<'a> {
     Open,
-    InstalledOrderMap(&'a mut Option<u64>),
+    InstalledOrderMap(&'a mut Option<MapHandle>),
     Call,
     DirectCommand { admitted: bool },
     Reflex(&'a mut [bool; 4]),
@@ -472,7 +472,7 @@ impl PlayerMutation for BindingEntry<'_> {
         let n = match self.input {
             BindingInput::Open => return (key, 0),
             BindingInput::InstalledOrderMap(out) => {
-                *out = crate::units::rec::MapSource::Order.select(w).map(|map| map.as_handle());
+                *out = crate::units::rec::MapSource::Order.select(w).and_then(|map| map.key());
                 return (key, 0);
             }
             BindingInput::Call => 0,
@@ -1532,7 +1532,7 @@ mod tests {
             )
             .unwrap(),
         );
-        let mut map = Some(0);
+        let mut map = Some(MapHandle::fixture(1));
         let (key, _) = BindingEntry { player, input: BindingInput::InstalledOrderMap(&mut map) }.apply_in(&mut world);
         assert_eq!(map, None);
         world.set_standalone_rate(1, 1.);

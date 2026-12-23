@@ -125,7 +125,7 @@ impl Session {
             let mut map = Self::sight_map();
             // The diamond must contain every corner of the volcano footprint.
             map.terrain.create_flat_mesh(7, 7);
-            header.rts.mMap = world.install_map(map) as usize;
+            header.rts.mMap = world.install_map(map).raw();
             spell.mUnitClassIndex = 99; // Absent unless the fixture installs a disaster class.
             spell.mLifeTime = 10.;
             spell.mTickTime = 5000;
@@ -162,7 +162,7 @@ impl Session {
             spell.mLifeTime = 10.;
             spell.mSightBonus = 3.;
             player.rts.mSaveVisMap = true;
-            header.rts.mMap = world.install_map(Self::sight_map()) as usize;
+            header.rts.mMap = world.install_map(Self::sight_map()).raw();
         }
         if matches!(kind, TELEPORT | TIME_WARP) {
             use ee_sim::world::group::{Group, GroupKind};
@@ -177,7 +177,7 @@ impl Session {
             player.objects.mSelectedGroup = selection();
             player.group_lists = Some(Default::default());
             player.lists = Some(Box::default());
-            header.rts.mMap = world.install_map(Self::sight_map()) as usize;
+            header.rts.mMap = world.install_map(Self::sight_map()).raw();
         }
         if kind == TIME_WARP {
             spell.mLifeTime = 14.;

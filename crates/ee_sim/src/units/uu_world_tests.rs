@@ -641,7 +641,7 @@ fn footprint_map() -> Box<crate::world::Map> {
 fn footprint_holders_follow_only_installed_tiles_and_yield_at_the_last_release() {
     use crate::units::step::UnitStep;
     let mut world = crate::World::new();
-    let map = MapHandle::from_u64(world.install_map(footprint_map()));
+    let map = Some(world.install_map(footprint_map()));
     let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
     let mut tiles = footprint_order([0, 0], 3);
     assert!(link_footprint(UnitStep::for_tick(&mut world, unit), map, &mut tiles, true).is_none());

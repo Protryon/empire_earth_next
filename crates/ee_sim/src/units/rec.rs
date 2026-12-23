@@ -397,11 +397,11 @@ mod terrain_tests {
         assert_eq!(crate::units::player_units::Roster::Slot(1).resolve(&world), 0);
         assert!(super::order_map(&world).is_none());
         world.set_standalone_rate(2, 1.);
-        assert_eq!(MapSource::Order.select(&world).unwrap().as_handle(), map);
+        assert_eq!(MapSource::Order.select(&world).unwrap().key(), Some(map));
         assert_eq!(super::order_player(&world, 1).unwrap().key(), handle);
         assert_eq!(crate::units::player_units::Roster::Slot(1).resolve_key(&world), Some(handle));
         assert_eq!(crate::units::player_units::Roster::Slot(usize::MAX).resolve(&world), 0);
-        assert_eq!(super::order_map(&world).unwrap().handle(), map);
+        assert_eq!(super::order_map(&world).unwrap().as_map().key(), Some(map));
         assert!(MapSource::Published.select(&world).is_none());
         let header = FakeWorld::default();
         GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
@@ -487,7 +487,7 @@ mod terrain_tests {
         b.update(|world| world.set_standalone_rate(10, 1.));
         assert_eq!(a.inspect(|w| order.unit_handles_in(w)), Some(vec![UnitHandle::from_u64(occupant)]));
         assert_eq!(b.inspect(|w| order.unit_handles_in(w)), Some(vec![]));
-        let source = MapSource::Installed(MapHandle::from_u64(map));
+        let source = MapSource::Installed(Some(map));
         assert!(source.read(b, |_, _| (), sim_world).is_none());
         assert!(b.update(|w| source.select_mut(w).is_none()));
         a.update(|w| source.select_mut(w).unwrap().tile_mut(0, 0).unwrap().set_height(4.0));
@@ -502,14 +502,14 @@ mod terrain_tests {
     fn selection_publication_targets_the_drawn_map_but_clears_the_active_map_once() {
         use crate::world::map_fields::EeMapTileRun;
         let mut w = crate::World::new();
-        let first = MapHandle::from_u64(w.install_map(Box::new(crate::world::Map::new(1.0))));
+        let first = Some(w.install_map(Box::new(crate::world::Map::new(1.0))));
         let second = w.install_map(Box::new(crate::world::Map::new(2.0)));
         let run = EeMapTileRun::default();
         w.map_mut().unwrap().tile_runs.push(run);
         MapWrite::ShowOutlines(first).target(&mut w).unwrap().tile_runs.push(run);
         assert_eq!(w.map_by_handle(first).unwrap().tile_runs, [run]);
         let clear = MapWrite::ClearOutlines.target(&mut w).unwrap();
-        assert_eq!(clear.as_handle(), second);
+        assert_eq!(clear.key(), Some(second));
         clear.tile_runs.clear();
         assert!(MapWrite::ClearOutlines.target(&mut w).is_none());
         assert_eq!(w.map_by_handle(first).unwrap().tile_runs, [run]);
@@ -550,7 +550,7 @@ mod terrain_tests {
     #[test]
     fn editor_and_test_maps_keep_independent_terrain_handles() {
         let mut w = crate::World::new();
-        let first = MapHandle::from_u64(w.install_map(Box::new(crate::world::Map::new(1.0))));
+        let first = Some(w.install_map(Box::new(crate::world::Map::new(1.0))));
         let editor = w.map_by_handle_mut(first).unwrap();
         editor.reserve_tiles(1);
         let (_, tile) = editor.take_next_tile(0.0).unwrap();
@@ -560,7 +560,7 @@ mod terrain_tests {
         assert!(MapSource::order_terrain(None).select(&w).is_none());
         let named = MapSource::order_terrain(first);
         assert_eq!(named.select(&w).unwrap().key(), first);
-        assert_eq!(MapSource::Active(None).select(&w).unwrap().as_handle(), second);
+        assert_eq!(MapSource::Active(None).select(&w).unwrap().key(), Some(second));
         assert!(MapSource::Active(first).select(&w).is_none());
         let by_tile = MapSource::ContainingTile(TileHandle::from_u64(tile));
         assert_eq!(by_tile.select(&w).unwrap().key(), first);

@@ -361,7 +361,7 @@ fn a_player_replaced_by_a_load_finds_its_images_on_its_own_map() {
     };
     let old = map(Some(image));
     let loaded = map(None);
-    world.rts_record.mMap = old as usize;
+    world.rts_record.mMap = old.raw();
     world.set_standalone_rate(20, 1.);
     world.doppelganger_mut(image).unwrap().base.mPlayer = crate::units::obj_fields::ImageLink::Live(player);
     let _ = crate::units::ffi::set_clearing_in(&mut world, true);
@@ -370,7 +370,7 @@ fn a_player_replaced_by_a_load_finds_its_images_on_its_own_map() {
     assert!(world.remove_map(old).is_some());
     assert!(world.map().is_none(), "nothing of the outgoing game touches the loaded map");
     let _ = crate::units::ffi::set_clearing_in(&mut world, false);
-    assert_eq!(world.map().unwrap().as_handle(), loaded);
+    assert_eq!(world.map().unwrap().key(), Some(loaded));
 }
 
 #[test]

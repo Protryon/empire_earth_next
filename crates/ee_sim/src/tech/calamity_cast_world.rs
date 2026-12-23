@@ -605,7 +605,7 @@ mod tests {
         let map = world.install_map(Box::new(Map::new(1.0)));
         let host = Cast::read(&world, class, Some(h), Some(h), false);
         let other_cast = Cast::read(&other, class, None, None, false);
-        assert_eq!(host.world.map().map(Map::as_handle), Some(map));
+        assert_eq!(host.world.map().and_then(Map::key), Some(map));
         assert!(other_cast.world.map().is_none());
         assert_eq!(host.ids, [43, 43]);
         assert_eq!(host.power, 48);

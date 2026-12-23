@@ -154,7 +154,7 @@ fn observation_uses_the_complex_owner_and_the_simple_units_footprint() {
         }
     }
     let mut header = Box::new(FakeWorld::default());
-    header.rts.mMap = w.name_map(&mut map) as usize;
+    header.rts.mMap = w.name_map(&mut map).raw();
     w.install_map(map);
     // A standalone unit can expose the same tile without an RTS header.
     // Its simple image must sample the installed mesh at the centre.

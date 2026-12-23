@@ -21,7 +21,7 @@ impl NativeSetup {
             for (base, _) in &state.staged.units {
                 let unit = world.units().get_by_saved(base.id).and_then(|unit| unit.key());
                 let unit = unit.ok_or("missing native placement unit")?;
-                let linked = player_units::update_tile_in(world, unit, MapHandle::opt_u64(map));
+                let linked = player_units::update_tile_in(world, unit, map);
                 let row = world.units().get_by_handle(unit).ok_or("stale native placement unit")?;
                 if !row.rts.mIsValid || row.rts.mTile.is_none() {
                     continue;

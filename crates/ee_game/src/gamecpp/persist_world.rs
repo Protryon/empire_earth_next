@@ -834,7 +834,7 @@ mod tests {
             let (i, _) = m.take_next_tile(0.0).unwrap();
             m.set_grid_slot(0, 0, Some(i));
             m.tile_by_grid_index_mut(0).unwrap().set_terrain_type(9);
-            MapHandle::from_u64(world.install_map(m))
+            Some(world.install_map(m))
         };
         let staged = map();
         let other = map();

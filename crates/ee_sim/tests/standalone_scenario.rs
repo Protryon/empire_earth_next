@@ -313,7 +313,7 @@ fn first_tick_restores_the_destination_map_and_discard_is_session_local() {
         map.reset_grid(1);
         let (index, _) = map.take_next_tile(0.).unwrap();
         map.set_grid_slot(0, 0, Some(index));
-        let handle = MapHandle::from_u64(world.install_map(map));
+        let handle = Some(world.install_map(map));
         restore_terrain(world, handle, &[initial]);
         handle
     }

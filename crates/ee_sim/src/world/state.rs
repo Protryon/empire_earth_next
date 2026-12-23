@@ -900,15 +900,15 @@ impl World {
 
     /// Give `map` and its tiles the handles they will have in this world, for a header that names the map before it is
     /// installed.
-    pub fn name_map(&mut self, map: &mut Map) -> u64 {
+    pub fn name_map(&mut self, map: &mut Map) -> MapHandle {
         let key = self.map_keys.admit(map.key(), |key| self.maps.iter().any(|m| m.key() == Some(key)));
         map.set_key(key);
-        map.as_handle()
+        key
     }
 
     /// Installs an owned [`Map`] in this world, returning its handle. The maps installed before
     /// it stay alive (their owners still hold their handles) until each is removed.
-    pub fn install_map(&mut self, mut map: Box<Map>) -> u64 {
+    pub fn install_map(&mut self, mut map: Box<Map>) -> MapHandle {
         // Only the active map receives unit movement deltas.
         if let Some(previous) = self.maps.last_mut() {
             previous.standalone_influence = None;
@@ -1196,8 +1196,8 @@ mod tests {
     fn a_clear_sets_only_the_later_maps_aside_and_keeps_their_order() {
         let mut world = World::new();
         let [editor, test, loaded] = [0; 3].map(|_| world.install_map(Box::new(Map::new(1.0))));
-        let maps = |world: &World| world.maps.iter().map(|m| m.as_handle()).collect::<Vec<_>>();
-        world.rts_record.mMap = test as usize;
+        let maps = |world: &World| world.maps.iter().filter_map(|m| m.key()).collect::<Vec<_>>();
+        world.rts_record.mMap = test.raw();
         world.set_aside_incoming_maps(true);
         assert_eq!(maps(&world), [editor, test]);
         // The current map can outlive the clear: the newest map is active again, as before.
@@ -1215,10 +1215,10 @@ mod tests {
         let map = world.install_map(Box::new(Map::new(1.0)));
         let other = world.install_map(Box::new(Map::new(1.0)));
         assert!(world.remove_map(other).is_some());
-        for current in [0, other as usize] {
+        for current in [0, other.raw()] {
             world.rts_record.mMap = current;
             world.set_aside_incoming_maps(true);
-            assert_eq!(world.map().map(|m| m.as_handle()), Some(map));
+            assert_eq!(world.map().and_then(Map::key), Some(map));
             world.set_aside_incoming_maps(false);
             assert_eq!(world.maps.len(), 1);
         }
@@ -1244,12 +1244,12 @@ mod tests {
         let mut w = World::new();
         let a = w.install_map(Box::new(Map::new(1.0)));
         let b = w.install_map(Box::new(Map::new(2.0)));
-        assert_eq!(w.map().map(Map::as_handle), Some(b), "the last installed is the active one");
+        assert_eq!(w.map().and_then(Map::key), Some(b), "the last installed is the active one");
         // the older map is still alive: removing it by its handle leaves the active one
-        assert_eq!(w.remove_map(a).map(|m| m.as_handle()), Some(a));
-        assert_eq!(w.map().map(Map::as_handle), Some(b));
+        assert_eq!(w.remove_map(a).and_then(|m| m.key()), Some(a));
+        assert_eq!(w.map().and_then(Map::key), Some(b));
         assert!(w.remove_map(a).is_none(), "not twice");
-        assert_eq!(w.remove_map(b).map(|m| m.as_handle()), Some(b));
+        assert_eq!(w.remove_map(b).and_then(|m| m.key()), Some(b));
         assert!(w.map().is_none());
     }
 

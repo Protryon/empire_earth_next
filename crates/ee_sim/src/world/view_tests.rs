@@ -153,7 +153,7 @@ pub(crate) fn fixture_with_category(category: u32, sim_world: &mut crate::World)
 
     let map_addr = crate::world::game_hooks::with_world_mut(|w| {
         w.set_player(crate::ids::PlayerId::new(1).unwrap(), sim_player);
-        w.install_map(map) as usize
+        w.install_map(map).raw()
     });
 
     let mut f = Fixture {
@@ -269,7 +269,7 @@ fn published_influence_is_replaced_without_reusing_other_sessions() {
     let mut world = crate::World::new();
     let mut map = Box::new(crate::world::Map::new(1.));
     map.rts.mSize = 18;
-    header.rts.mMap = world.install_map(map) as usize;
+    header.rts.mMap = world.install_map(map).raw();
     header.rts.mNumPlayers = 2;
     world.publish(WorldView::fixture(&header).fixture_records());
     world.create_influence_table();

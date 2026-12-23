@@ -232,7 +232,7 @@ fn standalone_search_reads_session_continents_and_signed_tile_flags() {
     terrain.height = 2;
     terrain.continent_ids = Some(Box::new([0, 4, 7, 0]));
     terrain.tile_values = Some(Box::new([0, 14, 21, 0]));
-    let mut view = EeAStarWorldView { map: crate::ids::MapHandle::from_u64(handle), ..Default::default() };
+    let mut view = EeAStarWorldView { map: Some(handle), ..Default::default() };
     // The installed grid slot is empty while a region pass owns it.
     assert!(!view.bind(&world).has_tile(1, 0));
     assert!(view.bind_grid(&world, &terrain).has_tile(1, 0));

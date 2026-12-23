@@ -578,7 +578,7 @@ mod tests {
         let [editor, game] = [1., 2.].map(|scale| {
             let mut map = Box::new(Map::new(scale));
             map.terrain.create_flat_mesh(4, 4);
-            crate::ids::MapHandle::from_u64(world.install_map(map))
+            Some(world.install_map(map))
         });
         for source in [MapSource::Installed(editor), MapSource::Active(None), MapSource::Installed(editor)] {
             let mut edit = Visibility::Terrain { source, at: [4, 3], on: true };

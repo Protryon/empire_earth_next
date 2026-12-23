@@ -61,7 +61,7 @@ fn create_camera(
     CloakChange::Cloakable(true).apply_to_complex(world, unit);
     CloakChange::Cloaked(true).apply_to_complex(world, unit);
     let point = Ge3DPoint { x: t.m[0][3], y: t.m[1][3], z: t.m[2][3] };
-    let map = world.rts_record.mMap as u64;
+    let map = ee_sim::ids::MapHandle::from_raw(world.rts_record.mMap);
     ee_sim::units::player_units::place_editor_camera(world, unit, map, point);
     unit.raw_u64()
 }
