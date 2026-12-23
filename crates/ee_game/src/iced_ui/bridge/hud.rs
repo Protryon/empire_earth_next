@@ -288,7 +288,7 @@ pub(super) fn run_in_game_action(action: InGameAction, sim_world: &mut ee_sim::W
             }
             // the clicked button is the event's entity (its index, the model's)
             diplomacy::Action::TributeClick { control, event } => {
-                diplomacy::with_model(|m| m.set_entity(control));
+                diplomacy::with_model(|m| m.set_entity(control.number()));
                 let mut host = crate::menu::menus_ffi::Form::model();
                 crate::menu::diplomacy::dispatch(&mut host, event, sim_world);
             }

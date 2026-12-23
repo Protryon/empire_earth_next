@@ -1149,17 +1149,22 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
         fn is_server(&mut self, _: &ee_sim::World) -> bool {
             false
         }
-        fn event_control(&mut self) -> u32 {
-            0
+        fn event_control(&mut self) -> Option<crate::menu::diplomacy::Control> {
+            None
         }
-        fn hide(&mut self, _: u32) {}
-        fn checked(&mut self, _: u32) -> bool {
+        fn hide(&mut self, _: crate::menu::diplomacy::Control) {}
+        fn checked(&mut self, _: crate::menu::diplomacy::Control) -> bool {
             false
         }
-        fn set_checked(&mut self, _: u32, _: bool) {}
-        fn set_toggle_event(&mut self, _: u32, _: crate::menu::diplomacy::DiplomacyEvent) {}
-        fn set_click_event(&mut self, _: u32, _: crate::menu::diplomacy::DiplomacyEvent) {}
-        fn set_right_click_event(&mut self, _: u32, _: crate::menu::diplomacy::DiplomacyEvent) {}
+        fn set_checked(&mut self, _: crate::menu::diplomacy::Control, _: bool) {}
+        fn set_toggle_event(&mut self, _: crate::menu::diplomacy::Control, _: crate::menu::diplomacy::DiplomacyEvent) {}
+        fn set_click_event(&mut self, _: crate::menu::diplomacy::Control, _: crate::menu::diplomacy::DiplomacyEvent) {}
+        fn set_right_click_event(
+            &mut self,
+            _: crate::menu::diplomacy::Control,
+            _: crate::menu::diplomacy::DiplomacyEvent,
+        ) {
+        }
         fn change_resource(&mut self, _: ee_sim::ids::PlayerId, _: crate::hud::resource::Resource, _: u32, _: bool) {}
         fn send_stance(&mut self, _: ee_sim::ids::PlayerId, _: bool) {}
         fn send_custom_chat(&mut self, _: ee_sim::ids::PlayerId, _: bool) {}
@@ -1177,14 +1182,14 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
         fn civilization_name(&mut self, _player: ee_sim::ids::PlayerId, _: &mut ee_sim::World) -> Vec<u8> {
             Vec::new()
         }
-        fn set_label(&mut self, _control: u32, _text: &[u8]) {}
-        fn label_number(&mut self, _control: u32) -> i32 {
+        fn set_label(&mut self, _control: crate::menu::diplomacy::Control, _text: &[u8]) {}
+        fn label_number(&mut self, _control: crate::menu::diplomacy::Control) -> i32 {
             0
         }
-        fn tribute(&mut self, _control: u32) -> i32 {
+        fn tribute(&mut self, _control: crate::menu::diplomacy::Control) -> i32 {
             0
         }
-        fn set_tribute(&mut self, _control: u32, _amount: i32) {}
+        fn set_tribute(&mut self, _control: crate::menu::diplomacy::Control, _amount: i32) {}
         fn string(&mut self, id: u32, _sim_world: &mut ee_sim::World) -> Vec<u8> {
             self.resolve(id).into_bytes()
         }

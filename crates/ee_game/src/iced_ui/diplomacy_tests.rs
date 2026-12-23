@@ -50,17 +50,18 @@ impl DiplomacyHost for FakeDiplomacyHost {
     fn is_server(&mut self, _: &ee_sim::World) -> bool {
         false
     }
-    fn event_control(&mut self) -> u32 {
-        0
+    fn event_control(&mut self) -> Option<Control> {
+        None
     }
-    fn hide(&mut self, _: u32) {}
-    fn checked(&mut self, control: u32) -> bool {
+    fn hide(&mut self, _: Control) {}
+    fn checked(&mut self, control: Control) -> bool {
+        let control = control.number();
         self.checkboxes.get(&control).copied().unwrap_or(false)
     }
-    fn set_checked(&mut self, _: u32, _: bool) {}
-    fn set_toggle_event(&mut self, _: u32, _: DiplomacyEvent) {}
-    fn set_click_event(&mut self, _: u32, _: DiplomacyEvent) {}
-    fn set_right_click_event(&mut self, _: u32, _: DiplomacyEvent) {}
+    fn set_checked(&mut self, _: Control, _: bool) {}
+    fn set_toggle_event(&mut self, _: Control, _: DiplomacyEvent) {}
+    fn set_click_event(&mut self, _: Control, _: DiplomacyEvent) {}
+    fn set_right_click_event(&mut self, _: Control, _: DiplomacyEvent) {}
     fn change_resource(&mut self, _: PlayerId, _: crate::hud::resource::Resource, _: u32, _: bool) {}
     fn send_stance(&mut self, _: PlayerId, _: bool) {}
     fn send_custom_chat(&mut self, _: PlayerId, _: bool) {}
@@ -76,14 +77,17 @@ impl DiplomacyHost for FakeDiplomacyHost {
         self.civs.get(player.index()).map_or(Vec::new(), |s| s.as_bytes().to_vec())
     }
 
-    fn set_label(&mut self, _control: u32, _text: &[u8]) {}
-    fn label_number(&mut self, a: u32) -> i32 {
+    fn set_label(&mut self, _control: Control, _text: &[u8]) {}
+    fn label_number(&mut self, a: Control) -> i32 {
+        let a = a.number();
         self.label_numbers.get(&a).copied().unwrap_or_default()
     }
-    fn tribute(&mut self, a: u32) -> i32 {
+    fn tribute(&mut self, a: Control) -> i32 {
+        let a = a.number();
         self.tribute_buttons.get(&a).copied().unwrap_or_default() as i32
     }
-    fn set_tribute(&mut self, a: u32, amount: i32) {
+    fn set_tribute(&mut self, a: Control, amount: i32) {
+        let a = a.number();
         self.tribute_buttons.insert(a, amount as u32);
     }
 
@@ -118,7 +122,6 @@ fn sample_snapshot(teams_locked: bool) -> Snapshot {
         rows: vec![
             OpponentRow {
                 row_index: 0,
-                row_control: 19,
                 player_id: player(2),
                 name: "Alexander".into(),
                 civilization: "Ancient Greece".into(),
@@ -132,7 +135,6 @@ fn sample_snapshot(teams_locked: bool) -> Snapshot {
             },
             OpponentRow {
                 row_index: 1,
-                row_control: 30,
                 player_id: player(3),
                 name: "Napoleon".into(),
                 civilization: "France".into(),
@@ -195,7 +197,6 @@ fn snapshot_read_skips_local_and_defeated_players() {
     assert_eq!(snap.rows.len(), 1);
     let r = &snap.rows[0];
     assert_eq!(r.player_id, player(2));
-    assert_eq!(r.row_control, 19);
     assert!(r.their_stance_friendly);
     assert!(r.allied);
     assert!(r.custom_chat);
@@ -218,16 +219,22 @@ fn update_actions_dispatch_valid_diplomacy_events() {
     let mut d = DiplomacyDialog::new(Assets::synthetic(), sample_snapshot(false));
 
     let chat_act = d.update(Message::ToggleChat(1, true)).unwrap();
-    assert_eq!(chat_act, Action::ToggleCheckbox { control: 31, checked: true });
+    assert_eq!(chat_act, Action::ToggleCheckbox { control: Control::in_rows(31).unwrap(), checked: true });
 
     let ally_act = d.update(Message::ToggleAlly(1, true)).unwrap();
-    assert_eq!(ally_act, Action::ToggleCheckbox { control: 35, checked: true });
+    assert_eq!(ally_act, Action::ToggleCheckbox { control: Control::in_rows(35).unwrap(), checked: true });
 
     let raise_act = d.update(Message::RaiseTribute { row: 0, resource: 3 }).unwrap();
-    assert_eq!(raise_act, Action::TributeClick { control: 28, event: DiplomacyEvent::TributeRaise });
+    assert_eq!(
+        raise_act,
+        Action::TributeClick { control: Control::in_rows(28).unwrap(), event: DiplomacyEvent::TributeRaise }
+    );
 
     let lower_act = d.update(Message::LowerTribute { row: 0, resource: 3 }).unwrap();
-    assert_eq!(lower_act, Action::TributeClick { control: 28, event: DiplomacyEvent::TributeLower });
+    assert_eq!(
+        lower_act,
+        Action::TributeClick { control: Control::in_rows(28).unwrap(), event: DiplomacyEvent::TributeLower }
+    );
 
     assert_eq!(d.update(Message::ClearTributes), Some(Action::Event(DiplomacyEvent::Clear)));
     assert_eq!(d.snapshot().rows[0].tributes, [0; 5]);
@@ -443,24 +450,29 @@ impl DiplomacyHost for ModelDiplomacyHost {
     fn is_server(&mut self, _: &ee_sim::World) -> bool {
         false
     }
-    fn event_control(&mut self) -> u32 {
-        self.model.entity()
+    fn event_control(&mut self) -> Option<Control> {
+        Control::in_rows(self.model.entity())
     }
-    fn hide(&mut self, _: u32) {}
-    fn checked(&mut self, control: u32) -> bool {
+    fn hide(&mut self, _: Control) {}
+    fn checked(&mut self, control: Control) -> bool {
+        let control = control.number();
         self.model.checked(control)
     }
-    fn set_checked(&mut self, control: u32, checked: bool) {
+    fn set_checked(&mut self, control: Control, checked: bool) {
+        let control = control.number();
         self.fired.extend(self.model.set_checked(control, checked));
     }
-    fn set_toggle_event(&mut self, control: u32, event: DiplomacyEvent) {
+    fn set_toggle_event(&mut self, control: Control, event: DiplomacyEvent) {
+        let control = control.number();
         self.model.set_trigger(control, Trigger::Checked, event);
         self.model.set_trigger(control, Trigger::Unchecked, event);
     }
-    fn set_click_event(&mut self, control: u32, event: DiplomacyEvent) {
+    fn set_click_event(&mut self, control: Control, event: DiplomacyEvent) {
+        let control = control.number();
         self.model.set_trigger(control, Trigger::ButtonUp, event);
     }
-    fn set_right_click_event(&mut self, control: u32, event: DiplomacyEvent) {
+    fn set_right_click_event(&mut self, control: Control, event: DiplomacyEvent) {
+        let control = control.number();
         self.model.set_trigger(control, Trigger::RightButtonUp, event);
     }
     fn change_resource(&mut self, player: PlayerId, resource: crate::hud::resource::Resource, amount: u32, add: bool) {
@@ -481,16 +493,20 @@ impl DiplomacyHost for ModelDiplomacyHost {
         format!("P{}", player.raw()).into_bytes()
     }
 
-    fn set_label(&mut self, control: u32, text: &[u8]) {
+    fn set_label(&mut self, control: Control, text: &[u8]) {
+        let control = control.number();
         self.model.set_label(control, text);
     }
-    fn label_number(&mut self, control: u32) -> i32 {
+    fn label_number(&mut self, control: Control) -> i32 {
+        let control = control.number();
         crate::campaign::atoi(&self.model.label(control))
     }
-    fn tribute(&mut self, control: u32) -> i32 {
+    fn tribute(&mut self, control: Control) -> i32 {
+        let control = control.number();
         self.model.tribute(control)
     }
-    fn set_tribute(&mut self, control: u32, amount: i32) {
+    fn set_tribute(&mut self, control: Control, amount: i32) {
+        let control = control.number();
         self.model.set_tribute(control, amount);
     }
     fn string(&mut self, id: u32, _sim_world: &mut ee_sim::World) -> Vec<u8> {
