@@ -1379,7 +1379,7 @@ pub fn fill_render_lists(
             None => super::picker::PickScope::Pickable,
             player => super::picker::PickScope::Owned(player),
         };
-        let ids = super::picker::pick_ids(rectangle, scope, 0, sim_world);
+        let ids = super::picker::pick_ids(rectangle, scope, None, sim_world);
         with_pools(|p| p.picked = ids);
     };
     if !free_camera {

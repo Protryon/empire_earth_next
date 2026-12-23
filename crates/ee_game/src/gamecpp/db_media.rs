@@ -32,6 +32,7 @@ use ee_render::gestate::StageOperation;
 use ee_render::gfx::raster::EeGfxTextureLoad;
 use ee_render::renderer::terrain_state::{TerrainRender, TerrainTextureSet, TextureSetId};
 use ee_render::renderer::textures::AnimatedTextureId;
+use ee_sim::ids::ClassId;
 
 use super::db_text::{file_close, file_open_read, file_read};
 use super::persistent::Pf;
@@ -185,8 +186,8 @@ impl TerrainAmbient {
         }
     }
 
-    pub(crate) fn class(&self, index: i32) -> Option<i32> {
-        self.classes.get(index as usize).copied()
+    pub(crate) fn class(&self, index: i32) -> Option<ClassId> {
+        self.classes.get(index as usize).and_then(|&class| u16::try_from(class).ok()).map(ClassId::new)
     }
 }
 

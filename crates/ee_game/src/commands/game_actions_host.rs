@@ -11,7 +11,7 @@ use ee_base::math::types::{Ge3DPlane, GeRectangle};
 use ee_base::string_ids::{IDS_HOST_IS_GONE, IDS_YOU_ARE_BEING_PROMOTED_TO_HOST};
 use ee_net::msgid::NESlot;
 use ee_sim::game_ids::{EEGraphicEffectID, EESoundID};
-use ee_sim::ids::{DoppelgangerId, PlayerHandle, PlayerId, UnitClassHandle, UnitHandle};
+use ee_sim::ids::{ClassId, DoppelgangerId, PlayerHandle, PlayerId, UnitClassHandle, UnitHandle};
 use ee_sim::message_ids::EEMessageID;
 use ee_sim::unit_ids::{EEUnitCategory, EEUnitKindFlag};
 use ee_sim::World;
@@ -29,13 +29,13 @@ pub type TileKey = NonZeroUsize;
 pub trait SelectHost {
     /// A record message (`new EEMRecord(kind, {values})`).
     fn record(&mut self, kind: EEMessageID, values: &[ActionValue]) -> MessageRef;
-    /// The selection message for the units in `rectangle` (copied into it), of one type unless `unit_type` is 0. A
+    /// The selection message for the units in `rectangle` (copied into it), of `class` or of all. A
     /// lasso too large for one message keeps the others in the action's `selection_tail`.
     fn select_units(
         &mut self,
         action: &mut EeScreensGaFields,
         rectangle: GeRectangle,
-        unit_type: i32,
+        class: Option<ClassId>,
         kind: EEMessageID,
         world: &mut World,
     ) -> Option<MessageRef>;

@@ -8,6 +8,7 @@ use ee_render::gfx::pick::{admits, EeGfxPickAdd, EeGfxPickQuestion, EeGfxPickUni
 use ee_render::gfx::pick_walk::{self, EeGfxPickBoxUnit, EeGfxPickEntry, EeGfxPickFindUnit, EeGfxPickView, PickHost};
 use ee_sim::geom::catalog::ModelCatalog;
 use ee_sim::geom::viewport::GeViewport;
+use ee_sim::ids::ClassId;
 use ee_sim::world::unit_class_fields::GraphicObjectHandle;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, Weak};
 
@@ -357,7 +358,12 @@ pub enum PickScope {
 
 /// EEUnitPicker::PickBox (PickUnits and PickUnitsInRectangle): the ids of the units of `scope` and of
 /// a type inside a screen rectangle's frustum.
-pub fn pick_ids(rectangle: &GeRectangle, scope: PickScope, unit_type: i32, sim_world: &ee_sim::World) -> Vec<u32> {
+pub fn pick_ids(
+    rectangle: &GeRectangle,
+    scope: PickScope,
+    class: Option<ClassId>,
+    sim_world: &ee_sim::World,
+) -> Vec<u32> {
     let _world = super::WorldReadGuard::acquire();
     let mut picker = unit_picker();
     let Some(models) = picker.models.upgrade() else { return Vec::new() };
@@ -365,7 +371,7 @@ pub fn pick_ids(rectangle: &GeRectangle, scope: PickScope, unit_type: i32, sim_w
     if !entries.is_empty() {
         let planes = host.viewport.frustum_world_planes(rectangle, super::orthographic());
         let sides = &[planes[2], planes[3], planes[4], planes[5]];
-        let unit_type = Some(unit_type as u32).filter(|&t| t != 0);
+        let unit_type = class.map(|class| u32::from(class.raw()));
         match scope {
             PickScope::Pickable => {
                 pick_walk::pick_units_in_rectangle(&mut host, &*models, entries, Some(sides), unit_type, sim_world);

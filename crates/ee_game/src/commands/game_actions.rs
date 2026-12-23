@@ -16,7 +16,7 @@ use ee_base::string_ids::{
 };
 use ee_net::msgid::NESlot;
 use ee_sim::game_ids::{EEGraphicEffectID, EESoundID};
-use ee_sim::ids::{PlayerHandle, UnitHandle};
+use ee_sim::ids::{ClassId, PlayerHandle, UnitHandle};
 use ee_sim::message_ids::EEMessageID;
 use ee_sim::tech_tree_ids::EETechTreeTechID;
 use ee_sim::unit_ids::{EEUnitCategory, EEUnitFamily, EEUnitKindFlag, EEUnitTypeID};
@@ -264,9 +264,11 @@ fn is_editor_click(kind: ActionKind) -> bool {
     kind == ActionKind::EditorClick || kind == ActionKind::TriggerClick
 }
 
-/// A missing slot below the database limit is still a known lasso type.
-pub fn lasso_type(unit_type: u32, class_count: usize) -> Option<u32> {
-    ((unit_type as usize) < class_count).then_some(unit_type)
+/// The class a lasso keeps to: none for class 0, which stands for all. A missing slot below the database limit is still
+/// a known one.
+pub fn lasso_type(unit_type: u32, class_count: usize) -> Option<ClassId> {
+    let known = unit_type != 0 && (unit_type as usize) < class_count;
+    known.then(|| u16::try_from(unit_type).ok().map(ClassId::new)).flatten()
 }
 
 /// The editor's lasso kinds.
@@ -567,11 +569,11 @@ impl<H: SelectHost> Ga<'_, H> {
         &mut self,
         rect: GeRectangle,
         flags: i32,
-        unit_type: Option<u32>,
+        class: Option<ClassId>,
         patrol_group: i32,
         world: &mut World,
     ) {
-        self.r.mMessage = if unit_type == Some(EEUnitTypeID::kUnitTypePathPoint as u32) {
+        self.r.mMessage = if class == Some(ClassId::new(EEUnitTypeID::kUnitTypePathPoint as u16)) {
             Some(self.h.record(EEMessageID::kMessageSelectPatrolGroup, &[patrol_group.into()]))
         } else {
             let kind = if flags as u32 & CONTROL != 0 {
@@ -581,7 +583,7 @@ impl<H: SelectHost> Ga<'_, H> {
             } else {
                 EEMessageID::kMessageSelectUnits
             };
-            self.h.select_units(self.r, rect, unit_type.unwrap_or_default() as i32, kind, world)
+            self.h.select_units(self.r, rect, class, kind, world)
         };
         self.h.post(self.r.data.owner);
     }

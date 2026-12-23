@@ -63,20 +63,21 @@ pub(crate) fn selection_packets(ids: &[u32], owner: u32, kind: u8) -> Vec<(u8, V
     }
 }
 
-pub(crate) fn selection_record(kind: u8, data: &[u8], unit_type: i32) -> P {
-    let values = [data.len() as i64, 0, 0, unit_type as i64].map(super::mrecord::EeGamecppMrValue::integer);
+pub(crate) fn selection_record(kind: u8, data: &[u8], class: Option<ee_sim::ids::ClassId>) -> P {
+    let class = class.map_or(0, |class| class.raw().into());
+    let values = [data.len() as i64, 0, 0, class].map(super::mrecord::EeGamecppMrValue::integer);
     let message = super::mrecord::new_record(kind, &values);
     super::mrecord::list_assign_slice(message, data);
     message
 }
 
-/// EENewSelectUnits: the local player's units of a type in the rectangle picked and stored compressed (the count,
+/// EENewSelectUnits: the local player's units of a class, or all, in the rectangle picked and stored compressed (the count,
 /// the blob), the rectangle and the type beside (members 3 and 4, off the wire); the UI fixture's hook sees the ids.
 pub fn ee_gamecpp_msg_select_units(
     action: &mut crate::commands::game_actions::EeScreensGaFields,
     session: &crate::sim_world::WorldCell,
     rectangle: ee_base::math::types::GeRectangle,
-    unit_type: i32,
+    class: Option<ee_sim::ids::ClassId>,
     kind: u8,
     sim_world: &mut ee_sim::World,
 ) -> P {
@@ -85,7 +86,7 @@ pub fn ee_gamecpp_msg_select_units(
     let ids = super::picker::pick_ids(
         &rectangle,
         super::picker::PickScope::Owned(ee_sim::ids::PlayerHandle::from_raw(current)),
-        unit_type,
+        class,
         sim_world,
     );
     let owner = super::records::player_id(crate::gamecpp::map::local_player(sim_world), sim_world);
@@ -96,7 +97,7 @@ pub fn ee_gamecpp_msg_select_units(
     }
     // Editor actions re-pick from the rectangle and must run exactly once.
     let mut messages = packets.iter().map(|(mode, data)| {
-        let msg = selection_record(*mode, data, unit_type);
+        let msg = selection_record(*mode, data, class);
         super::mrecord::set_rectangle(msg, rectangle);
         msg
     });

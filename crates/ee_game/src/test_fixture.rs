@@ -578,8 +578,8 @@ pub fn sed_direct(
             }
             let rect = ee_base::math::types::GeRectangle { bottom: f[3], left: f[0], right: f[2], top: f[1] };
             gc::game_actions_cpp_host::with_fields(p, |action| {
-                let msg =
-                    gc::msg_objs::ee_gamecpp_msg_select_units(action, owner, rect, a[0] as i32, a[1] as u8, sim_world);
+                let class = u16::try_from(a[0]).ok().filter(|&class| class != 0).map(ee_sim::ids::ClassId::new);
+                let msg = gc::msg_objs::ee_gamecpp_msg_select_units(action, owner, rect, class, a[1] as u8, sim_world);
                 action.mMessage = core::num::NonZeroUsize::new(msg);
             });
             0

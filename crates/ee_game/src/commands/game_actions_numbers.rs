@@ -8,7 +8,7 @@ use ee_base::fs::FileHandle;
 use ee_base::math::types::{Ge3DPlane, Ge3DPoint, GeRectangle, GeVector};
 use ee_net::msgid::NESlot;
 use ee_sim::game_ids::{EEGraphicEffectID, EESoundID};
-use ee_sim::ids::{PlayerHandle, PlayerId, UnitClassHandle, UnitHandle};
+use ee_sim::ids::{ClassId, PlayerHandle, PlayerId, UnitClassHandle, UnitHandle};
 use ee_sim::message_ids::EEMessageID;
 use ee_sim::unit_ids::{EEUnitCategory, EEUnitKindFlag};
 use ee_sim::World;
@@ -137,7 +137,7 @@ pub(super) trait Numbered {
     fn pointed(&mut self) -> &mut Pointed;
     fn view(&mut self, command: ViewCommand);
     fn zoom(&mut self) -> f32;
-    fn select(&mut self, rectangle: GeRectangle, unit_type: i32, kind: EEMessageID) -> usize;
+    fn select(&mut self, rectangle: GeRectangle, class: Option<ClassId>, kind: EEMessageID) -> usize;
     fn editor(&mut self, call: EditorCall) -> i64;
     /// The name of a quick save or load.
     fn quick_name(&mut self, _name: &[u8]) {}
@@ -174,11 +174,11 @@ impl<T: Numbered> SelectHost for T {
         &mut self,
         _: &mut EeScreensGaFields,
         rectangle: GeRectangle,
-        unit_type: i32,
+        class: Option<ClassId>,
         kind: EEMessageID,
         _: &mut World,
     ) -> Option<MessageRef> {
-        MessageRef::new(self.select(rectangle, unit_type, kind))
+        MessageRef::new(self.select(rectangle, class, kind))
     }
     fn post(&mut self, _: usize) {
         self.ask(POST, 0, &[]);
