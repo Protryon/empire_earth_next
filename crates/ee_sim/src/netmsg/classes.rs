@@ -214,8 +214,10 @@ pub const EE_NETMSG_UPDATE_PING_STAT: u32 = 102;
 pub const EE_NETMSG_ZOOM_INFO: u32 = 103;
 /// port: `EEMComputerAI` (the port's classes follow the original's, so their ids stay)
 pub const EE_NETMSG_COMPUTER_AI: u32 = 104;
+/// port: a mod's command (`ee_data::mod_commands`)
+pub const EE_NETMSG_MOD_COMMAND: u32 = 105;
 
-pub const CLASS_COUNT: usize = 105;
+pub const CLASS_COUNT: usize = 106;
 
 pub static CLASSES: [MsgClass; CLASS_COUNT] = [
     MsgClass {
@@ -885,10 +887,16 @@ pub static CLASSES: [MsgClass; CLASS_COUNT] = [
         ],
         import_fields: 4,
     },
+    // port: a mod's command, as `ee_data::mod_commands::ModCommand` writes it
+    MsgClass {
+        name: "EEMModCommand",
+        fields: &[Field::new("mFastSelectionID", U8), Field::new("mCommand", Records32(1))],
+        import_fields: 2,
+    },
 ];
 
 /// (message type, class) for every type the game's factory builds (`EEMessage::BuildEEMessage`)
-pub static TYPES: [(u8, u32); 108] = [
+pub static TYPES: [(u8, u32); 109] = [
     (0x41, EE_NETMSG_EDICT_PROPOSAL),
     (0x42, EE_NETMSG_EDICT_VOTE),
     (0x43, EE_NETMSG_NEW_EDICT_ENACTED),
@@ -997,4 +1005,5 @@ pub static TYPES: [(u8, u32); 108] = [
     (0xad, EE_NETMSG_J_I_T_MANUFACTURING),
     (0xae, EE_NETMSG_EXCHANGE_RESOURCES),
     (0xaf, EE_NETMSG_COMPUTER_AI), // port
+    (0xb0, EE_NETMSG_MOD_COMMAND), // port
 ];
