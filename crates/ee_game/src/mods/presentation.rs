@@ -6,10 +6,12 @@
 //! waits for the world. The simulation only leaves what it announces in [`tell_later`]'s list, so that a tick waits for
 //! no drawing: the handlers hear it before the next thing they are asked, at the latest at the next frame.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::Instant;
 
 use ee_data::mod_events::{EventSet, ScriptValue, SimEvent, ViewEvent, ViewSet};
+use ee_mods::ui::hud::HudNow;
 use ee_mods::ui::screens::{Did, Shown};
 use ee_mods::{Answered, Game, Handlers, Machine, Part, SoundCounts, Sounds};
 use ee_sim::World;
@@ -33,6 +35,10 @@ struct Presentation {
     waiting: Mutex<Vec<Heard>>,
     /// The camera that the handlers were last asked about, and their answer.
     pitch: Mutex<Option<(CameraNow, f32)>>,
+    /// A game has begun that the handlers have not been told of.
+    game_begins: AtomicBool,
+    /// What they made of the game's panels, for the interface: it does not wait for them.
+    hud: Mutex<Arc<HudNow>>,
     /// When the last frame without a game was drawn.
     menu_frame: Mutex<Option<Instant>>,
 }
@@ -68,9 +74,10 @@ pub(crate) fn begin() {
             Ok(handlers) => {
                 // (its scripts say what the first run's did)
                 handlers.take_log();
+                let hud = Mutex::new(handlers.hud());
                 let (handlers, waiting) = (ReentrantMutex::new(handlers), Mutex::default());
-                let (pitch, menu_frame) = (Mutex::default(), Mutex::default());
-                Some(Presentation { views, watched, handlers, waiting, pitch, menu_frame })
+                let (pitch, menu_frame, game_begins) = (Mutex::default(), Mutex::default(), AtomicBool::new(false));
+                Some(Presentation { views, watched, handlers, waiting, pitch, game_begins, hud, menu_frame })
             }
             Err(why) => {
                 tell(vec![format!("the mods show nothing of their own: {why}")]);
@@ -104,11 +111,12 @@ pub(super) fn tell_later(event: SimEvent, args: &[ScriptValue]) {
     }
 }
 
-/// Another game begins: what the one before it announced last is not heard.
+/// Another game begins: what the one before it announced last is not heard, and its panels are as the game has them.
 pub(super) fn forget_game() {
     if let Some(p) = presentation() {
         p.waiting.lock().clear();
         *p.pitch.lock() = None;
+        p.game_begins.store(true, Ordering::Release);
     }
 }
 
@@ -119,12 +127,16 @@ impl Presentation {
         let _interface = Simulating::pause();
         let handlers = self.handlers.lock();
         let seen = Seen::reading(world);
+        if self.game_begins.swap(false, Ordering::AcqRel) {
+            handlers.begin_game();
+        }
         let waiting = std::mem::take(&mut *self.waiting.lock());
         for (event, args) in waiting {
             handlers.call(&seen, event, &args, None);
         }
         let result = call(&handlers, &seen);
         tell(handlers.take_log());
+        *self.hud.lock() = handlers.hud();
         result
     }
 }
@@ -165,6 +177,16 @@ pub(crate) fn run_screens(world: &World, window: (f32, f32), covered: bool) -> O
 /// The player did something to a control of an open form.
 pub(crate) fn did(world: &World, control: usize, did: Did) {
     on_screens(world, |handlers, game| handlers.did(game, control, did));
+}
+
+/// The player did something to a button that a mod put in the game's panels.
+pub(crate) fn did_to_button(world: &World, button: usize, did: &Did) {
+    on_screens(world, |handlers, game| handlers.did_to_button(game, button, did));
+}
+
+/// What the mods made of the game's panels. None without a mod that shows something.
+pub(crate) fn hud() -> Option<Arc<HudNow>> {
+    Some(presentation()?.hud.lock().clone())
 }
 
 /// The form in front closes.
@@ -249,7 +271,7 @@ pub(crate) fn frame(world: &World, milliseconds: f32) {
     let Some(p) = presentation() else { return };
     let is_loading = ee_sim::world::WorldView::from_world(world).is_some_and(|view| view.loading_saved_game());
     let shows = p.views.has(ViewEvent::FrameShown) && !is_loading;
-    if shows || !p.waiting.lock().is_empty() {
+    if shows || p.game_begins.load(Ordering::Acquire) || !p.waiting.lock().is_empty() {
         p.with(world, |handlers, seen| {
             if shows {
                 handlers.show(Some(seen), ViewEvent::FrameShown, &[ScriptValue::Number(milliseconds.into())]);
