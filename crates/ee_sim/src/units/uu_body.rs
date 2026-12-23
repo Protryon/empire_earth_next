@@ -655,7 +655,7 @@ impl SiteData for crate::World {
     }
     fn attack_target(&self, goal: Option<GoalId>) -> Option<UnitHandle> {
         let Some(crate::world::goal::GoalKind::AttackUnit(attack)) = self.goals().kind_state(goal) else { return None };
-        UnitHandle::from_u64(crate::units::rec::complex_handle_in(self, UnitHandle::opt_u64(attack.target)))
+        crate::units::rec::complex_of(self, attack.target)
     }
     fn conversion_source(
         &self,

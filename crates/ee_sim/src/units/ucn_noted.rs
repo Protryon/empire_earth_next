@@ -736,7 +736,7 @@ impl<'a> ResourceCursor<'a> {
                             crate::astar::cm_queries::unit_facts_in(world, crate::ids::UnitHandle::from_u64(unit));
                         can_get_to_in(world, crate::ids::UnitHandle::from_u64(origin.storage), (x, y))
                     };
-                    let (center, retry) = origin.centers(unit, reachable);
+                    let (center, retry) = origin.centers(UnitHandle::from_u64(unit), reachable);
                     let result = (origin.class, origin.category, center, origin.range);
                     self.fallback = retry.map(|at| (origin, at));
                     result
@@ -1129,10 +1129,10 @@ pub fn gate_posts(world: &crate::World, class: &crate::world::UnitClass, gate: &
 pub(super) fn gate_part(world: &crate::World, UnitQueries { class, unit: gate }: UnitQueries, part: GatePart) -> u64 {
     let mut n = note(world, CaptureTag::GatePart);
     n.c(world, class).u(world, UnitHandle::opt_u64(gate)).i(part as i64);
-    let part = crate::units::uc_rest::gate_parts(world, UnitHandle::opt_u64(gate))[part as usize];
-    n.u(world, part);
+    let part = crate::units::uc_rest::gate_parts(world, gate)[part as usize];
+    n.u(world, UnitHandle::opt_u64(part));
     n.commit(world);
-    part
+    UnitHandle::opt_u64(part)
 }
 
 // ---- EEUnitClass.cpp: the shot and the attacked reaction with their CBXA records (units round 11)

@@ -63,7 +63,8 @@ impl Disable {
             Disable::Open(head) => {
                 // The gate action can relink both moving sections.
                 world.units_mut().get_mut(head.key)?.complex.mOpenFraction = 1.;
-                let [carrier, _, _, _, last] = crate::units::uc_rest::gate_parts(world, head.unit);
+                let [carrier, _, _, _, last] =
+                    crate::units::uc_rest::gate_parts(world, UnitHandle::from_u64(head.unit));
                 for handle in [carrier, last] {
                     if let Some(part) = rec::unit_mut_in(world, handle) {
                         part.complex.mOpenFraction = 1.;

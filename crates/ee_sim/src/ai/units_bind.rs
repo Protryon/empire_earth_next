@@ -3317,7 +3317,11 @@ fn lua_replant(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         }
         if input.header.is_none()
             && (world.unit_store.object_of(id as u32) != Some(c.handle())
-                || !crate::units::uc_create::FarmPlot::installed(world, c.handle(), g.me.key().raw_u64()))
+                || !crate::units::uc_create::FarmPlot::installed(
+                    world,
+                    crate::ids::UnitHandle::from_u64(c.handle()),
+                    PlayerHandle::from_u64(g.me.key().raw_u64()),
+                ))
         {
             return None;
         }
@@ -3822,7 +3826,7 @@ fn lua_find_site(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
                         return Some((tx, ty, 0));
                     }
                     let count =
-                        crate::units::uc_create::FarmPlot::available(world, me_handle.0.raw_u64(), [tx, ty], explored);
+                        crate::units::uc_create::FarmPlot::available(world, Some(me_handle.0), [tx, ty], explored);
                     if count > most {
                         most = count;
                         best = Some((tx, ty, count));

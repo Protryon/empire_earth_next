@@ -176,7 +176,7 @@ impl RoutePlan {
                 Some(FollowUp::Escape(goal)) => {
                     super::uc_create::start_escape(
                         &mut super::uc_body::game::Game::for_owner(owner),
-                        unit,
+                        crate::ids::UnitHandle::from_u64(unit),
                         goal,
                         sim_world,
                     );

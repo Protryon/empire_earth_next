@@ -462,7 +462,7 @@ impl AgHost for AgGame<'_> {
         cu_misc::set_gathered_resource(&mut ComplexUnitGame::for_owner(self.owner), Some(u), None, sim_world);
     }
     fn set_special_attack(&mut self, u: UnitHandle, v: bool, sim_world: &mut crate::World) {
-        EditTarget::Direct(u.raw_u64()).edit(
+        EditTarget::Direct(Some(u)).edit(
             &mut super::eu_more::Game::for_owner(self.owner),
             UnitEdit::SpecialAttack(v),
             sim_world,

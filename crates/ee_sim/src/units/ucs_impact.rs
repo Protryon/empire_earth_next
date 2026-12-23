@@ -48,7 +48,7 @@ impl<'a> ImpactTarget<'a> {
         }
         let handle = MapSource::Published.select(self.world).map_or(0, |m| m.as_handle());
         let map = MapSource::Active(handle).select(self.world);
-        super::uc_rest::linked_parts(self.world, self.target).any(|part| {
+        super::uc_rest::linked_parts(self.world, UnitHandle::from_u64(self.target)).any(|part| {
             let size = part.unit.mUnitClass.and_then(|id| self.world.class(id)).map_or(0, |c| c.fields.mTileSize);
             if size == 1 {
                 return projectile == rec::tile_handle_in(self.world, part.rts.mTile);
@@ -209,9 +209,9 @@ impl ImpactResult {
         if output.place != 0 {
             h.place(unit, input.position, sim_world);
             let mut t = GeTransformation::IDENTITY;
-            h.read_transform(unit, &mut t.m, sim_world);
+            h.read_transform(UnitHandle::from_u64(unit), &mut t.m, sim_world);
             t.m[2][3] += output.offset;
-            h.update_unit_tile(unit, &t.m, sim_world);
+            h.update_unit_tile(UnitHandle::from_u64(unit), &t.m, sim_world);
         }
         if output.decal != 0 {
             let mut at = input.position;
@@ -314,7 +314,7 @@ impl<'a> ImpactSite<'a> {
 #[cfg(not(test))]
 impl ImpactActions for super::uc_body::game::SessionGame<'_> {
     fn attack_ground(&mut self, unit: u64, point: [f32; 3], sim_world: &mut crate::World) {
-        crate::units::uc_host_fwd::erupt_at(self.records.owner, unit, point, sim_world);
+        crate::units::uc_host_fwd::erupt_at(self.records.owner, UnitHandle::from_u64(unit), point, sim_world);
     }
     fn decal(&mut self, unit: u64, [x, y, z]: [f32; 3], sim_world: &mut crate::World) {
         crate::units::pm_host::SurfaceImpact::Decal(ee_base::math::types::Ge3DPoint { x, y, z }).apply(

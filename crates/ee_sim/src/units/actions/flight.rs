@@ -153,7 +153,7 @@ impl ActionReads<'_> {
                     crate::units::uc_rest::helicopter_priest_path(
                         &mut Game::for_owner(self.owner),
                         pair.0,
-                        pair.1,
+                        UnitHandle::from_u64(pair.1),
                         sim_world,
                     );
                 }

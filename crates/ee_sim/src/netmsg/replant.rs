@@ -115,7 +115,7 @@ impl ReplantPass {
             Self::Selected(orders) => orders,
         };
         while let Some(farm) = orders.next_member(world) {
-            if let Some(plot) = FarmPlot::resolve(world, farm, PlayerHandle::opt_u64(orders.player)) {
+            if let Some(plot) = FarmPlot::resolve(world, crate::ids::UnitHandle::from_u64(farm), orders.player) {
                 return Some((orders, Some(plot)));
             }
         }
@@ -137,7 +137,7 @@ impl ReplantOrders {
         sim_world: &mut crate::World,
     ) -> Option<ReplantPass> {
         if let Some(plot) = plot {
-            crate::units::uc_create::game::replant(owner, plot, PlayerHandle::opt_u64(self.player), sim_world);
+            crate::units::uc_create::game::replant(owner, plot, self.player, sim_world);
         }
         // A refusal on one plot does not cancel later group members.
         if !self.remaining.is_empty() {
