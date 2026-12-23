@@ -1,0 +1,9 @@
+seed,seat,policy,from_ms,through_ms,views,no_land_copper_on,exposed,blocked_steps,blocked_empty,first_block,orders,copper,later,first_order,last_order,food,wood,stone,gold,iron,classes
+884,2,control,2700232,9000017,204,4,4,0,0,,0,0,0,,,0,0,0,0,0,
+884,2,payready,2700232,9000017,204,19,2,135,0,5745545,95,0,95,5745545,8978471,2945,980,0,1490,2350,arch04_chariot_archer=1/arch05_composite_bow=1/cav03_horseman=3/cav04_bronze_spear_cavalry=2/cav05_cataphract=4/cav05_persian_cavalry=1/inf04_short_sword=13/inf05_barbarian=56/inf05_pilum=6/siege04_ram=8
+888,2,control,2700232,9000017,204,19,7,0,0,,0,0,0,,,0,0,0,0,0,
+888,2,payready,2700232,9000017,204,2,1,125,40,5498279,19,0,19,5498279,7889885,410,380,0,370,350,arch05_cross_bow=1/cav03_horseman=1/inf04_javelin=6/inf05_barbarian=10/inf05_pilum=1
+892,1,control,2700232,9000017,206,14,14,0,0,,0,0,0,,,0,0,0,0,0,
+892,1,payready,2700232,9000017,206,13,13,8,1,8236160,7,0,7,8236160,8279252,155,160,0,240,35,cav05_cataphract=2/inf05_pilum=4/inf05_viking=1
+895,2,control,2700232,9000017,204,46,31,0,0,,0,0,0,,,0,0,0,0,0,
+895,2,payready,2700232,9000017,204,6,6,249,96,3811170,52,52,0,3811170,7745219,1110,850,0,970,810,arch03_simple_bowman=18/cav03_horseman=5/inf02_sampson=2/inf02_spearman=16/inf03_maceman=11

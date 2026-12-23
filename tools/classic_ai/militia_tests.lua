@@ -19,6 +19,7 @@ local units = {
 }
 local residents, orders, soldiers = {1}, {}, {}
 ai = {
+    get = dofile("tools/classic_ai/unit_columns.lua"),
     unit = function(id) return units[id] end,
     units = function(q)
         return q.category == "citizen" and residents or q.category == "soldier" and soldiers or {}
