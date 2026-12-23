@@ -731,14 +731,14 @@ impl<'a> ResourceCursor<'a> {
                     let origin = super::rec::unit_and_class_in(world, unit)
                         .map(|(u, c)| ResourceOrigin::read(world, u, c))
                         .unwrap_or_default();
-                    let reachable = origin.storage != 0 && {
+                    let reachable = origin.storage.is_some() && {
                         let (_, x, y) =
                             crate::astar::cm_queries::unit_facts_in(world, crate::ids::UnitHandle::from_u64(unit));
-                        can_get_to_in(world, crate::ids::UnitHandle::from_u64(origin.storage), (x, y))
+                        can_get_to_in(world, origin.storage, (x, y))
                     };
                     let (center, retry) = origin.centers(UnitHandle::from_u64(unit), reachable);
-                    let result = (origin.class, origin.category, center, origin.range);
-                    self.fallback = retry.map(|at| (origin, at));
+                    let result = (origin.class, origin.category, UnitHandle::opt_u64(center), origin.range);
+                    self.fallback = retry.map(|at| (origin, at.raw_u64()));
                     result
                 };
                 let mut n = note(world, CaptureTag::FindResourceOfKind);

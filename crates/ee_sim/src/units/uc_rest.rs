@@ -357,7 +357,7 @@ fn sight_range(world: &crate::World, unit: Option<UnitHandle>) -> f32 {
 pub(super) struct ResourceOrigin {
     pub class: Option<UnitClassHandle>,
     pub category: u32,
-    pub storage: u64,
+    pub storage: Option<UnitHandle>,
     pub range: i32,
 }
 
@@ -369,18 +369,18 @@ impl ResourceOrigin {
         Self {
             class: class.map(crate::world::UnitClass::as_handle),
             category: class.map_or(0, |c| c.fields.mCategory),
-            storage: UnitHandle::opt_u64(storage),
+            storage,
             range: lrintf(sight_range(world, record.key()) * 5.),
         }
     }
 
     /// Search the reachable held resource first. Keep its class and range
     /// for a second search around the worker after a miss.
-    pub fn centers(&self, unit: Option<UnitHandle>, reachable: bool) -> (u64, Option<u64>) {
-        if reachable && self.storage != 0 {
-            (self.storage, Some(UnitHandle::opt_u64(unit)))
+    pub fn centers(&self, unit: Option<UnitHandle>, reachable: bool) -> (Option<UnitHandle>, Option<UnitHandle>) {
+        if reachable && self.storage.is_some() {
+            (self.storage, unit)
         } else {
-            (UnitHandle::opt_u64(unit), None)
+            (unit, None)
         }
     }
 }
