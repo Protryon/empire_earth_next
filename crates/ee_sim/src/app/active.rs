@@ -9,8 +9,9 @@
 //! Determinism: vectors in the deques' order and a `BTreeSet` (`std::map`'s order by id); nothing hashes.
 
 use std::cell::RefCell;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
+use crate::ids::UnitHandle;
 use crate::units::order::UpdateOrder;
 use crate::world::outputs::UnitSwap;
 
@@ -41,6 +42,8 @@ pub struct ActiveLists {
     swaps: Vec<[usize; 2]>,
     /// `mActivateQueue` (each entry holds a reference)
     pub activate: Vec<u32>,
+    /// The units those entries hold. While a load replaces a game, an ID alone can name a unit of either.
+    activating: BTreeMap<u32, UnitHandle>,
     /// `mDeactivateQueue` (each entry holds a reference)
     pub deactivate: Vec<u32>,
     /// Waiting deactivations before assignment of an RTS id. Each holds its unit alive.
@@ -129,6 +132,7 @@ impl ActiveLists {
         ActiveLists {
             swaps: Vec::new(),
             activate: Vec::new(),
+            activating: BTreeMap::new(),
             deactivate: Vec::new(),
             unborn: Vec::new(),
             placements: Vec::new(),
@@ -307,7 +311,7 @@ pub struct LastHolder {
 impl LastHolder {
     /// Run destruction only after leaving the edit that found the last reference.
     pub fn finish(self, owner: &dyn crate::world::game_hooks::GameWorld, sim_world: &mut crate::World) {
-        owner.release_generation(crate::ids::UnitHandle::from_u64(self.handle), self.generation, sim_world);
+        owner.release_generation(UnitHandle::from_u64(self.handle), self.generation, sim_world);
     }
 }
 
@@ -352,7 +356,10 @@ impl Transfers {
         if let Some(last) = self.births(world, true) {
             return Some(last);
         }
-        let starts = self.activate.get_or_insert_with(|| std::mem::take(&mut world.active_lists.activate).into_iter());
+        let starts = self.activate.get_or_insert_with(|| {
+            world.active_lists.activating.clear();
+            std::mem::take(&mut world.active_lists.activate).into_iter()
+        });
         for id in starts {
             let handle = held(world, id);
             if world.active_lists.active.insert(id) {
@@ -409,7 +416,14 @@ impl ClearLists {
             .pending
             .deactivate
             .get_or_insert_with(|| std::mem::take(&mut world.active_lists.deactivate).into_iter());
-        if let Some(last) = release_ids(world, &mut starts.chain(stops)) {
+        for id in starts {
+            let queued = world.active_lists.activating.remove(&id);
+            let handle = queued.map_or_else(|| held(world, id), UnitHandle::raw_u64);
+            if let Some(last) = release(world, handle, 1) {
+                return Some(last);
+            }
+        }
+        if let Some(last) = release_ids(world, stops) {
             return Some(last);
         }
         if let Some(last) = self.pending.births(world, false) {
@@ -859,6 +873,9 @@ impl<'a> Lists<'a> {
                 if activate { id != u32::MAX && lists.activate(id) } else { lists.deactivate_unit(handle, id) };
             if queued {
                 roster.units.add_holder(key);
+                if let Some(unit) = roster.units.key_of(key).filter(|_| activate) {
+                    lists.activating.insert(id, unit);
+                }
             }
         });
     }
@@ -888,7 +905,10 @@ impl<'a> Lists<'a> {
     pub fn set_list(&self, which: StepList, ids: &[u32]) {
         self.with_lists(|l, o, _| match which {
             StepList::Update => o.reset(ids),
-            StepList::Activate => l.activate = ids.to_vec(),
+            StepList::Activate => {
+                l.activate = ids.to_vec();
+                l.activating.clear();
+            }
             StepList::Deactivate => l.deactivate = ids.to_vec(),
         });
     }
