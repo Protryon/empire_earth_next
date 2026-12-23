@@ -6,7 +6,7 @@ use super::super::editor_subscreens::help::HelpPopup;
 use super::super::editor_subscreens::scroll::{ListScroll, ListScrollCall};
 use super::*;
 use crate::editor::editor_groups::EditorPage;
-use crate::editor::scenario_editor::EE_SCREENS_SE_NEW_ENTRY;
+use crate::editor::scenario_editor::ScenarioEvent;
 use ee_iced::{Rgba, TreeNode};
 use iced_core::{Font, Pixels, Point, Settings, Theme};
 use iced_test::simulator::Simulator;
@@ -342,30 +342,30 @@ fn update_dispatches_tab_toolbar_brush_and_property_actions() {
     // Tech opens Civ Builder without leaving current tab
     assert_eq!(
         screen.update(Message::SelectTab(EditorTab::Tech)),
-        vec![Action::ScenarioEvent(EE_SCREENS_SE_OPEN_CIV_BUILDER)]
+        vec![Action::ScenarioEvent(ScenarioEvent::OpenCivBuilder)]
     );
     assert_eq!(screen.snapshot().active_tab, EditorTab::Areas);
 
     // Toolbar actions
     assert_eq!(
         screen.update(Message::Toolbar(ToolbarAction::Save)),
-        vec![Action::ScenarioEvent(EE_SCREENS_SE_SAVE_SCENARIO)]
+        vec![Action::ScenarioEvent(ScenarioEvent::SaveScenario)]
     );
     assert_eq!(
         screen.update(Message::Toolbar(ToolbarAction::Load)),
-        vec![Action::ScenarioEvent(EE_SCREENS_SE_LOAD_SCENARIO)]
+        vec![Action::ScenarioEvent(ScenarioEvent::LoadScenario)]
     );
     assert_eq!(
         screen.update(Message::Toolbar(ToolbarAction::Test)),
-        vec![Action::ScenarioEvent(EE_SCREENS_SE_TEST_SCENARIO)]
+        vec![Action::ScenarioEvent(ScenarioEvent::TestScenario)]
     );
     assert_eq!(
         screen.update(Message::Toolbar(ToolbarAction::MenuExit)),
-        vec![Action::ScenarioEvent(EE_SCREENS_SE_EXIT_SCENARIO)]
+        vec![Action::ScenarioEvent(ScenarioEvent::ExitScenario)]
     );
     assert_eq!(
         screen.update(Message::Toolbar(ToolbarAction::HomeCamera)),
-        vec![Action::ScenarioEvent(EE_SCREENS_SE_HOME_ROTATION)]
+        vec![Action::ScenarioEvent(ScenarioEvent::HomeRotation)]
     );
     assert_eq!(
         screen.update(Message::Toolbar(ToolbarAction::QuickLoad)),
@@ -395,7 +395,7 @@ fn update_dispatches_tab_toolbar_brush_and_property_actions() {
     // Player cycle
     assert_eq!(
         screen.update(Message::CyclePlayer(1)),
-        vec![Action::SelectPlayer(1), Action::ScenarioEvent(EE_SCREENS_SE_NEW_PLAYER)]
+        vec![Action::SelectPlayer(1), Action::ScenarioEvent(ScenarioEvent::NewPlayer)]
     );
     assert_eq!(screen.snapshot().active_player, 1);
 
@@ -406,8 +406,8 @@ fn update_dispatches_tab_toolbar_brush_and_property_actions() {
     screen.update(Message::PropertyChanged(PropertyChange::Toggle(2, false)));
     assert_eq!(screen.snapshot().trigger_props[1].value, PropertyValue::Toggle(false));
     assert_eq!(
-        screen.update(Message::TriggerAction(EE_SCREENS_SE_NEW_ENTRY)),
-        vec![Action::ScenarioEvent(EE_SCREENS_SE_NEW_ENTRY)]
+        screen.update(Message::TriggerAction(ScenarioEvent::NewEntry)),
+        vec![Action::ScenarioEvent(ScenarioEvent::NewEntry)]
     );
 
     // Hide UI toggle emits toolkit control trigger action
@@ -614,11 +614,11 @@ fn toolbar_and_tab_actions_emit_valid_scenario_editor_events() {
     let mut screen = ScenarioEditorScreen::new(synthetic_assets(), snap);
     let actions = screen.update(Message::Toolbar(ToolbarAction::MenuExit));
     assert!(actions.iter().any(
-        |a| matches!(a, Action::ScenarioEvent(ev) if *ev == crate::editor::scenario_editor::EE_SCREENS_SE_EXIT_SCENARIO)
+        |a| matches!(a, Action::ScenarioEvent(ev) if *ev == crate::editor::scenario_editor::ScenarioEvent::ExitScenario)
     ));
     let actions = screen.update(Message::Toolbar(ToolbarAction::Save));
     assert!(actions.iter().any(
-        |a| matches!(a, Action::ScenarioEvent(ev) if *ev == crate::editor::scenario_editor::EE_SCREENS_SE_SAVE_SCENARIO)
+        |a| matches!(a, Action::ScenarioEvent(ev) if *ev == crate::editor::scenario_editor::ScenarioEvent::SaveScenario)
     ));
 }
 
@@ -886,12 +886,12 @@ fn units_tab_owner_controls_player_box_and_dispatches_list_changes() {
 
 #[test]
 fn the_toolbar_does_the_same_on_every_tab() {
-    assert_eq!(toolbar_call(ToolbarAction::Save), ToolbarCall::Event(EE_SCREENS_SE_SAVE_SCENARIO));
+    assert_eq!(toolbar_call(ToolbarAction::Save), ToolbarCall::Event(ScenarioEvent::SaveScenario));
     assert_eq!(
         toolbar_call(ToolbarAction::QuickSave),
         ToolbarCall::Command(ToolbarCommand::QuickFile(QuickFile::Save))
     );
-    assert_eq!(toolbar_call(ToolbarAction::MenuExit), ToolbarCall::Event(EE_SCREENS_SE_EXIT_SCENARIO));
+    assert_eq!(toolbar_call(ToolbarAction::MenuExit), ToolbarCall::Event(ScenarioEvent::ExitScenario));
 }
 
 #[test]

@@ -533,7 +533,7 @@ impl EditorForm {
 
     /// Camera keys, trigger-only save and load, and debug shortcuts.
     fn create_camera_keys<H: EditorFormHost + ?Sized>(&self, h: &mut H) {
-        use crate::editor::scenario_editor::{EE_SCREENS_SE_HOME_ROTATION, EE_SCREENS_SE_LOAD_TRIGGERS_ONLY};
+        use crate::editor::scenario_editor::ScenarioEvent;
         use crate::input::camera::CameraEvent;
         use ScreenEvent::{Camera, Game, Screen};
         let event = |event: ScreenEvent| Some(UiEvent::new(event));
@@ -547,13 +547,13 @@ impl EditorForm {
             0,
             EditorKey::Home,
             [None; 2],
-            [event(Screen(EE_SCREENS_SE_HOME_ROTATION.into())), None, None],
+            [event(Screen(ScenarioEvent::HomeRotation.into())), None, None],
         );
 
         let ctrl = [Some(EditorKey::Control), None];
         let released = |event| [None, None, event];
         h.shortcut(self, 0, EditorKey::S, ctrl, released(Some(UiEvent::new(EditorEvent::SaveTriggers))));
-        h.shortcut(self, 0, EditorKey::L, ctrl, released(event(Screen(EE_SCREENS_SE_LOAD_TRIGGERS_ONLY.into()))));
+        h.shortcut(self, 0, EditorKey::L, ctrl, released(event(Screen(ScenarioEvent::LoadTriggersOnly.into()))));
         h.shortcut(self, 0, EditorKey::Tab, [None; 2], [event(Game(MainGameEvent::ToggleHidden)), None, None]);
         let dump = |replace| released(event(Game(MainGameEvent::DumpMedia { replace, leaks: false })));
         h.shortcut(self, 1, EditorKey::D, ctrl, dump(false));

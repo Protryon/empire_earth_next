@@ -36,11 +36,7 @@ use crate::editor::editor_players::{
     EE_SCREENS_SEPL_IDS_SE_ACTIVE, EE_SCREENS_SEPL_IDS_SE_CIVILIZATION, EE_SCREENS_SEPL_IDS_SE_HUMAN,
     EE_SCREENS_SEPL_IDS_SE_PLAYER, EE_SCREENS_SEPL_IDS_START_EPOCH, EE_SCREENS_SEPL_IDS_UNIT_TYPES,
 };
-use crate::editor::scenario_editor::{
-    EE_SCREENS_SE_ALPHA_SORT, EE_SCREENS_SE_CENTER_CAMERA_ON_AREA, EE_SCREENS_SE_DEC_PRIORITY,
-    EE_SCREENS_SE_DELETE_ENTRY, EE_SCREENS_SE_DUPLICATE_ENTRY, EE_SCREENS_SE_INC_PRIORITY, EE_SCREENS_SE_NEW_ENTRY,
-    EE_SCREENS_SE_NEW_PLAYER, EE_SCREENS_SE_OPEN_CIV_BUILDER,
-};
+use crate::editor::scenario_editor::ScenarioEvent;
 use crate::gamecpp::startup::{FONT_ARIAL18, FONT_U531930, FONT_U531934, FONT_U531938};
 use help::HelpPopup;
 
@@ -1125,7 +1121,7 @@ pub enum Action {
     ToggleDiplomacy(u32),
     MoveTechnology(TechArrow),
     /// Dispatch a scenario editor screen event through `editor::scenario_editor_ffi::dispatch`.
-    ScenarioEvent(u32),
+    ScenarioEvent(ScenarioEvent),
     ShowTriggerTab(crate::editor::editor_tsubs::TriggerSubScreen),
     /// Trigger a toolkit control's `ButtonUp` on the live `EEUIFScenarioEditor` form.
     Toolbar(ToolbarCommand),
@@ -1198,7 +1194,7 @@ pub enum Message {
     AreaTreeSelect(u32),
     AreaTreeToggle(u32),
     AreaPropertyChanged(PropertyChange),
-    AreaListEvent(u32),
+    AreaListEvent(ScenarioEvent),
     CenterOnArea,
     // Instructions
     ImportText,
@@ -1530,7 +1526,7 @@ impl EditorSubscreensScreen {
                         row.value = PropertyValue::Text(p.label.clone());
                     }
                 }
-                vec![Action::SelectPlayer(id as usize), Action::ScenarioEvent(EE_SCREENS_SE_NEW_PLAYER)]
+                vec![Action::SelectPlayer(id as usize), Action::ScenarioEvent(ScenarioEvent::NewPlayer)]
             }
             Message::PlayerCategory(cat) => {
                 self.player_category = cat;
@@ -1580,7 +1576,7 @@ impl EditorSubscreensScreen {
                 Vec::new()
             }
             Message::AreaListEvent(ev) => vec![Action::ScenarioEvent(ev)],
-            Message::CenterOnArea => vec![Action::ScenarioEvent(EE_SCREENS_SE_CENTER_CAMERA_ON_AREA)],
+            Message::CenterOnArea => vec![Action::ScenarioEvent(ScenarioEvent::CenterCameraOnArea)],
             Message::ImportText => vec![Action::TriggerControl(CTL_INSTR_IMPORT)],
             Message::ExportText => vec![Action::TriggerControl(CTL_INSTR_EXPORT)],
             Message::GroupTreeSelect(id) => {
@@ -1626,7 +1622,7 @@ impl EditorSubscreensScreen {
                 self.snapshot.tech_display_epochs = !self.snapshot.tech_display_epochs;
                 vec![Action::SetDisplayEpochs(self.snapshot.tech_display_epochs)]
             }
-            Message::OpenCivBuilder => vec![Action::ScenarioEvent(EE_SCREENS_SE_OPEN_CIV_BUILDER)],
+            Message::OpenCivBuilder => vec![Action::ScenarioEvent(ScenarioEvent::OpenCivBuilder)],
             Message::ToggleCombo(control) => {
                 self.open_combo = if self.open_combo == Some(control) { None } else { Some(control) };
                 Vec::new()
@@ -2711,7 +2707,7 @@ impl EditorSubscreensScreen {
                 self.flat_skin(false),
                 "esub_area_new",
                 self.snapshot.area_list_labels[0].as_str(),
-                Message::AreaListEvent(EE_SCREENS_SE_NEW_ENTRY),
+                Message::AreaListEvent(ScenarioEvent::NewEntry),
                 Length::Fill,
                 Length::Fixed(26.0),
             ),
@@ -2719,7 +2715,7 @@ impl EditorSubscreensScreen {
                 self.flat_skin(false),
                 "esub_area_dup",
                 self.snapshot.area_list_labels[1].as_str(),
-                Message::AreaListEvent(EE_SCREENS_SE_DUPLICATE_ENTRY),
+                Message::AreaListEvent(ScenarioEvent::DuplicateEntry),
                 Length::Fill,
                 Length::Fixed(26.0),
             ),
@@ -2727,7 +2723,7 @@ impl EditorSubscreensScreen {
                 self.flat_skin(false),
                 "esub_area_del",
                 self.snapshot.area_list_labels[2].as_str(),
-                Message::AreaListEvent(EE_SCREENS_SE_DELETE_ENTRY),
+                Message::AreaListEvent(ScenarioEvent::DeleteEntry),
                 Length::Fill,
                 Length::Fixed(26.0),
             ),
@@ -2735,7 +2731,7 @@ impl EditorSubscreensScreen {
                 self.flat_skin(false),
                 "esub_area_up",
                 self.snapshot.area_sort_labels[0].as_str(),
-                Message::AreaListEvent(EE_SCREENS_SE_INC_PRIORITY),
+                Message::AreaListEvent(ScenarioEvent::IncPriority),
                 Length::Fixed(34.0),
                 Length::Fixed(26.0),
             ),
@@ -2743,7 +2739,7 @@ impl EditorSubscreensScreen {
                 self.flat_skin(false),
                 "esub_area_down",
                 self.snapshot.area_sort_labels[1].as_str(),
-                Message::AreaListEvent(EE_SCREENS_SE_DEC_PRIORITY),
+                Message::AreaListEvent(ScenarioEvent::DecPriority),
                 Length::Fixed(44.0),
                 Length::Fixed(26.0),
             ),
@@ -2751,7 +2747,7 @@ impl EditorSubscreensScreen {
                 self.flat_skin(false),
                 "esub_area_sort",
                 self.snapshot.area_sort_labels[2].as_str(),
-                Message::AreaListEvent(EE_SCREENS_SE_ALPHA_SORT),
+                Message::AreaListEvent(ScenarioEvent::AlphaSort),
                 Length::Fixed(40.0),
                 Length::Fixed(26.0),
             ),

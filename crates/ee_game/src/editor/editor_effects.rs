@@ -139,7 +139,7 @@ pub(crate) use LayoutItem::{Caption, Slider};
 pub(crate) use crate::editor::editor_tsubs::TriggerSubScreen;
 pub(crate) use ee_sim::scenario::lists::NameList;
 
-/// The screen events (`EE_SCREENS_SE_*`) and the editor events (`kSEE*`) the types make.
+/// The screen events (`ScenarioEvent`) and the editor events (`kSEE*`) the types make.
 pub(crate) use crate::editor::editor_effects_ids::*;
 
 // ---- the generic host

@@ -55,8 +55,8 @@ pub(crate) fn campaign(prompt: CampaignPrompt) -> [Option<Question>; 2] {
 }
 
 pub(crate) fn scenario_exit() -> [Option<Question>; 2] {
-    use crate::editor::scenario_editor::{EE_SCREENS_SE_EXIT_WITHOUT_SAVING, EE_SCREENS_SE_SAVE_BEFORE_EXIT};
-    [EE_SCREENS_SE_SAVE_BEFORE_EXIT, EE_SCREENS_SE_EXIT_WITHOUT_SAVING].map(|event| Some(Question::Scenario(event)))
+    use crate::editor::scenario_editor::ScenarioEvent;
+    [ScenarioEvent::SaveBeforeExit, ScenarioEvent::ExitWithoutSaving].map(|event| Some(Question::Scenario(event)))
 }
 
 #[cfg(not(test))]
@@ -69,7 +69,7 @@ fn dispatch(answer: Question, sim_world: &mut ee_sim::World) {
             crate::menu::campaign_editor_ffi::dispatch(event, sim_world);
         }
         Question::Scenario(event) => {
-            let _ = crate::editor::scenario_editor_ffi::dispatch(None, event, sim_world);
+            crate::editor::scenario_editor_ffi::dispatch(None, event, sim_world);
         }
         Question::Civilization { question, form } => {
             crate::civilization::civ_whole_ffi::ee_screens_cb_answer(question, form, sim_world)
@@ -85,7 +85,7 @@ mod tests {
     fn editor_questions_keep_their_typed_answers() {
         assert_eq!(
             scenario_exit()[1],
-            Some(Question::Scenario(crate::editor::scenario_editor::EE_SCREENS_SE_EXIT_WITHOUT_SAVING))
+            Some(Question::Scenario(crate::editor::scenario_editor::ScenarioEvent::ExitWithoutSaving))
         );
         assert_eq!(campaign(CampaignPrompt::Delete), [Some(Question::Campaign(CampaignEditorEvent::DeleteYes)), None]);
         assert_eq!(

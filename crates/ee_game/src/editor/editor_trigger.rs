@@ -90,15 +90,31 @@ pub const EE_SCREENS_SETR_IDS_SECONDS: u32 = 30379;
 pub const EE_SCREENS_SETR_IDS_IF: u32 = 30386;
 pub const EE_SCREENS_SETR_IDS_INCLUDE_IN_CINEMATIC: u32 = 31701;
 
-/// The control ids the events tell apart: the operators, the remove buttons.
-pub const EE_SCREENS_SETR_FIRST_CONDITION_OPERATOR: u32 = 0x9d0;
-pub const EE_SCREENS_SETR_SECOND_CONDITION_OPERATOR: u32 = 0x9d1;
-pub const EE_SCREENS_SETR_FIRST_EFFECT_OPERATOR: u32 = 0x9d6;
-pub const EE_SCREENS_SETR_SECOND_EFFECT_OPERATOR: u32 = 0x9d7;
-pub const EE_SCREENS_SETR_REMOVE_FIRST_CONDITION: u32 = 0x9d8;
-pub const EE_SCREENS_SETR_REMOVE_SECOND_CONDITION: u32 = 0x9d9;
-pub const EE_SCREENS_SETR_REMOVE_FIRST_EFFECT: u32 = 0x9da;
-pub const EE_SCREENS_SETR_REMOVE_SECOND_EFFECT: u32 = 0x9db;
+/// One of the two rows the page shows of a trigger's conditions or effects.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ClauseRow {
+    pub list: TriggerList,
+    /// 0 or 1.
+    pub slot: usize,
+}
+
+impl ClauseRow {
+    /// The two lists' rows have their controls one after the other from `conditions` and `effects` on.
+    fn from_control(id: u32, conditions: u32, effects: u32) -> Option<Self> {
+        let row = |list, first| {
+            let slot = id.checked_sub(first).filter(|&slot| slot < 2)? as usize;
+            Some(ClauseRow { list, slot })
+        };
+        row(TriggerList::Conditions, conditions).or_else(|| row(TriggerList::Effects, effects))
+    }
+}
+
+/// Where a list's shown rows go.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StepTo {
+    Back,
+    On,
+}
 
 /// One visible condition or effect.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -121,39 +137,47 @@ pub struct TriggerRows {
 pub enum ClauseEdit {
     Negate(usize, bool),
     Delay(usize, String),
-    Select(u32, u32),
-    Operator(u32, Join),
+    /// The condition or effect of the line.
+    Target(ClauseRow, u32),
+    Operator(ClauseRow, Join),
+}
+
+impl ClauseEdit {
+    /// A line picked in a row's combo box; the operators' have And and Or.
+    pub fn from_combo(id: u32, line: u32) -> Option<Self> {
+        if let Some(row) = ClauseRow::from_control(id, 0x9ce, 0x9d4) {
+            return Some(Self::Target(row, line));
+        }
+        let row = ClauseRow::from_control(id, 0x9d0, 0x9d6)?;
+        Some(Self::Operator(row, *[Join::And, Join::Or].get(line as usize)?))
+    }
 }
 
 impl TriggerRows {
+    fn row_mut(&mut self, row: ClauseRow) -> Option<&mut TriggerRow> {
+        match row.list {
+            TriggerList::Conditions => self.conditions.get_mut(row.slot),
+            TriggerList::Effects => self.effects.get_mut(row.slot),
+        }
+    }
+
     /// The entry lists include the scenario's default "Always True" and "Do Nothing" rows.
     /// Ignore out-of-range choices, just as the original combo did.
     pub fn edit(&mut self, edit: ClauseEdit) -> Option<StatementAction> {
         match edit {
             ClauseEdit::Negate(slot, value) => self.conditions.get_mut(slot)?.negated = value,
             ClauseEdit::Delay(slot, text) => self.effects.get_mut(slot)?.delay = text.into(),
-            ClauseEdit::Operator(control, operator) => {
-                let slot = (control & 1) as usize;
-                let rows = match control {
-                    0x9d0 | 0x9d1 => &mut self.conditions,
-                    0x9d6 | 0x9d7 => &mut self.effects,
-                    _ => return None,
-                };
-                rows[slot].operator = operator;
-                return Some(StatementAction::Operator(control));
+            ClauseEdit::Operator(row, operator) => {
+                self.row_mut(row)?.operator = operator;
+                return Some(StatementAction::Operator(row));
             }
-            ClauseEdit::Select(control, line) => {
-                let slot = (control & 1) as usize;
-                match control {
-                    0x9ce | 0x9cf if (line as usize) < self.condition_names.len() => {
-                        self.conditions[slot].target = line
-                    }
-                    0x9d4 | 0x9d5 if (line as usize) < self.effect_names.len() => self.effects[slot].target = line,
-                    0x9d0 | 0x9d1 | 0x9d6 | 0x9d7 => {
-                        let operator = [Join::And, Join::Or].get(line as usize)?;
-                        return self.edit(ClauseEdit::Operator(control, *operator));
-                    }
-                    _ => {}
+            ClauseEdit::Target(row, line) => {
+                let names = match row.list {
+                    TriggerList::Conditions => &self.condition_names,
+                    TriggerList::Effects => &self.effect_names,
+                };
+                if (line as usize) < names.len() {
+                    self.row_mut(row)?.target = line;
                 }
             }
         }
@@ -177,17 +201,20 @@ pub struct TriggerStatement {
 /// A button on the trigger statement. Both the scripted editor and iced use these commands.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StatementAction {
-    Operator(u32),
-    Remove(u32),
-    Step(u32),
+    Operator(ClauseRow),
+    Remove(ClauseRow),
+    Step(TriggerList, StepTo),
 }
 
 impl StatementAction {
     pub fn from_control(id: u32) -> Option<Self> {
+        use TriggerList::{Conditions, Effects};
         match id {
-            EE_SCREENS_SETR_REMOVE_FIRST_CONDITION..=EE_SCREENS_SETR_REMOVE_SECOND_EFFECT => Some(Self::Remove(id)),
-            0x9dc..=0x9df => Some(Self::Step(id - 0x9dc)),
-            _ => None,
+            0x9dc => Some(Self::Step(Conditions, StepTo::Back)),
+            0x9dd => Some(Self::Step(Conditions, StepTo::On)),
+            0x9de => Some(Self::Step(Effects, StepTo::Back)),
+            0x9df => Some(Self::Step(Effects, StepTo::On)),
+            _ => ClauseRow::from_control(id, 0x9d8, 0x9da).map(Self::Remove),
         }
     }
 }
@@ -311,51 +338,39 @@ impl Trigger {
         &self,
         h: &mut H,
         selection: u32,
-        id: u32,
+        row: ClauseRow,
         sim_world: &mut ee_sim::World,
     ) {
         self.store(h, selection, sim_world);
-        let (list, row) = match id {
-            EE_SCREENS_SETR_FIRST_CONDITION_OPERATOR => (TriggerList::Conditions, 0),
-            EE_SCREENS_SETR_SECOND_CONDITION_OPERATOR => (TriggerList::Conditions, 1),
-            EE_SCREENS_SETR_FIRST_EFFECT_OPERATOR => (TriggerList::Effects, 0),
-            EE_SCREENS_SETR_SECOND_EFFECT_OPERATOR => (TriggerList::Effects, 1),
-            _ => {
-                self.load(h, selection, sim_world);
-                return;
-            }
+        let operator = self.model.lock().trigger_rows.row_mut(row).map(|shown| shown.operator);
+        let Some(operator) = operator else {
+            self.load(h, selection, sim_world);
+            return;
         };
-        let operator = {
-            let model = self.model.lock();
-            match list {
-                TriggerList::Conditions => model.trigger_rows.conditions[row].operator,
-                TriggerList::Effects => model.trigger_rows.effects[row].operator,
-            }
-        };
-        let first = self.first(list);
-        let index = first.load(Ordering::Relaxed) + row as i32;
-        h.set_operator(selection, (list, index as u32 as usize), operator, sim_world);
-        if row == 1 {
+        let first = self.first(row.list);
+        let index = first.load(Ordering::Relaxed) + row.slot as i32;
+        h.set_operator(selection, (row.list, index as u32 as usize), operator, sim_world);
+        if row.slot == 1 {
             first.store(first.load(Ordering::Relaxed) + 1, Ordering::Relaxed);
         }
         self.load(h, selection, sim_world);
     }
 
-    /// The rows' steps (`EESEETriggerChangeIndex`: 0 conditions back, 1 on, 2 effects back, 3 on): stored, stepped,
-    /// loaded.
+    /// The rows' steps (`EESEETriggerChangeIndex`): stored, stepped, loaded.
     pub fn step<H: TriggerPageHost + ?Sized>(
         &self,
         h: &mut H,
         selection: u32,
-        step: u32,
+        (list, to): (TriggerList, StepTo),
         sim_world: &mut ee_sim::World,
     ) {
         self.store(h, selection, sim_world);
-        let first = if step < 2 { &self.first_condition } else { &self.first_effect };
-        first.store(
-            if step.is_multiple_of(2) { first.load(Ordering::Relaxed) - 1 } else { first.load(Ordering::Relaxed) + 1 },
-            Ordering::Relaxed,
-        );
+        let step = match to {
+            StepTo::Back => -1,
+            StepTo::On => 1,
+        };
+        let first = self.first(list);
+        first.store(first.load(Ordering::Relaxed) + step, Ordering::Relaxed);
         self.load(h, selection, sim_world);
     }
 
@@ -420,22 +435,13 @@ impl Trigger {
         &self,
         h: &mut H,
         selection: u32,
-        id: u32,
+        row: ClauseRow,
         sim_world: &mut ee_sim::World,
     ) {
         self.store(h, selection, sim_world);
-        let (list, row) = match id {
-            EE_SCREENS_SETR_REMOVE_FIRST_CONDITION => (TriggerList::Conditions, 0),
-            EE_SCREENS_SETR_REMOVE_SECOND_CONDITION => (TriggerList::Conditions, 1),
-            EE_SCREENS_SETR_REMOVE_FIRST_EFFECT => (TriggerList::Effects, 0),
-            EE_SCREENS_SETR_REMOVE_SECOND_EFFECT => (TriggerList::Effects, 1),
-            _ => {
-                self.load(h, selection, sim_world);
-                return;
-            }
-        };
+        let list = row.list;
         let first = self.first(list);
-        let clause = (first.load(Ordering::Relaxed) + row) as u32 as usize;
+        let clause = (first.load(Ordering::Relaxed) + row.slot as i32) as u32 as usize;
         h.delete_clause(selection, (list, clause), sim_world);
         let count = h.trigger(selection, sim_world).map_or(0, |trigger| trigger.count(list));
         let index = first.load(Ordering::Relaxed) as u32;
@@ -566,11 +572,49 @@ mod tests {
         t.activate(&mut h, vec!["Always True".into(), "A".into()], vec!["Do Nothing".into()], sim_world);
         let mut model = t.model.lock();
         let rows = &mut model.trigger_rows;
-        rows.edit(ClauseEdit::Select(0x9ce, 1));
-        rows.edit(ClauseEdit::Select(0x9ce, 9));
+        rows.edit(ClauseEdit::from_combo(0x9ce, 1).unwrap());
+        rows.edit(ClauseEdit::from_combo(0x9ce, 9).unwrap());
         assert_eq!(rows.conditions[0].target, 1);
-        assert_eq!(rows.edit(ClauseEdit::Select(0x9d7, 1)), Some(StatementAction::Operator(0x9d7)));
+        let second = ClauseRow { list: TriggerList::Effects, slot: 1 };
+        let or = ClauseEdit::from_combo(0x9d7, 1).unwrap();
+        assert_eq!(rows.edit(or), Some(StatementAction::Operator(second)));
         assert_eq!(rows.effects[1].operator, Join::Or);
+    }
+
+    #[test]
+    fn a_control_names_its_row() {
+        use TriggerList::{Conditions, Effects};
+        for (first, list) in [(0x9ce, Conditions), (0x9d4, Effects)] {
+            for slot in 0..2 {
+                let row = ClauseRow { list, slot };
+                let id = first + slot as u32;
+                assert_eq!(ClauseEdit::from_combo(id, 7), Some(ClauseEdit::Target(row, 7)));
+                assert_eq!(ClauseEdit::from_combo(id + 2, 0), Some(ClauseEdit::Operator(row, Join::And)));
+                assert_eq!(ClauseEdit::from_combo(id + 2, 1), Some(ClauseEdit::Operator(row, Join::Or)));
+                assert_eq!(ClauseEdit::from_combo(id + 2, 2), None);
+            }
+        }
+        for id in [0x9cd, 0x9d2, 0x9d3, 0x9d8] {
+            assert_eq!(ClauseEdit::from_combo(id, 0), None);
+        }
+        let remove = |list, slot| Some(StatementAction::Remove(ClauseRow { list, slot }));
+        let step = |list, to| Some(StatementAction::Step(list, to));
+        let actions: Vec<_> = (0x9d7..=0x9e0).map(StatementAction::from_control).collect();
+        assert_eq!(
+            actions,
+            [
+                None,
+                remove(Conditions, 0),
+                remove(Conditions, 1),
+                remove(Effects, 0),
+                remove(Effects, 1),
+                step(Conditions, StepTo::Back),
+                step(Conditions, StepTo::On),
+                step(Effects, StepTo::Back),
+                step(Effects, StepTo::On),
+                None,
+            ]
+        );
     }
 
     #[test]
@@ -630,16 +674,17 @@ mod tests {
         h.stored.conditions = vec![condition(false, 1, Join::And), condition(false, 2, Join::End)];
         h.stored.effects = vec![effect(0, 3, Join::End)];
         t.load(&mut h, 0, sim_world);
-        t.model.lock().trigger_rows.edit(ClauseEdit::Select(0x9d1, 1));
-        t.change_operator(&mut h, 0, EE_SCREENS_SETR_SECOND_CONDITION_OPERATOR, sim_world);
+        let second = ClauseRow { list: TriggerList::Conditions, slot: 1 };
+        t.model.lock().trigger_rows.edit(ClauseEdit::Operator(second, Join::Or));
+        t.change_operator(&mut h, 0, second, sim_world);
         assert_eq!(h.stored.conditions.len(), 3);
         assert_eq!(h.stored.conditions[1].operator, Join::Or);
         assert_eq!(t.first_condition.load(Ordering::Relaxed), 1);
         assert_eq!(t.model.lock().trigger_statement.unwrap().conditions, ClauseWindow { first: 1, count: 3 });
-        t.remove_entry(&mut h, 0, EE_SCREENS_SETR_REMOVE_SECOND_CONDITION, sim_world);
+        t.remove_entry(&mut h, 0, second, sim_world);
         assert_eq!(h.stored.conditions.len(), 2);
         assert_eq!(t.first_condition.load(Ordering::Relaxed), 0);
-        t.step(&mut h, 0, 3, sim_world);
+        t.step(&mut h, 0, (TriggerList::Effects, StepTo::On), sim_world);
         assert_eq!(t.first_effect.load(Ordering::Relaxed), 0); // a single effect: back at the start on the load
         t.first_condition.store(1, Ordering::Relaxed);
         t.edit_list(&mut h, ListEdit::MoveUp(3), sim_world);

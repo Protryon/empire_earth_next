@@ -147,7 +147,7 @@ pub(crate) fn player_changed(sim_world: &mut ee_sim::World) {
     if shell.is_some() {
         crate::editor::scenario_editor_ffi::dispatch(
             shell,
-            crate::editor::scenario_editor::EE_SCREENS_SE_NEW_PLAYER,
+            crate::editor::scenario_editor::ScenarioEvent::NewPlayer,
             sim_world,
         );
     }

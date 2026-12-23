@@ -862,7 +862,7 @@ pub(crate) fn fixture_screen_event(form: u32, event: u32, sim_world: &mut ee_sim
 }
 
 fn fixture_world_action(form: u32, event: u32) -> Option<actions::ScreenAction> {
-    use crate::editor::scenario_editor as editor;
+    use crate::editor::scenario_editor::ScenarioEvent;
     use crate::hud::main_game::MainGameEvent;
     use crate::menu::main_game_options::OptionsEvent;
     use actions::{EditorAction, InGameAction, ScreenAction};
@@ -872,14 +872,8 @@ fn fixture_world_action(form: u32, event: u32) -> Option<actions::ScreenAction> 
     if let (FORM_MAIN_GAME, Some(event)) = (form, OptionsEvent::from_number(event)) {
         return Some(ScreenAction::InGame(InGameAction::Hud(hud::Action::OptionsEvent(event))));
     }
-    match form {
-        FORM_SCENARIO_EDITOR
-            if (editor::EE_SCREENS_SE_SELECT_ENTRY..=editor::EE_SCREENS_SE_EXIT_WITHOUT_SAVING).contains(&event) =>
-        {
-            Some(ScreenAction::Editor(EditorAction::ScenarioEditor(scenario_editor::Action::ScenarioEvent(event))))
-        }
-        _ => None,
-    }
+    let event = ScenarioEvent::from_number(event).filter(|_| form == FORM_SCENARIO_EDITOR)?;
+    Some(ScreenAction::Editor(EditorAction::ScenarioEditor(scenario_editor::Action::ScenarioEvent(event))))
 }
 
 /// The screens' pop (`EE_SCREENS_OP_POP`): the top screen of all closes when it is a model-backed one -> true (the

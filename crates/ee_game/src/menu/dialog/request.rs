@@ -2,6 +2,7 @@
 
 use super::Reply;
 use crate::civilization::civ_whole::CivQuestion;
+use crate::editor::scenario_editor::ScenarioEvent;
 use crate::iced_ui::nav::DeleteFile;
 use crate::lobby::lobby_form::LobbyPlayer;
 use crate::menu::campaign_editor::CampaignEditorEvent;
@@ -25,7 +26,7 @@ pub(crate) enum ScreenAnswer {
 pub(crate) enum Question {
     Options(OptionsEvent),
     Campaign(CampaignEditorEvent),
-    Scenario(u32),
+    Scenario(ScenarioEvent),
     Civilization { question: CivQuestion, form: i64 },
 }
 

@@ -946,7 +946,7 @@ pub(crate) fn dispatch_editor_triggers_action(action: editor_triggers::Action, s
             crate::editor::editor_form_ffi::set_trigger_text(false, text.as_bytes());
             crate::editor::scenario_editor_ffi::dispatch(
                 form,
-                crate::editor::scenario_editor::EE_SCREENS_SE_SELECT_NAME,
+                crate::editor::scenario_editor::ScenarioEvent::SelectName,
                 sim_world,
             );
         }

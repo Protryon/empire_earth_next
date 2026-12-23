@@ -329,7 +329,7 @@ fn players_areas_instructions_groups_tech_dispatch_correctly() {
     );
     assert_eq!(
         screen.update(Message::SelectPlayer(1)),
-        vec![Action::SelectPlayer(1), Action::ScenarioEvent(EE_SCREENS_SE_NEW_PLAYER)]
+        vec![Action::SelectPlayer(1), Action::ScenarioEvent(ScenarioEvent::NewPlayer)]
     );
     screen.update(Message::SelectPlayersPage(PlayersPage::Diplomacy));
     let before = screen.snapshot().diplomacy[0][2];
@@ -349,10 +349,10 @@ fn players_areas_instructions_groups_tech_dispatch_correctly() {
         screen.update(Message::SelectAreaMode(AreaMode::TownTile)),
         vec![Action::SetAreaMode(AreaMode::TownTile)]
     );
-    assert_eq!(screen.update(Message::CenterOnArea), vec![Action::ScenarioEvent(EE_SCREENS_SE_CENTER_CAMERA_ON_AREA)]);
+    assert_eq!(screen.update(Message::CenterOnArea), vec![Action::ScenarioEvent(ScenarioEvent::CenterCameraOnArea)]);
     assert_eq!(
-        screen.update(Message::AreaListEvent(EE_SCREENS_SE_NEW_ENTRY)),
-        vec![Action::ScenarioEvent(EE_SCREENS_SE_NEW_ENTRY)]
+        screen.update(Message::AreaListEvent(ScenarioEvent::NewEntry)),
+        vec![Action::ScenarioEvent(ScenarioEvent::NewEntry)]
     );
     screen.update(Message::AreaTreeToggle(1));
     assert!(!screen.snapshot().areas_tree[0].expanded);
@@ -405,7 +405,7 @@ fn players_areas_instructions_groups_tech_dispatch_correctly() {
     assert!(screen.snapshot().tech_display_epochs);
     assert_eq!(screen.update(Message::ToggleDisplayEpochs), vec![Action::SetDisplayEpochs(false)]);
     assert!(!screen.snapshot().tech_display_epochs);
-    assert_eq!(screen.update(Message::OpenCivBuilder), vec![Action::ScenarioEvent(EE_SCREENS_SE_OPEN_CIV_BUILDER)]);
+    assert_eq!(screen.update(Message::OpenCivBuilder), vec![Action::ScenarioEvent(ScenarioEvent::OpenCivBuilder)]);
 
     // Close dialog
     assert_eq!(screen.update(Message::CloseDialog), vec![Action::Toolbar(ToolbarCommand::Tab(EditorPage::Terrain))]);
@@ -531,7 +531,7 @@ fn emitted_subscreen_events_are_valid_scenario_editor_events() {
         .iter()
         .any(|a| matches!(a, Action::ShowTriggerTab(crate::editor::editor_tsubs::TriggerSubScreen::Areas))));
     let actions = screen.update(Message::CenterOnArea);
-    assert!(actions.iter().any(|a| matches!(a, Action::ScenarioEvent(ev) if *ev == crate::editor::scenario_editor::EE_SCREENS_SE_CENTER_CAMERA_ON_AREA)));
+    assert!(actions.iter().any(|a| matches!(a, Action::ScenarioEvent(ev) if *ev == crate::editor::scenario_editor::ScenarioEvent::CenterCameraOnArea)));
 }
 
 #[test]
@@ -1048,7 +1048,7 @@ fn checks_sliders_and_buttons_reach_the_toolkit_controls() {
     // the toolbar is the editor form's
     assert_eq!(
         screen.update(Message::Toolbar(ToolbarAction::Save)),
-        vec![Action::ScenarioEvent(crate::editor::scenario_editor::EE_SCREENS_SE_SAVE_SCENARIO)]
+        vec![Action::ScenarioEvent(crate::editor::scenario_editor::ScenarioEvent::SaveScenario)]
     );
 }
 

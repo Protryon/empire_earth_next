@@ -140,9 +140,9 @@ impl TriggerPage {
     pub(super) fn statement_action(&self, action: StatementAction, selection: u32, sim_world: &mut ee_sim::World) {
         let h = &mut Host(self.1);
         match action {
-            StatementAction::Operator(control) => self.0.change_operator(h, selection, control, sim_world),
-            StatementAction::Remove(control) => self.0.remove_entry(h, selection, control, sim_world),
-            StatementAction::Step(direction) => self.0.step(h, selection, direction, sim_world),
+            StatementAction::Operator(row) => self.0.change_operator(h, selection, row, sim_world),
+            StatementAction::Remove(row) => self.0.remove_entry(h, selection, row, sim_world),
+            StatementAction::Step(list, to) => self.0.step(h, selection, (list, to), sim_world),
         }
     }
 }

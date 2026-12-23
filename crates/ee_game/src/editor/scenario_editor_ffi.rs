@@ -14,7 +14,7 @@ use crate::editor::editor_tscreen::TriggerCommand;
 use crate::editor::editor_tscreen_ffi::TriggerPages;
 use crate::editor::editor_unit_ffi::{send_unit_event, UnitEvent};
 use crate::editor::editor_whole::SewKind;
-use crate::editor::scenario_editor::{EditorAction, SeHost};
+use crate::editor::scenario_editor::{EditorAction, ScenarioEvent, SeHost};
 use crate::gamecpp::game_actions_cpp_host::GameAction;
 use crate::menu::save_load::SaveLoadEvent;
 
@@ -145,8 +145,7 @@ impl SeHost for Editor {
     }
 }
 
-/// One of the editor's events and its result; `None` for another form's.
-pub(crate) fn dispatch(form: Option<FormKey>, event: u32, sim_world: &mut ee_sim::World) -> Option<i32> {
+pub(crate) fn dispatch(form: Option<FormKey>, event: ScenarioEvent, sim_world: &mut ee_sim::World) -> i32 {
     crate::editor::scenario_editor::dispatch(&mut Editor(form), event, sim_world)
 }
 

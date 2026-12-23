@@ -1866,10 +1866,10 @@ fn with_command(
                     Some(index @ 128..=137) => 0x9ce + index - 128,
                     _ => strtoul_0(w1),
                 };
-                if matches!(id, 0x9ce..=0x9d1|0x9d4..=0x9d7) {
-                    let edit = crate::editor::editor_trigger::ClauseEdit::Select(id, l(2) as u32);
+                use crate::editor::editor_trigger::ClauseEdit;
+                if let Some(edit) = ClauseEdit::from_combo(id, l(2) as u32) {
                     crate::editor::editor_form_ffi::edit_clause(edit.clone(), sim_world);
-                    if matches!(id, 0x9d0 | 0x9d1 | 0x9d6 | 0x9d7) {
+                    if matches!(edit, ClauseEdit::Operator(..)) {
                         crate::editor::editor_form_ffi::edit_clause(edit, sim_world);
                     }
                 }
@@ -1950,7 +1950,7 @@ fn with_command(
                 {
                     crate::editor::scenario_editor_ffi::dispatch(
                         x::editor(),
-                        crate::editor::scenario_editor::EE_SCREENS_SE_CENTER_CAMERA_ON_AREA,
+                        crate::editor::scenario_editor::ScenarioEvent::CenterCameraOnArea,
                         sim_world,
                     );
                 }

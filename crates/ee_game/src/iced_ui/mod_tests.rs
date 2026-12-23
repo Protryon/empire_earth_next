@@ -2247,7 +2247,7 @@ fn order_fixture_only_targets_the_viewport_of_the_active_drawn_hud() {
 
 #[test]
 fn fixture_world_events_use_the_action_for_their_screen() {
-    use crate::editor::scenario_editor::EE_SCREENS_SE_TEST_SCENARIO as play;
+    use crate::editor::scenario_editor::ScenarioEvent::TestScenario as play;
     let cancel = crate::hud::main_game::MainGameEvent::CancelMode;
     let resume = crate::menu::main_game_options::OptionsEvent::ReturnToEditorYes;
     use actions::{EditorAction, InGameAction};
@@ -2260,11 +2260,11 @@ fn fixture_world_events_use_the_action_for_their_screen() {
         Some(ScreenAction::InGame(InGameAction::Hud(hud::Action::OptionsEvent(resume))))
     );
     assert_eq!(
-        fixture_world_action(FORM_SCENARIO_EDITOR, play),
+        fixture_world_action(FORM_SCENARIO_EDITOR, play.number()),
         Some(ScreenAction::Editor(EditorAction::ScenarioEditor(scenario_editor::Action::ScenarioEvent(play))))
     );
-    assert_eq!(fixture_world_action(FORM_SETTINGS, play), None);
-    assert_eq!(fixture_world_action(FORM_MAIN_GAME, play), None);
+    assert_eq!(fixture_world_action(FORM_SETTINGS, play.number()), None);
+    assert_eq!(fixture_world_action(FORM_MAIN_GAME, play.number()), None);
     assert_eq!(fixture_world_action(FORM_SCENARIO_EDITOR, cancel.number()), None);
 }
 

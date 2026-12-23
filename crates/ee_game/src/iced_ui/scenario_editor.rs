@@ -34,10 +34,7 @@ use super::toolkit_text::{Align, ControlFont, FontCache, TextLayout, ToggleBox};
 use crate::editor::editor_form::{EDITOR_TABS, TOOLBAR_BUTTONS};
 use crate::editor::editor_map::MapMode;
 use crate::editor::editor_unit::{UnitFilter, UnitFilters, UnitPalette, EE_SCREENS_SEUN_IDS_SORT};
-use crate::editor::scenario_editor::{
-    EE_SCREENS_SE_EXIT_SCENARIO, EE_SCREENS_SE_HOME_ROTATION, EE_SCREENS_SE_LOAD_SCENARIO, EE_SCREENS_SE_NEW_PLAYER,
-    EE_SCREENS_SE_OPEN_CIV_BUILDER, EE_SCREENS_SE_SAVE_SCENARIO, EE_SCREENS_SE_TEST_SCENARIO,
-};
+use crate::editor::scenario_editor::ScenarioEvent;
 use crate::gamecpp::startup::{FONT_U531930, FONT_U531934};
 
 /// The scenario editor's form id (`ui_make.rs`: `EEUIFScenarioEditor` is constructed with `u32::MAX`).
@@ -312,19 +309,19 @@ pub enum ToolbarCommand {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ToolbarCall {
-    Event(u32),
+    Event(ScenarioEvent),
     Command(ToolbarCommand),
 }
 
 pub const fn toolbar_call(act: ToolbarAction) -> ToolbarCall {
     match act {
-        ToolbarAction::HomeCamera => ToolbarCall::Event(EE_SCREENS_SE_HOME_ROTATION),
+        ToolbarAction::HomeCamera => ToolbarCall::Event(ScenarioEvent::HomeRotation),
         ToolbarAction::QuickLoad => ToolbarCall::Command(ToolbarCommand::QuickFile(QuickFile::Load)),
         ToolbarAction::QuickSave => ToolbarCall::Command(ToolbarCommand::QuickFile(QuickFile::Save)),
-        ToolbarAction::Load => ToolbarCall::Event(EE_SCREENS_SE_LOAD_SCENARIO),
-        ToolbarAction::Save => ToolbarCall::Event(EE_SCREENS_SE_SAVE_SCENARIO),
-        ToolbarAction::Test => ToolbarCall::Event(EE_SCREENS_SE_TEST_SCENARIO),
-        ToolbarAction::MenuExit => ToolbarCall::Event(EE_SCREENS_SE_EXIT_SCENARIO),
+        ToolbarAction::Load => ToolbarCall::Event(ScenarioEvent::LoadScenario),
+        ToolbarAction::Save => ToolbarCall::Event(ScenarioEvent::SaveScenario),
+        ToolbarAction::Test => ToolbarCall::Event(ScenarioEvent::TestScenario),
+        ToolbarAction::MenuExit => ToolbarCall::Event(ScenarioEvent::ExitScenario),
     }
 }
 
@@ -1001,7 +998,7 @@ impl Assets {
 pub enum Action {
     Minimap(EditorMinimapInput),
     /// Dispatch a scenario editor screen event through `editor::scenario_editor_ffi::dispatch`.
-    ScenarioEvent(u32),
+    ScenarioEvent(ScenarioEvent),
     ShowTriggerTab(crate::editor::editor_tsubs::TriggerSubScreen),
     SelectElevationTool(ElevationTool),
     SelectUnitPalette(UnitPalette),
@@ -1016,7 +1013,7 @@ pub enum Action {
         control: u32,
         line: u32,
     },
-    /// Select the active editing player (fires `EE_SCREENS_SE_NEW_PLAYER`).
+    /// Select the active editing player (fires `ScenarioEvent::NewPlayer`).
     SelectPlayer(usize),
     /// Select an editing player or a map option.
     CommitComboLine {
@@ -1074,7 +1071,7 @@ pub enum Message {
     UnitFilter(String),
     TreeSelect(u32),
     TreeToggle(u32),
-    TriggerAction(u32),
+    TriggerAction(ScenarioEvent),
     PropertyChanged(PropertyChange),
     HoverHelp(Option<String>),
     /// A toolkit radio or button clicked (its `ButtonUp`: the map tab's radios and Create Map, the units tab's
@@ -1388,7 +1385,7 @@ impl ScenarioEditorScreen {
         match message {
             Message::SelectTab(tab) => {
                 if tab == EditorTab::Tech {
-                    return vec![Action::ScenarioEvent(EE_SCREENS_SE_OPEN_CIV_BUILDER)];
+                    return vec![Action::ScenarioEvent(ScenarioEvent::OpenCivBuilder)];
                 }
                 self.snapshot.active_tab = tab;
                 let mut actions = Vec::new();
@@ -1413,7 +1410,7 @@ impl ScenarioEditorScreen {
                     let len = self.snapshot.players.len() as isize;
                     let next = (self.snapshot.active_player as isize + delta).rem_euclid(len) as usize;
                     self.snapshot.active_player = next;
-                    vec![Action::SelectPlayer(next), Action::ScenarioEvent(EE_SCREENS_SE_NEW_PLAYER)]
+                    vec![Action::SelectPlayer(next), Action::ScenarioEvent(ScenarioEvent::NewPlayer)]
                 } else {
                     Vec::new()
                 }

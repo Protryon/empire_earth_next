@@ -20,6 +20,7 @@ use ee_iced::{
     PropertyChange, PropertyGrid, PropertyRow, PropertyValue, TreeNode, UiRenderer,
 };
 use ee_sim::scenario::kinds::{ConditionKind, EffectKind, Join};
+use ee_sim::scenario::trigger_members::TriggerList;
 use iced_core::{alignment, Background, Border, Color, ContentFit, Length, Point, Rectangle, Size};
 use iced_widget::{button, column, container, image, row, scrollable, text, Space, Stack};
 
@@ -34,22 +35,12 @@ use crate::editor::editor_object::{
 };
 use crate::editor::editor_subscreens::{TriggerTypes, TypeChoice, CONDITION_CHOICES, EFFECT_CHOICES};
 use crate::editor::editor_trigger::{
-    ClauseEdit, StatementAction, TriggerFlag, TriggerOptions, TriggerRows, TriggerStatement,
-};
-use crate::editor::editor_trigger::{
-    EE_SCREENS_SETR_FIRST_CONDITION_OPERATOR, EE_SCREENS_SETR_FIRST_EFFECT_OPERATOR,
-    EE_SCREENS_SETR_REMOVE_FIRST_CONDITION, EE_SCREENS_SETR_REMOVE_FIRST_EFFECT,
-    EE_SCREENS_SETR_REMOVE_SECOND_CONDITION, EE_SCREENS_SETR_REMOVE_SECOND_EFFECT,
-    EE_SCREENS_SETR_SECOND_CONDITION_OPERATOR, EE_SCREENS_SETR_SECOND_EFFECT_OPERATOR,
+    ClauseEdit, ClauseRow, StatementAction, StepTo, TriggerFlag, TriggerOptions, TriggerRows, TriggerStatement,
 };
 use crate::editor::editor_tscreen::EffectText;
 use crate::editor::editor_tscreen::TriggerPlayer;
 use crate::editor::editor_tsubs::TriggerSubScreen;
-use crate::editor::scenario_editor::{
-    EE_SCREENS_SE_ALPHA_SORT, EE_SCREENS_SE_CENTER_CAMERA_ON_AREA, EE_SCREENS_SE_DEC_PRIORITY,
-    EE_SCREENS_SE_DELETE_ENTRY, EE_SCREENS_SE_DUPLICATE_ENTRY, EE_SCREENS_SE_INC_PRIORITY, EE_SCREENS_SE_NEW_ENTRY,
-    EE_SCREENS_SE_SELECT_NAME, EE_SCREENS_SE_SHOW_DEBUG_IDS,
-};
+use crate::editor::scenario_editor::ScenarioEvent;
 
 // Toolkit control IDs on `EESETriggerScreen` and its five sub-screens (`editor_tscreen.rs`, `editor_trigger.rs`,
 // `editor_subscreens.rs`, `editor_conditions.rs`, `editor_object.rs`, `editor_area.rs`).
@@ -60,12 +51,12 @@ pub const CTL_TEXT_EDIT: u32 = 0x963;
 // Trigger sub-screen controls (`editor_trigger.rs`, group 9)
 pub const CTL_TRIGGER_COND_NOT: [u32; 2] = [0x9cc, 0x9cd];
 pub const CTL_TRIGGER_COND_COMBO: [u32; 2] = [0x9ce, 0x9cf];
-pub const CTL_TRIGGER_COND_OP: [u32; 2] =
-    [EE_SCREENS_SETR_FIRST_CONDITION_OPERATOR, EE_SCREENS_SETR_SECOND_CONDITION_OPERATOR];
+pub const CTL_TRIGGER_COND_OP: [u32; 2] = [0x9d0, 0x9d1];
 pub const CTL_TRIGGER_EFF_DELAY: [u32; 2] = [0x9d2, 0x9d3];
 pub const CTL_TRIGGER_EFF_COMBO: [u32; 2] = [0x9d4, 0x9d5];
-pub const CTL_TRIGGER_EFF_OP: [u32; 2] =
-    [EE_SCREENS_SETR_FIRST_EFFECT_OPERATOR, EE_SCREENS_SETR_SECOND_EFFECT_OPERATOR];
+pub const CTL_TRIGGER_EFF_OP: [u32; 2] = [0x9d6, 0x9d7];
+/// The two conditions' remove buttons, then the two effects'.
+pub const CTL_TRIGGER_REMOVE: [u32; 4] = [0x9d8, 0x9d9, 0x9da, 0x9db];
 pub const CTL_TRIGGER_IS_ON: u32 = 0x9e0;
 pub const CTL_TRIGGER_TIMER: u32 = 0x9e1;
 pub const CTL_TRIGGER_DURATION: u32 = 0x9e2;
@@ -356,15 +347,15 @@ impl EntryToolbarOp {
         }
     }
 
-    pub const fn screen_event(self) -> u32 {
+    pub const fn screen_event(self) -> ScenarioEvent {
         match self {
-            EntryToolbarOp::New => EE_SCREENS_SE_NEW_ENTRY,
-            EntryToolbarOp::Duplicate => EE_SCREENS_SE_DUPLICATE_ENTRY,
-            EntryToolbarOp::Delete => EE_SCREENS_SE_DELETE_ENTRY,
-            EntryToolbarOp::AlphaSort => EE_SCREENS_SE_ALPHA_SORT,
-            EntryToolbarOp::PriorityUp => EE_SCREENS_SE_INC_PRIORITY,
-            EntryToolbarOp::PriorityDown => EE_SCREENS_SE_DEC_PRIORITY,
-            EntryToolbarOp::ShowDebugIds => EE_SCREENS_SE_SHOW_DEBUG_IDS,
+            EntryToolbarOp::New => ScenarioEvent::NewEntry,
+            EntryToolbarOp::Duplicate => ScenarioEvent::DuplicateEntry,
+            EntryToolbarOp::Delete => ScenarioEvent::DeleteEntry,
+            EntryToolbarOp::AlphaSort => ScenarioEvent::AlphaSort,
+            EntryToolbarOp::PriorityUp => ScenarioEvent::IncPriority,
+            EntryToolbarOp::PriorityDown => ScenarioEvent::DecPriority,
+            EntryToolbarOp::ShowDebugIds => ScenarioEvent::ShowDebugIds,
         }
     }
 }
@@ -1302,21 +1293,12 @@ fn append_statement(
             641.0,
             0x9c9,
             0x9e4,
-            EE_SCREENS_SETR_REMOVE_FIRST_CONDITION,
+            CTL_TRIGGER_REMOVE[0],
             CTL_TRIGGER_COND_PREV,
             IDS_NOT,
             IDS_TAB_CONDITION,
         ),
-        (
-            statement.effects,
-            689.0,
-            0x9c7,
-            0x9e6,
-            EE_SCREENS_SETR_REMOVE_FIRST_EFFECT,
-            CTL_TRIGGER_EFF_PREV,
-            30389,
-            IDS_TAB_EFFECT,
-        ),
+        (statement.effects, 689.0, 0x9c7, 0x9e6, CTL_TRIGGER_REMOVE[2], CTL_TRIGGER_EFF_PREV, 30389, IDS_TAB_EFFECT),
     ] {
         let title = tr(host, noun);
         for row in 0..window.count.saturating_sub(window.first).min(2) {
@@ -1325,7 +1307,7 @@ fn append_statement(
             add(header + row, K::Label, x + 45.0, y, 45.0, tr(host, header_text), header_text == IDS_NOT);
             add(label + row, K::Label, x + 103.0, y, 200.0, text.clone(), false);
             if window.count > 1 {
-                let offset = (remove + row - EE_SCREENS_SETR_REMOVE_FIRST_CONDITION) as f32;
+                let offset = (remove + row - CTL_TRIGGER_REMOVE[0]) as f32;
                 add(remove + row, K::Button, 180.0 + 116.0 * offset, 616.0, 115.0, format!("{del} {text}"), true);
             }
         }
@@ -1851,7 +1833,7 @@ pub enum Action {
     CycleObjectFilter(ObjectFilter),
     CommitObjectCounts,
     SetAreaMode(AreaMode),
-    ScenarioEvent(u32),
+    ScenarioEvent(ScenarioEvent),
     ChooseEffectRadio(usize),
     SetObjectCategory(ObjectCategory, usize),
     SetEffectTarget(usize, usize),
@@ -2164,13 +2146,9 @@ impl EditorTriggersScreen {
                 if let Some(c) = self.snapshot.trigger_conditions.get_mut(idx) {
                     c.operator = c.operator.next();
                 }
-                let control = if slot == 0 {
-                    EE_SCREENS_SETR_FIRST_CONDITION_OPERATOR
-                } else {
-                    EE_SCREENS_SETR_SECOND_CONDITION_OPERATOR
-                };
+                let row = ClauseRow { list: TriggerList::Conditions, slot };
                 self.snapshot.trigger_conditions.get(idx).map_or_else(Vec::new, |clause| {
-                    vec![Action::EditClause(ClauseEdit::Operator(control, clause.operator.join()))]
+                    vec![Action::EditClause(ClauseEdit::Operator(row, clause.operator.join()))]
                 })
             }
             Message::RemoveConditionClause(slot) => {
@@ -2178,32 +2156,24 @@ impl EditorTriggersScreen {
                 if idx < self.snapshot.trigger_conditions.len() {
                     self.snapshot.trigger_conditions.remove(idx);
                 }
-                let control = if slot == 0 {
-                    EE_SCREENS_SETR_REMOVE_FIRST_CONDITION
-                } else {
-                    EE_SCREENS_SETR_REMOVE_SECOND_CONDITION
-                };
-                vec![Action::Statement(StatementAction::Remove(control))]
+                let row = ClauseRow { list: TriggerList::Conditions, slot };
+                vec![Action::Statement(StatementAction::Remove(row))]
             }
             Message::StepConditions(delta) => {
                 let max = self.snapshot.trigger_conditions.len().saturating_sub(1);
                 self.snapshot.first_condition =
                     (self.snapshot.first_condition as isize + delta).clamp(0, max as isize) as usize;
-                let control = if delta < 0 { CTL_TRIGGER_COND_PREV } else { CTL_TRIGGER_COND_NEXT };
-                vec![Action::Statement(StatementAction::Step(control - CTL_TRIGGER_COND_PREV))]
+                let to = if delta < 0 { StepTo::Back } else { StepTo::On };
+                vec![Action::Statement(StatementAction::Step(TriggerList::Conditions, to))]
             }
             Message::CycleEffectOperator(slot) => {
                 let idx = self.snapshot.first_effect + slot;
                 if let Some(e) = self.snapshot.trigger_effects.get_mut(idx) {
                     e.operator = e.operator.next();
                 }
-                let control = if slot == 0 {
-                    EE_SCREENS_SETR_FIRST_EFFECT_OPERATOR
-                } else {
-                    EE_SCREENS_SETR_SECOND_EFFECT_OPERATOR
-                };
+                let row = ClauseRow { list: TriggerList::Effects, slot };
                 self.snapshot.trigger_effects.get(idx).map_or_else(Vec::new, |clause| {
-                    vec![Action::EditClause(ClauseEdit::Operator(control, clause.operator.join()))]
+                    vec![Action::EditClause(ClauseEdit::Operator(row, clause.operator.join()))]
                 })
             }
             Message::RemoveEffectClause(slot) => {
@@ -2211,16 +2181,15 @@ impl EditorTriggersScreen {
                 if idx < self.snapshot.trigger_effects.len() {
                     self.snapshot.trigger_effects.remove(idx);
                 }
-                let control =
-                    if slot == 0 { EE_SCREENS_SETR_REMOVE_FIRST_EFFECT } else { EE_SCREENS_SETR_REMOVE_SECOND_EFFECT };
-                vec![Action::Statement(StatementAction::Remove(control))]
+                let row = ClauseRow { list: TriggerList::Effects, slot };
+                vec![Action::Statement(StatementAction::Remove(row))]
             }
             Message::StepEffects(delta) => {
                 let max = self.snapshot.trigger_effects.len().saturating_sub(1);
                 self.snapshot.first_effect =
                     (self.snapshot.first_effect as isize + delta).clamp(0, max as isize) as usize;
-                let control = if delta < 0 { CTL_TRIGGER_EFF_PREV } else { CTL_TRIGGER_EFF_NEXT };
-                vec![Action::Statement(StatementAction::Step(control - CTL_TRIGGER_COND_PREV))]
+                let to = if delta < 0 { StepTo::Back } else { StepTo::On };
+                vec![Action::Statement(StatementAction::Step(TriggerList::Effects, to))]
             }
             Message::SelectConditionType(ty) => {
                 self.snapshot.condition_type = ty;
@@ -2248,7 +2217,7 @@ impl EditorTriggersScreen {
                 self.action_filter = q;
                 Vec::new()
             }
-            Message::CommitConditionChat => vec![Action::ScenarioEvent(EE_SCREENS_SE_SELECT_NAME)],
+            Message::CommitConditionChat => vec![Action::ScenarioEvent(ScenarioEvent::SelectName)],
             Message::CommitObjectCounts => vec![Action::CommitObjectCounts],
             Message::SetObjectSelectOnMap(on_map) => {
                 self.snapshot.object_select_on_map = on_map;
@@ -2273,7 +2242,7 @@ impl EditorTriggersScreen {
                 self.open_combo = None;
                 vec![Action::SetAreaMode(mode)]
             }
-            Message::CenterCameraOnArea => vec![Action::ScenarioEvent(EE_SCREENS_SE_CENTER_CAMERA_ON_AREA)],
+            Message::CenterCameraOnArea => vec![Action::ScenarioEvent(ScenarioEvent::CenterCameraOnArea)],
             Message::ToggleCombo(ctl) => {
                 self.open_combo = if self.open_combo == Some(ctl) { None } else { Some(ctl) };
                 Vec::new()
@@ -2326,8 +2295,8 @@ impl EditorTriggersScreen {
                         _ => Vec::new(),
                     };
                 }
-                if matches!(control, 0x9ce..=0x9d1 | 0x9d4..=0x9d7) {
-                    return vec![Action::EditClause(ClauseEdit::Select(control, line as u32))];
+                if let Some(edit) = ClauseEdit::from_combo(control, line as u32) {
+                    return vec![Action::EditClause(edit)];
                 }
                 if (CTL_EFFECT_SCEN_COMBO..=CTL_EFFECT_SCEN_COMBO + 3).contains(&control) {
                     return vec![Action::SetEffectTarget((control - CTL_EFFECT_SCEN_COMBO) as usize, line)];

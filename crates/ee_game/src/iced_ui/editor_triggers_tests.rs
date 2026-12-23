@@ -394,7 +394,7 @@ fn condition_chat_uses_the_draft_and_commits_only_on_enter() {
         screen.update(Message::EditText { control: CTL_CONDITION_CHAT_EDIT, text: "a".repeat(256) }),
         vec![Action::SetConditionChat("a".repeat(255))]
     );
-    assert_eq!(screen.update(Message::CommitConditionChat), vec![Action::ScenarioEvent(EE_SCREENS_SE_SELECT_NAME)]);
+    assert_eq!(screen.update(Message::CommitConditionChat), vec![Action::ScenarioEvent(ScenarioEvent::SelectName)]);
 }
 
 #[test]
@@ -537,13 +537,13 @@ fn snapshot_reads_live_area_coords_hour_slider_status_and_string_table_labels() 
 
 #[test]
 fn sub_screen_metadata_matches_toolkit_ids() {
-    assert_eq!(EntryToolbarOp::New.screen_event(), EE_SCREENS_SE_NEW_ENTRY);
-    assert_eq!(EntryToolbarOp::Duplicate.screen_event(), EE_SCREENS_SE_DUPLICATE_ENTRY);
-    assert_eq!(EntryToolbarOp::Delete.screen_event(), EE_SCREENS_SE_DELETE_ENTRY);
-    assert_eq!(EntryToolbarOp::AlphaSort.screen_event(), EE_SCREENS_SE_ALPHA_SORT);
-    assert_eq!(EntryToolbarOp::PriorityUp.screen_event(), EE_SCREENS_SE_INC_PRIORITY);
-    assert_eq!(EntryToolbarOp::PriorityDown.screen_event(), EE_SCREENS_SE_DEC_PRIORITY);
-    assert_eq!(EntryToolbarOp::ShowDebugIds.screen_event(), EE_SCREENS_SE_SHOW_DEBUG_IDS);
+    assert_eq!(EntryToolbarOp::New.screen_event(), ScenarioEvent::NewEntry);
+    assert_eq!(EntryToolbarOp::Duplicate.screen_event(), ScenarioEvent::DuplicateEntry);
+    assert_eq!(EntryToolbarOp::Delete.screen_event(), ScenarioEvent::DeleteEntry);
+    assert_eq!(EntryToolbarOp::AlphaSort.screen_event(), ScenarioEvent::AlphaSort);
+    assert_eq!(EntryToolbarOp::PriorityUp.screen_event(), ScenarioEvent::IncPriority);
+    assert_eq!(EntryToolbarOp::PriorityDown.screen_event(), ScenarioEvent::DecPriority);
+    assert_eq!(EntryToolbarOp::ShowDebugIds.screen_event(), ScenarioEvent::ShowDebugIds);
 }
 
 #[test]
@@ -589,27 +589,39 @@ fn update_dispatches_trigger_statement_and_toolbar_events() {
     assert!(screen.snapshot().trigger_conditions[0].negated);
     assert_eq!(
         screen.update(Message::CycleConditionOperator(0)),
-        vec![Action::EditClause(ClauseEdit::Operator(EE_SCREENS_SETR_FIRST_CONDITION_OPERATOR, Join::Or))]
+        vec![Action::EditClause(ClauseEdit::Operator(ClauseRow { list: TriggerList::Conditions, slot: 0 }, Join::Or))]
     );
     assert_eq!(screen.snapshot().trigger_conditions[0].operator, LogicalOp::Or);
-    assert_eq!(screen.update(Message::StepConditions(1)), vec![Action::Statement(StatementAction::Step(1))]);
+    assert_eq!(
+        screen.update(Message::StepConditions(1)),
+        vec![Action::Statement(StatementAction::Step(TriggerList::Conditions, StepTo::On))]
+    );
     assert_eq!(screen.snapshot().first_condition, 1);
-    assert_eq!(screen.update(Message::StepConditions(-1)), vec![Action::Statement(StatementAction::Step(0))]);
+    assert_eq!(
+        screen.update(Message::StepConditions(-1)),
+        vec![Action::Statement(StatementAction::Step(TriggerList::Conditions, StepTo::Back))]
+    );
     assert_eq!(
         screen.update(Message::RemoveConditionClause(1)),
-        vec![Action::Statement(StatementAction::Remove(EE_SCREENS_SETR_REMOVE_SECOND_CONDITION))]
+        vec![Action::Statement(StatementAction::Remove(ClauseRow { list: TriggerList::Conditions, slot: 1 }))]
     );
     assert_eq!(screen.snapshot().trigger_conditions.len(), 1);
 
     assert_eq!(
         screen.update(Message::CycleEffectOperator(0)),
-        vec![Action::EditClause(ClauseEdit::Operator(EE_SCREENS_SETR_FIRST_EFFECT_OPERATOR, Join::Or))]
+        vec![Action::EditClause(ClauseEdit::Operator(ClauseRow { list: TriggerList::Effects, slot: 0 }, Join::Or))]
     );
-    assert_eq!(screen.update(Message::StepEffects(1)), vec![Action::Statement(StatementAction::Step(3))]);
-    assert_eq!(screen.update(Message::StepEffects(-1)), vec![Action::Statement(StatementAction::Step(2))]);
+    assert_eq!(
+        screen.update(Message::StepEffects(1)),
+        vec![Action::Statement(StatementAction::Step(TriggerList::Effects, StepTo::On))]
+    );
+    assert_eq!(
+        screen.update(Message::StepEffects(-1)),
+        vec![Action::Statement(StatementAction::Step(TriggerList::Effects, StepTo::Back))]
+    );
     assert_eq!(
         screen.update(Message::RemoveEffectClause(0)),
-        vec![Action::Statement(StatementAction::Remove(EE_SCREENS_SETR_REMOVE_FIRST_EFFECT))]
+        vec![Action::Statement(StatementAction::Remove(ClauseRow { list: TriggerList::Effects, slot: 0 }))]
     );
     assert_eq!(screen.snapshot().trigger_effects.len(), 1);
 
@@ -691,7 +703,7 @@ fn update_dispatches_condition_effect_object_and_area_events() {
     }
     assert_eq!(
         screen.update(Message::CenterCameraOnArea),
-        vec![Action::ScenarioEvent(EE_SCREENS_SE_CENTER_CAMERA_ON_AREA)]
+        vec![Action::ScenarioEvent(ScenarioEvent::CenterCameraOnArea)]
     );
 }
 
@@ -844,11 +856,11 @@ fn trigger_toolbar_events_match_toolkit_constants() {
     let mut screen = EditorTriggersScreen::new(synthetic_assets(), Snapshot::read(&mut sample));
     let actions = screen.update(Message::EntryToolbar(EntryToolbarOp::New));
     assert!(actions.iter().any(
-        |a| matches!(a, Action::ScenarioEvent(ev) if *ev == crate::editor::scenario_editor::EE_SCREENS_SE_NEW_ENTRY)
+        |a| matches!(a, Action::ScenarioEvent(ev) if *ev == crate::editor::scenario_editor::ScenarioEvent::NewEntry)
     ));
     let actions = screen.update(Message::EntryToolbar(EntryToolbarOp::Delete));
     assert!(actions.iter().any(
-        |a| matches!(a, Action::ScenarioEvent(ev) if *ev == crate::editor::scenario_editor::EE_SCREENS_SE_DELETE_ENTRY)
+        |a| matches!(a, Action::ScenarioEvent(ev) if *ev == crate::editor::scenario_editor::ScenarioEvent::DeleteEntry)
     ));
 }
 
@@ -1067,7 +1079,7 @@ fn edit_boxes_lists_and_sliders_dispatch_their_actions() {
     );
     assert_eq!(
         screen.update(Message::Toolbar(ToolbarAction::Test)),
-        vec![Action::ScenarioEvent(crate::editor::scenario_editor::EE_SCREENS_SE_TEST_SCENARIO)]
+        vec![Action::ScenarioEvent(crate::editor::scenario_editor::ScenarioEvent::TestScenario)]
     );
 }
 
@@ -1162,11 +1174,11 @@ fn statement_buttons_and_row_names_follow_the_visible_clause_window() {
     let mut screen = EditorTriggersScreen::new(synthetic_assets(), snap);
     assert_eq!(
         screen.update(Message::ClickDetailControl(0x9d9)),
-        vec![Action::Statement(StatementAction::Remove(0x9d9))]
+        vec![Action::Statement(StatementAction::Remove(ClauseRow { list: TriggerList::Conditions, slot: 1 }))]
     );
     assert_eq!(
         screen.update(Message::ClickDetailControl(CTL_TRIGGER_COND_PREV)),
-        vec![Action::Statement(StatementAction::Step(0))]
+        vec![Action::Statement(StatementAction::Step(TriggerList::Conditions, StepTo::Back))]
     );
 }
 
@@ -1190,7 +1202,7 @@ fn statement_edits_use_the_visible_operators_and_targets() {
     let mut screen = EditorTriggersScreen::new(synthetic_assets(), snap);
     assert_eq!(
         screen.update(Message::SelectDetailCombo { control: 0x9d1, line: 1 }),
-        vec![Action::EditClause(ClauseEdit::Select(0x9d1, 1))]
+        vec![Action::EditClause(ClauseEdit::Operator(ClauseRow { list: TriggerList::Conditions, slot: 1 }, Join::Or))]
     );
     assert_eq!(
         screen.update(Message::ClickDetailControl(0x9cd)),
