@@ -1023,6 +1023,7 @@ mod tests {
             map.tile_mut(0, 0).unwrap().add_unit_raw(unit);
         }
         world.install_map(map);
+        world.set_standalone_rate(2, 1.);
         world.units_mut().remove(gone);
         let mut units = Vec::new();
         assert_eq!(super::super::uu::units_on_tiles_in(&mut View(&world), &[[0, 0]], &mut units), 2);
