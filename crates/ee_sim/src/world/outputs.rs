@@ -2,7 +2,7 @@
 //! after releasing the World. A bounded phase may collect owned notifications.
 
 use super::effects::{EffectHandle, EffectRequest};
-use crate::ids::UnitId;
+use crate::ids::{UnitHandle, UnitId};
 use crate::units::ag::GroupMarker;
 use crate::world::graphic_effects::GraphicEffectId;
 
@@ -12,8 +12,8 @@ use crate::world::graphic_effects::GraphicEffectId;
 pub enum ScenarioGraphic {
     Weather(GraphicEffectId, Vec<[i32; 2]>),
     Placed(GraphicEffectId, ee_base::math::types::Ge3DPoint),
-    Between(GraphicEffectId, [u64; 2]),
-    Unit(GraphicEffectId, u64),
+    Between(GraphicEffectId, [UnitHandle; 2]),
+    Unit(GraphicEffectId, UnitHandle),
 }
 
 /// Both generations are held by the swap queue until the two notifications
@@ -25,8 +25,8 @@ pub struct UnitSwap {
 }
 
 impl UnitSwap {
-    pub fn handles(self, world: &crate::World) -> Option<[u64; 2]> {
-        Some([world.units().handle_of(self.old)?, world.units().handle_of(self.new)?])
+    pub fn handles(self, world: &crate::World) -> Option<[UnitHandle; 2]> {
+        Some([world.units().key_of(self.old)?, world.units().key_of(self.new)?])
     }
 }
 
@@ -409,7 +409,7 @@ impl crate::World {
         });
     }
 
-    pub(crate) fn begin_unit_swap(&mut self, old: u64, new: u64) -> UnitSwap {
+    pub(crate) fn begin_unit_swap(&mut self, old: UnitHandle, new: UnitHandle) -> UnitSwap {
         let pair = UnitSwap {
             old: self.units().id_of_handle(old).expect("held original unit"),
             new: self.units().id_of_handle(new).expect("held replacement unit"),
@@ -496,7 +496,7 @@ mod tests {
         let mut insert = |id| {
             let mut unit = Unit::new(true);
             unit.rts.mUnitID = id;
-            world.units_mut().insert(Box::new(unit), false)
+            world.units_mut().insert_unit(Box::new(unit), false)
         };
         let (key, old) = insert(0xff00_0012);
         let (_, new) = insert(5);

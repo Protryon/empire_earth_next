@@ -112,8 +112,7 @@ pub(super) fn pay_class(
             let node = world
                 .player_by_handle(player)
                 .and_then(|p| p.objects.mTechnologies)
-                .and_then(|tree| world.tech().tree_get(tree, technology))
-                .map_or(0, crate::ids::TechNodeId::to_raw);
+                .and_then(|tree| world.tech().tree_get(tree, technology));
             if let Some(player) = Some(player) {
                 crate::cp::player_game::pay_in(world, player, node, 0x20, 1.);
             }
@@ -385,7 +384,7 @@ impl RecordUpdate<i64> for crate::units::uh_body::Creation {
 
     fn apply(self, world: &mut crate::World, player: i64) {
         if let Self::Unit { handle, .. } = self {
-            crate::units::uc_body::ready_placed_unit(world, handle);
+            crate::units::uc_body::ready_placed_unit(world, UnitHandle::from_u64(handle));
         }
         let cue = placement_upgrade(world, player, Placement::Finish(self)).creation_sound.expect("live player");
         if cue.handle != 0 {
@@ -425,7 +424,7 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
     }
     fn try_create_remains(&mut self, unit: Option<UnitHandle>, sim_world: &mut crate::World) {
         let owner = crate::units::cu_body::CuHost::world_owner(self);
-        super::uc_create::RemainsSource::Dying(UnitHandle::opt_u64(unit)).spawn(owner, sim_world);
+        super::uc_create::RemainsSource::Dying(unit).spawn(owner, sim_world);
     }
     fn append_goal_copy(
         &mut self,

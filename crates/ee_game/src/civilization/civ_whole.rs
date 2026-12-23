@@ -22,6 +22,7 @@ use crate::civilization::civ_builder_model::{CivBuilderForms, FileDialog, Upgrad
 use crate::civilization::civ_edit::Editable;
 use crate::civilization::civ_list::{self, SelectedUpgrade};
 use crate::civilization::civ_list_state::CivListBox;
+use crate::civilization::CivSource;
 
 // the forms and controls
 pub(crate) const FORM_BUILDER: i64 = 7;
@@ -102,7 +103,7 @@ pub trait CivCatalog {
     /// Every upgrade (`gCivilizationManager.GetUpgrades()`).
     fn upgrades(&mut self, sim_world: &ee_sim::World) -> Vec<u32>;
     /// The upgrades the civilization `civ` owns (`GetPurchasedUpgrades`).
-    fn purchased_upgrades(&mut self, civ: usize, sim_world: &ee_sim::World) -> Vec<u32>;
+    fn purchased_upgrades(&mut self, civ: CivSource, sim_world: &ee_sim::World) -> Vec<u32>;
 }
 
 /// The builder's two sounds.
@@ -169,10 +170,10 @@ pub trait CivGame: CivCatalog {
     /// The text as a quoted YAML scalar (`EEDataText::QuoteText`).
     fn quote(&mut self, text: &[u8]) -> Vec<u8>;
 
-    fn available_points(&mut self, civ: usize, sim_world: &ee_sim::World) -> i32;
-    fn max_points(&mut self, civ: usize, sim_world: &ee_sim::World) -> i32;
-    fn is_unchanged(&mut self, civ: usize, sim_world: &ee_sim::World) -> bool;
-    fn civilization_name(&mut self, civ: usize, sim_world: &ee_sim::World) -> Vec<u8>;
+    fn available_points(&mut self, civ: CivSource, sim_world: &ee_sim::World) -> i32;
+    fn max_points(&mut self, civ: CivSource, sim_world: &ee_sim::World) -> i32;
+    fn is_unchanged(&mut self, civ: CivSource, sim_world: &ee_sim::World) -> bool;
+    fn civilization_name(&mut self, civ: CivSource, sim_world: &ee_sim::World) -> Vec<u8>;
     /// `EEMCivUpgradesRequested`: to the server in a multiplayer session, else executed at once.
     fn request_upgrades(&mut self, player: u8, name: &[u8], upgrades: &[u32], sim_world: &mut ee_sim::World);
 
@@ -183,7 +184,7 @@ pub trait CivGame: CivCatalog {
     fn pause(&mut self) -> i32;
     fn unpause(&mut self);
     /// The current player's civilization, `None` without a current player.
-    fn player_civilization(&mut self, sim_world: &ee_sim::World) -> Option<usize>;
+    fn player_civilization(&mut self, sim_world: &ee_sim::World) -> Option<CivSource>;
     /// `gWorld.mCurrentPlayer`.
     fn player_id(&mut self, sim_world: &ee_sim::World) -> u8;
     /// The current player's `mCivilizationChosen` and `mCivilizationLocked`.
@@ -718,7 +719,7 @@ fn load_civilization<H: CbHost>(h: &mut H, name: &[u8], sim_world: &ee_sim::Worl
 
 /// `CivBuilderEditCurrentCivilization`: the current player's civilization edited.
 pub fn edit_current_civilization<H: CivGame>(h: &mut H, sim_world: &ee_sim::World) {
-    let civ = h.player_civilization(sim_world).unwrap_or(0);
+    let civ = h.player_civilization(sim_world);
     let player = h.player_id(sim_world);
     set_editable(Editable::new(h, civ, player, None, sim_world));
 }
@@ -833,19 +834,18 @@ pub fn edit_civilization<H: CbHost>(
 }
 
 /// `CivBuilderCreateCivilization`: the game paused, the builder opened on a new civilization made from `civ`
-/// (unlimited points with the free camera).
-pub fn create_civilization<H: CbHost>(
+/// (unlimited points with the free camera). The scenario editor's players read their files again after it.
+pub(crate) fn create_civilization<H: CbHost>(
     h: &mut H,
     camera: &ee_render::camera::GameCamera,
-    civ: usize,
-    reload: bool,
+    civ: CivSource,
     sim_world: &mut ee_sim::World,
 ) -> i32 {
     if let Err(r) = pause_for_builder(h) {
         return r;
     }
-    set_editable(Editable::new(h, civ, 0, Some(camera.free()), sim_world));
-    with_state(|s| s.reload_players = reload);
+    set_editable(Editable::new(h, Some(civ), 0, Some(camera.free()), sim_world));
+    with_state(|s| s.reload_players = matches!(civ, CivSource::Editor(_)));
     open_form(h, camera, sim_world)
 }
 

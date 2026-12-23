@@ -600,23 +600,10 @@ fn create_unit(
         PlacementClass::Wall(kind) => (kind.handle, kind),
     };
     let (point, tile) = site.coordinates();
-    let unit = uc_create::place_pending_unit(
-        &mut game,
-        selected,
-        PlayerHandle::opt_u64(player),
-        point,
-        tile,
-        world.map as u64,
-        heading,
-        sim_world,
-    );
-    crate::units::cu_fwd_view::release_and_read_in(
-        world.owner,
-        UnitHandle::from_u64(unit),
-        views::Placement::read,
-        sim_world,
-    )
-    .unwrap_or_default()
+    let unit =
+        uc_create::place_pending_unit(&mut game, selected, player, point, tile, world.map as u64, heading, sim_world);
+    crate::units::cu_fwd_view::release_and_read_in(world.owner, unit, views::Placement::read, sim_world)
+        .unwrap_or_default()
 }
 
 #[cfg(test)]

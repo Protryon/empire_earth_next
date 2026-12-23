@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex};
 
 use crate::gamecpp::database;
 use ee_audio::sound::conductorobj::{ConductorError, ConductorId};
-use ee_audio::sound::managerobj::{Node, SoundManagerId};
+use ee_audio::sound::managerobj::{CategoryId, Node, SampleId, SoundManagerId};
 use ee_base::fs::{FileHandle, FsFile};
 use ee_base::ustring::ByteText;
 use ee_data::keys::KeyIssuer;
@@ -294,7 +294,6 @@ fn conductor() -> Option<ConductorId> {
 }
 
 /// `EEMedia::GetCount()`: the media table's size (the area effects' capture).
-#[cfg(not(test))]
 pub(crate) fn media_count() -> u64 {
     database::data().media.len() as u64
 }
@@ -318,6 +317,7 @@ pub(crate) fn print(file: FileHandle, line: &[u8]) {
 pub(crate) struct Sound {
     filename: Box<[u8]>,
     record: Arc<SoundRecord>,
+    /// The sample's raw id (`u32::MAX`: none).
     sample: AtomicU32,
     usage: MediaUse,
 }
@@ -327,7 +327,7 @@ impl Sound {
         Self {
             filename,
             record: Arc::new(SoundRecord::new(fields)),
-            sample: AtomicU32::new(0),
+            sample: AtomicU32::new(u32::MAX),
             usage: MediaUse::default(),
         }
     }
@@ -336,22 +336,21 @@ impl Sound {
         self.record.snapshot()
     }
 
-    pub(crate) fn sample(&self) -> u32 {
-        self.sample.load(Ordering::Acquire)
+    pub(crate) fn sample(&self) -> Option<SampleId> {
+        SampleId::from_raw(self.sample.load(Ordering::Acquire))
     }
 
-    /// Loads the row's sample. The row keeps the C++ member's raw value: 0 before a load and after the
-    /// release, `u32::MAX` after a failed load (the release still hands that value to the manager).
-    fn load_sample(&self, load: impl FnOnce(&[u8], EeDataSoundFields) -> Option<u32>) -> Option<u32> {
+    /// Loads the row's sample. The row has none before a load, after a failed one and after the release.
+    fn load_sample(&self, load: impl FnOnce(&[u8], EeDataSoundFields) -> Option<SampleId>) -> Option<SampleId> {
         if self.filename.is_empty() {
             return None;
         }
         let id = load(&self.filename, self.fields());
-        self.sample.store(id.unwrap_or(u32::MAX), Ordering::Release);
+        self.sample.store(id.map_or(u32::MAX, SampleId::raw), Ordering::Release);
         id
     }
 
-    fn load_with(&self, load: impl FnOnce(&[u8], EeDataSoundFields) -> Option<u32>) -> Result<(), NoSample> {
+    fn load_with(&self, load: impl FnOnce(&[u8], EeDataSoundFields) -> Option<SampleId>) -> Result<(), NoSample> {
         ee_data::media::acquire(
             &self.usage,
             &MEDIA_LOCK,
@@ -361,10 +360,12 @@ impl Sound {
         )
     }
 
-    fn unload_with(&self, unload: impl FnOnce(u32)) {
+    fn unload_with(&self, unload: impl FnOnce(SampleId)) {
         ee_data::media::release(&self.usage, &MEDIA_LOCK, || {
-            unload(self.sample());
-            self.sample.store(0, Ordering::Release);
+            if let Some(sample) = self.sample() {
+                unload(sample);
+            }
+            self.sample.store(u32::MAX, Ordering::Release);
             true
         });
     }
@@ -463,11 +464,11 @@ fn sound_manager() -> Option<SoundManagerId> {
 }
 
 /// The sample id (`None`: no sound manager, or the load failed).
-fn load_sample(name: &[u8], fields: EeDataSoundFields) -> Option<u32> {
-    sound_manager().and_then(|m| m.load(name, fields.mCategory as u32, fields.mMaxInstances as u32))
+fn load_sample(name: &[u8], fields: EeDataSoundFields) -> Option<SampleId> {
+    sound_manager().and_then(|m| m.load(name, CategoryId(fields.mCategory as u32), fields.mMaxInstances as u32))
 }
 
-fn unload_sample(id: u32) {
+fn unload_sample(id: SampleId) {
     if let Some(m) = sound_manager() {
         let _ = m.unload(id);
     }
@@ -548,13 +549,13 @@ impl Sound {
 }
 
 impl Sound {
-    fn play(&self, sample: u32, [volume, pan, pitch]: [f32; 3], looping: bool) {
-        if let Some(m) = sound_manager() {
+    fn play(&self, sample: Option<SampleId>, [volume, pan, pitch]: [f32; 3], looping: bool) {
+        if let (Some(m), Some(sample)) = (sound_manager(), sample) {
             m.play(sample, volume, pan, pitch, looping);
         }
     }
     fn referenced(&self, [volume, pan, pitch]: [f32; 3], looping: bool) -> Option<Arc<Playing>> {
-        let node = sound_manager()?.play_node(self.sample(), volume, pan, pitch, looping)?;
+        let node = sound_manager()?.play_node(self.sample()?, volume, pan, pitch, looping)?;
         std::num::NonZeroUsize::new(node.0).map(|node| Arc::new(Playing(node)))
     }
 }
@@ -1029,9 +1030,9 @@ pub(crate) fn with_graphic<R>(handle: usize, read: impl FnOnce(&GraphicDefinitio
     graphic_row(handle).map(|row| read(&row.definition))
 }
 
-/// `((EESoundObject*)sound)->mSampleID`.
-pub(crate) fn sound_sample_id(sound: SoundObjectHandle) -> u32 {
-    sound_obj(sound).map_or(0, |row| row.sample())
+/// The sound's sample (None: no such sound, or it is not loaded).
+pub(crate) fn sound_sample_id(sound: SoundObjectHandle) -> Option<SampleId> {
+    sound_obj(sound)?.sample()
 }
 
 #[cfg(test)]
@@ -1130,31 +1131,34 @@ mod tests {
         let sound = Sound::new(Box::from(&b"test.wav"[..]), EeDataSoundFields::default());
         let first = sound.load_with(|name, _| {
             assert_eq!(name, b"test.wav");
-            Some(71)
+            SampleId::from_raw(71)
         });
         let second = sound.load_with(|_, _| unreachable!());
         let sample = sound.sample();
         let mut released = Vec::new();
-        sound.unload_with(|id| released.push(id));
+        sound.unload_with(|id| released.push(id.raw()));
         let remaining = sound.sample();
-        sound.unload_with(|id| released.push(id));
+        sound.unload_with(|id| released.push(id.raw()));
         assert_eq!((first, second), (Ok(()), Ok(())));
-        assert_eq!((sample, remaining), (71, 71));
+        assert_eq!((sample, remaining), (SampleId::from_raw(71), SampleId::from_raw(71)));
         assert_eq!(released, [71]);
-        assert_eq!(sound.sample(), 0);
+        assert_eq!(sound.sample(), None);
         assert_eq!(sound.usage.count(), 0);
     }
 
     #[test]
-    fn failed_sound_load_still_needs_the_matching_release() {
-        for (name, expected) in [(&b""[..], 0), (&b"missing.wav"[..], u32::MAX)] {
+    fn a_sound_that_is_not_loaded_has_no_sample_to_play_or_release() {
+        // (its sample was 0, which is the first sound loaded: it played that one, and its release took a load from it)
+        assert_eq!(sound_sample_id(SoundObjectHandle::NONE), None);
+        for name in [&b""[..], b"missing.wav"] {
             let sound = Sound::new(Box::from(name), EeDataSoundFields::default());
+            assert_eq!(sound.sample(), None);
             let result = sound.load_with(|_, _| None);
             let count = sound.usage.count();
             let mut released = None;
             sound.unload_with(|id| released = Some(id));
-            assert_eq!((result, count, released), (Err(NoSample), 1, Some(expected)));
-            assert_eq!(sound.sample(), 0);
+            assert_eq!((result, count, released), (Err(NoSample), 1, None));
+            assert_eq!(sound.sample(), None);
         }
     }
 

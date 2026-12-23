@@ -47,14 +47,14 @@ impl Lifecycle for Fixture {
     }
     fn removed(&mut self, unit: u64, _sim_world: &mut crate::World) {
         self.log.push(Removed);
-        crate::units::uc_rest::unit_removed(&mut self.world, unit, || 81);
+        crate::units::uc_rest::unit_removed(&mut self.world, crate::ids::UnitHandle::from_u64(unit), || 81);
     }
     fn invalidate(&mut self, u: u64, _sim_world: &mut crate::World) {
         deactivate(&mut self.world, u);
         // Observe the real queued deactivation before invalidating its unit.
         let waiting = crate::app::active::Lists::InWorld(&std::cell::RefCell::new(&mut self.world)).take_unborn();
         if !waiting.is_empty() {
-            assert_eq!(waiting, [u]);
+            assert_eq!(waiting, crate::ids::UnitHandle::list(vec![u]));
             assert_eq!(self.unit(u).unit.mHitPoints, 0);
             self.log.push(Deactivate)
         }

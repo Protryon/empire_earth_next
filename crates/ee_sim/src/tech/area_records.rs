@@ -7,7 +7,7 @@ mod checkpoint;
 pub use checkpoint::{AreaCheckpoint, AreaCheckpointError};
 
 use crate::astar::cm_query::PathRegion;
-use crate::ids::{AreaEffectHandle, AreaGraphicHandle, AreaMediaHandle, AreaOwnerHandle};
+use crate::ids::{AreaEffectHandle, AreaGraphicHandle, AreaMediaHandle, AreaOwnerHandle, UnitHandle};
 use crate::tech::area_effect::{self as ae, EeAreaEffectFields, EeAreaEffectTemplateFields, UnitEffectList};
 use crate::units::rec;
 use crate::world::heads::{AreaEffectHead, AreaEffectTemplateHead, AreaTemplate};
@@ -46,7 +46,7 @@ pub(crate) struct ModifierPass {
 
 pub(crate) struct ModifierGraphic {
     graphic: AreaGraphicHandle,
-    unit: u64,
+    unit: Option<UnitHandle>,
 }
 
 impl ModifierGraphic {
@@ -54,7 +54,12 @@ impl ModifierGraphic {
         use crate::world::effects::{EffectPlace, EffectRequest};
         crate::world::outputs::MediaRequest::effect(EffectRequest {
             graphic_effect: self.graphic.raw() as u64,
-            place: EffectPlace::Unit { unit: self.unit, keeps_unit: false, tag_point: 0, goal_index: 0 },
+            place: EffectPlace::Unit {
+                unit: UnitHandle::opt_u64(self.unit),
+                keeps_unit: false,
+                tag_point: 0,
+                goal_index: 0,
+            },
         })
         .submit(owner, sim_world);
     }
@@ -78,7 +83,7 @@ impl ModifierPass {
             if let Some(modified) = ae::modify(&mut source, &e, &template, self.kind, self.original) {
                 self.value = modified;
                 if let Some(graphic) = graphic {
-                    return Some(ModifierGraphic { graphic, unit: unit.as_handle() });
+                    return Some(ModifierGraphic { graphic, unit: unit.key() });
                 }
             }
         }
@@ -545,7 +550,7 @@ impl AreaEffects {
     pub(crate) fn spawn_cloak_in(
         &self,
         world: &crate::World,
-        unit: u64,
+        unit: UnitHandle,
         player: u32,
         at: ee_base::math::types::Ge2DPoint,
     ) -> SpawnCloak {
@@ -607,7 +612,7 @@ impl AreaRecords {
     /// unknown effect kind simply contributes no generated reference.
     pub(crate) fn stage_generated(
         world: &mut crate::World,
-        unit: u64,
+        unit: UnitHandle,
         variant: AreaVariant,
     ) -> Result<(), &'static str> {
         if world.area_templates.is_empty() {
@@ -634,11 +639,12 @@ impl AreaRecords {
     pub fn install_generated(
         &self,
         session: &dyn crate::world::game_hooks::GameWorld,
-        unit: u64,
+        unit: UnitHandle,
         variant: AreaVariant,
         sim_world: &mut crate::World,
     ) -> Option<AreaEffectHandle> {
-        self.install_at(session, unit.into(), variant, sim_world).map(|(_, effect)| effect)
+        self.install_at(session, crate::units::step::StepUnit::Handle(Some(unit)), variant, sim_world)
+            .map(|(_, effect)| effect)
     }
 
     /// Resolve a retained caster. Read its position in
@@ -812,7 +818,7 @@ impl AreaEffects {
         &self,
         w: &crate::World,
         effect: AreaEffectHandle,
-        unit: u64,
+        unit: UnitHandle,
         source: Option<(i32, ee_base::math::types::Ge2DPoint)>,
     ) -> Option<CoverageCheck> {
         use crate::world::UnitView;
@@ -902,7 +908,11 @@ impl AreaEffects {
     }
 
     /// Compare the list and its owners in one read. No callback runs during selection.
-    pub fn strongest_in(&self, world: &crate::World, unit: u64) -> (ae::EeAreaEffectList, Vec<AreaEffectHandle>) {
+    pub fn strongest_in(
+        &self,
+        world: &crate::World,
+        unit: UnitHandle,
+    ) -> (ae::EeAreaEffectList, Vec<AreaEffectHandle>) {
         let unit = rec::unit_in(world, unit).expect("live unit");
         let items = &unit.complex.mAffectingAreaEffects.items;
         (self.winners_in(world, items), items.clone())
@@ -958,7 +968,12 @@ pub struct AreaLinks {
 impl AreaLinks {
     /// Leave the complete old list visible through the last destructor,
     /// but copy only the suffix starting with the first final reference.
-    fn pending(world: &mut crate::World, unit: u64, kind: UnitEffectList, keep: &[AreaEffectHandle]) -> Option<Self> {
+    fn pending(
+        world: &mut crate::World,
+        unit: UnitHandle,
+        kind: UnitEffectList,
+        keep: &[AreaEffectHandle],
+    ) -> Option<Self> {
         let queued = world.has_outputs();
         let (areas, units) = world.effects_and_units();
         let record = units.get_by_handle(unit).expect("live effect owner");
@@ -988,7 +1003,7 @@ impl AreaLinks {
         }
     }
 
-    pub(crate) fn clear_unit(world: &mut crate::World, unit: u64, kind: UnitEffectList) -> Option<Self> {
+    pub(crate) fn clear_unit(world: &mut crate::World, unit: UnitHandle, kind: UnitEffectList) -> Option<Self> {
         let record = rec::unit_in(world, unit).expect("live effect owner");
         let items = kind.get(&record.complex).items();
         if items.is_empty() {
@@ -1001,7 +1016,7 @@ impl AreaLinks {
         None
     }
 
-    pub(crate) fn select(world: &mut crate::World, unit: u64) -> Option<(Self, ae::EeAreaEffectList)> {
+    pub(crate) fn select(world: &mut crate::World, unit: UnitHandle) -> Option<(Self, ae::EeAreaEffectList)> {
         let record = rec::unit_in(world, unit).expect("live effect owner");
         let items = record.complex.mAffectingAreaEffects.items();
         if items.is_empty() {
@@ -1223,7 +1238,7 @@ mod tests {
             u.complex.mIsBuilt = false;
             u.physical_model.location.m[0][3] = 5.;
             u.physical_model.location.m[1][3] = 6.;
-            world.units_mut().insert(u, false)
+            world.units_mut().insert_unit(u, false)
         };
         let covers = |w: &crate::World, x| {
             w.area_effects
@@ -1259,9 +1274,9 @@ mod tests {
         let (id, unit) = {
             let mut owner = Box::new(crate::world::Unit::new(true));
             owner.complex.mAreaEffects.items.push(a);
-            world.units_mut().insert(owner, false)
+            world.units_mut().insert_unit(owner, false)
         };
-        let owner = AreaOwnerHandle::from_raw(unit as usize);
+        let owner = AreaOwnerHandle::from_raw(unit.raw());
         world.area_effects.effects.update(a, |r| r.fields.mUnit = owner);
         let at = Ge2DPoint { x: 3., y: 4. };
         let player = world.area_effects.fields(a).mPlayer as u32;
@@ -1284,7 +1299,7 @@ mod tests {
     fn spawn_cloak_preserves_first_match_even_without_a_valid_owner() {
         use ee_base::math::types::Ge2DPoint;
         let mut world = crate::World::new();
-        let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+        let (id, unit) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), false);
         let records = &world.shared.areas;
         let template = Some(records.template_from_parts(
             EeAreaEffectTemplateFields { mKind: ae::EE_AREA_EFFECT_CLOAKING, mMode: 4, ..Default::default() },
@@ -1299,7 +1314,7 @@ mod tests {
         assert_eq!(check.checks.len(), 1);
         assert_eq!(check.checks[0].0.handle, first);
         assert!(!check.covered_in(&world));
-        world.area_effects.effects.update(first, |r| r.fields.mUnit = AreaOwnerHandle::from_raw(unit as usize));
+        world.area_effects.effects.update(first, |r| r.fields.mUnit = AreaOwnerHandle::from_raw(unit.raw()));
         world.units_mut().remove(id);
         assert!(!world.area_effects.spawn_cloak_in(&world, unit, 0, point).covered_in(&world));
     }
@@ -1346,7 +1361,7 @@ mod tests {
         for queued in [false, true] {
             let mut world = crate::World::new();
             let records = world.shared.areas.clone();
-            let (key, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+            let (key, unit) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), false);
             let items = [(); 2].map(|_| {
                 world.units_mut().add_holder(key).unwrap();
                 let template = records.template_from_parts(
@@ -1354,10 +1369,7 @@ mod tests {
                     Default::default(),
                 );
                 let effect = world.area_effects.construct(Some(template), || 0).unwrap();
-                world
-                    .area_effects
-                    .effects
-                    .update(effect, |r| r.fields.mUnit = AreaOwnerHandle::from_raw(unit as usize));
+                world.area_effects.effects.update(effect, |r| r.fields.mUnit = AreaOwnerHandle::from_raw(unit.raw()));
                 effect
             });
             if queued {
@@ -1448,14 +1460,14 @@ mod tests {
             count: EeAreaEffectCount { mReferenceCount: 1 },
             fields: Default::default(),
         });
-        let (key, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+        let (key, unit) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), false);
         let count = world.units().holders(key).unwrap();
         world.units_mut().get_mut(key).unwrap().rts.mPlayer = Some(player);
         assert_eq!(
             AreaRecords::attach_generated(crate::units::step::UnitStep::retained(&mut world, key), effect),
             Some(effect)
         );
-        assert_eq!(world.area_effects.fields(effect).mUnit, AreaOwnerHandle::from_raw(unit as usize));
+        assert_eq!(world.area_effects.fields(effect).mUnit, AreaOwnerHandle::from_raw(unit.raw()));
         assert_eq!(world.area_effects.fields(effect).mPlayer, 5);
         assert_eq!(world.units().holders(key), Some(count + 1));
         assert_eq!(world.units().get(key).unwrap().complex.mAreaEffects.items, [effect]);
@@ -1479,7 +1491,7 @@ mod tests {
         let (id, unit) = session.update(|w| {
             let mut u = Box::new(crate::world::Unit::new(true));
             u.rts.mUnitID = 0x123;
-            w.units_mut().insert(u, false)
+            w.units_mut().insert_unit(u, false)
         });
         let make = |kind| {
             session.update(|w| {
@@ -1493,7 +1505,7 @@ mod tests {
                     count: EeAreaEffectCount { mReferenceCount: 1 },
                     fields: EeAreaEffectFields {
                         mKind: kind,
-                        mUnit: crate::ids::AreaOwnerHandle::from_raw(unit as usize),
+                        mUnit: crate::ids::AreaOwnerHandle::from_raw(unit.raw()),
                         mPlayer: 5,
                         ..Default::default()
                     },
@@ -1507,7 +1519,7 @@ mod tests {
         let healing = make(ae::EE_AREA_EFFECT_HEALING);
         session.update(|world| {
             let mut owner = Box::new(crate::world::Player::new());
-            owner.objects.mFirstUnit = crate::units::player_objects::UnitPtrHandle::from_raw(unit as usize);
+            owner.objects.mFirstUnit = crate::units::player_objects::UnitPtrHandle::from_raw(unit.raw());
             world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
             let player = world.register_unplaced_player(owner);
             crate::units::uu_body::mark_generated(world, Some(player));
@@ -1533,7 +1545,7 @@ mod tests {
     #[test]
     fn winner_is_retained_before_the_first_destructor_and_the_old_list_remains_visible() {
         let mut world = crate::World::new();
-        let (key, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+        let (key, unit) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), false);
 
         let winner = world.area_effects.fixture_healing(6);
         let loser = world.area_effects.fixture_healing(1);
@@ -1551,10 +1563,10 @@ mod tests {
         };
         let counts = |w: &crate::World| [winner, loser, trailing].map(|effect| count(w, effect));
         assert_eq!(counts(&world), [1, 1, 2]);
-        world.area_effects.effects.update(loser, |e| e.fields.mUnit = AreaOwnerHandle::from_u64(unit));
+        world.area_effects.effects.update(loser, |e| e.fields.mUnit = AreaOwnerHandle::from_u64(unit.raw_u64()));
         let mut releases = Releases { items: &links.items, keep: &[], dying: None };
         let owner = releases.advance(&mut world.area_effects.effects).unwrap();
-        assert_eq!(owner.unwrap().raw_u64(), unit);
+        assert_eq!(owner.unwrap().raw(), unit.raw());
         assert_eq!(world.units().get(key).unwrap().complex.mAffectingAreaEffects.items, original);
         assert_eq!(counts(&world), [1, 0, 2]);
         world.area_effects.effects.retain(trailing);
@@ -1568,7 +1580,7 @@ mod tests {
     #[test]
     fn shared_duplicate_lists_clear_without_a_callback_but_queued_output_delays_release() {
         let mut world = crate::World::new();
-        let (key, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+        let (key, unit) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), false);
 
         let effect = world.area_effects.fixture_healing(6);
         for _ in 0..2 {
@@ -1711,12 +1723,12 @@ mod tests {
         stats.fields.mAreaEffectScale = 1.5;
         let mut unit = Box::new(crate::world::Unit::new(true));
         unit.unit.mStats = crate::ids::StatsHandle::from_u64(world.register_upgrade(stats));
-        let (_, handle) = world.units_mut().insert(unit, false);
+        let (_, handle) = world.units_mut().insert_unit(unit, false);
 
         let template = EeAreaEffectTemplateFields { mRadius: 4., ..Default::default() };
         let mut source = ModifierOwner { world: &world, owner: None };
         assert_eq!(ae::radius(&mut source, &template), 4.);
-        source.owner = AreaOwnerHandle::from_raw(handle as usize);
+        source.owner = AreaOwnerHandle::from_raw(handle.raw());
         assert_eq!(ae::radius(&mut source, &template), 6.);
         let mut effect = ae::init(ae::EE_AREA_EFFECT_MORALE_FROM_BUILDINGS, 8, 0);
         effect.mUnit = source.owner;
@@ -1754,8 +1766,8 @@ mod tests {
                 u.rts.mUnitID = unit_id;
                 u.unit.mHitPoints = hp;
                 u.unit.mUnitClass = Some(cid);
-                let (uid, handle) = w.units_mut().insert(u, false);
-                let owner_handle = AreaOwnerHandle::from_raw(handle as usize);
+                let (uid, handle) = w.units_mut().insert_unit(u, false);
+                let owner_handle = AreaOwnerHandle::from_raw(handle.raw());
 
                 let mut mk = |level| {
                     w.area_effects.effects.insert(AreaEffectHead {

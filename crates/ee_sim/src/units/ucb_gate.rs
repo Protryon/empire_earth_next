@@ -507,10 +507,10 @@ pub mod game {
         if !append {
             tiles.clear();
         }
-        for piece in uc_rest::linked_parts(world, unit) {
+        for piece in uc_rest::linked_parts(world, UnitHandle::from_u64(unit)) {
             let part = piece.as_handle();
             if !uck_dispatch::part_left_out_in(world, class, part) {
-                uc_rest::game::base_ring(world, (class, part), corners, true, tiles);
+                uc_rest::game::base_ring(world, (class, UnitHandle::from_u64(part)), corners, true, tiles);
             }
         }
         sort_surrounding(tiles);

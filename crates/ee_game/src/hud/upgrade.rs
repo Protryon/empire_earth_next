@@ -4,12 +4,14 @@
 #[cfg(not(test))]
 pub(crate) use crate::hud::upgrade_ffi::{dispatch_hud, hud_available, hud_help};
 
+use ee_sim::ids::UnitHandle;
+
 const HELP_ONLY: i32 = 0x10;
 const REPAIR: i32 = 12;
 pub(super) const NO_TECHNOLOGY_NODE: &str = "No Technology Node Associated With This Object";
 
 #[derive(Clone, Copy)]
-pub(super) struct Unit(pub(super) usize);
+pub(super) struct Unit(pub(super) UnitHandle);
 
 #[derive(Clone, Copy)]
 pub(super) enum Change {
@@ -21,7 +23,7 @@ pub(super) trait UpgradeHost {
     fn attribute(&mut self) -> i32;
     fn selection(&mut self) -> Option<Unit>;
     fn has_selection(&mut self) -> bool;
-    fn help_unit(&mut self) -> Unit;
+    fn help_unit(&mut self) -> Option<Unit>;
     fn allowed(&mut self) -> bool;
     fn can_buy(&mut self, unit: Unit) -> bool;
     fn maxed(&mut self, unit: Unit) -> bool;
@@ -77,10 +79,7 @@ pub(super) fn disabled(h: &mut impl UpgradeHost) -> bool {
 pub(super) fn help(h: &mut impl UpgradeHost) -> bool {
     let attribute = h.attribute();
     if h.editor() {
-        let unit = h.help_unit();
-        if unit.0 == 0 {
-            return false;
-        }
+        let Some(unit) = h.help_unit() else { return false };
         if h.can_raise(unit) {
             let level = h.level(unit);
             h.name(unit);
@@ -98,7 +97,7 @@ pub(super) fn help(h: &mut impl UpgradeHost) -> bool {
     } else if attribute == HELP_ONLY {
         h.base_help();
     } else {
-        let unit = h.help_unit();
+        let Some(unit) = h.help_unit() else { return false };
         h.name(unit);
         if attribute != REPAIR && h.step(unit) > 0.0 && !h.maxed(unit) {
             let level = h.level(unit);

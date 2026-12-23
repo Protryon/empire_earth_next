@@ -2,7 +2,7 @@
 //! and the deferred stop/start pair without holding the mixer lock between calls.
 //! The toolkit replay uses the same decisions with a recording host.
 
-use super::managerobj::{Node, SoundManagerId};
+use super::managerobj::{CategoryId, Node, SampleId, SoundManagerId};
 
 /// `StartMusic`'s default track when the volume comes up with no track chosen yet.
 pub const INTRO: &[u8] = b"sounds\\eeintro.mp3";
@@ -20,8 +20,8 @@ pub trait MusicHost {
     /// `PlatMbsLwr` of a copy of the name.
     fn lower(&self, name: &[u8]) -> Vec<u8>;
     /// `mMusicID` (`None`: no track loaded; the original's -1).
-    fn music_id(&self) -> Option<u32>;
-    fn set_music_id(&mut self, id: Option<u32>);
+    fn music_id(&self) -> Option<SampleId>;
+    fn set_music_id(&mut self, id: Option<SampleId>);
     /// `mStartMusic`, `mStopMusic`.
     fn start_flag(&self) -> bool;
     fn set_start_flag(&mut self, v: bool);
@@ -34,12 +34,12 @@ pub trait MusicHost {
     fn reference(&mut self, i: Node);
     fn dereference(&mut self, i: Node);
     /// The sound manager's `Stop(i, false)`, `Unload(id)`, `Load(name, 0, 1)` (`None`: failed),
-    /// `PlayAndReturnReferencedNode(id, volume, 0, 1, true, NULL)` (`None`: no node),
+    /// `PlayAndReturnReferencedNode(id, volume, 0, 1, true, NULL)` (`None`: no node, as without a track),
     /// `SetSoundParameters(i, volume, 0, 1)`.
     fn stop(&mut self, i: Node);
-    fn unload(&mut self, id: u32);
-    fn load(&mut self, name: &[u8]) -> Option<u32>;
-    fn play(&mut self, id: u32, volume: f32) -> Option<Node>;
+    fn unload(&mut self, id: SampleId);
+    fn load(&mut self, name: &[u8]) -> Option<SampleId>;
+    fn play(&mut self, id: Option<SampleId>, volume: f32) -> Option<Node>;
     fn set_parameters(&mut self, i: Node, volume: f32);
     /// `mCriticalSection->Enter()` / `Leave()`.
     fn lock(&mut self);
@@ -75,11 +75,9 @@ pub fn set_sound_instance(h: &mut impl MusicHost, i: Option<Node>) {
 }
 
 /// Plays the loaded track when nothing plays (the node comes referenced: the manager keeps one reference).
-/// With no track loaded it plays the engine's none id, as the original did with -1.
 fn play_if_silent(h: &mut impl MusicHost) {
     if h.instance().is_none() {
-        let (id, v) = (h.music_id().unwrap_or(u32::MAX), h.volume());
-        let node = h.play(id, v);
+        let node = h.play(h.music_id(), h.volume());
         set_sound_instance(h, node);
         if let Some(i) = h.instance() {
             h.dereference(i);
@@ -159,7 +157,7 @@ pub fn update_music(h: &mut impl MusicHost) {
 
 pub(super) struct State {
     name: Vec<u8>,
-    id: Option<u32>,
+    id: Option<SampleId>,
     volume: f32,
     start: bool,
     stop: bool,
@@ -198,10 +196,10 @@ impl MusicHost for Playback<'_> {
         ee_base::plat_core::utf8::map_in_place(&mut name, ee_base::plat_core::utf8::fold);
         name
     }
-    fn music_id(&self) -> Option<u32> {
+    fn music_id(&self) -> Option<SampleId> {
         self.state.id
     }
-    fn set_music_id(&mut self, id: Option<u32>) {
+    fn set_music_id(&mut self, id: Option<SampleId>) {
         self.state.id = id
     }
     fn start_flag(&self) -> bool {
@@ -231,14 +229,14 @@ impl MusicHost for Playback<'_> {
     fn stop(&mut self, i: Node) {
         self.manager.stop_node(i, false);
     }
-    fn unload(&mut self, id: u32) {
+    fn unload(&mut self, id: SampleId) {
         let _ = self.manager.unload(id);
     }
-    fn load(&mut self, name: &[u8]) -> Option<u32> {
-        self.manager.load(name, 0, 1)
+    fn load(&mut self, name: &[u8]) -> Option<SampleId> {
+        self.manager.load(name, CategoryId(0), 1)
     }
-    fn play(&mut self, id: u32, volume: f32) -> Option<Node> {
-        self.manager.play_node(id, volume, 0.0, 1.0, true)
+    fn play(&mut self, id: Option<SampleId>, volume: f32) -> Option<Node> {
+        self.manager.play_node(id?, volume, 0.0, 1.0, true)
     }
     fn set_parameters(&mut self, i: Node, volume: f32) {
         let _ = self.manager.node_set_parameters(i, volume, 0.0, 1.0);

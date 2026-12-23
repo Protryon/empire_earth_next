@@ -302,7 +302,7 @@ impl UnitHost for Host<'_> {
     fn hold_gate(&mut self, unit: i32, sim_world: &mut ee_sim::World) {
         traced(sim_world, EE_SCREENS_SEUN_OP_HOLD_GATE, [unit, 0, 0, 0], |world| {
             use crate::tech_tree::objects::{get, player_tree, unit_class};
-            let unit = Ffi.world_unit(unit as u32 as u64, world);
+            let unit = crate::rts::world::g_world_unit(unit as u32, world);
             let gate = &self.tools.gate;
             if let Some(technology) = try_with_unit_class_in(unit, |c| c.fields.mTechnology, world) {
                 gate.set(|tool| tool.technology = technology);

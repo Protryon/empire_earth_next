@@ -8,6 +8,7 @@ use ee_sim::tech::civ_file::Civilization;
 
 use crate::civilization::civ_load::load_civilization;
 use crate::civilization::civ_whole::*;
+use crate::civilization::CivSource;
 use crate::ui_host::game_cpp::{Cpp, EeScreensShimOut, EeScreensShimText};
 
 /// One builder operation reads a single snapshot, initialized on the first
@@ -96,9 +97,10 @@ impl<C: Cpp> CivCatalog for Host<C> {
     fn upgrades(&mut self, sim_world: &ee_sim::World) -> Vec<u32> {
         self.tables(sim_world).upgrades()
     }
-    fn purchased_upgrades(&mut self, civ: usize, sim_world: &ee_sim::World) -> Vec<u32> {
-        let count = self.io.cbh_civ_purchased_count(civ, sim_world);
-        (0..count).map(|i| self.io.cbh_civ_purchased(civ, i, sim_world)).collect()
+    fn purchased_upgrades(&mut self, civ: CivSource, sim_world: &ee_sim::World) -> Vec<u32> {
+        let mut upgrades = Vec::new();
+        self.io.cbh_civ_purchased(civ, &mut upgrades, sim_world);
+        upgrades
     }
 }
 
@@ -122,16 +124,16 @@ impl<C: Cpp> CivGame for Host<C> {
         self.read(|io, out| io.cbh_quote(EeScreensShimText::of(text), out))
     }
 
-    fn available_points(&mut self, civ: usize, sim_world: &ee_sim::World) -> i32 {
+    fn available_points(&mut self, civ: CivSource, sim_world: &ee_sim::World) -> i32 {
         self.io.cbh_civ_available(civ, sim_world)
     }
-    fn max_points(&mut self, civ: usize, sim_world: &ee_sim::World) -> i32 {
+    fn max_points(&mut self, civ: CivSource, sim_world: &ee_sim::World) -> i32 {
         self.io.cbh_civ_max(civ, sim_world)
     }
-    fn is_unchanged(&mut self, civ: usize, sim_world: &ee_sim::World) -> bool {
-        self.io.cbh_civ_unchanged(civ, sim_world) != 0
+    fn is_unchanged(&mut self, civ: CivSource, sim_world: &ee_sim::World) -> bool {
+        self.io.cbh_civ_unchanged(civ, sim_world)
     }
-    fn civilization_name(&mut self, civ: usize, sim_world: &ee_sim::World) -> Vec<u8> {
+    fn civilization_name(&mut self, civ: CivSource, sim_world: &ee_sim::World) -> Vec<u8> {
         self.read(|io, out| io.cbh_civ_name(civ, out, sim_world))
     }
     fn request_upgrades(&mut self, player: u8, name: &[u8], upgrades: &[u32], sim_world: &mut ee_sim::World) {
@@ -158,9 +160,8 @@ impl<C: Cpp> CivGame for Host<C> {
     fn unpause(&mut self) {
         self.io.cbh_unpause();
     }
-    fn player_civilization(&mut self, sim_world: &ee_sim::World) -> Option<usize> {
-        let player = self.io.cbh_current_player(sim_world);
-        (player != 0).then(|| self.io.cbh_player_civ(player))
+    fn player_civilization(&mut self, sim_world: &ee_sim::World) -> Option<CivSource> {
+        self.io.cbh_current_player(sim_world).map(CivSource::Player)
     }
     fn player_id(&mut self, sim_world: &ee_sim::World) -> u8 {
         self.io.cbh_player_id(sim_world)

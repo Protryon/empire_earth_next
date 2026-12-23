@@ -81,7 +81,7 @@ fn a_submarine_tile_asks_the_ground_under_the_cruise_depth() {
 #[test]
 fn a_new_submarine_is_grounded_then_put_on_the_seabed() {
     let sim_world = &mut crate::World::new();
-    let mut h = Mock::default().with_complex(41);
+    let mut h = Mock::default().with_complex(crate::ids::UnitHandle::from_raw(41));
     h.grounded = Some([1.0, 2.0, -0.5]);
     let mut m = [[0.0f32; 4]; 4];
     m[0][3] = 1.0;
@@ -101,10 +101,10 @@ fn a_new_submarine_is_grounded_then_put_on_the_seabed() {
 #[test]
 fn a_submarine_joins_its_tile_as_its_complex_unit() {
     let sim_world = &mut crate::World::new();
-    let mut h = Mock::default().with_complex(8).with_tile(5);
+    let mut h = Mock::default().with_complex(crate::ids::UnitHandle::from_raw(8)).with_tile(5);
     submerged_add_to_tile(&mut h, Some(UnitClassHandle::fixture(1)), 7, sim_world);
     assert_eq!(h.ground.tiles, [(5, 8, true)]);
-    let mut h = Mock::default().with_complex(8);
+    let mut h = Mock::default().with_complex(crate::ids::UnitHandle::from_raw(8));
     submerged_add_to_tile(&mut h, Some(UnitClassHandle::fixture(1)), 7, sim_world);
     assert!(h.ground.tiles.is_empty());
 }

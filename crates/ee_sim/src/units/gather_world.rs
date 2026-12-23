@@ -526,8 +526,8 @@ mod tests {
     fn a_ready_farm_is_gathered_and_another_repaired() {
         let sim_world = &mut crate::World::new();
         let mut w = World::default();
-        *w.unit(0xf1) = EeUnitsBuildUnit { built: true, hit_points: 5, max_hit_points: 5, ..Default::default() };
-        *w.unit(0xf2) = EeUnitsBuildUnit {
+        *w.unit(0xf1_u64) = EeUnitsBuildUnit { built: true, hit_points: 5, max_hit_points: 5, ..Default::default() };
+        *w.unit(0xf2_u64) = EeUnitsBuildUnit {
             built: true,
             hit_points: 4,
             max_hit_points: 5,
@@ -556,9 +556,9 @@ mod tests {
         let sim_world = &mut crate::World::new();
         let mut w = World::default();
         w.radius_units = UnitHandle::known([0x10]).to_vec();
-        *w.unit(0x10) = EeUnitsBuildUnit { complex: Some(UnitHandle::fixture(0x10)), ..Default::default() };
+        *w.unit(0x10_u64) = EeUnitsBuildUnit { complex: Some(UnitHandle::fixture(0x10)), ..Default::default() };
         w.blocking.insert((0x10, 0), UnitHandle::known([0x21, 0x22, 0x23]).to_vec());
-        *w.unit(0xa) = EeUnitsBuildUnit { tile_x: 10, tile_y: 10, ..Default::default() };
+        *w.unit(0xa_u64) = EeUnitsBuildUnit { tile_x: 10, tile_y: 10, ..Default::default() };
         for (f, x) in [(0x21, 20), (0x22, 11), (0x23, 15)] {
             *w.unit(f) = EeUnitsBuildUnit {
                 complex: UnitHandle::from_u64(f),
@@ -575,10 +575,10 @@ mod tests {
     #[test]
     fn farm_search_continues_the_ring_across_sites_and_stops_at_first_match() {
         let mut w = World::default();
-        w.unit(0x40).complex = Some(UnitHandle::fixture(0x41));
+        w.unit(0x40_u64).complex = Some(UnitHandle::fixture(0x41));
         w.radius_units = UnitHandle::known([0x10, 0x11, 0x12]).to_vec();
-        w.unit(0x10).complex = Some(UnitHandle::fixture(0x20));
-        w.unit(0x11).complex = Some(UnitHandle::fixture(0x21));
+        w.unit(0x10_u64).complex = Some(UnitHandle::fixture(0x20));
+        w.unit(0x11_u64).complex = Some(UnitHandle::fixture(0x21));
         w.blocking.insert((0x21, 0), UnitHandle::known([0x33, 0x34]).to_vec());
         assert_eq!(
             FarmChoice::First { resource: Some(UnitHandle::fixture(0x40)) }.select(&mut w),
@@ -594,7 +594,7 @@ mod tests {
         let mut w = World::default();
         w.footprint_units = UnitHandle::known([0x31, 0x32]).to_vec();
         w.users = 3;
-        for m in [0x31, 0x32] {
+        for m in [0x31_u64, 0x32] {
             *w.unit(m) = EeUnitsBuildUnit { unit_class: Some(UnitClassHandle::fixture(0x900)), ..Default::default() };
         }
         gather_near_building(&mut w, UnitHandle::fixture(0xa), UnitHandle::fixture(0xb), sim_world);
@@ -636,10 +636,10 @@ mod tests {
     fn a_spot_needs_the_unit_on_one_of_the_resources_tiles() {
         let mut w = World::default();
         w.surrounding = vec![(3, 4)];
-        *w.unit(0xa) = EeUnitsBuildUnit { tile_x: 3, tile_y: 4, ..Default::default() };
+        *w.unit(0xa_u64) = EeUnitsBuildUnit { tile_x: 3, tile_y: 4, ..Default::default() };
         assert!(at_resource_spot(&mut w, UnitHandle::fixture(0xa), Some(UnitHandle::fixture(0x50))));
         assert!(!at_resource_spot(&mut w, UnitHandle::fixture(0xa), None));
-        *w.unit(0xa) = EeUnitsBuildUnit { tile_x: 2, tile_y: 4, ..Default::default() };
+        *w.unit(0xa_u64) = EeUnitsBuildUnit { tile_x: 2, tile_y: 4, ..Default::default() };
         assert!(!at_resource_spot(&mut w, UnitHandle::fixture(0xa), Some(UnitHandle::fixture(0x50))));
     }
     #[test]

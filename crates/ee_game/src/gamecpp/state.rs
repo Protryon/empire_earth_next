@@ -655,7 +655,7 @@ fn create_new(owner: &'static crate::sim_world::WorldCell, st: P, opt: P, l: &Lo
         crate::gamecpp::records::edit_state(st, |r| r.mCalamityHelper = value)
     };
     {
-        let value = super::weather::new_manager(environment);
+        let value = super::weather::new_manager(environment, sim_world);
         crate::gamecpp::records::edit_state(st, |r| r.mEnvironmentManager = value)
     };
     let mut i: u32 = 0;

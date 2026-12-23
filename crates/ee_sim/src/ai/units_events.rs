@@ -3,7 +3,7 @@
 use super::next_scan::Roster;
 use super::units_state::*;
 use super::CpHandle;
-use crate::ids::PlayerHandle;
+use crate::ids::{PlayerHandle, UnitHandle};
 use crate::world::{ClassView, PlayerView, UnitView};
 use crate::World;
 
@@ -25,14 +25,14 @@ pub(super) enum Notice {
 }
 
 pub(super) enum Event<'a> {
-    Swaps(&'a [(u64, u64)]),
-    Unit(u64, Notice),
+    Swaps(&'a [(UnitHandle, UnitHandle)]),
+    Unit(UnitHandle, Notice),
 }
 
 /// Unlike direct notifications, damage credit arrives as a player slot.
 pub(super) enum Notification<'a> {
     To(CpHandle, Event<'a>),
-    Dealt { attacker: crate::ids::PlayerId, victim: u64, amount: i32 },
+    Dealt { attacker: crate::ids::PlayerId, victim: UnitHandle, amount: i32 },
 }
 
 impl<'a> Notification<'a> {
@@ -41,7 +41,7 @@ impl<'a> Notification<'a> {
             Self::To(cp, event) => Some((cp, event)),
             Self::Dealt { attacker, victim, amount } => {
                 let roster = roster?;
-                if victim == 0 || u64::from(attacker.raw()) >= roster.num_players() {
+                if u64::from(attacker.raw()) >= roster.num_players() {
                     return None;
                 }
                 let player = PlayerView::from_world(world, attacker)?;
@@ -89,13 +89,10 @@ impl Notification<'_> {
 
 impl Event<'_> {
     fn deliver(self, world: &mut World, me: CpHandle, gaia: Option<Option<PlayerHandle>>, now: i32) {
-        if let Self::Unit(handle, Notice::Damage { .. }) = &self {
+        if let Self::Unit(_, Notice::Damage { .. }) = &self {
             let cp =
                 world.player_by_handle_mut(me.0).expect("registered player").computer_mut().expect("computer player");
             cp.fields.mLastDamagedTime = now;
-            if *handle == 0 {
-                return;
-            }
         }
         if let Some(gaia) = gaia {
             self.record(world, me, gaia, now);
@@ -314,12 +311,12 @@ mod tests {
             unit.rts.mObjectKind.mValue = 2;
             unit.rts.mUnitID = id;
             unit.rts.mPlayer = owner;
-            world.units_mut().insert(unit, false).1
+            world.units_mut().insert_unit(unit, false).1
         };
         let a = add(41, Some(me));
         let b = add(42, Some(me));
         let c = add(43, None);
-        let swaps = [(0, a), (c, c), (a, b), (b, c)];
+        let swaps = [(UnitHandle::fixture(usize::MAX), a), (c, c), (a, b), (b, c)];
         Event::Swaps(&swaps).record(&mut world, cp, None, 1);
         assert!(cp.units_in(&world).is_none());
         let key = cp.ensure_units(&mut world);
@@ -343,11 +340,11 @@ mod tests {
             .unwrap(),
         );
         let hit = |unit| Event::Unit(unit, Notice::Damage { attacker_player: 0, amount: 2, lost: 0 });
-        hit(0).deliver(&mut world, cp, None, -8);
+        hit(UnitHandle::fixture(usize::MAX)).deliver(&mut world, cp, None, -8);
         assert_eq!(world.player_by_handle(cp.0).unwrap().computer().unwrap().fields.mLastDamagedTime, -8);
         assert!(cp.units_in(&world).is_none());
         cp.ensure_units(&mut world);
-        hit(0).deliver(&mut world, cp, Some(None), 42);
+        hit(UnitHandle::fixture(usize::MAX)).deliver(&mut world, cp, Some(None), 42);
         assert_eq!(world.player_by_handle(cp.0).unwrap().computer().unwrap().fields.mLastDamagedTime, 42);
         assert!(cp.units_in(&world).unwrap().events.is_empty());
     }
@@ -366,7 +363,7 @@ mod tests {
         fn roster<'a>(h: &'a crate::world::view_tests::FakeWorld, world: &'a World) -> Option<Roster<'a>> {
             Some(Roster::Published(crate::world::WorldView::fixture(h).in_arena(world)))
         }
-        let dealt = || Notification::Dealt { attacker: slot, victim: 12, amount: 7 };
+        let dealt = || Notification::Dealt { attacker: slot, victim: UnitHandle::fixture(12), amount: 7 };
         assert!(dealt().resolve(&world, roster(&header, &world)).is_none());
         cp.ensure_units(&mut world);
         assert!(dealt().resolve(&world, Roster::current(&world)).is_none());
@@ -375,7 +372,7 @@ mod tests {
         header.rts.mNumPlayers = 3;
         let (receiver, event) = dealt().resolve(&world, roster(&header, &world)).unwrap();
         assert_eq!(receiver, cp);
-        assert!(matches!(event, Event::Unit(12, Notice::Dealt(7))));
+        assert!(matches!(event, Event::Unit(unit, Notice::Dealt(7)) if unit.raw() == 12));
         assert!(Notification::To(cp, event).resolve(&world, None).is_some());
         world.set_player(slot, Box::new(Player::new()));
         assert!(dealt().resolve(&world, roster(&header, &world)).is_none());
@@ -503,7 +500,7 @@ mod tests {
         unit.unit.mHitPoints = 1;
         unit.unit.mUnitClass = Some(ClassId::new(3));
         unit.complex.mLastAttacker = Some(attacker_id);
-        let (id, handle) = world.units_mut().insert(unit, false);
+        let (id, handle) = world.units_mut().insert_unit(unit, false);
         world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
 
         Event::Unit(handle, Notice::Status(EV_IDLE)).record(&mut world, cp, None, 10);

@@ -323,7 +323,9 @@ impl PatrolScan {
             world.towns_mut().assign_patrol(town, group);
         }
         while let Some(town) = mode.next(world, player, &mut self.remaining) {
-            if let Some((id, route)) = crate::cp::town_world::PatrolPoints::plan(world, town) {
+            let plan = crate::ids::TownHandle::from_u64(town)
+                .and_then(|town| crate::cp::town_world::PatrolPoints::plan(world, town));
+            if let Some((id, route)) = plan {
                 self.pending = Some((id, route.group()));
                 return Some(route);
             }

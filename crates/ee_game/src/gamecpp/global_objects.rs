@@ -355,18 +355,6 @@ static STATE: LazyLock<Record<ee_sim::records::EeGameStateFields>> =
 /// The staged game state's checksum set (`EEGameState::mChecksum`).
 static STATE_CHECKSUMS: LazyLock<Record<ee_base::error::checksum::ErrorChecksum>> =
     LazyLock::new(|| Record::new("the game state's checksum set", ee_base::error::checksum::ErrorChecksum::new(true)));
-/// Every environment manager's record.
-static ENVIRONMENTS: Record<BTreeMap<usize, ee_sim::records::EeEnvironmentFields>> =
-    Record::new("the environment manager records", BTreeMap::new());
-pub(super) fn store_environment(fields: ee_sim::records::EeEnvironmentFields) -> usize {
-    let key = next_key();
-    ENVIRONMENTS.edit(|all| all.insert(key, fields));
-    key
-}
-pub(super) fn retire_environment(key: usize) {
-    let retired = ENVIRONMENTS.edit(|all| all.remove(&key));
-    drop(retired); // (with the lock let go: the last reference to its environment may go with it)
-}
 
 pub(crate) fn with_map<R>(m: usize, read: impl FnOnce(&ee_sim::world::Map) -> R, world: &ee_sim::World) -> R {
     read(world.map_by_handle(m as u64).expect("installed map"))
@@ -610,16 +598,6 @@ pub fn edit_state_checksum<R>(st: usize, f: impl FnOnce(&mut ee_base::error::che
 /// A copy of the plain members of the game state at `st`.
 pub fn state_record(st: usize) -> ee_sim::records::EeGameStateFields {
     with_state(st, |r| *r)
-}
-
-/// Read the environment manager's record at `m`.
-pub fn with_environment<R>(m: usize, f: impl FnOnce(&ee_sim::records::EeEnvironmentFields) -> R) -> R {
-    ENVIRONMENTS.read(|all| f(all.get(&m).expect("live weather")))
-}
-
-/// Change the environment manager's record at `m`.
-pub fn edit_environment<R>(m: usize, f: impl FnOnce(&mut ee_sim::records::EeEnvironmentFields) -> R) -> R {
-    ENVIRONMENTS.edit(|all| f(all.get_mut(&m).expect("live weather")))
 }
 
 /// The settings allocation is fixed at startup. Limit this access to the
@@ -987,7 +965,7 @@ mod tests {
     }
 
     #[test]
-    fn state_and_environment_records_are_borrowed_one_writer_at_a_time() {
+    fn the_state_record_is_borrowed_one_writer_at_a_time() {
         let st = state();
         let previous = state_record(st);
         edit_state(st, |r| r.mNumPlayersMade = 4);
@@ -1000,14 +978,6 @@ mod tests {
         });
         assert_eq!((read, state_record(st).mNumPlayersMade), (4, 5));
         edit_state(st, |r| r.mNumPlayersMade = 4);
-        let m = store_environment(Default::default());
-        edit_environment(m, |e| e.mWind = 2.5);
-        assert_eq!(with_environment(m, |e| e.mWind), 2.5);
-        assert!(std::panic::catch_unwind(|| edit_environment(m, |_| with_environment(m, |e| e.mWind))).is_err());
-        // separate families: a state edit inside an environment edit is fine
-        assert_eq!(edit_environment(m, |_| state_record(st).mNumPlayersMade), 4);
-        retire_environment(m);
-        assert!(panics(|| with_environment(m, |_| ())));
         edit_state(st, |fields| *fields = previous);
     }
 

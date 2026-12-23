@@ -9,8 +9,8 @@ use std::num::NonZeroUsize;
 
 impl super::unit_change::UnitMutation for crate::units::cu_life::GraphicSwap {
     type Output = ();
-    fn apply(self, world: &mut crate::World, unit: u64) {
-        self.install(world, crate::ids::UnitHandle::from_u64(unit));
+    fn apply(self, world: &mut crate::World, unit: Option<UnitHandle>) {
+        self.install(world, unit);
     }
 }
 
@@ -27,21 +27,21 @@ impl EventEffects for EeScenarioEvGame<'_> {
     fn research(&mut self, target: TreeTarget<TechNodeId>, sim_world: &mut crate::World) -> i32 {
         target.tree.walk_in(self.scene.owner()).research_node_now(target.technology, sim_world)
     }
-    fn make_area_effects(&mut self, complex: u64, sim_world: &mut crate::World) {
+    fn make_area_effects(&mut self, complex: UnitHandle, sim_world: &mut crate::World) {
         crate::units::cu_world::make_area_effects(
             &mut crate::units::cu_body::game::Game::for_owner(self.scene.owner()),
-            crate::ids::UnitHandle::from_u64(complex),
+            Some(complex),
             sim_world,
         );
     }
-    fn sight(&mut self, unit: u64, on: bool, sim_world: &mut crate::World) {
-        crate::units::unit_calls::game::sight_here_in(self.scene.owner(), unit, on, sim_world);
+    fn sight(&mut self, unit: UnitHandle, on: bool, sim_world: &mut crate::World) {
+        crate::units::unit_calls::game::sight_here_in(self.scene.owner(), unit.raw_u64(), on, sim_world);
     }
-    fn set_flight(&mut self, unit: u64, value: i32, sim_world: &mut crate::World) {
+    fn set_flight(&mut self, unit: UnitHandle, value: i32, sim_world: &mut crate::World) {
         self.scene.edit_unit(unit, super::unit_effects::ComplexEdit::Flight(value), sim_world);
     }
-    fn set_hit_points(&mut self, unit: u64, value: i32, sim_world: &mut crate::World) {
-        crate::units::eu_body::game::set_hit_points_in(self.scene.owner(), unit, i64::from(value), sim_world);
+    fn set_hit_points(&mut self, unit: UnitHandle, value: i32, sim_world: &mut crate::World) {
+        crate::units::eu_body::game::set_hit_points_in(self.scene.owner(), unit.raw_u64(), i64::from(value), sim_world);
     }
     fn class_media(
         &mut self,
@@ -75,7 +75,7 @@ impl EventEffects for EeScenarioEvGame<'_> {
             crate::ids::UnitHandle::from_u64(model.get() as u64),
             sim_world,
         );
-        self.scene.edit_unit(UnitHandle::opt_u64(unit), swap, sim_world);
+        self.scene.edit_unit(unit, swap, sim_world);
     }
     fn obsolete(&mut self, target: TreeTarget<i32>, sim_world: &mut crate::World) {
         target.tree.walk_in(self.scene.owner()).make_obsolete(target.technology, sim_world);
@@ -98,7 +98,11 @@ impl EventEffects for EeScenarioEvGame<'_> {
             sim_world,
         );
     }
-    fn replace_unit(&mut self, request: crate::units::uu_body::Replacement, sim_world: &mut crate::World) -> u64 {
-        UnitHandle::opt_u64(crate::units::uu_body::game::replace_for_owner(self.scene.owner(), request, sim_world))
+    fn replace_unit(
+        &mut self,
+        request: crate::units::uu_body::Replacement,
+        sim_world: &mut crate::World,
+    ) -> Option<UnitHandle> {
+        crate::units::uu_body::game::replace_for_owner(self.scene.owner(), request, sim_world)
     }
 }

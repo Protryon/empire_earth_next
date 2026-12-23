@@ -1,6 +1,7 @@
 //! Reads may evaluate a condition or object, or advance the random stream.
 //! Keep each query in the same order as its caller's decision.
 
+use crate::ids::UnitHandle;
 use crate::scenario::placement::{NearScan, NearStep, ReachTarget, TileQuery};
 use crate::scenario::player::SetAttribute;
 use crate::world::graphic_effects::GraphicEffectId;
@@ -108,7 +109,7 @@ pub trait Host {
     fn proximity(&mut self, _scan: &mut NearScan, _sim_world: &crate::World) -> NearStep {
         panic!("unexpected proximity query")
     }
-    fn reaches(&mut self, _unit: u64, _target: ReachTarget, _sim_world: &mut crate::World) -> bool {
+    fn reaches(&mut self, _unit: UnitHandle, _target: ReachTarget, _sim_world: &mut crate::World) -> bool {
         panic!("unexpected reach query")
     }
     fn placement_sources(
@@ -163,7 +164,7 @@ pub trait Host {
     }
     /// Unit handles in tile-list order, isolated from any effects created during the walk.
     #[cfg(test)]
-    fn tile_units(&mut self, _x: i32, _y: i32) -> Vec<u64> {
+    fn tile_units(&mut self, _x: i32, _y: i32) -> Vec<UnitHandle> {
         Vec::new()
     }
     #[cfg(test)]
@@ -286,19 +287,19 @@ impl Host for EeScenarioHost<'_> {
         self.scene.records(|records| scan.step(&records), sim_world)
     }
 
-    fn reaches(&mut self, unit: u64, target: ReachTarget, sim_world: &mut crate::World) -> bool {
+    fn reaches(&mut self, unit: UnitHandle, target: ReachTarget, sim_world: &mut crate::World) -> bool {
         let mut game = crate::units::cu_body::game::Game::for_owner(self.scene.owner());
         match target {
-            ReachTarget::Unit(other) => {
-                crate::units::u12a_small::is_in_reach(Default::default(), &mut game, unit, other, sim_world)
-            }
-            ReachTarget::Tile((x, y)) => crate::units::cu_world::can_reach_tile(
+            ReachTarget::Unit(other) => crate::units::u12a_small::is_in_reach(
+                Default::default(),
                 &mut game,
-                crate::ids::UnitHandle::from_u64(unit),
-                i64::from(x),
-                i64::from(y),
+                unit.raw_u64(),
+                UnitHandle::opt_u64(other),
                 sim_world,
             ),
+            ReachTarget::Tile((x, y)) => {
+                crate::units::cu_world::can_reach_tile(&mut game, Some(unit), i64::from(x), i64::from(y), sim_world)
+            }
         }
     }
 

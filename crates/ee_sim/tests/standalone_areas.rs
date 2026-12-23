@@ -1,6 +1,7 @@
 //! The active area archive contains saved unit IDs and indices only. A
 //! receiving world regenerates templates and owners before its first tick.
 use ee_base::fs::{field_io::FileFieldIo, spec::MemoryFile, FileHandle, MemoryBuffer};
+use ee_sim::ids::{CalamityClassHandle, UnitHandle};
 use ee_sim::units::physics_save::EeUnitsPhysicsSaved;
 use ee_sim::{
     ids::{AreaEffectHandle, PlayerId, UnitId},
@@ -122,6 +123,7 @@ fn session_after(serial: u32, graphic: Option<EffectRow>) -> (WorldStore, UnitId
         store.shared().graphic_effects.replace(vec![None, Some(row)]);
     }
     let areas = &store.shared().areas;
+    let handle = UnitHandle::from_u64(handle).unwrap();
     let effects = [EE_AREA_EFFECT_MORALE_FROM_BUILDINGS, EE_AREA_EFFECT_HEALING].map(|kind| {
         let graphic = i32::from(kind == EE_AREA_EFFECT_HEALING);
         let template = areas.make_template(
@@ -717,10 +719,10 @@ mod match_effects {
             world.area_templates.resize(0x2f, None);
             world.area_templates[0x2e] = Some(template);
             world.calamity_classes.replace_classes(vec![
-                morale(1, true, 1500, 5000.),
-                morale(2, false, 2500, 7000.),
-                Some(ClassSnapshot::read(3, &plague)),
-                Some(ClassSnapshot::read(4, &cloak)),
+                morale(CalamityClassHandle::from_u64(1), true, 1500, 5000.),
+                morale(CalamityClassHandle::from_u64(2), false, 2500, 7000.),
+                Some(ClassSnapshot::read(CalamityClassHandle::from_u64(3), &plague)),
+                Some(ClassSnapshot::read(CalamityClassHandle::from_u64(4), &cloak)),
             ]);
             let id = ClassId::new(5);
             let mut class = UnitClass::new();
@@ -860,7 +862,7 @@ mod match_effects {
             game.store.inspect(|world| {
                 let target = world.units().get(game.target).unwrap();
                 let helper = world.contagions.helper(1).unwrap();
-                assert_eq!(helper.units, [target.as_handle()]);
+                assert_eq!(helper.units, UnitHandle::list(vec![target.as_handle()]));
                 assert_eq!(target.complex.mCalamityFlags, 0x81);
                 assert!(!target.complex.mIsDeletable);
                 assert_eq!(world.units().holders(game.generator), Some(2));

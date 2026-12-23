@@ -409,7 +409,7 @@ pub mod game {
             self.records(
                 |world| {
                     let now = world.shared.clock.presentation_ms() as i32;
-                    crate::units::uc_rest::unit_removed(world, unit, || now);
+                    crate::units::uc_rest::unit_removed(world, crate::ids::UnitHandle::from_u64(unit), || now);
                 },
                 sim_world,
             );

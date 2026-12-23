@@ -153,10 +153,10 @@ pub(crate) mod op {
 const NO_TECHNOLOGY: i64 = i64::MIN;
 
 fn unit(handle: i64) -> Option<PanelUnit> {
-    PanelUnit::from_handle(handle as usize)
+    UnitHandle::from_u64(handle as u64).map(PanelUnit)
 }
 fn word(unit: PanelUnit) -> i64 {
-    unit.handle() as i64
+    unit.0.raw() as i64
 }
 
 /// A host that sees the calls as the archived trace numbers them.
