@@ -89,9 +89,12 @@ def parse_lobby(text):
 
 
 def read_checksums(path):
-    """EE_TEST_CHECKSUMS' file -> [{field: text}] in order, without a last line the game was stopped in."""
+    """EE_TEST_CHECKSUMS' file -> [{field: text}] in order, without a last line the game was stopped in. A tick that
+    waited for the other end's orders wrote the line before it again: once is enough."""
     text = pathlib.Path(path).read_text(encoding='ascii')
-    return [dict(word.split('=', 1) for word in line.split()) for line in text[:text.rfind('\n') + 1].splitlines()]
+    lines = text[:text.rfind('\n') + 1].splitlines()
+    return [dict(word.split('=', 1) for word in line.split())
+            for before, line in zip([None] + lines, lines) if line != before]
 
 
 def compare_checksums(host, joiner):

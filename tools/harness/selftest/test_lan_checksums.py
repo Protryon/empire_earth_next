@@ -13,12 +13,22 @@ def rows(*ticks):
     return [dict(pt=str(pt), rng='00000001', units=units) for pt, units in ticks]
 
 
+def rows_of(text):
+    return [dict(pt=word[:-1], units=word[-1]) for word in text.split()]
+
+
 class LanChecksums(unittest.TestCase):
     def test_a_half_written_last_line_is_left_out(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / 'checksums.txt'
             path.write_text('pt=1 rng=0a units=2/0b\npt=2 rn')
             self.assertEqual(lan_game.read_checksums(path), [dict(pt='1', rng='0a', units='2/0b')])
+
+    def test_a_tick_that_waited_counts_once_but_a_change_without_a_tick_stays(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'checksums.txt'
+            path.write_text('pt=1 units=a\npt=1 units=a\npt=1 units=b\npt=2 units=b\n')
+            self.assertEqual(lan_game.read_checksums(path), rows_of('1a 1b 2b'))
 
     def test_the_longer_end_is_compared_up_to_the_shorter(self):
         host = rows((1, 'a'), (2, 'b'), (3, 'c'))
