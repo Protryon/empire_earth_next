@@ -988,7 +988,7 @@ impl goal_obj::GoalMutation for WorkerOrder<'_> {
                 if target.hit_points() <= 0
                     || super::rec::unit_and_class_in(world, worker)
                         .and_then(|(_, class)| class)
-                        .is_none_or(|class| super::script::class_action(world, class, Self::HUNT_ACTION) == 0)
+                        .is_none_or(|class| super::script::class_action(world, class, Self::HUNT_ACTION).is_none())
                 {
                     return None;
                 }

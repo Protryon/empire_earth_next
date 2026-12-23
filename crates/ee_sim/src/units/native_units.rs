@@ -259,9 +259,9 @@ fn allocate(
     let mut command = None;
     if let Some(cx) = complex {
         let find = |id: u32| script::class_action(world, class, id as i32);
-        match unit_load::saved_action(cx.action, |id| find(id) != 0) {
+        match unit_load::saved_action(cx.action, |id| find(id).is_some()) {
             Some(action) => {
-                command = ActionHandle::from_u64(find(action as u32));
+                command = find(action as u32);
                 if command.is_none() {
                     return Err("missing native idle action");
                 }

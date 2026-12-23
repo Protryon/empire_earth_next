@@ -747,9 +747,9 @@ impl<'t> UnitView<'t> {
         let m = self.transform();
         [m[0][3], m[1][3], m[2][3]]
     }
-    /// `mCommand`'s handle (an `EEUnitAction*`, 0: none)
-    pub fn command_handle(&self) -> u64 {
-        crate::ids::ActionHandle::opt_u64(self.complex_fields().mCommand)
+    /// `mCommand`'s handle (an `EEUnitAction*`)
+    pub fn command_key(&self) -> Option<crate::ids::ActionHandle> {
+        self.complex_fields().mCommand
     }
     /// `mCommand ? mCommand->mType : 0`
     pub fn command_type(&self) -> u32 {

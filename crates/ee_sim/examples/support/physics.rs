@@ -7,7 +7,7 @@ use ee_sim::app::{
     active::StepList,
     active_ffi::{active_list_in, queue_unit_in},
 };
-use ee_sim::ids::{ActionHandle, ClassId, PlayerHandle, PlayerId, SavedUnitId, StatsHandle, TechNodeId, UnitHandle};
+use ee_sim::ids::{ClassId, PlayerHandle, PlayerId, SavedUnitId, StatsHandle, TechNodeId, UnitHandle};
 use ee_sim::message_ids::EEMessageID;
 use ee_sim::netmsg::{
     batch::TickHeader,
@@ -378,7 +378,7 @@ impl Driver {
         let mut ambient_class = UnitClass::new();
         ambient_class.fields.mCategory = EEUnitCategory::kUnitCategoryAmbient as u32;
         ambient_class.links.mAIScript = script.install(&mut world, b"ambient");
-        let command = ActionHandle::from_u64(script::class_action(&world, &ambient_class, action as i32)).unwrap();
+        let command = script::class_action(&world, &ambient_class, action as i32).unwrap();
         let ambient_id = ClassId::new(4);
         world.unit_classes_mut().insert(ambient_id, ambient_class);
         let fresh = archive.is_none();

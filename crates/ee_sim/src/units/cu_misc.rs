@@ -674,7 +674,7 @@ pub(crate) fn finish_disabled<H: CuHost + ?Sized>(
 #[derive(Clone, Copy)]
 pub(super) enum CamouflageCommand {
     Requested(u32),
-    Script(u64),
+    Script(Option<crate::ids::ActionHandle>),
     Current,
 }
 
@@ -686,7 +686,7 @@ pub(super) enum CamouflageClock {
 }
 
 impl CamouflageCommand {
-    fn transition(self, current: u32, kind: impl FnOnce(u64) -> u32) -> CamouflageClock {
+    fn transition(self, current: u32, kind: impl FnOnce(Option<crate::ids::ActionHandle>) -> u32) -> CamouflageClock {
         let next = match self {
             Self::Requested(id) => id,
             Self::Script(handle) => kind(handle),
@@ -723,8 +723,9 @@ impl crate::units::cu_records::RecordQuery for CamouflageCommand {
     ) -> Self::Value {
         use crate::units::cu_records::Trace;
         assert!(peer.is_none());
-        let transition = self
-            .transition(read(Trace::CommandType, 0, 0) as u32, |action| read(Trace::ScriptAction, action, 0) as u32);
+        let transition = self.transition(read(Trace::CommandType, 0, 0) as u32, |action| {
+            read(Trace::ScriptAction, crate::ids::ActionHandle::opt_u64(action), 0) as u32
+        });
         let duration = match transition {
             CamouflageClock::Keep => 0,
             CamouflageClock::EnterIdle => read(Trace::CamouflageTiming, 0, 0) as u32,
@@ -855,7 +856,7 @@ impl super::step::UnitStep<'_> {
         let valid = self.world.units().get(resource_id)?.rts.mIsValid;
         if valid {
             let worker = crate::world::view::UnitView::from_world_id(self.world, id)?;
-            if worker.command_handle() != 0 && worker.command_type() != ACTION_WAIT_FOR_OPEN_POSITION {
+            if worker.command_key().is_some() && worker.command_type() != ACTION_WAIT_FOR_OPEN_POSITION {
                 return Some(UnitHandle::from_u64(resource));
             }
         }

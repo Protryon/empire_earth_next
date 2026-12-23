@@ -996,7 +996,7 @@ struct Turn {
 /// The phases of three ticks, and all they can change: both units, the random draws and the outputs. With `changes`,
 /// both units must end different from how they began.
 fn play(recorded: bool, changes: bool, turn: &Turn) -> (usize, String) {
-    use ee_sim::ids::{ActionHandle, SavedUnitId};
+    use ee_sim::ids::SavedUnitId;
     use ee_sim::units::{player_tick::UnitUpdates, script};
     let action = turn.action;
     let driver = Driver::new(123);
@@ -1010,7 +1010,7 @@ fn play(recorded: bool, changes: bool, turn: &Turn) -> (usize, String) {
         let mut commands = Box::<script::Script>::default();
         commands.actions.insert(action as i32, Box::new(script::Action::new(action as u32)));
         kind.links.mAIScript = commands.install(world, b"turn");
-        let command = ActionHandle::from_u64(script::class_action(world, &kind, action as i32));
+        let command = script::class_action(world, &kind, action as i32);
         world.unit_classes_mut().insert(class, kind);
         active_set_list_in(world, StepList::Update, &AMBIENT);
         for id in AMBIENT {

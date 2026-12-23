@@ -2687,7 +2687,7 @@ pub fn start_action<H: CuHost + ?Sized>(
 pub(super) fn announce_action(world: &mut crate::World, unit: impl crate::ids::UnitHandleKey, action: i32) {
     if world.hears(SimEvent::UnitActionChanging) {
         let command = world.units().get_by_handle(unit).and_then(|u| u.complex.mCommand);
-        let now = super::script::action_kind_in(&world.scripts, crate::ids::ActionHandle::opt_u64(command));
+        let now = super::script::action_kind_in(&world.scripts, command);
         let actions = [i64::from(now.unwrap_or(0)), i64::from(action)].map(ScriptValue::Whole);
         world.announce_unit(SimEvent::UnitActionChanging, unit, &actions);
     }
@@ -2696,9 +2696,12 @@ pub(super) fn announce_action(world: &mut crate::World, unit: impl crate::ids::U
 impl super::step::UnitStep<'_> {
     fn install_command(&mut self, action: i32) {
         let Some(id) = self.key else { return };
-        let command = self.world.units().get(id).and_then(|u| self.world.class(u.unit.mUnitClass?)).and_then(|class| {
-            crate::ids::ActionHandle::from_u64(super::script::class_action(self.world, class, action))
-        });
+        let command = self
+            .world
+            .units()
+            .get(id)
+            .and_then(|u| self.world.class(u.unit.mUnitClass?))
+            .and_then(|class| super::script::class_action(self.world, class, action));
         #[cfg(not(test))]
         announce_action(self.world, self.handle, action);
         if let Some(u) = self.world.units_mut().get_mut(id) {

@@ -183,7 +183,7 @@ pub(crate) fn fixture_with_category(category: u32, sim_world: &mut crate::World)
         sources.insert(name, vec![]).unwrap();
         let mut class = UnitClass::new();
         class.links.mAIScript = sources.prepare(name).unwrap().install(w, name);
-        (w.register_upgrade(stats).raw(), crate::units::script::class_action(w, &class, 5000) as usize)
+        (w.register_upgrade(stats).raw(), crate::units::script::class_action(w, &class, 5000))
     });
     f.stats = stats_addr as u64;
     let tree_addr = f.tree_addr;
@@ -221,7 +221,7 @@ pub(crate) fn fixture_with_category(category: u32, sim_world: &mut crate::World)
         soldier.physical_model.location.m[0][3] = 10.0;
         soldier.physical_model.location.m[1][3] = 20.0;
         soldier.physical_model.location.m[2][3] = 30.0;
-        soldier.complex.mCommand = crate::ids::ActionHandle::from_raw(action_addr);
+        soldier.complex.mCommand = action_addr;
         soldier.complex.mGoalState = f.goal;
         soldier.complex.mContainer = Some(crate::ids::UnitId::from_parts(1, 1));
         soldier.complex.mBuildQueue = vec![

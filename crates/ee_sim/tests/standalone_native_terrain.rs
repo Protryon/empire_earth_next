@@ -214,9 +214,8 @@ fn chunks(path: &std::path::Path, save: &[u8], catalog: Option<&Catalog>, source
                     assert!(record.scale.is_finite());
                     assert_eq!(record.fields.mFormationSlot, 1);
                     if record.action != 0 && record.action != u32::MAX {
-                        assert_ne!(
-                            script::class_action(source, class, record.action as i32),
-                            0,
+                        assert!(
+                            script::class_action(source, class, record.action as i32).is_some(),
                             "unresolved action {} on {}",
                             record.action,
                             class.name_str()
@@ -351,7 +350,9 @@ fn chunks(path: &std::path::Path, save: &[u8], catalog: Option<&Catalog>, source
                     assert_eq!(unit.physical_model.frame, cx.frame);
                     let class = source.class(base.class).unwrap();
                     let expected = match cx.action {
-                        0 if script::class_action(source, class, 0) != 0 => Some(script::action_id(b"Idle") as u32),
+                        0 if script::class_action(source, class, 0).is_some() => {
+                            Some(script::action_id(b"Idle") as u32)
+                        }
                         0 | u32::MAX => None,
                         action => Some(action),
                     };

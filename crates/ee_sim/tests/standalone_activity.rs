@@ -672,7 +672,6 @@ fn partially_expanded_group_paths_resume_in_manager_order_with_or_without_weathe
 #[test]
 fn exploration_group_and_member_keep_independent_searches_and_script_ownership() {
     use ee_sim::{
-        ids::ActionHandle,
         unit_ids::EEUnitCategory,
         units::{
             goal_calls, goal_obj,
@@ -732,7 +731,7 @@ fn exploration_group_and_member_keep_independent_searches_and_script_ownership()
         w.groups_mut().get_mut(group).unwrap().fields.mAction = action;
         let command = script::class_action(w, w.class(CLASS).unwrap(), action);
         let cx = &mut w.units_mut().get_by_handle_mut(actor).unwrap().complex;
-        cx.mCommand = Some(ActionHandle::from_u64(command).unwrap());
+        cx.mCommand = Some(command.unwrap());
         cx.mIsDetachedFromAI = true;
         cx.mIsDeletable = true;
     });
@@ -764,7 +763,7 @@ fn exploration_group_and_member_keep_independent_searches_and_script_ownership()
         let actor = w.units().get_by_saved(SavedUnitId::new(A)).unwrap();
         let cx = &actor.complex;
         assert!(cx.mIsDetachedFromAI && cx.mIsDeletable);
-        assert_eq!(cx.mCommand, ActionHandle::from_u64(script::class_action(w, w.class(CLASS).unwrap(), action)));
+        assert_eq!(cx.mCommand, script::class_action(w, w.class(CLASS).unwrap(), action));
         let key = w.player(slot()).unwrap().group_lists.as_ref().unwrap().pending[0];
         let group = w.groups().get(key).unwrap();
         assert_eq!(group.fields.mAction, action);

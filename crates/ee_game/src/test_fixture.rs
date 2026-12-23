@@ -112,7 +112,9 @@ pub fn fixture_direct(
             rec::UnitKey::of(c.h as usize),
             |world, unit| {
                 let class = world.class(unit.unit.mUnitClass?)?;
-                Some(i64::from(ee_sim::units::script::class_action(world, class, K_ACTION_GET_NEXT_PATROL_POINT) != 0))
+                Some(i64::from(
+                    ee_sim::units::script::class_action(world, class, K_ACTION_GET_NEXT_PATROL_POINT).is_some(),
+                ))
             },
             sim_world,
         )

@@ -139,7 +139,7 @@ impl ag::AgRecords for crate::World {
         })
     }
     fn has_action(&self, class: Option<UnitClassHandle>, action: i32) -> bool {
-        self.unit_classes().by_handle(class).is_some_and(|c| super::script::class_action(self, c, action) != 0)
+        self.unit_classes().by_handle(class).is_some_and(|c| super::script::class_action(self, c, action).is_some())
     }
     fn patrol_point(&self, goal: Option<GoalId>) -> Option<UnitHandle> {
         super::patrol::order_point(self, goal)

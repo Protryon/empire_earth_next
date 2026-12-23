@@ -98,7 +98,7 @@ pub(super) fn wall_state(
     let old = u.unit.mComplexUnit.and_then(|id| w.units().get(id));
     if i64::from(class.fields.mCategory) == CATEGORY_GATE {
         let command = old.and_then(|u| u.complex.mCommand);
-        let action = crate::units::script::action_kind_in(&w.scripts, crate::ids::ActionHandle::opt_u64(command));
+        let action = crate::units::script::action_kind_in(&w.scripts, command);
         Some(WallState::GateCommand(action.unwrap_or(0) as i32))
     } else if class.fields.mIsWall {
         Some(WallState::Animation(old.map_or(0, |u| u.complex.mAnimation as i32)))

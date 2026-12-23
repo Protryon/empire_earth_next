@@ -86,7 +86,7 @@ pub struct GraphicTable {
     rows: Vec<Option<Arc<GraphicRow>>>,
     /// Each row's key, 0 for an empty row.
     row_keys: Vec<usize>,
-    indices: HandleMap<usize>,
+    indices: HandleMap<GraphicKey, usize>,
     keys: KeyIssuer<GraphicKey>,
     models: Arc<ModelCatalog>,
 }

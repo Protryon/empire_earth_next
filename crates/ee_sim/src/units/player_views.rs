@@ -1,7 +1,6 @@
 //! Unit bookkeeping and player roster snapshots.
 
 use super::player::PlayerQuery;
-use crate::ids::PlayerHandle;
 use crate::units::player_units::EeUnitsPlayerUnit;
 use crate::world::{ClassView, UnitView, WorldView};
 

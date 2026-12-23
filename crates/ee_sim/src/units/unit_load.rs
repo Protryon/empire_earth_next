@@ -778,7 +778,7 @@ impl RecordUpdate<(UnitHandle, LoadSource)> for SavedPose {
         let action = self.action?;
         let view = crate::world::view::UnitView::from_world_handle(world, unit)?;
         let class = view.class_in(world)?;
-        saved_action(action, |id| crate::units::script::class_action(world, class.unit_class(), id as i32) != 0)
+        saved_action(action, |id| crate::units::script::class_action(world, class.unit_class(), id as i32).is_some())
     }
 }
 

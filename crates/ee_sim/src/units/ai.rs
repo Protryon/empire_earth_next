@@ -34,7 +34,7 @@ struct EeUnitsAIState {
 struct AIUnit {
     id: u32,
     is_citizen: bool,
-    command: u64,
+    command: Option<crate::ids::ActionHandle>,
     goal: Option<crate::ids::GoalId>,
     state: EeUnitsAIState,
 }
@@ -45,7 +45,7 @@ impl AIUnit {
         Self {
             id: unit.id(),
             is_citizen: cx.mIsCitizen,
-            command: unit.command_handle(),
+            command: unit.command_key(),
             goal: unit.goal_id(),
             state: EeUnitsAIState {
                 command: i64::from(unit.command_type()),
@@ -165,7 +165,7 @@ impl UnitStep<'_> {
         }
     }
 
-    fn change_command(&mut self, action: u64) -> ActionChange {
+    fn change_command(&mut self, action: Option<crate::ids::ActionHandle>) -> ActionChange {
         let unit = self.unit();
         UnitEdit::Command(action).apply_in(self.world, unit);
         ActionChange::for_unit(self.world, unit)
@@ -175,7 +175,7 @@ impl UnitStep<'_> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Evaluation {
     NoAction,
-    Command(u64),
+    Command(Option<crate::ids::ActionHandle>),
     GoalFinished,
 }
 
@@ -214,7 +214,7 @@ struct ScriptCursor {
 
 impl ScriptCursor {
     /// A command that is not registered has no triggers.
-    fn new(world: &crate::World, command: u64) -> Self {
+    fn new(world: &crate::World, command: Option<crate::ids::ActionHandle>) -> Self {
         Self::over(script::action_triggers(world, command).unwrap_or_default())
     }
 
@@ -282,7 +282,7 @@ enum Phase {
     Evaluate { script: ScriptCursor, after_drop: bool },
     AfterDrop,
     AfterStart { check_idle: bool },
-    AfterCamouflage(u64),
+    AfterCamouflage(Option<crate::ids::ActionHandle>),
     Finish,
     CheckIdle,
 }
@@ -344,7 +344,7 @@ impl AiStep {
                         self.out.action = action;
                         self.phase = Phase::AfterStart { check_idle: false };
                         return Some(Effect::Start(action));
-                    } else if unit.command == 0 {
+                    } else if unit.command.is_none() {
                         self.out.path = 2;
                     } else if unit.state.waiting(time) {
                         self.out.path = 3;
@@ -540,14 +540,14 @@ mod tests {
         assert_eq!(world.unit_notes().commit(77), expected.commit(77));
     }
 
-    fn action(w: &mut crate::World, id: EEUnitActionID, triggers: Vec<Trigger>) -> u64 {
+    fn action(w: &mut crate::World, id: EEUnitActionID, triggers: Vec<Trigger>) -> Option<crate::ids::ActionHandle> {
         let kind = id as u32;
         let mut script = script::Script::default();
         script.actions.insert(kind as i32, Box::new(script::Action::new(kind)));
         w.scripts.publish_action(&kind.to_le_bytes(), script, triggers)
     }
 
-    fn add_unit(w: &mut crate::World, command: u64) -> (crate::ids::UnitId, u64) {
+    fn add_unit(w: &mut crate::World, command: Option<crate::ids::ActionHandle>) -> (crate::ids::UnitId, u64) {
         let mut u = Box::new(crate::world::Unit::new(true));
         u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         u.rts.mUnitID = 17;
@@ -557,27 +557,31 @@ mod tests {
         (id, handle.raw_u64())
     }
 
-    fn triggered(ids: &[i64], target: u64) -> Trigger {
+    fn command(tag: usize) -> crate::ids::ActionHandle {
+        crate::ids::ActionHandle::fixture(tag)
+    }
+
+    fn triggered(ids: &[i64], target: Option<crate::ids::ActionHandle>) -> Trigger {
         Trigger { conditions: ids.to_vec(), all_of: true, true_id: 1, true_action: target, ..Default::default() }
     }
 
     #[test]
     fn all_of_stops_at_the_first_false_and_any_of_at_the_first_true() {
-        let t = Trigger { false_id: 2, false_action: 22, ..triggered(&[10, 11, 12], 21) };
+        let t = Trigger { false_id: 2, false_action: Some(command(22)), ..triggered(&[10, 11, 12], Some(command(21))) };
         let mut all = ScriptCursor::over(Arc::new(vec![t.clone()]));
         assert_eq!(all.advance(None), Continue(10));
         assert_eq!(all.advance(Some(1)), Continue(11));
-        assert_eq!(all.advance(Some(0)), Break(Evaluation::Command(22)));
+        assert_eq!(all.advance(Some(0)), Break(Evaluation::Command(Some(command(22)))));
         let mut any = ScriptCursor::over(Arc::new(vec![Trigger { all_of: false, any_of: true, ..t }]));
         assert_eq!(any.advance(None), Continue(10));
         assert_eq!(any.advance(Some(0)), Continue(11));
-        assert_eq!(any.advance(Some(1)), Break(Evaluation::Command(21)));
+        assert_eq!(any.advance(Some(1)), Break(Evaluation::Command(Some(command(21)))));
     }
 
     #[test]
     fn handled_goal_survives_a_later_failed_condition_only_when_the_branch_picks() {
         for false_id in [0, 2] {
-            let t = Trigger { false_id, any_of: true, ..triggered(&[7, 9], 21) };
+            let t = Trigger { false_id, any_of: true, ..triggered(&[7, 9], Some(command(21))) };
             let mut all = ScriptCursor::over(Arc::new(vec![t]));
             assert_eq!(all.advance(None), Continue(7));
             assert_eq!(all.advance(Some(2)), Continue(9));
@@ -589,15 +593,19 @@ mod tests {
     #[test]
     fn script_skips_disabled_and_unlinked_branches_and_stops_at_the_first_pick() {
         let mut w = crate::World::new();
-        let disabled = Trigger { all_of: false, ..triggered(&[7], 42) };
-        let missing = Trigger { true_id: 0, ..triggered(&[8], 42) };
-        let any = Trigger { any_of: true, false_id: 3, false_action: 19, ..Default::default() };
-        let command = action(&mut w, EEUnitActionID::kActionTakeoff, vec![disabled, missing, any, triggered(&[], 99)]);
+        let disabled = Trigger { all_of: false, ..triggered(&[7], Some(command(42))) };
+        let missing = Trigger { true_id: 0, ..triggered(&[8], Some(command(42))) };
+        let any = Trigger { any_of: true, false_id: 3, false_action: Some(command(19)), ..Default::default() };
+        let command = action(
+            &mut w,
+            EEUnitActionID::kActionTakeoff,
+            vec![disabled, missing, any, triggered(&[], Some(command(99)))],
+        );
         let mut cursor = ScriptCursor::new(&w, command);
         assert_eq!(cursor.advance(None), Continue(8));
         // The second trigger found a finished goal, which the third one's pick does not see.
-        assert_eq!(cursor.advance(Some(2)), Break(Evaluation::Command(19)));
-        assert_eq!(ScriptCursor::new(&w, 1).advance(None), Break(Evaluation::NoAction));
+        assert_eq!(cursor.advance(Some(2)), Break(Evaluation::Command(Some(command(19)))));
+        assert_eq!(ScriptCursor::new(&w, Some(command(1))).advance(None), Break(Evaluation::NoAction));
     }
 
     #[test]
@@ -625,13 +633,13 @@ mod tests {
         );
         let answer = Some(Answer { trigger: WAYPOINTS, event: 1 });
         assert_eq!(ai.advance(UnitStep::new(&mut w, handle, true), answer), Some(Effect::Camouflage(idle)));
-        assert_eq!(crate::world::UnitView::from_world_id(&w, id).unwrap().command_handle(), command);
+        assert_eq!(crate::world::UnitView::from_world_id(&w, id).unwrap().command_key(), command);
         w.units_mut().get_mut(id).unwrap().unit.mUnitClass = None;
         assert_eq!(
             ai.advance(UnitStep::new(&mut w, handle, true), None),
             Some(Effect::Changed(ActionChange::for_unit(&w, handle).into()))
         );
-        assert_eq!(crate::world::UnitView::from_world_id(&w, id).unwrap().command_handle(), idle);
+        assert_eq!(crate::world::UnitView::from_world_id(&w, id).unwrap().command_key(), idle);
         assert_eq!(ai.advance(UnitStep::new(&mut w, handle, true), None), None);
         assert_eq!(w.units().get(id).unwrap().complex.mNextTriggerTime, 350);
         let mut expected = crate::units::notes::Notes::default();
@@ -646,8 +654,8 @@ mod tests {
         const ALWAYS_TRUE: u32 = 5018;
         const HAS_GOAL: u32 = 5022;
         let mut w = crate::World::new();
-        let goal = triggered(&[i64::from(HAS_GOAL)], 21);
-        let open = triggered(&[i64::from(ALWAYS_TRUE), i64::from(OBSTACLE)], 21);
+        let goal = triggered(&[i64::from(HAS_GOAL)], Some(command(21)));
+        let open = triggered(&[i64::from(ALWAYS_TRUE), i64::from(OBSTACLE)], Some(command(21)));
         let command = action(&mut w, EEUnitActionID::kActionTakeoff, vec![goal.clone(), open]);
         let quiet = action(&mut w, EEUnitActionID::kActionFly, vec![goal]);
         let (_, handle) = add_unit(&mut w, command);
@@ -667,8 +675,10 @@ mod tests {
     #[test]
     fn dropping_a_goal_reloads_the_live_script_but_does_not_drop_twice() {
         let mut w = crate::World::new();
-        let command = action(&mut w, EEUnitActionID::kActionTakeoff, vec![triggered(&[i64::from(OBSTACLE)], 0)]);
-        let replacement = action(&mut w, EEUnitActionID::kActionFly, vec![triggered(&[i64::from(WAYPOINTS)], 0)]);
+        let command =
+            action(&mut w, EEUnitActionID::kActionTakeoff, vec![triggered(&[i64::from(OBSTACLE)], Some(command(0)))]);
+        let replacement =
+            action(&mut w, EEUnitActionID::kActionFly, vec![triggered(&[i64::from(WAYPOINTS)], Some(command(0)))]);
         let (id, handle) = add_unit(&mut w, command);
         let mut ai = AiStep::new();
         assert_eq!(
@@ -693,7 +703,8 @@ mod tests {
     fn a_replacement_script_can_change_the_command_on_the_second_pass() {
         let mut w = crate::World::new();
         let idle = action(&mut w, EEUnitActionID::kActionIdle, vec![]);
-        let command = action(&mut w, EEUnitActionID::kActionTakeoff, vec![triggered(&[i64::from(OBSTACLE)], 0)]);
+        let command =
+            action(&mut w, EEUnitActionID::kActionTakeoff, vec![triggered(&[i64::from(OBSTACLE)], Some(command(0)))]);
         let replacement = action(&mut w, EEUnitActionID::kActionFly, vec![triggered(&[], idle)]);
         let (id, handle) = add_unit(&mut w, command);
         let mut ai = AiStep::new();
@@ -721,7 +732,8 @@ mod tests {
     #[test]
     fn dropping_the_last_goal_starts_idle_and_checks_the_new_command() {
         let mut w = crate::World::new();
-        let command = action(&mut w, EEUnitActionID::kActionTakeoff, vec![triggered(&[i64::from(OBSTACLE)], 0)]);
+        let command =
+            action(&mut w, EEUnitActionID::kActionTakeoff, vec![triggered(&[i64::from(OBSTACLE)], Some(command(0)))]);
         let idle = action(&mut w, EEUnitActionID::kActionIdle, vec![]);
         let (id, handle) = add_unit(&mut w, command);
         let mut ai = AiStep::new();

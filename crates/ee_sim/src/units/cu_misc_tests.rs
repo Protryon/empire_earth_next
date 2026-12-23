@@ -261,7 +261,12 @@ fn the_camouflage_clock() {
         0,
         42,
     );
-    update_camouflage(&mut h, UnitHandle::from_raw(1), CamouflageCommand::Script(0x77), sim_world);
+    update_camouflage(
+        &mut h,
+        UnitHandle::from_raw(1),
+        CamouflageCommand::Script(crate::ids::ActionHandle::from_raw(0x77)),
+        sim_world,
+    );
     assert_eq!(h.count(Trace::ScriptAction), 1);
     assert_eq!(h.count(Trace::CommandType), 1);
     assert_eq!(h.count(Trace::CamouflageTiming2), 1);
@@ -344,7 +349,7 @@ fn releasing_a_resource_counts_down_before_search_and_rejects_recycled_links() {
     let mut class = crate::world::UnitClass::new();
     class.links.mAIScript = script.install(&mut world, b"worker");
     let [wait, idle] = [ACTION_WAIT_FOR_OPEN_POSITION as i32, ACTION_IDLE as i32]
-        .map(|kind| crate::ids::ActionHandle::from_u64(crate::units::script::class_action(&world, &class, kind)));
+        .map(|kind| crate::units::script::class_action(&world, &class, kind));
     let mut resource = Box::new(Unit::new(false));
     resource.rts.mUnitID = 24;
     resource.rts.mIsValid = true;

@@ -343,12 +343,14 @@ pub mod game {
     fn idle_defender(world: &crate::World, unit: UnitHandle) -> Option<crate::units::cu_body::CommandChange> {
         use crate::unit_ids::EEUnitActionID;
         let (_, cx) = rec::UnitKey::ComplexOf(Some(unit)).resolve(world)?;
-        let action = crate::ids::ActionHandle::opt_u64(cx.complex.mCommand);
-        if crate::units::script::action_kind_in(&world.scripts, action) != Some(EEUnitActionID::kActionIdle as u32) {
+        if crate::units::script::action_kind_in(&world.scripts, cx.complex.mCommand)
+            != Some(EEUnitActionID::kActionIdle as u32)
+        {
             return None;
         }
         let class = world.class(cx.unit.mUnitClass?)?;
-        (crate::units::script::class_action(world, class, EEUnitActionID::kActionUnderAttack as i32) != 0)
+        crate::units::script::class_action(world, class, EEUnitActionID::kActionUnderAttack as i32)
+            .is_some()
             .then(|| crate::units::cu_body::CommandChange::Defend { unit: cx.key(), part: Some(unit) })
     }
 

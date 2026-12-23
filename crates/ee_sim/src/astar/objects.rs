@@ -187,9 +187,9 @@ impl Area {
 #[derive(Debug, Default)]
 pub struct AreaTable {
     arena: Arena<AreaId, Area>,
-    by_handle: HandleMap<AreaId>,
+    by_handle: HandleMap<AreaHandle, AreaId>,
     herds: Arena<AreaId, Box<EeCpHerdObj>>,
-    herd_by_handle: HandleMap<AreaId>,
+    herd_by_handle: HandleMap<HerdHandle, AreaId>,
     pub(crate) keys: KeyIssuer<AreaHandle>,
     pub(crate) herd_keys: KeyIssuer<HerdHandle>,
 }
@@ -198,7 +198,7 @@ pub struct AreaTable {
 #[derive(Debug, Default)]
 pub struct TownTable {
     towns: Arena<AreaId, Box<EeCpTownObj>>,
-    town_by_handle: HandleMap<AreaId>,
+    town_by_handle: HandleMap<TownHandle, AreaId>,
     pub(crate) keys: KeyIssuer<TownHandle>,
 }
 
@@ -212,21 +212,21 @@ impl TownTable {
         let obj = Box::new(EeCpTownObj { area: EeAStarAreaObj::default(), town });
         let handle = self.keys.issue();
         let id = self.towns.insert(obj);
-        self.town_by_handle.insert(handle.raw_u64(), id);
+        self.town_by_handle.insert(handle, id);
         (id, handle)
     }
 
     pub fn remove_town(&mut self, handle: impl HandleKey<TownHandle>) -> Option<Box<EeCpTownObj>> {
-        let id = self.town_by_handle.remove(handle.key()?.raw_u64())?;
+        let id = self.town_by_handle.remove(handle.key()?)?;
         self.towns.remove(id)
     }
 
     pub fn contains(&self, handle: impl HandleKey<TownHandle>) -> bool {
-        handle.key().is_some_and(|town| self.town_by_handle.contains(town.raw_u64()))
+        handle.key().is_some_and(|town| self.town_by_handle.contains(town))
     }
 
     pub fn get(&self, handle: impl HandleKey<TownHandle>) -> Option<&EeCpTownObj> {
-        let id = *self.town_by_handle.get(handle.key()?.raw_u64())?;
+        let id = *self.town_by_handle.get(handle.key()?)?;
         self.towns.get(id).map(Box::as_ref)
     }
 
@@ -239,7 +239,7 @@ impl TownTable {
     }
 
     pub fn get_mut(&mut self, handle: impl HandleKey<TownHandle>) -> Option<&mut EeCpTownObj> {
-        let id = *self.town_by_handle.get(handle.key()?.raw_u64())?;
+        let id = *self.town_by_handle.get(handle.key()?)?;
         self.towns.get_mut(id).map(Box::as_mut)
     }
 }
@@ -258,7 +258,7 @@ impl AreaTable {
     fn insert(&mut self, payload: AreaPayload) -> (AreaId, AreaHandle) {
         let handle = self.keys.issue();
         let id = self.arena.insert(Area { payload, handle });
-        self.by_handle.insert(handle.raw_u64(), id);
+        self.by_handle.insert(handle, id);
         (id, handle)
     }
 
@@ -267,7 +267,7 @@ impl AreaTable {
         let Some(mut area) = self.arena.remove(id) else {
             return false;
         };
-        self.by_handle.remove(area.as_handle().raw_u64());
+        self.by_handle.remove(area.as_handle());
         let subs = area.take_sub_sector_handles();
         drop(area);
         for sub in subs {
@@ -278,7 +278,7 @@ impl AreaTable {
 
     /// Frees the area `handle` (none is a no-op).
     pub fn free_by_handle(&mut self, handle: impl HandleKey<AreaHandle>) -> bool {
-        let Some(id) = handle.key().and_then(|area| self.by_handle.remove(area.raw_u64())) else {
+        let Some(id) = handle.key().and_then(|area| self.by_handle.remove(area)) else {
             return false;
         };
         if let Some(mut area) = self.arena.remove(id) {
@@ -296,7 +296,7 @@ impl AreaTable {
     /// Looks up the [`AreaId`] of `handle`.
     #[inline]
     pub fn id_of(&self, handle: impl HandleKey<AreaHandle>) -> Option<AreaId> {
-        self.by_handle.get(handle.key()?.raw_u64()).copied()
+        self.by_handle.get(handle.key()?).copied()
     }
 
     /// Looks up the handle for `id`.
@@ -434,13 +434,13 @@ impl AreaTable {
         let obj = Box::new(EeCpHerdObj { area, herd });
         let handle = self.herd_keys.issue();
         let id = self.herds.insert(obj);
-        self.herd_by_handle.insert(handle.raw_u64(), id);
+        self.herd_by_handle.insert(handle, id);
         (id, handle)
     }
 
     /// Removes a CP herd from this table and returns its owned box for teardown.
     pub fn remove_herd(&mut self, handle: impl HandleKey<HerdHandle>) -> Option<Box<EeCpHerdObj>> {
-        let id = self.herd_by_handle.remove(handle.key()?.raw_u64())?;
+        let id = self.herd_by_handle.remove(handle.key()?)?;
         self.herds.remove(id)
     }
 
@@ -456,13 +456,13 @@ impl AreaTable {
 
     /// The herd's record, borrowed from the table that owns the handle.
     pub fn herd_fields(&self, handle: impl HandleKey<HerdHandle>) -> Option<&EeHerdFields> {
-        let id = *self.herd_by_handle.get(handle.key()?.raw_u64())?;
+        let id = *self.herd_by_handle.get(handle.key()?)?;
         Some(&self.herds.get(id)?.herd)
     }
 
     /// Mutable fields of a live herd in this table.
     pub fn herd_fields_mut(&mut self, handle: impl HandleKey<HerdHandle>) -> Option<&mut EeHerdFields> {
-        let id = *self.herd_by_handle.get(handle.key()?.raw_u64())?;
+        let id = *self.herd_by_handle.get(handle.key()?)?;
         Some(&mut self.herds.get_mut(id)?.herd)
     }
 
@@ -474,7 +474,7 @@ impl AreaTable {
     #[cfg(test)]
     pub(super) fn insert_payload_for_test(&mut self, handle: AreaHandle, payload: AreaPayload) -> AreaId {
         let id = self.arena.insert(Area { payload, handle });
-        self.by_handle.insert(handle.raw_u64(), id);
+        self.by_handle.insert(handle, id);
         id
     }
 
@@ -483,7 +483,7 @@ impl AreaTable {
         let mut area = EeAStarAreaObj::default();
         area.area.area_type = area_type;
         let id = self.herds.insert(Box::new(EeCpHerdObj { area, herd: EeHerdFields::default() }));
-        self.herd_by_handle.insert(handle.raw_u64(), id);
+        self.herd_by_handle.insert(handle, id);
         id
     }
 }
@@ -495,7 +495,7 @@ impl TownTable {
         let mut area = EeAStarAreaObj::default();
         area.area.area_type = 5;
         let id = self.towns.insert(Box::new(EeCpTownObj { area, town }));
-        self.town_by_handle.insert(handle.raw_u64(), id);
+        self.town_by_handle.insert(handle, id);
         id
     }
 }
@@ -584,7 +584,7 @@ impl AreaKey for u64 {
         } else if areas.id_of(area).is_some() {
             Some(area.into())
         } else {
-            areas.herd_by_handle.contains(herd.raw_u64()).then_some(herd.into())
+            areas.herd_by_handle.contains(herd).then_some(herd.into())
         }
     }
 }
@@ -604,7 +604,7 @@ impl<'a> AreaMut<'a> {
             AreaRef::Pathing(area) => AreaMut::Cm(world.areas_mut().payload_mut(area)?),
             AreaRef::Herd(herd) => {
                 let store = world.areas_mut();
-                let id = *store.herd_by_handle.get(herd.raw_u64())?;
+                let id = *store.herd_by_handle.get(herd)?;
                 AreaMut::Herd(store.herds.get_mut(id)?)
             }
         })
@@ -705,7 +705,7 @@ pub(crate) fn area_ref_in<'a>(
     match handle.find(store, towns)? {
         AreaRef::Town(town) => Some(&towns.get(town)?.area),
         AreaRef::Pathing(area) => store.payload(area)?.area_base(),
-        AreaRef::Herd(herd) => Some(&store.herds.get(*store.herd_by_handle.get(herd.raw_u64())?)?.area),
+        AreaRef::Herd(herd) => Some(&store.herds.get(*store.herd_by_handle.get(herd)?)?.area),
     }
 }
 
@@ -869,7 +869,7 @@ impl PlayerArea for EeTownFields {
     }
     fn lookup(world: &crate::World, handle: Option<TownHandle>) -> Option<(AreaId, &Self)> {
         let towns = world.towns();
-        let id = *towns.town_by_handle.get(handle?.raw_u64())?;
+        let id = *towns.town_by_handle.get(handle?)?;
         Some((id, &towns.towns.get(id)?.town))
     }
     fn merge(world: &mut crate::World, id: AreaId, before: &Self, after: Self) {
@@ -892,7 +892,7 @@ impl PlayerArea for EeHerdFields {
     }
     fn lookup(world: &crate::World, handle: Option<HerdHandle>) -> Option<(AreaId, &Self)> {
         let store = world.areas();
-        let id = *store.herd_by_handle.get(handle?.raw_u64())?;
+        let id = *store.herd_by_handle.get(handle?)?;
         Some((id, &store.herds.get(id)?.herd))
     }
     fn merge(world: &mut crate::World, id: AreaId, before: &Self, after: Self) {

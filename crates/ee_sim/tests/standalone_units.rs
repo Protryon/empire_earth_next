@@ -1235,7 +1235,7 @@ fn retained_dying_units_remain_readable_after_install() {
 fn retired_projectile_and_tree_keep_only_activity_and_resource_references() {
     use ee_sim::{
         app::active::update_active_units,
-        ids::{ActionHandle, TilePos},
+        ids::TilePos,
         unit_ids::{EEUnitActionID::kActionDead, EEUnitCategory},
         units::{ffi::UnitLookup, pm, script},
         world::game_hooks::WorldStore,
@@ -1273,8 +1273,7 @@ fn retired_projectile_and_tree_keep_only_activity_and_resource_references() {
         unit.rts.mTileY = 1;
         unit.unit.mUnitClass = Some(class);
         if complex {
-            unit.complex.mCommand =
-                ActionHandle::from_u64(script::class_action(&source, source.class(SHOT).unwrap(), kActionDead as i32));
+            unit.complex.mCommand = script::class_action(&source, source.class(SHOT).unwrap(), kActionDead as i32);
         }
         let (key, _) = source.units_mut().insert(unit, false);
         if complex {
