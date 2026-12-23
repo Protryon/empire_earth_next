@@ -25,7 +25,8 @@ fn a_panels_call_finds_the_local_players_unit() {
     let unit = world.units_mut().get_mut(id).unwrap();
     unit.rts.mPlayer = Some(me);
     unit.rts.mUnitID = 77;
-    world.player_mut(me).unwrap().buckets[77] = ee_sim::records::EeRtsUnitBucket { first: handle as usize, count: 1 };
+    world.player_mut(me).unwrap().buckets[77] =
+        ee_sim::records::EeRtsUnitBucket { first: ee_sim::ids::UnitHandle::from_u64(handle), count: 1 };
     let mut rts = EeRtsWorldFields { mNumPlayers: 2, ..Default::default() };
     rts.mPlayers[1] = world.player_key(me).unwrap().raw();
     let fields = EeWorldFields { mCurrentPlayer: 1, ..Default::default() };
@@ -161,7 +162,10 @@ fn hud_reads_over_the_views() {
     {
         ee_sim::world::game_hooks::with_world(|w| {
             let v = UnitView::from_world_id(w, citizen_id).expect("arena citizen view");
-            assert_eq!((v.id(), v.hit_points(), v.complex_unit_handle()), (77, 19, citizen_h));
+            assert_eq!(
+                (v.id(), v.hit_points(), v.complex_key()),
+                (77, 19, ee_sim::ids::UnitHandle::from_u64(citizen_h))
+            );
             assert_eq!(v.complex_unit_in(w).map(|u| u.id()), Some(77));
         });
     }
@@ -172,7 +176,7 @@ fn hud_reads_over_the_views() {
         let me = w.player_mut(me_id).unwrap();
         me.objects.upgrades = vec![stats_handle.raw_u64()];
         me.objects.mSelectedGroup = Some(group);
-        me.objects.mSelectedViewedUnit = ee_sim::units::player_objects::RtsUnitHandle::from_raw(airport_h as usize);
+        me.objects.mSelectedViewedUnit = ee_sim::ids::UnitHandle::from_u64(airport_h);
         group
     });
     {
@@ -307,7 +311,7 @@ fn hud_reads_over_the_views() {
             assert!(own_live(c as usize, world));
             assert!(!own_live(p as usize, world));
             let has_complex = |handle: i64| {
-                UnitView::from_world_handle(world, handle as u64).is_some_and(|u| u.complex_unit_handle() != 0)
+                UnitView::from_world_handle(world, handle as u64).is_some_and(|u| u.complex_key().is_some())
             };
             assert!(has_complex(c));
             assert!(!has_complex(p));
@@ -470,8 +474,7 @@ fn hud_reads_over_the_views() {
     });
     ee_sim::world::game_hooks::with_world_mut(|w| {
         w.upgrade_mut(stats_handle).unwrap().fields.mMaxVelocity = 2.5;
-        w.player_mut(me_id).unwrap().objects.mFirstUnit =
-            ee_sim::units::player_objects::UnitPtrHandle::from_raw(citizen_h as usize);
+        w.player_mut(me_id).unwrap().objects.mFirstUnit = ee_sim::ids::UnitHandle::from_u64(citizen_h);
     });
     let mut keep = Vec::new();
     let units =

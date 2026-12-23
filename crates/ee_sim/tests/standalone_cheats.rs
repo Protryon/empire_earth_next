@@ -1,7 +1,6 @@
 //! Exercise accepted cheat actions without the application or a published roster.
 use ee_sim::app::cheats::CheatAction;
 use ee_sim::ids::PlayerId;
-use ee_sim::units::player_objects::UnitPtrHandle;
 use ee_sim::world::game_hooks::WorldStore;
 use ee_sim::world::{Player, Unit, UnitClassUpgrade};
 
@@ -31,7 +30,7 @@ fn repairs_follow_the_players_chain_and_skip_dead_units() {
         let (dead, _) = add(0, 1, Some(last));
         let (first, handle) = add(1, 1, Some(dead));
         let mut player = Box::new(Player::new());
-        player.objects.mFirstUnit = UnitPtrHandle::from_raw(handle as usize);
+        player.objects.mFirstUnit = ee_sim::ids::UnitHandle::from_u64(handle);
         w.set_player(PlayerId::new(1).unwrap(), player);
         (first, dead, last)
     });

@@ -136,7 +136,7 @@ impl AreaMap for Geography<'_, '_> {
         )
     }
     fn towns(&self, player: i32) -> i32 {
-        self.player(player).map_or(0, |p| p.towns_len() as i32)
+        self.player(player).map_or(0, |p| p.towns().len() as i32)
     }
     fn contains(&self, player: i32, town: i32, (x, y): (i32, i32)) -> bool {
         self.town(player, town).is_some_and(|area| {

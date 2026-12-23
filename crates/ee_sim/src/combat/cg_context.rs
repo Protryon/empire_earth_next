@@ -61,7 +61,7 @@ pub(super) fn assist(
         sim_world,
     );
     // The goal or action may have changed the helper's class.
-    crate::units::uck_kinds::game::current_action(owner, UnitHandle::opt_u64(helper), true, sim_world);
+    crate::units::uck_kinds::game::current_action(owner, helper, true, sim_world);
 }
 
 /// `mHelpGoal->GetStartAction()`

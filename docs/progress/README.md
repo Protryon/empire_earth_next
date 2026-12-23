@@ -22,6 +22,7 @@ See [../PORTING.md](../PORTING.md) for how rounds work.
 | [typed-operations.md](typed-operations.md) | Numbered host operations replaced by methods in the civilization builder, the editor, the HUD and the UI thread: what is done, what remains |
 | [crate-restructure.md](crate-restructure.md) | The nine-crate layout |
 | [sim-no-locks.md](sim-no-locks.md) | No locks in `ee_sim`: each lock, who touches it, its replacement, what remains |
+| [base-globals.md](base-globals.md) | The globals and locks of `ee_base`: each with who writes and reads it, and whether it goes |
 | [render-r4-handoff.md](render-r4-handoff.md) | Render R4 lanes: state at handoff, open work, how batches were run (start here) |
 | [rust-saves1.md](rust-saves1.md) | A loaded game plays on as the saved one: what a save left out, and the census of what it may leave out |
 | [rust-game1.md](rust-game1.md) | The locks and statics of `ee_game`: every one with its threads and verdict, and where a thread waits while it holds a lock |

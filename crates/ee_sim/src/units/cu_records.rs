@@ -573,10 +573,7 @@ impl Query {
                 return UnitSetHandle::opt_u64(crate::app::unit_sets::set_handle_in(world, index as usize)) as i64
             }
             Self::InUnitSet(index) => {
-                return i64::from(
-                    crate::units::UnitMembership { unit: UnitHandle::from_u64(handle), index: index as usize }
-                        .resolve(world),
-                );
+                return i64::from(crate::units::UnitMembership { unit: handle, index: index as usize }.resolve(world));
             }
             Self::SetHasType(id) => {
                 let ty = units
@@ -713,13 +710,11 @@ impl Query {
             }
             #[cfg(test)]
             Self::TownCount => lists().map_or(0, |l| {
-                use crate::units::player_lists::PlayerList;
-                i64::from(l[PlayerList::Towns].len() as u32)
+                i64::from(l.towns.len() as u32)
             }),
             #[cfg(test)]
             Self::TownAt(index) => lists().map_or(0, |l| {
-                use crate::units::player_lists::PlayerList;
-                l[PlayerList::Towns].get(index).copied().unwrap_or(0) as i64
+                l.towns.get(index).copied().flatten().map_or(0, |town| town.raw_u64() as i64)
             }),
             Self::SamePlayer(other) => {
                 i64::from(player(other) == x.rts.mPlayer.map_or(0, |id| world.player_handle(id)))

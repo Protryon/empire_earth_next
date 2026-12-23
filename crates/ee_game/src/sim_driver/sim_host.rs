@@ -362,8 +362,11 @@ fn world(id: u32) -> ee_data::tables::EeDataWorldEntry {
 /// The player's first living building (0: none).
 fn first_building(player: u32, sim_world: &mut ee_sim::World) -> usize {
     let p = crate::tech_tree::objects::world_player(player as i64, sim_world);
-    let mut u =
-        if p != 0 { crate::gamecpp::records::with_player(p, |p| p.objects.mFirstUnit, sim_world).raw() } else { 0 };
+    let mut u = if p != 0 {
+        crate::gamecpp::records::with_player(p, |p| ee_sim::ids::UnitHandle::opt_raw(p.objects.mFirstUnit), sim_world)
+    } else {
+        0
+    };
     while u != 0 {
         if crate::gamecpp::records::with_unit(u, |rec| rec.unit.mComplexUnit.is_some(), sim_world)
             && (crate::gamecpp::records::with_unit(u, |rec| rec.unit.mHitPoints, sim_world) as i64) as i32 > 0
@@ -437,8 +440,15 @@ pub fn volcano_boulders(sim_world: &mut ee_sim::World) -> Vec<u32> {
     let mut out = Vec::new();
     for i in 0..h(O::NumPlayers, 0, &[], sim_world) {
         let p = crate::tech_tree::objects::world_player(i, sim_world);
-        let mut u =
-            if p != 0 { crate::gamecpp::records::with_player(p, |p| p.objects.mFirstUnit, sim_world).raw() } else { 0 };
+        let mut u = if p != 0 {
+            crate::gamecpp::records::with_player(
+                p,
+                |p| ee_sim::ids::UnitHandle::opt_raw(p.objects.mFirstUnit),
+                sim_world,
+            )
+        } else {
+            0
+        };
         while u != 0 {
             if h(O::UnitType, u, &[], sim_world) == boulder {
                 out.push(gc::unit_id(u, sim_world) as u32);
@@ -526,7 +536,11 @@ fn combat_capture_sweep(
 fn armed_units(player: usize, sim_world: &mut ee_sim::World) -> Vec<usize> {
     let mut all = Vec::new();
     let mut u = if player != 0 {
-        crate::gamecpp::records::with_player(player, |p| p.objects.mFirstUnit, sim_world).raw()
+        crate::gamecpp::records::with_player(
+            player,
+            |p| ee_sim::ids::UnitHandle::opt_raw(p.objects.mFirstUnit),
+            sim_world,
+        )
     } else {
         0
     };
@@ -729,15 +743,15 @@ fn missile_sweep(
                 let owner = crate::gamecpp::records::unit_player(a, sim_world);
                 let tile = crate::gamecpp::records::with_unit(a, |unit| [unit.rts.mTileX, unit.rts.mTileY], sim_world);
                 let player = gc::player_id(owner, sim_world) as i32;
-                let created = ee_sim::units::uck_dispatch::game::create_unit(
+                let created = ee_sim::ids::UnitHandle::opt_raw(ee_sim::units::uck_dispatch::game::create_unit(
                     arena,
                     ee_sim::ids::UnitClassHandle::from_raw(class),
-                    a as u64,
+                    ee_sim::ids::UnitHandle::from_raw(a),
                     tile,
                     player,
                     false,
                     sim_world,
-                ) as usize;
+                ));
                 let m = if created != 0 { crate::gamecpp::records::complex_of(created, sim_world) } else { 0 };
                 if m == 0 {
                     continue;
@@ -785,7 +799,7 @@ fn missile_sweep(
                 ee_sim::units::uck_dispatch::game::launch_projectile(
                     arena,
                     ee_sim::ids::UnitClassHandle::from_raw(class),
-                    m as u64,
+                    ee_sim::ids::UnitHandle::from_raw(m),
                     at,
                     sim_world,
                 );
@@ -816,13 +830,13 @@ fn missile_sweep(
                     if ee_sim::units::uck_dispatch::game::check_impact(
                         arena,
                         ee_sim::ids::UnitClassHandle::from_raw(class),
-                        m as u64,
+                        ee_sim::ids::UnitHandle::from_raw(m),
                         true,
                         sim_world,
                     ) || ee_sim::units::uck_dispatch::game::check_impact(
                         arena,
                         ee_sim::ids::UnitClassHandle::from_raw(class),
-                        m as u64,
+                        ee_sim::ids::UnitHandle::from_raw(m),
                         false,
                         sim_world,
                     ) {
@@ -854,24 +868,25 @@ pub fn sight_capture_sweep(
     let n = gc::map::num_players(sim_world) as u32;
     for p in 1..n {
         let player = crate::gamecpp::records::player_at(sim_world, p as usize);
-        if player == 0 {
+        let player = ee_sim::ids::PlayerHandle::from_raw(player);
+        if player.is_none() {
             continue;
         }
         use ee_sim::units::tile_sight_host::sight_near_in;
         let shared = |[x, y]: [f32; 2]| [x + 2.0, y - 1.0];
         for point in points {
-            sight_near_in(arena, player as u64, point, radius, false, true, sim_world);
-            sight_near_in(arena, player as u64, shared(point), radius * 0.5, true, true, sim_world);
-            sight_near_in(arena, player as u64, point, radius, false, false, sim_world);
+            sight_near_in(arena, player, point, radius, false, true, sim_world);
+            sight_near_in(arena, player, shared(point), radius * 0.5, true, true, sim_world);
+            sight_near_in(arena, player, point, radius, false, false, sim_world);
         }
-        sight_near_in(arena, player as u64, shared(points[0]), radius * 0.5, true, false, sim_world);
+        sight_near_in(arena, player, shared(points[0]), radius * 0.5, true, false, sim_world);
     }
     if n > 1 {
-        let last = crate::gamecpp::records::player_at(sim_world, (n - 1) as usize);
-        if let Some(last) = ee_sim::ids::PlayerHandle::from_raw(last) {
+        let last = ee_sim::ids::PlayerHandle::from_raw(crate::gamecpp::records::player_at(sim_world, (n - 1) as usize));
+        if let Some(last) = last {
             ee_sim::units::tile_sight_host::explore_unseen_in(arena, last, sim_world);
         }
-        ee_sim::units::tile_sight_host::fog_seen_in(arena, last as u64, sim_world);
+        ee_sim::units::tile_sight_host::fog_seen_in(arena, last, sim_world);
     }
     // two full cycles of the checksum's 64 x 64 windows
     let bands = (map_size + 63) / 64;

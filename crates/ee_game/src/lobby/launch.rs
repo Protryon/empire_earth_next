@@ -212,54 +212,14 @@ pub fn plan(staging: &Staging, me: &Id) -> Option<Plan> {
 #[path = "launch_tests.rs"]
 mod tests;
 
-/// A joining player's start of loading may arrive before its own launch has hidden the lobby: the splash is posted
-/// then, once the lobby is hidden ([`finish_join_loading`]), so the game form does not open under the lobby.
-#[derive(Debug, PartialEq, Eq)]
-enum JoinLoad {
-    Idle,
-    Connecting,
-    Pending,
-}
-
-impl JoinLoad {
-    fn defer(&mut self) -> bool {
-        if *self == Self::Idle {
-            return false;
-        }
-        *self = Self::Pending;
-        true
-    }
-
-    fn finish(&mut self) -> bool {
-        std::mem::replace(self, Self::Idle) == Self::Pending
-    }
-}
-
-fn join_load() -> std::sync::MutexGuard<'static, JoinLoad> {
-    static LOAD: std::sync::Mutex<JoinLoad> = std::sync::Mutex::new(JoinLoad::Idle);
-    LOAD.lock().unwrap_or_else(|e| e.into_inner())
-}
-
-/// The start of loading arrived: true when it waits for the lobby to hide (a client still connecting).
-pub(crate) fn defer_join_loading() -> bool {
-    join_load().defer()
-}
-
-/// The lobby is hidden: a start of loading that waited is posted now.
-#[cfg(not(test))]
-pub(crate) fn finish_join_loading() {
-    if join_load().finish() {
-        crate::ui_runtime::ui_objects::ui_post_start_loading();
-    }
-}
-
 /// The session made on the game's UI thread, over the relay `relay_host::install` chose for the next session (an
 /// Internet game) or `tokio_host`'s LAN sockets (a LAN or Direct Connect game).
 #[cfg(not(test))]
 pub(crate) mod session {
-    use super::{join_load, JoinLoad, Options, Plan, Player};
+    use super::{Options, Plan, Player};
     use crate::gamecpp::global_objects as gobj;
     use crate::gamecpp::records::{edit_options_player, lobby_options_ptr, options_player};
+    use crate::lobby::shell::{self, JoinLoad};
     use crate::ui_host::game_cpp::{Cpp, Ffi};
     use ee_net::net::ffi_server::{EeNetSvGet, EeNetSvSet};
     use ee_net::net::relay_host::HeldPeers;
@@ -279,7 +239,7 @@ pub(crate) mod session {
         if crate::gamecpp::net::present() {
             Ffi.delete_communications();
             // a cancelled connection cannot start loading on a later launch
-            *join_load() = JoinLoad::Idle;
+            shell::set_join_load(JoinLoad::Idle);
             crate::gamecpp::session_objs::clear_communications();
         }
     }
@@ -451,7 +411,7 @@ pub(crate) mod session {
         let Some(client) = net.client else { return false };
         client.start_threads().ok();
         write_options(|| {}, sim_world);
-        *join_load() = JoinLoad::Connecting;
+        shell::set_join_load(JoinLoad::Connecting);
         if client.connect_text(address.as_bytes(), b"EEService", b"").is_err() {
             return false;
         }
@@ -510,22 +470,5 @@ pub(crate) mod session {
         crate::editor::es_direct::guaranteed_local(crate::gamecpp::mrecord::new_record(id, &values));
         crate::gamecpp::preferences::set_last_lobby_options(sim_world);
         lock.read_unlock();
-    }
-}
-
-#[cfg(test)]
-mod join_load_tests {
-    use super::JoinLoad;
-
-    #[test]
-    fn join_loading_posts_once_in_either_order() {
-        let mut early = JoinLoad::Connecting;
-        assert!(early.defer());
-        assert!(early.finish());
-        assert!(!early.finish());
-
-        let mut late = JoinLoad::Connecting;
-        assert!(!late.finish());
-        assert!(!late.defer());
     }
 }

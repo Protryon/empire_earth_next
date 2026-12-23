@@ -221,7 +221,7 @@ impl Sample {
         let mut f = Fake::default();
         if let Some((kind, local, name)) = self.slots.get(&index) {
             f.answer("options_player", &[1]);
-            let r = EeScreensLobbyPlayerRecord { kind: (*kind).into(), is_local: *local, ..Default::default() };
+            let r = EeScreensLobbyPlayerRecord { kind: *kind, is_local: *local, ..Default::default() };
             f.players.push_back(LobbyPlayer { r, name: name.clone() });
         }
         f

@@ -85,7 +85,7 @@ impl<'a> SavedUnit<'a> {
             self.world,
             class,
             &mut lists.load,
-            transport,
+            UnitHandle::from_u64(transport),
             &mut lists.rejected,
         )
     }

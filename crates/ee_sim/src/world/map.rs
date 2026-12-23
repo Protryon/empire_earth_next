@@ -323,7 +323,7 @@ impl Map {
         MapHandle::opt_u64(self.key)
     }
 
-    pub(super) fn key(&self) -> Option<MapHandle> {
+    pub(crate) fn key(&self) -> Option<MapHandle> {
         self.key
     }
 

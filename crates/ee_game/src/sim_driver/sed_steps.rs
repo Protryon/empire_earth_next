@@ -652,7 +652,11 @@ fn with_command(
                 if p == 0 {
                     continue;
                 }
-                let mut u = crate::gamecpp::records::with_player(p, |p| p.objects.mFirstUnit, sim_world).raw();
+                let mut u = crate::gamecpp::records::with_player(
+                    p,
+                    |p| ee_sim::ids::UnitHandle::opt_raw(p.objects.mFirstUnit),
+                    sim_world,
+                );
                 while u != 0 {
                     out.push(format!(
                         "  unit {} type={} player={i} tile={},{}",

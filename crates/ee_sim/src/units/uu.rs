@@ -464,7 +464,7 @@ impl PlacementReader for super::uu_cases::View<'_> {
     }
     fn sees_tile(&mut self, tile: u64, player: Option<PlayerHandle>) -> bool {
         use super::player::PlayerQuery;
-        super::tile_sight::VisibleTile(tile).query_in(self.0, player)
+        super::tile_sight::VisibleTile(crate::ids::TileHandle::from_u64(tile)).query_in(self.0, player)
     }
     fn ground_at(&mut self, x: f32, y: f32) -> f32 {
         super::rec::MapSource::Order.select(self.0).expect("terrain map").terrain.mesh_z(x, y)
@@ -500,11 +500,7 @@ impl PlacementReader for super::uu_cases::View<'_> {
     }
     fn linked_part(&mut self, complex: Option<UnitHandle>, next: bool) -> Option<UnitHandle> {
         let u = super::rec::unit_in(self.0, complex)?;
-        UnitHandle::from_u64(self.0.units().handle_of_opt(if next {
-            u.complex.mNextPart
-        } else {
-            u.complex.mPreviousPart
-        }))
+        self.0.units().key_of_opt(if next { u.complex.mNextPart } else { u.complex.mPreviousPart })
     }
     fn excluded_part(&mut self, _piece: Option<UnitHandle>) -> bool {
         false
@@ -1457,11 +1453,11 @@ impl super::step::UnitStep<'_> {
     pub(super) fn farm_candidate(self, player: Option<PlayerHandle>, free_only: bool) -> Option<UnitHandle> {
         let unit = self.world.units().get(self.key?)?;
         unit.rts.mTileNode?;
-        let farm = self.world.units().handle_of_opt(unit.unit.mComplexUnit);
-        if super::rec::standalone_orders(self.world) && !installed_farm(self.world, UnitHandle::from_u64(farm)) {
+        let farm = self.world.units().key_of_opt(unit.unit.mComplexUnit);
+        if super::rec::standalone_orders(self.world) && !installed_farm(self.world, farm) {
             return None;
         }
-        let candidate = UuView(unit_record(self.world, UnitHandle::from_u64(farm)));
+        let candidate = UuView(unit_record(self.world, farm));
         available_farm(candidate, player, free_only, |handle| {
             self.world.units_mut().resource_users(UnitHandle::opt_u64(handle))
         })

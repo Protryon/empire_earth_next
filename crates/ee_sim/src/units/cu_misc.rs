@@ -83,13 +83,13 @@ impl super::cu_records::RecordQuery for ViewerScan {
             |w, index| (index < count).then(|| Query::PlayerAt(index as u16).get(w, unit)),
             |w, player| {
                 with_player_in(w, PlayerLookup::SlotOf(PlayerHandle::from_u64(player as u64)), |p| {
-                    p.objects.mViewedUnit.raw() as u64 == UnitHandle::opt_u64(self.part)
+                    p.objects.mViewedUnit == self.part
                 })
                 .unwrap_or(false)
             },
             |w, player| {
                 with_player_in(w, PlayerLookup::SlotOf(PlayerHandle::from_u64(player as u64)), |p| {
-                    p.objects.mSelectedViewedUnit.raw() as u64 == UnitHandle::opt_u64(self.part)
+                    p.objects.mSelectedViewedUnit == self.part
                 })
                 .unwrap_or(false)
             },

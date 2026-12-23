@@ -729,13 +729,12 @@ fn closest_town(
 impl super::cu_records::RecordQuery for NearestTown {
     type Value = Option<TownHandle>;
     fn resolve(self, world: &crate::World, unit: Option<UnitHandle>) -> Option<TownHandle> {
-        use crate::units::player_lists::PlayerList;
         let unit = world.units().get_by_handle(unit)?;
         let id = unit.rts.mPlayer?;
         let owner = world.player(id).or_else(|| world.player_by_handle(world.player_handle(id)));
         let lists = owner?.lists.as_deref()?;
         let point = crate::astar::hull::EeHullPoint::new(unit.rts.mTileX as i32, unit.rts.mTileY as i32);
-        closest_town(point, lists[PlayerList::Towns].iter().map(|&town| TownHandle::from_u64(town)), |town| {
+        closest_town(point, lists.towns.iter().copied(), |town| {
             crate::astar::area_ops::town_outline(world, town, point, self.0)
         })
     }
@@ -805,7 +804,7 @@ impl ContactMove {
             if let Some((point, _)) = super::waypoints::list_in(world, unit).and_then(|path| path.path_start()) {
                 if follows_height(|field| Query::Class(field).get(world, unit)) {
                     let class = super::rec::unit_class_handle_in(world, unit);
-                    let height = super::ucn_noted::height_at_in(world, class, UnitHandle::opt_u64(unit), point);
+                    let height = super::ucn_noted::height_at_in(world, class, unit, point);
                     super::uc_body::UnitEdit::Height(height).apply_in(world, unit);
                 }
             }
@@ -825,7 +824,7 @@ pub fn move_to_location<H: CuHost + ?Sized>(
     sim_world: &mut crate::World,
 ) {
     let row = unit.into();
-    let unit = UnitHandle::from_u64(row.handle);
+    let unit = row.handle;
     #[cfg(test)]
     let old_tile = h.unit_tile(unit, sim_world);
     let tx = h.floor_coordinate(unit, x, sim_world);
@@ -1861,14 +1860,13 @@ impl UnitTransition for Contacts {
                 _ => self.drain = step.detach_contacts(),
             }
         }
-        if let Some(last) = self.drain.as_mut().and_then(|batch| batch.advance(step.world, UnitHandle::from_u64(unit)))
-        {
+        if let Some(last) = self.drain.as_mut().and_then(|batch| batch.advance(step.world, unit)) {
             return ControlFlow::Continue(Pause::Release(last));
         }
         let animation = match self.change {
             ContactChange::Move { .. } => self.movement.expect("started movement").after_contacts(step),
             ContactChange::Place => {
-                super::cu_body::find_contacts_in(step.world, UnitHandle::from_u64(unit));
+                super::cu_body::find_contacts_in(step.world, unit);
                 None
             }
             _ => None,
@@ -1881,7 +1879,7 @@ impl UnitTransition for Contacts {
         (origin, to): Self::Call,
         sim_world: &mut crate::World,
     ) -> Option<Self::Output> {
-        super::eu_body::game::finish_move(owner, self.unit.handle, origin, to, sim_world);
+        super::eu_body::game::finish_move(owner, UnitHandle::opt_u64(self.unit.handle), origin, to, sim_world);
         None
     }
 }

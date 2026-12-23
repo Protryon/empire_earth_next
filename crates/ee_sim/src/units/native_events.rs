@@ -85,9 +85,9 @@ pub(super) fn restore_sight(
     tiles: &[[i32; 2]],
 ) -> Result<(), &'static str> {
     use crate::units::{dm_body::ShownTile, rec::MapSource, tile_sight, tile_sight_host};
-    let player = world.player(owner).ok_or("missing native alert owner")?.as_handle();
-    let viewer = world.player(local).ok_or("missing native alert viewer")?.as_handle();
-    let display = tile_sight::shows(world, viewer, player);
+    let player = world.player(owner).ok_or("missing native alert owner")?.handle();
+    let viewer = world.player(local).ok_or("missing native alert viewer")?.handle();
+    let display = tile_sight::shows(world, Some(viewer), Some(player));
     for &at in tiles {
         let [x, y] = at;
         let map = world.map().ok_or("missing native alert map")?;
@@ -97,9 +97,20 @@ pub(super) fn restore_sight(
         if display && !map.terrain.is_valid_tile(x as u32, y as u32) {
             return Err("missing native alert terrain");
         }
-        let mut change = tile_sight::Change::player(true, true, player, Some(tile.as_handle()), at);
+        let mut change = tile_sight::Change::player(
+            true,
+            true,
+            Some(player),
+            Some(crate::ids::TileHandle::from_u64(tile.as_handle())),
+            at,
+        );
         while let Some((handle, recipient)) = change.restore_next(world) {
-            if let Some(images) = ShownTile::prepare(world, handle, recipient, (x.into(), y.into())) {
+            if let Some(images) = ShownTile::prepare(
+                world,
+                handle.raw_u64(),
+                crate::ids::PlayerHandle::opt_u64(recipient),
+                (x.into(), y.into()),
+            ) {
                 images.retire_native(world)?;
             }
         }
@@ -216,7 +227,7 @@ mod tests {
         unit.rts.mPlayer = Some(seat);
         let (key, handle) = world.units_mut().insert(unit, false);
         world.units_mut().register_saved_id(saved, key);
-        player.buckets[7].first = handle as usize;
+        player.buckets[7].first = crate::ids::UnitHandle::from_u64(handle);
         player.buckets[7].count = 1;
         world.set_player(seat, player);
         let record = |id, time| EeUnitsOffMapInfo {
@@ -231,7 +242,7 @@ mod tests {
         assert_eq!(world.units().holders(key), Some(1));
         install(&mut world, seat, &[], &[a, record(u32::MAX, 0), b]).unwrap();
         let entries = &world.player(seat).unwrap().lists.as_ref().unwrap().off_map;
-        let resolved = RtsUnitHandle::from_raw(handle as usize);
+        let resolved = crate::units::player_objects::RtsUnitHandle::from_raw(handle as usize);
         assert_eq!(entries, &[EeUnitsOffMapInfo { mUnit: resolved, ..a }, EeUnitsOffMapInfo { mUnit: resolved, ..b }]);
         assert_eq!(world.units().holders(key), Some(3));
     }
