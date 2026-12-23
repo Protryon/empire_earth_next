@@ -830,7 +830,7 @@ pub trait PmHost {
     }
     /// Collision radius and contact handles in prepend order, detached from the world before collision callbacks.
     /// Near misses may be left out in front.
-    fn contact_snapshot(&mut self, obj: u64, sim_world: &crate::World) -> (f32, Vec<u64>);
+    fn contact_snapshot(&mut self, obj: u64, sim_world: &crate::World) -> (f32, ContactList);
     /// The rest of a snapshot, near misses left out in front.
     fn next_contacts<'c>(&mut self, _obj: u64, contacts: &'c [u64], _sim_world: &crate::World) -> &'c [u64] {
         contacts
@@ -2227,13 +2227,43 @@ impl AfterMotion {
 /// else `Push`) until one is handled; closed gates and citizens working elsewhere skipped.
 pub(crate) fn collide_base(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit, sim_world: &mut crate::World) {
     let (radius, contacts) = c.h.contact_snapshot(u.obj, sim_world);
-    let mut rest = contacts.as_slice();
+    let mut rest = &contacts[..];
     while let [other, after @ ..] = rest {
         if Contact::run(c, u.obj, *other, ContactStage::Walk(k, radius), sim_world) {
             return;
         }
         // The contact can move any of the units, so look at the rest only now.
         rest = c.h.next_contacts(u.obj, after, sim_world);
+    }
+}
+
+/// A copy of a unit's contacts for one collision pass. A few of them, the usual case, need no memory of their own.
+pub enum ContactList {
+    Few([u64; 8], usize),
+    Many(Vec<u64>),
+}
+
+impl From<&[u64]> for ContactList {
+    fn from(contacts: &[u64]) -> Self {
+        let mut few = [0; 8];
+        match few.get_mut(..contacts.len()) {
+            Some(place) => {
+                place.copy_from_slice(contacts);
+                Self::Few(few, contacts.len())
+            }
+            None => Self::Many(contacts.to_vec()),
+        }
+    }
+}
+
+impl std::ops::Deref for ContactList {
+    type Target = [u64];
+
+    fn deref(&self) -> &[u64] {
+        match self {
+            Self::Few(contacts, count) => &contacts[..*count],
+            Self::Many(contacts) => contacts,
+        }
     }
 }
 
