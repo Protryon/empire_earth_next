@@ -1,0 +1,43 @@
+--- a/classic_lua/civ.lua
++++ b/classic_lua/civ.lua
+@@ -381,4 +381,23 @@
+
+ local function repair_buildings(view, memory)
++    -- The last idle helper can still be walking to a distant site
++    -- at the next repair pass. Ignore expired and redirected trips.
++    local jobs = memory.civ.repair_walks or {}
++    memory.civ.repair_walks = jobs
++    local walking = {}
++    for _, id in ipairs(ai.keys(jobs)) do
++        local trip = jobs[id]
++        local u = R.unit(id)
++        if u and u.action == "move" then
++            print(string.format("classic_lua repair.goal worker=%d to=%d at=%d,%d tx=%s,%s site=%d,%d age=%d",
++                id, trip.site, u.x, u.y, tostring(u.tx), tostring(u.ty), trip.x, trip.y, view.time - trip.time))
++        end
++        if view.time - trip.time <= 180000 and u and not u.inside and u.action == "move" and u.tx
++                and R.d2(u.tx, u.ty, trip.x, trip.y) <= 3^2 then
++            walking[trip.site] = id
++        else
++            jobs[id] = nil
++        end
++    end
+     local damaged = {}
+     for _, id in ipairs(ai.units{category = "building"}) do
+@@ -411,6 +430,14 @@
+         end
+         if best ~= nil then
+-            table.remove(workers, bk)
+-            ai.repair({best.id}, b.id)
++            local far = view.era >= ERA.copper and bd > 15^2
++            if false and far and walking[b.id] then
++                print(string.format("classic_lua repair.defer worker=%d to=%d class=%s built=%d walking=%d",
++                    best.id, b.id, b.type, b.built and 1 or 0, walking[b.id]))
++            else
++                table.remove(workers, bk)
++                if ai.repair({best.id}, b.id) == "ok" and far then
++                    jobs[best.id] = {time = view.time, site = b.id, x = b.x, y = b.y}
++                end
++            end
+         end
+     end

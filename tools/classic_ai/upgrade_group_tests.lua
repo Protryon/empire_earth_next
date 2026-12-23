@@ -23,6 +23,7 @@ local function resolve(id)
     end
 end
 ai = {
+    me = function() return memory.me end,
     used = function() return spent, 1000 end,
     unit = resolve,
     keys = function(t)
@@ -58,6 +59,14 @@ assert(h.units[1] == 2 and h.units[2] == 13 and h.units[3] == 4)
 assert(h.aims[2] == 9 and not h.lost)
 refresh(view, memory, army)
 assert(reads == 2)
+-- The second group's first ID still resolves to a visible enemy after
+-- conversion. Only the upgraded soldier contributes to the group.
+local surviving, x, y, strength = members(h)
+assert(#surviving == 1 and surviving[1].id == 13 and strength == 320)
+assert(#h.units == 1 and h.units[1] == 13 and h.lost == 2 and h.aims[2] == nil)
+assert(x == 3 and y == 6)
+members(h)
+assert(h.lost == 2)
 view.time = 601000
 local current = members(g)
 assert(#current == 2 and g.units[1] == 11 and not g.lost)

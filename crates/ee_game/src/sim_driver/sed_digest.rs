@@ -1613,8 +1613,8 @@ pub fn players_digest(
         }
         out.push(line);
     }
-    let w = gc::records::world_fields(&sim_world.shared);
-    let rts = gc::records::world_rts(&sim_world.shared);
+    let w = sim_world.world_record;
+    let rts = sim_world.rts_record;
     with_game_options(
         |o| {
             out.push(format!(

@@ -370,7 +370,7 @@ fn region_deadline_requires_the_matching_pending_tiles() {
     source.update(|world| {
         world.install_legacy_physics(ee_sim::units::physics_save::EeUnitsPhysicsSaved {
             mGameTime: 120,
-            ..world.shared.clock.saved()
+            ..world.saved_physics()
         })
     });
     source.update(|sim_world| pm::call(&source, pm::PathCall::SetRegionUpdates { on: true, now: false }, sim_world));

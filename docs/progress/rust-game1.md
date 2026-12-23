@@ -131,7 +131,8 @@ Not edited here. "Set once" and test-only statics (`fixture/`) are left out.
 | `GATE`, `LOCK_READY` | `sim_world.rs` | all | the gate stays until nobody but P reads the World; `COUNTS` with it |
 | `COPY` (frame), `REDRAW` | `frame.rs` | UI, G | goes when G draws only from snapshots |
 | `SETTINGS`, `STATE`, `STATE_CHECKSUMS`, `ENVIRONMENTS`, `TEXTS`, `OPTIONS`, `CALAMITIES` | `gamecpp/global_objects.rs` | UI, P, network | done: one lock for a family of records, not a lock beside a guarded table; readers get copies |
-| `WORLD_RTS`, `WORLD_FIELDS`, `WEATHER`, `NAMES`, `RECORDS` | same | UI, P, network | world records: fields of the session |
+| `WORLD_RTS`, `WORLD_FIELDS` | same | UI, P, network | done (sim-no-locks): plain fields of the `World`, and `RecordLock` is gone |
+| `WEATHER`, `NAMES`, `RECORDS` | same | UI, P, network | fields of the session |
 | `CLASSES`, `FUNCTORS` | same | P, UI | rows of the session's calamity table |
 | `REGISTRY` | `gamecpp/game_actions_cpp_host.rs` | UI, P, ScenEdit | done: one lock for the table, no condition variable. An action that another thread uses is refused, not waited for (hang 9) |
 | `CAPTURES` | `gamecpp/render_to.rs` | UI, G | the request carried by its message (hang 1) |

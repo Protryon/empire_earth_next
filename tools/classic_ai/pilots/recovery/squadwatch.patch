@@ -1,0 +1,74 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -821,5 +821,5 @@
+ -- AllocateCounterUnits for one domain: the classes whose family counters the target's types (weights 3/2/1), up to
+ -- `maximum` classes, each in the choices its weight's times; ceil(n x the RPS factor) picks. -> the slots, n left
+-local function counter_slots(memory, byKind, weights, list, n, maximum, siege_limit)
++local function counter_slots(view, memory, byKind, weights, list, n, maximum, siege_limit)
+     local b = memory.t.behavior
+     local pool = {}
+@@ -862,5 +862,9 @@
+             if #specials > 0 and T.random_k() < b.specialized_unit_chance_k then
+                 name = specials[ai.random(1, #specials)]
+-            else
++                if view.era >= ERA.copper and (name == "prophet" or name == "priest") then
++                    print(string.format("classic_lua support.counter kind=%s remaining=%d", name, n))
++                end
++            end
++            if name == nil then
+                 -- TakeUnitClass(the first choice): a free unit of it when there is one
+                 local first = choices[1]
+@@ -931,4 +935,8 @@
+             end
+             local limit = ((sp.pop or 0) * cap + 999) // 1000
++            if sp.name == "prophet" and view.era >= ERA.copper then
++                print(string.format("classic_lua support.limit kind=%s have=%d max=%d want=%d group=%d",
++                    sp.name, have, limit, wanted, numLand))
++            end
+             if have < limit then
+                 wanted = math.min(wanted, limit - have)
+@@ -1267,5 +1275,5 @@
+             if numAir > 0 then
+                 local got
+-                got, numAir = counter_slots(memory, airKind, weights, list, numAir, ai.random(3, 5), nil)
++                got, numAir = counter_slots(view, memory, airKind, weights, list, numAir, ai.random(3, 5), nil)
+                 for _, name in ipairs(got) do
+                     slots[#slots + 1] = name
+@@ -1274,5 +1282,5 @@
+             if numSea > 0 then
+                 local got
+-                got, numSea = counter_slots(memory, seaKind, weights, list, numSea, ai.random(3, 5), nil)
++                got, numSea = counter_slots(view, memory, seaKind, weights, list, numSea, ai.random(3, 5), nil)
+                 for _, name in ipairs(got) do
+                     slots[#slots + 1] = name
+@@ -1281,5 +1289,5 @@
+             if numLand > 0 then
+                 local got
+-                got, numLand = counter_slots(memory, byKind, weights, list, numLand, ai.random(2, 6),
++                got, numLand = counter_slots(view, memory, byKind, weights, list, numLand, ai.random(2, 6),
+                     (b.siege_weapon_percentage_k * numLand + 999) // 1000)
+                 for _, name in ipairs(got) do
+@@ -1368,5 +1376,5 @@
+         local got
+         if numSea > 0 then
+-            got, numSea = counter_slots(memory, seaKind, weights, list, numSea, ai.random(3, 5), nil)
++            got, numSea = counter_slots(view, memory, seaKind, weights, list, numSea, ai.random(3, 5), nil)
+             for _, name in ipairs(got) do
+                 slots[#slots + 1] = name
+@@ -1374,5 +1382,5 @@
+         end
+         if numLand > 0 then
+-            got, numLand = counter_slots(memory, byKind, weights, list, numLand, ai.random(2, 6),
++            got, numLand = counter_slots(view, memory, byKind, weights, list, numLand, ai.random(2, 6),
+                 (b.siege_weapon_percentage_k * numLand + 999) // 1000)
+             for _, name in ipairs(got) do
+@@ -1612,4 +1620,9 @@
+                     else
+                         if not s.asked then
++                            if s.c == "prophet" or s.c == "priest" then
++                                local k = cls(s.c)
++                                print(string.format("classic_lua support.request kind=%s group=%d category=%s ai=%d",
++                                    s.c, g.id, k.category or "-", k.ai_kind or -1))
++                            end
+                             U.request(view, memory, s.c, 1)
+                             s.asked = true

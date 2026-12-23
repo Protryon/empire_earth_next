@@ -548,7 +548,7 @@ impl<T: Numbered> SessionHost for T {
     fn user_paused(&mut self, _: &World) -> bool {
         self.net(&[10]) != 0
     }
-    fn set_user_paused(&mut self, paused: bool, _: &World) {
+    fn set_user_paused(&mut self, paused: bool, _: &mut World) {
         self.net(&[11, paused.into()]);
     }
 
@@ -643,7 +643,7 @@ impl<T: Numbered> SessionHost for T {
     fn request_reconnection(&mut self, _: &World) {
         self.net(&[40]);
     }
-    fn clear_lag(&mut self, _: &World) {
+    fn clear_lag(&mut self, _: &mut World) {
         self.net(&[41]);
     }
 }

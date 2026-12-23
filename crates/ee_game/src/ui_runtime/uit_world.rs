@@ -31,15 +31,15 @@ pub(crate) fn mg_world_unit(id: u32, sim_world: &ee_sim::World) -> usize {
 }
 /// `gWorld.mPlayers[player] == NULL || gWorld.mPlayers[player] == gWorld.GetCurrentPlayer()`.
 pub(crate) fn uh_player_skipped(player: i32, sim_world: &ee_sim::World) -> bool {
-    let p = records::player_at(&sim_world.shared, player as usize);
+    let p = records::player_at(sim_world, player as usize);
     p == 0 || p == es_direct::current_player(sim_world)
 }
 /// `gWorld.mUnitImprovementsAllowed == true`.
 pub(crate) fn improvements_allowed(sim_world: &ee_sim::World) -> bool {
-    crate::gamecpp::records::world_fields(&sim_world.shared).mUnitImprovementsAllowed
+    sim_world.world_record.mUnitImprovementsAllowed
 }
 pub(crate) fn mf_lag_status(sim_world: &ee_sim::World) -> i64 {
-    crate::gamecpp::records::world_fields(&sim_world.shared).mLagStatus as i64
+    sim_world.world_record.mLagStatus as i64
 }
 /// `set_lobby_defaults(&gWorld.mLobbyOptions)`.
 pub(crate) fn ug_options_defaults(sim_world: &ee_sim::World) {

@@ -130,7 +130,7 @@ pub(crate) fn geometry(
 }
 
 fn graphic(token: EffectScope<'_>, e: EffectId, unit: u64, sim_world: &ee_sim::World) -> Option<Gobj> {
-    Gobj::of(&token.session.graphics, (world().unit_graphic)(obj::effect_units(e), unit, sim_world) as usize)
+    Gobj::of(token.session.graphics.active(), (world().unit_graphic)(obj::effect_units(e), unit, sim_world) as usize)
 }
 
 fn launch_projectile(
@@ -184,9 +184,15 @@ fn weapon_point(token: EffectScope<'_>, unit: u64, site: WeaponSite, sim_world: 
 }
 
 /// The 2D particle's start at a point, moving along `velocity` when given, for its graphic effect's duration from now.
-fn start_particle(token: EffectScope<'_>, e: EffectId, at: Ge3DPoint, velocity: Option<Ge3DPoint>) {
+fn start_particle(
+    token: EffectScope<'_>,
+    e: EffectId,
+    at: Ge3DPoint,
+    velocity: Option<Ge3DPoint>,
+    sim_world: &ee_sim::World,
+) {
     e.set_position(at);
-    let now = (world().tick)(token).game_clock;
+    let now = (world().tick)(token, sim_world).game_clock;
     let duration = token.graphic(obj::graphic_effect_of(e)).fields().mDuration as f32;
     edit(e, |r| {
         r.particle.draw_position = at;
@@ -203,7 +209,7 @@ fn start_particle(token: EffectScope<'_>, e: EffectId, at: Ge3DPoint, velocity: 
 fn place_at(token: EffectScope<'_>, e: EffectId, at: Ge3DPoint, sim_world: &mut ee_sim::World) {
     let kind = edit(e, |r| r.kind);
     if kind == PARTICLE_2D {
-        start_particle(token, e, at, None);
+        start_particle(token, e, at, None, sim_world);
         return;
     }
     if kind == DECAL {
@@ -256,7 +262,7 @@ fn on_unit(
                 Ge3DPoint { x, y, z }
             }
         };
-        start_particle(token, e, at, None);
+        start_particle(token, e, at, None, sim_world);
         return;
     }
     attach(token, e, if kind == MULTI_EFFECT { 0 } else { unit }, g, kind, kind == LIGHT_GLOW && keeps, sim_world);
@@ -420,7 +426,7 @@ pub(crate) fn construct(
             let d = line.direction;
             let velocity = Ge3DPoint { x: d.x, y: d.y, z: d.z };
             if kind == PARTICLE_2D {
-                start_particle(token, e, line.start, Some(velocity));
+                start_particle(token, e, line.start, Some(velocity), sim_world);
                 return (e, None);
             }
             if kind == VELOCITY_PARTICLE {

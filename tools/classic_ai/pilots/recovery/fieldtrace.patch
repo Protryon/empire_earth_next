@@ -1,0 +1,41 @@
+--- a/classic_lua/econ.lua
++++ b/classic_lua/econ.lua
+@@ -1120,7 +1120,35 @@
+                             if u == nil then break end
+                             if not R.tower_risk(memory, u, f) then
+-                                take()
+-                                ai.repair({u.id}, f.id)
+-                                wanted = wanted - 1
++                                local wait = false
++                                local mark = view.era >= ERA.copper and R.d2(f.x, f.y, u.x, u.y) > 20^2
++                                if mark then
++                                    rm.field_orders = rm.field_orders or {}
++                                    local past = rm.field_orders[f.id]
++                                    local old = past and records[past.worker]
++                                    local count = 0
++                                    for _, id in ipairs(ids) do
++                                        local a = records[id]
++                                        if a and not a.inside and a.action == "build" and a.target == f.id then
++                                            count = count + 1
++                                        end
++                                    end
++                                    local moving = old and old.action == "move" and view.time - past.t < 60000
++                                    wait = false
++                                    if memory.worker_towers then
++                                        local pts = ai.route(u.x,u.y,f.x,f.y,{avoid=0})
++                                        local way = {}
++                                        for _, p in ipairs(pts or {}) do way[#way+1] = p[1]..","..p[2] end
++                                        print(string.format("classic_lua field.way id=%d who=%d path=%s", f.id,u.id,table.concat(way,"/")))
++                                    end
++                                    print(string.format("classic_lua field.work id=%d at=%d,%d from=%d,%d who=%d n=%d old=%s dest=%s age=%d wait=%d",
++                                        f.id, f.x, f.y, u.x, u.y, u.id, count, old and old.action or "-",
++                                        tostring(old and old.target), past and view.time - past.t or -1, wait and 1 or 0))
++                                end
++                                if not wait then
++                                    take()
++                                    local code = ai.repair({u.id}, f.id)
++                                    if mark and code == "ok" then rm.field_orders[f.id] = {worker = u.id, t = view.time} end
++                                    wanted = wanted - 1
++                                end
+                             end
+                         end

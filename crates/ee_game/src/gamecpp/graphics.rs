@@ -49,12 +49,7 @@ pub fn ee_gamecpp_gfx_frame_starting(
     camera.set_scene_current(false);
     camera.set_lists_current(false);
     owner.inspect(std::panic::Location::caller(), |sim_world| {
-        super::ro_views::take_render_snapshot(
-            system,
-            &mut g.frame,
-            crate::sim_world::WorldScope::session(owner).view().expect("graphics world"),
-            sim_world,
-        )
+        super::ro_views::take_render_snapshot(system, &mut g.frame, sim_world)
     });
     engine_pass(system, g, RenderPass::FrameStarting);
     let mode = g.lock_mode;

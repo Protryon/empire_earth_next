@@ -410,77 +410,6 @@ pub(super) fn retire_environment(key: usize) {
     drop(retired); // (with the lock let go: the last reference to its environment may go with it)
 }
 
-// ---- the session's two world records
-
-/// The borrow state of one plain record inside a process-lifetime object (the data stays in the object's storage,
-/// where the members around it live). The lock keeps threads apart; the thread's count catches re-entry, which the
-/// lock alone would turn into a deadlock: a read nested in a write, or any access nested in a write, panics.
-pub(crate) struct RecordLock {
-    name: &'static str,
-    lock: std::sync::RwLock<()>,
-    /// This thread's live access: 0 none, n > 0 shared reads, -1 the mutable one.
-    held: &'static std::thread::LocalKey<core::cell::Cell<isize>>,
-}
-
-/// One live access (a RefCell borrow that also excludes other threads), released on drop (also on a panic).
-pub(crate) struct RecordAccess {
-    owner: &'static RecordLock,
-    hold: Hold,
-}
-
-enum Hold {
-    /// A shared read inside another shared read on this thread (that one holds the lock).
-    Nested,
-    Shared(#[allow(dead_code)] std::sync::RwLockReadGuard<'static, ()>),
-    Exclusive(#[allow(dead_code)] std::sync::RwLockWriteGuard<'static, ()>),
-}
-
-impl RecordLock {
-    const fn new(name: &'static str, held: &'static std::thread::LocalKey<core::cell::Cell<isize>>) -> Self {
-        Self { name, lock: std::sync::RwLock::new(()), held }
-    }
-
-    /// A shared access: nests in other shared ones on this thread, panics inside the mutable one.
-    pub(crate) fn shared(&'static self) -> RecordAccess {
-        let hold = self.held.with(|held| match held.get() {
-            -1 => panic!("{} was read while its mutable access is live on this thread", self.name),
-            0 => {
-                let guard = self.lock.read().unwrap_or_else(std::sync::PoisonError::into_inner);
-                held.set(1);
-                Hold::Shared(guard)
-            }
-            n => {
-                held.set(n + 1);
-                Hold::Nested
-            }
-        });
-        RecordAccess { owner: self, hold }
-    }
-
-    /// The only access: waits out other threads, panics if this thread holds any access already.
-    pub(crate) fn exclusive(&'static self) -> RecordAccess {
-        let hold = self.held.with(|held| {
-            assert_eq!(held.get(), 0, "{} written while another access to it is live on this thread", self.name);
-            let guard = self.lock.write().unwrap_or_else(std::sync::PoisonError::into_inner);
-            held.set(-1);
-            Hold::Exclusive(guard)
-        });
-        RecordAccess { owner: self, hold }
-    }
-}
-
-impl Drop for RecordAccess {
-    fn drop(&mut self) {
-        let exclusive = matches!(self.hold, Hold::Exclusive(_));
-        self.owner.held.with(|held| held.set(if exclusive { 0 } else { held.get() - 1 }));
-    }
-}
-
-thread_local! {
-    static WORLD_RTS_HELD: core::cell::Cell<isize> = const { core::cell::Cell::new(0) };
-    static WORLD_FIELDS_HELD: core::cell::Cell<isize> = const { core::cell::Cell::new(0) };
-}
-
 pub(crate) fn with_map<R>(m: usize, read: impl FnOnce(&ee_sim::world::Map) -> R, world: &ee_sim::World) -> R {
     read(world.map_by_handle(m as u64).expect("installed map"))
 }
@@ -630,10 +559,6 @@ pub(super) fn default_fields() -> EeAppSettingsFields {
 pub(super) fn set_rasterizer_name(bytes: &[u8]) {
     edit_narrow(settings_addr() + SET_RASTERIZER_NAME, |s| s.assign_bytes(bytes))
 }
-/// the session's `RTSWorld` record.
-static WORLD_RTS: RecordLock = RecordLock::new("the session's RTSWorld record", &WORLD_RTS_HELD);
-/// the session's `EEWorld` record.
-static WORLD_FIELDS: RecordLock = RecordLock::new("the session's EEWorld record", &WORLD_FIELDS_HELD);
 /// Read a copy of the live settings' plain members: `f` may change them, and still sees what it was given.
 pub fn with_settings<R>(f: impl FnOnce(&EeAppSettingsFields) -> R) -> R {
     f(&SETTINGS.get())
@@ -645,67 +570,6 @@ pub fn with_settings_mut<R>(f: impl FnOnce(&mut EeAppSettingsFields) -> R) -> R 
 /// A copy of the live settings' plain members.
 pub fn settings_snapshot() -> EeAppSettingsFields {
     SETTINGS.get()
-}
-
-pub fn with_world_rts<R>(
-    shared: &ee_sim::world::game_hooks::SharedWorld,
-    f: impl FnOnce(&ee_sim::records::EeRtsWorldFields) -> R,
-) -> R {
-    let _access = WORLD_RTS.shared();
-    f(&shared.rts_record.read_recursive())
-}
-
-/// Change the session's `RTSWorld` record, but not its player slots (no access to it inside `f`).
-pub fn with_world_rts_mut<R>(
-    shared: &ee_sim::world::game_hooks::SharedWorld,
-    f: impl FnOnce(&mut ee_sim::records::EeRtsWorldFields) -> R,
-) -> R {
-    let _access = WORLD_RTS.exclusive();
-    let mut record = shared.rts_record.write();
-    #[cfg(debug_assertions)]
-    let before = *record;
-    let result = f(&mut record);
-    #[cfg(debug_assertions)]
-    assert!(crate::rts::roster::same(&before, &record), "the player slots change through edit_world_roster");
-    result
-}
-
-/// Change the session's player slots, and `present` with them.
-pub(crate) fn edit_world_roster<R>(
-    shared: &ee_sim::world::game_hooks::SharedWorld,
-    present: &crate::rts::roster::Present,
-    f: impl FnOnce(&mut crate::rts::roster::Roster<'_>) -> R,
-) -> R {
-    let _access = WORLD_RTS.exclusive();
-    present.edit(&mut shared.rts_record.write(), f)
-}
-
-/// Read the session's `EEWorld` record. [`world_fields`] copies it.
-pub fn with_world_fields<R>(
-    shared: &ee_sim::world::game_hooks::SharedWorld,
-    f: impl FnOnce(&ee_sim::records::EeWorldFields) -> R,
-) -> R {
-    let _access = WORLD_FIELDS.shared();
-    f(&shared.world_record.read_recursive())
-}
-
-/// Change the session's `EEWorld` record (no access to it inside `f`).
-pub fn with_world_fields_mut<R>(
-    shared: &ee_sim::world::game_hooks::SharedWorld,
-    f: impl FnOnce(&mut ee_sim::records::EeWorldFields) -> R,
-) -> R {
-    let _access = WORLD_FIELDS.exclusive();
-    f(&mut shared.world_record.write())
-}
-
-/// A copy of the session's `RTSWorld` record.
-pub fn world_rts(shared: &ee_sim::world::game_hooks::SharedWorld) -> ee_sim::records::EeRtsWorldFields {
-    with_world_rts(shared, |r| *r)
-}
-
-/// A copy of the session's `EEWorld` record.
-pub fn world_fields(shared: &ee_sim::world::game_hooks::SharedWorld) -> ee_sim::records::EeWorldFields {
-    with_world_fields(shared, |f| *f)
 }
 
 /// The calamity class records and their contagion functors. The casts themselves belong to the world
@@ -1140,27 +1004,6 @@ mod tests {
     }
 
     #[test]
-    fn world_records_are_borrowed_one_writer_at_a_time() {
-        let sim_world = ee_sim::World::new();
-        // nested reads are fine; any access nested in a writer panics instead of aliasing its `&mut`
-        assert!(with_world_rts(&sim_world.shared, |a| with_world_rts(&sim_world.shared, |b| a.mNumPlayers
-            == b.mNumPlayers)));
-        assert!(panics(|| with_world_rts_mut(&sim_world.shared, |_| {
-            world_rts(&sim_world.shared);
-        })));
-        assert!(panics(|| with_world_fields_mut(&sim_world.shared, |_| with_world_fields_mut(
-            &sim_world.shared,
-            |_| ()
-        ))));
-        assert!(panics(|| with_world_fields(&sim_world.shared, |_| with_world_fields_mut(&sim_world.shared, |_| ()))));
-        // the two records are disjoint members: a writer of one may read the other
-        let current = with_world_rts_mut(&sim_world.shared, |_| world_fields(&sim_world.shared).mCurrentPlayer);
-        assert_eq!(world_fields(&sim_world.shared).mCurrentPlayer, current);
-        WORLD_RTS_HELD.with(|held| assert_eq!(held.get(), 0));
-        WORLD_FIELDS_HELD.with(|held| assert_eq!(held.get(), 0));
-    }
-
-    #[test]
     fn options_records_are_borrowed_one_writer_at_a_time() {
         let o = new_options();
         let slot = opt_slot(o, 3);
@@ -1314,11 +1157,11 @@ mod tests {
     }
 
     // A standalone player and a slot in the options array use the same field accessors.
-    // The optional computer difficulty moves the aligned name from byte 40 to byte 48.
+    // 38 bytes of plain fields, the optional computer difficulty last, put the aligned name at byte 40.
     #[test]
     fn player_slot_and_standalone_player_share_the_name_offset_and_stride() {
         let offset = opt_slot_name(0, 1) - opt_slot(0, 1);
-        assert_eq!(offset, 48);
+        assert_eq!(offset, 40);
         assert_eq!(offset, offset_of!(GameOptionsPlayerM, mName));
         assert_eq!(opt_slot(0, 2) - opt_slot(0, 1), core::mem::size_of::<GameOptionsPlayerM>());
     }

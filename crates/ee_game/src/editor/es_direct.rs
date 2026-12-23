@@ -475,7 +475,7 @@ pub fn sc_dsu_has_sound() -> bool {
 
 /// `gWorld.GetCurrentPlayer()`.
 pub fn current_player(sim_world: &ee_sim::World) -> usize {
-    records::current_player_in(&sim_world.shared)
+    records::current_player_in(sim_world)
 }
 
 /// `gWorld.GetCurrentPlayer()->GetSelectedGroup()->GetFormation()->GetType()`.
@@ -608,7 +608,7 @@ pub fn uh_is_campaign(sim_world: &ee_sim::World) -> bool {
 
 /// `gWorld.mScenarioManager != NULL`.
 pub fn uh_has_scenario(sim_world: &ee_sim::World) -> bool {
-    crate::gamecpp::records::world_fields(&sim_world.shared).mScenarioManager != 0
+    sim_world.world_record.mScenarioManager != 0
 }
 
 /// `(EEUnit*)gWorld.mUnits.mFirst`.
@@ -962,7 +962,7 @@ pub fn gt_player(index: u32, sim_world: &ee_sim::World) -> usize {
     if index < 17 {
         // the world's players, not the game state's list: a loaded scenario's state entries can be absent while the
         // world's players (whose names, civilizations and colours the view wants) are installed
-        records::player_at(&sim_world.shared, index as usize)
+        records::player_at(sim_world, index as usize)
     } else {
         0
     }
@@ -988,7 +988,7 @@ pub fn gt_player_civilization(player: usize, out: EeScreensShimOut, sim_world: &
 
 /// `gWorld.GetPlayer(index)->IsHuman()`.
 pub fn player_is_human(index: u32, sim_world: &ee_sim::World) -> bool {
-    let p = crate::gamecpp::records::player_at(&sim_world.shared, index as usize) as u64;
+    let p = crate::gamecpp::records::player_at(sim_world, index as usize) as u64;
     p != 0
         && crate::ui_runtime::ui_objects::ui()
             .is_some_and(|_ui| crate::gamecpp::records::player_is_human(p as usize, sim_world))

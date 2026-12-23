@@ -35,7 +35,7 @@ impl Opacity<'_> {
             super::records::read_unit_in(super::records::UnitKey::Id(unit), |_, u| Some(u.as_handle()), sim_world)
                 .expect("a unit");
         let object = crate::gamecpp::gameops_direct::unit_model_in(handle as P, sim_world);
-        ee_render::gfx::effect_reads::Gobj::of(&self.owner.shared().graphics, object)
+        ee_render::gfx::effect_reads::Gobj::of(self.owner.shared().graphics.active(), object)
             .as_ref()
             .and_then(|g| g.model(index as usize))
     }
@@ -71,7 +71,7 @@ pub(super) fn unit_opacity(
     sim_world: &ee_sim::World,
 ) -> ee_render::gfx::fill::UnitOpacity {
     let viewport = super::rast::game_viewport();
-    let cinematic = crate::gamecpp::records::world_fields(&sim_world.shared).mInCinematic;
+    let cinematic = sim_world.world_record.mInCinematic;
     let orthographic = super::global_objects::with_settings(|p| p.mB5D6);
     let facts = super::records::read_unit_in(
         super::records::UnitKey::Id(unit),
@@ -140,7 +140,7 @@ pub fn ee_gamecpp_ru_draw(
         draw_effects: &ru_units_effects,
         models: super::ro_models::held::scene_models,
     };
-    super::ro_lists::with_view(Some(&session.graphics), |lists| {
+    super::ro_lists::with_view(Some(session.graphics.active()), |lists| {
         super::gfxops_direct::draw_unit_lists(raster(), g, &lists, scene, labels)
     });
 }

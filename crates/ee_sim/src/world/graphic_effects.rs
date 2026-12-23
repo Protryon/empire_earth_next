@@ -1,7 +1,7 @@
 //! The session's graphic effect rows. The db is loaded once, so a row stays valid as
 //! long as its catalog, also after the database shutdown empties the index.
 use super::appended::Appended;
-use crate::geom::graphic_store::GraphicLibrary;
+use crate::geom::graphic_store::GraphicTable;
 use crate::ids::{IssuedKey, KeyIssuer, KeyKind};
 use ee_data::tables::EeDataGraphicEffectFields;
 use std::collections::{BTreeMap, BTreeSet};
@@ -51,6 +51,7 @@ pub struct EffectRow {
     pub linked: [u32; 3],
 }
 
+#[derive(Default)]
 pub struct GraphicEffectRecord {
     pub fields: EeDataGraphicEffectFields,
     pub object: usize,
@@ -267,13 +268,13 @@ impl GraphicEffects {
     pub fn load(
         &self,
         owner: &dyn crate::world::game_hooks::GameWorld,
-        graphics: &GraphicLibrary,
         handle: usize,
         loading: bool,
         on_demand: bool,
         sim_world: &mut crate::World,
     ) {
-        for row in self.media_rows(graphics, handle, on_demand) {
+        let graphics = sim_world.graphics().clone();
+        for row in self.media_rows(&graphics, handle, on_demand) {
             row.load_media(owner, loading, sim_world);
         }
     }
@@ -282,7 +283,7 @@ impl GraphicEffects {
     /// the row. A load can replace its rows before the next lookup.
     pub fn media_rows<'a>(
         &'a self,
-        graphics: &'a GraphicLibrary,
+        graphics: &'a GraphicTable,
         handle: usize,
         on_demand: bool,
     ) -> impl Iterator<Item = std::sync::Arc<crate::geom::graphic_store::GraphicRow>> + 'a {
@@ -292,7 +293,7 @@ impl GraphicEffects {
         std::iter::from_fn(move || loop {
             if let Some(object) = objects.next() {
                 if let Some(row) = graphics.lookup(object) {
-                    return Some(row);
+                    return Some(row.clone());
                 }
                 continue;
             }
@@ -316,10 +317,10 @@ impl GraphicEffects {
             if object == 0 {
                 objects = self.kind_list(kind).into_iter();
             } else if let Some(row) = graphics.lookup(object) {
-                if on_demand && row.usage.count() == 0 {
+                if on_demand && row.media().is_none_or(|media| !media.in_use()) {
                     entry.missed.store(true, Ordering::Relaxed);
                 }
-                return Some(row);
+                return Some(row.clone());
             }
         })
     }

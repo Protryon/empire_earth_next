@@ -64,14 +64,13 @@ fn a_retained_effect_manager_cannot_extend_the_worker_clock_lifetime() {
     let manager =
         EeGfxEffectManager::new(&obj::tests::MockUnits, Default::default(), world.shared.effect_resources().clone());
     assert!(std::sync::Arc::ptr_eq(&manager.session().graphics, &world.shared.graphics));
-    // Constructors can sample during staging. Each sample is a copy.
-    let sample = manager.session().clock.effect_tick().unwrap();
+    // Each sample is a copy.
+    let sample = world.effect_tick();
     world.install_legacy_physics(EeUnitsPhysicsSaved { mGameTime: 56, ..Default::default() });
     assert_eq!(sample.game_time, 42);
-    assert_eq!(manager.session().clock.effect_tick().unwrap().game_time, 56);
+    assert_eq!(world.effect_tick().game_time, 56);
     drop(world);
     assert!(worker.upgrade().is_none());
-    assert!(manager.session().clock.effect_tick().is_none());
 }
 
 #[test]
@@ -112,7 +111,7 @@ fn entry_points_register_effects_that_the_queue_or_their_step_ends() {
     m.destroy(1);
     assert_eq!(m.count(true), 1);
     // the update destroys the first; the second, an explosion without parts, ends at its first step (7)
-    m.update(token.world, (obj::world().tick)(token), sim_world);
+    m.update(token.world, (obj::world().tick)(token, sim_world), sim_world);
     assert_eq!((m.count(false), m.count(true)), (0, 0));
     assert!(m.find(1).is_none() && m.find(2).is_none());
     assert_eq!(m.create_in(token, &args, None, sim_world), (0, Some(3)));

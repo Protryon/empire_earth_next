@@ -46,7 +46,7 @@ fn source() -> (WorldStore, Server, OfflineRound) {
         mCurrentTick: 17,
         mNumTicksDone: 16,
         mTicksToProcess: 1,
-        ..world.shared.clock.saved()
+        ..world.saved_physics()
     });
     world.restore_gameplay_seed(741);
     world.start_offline_projectiles();
@@ -118,7 +118,7 @@ fn restored_sections_rebind_before_turn_and_scenario_replay() {
     });
     assert_eq!(resumed.cursor.selection[1], 9);
     assert_eq!(destination.inspect(|world| world.gameplay_seed()), 741);
-    assert_eq!(destination.shared().clock.saved().mTicksToProcess, 1);
+    assert_eq!(destination.inspect(|world| world.saved_physics()).mTicksToProcess, 1);
     let sections =
         MatchSections { terrain: false, units: MatchUnits::Player(human()), round: Some(&scenario), ai: false };
     assert_eq!(MatchArchive::save(&destination, &resumed, sections).unwrap(), bytes);
@@ -269,12 +269,11 @@ fn a_matching_off_map_seat_requires_its_saved_ledger_and_units_before_time_advan
     let bytes = MatchArchive::save(&source, &server, sections).unwrap();
     let archive = MatchArchive::decode(&bytes).unwrap();
     let target = WorldStore::default();
-    let shared = target.shared();
     target.update(|world| world.restore_gameplay_seed(91));
-    let before = shared.clock.saved();
+    let before = target.inspect(|world| world.saved_physics());
     let reject = || {
         assert!(archive.restore_turn(&target, None).is_err());
-        assert_eq!(shared.clock.saved(), before);
+        assert_eq!(target.inspect(|world| world.saved_physics()), before);
         assert_eq!(target.inspect(|world| world.gameplay_seed()), 91);
     };
     reject();
@@ -337,10 +336,10 @@ fn queued_improvements_resume_only_after_binding_the_correct_upgrade_classes() {
     assert_eq!(queue.map[&0], (0., vec![]));
     assert_eq!(queue.map[&1], (12.5, vec![9, 1, 9]));
     let target = WorldStore::new(world);
-    let clock = target.shared().clock.saved();
+    let clock = target.inspect(|world| world.saved_physics());
     let reject = || {
         assert_eq!(archive.restore_turn(&target, None).err(), Some("missing improvement class"));
-        assert_eq!(target.shared().clock.saved(), clock);
+        assert_eq!(target.inspect(|world| world.saved_physics()), clock);
     };
     reject();
     target.update(|world| {

@@ -38,15 +38,6 @@ fn mip_levels_are_the_sum_below_the_maximum() {
     assert_eq!(mip_levels_to_drop(-1, 1, 3), 0);
 }
 
-#[test]
-fn part_kinds_by_name() {
-    assert_eq!(part_kind(b"turret_main"), PartKind::Turret);
-    assert_eq!(part_kind(b"Turret_main"), PartKind::Other);
-    assert_eq!(part_kind(b"orbital_cw_90_x"), PartKind::Orbital);
-    assert_eq!(part_kind(b"ORBITAL_CCW_45_x"), PartKind::Orbital);
-    assert_eq!(part_kind(b"wheel_1"), PartKind::Other);
-}
-
 struct Models;
 
 fn translation(x: f32, y: f32, z: f32) -> GeTransformation {
@@ -62,7 +53,7 @@ fn h(n: u32) -> ModelHandle {
     ModelHandle::new(n, std::num::NonZeroU32::MIN)
 }
 
-impl PartModels for Models {
+impl PartModels<ModelHandle> for Models {
     fn name(&self, model: ModelHandle) -> Vec<u8> {
         match model.index() {
             1 => b"body".to_vec(),
@@ -142,7 +133,6 @@ fn graphic_media_unload_releases_shared_texture_once_and_clears_tag_views() {
         release_texture: |_, id| TEXTURES.lock().unwrap().push(id.to_raw()),
     };
     let load = EeGfxGobjLoad {
-        collision: &ee_sim::geom::collision::CollisionStore::new(),
         data_path: None,
         pixel_depth: 32,
         mip_levels_to_drop: 0,
@@ -150,39 +140,21 @@ fn graphic_media_unload_releases_shared_texture_once_and_clears_tag_views() {
         host: &host,
         models: &crate::model_cache::ModelCache::new(),
     };
-    let mut a = [0; PARTS];
-    let mut b = a;
-    a[0] = 5;
-    b[0] = 7;
-    a[3] = 6;
-    let mut obj = GraphicMedia {
-        fields: &ee_data::tables::graphic_object_default(),
-        tags: &mut None,
-        default_point: &mut Ge3DPoint::default(),
-        top_point: &mut Ge3DPoint::default(),
-        bar: &mut Ge3DPoint::default(),
-        model_name: b"",
-        texture_name: b"shared",
-        shadow_model_name: b"",
-        shadow_texture_name: b"shadow",
-        model_names: [b""; PARTS],
-        texture_names: [b""; PARTS],
-        textures: &mut [None; PARTS],
-        models: &mut [None; PARTS],
-        model: &mut None,
-        texture: &mut None,
-        shadow_model: &mut None,
-        shadow_texture: &mut None,
-        sounds: [&a, &b],
-    };
-    obj.texture_names[3] = b"own";
-    assert_eq!(obj.load_media(&mut Found::default(), &load), 0);
-    assert!(obj.tags.is_some());
-    assert_eq!(obj.textures[3].unwrap().to_raw(), 3);
-    assert_eq!(obj.textures[4].unwrap().to_raw(), 1);
-    obj.unload_media(&host, load.models);
-    assert!(obj.tags.is_none());
-    assert!(obj.textures.iter().all(Option::is_none));
+    let mut row = GraphicDefinition::default();
+    row.sounds[0][0] = 5;
+    row.sounds[1][0] = 7;
+    row.sounds[0][3] = 6;
+    row.names[1] = b"shared".as_slice().into();
+    row.names[31] = b"shadow".as_slice().into();
+    row.names[2 + 2 * 3] = b"own".as_slice().into();
+    let mut obj = LoadedGraphic::default();
+    assert_eq!(obj.load(&row, &load), 0);
+    assert!(obj.mTags.is_some());
+    assert_eq!(obj.mTextures[3].unwrap().to_raw(), 3);
+    assert_eq!(obj.mTextures[4].unwrap().to_raw(), 1);
+    obj.unload(&row, &host, load.models);
+    assert!(obj.mTags.is_none());
+    assert!(obj.mTextures.iter().all(Option::is_none));
     assert_eq!(*TEXTURES.lock().unwrap(), [3, 1, 2]);
     assert_eq!(*SOUNDS.lock().unwrap(), [5, 7, 6, -5, -7, -6]);
 }
