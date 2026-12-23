@@ -1152,6 +1152,18 @@ pub(crate) fn with_civ_builder<R>(
     r
 }
 
+/// The civilization being edited in the builder.
+pub(crate) fn edited_civilization() -> Option<std::sync::Arc<crate::civilization::civ_edit::Editable>> {
+    mailbox(|m| m.edited_civilization.clone())
+}
+
+/// Another civilization edited, or none.
+pub(crate) fn set_edited_civilization(edit: Option<std::sync::Arc<crate::civilization::civ_edit::Editable>>) {
+    let before = mailbox(|m| std::mem::replace(&mut m.edited_civilization, edit));
+    // (outside the mailbox's lock)
+    drop(before);
+}
+
 /// The civilization choice's model (`civilization::civ_choice::CivChoice`, the iced runtime's) for `f`: taken out of the
 /// mailbox for the call, so that `f` may reach the mailbox (the screen stack) itself.
 #[cfg_attr(test, allow(dead_code))]

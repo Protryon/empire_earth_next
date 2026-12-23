@@ -527,12 +527,14 @@ pub(crate) fn ss_lock<C: Cpp + ?Sized>(c: &mut C, acquire: bool, sim_world: &mut
     }
 }
 
+/// The civilization chosen requested for the current player.
 pub(crate) fn pdcs_request<C: Cpp + ?Sized>(
     c: &mut C,
+    civilization: &ee_sim::tech::civ_file::Civilization,
     sim_world: &mut ee_sim::World,
     world_cell: &crate::sim_world::WorldCell,
 ) {
-    let request = c.civ_request_new(sim_world);
+    let request = c.civ_request_new(Text::of(&civilization.name), &civilization.upgrades, sim_world);
     if c.comms_multiplayer() {
         c.send_to_server(request);
     } else {

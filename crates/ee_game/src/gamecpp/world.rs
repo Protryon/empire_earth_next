@@ -409,7 +409,7 @@ fn world_clear(owner: &crate::sim_world::WorldCell, w: P, sim_world: &mut ee_sim
     if let Some(sm) = ee_audio::sound::managerobj::current() {
         sm.set_muted(false);
     }
-    crate::civilization::civ_whole::free_editable();
+    crate::iced_ui::set_edited_civilization(None);
     ({
         let world = &mut *sim_world;
         ee_sim::units::ffi::set_clearing_in(world, false)

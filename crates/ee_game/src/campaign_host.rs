@@ -49,13 +49,9 @@ pub(crate) fn answer(op: O<'_>, output: &mut Vec<u8>, sim_world: &mut ee_sim::Wo
             crate::civilization::ee_gamecpp_civ_add_points(pl as u64, points as i32, sim_world);
             0
         }
-        O::CivBuilderEdit => {
-            crate::civilization::civ_whole_ffi::ee_screens_cb_edit_current(sim_world);
+        O::SaveCivilization(name) => {
+            crate::civilization::civ_whole_ffi::save_player_civilization(name.to_bytes(), sim_world);
             0
-        }
-        O::CivBuilderSave(value) => {
-            let bytes = value.to_bytes();
-            crate::civilization::civ_whole_ffi::ee_screens_cb_save_civilization(bytes, true, sim_world) as i64
         }
         O::ApplyCivilization(owner, value) => {
             let text = value.to_bytes();

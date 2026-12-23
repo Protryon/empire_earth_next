@@ -25,8 +25,8 @@ pub enum EeCampaignCpp<'a> {
     ArchiveExtension,
     AvailablePoints,
     AddPoints(u32),
-    CivBuilderEdit,
-    CivBuilderSave(&'a CStr),
+    /// The local player's civilization saved as a user's file.
+    SaveCivilization(&'a CStr),
     /// Apply a named civilization to the current player.
     ApplyCivilization(&'a crate::sim_world::WorldCell, &'a CStr),
     /// Find a file on the global data path, returning its owned file handle.
@@ -434,9 +434,8 @@ impl EeCampaignProgress {
         add_user_directory(&mut path, user);
         let available = h(O::AvailablePoints, sim_world) as i32;
         let already = self.completed.iter().any(|c| c.as_slice() == scenario);
-        h(O::CivBuilderEdit, sim_world);
         let key_c = c_string(&key);
-        let mut result = h(O::CivBuilderSave(&key_c), sim_world) as i32;
+        let mut result = h(O::SaveCivilization(&key_c), sim_world) as i32;
         if result == ERROR_OK {
             if !already {
                 self.count = self.count.wrapping_add(1);
@@ -487,8 +486,6 @@ impl EeCampaignProgress {
             archive_delete(archive);
             spec.free();
         }
-        // the edited civilization deleted (ee_screens civ_whole.rs)
-        crate::civilization::civ_whole::free_editable();
         result
     }
 }
