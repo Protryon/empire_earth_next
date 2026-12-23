@@ -257,7 +257,7 @@ fn write_header(
     l.state.civ = vec![Default::default(); EE_GAME_LOG_MAX_PLAYERS];
     for i in 1..world.num_players() as usize {
         let Some(p) = world.in_arena(sim_world).player(i) else { continue };
-        let pl = p.handle() as P;
+        let pl = Some(p.key());
         let ai = ee_sim::ai::CpHandle::for_player(p.player());
         let kind = if crate::gamecpp::records::player_is_human(pl, sim_world) {
             "human"

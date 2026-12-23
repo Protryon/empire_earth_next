@@ -473,6 +473,9 @@ impl UnitHandle {
     }
 }
 
+/// The game's roster seam logs the player of a call.
+impl ee_base::seam::FakeArg for PlayerHandle {}
+
 /// What a player lookup takes: a handle, or a handle that may be missing.
 pub trait PlayerKey: Copy {
     fn key(self) -> Option<PlayerHandle>;

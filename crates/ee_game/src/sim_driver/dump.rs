@@ -683,13 +683,13 @@ mod tests {
         let first = world.register_unplaced_player(p);
         world.install_player_from_handle(ee_sim::ids::PlayerId::new(1).unwrap(), first);
         let last = world.register_unplaced_player(Box::new(ee_sim::world::Player::new()));
-        let text = player_dump(&world, &[0, first.raw_u64(), 0, last.raw_u64()]);
+        let text = player_dump(&world, &[None, Some(first), None, Some(last)]);
         assert!(text.starts_with("P 1 pop=2 eog=3 epoch=4 res=0x1.0000000000000p+0,"));
         let lines: Vec<_> = text.lines().collect();
         assert_eq!(lines.len(), 4);
         assert!(lines[1].starts_with("P 3 pop=0 eog=0 epoch=-1 res="));
         assert_eq!(lines[2..], ["PLAYERUNITS 1: 4294967295", "PLAYERUNITS 3:"]);
-        let snapshot = roster_dump(&world, &[0, first.raw_u64(), 0, last.raw_u64()]);
+        let snapshot = roster_dump(&world, &[None, Some(first), None, Some(last)]);
         assert_eq!(snapshot, format!("UPDATE 0:\nACTIVATE 0:\nDEACTIVATE 0:\n{text}\n"));
     }
 

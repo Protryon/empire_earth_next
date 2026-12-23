@@ -114,6 +114,7 @@ fn tile_next(u: P, sim_world: &ee_sim::World) -> P {
 mod rts {
     use super::P;
     use crate::rts::world::ffi as world;
+    use ee_sim::ids::PlayerHandle;
 
     /// `RTSWorld::Clear`: the players and the map deleted.
     pub fn clear(owner: &crate::sim_world::WorldCell, w: P, sim_world: &mut ee_sim::World) {
@@ -145,6 +146,7 @@ mod rts {
 #[cfg(test)]
 mod rts {
     use super::P;
+    use ee_sim::ids::PlayerHandle;
     pub fn clear(_: &crate::sim_world::WorldCell, _: P, _sim_world: &mut ee_sim::World) {
         panic!("no host in the tests")
     }
@@ -359,7 +361,7 @@ fn repair_loaded_player(
     roster: &mut pb::RosterRepair,
     sim_world: &mut ee_sim::World,
 ) {
-    crate::civilization::reapply_purchased(owner, player.raw_u64(), sim_world);
+    crate::civilization::reapply_purchased(owner, Some(player), sim_world);
     use ee_sim::units::player_body::game::{LoadedPlayerRepair, RepairProgress};
     let mut repair = LoadedPlayerRepair::new(owner, player, roster);
     loop {

@@ -285,9 +285,9 @@ pub fn prepare_human(
     human_out: bool,
     sim_world: &mut ee_sim::World,
 ) {
-    let Some(human) = header.of(sim_world).current_player_handle().map(|handle| handle as usize) else { return };
+    let Some(human) = header.of(sim_world).current_player_key() else { return };
     let prepared = (|world: &mut ee_sim::World| {
-        let Some(player) = world.player_by_handle_mut(ee_sim::ids::PlayerHandle::from_raw(human)) else { return false };
+        let Some(player) = world.player_by_handle_mut(human) else { return false };
         player.saved.mCivilizationChosen = true;
         player.saved.mCivilizationLocked = true;
         true
@@ -296,7 +296,7 @@ pub fn prepare_human(
         return;
     }
     for i in 1..header.of(sim_world).num_players() as usize {
-        let Some(other) = header.of(sim_world).player_handle(i).map(|handle| handle as usize) else { continue };
+        let Some(other) = header.of(sim_world).player_key(i) else { continue };
         if other == human {
             continue;
         }

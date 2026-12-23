@@ -196,7 +196,8 @@ pub fn snapshot(fixture_owner: &crate::sim_world::WorldCell, sim_world: &mut ee_
             let matched = boxed.phase == 3 && sorted_group == sorted_expected;
             let mut dead_state = "none";
             if boxed.dead >= 0 {
-                let h = Call::new(Op::PlayerUnit).h(player).i(&[boxed.dead]).go(fixture_owner, sim_world) as u64;
+                let h =
+                    Call::new(Op::PlayerUnit).h(player.raw_u64()).i(&[boxed.dead]).go(fixture_owner, sim_world) as u64;
                 dead_state = UnitView::from_world_handle(sim_world, h)
                     .map(|u| {
                         if !u.valid() {

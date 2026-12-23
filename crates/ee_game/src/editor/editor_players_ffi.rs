@@ -7,7 +7,7 @@ use crate::editor::editor_world::{traced, EditorWorld};
 use crate::gamecpp::global_objects::with_world_options;
 use crate::gamecpp::records::player_at;
 use crate::ui_runtime::world_form::FormKey;
-use ee_sim::ids::{PlayerHandle, PlayerId};
+use ee_sim::ids::PlayerId;
 use ee_sim::records::EeWorldFields;
 use ee_sim::world::view::ArenaView;
 

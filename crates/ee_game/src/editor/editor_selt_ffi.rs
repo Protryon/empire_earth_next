@@ -231,7 +231,7 @@ impl LoadHost for Worker<'_> {
                 match reload.apply(self.owner, work, world) {
                     ReloadProgress::Continue => {}
                     ReloadProgress::RefreshPurchased => {
-                        crate::civilization::refresh_purchased(self.owner, player.raw_u64(), world)
+                        crate::civilization::refresh_purchased(self.owner, Some(player), world)
                     }
                     ReloadProgress::Finished => break,
                 }

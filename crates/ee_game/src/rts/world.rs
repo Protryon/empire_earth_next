@@ -43,6 +43,8 @@ ee_base::seam! {
 /// The calls [`WorldCpp`] answers in Rust: what were the world's virtuals (EEWorld's bodies).
 #[cfg(not(test))]
 mod rust {
+    use ee_sim::ids::PlayerHandle;
+
     /// `delete (EEMap*)map`
     pub fn map_delete(map: usize, _sim_world: &mut ee_sim::World) {
         if map != 0 {
@@ -55,11 +57,10 @@ mod rust {
     }
     /// `EEPlayer::GetChecksum` (player_rest.rs)
     pub fn player_checksum(
-        player: Option<PlayerHandle>,
+        player: PlayerHandle,
         checksum: &mut ee_base::error::checksum::ErrorChecksum,
         sim_world: &ee_sim::World,
     ) {
-        let Some(player) = player else { return };
         let pending = ee_sim::units::player_rest::checksum(sim_world, player, checksum);
         for (label, value) in pending.verified() {
             checksum.add(label, value);
@@ -187,8 +188,7 @@ fn delete_map<C: WorldCpp + WorldRecord>(c: &mut C, world: usize, sim_world: &mu
 /// `RTSWorld::Reset`: every player cleared (kept), the map deleted.
 pub fn reset<C: WorldCpp + WorldRecord + PlayerLifecycle>(c: &mut C, world: usize, sim_world: &mut ee_sim::World) {
     for i in 0..PLAYERS {
-        let p = player(c, world, i, sim_world);
-        if p.is_some() {
+        if let Some(p) = player(c, world, i, sim_world) {
             c.player_clear(p, sim_world);
         }
     }
@@ -199,12 +199,10 @@ pub fn reset<C: WorldCpp + WorldRecord + PlayerLifecycle>(c: &mut C, world: usiz
 pub fn checksum(
     record: &EeRtsWorldFields,
     checksum: &mut ee_base::error::checksum::ErrorChecksum,
-    mut player_checksum: impl FnMut(usize, &mut ee_base::error::checksum::ErrorChecksum),
+    mut player_checksum: impl FnMut(PlayerHandle, &mut ee_base::error::checksum::ErrorChecksum),
 ) {
-    for &p in &record.mPlayers[..record.mNumPlayers as usize] {
-        if p != 0 {
-            player_checksum(p as usize, checksum);
-        }
+    for p in record.mPlayers[..record.mNumPlayers as usize].iter().filter_map(|&p| PlayerHandle::from_raw(p)) {
+        player_checksum(p, checksum);
     }
     // (the map adds nothing: RTSMap's GetChecksum was empty)
     checksum.add(b"RTSWorld", record.mNumPlayers);
@@ -301,8 +299,7 @@ pub(crate) mod ffi {
             let (old, tree) = {
                 let arena = &mut *sim_world;
                 if let Some(slot) = change.slot {
-                    let player = PlayerHandle::opt_raw(change.handle);
-                    self.0.edit_roster(|r| r.set_player(slot.index(), Some(player)), arena);
+                    self.0.edit_roster(|r| r.set_player(slot.index(), change.handle), arena);
                 }
                 change.install(arena)
             };
@@ -313,9 +310,7 @@ pub(crate) mod ffi {
             crate::gamecpp::player_alloc::delete(self.0, player, sim_world);
         }
         fn player_clear(&mut self, player: PlayerHandle, sim_world: &mut ee_sim::World) {
-            if let Some(player) = player {
-                ee_sim::units::player_kind::clear(self.0, player, sim_world);
-            }
+            ee_sim::units::player_kind::clear(self.0, player, sim_world);
         }
     }
 
@@ -493,12 +488,16 @@ mod tests {
         assert_eq!(simulation.inspect(std::panic::Location::caller(), |w| unit(&roster, id, w)), 0);
     }
 
+    fn handle(raw: usize) -> PlayerHandle {
+        PlayerHandle::from_raw(raw).unwrap()
+    }
+
     #[test]
     fn lookups_checksum_and_slots() {
         let sim_world = &mut ee_sim::World::new();
         let mut c = host(world());
-        assert_eq!(player_index(&c, 1, PlayerHandle::fixture(13), sim_world), 3);
-        assert_eq!(player_index(&c, 1, PlayerHandle::fixture(99), sim_world), -1);
+        assert_eq!(player_index(&c, 1, handle(13), sim_world), 3);
+        assert_eq!(player_index(&c, 1, handle(99), sim_world), -1);
         let mut sum = ee_base::error::checksum::ErrorChecksum::new(true);
         let mut players = Vec::new();
         checksum(&c.record(1, sim_world), &mut sum, |player, _| players.push(player));

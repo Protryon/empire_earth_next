@@ -16,7 +16,7 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::hud::resource::Resource;
-use ee_sim::ids::{GroupId, UnitHandle};
+use ee_sim::ids::{GroupId, PlayerHandle, UnitHandle};
 #[cfg(test)]
 use ee_sim::records::{EeRtsWorldFields, EeWorldFields};
 use ee_sim::units::group_obj::PlayerGroups;

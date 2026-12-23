@@ -1133,7 +1133,10 @@ pub(crate) fn mf_population_limit(_rec: &FormCallHead, sim_world: &mut ee_sim::W
 }
 
 pub(crate) fn mf_label_player_color(_call: &FormCallHead, control: i64, player: i64, sim_world: &ee_sim::World) {
-    crate::iced_ui::hud_model::record_player_color(control as u32, crate::gamecpp::pcolor(player as usize, sim_world));
+    crate::iced_ui::hud_model::record_player_color(
+        control as u32,
+        crate::gamecpp::pcolor(ee_sim::ids::PlayerHandle::from_raw(player as usize), sim_world),
+    );
 }
 
 /// Formats `sprintf(out, fmt, name, time)` for wonder victory countdown (`%s`, `%u`/`%lu`/`%d`/`%ld`, `%%`).
@@ -1169,7 +1172,7 @@ fn format_str_ulong(fmt: &[u8], name: &[u8], time: u32) -> Vec<u8> {
 }
 
 pub(crate) fn mf_wonder_print(call: &mut FormCallHead, player: i64, time: i64, sim_world: &ee_sim::World) {
-    let name = crate::gamecpp::player_name(player as usize, sim_world);
+    let name = crate::gamecpp::player_name(ee_sim::ids::PlayerHandle::from_raw(player as usize), sim_world);
     let text = format_str_ulong(str_direct::wonder_format(), &name, time as u32);
     call.text.assign_bytes(&text);
 }

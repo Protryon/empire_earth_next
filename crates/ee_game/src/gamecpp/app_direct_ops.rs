@@ -17,7 +17,10 @@ mod stubs {
     pub(crate) fn data_path_find_file(_: P, _: &mut FileHandle, _sim_world: &mut ee_sim::World) -> i32 {
         0
     }
-    pub(crate) fn st_player_is_local_name(_: P, _sim_world: &mut ee_sim::World) -> bool {
+    pub(crate) fn st_player_is_local_name(
+        _: Option<ee_sim::ids::PlayerHandle>,
+        _sim_world: &mut ee_sim::World,
+    ) -> bool {
         false
     }
     pub(crate) fn message_show_error(_: P, _: P, _sim_world: &mut ee_sim::World) {}
@@ -120,10 +123,8 @@ mod imp {
                 r as i64
             }
             AppCmd::StPlayerIsLocalName(pl) => {
-                let owned = std::ffi::CString::new(
-                    crate::civilization::profile::Text::Name.read(ee_sim::ids::PlayerHandle::from_raw(pl), sim_world),
-                )
-                .unwrap_or_default();
+                let owned = std::ffi::CString::new(crate::civilization::profile::Text::Name.read(pl, sim_world))
+                    .unwrap_or_default();
                 let other = wstr::c_string(gobj::settings_addr() + gobj::SET_PLAYER_NAME);
                 let other = other.as_deref().unwrap_or(c"");
                 ee_base::plat_core::utf8::compare_folded(owned.as_bytes(), other.to_bytes()).is_eq() as i64

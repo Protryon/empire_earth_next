@@ -1200,7 +1200,7 @@ mod tests {
             super::super::records::with_player_mut(player, |player| player.rts.mSlot = 7, world);
         });
         assert_eq!(server.player_send_to_slot(1), 7);
-        owner.command(|world| owner.edit_roster(|roster| roster.set_player(1, 0), world));
+        owner.command(|world| owner.edit_roster(|roster| roster.set_player(1, None), world));
         assert_eq!(server.player_send_to_slot(1), 0xff);
     }
 

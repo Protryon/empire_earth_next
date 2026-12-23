@@ -127,12 +127,8 @@ fn script_reset_keeps_the_staged_player_and_controller_registered() {
 fn create_and_destroy_publish_the_same_allocation() {
     let sim_world = &mut ee_sim::World::new();
     let owner = crate::sim_world::WorldCell::isolated();
-    let player = ee_sim::ids::PlayerHandle::from_raw(construct(
-        &owner,
-        Construction::new(Box::new(ee_sim::world::Player::new()), NewKind::Human, true),
-        sim_world,
-    ))
-    .unwrap();
+    let player =
+        construct(&owner, Construction::new(Box::new(ee_sim::world::Player::new()), NewKind::Human, true), sim_world);
     ({
         let world = &*sim_world;
         let p = world.player_by_handle(player).unwrap();

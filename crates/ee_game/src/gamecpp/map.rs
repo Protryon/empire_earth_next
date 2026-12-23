@@ -55,7 +55,7 @@ pub(crate) fn num_players(sim_world: &ee_sim::World) -> i64 {
 }
 
 /// `gWorld.mPlayers[gWorld.mCurrentPlayer]`.
-pub(crate) fn local_player(sim_world: &ee_sim::World) -> Option<ee_sim::ids::PlayerHandle> {
+pub(crate) fn local_player(sim_world: &ee_sim::World) -> Option<PlayerHandle> {
     super::records::PublishedWorld::from_world(sim_world).current()
 }
 
@@ -156,11 +156,7 @@ impl Sight {
     }
 }
 
-pub(crate) fn player_is_ally(
-    player: Option<ee_sim::ids::PlayerHandle>,
-    other: Option<ee_sim::ids::PlayerHandle>,
-    world: &ee_sim::World,
-) -> bool {
+pub(crate) fn player_is_ally(player: Option<PlayerHandle>, other: Option<PlayerHandle>, world: &ee_sim::World) -> bool {
     if player == other {
         return true;
     }

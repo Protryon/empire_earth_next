@@ -681,7 +681,7 @@ mod tests {
             assert_eq!(player_rts(pl, sim_world).mPlayerID, 3);
             // no player: None, not a dangling record
             assert_eq!(try_with_player(None, |p| p.rts.mPlayerID, sim_world), None);
-            assert_eq!(try_with_player_mut(PlayerHandle::fixture(pl.raw() + 8), |p| p.rts.mPlayerID, sim_world), None);
+            assert_eq!(try_with_player_mut(PlayerHandle::from_raw(pl.raw() + 8), |p| p.rts.mPlayerID, sim_world), None);
             // a second borrow nested inside a writer (e.g. a callback) panics instead of aliasing the `&mut Player`
         });
         let nested = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -936,8 +936,7 @@ mod tests {
 /// Remembered buildings can outlive the source unit. Their recorded frame
 /// and built state retain their meaning even after removal from the map.
 pub mod dop {
-    use super::P;
-    use ee_sim::ids::DoppelgangerId;
+    use ee_sim::ids::{DoppelgangerId, PlayerHandle};
     use ee_sim::units::obj_fields::DoppelgangerObj;
 
     #[derive(Clone, Copy)]

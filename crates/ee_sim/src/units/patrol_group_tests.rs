@@ -310,7 +310,7 @@ fn town_repair_adopts_the_first_free_matching_route_and_retains_it_once() {
     let mut pl = Box::new(crate::world::Player::new());
     let owner_handle = world.name_player(&mut pl);
     let town = world.towns_mut().alloc_town(owner_handle).1;
-    let other = world.towns_mut().alloc_town(pl).1;
+    let other = world.towns_mut().alloc_town(owner_handle).1;
     world.towns_mut().get_mut(town).unwrap().area.area.hull.push(EeHullPoint::new(3, 4));
     let mut u = Box::new(crate::world::Unit::new(true));
     u.rts.mTileX = 3;

@@ -129,8 +129,8 @@ pub(crate) fn wonder_countdowns(sim_world: &ee_sim::World) -> Vec<(i64, u32)> {
         ee_sim::units::game_over::wonder_countdowns(world, needed, time_ms)
             .into_iter()
             .filter_map(|(_, slot, seconds)| {
-                let player = crate::gamecpp::records::player_at(sim_world, slot as usize);
-                (player.is_some()).then_some((player, seconds))
+                let player = crate::gamecpp::records::player_at(sim_world, slot as usize)?;
+                Some((player.raw() as i64, seconds))
             })
             .collect()
     }
@@ -175,7 +175,7 @@ mod tests {
             let civ = &mut world.player_by_handle_mut(player).unwrap().civilization;
             assert!(budget.commit(civ, 1, 0));
         });
-        assert!(owner.update(|sim_world| replay(owner, player.raw_u64(), ReplayKind::Refresh, sim_world)));
+        assert!(owner.update(|sim_world| replay(owner, Some(player), ReplayKind::Refresh, sim_world)));
         owner.update(|world| {
             let civ = &mut world.player_by_handle_mut(player).unwrap().civilization;
             assert_eq!(civ.mPurchasedUpgrades.as_slice(), &[1]);

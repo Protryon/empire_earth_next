@@ -1115,7 +1115,7 @@ fn fill_ghost_records(
         let upgrade = obj.upgrade as P;
         let source = sim_world.upgrade(upgrade as u64).expect("ghost stats").links.mModel;
         record.unit.head.source = source;
-        let player_color = player_color(Some(g.mPlayer), sim_world);
+        let player_color = player_color(PlayerHandle::from_raw(g.mPlayer.raw()), sim_world);
         let mut t = obj.transformation;
         t.m[2][3] += 0.001;
         let unit_type = sim_world.unit_classes().by_handle(class).expect("ghost class").fields.mUnitType as i32 as i64;
@@ -1369,9 +1369,7 @@ pub fn fill_render_lists(
             if !sight.seen(tile, sim_world) && !free_camera {
                 for d in super::map::tile_doppelgangers(tile, sim_world) {
                     let image = dop::image(sim_world, d);
-                    if PlayerHandle::opt_raw(image.object.base.mPlayer.live()) != player
-                        || (image.live_foundation && image.owner != player)
-                    {
+                    if image.object.base.mPlayer.live() != player || (image.live_foundation && image.owner != player) {
                         continue;
                     }
                     let class = image.class.expect("live remembered unit");

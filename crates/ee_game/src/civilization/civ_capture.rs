@@ -154,7 +154,7 @@ mod tests {
     #[test]
     fn a_file_without_a_player_has_its_hook_record_only() {
         assert_eq!(
-            apply_file(&ee_sim::World::new(), b"x", 0, -2),
+            apply_file(&ee_sim::World::new(), b"x", None, -2),
             [1, 0, 0, 0, b'x', 0xff, 0xff, 0xff, 0xff, 0xfe, 0xff, 0xff, 0xff]
         );
     }

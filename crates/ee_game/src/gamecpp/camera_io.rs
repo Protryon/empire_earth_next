@@ -582,7 +582,7 @@ impl CameraHost for CameraIoHost<'_> {
     fn hidden(&mut self, id: u32, sim_world: &ee_sim::World) -> bool {
         let Some((unit, owner)) = self.read_active(
             id,
-            |world, unit| Some((unit.as_handle(), unit.rts.mPlayer.map_or(0, |pid| world.player_handle(pid)))),
+            |world, unit| Some((unit.as_handle(), unit.rts.mPlayer.and_then(|id| world.player_key(id)))),
             sim_world,
         ) else {
             return false;
