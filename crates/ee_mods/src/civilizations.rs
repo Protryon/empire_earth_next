@@ -1,5 +1,5 @@
-//! What scripts say of civilizations: `ee.trait`, `ee.civilization_tag`, `ee.civilization(file):tag(tag)` and
-//! `ee.add_civilization`. The simulation has no part in reading them: when every mod has run, `resolve` gives them in
+//! What scripts say of civilizations: `ee.trait`, `ee.civilization_tag`, `ee.civilization(file):tag(tag)`,
+//! `ee.add_civilization` and `ee.civ_builder`. The simulation has no part in reading them: when every mod has run, `resolve` gives them in
 //! the numbers the game holds (`ee_data::traits`).
 
 use crate::database::{Database, TECH_TREE, UNITS};
@@ -9,7 +9,9 @@ use crate::table::{ModTable, Serial, Value};
 use crate::things::{Arg, Done, Key, RowRef, Things, EPOCH_GIVEN};
 use crate::upgrade_line::{technology, BUTTONS};
 use ee_data::node::{Kind, Node};
-use ee_data::traits::{tag_key, CivilizationMods, DeclaredCivilization, Look, LookModel, Replacement, Trait};
+use ee_data::traits::{
+    tag_key, AddedCategory, AddedPower, CivilizationMods, DeclaredCivilization, Look, LookModel, Replacement, Trait,
+};
 use std::collections::BTreeMap;
 use std::fs;
 
@@ -19,6 +21,10 @@ const GRAPHICS: &str = "dbgraphics";
 /// How many letters a premade civilization's file name has at most.
 const LONGEST_FILE: usize = 99;
 const POWERS_LABEL: &str = "Special Powers";
+/// What a power of a mod's may cost, in the civilization builder's points.
+const COSTS: std::ops::RangeInclusive<f64> = 1.0..=100_000.0;
+/// The first level of the civilization builder's that a mod's power can have.
+const FIRST_LEVEL: i64 = 61;
 /// How many bits of an upgrade's number in a civilization file are its level's.
 const LEVEL_BITS: u32 = 6;
 
@@ -30,6 +36,27 @@ pub struct Declarations {
     civilizations: Vec<Civilization>,
     /// The premade civilizations scripts have a handle of, by their files' names.
     named: Vec<String>,
+    categories: Vec<DeclaredCategory>,
+}
+
+/// `ee.civ_builder.category(name)`
+#[derive(Clone, Debug)]
+struct DeclaredCategory {
+    /// The mod's id.
+    owner: String,
+    name: String,
+    /// The string that names it.
+    title: i64,
+}
+
+/// What makes a trait an upgrade of the civilization builder's.
+#[derive(Clone, Copy, Debug)]
+struct Power {
+    /// Its category's place among the declared.
+    category: usize,
+    cost: i64,
+    /// The string that names it.
+    title: i64,
 }
 
 #[derive(Clone, Debug)]
@@ -41,6 +68,7 @@ struct Declared {
     tags: Vec<String>,
     replacements: Vec<(RowRef, RowRef)>,
     looks: Vec<Drawn>,
+    power: Option<Power>,
 }
 
 #[derive(Clone, Debug)]
@@ -87,9 +115,34 @@ struct Upgrade {
 struct Category {
     /// Its place among the categories.
     place: usize,
-    /// Its row; None for the special powers', which civbuilder.yaml has.
-    row: Option<usize>,
+    of: CategoryOf,
 }
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum CategoryOf {
+    /// A row of dbcivilization.
+    Row(usize),
+    /// The special powers', which civbuilder.yaml has.
+    Powers,
+    /// A mod's, by its place among [`AddedCategories`].
+    Added(usize),
+}
+
+/// The mods' categories that have a power, with the ids of their powers' attributes, in the builder's order.
+#[derive(Clone, Debug, Default)]
+struct AddedCategories(Vec<MadeCategory>);
+
+#[derive(Clone, Debug)]
+struct MadeCategory {
+    name: String,
+    made: AddedCategory,
+    /// Each power's trait, by its place among the declared.
+    traits: Vec<usize>,
+}
+
+/// A handle of a mod's category.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BuilderCategory(pub usize);
 
 /// A handle of a trait that is a tag's own, by its place among the traits.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -258,6 +311,58 @@ impl Things {
     pub fn add_trait(&mut self, m: &Mod, name: &str, options: &Arg) -> Done<()> {
         let what = format!("ee.trait(\"{name}\")");
         simulation_only(m, &what)?;
+        let made = self.read_trait(m, name, options, &what, None)?;
+        self.declared.traits.push(made);
+        Ok(())
+    }
+
+    /// `ee.civ_builder.category("Elite Infantry")`: the mod's category of that name, made when there is none.
+    pub fn builder_category(&mut self, m: &Mod, name: &str) -> Done<BuilderCategory> {
+        let what = format!("ee.civ_builder.category(\"{name}\")");
+        simulation_only(m, &what)?;
+        let key = tag_key(name);
+        named_with_a_letter(&key, &what)?;
+        if let Some(at) = self.declared.categories.iter().position(|c| tag_key(&c.name) == key) {
+            let of = &self.declared.categories[at].owner;
+            let mine = *of == m.id;
+            return mine.then_some(BuilderCategory(at)).ok_or_else(|| format!("{what}: the mod {of} has it"));
+        }
+        let t = self.db.open(CATEGORIES)?;
+        let mut names = (0..t.rows.len()).filter(|&i| t.number(i, "mIndex") > 0).map(|i| t.row_name(i));
+        if tag_key(POWERS_LABEL) == key || names.any(|name| tag_key(&name) == key) {
+            return Err(format!("{what}: the game has a category of that name"));
+        }
+        let id = builder_id(&m.id, name);
+        if self.declared.categories.iter().any(|c| builder_id(&c.owner, &c.name) == id) {
+            return Err(format!("{what}: another category has the id {id}, which a civilization's file would give it"));
+        }
+        let title = self.builder_text(&format!("civ_category_{key}"), name, &what)?;
+        self.declared.categories.push(DeclaredCategory { owner: m.id.clone(), name: name.to_string(), title });
+        Ok(BuilderCategory(self.declared.categories.len() - 1))
+    }
+
+    /// `category:power("British Infantry", { cost = 4, replace_unit = ..., look_of = ... })`: an upgrade of the
+    /// category, which gives the trait of its name.
+    pub fn builder_power(&mut self, m: &Mod, at: BuilderCategory, name: &str, options: &Arg) -> Done<()> {
+        let what = format!("category:power(\"{name}\")");
+        named_with_a_letter(&tag_key(name), &what)?;
+        let id = builder_id(&m.id, name);
+        if self.declared.traits.iter().any(|t| t.power.is_some() && builder_id(&t.owner, &t.name) == id) {
+            return Err(format!("{what}: another power has the id {id}, which a civilization's file would give it"));
+        }
+        let title = self.builder_text(&format!("civ_power_{}", tag_key(name)), name, &what)?;
+        let made = self.read_trait(m, name, options, &what, Some(Power { category: at.0, cost: 0, title }))?;
+        self.declared.traits.push(made);
+        Ok(())
+    }
+
+    /// The string of a name in the builder: a mod's text of that key, else the name.
+    fn builder_text(&mut self, key: &str, name: &str, what: &str) -> Done<i64> {
+        let id = self.strings.find(key).or_else(|| self.strings.set(key, name, false));
+        id.ok_or_else(|| format!("{what}: no number is left for the new string \"{key}\""))
+    }
+
+    fn read_trait(&mut self, m: &Mod, name: &str, options: &Arg, what: &str, power: Option<Power>) -> Done<Declared> {
         let same = |t: &Declared| t.owner == m.id && tag_key(&t.name) == tag_key(name);
         if self.declared.traits.iter().any(same) {
             return Err(format!("{what}: the mod declares a trait of that name already"));
@@ -269,20 +374,28 @@ impl Things {
             tags: Vec::new(),
             replacements: Vec::new(),
             looks: Vec::new(),
+            power,
         };
         for (key, value) in table(options, &format!("{what}: what the trait does"))? {
             let Key::Name(key) = key else { return Err(format!("{what}: an entry is name = value")) };
             match key.as_str() {
-                "tags" => {
+                "cost" if power.is_some() => {
+                    let cost = if let Arg::Number(n) = value { *n } else { 0.0 };
+                    if !COSTS.contains(&cost) || cost.fract() != 0.0 {
+                        return Err(format!("{what}: cost is a whole number of points, 1 to 100000"));
+                    }
+                    made.power.as_mut().expect("a power").cost = cost as i64;
+                }
+                "tags" if power.is_none() => {
                     table(value, &format!("{what}: tags"))?;
-                    made.tags = places(value).into_iter().map(|v| tag(v, &what)).collect::<Done<_>>()?;
+                    made.tags = places(value).into_iter().map(|v| tag(v, what)).collect::<Done<_>>()?;
                 }
                 "replace_unit" => {
                     for pair in one_or_more(value) {
                         let [old, new] = places(pair)[..] else {
                             return Err(format!("{what}: replace_unit is {{ the old unit, the new one }}, or a list"));
                         };
-                        self.replace(&mut made, old, new, &what)?;
+                        self.replace(&mut made, old, new, what)?;
                     }
                 }
                 "look_of" => {
@@ -292,14 +405,19 @@ impl Things {
                                 "{what}: look_of is {{ a unit, its look, from = epoch }}, or a list of such"
                             ));
                         };
-                        self.look(&mut made, unit, model, look, &what)?;
+                        self.look(&mut made, unit, model, look, what)?;
                     }
+                }
+                _ if power.is_some() => {
+                    return Err(format!("{what}: a power has no {key} (cost, replace_unit, look_of)"));
                 }
                 _ => return Err(format!("{what}: a trait has no {key} (tags, replace_unit, look_of)")),
             }
         }
-        self.declared.traits.push(made);
-        Ok(())
+        if made.power.is_some_and(|p| p.cost == 0) {
+            return Err(format!("{what}: a power has a cost"));
+        }
+        Ok(made)
     }
 
     /// `ee.civilization_tag("great_britain")`: the trait that every civilization with the tag has.
@@ -318,6 +436,7 @@ impl Things {
             tags: vec![key],
             replacements: Vec::new(),
             looks: Vec::new(),
+            power: None,
         });
         Ok(TagTrait(self.declared.traits.len() - 1))
     }
@@ -423,11 +542,12 @@ impl Things {
     /// which the game knows a premade civilization -> each one's upgrades, for `resolve`.
     pub fn resolve_civilizations(&mut self, log: &mut Vec<String>) -> Done<Resolved> {
         let shown = self.show_traits()?;
+        let added = self.make_categories()?;
         let civilizations = self.declared.civilizations.clone();
         if civilizations.is_empty() {
-            return Ok(Resolved { shown, ..Resolved::default() });
+            return Ok(Resolved { added, shown, ..Resolved::default() });
         }
-        let rules = self.db.civilization_rules()?;
+        let rules = self.db.civilization_rules(added)?;
         let mut resolved = Vec::new();
         for c in civilizations {
             let categories = self.db.open(CATEGORIES)?;
@@ -439,8 +559,13 @@ impl Things {
                 Upgrades::Named(pairs) => {
                     for (category, level) in pairs {
                         let id = self.strings.find(level);
-                        let found = rules.category(categories, |t, row| {
-                            row.map_or(POWERS_LABEL.to_string(), |row| t.row_name(row)).eq_ignore_ascii_case(category)
+                        let found = rules.category(categories, |t, of| {
+                            let name = match of {
+                                CategoryOf::Row(row) => t.row_name(row),
+                                CategoryOf::Powers => POWERS_LABEL.to_string(),
+                                CategoryOf::Added(at) => rules.added.0[at].name.clone(),
+                            };
+                            tag_key(&name) == tag_key(category)
                         });
                         let found = found
                             .zip(id)
@@ -454,9 +579,13 @@ impl Things {
                 Upgrades::Keyed(keys) => {
                     for key in keys {
                         let (category, attribute) = key.split_once('.').unwrap_or((key, ""));
-                        let found = rules.category(categories, |t, row| {
-                            row.map_or(Some(rules.powers_id.as_bytes()), |row| t.rows[row].id.as_deref())
-                                == Some(category.as_bytes())
+                        let found = rules.category(categories, |t, of| {
+                            let id = match of {
+                                CategoryOf::Row(row) => t.rows[row].id.as_deref(),
+                                CategoryOf::Powers => Some(rules.powers_id.as_bytes()),
+                                CategoryOf::Added(at) => Some(rules.added.0[at].made.id.as_bytes()),
+                            };
+                            id == Some(category.as_bytes())
                         });
                         let found = found.and_then(|c| rules.upgrade(categories, c, |a| a.id == attribute));
                         match found {
@@ -469,7 +598,9 @@ impl Things {
                     for number in numbers {
                         let place = (number >> LEVEL_BITS) as usize;
                         let level = i64::from(number & ((1 << LEVEL_BITS) - 1));
-                        let category = rules.categories(categories).into_iter().find(|c| c.place == place);
+                        // (such a file has no mod's upgrade)
+                        let own = |c: &Category| c.place == place && !matches!(c.of, CategoryOf::Added(_));
+                        let category = rules.categories(categories).into_iter().find(own);
                         let found = category.and_then(|c| rules.upgrade(categories, c, |a| a.level == level));
                         match found {
                             Some(upgrade) => upgrades.push(upgrade),
@@ -484,7 +615,39 @@ impl Things {
             }
             resolved.push((c, upgrades));
         }
-        Ok(Resolved { civilizations: resolved, powers_id: rules.powers_id, shown })
+        Ok(Resolved { civilizations: resolved, powers_id: rules.powers_id, added: rules.added, shown })
+    }
+
+    /// Gives the mods' powers their places in the civilization builder: each is an attribute of its own in
+    /// civbuilder.yaml that raises nothing, at a level that no other has.
+    fn make_categories(&mut self) -> Done<AddedCategories> {
+        let (categories, traits) = (self.declared.categories.clone(), self.declared.traits.clone());
+        let mut added = AddedCategories::default();
+        for (at, category) in categories.iter().enumerate() {
+            let rules = self.db.civilization_rules(added.clone())?;
+            let mut level = rules.attributes.iter().map(|a| a.level + 1).max().unwrap_or(0).max(FIRST_LEVEL);
+            let mut made = MadeCategory {
+                name: category.name.clone(),
+                made: AddedCategory {
+                    id: builder_id(&category.owner, &category.name),
+                    name: category.title as i32,
+                    powers: Vec::new(),
+                },
+                traits: Vec::new(),
+            };
+            for (place, declared) in traits.iter().enumerate() {
+                let Some(power) = declared.power.filter(|p| p.category == at) else { continue };
+                let id = builder_id(&declared.owner, &declared.name);
+                self.db.add_attribute(&id, level, power.title)?;
+                made.made.powers.push(AddedPower { id, level: level as i32, cost: power.cost as i32 });
+                made.traits.push(place);
+                level += 1;
+            }
+            if !made.traits.is_empty() {
+                added.0.push(made);
+            }
+        }
+        Ok(added)
     }
 
     /// The buttons and the names that the traits' units need in the game -> for each trait, those of its replacements
@@ -548,6 +711,7 @@ impl Things {
 pub struct Resolved {
     civilizations: Vec<(Civilization, Vec<Upgrade>)>,
     powers_id: String,
+    added: AddedCategories,
     shown: Vec<Shown>,
 }
 
@@ -579,9 +743,10 @@ pub fn resolve(
         log.push(format!("{}: its trait \"{}\": {what} is not there any more, left out", of.owner, of.name));
     };
     let mut traits = Vec::new();
-    for (t, shown) in declared.traits.iter().zip(&civilizations.shown) {
-        let mut made =
-            Trait { name: format!("{}/{}", t.owner, tag_key(&t.name)), tags: t.tags.clone(), ..Trait::default() };
+    for (place, (t, shown)) in declared.traits.iter().zip(&civilizations.shown).enumerate() {
+        let level = civilizations.added.level_of(place);
+        let name = format!("{}/{}", t.owner, tag_key(&t.name));
+        let mut made = Trait { name, tags: t.tags.clone(), level, ..Trait::default() };
         for ((old, new), (button, name)) in t.replacements.iter().zip(&shown.replacements) {
             match unit(*old).zip(unit(*new)) {
                 Some((old, new)) => made.replacements.push(Replacement {
@@ -621,11 +786,15 @@ pub fn resolve(
         }
         traits.push(made);
     }
-    let powers_id = civilizations.powers_id;
-    let added = civilizations.civilizations.into_iter().map(|(c, upgrades)| {
-        let id = |category: Category| {
-            let row = category.row.and_then(|row| db.tables.get(CATEGORIES)?.rows[row].id.as_deref());
-            row.map_or_else(|| powers_id.clone(), |id| String::from_utf8_lossy(id).into_owned())
+    let Resolved { powers_id, added: AddedCategories(categories), civilizations, .. } = civilizations;
+    let added = civilizations.into_iter().map(|(c, upgrades)| {
+        let id = |category: Category| match category.of {
+            CategoryOf::Row(row) => {
+                let id = db.tables.get(CATEGORIES).and_then(|t| t.rows[row].id.as_deref());
+                String::from_utf8_lossy(id.unwrap_or_default()).into_owned()
+            }
+            CategoryOf::Powers => powers_id.clone(),
+            CategoryOf::Added(at) => categories[at].made.id.clone(),
         };
         let keys = upgrades.iter().map(|u| format!("  - {}.{}\n", id(u.category), u.attribute));
         let name = c.file.replace('"', "");
@@ -638,13 +807,19 @@ pub fn resolve(
         }
     });
     let declared_civilizations = added.collect();
-    CivilizationMods { traits, tags: declared.tags.clone(), declared: declared_civilizations, premades: Vec::new() }
+    CivilizationMods {
+        traits,
+        tags: declared.tags.clone(),
+        declared: declared_civilizations,
+        premades: Vec::new(),
+        categories: categories.into_iter().map(|c| c.made).collect(),
+    }
 }
 
 /// The sum by which the game knows a premade civilization's file: its upgrades' count and numbers and its letters.
 fn checksum(file: &str, upgrades: &[Upgrade]) -> i64 {
     let letters: i64 = file.chars().map(|c| i64::from(c.to_string().as_bytes()[0] as i8)).sum();
-    let number = |u: &Upgrade| ((u.category.place as i64) << LEVEL_BITS) + u.level;
+    let number = |u: &Upgrade| ((u.category.place as i64) << LEVEL_BITS) | (u.level & ((1 << LEVEL_BITS) - 1));
     upgrades.len() as i64 + letters + upgrades.iter().map(number).sum::<i64>()
 }
 
@@ -677,15 +852,37 @@ struct Attribute {
 }
 
 /// What civbuilder.yaml says of the upgrades: the levels' names, and the category of the special powers.
-pub struct CivilizationRules {
+struct CivilizationRules {
     attributes: Vec<Attribute>,
     powers_id: String,
+    added: AddedCategories,
+}
+
+impl AddedCategories {
+    /// The level that gives the trait at that place among the declared.
+    fn level_of(&self, place: usize) -> Option<i32> {
+        let of = |c: &MadeCategory| Some(c.made.powers[c.traits.iter().position(|&at| at == place)?].level);
+        self.0.iter().find_map(of)
+    }
+}
+
+fn named_with_a_letter(key: &str, what: &str) -> Done<()> {
+    let is_name = key.bytes().any(|c| c.is_ascii_alphanumeric()) && !key.contains('/');
+    is_name.then_some(()).ok_or_else(|| format!("{what}: a name has a letter or a digit, and no \"/\""))
+}
+
+/// The id of a mod's category, or of a power of it, among the game's own ids.
+fn builder_id(owner: &str, name: &str) -> String {
+    let letter = |c: u8| match c {
+        b'a'..=b'z' | b'0'..=b'9' | b'_' => (c as char).to_string(),
+        _ => format!("{c:02x}"),
+    };
+    format!("mod_{}", tag_key(&format!("{owner}_{name}")).bytes().map(letter).collect::<String>())
 }
 
 impl Database {
-    fn civilization_rules(&mut self) -> Done<CivilizationRules> {
-        let doc = self.document("civbuilder")?;
-        let doc = doc.as_ref().ok_or("civbuilder.yaml is not there")?;
+    fn civilization_rules(&mut self, added: AddedCategories) -> Done<CivilizationRules> {
+        let doc = &self.rules("civbuilder")?.node;
         let text = |n: &Node, key: &str| n.find(key.as_bytes()).map(|v| String::from_utf8_lossy(&v.text).into_owned());
         let number = |n: &Node, key: &str| text(n, key).and_then(|t| t.trim().parse().ok()).unwrap_or(0);
         let is_power = |a: &Node| {
@@ -700,27 +897,33 @@ impl Database {
         };
         let attributes = doc.find(b"attributes").map_or(&[][..], |l| &l.items).iter().map(attribute).collect();
         let powers = doc.find(b"powers_category").and_then(|p| text(p, "id"));
-        Ok(CivilizationRules { attributes, powers_id: powers.unwrap_or_else(|| "special_powers".to_string()) })
+        let powers_id = powers.unwrap_or_else(|| "special_powers".to_string());
+        Ok(CivilizationRules { attributes, powers_id, added })
     }
 }
 
 impl CivilizationRules {
-    /// The categories as the game numbers them: those with an index, then the special powers'.
+    /// The categories as the game numbers them: those with an index, then the special powers', then the mods'.
     fn categories(&self, t: &ModTable) -> Vec<Category> {
-        let rows = (0..t.rows.len()).filter(|&i| t.number(i, "mIndex") > 0).map(Some);
-        rows.chain([None]).enumerate().map(|(place, row)| Category { place, row }).collect()
+        let rows = (0..t.rows.len()).filter(|&i| t.number(i, "mIndex") > 0).map(CategoryOf::Row);
+        let added = (0..self.added.0.len()).map(CategoryOf::Added);
+        let all = rows.chain([CategoryOf::Powers]).chain(added);
+        all.enumerate().map(|(place, of)| Category { place, of }).collect()
     }
 
-    fn category(&self, t: &ModTable, is: impl Fn(&ModTable, Option<usize>) -> bool) -> Option<Category> {
-        self.categories(t).into_iter().find(|c| is(t, c.row))
+    fn category(&self, t: &ModTable, is: impl Fn(&ModTable, CategoryOf) -> bool) -> Option<Category> {
+        self.categories(t).into_iter().find(|c| is(t, c.of))
     }
 
     /// The category's level that `is` tells, when the category has it.
     fn upgrade(&self, t: &ModTable, category: Category, is: impl Fn(&Attribute) -> bool) -> Option<Upgrade> {
         let levels = t.find_name("mLevels").map(|(at, _)| at)?;
-        let has = |a: &&Attribute| match category.row {
-            Some(row) => matches!(t.get(row, levels, 2 * (a.level - 1) as usize), Ok(Value::Number(v)) if v != 0.0),
-            None => a.is_power,
+        let has = |a: &&Attribute| match category.of {
+            CategoryOf::Row(row) => {
+                matches!(t.get(row, levels, 2 * (a.level - 1) as usize), Ok(Value::Number(v)) if v != 0.0)
+            }
+            CategoryOf::Powers => a.is_power,
+            CategoryOf::Added(at) => self.added.0[at].made.powers.iter().any(|p| p.id == a.id),
         };
         let found = self.attributes.iter().filter(|a| a.level > 0 && is(a)).find(has)?;
         Some(Upgrade { category, attribute: found.id.clone(), level: found.level })

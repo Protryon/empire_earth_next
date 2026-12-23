@@ -161,6 +161,24 @@ ee.civilization_tag("japan"):replace_unit("Inf07 - Arquebus", "x07 Ashikagu Arqu
 - Computer players see the new unit where the old one was, made by the old one's technology
   (`World::technology_of`). A script that names the old unit does not find it.
 
+### The civilization builder
+
+```lua
+local elite = ee.civ_builder.category("Elite Units")         -- the mod's own; made when it is first named
+elite:power("Royal Guard", { cost = 6, replace_unit = { "Inf04 - Short Sword", "x04 Royal Guard" } })
+elite:power("Asian Houses", { cost = 5, look_of = { "b  House", "x House - Asian" } })
+```
+
+- A category has its place among the game's by the alphabet. Each power is an upgrade with a price in the builder's points,
+  bought once. It gives what a trait does (`replace_unit`, `look_of`) and raises nothing.
+- Its name is shown as it is written, or as the text `civ_power_<name>` (`civ_category_<name>` for the category) of the
+  mod's `Strings` in the player's language.
+- `ee.add_civilization` names a power like any upgrade, `{ "Elite Units", "civ_power_royal_guard" }`, and its
+  `computers` lets computer players have that civilization.
+- A saved civilization holds a power by the mod's id and its name (`mod_my_mod_elite_units.mod_my_mod_royal_guard`). A
+  game without the mod refuses the file.
+- A category that the game or another mod has is an error.
+
 In the code: `ee_mods::civilizations` reads the declarations (`ee_data::traits`), and `ee_sim::tech::traits` applies
 them, through the event engine of the game's own technologies.
 
@@ -215,6 +233,8 @@ end)
 | `can_afford` | player, technology, unit class, scale, count, one resource, yes/no |
 | `age_gate` | player, technology, whether its epoch keeps it back |
 | `command_marker` | unit, command, whether the marker is shown |
+| `can_buy_civ_attribute` | player, category (its number among the `civ_attribute` rows with an index above 0), yes/no |
+| `unit_limit_step` | a unit limit in the set-up screens' list, the step to the next |
 
 - A unit is its number, the same in a save and on every machine. A player is its number too; `ee.player(n)` is what a
   script reads and changes: `civilization`, `premade`, `tags`, `computer`, `epoch`, and the functions `researched`,
@@ -227,6 +247,10 @@ end)
 - `tech_cost`, `can_afford`, `can_convert` and `age_gate` are asked by the interface as well, so their handlers may not
   change anything. An attempt is an error in `mods.log`; so is any other mistake in a handler, once for each. The game
   goes on without that handler's answer.
+- `can_buy_civ_attribute` is asked for each upgrade as a player gets a civilization, and for what a unit's adaptation
+  takes from another. A no passes that upgrade over, unpaid. The builder's screen does not ask it.
+- `unit_limit_step` is asked at the set-up screens, where no game runs: `ee.player` and the properties are errors there.
+  A step below 1 is refused.
 - In Lua, `^` and `/` give fractions: use `//` for a whole number.
 - Two things differ between machines, and nothing stops a script from using them: the text of a table or a function
   (`tostring({})`), and the order of `pairs` over a table whose keys are tables or functions. Use names or numbers as

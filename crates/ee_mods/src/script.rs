@@ -8,7 +8,7 @@
 //! operation therefore runs to its end in `Op::run` over owned values, and only its result, copied into the state's
 //! arena, crosses back (`answer`).
 
-use crate::civilizations::{Premade, TagTrait};
+use crate::civilizations::{BuilderCategory, Premade, TagTrait};
 use crate::game::{Game, PlayerNumber};
 use crate::handlers::{CommandHandler, Handler, Kept};
 use crate::kinds::{KindId, KINDS};
@@ -45,7 +45,6 @@ const MAIN_SCRIPT: &str = "main.lua";
 /// What OpenEE64 has in `ee` and this game has not.
 const NOT_YET: &[&str] = &[
     "camera_shape",
-    "civ_builder",
     "editor_actions",
     "machine",
     "map_size",
@@ -84,7 +83,7 @@ pub struct Session {
     rule_paths: Vec<RulePath>,
     instructions: u64,
     /// Whose handler runs; None while the scripts first run.
-    cause: Option<Cause>,
+    pub cause: Option<Cause>,
 }
 
 /// A mod's Lua files, by its folder: the text by the name in lower case, and the names of those that run without a
@@ -211,6 +210,8 @@ pub(crate) enum Handle {
     List(RowRef, FieldId),
     Civilization(Premade),
     CivilizationTag(TagTrait),
+    /// `ee.civ_builder.category(name)`
+    BuilderCategory(BuilderCategory),
     /// `ee.player(n)`
     Player(PlayerNumber),
     /// `ee.properties.unit`
@@ -235,6 +236,7 @@ impl Handle {
             Handle::Properties(of) => [7 | (of as u64) << 8, 0],
             Handle::PropertyOwner(of, owner) => [8 | (of as u64) << 8, owner as u64],
             Handle::Rule(at) => [9, at as u64],
+            Handle::BuilderCategory(BuilderCategory(at)) => [10, at as u64],
         }
     }
 
@@ -252,6 +254,7 @@ impl Handle {
             6 => Handle::Player(PlayerNumber(b as u32)),
             7 => Handle::Properties(of),
             9 => Handle::Rule(b as usize),
+            10 => Handle::BuilderCategory(BuilderCategory(b as usize)),
             _ => Handle::PropertyOwner(of, b as i64),
         }
     }
@@ -269,6 +272,7 @@ impl Handle {
             Handle::Properties(_) => c"ee.properties",
             Handle::PropertyOwner(..) => c"ee.property_owner",
             Handle::Rule(_) => c"ee.rule",
+            Handle::BuilderCategory(_) => c"ee.builder_category",
         }
     }
 }
@@ -755,6 +759,20 @@ ops! {
         let done = s.things.tag_look(tag, a.value(1), a.value(2), a.value(3));
         done.map(|()| Out::Handle(Handle::CivilizationTag(tag)))
     }
+    /// `ee.civ_builder.category("Elite Infantry")`
+    CivBuilderCategory(s, a) {
+        let (name, m) = (a.text(0, "a category's name")?, s.running().clone());
+        s.things.builder_category(&m, &name).map(|c| Out::Handle(Handle::BuilderCategory(c)))
+    }
+    /// `category:power("British Infantry", { cost = 4, replace_unit = { "Grenadier", "British Infantry" } })`
+    BuilderPower(s, a) {
+        let Some(Handle::BuilderCategory(category)) = a.handle(0) else {
+            return Err("a category's function is called on it with a colon, as category:power(name, what)".to_string());
+        };
+        let (name, m) = (a.text(1, "a power's name")?, s.running().clone());
+        let made = s.things.builder_power(&m, category, &name, a.value(2));
+        made.map(|()| Out::Handle(Handle::BuilderCategory(category)))
+    }
     Trait(s, a) {
         let name = a.text(0, "a trait's name")?;
         let m = s.running().clone();
@@ -1004,7 +1022,7 @@ fn set_up(l: Context<'_>) {
     }
     let call = c"__call";
     let (get, set) = (c"__index", c"__newindex");
-    let metatables: [(&CStr, &[(&CStr, Function)]); 10] = [
+    let metatables: [(&CStr, &[(&CStr, Function)]); 11] = [
         (c"ee.kind", &[(call, function::<KindCall>()), (get, Function::new::<KindGet>())]),
         (
             c"ee.unmade",
@@ -1033,6 +1051,7 @@ fn set_up(l: Context<'_>) {
             c"ee.civilization_tag",
             &[(c"replace_unit", function::<TagReplaceUnit>()), (c"look_of", function::<TagLookOf>())],
         ),
+        (c"ee.builder_category", &[(c"power", function::<BuilderPower>())]),
         (c"ee.player", &[(get, ops::PLAYER_GET)]),
         (c"ee.properties", &[(call, ops::DECLARE), (get, ops::PROPERTIES_GET), (set, ops::PROPERTIES_SET)]),
         (c"ee.property_owner", &[(get, ops::PROPERTY_GET), (set, ops::PROPERTY_SET)]),
@@ -1043,7 +1062,7 @@ fn set_up(l: Context<'_>) {
             set_function(l, key, *f);
         }
         // (a handle whose functions are its metatable's own)
-        if matches!(name.to_bytes(), b"ee.civilization" | b"ee.civilization_tag") {
+        if matches!(name.to_bytes(), b"ee.civilization" | b"ee.civilization_tag" | b"ee.builder_category") {
             l.push_value(-1);
             l.set_field(-2, get);
         }
@@ -1118,6 +1137,9 @@ fn set_up(l: Context<'_>) {
     l.new_table();
     set_function(l, c"active", function::<ModsActive>());
     l.set_field(-2, c"mods");
+    l.new_table();
+    set_function(l, c"category", function::<CivBuilderCategory>());
+    l.set_field(-2, c"civ_builder");
     l.new_table();
     set_function(l, c"add", function::<EpochAdd>());
     l.new_table();
@@ -1324,7 +1346,9 @@ pub(crate) struct Call<'a> {
     pub values: &'a [CommandValue],
     /// A question's answer so far.
     pub answer: Option<ScriptValue>,
-    pub game: GameCall<'a>,
+    pub cause: Cause,
+    /// None in the menus.
+    pub game: Option<GameCall<'a>>,
 }
 
 /// Calls a handler -> a question's answer, as it was when the handler gave none.
@@ -1343,7 +1367,7 @@ pub(crate) fn call(kept: &Kept, session: &RefCell<Session>, call: &Call<'_>) -> 
         let mut s = session.borrow_mut();
         let instructions = if s.cause.is_none() { 0 } else { s.instructions };
         s.instructions = instructions;
-        (std::mem::replace(&mut s.current, kept.of), s.cause.replace(call.game.cause))
+        (std::mem::replace(&mut s.current, kept.of), s.cause.replace(call.cause))
     };
     l.set_hook(Some(Hook::new::<Budget>()), LUA_MASKCOUNT, HOOK_STEP);
     l.raw_geti(LUA_REGISTRYINDEX, i64::from(call.function));
@@ -1351,7 +1375,7 @@ pub(crate) fn call(kept: &Kept, session: &RefCell<Session>, call: &Call<'_>) -> 
     let count = given.clone().count() + call.values.len();
     given.for_each(|value| push_value(l, value));
     call.values.iter().for_each(|value| push_command_value(l, value));
-    let job = Job { session, game: Some(call.game) };
+    let job = Job { session, game: call.game };
     let done = protected(&vm, &job, count as i32, i32::from(call.answer.is_some()));
     let done = done.and_then(|()| match call.answer {
         Some(answer) if l.type_of(-1) != LUA_TNIL => {

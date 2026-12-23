@@ -223,7 +223,9 @@ pub fn prepare_local_ai(
         let grant = GrantRules { can_buy: true, allow_custom: custom, local: Some(id) };
         choice.accept(owner, id, grant, world).ok_or("local civilization already chosen")?.finish(world);
         let actual = &world.player_by_handle(player).ok_or("missing local player")?.civilization;
-        if actual.mPurchasedUpgrades.as_slice() != choice.upgrades {
+        // (a mod's handler may have refused one)
+        let asked = world.hears(ee_data::mod_events::SimEvent::CanBuyCivAttribute);
+        if !asked && actual.mPurchasedUpgrades.as_slice() != choice.upgrades {
             return Err("local civilization purchases did not match the requested upgrades".into());
         }
         description.push_str(&format!(

@@ -2078,6 +2078,12 @@ pub mod game {
                 if let Some(ready) = ready {
                     ready.apply_effects(self.owner, sim_world);
                 }
+                // (one of a mod's gives a trait)
+                if let Some(player) = grant.player.filter(|_| purchased) {
+                    if !sim_world.data().civilizations.categories.is_empty() {
+                        crate::tech::traits::apply(self.owner, player, true, sim_world);
+                    }
+                }
                 resumed = Some((acquired, purchased));
             }
         }

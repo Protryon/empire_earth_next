@@ -68,6 +68,10 @@ pub enum SimEvent {
     AgeGate,
     /// (unit, command, shown) -> shown
     CommandMarker,
+    /// (player, the upgrade's category, true) -> whether the player may have it
+    CanBuyCivAttribute,
+    /// (limit, step) -> step: before any game, as the set-up screens' list of unit limits is made
+    UnitLimitStep,
 }
 
 /// A value that crosses between the game and a script.
@@ -81,7 +85,7 @@ pub enum ScriptValue {
 }
 
 impl SimEvent {
-    pub const ALL: [SimEvent; 31] = [
+    pub const ALL: [SimEvent; 33] = [
         SimEvent::UnitPlaced,
         SimEvent::UnitCompleted,
         SimEvent::UnitRemoved,
@@ -113,6 +117,8 @@ impl SimEvent {
         SimEvent::CanConvert,
         SimEvent::AgeGate,
         SimEvent::CommandMarker,
+        SimEvent::CanBuyCivAttribute,
+        SimEvent::UnitLimitStep,
     ];
 
     pub fn name(self) -> &'static str {
@@ -148,6 +154,8 @@ impl SimEvent {
             SimEvent::CanConvert => "can_convert",
             SimEvent::AgeGate => "age_gate",
             SimEvent::CommandMarker => "command_marker",
+            SimEvent::CanBuyCivAttribute => "can_buy_civ_attribute",
+            SimEvent::UnitLimitStep => "unit_limit_step",
         }
     }
 
@@ -169,16 +177,16 @@ impl SimEvent {
 
 /// The events that some handler hears: one test at each place that announces one.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct EventSet(u32);
+pub struct EventSet(u64);
 
 impl EventSet {
     pub fn insert(&mut self, event: SimEvent) {
-        self.0 |= 1 << event as u8;
+        self.0 |= 1 << event as u32;
     }
 
     #[inline]
     pub fn has(self, event: SimEvent) -> bool {
-        self.0 & 1 << event as u8 != 0
+        self.0 & 1 << event as u32 != 0
     }
 
     pub fn is_empty(self) -> bool {
@@ -246,7 +254,7 @@ mod tests {
             set.insert(event);
             assert!(set.has(event) && (!event.interface_asks() || event.is_question()));
         }
-        assert_eq!(SimEvent::ALL.iter().filter(|e| e.is_question()).count(), 8);
+        assert_eq!(SimEvent::ALL.iter().filter(|e| e.is_question()).count(), 10);
         assert_eq!(SimEvent::find("can_gather"), None);
     }
 }

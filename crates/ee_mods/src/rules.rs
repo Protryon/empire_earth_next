@@ -425,6 +425,18 @@ impl Database {
         Ok(self.rules.get_mut(name).expect("just read"))
     }
 
+    /// Adds an attribute that raises nothing to civbuilder.yaml: a mod's power (`civilizations`).
+    pub fn add_attribute(&mut self, id: &str, level: i64, name: i64) -> Result<(), String> {
+        let mut node = self.rules("civbuilder")?.node.clone();
+        let mut entry = Node::collection(Kind::Map, 0);
+        for (key, value) in [("id", id.to_string()), ("level", level.to_string()), ("name", name.to_string())] {
+            set_key(&mut entry, key.as_bytes(), Node::scalar(value, false, 0));
+        }
+        let at = node.keys.iter().position(|k| k.as_ref() == b"attributes");
+        node.items[at.ok_or("civbuilder.yaml has no attributes")?].items.push(entry);
+        self.set_rules("civbuilder", node)
+    }
+
     /// Takes a changed document, if the game can read it.
     fn set_rules(&mut self, name: &'static str, node: Node) -> Result<(), String> {
         let tables: BTreeSet<_> = REFERENCES.iter().filter(|r| r.0 == name).map(|r| r.2).collect();

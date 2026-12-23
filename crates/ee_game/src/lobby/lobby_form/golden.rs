@@ -323,9 +323,8 @@ impl World {
     }
     fn rule(&self, which: u32, arg: u32) -> u32 {
         match which {
-            EE_SCREENS_LE_RULE_UNIT_MINIMUM => 50,
-            EE_SCREENS_LE_RULE_UNIT_MAXIMUM => 300,
-            EE_SCREENS_LE_RULE_UNIT_STEP => 50,
+            EE_SCREENS_LE_RULE_UNIT_LIMITS => 6,
+            EE_SCREENS_LE_RULE_UNIT_LIMIT => 50 * (arg + 1),
             EE_SCREENS_LE_RULE_WONDERS_MAXIMUM => 3,
             EE_SCREENS_LE_RULE_MAP_SIZES => 5,
             EE_SCREENS_LE_RULE_MAP_SIZE_NAME => 700 + arg,

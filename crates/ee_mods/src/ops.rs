@@ -31,7 +31,6 @@ pub const PROPERTY_SET: Function = Function::new::<SetProperty>();
 const NOT_YET: &[&str] = &[
     "camera_follow_ends",
     "camera_pitch",
-    "can_buy_civ_attribute",
     "can_gather",
     "command_buttons",
     "editor_action",
@@ -59,7 +58,6 @@ const NOT_YET: &[&str] = &[
     "production_number",
     "selection_card",
     "selection_card_number",
-    "unit_limit_step",
     "unit_opacity",
 ];
 
@@ -185,8 +183,11 @@ macro_rules! game_ops {
 
 impl<'a> Job<'a> {
     fn in_game(&self, what: &str) -> Done<GameCall<'a>> {
-        self.game.ok_or_else(|| {
-            format!("{what} while the mod's scripts first run: it is a running game's, for the handler of an event")
+        self.game.ok_or_else(|| match self.session.borrow().cause {
+            Some(cause) => format!("{what}: no game runs when {} is asked", cause.name()),
+            None => {
+                format!("{what} while the mod's scripts first run: it is a running game's, for the handler of an event")
+            }
         })
     }
 

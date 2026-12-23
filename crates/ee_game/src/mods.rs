@@ -78,6 +78,20 @@ pub fn table(name: &str) -> Option<Vec<u8>> {
     active().texts.get(name).cloned()
 }
 
+/// The unit limits that the set-up screens list: gameoptions.yaml's, in the steps that the mods' handlers of
+/// unit_limit_step answer. They are asked once in a run of the game.
+#[cfg(not(test))]
+pub(crate) fn unit_limits() -> &'static [u32] {
+    static LIMITS: OnceLock<Vec<u32>> = OnceLock::new();
+    LIMITS.get_or_init(|| {
+        use crate::gamecpp::options::rule_long;
+        let rules = &crate::gamecpp::database::data().rules.game_options;
+        let (least, most) = (rule_long(&rules.unit_limit_minimum), rule_long(&rules.unit_limit_maximum));
+        let step = u32::try_from(rules.unit_limit_step).unwrap_or(1).max(1);
+        running::unit_limits(least..=most, step).unwrap_or_else(|| (least..=most).step_by(step as usize).collect())
+    })
+}
+
 /// The folder with the mods, beside `Data`.
 fn folder() -> Option<PathBuf> {
     ee_base::plat_core::path::native_data_root().ok().map(|root| root.join("Mods"))

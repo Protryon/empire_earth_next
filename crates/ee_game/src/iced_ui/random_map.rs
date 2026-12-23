@@ -17,11 +17,11 @@ use crate::lobby::lobby_form::{
     LobbyCall, LobbyHost, LobbyText, EE_SCREENS_LE_RULE_DIFFICULTIES, EE_SCREENS_LE_RULE_DIFFICULTY_NAME,
     EE_SCREENS_LE_RULE_GENERATORS, EE_SCREENS_LE_RULE_MAP_SIZES, EE_SCREENS_LE_RULE_MAP_SIZE_NAME,
     EE_SCREENS_LE_RULE_RESOURCE_LEVELS, EE_SCREENS_LE_RULE_RESOURCE_LEVEL_NAME, EE_SCREENS_LE_RULE_SPEEDS,
-    EE_SCREENS_LE_RULE_SPEED_NAME, EE_SCREENS_LE_RULE_UNIT_MAXIMUM, EE_SCREENS_LE_RULE_UNIT_MINIMUM,
-    EE_SCREENS_LE_RULE_UNIT_STEP, EE_SCREENS_LE_RULE_VARIANTS, EE_SCREENS_LE_RULE_VARIANT_NAME,
+    EE_SCREENS_LE_RULE_SPEED_NAME, EE_SCREENS_LE_RULE_VARIANTS, EE_SCREENS_LE_RULE_VARIANT_NAME,
     EE_SCREENS_LE_RULE_VARIANT_SELECTABLE, EE_SCREENS_LE_RULE_WONDERS_MAXIMUM, EE_SCREENS_LE_SOURCE_LOBBY,
     LE_FORM_LOBBY,
 };
+use crate::lobby::options::unit_limit_line;
 pub use crate::lobby::setup::Command as Action;
 use crate::lobby::setup::{Choice, Flag, Seat};
 
@@ -485,19 +485,12 @@ impl Snapshot {
         let epoch_ends = epoch_starts[first_end..epoch_count as usize].to_vec();
         let epoch_end = (o.epoch_end.max(0) as usize).saturating_sub(first_end);
 
-        let unit_min = rule(host, EE_SCREENS_LE_RULE_UNIT_MINIMUM, 0, sim_world);
-        let unit_max = rule(host, EE_SCREENS_LE_RULE_UNIT_MAXIMUM, 0, sim_world);
-        let unit_step = rule(host, EE_SCREENS_LE_RULE_UNIT_STEP, 0, sim_world).max(1);
-        let mut unit_limits = Vec::new();
-        let mut cur = unit_min;
-        while cur <= unit_max {
-            unit_limits.push(cur.to_string());
-            match cur.checked_add(unit_step) {
-                Some(next) => cur = next,
-                None => break,
-            }
-        }
-        let unit_sel = if o.unit_limit >= unit_min { ((o.unit_limit - unit_min) / unit_step) as usize } else { 0 };
+        let limits = crate::lobby::lobby_form::unit_limits(host, sim_world);
+        let unit_limits: Vec<String> = limits.iter().map(u32::to_string).collect();
+        let unit_sel = match unit_limit_line(o.unit_limit, &limits) as usize {
+            line if line < limits.len() => line,
+            _ => 0,
+        };
 
         let wonders_max = rule(host, EE_SCREENS_LE_RULE_WONDERS_MAXIMUM, 0, sim_world);
         let mut wonders = vec![utf8(host.string(STR_OFF))];

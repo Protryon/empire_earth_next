@@ -505,6 +505,61 @@ fn an_added_civilization_is_a_premade_one() {
     assert!(said("No Such Category") && said("Japan is left out: the game has it"), "{:?}", loaded.log);
 }
 
+#[test]
+fn a_mods_upgrade_takes_its_place_in_the_civilization_builder() {
+    let loaded = run_one(
+        "civ_builder",
+        r#"
+        local elite = ee.civ_builder.category("Elite Units")
+        elite:power("Royal Guard", { cost = 6, replace_unit = { "Inf04 - Short Sword", "x04 Royal Guard" } })
+        ee.civ_builder.category("elite units"):power("Asian Houses", { cost = 5, look_of = { "b  House", "x House - Asian" } })
+        ee.civ_builder.category("Left Empty")
+        ee.text("japanese", "Japanese")
+        ee.add_civilization("Samurai", {
+            name = "japanese", era = "digital_age_to_nano_age",
+            upgrades = { { "Civ - General", "civ_bonus_pop_cap" }, { "Elite Units", "civ_power_asian_houses" } },
+        })
+        local function refused(why, call, ...)
+            local ran, said = pcall(call, ...)
+            assert(not ran and said:find(why, 1, true), said)
+        end
+        refused("the game has a category", ee.civ_builder.category, "Special Powers")
+        refused("the game has a category", ee.civ_builder.category, "civ - general")
+        refused("1 to 100000", elite.power, elite, "Free", { cost = 0 })
+        refused("1 to 100000", elite.power, elite, "Half", { cost = 1.5 })
+        refused("a power has a cost", elite.power, elite, "None", {})
+        refused("a power has no tags", elite.power, elite, "Tagged", { cost = 1, tags = { "a" } })
+        refused("another power has the id", elite.power, elite, "royal guard", { cost = 1 })
+        "#,
+    );
+    compiles(&loaded);
+    let mods = &loaded.civilizations;
+    let [elite] = &mods.categories[..] else { panic!("{:?}", mods.categories) };
+    assert_eq!(elite.id, "mod_one_elite_units");
+    let powers: Vec<_> = elite.powers.iter().map(|p| (p.id.as_str(), p.level, p.cost)).collect();
+    assert_eq!(powers, [("mod_one_royal_guard", 61, 6), ("mod_one_asian_houses", 62, 5)]);
+    let named = loaded.strings.iter().find(|s| s.id as i32 == elite.name).unwrap();
+    assert_eq!(named.text, "Elite Units");
+    let traits: Vec<_> = mods.traits.iter().map(|t| (t.name.as_str(), t.level, t.replacements.len())).collect();
+    assert_eq!(traits, [("one/royal_guard", Some(61), 1), ("one/asian_houses", Some(62), 0)]);
+    let attributes = &rules(&loaded).civ_builder.attributes;
+    let guard = attributes.iter().find(|a| a.level == 61).unwrap();
+    assert!(loaded.strings.iter().any(|s| s.id as i32 == guard.name_id && s.text == "Royal Guard"));
+    // the computers' civilization may have it, by the key that a saved civilization's file holds
+    let (_, keys) = ee_data::civ_text::civ_read(&mods.declared[0].text, b"Samurai.civ").unwrap();
+    assert_eq!((keys.len(), keys[1].0.as_slice()), (2, &b"mod_one_elite_units.mod_one_asian_houses"[..]));
+}
+
+#[test]
+fn two_mods_do_not_share_a_category() {
+    let lua = "ee.civ_builder.category('Elite'):power('Guard', { cost = 1 })";
+    let loaded = run(mods_folder("two_categories", &[("a", "", lua), ("b", "", lua), ("c", "Kind=cosmetic", lua)]));
+    let why: Vec<_> = loaded.left_out.iter().map(|(m, why)| (m.folder.as_str(), why.as_str())).collect();
+    assert!(why.len() == 2 && why[0].0 == "b" && why[0].1.contains("the mod a has it"), "{why:?}");
+    assert!(why[1].1.contains("a cosmetic mod changes nothing of a game"), "{why:?}");
+    assert_eq!(loaded.civilizations.categories.len(), 1);
+}
+
 /// What names a row that a mod took out goes with it from the rules documents, and a table may be emptied and filled
 /// again.
 #[test]
