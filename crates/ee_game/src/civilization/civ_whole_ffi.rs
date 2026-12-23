@@ -66,11 +66,6 @@ impl CbHost for Host {
     }
 }
 
-/// The civilizations' directory (`gStartupDirectory` + `Users\default\Civilizations\`), in the game's form.
-fn civilizations_directory() -> Vec<u8> {
-    crate::ui_runtime::startup_files::directory(b"Users\\default\\Civilizations\\")
-}
-
 /// `EEApplyCivilizationFile(name, player)`: gives a player (the `EEPlayer*`) the civilization of a file (the
 /// game's, else the user's), buying its upgrades at no cost; a game file's premade civilization keeps its localized
 /// name; then the capture's CVAF record (TEST ONLY). The load's result.

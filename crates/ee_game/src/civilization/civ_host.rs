@@ -9,6 +9,7 @@ use ee_sim::tech::civ_file::Civilization;
 
 use crate::civilization::civ_load::load_civilization;
 use crate::civilization::civ_whole::*;
+use crate::civilization::saved_file::{self, SaveError};
 use crate::civilization::CivSource;
 use crate::ui_host::game_cpp::{Cpp, EeScreensShimOut, EeScreensShimText};
 
@@ -67,6 +68,11 @@ fn main_control(control: MainControl) -> u32 {
         MainControl::BuilderButton => CTL_CIV_BUILDER,
         MainControl::LargeAlert => CTL_LARGE_CIV_BUILDER_ALERT,
     }
+}
+
+/// The civilizations' directory (`gStartupDirectory` + `Users\default\Civilizations\`), in the game's form.
+pub(super) fn civilizations_directory() -> Vec<u8> {
+    crate::ui_runtime::startup_files::directory(b"Users\\default\\Civilizations\\")
 }
 
 impl<C: Cpp> CivCatalog for Host<C> {
@@ -223,36 +229,11 @@ impl<C: Cpp> CivGame for Host<C> {
         self.io.hud_visible(main_control(control), shown);
     }
 
-    fn set_file_directory(&mut self, directory: &[u8]) {
-        self.io.cbh_f_volume();
-        self.io.cbh_f_directory(shim(directory));
+    fn has_saved_file(&mut self, file: &[u8]) -> bool {
+        saved_file::exists(&civilizations_directory(), c_str(file))
     }
-    fn set_file_name(&mut self, name: &[u8]) {
-        self.io.cbh_f_name(shim(name));
-    }
-    fn file_name(&mut self) -> Vec<u8> {
-        self.read(|io, out| io.cbh_f_file(out))
-    }
-    fn open_file(&mut self, access: FileAccess) -> i32 {
-        match access {
-            FileAccess::Read => self.io.cbh_f_open_read(),
-            FileAccess::Write => self.io.cbh_f_open_write(),
-        }
-    }
-    fn close_file(&mut self) -> i32 {
-        self.io.cbh_f_close()
-    }
-    fn delete_file(&mut self) {
-        self.io.cbh_f_delete();
-    }
-    fn create_file(&mut self) -> i32 {
-        self.io.cbh_f_create()
-    }
-    fn write_file(&mut self, bytes: &[u8]) -> i32 {
-        self.io.cbh_f_write(EeScreensShimText::of(bytes))
-    }
-    fn startup_directory(&mut self) -> Vec<u8> {
-        self.read(|io, out| io.cbh_startup_directory(out))
+    fn write_saved_file(&mut self, file: &[u8], bytes: &[u8]) -> Result<(), SaveError> {
+        saved_file::write(&civilizations_directory(), c_str(file), bytes)
     }
     fn reload_players(&mut self, file: &[u8], sim_world: &mut ee_sim::World) {
         let c = &mut self.io;

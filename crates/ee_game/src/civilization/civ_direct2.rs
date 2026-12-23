@@ -1,9 +1,7 @@
 //! Civilization builder and database file operations.
 
 use std::ffi::CString;
-use std::sync::OnceLock;
 
-use ee_base::fs::spec::FileSpec;
 use ee_base::fs::{self, FileHandle};
 use ee_base::ustring::startup_path;
 
@@ -44,13 +42,6 @@ pub(crate) fn civm_file_close(file: FileHandle) {
     let _ = file.close();
 }
 
-// The civilization save/load spec lives for the process. Keep the mutable
-// borrow of its disk record scoped to a single operation.
-fn with_global_spec<R>(f: impl FnOnce(&mut FileSpec) -> R) -> R {
-    static SPEC: OnceLock<FileHandle> = OnceLock::new();
-    SPEC.get_or_init(|| Ffi.spec_new()).with(|file| f(file.spec_mut()))
-}
-
 /// A shim's text as a C string, stopping at the first NUL.
 fn c_text(t: EeScreensShimText) -> CString {
     CString::from_vec_with_nul(crate::ui_host::str_direct::shim_c_text(t)).expect("single trailing NUL")
@@ -60,81 +51,16 @@ fn shim_out(o: EeScreensShimOut, bytes: &[u8]) {
     o.0.extend_from_slice(bytes);
 }
 
-pub(crate) fn cbh_f_volume() {
-    with_global_spec(|spec| spec.volume = startup_path(false).clone());
-}
-
-pub(crate) fn cbh_f_directory(t: EeScreensShimText) {
-    with_global_spec(|spec| spec.directory.assign_bytes(raw_bytes(&t)));
-}
-
-pub(crate) fn cbh_f_name(t: EeScreensShimText) {
-    with_global_spec(|spec| spec.file.assign_bytes(raw_bytes(&t)));
-}
-
-pub(crate) fn cbh_f_open_read() -> i32 {
-    with_global_spec(|spec| spec.open(1)).code()
-}
-
-pub(crate) fn cbh_f_open_write() -> i32 {
-    with_global_spec(|spec| spec.open(2)).code()
-}
-
-pub(crate) fn cbh_f_close() -> i32 {
-    with_global_spec(FileSpec::close).code()
-}
-
-pub(crate) fn cbh_f_delete() -> i32 {
-    with_global_spec(|spec| spec.basic_delete()).code()
-}
-
-pub(crate) fn cbh_f_create() -> i32 {
-    with_global_spec(FileSpec::create).code()
-}
-
-pub(crate) fn cbh_f_write(t: EeScreensShimText) -> i32 {
-    with_global_spec(|spec| spec.write_bytes(raw_bytes(&t)).code())
-}
-
-pub(crate) fn cbh_f_file(o: EeScreensShimOut) {
-    with_global_spec(|spec| shim_out(o, spec.file_name_bytes()));
-}
-
-pub(crate) fn cbh_startup_directory(o: EeScreensShimOut) {
-    shim_out(o, startup_path(true).bytes());
-}
-
-pub(crate) fn civl_global_close() {
-    cbh_f_close();
-}
-
-pub(crate) fn civl_global_volume() {
-    cbh_f_volume();
-}
-
-pub(crate) fn civl_global_directory(t: EeScreensShimText) {
-    cbh_f_directory(t);
-}
-
-pub(crate) fn civl_global_file(t: EeScreensShimText) {
-    cbh_f_name(t);
-}
-
-/// `*spec = gU565518`.
-pub(crate) fn civl_spec_assign_global(s: FileHandle) {
-    with_global_spec(|spec| s.with(|f| f.as_file_mut().as_spec_mut().assign(spec)));
-}
-
-// ---- EELoadCivilization's file (civ_load.rs): a C++ spec of the data path's or the global's copy
+// ---- EELoadCivilization's file (civ_load.rs): the data path's, or one on the startup volume
 
 /// `gDataPath->FindFile(path, *out)` (EEScreens.cpp's data_find_file).
 pub(crate) fn civl_find(t: EeScreensShimText, out: EeScreensShimFileOut) -> fs::Result<()> {
     Ffi.data_find_file(t, out)
 }
 
-/// `new FSFileSpec` (EEScreens.cpp's spec_new).
-pub(crate) fn civl_spec_new() -> FileHandle {
-    Ffi.spec_new()
+/// The file on the startup volume, for one the data path does not have.
+pub(crate) fn civl_spec_of(directory: EeScreensShimText, file: EeScreensShimText) -> FileHandle {
+    FileHandle::own(crate::civilization::saved_file::spec(raw_bytes(&directory), raw_bytes(&file)))
 }
 
 pub(crate) fn civl_open(s: FileHandle) -> i32 {

@@ -1779,17 +1779,6 @@ shims! {
     fn cbh_message(text: EeScreensShimText) = civ_direct2::cbh_message;
     fn cbh_question(text: EeScreensShimText, question: CivQuestion) = civ_direct2::cbh_question;
     fn cbh_set_blink_flag(value: bool) = civ_direct2::cbh_set_blink_flag;
-    fn cbh_f_volume() = civ_direct2::cbh_f_volume;
-    fn cbh_f_directory(text: EeScreensShimText) = civ_direct2::cbh_f_directory;
-    fn cbh_f_name(text: EeScreensShimText) = civ_direct2::cbh_f_name;
-    fn cbh_f_open_read() -> i32 = civ_direct2::cbh_f_open_read;
-    fn cbh_f_open_write() -> i32 = civ_direct2::cbh_f_open_write;
-    fn cbh_f_close() -> i32 = civ_direct2::cbh_f_close;
-    fn cbh_f_delete() -> i32 = civ_direct2::cbh_f_delete;
-    fn cbh_f_create() -> i32 = civ_direct2::cbh_f_create;
-    fn cbh_f_write(bytes: EeScreensShimText) -> i32 = civ_direct2::cbh_f_write;
-    fn cbh_f_file(out: EeScreensShimOut) = civ_direct2::cbh_f_file;
-    fn cbh_startup_directory(out: EeScreensShimOut) = civ_direct2::cbh_startup_directory;
     @sim_world: &ee_sim::World; fn cbh_num_players() -> u32 = civ_direct::cbh_num_players;
     @sim_world: &ee_sim::World; fn cbh_player_civ_file_is(player: u32, file: EeScreensShimText) -> bool = civ_direct2::cbh_player_civ_file_is;
     fn cbh_reset_players(players: &[PlayerId]) = civ_direct2::cbh_reset_players;
@@ -1888,13 +1877,8 @@ shims! {
     fn civm_powers_cost() -> i64 = civ_direct2::civm_powers_cost;
     // the civilization file load (civ_load.rs, UI lane round 12)
     fn civl_directory(user: bool, out: EeScreensShimOut) = civ_direct2::civl_directory;
-    fn civl_global_close() = civ_direct2::civl_global_close;
     fn civl_find(path: EeScreensShimText, out: EeScreensShimFileOut) -> ee_base::fs::Result<()> = civ_direct2::civl_find;
-    fn civl_spec_new() -> FileHandle = civ_direct2::civl_spec_new;
-    fn civl_global_volume() = civ_direct2::civl_global_volume;
-    fn civl_global_directory(directory: EeScreensShimText) = civ_direct2::civl_global_directory;
-    fn civl_global_file(file: EeScreensShimText) = civ_direct2::civl_global_file;
-    fn civl_spec_assign_global(spec: FileHandle) = civ_direct2::civl_spec_assign_global;
+    fn civl_spec_of(directory: EeScreensShimText, file: EeScreensShimText) -> FileHandle = civ_direct2::civl_spec_of;
     fn civl_open(spec: FileHandle) -> i32 = civ_direct2::civl_open;
     fn civl_length(spec: FileHandle) -> ee_base::fs::Result<u32> = civ_direct2::civl_length;
     fn civl_read(spec: FileHandle, size: u32, out: EeScreensShimOut) -> ee_base::fs::Result<()> = civ_direct2::civl_read;

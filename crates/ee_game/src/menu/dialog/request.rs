@@ -22,7 +22,7 @@ pub(crate) enum ScreenAnswer {
     RestoreDefaults,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Question {
     Options(OptionsEvent),
     Campaign(CampaignEditorEvent),
