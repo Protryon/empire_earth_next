@@ -1,0 +1,10 @@
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -400,5 +400,6 @@
+         -- worker against each raider within the script instruction budget.
+         local nearby = #citizens
+-        local targeted = hx ~= nil and nearby >= LARGE_GROUP and nearby * #raiders <= MAX_RANGE_CHECKS
++        local scattered = #raiders <= MAX_RAIDERS and force > MAX_RAIDERS
++        local targeted = hx ~= nil and (nearby >= LARGE_GROUP or scattered) and nearby * #raiders <= MAX_RANGE_CHECKS
+             and targeted_retreat(memory)
+         if targeted then

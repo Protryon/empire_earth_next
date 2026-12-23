@@ -1,5 +1,32 @@
 # Classic AI campaign
 
+## Keeping citizens out of large battles
+
+Classic now uses [the army size already used for combat odds](CLASSIC_MILITIA_COUNTS.md)
+to decide whether workers should fight. Previously one visible target
+could draw 34 citizens into a battle with 21 enemies. In 16 new starts,
+six games changed. Of the citizens originally sent at the first changed
+decision, eight died within a minute before the change and five after.
+The towns ended the matched comparisons with 53 more workers and 73
+more soldiers. Combat deaths among citizens fell by six overall and
+rose outside the core. One losing town lasted 31 minutes longer.
+
+[Together with the upgrade change](CLASSIC_MILITIA_COUNTS.md#both-changes-together),
+16 further starts had 62 fewer citizen deaths, 45 fewer soldier
+losses and 24,942 more deposits. One town gained 44,492 deposits
+and finished three ages ahead of its previous run. All 16 reached
+the time limit either way.
+
+## Getting more from a large army
+
+From Copper on, Classic can [buy a first level of attack or hit points](CLASSIC_ARMY_PRICES.md)
+when the engine refuses an unpriced attribute. The price limit depends
+on how many of that class are already in play. In 16 new games there
+were nine such purchases through the matched cutoffs. Seven games
+changed. Two towns accounted for most of the 59 fewer citizen deaths
+and 34,603 extra deposits. Both sides still had four wins and four
+losses, and two of those wins took over nine minutes longer.
+
 ## Keeping fields clear of armed buildings
 
 Classic now tries a different Granary site when it knows an armed
