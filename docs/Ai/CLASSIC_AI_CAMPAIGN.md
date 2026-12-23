@@ -2,6 +2,11 @@
 
 ## Retesting close decisions
 
+The [local scout route](CLASSIC_SCOUT_ROUTE.md) found no
+additional iron or gold sites close to town across ten selected
+starts. Fewer sites got workers. Retain ordinary exploration
+for the test of handing off the Canine Scout.
+
 In the [Stone tests](CLASSIC_STONE_RESCUES.md), two emergency
 defenders turned one early loss into four games still contested
 after 300 minutes. On another map the town spent scarce resources
