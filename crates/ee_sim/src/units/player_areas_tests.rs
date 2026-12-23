@@ -121,7 +121,7 @@ impl AreaRoster for World {
     }
     fn previous_town(&self, before: usize, tile: Option<(i32, i32)>) -> Option<(usize, TownHandle)> {
         let mut towns = self.towns.iter().enumerate().take(before).rev();
-        let (index, &n) = towns.find(|&(_, &n)| tile.is_none_or(|t| self.contains.contains(&(n, t))))?;
+        let (index, &n) = towns.find(|&(_, &n)| n != 0 && tile.is_none_or(|t| self.contains.contains(&(n, t))))?;
         Some((index, town(n)))
     }
     fn previous_herd(&self, before: usize) -> Option<(usize, HerdHandle)> {

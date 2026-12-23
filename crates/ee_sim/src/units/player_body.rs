@@ -1368,7 +1368,10 @@ impl crate::units::player::PlayerQuery for PatrolById {
     fn read(self, world: &crate::World, player: Option<PlayerHandle>) -> Self::Output {
         let lists =
             world.player_by_handle(player).and_then(|owner| owner.lists.as_deref()).expect("live player for mLists");
-        lists.patrols.iter().copied().find(|&g| world.patrol_groups().get(g).map_or(0, |route| route.id()) == self.0)
+        let id = |g| world.patrol_groups().get(g).map_or(0, |route| route.id());
+        let group = lists.patrols.iter().copied().find(|&g| id(g) == self.0)?;
+        // a route that is gone counts as number 0
+        world.patrol_groups().get(group).is_some().then_some(group)
     }
 }
 
