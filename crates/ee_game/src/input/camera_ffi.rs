@@ -4,7 +4,7 @@
 use std::cell::RefCell;
 
 use crate::input::camera::{Axis, View, ZoomSource};
-use crate::input::camera::{CameraGrab, CameraGrabs, CameraHost};
+use crate::input::camera::{CameraEvent, CameraGrab, CameraGrabs, CameraHost};
 use crate::ui_host::game_cpp::{Cpp, Ffi};
 use ee_base::input::entity::Entity;
 use ee_base::lle_enums::MouseEntity;
@@ -24,16 +24,13 @@ thread_local! {
     static GRABS: RefCell<CameraGrabs> = const { RefCell::new([CameraGrab { grabbing: false }; 2]) };
 }
 
-/// One of the camera events and its result; `None` for another form's.
-pub(crate) fn dispatch(event: u32, sim_world: &mut ee_sim::World) -> Option<i32> {
-    if !crate::input::camera::is_camera_event(event) {
-        return None;
-    }
-    let Some(owner) = crate::ui_runtime::ui_objects::manager() else { return Some(0) };
+/// Runs one of the camera events on the live camera.
+pub(crate) fn dispatch(event: CameraEvent, sim_world: &mut ee_sim::World) {
+    let Some(owner) = crate::ui_runtime::ui_objects::manager() else { return };
     let camera = crate::gamecpp::camera_io::CameraIoHost::new(sim_world, owner.owner, &owner.owner.camera);
     GRABS.with(|grabs| {
-        crate::input::camera::dispatch(&mut Input { targets: &owner.owner.camera, camera }, grabs, event, sim_world)
-    })
+        crate::input::camera::dispatch(&mut Input { targets: &owner.owner.camera, camera }, grabs, event, sim_world);
+    });
 }
 
 /// Route wheel and middle-button input for the active world view.

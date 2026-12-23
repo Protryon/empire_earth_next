@@ -199,8 +199,8 @@ mod live {
             while let Some(unit) = self.units.pop() {
                 let member = UnitMembership { unit: Some(unit), index: class.unit_set as usize };
                 let Some(target) = StormTarget::select(world, storm, member) else { continue };
-                let distance = uu_ffi::distance_squared_in(world, unit.raw_u64(), target.complex.raw_u64());
-                let radius = uu_ffi::unit_radius_in(world, unit.raw_u64(), target.complex.raw_u64());
+                let distance = uu_ffi::distance_squared_in(world, Some(unit), Some(target.complex));
+                let radius = uu_ffi::unit_radius_in(world, Some(unit), Some(target.complex));
                 if StormTarget::in_reach(distance, radius, class.radius) {
                     self.after_lightning = (!target.nature).then_some(unit);
                     let request = calamity_storm::lightning(world, [target.complex, unit], class.effects[2]);

@@ -117,7 +117,8 @@ impl UnitHack {
         h.combo_select_first();
     }
 
-    /// 0x262cdc: a reload of the data of the class selected in the object combo box.
+    /// 0x262cdc: a reload of the data of the class selected in the object combo box. No button or key asks for it.
+    #[cfg(test)]
     pub fn load_unit_data(&self, h: &mut (impl UnitHackHost + ?Sized)) {
         if let Some(selection) = h.combo_selection() {
             h.send_load(self.class_ids[selection as usize]);

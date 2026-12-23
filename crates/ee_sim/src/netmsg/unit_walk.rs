@@ -168,7 +168,7 @@ impl Orders {
                 } else {
                     UnitCommand::Unpack { class, player_id, owner }
                 };
-                Action::Run(Step::one(unit, command))
+                Action::Run(Step::one(crate::ids::UnitHandle::opt_u64(unit), command))
             }
             SelectedAction::NoRoom => Action::NoRoom,
             SelectedAction::Research(unit, change) => Action::Research(match change {

@@ -248,7 +248,8 @@ impl<'a> CalamityChoices<'a> {
             return None;
         }
         let complex = ScenarioUnit::PlayerBucket(caster).complex_in(w);
-        let (destination, tile) = cast_destination(target, |id| crate::units::uu_cases::world_unit_in(w, id));
+        let (destination, tile) =
+            cast_destination(target, |id| UnitHandle::opt_u64(crate::units::uu_cases::world_unit_in(w, id)));
         let mut cast = calamity_cast_world::Cast::read(
             w,
             class,

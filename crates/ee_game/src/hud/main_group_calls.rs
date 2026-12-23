@@ -8,10 +8,11 @@
 
 use crate::hud::command_panel::*;
 use crate::hud::main_group::*;
-use crate::hud::status_button::{CommandTarget, Research};
+use crate::hud::status_button::{CommandTarget, Research, TRADES};
 use crate::iced_ui::hud_model::bind_command;
 use crate::input::hotkeyobj::HotKey;
 use crate::ui_host::game_cpp::{Cpp, EeScreensShimText, EeScreensShimULongOut};
+use crate::ui_runtime::cpp_events::ScreenEvent;
 use crate::ui_runtime::ui_ids::EEMainGameControl;
 
 /// `kMainGameActionButton1`: the stop button's control.
@@ -61,19 +62,13 @@ pub(crate) fn hot_key(c: &mut impl Cpp, group: usize, key: HotKey, button: usize
 
 /// A hot key's pressed and released events (`EEUIEMGHotKeyStatusButton`) on the button.
 fn hot_key_events(c: &mut impl Cpp, key: HotKey, button: usize) {
-    let event = c.mg_hot_key_event_new(button, true);
-    c.mg_hot_key_pressed_event(key, event);
-    if let Some(event) = event {
-        c.event_dereference(event);
-    }
-    let event = c.mg_hot_key_event_new(button, false);
-    c.mg_hot_key_unpressed_event(key, event);
-    if let Some(event) = event {
-        c.event_dereference(event);
-    }
+    let event = c.screen_event_new(ScreenEvent::Command { button, pressed: true });
+    c.mg_hot_key_pressed_event(key, Some(event));
+    let event = c.screen_event_new(ScreenEvent::Command { button, pressed: false });
+    c.mg_hot_key_unpressed_event(key, Some(event));
 }
 
-/// `EEUIEMGHotKeyStatusButton::ProcessEvent` (now the screen event `EE_SCREENS_EV_HOT_KEY`, cpp_events.rs): the
+/// `EEUIEMGHotKeyStatusButton::ProcessEvent` (now [`ScreenEvent::Command`]): the
 /// button pressed (the saved groups' state reset) or released.
 pub(crate) fn hot_key_event(c: &mut impl Cpp, button: usize, pressed: bool, sim_world: &mut ee_sim::World) {
     if button == 0 {
@@ -137,18 +132,22 @@ pub(crate) fn show_commands(
         view.fanatic = powers.fanaticism;
         view.jit = powers.jit;
         view.jit_on = powers.jit_on;
-        let objects = [c.mg_button_object(0x28), c.mg_button_object(0x29), c.mg_button_object(0x2a)];
+        let objects = [
+            c.mg_button_object(Command::Fanaticism.button()),
+            c.mg_button_object(Command::DisableJustInTime.button()),
+            c.mg_button_object(Command::EnableJustInTime.button()),
+        ];
         let mut position = |o: usize| if o != 0 { c.mg_object_position(o) as _ } else { 0 };
         view.fanatic_position = position(objects[0]);
         view.jit_positions = [position(objects[1]), position(objects[2])];
     } else if mode == 4 {
-        for j in 0..8 {
-            let object = c.mg_button_object(0x5dc + j as u32);
-            view.trade_positions[j] = c.mg_object_position(object) as _;
+        for (position, trade) in view.trade_positions.iter_mut().zip(TRADES) {
+            let object = c.mg_button_object(Command::Trade(trade).button());
+            *position = c.mg_object_position(object) as _;
         }
     }
     for k in 0..9 {
-        view.commands[k] = c.mg_class_command(unit, k as u32, sim_world) as _;
+        view.commands[k] = Command::in_slot(c.mg_class_command(unit, k as u32, sim_world) as u32);
     }
     let mut research = Vec::new();
     let mut nodes = Vec::new();
@@ -176,12 +175,12 @@ pub(crate) fn show_commands(
     let capacity = 8 + 2 + 9 + research.len() + 1;
     for entry in panel_buttons(&view, &research).into_iter().take(capacity) {
         let m = match entry.action {
-            PanelAction::Command(button) => {
-                show_command_button(host, shown, button, entry.control, sim_world);
+            PanelAction::Command(command) => {
+                show_command_button(host, shown, command, entry.control, sim_world);
                 continue;
             }
             PanelAction::Stop => {
-                bind_command(EE_SCREENS_MGC_ACTION_BUTTON1, CommandTarget::Button(3));
+                bind_command(EE_SCREENS_MGC_ACTION_BUTTON1, CommandTarget::Command(Command::Stop));
                 c.mg_show(group, EE_SCREENS_MGC_ACTION_BUTTON1);
                 continue;
             }

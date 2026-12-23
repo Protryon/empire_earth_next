@@ -168,7 +168,8 @@ impl crate::units::player::PlayerMutation for AssessSite<'_> {
         let [x, y] = self.tile;
         let safety = pl::strict_site(flags, |area| regions.area_at_in(world, area, TilePoint { x, y }).is_some());
         pl::farm_clearance(safety, class, || {
-            crate::units::uu_ffi::tile_unit_of_type_in(world, self.tile, pl::names::CP_TYPE_FORAGE_BUSH as u32) != 0
+            crate::units::uu_ffi::tile_unit_of_type_in(world, self.tile, pl::names::CP_TYPE_FORAGE_BUSH as u32)
+                .is_some()
         })
     }
 }
@@ -393,7 +394,7 @@ impl PlaceHost for Game<'_> {
             .read_in(self.world, |mut world, player| {
                 let [x, y] = tile;
                 if class == pl::names::CP_TYPE_SPACE_DOCK
-                    && !crate::units::uu_cloak::space_dock_site_open(&mut world, x, y, self.ctx.player.raw_u64())
+                    && !crate::units::uu_cloak::space_dock_site_open(&mut world, x, y, Some(self.ctx.player))
                 {
                     return false;
                 }
@@ -476,7 +477,7 @@ impl PlaceHost for Game<'_> {
                             .then(|| crate::units::ucn_noted::facing_quarter_in(world, tile[0], tile[1]))
                         },
                     )?;
-                    crate::units::uu_ffi::block_takes_at(world, player.raw_u64(), class, at, dimensions).then_some(tile)
+                    crate::units::uu_ffi::block_takes_at(world, Some(player), class, at, dimensions).then_some(tile)
                 })
             })
             .flatten()

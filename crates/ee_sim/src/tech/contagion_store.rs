@@ -397,7 +397,7 @@ pub struct EeContagionManager {
 impl EeContagionHelper {
     fn restore_units(&mut self, world: &mut crate::World) {
         for id in std::mem::take(&mut self.unit_ids) {
-            let Some(unit) = UnitHandle::from_u64(crate::units::uu_cases::world_unit_in(world, id)) else { continue };
+            let Some(unit) = crate::units::uu_cases::world_unit_in(world, id) else { continue };
             let Some(key) = world.units().id_of_handle(unit) else { continue };
             mark(world.units_mut(), unit, self.class_flags, true);
             world.units_mut().add_holder(key);

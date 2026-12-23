@@ -84,8 +84,8 @@ impl Clearance {
             (site, parts.into_iter())
         });
         parts.find_map(|part| {
-            let displacement = site.displacement(world, part, &mut self.tiles)?;
-            let unit = UnitHandle::from_u64(displacement.unit)?;
+            let displacement = site.displacement(world, UnitHandle::from_u64(part), &mut self.tiles)?;
+            let unit = displacement.unit?;
             let mut transform = world.units().get_by_handle(unit)?.physical_model.location;
             [transform.m[0][3], transform.m[1][3], transform.m[2][3]] = displacement.point;
             Some(Move { unit, reset_path: displacement.reset_path, transform })

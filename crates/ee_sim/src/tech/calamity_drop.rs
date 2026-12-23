@@ -215,7 +215,7 @@ impl Launch {
                 #[cfg(not(test))]
                 Event::Tile(order, pose) => {
                     let ProjectileOrder::Meteor { actor, .. } = order else { unreachable!() };
-                    uu_body::game::update_tile(owner, actor.raw_u64(), &pose.m, sim_world);
+                    uu_body::game::update_tile(owner, Some(actor), &pose.m, sim_world);
                     return Some(order);
                 }
             };

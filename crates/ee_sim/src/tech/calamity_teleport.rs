@@ -188,9 +188,9 @@ fn arrive(
     request: crate::units::uc_produce::FindPlacement,
     sim_world: &mut crate::World,
 ) -> Option<Arrival> {
-    let unit = UnitHandle::from_u64(request.unit)?;
+    let unit = request.unit?;
     let transform = calamity_placement::find_placement(owner, &request, sim_world)?;
-    calamity_placement::set_transformation(owner, unit, &transform, sim_world);
+    calamity_placement::set_transformation(owner, Some(unit), &transform, sim_world);
     let destination = [transform.x(), transform.y(), transform.z()];
     let effect = visual(caster, class.effects[1]);
     Some(Arrival { key, share: class.teleport_damage_share, phase: Landing::Visual(destination, effect) })

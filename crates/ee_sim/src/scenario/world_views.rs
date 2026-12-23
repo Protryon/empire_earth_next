@@ -891,7 +891,9 @@ pub(super) fn matching_parent_units(
             if UnitView::from_world_handle(world, saved.handle).is_none() {
                 return false;
             }
-            let handle = view.map_or(saved.handle, |v| crate::units::uu_cases::world_unit_in_view(world, v, id));
+            let handle = view.map_or(saved.handle, |v| {
+                crate::ids::UnitHandle::opt_u64(crate::units::uu_cases::world_unit_in_view(world, v, id))
+            });
             let unit = UnitView::from_world_handle(world, handle);
             let class = unit.as_ref().and_then(|u| u.class_in(world)).map_or(0, |class| class.unit_type() as u32);
             super::object::accepts_class(&mut catalog, &filter, class, sim_world)
@@ -934,7 +936,7 @@ pub(super) fn placement_source(
     let (x, y) = unit.tile_xy();
     let (x, y) = (x as i32, y as i32);
     match mode {
-        0 => PlacementSource::Radius(x, y, line_of_sight(world, handle)),
+        0 => PlacementSource::Radius(x, y, line_of_sight(world, crate::ids::UnitHandle::opt_u64(handle))),
         1 => PlacementSource::Radius(x, y, unit.stats().map_or(0., |stats| stats.range())),
         2 => PlacementSource::Adjacent(x, y, unit.class_in(world).map_or(0, |class| class.tile_size() as i32)),
         _ => PlacementSource::Clear,
@@ -1029,8 +1031,9 @@ impl<'a> ScenarioRecords<'a> {
         let saved = self.saved(id);
         let unit = object_unit(self.world, saved.handle).filter(|&u| check.eligible(u))?;
         let command = if fields.mHasStateCheck != 0 && unit.complex {
-            let handle =
-                self.view.map_or(saved.handle, |v| crate::units::uu_cases::world_unit_in_view(self.world, v, id));
+            let handle = self.view.map_or(saved.handle, |v| {
+                crate::ids::UnitHandle::opt_u64(crate::units::uu_cases::world_unit_in_view(self.world, v, id))
+            });
             UnitView::from_world_handle(self.world, handle)
                 .and_then(|u| u.complex_unit_in(self.world))
                 .map_or(0, |c| c.command_type() as u32)
@@ -1110,7 +1113,7 @@ impl<'a> ScenarioRecords<'a> {
             return self.saved(unit).attribute(attribute, percent);
         }
         let handle = crate::units::uu_cases::world_unit_in_view(self.world, self.view.expect("live world"), unit);
-        super::unit_views::read_attribute(self.world, handle, attribute, percent)
+        super::unit_views::read_attribute(self.world, crate::ids::UnitHandle::opt_u64(handle), attribute, percent)
     }
 
     pub(super) fn placement_sources(&self, object: usize, mode: u32) -> Vec<super::placement::PlacementSource> {
@@ -1573,7 +1576,7 @@ impl ScenarioRecords<'_> {
             }
             #[cfg(not(test))]
             BlockTakes(class, x, y, span) => {
-                i64::from(crate::units::uu_ffi::block_takes_at(self.world, 0, class, [x, y], [span; 2]))
+                i64::from(crate::units::uu_ffi::block_takes_at(self.world, None, class, [x, y], [span; 2]))
             }
             Population(slot) => {
                 let Some(player) = roster_player(self.world, self.view, slot) else {
@@ -1838,7 +1841,11 @@ impl ScenarioRecords<'_> {
         let handle = if self.offline.is_some() {
             self.saved(id).handle
         } else {
-            crate::units::uu_cases::world_unit_in_view(self.world, self.view.expect("live world"), id)
+            crate::ids::UnitHandle::opt_u64(crate::units::uu_cases::world_unit_in_view(
+                self.world,
+                self.view.expect("live world"),
+                id,
+            ))
         };
         if handle == 0 {
             return -1;

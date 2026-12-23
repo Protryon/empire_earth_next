@@ -234,7 +234,7 @@ impl CastQueries for Cast<'_> {
                 let tile = self.world.map().and_then(|m| m.tile(x.into(), y.into())).map_or(0, |t| t.as_handle());
                 out.ok = crate::units::uu_ffi::is_tile_unblocked_in_world(
                     self.world,
-                    (crate::ids::PlayerHandle::opt_u64(self.player), tile),
+                    (self.player, tile),
                     self.class.unit_class,
                 );
             }

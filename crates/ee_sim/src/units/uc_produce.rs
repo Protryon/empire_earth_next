@@ -27,28 +27,28 @@ const RINGS_PER_SPHERE: f32 = 10.0;
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct FindPlacement {
     pub point: [f32; 3],
-    pub unit: u64,
+    pub unit: Option<UnitHandle>,
     pub class: Option<UnitClassHandle>,
     pub x: u32,
     pub y: u32,
     pub size: i32,
     pub rings: i32,
     pub flags: [bool; 4],
-    pub target: u64,
+    pub target: Option<UnitHandle>,
 }
 
 impl FindPlacement {
     fn for_order(unit: u64, point: [f32; 3], sphere: f32, [x, y]: [i32; 2]) -> Self {
         Self {
             point,
-            unit,
+            unit: UnitHandle::from_u64(unit),
             class: None,
             x: x as u32,
             y: y as u32,
             size: 1,
             rings: ee_base::math::um::lrintf(sphere * RINGS_PER_SPHERE),
             flags: [true, true, true, false],
-            target: 0,
+            target: None,
         }
     }
 }
@@ -191,14 +191,14 @@ impl ProductionSite {
         let [x, y] = self.tile.map(|v| v as u32);
         FindPlacement {
             point,
-            unit: 0,
+            unit: None,
             class: made,
             x,
             y,
             size: self.size,
             rings,
             flags: [!self.human, false, face, false],
-            target: producer,
+            target: UnitHandle::from_u64(producer),
         }
     }
     fn read(world: &crate::World, producer: UnitQueries, made: Option<UnitClassHandle>) -> Self {
@@ -686,7 +686,7 @@ pub(crate) mod game {
         let map = view.map_handle();
         let at = order_tile(line, |point| {
             let tile = view.tile_handle(map, point);
-            crate::units::uu_ffi::stand_check(view, point, created, tile, world)
+            crate::units::uu_ffi::stand_check(view, point, UnitHandle::from_u64(created), tile, world)
         })?;
         let radius = rec::unit_and_class_in(view.0, created)
             .and_then(|(_, class)| class)
@@ -720,7 +720,7 @@ pub(crate) mod game {
                     crate::units::uu_ffi::dock_ship_placement_in(
                         world,
                         point,
-                        (made, UnitHandle::opt_u64(producer.unit)),
+                        (made, producer.unit),
                         (face, domains & MOVEMENT_SEA != 0),
                         placement,
                     )

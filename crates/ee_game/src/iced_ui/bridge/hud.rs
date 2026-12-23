@@ -172,11 +172,11 @@ pub(crate) fn read_hud_snapshot(sim_world: &mut ee_sim::World) -> hud::Snapshot 
 pub(crate) fn dispatch_hud_action(action: hud::Action, sim_world: &mut ee_sim::World) {
     match action {
         hud::Action::MainGameEvent(event) => {
-            use crate::hud::main_game::{EE_SCREENS_MG_CANCEL_UI_MODE, EE_SCREENS_MG_FLARE};
+            use crate::hud::main_game::MainGameEvent;
             use crate::menu::menus_ffi::Form;
             // Targeting still needs the world input form for mouse modes and placement previews.
             let mut host = match event {
-                EE_SCREENS_MG_CANCEL_UI_MODE | EE_SCREENS_MG_FLARE => {
+                MainGameEvent::CancelMode | MainGameEvent::Flare => {
                     Form(crate::ui_runtime::ui_objects::main_game_form())
                 }
                 _ => Form::model(),
@@ -242,7 +242,7 @@ pub(crate) fn dispatch_hud_action(action: hud::Action, sim_world: &mut ee_sim::W
                     crate::ui_runtime::uit_direct::mm_pointer_clear();
                     crate::hud::main_form_ffi::set_ui_state_of(
                         crate::ui_runtime::ui_objects::main_game_word(),
-                        0,
+                        crate::input::mouse_modes::MouseMode::Normal,
                         sim_world,
                     );
                 }

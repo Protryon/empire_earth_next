@@ -385,9 +385,9 @@ struct FootprintNote {
 
 impl FootprintNote {
     fn begin(world: &crate::World, unit: u64, tag: u32) -> (super::uu::UuView, Self) {
-        let record = super::uu::UuView(super::uu::unit_record(world, unit));
+        let record = super::uu::UuView(super::uu::unit_record(world, crate::ids::UnitHandle::from_u64(unit)));
         let note = super::uu_note::Note::begin(world, tag);
-        note.i(if record.obj() == 0 { -2 } else { i64::from(record.id()) });
+        note.i(if record.obj().is_none() { -2 } else { i64::from(record.id()) });
         let size = record.0.class_fields.as_ref().map(|class| i64::from(class.mTileSize));
         (record, Self { note: note.pause(), at: [record.tile_x(), record.tile_y()], size })
     }
@@ -625,7 +625,7 @@ pub mod game {
                     }
                     if let Some((_, scan)) = state.as_mut() {
                         if let Some(ambient) = scan.as_mut().and_then(|s| s.next_removal(world)) {
-                            return Boundary::Kill(ambient);
+                            return Boundary::Kill(crate::ids::UnitHandle::opt_u64(ambient));
                         }
                     }
                     // The influence change belongs to the noted call.
@@ -671,7 +671,9 @@ pub mod game {
                 match advance(sim_world) {
                     Boundary::Done(result) => break result,
                     Boundary::Release(last) => last.finish(owner, sim_world),
-                    Boundary::Kill(ambient) => kill_ambient(&mut OwnedOps(owner), ambient, sim_world),
+                    Boundary::Kill(ambient) => {
+                        kill_ambient(&mut OwnedOps(owner), crate::ids::UnitHandle::from_u64(ambient), sim_world)
+                    }
                 }
             }
         }

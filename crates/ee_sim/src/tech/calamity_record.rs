@@ -224,12 +224,11 @@ pub struct ResolvedCast {
 /// Target checks and admission must resolve the same player bucket. An
 /// installed map alone can also be a staged load, before header publication.
 pub(crate) fn cast_unit(world: &crate::World, id: u32) -> Option<UnitHandle> {
-    let unit = if crate::units::rec::standalone_orders(world) {
+    if crate::units::rec::standalone_orders(world) {
         crate::units::uu_cases::scenario_unit_in(world, id)
     } else {
         crate::units::uu_cases::world_unit_in(world, id)
-    };
-    UnitHandle::from_u64(unit)
+    }
 }
 
 impl CastOrder {
