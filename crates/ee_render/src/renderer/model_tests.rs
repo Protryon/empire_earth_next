@@ -130,14 +130,8 @@ fn a_mesh_is_read_once_and_found_again_by_its_key() {
 }
 
 #[test]
-fn stage_ops_address_modes_and_color_key_encode_cleanly() {
-    assert_eq!(StageOp::from_ge(0), StageOp::Diffuse);
-    assert_eq!(StageOp::from_ge(1), StageOp::Texture);
-    assert_eq!(StageOp::from_ge(2), StageOp::Modulate);
-    assert_eq!(StageOp::from_ge(3), StageOp::Modulate);
-    assert_eq!(AddressMode::from_ge(0), AddressMode::Clamp);
-    assert_eq!(AddressMode::from_ge(1), AddressMode::Mirror);
-    assert_eq!(AddressMode::from_ge(2), AddressMode::Wrap);
+fn stage_ops_and_color_key_encode_cleanly() {
+    assert_eq!([StageOp::Modulate, StageOp::Diffuse, StageOp::Texture].map(StageOp::bits), [0, 1, 2]);
     let keyed = ModelState { vertex_color: true, color_key: true, ..ModelState::default() };
     assert_eq!(state_words(&keyed)[12], 0b11, "bit 0 vertex_color, bit 1 color_key");
     let mut d = ModelDraws::default();

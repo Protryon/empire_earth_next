@@ -250,19 +250,6 @@ pub struct TextureStage {
     pub alpha_mode: StageOp,
 }
 
-impl TextureStage {
-    /// The stage GE's modes ask for (`GETStage`'s colour and alpha operations, addressing and MIP bias; the bias
-    /// clamped as the original's).
-    pub fn from_ge(color_mode: u32, alpha_mode: u32, addressing: u32, mip_map_bias: f32) -> TextureStage {
-        TextureStage {
-            mip_map_bias: mip_map_bias.clamp(-16.0, 15.99),
-            address_mode: AddressMode::from_ge(addressing),
-            color_mode: StageOp::from_ge(color_mode),
-            alpha_mode: StageOp::from_ge(alpha_mode),
-        }
-    }
-}
-
 impl Default for TextureStage {
     fn default() -> Self {
         TextureStage {

@@ -15,7 +15,6 @@ use std::sync::atomic::Ordering;
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge2DPoint, Ge3DPoint, GeRectangle, GeTransformation, GeVector};
 use ee_base::math::um;
-use ee_render::gestate::StageOperation;
 use ee_render::gfx::capture;
 use ee_render::gfx::effect_reads::Gobj;
 use ee_render::gfx::effects::EeGfxColor;
@@ -26,7 +25,10 @@ use ee_render::gfx::raster::EeGfxTextureLoad;
 use ee_render::gfx::rfil::{EeGfxListGhost, EeGfxListLine, EeGfxListUnit, ObjectSlot, UnitSlot};
 use ee_render::gfx::scene::{self, EeGfxSceneClocks};
 use ee_render::gfx::walk::DrawnHost;
+use ee_render::renderer::models::AddressMode;
+use ee_render::renderer::texture_files::TextureRequest;
 use ee_render::renderer::textures::AnimatedTextureId;
+use ee_render::renderer::textures::TextureStage;
 use ee_render::renderer::Renderer;
 
 use super::map::terrain_in;
@@ -440,20 +442,15 @@ pub fn terrain_setup(
 /// levels, modulated; the renderer's: R4.5b step 5 part 2).
 fn load_cliff_textures(library: &ee_render::renderer::textures::TextureLibrary) -> Vec<Option<AnimatedTextureId>> {
     let load = EeGfxTextureLoad {
-        pixel_depth: 16,
-        mip_levels_to_drop: 0,
-        frame_format: 0,
-        volatility: 1,
-        use_pack: true,
-        has_alpha: true,
-        mip_maps: true,
-        alpha_mode: StageOperation::Modulate,
-        color_mode: StageOperation::Modulate,
-        min_filter: 0,
-        mag_filter: 0,
-        mip_filter: 1,
-        mip_bias: 0.0,
-        addressing: 0,
+        request: TextureRequest {
+            pixel_depth: 16,
+            has_alpha: true,
+            mip_maps: true,
+            drop_levels: 0,
+            frame_format: 0,
+            use_pack: true,
+        },
+        stage: TextureStage { address_mode: AddressMode::Clamp, ..TextureStage::default() },
     };
     RO_CLIFF_TEXTURES.map(|name| super::ro_models::load_animated(library, &name.to_string_lossy(), &load)).into()
 }

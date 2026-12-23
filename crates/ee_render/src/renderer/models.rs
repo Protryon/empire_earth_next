@@ -278,14 +278,6 @@ pub enum StageOp {
 }
 
 impl StageOp {
-    pub fn from_ge(mode: u32) -> StageOp {
-        match mode {
-            0 => StageOp::Diffuse,
-            1 => StageOp::Texture,
-            _ => StageOp::Modulate,
-        }
-    }
-
     pub fn bits(self) -> u32 {
         match self {
             StageOp::Modulate => 0,
@@ -302,16 +294,6 @@ pub enum AddressMode {
     Wrap,
     Clamp,
     Mirror,
-}
-
-impl AddressMode {
-    pub fn from_ge(mode: u32) -> AddressMode {
-        match mode {
-            0 => AddressMode::Clamp,
-            1 => AddressMode::Mirror,
-            _ => AddressMode::Wrap,
-        }
-    }
 }
 
 /// The state the units' scene draws a piece in.

@@ -148,10 +148,16 @@ impl std::fmt::Display for BuildOp {
             BuildOp::Bounds => write!(f, "bounds"),
             BuildOp::Normals => write!(f, "normals"),
             BuildOp::Point { index, point: p, .. } => write!(f, "point {index} {} {} {}", p.x, p.y, p.z),
-            BuildOp::LoadTexture { name, load } => write!(
+            BuildOp::LoadTexture { name, load: EeGfxTextureLoad { request, stage } } => write!(
                 f,
-                "texture {name} {} {} {} {} {}",
-                load.pixel_depth, load.has_alpha, load.min_filter, load.mip_filter, load.addressing
+                "texture {name} {} {} {} {} {:?} {:?} {:?}",
+                request.pixel_depth,
+                request.has_alpha,
+                request.mip_maps,
+                stage.mip_map_bias,
+                stage.address_mode,
+                stage.color_mode,
+                stage.alpha_mode
             ),
         }
     }

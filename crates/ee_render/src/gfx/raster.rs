@@ -17,10 +17,12 @@ use crate::gfx::lighting::{EeGfxLighting, EeGfxLightingInputs};
 use crate::gfx::raster_direct;
 pub use crate::renderer::built_models::ModelCounts;
 use crate::renderer::built_models::{BuiltModelId, EffectPlane};
+use crate::renderer::models::AddressMode;
 /// The graphics system a replay holds.
 #[cfg(not(test))]
 pub use crate::renderer::system::{Graphics, System};
-use crate::renderer::textures::{AnimatedTextureId, MaterialTexture};
+use crate::renderer::texture_files::TextureRequest;
+use crate::renderer::textures::{AnimatedTextureId, MaterialTexture, TextureStage};
 use crate::renderer::world2d::BarSlot;
 use ee_sim::geom::model_handle::ModelHandle;
 #[cfg(test)]
@@ -118,59 +120,26 @@ impl EeGfxTexture {
     }
 }
 
-/// `kMipFilterPoint`.
-pub(crate) const MIP_FILTER_POINT: u32 = 1;
-/// `kAddressingClamp`.
-pub(crate) const ADDRESSING_CLAMP: u32 = 0;
-/// `kAddressingWrap` (the graphic objects' textures).
-pub(crate) const ADDRESSING_WRAP: u32 = 2;
-
-/// A texture's load (`GETextureDescription`: not 3D-renderable, no transparency) and the stage settings made on it
-/// after (`SetStageAlphaMode`, `SetStageColorMode`, `SetStageMinFilterMode`, `SetStageMagFilterMode`,
-/// `SetStageMipFilterMode`, `SetStageMipMapBias`, `SetStageTextureAddressingMode`, each on every stage: -1).
+/// A texture's load: what is asked of the texture manager, and how the texture's materials sample it.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeGfxTextureLoad {
-    /// `mPixelDepth` (16 or 32)
-    pub pixel_depth: u32,
-    /// `mNumMipLevelsToDrop`
-    pub mip_levels_to_drop: u32,
-    /// `mFrameFormat`
-    pub frame_format: u32,
-    /// `mSurfaceVolatility`
-    pub volatility: u32,
-    /// `mUseTexturePack`: the texture pack's file when the pack is on and has it (`texture_files`)
-    pub use_pack: bool,
-    /// `mHasAlpha`, `mCreateMIPMaps`
-    pub has_alpha: bool,
-    pub mip_maps: bool,
-    pub alpha_mode: crate::gestate::StageOperation,
-    pub color_mode: crate::gestate::StageOperation,
-    pub min_filter: u32,
-    pub mag_filter: u32,
-    pub mip_filter: u32,
-    pub mip_bias: f32,
-    pub addressing: u32,
+    pub request: TextureRequest,
+    pub stage: TextureStage,
 }
 
 impl EeGfxTextureLoad {
-    /// The effects' common load: 16 bits, alpha and MIP maps, modulated, bilinear with point MIP filtering biased by -1,
-    /// `addressing` as given.
-    pub fn effect(addressing: u32) -> EeGfxTextureLoad {
+    /// The effects' common load: 16 bits, alpha and MIP maps biased by -1, modulated, `address_mode` as given.
+    pub fn effect(address_mode: AddressMode) -> EeGfxTextureLoad {
         EeGfxTextureLoad {
-            pixel_depth: 16,
-            mip_levels_to_drop: 0,
-            frame_format: 0,
-            volatility: 1,
-            use_pack: true,
-            has_alpha: true,
-            mip_maps: true,
-            alpha_mode: crate::gestate::StageOperation::Modulate,
-            color_mode: crate::gestate::StageOperation::Modulate,
-            min_filter: 1,
-            mag_filter: 1,
-            mip_filter: MIP_FILTER_POINT,
-            mip_bias: -1.0,
-            addressing,
+            request: TextureRequest {
+                pixel_depth: 16,
+                has_alpha: true,
+                mip_maps: true,
+                drop_levels: 0,
+                frame_format: 0,
+                use_pack: true,
+            },
+            stage: TextureStage { mip_map_bias: -1.0, address_mode, ..TextureStage::default() },
         }
     }
 }

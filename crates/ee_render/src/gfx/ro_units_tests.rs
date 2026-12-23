@@ -118,8 +118,8 @@ fn the_media_are_loaded_and_released() {
     let made = x.made_names();
     assert_eq!(made, ["area effect", "unit selection", "unit selection", "unit selection"]);
     let textures: Vec<_> = x.calls.iter().filter(|c| c.starts_with("texture ")).cloned().collect();
-    assert_eq!(textures[0], "texture textures\\DottedLine 16 false 0 0 2");
-    assert_eq!(textures[1], "texture textures\\UnitCommandConfirmation 16 true 1 1 2");
+    assert_eq!(textures[0], "texture textures\\DottedLine 16 false false 0 Wrap Modulate Modulate");
+    assert_eq!(textures[1], "texture textures\\UnitCommandConfirmation 16 true true -1 Wrap Modulate Modulate");
     assert_eq!(textures.len(), 6);
     assert_eq!(x.model(kept(&x, RING_MODEL)).triangles.len(), 10);
     assert_eq!(x.model(kept(&x, SELECTION0 + 2)).opacities, vec![1.0; 20]);

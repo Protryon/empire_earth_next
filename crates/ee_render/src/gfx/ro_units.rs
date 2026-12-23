@@ -29,6 +29,9 @@ use crate::gfx::units::{
     screen_point, selection_ring, unit_bar, unit_bar_point, EeGfxBarRects, EeGfxBarSizes, EeGfxPlacementLine,
 };
 use crate::renderer::built_models::ModelCounts;
+use crate::renderer::models::AddressMode;
+use crate::renderer::texture_files::TextureRequest;
+use crate::renderer::textures::TextureStage;
 use crate::renderer::world2d::BarSlot;
 
 const fn c(red: f32, green: f32, blue: f32) -> EeGfxColor {
@@ -58,8 +61,6 @@ const OBJECT_TURN: f32 = 0.7853982;
 const CATEGORY_AMBIENT: i32 = 0;
 const CATEGORY_RESOURCE: i32 = 1;
 /// `kMipFilterNone`; `kAddressingWrap`.
-const MIP_FILTER_NONE: u32 = 0;
-const ADDRESSING_WRAP: u32 = 2;
 /// A line batch's size (`sLines`, `new GELine[0x40]`) and the most edges a placement has.
 const LINE_BATCH: usize = 0x40;
 const PLACEMENT_LINES: usize = 320;
@@ -233,18 +234,13 @@ fn vertex(set: u32) -> EeGfxMeshVertex {
 /// `LoadMedia` (0x516a97) but the rhombi and the line batch (the C++'s): the line texture, the command textures, the
 /// selection and area-effect textures, the area-effect ring and the three selection rings at `detail`.
 pub fn load_media(x: &mut DrawList, detail: i32) {
+    let load = EeGfxTextureLoad::effect(AddressMode::Wrap);
     let dotted = EeGfxTextureLoad {
-        has_alpha: false,
-        mip_maps: false,
-        min_filter: 0,
-        mag_filter: 0,
-        mip_filter: MIP_FILTER_NONE,
-        mip_bias: 0.0,
-        ..EeGfxTextureLoad::effect(ADDRESSING_WRAP)
+        request: TextureRequest { has_alpha: false, mip_maps: false, ..load.request },
+        stage: TextureStage { mip_map_bias: 0.0, ..load.stage },
     };
     let texture = x.load_texture("textures\\DottedLine", &dotted);
     set_texture(x, LINE_TEXTURE, texture);
-    let load = EeGfxTextureLoad::effect(ADDRESSING_WRAP);
     let texture = x.load_texture("textures\\UnitCommandConfirmation", &load);
     set_texture(x, COMMAND0, texture);
     let texture = x.load_texture("textures\\PathCommandConfirmation", &load);
@@ -255,7 +251,6 @@ pub fn load_media(x: &mut DrawList, detail: i32) {
     let area = x.load_texture("textures\\UnitAreaEffectCircle", &load);
     set_texture(x, SELECTION_TEXTURE, selection);
     set_texture(x, AREA_TEXTURE, area);
-    debug_assert_eq!(load.alpha_mode, crate::gestate::StageOperation::Modulate);
     let ring = x.create_model(ModelCounts { polygons: 0xa, vertices: 0x1a }, "area effect", 1);
     let r = area_effect_ring();
     let vertices: Vec<_> = (0..0x1a)

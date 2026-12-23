@@ -263,7 +263,6 @@ mod live {
     use ee_render::renderer::model_store::{MaterialDrawOverride, ModelDrawState, ModelView};
     use ee_render::renderer::system::System;
     use ee_render::renderer::terrain::{scene_matrices, TerrainSampler};
-    use ee_render::renderer::texture_files::TextureRequest;
     use ee_render::renderer::textures::{AnimatedTextureId, TextureStage};
     use ee_render::renderer::{Pass, RecordTarget};
 
@@ -360,20 +359,16 @@ mod live {
         if ee_base::plat_core::sim::SIM_MODE.get() {
             return None;
         }
-        let stage =
-            TextureStage::from_ge(load.color_mode as u32, load.alpha_mode as u32, load.addressing, load.mip_bias);
-        let request = TextureRequest {
-            pixel_depth: load.pixel_depth,
-            has_alpha: load.has_alpha,
-            mip_maps: load.mip_maps,
-            drop_levels: load.mip_levels_to_drop as i32,
-            frame_format: load.frame_format,
-            use_pack: load.use_pack,
-        };
-        library.load_animated(name, stage, &request, crate::gamecpp::preferences::settings_texture_pack, |file| {
-            let path = crate::gamecpp::startup::data_path();
-            ee_render::openformats::find::find_texture_in_path(path.as_deref(), file.as_bytes()).ok()
-        })
+        library.load_animated(
+            name,
+            load.stage,
+            &load.request,
+            crate::gamecpp::preferences::settings_texture_pack,
+            |file| {
+                let path = crate::gamecpp::startup::data_path();
+                ee_render::openformats::find::find_texture_in_path(path.as_deref(), file.as_bytes()).ok()
+            },
+        )
     }
 
     pub(crate) fn model_texture_png(name: &str) -> Option<ee_base::png::PngTexture> {

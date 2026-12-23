@@ -161,7 +161,7 @@ fn the_set_up_reads_the_settings_and_the_queue_builds_the_raindrop_once() {
     assert_eq!(
         x.calls,
         vec![
-            "texture textures\\raindrop 16 true 1 1 0",
+            "texture textures\\raindrop 16 true true -1 Clamp Modulate Modulate",
             "create EEE3DRainDropModel 1 3 1",
             "store 1 3 1",
             "ranges 1 1 3",

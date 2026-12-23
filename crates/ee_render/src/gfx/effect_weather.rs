@@ -23,8 +23,9 @@ use crate::gfx::effect_storm::{self, EeGfxStormDraws, StormHost, EE_GFX_EFFECT_K
 use crate::gfx::effects::{EeGfxColor, EeGfxTexCoord};
 use crate::gfx::lighting::EeGfxLighting;
 use crate::gfx::mesh::{EeGfxMeshTriangle, EeGfxMeshVertex, EE_GFX_MESH_COORD, EE_GFX_MESH_POINT};
-use crate::gfx::raster::{EeGfxModel, EeGfxTextureLoad, ADDRESSING_CLAMP};
+use crate::gfx::raster::{EeGfxModel, EeGfxTextureLoad};
 use crate::renderer::built_models::ModelCounts;
+use crate::renderer::models::AddressMode;
 
 /// The raindrop's width and length (0x440bf0, 0x440bf4), its colour (`Virtual64`'s static) and opacity.
 const RAIN_DROP_WIDTH: f32 = 0.04;
@@ -103,7 +104,7 @@ fn triangle(v: [u32; 3]) -> EeGfxMeshTriangle {
 /// The raindrop (`EEE3DRain::Virtual64`, 0xf7792): one triangle standing up, 0.04 wide and 0.6 long, light blue at
 /// 0.47, with textures\raindrop.
 fn rain_model(x: &mut DrawList) -> EeGfxModel {
-    let texture = x.load_texture("textures\\raindrop", &EeGfxTextureLoad::effect(ADDRESSING_CLAMP));
+    let texture = x.load_texture("textures\\raindrop", &EeGfxTextureLoad::effect(AddressMode::Clamp));
     let model = x.create_model(ModelCounts { polygons: 1, vertices: 3 }, "EEE3DRainDropModel", 1);
     let v = [
         vertex(RAIN_DROP_WIDTH * -0.5, 0.0, 0.0, 0.0, 1.0),
@@ -123,7 +124,7 @@ fn rain_model(x: &mut DrawList) -> EeGfxModel {
 /// The snowflake (`EEE3DSnow::Virtual64`, 0xf9ef5): a quad standing up, 0.054 wide and 0.047 high, at 0.8, with
 /// textures\snowflake.
 fn snow_model(x: &mut DrawList) -> EeGfxModel {
-    let texture = x.load_texture("textures\\snowflake", &EeGfxTextureLoad::effect(ADDRESSING_CLAMP));
+    let texture = x.load_texture("textures\\snowflake", &EeGfxTextureLoad::effect(AddressMode::Clamp));
     let model = x.create_model(ModelCounts { polygons: 2, vertices: 4 }, "EEE3DSnowFlakeModel", 1);
     let (w, hgt) = (SNOW_FLAKE_WIDTH, SNOW_FLAKE_HEIGHT);
     let v = [
