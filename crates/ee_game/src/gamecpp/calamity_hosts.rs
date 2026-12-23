@@ -7,23 +7,27 @@ use ee_sim::world::heads::CalamityHead;
 pub fn ee_gamecpp_calamity_io_class(
     sim_world: &ee_sim::World,
     c: &mut CalamityHead,
-    file: ee_base::fs::FileHandle,
+    file: &mut ee_base::fs::GameFile,
     loading: bool,
 ) -> i32 {
-    let f = file;
     if !loading {
         let id = crate::gamecpp::records::calamity_class(c.links.mClass, sim_world).mID;
-        return Pf(f).write_ulong(id as u32) as i32;
+        return Pf(file).write_ulong(id as u32) as i32;
     }
     let mut id: i32 = 0;
-    let result = Pf(f).read_long(&mut id) as i32;
+    let result = Pf(file).read_long(&mut id) as i32;
     let class = super::calamity_objects::ee_gamecpp_calamity_class_of(&sim_world.calamity_classes, id as u32);
     c.links.mClass = class;
     result
 }
 
 /// The place holder's coordinate saved as a long, or read into it.
-pub fn ee_gamecpp_calamity_io_tile(c: &mut CalamityHead, file: ee_base::fs::FileHandle, loading: bool, y: bool) -> i32 {
+pub fn ee_gamecpp_calamity_io_tile(
+    c: &mut CalamityHead,
+    file: &mut ee_base::fs::GameFile,
+    loading: bool,
+    y: bool,
+) -> i32 {
     if !loading {
         let t = c.tail.mTilePlaceHolder1;
         return Pf(file).write_long(if y { t.mY } else { t.mX } as i32) as i32;

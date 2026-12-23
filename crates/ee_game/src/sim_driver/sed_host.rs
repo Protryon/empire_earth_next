@@ -3,7 +3,6 @@
 
 use crate::gamecpp as gc;
 use ee_base::fs::spec::{FileSpec, TempSpec};
-use ee_base::fs::FileHandle;
 use std::ffi::{CStr, CString};
 
 /// The host operations (`p` the object, `a` and `f` the integer and float arguments, `s` a text).
@@ -909,11 +908,6 @@ pub fn transfer_text(
         action,
         sim_world,
     ) as i64
-}
-
-/// A memory file's position (0 when it has none).
-pub fn mem_position(file: FileHandle) -> i32 {
-    file.position().unwrap_or(0)
 }
 
 #[cfg(test)]

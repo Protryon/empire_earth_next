@@ -109,14 +109,11 @@ struct ImageSource {
 /// until after every image is registered and the world borrow has ended.
 pub fn load_tile(
     world: &mut crate::World,
-    file: ee_base::fs::FileHandle,
+    file: &mut ee_base::fs::GameFile,
     version: (u32, u32),
     tile: TileHandle,
     count: u32,
 ) {
-    if file.is_null() {
-        return;
-    }
     let mut fields = ee_base::fs::field_io::FileFieldIo(file);
     for _ in 0..count {
         load(world, &mut fields, version, tile);

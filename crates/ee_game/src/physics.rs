@@ -248,10 +248,10 @@ mod sys {
     pub fn physics_handle_message(_: &super::EePhysicsObject, _: u32) {
         panic!("no engine in the tests")
     }
-    pub fn physics_load(_: &super::EePhysicsObject, _: usize, _: &mut ee_sim::World) -> i32 {
+    pub fn physics_load(_: &super::EePhysicsObject, _: &mut ee_base::fs::GameFile, _: &mut ee_sim::World) -> i32 {
         panic!("no engine in the tests")
     }
-    pub fn physics_save(_: &super::EePhysicsObject, _: usize, _seed: u32) -> i32 {
+    pub fn physics_save(_: &super::EePhysicsObject, _: &mut ee_base::fs::GameFile, _seed: u32) -> i32 {
         panic!("no engine in the tests")
     }
     pub(super) fn check_store(_: &crate::sim_world::WorldCell, _: u64, _: Option<u32>, _sim_world: &mut ee_sim::World) {
@@ -476,7 +476,7 @@ impl EePhysicsObject {
 struct SaveFile<'w> {
     world: &'w mut ee_sim::World,
     physics: &'w EePhysicsObject,
-    file: ee_sim::units::player_save::SaveCtx,
+    file: &'w mut ee_base::fs::GameFile,
 }
 
 impl ee_sim::units::save_prim::SaveIo for SaveFile<'_> {
@@ -486,10 +486,10 @@ impl ee_sim::units::save_prim::SaveIo for SaveFile<'_> {
 }
 impl ee_sim::units::physics_save::PhysicsSave for SaveFile<'_> {
     fn load_rts(&mut self) -> i32 {
-        sys::physics_load(self.physics, self.file.0.raw(), self.world)
+        sys::physics_load(self.physics, self.file, self.world)
     }
     fn save_rts(&mut self) -> i32 {
-        sys::physics_save(self.physics, self.file.0.raw(), self.world.gameplay_seed())
+        sys::physics_save(self.physics, self.file, self.world.gameplay_seed())
     }
 }
 
@@ -522,7 +522,7 @@ fn network_counters(file: &mut impl ee_sim::units::save_prim::SaveIo) -> Result<
 
 pub(crate) fn load_multiplayer(
     p: &EePhysicsObject,
-    file: ee_base::fs::FileHandle,
+    file: &mut ee_base::fs::GameFile,
     version: (u32, u32),
     destination: &std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>,
     sim_world: &mut ee_sim::World,
@@ -533,7 +533,7 @@ pub(crate) fn load_multiplayer(
     }
     // Copy the physics fields before reading the RTS block into this world.
     let mut saved = begin_load(p, sim_world)?;
-    let mut c = SaveFile { world: sim_world, physics: p, file: ee_sim::units::player_save::SaveCtx::of(file) };
+    let mut c = SaveFile { world: sim_world, physics: p, file };
     // the record loaded into a copy: no `&mut` into the physics object is held across the RTS part's host call
     // (it loads RTSPhysics' record, never these members)
     let result = ee_sim::units::physics_save::load(&mut c, &mut saved, version.0, version.1);
@@ -548,8 +548,8 @@ pub(crate) fn load_multiplayer(
 }
 
 /// `EEPhysics::Save`: the physics record preceding the network counters.
-pub fn physics_save(p: &EePhysicsObject, file: ee_base::fs::FileHandle, sim_world: &mut ee_sim::World) -> i32 {
-    let mut c = SaveFile { world: sim_world, physics: p, file: ee_sim::units::player_save::SaveCtx::of(file) };
+pub fn physics_save(p: &EePhysicsObject, file: &mut ee_base::fs::GameFile, sim_world: &mut ee_sim::World) -> i32 {
+    let mut c = SaveFile { world: sim_world, physics: p, file };
     let saved = match p.timing_snapshot(c.world) {
         Ok(saved) => saved,
         Err(status) => return status,

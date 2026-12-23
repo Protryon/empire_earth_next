@@ -80,7 +80,7 @@ pub fn save_digest(owner: &crate::sim_world::WorldCell, out: &mut Vec<String>, s
     for persistent in gc::persist_save::build_chunks(owner, sim_world) {
         let mut chunk = gc::persist_save::Chunk::new();
         let mut file = gc::persistent::MemFile::new(0x400, 1000);
-        let result = chunk.write_persistent(&persistent, file.handle(), sim_world);
+        let result = chunk.write_persistent(&persistent, file.file(), sim_world);
         out.push(format!("  chunk {}", chunk_text(i64::from(persistent.tag()), result, &file.contents())));
         persistent.release(sim_world);
     }
@@ -100,7 +100,6 @@ pub fn file_digest(
         return;
     }
     let mut file = gc::persistent::MemFile::new(1000, 1);
-    let memory = file.handle();
     let header = gc::persist_parts::Header::new(sim_world);
     let result = file.load(ee_base::fs::GameFile::of_temp(&mut spec));
     drop(spec);
@@ -109,17 +108,18 @@ pub fn file_digest(
         return;
     }
     let length = file.contents().len() as u32;
+    let position = |file: &mut gc::persistent::MemFile| file.file().position().unwrap_or(0);
     for persistent in gc::persist_save::build_chunks(owner, sim_world) {
-        let start = x::mem_position(memory);
+        let start = position(&mut file);
         let mut chunk = gc::persist_save::Chunk::new();
-        let read = if (start as u32) < length { chunk.load_from_file(memory) } else { 9 };
-        let end = x::mem_position(memory);
+        let read = if (start as u32) < length { chunk.load_from_file(file.file()) } else { 9 };
+        let end = position(&mut file);
         let contents = file.contents();
         let data = contents.get(start as usize..end as usize).unwrap_or_default();
         out.push(format!("  chunk {}", chunk_text(i64::from(persistent.tag()), read, data)));
         persistent.release(sim_world);
     }
-    let end = x::mem_position(memory);
+    let end = position(&mut file);
     out.push(format!("  rest {}", length.wrapping_sub(end as u32)));
 }
 

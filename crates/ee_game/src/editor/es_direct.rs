@@ -12,7 +12,7 @@ use crate::ui_host::game_cpp::PlayerInformation;
 use core::sync::atomic::{AtomicUsize, Ordering};
 
 use ee_audio::sound::managerobj::{InstanceId, SampleId};
-use ee_base::fs::FileHandle;
+use ee_base::fs::GameFile;
 use ee_base::ustring::{save_wide_text, until_nul};
 use ee_sim::ids::PlayerHandle;
 
@@ -900,7 +900,7 @@ pub fn gt_default_audio_device(out: EeScreensShimOut) {
 // ---- the chat log's saved game reads and writes (LLE/UI round 11: on the C++ file by its kind, ee_base cppfile.rs)
 
 /// A number (an `unsigned long`); 0 after a failed read.
-pub fn cl_read_ulong(mut file: FileHandle) -> (i32, u32) {
+pub fn cl_read_ulong(file: &mut GameFile) -> (i32, u32) {
     use ee_base::fs::FsFile;
     let mut value = 0;
     let result = file.read_u32().store_in(&mut value);
@@ -915,8 +915,8 @@ pub fn cl_read_string(file: &mut dyn ee_base::fs::FsFile) -> (i32, Vec<u8>) {
 }
 
 /// A colour; white after a failed read (which ends the log's load).
-pub fn cl_read_colour(mut file: FileHandle) -> (i32, [f32; 3]) {
-    match ee_data::value_codecs::color_load(&mut file) {
+pub fn cl_read_colour(file: &mut GameFile) -> (i32, [f32; 3]) {
+    match ee_data::value_codecs::color_load(file) {
         Ok(c) => (0, [c.red, c.green, c.blue]),
         Err(error) => (error.code(), [1.0; 3]),
     }
@@ -934,18 +934,18 @@ fn a_failed_chat_line_read_gives_no_text() {
 }
 
 /// `file.Write(value)` (an `unsigned long`, written as its 32 bits).
-pub fn cl_write_ulong(file: FileHandle, value: u32) -> i32 {
-    file.with(|f| f.as_file_mut().write_value(&value.to_ne_bytes())).code()
+pub fn cl_write_ulong(file: &mut GameFile, value: u32) -> i32 {
+    file.as_file_mut().write_value(&value.to_ne_bytes()).code()
 }
 
 /// `UWideString::Save`.
-pub fn cl_write_string(mut file: FileHandle, text: &[u8]) -> i32 {
-    save_wide_text(&mut file, text).code()
+pub fn cl_write_string(file: &mut GameFile, text: &[u8]) -> i32 {
+    save_wide_text(file, text).code()
 }
 
 /// `GEColor::Save`.
-pub fn cl_write_colour(mut file: FileHandle, [red, green, blue]: [f32; 3]) -> i32 {
-    ee_data::value_codecs::color_save(&ee_base::math::types::GeColor { red, green, blue }, &mut file).code()
+pub fn cl_write_colour(file: &mut GameFile, [red, green, blue]: [f32; 3]) -> i32 {
+    ee_data::value_codecs::color_save(&ee_base::math::types::GeColor { red, green, blue }, file).code()
 }
 
 // ---- the screens' game messages (LLE/UI round 11: `new EEMRecord(kind, {values})` made in Rust, gamecpp

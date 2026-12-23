@@ -1,6 +1,6 @@
 //! The active area archive contains saved unit IDs and indices only. A
 //! receiving world regenerates templates and owners before its first tick.
-use ee_base::fs::{field_io::FileFieldIo, spec::MemoryFile, FileHandle, MemoryBuffer};
+use ee_base::fs::{field_io::FileFieldIo, spec::MemoryFile, GameFile, MemoryBuffer};
 use ee_sim::ids::{CalamityClassHandle, UnitHandle};
 use ee_sim::units::physics_save::EeUnitsPhysicsSaved;
 use ee_sim::{
@@ -185,7 +185,7 @@ fn resetting_the_arena_discards_area_holders_but_keeps_templates_for_restore() {
 fn encode(store: &WorldStore) -> MemoryFile {
     let state = store.inspect(|world| world.shared.areas.running(world));
     let mut file = MemoryFile::new(MemoryBuffer::new(64, true, 1));
-    FileHandle::lend_memory(&mut file, |handle| state.save_to(&mut FileFieldIo(handle)));
+    state.save_to(&mut FileFieldIo(GameFile::of_memory(&mut file)));
     file
 }
 
@@ -222,7 +222,7 @@ fn saved_active_and_affecting_links_rebind_in_order_and_release_the_new_owner_on
 
     for _ in 0..2 {
         file.state_mut().rewind();
-        let status = FileHandle::lend_memory(&mut file, |handle| load_areas(&mut FileFieldIo(handle), &target));
+        let status = load_areas(&mut FileFieldIo(GameFile::of_memory(&mut file)), &target);
         assert_eq!(status, 0);
         assert!(target.update(|sim_world| LoadQueue::records_for(&target, sim_world).next().is_none()));
         assert_eq!(encode(&target).state().contents(), file.state().contents());
@@ -365,10 +365,7 @@ fn restored_global_and_local_healing_follow_the_same_placement_and_retirement_ti
         let seed = live.store.inspect(|world| world.gameplay_seed());
         replay.store.update(|world| world.restore_gameplay_seed(seed));
         file.state_mut().rewind();
-        assert_eq!(
-            FileHandle::lend_memory(&mut file, |file| load_areas(&mut FileFieldIo(file), replay.store.as_ref())),
-            0
-        );
+        assert_eq!(load_areas(&mut FileFieldIo(GameFile::of_memory(&mut file)), replay.store.as_ref()), 0);
         assert!(replay
             .store
             .update(|sim_world| LoadQueue::records_for(replay.store.as_ref(), sim_world).next().is_none()));

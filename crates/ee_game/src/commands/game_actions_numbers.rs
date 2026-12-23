@@ -21,8 +21,8 @@ use crate::gamecpp::persistent::MemFile;
 
 /// A quick save that holds the log's number of it.
 pub(super) fn numbered_file(number: i64) -> MemFile {
-    let file = MemFile::new(8, 1);
-    file.handle().write_text(&number.to_le_bytes()).expect("written");
+    let mut file = MemFile::new(8, 1);
+    file.file().write_text(&number.to_le_bytes()).expect("written");
     file
 }
 

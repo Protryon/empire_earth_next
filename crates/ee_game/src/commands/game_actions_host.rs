@@ -540,7 +540,7 @@ mod tests {
         let folder = std::env::temp_dir().join(format!("ee_quick_write_{}", std::process::id()));
         std::fs::create_dir_all(&folder).unwrap();
         let mut memory = MemFile::new(0x40, 100);
-        memory.handle().write_text(b"game").unwrap();
+        memory.file().write_text(b"game").unwrap();
         let mut write = |path: &std::path::Path| {
             let mut spec = TempSpec::startup();
             // (the game's form of the path: the POSIX layer maps it back)

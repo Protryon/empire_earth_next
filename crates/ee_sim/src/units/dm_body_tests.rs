@@ -394,9 +394,11 @@ fn tile_images_queue_in_order_even_when_a_nested_record_is_short() {
 }
 
 #[test]
-fn failed_file_binding_stops_before_allocating() {
+fn a_file_that_ends_stops_before_allocating() {
+    use ee_base::fs::{spec::MemoryFile, GameFile, MemoryBuffer};
     let mut world = crate::World::new();
-    load_tile(&mut world, ee_base::fs::FileHandle::NULL, (1, 0), TILE, 1);
+    let mut empty = MemoryFile::new(MemoryBuffer::new(16, true, 1));
+    load_tile(&mut world, GameFile::of_memory(&mut empty), (1, 0), TILE, 1);
     assert!(world.restorables.at(0).is_none());
 }
 
@@ -436,7 +438,7 @@ fn unregister_skips_empty_tiles_and_rechecks_a_shifted_owner_image() {
 #[test]
 fn one_tile_load_registers_both_images_on_the_supplied_world() {
     use crate::world::restore::Restorable;
-    use ee_base::fs::{spec::MemoryFile, FileHandle, MemoryBuffer};
+    use ee_base::fs::{spec::MemoryFile, GameFile, MemoryBuffer};
     let data = [0, 17, 0, 0, 0, 3, 0, 0, 0, 0, 41, 0, 0, 0, 2, 0, 0, 0];
     let mut file = MemoryFile::new(MemoryBuffer::over(Box::new(data), 64, false));
     let mut world = crate::World::new();
@@ -445,7 +447,7 @@ fn one_tile_load_registers_both_images_on_the_supplied_world() {
     map.reserve_tiles(1);
     let (index, tile) = map.take_next_tile(0.).unwrap();
     world.install_map(map);
-    FileHandle::lend_memory(&mut file, |h| load_tile(&mut world, h, (0, 280), TileHandle::from_u64(tile).unwrap(), 2));
+    load_tile(&mut world, GameFile::of_memory(&mut file), (0, 280), TileHandle::from_u64(tile).unwrap(), 2);
     assert_eq!(file.state().position(), 18);
     for (i, expected) in [(0, (17, 3)), (1, (41, 2))] {
         let Some(Restorable::Doppelganger(id)) = world.restorables.at(i) else { panic!("missing saved image") };

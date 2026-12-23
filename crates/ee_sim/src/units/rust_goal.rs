@@ -290,11 +290,33 @@ pub struct EeUnitsGoalIo {
     pub goal: Option<GoalId>,
 }
 
-/// Load/save file, debug string and per-command out-of-sync dump buffer.
-/// The callback borrows this context only for the duration of the command.
+/// What a goal's operation reads or writes beside the world. The goal borrows it only for the operation.
+pub trait GoalContext {
+    /// Adds to the out-of-sync dump.
+    fn append(&self, text: &str);
+    /// The saved game's file. Only a goal's load and save have one.
+    fn file(&self) -> std::cell::RefMut<'_, ee_base::fs::GameFile>;
+}
+
+/// A goal's load or save: its file.
+pub(crate) struct GoalArchive<'f>(std::cell::RefCell<&'f mut ee_base::fs::GameFile>);
+
+impl<'f> GoalArchive<'f> {
+    pub(crate) fn new(file: &'f mut ee_base::fs::GameFile) -> Self {
+        Self(std::cell::RefCell::new(file))
+    }
+}
+
+impl GoalContext for GoalArchive<'_> {
+    fn append(&self, _: &str) {}
+    fn file(&self) -> std::cell::RefMut<'_, ee_base::fs::GameFile> {
+        std::cell::RefMut::map(self.0.borrow_mut(), |file| &mut **file)
+    }
+}
+
+/// The per-command out-of-sync dump buffer.
 #[derive(Debug, Default)]
 pub struct EeUnitsGoalContext {
-    pub file: ee_base::fs::FileHandle,
     pub dump: std::cell::RefCell<String>,
 }
 
@@ -304,9 +326,12 @@ pub struct EeUnitsGoalHost {
     pub context: EeUnitsGoalContext,
 }
 
-impl EeUnitsGoalHost {
-    pub(crate) fn append(&self, text: &str) {
+impl GoalContext for EeUnitsGoalHost {
+    fn append(&self, text: &str) {
         self.context.dump.borrow_mut().push_str(text);
+    }
+    fn file(&self) -> std::cell::RefMut<'_, ee_base::fs::GameFile> {
+        unreachable!("only a goal's load and save have a file")
     }
 }
 
@@ -795,13 +820,13 @@ use crate::units::patrol_group as pg;
 
 /// A goal operation borrows its context and the arena that prepared it.
 pub struct OpHost<'a> {
-    host: &'a EeUnitsGoalHost,
+    host: &'a dyn GoalContext,
     owner: &'a dyn crate::world::game_hooks::GameWorld,
 }
 
 impl<'a> OpHost<'a> {
     pub(crate) const fn with_owner(
-        table: &'a EeUnitsGoalHost,
+        table: &'a dyn GoalContext,
         owner: &'a dyn crate::world::game_hooks::GameWorld,
     ) -> Self {
         Self { host: table, owner }
@@ -828,8 +853,8 @@ impl OpHost<'_> {
         #[cfg(test)]
         let _ = (unit, action);
     }
-    fn file(&self) -> ee_base::fs::FileHandle {
-        self.host.context.file
+    fn file(&self) -> std::cell::RefMut<'_, ee_base::fs::GameFile> {
+        self.host.file()
     }
 }
 
@@ -884,7 +909,7 @@ impl GoalHost for OpHost<'_> {
         goal_obj::goal_new_for(self.owner, kind, arg, sim_world)
     }
     fn file_open(&mut self) -> bool {
-        self.file().is_open()
+        GoalFile::is_open(&mut self.file())
     }
     fn write_u32(&mut self, value: u32) -> i32 {
         self.file().write_u32(value)
@@ -2789,7 +2814,7 @@ pub(super) fn run_goal_in(
     goal: Option<GoalId>,
     args: GoalArgs,
     io: &mut EeUnitsGoalIo,
-    host: &EeUnitsGoalHost,
+    host: &dyn GoalContext,
     sim_world: &mut crate::World,
 ) -> i64 {
     let h = OpHost::with_owner(host, owner);
@@ -3610,7 +3635,7 @@ mod archive_tests {
     #[test]
     fn a_heal_goal_is_the_same_order_after_a_save() {
         use crate::combat::goal_heal::EeCombatHealGoal;
-        use ee_base::fs::{spec::MemoryFile, FileHandle, MemoryBuffer};
+        use ee_base::fs::{spec::MemoryFile, GameFile, MemoryBuffer};
         for target in [true, false] {
             for (minor, whole) in [(296, false), (297, true)] {
                 let mut world = crate::World::new();
@@ -3641,16 +3666,17 @@ mod archive_tests {
                 let fresh = GoalBase::from(goal_obj::goal_base_in(&world, loaded).unwrap());
                 world.goals_mut().set_kind_state(loaded, GoalKind::Heal(EeCombatHealGoal::default()));
                 let mut file = MemoryFile::new(MemoryBuffer::new(256, true, 1));
-                FileHandle::lend_memory(&mut file, |file| {
+                {
+                    let file = GameFile::of_memory(&mut file);
                     for (goal, action) in [(saved, GoalAction::Save), (loaded, GoalAction::Load)] {
-                        file.set_position(0, 0, false).unwrap();
+                        file.as_file_mut().set_position(0, 0, false).unwrap();
                         let (kind, call) = goal_obj::GoalCall::queue_entry(TEST_GOAL_OWNER, goal, action, &world);
                         assert_eq!(kind, GOAL_HEAL_UNIT);
                         assert_eq!(call.archive_in(TEST_GOAL_OWNER, file, (0, minor), &mut world), 0);
                     }
-                    let end = file.length().unwrap();
+                    let end = file.as_file().length().unwrap();
                     assert_eq!(file.position().unwrap() as u32, end, "the load reads what the save wrote");
-                });
+                }
                 let goal = world.goals().get(loaded).unwrap();
                 let GoalKind::Heal(state) = goal.state else { panic!() };
                 assert_eq!(

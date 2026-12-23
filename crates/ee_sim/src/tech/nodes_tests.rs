@@ -917,7 +917,7 @@ fn assignment_copies_each_kinds_fields() {
 
 #[test]
 fn memory_file_round_trip_needs_only_the_selected_tree() {
-    use crate::units::player_save::SaveCtx;
+    use ee_base::fs::GameFile;
     use ee_base::fs::{spec::MemoryFile, MemoryBuffer};
     let mut world = crate::World::new();
     let id = {
@@ -930,20 +930,12 @@ fn memory_file_round_trip_needs_only_the_selected_tree() {
         id
     };
     let mut file = MemoryFile::new(MemoryBuffer::new(1000, true, 1));
-    assert_eq!(
-        ee_base::fs::FileHandle::lend_memory(&mut file, |h| save_player_tree_in(&mut world, id, SaveCtx::of(h))),
-        0
-    );
+    assert_eq!(save_player_tree_in(&mut world, id, GameFile::of_memory(&mut file)), 0);
     assert_eq!(file.state().position(), 24);
     let _ = file.state_mut().set_position(0, 0);
     let loaded = world.tech_mut().new_tree();
     assert_eq!(
-        ee_base::fs::FileHandle::lend_memory(&mut file, |h| load_player_tree_in(
-            &mut world,
-            loaded,
-            SaveCtx::of(h),
-            crate::save_versions::CURRENT
-        )),
+        load_player_tree_in(&mut world, loaded, GameFile::of_memory(&mut file), crate::save_versions::CURRENT),
         0
     );
     let result = world.tech_mut().remove_tree(loaded).unwrap();
@@ -960,10 +952,10 @@ fn two_worlds_keep_staged_players_reloaded_catalogs_tree_walks_and_tech_costs_is
     use crate::tech::pricing::PreparedCost;
     use crate::tech::tech_ids::DatabaseEntry;
     use crate::units::player_objects::HumanPlayerHandle;
-    use crate::units::player_save::SaveCtx;
     use crate::world::game_hooks::{GameWorld, WorldAccess};
     use crate::world::unit_class_fields::ButtonHandle;
     use crate::world::{Player, UnitClass, UnitClassUpgrade};
+    use ee_base::fs::GameFile;
     use ee_base::fs::{spec::MemoryFile, MemoryBuffer};
     use std::sync::Mutex;
 
@@ -1140,21 +1132,17 @@ fn two_worlds_keep_staged_players_reloaded_catalogs_tree_walks_and_tech_costs_is
     // here would reenter the owning test session.
     let mut file = MemoryFile::new(MemoryBuffer::new(1000, true, 1));
     assert_eq!(
-        first_owner.update(|world| ee_base::fs::FileHandle::lend_memory(&mut file, |h| save_player_tree_in(
-            world,
-            first_live_tree,
-            SaveCtx::of(h)
-        ))),
+        first_owner.update(|world| save_player_tree_in(world, first_live_tree, GameFile::of_memory(&mut file))),
         0
     );
     let _ = file.state_mut().set_position(0, 0);
     assert_eq!(
-        second_owner.update(|world| ee_base::fs::FileHandle::lend_memory(&mut file, |h| load_player_tree_in(
+        second_owner.update(|world| load_player_tree_in(
             world,
             second_staged_tree,
-            SaveCtx::of(h),
+            GameFile::of_memory(&mut file),
             crate::save_versions::CURRENT
-        ))),
+        )),
         0
     );
     let staged = second_owner.inspect(|w| BoundTree::resolve(w, second_staged_tree).unwrap());

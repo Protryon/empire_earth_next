@@ -863,8 +863,8 @@ impl EditorHost for CommandContext<'_> {
         }
     }
     fn quick_save(&mut self, file: &[u8], world: &mut World) -> Option<MemFile> {
-        let saved = MemFile::new(0x400, 1000);
-        persist_save::write_save(self.action_owner(), file, current_time() as u32, saved.handle(), world);
+        let mut saved = MemFile::new(0x400, 1000);
+        persist_save::write_save(self.action_owner(), file, current_time() as u32, saved.file(), world);
         Some(saved)
     }
     fn write_quick_save(&mut self, saved: &mut MemFile, file: &[u8]) {

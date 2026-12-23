@@ -10,7 +10,7 @@ use crate::units::rust_goal::{GoalAction, GoalArgs};
 use crate::units::gather::GOAL_GATHER;
 
 use crate::units::location::GOAL_LOCATION;
-use crate::units::rust_goal::{EeUnitsGoalContext, EeUnitsGoalHost, EeUnitsGoalIo, GoalEffect, GoalUpdate};
+use crate::units::rust_goal::{EeUnitsGoalHost, EeUnitsGoalIo, GoalArchive, GoalContext, GoalEffect, GoalUpdate};
 use crate::world::goal::Goals;
 use crate::world::state::World;
 use ee_base::fs::ResultCode as _;
@@ -635,7 +635,7 @@ impl GoalMutation for (Option<GoalId>, GoalUpdate) {
     }
 }
 
-/// The typed calls of a file the goals make ([`ee_base::fs::FileHandle`]; a test file in the tests).
+/// The typed calls of a file the goals make ([`ee_base::fs::GameFile`]; a test file in the tests).
 pub trait GoalFile {
     fn is_open(&mut self) -> bool;
     fn write_u32(&mut self, v: u32) -> i32;
@@ -648,33 +648,33 @@ pub trait GoalFile {
     fn read_bool(&mut self, v: &mut bool) -> i32;
 }
 
-impl GoalFile for ee_base::fs::FileHandle {
+impl GoalFile for std::cell::RefMut<'_, ee_base::fs::GameFile> {
     fn is_open(&mut self) -> bool {
-        ee_base::fs::FsFile::is_open(self)
+        ee_base::fs::GameFile::is_open(self)
     }
     fn write_u32(&mut self, v: u32) -> i32 {
-        ee_base::fs::FsWrite::write_u32(self, v).code()
+        ee_base::fs::FsWrite::write_u32(&mut **self, v).code()
     }
     fn write_i32(&mut self, v: i32) -> i32 {
-        ee_base::fs::FsWrite::write_i32(self, v).code()
+        ee_base::fs::FsWrite::write_i32(&mut **self, v).code()
     }
     fn write_f32(&mut self, v: f32) -> i32 {
-        ee_base::fs::FsWrite::write_f32(self, v).code()
+        ee_base::fs::FsWrite::write_f32(&mut **self, v).code()
     }
     fn write_bool(&mut self, v: bool) -> i32 {
-        ee_base::fs::FsWrite::write_bool(self, v).code()
+        ee_base::fs::FsWrite::write_bool(&mut **self, v).code()
     }
     fn read_u32(&mut self, v: &mut u32) -> i32 {
-        ee_base::fs::FsFile::read_u32(self).store_in(v)
+        ee_base::fs::FsFile::read_u32(&mut **self).store_in(v)
     }
     fn read_i32(&mut self, v: &mut i32) -> i32 {
-        ee_base::fs::FsFile::read_i32(self).store_in(v)
+        ee_base::fs::FsFile::read_i32(&mut **self).store_in(v)
     }
     fn read_f32(&mut self, v: &mut f32) -> i32 {
-        ee_base::fs::FsFile::read_f32(self).store_in(v)
+        ee_base::fs::FsFile::read_f32(&mut **self).store_in(v)
     }
     fn read_bool(&mut self, v: &mut bool) -> i32 {
-        ee_base::fs::FsFile::read_bool(self).store_in(v)
+        ee_base::fs::FsFile::read_bool(&mut **self).store_in(v)
     }
 }
 
@@ -951,16 +951,15 @@ impl GoalCall {
     pub(super) fn archive_in(
         self,
         owner: &dyn crate::world::game_hooks::GameWorld,
-        file: ee_base::fs::FileHandle,
+        file: &mut ee_base::fs::GameFile,
         (major, minor): (u32, u32),
         sim_world: &mut crate::World,
     ) -> i32 {
-        let context = EeUnitsGoalContext { file, ..Default::default() };
         self.run_in(
             owner,
             GoalArgs::Version(major, minor),
             &mut EeUnitsGoalIo::default(),
-            &EeUnitsGoalHost { context },
+            &GoalArchive::new(file),
             sim_world,
         ) as i32
     }
@@ -1050,7 +1049,7 @@ impl GoalCall {
         owner: &dyn crate::world::game_hooks::GameWorld,
         args: GoalArgs,
         io: &mut EeUnitsGoalIo,
-        host: &EeUnitsGoalHost,
+        host: &dyn GoalContext,
         sim_world: &mut crate::World,
     ) -> i64 {
         use crate::units::rust_goal::{run_goal_in, run_record_in, OpHost};

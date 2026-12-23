@@ -10,7 +10,6 @@ use crate::rts::mouse::PointerShape;
 use crate::ui_runtime::cpp_events::ScreenEvent;
 use crate::ui_runtime::world_form::FormKey;
 use core::fmt;
-use ee_base::fs::FileHandle;
 use ee_base::math::types::Ge2DPoint;
 use ee_base::plat_winit::GameWindow;
 
@@ -286,7 +285,6 @@ plain_args!(
     [i32; 2],
     std::num::NonZeroI32,
     &ee_sim::formations::units::Formation,
-    FileHandle,
     u8,
     u32,
     i32,
@@ -428,14 +426,6 @@ rets!(u8, u32, i32, u64, i64, usize, isize, f32);
 impl ShimRet for Option<FormKey> {
     fn from_fake(v: i64) -> Self {
         FormKey::from_word(v as usize)
-    }
-}
-
-/// The fake's answer is the handle's number (0: none).
-#[cfg(test)]
-impl ShimRet for FileHandle {
-    fn from_fake(v: i64) -> Self {
-        FileHandle::from_raw(v as usize)
     }
 }
 
@@ -1832,8 +1822,6 @@ shims! {
     fn civl_capture(name: EeScreensShimText, user: bool, result: i32, out_name: usize, upgrades: &[u32], owner: &ee_sim::app::capture::Recording) = civ_direct2::civl_capture;
     fn disp_game_size(percent: u32, windowed: bool, width: EeScreensShimULongOut, height: EeScreensShimULongOut) = ui15a_direct::disp_game_size;
     // the status button's bodies (hud_more.rs, UI lane round 13)
-    fn mff_read_bool(file: FileHandle, field: &mut bool) -> i64 = ui15a_direct::mff_read_bool;
-    fn mff_write_bool(file: FileHandle, value: bool) -> i64 = ui15a_direct::mff_write_bool;
     // the free UI helpers' (ui_helpers.rs; EEScreens.cpp, EEUIManager.cpp)
     fn uh_translate(text: EeScreensShimText, id: Option<u32>, out: EeScreensShimOut) = str_direct::uh_translate;
     fn uh_comms_started() -> bool = es_direct::uh_comms_started;

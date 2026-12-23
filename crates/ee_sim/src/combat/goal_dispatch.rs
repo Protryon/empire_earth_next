@@ -5,8 +5,8 @@ use crate::combat::goal_attack as attack;
 use crate::combat::goal_attack::attack_of_for;
 use crate::combat::goal_heal::{self as heal, ACTION_TURN_TO_FACE_HEALEE, GOAL_HEAL_UNIT};
 use crate::combat::goal_objects::{
-    goal_drop, ground_create, load_ground, read_goal, reserve_ground, save_ground, EeCombatGoalIo, EeCombatGoalTable,
-    GoalCapture, GoalHost, TableHost, ACTION_CHECK_RANGE,
+    goal_drop, ground_create, load_ground, read_goal, reserve_ground, save_ground, EeCombatGoalIo, GoalCapture,
+    GoalHost, TableHost, ACTION_CHECK_RANGE,
 };
 use crate::ids::{GoalId, UnitHandle};
 use crate::units::goal_obj::{GoalMutation, GoalRecord};
@@ -181,7 +181,7 @@ impl CombatRead {
         goal: Option<GoalId>,
         args: GoalArgs,
         io: &mut EeCombatGoalIo,
-        table: &EeCombatGoalTable,
+        table: &dyn crate::units::rust_goal::GoalContext,
         sim_world: &mut crate::World,
     ) -> i64 {
         let mut texts = Vec::new();
@@ -617,7 +617,7 @@ pub(crate) fn run_combat_goal(
     goal: Option<GoalId>,
     args: GoalArgs,
     io: &mut EeCombatGoalIo,
-    table: &EeCombatGoalTable,
+    table: &dyn crate::units::rust_goal::GoalContext,
     sim_world: &mut crate::World,
 ) -> i64 {
     let (op, kind) = dispatch;

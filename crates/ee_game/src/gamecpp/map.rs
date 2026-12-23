@@ -21,7 +21,7 @@ use ee_sim::world::map_fields::{EeUnitsMapFields, EeUnitsRtsMapFields};
 use super::db_media;
 use super::P;
 use ee_base::fs::spec::FileSpec;
-use ee_base::fs::FileHandle;
+use ee_base::fs::GameFile;
 
 use super::global_objects::{edit_map, edit_tile, with_map, with_tile};
 pub(crate) fn rts(m: impl HandleKey<MapHandle>, sim_world: &ee_sim::World) -> EeUnitsRtsMapFields {
@@ -413,7 +413,7 @@ pub fn map_load_tile(
     m: MapHandle,
     major: u32,
     minor: u32,
-    file: FileHandle,
+    file: &mut GameFile,
     x: i32,
     y: i32,
     sim_world: &mut ee_sim::World,
@@ -423,9 +423,8 @@ pub fn map_load_tile(
     edit_map(m, |map| map.fields.mNextTile = next.wrapping_add(1), sim_world);
     if major == 0 && minor <= 0x2e {
         // the terrain (0 when the read fails), then the model, read past
-        let mut f = file;
-        let terrain = ee_base::fs::FsFile::read_u32(&mut f).unwrap_or(0) as i32;
-        let _ = ee_base::fs::FsFile::read_u32(&mut f);
+        let terrain = ee_base::fs::FsFile::read_u32(file).unwrap_or(0) as i32;
+        let _ = ee_base::fs::FsFile::read_u32(file);
         let t = db_media::terrain_get(terrain);
         if t.is_some() {
             let set = db_media::terrain_texture_set_id(t);
@@ -518,7 +517,7 @@ fn map_register_terrain_sets(map: &mut ee_sim::world::Map, render: &mut TerrainR
 pub(super) fn map_save_tile(
     owner: &crate::sim_world::WorldCell,
     m: MapHandle,
-    file: FileHandle,
+    file: &mut GameFile,
     x: i32,
     y: i32,
     sim_world: &ee_sim::World,

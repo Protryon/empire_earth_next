@@ -9,7 +9,7 @@
 
 use crate::sim_world::ReleasedWorld;
 
-use ee_base::fs::{FileHandle, GameFile};
+use ee_base::fs::GameFile;
 use ee_base::math::types::Ge3DPoint;
 use ee_sim::save_versions::LoadSource;
 use ee_sim::world::restore::Restorable;
@@ -207,7 +207,7 @@ impl Chunk {
     pub(crate) fn write_persistent(
         &mut self,
         item: &SaveChunk,
-        mut file: FileHandle,
+        file: &mut GameFile,
         sim_world: &mut ee_sim::World,
     ) -> i64 {
         let result =
@@ -215,12 +215,12 @@ impl Chunk {
         if result != PF_OK {
             return result;
         }
-        self.0.save_to_file(&mut file).code() as i64
+        self.0.save_to_file(file).code() as i64
     }
 
     /// `LoadChunkFromFile(file)`.
-    pub(crate) fn load_from_file(&mut self, mut file: FileHandle) -> i64 {
-        self.0.load_from_file(&mut file).code() as i64
+    pub(crate) fn load_from_file(&mut self, file: &mut GameFile) -> i64 {
+        self.0.load_from_file(file).code() as i64
     }
 }
 
@@ -237,7 +237,7 @@ impl Drop for SaveChunks<'_> {
     }
 }
 
-fn write_chunks(list: &[SaveChunk], file: FileHandle, sim_world: &mut ee_sim::World) -> i64 {
+fn write_chunks(list: &[SaveChunk], file: &mut GameFile, sim_world: &mut ee_sim::World) -> i64 {
     let mut chunks: Vec<Chunk> = list.iter().map(|_| Chunk::new()).collect();
     let mut r = PF_OK;
     for (chunk, item) in chunks.iter_mut().zip(list.iter()) {
@@ -255,7 +255,7 @@ pub(crate) fn write_save(
     owner: &crate::sim_world::WorldCell,
     name: &[u8],
     time: u32,
-    file: FileHandle,
+    file: &mut GameFile,
     sim_world: &mut ee_sim::World,
 ) -> i64 {
     // The game goes on as if it had not been saved: the other players' do not know of it.
@@ -526,7 +526,7 @@ fn save_to_file(
     sim_world: &mut ee_sim::World,
 ) -> i64 {
     let mut memory = super::persistent::MemFile::new(0x400, 1000);
-    let mut r = write_save(owner, name, time, memory.handle(), sim_world);
+    let mut r = write_save(owner, name, time, memory.file(), sim_world);
     if r == PF_OK {
         r = memory.save(GameFile::of_spec(spec));
     }
@@ -715,14 +715,14 @@ fn validate_file(file: &mut GameFile, sim_world: &ee_sim::World) -> Result<(), S
     }
     let tags = header.tags();
     validate_tags(&tags)?;
-    let mut input = memory.handle();
+    let input = memory.file();
     for _ in tags {
         let mut chunk = Chunk::new();
-        if chunk.0.load_header(&mut input).code() as i64 != PF_OK {
+        if chunk.0.load_header(input).code() as i64 != PF_OK {
             return Err(SaveError::Corrupt);
         }
         let size = chunk.0.size().ok_or(SaveError::Corrupt)?;
-        if size as u64 > 0x8000_0000 || chunk.0.skip(&mut input).code() as i64 != PF_OK {
+        if size as u64 > 0x8000_0000 || chunk.0.skip(input).code() as i64 != PF_OK {
             return Err(SaveError::Corrupt);
         }
     }
@@ -772,7 +772,7 @@ pub(super) fn load_state(
     }
     let _ = file.as_file_mut().close();
     let result = load_game(owner, &mut memory, source, sim_world);
-    Pf(memory.handle()).close();
+    Pf(memory.file()).close();
     result
 }
 
@@ -799,7 +799,7 @@ fn load_game(
         sim_world.staged_game.fields.mMinorVersion = hmin;
         super::options::assign(owner, super::records::state_options_ptr(), header.options(), sim_world);
         let tags = header.tags();
-        result = restore_persistents(owner, &tags, memory.handle(), source, sim_world).ok();
+        result = restore_persistents(owner, &tags, memory.file(), source, sim_world).ok();
     }
     if result.is_none() {
         super::utilities::report_load_failure(c"Load game file is corrupt.", false, None, sim_world);
@@ -813,7 +813,7 @@ fn load_game(
 
 /// ReadPersistent: the next chunk of a saved game and its persistent object made, or the read error.
 fn read_persistent(
-    file: FileHandle,
+    file: &mut GameFile,
     destination: super::persistent::LoadDestination<'_>,
     sim_world: &mut ee_sim::World,
 ) -> Result<SaveChunk, i64> {
@@ -852,7 +852,7 @@ fn replace_restorable(
 fn restore_persistents(
     owner: &'static crate::sim_world::WorldCell,
     tags: &[i32],
-    file: FileHandle,
+    file: &mut GameFile,
     source: LoadSource,
     sim_world: &mut ee_sim::World,
 ) -> Result<super::state::Launch, i64> {
@@ -1025,7 +1025,7 @@ pub fn scenario_effect_sounds(name: &[u8], sim_world: &ee_sim::World) -> Result<
             for &t in &tags {
                 let mut chunk = Chunk::new();
                 if i64::from(t) == PS_TAG_SCENARIO {
-                    r = chunk.load_from_file(memory.handle());
+                    r = chunk.load_from_file(memory.file());
                     if r == PF_OK {
                         let (cmaj, cmin) = (chunk.0.major, chunk.0.minor);
                         if let Some(payload) = chunk.0.payload_mut() {
@@ -1039,7 +1039,7 @@ pub fn scenario_effect_sounds(name: &[u8], sim_world: &ee_sim::World) -> Result<
                     }
                     break;
                 }
-                let _ = chunk.0.skip(&mut memory.handle());
+                let _ = chunk.0.skip(memory.file());
             }
         }
     }
@@ -1227,7 +1227,7 @@ mod tests {
                 f.mRows = world.tech().rows().clone();
             });
             let mut memory = super::super::persistent::MemFile::new(1000, 1);
-            assert_eq!(i64::from(save_header(&header, memory.handle())), PF_OK);
+            assert_eq!(i64::from(save_header(&header, memory.file())), PF_OK);
             memory.with_state(|file| file.set_position(0, 0)).unwrap();
             let loaded = Header::new(&world);
             assert_eq!(load_save_header(&loaded, &mut memory, &world), PF_OK);
@@ -1304,9 +1304,9 @@ mod tests {
             let manager = weather::new_manager(env.clone(), &mut world);
             let owned = SavedObject::Environment(manager).owned(crate::sim_world::cell());
             let chunks = SaveChunks(vec![SaveChunk::Seed(1), borrowed, owned], &mut world);
-            let file = persistent::MemFile::new(32, 1);
-            assert_eq!(file.handle().delete(), Ok(()));
-            assert_ne!(write_chunks(&chunks.0, file.handle(), chunks.1), PF_OK);
+            let mut file = persistent::MemFile::new(32, 1);
+            assert_eq!(file.file().delete(), Ok(()));
+            assert_ne!(write_chunks(&chunks.0, file.file(), chunks.1), PF_OK);
         }
         assert_eq!(Arc::strong_count(env), before);
         assert!(Arc::ptr_eq(&weather::owner(live, sim_world).unwrap(), env));

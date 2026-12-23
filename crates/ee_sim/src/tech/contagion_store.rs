@@ -20,7 +20,7 @@ use crate::tech::contagion_save::{
     helper_checksum, helper_load, helper_save, manager_load, manager_save, ContagionFile, ContagionNumber,
     EeContagionHelperFields, ManagerLoad, ManagerSave,
 };
-use ee_base::fs::FileHandle;
+use ee_base::fs::GameFile;
 
 /// The capture's contagion events (`EEContagionCaptureOp`, ee/EETechCapture.h) the store sends itself.
 const EVENT_SPREAD: i32 = 1;
@@ -121,7 +121,7 @@ pub trait ContagionIo: ContagionRuntime {
     /// The calamity's part of the out-of-sync dump.
     fn calamity_dump(&mut self, calamity: Option<CastHandle>, sim_world: &crate::World) -> String;
     /// A number read from or written to the file; the `FSFile` result.
-    fn number(&mut self, file: FileHandle, number: ContagionNumber<'_>) -> i32;
+    fn number(&mut self, file: &mut GameFile, number: ContagionNumber<'_>) -> i32;
 }
 
 pub struct ContagionSession<'a, W> {
@@ -736,7 +736,7 @@ impl EeContagionHelper {
     pub fn load<W: ContagionIo>(
         &mut self,
         w: &mut ContagionSession<'_, W>,
-        file: FileHandle,
+        file: &mut GameFile,
         major: u32,
         minor: u32,
     ) -> i32 {
@@ -782,14 +782,14 @@ impl HelperArchive {
         s + &io.calamity_dump(self.calamity, sim_world)
     }
 
-    pub fn save<W: ContagionIo>(&self, io: &mut W, file: FileHandle) -> i32 {
+    pub fn save<W: ContagionIo>(&self, io: &mut W, file: &mut GameFile) -> i32 {
         helper_save(&mut HelperStream { io, file }, &self.ids, &self.fields)
     }
 }
 
 struct HelperStream<'a, W> {
     io: &'a mut W,
-    file: FileHandle,
+    file: &'a mut GameFile,
 }
 
 impl<W: ContagionIo> ContagionFile for HelperStream<'_, W> {
@@ -802,7 +802,7 @@ impl<W: ContagionIo> ContagionFile for HelperStream<'_, W> {
 struct ManagerStream<'a, 'session, W: ContagionIo> {
     manager: &'a mut EeContagionManager,
     world: &'a mut ContagionSession<'session, W>,
-    file: FileHandle,
+    file: &'a mut GameFile,
     major: u32,
     minor: u32,
 }
@@ -830,7 +830,7 @@ struct ArchiveStream<'a, W> {
     active: &'a [CastHandle],
     archive: &'a ContagionArchive,
     io: &'a mut W,
-    file: FileHandle,
+    file: &'a mut GameFile,
 }
 
 impl<W: ContagionIo> ContagionFile for ArchiveStream<'_, W> {
@@ -987,7 +987,7 @@ impl EeContagionManager {
     pub fn load<W: ContagionIo>(
         &mut self,
         w: &mut ContagionSession<'_, W>,
-        file: FileHandle,
+        file: &mut GameFile,
         major: u32,
         minor: u32,
         counter: bool,
@@ -1061,7 +1061,7 @@ impl ContagionArchive {
     }
 
     /// Keep the original active-calamity ordering, counter version and first error.
-    pub fn save<W: ContagionIo>(&self, io: &mut W, file: FileHandle, counter: bool, active: &[CastHandle]) -> i32 {
+    pub fn save<W: ContagionIo>(&self, io: &mut W, file: &mut GameFile, counter: bool, active: &[CastHandle]) -> i32 {
         manager_save(&mut ArchiveStream { active, archive: self, io, file }, self.next_id, counter)
     }
 }

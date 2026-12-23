@@ -6,7 +6,7 @@
 //! Queueing samples ground positions while that borrow is live so replay
 //! can draw marching icons without retaining a borrow of the map.
 
-use ee_base::fs::{FileHandle, Result};
+use ee_base::fs::{GameFile, Result};
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 use ee_render::gfx::effect_arena::LiveEffects;
 use ee_render::gfx::effect_obj::{EeGfxEffectTick, EeGfxEffectWorld};
@@ -122,7 +122,7 @@ pub(crate) fn live_effects() -> LiveEffects {
 
 fn manager_io(
     m: Option<&EeGfxEffectManager>,
-    mut file: FileHandle,
+    file: &mut GameFile,
     version: SaveVersion,
     save: Option<&dyn ee_sim::world::game_hooks::GameWorld>,
     sim_world: &mut ee_sim::World,
@@ -130,9 +130,9 @@ fn manager_io(
     let Some(m) = m else { return Ok(()) };
     crate::sim_world::WorldScope::outputs(sim_world).apply(|scope| {
         if let Some(owner) = save {
-            m.save(scope.token(), &mut file, version, super::weather::missing_storms(owner, m, sim_world), sim_world)
+            m.save(scope.token(), file, version, super::weather::missing_storms(owner, m, sim_world), sim_world)
         } else {
-            m.load(scope.token(), &mut file, version, sim_world)
+            m.load(scope.token(), file, version, sim_world)
         }
     })
 }
@@ -140,7 +140,7 @@ fn manager_io(
 /// EEEffectManager::Load: the manager's effects from the file.
 pub fn load_effects(
     m: Option<&EeGfxEffectManager>,
-    file: FileHandle,
+    file: &mut GameFile,
     version: SaveVersion,
     sim_world: &mut ee_sim::World,
 ) -> Result<()> {
@@ -151,7 +151,7 @@ pub fn load_effects(
 pub fn save_effects(
     owner: &dyn ee_sim::world::game_hooks::GameWorld,
     m: Option<&EeGfxEffectManager>,
-    file: FileHandle,
+    file: &mut GameFile,
     version: SaveVersion,
     sim_world: &mut ee_sim::World,
 ) -> Result<()> {

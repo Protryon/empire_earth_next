@@ -13,7 +13,6 @@ use crate::ui_runtime::ui_objects::UiSignal;
 use crate::ui_runtime::world_form::FormKey;
 use ee_audio::sound::managerobj::{InstanceId, SampleId};
 use ee_base::fs::spec::TempSpec;
-use ee_base::fs::{FileHandle, FsFile, FsWrite};
 use ee_base::input::entity::Entity;
 use ee_base::input::hotkey::{HotKeyEvent, ScanCode};
 use ee_base::math::types::{Ge2DPoint, Ge3DPoint};
@@ -35,7 +34,6 @@ use crate::ui_host::game_cpp::{
 };
 use crate::ui_host::scratch::WideSlot as S;
 use crate::ui_host::str_direct;
-use ee_base::fs::ResultCode as _;
 
 /// cbindgen:ignore
 mod sys {
@@ -1047,14 +1045,6 @@ pub(crate) fn mf_ghost_of_calamity(call: &FormCallHead, sim_world: &mut ee_sim::
 
 pub(crate) fn mf_fps(call: &FormCallHead) -> f32 {
     call.owner.and_then(|owner| owner.graphics().settings().with_screen(|s| s.frames_per_second)).unwrap_or(0.0)
-}
-
-pub(crate) fn mff_read_bool(mut file: FileHandle, field: &mut bool) -> i64 {
-    file.read_bool().store_in(field) as i64
-}
-
-pub(crate) fn mff_write_bool(mut file: FileHandle, value: bool) -> i64 {
-    file.write_bool(value).code() as i64
 }
 
 pub(crate) fn mf_find_gate_wall(

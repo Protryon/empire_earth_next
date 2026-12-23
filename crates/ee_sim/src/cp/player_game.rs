@@ -28,8 +28,8 @@ use super::save::{self, EeCpLoaded};
 use super::{LiveUnit, UnitKey};
 use crate::units::player_kind as pk;
 use crate::units::player_native::PlayerMutation;
-use crate::units::player_save::SaveCtx as Stream;
 use crate::world::view::{ClassView, PlayerView, UnitView, WorldView};
+use ee_base::fs::GameFile;
 
 use super::placement::EeCpPlacementObj;
 use super::player_world as pw;
@@ -1898,7 +1898,7 @@ fn placement_file(c: &mut SaveCtx<'_>, file: &mut SaveFile, load: bool, sim_worl
         s.state(c.placement.as_deref());
     }
     let mut result = 4;
-    if c.file.is_open() {
+    if c.open {
         let mut tile = save::Sections::town_tile(c);
         result = save::town_section(file, &mut tile, load);
         if load {
@@ -1913,12 +1913,12 @@ fn placement_file(c: &mut SaveCtx<'_>, file: &mut SaveFile, load: bool, sim_worl
     result
 }
 
-/// The save's callback context: the player and its file.
+/// The save's callback context: the player, and whether its file is open.
 struct SaveCtx<'a> {
     owner: &'a dyn crate::world::game_hooks::GameWorld,
     cp: Cp<'a>,
     placement: Option<Arc<EeCpPlacementObj>>,
-    file: ee_base::fs::FileHandle,
+    open: bool,
     major: u32,
     minor: u32,
 }
@@ -1967,44 +1967,41 @@ fn file_snapshot(
 pub struct ComputerArchive<'a> {
     cp: Cp<'a>,
     player: PlayerHandle,
-    archive: crate::units::player_save::SaveFile,
 }
 
 impl<'a> ComputerArchive<'a> {
     pub fn capture(
         owner: &'a dyn crate::world::game_hooks::GameWorld,
         player: PlayerHandle,
-        archive: crate::units::player_save::SaveFile,
         sim_world: &crate::World,
     ) -> Option<Self> {
         let cp = Cp::controller(owner, player, sim_world)?;
-        Some(Self { cp, player, archive })
+        Some(Self { cp, player })
     }
 
-    pub fn save(self, r: i32, sim_world: &mut crate::World) -> i32 {
-        let Self { cp, player, archive } = self;
+    pub fn save(self, archive: crate::units::player_save::SaveFile<'_>, r: i32, sim_world: &mut crate::World) -> i32 {
+        let Self { cp, player } = self;
         let owner = cp.owner;
         let crate::units::player_save::SaveFile { major, minor, file, .. } = archive;
         let (now, snapshot, placement) = file_snapshot(owner, player, sim_world);
-        let mut stream = Stream(file);
-        let mut c = SaveCtx { owner, cp, placement, file, major, minor };
-        let mut sf = SaveFile::new(&mut stream);
+        let mut c = SaveCtx { owner, cp, placement, open: file.is_open(), major, minor };
+        let mut sf = SaveFile::new(file);
         save::save(&mut c, &mut sf, &snapshot, major, minor, now, r, sim_world)
     }
 
     /// Load the computer block after the player. The favourites, history and running values are
     /// put back at the first tick (the load's EnterEpoch picks new favourites after this).
-    pub fn load(self, r: i32, sim_world: &mut crate::World) -> i32 {
-        let Self { cp, player, archive } = self;
+    pub fn load(self, archive: crate::units::player_save::SaveFile<'_>, r: i32, sim_world: &mut crate::World) -> i32 {
+        let Self { cp, player } = self;
         let owner = cp.owner;
         let crate::units::player_save::SaveFile { major, minor, file, .. } = archive;
-        let mut stream = Stream(file);
         let mut loaded = EeCpLoaded::default();
-        let mut sf = SaveFile::new(&mut stream);
+        let open = file.is_open();
+        let mut sf = SaveFile::new(file);
         // File operations call the live placement and centre handlers. Never borrow
         // the world across them, and retain their changes even on a partial load.
         let (_, mut snapshot, placement) = file_snapshot(owner, player, sim_world);
-        let mut c = SaveCtx { owner, cp, placement, file, major, minor };
+        let mut c = SaveCtx { owner, cp, placement, open, major, minor };
         let r = save::load(&mut c, &mut sf, &mut snapshot, major, minor, r, &mut loaded, sim_world);
         let change = save::LoadedPlayer { player, snapshot, loaded, live: save::has_live_state(major, minor) };
         c.cp.notify(change, sim_world);
@@ -2030,13 +2027,8 @@ pub fn apply_loaded_zones(w: &mut crate::World, zones: Vec<Vec<EeCpDangerZone>>)
 }
 
 /// Persist experiment timers without changing the active timers on load.
-pub fn experiment_timers(
-    world: &mut crate::World,
-    file: ee_base::fs::FileHandle,
-    load: bool,
-) -> (i32, Option<LoadedCpBlock>) {
-    let mut stream = Stream(file);
-    let mut sf = SaveFile::new(&mut stream);
+pub fn experiment_timers(world: &mut crate::World, file: &mut GameFile, load: bool) -> (i32, Option<LoadedCpBlock>) {
+    let mut sf = SaveFile::new(file);
     if !load {
         return (super::timers::save_timers(&mut sf, &world.cp_timers.running), None);
     }
@@ -2048,13 +2040,8 @@ pub fn experiment_timers(
 }
 
 /// Resource claims and danger zones share a block and are applied together.
-pub fn resource_state(
-    world: &mut crate::World,
-    file: ee_base::fs::FileHandle,
-    load: bool,
-) -> (i32, Option<LoadedCpBlock>) {
-    let mut stream = Stream(file);
-    let mut sf = SaveFile::new(&mut stream);
+pub fn resource_state(world: &mut crate::World, file: &mut GameFile, load: bool) -> (i32, Option<LoadedCpBlock>) {
+    let mut sf = SaveFile::new(file);
     if !load {
         let running = world.cp_timers.running;
         let n = player_count(world);

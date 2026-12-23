@@ -15,7 +15,7 @@
     clippy::too_many_arguments
 )]
 
-use ee_base::fs::FileHandle;
+use ee_base::fs::GameFile;
 
 use crate::gamecpp::calamity_io::contagion;
 use ee_sim::ids::{CalamityClassHandle, CastHandle, UnitHandle};
@@ -307,7 +307,7 @@ pub fn ee_gamecpp_capture_calamity_classes(env: &ee_sim::world::environment::Env
 }
 
 /// The file's bytes so far: their length and the bytes.
-fn file_bytes(r: &mut Record, file: FileHandle) {
+fn file_bytes(r: &mut Record, file: &mut GameFile) {
     let length = file.position().unwrap_or(0);
     super::with_mem_bytes(file, |bytes| {
         let end = (length.max(0) as usize).min(bytes.len());
@@ -382,8 +382,8 @@ pub fn ee_gamecpp_capture_calamity_save(
     r.u32(index as u32);
     r.i32(class_kind(k, sim_world));
     r.u32(super::calamity_objects::ee_gamecpp_calamity_checksum(super::records::calamity(k, sim_world)) as u32);
-    let memory = super::persistent::MemFile::new_with(1000, true, 1);
-    let file = memory.handle();
+    let mut memory = super::persistent::MemFile::new_with(1000, true, 1);
+    let file = memory.file();
     r.i32(super::calamity_save(k, file, sim_world));
     file_bytes(&mut r, file);
     super::mem_file_rewind(file);
@@ -414,8 +414,8 @@ pub fn ee_gamecpp_capture_contagion_save(
     for helper in m.helpers() {
         r.u32(helper.checksum(&mut io, sim_world) as u32);
     }
-    let memory = super::persistent::MemFile::new_with(1000, true, 1);
-    let file = memory.handle();
+    let mut memory = super::persistent::MemFile::new_with(1000, true, 1);
+    let file = memory.file();
     r.i32(m.save(&mut io, file, true, &casts) as i32);
     file_bytes(&mut r, file);
     super::mem_file_rewind(file);
@@ -437,8 +437,8 @@ pub fn ee_gamecpp_capture_contagion_save(
     }
     // a helper loaded at the oldest version's layout (no update timer) from the first helper's bytes
     if let Some(first) = m.helpers().next() {
-        let helper_memory = super::persistent::MemFile::new_with(1000, true, 1);
-        let helper_file = helper_memory.handle();
+        let mut helper_memory = super::persistent::MemFile::new_with(1000, true, 1);
+        let helper_file = helper_memory.file();
         r.i32(first.save(&mut io, helper_file) as i32);
         super::mem_file_rewind(helper_file);
         let mut old = EeContagionHelper::default();

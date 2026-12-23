@@ -2,7 +2,7 @@
 //! `ee_sim::world::Tile`): a tile's saved height and visibility words, its dump, and
 //! its unit list operations. Simulation code (the oracle and the saves).
 
-use ee_base::fs::FileHandle;
+use ee_base::fs::GameFile;
 #[cfg(not(test))]
 use ee_base::fs::ResultCode as _;
 use ee_sim::ids::TileHandle;
@@ -13,16 +13,22 @@ pub trait TileCpp {
     fn visibility_word(&mut self, tile: TileHandle, index: usize, sim_world: &ee_sim::World) -> u32;
     fn height(&mut self, tile: TileHandle, sim_world: &ee_sim::World) -> f32;
     fn set_height(&mut self, tile: TileHandle, value: f32, sim_world: &mut ee_sim::World);
-    fn read_float(&mut self, file: FileHandle, out: &mut f32) -> i32;
-    fn write_float(&mut self, file: FileHandle, value: f32) -> i32;
+    fn read_float(&mut self, file: &mut GameFile, out: &mut f32) -> i32;
+    fn write_float(&mut self, file: &mut GameFile, value: f32) -> i32;
     fn read_visibility(
         &mut self,
         tile: TileHandle,
-        file: FileHandle,
+        file: &mut GameFile,
         bytes: &u32,
         sim_world: &mut ee_sim::World,
     ) -> i32;
-    fn write_visibility(&mut self, tile: TileHandle, file: FileHandle, bytes: &u32, sim_world: &ee_sim::World) -> i32;
+    fn write_visibility(
+        &mut self,
+        tile: TileHandle,
+        file: &mut GameFile,
+        bytes: &u32,
+        sim_world: &ee_sim::World,
+    ) -> i32;
 }
 
 #[cfg(not(test))]
@@ -43,16 +49,16 @@ impl TileCpp for ee_base::seam::Live {
     fn set_height(&mut self, tile: TileHandle, value: f32, sim_world: &mut ee_sim::World) {
         edit_tile(tile, |t| t.height = value, sim_world);
     }
-    fn read_float(&mut self, file: FileHandle, out: &mut f32) -> i32 {
-        ee_base::fs::FsFile::read_f32(&mut { file }).store_in(out)
+    fn read_float(&mut self, file: &mut GameFile, out: &mut f32) -> i32 {
+        ee_base::fs::FsFile::read_f32(file).store_in(out)
     }
-    fn write_float(&mut self, file: FileHandle, value: f32) -> i32 {
-        ee_base::fs::FsWrite::write_f32(&mut { file }, value).code()
+    fn write_float(&mut self, file: &mut GameFile, value: f32) -> i32 {
+        ee_base::fs::FsWrite::write_f32(file, value).code()
     }
     fn read_visibility(
         &mut self,
         tile: TileHandle,
-        file: FileHandle,
+        file: &mut GameFile,
         bytes: &u32,
         sim_world: &mut ee_sim::World,
     ) -> i32 {
@@ -71,7 +77,13 @@ impl TileCpp for ee_base::seam::Live {
         );
         status as i32
     }
-    fn write_visibility(&mut self, tile: TileHandle, file: FileHandle, bytes: &u32, sim_world: &ee_sim::World) -> i32 {
+    fn write_visibility(
+        &mut self,
+        tile: TileHandle,
+        file: &mut GameFile,
+        bytes: &u32,
+        sim_world: &ee_sim::World,
+    ) -> i32 {
         let buf = with_tile(
             tile,
             |t| {
@@ -102,16 +114,16 @@ impl TileCpp for ee_base::seam::Fake {
         f32::from_bits(self.next("height") as u32)
     }
     fn set_height(&mut self, _: TileHandle, _: f32, _sim_world: &mut ee_sim::World) {}
-    fn read_float(&mut self, _: FileHandle, _: &mut f32) -> i32 {
+    fn read_float(&mut self, _: &mut GameFile, _: &mut f32) -> i32 {
         self.next("read_float") as i32
     }
-    fn write_float(&mut self, _: FileHandle, _: f32) -> i32 {
+    fn write_float(&mut self, _: &mut GameFile, _: f32) -> i32 {
         self.next("write_float") as i32
     }
-    fn read_visibility(&mut self, _: TileHandle, _: FileHandle, _: &u32, _sim_world: &mut ee_sim::World) -> i32 {
+    fn read_visibility(&mut self, _: TileHandle, _: &mut GameFile, _: &u32, _sim_world: &mut ee_sim::World) -> i32 {
         self.next("read_visibility") as i32
     }
-    fn write_visibility(&mut self, _: TileHandle, _: FileHandle, _: &u32, _sim_world: &ee_sim::World) -> i32 {
+    fn write_visibility(&mut self, _: TileHandle, _: &mut GameFile, _: &u32, _sim_world: &ee_sim::World) -> i32 {
         self.next("write_visibility") as i32
     }
 }
@@ -133,7 +145,7 @@ fn visibility_bytes(players: u32) -> u32 {
 pub fn load<C: TileCpp>(
     c: &mut C,
     tile: TileHandle,
-    file: FileHandle,
+    file: &mut GameFile,
     players: u32,
     sim_world: &mut ee_sim::World,
 ) -> i32 {
@@ -148,7 +160,13 @@ pub fn load<C: TileCpp>(
 }
 
 /// `RTSTile::Save`: the height, then the visibility words.
-pub fn save<C: TileCpp>(c: &mut C, tile: TileHandle, file: FileHandle, players: u32, sim_world: &ee_sim::World) -> i32 {
+pub fn save<C: TileCpp>(
+    c: &mut C,
+    tile: TileHandle,
+    file: &mut GameFile,
+    players: u32,
+    sim_world: &ee_sim::World,
+) -> i32 {
     let height = c.height(tile, sim_world);
     let r = c.write_float(file, height);
     if r != OK {

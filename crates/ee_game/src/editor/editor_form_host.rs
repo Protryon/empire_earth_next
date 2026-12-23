@@ -19,7 +19,7 @@ use crate::ui_runtime::game_event::UiEvent;
 use crate::ui_runtime::ui_objects;
 use crate::ui_runtime::world_form::{self, FormKey};
 use ee_base::fs::spec::TempSpec;
-use ee_base::fs::{FileHandle, ResultCode as _};
+use ee_base::fs::{GameFile, ResultCode as _};
 use ee_base::input::entity::Entity;
 use ee_base::input::hotkey::{HotKeyEvent, ScanCode};
 use ee_base::math::transform::RotationOrder;
@@ -170,9 +170,7 @@ impl EditorFormHost for Host {
         if opened.is_ok() {
             let version = crate::tech_tree::objects::save_version();
             let manager = current_manager(sim_world).expect("live scenario manager");
-            FileHandle::lend_spec(&mut file.0, |file| {
-                ee_sim::scenario::entry::manager_save_for(sim_world, manager, file, version)
-            });
+            ee_sim::scenario::entry::manager_save_for(sim_world, manager, GameFile::of_temp(&mut file), version);
         }
         opened.code()
     }
@@ -362,8 +360,7 @@ pub(super) fn load_triggers(sim_world: &mut ee_sim::World) {
         let version = crate::tech_tree::objects::save_version();
         let manager = current_manager(sim_world).expect("live scenario manager");
         let source = ee_sim::save_versions::LoadSource::SavedGame;
-        FileHandle::lend_spec(&mut file.0, |file| {
-            crate::gamecpp::persistent::load_scenario_manager(manager, file, version, source, sim_world)
-        });
+        let file = GameFile::of_temp(&mut file);
+        crate::gamecpp::persistent::load_scenario_manager(manager, file, version, source, sim_world);
     }
 }

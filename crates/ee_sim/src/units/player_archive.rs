@@ -21,14 +21,14 @@ use crate::units::{patrol_group, player_lists::*, player_save_members as members
 
 /// Select the slot and apply its record together. A hole in the save
 /// consumes one stand-in record to keep the following fields aligned.
-struct UpgradeRecord {
+struct UpgradeRecord<'f> {
     player: PlayerHandle,
     index: usize,
-    file: SaveFile,
+    file: SaveFile<'f>,
     stand_in: Option<u64>,
 }
 
-impl PlayerMutation for UpgradeRecord {
+impl PlayerMutation for UpgradeRecord<'_> {
     type Output = i32;
     fn apply_in(self, world: &mut crate::World) -> i32 {
         use crate::units::improvement;
@@ -40,7 +40,7 @@ impl PlayerMutation for UpgradeRecord {
         let mut transfer = |id| {
             let Some((upgrade, table, data)) = world.upgrade_with_data_mut(id) else { return OK };
             let classes = upgrade.linked_classes(table);
-            let mut record = improvement::Record { upgrade, data, file: SaveCtx(self.file.file), classes };
+            let mut record = improvement::Record { upgrade, data, file: &mut *self.file.file, classes };
             if self.stand_in.is_some() {
                 improvement::upgrade_load(&mut record, self.file.major, self.file.minor)
             } else {
@@ -54,9 +54,14 @@ impl PlayerMutation for UpgradeRecord {
     }
 }
 
-impl PlayerFile {
-    pub fn new(player: PlayerHandle, file: SaveFile) -> Self {
+impl<'f> PlayerFile<'f> {
+    pub fn new(player: PlayerHandle, file: SaveFile<'f>) -> Self {
         Self { owner: (), player, file, dummy: 0, queued: None }
+    }
+
+    /// The save's file and version, for a part that is not a player's record.
+    pub fn file(&mut self) -> SaveFile<'_> {
+        self.file.reborrow()
     }
 
     pub fn take_stand_in(&mut self) -> Option<u64> {
@@ -73,8 +78,13 @@ impl PlayerFile {
         phase: impl FnOnce(&mut ArchiveRecords<'_>, &mut EeUnitsPlayerSaved) -> R,
     ) -> R {
         record_section(world, self.player, &mut self.queued, commit, |world, saved, queue| {
-            let mut records =
-                PlayerFile { owner: world, queued: queue, player: self.player, file: self.file, dummy: self.dummy };
+            let mut records = PlayerFile {
+                owner: world,
+                queued: queue,
+                player: self.player,
+                file: self.file.reborrow(),
+                dummy: self.dummy,
+            };
             let result = phase(&mut records, saved);
             self.dummy = records.dummy;
             result
@@ -91,7 +101,7 @@ impl ArchiveRecords<'_> {
     }
 }
 
-impl PlayerRecords for PlayerFile<&mut crate::World, &mut EeUnitsQueued> {
+impl PlayerRecords for PlayerFile<'_, &mut crate::World, &mut EeUnitsQueued> {
     type Herd = crate::cp::herd_game::HerdArchive;
     fn herd_snapshot(&mut self, index: u32, replacement: Option<HerdHandle>) -> Self::Herd {
         let lists = self
@@ -129,71 +139,71 @@ impl PlayerRecords for PlayerFile<&mut crate::World, &mut EeUnitsQueued> {
     }
     fn load_copied_tech(&mut self) -> i32 {
         let tree = ArchiveTree::AfterCopy { player: self.player }.resolve(self.owner).expect("loaded player tree");
-        crate::tech::nodes::load_player_tree_in(
-            self.owner,
-            tree,
-            SaveCtx(self.file.file),
-            (self.file.major, self.file.minor),
-        )
+        crate::tech::nodes::load_player_tree_in(self.owner, tree, self.file.file, (self.file.major, self.file.minor))
     }
     fn save_tech(&mut self, tree: Self::Tree) -> i32 {
-        crate::tech::nodes::save_player_tree_in(self.owner, tree, SaveCtx(self.file.file))
+        crate::tech::nodes::save_player_tree_in(self.owner, tree, self.file.file)
     }
     fn begin_upgrades(&mut self, _line: u32) -> bool {
         self.dummy = StandInUpgrade.apply_in(self.owner);
         self.dummy != 0
     }
     fn load_active(&mut self) -> i32 {
-        members::transfer(self.owner, self.player, self.file, members::Section::Active, false)
+        members::transfer(self.owner, self.player, self.file.reborrow(), members::Section::Active, false)
     }
     fn save_active(&mut self) -> i32 {
-        members::transfer(self.owner, self.player, self.file, members::Section::Active, true)
+        members::transfer(self.owner, self.player, self.file.reborrow(), members::Section::Active, true)
     }
     fn load_group(&mut self, index: u32) -> i32 {
-        members::transfer(self.owner, self.player, self.file, members::Section::Group(index), false)
+        members::transfer(self.owner, self.player, self.file.reborrow(), members::Section::Group(index), false)
     }
     fn save_group(&mut self, index: u32) -> i32 {
-        members::transfer(self.owner, self.player, self.file, members::Section::Group(index), true)
+        members::transfer(self.owner, self.player, self.file.reborrow(), members::Section::Group(index), true)
     }
     fn load_saved_groups(&mut self) -> i32 {
-        members::transfer(self.owner, self.player, self.file, members::Section::Statistics, false)
+        members::transfer(self.owner, self.player, self.file.reborrow(), members::Section::Statistics, false)
     }
     fn save_saved_groups(&mut self) -> i32 {
-        members::transfer(self.owner, self.player, self.file, members::Section::Statistics, true)
+        members::transfer(self.owner, self.player, self.file.reborrow(), members::Section::Statistics, true)
     }
     fn load_air(&mut self, index: u32) -> i32 {
-        members::transfer(self.owner, self.player, self.file, members::Section::Air(index), false)
+        members::transfer(self.owner, self.player, self.file.reborrow(), members::Section::Air(index), false)
     }
     fn save_air(&mut self, index: u32) -> i32 {
-        members::transfer(self.owner, self.player, self.file, members::Section::Air(index), true)
+        members::transfer(self.owner, self.player, self.file.reborrow(), members::Section::Air(index), true)
     }
     fn load_civ(&mut self) -> i32 {
-        members::transfer(self.owner, self.player, self.file, members::Section::Civilization, false)
+        members::transfer(self.owner, self.player, self.file.reborrow(), members::Section::Civilization, false)
     }
     fn save_civ(&mut self) -> i32 {
-        members::transfer(self.owner, self.player, self.file, members::Section::Civilization, true)
+        members::transfer(self.owner, self.player, self.file.reborrow(), members::Section::Civilization, true)
     }
     fn load_civfile(&mut self) -> i32 {
-        members::transfer(self.owner, self.player, self.file, members::Section::CivilizationFile, false)
+        members::transfer(self.owner, self.player, self.file.reborrow(), members::Section::CivilizationFile, false)
     }
     fn save_civfile(&mut self) -> i32 {
-        members::transfer(self.owner, self.player, self.file, members::Section::CivilizationFile, true)
+        members::transfer(self.owner, self.player, self.file.reborrow(), members::Section::CivilizationFile, true)
     }
     fn load_events(&mut self) -> i32 {
-        members::transfer(self.owner, self.player, self.file, members::Section::Events, false)
+        members::transfer(self.owner, self.player, self.file.reborrow(), members::Section::Events, false)
     }
     fn save_events(&mut self) -> i32 {
-        members::transfer(self.owner, self.player, self.file, members::Section::Events, true)
+        members::transfer(self.owner, self.player, self.file.reborrow(), members::Section::Events, true)
     }
     fn load_offmap(&mut self, _index: u32, record: &mut EeUnitsOffMapInfo) -> i32 {
-        off_map_load(record, &mut SaveCtx(self.file.file))
+        off_map_load(record, self.file.file)
     }
     fn save_offmap(&mut self, record: EeUnitsOffMapInfo, id: u32) -> i32 {
-        off_map_save_id(&record, id, &mut SaveCtx(self.file.file))
+        off_map_save_id(&record, id, self.file.file)
     }
     fn load_upgrade(&mut self, index: u32) -> i32 {
-        UpgradeRecord { player: self.player, index: index as usize, file: self.file, stand_in: Some(self.dummy) }
-            .apply_in(self.owner)
+        UpgradeRecord {
+            player: self.player,
+            index: index as usize,
+            file: self.file.reborrow(),
+            stand_in: Some(self.dummy),
+        }
+        .apply_in(self.owner)
     }
     fn upgrade_indices(&mut self) -> Vec<u32> {
         self.owner
@@ -209,7 +219,7 @@ impl PlayerRecords for PlayerFile<&mut crate::World, &mut EeUnitsQueued> {
             .unwrap_or_default()
     }
     fn save_upgrade(&mut self, index: u32) -> i32 {
-        UpgradeRecord { player: self.player, index: index as usize, file: self.file, stand_in: None }
+        UpgradeRecord { player: self.player, index: index as usize, file: self.file.reborrow(), stand_in: None }
             .apply_in(self.owner)
     }
     fn store_player_table(&mut self, enemies: [u32; 17], send_chat: [bool; 17]) {
@@ -274,7 +284,6 @@ impl PlayerRecords for PlayerFile<&mut crate::World, &mut EeUnitsQueued> {
         lists.wonder_ids.extend(wonders.into_iter().map(|id| id as u32));
     }
     fn load_queue(&mut self, id: u32) -> i32 {
-        let file = SaveCtx(self.file.file);
         let mut first = self.queued.entry(id).0;
         let status = self.read_float(&mut first);
         let entry = self.queued.entry(id);
@@ -282,7 +291,7 @@ impl PlayerRecords for PlayerFile<&mut crate::World, &mut EeUnitsQueued> {
         if status != OK {
             return status;
         }
-        load_list(&mut entry.1, &mut SaveCtx(file.0))
+        load_list(&mut entry.1, self.file.file)
     }
     fn queue_len(&mut self) -> u32 {
         self.queued.map.len() as u32
@@ -292,8 +301,7 @@ impl PlayerRecords for PlayerFile<&mut crate::World, &mut EeUnitsQueued> {
         (id, entry.0)
     }
     fn save_queue_list(&mut self, index: u32) -> i32 {
-        let file = SaveCtx(self.file.file);
         let (_, entry) = self.queued.map.iter().nth(index as usize).expect("queued item");
-        save_list(&entry.1, &mut SaveCtx(file.0))
+        save_list(&entry.1, self.file.file)
     }
 }

@@ -67,24 +67,24 @@ impl<File> LevelHost for Record<'_, File> {
     }
 }
 #[cfg(not(test))]
-impl ImprovementHost for Record<'_, crate::units::player_save::SaveCtx> {
+impl ImprovementHost for Record<'_, &mut ee_base::fs::GameFile> {
     fn read_levels(&mut self, out: &mut [i32; LEVELS]) -> i32 {
-        crate::units::save_prim::read_levels(&mut self.file, out)
+        crate::units::save_prim::read_levels(self.file, out)
     }
     fn write_levels(&mut self, levels: &[i32; LEVELS]) -> i32 {
-        crate::units::save_prim::write_levels(&mut self.file, levels)
+        crate::units::save_prim::write_levels(self.file, levels)
     }
     fn read_long(&mut self, value: &mut i32) -> i32 {
-        crate::units::save_prim::SaveIo::read_long(&mut self.file, value)
+        crate::units::save_prim::SaveIo::read_long(self.file, value)
     }
     fn write_long(&mut self, value: i32) -> i32 {
-        crate::units::save_prim::SaveIo::write_long(&mut self.file, value)
+        crate::units::save_prim::SaveIo::write_long(self.file, value)
     }
     fn name_load(&mut self) -> ee_base::fs::Result<()> {
-        self.upgrade.name_mut().load(&mut self.file.file())
+        self.upgrade.name_mut().load(self.file)
     }
     fn name_save(&mut self) -> ee_base::fs::Result<()> {
-        self.upgrade.name().save(&mut self.file.file())
+        self.upgrade.name().save(self.file)
     }
 }
 

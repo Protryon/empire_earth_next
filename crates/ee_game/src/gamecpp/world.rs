@@ -370,8 +370,8 @@ fn world_replace_player(
     map: Option<ee_sim::ids::MapHandle>,
     sim_world: &mut ee_sim::World,
 ) {
-    let memory = super::persistent::MemFile::new(1000, 1);
-    let file = memory.handle();
+    let mut memory = super::persistent::MemFile::new(1000, 1);
+    let file = memory.file();
     let replaced = player(index, sim_world).expect("replaced player");
     ee_sim::units::placement::flush_in(owner, sim_world);
     let replacement = super::player_alloc::new(owner, super::player_alloc::NewKind::Human, 0, 0, sim_world);
@@ -386,7 +386,7 @@ fn world_replace_player(
         },
         sim_world,
     );
-    super::mem_file_rewind(memory.handle());
+    super::mem_file_rewind(file);
     super::player_archive::load_base(
         owner,
         replacement,

@@ -29,7 +29,7 @@ use std::ops::ControlFlow;
 use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
 use std::sync::{Arc, Weak};
 
-use ee_base::fs::{FileHandle, FsFile, FsWrite};
+use ee_base::fs::{FsFile, FsWrite, GameFile};
 
 use crate::astar::pm_record::PathRecord;
 
@@ -1826,18 +1826,18 @@ pub trait FileIn {
     fn bytes(&mut self, len: usize) -> Result<Vec<u8>, i32>;
 }
 
-/// A saved game's file ([`FileHandle`]): each typed value as the bytes of its C++ type (the memory and disk
+/// A saved game's file: each typed value as the bytes of its C++ type (the memory and disk
 /// files' typed calls write `sizeof(T)` bytes of the value, as these do); a read answers the file's status.
-pub struct CFile(pub FileHandle);
+pub struct CFile<'f>(pub &'f mut GameFile);
 
-impl CFile {
+impl CFile<'_> {
     fn get<const N: usize>(&mut self) -> Result<[u8; N], i32> {
         let mut b = [0u8; N];
-        self.0.read_bytes(&mut b).map(|_| b).map_err(|e| e.code())
+        FsFile::read_bytes(self.0, &mut b).map(|_| b).map_err(|e| e.code())
     }
 }
 
-impl FileOut for CFile {
+impl FileOut for CFile<'_> {
     fn put(&mut self, item: Item) {
         let _ = match item {
             Item::U32(v) => self.0.write_u32(v),
@@ -1850,7 +1850,7 @@ impl FileOut for CFile {
     }
 }
 
-impl FileIn for CFile {
+impl FileIn for CFile<'_> {
     fn u32(&mut self) -> Result<u32, i32> {
         self.0.read_u32().map_err(|e| e.code())
     }
@@ -1867,7 +1867,7 @@ impl FileIn for CFile {
         self.u32().map(f32::from_bits)
     }
     fn bytes(&mut self, len: usize) -> Result<Vec<u8>, i32> {
-        super::cm_file::read_sized(&mut self.0, len).map_err(|e| e.code())?.ok_or(1)
+        super::cm_file::read_sized(self.0, len).map_err(|e| e.code())?.ok_or(1)
     }
 }
 
@@ -4335,7 +4335,7 @@ pub enum LoadedPaths {
 }
 
 impl LoadedPaths {
-    pub fn read(part: SavedPart, file: FileHandle) -> Result<Self, i32> {
+    pub fn read(part: SavedPart, file: &mut GameFile) -> Result<Self, i32> {
         Self::decode(part, &mut CFile(file))
     }
 

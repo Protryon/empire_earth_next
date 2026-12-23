@@ -36,21 +36,6 @@ pub struct EeUnitsPlayerSaveIo {
     pub b: u8,
 }
 
-/// An open save stream: its file.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct SaveCtx(pub ee_base::fs::FileHandle);
-
-impl SaveCtx {
-    #[inline]
-    pub fn of(file: ee_base::fs::FileHandle) -> Self {
-        Self(file)
-    }
-    #[inline]
-    pub fn file(self) -> ee_base::fs::FileHandle {
-        self.0
-    }
-}
-
 const OK: i32 = 0;
 use crate::units::patrol_group::PatrolSave;
 use crate::units::player_lists::{EeUnitsOffMapInfo, WonderReleases};
@@ -934,60 +919,67 @@ fn save_unit<H: UnitArchive + ?Sized>(h: &mut H, unit: &SavedUnit, major: u32, m
 }
 
 /// The active saved game's file and version.
-#[derive(Clone, Copy)]
-pub struct SaveFile {
+pub struct SaveFile<'f> {
     pub source: crate::save_versions::LoadSource,
-    pub file: ee_base::fs::FileHandle,
+    pub file: &'f mut ee_base::fs::GameFile,
     pub major: u32,
     pub minor: u32,
 }
 
+impl SaveFile<'_> {
+    /// The same file and version for a part of the save.
+    pub fn reborrow(&mut self) -> SaveFile<'_> {
+        SaveFile { source: self.source, file: self.file, major: self.major, minor: self.minor }
+    }
+}
+
 #[cfg(not(test))]
-pub struct PlayerFile<W = (), Q = Option<EeUnitsQueued>> {
+pub struct PlayerFile<'f, W = (), Q = Option<EeUnitsQueued>> {
     owner: W,
     queued: Q,
     player: PlayerHandle,
-    file: SaveFile,
+    file: SaveFile<'f>,
     dummy: u64,
 }
 
 /// A section cannot outlive its world borrow or its archive's detached queue.
 #[cfg(not(test))]
-pub type ArchiveRecords<'a> = PlayerFile<&'a mut crate::World, &'a mut EeUnitsQueued>;
+pub type ArchiveRecords<'a> = PlayerFile<'a, &'a mut crate::World, &'a mut EeUnitsQueued>;
 
 #[cfg(not(test))]
-impl<W, Q> PlayerSaveHost for PlayerFile<W, Q> {
+impl<W, Q> PlayerSaveHost for PlayerFile<'_, W, Q> {
     fn read_ulong(&mut self, v: &mut u32) -> i32 {
-        crate::units::save_prim::SaveIo::read_ulong(&mut SaveCtx(self.file.file), v)
+        crate::units::save_prim::SaveIo::read_ulong(self.file.file, v)
     }
     fn write_ulong(&mut self, v: u32) -> i32 {
-        crate::units::save_prim::SaveIo::write_ulong(&mut SaveCtx(self.file.file), v)
+        crate::units::save_prim::SaveIo::write_ulong(self.file.file, v)
     }
     fn read_long(&mut self, v: &mut i32) -> i32 {
-        crate::units::save_prim::SaveIo::read_long(&mut SaveCtx(self.file.file), v)
+        crate::units::save_prim::SaveIo::read_long(self.file.file, v)
     }
     fn write_long(&mut self, v: i32) -> i32 {
-        crate::units::save_prim::SaveIo::write_long(&mut SaveCtx(self.file.file), v)
+        crate::units::save_prim::SaveIo::write_long(self.file.file, v)
     }
     fn read_float(&mut self, v: &mut f32) -> i32 {
-        crate::units::save_prim::SaveIo::read_float(&mut SaveCtx(self.file.file), v)
+        crate::units::save_prim::SaveIo::read_float(self.file.file, v)
     }
     fn write_float(&mut self, v: f32) -> i32 {
-        crate::units::save_prim::SaveIo::write_float(&mut SaveCtx(self.file.file), v)
+        crate::units::save_prim::SaveIo::write_float(self.file.file, v)
     }
     fn read_bool(&mut self, v: &mut bool) -> i32 {
-        crate::units::save_prim::SaveIo::read_bool(&mut SaveCtx(self.file.file), v)
+        crate::units::save_prim::SaveIo::read_bool(self.file.file, v)
     }
     fn write_bool(&mut self, v: bool) -> i32 {
-        crate::units::save_prim::SaveIo::write_bool(&mut SaveCtx(self.file.file), v)
+        crate::units::save_prim::SaveIo::write_bool(self.file.file, v)
     }
 }
 #[cfg(not(test))]
 #[path = "player_archive.rs"]
 mod archive;
 #[cfg(not(test))]
-pub(super) fn write_unit_header(player: PlayerHandle, file: SaveFile, unit: &SavedUnit) -> Result<bool, i32> {
-    save_unit_header(&mut PlayerFile::new(player, file), unit, file.major, file.minor)
+pub(super) fn write_unit_header(player: PlayerHandle, file: SaveFile<'_>, unit: &SavedUnit) -> Result<bool, i32> {
+    let (major, minor) = (file.major, file.minor);
+    save_unit_header(&mut PlayerFile::new(player, file), unit, major, minor)
 }
 
 #[cfg(test)]

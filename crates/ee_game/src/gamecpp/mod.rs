@@ -206,7 +206,7 @@ pub mod rast;
 //
 //
 
-use ee_base::fs::FileHandle;
+use ee_base::fs::GameFile;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 use ee_sim::ids::{PlayerHandle, PlayerKey, UnitHandle, UnitHandleKey};
 
@@ -281,8 +281,8 @@ pub(crate) fn urandom_int(rng: &mut ee_base::random::LcgRandom, lo: i32, hi: i32
     rng.generate_int(lo, hi)
 }
 /// Only the initialized part of the file can be read, and only during this call.
-pub(crate) fn with_mem_bytes<R>(p: FileHandle, read: impl FnOnce(&[u8]) -> R) -> R {
-    p.with(|file| read(file.as_memory().expect("a memory file").state().contents()))
+pub(crate) fn with_mem_bytes<R>(p: &mut GameFile, read: impl FnOnce(&[u8]) -> R) -> R {
+    read(p.as_memory().expect("a memory file").state().contents())
 }
 
 /// Whether the scenario editor brush highlight is shown.
@@ -321,7 +321,7 @@ pub(crate) fn time_of_day() -> ee_base::time::TimeOfDay {
 /// Saves the live calamity `calamity` (`ee_gamecpp_calamity_io`).
 pub(crate) fn calamity_save(
     calamity: ee_sim::ids::CastHandle,
-    file: ee_base::fs::FileHandle,
+    file: &mut ee_base::fs::GameFile,
     sim_world: &ee_sim::World,
 ) -> i32 {
     let mut record = records::calamity(calamity, sim_world).clone();
@@ -653,8 +653,8 @@ pub(crate) fn goal_cast(
 }
 
 /// Rewinds a live `MemoryFile` to byte offset 0.
-pub(crate) fn mem_file_rewind(file: FileHandle) {
-    let _ = file.with(|f| f.as_memory_mut().expect("a memory file").state_mut().set_position(0, 0));
+pub(crate) fn mem_file_rewind(file: &mut GameFile) {
+    let _ = file.as_memory_mut().expect("a memory file").state_mut().set_position(0, 0);
 }
 
 /// Copies an `EEGameOptionsPlayer` slot (`fields` + `mName`).

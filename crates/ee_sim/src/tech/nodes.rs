@@ -2429,13 +2429,13 @@ impl TechHost for TreeWalk<'_> {
     }
 }
 /// The concrete player archive transfers only file primitives through
-/// SaveCtx. Its memory and disk backends never invoke simulation callbacks.
+/// the file. Its memory and disk backends never invoke simulation callbacks.
 /// Generic TechFile users can still reacquire their records between fields.
-struct Archive {
+struct Archive<'f> {
     tree: Tree,
-    file: crate::units::player_save::SaveCtx,
+    file: &'f mut ee_base::fs::GameFile,
 }
-impl TreeRecords for Archive {
+impl TreeRecords for Archive<'_> {
     fn tree(&self) -> Tree {
         self.tree
     }
@@ -2449,32 +2449,32 @@ impl TreeRecords for Archive {
         f(sim_world.tech_mut())
     }
 }
-impl TechFile for Archive {
+impl TechFile for Archive<'_> {
     fn read_long(&mut self, value: &mut i32, _sim_world: &crate::World) -> i32 {
-        crate::units::save_prim::SaveIo::read_long(&mut self.file, value)
+        crate::units::save_prim::SaveIo::read_long(self.file, value)
     }
     fn read_bool(&mut self, value: &mut bool, _sim_world: &crate::World) -> i32 {
-        crate::units::save_prim::SaveIo::read_bool(&mut self.file, value)
+        crate::units::save_prim::SaveIo::read_bool(self.file, value)
     }
     fn write_long(&mut self, value: i32, _sim_world: &crate::World) -> i32 {
-        crate::units::save_prim::SaveIo::write_long(&mut self.file, value)
+        crate::units::save_prim::SaveIo::write_long(self.file, value)
     }
     fn write_bool(&mut self, value: bool, _sim_world: &crate::World) -> i32 {
-        crate::units::save_prim::SaveIo::write_bool(&mut self.file, value)
+        crate::units::save_prim::SaveIo::write_bool(self.file, value)
     }
 }
 
 pub fn load_player_tree_in(
     world: &mut crate::World,
     id: TechTreeId,
-    file: crate::units::player_save::SaveCtx,
+    file: &mut ee_base::fs::GameFile,
     (major, minor): (u32, u32),
 ) -> i32 {
     let tree = Tree(id);
     tree_load(&mut Archive { tree, file }, tree, major, minor, world)
 }
 
-pub fn save_player_tree_in(world: &mut crate::World, id: TechTreeId, file: crate::units::player_save::SaveCtx) -> i32 {
+pub fn save_player_tree_in(world: &mut crate::World, id: TechTreeId, file: &mut ee_base::fs::GameFile) -> i32 {
     let tree = Tree(id);
     tree_save(&mut Archive { tree, file }, tree, world)
 }
