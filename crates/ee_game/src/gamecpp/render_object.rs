@@ -624,14 +624,28 @@ pub fn post_render_objects(all: bool) {
 /// re-enters `with_world`.
 struct GameFill<'a> {
     world: &'a ee_sim::World,
-    /// The render unit being filled; none for a map object, whose fill returns its selection.
-    unit: Option<UnitSlot>,
+    /// What the fill asks of the frame's lists. The fill has the pools, which share the lists' lock, so the caller files
+    /// these after it.
+    selected: bool,
+    pointed_at: bool,
     label: Option<Vec<u8>>,
 }
 
 impl<'a> GameFill<'a> {
-    fn slot(&self) -> UnitSlot {
-        self.unit.expect("only a render unit is selected through the host")
+    fn new(world: &'a ee_sim::World) -> Self {
+        Self { world, selected: false, pointed_at: false, label: None }
+    }
+    /// Files the filled render unit in the selections and as the unit under the mouse.
+    fn file(self, slot: UnitSlot) {
+        if self.selected {
+            super::ro_lists::select_unit(slot);
+        }
+        if self.pointed_at {
+            super::ro_lists::set_selected_unit(slot);
+        }
+        if let Some(name) = self.label {
+            super::ro_lists::set_label(slot, &name);
+        }
     }
     fn unit_rec(&self, unit: UnitId) -> &'a ee_sim::world::unit::Unit {
         self.world.units().get(unit).expect("live unit")
@@ -742,10 +756,10 @@ impl FillHost for GameFill<'_> {
         self.world.upgrade(stats).map_or_else(Vec::new, |u| u.name().bytes().to_vec())
     }
     fn select(&mut self) {
-        super::ro_lists::select_unit(self.slot());
+        self.selected = true;
     }
     fn point_at(&mut self) {
-        super::ro_lists::set_selected_unit(self.slot());
+        self.pointed_at = true;
     }
     fn label(&mut self, player: u64) {
         let Some(p) = self.player_rec(player) else { return };
@@ -886,13 +900,13 @@ fn fill_live(
                         &mut p.objects[pool_index as usize],
                         &frame,
                         &mut transformation,
-                        &mut GameFill { world: sim_world, unit: None, label: None },
+                        &mut GameFill::new(sim_world),
                     )
                 });
                 return Some(Filled::Tree { selected, transformation });
             }
             let cls = view.class_in(sim_world).expect("a unit's class");
-            let mut host = GameFill { world: sim_world, unit: Some(UnitSlot(pool_index)), label: None };
+            let mut host = GameFill::new(sim_world);
             let r = with_pools(|p| {
                 let list_u = &mut p.units[pool_index as usize];
                 list_u.inner_collision_sphere = cls.inner_collision_sphere();
@@ -900,9 +914,7 @@ fn fill_live(
                 list_u.air = cls.domains() & 1 != 0;
                 fill_unit_fields(sim_world, view, list_u, &frame, &mut host)
             });
-            if let Some(bytes) = host.label {
-                super::ro_lists::set_label(UnitSlot(pool_index), &bytes);
-            }
+            host.file(UnitSlot(pool_index));
             // A normal complex unit is its own physical model. Keep the
             // original draw target for circles even if a callback changed links.
             let circle_draw = r.circle.then(|| {
@@ -1630,6 +1642,28 @@ mod tests {
         let (simple, handle) = world.units_mut().insert(Box::new(Unit::new(false)), false);
         assert_eq!(resolve(&world, Part::Outer(handle as P)), Some(simple));
         assert_eq!(resolve(&world, Part::After(simple)), None);
+    }
+
+    /// The unit under the mouse is reported from inside the fill, which has the pools: the first frame of a game waited
+    /// for its own lock there, with the World in hand.
+    #[test]
+    fn a_fill_that_has_the_pools_can_select_and_point_at_its_unit() {
+        let (done, filled) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let world = ee_sim::World::new();
+            let slot = UnitSlot(7);
+            let mut host = GameFill::new(&world);
+            with_pools(|_| {
+                host.select();
+                host.point_at();
+            });
+            host.file(slot);
+            done.send(super::super::ro_lists::with_view(None, |f| {
+                (f.selected_units.contains(&slot), f.selected_unit == Some(slot))
+            }))
+        });
+        let filled = filled.recv_timeout(std::time::Duration::from_secs(60));
+        assert_eq!(filled.expect("the fill waits for its own lock"), (true, true));
     }
 
     #[test]
