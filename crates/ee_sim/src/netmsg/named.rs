@@ -22,6 +22,8 @@ pub fn is_for_its_sender(world: &World, slot: u8, record: &Record<'_>) -> bool {
         t::IMPROVE_UNIT => own_unit(record.u32(1)),
         t::SET_RALLY_GOAL => own_unit(record.u32(3)),
         t::SCRAMBLE_AIRCRAFT => own_unit(record.u32(3)),
+        // (all ones: the sender's selection)
+        t::REPLANT_FARMS => record.u32(1) == u32::MAX || own_unit(record.u32(1)),
         _ => true,
     }
 }
@@ -124,5 +126,16 @@ mod tests {
         for (unit, runs) in UNITS {
             check(t::SCRAMBLE_AIRCRAFT, 3, unit, runs);
         }
+    }
+
+    #[test]
+    fn the_sender_replants_only_own_farms() {
+        for (unit, runs) in &UNITS[..6] {
+            check(t::REPLANT_FARMS, 1, *unit, *runs);
+        }
+        let mut fields = [0; EE_NETMSG_RECORD_BYTES];
+        let mut record = Record::new(t::REPLANT_FARMS, &mut fields);
+        record.set_u32(1, u32::MAX);
+        assert!(is_for_its_sender(&table(), SLOT, &record));
     }
 }
