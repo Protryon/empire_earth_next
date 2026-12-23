@@ -71,7 +71,7 @@ Of the 24 left in `cu_*`, most are the host of the AI conditions (`UaiHost`, lan
 
 12. The lists of units that `cls_*`, `uc*`, `load.rs`, the citizens' files and the scenario pass around are lists of handles. A list that keeps a place for a missing unit (a tile's occupants for a blocked mover, a saved load order, the units a transport rejects) is a `Vec<Option<UnitHandle>>`; every other one is a `Vec<UnitHandle>`.
 
-13. A transport's meeting place names tiles by `TileHandle` and continents by `AreaHandle`. The host of the unit commands (`uu_host`) still answers with numbers and converts there.
+13. A transport's meeting place names tiles by `TileHandle` and continents by `AreaHandle`.
 
 14. A unit's handle is only given as a handle: `Units::handle_of` and `handle_of_opt`, which gave numbers, are gone, and `key_of` and `key_of_opt` are used instead. The conversions between a unit's handle and its number (`UnitHandle::from_u64`, `UnitHandle::opt_u64` and the two old lookups) went from 3,069 lines to 2,826 in items 12 to 14:
 
