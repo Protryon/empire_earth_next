@@ -1606,29 +1606,6 @@ pub(crate) fn ug_load_scendefault(
 
 // ---- EEUserInterface.cpp's UI thread message host (uim_*)
 
-use crate::gamecpp::render_to::ScreenCapture;
-
-pub(crate) fn uim_capture_event(capture: usize) -> bool {
-    ScreenCapture::prepare(capture)
-}
-
-pub(crate) fn uim_capture_wait(capture: usize) {
-    ScreenCapture::wait(capture);
-}
-
-pub(crate) fn uim_capture_event_free(capture: usize) {
-    ScreenCapture::release_event(capture);
-}
-
-/// `ESVerify(__FILE__, line, "TSScheduler::CreateEvent(theCapture->mCaptureComplete) == keseOK")`.
-pub(crate) fn uim_verify(line: u32) {
-    ee_base::error::verify(
-        "C:\\EEX\\Empire Earth\\User Interface Thread\\EEUserInterface.cpp",
-        line,
-        "TSScheduler::CreateEvent(theCapture->mCaptureComplete) == keseOK",
-    );
-}
-
 /// `((EEUIFMainGame*)main)->ShowInformation(info)`.
 pub(crate) fn uim_show_information(
     main: usize,

@@ -103,12 +103,6 @@ pub(crate) fn ui_center_mouse() {
     let w = |height: bool| (crate::ui_host::obj_direct::window_size(height) >> 1) as f32;
     crate::rts::mouse::with(|m| m.set_position(ee_base::math::types::Ge2DPoint { x: w(false), y: w(true) }));
 }
-pub(crate) fn mouse_input_lock_enter() {
-    crate::rts::ge_direct::mouse_input_enter();
-}
-pub(crate) fn mouse_input_lock_leave() {
-    crate::rts::ge_direct::mouse_input_leave();
-}
 
 // ---- the main group's hot keys (a UIHotKey registered by the input layer)
 

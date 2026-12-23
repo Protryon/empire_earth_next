@@ -614,9 +614,9 @@ pub(crate) fn execute_save_request(
     if crate::gamecpp::net::global().is_server() && !get_bool(m, 2) && result == 0 {
         md::ui_close_form();
     }
-    md::system_mouse_refresh();
+    // the motion of the save's time is thrown away
+    md::mouse_refresh_and_update();
     md::system_mouse_buffered(true);
-    md::mouse_update();
     md::mouse_set_position(position);
     if result != 0 {
         md::ui_show_load_save_error();

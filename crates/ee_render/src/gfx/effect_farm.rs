@@ -350,9 +350,9 @@ fn show_sway<H: Effect3DHost>(a: &mut EeGfxEffectFarm, h: &mut H, x: &mut DrawLi
     h.with_farm(|geometry, _| {
         let Some(geometry) = geometry else { return };
         for (i, (vertex, point)) in crops.vertices.iter_mut().zip(geometry.crop_points()).enumerate() {
-            vertex.point = *point;
+            vertex.point = point;
             if crops.stored {
-                x.set_vertex_point(a.crops, i as u32, point);
+                x.set_vertex_point(a.crops, i as u32, &point);
             }
         }
         if crops.stored {
