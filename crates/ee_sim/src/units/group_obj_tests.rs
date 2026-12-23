@@ -13,7 +13,7 @@ use crate::astar::{
 };
 use crate::ids::GroupId;
 use crate::ids::{GoalId, HerdHandle, PlayerHandle, PlayerKey, TownHandle, UnitHandle, UnitHandleKey};
-use crate::units::player_body::{PlayerBodyHost, RepairRecords};
+use crate::units::player_body::RepairRecords;
 use crate::units::player_lists::{EeUnitsPlayerLists, HeldUnits, ListOp};
 use crate::units::save_prim::{Primitive, SaveIo};
 use crate::world::group::GroupKind;

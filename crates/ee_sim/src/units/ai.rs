@@ -2,7 +2,7 @@
 //! its goal or its command, so no unit or World borrow survives a callback.
 //! Trigger times use wrapping 32-bit arithmetic.
 
-use crate::ids::{UnitClassHandle, UnitHandle};
+use crate::ids::UnitClassHandle;
 use crate::units::eu_more::record::UnitEdit;
 use crate::units::rec::UnitRef;
 use crate::units::script::{self, Trigger};
@@ -414,7 +414,7 @@ impl Effect {
     pub(super) fn deliver(
         self,
         owner: &dyn crate::world::game_hooks::GameWorld,
-        unit: Option<UnitHandle>,
+        unit: Option<crate::ids::UnitHandle>,
         sim_world: &mut crate::World,
     ) -> Option<Answer> {
         match self {

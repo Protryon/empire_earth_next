@@ -3,7 +3,7 @@
 use super::atc::*;
 #[cfg(test)]
 use super::rec;
-use crate::ids::{SavedUnitId, UnitHandle, UnitId};
+use crate::ids::{SavedUnitId, UnitId};
 
 const CATEGORY_AIRPLANE: u64 = 3;
 const CATEGORY_PLANET_SPACESHIP: u64 = 0x22;
@@ -140,7 +140,7 @@ pub(super) fn reroute(owner: &dyn GameWorld, plane: UnitId, target: UnitId, sim_
         sim_world,
     );
     // The action change can enqueue the plane at its new airport.
-    crate::units::uck_kinds::game::current_action(owner, UnitHandle::opt_u64(u), false, sim_world);
+    crate::units::uck_kinds::game::current_action(owner, crate::ids::UnitHandle::opt_u64(u), false, sim_world);
 }
 
 #[cfg(test)]

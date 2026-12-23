@@ -2779,7 +2779,6 @@ mod borrowed_player_tests {
     use super::*;
     use crate::ids::ClassId;
     use crate::units::group_host::OwnedGroups;
-    use crate::units::player_objects::RtsUnitHandle;
     use crate::world::{game_hooks::WorldStore, Player, Unit, UnitClass, UnitClassUpgrade};
 
     #[test]
