@@ -48951,3 +48951,9 @@ first, its stack walk can fault again before ASan can resolve the original acces
   alone had pointed to a wrong cause.
 - `RESULT PASS` said nothing about the exit: the drivers now fail a run whose game ends by itself with an error.
 - `sim_oracle.py saveload` loads each save in a fresh process, so it never replaces a running game.
+
+## lavapipe keeps a copy of a shader for every draw that branches on a uniform (2026-12-23)
+
+- **Seen:** a game under Xvfb grew by 11 MB a second, up to 10 GB. Mesa 22.3's lavapipe folds a uniform that a branch
+  depends on into a copy of the shader each time the uniform is set, and frees the copies only with the pipeline.
+- **Fix:** no branch on a uniform in a shader drawn every frame: compute both values and `select` one.

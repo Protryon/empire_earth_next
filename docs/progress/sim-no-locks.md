@@ -297,5 +297,12 @@ five tests that relied on a clock or a header outliving its World. The next comm
   tears the old game down while the new one is already in the World". With the fix, four quick loads, a restart and a quit
   end with exit code 0 and an empty World, and the editor exercise with its test game passes.
 - **A load compared** (EE-SIM with a trial hook that is not committed; seed 2, saved at 600 s, loaded over the running
-  game three times at 900 s, played to 1,500 s): with and without the fix every checksum line is equal, and equal to the
-  continued game's. The World held 1,012, 1,219 and 1,435 units after the three loads without it, and 793 each time with it.
+  game three times at 900 s, played to 1,500 s): with and without the fix the checksums are equal at every communications
+  tick both runs have, and equal to the continued game's up to its end at 902 s. Against the save loaded in a fresh
+  process only `oos` differs, by 3 at every tick, with and without the fix: it counts the inputs handled, and a load over
+  a running game keeps that count. The World held 1,012, 1,219 and 1,435 units after the three loads without the fix, and
+  793 each time with it.
+- **A new game from the menu after a load** starts, saves and loads, and the quit ends with exit code 0.
+- **The terrain's fog without a branch** (`terrain_pass.rs`): `render_compare.py`'s core set, 27 shots, tolerance 0. 26 are
+  equal to the bit, `stone-fog-edge` among them. `stone-volcano-later` differs by 1 in 0.05 % of its pixels; two runs of
+  the old build differ there by 2 in 0.08 %. After the same play the game held 339 MB instead of about 1,500 MB.
