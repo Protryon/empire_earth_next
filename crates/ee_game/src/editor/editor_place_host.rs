@@ -261,7 +261,7 @@ impl PlacementHost for Host<'_> {
             with_unit_in(airport, |unit| ([unit.rts.mTileX, unit.rts.mTileY], unit.complex.mNextPart), world);
         let facing = ee_sim::units::ucn_noted::facing_quarter_in(world, tile[0], tile[1]) as u32;
         turn(airport, facing, world);
-        let mesh = world.rts_record.mMap as u64;
+        let mesh = ee_sim::ids::MapHandle::from_raw(world.rts_record.mMap);
         while let Some(part) = next {
             let part = unit_handle_opt_in(Some(part), world);
             if part == 0 {
@@ -275,15 +275,14 @@ impl PlacementHost for Host<'_> {
     }
 
     fn level_ground(&mut self, unit: SavedUnitId, tile: [i32; 2], mut z: f32, world: &mut World) -> f32 {
-        let mesh = world.rts_record.mMap as u64;
+        let mesh = ee_sim::ids::MapHandle::from_raw(world.rts_record.mMap);
         LevelSite::Preview { id: unit.raw(), tile: tile.map(|v| v as u64) }.level(world, mesh, &mut z);
         z
     }
 
     fn delete_unit(&mut self, unit: SavedUnitId, world: &mut World) {
         // Begin either posted its own reference or declined a stale unit.
-        let action = crate::gamecpp::editor_actions_host::sea_new(SewKind::delete_unit(unit.raw()), world);
-        crate::gamecpp::game_actions_cpp_host::release(action, world);
+        crate::gamecpp::editor_actions_host::sea_new(SewKind::delete_unit(unit.raw()), world).release(world);
     }
 }
 

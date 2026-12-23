@@ -1,0 +1,26 @@
+--- a/classic_lua/lib/groups.lua
++++ b/classic_lua/lib/groups.lua
+@@ -708,5 +708,5 @@
+
+ -- a leg of LEG tiles from the centre towards (x, y), given again when the leg moved 4 tiles or after MOVE_MS
+-local function move(g, cx, cy, x, y, forced)
++local function move(g, cx, cy, x, y, forced, first_escape)
+     local now = ai.time()
+     -- A stalled group can keep choosing reachable waypoints
+@@ -714,5 +714,5 @@
+     -- point once the caller's deadline has passed.
+     local direct = g.task == "retreat" and g.direct_home_t and now >= g.direct_home_t
+-    if g.route and not direct then
++    if g.route and not direct and not first_escape then
+         x, y = routed(g, cx, cy, x, y)
+     end
+@@ -957,5 +957,8 @@
+             set_state(g, "moving")
+             print(string.format("group flee id=%d enemy=%d own=%d", g.id, enemy, str))
+-            move(g, cx, cy, g.x, g.y, true)
++            -- Take one short step toward home before choosing a route
++            -- around known defenses. A detour can keep the party in range.
++            local escape = full_post and g.role == "raid" and g.same_land
++            move(g, cx, cy, g.x, g.y, true, escape)
+             return
+         end

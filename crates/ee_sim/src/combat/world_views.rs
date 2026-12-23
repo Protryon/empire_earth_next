@@ -7,7 +7,7 @@ use ee_base::math::types::Ge3DPoint;
 
 /// Resolve a unit's current upgrade in the same world, including after a class change.
 pub(crate) fn stats_in<'w>(w: &'w crate::World, u: &UnitView<'_>) -> Option<crate::world::view::StatsView<'w>> {
-    let h = crate::ids::StatsHandle::opt_u64(u.unit_fields().mStats);
+    let h = u.unit_fields().mStats;
     crate::world::view::StatsView::from_world_handle(w, h)
 }
 

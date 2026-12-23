@@ -240,7 +240,7 @@ pub(crate) fn md_in_wonder_set(rec: &FormCallHead, sim_world: &ee_sim::World) ->
                 let complex = units.get(picked.unit.mComplexUnit?)?;
                 let unit_type = world.class(complex.unit.mUnitClass?)?.fields.mUnitType;
                 let first = units.get(rec.o.mFirst?)?;
-                let set = world.upgrade(first.unit.mStats?.raw_u64())?.fields.mWonderUnitSet;
+                let set = world.upgrade(first.unit.mStats?)?.fields.mWonderUnitSet;
                 Some(ee_sim::app::unit_sets::contains_in(world, set as u32 as usize, unit_type as u32))
             })(sim_world)
         })

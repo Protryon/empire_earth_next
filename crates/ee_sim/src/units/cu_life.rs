@@ -915,9 +915,7 @@ impl ResetStage {
                     if has_class {
                         let (record, class) = super::rec::unit_and_class_in(step.world, unit)?;
                         if has_stats {
-                            if let Some(stats) =
-                                step.world.upgrade(crate::ids::StatsHandle::opt_u64(record.unit.mStats))
-                            {
+                            if let Some(stats) = step.world.upgrade(record.unit.mStats) {
                                 input.reload_time = stats.fields.mReloadTime;
                                 input.power_regeneration = stats.fields.mPowerRegeneration;
                             }

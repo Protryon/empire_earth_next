@@ -182,9 +182,8 @@ pub(crate) mod live {
             (0., 0., obj_direct::gb_window_width(), obj_direct::gb_window_height())
         };
         Ffi.mouse_set_bounds(l, t, r, b);
-        let scroll = editor::shown_edge_scroll();
-        if scroll != 0 {
-            crate::ui_host::ui15a_direct::ga_set_edges(scroll, l, t, r - 1., b - 1.);
+        if let Some(scroll) = editor::shown_edge_scroll() {
+            crate::ui_host::ui15a_direct::ga_set_edges(&scroll, l, t, r - 1., b - 1.);
         }
     }
 

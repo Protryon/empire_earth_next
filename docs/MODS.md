@@ -66,7 +66,7 @@ mod that should run did and the tables load.
 | `main.lua` | The script; it includes the others. Without it, every `.lua` file runs, in the order of the names |
 | `Strings/<langid>.txt` | Texts by key, one file per language (`0409.txt` is English) |
 | `config.ini` | Settings the player can change; the player's values are in `Mods/<folder>.ini` |
-| `Data/` | Models, pictures and sounds, and computer players (below) |
+| `Data/` | Models, pictures, sounds, random map scripts and computer players (below) |
 
 ```lua
 unit "s08 Imperial Battleship" { hit_points = 3500 }      -- changes a thing that is there
@@ -95,7 +95,8 @@ for u in unit:rows() do if u.epoch == nil then ee.log(u.mName) end end
 - A row can be left out (`unit("Zeppelin"):remove()`). Entries of civbuilder.yaml and civpowers.yaml that name it go
   with it.
 - Three words are this game's own: `civ_power`, the rows of dbcivpowers; `ee.rules` (next section); and
-  `ee.leave_out_maps { "Mars" }`, which takes random maps off the lists (it adds to `ee.rules.gameoptions.maps_left_out`).
+  `ee.leave_out_maps { "Mars" }`, which takes the game's own random maps off the lists (it adds to
+  `ee.rules.gameoptions.maps_left_out`).
 - An epoch can be added, moved or left out (`ee.epochs.space:remove()`). Its technologies go with it, a unit of that
   epoch is of none, and what was obsolete from it on never is.
 
@@ -219,7 +220,8 @@ end)
 - A unit is its number, the same in a save and on every machine. A player is its number too; `ee.player(n)` is what a
   script reads and changes: `civilization`, `premade`, `tags`, `computer`, `epoch`, and the functions `researched`,
   `tech_shown`, `available`, `hide_tech`, `show_tech`, `research`, `resource`, `spend`, `convert_units`, `has_tag`,
-  `add_tag`, `give_trait` and `replace_unit`. `ee.game.kind` is `random_map`, `scenario` or `campaign`.
+  `add_tag`, `give_trait`, `replace_unit` and `texture_layer`. `ee.game.kind` is `random_map`, `scenario` or
+  `campaign`.
 - Each handler of a question gets the answer of the one before it. One that returns nothing leaves it.
 - **What must last goes into `ee.properties`**: it is saved, checked between the players, and gone with its unit. A
   script's own variables start anew with each game and each load. A value keeps its default's type: a whole number, a
@@ -239,7 +241,6 @@ Different from OpenEE64:
 - A cosmetic mod can hear events, not answer questions or change the game.
 - `civilization` of a player with a premade civilization is its file's name.
 - `player:replace_unit` with a pair that no trait declares leaves the button of the old unit on the panel.
-- `player:texture_layer` is refused.
 - A unit that is still being made has no number yet: there it is `nil`, and nothing is told of it. OpenEE64 gives
   4294967295 for each.
 - `unit_converted` comes when the new unit is on the map, after its `unit_placed`, so that a script can carry the old
@@ -248,6 +249,27 @@ Different from OpenEE64:
 The simulation tells its events through `ee_sim::mods` (`World::announce`, `ask_mods`, `inquire_mods`); `ee_game::mods`
 joins them to the scripts (`ee_mods::handlers`). Each game starts the scripts again, twice: one state for the
 simulation, one for what the interface asks.
+
+## Random maps and map sizes
+
+```lua
+ee.map_size("Enormous", { text = "map_size_enormous", width = 300, height = 300 })
+```
+
+- **Maps:** each `.rmv` script in the mod's `Data/Random Map Scripts` is a map type in every list. One with the name of
+  a game's map stands for it. A script, or a file that a script includes (`Common/...`), comes from the last mod that
+  has it, else from the game: a mod holds only the files that differ.
+- A map's title is the string that `StringTableID` names, by number or, for a mod's own string, by key. Without one the
+  file's name is shown.
+- **Sizes** follow those that are there, in every list and in the order of the mods. `text` is a string's key; without a string
+  the name is shown. The scripts have a part for each of the game's sizes: a new size takes the part of the next larger
+  one, and one past 220 tiles the part of Gigantic.
+- Different from OpenEE64: `width` and `height` must be equal, since this game's maps are square.
+- A game on 500 x 500 tiles takes 404 MB in EE-SIM; on Gigantic's 220 x 220 it takes 198 MB.
+- A saved game holds its map: it goes on without the mod, if nothing else of the mod is in the game.
+- Both are the simulation's: a cosmetic mod's scripts are not read, and it can add no size. The scripts are in the sum
+  that the join check compares.
+- A size is an entry of `ee.rules.gameoptions.map_sizes`, as `append` makes one. A mod may change or remove it there.
 
 ## Commands
 
@@ -305,6 +327,8 @@ puts that folder's own `Data` on top.
 | `Data/Models` | glTF 2.0: `<name>.glb`, or `<name>.gltf` with its `.bin` | `.cem`, version 2.0 |
 | `Data/Textures` | `<name>.png`; more frames are `<name>@1.png`, `<name>@2.png`, ... | `.sst`, `.tga` |
 | `Data/Sounds` | `.wav`, `.mp3` | |
+| `Data/Layers/<layer>` | `.png`, by the name of the texture it lies on ("Texture layers") | |
+| `Data/Random Map Scripts` | `.rmv` | |
 
 - **Use glTF and PNG.** OpenEE64 reads only the original forms. A mod for both games can hold both: here the glTF or PNG
   goes first. What the game takes from a glTF (one mesh primitive for each material, morph targets as frames, empty
@@ -312,16 +336,61 @@ puts that folder's own `Data` on top.
   `python -I tools/eemodel/eemodel.py convert x.cem x.gltf` converts the original forms, both ways.
 - A model's picture is the graphic's `texture_name`, in `Data/Textures`. One inside the glTF is not used.
 - A picture of a mod is used at its own size: the 4x texture pack does not replace it.
-- A model or picture that cannot be read stops the mod. So does any other folder in `Data` but `ai` (map scripts, for one): it is
-  not read from a mod yet.
+- A model or picture that cannot be read stops the mod. So does any other folder in `Data` but `ai`: it is not
+  read from a mod yet.
 
 At its start the game writes what it needs to `Mods/.imported/<folder>`: each model as one `.glb`, read back and compared
 with the model it came from, and each picture as PNG. This is done again only when the mod's files change. The folder can
 be deleted at any time.
 
+## Texture layers
+
+A layer is a picture laid on the textures of units: one model then has another skin or cloth for each civilization.
+
+```lua
+ee.trait("African", { tags = { "mali", "egypt" }, texture_layers = {
+    { "skin", color = "#8d5524" },
+    { "cloth", mode = "tone", color = { 200, 60, 40 }, units = { "Inf04 - Phalanx" }, to = ee.epochs.middle },
+} })
+ee.civilization_tag("china"):texture_layer("skin", { color = "#c68642" })
+ee.texture_layer("dirt")                                    -- for every player; a cosmetic mod may
+
+ee.on("epoch_advanced", function(player)                     -- from a handler, for one player
+    ee.player(player):texture_layer("cloth", { color = "#ffffff" })   -- false: none; nil: as declared again
+end)
+```
+
+- Its pictures are `Data/Layers/<layer>/<the texture's file name>.png`, with `@1`, `@2`, ... for the texture's other
+  frames. A texture or a frame without a picture stays as it is.
+- The picture covers the texture as far as its alpha says, or its lightness when it has no alpha. The texture's own
+  alpha stays, and with it the player's colour.
+- `mode` says what becomes of the covered part, with `color` (`"#rrggbb"`, or red, green and blue):
+
+| `mode` | The covered part | Without `color` |
+|---|---|---|
+| `recolor` | Its mean becomes the colour, its shading stays. The default with a colour | not allowed |
+| `tone` | The colour, as much lighter and darker as the texture was: better on dark or grainy textures | not allowed |
+| `multiply` | Times the colour, 255 being 1 | times the layer's own colour |
+| `scale` | Times the colour, 128 being 1: it can make lighter | not allowed |
+| `paint` | The colour itself | the layer's own colour. The default without a colour |
+
+- `units` limits it to some units; `from` and `to`, or `ages`, to some epochs.
+- Layers go on one after the other: those a handler chose, the traits' in their order, then every player's. Of two with
+  one name a unit has the first that is for it. A handler's choice stands for all of that name, and is saved.
+- They are for units and buildings, also remembered ones in the fog and one that is being placed. Nature's units, trees
+  and the pictures on the panel have none.
+- They work with every texture resolution. A picture of the original's size is enough: on the 4x textures it is
+  smoothed. OpenEE64 has no such textures and takes the nearest pixel.
+- A layered texture is made in the background when it is first drawn, so a unit can have its plain one for a moment.
+  OpenEE64 makes it in between. Those that are not drawn any more go when all together take more than 256 MB.
+
+In the code: `ee_mods::civilizations` reads the declarations, `ee_data::traits` says which layers a unit has,
+`ee_render::openformats::layers` lays them, and `ee_game::gamecpp::texture_layers` makes and keeps the textures.
+A player's choice is part of the game (`ee_sim::mods::Given`), but only the drawing reads it.
+
 ## The API's version
 
-The first line of `Mods/mods.log` has it: `mod API 1.0, after OpenEE64 3bbb546d, 2026-12-18`. The second part is the
+The first line of `Mods/mods.log` has it: `mod API 1.1, after OpenEE64 3bbb546d, 2026-12-18`. The second part is the
 state of OpenEE64's `develop` branch whose words we follow: what it had then and we have not is refused by name.
 
 - The first number goes up when something that a mod may name is taken away or means another thing, the second when

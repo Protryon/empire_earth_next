@@ -233,6 +233,29 @@ fn the_library_is_free_again_after_its_holder_lets_it_go() {
     assert!(library.textures().is_empty());
 }
 
+#[test]
+fn a_texture_made_of_a_loaded_one_is_decoded_as_that_and_can_go() {
+    let library = TextureLibrary::default();
+    let stage = TextureStage { address_mode: AddressMode::Clamp, ..TextureStage::default() };
+    let fire = library.load_animated(r"textures\Fire", stage, &MODEL, model_pack, |_| Some(model_png())).unwrap();
+    let from = library.made_from(fire).unwrap();
+    assert_eq!((from.name.as_str(), from.file.as_str(), from.frames), (r"textures\Fire", r"textures-4x\Fire", 2));
+
+    let before = library.textures().len();
+    let (made, bytes) = library.insert_made(&from, model_png().frames).unwrap();
+    // 2 x 2 and its MIP level, and the second frame's 2 x 2
+    assert_eq!((bytes, library.textures().len()), (4 * (4 + 1 + 4), before + 2));
+    let shown = |texture| library.animated().resolve(MaterialTexture::current(texture));
+    let (own, layered) = (shown(fire).unwrap(), shown(made).unwrap());
+    assert_eq!((own.1, layered.1), (stage, stage));
+    assert_ne!(own.0, layered.0);
+
+    library.remove_made(made);
+    assert_eq!((shown(made), shown(fire)), (None, Some(own)));
+    assert_eq!(library.textures().len(), before);
+    assert_eq!(library.made_from(made), None);
+}
+
 /// The decoded levels of every texture drawn so far once took as much memory again as the textures on the device.
 #[test]
 fn an_uploaded_texture_drops_its_decoded_levels() {

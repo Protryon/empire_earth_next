@@ -76,7 +76,7 @@ impl Labels {
             .map(opt),
             choices: [
                 numbered("GameType", 3),
-                numbered("MapSize", 6),
+                numbered("MapSize", crate::lobby::strings::map_sizes()),
                 vec![],
                 numbered("Resources", 5),
                 numbered("Epoch", 16),

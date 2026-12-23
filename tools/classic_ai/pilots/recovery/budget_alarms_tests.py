@@ -27,6 +27,25 @@ class TestAlarms(unittest.TestCase):
         self.assertEqual(budget.supply(dict(self.sample, queued=1), [self.choice]), ["outmatched"])
         self.assertNotIn("blocked", budget.supply(self.sample, [dict(self.choice, free=0)]))
 
+    def test_last_four_price_and_priority(self):
+        sample = dict(self.sample, epoch=3, size=3, rate=(246, 12, 0, 15, 60))
+        self.assertIn("urgent", budget.supply(sample, [self.choice], urgent=True))
+        for changes in (dict(size=4), dict(epoch=2), dict(queued=1), dict(rate=(246, 12, 0, 15, 59))):
+            self.assertNotIn("urgent", budget.supply(dict(sample, **changes), [self.choice], urgent=True))
+        choices = [self.choice, dict(self.choice, cost=(30, 0, 0, 0, 10))]
+        self.assertEqual(budget.supply(sample, choices, urgent=True)[-1], "income")
+        self.assertEqual(budget.supply(sample, [self.choice])[-1], "blocked")
+
+    def test_urgent_receipts(self):
+        start = "EE-AI 421 p1 next next.cmd train n=1 a=2024 b=1 result=ok | f=120"
+        paid = ("EE-AI 421 p1 next next.print classic_lua urgent.train class=spear tech=2024 army=3 "
+                "age=3 slow=iron draw=iron cost=30 income=60 | f=120")
+        self.assertFalse(list(budget.orders([start, paid], 1, 421)))
+        self.assertEqual(len(list(budget.orders([start, paid], 1, 421, urgent=True))), 1)
+        for key, value in [("age=3", "age=2"), ("army=3", "army=4"), ("60", "59"), ("2024", "2010")]:
+            with self.assertRaises(ValueError):
+                list(budget.orders([start, paid.replace(key, value)], 1, 421, urgent=True))
+
     def test_receipt_must_match(self):
         start = "EE-AI 421 p1 next next.cmd train n=1 a=2024 b=1 result=ok | f=120"
         paid = ("EE-AI 421 p1 next next.print classic_lua relief.train class=spear tech=2024 army=0 "

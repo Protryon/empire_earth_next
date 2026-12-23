@@ -132,7 +132,7 @@ impl SelectHost for CommandContext<'_> {
         &mut self,
         action: &mut EeScreensGaFields,
         rectangle: GeRectangle,
-        unit_type: i32,
+        class: Option<ee_sim::ids::ClassId>,
         kind: EEMessageID,
         world: &mut World,
     ) -> Option<MessageRef> {
@@ -140,7 +140,7 @@ impl SelectHost for CommandContext<'_> {
             action,
             self.action_owner(),
             rectangle,
-            unit_type,
+            class,
             kind as u8,
             world,
         ))
@@ -909,7 +909,7 @@ impl EditorHost for CommandContext<'_> {
     fn improvement_level(&mut self, unit: UnitHandle, improvement: i32, world: &World) -> i32 {
         let level = || {
             let unit = world.units().get_by_handle(unit.raw_u64())?;
-            let stats = ee_sim::ids::StatsHandle::opt_u64(unit.unit.mStats);
+            let stats = unit.unit.mStats;
             world.upgrade(stats)?.levels().get(usize::try_from(improvement).ok()?).copied()
         };
         level().unwrap_or(0)
@@ -1088,12 +1088,12 @@ pub fn select_units(
     r: &mut EeScreensGaFields,
     rect: &ee_base::math::types::GeRectangle,
     flags: i32,
-    unit_type: Option<u32>,
+    class: Option<ee_sim::ids::ClassId>,
     patrol_group: i32,
     sim_world: &mut ee_sim::World,
 ) {
     dispatch(Some(owner), crate::sim_world::WorldScope::outputs(sim_world), |h| {
-        Ga::new(r, h).lasso_select(*rect, flags, unit_type, patrol_group, sim_world)
+        Ga::new(r, h).lasso_select(*rect, flags, class, patrol_group, sim_world)
     })
 }
 

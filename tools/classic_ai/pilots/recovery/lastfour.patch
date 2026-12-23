@@ -1,0 +1,71 @@
+--- a/classic_lua/units.lua
++++ b/classic_lua/units.lua
+@@ -697,5 +697,5 @@
+ -- When one resource will take over three income periods to save,
+ -- protect it. Spare income elsewhere can pay for a single defender.
+-local function relief_price(view, goal, cost)
++local function relief_price(view, goal, cost, urgent)
+     if view.stock.food - (cost.food or 0) < 2 * (M.cost(C.citizen).food or 0) then return false end
+     for _, r in ipairs(RES) do
+@@ -704,12 +704,13 @@
+         if left < 0 then return false end
+         local short = (goal[r] or 0) - left
+-        -- Refill the gap within one period, spending at most half
+-        -- the recent income of any resource below the reserve.
+-        if price > 0 and short > 0 and (view.income[r] or 0) < math.max(2 * price, short) then return false end
++        if price > 0 and short > 0 then
++            local rate = view.income[r] or 0
++            if rate < 2 * price or not urgent and rate < short then return false end
++        end
+     end
+     return true
+ end
+
+-local function try_defender(view, memory, q, goal, slow)
++local function try_defender(view, memory, q, goal, slow, urgent)
+     -- A siege specialist such as a Samson is classified as a soldier.
+     -- Keep the extra training slot for ordinary land combatants.
+@@ -720,5 +721,7 @@
+     local cost = M.cost(q.class)
+     local spend = draws_on(view.stock, cost, 1, goal, 1000)
+-    if not spend or not relief_price(view, goal, cost) or M.can_afford(view, memory, cost, 1, q.class) then
++    if not spend or not relief_price(view, goal, cost, urgent)
++        or urgent and relief_price(view, goal, cost, false)
++        or M.can_afford(view, memory, cost, 1, q.class) then
+         return false
+     end
+@@ -727,6 +730,7 @@
+     if not now or not now.producible or not now.affordable then return false end
+     if start_production(view, memory, q, 1, true) == 0 then return false end
+-    print(string.format("classic_lua relief.train class=%s tech=%d army=%d age=%d slow=%s draw=%s cost=%d income=%d",
+-        q.class, t.id, view.army_count, view.epoch, slow, spend, cost[spend], view.income[spend]))
++    print(string.format("classic_lua %s.train class=%s tech=%d army=%d age=%d slow=%s draw=%s cost=%d income=%d",
++        urgent and "urgent" or "relief", q.class, t.id, view.army_count, view.epoch, slow, spend,
++        cost[spend], view.income[spend]))
+     return true
+ end
+@@ -745,11 +749,17 @@
+     -- Only use an existing request at an idle producer. The ordinary
+     -- pass has already tried the normal budget and citizen orders.
+-    for e = 1, view.epoch + 1 do
+-        local list = um.req[e]
+-        for k, q in ipairs(list) do
+-            if try_defender(view, memory, q, goal, slow) then
+-                q.n = q.n - 1
+-                if q.n == 0 then table.remove(list, k) end
+-                return
++    -- If the last few defenders are outmatched, still prefer a
++    -- purchase that preserves the date of the next age. When none
++    -- works, try one soldier at up to half a period of income.
++    local passes = view.era >= ERA.bronze and view.army_count < 4 and 2 or 1
++    for pass = 1, passes do
++        for e = 1, view.epoch + 1 do
++            local list = um.req[e]
++            for k, q in ipairs(list) do
++                if try_defender(view, memory, q, goal, slow, pass == 2) then
++                    q.n = q.n - 1
++                    if q.n == 0 then table.remove(list, k) end
++                    return
++                end
+             end
+         end

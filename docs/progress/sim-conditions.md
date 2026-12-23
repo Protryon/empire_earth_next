@@ -7,7 +7,7 @@ decide in one read, and leaves it only for a search, a waypoint, a random draw o
 ## Shares
 
 From a release profile (LTO) of d1b877558c, eight games (seeds 16, 18 and 21-26), as shares of all samples. That is
-**before** 651a28815b, which has not been profiled. An indented line is part of the line above it.
+**before** 651a28815b. An indented line is part of the line above it.
 
 | part | share |
 |---|---|
@@ -24,16 +24,49 @@ From a release profile (LTO) of d1b877558c, eight games (seeds 16, 18 and 21-26)
 | `AiStep::tick`, in both of the phases above | 4.5% |
 | - `ScriptCursor::advance` | 1.1% |
 
-What 651a28815b should have changed: a gathering citizen's "resource in range" was a goal's own call and is now
-answered in the read in 99% of cases, so most of `at_resource`'s goal call and the way out of the step and back are
-gone. The reach and the direction to the resource are still worked out every time.
+**After 651a28815b** there is one profile, of batch nine's release build: five players on an islands map, 5,400 s,
+15,437 samples. It is another game, so its shares do not compare line by line with the table.
 
-**What is left to try.** Nothing here has been tried or timed.
-- The changed actions, 3.0%: the largest part that nobody has looked into. It may be real work.
-- The searches, waypoints and draws, 2.1%. A walking citizen always draws a random number, and that draw must stay.
-- The reach and the direction, about 1.1%. Keeping them from tick to tick needs a proof that every move of the worker
-  or the resource clears them.
-- Take a new release profile first.
+| part | share |
+|---|---|
+| `AiStep::tick`, in both phases | 13.6% |
+| - triggers answered in the read (`TriggerReader::ask`) | 7.0% |
+| - - of it "resource in range": reach 0.8%, direction 0.7% | 2.2% |
+| - the unit's command and goal (`read_ai`), probably mostly the first touch of its memory | 2.4% |
+| triggers finished outside the read (`finish_condition`) | 4.2% |
+| - searches, waypoints and draws (`ask`) | 3.1% |
+| `at_resource`, the full way to answer "resource in range" | 0.05% |
+| delivering a changed action | 2.7% |
+
+## The changed actions: real work
+
+A unit that gets a new command runs its class's action (`ActionChange::deliver`, `actions.rs`). Taken apart over three
+profiles of games with five players (batch nine on islands; two of batch eight in later epochs, whose exe is gone, so
+that it was a release build is not checked), 22,251 samples:
+
+| part | share |
+|---|---|
+| all of it (2.6% to 3.6% in the single games) | 2.9% |
+| - the path manager, 1.0% of it the path searches themselves | 1.4% |
+| - searches for a storage, a resource or a target | 0.3% |
+| - the goals' steps without those searches: healing 0.1%, then gathering in parts under 0.05% | 0.5% |
+| - planning the way to the goal, outside the path manager | 0.1% |
+| - the next waypoint | 0.1% |
+| - all other actions, none above 0.06% | 0.4% |
+| - reaching the action: the class, the session, the notes | 0.1% |
+
+So 1.7% of the 2.9% is the path manager and the searches that the new command asks for, and the rest is spread thin.
+Allocations and copies, over all of these parts, are the innermost call in 0.3% to 0.5%, partly inside the path search.
+No repeated look-up, copy or allocation is worth 1%, so nothing was changed here.
+
+## What is left to try
+
+Nothing here has been tried or timed.
+- The searches, waypoints and draws. A walking citizen always draws a random number, and that draw must stay.
+- The reach and the direction, 1.5%, worked out again every time. Keeping them from tick to tick needs a proof that
+  every move of the worker or the resource clears them.
+- `read_ai`, 2.4%: if it is the first touch of the unit, only a smaller or better packed record helps
+  ([sim-cache-misses.md](sim-cache-misses.md)).
 
 ## Dropped
 

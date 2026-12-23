@@ -194,9 +194,7 @@ impl PlayersHost for Host {
 
     fn post_player_count(&mut self, count: u32, sim_world: &mut ee_sim::World) {
         let kind = crate::editor::editor_whole::SewKind::PlayerCount { count };
-        let action = crate::gamecpp::editor_actions_host::sea_new(kind, sim_world);
-        crate::commands::runtime::post(action);
-        crate::gamecpp::game_actions_cpp_host::release(action, sim_world);
+        crate::commands::runtime::post_owned(crate::gamecpp::editor_actions_host::sea_new(kind, sim_world));
     }
 
     fn resource_caps(&mut self, player: PlayerId, sim_world: &ee_sim::World) -> [i32; CAPPED_RESOURCES] {

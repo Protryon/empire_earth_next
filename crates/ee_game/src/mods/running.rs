@@ -258,6 +258,7 @@ impl Game for Seen<'_> {
             Change::Research(technology) => player.research(technology, world)?,
             Change::Spend(amounts) => return Ok(player.spend(amounts, world)),
             Change::ConvertUnits { from, to } => player.convert_units(ReplacedUnit { old: from, new: to }, world)?,
+            Change::TextureLayer { name, choice } => player.choose_layer(name, choice, world),
             Change::AddTag(tag) => player.add_tag(tag, world),
             Change::GiveTrait(name) => player.give_trait(name, world),
             Change::ReplaceUnit { from, to } => player.replace_unit(ReplacedUnit { old: from, new: to }, world)?,

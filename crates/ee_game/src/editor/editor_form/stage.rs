@@ -2,6 +2,7 @@
 //! sounds and the mini map ([`EditorStage`]), in the original's order.
 
 use crate::editor::editor_groups::TabKey;
+use crate::gamecpp::game_actions_cpp_host::GameAction;
 use ee_sim::world::camera_targets::CameraTargets;
 
 pub(crate) trait EditorStage {
@@ -11,7 +12,7 @@ pub(crate) trait EditorStage {
     /// The music paused, the ambient sounds stopped and paused.
     fn pause_sounds(&mut self);
     /// The edge scroll's edges the window less a pixel.
-    fn scroll_at_window_edges(&mut self, scroll: usize);
+    fn scroll_at_window_edges(&mut self, scroll: &GameAction);
     /// The game's flag of an editor view (the camera counts its own frames).
     fn set_editor_view(&mut self, camera: &CameraTargets, on: bool);
     /// The view rectangle (left, top, right, bottom).
@@ -39,13 +40,15 @@ pub(crate) fn open_world<S: EditorStage>(
     stage: &mut S,
     camera: &CameraTargets,
     players: TabKey,
-    scroll: usize,
+    scroll: Option<&GameAction>,
     sim_world: &mut ee_sim::World,
 ) -> [f32; 4] {
     stage.fade_in();
     stage.refresh_players(players, sim_world);
     stage.pause_sounds();
-    stage.scroll_at_window_edges(scroll);
+    if let Some(scroll) = scroll {
+        stage.scroll_at_window_edges(scroll);
+    }
     camera.set_free(true);
     stage.set_editor_view(camera, true);
     let saved = stage.view();
@@ -68,6 +71,7 @@ pub(crate) fn close<S: EditorStage>(stage: &mut S, camera: &CameraTargets, sim_w
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::commands::game_actions::ActionKind;
 
     #[derive(Clone, Copy, Debug, PartialEq)]
     enum Step {
@@ -104,8 +108,8 @@ mod tests {
         fn pause_sounds(&mut self) {
             self.step(Step::Sounds);
         }
-        fn scroll_at_window_edges(&mut self, scroll: usize) {
-            self.step(Step::Edges(scroll));
+        fn scroll_at_window_edges(&mut self, scroll: &GameAction) {
+            self.step(Step::Edges(scroll.handle()));
         }
         fn set_editor_view(&mut self, _: &CameraTargets, on: bool) {
             self.step(Step::EditorView(on));
@@ -143,7 +147,8 @@ mod tests {
         let form = crate::ui_runtime::world_form::FormKey::from_word(0x305).unwrap();
         let players = TabKey { form, page: crate::editor::editor_groups::EditorPage::Players };
         let mut stage = Rec(&camera, Vec::new());
-        let saved = open_world(&mut stage, &camera, players, 0x44, &mut ee_sim::World::new());
+        let scroll = GameAction::new(ActionKind::Scroll);
+        let saved = open_world(&mut stage, &camera, players, Some(&scroll), &mut ee_sim::World::new());
         assert_eq!(saved, [0.0, 25.0, 1023.0, 783.0]);
         assert_eq!(
             stage.1,
@@ -151,7 +156,7 @@ mod tests {
                 (Step::FadeIn, false),
                 (Step::Players(players), false),
                 (Step::Sounds, false),
-                (Step::Edges(0x44), false),
+                (Step::Edges(scroll.handle()), false),
                 (Step::EditorView(true), true),
                 (Step::View, true),
                 (Step::GameView([0.0, 0.0, 1024.0, 606.0]), true),
