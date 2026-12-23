@@ -92,14 +92,9 @@ impl UnitCommand {
                     sim_world,
                 );
                 cu_small::clear_all_goal_queues(&mut game, unit, sim_world);
-                unit_queue_goal_in(
-                    owner,
-                    UnitHandle::opt_u64(unit),
-                    QueueEntry { goal: Some(goal), index: 0 },
-                    sim_world,
-                );
+                unit_queue_goal_in(owner, unit, QueueEntry { goal: Some(goal), index: 0 }, sim_world);
                 let copy = crate::units::goal_obj::clone_goal_in(owner, goal, sim_world);
-                unit_queue_goal_in(owner, UnitHandle::opt_u64(unit), QueueEntry { goal: copy, index: 1 }, sim_world);
+                unit_queue_goal_in(owner, unit, QueueEntry { goal: copy, index: 1 }, sim_world);
                 assert!(
                     goals::change_timer_in(owner, unit, 1, TimerUpdate::Extend { delay: 1000 }, sim_world),
                     "live goal queue"

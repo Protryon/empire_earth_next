@@ -4,7 +4,7 @@ use ee_sim::ids::UnitHandle;
 use ee_sim::{
     app::storm::{StormContinent, StormSector, StormTerrain},
     astar::continent_grid::TilePoint,
-    ids::{PlayerId, SavedUnitId, TileNodeHandle, TilePos},
+    ids::{PlayerId, SavedUnitId, TilePos},
     units::{
         kinds::EE_OBJECT_UNIT,
         placement::link_in,
@@ -69,7 +69,7 @@ fn generated(occupied: bool) -> WorldStore {
             let (key, handle) = world.units_mut().insert(unit, false);
             world.units_mut().register_saved_id(id, key);
             let u = world.units_mut().get_mut(key).unwrap();
-            u.rts.mTileNode = TileNodeHandle::from_u64(key.to_raw());
+            u.rts.mTileNode = Some(key);
             u.tile_node = Some(Default::default());
             let seat = world.player_mut(owner).unwrap();
             seat.rts.mUnitCount = 1;

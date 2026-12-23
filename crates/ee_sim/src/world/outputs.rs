@@ -163,7 +163,7 @@ pub enum Output {
     GroupMarker(GroupMarker),
     ImprovementRejected(Vec<u8>),
     ShowEpochName,
-    ScenarioSound(std::num::NonZeroUsize),
+    ScenarioSound(crate::ids::SoundObjectHandle),
     /// One-shot file request. No sample or device instance is returned.
     ScenarioSoundFile(Vec<u8>),
     /// Display immediately, including the empty line sent to non-speakers.
@@ -358,7 +358,7 @@ impl crate::World {
         self.outputs.push(Output::ObserveCalamity(cast));
     }
 
-    pub(crate) fn scenario_sound(&mut self, sound: std::num::NonZeroUsize) {
+    pub(crate) fn scenario_sound(&mut self, sound: crate::ids::SoundObjectHandle) {
         self.outputs.push(Output::ScenarioSound(sound));
     }
 

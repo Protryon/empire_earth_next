@@ -1,5 +1,6 @@
 //! Complex doppelganger models and the pre-0.201 foundation fix.
 
+use crate::ids::GraphicObjectHandle;
 use crate::ids::{DoppelgangerId, PlayerHandle, UnitHandle};
 use crate::units::dm_dop::SavedImage;
 #[cfg(test)]
@@ -7,7 +8,6 @@ use crate::units::dop_records::RecordEdit;
 use crate::units::dop_records::RecordUpdate;
 use crate::units::obj_fields::{EeUnitsComplexDopFields, ImageLink};
 use crate::world::restore::Restorable;
-use crate::world::unit_class_fields::GraphicObjectHandle;
 
 impl EeUnitsComplexDopFields {
     pub(super) fn reset(&mut self) {
@@ -27,7 +27,7 @@ impl RecordUpdate<DoppelgangerId> for RestoreImage {
         bind_source(world, d, unit);
         let player = world.player_at(i64::from(saved.player));
         let (linked, image) = bind_viewer(world, d, player);
-        let model = saved.model.map(|index| GraphicObjectHandle::from_media_index(world.data(), index));
+        let model = saved.model.and_then(|index| GraphicObjectHandle::from_media_index(world.data(), index));
         (model, super::dm_dop::RestoredImage { linked, complex: image.complex })
     }
 }
@@ -88,9 +88,7 @@ pub(super) fn install_native(
     bind_viewer(world, d, Some(player));
     if let Some(state) = appearance {
         ImageEdit::Model(state).apply(world, d);
-        PlaceModel { model: GraphicObjectHandle::NONE, last: u32::MAX }
-            .apply(world, d)
-            .ok_or("missing native image")?;
+        PlaceModel { model: ImageLink::None, last: u32::MAX }.apply(world, d).ok_or("missing native image")?;
     }
     Ok(Some(d))
 }
@@ -107,16 +105,13 @@ impl RecordUpdate<DoppelgangerId> for TakeImage {
         SavedImage {
             unit: d.base.mUnit.saved(),
             player: d.base.mPlayer.saved() as i32,
-            model: d
-                .base
-                .mIsComplex
-                .then(|| std::mem::replace(&mut d.complex.mModel, GraphicObjectHandle::NONE).raw() as u32),
+            model: d.base.mIsComplex.then(|| std::mem::take(&mut d.complex.mModel).saved()),
         }
     }
 }
 
 struct PlaceModel {
-    model: GraphicObjectHandle,
+    model: ImageLink<GraphicObjectHandle>,
     last: u32,
 }
 
@@ -145,13 +140,13 @@ pub struct ModelRepair {
 }
 
 impl ModelRepair {
-    pub fn handle(&self) -> usize {
-        self.model.raw()
+    pub fn handle(&self) -> GraphicObjectHandle {
+        self.model
     }
 
     fn place(&self, world: &mut crate::World, frames: Option<u32>) -> Option<(bool, i32, i32)> {
         let last = frames?.wrapping_sub(1);
-        PlaceModel { model: self.model, last }.apply(world, self.dop)
+        PlaceModel { model: ImageLink::Live(self.model), last }.apply(world, self.dop)
     }
 }
 
@@ -214,9 +209,12 @@ impl ImageRepair {
         use crate::units::{dm_body, dm_dop};
         let mut host = dm_body::game::Game::for_owner(owner);
         if let Some((model, restored)) = self.bound {
+            let complex = restored.complex;
             let repaired = dm_dop::repair_pointers(&mut host, self.dop, restored, sim_world) == 0;
-            let model = model?;
-            if repaired && !model.is_null() {
+            if !complex {
+                return None;
+            }
+            if let Some(model) = model.filter(|_| repaired) {
                 return Some(ModelRepair { dop: self.dop, model });
             }
         }

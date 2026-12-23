@@ -31,7 +31,7 @@ impl Manifest {
             return Err("unresolved load order");
         }
         let Held::Object(carrier) = load.container else { return Err("missing load carrier") };
-        let saved = |handle: UnitHandle| ids.saved(world, handle.raw_u64()).map_err(|_| "missing load participant");
+        let saved = |handle: UnitHandle| ids.saved(world, handle).map_err(|_| "missing load participant");
         Ok(Self {
             container: saved(carrier)?,
             units: load.units.iter().copied().map(saved).collect::<Result<_, _>>()?,

@@ -22,9 +22,8 @@ use ee_sim::ids::{CalamityClassHandle, CastHandle, UnitHandle};
 use ee_sim::tech::calamity_class::{self as cc, CalamityClassRecord};
 use ee_sim::tech::contagion_functor::ContagionFunctor;
 use ee_sim::tech::contagion_store::{ContagionSnapshot, EeContagionHelper, EeContagionManager};
+use ee_sim::world::graphic_effects::{GraphicEffectId, GraphicEffects};
 use ee_sim::world::heads::CalamityHead;
-
-use super::P;
 
 /// A record (EESimCaptureRecord): the payload's bytes, committed whole.
 #[derive(Default)]
@@ -53,37 +52,28 @@ impl Record {
     }
 }
 
-fn effect(table: &ee_sim::world::graphic_effects::GraphicEffects, r: &mut Record, e: P) {
-    if e == 0 {
-        r.i32(-1);
+fn effect(table: &GraphicEffects, r: &mut Record, e: Option<GraphicEffectId>) {
+    r.i32(effect_index(table, e));
+    if e.is_none() {
         return;
     }
-    r.i32(effect_index(table, e));
     let fields = table.read(e, |r| r.fields).unwrap_or_default();
     r.u32(fields.mDuration as u32);
     r.f32(fields.mSize);
     r.u32(fields.mTime1 as u32);
 }
 
-fn sound(r: &mut Record, s: ee_sim::world::unit_class_fields::SoundObjectHandle) {
-    if s.is_null() {
-        r.i32(-1);
-        return;
-    }
-    r.i32(crate::preload_media::sound_object_index(s) as i32);
+fn sound(r: &mut Record, s: Option<ee_sim::ids::SoundObjectHandle>) {
+    r.i32(s.map_or(-1, |s| crate::preload_media::sound_object_index(s) as i32));
 }
 
-fn effect_index(table: &ee_sim::world::graphic_effects::GraphicEffects, e: P) -> i32 {
-    if e == 0 {
-        -1
-    } else {
-        table.index_of(e) as i32
-    }
+fn effect_index(table: &GraphicEffects, e: Option<GraphicEffectId>) -> i32 {
+    e.map_or(-1, |e| table.index_of(e) as i32)
 }
 
 /// The record each of the six functor classes wrote (its tag: 1 fire, 2 leprosy, 3 plague, 4 area, 5 extra damage,
 /// 6 mind control).
-fn functor(table: &ee_sim::world::graphic_effects::GraphicEffects, r: &mut Record, functor: Option<&ContagionFunctor>) {
+fn functor(table: &GraphicEffects, r: &mut Record, functor: Option<&ContagionFunctor>) {
     const TAGS: [u32; 7] = [7, 4, 5, 6, 1, 2, 3]; // by EE_CALAMITY_FUNCTOR_*
     let Some(&ContagionFunctor { fields: f, effects }) = functor else {
         r.u32(0);
@@ -135,20 +125,14 @@ fn functor(table: &ee_sim::world::graphic_effects::GraphicEffects, r: &mut Recor
 
 /// The media slots in one order for every class: effects 1-4, the sound and the secondary sound (a class without
 /// a slot: -1), then the functor. `slots`: which of effects 1-4, sound, secondary sound, functor the class has.
-fn media(
-    table: &ee_sim::world::graphic_effects::GraphicEffects,
-    r: &mut Record,
-    class: &CalamityClassRecord,
-    slots: [bool; 7],
-) {
+fn media(table: &GraphicEffects, r: &mut Record, class: &CalamityClassRecord, slots: [bool; 7]) {
     let k = &class.fields;
     let effects = [k.mGraphicEffect1, k.mGraphicEffect2, k.mGraphicEffect3, k.mGraphicEffect4];
-    for (i, e) in effects.iter().enumerate() {
-        effect(table, r, if slots[i] { *e as P } else { 0 });
+    for (e, has) in effects.into_iter().zip(slots) {
+        effect(table, r, e.filter(|_| has));
     }
-    let sounds = [k.mSound, k.mSecondarySound].map(ee_sim::world::unit_class_fields::SoundObjectHandle::from_raw);
-    sound(r, if slots[4] { sounds[0] } else { Default::default() });
-    sound(r, if slots[5] { sounds[1] } else { Default::default() });
+    sound(r, k.mSound.filter(|_| slots[4]));
+    sound(r, k.mSecondarySound.filter(|_| slots[5]));
     functor(table, r, class.functor.as_ref().filter(|_| slots[6]));
 }
 
@@ -156,7 +140,7 @@ const T: bool = true;
 const F: bool = false;
 
 /// Each class's own members (the base's, by the class's enum).
-fn class_record(table: &ee_sim::world::graphic_effects::GraphicEffects, r: &mut Record, class: &CalamityClassRecord) {
+fn class_record(table: &GraphicEffects, r: &mut Record, class: &CalamityClassRecord) {
     let p = &class.fields;
     match p.mClassEnum as i32 {
         3 => {
@@ -223,7 +207,7 @@ fn class_record(table: &ee_sim::world::graphic_effects::GraphicEffects, r: &mut 
             // the time warp
             media(table, r, class, [T, T, T, T, T, T, F]);
             r.i32(p.mPlacementRange as i32);
-            r.i32(if p.mGraphicEffect1 != 0 { p.mDepartTime as i32 } else { 0 }); // (not set without the first effect)
+            r.i32(if p.mGraphicEffect1.is_some() { p.mDepartTime as i32 } else { 0 }); // (not set without the first effect)
             r.i32(p.mAwayTime as i32);
         }
         15 => {
@@ -531,7 +515,7 @@ impl Events {
 }
 
 fn unit_id(unit: Option<UnitHandle>, sim_world: &ee_sim::World) -> u32 {
-    unit.map_or(u32::MAX, |unit| crate::gamecpp::records::with_unit(unit.raw(), |rec| rec.rts.mUnitID, sim_world))
+    unit.map_or(u32::MAX, |unit| crate::gamecpp::records::with_unit(unit, |rec| rec.rts.mUnitID, sim_world))
 }
 
 /// The calamity's numeric state (no pointers: whether the units are set, and their ids).

@@ -431,7 +431,7 @@ pub(super) fn hit_class(w: &crate::World, class: Option<UnitClassHandle>, unit: 
     );
     let mut result = HitClass {
         dead_food_share: w.data.rules.combat.dead_food_share,
-        shot_effect: w.unit_classes().by_handle(class).is_some_and(|c| !c.links.mShotEffect.is_null()),
+        shot_effect: w.unit_classes().by_handle(class).is_some_and(|c| c.links.mShotEffect.is_some()),
         ..Default::default()
     };
     if let Some(s) = ClassView::from_world_handle(w, splash) {
@@ -443,12 +443,10 @@ pub(super) fn hit_class(w: &crate::World, class: Option<UnitClassHandle>, unit: 
         let upgrade = source
             .as_ref()
             .and_then(|u| u.player_in(w))
-            .and_then(|p| p.player().objects.upgrades.get(fields.mUnitType as usize).copied())
-            .unwrap_or(0);
-        (result.attack, result.radius) = if upgrade == 0 {
-            (fields.mAttack as f32, fields.mAreaEffect)
-        } else {
-            w.upgrade(upgrade).map_or((0., 0.), |s| (s.fields.mAttack, s.fields.mAreaEffect))
+            .and_then(|p| *p.player().objects.upgrades.get(fields.mUnitType as usize)?);
+        (result.attack, result.radius) = match upgrade {
+            None => (fields.mAttack as f32, fields.mAreaEffect),
+            Some(upgrade) => w.upgrade(upgrade).map_or((0., 0.), |s| (s.fields.mAttack, s.fields.mAreaEffect)),
         };
         result.ammo = fields.mAmmoType;
         result.weapon = fields.mWeapon;
@@ -517,7 +515,11 @@ impl HitPlan {
 
 /// Immunity applies even when the matching template has no graphic.
 #[cfg(not(test))]
-fn immunity(world: &crate::World, kind: Option<u32>, victim: Option<UnitHandle>) -> Option<usize> {
+fn immunity(
+    world: &crate::World,
+    kind: Option<u32>,
+    victim: Option<UnitHandle>,
+) -> Option<Option<crate::world::graphic_effects::GraphicEffectId>> {
     if kind != Some(TYPE_VOLCANO_PROJECTILE) {
         return None;
     }
@@ -526,9 +528,13 @@ fn immunity(world: &crate::World, kind: Option<u32>, victim: Option<UnitHandle>)
 }
 
 #[cfg(not(test))]
-fn show_immunity(world: &mut crate::World, victim: Option<UnitHandle>, effect: usize) {
-    if effect != 0 {
-        world.emit_effect(crate::units::host_fwd::unit_request(victim, effect as u64, false));
+fn show_immunity(
+    world: &mut crate::World,
+    victim: Option<UnitHandle>,
+    effect: Option<crate::world::graphic_effects::GraphicEffectId>,
+) {
+    if effect.is_some() {
+        world.emit_effect(crate::units::host_fwd::unit_request(victim, effect, false));
     }
 }
 

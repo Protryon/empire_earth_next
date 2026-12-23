@@ -10,7 +10,10 @@
 
 use ee_data::unit_roles::{Role, Roles};
 
-use crate::ids::{BehaviorId, ClassId};
+use crate::ids::{
+    AiScriptHandle, BehaviorId, ButtonHandle, ClassId, GraphicObjectHandle, SoundObjectHandle, UpgradeDataHandle,
+};
+use crate::world::graphic_effects::GraphicEffectId;
 
 /// `EEUnitClass`'s plain members (ee/EEUnit.h), in the class's order.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -204,64 +207,6 @@ impl EeUnitsUnitClassFields {
     }
 }
 
-macro_rules! define_opaque_handle {
-    ($($(#[$meta:meta])* $name:ident;)*) => {
-        $(
-            $(#[$meta])*
-            #[repr(transparent)]
-            #[derive(Copy, Clone, Debug, Default, PartialEq, Eq, Hash)]
-            pub struct $name(usize);
-
-            impl $name {
-                /// Null / absent handle.
-                pub const NONE: Self = Self(0);
-
-                /// Returns `true` when this handle is null (`0`).
-                #[inline]
-                pub const fn is_null(self) -> bool {
-                    self.0 == 0
-                }
-
-                /// Returns the raw `usize` address/handle value (`0` for null).
-                #[inline]
-                pub const fn raw(self) -> usize {
-                    self.0
-                }
-
-                /// Wraps a raw `usize` address/handle value (`0` for null).
-                #[inline]
-                pub const fn from_raw(raw: usize) -> Self {
-                    Self(raw)
-                }
-            }
-        )*
-    };
-}
-pub(crate) use define_opaque_handle;
-
-define_opaque_handle! {
-    /// Opaque handle to a class's AI script (`EEUnitAction::GetScript`).
-    AiScriptHandle;
-    /// Opaque handle to a `EEGraphicEffect`.
-    GraphicEffectHandle;
-    /// Opaque handle to a `EEGraphicObject`.
-    GraphicObjectHandle;
-    /// Opaque handle to a `EEButtonObject`.
-    ButtonHandle;
-    /// Opaque handle to a `EESoundObject`.
-    SoundObjectHandle;
-    /// Opaque handle to an `EEUCUpgradeTable` entry (`EeDataUpgradeFields`).
-    UpgradeDataHandle;
-}
-
-impl crate::ids::IssuedKey for AiScriptHandle {
-    const KIND: crate::ids::KeyKind = crate::ids::KeyKind::Script;
-
-    fn from_issued(value: core::num::NonZeroUsize) -> Self {
-        Self(value.get())
-    }
-}
-
 /// `EEUnitClass`'s handle and ID members (units round 11; were C++ members of ee/EEUnit.h), the third base of
 /// `class EEUnitClass : public UReferenceCounter, public EeUnitsUnitClassFields, public EeUnitsUnitClassLinks`, in
 /// the original's member order (+0x060 `mAIScript` .. +0x118 `mBehavior`). A record of its own: `fill` writes the
@@ -271,43 +216,43 @@ impl crate::ids::IssuedKey for AiScriptHandle {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeUnitsUnitClassLinks {
     /// the class's AI script (EEUnitAction::GetScript of its name: a Rust script's handle)
-    pub mAIScript: AiScriptHandle,
-    pub mAttachedEffect: GraphicEffectHandle,
-    pub mDeathEffect: GraphicEffectHandle,
-    pub mDamageEffect: GraphicEffectHandle,
-    pub mHealEffect: GraphicEffectHandle,
-    pub mFireTrailEffect: GraphicEffectHandle,
-    pub mTrailEffect: GraphicEffectHandle,
-    pub mMuzzleFlashEffect: GraphicEffectHandle,
-    pub mRippleEffect: GraphicEffectHandle,
-    pub mSplashEffect: GraphicEffectHandle,
-    pub mImpactSparksEffect: GraphicEffectHandle,
-    pub mImpactBloodEffect: GraphicEffectHandle,
-    pub mEffect090: GraphicEffectHandle,
-    pub mCreationEffect: GraphicEffectHandle,
-    pub mEffect098: GraphicEffectHandle,
-    pub mEffect09C: GraphicEffectHandle,
-    pub mEffect0A0: GraphicEffectHandle,
-    pub mEffect0A4: GraphicEffectHandle,
-    pub mEffect0A8: GraphicEffectHandle,
-    pub mSpecialAttackEffect: GraphicEffectHandle,
-    pub mEffect0B0: GraphicEffectHandle,
-    pub mShotEffect: GraphicEffectHandle,
-    pub mLeprosyEffect: GraphicEffectHandle,
-    pub mPlagueEffect: GraphicEffectHandle,
-    pub mPulseCannonEffect: GraphicEffectHandle,
-    pub mMoraleEffect: GraphicEffectHandle,
-    pub mBattleCryEffect: GraphicEffectHandle,
-    pub mShellHoleEffect: GraphicEffectHandle,
-    pub mEffect0D0: GraphicEffectHandle,
-    pub mBloodStainEffect: GraphicEffectHandle,
+    pub mAIScript: Option<AiScriptHandle>,
+    pub mAttachedEffect: Option<GraphicEffectId>,
+    pub mDeathEffect: Option<GraphicEffectId>,
+    pub mDamageEffect: Option<GraphicEffectId>,
+    pub mHealEffect: Option<GraphicEffectId>,
+    pub mFireTrailEffect: Option<GraphicEffectId>,
+    pub mTrailEffect: Option<GraphicEffectId>,
+    pub mMuzzleFlashEffect: Option<GraphicEffectId>,
+    pub mRippleEffect: Option<GraphicEffectId>,
+    pub mSplashEffect: Option<GraphicEffectId>,
+    pub mImpactSparksEffect: Option<GraphicEffectId>,
+    pub mImpactBloodEffect: Option<GraphicEffectId>,
+    pub mEffect090: Option<GraphicEffectId>,
+    pub mCreationEffect: Option<GraphicEffectId>,
+    pub mEffect098: Option<GraphicEffectId>,
+    pub mEffect09C: Option<GraphicEffectId>,
+    pub mEffect0A0: Option<GraphicEffectId>,
+    pub mEffect0A4: Option<GraphicEffectId>,
+    pub mEffect0A8: Option<GraphicEffectId>,
+    pub mSpecialAttackEffect: Option<GraphicEffectId>,
+    pub mEffect0B0: Option<GraphicEffectId>,
+    pub mShotEffect: Option<GraphicEffectId>,
+    pub mLeprosyEffect: Option<GraphicEffectId>,
+    pub mPlagueEffect: Option<GraphicEffectId>,
+    pub mPulseCannonEffect: Option<GraphicEffectId>,
+    pub mMoraleEffect: Option<GraphicEffectId>,
+    pub mBattleCryEffect: Option<GraphicEffectId>,
+    pub mShellHoleEffect: Option<GraphicEffectId>,
+    pub mEffect0D0: Option<GraphicEffectId>,
+    pub mBloodStainEffect: Option<GraphicEffectId>,
     /// the class media (LoadClassMedia, UnloadClassMedia)
-    pub mModel: GraphicObjectHandle,
-    pub mButton: ButtonHandle,
-    pub mCreationSound: SoundObjectHandle,
-    pub mAcknowledgeSounds: [SoundObjectHandle; 2],
-    pub mSelectionSounds: [SoundObjectHandle; 2],
-    pub mDeathSound: SoundObjectHandle,
+    pub mModel: Option<GraphicObjectHandle>,
+    pub mButton: Option<ButtonHandle>,
+    pub mCreationSound: Option<SoundObjectHandle>,
+    pub mAcknowledgeSounds: [Option<SoundObjectHandle>; 2],
+    pub mSelectionSounds: [Option<SoundObjectHandle>; 2],
+    pub mDeathSound: Option<SoundObjectHandle>,
     /// the related classes (referenced; the destructor dereferences them)
     pub mProjectileClass: Option<ClassId>,
     pub mScaffoldingClass: Option<ClassId>,
@@ -320,7 +265,7 @@ pub struct EeUnitsUnitClassLinks {
     /// the class's physics model
     pub mPhysicsModel: Option<crate::units::pm::Kind>,
     /// the record's upgrade table (`EEUCUpgradeTable::sTable`'s entry: its Rust record)
-    pub mImprovements: UpgradeDataHandle,
+    pub mImprovements: Option<UpgradeDataHandle>,
     /// the units' default behaviour (EEUnitBehavior::sTable[record->mBehavior])
     pub mBehavior: Option<BehaviorId>,
 }
@@ -332,7 +277,7 @@ pub const EE_UNIT_CLASS_EFFECTS: usize = 29;
 impl EeUnitsUnitClassLinks {
     /// Effect `i` of the constructor's order: death, damage, heal, fire trail, trail, muzzle flash, ripple, splash,
     /// impact sparks, impact blood, attached, then the members from `mEffect090` on in their own order.
-    pub fn effect_slot(&mut self, i: usize) -> &mut GraphicEffectHandle {
+    pub fn effect_slot(&mut self, i: usize) -> &mut Option<GraphicEffectId> {
         let member = match i {
             0..=9 => i + 1,
             10 => 0,
@@ -373,7 +318,7 @@ impl EeUnitsUnitClassLinks {
     }
 
     /// Effect handle at raw member index `i` from `mAttachedEffect` (`GetEffects()[i]`, `i < 29`).
-    pub fn effect_member(&self, i: usize) -> GraphicEffectHandle {
+    pub fn effect_member(&self, i: usize) -> Option<GraphicEffectId> {
         match i {
             0 => self.mAttachedEffect,
             1 => self.mDeathEffect,
@@ -404,7 +349,7 @@ impl EeUnitsUnitClassLinks {
             26 => self.mShellHoleEffect,
             27 => self.mEffect0D0,
             28 => self.mBloodStainEffect,
-            _ => GraphicEffectHandle::NONE,
+            _ => None,
         }
     }
 
@@ -496,7 +441,7 @@ mod links_tests {
     fn the_slots_follow_the_constructors_order() {
         let mut l = EeUnitsUnitClassLinks::default();
         for i in 0..29 {
-            *l.effect_slot(i) = GraphicEffectHandle::from_raw(100 + i);
+            *l.effect_slot(i) = GraphicEffectId::from_handle(100 + i);
         }
         let effects = [
             (0, l.mDeathEffect),
@@ -509,7 +454,7 @@ mod links_tests {
             (28, l.mBloodStainEffect),
         ];
         for (i, effect) in effects {
-            assert_eq!(effect, GraphicEffectHandle::from_raw(100 + i), "effect {i}");
+            assert_eq!(effect, GraphicEffectId::from_handle(100 + i), "effect {i}");
         }
         *l.related_slot(4) = Some(ClassId::new(4));
         *l.related_slot(5) = Some(ClassId::new(5));

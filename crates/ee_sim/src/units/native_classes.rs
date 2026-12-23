@@ -1,6 +1,7 @@
 //! Build a private world from compiled class inputs using the same database,
 //! script and link passes as startup. An error drops the entire candidate.
 use super::{NativeCatalog, NativeTechnologies};
+use crate::ids::GraphicObjectHandle;
 use crate::{
     app::unit_sets::{DbUnitSet, ReplaceSets},
     combat::damage_table::DamageTables,
@@ -41,7 +42,7 @@ impl World {
                 graphic_effect_fields(&DbGraphicEffect::from_bytes(record)).map(|(fields, links)| EffectRow {
                     fields,
                     linked: links.linked,
-                    object: self.data().media_handle(links.media as usize),
+                    object: GraphicObjectHandle::from_media_index(self.data(), links.media as u32),
                 })
             })
             .collect();
@@ -56,7 +57,7 @@ impl World {
                 let mut fields = cc::EeCalamityClassFields::default();
                 cc::initialize_base(&mut fields, &data);
                 let mut media = cc::EeCalamityClassMedia::default();
-                let mut effects = [0; 4];
+                let mut effects = [None; 4];
                 let ids =
                     [data.mGraphicEffectID1, data.mGraphicEffectID2, data.mGraphicEffectID3, data.mGraphicEffectID4];
                 for (slot, id) in ids.into_iter().enumerate() {
@@ -70,7 +71,7 @@ impl World {
                     media.duration[slot] = effect.mDuration;
                     media.size[slot] = effect.mSize;
                     media.time1[slot] = effect.mTime1;
-                    effects[slot] = table.get(id as u32) as u64;
+                    effects[slot] = table.id(id as u32);
                 }
                 cc::fill(&mut fields, &data, &media);
                 // Headless classes use nonzero database keys, never native addresses.
@@ -187,6 +188,6 @@ fn native_calamity_timing_uses_graphic_rows_without_a_renderer() {
     let class = db.class(ClassKey::Index(1)).unwrap();
     assert_eq!(class.area_delay, 728);
     assert!(class.functor.is_some());
-    assert_ne!(class.effects[0], 0);
+    assert!(class.effects[0].is_some());
     assert_eq!(class.sounds, [0; 2]);
 }

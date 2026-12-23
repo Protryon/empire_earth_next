@@ -18,7 +18,6 @@ use ee_sim::{
         game_hooks::WorldStore,
         graphic_effects::EffectRow,
         outputs::Output,
-        unit_class_fields::GraphicObjectHandle,
         Unit, UnitClass, UnitClassUpgrade,
     },
     World,
@@ -58,7 +57,7 @@ fn fixture(recycle: bool) -> (World, [(UnitId, u64); 2]) {
     let handle = table.push_with_geometry(model, geometry);
     world.install_graphics(table);
     let mut stats = UnitClassUpgrade::new(None);
-    stats.links.mModel = GraphicObjectHandle::from_raw(handle);
+    stats.links.mModel = handle;
     stats.fields.mMaxVelocity = 1.;
     let stats = Some(world.register_upgrade(stats));
     let class = ClassId::new(1);
@@ -90,7 +89,7 @@ fn fixture(recycle: bool) -> (World, [(UnitId, u64); 2]) {
                 mParam7: 0.75,
                 ..Default::default()
             },
-            object: 0,
+            object: None,
             linked: [3, 0, 0],
         })
     };
@@ -99,7 +98,7 @@ fn fixture(recycle: bool) -> (World, [(UnitId, u64); 2]) {
         None,
         row(0x21, 625),
         row(0x40, 1500),
-        Some(EffectRow { fields: Default::default(), object: 0, linked: [0; 3] }),
+        Some(EffectRow { fields: Default::default(), object: None, linked: [0; 3] }),
         row(0xf, 0),
         row(0x10, 0),
         row(0xd, 0),
@@ -114,7 +113,7 @@ fn fixture(recycle: bool) -> (World, [(UnitId, u64); 2]) {
 
 fn icon(world: &World, index: u32, unit: u64) -> EffectRequest<'static> {
     EffectRequest {
-        graphic_effect: world.shared.graphic_effects.get(index) as u64,
+        graphic_effect: world.shared.graphic_effects.id(index),
         place: EffectPlace::Unit {
             unit: ee_sim::ids::UnitHandle::from_u64(unit),
             keeps_unit: false,
@@ -212,7 +211,7 @@ fn direct_idle_turn_installs_queued_projectiles_exactly_once_before_drawing() {
     use ee_sim::units::tick_driver::offline::{advance, Inputs};
     let (mut world, [(a, from), (b, to)]) = fixture(false);
     let request = EffectRequest {
-        graphic_effect: world.shared.graphic_effects.get(1) as u64,
+        graphic_effect: world.shared.graphic_effects.id(1),
         place: EffectPlace::BetweenUnits {
             from: ee_sim::ids::UnitHandle::from_u64(from),
             to: ee_sim::ids::UnitHandle::from_u64(to),
@@ -239,7 +238,7 @@ fn idle_cancellation_and_impact_retain_the_right_endpoints_without_rendering() {
     let mut draws = RandomStream::default();
     draws.set_seed(123);
     let request = |i| EffectRequest {
-        graphic_effect: graphics.get(i) as u64,
+        graphic_effect: graphics.id(i),
         place: EffectPlace::BetweenUnits {
             from: ee_sim::ids::UnitHandle::from_u64(from),
             to: ee_sim::ids::UnitHandle::from_u64(to),
@@ -286,7 +285,7 @@ fn idle_cancellation_and_impact_retain_the_right_endpoints_without_rendering() {
             Output::Effect {
                 request: EffectRequest { graphic_effect, place: EffectPlace::Placed { at } },
                 reserved: None,
-            } if *graphic_effect == graphics.get(3) as u64 => Some(*at),
+            } if *graphic_effect == graphics.id(3) => Some(*at),
             _ => None,
         })
         .collect();
@@ -304,7 +303,7 @@ fn restored_flight_rebinds_generations_and_preserves_remaining_ticks_and_fifo() 
     world.start_offline_projectiles();
     let launch = |w: &mut World, index| {
         w.create_effect(EffectRequest {
-            graphic_effect: w.shared.graphic_effects.get(index) as u64,
+            graphic_effect: w.shared.graphic_effects.id(index),
             place: EffectPlace::BetweenUnits {
                 from: ee_sim::ids::UnitHandle::from_u64(from),
                 to: ee_sim::ids::UnitHandle::from_u64(to),
@@ -376,7 +375,7 @@ fn missing_ambiguous_or_exhausted_unit_cannot_partially_restore() {
     let (mut src, [(_, from), (_, to)]) = fixture(false);
     src.start_offline_projectiles();
     src.create_effect(EffectRequest {
-        graphic_effect: src.shared.graphic_effects.get(2) as u64,
+        graphic_effect: src.shared.graphic_effects.id(2),
         place: EffectPlace::BetweenUnits {
             from: ee_sim::ids::UnitHandle::from_u64(from),
             to: ee_sim::ids::UnitHandle::from_u64(to),
@@ -411,16 +410,16 @@ fn a_beam_does_not_repeat_an_impact_that_preceded_the_checkpoint() {
                     mParam7: 0.25,
                     ..Default::default()
                 },
-                object: 0,
+                object: None,
                 linked: [2, 0, 0],
             }),
-            Some(EffectRow { fields: Default::default(), object: 0, linked: [0; 3] }),
+            Some(EffectRow { fields: Default::default(), object: None, linked: [0; 3] }),
         ]);
     };
     let (mut src, [(_, unit), _]) = fixture(false);
     install(&src, 1500);
     src.create_effect(EffectRequest {
-        graphic_effect: src.shared.graphic_effects.get(1) as u64,
+        graphic_effect: src.shared.graphic_effects.id(1),
         place: EffectPlace::UnitToPoint {
             unit: ee_sim::ids::UnitHandle::from_u64(unit),
             at: Ge3DPoint::new(4., 5., 6.),
@@ -459,7 +458,7 @@ fn startup_replays_completed_swaps_in_launch_order() {
         }
         let table = world.shared.graphic_effects.clone();
         let launch = |index| EffectRequest {
-            graphic_effect: table.get(index) as u64,
+            graphic_effect: table.id(index),
             place: EffectPlace::BetweenUnits {
                 from: ee_sim::ids::UnitHandle::from_u64(from),
                 to: ee_sim::ids::UnitHandle::from_u64(to),
@@ -506,7 +505,7 @@ fn a_reused_address_cannot_redirect_a_queued_launch_or_swap() {
             world.start_offline_projectiles();
         }
         world.create_effect(EffectRequest {
-            graphic_effect: world.shared.graphic_effects.get(2) as u64,
+            graphic_effect: world.shared.graphic_effects.id(2),
             place: EffectPlace::BetweenUnits {
                 from: ee_sim::ids::UnitHandle::from_u64(from),
                 to: ee_sim::ids::UnitHandle::from_u64(to),
@@ -557,9 +556,9 @@ fn match_installs_projectile_holds_only_when_the_turn_is_restored() {
         let row = w.unit_classes_mut().get_mut(class).unwrap();
         row.fields.mIsComplex = 1;
         row.fields.mUnitType = 1;
-        let upgrade = w.units().get(units[0].0).unwrap().unit.mStats.unwrap().raw_u64();
+        let upgrade = w.units().get(units[0].0).unwrap().unit.mStats;
         w.upgrade_mut(upgrade).unwrap().links.mUnitClass = Some(class);
-        w.player_mut(player).unwrap().objects.upgrades = vec![0, upgrade];
+        w.player_mut(player).unwrap().objects.upgrades = vec![None, upgrade];
         (w, units)
     };
     let roster = Roster { seats: vec![Seat::human(player)], teams: vec![vec![player]] };
@@ -586,7 +585,7 @@ fn match_installs_projectile_holds_only_when_the_turn_is_restored() {
     assert!(!active_icon.is_none());
     for index in [1, 2] {
         world.create_effect(EffectRequest {
-            graphic_effect: world.shared.graphic_effects.get(index) as u64,
+            graphic_effect: world.shared.graphic_effects.id(index),
             place: EffectPlace::BetweenUnits {
                 from: ee_sim::ids::UnitHandle::from_u64(from),
                 to: ee_sim::ids::UnitHandle::from_u64(to),
@@ -681,7 +680,7 @@ fn canceling_self_targeted_beams_releases_both_holds_without_recoil() {
     assert!(server.step(&store, None, Turn::default()).tick.unwrap().is_none());
     store.update(|world| {
         let request = EffectRequest {
-            graphic_effect: world.shared.graphic_effects.get(2) as u64,
+            graphic_effect: world.shared.graphic_effects.id(2),
             place: EffectPlace::BetweenUnits {
                 from: ee_sim::ids::UnitHandle::from_u64(source),
                 to: ee_sim::ids::UnitHandle::from_u64(source),
@@ -713,7 +712,7 @@ fn canceled_beam_releases_its_source_but_skips_a_recycled_target_address() {
     let replacement = store.update(|world| {
         let handle = world
             .create_effect(EffectRequest {
-                graphic_effect: world.shared.graphic_effects.get(2) as u64,
+                graphic_effect: world.shared.graphic_effects.id(2),
                 place: EffectPlace::BetweenUnits {
                     from: ee_sim::ids::UnitHandle::from_u64(source),
                     to: ee_sim::ids::UnitHandle::from_u64(target),
@@ -794,7 +793,7 @@ fn native_flights_keep_saved_handles_and_hit_newest_first_after_repair() {
     assert!(world.restore_native_effects(&bytes, (0, 288)).unwrap().is_empty());
     assert_eq!([a, b].map(|key| world.units().holders(key).unwrap()), [3, 5]);
     assert!(world.restore_native_effects(&bytes, (0, 288)).is_err());
-    let graphic = world.shared.graphic_effects.get(3) as u64;
+    let graphic = world.shared.graphic_effects.id(3);
     queue_two_ticks(&mut world);
     let store = Rc::new(WorldStore::new(world));
     let turn = Server::default().step(&store, None, Turn::default());

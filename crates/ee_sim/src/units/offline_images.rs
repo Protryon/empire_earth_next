@@ -3,12 +3,12 @@
 //! Replaying the recorded lists preserves sparse footprints and ordering.
 use super::{Reader, Result, UnitArchive, World};
 use crate::{
-    ids::{DoppelgangerId, SavedUnitId},
+    ids::{DoppelgangerId, GraphicObjectHandle, SavedUnitId},
     units::{
         dop_file::{read_image, write_tail, NativeImage},
         obj_fields::{DoppelgangerObj, EeUnitsComplexDopFields, EeUnitsDopFields, ImageLink},
     },
-    world::{unit::UnitsById, unit_class_fields::GraphicObjectHandle},
+    world::unit::UnitsById,
 };
 use ee_base::fs::field_io::BufferIo;
 use std::collections::{BTreeMap, BTreeSet};
@@ -59,7 +59,7 @@ impl Writer {
             .position(|&h| h == handle.raw())
             .and_then(|i| u32::try_from(i).ok())
             .ok_or("unlisted terrain image graphic")?;
-        let media = world.graphics().fields(handle.raw() as u64).ok_or("missing terrain image graphic")?.mMediaIndex;
+        let media = world.graphics().fields(handle).ok_or("missing terrain image graphic")?.mMediaIndex;
         if media == 0 {
             return Err("invalid terrain image graphic");
         }
@@ -115,7 +115,10 @@ impl Writer {
             self.bytes.extend(unit.raw().to_le_bytes());
             self.bytes.extend(u32::from(viewer.raw()).to_le_bytes());
             if let Some(fields) = image.complex_fields() {
-                let (slot, media) = if fields.mModel.is_null() { (0, 0) } else { self.graphic(world, fields.mModel)? };
+                let (slot, media) = match fields.mModel.live() {
+                    Some(model) => self.graphic(world, model)?,
+                    None => (0, 0),
+                };
                 let mut output = BufferIo::writer();
                 ee_data::value_codecs::transform_write(&fields.mTransformation, &mut output)
                     .and_then(|_| write_tail(&mut output, fields, media))
@@ -199,10 +202,10 @@ impl Images {
         for (&index, &slot) in &self.graphics {
             let (media, fields) = self.records[index].appearance.as_mut().ok_or("missing terrain image appearance")?;
             let handle = GraphicObjectHandle::from_media_index(world.data(), slot);
-            if world.graphics().fields(handle.raw() as u64).map(|r| r.mMediaIndex as u32) != Some(*media) {
+            if world.graphics().fields(handle).map(|r| r.mMediaIndex as u32) != Some(*media) {
                 return Err("terrain image graphic mismatch");
             }
-            fields.mModel = handle;
+            fields.mModel = ImageLink::to(handle);
         }
         Ok(())
     }

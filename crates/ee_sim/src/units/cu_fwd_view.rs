@@ -140,8 +140,12 @@ pub(crate) fn owner_in(
 }
 
 impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game<'_> {
-    fn player_update_selection(&mut self, _part: Option<UnitHandle>, player: i64, sim_world: &mut crate::World) {
-        let Some(player) = crate::ids::PlayerHandle::from_u64(player as u64) else { return };
+    fn player_update_selection(
+        &mut self,
+        _part: Option<UnitHandle>,
+        player: PlayerHandle,
+        sim_world: &mut crate::World,
+    ) {
         crate::units::selection::update_selection(
             &mut crate::units::group_host::GameGroups::for_owner(self.world_owner()),
             player,
@@ -150,15 +154,18 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game<'
             sim_world,
         );
     }
-    fn player_clear_selected_viewed(&mut self, _part: Option<UnitHandle>, player: i64, sim_world: &mut crate::World) {
-        if let Some(player) = crate::ids::PlayerHandle::from_u64(player as u64) {
-            crate::units::player_body::set_selected_viewed_unit(
-                &mut crate::units::group_host::GameGroups::for_owner(self.world_owner()),
-                player,
-                None,
-                sim_world,
-            );
-        }
+    fn player_clear_selected_viewed(
+        &mut self,
+        _part: Option<UnitHandle>,
+        player: PlayerHandle,
+        sim_world: &mut crate::World,
+    ) {
+        crate::units::player_body::set_selected_viewed_unit(
+            &mut crate::units::group_host::GameGroups::for_owner(self.world_owner()),
+            player,
+            None,
+            sim_world,
+        );
     }
     fn kill_part(&mut self, part: Option<UnitHandle>, killed: bool, sim_world: &mut crate::World) {
         OwnedLiveUnit { owner: self.world_owner(), unit: part }.dispatch_death(killed, sim_world);
@@ -445,7 +452,7 @@ impl UnitLife for OwnedLiveUnit<'_> {
                 };
                 Some(match phase {
                     DeathPhase::Effect(effect) => {
-                        step.world.emit_effect(crate::units::host_fwd::unit_request(unit, effect, false));
+                        step.world.emit_effect(crate::units::host_fwd::unit_request(unit, Some(effect), false));
                         Pause::Media(Stage::Sound)
                     }
                     DeathPhase::Sound { link, class } => {

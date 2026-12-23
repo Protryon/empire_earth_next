@@ -619,11 +619,7 @@ impl Sight {
         let [x, y] = self.tile;
         // A published world without a tile still captures a null tile.
         let tile = match view {
-            Some(w) => Some(
-                w.map()
-                    .and_then(|m| m.tile(x.into(), y.into()))
-                    .and_then(|t| crate::ids::TileHandle::from_u64(t.handle())),
-            ),
+            Some(w) => Some(w.map().and_then(|m| m.tile(x.into(), y.into())).and_then(|t| t.key())),
             None if super::rec::standalone_orders(world) => Some(super::tile_sight::tile_at(world, None, self.tile)),
             None => None,
         };

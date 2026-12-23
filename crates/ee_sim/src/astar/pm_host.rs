@@ -580,7 +580,7 @@ impl PathUnits for PathServices<'_> {
         points: Option<&mut Vec<EePathPoint>>,
         sim_world: &crate::World,
     ) -> PathPosition {
-        crate::units::unit_queries::UnitQueries { unit: unit.raw_u64(), class: None }.inspect_link_for(
+        crate::units::unit_queries::UnitQueries { unit: unit, class: None }.inspect_link_for(
             self.owner,
             |world, row| PathPosition::read(world.map().map_or(0, |m| m.size() as i32), row, points),
             sim_world,

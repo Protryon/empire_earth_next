@@ -31,9 +31,11 @@ pub struct CaptureClock {
     pub weather: bool,
 }
 
-pub(super) fn capture_area(lists: &ScenarioLists<'_>, area: u64) -> Option<super::area_fields::EeScenarioAreaFields> {
-    let id = ScenarioElementId::from_raw(area)?;
-    Some(lists.by_id(id)?.as_area()?.mFields)
+pub(super) fn capture_area(
+    lists: &ScenarioLists<'_>,
+    area: ScenarioElementId,
+) -> Option<super::area_fields::EeScenarioAreaFields> {
+    Some(lists.by_id(area)?.as_area()?.mFields)
 }
 
 /// Major and minor versions used by the in-memory save stream.
@@ -49,7 +51,7 @@ pub enum CaptureSave {
 
 /// One detached sample of scene fields used together by capture records.
 pub struct CaptureScene {
-    pub manager: u64,
+    pub manager: Option<ScenarioManagerId>,
     pub cinematic: bool,
 }
 
@@ -156,8 +158,7 @@ impl<'w, W: CaptureWorld> R<'w, W> {
     fn commit(self) {
         self.w.commit(self.r);
     }
-    /// The manager (0: none).
-    fn manager(&mut self, sim_world: &crate::World) -> u64 {
+    fn manager(&mut self, sim_world: &crate::World) -> Option<ScenarioManagerId> {
         self.w.scene(sim_world).manager
     }
     fn serialize<T>(
@@ -257,7 +258,7 @@ impl<'a, F: CaptureFiles> Archive<'a, F> {
 fn emit(
     w: &mut impl CaptureWorld,
     name: &[u8; 4],
-    manager: u64,
+    manager: Option<ScenarioManagerId>,
     write: impl FnOnce(&mut Record, &ScenarioLists<'_>),
     sim_world: &crate::World,
 ) {
@@ -267,8 +268,8 @@ fn emit(
     record.commit();
 }
 
-fn index_of(lists: &ScenarioLists<'_>, kind: ScenarioElementKind, raw: u64) -> i32 {
-    ScenarioElementId::from_raw(raw).and_then(|id| lists.index_of(kind, id)).map_or(-1, |i| i as i32)
+fn index_of(lists: &ScenarioLists<'_>, kind: ScenarioElementKind, id: Option<ScenarioElementId>) -> i32 {
+    id.and_then(|id| lists.index_of(kind, id)).map_or(-1, |i| i as i32)
 }
 
 fn timed(r: &mut Record, m: Option<&ScenarioManager>) {
@@ -282,7 +283,13 @@ fn timed(r: &mut Record, m: Option<&ScenarioManager>) {
 }
 
 /// SMCE: a condition's Evaluate.
-pub(super) fn condition<W: CaptureWorld>(w: &mut W, condition: u64, result: bool, seed: u32, sim_world: &crate::World) {
+pub(super) fn condition<W: CaptureWorld>(
+    w: &mut W,
+    condition: ScenarioElementId,
+    result: bool,
+    seed: u32,
+    sim_world: &crate::World,
+) {
     let m = w.scene(sim_world).manager;
     let now = w.seed(sim_world);
     emit(
@@ -290,7 +297,7 @@ pub(super) fn condition<W: CaptureWorld>(w: &mut W, condition: u64, result: bool
         b"SMCE",
         m,
         |r, lists| {
-            let condition = ScenarioElementId::from_raw(condition).and_then(|id| lists.by_id(id)?.as_condition());
+            let condition = lists.by_id(condition).and_then(|element| element.as_condition());
             let c = condition.map(|c| c.mFields).unwrap_or_default();
             for v in [c.mID, c.mType, c.mOperator, c.mDifficulty, c.mDiplomacy, c.mAttribute, c.mOtherAttribute] {
                 r.u32(v as u32);
@@ -310,7 +317,11 @@ pub(super) fn condition<W: CaptureWorld>(w: &mut W, condition: u64, result: bool
             );
             r.u64(condition.map_or(FNV_BASIS, |c| fnv(FNV_BASIS, c.mChatText.bytes())));
             let manager = lists.manager();
-            r.u64(if m == 0 { 0 } else { manager.map_or(FNV_BASIS, |m| fnv(FNV_BASIS, m.data.mLastChatText.bytes())) });
+            r.u64(if m.is_none() {
+                0
+            } else {
+                manager.map_or(FNV_BASIS, |m| fnv(FNV_BASIS, m.data.mLastChatText.bytes()))
+            });
             r.f32(manager.map_or(0., |m| m.fields.mTime));
             r.u32(seed);
             r.u32(now);
@@ -399,7 +410,7 @@ pub(super) fn object_end<W: CaptureWorld>(
         b"SMOB",
         manager,
         |r, lists| {
-            r.i32(index_of(lists, ScenarioElementKind::Objects, object.to_raw()));
+            r.i32(index_of(lists, ScenarioElementKind::Objects, Some(object)));
             let object = lists.object_by_id(object);
             let o = object.map(|o| o.mFields).unwrap_or_default();
             for v in [
@@ -505,7 +516,7 @@ pub(super) fn area(
     let mut r = Record::payload(tag(b"SMAR"));
     r.i32(kind);
     r.i32(lists.index_of(ScenarioElementKind::Areas, id).map_or(-1, |i| i as i32));
-    let f = capture_area(lists, id.to_raw()).unwrap_or_default();
+    let f = capture_area(lists, id).unwrap_or_default();
     r.u32(f.mID as u32);
     r.u32(f.mSelectMode as u32);
     r.i32(f.mAnchor.mX as i32);
@@ -523,7 +534,7 @@ pub(super) fn area(
 /// SMEX: an effect's run, then SMEW (its world after).
 pub(super) fn effect<W: CaptureWorld>(
     w: &mut W,
-    effect: u64,
+    effect: ScenarioElementId,
     cinematic: bool,
     seed: u32,
     version: EeScenarioCapVersion,
@@ -536,10 +547,7 @@ pub(super) fn effect<W: CaptureWorld>(
         b"SMEX",
         scene.manager,
         |r, lists| {
-            let e = ScenarioElementId::from_raw(effect)
-                .and_then(|id| lists.by_id(id)?.as_effect())
-                .map(|e| e.mFields)
-                .unwrap_or_default();
+            let e = lists.by_id(effect).and_then(|element| element.as_effect()).map(|e| e.mFields).unwrap_or_default();
             for v in [
                 e.mID,
                 e.mType,
@@ -558,7 +566,7 @@ pub(super) fn effect<W: CaptureWorld>(
             r.u32(now);
             r.i32(lists.manager().map_or(0, |m| m.fields.mGameResult as i32));
             r.u32(b(scene.cinematic));
-            if scene.manager != 0 {
+            if scene.manager.is_some() {
                 timed(r, lists.manager());
             }
         },
@@ -653,15 +661,14 @@ fn effect_units(
 /// SMEW: an effect's world after its run.
 pub(super) fn effect_world<W: CaptureWorld>(
     w: &mut W,
-    effect: u64,
+    effect: ScenarioElementId,
     version: EeScenarioCapVersion,
     sim_world: &mut crate::World,
 ) {
     let m = w.scene(sim_world).manager;
-    if m == 0 {
+    if m.is_none() {
         return;
     }
-    let effect = ScenarioElementId::from_raw(effect).expect("live captured effect");
     let mut r = R::new(w, b"SMEW");
     let (scene, files) = r.w.source();
     let mut saved = None;
@@ -898,8 +905,7 @@ pub(super) fn player_attribute<W: CaptureWorld>(
         r.u32(0);
     }
     // Group serialization can reenter. Sample the current pending list afterwards.
-    let m = r.manager(sim_world);
-    if let Some(manager) = ScenarioManagerId::from_raw(m) {
+    if let Some(manager) = r.manager(sim_world) {
         r.serialize(version, |archive| archive.saved_list(manager, ScenarioElementKind::Pending), sim_world);
     }
     r.commit();
@@ -935,7 +941,7 @@ pub(super) fn placement<W: CaptureWorld>(
         b"SMFP",
         manager,
         |r, lists| {
-            r.i32(index_of(lists, ScenarioElementKind::Objects, object.to_raw()));
+            r.i32(index_of(lists, ScenarioElementKind::Objects, Some(object)));
             r.u32(unit_type as u32);
             r.u32(b(random) | (b(result) << 1));
             r.f32(x);
@@ -983,7 +989,7 @@ pub(super) fn unit_change<W: CaptureWorld>(
             None
         }
     };
-    let manager = ScenarioManagerId::from_raw(r.manager(sim_world));
+    let manager = r.manager(sim_world);
     if manager.is_some() || unit.is_some() {
         r.serialize(
             version,

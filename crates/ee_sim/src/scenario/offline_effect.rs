@@ -534,7 +534,7 @@ fn check_placement(
             return Err(unsupported);
         }
         // In a populated catalog an absent graphic row is a defined no-op.
-        if table.get(e.mPlacedEffect) == 0 {
+        if table.id(e.mPlacedEffect).is_none() {
             return Ok(());
         }
     }
@@ -739,10 +739,7 @@ impl TimedEffect {
                 world.scenario().manager(manager).ok_or(EffectError::MissingManager)?;
                 let Some((index, player)) = world
                     .players()
-                    .find(|(slot, player)| {
-                        slot.index() >= entrance.next_slot
-                            && player.objects.mActiveGroup.map_or(0, crate::ids::GroupId::to_raw) != 0
-                    })
+                    .find(|(slot, player)| slot.index() >= entrance.next_slot && player.objects.mActiveGroup.is_some())
                     .map(|(slot, player)| (slot.index(), player.handle()))
                 else {
                     break;
@@ -983,12 +980,12 @@ impl TimedEffect {
                     // A player with no installed selection groups and no
                     // viewed unit is already clear. Partial pairs are invalid.
                     for (_, p) in world.players().filter(|(slot, _)| slot.index() != 0) {
-                        let active = p.objects.mActiveGroup.map_or(0, crate::ids::GroupId::to_raw);
-                        let selected = p.objects.mSelectedGroup.map_or(0, crate::ids::GroupId::to_raw);
-                        if active == 0 && selected == 0 && p.objects.mViewedUnit.is_none() {
+                        let active = p.objects.mActiveGroup;
+                        let selected = p.objects.mSelectedGroup;
+                        if active.is_none() && selected.is_none() && p.objects.mViewedUnit.is_none() {
                             continue;
                         }
-                        if world.groups().get_raw(active).is_none() || world.groups().get_raw(selected).is_none() {
+                        if world.groups().get(active).is_none() || world.groups().get(selected).is_none() {
                             return Err(unsupported);
                         }
                     }
