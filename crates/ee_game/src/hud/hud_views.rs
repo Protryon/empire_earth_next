@@ -39,7 +39,6 @@ pub(crate) const CATEGORY_GATE: u64 = 0x19;
 /// `kUnitTypeAirport`, `kUnitTypeMarketCP`.
 const TYPE_AIRPORT: u64 = ee_data::known::unit::B_AIRPORT as u64;
 const TYPE_MARKET_CP: u64 = ee_data::known::unit::B_MARKET_CP as u64;
-/// `kResourceFood` (ee/EEResourceType.h): the first of the five resources in `mResourceCaps`.
 
 /// One synchronous HUD read. The published world is a
 /// fixed-address object. Its player slots, map and units may all be replaced
