@@ -208,7 +208,7 @@ pub(crate) fn call(
             0
         }
         EE_SCREENS_GAME_PGS_SCI_DELETE => {
-            c.intro_delete_files();
+            c.intro_forget_scenario();
             0
         }
         EE_SCREENS_GAME_PGS_SAVE => {
