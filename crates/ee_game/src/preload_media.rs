@@ -838,7 +838,7 @@ pub(crate) fn load_sounds(session: &ee_sim::world::game_hooks::SharedWorld, file
 }
 
 /// Load every sound's sample on a thread of its own and keep it, so that a sound plays whatever asks for it. All files
-/// of the table together take about 35 MB.
+/// of the table together take about 24 MB, as in their files.
 fn load_samples(rows: Vec<Arc<Sound>>) {
     std::thread::Builder::new()
         .name("sound samples".into())
