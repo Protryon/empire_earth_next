@@ -131,12 +131,7 @@ fn finish_range<H: WorldHost>(
     // together with the line endpoints only after that call returns.
     #[cfg(not(test))]
     {
-        !crate::units::uu_line::game::range_blocked(
-            h.action_session(),
-            UnitHandle::opt_u64(unit),
-            UnitHandle::opt_u64(target),
-            sim_world,
-        )
+        !crate::units::uu_line::game::range_blocked(h.action_session(), unit, target, sim_world)
     }
     #[cfg(test)]
     {
@@ -663,12 +658,8 @@ impl Sight {
             Sight::Visible(seen) => seen,
             Sight::Footprint(viewer) => {
                 let tiles = match capture {
-                    GeometryCapture::TopLevel => {
-                        crate::units::uu_direct::footprint_in(world, UnitHandle::opt_u64(unit))
-                    }
-                    GeometryCapture::Suppressed => {
-                        crate::units::uu_direct::footprint_unrecorded(world, UnitHandle::opt_u64(unit))
-                    }
+                    GeometryCapture::TopLevel => crate::units::uu_direct::footprint_in(world, unit),
+                    GeometryCapture::Suppressed => crate::units::uu_direct::footprint_unrecorded(world, unit),
                 };
                 footprint_seen(world, viewer, tiles, explored)
             }

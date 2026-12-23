@@ -316,7 +316,8 @@ impl OrderHost for CommandContext<'_> {
     }
     fn footprint_visible(&mut self, unit: UnitHandle, world: &World) -> bool {
         let player = WorldView::from_world(world).and_then(|world| world.current_player_handle()).unwrap_or(0);
-        self.owner.is_some() && ee_sim::units::uu_ffi::footprint_visible_in(world, unit.raw_u64(), player)
+        self.owner.is_some()
+            && ee_sim::units::uu_ffi::footprint_visible_in(world, Some(unit), PlayerHandle::from_u64(player))
     }
     fn unit_tile(&mut self, unit: UnitHandle, world: &World) -> Option<TileKey> {
         TileKey::new(unit_view(unit, world)?.tile()?.handle() as usize)
@@ -343,7 +344,7 @@ impl OrderHost for CommandContext<'_> {
         self.owner.is_some_and(|owner| ee_units_lf_can_heal(owner, healer, patient, world) != 0)
     }
     fn only_drop_site(&mut self, farm: Option<UnitHandle>, world: &World) -> Option<u32> {
-        match ee_sim::units::uu_ffi::farm_drop_sites_in(world, UnitHandle::opt_u64(farm))[..] {
+        match ee_sim::units::uu_ffi::farm_drop_sites_in(world, farm)[..] {
             [site] => Some(records::with_unit(site as usize, |unit| unit.rts.mUnitID, world)),
             _ => None,
         }

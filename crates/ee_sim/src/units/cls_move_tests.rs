@@ -148,7 +148,7 @@ impl MoveHost for Mock {
         let fields = *self.classes[(UnitClassHandle::opt_u64(class) - CLASS) as usize];
         let u = self.u(obj);
         EeUnitsUuUnit {
-            obj,
+            obj: crate::ids::UnitHandle::from_u64(obj),
             rts: *u.rts,
             cx: Some(crate::units::uu::UuComplexFields::from_fields(&u.cx)),
             class_fields: Some(fields),

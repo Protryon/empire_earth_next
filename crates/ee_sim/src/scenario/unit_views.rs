@@ -16,13 +16,13 @@ pub(super) struct SavedUnit<'a> {
 impl<'a> SavedUnit<'a> {
     pub(super) fn resolve(world: &'a crate::World, id: u32) -> Self {
         let handle = crate::units::uu_cases::scenario_unit_in(world, id);
-        Self { world, handle }
+        Self { world, handle: crate::ids::UnitHandle::opt_u64(handle) }
     }
 
     /// A retained header must never fall back to an installed roster when
     /// its current publication has gone away during a callback.
     pub(super) fn published(world: &'a crate::World, id: u32) -> Self {
-        Self { world, handle: crate::units::uu_cases::world_unit_in(world, id) }
+        Self { world, handle: crate::ids::UnitHandle::opt_u64(crate::units::uu_cases::world_unit_in(world, id)) }
     }
 
     pub(super) fn effect(&self) -> Option<super::effect::EffectUnit> {
@@ -119,7 +119,7 @@ impl SavedUnit<'_> {
         views::object_unit(self.world, self.handle)
     }
     pub(super) fn footprint_distance(&self, tile: (i32, i32)) -> f32 {
-        crate::units::uu_ffi::footprint_distance_in(self.world, self.handle, tile)
+        crate::units::uu_ffi::footprint_distance_in(self.world, crate::ids::UnitHandle::from_u64(self.handle), tile)
     }
     pub(super) fn nearest_tile(&self, other: u32) -> (i32, i32) {
         let other = Self::resolve(self.world, other);

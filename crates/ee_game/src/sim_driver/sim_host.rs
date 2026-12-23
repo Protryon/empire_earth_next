@@ -570,7 +570,13 @@ fn list_search_sweep(
                 (crate::gamecpp::records::with_unit(a, |rec| rec.rts.mTileX, sim_world) as i64),
                 (crate::gamecpp::records::with_unit(a, |rec| rec.rts.mTileY, sim_world) as i64),
             );
-            ee_sim::units::uu_search::game::search_along_list_in(owner, a as u64, [x as i32, y as i32], 1.0, sim_world);
+            ee_sim::units::uu_search::game::search_along_list_in(
+                owner,
+                ee_sim::ids::UnitHandle::from_u64(a as u64),
+                [x as i32, y as i32],
+                1.0,
+                sim_world,
+            );
             crate::gamecpp::records::with_unit_mut(a, |rec| rec.complex.mIgnoredTargets.clone_from(&saved), sim_world);
             let (x, y) = (
                 (crate::gamecpp::records::with_unit(a, |rec| rec.rts.mTileX, sim_world) as i64),
@@ -578,7 +584,7 @@ fn list_search_sweep(
             );
             ee_sim::units::uu_search::game::search_along_list_in(
                 owner,
-                a as u64,
+                ee_sim::ids::UnitHandle::from_u64(a as u64),
                 [(x + 2) as i32, (y - 2) as i32],
                 1.5,
                 sim_world,

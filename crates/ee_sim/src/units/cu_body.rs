@@ -2334,7 +2334,7 @@ impl Completion {
                     if matches!(next, SitePhase::AfterWall) {
                         super::uu_body::space_energy_wall(
                             &mut super::uu_body::game::Game::for_owner(owner),
-                            UnitHandle::opt_u64(building),
+                            building,
                             false,
                             sim_world,
                         );
@@ -3162,7 +3162,7 @@ fn pay_insurance_in(
     let current = crate::world::WorldView::from_world(world).and_then(|w| w.current_player()).map_or(0, |p| p.handle());
     (owner == current).then(|| {
         (
-            super::uu_cases::Attachment::capture(world, UnitHandle::opt_u64(unit)),
+            super::uu_cases::Attachment::capture(world, unit),
             NextNotice { player: PlayerHandle::from_u64(owner), before: before.totals, start: 0 },
         )
     })
@@ -3346,7 +3346,7 @@ pub mod game {
             .unwrap_or_default();
             crate::units::uu_fill::ballistic_pitch(
                 &mut crate::units::uu_line::game::Game::for_owner(self.world_owner()),
-                UnitHandle::opt_u64(unit),
+                unit,
                 stats,
                 from,
                 to,
@@ -3357,12 +3357,7 @@ pub mod game {
 
         fn line_blocked(&mut self, unit: Option<UnitHandle>, x: i64, y: i64, sim_world: &crate::World) -> bool {
             use crate::units::uu_adapt::{line_blocked_in, LineOrigin};
-            line_blocked_in(
-                self.world_owner(),
-                LineOrigin::Unit(UnitHandle::opt_u64(unit)),
-                [x as i32, y as i32],
-                sim_world,
-            )
+            line_blocked_in(self.world_owner(), LineOrigin::Unit(unit), [x as i32, y as i32], sim_world)
         }
 
         fn unload_cargo_at(
@@ -3376,12 +3371,7 @@ pub mod game {
         }
 
         fn line_from_blocked(&mut self, units: [Option<UnitHandle>; 2], sim_world: &crate::World) -> bool {
-            crate::units::uu_line::line_blocked_for(
-                self.world_owner(),
-                UnitHandle::opt_u64(units[1]),
-                UnitHandle::opt_u64(units[0]),
-                sim_world,
-            )
+            crate::units::uu_line::line_blocked_for(self.world_owner(), units[1], units[0], sim_world)
         }
     }
 

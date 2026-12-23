@@ -44,17 +44,17 @@ fn volcano_clears_to_the_first_traversable_empty_tile_and_rechecks_occupancy() {
     world.install_map(map);
     let site = VolcanoSite::new([3, 3], 1);
     let mut ring = Vec::new();
-    assert!(site.displacement(&mut world, actor, &mut ring).is_none());
+    assert!(site.displacement(&mut world, ee_sim::ids::UnitHandle::from_u64(actor), &mut ring).is_none());
 
     world.set_standalone_rate(2, 1.);
     let mut parts = Vec::new();
     site.collect_units(&world, &mut parts);
     assert_eq!(parts, [actor]);
-    let escape = site.displacement(&mut world, parts[0], &mut ring).unwrap();
-    assert_eq!(escape.unit, actor);
+    let escape = site.displacement(&mut world, ee_sim::ids::UnitHandle::from_u64(parts[0]), &mut ring).unwrap();
+    assert_eq!(escape.unit, ee_sim::ids::UnitHandle::from_u64(actor));
     assert!(escape.reset_path);
     assert_eq!(escape.point, [4.5, 3.5, 4.]);
 
     world.map_mut().unwrap().tile_mut(4, 3).unwrap().add_unit_raw(actor);
-    assert!(site.displacement(&mut world, actor, &mut ring).is_none());
+    assert!(site.displacement(&mut world, ee_sim::ids::UnitHandle::from_u64(actor), &mut ring).is_none());
 }
