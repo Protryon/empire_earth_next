@@ -1,5 +1,14 @@
 # Classic AI campaign
 
+## The first step after a raid
+
+Of 929 soldiers lost on 251 raids, 165 died after orders to
+withdraw. They killed only 19 soldiers during the escape.
+[Taking the first step toward home](CLASSIC_RAID_EXITS.md)
+from Copper onward left 123 extra soldiers in 16 games and
+won one more game. Deaths after recall rose by five and the raids
+killed 47 fewer metal workers. This order needs a second test.
+
 ## Large armies outside fortified towns
 
 In six [unfinished rematches](CLASSIC_LATE_ASSAULTS.md) there
