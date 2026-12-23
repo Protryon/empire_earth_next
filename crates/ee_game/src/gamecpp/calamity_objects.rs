@@ -336,16 +336,22 @@ pub fn calamity_destroy_classes(
 
 // ---- EECalamityClass
 
-/// `gUnitPicker.PickUnit(gMouse->mPosition, 0)`: the unit under the mouse, referenced (0 if none).
+/// `gUnitPicker.PickUnit(gMouse->mPosition, 0)`: the unit under the mouse, referenced.
 #[cfg(not(test))]
-fn pick_unit_at_mouse(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) -> P {
+fn pick_unit_at_mouse(
+    owner: &crate::sim_world::WorldCell,
+    sim_world: &mut ee_sim::World,
+) -> Option<ee_sim::ids::UnitHandle> {
     let position = crate::rts::mouse::position();
     super::picker::pick_default_at(owner, [position.x, position.y], 0, true, sim_world)
 }
 
 /// The tests have no C++ objects: a call is a bug of the test.
 #[cfg(test)]
-fn pick_unit_at_mouse(_: &crate::sim_world::WorldCell, _sim_world: &mut ee_sim::World) -> P {
+fn pick_unit_at_mouse(
+    _: &crate::sim_world::WorldCell,
+    _sim_world: &mut ee_sim::World,
+) -> Option<ee_sim::ids::UnitHandle> {
     panic!("no C++ picker in the tests")
 }
 
@@ -359,8 +365,7 @@ pub fn ee_gamecpp_calamity_class_default_target(
     if cc::ee_calamity_class_target_kind(class.mClassEnum) != cc::EE_CALAMITY_TARGET_UNIT {
         return id;
     }
-    let u = pick_unit_at_mouse(session, sim_world);
-    if u != 0 {
+    if let Some(u) = pick_unit_at_mouse(session, sim_world) {
         id = super::records::with_unit_in(u, |unit| unit.rts.mUnitID as i32, sim_world);
         super::unit_dereference(session, u, sim_world);
     }

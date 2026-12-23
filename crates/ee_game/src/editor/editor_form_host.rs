@@ -177,7 +177,6 @@ impl EditorFormHost for Host {
     }
 
     fn mark(&mut self, form: &EditorForm, unit: UnitHandle, change: SelectionChange, sim_world: &mut ee_sim::World) {
-        let unit = unit.raw();
         crate::gamecpp::records::with_unit_mut_in(
             unit,
             |u| {

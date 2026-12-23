@@ -15,7 +15,7 @@ use crate::editor::editor_whole::{
 use crate::gamecpp::ghost_preview::PlacementOwner;
 use crate::gamecpp::map::{map_in, terrain_in, terrain_mut_in};
 use crate::gamecpp::minimap;
-use crate::gamecpp::records::{current_player_in, player_in, uc_at_in};
+use crate::gamecpp::records::{current_player_in, player_in, with_class_at_in};
 use crate::sim_world::WorldCell;
 
 fn map(world: &World) -> usize {
@@ -245,11 +245,11 @@ impl ActionHost for Host<'_> {
         let owner = self.live_world();
         let player = player_in(world, wall.player.index());
         let node = get(player_tree(player, world), wall.technology, world).expect("the tree's tech node");
-        let class = uc_at_in(world, nd(node, world).mUnitClass as usize);
+        let class = with_class_at_in(world, nd(node, world).mUnitClass as usize, |class| class.handle());
         ee_sim::units::uu_ffi::plan_wall_in(
             owner,
             (wall.start.into(), wall.end.into()),
-            (ee_sim::ids::UnitClassHandle::from_raw(class), player.expect("a player with a technology tree")),
+            (class, player.expect("a player with a technology tree")),
             WallPlacement::Complete(&mut |unit, world| {
                 ee_sim::units::cu_body::game::set_built(owner, unit, true, false, world);
             }),

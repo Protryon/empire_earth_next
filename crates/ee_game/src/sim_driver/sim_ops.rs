@@ -83,24 +83,16 @@ fn direct(op: O, p: usize, a: &[i64; 6], f: &[f32; 4], sim_world: &mut ee_sim::W
         // the units and their classes (the records; the class bodies' dispatch)
         O::UnitIsBuilding => {
             // EEUnitClass::IsBuilding: the class body table's row by category (ee/EEUnitKind.h EEClassBody)
-            let category = crate::gamecpp::records::with_class(
-                rec::unit_class(p, sim_world),
-                |rec| rec.fields.mCategory,
-                sim_world,
-            );
+            let category =
+                rec::try_with_unit_class_in(p, |class| class.fields.mCategory, sim_world).expect("live unit class");
             i64::from(ee_sim::units::cls_dispatch::is_building(category as usize))
         }
-        O::UnitType => {
-            crate::gamecpp::records::with_class(rec::unit_class(p, sim_world), |rec| rec.fields.mUnitType, sim_world)
-                as i32 as i64
-        }
+        O::UnitType => rec::try_with_unit_class_in(p, |class| class.fields.mUnitType, sim_world)
+            .expect("live unit class") as i32 as i64,
         O::ComplexOnMap => {
             i64::from(crate::gamecpp::records::with_unit(p, |rec| rec.rts.mTileNode.is_some(), sim_world))
         }
-        O::ComplexIsPriest => i64::from(ee_sim::units::uc_is::is_priest(
-            ee_sim::ids::UnitClassHandle::from_raw(rec::unit_class(p, sim_world)),
-            sim_world,
-        )),
+        O::ComplexIsPriest => i64::from(ee_sim::units::uc_is::is_priest(rec::class_of(p, sim_world), sim_world)),
         // the state dump's (dump.rs)
         O::DmUnitPlayerId => rec::owner_of(p, sim_world)
             .map_or(-1, |pl| crate::gamecpp::records::player_rts(pl, sim_world).mPlayerID as i64),

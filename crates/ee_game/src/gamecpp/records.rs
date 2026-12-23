@@ -97,7 +97,11 @@ pub(crate) fn with_unit<R>(u: impl UnitHandleKey, read: impl FnOnce(&Unit) -> R,
 
 /// Edit live unit `u` under the game `World`'s exclusive borrow (one writer; a nested access panics).
 #[track_caller]
-pub(crate) fn with_unit_mut<R>(u: P, edit: impl FnOnce(&mut Unit) -> R, sim_world: &mut ee_sim::World) -> R {
+pub(crate) fn with_unit_mut<R>(
+    u: impl UnitHandleKey,
+    edit: impl FnOnce(&mut Unit) -> R,
+    sim_world: &mut ee_sim::World,
+) -> R {
     with_unit_mut_in(u, edit, sim_world)
 }
 
@@ -196,14 +200,6 @@ pub(crate) fn with_class_at_in<R>(
     ClassRef::at(k)?.resolve(world).map(|class| read(ee_sim::world::ClassView::from_class(class)))
 }
 
-pub(crate) fn try_with_class_in<R>(
-    world: &ee_sim::World,
-    handle: P,
-    read: impl FnOnce(&ee_sim::world::UnitClass) -> R,
-) -> Option<R> {
-    ClassRef::Handle(ee_sim::ids::UnitClassHandle::from_raw(handle)).resolve(world).map(read)
-}
-
 #[test]
 fn class_lookup_uses_the_supplied_world_and_rejects_truncated_indices() {
     let mut world = ee_sim::World::new();
@@ -216,25 +212,14 @@ fn class_lookup_uses_the_supplied_world_and_rejects_truncated_indices() {
     assert!(ClassRef::from(handle).resolve(&world).is_none());
 }
 
-/// Resolve a unit class in the caller's arena.
+/// Resolve a unit class in the caller's arena, as a number for the callers that other lanes are changing.
 pub fn uc_at_in(world: &ee_sim::World, k: usize) -> P {
     with_class_at_in(world, k, |c| c.handle().raw()).unwrap_or(0)
 }
 
-/// Resolves a unit handle to its arena [`ee_sim::ids::UnitId`] inside an already-held `Units` borrow.
-pub fn unit_id_in(units: &ee_sim::world::unit::Units, handle: u64) -> Option<ee_sim::ids::UnitId> {
-    (handle != 0).then(|| units.id_of_handle(handle)).flatten()
-}
-
-/// Resolves a unit handle in `owner` to its arena [`ee_sim::ids::UnitId`], if registered.
-#[track_caller]
-pub fn arena_unit_id_in(handle: u64, sim_world: &ee_sim::World) -> Option<ee_sim::ids::UnitId> {
-    read_unit_in(UnitKey::Handle(handle as P), |world, unit| world.units().id_of_handle(unit.as_handle()), sim_world)
-}
-
 /// Resolves a unit handle to its arena [`ee_sim::ids::UnitId`], if registered.
-pub fn arena_unit_id(handle: u64, sim_world: &ee_sim::World) -> Option<ee_sim::ids::UnitId> {
-    arena_unit_id_in(handle, sim_world)
+pub fn arena_unit_id(handle: impl UnitHandleKey, sim_world: &ee_sim::World) -> Option<ee_sim::ids::UnitId> {
+    sim_world.units().id_of_handle(handle)
 }
 
 /// Runs `f` on the `Unit` in `owner`'s `Units` arena for `u` if present.
@@ -261,13 +246,13 @@ pub fn with_unit_in<R>(
 /// target mutably. Neither closure may call back into the game.
 #[track_caller]
 pub(crate) fn edit_unit_in<T, R>(
-    source: P,
+    source: impl UnitHandleKey,
     prepare: impl FnOnce(&ee_sim::World, ee_sim::ids::UnitId) -> Option<(ee_sim::ids::UnitId, T)>,
     apply: impl FnOnce(&mut Unit, T) -> R,
     sim_world: &mut ee_sim::World,
 ) -> Option<R> {
     (|world: &mut ee_sim::World| {
-        let id = world.units().id_of_handle(source as u64)?;
+        let id = world.units().id_of_handle(source)?;
         let (target, value) = prepare(world, id)?;
         let target = world.units_mut().get_mut(target)?;
         Some(apply(target, value))
@@ -276,21 +261,13 @@ pub(crate) fn edit_unit_in<T, R>(
 
 /// Edit a live unit in `owner` without following any links.
 #[track_caller]
-pub fn with_unit_mut_in<R>(u: P, f: impl FnOnce(&mut Unit) -> R, sim_world: &mut ee_sim::World) -> R {
+pub fn with_unit_mut_in<R>(u: impl UnitHandleKey, f: impl FnOnce(&mut Unit) -> R, sim_world: &mut ee_sim::World) -> R {
     edit_unit_in(u, |_, id| Some((id, ())), |unit, ()| f(unit), sim_world).expect("live unit")
 }
 
-/// Walks a complex unit's `mPreviousPart` chain to its outermost carrier and its [`ee_sim::ids::UnitId`].
-pub fn outer_part_with_id_in(
-    units: &ee_sim::world::unit::Units,
-    id: ee_sim::ids::UnitId,
-    unit: P,
-) -> (P, ee_sim::ids::UnitId) {
-    let Some(complex) = units.get(id).and_then(|u| u.unit.mComplexUnit) else {
-        return (unit, id);
-    };
-    let carrier = outer_carrier(units, complex);
-    (units.key_of(carrier).expect("live carrier").raw(), carrier)
+/// The outermost carrier of a complex unit's `mPreviousPart` chain; a simple unit is its own.
+pub fn outer_part(units: &ee_sim::world::unit::Units, id: ee_sim::ids::UnitId) -> ee_sim::ids::UnitId {
+    units.get(id).and_then(|u| u.unit.mComplexUnit).map_or(id, |complex| outer_carrier(units, complex))
 }
 
 pub(super) fn outer_carrier(
@@ -303,32 +280,28 @@ pub(super) fn outer_carrier(
     cur_id
 }
 
-/// Resolves an `Option<UnitId>` in `owner` to its transitional handle (`0` when `None` or absent).
-#[track_caller]
+/// `Units::key_of_opt` as a number, for the callers that other lanes are changing.
 pub fn unit_handle_opt_in(id: Option<ee_sim::ids::UnitId>, sim_world: &ee_sim::World) -> P {
-    let Some(id) = id else {
-        return 0;
-    };
-    read_unit_in(UnitKey::Id(id), |_, unit| Some(unit.as_handle() as P), sim_world).unwrap_or(0)
+    UnitHandle::opt_raw(sim_world.units().key_of_opt(id))
 }
 
-/// Resolves an `Option<UnitId>` to its transitional handle (`0` when `None` or absent).
+/// [`unit_handle_opt_in`], for the callers that other lanes are changing.
 pub fn unit_handle_opt(id: Option<ee_sim::ids::UnitId>, sim_world: &ee_sim::World) -> P {
     unit_handle_opt_in(id, sim_world)
 }
 
-/// `u->mComplexUnit` in `owner` as a transitional handle (`0` when `u == 0` or not a complex unit).
+/// The complex unit of `u`, if it has one.
 #[track_caller]
-pub fn complex_of_in(u: impl UnitHandleKey, sim_world: &ee_sim::World) -> P {
-    read_unit_in(
-        UnitKey::of(u),
-        |world, unit| world.units().key_of(unit.unit.mComplexUnit?).map(UnitHandle::raw),
-        sim_world,
-    )
-    .unwrap_or(0)
+pub(crate) fn complex_unit(u: impl UnitHandleKey, sim_world: &ee_sim::World) -> Option<UnitHandle> {
+    read_unit_in(UnitKey::of(u), |world, unit| world.units().key_of(unit.unit.mComplexUnit?), sim_world)
 }
 
-/// `u->mComplexUnit` as a transitional handle (`0` when `u == 0` or not a complex unit).
+/// [`complex_unit`] as a number, for the callers that other lanes are changing.
+pub fn complex_of_in(u: impl UnitHandleKey, sim_world: &ee_sim::World) -> P {
+    UnitHandle::opt_raw(complex_unit(u, sim_world))
+}
+
+/// [`complex_of_in`], for the callers that other lanes are changing.
 pub fn complex_of(u: impl UnitHandleKey, sim_world: &ee_sim::World) -> P {
     complex_of_in(u, sim_world)
 }
@@ -338,14 +311,14 @@ pub fn complex_of(u: impl UnitHandleKey, sim_world: &ee_sim::World) -> P {
 pub(crate) enum UnitKey {
     FirstPlaced,
     Id(ee_sim::ids::UnitId),
-    Handle(P),
+    Handle(Option<UnitHandle>),
     Active(u32),
-    PlayerBucket { player: P, id: u32 },
+    PlayerBucket { player: Option<PlayerHandle>, id: u32 },
 }
 
 impl UnitKey {
     pub(crate) fn of(unit: impl UnitHandleKey) -> Self {
-        Self::Handle(UnitHandle::opt_raw(unit.key()))
+        Self::Handle(unit.key())
     }
 
     /// Network messages follow RTSWorld::GetUnit through the player slot
@@ -356,18 +329,16 @@ impl UnitKey {
         if slot >= roster.mNumPlayers {
             return None;
         }
-        Some(Self::PlayerBucket { player: *roster.mPlayers.get(slot as usize)? as P, id })
+        Some(Self::PlayerBucket { player: PlayerHandle::from_raw(*roster.mPlayers.get(slot as usize)?), id })
     }
 
     pub(crate) fn resolve(self, world: &ee_sim::World) -> Option<&Unit> {
         match self {
             Self::FirstPlaced => world.units().first_placed(),
             Self::Id(id) => world.units().get(id),
-            Self::Handle(handle) => world.units().get_by_handle(handle as u64),
+            Self::Handle(handle) => world.units().get_by_handle(handle),
             Self::Active(id) => ee_sim::units::ffi::resolve_unit_in(world, id),
-            Self::PlayerBucket { player, id } => {
-                ee_sim::units::player_units::player_unit_in(world, ee_sim::ids::PlayerHandle::from_raw(player)?, id)
-            }
+            Self::PlayerBucket { player, id } => ee_sim::units::player_units::player_unit_in(world, player?, id),
         }
     }
 }
@@ -380,9 +351,6 @@ pub(crate) fn read_unit_in<R>(
     read: impl FnOnce(&ee_sim::World, &Unit) -> Option<R>,
     sim_world: &ee_sim::World,
 ) -> Option<R> {
-    if matches!(key, UnitKey::Handle(0)) {
-        return None;
-    }
     key.resolve(sim_world).and_then(|unit| read(sim_world, unit))
 }
 
@@ -435,11 +403,11 @@ pub fn unit_player(u: impl UnitHandleKey, sim_world: &ee_sim::World) -> P {
 
 /// Preserve staged player handles while reading the class of the same unit.
 #[cfg(not(test))]
-pub(crate) fn owner_and_type(u: P, sim_world: &ee_sim::World) -> Option<(P, u32)> {
+pub(crate) fn owner_and_type(u: UnitHandle, sim_world: &ee_sim::World) -> Option<(Option<PlayerHandle>, u32)> {
     read_unit_in(
-        UnitKey::Handle(u),
+        UnitKey::of(u),
         |world, unit| {
-            let owner = unit.rts.mPlayer.map_or(0, |id| world.player_handle(id) as P);
+            let owner = unit.rts.mPlayer.and_then(|id| world.player_key(id));
             Some((owner, world.class(unit.unit.mUnitClass?)?.fields.mUnitType))
         },
         sim_world,
@@ -473,25 +441,9 @@ pub(crate) fn class_of(u: impl UnitHandleKey, sim_world: &ee_sim::World) -> Opti
     try_with_unit_class_in(u, |class| class.as_handle(), sim_world)
 }
 
-/// `u->mUnitClass` in `owner` as a transitional handle (`0` when `None` or absent).
-#[track_caller]
-pub fn unit_class_in(u: P, sim_world: &ee_sim::World) -> P {
-    try_with_unit_class_in(u, |class| class.as_handle().raw(), sim_world).unwrap_or(0)
-}
-
-/// `u->mUnitClass` as a transitional handle (`0` when `None` or absent).
-pub fn unit_class(u: P, sim_world: &ee_sim::World) -> P {
-    unit_class_in(u, sim_world)
-}
-
-/// `u->mTile` as a transitional handle (`0` when `None` or absent).
-pub fn unit_tile(u: P, sim_world: &ee_sim::World) -> P {
-    read_unit_in(
-        UnitKey::Handle(u),
-        |world, unit| world.map()?.tile_at_pos(unit.rts.mTile?).map(|tile| tile.as_handle() as P),
-        sim_world,
-    )
-    .unwrap_or(0)
+/// [`class_of`] as a number, for the callers that other lanes are changing.
+pub fn unit_class(u: impl UnitHandleKey, sim_world: &ee_sim::World) -> P {
+    UnitClassHandle::opt_raw(class_of(u, sim_world))
 }
 
 /// Snapshot the complex part's transform in `owner` for placement and aiming.
@@ -508,32 +460,19 @@ pub(crate) fn complex_location_in(
     .expect("live complex unit")
 }
 
-/// `unit->mComplexUnit->mUnitClass` resolved via the `Units` arena.
-pub fn unit_complex_class(unit: P, sim_world: &ee_sim::World) -> P {
-    read_unit_in(
-        UnitKey::Handle(unit),
-        |world, unit| {
-            let complex = world.units().get(unit.unit.mComplexUnit?)?;
-            Some(world.class(complex.unit.mUnitClass?)?.as_handle().raw())
-        },
-        sim_world,
-    )
-    .unwrap_or(0)
+/// The first unit of the player's list.
+pub(crate) fn first_unit(player: impl PlayerKey, sim_world: &ee_sim::World) -> Option<UnitHandle> {
+    try_with_player(player, |player| player.objects.mFirstUnit, sim_world).flatten()
 }
 
-/// `static_cast<EEUnit*>(unit->mNext)`: the owner's next unit (0 at the end).
-pub fn unit_next(u: P, sim_world: &ee_sim::World) -> P {
-    read_unit_in(
-        UnitKey::Handle(u),
-        |world, unit| world.units().key_of(unit.rts.mNext?).map(UnitHandle::raw),
-        sim_world,
-    )
-    .unwrap_or(0)
+/// The unit after `u` in its owner's list.
+pub(crate) fn next_unit(u: impl UnitHandleKey, sim_world: &ee_sim::World) -> Option<UnitHandle> {
+    read_unit_in(UnitKey::of(u), |world, unit| world.units().key_of(unit.rts.mNext?), sim_world)
 }
 
 /// The following unit in the world's x-sorted chain.
-pub fn unit_tile_next(u: P, sim_world: &ee_sim::World) -> P {
-    UnitHandle::opt_raw(try_with_unit_in(u, |unit| unit.tile_node.and_then(|link| link.next), sim_world).flatten())
+pub(crate) fn next_placed(u: impl UnitHandleKey, sim_world: &ee_sim::World) -> Option<UnitHandle> {
+    try_with_unit_in(u, |unit| unit.tile_node.and_then(|link| link.next), sim_world).flatten()
 }
 
 /// `player->IsHuman()` (its kind tag)
@@ -669,7 +608,7 @@ mod tests {
         assert_ne!(next, id);
         assert!(try_with_unit_in(handle as P, |_| (), &world).is_none());
         assert!(read_unit_in(UnitKey::Id(id), |_, _| Some(()), &world).is_none());
-        assert_eq!(arena_unit_id_in(next_handle, &world), Some(next));
+        assert_eq!(arena_unit_id(next_handle, &world), Some(next));
         drop(removed);
     }
 
@@ -777,7 +716,7 @@ mod tests {
         );
         assert_eq!(
             second.inspect(std::panic::Location::caller(), |world| read_unit_in(
-                UnitKey::Handle(first_src),
+                UnitKey::of(first_src),
                 |_, u| Some(u.unit.mHitPoints),
                 world
             )),
@@ -838,20 +777,23 @@ mod tests {
             (101, 25)
         );
         assert_eq!(
-            first.inspect(std::panic::Location::caller(), |world| arena_unit_id_in(first_src as u64, world)),
+            first.inspect(std::panic::Location::caller(), |world| arena_unit_id(first_src, world)),
             Some(first_src_id)
         );
+        assert_eq!(second.inspect(std::panic::Location::caller(), |world| arena_unit_id(first_src, world)), None);
         assert_eq!(
-            second.inspect(std::panic::Location::caller(), |world| arena_unit_id_in(first_src as u64, world)),
-            None
-        );
-        assert_eq!(
-            second.inspect(std::panic::Location::caller(), |world| arena_unit_id_in(second_src as u64, world)),
+            second.inspect(std::panic::Location::caller(), |world| arena_unit_id(second_src, world)),
             Some(second_src_id)
         );
-        assert_eq!(first.inspect(std::panic::Location::caller(), |world| complex_of_in(first_src, world)), first_cx);
-        assert_eq!(second.inspect(std::panic::Location::caller(), |world| complex_of_in(second_src, world)), second_cx);
-        assert_eq!(second.inspect(std::panic::Location::caller(), |world| complex_of_in(first_src, world)), 0);
+        assert_eq!(
+            first.inspect(std::panic::Location::caller(), |world| complex_unit(first_src, world)),
+            UnitHandle::from_raw(first_cx)
+        );
+        assert_eq!(
+            second.inspect(std::panic::Location::caller(), |world| complex_unit(second_src, world)),
+            UnitHandle::from_raw(second_cx)
+        );
+        assert_eq!(second.inspect(std::panic::Location::caller(), |world| complex_unit(first_src, world)), None);
         assert_eq!(
             first.inspect(std::panic::Location::caller(), |world| unit_handle_opt_in(Some(first_src_id), world)),
             first_src
@@ -912,7 +854,7 @@ mod tests {
         assert_eq!(applied, Some(second_cx));
         assert_eq!(
             first.inspect(std::panic::Location::caller(), |world| read_unit_in(
-                UnitKey::Handle(first_cx),
+                UnitKey::of(first_cx),
                 |_, u| Some((u.complex.mPower, u.complex.mCloaked)),
                 world
             )),

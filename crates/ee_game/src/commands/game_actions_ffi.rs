@@ -114,10 +114,6 @@ fn with_technology<R>(
     Some(read(world.tech().node_data(node).expect("a loaded tech node's data")))
 }
 
-fn handle(unit: u64) -> Option<UnitHandle> {
-    UnitHandle::from_u64(unit)
-}
-
 impl SelectHost for CommandContext<'_> {
     fn record(&mut self, kind: EEMessageID, values: &[ActionValue]) -> MessageRef {
         let message = crate::gamecpp::mrecord::action_record(kind as u32, values);
@@ -149,14 +145,13 @@ impl SelectHost for CommandContext<'_> {
         [position.x, position.y]
     }
     fn pick(&mut self, at: [f32; 2], prefer_resources: bool, world: &mut World) -> Option<UnitHandle> {
-        let picked = crate::gamecpp::picker::pick_default_at(self.owner?, at, prefer_resources.into(), true, world);
-        UnitHandle::from_raw(picked)
+        crate::gamecpp::picker::pick_default_at(self.owner?, at, prefer_resources.into(), true, world)
     }
     fn reference(&mut self, unit: UnitHandle, world: &mut World) {
-        crate::gamecpp::unit_reference(self.action_owner(), unit.raw(), world);
+        crate::gamecpp::unit_reference(self.action_owner(), unit, world);
     }
     fn release(&mut self, unit: UnitHandle, world: &mut World) {
-        crate::gamecpp::unit_dereference(self.action_owner(), unit.raw(), world);
+        crate::gamecpp::unit_dereference(self.action_owner(), unit, world);
     }
     fn unit_id(&mut self, unit: UnitHandle, world: &World) -> u32 {
         unit_view(unit, world).map_or(0, |unit| unit.id())
@@ -247,11 +242,11 @@ impl OrderHost for CommandContext<'_> {
         world.units().get_by_handle(first).map_or(0, |unit| unit.rts.mUnitID)
     }
     fn first_selected(&mut self, world: &World) -> Option<UnitHandle> {
-        handle(crate::gamecpp::utilities::first_selected_unit(self.owner?, world)?)
+        crate::gamecpp::utilities::first_selected_unit(self.owner?, world)
     }
 
     fn world_unit(&mut self, id: i32, world: &World) -> Option<UnitHandle> {
-        UnitHandle::from_raw(map::world_unit(id.into(), world))
+        map::unit_by_id(id as u32, world)
     }
     fn unit_player(&mut self, unit: UnitHandle, world: &World) -> Option<PlayerHandle> {
         PlayerHandle::from_u64(unit_view(unit, world)?.player()?.handle())
@@ -461,7 +456,6 @@ impl CalamityHost for CommandContext<'_> {
                 &owned_session
             }
         };
-        let unit = UnitHandle::opt_raw(unit);
         crate::gamecpp::utilities::order_at_cursor(owner, session, &Ge2DPoint { x, y }, unit, world);
     }
     fn can_cast(&mut self, class: Option<NonZeroUsize>, cast: &CastAt, world: &World) -> i32 {
@@ -500,7 +494,7 @@ impl ViewHost for CommandContext<'_> {
                         FollowStep::SetZoom(zoom) => self.action_camera(world).set_zoom(zoom, world),
                         FollowStep::SetMode(mode) => self.action_camera(world).set_mode(mode, world),
                         FollowStep::Focus(unit) => {
-                            let target = records::complex_of(unit.raw(), world);
+                            let target = records::complex_unit(unit, world);
                             self.action_camera(world).focus_unit(target, world);
                         }
                         FollowStep::MarkChanged => self.action_camera(world).set_changed(),
@@ -902,8 +896,8 @@ impl EditorHost for CommandContext<'_> {
     }
     fn improve(&mut self, unit: UnitHandle, improvement: i32, lower: bool, world: &mut World) {
         use crate::editor::editor_unit_ffi::{send_unit_event, UnitEvent};
-        let (player, unit_type) = records::owner_and_type(unit.raw(), world).expect("live unit class");
-        if let Some(refs) = ee_sim::units::player::refs_of(self.action_owner(), PlayerHandle::from_u64(player as u64)) {
+        let (player, unit_type) = records::owner_and_type(unit, world).expect("live unit class");
+        if let Some(refs) = ee_sim::units::player::refs_of(self.action_owner(), player) {
             refs.apply_improvement(unit_type as i32, improvement, lower, world);
         }
         let tab = editor_form_ffi::current_tab(EditorPage::Units);

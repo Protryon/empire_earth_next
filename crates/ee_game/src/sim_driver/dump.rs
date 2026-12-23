@@ -6,7 +6,7 @@
 
 use super::sim_ops::{h, hdd, EeSimDriverSim as O};
 use crate::gamecpp as gc;
-use ee_sim::ids::PlayerHandle;
+use ee_sim::ids::{PlayerHandle, UnitHandle};
 
 /// The out-of-synch checksum's parts read for the per-CT line: unit hit points and tiles (1), positions, heights,
 /// commands and update counts (2), calamities (0x10), air traffic (0x40), the continent manager's checksum (0x100).
@@ -365,7 +365,7 @@ pub fn dump_state(owner: &crate::sim_world::WorldCell, path: &str, sim_world: &m
     let mut u = h(O::DmWorldFirstUnit, 0, &[], sim_world) as usize;
     while u != 0 {
         dump_unit(&mut o, owner, u, sim_world);
-        u = crate::gamecpp::records::unit_tile_next(u, sim_world);
+        u = UnitHandle::opt_raw(crate::gamecpp::records::next_placed(u, sim_world));
     }
     o.push(&casts);
     dump_regions(&mut o, owner, sim_world);
@@ -452,8 +452,7 @@ const RESOURCE_FOOD: usize = 2;
 
 /// `(long)unit->mUnitClass->mUnitType`
 pub(super) fn unit_type_raw(u: usize, sim_world: &ee_sim::World) -> i64 {
-    crate::gamecpp::records::with_class(gc::records::unit_class(u, sim_world), |rec| rec.fields.mUnitType, sim_world)
-        as i64
+    gc::records::try_with_unit_class_in(u, |rec| rec.fields.mUnitType, sim_world).expect("live unit class") as i64
 }
 
 /// Resolve contacts in prepend order under the same arena borrow as the other unit references.
@@ -477,17 +476,17 @@ fn dump_unit(o: &mut Out, owner: &crate::sim_world::WorldCell, u: usize, sim_wor
         ld(crate::gamecpp::records::with_unit(u, |rec| rec.rts.mTileY, sim_world) as i64)
     );
     let c = gc::complex_cast(u, sim_world);
-    let x = crate::gamecpp::records::complex_of_in(c, sim_world);
-    if x == 0 {
+    let Some(cx) = crate::gamecpp::records::complex_unit(c, sim_world) else {
         s.push_str("\n  rawu ");
         s.push_str(&gc::records::with_unit_in(u, |unit| unit_hex(unit, false), sim_world));
         s.push('\n');
         o.push(&s);
         return;
-    }
+    };
+    let x = cx.raw();
     let [tile_sum, physics_sum] = {
         let world = &*sim_world;
-        ee_sim::units::cu_life::tile_physics_parts(world, ee_sim::ids::UnitHandle::from_u64(c as u64))
+        ee_sim::units::cu_life::tile_physics_parts(world, c)
     };
     let r = crate::gamecpp::records::with_unit(x, |rec| rec.complex.clone(), sim_world);
     let waypoints = h(O::DmCxWpCount, x, &[], sim_world);
@@ -533,7 +532,7 @@ fn dump_unit(o: &mut Out, owner: &crate::sim_world::WorldCell, u: usize, sim_wor
     }
     let queues = ld(h(O::DmCxQueues, x, &[], sim_world));
     (|world: &ee_sim::World| {
-        let Some(unit) = world.units().get_by_handle(x as u64) else { return };
+        let Some(unit) = world.units().get_by_handle(cx) else { return };
         for q in 0..unit.goal_queue_count() {
             let Some(queue) = unit.owned_goal_queue(q) else { continue };
             for &goal in &queue.goals {
@@ -553,7 +552,7 @@ fn dump_unit(o: &mut Out, owner: &crate::sim_world::WorldCell, u: usize, sim_wor
     let ae = h(O::DmCxAeCount, x, &[], sim_world);
     let affecting = h(O::DmCxAffectingCount, x, &[], sim_world);
     let [attacker, unit_owner, holder] = gc::records::read_unit_in(
-        gc::records::UnitKey::Handle(x),
+        gc::records::UnitKey::of(cx),
         |world, unit| {
             let units = world.units();
             append_contacts(&mut s, units, unit);

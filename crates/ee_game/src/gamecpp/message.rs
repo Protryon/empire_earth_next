@@ -384,8 +384,8 @@ pub(super) fn apply_selection(
         super::records::with_main_form(|f| {
             f.mIsCursorLocked = false;
         });
-        let unit = with_selected_members(pl, |members| members.first().map_or(0, |unit| unit.raw()), sim_world);
-        if unit != 0 {
+        let unit = with_selected_members(pl, |members| members.first().copied(), sim_world);
+        if let Some(unit) = unit {
             if center_camera {
                 let location = crate::gamecpp::gameops_direct::unit_position(unit, sim_world);
                 let mut camera = super::camera_io::CameraIoHost::new(sim_world, owner, &owner.camera);
@@ -396,8 +396,7 @@ pub(super) fn apply_selection(
             // The UI and camera callbacks may have changed the selection.
             ({
                 let world = &mut *sim_world;
-                ee_sim::units::upgrade_media::GroupCue::SavedSelection(ee_sim::ids::UnitHandle::from_u64(unit as u64))
-                    .queue_in(world, pl)
+                ee_sim::units::upgrade_media::GroupCue::SavedSelection(Some(unit)).queue_in(world, pl)
             });
         }
     }

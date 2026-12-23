@@ -127,7 +127,7 @@ pub(crate) fn set_ai_flag(player: PlayerId, flag: usize, on: bool, sim_world: &m
 
 pub(crate) fn owner_id(handle: usize, sim_world: &ee_sim::World) -> i32 {
     crate::hud::hud_views::unit_owner(
-        crate::gamecpp::records::UnitKey::Handle(handle),
+        crate::gamecpp::records::UnitKey::of(handle),
         |_, _, player| Some(player.id() as i32),
         sim_world,
     )

@@ -431,7 +431,7 @@ pub fn sc_dsu_clear() {
 }
 
 pub fn sc_dsu_unit_clear() {
-    slots::keep(|k| k.debug_unit = 0)
+    slots::keep(|k| k.debug_unit = None)
 }
 
 pub fn sc_dsu_has_sound() -> bool {
@@ -448,11 +448,6 @@ pub fn current_player(sim_world: &ee_sim::World) -> usize {
 /// `gWorld.GetCurrentPlayer()->GetSelectedGroup()->GetFormation()->GetType()`.
 pub fn mg_formation_type(sim_world: &ee_sim::World) -> i64 {
     i64::from(ee_sim::units::group_obj::selected_formation_type(sim_world))
-}
-
-/// `gWorld.GetUnit(id)`.
-pub fn world_unit(id: u64, sim_world: &ee_sim::World) -> usize {
-    crate::rts::world::g_world_unit(id as u32, sim_world)
 }
 
 /// `gGamePreferences.GetSettings().mWindowMode`.
@@ -589,8 +584,8 @@ pub fn gv_rasterizer_is_current(index: u32) -> bool {
 /// `first_selected_unit(&EEScratch<EEComplexUnit*>(kScratchDsuUnit))`.
 pub fn sc_dsu_first_selected(sim_world: &ee_sim::World) -> bool {
     let unit = crate::gamecpp::utilities::first_selected_unit(records::user_interface().owner, sim_world);
-    if let Some(unit) = unit {
-        slots::keep(|k| k.debug_unit = unit as usize);
+    if unit.is_some() {
+        slots::keep(|k| k.debug_unit = unit);
     }
     unit.is_some()
 }
@@ -1342,11 +1337,8 @@ pub fn sc_dsu_has_complex(sim_world: &ee_sim::World) -> bool {
 /// `dsu->mComplexUnit->mUnitClass`'s links record.
 fn dsu_class(sim_world: &ee_sim::World) -> ee_sim::world::unit_class_fields::EeUnitsUnitClassLinks {
     let unit = slots::kept().debug_unit;
-    crate::gamecpp::records::with_class(
-        crate::gamecpp::records::unit_complex_class(unit, sim_world),
-        |c| c.links,
-        sim_world,
-    )
+    let complex = records::complex_unit(unit, sim_world);
+    records::try_with_unit_class_in(complex, |class| class.links, sim_world).expect("live unit class")
 }
 
 /// `EEScratch<EESoundObject*>(kScratchDebugSound) = sound`.

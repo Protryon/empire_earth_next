@@ -1208,7 +1208,7 @@ enum Part {
 impl Part {
     fn anchor(self) -> UnitKey {
         match self {
-            Self::Outer(unit) => UnitKey::Handle(unit),
+            Self::Outer(unit) => UnitKey::of(unit),
             Self::After(id) => UnitKey::Id(id),
         }
     }
@@ -1338,7 +1338,7 @@ pub fn fill_render_lists(
     info.picked_unit = if !free_camera {
         let at = pointer_position();
         let unit = super::picker::pick_default_at(owner, [at.x, at.y], 1, false, sim_world);
-        UnitHandle::from_raw(unit).filter(|_| super::records::with_unit_in(unit, |u| u.unit.mHitPoints, sim_world) > 0)
+        unit.filter(|_| super::records::with_unit_in(unit, |u| u.unit.mHitPoints, sim_world) > 0)
     } else {
         None
     };
@@ -1353,7 +1353,7 @@ pub fn fill_render_lists(
                 continue;
             }
             for first in super::map::tile_units(tile, sim_world) {
-                let mut part = Part::Outer(first);
+                let mut part = Part::Outer(first.raw());
                 while let Some(candidate) =
                     drawn_unit(&lists, owner, part, tile, &mut drawn, player, info.scene.camera_yaw, sim_world)
                 {

@@ -1405,7 +1405,7 @@ pub(crate) fn cur_t_tile_height(ctx: &CursorRead, sim_world: &ee_sim::World) -> 
     ctx.owner
         .and_then(|_owner| {
             read_unit_in(
-                UnitKey::Handle(ctx.target_handle(sim_world)),
+                UnitKey::of(ctx.target_handle(sim_world)),
                 |world, unit| Some(world.map()?.tile_at_pos(unit.rts.mTile?)?.height()),
                 sim_world,
             )

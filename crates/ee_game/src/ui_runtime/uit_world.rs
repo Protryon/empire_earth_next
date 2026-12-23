@@ -3,7 +3,6 @@
 //! and the exports that take one of them. Each is the shim's statement; the logic over
 //! [`Cpp`](crate::ui_host::game_cpp::Cpp) is unchanged.
 
-use crate::editor::es_direct;
 use crate::gamecpp::records;
 use ee_sim::ids::{PlayerHandle, UnitHandle};
 
@@ -28,7 +27,7 @@ pub(crate) fn selected_first_unit(sim_world: &ee_sim::World) -> Option<UnitHandl
     selected(|members| members.first().copied(), sim_world)
 }
 pub(crate) fn mg_world_unit(id: u32, sim_world: &ee_sim::World) -> Option<UnitHandle> {
-    UnitHandle::from_raw(es_direct::world_unit(id as u64, sim_world))
+    crate::gamecpp::map::unit_by_id(id, sim_world)
 }
 /// `gWorld.mPlayers[player] == NULL || gWorld.mPlayers[player] == gWorld.GetCurrentPlayer()`.
 pub(crate) fn uh_player_skipped(player: i32, sim_world: &ee_sim::World) -> bool {

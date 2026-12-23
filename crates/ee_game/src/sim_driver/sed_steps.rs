@@ -299,11 +299,9 @@ pub fn unit_ref(owner: &'static crate::sim_world::WorldCell, word: &str, sim_wor
     let tile = crate::gamecpp::map::map_tile(crate::gamecpp::map::map_in(sim_world), tx as i64, ty as i64, sim_world);
     let mut id: u32 = 0xffff_ffff;
     for u in gc::map::tile_units(tile, sim_world) {
-        if u != 0 {
-            let p = h(owner, O::NodeUnitPlayer, u, &[], sim_world) as usize;
-            if p != 0 && gc::player_id(p, sim_world) != 0 {
-                id = gc::unit_id(u, sim_world) as u32;
-            }
+        let p = h(owner, O::NodeUnitPlayer, u.raw(), &[], sim_world) as usize;
+        if p != 0 && gc::player_id(p, sim_world) != 0 {
+            id = gc::unit_id(u, sim_world) as u32;
         }
     }
     id
@@ -654,20 +652,16 @@ fn with_command(
             ee_sim::app::active::flush_world(target().0, sim_world);
             for i in 0..gc::map::num_players(sim_world) {
                 let Some(p) = crate::gamecpp::records::player_in(sim_world, i as usize) else { continue };
-                let mut u = crate::gamecpp::records::with_player(
-                    p,
-                    |p| ee_sim::ids::UnitHandle::opt_raw(p.objects.mFirstUnit),
-                    sim_world,
-                );
-                while u != 0 {
+                let mut next = crate::gamecpp::records::first_unit(p, sim_world);
+                while let Some(u) = next {
                     out.push(format!(
                         "  unit {} type={} player={i} tile={},{}",
                         gc::unit_id(u, sim_world) as u32,
-                        super::dump::unit_type_raw(u, sim_world) as i32,
+                        super::dump::unit_type_raw(u.raw(), sim_world) as i32,
                         (crate::gamecpp::records::with_unit(u, |rec| rec.rts.mTileX, sim_world) as i64) as i32,
                         (crate::gamecpp::records::with_unit(u, |rec| rec.rts.mTileY, sim_world) as i64) as i32
                     ));
-                    u = crate::gamecpp::records::unit_next(u, sim_world);
+                    next = crate::gamecpp::records::next_unit(u, sim_world);
                 }
             }
         }),

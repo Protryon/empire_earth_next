@@ -14,7 +14,7 @@ use ee_base::math::types::{Ge2DPoint, Ge3DLine, Ge3DPoint, GeVector};
 use ee_base::math::um;
 use ee_render::renderer::terrain_state::{TerrainRender, TerrainTextureSet, TextureSetId};
 use ee_sim::app::map::{self as app_map, tile_count, EeAppMapDims, MapHost, Terrain};
-use ee_sim::ids::{PlayerHandle, PlayerKey};
+use ee_sim::ids::{PlayerHandle, PlayerKey, UnitHandle};
 use ee_sim::terrain::TerrainField;
 use ee_sim::world::map_fields::{EeUnitsMapFields, EeUnitsRtsMapFields};
 
@@ -99,7 +99,12 @@ pub(crate) fn rts_create(
     );
 }
 
-/// `gWorld.GetUnit(id)` (0: none).
+/// The unit the world knows by its saved id.
+pub(crate) fn unit_by_id(id: u32, sim_world: &ee_sim::World) -> Option<UnitHandle> {
+    UnitHandle::from_raw(crate::rts::world::g_world_unit(id, sim_world))
+}
+
+/// [`unit_by_id`] as a number, for the callers that other lanes are changing.
 pub(crate) fn world_unit(id: i64, sim_world: &ee_sim::World) -> P {
     crate::rts::world::g_world_unit(id as u32, sim_world) as P
 }
@@ -129,9 +134,9 @@ pub(crate) fn tile_visibility(t: P, player: usize, sim_world: &ee_sim::World) ->
 }
 
 /// Snapshot before processing a unit, which can itself update the tile list.
-pub(crate) fn tile_units(tile: P, sim_world: &ee_sim::World) -> impl Iterator<Item = P> {
+pub(crate) fn tile_units(tile: P, sim_world: &ee_sim::World) -> impl Iterator<Item = UnitHandle> {
     let handles = if tile == 0 { Vec::new() } else { with_tile(tile, |tile| tile.unit_snapshot(), sim_world) };
-    handles.into_iter().map(|unit| unit.raw() as P)
+    handles.into_iter()
 }
 
 /// `tile->mTerrainType`.

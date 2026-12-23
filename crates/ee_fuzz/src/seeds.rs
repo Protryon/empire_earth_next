@@ -497,12 +497,12 @@ pub fn match_archive() -> Vec<Vec<u8>> {
     unit.rts.mUnitID = SavedUnitId::from_parts(me, 1).raw();
     unit.rts.mPlayer = Some(me);
     unit.unit.mHitPoints = 50;
-    let (_, handle) = world.units_mut().insert(unit, false);
+    let (_, handle) = world.units_mut().insert_unit(unit, false);
     let player = world.player_mut(me).expect("the seat's player");
     player.rts.mUnitCount = 1;
-    player.objects.mFirstUnit = ee_sim::ids::UnitHandle::from_u64(handle);
+    player.objects.mFirstUnit = Some(handle);
     player.objects.mLastUnit = player.objects.mFirstUnit;
-    player.buckets[1].first = ee_sim::ids::UnitHandle::from_u64(handle);
+    player.buckets[1].first = Some(handle);
     player.buckets[1].count = 1;
     world.set_standalone_rate(4, 1.);
     world.restore_gameplay_seed(741);

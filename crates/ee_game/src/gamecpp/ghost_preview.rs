@@ -100,13 +100,7 @@ impl GhostHost for Preview<'_> {
     }
 
     fn pick(&self, sim_world: &mut ee_sim::World) -> Option<UnitHandle> {
-        UnitHandle::from_raw(super::picker::pick_default_at(
-            self.owner,
-            [self.screen.x, self.screen.y],
-            0,
-            true,
-            sim_world,
-        ))
+        super::picker::pick_default_at(self.owner, [self.screen.x, self.screen.y], 0, true, sim_world)
     }
 
     fn cursor_tile(&self, sim_world: &ee_sim::World) -> [i32; 2] {

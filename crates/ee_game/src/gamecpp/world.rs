@@ -26,7 +26,7 @@ use ee_base::math::{
     transform::RotationOrder,
     types::{GeTransformation, GeVector},
 };
-use ee_sim::ids::{CalamityHelperHandle, PlayerHandle, UnitHandle};
+use ee_sim::ids::{CalamityHelperHandle, PlayerHandle};
 use ee_sim::tech::calamity_helper::CalamityHelper;
 use ee_sim::units::player_body as pb;
 
@@ -105,10 +105,6 @@ fn map_players(m: P, sim_world: &ee_sim::World) -> i64 {
     super::map::rts(m, sim_world).mU19561C as i64
 }
 
-fn tile_next(u: P, sim_world: &ee_sim::World) -> P {
-    crate::gamecpp::records::unit_tile_next(u, sim_world)
-}
-
 /// The RTS world's and player's members (rts world.rs, units.rs; the tests run no host).
 #[cfg(not(test))]
 mod rts {
@@ -162,16 +158,16 @@ fn progress(step: usize) {
 /// The queued placements' units dereferenced and the queue emptied.
 fn drop_queued(owner: &dyn ee_sim::world::game_hooks::GameWorld, sim_world: &mut ee_sim::World) {
     for (u, _) in ee_sim::units::placement::take_queued(sim_world) {
-        super::unit_dereference(owner, u.raw(), sim_world);
+        super::unit_dereference(owner, u, sim_world);
     }
 }
 
 /// Give the player's units their models.
 fn install_unit_models(owner: &crate::sim_world::WorldCell, player: PlayerHandle, sim_world: &mut ee_sim::World) {
-    let mut unit = super::records::with_player(player, |p| UnitHandle::opt_raw(p.objects.mFirstUnit), sim_world);
-    while let Some(handle) = UnitHandle::from_raw(unit) {
-        ee_sim::units::unit_calls::game::restore_model(owner, handle, sim_world);
-        unit = crate::gamecpp::records::unit_next(unit, sim_world);
+    let mut next = super::records::with_player(player, |p| p.objects.mFirstUnit, sim_world);
+    while let Some(unit) = next {
+        ee_sim::units::unit_calls::game::restore_model(owner, unit, sim_world);
+        next = super::records::next_unit(unit, sim_world);
     }
 }
 
@@ -324,15 +320,10 @@ fn world_clear(owner: &crate::sim_world::WorldCell, w: P, sim_world: &mut ee_sim
 
 /// EEWorld::RestartUnits (`on`) and RefreshUnits: every unit's sight on (off), the local player's terrain refreshed.
 pub fn sight_all(owner: &crate::sim_world::WorldCell, on: bool, sim_world: &mut ee_sim::World) {
-    let mut u = super::records::read_unit_in(
-        super::records::UnitKey::FirstPlaced,
-        |_, unit| Some(unit.as_handle() as P),
-        sim_world,
-    )
-    .unwrap_or_default();
-    while let Some(unit) = UnitHandle::from_raw(u) {
+    let mut next = super::records::read_unit_in(super::records::UnitKey::FirstPlaced, |_, unit| unit.key(), sim_world);
+    while let Some(unit) = next {
         ee_sim::units::unit_calls::game::sight_here_in(owner, unit, on, sim_world);
-        u = tile_next(u, sim_world);
+        next = super::records::next_placed(unit, sim_world);
     }
     if let Some(player) = super::records::current_player_in(sim_world) {
         pb::refresh_terrain_visibility(sim_world, player);
@@ -1392,7 +1383,7 @@ mod tests {
             for pair in units.windows(2) {
                 world.units_mut().get_mut(pair[0].0).unwrap().rts.mNext = Some(pair[1].0);
             }
-            world.player_mut(seat).unwrap().objects.mFirstUnit = UnitHandle::from_u64(units[0].1);
+            world.player_mut(seat).unwrap().objects.mFirstUnit = ee_sim::ids::UnitHandle::from_u64(units[0].1);
 
             let start = world.player_key(seat).unwrap();
             install_unit_models(owner, start, world);
