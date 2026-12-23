@@ -7,6 +7,7 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import arrivals
+from army_prices import resources
 import game_log
 import metal_crews
 import sim_oracle
@@ -80,7 +81,20 @@ def stock(records):
         yield dict(ms=ms, **d)
 
 
-MODES = {"sight": ("push.sight", sight), "weapons": ("push.weapon", weapons),
+def prices(records):
+    """Check stock and reserve arithmetic without assuming a training order."""
+    for ms, d in records:
+        cost, stock, reserve = (resources(d[k]) for k in ("price", "stock", "reserve"))
+        share, idle, shops = (int(d[k]) for k in ("share", "idle", "shops"))
+        if not 0 <= share <= 1000 or not 0 <= idle <= shops or not any(cost):
+            raise ValueError(f"inconsistent siege offer at {ms}")
+        enough = all(money >= pay for money, pay in zip(stock, cost))
+        safe = all(pay == 0 or money - pay >= need * share // 1000
+                   for money, pay, need in zip(stock, cost, reserve))
+        yield dict(ms=ms, **d, enough=int(enough), preserves=int(safe))
+
+
+MODES = {"sight": ("push.sight", sight), "weapons": ("push.weapon", weapons), "prices": ("siege.price", prices),
          "edge": ("push.edge", edge), "stock": ("siege.stock", stock)}
 
 

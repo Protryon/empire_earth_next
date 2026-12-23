@@ -1,5 +1,16 @@
 # Classic AI campaign
 
+## Assaults on exposed towers
+
+[Pricing only the nearest tower and its covering defenses](CLASSIC_TOWER_ASSAULTS.md)
+turned a timeout into a win on 1046. Across four extended games it
+cost 118 extra soldiers. With the newer Classic, a previous win on
+1073 became a timeout. Earlier withdrawal also lost the win on 1046.
+We kept all three experiments off. In a separate test, giving siege
+weapons individual firing positions helped one Catapult finish four
+towers 23 seconds sooner. Only two of ten parties had a ranged siege
+weapon with them.
+
 ## Estimating enemy strength
 
 Classic now [uses the visible enemy's attack](CLASSIC_VISIBLE_WEAPONS.md)

@@ -744,3 +744,14 @@ sightfight - army@47154a0c78 +
 sightboth sightfight +
 sightunitwatch enemywatch +
 seenguard steelguard +sightfight +sightboth
+fronttowerwatch - army@47154a0c78 +
+frontsolo - army@47154a0c78 +
+frontstrong frontsolo +
+frontshopwatch fronttowerwatch +
+frontbillwatch fronttowerwatch +
+frontgun - army@47154a0c78 +
+frontwary frontstrong +
+guardfront steelguard +frontsolo +frontstrong
+pushgunwatch - army@47154a0c78 +
+pushguns pushgunwatch +
+bladeguns steelguard +pushgunwatch +pushguns
