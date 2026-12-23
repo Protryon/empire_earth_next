@@ -192,7 +192,7 @@ fn a_hot_key_makes_an_event_for_each_code() {
     run(&mut f, |h, _| h.add_hot_key(&key));
     assert_eq!(
         f.calls(),
-        "screen_event_new(Screen(3))\nscreen_event_new(Camera(Rotate))\nmf_add_hot_key(form, 1, 2, 3, 4, \
+        "screen_event_new(Screen(Numbered(3)))\nscreen_event_new(Camera(Rotate))\nmf_add_hot_key(form, 1, 2, 3, 4, \
          [None, Some(Numbered(50)), Some(Numbered(51)), None], 0, true)"
     );
 }
