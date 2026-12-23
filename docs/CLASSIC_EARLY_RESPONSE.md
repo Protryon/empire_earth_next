@@ -8,7 +8,8 @@ It ended with 107 workers and 30 soldiers, up from 48 and
 three. The other army grew too. In 16 new Low games this
 response gained a win, but Classic sent fewer raids, lost
 ten more citizens and deposited 1.8% less. This is an
-experiment. The decision has to work in either seat.
+experiment. [The other seat and smaller response
+groups](CLASSIC_RESPONSE_CREWS.md) give a different picture.
 
 ## What releases the defenders
 

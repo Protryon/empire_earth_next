@@ -1913,7 +1913,7 @@ mod tests {
             body(
                 GoalAction::Evaluate,
                 g,
-                GoalArgs::Event(Some(W), TRIGGER_STORAGE_FOUND as i64),
+                GoalArgs::Event(Some(W), TRIGGER_STORAGE_FOUND),
                 &mut io,
                 &mut w,
                 sim_world

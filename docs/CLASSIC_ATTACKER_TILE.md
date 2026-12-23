@@ -67,8 +67,8 @@ files matched too. The uninterrupted controls with the
 old scripts and the [new crew rule](CLASSIC_HOME_ORDERS.md)
 produced identical traces of 8,369 checks. The loader
 restores the original tree order, including the earlier
-warning. Changing how Classic counts losses is a separate
-decision.
+warning. [The subsequent change to Classic](CLASSIC_TREE_HANDOFF.md)
+clears the wood order when the entire crew takes a garrison job.
 
 | New save in ms | Matched checks | Classic scripts |
 |---:|---:|---|

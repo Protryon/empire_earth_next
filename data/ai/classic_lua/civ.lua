@@ -485,8 +485,12 @@ local function fill_garrison(view, memory, id)
             for _, cid in ipairs(ids) do assigned[cid] = id end
         end
         local rm = R.state(memory)
+        -- Once the whole crew has orders to enter, a removal for
+        -- promotion cannot be evidence of an unsafe wood line.
+        local reassigned = status == "ok" and sent == #ids
         for _, cid in ipairs(ids) do
             R.remove_gatherer(rm, cid)
+            if reassigned and rm.cutting then rm.cutting[cid] = nil end
         end
     end
     -- the room left: AddGarrison(count + room) with no citizens (the classic's garrison cheat: the manifest's
