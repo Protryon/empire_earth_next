@@ -182,14 +182,13 @@ fn load_game(
     if saved {
         owner.command(|sim_world| sim_world.world_record.mLoadingSavedGame = true);
     }
-    let state = crate::gamecpp::state::StagedGame::current();
     let created = if crate::gamecpp::net::global().is_unpublished_server() {
         // Nobody would answer the loaded game: it would wait on its loading screen for ever.
         let text = ee_base::util::strings::resource_string(IDS_NO_NETWORK_PORT).unwrap_or_default();
         crate::gamecpp::wstr::assign(error.0, text.as_bytes());
         None
     } else {
-        owner.command(|sim_world| crate::gamecpp::state::create(owner, state, options.0, error.0, sim_world))
+        owner.command(|sim_world| crate::gamecpp::state::create(owner, options.0, error.0, sim_world))
     };
     drop(scope);
     let launched = created.is_some();
@@ -213,11 +212,11 @@ fn load_game(
         }
         crate::ui_runtime::ui_objects::ui_set_load_progress(0.6);
         crate::ui_runtime::ui_objects::ui_set_loading_text(IDS_POPULATING_WORLD);
-        owner.command(|sim_world| crate::gamecpp::world::start_game(owner, state, launch, sim_world));
+        owner.command(|sim_world| crate::gamecpp::world::start_game(owner, launch, sim_world));
         crate::ui_runtime::ui_objects::ui_resume_graphics();
     }
     let scope = crate::sim_world::WorldScope::write_guard();
-    owner.command(|sim_world| crate::gamecpp::state::reset(state, sim_world));
+    owner.command(|sim_world| crate::gamecpp::state::reset(sim_world));
     if saved {
         owner.command(|sim_world| sim_world.world_record.mLoadingSavedGame = false);
     }

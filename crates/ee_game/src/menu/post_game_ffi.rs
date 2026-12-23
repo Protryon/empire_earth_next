@@ -1,8 +1,6 @@
 //! The post-game summary reads statistics and dispatches game effects without a toolkit form.
 
-use crate::menu::post_game::{
-    EeScreensPgsHistory, EeScreensPgsRecord, PostGameHost, StatsServer, EE_SCREENS_PGS_CLOSE, EE_SCREENS_PGS_OPEN,
-};
+use crate::menu::post_game::{EeScreensPgsHistory, EeScreensPgsRecord, PostGameEvent, PostGameHost, StatsServer};
 use crate::menu::post_game_calls;
 use crate::ui_host::game_cpp::{Cpp, EeScreensShimText, Ffi};
 use crate::ui_host::{game_calls, sgvw};
@@ -20,15 +18,15 @@ impl GameHost {
 }
 
 pub(crate) fn opened(sim_world: &mut ee_sim::World) {
-    dispatch(EE_SCREENS_PGS_OPEN, sim_world);
+    dispatch(PostGameEvent::Open, sim_world);
 }
 pub(crate) fn closed(sim_world: &mut ee_sim::World) {
-    dispatch(EE_SCREENS_PGS_CLOSE, sim_world);
+    dispatch(PostGameEvent::Close, sim_world);
 }
 
-/// One of the summary's events and its result; `None` for another screen's.
-pub(crate) fn dispatch(event: u32, sim_world: &mut ee_sim::World) -> Option<i32> {
-    crate::menu::post_game::dispatch_model(&mut GameHost::new(sim_world), event, sim_world)
+/// One of the summary's events.
+pub(crate) fn dispatch(event: PostGameEvent, sim_world: &mut ee_sim::World) {
+    crate::menu::post_game::dispatch(&mut GameHost::new(sim_world), event, sim_world);
 }
 
 /// A name of the archive, read `which` of the world trace.

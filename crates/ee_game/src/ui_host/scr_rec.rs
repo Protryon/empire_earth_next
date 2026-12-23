@@ -46,7 +46,7 @@ pub(crate) fn world_lobby_single(sim_world: &ee_sim::World) {
 }
 /// `gGameState.mGameOptions.mIsMultiplayer = multiplayer`.
 pub(crate) fn sc_game_state_multiplayer(multiplayer: bool) {
-    crate::gamecpp::records::edit_g_state_options(|r| r.mIsMultiplayer = multiplayer);
+    crate::gamecpp::records::edit_state_options(|r| r.mIsMultiplayer = multiplayer);
 }
 
 /// `(int64_t)mLoadType` and the other `unsigned long`s (zero-extended); `mEpochStart`, `mEpochEnd` are `long`s.

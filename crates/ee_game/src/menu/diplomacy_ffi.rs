@@ -3,14 +3,9 @@
 use crate::hud::{hud_sends, main_game::MainGameHost};
 use crate::iced_ui::diplomacy::with_model;
 use crate::iced_ui::nav::Trigger;
-use crate::menu::diplomacy::{DiplomacyHost, EeScreensDiplomacyPlayer};
+use crate::menu::diplomacy::{DiplomacyEvent, DiplomacyHost, EeScreensDiplomacyPlayer};
 use crate::menu::menus_ffi::Form;
 use crate::ui_host::{game_calls, game_cpp::Ffi, game_view};
-
-/// One of the diplomacy form's events and its result; `None` for another form's.
-pub(crate) fn dispatch(host: &mut Form, event: u32, sim_world: &mut ee_sim::World) -> Option<i32> {
-    crate::menu::diplomacy::dispatch(host, event, sim_world)
-}
 
 pub(crate) fn set_checked(control: u32, checked: bool) {
     let event = with_model(|m| m.set_checked(control, checked)).flatten();
@@ -59,16 +54,16 @@ impl DiplomacyHost for Form {
     fn set_checked(&mut self, control: u32, checked: bool) {
         set_checked(control, checked);
     }
-    fn set_toggle_event(&mut self, control: u32, event: u32) {
+    fn set_toggle_event(&mut self, control: u32, event: DiplomacyEvent) {
         with_model(|m| {
             m.set_trigger(control, Trigger::Checked, event);
             m.set_trigger(control, Trigger::Unchecked, event);
         });
     }
-    fn set_click_event(&mut self, control: u32, event: u32) {
+    fn set_click_event(&mut self, control: u32, event: DiplomacyEvent) {
         with_model(|m| m.set_trigger(control, Trigger::ButtonUp, event));
     }
-    fn set_right_click_event(&mut self, control: u32, event: u32) {
+    fn set_right_click_event(&mut self, control: u32, event: DiplomacyEvent) {
         with_model(|m| m.set_trigger(control, Trigger::RightButtonUp, event));
     }
     fn player(&mut self, index: u32, sim_world: &ee_sim::World) -> Option<EeScreensDiplomacyPlayer> {

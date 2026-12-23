@@ -119,7 +119,7 @@ impl SeHost for Editor {
         crate::ui_runtime::ui_objects::in_scenario_editor()
     }
     fn post_load_event(&mut self, screen: u32, sim_world: &mut ee_sim::World) {
-        let event = UiEvent::new(ScreenEvent::Screen(screen));
+        let event = UiEvent::new(ScreenEvent::Screen(screen.into()));
         calls::run_form_command(FormCommand::PostLoad(event), sim_world);
     }
     fn post_action(&mut self, action: EditorAction, sim_world: &mut ee_sim::World) {

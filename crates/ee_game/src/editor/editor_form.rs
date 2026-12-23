@@ -544,12 +544,18 @@ impl EditorForm {
         h.shortcut(self, 0, EditorKey::LBracket, [None; 2], zoom(true));
         let rotate = [CameraEvent::Freeze(true), CameraEvent::Rotate, CameraEvent::Freeze(false)];
         h.shortcut(self, 0, EditorKey::Grave, [None; 2], rotate.map(|e| event(Camera(e))));
-        h.shortcut(self, 0, EditorKey::Home, [None; 2], [event(Screen(EE_SCREENS_SE_HOME_ROTATION)), None, None]);
+        h.shortcut(
+            self,
+            0,
+            EditorKey::Home,
+            [None; 2],
+            [event(Screen(EE_SCREENS_SE_HOME_ROTATION.into())), None, None],
+        );
 
         let ctrl = [Some(EditorKey::Control), None];
         let released = |event| [None, None, event];
         h.shortcut(self, 0, EditorKey::S, ctrl, released(Some(UiEvent::new(EditorEvent::SaveTriggers))));
-        h.shortcut(self, 0, EditorKey::L, ctrl, released(event(Screen(EE_SCREENS_SE_LOAD_TRIGGERS_ONLY))));
+        h.shortcut(self, 0, EditorKey::L, ctrl, released(event(Screen(EE_SCREENS_SE_LOAD_TRIGGERS_ONLY.into()))));
         h.shortcut(self, 0, EditorKey::Tab, [None; 2], [event(Game(MainGameEvent::ToggleHidden)), None, None]);
         let dump = |replace| released(event(Game(MainGameEvent::DumpMedia { replace, leaks: false })));
         h.shortcut(self, 1, EditorKey::D, ctrl, dump(false));
