@@ -7,6 +7,7 @@
 
 #[path = "editor_selt_queue.rs"]
 pub(crate) mod queue;
+use crate::gamecpp::db_media::TerrainIndex;
 use crate::gamecpp::game_actions_cpp_host::GameAction;
 use crate::ui_runtime::game_event::UiEvent;
 use crate::ui_runtime::world_form::FormKey;
@@ -118,7 +119,7 @@ pub(crate) trait LoadHost {
     fn has_map(&mut self) -> bool;
 
     /// Load the terrain's meshes, or unload them.
-    fn terrain_mesh(&mut self, terrain: usize, load: bool);
+    fn terrain_mesh(&mut self, terrain: TerrainIndex, load: bool);
 
     /// Make the ghost at the mouse, turned as the Units tab's when `turned`.
     fn make_ghost(&mut self, player: PlayerHandle, unit_type: i32, turned: bool);
@@ -156,7 +157,7 @@ pub const EE_SCREENS_SELTX_LOCALIZATION_EDIT: i64 = 0x45b;
 /// A terrain type and the string of its name.
 #[derive(Clone, Copy, Debug)]
 pub struct TerrainMedia {
-    pub terrain: usize,
+    pub terrain: TerrainIndex,
     pub name_id: i32,
 }
 

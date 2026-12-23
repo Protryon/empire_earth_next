@@ -1,5 +1,33 @@
 # Classic AI campaign
 
+## Where guards can heal
+
+In 16 Prehistoric starts, guards used two of 110 hospitals
+started by their towns. [Checking the footprint near home](CLASSIC_HOSPITAL_SITES.md)
+and asking for one hospital put 102 guards into treatment.
+There were 65 visits ending at 90% health or higher, up from
+12. The result of every game stayed the same. Only eight towns
+deposited more, so the next check uses a fresh set of maps.
+
+## The first step after a raid
+
+Of 929 soldiers lost on 251 raids, 165 died after orders to
+withdraw. They killed only 19 soldiers during the escape.
+[Taking the first step toward home](CLASSIC_RAID_EXITS.md)
+from Copper onward left 123 extra soldiers in 16 games and
+won one more game. Deaths after recall rose by five and the raids
+killed 47 fewer metal workers. This order needs a second test.
+
+## Large armies outside fortified towns
+
+In six [unfinished rematches](CLASSIC_LATE_ASSAULTS.md) there
+were 1,321 checks with at least 20 candidates for a town attack.
+None met the strength requirement including all known defenses.
+Counting the strongest building alone let more parties leave.
+One rule cut the opponent on 1161 down to five workers, but 1160
+lost 73 more citizens at home. No additional game finished and
+the changes remain experimental.
+
 ## The game 3 rematch through four hours
 
 Classic through `a0f71d8ec4` reached Dark as Rome on the High

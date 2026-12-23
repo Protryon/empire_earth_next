@@ -1,0 +1,27 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -4566,9 +4566,14 @@
+     a.cit_seen = a.cit_seen or {}
+     a.cit_seen[e.player] = math.max(a.cit_seen[e.player] or 0, e.citizens_seen or 0)
+-    if (e.epoch or 0) > view.epoch or view.citizens < a.cit_seen[e.player] then
+-        return
+-    end
++    local ahead_age = (e.epoch or 0) > view.epoch
++    local short = view.citizens < a.cit_seen[e.player]
+     local ids, own = push_candidates(view, a)
++    local function note(army, towers)
++        print(string.format("classic_lua push.balance n=%d own=%d army=%d towers=%d citizens=%d seen=%d peak=%d epoch=%d enemy=%d raid=%d threat=%d",
++            #ids, own, army, towers, view.citizens, e.citizens_seen or 0, a.cit_seen[e.player], view.epoch, e.epoch or 0,
++            G.role(a, "raid") and 1 or 0, view.threat_strength))
++    end
+     if #ids < o.min then
++        note(-1, -1)
+         return
+     end
+@@ -4582,4 +4587,6 @@
+     end
+     local tower_foe = foe_strength(towers, o.tower_k)
++    note(army_foe, tower_foe)
++    if ahead_age or short then return end
+     local ahead = own * 100 >= (army_foe + tower_foe) * o.ratio
+     if view.time % 60000 < o.check_ms then

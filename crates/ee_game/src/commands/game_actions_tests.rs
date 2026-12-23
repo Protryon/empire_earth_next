@@ -2,7 +2,7 @@
 //! (`game_actions_numbers.rs`), the paths pinned one by one.
 
 use ee_base::math::types::GeRectangle;
-use ee_sim::ids::UnitHandle;
+use ee_sim::ids::{ClassId, UnitHandle};
 use ee_sim::message_ids::EEMessageID;
 use ee_sim::tech_tree_ids::EETechTreeTechID;
 use ee_sim::unit_ids::EEUnitTypeID;
@@ -29,9 +29,9 @@ impl<F: FnMut(u32, usize, &mut [i64; 8], &mut [f32; 8]) -> i64> Numbered for Scr
     fn zoom(&mut self) -> f32 {
         0.5
     }
-    fn select(&mut self, rect: GeRectangle, unit_type: i32, kind: EEMessageID) -> usize {
+    fn select(&mut self, rect: GeRectangle, class: Option<ClassId>, kind: EEMessageID) -> usize {
         let edges = [rect.left, rect.top, rect.right, rect.bottom];
-        self.call(SELECT_UNITS, 0, &[kind as i64, unit_type.into()], &edges).0 as usize
+        self.call(SELECT_UNITS, 0, &[kind as i64, class.map_or(0, |class| class.raw().into())], &edges).0 as usize
     }
     fn editor(&mut self, call: EditorCall) -> i64 {
         unreachable!("a game action asks the editor for {call:?}")
@@ -151,7 +151,8 @@ fn an_enemy_building_in_fog_is_an_attack_target_only_if_the_player_remembers_it(
 fn the_lasso_picks_its_message_by_type_and_flags() {
     let sim_world = &mut ee_sim::World::new();
     assert_eq!(lasso_type(0xdf, 0xdf), None);
-    assert_eq!(lasso_type(0xdf, 0xe0), Some(0xdf));
+    assert_eq!(lasso_type(0xdf, 0xe0), Some(ClassId::new(0xdf)));
+    assert_eq!(lasso_type(0, 0xe0), None);
     let mut r = EeScreensGaFields::zeroed(ActionKind::Lasso);
     let mut seen = Vec::new();
     let mut h = script(|op, _, i, f| match op {
@@ -318,7 +319,7 @@ impl Numbered for EditorScript {
     fn zoom(&mut self) -> f32 {
         unreachable!("editor script does not query zoom")
     }
-    fn select(&mut self, _: GeRectangle, _: i32, _: EEMessageID) -> usize {
+    fn select(&mut self, _: GeRectangle, _: Option<ClassId>, _: EEMessageID) -> usize {
         unreachable!("editor uses its own selection messages")
     }
     fn pointed(&mut self) -> &mut Pointed {
