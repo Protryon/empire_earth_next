@@ -22,7 +22,9 @@ roles farm airplane priest player_missile stores_missiles unloads_anywhere acts_
 members log include text setting upgrade_line civilization has_civilization add_civilization leave_out_maps map_size
   rules civilization_tag trait texture_layer retexture camera_shape on command player properties game mod mod.id
   mod.name mod.version mod.folder mod.use store store.get store.set sound sound.statistics ui mods mods.active
-  civ_builder civ_builder.category epochs epochs.add
+  civ_builder civ_builder.category epochs epochs.add ui.form ui.control ui.on ui.alert ui.top_button ui.open ui.close
+  ui.text ui.format ui.show ui.blink ui.group ui.picture ui.art ui.fill ui.tint ui.scroll ui.size ui.range ui.value
+  ui.age ui.player ui.raise ui.show_item ui.send
 fields dbaiunittargeting label mAttackerBonus mInRangeBonus mFasterTargetBonus mStrongerTargetBonus mPreferredUnitType
   mToHitWeight mProximityWeight mImmobileTargetBonus mMaxValue
 rows dbaiunittargeting 0: 6fb1e6d1 bea82fa1 4cb72997

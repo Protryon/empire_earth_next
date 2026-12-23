@@ -56,7 +56,8 @@ def fields_of(name, spec):
 
 
 def members():
-    """The names in `ee`: `log`, `mods.active`, as `set_up` (ee_mods/src/script.rs) puts them there."""
+    """The names in `ee`: `log`, `mods.active`, as `set_up` (ee_mods/src/script.rs) puts them there, and those in
+    `ee.ui` (FUNCTIONS of ee_mods/src/ui/ops.rs)."""
     built = source('ee_mods/src/script.rs', r'(?s)\n    l\.new_table\(\);\n    set_function\(l, c"log".*?set_field\(-2, c"ee"\);')[0]
     step = (r'(new_table|push_handle|raw_set|set_metatable)\(|set_function\(l, (?:c"(\w+)")?|set_field\(-2, c"(\w+)"\)'
             r'|\(c"(\w+)", \d\)')
@@ -71,7 +72,8 @@ def members():
             stack[-1] += [field, *(f'{field}.{name}' for name in inner)]
         elif function or entry:
             stack[-1].append(function or entry)
-    return [name.removeprefix('ee.') for name in stack[0][1:]]
+    screens = source('ee_mods/src/ui/ops.rs', r'\n    \(c"(\w+)", (?:function::<|Function::new::<)')
+    return [name.removeprefix('ee.') for name in stack[0][1:]] + [f'ui.{name}' for name in screens]
 
 
 def keys_of(node, path):
