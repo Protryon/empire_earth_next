@@ -10,7 +10,7 @@ use ee_base::time::current_time;
 use ee_net::msgid::NESlot;
 use ee_net::net::ffi_comms::EeNetCommsField;
 use ee_sim::game_ids::{EEGraphicEffectID, EESoundID};
-use ee_sim::ids::{CalamityClassHandle, PlayerHandle, PlayerId, UnitClassHandle, UnitHandle};
+use ee_sim::ids::{CalamityClassHandle, PlayerHandle, PlayerId, TileHandle, UnitClassHandle, UnitHandle};
 use ee_sim::message_ids::EEMessageID;
 use ee_sim::unit_ids::{EEUnitCategory, EEUnitKindFlag};
 use ee_sim::units::group_obj;
@@ -304,8 +304,8 @@ impl OrderHost for CommandContext<'_> {
         let player = WorldView::from_world(world).and_then(|world| world.current_player()).map(|player| player.key());
         self.owner.is_some() && ee_sim::units::uu_ffi::footprint_visible_in(world, Some(unit), player)
     }
-    fn unit_tile(&mut self, unit: UnitHandle, world: &World) -> Option<TileKey> {
-        TileKey::new(unit_view(unit, world)?.tile()?.handle() as usize)
+    fn unit_tile(&mut self, unit: UnitHandle, world: &World) -> Option<TileHandle> {
+        unit_view(unit, world)?.tile()?.as_tile().key()
     }
     fn location(&mut self, unit: UnitHandle, world: &World) -> [f32; 2] {
         let [x, y, _] = complex_view(unit, world).map_or([0.0; 3], |unit| unit.location());
@@ -322,6 +322,9 @@ impl OrderHost for CommandContext<'_> {
                 },
                 world,
             )
+    }
+    fn may_gather(&mut self, target: UnitHandle, world: &World) -> bool {
+        crate::mods::presentation::gathers(world, target)
     }
     fn can_heal(&mut self, healer: Option<UnitHandle>, patient: Option<UnitHandle>, world: &World) -> bool {
         use ee_sim::units::uu_fill::game::ee_units_lf_can_heal;
@@ -384,24 +387,24 @@ impl OrderHost for CommandContext<'_> {
 
     fn point_tile(&mut self, [x, y]: [f32; 2], water: bool, world: &World) -> PointedTile {
         let pick = crate::gamecpp::utilities::point_tile_xy(Ge2DPoint { x, y }, water, world);
-        let tile = pick.tile.and_then(|tile| TileKey::new(tile.as_handle() as usize));
+        let tile = pick.tile.and_then(|tile| tile.key());
         PointedTile { hit: pick.hit, tile, at: pick.position }
     }
-    fn tile_visible(&mut self, tile: TileKey, world: &World) -> bool {
+    fn tile_visible(&mut self, tile: TileHandle, world: &World) -> bool {
         let Some(player) = current_player(world) else { return false };
-        TileView::from_world_handle(world, tile.get() as u64)
+        TileView::from_world_handle(world, tile)
             .is_some_and(|tile| tile.visibility(player.id() as usize) > 0 || player.sees_all())
     }
-    fn tile_unit(&mut self, tile: TileKey, index: usize, world: &World) -> Option<UnitHandle> {
-        TileView::from_world_handle(world, tile.get() as u64)?.as_tile().units().get(index).copied()
+    fn tile_unit(&mut self, tile: TileHandle, index: usize, world: &World) -> Option<UnitHandle> {
+        TileView::from_world_handle(world, tile)?.as_tile().units().get(index).copied()
     }
-    fn remembered_count(&mut self, tile: TileKey, world: &World) -> usize {
+    fn remembered_count(&mut self, tile: TileHandle, world: &World) -> usize {
         game_actions_host::remembered(tile, world).len()
     }
-    fn remembered_by(&mut self, tile: TileKey, index: usize, world: &World) -> Option<PlayerHandle> {
+    fn remembered_by(&mut self, tile: TileHandle, index: usize, world: &World) -> Option<PlayerHandle> {
         game_actions_host::remembered_by(tile, index, world)
     }
-    fn remembered_unit(&mut self, tile: TileKey, index: usize, world: &World) -> Option<UnitHandle> {
+    fn remembered_unit(&mut self, tile: TileHandle, index: usize, world: &World) -> Option<UnitHandle> {
         game_actions_host::remembered_unit(tile, index, world)
     }
     fn valid_tile(&mut self, [x, y]: [i32; 2], world: &World) -> bool {

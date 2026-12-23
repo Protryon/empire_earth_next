@@ -268,7 +268,7 @@ mod tests {
         complex.mAffectingAreaEffects.items.push(effect);
         let mut player = Box::new(ee_sim::world::Player::new());
         player.objects.mFirstUnit = ee_sim::ids::UnitHandle::from_raw(units[0].1 as usize);
-        w.rts_record.mPlayers[1] = w.name_player(&mut player).raw();
+        w.rts_record.mPlayers[1] = Some(w.name_player(&mut player));
         w.rts_record.mNumPlayers = 2;
         w.set_player(ee_sim::ids::PlayerId::new(1).unwrap(), player);
         // the capture walks the players that the running game has published

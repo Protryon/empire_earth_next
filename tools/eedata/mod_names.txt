@@ -1,5 +1,5 @@
 # What mods may name in the game's data: written by eedata.py modnames, compared by eedata.py check (modnames.py says how).
-api 1.1
+api 1.4
 words unit=dbobjects technology=dbtechtree button=dbbuttons graphic=dbgraphics sound=dbsounds calamity=dbcalamity
   unit_set=dbunitset control=dbuicontrols world_value=dbworld effect=dbeffects event=dbevents
   graphic_effect=dbgfxeffects family=dbfamily terrain=dbterrain terrain_type=dbterraintype background=dbuiback
@@ -12,6 +12,43 @@ events unit_placed unit_completed unit_removed unit_killed unit_damaged unit_con
   unit_action_changed research_queued research_cancelled research_completed epoch_advanced shot_fired projectile_hit
   cargo_loaded cargo_unloaded players_created civilization_applied player_tick game_started game_loaded game_saving
   tick_end damage_dealt conversion_chance tech_cost payment can_afford can_convert age_gate command_marker
+  can_buy_civ_attribute unit_limit_step command_buttons frame_shown lobby_key_needed unit_opacity can_gather
+  selection_card selection_card_number production_number camera_follow_ends camera_pitch editor_map_made
+  editor_map_closed editor_elevation_made editor_elevation_closed editor_terrain_made editor_terrain_closed
+  editor_units_made editor_units_closed editor_made editor_units_update editor_game_page_made editor_game_page_loaded
+  editor_game_page_saved editor_game_page_closed editor_right_drag editor_action editor_unit_listed editor_create_map
+  editor_can_place editor_paint_tile
+roles farm airplane priest player_missile stores_missiles unloads_anywhere acts_at_heal_range shore_site food_drop_site
+  not_land_favorite flies_straight not_pushed_aside travels_between_planets spaced_from_own_kind enters_navy_yards
+  starts_full_power sinks_on_death regrows tints_target counts_as_attacker shows_range_circle converts_by_attack
+  dies_without_effects leaves_units_in_footprint special_attack_main_gun orbits_planet enables_space_travel
+  hides_icon_until_built explores_any_continent chosen_in_threes
+members log include text setting upgrade_line civilization has_civilization add_civilization leave_out_maps map_size
+  rules civilization_tag trait texture_layer retexture camera_shape on command player properties game mod mod.id
+  mod.name mod.version mod.folder mod.use store store.get store.set sound sound.statistics ui mods mods.active
+  civ_builder civ_builder.category epochs epochs.add ui.form ui.control ui.on ui.alert ui.top_button ui.open ui.close
+  ui.text ui.format ui.show ui.blink ui.group ui.picture ui.art ui.fill ui.tint ui.scroll ui.size ui.range ui.value
+  ui.age ui.player ui.raise ui.show_item ui.send ui.editor_row ui.editor_control ui.editor_key ui.refill ui.create_map
+  ui.editor_selection ui.editor_unit ui.editor_place ui.string ui.scroll_camera editor_actions editor_actions.other
+  editor_actions.place_unit editor_actions.place_wall editor_actions.place_gate editor_actions.delete_units
+  editor_actions.move_units editor_actions.rotate_units editor_actions.paint_area editor_actions.paint_elevation
+  editor_actions.paint_mountains editor_actions.paint_terrain editor_actions.create_blank_map
+  editor_actions.create_random_map editor_actions.undo editor_actions.redo editor_actions.quick_save_load
+  editor_actions.quick_save editor_actions.save editor_actions.test editor_actions.exit editor_actions.place_units_at
+editor_controls editor.mini_map editor.player_list editor.undo_button editor.redo_button editor.load_button
+  editor.test_button editor.save_button editor.exit_button editor.quick_save_button editor.quick_load_button
+  editor.civ_builder_button editor.map_tab editor.elevation_tab editor.terrain_tab editor.units_tab editor.triggers_tab
+  editor.players_tab editor.instructions_tab map.create_map_button map.blank_map map.random_map map.seeded_map map.width
+  map.width_label map.height map.height_label map.default_terrain map.default_terrain_label map.map_size
+  map.map_size_label map.map_style map.map_style_label map.seed map.seed_label map.elevation_file
+  map.elevation_file_label map.land_height map.land_height_label map.water_cutoff map.water_cutoff_label map.land_cutoff
+  map.land_cutoff_label map.water_depth map.water_depth_label elevation.raise_button elevation.lower_button
+  elevation.level_button elevation.elevation_title elevation.strength_title elevation.strength_label
+  elevation.elevation_slider elevation.strength_slider terrain.terrain_button terrain.mountains_button terrain.type_list
+  terrain.type_label terrain.color_list terrain.color_label terrain.bitmap units.title_label units.world_button
+  units.players_button units.sort_label units.land_button units.air_button units.naval_button units.structures_button
+  units.heroes_button units.resources_button units.unit_list units.alpha_sort_button units.epoch_sort_button
+  units.family_sort_button units.cargo_list units.remove_cargo_button units.rotation
 fields dbaiunittargeting label mAttackerBonus mInRangeBonus mFasterTargetBonus mStrongerTargetBonus mPreferredUnitType
   mToHitWeight mProximityWeight mImmobileTargetBonus mMaxValue
 rows dbaiunittargeting 0: 6fb1e6d1 bea82fa1 4cb72997

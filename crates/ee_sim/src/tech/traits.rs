@@ -10,6 +10,7 @@
 
 use crate::ids::{TechNodeId, TechTreeId};
 use crate::mods::Given;
+use crate::tech::civ::LEVEL_MASK;
 use crate::tech::store::{TechNodeData, TechStore};
 use crate::world::{Player, UnitClass};
 use ee_data::traits::{CivilizationMods, Look, LookModel, Replacement, Trait};
@@ -42,14 +43,21 @@ pub(crate) fn tags_of(mods: &CivilizationMods, player: &Player, given: Option<&G
     own.into_iter().chain(given.into_iter().flat_map(|g| &g.tags).cloned()).collect()
 }
 
-/// The traits of a player, in the order the mods declared them.
+/// The traits of a player, in the order the mods declared them: by its tags, by the upgrades it has bought, and those
+/// given to it.
 pub(crate) fn traits_of<'a>(mods: &'a CivilizationMods, player: &Player, given: Option<&Given>) -> Vec<&'a Trait> {
     if mods.traits.is_empty() {
         return Vec::new();
     }
     let tags = tags_of(mods, player, given);
+    let bought = |level: i32| {
+        let mut upgrades = player.civilization.mPurchasedUpgrades.as_slice().iter();
+        upgrades.any(|upgrade| (upgrade & LEVEL_MASK) as i32 == level)
+    };
     let has = |t: &&Trait| {
-        t.tags.iter().any(|tag| tags.contains(tag)) || given.is_some_and(|given| given.traits.contains(&t.name))
+        t.tags.iter().any(|tag| tags.contains(tag))
+            || t.level.is_some_and(bought)
+            || given.is_some_and(|given| given.traits.contains(&t.name))
     };
     mods.traits.iter().filter(has).collect()
 }
@@ -86,6 +94,11 @@ impl crate::World {
     /// What mods' handlers gave the player.
     pub(crate) fn given_to(&self, player: &Player) -> Option<&Given> {
         self.mods.given(u8::try_from(player.raw_id()).ok().and_then(crate::ids::PlayerId::new)?)
+    }
+
+    /// The traits a player has, in the order the mods declared them.
+    pub fn player_traits(&self, player: &Player) -> Vec<&Trait> {
+        traits_of(&self.data.civilizations, player, self.given_to(player))
     }
 
     /// The units the player has in the place of others, in the order they were replaced.

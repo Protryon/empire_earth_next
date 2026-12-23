@@ -1,6 +1,6 @@
 //! The live effects (the original's `EEEffect*` objects) of one graphics owner ([`GameMedia`](crate::media::GameMedia)
 //! holds them): a generational arena of [`Effect`]s under their [`EffectId`]s, the maps' effect regions and the
-//! render queues. An id is a plain value (the manager's store keys, the map regions and the weather storms hold it);
+//! render queues. An id is a plain value (the manager's store, the map regions and the weather storms hold it);
 //! a destroyed effect's id never reaches another effect (its slot's generation moves on). [`LiveEffects::at`] joins
 //! an id with the effects it belongs to, for the calls on it.
 //!
@@ -21,27 +21,17 @@ use crate::gfx::manager_obj::EeGfxManagerWorld;
 pub struct EffectId(NonZeroU64);
 
 impl EffectId {
-    fn pack(index: u32, generation: u32) -> Self {
+    pub(super) fn pack(index: u32, generation: u32) -> Self {
         let bits = (u64::from(generation) << 32) | (u64::from(index) + 1);
         EffectId(NonZeroU64::new(bits).expect("an index past 0"))
     }
 
-    fn index(self) -> usize {
+    pub(super) fn index(self) -> usize {
         (self.0.get() as u32 - 1) as usize
     }
 
     fn generation(self) -> u32 {
         (self.0.get() >> 32) as u32
-    }
-
-    /// The id as the manager's store key (never 0).
-    pub fn key(self) -> usize {
-        self.0.get() as usize
-    }
-
-    /// The id of a store key (0: none).
-    pub fn from_key(key: usize) -> Option<Self> {
-        NonZeroU64::new(key as u64).map(EffectId)
     }
 }
 
@@ -209,11 +199,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn ids_pack_into_nonzero_keys() {
+    fn ids_pack_their_slot_and_generation() {
         let id = EffectId::pack(5, 7);
         assert_eq!((id.index(), id.generation()), (5, 7));
-        assert_eq!(EffectId::from_key(id.key()), Some(id));
-        assert_eq!(EffectId::from_key(0), None);
-        assert_ne!(EffectId::pack(0, 0).key(), 0);
+        let first = EffectId::pack(0, 0);
+        assert_eq!((first.index(), first.generation()), (0, 0));
     }
 }

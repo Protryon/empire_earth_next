@@ -3,7 +3,7 @@
 eedata: aipersonalities
 format: 3
 personalities:
-  - id: balanced                # the tuning the benchmarks settled on (docs/AI_RESEARCH.md 8.10-8.27)
+  - id: balanced                # the tuning the benchmarks settled on (docs/Ai/AI_RESEARCH.md 8.10-8.27)
     epoch_pressure:              # the elapsed share of the epoch timer (dbcpbehavior rows 28/29)
       start: 0.3                   # a paid epoch advance is asked for from here ...
       full: 0.8                    # ... and its cost is wholly reserved from here
@@ -143,7 +143,7 @@ personalities:
       prehistoric_attacks: true    # attack groups against an enemy in the Prehistoric
       stone_attacks: true          # ... and in the Stone Age
       naval_flee: true             # units under warship fire they cannot answer leave
-  - id: classic                 # TEMPORARY: the original's decisions where a rule holds them (docs/AI_RESEARCH.md 8.28)
+  - id: classic                 # TEMPORARY: the original's decisions where a rule holds them (docs/Ai/AI_RESEARCH.md 8.28)
     epoch_pressure:              # the elapsed share of the epoch timer (dbcpbehavior rows 28/29)
       start: 1.0                   # a paid epoch advance is asked for from here ...
       full: 100.0                  # ... and its cost is wholly reserved from here

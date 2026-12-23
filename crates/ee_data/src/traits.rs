@@ -12,6 +12,40 @@ pub struct CivilizationMods {
     /// Each premade civilization's file name and its upgrades' numbers, sorted: by them the game knows which one a
     /// player has. The game reads them from the files, when a mod says something of civilizations.
     pub premades: Vec<(String, Vec<u32>)>,
+    /// The civilization builder's categories that mods add, after the game's own.
+    pub categories: Vec<AddedCategory>,
+}
+
+/// A category of the civilization builder's whose upgrades each give a mod's trait.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct AddedCategory {
+    /// Names it in a civilization's file.
+    pub id: String,
+    /// The string that names it.
+    pub name: i32,
+    pub powers: Vec<AddedPower>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AddedPower {
+    /// Its attribute's id (civbuilder.yaml), which names it in a civilization's file.
+    pub id: String,
+    /// The level of that attribute, which no other upgrade has.
+    pub level: i32,
+    /// In the builder's points.
+    pub cost: i32,
+}
+
+impl AddedPower {
+    /// The cost as a level's bonus, of which the game takes the hundredfold, rounded in one place and cut in another.
+    pub fn bonus(&self) -> f32 {
+        let bonus = self.cost as f32 / 100.0;
+        if ((bonus * 100.0) as i32) < self.cost {
+            bonus.next_up()
+        } else {
+            bonus
+        }
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -20,9 +54,12 @@ pub struct Trait {
     pub name: String,
     /// The keys of the tags that give it.
     pub tags: Vec<String>,
+    /// The level of the upgrade that gives it: it is a power of a mod's category.
+    pub level: Option<i32>,
     pub replacements: Vec<Replacement>,
     pub looks: Vec<Look>,
     pub layers: Vec<TextureLayer>,
+    pub retextures: Vec<Retexture>,
 }
 
 /// A unit that a player has in the place of another, by their unit types.
@@ -45,6 +82,16 @@ pub struct Look {
     pub epochs: Vec<i32>,
     /// The row of dbbuttons with the other unit's picture at this one's place.
     pub button: Option<i32>,
+}
+
+/// A unit drawn with another texture on the parts that have its graphic's own.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Retexture {
+    pub unit: i32,
+    /// The texture's name as the tables have one (`textures\\name`), without an extension.
+    pub texture: String,
+    /// The epochs it is drawn so in, by their places, in order.
+    pub epochs: Vec<i32>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -161,7 +208,13 @@ pub fn tag_key(tag: &str) -> String {
 
 impl CivilizationMods {
     pub const fn none() -> Self {
-        Self { traits: Vec::new(), tags: Vec::new(), declared: Vec::new(), premades: Vec::new() }
+        Self {
+            traits: Vec::new(),
+            tags: Vec::new(),
+            declared: Vec::new(),
+            premades: Vec::new(),
+            categories: Vec::new(),
+        }
     }
 
     pub fn is_empty(&self) -> bool {
@@ -216,6 +269,14 @@ mod tests {
         assert_eq!(tags, ["great_britain", "island"]);
         assert_eq!(mods.traits_of(&tags).iter().map(|t| t.name.as_str()).collect::<Vec<_>>(), ["a/1", "a/3"]);
         assert_eq!(mods.traits_of(&mods.tags_of("China")).len(), 0);
+    }
+
+    #[test]
+    fn a_power_s_cost_comes_back_whole() {
+        for cost in 1..=100_000 {
+            let bonus = AddedPower { id: String::new(), level: 61, cost }.bonus() * 100.0;
+            assert_eq!((bonus as i32, bonus.round_ties_even() as i32), (cost, cost));
+        }
     }
 
     #[test]

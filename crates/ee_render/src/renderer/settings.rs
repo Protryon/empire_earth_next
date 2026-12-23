@@ -1,7 +1,8 @@
 //! What the display shares with the game's other threads, without the graphics system's lock: the settings the frame
 //! reads, the requests left for the graphics thread, and the screen's description.
 
-use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU32, AtomicU64, Ordering};
+use std::num::NonZeroU32;
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, AtomicU64, Ordering};
 use std::sync::PoisonError;
 
 use ee_base::math::types::GeRectangle;
@@ -19,6 +20,35 @@ pub struct VideoMode {
     pub height: u32,
     pub refresh_rate: u32,
     pub bit_count: u32,
+}
+
+/// How many frames a second are shown.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum FrameLimit {
+    /// as many as the display shows
+    #[default]
+    VSync,
+    /// as many as can be drawn
+    Unlimited,
+    AtMost(NonZeroU32),
+}
+
+impl FrameLimit {
+    /// The settings' number (0: v-sync, below 0: unlimited).
+    pub fn from_setting(frames_per_second: i32) -> Self {
+        match u32::try_from(frames_per_second) {
+            Ok(frames) => NonZeroU32::new(frames).map_or(FrameLimit::VSync, FrameLimit::AtMost),
+            Err(_) => FrameLimit::Unlimited,
+        }
+    }
+
+    fn to_setting(self) -> i32 {
+        match self {
+            FrameLimit::VSync => 0,
+            FrameLimit::Unlimited => -1,
+            FrameLimit::AtMost(frames) => frames.get() as i32,
+        }
+    }
 }
 
 impl VideoMode {
@@ -65,7 +95,7 @@ impl Screen {
 #[derive(Debug)]
 pub struct DisplaySettings {
     render_percent: AtomicU32,
-    frame_limit: AtomicI64,
+    frame_limit: AtomicI32,
     brightness_bits: AtomicU32,
     wait_for_vsync: AtomicBool,
     stats_every: AtomicU64,
@@ -80,7 +110,7 @@ impl Default for DisplaySettings {
     fn default() -> Self {
         DisplaySettings {
             render_percent: AtomicU32::new(100),
-            frame_limit: AtomicI64::new(0),
+            frame_limit: AtomicI32::new(0),
             brightness_bits: AtomicU32::new(1.0f32.to_bits()),
             wait_for_vsync: AtomicBool::new(true),
             stats_every: AtomicU64::new(0),
@@ -100,12 +130,12 @@ impl DisplaySettings {
         self.render_percent.load(Ordering::Relaxed)
     }
 
-    pub fn set_frame_limit(&self, frames_per_second: i64) {
-        self.frame_limit.store(frames_per_second, Ordering::Relaxed);
+    pub fn set_frame_limit(&self, limit: FrameLimit) {
+        self.frame_limit.store(limit.to_setting(), Ordering::Relaxed);
     }
 
-    pub fn frame_limit(&self) -> i64 {
-        self.frame_limit.load(Ordering::Relaxed)
+    pub fn frame_limit(&self) -> FrameLimit {
+        FrameLimit::from_setting(self.frame_limit.load(Ordering::Relaxed))
     }
 
     pub fn set_brightness(&self, gamma: f32) {
@@ -257,6 +287,18 @@ mod tests {
 
     fn desktop() -> DisplayInfo {
         DisplayInfo { logical: Some((1920, 1080)), pixels: Some((1920, 1080)) }
+    }
+
+    #[test]
+    fn a_frame_limit_comes_from_its_setting_and_goes_back() {
+        assert_eq!(
+            [0, -1, -5].map(FrameLimit::from_setting),
+            [FrameLimit::VSync, FrameLimit::Unlimited, FrameLimit::Unlimited]
+        );
+        assert_eq!(FrameLimit::from_setting(60), FrameLimit::AtMost(NonZeroU32::new(60).unwrap()));
+        for setting in [-1, 0, 1, 1000] {
+            assert_eq!(FrameLimit::from_setting(setting).to_setting(), setting);
+        }
     }
 
     #[test]

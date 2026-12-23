@@ -18,7 +18,7 @@ use crate::units::gather::{GatherHost, GatherUnit, GOAL_GATHER};
 use crate::units::load::{LoadClass, LoadHost, LoadUnit, GOAL_LOAD_GARRISON, GOAL_LOAD_TRANSPORT};
 use crate::units::location::GOAL_LOCATION;
 use crate::units::patrol::PatrolHost;
-use crate::units::unload::{Carrier, Departure, UnloadHost, UNIT_TYPE_TELEPORTER};
+use crate::units::unload::{Carrier, Departure, UnloadHost};
 
 /// What a unit or group field of a goal holds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -561,6 +561,7 @@ pub struct EeUnitsBuildUnit {
     pub next: Option<UnitHandle>,
     /// the class's type, tile size, category; `gUnitClassTable[type]`'s technology (`kTechNone` without one)
     pub unit_type: i32,
+    pub set_roles: Option<ee_data::unit_roles::Roles>,
     pub tile_size: i32,
     pub category: i32,
     pub table_technology: i32,
@@ -607,6 +608,12 @@ pub struct EeUnitsBuildUnit {
     pub land_building: bool,
     /// the complex unit's `mAnimation` (the gathering)
     pub animation: i32,
+}
+
+impl EeUnitsBuildUnit {
+    pub(super) fn has_role(&self, role: ee_data::unit_roles::Role) -> bool {
+        role.is_of(self.set_roles, self.unit_type, self.category as u32)
+    }
 }
 
 /// Resolve linked fields under the same borrow as the unit. No host calls or
@@ -724,6 +731,7 @@ pub(super) fn build_unit_in(world: &crate::World, u: &crate::world::UnitView, ba
     f.player = player.map(|p| p.key());
     if let Some(c) = class {
         f.unit_type = c.unit_type() as i32;
+        f.set_roles = c.unit_class().fields.mSetRoles;
         f.tile_size = c.tile_size() as i32;
         f.category = c.category() as i32;
         f.table_technology = building_technology_in(world, f.player, c.unit_class());
@@ -1574,7 +1582,9 @@ pub(super) fn carrier_in(world: &crate::World, unit: UnitHandle, u: &crate::worl
         class: class.as_ref().map(|c| c.handle()),
         kind: transport_kind(class.as_ref()),
         unloading: super::ucx_transports::UnloadPlan::read(u, class.as_ref()),
-        teleporter: class.as_ref().is_some_and(|c| c.unit_type() as i64 == UNIT_TYPE_TELEPORTER),
+        teleporter: class
+            .as_ref()
+            .is_some_and(|c| c.unit_class().fields.has_role(ee_data::unit_roles::Role::UnloadsAnywhere)),
         range: class.as_ref().map_or(0.0, |c| c.unload_range()),
         tile: (x as i32, y as i32),
         count: u.cargo_len() as u32,
@@ -2193,7 +2203,7 @@ impl BuildHost for OpHost<'_> {
         )
     }
     #[cfg(test)]
-    fn foundation_started(&mut self, _site: (Option<UnitHandle>, UnitHandle), _node: u64) {}
+    fn foundation_started(&mut self, _site: (Option<UnitHandle>, UnitHandle), _node: Option<crate::ids::TechNodeId>) {}
     fn goal_arg(&mut self, goal: GoalId, sim_world: &crate::World) -> bool {
         goal_obj::GoalOrder::read_for(self.owner, goal, sim_world).base.is_some_and(|base| base.b1c)
     }

@@ -129,6 +129,12 @@ pub(crate) fn manager_update_ui(sim_world: &mut ee_sim::World) {
         // F9 may synchronously request a frame. Keep it outside the frame lock.
         let screenshot = world_stack::current().is_some()
             && crate::ui_runtime::ui_helpers::screenshot_shortcut(&mut crate::ui_host::game_cpp::Ffi, sim_world);
+        {
+            let _frame = FrameGuard::hold();
+            if let Some(world) = world_stack::current().filter(|w| w.id() == crate::iced_ui::FORM_SCENARIO_EDITOR) {
+                crate::editor::editor_form_ffi::run_mods(&world, sim_world);
+            }
+        }
         // Keyboard callbacks can switch forms or open a dialog. Reacquire the frame
         // and read the active form again before offering the pointer.
         for pass in [Keyboard, Mouse] {

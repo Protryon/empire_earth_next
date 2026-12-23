@@ -11,6 +11,7 @@ use super::targets::FrameTargets;
 use super::terrain::{DirectionalLight, Fog, TerrainSampler};
 use super::test_gpu;
 use super::textures::{AnimatedTextures, MaterialTexture, TextureLibrary, TextureStage, Textures};
+use crate::gestate::{BlendFactor, CompareFunction, CullMode, ZBufferMode};
 
 const IDENTITY: [[f32; 4]; 4] =
     [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]];
@@ -129,14 +130,8 @@ fn a_mesh_is_read_once_and_found_again_by_its_key() {
 }
 
 #[test]
-fn stage_ops_address_modes_and_color_key_encode_cleanly() {
-    assert_eq!(StageOp::from_ge(0), StageOp::Diffuse);
-    assert_eq!(StageOp::from_ge(1), StageOp::Texture);
-    assert_eq!(StageOp::from_ge(2), StageOp::Modulate);
-    assert_eq!(StageOp::from_ge(3), StageOp::Modulate);
-    assert_eq!(AddressMode::from_ge(0), AddressMode::Clamp);
-    assert_eq!(AddressMode::from_ge(1), AddressMode::Mirror);
-    assert_eq!(AddressMode::from_ge(2), AddressMode::Wrap);
+fn stage_ops_and_color_key_encode_cleanly() {
+    assert_eq!([StageOp::Modulate, StageOp::Diffuse, StageOp::Texture].map(StageOp::bits), [0, 1, 2]);
     let keyed = ModelState { vertex_color: true, color_key: true, ..ModelState::default() };
     assert_eq!(state_words(&keyed)[12], 0b11, "bit 0 vertex_color, bit 1 color_key");
     let mut d = ModelDraws::default();
@@ -218,7 +213,7 @@ fn states_and_pieces_cross_to_the_gpu_as_words() {
         vertex_color: true,
         specular: true,
         fog: Some(Fog { start: 10.0, end: 20.0, color: [255, 0, 51] }),
-        alpha_test: Some((Compare::Greater, 12.0)),
+        alpha_test: Some((CompareFunction::Greater, 12.0)),
         ..ModelState::default()
     };
     let w = state_words(&state);
@@ -306,16 +301,22 @@ fn like_pieces_in_a_row_are_one_instanced_draw() {
 
 #[test]
 fn the_depth_and_the_blending_are_the_classic_s() {
-    let d = Depth::from_ge(3, 2, (0.0, 1.0));
-    assert_eq!((d.test, d.write), (Some(Compare::LessEqual), true), "test and write");
-    let d = Depth::from_ge(2, 1, (0.0, 0.0));
-    assert_eq!((d.test, d.write, d.range), (Some(Compare::Less), false, (0.0, 0.0)), "the rings: test only, in front");
-    assert_eq!(Depth::from_ge(0, 2, (0.0, 1.0)).test, None, "off");
-    assert_eq!(Compare::from_ge(6), Compare::Greater);
+    let d = Depth::new(ZBufferMode::TestAndWrite, CompareFunction::LessEqual, (0.0, 1.0));
+    assert_eq!((d.test, d.write), (Some(CompareFunction::LessEqual), true), "test and write");
+    let d = Depth::new(ZBufferMode::TestOnly, CompareFunction::Less, (0.0, 0.0));
+    assert_eq!(
+        (d.test, d.write, d.range),
+        (Some(CompareFunction::Less), false, (0.0, 0.0)),
+        "the rings: test only, in front"
+    );
+    assert_eq!(Depth::new(ZBufferMode::Disabled, CompareFunction::LessEqual, (0.0, 1.0)).test, None, "off");
     assert_eq!(blend_factors(Blend::Add), (wgpu::BlendFactor::One, wgpu::BlendFactor::One));
-    assert_eq!(blend_factors(Blend::Other(4, 5)), blend_factors(Blend::Alpha));
-    assert_eq!(cull_face(1), Some(wgpu::Face::Back), "clockwise culling: the back faces");
-    assert_eq!(cull_face(0), None);
+    assert_eq!(
+        blend_factors(Blend::Other(BlendFactor::SrcAlpha, BlendFactor::InvSrcAlpha)),
+        blend_factors(Blend::Alpha)
+    );
+    assert_eq!(cull_face(CullMode::Cw), Some(wgpu::Face::Back), "clockwise culling: the back faces");
+    assert_eq!(cull_face(CullMode::None), None);
 }
 
 /// A unit square's two triangles in two frames: the second one 0.5 to the right.
@@ -416,7 +417,7 @@ fn the_models_pass_draws_lit_blended_frames_with_the_scene_s_states() {
     // unlit and added: the vertex colour (white) alone, added over what is there; no depth write
     let added = d.state(ModelState {
         blend: Blend::Add,
-        depth: Depth { test: Some(Compare::LessEqual), write: false, range: (0.0, 1.0) },
+        depth: Depth { test: Some(CompareFunction::LessEqual), write: false, range: (0.0, 1.0) },
         ..ModelState::default()
     });
     test_gpu::fill(&gpu, &color, [0, 0, 64, 255]);
@@ -429,7 +430,7 @@ fn the_models_pass_draws_lit_blended_frames_with_the_scene_s_states() {
     // the alpha test: alpha 0.25 (64) against greater than 128 discards
     let tested = d.state(ModelState {
         lighting: Some(Lighting::default()),
-        alpha_test: Some((Compare::Greater, 128.0)),
+        alpha_test: Some((CompareFunction::Greater, 128.0)),
         ..ModelState::default()
     });
     test_gpu::fill(&gpu, &color, [255, 0, 0, 255]);
@@ -441,7 +442,7 @@ fn the_models_pass_draws_lit_blended_frames_with_the_scene_s_states() {
 
     // the depth range 0..0 (the rings' and bars'): in front of a nearer depth, drawn without writing
     let front = d.state(ModelState {
-        depth: Depth { test: Some(Compare::Less), write: false, range: (0.0, 0.0) },
+        depth: Depth { test: Some(CompareFunction::Less), write: false, range: (0.0, 0.0) },
         ..ModelState::default()
     });
     test_gpu::fill(&gpu, &color, [255, 0, 0, 255]);
@@ -484,7 +485,7 @@ fn the_models_pass_draws_lit_blended_frames_with_the_scene_s_states() {
     );
     let keyed = d.state(ModelState {
         color_key: true,
-        blend: Blend::Other(1, 0), // One, Zero: without discard this would overwrite blue with white
+        blend: Blend::Other(BlendFactor::One, BlendFactor::Zero), // One, Zero: without discard this would overwrite blue with white
         ..ModelState::default()
     });
     test_gpu::fill(&gpu, &color, [255, 0, 0, 255]);

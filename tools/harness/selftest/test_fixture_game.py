@@ -377,5 +377,49 @@ class FixtureRoutes(unittest.TestCase):
                          [f'pointer {form} 103 750 0', f'iclick {form} 11'])
 
 
+class Screens(unittest.TestCase):
+    """The checks of --exercise screens that must be able to fail."""
+
+    def clock(self, *ticks, runs):
+        g = Mock()
+        g.state.side_effect = [dict(telemetry=dict(ticks=n)) for n in ticks]
+        with patch.object(fg.time, 'sleep'):
+            fg.clock_runs(g, 'the test', runs=runs)
+
+    def test_the_clock_must_run_or_stand(self):
+        self.clock(5, 9, runs=True)
+        self.clock(9, 9, runs=False)
+        with self.assertRaisesRegex(RuntimeError, 'the clock stands'):
+            self.clock(9, 9, runs=True)
+        with self.assertRaisesRegex(RuntimeError, 'the clock runs'):
+            self.clock(5, 9, runs=False)
+
+    def test_the_summary_must_lead_to_the_single_player_menu(self):
+        for stack, passes in (([fg.MAIN, fg.SINGLE], True), ([fg.MAIN, fg.GAME, fg.SINGLE], False)):
+            with patch.object(fg, 'press', return_value=dict(form=fg.SINGLE, stack=stack)), \
+                    patch.object(fg, 'wait_iced_synced'), patch.object(fg, 'screen_frame'):
+                if passes:
+                    fg.exit_game(Mock(), 'the game')
+                else:
+                    with self.assertRaisesRegex(RuntimeError, 'the screens after the summary'):
+                        fg.exit_game(Mock(), 'the game')
+
+    def test_the_save_must_be_the_selected_line(self):
+        for selected, lines, passes in ((1, ['old', '4242'], True), (0, ['old', '4242'], False), (-1, [], False)):
+            with patch.object(fg, 'ui_lists', return_value={4: (selected, lines)}), \
+                    patch.object(fg, 'wait_iced_synced'), patch.object(fg, 'screen_frame'):
+                if passes:
+                    fg.listed(Mock(), 'frame')
+                else:
+                    with self.assertRaisesRegex(RuntimeError, 'is selected'):
+                        fg.listed(Mock(), 'frame')
+
+    def test_a_part_is_asked_for(self):
+        for args in (['--exercise', 'screens'], ['--exercise', 'tour', '--part', 'save']):
+            with patch.object(sys, 'argv', ['fixture_game.py', *args]), patch('sys.stderr'), \
+                    self.assertRaises(SystemExit):
+                fg.main()
+
+
 if __name__ == '__main__':
     unittest.main()

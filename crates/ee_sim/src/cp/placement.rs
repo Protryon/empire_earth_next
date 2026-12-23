@@ -11,6 +11,7 @@
 use crate::ids::{CenterHandle, PlayerHandle, UnitHandle};
 use ee_data::era::Era;
 use ee_data::known::unit;
+use ee_data::unit_roles::Role;
 use std::collections::BTreeSet;
 
 use ee_base::random::float_to_long;
@@ -179,12 +180,8 @@ pub fn wall_class(era: Option<Era>) -> i32 {
 }
 
 /// `EECPIsSiteClass`: the dock, navy yard, space dock and the two space classes are built on a shore or space site.
-pub fn is_site_class(class: i32) -> bool {
-    class == unit::B_DOCK
-        || class == unit::B_NAVY_YARD
-        || class == unit::B_SPACE_DOCK
-        || class == unit::B_SPACE_TURRET
-        || class == unit::W_ORBITAL_SPACE_STATION
+pub fn is_site_class<H: PlaceHost + ?Sized>(h: &mut H, class: i32) -> bool {
+    h.has_role(Role::ShoreSite, class)
 }
 
 fn is_anti_air(class: i32) -> bool {
@@ -340,8 +337,8 @@ pub(super) fn strict_site(
 
 /// Only strict farm placement checks for forage. Terrain rejection
 /// short-circuits the recorded tile lookup.
-pub(super) fn farm_clearance(safety: SiteSafety, class: i32, forage: impl FnOnce() -> bool) -> SiteSafety {
-    if safety != SiteSafety::Blocked && matches!(class, CP_TYPE_FARM | CP_TYPE_ROBOTIC_FARM) && forage() {
+pub(super) fn farm_clearance(safety: SiteSafety, farm: bool, forage: impl FnOnce() -> bool) -> SiteSafety {
+    if safety != SiteSafety::Blocked && farm && forage() {
         SiteSafety::Blocked
     } else {
         safety
@@ -369,7 +366,8 @@ pub fn can_build_at<H: PlaceHost + ?Sized>(
         return false;
     }
     let strict_class = strict.then_some(class);
-    let safety = if is_site_class(class) {
+    let site_class = is_site_class(h, class);
+    let safety = if site_class {
         // Generate each recorded tile list outside the world borrow. Only
         // disconnected sides warrant the corner record and second pass.
         let sides = h.side_tiles(t, size);
@@ -397,7 +395,7 @@ pub fn can_build_at<H: PlaceHost + ?Sized>(
     if !result {
         return false;
     }
-    if !is_site_class(class) {
+    if !site_class {
         result = !has_town_center_near(h, [x, y], 3.0);
     }
     if !result {
@@ -406,12 +404,7 @@ pub fn can_build_at<H: PlaceHost + ?Sized>(
     if !open {
         result = !has_gate_near(h, [x, y], 4.0);
     }
-    if result
-        && class != CP_TYPE_GRANARY
-        && class != CP_TYPE_FARM
-        && class != CP_TYPE_ROBOTIC_FARM
-        && !is_anti_air(class)
-    {
+    if result && class != CP_TYPE_GRANARY && !h.has_role(Role::Farm, class) && !is_anti_air(class) {
         result = border_open(h, class, t, size);
     }
     result
@@ -447,7 +440,8 @@ fn border_open<H: PlaceHost + ?Sized>(h: &mut H, class: i32, t: Tile, size: i32)
     } else {
         CP_TYPE_CITIZEN
     };
-    h.border_open(stand, &tiles, is_site_class(class))
+    let site_class = is_site_class(h, class);
+    h.border_open(stand, &tiles, site_class)
 }
 
 /// Count blocked runs around a closed ring. A run spanning the first
@@ -511,8 +505,14 @@ pub(super) struct BuilderSite {
 }
 
 impl BuilderSite {
-    pub(super) fn new(tile: Tile, class: i32, layout: &super::place_host::Layout, size: impl FnOnce() -> i32) -> Self {
-        Self { tile, shore_size: (is_site_class(class) || class == tower_class(layout.era)).then(size) }
+    pub(super) fn new(
+        tile: Tile,
+        class: i32,
+        shore_site: bool,
+        layout: &super::place_host::Layout,
+        size: impl FnOnce() -> i32,
+    ) -> Self {
+        Self { tile, shore_size: (shore_site || class == tower_class(layout.era)).then(size) }
     }
 
     pub(super) fn accepts(
@@ -967,8 +967,8 @@ pub fn find_space_site<H: PlaceHost + ?Sized>(
 }
 
 fn near_tower_or_priest<H: PlaceHost + ?Sized>(h: &mut H, class: i32, t: Tile, range: f32) -> bool {
-    if class == CP_TYPE_PRIEST_TOWER {
-        has_unit_near(h, CP_TYPE_PRIEST_TOWER, t, range)
+    if h.has_role(Role::SpacedFromOwnKind, class) {
+        has_unit_near(h, class, t, range)
     } else {
         has_tower_near(h, t, range)
     }

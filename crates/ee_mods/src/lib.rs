@@ -12,10 +12,14 @@
 //!   things          what a script does to them, by OpenEE64's rules
 //!   upgrade_line    the technologies, effects and buttons of a line of upgrades
 //!   rules           the rules documents, as scripts change them
+//!   roles           a unit's roles
 //!   civilizations   the traits, tags and civilizations that scripts declare
 //!   script          the Lua state over `things`
 //!   handlers        the handlers of a game's events, in states of its own
 //!   game, ops       the running game as handlers see it, and what they do with it
+//!   editor          what the mods give the scenario editor, and what their handlers ask of it
+//!   ui              the mods' own screens
+//!   machine         what is this machine's own: the mods' stored values, the sounds that played
 //!   emit            the changed tables as text
 //!   computers       the computer players it adds
 //!   media, texture  its models, pictures and sounds in the forms the game reads
@@ -24,34 +28,43 @@
 mod civilizations;
 pub mod computers;
 mod database;
+pub mod editor;
 mod emit;
 mod game;
 mod handlers;
 pub mod ini;
 mod kinds;
+mod machine;
 pub mod manifest;
 pub mod media;
 mod ops;
+mod roles;
 mod rules;
 mod script;
 pub mod strings;
 mod table;
 mod texture;
 mod things;
+pub mod ui;
 mod upgrade_line;
 
+pub use civilizations::CameraShape;
 use civilizations::Declarations;
 pub use computers::Computers;
 use database::Database;
 pub use database::Source;
-use ee_data::mod_events::{EventSet, Property};
-use ee_data::traits::{CivilizationMods, TextureLayer};
+use ee_data::mod_events::{EventSet, Property, ViewSet};
+use ee_data::traits::{CivilizationMods, Retexture, TextureLayer};
+use ee_data::unit_roles::SetRoles;
 pub use emit::Texts;
 pub use game::{Change, Game, GameKind, PlayerFacts, PlayerNumber, Resource, TechnologyFacts};
-pub use handlers::{Handlers, Scripts};
+pub use handlers::{Answered, Event, Handlers, Scripts};
+pub use machine::{Machine, SoundCounts, Sounds};
 use manifest::Mod;
+pub use script::Part;
 use script::Session;
 use std::path::PathBuf;
+use std::sync::atomic::AtomicU64;
 use std::sync::Arc;
 use strings::{GameText, ModString, Strings};
 use things::Things;
@@ -59,7 +72,7 @@ use things::Things;
 /// What mods may rely on: the names of `ee`, of the kinds and their fields, of rows, strings, rules and events. The
 /// second number goes up when something is added, the first when something is taken away or means another thing
 /// (`eedata.py modnames` keeps the names of the data; docs/MODS.md "The API's version").
-pub const API_VERSION: &str = "1.1";
+pub const API_VERSION: &str = "1.4";
 /// The state of OpenEE64's own API that this one follows: its `develop` branch.
 pub const API_FOLLOWS: &str = "OpenEE64 3bbb546d, 2026-12-18";
 
@@ -101,9 +114,16 @@ pub struct Loaded {
     pub strings: Vec<ModString>,
     /// What the mods say of civilizations.
     pub civilizations: CivilizationMods,
+    /// The roles they gave to unit types.
+    pub roles: SetRoles,
     /// The texture layers of every player.
     pub layers: Vec<TextureLayer>,
-    /// The scripts, for the games to come: None when no mod has a handler, a command or a property.
+    /// The textures that every player's units are drawn with; the traits' come before them.
+    pub retextures: Vec<Retexture>,
+    pub camera: CameraShape,
+    /// The mods' own forms and what is on them.
+    pub screens: Arc<ui::Made>,
+    /// The scripts, for the games to come: None when no mod has a handler, a command, a property or a form.
     pub scripts: Option<Scripts>,
     /// What the mods keep in a game, in the order that a [`Game`] knows them by.
     pub properties: Vec<Property>,
@@ -151,7 +171,7 @@ pub fn load(base: &Source, options: &Options) -> Result<Loaded, String> {
     }
     let strings = Strings::new(options.language, options.game_text.clone());
     let things = Things { db: Database::new(base), strings, declared: Declarations::default() };
-    let mut session = Session::new(things, runs, options.skip_unsupported);
+    let mut session = Session::new(things, runs, options, None);
     session.log = log;
     let mut running: Vec<RunningMod> = Vec::new();
     let mut ai_scripts = computers::own_scripts(options.game_ai.as_deref());
@@ -168,11 +188,15 @@ pub fn load(base: &Source, options: &Options) -> Result<Loaded, String> {
             let things = &session.things;
             let before = (things.db.snapshot(), things.strings.clone(), things.declared.clone());
             let asked = (session.handlers.len(), session.commands.len(), session.properties.len());
+            let screen_handlers = session.screen_handlers.len();
             session.things.strings.read(&m.directory, &m.folder, m.cosmetic, &mut session.log);
             let changed = session.things.db.take_changed();
             let (after, result) = script::run(session);
             session = after;
             let result = result.and_then(|_| check(&session.things.db, &m)).and_then(|()| {
+                if m.cosmetic && session.things.declared.roles != before.2.roles {
+                    return Err("it is a cosmetic mod and sets a unit's roles".to_string());
+                }
                 let mut said = Vec::new();
                 let rules = media::Rules { cosmetic: m.cosmetic, skip_unsupported: options.skip_unsupported };
                 let folders: Vec<_> = std::iter::once(&m.directory).chain(&session.layers[at]).cloned().collect();
@@ -191,6 +215,8 @@ pub fn load(base: &Source, options: &Options) -> Result<Loaded, String> {
                 session.handlers.truncate(asked.0);
                 session.commands.truncate(asked.1);
                 session.properties.truncate(asked.2);
+                session.editor.forget(at);
+                session.screen_handlers.truncate(screen_handlers);
             }
             session.things.db.add_changed(&changed);
             result
@@ -208,14 +234,26 @@ pub fn load(base: &Source, options: &Options) -> Result<Loaded, String> {
             }
         }
     }
-    let Session { mut things, mods, mut log, sources, handlers, commands, mut properties, .. } = session;
+    let Session { mut things, mods, mut log, sources, handlers, commands, screen_handlers, .. } = session;
+    let (mut properties, editor) = (session.properties, session.editor);
     let commands: Vec<_> = commands.into_iter().map(|c| (mods[c.of].id.clone(), c.name)).collect();
     properties.sort_by(property_order);
     let added = things.resolve_civilizations(&mut log)?;
     let Things { mut db, strings, declared } = things;
+    let mut screens = ui::resolve(&mut db, &strings, &declared.screens)?;
+    ui::follow(&mut db, &mut screens, &screen_handlers)?;
+    let screens = Arc::new(screens);
+    for h in &screen_handlers {
+        if let Err(why) = h.target(&screens, &editor, &mods) {
+            let (folder, target, word) = (&mods[h.of].folder, &h.target, h.word.name());
+            log.push(format!("{folder}: ee.ui.on(\"{target}\", \"{word}\") is left out: {why}"));
+        }
+    }
+    let screen_rows = db.take_screen_rows();
     let texts = Arc::new(emit::emit(&mut db)?);
     emit::verify(&db, base, &texts)?;
-    let civilizations = civilizations::resolve(&db, &declared, added, &mut log);
+    db.put_screen_rows(screen_rows);
+    let (civilizations, retextures) = civilizations::resolve(&db, &declared, added, &mut log);
     let layers = civilizations::resolve_layers(&db, &declared, &mut log);
     for name in texts.keys() {
         log.push(format!("table {name}: written by the mods"));
@@ -228,9 +266,20 @@ pub fn load(base: &Source, options: &Options) -> Result<Loaded, String> {
         }
     }
     let given = strings.given();
-    let mut events = EventSet::default();
-    handlers.iter().for_each(|h| events.insert(h.event));
-    let scripts = (!events.is_empty() || !commands.is_empty() || !properties.is_empty()).then(|| Scripts {
+    let roles = declared.roles.by_type.clone();
+    let camera = declared.camera;
+    let (mut events, mut watched, mut views) = (EventSet::default(), EventSet::default(), ViewSet::default());
+    for h in &handlers {
+        match h.event {
+            Event::View(event) => views.insert(event),
+            Event::Game(event) if mods[h.of].cosmetic => watched.insert(event),
+            Event::Game(event) => events.insert(event),
+        }
+    }
+    let has_screens = !screens.is_empty() || !editor.is_empty();
+    let is_needed = !(handlers.is_empty() && commands.is_empty() && properties.is_empty()) || has_screens;
+    let commands_ran = Arc::new(running.iter().map(|_| AtomicU64::new(0)).collect());
+    let scripts = is_needed.then(|| Scripts {
         base: base.clone(),
         options: options.clone(),
         mods: running.iter().map(|m| m.info.clone()).collect(),
@@ -240,9 +289,29 @@ pub fn load(base: &Source, options: &Options) -> Result<Loaded, String> {
         declared,
         properties: properties.clone(),
         events,
+        watched,
+        views,
         commands,
+        has_editor_parts: !editor.is_empty(),
+        commands_ran,
+        screens: screens.clone(),
     });
-    Ok(Loaded { texts, strings: given, civilizations, layers, scripts, properties, running, found, left_out, log })
+    Ok(Loaded {
+        texts,
+        strings: given,
+        civilizations,
+        roles,
+        layers,
+        retextures,
+        camera,
+        screens,
+        scripts,
+        properties,
+        running,
+        found,
+        left_out,
+        log,
+    })
 }
 
 /// The properties' order: the same on every machine, whatever order the scripts declare them in.

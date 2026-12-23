@@ -99,6 +99,10 @@ pub trait CursorHost {
     fn seen(&mut self, world: &World) -> bool;
     /// `theGroup->FindUnitWithFlags(kind)->CanGather(target, its tile, false, false)`.
     fn can_gather(&mut self, kind: UnitKinds, world: &World) -> bool;
+    /// Whether the mods let the workers gather from the target.
+    fn may_gather(&mut self, _world: &World) -> bool {
+        true
+    }
     /// `EECanHeal(the selection's first unit, the target's complex unit)`.
     fn can_heal(&mut self, world: &World) -> bool;
     /// The selection's first unit's class is a medic.
@@ -132,6 +136,8 @@ pub trait CursorHost {
     fn unit_on_map(&mut self, unit: u32, world: &World) -> bool;
     fn unit_cargo_count(&mut self, unit: u32, world: &World) -> u32;
     fn unit_type(&mut self, unit: u32, world: &World) -> i32;
+    /// Its cargo is missiles, with which it attacks.
+    fn unit_stores_missiles(&mut self, unit: u32, world: &World) -> bool;
     fn unit_is_air_base(&mut self, unit: u32, world: &World) -> bool;
     fn unit_is_crusader(&mut self, unit: u32, world: &World) -> bool;
     fn unit_is_priest(&mut self, unit: u32, world: &World) -> bool;
@@ -263,7 +269,7 @@ fn command_on_unit(
     if h.target_targetable(world) {
         let owner = h.target_owner(world);
         if h.can_gather(UnitKinds::CITIZEN, world) {
-            result = PointerShape::Gather;
+            result = gather_pointer(h, world);
         } else if owner == TargetOwner::LocalPlayer {
             let t = h.target_type(world);
             let repairable = command.has_any(UnitKinds::BUILDING)
@@ -315,10 +321,8 @@ fn attack_range_kind(
         if can_attack && in_range {
             break;
         }
-        if h.unit_on_map(i, world)
-            && (h.unit_cargo_count(i, world) == 0 || h.unit_type(i, world) == TYPE_CP_MISSILE_BASE)
-        {
-            if h.unit_can_attack(i, world) || h.unit_type(i, world) == TYPE_CP_MISSILE_BASE {
+        if h.unit_on_map(i, world) && (h.unit_cargo_count(i, world) == 0 || h.unit_stores_missiles(i, world)) {
+            if h.unit_can_attack(i, world) || h.unit_stores_missiles(i, world) {
                 can_attack = true;
                 if h.unit_attacks(i, world) {
                     healthy = true;
@@ -395,9 +399,18 @@ fn military_command(
 /// `GetRepairCommand` (0x665e35): a fishing boat selection's gather cursor.
 fn repair_command(h: &mut (impl CursorHost + ?Sized), world: &mut World) -> PointerShape {
     if h.target_targetable(world) && h.can_gather(UnitKinds::NAVAL_CITIZEN, world) {
-        PointerShape::Gather
+        gather_pointer(h, world)
     } else {
         PointerShape::Normal
+    }
+}
+
+/// The pointer over what the selected workers gather from: a red X when a mod refuses it.
+fn gather_pointer(h: &mut (impl CursorHost + ?Sized), world: &World) -> PointerShape {
+    if h.may_gather(world) {
+        PointerShape::Gather
+    } else {
+        PointerShape::InvalidCalamity
     }
 }
 

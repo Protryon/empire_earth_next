@@ -9,7 +9,7 @@ Read first: `README.md` (what builds and how), `docs/DEVELOPING.md` (requirement
 `docs/idiomatic.md` (the state of the Rust code), `docs/PORTING.md` (how lanes, branches and checks work, and the
 port's lessons), `PORT.md` (the port), `PORT_LEARNINGS.md` (every problem met and its fix; keep it current),
 `docs/MODDING_PLAN.md` (rules as data, lifted caps, status), `docs/MODS.md` (mods), `docs/DATA_FORMATS.md`,
-`docs/MODEL_FORMATS.md`, `docs/AI_RESEARCH.md`, `tools/harness/README.md`.
+`docs/MODEL_FORMATS.md`, `docs/Ai/AI_RESEARCH.md`, `tools/harness/README.md`.
 
 ## Project structure
 
@@ -80,6 +80,8 @@ An old crate is a module named after it (`ee_units` is `ee_sim::units`; docs/pro
 python -I tools/build_game.py -j 10                 # -> build/game/EE-AOC.exe, EE-SIM.exe (+ .pdb)
 python -I tools/build_game.py -j 10 --test-profile  # -> build/game-test/ (harness image; objects in build/cargo-test)
 python -I tools/build_game.py --bin ee-sim          # only the headless simulation (or --bin ee-aoc)
+python -I tools/build_game.py --pgo                 # Windows: record a profile (two builds, 3 min of games) and build with
+                                                    # it; later builds use the last recording (--no-pgo: without)
 cargo check -p ee_game                              # compile only, link nothing
 python -I tools/rust_build.py gate                  # language catalogs, sim-deps, tests, clippy, rustfmt
 python -I tools/rust_build.py sim-deps              # only the check of ee_sim's dependencies (seconds)

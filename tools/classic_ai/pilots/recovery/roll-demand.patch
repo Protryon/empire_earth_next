@@ -1,0 +1,23 @@
+--- a/classic_lua/econ.lua
++++ b/classic_lua/econ.lua
+@@ -1043,4 +1043,20 @@
+     if memory.spears and view.era == ERA.prehistoric then
+         require("classic_lua.spears").home(view, memory, ids, records, idle)
++    end
++    if memory.spears and view.era == ERA.copper then
++        local active, waiting = 0, 0
++        for _, id in ipairs(rm.lists.food) do
++            local u = records[id]
++            if u and u.category == "boat" and u.action == "gather" and u.target then
++                if u.waiting then waiting = waiting + 1 else active = active + 1 end
++            end
++        end
++        local boat = T.fishing_boat_class(view.era)
++        print(string.format("classic_lua dock.demand have=%d want=%d known=%d docks=%d active=%d waiting=%d"
++            .. " free=%d idle=%d short=%d wood=%d price=%d pending=%d making=%d delay=%d",
++            view.boats, M.coast_boats_wanted_now(view, memory), #rm.fish, #ai.units{type=C.dock, built=true},
++            active, waiting, #boats, #idle, rm.wanted.food - #rm.lists.food, view.stock.wood, U().cost(boat).wood or 0,
++            U().is_requested(memory, boat) and 1 or 0, U().in_production(view, boat) and 1 or 0,
++            math.max(0, rm.next_fish_boat - view.time)))
+     end
+     local function take()

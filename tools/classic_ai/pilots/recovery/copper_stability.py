@@ -11,7 +11,8 @@ import sys
 METRICS = """
 deposit_net_advantage net_advantage value_advantage deposited deposited_gold deposited_iron
 enemy_deposited military_exchange land_combat_deaths enemy_land_combat_deaths lost_army
-enemy_lost_army lost_buildings workers enemy_workers army enemy_army epoch hospital_starts hospital_well
+enemy_lost_army lost_buildings workers enemy_workers army enemy_army strength enemy_strength
+epoch enemy_epoch hospital_starts hospital_well
 """.split()
 
 
@@ -51,6 +52,25 @@ def percentiles(values):
     return tuple(values[round(q * (len(values)-1))] for q in (.025, .975))
 
 
+def leave_one_out(values):
+    """The range of estimated effects if one map had been left out."""
+    return ((sum(values)-max(values))/(len(values)-1), (sum(values)-min(values))/(len(values)-1))
+
+
+def budget_sd(groups, offsets, budget=16):
+    """Draw maps with replacement and distinct paired offsets within each draw of a map."""
+    width = len(groups[0])
+    if (not 0 < offsets <= width or budget <= 0 or budget % offsets
+            or any(len(group) != width for group in groups)):
+        raise ValueError("expected a balanced design with a whole number of maps")
+    maps = budget // offsets
+    between = pvariance(list(map(fmean, groups)))
+    # Population variance uses divisor width. A subset uses the corresponding
+    # finite population correction. Including all offsets leaves only map variation.
+    within = 0 if width == offsets else fmean(map(pvariance, groups)) * (width-offsets) / (offsets*(width-1))
+    return sqrt((between + within) / maps)
+
+
 def summarize(pairs, key, trials=10_000):
     """Measure sampling variation within these maps separately from variation across maps."""
     n, width = len(pairs), len(pairs[0])
@@ -59,6 +79,12 @@ def summarize(pairs, key, trials=10_000):
     deltas = [[b-a for a, b in zip(left, right, strict=True)] for left, right in zip(x, y, strict=True)]
     means = [fmean(group) for group in deltas]
     pooled = [v for group in deltas for v in group]
+    # Compare two minima, even when a different offset is weakest after
+    # the change. Maxima give the analogous check for casualties and costs.
+    floors = [min(b)-min(a) for a, b in zip(x, y)]
+    peaks = [max(b)-max(a) for a, b in zip(x, y)]
+    omit_low, omit_high = leave_one_out(means)
+    floor_low, floor_high = leave_one_out(floors)
     # Entire maps move together in the bootstrap. Rerolls are fixed repeated
     # measurements of a map, never independent new draws of the terrain.
     rng = Random(1194)
@@ -78,7 +104,14 @@ def summarize(pairs, key, trials=10_000):
         negative_pairs=sum(v < 0 for v in pooled), sign_flips=sum(min(g) < 0 < max(g) for g in deltas),
         bootstrap_low=low, bootstrap_high=high, single_low=single_low, single_high=single_high,
         single_sd=sqrt(paired/n), unpaired_sd=sqrt(separate/n),
+        original_mean=fmean(map(fmean, x)), change_mean=fmean(map(fmean, y)),
+        original_min=fmean(map(min, x)), change_min=fmean(map(min, y)), delta_min=fmean(floors),
+        original_max=fmean(map(max, x)), change_max=fmean(map(max, y)), delta_max=fmean(peaks),
+        omit_low=omit_low, omit_high=omit_high, omit_min_low=floor_low, omit_min_high=floor_high,
     )
+    for count in (1, 2, 4):
+        if count <= width:
+            row[f"sd_{16//count}x{count}"] = budget_sd(deltas, count)
     return {k: round(v, 3) if isinstance(v, float) else v for k, v in row.items()}
 
 

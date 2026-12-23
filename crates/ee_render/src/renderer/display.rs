@@ -5,8 +5,7 @@
 //! A frame has two sizes: the game's pixels (`size`: what the layouts, the viewport and a clear's rectangle are in)
 //! and its texels, larger under a render scale (`renderer::modes::render_scale`).
 
-use std::sync::atomic::{AtomicI32, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use ee_base::math::types::GeRectangle;
 use ee_base::plat_winit::GameWindow;
@@ -441,15 +440,15 @@ fn read(gpu: &Gpu, frame: &Frame, copy: &mut Option<CopyPass>) -> Option<FrameIm
         source.size(),
     );
     gpu.queue.submit(Some(encoder.finish()));
-    let done = Arc::new(AtomicI32::new(0));
+    let done = Arc::new(OnceLock::new());
     let signal = done.clone();
     buffer.slice(..).map_async(wgpu::MapMode::Read, move |result| {
-        signal.store(if result.is_ok() { 1 } else { -1 }, Ordering::SeqCst);
+        let _ = signal.set(result.is_ok());
     });
-    if !poll_until(gpu, || done.load(Ordering::SeqCst) != 0) {
+    if !poll_until(gpu, || done.get().is_some()) {
         log_line(&format!("GX: read-back of {}x{} unfinished after {GPU_WAIT_MS} ms", size.0, size.1));
     }
-    if done.load(Ordering::SeqCst) != 1 {
+    if done.get() != Some(&true) {
         log_line("GX: read-back failed");
         return None;
     }

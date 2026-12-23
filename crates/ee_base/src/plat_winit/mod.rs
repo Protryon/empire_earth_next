@@ -11,8 +11,6 @@ use winit::window::{Window, WindowId};
 
 mod keyboard;
 mod mouse;
-#[cfg(windows)]
-mod native;
 mod services;
 mod window;
 
@@ -197,10 +195,7 @@ impl ApplicationHandler<UserEvent> for App {
 
 /// Enter once for a desktop game. Headless simulations bypass the event loop.
 pub fn run(start: impl FnOnce() -> i32 + Send + 'static, redraw: fn()) -> i32 {
-    let mut builder = EventLoop::<UserEvent>::with_user_event();
-    #[cfg(windows)]
-    native::configure(&mut builder);
-    let el = match builder.build() {
+    let el = match EventLoop::<UserEvent>::with_user_event().build() {
         Ok(el) => el,
         Err(e) => {
             eprintln!("Window system unavailable: {e}");
@@ -242,6 +237,11 @@ pub fn stop_window_system() {
 /// The next queued input event, if any.
 pub fn poll_event() -> Option<Event> {
     INPUT.lock().unwrap().poll()
+}
+
+/// Queues an input event as if the window had it (the live tests' keys).
+pub fn queue_event(event: Event) {
+    INPUT.lock().unwrap().push(event);
 }
 
 /// Allows IME composition in the game window.

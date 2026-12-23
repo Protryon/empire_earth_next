@@ -5,6 +5,7 @@ use ee_render::renderer::scene_state::SceneState;
 use ee_render::renderer::terrain_state::TerrainRender;
 use ee_render::renderer::Renderer;
 use ee_sim::geom::viewport::GeViewport;
+use ee_sim::ids::{HandleKey, MapHandle};
 
 /// `gScreenIndex` (a reference to the preferences' `mScreenID`: global_objects.rs).
 pub(crate) fn screen_index() -> u32 {
@@ -80,10 +81,10 @@ pub(crate) fn publish_projection(camera: &ee_render::camera::GameCamera, viewpor
 /// The active and staged maps can coexist. Their drawing resources belong
 /// to the game session, keyed by the map's stable handle until map deletion.
 #[derive(Default)]
-pub(crate) struct TerrainViews(parking_lot::RwLock<std::collections::BTreeMap<usize, TerrainRender>>);
+pub(crate) struct TerrainViews(parking_lot::RwLock<std::collections::BTreeMap<MapHandle, TerrainRender>>);
 
 impl TerrainViews {
-    pub(crate) fn attach(&self, map: usize, render: TerrainRender) {
+    pub(crate) fn attach(&self, map: MapHandle, render: TerrainRender) {
         use std::collections::btree_map::Entry;
         match self.0.write().entry(map) {
             Entry::Vacant(entry) => {
@@ -94,20 +95,25 @@ impl TerrainViews {
     }
 
     /// Detach before releasing textures. Media callbacks may use other maps.
-    pub(crate) fn take(&self, map: usize) -> TerrainRender {
+    pub(crate) fn take(&self, map: MapHandle) -> TerrainRender {
         self.0.write().remove(&map).expect("map terrain resources")
     }
 
-    pub(crate) fn read(&self, map: usize) -> parking_lot::MappedRwLockReadGuard<'_, TerrainRender> {
+    pub(crate) fn read(&self, map: impl HandleKey<MapHandle>) -> parking_lot::MappedRwLockReadGuard<'_, TerrainRender> {
+        let map = map.key().expect("installed map");
         parking_lot::RwLockReadGuard::map(self.0.read_recursive(), |views| &views[&map])
     }
 
-    pub(crate) fn write(&self, map: usize) -> parking_lot::MappedRwLockWriteGuard<'_, TerrainRender> {
+    pub(crate) fn write(
+        &self,
+        map: impl HandleKey<MapHandle>,
+    ) -> parking_lot::MappedRwLockWriteGuard<'_, TerrainRender> {
+        let map = map.key().expect("installed map");
         parking_lot::RwLockWriteGuard::map(self.0.write(), |views| views.get_mut(&map).expect("map terrain resources"))
     }
 
     #[cfg(test)]
-    pub(crate) fn contains(&self, map: usize) -> bool {
+    pub(crate) fn contains(&self, map: MapHandle) -> bool {
         self.0.read().contains_key(&map)
     }
 }

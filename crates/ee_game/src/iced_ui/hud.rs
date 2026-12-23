@@ -28,6 +28,10 @@ use ee_iced::{
 use iced_core::{alignment, image, text as iced_text, Border, Color, Font, Length, Point, Rectangle, Size};
 use iced_widget::{container, text, Space};
 
+use ee_mods::ui::screens::Did;
+
+use super::hud_mods::{button_name, button_of};
+use super::mod_form_widgets::{Touch, Touched};
 use super::theme::{self, DESIGN};
 use super::toolkit_text::{ControlFont, FontCache, FontScale};
 use super::ui_db::UiDb;
@@ -71,6 +75,8 @@ pub const CTL_SECONDARY_BAR: u32 = 51;
 pub const CTL_UPGRADE_FIRST: u32 = 69;
 pub const CTL_UPGRADE_COUNT: usize = 9;
 pub const CTL_ACTION_FIRST: u32 = 78;
+/// The first of the research buttons.
+const CTL_RESEARCH_FIRST: u32 = 110;
 pub const CTL_ACTION_COUNT: usize = 9;
 pub const CTL_CIV_NAME: u32 = 100;
 pub use super::hud_model::chat::Line as ChatLine;
@@ -197,7 +203,7 @@ pub fn probe_key_for_control(index: u32) -> &'static str {
         i if (CTL_CONTROL_GROUP_FIRST..CTL_CONTROL_GROUP_FIRST + CTL_CONTROL_GROUP_COUNT as u32).contains(&i) => {
             CONTROL_GROUP_KEYS[(i - CTL_CONTROL_GROUP_FIRST) as usize]
         }
-        _ => "",
+        i => button_name(i),
     }
 }
 
@@ -342,7 +348,7 @@ pub struct Form11Db {
     pub backgrounds: Vec<BgDef>,
     pub controls: Vec<ControlDef>,
     initial_labels: HashMap<u32, InitialLabel>,
-    blink_rates: HashMap<u32, u64>,
+    pub(super) blink_rates: HashMap<u32, u64>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -423,7 +429,9 @@ impl Form11Db {
         let back_bytes =
             std::fs::read(&back_path).map_err(|e| format!("failed to read {}: {e}", back_path.display()))?;
         let ctl_bytes = std::fs::read(&ctl_path).map_err(|e| format!("failed to read {}: {e}", ctl_path.display()))?;
-        Self::parse_bytes(&back_bytes, &ctl_bytes)
+        let mut db = Self::parse_bytes(&back_bytes, &ctl_bytes)?;
+        db.add_buttons(&crate::mods::active().screens.line_buttons);
+        Ok(db)
     }
 
     pub fn parse_bytes(back_csv: &[u8], ctl_csv: &[u8]) -> Result<Self, String> {
@@ -1114,6 +1122,18 @@ pub struct CommandFace {
     pub icon_id: Option<i32>,
     pub disabled: bool,
     pub queue_count: i32,
+    /// A mod's number in the place of the count: none when less than 0.
+    pub number: Option<i32>,
+}
+
+impl CommandFace {
+    /// The number drawn on it.
+    fn shown_number(&self) -> Option<i32> {
+        match self.number {
+            Some(number) => (number >= 0).then_some(number),
+            None => (self.queue_count > 0).then_some(self.queue_count),
+        }
+    }
 }
 
 /// Detailed live state of a toolkit `EEUIFMGStatusBar` (`30, 31, 50, 51`).
@@ -1137,6 +1157,8 @@ pub struct LiveUnitIcon {
     pub button_id: i32,
     pub health: f32,
     pub marked: bool,
+    /// The number on a card of several units.
+    pub number: Option<i32>,
 }
 
 /// Live snapshot of the selected-units icon bar (`CTL_UNIT_ICON_BAR` = 222).
@@ -1225,11 +1247,14 @@ pub trait HudHost {
 }
 
 /// Live state of one visible form 11 background.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct LiveBackground {
     pub id: u32,
     /// Normalized `[x0, y0, x1, y1]` in `[0..1]` form coordinates.
     pub rect_frac: [f32; 4],
+    /// How many of its tiles lie side by side, in one row, in place of its definition's. (A second row, which the
+    /// plain stone's definition has begin, shows a stray line of its texture.)
+    pub across: Option<f32>,
 }
 
 /// Live state of one visible form 11 control.
@@ -1242,6 +1267,8 @@ pub struct LiveControl {
     pub player_color: Option<[f32; 3]>,
     pub disabled: bool,
     pub queue_count: i32,
+    /// The number drawn on the button.
+    pub number: Option<i32>,
     pub button_icon_id: Option<i32>,
     /// Behavior/formation button owning the normal and pressed sprites, even with its menu hidden.
     pub sprite_source: Option<u32>,
@@ -1321,7 +1348,8 @@ impl Snapshot {
         for bg in &db.backgrounds {
             if let Some((vis, px)) = host.background_state(bg) {
                 if vis {
-                    backgrounds.push(LiveBackground { id: bg.id, rect_frac: normalize_rect(px, fw, fh, bg.rect_frac) });
+                    let rect_frac = normalize_rect(px, fw, fh, bg.rect_frac);
+                    backgrounds.push(LiveBackground { id: bg.id, rect_frac, across: None });
                 }
             }
         }
@@ -1350,7 +1378,7 @@ impl Snapshot {
                 ControlRole::Label | ControlRole::Button => host.label_text(ctl.index),
                 _ => String::new(),
             };
-            let CommandFace { icon_id: button_icon_id, disabled, queue_count } = match ctl.role {
+            let face = match ctl.role {
                 ControlRole::Button => host.command_face(ctl.index),
                 ControlRole::Bitmap if ctl.index == CTL_DIALOG_PORTRAIT => host.command_face(ctl.index),
                 ControlRole::Portrait => {
@@ -1360,6 +1388,7 @@ impl Snapshot {
                 }
                 _ => CommandFace::default(),
             };
+            let CommandFace { icon_id: button_icon_id, disabled, queue_count, .. } = face;
             let attr_icons = if ctl.role == ControlRole::Button
                 && (CTL_UPGRADE_FIRST..CTL_UPGRADE_FIRST + CTL_UPGRADE_COUNT as u32).contains(&ctl.index)
             {
@@ -1395,6 +1424,7 @@ impl Snapshot {
                 player_color: host.player_color(ctl.index),
                 disabled,
                 queue_count,
+                number: face.shown_number(),
                 button_icon_id,
                 sprite_source: host.command_sprite(ctl.index),
                 blink_start: host.blink_start(ctl.index),
@@ -1505,7 +1535,7 @@ fn load_button_specs(root: &Path) -> Result<HashMap<i32, ButtonIconSpec>, String
 
 /// Cuts one `EEButtonObject` face out of `tex`:
 /// 40x40 texels at `(col*41 + 1, row*41 + 1)` on atlases `>= 256` wide, or `[1..w, 1..h]` for standalone icons.
-fn cut_button_cell(tex: &Rgba, col: i32, row: i32) -> Rgba {
+pub(super) fn cut_button_cell(tex: &Rgba, col: i32, row: i32) -> Rgba {
     // logical pixels (`Rgba::cut`): a pack atlas is cut where the original is
     let (w, h) = (tex.logical_width(), tex.logical_height());
     if w >= 256 {
@@ -1634,13 +1664,14 @@ pub struct Assets {
 impl Assets {
     fn button_sprite(&self, index: u32, cut: &SpriteCut, rect: Rectangle, scale: f32) -> Option<image::Handle> {
         let source = self.sprites.get(cut)?;
-        if !matches!(index, CTL_LARGE_CIV_BUILDER_ALERT | CTL_LARGE_SCEN_BRIEFING_ALERT) {
+        let is_alert = matches!(index, CTL_LARGE_CIV_BUILDER_ALERT | CTL_LARGE_SCEN_BRIEFING_ALERT);
+        if !is_alert && button_of(index).is_none() {
             return Some(source.clone());
         }
         let image::Handle::Rgba { width, height, pixels, .. } = source else { return Some(source.clone()) };
         let (w, h) = (*width, *height);
         let [l, t, r, b] = cut.uv;
-        if w <= l.abs_diff(r) || h <= t.abs_diff(b) {
+        if is_alert && (w <= l.abs_diff(r) || h <= t.abs_diff(b)) {
             return Some(source.clone());
         }
         // Match SpriteButton's snapped physical bounds, including high-DPI backing buffers.
@@ -1828,6 +1859,8 @@ pub enum Message {
     UnitIconClicked(UnitIconClick),
     /// Finish selecting marked units when Shift is released.
     FinishIconSelection,
+    /// The pointer did something on a button of a mod's.
+    ModButton(usize, Touched),
 }
 
 /// Actions dispatched back to the game on the UI thread.
@@ -1853,6 +1886,8 @@ pub enum Action {
     UnitIconClick(UnitIconClick),
     /// Finish selecting marked units when Shift is released.
     FinishIconSelection,
+    /// The player did something to a button of a mod's.
+    ModButton(usize, Did),
 }
 
 /// The left-click action of a form 11 control, if bound.
@@ -1955,6 +1990,7 @@ pub(crate) fn model_button(slot: u32) -> bool {
         || slot == CTL_PORTRAIT
         || status_bar_slot(slot).is_some()
         || (CTL_UPGRADE_FIRST..CTL_UPGRADE_FIRST + CTL_UPGRADE_COUNT as u32).contains(&slot)
+        || button_of(slot).is_some()
     {
         return true;
     }
@@ -2116,6 +2152,21 @@ impl HudScreen {
     }
 
     /// A blink fades up over one poll period and back down over the next.
+    /// The font of the first research button's count, its size and its shadow's distance: the cards' numbers have it.
+    fn count_font(&self, viewport: Size) -> (iced_core::Font, f32, Option<f32>) {
+        let def = self.ctl_by_index.get(&CTL_RESEARCH_FIRST).map(|&i| &self.assets.db.controls[i]);
+        let font = def.and_then(|def| def.font).unwrap_or(ControlFont::tahoma(12, false, FontScale::Table));
+        let size = def.and_then(|def| {
+            let rect = frac_to_rect(def.rect_frac, viewport);
+            self.fonts.control_px(font, rect, def.border_width, viewport.height, self.assets.designed_height)
+        });
+        (
+            if font.bold { self.assets.font_bold } else { self.assets.font_regular },
+            size.unwrap_or(font.px) as f32,
+            font.shadow.then(|| ee_iced::shadow_offset_logical(self.fonts.render_scale())),
+        )
+    }
+
     fn button_opacity(&self, ctl: &LiveControl) -> f32 {
         let Some(start) = ctl.blink_start else { return 1.0 };
         let Some(&rate) = self.assets.db.blink_rates.get(&ctl.index) else { return 1.0 };
@@ -2151,6 +2202,18 @@ impl HudScreen {
             }
             Message::UnitIconClicked(click) => Some(Action::UnitIconClick(click)),
             Message::FinishIconSelection => Some(Action::FinishIconSelection),
+            Message::ModButton(button, touched) => {
+                let did = match touched {
+                    Touched::Over => Did::Over,
+                    Touched::Out => Did::Out,
+                    Touched::Press => Did::Press,
+                    Touched::Click(at) => Did::Click((at.x, at.y)),
+                    Touched::RightClick => Did::RightClick,
+                    Touched::DoubleClick => Did::DoubleClick,
+                    Touched::Release | Touched::Wheel(_) => return None,
+                };
+                Some(Action::ModButton(button, did))
+            }
         }
     }
 
@@ -2199,7 +2262,7 @@ impl HudScreen {
         // 1. Visible backgrounds in exact `mDrawPriority` order.
         let unit_info_open = self.snapshot.backgrounds.iter().any(|b| b.id == BG_UNIT_INFO_TRANSLUCENT);
         for live_bg in &self.snapshot.backgrounds {
-            if unit_info_open && live_bg.id == BG_NO_UNIT_INFO {
+            if unit_info_open && live_bg.id == BG_NO_UNIT_INFO && live_bg.across.is_none() {
                 continue;
             }
             let Some(&def_i) = self.bg_by_id.get(&live_bg.id) else { continue };
@@ -2246,7 +2309,8 @@ impl HudScreen {
                 }
                 BgFillSpec::Tiled { cut, across, down } => {
                     if let Some(handle) = self.assets.sprites.get(cut) {
-                        items.push((rect, TiledSprite::tiled(handle.clone(), *across, *down).into()));
+                        let (across, down) = live_bg.across.map_or((*across, *down), |across| (across, 1.0));
+                        items.push((rect, TiledSprite::tiled(handle.clone(), across, down).into()));
                     }
                 }
             }
@@ -2302,6 +2366,7 @@ impl HudScreen {
                                 icon: self.assets.button_icon(s.button_id),
                                 health: s.health,
                                 marked: s.marked,
+                                number: s.number.map(|n| n.to_string()),
                             })
                             .collect();
                         let icon_h = if bar.icon_h > 1.0 { bar.icon_h } else { rect.height };
@@ -2309,6 +2374,8 @@ impl HudScreen {
                         let widget = HudUnitIconBar::new(slots, frame, (icon_w, icon_h), bar.spacing)
                             .on_click(Message::UnitIconClicked)
                             .on_shift_release(|| Message::FinishIconSelection);
+                        let (font, size, shadow) = self.count_font(viewport);
+                        let widget = widget.number_font(font, size, shadow);
                         items.push((rect, widget.into()));
                     }
                 }
@@ -2344,8 +2411,8 @@ impl HudScreen {
                     if let Some(face) = backdrop.filter(|_| live_ctl.upgrade_available) {
                         btn = btn.border(upgrade_border(face), def.border_width);
                     }
-                    if live_ctl.queue_count > 0 {
-                        btn = btn.count_label(format!("{}", live_ctl.queue_count), font, text_size);
+                    if let Some(number) = live_ctl.number {
+                        btn = btn.count_label(number.to_string(), font, text_size);
                     }
                     if !live_ctl.text.is_empty() {
                         btn =
@@ -2359,7 +2426,16 @@ impl HudScreen {
                     if let Some(slot) = super::hud_model::command_slot(FORM_MAIN_GAME, ctl_index) {
                         command_keys.push((slot, items.len()));
                     }
+                    let mods = button_of(ctl_index);
+                    if mods.is_some() {
+                        command_keys.extend([(ctl_index, items.len()), (!ctl_index, items.len() + 1)]);
+                    }
                     items.push((rect, btn.into()));
+                    if let Some(button) = mods {
+                        // (the button under it takes the presses)
+                        let touch = Touch::new(false, move |touched| Message::ModButton(button, touched));
+                        items.push((rect, touch.into()));
+                    }
                 }
                 ControlRole::StatusBar => {
                     let track_color = def.backdrop.map(rgba_color).unwrap_or(Color::from_rgba8(28, 28, 28, 0.8));

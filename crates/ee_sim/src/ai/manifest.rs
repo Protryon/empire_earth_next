@@ -1,4 +1,4 @@
-//! The AI manifest (`Data/ai/ais.json`; `EECPEngine.cpp` `EECPAIReadManifest`, docs/AI_LUA_PLAN.md "AI manifest"):
+//! The AI manifest (`Data/ai/ais.json`; `EECPEngine.cpp` `EECPAIReadManifest`, docs/Ai/AI_LUA_PLAN.md "AI manifest"):
 //! the document's entries checked one by one, a bad entry skipped with a log line. The C++ reads the file, answers
 //! whether a script's file exists and writes the log lines; the checks, their order and the lines' text are here.
 
@@ -31,7 +31,7 @@ pub struct Entry {
     pub random: bool,
     pub sees_all: bool,
     pub fills_garrison: bool,
-    /// "classic": the lobby's Classic plays the first AI so marked (main 2b23546eb; docs/AI_LUA_UNITS.md section 11)
+    /// "classic": the lobby's Classic plays the first AI so marked (main 2b23546eb; docs/Ai/AI_LUA_UNITS.md section 11)
     pub classic: bool,
     /// Keep a saved choice and its script available without offering it for new games.
     pub hidden: bool,

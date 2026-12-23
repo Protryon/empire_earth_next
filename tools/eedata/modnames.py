@@ -1,5 +1,6 @@
 """What mods may name in the game's data, frozen (tools/eedata/mod_names.txt): the words for the tables, the fields'
-names, the rows by their numbers, the strings' keys and numbers, the rules documents' keys and the events.
+names, the rows by their numbers, the strings' keys and numbers, the rules documents' keys, the events, a unit's roles,
+what `ee` holds and the scenario editor's controls.
 
 A mod is written once and must run with every later data/db. Part (d) of `eedata.py check` compares the game's data
 with the list and fails when something on it was removed, renamed or given another number. What is new is not a fault:
@@ -26,7 +27,8 @@ CRATES = ROOT / 'crates'
 HEAD = ('# What mods may name in the game\'s data: written by eedata.py modnames, compared by eedata.py check '
         '(modnames.py says how).\n')
 WIDTH = 120
-EVENT = r'SimEvent::\w+ => "(\w+)"'
+EVENT = r'(?:Sim|View)Event::\w+ => "(\w+)"'
+ROLE = r'\n    \w+ = "(\w+)";'
 
 
 def digest(text):
@@ -53,6 +55,30 @@ def fields_of(name, spec):
     return lead + record + ([t['list'][0]] if 'list' in t else [])
 
 
+def members():
+    """The names in `ee`: `log`, `mods.active`, as `set_up` (ee_mods/src/script.rs) puts them there, and those in
+    `ee.ui` and `ee.editor_actions` (FUNCTIONS of ee_mods/src/ui/ops.rs and editor.rs, `EditorAction`)."""
+    built = source('ee_mods/src/script.rs', r'(?s)\n    l\.new_table\(\);\n    set_function\(l, c"log".*?set_field\(-2, c"ee"\);')[0]
+    step = (r'(new_table|push_handle|raw_set|set_metatable)\(|set_function\(l, (?:c"(\w+)")?|set_field\(-2, c"(\w+)"\)'
+            r'|\(c"(\w+)", \d\)')
+    stack = [[]]
+    for word, function, field, entry in re.findall(step, built):
+        if word in ('new_table', 'push_handle'):
+            stack.append([])
+        elif word:
+            stack.pop()
+        elif field:
+            inner = stack.pop()
+            stack[-1] += [field, *(f'{field}.{name}' for name in inner)]
+        elif function or entry:
+            stack[-1].append(function or entry)
+    screens = [name for file in ('ui/ops.rs', 'editor.rs')
+               for name in source(f'ee_mods/src/{file}', r'\n    \(c"(\w+)", (?:function::<|Function::new::<)')]
+    actions = source('ee_data/src/mod_events.rs', r'EditorAction::\w+ => "(\w+)"')
+    return ([name.removeprefix('ee.') for name in stack[0][1:]] + [f'ui.{name}' for name in screens]
+            + ['editor_actions', *(f'editor_actions.{name}' for name in actions)])
+
+
 def keys_of(node, path):
     """The paths of a rules document's keys; a list's entries share one, `list[]`."""
     if isinstance(node, dict):
@@ -71,7 +97,10 @@ def collect(texts, spec):
     content = tables.Content(texts, spec)
     words = dict(source('ee_mods/src/kinds.rs', r'Kind \{ word: "(\w+)", table: "(\w+)" \}'))
     out = {('words', ''): [f'{word}={table}' for word, table in words.items()],
-           ('events', ''): source('ee_data/src/mod_events.rs', EVENT)}
+           ('events', ''): source('ee_data/src/mod_events.rs', EVENT),
+           ('roles', ''): source('ee_data/src/unit_roles.rs', ROLE),
+           ('members', ''): members(),
+           ('editor_controls', ''): source('ee_mods/src/editor.rs', r'\n    "(\w+\.\w+)",')}
     for name in [*sorted(set(words.values())), 'epochs']:
         if name != 'epochs':
             out['fields', name] = fields_of(name, spec)

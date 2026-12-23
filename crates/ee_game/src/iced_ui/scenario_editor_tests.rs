@@ -6,6 +6,7 @@ use super::super::editor_subscreens::help::HelpPopup;
 use super::super::editor_subscreens::scroll::{ListScroll, ListScrollCall};
 use super::*;
 use crate::editor::editor_groups::EditorPage;
+use crate::editor::editor_mods::{ControlChange, ModPanel};
 use crate::editor::scenario_editor::EE_SCREENS_SE_NEW_ENTRY;
 use ee_iced::{Rgba, TreeNode};
 use iced_core::{Font, Pixels, Point, Settings, Theme};
@@ -35,6 +36,7 @@ struct FakeEditorHost {
     rotation: u32,
     scrolls: BTreeMap<u32, ListScroll>,
     help: Option<HelpPopup>,
+    mods: std::sync::Arc<ModPanel>,
 }
 
 fn ctl(id: u32, kind: DetailControlKind, rect: [f32; 4], text: &str) -> DetailControl {
@@ -150,6 +152,10 @@ impl FakeEditorHost {
 }
 
 impl ScenarioEditorHost for FakeEditorHost {
+    fn mods(&mut self) -> std::sync::Arc<ModPanel> {
+        self.mods.clone()
+    }
+
     fn string(&mut self, id: u32) -> String {
         self.strings.get(&id).cloned().unwrap_or_default()
     }
@@ -1208,4 +1214,87 @@ fn minimap_drag_and_order_follow_the_inset_on_wide_windows() {
     assert!(events[1].event.drag);
     assert!(((events[1].event.u - events[0].event.u) * MINIMAP_SIZE - 40.0).abs() < 0.5);
     assert_eq!(events[2].event.button, ee_iced::MinimapButton::Right);
+}
+
+/// The mods' row of a check box, a button, an edit box and a combo box on the terrain tab.
+fn mod_panel() -> ModPanel {
+    use ee_mods::editor::{ControlKind, EditorControl, EditorParts, EditorRow, EditorTab, Place};
+    let tab = EditorTab::Terrain;
+    let row = EditorRow { of: 0, name: "row".into(), tab, height: None, gap: 4.0 };
+    let control = |name: &str, kind| EditorControl {
+        of: 0,
+        name: name.into(),
+        tab,
+        kind,
+        text: name.into(),
+        items: vec!["All".into(), "Flat".into()],
+        width: 100.0,
+        height: None,
+        gap: 4.0,
+        place: Place::Row("row".into()),
+    };
+    let controls = vec![
+        control("Limit", ControlKind::CheckBox),
+        control("Undo", ControlKind::Button),
+        control("Name", ControlKind::EditBox),
+        control("Slopes", ControlKind::ComboBox),
+        control("Label", ControlKind::Label),
+    ];
+    let parts = EditorParts { rows: vec![row], controls, keys: Vec::new() };
+    let (panel, left_out) = ModPanel::new(parts.into(), str::to_string);
+    assert!(left_out.is_empty(), "{left_out:?}");
+    panel
+}
+
+#[test]
+fn the_mods_row_is_drawn_and_worked_on_its_tab_only() {
+    theme::load_test_fonts();
+    let mut host = FakeEditorHost::sample();
+    let mut plain = ScenarioEditorScreen::new(synthetic_assets(), Snapshot::read(&mut host));
+    host.mods = mod_panel().into();
+    let areas: Vec<Point> = host
+        .mods
+        .on_page(EditorPage::Terrain)
+        .map(|(_, c)| Point::new(c.area.left + c.area.width / 2.0, c.area.top + c.area.height / 2.0))
+        .collect();
+    let mut screen = ScenarioEditorScreen::new(synthetic_assets(), Snapshot::read(&mut host));
+    let over = |screen: &ScenarioEditorScreen, at| is_point_over_editor_ui(at, &screen.hit_rects(SIZE));
+    let beside_the_controls = Point::new(1000.0, areas[0].y);
+    assert!(over(&screen, areas[0]) && over(&screen, beside_the_controls));
+    assert!(!over(&plain, areas[0]) && !over(&screen, Point::new(areas[0].x, areas[0].y - 40.0)));
+    assert!(render_rgba(&screen) != render_rgba(&plain));
+
+    let mut worked = Vec::new();
+    for at in &areas {
+        let mut ui: Simulator<'_, Message, Theme, Cpu> =
+            Simulator::with_size(Settings::default(), SIZE, screen.view::<Cpu>(SIZE));
+        click_at(&mut ui, *at);
+        let messages: Vec<_> = ui.into_messages().filter(|m| !matches!(m, Message::PointerMoved { .. })).collect();
+        worked.push(messages.into_iter().flat_map(|message| screen.update(message)).collect::<Vec<_>>());
+    }
+    let pressed = |at| vec![Action::ModControl { at, change: ControlChange::Pressed }];
+    assert_eq!(worked, [pressed(0), pressed(1), vec![], vec![], vec![]]);
+    let is_checked = |screen: &ScenarioEditorScreen| screen.snapshot().mods.controls[0].as_ref().unwrap().checked;
+    assert!(is_checked(&screen));
+
+    // the last click but one opened the lines of the combo box: they take a click too
+    let combo = screen.snapshot().mods.on_page(EditorPage::Terrain).nth(3).map(|(at, _)| at).unwrap();
+    screen.update(Message::ToggleCombo(0x10_0000 + combo as u32));
+    let open = screen.open_combo().expect("the mod's combo box opens");
+    let picked = screen.update(Message::SelectComboLine { control: open, line: 1 });
+    assert_eq!(picked, [Action::ModControl { at: combo, change: ControlChange::Picked(1) }]);
+    assert_eq!(screen.update(Message::SelectComboLine { control: open, line: 2 }), []);
+    // (as long as the editor's own boxes take)
+    let typed = |length: usize| ControlChange::Typed("x".repeat(length));
+    let kept = screen.update(Message::ModControl { at: 2, change: typed(300) });
+    assert_eq!(kept, [Action::ModControl { at: 2, change: typed(255) }]);
+
+    // nothing of it is on the other tabs
+    host.active_tab = EditorPage::Map;
+    host.controls = map_tab_controls(false);
+    screen.refresh_snapshot(Snapshot::read(&mut host));
+    host.mods = Default::default();
+    plain.refresh_snapshot(Snapshot::read(&mut host));
+    assert_eq!(screen.hit_rects(SIZE), plain.hit_rects(SIZE));
+    assert!(render_rgba(&screen) == render_rgba(&plain));
 }

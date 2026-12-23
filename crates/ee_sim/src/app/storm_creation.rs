@@ -107,7 +107,7 @@ impl Choice {
                         .and_then(|id| world.player(id))
                         .filter(|player| player.lists.is_some())
                         .map(crate::world::Player::handle),
-                    None => crate::ids::PlayerHandle::from_raw(published().rts().get().mPlayers[slot]),
+                    None => published().rts().get().mPlayers[slot],
                 };
                 if let Some(towns) = player.and_then(|player| StormTowns::read(world, player)) {
                     return Draw::Town(towns);

@@ -2,7 +2,7 @@
 //! screens' mailbox owns it, from its first use on.
 
 use crate::menu::scenario_screens::{IntroFlags, IntroPage};
-use ee_base::fs::FileHandle;
+use ee_base::fs::spec::TempSpec;
 
 /// A scenario's media strings: the aftermath, the hints, the history, the movie, the sound, the instructions and the
 /// map.
@@ -27,20 +27,13 @@ pub(crate) enum IntroFile {
 pub(crate) struct ScenarioIntro {
     pub(crate) flags: IntroFlags,
     media: MediaStrings,
-    map: FileHandle,
-    scenario: FileHandle,
-    sound: FileHandle,
+    /// The scenario's file name.
+    scenario: Option<Vec<u8>>,
+    /// The scenario as last found, for the game that starts with it.
+    found: Option<TempSpec>,
 }
 
 impl ScenarioIntro {
-    fn file(&mut self, which: IntroFile) -> &mut FileHandle {
-        match which {
-            IntroFile::Map => &mut self.map,
-            IntroFile::Scenario => &mut self.scenario,
-            IntroFile::Sound => &mut self.sound,
-        }
-    }
-
     /// Each string up to its first 0 byte.
     pub(crate) fn set_media(&mut self, media: MediaStrings) {
         self.media = media.map(|text| super::form_managers::CampaignManager::text(&text));
@@ -71,59 +64,29 @@ impl ScenarioIntro {
 pub(crate) trait IntroFiles {
     fn with<R>(&mut self, f: impl FnOnce(&mut ScenarioIntro) -> R) -> R;
     /// The file `path` on the data path.
-    fn find(&mut self, path: &[u8]) -> Option<FileHandle>;
-    fn name(&mut self, file: FileHandle) -> Vec<u8>;
-    /// Makes `to` name the file `from` names.
-    fn assign(&mut self, to: FileHandle, from: FileHandle);
-    fn delete(&mut self, file: FileHandle);
+    fn find(&mut self, path: &[u8]) -> Option<TempSpec>;
 }
 
-/// Sets the file `which`, the old one deleted.
-pub(crate) fn set_file(h: &mut impl IntroFiles, which: IntroFile, file: FileHandle) {
-    let old = h.with(|intro| std::mem::replace(intro.file(which), file));
-    if !old.is_null() {
-        h.delete(old);
-    }
-}
-
-pub(crate) fn delete_files(h: &mut impl IntroFiles) {
-    for which in [IntroFile::Map, IntroFile::Scenario, IntroFile::Sound] {
-        set_file(h, which, FileHandle::NULL);
-    }
-}
-
-/// Finds the file `which` again by its name: the map's picture (.jpg, else .png) and the scenario in Scenarios, the
-/// scenario else on the data path, the sound (.mp3) in Sounds. `None` when it is not found, and for a scenario that
-/// was not set.
-pub(crate) fn open(h: &mut impl IntroFiles, which: IntroFile) -> Option<FileHandle> {
+/// Finds the file `which` by its name: the map's picture (.jpg, else .png) and the scenario in Scenarios, the scenario
+/// else on the data path, the sound (.mp3) in Sounds. `None` when it is not found, and for a scenario that was not set.
+/// A scenario is known by the name it was found by from then on, and not at all when it was not found.
+pub(crate) fn open(h: &mut impl IntroFiles, which: IntroFile) -> Option<TempSpec> {
     let paths = match which {
         IntroFile::Map => {
             let name = h.with(|intro| intro.media[MAP].clone());
             [&b".jpg"[..], b".png"].map(|extension| [b"Scenarios\\", &name[..], extension].concat()).to_vec()
         }
         IntroFile::Scenario => {
-            let file = h.with(|intro| intro.scenario);
-            if file.is_null() {
-                return None;
-            }
-            let name = h.name(file);
+            let name = h.with(|intro| intro.scenario.take())?;
             vec![[b"Scenarios\\", &name[..]].concat(), name]
         }
         IntroFile::Sound => vec![h.with(|intro| [b"Sounds\\", &intro.media[SOUND][..], b".mp3"].concat())],
     };
-    set_file(h, which, FileHandle::NULL);
     let found = paths.iter().find_map(|path| h.find(path))?;
-    h.with(|intro| *intro.file(which) = found);
-    Some(found)
-}
-
-/// Finds the file `which` and makes `to` name it; false when it is not found.
-pub(crate) fn open_into(h: &mut impl IntroFiles, which: IntroFile, to: FileHandle) -> bool {
-    let found = open(h, which);
-    if let Some(file) = found {
-        h.assign(to, file);
+    if which == IntroFile::Scenario {
+        h.with(|intro| intro.scenario = Some(found.0.file.bytes().to_vec()));
     }
-    found.is_some()
+    Some(found)
 }
 
 /// Whether there is anything to show or play: a text, the map or the sound.
@@ -131,19 +94,13 @@ pub(crate) fn has_media(h: &mut impl IntroFiles) -> bool {
     h.with(|intro| intro.has_text()) || open(h, IntroFile::Map).is_some() || open(h, IntroFile::Sound).is_some()
 }
 
-/// `to` assigned the name of `from`; its open and search state is reset, also when they are the same file.
-fn assign_spec(to: FileHandle, from: FileHandle) {
-    let name = from.with(|f| ee_base::fs::spec::TempSpec::clone_from(f.spec()));
-    to.with(|f| f.spec_mut().assign(&name.0));
-}
-
 /// The game's introduction.
 #[cfg(not(test))]
 pub(crate) mod live {
     use super::*;
     use crate::iced_ui::with_scenario_intro;
-    use crate::ui_host::game_cpp::{EeScreensShimOut, IntroFlag};
-    use crate::ui_host::{fs_direct, str_direct};
+    use crate::ui_host::game_cpp::{EeScreensShimOut, EeScreensShimText, IntroFlag};
+    use crate::ui_host::str_direct;
 
     struct Files;
 
@@ -151,40 +108,46 @@ pub(crate) mod live {
         fn with<R>(&mut self, f: impl FnOnce(&mut ScenarioIntro) -> R) -> R {
             with_scenario_intro(f)
         }
-        fn find(&mut self, path: &[u8]) -> Option<FileHandle> {
-            fs_direct::find_data_file(path).ok()
-        }
-        fn name(&mut self, file: FileHandle) -> Vec<u8> {
-            file.file_name()
-        }
-        fn assign(&mut self, to: FileHandle, from: FileHandle) {
-            assign_spec(to, from);
-        }
-        fn delete(&mut self, file: FileHandle) {
-            fs_direct::spec_delete(file);
+        fn find(&mut self, path: &[u8]) -> Option<TempSpec> {
+            crate::gamecpp::startup::with_data_path(|data| data.find_owned(path))?.ok().map(|found| found.into_spec())
         }
     }
 
-    pub(crate) fn delete_files() {
-        super::delete_files(&mut Files);
+    pub(crate) fn forget_scenario() {
+        with_scenario_intro(|intro| intro.scenario = None);
     }
-    pub(crate) fn set_scenario(file: FileHandle) {
-        set_file(&mut Files, IntroFile::Scenario, file);
+    /// The scenario's file name.
+    pub(crate) fn set_scenario(name: EeScreensShimText) {
+        with_scenario_intro(|intro| intro.scenario = Some(name.bytes().to_vec()));
     }
-    pub(crate) fn open_map() -> bool {
+    pub(crate) fn has_map() -> bool {
         open(&mut Files, IntroFile::Map).is_some()
     }
-    pub(crate) fn open_sound() -> bool {
+    pub(crate) fn has_sound() -> bool {
         open(&mut Files, IntroFile::Sound).is_some()
     }
-    pub(crate) fn map_into(file: FileHandle) {
-        open_into(&mut Files, IntroFile::Map, file);
+    /// The file name of the map's picture; nothing when it is not found.
+    pub(crate) fn map_name(out: EeScreensShimOut) {
+        name(IntroFile::Map, out);
     }
-    pub(crate) fn sound_into(file: FileHandle) {
-        open_into(&mut Files, IntroFile::Sound, file);
+    pub(crate) fn sound_name(out: EeScreensShimOut) {
+        name(IntroFile::Sound, out);
     }
-    pub(crate) fn scenario_into(file: FileHandle) -> bool {
-        open_into(&mut Files, IntroFile::Scenario, file)
+    fn name(which: IntroFile, out: EeScreensShimOut) {
+        if let Some(found) = open(&mut Files, which) {
+            out.0.extend_from_slice(found.0.file.bytes());
+        }
+    }
+    /// Finds the scenario and keeps it for [`found_scenario`]; false, and the last one kept, when it is not found.
+    pub(crate) fn find_scenario() -> bool {
+        let Some(found) = open(&mut Files, IntroFile::Scenario) else { return false };
+        with_scenario_intro(|intro| intro.found = Some(found));
+        true
+    }
+    /// The scenario [`find_scenario`] last found; without one, no file in the startup folder.
+    pub(crate) fn found_scenario() -> TempSpec {
+        with_scenario_intro(|intro| intro.found.as_ref().map(|found| TempSpec::clone_from(&found.0)))
+            .unwrap_or_else(TempSpec::startup)
     }
     pub(crate) fn has_media() -> bool {
         super::has_media(&mut Files)
@@ -248,18 +211,13 @@ mod tests {
         fn with<R>(&mut self, f: impl FnOnce(&mut ScenarioIntro) -> R) -> R {
             f(&mut self.intro)
         }
-        fn find(&mut self, path: &[u8]) -> Option<FileHandle> {
-            self.log.push(format!("find {}", String::from_utf8_lossy(path)));
-            self.present.iter().position(|p| *p == path).map(|i| FileHandle::from_raw(i + 1))
-        }
-        fn name(&mut self, _: FileHandle) -> Vec<u8> {
-            b"s.scn".to_vec()
-        }
-        fn assign(&mut self, to: FileHandle, from: FileHandle) {
-            self.log.push(format!("{to:?} = {from:?}"));
-        }
-        fn delete(&mut self, file: FileHandle) {
-            self.log.push(format!("delete {file:?}"));
+        fn find(&mut self, path: &[u8]) -> Option<TempSpec> {
+            self.log.push(String::from_utf8_lossy(path).into_owned());
+            self.present.contains(&path).then(|| {
+                let mut found = TempSpec::new();
+                found.0.file.assign_bytes(path);
+                found
+            })
         }
     }
 
@@ -270,56 +228,40 @@ mod tests {
         disk
     }
 
-    const OLD: FileHandle = FileHandle::from_raw(9);
-    const TO: FileHandle = FileHandle::from_raw(8);
-
-    #[test]
-    fn every_file_is_deleted_once() {
-        let mut h = disk(&[]);
-        h.intro.map = OLD;
-        h.intro.sound = TO;
-        delete_files(&mut h);
-        delete_files(&mut h);
-        assert_eq!(h.log, ["delete FileHandle(9)", "delete FileHandle(8)"]);
-        set_file(&mut h, IntroFile::Scenario, OLD);
-        set_file(&mut h, IntroFile::Scenario, TO);
-        assert_eq!((h.intro.scenario, h.log.last().unwrap().as_str()), (TO, "delete FileHandle(9)"));
+    fn found(h: &mut Disk, which: IntroFile) -> Option<Vec<u8>> {
+        open(h, which).map(|found| found.0.file.bytes().to_vec())
     }
 
     #[test]
     fn the_map_is_a_jpeg_or_a_png() {
         let mut h = disk(&[b"Scenarios\\m.png"]);
-        h.intro.map = OLD;
-        assert!(open_into(&mut h, IntroFile::Map, TO));
-        assert_eq!(
-            h.log,
-            ["delete FileHandle(9)", "find Scenarios\\m.jpg", "find Scenarios\\m.png", "FileHandle(8) = FileHandle(1)"]
-        );
-        assert_eq!(h.intro.map, FileHandle::from_raw(1));
+        assert_eq!(found(&mut h, IntroFile::Map).unwrap(), b"Scenarios\\m.png");
+        assert_eq!(h.log, ["Scenarios\\m.jpg", "Scenarios\\m.png"]);
         let mut h = disk(&[b"Scenarios\\m.png", b"Scenarios\\m.jpg"]);
-        assert_eq!(open(&mut h, IntroFile::Map), Some(FileHandle::from_raw(2)));
+        assert_eq!(found(&mut h, IntroFile::Map).unwrap(), b"Scenarios\\m.jpg");
     }
 
     #[test]
-    fn a_missing_sound_leaves_the_target_alone() {
+    fn a_missing_sound_is_not_found() {
         let mut h = disk(&[]);
-        h.intro.sound = OLD;
-        assert!(!open_into(&mut h, IntroFile::Sound, TO));
-        assert_eq!(h.log, ["delete FileHandle(9)", "find Sounds\\v.mp3"]);
-        assert!(h.intro.sound.is_null());
+        assert_eq!(found(&mut h, IntroFile::Sound), None);
+        assert_eq!(h.log, ["Sounds\\v.mp3"]);
     }
 
     #[test]
     fn the_scenario_is_found_again_by_name_or_on_the_data_path() {
         let mut h = disk(&[b"s.scn"]);
-        assert_eq!(open(&mut h, IntroFile::Scenario), None);
+        assert_eq!(found(&mut h, IntroFile::Scenario), None);
         assert!(h.log.is_empty());
-        h.intro.scenario = OLD;
-        assert!(open_into(&mut h, IntroFile::Scenario, TO));
-        assert_eq!(
-            h.log,
-            ["delete FileHandle(9)", "find Scenarios\\s.scn", "find s.scn", "FileHandle(8) = FileHandle(1)"]
-        );
+        h.intro.scenario = Some(b"s.scn".to_vec());
+        for _ in 0..2 {
+            assert_eq!(found(&mut h, IntroFile::Scenario).unwrap(), b"s.scn");
+            assert_eq!(std::mem::take(&mut h.log), ["Scenarios\\s.scn", "s.scn"]);
+        }
+        // a scenario that is gone is not looked for a second time
+        h.present.clear();
+        assert_eq!((found(&mut h, IntroFile::Scenario), h.log.len()), (None, 2));
+        assert_eq!((found(&mut h, IntroFile::Scenario), h.log.len()), (None, 2));
     }
 
     #[test]
@@ -348,28 +290,5 @@ mod tests {
         for page in [IntroPage::Briefing, IntroPage::Hints, IntroPage::History] {
             assert_eq!(intro.text(page), b"original");
         }
-    }
-
-    #[test]
-    fn an_assigned_file_keeps_the_name_and_resets_its_access() {
-        use ee_base::fs::spec::TempSpec;
-        let mut source = TempSpec::new();
-        source.0.volume.assign_bytes(b"disk");
-        source.0.directory.assign_bytes(b"scenarios/");
-        source.0.file.assign_bytes(b"test.scn");
-        let target = TempSpec::new();
-        let read_access = target.0.file_access;
-        let to = FileHandle::own(target);
-        let from = FileHandle::own(source);
-        assign_spec(to, from);
-        from.with(|f| f.spec_mut().file.assign_bytes(b"other.scn"));
-        from.free();
-        to.with(|f| f.spec_mut().file_access = 2);
-        assign_spec(to, to);
-        let target = to.release().expect("an owned spec");
-        assert_eq!(target.0.volume.bytes(), b"disk");
-        assert_eq!(target.0.directory.bytes(), b"scenarios/");
-        assert_eq!(target.0.file.bytes(), b"test.scn");
-        assert_eq!(target.0.file_access, read_access);
     }
 }

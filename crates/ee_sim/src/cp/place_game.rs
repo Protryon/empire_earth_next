@@ -18,6 +18,7 @@ use super::{player_game::Cp, Selection};
 use crate::astar::cm_query::PathRegion;
 use crate::ids::{AreaHandle, CenterHandle, PlayerHandle, UnitHandle};
 use crate::units::player::PlayerMutation;
+use ee_data::unit_roles::Role;
 impl Selection for AreaSite {
     type Matched<'w> = (Tile, i32);
     fn select_in(self, world: &crate::World) -> Option<(Tile, i32)> {
@@ -167,7 +168,7 @@ impl crate::units::player::PlayerMutation for AssessSite<'_> {
         let regions = Regions.select_in(world).expect("live continent manager");
         let [x, y] = self.tile;
         let safety = pl::strict_site(flags, |area| regions.area_at_in(world, area, TilePoint { x, y }).is_some());
-        pl::farm_clearance(safety, class, || {
+        pl::farm_clearance(safety, world.type_has_role(Role::Farm, class), || {
             crate::units::uu_ffi::tile_unit_of_type_in(world, self.tile, pl::names::CP_TYPE_FORAGE_BUSH as u32)
                 .is_some()
         })
@@ -189,6 +190,9 @@ impl PlaceHost for Game<'_> {
     }
     fn layout(&mut self) -> Layout {
         Owner::Player(self.ctx.player).read_in(self.world, pw::layout_in).expect("registered player")
+    }
+    fn has_role(&mut self, role: Role, class: i32) -> bool {
+        self.world.type_has_role(role, class)
     }
     fn building(&mut self, class: i32) -> Building {
         Owner::Player(self.ctx.player)
@@ -399,7 +403,8 @@ impl PlaceHost for Game<'_> {
                 let area = cm.area_at_in(world, CmArea::PathArea, TilePoint { x, y });
                 let layout = pw::layout_in(world, player);
                 let edge = world.map().is_some_and(|m| crate::terrain::ground::is_edge_tile(&m.rts, x, y));
-                let site = pl::BuilderSite::new(tile, class, &layout, || {
+                let shore = world.type_has_role(Role::ShoreSite, class);
+                let site = pl::BuilderSite::new(tile, class, shore, &layout, || {
                     pw::SiteClass(class).select_in(world).map_or(0, |c| c.fields.mTileSize)
                 });
                 crate::world::PlayerView::from_player(player).units_in(world).any(|u| {
@@ -550,7 +555,7 @@ impl PlaceHost for Game<'_> {
 
 impl PlayerHost for Game<'_> {
     fn with_fields<R>(&mut self, f: impl FnOnce(&mut EeCpFields) -> R) -> R {
-        crate::units::player::with_player_mut_in(self.world, self.ctx.player.raw_u64(), |player| {
+        crate::units::player::with_player_mut_in(self.world, self.ctx.player, |player| {
             f(&mut player.computer_mut().expect("computer player").fields)
         })
         .expect("registered player")

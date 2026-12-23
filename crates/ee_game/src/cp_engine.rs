@@ -1,4 +1,4 @@
-//! The computer player's engine per computer seat and the AI manifest (`ee/EECPEngine.h`; docs/AI_LUA_PLAN.md §5 S0,
+//! The computer player's engine per computer seat and the AI manifest (`ee/EECPEngine.h`; docs/Ai/AI_LUA_PLAN.md §5 S0,
 //! "AI manifest"), whole in Rust since the game's leaves round 1 (EECPEngine.cpp): the manifest's files (EE_AI_SCRIPTS's
 //! folder, TEST ONLY, before Data\ai), its read once per process (the document's checks are ee_sim ai manifest.rs),
 //! the lobby's choices, EE_AI_ENGINE's overrides (TEST ONLY), the resolve of random (ee_sim ai seat.rs), the AI
@@ -140,8 +140,10 @@ pub fn id_list(entries: &[Entry]) -> Vec<u8> {
 }
 
 /// The game's own entries, then those of the mods: a choice's number (2 + k) stays what it is without them.
-fn read_manifests(output: &ee_sim::world::game_log::GameLog, mods: &[ee_mods::Computers]) -> Vec<Entry> {
+/// -> the entries, and how many are the game's own.
+fn read_manifests(output: &ee_sim::world::game_log::GameLog, mods: &[ee_mods::Computers]) -> (Vec<Entry>, usize) {
     let mut entries = read_manifest(output);
+    let own = entries.len();
     let in_mod = |module: &[u8]| {
         let name = format!("{}.lua", String::from_utf8_lossy(module).replace('.', "/").to_ascii_lowercase());
         mods.iter().any(|m| m.scripts.contains_key(&name))
@@ -164,7 +166,7 @@ fn read_manifests(output: &ee_sim::world::game_log::GameLog, mods: &[ee_mods::Co
             entries.push(Entry { classic: false, ..ai });
         }
     }
-    entries
+    (entries, own)
 }
 
 fn read_manifest(output: &ee_sim::world::game_log::GameLog) -> Vec<Entry> {
@@ -206,18 +208,28 @@ fn cs(text: &[u8]) -> &[u8] {
     &text[..text.iter().position(|&c| c == 0).unwrap_or(text.len())]
 }
 
-/// Keep the parsed records themselves for the lifetime of the process.
-static AIS: OnceLock<Vec<Entry>> = OnceLock::new();
+/// Keep the parsed records themselves for the lifetime of the process, and how many are the game's own.
+static AIS: OnceLock<(Vec<Entry>, usize)> = OnceLock::new();
 
 /// Called after the data root is selected, before the lobby can request AI choices.
 pub(crate) fn load_manifest(output: &ee_sim::world::game_log::GameLog) {
     AIS.get_or_init(|| read_manifests(output, &crate::mods::active().computers));
 }
 
-pub(crate) fn ais() -> &'static [Entry] {
+fn all() -> &'static (Vec<Entry>, usize) {
     #[cfg(test)]
     load_manifest(&Default::default());
     AIS.get().expect("AI manifest initialized at startup")
+}
+
+pub(crate) fn ais() -> &'static [Entry] {
+    &all().0
+}
+
+/// The entries that mods added.
+pub(crate) fn ais_of_mods() -> &'static [Entry] {
+    let (entries, own) = all();
+    &entries[*own..]
 }
 
 /// `EECPClassicAI`: the manifest's first AI marked "classic".
@@ -565,8 +577,8 @@ mod tests {
                 {"id":"mine","script":"mine.main"},{"id":"lost","script":"mine.lost"}]}"#,
         );
         let again = mine(r#"{"ais":[{"id":"mine","script":"mine.main"},{"id":"other","script":"mine.main"}]}"#);
-        let all = read_manifests(&output, &[first, again, mine("not a manifest")]);
-        assert_eq!(all[..own.len()], own);
+        let (all, count) = read_manifests(&output, &[first, again, mine("not a manifest")]);
+        assert_eq!((&all[..own.len()], count), (&own[..], own.len()));
         let added: Vec<_> = all[own.len()..].iter().map(|ai| (&ai.id[..], ai.classic)).collect();
         assert_eq!(added, [(&b"mine"[..], false), (b"other", false)]);
     }

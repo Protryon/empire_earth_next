@@ -11,7 +11,7 @@ use ee_sim::geom::viewport::GeViewport;
 pub(crate) struct ArrowScene {
     ambient_color: [f32; 3],
     ambient_intensity: f32,
-    lighting: u32,
+    lighting: bool,
     z_buffer: ZBufferMode,
     z_compare: CompareFunction,
     view_rectangle: ee_base::math::types::GeRectangle,
@@ -36,7 +36,7 @@ impl ArrowScene {
         scene.z_compare = CompareFunction::Less;
         scene.set_ambient_color([1.0; 3]);
         scene.set_ambient_intensity(1.0);
-        scene.lighting = 0;
+        scene.lighting = false;
         saved
     }
 
@@ -84,7 +84,7 @@ mod tests {
         let mut scene = SceneState::default();
         scene.set_ambient_color([0.25, 0.5, 0.75]);
         scene.set_ambient_intensity(0.5);
-        (scene.lighting, scene.z_buffer, scene.z_compare) = (3, ZBufferMode::WriteOnly, CompareFunction::Always);
+        (scene.lighting, scene.z_buffer, scene.z_compare) = (true, ZBufferMode::WriteOnly, CompareFunction::Always);
         scene.set_viewport(ee_base::math::types::GeRectangle::new(1., 2., 3., 4.), 0.25, 0.75);
         let before = scene.clone();
         let camera = GameCamera::default();
@@ -94,7 +94,7 @@ mod tests {
         assert_eq!(scene.depth_range, (0., 0.));
         assert_eq!(
             (scene.lighting, scene.z_buffer, scene.z_compare),
-            (0, ZBufferMode::TestOnly, CompareFunction::Less)
+            (false, ZBufferMode::TestOnly, CompareFunction::Less)
         );
         assert_eq!((scene.ambient_color(), scene.ambient_intensity()), ([1.0; 3], 1.0));
         assert_eq!(arrow_scale(&camera), 2.5);

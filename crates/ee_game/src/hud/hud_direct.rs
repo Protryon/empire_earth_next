@@ -59,7 +59,7 @@ pub struct EeScreensFormCallObjects {
     pub mOldMedia: Option<core::num::NonZeroUsize>,
     pub mMedia: Option<core::num::NonZeroUsize>,
     pub mFirst: Option<ee_sim::ids::UnitId>,
-    pub mTile: Option<core::num::NonZeroUsize>,
+    pub mTile: Option<ee_sim::ids::TileHandle>,
     pub mWall: Option<crate::input::mouse_modes::Placement<crate::input::mouse_modes::EeScreensBuildWallFields>>,
     pub mGate: Option<crate::input::mouse_modes::Placement<crate::input::mouse_modes::EeScreensBuildGateFields>>,
 }

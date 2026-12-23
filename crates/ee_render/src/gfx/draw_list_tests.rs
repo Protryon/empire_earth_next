@@ -14,14 +14,14 @@ fn the_getters_follow_the_lists_own_changes() {
         Resources::Log { tables: Default::default(), texture_32bit: false, vertices: Vec::new() },
         reads(),
     );
-    assert_eq!(l.get_fog(), 0);
-    l.set_fog(1);
+    assert!(!l.get_fog());
+    l.set_fog(true);
     l.set_zbuffer(ZBufferMode::TestAndWrite);
     l.set_blending(BlendFactor::SrcAlpha, BlendFactor::InvSrcAlpha);
     l.set_ambient(EeGfxColor { red: 0.5, green: 0.25, blue: 1.0 });
     assert_eq!(
         (l.get_fog(), l.get_zbuffer(), l.get_blending()),
-        (1, ZBufferMode::TestAndWrite, (BlendFactor::SrcAlpha, BlendFactor::InvSrcAlpha))
+        (true, ZBufferMode::TestAndWrite, (BlendFactor::SrcAlpha, BlendFactor::InvSrcAlpha))
     );
     assert_eq!(l.get_ambient(), EeGfxColor { red: 0.5, green: 0.25, blue: 1.0 });
     assert_eq!(l.items().len(), 4);
@@ -33,9 +33,9 @@ fn a_lighting_set_up_changes_the_answers_as_the_rasterizer() {
         Resources::Log { tables: Default::default(), texture_32bit: false, vertices: Vec::new() },
         reads(),
     );
-    l.set_fog(1);
+    l.set_fog(true);
     l.lighting(EeGfxLighting::FogOff);
-    assert_eq!(l.get_fog(), 0);
+    assert!(!l.get_fog());
     assert_eq!(l.items().last(), Some(&DrawItem::Lighting(EeGfxLighting::FogOff)));
 }
 
@@ -46,22 +46,22 @@ fn the_fog_factor_is_the_pickers_and_turns_the_fog_off() {
     let mut l =
         DrawList::new(Resources::Log { tables: Default::default(), texture_32bit: false, vertices: Vec::new() }, r);
     let at = Ge3DPoint::new(0.0, 15.0, 0.0);
-    // not linear: 1, the fog left as it is
-    l.set_fog(2);
-    assert_eq!(l.fog_factor(&at, 2), 1.0);
-    assert_eq!(l.get_fog(), 2);
-    // linear: half way through the range (the identity camera: the distance is y), the fog off
-    assert_eq!(l.fog_factor(&at, 1), 0.5);
-    assert_eq!(l.get_fog(), 0);
-    assert_eq!(l.fog_factor(&Ge3DPoint::new(0.0, 5.0, 0.0), 1), 1.0);
-    assert_eq!(l.fog_factor(&Ge3DPoint::new(0.0, 25.0, 0.0), 1), 0.0);
+    // no fog: 1, the state left as it is
+    l.set_fog(true);
+    assert_eq!(l.fog_factor(&at, false), 1.0);
+    assert!(l.get_fog());
+    // fog: half way through the range (the identity camera: the distance is y), the fog off
+    assert_eq!(l.fog_factor(&at, true), 0.5);
+    assert!(!l.get_fog());
+    assert_eq!(l.fog_factor(&Ge3DPoint::new(0.0, 5.0, 0.0), true), 1.0);
+    assert_eq!(l.fog_factor(&Ge3DPoint::new(0.0, 25.0, 0.0), true), 0.0);
 }
 
 #[test]
 fn a_replay_logs_what_direct_calls_logged() {
     let m = EeGfxModel::test_loaded(3);
     let t = GeTransformation::IDENTITY;
-    let mut x = LogRaster { fog: 1, fog_value: 0.75, ..LogRaster::default() };
+    let mut x = LogRaster { fog: true, fog_value: 0.75, ..LogRaster::default() };
     let mut l = DrawList::new(x.resources(), x.scene_reads());
     l.set_alpha_ref(0.5);
     let fog = l.get_fog();
@@ -70,7 +70,7 @@ fn a_replay_logs_what_direct_calls_logged() {
     let value = l.fog_factor(&Ge3DPoint::new(1.0, 2.0, 3.0), fog);
     l.model_transform(m, &t);
     l.model_scale(m, value);
-    assert_eq!(l.model_draw(m, 1.0), 0);
+    l.model_draw(m, 1.0);
     l.sprite(SpriteKind::Ground, &Ge3DPoint::new(1.0, 2.0, 3.0), EeGfxColor::default(), 0.5, 2.0, 1.0, 1.0, 0.0);
     l.set_fog(fog);
     // the lines the rasterizer trait logged for the same calls made directly
@@ -124,7 +124,7 @@ fn quiet_table() -> EeGfxRaster {
         frame_view: |_| (GeViewport::default(), false),
         draw_text: |_, _, _, _, _| {},
         load_texture: |_, _, _| EeGfxTexture::NONE,
-        screen_line: |_, _, _, _, _, _, _| 0,
+        screen_line: |_, _, _, _, _, _, _| {},
         texture_32bit: || true,
         bar_set: |_, _, _, _| {},
         bar_draw: |_, _| {},
@@ -146,7 +146,7 @@ fn a_held_list_builds_reads_and_replays_in_its_system_without_locking() {
         let (culling, model, count, turned) = quiet_table().drawn_in(system, true, |l| {
             let model = l.create_model(ModelCounts { polygons: 2, vertices: 4 }, "held", 1);
             l.set_alpha_ref(0.5);
-            l.set_fog(1);
+            l.set_fog(true);
             (l.get_culling(), model, l.vertex_count(model), (l.camera_yaw(), l.camera_pitch()))
         });
         assert_eq!(culling, CullMode::Ccw, "the reads are the held renderer's scene state");
@@ -154,14 +154,14 @@ fn a_held_list_builds_reads_and_replays_in_its_system_without_locking() {
         assert!(matches!(model, EeGfxModel::Built(_)));
         assert_eq!(count, 4);
         let scene = system.renderer().scene_state_mut();
-        assert_eq!((scene.alpha_ref, scene.fog_state), (0.5, 1), "replayed into the held renderer");
+        assert_eq!((scene.alpha_ref, scene.fog_on), (0.5, true), "replayed into the held renderer");
     });
 }
 
 #[test]
 fn replay_keeps_typed_states_and_their_device_values() {
     use crate::renderer::lights::SceneLights;
-    use crate::renderer::models::{Blend, Compare};
+    use crate::renderer::models::Blend;
 
     crate::gfx::raster::no_system::held(|system| {
         quiet_table().drawn_in(system, true, |list| {
@@ -173,9 +173,9 @@ fn replay_keeps_typed_states_and_their_device_values() {
             assert_eq!(list.get_zcompare(), CompareFunction::LessEqual);
         });
         let state = system.renderer().scene_state().model_state(&SceneLights::default());
-        assert_eq!(state.culling, 1);
-        assert_eq!(state.blend, Blend::Other(7, 8));
-        assert_eq!(state.depth.test, Some(Compare::LessEqual));
+        assert_eq!(state.culling, CullMode::Cw);
+        assert_eq!(state.blend, Blend::Other(BlendFactor::InvDestAlpha, BlendFactor::DestColor));
+        assert_eq!(state.depth.test, Some(CompareFunction::LessEqual));
         assert!(state.depth.write);
     });
 }

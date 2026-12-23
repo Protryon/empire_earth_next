@@ -253,12 +253,8 @@ fn placed(yaw: f32, x: f32, y: f32, z: f32) -> GeTransformation {
 
 /// A tile's height, 0 off the map.
 fn tile_height(tx: i32, ty: i32, sim_world: &ee_sim::World) -> f32 {
-    let tile = crate::gamecpp::map::map_tile(crate::gamecpp::map::map_in(sim_world), tx as i64, ty as i64, sim_world);
-    if tile != 0 {
-        crate::gamecpp::map::tile_height(tile, sim_world)
-    } else {
-        0.0
-    }
+    crate::gamecpp::map::map_tile(crate::gamecpp::map::map_in(sim_world), tx as i64, ty as i64, sim_world)
+        .map_or(0.0, |tile| crate::gamecpp::map::tile_height(tile, sim_world))
 }
 
 /// `sscanf(text, "%ld,%ld")`: both numbers.
@@ -293,7 +289,7 @@ pub fn two_longs(text: &str) -> Option<(i32, i32)> {
 pub fn unit_ref(owner: &'static crate::sim_world::WorldCell, word: &str, sim_world: &mut ee_sim::World) -> u32 {
     let Some(rest) = word.strip_prefix('@') else { return strtoul_0(word) as u32 };
     let Some((tx, ty)) = two_longs(rest) else { return 0xffff_ffff };
-    if sim_world.rts_record.mMap == 0 {
+    if sim_world.rts_record.mMap.is_none() {
         return 0xffff_ffff;
     }
     let tile = crate::gamecpp::map::map_tile(crate::gamecpp::map::map_in(sim_world), tx as i64, ty as i64, sim_world);
@@ -332,10 +328,7 @@ fn put_ghosts(
             continue;
         };
         // Keep the recorded farm-slot calculation outside the arena borrow.
-        let [gx, gy] = if [ee_data::known::unit::B_FARM, ee_data::known::unit::B_ROBOTIC_FARM]
-            .contains(&(class.kind as i32))
-            && multiple
-        {
+        let [gx, gy] = if class.has_role(ee_data::unit_roles::Role::Farm) && multiple {
             let slot = ee_sim::units::uu_ffi::slot_tile(sim_world, [tx, ty], i as i32);
             ({
                 let world = &mut *sim_world;
@@ -352,7 +345,7 @@ fn put_ghosts(
         let py = gy as f32 + half;
         let mut pz = 0.0f32;
         if h(owner, O::MapGetTile, 0, &[gx as i64, gy as i64], sim_world) != 0 {
-            let map = h(owner, O::WorldMap, 0, &[], sim_world) as usize;
+            let map = crate::gamecpp::map::map_in(sim_world);
             // the tile under the point exists
             pz = crate::rts::map::read_terrain(map, |t| t.mesh_z(px, py), sim_world);
             if pz < 0.0 {

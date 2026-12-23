@@ -35,7 +35,21 @@ Then:
 ```
 python -I tools/build_game.py                  # -> build/game/EE-AOC.exe, EE-SIM.exe
 python -I tools/build_game.py --test-profile   # -> build/game-test/EE-AOC.exe (harness image)
+python -I tools/build_game.py --pgo            # record a new profile, then build with it (Windows, about 27 minutes)
+python -I tools/build_game.py --no-pgo         # without a profile
 ```
+
+**Profile-guided builds (Windows).** `--pgo` builds a simulator that counts what runs, plays eight seeded games with it
+(`tools/pgo.py`, `TRAINING`) and lets the compiler use the counts. The recording stays in the main checkout's
+`build/pgo`, shared by its worktrees, and every later release or `--test-profile` build uses the last one; the build
+prints which. Without a recording, or without an LLVM of rustc's major version, it prints the reason and builds plainly.
+
+- An old recording is safe: a function changed since then is built as without a profile, so the gain shrinks slowly.
+  Record again after large changes to the simulation.
+- To compare the speed of two versions of the code, build both with `--no-pgo`: the changed functions of the newer one
+  would have no counts, and it would look slower than it is.
+- The Windows release package (`.github/workflows/release.yml`) records its own profile. The Linux and macOS packages
+  and the rolling `windows-exe` build are plain.
 
 The game reads its data as one loose `Data` folder in its own directory: the contents of both retail `data.ssa`
 archives (*Art of Conquest* and the original *Empire Earth*) and the original game's loose data, merged in the game's
@@ -195,7 +209,7 @@ which build was further ahead at the cap (the scorecard's mixed share) instead. 
 outcomes (`sim_sprt.py oc`): with W-L-C, a true gain of 0 is called better in 0.3% of runs and not better in 94%,
 after 31 seeds on average; -0.1 is rejected after 22 seeds; +0.2 is accepted in 97% after 35; +0.1 in only 58% (33%
 inconclusive: 64 seeds cannot resolve +0.1 reliably, nor +0.05, which needs about 170). Replayed over the 26 recorded
-A/B benches of docs/AI_RESEARCH.md 8.86-8.94 (`sim_sprt.py replay`; those of 8.86 and 8.93 rebuilt from
+A/B benches of docs/Ai/AI_RESEARCH.md 8.86-8.94 (`sim_sprt.py replay`; those of 8.86 and 8.93 rebuilt from
 build/sim/cache), it uses 74% of the pairs and contradicts no recorded conclusion: none is called better; the 8.86
 options and the rejected 8.94 variants stop at H0 after 17-26 of 32 pairs (8.86's hurt after 59 of 63); the 8.93 raid
 variants are undecided at 32 and the kept raids inconclusive at 64 (+0.047 a game); the kept 8.94 push is H0 in W-L-C
@@ -225,10 +239,10 @@ python -I tools/bench.py resume
 
 `tools/sim.py` stages the data tree per slot (`build/sim/stage/<slot>`: hard links, the tree is only read) and passes
 EE-SIM.exe its options (`EE-SIM.exe --help`). `--engine` picks each computer seat's engine (classic,
-random, an AI's id such as boom, or next for the manifest's first AI; docs/AI_LUA_PLAN.md) through the lobby's engine
+random, an AI's id such as boom, or next for the manifest's first AI; docs/Ai/AI_LUA_PLAN.md) through the lobby's engine
 boxes, as the lobby's host does: one value for every seat, or a comma list by seat. `classic` is the lobby's Classic:
 the AI the manifest marks `"classic": true` (classic_lua, the classic computer player's port to Lua). Every computer
-player runs a Lua AI: the C++ classic's decision code was deleted in stage 5 (docs/AI_RESEARCH.md §8.90). The report (JSON) holds the outcome, the game time and per player the
+player runs a Lua AI: the C++ classic's decision code was deleted in stage 5 (docs/Ai/AI_RESEARCH.md §8.90). The report (JSON) holds the outcome, the game time and per player the
 epoch, citizens, army, buildings, population and resources every `--sample-seconds`, and `wall_phases` (the wall
 seconds of start-up, menus, lobby, loading and game). See PORT_LEARNINGS.md "The
 headless simulation" for what it shares with the game and where it differs.
@@ -254,6 +268,12 @@ the base; every one plays the same games):
 | `target-cpu` x86-64-v2, x86-64-v3 | about -0.5%, -1%: within the noise | no: a separate build of every crate |
 | `opt-level = 2` | about 1% slower | no |
 | Lua's C compiled by clang-cl with the jump table, not by MSVC | -0.5%: within the noise | no |
+| A recorded profile, Rust code only (2026-12-23) | -17% to -19% | no: the next row |
+| A recorded profile, Rust, Lua's C and mimalloc (2026-12-23) | -21% to -23% | yes: "Profile-guided builds" above |
+
+The training games draw nothing. With the whole profile a drawn frame took 7.5% more processor time (4.63 against
+4.31 ms); without the functions that never ran in training (nine in ten) it takes no more than in a plain build
+(4.39 against 4.52 ms), and the simulator keeps its gain.
 
 **The scripted scenario editor gate**: `python -I tools/sim_editor.py` opens the scenario editor in EE-SIM, runs
 `tools/sim_editor/script.txt` (the editor's actions: maps, terrain, elevation, units, walls, gates, a quick save) and

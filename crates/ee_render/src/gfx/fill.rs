@@ -16,6 +16,7 @@ use crate::gfx::capture::{object_place, object_scale, sway_fraction};
 use crate::gfx::effects::EeGfxColor;
 use crate::gfx::rfil::EeGfxListUnit;
 use crate::gfx::walk::{owned_food, waypoint_tint, EeGfxUnitFacts};
+use crate::renderer::textures::AnimatedTextureId;
 
 const EE_GFX_FILL_RESOURCE_FOOD: u64 = 2;
 const EE_GFX_FILL_TECH_NONE: i32 = 100000;
@@ -23,7 +24,6 @@ const EE_GFX_FILL_CATEGORY_GATE: u64 = 0x19;
 const EE_GFX_FILL_GOAL_ATTACK_UNIT: u8 = 2;
 const EE_GFX_FILL_GOAL_ATTACK_GROUND: u8 = 3;
 const EE_GFX_FILL_GOAL_CAST_CALAMITY: u8 = 11;
-const EE_GFX_FILL_TYPE_PRIEST_TOWER: u64 = ee_data::known::unit::B_PRIEST_TOWER as u64;
 const EE_GFX_FILL_TYPE_SPACE_TURRET: u64 = ee_data::known::unit::B_SPACE_TURRET as u64;
 const EE_GFX_FILL_TYPE_ORBITAL_SPACE_STATION: u64 = ee_data::known::unit::W_ORBITAL_SPACE_STATION as u64;
 const EE_GFX_FILL_TYPE_WAYPOINT: u64 = ee_data::known::unit::WAYPOINT as u64;
@@ -62,6 +62,8 @@ pub struct EeGfxFillUnit {
     /// the graphic object, set before the fill, and the scaffolding's
     pub source: GraphicObjectHandle,
     pub source2: GraphicObjectHandle,
+    /// Drawn in the place of the graphic object's texture, set after the fill.
+    pub texture: Option<AnimatedTextureId>,
     pub scale: f32,
     pub selection_size: f32,
     pub shadow_scale: f32,
@@ -351,7 +353,7 @@ pub fn fill_unit_fields<H: FillHost>(
         {
             result.fighting += 1.0;
         }
-        if c_class.unit_type() == EE_GFX_FILL_TYPE_PRIEST_TOWER
+        if c_class.unit_class().fields.has_role(ee_data::unit_roles::Role::ShowsRangeCircle)
             && c.is_built()
             && host.group_contains(current.key(), ch)
         {

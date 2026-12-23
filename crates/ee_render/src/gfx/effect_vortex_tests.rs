@@ -15,13 +15,13 @@ struct Host {
 }
 
 impl Effect2DHost for Host {
-    fn base_queue(&mut self, _r: &mut crate::gfx::effect_state::EeGfxEffectRecord) -> i32 {
-        0
+    fn base_queue(&mut self, _r: &mut crate::gfx::effect_state::EeGfxEffectRecord) -> OpResult {
+        Ok(())
     }
     fn queue(&mut self, index: u32) {
         self.calls.push(format!("queue {index}"));
     }
-    fn load_media(&mut self) -> i32 {
+    fn load_media(&mut self) -> Result<()> {
         panic!("not the vortex's")
     }
     fn frames(&mut self, _index: u32) -> EeGfxFrames {
@@ -51,9 +51,9 @@ impl Effect2DHost for Host {
     fn terrain_z(&mut self, _x: f32, _y: f32) -> f32 {
         0.0
     }
-    fn object_media(&mut self) -> i32 {
+    fn object_media(&mut self) -> Result<()> {
         self.calls.push("media".into());
-        0
+        Ok(())
     }
     fn orbital_count(&mut self) -> u32 {
         2
@@ -79,22 +79,24 @@ fn vortex_spins_ages_and_fades() {
     };
     // SAFETY (each call): the record is live and only reached through this pointer during the call
     {
-        x.drawn(EeGfxEffect3DOp::CreateAt.draws(), |l| effect2d(EeGfxEffect3DOp::CreateAt, &mut r, &g, &mut h, l));
+        let _ =
+            x.drawn(EeGfxEffect3DOp::CreateAt.draws(), |l| effect2d(EeGfxEffect3DOp::CreateAt, &mut r, &g, &mut h, l));
         assert_eq!((r.position, r.sprite.start), (Ge3DPoint { x: 1.0, y: 2.0, z: 3.0 }, Ge3DPoint::default()));
-        x.drawn(EeGfxEffect3DOp::SetUp.draws(), |l| effect2d(EeGfxEffect3DOp::SetUp, &mut r, &g, &mut h, l));
+        let _ = x.drawn(EeGfxEffect3DOp::SetUp.draws(), |l| effect2d(EeGfxEffect3DOp::SetUp, &mut r, &g, &mut h, l));
         assert_eq!((r.sprite.angle, r.bounding_radius), (0.1, 2.0));
         for _ in 0..2 {
             assert_eq!(
                 x.drawn(EeGfxEffect3DOp::Step.draws(), |l| effect2d(EeGfxEffect3DOp::Step, &mut r, &g, &mut h, l)),
-                0
+                Ok(())
             );
         }
         // 0.1 + 0.5 + 0.5 wraps once
         assert!((r.sprite.angle - 0.1).abs() < 1e-6);
         assert_eq!(r.sprite.age, 0.2);
-        x.drawn(EeGfxEffect3DOp::Queue.draws(), |l| effect2d(EeGfxEffect3DOp::Queue, &mut r, &g, &mut h, l));
+        let _ = x.drawn(EeGfxEffect3DOp::Queue.draws(), |l| effect2d(EeGfxEffect3DOp::Queue, &mut r, &g, &mut h, l));
         r.sprite.draw_age = 0.95;
-        x.drawn(EeGfxEffect3DOp::DrawPass5.draws(), |l| effect2d(EeGfxEffect3DOp::DrawPass5, &mut r, &g, &mut h, l));
+        let _ = x
+            .drawn(EeGfxEffect3DOp::DrawPass5.draws(), |l| effect2d(EeGfxEffect3DOp::DrawPass5, &mut r, &g, &mut h, l));
     }
     assert_eq!(x.calls[5], "transform 1 2 3.2");
     assert!(x.calls.iter().any(|c| c.starts_with("opacity 0.49") || c.starts_with("opacity 0.50")));
@@ -108,8 +110,10 @@ fn vortex_spins_ages_and_fades() {
     let mut x = LogRaster::default();
     // SAFETY: as above
     {
-        x.drawn(EeGfxEffect3DOp::DrawPass5.draws(), |l| effect2d(EeGfxEffect3DOp::DrawPass5, &mut back, &g, &mut h, l));
-        x.drawn(EeGfxEffect3DOp::Step.draws(), |l| effect2d(EeGfxEffect3DOp::Step, &mut back, &g, &mut h, l));
+        let _ = x.drawn(EeGfxEffect3DOp::DrawPass5.draws(), |l| {
+            effect2d(EeGfxEffect3DOp::DrawPass5, &mut back, &g, &mut h, l)
+        });
+        let _ = x.drawn(EeGfxEffect3DOp::Step.draws(), |l| effect2d(EeGfxEffect3DOp::Step, &mut back, &g, &mut h, l));
         assert_eq!(orbitals(&mut back).list[1].angle, 0.7);
     }
     assert_eq!(x.calls.iter().filter(|c| c.starts_with("pre ")).count(), 2);

@@ -230,7 +230,9 @@ pub fn prepare_local_ai(
         let grant = GrantRules { can_buy: true, allow_custom: custom, local: Some(id) };
         choice.accept(owner, id, grant, world).ok_or("local civilization already chosen")?.finish(world);
         let actual = &world.player_by_handle(player).ok_or("missing local player")?.civilization;
-        if actual.mPurchasedUpgrades.as_slice() != choice.upgrades {
+        // (a mod's handler may have refused one)
+        let asked = world.hears(ee_data::mod_events::SimEvent::CanBuyCivAttribute);
+        if !asked && actual.mPurchasedUpgrades.as_slice() != choice.upgrades {
             return Err("local civilization purchases did not match the requested upgrades".into());
         }
         description.push_str(&format!(
@@ -464,15 +466,15 @@ pub fn rules_problems() -> Vec<String> {
     crate::gamecpp::database::overrides().problems().iter().map(|p| String::from_utf8_lossy(p).into_owned()).collect()
 }
 
-/// The world's map and lock-ready flag (`gWorld.mMap`, [`crate::sim_world::is_lock_ready`]; `0` and `false` before the
-/// world is made, and in a unit test).
-pub fn world_map_and_lock(sim_world: &ee_sim::World) -> (usize, bool) {
+/// The world's map and lock-ready flag (`gWorld.mMap`, [`crate::sim_world::is_lock_ready`]; none and `false` before
+/// the world is made, and in a unit test).
+pub fn world_map_and_lock(sim_world: &ee_sim::World) -> (Option<ee_sim::ids::MapHandle>, bool) {
     #[cfg(not(test))]
     {
-        (sim_world.rts_record.mMap as usize, crate::sim_world::is_lock_ready())
+        (sim_world.rts_record.mMap, crate::sim_world::is_lock_ready())
     }
     #[cfg(test)]
-    (0, false)
+    (None, false)
 }
 
 /// The saved game's (0) or the scenario's (1) file extension (`gSavedGameExtension`, `gScenarioExtension`: constants
@@ -840,7 +842,7 @@ pub fn sight_capture_sweep(
     recording: &cap::Recording,
     sim_world: &mut ee_sim::World,
 ) {
-    if !recording.active() || crate::gamecpp::map::map_in(sim_world) == 0 {
+    if !recording.active() || crate::gamecpp::map::map_in(sim_world).is_none() {
         return;
     }
     let radius = world(WORLD_WONDER_SIGHT_RADIUS).mFloatValue;

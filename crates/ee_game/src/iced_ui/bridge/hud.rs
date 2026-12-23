@@ -13,6 +13,16 @@ struct LiveHudHost<'a> {
     db: &'a hud::Form11Db,
     model: super::super::hud_model::HudModel,
     size: (f32, f32),
+    /// What the mods made of the panels.
+    mods: Option<std::sync::Arc<ee_mods::ui::hud::HudNow>>,
+}
+
+#[cfg(not(test))]
+impl LiveHudHost<'_> {
+    /// How a mod's button is, if the control is one.
+    fn button(&self, control: u32) -> Option<ee_mods::ui::hud::ButtonNow> {
+        self.mods.as_ref()?.buttons.get(super::super::hud_mods::button_of(control)?).copied()
+    }
 }
 
 #[cfg(not(test))]
@@ -39,7 +49,10 @@ impl hud::HudHost for LiveHudHost<'_> {
     }
 
     fn is_visible(&mut self, ctl: &hud::ControlDef) -> bool {
-        self.model.visible(ctl)
+        match self.button(ctl.index) {
+            Some(button) => self.model.button_visible(ctl, button.shown),
+            None => self.model.visible(ctl),
+        }
     }
 
     fn control_rect(&mut self, ctl: &hud::ControlDef) -> Option<[f32; 4]> {
@@ -66,7 +79,8 @@ impl hud::HudHost for LiveHudHost<'_> {
     }
 
     fn blink_start(&self, control: u32) -> Option<u64> {
-        self.model.blinking.get(&control).copied()
+        let of_mod = self.button(control).filter(|button| button.blinking).map(|_| 0);
+        of_mod.or_else(|| self.model.blinking.get(&control).copied())
     }
 
     fn command_sprite(&self, control: u32) -> Option<u32> {
@@ -165,7 +179,13 @@ pub(crate) fn read_hud_snapshot(sim_world: &mut ee_sim::World) -> hud::Snapshot 
     // resolve outside the lock, and the immutable layout is shared across frames.
     let (db, model) = mailbox(|m| (super::super::hud_model::layout(m).clone(), m.hud.draw_snapshot()));
     let size = super::super::hud_model::form_size();
-    hud::Snapshot::read_with_db(&mut LiveHudHost { db: &db, model, size }, &db, sim_world)
+    let mods = crate::mods::presentation::hud();
+    let mut host = LiveHudHost { db: &db, model, size, mods: mods.clone() };
+    let mut snapshot = hud::Snapshot::read_with_db(&mut host, &db, sim_world);
+    if let Some(now) = mods {
+        snapshot.hide_resources(&now, &db, size);
+    }
+    snapshot
 }
 
 #[cfg(not(test))]
@@ -257,6 +277,14 @@ pub(crate) fn dispatch_hud_action(action: hud::Action, sim_world: &mut ee_sim::W
                 mailbox(|m| m.hud.icon_selection = selection);
             }
         }
+        hud::Action::ModButton(at, did) => {
+            use ee_mods::ui::screens::Did;
+            let button = crate::mods::active().screens.line_buttons.get(at);
+            if let Some(button) = button.filter(|b| did == Did::Press && !b.sound.is_empty()) {
+                mailbox(|m| m.sound_cache.play_ui_sound(&button.sound));
+            }
+            crate::mods::presentation::did_to_button(sim_world, at, &did);
+        }
         hud::Action::FinishIconSelection => {
             let mut selection = mailbox(|m| {
                 let selection = &mut m.hud.icon_selection;
@@ -308,6 +336,7 @@ pub(super) fn run_in_game_action(action: InGameAction, sim_world: &mut ee_sim::W
             }
         },
         InGameAction::DebugSound(message) => crate::menu::debug_sound_ffi::run(message, sim_world),
+        InGameAction::ModForm(action) => super::mod_form::act(action, sim_world),
         InGameAction::ChatInput(act) => match act {
             chat_input::Action::SetEditText(text) => {
                 use crate::menu::menus::MenuHost;

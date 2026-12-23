@@ -9,7 +9,7 @@
 
 use super::step::UnitStep;
 use super::tech_cases::{queued_node, CurrentResearch};
-use crate::ids::{UnitClassHandle, UnitHandle};
+use crate::ids::{TechNodeId, UnitClassHandle, UnitHandle};
 use crate::units::cu_body::{CuHost, ProductionNotice};
 use crate::units::cu_records::{Change, ClassField, DeathSwap, Field, FloatField, Link, LinkedUnit, Query};
 use ee_data::mod_events::SimEvent;
@@ -19,6 +19,7 @@ const TECH_NONE: i64 = 100000;
 const AI_KIND_HERO: i64 = 0x1b;
 const UNIT_TYPE_FORTRESS: i64 = ee_data::known::unit::B_FORTRESS as i64;
 const UNIT_TYPE_AIRPORT: i64 = ee_data::known::unit::B_AIRPORT as i64;
+#[cfg(test)]
 pub(super) const UNIT_TYPE_TELEPORTER: i64 = ee_data::known::unit::B_TELEPORTER as i64;
 const UNIT_TYPE_SP15_SPACE_FIGHTER: i64 = ee_data::known::unit::SP15_SPACE_FIGHTER as i64;
 const CATEGORY_LAND_CITIZEN: i64 = 6;
@@ -128,7 +129,7 @@ impl crate::units::cu_records::RecordQuery for HeroClass {
 /// The affordability check runs first. Read the live node, class and
 /// scenario limit together, then count heroes only if required.
 #[derive(Clone, Copy)]
-struct ResearchAdmission(u64);
+struct ResearchAdmission(TechNodeId);
 
 enum Eligibility {
     Disallowed,
@@ -140,7 +141,7 @@ impl crate::units::cu_records::RecordQuery for ResearchAdmission {
     type Value = Eligibility;
 
     fn resolve(self, world: &crate::World, unit: Option<UnitHandle>) -> Eligibility {
-        let node = super::tech_cases::nd(self.0).expect("live node");
+        let node = self.0;
         if !world.tech().fields(node).mIsAllowed {
             return Eligibility::Disallowed;
         }
@@ -158,10 +159,10 @@ impl crate::units::cu_records::RecordQuery for ResearchAdmission {
         mut read: impl FnMut(super::cu_records::Trace, u64, i64) -> i64,
     ) -> Eligibility {
         use super::cu_records::Trace;
-        if read(Trace::NodeAllowed, self.0, 0) == 0 {
+        if read(Trace::NodeAllowed, TechNodeId::tag(self.0), 0) == 0 {
             return Eligibility::Disallowed;
         }
-        let kind = long(read(Trace::NodeUnitClass, self.0, 0));
+        let kind = long(read(Trace::NodeUnitClass, TechNodeId::tag(self.0), 0));
         if kind > 0 && HeroClass(kind).recorded(peer, &mut read) {
             return HeroLimit.recorded(peer, read).map_or(Eligibility::Allowed, Eligibility::CheckHeroes);
         }
@@ -171,7 +172,7 @@ impl crate::units::cu_records::RecordQuery for ResearchAdmission {
 
 /// Only a technology with no class and a non-upgrade kind needs to
 /// be disabled after payment and announced to the UI.
-fn finish_paid_research(world: &mut crate::World, node: crate::ids::TechNodeId) -> bool {
+fn finish_paid_research(world: &mut crate::World, node: TechNodeId) -> bool {
     let data = world.tech().node_data(node).map(|d| &d.fields);
     let index = data.map_or(0, |d| d.mUnitClass);
     let class = u16::try_from(index).ok().and_then(|id| world.class(crate::ids::ClassId::new(id)));
@@ -195,7 +196,7 @@ impl HeroSlot {
             Self::Release => (heroes > 0).then_some(heroes.wrapping_sub(1)),
         }
     }
-    fn apply_node(self, step: &mut UnitStep<'_>, node: u64) {
+    fn apply_node(self, step: &mut UnitStep<'_>, node: Option<TechNodeId>) {
         let index = super::tech_cases::node_class(step.world, node);
         if index > 0 {
             self.apply_in(step, HeroClass(index));
@@ -203,7 +204,13 @@ impl HeroSlot {
     }
 
     #[cfg(test)]
-    fn apply(self, h: &mut (impl CuHost + ?Sized), unit: Option<UnitHandle>, node: u64, sim_world: &mut crate::World) {
+    fn apply(
+        self,
+        h: &mut (impl CuHost + ?Sized),
+        unit: Option<UnitHandle>,
+        node: Option<TechNodeId>,
+        sim_world: &mut crate::World,
+    ) {
         let index = long(h.node_unit_class(unit, node, sim_world));
         if index <= 0 {
             return;
@@ -244,10 +251,10 @@ enum Refund {
 }
 
 impl Refund {
-    fn release_in(self, step: &mut UnitStep<'_>, node: u64) -> bool {
+    fn release_in(self, step: &mut UnitStep<'_>, node: Option<TechNodeId>) -> bool {
         let index = super::tech_cases::node_class(step.world, node);
         if self == Self::Cancel || index <= 0 {
-            step.world.tech_mut().fields_mut(super::tech_cases::nd(node).expect("live node")).mIsAllowed = true;
+            step.world.tech_mut().fields_mut(node.expect("live node")).mIsAllowed = true;
         }
         if index > 0 {
             HeroSlot::Release.apply_in(step, HeroClass(index));
@@ -260,7 +267,7 @@ impl Refund {
         self,
         h: &mut (impl CuHost + ?Sized),
         unit: Option<UnitHandle>,
-        node: u64,
+        node: Option<TechNodeId>,
         sim_world: &mut crate::World,
     ) -> bool {
         if self == Self::Cancel {
@@ -323,14 +330,17 @@ struct Jit {
 impl Jit {
     /// A refund may change the queue. Pop the live tail only after it
     /// returns, then prepare exactly one more refund on the same borrow.
-    fn advance(&mut self, mut step: UnitStep<'_>) -> std::ops::ControlFlow<Option<ProductionNotice>, u64> {
+    fn advance(
+        &mut self,
+        mut step: UnitStep<'_>,
+    ) -> std::ops::ControlFlow<Option<ProductionNotice>, Option<TechNodeId>> {
         use super::cu_records::RecordQuery;
         use std::ops::ControlFlow;
         if self.refunded {
             Change::Field(Field::PopQueue).apply(step.world, step.handle);
         } else if let Some(current) = step.handle.and_then(|unit| CurrentResearch::read(step.world, unit)) {
-            let node = current.handle();
-            if node != 0 {
+            let node = current.node();
+            if node.is_some() {
                 self.changed |= Refund::Jit.release_in(&mut step, node);
             }
         }
@@ -338,7 +348,7 @@ impl Jit {
             Tail::Empty(notice) => ControlFlow::Break(notice),
             Tail::Technology(id) => {
                 let node = queued_node(step.world, step.handle, id as i32);
-                if node != 0 {
+                if node.is_some() {
                     self.changed |= Refund::Jit.release_in(&mut step, node);
                 }
                 self.refunded = true;
@@ -357,7 +367,7 @@ pub fn update_jit<H: CuHost + ?Sized>(h: &mut H, unit: Option<UnitHandle>, sim_w
     let notice = {
         let mut changed = false;
         let node = h.current_node(unit, sim_world);
-        if node != 0 && Refund::Jit.release(h, unit, node, sim_world) {
+        if node.is_some() && Refund::Jit.release(h, unit, node, sim_world) {
             changed = true;
         }
         loop {
@@ -366,7 +376,7 @@ pub fn update_jit<H: CuHost + ?Sized>(h: &mut H, unit: Option<UnitHandle>, sim_w
                 Tail::Empty(notice) => break notice,
             };
             let node = h.research_node(unit, technology, sim_world);
-            if node != 0 && Refund::Jit.release(h, unit, node, sim_world) {
+            if node.is_some() && Refund::Jit.release(h, unit, node, sim_world) {
                 changed = true;
             }
             h.refund_technology(unit, node, 1.0, sim_world);
@@ -383,7 +393,7 @@ pub fn update_jit<H: CuHost + ?Sized>(h: &mut H, unit: Option<UnitHandle>, sim_w
 pub(super) fn release_queued_hero<H: CuHost + ?Sized>(
     h: &mut H,
     unit: Option<UnitHandle>,
-    node: u64,
+    node: Option<TechNodeId>,
     sim_world: &mut crate::World,
 ) {
     HeroSlot::Release.apply(h, unit, node, sim_world);
@@ -392,13 +402,13 @@ pub(super) fn release_queued_hero<H: CuHost + ?Sized>(
 impl UnitStep<'_> {
     pub(super) fn release_current_hero(&mut self) -> Option<CurrentResearch> {
         let current = CurrentResearch::read(self.world, self.handle?)?;
-        if current.handle() != 0 {
-            HeroSlot::Release.apply_node(self, current.handle());
+        if current.node().is_some() {
+            HeroSlot::Release.apply_node(self, current.node());
         }
         Some(current)
     }
 
-    fn cancel_order(&mut self, technology: i64) -> u64 {
+    fn cancel_order(&mut self, technology: i64) -> Option<TechNodeId> {
         let node = queued_node(self.world, self.handle, technology as i32);
         Refund::Cancel.release_in(self, node);
         node
@@ -468,24 +478,30 @@ enum Cancellation {
 
 #[derive(Debug, PartialEq)]
 enum RefundTarget {
-    Queued(u64),
-    Current(u64),
+    Queued(Option<TechNodeId>),
+    Current(Option<TechNodeId>),
 }
 
 trait CancellationQueue {
-    fn cancel_front(&mut self) -> Option<u64>;
-    fn cancel_match(&mut self, technology: i32, search: bool, kept: &mut Vec<(i64, i64)>) -> Option<u64>;
+    fn cancel_front(&mut self) -> Option<Option<TechNodeId>>;
+    fn cancel_match(&mut self, technology: i32, search: bool, kept: &mut Vec<(i64, i64)>)
+        -> Option<Option<TechNodeId>>;
     fn restore(&mut self, kept: Vec<(i64, i64)>);
-    fn cancel_current(&mut self, matching: Option<i32>) -> Option<u64>;
+    fn cancel_current(&mut self, matching: Option<i32>) -> Option<Option<TechNodeId>>;
 }
 
 impl CancellationQueue for UnitStep<'_> {
-    fn cancel_front(&mut self) -> Option<u64> {
+    fn cancel_front(&mut self) -> Option<Option<TechNodeId>> {
         let (technology, _) = self.take_order()?;
         Some(self.cancel_order(technology))
     }
 
-    fn cancel_match(&mut self, technology: i32, search: bool, kept: &mut Vec<(i64, i64)>) -> Option<u64> {
+    fn cancel_match(
+        &mut self,
+        technology: i32,
+        search: bool,
+        kept: &mut Vec<(i64, i64)>,
+    ) -> Option<Option<TechNodeId>> {
         let order = self.remove_until(technology, search, kept)?;
         Some(self.cancel_order(order))
     }
@@ -494,7 +510,7 @@ impl CancellationQueue for UnitStep<'_> {
         self.restore_orders(kept);
     }
 
-    fn cancel_current(&mut self, matching: Option<i32>) -> Option<u64> {
+    fn cancel_current(&mut self, matching: Option<i32>) -> Option<Option<TechNodeId>> {
         if matching.is_some() {
             let class = super::rec::unit_and_class_in(self.world, self.handle)?.1?;
             if !super::cls_dispatch::is_land_building(class.fields.mCategory as usize) {
@@ -507,7 +523,7 @@ impl CancellationQueue for UnitStep<'_> {
             return None;
         }
         let node =
-            self.handle.and_then(|unit| CurrentResearch::read(self.world, unit)).map_or(0, |current| current.handle());
+            self.handle.and_then(|unit| CurrentResearch::read(self.world, unit)).and_then(|current| current.node());
         Refund::Cancel.release_in(self, node);
         Some(node)
     }
@@ -515,7 +531,7 @@ impl CancellationQueue for UnitStep<'_> {
 
 #[cfg(test)]
 impl<H: CuHost + ?Sized> CancellationQueue for (&mut H, Option<UnitHandle>) {
-    fn cancel_front(&mut self) -> Option<u64> {
+    fn cancel_front(&mut self) -> Option<Option<TechNodeId>> {
         let sim_world = &mut crate::World::new();
         let (h, unit) = self;
         if h.read_record(*unit, Query::QueueSize, sim_world) == 0 {
@@ -528,7 +544,12 @@ impl<H: CuHost + ?Sized> CancellationQueue for (&mut H, Option<UnitHandle>) {
         Some(h.research_node(*unit, tech, sim_world))
     }
 
-    fn cancel_match(&mut self, technology: i32, search: bool, kept: &mut Vec<(i64, i64)>) -> Option<u64> {
+    fn cancel_match(
+        &mut self,
+        technology: i32,
+        search: bool,
+        kept: &mut Vec<(i64, i64)>,
+    ) -> Option<Option<TechNodeId>> {
         let sim_world = &mut crate::World::new();
         let (h, unit) = self;
         while h.read_record(*unit, Query::QueueSize, sim_world) != 0 {
@@ -559,7 +580,7 @@ impl<H: CuHost + ?Sized> CancellationQueue for (&mut H, Option<UnitHandle>) {
         }
     }
 
-    fn cancel_current(&mut self, matching: Option<i32>) -> Option<u64> {
+    fn cancel_current(&mut self, matching: Option<i32>) -> Option<Option<TechNodeId>> {
         let sim_world = &mut crate::World::new();
         let (h, unit) = self;
         if matching.is_some() && !h.is_land_building(*unit, sim_world) {
@@ -654,13 +675,13 @@ impl ProductionQueue {
         use super::player_units::HeroTotal;
         use crate::cp::player_game::AffordQuery;
         let offer = super::tech_cases::ResearchOffer(technology).resolve(step.world, unit);
-        let node = crate::ids::TechNodeId::from_raw(offer.node);
-        let query = AffordQuery { node, unit_type: offer.kind, count: 1 };
+        let query = AffordQuery { node: offer.node, unit_type: offer.kind, count: 1 };
         let purchase = Purchase { query, base: false };
         if offer.player.is_none() || !purchase.read(step.world, offer.player) {
             return None;
         }
-        match ResearchAdmission(offer.node).resolve(step.world, unit) {
+        let node = offer.node.expect("live node");
+        match ResearchAdmission(node).resolve(step.world, unit) {
             Eligibility::Disallowed => return None,
             Eligibility::CheckHeroes(limit) => {
                 let heroes = Heroes(HeroTotal { living: true, orders: true });
@@ -677,9 +698,8 @@ impl ProductionQueue {
         let notice = ProductionNotice::new();
         HeroSlot::Reserve.apply_node(&mut step, offer.node);
         if let Some(player) = offer.player {
-            crate::cp::player_game::pay_in(step.world, player, node, offer.kind, 1.);
+            crate::cp::player_game::pay_in(step.world, player, offer.node, offer.kind, 1.);
         }
-        let node = super::tech_cases::nd(offer.node).expect("live node");
         Some(finish_paid_research(step.world, node).then_some(notice))
     }
 
@@ -719,7 +739,7 @@ impl ProductionQueue {
             };
             let (RefundTarget::Queued(node) | RefundTarget::Current(node)) = refund;
             if let (Self::Cancel(Cancellation::Matching { .. }), RefundTarget::Queued(_)) = (&*self, &refund) {
-                let id = super::tech_cases::nd(node).and_then(|n| world.tech().node_data(n)).map(|d| d.fields.mID);
+                let id = node.and_then(|n| world.tech().node_data(n)).map(|d| d.fields.mID);
                 told.extend(id.map(|id| (SimEvent::ResearchCancelled, id)));
             }
             super::cu_body::refund_order(world, unit, node, 1.);
@@ -808,7 +828,7 @@ impl UnitStep<'_> {
             self.change(Change::Field(Field::ProductionTime(0)));
         } else {
             let node = queued_node(self.world, self.handle, new);
-            if node != 0 {
+            if node.is_some() {
                 HeroSlot::Reserve.apply_node(&mut self, node);
             }
         }
@@ -840,7 +860,7 @@ pub fn replace_research<H: CuHost + ?Sized>(
             }
             if i64::from(new) != TECH_NONE {
                 let node = h.research_node(unit, i64::from(new), sim_world);
-                if node != 0 {
+                if node.is_some() {
                     HeroSlot::Reserve.apply(h, unit, node, sim_world);
                 }
             }
@@ -881,7 +901,7 @@ pub fn queue_research<H: CuHost + ?Sized>(
             if !h.can_afford(unit, node, sim_world) {
                 return;
             }
-            match h.read_record(unit, ResearchAdmission(node), sim_world) {
+            match h.read_record(unit, ResearchAdmission(node.expect("live node")), sim_world) {
                 Eligibility::Disallowed => return,
                 Eligibility::CheckHeroes(limit) if h.hero_count(unit, sim_world) >= limit => return,
                 _ => {}
@@ -900,7 +920,16 @@ pub fn queue_research<H: CuHost + ?Sized>(
         let changed = {
             let index = long(h.node_unit_class(unit, node, sim_world));
             let no_class = index < 0 || h.read_record(unit, Query::LookupClass(index), sim_world) == 0;
-            if no_class && h.record(super::cu_records::Trace::NodeKind, unit, node, 0, 0, &mut [0.0; 4], sim_world) != 3
+            if no_class
+                && h.record(
+                    super::cu_records::Trace::NodeKind,
+                    unit,
+                    TechNodeId::tag(node),
+                    0,
+                    0,
+                    &mut [0.0; 4],
+                    sim_world,
+                ) != 3
             {
                 h.set_node_allowed(unit, node, false, sim_world);
                 true
@@ -2152,7 +2181,7 @@ impl super::cu_records::RecordQuery for UnloadWalk {
     type Value = UnloadAction;
     fn resolve(self, world: &crate::World, unit: Option<UnitHandle>) -> Self::Value {
         if let Some(cargo) = self.arrival {
-            if Query::Class(ClassField::UnitType).get(world, unit) == UNIT_TYPE_TELEPORTER {
+            if Query::Class(ClassField::UnloadsAnywhere).get(world, unit) != 0 {
                 #[cfg(not(test))]
                 let cargo = super::uu_cases::Attachment::capture(world, cargo);
                 return UnloadAction::Arrival(cargo);

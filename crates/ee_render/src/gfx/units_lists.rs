@@ -46,14 +46,13 @@ fn unit_record<'a>(graphics: Option<&GraphicTable>, unit: &'a EeGfxListUnit) -> 
             (model, texture, g.bar(), center, f.mIsDrawn, f.mAlphaReference, f.mOpacity)
         })
         .unwrap_or_default();
-    let texture = unit.texture.or(texture);
     let mut r = EeGfxRenderUnit {
         transformation: u.transformation,
         player_color: color(u.player_color),
         tint_color: color(u.tint_color),
         object,
         model: EeGfxModel::loaded(model),
-        texture: EeGfxTexture::loaded(texture),
+        texture: EeGfxTexture::loaded(u.texture.or(texture)),
         center,
         bar,
         drawn,
@@ -136,9 +135,9 @@ fn slots<S: PoolSlot>(map: &EeGfxRfilPairs<S>) -> impl Iterator<Item = S> + '_ {
     map.iter().map(|pair| pair.slot)
 }
 
-/// An entry's pool index, -1 for none.
-fn index_or_none(slot: Option<impl PoolSlot>, used: usize) -> i32 {
-    slot.map(PoolSlot::index).filter(|&i| i < used).map_or(-1, |i| i as i32)
+/// An entry's pool index, none outside the used entries.
+fn used_index(slot: Option<impl PoolSlot>, used: usize) -> Option<usize> {
+    slot.map(PoolSlot::index).filter(|&i| i < used)
 }
 
 /// The frame's records and lists, then `scene` (its settings: the viewport, flags, window) with them, drawn
@@ -187,10 +186,10 @@ pub fn draw_lists(
         objects0: &lists[3],
         objects1: &lists[4],
         selected_objects: &lists[5],
-        selected_unit: index_or_none(f.selected_unit, unit_count),
-        selected_object: index_or_none(f.selected_object, object_count),
+        selected_unit: used_index(f.selected_unit, unit_count),
+        selected_object: used_index(f.selected_object, object_count),
         ghosts: &ghosts,
-        debug_unit: index_or_none(f.label_unit, unit_count),
+        debug_unit: used_index(f.label_unit, unit_count),
         debug_text: f.label_name,
         ..s
     };

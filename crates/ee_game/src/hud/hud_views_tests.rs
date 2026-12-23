@@ -28,7 +28,7 @@ fn a_panels_call_finds_the_local_players_unit() {
     world.player_mut(me).unwrap().buckets[77] =
         ee_sim::records::EeRtsUnitBucket { first: ee_sim::ids::UnitHandle::from_u64(handle), count: 1 };
     let mut rts = EeRtsWorldFields { mNumPlayers: 2, ..Default::default() };
-    rts.mPlayers[1] = world.player_key(me).unwrap().raw();
+    rts.mPlayers[1] = world.player_key(me);
     let fields = EeWorldFields { mCurrentPlayer: 1, ..Default::default() };
     let records = ee_sim::world::view::PublishedWorld::standalone(rts, fields, Default::default(), Default::default());
     let _session = ee_sim::world::game_hooks::GameSession::publish(&mut world, records);
@@ -62,8 +62,8 @@ fn hud_reads_over_the_views() {
     me.fields.mQueued.map.insert(7, (0.25, vec![17, 19]));
     let [me_addr, enemy_addr] =
         ee_sim::world::game_hooks::with_world_mut(|w| [w.name_player(&mut me).raw(), w.name_player(&mut enemy).raw()]);
-    world.rts.mPlayers[1] = me_addr;
-    world.rts.mPlayers[2] = enemy_addr;
+    world.rts.mPlayers[1] = ee_sim::ids::PlayerHandle::from_raw(me_addr);
+    world.rts.mPlayers[2] = ee_sim::ids::PlayerHandle::from_raw(enemy_addr);
     world.fields.mCurrentPlayer = 1;
     world.fields.mInCinematic = true;
     let _world = with_test_world(&world.rts, &world.fields);
@@ -224,8 +224,10 @@ fn hud_reads_over_the_views() {
     assert_eq!(ee_sim::world::game_hooks::with_world(|world| selection_read.first_handle(world)), citizen_h);
     assert_eq!(ee_sim::world::game_hooks::with_world(local_player_id), 1);
     assert_eq!(ee_sim::world::game_hooks::with_world(|sim_world| hot_key_group(u32::MAX, sim_world)), None);
-    assert_eq!(ee_sim::world::game_hooks::with_world(|sim_world| computer_player(1, sim_world)), None);
-    assert_eq!(ee_sim::world::game_hooks::with_world(|sim_world| computer_player(u32::MAX, sim_world)), None);
+    assert_eq!(
+        ee_sim::world::game_hooks::with_world(|sim_world| computer_player(PlayerId::new(1).unwrap(), sim_world)),
+        None
+    );
     assert_eq!(
         ee_sim::world::game_hooks::with_world(|sim_world| portrait_queue(citizen_unit, sim_world)),
         (Some(17), 0.25)
@@ -419,10 +421,18 @@ fn hud_reads_over_the_views() {
         enemy.fields.mTributeFee = 0.25;
         enemy.rts.mSlot = 3;
     });
-    let d = ee_sim::world::game_hooks::with_world(|sim_world| diplomacy_player(2, || true, sim_world)).unwrap();
-    assert_eq!((d.player_id, d.slot, d.human, d.resources, d.enemies[1]), (2, 3, true, [1, 2, 3, 4, 5], 1));
+    let d = ee_sim::world::game_hooks::with_world(|sim_world| {
+        diplomacy_player(PlayerId::new(2).unwrap(), || true, sim_world)
+    })
+    .unwrap();
+    assert_eq!((d.player_id.raw(), d.slot, d.human, d.resources, d.enemies[1]), (2, 3, true, [1, 2, 3, 4, 5], 1));
     assert!(d.send_chat[4] && !d.send_chat[3] && d.tribute_fee == 0.25);
-    assert!(ee_sim::world::game_hooks::with_world(|sim_world| diplomacy_player(5, || true, sim_world)).is_none());
+    assert!(ee_sim::world::game_hooks::with_world(|sim_world| diplomacy_player(
+        PlayerId::new(5).unwrap(),
+        || true,
+        sim_world
+    ))
+    .is_none());
 
     // the hot keys' snapshot: the citizen (alive, on a tile, selected, carried, with a goal) then a dead unit
     // without a complex unit; the aircraft's distance from the target

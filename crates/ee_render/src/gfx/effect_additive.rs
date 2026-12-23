@@ -10,11 +10,12 @@
 
 use crate::gestate::{BlendFactor, ZBufferMode};
 use crate::gfx::effect_kinds::EffectKind;
+use crate::renderer::scene_state::ShadingSource;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 
 use crate::gfx::draw_list::DrawList;
 use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts, Effect3DHost};
-use crate::gfx::effect_state::{identity, EeGfxEffectRecord};
+use crate::gfx::effect_state::{identity, EeGfxEffectRecord, OpResult, Stop};
 use crate::gfx::effects::EeGfxColor;
 use crate::gfx::lighting::EeGfxLighting;
 
@@ -75,47 +76,45 @@ pub(crate) fn additive<H: Effect3DHost>(
     g: &EeGfxGraphicFacts,
     h: &mut H,
     x: &mut DrawList,
-) -> i32 {
+) -> OpResult {
     // SAFETY (every access below): the function's contract; no reference to the record is kept
     match op {
         // the graphic's media (its result ignored), then the unit's model's
         EeGfxEffect3DOp::SetUp => {
-            h.load_media();
-            let result = h.unit_model_media();
+            let _ = h.load_media();
+            let media = h.unit_model_media();
             follow_unit(r, h);
-            result
+            Ok(media?)
         }
         EeGfxEffect3DOp::Queue => {
-            let result = h.base_queue(r);
-            if result == 0 {
-                let frame = h.unit_frame();
-                {
-                    r.pass.draw_transformation = r.transformation;
-                    r.pass.frame = frame.frame;
-                    r.pass.model_index = frame.animation;
-                    r.pass.draw_scale = r.pass.scale;
-                }
-                h.queue(3);
+            h.base_queue(r)?;
+            let frame = h.unit_frame();
+            {
+                r.pass.draw_transformation = r.transformation;
+                r.pass.frame = frame.frame;
+                r.pass.model_index = frame.animation;
+                r.pass.draw_scale = r.pass.scale;
             }
-            result
+            h.queue(3);
+            Ok(())
         }
         EeGfxEffect3DOp::DrawPass5 => draw(r, g, h, x),
         // after a load: the unit's model and scale
         EeGfxEffect3DOp::Repair => {
-            let result = h.unit_model_media();
+            let media = h.unit_model_media();
             let scale = h.unit_scale();
             r.pass.scale = scale;
-            result
+            Ok(media?)
         }
         EeGfxEffect3DOp::Step => {
             if g.unit_hit_points == 0 {
-                7
+                Err(Stop::Ended)
             } else {
                 follow_unit(r, h);
-                0
+                Ok(())
             }
         }
-        _ => 0,
+        _ => Ok(()),
     }
 }
 
@@ -123,7 +122,7 @@ pub(crate) fn additive<H: Effect3DHost>(
 ///
 /// # Safety
 /// As `additive`.
-fn draw<H: Effect3DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut H, x: &mut DrawList) -> i32 {
+fn draw<H: Effect3DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut H, x: &mut DrawList) -> OpResult {
     // SAFETY (every access below): the function's contract
     let p = r.pass;
     let model = h.unit_model_at(p.model_index);
@@ -131,7 +130,7 @@ fn draw<H: Effect3DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &m
     let fog = x.get_fog();
     x.set_zbuffer(ZBufferMode::TestOnly);
     x.set_blending(BlendFactor::One, BlendFactor::One);
-    x.set_shading_source(0);
+    x.set_shading_source(ShadingSource::Material);
     x.lighting(EeGfxLighting::White);
     let t = p.draw_transformation;
     let position = Ge3DPoint { x: t.m[0][3], y: t.m[1][3], z: t.m[2][3] };
@@ -142,9 +141,9 @@ fn draw<H: Effect3DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &m
     x.model_frame(model, p.frame);
     x.model_scale(model, p.draw_scale);
     x.model_transform(model, &t);
-    let result = x.model_draw(model, 1.0);
+    x.model_draw(model, 1.0);
     x.set_fog(fog);
-    result
+    Ok(())
 }
 
 #[cfg(test)]

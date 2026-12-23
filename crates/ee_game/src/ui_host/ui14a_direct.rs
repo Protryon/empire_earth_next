@@ -7,7 +7,9 @@
 
 use crate::ui_runtime::world_form::FormKey;
 use core::num::NonZeroUsize;
-use ee_sim::ids::{CalamityClassHandle, PlayerHandle, TechNodeId, UnitClassHandle, UnitHandle, UnitHandleKey};
+use ee_sim::ids::{
+    CalamityClassHandle, PlayerHandle, PlayerId, TechNodeId, UnitClassHandle, UnitHandle, UnitHandleKey,
+};
 
 use ee_base::time::TimePoll;
 use ee_base::ustring::ByteText;
@@ -550,34 +552,50 @@ pub(crate) fn command_icon(target: crate::hud::status_button::CommandTarget, sim
 
 /// Register the player’s herds or towns with the continent manager.
 fn player_register(
-    player: u32,
+    player: PlayerId,
     kind: ee_sim::units::player_areas::AreaKind,
     sim_world: &mut ee_sim::World,
     owner: &crate::sim_world::WorldCell,
 ) {
     use ee_sim::units::player_areas::Areas;
     let world = r::PublishedWorld::from_world(sim_world);
-    if let Some(player) = world.at(player as i64) {
+    if let Some(player) = world.at(player.raw().into()) {
         ee_sim::units::player_native::OwnedPlayerAreas { player, owner }.register_areas(kind, sim_world)
     }
 }
-pub(crate) fn player_register_herds(player: u32, sim_world: &mut ee_sim::World, owner: &crate::sim_world::WorldCell) {
+pub(crate) fn player_register_herds(
+    player: PlayerId,
+    sim_world: &mut ee_sim::World,
+    owner: &crate::sim_world::WorldCell,
+) {
     player_register(player, ee_sim::units::player_areas::AreaKind::Herd, sim_world, owner)
 }
-pub(crate) fn player_assign_herds(player: u32, sim_world: &mut ee_sim::World, owner: &crate::sim_world::WorldCell) {
+pub(crate) fn player_assign_herds(
+    player: PlayerId,
+    sim_world: &mut ee_sim::World,
+    owner: &crate::sim_world::WorldCell,
+) {
     use ee_sim::units::player_areas::Areas;
     let world = r::PublishedWorld::from_world(sim_world);
-    if let Some(player) = world.at(player as i64) {
+    if let Some(player) = world.at(player.raw().into()) {
         ee_sim::units::player_native::OwnedPlayerAreas { owner, player }.assign_herds(sim_world)
     }
 }
-pub(crate) fn player_register_towns(player: u32, sim_world: &mut ee_sim::World, owner: &crate::sim_world::WorldCell) {
+pub(crate) fn player_register_towns(
+    player: PlayerId,
+    sim_world: &mut ee_sim::World,
+    owner: &crate::sim_world::WorldCell,
+) {
     player_register(player, ee_sim::units::player_areas::AreaKind::Town, sim_world, owner)
 }
-pub(crate) fn player_assign_towns(player: u32, sim_world: &mut ee_sim::World, owner: &crate::sim_world::WorldCell) {
+pub(crate) fn player_assign_towns(
+    player: PlayerId,
+    sim_world: &mut ee_sim::World,
+    owner: &crate::sim_world::WorldCell,
+) {
     use ee_sim::units::player_areas::Areas;
     let world = r::PublishedWorld::from_world(sim_world);
-    if let Some(player) = world.at(player as i64) {
+    if let Some(player) = world.at(player.raw().into()) {
         ee_sim::units::player_native::OwnedPlayerAreas { owner, player }.assign_towns(sim_world)
     }
 }
@@ -1047,7 +1065,7 @@ pub(crate) fn uh_tile(x: f32, y: f32, sim_world: &ee_sim::World) -> bool {
     mm_tile_exists(i64::from(long_of(x)), i64::from(long_of(y)), sim_world)
 }
 pub(crate) fn mm_tile_exists(x: i64, y: i64, sim_world: &ee_sim::World) -> bool {
-    crate::gamecpp::map::map_tile(crate::gamecpp::map::map_in(sim_world), x, y, sim_world) != 0
+    crate::gamecpp::map::map_tile(crate::gamecpp::map::map_in(sim_world), x, y, sim_world).is_some()
 }
 
 // ---- the actions' members (`EEARust`'s: each a Rust export on the action's record)

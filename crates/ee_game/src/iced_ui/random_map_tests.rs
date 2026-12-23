@@ -4,7 +4,10 @@
 
 use super::*;
 use crate::iced_ui::drop_list::{LIST_BEVEL, LIST_LINE_PITCH, LIST_MAX_LINES};
-use crate::lobby::lobby_form::{EeScreensLobbyOptionsRecord, EeScreensLobbyPlayerRecord, LobbyPlayer};
+use crate::lobby::lobby_form::{
+    EeScreensLobbyOptionsRecord, EeScreensLobbyPlayerRecord, LobbyPlayer, EE_SCREENS_LE_RULE_UNIT_LIMIT,
+    EE_SCREENS_LE_RULE_UNIT_LIMITS,
+};
 use iced_core::{Settings, Theme};
 use iced_test::simulator::Simulator;
 
@@ -191,9 +194,8 @@ impl LobbyHost for FakeLobbyHost {
             (EE_SCREENS_LE_RULE_GENERATORS, 2),
             (EE_SCREENS_LE_RULE_RESOURCE_LEVELS, 2),
             (EE_SCREENS_LE_RULE_RESOURCE_LEVEL_NAME, 200 + b),
-            (EE_SCREENS_LE_RULE_UNIT_MINIMUM, 50),
-            (EE_SCREENS_LE_RULE_UNIT_MAXIMUM, 200),
-            (EE_SCREENS_LE_RULE_UNIT_STEP, 50),
+            (EE_SCREENS_LE_RULE_UNIT_LIMITS, 4),
+            (EE_SCREENS_LE_RULE_UNIT_LIMIT, 50 + 50 * b),
             (EE_SCREENS_LE_RULE_WONDERS_MAXIMUM, 3),
             (EE_SCREENS_LE_RULE_VARIANTS, 3),
             (EE_SCREENS_LE_RULE_VARIANT_SELECTABLE, u32::from(b != 1)),

@@ -77,12 +77,12 @@ fn the_folders() {
 fn the_briefing_sound() {
     let sim_world = &mut ee_sim::World::new();
     let mut f = Fake::default();
-    f.answer("spec_new", &[70]).text("spec_file", b"brief");
+    f.text("intro_get_sound", b"brief");
     f.out("load_sound", 12).out("load_sound", 77);
     assert_eq!(run(&mut f, EE_SCREENS_GAME_SI_PLAY_SOUND, 5, 0, 0, sim_world), Some(77));
     assert_eq!(
         f.calls(),
-        "spec_new()\nintro_get_sound(FileHandle(70))\nspec_file(FileHandle(70), out)\nspec_delete(FileHandle(70))\nsound_set_latency(500)\n\
+        "intro_get_sound(out)\nsound_set_latency(500)\n\
          load_sound(\"Sounds\\\\brief\", out, out)\nsound_register_one_shot(12, 77)"
     );
 }
@@ -90,7 +90,7 @@ fn the_briefing_sound() {
 #[test]
 fn the_scenario_backdrop() {
     let mut f = Fake::default();
-    f.answer("spec_new", &[70]).text("spec_file", b"map1");
+    f.text("intro_get_map", b"map1");
     assert_eq!(intro_map_file(&mut f), b"Scenarios\\map1");
 }
 

@@ -67,8 +67,12 @@ fn run_regions(_owner: &crate::sim_world::WorldCell, mut job: RegionJob, sim_wor
 }
 
 /// `gContinentManager.Clear(map)`.
-pub(crate) fn continents_clear(owner: &crate::sim_world::WorldCell, map: P, sim_world: &mut ee_sim::World) {
-    run_regions(owner, RegionJob::clear(Some(ee_sim::ids::MapHandle::from_raw(map))), sim_world);
+pub(crate) fn continents_clear(
+    owner: &crate::sim_world::WorldCell,
+    map: Option<ee_sim::ids::MapHandle>,
+    sim_world: &mut ee_sim::World,
+) {
+    run_regions(owner, RegionJob::clear(Some(map)), sim_world);
 }
 
 /// `gWorld.mMap->mTerrainMesh->ReferenceTile(x, y)` (`dereference`: `DereferenceTile`).
@@ -108,8 +112,12 @@ pub(crate) fn path_manager_call(what: i32, sim_world: &mut ee_sim::World, world_
 }
 
 /// `gContinentManager.BuildRegions(map)`.
-pub(crate) fn continents_build_regions(owner: &crate::sim_world::WorldCell, map: P, sim_world: &mut ee_sim::World) {
-    run_regions(owner, RegionJob::build(Some(ee_sim::ids::MapHandle::from_raw(map))), sim_world);
+pub(crate) fn continents_build_regions(
+    owner: &crate::sim_world::WorldCell,
+    map: Option<ee_sim::ids::MapHandle>,
+    sim_world: &mut ee_sim::World,
+) {
+    run_regions(owner, RegionJob::build(Some(map)), sim_world);
 }
 
 /// `EEAIContinentManager::Shutdown()`.

@@ -57,7 +57,7 @@ pub fn hexf(v: f64) -> String {
     format!("{sign}0x1.{man:013x}p{es}{}", e.abs())
 }
 
-pub(super) struct Checksum {
+pub(crate) struct Checksum {
     pub text: String,
     game_clock: f32,
     tick_random: i32,
@@ -65,22 +65,19 @@ pub(super) struct Checksum {
 }
 
 /// --checksum-trace's fields (the driver writes "CT <n> " or "LOADED " before them; the physics thread, under the
-/// world's write lock, after the CT's last physics tick). Only reads: no random draws, no caches filled;
-/// EEPhysics::mLastOutOfSynchChecksum, the one member GetOutOfSynchChecksum writes (and nothing reads), is put back:
+/// world's write lock, after the CT's last physics tick; the UI fixture's EE_TEST_CHECKSUMS after every tick). Only
+/// reads: no random draws, no caches filled:
 ///   pt=<ticks done> tick=<current tick> ms=<game ms> rng=<physics random seed>
 ///   oos=<GetOutOfSynchChecksum(kChecksumFlags)> units=<count>/<sum of GetChecksum(3)> ai=<EECPOutOfSynchChecksum>
 ///   inputs=<user inputs executed>
-pub(super) fn checksum(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) -> Option<Checksum> {
+pub(crate) fn checksum(owner: &crate::sim_world::WorldCell, world: &ee_sim::World) -> Option<Checksum> {
+    use ee_sim::units::sync_checksum::{placed_units, ChecksumParts};
     let receiver = owner.try_physics()?;
-    // Do not carry a worker borrow through the engine checksum callbacks.
-    let saved = receiver.worker().members.mLastOutOfSynchChecksum.get();
-    let checksum = receiver.checksum(false, CHECKSUM_FLAGS, sim_world);
-    receiver.worker().members.mLastOutOfSynchChecksum.set(saved);
-    let (units, count, physics, ai, seed) = {
-        let world = &*sim_world;
-        let (count, sum) = ee_sim::units::sync_checksum::placed_units(world);
-        (sum, count, world.saved_physics(), ee_sim::ai::checksum(world), world.gameplay_seed())
-    };
+    let inputs = receiver.worker().members.mInputMessagesProcessed.get();
+    // Without the map's part, which would move the map's cursor.
+    let checksum = ChecksumParts::read(world, CHECKSUM_FLAGS, inputs as u32).finish_in(world, 0);
+    let (count, units) = placed_units(world);
+    let (physics, ai, seed) = (world.saved_physics(), ee_sim::ai::checksum(world), world.gameplay_seed());
     let text = format!(
         "pt={} tick={} ms={} rng={} oos={} units={}/{} ai={} inputs={}\n",
         lu(physics.mNumTicksDone as i64),
@@ -91,7 +88,7 @@ pub(super) fn checksum(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_s
         count,
         x8(i64::from(units)),
         x8(i64::from(ai)),
-        receiver.worker().members.mInputMessagesProcessed.get(),
+        inputs,
     );
     Some(Checksum {
         text,

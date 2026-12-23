@@ -44,7 +44,7 @@
 --
 -- ENGINE GAPS (what upstream reads and this engine cannot): ld_factor (the game's hit-factor table) is fleet.lua's
 -- role table for a warship and ai.can_hurt (again the game's weapon-family table) for every other attacker - ai.damage's
--- row of docs/AI_LUA_UNITS.md §2.2 is not built; the unit's own upgraded range, attack and speed are the class data's
+-- row of docs/Ai/AI_LUA_UNITS.md §2.2 is not built; the unit's own upgraded range, attack and speed are the class data's
 -- (ai.class reads the reader's tree; the unit record has speed, range and sight but not attack and reload); fl_danger_r
 -- (a coast gun's reach) stands as any land unit's range of 5+ tiles; fl_water (the sea's water nearest a point) is a
 -- ring of ai.tile of its own; the storms are the ones it sees now (no storms.lua look); a remembered ship lives as long
@@ -100,7 +100,7 @@ end
 -- the hit factor of a weapon against a transport type, in percent: a warship's is fleet.lua's role table (this
 -- engine's stand-in for the game's damage-class table); anything else that can hit it - a defence, a coast gun, an
 -- aircraft, a storm's neighbour - is ai.can_hurt's weapon family (the game's own table), a plain hit. Upstream's
--- ld_factor reads the game's table for every pair; ai.damage's row of docs/AI_LUA_UNITS.md §2.2 is not built.
+-- ld_factor reads the game's table for every pair; ai.damage's row of docs/Ai/AI_LUA_UNITS.md §2.2 is not built.
 -- Static, so cached per pair.
 local HAVE_DAMAGE = ai.damage ~= nil
 local HAVE_HURT = ai.can_hurt ~= nil

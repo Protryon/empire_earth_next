@@ -577,7 +577,7 @@ fn the_help_strip_covers_the_portraits_of_a_large_selection() {
         icon_w: 36.0,
         icon_h: 36.0,
         spacing: 1.0,
-        slots: (0..20).map(|_| LiveUnitIcon { button_id: 0, health: 1.0, marked: false }).collect(),
+        slots: (0..20).map(|_| LiveUnitIcon { button_id: 0, health: 1.0, marked: false, number: None }).collect(),
     };
     let mut screen = HudScreen::new(assets, snap);
     let p = collect_probes(&screen, DESIGN).into_iter().find(|p| p.key == "hud_diplomacy").unwrap().bounds.center();
@@ -705,8 +705,8 @@ fn unit_selected_detail_status_bar_and_icon_bar_render() {
         icon_h: 36.0,
         spacing: 1.0,
         slots: vec![
-            LiveUnitIcon { button_id: 0, health: 1.0, marked: false },
-            LiveUnitIcon { button_id: 0, health: 0.5, marked: true },
+            LiveUnitIcon { button_id: 0, health: 1.0, marked: false, number: None },
+            LiveUnitIcon { button_id: 0, health: 0.5, marked: true, number: None },
         ],
     };
     let screen = HudScreen::new(Assets::synthetic(), snap);
@@ -806,9 +806,9 @@ fn simulator_unit_icon_bar_clicks_reach_toolkit_action() {
         icon_h: 36.0,
         spacing: 1.0,
         slots: vec![
-            LiveUnitIcon { button_id: 1, health: 1.0, marked: false },
-            LiveUnitIcon { button_id: 2, health: 0.5, marked: false },
-            LiveUnitIcon { button_id: 3, health: 0.25, marked: true },
+            LiveUnitIcon { button_id: 1, health: 1.0, marked: false, number: None },
+            LiveUnitIcon { button_id: 2, health: 0.5, marked: false, number: None },
+            LiveUnitIcon { button_id: 3, health: 0.25, marked: true, number: None },
         ],
     };
     let mut screen = HudScreen::new(assets, snap);
@@ -894,7 +894,8 @@ fn the_next_train_click_survives_the_first_orders_progress_bar() {
     assert_eq!(frame(&mut screen, vec![shift, down.clone(), up.clone(), plain, down.clone()]), [train(true)]);
     let mut training = snapshot.clone();
     training.portrait_progress.training = Some(0.01);
-    training.controls.iter_mut().find(|c| c.index == CTL_ACTION_FIRST).unwrap().queue_count = 5;
+    let button = training.controls.iter_mut().find(|c| c.index == CTL_ACTION_FIRST).unwrap();
+    (button.queue_count, button.number) = (5, Some(5));
     screen.set_snapshot(training);
     assert_eq!(frame(&mut screen, vec![up.clone()]), [train(false)]);
 
@@ -1238,7 +1239,9 @@ fn pixels_one_unit_several_units_building_and_training_queue() {
         icon_w: 36.0,
         icon_h: 36.0,
         spacing: 1.0,
-        slots: (0..5).map(|i| LiveUnitIcon { button_id: 0, health: 1.0 - 0.1 * i as f32, marked: false }).collect(),
+        slots: (0..5)
+            .map(|i| LiveUnitIcon { button_id: 0, health: 1.0 - 0.1 * i as f32, marked: false, number: None })
+            .collect(),
     };
     let several_screen = HudScreen::new(group_assets, several);
     let probes = collect_probes(&several_screen, DESIGN);
@@ -1359,14 +1362,14 @@ fn only_panel_frame_sprites_composite_their_edge_shadows_twice() {
     assets
         .sprites
         .insert(cut.clone(), Rgba { width: 8, height: 8, pixels: [0, 0, 0, 255].repeat(64), scale: 1 }.handle());
-    snapshot.backgrounds.push(LiveBackground { id: BG_RESOURCE_BAR, rect_frac: [0.25, 0.55, 0.5, 0.65] });
+    snapshot.backgrounds.push(LiveBackground { id: BG_RESOURCE_BAR, rect_frac: [0.25, 0.55, 0.5, 0.65], across: None });
     let white = Rgba { width: 8, height: 8, pixels: [255, 255, 255, 128].repeat(64), scale: 1 }.handle();
     for (i, id) in frames.into_iter().chain([BG_EPOCH_LEFT_BOOKEND]).enumerate() {
         let bg = assets.db.backgrounds.iter().find(|b| b.id == id).unwrap();
         let BgFillSpec::Bitmap(cut) = &bg.fill else { panic!("expected a frame sprite") };
         assets.sprites.insert(cut.clone(), white.clone());
         let x = i as f32 / 8.0;
-        snapshot.backgrounds.push(LiveBackground { id, rect_frac: [x, 0.35, x + 0.1, 0.65] });
+        snapshot.backgrounds.push(LiveBackground { id, rect_frac: [x, 0.35, x + 0.1, 0.65], across: None });
     }
     let pixels = render_hud_rgba(assets, snapshot);
     for i in 0..=frames.len() {
@@ -1565,6 +1568,7 @@ fn unaffordable_production_allows_shift_right_cancel_only_when_queued() {
         let button = snapshot.controls.iter_mut().find(|c| c.index == CTL_ACTION_FIRST).unwrap();
         button.disabled = true;
         button.queue_count = count;
+        button.number = (count > 0).then_some(count);
         let mut screen = HudScreen::new(Assets::synthetic(), snapshot);
         let probes = collect_probes(&screen, DESIGN);
         let p = probes.iter().find(|p| p.key == "hud_cmd_1").unwrap().bounds.center();

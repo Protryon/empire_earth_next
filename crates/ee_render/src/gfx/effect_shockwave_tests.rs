@@ -5,6 +5,7 @@ use crate::gfx::effect_2d::{effect2d, effect2d_file};
 use crate::gfx::effect_confirm::{EeGfxConfirmGoal, EeGfxConfirmUnit};
 use crate::gfx::effect_file_mock::WordFile;
 use crate::gfx::effect_state::SaveVersion;
+use crate::gfx::effect_state::Stop;
 use crate::gfx::effect_state::EE_GFX_EFFECT_KIND_SHOCKWAVE;
 use crate::gfx::effect_vent::EeGfxFrames;
 use crate::gfx::raster::{EeGfxModel, EeGfxTexture, LogRaster};
@@ -13,19 +14,19 @@ use ee_base::fs::Error;
 #[derive(Default)]
 struct Host {
     calls: Vec<String>,
-    base: i32,
-    media: i32,
+    base: Option<Stop>,
+    media: Option<Error>,
 }
 
 impl Effect2DHost for Host {
-    fn base_queue(&mut self, _r: &mut crate::gfx::effect_state::EeGfxEffectRecord) -> i32 {
+    fn base_queue(&mut self, _r: &mut crate::gfx::effect_state::EeGfxEffectRecord) -> OpResult {
         self.calls.push("base".into());
-        self.base
+        self.base.map_or(Ok(()), Err)
     }
     fn queue(&mut self, index: u32) {
         self.calls.push(format!("queue {index}"));
     }
-    fn load_media(&mut self) -> i32 {
+    fn load_media(&mut self) -> Result<()> {
         panic!("the shockwave loads its media through object_media")
     }
     fn frames(&mut self, _index: u32) -> EeGfxFrames {
@@ -59,9 +60,9 @@ impl Effect2DHost for Host {
         self.calls.push(format!("spawn {}", kind.0));
         Ge3DPoint { x: 1.0, y: 2.0, z: 3.0 }
     }
-    fn object_media(&mut self) -> i32 {
+    fn object_media(&mut self) -> Result<()> {
         self.calls.push("media".into());
-        self.media
+        self.media.map_or(Ok(()), Err)
     }
     fn object_texture(&mut self, index: u32) -> EeGfxTexture {
         self.calls.push(format!("texture {index}"));
@@ -82,8 +83,8 @@ fn facts() -> EeGfxGraphicFacts {
     }
 }
 
-fn run(op: EeGfxEffect3DOp, r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut Host) -> (i32, LogRaster) {
-    let mut x = LogRaster { fog: 1, fog_value: 0.5, ..Default::default() };
+fn run(op: EeGfxEffect3DOp, r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut Host) -> (OpResult, LogRaster) {
+    let mut x = LogRaster { fog: true, fog_value: 0.5, ..Default::default() };
     // SAFETY: a live record, not otherwise borrowed during the call
     let result = x.drawn(op.draws(), |l| effect2d(op, r, g, h, l));
     (result, x)
@@ -93,16 +94,16 @@ fn run(op: EeGfxEffect3DOp, r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h:
 fn a_units_wave_stands_at_a_tag_point() {
     let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_SHOCKWAVE);
     r.aged.draw_age = 0.5;
-    let mut h = Host { media: 3, ..Default::default() };
-    run(EeGfxEffect3DOp::Create, &mut r, &facts(), &mut h);
+    let mut h = Host { media: Some(Error::NotFound), ..Default::default() };
+    let _ = run(EeGfxEffect3DOp::Create, &mut r, &facts(), &mut h);
     assert_eq!(r.aged.draw_age, 0.0);
-    assert_eq!(run(EeGfxEffect3DOp::SetUp, &mut r, &facts(), &mut h).0, 3);
+    assert_eq!(run(EeGfxEffect3DOp::SetUp, &mut r, &facts(), &mut h).0, Err(Stop::Failed(Error::NotFound)));
     assert_eq!(h.calls, ["spawn 4", "move", "media"]);
     assert_eq!((r.position, r.bounding_radius), (Ge3DPoint { x: 1.0, y: 2.0, z: 3.0 }, 4.0));
     // at a point: placed by the constructor
     let mut h = Host::default();
     let mut p = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_SHOCKWAVE);
-    run(EeGfxEffect3DOp::SetUp, &mut p, &EeGfxGraphicFacts { has_unit: false, ..facts() }, &mut h);
+    let _ = run(EeGfxEffect3DOp::SetUp, &mut p, &EeGfxGraphicFacts { has_unit: false, ..facts() }, &mut h);
     assert_eq!(h.calls, ["media"]);
 }
 
@@ -110,17 +111,17 @@ fn a_units_wave_stands_at_a_tag_point() {
 fn queue_and_step() {
     let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_SHOCKWAVE);
     r.aged.age = 0.25;
-    let mut h = Host { base: 10, ..Default::default() };
-    assert_eq!(run(EeGfxEffect3DOp::Queue, &mut r, &facts(), &mut h).0, 10);
+    let mut h = Host { base: Some(Stop::Unseen), ..Default::default() };
+    assert_eq!(run(EeGfxEffect3DOp::Queue, &mut r, &facts(), &mut h).0, Err(Stop::Unseen));
     assert_eq!(r.aged.draw_age, 0.0);
-    h.base = 0;
-    run(EeGfxEffect3DOp::Queue, &mut r, &facts(), &mut h);
+    h.base = None;
+    let _ = run(EeGfxEffect3DOp::Queue, &mut r, &facts(), &mut h);
     assert_eq!((r.aged.draw_age, h.calls.last().map(String::as_str)), (0.25, Some("queue 4")));
     let mut results = Vec::new();
     for _ in 0..4 {
         results.push(run(EeGfxEffect3DOp::Step, &mut r, &facts(), &mut h).0);
     }
-    assert_eq!(results, [0, 0, 0, 7]);
+    assert_eq!(results, [Ok(()), Ok(()), Ok(()), Err(Stop::Ended)]);
 }
 
 #[test]
@@ -130,7 +131,7 @@ fn the_draw_swells_and_fades() {
     r.aged.draw_age = 0.75;
     let mut h = Host::default();
     let (result, x) = run(EeGfxEffect3DOp::DrawPass6, &mut r, &facts(), &mut h);
-    assert_eq!(result, 0);
+    assert_eq!(result, Ok(()));
     // eased out: 1 - (1/16)^2 of the way from 1 to 4; past half way the light fades: (1 - 0.75) x 0.5 x 2
     let scale = 3.0 * (1.0 - (0.0625f32 * 0.0625)) + 1.0;
     assert_eq!(
@@ -170,7 +171,7 @@ fn load_and_save_the_age() {
     assert_eq!(effect2d_file(EeGfxEffect3DOp::Load, &mut back, &mut f, SaveVersion::default(), &mut h), Ok(()));
     assert_eq!((back.aged.age, h.calls.as_slice()), (0.375, ["media".to_string()].as_slice()));
     // a short file: the read's error (the media's result ignored)
-    let mut h = Host { media: 5, ..Default::default() };
+    let mut h = Host { media: Some(Error::AlreadyOpen), ..Default::default() };
     assert_eq!(
         effect2d_file(EeGfxEffect3DOp::Load, &mut back, &mut f, SaveVersion::default(), &mut h),
         Err(Error::EndOfFile)

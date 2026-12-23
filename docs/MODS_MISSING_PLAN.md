@@ -1,6 +1,6 @@
 # The mod features still missing: plan
 
-Status (2026-12-23): stages 8 to 10 are done, the others are a plan. Stages 1 to 7 are done too
+Status (2026-12-23): stages 8 to 15 are done. Stages 1 to 7 are done too
 ([OPENEE64_MODS_RESEARCH.md](OPENEE64_MODS_RESEARCH.md) section 5); what works today is in [MODS.md](MODS.md). Compared
 with OpenEE64 `develop` 3bbb546d (2026-12-18).
 
@@ -10,22 +10,12 @@ A mod that uses one of these is refused by name, so nothing here fails silently.
 
 | Missing | What it is for | Public mods that use it |
 |---|---|---|
-| 2 set-up events: `can_buy_civ_attribute`, `unit_limit_step` | Rules of the set-up screens | none |
-| `ee.civ_builder`, a unit's `roles` | A mod's upgrades in the civilization builder | none |
-| 9 presentation events (`command_buttons`, `can_gather`, `unit_opacity`, `selection_card`, ...) | What one player sees | none |
-| `ee.retexture`, `ee.camera_shape`, `ee.sound` | Looks and diagnostics | none |
-| `ee.ui` (about 35 functions), `ee.command` | A mod's own screens, and orders from them to the game | none |
-| 20 `editor_*` events, `ee.editor_actions`, `ee.ui.editor_*` | Scenario editor tools | none |
-| `ee.store` | Values kept on this computer between games | NeoEE, for its lobby key |
-| `lobby_key_needed`, `ee.net`, `ee.machine` | NeoEE's CD key service | NeoEE |
+| `ee.net`, `ee.machine` | NeoEE's CD key service | NeoEE |
 | Native modules, function overrides | Replacing the engine's C++ | none of the script mods |
 
-Two gaps were our own, not OpenEE64's (closed by stage 9):
-
-- **The rules documents** (`combat.yaml`, `gameoptions.yaml`, `aipersonalities.yaml`, `civpowers.yaml`, ...) hold rules
-  that OpenEE64 keeps in C++. A mod cannot change them: only entries that name a row it removed are taken out. Empire
-  Earth Classic needed a function of its own for the map types (`ee.leave_out_maps`).
-- **Computer players' scripts** (`Data/ai`) cannot come from a mod.
+Two gaps were our own, not OpenEE64's; stage 9 closed them. A mod could not change the rules documents
+(`combat.yaml`, `gameoptions.yaml`, `aipersonalities.yaml`, `civpowers.yaml`, ...), which hold rules that OpenEE64 keeps
+in C++, and it could not bring scripts for computer players (`Data/ai`).
 
 ## 2. Stages
 
@@ -37,11 +27,11 @@ message, M about stage 3 (media), L about stage 5 (events), XL more than any sta
 | 8 (done) | **Maps**: a mod's random map scripts and `ee.map_size` | M | - | NeoEE's maps are in the list and each one generates; two machines make the same map |
 | 9 (done) | **Rules documents** and **computer players** from a mod | M | - | `ee.leave_out_maps` is a use of the general way, and Classic's tables and documents stay the same |
 | 10 (done) | **API version and drift check** | S | - | `eedata.py check` fails when a field, string key or original row number changes |
-| 11 | **Presentation**: a third script state, the 9 events, camera, retexture, sound counts, `ee.store` | L | - | A cosmetic mod with every event leaves the simulation's checksum trace unchanged |
-| 12 | **Texture layers** | M | - | One model shows two colours for two civilizations, at the original and the 4x size |
-| 13 | **Commands and screens**: `ee.command`, then a first part of `ee.ui` | XL | 11 | A mod's screen spends a player's resources in a LAN game without a desync |
-| 14 | **Set-up and civilization builder**: 2 events, `ee.civ_builder`, `roles` | M | 9 | A mod's upgrade can be bought, saved in a civilization and used by a computer player |
-| 15 | **Scenario editor**: 20 events and its controls | XL | 13 | - |
+| 11 (done) | **Presentation**: a third script state, the 9 events, camera, retexture, sound counts, `ee.store` | L | - | A cosmetic mod with every event leaves the simulation's checksum trace unchanged |
+| 12 (done) | **Texture layers** | M | - | One model shows two colours for two civilizations, at the original and the 4x size |
+| 13 (done) | **Commands and screens**: `ee.command`, then a first part of `ee.ui` | XL | 11 | A mod's screen spends a player's resources in a LAN game without a desync |
+| 14 (done) | **Set-up and civilization builder**: 2 events, `ee.civ_builder`, `roles` | M | 9 | A mod's upgrade can be bought, saved in a civilization and used by a computer player |
+| 15 (done) | **Scenario editor**: 20 events and its controls | XL | 13 | Each event fires in a live editor, and without mods the editor is as before |
 
 ### Stage 8: maps
 
@@ -69,9 +59,10 @@ Done ([MODS.md](MODS.md) "Random maps and map sizes").
 ### Stage 10: API version and drift check
 
 Done: `ee_mods::API_VERSION`, and `tools/eedata/mod_names.txt` with part (d) of `eedata.py check` (docs/MODS.md "The
-API's version"). Not on the list: the members of `ee` and of its handles, which the tests of `ee_mods` use by name.
+API's version"). The members of `ee` are on the list; those of its handles are not: the tests of `ee_mods` use them by
+name.
 
-### Stage 11: presentation
+### Stage 11: presentation (done)
 
 The scripts have two states today: the simulation's and the one the interface asks. Drawing needs a third. A value that
 a presentation handler keeps in a table can then never reach the simulation; OpenEE64's header names this as an open
@@ -89,7 +80,11 @@ handler.
 
 `ee.command` is a new message in `netmsg`: a player number that the receiver sets, a name and up to five values, run at
 the same tick on every machine. It is of size M alone, and useful with `command_buttons`. **Built**
-([MODS.md](MODS.md) "Commands"), but for `ee.ui.send`, which only needs to call `ee_game::mods::running::send_command`.
+([MODS.md](MODS.md) "Commands").
+
+The core of `ee.ui` follows the first of the three ways below. **Built** ([MODS.md](MODS.md) "Screens"), with the
+alerts, top buttons and resources of the game's panels ("The game's panels"). Mods also hear the game's own forms open
+and close, and open theirs over the menus.
 
 `ee.ui` describes screens as rows of the original toolkit's tables (`form`, `control`, a free place on a form). That
 toolkit is gone here; the screens are iced. Three ways:
@@ -99,21 +94,31 @@ toolkit is gone here; the screens are iced. Three ways:
 2. **All of `ee.ui`.** Every screen of the game would need the original's control names again. Not worth it.
 3. **Our own API.** Better suited to iced, but it splits the mods between the two games.
 
+### Stage 14: set-up and civilization builder
+
+Done ([MODS.md](MODS.md) "The civilization builder", "A unit's roles").
+
+- A mod's upgrade is an attribute of `civbuilder.yaml` that raises nothing, at a level of its own, and the trait that a
+  player with it has. A civilization's file and a saved game name it, so both are refused by name without the mod.
+- `ee_data::unit_roles` says which units have a role where no mod says otherwise. The rules that ask for a role in
+  OpenEE64 ask for it here, in place of unit types and categories.
+
 ### Stage 15: scenario editor
 
-No public mod uses it, and it is as large as the screens. Leave it until someone asks.
+Done ([MODS.md](MODS.md), "The scenario editor").
 
 ## 3. Not planned
 
 - **Native modules and overrides.** They replace C++ functions that this game does not have.
 - **`ee.net`, `ee.machine`.** Free network access and hardware serials for a script that came with a download are a
   risk to players, and only NeoEE's lobby, which this game cannot join, needs them.
-- **`lobby_key_needed`.** Our lobby has no CD keys. Accept it as an event that never comes, with `ee.store` (stage 11),
-  so that NeoEE loads without `--skip-unsupported`: it uses `ee.net` and `ee.machine` only in that event's handler.
+- **`lobby_key_needed`.** Our lobby has no CD keys. It is accepted as an event that never comes, with `ee.store`, so
+  that NeoEE needs `--skip-unsupported` only for its map scripts (stage 8): it uses `ee.net` and `ee.machine` only in
+  that event's handler.
 
 ## 4. Order
 
-8, 9, 10, 11, then `ee.command` and the mod's own screens (13), 12, 14. Stage 15 on request.
+8, 9, 10, 11, then `ee.command` and the mod's own screens (13), 12, 14. Stage 15 is done.
 
 - 8 first: it is the only gap a public mod's content meets, and it is small.
 - 9 and 10 next: they make more mods possible with rules we already have as data, and keep the format from drifting.
