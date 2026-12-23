@@ -543,7 +543,7 @@ fn repeated_icon_frames_keep_the_loaded_texture_and_physics_seed() {
     let e = EffectRef::new(regions(), &MockUnits, graphics);
     e.begin(EffectKind(0x24));
     with_ask(e, EeGfxEffect3DOp::SetUp, |ask, _| {
-        ask.head().graphic_effect = GraphicEffectId::from_handle(fallback);
+        ask.edit_head(|head| head.graphic_effect = GraphicEffectId::from_handle(fallback));
         assert_eq!(a_reload_media(token, ask, sim_world), 0);
         assert_eq!(ask.head().graphic_object, handle);
     });
