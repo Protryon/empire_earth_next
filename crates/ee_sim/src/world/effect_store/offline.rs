@@ -177,7 +177,7 @@ impl Projectiles {
             if let Some(target) = &mut held.target {
                 transfer(target);
             }
-            if let Some(icon) = self.store.icons.get_mut(&key) {
+            if let Some(icon) = self.store.list.get_mut(&key).and_then(|l| l.icon.as_mut()) {
                 icon.attachment = Some(held.attachment);
             } else {
                 self.store.rebind_projectile(key, Some(held.attachment), held.target);
