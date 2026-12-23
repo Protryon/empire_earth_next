@@ -11,6 +11,7 @@ use crate::ids::{GoalId, PlayerHandle, UnitClassHandle, UnitHandle};
 use crate::units::cu_records::{
     Change, ClassField, DeathSwap, Field, FloatField, Link, LinkedUnit, Query, RecordQuery,
 };
+use ee_data::mod_events::{ScriptValue, SimEvent};
 
 /// `kUnitTypePathPoint`, `kUnitTypeFarm`, `kUnitTypeCitizen`, `kUnitTypeFemaleCitizen`, the granaries
 const UNIT_TYPE_PATH_POINT: i64 = ee_data::known::unit::PATHPOINT as i64;
@@ -1577,8 +1578,17 @@ impl DrainPass<'_> {
                     if let Some(enemy) = self.death.next_enemy_in(step.world, unit, *killed) {
                         return (unit, DrainPause::Enemy(enemy));
                     }
+                    let killed = *killed;
                     self.before =
-                        death_activity(&mut step, *killed, *suppress).map_or(BeforeDrain::Ready, BeforeDrain::Refund);
+                        death_activity(&mut step, killed, *suppress).map_or(BeforeDrain::Ready, BeforeDrain::Refund);
+                    if killed && step.world.hears(SimEvent::UnitKilled) {
+                        let head = Query::PreviousPart.get(step.world, unit) == 0;
+                        let killer = Query::LastAttacker.get(step.world, unit) as u64;
+                        let killer = step.world.script_unit(killer);
+                        if head {
+                            step.world.announce_unit(SimEvent::UnitKilled, unit, &[killer]);
+                        }
+                    }
                     if step.world.has_outputs() {
                         return (unit, DrainPause::Commit);
                     }
@@ -1880,7 +1890,7 @@ impl RecordQuery for FemaleCitizen {
         let technology = class.fields.mTechnology;
         let node = crate::tech::nodes::PlayerTechnology(technology as i32)
             .query_in(world, super::player_units::Roster::OwnerOf(UnitHandle::opt_u64(unit)))?;
-        world.tech().is_available(node).then_some(i64::from(technology))
+        world.tech_available(node).then_some(i64::from(technology))
     }
     #[cfg(test)]
     fn recorded(
@@ -2707,15 +2717,29 @@ pub fn start_action<H: CuHost + ?Sized>(
     CommandChange::Start { unit, action: action as i32 }.run(h.world_owner(), sim_world);
 }
 
+/// Tells the mods that the unit is about to take an action, with the one it has (0 for none).
+#[cfg(not(test))]
+pub(super) fn announce_action(world: &mut crate::World, unit: impl crate::ids::UnitHandleKey, action: i32) {
+    if world.hears(SimEvent::UnitActionChanging) {
+        let command = world.units().get_by_handle(unit).and_then(|u| u.complex.mCommand);
+        let now = super::script::action_kind_in(&world.scripts, crate::ids::ActionHandle::opt_u64(command));
+        let actions = [i64::from(now.unwrap_or(0)), i64::from(action)].map(ScriptValue::Whole);
+        world.announce_unit(SimEvent::UnitActionChanging, unit, &actions);
+    }
+}
+
 impl super::step::UnitStep<'_> {
     fn install_command(&mut self, action: i32) {
         let Some(id) = self.key else { return };
         let command = self.world.units().get(id).and_then(|u| self.world.class(u.unit.mUnitClass?)).and_then(|class| {
             crate::ids::ActionHandle::from_u64(super::script::class_action(self.world, class, action))
         });
+        #[cfg(not(test))]
+        announce_action(self.world, self.handle, action);
         if let Some(u) = self.world.units_mut().get_mut(id) {
             u.complex.mCommand = command;
         }
+        self.world.announce_unit(SimEvent::UnitActionChanged, self.handle, &[ScriptValue::Whole(action.into())]);
     }
 
     fn switch_part(&mut self, part: i64, paused: bool) -> Option<bool> {

@@ -13,6 +13,7 @@ use crate::units::cu_life::{PulseSample, PulseTint};
 use crate::units::rec::UnitRef;
 use crate::units::uc_body::*;
 use crate::units::unit_queries::UnitQueries;
+use ee_data::mod_events::{ScriptValue, SimEvent};
 
 const GOAL_ATTACK_UNIT: i64 = 2;
 const GOAL_LOAD_TRANSPORT: i64 = 7;
@@ -354,7 +355,7 @@ fn convert_target<H: ConversionHost + ?Sized>(
         match h.conversion_input(unit, ConversionQuery::Area(&mut area), sim_world) {
             ConversionProgress::Continue(check) => {
                 let other = check.other;
-                if check.evaluate(h).0 {
+                if check.evaluate(h, sim_world).0 {
                     convert(h, other, sim_world);
                 }
             }
@@ -524,12 +525,13 @@ struct ConversionAttempt {
 }
 
 impl ConversionStep {
-    fn resolve(self, draw: impl FnOnce() -> Option<f32>) -> Option<ConversionAttempt> {
+    /// `draw` is given the chance and draws against it (None: the draw went away).
+    fn resolve(self, draw: impl FnOnce(f32) -> Option<bool>) -> Option<ConversionAttempt> {
         let o = self.trace.conversion(&self.input);
         Some(if o.due == 0 {
             ConversionAttempt { success: false, timer: o.timer }
         } else {
-            ConversionAttempt { success: draw()? <= o.threshold, timer: o.miss_timer }
+            ConversionAttempt { success: draw(o.threshold)?, timer: o.miss_timer }
         })
     }
 
@@ -638,20 +640,42 @@ fn conversion_damage(ammo: i32, lookup: impl FnOnce(i32) -> f32) -> f32 {
 type ConversionProgress = std::ops::ControlFlow<Option<crate::units::audio::Cue>, ConversionCheck>;
 
 struct ConversionCheck {
+    /// The priest and the target as the mods have them.
+    units: [ScriptValue; 2],
     other: u64,
     input: EeCombatCanConvertIn,
     trace: FormulaTrace,
 }
 impl ConversionCheck {
     /// Record the same inputs that determined the answer, including when no flag is written.
-    fn evaluate(self, h: &mut (impl ConversionHost + ?Sized)) -> (bool, Option<bool>) {
+    fn evaluate(self, h: &mut (impl ConversionHost + ?Sized), sim_world: &crate::World) -> (bool, Option<bool>) {
         let o: EeCombatCanConvertOut = decide_can_convert(&self.input);
         let flag = (o.flag_written != 0).then_some(o.flag != 0);
         h.capture_formula(
             self.trace,
             crate::combat::captured::UnitCapture::CanConvert { input: &self.input, output: &o },
         );
-        (o.result != 0, flag)
+        // A mod is only asked of a target that a priest may take at all.
+        let i = &self.input;
+        let possible = i.same_player == 0
+            && i.enemy != 0
+            && i.conversion_rate > 0.
+            && (i.target_disabled == 0 || i.target_protected != 0);
+        let result = o.result != 0;
+        (if possible { sim_world.inquire_yes(SimEvent::CanConvert, &self.units, result) } else { result }, flag)
+    }
+}
+
+/// The chance of a conversion after the mods' word on it.
+#[cfg(not(test))]
+fn conversion_chance(world: &mut crate::World, units: [u64; 2], chance: f32) -> f32 {
+    if !world.hears(SimEvent::ConversionChance) {
+        return chance;
+    }
+    let units = units.map(|unit| world.script_unit(unit));
+    match world.ask_mods(SimEvent::ConversionChance, &units, ScriptValue::Number(chance.into())) {
+        ScriptValue::Number(chance) => chance as f32,
+        _ => chance,
     }
 }
 
@@ -664,7 +688,7 @@ fn can_convert<H: ConversionHost + ?Sized>(
     h.conversion_input(priest, ConversionQuery::Direct(target), sim_world)
         .continue_value()
         .expect("a direct query always records its result")
-        .evaluate(h)
+        .evaluate(h, sim_world)
 }
 
 fn temple(world: &crate::World, class: Option<UnitClassHandle>) -> bool {
@@ -1127,7 +1151,10 @@ pub mod game {
                     Continue(boundary) => boundary.deliver(self.records.owner, sim_world),
                     Break(step) => {
                         let (step, wait) = step?;
-                        return step.resolve(|| wait.finish(self.records.owner, sim_world));
+                        return step.resolve(|chance| {
+                            let chance = conversion_chance(sim_world, [unit, target], chance);
+                            Some(wait.finish(self.records.owner, sim_world)? <= chance)
+                        });
                     }
                 }
             }
@@ -1178,8 +1205,13 @@ pub mod game {
                     if let Some(u) = &u {
                         [i.target_x, i.target_y, i.target_z] = u.location();
                     }
+                    let units = if world.hears(SimEvent::CanConvert) {
+                        [priest, target].map(|unit| world.script_unit(unit))
+                    } else {
+                        [ScriptValue::Nil; 2]
+                    };
                     let (Some(p), Some(u)) = (p, u) else {
-                        return ConversionProgress::Continue(ConversionCheck { other, input: i, trace });
+                        return ConversionProgress::Continue(ConversionCheck { units, other, input: i, trace });
                     };
                     let category = pc.as_ref().map_or(0, |c| c.category() as i64);
                     i.crusader = i32::from(pc.as_ref().is_some_and(|c| c.unit_class().fields.is_crusader()));
@@ -1224,7 +1256,7 @@ pub mod game {
                         world.area_effects.affecting_template(effect).0
                             == crate::tech::area_effect::EE_AREA_EFFECT_CONVERSION_IMMUNITY
                     }));
-                    ConversionProgress::Continue(ConversionCheck { other, input: i, trace })
+                    ConversionProgress::Continue(ConversionCheck { units, other, input: i, trace })
                 },
                 sim_world,
             )

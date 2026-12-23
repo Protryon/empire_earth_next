@@ -59,6 +59,7 @@ pub(super) struct NativeWorldTail {
     pub(super) disabled_techs: Vec<Vec<i32>>,
     pub(super) rules: Vec<super::PlayerRules>,
     pub(super) formations: SharedFormations,
+    pub(super) mods: crate::mods::SavedMods,
 }
 
 impl NativeWorldTail {
@@ -111,7 +112,11 @@ impl NativeWorldTail {
                 return Err("invalid native formations");
             }
         }
-        Ok(Self { searches, groups, graphs, disabled_techs, rules, formations })
+        let mut mods = crate::mods::SavedMods::default();
+        if save_versions::EESaveHasModState(version.0, version.1) {
+            mods = crate::mods::SavedMods::load(input).map_err(|_| "invalid native mod state")?;
+        }
+        Ok(Self { searches, groups, graphs, disabled_techs, rules, formations, mods })
     }
 }
 

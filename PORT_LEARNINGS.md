@@ -48882,3 +48882,17 @@ first, its stack walk can fault again before ASan can resolve the original acces
   loader's thread. Both want the World, and nothing said which gets it first.
 - The caller holds the World and has waited for the last tick, so it now does the reset itself. The message is gone.
 - When the next step runs on a third thread, do the reset where you are, or wait for it. Posting it first is no order.
+
+## Mods' handlers in a lockstep game (2026-12-22)
+
+- **The interface asks the rules too.** A price or "can it be afforded" is asked by the panel as often as it is drawn,
+  on one machine only. One Lua state for both would let a script that counts its calls drift from the other players'.
+  Each game has two: the simulation's, and one for what the interface asks (`ee_game::mods::running`). The thread says
+  which: a tick and a game's start hold a `Simulating`.
+- **A save is made on one machine.** What `game_saving` handlers write is in the file only: the values go back to what
+  they were when it is written, or the machine that saves would differ from the others.
+- **A handler can cause an event.** The handlers are behind a reentrant lock, and the world is passed down through the
+  call, never opened again.
+- **A `#[cfg]` belongs to the line below it.** A script that put a `use` between the two gave the attribute to the new
+  line: the game built, and only the test build failed. After a scripted edit, look for removed attributes:
+  `git diff -U0 | grep '^-.*#\['`.
