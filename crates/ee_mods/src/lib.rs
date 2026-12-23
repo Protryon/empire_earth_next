@@ -229,11 +229,13 @@ pub fn load(base: &Source, options: &Options) -> Result<Loaded, String> {
     properties.sort_by(property_order);
     let added = things.resolve_civilizations(&mut log)?;
     let Things { mut db, strings, declared } = things;
-    let screens = Arc::new(ui::resolve(&mut db, &strings, &declared.screens)?);
+    let mut screens = ui::resolve(&mut db, &strings, &declared.screens)?;
+    ui::follow(&mut db, &mut screens, &screen_handlers)?;
+    let screens = Arc::new(screens);
     for h in screen_handlers.iter().filter(|h| h.target(&screens).is_none()) {
-        let what = if h.word.is_form() { "form" } else { "control" };
+        let why = if h.word.is_form() { "there is no such form" } else { "no mod made this control" };
         let (folder, target, word) = (&mods[h.of].folder, &h.target, h.word.name());
-        log.push(format!("{folder}: ee.ui.on(\"{target}\", \"{word}\") is left out: no mod made this {what}"));
+        log.push(format!("{folder}: ee.ui.on(\"{target}\", \"{word}\") is left out: {why}"));
     }
     let screen_rows = db.take_screen_rows();
     let texts = Arc::new(emit::emit(&mut db)?);
@@ -261,7 +263,7 @@ pub fn load(base: &Source, options: &Options) -> Result<Loaded, String> {
             Event::Game(event) => events.insert(event),
         }
     }
-    let is_needed = !(handlers.is_empty() && commands.is_empty() && properties.is_empty() && screens.forms.is_empty());
+    let is_needed = !(handlers.is_empty() && commands.is_empty() && properties.is_empty() && screens.is_empty());
     let commands_ran = Arc::new(running.iter().map(|_| AtomicU64::new(0)).collect());
     let scripts = is_needed.then(|| Scripts {
         base: base.clone(),
