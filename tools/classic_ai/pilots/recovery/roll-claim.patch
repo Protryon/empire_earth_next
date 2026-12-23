@@ -1,0 +1,29 @@
+--- a/classic_lua/explore.lua
++++ b/classic_lua/explore.lua
+@@ -141,8 +141,7 @@
+     if ex.bought then
+         if ex.roaming then return end
+-        local id = R.of_type(dog)[1]
++        local id = ex.survey_dog
+         local u = id and R.unit(id)
+         if not u or u.action ~= "idle" or u.inside ~= nil then return end
+-        ai.take({id})
+         local x, y = survey_goal(view, memory, ex)
+         if x and ai.move({id}, x, y, {forced = true}) == "ok" then
+@@ -200,4 +199,16 @@
+     end
+     local opening = memory.spears and view.era == ERA.prehistoric
++    -- The pool drafts soldiers every five seconds. Reserve the paid
++    -- scout as soon as it appears, before the army can draft it.
++    if ex.bought and not ex.survey_dog and view.time - ex.bought < 120000 then
++        local id = ai.units{type = "domestic_wolf", held = "engine", limit = 1}[1]
++        if id then
++            ai.take({id})
++            ex.survey_dog = id
++            print(string.format("classic_lua scout.claim id=%d delay=%d", id, view.time - ex.bought))
++            shortage(view, memory, ex)
++            return
++        end
++    end
+     if view.time < ex.next or not (cp.explore_enabled or opening) then
+         return

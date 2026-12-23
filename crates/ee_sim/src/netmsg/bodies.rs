@@ -570,7 +570,7 @@ impl<H: MsgHost + ?Sized> Body<'_, '_, H> {
     ) -> OrderResult {
         #[cfg(not(test))]
         {
-            crate::units::ffi::unit_order(self.owner, player, group.map_or(0, GroupId::to_raw), order, sim_world)
+            crate::units::ffi::unit_order(self.owner, player, group, order, sim_world)
         }
         #[cfg(test)]
         {

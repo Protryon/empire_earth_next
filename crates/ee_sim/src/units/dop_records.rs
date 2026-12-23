@@ -173,7 +173,7 @@ impl RecordUpdate<DoppelgangerId> for Observation {
 
 fn finish_fractions(world: &mut World, unit: UnitHandle, legacy: bool) {
     let Some(u) = rec::unit_in(world, unit) else { return };
-    let stats = world.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats));
+    let stats = world.upgrade(u.unit.mStats);
     let class = u.unit.mUnitClass.and_then(|id| world.class(id));
     let input = crate::units::unit_load::EeUnitsFinishLoadIn {
         max_hit_points: stats.map_or(0, |s| s.fields.mMaxHitPoints),

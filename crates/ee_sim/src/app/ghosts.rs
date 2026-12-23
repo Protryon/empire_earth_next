@@ -58,7 +58,7 @@ pub(crate) struct Window<'w> {
 
 impl Window<'_> {
     pub(crate) fn snapshot(&self) -> Option<GhostSnapshot> {
-        GhostKey::Handle(self.slots.first()?.to_raw()).snapshot_in(self.world)
+        GhostKey::Id(*self.slots.first()?).snapshot_in(self.world)
     }
     pub(crate) fn placeable(&self) -> bool {
         self.slots.first().and_then(|id| self.world.ghost(*id)).is_some_and(|g| g.fields.mCanPlace)
@@ -108,7 +108,7 @@ impl Window<'_> {
             .is_some()
     }
     pub(crate) fn placement(&self) -> Option<Placement> {
-        Placement::read(self.world, self.slots.first()?.to_raw())
+        Placement::read(self.world, *self.slots.first()?)
     }
 }
 
@@ -149,13 +149,9 @@ fn projected_tile(world: &crate::World, id: GhostId, position: [f32; 3]) -> Opti
 }
 
 pub(crate) fn window_in<R>(world: &crate::World, key: GhostKey, read: impl FnOnce(Window<'_>) -> R) -> R {
-    let handle;
-    let slots = match key {
-        GhostKey::Index(start) => world.app_ghosts.get(start..).unwrap_or_default(),
-        GhostKey::Handle(raw) => {
-            handle = GhostId::from_raw(raw);
-            handle.as_slice()
-        }
+    let slots = match &key {
+        GhostKey::Index(start) => world.app_ghosts.get(*start..).unwrap_or_default(),
+        GhostKey::Id(id) => std::slice::from_ref(id),
     };
     read(Window { world, count: count_in(world), slots })
 }
@@ -229,7 +225,7 @@ mod tests {
         let preview = GhostPreview::default();
         let add = |x| {
             let id = with_world_mut(|w| w.register_ghost(Default::default()));
-            with_ghost_mut(GhostEdit::Publish(id.to_raw()), |g| g.fields.mTileX = x).unwrap();
+            with_ghost_mut(GhostEdit::Publish(id), |g| g.fields.mTileX = x).unwrap();
             id
         };
         add(1);
@@ -238,15 +234,12 @@ mod tests {
         preview.set_visible(true);
         let mut records = with_world(|w| preview.draw_cursor(w));
         assert_eq!(with_world(|w| records.next_in(w)).unwrap().fields.mTileX, 1);
-        with_ghost_mut(b.to_raw(), |g| {
+        with_ghost_mut(b, |g| {
             g.fields.mTileX = 7;
             g.fields.mCanPlace = true;
         });
         assert!(with_world(|w| window_in(w, GhostKey::Index(1), |list| list.placeable())));
-        assert_eq!(
-            with_world(|w| window_in(w, GhostKey::Handle(b.to_raw()), |list| list.placement())).unwrap().tile[0],
-            7
-        );
+        assert_eq!(with_world(|w| window_in(w, GhostKey::Id(b), |list| list.placement())).unwrap().tile[0], 7);
         add(3);
         assert_eq!(with_world(|w| records.next_in(w)).unwrap().fields.mTileX, 7);
         assert!(with_world(|w| records.next_in(w)).is_none());
@@ -262,16 +255,14 @@ mod tests {
     }
 
     #[test]
-    fn stale_and_null_placement_commands_leave_the_replacement_untouched() {
+    fn stale_placement_commands_leave_the_replacement_untouched() {
         let mut world = crate::World::new();
         let stale = world.register_ghost(Default::default());
         world.remove_ghost(stale).unwrap();
         let current = world.register_ghost(Default::default());
         world.ghost_mut(current).unwrap().tile(9, 14);
-        assert!(GhostKey::Handle(0).snapshot_in(&world).is_none());
-        for handle in [0, stale.to_raw()] {
-            assert!(GhostEdit::Update(handle).apply(&mut world, |o| o.position([1.; 3])).is_none());
-        }
+        assert!(GhostKey::Id(stale).snapshot_in(&world).is_none());
+        assert!(GhostEdit::Update(stale).apply(&mut world, |o| o.position([1.; 3])).is_none());
         assert_eq!(locate(&mut world, stale, [2.; 3]), None);
         assert_eq!(locate(&mut world, current, [2.; 3]), Some([9, 14]));
     }
@@ -327,7 +318,7 @@ mod tests {
     #[test]
     fn placement_publishes_the_final_tile_and_never_edits_a_reused_slot() {
         let id = with_world_mut(|w| w.register_ghost(Default::default()));
-        let publish = GhostEdit::Publish(id.to_raw());
+        let publish = GhostEdit::Publish(id);
         with_ghost_mut(publish, |g| g.fields.mTileX = 23).unwrap();
         let replacement = with_world_mut(|w| {
             assert_eq!(w.ghost(at_in(w, 0).unwrap()).unwrap().fields.mTileX, 23);
@@ -352,7 +343,7 @@ mod tests {
         assert!(!other.shared().ghost_units.visible());
         first.ghost_units.set_visible(false);
         assert!(!std::sync::Arc::ptr_eq(&first.ghost_units, &other.shared().ghost_units));
-        with_ghost_mut(GhostEdit::Publish(GhostId::from_parts(1, 1).to_raw()), |_| ());
+        with_ghost_mut(GhostEdit::Publish(GhostId::from_parts(1, 1)), |_| ());
         clear();
         assert_eq!(count(), 0);
     }
@@ -381,7 +372,7 @@ mod tests {
         owner.rts.mPlayerID = 9;
         let player = w.register_unplaced_player(owner);
         let id = create_in(&mut w, 1, Some(player));
-        let placement = Placement::read(&w, id.to_raw()).unwrap();
+        let placement = Placement::read(&w, id).unwrap();
         assert_eq!((placement.player_id, placement.player), (Some(9), Some(player)));
         assert_eq!(count_in(&w), 0);
         push_in(&mut w, id);
@@ -410,8 +401,8 @@ mod tests {
         assert_eq!(count(), 0);
         let mut w = crate::World::new();
         assert!(pop_in(&mut w).is_none());
-        with_ghost_mut(GhostEdit::Publish(a.to_raw()), |_| ());
-        with_ghost_mut(GhostEdit::Publish(b.to_raw()), |_| ());
+        with_ghost_mut(GhostEdit::Publish(a), |_| ());
+        with_ghost_mut(GhostEdit::Publish(b), |_| ());
         assert_eq!((count(), at(0), at(1), at(2)), (2, Some(a), Some(b), None));
         push_in(&mut w, a);
         push_in(&mut w, b);

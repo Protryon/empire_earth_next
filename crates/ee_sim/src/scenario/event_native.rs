@@ -50,7 +50,7 @@ impl EventEffects for EeScenarioEvGame<'_> {
         value: NonZeroUsize,
         sim_world: &mut crate::World,
     ) {
-        if let Some(upgrade) = sim_world.upgrade_mut(upgrade.raw_u64()) {
+        if let Some(upgrade) = sim_world.upgrade_mut(upgrade) {
             upgrade.links.set_media_slot(slot, value.get() as u64);
         }
     }

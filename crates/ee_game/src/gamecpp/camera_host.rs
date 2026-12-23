@@ -38,7 +38,7 @@ fn read_focus(world: &ee_sim::World, unit: &ee_sim::world::unit::Unit) -> Option
         return Some(Focus::Tile(unit.rts.mTileX, unit.rts.mTileY));
     };
     let pm = &complex.physical_model;
-    let stats = world.upgrade(ee_sim::ids::StatsHandle::opt_u64(unit.unit.mStats))?;
+    let stats = world.upgrade(unit.unit.mStats)?;
     Some(Focus::Model {
         model: pm.model.and_then(|id| world.graphics().models().info(id).cloned()),
         volumes: pm.built_volumes(),
@@ -136,7 +136,9 @@ pub(crate) fn update(
             if camera_set {
                 vp.set_camera(&view);
             }
-            vp.set_field_of_view(CAMERA_FIELD_OF_VIEW);
+            vp.set_field_of_view(
+                crate::mods::active().camera.field_of_view.map_or(CAMERA_FIELD_OF_VIEW, f32::to_radians),
+            );
             *vp
         });
         targets.set_projection(vp, super::orthographic());

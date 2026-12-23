@@ -926,7 +926,9 @@ impl World {
     pub(crate) fn set_aside_incoming_maps(&mut self, on: bool) {
         if !on {
             self.maps.append(&mut self.incoming_maps);
-        } else if let Some(current) = self.maps.iter().position(|m| m.as_handle() == self.rts_record.mMap as u64) {
+        } else if let Some(current) =
+            self.maps.iter().position(|m| m.key() == MapHandle::from_raw(self.rts_record.mMap))
+        {
             self.incoming_maps = self.maps.split_off(current + 1);
         }
     }

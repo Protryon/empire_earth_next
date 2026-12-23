@@ -1,0 +1,25 @@
+--- a/classic_lua/units.lua
++++ b/classic_lua/units.lua
+@@ -191,5 +191,5 @@
+ end
+
+-function M.military_in_production_now(view)
++function M.military_in_production_now(view, skip_sea)
+     local n = 0
+     local ids = ai.units{category = "building", built = true}
+@@ -201,5 +201,6 @@
+     local function count(tid)
+         local t = tid ~= nil and tree.byId ~= nil and tree.byId[tid] or nil
+-        if t ~= nil and t.makes ~= nil and M.is_military_class(t.makes) then
++        if t ~= nil and t.makes ~= nil and M.is_military_class(t.makes)
++            and not (skip_sea and R.class_of(t.makes).domain == "sea") then
+             n = n + 1
+         end
+@@ -746,5 +747,6 @@
+         if (goal[r] or 0) > view.stock[r] + 3 * (view.income[r] or 0) then slow = r; break end
+     end
+-    if not slow or M.military_in_production_now(view) > 0 then return end
++    -- A ship on the slipway cannot replace a fighter on land.
++    if not slow or M.military_in_production_now(view, view.era >= ERA.bronze) > 0 then return end
+     -- Only use an existing request at an idle producer. The ordinary
+     -- pass has already tried the normal budget and citizen orders.

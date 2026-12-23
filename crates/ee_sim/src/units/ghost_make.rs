@@ -2,7 +2,7 @@
 //! ghost, an airport's runways, a granary's farm ghosts), `CreateGate` (a gate's three parts) and `EEBuildWallGhosts`
 //! (one ghost per planned wall tile). Construction follows the original statement order.
 
-use crate::ids::{PlayerHandle, UnitClassHandle};
+use crate::ids::{GhostId, PlayerHandle, UnitClassHandle};
 use crate::units::{ghost_body::*, obj_fields::GhostEdit};
 /// `kUnitTypeAirport`, `kUnitTypeAirportRunway`, the granaries, `kUnitTypeRoboticFarm`
 const UNIT_TYPE_AIRPORT: i64 = ee_data::known::unit::B_AIRPORT as i64;
@@ -33,8 +33,8 @@ fn new_ghost<H: GhostHost + ?Sized>(
     piece: Piece,
     rotation: f32,
     sim_world: &mut crate::World,
-) -> u64 {
-    let g = h.create(class, player, sim_world);
+) -> Option<GhostId> {
+    let g = h.create(class, player, sim_world)?;
     // Special pieces still need their part-dependent pose before publication.
     let target = match piece {
         Piece::Ordinary => GhostEdit::Publish(g),
@@ -46,7 +46,7 @@ fn new_ghost<H: GhostHost + ?Sized>(
         },
         sim_world,
     );
-    g
+    Some(g)
 }
 
 pub fn create<H: GhostHost + ?Sized>(
@@ -73,6 +73,7 @@ pub fn create<H: GhostHost + ?Sized>(
             if piece.kind == UNIT_TYPE_ROBOTIC_FARM {
                 g = new_ghost(h, piece, player, Piece::RoboticFarm, rotation, sim_world);
                 let (part, corner) = h.wall_piece(if i >= 4 { i + 1 } else { i });
+                let Some(g) = g else { continue };
                 h.edit_ghosts(
                     |h| {
                         if corner {
@@ -87,7 +88,7 @@ pub fn create<H: GhostHost + ?Sized>(
             }
         }
     }
-    if class.category == CATEGORY_MINING_BUILDING {
+    if let Some(g) = g.filter(|_| class.category == CATEGORY_MINING_BUILDING) {
         h.edit_ghosts(|r| r.edit(g, |o| o.fields.mUnitSet = class.overlap), sim_world);
     }
     h.changed(false);
@@ -104,7 +105,7 @@ pub fn create_gate<H: GhostHost + ?Sized>(
     let _lock = h.lock();
     h.clear(sim_world);
     for part in GATE_PARTS {
-        let g = new_ghost(h, class, player, Piece::GateOrWall, rotation, sim_world);
+        let Some(g) = new_ghost(h, class, player, Piece::GateOrWall, rotation, sim_world) else { continue };
         h.edit_ghosts(
             |r| {
                 r.turn_gate(g, GATE_DIRECTION as i32, part as i32);
@@ -130,7 +131,7 @@ pub fn build_wall_ghosts<H: GhostHost + ?Sized>(
     let _lock = h.lock();
     h.clear(sim_world);
     for (&[x, y], &corner) in tiles.iter().zip(corners) {
-        let g = new_ghost(h, class, player, Piece::GateOrWall, rotation, sim_world);
+        let Some(g) = new_ghost(h, class, player, Piece::GateOrWall, rotation, sim_world) else { continue };
         let on_map = h.edit_ghosts(
             |r| {
                 let on_map = r.terrain(x.into(), y.into()).is_some();

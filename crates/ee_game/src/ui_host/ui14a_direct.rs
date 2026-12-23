@@ -238,7 +238,7 @@ pub(crate) fn md_in_wonder_set(rec: &FormCallHead, sim_world: &ee_sim::World) ->
                 let complex = units.get(picked.unit.mComplexUnit?)?;
                 let unit_type = world.class(complex.unit.mUnitClass?)?.fields.mUnitType;
                 let first = units.get(rec.o.mFirst?)?;
-                let set = world.upgrade(first.unit.mStats?.raw_u64())?.fields.mWonderUnitSet;
+                let set = world.upgrade(first.unit.mStats?)?.fields.mWonderUnitSet;
                 Some(ee_sim::app::unit_sets::contains_in(world, set as u32 as usize, unit_type as u32))
             })(sim_world)
         })
@@ -557,7 +557,7 @@ fn player_register(
 ) {
     use ee_sim::units::player_areas::Areas;
     let world = r::PublishedWorld::from_world(sim_world);
-    if let Some(player) = PlayerHandle::from_raw(world.at(player as i64)) {
+    if let Some(player) = world.at(player as i64) {
         ee_sim::units::player_native::OwnedPlayerAreas { player, owner }.register_areas(kind, sim_world)
     }
 }
@@ -567,7 +567,7 @@ pub(crate) fn player_register_herds(player: u32, sim_world: &mut ee_sim::World, 
 pub(crate) fn player_assign_herds(player: u32, sim_world: &mut ee_sim::World, owner: &crate::sim_world::WorldCell) {
     use ee_sim::units::player_areas::Areas;
     let world = r::PublishedWorld::from_world(sim_world);
-    if let Some(player) = PlayerHandle::from_raw(world.at(player as i64)) {
+    if let Some(player) = world.at(player as i64) {
         ee_sim::units::player_native::OwnedPlayerAreas { owner, player }.assign_herds(sim_world)
     }
 }
@@ -577,7 +577,7 @@ pub(crate) fn player_register_towns(player: u32, sim_world: &mut ee_sim::World, 
 pub(crate) fn player_assign_towns(player: u32, sim_world: &mut ee_sim::World, owner: &crate::sim_world::WorldCell) {
     use ee_sim::units::player_areas::Areas;
     let world = r::PublishedWorld::from_world(sim_world);
-    if let Some(player) = PlayerHandle::from_raw(world.at(player as i64)) {
+    if let Some(player) = world.at(player as i64) {
         ee_sim::units::player_native::OwnedPlayerAreas { owner, player }.assign_towns(sim_world)
     }
 }
@@ -1405,7 +1405,7 @@ pub(crate) fn cur_t_tile_height(ctx: &CursorRead, sim_world: &ee_sim::World) -> 
     ctx.owner
         .and_then(|_owner| {
             read_unit_in(
-                UnitKey::Handle(ctx.target_handle(sim_world)),
+                UnitKey::of(ctx.target_handle(sim_world)),
                 |world, unit| Some(world.map()?.tile_at_pos(unit.rts.mTile?)?.height()),
                 sim_world,
             )

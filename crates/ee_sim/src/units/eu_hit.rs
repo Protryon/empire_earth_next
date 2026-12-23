@@ -308,7 +308,7 @@ pub mod game {
             {
                 return None;
             }
-            let stats = crate::ids::StatsHandle::opt_u64(u.unit.mStats);
+            let stats = u.unit.mStats;
             let input = crate::combat::EeCombatDamageEffectIn {
                 old_hit_points: u.unit.mHitPoints,
                 hit_points: points,

@@ -373,6 +373,40 @@ Lane `rust-handles4`, on top of `rust-handles3` and the class files of `rust-pat
 | The editor lifts or moves no unit | Ran on unit 0 and changed nothing | Returns at once |
 | A cheat's building without a complex unit | Unit 0 was completed, which did nothing | Is not completed |
 
+## units/: the placed chain, unit orders' groups and placement ghosts
+
+The chain of placed units links `UnitHandle`s, a unit order names its group by `GroupId`, and a placement preview names its ghosts by `GhostId`. Lines in `units/` with a raw number for an object: 249 before, 233 after.
+
+| Declared change | Before | Now |
+|---|---|---|
+| A preview whose class is missing | Went on with ghost 0 | Makes no ghost |
+| A chain change for no unit | Ran on unit 0 and changed nothing | Does nothing |
+| Resorting a unit that is not in the chain | Looked its neighbours up | Returns at once |
+
+## The game crate: players, units and classes
+
+`gamecpp/records.rs`, the picker, the camera, the effects' host, the ghosts of a save, the editor and the simulation driver name players, units and classes by handle. None is `None`.
+
+| `crates/ee_game/src` | Before (landing-b23) | After |
+|---|---:|---:|
+| Lines with a raw number for an object | 158 | 132 |
+| Conversions between numbers and player, unit and class handles (`from_raw`, `from_u64`, `opt_raw`, `opt_u64`) | 298 | 183 |
+| Uses of `P` in `gamecpp/` | 521 | 407 |
+
+A few files had open work in other lanes and still take numbers. For them these forms stay beside the typed ones. Delete a form with its last caller:
+
+| Number form | Typed form | Last callers |
+|---|---|---|
+| `records::player_at` | `player_in` | `render_object.rs`, `ui14a_direct.rs`, `ui15a_direct.rs`, `editor_place_host.rs` |
+| `records::unit_player(_in)` | `owner_of` | `ui14a_direct.rs`, `ui15a_direct.rs` |
+| `map::local_player`, `es_direct::current_player`, `objects::world_player` | `map::local`, `records::current_player_in`, `objects::published_player` | `render_object.rs`, `ui14a_direct.rs`, `ui15a_direct.rs`, `editor_tech.rs` |
+| `records::unit_handle_opt(_in)` | `units().key_of_opt(..)` | `ui14a_direct.rs`, `ui15a_direct.rs`, `editor_place_host.rs` |
+| `records::complex_of(_in)`, `unit_class`, `uc_at_in` | `complex_unit`, `class_of`, `with_class_at_in` | `ui14a_direct.rs`, `ui15a_direct.rs`, `editor_place_host.rs` |
+| `map::world_unit` | `map::unit_by_id` | `render_object.rs`, `fixture/orders.rs` |
+| `CursorRead::target_handle`, `first_handle` | `target_unit`, `first_unit` | `ui14a_direct.rs`, `ui15a_direct.rs` |
+
+What remains there: the world record's `mPlayers` and `mMap`, the editor gate tool's `unit_class`, the maps and tiles of `gamecpp/map.rs`, and the driver's operations, which carry every argument as a number.
+
 ## Traps
 
 - **The name does not decide the type.** Several integers called `goal` or something like it are not goals: the position in a queue, the index of a goal in a dry run, `goal_map` in the path search, a patrol group's key. `goal_target` and `attack_target` return units. `Gather` carries the resource unit.

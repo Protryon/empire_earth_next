@@ -42,7 +42,7 @@ pub(crate) fn pick_at_mouse(
 ) -> Option<ee_sim::ids::UnitId> {
     let mouse = crate::gamecpp::msg_direct::mouse_position();
     let unit = crate::gamecpp::picker::pick_default_at(owner, [mouse.x, mouse.y], 0, true, sim_world);
-    sim_world.units().id_of_handle(unit as u64)
+    sim_world.units().id_of_handle(unit)
 }
 
 /// Give the world a new scenario manager and a new environment manager.

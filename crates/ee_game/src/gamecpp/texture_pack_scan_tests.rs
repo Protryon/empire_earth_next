@@ -23,7 +23,7 @@ const PATTERNS: [&str; 7] = [
 /// (file under `crates/`, pattern, lines with it, why they are right).
 const ALLOWED: &[(&str, &str, usize, &str)] = &[
     ("ee_base/src/png.rs", "png_to_texture(", 1, "the decoder itself"),
-    ("ee_render/src/openformats/find.rs", "png_to_texture(", 1, "the search path's decode, under find_texture_in_path"),
+    ("ee_render/src/openformats/find.rs", "png_to_texture(", 2, "the search path's decode, under find_texture_in_path; and a mod's texture layer (Layers\\, not textures\\)"),
     ("ee_render/src/openformats/find.rs", "find_texture_in_path(", 1, "the search path: every read is reported to EE_TEXTURE_PACK_LOG"),
     ("ee_render/src/bin/eemodel_gate.rs", "png_to_texture(", 1, "the model gate tool hashes the media files, draws nothing"),
     ("ee_fuzz/src/targets/media.rs", "png_to_texture(", 1, "a fuzz target decodes the bytes it is given, draws nothing"),
@@ -39,6 +39,7 @@ const ALLOWED: &[(&str, &str, usize, &str)] = &[
     ("ee_game/src/gamecpp/ro_views.rs", "Data/Textures/", 1, "sky_texture_png: the fallback above (reported)"),
     ("ee_game/src/gamecpp/ro_views.rs", "png_to_texture(", 1, "sky_texture_png's decode"),
     ("ee_game/src/gamecpp/ro_views.rs", "named(\"textures", 1, "AreaEffect's fallback: not in the pack (an exact-pixel grid pattern)"),
+    ("ee_game/src/gamecpp/texture_layers.rs", "find_texture_in_path(", 1, "the file the library loaded the unit's texture from (MadeFrom::file): the pack's when that was the pack's"),
     ("ee_game/src/iced_ui/minimap_flare.rs", "texture_png(", 2, "the pack's flare first (pack_texture_png), else the original"),
     ("ee_game/src/rts/frame.rs", "texture_png(", 1, "the pointer: the pack's file first (pack_texture_png), else the original"),
     ("ee_game/src/rts/frame.rs", "find_texture_in_path(", 1, "the pointer's original, after the pack missed"),

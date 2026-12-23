@@ -12,6 +12,7 @@ use crate::combat::walks::{
     choose_target, units_in_area, EeCombatFindTargetIn, RegionCandidate, TargetCheck, TargetHost,
 };
 use crate::ids::{GoalId, UnitClassHandle, UnitHandle};
+use crate::world::unit::{Before, RtsUnitLink};
 
 /// `EEFindNewTarget`'s screen (units round 19: was the C++ family EEFOFindNewTargetScreenBase, its virtual
 /// `Virtual04`/`Virtual08`, one ICF body in each class): which candidates the search may pick.
@@ -77,12 +78,12 @@ pub(super) fn candidate(
     }
 }
 
-pub(super) fn neighbors(units: &crate::world::unit::Units, unit: Option<UnitHandle>) -> [Option<UnitHandle>; 2] {
-    let links = units
+pub(super) fn neighbors(units: &crate::world::unit::Units, unit: Option<UnitHandle>) -> RtsUnitLink {
+    units
         .get_by_handle(unit)
         .and_then(|u| crate::ids::UnitId::from_raw(crate::ids::TileNodeHandle::opt_u64(u.rts.mTileNode)))
-        .and_then(|id| units.get(id)?.tile_node);
-    links.map_or([None; 2], |links| [links.prev, links.next].map(UnitHandle::from_raw))
+        .and_then(|id| units.get(id)?.tile_node)
+        .unwrap_or_default()
 }
 
 /// Keep targeting weights with the rest of the search snapshot, even if the source unit is gone.
@@ -95,7 +96,7 @@ pub(super) fn search_stats(
     u: &crate::world::Unit,
     class: Option<&crate::world::UnitClass>,
 ) -> EeCombatSearchIn {
-    let stats = w.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats));
+    let stats = w.upgrade(u.unit.mStats);
     EeCombatSearchIn {
         attack: stats.map_or(0., |s| s.fields.mAttack),
         reach: stats.map_or(0., |s| s.fields.mLineOfSight) + u.complex.mSight,
@@ -138,7 +139,7 @@ pub trait SearchData {
     fn stats(&self, unit: Option<UnitHandle>) -> EeCombatSearchIn;
     fn pursuit_record(&self) -> Option<Record>;
     fn footprint(&mut self, unit: Option<UnitHandle>, target: Option<UnitHandle>) -> (i32, i32);
-    fn neighbors(&mut self, unit: Option<UnitHandle>) -> [Option<UnitHandle>; 2];
+    fn neighbors(&mut self, unit: Option<UnitHandle>) -> RtsUnitLink;
     fn pursuing(&mut self, t: Option<UnitHandle>, unit: Option<UnitHandle>, include_gather: bool) -> bool;
     fn complex(&mut self, unit: Option<UnitHandle>) -> Option<UnitHandle>;
     fn id(&mut self, unit: Option<UnitHandle>) -> i32;
@@ -302,11 +303,8 @@ impl<H: SrHost + ?Sized> SearchCallbacks for Search<'_, H> {
     ) -> Option<EeCombatSearchTarget> {
         self.region(t, area, |data| data.target(t), sim_world)
     }
-    fn list_links(&mut self, unit: Option<UnitHandle>, sim_world: &crate::World) -> [Option<UnitHandle>; 2] {
+    fn list_links(&mut self, unit: Option<UnitHandle>, sim_world: &crate::World) -> RtsUnitLink {
         self.h.read(|data| data.neighbors(unit), sim_world)
-    }
-    fn dummy_head(&mut self, unit: Option<UnitHandle>) -> bool {
-        unit == UnitHandle::from_raw(crate::units::placement::HEAD)
     }
     fn visible_target(&mut self, t: Option<UnitHandle>, list: bool, sim_world: &mut crate::World) -> bool {
         debug_assert_eq!(list, self.kind == Kind::AlongList);
@@ -535,10 +533,8 @@ struct Pursuit<'a, D> {
 
 impl<D: SearchData> crate::combat::pursuer::Pursuit for Pursuit<'_, D> {
     fn links(&mut self, unit: Option<UnitHandle>, _sim_world: &crate::World) -> [Option<UnitHandle>; 2] {
-        self.data.neighbors(unit)
-    }
-    fn head(&mut self, unit: Option<UnitHandle>) -> bool {
-        unit == UnitHandle::from_raw(crate::units::placement::HEAD)
+        let link = self.data.neighbors(unit);
+        [link.prev.and_then(Before::unit), link.next]
     }
     fn pursuing_tile(&mut self, unit: Option<UnitHandle>) -> Option<(i32, i32)> {
         let complex = self.data.complex(unit);
@@ -790,8 +786,7 @@ pub mod game {
         fn target(&self, t: Option<UnitHandle>) -> EeCombatSearchTarget {
             let (u, class) = rec::unit_and_class_in(self.0, t).expect("a candidate");
             let class = &class.expect("a candidate's class").fields;
-            let stats =
-                &self.0.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats)).expect("a candidate's stats").fields;
+            let stats = &self.0.upgrade(u.unit.mStats).expect("a candidate's stats").fields;
             EeCombatSearchTarget {
                 multiple: i32::from(class.mTileSize > 1),
                 unit_type: class.mUnitType as i32,
@@ -874,7 +869,7 @@ pub mod game {
             let recording = &self.0.shared.recording;
             recording.active().then(|| Record::for_recording(TAG_CBPU, recording.clone()))
         }
-        fn neighbors(&mut self, unit: Option<UnitHandle>) -> [Option<UnitHandle>; 2] {
+        fn neighbors(&mut self, unit: Option<UnitHandle>) -> RtsUnitLink {
             neighbors(self.0.units(), unit)
         }
         fn footprint(&mut self, unit: Option<UnitHandle>, target: Option<UnitHandle>) -> (i32, i32) {
