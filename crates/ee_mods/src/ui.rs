@@ -1,8 +1,8 @@
 //! `ee.ui`: the screens that mods make (docs/MODS.md "Screens"). A mod's screen is a row of the interface's tables, a
 //! copy of one of the game's that the script changes, as in OpenEE64: `ee.ui.form` makes a form, `ee.ui.control` puts a
 //! control on it. The game's own forms and controls are no more than what these are copies of: its screens are not made
-//! from the tables any more, so a script cannot change them. It can follow a form of the game's: hear when that opens and
-//! closes.
+//! from the tables any more, so a script cannot change them. It can follow a form of the game's: hear when that opens
+//! and closes.
 //!
 //!   ui          the forms and controls that the scripts make, and what the game draws them by
 //!   ui/art      a control that a mod draws from pieces of textures

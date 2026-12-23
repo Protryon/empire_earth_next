@@ -472,7 +472,8 @@ impl Callback for On {
     }
 }
 
-/// A function that a mod gave for an event of a control's or a form's (also one of the game's own forms): which it is, is known once all scripts have run.
+/// A function that a mod gave for an event of a control's or a form's (also one of the game's own forms): which it is,
+/// is known once all scripts have run.
 #[derive(Clone, Debug)]
 pub(crate) struct Asked {
     pub of: usize,

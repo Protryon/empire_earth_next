@@ -173,8 +173,8 @@ impl Scripts {
         bytes
     }
 
-    /// Fresh states: the simulation's and the questions' for each game, the presentation's once. A cosmetic mod's scripts
-    /// run in the presentation's only.
+    /// Fresh states: the simulation's and the questions' for each game, the presentation's once. A cosmetic mod's
+    /// scripts run in the presentation's only.
     pub fn start(&self, part: Part) -> Result<Handlers, String> {
         let strings = Strings::new(self.options.language, self.options.game_text.clone());
         let things = Things { db: Database::new(&self.base), strings, declared: Declarations::default() };
