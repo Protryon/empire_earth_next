@@ -2,6 +2,11 @@
 
 ## Retesting close decisions
 
+Raids [prioritizing mining crews](CLASSIC_MINER_RAIDS.md)
+killed 17 more metal workers across 64 games. The enemy
+delivered 266 less metal out of 1.42 million and finished
+with the same number of victories. Keep normal targeting.
+
 The [release checks](CLASSIC_ROLL_RELEASE.md) cover guard
 destinations and blocked docks. In Stone, clear the launch
 once after three minutes of stalled production. The second
