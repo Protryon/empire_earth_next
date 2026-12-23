@@ -1153,7 +1153,8 @@ fn a_physics_step_with_nothing_to_do_leaves_what_the_full_one_does() {
             unit.add_contact_head(1234);
         }),
     ];
-    let kinds: [(Kind, fn(&mut UnitClass)); 2] = [
+    type Case = (Kind, fn(&mut UnitClass));
+    let kinds: [Case; 2] = [
         (Kind::Land, |class| {
             class.fields.mCategory = EEUnitCategory::kUnitCategoryLandCitizen as u32;
             class.links.mPhysicsModel = Some(Kind::Land);
