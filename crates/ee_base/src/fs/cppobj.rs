@@ -4,22 +4,17 @@ use crate::fs::archive_obj::ArchiveFile;
 use crate::fs::chunk::Chunk;
 use crate::fs::error::{Error, Result};
 use crate::fs::memfile::MemoryBuffer;
-use crate::fs::persistent_list::PersistentList;
 
 impl Chunk {
-    /// Missing data (`AlreadyExists`, the C++ facade's code 2) leaves the output untouched. Once created, the object
-    /// belongs to the caller even when its load reports an error.
+    /// What `load` makes of the chunk's tag, version and payload. A chunk without a payload is `AlreadyExists`, the C++
+    /// facade's code 2.
     pub fn load_persistent<T>(
         &mut self,
-        list: &PersistentList<T>,
-        out: &mut Option<T>,
-        load: impl FnOnce(&mut T, u32, u32, &mut MemoryBuffer) -> Result<()>,
-    ) -> Result<()> {
+        load: impl FnOnce(i32, u32, u32, &mut MemoryBuffer) -> Result<T>,
+    ) -> Result<T> {
         let (major, minor, tag) = (self.major, self.minor, self.tag);
         let Some(data) = self.payload_mut() else { return Err(Error::AlreadyExists) };
-        *out = list.create(tag);
-        let Some(item) = out.as_mut() else { return Err(Error::NotFound) };
-        load(item, major, minor, data)
+        load(tag, major, minor, data)
     }
 
     /// A successful save supplies its tag after writing the payload. A

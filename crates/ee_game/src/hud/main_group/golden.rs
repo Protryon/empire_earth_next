@@ -153,10 +153,10 @@ pub(crate) mod op {
 const NO_TECHNOLOGY: i64 = i64::MIN;
 
 fn unit(handle: i64) -> Option<PanelUnit> {
-    PanelUnit::from_handle(handle as usize)
+    UnitHandle::from_u64(handle as u64).map(PanelUnit)
 }
 fn word(unit: PanelUnit) -> i64 {
-    unit.handle() as i64
+    unit.0.raw() as i64
 }
 
 /// A host that sees the calls as the archived trace numbers them.
@@ -174,11 +174,11 @@ pub(crate) trait Numbered {
 }
 
 impl<T: Numbered> GroupHost for T {
-    fn mode(&mut self) -> i32 {
-        self.get(0) as i32
+    fn mode(&mut self) -> PanelMode {
+        PanelMode::from_number(self.get(0))
     }
-    fn set_mode(&mut self, mode: i32) {
-        self.set(0, mode.into());
+    fn set_mode(&mut self, mode: PanelMode) {
+        self.set(0, mode as i64);
     }
     fn hit_points(&mut self) -> i32 {
         self.get(1) as i32

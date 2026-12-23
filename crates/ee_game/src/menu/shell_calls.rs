@@ -36,7 +36,7 @@ pub(crate) fn rotate<C: Cpp + ?Sized>(
         return;
     }
     for i in 0..c.sh_editor_selected_count() {
-        let unit = c.sh_editor_selected(i, sim_world);
+        let Some(unit) = c.sh_editor_selected(i, sim_world) else { continue };
         if !c.sh_unit_has_complex(unit, sim_world) || !c.sh_unit_turns(unit, sim_world) {
             continue;
         }

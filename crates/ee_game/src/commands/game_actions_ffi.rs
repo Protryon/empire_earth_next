@@ -10,7 +10,7 @@ use ee_base::time::current_time;
 use ee_net::msgid::NESlot;
 use ee_net::net::ffi_comms::EeNetCommsField;
 use ee_sim::game_ids::{EEGraphicEffectID, EESoundID};
-use ee_sim::ids::{PlayerHandle, UnitClassHandle, UnitHandle};
+use ee_sim::ids::{CalamityClassHandle, PlayerHandle, UnitClassHandle, UnitHandle};
 use ee_sim::message_ids::EEMessageID;
 use ee_sim::unit_ids::{EEUnitCategory, EEUnitKindFlag};
 use ee_sim::units::group_obj;
@@ -291,7 +291,7 @@ impl OrderHost for CommandContext<'_> {
         unit_view(unit, world).map_or(0, |unit| unit.resource_amount())
     }
     fn is_animal_on_map(&mut self, unit: UnitHandle, world: &World) -> bool {
-        self.owner.is_some() && ee_sim::cp::herd_world::game::is_animal_on_map_in(world, unit.raw_u64(), false)
+        self.owner.is_some() && ee_sim::cp::herd_world::game::is_animal_on_map_in(world, unit, false)
     }
     fn is_disabled(&mut self, unit: UnitHandle, world: &World) -> bool {
         complex_view(unit, world).is_some_and(|unit| unit.complex_fields().mIsDisabled)
@@ -480,9 +480,9 @@ impl CalamityHost for CommandContext<'_> {
         use ee_sim::tech::calamity_cast_world::Cast;
         let checked = || {
             self.owner?;
-            let caster = world.units().get_by_handle(cast.caster.raw_u64())?.as_handle();
-            let class = class.map_or(0, NonZeroUsize::get) as u64;
-            let check = Cast::prepare(world, [class, caster, UnitHandle::opt_u64(cast.target)])?;
+            world.units().get_by_handle(cast.caster)?;
+            let class = CalamityClassHandle::from_raw(class.map_or(0, NonZeroUsize::get));
+            let check = Cast::prepare(world, class, [Some(cast.caster), cast.target])?;
             Some(check.check(&cast.point, cast.tile.map(|v| v as u32), cast.on_unit))
         };
         checked().unwrap_or(1)
@@ -722,7 +722,7 @@ impl SessionHost for CommandContext<'_> {
         global_objects::set_network_name(if as_sierra_id { NetworkName::Sierra } else { NetworkName::Player }, name);
     }
     fn reset_options(&mut self, world: &mut World) {
-        crate::gamecpp::entry_options_write_lock(true, &world.shared);
+        self.action_owner().lobby_lock.write_lock();
         let options = records::lobby_options_ptr(&world.shared);
         let last = global_objects::prefs() + global_objects::SET_OPTIONS;
         crate::gamecpp::options::assign(self.action_owner(), options, last, world);
@@ -730,7 +730,7 @@ impl SessionHost for CommandContext<'_> {
             options.mIsMultiplayer = true;
             options.mCheatCodes = false;
         });
-        crate::gamecpp::entry_options_write_lock(false, &world.shared);
+        self.action_owner().lobby_lock.write_unlock();
     }
     fn connect(&mut self, address: &[u8]) -> bool {
         connect_to(address)
@@ -937,7 +937,7 @@ impl EditorHost for CommandContext<'_> {
     }
     fn button_sound(&mut self, sound: EESoundID) {
         let sample = crate::preload_media::sound_sample_id(crate::preload_media::sound_get(sound as u32));
-        if let Some(manager) = ee_audio::sound::managerobj::current() {
+        if let (Some(manager), Some(sample)) = (ee_audio::sound::managerobj::current(), sample) {
             manager.play(sample, 1.0, 0.0, 1.0, false);
         }
     }
@@ -994,12 +994,6 @@ impl EditorHost for CommandContext<'_> {
     }
     fn free_whole(&mut self, action: &SewActionRef, world: &mut World) {
         action.free(world);
-    }
-    fn undo(&mut self, world: &mut World) {
-        crate::commands::runtime::undo(world);
-    }
-    fn redo(&mut self, world: &mut World) {
-        crate::commands::runtime::redo(self.action_owner(), self.action_session(), world);
     }
 }
 

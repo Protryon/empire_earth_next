@@ -1078,8 +1078,12 @@ from data, so that a script can make its decisions with the same numbers:
   (EEComplexUnit::AddGarrison): a settlement becomes a town centre for a few citizens, and the classic trains its
   citizens at two or three town centres from minute 5. A manifest entry may declare `"fills_garrison": true` (only
   classic_lua does; the trace's start line ends in `fills_garrison=1`, `ai.tuning()` has `fills_garrison`).
-  `ai.garrison_fill(id, n)` -> ok: the own finished building's garrison count raised by n, the original's call
-  (`AddGarrison(count + n)`, which takes only into an empty garrison); false for every other AI.
+  `ai.garrison_fill(id, n)` returns a boolean. For a positive `n` on a live, finished building of its own,
+  [the binding](../crates/ee_sim/src/ai/units_more.rs) passes `count + n` to
+  [AddGarrison](../crates/ee_sim/src/units/cu_cargo.rs). The latter adds this amount to the existing count if
+  it fits. An empty building gains `n`. A building with five occupants and ten free spaces gains ten for
+  `n = 5`, leaving no room for a real arrival to trigger an upgrade. The call returns false if the addition
+  would exceed capacity or the AI lacks this manifest permission.
 
 **The `type` filter as a list (2026-11-10, boom-econ):** `ai.units`, `ai.seen`, `ai.resources` and `ai.memory` take
 `type = {"b_town_center", "b_capitol", ...}` (class names or ids, at most 16) as §2.2 says: a unit of any of them

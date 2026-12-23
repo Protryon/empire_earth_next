@@ -112,7 +112,7 @@ impl ObjectHost for Host {
         })
         .unwrap_or_default();
         for id in ids {
-            let unit = Ffi.world_unit(u64::from(id), sim_world);
+            let unit = crate::rts::world::g_world_unit(id, sim_world);
             if unit != 0 {
                 crate::editor::editor_calls::run_form_command(FormCommand::Select(unit), sim_world);
             }
@@ -150,12 +150,11 @@ impl ObjectHost for Host {
                 ui14a_direct::trigger_remove(self.0, point.x, point.y, sim_world);
             }
             Gesture::SameType => {
-                let unit = crate::ui_host::tk_direct::su_pick(self.0, sim_world);
-                if unit != 0 {
+                if let Some(unit) = crate::ui_host::tk_direct::su_pick(self.0, sim_world) {
                     if Ffi.unit_has_complex(unit, sim_world) {
                         ui14a_direct::trigger_add_visible_type(self.0, unit, sim_world);
                     }
-                    crate::gamecpp::unit_dereference(self.0, unit, sim_world);
+                    crate::gamecpp::unit_dereference(self.0, unit.raw(), sim_world);
                 }
             }
         }

@@ -6,7 +6,6 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::hud::hud_direct::resource_string;
-use crate::hud::main_form::*;
 
 /// `kFormSplash`, its `kSplashLoadLabel` (ee/EEUIManager.h).
 const FORM_SPLASH: u32 = 23;
@@ -19,16 +18,16 @@ pub(crate) fn show_epoch_name(sim_world: &ee_sim::World) {
         Some(i64::from(sim_world.tech().tree_fields(tree).mEpochNameID))
     });
     if let Some(id) = id {
-        crate::iced_ui::hud_model::record_label(EE_SCREENS_MF_CTL_TITLE, resource_string(id).unwrap_or(b""));
+        crate::iced_ui::hud_model::record_label(crate::iced_ui::hud::CTL_TITLE, resource_string(id).unwrap_or(b""));
     }
 }
 
 /// `ShowLoadingText` (0x279fbc): the string on the splash form's load label while it is the current form (the loading
 /// screen is model-backed: the top screen of all, its label its model's).
-pub(crate) fn show_loading_text(text: i64) {
+pub(crate) fn show_loading_text(text: i32) {
     let _frame = crate::frame::FrameGuard::hold();
     if crate::ui_runtime::ui_objects::manager().is_some() && crate::iced_ui::nav_top_form() == Some(FORM_SPLASH) {
-        let text = resource_string(text).unwrap_or(b"");
+        let text = resource_string(text.into()).unwrap_or(b"");
         crate::iced_ui::with_nav_model(FORM_SPLASH, |model| model.set_label(SPLASH_LOAD_LABEL, text));
     }
 }

@@ -54,7 +54,7 @@ fn hud_flare_hits_the_clicked_tile_at_every_window_size() {
             hud_target(f, Some(&inverse), &BOUNDS, hud_event(button), size, border, &ee_sim::World::new())
         };
         let mut f = Fake::default();
-        f.answer("mm_pointer", &[FLARE_POINTER]);
+        f.answer("mm_pointer", &[PointerShape::Flare as i64]);
         let flare = target(&mut f, ee_iced::MinimapButton::Left);
         assert_eq!(flare, Some(HudTarget::Flare { x: 35, y: 185 }), "{width} x {height}");
         let Some(HudTarget::Queued(MinimapAction::Camera(point))) =
@@ -72,7 +72,7 @@ fn hud_flare_only_targets_valid_tiles() {
     let mut f = Fake::default();
     f.answer("mm_window_width", &[800; 4])
         .answer("mm_window_height", &[600; 4])
-        .answer("mm_pointer", &[FLARE_POINTER; 4])
+        .answer("mm_pointer", &[PointerShape::Flare as i64; 4])
         .answer("mm_tile_exists", &[1, 0]);
     let click = hud_event(ee_iced::MinimapButton::Left);
     let size = (128.0 / 800.0, 128.0 / 600.0);

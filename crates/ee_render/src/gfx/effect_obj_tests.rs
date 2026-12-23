@@ -155,9 +155,7 @@ fn game() -> EeGfxEffectWorld {
         raster: Box::leak(Box::new(EeGfxRaster {
             lighting: |_, _| never(),
             model_draw: |_, _, _| never(),
-            camera: || never(),
             depth_range: |_, _, _| never(),
-            camera_yaw: || never(),
             frame_view: |_| never(),
             draw_text: |_, _, _, _, _| never(),
             load_texture: |_, _, _| never(),
@@ -168,7 +166,6 @@ fn game() -> EeGfxEffectWorld {
             screen_lines: |_, _, _, _| never(),
             label: |_, _| never(),
             camera_inverse: |_| never(),
-            camera_pitch: || never(),
             batch_draw: |_, _, _, _| never(),
             can_modulate_alpha: || never(),
             lighting_inputs: |_| never(),
@@ -546,7 +543,7 @@ fn repeated_icon_frames_keep_the_loaded_texture_and_physics_seed() {
     let e = EffectRef::new(regions(), &MockUnits, graphics);
     e.begin(EffectKind(0x24));
     with_ask(e, EeGfxEffect3DOp::SetUp, |ask, _| {
-        ask.head().graphic_effect = GraphicEffectId::from_handle(fallback);
+        ask.edit_head(|head| head.graphic_effect = GraphicEffectId::from_handle(fallback));
         assert_eq!(a_reload_media(token, ask, sim_world), 0);
         assert_eq!(ask.head().graphic_object, handle);
     });
@@ -1089,7 +1086,7 @@ fn a_farm_that_ends_leaves_a_shot_no_triangles_while_a_draw_and_the_picker_still
         shot.physical_model.model = ModelId::from_raw(1);
         shot.physical_model.location.m[2][3] = 4.0;
         let (id, handle) = sim_world.units_mut().insert(Box::new(Unit::new(true)), true);
-        let mut farm = FarmGeometry::new(Surface::ground(&area, &terrain, None).0);
+        let farm = FarmGeometry::new(Surface::ground(&area, &terrain, None).0);
         let field = sim_world.units_mut().get_mut(id).unwrap();
         field.unit.mComplexUnit = Some(id);
         field.physical_model.scale = area.tile_size;

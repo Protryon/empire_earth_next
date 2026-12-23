@@ -235,10 +235,11 @@ impl ActionReads<'_> {
             let unit = self.host.unit;
             crate::units::uc_rest::find_target_near(
                 &mut crate::units::uc_body::game::Game::for_owner(self.owner),
-                crate::ids::UnitHandle::opt_u64(unit),
+                unit,
                 crate::units::uc_rest::HealingRange::FromStats,
                 sim_world,
             )
+            .map(crate::ids::UnitHandle::opt_u64)
         }
     }
     pub(super) fn set_heal_goal(&mut self, healee: u64, queue: bool, sim_world: &mut crate::World) {
@@ -268,7 +269,13 @@ impl ActionReads<'_> {
                 sim_world,
             );
             if storage != 0 {
-                let goal = crate::units::goal_calls::gather_in(self.owner, false, 0, storage, sim_world);
+                let goal = crate::units::goal_calls::gather_in(
+                    self.owner,
+                    false,
+                    None,
+                    crate::ids::UnitHandle::from_u64(storage),
+                    sim_world,
+                );
                 crate::units::goals::set_goal(
                     self.host.unit,
                     Some(goal),
@@ -303,7 +310,7 @@ impl ActionReads<'_> {
                         self.owner,
                         goal,
                         GoalAction::SetTarget,
-                        (building, 0),
+                        crate::units::rust_goal::GoalArgs::Unit(crate::ids::UnitHandle::from_u64(building)),
                         sim_world,
                     );
                 }

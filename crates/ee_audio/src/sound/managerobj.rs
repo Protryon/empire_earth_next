@@ -16,8 +16,8 @@ use parking_lot::Mutex;
 
 use crate::mixer::{ChannelState, MixerCode, MixerPlugin, Sample, SampleState};
 use crate::sound::engine::engine;
-pub use crate::sound::manager::{result_code, Node, SoundError};
-use crate::sound::manager::{FileSpec, Host, NodeFields, SoundManager, NONE};
+pub use crate::sound::manager::{result_code, CategoryId, InstanceId, Node, SampleId, SoundError};
+use crate::sound::manager::{FileSpec, Host, NodeFields, SoundManager};
 use crate::sound::mixerobj::{self, MixerId};
 use crate::sound::objects;
 use crate::sound::sys;
@@ -189,11 +189,11 @@ impl Host for Objects<'_> {
     fn sample_set_pitch(&mut self, s: Sample, v: f32) -> Result<(), MixerCode> {
         self.mixer.set_sample_pitch(s, v)
     }
-    fn sample_mixer_channel(&self, s: Sample) -> u32 {
-        self.sample(s, NONE, |s| s.channel)
+    fn sample_is_on_a_channel(&self, s: Sample) -> bool {
+        self.sample(s, false, |s| s.channel.is_some_and(|c| c != 0))
     }
-    fn sample_set_mixer_channel(&mut self, s: Sample, channel: u32) {
-        self.mixer.mark_sample_channel(s, channel)
+    fn sample_forget_channel(&mut self, s: Sample) {
+        self.mixer.forget_sample_channel(s)
     }
     fn sample_length(&self, s: Sample) -> u32 {
         self.sample(s, 0, |s| s.frames)
@@ -220,11 +220,14 @@ impl Host for Objects<'_> {
     fn stop_channel(&mut self, channel: u32) {
         self.mixer.stop_channel(channel)
     }
+    fn stop_sample(&mut self, s: Sample) {
+        self.mixer.stop_sample(s)
+    }
     fn set_sample_offset(&mut self, s: Sample, offset: u32) {
         self.mixer.set_sample_offset(s, offset)
     }
-    fn channel_state(&mut self, channel: u32) -> ChannelState {
-        self.mixer.channel_state(channel)
+    fn playback_state(&mut self, s: Sample) -> ChannelState {
+        self.mixer.playback_state(s)
     }
     fn playback_time(&mut self, s: Sample) -> (i32, i32) {
         self.mixer.sample_play_time(s)
@@ -404,11 +407,6 @@ pub fn advance_game_clock(game_ms: i64) {
     }
 }
 
-/// An id, `None` for the engine's none.
-fn some_id(id: u32) -> Option<u32> {
-    (id != NONE).then_some(id)
-}
-
 impl SoundManagerId {
     /// `SESoundManager::Create(path, mixer, categoryCount, channelCount)`: a new manager on `mixer` with
     /// `category_count` categories and `channel_count` channels (the mixer's count when 0), and its scavenger thread.
@@ -439,13 +437,13 @@ impl SoundManagerId {
     }
 
     /// `GetInstanceID(node)`, read under the lock (`None`: no manager, or the node is no instance).
-    pub fn node_instance_id(self, node: Node) -> Option<u32> {
-        self.locked(|_, h| h.node(node).instance_id).and_then(some_id)
+    pub fn node_instance_id(self, node: Node) -> Option<InstanceId> {
+        self.locked(|_, h| h.node(node).instance_id).flatten()
     }
 
     /// `GetSampleID(node)`, read under the lock (`None`: no manager, or the node has no sample).
-    pub fn node_sample_id(self, node: Node) -> Option<u32> {
-        self.locked(|_, h| h.node(node).sample_id).and_then(some_id)
+    pub fn node_sample_id(self, node: Node) -> Option<SampleId> {
+        self.locked(|_, h| h.node(node).sample_id).flatten()
     }
 
     /// `GetIsLooping(node)`.
@@ -468,53 +466,46 @@ impl SoundManagerId {
         self.locked(|_, h| SoundManager::node_pitch(h, node))
     }
 
-    /// `GetIsLooping(id)` (false for the none id, without touching the manager).
-    pub fn is_looping(self, id: u32) -> Option<bool> {
-        if id == NONE {
-            return self.get().map(|_| false);
-        }
+    /// `GetIsLooping(id)`, and the other reads by instance id, under the lock.
+    pub fn is_looping(self, id: InstanceId) -> Option<bool> {
         self.locked(|s, h| s.is_looping(h, id))
     }
 
-    /// `GetIsPlaying(id)`, and the other reads by instance id, under the lock.
-    pub fn is_playing(self, id: u32) -> Option<bool> {
+    pub fn is_playing(self, id: InstanceId) -> Option<bool> {
         self.locked(|s, h| s.is_playing(h, id))
     }
-    pub fn pan(self, id: u32) -> Option<f32> {
+    pub fn pan(self, id: InstanceId) -> Option<f32> {
         self.locked(|s, h| s.pan(h, id))
     }
-    pub fn pitch(self, id: u32) -> Option<f32> {
+    pub fn pitch(self, id: InstanceId) -> Option<f32> {
         self.locked(|s, h| s.pitch(h, id))
     }
-    pub fn volume(self, id: u32) -> Option<f32> {
+    pub fn volume(self, id: InstanceId) -> Option<f32> {
         self.locked(|s, h| s.volume(h, id))
     }
     /// `GetSampleID(id)` (`None`: no manager, or no such instance).
-    pub fn sample_id(self, id: u32) -> Option<u32> {
-        self.locked(|s, h| s.sample_id(h, id)).and_then(some_id)
+    pub fn sample_id(self, id: InstanceId) -> Option<SampleId> {
+        self.locked(|s, h| s.sample_id(h, id)).flatten()
     }
-    pub fn sample_rate(self, id: u32) -> Option<u32> {
+    pub fn sample_rate(self, id: InstanceId) -> Option<u32> {
         self.locked(|s, h| s.sample_rate(h, id))
     }
     /// `GetTimeLeftInMilli(id)`.
-    pub fn time_left(self, id: u32) -> Option<i32> {
+    pub fn time_left(self, id: InstanceId) -> Option<i32> {
         self.locked(|s, h| s.time_left_of(h, id))
     }
     /// `GetTotalPlayTimeInMilli(sampleId)`.
-    pub fn total_play_time(self, sample_id: u32) -> Option<i32> {
+    pub fn total_play_time(self, sample_id: SampleId) -> Option<i32> {
         self.locked(|s, h| s.total_play_time_of(h, sample_id))
     }
 
     /// `Unload(sampleId)`: [`SoundError::Failed`] for a sample that is not loaded.
-    pub fn unload(self, sample_id: u32) -> Result<(), SoundError> {
+    pub fn unload(self, sample_id: SampleId) -> Result<(), SoundError> {
         self.locked(|s, h| s.unload(h, sample_id)).unwrap_or(Err(SoundError::Invalid))
     }
 
     /// `GetAndReferenceSoundInstance(id)`: the instance's node with a new reference (`None`: no such instance).
-    pub fn get_and_reference(self, id: u32) -> Option<Node> {
-        if id == NONE {
-            return None;
-        }
+    pub fn get_and_reference(self, id: InstanceId) -> Option<Node> {
         self.locked(|s, h| {
             let n = s.find_instance(h, id);
             if let Some(n) = n {
@@ -526,40 +517,40 @@ impl SoundManagerId {
     }
 
     /// `Load(name, category, maxInstances)`: the sample id (`None`: not loaded).
-    pub fn load(self, name: &[u8], category: u32, max_instances: u32) -> Option<u32> {
+    pub fn load(self, name: &[u8], category: CategoryId, max_instances: u32) -> Option<SampleId> {
         self.locked(|s, h| s.load(h, name, category, max_instances)).flatten()
     }
 
     /// `PlayAndReturnReferencedNode`: the new instance's node, referenced for the caller (`None`: not played).
-    pub fn play_node(self, sample_id: u32, volume: f32, pan: f32, pitch: f32, looping: bool) -> Option<Node> {
+    pub fn play_node(self, sample_id: SampleId, volume: f32, pan: f32, pitch: f32, looping: bool) -> Option<Node> {
         self.locked(|s, h| s.play(h, sample_id, volume, pan, pitch, looping)).flatten()
     }
 
     /// `Play`: the new instance's id (`None`: not played).
-    pub fn play(self, sample_id: u32, volume: f32, pan: f32, pitch: f32, looping: bool) -> Option<u32> {
+    pub fn play(self, sample_id: SampleId, volume: f32, pan: f32, pitch: f32, looping: bool) -> Option<InstanceId> {
         let n = self.play_node(sample_id, volume, pan, pitch, looping)?;
         self.locked(|_, h| {
             let id = h.node(n).instance_id;
             h.node_dereference(n);
             id
         })
-        .and_then(some_id)
+        .flatten()
     }
 
     /// `RegisterOneShotSound(sampleId, id)`: the sample is unloaded once the instance stops.
-    pub fn register_one_shot(self, sample_id: u32, id: u32) {
+    pub fn register_one_shot(self, sample_id: SampleId, id: InstanceId) {
         self.locked(|s, h| s.register_one_shot(h, sample_id, id));
     }
 
     /// `SetCategoryPercentage`: the category's new instance limit.
-    pub fn set_category_percentage(self, category: u32, percent: f32) -> Option<u32> {
+    pub fn set_category_percentage(self, category: CategoryId, percent: f32) -> Option<u32> {
         let p = percent as f64;
         sys::verify((0.0..=1.0).contains(&p), "inPercent >= 0.0 && inPercent <= 1.0", 2936);
         self.locked(|s, _| s.set_category_percentage(category, percent))
     }
 
     /// `SetCategoryPriority`: [`SoundError::NoCategory`] for a category that does not exist.
-    pub fn set_category_priority(self, category: u32, priority: u32) -> Result<(), SoundError> {
+    pub fn set_category_priority(self, category: CategoryId, priority: u32) -> Result<(), SoundError> {
         self.locked(|s, _| s.set_category_priority(category, priority)).unwrap_or(Err(SoundError::Invalid))
     }
 
@@ -584,16 +575,16 @@ impl SoundManagerId {
 
     /// `SetVolume(id)`, `SetPan(id)`, `SetPitch(id)`, `SetSoundParameters(id)`: under the lock; the mixer's
     /// failure as [`SoundError::Mixer`]. An id that names no instance succeeds.
-    pub fn set_volume(self, id: u32, v: f32) -> Result<(), SoundError> {
+    pub fn set_volume(self, id: InstanceId, v: f32) -> Result<(), SoundError> {
         self.locked(|s, h| s.set_volume(h, id, v)).unwrap_or(Err(SoundError::Invalid))
     }
-    pub fn set_pan(self, id: u32, v: f32) -> Result<(), SoundError> {
+    pub fn set_pan(self, id: InstanceId, v: f32) -> Result<(), SoundError> {
         self.locked(|s, h| s.set_pan(h, id, v)).unwrap_or(Err(SoundError::Invalid))
     }
-    pub fn set_pitch(self, id: u32, v: f32) -> Result<(), SoundError> {
+    pub fn set_pitch(self, id: InstanceId, v: f32) -> Result<(), SoundError> {
         self.locked(|s, h| s.set_pitch(h, id, v)).unwrap_or(Err(SoundError::Invalid))
     }
-    pub fn set_parameters(self, id: u32, volume: f32, pan: f32, pitch: f32) -> Result<(), SoundError> {
+    pub fn set_parameters(self, id: InstanceId, volume: f32, pan: f32, pitch: f32) -> Result<(), SoundError> {
         self.locked(|s, h| s.set_parameters(h, id, volume, pan, pitch)).unwrap_or(Err(SoundError::Invalid))
     }
 
@@ -615,10 +606,7 @@ impl SoundManagerId {
     }
 
     /// `Stop(id, letFinish)`: stops the instance, or with `let_finish` lets it play out.
-    pub fn stop(self, id: u32, let_finish: bool) {
-        if id == NONE {
-            return;
-        }
+    pub fn stop(self, id: InstanceId, let_finish: bool) {
         self.locked(|s, h| s.stop(h, id, let_finish));
     }
 

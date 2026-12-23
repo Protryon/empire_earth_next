@@ -146,8 +146,7 @@ fn step_target(world: &mut World, index: usize) -> (u32, UnitRef, UnitTurn) {
 }
 
 /// The whole turn of a fish that only swims in its circle: the turn of its orbitals and the time its idle command
-/// waits for. Its command checks nothing, so no other unit, draw or output is involved. Fish take a fifth of all unit
-/// turns.
+/// waits for. Its command checks nothing, so no other unit, draw or output is involved. Fish take a fifth of all unit turns.
 ///
 /// Any other unit is left alone and takes the full turn, and the answer is false. That includes a fish that is
 /// attacked, dead or off the map, has a goal, or has given some of its food. `physics_replay.rs` compares both turns.

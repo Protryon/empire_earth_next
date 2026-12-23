@@ -13,6 +13,8 @@
 use super::database;
 use crate::civilization::civ_manager_obj::CivFile;
 use crate::sim_world::ReleasedWorld;
+use ee_audio::sound::categories::INTERFACE;
+use ee_audio::sound::managerobj::{InstanceId, SampleId};
 use ee_base::fs::FileHandle;
 use std::ffi::CStr;
 
@@ -309,17 +311,6 @@ fn initialize_graphics(world_cell: &'static crate::sim_world::WorldCell, sim_wor
     register_shutdown(move |_| world_cell.command(|world| shutdown_graphics(&graphics, world)));
 }
 
-/// EERegisterPersistents: the saved game's persistent sections (checksum, map, scenario, players, world, effects,
-/// ...) in their order, and the list's shutdown.
-fn register_save_chunks() {
-    super::persistent::register_types();
-    register_shutdown(shutdown_persistents);
-}
-
-fn shutdown_persistents(_: bool) {
-    super::persistent::unregister_types();
-}
-
 /// CreatePlaneModels: the effects' plane models, made with the render objects' rasterizer.
 pub(super) fn create_plane_models(graphics: &ee_render::renderer::system::Graphics) {
     super::ro_raster::media(graphics, |l| ee_render::gfx::effect_batch::create_planes(l, &graphics.media().scene));
@@ -551,8 +542,6 @@ pub(crate) fn clear_game(owner: &crate::sim_world::WorldCell, world: &mut Releas
 /// EEInitializePart2: the game threads and the saved game's persistent sections.
 pub fn initialize_runtime(owner: &'static crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) {
     start_workers(owner, sim_world);
-    fp::round_to_nearest();
-    register_save_chunks();
     fp::round_to_nearest();
 }
 
@@ -1253,7 +1242,7 @@ pub fn create_game_objects(
     super::app_direct_ops::mouse_set_window_bounds(sim_world);
     super::mouse_set_position_xy(512.0, 384.0);
     crate::rts::mouse::with(|m| m.set_sensitivity(super::global_objects::with_settings(|p| p.mMouseSensitivity)));
-    crate::rts::mouse::with(|m| m.set_pointer(0));
+    crate::rts::mouse::set_pointer(crate::rts::mouse::PointerShape::Normal);
     crate::gamecpp::sim_calls::create_unit_classes(cell, sim_world);
     // dbtechtree was compiled in startup_database and dbobjects in
     // create_unit_classes. Publish their cached IDs before starting AI.
@@ -1335,7 +1324,7 @@ fn delete_database(
 }
 
 /// Keep the original path bytes, including non-UTF8 game asset names.
-fn try_sound_names(name: &[u8], mut play: impl FnMut(&[u8]) -> Option<(u32, u32)>) -> Option<(u32, u32)> {
+fn try_sound_names<T>(name: &[u8], mut play: impl FnMut(&[u8]) -> Option<T>) -> Option<T> {
     let name = ee_base::ustring::until_nul(name);
     let extensions = [b".wav", b".mp3"];
     if name.len() > 4 && extensions.iter().any(|ext| name[name.len() - 4..].eq_ignore_ascii_case(*ext)) {
@@ -1355,10 +1344,10 @@ fn try_sound_names(name: &[u8], mut play: impl FnMut(&[u8]) -> Option<(u32, u32)
 /// Load one candidate. Playback failure must release this exact sample
 /// before the next extension is tried.
 fn start_sample(
-    sample: Option<u32>,
-    play: impl FnOnce(u32) -> Option<u32>,
-    unload: impl FnOnce(u32),
-) -> Option<(u32, u32)> {
+    sample: Option<SampleId>,
+    play: impl FnOnce(SampleId) -> Option<InstanceId>,
+    unload: impl FnOnce(SampleId),
+) -> Option<(SampleId, InstanceId)> {
     let sample = sample?;
     let Some(instance) = play(sample) else {
         unload(sample);
@@ -1367,17 +1356,13 @@ fn start_sample(
     Some((sample, instance))
 }
 
-/// `EELoadSound`'s answer for no sample and no instance, as its callers' out parameters keep it.
-#[cfg_attr(test, allow(dead_code))]
-pub(crate) const NO_SOUND: (u32, u32) = (u32::MAX, u32::MAX);
-
-/// UI, session and scenario effects share sound category 0x31. The sample and the playing instance
+/// UI, session and scenario effects share one sound category. The sample and the playing instance
 /// (`None`: no sound manager, or no candidate file loaded and played).
-pub(crate) fn load_sound(name: &[u8], one_shot: bool) -> Option<(u32, u32)> {
+pub(crate) fn load_sound(name: &[u8], one_shot: bool) -> Option<(SampleId, InstanceId)> {
     let sm = ee_audio::sound::managerobj::current()?;
     let played = try_sound_names(name, |path| {
         start_sample(
-            sm.load(path, 0x31, 1),
+            sm.load(path, INTERFACE, 1),
             |sample| sm.play(sample, 1.0, 0.0, 1.0, false),
             |sample| {
                 let _ = sm.unload(sample);
@@ -1465,9 +1450,10 @@ mod tests {
                 assert_eq!(unloaded, [17]);
                 23
             };
-            start_sample(Some(sample), |s| (s != 17).then_some(42), |s| unloaded.push(s))
+            let play = |s: SampleId| InstanceId::from_raw(42).filter(|_| s.raw() != 17);
+            start_sample(SampleId::from_raw(sample), play, |s| unloaded.push(s.raw()))
         });
-        assert_eq!(played, Some((23, 42)));
+        assert_eq!(played, SampleId::from_raw(23).zip(InstanceId::from_raw(42)));
         assert_eq!(unloaded, [17]);
         assert_eq!(start_sample(None, |_| unreachable!(), |_| unreachable!()), None);
     }
@@ -1480,7 +1466,7 @@ mod tests {
                 try_sound_names(name, |path| {
                     assert_eq!(path, name);
                     attempts += 1;
-                    None
+                    None::<()>
                 }),
                 None
             );

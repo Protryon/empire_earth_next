@@ -24,7 +24,9 @@ impl UnitStep<'_> {
 
     fn start_action_goal(mut self) {
         self.note_action(ActionNote::GoalStartTime);
-        crate::units::goal_obj::start_current(self.world, crate::ids::UnitHandle::opt_u64(self.handle));
+        if let Some(unit) = self.handle {
+            crate::units::goal_obj::start_current(self.world, unit);
+        }
     }
 
     // Fetch both inputs before releasing the world for graphics and the RNG.
@@ -122,7 +124,7 @@ impl ActionReads<'_> {
             crate::units::uc_create::unit_died(
                 &mut crate::units::uc_body::game::Game::for_owner(self.owner),
                 class,
-                crate::ids::UnitHandle::opt_u64(unit),
+                unit,
                 sim_world,
             );
         }
@@ -271,7 +273,9 @@ impl ActionReads<'_> {
                 );
                 let Break(callback) = callback else { continue };
                 let Some(callback) = callback else { break };
-                callback.run(self.owner, crate::ids::UnitHandle::opt_u64(actor.unit), computer.as_mut(), sim_world);
+                if let Some(unit) = actor.unit {
+                    callback.run(self.owner, unit, computer.as_mut(), sim_world);
+                }
                 if computer.is_none() {
                     break;
                 }
@@ -375,7 +379,7 @@ impl ActionReads<'_> {
             let unit = self.host.unit;
             crate::units::uc_create::move_to_tile_centre(
                 &mut crate::units::uc_body::game::Game::for_owner(self.owner),
-                crate::ids::UnitHandle::opt_u64(unit),
+                unit,
                 sim_world,
             );
         }
@@ -431,7 +435,7 @@ impl ActionReads<'_> {
             crate::units::uc_body::heal(
                 &mut crate::units::uc_body::game::Game::for_owner(self.owner),
                 class,
-                crate::ids::UnitHandle::opt_u64(unit),
+                unit,
                 sim_world,
             );
         }
@@ -476,7 +480,7 @@ impl ActionReads<'_> {
         {
             let unit = self.host.unit;
             let call = self.prepare_goal(ActionNote::GoalStep, crate::units::rust_goal::GoalAction::Step, sim_world);
-            call.invoke_in(self.owner, (crate::ids::UnitHandle::opt_u64(unit), 0), sim_world);
+            call.invoke_in(self.owner, crate::units::rust_goal::GoalArgs::Unit(unit), sim_world);
         }
     }
     pub(super) fn face_yaw(&mut self, sim_world: &mut crate::World) -> bool {
@@ -489,7 +493,7 @@ impl ActionReads<'_> {
         {
             let unit = self.host.unit;
             let call = self.prepare_goal(ActionNote::FaceYaw, crate::units::rust_goal::GoalAction::FaceYaw, sim_world);
-            call.invoke_in(self.owner, (crate::ids::UnitHandle::opt_u64(unit), 0), sim_world) != 0
+            call.invoke_in(self.owner, crate::units::rust_goal::GoalArgs::Unit(unit), sim_world) != 0
         }
     }
     pub(super) fn goal_start_time(&mut self, sim_world: &mut crate::World) {

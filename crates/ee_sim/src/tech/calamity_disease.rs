@@ -117,7 +117,7 @@ pub(super) enum Event {
 pub(super) struct Disease {
     phase: Phase,
     returning: Option<super::contagion_store::ActiveHelper>,
-    candidates: Option<Vec<u64>>,
+    candidates: Option<Vec<crate::ids::UnitHandle>>,
     age: super::calamity::EeCalamityAge,
     area_sound: bool,
 }

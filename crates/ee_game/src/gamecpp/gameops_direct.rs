@@ -51,10 +51,16 @@ mod stubs {
     pub(crate) fn so_play_node(_: ee_sim::world::unit_class_fields::SoundObjectHandle, _: [f32; 3]) -> P {
         unreachable!("no C++ in the tests")
     }
-    pub(crate) fn so_play(_: ee_sim::world::unit_class_fields::SoundObjectHandle, _: [f32; 3]) -> Option<u32> {
+    pub(crate) fn so_play(
+        _: ee_sim::world::unit_class_fields::SoundObjectHandle,
+        _: [f32; 3],
+    ) -> Option<ee_audio::sound::managerobj::InstanceId> {
         unreachable!("no C++ in the tests")
     }
-    pub(crate) fn so_play_once(_: ee_sim::world::unit_class_fields::SoundObjectHandle, _: [f32; 3]) -> Option<u32> {
+    pub(crate) fn so_play_once(
+        _: ee_sim::world::unit_class_fields::SoundObjectHandle,
+        _: [f32; 3],
+    ) -> Option<ee_audio::sound::managerobj::InstanceId> {
         unreachable!("no C++ in the tests")
     }
     pub(crate) fn sound_unload_sample(_: ee_sim::world::unit_class_fields::SoundObjectHandle) {
@@ -168,7 +174,7 @@ mod imp {
         sim_world: &ee_sim::World,
     ) -> (P, P) {
         let (resource, storage) = ee_sim::units::goal_obj::gather_units_in(sim_world, goal);
-        (resource as P, storage as P)
+        (ee_sim::ids::UnitHandle::opt_raw(resource), ee_sim::ids::UnitHandle::opt_raw(storage))
     }
 
     /// Count live queues without copying their handles.
@@ -205,23 +211,34 @@ mod imp {
     pub(crate) fn so_play_node(sound: SoundObjectHandle, [volume, pan, pitch]: [f32; 3]) -> P {
         let Some(row) = crate::preload_media::sound_obj(sound) else { return 0 };
         sound_manager()
-            .and_then(|m| m.play_node(row.sample(), volume, pan, pitch, row.fields().mLooping))
+            .zip(row.sample())
+            .and_then(|(m, sample)| m.play_node(sample, volume, pan, pitch, row.fields().mLooping))
             .map_or(0, |n| n.0 as P)
     }
-    fn play_sample(sound: SoundObjectHandle, [volume, pan, pitch]: [f32; 3], once: bool) -> Option<u32> {
+    fn play_sample(
+        sound: SoundObjectHandle,
+        [volume, pan, pitch]: [f32; 3],
+        once: bool,
+    ) -> Option<ee_audio::sound::managerobj::InstanceId> {
         let row = crate::preload_media::sound_obj(sound)?;
-        sound_manager()?.play(row.sample(), volume, pan, pitch, !once && row.fields().mLooping)
+        sound_manager()?.play(row.sample()?, volume, pan, pitch, !once && row.fields().mLooping)
     }
-    pub(crate) fn so_play(sound: SoundObjectHandle, params: [f32; 3]) -> Option<u32> {
+    pub(crate) fn so_play(
+        sound: SoundObjectHandle,
+        params: [f32; 3],
+    ) -> Option<ee_audio::sound::managerobj::InstanceId> {
         play_sample(sound, params, false)
     }
-    pub(crate) fn so_play_once(sound: SoundObjectHandle, params: [f32; 3]) -> Option<u32> {
+    pub(crate) fn so_play_once(
+        sound: SoundObjectHandle,
+        params: [f32; 3],
+    ) -> Option<ee_audio::sound::managerobj::InstanceId> {
         play_sample(sound, params, true)
     }
     pub(crate) fn sound_unload_sample(sound: SoundObjectHandle) {
         if let Some(row) = crate::preload_media::sound_obj(sound) {
-            if let Some(m) = sound_manager() {
-                let _ = m.unload(row.sample());
+            if let (Some(m), Some(sample)) = (sound_manager(), row.sample()) {
+                let _ = m.unload(sample);
             }
         }
     }

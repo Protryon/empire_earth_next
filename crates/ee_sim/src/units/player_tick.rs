@@ -168,7 +168,7 @@ fn heal_units(
     heal: i32,
 ) -> Option<TimerAction> {
     if let Some(p) = w.player_by_handle(player) {
-        let set = p.objects.mHealedUnitSet.raw() as u64;
+        let set = p.objects.mHealedUnitSet;
         let mut link = match previous {
             Some(id) => w.units().get(id).and_then(|u| u.rts.mNext),
             None => w.units().id_of_handle(p.objects.mFirstUnit.raw() as u64),

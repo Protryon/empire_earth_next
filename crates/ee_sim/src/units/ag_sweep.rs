@@ -329,8 +329,8 @@ mod live {
                     SweepGoal::Ready(goal_calls::attack_in(
                         arena,
                         true,
-                        mobile[0].raw_u64(),
-                        target.raw_u64(),
+                        Some(mobile[0]),
+                        Some(target),
                         false,
                         sim_world,
                     ))
@@ -345,7 +345,7 @@ mod live {
             if let Some(resource) = resource {
                 for k in 0..4 {
                     let g = s.group(&mobile, 0, sim_world);
-                    let goal = GoalSeed::Gather { resource: resource.raw_u64(), storage: storage.raw_u64() };
+                    let goal = GoalSeed::Gather { resource: Some(resource), storage: Some(storage) };
                     let action = if k < 2 { ACTION_GATHER_RESOURCE } else { ACTION_DROPOFF_RESOURCE };
                     s.run(g, goal, action, k & 1 != 0, false, sim_world);
                     s.record(g, &mobile, &[], sim_world);
@@ -377,7 +377,7 @@ mod live {
             s.record(g, &mobile, &[], sim_world);
             // patrol along the player's first town patrol with a last point (the host finds it)
             if let Some((g, patrol)) = s.group_when(&all, 5, crate::units::player_lists::first_town_patrol, sim_world) {
-                let goal = GoalSeed::TownPatrol(patrol.to_raw());
+                let goal = GoalSeed::TownPatrol(patrol);
                 s.run(g, goal, ACTION_MOVE_TO_NEXT_PATROL_POINT, false, false, sim_world);
                 s.record(g, &all, &[], sim_world);
             }

@@ -48932,3 +48932,15 @@ first, its stack walk can fault again before ASan can resolve the original acces
   for the last tick, the loader, the graphics, the music and the network with the World held.
 - **Fix:** the graphics thread only tries for the World and puts the message back. `clear_game` and `shut_down_workers`
   hold the World for the deletions only.
+
+## The HUD's texts showed through the dialogs that had left the old toolkit (2026-12-23)
+
+- **Seen:** with Diplomacy open, the selected unit's nation and hit points shone through the panel. Neither the original
+  nor the frozen iced picture shows them.
+- **Why:** a text of the HUD is cut where a dialog lies over it (the original's `DrawClippedText`). The areas came from
+  the dialogs' toolkit forms. When a dialog moved to iced alone (Diplomacy and the chat in `49b2ae4a3f`) it had no form,
+  gave no area, and nothing said so.
+- **Fix:** each screen names the area it covers (`ScreenId::area`), in a match without a wildcard, so that a new screen
+  has to answer.
+- **When a thing loses its old form, look for what still asks the form.** An empty answer from a lookup that used to
+  find something is a lost behaviour, not a case to skip.

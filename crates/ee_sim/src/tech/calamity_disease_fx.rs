@@ -9,6 +9,7 @@ use super::{
 #[cfg(test)]
 use crate::world::game_hooks::GameWorld;
 use crate::{
+    ids::UnitHandle,
     units::{
         rec::{self, UnitKey},
         unit_geom,
@@ -25,32 +26,28 @@ use ee_base::math::{types::Ge3DPoint, um::floor};
 /// Plague can start without a caster, in which case it shows no beam.
 fn targeted(world: &mut World, step: &UnitSpell<'_>) -> bool {
     let graphic_effect = step.class.effects[0];
-    let from = step.links.mCasterUnit as u64;
-    let to = step.links.mTargetUnit as u64;
+    let from = step.links.mCasterUnit;
+    let to = step.links.mTargetUnit;
     let place = if step.class.kind == kind::FIRE {
-        if rec::unit_in(world, to).is_none() {
-            return false;
-        }
+        let Some(to) = to.filter(|&to| rec::unit_in(world, to).is_some()) else { return false };
         if graphic_effect == 0 {
             return true;
         }
-        EffectPlace::Unit { unit: to, keeps_unit: false, tag_point: 0, goal_index: 0 }
+        EffectPlace::Unit { unit: to.raw_u64(), keeps_unit: false, tag_point: 0, goal_index: 0 }
     } else {
-        if from == 0 || graphic_effect == 0 {
-            return true;
-        }
+        let Some(from) = from.filter(|_| graphic_effect != 0) else { return true };
         let kind = world.shared.graphic_effects.read(graphic_effect as usize, |row| row.fields.mKind);
         match kind {
             Some(0x23) => {
                 // Disease samples positions now. The tracer follows both units.
-                let position = |unit: u64| {
+                let position = |unit: Option<UnitHandle>| {
                     let [x, y, z] = unit_geom::geometry_in(world, unit, |_, view| Some(unit_geom::position(view)))
                         .unwrap_or_default();
                     Ge3DPoint::new(x, y, z)
                 };
-                EffectPlace::Between { from: position(from), to: position(to) }
+                EffectPlace::Between { from: position(Some(from)), to: position(to) }
             }
-            Some(0x40) => EffectPlace::BetweenUnits { from, to },
+            Some(0x40) => EffectPlace::BetweenUnits { from: from.raw_u64(), to: UnitHandle::opt_u64(to) },
             _ => return true,
         }
     };
@@ -94,7 +91,7 @@ pub(super) struct Scatter {
 impl Scatter {
     fn prepare(world: &World, step: &UnitSpell<'_>) -> Self {
         let tiles = tiles(world, step);
-        let caster = UnitKey::ComplexOf(step.links.mCasterUnit as u64);
+        let caster = UnitKey::ComplexOf(UnitHandle::opt_u64(step.links.mCasterUnit));
         let from = caster.resolve(world).map_or(step.links.mTargetLocation, |(_, unit)| {
             let t = &unit.physical_model.location;
             Ge3DPoint::new(t.x(), t.y(), t.z())
@@ -162,16 +159,13 @@ type Placement = (Ge3DPoint, u32);
 pub(super) enum AreaLaunch {
     Missing,
     Reserved(Placement),
-    Observed { unit: u64, graphic: u64, at: Ge3DPoint },
+    Observed { unit: UnitHandle, graphic: u64, at: Ge3DPoint },
 }
 
 impl AreaLaunch {
     fn prepare(world: &mut World, step: &UnitSpell<'_>) -> Self {
-        let unit = step.links.mCasterUnit as u64;
         let graphic = step.class.effects[0];
-        if unit == 0 || graphic == 0 {
-            return Self::Missing;
-        }
+        let Some(unit) = step.links.mCasterUnit.filter(|_| graphic != 0) else { return Self::Missing };
         let mut at = step.links.mTargetLocation;
         if step.class.kind == kind::AREA_EFFECT {
             at.z = launch_height(world, at);
@@ -213,9 +207,9 @@ impl AreaLaunch {
     }
 }
 
-fn place(world: &mut World, graphic_effect: u64, mut at: Ge3DPoint, source: Option<u64>) -> Placement {
+fn place(world: &mut World, graphic_effect: u64, mut at: Ge3DPoint, source: Option<UnitHandle>) -> Placement {
     let place = if let Some(unit) = source {
-        EffectPlace::UnitToPoint { unit, at, goal_index: 0 }
+        EffectPlace::UnitToPoint { unit: unit.raw_u64(), at, goal_index: 0 }
     } else {
         at.z = map(world).map_or(0., |map| map.terrain.mesh_z(at.x, at.y)) + 0.05;
         EffectPlace::Placed { at }
@@ -240,6 +234,7 @@ pub(super) fn publish_impact(step: &mut UnitSpell<'_>, (at, effect): Placement, 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ids::{CalamityClassHandle, CastHandle};
     use crate::{
         tech::calamity_class::ClassSnapshot,
         world::{
@@ -330,13 +325,13 @@ mod tests {
         let class =
             ClassSnapshot { kind: kind::AREA_EFFECT, effects: [graphic(0x14), graphic(2), 0, 0], ..Default::default() };
         let staged = ClassSnapshot { kind: kind::AE_EXTRA_DAMAGE, ..class };
-        let (id, unit) = world.units_mut().insert(Box::new(Unit::new(true)), false);
+        let (id, unit) = world.units_mut().insert_unit(Box::new(Unit::new(true)), false);
         let caster = world.units_mut().get_mut(id).unwrap();
         caster.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         caster.unit.mComplexUnit = Some(id);
         let scene = Scene { store: WorldStore::new(world), outputs: Default::default() };
         let mut links = CalamityHead::empty().links;
-        links.mCasterUnit = unit as usize;
+        links.mCasterUnit = Some(unit);
         let target = Ge3DPoint::new(2.5, 2.5, 8.);
         links.mTargetLocation = target;
         let mut step = UnitSpell::fixture(&scene, &class, links);
@@ -353,7 +348,7 @@ mod tests {
         let shot = |at, handle| Output::Effect {
             request: EffectRequest {
                 graphic_effect: class.effects[0],
-                place: EffectPlace::UnitToPoint { unit, at, goal_index: 0 },
+                place: EffectPlace::UnitToPoint { unit: unit.raw_u64(), at, goal_index: 0 },
             },
             reserved: Some(EffectHandle(handle)),
         };
@@ -374,11 +369,11 @@ mod tests {
                 Output::ObserveOrder(OrderObservation::PlacedEffect { effect: 3, at: ground }),
             ]
         );
-        step.links.mCasterUnit = 0;
+        step.links.mCasterUnit = None;
         assert_eq!(launch(&step, sim_world), None);
         step.capture = false;
         step.class = class;
-        step.links.mCasterUnit = unit as usize;
+        step.links.mCasterUnit = Some(unit);
         assert_eq!(launch(&step, sim_world), Some((sea, 4)));
     }
 
@@ -404,7 +399,7 @@ mod tests {
         world.observe_draws(move |_, world| {
             let helper = world.contagions.helpers().next().unwrap();
             assert!(helper.units.is_empty());
-            assert_eq!(helper.calamity, 1);
+            assert_eq!(helper.calamity, Some(CastHandle::fixture(1)));
         });
         let owner = TestOwner(Mutex::new(world));
         let class = ClassSnapshot {
@@ -446,7 +441,7 @@ mod tests {
             .fixture(ee_data::tables::EeDataGraphicEffectFields { mKind: 0x23, ..Default::default() }, 0)
             as u64;
         world.calamity_classes.replace_classes(vec![Some(ClassSnapshot {
-            handle: 17,
+            handle: Some(CalamityClassHandle::fixture(17)),
             kind: kind::LEPROSY,
             radius_tiles: 1,
             effects: [graphic, 0, 0, 0],
@@ -534,7 +529,7 @@ mod tests {
             let mut head = Box::new(Unit::new(true));
             head.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
             head.physical_model.location.m[0][3] = x;
-            let (id, handle) = world.units_mut().insert(head, false);
+            let (id, handle) = world.units_mut().insert_unit(head, false);
             world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
             handle
         };
@@ -542,8 +537,8 @@ mod tests {
         let to = unit(4.);
         let scene = Scene { store: WorldStore::new(world), outputs: Default::default() };
         let mut links = CalamityHead::empty().links;
-        links.mCasterUnit = from as usize;
-        links.mTargetUnit = to as usize;
+        links.mCasterUnit = Some(from);
+        links.mTargetUnit = Some(to);
         let fire = ClassSnapshot { kind: kind::FIRE, ..disease };
         let mut start = |class: &ClassSnapshot, links| {
             super::super::calamity_disease::start(&mut UnitSpell::fixture(&scene, class, links), sim_world)
@@ -553,7 +548,7 @@ mod tests {
         assert!(start(&beam, links));
         let silent = ClassSnapshot { kind: kind::FIRE, ..Default::default() };
         assert!(start(&silent, links));
-        links.mTargetUnit = 0;
+        links.mTargetUnit = None;
         assert!(!start(&silent, links));
         assert!(!start(&fire, links));
         let output =
@@ -563,13 +558,13 @@ mod tests {
             [
                 output(
                     disease.effects[0],
-                    EffectPlace::Unit { unit: to, keeps_unit: false, tag_point: 0, goal_index: 0 }
+                    EffectPlace::Unit { unit: to.raw_u64(), keeps_unit: false, tag_point: 0, goal_index: 0 }
                 ),
                 output(
                     disease.effects[0],
                     EffectPlace::Between { from: Ge3DPoint::new(1., 0., 0.), to: Ge3DPoint::new(4., 0., 0.) }
                 ),
-                output(beam.effects[0], EffectPlace::BetweenUnits { from, to }),
+                output(beam.effects[0], EffectPlace::BetweenUnits { from: from.raw_u64(), to: to.raw_u64() }),
             ]
         );
     }

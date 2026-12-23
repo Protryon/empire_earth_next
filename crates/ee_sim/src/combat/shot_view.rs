@@ -521,7 +521,7 @@ impl Shot<'_> {
             self.owner,
             goal,
             GoalAction::SetTarget,
-            (UnitHandle::opt_u64(target), 0),
+            crate::units::rust_goal::GoalArgs::Unit(target),
             sim_world,
         );
     }
@@ -531,7 +531,7 @@ impl Shot<'_> {
             self.owner,
             GoalAction::Location,
             previous,
-            0,
+            None,
             &mut point,
             true,
             sim_world,
@@ -760,7 +760,7 @@ mod tests {
             Shot { owner, capture: CaptureScope::default(), unit: ids.shot_handle, class: Some(ids.class_handle) };
         let remains = shot.remains();
         assert_eq!(owner.inspect(|w| remains.placement(w)).unwrap().1.m[2][3], 9.);
-        let ordinary = crate::units::uc_create::RemainsSource::Dying(UnitHandle::opt_u64(ids.shot_handle));
+        let ordinary = crate::units::uc_create::RemainsSource::Dying(ids.shot_handle);
         assert!(owner.inspect(|w| ordinary.placement(w)).is_none());
         owner.update(|w| {
             w.unit_classes_mut().by_handle_mut(ids.class_handle).unwrap().fields.mIsProjectile = false;

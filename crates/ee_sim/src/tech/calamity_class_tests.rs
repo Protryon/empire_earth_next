@@ -72,7 +72,7 @@ fn line_of_sight_snapshot_keeps_the_fractional_bonus() {
     let mut fields = EeCalamityClassFields::default();
     initialize_base(&mut fields, &row);
     fill(&mut fields, &row, &media);
-    let snapshot = ClassSnapshot::read(123, &fields);
+    let snapshot = ClassSnapshot::read(Some(CalamityClassHandle::fixture(123)), &fields);
     assert_eq!(snapshot.sight_bonus, row.mFloatParam1);
 }
 
@@ -89,7 +89,7 @@ fn morale_snapshot_preserves_polarity_and_the_signed_effect_delay() {
         let mut fields = EeCalamityClassFields::default();
         initialize_base(&mut fields, &row);
         fill(&mut fields, &row, &media);
-        let snapshot = ClassSnapshot::read(123, &fields);
+        let snapshot = ClassSnapshot::read(Some(CalamityClassHandle::fixture(123)), &fields);
         assert_eq!((snapshot.positive, snapshot.morale_delay), (positive, delay));
     }
 }
@@ -111,7 +111,7 @@ fn logic_bomb_snapshot_matches_unsigned_mark_and_disable_times() {
         let mut fields = EeCalamityClassFields::default();
         initialize_base(&mut fields, &row);
         fill(&mut fields, &row, &media);
-        let snapshot = ClassSnapshot::read(123, &fields);
+        let snapshot = ClassSnapshot::read(Some(CalamityClassHandle::fixture(123)), &fields);
         let times = (snapshot.bomb_time2, snapshot.bomb_time3);
         assert_eq!(times, expected);
     }
@@ -144,22 +144,25 @@ fn contagion_snapshots_keep_constructor_inputs_and_graphic_links_without_a_game_
             let mut fields = EeCalamityClassFields { mGraphicEffect2: e2, mGraphicEffect3: e3, ..Default::default() };
             initialize_base(&mut fields, &row);
             fill(&mut fields, &row, &media(7, [400, 900, 0, 0]));
-            let snapshot = ClassSnapshot::read(31, &fields);
+            let snapshot = ClassSnapshot::read(Some(CalamityClassHandle::fixture(31)), &fields);
             assert_eq!(snapshot.class_flags, flags);
             assert_eq!(snapshot.cast.blocked_by_immunity, blocked);
-            assert_eq!(snapshot.functor_handle, 0);
+            assert_eq!(snapshot.functor_handle, None);
             let functor = snapshot.functor.unwrap();
             assert_eq!(functor.fields, EeContagionFunctorFields::new(&fields, functor_kind(class)));
             assert_eq!(functor.effects, graphics);
             assert_eq!(functor.fields.mMode, if blocked { 2 } else { 3 });
             assert_eq!(functor.fields.mUnitSet, 7);
             fields.mFunctor = 0x40;
-            assert_eq!(ClassSnapshot::read(31, &fields).functor_handle, fields.mFunctor as u64);
+            assert_eq!(
+                ClassSnapshot::read(Some(CalamityClassHandle::fixture(31)), &fields).functor_handle,
+                ContagionFunctorHandle::from_u64(fields.mFunctor as u64)
+            );
         }
     }
     // Special attack shares the fire flag without creating a helper.
     let fields = EeCalamityClassFields { mClassEnum: kind::SPECIAL_ATTACK, mClassFlags: 4, ..Default::default() };
-    assert!(ClassSnapshot::read(31, &fields).functor.is_none());
+    assert!(ClassSnapshot::read(Some(CalamityClassHandle::fixture(31)), &fields).functor.is_none());
 }
 
 #[test]
@@ -173,7 +176,7 @@ fn area_snapshot_uses_resolved_media_times_including_missing_and_wrapping_effect
             let mut fields = EeCalamityClassFields::default();
             initialize_base(&mut fields, &row);
             fill(&mut fields, &row, &media);
-            let snapshot = ClassSnapshot::read(31, &fields);
+            let snapshot = ClassSnapshot::read(Some(CalamityClassHandle::fixture(31)), &fields);
             assert_eq!(snapshot.radius_tiles, 9);
             let expected = match class {
                 kind::AREA_EFFECT => (if present & 1 == 0 { 600 } else { durations[0] }, 0),
@@ -200,7 +203,7 @@ fn movement_snapshots_keep_placement_range_and_resolved_media_times() {
             let mut fields = EeCalamityClassFields::default();
             initialize_base(&mut fields, &row);
             fill(&mut fields, &row, &media);
-            let class = ClassSnapshot::read(123, &fields);
+            let class = ClassSnapshot::read(Some(CalamityClassHandle::fixture(123)), &fields);
             assert_eq!((class.range, class.placement_range), (31, 7));
             if kind == kind::TELEPORT {
                 assert_eq!(class.teleport_damage_share, 0.375);
@@ -239,7 +242,7 @@ fn the_earthquake_fill() {
     assert_eq!(f.mSpeed, 9.0f32 / (3000.0f32 * 0.001f32));
     assert_eq!((f.mDamage, f.mShake, f.mTickTime, f.mCrackCount), (11, 12, 500, 6));
     assert_eq!((f.mMinimumFactor, f.mVolume, f.mQuakeMinimumFactor, f.mQuakeVolume), (0.25, 0.5, 0.75, 1.0));
-    let class = ClassSnapshot::read(17, &f);
+    let class = ClassSnapshot::read(Some(CalamityClassHandle::fixture(17)), &f);
     assert_eq!(class.crack_count, 6);
     assert_eq!(class.quake_source_speed, f.mSourceSpeed);
     assert_eq!((class.damage, class.quake_tick_time, class.quake_shake), (11, 500, 12));
@@ -267,7 +270,7 @@ fn disaster_snapshots_keep_the_class_media_values_used_by_start_and_update() {
             let mut fields = EeCalamityClassFields::default();
             initialize_base(&mut fields, &data);
             fill(&mut fields, &data, &media);
-            let class = ClassSnapshot::read(93, &fields);
+            let class = ClassSnapshot::read(Some(CalamityClassHandle::fixture(93)), &fields);
             assert_eq!(class.unit_class, 71);
             match kind {
                 kind::HURRICANE => {

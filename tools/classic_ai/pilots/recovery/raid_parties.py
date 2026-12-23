@@ -59,9 +59,51 @@ class RecentWork:
         counters["metal_at_work_or_recent"] += active
 
 
+class Withdrawal:
+    """Split roster events at the command, even when two events have the same timestamp."""
+
+    counts = ("incoming", "hits", "lost", "lost_value", "killed", "killed_value", "citizens", "buildings")
+
+    def __init__(self):
+        self.at = None
+        self.why = self.alive = self.own = self.foe = ""
+        self.before = Counter()
+        self.early = self.moving = self.towers = 0
+
+    def start(self, party, ms, fields, pushes):
+        if self.at is not None or party.sent is None or ms < party.at:
+            raise ValueError(f"invalid withdrawal at {ms}")
+        if pushes:
+            self.alive = int(fields["alive"])
+            if (int(fields["sent"]) != party.sent or not 0 <= self.alive <= party.sent
+                    or int(fields["ms"]) != ms - party.at):
+                raise ValueError(f"inconsistent returning roster at {ms}")
+        self.at = ms
+        self.why = fields["why"] if pushes else "flee"
+        self.own = int(fields["own"])
+        self.foe = int(fields["foe" if pushes else "enemy"])
+        self.before = party.c.copy()
+
+    def loss(self, ms, fields):
+        if self.at is None:
+            return
+        if ms < self.at:
+            raise ValueError("death precedes withdrawal")
+        self.early += ms - self.at <= 10000
+        self.moving += fields.get("goal") == "move"
+        self.towers += fields["killer"].split(":")[1].startswith("b_guard_tower_")
+
+    def fields(self, party):
+        return dict(retreat=self.why, alive=self.alive, own=self.own, foe=self.foe,
+                    lost_10s=self.early, lost_moving=self.moving, lost_to_towers=self.towers,
+                    **{"after_" + k: party.c[k] - self.before[k] if self.at is not None else 0
+                       for k in self.counts})
+
+
 class Party:
-    def __init__(self, ms, fields, aim, work=None):
+    def __init__(self, ms, fields, aim, work=None, returns=False):
         self.work = work
+        self.withdrawal = Withdrawal() if returns else None
         self.at = ms
         self.group = fields["id"]
         self.phase = int(fields["phase"])
@@ -130,6 +172,8 @@ class Party:
             self.c["lost" if own else "killed"] += 1
             self.c["lost_value" if own else "killed_value"] += price
             self.c["by_tile"] += "id" not in fields
+            if own and self.withdrawal:
+                self.withdrawal.loss(ms, fields)
 
     def finish(self, ms, why):
         if self.sent is None:
@@ -143,10 +187,11 @@ class Party:
                     foundations=self.c["foundations"], killed=self.c["killed"], lost=self.c["lost"],
                     killed_value=self.c["killed_value"], lost_value=self.c["lost_value"],
                     by_tile=self.c["by_tile"],
-                    **({k: self.c[k] for k in self.work.fields} if self.work else {}))
+                    **({k: self.c[k] for k in self.work.fields} if self.work else {}),
+                    **(self.withdrawal.fields(self) if self.withdrawal else {}))
 
 
-def measure(lines, seat, end, *, pushes=False, recent_work=False):
+def measure(lines, seat, end, *, pushes=False, recent_work=False, returns=False):
     role, roster = ("army.push ", "push.") if pushes else ("army.raid ", "party.")
     work = RecentWork() if recent_work else None
     active = aim = None
@@ -177,12 +222,14 @@ def measure(lines, seat, end, *, pushes=False, recent_work=False):
                         tag = "edge" if aim and aim[0] == ms else "ordinary"
                     else:
                         tag = aim[2] if aim and aim[:2] == (ms, d["id"]) else ""
-                    active = Party(ms, d, tag, work)
+                    active = Party(ms, d, tag, work, returns)
                 active.add(ms, d)
             elif active and msg.startswith(role + "sent="):
                 active.launch(ms, d)
             elif active and pushes and msg.startswith("army.push back "):
                 active.flee = ms - active.at
+                if returns:
+                    active.withdrawal.start(active, ms, d, True)
             elif active and msg.startswith(role + "done "):
                 active.back = int(d["back"])
                 yield active.finish(ms, d["why"])
@@ -194,6 +241,8 @@ def measure(lines, seat, end, *, pushes=False, recent_work=False):
                     active = None
                 elif msg.startswith("group flee ") and active.flee == "":
                     active.flee = ms - active.at
+                    if returns:
+                        active.withdrawal.start(active, ms, d, False)
                 elif msg.startswith(roster + "swap ") and d["old"] in active.members:
                     active.members.remove(d["old"])
                     active.members.add(d["new"])
@@ -251,7 +300,8 @@ def sites(lines, seat, end):
 
 
 def records(args):
-    report = sites if args.sites else partial(measure, pushes=args.pushes, recent_work=args.recent_work)
+    report = sites if args.sites else partial(measure, pushes=args.pushes, recent_work=args.recent_work,
+                                             returns=args.returns)
     if args.trial:
         def read(folder, seat, end):
             return dict(parties=list(report(game_log.path_lines(folder / "game.log"), seat, end)))
@@ -282,9 +332,10 @@ if __name__ == "__main__":
     mode.add_argument("--pushes", action="store_true", help="read town attack rosters")
     ap.add_argument("--recent-work", action="store_true",
                     help="include the last resource delivered in the five minutes before each citizen death")
+    ap.add_argument("--returns", action="store_true", help="split combat at the first withdrawal order")
     opts = ap.parse_args()
-    if opts.recent_work and opts.sites:
-        ap.error("--recent-work requires a raid or town attack roster")
+    if (opts.recent_work or opts.returns) and opts.sites:
+        ap.error("--recent-work and --returns require a raid or town attack roster")
     rows = list(records(opts))
     if not rows:
         ap.error("no matching party observations")

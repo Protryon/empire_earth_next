@@ -747,7 +747,7 @@ impl PlayerInput {
         use crate::tech::calamity_class::ClassKey;
         let mut slots = [NONE; 3];
         for &(tech, index) in &self.calamity_indices {
-            let Some(class) = classes.class(ClassKey::Index(index)).filter(|c| c.handle != 0) else { continue };
+            let Some(class) = classes.class(ClassKey::Index(index)).filter(|c| c.handle.is_some()) else { continue };
             let slot = if class.kind == CALAMITY_GROUP_CAST {
                 0
             } else if class.cast_by_all {

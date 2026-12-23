@@ -8,7 +8,7 @@ use super::bounds;
 use super::collision::{CollisionFrame, CollisionMaterial, CollisionModel};
 use crate::ids::UnitHandle;
 use crate::world::unit::{BuiltModel, ModelVolumes};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 /// Optional projection of the geometry into the presentation model.
 pub trait FarmMesh {
@@ -227,19 +227,78 @@ impl EeGfxFarmField {
 
 /// A field's collision geometry: the ground, and the crops as its only sub-model. It never changes; a farm whose
 /// surfaces moved makes another one.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Debug)]
 pub struct FieldMesh {
-    pub ground: CollisionModel,
-    pub crops: CollisionModel,
+    pub ground: Arc<CollisionModel>,
+    crops: Crops,
+    /// The crops' model, made when a walk first meets the field: the stalks move many times a second and few shots or
+    /// clicks ever come near them.
+    crop_model: OnceLock<CollisionModel>,
+}
+
+impl FieldMesh {
+    pub fn new(ground: CollisionModel, crops: CollisionModel) -> Self {
+        Self { ground: Arc::new(ground), crops: Crops::default(), crop_model: OnceLock::from(crops) }
+    }
+    pub fn crops(&self) -> &CollisionModel {
+        self.crop_model.get_or_init(|| self.crops.model())
+    }
+}
+
+/// The crops as sown and how far the wind bends them.
+#[derive(Clone, Debug, Default)]
+struct Crops {
+    sown: Arc<Surface>,
+    bend: Option<Bend>,
+}
+
+/// Where the upper ends of the two sets of stalks stand from their feet.
+#[derive(Clone, Copy, Debug)]
+struct Bend {
+    offsets: [(f32, f32); 2],
+    row_length: u32,
+    tile_size: u32,
+}
+
+impl Crops {
+    /// Only the upper row of each pair of rows moves, so a pose follows from the sown points alone.
+    fn points(&self) -> Vec<Ge3DPoint> {
+        let mut points = self.sown.points.clone();
+        let Some(Bend { offsets, row_length, tile_size }) = self.bend else { return points };
+        let span = row_length.wrapping_mul(2);
+        for i in 0..points.len() as u32 {
+            if i.checked_rem(span).unwrap_or(0) > tile_size {
+                continue;
+            }
+            let base = points.get(row_length.wrapping_add(i) as usize).copied().unwrap_or_default();
+            let (cx, cy) = offsets[(i & 1) as usize];
+            let p = &mut points[i as usize];
+            p.x = base.x + cx;
+            p.y = base.y + cy;
+        }
+        points
+    }
+
+    fn heights(&self) -> Option<SurfaceHeights> {
+        (!self.is_placeholder()).then(|| self.sown.heights())
+    }
+
+    fn is_placeholder(&self) -> bool {
+        self.sown.placeholder && self.bend.is_none()
+    }
+
+    fn model(&self) -> CollisionModel {
+        // The placeholder never had its bounds recomputed before the crops were built.
+        self.sown.model(self.points(), true, self.is_placeholder()).1
+    }
 }
 
 /// One generated surface.
+#[derive(Debug, Default)]
 pub struct Surface {
     base_z: f32,
     points: Vec<Ge3DPoint>,
     indices: Vec<u16>,
-    /// The bounds and collision model of the points as they are; none once they changed.
-    built: Option<(ModelVolumes, CollisionModel)>,
     placeholder: bool,
 }
 
@@ -271,7 +330,6 @@ impl<'a> Builder<'a> {
                 base_z: 0.0,
                 points: vec![Ge3DPoint::default(); vertices as usize],
                 indices: vec![0; polygons as usize * 3],
-                built: None,
                 placeholder: false,
             },
             output,
@@ -350,46 +408,41 @@ impl Surface {
             point.z = z;
             mesh.point(i as i64, *point);
         }
-        self.built = None;
     }
 
     pub fn radius(&self) -> f32 {
         bounds::radius(bounds::center(&[bounds::frame_box(&self.points)]), &self.points)
     }
-    /// The bounds and collision model of the points, made again only after they changed.
-    fn build(&mut self, has_parent: bool) -> &(ModelVolumes, CollisionModel) {
-        let Self { points, indices, placeholder, built, .. } = self;
-        built.get_or_insert_with(|| {
-            // The placeholder never had its bounds recomputed before the crops were built.
-            let (bbox, center, radius) = if *placeholder {
-                let unit = GeBoundingBox::new(Ge3DPoint::default(), Ge3DPoint::new(1.0, 1.0, 1.0));
-                (unit, Ge3DPoint::default(), 0.0)
-            } else {
-                let bbox = bounds::frame_box(points);
-                let center = bounds::center(&[bbox]);
-                (bbox, center, bounds::radius(center, points))
-            };
-            let model = CollisionModel {
-                has_parent,
-                center,
-                lod_count: 1,
-                materials: vec![CollisionMaterial {
-                    vertex_start: 0,
-                    lod_ranges: vec![(0, (indices.len() / 3) as u32)],
-                }]
-                .into(),
-                lod_indices: vec![indices.clone()].into(),
-                vertex_arrays: vec![points.clone()].into(),
-                frames: vec![CollisionFrame {
-                    internal_transform: ee_base::math::types::GeTransformation::IDENTITY,
-                    radius,
-                    bbox,
-                    vertex_slot: Some(0),
-                }]
-                .into(),
-            };
-            (ModelVolumes { center, bbox, radius }, model)
-        })
+    /// The bounds and collision model of this surface with its vertices at `points`.
+    fn model(&self, points: Vec<Ge3DPoint>, has_parent: bool, unit_box: bool) -> (ModelVolumes, CollisionModel) {
+        let (bbox, center, radius) = if unit_box {
+            let unit = GeBoundingBox::new(Ge3DPoint::default(), Ge3DPoint::new(1.0, 1.0, 1.0));
+            (unit, Ge3DPoint::default(), 0.0)
+        } else {
+            let bbox = bounds::frame_box(&points);
+            let center = bounds::center(&[bbox]);
+            (bbox, center, bounds::radius(center, &points))
+        };
+        let model = CollisionModel {
+            has_parent,
+            center,
+            lod_count: 1,
+            materials: vec![CollisionMaterial {
+                vertex_start: 0,
+                lod_ranges: vec![(0, (self.indices.len() / 3) as u32)],
+            }]
+            .into(),
+            lod_indices: vec![self.indices.clone()].into(),
+            vertex_arrays: vec![points].into(),
+            frames: vec![CollisionFrame {
+                internal_transform: ee_base::math::types::GeTransformation::IDENTITY,
+                radius,
+                bbox,
+                vertex_slot: Some(0),
+            }]
+            .into(),
+        };
+        (ModelVolumes { center, bbox, radius }, model)
     }
 }
 
@@ -435,9 +488,9 @@ impl Sway {
 /// Simulation geometry retained for the field's lifetime.
 pub struct FarmGeometry {
     ground: Surface,
-    crops: Surface,
-    /// The two surfaces as last built, which the farm's unit holds too.
-    mesh: Option<Arc<FieldMesh>>,
+    volumes: ModelVolumes,
+    /// The two surfaces as they are, which the farm's unit holds too.
+    mesh: Arc<FieldMesh>,
 }
 
 impl FarmGeometry {
@@ -451,42 +504,40 @@ impl FarmGeometry {
                 Ge3DPoint { x: 0.0, y: 0.0001, z: 0.0 },
             ],
             indices: vec![0, 1, 2],
-            built: None,
             placeholder: true,
         };
-        Self { ground, crops, mesh: None }
+        let crops = Crops { sown: Arc::new(crops), bend: None };
+        let (volumes, model) = ground.model(ground.points.clone(), false, false);
+        let mesh = FieldMesh { ground: Arc::new(model), crops, crop_model: OnceLock::new() };
+        Self { ground, volumes, mesh: Arc::new(mesh) }
     }
     pub fn heights(&self) -> FarmHeights {
-        FarmHeights { ground: self.ground.heights(), crops: (!self.crops.placeholder).then(|| self.crops.heights()) }
+        FarmHeights { ground: self.ground.heights(), crops: self.mesh.crops.heights() }
     }
     pub fn replace_crops(&mut self, crops: Surface) {
-        self.crops = crops;
+        self.show(Crops { sown: Arc::new(crops), bend: None });
+    }
+    fn show(&mut self, crops: Crops) {
+        let ground = Arc::clone(&self.mesh.ground);
+        self.mesh = Arc::new(FieldMesh { ground, crops, crop_model: OnceLock::new() });
     }
     /// The field for its unit's physical model: the ground's volumes and the mesh of both surfaces.
-    pub fn model(&mut self) -> BuiltModel {
-        let current = self.ground.built.is_some() && self.crops.built.is_some();
-        let (_, crops) = self.crops.build(true);
-        let (volumes, ground) = self.ground.build(false);
-        let mesh = match &mut self.mesh {
-            Some(mesh) if current => mesh,
-            mesh => mesh.insert(Arc::new(FieldMesh { ground: ground.clone(), crops: crops.clone() })),
-        };
-        BuiltModel { volumes: *volumes, mesh: Some(Arc::clone(mesh)) }
+    pub fn model(&self) -> BuiltModel {
+        BuiltModel { volumes: self.volumes, mesh: Some(Arc::clone(&self.mesh)) }
     }
     /// The field ends: its unit has no triangles from here on, whoever else still holds the mesh. A field another farm
     /// placed on the unit since stays.
-    pub fn end(mut self, unit: Option<UnitHandle>, world: &mut crate::World) {
-        let Some(mesh) = self.mesh.take() else { return };
+    pub fn end(self, unit: Option<UnitHandle>, world: &mut crate::World) {
         let units = world.units_mut();
         let Some(complex) = units.get_by_handle(unit).and_then(|u| u.unit.mComplexUnit) else { return };
         let Some(built) = units.get_mut(complex).and_then(|u| u.physical_model.built.as_mut()) else { return };
-        if built.mesh.as_ref().is_some_and(|held| Arc::ptr_eq(held, &mesh)) {
+        if built.mesh.as_ref().is_some_and(|held| Arc::ptr_eq(held, &self.mesh)) {
             built.mesh = None;
         }
     }
     /// The crops' vertices, for the presentation mesh.
-    pub fn crop_points(&self) -> &[Ge3DPoint] {
-        &self.crops.points
+    pub fn crop_points(&self) -> Vec<Ge3DPoint> {
+        self.mesh.crops.points()
     }
     /// Advance once at most per tick. Only the upper row of each pair moves.
     pub fn sway(&mut self, circle: &SwayCircle, state: &mut Sway, delta: f32, field: &EeGfxFarmField) -> bool {
@@ -499,25 +550,16 @@ impl FarmGeometry {
         self.apply_sway(circle, state, field)
     }
 
-    /// Rebuild the vertices from the feet without ticking
+    /// Bend the stalks from their feet without ticking
     /// the animation. A loaded farm needs this pose before the next shot.
     pub fn apply_sway(&mut self, circle: &SwayCircle, state: &Sway, field: &EeGfxFarmField) -> bool {
         let Some(frame) = state.frame else { return false };
-        let offsets = [circle.0[usize::from(frame % 64)], circle.0[usize::from(frame.wrapping_neg() % 64)]];
-        let span = (field.row_length as u32).wrapping_mul(2);
-        let points = &mut self.crops.points;
-        for i in 0..points.len() as u32 {
-            if i.checked_rem(span).unwrap_or(0) > field.tile_size as u32 {
-                continue;
-            }
-            let base = points.get((field.row_length as u32).wrapping_add(i) as usize).copied().unwrap_or_default();
-            let (cx, cy) = offsets[(i & 1) as usize];
-            let p = &mut points[i as usize];
-            p.x = base.x + cx;
-            p.y = base.y + cy;
-        }
-        self.crops.placeholder = false;
-        self.crops.built = None;
+        let bend = Bend {
+            offsets: [circle.0[usize::from(frame % 64)], circle.0[usize::from(frame.wrapping_neg() % 64)]],
+            row_length: field.row_length as u32,
+            tile_size: field.tile_size as u32,
+        };
+        self.show(Crops { sown: Arc::clone(&self.mesh.crops.sown), bend: Some(bend) });
         true
     }
 }
@@ -561,8 +603,8 @@ mod tests {
         let mut farm = FarmGeometry::new(ground);
         let first = farm.model();
         let empty = first.mesh.unwrap();
-        assert!(!empty.ground.has_parent && empty.crops.has_parent);
-        assert_eq!(empty.crops.frames[0].radius, 0.0);
+        assert!(!empty.ground.has_parent && empty.crops().has_parent);
+        assert_eq!(empty.crops().frames[0].radius, 0.0);
         assert!(Arc::ptr_eq(&farm.model().mesh.unwrap(), &empty));
 
         let (crops, _) = Surface::crops(&field, 2, 0.25, &Flat, None);
@@ -577,10 +619,10 @@ mod tests {
         let swayed = farm.model();
         assert_eq!(swayed.volumes, first.volumes);
         let after = swayed.mesh.unwrap();
-        let points = |mesh: &FieldMesh| mesh.crops.vertex_arrays[0].clone();
+        let points = |mesh: &FieldMesh| mesh.crops().vertex_arrays[0].clone();
         assert_ne!(points(&before)[0], points(&after)[0]);
         assert_eq!(points(&before)[3], points(&after)[3]);
-        assert!(Arc::ptr_eq(&before.ground.vertex_arrays, &after.ground.vertex_arrays));
+        assert!(Arc::ptr_eq(&before.ground, &after.ground));
     }
 
     #[test]
@@ -594,7 +636,7 @@ mod tests {
         let place = |world: &mut crate::World, built| {
             world.units_mut().get_mut(id).unwrap().physical_model.built = Some(built);
         };
-        let (mut old, mut new) = (new_farm(), new_farm());
+        let (old, new) = (new_farm(), new_farm());
         place(&mut world, old.model());
         place(&mut world, new.model());
         old.end(handle, &mut world);

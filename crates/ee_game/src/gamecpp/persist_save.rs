@@ -15,7 +15,7 @@ use ee_base::math::types::Ge3DPoint;
 use ee_sim::save_versions::LoadSource;
 use ee_sim::world::restore::Restorable;
 
-use super::persistent::{ObjectKind, Pf, PF_FAILED, PF_OK};
+use super::persistent::{ObjectKind, Pf, SaveChunk, PF_FAILED, PF_OK};
 use super::P;
 
 use ee_base::fs::ResultCode as _;
@@ -73,26 +73,25 @@ fn minor() -> i64 {
 }
 
 /// BuildSaveGameChunks: the chunks a save writes, in chunk order (each new; the game objects only borrowed).
-pub(crate) fn build_chunks(owner: &crate::sim_world::WorldCell, sim_world: &ee_sim::World) -> Vec<P> {
-    let mut list = Vec::new();
-    let checksum = super::persistent::new_checksum(false);
-    super::persistent::with_checksum(checksum, |checksum| super::utilities::world_checksum(checksum, sim_world));
-    list.push(checksum);
+pub(crate) fn build_chunks(owner: &crate::sim_world::WorldCell, sim_world: &ee_sim::World) -> Vec<SaveChunk> {
+    let mut checksum = ee_base::error::checksum::ErrorChecksum::new(false);
+    super::utilities::world_checksum(&mut checksum, sim_world);
     let ui = super::records::user_interface();
-    list.push(super::persistent::new_seed(ui.seed()));
-    list.push(ObjectKind::Map.borrowed(ui.owner, super::map::map_in(sim_world)));
-    list.push(super::persistent::new_camera(
-        super::camera_io::CameraIoHost::new(sim_world, ui.owner, &ui.owner.camera).location(),
-    ));
+    let camera = super::camera_io::CameraIoHost::new(sim_world, ui.owner, &ui.owner.camera).location();
     let fields = sim_world.world_record;
-    list.push(ObjectKind::Scenario.borrowed(ui.owner, fields.mScenarioManager as P));
-    list.push(ObjectKind::Effects.borrowed(ui.owner, fields.mEffectManager as P));
-    list.push(ObjectKind::Environment.borrowed(ui.owner, fields.mEnvironmentManager as P));
-    list.push(super::persist_parts::new_players(Some((ui.owner, sim_world))));
-    list.push(super::persistent::new_world(Some((ui.owner, &ui.owner.camera, sim_world))));
-    list.push(super::persistent::new_multiplayer(owner.try_physics()));
-    list.push(super::persist_parts::save_calamities(ui.owner));
-    list
+    vec![
+        SaveChunk::Checksum(checksum),
+        SaveChunk::Seed(ui.seed()),
+        ObjectKind::Map.borrowed(ui.owner, super::map::map_in(sim_world)),
+        SaveChunk::Camera(camera),
+        ObjectKind::Scenario.borrowed(ui.owner, fields.mScenarioManager as P),
+        ObjectKind::Effects.borrowed(ui.owner, fields.mEffectManager as P),
+        ObjectKind::Environment.borrowed(ui.owner, fields.mEnvironmentManager as P),
+        SaveChunk::Players(super::persist_parts::PlayerChunk::of_world(ui.owner, sim_world)),
+        super::persistent::save_world(ui.owner, &ui.owner.camera, sim_world),
+        SaveChunk::Multiplayer(owner.try_physics()),
+        SaveChunk::Calamities(None),
+    ]
 }
 
 /// The most bytes of player names a save's header holds.
@@ -107,7 +106,7 @@ fn player_names_text(names: &[Vec<u8>]) -> Vec<u8> {
 }
 
 /// FillSaveGameHeader: name, versions, player names, date, chunk tags, scenario media strings and game options.
-fn fill_header(name: &[u8], header: &super::persist_parts::Header, list: &[P], sim_world: &ee_sim::World) {
+fn fill_header(name: &[u8], header: &super::persist_parts::Header, list: &[SaveChunk], sim_world: &ee_sim::World) {
     let players = super::message::num_players(sim_world);
     #[cfg(not(test))]
     let scenario = sim_world.world_record.mScenarioManager as P;
@@ -123,7 +122,7 @@ fn fill_header(name: &[u8], header: &super::persist_parts::Header, list: &[P], s
         f.mDate.assign_bytes(&date);
         f.mRows = sim_world.tech().rows().clone();
         f.mChunkTypes.clear();
-        f.mChunkTypes.extend(list.iter().map(|&item| super::persistent::tag_of(item)));
+        f.mChunkTypes.extend(list.iter().map(SaveChunk::tag));
     });
     #[cfg(not(test))]
     if let Some(mid) = ee_sim::ids::ScenarioManagerId::from_raw(scenario as u64) {
@@ -215,7 +214,12 @@ impl Chunk {
         Chunk(ee_base::fs::Chunk::new())
     }
     /// Serialize one persistent from the save list and write its chunk only on success.
-    pub(crate) fn write_persistent(&mut self, item: P, mut file: FileHandle, sim_world: &mut ee_sim::World) -> i64 {
+    pub(crate) fn write_persistent(
+        &mut self,
+        item: &SaveChunk,
+        mut file: FileHandle,
+        sim_world: &mut ee_sim::World,
+    ) -> i64 {
         let result =
             i64::from(super::persistent::save_chunk(&mut self.0, major() as u32, minor() as u32, item, sim_world));
         if result != PF_OK {
@@ -230,29 +234,23 @@ impl Chunk {
     }
 }
 
-/// A saved-game persistent deleted by kind (none for 0).
-fn delete_persistent(item: P, sim_world: &mut ee_sim::World) {
-    // SAFETY: a persistent of the save's list or the load's, deleted once
-    super::persistent::delete_handle(item, sim_world)
-}
-
 /// The writer owns the chunk wrappers from before the header write until
 /// the last payload or the first error. Individual wrappers retain their
 /// existing ownership rules for game objects.
-struct SaveChunks<'a>(Vec<P>, &'a mut ee_sim::World);
+struct SaveChunks<'a>(Vec<SaveChunk>, &'a mut ee_sim::World);
 
 impl Drop for SaveChunks<'_> {
     fn drop(&mut self) {
         for item in self.0.drain(..) {
-            delete_persistent(item, self.1);
+            item.release(self.1);
         }
     }
 }
 
-fn write_chunks(list: &[P], file: FileHandle, sim_world: &mut ee_sim::World) -> i64 {
+fn write_chunks(list: &[SaveChunk], file: FileHandle, sim_world: &mut ee_sim::World) -> i64 {
     let mut chunks: Vec<Chunk> = list.iter().map(|_| Chunk::new()).collect();
     let mut r = PF_OK;
-    for (chunk, &item) in chunks.iter_mut().zip(list.iter()) {
+    for (chunk, item) in chunks.iter_mut().zip(list.iter()) {
         r = chunk.write_persistent(item, file, sim_world);
         if r != PF_OK {
             break;
@@ -491,7 +489,7 @@ fn reload_into_game(
         if is_loaded_game(state) {
             super::world::clear_g_world(owner, sim_world);
             super::world::start_game(owner, state, launch, sim_world);
-            super::state::reset(state);
+            super::state::reset(state, sim_world);
         }
         sim_world.world_record.mLoadingSavedGame = false;
         crate::mods::running::announce_beginning(true, sim_world);
@@ -778,8 +776,7 @@ fn load_game(
     // The destination owns every restored chunk and, on a reload,
     // the subsequent teardown and installation of the new game.
     let mut result = None;
-    super::ts_lock(crate::gamecpp::records::state_record(st).mLock as P).write_lock();
-    super::state::initialize(state);
+    super::state::initialize(state, sim_world);
     if crate::ui_runtime::ui_objects::in_scenario_editor() {
         crate::gamecpp::records::edit_state(st, |r| r.mInScenarioEditor = true);
     }
@@ -804,24 +801,20 @@ fn load_game(
         let value = result.is_some();
         crate::gamecpp::records::edit_state(st, |r| r.mIsLoadedGame = value)
     };
-    super::ts_lock(crate::gamecpp::records::state_record(st).mLock as P).write_unlock();
     result
 }
 
-/// ReadPersistent: the next chunk of a saved game and its persistent object made; the read error.
+/// ReadPersistent: the next chunk of a saved game and its persistent object made, or the read error.
 fn read_persistent(
     file: FileHandle,
-    out: &mut P,
     destination: super::persistent::LoadDestination<'_>,
     sim_world: &mut ee_sim::World,
-) -> i64 {
+) -> Result<SaveChunk, i64> {
     let mut chunk = Chunk::new();
-    *out = 0;
-    let mut r = chunk.load_from_file(file);
-    if r == PF_OK {
-        r = i64::from(super::persistent::load_chunk(&mut chunk.0, out, destination, sim_world));
+    match chunk.load_from_file(file) {
+        PF_OK => super::persistent::load_chunk(&mut chunk.0, destination, sim_world).map_err(|e| i64::from(e.code())),
+        error => Err(error),
     }
-    r
 }
 
 /// A replacement may destroy the previous manager and reenter the loader.
@@ -848,7 +841,7 @@ fn replace_restorable(
 }
 
 /// `EEGameStateLoader::RestorePersistents`: every saved chunk in tag order into the game state while the load
-/// progress bar advances; 3 for an unknown tag or a chunk of the wrong type.
+/// progress bar advances; the first read error.
 fn restore_persistents(
     owner: &'static crate::sim_world::WorldCell,
     state: StagedGame,
@@ -868,124 +861,92 @@ fn restore_persistents(
     let session = owner.shared();
     let destination = super::persistent::LoadDestination { owner, session: &session, source };
     let mut tile_types = None;
-    let mut r = PF_OK;
     let n = tags.len();
-    let mut i = 0;
-    while i < n && r == PF_OK {
+    for i in 0..n {
         crate::ui_runtime::ui_objects::ui_set_load_progress(i as f32 / n as f32 * 0.4 + 0.1);
-        let mut item: P = 0;
-        r = read_persistent(file, &mut item, destination, sim_world);
-        if r != PF_OK {
-            i += 1;
-            continue;
-        }
-        use super::persistent::ChunkKind;
-        let c = item;
-        match ChunkKind::of(item) {
-            Some(ChunkKind::Checksum) => {
-                // `st->mChecksum = *chunk` (ESChecksum's operator=)
-                // (the chunk owns its set: never the state's)
-                let set = super::persistent::with_checksum(c, |src| src.clone());
-                super::records::edit_state_checksum(st, |dst| dst.clone_from(&set));
-            }
-            Some(ChunkKind::Seed) => {
-                let value = super::persistent::seed_value(c) as i32;
-                crate::gamecpp::records::edit_state(st, |r| r.mRandomSeed = value)
-            }
-            Some(ChunkKind::Object(ObjectKind::Effects)) => {
-                let manager = super::persistent::chunk_object(c);
-                let old = crate::gamecpp::records::state_record(st).mEffectManager as P;
-                replace_restorable(
-                    owner,
-                    (old != 0).then_some(Restorable::Effects(old)),
-                    Restorable::Effects(manager),
-                    |sim_world| {
-                        if old != 0 {
-                            super::app_direct_ops::st_delete_effects(old, sim_world);
-                        }
-                        crate::gamecpp::records::edit_state(st, |r| r.mEffectManager = manager);
-                    },
-                    sim_world,
-                );
-                super::persistent::chunk_unown(c);
-            }
-            Some(ChunkKind::Camera) => {
+        match read_persistent(file, destination, sim_world)? {
+            // `st->mChecksum = *chunk` (ESChecksum's operator=)
+            SaveChunk::Checksum(set) => super::records::edit_state_checksum(st, |dst| *dst = set),
+            SaveChunk::Seed(seed) => crate::gamecpp::records::edit_state(st, |r| r.mRandomSeed = seed as i32),
+            SaveChunk::Camera(point) => {
                 if crate::gamecpp::records::state_record(st).mMinorVersion > 0x42 {
-                    {
-                        let value = super::persistent::camera_value(c);
-                        crate::gamecpp::records::edit_state(st, |r| r.mMapCenter = value)
-                    };
+                    crate::gamecpp::records::edit_state(st, |r| r.mMapCenter = point);
                 } else {
                     default_map_center(state, sim_world);
                 }
             }
-            Some(ChunkKind::Object(ObjectKind::Map)) => {
-                super::app_direct_ops::st_delete_map(
-                    owner,
-                    crate::gamecpp::records::state_record(st).mMap as P,
-                    sim_world,
-                );
-                {
-                    let value = super::persistent::chunk_object(c);
-                    crate::gamecpp::records::edit_state(st, |r| r.mMap = value)
-                };
-                super::persistent::chunk_unown(c);
-            }
-            Some(ChunkKind::Players) => {
-                restore_players(state, c, sim_world);
-            }
-            Some(ChunkKind::World) => {
-                let mut world = super::persistent::take_world(c);
+            SaveChunk::Object(chunk) => restore_object(owner, state, &chunk, sim_world),
+            SaveChunk::Players(players) => restore_players(state, &players, sim_world),
+            SaveChunk::World(chunk) => {
+                let mut world = chunk.snapshot;
                 launch.pending_replants = std::mem::take(&mut world.pending_replants);
                 tile_types = world.tile_types.take();
                 launch.teams = super::persist_world::restore_world(world, state);
             }
-            Some(ChunkKind::Object(ObjectKind::Scenario)) => {
-                set_scenario(owner, state, super::persistent::chunk_object(c), sim_world);
-                super::persistent::chunk_unown(c);
-            }
-            Some(ChunkKind::Calamities) => {
-                let old = crate::gamecpp::records::state_record(st).mCalamityHelper as P;
+            SaveChunk::Calamities(helper) => {
+                let helper = *helper.expect("a chunk made for loading");
+                let helper = sim_world.calamity_helpers.insert(helper);
+                let old = crate::gamecpp::records::state_record(st).mCalamityHelper;
                 replace_restorable(
                     owner,
                     (old != 0).then_some(Restorable::Calamities(old)),
-                    Restorable::Calamities(c),
-                    |_sim_world| {
-                        super::state::set_calamity_helper(state, c);
-                    },
+                    Restorable::Calamities(helper),
+                    |sim_world| super::state::set_calamity_helper(state, helper, sim_world),
                     sim_world,
                 );
-                item = 0;
             }
-            Some(ChunkKind::Object(ObjectKind::Environment)) => {
-                let manager = super::persistent::chunk_object(c);
-                let old = crate::gamecpp::records::state_record(st).mEnvironmentManager as P;
-                replace_restorable(
-                    owner,
-                    (old != 0).then_some(Restorable::Environment(old)),
-                    Restorable::Environment(manager),
-                    |sim_world| {
-                        super::state::set_environment(owner, state, manager, sim_world);
-                    },
-                    sim_world,
-                );
-                super::persistent::chunk_unown(c);
-            }
-            Some(ChunkKind::Multiplayer) => {}
-            None => r = 3,
+            SaveChunk::Multiplayer(_) => {}
         }
-        delete_persistent(item, sim_world);
-        i += 1;
     }
-    if r == PF_OK {
-        let state = crate::gamecpp::records::state_record(st);
-        if let Some(types) = tile_types {
-            super::persist_world::install_tile_types(sim_world, state.mMap as u64, types);
+    let state = crate::gamecpp::records::state_record(st);
+    if let Some(types) = tile_types {
+        super::persist_world::install_tile_types(sim_world, state.mMap as u64, types);
+    }
+    super::weather::restore_geometry(owner, state.mEnvironmentManager as P, state.mEffectManager as P, sim_world);
+    Ok(launch)
+}
+
+/// The staged game takes the chunk's object in place of its own.
+fn restore_object(
+    owner: &'static crate::sim_world::WorldCell,
+    state: StagedGame,
+    chunk: &super::persistent::ObjectChunk,
+    sim_world: &mut ee_sim::World,
+) {
+    let st = state.address();
+    let object = chunk.object;
+    match chunk.kind {
+        ObjectKind::Map => {
+            let old = crate::gamecpp::records::state_record(st).mMap as P;
+            super::app_direct_ops::st_delete_map(owner, old, sim_world);
+            crate::gamecpp::records::edit_state(st, |r| r.mMap = object);
         }
-        super::weather::restore_geometry(owner, state.mEnvironmentManager as P, state.mEffectManager as P, sim_world);
-        Ok(launch)
-    } else {
-        Err(r)
+        ObjectKind::Scenario => set_scenario(owner, state, object, sim_world),
+        ObjectKind::Effects => {
+            let old = crate::gamecpp::records::state_record(st).mEffectManager as P;
+            replace_restorable(
+                owner,
+                (old != 0).then_some(Restorable::Effects(old)),
+                Restorable::Effects(object),
+                |sim_world| {
+                    if old != 0 {
+                        super::app_direct_ops::st_delete_effects(old, sim_world);
+                    }
+                    crate::gamecpp::records::edit_state(st, |r| r.mEffectManager = object);
+                },
+                sim_world,
+            );
+        }
+        ObjectKind::Environment => {
+            let old = crate::gamecpp::records::state_record(st).mEnvironmentManager as P;
+            replace_restorable(
+                owner,
+                (old != 0).then_some(Restorable::Environment(old)),
+                Restorable::Environment(object),
+                |sim_world| super::state::set_environment(owner, state, object, sim_world),
+                sim_world,
+            );
+        }
     }
 }
 
@@ -1010,54 +971,43 @@ fn default_map_center(state: StagedGame, sim_world: &ee_sim::World) {
 }
 
 /// `EEGameStateLoader::RestorePlayers`: the loaded players moved into the game state (players past the slot count
-/// become closed loaded players) and, when hosting, the server slot given to the local player; the helper's error.
-fn restore_players(state: StagedGame, helper: P, sim_world: &mut ee_sim::World) -> i64 {
+/// become closed loaded players) and, when hosting, the server slot given to the local player.
+fn restore_players(state: StagedGame, chunk: &super::persist_parts::PlayerChunk, sim_world: &mut ee_sim::World) {
+    // A chunk that was not loaded leaves the staged game without players and its local index unset.
+    let Ok(local) = chunk.local_index() else { return };
     let st = state.address();
-    let mut local: i32 = 0;
-    let max = super::persist_parts::fields(helper).mMaxPlayers;
-    let mut players: Vec<P> = Vec::new();
-    let r = super::persist_parts::pph_local_index(helper, &mut local) as i64;
-    if r == PF_OK {
-        crate::gamecpp::records::edit_state(st, |r| r.mLocalPlayer = local);
-        // GetPlayers: the same test GetLocalPlayerIndex passed, so its players
-        players = super::persist_parts::players(helper);
-        if crate::gamecpp::records::state_record(st).mInScenarioEditor == true {
-            super::state::players_resize(players.len());
-            crate::gamecpp::records::edit_state(st, |r| r.mNumPlayersMade = max as i32);
-        } else {
-            super::state::players_resize(max as usize);
-            crate::gamecpp::records::edit_state(st, |r| r.mNumPlayersMade = max as i32);
+    let max = chunk.fields.mMaxPlayers;
+    let players = &chunk.players;
+    crate::gamecpp::records::edit_state(st, |r| {
+        r.mLocalPlayer = local;
+        r.mNumPlayersMade = max as i32;
+    });
+    let in_editor = crate::gamecpp::records::state_record(st).mInScenarioEditor;
+    sim_world.staged_roster.players.resize(if in_editor { players.len() } else { max as usize }, None);
+    for (i, &pl) in players.iter().enumerate() {
+        if in_editor || (i as u32) < max {
+            super::state::player_set(i, pl, None, sim_world);
+            continue;
         }
-        if r == PF_OK {
-            for (i, &pl) in players.iter().enumerate() {
-                if crate::gamecpp::records::state_record(st).mInScenarioEditor == false && i as u32 >= max {
-                    super::state::loaded_push(pl);
-                    let retained: Vec<_> =
-                        (0..super::state::players_len()).map(|j| super::state::player(j) as u64).collect();
-                    if let Some(player) = ee_sim::ids::PlayerHandle::from_raw(pl) {
-                        ee_sim::units::player_rest::remove_ally(sim_world, &retained, player);
-                    }
-                    let options = crate::gamecpp::records::state_options_ptr(st);
-                    crate::gamecpp::records::edit_options_player(
-                        super::global_objects::opt_slot(options, i as u32 - 1),
-                        |r| r.mType = 4,
-                    );
-                } else {
-                    super::state::player_set(i, pl, sim_world);
-                }
-            }
+        if let Some(player) = ee_sim::ids::PlayerHandle::from_raw(pl) {
+            let staged = &mut sim_world.staged_roster;
+            staged.closed.push(player);
+            let retained: Vec<_> = staged.players.iter().flatten().map(|p| p.raw_u64()).collect();
+            ee_sim::units::player_rest::remove_ally(sim_world, &retained, player);
         }
+        let options = crate::gamecpp::records::state_options_ptr(st);
+        crate::gamecpp::records::edit_options_player(super::global_objects::opt_slot(options, i as u32 - 1), |r| {
+            r.mType = 4
+        });
     }
-    // only with the players read: a failed read left the list empty and the local index unset
-    if r == PF_OK && super::net::present() && crate::gamecpp::net::global().is_server() {
+    if super::net::present() && crate::gamecpp::net::global().is_server() {
         if players.len() > 1 {
             super::records::with_player_mut(players[1], |p| p.rts.mSlot = PS_SLOT_NONE, sim_world);
         }
-        if (local as u32 as usize) < players.len() {
-            super::records::with_player_mut(players[local as usize], |p| p.rts.mSlot = PS_SLOT_SERVER, sim_world);
+        if let Some(&local) = players.get(local as u32 as usize) {
+            super::records::with_player_mut(local, |p| p.rts.mSlot = PS_SLOT_SERVER, sim_world);
         }
     }
-    r
 }
 
 /// Reads `(mType, mMediaAction, mFileName)` tuples for all effects in a saved scenario file's `PS_TAG_SCENARIO`
@@ -1240,19 +1190,20 @@ mod tests {
 
         let session = ee_sim::World::new().shared.clone();
         let env = &session.environment;
-        let live = weather::new_manager(env.clone());
+        let live = weather::new_manager(env.clone(), sim_world);
         let before = Arc::strong_count(env);
         let borrowed = ObjectKind::Environment.borrowed(crate::sim_world::cell(), live);
-        let owned = ObjectKind::Environment.owned(crate::sim_world::cell(), weather::new_manager(env.clone()));
         {
             let mut world = ee_sim::World::new();
-            let chunks = SaveChunks(vec![persistent::new_seed(1), borrowed, owned], &mut world);
+            let manager = weather::new_manager(env.clone(), &mut world);
+            let owned = ObjectKind::Environment.owned(crate::sim_world::cell(), manager);
+            let chunks = SaveChunks(vec![SaveChunk::Seed(1), borrowed, owned], &mut world);
             let file = persistent::MemFile::new(32, 1);
             assert_eq!(file.handle().delete(), Ok(()));
             assert_ne!(write_chunks(&chunks.0, file.handle(), chunks.1), PF_OK);
         }
         assert_eq!(Arc::strong_count(env), before);
-        assert!(Arc::ptr_eq(&weather::owner(live).unwrap(), env));
+        assert!(Arc::ptr_eq(&weather::owner(live, sim_world).unwrap(), env));
         weather::delete_manager(crate::sim_world::cell(), live, sim_world);
     }
 

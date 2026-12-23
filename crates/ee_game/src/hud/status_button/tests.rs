@@ -235,8 +235,8 @@ impl<T: Numbered> ButtonHost for T {
     fn lock_cursor(&mut self, _: &mut World) {
         self.o(14);
     }
-    fn set_pointer(&mut self, pointer: i64, _: &mut World) {
-        self.a(15, pointer);
+    fn set_pointer(&mut self, pointer: PointerShape, _: &mut World) {
+        self.a(15, pointer as i64);
     }
     fn set_ui_state(&mut self, mode: MouseMode, _: &mut World) {
         self.a(16, crate::hud::main_form::golden::mode_state(mode));
