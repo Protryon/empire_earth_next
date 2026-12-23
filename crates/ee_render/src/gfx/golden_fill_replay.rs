@@ -18,7 +18,7 @@ use crate::gfx::effects::EeGfxColor;
 use crate::gfx::fill::{
     fill_object_fields, fill_unit_fields, EeGfxFillFrame, EeGfxFillObject, EeGfxFillUnit, FillHost,
 };
-use crate::gfx::rfil::EeGfxListUnit;
+use crate::gfx::render_lists::ListUnit;
 
 const GOLDEN: &str = include_str!("golden_fill.txt");
 
@@ -570,7 +570,7 @@ impl FillHost for Host<'_> {
         let id = self.unit_by_id(unit).id;
         self.f.group.contains(&id)
     }
-    fn parts(&mut self, _out: &mut EeGfxListUnit, unit: ee_sim::ids::UnitId) {
+    fn parts(&mut self, _out: &mut ListUnit, unit: ee_sim::ids::UnitId) {
         self.out.parts = Some(unit);
     }
     fn stats_name(&mut self, unit: ee_sim::ids::UnitId) -> Vec<u8> {
@@ -801,7 +801,7 @@ fn the_unit_and_object_fields_replay_the_cpp_bit_for_bit() {
                         b
                     });
                     let mut host = Host { g: &g, f, w: &w, out: Out::default() };
-                    let mut list_unit = EeGfxListUnit { head, health_bars: bars, ..EeGfxListUnit::default() };
+                    let mut list_unit = ListUnit { head, health_bars: bars, ..ListUnit::default() };
                     fill_unit_fields(sw, unit, &mut list_unit, &frame, &mut host);
                     let head = list_unit.head;
                     assert_eq!(head_words(&head), head_words(&want.head), "frame {k} unit entry {i}: {line:?}");
