@@ -266,16 +266,16 @@ fn pinned_window_size_respects_fullscreen_and_explicit_dimensions() {
     assert_eq!((s.settings.mWindowWidth, s.settings.mWindowHeight), (1024, 768));
 
     // Fullscreen ignores the windowed pin
-    assert_eq!(pinned_window_size(&s.settings, false), None);
+    s.settings.mFullScreen = true;
+    assert_eq!(pinned_window_size(&s.settings), None);
 
     // Windowed with both positive dimensions uses the exact pin
-    assert_eq!(pinned_window_size(&s.settings, true), Some((1024, 768)));
-    assert_eq!(window_client_size(&s.settings, Some((1920, 1080))), Some((1024, 768)));
+    s.settings.mFullScreen = false;
+    assert_eq!(pinned_window_size(&s.settings), Some((1024, 768)));
 
     // Missing or zero dimension falls back to auto (None)
     s.settings.mWindowHeight = 0;
-    assert_eq!(pinned_window_size(&s.settings, true), None);
-    assert_eq!(pinned_window_size(&EeAppSettingsFields::default(), true), None);
-    assert_eq!(window_client_size(&s.settings, Some((1920, 1080))), Some((1536, 864)));
-    assert_eq!(window_client_size(&s.settings, None), None);
+    assert_eq!(pinned_window_size(&s.settings), None);
+    let default_windowed = EeAppSettingsFields { mFullScreen: false, ..EeAppSettingsFields::default() };
+    assert_eq!(pinned_window_size(&default_windowed), None);
 }

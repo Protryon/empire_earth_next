@@ -1,0 +1,10 @@
+--- a/classic_lua/units.lua
++++ b/classic_lua/units.lua
+@@ -661,5 +661,6 @@
+     local lists = R.state(memory).lists
+     for _, r in ipairs({"gold","iron"}) do
+-        if (cost[r] or 0) > 0 and view.stock[r] < (target[r] or 0) and #lists[r] == 0 then
++        if (cost[r] or 0) > 0 and view.stock[r] < (target[r] or 0) and #lists[r] == 0
++                and 2 * view.stock[r] >= target[r] then
+             local free = 0
+             for _, u in ipairs(units) do

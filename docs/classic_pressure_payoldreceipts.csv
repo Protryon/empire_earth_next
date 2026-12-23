@@ -1,0 +1,4 @@
+seed,seat,policy,end_ms,changed_ms,first_ms,orders,units,follow_ms,class,tech,age,army,slow,draw,cost,income,old_citizens,old_deposits,old_views,old_empty,old_peak,old_army,new_citizens,new_deposits,new_views,new_empty,new_peak,new_army
+879,2,payline,7740032,,,0,,,,,,,,,,,,,,,,,,,,,,
+889,1,payline,9000017,6030716,6030260,3,inf04_short_sword:3,600000,inf04_short_sword,4023,3,0,gold,iron,30,166,16,7068,20,5,7,3,2,8541,20,2,7,5
+890,1,payline,9000017,,,0,,,,,,,,,,,,,,,,,,,,,,

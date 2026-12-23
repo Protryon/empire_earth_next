@@ -40,6 +40,10 @@ use about 105 of their 576 bytes. The fields lie in the nested records `rts`, `u
 reordering the fields inside one of them does not bring them together. Two trials of that kind showed no gain, but they
 were timed with one game at a time only.
 
+A third trial, on 2026-12-22, also made it slower: the fields of `complex` that most turns use, moved together onto 7
+lines. It took 2.7% ±0.9 more processor time with one game alone and 0.9% ±0.6 more with ten games at once (quick
+builds without LTO, not repeated in release). So don't reorder the fields inside one record again.
+
 The upper bound: the same trace (seed 2, at about 1200 s, 213 units) with every 4-byte word of the record moved, the
 words most units use first.
 
