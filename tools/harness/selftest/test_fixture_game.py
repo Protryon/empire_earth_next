@@ -1,11 +1,14 @@
 """Check the model-only fixture routes without a game or graphics device."""
 
+import os
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import MagicMock, Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import fixture_driver
 import fixture_game as fg
 import posix_game
 
@@ -28,6 +31,35 @@ def game(*states, verdict='iced-clicked'):
     g.command.return_value = 7
     g.verdict.return_value = verdict
     return g
+
+
+class GameExit(unittest.TestCase):
+    """A run whose game aborts fails, also when every step before it passed."""
+
+    def run_game(self, code, wait=True):
+        with tempfile.TemporaryDirectory() as out:
+            g = fixture_driver.Game(out, [sys.executable, '-I', '-c', code], dict(os.environ))
+            if wait:
+                g.proc.wait(30)
+            g.stop()
+            summary = dict(result='PASS')
+            fixture_driver.fail_on_exit(summary, [g])
+            return summary
+
+    def test_a_game_that_ends_with_an_error_fails_the_run(self):
+        for code in ('import sys; sys.exit(3)', 'import os; os.abort()'):
+            summary = self.run_game(code)
+            self.assertEqual(summary['result'], 'FAIL')
+            self.assertIn('ended by itself with exit code', summary['error'])
+
+    def test_a_clean_exit_and_a_game_the_driver_ends_pass(self):
+        self.assertEqual(self.run_game('pass'), dict(result='PASS'))
+        self.assertEqual(self.run_game('import time; time.sleep(60)', wait=False), dict(result='PASS'))
+
+    def test_an_earlier_error_is_kept(self):
+        summary = dict(result='FAIL', error='a step')
+        fixture_driver.fail_on_exit(summary, [Mock(ended=-6)])
+        self.assertTrue(summary['error'].startswith('a step; the game'))
 
 
 class WindowFocus(unittest.TestCase):
