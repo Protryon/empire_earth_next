@@ -1872,6 +1872,10 @@ pub enum FormationOrder {
 
 impl FormationOrder {
     pub(crate) fn apply_in(self, world: &mut World, player: PlayerHandle) {
+        // A type without a formation leaves the group in the one it has.
+        if matches!(self, Self::Network { kind, .. } if formations::Formation::new(kind).is_none()) {
+            return;
+        }
         GroupSetup::Order { player, order: self }.apply_in(world);
     }
 }
@@ -4489,6 +4493,20 @@ fn menu_and_network_formations_target_distinct_live_selections() {
     assert!(formations::formation_fields_in(&world, pending).mB5C);
     assert_eq!(formation_of_in(&world, slots.active.unwrap()), active);
     assert_eq!(formation_of_in(&world, saved.unwrap()), active);
+}
+
+#[test]
+fn an_order_without_a_formation_keeps_the_group_s() {
+    let mut world = World::new();
+    let player = world.register_unplaced_player(Box::new(crate::world::Player::new()));
+    let active = ResetGroups(player).apply_in(&mut world).active.unwrap();
+    FormationOrder::Network { kind: 5, b5c: true }.apply_in(&mut world, player);
+    let formation = formation_of_in(&world, active);
+    assert_eq!(formations::formation_fields_in(&world, formation).mType, 5);
+    for kind in [i32::MIN, -1, 8, i32::MAX] {
+        FormationOrder::Network { kind, b5c: false }.apply_in(&mut world, player);
+        assert_eq!(formation_of_in(&world, active), formation, "type {kind}");
+    }
 }
 
 #[test]
