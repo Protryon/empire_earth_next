@@ -95,7 +95,7 @@ fn the_first_trait_of_the_civilization_s_tags_replaces_a_unit_once() {
     let (mut world, player, _) = world();
     let mods = world.data().civilizations.clone();
     let asked = |world: &crate::World| -> Vec<_> {
-        wanted(&mods, world.player_by_handle(player).unwrap()).iter().map(|r| (r.old, r.new)).collect()
+        wanted(&mods, world.player_by_handle(player).unwrap(), None).iter().map(|r| (r.old, r.new)).collect()
     };
     assert_eq!(asked(&world), [(SWORD, GUARD)]);
     world.player_by_handle_mut(player).unwrap().civilization.mReplacedUnits.push(replaced());

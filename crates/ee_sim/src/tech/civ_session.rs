@@ -243,6 +243,8 @@ impl Application<'_> {
         if self.traits {
             if let Some(player) = self.player {
                 crate::tech::traits::apply(self.owner, player, true, sim_world);
+                let args = [sim_world.script_player(player)];
+                sim_world.announce(ee_data::mod_events::SimEvent::CivilizationApplied, &args);
             }
         }
     }

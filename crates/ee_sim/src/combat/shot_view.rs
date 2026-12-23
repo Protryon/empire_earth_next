@@ -499,6 +499,9 @@ impl Shot<'_> {
             sim_world,
         );
     }
+    pub(super) fn announce_hit(&self, sim_world: &mut crate::World) {
+        sim_world.announce_unit(ee_data::mod_events::SimEvent::ProjectileHit, self.unit, &[]);
+    }
     pub(super) fn start_action(&self, action: i32, sim_world: &mut crate::World) {
         cu_body::start_action(
             &mut cu_body::game::Game::for_owner(self.owner),

@@ -1,0 +1,3 @@
+seed,seat,policy,from_ms,through_ms,offers,no_alternative,refused,accepted,changed,first_ms,first_worker,first_target,followed_2m,returned_2m,wood_2m,reassigned_2m,hit_2m,lost_2m,followed_5m,returned_5m,wood_5m,reassigned_5m,hit_5m,lost_5m
+1323416794,2,control,0,7200014,0,0,0,0,0,,,,0,0,0,0,0,0,0,0,0,0,0,0
+1323416794,2,cutclear,0,7200014,0,0,0,0,0,,,,0,0,0,0,0,0,0,0,0,0,0,0

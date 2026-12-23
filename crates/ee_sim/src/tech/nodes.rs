@@ -24,6 +24,7 @@ use crate::tech::store;
 use crate::tech::tree::{
     self, EeTechEpochCounter, EeTechMakeObsolete, EeTechNode, EeTechTreeState, EeTechUnlockAction,
 };
+use ee_data::mod_events::{ScriptValue, SimEvent};
 
 /// `RTSTechTreeNodeData`'s plain members (ee/EEPlayer.h), copied from the tech tree file's record.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -448,6 +449,51 @@ fn available_view(s: &store::TechStore, t: Tree, node: EeTechNode, count: i32) -
         tree::epoch_is_available(&node)
     } else {
         tree::node_is_available(&node, &state(s, t, count))
+    }
+}
+
+impl crate::World {
+    /// Those of a technology's prerequisites that its player has researched.
+    #[cfg(not(test))]
+    pub(crate) fn researched_prerequisites(&self, tree: TechTreeId, node: TechNodeId) -> Vec<i32> {
+        let store = self.tech();
+        let listed = store.node_data(node).map_or([0; 4], |d| prerequisites(&d.fields));
+        let researched = |id: &i32| store.tree_get(tree, *id).is_some_and(|n| store.fields(n).mIsResearched);
+        listed.into_iter().filter(|&id| id != 0 && researched(&id)).collect()
+    }
+
+    /// Whether a player can research the technology now, by the rules or because a mod lifted its age.
+    pub fn tech_available(&self, node: TechNodeId) -> bool {
+        self.tech().is_available(node) || self.hears(SimEvent::AgeGate) && self.available_in_time(node)
+    }
+
+    fn available_in_time(&self, id: TechNodeId) -> bool {
+        let store = self.tech();
+        let Some(tree) = store.fields(id).mTree else { return false };
+        let node = view(store, id);
+        let state = state(store, Tree(tree), store.epoch_count());
+        let reached = EeTechNode { available: true, epoch: node.epoch.min(state.current_epoch), ..node };
+        tree::node_is_available(&reached, &state) && self.age_lifted(id)
+    }
+
+    /// Whether the age is all that keeps the technology and the mods say that it does not. An epoch's own is never
+    /// lifted.
+    fn age_lifted(&self, id: TechNodeId) -> bool {
+        if !self.hears(SimEvent::AgeGate) {
+            return false;
+        }
+        let store = self.tech();
+        let Some(tree) = store.node(id).and_then(|node| node.fields.mTree) else { return false };
+        let (node, tree) = (view(store, id), store.tree_fields(tree));
+        let listed = tree::PREREQUISITE_BITS.iter().fold(0, |all, bit| all | bit);
+        if tree::is_epoch_id(node.id, store.epoch_count())
+            || node.epoch <= tree.mCurrentEpoch
+            || node.prerequisite_flags & listed != listed
+        {
+            return false;
+        }
+        let args = [tree.mPlayerIndex, node.id].map(|n| ScriptValue::Whole(n.into()));
+        !self.inquire_yes(SimEvent::AgeGate, &args, true)
     }
 }
 
@@ -1021,6 +1067,7 @@ pub(super) fn apply_research<H: TechHost + ?Sized>(
         Node(i32),
         Epoch(i32, Vec<TechNodeId>),
     }
+    let lifted = sim_world.age_lifted(target_node);
     let research = h.commit_node(
         |s| {
             let epoch = target.epoch_id(s, target_node);
@@ -1028,7 +1075,8 @@ pub(super) fn apply_research<H: TechHost + ?Sized>(
                 trace.begin(s, t, target_node, epoch);
             }
             let Some(id) = epoch else {
-                let node = view(s, target_node);
+                let mut node = view(s, target_node);
+                node.available |= lifted;
                 let decision = tree::research_node(&node);
                 if !decision.research {
                     let fields = s.fields_mut(target_node);
@@ -2333,6 +2381,8 @@ impl TechHost for TreeWalk<'_> {
     fn show_epoch(&mut self, epoch: i32, sim_world: &mut crate::World) {
         if let Some(player) = crate::tech::tree_objects::attached_player_in(sim_world, self.t.0) {
             crate::tech::traits::show_epoch(self.owner, player, epoch, sim_world);
+            let args = [sim_world.script_player(player), ScriptValue::Whole(epoch.into())];
+            sim_world.announce(SimEvent::EpochAdvanced, &args);
         }
     }
     fn refresh(&mut self, change: TechRefresh, sim_world: &mut crate::World) {
@@ -2386,6 +2436,13 @@ impl TechHost for TreeWalk<'_> {
                 Pause::Outputs => self.owner.flush_outputs_in(sim_world),
                 #[cfg(not(test))]
                 Pause::Enter(event) => completed = Some(event.enter(self.owner, sim_world)),
+            }
+        }
+        #[cfg(not(test))]
+        if sim_world.hears(SimEvent::ResearchCompleted) {
+            if let Some(player) = crate::tech::tree_objects::attached_player_in(sim_world, self.t.0) {
+                let args = [sim_world.script_player(player), ScriptValue::Whole(id.into())];
+                sim_world.announce(SimEvent::ResearchCompleted, &args);
             }
         }
     }
@@ -2571,7 +2628,6 @@ impl TreeWalk<'_> {
     pub fn set_obsolete(mut self, node: TechNodeId, value: bool, sim_world: &mut crate::World) {
         node_set_obsolete(&mut self, node, value, false, sim_world);
     }
-    #[cfg(test)]
     pub(crate) fn make_available(mut self, node: TechNodeId, sim_world: &mut crate::World) {
         node_make_available(&mut self, node, sim_world);
     }

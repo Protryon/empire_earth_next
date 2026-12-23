@@ -801,12 +801,14 @@ fn start_teams(owner: &crate::sim_world::WorldCell, teams: ee_sim::app::teams::T
 /// EEWorld::StartGame: the world set up from a game state (map, players, teams, local player, camera, sight,
 /// minimap, calamities, music, media), the load progress reported; in multiplayer the local player found by name.
 pub(crate) fn start_game(
-    owner: &crate::sim_world::WorldCell,
+    owner: &'static crate::sim_world::WorldCell,
     state: super::state::StagedGame,
     launch: super::state::Launch,
     sim_world: &mut ee_sim::World,
 ) {
     let (w, st) = (super::records::world_handle(&sim_world.shared), state.address());
+    let _simulating = crate::mods::running::Simulating::begin();
+    crate::mods::running::install(owner, sim_world);
     let mut local: u32 = 0;
     let loaded = crate::gamecpp::records::state_record(st).mIsLoadedGame;
     let mut moved = false;
@@ -1249,6 +1251,7 @@ fn world_create_players(owner: &crate::sim_world::WorldCell, w: P, st: P, sim_wo
         super::player_alloc::delete(owner, super::state::loaded(i as usize), sim_world);
         i += 1;
     }
+    sim_world.announce(ee_data::mod_events::SimEvent::PlayersCreated, &[]);
 }
 
 /// EEWorld::LoadMedia: the shared command confirmation effects and button sounds, once per game.

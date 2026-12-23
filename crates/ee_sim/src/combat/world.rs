@@ -7,6 +7,7 @@ use crate::combat::ceil;
 #[cfg(test)]
 use crate::ids::PlayerHandle;
 use crate::ids::{AreaHandle, UnitClassHandle, UnitHandle};
+use ee_data::mod_events::SimEvent;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AttackPath {
@@ -1248,6 +1249,10 @@ fn fire_shot<H: ShotHost>(h: &mut H, unit: Option<UnitHandle>, tags: Option<u32>
         done = true;
     } else {
         h.apply_hit(unit, target, HitKind::Direct, sim_world);
+    }
+    if sim_world.hears(SimEvent::ShotFired) {
+        let target = sim_world.script_unit(target);
+        sim_world.announce_unit(SimEvent::ShotFired, unit, &[target]);
     }
     let flash = (count != 0 && class.muzzle_flash).then_some(ShotEvent::Muzzle);
     let trail = (count != 0 && class.shot_effect && !done).then_some(ShotEvent::Trail { target, point });
