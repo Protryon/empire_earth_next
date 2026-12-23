@@ -122,6 +122,8 @@ pub struct World {
     ai_units_states: Arena<UnitsStateId, UnitsState>,
     /// Immutable inputs for this session. Replace only through [`World::install_data`].
     pub(crate) data: std::sync::Arc<ee_data::tables::SimulationData>,
+    /// The running mods' handlers and what they keep in this game.
+    pub mods: crate::mods::ModState,
     /// The graphic table every tick reads. Replace only through [`World::install_graphics`].
     graphics: std::sync::Arc<GraphicTable>,
     /// Game options for an installed match without published records.
@@ -307,6 +309,7 @@ impl World {
             std::sync::Arc::new(crate::ai::Session::with_outputs(shared.recording.clone(), shared.log.clone()));
         Self {
             unit_classes: Default::default(),
+            mods: Default::default(),
             executing_local_selection: false,
             outputs: Vec::new(),
             minimap: Default::default(),
@@ -466,6 +469,7 @@ impl World {
         {
             self.ai_schedule = crate::ai::next_game::schedule::Schedule::new();
         }
+        self.mods.clear();
         self.standalone_options = None;
         self.standalone_variant = 0;
         self.native_restore = false;

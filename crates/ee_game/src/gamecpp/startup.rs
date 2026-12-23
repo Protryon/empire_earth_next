@@ -1190,7 +1190,7 @@ fn load_database(
     // Complete all gameplay inputs before premade civilizations and units.
     publish_data(sim_world);
     load_table(k, |f, sim_world| load_civ_table(f, CivFile::Premade, sim_world), 1138, sim_world);
-    if !crate::mods::active().civilizations.is_empty() {
+    if crate::mods::active().needs_premades() {
         // (again, with the premade civilizations' files)
         publish_data(sim_world);
     }

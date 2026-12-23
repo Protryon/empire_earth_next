@@ -115,7 +115,7 @@ Each stage is useful alone. Stop after any of them.
 | 2b (done) | Stage 1 in the game; a hash of the merged data in the join check; the mod list in saves | Extended Ages | Gates pass with no mods; EE-SIM is reproducible with the mod; a LAN join with other mods is refused (still to be played; the sum is tested) |
 | 3 (done) | Media overlay and import: glTF and PNG, and the original forms | Extra Animals | The new animals appear in the editor and behave |
 | 4 (done) | Tags, traits, upgrade lines, added civilizations | Civilization Units | Units are replaced, also after save and load |
-| 5 | The 31 simulation events and `ee.properties` | Script mods | The same seed gives the same trace on Windows, Linux and macOS |
+| 5 (done) | The 31 simulation events and `ee.properties` | Script mods | The same seed gives the same trace on Windows, Linux and macOS |
 | 6 | The Mods screen in iced, mod settings | - | Parity rules do not apply: it is a new screen |
 | 7 | *The Art of Conquest* as a mod that is on by default (5.2) | - | The base tables with the mod equal today's `data/db` |
 

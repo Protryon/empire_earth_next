@@ -3,6 +3,7 @@
 use super::*;
 use crate::ids::PlayerHandle;
 use crate::tech::pricing::PreparedCost;
+use ee_data::mod_events::{ScriptValue, SimEvent};
 
 #[derive(Clone, Copy)]
 pub struct Price {
@@ -13,6 +14,24 @@ pub struct Price {
 /// Raw prices do not open an economy capture scope. A caller combining
 /// admission and payment keeps both operations on its current ledger.
 impl Price {
+    /// The player, the technology and the producing unit type, as the mods have them.
+    fn for_mods(self, world: &crate::World, player: Option<PlayerHandle>) -> [ScriptValue; 3] {
+        let data = crate::ids::TechNodeId::from_raw(self.node).and_then(|node| world.tech().node_data(node));
+        let technology = data.map_or(0, |data| data.fields.mID);
+        let whole = |n: i32| ScriptValue::Whole(n.into());
+        [world.script_player(player), whole(technology), whole(self.unit_class)]
+    }
+
+    /// Whether a mod took the payment over: then nothing is taken.
+    pub(super) fn paid_by_mod(self, world: &mut crate::World, player: Option<PlayerHandle>, fraction: f32) -> bool {
+        if !world.hears(SimEvent::Payment) {
+            return false;
+        }
+        let [player, technology, class] = self.for_mods(world, player);
+        let args = [player, technology, class, ScriptValue::Number(fraction.into())];
+        world.ask_mods(SimEvent::Payment, &args, ScriptValue::YesNo(true)) == ScriptValue::YesNo(false)
+    }
+
     fn check(self, world: &crate::World, player: Option<PlayerHandle>, count: i32, check: Afford) -> bool {
         self.node != 0 && PriceCheck { price: self, check, count }.read(world, player)
     }
@@ -86,6 +105,10 @@ pub(super) trait Funds {
     fn metallurgy(&mut self) -> bool;
     fn node_info(&mut self) -> Node;
     fn stats_last(&self, series: usize) -> u32;
+    /// The mods' word on whether the player can pay.
+    fn after_mods(&self, _check: Afford, _count: i32, affordable: bool) -> bool {
+        affordable
+    }
     /// `ScaleCost((long)(GetCost(r) * scale + 0.0001f)) * count`
     fn scaled_cost(&mut self, resource: i32, scale: f32, count: i32) -> i32 {
         let cost = self.cost(resource) as f32 * scale + 0.0001;
@@ -107,7 +130,7 @@ pub(super) trait Funds {
             }
             i += 1;
         }
-        result
+        self.after_mods(Afford::Scaled(scale), count, result)
     }
 
     /// `CanAffordSingleResource`: the node's cost resource alone (or any one of the five, or iron and gold together
@@ -116,7 +139,7 @@ pub(super) trait Funds {
         let n = self.node_info();
         let mut result = false;
         if n.cost_resource == 0 || n.required_value == 0 {
-            return false;
+            return self.after_mods(Afford::Single, count, false);
         }
         if n.cost_resource != 1 && {
             let have = self.cap(n.cost_resource);
@@ -148,7 +171,7 @@ pub(super) trait Funds {
                 result = false;
             }
         }
-        result
+        self.after_mods(Afford::Single, count, result)
     }
 }
 
@@ -290,7 +313,7 @@ impl<W: std::borrow::Borrow<crate::World>> Funds for Account<W> {
             let id = crate::ids::TechNodeId::from_raw(self.price.node).expect("live node");
             PreparedCost::in_world(self.world.borrow(), id, self.price.unit_class)
         });
-        price.resource(resource, 1.)
+        price.resource(self.world.borrow(), resource, 1.)
     }
     fn scale_cost(&mut self, cost: i32) -> i32 {
         self.player().computer.as_deref().map_or(cost, |cp| cp.fields.scale_cost(cost))
@@ -311,6 +334,20 @@ impl<W: std::borrow::Borrow<crate::World>> Funds for Account<W> {
     }
     fn stats_last(&self, series: usize) -> u32 {
         self.player().stats_store.last(series)
+    }
+    fn after_mods(&self, check: Afford, count: i32, affordable: bool) -> bool {
+        let world = self.world.borrow();
+        if !world.hears(SimEvent::CanAfford) {
+            return affordable;
+        }
+        let (scale, single) = match check {
+            Afford::Scaled(scale) => (scale, false),
+            _ => (1., true),
+        };
+        let [player, technology, class] = self.price.for_mods(world, self.player);
+        let (scale, count) = (ScriptValue::Number(scale.into()), ScriptValue::Whole(count.into()));
+        let args = [player, technology, class, scale, count, ScriptValue::YesNo(single)];
+        world.inquire_yes(SimEvent::CanAfford, &args, affordable)
     }
 }
 

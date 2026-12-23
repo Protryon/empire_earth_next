@@ -15,7 +15,7 @@ use ee_data::node::{Bytes, Kind, Node};
 use ee_data::spec::{table, Container, Field, Ref, Table, Type};
 use ee_data::text::{is_id, quote_text};
 use std::collections::{BTreeMap, BTreeSet};
-use std::rc::Rc;
+use std::sync::Arc;
 
 const EPOCHS: &str = "epochs";
 const MUSIC: &str = "dbmusic";
@@ -584,14 +584,14 @@ pub fn emit(db: &mut Database) -> Result<Texts, String> {
 }
 
 /// The game's texts with the written ones in their place.
-pub fn merged(source: &Source, texts: Rc<Texts>) -> Source {
+pub fn merged(source: &Source, texts: Arc<Texts>) -> Source {
     let source = source.clone();
-    Rc::new(move |name| texts.get(name).cloned().or_else(|| source(name)))
+    Arc::new(move |name| texts.get(name).cloned().or_else(|| source(name)))
 }
 
 /// Compiles the written tables and compares them with the rows the scripts left. A difference is a fault of `emit`'s
 /// or a row the text cannot say.
-pub fn verify(db: &Database, source: &Source, texts: &Rc<Texts>) -> Result<(), String> {
+pub fn verify(db: &Database, source: &Source, texts: &Arc<Texts>) -> Result<(), String> {
     let mut content = Content::new(reader(&merged(source, texts.clone())));
     let compiled = texts.keys().map(|n| if *n == EPOCHS { TECH_TREE } else { n }).collect::<BTreeSet<_>>();
     for name in compiled {
@@ -641,7 +641,9 @@ mod tests {
 
     fn game_data() -> Source {
         let db = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/db");
-        Rc::new(move |name| ["yaml", "csv"].iter().find_map(|ext| std::fs::read(db.join(format!("{name}.{ext}"))).ok()))
+        Arc::new(move |name| {
+            ["yaml", "csv"].iter().find_map(|ext| std::fs::read(db.join(format!("{name}.{ext}"))).ok())
+        })
     }
 
     /// The whole of the game's data goes through the writer and comes back as the same bytes.
@@ -653,7 +655,7 @@ mod tests {
             db.open(spec.name).unwrap().changed = true;
         }
         let before: BTreeMap<_, _> = db.tables.iter().map(|(name, t)| (*name, t.save())).collect();
-        let texts = Rc::new(emit(&mut db).unwrap());
+        let texts = Arc::new(emit(&mut db).unwrap());
         assert_eq!(texts.len(), before.len() + 1, "every table and epochs.yaml");
         verify(&db, &source, &texts).unwrap();
         let mut content = Content::new(reader(&source));
