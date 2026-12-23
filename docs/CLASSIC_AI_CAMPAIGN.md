@@ -1,5 +1,15 @@
 # Classic AI campaign
 
+## Guards at striking distance
+
+The [guard targeting experiment](CLASSIC_GUARD_TARGETS.md) increased
+damage by the first seven affected soldiers in fresh games from
+210 to 508. Their towns lost six more citizens in the first ten
+minutes. One apparent rescue at minute 150 was a loss at minute
+172. In four extensions military exchange improved by 13,540,
+but the players lost 73 more citizens and deposited 62,951 less.
+Keep existing guard targeting.
+
 ## Choosing a worker close to a vacant farm
 
 The [nearest idle worker](CLASSIC_JOB_DISTANCE.md) got the

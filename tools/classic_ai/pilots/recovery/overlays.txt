@@ -787,3 +787,11 @@ shiftsite walkwatch +
 shiftfarm walkwatch +
 stayfield shiftfarm +
 staylocal shiftfarm +
+nearwatch aimwatch +
+guardnear nearwatch +
+nearspear guardnear +
+liveseenwatch nearwatch +
+nearlive liveseenwatch +
+nearwalk nearlive +
+nearciv nearlive +
+postguard nearciv +
