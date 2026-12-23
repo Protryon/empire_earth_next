@@ -4,6 +4,7 @@
 //! It is decisions over host calls ([`MessageHost`]): the forms, the graphics thread, the locks and the thread object
 //! are asked in the original's order, as often as the original asked them. The live host is in `ui_message_calls.rs`.
 
+use crate::iced_ui::ScreenId;
 use crate::menu::chat_log::ChatLogEntry;
 use crate::menu::dialog::request::Answer;
 use crate::ui_runtime::game_event::UiEvent;
@@ -57,11 +58,11 @@ pub(crate) trait MessageHost {
     fn has_editor_form(&mut self) -> bool;
     fn main_form_visible(&mut self) -> bool;
     /// The top screen of all is the form `id`'s.
-    fn current_form_is(&mut self, id: u32) -> bool;
+    fn current_form_is(&mut self, screen: ScreenId) -> bool;
     /// The screen of the form `id` is drawn.
-    fn screen_visible(&mut self, id: u32) -> bool;
-    fn swap_screen(&mut self, id: u32, world: &mut World);
-    fn push_screen(&mut self, id: u32, world: &mut World);
+    fn screen_visible(&mut self, screen: ScreenId) -> bool;
+    fn swap_screen(&mut self, screen: ScreenId, world: &mut World);
+    fn push_screen(&mut self, screen: ScreenId, world: &mut World);
     /// The screen stack's oldest queued request run.
     fn run_screen_request(&mut self, world: &mut World);
     fn swap_form(&mut self, form: Option<FormKey>, world: &mut World);
@@ -77,7 +78,7 @@ pub(crate) trait MessageHost {
     /// `gGameScreenActive = true` (under the write lock).
     fn activate_game_screen(&mut self, world: &mut World);
     /// The status bar `bar` of the form `id`'s screen.
-    fn set_bar(&mut self, id: u32, bar: u32, value: i32);
+    fn set_bar(&mut self, screen: ScreenId, bar: u32, value: i32);
     /// The string `text` on the loading screen while it is the current one.
     fn show_loading_text(&mut self, text: i32);
     fn select_editor_tab(&mut self, tab: u8, page: i32, world: &mut World);
@@ -129,10 +130,6 @@ pub(crate) trait MessageHost {
 }
 
 // the forms by id (`ee/EEUIManager.h`)
-const FORM_SINGLE_PLAYER_LOAD: u32 = 13;
-const FORM_SCENARIO_INTRO: u32 = 19;
-const FORM_SPLASH: u32 = 23;
-const FORM_LOBBY: u32 = 26;
 /// The splash form's load status bar (`kSplashLoadStatus`), and the bar of the first loading player.
 const SPLASH_LOAD_STATUS: u32 = 2;
 const SPLASH_PLAYER_STATUS: i32 = 0x14;
@@ -174,8 +171,8 @@ fn paused_ui_read<H: MessageHost>(h: &mut H, run: impl FnOnce(&mut H)) {
 /// The bar of the loading player `player` set to `value` when the splash form is visible.
 fn splash_status(h: &mut impl MessageHost, player: i32, value: i32) {
     locked(h, &[UiLock::Frame], |h| {
-        if h.screen_visible(FORM_SPLASH) {
-            h.set_bar(FORM_SPLASH, player.wrapping_add(SPLASH_PLAYER_STATUS) as u32, value);
+        if h.screen_visible(ScreenId::Splash) {
+            h.set_bar(ScreenId::Splash, player.wrapping_add(SPLASH_PLAYER_STATUS) as u32, value);
         }
     });
 }
@@ -190,13 +187,13 @@ pub(crate) fn handle_signal(h: &mut impl MessageHost, signal: UiSignal, world: &
         UiSignal::StartLoading => {
             h.pause_graphics();
             h.resize_to_game(world);
-            let swap = h.current_form_is(FORM_LOBBY)
-                || h.current_form_is(FORM_SINGLE_PLAYER_LOAD)
-                || h.current_form_is(FORM_SCENARIO_INTRO);
+            let swap = h.current_form_is(ScreenId::RandomMap)
+                || h.current_form_is(ScreenId::LoadSave)
+                || h.current_form_is(ScreenId::ScenarioIntro);
             if swap {
-                h.swap_screen(FORM_SPLASH, world);
+                h.swap_screen(ScreenId::Splash, world);
             } else {
-                h.push_screen(FORM_SPLASH, world);
+                h.push_screen(ScreenId::Splash, world);
             }
             locked(h, &[UiLock::WorldWrite], |h| h.activate_game_screen(world));
             h.post_load();
@@ -227,8 +224,8 @@ pub(crate) fn handle_signal(h: &mut impl MessageHost, signal: UiSignal, world: &
         }
         UiSignal::LoadingText(text) => h.show_loading_text(text),
         UiSignal::LoadPercent(percent) => locked(h, &[UiLock::Frame], |h| {
-            if h.has_manager() && h.current_form_is(FORM_SPLASH) {
-                h.set_bar(FORM_SPLASH, SPLASH_LOAD_STATUS, percent as i32);
+            if h.has_manager() && h.current_form_is(ScreenId::Splash) {
+                h.set_bar(ScreenId::Splash, SPLASH_LOAD_STATUS, percent as i32);
             }
         }),
         UiSignal::SaveAndTest => h.save_and_test_scenario(world),

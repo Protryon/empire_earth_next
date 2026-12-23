@@ -119,6 +119,10 @@ pub trait OrderHost: SelectHost {
     /// Its complex unit's place on the ground.
     fn location(&mut self, unit: UnitHandle, world: &World) -> [f32; 2];
     fn can_gather(&mut self, worker: UnitHandle, target: UnitHandle, world: &World) -> bool;
+    /// Whether the mods let the player's workers gather from it.
+    fn may_gather(&mut self, _target: UnitHandle, _world: &World) -> bool {
+        true
+    }
     fn can_heal(&mut self, healer: Option<UnitHandle>, patient: Option<UnitHandle>, world: &World) -> bool;
     /// The id of the farm's drop site when it has exactly one.
     fn only_drop_site(&mut self, farm: Option<UnitHandle>, world: &World) -> Option<u32>;
@@ -418,12 +422,12 @@ pub(super) fn remembered(tile: TileKey, world: &World) -> Vec<DoppelgangerId> {
 /// Who remembers it. Fog orders match the viewer: the remembered fish itself belongs to Gaia.
 pub(super) fn remembered_by(tile: TileKey, index: usize, world: &World) -> Option<PlayerHandle> {
     let image = world.doppelganger(remembered(tile, world)[index])?;
-    PlayerHandle::from_raw(image.base.mPlayer.raw())
+    image.base.mPlayer.live()
 }
 
 pub(super) fn remembered_unit(tile: TileKey, index: usize, world: &World) -> Option<UnitHandle> {
     let image = world.doppelganger(remembered(tile, world)[index])?;
-    UnitHandle::from_raw(image.base.mUnit.raw())
+    image.base.mUnit.live()
 }
 
 /// The centre of a selection's bounds, in the record's order: bottom, left, right, top.
@@ -591,7 +595,7 @@ mod tests {
 
     #[test]
     fn fog_target_identifies_each_viewer_of_the_same_resource() {
-        use ee_sim::units::player_objects::{HumanPlayerHandle, UnitPtrHandle};
+        use ee_sim::units::obj_fields::ImageLink;
 
         let mut world = World::new();
         let mut map = Box::new(ee_sim::world::Map::new(1.0));
@@ -601,8 +605,8 @@ mod tests {
         let tile = map.tile_by_array_index_mut(index as usize).unwrap();
         for viewer in [11, 22] {
             let mut image = ee_sim::units::obj_fields::DoppelgangerObj::default();
-            image.base.mPlayer = HumanPlayerHandle::from_raw(viewer);
-            image.base.mUnit = UnitPtrHandle::from_raw(33);
+            image.base.mPlayer = ImageLink::to(PlayerHandle::from_raw(viewer));
+            image.base.mUnit = ImageLink::to(UnitHandle::from_raw(33));
             tile.add_doppelganger(world.register_doppelganger(image));
         }
         world.install_map(map);

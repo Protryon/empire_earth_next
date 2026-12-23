@@ -312,9 +312,7 @@ pub(crate) fn project_weather(change: ee_sim::world::environment::WeatherProject
 fn clear_storms(world: &dyn GameWorld, manager: EnvironmentHandle, sim_world: &mut ee_sim::World) {
     let removed = sim_world.storms.clear_storms(manager);
     for (_, mut state) in removed.into_iter().rev() {
-        if state.request != 0 {
-            state.cancel(world, sim_world);
-        }
+        state.cancel(world, sim_world);
         release(state, sim_world);
     }
 }
@@ -343,7 +341,7 @@ mod tests {
         let io = Pf(file.handle());
         save_storms(&mut io.f(), std::iter::once(StormRecord { state: state.clone(), effect: 27 })).unwrap();
         let archive = fallback(27, &state);
-        super::super::cpp_file_rewind(file.handle());
+        let _ = file.handle().set_position(0, 0, false);
         let saved = load_storms(&mut io.f()).unwrap().next().unwrap();
         let cell = crate::sim_world::WorldCell::isolated();
         let world: &dyn GameWorld = &cell;
@@ -378,7 +376,7 @@ mod tests {
         let file = super::super::persistent::MemFile::new(512, 1);
         let io = Pf(file.handle());
         assert_eq!(world.update(|sim_world| save(world, live, io, sim_world)), 0);
-        super::super::cpp_file_rewind(file.handle());
+        let _ = file.handle().set_position(0, 0, false);
         assert_eq!(world.update(|sim_world| load(world, staged, io, sim_world)), 0);
         let key = world.inspect(|w| w.storms.storm_handles(staged))[0];
         assert_eq!(world.inspect(|w| w.storms.storm_state(staged, key)).unwrap().route.goal, [2, 1]);
@@ -406,7 +404,7 @@ mod tests {
             assert_eq!(data.write_ulong(0), 0);
         }
         assert_eq!(data.write_ulong(0x1234), 0);
-        super::super::cpp_file_rewind(file.handle());
+        let _ = file.handle().set_position(0, 0, false);
         assert_ne!(world.update(|sim_world| load(world, manager, data, sim_world)), 0);
         let staged = world.inspect(|w| w.storms.storm_handles(manager));
         assert_eq!(staged.len(), 1);

@@ -1,11 +1,11 @@
 //! Complex doppelganger models and the pre-0.201 foundation fix.
 
-use crate::ids::{PlayerHandle, UnitHandle};
+use crate::ids::{DoppelgangerId, PlayerHandle, UnitHandle};
 use crate::units::dm_dop::SavedImage;
 #[cfg(test)]
 use crate::units::dop_records::RecordEdit;
 use crate::units::dop_records::RecordUpdate;
-use crate::units::obj_fields::{doppelganger_id, EeUnitsComplexDopFields};
+use crate::units::obj_fields::{EeUnitsComplexDopFields, ImageLink};
 use crate::world::restore::Restorable;
 use crate::world::unit_class_fields::GraphicObjectHandle;
 
@@ -18,38 +18,40 @@ impl EeUnitsComplexDopFields {
 /// A retain only increments the holder count. Resolve both saved links and
 /// the tile together.
 struct RestoreImage;
-impl RecordUpdate<u64> for RestoreImage {
+impl RecordUpdate<DoppelgangerId> for RestoreImage {
     type Output = (Option<GraphicObjectHandle>, super::dm_dop::RestoredImage);
-    fn apply(self, world: &mut crate::World, d: u64) -> Self::Output {
+    fn apply(self, world: &mut crate::World, d: DoppelgangerId) -> Self::Output {
         use super::dm_body::Records;
         let saved = TakeImage.apply(world, d);
         let unit = super::player_units::UnitQuery::WorldId(saved.unit).resolve(world);
         bind_source(world, d, unit);
         let player = world.player_at(i64::from(saved.player));
-        let (linked, image) = bind_viewer(world, d, PlayerHandle::from_u64(player));
+        let (linked, image) = bind_viewer(world, d, player);
         let model = saved.model.map(|index| GraphicObjectHandle::from_media_index(world.data(), index));
         (model, super::dm_dop::RestoredImage { linked, complex: image.complex })
     }
 }
 
-fn bind_source(world: &mut crate::World, d: u64, unit: Option<UnitHandle>) {
-    super::dm_dop::Links { unit: Some(UnitHandle::opt_u64(unit)), ..Default::default() }.apply(world, d);
+fn bind_source(world: &mut crate::World, d: DoppelgangerId, unit: Option<UnitHandle>) {
+    super::dm_dop::Links { unit: Some(ImageLink::to(unit)), ..Default::default() }.apply(world, d);
     if unit.is_some() {
         let _ = super::step::UnitStep::for_tick(world, unit).retain();
     }
 }
 
-fn bind_viewer(world: &mut crate::World, d: u64, player: Option<PlayerHandle>) -> (bool, super::dm_body::Image) {
+fn bind_viewer(
+    world: &mut crate::World,
+    d: DoppelgangerId,
+    player: Option<PlayerHandle>,
+) -> (bool, super::dm_body::Image) {
     use super::dm_body::Records;
-    super::dm_dop::Links { player: Some(PlayerHandle::opt_u64(player)), ..Default::default() }.apply(world, d);
+    super::dm_dop::Links { player: Some(ImageLink::to(player)), ..Default::default() }.apply(world, d);
     let image = world.image(d);
-    let linked = image.unit != 0 && player.is_some();
-    if linked && !image.complex && image.tile != 0 {
-        if let (Some(id), Some(map)) = (super::obj_fields::doppelganger_id(d), world.map_mut()) {
-            if let Some(tile) =
-                map.array_index_of_handle(image.tile).and_then(|i| map.tile_by_array_index_mut(i as usize))
-            {
-                tile.add_doppelganger(id);
+    let linked = image.unit.is_some() && player.is_some();
+    if let Some(tile) = image.tile.filter(|_| linked && !image.complex) {
+        if let Some(map) = world.map_mut() {
+            if let Some(tile) = map.array_index_of_handle(tile).and_then(|i| map.tile_by_array_index_mut(i as usize)) {
+                tile.add_doppelganger(d);
             }
         }
     }
@@ -65,10 +67,10 @@ pub(super) fn install_native(
     source: crate::ids::SavedUnitId,
     viewer: crate::ids::PlayerId,
     appearance: Option<EeUnitsComplexDopFields>,
-) -> Result<Option<crate::ids::DoppelgangerId>, &'static str> {
+) -> Result<Option<DoppelgangerId>, &'static str> {
     use super::dop_records::{ImageEdit, NewImage};
     let map = world.map().ok_or("missing native image map")?;
-    let anchor = map.tile_by_array_index(tile as usize).ok_or("missing native image tile")?.as_handle();
+    let anchor = map.tile_by_array_index(tile as usize).ok_or("missing native image tile")?.key();
     let player = world.player(viewer).ok_or("missing native image viewer")?.handle();
     let Some(record) = world.units().get_by_saved(source) else { return Ok(None) };
     let unit = record.key();
@@ -90,21 +92,21 @@ pub(super) fn install_native(
             .apply(world, d)
             .ok_or("missing native image")?;
     }
-    Ok(doppelganger_id(d))
+    Ok(Some(d))
 }
 
 /// Read both serialized links while clearing the saved model index. A failed
 /// repair must never unload an integer index as if it were a live model.
 struct TakeImage;
-impl RecordUpdate<u64> for TakeImage {
+impl RecordUpdate<DoppelgangerId> for TakeImage {
     type Output = SavedImage;
-    fn apply(self, world: &mut crate::World, target: u64) -> SavedImage {
-        let Some(d) = doppelganger_id(target).and_then(|id| world.doppelganger_mut(id)) else {
+    fn apply(self, world: &mut crate::World, id: DoppelgangerId) -> SavedImage {
+        let Some(d) = world.doppelganger_mut(id) else {
             return SavedImage::default();
         };
         SavedImage {
-            unit: d.base.mUnit.raw() as u32,
-            player: d.base.mPlayer.raw() as i32,
+            unit: d.base.mUnit.saved(),
+            player: d.base.mPlayer.saved() as i32,
             model: d
                 .base
                 .mIsComplex
@@ -118,18 +120,18 @@ struct PlaceModel {
     last: u32,
 }
 
-impl RecordUpdate<u64> for PlaceModel {
+impl RecordUpdate<DoppelgangerId> for PlaceModel {
     type Output = Option<(bool, i32, i32)>;
-    fn apply(self, world: &mut crate::World, target: u64) -> Self::Output {
-        let d = world.doppelganger_mut(doppelganger_id(target)?)?;
+    fn apply(self, world: &mut crate::World, id: DoppelgangerId) -> Self::Output {
+        let d = world.doppelganger_mut(id)?;
         d.complex.mModel = self.model;
         d.complex.mFrame = d.complex.mFrame.min(self.last);
         let (x, y) = (d.complex.mTileX, d.complex.mTileY);
-        let unit = d.base.mUnit.raw() as u64;
+        let unit = d.base.mUnit.live();
         let airport = crate::units::rec::unit_in(world, unit)
             .and_then(|u| world.class(u.unit.mUnitClass?))
             .is_some_and(|c| c.fields.mUnitType == crate::unit_ids::EEUnitTypeID::kUnitTypeAirport as u32);
-        super::dm_body::Footprint::placed(x, y, airport).apply(world, target);
+        super::dm_body::Footprint::placed(x, y, airport).apply(world, id);
         Some((airport, x, y))
     }
 }
@@ -138,7 +140,7 @@ impl RecordUpdate<u64> for PlaceModel {
 /// reloaded. The caller supplies the actual frame count or a load failure.
 #[must_use]
 pub struct ModelRepair {
-    dop: u64,
+    dop: DoppelgangerId,
     model: GraphicObjectHandle,
 }
 
@@ -172,7 +174,7 @@ pub struct RepairWalk {
 
 #[must_use]
 pub struct ImageRepair {
-    dop: u64,
+    dop: DoppelgangerId,
     bound: Option<(Option<GraphicObjectHandle>, super::dm_dop::RestoredImage)>,
 }
 
@@ -196,9 +198,8 @@ impl RepairWalk {
             Restorable::Environment(id) => Restorable::Environment(id),
             Restorable::Calamities(id) => Restorable::Calamities(id),
             Restorable::Doppelganger(id) => {
-                let dop = id.to_raw();
-                let bound = Some(RestoreImage.apply(world, dop));
-                Restorable::Doppelganger(ImageRepair { dop, bound })
+                let bound = Some(RestoreImage.apply(world, id));
+                Restorable::Doppelganger(ImageRepair { dop: id, bound })
             }
         })
     }

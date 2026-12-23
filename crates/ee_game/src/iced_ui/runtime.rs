@@ -1129,7 +1129,7 @@ fn draw_frame_into(
             m.updated_lobby_dialogs.take(),
             m.updated_lobby_staging.take(),
             m.updated_modal_dialog.take(),
-            m.nav.model_of(super::FORM_DEBUG_SOUND).map(|model| model.sound_values),
+            m.nav.model_of(ScreenId::DebugSound).map(|model| model.sound_values),
         )
     });
     if stack.is_empty() {

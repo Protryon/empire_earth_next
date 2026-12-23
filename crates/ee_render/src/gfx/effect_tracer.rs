@@ -4,19 +4,17 @@
 use crate::gestate::{BlendFactor, ZBufferMode};
 use crate::gfx::effect_kinds::EffectKind;
 use crate::gfx::effect_state::SaveVersion;
+use ee_base::fs::{Error, FileIo, Result};
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 
 use crate::gfx::draw_list::DrawList;
 use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts, Effect3DHost};
-use crate::gfx::effect_state::{load_point, save_point, EeGfxEffectRecord, EffectFile};
+use crate::gfx::effect_state::{load_point, save_point, EeGfxEffectRecord};
 use crate::gfx::lighting::EeGfxLighting;
 use ee_sim::world::effect_store::tracer::{self, TracerTick};
 
 /// `kEffect3DTracerBeam`
 pub const EE_GFX_EFFECT_KIND_TRACER_BEAM: EffectKind = EffectKind(0x40);
-
-/// `kErrorOK`.
-const OK: i32 = 0;
 
 pub use ee_sim::world::effect_store::tracer::Tracer as EeGfxEffectTracer;
 
@@ -153,94 +151,55 @@ pub fn tracer<H: Effect3DHost>(
 /// `Load` (0xfcf21) and `Save` (0xfd04e) after `EEEffect3D`'s (`base`): the load ignores the base's result and stops at
 /// the media's error (the weapon tag point then 0); the read target id goes to the host. The save stops at the base's
 /// error.
-pub fn tracer_file<H: Effect3DHost, F: EffectFile>(
+pub fn tracer_file<H: Effect3DHost, F: FileIo>(
     load: bool,
-    base: i32,
+    base: Result<()>,
     r: &mut EeGfxEffectRecord,
     f: &mut F,
     version: SaveVersion,
     h: &mut H,
-) -> i32 {
+) -> Result<()> {
     if !load {
-        return if base != OK { base } else { save_tracer(r, f, h.tracer_target_id()) };
+        base?;
+        return save_tracer(r, f, h.tracer_target_id());
     }
-    let media = h.load_media();
-    if media != OK {
-        r.tracer.weapon_tag_point = 0;
-        return media;
-    }
-    let (mut id, mut read) = (0, false);
-    let result = load_tracer(r, f, version, &mut id, &mut read);
-    if read {
-        h.tracer_saved_target(id);
-    }
+    r.tracer.weapon_tag_point = 0;
+    Error::check(h.load_media())?;
+    let target = f.read_u32()?;
+    let result = load_tracer(r, f, version);
+    h.tracer_saved_target(target);
     result
 }
 
-/// `EEE3DTracerBeam::Load`'s own reads after the graphic's media load succeeded: the target's saved id (`id`; `read`
-/// once it was), the age, the timing, the length, the scroll, the width, the target point and (0.250 on) the weapon
-/// tag point, which is 0 otherwise or after an earlier error; the first error.
-pub fn load_tracer<F: EffectFile>(
-    r: &mut EeGfxEffectRecord,
-    f: &mut F,
-    version: SaveVersion,
-    id: &mut u32,
-    read: &mut bool,
-) -> i32 {
+/// `EEE3DTracerBeam::Load`'s own reads after the graphic's media load and the target's saved id: the age, the timing,
+/// the length, the scroll, the width, the target point and (0.250 on) the weapon tag point, which is 0 otherwise or
+/// after an earlier error; the first error.
+pub fn load_tracer<F: FileIo>(r: &mut EeGfxEffectRecord, f: &mut F, version: SaveVersion) -> Result<()> {
     let b = &mut r.tracer;
-    let mut res = f.read_u32(id);
-    if res == OK {
-        *read = true;
-        res = f.read_f32(&mut b.age);
-        if res == OK {
-            res = f.read_bool(&mut b.timed);
-        }
-        if res == OK {
-            res = f.read_f32(&mut b.length);
-        }
-        if res == OK {
-            res = f.read_f32(&mut b.scroll);
-        }
-        if res == OK {
-            res = f.read_f32(&mut b.width);
-        }
-        if res == OK {
-            res = load_point(f, &mut b.target_point);
-        }
-        if res == OK && version >= SaveVersion::minor(0xfa) {
-            return f.read_i32(&mut b.weapon_tag_point);
-        }
-    }
     b.weapon_tag_point = 0;
-    res
+    b.age = f.read_f32()?;
+    b.timed = f.read_bool()?;
+    b.length = f.read_f32()?;
+    b.scroll = f.read_f32()?;
+    b.width = f.read_f32()?;
+    b.target_point = load_point(f)?;
+    if version >= SaveVersion::minor(0xfa) {
+        b.weapon_tag_point = f.read_i32()?;
+    }
+    Ok(())
 }
 
 /// `EEE3DTracerBeam::Save`'s own writes after `EEEffect3D::Save`'s (`id`: the target's, -1 for none).
-pub fn save_tracer<F: EffectFile>(r: &EeGfxEffectRecord, f: &mut F, id: u32) -> i32 {
+pub fn save_tracer<F: FileIo>(r: &EeGfxEffectRecord, f: &mut F, id: u32) -> Result<()> {
     let b = &r.tracer;
-    let mut res = f.write_u32(id);
-    if res == OK {
-        res = f.write_f32(b.age);
-    }
-    if res == OK {
-        res = f.write_bool(b.timed);
-    }
-    if res == OK {
-        res = f.write_f32(b.length);
-    }
-    if res == OK {
-        res = f.write_f32(b.scroll);
-    }
-    if res == OK {
-        res = f.write_f32(b.width);
-    }
-    if res == OK {
-        res = save_point(f, &b.target_point);
-    }
-    if res == OK {
-        res = f.write_i32(b.weapon_tag_point);
-    }
-    res
+    f.write_u32(id)?;
+    f.write_f32(b.age)?;
+    f.write_bool(b.timed)?;
+    f.write_f32(b.length)?;
+    f.write_f32(b.scroll)?;
+    f.write_f32(b.width)?;
+    save_point(f, &b.target_point)?;
+    f.write_i32(b.weapon_tag_point)
 }
 
 #[cfg(test)]
@@ -250,55 +209,8 @@ mod virtual_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[derive(Default)]
-    struct Mem {
-        items: Vec<(char, u32)>,
-        at: usize,
-    }
-
-    impl Mem {
-        fn read(&mut self, ty: char) -> Result<u32, i32> {
-            let Some(&(t, v)) = self.items.get(self.at) else { return Err(3) };
-            assert_eq!(t, ty, "item {}", self.at);
-            self.at += 1;
-            Ok(v)
-        }
-    }
-
-    impl EffectFile for Mem {
-        fn is_open(&mut self) -> bool {
-            true
-        }
-        fn read_u32(&mut self, v: &mut u32) -> i32 {
-            self.read('u').map(|x| *v = x).err().unwrap_or(0)
-        }
-        fn read_i32(&mut self, v: &mut i32) -> i32 {
-            self.read('i').map(|x| *v = x as i32).err().unwrap_or(0)
-        }
-        fn read_f32(&mut self, v: &mut f32) -> i32 {
-            self.read('f').map(|x| *v = f32::from_bits(x)).err().unwrap_or(0)
-        }
-        fn read_bool(&mut self, v: &mut bool) -> i32 {
-            self.read('b').map(|x| *v = x != 0).err().unwrap_or(0)
-        }
-        fn write_u32(&mut self, v: u32) -> i32 {
-            self.items.push(('u', v));
-            0
-        }
-        fn write_i32(&mut self, v: i32) -> i32 {
-            self.items.push(('i', v as u32));
-            0
-        }
-        fn write_f32(&mut self, v: f32) -> i32 {
-            self.items.push(('f', v.to_bits()));
-            0
-        }
-        fn write_bool(&mut self, v: bool) -> i32 {
-            self.items.push(('b', v as u32));
-            0
-        }
-    }
+    use crate::gfx::effect_file_mock::TypedFile;
+    use ee_base::fs::FsFile;
 
     #[test]
     fn save_and_load_with_and_without_the_weapon_tag_point() {
@@ -313,32 +225,28 @@ mod tests {
             impact_created: true,
             weapon_tag_point: 3,
         };
-        let mut m = Mem::default();
-        assert_eq!(save_tracer(&r, &mut m, 0xffff_ffff), 0);
+        let mut m = TypedFile::default();
+        assert_eq!(save_tracer(&r, &mut m, 0xffff_ffff), Ok(()));
         let types: String = m.items.iter().map(|x| x.0).collect();
         assert_eq!(types, "ufbffffffi");
         let mut back = EeGfxEffectRecord::new(EffectKind(0x40));
-        let (mut id, mut read) = (0, false);
-        assert_eq!(load_tracer(&mut back, &mut m, SaveVersion::minor(0xfa), &mut id, &mut read), 0);
-        assert!(read);
-        assert_eq!(id, 0xffff_ffff);
+        assert_eq!(m.read_u32(), Ok(0xffff_ffff));
+        assert_eq!(load_tracer(&mut back, &mut m, SaveVersion::minor(0xfa)), Ok(()));
         let mut want = r.tracer;
         want.impact_created = false;
         assert_eq!(back.tracer, want);
         // before 0.250: no weapon tag point read, it is 0
-        m.at = 0;
+        m.at = 1;
         let mut old = EeGfxEffectRecord::new(EffectKind(0x40));
         old.tracer.weapon_tag_point = 9;
-        assert_eq!(load_tracer(&mut old, &mut m, SaveVersion::minor(0xf9), &mut id, &mut read), 0);
+        assert_eq!(load_tracer(&mut old, &mut m, SaveVersion::minor(0xf9)), Ok(()));
         assert_eq!(old.tracer.weapon_tag_point, 0);
         assert_eq!(m.at, 9);
-        // an empty file: no id, the tag point 0
-        let mut e = Mem::default();
+        // an empty file: the tag point 0
+        let mut e = TypedFile::default();
         let mut none = EeGfxEffectRecord::new(EffectKind(0x40));
         none.tracer.weapon_tag_point = 9;
-        let mut read2 = false;
-        assert_eq!(load_tracer(&mut none, &mut e, SaveVersion::new(1, 0), &mut id, &mut read2), 3);
-        assert!(!read2);
+        assert_eq!(load_tracer(&mut none, &mut e, SaveVersion::new(1, 0)), Err(Error::EndOfFile));
         assert_eq!(none.tracer.weapon_tag_point, 0);
     }
 }

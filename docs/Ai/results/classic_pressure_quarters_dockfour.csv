@@ -1,0 +1,2 @@
+seed,seat,policy,end_ms,changed_ms,first_ms,orders,units,follow_ms,class,tech,age,army,slow,draw,cost,income,old_citizens,old_deposits,old_views,old_empty,old_peak,old_army,new_citizens,new_deposits,new_views,new_empty,new_peak,new_army
+1323416794,2,dockfour,14400026,10361291,10360493,4,arch06_cavalry_archer:4,600000,arch06_cavalry_archer,6036,5,1,gold,gold,45,108,46,4201,19,15,1,0,26,4852,19,0,11,11

@@ -3,6 +3,7 @@
 
 use crate::hud::main_form::{ClockMode, ControlGroup, HotKeyMode, MainPanel};
 use crate::hud::main_group::Behavior;
+use crate::iced_ui::ScreenId;
 use crate::input::mouse_modes::MouseMode;
 
 /// What the main game form's buttons, hot keys and posted events ask for.
@@ -146,10 +147,6 @@ const MG_COMMAND_BEHAVIOR: u32 = 0x1d;
 const MG_COMMAND_FORMATION: u32 = 30;
 /// The formation menu's buttons, one per formation type (`kMainGameFormationShortLine` ..).
 const MG_FORMATION_BUTTONS: u32 = 236;
-const MG_FORM_CHAT: u32 = 18;
-const MG_FORM_DIPLOMACY: u32 = 27;
-const MG_FORM_OPTIONS: u32 = 28;
-const MG_FORM_CHAT_LOG: u32 = 29;
 const IDS_FILE_NAME_NOT_FOUND: u32 = 10019;
 const IDS_QUICK_LOAD_IS_FOR_SINGLE_PLAYER: u32 = 30664;
 const IDS_QUICK_SAVE_AND_LOAD_ARE_ONLY: u32 = 30665;
@@ -278,7 +275,7 @@ pub trait MainGameHost {
     /// Gives the command button at `slot` the look of the menu button `source`.
     fn copy_button_look(&mut self, slot: u32, source: u32);
 
-    fn switch_screen(&mut self, id: u32);
+    fn switch_screen(&mut self, screen: ScreenId);
     /// Whether the scenario's message is shown, or a cinematic runs.
     fn dialog_shown(&mut self, world: &ee_sim::World) -> bool;
     fn show_dialog(&mut self, world: &mut ee_sim::World) -> i32;
@@ -431,11 +428,11 @@ pub fn dispatch<H: MainGameHost + ?Sized>(h: &mut H, event: MainGameEvent, sim_w
         MainGameEvent::CivBuilder => result = h.open_civ_builder(),
         MainGameEvent::Chat | MainGameEvent::Diplomacy => {
             if h.has_player(sim_world) {
-                let form = if event == MainGameEvent::Chat { MG_FORM_CHAT } else { MG_FORM_DIPLOMACY };
-                h.switch_screen(form);
+                let screen = if event == MainGameEvent::Chat { ScreenId::ChatInput } else { ScreenId::Diplomacy };
+                h.switch_screen(screen);
             }
         }
-        MainGameEvent::Options => h.switch_screen(MG_FORM_OPTIONS),
+        MainGameEvent::Options => h.switch_screen(ScreenId::PauseMenu),
         MainGameEvent::Shift(pressed) => h.set_shift(pressed, sim_world),
         MainGameEvent::Flare => {
             h.set_ui_state(MouseMode::Flare, sim_world);
@@ -466,7 +463,7 @@ pub fn dispatch<H: MainGameHost + ?Sized>(h: &mut H, event: MainGameEvent, sim_w
                 result = h.show_dialog(sim_world);
             } else {
                 // divergence (the original's): Escape with no mode and no message opens the in-game menu
-                h.switch_screen(MG_FORM_OPTIONS);
+                h.switch_screen(ScreenId::PauseMenu);
             }
         }
         MainGameEvent::ToggleClock => {
@@ -515,7 +512,7 @@ pub fn dispatch<H: MainGameHost + ?Sized>(h: &mut H, event: MainGameEvent, sim_w
         MainGameEvent::Speed { faster } => change_speed(h, faster, sim_world),
         MainGameEvent::Behavior(behavior) => unit_behavior(h, behavior, sim_world),
         MainGameEvent::PreviousMessages => {
-            h.switch_screen(MG_FORM_CHAT_LOG);
+            h.switch_screen(ScreenId::ChatLog);
         }
         MainGameEvent::Formation(formation) => formation_change(h, formation, sim_world),
     }

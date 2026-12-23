@@ -1,4 +1,4 @@
--- The boom personality (docs/AI_LUA_PLAN.md §4 and "S3 as built"): the owner's own play from the Prehistoric to the
+-- The boom personality (docs/Ai/AI_LUA_PLAN.md §4 and "S3 as built"): the owner's own play from the Prehistoric to the
 -- Copper Age. Food first, towers at the town and the worked sites, a small mobile defence that grows with the threat
 -- it sees, fishing from the Stone Age's first minute, no attacks; the next epoch is saved for once the town has its
 -- citizens and asked for only when it is paid. After the Copper Age it keeps growing on farms and holds (S5 extends
@@ -23,7 +23,7 @@ local BO = require("lib.build_order")  -- the owner's build order, phase by phas
 local PL = require("lib.place")        -- (ECON.order) settlements touching their resource, built at that tile
 local RC = require("lib.recover")      -- (BO.OPT.iron_recover) the lost gold and iron sites retaken, or replaced
 
--- the economy rules (docs/AI_RESEARCH.md §8.43): each one switchable for the bench
+-- the economy rules (docs/Ai/AI_RESEARCH.md §8.43): each one switchable for the bench
 local ECON = {
     demand = false,         -- the stock correction of the gatherer split (lib.demand.correct)
     unreachable = false,    -- no reserve for an advance with a short resource nobody can gather
@@ -1857,7 +1857,7 @@ function M.step(view, memory)
             plan.iron_lean ~= nil and saving and view.era >= ERA.copper and plan.iron_lean or 0)
     end
 
-    -- the groups (lib.groups; docs/AI_LUA_UNITS.md §8 L5: Lua groups on the per-unit interface): the soldiers guard
+    -- the groups (lib.groups; docs/Ai/AI_LUA_UNITS.md §8 L5: Lua groups on the per-unit interface): the soldiers guard
     -- the town together (a defence of the claim range: they fight what comes onto the claimed land and come back), and
     -- one of them scouts, the nearest claimed site not explored yet first (the gatherers go only to what the player
     -- has seen), then the land beyond
@@ -2011,7 +2011,7 @@ function M.step(view, memory)
     return orders
 end
 
--- every 250 game ms (docs/AI_LUA_UNITS.md §5): the raid answer (lib.defence) on the events since the last call
+-- every 250 game ms (docs/Ai/AI_LUA_UNITS.md §5): the raid answer (lib.defence) on the events since the last call
 function M.micro(info, memory)
     bind(memory)
     memory.def = memory.def or {}

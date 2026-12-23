@@ -3,7 +3,7 @@
 --
 -- Upstream steers the original game's managers: it hides a reserve and a military account from the stockpile,
 -- redistributes the resource manager's worker targets by shortfall, and queues the buildings it wants. This port
--- does the same through the next engine's coarse verbs (docs/AI_LUA_PLAN.md §3.2: gather, claim, build, train,
+-- does the same through the next engine's coarse verbs (docs/Ai/AI_LUA_PLAN.md §3.2: gather, claim, build, train,
 -- research, reserve, advance, fish): the engine's finders and runners carry the orders out, as the game's managers
 -- did for upstream. What a verb cannot say stays in Lua (the accounts, the targets, the plan).
 local ERA = require("lib.era")
@@ -433,7 +433,7 @@ function M.workers(view, mem, reserve, wants, memory)
         if excess > 0 then
             target.food = places
             -- the excess by the plan's floors: wood and the towers' stone first; gold and iron only a token before
-            -- the Stone Age (docs/STRATEGY_RESEARCH.md 4.2: the Copper Age's metals are not gathered before the
+            -- the Stone Age (docs/Ai/STRATEGY_RESEARCH.md 4.2: the Copper Age's metals are not gathered before the
             -- earlier goal - a DEVIATION from the port's first split of 37 / 37, not an upstream rule either way)
             local shares = {wood = 20, stone = 6, gold = 37, iron = 37}   -- (55 / 25 / 10 / 10 in 8.38 f11: no gain)
             local given = 0

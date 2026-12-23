@@ -789,10 +789,10 @@ fn takeoff_cancellation_keeps_its_original_queue_after_an_aircraft_changes_contr
     plane.unit.mUnitClass = Some(slot);
     plane.rts.mPlayer = Some(id);
     let (key, unit) = world.units_mut().insert_unit(plane, true);
-    world.unit_ids.register(42, unit.raw());
+    world.unit_ids.register(42, unit);
     let mut order = ClearOrder { id: 42, queue: None };
     assert!(matches!(order.advance(&mut world), Continue(false)));
-    assert!(world.unit_ids.unregister(42, unit.raw()));
+    assert!(world.unit_ids.unregister(42, unit));
     assert!(order.select(&world).is_none());
     let mut queue = Controller::Airport { unit, traffic: None };
     assert_eq!(Some(queue.resolve(&world).unwrap().id()), controls[0]);

@@ -18,6 +18,7 @@
 use crate::gestate::{BlendFactor, CompareFunction, ZBufferMode};
 use crate::gfx::effect_kinds::EffectKind;
 use crate::gfx::effect_state::SaveVersion;
+use ee_base::fs::{FileIo, Result};
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 pub use ee_sim::world::effect_store::emitter::EmitterUnit as EeGfxEmitterUnit;
@@ -29,7 +30,7 @@ use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts, Effect3DHost
 use crate::gfx::effect_state::{
     emitter_begin, emitter_burst, emitter_move, identity, load_emitter, load_particle, particle_set_up, particle_step,
     particle_update, save_emitter, save_particle, EeGfxEffectRecord, EeGfxEmitterBurst, EeGfxEmitterMove,
-    EeGfxParticleSetUp, EffectFile, EmitterHost, EE_GFX_EFFECT_KIND_PARTICLE_3D,
+    EeGfxParticleSetUp, EmitterHost, EE_GFX_EFFECT_KIND_PARTICLE_3D,
 };
 use crate::gfx::effects::EeGfxColor;
 use crate::gfx::lighting::EeGfxLighting;
@@ -442,14 +443,14 @@ pub fn particles<H: Effect3DHost>(
 }
 
 /// The `Load` and `Save` of this module's kinds after `EEEffect3D`'s (result `base`).
-pub fn particles_file<H: Effect3DHost, F: EffectFile>(
+pub fn particles_file<H: Effect3DHost, F: FileIo>(
     load: bool,
-    base: i32,
+    base: Result<()>,
     r: &mut EeGfxEffectRecord,
     f: &mut F,
     version: SaveVersion,
     h: &mut H,
-) -> i32 {
+) -> Result<()> {
     match r.kind {
         // 0x4f53bc / 0x4f57fc: the base's result is ignored; the media's too
         EE_GFX_EFFECT_KIND_PARTICLE_3D => {
@@ -458,13 +459,13 @@ pub fn particles_file<H: Effect3DHost, F: EffectFile>(
             }
             h.load_media();
             let mut loaded = false;
-            let res = load_particle(r, f, version, &mut loaded);
+            let result = load_particle(r, f, version, &mut loaded);
             if loaded {
                 let t = r.transformation;
                 r.particle.draw_position = Ge3DPoint { x: t.m[0][3], y: t.m[1][3], z: t.m[2][3] };
                 r.particle.duration = h.effect_duration() as f32;
             }
-            res
+            result
         }
         // 0x4f635e / 0x4f63b9: the base's result is ignored
         EE_GFX_EFFECT_KIND_EMITTER => {
@@ -476,9 +477,7 @@ pub fn particles_file<H: Effect3DHost, F: EffectFile>(
         }
         // 0x4f3b66 / 0x4f3f56: the time, mCC, then each end's unit (a flag and its id)
         _ => {
-            if base != OK {
-                return base;
-            }
+            base?;
             if load {
                 load_march(r, f, h)
             } else {
@@ -490,58 +489,29 @@ pub fn particles_file<H: Effect3DHost, F: EffectFile>(
 
 /// The marching line's reads after the base's: the time, mCC and the two units' ids (kept by the C++ until
 /// `RepairPointers`).
-fn load_march<H: Effect3DHost, F: EffectFile>(r: &mut EeGfxEffectRecord, f: &mut F, h: &mut H) -> i32 {
-    let mut res = f.read_f32(&mut r.march.time);
-    if res != OK {
-        return res;
-    }
-    res = f.read_f32(&mut r.march.cc);
-    if res != OK {
-        return res;
-    }
+fn load_march<H: Effect3DHost, F: FileIo>(r: &mut EeGfxEffectRecord, f: &mut F, h: &mut H) -> Result<()> {
+    r.march.time = f.read_f32()?;
+    r.march.cc = f.read_f32()?;
     for end in LineEnd::BOTH {
-        let mut has = false;
-        res = f.read_bool(&mut has);
-        if res != OK || !has {
-            if end == LineEnd::From && res == OK {
-                continue;
-            }
-            return res;
+        if f.read_bool()? {
+            h.march_set_unit(end, f.read_u32()?);
         }
-        let mut id = 0;
-        res = f.read_u32(&mut id);
-        if res != OK {
-            return res;
-        }
-        h.march_set_unit(end, id);
     }
-    res
+    Ok(())
 }
 
 /// The marching line's writes after the base's: the time, mCC and each end unit's flag and id.
-fn save_march<H: Effect3DHost, F: EffectFile>(r: &EeGfxEffectRecord, f: &mut F, h: &mut H) -> i32 {
-    let mut res = f.write_f32(r.march.time);
-    if res != OK {
-        return res;
-    }
-    res = f.write_f32(r.march.cc);
-    if res != OK {
-        return res;
-    }
+fn save_march<H: Effect3DHost, F: FileIo>(r: &EeGfxEffectRecord, f: &mut F, h: &mut H) -> Result<()> {
+    f.write_f32(r.march.time)?;
+    f.write_f32(r.march.cc)?;
     for end in LineEnd::BOTH {
         let id = h.march_unit_id(end);
-        res = f.write_bool(id >= 0);
-        if res != OK {
-            return res;
-        }
+        f.write_bool(id >= 0)?;
         if id >= 0 {
-            res = f.write_u32(id as u32);
-            if res != OK {
-                return res;
-            }
+            f.write_u32(id as u32)?;
         }
     }
-    res
+    Ok(())
 }
 
 #[cfg(test)]

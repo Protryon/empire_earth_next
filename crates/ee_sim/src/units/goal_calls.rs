@@ -196,7 +196,7 @@ impl GoalMutation for RegisteredLoad<'_> {
     type Pending = super::load::NewManifest;
     fn prepare_in(self, world: &mut crate::World) -> Self::Pending {
         let mut handles = super::load::passengers_of(world, self.passengers);
-        let container = UnitHandle::from_raw(super::ffi::UnitLookup::Live.resolve_in(world, self.carrier));
+        let container = super::ffi::UnitLookup::Live.resolve_in(world, self.carrier);
         LoadOrder { kind: self.kind, arg: self.arg, container, handles: &mut handles }.prepare_in(world)
     }
 }
@@ -538,7 +538,7 @@ mod tests {
             let mut record = Box::new(crate::world::Unit::new(true));
             record.rts.mUnitID = id;
             let (_, handle) = world.units_mut().insert_unit(record, true);
-            world.unit_ids.register(id, handle.raw());
+            world.unit_ids.register(id, handle);
             handle
         };
         let carrier = insert(40);
@@ -560,8 +560,8 @@ mod tests {
         }
         use super::super::load::{passengers_in, AddPassengers};
         assert_eq!(passengers_in(&world, goal), [early, late]);
-        world.unit_ids.unregister(40, carrier.raw());
-        world.unit_ids.unregister(3, early.raw());
+        world.unit_ids.unregister(40, carrier);
+        world.unit_ids.unregister(3, early);
         let pending = RegisteredLoad { kind, arg: false, carrier: 40, passengers: &[3] }.prepare_in(&mut world).goal;
         assert!(passengers_in(&world, pending).is_empty());
         assert_eq!(
