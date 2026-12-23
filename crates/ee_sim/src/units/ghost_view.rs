@@ -268,7 +268,7 @@ mod tests {
         let p = Placement::read(&world, ghost).unwrap();
         assert_eq!(p.model, Some(47));
         assert_eq!(p.player_id, Some(12));
-        assert_eq!(p.upgrade, Some(stats));
+        assert_eq!(p.upgrade, Some(stats.raw_u64()));
         assert_eq!(p.player, Some(handle));
         assert_eq!(p.class.kind, 1);
         world.remove_upgrade(stats).unwrap();

@@ -573,7 +573,7 @@ fn ghost_keeps_its_last_tile_for_sight_without_occupying_it() {
         let u = Box::new(crate::world::Unit::new(is_complex));
         let (_, handle) = world.units_mut().insert(u, false);
         let record = EeUnitsWorldGhost { id, is_complex, tile_x, tile_y, ..Default::default() };
-        record.apply(&mut world, handle);
+        record.apply(&mut world, UnitHandle::from_u64(handle).unwrap());
         let u = world.units().get_by_handle(handle).unwrap();
         assert_eq!(u.rts.mTile, expected, "ghost {id}");
         assert!(!u.rts.mIsValid);
