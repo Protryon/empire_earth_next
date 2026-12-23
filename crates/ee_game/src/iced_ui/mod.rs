@@ -873,7 +873,7 @@ pub(crate) fn fixture_screen_event(form: u32, event: u32, sim_world: &mut ee_sim
 }
 
 fn fixture_world_action(form: u32, event: u32) -> Option<actions::ScreenAction> {
-    use crate::editor::scenario_editor as editor;
+    use crate::editor::scenario_editor::ScenarioEvent;
     use crate::hud::main_game::MainGameEvent;
     use crate::menu::main_game_options::OptionsEvent;
     use actions::{EditorAction, InGameAction, ScreenAction};
@@ -883,14 +883,8 @@ fn fixture_world_action(form: u32, event: u32) -> Option<actions::ScreenAction> 
     if let (FORM_MAIN_GAME, Some(event)) = (form, OptionsEvent::from_number(event)) {
         return Some(ScreenAction::InGame(InGameAction::Hud(hud::Action::OptionsEvent(event))));
     }
-    match form {
-        FORM_SCENARIO_EDITOR
-            if (editor::EE_SCREENS_SE_SELECT_ENTRY..=editor::EE_SCREENS_SE_EXIT_WITHOUT_SAVING).contains(&event) =>
-        {
-            Some(ScreenAction::Editor(EditorAction::ScenarioEditor(scenario_editor::Action::ScenarioEvent(event))))
-        }
-        _ => None,
-    }
+    let event = ScenarioEvent::from_number(event).filter(|_| form == FORM_SCENARIO_EDITOR)?;
+    Some(ScreenAction::Editor(EditorAction::ScenarioEditor(scenario_editor::Action::ScenarioEvent(event))))
 }
 
 /// The screens' pop (`EE_SCREENS_OP_POP`): the top screen of all closes when it is a model-backed one -> true (the
@@ -947,10 +941,8 @@ fn pop_top(activate_below: bool, sim_world: &mut ee_sim::World) -> bool {
             debug_out(&format!("iced: {} popped (screen stack)\n", screen.name()));
             // its form's close event (the toolkit's Pop closed the form)
             #[cfg(not(test))]
-            if screen.is_civ_builder() {
-                if let Some(form) = screen.toolkit_form() {
-                    crate::civilization::civ_builder_ffi::closed(form, sim_world);
-                }
+            if let Some(form) = crate::civilization::civ_builder_model::BuilderForm::of_screen(screen) {
+                crate::civilization::civ_builder_ffi::closed(form, sim_world);
             }
             #[cfg(not(test))]
             if screen == ScreenId::PostGame {
@@ -1696,14 +1688,6 @@ pub fn probed_editor_state_ext(probed: &[ee_iced::Probed]) -> Option<(i32, i32, 
     }
 
     // 2. EditorSubscreens full-view tabs (`esub_*` body widgets).
-    if has("esub_map_mode_blank")
-        || has("esub_map_mode_random")
-        || has("esub_map_mode_elev")
-        || has("esub_map_props")
-        || has("esub_map_create_btn")
-    {
-        return Some((0, -1, -1, 0));
-    }
     if has("esub_tech_player_label") || has("esub_tech_enabled_list") {
         return Some((5, -1, 3, 0));
     }
@@ -1727,12 +1711,6 @@ pub fn probed_editor_state_ext(probed: &[ee_iced::Probed]) -> Option<(i32, i32, 
     }
     if has("esub_instr_media") || has("esub_instr_texts") || has("esub_instr_import") {
         return Some((6, -1, -1, 0));
-    }
-    if has("esub_areas_tree") || has("esub_area_props") {
-        return Some((4, 4, -1, 0));
-    }
-    if has("esub_groups_tree") || has("esub_group_props") {
-        return Some((3, -1, -1, 0));
     }
 
     // 3. ScenarioEditor bottom-panel tabs (`se_*` body widgets — never the always-present bottom tab strip).

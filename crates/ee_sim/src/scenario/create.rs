@@ -7,6 +7,8 @@ use crate::scenario::condition::choose_player_recorded;
 use crate::scenario::fields::EeScenarioObjectFields;
 use crate::scenario::host::ScenarioRead;
 use crate::scenario::host::*;
+#[cfg(not(test))]
+use crate::scenario::kinds::{ClassAttribute, UnitAttribute};
 
 #[derive(Clone, Copy)]
 pub(super) struct Source {
@@ -220,7 +222,7 @@ fn installed_resource(world: &crate::World, class: &crate::world::UnitClass, f: 
     }
     if f.mHasAttributeCheck != 0
         && !(c.mUnitType == STONE_MINE
-            && f.mAttribute == super::ids::EE_SCENARIO_SM_UNIT_ATTRIBUTE_STONE as u32
+            && UnitAttribute::from_number(f.mAttribute) == Some(UnitAttribute::Resource(kResourceStone))
             && exact_amount(f))
     {
         return false;
@@ -328,7 +330,8 @@ pub(super) fn installed_creation(
     // A placed unit goes through ChangeUnit, even for Range+ (a class
     // attribute). Keep the amount draw and the live no-op on this unit.
     if f.mHasAttributeCheck != 0
-        && !(f.mAttribute == super::ids::EE_SCENARIO_SM_UNIT_ATTRIBUTE_RANGE_PLUS as u32 && exact_amount(f))
+        && !(UnitAttribute::from_number(f.mAttribute) == Some(UnitAttribute::Bonus(ClassAttribute::Range))
+            && exact_amount(f))
     {
         return false;
     }
@@ -353,9 +356,7 @@ pub(super) fn installed_creation(
     // the live search still runs but has no placement candidates.
     let off_map = area.is_some_and(|a| {
         let anchor = &a.mFields.mAnchor;
-        f.mArea == 0
-            && anchor.mX == super::area_fields::EE_SCENARIO_AREA_NONE
-            && anchor.mY == super::area_fields::EE_SCENARIO_AREA_NONE
+        f.mArea == 0 && anchor.mX == super::area_fields::NO_TILE && anchor.mY == super::area_fields::NO_TILE
     });
     let supported = match (f.mInAreaCheck, f.mNearCheck, area) {
         (1, 0, _) if off_map => land,

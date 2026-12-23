@@ -14,6 +14,7 @@ use crate::scenario::elements::{
 use crate::scenario::fields::{EeScenarioTConditionWrapper, EeScenarioTEffectWrapper};
 use crate::scenario::lists::ScenarioElementKind;
 use crate::scenario::manager::{EeScenarioLists, EeScenarioManagerFields, EeScenarioTimedQueue};
+use crate::scenario::stream::SavedText;
 
 /// One scenario element owned by [`ScenarioStore`].
 #[derive(Debug)]
@@ -127,29 +128,25 @@ impl ScenarioElement {
         }
     }
 
-    /// String `slot` in the save's order (condition: name/text/chat; area/trigger: name/text; object: name; effect:
-    /// the eight saved texts).
-    pub fn string_mut(&mut self, slot: u32) -> Option<&mut WideText> {
-        match self {
-            Self::Condition(c) => match slot {
-                0 => Some(&mut c.mName),
-                1 => Some(&mut c.mText),
-                2 => Some(&mut c.mChatText),
-                _ => None,
-            },
-            Self::Area(a) => match slot {
-                0 => Some(&mut a.mName),
-                1 => Some(&mut a.mText),
-                _ => None,
-            },
-            Self::Object(o) => (slot == 0).then_some(&mut o.mName),
-            Self::Effect(e) => e.texts().into_iter().nth(slot as usize),
-            Self::Trigger(t) => match slot {
-                0 => Some(&mut t.mName),
-                1 => Some(&mut t.mText),
-                _ => None,
-            },
+    /// The text of this element, `None` when its kind has no such text.
+    pub fn string_mut(&mut self, text: SavedText) -> Option<&mut WideText> {
+        if text == SavedText::Name {
+            return Some(self.name_mut());
         }
+        Some(match (self, text) {
+            (Self::Condition(c), SavedText::Text) => &mut c.mText,
+            (Self::Condition(c), SavedText::ChatText) => &mut c.mChatText,
+            (Self::Area(a), SavedText::Text) => &mut a.mText,
+            (Self::Trigger(t), SavedText::Text) => &mut t.mText,
+            (Self::Effect(e), SavedText::Text) => &mut e.mText,
+            (Self::Effect(e), SavedText::Message) => &mut e.mMessage,
+            (Self::Effect(e), SavedText::S64) => &mut e.mS64,
+            (Self::Effect(e), SavedText::S78) => &mut e.mS78,
+            (Self::Effect(e), SavedText::NewName) => &mut e.mNewName,
+            (Self::Effect(e), SavedText::FileName) => &mut e.mFileName,
+            (Self::Effect(e), SavedText::Description) => &mut e.mDescription,
+            _ => return None,
+        })
     }
 
     /// The element's id list (`mUnits` for an object, `mObjects` for an effect).

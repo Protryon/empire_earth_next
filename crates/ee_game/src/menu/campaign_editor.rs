@@ -6,6 +6,7 @@
 
 use crate::iced_ui::nav::Model;
 use crate::menu::campaign_model::{CampaignList, Field};
+use ee_base::string_ids;
 
 crate::menu::menu_event::screen_events! {
     /// The editor's events (form 24).
@@ -71,7 +72,7 @@ pub enum ControlKind {
     Combo,
 }
 
-// the form's controls (ee/EEUIManager.h EECampaignEditorControl) and strings (ee/EEStringIDs.h)
+// The form's controls: keys of `dbuicontrols` (`campaign_editor_form`).
 const NAME_EDIT: u32 = 2;
 const AUTHOR_EDIT: u32 = 3;
 const EMAIL_EDIT: u32 = 7;
@@ -88,12 +89,7 @@ pub(crate) const BACKGROUND_COMBO: u32 = 44;
 pub(crate) const BACKGROUND_LABEL: u32 = 45;
 const CIVILIZATION_EDIT: u32 = 47;
 pub(crate) const CIVILIZATION_LABEL: u32 = 48;
-const IDS_SAVE_BEFORE_CREATING: u32 = 7155;
-const IDS_SAVE_BEFORE_LOADING: u32 = 7161;
-const IDS_SAVE_BEFORE_EXITING: u32 = 7162;
 const IDS_SELECT_CAMPAIGN_FIRST: u32 = 7208;
-const IDS_DELETE_SELECTED_FILE: u32 = 10013;
-const IDS_PLEASE_WAIT: u32 = 31842;
 
 /// The class of the editor's control `control` as its form row made it, `None` for the
 /// controls the events never ask about: what the original's `dynamic_cast` found on the form.
@@ -545,10 +541,10 @@ pub enum CampaignPrompt {
 }
 fn ask<H: CampaignEditorHost + ?Sized>(h: &mut H, prompt: CampaignPrompt) {
     let id = match prompt {
-        CampaignPrompt::Open => IDS_SAVE_BEFORE_LOADING,
-        CampaignPrompt::New => IDS_SAVE_BEFORE_CREATING,
-        CampaignPrompt::Main | CampaignPrompt::Editor => IDS_SAVE_BEFORE_EXITING,
-        CampaignPrompt::Delete => IDS_DELETE_SELECTED_FILE,
+        CampaignPrompt::Open => string_ids::IDS_SAVE_CURRENT_CAMPAIGN_BEFORE_LOADING,
+        CampaignPrompt::New => string_ids::IDS_SAVE_CURRENT_CAMPAIGN_BEFORE_CREATING,
+        CampaignPrompt::Main | CampaignPrompt::Editor => string_ids::IDS_SAVE_CURRENT_CAMPAIGN_BEFORE_EXITING,
+        CampaignPrompt::Delete => string_ids::IDS_DELETE_SELECTED_FILE,
     };
     let text = h.string(id);
     h.question(prompt, &text);
@@ -593,7 +589,7 @@ pub fn dispatch<H: CampaignEditorHost + ?Sized>(
         }
         CampaignEditorEvent::Save => {
             // Please wait, and the save posted (it runs after the message shows)
-            let text = h.string(IDS_PLEASE_WAIT);
+            let text = h.string(string_ids::IDS_PLEASE_WAIT);
             h.message(&text, false);
             h.post_save_continuation();
             0

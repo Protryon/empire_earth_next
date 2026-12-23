@@ -16,22 +16,15 @@ impl MediaAction {
         filename: &[u8],
         message: &[u8],
     ) -> Option<Self> {
-        use super::ids::*;
-        if fields.mType != EE_SCENARIO_SM_EFFECT_MEDIA as u32 {
-            return None;
-        }
+        use super::kinds::{EffectAction, MediaKind};
+        let Some(EffectAction::Media(kind)) = fields.action() else { return None };
         let recipients = fields.mMessagePlayer;
-        match fields.mMediaAction as i32 {
-            EE_SCENARIO_SM_MEDIA_ACTION_PLAY_SOUND => Some(Self::PlaySound(filename.to_vec())),
-            EE_SCENARIO_SM_MEDIA_ACTION_CHANGE_TEXT => {
-                Some(Self::ChangeText { section: fields.mTextObject, clear: fields.mIsClearText })
-            }
-            EE_SCENARIO_SM_MEDIA_ACTION_SEND_DIALOGUE => Some(Self::Dialogue { recipients, message: message.to_vec() }),
-            EE_SCENARIO_SM_MEDIA_ACTION_SEND_CHAT_MESSAGE => {
-                Some(Self::Chat { recipients, log: fields.mDuration > 0, message: message.to_vec() })
-            }
-            _ => None,
-        }
+        Some(match kind {
+            MediaKind::PlaySound => Self::PlaySound(filename.to_vec()),
+            MediaKind::ChangeText => Self::ChangeText { section: fields.mTextObject, clear: fields.mIsClearText },
+            MediaKind::SendDialogue => Self::Dialogue { recipients, message: message.to_vec() },
+            MediaKind::SendChat => Self::Chat { recipients, log: fields.mDuration > 0, message: message.to_vec() },
+        })
     }
 }
 
