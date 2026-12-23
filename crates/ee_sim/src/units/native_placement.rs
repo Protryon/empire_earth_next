@@ -4,7 +4,6 @@ use super::{
     super::{restore_regions, NativeRoster, Pending, TileLists},
     NativeSetup,
 };
-use crate::ids::MapHandle;
 use crate::units::{player_units, uck_dispatch, unit_queries::UnitQueries};
 
 impl NativeSetup {
