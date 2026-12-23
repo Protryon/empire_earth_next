@@ -631,6 +631,7 @@ pub(crate) const fn model_backed(form: u32) -> Option<ScreenId> {
         FORM_CHAT_LOG => Some(ScreenId::ChatLog),
         FORM_CHAT_INPUT => Some(ScreenId::ChatInput),
         super::FORM_DEBUG_SOUND => Some(ScreenId::DebugSound),
+        super::FORM_MOD_FORM => Some(ScreenId::ModForm),
         FORM_DIPLOMACY => Some(ScreenId::Diplomacy),
         FORM_POST_GAME => Some(ScreenId::PostGame),
         FORM_PAUSE_MENU => Some(ScreenId::PauseMenu),
@@ -694,10 +695,10 @@ const MAX_CONTROLS: u32 = 64;
 /// Whether toolkit form `form`, stacked over a model-backed screen, covers it (the toolkit's full-screen forms); the
 /// modal dialog's box and the dialog forms (`dbuiforms.csv` rows whose offsets lie inside the screen: the civilization
 /// builder's dialogs 15..17, chat 18, the debug sound screen 22, diplomacy 27, the in-game options 28, the chat log
-/// 29, the custom campaign 34, the account and server forms 36..38, the test form 2) do not: the screen stays drawn
-/// under them, as the toolkit kept a form under them visible.
+/// 29, the custom campaign 34, the account and server forms 36..38, the test form 2, the mods' own) do not: the
+/// screen stays drawn under them, as the toolkit kept a form under them visible.
 pub(crate) const fn covers(form: u32) -> bool {
-    !matches!(form, FORM_MODAL_DIALOG | 2 | 15..=18 | 22 | 27..=29 | 34 | 36..=38)
+    !matches!(form, FORM_MODAL_DIALOG | super::FORM_MOD_FORM | 2 | 15..=18 | 22 | 27..=29 | 34 | 36..=38)
 }
 
 impl Nav {
@@ -831,6 +832,11 @@ impl Nav {
     /// The top screen of all, when it is a model-backed one.
     pub(crate) fn top(&self, toolkit: &[u32]) -> Option<ScreenId> {
         self.up(toolkit).last().copied()
+    }
+
+    /// Whether the screen is open, though another lies over it.
+    pub(crate) fn has(&self, screen: ScreenId) -> bool {
+        self.entries.iter().any(|e| e.screen == screen)
     }
 
     /// A pop: the top screen of all closes when it is a model-backed one (its screen); else `None`, and the toolkit

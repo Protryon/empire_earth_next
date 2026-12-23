@@ -141,6 +141,7 @@ pub(crate) fn read_opened(screen: ScreenId, sim_world: &mut ee_sim::World) -> Op
             OpenedTexts::LobbyStaging(Box::new(snap))
         }
         ScreenId::ModalDialog => OpenedTexts::ModalDialog(read_modal_dialog_snapshot()),
+        ScreenId::ModForm => OpenedTexts::ModForm(super::mod_form::opened()),
     }
 }
 
@@ -176,6 +177,8 @@ pub(crate) fn poll_screen(screen: ScreenId, sim_world: &mut ee_sim::World) {
                 m.updated_civ_builder = Some(Box::new(snap));
             }
         });
+    } else if screen == ScreenId::ModForm {
+        super::mod_form::poll();
     } else if screen == ScreenId::Hud {
         let snap = read_hud_snapshot(sim_world);
         mailbox(|m| {

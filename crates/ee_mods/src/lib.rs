@@ -16,6 +16,7 @@
 //!   script          the Lua state over `things`
 //!   handlers        the handlers of a game's events, in states of its own
 //!   game, ops       the running game as handlers see it, and what they do with it
+//!   ui              the mods' own screens
 //!   machine         what is this machine's own: the mods' stored values, the sounds that played
 //!   emit            the changed tables as text
 //!   computers       the computer players it adds
@@ -40,6 +41,7 @@ pub mod strings;
 mod table;
 mod texture;
 mod things;
+pub mod ui;
 mod upgrade_line;
 
 pub use civilizations::CameraShape;
@@ -57,6 +59,7 @@ use manifest::Mod;
 pub use script::Part;
 use script::Session;
 use std::path::PathBuf;
+use std::sync::atomic::AtomicU64;
 use std::sync::Arc;
 use strings::{GameText, ModString, Strings};
 use things::Things;
@@ -64,7 +67,7 @@ use things::Things;
 /// What mods may rely on: the names of `ee`, of the kinds and their fields, of rows, strings, rules and events. The
 /// second number goes up when something is added, the first when something is taken away or means another thing
 /// (`eedata.py modnames` keeps the names of the data; docs/MODS.md "The API's version").
-pub const API_VERSION: &str = "1.1";
+pub const API_VERSION: &str = "1.2";
 /// The state of OpenEE64's own API that this one follows: its `develop` branch.
 pub const API_FOLLOWS: &str = "OpenEE64 3bbb546d, 2026-12-18";
 
@@ -111,7 +114,9 @@ pub struct Loaded {
     /// The textures that every player's units are drawn with; the traits' come before them.
     pub retextures: Vec<Retexture>,
     pub camera: CameraShape,
-    /// The scripts, for the games to come: None when no mod has a handler, a command or a property.
+    /// The mods' own forms and what is on them.
+    pub screens: Arc<ui::Made>,
+    /// The scripts, for the games to come: None when no mod has a handler, a command, a property or a form.
     pub scripts: Option<Scripts>,
     /// What the mods keep in a game, in the order that a [`Game`] knows them by.
     pub properties: Vec<Property>,
@@ -176,6 +181,7 @@ pub fn load(base: &Source, options: &Options) -> Result<Loaded, String> {
             let things = &session.things;
             let before = (things.db.snapshot(), things.strings.clone(), things.declared.clone());
             let asked = (session.handlers.len(), session.commands.len(), session.properties.len());
+            let screen_handlers = session.screen_handlers.len();
             session.things.strings.read(&m.directory, &m.folder, m.cosmetic, &mut session.log);
             let changed = session.things.db.take_changed();
             let (after, result) = script::run(session);
@@ -199,6 +205,7 @@ pub fn load(base: &Source, options: &Options) -> Result<Loaded, String> {
                 session.handlers.truncate(asked.0);
                 session.commands.truncate(asked.1);
                 session.properties.truncate(asked.2);
+                session.screen_handlers.truncate(screen_handlers);
             }
             session.things.db.add_changed(&changed);
             result
@@ -216,13 +223,22 @@ pub fn load(base: &Source, options: &Options) -> Result<Loaded, String> {
             }
         }
     }
-    let Session { mut things, mods, mut log, sources, handlers, commands, mut properties, .. } = session;
+    let Session { mut things, mods, mut log, sources, handlers, commands, screen_handlers, mut properties, .. } =
+        session;
     let commands: Vec<_> = commands.into_iter().map(|c| (mods[c.of].id.clone(), c.name)).collect();
     properties.sort_by(property_order);
     let added = things.resolve_civilizations(&mut log)?;
     let Things { mut db, strings, declared } = things;
+    let screens = Arc::new(ui::resolve(&mut db, &strings, &declared.screens)?);
+    for h in screen_handlers.iter().filter(|h| h.target(&screens).is_none()) {
+        let what = if h.word.is_form() { "form" } else { "control" };
+        let (folder, target, word) = (&mods[h.of].folder, &h.target, h.word.name());
+        log.push(format!("{folder}: ee.ui.on(\"{target}\", \"{word}\") is left out: no mod made this {what}"));
+    }
+    let screen_rows = db.take_screen_rows();
     let texts = Arc::new(emit::emit(&mut db)?);
     emit::verify(&db, base, &texts)?;
+    db.put_screen_rows(screen_rows);
     let (civilizations, retextures) = civilizations::resolve(&db, &declared, added, &mut log);
     let layers = civilizations::resolve_layers(&db, &declared, &mut log);
     for name in texts.keys() {
@@ -245,7 +261,9 @@ pub fn load(base: &Source, options: &Options) -> Result<Loaded, String> {
             Event::Game(event) => events.insert(event),
         }
     }
-    let scripts = (!handlers.is_empty() || !commands.is_empty() || !properties.is_empty()).then(|| Scripts {
+    let is_needed = !(handlers.is_empty() && commands.is_empty() && properties.is_empty() && screens.forms.is_empty());
+    let commands_ran = Arc::new(running.iter().map(|_| AtomicU64::new(0)).collect());
+    let scripts = is_needed.then(|| Scripts {
         base: base.clone(),
         options: options.clone(),
         mods: running.iter().map(|m| m.info.clone()).collect(),
@@ -258,6 +276,8 @@ pub fn load(base: &Source, options: &Options) -> Result<Loaded, String> {
         watched,
         views,
         commands,
+        commands_ran,
+        screens: screens.clone(),
     });
     Ok(Loaded {
         texts,
@@ -266,6 +286,7 @@ pub fn load(base: &Source, options: &Options) -> Result<Loaded, String> {
         layers,
         retextures,
         camera,
+        screens,
         scripts,
         properties,
         running,

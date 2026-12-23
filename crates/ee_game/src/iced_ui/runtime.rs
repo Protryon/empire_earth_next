@@ -11,7 +11,7 @@ use super::ui_db::UiDb;
 use super::{
     campaign, campaign_editor, campaign_scenario, chat_input, chat_log, civ_builder, civ_choice, custom_campaign,
     debug_out, debug_sound, diplomacy, editor_subscreens, editor_triggers, file_picker, game_tools, hud, lan_lobby,
-    lobby_dialogs, lobby_internet, lobby_staging, main_menu, modal_dialog, pause_menu, post_game, random_map,
+    lobby_dialogs, lobby_internet, lobby_staging, main_menu, mod_form, modal_dialog, pause_menu, post_game, random_map,
     save_game, scenario_editor, scenario_intro, settings, single_player, splash, theme, ScreenId,
 };
 
@@ -48,6 +48,7 @@ pub(super) enum Screen {
     LobbyStartupError(lobby_dialogs::StartupError),
     LobbyStaging(Box<lobby_staging::LobbyStagingScreen>),
     ModalDialog(Box<modal_dialog::ModalDialogScreen>),
+    ModForm(Box<mod_form::ModForm>),
 }
 
 impl Screen {
@@ -87,6 +88,7 @@ impl Screen {
             Screen::LobbyDialogs(_) | Screen::LobbyStartupError(_) => ScreenId::LobbyDialogs,
             Screen::LobbyStaging(_) => ScreenId::LobbyStaging,
             Screen::ModalDialog(_) => ScreenId::ModalDialog,
+            Screen::ModForm(_) => ScreenId::ModForm,
         }
     }
 
@@ -125,6 +127,7 @@ impl Screen {
             | Screen::EditorTriggers(_)
             | Screen::LobbyStartupError(_)
             | Screen::LobbyDialogs(_)
+            | Screen::ModForm(_)
             | Screen::ModalDialog(_) => Vec::new(),
         }
     }
@@ -162,6 +165,7 @@ impl Screen {
             Screen::LobbyDialogs(w) => w.view::<ee_iced::Renderer>(size).map(ScreenMessage::LobbyDialogs),
             Screen::LobbyStaging(w) => w.view::<ee_iced::Renderer>(size).map(ScreenMessage::LobbyStaging),
             Screen::ModalDialog(m) => m.view::<ee_iced::Renderer>(size).map(ScreenMessage::ModalDialog),
+            Screen::ModForm(m) => m.view::<ee_iced::Renderer>(size).map(ScreenMessage::ModForm),
         }
     }
 
@@ -174,6 +178,7 @@ impl Screen {
             Screen::CampaignScenario(s) => s.set_render_scale(scale),
             Screen::ChatInput(s) => s.set_render_scale(scale),
             Screen::DebugSound(s) => s.set_render_scale(scale),
+            Screen::ModForm(s) => s.set_render_scale(scale),
             Screen::ChatLog(s) => s.set_render_scale(scale),
             Screen::CivBuilder(s) => s.set_render_scale(scale),
             Screen::CivChoice(s) => s.set_render_scale(scale),
@@ -206,6 +211,7 @@ impl Screen {
             Screen::PostGame(s) => s.set_pointer_rest(rested, pointer),
             Screen::CivBuilder(s) => s.set_pointer_rest(rested, pointer),
             Screen::PauseMenu(s) => s.set_pointer_rest(rested, pointer),
+            Screen::ModForm(s) => s.set_pointer_rest(rested, pointer),
             _ => {}
         }
     }
@@ -219,6 +225,7 @@ impl Screen {
             Screen::PostGame(_) => Some(post_game::HELP_DELAY),
             Screen::CivBuilder(_) => Some(civ_builder::HELP_DELAY),
             Screen::PauseMenu(_) => Some(pause_menu::HELP_DELAY),
+            Screen::ModForm(s) => Some(s.help_delay()),
             _ => None,
         }
     }
@@ -237,6 +244,7 @@ impl Screen {
             Screen::PostGame(s) => s.help_key(),
             Screen::CivBuilder(s) => s.help_key(),
             Screen::PauseMenu(s) => s.help_key(),
+            Screen::ModForm(s) => s.help_key(),
             _ => None,
         }
     }
@@ -265,6 +273,7 @@ impl Screen {
             (Screen::Hud(s), ScreenMessage::Hud(m)) => in_game::hud(s, m),
             (Screen::Diplomacy(s), ScreenMessage::Diplomacy(m)) => in_game::diplomacy(s, m),
             (Screen::DebugSound(s), ScreenMessage::DebugSound(m)) => in_game::debug_sound(s, m),
+            (Screen::ModForm(s), ScreenMessage::ModForm(m)) => in_game::mod_form(s, m),
             (Screen::ChatInput(s), ScreenMessage::ChatInput(m)) => in_game::chat_input(s, m),
             (Screen::PostGame(s), ScreenMessage::PostGame(m)) => post_game::post_game(s, m),
             (Screen::ScenarioEditor(s), ScreenMessage::ScenarioEditor(m)) => editor::scenario_editor(s, m),
@@ -838,6 +847,15 @@ impl Runtime {
                 self.install(Screen::DebugSound(Box::new(panel)));
                 Ok(())
             }
+            OpenedTexts::ModForm(shown) => {
+                let skins = mod_form::Skins::load().map_err(|e| (ScreenId::ModForm, e))?;
+                self.install(Screen::ModForm(Box::new(mod_form::ModForm::new(
+                    &crate::mods::active().screens,
+                    skins,
+                    shown,
+                ))));
+                Ok(())
+            }
             OpenedTexts::ChatInput(snap) => {
                 if let Some(Screen::ChatInput(c)) = self.layer_mut(ScreenId::ChatInput) {
                     c.set_snapshot(snap);
@@ -1103,6 +1121,7 @@ fn draw_frame_into(
         updated_lobby_dialogs,
         updated_lobby_staging,
         updated_modal_dialog,
+        updated_mod_form,
         sound_values,
     ) = mailbox(|m| {
         (
@@ -1129,6 +1148,7 @@ fn draw_frame_into(
             m.updated_lobby_dialogs.take(),
             m.updated_lobby_staging.take(),
             m.updated_modal_dialog.take(),
+            m.updated_mod_form.take(),
             m.nav.model_of(super::FORM_DEBUG_SOUND).map(|model| model.sound_values),
         )
     });
@@ -1297,6 +1317,11 @@ fn draw_frame_into(
                 panel.show_values(values);
             }
         }
+        if let Some(shown) = updated_mod_form {
+            if let Some(Screen::ModForm(m)) = rt.layer_mut(ScreenId::ModForm) {
+                m.set_shown(shown);
+            }
+        }
         if let Some(snap) = updated_modal_dialog {
             if let Some(m) = rt.find_layer(|s| match s {
                 Screen::ModalDialog(x) => Some(x),
@@ -1456,6 +1481,9 @@ fn draw_frame_into(
             let top = layers.len().saturating_sub(1);
             for (i, screen) in layers.iter_mut().enumerate() {
                 screen.set_render_scale(scale);
+                if let Screen::ModForm(form) = screen {
+                    form.set_window(logical_size);
+                }
                 if let Screen::Hud(hud) = screen {
                     hud.set_pointer(
                         Point::new(pointer.x, pointer.y),
