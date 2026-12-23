@@ -18,12 +18,11 @@ use std::sync::{
     Mutex,
 };
 
-pub(crate) use ee_render::gestate::TextAlignment;
 use ee_sim::scenario::fields::EeScenarioEffectFields;
 
 pub(crate) use crate::editor::editor_tscreen::sliders::Role as SliderRole;
 
-pub(crate) use crate::editor::editor_tscreen::EffectText;
+pub(crate) use crate::editor::editor_tscreen::{EffectText, TextAlignment};
 
 pub use ee_sim::ids::ScenarioElementId;
 use ee_sim::scenario::lists::ScenarioElementKind;

@@ -15,6 +15,7 @@ use ee_base::plat_winit::{GameWindow, SurfaceWindow};
 use wgpu::{PresentMode, TextureFormat};
 
 use crate::renderer::gpu::{poll_until, Gpu, GPU_WAIT_MS};
+use crate::renderer::settings::FrameLimit;
 
 /// Presented frames the GPU may be behind by before a present waits for the oldest one's work (DXGI's frame latency).
 const MAX_FRAMES_IN_FLIGHT: usize = 2;
@@ -131,8 +132,7 @@ pub struct Present<'a> {
     pub wait: bool,
     /// the brightness gamma (0 or 1: none)
     pub gamma: f32,
-    /// the frame rate setting (0: none; < 0: as fast as possible)
-    pub frame_limit: i64,
+    pub frame_limit: FrameLimit,
 }
 
 /// A window's swap chain.
@@ -405,7 +405,7 @@ impl Presenter {
     /// acquired).
     pub fn present(&mut self, gpu: &Gpu, present: &Present<'_>) -> bool {
         let no_vsync = *self.no_vsync.get_or_insert_with(|| std::env::var_os("EE_GX_NOVSYNC").is_some());
-        let unthrottled = !present.wait || present.frame_limit != 0 || no_vsync;
+        let unthrottled = !present.wait || present.frame_limit != FrameLimit::VSync || no_vsync;
         let swap = match self.swaps.entry(present.window) {
             Entry::Occupied(entry) => entry.into_mut(),
             Entry::Vacant(entry) => {
@@ -478,9 +478,9 @@ impl Presenter {
         if let Some(p) = &mut self.profile {
             p.stats.wait += p.lap();
         }
-        if present.frame_limit > 0 {
+        if let FrameLimit::AtMost(frames) = present.frame_limit {
             let now = self.started.elapsed().as_micros() as u64;
-            if let Some(wait) = self.limiter.delay(now, present.frame_limit as u64) {
+            if let Some(wait) = self.limiter.delay(now, u64::from(frames.get())) {
                 std::thread::sleep(Duration::from_micros(wait));
             }
         }

@@ -16,6 +16,7 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::gfx::effect_reads::{EffectScope, GraphicEffectId};
+use crate::gfx::effect_state::{OpResult, Stop};
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeTransformation, GeVector};
 use ee_sim::ids::UnitHandle;
 use ee_sim::world::view::{PlayerSlots, PlayerUnitScan};
@@ -326,8 +327,8 @@ fn sweep_case(
         let mut second = mgr::memory_file();
         if let Some(copy) = copy {
             first.rewind();
-            load = copy.load(token, &mut first, w.save_version, sim_world).err().map_or(0, ee_base::fs::Error::code);
-            repair = copy.repair(token, sim_world);
+            load = code(copy.load(token, &mut first, w.save_version, sim_world).map_err(Stop::from));
+            repair = code(copy.repair(token, sim_world));
             let _ = copy.save(token, &mut second, w.save_version, sim_world);
             copy.release_resources(sim_world);
         }
@@ -351,7 +352,7 @@ fn sweep_case(
         kind.0 as u32,
         row,
         entry as u32,
-        result as u32,
+        code(result) as u32,
         u32::from(handle != 0),
         u32::from(made.is_some()),
         load as u32,
@@ -361,6 +362,11 @@ fn sweep_case(
         words.extend_from_slice(&[lengths[i], hashes[i] as u32, (hashes[i] >> 32) as u32]);
     }
     token.session.recording.commit(EFSW, &mgr::capture_payload(&words, &bytes));
+}
+
+/// An operation's result as the capture's word.
+fn code(result: OpResult) -> i32 {
+    result.map_or_else(Stop::code, |()| 0)
 }
 
 #[cfg(test)]

@@ -1,6 +1,7 @@
 //! A scripted `Effect2DHost` and an in-memory effect file for the twenty-first round's 2D effects' tests
 //! (`effect_icons.rs`, `effect_glow.rs`, `effect_decal.rs`): every call logged, the answers set by the test.
 
+use ee_base::fs::{Error, Result};
 use ee_base::math::types::{Ge2DPoint, Ge3DPoint, GeTransformation};
 
 use crate::gfx::effect_2d::Effect2DHost;
@@ -8,7 +9,7 @@ use crate::gfx::effect_confirm::{EeGfxConfirmGoal, EeGfxConfirmUnit};
 use crate::gfx::effect_glow::{EeGfxGlowArea, EeGfxGlowPlace, EeGfxGlowSetUp};
 use crate::gfx::effect_icons::EeGfxIconUnit;
 use crate::gfx::effect_sprite::EeGfx2DPoint;
-use crate::gfx::effect_state::EeGfxParticleTick;
+use crate::gfx::effect_state::{EeGfxParticleTick, OpResult, Stop};
 use crate::gfx::effect_vent::EeGfxFrames;
 use crate::gfx::raster::EeGfxModel;
 
@@ -16,8 +17,8 @@ use crate::gfx::raster::EeGfxModel;
 pub struct Host {
     pub random: std::sync::Arc<crate::gfx::effect_state::EffectRandom>,
     pub calls: Vec<String>,
-    pub base: i32,
-    pub media: i32,
+    pub base: Option<Stop>,
+    pub media: Option<Error>,
     pub location: GeTransformation,
     pub unit: EeGfxIconUnit,
     /// the points under an area effect
@@ -33,14 +34,14 @@ impl Effect2DHost for Host {
     fn effect_random(&self) -> std::sync::Arc<crate::gfx::effect_state::EffectRandom> {
         self.random.clone()
     }
-    fn base_queue(&mut self, _r: &mut crate::gfx::effect_state::EeGfxEffectRecord) -> i32 {
+    fn base_queue(&mut self, _r: &mut crate::gfx::effect_state::EeGfxEffectRecord) -> OpResult {
         self.calls.push("base".into());
-        self.base
+        self.base.map_or(Ok(()), Err)
     }
     fn queue(&mut self, index: u32) {
         self.calls.push(format!("queue {index}"));
     }
-    fn load_media(&mut self) -> i32 {
+    fn load_media(&mut self) -> Result<()> {
         panic!("not these kinds'")
     }
     fn frames(&mut self, _index: u32) -> EeGfxFrames {
@@ -70,9 +71,9 @@ impl Effect2DHost for Host {
     fn terrain_z(&mut self, _x: f32, _y: f32) -> f32 {
         0.0
     }
-    fn object_media(&mut self) -> i32 {
+    fn object_media(&mut self) -> Result<()> {
         self.calls.push("media".into());
-        self.media
+        self.media.map_or(Ok(()), Err)
     }
     fn icon_unit(&mut self) -> EeGfxIconUnit {
         self.unit

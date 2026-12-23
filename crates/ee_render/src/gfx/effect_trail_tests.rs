@@ -6,6 +6,7 @@ use crate::gfx::effect_confirm::{EeGfxConfirmGoal, EeGfxConfirmUnit};
 use crate::gfx::effect_file_mock::WordFile;
 use crate::gfx::effect_state::EffectRandom;
 use crate::gfx::effect_state::SaveVersion;
+use crate::gfx::effect_state::Stop;
 use crate::gfx::effect_vent::EeGfxFrames;
 use crate::gfx::raster::{EeGfxModel, LogRaster};
 use ee_base::math::types::GeTransformation;
@@ -21,13 +22,13 @@ impl Effect2DHost for Host {
     fn effect_random(&self) -> std::sync::Arc<EffectRandom> {
         self.random.clone()
     }
-    fn base_queue(&mut self, _r: &mut crate::gfx::effect_state::EeGfxEffectRecord) -> i32 {
-        0
+    fn base_queue(&mut self, _r: &mut crate::gfx::effect_state::EeGfxEffectRecord) -> OpResult {
+        Ok(())
     }
     fn queue(&mut self, index: u32) {
         self.calls.push(format!("queue {index}"));
     }
-    fn load_media(&mut self) -> i32 {
+    fn load_media(&mut self) -> Result<()> {
         panic!("not the trails'")
     }
     fn frames(&mut self, _index: u32) -> EeGfxFrames {
@@ -57,9 +58,9 @@ impl Effect2DHost for Host {
     fn terrain_z(&mut self, _x: f32, _y: f32) -> f32 {
         0.0
     }
-    fn object_media(&mut self) -> i32 {
+    fn object_media(&mut self) -> Result<()> {
         self.calls.push("media".into());
-        0
+        Ok(())
     }
     fn wind(&mut self) -> Ge3DPoint {
         Ge3DPoint { x: 0.0, y: 0.0, z: 0.0 }
@@ -82,7 +83,13 @@ fn facts() -> EeGfxGraphicFacts {
     }
 }
 
-fn run(op: EeGfxEffect3DOp, r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut Host, x: &mut LogRaster) -> i32 {
+fn run(
+    op: EeGfxEffect3DOp,
+    r: &mut EeGfxEffectRecord,
+    g: &EeGfxGraphicFacts,
+    h: &mut Host,
+    x: &mut LogRaster,
+) -> OpResult {
     // SAFETY: the record is live and only reached through this pointer during the call
     x.drawn(op.draws(), |l| effect2d(op, r, g, h, l))
 }
@@ -97,7 +104,7 @@ fn breath_takes_its_timings_from_the_mouth_and_the_move() {
     h.random.set_random_seed(4);
     let mut x = LogRaster::default();
     let g = facts();
-    run(EeGfxEffect3DOp::CreateBetween, &mut r, &g, &mut h, &mut x);
+    let _ = run(EeGfxEffect3DOp::CreateBetween, &mut r, &g, &mut h, &mut x);
     assert_eq!((r.sprite.duration, r.sprite.speed, r.sprite.slow_down), (550, 10.5, 460.0));
     assert_eq!(r.position, Ge3DPoint { x: 1.0, y: 2.0, z: 3.0 });
     assert_eq!((r.sprite.start, r.sprite.flag, r.sprite.shrinking), (Ge3DPoint::default(), false, false));
@@ -105,14 +112,14 @@ fn breath_takes_its_timings_from_the_mouth_and_the_move() {
     assert!((r.sprite.velocity.y - half).abs() < 1e-6 && (r.sprite.velocity.z + half).abs() < 1e-6);
     // without the tag list: inert
     let mut q = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_WINTER_BREATH);
-    run(EeGfxEffect3DOp::CreateBetween, &mut q, &g, &mut h, &mut x);
+    let _ = run(EeGfxEffect3DOp::CreateBetween, &mut q, &g, &mut h, &mut x);
     assert_eq!((q.sprite.duration, q.sprite.speed, q.sprite.fade), (0, 0.0, 0.0));
-    assert_eq!(run(EeGfxEffect3DOp::Step, &mut q, &g, &mut h, &mut x), 7);
+    assert_eq!(run(EeGfxEffect3DOp::Step, &mut q, &g, &mut h, &mut x), Err(Stop::Ended));
     // a step slows by the fade; a draw past both delays makes three puffs
-    assert_eq!(run(EeGfxEffect3DOp::Step, &mut r, &g, &mut h, &mut x), 0);
+    assert_eq!(run(EeGfxEffect3DOp::Step, &mut r, &g, &mut h, &mut x), Ok(()));
     assert_eq!(r.sprite.age, 100.0);
-    run(EeGfxEffect3DOp::Queue, &mut r, &g, &mut h, &mut x);
-    run(EeGfxEffect3DOp::DrawPass6, &mut r, &g, &mut h, &mut x);
+    let _ = run(EeGfxEffect3DOp::Queue, &mut r, &g, &mut h, &mut x);
+    let _ = run(EeGfxEffect3DOp::DrawPass6, &mut r, &g, &mut h, &mut x);
     assert_eq!(x.calls.len(), 3);
     let mut m = WordFile::default();
     let _ = effect2d_file(EeGfxEffect3DOp::Save, &mut r, &mut m, SaveVersion::default(), &mut h);
@@ -130,12 +137,12 @@ fn projectile_runs_its_line_in_the_duration() {
     let mut h = Host { frames: EeGfxFrames { start: 1, time: 50, count: 3, last: 2 }, ..Default::default() };
     let mut x = LogRaster::default();
     let g = facts();
-    run(EeGfxEffect3DOp::CreateBetween, &mut r, &g, &mut h, &mut x);
+    let _ = run(EeGfxEffect3DOp::CreateBetween, &mut r, &g, &mut h, &mut x);
     assert_eq!((r.position.x, r.sprite.velocity), (1.0, Ge3DPoint { x: 3.0, y: 4.0, z: 0.0 }));
-    run(EeGfxEffect3DOp::SetUp, &mut r, &g, &mut h, &mut x);
+    let _ = run(EeGfxEffect3DOp::SetUp, &mut r, &g, &mut h, &mut x);
     // 1000 ms * 0.00001 over a length of 5
     assert_eq!((r.sprite.frame, r.sprite.speed), (1, 0.01 / 5.0));
-    assert_eq!(run(EeGfxEffect3DOp::Step, &mut r, &g, &mut h, &mut x), 0);
+    assert_eq!(run(EeGfxEffect3DOp::Step, &mut r, &g, &mut h, &mut x), Ok(()));
     assert_eq!((r.sprite.frame, r.sprite.time), (0, 0.0));
     assert_eq!(r.position.x, 3.0 * r.sprite.age + 1.0);
     let mut m = WordFile::default();
@@ -148,7 +155,7 @@ fn projectile_runs_its_line_in_the_duration() {
         (r.sprite.start, r.sprite.velocity, r.sprite.age)
     );
     for _ in 0..600 {
-        if run(EeGfxEffect3DOp::Step, &mut r, &g, &mut h, &mut x) == 7 {
+        if run(EeGfxEffect3DOp::Step, &mut r, &g, &mut h, &mut x) == Err(Stop::Ended) {
             return;
         }
     }
