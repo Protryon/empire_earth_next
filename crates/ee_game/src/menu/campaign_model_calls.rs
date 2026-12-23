@@ -71,12 +71,7 @@ impl<C: Cpp> CampaignModelHost for CampaignFiles<C> {
         (ok, self.kept(), lines)
     }
     fn delete(&mut self, name: &[u8]) -> bool {
-        let c = &mut self.0;
-        c.cem_delete_reset();
-        c.cem_delete_volume();
-        c.cem_delete_directory();
-        c.cem_delete_file(EeScreensShimText::of(name));
-        c.cem_delete()
+        self.0.cem_delete(EeScreensShimText::of(name))
     }
     fn reset_begin(&mut self) {
         let c = &mut self.0;
@@ -87,15 +82,12 @@ impl<C: Cpp> CampaignModelHost for CampaignFiles<C> {
     }
     fn files(&mut self, directory: Directory) -> Vec<Vec<u8>> {
         let c = &mut self.0;
-        c.cem_directory_volume();
         match directory {
             Directory::Campaigns => {
-                c.cem_directory_campaigns();
                 c.cem_path_add(0);
                 c.cem_list_campaign_files();
             }
             Directory::Scenarios => {
-                c.cem_directory_scenarios();
                 c.cem_path_add(1);
                 c.cem_list_scenario_files();
             }

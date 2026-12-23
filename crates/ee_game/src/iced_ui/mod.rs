@@ -1095,11 +1095,9 @@ pub(crate) fn with_scenario_intro<R>(f: impl FnOnce(&mut crate::menu::scenario_i
     mailbox(|m| f(m.intro_form.get_or_insert_default()))
 }
 
-/// The campaign selection and the scenario's introduction dropped with the UI manager; the introduction's files are
-/// deleted outside the mailbox's lock.
+/// The campaign selection and the scenario's introduction dropped with the UI manager, outside the mailbox's lock.
 #[cfg(not(test))]
 pub(crate) fn drop_form_managers() {
-    crate::menu::scenario_intro::live::delete_files();
     drop(mailbox(|m| {
         m.nav_events.clear();
         (m.campaign_form.take(), m.intro_form.take())

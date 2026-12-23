@@ -8,6 +8,8 @@
 //! Drawn only (the renderer's thread).
 
 use crate::gestate::{BlendFactor, CompareFunction, CullMode, ZBufferMode};
+use crate::renderer::models::StageOp;
+use crate::renderer::scene_state::ShadingSource;
 use ee_base::math::types::Ge3DPoint;
 
 use crate::gfx::draw_list::DrawList;
@@ -17,7 +19,8 @@ use crate::gfx::raster::{EeGfxTexture, EeGfxTextureLoad};
 use crate::gfx::ro_media;
 use crate::gfx::terrain::{cloud_layer, sky_frame};
 use crate::renderer::sky::{ambient_bytes, viewport_pixels, SkyBlend, SkyDraw, SkyLight, SkyMesh, SkyVertex};
-use crate::renderer::textures::TextureId;
+use crate::renderer::texture_files::TextureRequest;
+use crate::renderer::textures::{TextureId, TextureStage};
 
 /// `kHighlightOpacity` (0x441418): the editor brush's highlight.
 pub const HIGHLIGHT_OPACITY: f32 = 0.5;
@@ -25,10 +28,6 @@ pub const HIGHLIGHT_OPACITY: f32 = 0.5;
 const STAR_U: f32 = 6.0;
 /// `kSkyRearClipping` (0x441b94): the sky's rear clipping distance.
 const SKY_REAR_CLIPPING: f32 = 20000.0;
-/// `kMipFilterNone`, `kMipFilterLinear`; `kAddressingWrap`.
-const MIP_FILTER_NONE: u32 = 0;
-const MIP_FILTER_LINEAR: u32 = 2;
-const ADDRESSING_WRAP: u32 = 2;
 
 /// The cloud layer's ten triangles (0x44142c).
 const CLOUD_INDICES: [u32; 30] =
@@ -103,57 +102,47 @@ pub struct EeGfxTerrainTextures {
 }
 
 /// A sky texture's load: 32 bits when the screen has them, the settings' MIP levels dropped, alpha and MIP maps,
-/// modulated, bilinear, wrapped, the MIP filter `mip_filter`.
-fn sky_texture(x: &mut DrawList, m: &EeGfxTerrainMedia, mip_filter: u32) -> EeGfxTextureLoad {
+/// modulated, wrapped.
+fn sky_texture(x: &mut DrawList, m: &EeGfxTerrainMedia) -> EeGfxTextureLoad {
     EeGfxTextureLoad {
-        pixel_depth: if x.texture_32bit() { 32 } else { 16 },
-        mip_levels_to_drop: m.mip_levels_to_drop,
-        frame_format: 0,
-        volatility: 1,
-        use_pack: true,
-        has_alpha: true,
-        mip_maps: true,
-        alpha_mode: crate::gestate::StageOperation::Modulate,
-        color_mode: crate::gestate::StageOperation::Modulate,
-        min_filter: 1,
-        mag_filter: 1,
-        mip_filter,
-        mip_bias: 0.0,
-        addressing: ADDRESSING_WRAP,
+        request: TextureRequest {
+            pixel_depth: if x.texture_32bit() { 32 } else { 16 },
+            has_alpha: true,
+            mip_maps: true,
+            drop_levels: m.mip_levels_to_drop as i32,
+            frame_format: 0,
+            use_pack: true,
+        },
+        stage: TextureStage::default(),
     }
 }
 
 /// `CreateStarModels` (0x5126ce)'s star texture.
 fn load_star_texture(x: &mut DrawList, m: &EeGfxTerrainMedia) {
-    let load = sky_texture(x, m, if m.trilinear { MIP_FILTER_LINEAR } else { MIP_FILTER_NONE });
+    let load = sky_texture(x, m);
     let texture = x.load_texture(STAR_TEXTURE_NAME, &load);
     set_texture(x, STAR_TEXTURE, texture);
 }
 
 /// `CreateCloudModel` (0x512bc4)'s cloud texture.
 fn load_cloud_texture(x: &mut DrawList, m: &EeGfxTerrainMedia) {
-    let load = sky_texture(x, m, if m.trilinear { MIP_FILTER_LINEAR } else { MIP_FILTER_NONE });
+    let load = sky_texture(x, m);
     let texture = x.load_texture(CLOUD_TEXTURE_NAME, &load);
     set_texture(x, CLOUD_TEXTURE, texture);
 }
 
-/// An area-effect texture's load: 16 bits, no alpha, no MIP maps, point filtered, wrapped, the stage operation `op`.
-fn area_texture(op: crate::gestate::StageOperation) -> EeGfxTextureLoad {
+/// An area-effect texture's load: 16 bits, no alpha, no MIP maps, wrapped, `op` for its colour and its alpha.
+fn area_texture(op: StageOp) -> EeGfxTextureLoad {
     EeGfxTextureLoad {
-        pixel_depth: 16,
-        mip_levels_to_drop: 0,
-        frame_format: 0,
-        volatility: 1,
-        use_pack: true,
-        has_alpha: false,
-        mip_maps: false,
-        alpha_mode: op,
-        color_mode: op,
-        min_filter: 0,
-        mag_filter: 0,
-        mip_filter: MIP_FILTER_NONE,
-        mip_bias: 0.0,
-        addressing: ADDRESSING_WRAP,
+        request: TextureRequest {
+            pixel_depth: 16,
+            has_alpha: false,
+            mip_maps: false,
+            drop_levels: 0,
+            frame_format: 0,
+            use_pack: true,
+        },
+        stage: TextureStage { color_mode: op, alpha_mode: op, ..TextureStage::default() },
     }
 }
 
@@ -164,8 +153,8 @@ pub fn create_sky_model(x: &mut DrawList, m: &EeGfxTerrainMedia) -> EeGfxTerrain
     if m.draw_clouds {
         load_cloud_texture(x, m);
     }
-    let area = x.load_texture("textures\\AreaEffect", &area_texture(crate::gestate::StageOperation::Texture));
-    let circle = x.load_texture("textures\\CircleAreaEffect", &area_texture(crate::gestate::StageOperation::Modulate));
+    let area = x.load_texture("textures\\AreaEffect", &area_texture(StageOp::Texture));
+    let circle = x.load_texture("textures\\CircleAreaEffect", &area_texture(StageOp::Modulate));
     set_texture(x, AREA_EFFECT, area);
     set_texture(x, CIRCLE_AREA_EFFECT, circle);
     EeGfxTerrainTextures { area_effect: area, circle_area_effect: circle }
@@ -241,19 +230,19 @@ pub fn render_scene<C>(
     s: &EeGfxTerrainScene<'_, C>,
     mut drawn: impl FnMut(&mut C, bool, &mut dyn FnMut(&mut DrawList)),
 ) {
-    let (mut alpha_ref, mut alpha_testing) = (0.0, 0);
+    let (mut alpha_ref, mut alpha_testing) = (0.0, false);
     drawn(cx, true, &mut |l| {
         alpha_ref = l.get_alpha_ref();
         alpha_testing = l.get_alpha_testing();
         l.set_blending(BlendFactor::SrcAlpha, BlendFactor::InvSrcAlpha);
         l.set_zbuffer(ZBufferMode::TestAndWrite);
         l.set_zcompare(CompareFunction::LessEqual);
-        l.set_alpha_testing(0);
-        l.set_shading_source(1);
+        l.set_alpha_testing(false);
+        l.set_shading_source(ShadingSource::Vertex);
         l.set_culling(CullMode::None);
         l.lighting(EeGfxLighting::Off);
         l.lighting(EeGfxLighting::SceneFog);
-        l.set_fog(0);
+        l.set_fog(false);
         l.set_blending(BlendFactor::One, BlendFactor::Zero);
         l.set_zbuffer(ZBufferMode::TestOnly);
         l.lighting(EeGfxLighting::White);
@@ -263,8 +252,8 @@ pub fn render_scene<C>(
         l.set_blending(BlendFactor::SrcAlpha, BlendFactor::InvSrcAlpha);
         l.set_zbuffer(ZBufferMode::TestAndWrite);
         l.set_zcompare(CompareFunction::LessEqual);
-        l.set_alpha_testing(0);
-        l.set_shading_source(1);
+        l.set_alpha_testing(false);
+        l.set_shading_source(ShadingSource::Vertex);
         l.set_culling(CullMode::None);
         l.lighting(EeGfxLighting::Off);
         l.lighting(EeGfxLighting::SceneFog);
@@ -450,10 +439,10 @@ mod tests {
         assert_eq!(
             textures,
             [
-                "texture textures\\stars 32 true 1 2 2",
-                "texture textures\\fx_cloudtexture 32 true 1 2 2",
-                "texture textures\\AreaEffect 16 false 0 0 2",
-                "texture textures\\CircleAreaEffect 16 false 0 0 2",
+                "texture textures\\stars 32 true true 0 Wrap Modulate Modulate",
+                "texture textures\\fx_cloudtexture 32 true true 0 Wrap Modulate Modulate",
+                "texture textures\\AreaEffect 16 false false 0 Wrap Texture Texture",
+                "texture textures\\CircleAreaEffect 16 false false 0 Wrap Modulate Modulate",
             ]
         );
         let media = &mut x.tables.borrow_mut().media;
@@ -506,7 +495,7 @@ mod tests {
 
     #[test]
     fn the_scene_draws_the_terrain_then_the_effects_and_restores_the_alpha_test() {
-        let mut x = LogRaster { alpha_ref: 0.25, alpha_testing: 1, ..LogRaster::default() };
+        let mut x = LogRaster { alpha_ref: 0.25, alpha_testing: true, ..LogRaster::default() };
         let log = std::cell::RefCell::new(Vec::new());
         let host = |_: &mut LogRaster| log.borrow_mut().push("host");
         render_scene(&mut x, &EeGfxTerrainScene { draw_terrain: &host, draw_effects: &host }, |x, draws, f| {

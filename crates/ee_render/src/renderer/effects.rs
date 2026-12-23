@@ -230,7 +230,7 @@ pub fn batch_uniform_words(
         None => (0.0, 1.0, 0.0, [0.0; 3]),
     };
     let (alpha_func, alpha_ref) = match state.alpha_test {
-        Some((cmp, r)) => (cmp.code(), r),
+        Some((cmp, r)) => (cmp.shader_code(), r),
         None => (0, 0.0),
     };
     let stage_flags =

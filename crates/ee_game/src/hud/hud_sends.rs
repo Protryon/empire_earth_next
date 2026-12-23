@@ -18,6 +18,7 @@ use crate::hud::resource::Resource;
 use crate::hud::status_button::ButtonMessage;
 use crate::input::hot_keys::{GroupAction, Selection};
 use crate::input::mouse_modes::AirportCommand;
+use ee_sim::ids::PlayerId;
 use ee_sim::netmsg::bodies::t as message;
 
 /// One record message: its kind and its members in wire order.
@@ -84,24 +85,27 @@ pub(crate) fn chat_type(recipient: u32) -> Msg {
 }
 
 /// `amount` of `resource` added to `player`'s store or taken from it.
-pub(crate) fn change_resource(player: u32, resource: Resource, amount: u32, add: bool) -> Msg {
-    let values = vec![int(amount.into()), int(player.into()), long(resource as i64), byte(add.into())];
+pub(crate) fn change_resource(player: PlayerId, resource: Resource, amount: u32, add: bool) -> Msg {
+    let values = vec![int(amount.into()), int(player.raw().into()), long(resource as i64), byte(add.into())];
     Msg { kind: message::ADD_REMOVE_RESOURCES, values }
 }
 
 /// The local player's stance towards `player`.
-pub(crate) fn stance(player: u32, hostile: bool) -> Msg {
-    Msg { kind: message::SET_DIPLOMATIC_STANCE, values: vec![long(player.into()), long(hostile.into())] }
+pub(crate) fn stance(player: PlayerId, hostile: bool) -> Msg {
+    Msg { kind: message::SET_DIPLOMATIC_STANCE, values: vec![long(player.raw().into()), long(hostile.into())] }
 }
 
 /// Whether `player` gets the local player's custom chat.
-pub(crate) fn custom_chat(player: u32, selected: bool) -> Msg {
-    Msg { kind: message::SELECT_CUSTOM_PLAYER_FOR_CHAT, values: vec![long(player.into()), flag(selected.into())] }
+pub(crate) fn custom_chat(player: PlayerId, selected: bool) -> Msg {
+    Msg { kind: message::SELECT_CUSTOM_PLAYER_FOR_CHAT, values: vec![long(player.raw().into()), flag(selected.into())] }
 }
 
 /// port: computer `player`'s new AI and difficulty.
-pub(crate) fn computer_ai(player: u32, engine: u8, difficulty: u8) -> Msg {
-    Msg { kind: message::COMPUTER_AI, values: vec![long(player.into()), long(engine.into()), long(difficulty.into())] }
+pub(crate) fn computer_ai(player: PlayerId, engine: u8, difficulty: u8) -> Msg {
+    Msg {
+        kind: message::COMPUTER_AI,
+        values: vec![long(player.raw().into()), long(engine.into()), long(difficulty.into())],
+    }
 }
 
 /// The main game's events' messages; `player` is the current one.
@@ -118,9 +122,9 @@ pub(crate) fn main_game(message: MainGameMessage, player: i64) -> Msg {
 
 /// `EEMPayTribute` to player `to` of the diplomacy form's amounts (food, wood, gold, stone, iron: the members are
 /// food, gold, iron, stone, wood).
-pub(crate) fn tribute(to: u32, amounts: &[u32; 5]) -> Msg {
+pub(crate) fn tribute(to: PlayerId, amounts: &[u32; 5]) -> Msg {
     let m = |i: usize| int(amounts[i] as i64);
-    Msg { kind: message::PAY_TRIBUTE, values: vec![m(0), m(2), m(4), m(3), m(1), byte(to as i64)] }
+    Msg { kind: message::PAY_TRIBUTE, values: vec![m(0), m(2), m(4), m(3), m(1), byte(to.raw().into())] }
 }
 
 /// Selection orders carry saved IDs and signed tile coordinates until

@@ -5,7 +5,7 @@
 //! Determinism (RUST_PLAN 2.1): the amounts are the original's `f32` expressions, `UMCeil` and `UMFloatToLong` over
 //! `lrintf`; the visible-site test is `GE3DPoint::DistanceToSquared` (ee_ge's).
 
-use crate::ids::{GoalId, PlayerHandle, UnitClassHandle, UnitHandle};
+use crate::ids::{GoalId, PlayerHandle, TechNodeId, UnitClassHandle, UnitHandle};
 use crate::units::rust_goal::{GoalAction, GoalArgs};
 use ee_base::math::types::Ge3DPoint;
 
@@ -70,7 +70,7 @@ pub struct Build {
     pub(super) player: Option<PlayerHandle>,
     pub(super) target: Held,
     pub(super) class: Option<UnitClassHandle>,
-    pub(super) node: u64,
+    pub(super) node: Option<TechNodeId>,
     pub(super) technology: i32,
     pub(super) target_type: i32,
     pub(super) scale: i32,
@@ -93,7 +93,7 @@ impl Build {
             player: None,
             target: Held::None,
             class: None,
-            node: 0,
+            node: None,
             technology: TECH_NONE,
             target_type: 0,
             scale: 0,
@@ -208,8 +208,7 @@ impl BuildIdentity {
         };
         let class_type =
             crate::world::ClassView::from_world_handle(world, state.class).map_or(0, |c| c.unit_type() as i32);
-        let node =
-            crate::ids::TechNodeId::from_raw(state.node).map_or(0, |id| super::tech_cases::node_info(world, id).0);
+        let node = state.node.map_or(0, |id| super::tech_cases::node_info(world, id).0);
         Self { state, player, target, class_type, node }
     }
 }
@@ -228,7 +227,7 @@ struct PreparedWork {
 
 struct WorkCredit {
     amount: i32,
-    node: u64,
+    node: Option<TechNodeId>,
     repair: bool,
     payer: Option<PlayerHandle>,
 }
@@ -411,7 +410,7 @@ pub trait BuildHost: GoalHost {
     #[cfg(test)]
     /// a foundation become a building site: the technology determines the wonder notice and sound, the media, the parts at 2
     /// hit points and finished, the building's part finished
-    fn foundation_started(&mut self, site: (Option<UnitHandle>, UnitHandle), node: u64);
+    fn foundation_started(&mut self, site: (Option<UnitHandle>, UnitHandle), node: Option<TechNodeId>);
     /// the goal's `GetB1C()`
     fn goal_arg(&mut self, goal: GoalId, sim_world: &crate::World) -> bool;
     /// the unit drops its resource at the building when it carries some the building takes
@@ -434,7 +433,7 @@ trait BuildingLinks {
     fn site_fields(&mut self, target: UnitHandle, basic: bool) -> EeUnitsBuildUnit;
     fn retain_site(&mut self, target: UnitHandle);
     fn saved_site(&mut self, id: u32) -> Option<UnitHandle>;
-    fn node(&self, player: Option<PlayerHandle>, technology: i32) -> u64;
+    fn node(&self, player: Option<PlayerHandle>, technology: i32) -> Option<TechNodeId>;
     fn location(&mut self, complex: UnitHandle) -> [f32; 3];
 }
 
@@ -449,8 +448,8 @@ impl BuildingLinks for crate::World {
     fn saved_site(&mut self, id: u32) -> Option<UnitHandle> {
         super::goal_obj::retain_saved(self, id, super::ffi::UnitLookup::Held)
     }
-    fn node(&self, player: Option<PlayerHandle>, technology: i32) -> u64 {
-        super::rust_goal::building_node_in(self, player, technology).map_or(0, crate::ids::TechNodeId::to_raw)
+    fn node(&self, player: Option<PlayerHandle>, technology: i32) -> Option<TechNodeId> {
+        super::rust_goal::building_node_in(self, player, technology)
     }
     fn location(&mut self, complex: UnitHandle) -> [f32; 3] {
         super::unit_geom::position_of_in(self, complex)
@@ -767,11 +766,11 @@ trait Construction {
     }
     fn begin_work(&mut self, tick: WorkTick) -> Option<PreparedWork>;
     fn can_afford_repair(&mut self, site: (Option<UnitHandle>, UnitHandle), amount: i32) -> bool;
-    fn pay(&mut self, player: Option<PlayerHandle>, node: u64, fraction: f32);
+    fn pay(&mut self, player: Option<PlayerHandle>, node: Option<TechNodeId>, fraction: f32);
     fn set_hit_points(&mut self, unit: UnitHandle, hit_points: i32) -> Option<IconRefresh>;
     fn can_produce(&mut self, target: Option<UnitHandle>, outer: Option<UnitHandle>) -> bool;
     fn fields(&mut self, unit: Option<UnitHandle>) -> EeUnitsBuildUnit;
-    fn build_time(&self, node: u64) -> i32;
+    fn build_time(&self, node: Option<TechNodeId>) -> i32;
     fn timer(&mut self, worker: UnitHandle, time: i32);
     fn production(&mut self, worker: UnitHandle, time: i32);
     fn stop_for_work(&mut self, worker: UnitHandle, building: bool);
@@ -870,10 +869,10 @@ impl Construction for crate::World {
             false
         }
     }
-    fn pay(&mut self, player: Option<PlayerHandle>, node: u64, fraction: f32) {
+    fn pay(&mut self, player: Option<PlayerHandle>, node: Option<TechNodeId>, fraction: f32) {
         #[cfg(not(test))]
         if let Some(player) = player {
-            crate::cp::player_game::pay_in(self, player, crate::ids::TechNodeId::from_raw(node), 0x20, fraction);
+            crate::cp::player_game::pay_in(self, player, node, 0x20, fraction);
         }
         #[cfg(test)]
         let _ = (player, node, fraction);
@@ -916,8 +915,8 @@ impl Construction for crate::World {
         let view = crate::world::UnitView::from_world_handle(self, unit).expect("a unit handle");
         super::rust_goal::build_unit_in(self, &view, false)
     }
-    fn build_time(&self, node: u64) -> i32 {
-        crate::ids::TechNodeId::from_raw(node).map_or(0, |id| super::tech_cases::node_info(self, id).2)
+    fn build_time(&self, node: Option<TechNodeId>) -> i32 {
+        node.map_or(0, |id| super::tech_cases::node_info(self, id).2)
     }
     fn timer(&mut self, worker: UnitHandle, time: i32) {
         let _ = super::uc_body::UnitEdit::WorkTimer(time).apply_in(self, worker);
@@ -986,8 +985,8 @@ impl BuildAmount {
 /// workers reset their timer from the post-payment records.
 pub enum BuildSchedule {
     WaitForSite,
-    Begin { target: Option<UnitHandle>, complex: Option<UnitHandle>, node: u64 },
-    Tick { outer: Option<UnitHandle>, paid_work: Option<u64> },
+    Begin { target: Option<UnitHandle>, complex: Option<UnitHandle>, node: Option<TechNodeId> },
+    Tick { outer: Option<UnitHandle>, paid_work: Option<Option<TechNodeId>> },
 }
 
 impl BuildSchedule {
@@ -1067,7 +1066,7 @@ pub(super) fn other_goal_queued(world: &crate::World, worker: UnitHandle, goal: 
 pub struct FoundationRefund {
     outer: UnitHandle,
     worker: UnitHandle,
-    node: crate::ids::TechNodeId,
+    node: TechNodeId,
     point: [f32; 3],
     credit: Option<(i32, i32)>,
 }
@@ -1098,7 +1097,7 @@ pub enum BuildStep {
     Refund(FoundationRefund),
     Command(WorkTick),
     ClearSite(GoalId),
-    Animated { worker: UnitHandle, target: Option<UnitHandle>, complex: Option<UnitHandle>, node: u64 },
+    Animated { worker: UnitHandle, target: Option<UnitHandle>, complex: Option<UnitHandle>, node: Option<TechNodeId> },
 }
 
 pub enum BuildAction {
@@ -1107,9 +1106,9 @@ pub enum BuildAction {
     Resources,
     Wait,
     Clear(UnitHandle),
-    Begin { target: Option<UnitHandle>, complex: Option<UnitHandle>, node: u64, effect: i32 },
+    Begin { target: Option<UnitHandle>, complex: Option<UnitHandle>, node: Option<TechNodeId>, effect: i32 },
     Deposit { complex: UnitHandle, schedule: BuildSchedule },
-    Location { outer: Option<UnitHandle>, cancel: Option<u64>, point: [f32; 3] },
+    Location { outer: Option<UnitHandle>, cancel: Option<Option<TechNodeId>>, point: [f32; 3] },
     Gather(UnitHandle),
     Tend { target: Option<UnitHandle>, deposit: bool },
     Wall,
@@ -1242,7 +1241,7 @@ pub fn step(goal: GoalId, unit: UnitHandle, host: &mut dyn BuildHost, sim_world:
             BuildAction::Location { outer, cancel, point } => {
                 if let Some((node, outer)) = cancel.zip(outer) {
                     host.remove_foundation(outer, sim_world);
-                    let node = crate::ids::TechNodeId::from_raw(node).expect("a live tech node");
+                    let node = node.expect("a live tech node");
                     next = BuildStep::Refund(FoundationRefund { outer, worker: unit, node, point, credit: None });
                     continue;
                 }
@@ -1457,7 +1456,7 @@ pub enum WorkPhase {
 pub struct WorkReceipt {
     worker: UnitHandle,
     outer: Option<UnitHandle>,
-    node: u64,
+    node: Option<TechNodeId>,
     repair: Option<(i32, i32)>,
 }
 
@@ -1851,7 +1850,7 @@ impl BuildRead {
             Self::BuildFields => {
                 io.i[0] = i64::from(s.target_type);
                 io.i[1] = i64::from(s.technology);
-                io.i[2] = s.node as i64;
+                io.i[2] = s.node.map_or(0, TechNodeId::to_raw) as i64;
                 io.i[3] = UnitClassHandle::opt_u64(s.class) as i64;
                 return UnitHandle::opt_u64(s.target.object()) as i64;
             }
@@ -1948,14 +1947,14 @@ pub(crate) mod tests {
     }
 
     pub(crate) const P: PlayerHandle = PlayerHandle::fixture(0x50);
-    pub(crate) const NODE: u64 = 0x60;
+    pub(crate) const NODE: TechNodeId = TechNodeId::fixture(0x60);
     pub(crate) const CLASS: UnitClassHandle = UnitClassHandle::fixture(0x70);
     pub(crate) const B: UnitHandle = UnitHandle::fixture(0x100);
     pub(crate) const W: UnitHandle = UnitHandle::fixture(0x200);
 
     impl World {
-        fn technology(&self, node: u64) -> (i32, i32, i32) {
-            if node == NODE {
+        fn technology(&self, node: Option<TechNodeId>) -> (i32, i32, i32) {
+            if node == Some(NODE) {
                 (77, 3, 40)
             } else {
                 (0, 0, 0)
@@ -2147,8 +2146,9 @@ pub(crate) mod tests {
             });
             Some(PreparedWork { target, outer, max, work })
         }
-        fn pay(&mut self, p: Option<PlayerHandle>, n: u64, f: f32) {
-            self.host.log.push(format!("pay {p:x} {n:x} {f}", p = PlayerHandle::opt_u64(p)));
+        fn pay(&mut self, p: Option<PlayerHandle>, n: Option<TechNodeId>, f: f32) {
+            let (p, n) = (PlayerHandle::opt_u64(p), TechNodeId::tag(n));
+            self.host.log.push(format!("pay {p:x} {n:x} {f}"));
         }
         fn set_hit_points(&mut self, u: UnitHandle, h: i32) -> Option<IconRefresh> {
             self.host.unit(u.raw_u64()).hit_points = h;
@@ -2173,7 +2173,7 @@ pub(crate) mod tests {
         fn fields(&mut self, unit: Option<UnitHandle>) -> EeUnitsBuildUnit {
             self.host.build_unit(unit, self.arena)
         }
-        fn build_time(&self, node: u64) -> i32 {
+        fn build_time(&self, node: Option<TechNodeId>) -> i32 {
             self.host.technology(node).2
         }
         fn timer(&mut self, u: UnitHandle, t: i32) {
@@ -2198,12 +2198,8 @@ pub(crate) mod tests {
             }
             unit
         }
-        fn node(&self, _player: Option<PlayerHandle>, technology: i32) -> u64 {
-            if technology == TECH_NONE {
-                0
-            } else {
-                NODE
-            }
+        fn node(&self, _player: Option<PlayerHandle>, technology: i32) -> Option<TechNodeId> {
+            (technology != TECH_NONE).then_some(NODE)
         }
         fn location(&mut self, complex: UnitHandle) -> [f32; 3] {
             self.host.unit_position(complex, self.arena)
@@ -2335,7 +2331,7 @@ pub(crate) mod tests {
         fn friendly(&mut self, _p: Option<PlayerHandle>, _u: UnitHandle, _sim_world: &crate::World) -> bool {
             self.friendly
         }
-        fn foundation_started(&mut self, (o, t): (Option<UnitHandle>, UnitHandle), node: u64) {
+        fn foundation_started(&mut self, (o, t): (Option<UnitHandle>, UnitHandle), node: Option<TechNodeId>) {
             let w = self.technology(node).1 == 4;
             self.unit(o).foundation = false;
             self.log.push(format!("foundation {o:x} {t:x} {w}", o = UnitHandle::opt_u64(o)));
@@ -2518,7 +2514,7 @@ pub(crate) mod tests {
         assert_eq!(b.target, Held::Object(B));
         assert_eq!(b.location, [10.5, 20.5, 0.0]);
         assert_eq!(b.center, [11.5, 21.5, 0.0]);
-        assert_eq!((b.technology, b.target_type, b.scale, b.node, b.repair), (500, 11, 2, NODE, false));
+        assert_eq!((b.technology, b.target_type, b.scale, b.node, b.repair), (500, 11, 2, Some(NODE), false));
         assert_eq!(w.refs[&B], 1);
         // a built building is repaired (never a farm)
         w.unit(B).built = true;
@@ -2740,7 +2736,7 @@ pub(crate) mod tests {
             BuildSchedule::Begin {
                 target: UnitHandle::from_u64(target),
                 complex: UnitHandle::from_u64(outer),
-                node: 0,
+                node: None,
             },
             &mut session.0.lock().unwrap(),
         );
@@ -3125,7 +3121,7 @@ pub(crate) mod tests {
         assert_eq!(get(l, sim_world).target, Held::Saved(0x0100_0001));
         assert_eq!(repair(l, 0, 253, &mut w, sim_world), 0);
         let b = get(l, sim_world);
-        assert_eq!((b.target, b.player, b.node, b.first_tick_amount), (Held::Object(B), Some(P), NODE, 5));
+        assert_eq!((b.target, b.player, b.node, b.first_tick_amount), (Held::Object(B), Some(P), Some(NODE), 5));
         assert!(b.worker_counted);
         assert_eq!(b.location, [10.5, 20.5, 0.0]);
         destroy(l, &mut w, sim_world);

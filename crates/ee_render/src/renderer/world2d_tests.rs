@@ -13,6 +13,7 @@ use super::world2d::{
     World2dLine, LINE_OFFSET,
 };
 use super::{Pass, Renderer};
+use crate::gestate::CompareFunction;
 
 fn pixel(pixels: &[u8], width: u32, x: u32, y: u32) -> [u8; 4] {
     let i = ((y * width + x) * 4) as usize;
@@ -354,10 +355,9 @@ fn an_effect_line_is_white_fading_blended_and_tested_against_zero() {
 
 #[test]
 fn an_alpha_tested_line_keeps_only_the_part_that_passes() {
-    use super::models::Compare;
     let mut draws = World2dDraws::default();
     // the marching line's test: alpha (0..255, rounded) greater than 127, from 1.0 down to 0.3
-    draws.push_effect_line([0.0, 0.0], [70.0, 0.0], (1.0, 0.3), Some((Compare::Greater, 127.0)));
+    draws.push_effect_line([0.0, 0.0], [70.0, 0.0], (1.0, 0.3), Some((CompareFunction::Greater, 127.0)));
     let l = draws.lines[0].alpha_tested().expect("its opaque start passes");
     // kept while alpha * 255 >= 127.5: alpha 0.5 at 5/7 of the way
     assert!((l.end[0] - 50.0).abs() < 1e-3, "{:?}", l.end);

@@ -305,7 +305,7 @@ pub(crate) fn post_load_saved_game(spec: FileHandle) {
 
 /// `gUserInterface->PostLoadSavedGame(EEScreensScenario())`.
 pub(crate) fn rc_si_post_load() {
-    post_load_saved_game(fs_direct::spec_slot(crate::ui_host::scratch::SpecSlot::kScratchScenario));
+    UiSignal::LoadSavedGame(crate::menu::scenario_intro::live::found_scenario()).post();
 }
 
 /// `EECampaignOf(EECampaignForm()).Load(EEShimText(file), kScratchCampaignError, false)`.
