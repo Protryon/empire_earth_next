@@ -8,8 +8,8 @@ fn point(x: f32, y: f32, z: f32) -> EeGfxMeshVertex {
     EeGfxMeshVertex { set: EE_GFX_MESH_POINT, point: Ge3DPoint { x, y, z }, ..EeGfxMeshVertex::default() }
 }
 
-fn counts(polygons: u32, vertices: u32, sub_models: u32) -> ModelCounts {
-    ModelCounts { polygons, vertices, sub_models }
+fn counts(polygons: u32, vertices: u32) -> ModelCounts {
+    ModelCounts { polygons, vertices }
 }
 
 fn triangle(a: u32, b: u32, c: u32) -> EeGfxMeshTriangle {
@@ -18,7 +18,7 @@ fn triangle(a: u32, b: u32, c: u32) -> EeGfxMeshTriangle {
 
 /// A quad of two triangles in the ground plane.
 fn quad(b: &mut BuiltModels, colored: bool) -> BuiltModelId {
-    let id = b.create(counts(2, 4, 0), "quad", colored);
+    let id = b.create(counts(2, 4), "quad", colored);
     let v = [point(-0.5, 0.5, 0.0), point(0.5, 0.5, 0.0), point(-0.5, -0.5, 0.0), point(0.5, -0.5, 0.25)];
     b.store_mesh(id, &v, &[triangle(0, 3, 1), triangle(0, 2, 3)]);
     b.material_ranges(id, 2, 4);
@@ -59,13 +59,13 @@ fn a_mesh_is_stored_as_the_ge_arrays_store_it() {
 fn the_bounding_volumes_are_the_ge_models() {
     let mut b = BuiltModels::default();
     let id = quad(&mut b, true);
-    assert_eq!(b.bounding_radius(id), 0.0);
+    assert_eq!(b.models.get(id).unwrap().radius, 0.0);
     b.compute_bounds(id);
     let points = b.view(id).unwrap().points;
     let frame = model_geom::frame_box(&points);
     let center = model_geom::center(&[frame]);
     assert_eq!(b.models.get(id).unwrap().center, center);
-    assert_eq!(b.bounding_radius(id).to_bits(), model_geom::radius(center, &points).to_bits());
+    assert_eq!(b.models.get(id).unwrap().radius.to_bits(), model_geom::radius(center, &points).to_bits());
     b.compute_normals(id);
     let indices = [0, 3, 1, 0, 2, 3];
     let normals = model_geom::vertex_normals(&points, &indices);
@@ -73,57 +73,28 @@ fn the_bounding_volumes_are_the_ge_models() {
 }
 
 #[test]
-fn a_root_goes_at_its_last_dereference_with_its_sub_models() {
+fn a_model_goes_at_its_last_dereference() {
     let mut b = BuiltModels::default();
-    let ground = b.create(counts(2, 4, 1), "farm ground model", false);
-    let dummy = b.create_sub(1, 3, ground).unwrap();
-    assert_eq!(b.sub_model(ground, 0), Some(dummy));
-    assert_eq!(b.view(dummy).unwrap().name, "farm ground model");
-    // a sub-model's references are its parent's
-    b.reference(dummy);
-    assert!(b.dereference(dummy).is_empty() && b.contains(dummy));
-    // the crops replace the placeholder
-    let crops = b.create_sub(4, 8, ground).unwrap();
-    assert!(!b.contains(dummy));
-    assert_eq!(b.sub_model(ground, 0), Some(crops));
+    let ground = quad(&mut b, false);
     b.reference(ground);
     b.reference(ground);
     b.dereference(ground);
     assert!(b.contains(ground));
     b.dereference(ground);
-    assert!(!b.contains(ground) && !b.contains(crops));
+    assert!(!b.contains(ground));
     // a model never referenced goes at its first dereference
     let drop = quad(&mut b, true);
     b.dereference(drop);
     assert!(b.is_empty());
-    // no sub-model without a slot for it
-    let plane = quad(&mut b, true);
-    assert_eq!(b.create_sub(1, 3, plane), None);
-}
-
-#[test]
-fn a_sub_models_setters_write_its_roots_draw_state_at_its_path() {
-    let mut b = BuiltModels::default();
-    let ground = b.create(counts(2, 4, 1), "farm ground model", false);
-    let crops = b.create_sub(4, 8, ground).unwrap();
-    b.with_draw(crops, |d, path| d.set_opacity(path, 0.5));
-    b.with_draw(ground, |d, path| d.set_scale(path, 2.0));
-    let draw = b.models.get(ground).unwrap().draw.clone();
-    assert_eq!(draw.scale, 2.0);
-    assert_eq!(draw.node(&[0]).and_then(|o| o.opacity), Some(0.5));
-    assert_eq!(b.material_paths(ground), vec![(vec![], 1), (vec![0], 1)]);
-    assert_eq!(b.material_paths(crops), vec![(vec![0], 1)]);
 }
 
 #[test]
 fn a_draw_builds_its_store_entry_again_only_after_a_change() {
     let mut b = BuiltModels::default();
     let (mut meshes, mut store) = (MeshTable::default(), ModelStore::default());
-    let ground = b.create(counts(2, 4, 1), "farm ground model", true);
+    let ground = b.create(counts(1, 3), "farm ground model", true);
     b.store_mesh(ground, &[point(0.0, 0.0, 0.0), point(1.0, 0.0, 0.0), point(0.0, 1.0, 0.0)], &[triangle(0, 1, 2)]);
     b.material_ranges(ground, 1, 3);
-    let crops = b.create_sub(1, 3, ground).unwrap();
-    b.store_mesh(crops, &[point(0.0, 0.0, 1.0)], &[triangle(0, 1, 2)]);
     // as `Renderer::record_built_for`: the entry when current and live, else built again
     let mut builds = 0;
     let mut draw = |b: &mut BuiltModels, store: &mut ModelStore| {
@@ -138,13 +109,12 @@ fn a_draw_builds_its_store_entry_again_only_after_a_change() {
     };
     let (model, loaded) = draw(&mut b, &mut store);
     let loaded = loaded.unwrap();
-    assert_eq!(loaded.mesh_count(), 2);
+    assert_eq!(loaded.mesh_count(), 1);
     assert_eq!(loaded.root.materials[0].lod_ranges, vec![(0, 1)]);
-    assert_eq!(loaded.root.sub_models[0].key.path, vec![0]);
     // nothing changed: the same entry, not built again
     assert_eq!(draw(&mut b, &mut store), (model, None));
-    // a sub-model's vertex moved: built again into the same entry
-    b.set_vertex_point(crops, 1, &Ge3DPoint { x: 2.0, y: 0.0, z: 1.0 });
+    // a vertex moved: built again into the same entry
+    b.set_vertex_point(ground, 1, &Ge3DPoint { x: 2.0, y: 0.0, z: 1.0 });
     let (again, rebuilt) = draw(&mut b, &mut store);
     assert_eq!(again, model);
     assert!(rebuilt.is_some());
@@ -158,15 +128,9 @@ fn a_draw_builds_its_store_entry_again_only_after_a_change() {
 }
 
 #[test]
-fn copies_scrolls_and_stale_ids() {
+fn scrolls_and_stale_ids() {
     let mut b = BuiltModels::default();
-    let (from, to) = (quad(&mut b, false), b.create(counts(2, 4, 0), "copy", true));
-    b.compute_normals(from);
-    b.copy_vertices(from, to, false);
-    assert_eq!(b.view(to).unwrap().points, b.view(from).unwrap().points);
-    assert_eq!(b.view(to).unwrap().normals, vec![GeVector::default(); 4]);
-    b.copy_vertices(from, to, true);
-    assert_eq!(b.view(to).unwrap().normals, b.view(from).unwrap().normals);
+    let to = quad(&mut b, false);
     b.scroll(to, TexAxis::V, 0.5, true);
     assert_eq!(b.models.get(to).unwrap().kept[1], vec![0.0; 4]);
     assert_eq!(b.models.get(to).unwrap().vertices[2].uv, [0.0, 0.5]);
@@ -175,9 +139,8 @@ fn copies_scrolls_and_stale_ids() {
     b.dereference(to);
     // a stale id finds nothing and changes nothing
     assert_eq!(b.vertex_count(to), 0);
-    assert_eq!(b.with_draw(to, |_, _| ()), None);
+    assert_eq!(b.with_draw(to, |_| ()), None);
     b.store_mesh(to, &[point(1.0, 1.0, 1.0)], &[]);
-    assert_eq!(b.sub_model(to, 0), None);
 }
 
 #[test]

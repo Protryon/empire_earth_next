@@ -474,6 +474,7 @@ impl<T> std::ops::DerefMut for TexturesHeld<'_, T> {
 impl TextureLibrary {
     fn held<T>(&self, part: impl FnOnce(&mut TextureTables) -> &mut T) -> TexturesHeld<'_, T> {
         self.holder.check("the texture library is locked again on the thread that holds it");
+        crate::media::not_in_a_tick("the texture tables");
         let held = parking_lot::MutexGuard::map(self.tables.lock(), part);
         TexturesHeld { _holder: self.holder.mark(), held }
     }

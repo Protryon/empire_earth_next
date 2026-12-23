@@ -965,18 +965,6 @@ pub(crate) fn mf_media_old_load(rec: &mut FormCallHead) {
     let media = media_row(id as u32);
     rec.o.mOldMedia = media
 }
-pub(crate) fn mf_media_load(rec: &FormCallHead) {
-    let Some(media) = rec.o.mMedia.map(NonZeroUsize::get) else { return };
-    if crate::gamecpp::database::data().media.contains(&media) {
-        crate::preload_media::media_load(media, true);
-    }
-}
-pub(crate) fn mf_old_media_unload(rec: &FormCallHead) {
-    let Some(media) = rec.o.mOldMedia.map(NonZeroUsize::get) else { return };
-    if crate::gamecpp::database::data().media.contains(&media) {
-        crate::preload_media::media_load(media, false);
-    }
-}
 pub(crate) fn sound_unload_media(sound: ee_sim::world::unit_class_fields::SoundObjectHandle) {
     crate::preload_media::sound_unload_media(sound);
 }

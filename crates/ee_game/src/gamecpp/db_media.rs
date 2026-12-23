@@ -99,7 +99,6 @@ pub struct EeGameCliff {
 /// A command image: its row and its use count. The HUD draws it from its file (`iced_ui/hud.rs`).
 pub struct EeGameButton {
     fields: EeDataButtonFields,
-    usage: MediaUse,
     name: CString,
 }
 
@@ -262,12 +261,12 @@ pub(crate) fn terrain_get(i: i32) -> Option<TerrainIndex> {
     terrain_slot(i as u32 as usize).filter(|&t| terrain_record(t).mID >= 0)
 }
 
-/// Capture the ambient classes in table order before the editor starts loading or unloading media.
+/// A terrain's handle and the string of its name.
 #[cfg(not(test))]
-pub(crate) fn editor_terrain_media(index: i32) -> Option<(usize, i32, Box<[i32]>)> {
+pub(crate) fn editor_terrain_media(index: i32) -> Option<(usize, i32)> {
     let handle = terrain_get(index)?.handle();
     let terrain = editor_terrain(index)?;
-    Some((handle, terrain.name_id, terrain.classes.clone()))
+    Some((handle, terrain.name_id))
 }
 
 /// A terrain's texture set (0 for none).
@@ -638,11 +637,7 @@ pub(crate) fn button_fields(button: P) -> Option<EeDataButtonFields> {
 fn new_button(record: &[u8]) -> EeGameButton {
     let record = DbButton::from_bytes(record);
     let (fields, name) = (ee_data::tables::button_fields(&record), button_file_name(&record));
-    EeGameButton {
-        fields,
-        usage: MediaUse::default(),
-        name: CString::new(name.as_bytes()).expect("database names end at the first NUL"),
-    }
+    EeGameButton { fields, name: CString::new(name.as_bytes()).expect("database names end at the first NUL") }
 }
 
 /// EEButtonObject::Load: the button images (stopping at the first read error).
@@ -665,20 +660,6 @@ pub fn button_unload() {
     database::set_buttons(Vec::new());
 }
 
-/// EEButtonObject::DumpAllLoadedMedia: each referenced button image.
-pub fn button_dump(file: FileHandle, sim_world: &mut ee_sim::World) {
-    print(file, b"\n\n**********Button Database Table*********\n\n", sim_world);
-    for row in database::buttons() {
-        let count = row.count() as i32;
-        if count != 0 {
-            let mut line = b"\t".to_vec();
-            line.extend(row.name().to_bytes());
-            line.extend(format!(" (filename) has a media count of {count}\n").bytes());
-            print(file, &line, sim_world);
-        }
-    }
-}
-
 impl Button for EeGameButton {
     fn fields(&self) -> EeDataButtonFields {
         self.fields
@@ -686,27 +667,14 @@ impl Button for EeGameButton {
     fn name(&self) -> &std::ffi::CStr {
         &self.name
     }
-    fn count(&self) -> u32 {
-        self.usage.count()
-    }
-
-    fn load_media(&self, load: bool) -> i32 {
-        if load {
-            let nothing = || Ok::<(), std::convert::Infallible>(());
-            let Ok(()) = media::acquire(&self.usage, &MEDIA_LOCK, nothing, || {}, false);
-        } else {
-            media::release(&self.usage, &MEDIA_LOCK, || true);
-        }
-        0
-    }
 }
 
 // ---- the animal types
 
-/// EEAnimal::Load: the animal types (any loaded ones unloaded first), each one's media and up to three sounds loaded.
+/// EEAnimal::Load: the animal types (any loaded ones unloaded first), each one with the handle of its graphic.
 pub fn animal_load(file: FileHandle) -> i32 {
     animal_unload();
-    let (mut animals, mut held) = (Vec::new(), Vec::new());
+    let mut animals = Vec::new();
     let status = read_records(
         file,
         ee_data::tables::DbAnimal::SIZE,
@@ -714,16 +682,10 @@ pub fn animal_load(file: FileHandle) -> i32 {
         &mut |_| {},
         &mut |_, record| {
             let (fields, m) = animal_fields(&DbAnimal::from_bytes(record));
-            let media = |index: i32| u64::try_from(index).map_or(0, crate::preload_media::media_get);
-            animals.push((fields, media(m.media)));
-            for media in [m.media, m.sounds[0], m.sounds[1], m.sounds[2]].map(media).into_iter().filter(|&m| m != 0) {
-                crate::preload_media::media_load(media, true);
-                held.push(media);
-            }
+            animals.push((fields, u64::try_from(m.media).map_or(0, crate::preload_media::media_get)));
         },
         false,
     );
-    database::hold_animal_media(held);
     database::edit(|data| data.animals = animals);
     status as i32
 }
@@ -731,9 +693,6 @@ pub fn animal_load(file: FileHandle) -> i32 {
 /// EEAnimal::Unload: every animal type destroyed (last first), the table emptied.
 pub fn animal_unload() {
     database::edit(|data| data.animals.clear());
-    for media in database::take_animal_media().into_iter().rev() {
-        crate::preload_media::media_load(media, false);
-    }
 }
 
 // ---- the terrain colours
@@ -816,17 +775,8 @@ mod tests {
         assert!(database::data().button(key).is_none());
         assert_ne!(database::data().button_handle(0), key, "a key is never given again");
         database::set_buttons(Vec::new());
-        assert!(database::buttons().is_empty());
+        assert_eq!(database::data().button_handle(0), 0);
         assert_eq!((reader.fields().mID, copy.mID), (417, 417));
-    }
-
-    #[test]
-    fn a_button_counts_its_uses() {
-        let button = new_button(&vec![0; ee_data::tables::DbButton::SIZE]);
-        assert_eq!((button.load_media(false), button.count()), (0, 0));
-        assert_eq!((button.load_media(true), button.load_media(true), button.count()), (0, 0, 2));
-        assert_eq!((button.load_media(false), button.count()), (0, 1));
-        assert_eq!((button.load_media(false), button.count()), (0, 0));
     }
 
     #[test]

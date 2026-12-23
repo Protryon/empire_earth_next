@@ -190,8 +190,8 @@ fn new_spec() -> ee_base::fs::spec::TempSpec {
 }
 
 /// `EEGameState::SetScenarioManager`: the old manager deleted, the new one stored.
-pub(super) fn set_scenario(owner: &crate::sim_world::WorldCell, manager: P, sim_world: &mut ee_sim::World) {
-    super::app_direct_ops::st_delete_scenario(owner, sim_world.staged_game.fields.mScenarioManager as P, sim_world);
+pub(super) fn set_scenario(manager: P, sim_world: &mut ee_sim::World) {
+    super::app_direct_ops::st_delete_scenario(sim_world.staged_game.fields.mScenarioManager as P, sim_world);
     sim_world.staged_game.fields.mScenarioManager = manager;
 }
 
@@ -897,7 +897,7 @@ fn restore_object(
             super::app_direct_ops::st_delete_map(owner, old, sim_world);
             sim_world.staged_game.fields.mMap = object;
         }
-        SavedObject::Scenario(object) => set_scenario(owner, object, sim_world),
+        SavedObject::Scenario(object) => set_scenario(object, sim_world),
         SavedObject::Effects(object) => {
             let old = sim_world.staged_game.fields.mEffectManager as P;
             replace_restorable(

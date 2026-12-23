@@ -16,6 +16,7 @@ See [../PORTING.md](../PORTING.md) for how rounds work.
 | [r6-won-internet-code.md](r6-won-internet-code.md) | WON lane (one paragraph per round) |
 | [deps.md](deps.md) | Dependencies lane (MODERNIZATION_PLAN) |
 | [sim-models-no-locks.md](sim-models-no-locks.md) | The last locks of `ee_sim`: the models loaded on demand |
+| [media-first-use.md](media-first-use.md) | The renderer loads what is drawn; the simulation no longer counts media |
 | [fuzzing.md](fuzzing.md) | Fuzzing our parsers (MODERNIZATION_PLAN H15): how to run it, the open findings, the sessions |
 | [headers.md](headers.md) | The records pass and its recipe ("How to add a record") |
 | [typed-operations.md](typed-operations.md) | Numbered host operations replaced by methods in the civilization builder, the editor, the HUD and the UI thread: what is done, what remains |

@@ -347,12 +347,27 @@ impl ModelCache {
     }
 
     /// The draw state of the nodes that went dropped, their renderer entries kept for [`Self::release_entries`].
+    fn nodes(&self) -> parking_lot::RwLockReadGuard<'_, ModelTable> {
+        crate::media::not_in_a_tick("the model table");
+        self.table.read()
+    }
+
+    fn nodes_mut(&self) -> parking_lot::RwLockWriteGuard<'_, ModelTable> {
+        crate::media::not_in_a_tick("the model table");
+        self.table.write()
+    }
+
+    fn draws(&self) -> parking_lot::MutexGuard<'_, DrawNodes> {
+        crate::media::not_in_a_tick("the models' drawing state");
+        self.draws.lock()
+    }
+
     fn drop_draws(&self, handles: Vec<ModelHandle>) {
         if handles.is_empty() {
             return;
         }
         let released: Vec<_> = {
-            let mut draws = self.draws.lock();
+            let mut draws = self.draws();
             handles.into_iter().filter_map(|h| draws.remove(&h)).collect()
         };
         let entries = released.iter().flat_map(|n| [n.render.static_id, n.render.dynamic_id]).flatten();
@@ -371,7 +386,7 @@ impl ModelCache {
     /// (`LoadModel(name, shared)`), so a graphic could get the frame list of another one that had loaded first.
     pub fn load(&self, path: Option<&ee_base::fs::path_obj::FsPath>, key: &ModelKey) -> Result<ModelHandle, LoadError> {
         let _loading = self.loading.lock();
-        if let Some(&h) = self.table.read().roots.get(key) {
+        if let Some(&h) = self.nodes().roots.get(key) {
             return Ok(h);
         }
         let model =
@@ -390,8 +405,8 @@ impl ModelCache {
         collect_meshes(model, &key.frames, &mut meshes);
         let info = ModelInfo::from_cem(model, &key.frames);
         model.result?;
-        let mut table = self.table.write();
-        let mut draws = self.draws.lock();
+        let mut table = self.nodes_mut();
+        let mut draws = self.draws();
         let handles = table.insert_tree(&info, None);
         let root = handles[0];
         assert_eq!(handles.len(), meshes.len());
@@ -415,20 +430,20 @@ impl ModelCache {
 
     /// `obj->Reference()`.
     pub fn reference(&self, h: ModelHandle) {
-        self.table.write().reference(h);
+        self.nodes_mut().reference(h);
     }
 
     /// `GEModel::Dereference`: one reference given back while others remain; at the last outside reference (the
     /// cache holds one on a root) the root leaves the cache and goes.
     pub fn dereference(&self, h: ModelHandle) {
-        let released = self.table.write().dereference(h);
+        let released = self.nodes_mut().dereference(h);
         self.drop_draws(released);
     }
 
     /// `RemoveModel(h)`: the root `h` uncached and released when the cache holds its last reference.
     pub fn remove(&self, h: ModelHandle) -> Result<(), RemoveError> {
         let mut released = Vec::new();
-        let result = self.table.write().remove_root(h, &mut released);
+        let result = self.nodes_mut().remove_root(h, &mut released);
         self.drop_draws(released);
         match result {
             Some(true) => Ok(()),
@@ -443,7 +458,7 @@ impl ModelCache {
         let mut released = Vec::new();
         let mut removed = true;
         {
-            let mut table = self.table.write();
+            let mut table = self.nodes_mut();
             for (key, h) in table.roots.clone() {
                 removed &= table.remove_entry(&key, h, &mut released);
             }
@@ -458,7 +473,7 @@ impl ModelCache {
 
     /// `DumpAllLoadedMedia`'s text: the heading, then a line per cached model with its reference count.
     pub fn dump_text(&self) -> Vec<u8> {
-        let table = self.table.read();
+        let table = self.nodes();
         let mut text = DUMP_HEADER.to_vec();
         for (key, &h) in &table.roots {
             let count = table.get(h).map_or(0, |n| n.references) as i32;
@@ -471,51 +486,51 @@ impl ModelCache {
 
     /// The node's record (its facts as loaded); None for a stale handle.
     pub fn info(&self, h: ModelHandle) -> Option<Arc<ModelInfo>> {
-        self.table.read().get(h).map(|n| Arc::clone(&n.info))
+        self.nodes().get(h).map(|n| Arc::clone(&n.info))
     }
 
     /// The node's meshes; None for a stale handle.
     pub fn mesh(&self, h: ModelHandle) -> Option<Arc<NodeMesh>> {
-        self.table.read().get(h)?;
-        self.draws.lock().get(&h).map(|n| Arc::clone(&n.mesh))
+        self.nodes().get(h)?;
+        self.draws().get(&h).map(|n| Arc::clone(&n.mesh))
     }
 
     /// `GetParentModel()`.
     pub fn parent(&self, h: ModelHandle) -> Option<ModelHandle> {
-        self.table.read().get(h).and_then(|n| n.parent)
+        self.nodes().get(h).and_then(|n| n.parent)
     }
 
     /// `mSubModels`: the sub-model slots (none for an empty one).
     pub fn sub_models(&self, h: ModelHandle) -> Vec<Option<ModelHandle>> {
-        self.table.read().get(h).map(|n| n.subs.clone()).unwrap_or_default()
+        self.nodes().get(h).map(|n| n.subs.clone()).unwrap_or_default()
     }
 
     /// `GetSubModel(i)`.
     pub fn sub_model(&self, h: ModelHandle, i: u32) -> Option<ModelHandle> {
-        self.table.read().get(h).and_then(|n| n.subs.get(i as usize).copied().flatten())
+        self.nodes().get(h).and_then(|n| n.subs.get(i as usize).copied().flatten())
     }
 
     /// `mReferenceCount` (0 for a stale handle).
     pub fn references(&self, h: ModelHandle) -> u32 {
-        self.table.read().get(h).map_or(0, |n| n.references)
+        self.nodes().get(h).map_or(0, |n| n.references)
     }
 
     /// Whether the handle is a live node.
     pub fn is_live(&self, h: ModelHandle) -> bool {
-        self.table.read().get(h).is_some()
+        self.nodes().get(h).is_some()
     }
 
     /// `f` on the draw state a setter on `h` writes: its root's, with `h`'s sub-model path from it (empty for a
     /// root); None for a stale handle.
     pub fn with_root_draw<R>(&self, h: ModelHandle, f: impl FnOnce(&mut ModelDrawState, &[u32]) -> R) -> Option<R> {
-        let (root, path) = root_path(&self.table.read(), h)?;
-        Some(f(&mut self.draws.lock().get_mut(&root)?.draw, &path))
+        let (root, path) = root_path(&self.nodes(), h)?;
+        Some(f(&mut self.draws().get_mut(&root)?.draw, &path))
     }
 
     /// The root's renderer entries; None for a stale handle.
     pub fn render_entries(&self, h: ModelHandle) -> Option<RenderEntries> {
-        self.table.read().get(h)?;
-        self.draws.lock().get(&h).map(|n| n.render)
+        self.nodes().get(h)?;
+        self.draws().get(&h).map(|n| n.render)
     }
 
     /// The root's renderer entries set.
@@ -523,7 +538,7 @@ impl ModelCache {
         if !self.is_live(h) {
             return;
         }
-        if let Some(n) = self.draws.lock().get_mut(&h) {
+        if let Some(n) = self.draws().get_mut(&h) {
             n.render = entries;
         }
     }
@@ -532,9 +547,9 @@ impl ModelCache {
     /// node of its hierarchy in the walk's order (the root, then breadth first by slot), each with its mesh key
     /// (cached on the node for the path and vertex edit it was hashed with). None for a stale handle.
     pub fn draw_view(&self, h: ModelHandle, nodes: bool) -> Option<DrawView> {
-        let table = self.table.read();
+        let table = self.nodes();
         table.get(h)?;
-        let mut draws = self.draws.lock();
+        let mut draws = self.draws();
         let root = draws.get(&h)?;
         let (draw, render, loaded) = (root.draw.clone(), root.render, root.loaded);
         let mut view = DrawView { draw, render, loaded, nodes: Vec::new() };

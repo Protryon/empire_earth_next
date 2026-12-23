@@ -21,7 +21,6 @@ struct Database {
     buttons: Vec<Arc<dyn Button>>,
     button_keys: KeyIssuer<ButtonKey>,
     /// The media the animal types hold, in load order.
-    animal_media: Vec<usize>,
     /// EE-SIM's `--set` values, for the rules documents the loader reads.
     overrides: Overrides,
 }
@@ -79,19 +78,6 @@ pub(crate) fn set_buttons(images: Vec<Arc<dyn Button>>) {
         std::mem::replace(&mut db.buttons, images)
     };
     drop(old);
-}
-
-pub(crate) fn buttons() -> Vec<Arc<dyn Button>> {
-    DATABASE.read().buttons.clone()
-}
-
-/// The media references the loaded animal types hold.
-pub(crate) fn hold_animal_media(media: Vec<usize>) {
-    DATABASE.write().animal_media = media;
-}
-
-pub(crate) fn take_animal_media() -> Vec<usize> {
-    std::mem::take(&mut DATABASE.write().animal_media)
 }
 
 pub(crate) fn overrides() -> Overrides {

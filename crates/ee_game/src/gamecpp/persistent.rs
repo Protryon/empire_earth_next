@@ -181,9 +181,7 @@ impl ObjectChunk {
         match self.object {
             SavedObject::Map(0) | SavedObject::Scenario(0) | SavedObject::Effects(0) => {}
             SavedObject::Map(map) => super::app_direct_ops::st_delete_map(self.world_owner, map, world),
-            SavedObject::Scenario(manager) => {
-                super::app_direct_ops::st_delete_scenario(self.world_owner, manager, world)
-            }
+            SavedObject::Scenario(manager) => super::app_direct_ops::st_delete_scenario(manager, world),
             SavedObject::Effects(manager) => super::app_direct_ops::st_delete_effects(manager, world),
             SavedObject::Environment(manager) => super::delete_environment(self.world_owner, manager, world),
         }
