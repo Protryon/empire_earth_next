@@ -2,6 +2,13 @@
 
 ## Retesting close decisions
 
+The [release checks](CLASSIC_ROLL_RELEASE.md) cover guard
+destinations and blocked docks. In Stone, clear the launch
+once after three minutes of stalled production. The second
+boat appeared 25–37 minutes sooner in the eight affected
+openings. Fifteen save and load checks matched across the
+two changes.
+
 [Guard posts near the map edge](CLASSIC_GUARD_POSTS.md)
 could be missing tiles. Keep both random draws and use
 the town centre for a missing destination. In five paired

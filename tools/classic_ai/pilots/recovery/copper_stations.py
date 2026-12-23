@@ -76,11 +76,12 @@ def report(root, cases, observers):
     for seed, offset in cases:
         runs, logs = [], []
         for arm, probe, mods in (("home", "waypoint", ()), ("station", "stationcheck", ("army.lua",))):
-            run = audit.load(root, seed, arm, mods, offset, seen)
+            run = audit.load(root, seed, arm, mods, offset, seen, keep_openings=True)
             runs.append(run)
             path = run.path
             if observers:
-                replay = audit.load(root, seed, probe, (*mods, "lib/groups.lua"), offset, seen)
+                replay = audit.load(root, seed, probe, (*mods, "lib/groups.lua"), offset, seen,
+                                    keep_openings=True)
                 audit.check_replay(run, replay.path, observation="company.failed")
                 path = replay.path
             logs.append(list(records(audit.LOG.path_lines(path/"game.log"), run.seat)))

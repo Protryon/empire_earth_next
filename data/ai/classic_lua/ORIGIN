@@ -33,6 +33,10 @@ units a script holds, and every citizen of this seat is held, so militia.lua por
 danger = false}). The engine's naval flight stays enabled for units on its roster. It skips detached boats.
 From Stone, militia.lua can move the script's attacked fishing boat toward an existing guard tower that
 outranges its attacker. econ.lua lets that move finish before assigning fish again.
+In the Prehistoric land opening, spears.lua checks for a stalled launch in Stone. If the only fishing
+boat has been gathering near its dock during three minutes of boat production with population room,
+it gets one explore order. econ.lua waits until the three-minute mark plus fifteen seconds before
+assigning it again. See docs/Ai/CLASSIC_DOCK_OPPOSITE.md.
 
 Per-file map (C++ file -> module). PORTED / PARTLY (what is missing) / ENGINE / NOT STARTED.
 
