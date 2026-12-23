@@ -48,7 +48,7 @@ impl<'w> Target<'w> {
 
     pub(super) fn owner(&self) -> Option<&'w crate::world::Player> {
         let id = self.unit()?.rts.mPlayer?;
-        self.world.player(id).or_else(|| self.world.player_by_handle(self.world.player_handle(id)))
+        self.world.player(id).or_else(|| self.world.player_by_handle(self.world.player_key(id)))
     }
 
     pub(super) fn stats(&self) -> Option<&'w crate::world::stats_fields::EeUnitsUnitClassUpgradeFields> {

@@ -302,7 +302,7 @@ mod tests {
         owner.rts.mPlayerID = 2;
         owner.saved.mEnemies[1] = 1;
         let owner = w.register_unplaced_player(owner);
-        w.stage_player(id, owner.raw());
+        w.stage_player(id, owner);
         let mut other = Box::new(crate::world::Player::new());
         other.rts.mPlayerID = 1;
         let other = w.register_unplaced_player(other);

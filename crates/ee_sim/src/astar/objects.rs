@@ -1556,7 +1556,7 @@ mod tests {
         let mut world = crate::world::World::new();
         let (cm0, h_cm0) = world.areas_mut().alloc(EeAStarCmTable::PathAreas);
         let (_, h_herd) = world.areas_mut().alloc_herd(9);
-        let (_, h_town) = world.towns_mut().alloc_town(0x1234_u64);
+        let (_, h_town) = world.towns_mut().alloc_town(PlayerHandle::fixture(0x1234));
         let (cm1, _) = world.areas_mut().alloc(EeAStarCmTable::PathAreas);
 
         assert_eq!(cm0.index() + 1, cm1.index());

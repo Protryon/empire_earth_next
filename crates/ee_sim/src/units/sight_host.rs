@@ -38,7 +38,7 @@ impl PreparedSight {
     fn from_view(world: &crate::World, view: crate::world::UnitView<'_>) -> Self {
         let class = view.class_in(world).expect("ee_units::sight: the unit's class");
         let stats: f32 = view.stats().map_or(0.0, |s| s.upgrade().fields.mLineOfSight);
-        let player = view.player_in(world).and_then(|p| PlayerView::from_world_handle(world, p.handle()));
+        let player = view.player_in(world).and_then(|p| PlayerView::from_world_handle(world, p.key()));
         let hit_points: i32 = view.hit_points() as i32;
         let wonder_bonus: i32 = class.unit_class().fields.mWonderBonus;
         let publication = crate::world::view::WorldPublication::for_player(player);

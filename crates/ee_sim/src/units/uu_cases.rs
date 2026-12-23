@@ -6,7 +6,7 @@
 #![deny(non_snake_case, unreachable_patterns)]
 
 use crate::ids::{PlayerHandle, SavedUnitId, UnitHandle};
-use crate::units::rec::{player_handle_in, unit_in};
+use crate::units::rec::{player_key_in, unit_in};
 use crate::units::step::UnitStep;
 use crate::world::WorldView;
 use crate::World;
@@ -207,10 +207,7 @@ pub(super) struct Visibility(pub Option<UnitHandle>);
 impl crate::units::player::PlayerQuery for Visibility {
     type Output = u32;
     fn read(self, w: &crate::World, player: Option<crate::ids::PlayerHandle>) -> u32 {
-        let pid = w
-            .player_id_of_addr(PlayerHandle::opt_raw(player))
-            .and_then(|id| w.player(id))
-            .map_or(0, |pl| pl.raw_id() as usize);
+        let pid = w.player_id_of_addr(player).and_then(|id| w.player(id)).map_or(0, |pl| pl.raw_id() as usize);
         w.units()
             .get_by_handle(self.0)
             .and_then(|u| w.map()?.tile_at_pos(u.rts.mTile?))
@@ -269,7 +266,7 @@ impl Records for View<'_> {
         unit_in(self.0, unit).and_then(|u| u.unit.mComplexUnit.and_then(|id| self.0.units().key_of(id)))
     }
     fn player(&mut self, unit: Option<UnitHandle>) -> Option<PlayerHandle> {
-        PlayerHandle::from_u64(player_handle_in(self.0, unit_in(self.0, unit).and_then(|u| u.rts.mPlayer)) as u64)
+        player_key_in(self.0, unit_in(self.0, unit).and_then(|u| u.rts.mPlayer))
     }
     fn transport_capacity(&mut self, unit: Option<UnitHandle>) -> i32 {
         self.class(unit).map_or(0, |c| c.fields.mTransportCapacity as i32)
@@ -1005,5 +1002,36 @@ mod tests {
         };
         assert_eq!(site(&owner_a, UnitHandle::from_u64(u_a)), (UnitHandle::from_u64(res_a), 111, Some(uid_a)));
         assert_eq!(site(&owner_b, UnitHandle::from_u64(u_b)), (UnitHandle::from_u64(res_b), 222, Some(uid_b)));
+    }
+
+    #[test]
+    fn a_tile_list_entry_whose_unit_is_gone_is_left_out() {
+        let mut world = World::new();
+        let mut unit = || {
+            let mut unit = Box::new(Unit::new(true));
+            unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+            world.units_mut().insert_unit(unit, true)
+        };
+        let ((_, first), (gone, stale), (_, last)) = (unit(), unit(), unit());
+        let mut map = Box::new(crate::world::map::Map::new(1.0));
+        map.rts.mSize = 1;
+        map.rts.mU19561C = 1;
+        map.reserve_tiles(1);
+        map.reset_grid(1);
+        let (index, _) = map.take_next_tile(0.0).unwrap();
+        map.set_grid_slot(0, 0, Some(index));
+        for unit in [last, stale, first] {
+            map.tile_mut(0, 0).unwrap().add_unit_raw(unit);
+        }
+        world.install_map(map);
+        world.set_standalone_rate(2, 1.);
+        world.units_mut().remove(gone);
+        let mut units = Vec::new();
+        assert_eq!(super::super::uu::units_on_tiles_in(&mut View(&world), &[[0, 0]], &mut units), 2);
+        assert_eq!(units, [first, last]);
+        units.clear();
+        let area = [0.25, 0.25, 0.75, 0.75];
+        assert_eq!(super::super::uu_note::units_in_rectangle_in(&mut View(&world), area, &mut units), 2);
+        assert_eq!(units, [first, last]);
     }
 }

@@ -55,7 +55,7 @@ impl ScenarioRecords for Scenario {
         let entry = |&[not, value, operator]: &[i32; 3]| EeScenarioTConditionWrapper {
             mIsNot: not != 0,
             mValue: value as u32,
-            mOperator: operator,
+            mOperator: ee_sim::scenario::kinds::Join::from_code(operator),
         };
         self.triggers[index].3.iter().map(entry).collect()
     }
@@ -63,7 +63,7 @@ impl ScenarioRecords for Scenario {
         let entry = |&[delay, effect, operator]: &[i32; 3]| EeScenarioTEffectWrapper {
             mDelay: delay as u32,
             mEffectIndex: effect as u32,
-            mOperator: operator,
+            mOperator: ee_sim::scenario::kinds::Join::from_code(operator),
         };
         self.triggers[index].4.iter().map(entry).collect()
     }
@@ -673,14 +673,14 @@ fn editor_model_matches_sim_form_states() {
 
 #[test]
 fn editing_instructions_keeps_the_previous_frame_unchanged() {
-    use crate::editor::editor_instructions::HISTORY;
+    use crate::editor::editor_instructions::TextField::History;
 
     let form = EditorForm::alone();
-    form.model().instructions_mut().edit(HISTORY, b"Before".to_vec());
+    form.model().instructions_mut().edit(History, b"Before".to_vec());
     let frame = form.snapshot();
-    form.model().instructions_mut().edit(HISTORY, b"After".to_vec());
-    assert_eq!(frame.instructions.field(HISTORY), Some(b"Before".as_slice()));
-    assert_eq!(form.snapshot().instructions.field(HISTORY), Some(b"After".as_slice()));
+    form.model().instructions_mut().edit(History, b"After".to_vec());
+    assert_eq!(frame.instructions.field(History), b"Before".as_slice());
+    assert_eq!(form.snapshot().instructions.field(History), b"After".as_slice());
 }
 
 #[test]
@@ -699,7 +699,7 @@ fn replay_groups_follow_editor_tabs_player_pages_and_trigger_visibility() {
         assert_eq!(enabled(&state), [0, group]);
     }
     state.enable_group(14);
-    state.trigger_screen = Some(2);
+    state.trigger_screen = Some(crate::editor::editor_tsubs::TriggerSubScreen::Effects);
     state.trigger_screen_enabled = true;
     assert_eq!(enabled(&state), [0, 13, 14]);
     state.ui_hidden = true;

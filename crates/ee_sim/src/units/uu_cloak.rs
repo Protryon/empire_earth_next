@@ -76,15 +76,11 @@ impl Appearance {
             });
         } else if state.cloakable {
             if let Some(viewer) =
-                crate::world::WorldView::from_world(w).and_then(|v| v.current_player()).map(|p| p.handle())
+                crate::world::WorldView::from_world(w).and_then(|v| v.current_player()).map(|p| p.key())
             {
-                state.enemy = viewer != crate::units::rec::player_handle_in(w, u.rts_fields().mPlayer)
-                    && crate::units::cu_records::Query::StanceToward(PlayerHandle::from_u64(viewer)).get(w, u.handle())
-                        != 0
-                    && !w
-                        .player_id_of_addr(viewer as usize)
-                        .and_then(|id| w.player(id))
-                        .is_some_and(|p| p.rts.mObserverMode);
+                state.enemy = Some(viewer) != crate::units::rec::player_key_in(w, u.rts_fields().mPlayer)
+                    && crate::units::cu_records::Query::StanceToward(Some(viewer)).get(w, u.handle()) != 0
+                    && !w.player_id_of_addr(viewer).and_then(|id| w.player(id)).is_some_and(|p| p.rts.mObserverMode);
             }
         }
 

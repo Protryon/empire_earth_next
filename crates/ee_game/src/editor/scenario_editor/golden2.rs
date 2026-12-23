@@ -16,7 +16,7 @@ const GOLDEN: &str = include_str!("../golden_scenario_editor2.txt");
 
 enum Call {
     Op([u32; 4]),
-    Text(u32, u32, Vec<u8>),
+    Text(LookupText, Vec<u8>),
     Put(Vec<u8>),
 }
 
@@ -33,22 +33,22 @@ struct Replay<'a> {
 }
 
 impl NumberedLog for Replay<'_> {
-    fn call(&mut self, op: u32, a: u32, b: u32) -> u32 {
+    fn call(&mut self, op: Op, a: u32, b: u32) -> u32 {
         match self.calls.next() {
             Some(Call::Op(want)) => {
-                assert_eq!([op, a, b], want[..3], "{}", self.case);
+                assert_eq!([op as u32, a, b], want[..3], "{}", self.case);
                 want[3]
             }
-            _ => panic!("{}: call {op} {a} {b} not in the log here", self.case),
+            _ => panic!("{}: call {op:?} {a} {b} not in the log here", self.case),
         }
     }
-    fn text(&mut self, which: u32, arg: u32) -> Vec<u8> {
+    fn text(&mut self, text: LookupText) -> Vec<u8> {
         match self.calls.next() {
-            Some(Call::Text(w, a, text)) => {
-                assert_eq!((which, arg), (*w, *a), "{}", self.case);
-                text.clone()
+            Some(Call::Text(want, answer)) => {
+                assert_eq!(text, *want, "{}", self.case);
+                answer.clone()
             }
-            _ => panic!("{}: text {which} {arg} not in the log here", self.case),
+            _ => panic!("{}: text {text:?} not in the log here", self.case),
         }
     }
     fn set_edit_text(&mut self, text: &[u8]) {
@@ -64,8 +64,9 @@ fn blocks() -> Vec<(&'static str, Vec<Call>)> {
     for line in GOLDEN.lines() {
         if let Some(rest) = line.strip_prefix(" t ") {
             let w: Vec<&str> = rest.split(' ').collect();
-            let call = Call::Text(w[0].parse().unwrap(), w[1].parse().unwrap(), hex(w[2]));
-            out.last_mut().unwrap().1.push(call);
+            let arg = w[1].parse().unwrap();
+            let text = if w[0] == "0" { LookupText::Line(arg) } else { LookupText::String(arg) };
+            out.last_mut().unwrap().1.push(Call::Text(text, hex(w[2])));
         } else if let Some(rest) = line.strip_prefix(" p ") {
             out.last_mut().unwrap().1.push(Call::Put(hex(rest)));
         } else if let Some(call) = line.strip_prefix(' ') {
@@ -89,20 +90,20 @@ fn replays_the_golden() {
         let code: u32 = words[2].parse().unwrap();
         let open: i32 = words[3].parse().unwrap();
         let mut h = Captured::new(Replay { calls: expected.iter(), case: header });
-        let want = if code == EE_SCREENS_SE_OPEN_CIV_BUILDER { open } else { 0 };
+        let want = if code == ScenarioEvent::OpenCivBuilder.number() { open } else { 0 };
         if matches!(code, 0x2426 | 0x2427) {
             use crate::editor::{editor_effects_tests::replay_effect_radio, editor_tscreen::RadioAction};
             // Those two radios used to post form events. Replay their captured
             // entity and expected result through the direct effect handler.
             assert_eq!(dispatch_captured(&mut h, code, sim_world), None, "{header}");
-            let first = h.log.call(EE_SCREENS_SE_OP_ENTITY_ID, 0, 0) == 0x988;
+            let first = h.log.call(Op::EntityId, 0, 0) == 0x988;
             if code == 0x2426 {
                 let visible = u32::from(replay_effect_radio(RadioAction::Message, first, sim_world));
-                h.log.call(27, 0x983, visible);
-                h.log.call(27, 0x96d, visible);
+                h.log.call(Op::Show, 0x983, visible);
+                h.log.call(Op::Show, 0x96d, visible);
             } else {
                 let areas = replay_effect_radio(RadioAction::Place, first, sim_world);
-                h.log.call(36, u32::from(areas), 0);
+                h.log.call(Op::EffectAreas, u32::from(areas), 0);
             }
         } else {
             assert_eq!(dispatch_captured(&mut h, code, sim_world), Some(want), "{header}");
@@ -124,15 +125,14 @@ struct Find {
 }
 
 impl NumberedLog for Find {
-    fn call(&mut self, op: u32, _: u32, _: u32) -> u32 {
-        assert_eq!(op, EE_SCREENS_SE_OP_EDIT_LINES);
+    fn call(&mut self, op: Op, _: u32, _: u32) -> u32 {
+        assert_eq!(op, Op::EditLines);
         self.lines.len() as u32
     }
-    fn text(&mut self, which: u32, arg: u32) -> Vec<u8> {
-        if which == EE_SCREENS_SE_TEXT_EDIT_LINE {
-            self.lines[arg as usize].to_vec()
-        } else {
-            format!("<{arg}>").into_bytes()
+    fn text(&mut self, text: LookupText) -> Vec<u8> {
+        match text {
+            LookupText::Line(line) => self.lines[line as usize].to_vec(),
+            LookupText::String(id) => format!("<{id}>").into_bytes(),
         }
     }
     fn set_edit_text(&mut self, text: &[u8]) {
@@ -142,7 +142,7 @@ impl NumberedLog for Find {
 
 fn find(lines: &[&'static [u8]], sim_world: &mut ee_sim::World) -> Option<String> {
     let mut h = Captured::new(Find { lines: lines.to_vec(), set: None });
-    dispatch_captured(&mut h, EE_SCREENS_SE_FIND_TEXT, sim_world);
+    dispatch_captured(&mut h, ControlEvent::FindText.number(), sim_world);
     h.log.set.map(|s| String::from_utf8(s).unwrap())
 }
 

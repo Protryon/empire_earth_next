@@ -40,8 +40,8 @@ impl BrushRow {
 
     pub fn string(self) -> u32 {
         match self {
-            Self::Header => IDS_BRUSH_SIZE,
-            Self::Preset(size) => IDS_SE_TINY + size,
+            Self::Header => ee_base::string_ids::IDS_BRUSH_SIZE,
+            Self::Preset(size) => ee_base::string_ids::IDS_SE_TINY + size,
         }
     }
 
@@ -55,8 +55,6 @@ impl BrushRow {
     }
 }
 
-const IDS_BRUSH_SIZE: u32 = 20500;
-const IDS_SE_TINY: u32 = 20501;
 const ID_TITLE: u32 = 7;
 
 /// `SetHighlight(x, y, centred)`: the brush square around the map position, each side truncated toward zero; one tile

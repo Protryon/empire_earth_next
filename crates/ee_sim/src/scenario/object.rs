@@ -4,10 +4,8 @@
 use crate::scenario::host::ScenarioRead;
 use crate::scenario::host::*;
 
-/// `kUnitCategory*` a scenario object never takes: projectiles, bombs, missiles, torpedoes.
-const EE_SCENARIO_K_SHOTS: [u32; 4] = [9, 0xb, 0xc, 0x14];
-/// The unit set `AcceptsClass` leaves out (by category).
-const EE_SCENARIO_K_EXCLUDED_SET: i32 = 0x79;
+/// The unit set no scenario object takes (by category): the row `rubble_debris` of `dbunitset.csv`, a key of the table.
+const EXCLUDED_SET: i32 = 0x79;
 
 /// The object's filter (`EESMObject`'s plain members).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -59,8 +57,12 @@ fn family_matches<H: ClassQuery>(
     }
 }
 
+/// A category no scenario object takes.
 fn is_shot(category: u32) -> bool {
-    EE_SCENARIO_K_SHOTS.contains(&category)
+    use crate::unit_ids::EEUnitCategory::*;
+    [kUnitCategoryProjectile, kUnitCategoryBomb, kUnitCategoryMissile, kUnitCategoryTorpedo]
+        .into_iter()
+        .any(|shot| shot as u32 == category)
 }
 
 /// `EESMObject::AcceptsClass`: whether a unit class passes the object's filter.
@@ -76,7 +78,7 @@ pub fn accepts_class<H: ClassQuery>(
     if result && host.read_class(ScenarioRead::ClassExists(c), sim_world) != 0 {
         let category = host.read_class(ScenarioRead::ClassCategory(c), sim_world) as u32;
         if is_shot(category)
-            || host.read_class(ScenarioRead::CategoryInSet(category as i32, EE_SCENARIO_K_EXCLUDED_SET), sim_world) != 0
+            || host.read_class(ScenarioRead::CategoryInSet(category as i32, EXCLUDED_SET), sim_world) != 0
         {
             result = false;
         } else if let Some(m) = family_matches(host, o.family, c, c, sim_world) {

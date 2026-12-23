@@ -2,6 +2,7 @@
 //! Posted actions retain the current editor for the duration of each callback.
 
 use crate::ui_runtime::world_form::FormKey;
+use ee_base::string_ids;
 
 use crate::editor::editor_events::{EditorEvent, QuickFile};
 use crate::editor::editor_form::*;
@@ -54,7 +55,7 @@ pub(crate) fn construct_editor(
     }
     if let Some(form) = &form {
         form.set_music(
-            crate::hud::hud_direct::resource_string(i64::from(EE_SCREENS_SEFM_IDS_SE_MAP_NONE)).unwrap_or_default(),
+            crate::hud::hud_direct::resource_string(i64::from(string_ids::IDS_SE_MAP_NONE)).unwrap_or_default(),
         );
     }
 }
@@ -169,7 +170,7 @@ pub(crate) fn player_changed(sim_world: &mut ee_sim::World) {
     if shell.is_some() {
         crate::editor::scenario_editor_ffi::dispatch(
             shell,
-            crate::editor::scenario_editor::EE_SCREENS_SE_NEW_PLAYER,
+            crate::editor::scenario_editor::ScenarioEvent::NewPlayer,
             sim_world,
         );
     }
@@ -186,17 +187,16 @@ pub(crate) fn diplomacy_grid(shell: Option<FormKey>) -> Option<(crate::editor::e
     })
 }
 
-fn show_pair_help(id: i32, delay: u32) {
+fn show_pair_help(id: u32, delay: u32) {
     record_help(crate::hud::hud_direct::resource_string(i64::from(id)).unwrap_or_default(), delay);
 }
 
-pub(crate) fn toggle_diplomacy(shell: Option<FormKey>, control: u32) {
+pub(crate) fn toggle_diplomacy(shell: Option<FormKey>, pair: crate::editor::editor_players::PlayerPair) {
     let mut help = None;
     update_model(shell, |model| {
-        if let Some(stance) = model.diplomacy.toggle(control) {
-            if model.diplomacy.hovered == Some(control) {
-                help = Some(stance.help());
-            }
+        let stance = model.diplomacy.toggle(pair);
+        if model.diplomacy.hovered == Some(pair) {
+            help = Some(stance.help());
         }
     });
     if let Some(id) = help {
@@ -222,15 +222,11 @@ pub(crate) fn technologies(
     })
 }
 
-pub(crate) fn tech_filter(shell: Option<FormKey>) -> crate::editor::editor_players::TechFilter {
-    read_editor(shell, |form| form.model.edit().tech_filter).unwrap_or_default()
-}
-
 pub(crate) fn player_slider(
     shell: Option<FormKey>,
-    id: u32,
+    field: crate::editor::editor_players::SliderField,
 ) -> Option<crate::editor::editor_players::options::PlayerSlider> {
-    read_editor(shell, |form| form.model.edit().player_slider(id).copied()).flatten()
+    read_editor(shell, |form| *form.model.edit().player_slider(field))
 }
 
 pub(crate) fn player_civ(shell: Option<FormKey>, row: usize) -> crate::editor::editor_players::civs::Civilization {
@@ -277,10 +273,6 @@ pub(crate) fn player_resource(
 
 pub(crate) fn player_check(shell: Option<FormKey>, check: crate::editor::editor_players::PlayerCheck) -> (bool, bool) {
     read_editor(shell, |form| check.state(&form.model.edit().player_checks)).unwrap_or_default()
-}
-
-pub(crate) fn display_epochs(shell: Option<FormKey>) -> bool {
-    read_editor(shell, |form| form.model.edit().display_epochs).unwrap_or_default()
 }
 
 pub(crate) fn set_display_epochs(shell: Option<FormKey>, shown: bool, sim_world: &mut ee_sim::World) {
@@ -383,7 +375,7 @@ pub(crate) struct EditorView {
     /// The Units tab's command gesture while it faces.
     pub facing: Option<crate::input::command_units::gesture::Gesture>,
     pub tab: EditorPage,
-    pub trigger_screen: Option<usize>,
+    pub trigger_screen: Option<crate::editor::editor_tsubs::TriggerSubScreen>,
     pub player_page: crate::editor::editor_players::PlayerPage,
     pub ui_hidden: bool,
 }

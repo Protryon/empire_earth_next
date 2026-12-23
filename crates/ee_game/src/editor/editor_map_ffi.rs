@@ -1,5 +1,5 @@
 //! Map tab initialization, elevation file discovery and submission to the world.
-use super::editor_map::{MapAction, MapHost, MapRow, MapTab};
+use super::editor_map::{MapAction, MapChoice, MapHost, MapRow, MapTab};
 use crate::editor::editor_groups::EditorPage;
 use crate::ui_runtime::world_form::FormKey;
 use std::rc::Rc;
@@ -33,7 +33,7 @@ impl MapHost for Host<'_> {
 pub(super) fn mount_map(form: FormKey, index: &mut u32) -> Rc<MapTab> {
     let model = crate::editor::editor_form_ffi::building_model(form);
     model.edit().map_start = Some(*index);
-    *index += MapRow::ALL.len() as u32;
+    *index += MapRow::COUNT;
     let rows = (0..crate::gamecpp::db_media::terrains_len() as usize).filter_map(|index| {
         let slot = crate::gamecpp::db_media::terrain_slot(index)?;
         let t = crate::gamecpp::records::terrain_record(slot);
@@ -71,7 +71,7 @@ pub(crate) fn select_elevation_file(name: &str) -> bool {
     let Some(index) = model.map.files.iter().position(|f| f.eq_ignore_ascii_case(name.as_bytes())) else {
         return false;
     };
-    model.map_mut().pick(0x75, index + 1);
+    model.map_mut().pick(MapChoice::ElevationFile, index + 1);
     true
 }
 

@@ -66,15 +66,12 @@ use ee_base::ustring::until_nul as before_nul;
 impl ValidationError {
     pub fn details(&self) -> (u16, ErrorArgs<'_>) {
         let line = before_nul(&self.line);
-        let args = if matches!(
-            self.kind,
-            EE_SCENARIO_TEXT_ERROR_EFFECT_ID | EE_SCENARIO_TEXT_ERROR_CONDITION_ID | EE_SCENARIO_TEXT_ERROR_PLAYER
-        ) {
+        let args = if matches!(self.kind, TextError::EffectId | TextError::ConditionId | TextError::Player) {
             ErrorArgs::Id(self.id, line)
         } else {
             ErrorArgs::Name(line, before_nul(&self.name))
         };
-        (ERROR_FORMATS[self.kind as usize] as u16, args)
+        (self.kind.string_id(), args)
     }
 }
 
@@ -317,13 +314,13 @@ mod tests {
     #[test]
     fn import_errors_keep_the_localized_arguments() {
         let error = ValidationError {
-            kind: EE_SCENARIO_TEXT_ERROR_PLAYER,
+            kind: TextError::Player,
             id: 9,
             line: b"line\0tail".to_vec(),
             name: b"name\0suffix".to_vec(),
         };
         assert_eq!(error.details(), (10056, ErrorArgs::Id(9, b"line")));
-        let error = ValidationError { kind: EE_SCENARIO_TEXT_ERROR_EFFECT_NAME, ..error };
+        let error = ValidationError { kind: TextError::EffectName, ..error };
         assert_eq!(error.details(), (10030, ErrorArgs::Name(b"line", b"name")));
     }
 }

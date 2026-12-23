@@ -869,7 +869,7 @@ pub(super) fn tick_line(world: &crate::World, time: u32, inputs: &i32) -> Option
 pub fn out_of_synch_dump(world: &crate::World) -> Vec<u8> {
     let mut text = next_host::areas_line(world);
     if let Some(view) = WorldView::from_world(world) {
-        let players = view.published_players().map(|player| player.handle());
+        let players = view.published_players().map(|player| player.key());
         crate::ai::next_sync::sync_state_in(world, players, Some(&mut text));
     } else if world.ai_schedule.installed {
         crate::ai::next_sync::sync_installed(world, Some(&mut text));

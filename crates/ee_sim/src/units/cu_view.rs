@@ -25,8 +25,8 @@ impl RecordQuery for LocalOwnership {
         let viewer = crate::world::WorldView::from_world(world)
             .and_then(|w| w.current_player())
             .and_then(|p| PlayerHandle::from_u64(p.handle()));
-        let owner = rec::player_handle_in(world, rec::unit_in(world, unit).and_then(|u| u.rts.mPlayer));
-        Ownership { viewer, owner: PlayerHandle::from_u64(owner) }
+        let owner = rec::player_key_in(world, rec::unit_in(world, unit).and_then(|u| u.rts.mPlayer));
+        Ownership { viewer, owner }
     }
 }
 

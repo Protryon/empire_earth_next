@@ -12,6 +12,7 @@ use crate::gamecpp::ghost_preview::PlacementOwner;
 use crate::gamecpp::records::{owner_of, player_in, try_with_unit_class_in, try_with_unit_in};
 use crate::input::mouse_modes::UnitTools;
 use crate::ui_host::game_cpp::{Cpp as _, EditorKey, Ffi};
+use crate::ui_host::sgvw::EditorOp;
 use crate::ui_runtime::world_form::FormKey;
 use ee_base::math::types::Ge2DPoint;
 use ee_sim::ids::{ClassId, PlayerId, SavedUnitId, UnitHandle};
@@ -82,8 +83,6 @@ struct Host<'a> {
     form: FormKey,
 }
 
-/// The tech tree id of no technology (`kTechNone`).
-const TECH_NONE: i32 = 100000;
 /// A tech tree node's kind of a wall.
 const NODE_KIND_WALL: i32 = 6;
 
@@ -109,7 +108,8 @@ impl<'a> Host<'a> {
         use crate::tech_tree::objects::{get, player_tree};
         let player = player_in(world, player.index());
         let class = self.class_id(line).and_then(|class| world.class(class));
-        let technology = class.map_or(TECH_NONE, |c| c.fields.mTechnology);
+        let technology =
+            class.map_or(ee_sim::tech_tree_ids::EETechTreeTechID::kTechNone as i32, |c| c.fields.mTechnology);
         Choice {
             player: player
                 .map(|player| crate::gamecpp::player_id(player, world))
@@ -218,7 +218,7 @@ impl UnitHost for Host<'_> {
     }
 
     fn place_choice(&mut self, player: PlayerId, line: usize, sim_world: &ee_sim::World) -> PlaceChoice {
-        traced(sim_world, EE_SCREENS_SEUN_OP_PLACE_INFO, [player.index() as i32, line as i32, 0, 0], |world| {
+        traced(sim_world, EditorOp::PlaceInfo, [player.index() as i32, line as i32, 0, 0], |world| {
             let choice = self.choice(player, line, world);
             let wall =
                 choice.node.is_some_and(|n| crate::tech_tree::objects::nd(n, world).mKind as i32 == NODE_KIND_WALL);
@@ -228,7 +228,7 @@ impl UnitHost for Host<'_> {
 
     fn start_build(&mut self, tool: BuildTool, player: PlayerId, line: usize, sim_world: &mut ee_sim::World) {
         let gate = i32::from(tool == BuildTool::Gate);
-        traced(sim_world, EE_SCREENS_SEUN_OP_START_BUILD, [player.index() as i32, line as i32, gate, 0], |world| {
+        traced(sim_world, EditorOp::StartBuild, [player.index() as i32, line as i32, gate, 0], |world| {
             use crate::input::placement_ffi::{ee_screens_gate_initialize, ee_screens_wall_initialize};
             let Choice { player, class, node } = self.choice(player, line, world);
             let player_id = player.map_or(-1, |player| player.index() as i32);
@@ -282,7 +282,7 @@ impl UnitHost for Host<'_> {
     }
 
     fn hold_gate(&mut self, unit: SavedUnitId, sim_world: &mut ee_sim::World) {
-        traced(sim_world, EE_SCREENS_SEUN_OP_HOLD_GATE, [unit.raw() as i32, 0, 0, 0], |world| {
+        traced(sim_world, EditorOp::HoldGate, [unit.raw() as i32, 0, 0, 0], |world| {
             use crate::tech_tree::objects::{get, player_tree, unit_class};
             let unit = crate::gamecpp::map::unit_by_id(unit.raw(), world);
             let gate = &self.tools.gate;
@@ -298,13 +298,13 @@ impl UnitHost for Host<'_> {
             let class = crate::gamecpp::records::class_of(unit, world);
             gate.set(|tool| tool.unit_class = ee_sim::ids::UnitClassHandle::opt_raw(class));
             ee_sim::units::unit_calls::game::kill_for(self.owner, unit, false, false, false, world);
-            let player = crate::editor::editor_tech::owner_id(UnitHandle::opt_raw(unit), world);
+            let player = crate::editor::editor_tech::owner_id(unit, world);
             crate::input::placement_ffi::ee_screens_gate_initialize(self.owner, gate, player, world);
         });
     }
 
     fn clear_gate_highlights(&mut self, sim_world: &mut ee_sim::World) {
-        traced(sim_world, EE_SCREENS_SEUN_OP_GATE_HIGHLIGHTS, [0; 4], |world| {
+        traced(sim_world, EditorOp::GateHighlights, [0; 4], |world| {
             let gate = self.tools.gate.snapshot();
             let player = player_in(world, gate.player as u32 as usize);
             ucb_gate::clear_gate_highlights(&mut OwnedGate(self.owner), player, i64::from(gate.wall_type), world);
@@ -312,7 +312,7 @@ impl UnitHost for Host<'_> {
     }
 
     fn post_ghost(&mut self, line: usize, player: PlayerId, sim_world: &mut ee_sim::World) {
-        traced(sim_world, EE_SCREENS_SEUN_OP_POST_GHOST, [line as i32, player.index() as i32, 0, 0], |_| {
+        traced(sim_world, EditorOp::PostGhost, [line as i32, player.index() as i32, 0, 0], |_| {
             let Some(class) = self.class_id(line) else { return };
             crate::editor::editor_selt_direct::post_editor(crate::editor::editor_selt::LoadJob::Ghost {
                 class,
@@ -370,7 +370,7 @@ impl UnitHost for Host<'_> {
     }
 
     fn pick(&mut self, at: Ge2DPoint, sim_world: &mut ee_sim::World) -> Option<Picked> {
-        traced_at(sim_world, EE_SCREENS_SEUN_OP_PICK, ([0; 4], [at.x, at.y, 0.0, 0.0]), |world| {
+        traced_at(sim_world, EditorOp::Pick, ([0; 4], [at.x, at.y, 0.0, 0.0]), |world| {
             // The pick references the unit.
             let unit = crate::gamecpp::picker::pick_default_at(self.owner, [at.x, at.y], 0, true, world)?;
             let id = try_with_unit_in(unit, |u| u.rts.mUnitID, world).filter(|&id| id != u32::MAX);
@@ -393,18 +393,18 @@ impl UnitHost for Host<'_> {
     }
 
     fn delete_selection(&mut self, group: bool, sim_world: &mut ee_sim::World) {
-        traced(sim_world, EE_SCREENS_SEUN_OP_DELETE_SELECTION, [i32::from(group), 0, 0, 0], |world| {
+        traced(sim_world, EditorOp::DeleteSelection, [i32::from(group), 0, 0, 0], |world| {
             // Making the action deletes the units.
             crate::gamecpp::editor_actions_host::sea_new(SewKind::DeleteSelection { group }, world).release(world);
         });
     }
 
     fn selected_count(&mut self, sim_world: &ee_sim::World) -> i32 {
-        traced(sim_world, EE_SCREENS_SEUN_OP_SELECTED_COUNT, [0; 4], |_| sim_world.editor.selected.len() as i32)
+        traced(sim_world, EditorOp::SelectedCount, [0; 4], |_| sim_world.editor.selected.len() as i32)
     }
 
     fn cargo_count(&mut self, carrier: i32, sim_world: &ee_sim::World) -> i32 {
-        traced(sim_world, EE_SCREENS_SEUN_OP_CARGO_COUNT, [carrier, 0, 0, 0], |world| {
+        traced(sim_world, EditorOp::CargoCount, [carrier, 0, 0, 0], |world| {
             let id = crate::editor::editor_form_ffi::selected_unit_id(carrier as u32, world);
             ee_sim::units::ffi::resolve_unit_in(world, id)
                 .and_then(|u| world.units().get(u.unit.mComplexUnit?))
@@ -413,12 +413,12 @@ impl UnitHost for Host<'_> {
     }
 
     fn class_count(&mut self, sim_world: &ee_sim::World) -> usize {
-        traced(sim_world, EE_SCREENS_SEUN_OP_CLASS_COUNT, [0; 4], |world| world.class_count())
+        traced(sim_world, EditorOp::ClassCount, [0; 4], |world| world.class_count())
     }
 
     fn class(&mut self, class: ClassId, sim_world: &ee_sim::World) -> Option<ClassEntry> {
         let index = class.raw().into();
-        traced(sim_world, EE_SCREENS_SEUN_OP_CLASS, [index, 0, 0, 0], |world| class_filters(world, class))
+        traced(sim_world, EditorOp::Class, [index, 0, 0, 0], |world| class_filters(world, class))
     }
 
     fn command_press(
@@ -457,7 +457,7 @@ impl UnitHost for Host<'_> {
     }
     fn delete_at_mouse(&mut self, sim_world: &mut ee_sim::World) {
         if let Some(unit) = crate::ui_host::tk_direct::pick_at_mouse(self.owner, 0, sim_world) {
-            crate::ui_host::ui15a_direct::delete_unit(unit.raw(), sim_world);
+            crate::ui_host::ui15a_direct::delete_unit(unit, sim_world);
             crate::gamecpp::unit_dereference(self.owner, unit, sim_world);
         }
     }
@@ -483,13 +483,13 @@ impl UnitHost for Host<'_> {
         );
     }
     fn unit_status(&mut self, unit: Option<UnitHandle>, sim_world: &ee_sim::World) -> status::UnitStatus {
-        traced(sim_world, EE_SCREENS_SEUN_OP_SHOW_UNIT, [0; 4], |world| {
+        traced(sim_world, EditorOp::ShowUnit, [0; 4], |world| {
             crate::editor::editor_more_direct::unit_status(unit, world)
         })
     }
 
     fn cargo_row(&mut self, carrier: i32, index: i32, sim_world: &ee_sim::World) -> Option<(u32, Vec<u8>)> {
-        traced(sim_world, EE_SCREENS_SEUN_OP_CARGO_ADD, [carrier, index, 0, 0], |world| {
+        traced(sim_world, EditorOp::CargoAdd, [carrier, index, 0, 0], |world| {
             let id = crate::editor::editor_form_ffi::selected_unit_id(carrier as u32, world);
             let selected = ee_sim::units::ffi::resolve_unit_in(world, id)?;
             let complex = world.units().get(selected.unit.mComplexUnit?)?;
@@ -502,7 +502,7 @@ impl UnitHost for Host<'_> {
     }
 
     fn class_row(&mut self, class: ClassId, sort: UnitSort, sim_world: &ee_sim::World) -> classes::ClassRow {
-        traced(sim_world, EE_SCREENS_SEUN_OP_LIST_ADD, [class.raw().into(), 0, 0, 0], |world| {
+        traced(sim_world, EditorOp::ListAdd, [class.raw().into(), 0, 0, 0], |world| {
             let record = world.class(class);
             let rank = record.map_or(0, |class| match sort {
                 UnitSort::Alpha => 0,

@@ -34,29 +34,26 @@ impl TriggerHost for Host<'_> {
         self.0.camera.set_following(false);
         self.0.camera.set_lists_current(false);
     }
-    fn entry_names(&mut self, page: usize, sim_world: &mut ee_sim::World) -> Vec<String> {
+    fn entry_names(&mut self, page: TriggerSubScreen, sim_world: &mut ee_sim::World) -> Vec<String> {
         use ee_sim::scenario::lists::*;
         let list = match page {
-            SUB_TRIGGER => NameList::Triggers,
-            SUB_CONDITION => NameList::UserConditions,
-            SUB_EFFECT => NameList::UserEffects,
-            SUB_OBJECT => NameList::UserObjects,
-            SUB_AREA => NameList::UserAreas,
-            _ => return Vec::new(),
+            TriggerSubScreen::Triggers => NameList::Triggers,
+            TriggerSubScreen::Conditions => NameList::UserConditions,
+            TriggerSubScreen::Effects => NameList::UserEffects,
+            TriggerSubScreen::Objects => NameList::UserObjects,
+            TriggerSubScreen::Areas => NameList::UserAreas,
         };
         crate::editor::editor_scenario_lists::display_names(self.0.owner, list, sim_world)
     }
 
-    fn page_event(&mut self, page: usize, event: PageEvent, sim_world: &mut ee_sim::World) {
+    fn page_event(&mut self, page: TriggerSubScreen, event: PageEvent, sim_world: &mut ee_sim::World) {
         self.0.page_event(page, event, sim_world);
     }
-    fn selection(&mut self, page: usize) -> (u32, bool) {
-        self.0.pages.get(page).map(Sub::current).unwrap_or_default()
+    fn selection(&mut self, page: TriggerSubScreen) -> (u32, bool) {
+        self.0.sub(page)
     }
-    fn set_selection(&mut self, page: usize, entry: Option<u32>, valid: Option<bool>) {
-        if let Some(sub) = self.0.pages.get(page) {
-            sub.set(entry, valid);
-        }
+    fn set_selection(&mut self, page: TriggerSubScreen, entry: Option<u32>, valid: Option<bool>) {
+        self.0.pages.get(page).set(entry, valid);
     }
     fn set_storing(&mut self, storing: bool) {
         self.0.owner.ui.showing_trigger.store(!storing, std::sync::atomic::Ordering::Release);
@@ -104,49 +101,46 @@ impl TriggerPages {
     }
 
     /// The page `page`'s selected entry, and whether it has one.
-    pub(crate) fn sub(&self, page: usize) -> Option<(u32, bool)> {
-        Some(self.pages.get(page)?.current())
+    pub(crate) fn sub(&self, page: TriggerSubScreen) -> (u32, bool) {
+        self.pages.get(page).current()
     }
 
-    pub(crate) fn select(&self, page: usize, entry: u32) {
-        if let Some(sub) = self.pages.get(page) {
-            sub.set(Some(entry), None);
-        }
+    pub(crate) fn select(&self, page: TriggerSubScreen, entry: u32) {
+        self.pages.get(page).set(Some(entry), None);
     }
 
     /// The page's selected entry: the last one when it is no longer selected.
-    fn entry(&self, page: usize) -> u32 {
-        self.sub(page).unwrap_or_default().0
+    fn entry(&self, page: TriggerSubScreen) -> u32 {
+        self.sub(page).0
     }
 
-    pub(crate) fn page_event(&self, page: usize, event: PageEvent, sim_world: &mut ee_sim::World) {
+    pub(crate) fn page_event(&self, page: TriggerSubScreen, event: PageEvent, sim_world: &mut ee_sim::World) {
         let entry = self.entry(page);
         match page {
-            SUB_TRIGGER => self.trigger.event(event, entry, sim_world),
-            SUB_CONDITION => self.condition.event(event, entry, sim_world),
-            SUB_EFFECT => self.effect.event(event, entry, sim_world),
-            SUB_OBJECT => self.object.event(event, entry, sim_world),
-            SUB_AREA => self.area.event(event, entry, sim_world),
-            _ => {}
+            TriggerSubScreen::Triggers => self.trigger.event(event, entry, sim_world),
+            TriggerSubScreen::Conditions => self.condition.event(event, entry, sim_world),
+            TriggerSubScreen::Effects => self.effect.event(event, entry, sim_world),
+            TriggerSubScreen::Objects => self.object.event(event, entry, sim_world),
+            TriggerSubScreen::Areas => self.area.event(event, entry, sim_world),
         }
     }
 
     // ---- the pages' own controls
 
     pub(crate) fn statement_action(&self, action: StatementAction, sim_world: &mut ee_sim::World) {
-        self.trigger.statement_action(action, self.entry(SUB_TRIGGER), sim_world);
+        self.trigger.statement_action(action, self.entry(TriggerSubScreen::Triggers), sim_world);
     }
 
     /// The type chosen in the shared model shown on its page.
     pub(crate) fn change_type(&self, choice: TypeChoice, sim_world: &mut ee_sim::World) {
         match choice {
-            TypeChoice::Condition(_) => self.condition.change_type(self.entry(SUB_CONDITION), sim_world),
-            TypeChoice::Effect(_) => self.effect.change_type(self.entry(SUB_EFFECT), sim_world),
+            TypeChoice::Condition(_) => self.condition.change_type(self.entry(TriggerSubScreen::Conditions), sim_world),
+            TypeChoice::Effect(_) => self.effect.change_type(self.entry(TriggerSubScreen::Effects), sim_world),
         }
     }
 
     pub(crate) fn change_effect_action(&self, sim_world: &mut ee_sim::World) {
-        self.effect.change_action(self.entry(SUB_EFFECT), sim_world);
+        self.effect.change_action(self.entry(TriggerSubScreen::Effects), sim_world);
     }
 
     pub(crate) fn show_ai_attribute(&self, sim_world: &mut ee_sim::World) {
@@ -158,7 +152,7 @@ impl TriggerPages {
     }
 
     pub(crate) fn update_object_selection(&self, sim_world: &mut ee_sim::World) {
-        self.object.update_selection(self.entry(SUB_OBJECT), sim_world);
+        self.object.update_selection(self.entry(TriggerSubScreen::Objects), sim_world);
     }
 
     pub(crate) fn object_on_map(&self) -> bool {

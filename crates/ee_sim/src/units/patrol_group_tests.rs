@@ -310,7 +310,7 @@ fn town_repair_adopts_the_first_free_matching_route_and_retains_it_once() {
     let mut pl = Box::new(crate::world::Player::new());
     let owner_handle = world.name_player(&mut pl);
     let town = world.towns_mut().alloc_town(owner_handle).1;
-    let other = world.towns_mut().alloc_town(pl.as_handle()).1;
+    let other = world.towns_mut().alloc_town(owner_handle).1;
     world.towns_mut().get_mut(town).unwrap().area.area.hull.push(EeHullPoint::new(3, 4));
     let mut u = Box::new(crate::world::Unit::new(true));
     u.rts.mTileX = 3;
@@ -384,6 +384,46 @@ fn town_edits_restore_the_survivors_after_deletion_and_order_new_points() {
     assert!(remove_point(&mut world, group, c));
     assert_eq!(world.patrol_groups().get(group).unwrap().refs, 2);
     assert!(world.player_by_handle(owner).unwrap().lists.as_ref().unwrap().patrols.is_empty());
+}
+
+#[test]
+fn a_point_that_was_not_created_leaves_the_route_as_it_was() {
+    let mut w = crate::World::new();
+    let group = new_group_in(w.patrol_groups_mut());
+    let a = point(&mut w, 0, 0);
+    set_group_points(&mut w, group, &[a]);
+    let refs = w.patrol_groups().get(group).unwrap().refs;
+    let resume = RouteCursor::Existing(group, Resume::Created { after: Some(a), unit: None });
+    assert_eq!((resume, &mut RouteEdit::Single).prepare_in(&mut w), (Some(group), None));
+    let route = w.patrol_groups().get(group).unwrap();
+    assert_eq!(route.points(), [a]);
+    assert_eq!(route.refs, refs);
+    assert!(!route.is_loop());
+}
+
+#[test]
+fn an_order_without_a_route_gets_no_point() {
+    use crate::units::{goal_obj::goal_new_in, rust_goal::GOAL_PATROL};
+    let mut w = crate::World::new();
+    let mut player = Box::new(crate::world::Player::new());
+    player.rts.mPlayerID = 1;
+    player.lists = Some(Box::default());
+    let owner = w.name_player(&mut player);
+    w.set_player(crate::ids::PlayerId::new(1).unwrap(), player);
+    let target = point(&mut w, 3, 7);
+    let id = w.units().id_of_handle(target).unwrap();
+    w.units_mut().register_saved_id(crate::ids::SavedUnitId::new(17), id);
+    let routeless = goal_new_in(&mut w, GOAL_PATROL, false, 0);
+    for goal in [None, Some(routeless)] {
+        let cursor = RouteCursor::Goal { owner, goal, at: [3, 4] };
+        assert_eq!((cursor, &mut RouteEdit::Register { owner, goal }).prepare_in(&mut w), (None, None));
+    }
+    // The first unit has no route, the second does not exist.
+    for unit in [17, 13] {
+        let cursor = RouteCursor::Ordered { player: owner, command: PatrolAppend::Target { unit, target: 17 } };
+        assert_eq!((cursor, &mut RouteEdit::Single).prepare_in(&mut w), (None, None));
+    }
+    assert!(w.player_by_handle(owner).unwrap().lists.as_ref().unwrap().patrols.is_empty());
 }
 
 #[test]

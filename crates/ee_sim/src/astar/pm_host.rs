@@ -392,7 +392,7 @@ impl TileRequest {
         }
         let id = u.rts.mUnitID;
         let owner = u.rts.mPlayer;
-        let player = w.player_by_handle(crate::units::rec::player_handle_in(w, owner));
+        let player = owner.and_then(|id| w.player_by_handle(w.player_key(id)));
         player.is_none_or(|p| !p.is_human() || p.raw_id() == 0).then_some(id)
     }
 }

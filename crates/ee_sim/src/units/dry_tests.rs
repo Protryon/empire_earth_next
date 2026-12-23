@@ -12,7 +12,7 @@ fn command_player_ids_are_frozen_with_the_selection() {
     let mut player = Box::new(crate::world::Player::new());
     player.rts.mPlayerID = 7;
     let handle = world.register_unplaced_player(player);
-    world.stage_player(slot, handle.raw());
+    world.stage_player(slot, handle);
     assert!(!SweepInputs::read(&world, std::iter::empty()).players.contains_key(&handle));
     world.install_player_from_handle(slot, handle);
     let snapshot = SweepInputs::read(&world, std::iter::empty());
