@@ -2,6 +2,13 @@
 
 ## Retesting close decisions
 
+[Two spending limits](CLASSIC_TRAINING_LIMITS.md) each saved
+citizens just after an emergency purchase. The rule that
+required a stronger threat saved 43 in the early windows
+and lost 232 more overall. Offset zero alone would have
+suggested fewer deaths. Keep ordinary training and track
+the extra military losses separately.
+
 [The loss audit](CLASSIC_TOWER_LOSSES.md) found that six of
 eight maps lost more military resources to towers later in
 the half-income trial. Soldiers previously sent on ordinary
