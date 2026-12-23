@@ -15,7 +15,7 @@
 //! `RepairPointers` the goal has no target but the saved id. Determinism: plain copies; the work's arithmetic is shots.rs's
 //! `heal_work` (the original's `Work` already called it).
 
-use crate::combat::goal_objects::{set_goal_kind_for, GoalCapture, GoalHost};
+use crate::combat::goal_objects::{GoalCapture, GoalHost};
 use crate::ids::{GoalId, UnitHandle};
 use crate::units::goal_obj::{read_goal, GoalFile, GoalMutation, GoalRecord};
 use crate::units::step::UnitStep;
@@ -75,7 +75,7 @@ fn put(
     x: EeCombatHealGoal,
     sim_world: &mut crate::World,
 ) {
-    set_goal_kind_for(owner, goal, GoalKind::Heal(x), sim_world);
+    crate::combat::goal_objects::set_goal_kind_for(owner, goal, GoalKind::Heal(x), sim_world);
 }
 
 fn position(w: &crate::World, unit: Option<UnitHandle>) -> [u32; 3] {

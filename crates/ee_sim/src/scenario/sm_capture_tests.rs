@@ -346,7 +346,7 @@ fn an_effect_world_uses_the_admitted_input_count_and_walks_the_units() {
         e.mFields = EeScenarioEffectFields { mID: 6, ..Default::default() };
         eid
     });
-    w.manager = Some(ScenarioManagerId::fixture(0x200));
+    w.manager = Some(ScenarioManagerId::from_parts(0x200, 1));
 
     w.physics = Some(super::super::entry::ScenarioPhysics { ticks_per_second: 16, processed: 1234 });
     let f = crate::world::view_tests::fixture(sim_world);
@@ -496,7 +496,7 @@ fn the_effect_record_is_read_in_the_store_by_id() {
         e.mFields = EeScenarioEffectFields { mID: 17, ..Default::default() };
         eid
     });
-    w.manager = Some(ScenarioManagerId::fixture(0x200));
+    w.manager = Some(ScenarioManagerId::from_parts(0x200, 1));
     crate::scenario::world_views::fixture_scene(None)
         .owner()
         .update(|sim_world| effect_world(&mut w, eid, (0, 0), sim_world));
@@ -778,7 +778,7 @@ fn player_attribute_uses_the_retained_slot_and_saves_groups_before_pending() {
     let mut header = Box::<crate::world::view_tests::FakeWorld>::default();
     header.rts.mPlayers[2] = Some(handle);
     let mut table =
-        Table { manager: manager.to_raw(), seed: 91, header: Some(header.publish_installed()), ..Default::default() };
+        Table { manager: Some(manager), seed: 91, header: Some(header.publish_installed()), ..Default::default() };
     crate::scenario::world_views::fixture_scene(None)
         .owner()
         .update(|sim_world| player_attribute(&mut table, 2, 1, 2, 3, 9, (0, 0), sim_world));
@@ -809,11 +809,11 @@ fn capture_releases_effect_reads_before_pending_saves_and_commits_in_order() {
         store.element_mut(pending).unwrap().as_effect_mut().unwrap().mFields.mID = 17;
         (manager, pending)
     });
-    let mut table = Table { manager: manager.to_raw(), seed: 91, ..Default::default() };
+    let mut table = Table { manager: Some(manager), seed: 91, ..Default::default() };
     tokens(&mut table, b"raw", b"text", 7, &crate::World::new());
     crate::scenario::world_views::fixture_scene(None)
         .owner()
-        .update(|sim_world| effect(&mut table, pending.to_raw(), false, 8, (0, 0), sim_world));
+        .update(|sim_world| effect(&mut table, pending, false, 8, (0, 0), sim_world));
     crate::scenario::world_views::fixture_scene(None)
         .owner()
         .update(|sim_world| player_attribute(&mut table, -1, 1, 2, 3, 9, (0, 0), sim_world));

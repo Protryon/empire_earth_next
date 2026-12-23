@@ -410,7 +410,7 @@ pub(super) fn object_end<W: CaptureWorld>(
         b"SMOB",
         manager,
         |r, lists| {
-            r.i32(index_of(lists, ScenarioElementKind::Objects, object.to_raw()));
+            r.i32(index_of(lists, ScenarioElementKind::Objects, Some(object)));
             let object = lists.object_by_id(object);
             let o = object.map(|o| o.mFields).unwrap_or_default();
             for v in [
@@ -941,7 +941,7 @@ pub(super) fn placement<W: CaptureWorld>(
         b"SMFP",
         manager,
         |r, lists| {
-            r.i32(index_of(lists, ScenarioElementKind::Objects, object.to_raw()));
+            r.i32(index_of(lists, ScenarioElementKind::Objects, Some(object)));
             r.u32(unit_type as u32);
             r.u32(b(random) | (b(result) << 1));
             r.f32(x);

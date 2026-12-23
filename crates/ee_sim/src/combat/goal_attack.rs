@@ -12,7 +12,7 @@ use super::goal_objects::{load_point, save_point, AttackActivity};
 use super::leaves::FiringPoint;
 #[cfg(test)]
 use crate::combat::goal_objects::goal_drop;
-use crate::combat::goal_objects::{set_goal_kind_for, GoalHost};
+use crate::combat::goal_objects::GoalHost;
 use crate::ids::{GoalId, UnitHandle};
 #[cfg(test)]
 use crate::units::goal_obj::read_goal;
@@ -66,7 +66,7 @@ pub(crate) fn put(
     a: EeCombatAttackGoal,
     sim_world: &mut crate::World,
 ) {
-    set_goal_kind_for(owner, goal, GoalKind::AttackUnit(a), sim_world);
+    crate::combat::goal_objects::set_goal_kind_for(owner, goal, GoalKind::AttackUnit(a), sim_world);
 }
 
 pub(super) fn tile(world: &crate::World, unit: Option<UnitHandle>) -> [i32; 2] {

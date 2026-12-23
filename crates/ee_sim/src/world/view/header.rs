@@ -231,7 +231,7 @@ mod tests {
         let mut rts =
             EeRtsWorldFields { mNumPlayers: 2, mMap: crate::ids::MapHandle::from_raw(51), ..Default::default() };
         rts.mPlayers[1] = crate::ids::PlayerHandle::from_raw(41);
-        let manager = crate::ids::ScenarioManagerId::fixture(61);
+        let manager = crate::ids::ScenarioManagerId::from_parts(61, 1);
         let fields = EeWorldFields { mScenarioManager: Some(manager), ..Default::default() };
         let mut world = World::new();
         assert!(world.published().is_none());

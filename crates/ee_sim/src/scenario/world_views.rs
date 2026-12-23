@@ -1061,7 +1061,7 @@ impl<'a> ScenarioRecords<'a> {
 
     pub(super) fn capture_effect(
         &self,
-        manager: u64,
+        manager: Option<crate::ids::ScenarioManagerId>,
         record: &mut crate::app::capture_record::Record,
         effect: &super::fields::EeScenarioEffectFields,
         scene: ScenarioContext<'_>,
