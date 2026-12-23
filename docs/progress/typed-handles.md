@@ -262,12 +262,14 @@ Lane `rust-handles2`, base `9307248ce9`. The files of `units/` that no other lan
 
 | Files | Before | After | What is left |
 | --- | ---: | ---: | --- |
-| `upgrade_media.rs` | 19 | 0 | Most of the file went when graphics began to load on first draw (`landing-b19`) |
-| `audio.rs` | 22 | 19 | The numbers of sounds |
-| `placement.rs` | 17 | 10 | The links of the placed units, see below |
+| `audio.rs` | 20 | 17 | The numbers of sounds |
+| `placement.rs` | 17 | 10 | The links of the placed units, see below, and a count |
 | `sight.rs`, `sight_host.rs` | 22 | 0 | |
-| `tile_sight.rs`, `tile_sight_host.rs` and tests | 25 | 1 | A test's unit, which goes to the doppelgangers |
-| `offline_units/`, `offline_upgrades.rs` | 6 | 3 | The keys of saved groups, and a count |
+| `tile_sight.rs`, `tile_sight_host.rs` | 24 | 1 | A test's unit, which goes to the doppelgangers |
+| `upgrade_media.rs` | 2 | 0 | |
+| All of `units/` | 1,725 | 1,664 | |
+
+"Before" is `landing-b19`, which had already dropped most of `upgrade_media.rs`.
 
 `update.rs`, `actions.rs`, `unload.rs` and `explore.rs` had integers for a mine, an airport, a unit to heal and a passenger, under names the census does not look for.
 
