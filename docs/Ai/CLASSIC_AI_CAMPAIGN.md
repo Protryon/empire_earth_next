@@ -2,6 +2,41 @@
 
 ## Retesting close decisions
 
+[Clearing a dock](CLASSIC_DOCK_TIMING.md) after 90
+seconds raised mean fishing deliveries by minute 60
+from 468 to 1,671 on eight known stalls. Waiting three
+minutes also worked on every stall and avoided an
+unnecessary move on 1300 P1. Both timers still need
+independent comparisons on unselected maps.
+
+[Waiting for the last guard to fall](CLASSIC_LAST_GUARD.md)
+before buying emergency troops recovered a Bronze arrival.
+It saved 122 citizens against the control on three troubled
+maps. Buying earlier saved 303 on the same clock. A short
+queue limit kept more iron in reserve for the first 30
+seconds and failed to produce another Bronze arrival.
+
+[Delaying Temple orders](CLASSIC_TEMPLE_ROLLS.md) when gold
+had no miners added two Bronze arrivals in twenty games
+on the old mine cases. Both gains were on ordinary draws.
+Doing this when only iron lacked miners cost 194 more
+citizens across twelve games on three exposed maps. Each
+ordinary draw missed that cost.
+
+[Earlier Copper guards](CLASSIC_COPPER_GUARDS.md) saved 298
+citizens and cost 259 more soldiers in twelve games on three
+maps selected for failing defenses. One fewer game reached
+Bronze. Projecting resource income helped over the first
+ten minutes but a later withdrawal could release the entire
+reserve. Test the earlier guards independently.
+
+On one [Copper town under siege](CLASSIC_COPPER_TRAINING.md),
+limiting the Temple queue saved 725 gold in a single update.
+The town bought six Horsemen and reached Bronze. Ordering
+defenders earlier cut the number of observations with a threat
+and no soldiers from 18 to two across three affected rolls.
+One of those rolls lost more citizens. Both rules remain trials.
+
 On [eight stalled docks](CLASSIC_DOCK_LAUNCH.md), moving
 the first fishing boat briefly brought the second one out
 35 minutes sooner on average. Food gathered by minute 60
@@ -23,8 +58,12 @@ When [scouting for a third mine](CLASSIC_ROLL_REFINEMENTS.md)
 the idle explorer now checks whether a metal the town needs
 has fewer than three crews assigned. In the pilot this kept
 the gain on the selected shortage maps and left five of six
-well-supplied games unchanged. We are testing this rule,
-earlier defense and wall repair delays on 16 further maps.
+well-supplied games unchanged. In the [16-map comparison](CLASSIC_ROLL_PANEL.md),
+the survey improved iron staffing but the final army was smaller.
+Avoiding long repairs saved workers on those jobs and lost
+more elsewhere. The earlier guard call earned a test on both
+seats. It reduced enemy-attributed losses of farms and
+granaries by 185 over 64 games.
 
 The [scout handoff](CLASSIC_SCOUT_HANDOFF.md) eliminated every
 recorded attack naming the dog first. On 16 fresh maps Classic

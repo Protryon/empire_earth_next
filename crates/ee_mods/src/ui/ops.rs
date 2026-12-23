@@ -5,6 +5,7 @@
 //! gave is an error. The meanings are OpenEE64's.
 
 use super::art::{numbers, Pictured};
+use super::hud::{ButtonNow, Line};
 use super::screens::{Given, Heard, Target, Word};
 use super::ControlKind;
 use crate::script::{answer, answer_job, give, Args, Job, Out, Part, Session};
@@ -14,12 +15,15 @@ use ee_data::mod_commands::CommandValue;
 use ee_lua::{Callback, Context, Function, LUA_TBOOLEAN, LUA_TFUNCTION, LUA_TNUMBER, LUA_TSTRING};
 use std::ffi::CStr;
 use std::marker::PhantomData;
+use std::sync::Arc;
 
 /// `ee.ui`'s functions by their names.
-pub const FUNCTIONS: [(&CStr, Function); 21] = [
+pub const FUNCTIONS: [(&CStr, Function); 25] = [
     (c"form", function::<MakeForm>()),
     (c"control", function::<MakeControl>()),
     (c"on", Function::new::<On>()),
+    (c"alert", function::<MakeAlert>()),
+    (c"top_button", function::<MakeTopButton>()),
     (c"open", function::<Open>()),
     (c"close", function::<Close>()),
     (c"text", function::<Text>()),
@@ -37,12 +41,13 @@ pub const FUNCTIONS: [(&CStr, Function); 21] = [
     (c"value", function::<ValueOf>()),
     (c"age", function::<Age>()),
     (c"player", function::<Player>()),
+    (c"raise", function::<Raise>()),
+    (c"show_item", function::<ShowItem>()),
     (c"send", Function::new::<Send>()),
 ];
 
 /// What OpenEE64 has in `ee.ui` and this game has not.
 const NOT_YET: &[&str] = &[
-    "alert",
     "create_map",
     "editor_control",
     "editor_key",
@@ -50,12 +55,9 @@ const NOT_YET: &[&str] = &[
     "editor_row",
     "editor_selection",
     "editor_unit",
-    "raise",
     "refill",
     "scroll_camera",
-    "show_item",
     "string",
-    "top_button",
 ];
 
 /// `ee.ui.<name>` that `ee.ui` does not hold.
@@ -130,6 +132,22 @@ impl Session {
         self.may_show()?;
         let name = self.things.screen_name(a.value(0), "the control")?;
         self.screens.control(&name)
+    }
+
+    /// Changes the button of the game's panels that the first argument names -> None when it names none.
+    fn change_button(&mut self, a: &Args, change: impl FnOnce(&mut ButtonNow)) -> Done<Option<Out>> {
+        self.may_show()?;
+        let name = self.things.screen_name(a.value(0), "the control")?;
+        let button = self.screens.made.line_button(&name);
+        Ok(button.map(|button| {
+            self.screens.change_button(button, change);
+            Out::Bool(true)
+        }))
+    }
+
+    fn make_line_button(&mut self, line: Line, a: &Args) -> Done<Out> {
+        self.first_run_only()?;
+        self.things.add_line_button(line, &a.text(0, "its name")?, a.value(1)).map(|()| Out::Nil)
     }
 
     fn form(&mut self, a: &Args) -> Done<usize> {
@@ -238,6 +256,33 @@ ops! {
         s.first_run_only()?;
         s.things.add_control(&a.text(0, "a control's name")?, a.value(1)).map(|()| Out::Nil)
     }
+    /// `ee.ui.alert("Name", { art = "texture", rect = { l, t, r, b }, tip = "key" })`
+    MakeAlert = "ee.ui.alert" (job, a) {
+        job.session.borrow_mut().make_line_button(Line::Alerts, a)
+    }
+    /// `ee.ui.top_button("Name", { art = "texture", rect = { l, t, r, b }, tip = "key" })`
+    MakeTopButton = "ee.ui.top_button" (job, a) {
+        job.session.borrow_mut().make_line_button(Line::TopBar, a)
+    }
+    /// `ee.ui.raise("Alert", on)`
+    Raise = "ee.ui.raise" (job, a) {
+        let s = &mut *job.session.borrow_mut();
+        s.may_show()?;
+        let on = switch(a, 1);
+        let name = s.things.screen_name(a.value(0), "the alert")?;
+        let made = &s.screens.made;
+        let alert = made.line_button(&name).filter(|&at| made.line_buttons[at].line == Line::Alerts);
+        let alert = alert.ok_or_else(|| format!("there is no alert \"{name}\" (ee.ui.alert makes one)"))?;
+        s.screens.change_button(alert, |now| *now = ButtonNow { shown: on, blinking: on });
+        Ok(Out::Bool(true))
+    }
+    /// `ee.ui.show_item("resources", "iron", false)`
+    ShowItem = "ee.ui.show_item" (job, a) {
+        let s = &mut *job.session.borrow_mut();
+        s.may_show()?;
+        let (list, item) = (a.text(0, "a list")?, a.text(1, "an item of it")?);
+        Arc::make_mut(&mut s.screens.hud).show_item(&list, &item, switch(a, 2)).map(|()| Out::Bool(true))
+    }
     /// `ee.ui.open("Form", { pause = true })`
     Open = "ee.ui.open" (job, a) {
         let form = job.session.borrow_mut().form(a)?;
@@ -273,7 +318,11 @@ ops! {
     }
     Show = "ee.ui.show" (job, a) {
         let shown = switch(a, 1);
-        job.session.borrow_mut().change(a, |_| true, "", |s, at| {
+        let s = &mut *job.session.borrow_mut();
+        if let Some(done) = s.change_button(a, |now| now.shown = shown)? {
+            return Ok(done);
+        }
+        s.change(a, |_| true, "", |s, at| {
             s.screens.change(at, |now| now.shown = shown);
             Ok(())
         })
@@ -281,7 +330,11 @@ ops! {
     Blink = "ee.ui.blink" (job, a) {
         let blinks = |kind| matches!(kind, ControlKind::Button { blinks: true, .. });
         let on = switch(a, 1);
-        job.session.borrow_mut().change(a, blinks, "the control is not a blinking button (control_type 27)", |s, at| {
+        let s = &mut *job.session.borrow_mut();
+        if let Some(done) = s.change_button(a, |now| now.blinking = on)? {
+            return Ok(done);
+        }
+        s.change(a, blinks, "the control is not a blinking button (control_type 27)", |s, at| {
             s.screens.change(at, |now| now.blinking = on);
             Ok(())
         })
@@ -488,7 +541,8 @@ impl Asked {
         if self.word.is_form() {
             made.form(&self.target).map(Target::Form).or_else(|| made.game_form(&self.target).map(Target::GameForm))
         } else {
-            made.control(&self.target).map(Target::Control)
+            let button = || made.line_button(&self.target).map(Target::LineButton);
+            made.control(&self.target).map(Target::Control).or_else(button)
         }
     }
 }

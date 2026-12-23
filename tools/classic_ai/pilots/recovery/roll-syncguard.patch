@@ -1,0 +1,63 @@
+--- a/classic_lua/units.lua
++++ b/classic_lua/units.lua
+@@ -697,5 +697,18 @@
+ -- When one resource will take over three income periods to save,
+ -- protect it. Spare income elsewhere can pay for a single defender.
++local function covered(view, goal, spent, short, rate)
++    if view.era ~= ERA.copper or view.army_count >= 4 then return false end
++    for _, r in ipairs(RES) do
++        local gap = (goal[r] or 0) - view.stock[r]
++        local income = view.income[r] or 0
++        if r ~= spent and gap > 0 and income > 0 and short * income <= gap * rate then
++            return true
++        end
++    end
++    return false
++end
++
+ local function relief_price(view, goal, cost)
++    local extra = false
+     if view.stock.food - (cost.food or 0) < 2 * (M.cost(C.citizen).food or 0) then return false end
+     for _, r in ipairs(RES) do
+@@ -704,9 +717,18 @@
+         if left < 0 then return false end
+         local short = (goal[r] or 0) - left
+-        -- Refill the gap within one period, spending at most half
+-        -- the recent income of any resource below the reserve.
+-        if price > 0 and short > 0 and (view.income[r] or 0) < math.max(2 * price, short) then return false end
+-    end
+-    return true
++        if price > 0 and short > 0 then
++            local rate = view.income[r] or 0
++            if rate < 2 * price then return false end
++            if rate < short then
++                if not covered(view, goal, r, short, rate) then return false end
++                extra = true
++            end
++        end
++    end
++    return true, extra
++end
++
++local function rates(t)
++    return string.format("%d/%d/%d/%d/%d", t.food or 0, t.wood or 0, t.stone or 0, t.gold or 0, t.iron or 0)
+ end
+
+@@ -720,5 +742,7 @@
+     local cost = M.cost(q.class)
+     local spend = draws_on(view.stock, cost, 1, goal, 1000)
+-    if not spend or not relief_price(view, goal, cost) or M.can_afford(view, memory, cost, 1, q.class) then
++    if not spend then return false end
++    local allowed, extra = relief_price(view, goal, cost)
++    if not allowed or M.can_afford(view, memory, cost, 1, q.class) then
+         return false
+     end
+@@ -729,4 +753,8 @@
+     print(string.format("classic_lua relief.train class=%s tech=%d army=%d age=%d slow=%s draw=%s cost=%d income=%d",
+         q.class, t.id, view.army_count, view.epoch, slow, spend, cost[spend], view.income[spend]))
++    if extra then
++        print(string.format("classic_lua relief.budget tech=%d stock=%s cost=%s income=%s goal=%s",
++            t.id, rates(view.stock), rates(cost), rates(view.income), rates(goal)))
++    end
+     return true
+ end

@@ -73,6 +73,7 @@ mod live {
             u.land_building = c.land_building();
             u.domains = f.mDomains;
             u.melee = f.mIsMelee;
+            u.set_roles = f.mSetRoles;
         }
         if let Some(s) = v.stats() {
             let f = &s.upgrade().fields;
