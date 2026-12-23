@@ -118,6 +118,10 @@ impl AcceptedCommand {
                 } else {
                     PlayerId::from_index(index).and_then(|id| world.player(id)).map(Player::handle)
                 };
+                // The diplomacy form sends this for its own player's store, and for a resource of it.
+                if player != sender(world, self.slot).map(Player::handle) || !(2..=6).contains(&resource) {
+                    return None;
+                }
                 // The take's test compares unsigned, as on Windows. An add reads nothing.
                 let have = if add != 0 {
                     0
