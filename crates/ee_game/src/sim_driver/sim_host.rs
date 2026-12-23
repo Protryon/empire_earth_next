@@ -298,7 +298,7 @@ pub fn prepare_human(
 /// A --save-at request, as EEPhysics::AutoSave sends one (but quiet and not an autosave: no autosave is trimmed, the
 /// preferences are not written). It runs at the start of the next communications tick that carries it (EEPhysics::
 /// Tick: DrainInput executes it, ServeLoadSaveRequests saves), between two communications ticks.
-pub fn request_save(name: &str, sim_world: &mut ee_sim::World) {
+pub fn request_save(name: &str) {
     use crate::gamecpp::mrecord::{new_record, EeGamecppMrValue as V};
     let tick = i64::from(crate::gamecpp::net::global().get(ee_net::net::ffi_comms::EeNetCommsField::CtsProcessed));
     let time = i64::from(ee_base::time::current_time());
@@ -312,9 +312,10 @@ pub fn request_save(name: &str, sim_world: &mut ee_sim::World) {
         V::integer(0),
         V::string(name.as_bytes()),
     ];
-    let message = new_record(ee_sim::message_ids::EEMessageID::kMessageLoadOrSaveGame as u8, &values) as usize;
-    h(O::SendToAllAndWait, message, &[], sim_world);
-    h(O::DerefMessage, message, &[], sim_world);
+    let message = new_record(ee_sim::message_ids::EEMessageID::kMessageLoadOrSaveGame as u8, &values);
+    if let Some(server) = crate::gamecpp::net::global().server {
+        server.send_to_all_and_wait(message, 15000, 12).ok();
+    }
 }
 
 /// The UI fixture overrides the startup policy. Only a new batch game

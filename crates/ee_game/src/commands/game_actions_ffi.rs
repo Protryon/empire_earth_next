@@ -31,6 +31,7 @@ use crate::gamecpp::game_actions_cpp_host::GameAction;
 use crate::gamecpp::global_objects::{self, NetworkName};
 use crate::gamecpp::{map, msg_direct, net, persist_save, records, session_objs, wstr::add_chat_text};
 use crate::hud::hud_direct::resource_string;
+use crate::lle::nemsg::NetMessage;
 use crate::sim_world::{ReleasedWorld, WorldScope};
 
 /// A synchronous command can outlive the UI screen that created it. Resolve
@@ -116,9 +117,8 @@ fn with_technology<R>(
 }
 
 impl SelectHost for CommandContext<'_> {
-    fn record(&mut self, kind: EEMessageID, values: &[ActionValue]) -> MessageRef {
-        let message = crate::gamecpp::mrecord::action_record(kind as u32, values);
-        MessageRef::new(message).expect("a record has a handle")
+    fn record(&mut self, kind: EEMessageID, values: &[ActionValue]) -> NetMessage {
+        crate::gamecpp::mrecord::action_record(kind as u32, values)
     }
     fn select_units(
         &mut self,
@@ -127,8 +127,8 @@ impl SelectHost for CommandContext<'_> {
         class: Option<ee_sim::ids::ClassId>,
         kind: EEMessageID,
         world: &mut World,
-    ) -> Option<MessageRef> {
-        MessageRef::new(crate::gamecpp::msg_objs::ee_gamecpp_msg_select_units(
+    ) -> Option<NetMessage> {
+        Some(crate::gamecpp::msg_objs::ee_gamecpp_msg_select_units(
             action,
             self.action_owner(),
             rectangle,
@@ -159,11 +159,8 @@ impl SelectHost for CommandContext<'_> {
 }
 
 impl OrderHost for CommandContext<'_> {
-    fn send(&mut self, message: MessageRef) {
-        net::global().local_input(message.get(), NESlot::kSlotNone as u8).ok();
-    }
-    fn release_message(&mut self, message: MessageRef) {
-        crate::lle::nemsg::release(message.get());
+    fn send(&mut self, message: NetMessage) {
+        net::global().local_input(message, NESlot::kSlotNone as u8).ok();
     }
     fn reset_saved_group(&mut self, world: &mut World) {
         let player = records::current_player_in(world);
@@ -722,7 +719,7 @@ impl SessionHost for CommandContext<'_> {
         // (no machine is known to be behind a firewall: only EE1's lobby could tell)
         let request = crate::gamecpp::server_direct::connection_request(false, player);
         if let Some(client) = net::global().client.filter(|_| start) {
-            client.send_start_connect_message(request).ok();
+            client.send_start_connect_message(request.clone()).ok();
         }
         net::global().local_input(request, NESlot::kSlotNone as u8).ok();
     }
@@ -921,14 +918,14 @@ impl EditorHost for CommandContext<'_> {
         editor_selt_direct::post_editor(LoadJob::ReloadTech { player, full: false });
     }
 
-    fn editor_click(&mut self, message: MessageRef, world: &mut World) {
-        Selection(self.action_owner()).click(message.get(), world);
+    fn editor_click(&mut self, message: &NetMessage, world: &mut World) {
+        Selection(self.action_owner()).click(message, world);
     }
-    fn editor_lasso(&mut self, message: MessageRef, world: &mut World) {
-        Selection(self.action_owner()).lasso(message.get(), world);
+    fn editor_lasso(&mut self, message: &NetMessage, world: &mut World) {
+        Selection(self.action_owner()).lasso(message, world);
     }
-    fn deselect_at_mouse(&mut self, rotating: bool, world: &mut World) -> Option<MessageRef> {
-        MessageRef::new(Selection(self.action_owner()).click_message(rotating, world))
+    fn deselect_at_mouse(&mut self, rotating: bool, world: &mut World) -> Option<NetMessage> {
+        Selection(self.action_owner()).click_message(rotating, world)
     }
     fn deselect_in(&mut self, rectangle: GeRectangle, world: &mut World) {
         Selection(self.action_owner()).deselect_in(rectangle, world);

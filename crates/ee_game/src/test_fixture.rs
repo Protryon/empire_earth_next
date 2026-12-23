@@ -52,25 +52,6 @@ pub fn fixture_direct(
                 ))
             }
         }
-        Op::FxMessageType => {
-            if c.h == 0 {
-                return Some(0);
-            }
-            i64::from(crate::lle::nemsg::message_type(c.h as usize))
-        }
-        Op::FxMessageLocal => {
-            if c.h == 0 {
-                return Some(0);
-            }
-            let cur = crate::gamecpp::map::local(sim_world);
-            if cur.is_some() {
-                let slot = crate::lle::nemsg::originating_slot(c.h as usize);
-                let by_slot = gc::world::player_by_slot(slot, sim_world);
-                i64::from(by_slot == cur)
-            } else {
-                0
-            }
-        }
         Op::FxMouseX => {
             c.f[0] = crate::rts::mouse::position().x;
             0
@@ -606,8 +587,6 @@ mod tests {
         let mk = |op| EeFixtureCall { op, h: 0, h2: 0, i: [0; 6], f: [0.0; 6] };
         for op in [
             EeFixtureOp::CanGetTo,
-            EeFixtureOp::FxMessageType,
-            EeFixtureOp::FxMessageLocal,
             EeFixtureOp::FxMouseX,
             EeFixtureOp::FxMouseY,
             EeFixtureOp::FxTileSeenByLocal,

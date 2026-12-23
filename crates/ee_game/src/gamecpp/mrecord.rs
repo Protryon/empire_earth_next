@@ -1,8 +1,4 @@
-//! Rust-owned game messages. Even IDs cross the queue boundaries. The
-//! codec and execution callbacks work on snapshots of the fields and bytes.
-use crate::lle::message_store::{Message, Messages};
-use std::sync::Arc;
-
+//! A game message's fields, string and list, and what the codec and the bodies read of them.
 use ee_sim::message_ids::EEMessageID;
 
 use crate::app::game_options::EeAppOptionsPlayerFields;
@@ -17,8 +13,7 @@ use ee_sim::netmsg::records::{
 
 use crate::commands::game_actions::ActionValue;
 
-use super::P;
-use crate::lle::nemsg::MessageHeader;
+use crate::lle::nemsg::{message_type, MessageHeader, NetMessage};
 
 /// EEMRecord::mRecord's size (EE_NETMSG_RECORD_BYTES).
 pub(crate) const MR_RECORD_BYTES: usize = 64;
@@ -59,24 +54,14 @@ fn verify(ok: bool, line: i64) {
     }
 }
 
-fn message_type(m: P) -> u8 {
-    crate::lle::nemsg::message_type(m)
-}
-
 #[derive(Clone)]
-struct GameMessage {
-    header: MessageHeader,
+pub(crate) struct GameMessage {
+    pub(crate) header: MessageHeader,
     fast_selection_id: u8,
     can_send_when_out: bool,
     record: [u8; MR_RECORD_BYTES],
-    string: Arc<[u8]>,
-    list: Arc<[u8]>,
-}
-
-impl Message for GameMessage {
-    fn header(&mut self) -> &mut MessageHeader {
-        &mut self.header
-    }
+    string: Vec<u8>,
+    list: Vec<u8>,
 }
 
 impl GameMessage {
@@ -86,85 +71,72 @@ impl GameMessage {
             fast_selection_id: 0,
             can_send_when_out,
             record: [0; MR_RECORD_BYTES],
-            string: Arc::default(),
-            list: Arc::default(),
+            string: Vec::new(),
+            list: Vec::new(),
         }
     }
 
     fn assign_text(&mut self, bytes: &[u8]) {
-        self.string = Arc::from(ee_base::ustring::until_nul(bytes));
+        self.string = ee_base::ustring::until_nul(bytes).to_vec();
     }
 }
 
-static RECORDS: Messages<GameMessage> = Messages::new(2);
-
-/// Snapshot the message's fixed payload before order logging enters world callbacks.
-pub(crate) fn fixed_fields(m: P) -> [u8; ee_sim::netmsg::records::EE_NETMSG_RECORD_BYTES] {
-    RECORDS.with(m, |r| r.record)
+/// The message's fixed payload.
+pub(crate) fn fixed_fields(m: &NetMessage) -> [u8; ee_sim::netmsg::records::EE_NETMSG_RECORD_BYTES] {
+    m.game().record
 }
 
-/// Snapshot the same local fields as execute_body, including strings
-/// stored outside the fixed record and independent of its list.
-pub(crate) struct TapeFields {
+/// The same local fields as execute_body's, including strings stored outside the fixed record and independent of its
+/// list.
+pub(crate) struct TapeFields<'a> {
     pub slot: u8,
     pub fast: u8,
-    pub fields: [u8; MR_RECORD_BYTES],
-    pub list: Arc<[u8]>,
-    pub text: Option<Arc<[u8]>>,
+    pub fields: &'a [u8; MR_RECORD_BYTES],
+    pub list: &'a [u8],
+    pub text: Option<&'a [u8]>,
 }
 
-pub(crate) fn tape_fields(m: P) -> TapeFields {
-    RECORDS.with(m, |r| {
-        let class = &CLASSES[ee_netmsg_record_class(r.header.message_type) as usize];
-        let has_text = class.fields.iter().any(|f| f.kind == ee_sim::netmsg::schema::Kind::WStr);
-        TapeFields {
-            slot: r.header.originating_slot,
-            fast: r.fast_selection_id,
-            fields: r.record,
-            list: r.list.clone(),
-            text: has_text.then(|| r.string.clone()),
-        }
-    })
+pub(crate) fn tape_fields(m: &NetMessage) -> TapeFields<'_> {
+    let r = m.game();
+    let class = &CLASSES[ee_netmsg_record_class(r.header.message_type) as usize];
+    let has_text = class.fields.iter().any(|f| f.kind == ee_sim::netmsg::schema::Kind::WStr);
+    TapeFields {
+        slot: r.header.originating_slot,
+        fast: r.fast_selection_id,
+        fields: &r.record,
+        list: &r.list,
+        text: has_text.then_some(&*r.string),
+    }
 }
 
-pub(crate) fn set_fast_id(m: P, value: u8) {
-    RECORDS.with(m, |r| r.fast_selection_id = value);
+pub(crate) fn set_fast_id(m: &mut NetMessage, value: u8) {
+    m.game_mut().fast_selection_id = value;
 }
 
-pub(crate) fn string(m: P) -> Arc<[u8]> {
-    RECORDS.with(m, |r| r.string.clone())
+pub(crate) fn string(m: &NetMessage) -> &[u8] {
+    &m.game().string
 }
 
-pub(crate) fn with_header<R>(m: P, f: impl FnOnce(&mut MessageHeader) -> R) -> R {
-    RECORDS.with_header(m, f)
+pub(crate) fn can_send_when_out(m: &NetMessage) -> bool {
+    m.game().can_send_when_out
 }
 
-pub(crate) fn can_send_when_out(m: P) -> bool {
-    RECORDS.with(m, |r| r.can_send_when_out)
+pub(super) fn list(m: &NetMessage) -> &[u8] {
+    &m.game().list
 }
 
-pub(super) fn with_list<R>(m: P, f: impl FnOnce(&[u8]) -> R) -> R {
-    let bytes = RECORDS.with(m, |r| r.list.clone());
-    f(&bytes)
-}
-
-pub fn list_assign_slice(m: P, bytes: &[u8]) {
-    let list = Arc::from(bytes);
-    RECORDS.with(m, |r| r.list = list);
-}
-
-pub(crate) fn release(m: P) {
-    RECORDS.release(m);
+pub fn list_assign_slice(m: &mut NetMessage, bytes: &[u8]) {
+    m.game_mut().list = bytes.to_vec();
 }
 
 /// Import from the actual received bytes. Allocate only after all spans check out.
-pub(super) fn new_record_from(data: &[u8]) -> P {
-    let Some(&kind) = data.get(1) else { return 0 };
+pub(super) fn new_record_from(data: &[u8]) -> Option<NetMessage> {
+    let &kind = data.get(1)?;
     let class = ee_netmsg_record_class(kind);
     if class == u32::MAX {
-        return 0;
+        return None;
     }
-    let Ok(imported) = ee_sim::netmsg::ffi::try_import(class, data) else { return 0 };
+    let imported = ee_sim::netmsg::ffi::try_import(class, data).ok()?;
     let mut r = GameMessage::new(kind, false);
     r.header.import(imported.header);
     for (i, member) in imported.members.iter().enumerate() {
@@ -180,18 +152,18 @@ pub(super) fn new_record_from(data: &[u8]) -> P {
             }
             Incoming::Records { offset, count } => {
                 let bytes = data.bytes(offset, count * f.size as usize, "list").expect("received list");
-                r.list = Arc::from(bytes);
+                r.list = bytes.to_vec();
             }
-            Incoming::Blob { bytes, .. } => r.list = Arc::from(bytes),
+            Incoming::Blob { bytes, .. } => r.list = bytes.to_vec(),
             Incoming::Inputs { .. } => {}
         }
     }
-    RECORDS.insert(r)
+    Some(r.into())
 }
 
-/// The export can borrow record storage only during this call.
-pub(crate) fn with_outgoing<R>(m: P, run: impl FnOnce(u32, &Outgoing<'_>) -> R) -> R {
-    let r = RECORDS.with(m, |r| r.clone());
+/// The members to export.
+pub(crate) fn with_outgoing<R>(m: &NetMessage, run: impl FnOnce(u32, &Outgoing<'_>) -> R) -> R {
+    let r = m.game();
     let class = ee_netmsg_record_class(r.header.message_type);
     let header = r.header.wire();
     let fast = std::slice::from_ref(&r.fast_selection_id);
@@ -217,33 +189,32 @@ pub(crate) fn with_outgoing<R>(m: P, run: impl FnOnce(u32, &Outgoing<'_>) -> R) 
 
 pub use ee_sim::netmsg::batch::Framing;
 
-/// Run the message on a private copy of its fields, releasing the record
-/// table before entering the simulation or the fast-selection lock.
+/// Run the message on a copy of its fields.
 pub fn execute(
     owner: &'static crate::sim_world::WorldCell,
-    m: P,
+    m: &NetMessage,
     framing: Framing,
     shared: &ee_sim::world::game_hooks::SharedWorld,
     sim_world: &mut ee_sim::World,
 ) {
-    let (kind, slot, fast) =
-        RECORDS.with(m, |r| (r.header.message_type, r.header.originating_slot, r.fast_selection_id));
+    let r = m.game();
+    let (kind, slot, fast) = (r.header.message_type, r.header.originating_slot, r.fast_selection_id);
     execute_body(m, |fields, list| {
-        let frame = super::msg_host::Frame { message: m as u64, kind, slot, fast, fields, list };
-        super::msg_host::Network { owner, shared }.execute(frame, framing, sim_world);
+        let frame = super::msg_host::Frame { kind, slot, fast, fields, list };
+        super::msg_host::Network { owner, shared, message: m }.execute(frame, framing, sim_world);
     });
 }
 
 /// The body gets a copy of the fields, and what it changes there ends with the run: a move adjusts its place, a loading
 /// report its percentage. The message itself stays as it was given, because the server keeps it in the tick it sent and
 /// may have to send that tick again after its own run.
-fn execute_body(m: P, run: impl FnOnce(&mut [u8; MR_RECORD_BYTES], &[u8])) {
-    let (mut fields, list) = RECORDS.with(m, |r| (r.record, r.list.clone()));
-    run(&mut fields, &list);
+fn execute_body(m: &NetMessage, run: impl FnOnce(&mut [u8; MR_RECORD_BYTES], &[u8])) {
+    let r = m.game();
+    run(&mut r.record.clone(), &r.list);
 }
 
 /// EEMessage::ExportSize: the class's fixed size, else the codec's size of the members.
-pub fn export_size(m: P) -> u32 {
+pub fn export_size(m: &NetMessage) -> u32 {
     let class = ee_netmsg_record_class(message_type(m));
     let fixed = ee_netmsg_fixed_size(class);
     if fixed != 0 {
@@ -262,33 +233,32 @@ fn field_range(kind: u8, index: u32, width: usize) -> Option<std::ops::Range<usi
         .then_some(start..end)
 }
 
-pub(crate) fn field<const N: usize>(m: P, index: u32) -> [u8; N] {
+pub(crate) fn field<const N: usize>(m: &NetMessage, index: u32) -> [u8; N] {
     let Some(range) = field_range(message_type(m), index, N) else {
         verify(false, 143);
         return [0; N];
     };
-    let record = fixed_fields(m);
-    record[range].try_into().unwrap()
+    m.game().record[range].try_into().unwrap()
 }
 
-pub(crate) fn set_field(m: P, index: u32, bytes: &[u8]) {
+pub(crate) fn set_field(m: &mut NetMessage, index: u32, bytes: &[u8]) {
     let Some(range) = field_range(message_type(m), index, bytes.len()) else {
         verify(false, 143);
         return;
     };
-    RECORDS.with(m, |r| r.record[range].copy_from_slice(bytes));
+    m.game_mut().record[range].copy_from_slice(bytes);
 }
 
-pub(crate) fn word(m: P, index: u32) -> u32 {
+pub(crate) fn word(m: &NetMessage, index: u32) -> u32 {
     u32::from_le_bytes(field(m, index))
 }
 
-pub(crate) fn set_rectangle(m: P, rect: ee_base::math::types::GeRectangle) {
+pub(crate) fn set_rectangle(m: &mut NetMessage, rect: ee_base::math::types::GeRectangle) {
     let components = [rect.bottom, rect.left, rect.right, rect.top].map(f32::to_le_bytes);
     set_field(m, 3, components.as_flattened());
 }
 
-pub(crate) fn rectangle(m: P) -> ee_base::math::types::GeRectangle {
+pub(crate) fn rectangle(m: &NetMessage) -> ee_base::math::types::GeRectangle {
     let bytes = field::<16>(m, 3);
     let number = |i: usize| f32::from_le_bytes(bytes[i..i + 4].try_into().unwrap());
     ee_base::math::types::GeRectangle { bottom: number(0), left: number(4), right: number(8), top: number(12) }
@@ -305,7 +275,7 @@ impl EeGamecppMrValue<'_> {
 }
 
 /// `new EEMRecord(kind, {values})` from Rust: the bare record (`EEMRecord(kind)`), then its members in wire order.
-pub fn new_record(kind: u8, values: &[EeGamecppMrValue]) -> P {
+pub fn new_record(kind: u8, values: &[EeGamecppMrValue]) -> NetMessage {
     let when_out =
         ee_sim::netmsg::records::ee_netmsg_record_flags(kind) & ee_sim::netmsg::records::EE_NETMSG_RECORD_WHEN_OUT != 0;
     let mut r = GameMessage::new(kind, when_out);
@@ -324,9 +294,8 @@ pub fn new_record(kind: u8, values: &[EeGamecppMrValue]) -> P {
             }
             EE_NETMSG_RECORD_FIELD_LIST => {
                 if let Some(ids) = v.list {
-                    let mut bytes = Vec::new();
-                    ids.append(f.size as usize, &mut bytes);
-                    r.list = bytes.into();
+                    r.list.clear();
+                    ids.append(f.size as usize, &mut r.list);
                 } else {
                     verify(false, 115);
                 }
@@ -336,7 +305,7 @@ pub fn new_record(kind: u8, values: &[EeGamecppMrValue]) -> P {
             }
         }
     }
-    RECORDS.insert(r)
+    r.into()
 }
 
 impl<'a> EeGamecppMrValue<'a> {
@@ -362,7 +331,7 @@ impl EeGamecppMrValue<'_> {
 }
 
 /// Copy the options before allocating a message or calling any host code.
-pub(crate) fn new_full_options(shared: &ee_sim::world::game_hooks::SharedWorld) -> P {
+pub(crate) fn new_full_options(shared: &ee_sim::world::game_hooks::SharedWorld) -> NetMessage {
     let o = crate::gamecpp::records::lobby_options(shared);
     let map_type = super::records::lobby_options_ptr(shared) + super::global_objects::OPT_MAP_TYPE;
     let map_name = super::wstr::bytes(map_type);
@@ -394,7 +363,7 @@ pub(crate) fn new_full_options(shared: &ee_sim::world::game_hooks::SharedWorld) 
 
 /// EENewFullPlayerInformation (was EEMRecord.cpp's, WON lobby/net 43): one lobby slot, whole (the server sends it
 /// to the players), the members in wire order; `name` is the slot's mName.
-pub(crate) fn new_full_player(p: &EeAppOptionsPlayerFields, name: &[u8]) -> P {
+pub(crate) fn new_full_player(p: &EeAppOptionsPlayerFields, name: &[u8]) -> NetMessage {
     let i = |x: i64| EeGamecppMrValue::integer(x);
     let values = [
         i(p.mSlot as i64),
@@ -427,19 +396,19 @@ pub fn ga_value(v: &ActionValue) -> EeGamecppMrValue<'static> {
 }
 
 /// Game action messages carry at most seven fields, in wire order.
-pub(crate) fn action_record(kind: u32, values: &[ActionValue]) -> P {
+pub(crate) fn action_record(kind: u32, values: &[ActionValue]) -> NetMessage {
     let fields: Vec<_> = values.iter().take(7).map(ga_value).collect();
     new_record(kind as u8, &fields)
 }
 
 /// GetSendToAllAndWaitMessageID: the type's wait member, if it has one.
-pub fn wait_id(m: P) -> Option<u32> {
+pub fn wait_id(m: &NetMessage) -> Option<u32> {
     let rules = ee_netmsg_record_rules(message_type(m));
     (rules.wait_field != 0).then(|| word(m, rules.wait_field as u32))
 }
 
 /// SetSendToAllAndWaitMessageID: the type's wait member, if it has one.
-pub fn set_wait_id(m: P, id: u32) {
+pub fn set_wait_id(m: &mut NetMessage, id: u32) {
     let rules = ee_netmsg_record_rules(message_type(m));
     if rules.wait_field != 0 {
         set_field(m, rules.wait_field as u32, &id.to_le_bytes());
@@ -447,7 +416,7 @@ pub fn set_wait_id(m: P, id: u32) {
 }
 
 /// IsResponse: the type's rule (the response's type, this message's and the response's members equal as int32).
-pub fn is_response(m: P, other: P) -> bool {
+pub fn is_response(m: &NetMessage, other: &NetMessage) -> bool {
     let rules = ee_netmsg_record_rules(message_type(m));
     rules.response_type != 0
         && message_type(other) == rules.response_type
@@ -476,18 +445,19 @@ mod tests {
 
     #[test]
     fn a_running_body_reads_what_was_given_while_the_message_is_edited() {
-        let m = RECORDS.insert(GameMessage::new(EEMessageID::kMessageSelectUnits as u8, false));
-        list_assign_slice(m, &[1, 2, 3]);
-        execute_body(m, |fields, list| {
-            execute_body(m, |nested, _| nested[0] = 9);
-            RECORDS.with(m, |r| r.record[0] = 4);
-            list_assign_slice(m, &[7]);
+        let mut m = NetMessage::from(GameMessage::new(EEMessageID::kMessageSelectUnits as u8, false));
+        list_assign_slice(&mut m, &[1, 2, 3]);
+        let running = m.clone();
+        execute_body(&running, |fields, given| {
+            execute_body(&running, |nested, _| nested[0] = 9);
+            m.game_mut().record[0] = 4;
+            list_assign_slice(&mut m, &[7]);
             assert_eq!(fields[0], 0);
-            assert_eq!(list, [1, 2, 3]);
+            assert_eq!(given, [1, 2, 3]);
         });
-        assert_eq!(fixed_fields(m)[0], 4);
-        with_list(m, |list| assert_eq!(list, [7]));
-        crate::lle::nemsg::release(m);
+        assert_eq!(fixed_fields(&m)[0], 4);
+        assert_eq!(list(&m), [7]);
+        assert_eq!((fixed_fields(&running)[0], list(&running)), (0, &[1, 2, 3][..]));
     }
 
     /// The server runs the orders of a tick from the tick it keeps, and sends that tick again to a client that has not
@@ -496,113 +466,86 @@ mod tests {
     fn a_tick_sent_again_after_its_orders_ran_has_the_same_bytes() {
         use crate::lle::{nemsg, netrecord};
         for &(kind, _) in &ee_sim::netmsg::classes::TYPES {
-            let tick = netrecord::new_filled(0x26, &[], &[]);
-            let order = new_record(kind, &[]);
-            nemsg::reference(order); // the physics' queue
-            assert!(netrecord::add_player_input(tick, order));
-            let first = nemsg::export_msg_bytes(tick);
-            execute_body(order, |fields, _| fields.fill(0x3f));
-            assert_eq!(nemsg::export_msg_bytes(tick), first, "{kind:#x}");
-            nemsg::release(order);
-            nemsg::release(tick);
+            let mut tick = netrecord::new_filled(0x26, &[], &[]);
+            let mut order = new_record(kind, &[]);
+            assert!(netrecord::add_player_input(&mut tick, &order));
+            let first = nemsg::export_msg_bytes(&tick);
+            execute_body(&order, |fields, _| fields.fill(0x3f));
+            assert_eq!(nemsg::export_msg_bytes(&tick), first, "{kind:#x}");
+            // nor does the tick see what the physics' queue writes into the order it holds
+            nemsg::set_originating_slot(&mut order, 5);
+            set_fast_id(&mut order, 6);
+            assert_eq!(nemsg::export_msg_bytes(&tick), first, "{kind:#x}");
         }
     }
 
     #[test]
-    fn release_during_execution_cannot_commit_changes_to_a_replacement() {
-        use crate::lle::nemsg;
-        let kind = EEMessageID::kMessageSelectUnits as u8;
-        let m = new_record(kind, &[]);
-        let mut replacement = 0;
-        execute_body(m, |fields, _| {
-            nemsg::release(m);
-            replacement = new_record(kind, &[]);
-            fields[0] = 1;
-        });
-        assert!(!RECORDS.contains(m));
-        assert_ne!(m, replacement);
-        nemsg::release(m);
-        assert_eq!(fixed_fields(replacement), [0; MR_RECORD_BYTES]);
-        nemsg::release(replacement);
-    }
-
-    #[test]
-    fn chat_text_survives_release_during_export() {
+    fn chat_text_owns_its_bytes_up_to_the_first_nul() {
         use crate::lle::nemsg;
         let mut text = b"Ren\xc3\xa9\0ignored".to_vec();
         let m = new_record(EEMessageID::kMessageInGameChat as u8, &[EeGamecppMrValue::string(&text)]);
         text.fill(0);
-        let wire = nemsg::export_msg_bytes(m);
-        nemsg::release(m);
-        let copy = new_record_from(&wire);
-        let snapshot = string(copy);
-        with_outgoing(copy, |class, outgoing| {
-            nemsg::release(copy);
-            let mut bytes = vec![0; wire.len()];
-            ee_sim::netmsg::ffi::export(class, outgoing, &mut bytes);
-            assert_eq!(bytes, wire);
-        });
-        assert_eq!(&*snapshot, b"Ren\xc3\xa9");
+        let wire = nemsg::export_msg_bytes(&m);
+        drop(m);
+        let copy = new_record_from(&wire).expect("a message");
+        assert_eq!(nemsg::export_msg_bytes(&copy), wire);
+        assert_eq!(string(&copy), b"Ren\xc3\xa9");
     }
 
     #[test]
     fn engine_tick_owns_game_input_across_concurrent_exports() {
         use crate::lle::{nemsg, netrecord};
-        let tick = netrecord::new_filled(0x26, &[], &[]);
+        let mut tick = netrecord::new_filled(0x26, &[], &[]);
         let child = new_record(EEMessageID::kMessageSelectUnits as u8, &[]);
-        assert_eq!(tick & 1, 1);
-        assert_eq!(child & 1, 0);
-        assert!(netrecord::add_player_input(tick, child));
-        let wire = nemsg::export_msg_bytes(tick);
+        assert!(nemsg::is_game(&child) && !nemsg::is_game(&tick));
+        assert!(netrecord::add_player_input(&mut tick, &child));
+        let wire = nemsg::export_msg_bytes(&tick);
         std::thread::scope(|scope| {
             for _ in 0..4 {
                 scope.spawn(|| {
-                    nemsg::reference(child);
-                    assert_eq!(nemsg::export_msg_bytes(tick), wire);
-                    nemsg::release(child);
+                    let _held = child.clone();
+                    assert_eq!(nemsg::export_msg_bytes(&tick), wire);
                 });
             }
         });
-        nemsg::release(tick);
-        assert!(!RECORDS.contains(child));
+        let held = child.watch();
+        drop(child);
+        assert!(held());
+        drop(tick);
+        assert!(!held());
     }
 
     #[test]
     fn every_game_factory_layout_preserves_exported_bytes_and_slots() {
         use crate::lle::nemsg;
         for &(kind, class) in &ee_sim::netmsg::classes::TYPES {
-            let m = new_record(kind, &[]);
-            RECORDS.with(m, |r| {
-                r.fast_selection_id = 7;
-                r.header.for_specific_slot = 3;
-                r.header.originating_slot = 4;
-                r.assign_text("René".as_bytes());
-                for i in 1..CLASSES[class as usize].fields.len() as u32 {
-                    let f = ee_netmsg_record_field(class, i);
-                    match f.kind {
-                        EE_NETMSG_RECORD_FIELD_LIST => r.list = vec![42; f.size as usize * 2].into(),
-                        EE_NETMSG_RECORD_FIELD_BLOB => {
-                            r.record[0] = 3;
-                            r.list = vec![1, 2, 3].into();
-                        }
-                        _ => {}
+            let mut m = new_record(kind, &[]);
+            let r = m.game_mut();
+            r.fast_selection_id = 7;
+            r.header.for_specific_slot = 3;
+            r.header.originating_slot = 4;
+            r.assign_text("René".as_bytes());
+            for i in 1..CLASSES[class as usize].fields.len() as u32 {
+                let f = ee_netmsg_record_field(class, i);
+                match f.kind {
+                    EE_NETMSG_RECORD_FIELD_LIST => r.list = vec![42; f.size as usize * 2],
+                    EE_NETMSG_RECORD_FIELD_BLOB => {
+                        r.record[0] = 3;
+                        r.list = vec![1, 2, 3];
                     }
+                    _ => {}
                 }
-            });
-            let wire = nemsg::export_msg_bytes(m);
+            }
+            let wire = nemsg::export_msg_bytes(&m);
             assert_eq!(&wire[..5], &[0, kind, 3, 4, 7], "{kind:#x}");
-            assert_eq!(wire.len(), export_size(m) as usize, "{kind:#x}");
-            nemsg::release(m);
-            let imported = new_record_from(&wire);
-            assert_ne!(imported, 0, "{kind:#x}");
-            assert_eq!(nemsg::export_msg_bytes(imported), wire, "{kind:#x}");
-            let snapshot = tape_fields(imported);
-            assert_eq!((snapshot.fast, snapshot.slot), (7, 4));
-            assert_eq!(snapshot.fields, fixed_fields(imported));
-            with_list(imported, |live| assert_eq!(&*snapshot.list, live));
-            let live = string(imported);
-            assert_eq!(snapshot.text.as_deref().unwrap_or_default(), &*live, "{kind:#x}");
-            nemsg::release(imported);
+            assert_eq!(wire.len(), export_size(&m) as usize, "{kind:#x}");
+            let imported = new_record_from(&wire).unwrap_or_else(|| panic!("{kind:#x}"));
+            assert_eq!(nemsg::export_msg_bytes(&imported), wire, "{kind:#x}");
+            let tape = tape_fields(&imported);
+            assert_eq!((tape.fast, tape.slot), (7, 4));
+            assert_eq!(*tape.fields, fixed_fields(&imported));
+            assert_eq!(tape.list, list(&imported));
+            assert_eq!(tape.text.unwrap_or_default(), string(&imported), "{kind:#x}");
         }
     }
 
@@ -610,40 +553,35 @@ mod tests {
     fn selection_message_owns_its_list_across_export_and_import() {
         use crate::lle::nemsg;
         let values = [4, 0, 0, 12].map(EeGamecppMrValue::integer);
-        let m = new_record(EEMessageID::kMessageSelectUnits as u8, &values);
+        let mut m = new_record(EEMessageID::kMessageSelectUnits as u8, &values);
         let mut data = [2, 3, 5, 7];
-        list_assign_slice(m, &data);
+        list_assign_slice(&mut m, &data);
         data.fill(0);
-        let mut wire = nemsg::export_msg_bytes(m);
-        assert_eq!(wire.len(), export_size(m) as usize);
-        nemsg::release(m);
+        let mut wire = nemsg::export_msg_bytes(&m);
+        assert_eq!(wire.len(), export_size(&m) as usize);
         for n in 0..wire.len() {
-            assert_eq!(new_record_from(&wire[..n]), 0);
+            assert!(new_record_from(&wire[..n]).is_none());
         }
-        let copy = new_record_from(&wire);
-        assert_ne!(copy, 0);
+        let copy = new_record_from(&wire).expect("a message");
         wire.fill(0);
-        with_list(copy, |list| assert_eq!(list, [2, 3, 5, 7]));
-        nemsg::release(copy);
+        assert_eq!(list(&copy), [2, 3, 5, 7]);
     }
 
     #[test]
     fn the_longest_mod_command_fits_a_packet() {
         use crate::lle::nemsg;
         use ee_data::mod_commands::{LONGEST_MESSAGE, LONGEST_PAYLOAD};
-        let m = new_record(0xb0, &[]);
-        list_assign_slice(m, &[7; LONGEST_PAYLOAD]);
-        let wire = nemsg::export_msg_bytes(m);
-        assert_eq!((wire.len(), export_size(m) as usize), (LONGEST_MESSAGE, LONGEST_MESSAGE));
-        nemsg::release(m);
-        assert_eq!(new_record_from(&wire[..LONGEST_MESSAGE - 1]), 0);
+        let mut m = new_record(0xb0, &[]);
+        list_assign_slice(&mut m, &[7; LONGEST_PAYLOAD]);
+        let wire = nemsg::export_msg_bytes(&m);
+        assert_eq!((wire.len(), export_size(&m) as usize), (LONGEST_MESSAGE, LONGEST_MESSAGE));
+        assert!(new_record_from(&wire[..LONGEST_MESSAGE - 1]).is_none());
         // a count that promises more than came
         let mut lying = wire.clone();
         lying[5..9].copy_from_slice(&u32::MAX.to_le_bytes());
-        assert_eq!(new_record_from(&lying), 0);
-        let copy = new_record_from(&wire);
-        with_list(copy, |list| assert_eq!(list, [7; LONGEST_PAYLOAD]));
-        nemsg::release(copy);
+        assert!(new_record_from(&lying).is_none());
+        let copy = new_record_from(&wire).expect("a message");
+        assert_eq!(list(&copy), [7; LONGEST_PAYLOAD]);
     }
 
     #[test]
@@ -697,12 +635,11 @@ mod tests {
         use ee_base::math::types::GeRectangle;
         let kind = EEMessageID::kMessageSelectUnits as u8;
         assert!(field_range(kind, 3, 4).is_none());
-        let message = new_record(kind, &[4, 0, 0, 12].map(EeGamecppMrValue::integer));
+        let mut message = new_record(kind, &[4, 0, 0, 12].map(EeGamecppMrValue::integer));
         let rect = GeRectangle { bottom: -1.5, left: 0.5, right: 2.0, top: 17.25 };
-        set_rectangle(message, rect);
-        let read = rectangle(message);
+        set_rectangle(&mut message, rect);
+        let read = rectangle(&message);
         assert_eq!([read.bottom, read.left, read.right, read.top], [-1.5, 0.5, 2.0, 17.25]);
-        assert_eq!(word(message, 4), 12);
-        crate::lle::nemsg::release(message);
+        assert_eq!(word(&message, 4), 12);
     }
 }

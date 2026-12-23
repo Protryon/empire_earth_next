@@ -6,10 +6,11 @@
 //! that reset and the simulation thread's tick accounting in one modification order.
 
 use core::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
-use ee_net::net::ffi_server::ServerHandle;
 
 use ee_base::seam::Out;
 
+use crate::gamecpp::net::ServerHandle;
+use crate::lle::nemsg::NetMessage;
 use crate::physics::{EePhysicsObject, Physics};
 use crate::rts::minimap::WorkingMap;
 use crate::sim_world::WorldScope;
@@ -178,7 +179,6 @@ impl EeRtsPhysicsFields {
 
 ee_base::seam! {
     trait PhysicsCpp;
-    fn message_dereference(message: usize) = rust::message_dereference;
     fn sim_server() -> Option<ServerHandle> = rust::sim_server;
     fn sim_communications_tick(server: ServerHandle) = rust::sim_communications_tick;
     fn cts_processed() -> u32 = rust::cts_processed;
@@ -198,9 +198,6 @@ pub(crate) mod rust {
     use ee_base::fs::FileHandle;
     use ee_base::fs::{FsFile, FsWrite};
 
-    pub fn message_dereference(message: usize) {
-        crate::lle::nemsg::release(message)
-    }
     /// `dynamic_cast<NESynchronousServer*>(gCommunications)`: the server's Rust object (0 for a client or none)
     pub fn sim_server() -> Option<ServerHandle> {
         if crate::gamecpp::net::present() {
@@ -292,7 +289,7 @@ const RECEIVE_NOTHING: i32 = 3;
 const MESSAGE_QUIT: u32 = 0x401;
 #[derive(Default)]
 struct ServerMessages {
-    queue: std::collections::VecDeque<usize>,
+    queue: std::collections::VecDeque<NetMessage>,
     closed: bool,
 }
 
@@ -301,8 +298,7 @@ fn messages(worker: &EePhysicsObject) -> std::sync::MutexGuard<'_, ServerMessage
 }
 
 /// Close admission and take the pending batch in one critical section.
-/// The caller releases the message references after unlocking the queue.
-fn close_messages(worker: &EePhysicsObject) -> std::collections::VecDeque<usize> {
+fn close_messages(worker: &EePhysicsObject) -> std::collections::VecDeque<NetMessage> {
     let mut pending = messages(worker);
     pending.closed = true;
     std::mem::take(&mut pending.queue)
@@ -323,13 +319,10 @@ pub(crate) fn install_gameplay_seed(
     }
 }
 
-/// The network producer transfers one reference even when shutdown wins.
-pub fn server_queue_push(worker: &EePhysicsObject, message: usize) {
+/// One that comes after shutdown is dropped.
+pub fn server_queue_push(worker: &EePhysicsObject, message: NetMessage) {
     let mut pending = messages(worker);
-    if pending.closed {
-        drop(pending);
-        crate::lle::nemsg::release(message);
-    } else {
+    if !pending.closed {
         pending.queue.push_back(message);
     }
 }
@@ -338,7 +331,7 @@ pub(crate) fn server_queue_len(worker: &EePhysicsObject) -> usize {
     messages(worker).queue.len()
 }
 
-pub(crate) fn server_queue_pop(worker: &EePhysicsObject) -> Option<usize> {
+pub(crate) fn server_queue_pop(worker: &EePhysicsObject) -> Option<NetMessage> {
     messages(worker).queue.pop_front()
 }
 
@@ -400,8 +393,8 @@ pub fn construct<P: PhysicsPlat>(
 }
 
 /// `RTSPhysics::~RTSPhysics`: the timer stopped, the events and the thread destroyed, the queued server messages
-/// dereferenced under their lock, the lock destroyed.
-pub fn destruct<C: PhysicsCpp, P: PhysicsPlat>(c: &mut C, p: &mut P, worker: &EePhysicsObject) {
+/// dropped, their lock destroyed.
+pub fn destruct<P: PhysicsPlat>(p: &mut P, worker: &EePhysicsObject) {
     let f = &worker.rts;
     p.timer_stop(f.mTimer.get().as_deref());
     p.event_free(f.mThreadCreated.take());
@@ -412,9 +405,7 @@ pub fn destruct<C: PhysicsCpp, P: PhysicsPlat>(c: &mut C, p: &mut P, worker: &Ee
     let lock = f.mServerMessageQueueLock.get().expect("live server queue lock");
     {
         let _guard = lock.lock();
-        for m in close_messages(worker) {
-            c.message_dereference(m);
-        }
+        close_messages(worker);
     }
     drop(lock);
     f.mServerMessageQueueLock.set(None);
@@ -899,7 +890,7 @@ pub fn physics_construct(physics: &Arc<EePhysicsObject>, cfg: PhysicsConfig, sim
 /// `RTSPhysics::~RTSPhysics`.
 #[cfg(not(test))]
 pub fn physics_destruct(physics: &EePhysicsObject) {
-    destruct(&mut Ffi, &mut Plat, physics)
+    destruct(&mut Plat, physics)
 }
 
 /// `RTSPhysics::Load`.
@@ -1037,32 +1028,30 @@ mod tests {
         object
     }
 
+    fn save_request() -> NetMessage {
+        crate::gamecpp::mrecord::new_record(ee_sim::message_ids::EEMessageID::kMessageLoadOrSaveGame as u8, &[])
+    }
+
     #[test]
-    fn late_server_input_releases_its_reference_without_reaching_a_new_queue() {
+    fn late_server_input_is_dropped_without_reaching_a_new_queue() {
         let retired = record();
         let live = record();
-        let kind = ee_sim::message_ids::EEMessageID::kMessageLoadOrSaveGame as u8;
-        let message = crate::gamecpp::mrecord::new_record(kind, &[]);
-        crate::lle::nemsg::reference(message);
-        server_queue_push(&retired, message);
-        assert_eq!(server_queue_len(&live), 0);
-        for pending in close_messages(&retired) {
-            crate::lle::nemsg::release(pending);
-        }
-        crate::lle::nemsg::reference(message);
-        server_queue_push(&retired, message);
-        assert_eq!(server_queue_len(&retired), 0);
-        assert_eq!(crate::gamecpp::mrecord::with_header(message, |header| header.reference_count), 1);
-        server_queue_push(&live, message);
-        assert_eq!(server_queue_pop(&live), Some(message));
-        crate::lle::nemsg::release(message);
+        let message = save_request();
+        server_queue_push(&retired, message.clone());
+        assert_eq!((server_queue_len(&live), message.holders()), (0, 2));
+        drop(close_messages(&retired));
+        assert_eq!(message.holders(), 1);
+        server_queue_push(&retired, message.clone());
+        assert_eq!((server_queue_len(&retired), message.holders()), (0, 1));
+        server_queue_push(&live, message.clone());
+        assert!(server_queue_pop(&live).is_some_and(|queued| queued.is_same(&message)));
     }
 
     #[test]
     fn construction_makes_the_events_timer_thread_and_lock_in_order() {
         let object = record();
         let f = &object.rts;
-        let mut c = Fake::default();
+        let c = Fake::default();
         let log = std::cell::RefCell::new(Vec::new());
         let mut p =
             FakePlat { log: &log, waits: vec![], receives: vec![], times: vec![], sim: false, abort_clear: false };
@@ -1089,11 +1078,13 @@ mod tests {
         assert_eq!(f.mGraphics.load(Ordering::Relaxed), 8);
         assert!(f.mTimer.get().is_some_and(|t| Arc::ptr_eq(&t, &timer)));
         let lock = Arc::downgrade(&f.mServerMessageQueueLock.get().unwrap());
-        server_queue_push(&object, 91);
-        destruct(&mut c, &mut p, &object);
+        let queued = save_request();
+        let held = queued.watch();
+        server_queue_push(&object, queued);
+        destruct(&mut p, &object);
         assert!(lock.upgrade().is_none());
         assert!(!f.mServerMessageQueueLock.is_some());
-        assert_eq!(c.count("message_dereference"), 1);
+        assert!(!held());
     }
 
     #[test]
@@ -1327,7 +1318,6 @@ mod tests {
     }
     impl PhysicsCpp for PassOnce {
         forward! {
-            message_dereference(message: usize);
             sim_server() -> Option<ServerHandle>;
             sim_communications_tick(server: ServerHandle);
             cts_processed() -> u32;

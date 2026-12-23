@@ -659,7 +659,7 @@ fn with_command(
             let mut lasso = GameAction::new(ActionKind::EditorLasso);
             let message =
                 gc::msg_objs::ee_gamecpp_msg_select_units(&mut lasso, target().0, rect, class, kind as u8, sim_world);
-            lasso.mMessage = std::num::NonZeroUsize::new(message);
+            lasso.mMessage = Some(message);
             gc::post_action(lasso);
         }),
         "lassorect" => Box::new(|_, sim_world| {

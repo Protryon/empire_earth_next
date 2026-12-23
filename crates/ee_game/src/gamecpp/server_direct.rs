@@ -8,6 +8,7 @@ use ee_base::fs::FileHandle;
 use super::wstr;
 use super::P;
 use crate::editor::editor_selt::{c_format, EeScreensSeltArg as Arg};
+use crate::lle::nemsg::NetMessage;
 use crate::ui_runtime::world_stack;
 
 // PlatMbsCmp and PlatMbsICmp operate on the text up to the first NUL.
@@ -39,7 +40,7 @@ pub(crate) fn player_name_copy(to: P, from: P) {
 /// The current session asks its host for a seat. The firewall flag, version, player name and checksum travel in
 /// wire order.
 #[cfg(not(test))]
-pub(crate) fn connection_request(behind_firewall: bool, name: &[u8]) -> P {
+pub(crate) fn connection_request(behind_firewall: bool, name: &[u8]) -> NetMessage {
     let build = super::session_objs::current_build_identity();
     crate::lle::netrecord::new_filled(
         ee_net::msgid::NEMessageID::kNetMessageClientConnectionRequest as u8,
@@ -55,7 +56,7 @@ pub(crate) fn new_connection_response(
     error: i64,
     first: i64,
     second: i64,
-) -> P {
+) -> NetMessage {
     let ct = super::session_objs::handles(server).current_ct();
     crate::lle::netrecord::new_filled(
         ee_net::msgid::NEMessageID::kNetMessageClientConnectionRequestResponse as u8,
@@ -65,7 +66,12 @@ pub(crate) fn new_connection_response(
 }
 
 /// `new EEMRecord(kMessagePlayerSlotInfo, {player, slot, the slot's firewall flag, address})`.
-pub(crate) fn new_slot_info(server: super::session_objs::SessionId, player: u8, slot: u8, address: &[u8]) -> P {
+pub(crate) fn new_slot_info(
+    server: super::session_objs::SessionId,
+    player: u8,
+    slot: u8,
+    address: &[u8],
+) -> NetMessage {
     use super::mrecord::{new_record, EeGamecppMrValue as V};
     let firewalled = super::session_objs::with_seats(server, |seats| seats.firewalled(slot)).unwrap_or(false);
     let values =

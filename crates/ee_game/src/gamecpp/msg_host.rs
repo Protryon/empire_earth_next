@@ -5,8 +5,8 @@ use ee_sim::netmsg::batch::{FastSelection, SelectionStep};
 use ee_sim::netmsg::bodies::*;
 
 use super::message::*;
-use super::P;
 use crate::app::game_options::EeAppOptionsFields;
+use crate::lle::nemsg::NetMessage;
 
 /// Borrow only the live role's fast-selection IDs. The edit must not re-enter the session table.
 fn with_selection_ids<R>(edit: impl FnOnce(u8, &mut [u8; 16]) -> R) -> R {
@@ -47,6 +47,8 @@ fn option(o: &mut EeAppOptionsFields, which: i64, v: i64) -> bool {
 pub struct Network<'a> {
     pub(super) owner: &'static crate::sim_world::WorldCell,
     pub(super) shared: &'a ee_sim::world::game_hooks::SharedWorld,
+    /// The message that runs.
+    pub(super) message: &'a NetMessage,
 }
 impl MsgHost for Network<'_> {
     type Server = Option<super::session_objs::SessionId>;
@@ -86,8 +88,8 @@ impl MsgHost for Network<'_> {
     fn humans(&mut self) -> u8 {
         super::net::global().get(ee_net::net::ffi_comms::EeNetCommsField::NumHumanPlayers) as u8
     }
-    fn sender(&mut self, message: u64, sim_world: &ee_sim::World) -> Option<PlayerHandle> {
-        player_by_slot(i64::from(crate::lle::nemsg::originating_slot(message as P)), sim_world)
+    fn sender(&mut self, sim_world: &ee_sim::World) -> Option<PlayerHandle> {
+        player_by_slot(i64::from(crate::lle::nemsg::originating_slot(self.message)), sim_world)
     }
     fn player(&mut self, index: i64, sim_world: &ee_sim::World) -> Option<PlayerHandle> {
         crate::gamecpp::records::player_in(sim_world, index as usize)
@@ -104,19 +106,19 @@ impl MsgHost for Network<'_> {
     fn sound(&mut self, sound: MessageSound) {
         msg_sound(sound);
     }
-    fn game_message(&mut self, message: u64, body: GameMessage, sim_world: &mut ee_sim::World) {
-        msg_body(self.owner, body, message as P, self.shared, sim_world);
+    fn game_message(&mut self, body: GameMessage, sim_world: &mut ee_sim::World) {
+        msg_body(self.owner, body, self.message, self.shared, sim_world);
     }
     fn player_command(&mut self, player: Option<PlayerHandle>, command: PlayerCommand, sim_world: &mut ee_sim::World) {
         msg_player_act(self.owner, command, player, sim_world);
     }
-    fn world_command(&mut self, message: u64, command: WorldCommand, sim_world: &mut ee_sim::World) {
-        msg_world_act(message as P, command, self.owner, sim_world);
+    fn world_command(&mut self, command: WorldCommand, sim_world: &mut ee_sim::World) {
+        msg_world_act(self.message, command, self.owner, sim_world);
     }
-    fn option(&mut self, message: u64, key: i64, value: i64) {
+    fn option(&mut self, key: i64, value: i64) {
         if key == 2 {
             let map_type = super::records::lobby_options_ptr(self.shared) + super::global_objects::OPT_MAP_TYPE;
-            super::wstr::assign(map_type, &super::mrecord::string(message as P));
+            super::wstr::assign(map_type, super::mrecord::string(self.message));
         } else {
             super::records::edit_lobby_options(self.shared, |o| option(o, key, value));
         }
@@ -124,7 +126,6 @@ impl MsgHost for Network<'_> {
 }
 
 pub(super) struct Frame<'a> {
-    pub message: u64,
     pub kind: u8,
     pub slot: u8,
     pub fast: u8,
@@ -137,7 +138,7 @@ impl Network<'_> {
         if framing == Framing::Raw {
             return self.apply(frame, sim_world);
         }
-        let Some(sender) = self.sender(frame.message, sim_world) else { return };
+        let Some(sender) = self.sender(sim_world) else { return };
         let server = self.is_server();
         let local = framing == Framing::Selection && {
             let current = self.current(sim_world);
@@ -190,12 +191,12 @@ impl Network<'_> {
     /// Stay inside both selection scopes through the player edit and its
     /// notifications, releasing the simulation before resolving chat recipients.
     fn apply(&mut self, frame: Frame<'_>, sim_world: &mut ee_sim::World) {
-        let Frame { message, kind, slot, fields, list, .. } = frame;
+        let Frame { kind, slot, fields, list, .. } = frame;
         if !ee_sim::netmsg::bodies::is_for_its_sender(sim_world, slot, &Record::new(kind, fields)) {
             return;
         }
         let owner = self.owner;
-        match execute(owner, self, message, kind, slot, fields, list, sim_world) {
+        match execute(owner, self, kind, slot, fields, list, sim_world) {
             Some(AcceptedEdit::Player(edit)) => {
                 let next = {
                     let world = &mut *sim_world;
@@ -206,7 +207,7 @@ impl Network<'_> {
                     Some(PlayerStep::Stance(order)) => {
                         let sender = order.sender;
                         order.finish(self.owner, super::minimap::ee_gamecpp_minimap_redraw, sim_world);
-                        announce_stance(sender, message as P, sim_world);
+                        announce_stance(sender, self.message, sim_world);
                     }
                     Some(PlayerStep::Epoch(epoch)) => epoch.finish(self.owner, sim_world),
                     None => {}
@@ -241,7 +242,7 @@ impl Network<'_> {
                     let player = Some(player);
                     super::world::finish_result(self.owner, loss, sim_world);
                     if player != self.current(sim_world) {
-                        self.world_command(message, WorldCommand::ResignText { player }, sim_world);
+                        self.world_command(WorldCommand::ResignText { player }, sim_world);
                     }
                 }
             }
@@ -275,7 +276,8 @@ mod tests {
     fn a_number_that_names_no_player_has_no_player_and_no_group() {
         let owner: &'static _ = Box::leak(Box::new(crate::sim_world::WorldCell::isolated()));
         let shared = owner.shared();
-        let mut host = Network { owner, shared: &shared };
+        let message = crate::gamecpp::mrecord::new_record(0xb0, &[]);
+        let mut host = Network { owner, shared: &shared, message: &message };
         let mut world = ee_sim::World::new();
         let mut player = Box::new(ee_sim::world::Player::new());
         let handle = world.name_player(&mut player);

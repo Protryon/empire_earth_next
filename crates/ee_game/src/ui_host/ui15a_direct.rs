@@ -528,7 +528,7 @@ pub(crate) fn ib_queued_goal(unit: UnitHandle, queue: u8, sim_world: &ee_sim::Wo
     ee_sim::units::goals::queued_goal_in(unit, queue.into(), sim_world).is_some()
 }
 
-pub(crate) fn ib_select_these(ids: &[i32]) -> usize {
+pub(crate) fn ib_select_these(ids: &[i32]) -> crate::lle::nemsg::NetMessage {
     use crate::gamecpp::mrecord::{new_record, EeGamecppMrValue as V};
     let v = V::ids(crate::gamecpp::mrecord::Ids::Units(ids));
     new_record(ee_sim::message_ids::EEMessageID::kMessageSelectTheseUnits as u8, &[v])

@@ -7,7 +7,7 @@
 use ee_sim::netmsg::ffi::{ee_netmsg_class_of_type, ee_netmsg_compress_units, ee_netmsg_decompress_units};
 use ee_sim::netmsg::records::ee_netmsg_record_class;
 
-use super::P;
+use crate::lle::nemsg::NetMessage;
 
 /// The capacity of a selection's decoded ids (the C++'s `int32_t theIDs[0x100]`).
 const SELECT_IDS: usize = 0x100;
@@ -28,13 +28,13 @@ fn select_ids(data: &[u8]) -> Vec<i32> {
 }
 
 /// Build a game message. Its caller owns any tracing of the received packet.
-pub fn ee_gamecpp_msg_build(memory: &[u8]) -> P {
-    let Some(&kind) = memory.get(1) else { return 0 };
+pub fn ee_gamecpp_msg_build(memory: &[u8]) -> Option<NetMessage> {
+    let &kind = memory.get(1)?;
     if builds_record(ee_netmsg_record_class(kind), ee_netmsg_class_of_type(kind)) {
         super::mrecord::new_record_from(memory)
     } else {
         // The type byte is the sender's: a type that names no message is dropped, not a fault in this process.
-        0
+        None
     }
 }
 
@@ -63,11 +63,11 @@ pub(crate) fn selection_packets(ids: &[u32], owner: u32, kind: u8) -> Vec<(u8, V
     }
 }
 
-pub(crate) fn selection_record(kind: u8, data: &[u8], class: Option<ee_sim::ids::ClassId>) -> P {
+pub(crate) fn selection_record(kind: u8, data: &[u8], class: Option<ee_sim::ids::ClassId>) -> NetMessage {
     let class = class.map_or(0, |class| class.raw().into());
     let values = [data.len() as i64, 0, 0, class].map(super::mrecord::EeGamecppMrValue::integer);
-    let message = super::mrecord::new_record(kind, &values);
-    super::mrecord::list_assign_slice(message, data);
+    let mut message = super::mrecord::new_record(kind, &values);
+    super::mrecord::list_assign_slice(&mut message, data);
     message
 }
 
@@ -80,7 +80,7 @@ pub fn ee_gamecpp_msg_select_units(
     class: Option<ee_sim::ids::ClassId>,
     kind: u8,
     sim_world: &mut ee_sim::World,
-) -> P {
+) -> NetMessage {
     let current = crate::gamecpp::map::local(sim_world);
     // the local player's units of the type (only the low 32 (24) bits of an id count)
     let ids = super::picker::pick_ids(session, &rectangle, super::picker::PickScope::Owned(current), class, sim_world);
@@ -92,20 +92,21 @@ pub fn ee_gamecpp_msg_select_units(
     }
     // Editor actions re-pick from the rectangle and must run exactly once.
     let mut messages = packets.iter().map(|(mode, data)| {
-        let msg = selection_record(*mode, data, class);
-        super::mrecord::set_rectangle(msg, rectangle);
+        let mut msg = selection_record(*mode, data, class);
+        super::mrecord::set_rectangle(&mut msg, rectangle);
         msg
     });
     let first = messages.next().expect("even an empty selection has a message");
     if action.mKind == crate::commands::game_actions::ActionKind::Lasso {
-        action.selection_tail.extend(messages.filter_map(std::num::NonZeroUsize::new));
+        action.selection_tail.extend(messages);
     }
     first
 }
 
 /// EESelectUnitsIDs: a box selection's compact buffer (the live record `m`'s list) decoded into unit ids.
-pub(super) fn selection_ids(m: P) -> Vec<i32> {
-    super::mrecord::with_list(m, |bytes| select_ids(&bytes[..bytes.len() as u8 as usize]))
+pub(super) fn selection_ids(m: &NetMessage) -> Vec<i32> {
+    let bytes = super::mrecord::list(m);
+    select_ids(&bytes[..bytes.len() as u8 as usize])
 }
 
 // (the farms' sort key and order: ee_sim units uh_body.rs, units round 22)

@@ -5,14 +5,17 @@
 //! answers these members have always given without one.
 
 use super::session_objs;
+use crate::lle::nemsg::{self, NetMessage};
 use ee_net::msgid::NEMessageID;
 use ee_net::net::comms::Comms;
-use ee_net::net::ffi_client::ClientHandle;
 use ee_net::net::ffi_comms::EeNetCommsField;
-use ee_net::net::ffi_server::{EeNetSvEvent, EeNetSvGet, EeNetSvSet, ServerHandle};
+use ee_net::net::ffi_server::{EeNetSvEvent, EeNetSvGet, EeNetSvSet};
 use ee_net::net::server::STATE_CLOSED;
 use ee_net::net::NetError;
 use std::sync::Arc;
+
+pub type ServerHandle = ee_net::net::ffi_server::ServerHandle<NetMessage>;
+pub type ClientHandle = ee_net::net::ffi_client::ClientHandle<NetMessage>;
 
 /// A session's network objects: its shared state, and its server or client (never both).
 #[derive(Clone, Default)]
@@ -22,40 +25,14 @@ pub struct Net {
     pub client: Option<ClientHandle>,
 }
 
-// Sending to the local recorder synchronously calls back into the session.
-// Keep the route and the owned message together until the edit releases its
-// borrow. The callback can then issue its own command, including further sends.
-pub(crate) struct PendingMessage(usize);
-
-impl PendingMessage {
-    /// Transfer one existing message reference into a queue.
-    pub(crate) fn owned(message: usize) -> Self {
-        Self(message)
-    }
-
-    /// The caller keeps its own reference while the queue takes another.
-    pub(crate) fn retained(message: usize) -> Self {
-        crate::lle::nemsg::reference(message);
-        Self(message)
-    }
-
-    pub(crate) fn handle(&self) -> usize {
-        self.0
-    }
-}
-
-impl Drop for PendingMessage {
-    fn drop(&mut self) {
-        crate::lle::nemsg::release(self.0);
-    }
-}
-
+// Sending to the local recorder synchronously calls back into the session. Keep the route and the message together
+// until the edit releases its borrow. The callback can then issue its own command, including further sends.
 enum Input {
     #[cfg(test)]
     Probe(Box<dyn FnOnce()>),
-    Local(Net, PendingMessage, u8, bool),
-    Response(ServerHandle, PendingMessage, u8, bool),
-    LagStatus(ServerHandle, PendingMessage),
+    Local(Net, NetMessage, u8, bool),
+    Response(ServerHandle, NetMessage, u8, bool),
+    LagStatus(ServerHandle, NetMessage),
     Pause(ServerHandle, bool),
 }
 
@@ -68,14 +45,14 @@ fn enqueue(input: Input) -> Result<(), Input> {
     })
 }
 
-pub(super) fn connection_response(server: ServerHandle, message: usize, slot: u8, unregister: bool) {
-    if let Err(input) = enqueue(Input::Response(server, PendingMessage::owned(message), slot, unregister)) {
+pub(super) fn connection_response(server: ServerHandle, message: NetMessage, slot: u8, unregister: bool) {
+    if let Err(input) = enqueue(Input::Response(server, message, slot, unregister)) {
         input.deliver().ok();
     }
 }
 
-pub(super) fn lag_status(server: ServerHandle, message: usize) {
-    if let Err(input) = enqueue(Input::LagStatus(server, PendingMessage::owned(message))) {
+pub(super) fn lag_status(server: ServerHandle, message: NetMessage) {
+    if let Err(input) = enqueue(Input::LagStatus(server, message)) {
         input.deliver().ok();
     }
 }
@@ -97,10 +74,10 @@ impl Input {
                 Ok(())
             }
             Self::Local(net, message, player, guaranteed) => {
-                let starts = crate::lle::nemsg::message_type(message.0) == NEMessageID::kNetMessageStartGame as u8;
-                let result = match (&net.server, &net.client) {
+                let starts = nemsg::message_type(&message) == NEMessageID::kNetMessageStartGame as u8;
+                match (&net.server, &net.client) {
                     (Some(s), _) => {
-                        let result = s.process_local_user_input(message.0, player);
+                        let result = s.process_local_user_input(message, player);
                         // The headless simulation's lobby and loading do not wait for the next send interval. An
                         // input made while the game starts waits for the game's own first tick, as in any game.
                         let before_play = starts || net.sv_get(EeNetSvGet::GameState) <= u32::from(STATE_CLOSED);
@@ -109,19 +86,14 @@ impl Input {
                         }
                         result
                     }
-                    (None, Some(c)) => c.process_user_input(message.0, player, guaranteed),
+                    (None, Some(c)) => c.process_user_input(message, player, guaranteed),
                     (None, None) => Err(NetError::Gone),
-                };
-                if !matches!(result, Err(NetError::Gone)) {
-                    std::mem::forget(message); // ownership transferred to the recorder
                 }
-                result
             }
             Self::Pause(server, pause) => server.pause_game(pause),
-            Self::LagStatus(server, message) => server.send_message_to_all(message.0, false).map(drop),
+            Self::LagStatus(server, message) => server.send_message_to_all(&message, false).map(drop),
             Self::Response(server, message, slot, unregister) => {
-                server.send_message_to(slot, message.0, true).ok();
-                drop(message);
+                server.send_message_to(slot, &message, true).ok();
                 if unregister {
                     server.unregister_slot(slot).ok();
                 }
@@ -235,19 +207,19 @@ impl Net {
     }
     /// `ProcessLocalUserInput(message, player)`: the server's or the client's (not guaranteed);
     /// [`NetError::Gone`] with no session to send through (the input dropped).
-    pub fn local_input(&self, message: usize, player: u8) -> Result<(), NetError> {
+    pub fn local_input(&self, message: NetMessage, player: u8) -> Result<(), NetError> {
         self.send_input(message, player, false)
     }
     /// `ProcessGuaranteedLocalUserInput(message, player)`: the server's (its local input) or the client's.
-    pub fn guaranteed_local_input(&self, message: usize, player: u8) -> Result<(), NetError> {
+    pub fn guaranteed_local_input(&self, message: NetMessage, player: u8) -> Result<(), NetError> {
         self.send_input(message, player, true)
     }
 
-    fn send_input(&self, message: usize, player: u8, guaranteed: bool) -> Result<(), NetError> {
+    fn send_input(&self, message: NetMessage, player: u8, guaranteed: bool) -> Result<(), NetError> {
         if self.server.is_none() && self.client.is_none() {
             return Err(NetError::Gone);
         }
-        match enqueue(Input::Local(self.clone(), PendingMessage::owned(message), player, guaranteed)) {
+        match enqueue(Input::Local(self.clone(), message, player, guaranteed)) {
             Ok(()) => Ok(()),
             Err(input) => input.deliver(),
         }

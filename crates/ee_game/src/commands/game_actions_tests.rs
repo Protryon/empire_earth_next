@@ -10,6 +10,7 @@ use ee_sim::unit_ids::EEUnitTypeID;
 use crate::commands::game_actions::*;
 use crate::commands::game_actions_numbers::*;
 use crate::gamecpp::game_actions_cpp_host::GameAction;
+use crate::lle::nemsg::NetMessage;
 
 /// The scroll's velocity is one static: its tests one at a time.
 static SCROLL_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
@@ -117,7 +118,7 @@ fn a_plain_click_on_nothing_unselects_all_and_a_modified_one_does_nothing() {
     assert!(r.mMessage.is_none());
     Ga::new(&mut r, &mut h).select_at_mouse(0, sim_world);
     assert!(r.mMessage.is_none(), "the message goes with the post");
-    assert_eq!(h.posted[0].mMessage.unwrap().get(), 0x1010);
+    assert_eq!(h.posted[0].mMessage.as_ref().map(number_of), Some(0x1010));
     assert!(h.log.iter().any(|l| l.starts_with("record 0x4b []")));
     assert!(h.log.last().unwrap().starts_with(&format!("{POST} ")));
 }
@@ -214,12 +215,13 @@ fn the_lasso_picks_its_message_by_type_and_flags() {
 }
 
 #[test]
-fn lasso_sends_all_packets_in_order_or_releases_them_on_cancel() {
+fn lasso_sends_all_packets_in_order_or_drops_them_on_cancel() {
     let world = &mut ee_sim::World::new();
     for cancel in [false, true] {
         let mut fields = EeScreensGaFields::zeroed(ActionKind::Lasso);
-        fields.mMessage = std::num::NonZeroUsize::new(101);
-        fields.selection_tail = [102, 103, 104].into_iter().filter_map(std::num::NonZeroUsize::new).collect();
+        fields.mMessage = numbered(101);
+        fields.selection_tail = [102, 103, 104].into_iter().filter_map(numbered).collect();
+        let held: Vec<_> = fields.mMessage.iter().chain(&fields.selection_tail).map(NetMessage::watch).collect();
         let mut calls = Vec::new();
         let mut host = script(|op, p, _, _| {
             calls.push((op, p));
@@ -231,8 +233,10 @@ fn lasso_sends_all_packets_in_order_or_releases_them_on_cancel() {
         }
         action.free(world);
         drop(host);
-        let expected = if cancel { MESSAGE_RELEASE } else { SEND };
-        assert_eq!(calls, (101..=104).map(|p| (expected, p)).collect::<Vec<_>>());
+        drop(fields);
+        assert!(held.iter().all(|held| !held()));
+        let sent = if cancel { 0 } else { 4 };
+        assert_eq!(calls, (101..=104).take(sent).map(|p| (SEND, p)).collect::<Vec<_>>());
     }
 }
 
@@ -430,7 +434,7 @@ fn the_editor_clicks_and_lassos_apply_their_message_and_the_trigger_tabs_refresh
         assert!(h.calls.is_empty(), "kind {kind:?}");
         assert_eq!(h.log, if trigger { vec![refresh.clone()] } else { vec![] }, "kind {kind:?}");
         // a message: applied once, dropped, then the refresh
-        r.mMessage = core::num::NonZeroUsize::new(0x4400);
+        r.mMessage = numbered(0x4400);
         let mut h = editor_script();
         Ga::new(&mut r, &mut h).run(sim_world);
         let want = if click { EditorCall::Click(0x4400) } else { EditorCall::Lasso(0x4400) };
@@ -467,7 +471,7 @@ fn the_editor_clicks_execute_is_the_editors_deselection() {
         if rotating {
             assert!(h.posted.is_empty() && h.log.is_empty());
         } else {
-            assert_eq!(h.posted[0].mMessage.unwrap().get(), 0x765);
+            assert_eq!(h.posted[0].mMessage.as_ref().map(number_of), Some(0x765));
             assert_eq!(h.log, vec![format!("{POST} 0x0 [0, 0]")]);
         }
     }

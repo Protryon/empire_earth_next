@@ -1151,14 +1151,12 @@ mod tests {
     }
 
     /// The name as it arrives in the message that asks for a save.
-    fn received(name: &[u8]) -> std::sync::Arc<[u8]> {
+    fn received(name: &[u8]) -> Vec<u8> {
         use super::super::mrecord::{new_record, string, EeGamecppMrValue as V};
         let numbers = [0, 1, 3, 6, 0, 0].map(V::integer);
         let values = [&numbers[..], &[V::string(name)]].concat();
         let message = new_record(ee_sim::message_ids::EEMessageID::kMessageLoadOrSaveGame as u8, &values);
-        let name = string(message);
-        crate::lle::nemsg::release(message);
-        name
+        string(&message).to_vec()
     }
 
     #[test]

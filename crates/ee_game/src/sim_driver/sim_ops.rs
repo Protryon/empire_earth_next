@@ -12,10 +12,8 @@ pub enum EeSimDriverSim {
     // the physics and the world
     NumPlayers = 20,
 
-    SendToAllAndWait = Self::NumPlayers as u32 + 3,
-    DerefMessage,
     // the units
-    UnitIsBuilding = Self::DerefMessage as u32 + 2,
+    UnitIsBuilding = 26,
     UnitType,
     ComplexOnMap,
     ComplexAttack,
@@ -70,16 +68,6 @@ fn direct(op: O, p: usize, a: &[i64; 6], f: &[f32; 4], sim_world: &mut ee_sim::W
     let r = match op {
         // the world, the network, the scenario
         O::NumPlayers => sim_world.rts_record.mNumPlayers as i64,
-        O::SendToAllAndWait => {
-            if let Some(s) = gc::net::global().server {
-                s.send_to_all_and_wait(p, 15000, 12).ok();
-            }
-            0
-        }
-        O::DerefMessage => {
-            crate::lle::nemsg::release(p);
-            0
-        }
         // the units and their classes (the records; the class bodies' dispatch)
         O::UnitIsBuilding => {
             // EEUnitClass::IsBuilding: the class body table's row by category (ee/EEUnitKind.h EEClassBody)
