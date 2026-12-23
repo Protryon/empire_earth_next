@@ -287,3 +287,29 @@ fn random_map_hands_off_one_write_lock_to_fill_or_end() {
         assert!(calls.ends_with("lobby_options_write_unlock()"));
     }
 }
+
+#[test]
+fn a_saved_games_options_go_to_the_lobby_and_are_sent_once() {
+    let sim_world = &ee_sim::World::new();
+    let mut f = Fake::default();
+    crate::lobby::lobby_calls::apply_saved(&mut f, sim_world);
+    assert_eq!(f.calls(), "lobby_header_options()", "nothing without a header");
+
+    let mut f = Fake::default();
+    f.answer("lobby_header_options", &[7]);
+    f.options.map_size = 3;
+    f.options.epoch_start = -2;
+    f.options.victory = true;
+    crate::lobby::lobby_calls::apply_saved(&mut f, sim_world);
+    let calls = f.calls();
+    assert_eq!(calls.matches("read_options(7)").count(), 1, "{calls}");
+    assert_eq!(calls.matches("lobby_set_option(").count(), 16, "{calls}");
+    for (option, value) in [
+        (crate::lobby::options::EE_SCREENS_OPTION_MAP_SIZE, 3),
+        (crate::lobby::options::EE_SCREENS_OPTION_EPOCH_START, -2),
+        (17, 1),
+    ] {
+        assert!(calls.contains(&format!("lobby_set_option({option}, {value})")), "{calls}");
+    }
+    assert!(calls.ends_with("send_full_options()"), "{calls}");
+}

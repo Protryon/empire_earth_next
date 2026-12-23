@@ -182,6 +182,7 @@ impl ShimArg for &crate::sim_world::WorldCell {}
 use crate::gamecpp::persist_parts::Header as SaveHeader;
 use crate::hud::hud_direct::{BoxCallHead, EeScreensCursorRead as CursorRead, FormCallHead};
 use crate::hud::hud_sends::Msg as HudMessage;
+use crate::lobby::lobby_form::{EeScreensLobbyOptionsRecord, LobbyPlayer};
 
 #[cfg(test)]
 impl fmt::Debug for FormCallHead<'_> {
@@ -394,8 +395,13 @@ impl ShimArg for EeScreensShimOut<'_> {
 
 /// A shim's answer type (the fake's answers are i64s).
 #[cfg_attr(not(test), allow(dead_code))]
-pub(crate) trait ShimRet {
+pub(crate) trait ShimRet: Sized {
     fn from_fake(v: i64) -> Self;
+    /// The fake's next answer of the shim `name`.
+    #[cfg(test)]
+    fn take(fake: &mut Fake, name: &'static str) -> Self {
+        Self::from_fake(fake.next(name))
+    }
 }
 
 macro_rules! rets {
@@ -444,6 +450,30 @@ impl ShimRet for ee_base::fs::Result<u32> {
 impl ShimRet for ee_base::fs::Result<FileHandle> {
     fn from_fake(v: i64) -> Self {
         ee_base::fs::Result::<u32>::from_fake(v).map(|raw| FileHandle::from_raw(raw as usize))
+    }
+}
+
+/// The fake's lobby slots are its `players`, one per read.
+#[cfg(test)]
+impl ShimRet for LobbyPlayer {
+    fn from_fake(_: i64) -> Self {
+        Self::default()
+    }
+    fn take(fake: &mut Fake, _: &'static str) -> Self {
+        fake.players.pop_front().unwrap_or_default()
+    }
+}
+#[cfg(test)]
+impl ShimArg for &LobbyPlayer {}
+
+/// The fake's options are its `options`, the same on each read.
+#[cfg(test)]
+impl ShimRet for EeScreensLobbyOptionsRecord {
+    fn from_fake(_: i64) -> Self {
+        Self::default()
+    }
+    fn take(fake: &mut Fake, _: &'static str) -> Self {
+        fake.options
     }
 }
 
@@ -578,6 +608,8 @@ pub(crate) struct Fake {
     pub answers: std::collections::BTreeMap<&'static str, Vec<i64>>,
     pub texts: std::collections::BTreeMap<&'static str, Vec<Vec<u8>>>,
     pub outs: std::collections::BTreeMap<&'static str, Vec<i64>>,
+    pub players: std::collections::VecDeque<LobbyPlayer>,
+    pub options: EeScreensLobbyOptionsRecord,
 }
 
 #[cfg(test)]
@@ -618,7 +650,7 @@ macro_rules! recorded_calls {
             $(pub(crate) fn $name(&mut self $(, $arg: $ty)*) $(-> $ret)? {
                 let args: Vec<String> = vec![$(format!("{:?}", $arg)),*];
                 self.log.push(format!("{}({})", stringify!($name), args.join(", ")));
-                ShimRet::from_fake(self.next(stringify!($name)))
+                ShimRet::take(self, stringify!($name))
             })*
         }
     };
@@ -742,7 +774,7 @@ macro_rules! shims {
                 let args: Vec<String> = vec![$(format!("{:?}", $arg)),*];
                 $( ShimArg::fake($arg, stringify!($name), self); )*
                 self.log.push(format!("{}({})", stringify!($name), args.join(", ")));
-                ShimRet::from_fake(self.next(stringify!($name)))
+                ShimRet::take(self, stringify!($name))
             } )*
         }
     };
@@ -1419,48 +1451,9 @@ shims! {
     fn lobby_copy() -> usize = es_direct::lobby_copy;
     @sim_world: &ee_sim::World; fn game_options_ptr() -> usize = es_direct::game_options_ptr;
     fn options_player(options: usize, index: u32) -> usize = es_direct::options_player;
-    fn lp_kind(p: usize) -> u64 = scr_rec::lp_kind;
-    fn lp_loaded_type(p: usize) -> i64 = scr_rec::lp_loaded_type;
-    fn lp_ping(p: usize) -> f32 = scr_rec::lp_ping;
-    fn lp_slot(p: usize) -> u64 = scr_rec::lp_slot;
-    fn lp_color(p: usize) -> u64 = scr_rec::lp_color;
-    fn lp_team(p: usize) -> u64 = scr_rec::lp_team;
-    fn lp_citizens(p: usize) -> u64 = scr_rec::lp_citizens;
-    fn lp_is_local(p: usize) -> bool = scr_rec::lp_is_local;
-    fn lp_is_ready(p: usize) -> bool = scr_rec::lp_is_ready;
-    fn lp_b36(p: usize) -> bool = scr_rec::lp_b36;
-    fn lp_engine(p: usize) -> u64 = scr_rec::lp_engine;
-    fn lp_name(p: usize, out: EeScreensShimOut) = es_direct::lp_name;
-    fn lp_set_kind(p: usize, v: u64) = scr_rec::lp_set_kind;
-    fn lp_set_loaded_type(p: usize, v: i64) = scr_rec::lp_set_loaded_type;
-    fn lp_set_name(p: usize, name: EeScreensShimText) = es_direct::lp_set_name;
-    fn lp_set_ping(p: usize, v: f32) = scr_rec::lp_set_ping;
-    fn lp_set_slot(p: usize, v: u64) = scr_rec::lp_set_slot;
-    fn lp_set_color(p: usize, v: u64) = scr_rec::lp_set_color;
-    fn lp_set_team(p: usize, v: u64) = scr_rec::lp_set_team;
-    fn lp_set_citizens(p: usize, v: u64) = scr_rec::lp_set_citizens;
-    fn lp_set_is_local(p: usize, v: bool) = scr_rec::lp_set_is_local;
-    fn lp_set_is_ready(p: usize, v: bool) = scr_rec::lp_set_is_ready;
-    fn lp_set_b36(p: usize, v: bool) = scr_rec::lp_set_b36;
-    fn lp_set_engine(p: usize, v: u64) = scr_rec::lp_set_engine;
-    fn lo_load_type(o: usize) -> i64 = scr_rec::lo_load_type;
-    fn lo_map_size(o: usize) -> i64 = scr_rec::lo_map_size;
-    fn lo_resources(o: usize) -> i64 = scr_rec::lo_resources;
-    fn lo_epoch_start(o: usize) -> i64 = scr_rec::lo_epoch_start;
-    fn lo_epoch_end(o: usize) -> i64 = scr_rec::lo_epoch_end;
-    fn lo_unit_limit(o: usize) -> i64 = scr_rec::lo_unit_limit;
-    fn lo_wonders(o: usize) -> i64 = scr_rec::lo_wonders;
-    fn lo_variant(o: usize) -> i64 = scr_rec::lo_variant;
-    fn lo_difficulty(o: usize) -> i64 = scr_rec::lo_difficulty;
-    fn lo_speed(o: usize) -> i64 = scr_rec::lo_speed;
-    fn lo_multiplayer(o: usize) -> bool = scr_rec::lo_multiplayer;
-    fn lo_record_games(o: usize) -> bool = scr_rec::lo_record_games;
-    fn lo_custom_civs(o: usize) -> bool = scr_rec::lo_custom_civs;
-    fn lo_reveal_map(o: usize) -> bool = scr_rec::lo_reveal_map;
-    fn lo_lock_teams(o: usize) -> bool = scr_rec::lo_lock_teams;
-    fn lo_lock_speed(o: usize) -> bool = scr_rec::lo_lock_speed;
-    fn lo_cheat_codes(o: usize) -> bool = scr_rec::lo_cheat_codes;
-    fn lo_victory(o: usize) -> bool = scr_rec::lo_victory;
+    fn read_player(slot: usize) -> LobbyPlayer = scr_rec::read_player;
+    fn write_player(slot: usize, player: &LobbyPlayer) = scr_rec::write_player;
+    fn read_options(options: usize) -> EeScreensLobbyOptionsRecord = scr_rec::read_options;
     @sim_world: &ee_sim::World; fn lobby_set_option(option: u32, value: i64) = crate::lobby::lobby_form_ffi::ee_screens_lobby_set_option;
     @sim_world: &ee_sim::World; fn send_full_options() = es_direct::send_full_options;
     @sim_world: &ee_sim::World; fn world_lobby_single() = scr_rec::world_lobby_single;

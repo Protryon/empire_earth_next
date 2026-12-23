@@ -1,5 +1,6 @@
 use super::*;
 use crate::hud::hud_views::with_test_world;
+use crate::lobby::lobby_form::{EeScreensLobbyPlayerRecord, LobbyPlayer};
 use crate::menu::splash::SlotKind;
 use crate::ui_host::game_cpp::Fake;
 
@@ -89,7 +90,9 @@ fn the_sounds_do_nothing_without_their_objects() {
 fn a_slot_shows_its_own_colour() {
     let world = &World::new();
     let mut f = Fake::default();
-    f.answer("options_player", &[9]).answer("lp_color", &[5]);
+    f.answer("options_player", &[9]);
+    let r = EeScreensLobbyPlayerRecord { color: 5, ..Default::default() };
+    f.players.push_back(LobbyPlayer { r, ..Default::default() });
     f.answer("gv_red", &[1]).answer("gv_green", &[2]).answer("gv_blue", &[3]);
     assert_eq!(slot_colour(&mut f, 2, world), [1., 2., 3.]);
     let calls = f.calls();

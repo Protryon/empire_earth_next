@@ -424,11 +424,6 @@ pub fn lp_set_name(p: usize, name: EeScreensShimText) {
     str_direct::assign_wide_text(gobj::opt_player_name(p), name);
 }
 
-/// `EEShimOut(out, GOP(p)->mName)`.
-pub fn lp_name(p: usize, out: EeScreensShimOut) {
-    str_direct::out_wide(out, gobj::opt_player_name(p));
-}
-
 /// `gWorld.GetLobbyOptions().mPlayers[slot].mName = EEShimText(name)`.
 pub fn lobby_player_set_name(slot: u32, name: EeScreensShimText, sim_world: &ee_sim::World) {
     lp_set_name(gobj::opt_slot(records::lobby_options_ptr(&sim_world.shared), slot), name);
@@ -1316,7 +1311,7 @@ pub fn tt_generator_name(index: u32, o: EeScreensShimOut) {
 pub fn server_refuse_boot(server: usize, player: &crate::lobby::lobby_form::LobbyPlayer) {
     let boot =
         crate::gamecpp::OwnedPtr::new(crate::gamecpp::options_player_new(), crate::gamecpp::options_player_delete);
-    crate::lobby::lobby_calls::write_slot(&mut crate::ui_host::game_cpp::Ffi, boot.0, player);
+    crate::ui_host::scr_rec::write_player(boot.0, player);
     if let Some(server) = crate::gamecpp::session_objs::SessionId::from_raw(server) {
         crate::gamecpp::session_objs::refuse_slot(server, player.r.slot as u8);
         crate::gamecpp::session_objs::send_full_player_information(server, boot.0);
