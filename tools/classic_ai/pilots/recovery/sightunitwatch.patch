@@ -1,0 +1,13 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -4263,5 +4263,9 @@
+             visible = visible + 1
+             other = cols.attack[i]
+-            if atk ~= other then different = different + 1 end
++            if atk ~= other then
++                different = different + 1
++                print(string.format("classic_lua push.weapon id=%d class=%s hp=%d ours=%d theirs=%d",
++                    m.id, m.type, m.hp or 0, atk, other))
++            end
+         end
+         local divisor = (m.category == "building" or m.building) and tower_k or 1

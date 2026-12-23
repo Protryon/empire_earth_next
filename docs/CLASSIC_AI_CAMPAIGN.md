@@ -1,5 +1,15 @@
 # Classic AI campaign
 
+## Estimating enemy strength
+
+Classic now [uses the visible enemy's attack](CLASSIC_VISIBLE_WEAPONS.md)
+when judging town battles and checking remembered soldiers before a
+launch. Seven Horsemen on 1062 had 17 attack each. Classic had been
+using its own 21. This changed the timing of one attack by ten seconds
+across twelve selected positions. All 16 fresh pairs had identical
+simulation traces. The correction improves the estimate and has no
+demonstrated win benefit.
+
 ## Keeping citizens out of large battles
 
 Classic now uses [the army size already used for combat odds](CLASSIC_MILITIA_COUNTS.md)
