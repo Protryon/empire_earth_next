@@ -19,7 +19,7 @@ pub(crate) fn run(answer: Answer, world: &mut ee_sim::World) {
         Answer::Handler(handler, text) => handler(&text),
         Answer::Question(question) => dispatch(question, world),
         Answer::Boot { player, accepted } => crate::lobby::lobby_form_ffi::answer_boot(player, accepted, world),
-        Answer::Localization(job) => crate::editor::editor_selt_ffi::post_localization(job, world),
+        Answer::Localization(job) => crate::editor::editor_selt_ffi::post_localization(job),
         Answer::Screen(action) => crate::ui_host::scr_direct::screen_answer(action, world),
         Answer::Save(save) => submit_save(save, world),
         Answer::Delete(target) => crate::menu::save_load_ffi::delete_answered(target),

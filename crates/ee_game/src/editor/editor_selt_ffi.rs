@@ -143,7 +143,7 @@ impl TextHost for TextFiles<'_> {
     }
 
     fn post(&mut self, job: Localization) {
-        post_localization(job, self.world);
+        post_localization(job);
     }
 
     fn ask(&mut self, job: Localization, question: &[u8]) {
@@ -154,7 +154,7 @@ impl TextHost for TextFiles<'_> {
 }
 
 /// Post exactly once, either directly for a new file or on confirmation.
-pub(crate) fn post_localization(job: Localization, sim_world: &mut ee_sim::World) {
+pub(crate) fn post_localization(job: Localization) {
     use crate::editor::editor_whole::{SewAction, SewActionRef, SewKind};
     let action = GameAction::new_with(crate::commands::game_actions::ActionKind::EditorWhole, |owner| {
         let sew = SewAction { owner: owner.data.owner, kind: SewKind::Text(job) };

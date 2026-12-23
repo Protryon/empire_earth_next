@@ -17,7 +17,6 @@ use crate::editor::editor_whole::SewKind;
 use crate::editor::scenario_editor::{EditorAction, SeHost};
 use crate::gamecpp::game_actions_cpp_host::GameAction;
 use crate::menu::save_load::SaveLoadEvent;
-use crate::ui_host::game_cpp::{Cpp as _, Ffi};
 
 const IDS_SAVE_SCENARIO_BEFORE_EXITING: i64 = 10014;
 

@@ -2,7 +2,7 @@
 use crate::commands::game_actions::*;
 use crate::commands::game_actions_host::{MessageRef, SelectHost};
 use crate::sim_world::WorldCell;
-use ee_sim::ids::{UnitHandle, UnitId};
+use ee_sim::ids::{ClassId, UnitHandle, UnitId};
 use ee_sim::message_ids::EEMessageID;
 use std::panic::Location;
 
@@ -25,7 +25,7 @@ impl SelectHost for Host {
         &mut self,
         _: &mut EeScreensGaFields,
         _: ee_base::math::types::GeRectangle,
-        _: i32,
+        _: Option<ClassId>,
         _: EEMessageID,
         _: &mut ee_sim::World,
     ) -> Option<MessageRef> {

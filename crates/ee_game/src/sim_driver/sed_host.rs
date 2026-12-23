@@ -832,6 +832,14 @@ pub fn post_action(owner: &'static crate::sim_world::WorldCell, action: usize, s
     h(owner, O::PostAction, action, &[], sim_world);
 }
 
+/// Queue an action and give up the hold on it.
+pub(crate) fn post(action: gc::game_actions_cpp_host::GameAction) {
+    #[cfg(not(test))]
+    crate::commands::runtime::post_owned(action);
+    #[cfg(test)]
+    drop(action);
+}
+
 /// An action's `Dereference`.
 pub fn deref(action: usize, sim_world: &mut ee_sim::World) {
     gc::game_actions_cpp_host::release(action, sim_world);

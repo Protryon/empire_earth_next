@@ -609,7 +609,7 @@ fn with_command(
                     animation,
                 });
             }
-            crate::commands::runtime::post_owned(a);
+            x::post(a);
         }),
         "select" | "toggle" | "add" | "clear" => Box::new(|_, sim_world| {
             let a = h(target().0, O::ClickNew, 0, &[], sim_world) as usize;
@@ -754,7 +754,7 @@ fn with_command(
             let save = hs(target().0, O::QuickSaveNew, 0, w1, sim_world) as usize;
             let kind = SewKind::QuickSave { save: gc::game_actions_cpp_host::GameAction::held(save) };
             let a = sea_new(kind, sim_world);
-            crate::commands::runtime::post_owned(a);
+            x::post(a);
             x::deref(save, sim_world);
         }),
         "savefile" => Box::new(|out, sim_world| {

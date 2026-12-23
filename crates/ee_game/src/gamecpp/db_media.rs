@@ -793,9 +793,9 @@ mod tests {
         drop(terrain);
         assert_eq!((snapshot.name_id, snapshot.chance, snapshot.ambients_only), (57, 12, true));
         assert_eq!(snapshot.class(-1), None);
-        assert_eq!(snapshot.class(0), Some(9));
-        assert_eq!(snapshot.class(1), Some(3));
-        assert_eq!(snapshot.class(2), Some(9));
+        assert_eq!(snapshot.class(0), Some(ClassId::new(9)));
+        assert_eq!(snapshot.class(1), Some(ClassId::new(3)));
+        assert_eq!(snapshot.class(2), Some(ClassId::new(9)));
         assert_eq!(snapshot.class(3), None);
     }
 
