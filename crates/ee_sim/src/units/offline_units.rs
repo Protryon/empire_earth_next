@@ -516,7 +516,7 @@ impl UnitArchive {
                 None => return Err("unit stats without a class"),
             };
             if live != if r.mInUnitStore || ghost { handle as usize } else { 0 }
-                || world.unit_store.object_of(id.raw()) != r.mInUnitStore.then_some(handle)
+                || world.unit_store.object_of(id.raw()) != r.mInUnitStore.then(|| u.key()).flatten()
             {
                 return Err("inconsistent live unit registration");
             }

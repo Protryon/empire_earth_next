@@ -31,7 +31,7 @@
 #![allow(non_snake_case)]
 #![allow(clippy::unnecessary_cast)]
 
-use crate::ids::PlayerHandle;
+use crate::ids::{PlayerHandle, UnitHandle};
 use crate::tech::nodes::BoundTree;
 
 pub use crate::world::player_fields::{EeUnitsPlayerFields, EeUnitsQueued};
@@ -111,7 +111,7 @@ pub trait PlayerHost {
         self.live().read(NodeAvailable(crate::ids::TechNodeId::from_raw(node).expect("live node")))
     }
     #[cfg(test)]
-    fn unit_technology(&mut self, _: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
+    fn unit_technology(&mut self, _: &dyn crate::world::game_hooks::GameWorld, unit: UnitHandle) {
         panic!("unexpected unit grant {unit}")
     }
     #[cfg(test)]
@@ -173,7 +173,7 @@ pub trait PlayerHost {
     fn complex_sight(
         &mut self,
         session: &dyn crate::world::game_hooks::GameWorld,
-        unit: u64,
+        unit: UnitHandle,
         on: bool,
         sim_world: &mut crate::World,
     ) {
@@ -200,7 +200,7 @@ pub trait PlayerHost {
         self.live().owner.update(|world| crate::world::ui_posts::UiPost::RefreshGroup.queue(world));
     }
     #[cfg(test)]
-    fn foundation(&mut self, unit: u64) -> bool {
+    fn foundation(&mut self, unit: UnitHandle) -> bool {
         self.live().owner.inspect(|world| {
             world
                 .units()
@@ -276,7 +276,7 @@ pub trait PlayerHost {
         panic!("unexpected payment {t} {index}");
     }
     #[cfg(test)]
-    fn unit_node(&mut self, unit: u64) -> u64 {
+    fn unit_node(&mut self, unit: UnitHandle) -> u64 {
         panic!("unexpected unit technology lookup {unit}")
     }
 
@@ -287,8 +287,8 @@ pub trait PlayerHost {
     }
 
     #[cfg(test)]
-    fn next_unit(&mut self, previous: u64) -> u64 {
-        panic!("missing test unit chain after {previous}");
+    fn next_unit(&mut self, previous: Option<UnitHandle>) -> Option<UnitHandle> {
+        panic!("missing test unit chain after {previous:?}");
     }
     #[cfg(test)]
     fn player_count(&mut self) -> u32 {
@@ -303,8 +303,8 @@ pub trait PlayerHost {
         PlayerHandle::opt_u64(self.live().read(super::player_views::PlayerAt(index)))
     }
     #[cfg(test)]
-    fn counts_death(&mut self, unit: u64) -> bool {
-        self.unit_info(unit).complex != 0
+    fn counts_death(&mut self, unit: UnitHandle) -> bool {
+        self.unit_info(unit).complex.is_some()
     }
     #[cfg(test)]
     fn pending_population(&mut self) -> i32 {
@@ -315,27 +315,30 @@ pub trait PlayerHost {
         self.live().read(super::player_views::InSet(set, t))
     }
     #[cfg(test)]
-    fn container_category(&mut self, unit: u64) -> i32 {
+    fn container_category(&mut self, unit: UnitHandle) -> i32 {
         panic!("no container category for {unit}");
     }
     /// Snapshot of unit `unit` for player bookkeeping.
     #[cfg(test)]
-    fn unit_info(&mut self, _unit: u64) -> crate::units::player_units::EeUnitsPlayerUnit {
+    fn unit_info(&mut self, _unit: UnitHandle) -> crate::units::player_units::EeUnitsPlayerUnit {
         crate::units::player_units::EeUnitsPlayerUnit::default()
     }
     /// Resolve one link and its bookkeeping record. The next link must be read
     /// after any intervening callback that could change the owner's unit list.
     #[cfg(test)]
-    fn next_unit_info(&mut self, previous: u64) -> Option<(u64, crate::units::player_units::EeUnitsPlayerUnit)> {
+    fn next_unit_info(
+        &mut self,
+        previous: Option<UnitHandle>,
+    ) -> Option<(UnitHandle, crate::units::player_units::EeUnitsPlayerUnit)> {
         let unit = self.next_unit(previous);
-        (unit != 0).then(|| (unit, self.unit_info(unit)))
+        unit.map(|unit| (unit, self.unit_info(unit)))
     }
     #[cfg(test)]
-    fn improved_units(&mut self, unit_type: u32) -> Vec<(u64, super::player_units::EeUnitsPlayerUnit)> {
+    fn improved_units(&mut self, unit_type: u32) -> Vec<(UnitHandle, super::player_units::EeUnitsPlayerUnit)> {
         let mut units = Vec::new();
-        let mut previous = 0;
+        let mut previous = None;
         while let Some((x, u)) = self.next_unit_info(previous) {
-            previous = x;
+            previous = Some(x);
             if u.unit_type == unit_type {
                 units.push((x, u));
             }
@@ -1247,7 +1250,7 @@ impl UnitGrant {
     }
 }
 
-pub(super) struct CompletedWonder(pub u64);
+pub(super) struct CompletedWonder(pub Option<UnitHandle>);
 
 impl PlayerQuery for CompletedWonder {
     /// The player to give the wonder to.
@@ -1275,8 +1278,8 @@ impl PlayerQuery for PlayerNode {
 /// Repair uses the damaged unit's technology but the other unit's
 /// class price. Return both class codes for the trace with the decision.
 pub(super) struct RepairCost {
-    pub unit: u64,
-    pub other: u64,
+    pub unit: Option<UnitHandle>,
+    pub other: UnitHandle,
     pub amount: u32,
 }
 impl PlayerQuery for RepairCost {
@@ -1303,11 +1306,11 @@ impl PlayerQuery for RepairCost {
 
 /// A transferred unit may have a different technology owner from the
 /// player whose inventory is being debited.
-pub(super) struct RemovedWonder(pub u64);
+pub(super) struct RemovedWonder(pub UnitHandle);
 impl PlayerQuery for RemovedWonder {
     type Output = bool;
     fn read(self, w: &crate::World, p: Option<PlayerHandle>) -> bool {
-        super::player_upgrades::UnitTechnology(self.0)
+        super::player_upgrades::UnitTechnology(self.0.raw_u64())
             .read(w, p)
             .and_then(|(tree, technology)| w.tech().tree_get(tree?, technology))
             .and_then(|node| w.tech().node_data(node))
@@ -1513,17 +1516,20 @@ impl PlayerHost for EeUnitsPlayerRefs<'_> {
     }
 
     #[cfg(test)]
-    fn counts_death(&mut self, unit: u64) -> bool {
+    fn counts_death(&mut self, unit: UnitHandle) -> bool {
         self.owner.inspect(|world| super::player_units::counts_death(world, unit))
     }
 
     #[cfg(test)]
-    fn unit_info(&mut self, unit: u64) -> super::player_units::EeUnitsPlayerUnit {
+    fn unit_info(&mut self, unit: UnitHandle) -> super::player_units::EeUnitsPlayerUnit {
         self.owner.inspect(|world| super::player_views::unit_info(world, unit))
     }
 
     #[cfg(test)]
-    fn next_unit_info(&mut self, previous: u64) -> Option<(u64, super::player_units::EeUnitsPlayerUnit)> {
+    fn next_unit_info(
+        &mut self,
+        previous: Option<UnitHandle>,
+    ) -> Option<(UnitHandle, super::player_units::EeUnitsPlayerUnit)> {
         self.owner.inspect(|world| {
             let next = super::player_units::next_unit_in(world, self.handle(), previous)?;
             super::player_units::unit_record(world, next)

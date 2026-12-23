@@ -1173,46 +1173,46 @@ fn unit_snapshots_resolve_links_in_the_caller_world_and_refresh_after_mutation()
     link.unit.mStats = Some(stats);
     link.complex.mIsBuilt = true;
     link.physical_model.location.m[0][3] = 5.5;
-    let (complex, cx) = world.units_mut().insert(link, true);
+    let (complex, cx) = world.units_mut().insert_unit(link, true);
     let mut unit = Box::new(Unit::new(false));
     unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_UNIT;
     unit.rts.mPlayer = Some(owner);
     unit.unit.mUnitClass = Some(class);
     unit.unit.mComplexUnit = Some(complex);
-    let (id, obj) = world.units_mut().insert(unit, false);
+    let (id, obj) = world.units_mut().insert_unit(unit, false);
     let linked = world.units_mut().get_mut(complex).unwrap();
     linked.complex.mContainer = Some(id);
     linked.complex.mPreviousPart = Some(id);
 
-    let utility = unit_record(&world, UnitHandle::from_u64(obj));
+    let utility = unit_record(&world, Some(obj));
     let mut placed = UnitClass::new();
     placed.fields.mOverlapUnitSet = 2;
     world.unit_classes_mut().insert(ClassId::new(4), placed);
-    assert!(!inspect_unit(&world, UnitHandle::from_u64(obj), Some(Overlap::Class(4))).1);
+    assert!(!inspect_unit(&world, Some(obj), Some(Overlap::Class(4))).1);
     for _ in 0..2 {
         crate::app::unit_sets::load_record_in(&mut world, &[0; 184]);
     }
     let mut row = [0; 184];
     row[0x68] = 2;
     crate::app::unit_sets::load_record_in(&mut world, &row);
-    assert!(inspect_unit(&world, UnitHandle::from_u64(obj), Some(Overlap::Class(4))).1);
-    assert!(inspect_unit(&world, UnitHandle::from_u64(obj), Some(Overlap::Set(2))).1);
-    assert!(!inspect_unit(&world, UnitHandle::from_u64(obj), Some(Overlap::Set(-1))).1);
-    let bookkeeping = unit_info(&world, obj);
+    assert!(inspect_unit(&world, Some(obj), Some(Overlap::Class(4))).1);
+    assert!(inspect_unit(&world, Some(obj), Some(Overlap::Set(2))).1);
+    assert!(!inspect_unit(&world, Some(obj), Some(Overlap::Set(-1))).1);
+    let bookkeeping = unit_info(&world, Some(obj));
     assert_eq!(utility.player_id, 2);
-    assert_eq!(utility.complex, UnitHandle::from_u64(cx));
+    assert_eq!(utility.complex, Some(cx));
     assert_eq!(utility.location[0], 5.5);
     assert_eq!(utility.stats_attack, 45.0);
-    assert_eq!(bookkeeping.container, obj);
+    assert_eq!(bookkeeping.container, Some(obj));
     assert!(!bookkeeping.first_part);
     assert!(bookkeeping.built && bookkeeping.wall);
     assert_eq!(bookkeeping.population, 4);
 
     world.units_mut().remove(complex);
-    assert_eq!(unit_record(&world, UnitHandle::from_u64(obj)).complex, None);
-    assert!(!unit_info(&world, obj).built);
-    assert_eq!(unit_record(&crate::World::new(), UnitHandle::from_u64(obj)).obj, None);
-    assert_eq!(utility.complex, UnitHandle::from_u64(cx));
+    assert_eq!(unit_record(&world, Some(obj)).complex, None);
+    assert!(!unit_info(&world, Some(obj)).built);
+    assert_eq!(unit_record(&crate::World::new(), Some(obj)).obj, None);
+    assert_eq!(utility.complex, Some(cx));
 }
 
 #[test]
@@ -1248,20 +1248,20 @@ fn free_farm_resolves_tile_link_and_worker_count_in_one_arena() {
     farm.unit.mUnitClass = Some(id);
     farm.unit.mHitPoints = 5;
     farm.complex.mIsBuilt = true;
-    let (key, f) = world.units_mut().insert(farm, true);
+    let (key, f) = world.units_mut().insert_unit(farm, true);
     let mut piece = Box::new(crate::world::Unit::new(false));
     piece.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_UNIT;
     piece.rts.mTileNode = crate::ids::TileNodeHandle::from_u64(key.to_raw());
     piece.unit.mComplexUnit = Some(key);
     let (_, u) = world.units_mut().insert(piece, false);
     world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
-    assert_eq!(UnitStep::new(&mut world, u, false).farm_candidate(None, true), UnitHandle::from_u64(f));
+    assert_eq!(UnitStep::new(&mut world, u, false).farm_candidate(None, true), Some(f));
     let mut worker = Box::new(crate::world::Unit::new(true));
     worker.complex.mGatheredResource = Some(key);
     let (_, h) = world.units_mut().insert(worker, true);
     world.units_mut().set_gathering(h, true);
     assert_eq!(UnitStep::new(&mut world, u, false).farm_candidate(None, true), None);
-    assert_eq!(UnitStep::new(&mut world, u, false).farm_candidate(None, false), UnitHandle::from_u64(f));
+    assert_eq!(UnitStep::new(&mut world, u, false).farm_candidate(None, false), Some(f));
     world.units_mut().remove(key);
     assert_eq!(UnitStep::new(&mut world, u, false).farm_candidate(None, false), None);
 }
@@ -1334,15 +1334,15 @@ fn a_plain_piece_only_inherits_foundation_through_its_link() {
     let mut building = Box::new(crate::world::Unit::new(true));
     building.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     building.complex.mIsFoundation = true;
-    let (key, building) = world.units_mut().insert(building, true);
+    let (key, building) = world.units_mut().insert_unit(building, true);
     let mut piece = Box::new(crate::world::Unit::new(false));
     piece.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_UNIT;
     piece.unit.mComplexUnit = Some(key);
-    let (_, piece) = world.units_mut().insert(piece, false);
-    let linked = unit_record(&world, UnitHandle::from_u64(piece));
+    let (_, piece) = world.units_mut().insert_unit(piece, false);
+    let linked = unit_record(&world, Some(piece));
     assert!(linked.foundation);
     assert!(!linked.own_foundation);
-    assert!(unit_record(&world, UnitHandle::from_u64(building)).own_foundation);
+    assert!(unit_record(&world, Some(building)).own_foundation);
 }
 
 #[test]

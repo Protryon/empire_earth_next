@@ -453,7 +453,7 @@ fn base_finish_load_waits_for_valid_class_and_player_stats() {
     let mut unit = Box::new(Unit::new(true));
     unit.unit.mUnitClass = Some(class);
     unit.unit.mHitPoints = held(0.5);
-    let (id, handle) = world.units_mut().insert(unit, true);
+    let (id, handle) = world.units_mut().insert_unit(unit, true);
     let stats = world.register_upgrade(UnitClassUpgrade::new(Some(class)));
     world.upgrade_mut(stats).unwrap().fields.mMaxHitPoints = 125;
     world.units_mut().get_mut(id).unwrap().unit.mStats = Some(stats);
@@ -522,11 +522,11 @@ fn queue_load_stops_before_overflow_after_failure() {
     let mut f = File::default();
     f.data.push_back((3, 0, 0));
     let mut world = crate::World::new();
-    let (_, unit) = world.units_mut().insert(Box::new(Unit::new(true)), false);
+    let (_, unit) = world.units_mut().insert_unit(Box::new(Unit::new(true)), false);
     let u = world.units_mut().get_by_handle_mut(unit).unwrap();
     for id in [0, 1] {
         u.push_owned_goal_queue(Box::new(EeUnitsGoalQueue {
-            unit: UnitHandle::from_u64(unit),
+            unit: Some(unit),
             goals: vec![GoalId::tagged(id)],
             ..Default::default()
         }));
@@ -573,7 +573,7 @@ fn unit_at_depth(depth: u8) -> Box<Unit> {
 #[test]
 fn arena_load_preserves_fields_across_complex_callbacks() {
     let sim_world = &mut crate::World::new();
-    let h = crate::world::game_hooks::with_world_mut(|world| world.units_mut().insert(unit_at_depth(2), false).1);
+    let h = crate::world::game_hooks::with_world_mut(|world| world.units_mut().insert_unit(unit_at_depth(2), false).1);
     let mut f = saved(&NOW);
     assert_eq!(load_with(&mut f, &mut crate::units::eu_more::Game, h, &NOW, sim_world), 0);
     assert_eq!(
@@ -585,10 +585,10 @@ fn arena_load_preserves_fields_across_complex_callbacks() {
 #[test]
 fn queue_load_detaches_the_owner_and_distinguishes_an_extra_section() {
     let mut world = crate::World::new();
-    let (_, unit) = world.units_mut().insert(Box::new(Unit::new(true)), false);
+    let (_, unit) = world.units_mut().insert_unit(Box::new(Unit::new(true)), false);
     let u = world.units_mut().get_by_handle_mut(unit).unwrap();
     u.push_owned_goal_queue(Box::new(EeUnitsGoalQueue {
-        unit: UnitHandle::from_u64(unit),
+        unit: Some(unit),
         goals: vec![Some(GoalId::fixture(57)), Some(GoalId::fixture(91))],
         ..Default::default()
     }));
@@ -596,9 +596,9 @@ fn queue_load_detaches_the_owner_and_distinguishes_an_extra_section() {
     assert_eq!(old.goals, [57, 91].map(GoalId::tagged));
     let current = world.units().get_by_handle(unit).unwrap().owned_goal_queue(0).unwrap();
     assert!(current.goals.is_empty());
-    assert_eq!(current.unit, UnitHandle::from_u64(unit));
+    assert_eq!(current.unit, Some(unit));
     assert!(TakeSavedQueue(1).apply(&mut world, unit).is_none());
-    assert!(TakeSavedQueue(0).apply(&mut world, 0).is_none());
+    assert!(TakeSavedQueue(0).apply(&mut world, UnitHandle::from_raw(0xffff_0000).unwrap()).is_none());
 }
 
 #[test]
@@ -623,7 +623,7 @@ fn base_fields_share_one_edit_and_stop_at_each_short_read() {
         unit.rts.mIsEditorSelected = true;
         unit.unit.mHitPoints = 91;
         unit.unit.mResourceAmount = 43;
-        let (id, handle) = arena.world.units_mut().insert(unit, false);
+        let (id, handle) = arena.world.units_mut().insert_unit(unit, false);
         let status = load_with(&mut stream, &mut arena, handle, &NOW, sim_world);
         assert_eq!((status, stream.reads, arena.visits), (1, failure, 1));
         assert!(arena.world.fixups.is_empty());
@@ -644,7 +644,7 @@ fn load_depth_edits_only_the_requested_blocks_in_the_supplied_arena() {
     let sim_world = &mut crate::World::new();
     for depth in 0..=2 {
         let mut world = crate::World::new();
-        let (id, handle) = world.units_mut().insert(unit_at_depth(depth), false);
+        let (id, handle) = world.units_mut().insert_unit(unit_at_depth(depth), false);
         let before = world.units().get(id).unwrap();
         let (amount, height) = (before.unit.mResourceAmount, before.complex.mHeight);
         let mut file = saved(&NOW);
@@ -668,7 +668,7 @@ fn truncated_contact_keeps_unread_coordinates_in_the_target_arena() {
     let mut world = crate::World::new();
     let mut unit = unit_at_depth(2);
     unit.complex.mInitialContactLocation = Ge3DPoint { x: 9., y: 8., z: 7. };
-    let (id, handle) = world.units_mut().insert(unit, false);
+    let (id, handle) = world.units_mut().insert_unit(unit, false);
     assert_ne!(load_with(&mut file, &mut world, handle, &NOW, sim_world), 0);
     let location = world.units().get(id).unwrap().complex.mInitialContactLocation;
     assert_eq!(location, Ge3DPoint { x: 1.25, y: 8., z: 7. });
@@ -679,7 +679,7 @@ fn live_contacts_are_staged_only_after_the_last_id_is_read() {
     let sim_world = &mut crate::World::new();
     for complete in [false, true] {
         let mut world = crate::World::new();
-        let (_, handle) = world.units_mut().insert(unit_at_depth(2), false);
+        let (_, handle) = world.units_mut().insert_unit(unit_at_depth(2), false);
         let mut file = saved(&NOW);
         // Five floats, three counters, empty attacker and path lists, seven running counters.
         file.data.extend([(0, 0, 0); 17]);
@@ -720,7 +720,7 @@ fn turret_load_keeps_decoded_angles_and_zeroes_unread_slots() {
 fn short_effect_read_seeds_from_the_record_after_reentry() {
     let sim_world = &mut crate::World::new();
     struct Reader {
-        unit: u64,
+        unit: UnitHandle,
         first: bool,
     }
     impl SaveIo for Reader {
@@ -738,7 +738,8 @@ fn short_effect_read_seeds_from_the_record_after_reentry() {
             }
         }
     }
-    let handle = crate::world::game_hooks::with_world_mut(|w| w.units_mut().insert(Box::new(Unit::new(true)), false).1);
+    let handle =
+        crate::world::game_hooks::with_world_mut(|w| w.units_mut().insert_unit(Box::new(Unit::new(true)), false).1);
     let mut records = crate::units::eu_more::Game;
     let mut cx = ArenaUnit { records: &mut records, handle };
     assert_eq!(load_effects(&mut Reader { unit: handle, first: true }, &mut cx, sim_world), 4);
@@ -757,7 +758,7 @@ fn pose_short_reads_keep_the_carried_link_but_reset_the_action_word() {
         pose
     }
     let mut world = crate::World::new();
-    let (_, unit) = world.units_mut().insert(Box::new(Unit::new(true)), false);
+    let (_, unit) = world.units_mut().insert_unit(Box::new(Unit::new(true)), false);
     let u = world.units_mut().get_by_handle_mut(unit).unwrap();
     u.pending_load_refs_mut().next_part = 555;
     let pose = read(&[7, -2, 3, 0, 42], sim_world);

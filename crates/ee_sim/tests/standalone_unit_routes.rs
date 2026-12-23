@@ -1735,7 +1735,11 @@ fn loaded_transport_can_move_and_release_its_own_passengers_after_riding_another
                 world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
                 (key, h)
             });
-            with_ref(&refs, |p| source.update(|sim_world| p.add_unit(&source, handle, true, sim_world)));
+            with_ref(&refs, |p| {
+                source.update(|sim_world| {
+                    p.add_unit(&source, ee_sim::ids::UnitHandle::from_u64(handle).unwrap(), true, sim_world)
+                })
+            });
             source.update(|w| {
                 w.units_mut().release_holder(key).unwrap();
             });
@@ -1772,7 +1776,9 @@ fn loaded_transport_can_move_and_release_its_own_passengers_after_riding_another
     assert_eq!(dest.units().holders(inner), Some(5));
     let store = WorldStore::new(dest);
     let mut game = Game::for_owner(&store);
-    store.update(|sim_world| set_location_xy(&mut game, a, 16., 25., true, sim_world));
+    store.update(|sim_world| {
+        set_location_xy(&mut game, ee_sim::ids::UnitHandle::from_u64(a), 16., 25., true, sim_world)
+    });
     store.inspect(|w| {
         let moved = w.units().get(outer).unwrap();
         assert_eq!((moved.rts.mTileX, moved.rts.mTileY), (16, 25));
@@ -1783,7 +1789,9 @@ fn loaded_transport_can_move_and_release_its_own_passengers_after_riding_another
     store.update(|sim_world| {
         release_cargo(&mut game, ee_sim::ids::UnitHandle::from_u64(a), ee_sim::ids::UnitHandle::from_u64(b), sim_world)
     });
-    store.update(|sim_world| set_location_xy(&mut game, b, 17., 25., true, sim_world));
+    store.update(|sim_world| {
+        set_location_xy(&mut game, ee_sim::ids::UnitHandle::from_u64(b), 17., 25., true, sim_world)
+    });
     store.inspect(|w| {
         assert_eq!(w.units().holders(outer), Some(3));
         assert_eq!(w.units().get(outer).unwrap().complex.mCargoRoom, 8);

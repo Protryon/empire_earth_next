@@ -11,15 +11,15 @@ use ee_base::math::um::{floor, lrintf};
 impl super::step::UnitStep<'_> {
     /// NoticeForeignUnit is one ownership check followed by the observer's combat-state change.
     /// Re-resolve both unit owners after the search and leave existing combat states alone.
-    pub(super) fn notice_foreign(&mut self, target: u64) {
-        let player_for = |handle| {
+    pub(super) fn notice_foreign(&mut self, target: UnitHandle) {
+        let player_for = |handle: Option<UnitHandle>| {
             super::rec::player_handle_in(
                 self.world,
                 super::rec::unit_in(self.world, handle).and_then(|u| u.rts.mPlayer),
             )
         };
         let observer = player_for(self.handle);
-        let other = player_for(crate::ids::UnitHandle::from_u64(target));
+        let other = player_for(Some(target));
         if self.world.player_by_handle(other).is_some_and(|p| p.raw_id() != 0) {
             super::player::with_player_mut_in(
                 self.world,
@@ -35,7 +35,7 @@ impl super::step::UnitStep<'_> {
 }
 
 impl super::step::UnitStep<'_> {
-    pub(super) fn finish_search(mut self, attacked: Option<u64>) {
+    pub(super) fn finish_search(mut self, attacked: Option<UnitHandle>) {
         if let Some(target) = attacked {
             self.notice_foreign(target);
         }
@@ -190,19 +190,19 @@ impl super::cls_condition::NearbyRequest {
 pub enum TargetDecision {
     Ignore,
     Attack(GoalId),
-    Convert(u64),
+    Convert(UnitHandle),
 }
 
 trait TargetInput {
     /// Current goal kind and forced flag after the target search.
-    fn current_goal(&mut self, unit: u64) -> Option<(u8, bool)>;
-    fn is_land_building(&mut self, target: u64) -> bool;
-    fn attack_of(&mut self, target: u64) -> f32;
-    fn category(&mut self, unit: u64) -> u32;
-    fn as_complex(&mut self, target: u64) -> u64;
+    fn current_goal(&mut self, unit: UnitHandle) -> Option<(u8, bool)>;
+    fn is_land_building(&mut self, target: UnitHandle) -> bool;
+    fn attack_of(&mut self, target: UnitHandle) -> f32;
+    fn category(&mut self, unit: UnitHandle) -> u32;
+    fn as_complex(&mut self, target: UnitHandle) -> Option<UnitHandle>;
 
-    fn allocate_attack(&mut self, unit: u64, target: u64) -> GoalId;
-    fn decide(&mut self, unit: u64, target: u64) -> TargetDecision {
+    fn allocate_attack(&mut self, unit: UnitHandle, target: UnitHandle) -> GoalId;
+    fn decide(&mut self, unit: UnitHandle, target: UnitHandle) -> TargetDecision {
         if self.current_goal(unit) == Some((GOAL_ATTACK_UNIT, false))
             && self.is_land_building(target)
             && self.attack_of(target) == 0.0
@@ -210,8 +210,7 @@ trait TargetInput {
             return TargetDecision::Ignore;
         }
         if self.category(unit) == CATEGORY_BUILDING_PRIEST {
-            let other = self.as_complex(target);
-            if other != 0 {
+            if let Some(other) = self.as_complex(target) {
                 return TargetDecision::Convert(other);
             }
         }
@@ -220,46 +219,38 @@ trait TargetInput {
 }
 
 impl TargetInput for crate::World {
-    fn allocate_attack(&mut self, unit: u64, target: u64) -> GoalId {
-        super::goal_obj::GoalSeed::Attack {
-            attacker: UnitHandle::from_u64(unit),
-            target: UnitHandle::from_u64(target),
-            convert: false,
-        }
-        .insert_in(self, false)
-        .expect("attack goals accept a missing target")
+    fn allocate_attack(&mut self, unit: UnitHandle, target: UnitHandle) -> GoalId {
+        super::goal_obj::GoalSeed::Attack { attacker: Some(unit), target: Some(target), convert: false }
+            .insert_in(self, false)
+            .expect("attack goals accept a missing target")
     }
-    fn current_goal(&mut self, unit: u64) -> Option<(u8, bool)> {
+    fn current_goal(&mut self, unit: UnitHandle) -> Option<(u8, bool)> {
         let id = crate::units::rec::unit_in(self, unit)?.complex.mGoalState?;
         let goal = self.goals().get(id)?;
         Some((goal.kind, goal.b1c))
     }
-    fn is_land_building(&mut self, target: u64) -> bool {
+    fn is_land_building(&mut self, target: UnitHandle) -> bool {
         crate::units::rec::unit_and_class_in(self, target)
             .and_then(|(_, c)| c)
             .is_some_and(|c| crate::units::cls_dispatch::is_land_building(c.fields.mCategory as usize))
     }
-    fn attack_of(&mut self, target: u64) -> f32 {
+    fn attack_of(&mut self, target: UnitHandle) -> f32 {
         use crate::units::cu_records::RecordQuery;
-        crate::units::cu_records::FloatField::Attack.resolve(self, crate::ids::UnitHandle::from_u64(target))
+        crate::units::cu_records::FloatField::Attack.resolve(self, Some(target))
     }
-    fn category(&mut self, unit: u64) -> u32 {
+    fn category(&mut self, unit: UnitHandle) -> u32 {
         crate::units::rec::unit_and_class_in(self, unit).and_then(|(_, c)| c).map_or(0, |c| c.fields.mCategory)
     }
-    fn as_complex(&mut self, target: u64) -> u64 {
-        if super::rec::unit_in(self, target)
+    fn as_complex(&mut self, target: UnitHandle) -> Option<UnitHandle> {
+        super::rec::unit_in(self, target)
             .is_some_and(|u| u.rts.mObjectKind.mValue == super::kinds::EE_OBJECT_COMPLEX_UNIT)
-        {
-            target
-        } else {
-            0
-        }
+            .then_some(target)
     }
 }
 
 pub(super) struct NearbyTarget {
-    pub unit: u64,
-    pub target: u64,
+    pub unit: UnitHandle,
+    pub target: UnitHandle,
 }
 impl super::goal_obj::GoalMutation for NearbyTarget {
     type Pending = TargetDecision;
@@ -275,8 +266,8 @@ impl super::goal_obj::GoalMutation for NearbyTarget {
 
 /// After goal installation, re-read both owners before restarting the timer.
 pub(super) struct SearchComplete {
-    pub unit: u64,
-    pub attacked: Option<u64>,
+    pub unit: UnitHandle,
+    pub attacked: Option<UnitHandle>,
 }
 
 impl super::goal_obj::GoalMutation for SearchComplete {
@@ -289,18 +280,31 @@ impl super::goal_obj::GoalMutation for SearchComplete {
 /// Simulation queries and commands used by unit AI conditions, in decision order.
 pub trait UaiHost {
     /// Conversion result and shield status, if checked, for this target only.
-    fn conversion(&mut self, priest: u64, target: u64, sim_world: &mut crate::World) -> (bool, Option<bool>);
-    fn target_decision(&mut self, unit: u64, target: u64, sim_world: &mut crate::World) -> TargetDecision;
-    fn new_attack(&mut self, unit: u64, target: u64, sim_world: &mut crate::World) -> GoalId;
-    fn set_goal(&mut self, unit: u64, goal: GoalId, keep: bool, sim_world: &mut crate::World);
-    fn finish_search(&mut self, unit: u64, attacked: Option<u64>, sim_world: &mut crate::World);
-    fn find_drop(&mut self, unit: u64, point: &mut [f32; 3], sim_world: &mut crate::World) -> u64;
-    fn pop_build_target(&mut self, unit: u64, sim_world: &mut crate::World) -> u64;
-    fn new_build_repair(&mut self, unit: u64, site: u64, sim_world: &mut crate::World) -> GoalId;
-    fn start_action(&mut self, unit: u64, action: i32, sim_world: &mut crate::World);
-    fn select_to_release(&mut self, unit: u64, class: Option<UnitClassHandle>, sim_world: &mut crate::World) -> bool;
-    fn erupt_volcano(&mut self, unit: u64, class: Option<UnitClassHandle>, sim_world: &mut crate::World) -> bool;
-    fn has_sunk(&mut self, unit: u64, class: Option<UnitClassHandle>, sim_world: &crate::World) -> bool;
+    fn conversion(
+        &mut self,
+        priest: UnitHandle,
+        target: UnitHandle,
+        sim_world: &mut crate::World,
+    ) -> (bool, Option<bool>);
+    fn target_decision(&mut self, unit: UnitHandle, target: UnitHandle, sim_world: &mut crate::World)
+        -> TargetDecision;
+    fn new_attack(&mut self, unit: UnitHandle, target: UnitHandle, sim_world: &mut crate::World) -> GoalId;
+    fn set_goal(&mut self, unit: UnitHandle, goal: GoalId, keep: bool, sim_world: &mut crate::World);
+    fn finish_search(&mut self, unit: UnitHandle, attacked: Option<UnitHandle>, sim_world: &mut crate::World);
+    fn find_drop(&mut self, unit: UnitHandle, point: &mut [f32; 3], sim_world: &mut crate::World)
+        -> Option<UnitHandle>;
+    fn pop_build_target(&mut self, unit: UnitHandle, sim_world: &mut crate::World) -> Option<UnitHandle>;
+    fn new_build_repair(&mut self, unit: UnitHandle, site: UnitHandle, sim_world: &mut crate::World) -> GoalId;
+    fn start_action(&mut self, unit: UnitHandle, action: i32, sim_world: &mut crate::World);
+    fn select_to_release(
+        &mut self,
+        unit: UnitHandle,
+        class: Option<UnitClassHandle>,
+        sim_world: &mut crate::World,
+    ) -> bool;
+    fn erupt_volcano(&mut self, unit: UnitHandle, class: Option<UnitClassHandle>, sim_world: &mut crate::World)
+        -> bool;
+    fn has_sunk(&mut self, unit: UnitHandle, class: Option<UnitClassHandle>, sim_world: &crate::World) -> bool;
 }
 
 /// `EEUnitClass::AttackNearby(unit, goal)`: when the search timer ran out or the unit attack-moves, a target near
@@ -308,14 +312,14 @@ pub trait UaiHost {
 /// restarted. Returns whether it gave the goal.
 pub(super) fn attack_nearby<H: UaiHost + ?Sized>(
     h: &mut H,
-    unit: u64,
+    unit: UnitHandle,
     goal: Option<GoalId>,
-    search: Option<(u8, u64)>,
+    search: Option<(u8, Option<UnitHandle>)>,
     sim_world: &mut crate::World,
 ) -> bool {
     let mut result = false;
     if let Some((kind, target)) = search {
-        if target != 0 {
+        if let Some(target) = target {
             let attack = match h.target_decision(unit, target, sim_world) {
                 TargetDecision::Ignore => return false,
                 TargetDecision::Attack(goal) => Some(goal),
@@ -331,7 +335,7 @@ pub(super) fn attack_nearby<H: UaiHost + ?Sized>(
                 result = true;
             }
         }
-        h.finish_search(unit, result.then_some(target), sim_world);
+        h.finish_search(unit, target.filter(|_| result), sim_world);
     }
     result
 }
@@ -340,12 +344,12 @@ pub(super) fn attack_nearby<H: UaiHost + ?Sized>(
 /// but reread its kind and the current motion after the observer returns.
 pub(super) fn obstacle(
     owner: &dyn crate::world::game_hooks::GameWorld,
-    unit: u64,
+    unit: UnitHandle,
     sim_world: &mut crate::World,
 ) -> bool {
     use super::step::UnitStep;
     use crate::world::game_hooks::DrawStep::{Done, Probe, Read};
-    let query = super::unit_queries::UnitQueries { unit, class: None };
+    let query = super::unit_queries::UnitQueries { unit: Some(unit), class: None };
     owner.draw_phase(
         |world, resumed| {
             let (goal, draw) = match resumed {
@@ -417,7 +421,7 @@ impl Motion {
 #[derive(Debug, PartialEq)]
 pub(super) enum Departure {
     Ready(bool),
-    Remove { controller: crate::ids::AtcId, plane: u64 },
+    Remove { controller: crate::ids::AtcId, plane: UnitHandle },
 }
 
 impl super::step::UnitStep<'_> {
@@ -445,9 +449,8 @@ impl super::step::UnitStep<'_> {
             return Departure::Ready(rec::unit_in(world, cargo).is_some_and(|u| u.complex.mIsClearanceGranted));
         }
         UnitEdit::ExitingUnit(-1).apply_in(world, unit);
-        let target = UnitQuery::WorldId(id).resolve(world).unwrap_or_default();
-        let plane = rec::complex_handle_in(world, target);
-        if plane != 0 {
+        let target = UnitQuery::WorldId(id).resolve(world);
+        if let Some(plane) = rec::complex_of(world, target) {
             if let Some((airport, Some(class))) = rec::unit_and_class_in(world, unit) {
                 if let Some(controller) = atc::controller(world, airport, i64::from(class.fields.mAirTrafficType)) {
                     return Departure::Remove { controller, plane };
@@ -463,7 +466,7 @@ impl Departure {
     pub(super) fn finish(
         self,
         owner: &dyn crate::world::game_hooks::GameWorld,
-        unit: u64,
+        unit: Option<UnitHandle>,
         sim_world: &mut crate::World,
     ) -> bool {
         match self {
@@ -481,19 +484,16 @@ impl Departure {
 
 pub(super) fn drop_location<H: UaiHost + ?Sized>(
     h: &mut H,
-    unit: u64,
+    unit: UnitHandle,
     sim_world: &mut crate::World,
-) -> (u64, [f32; 3]) {
+) -> (Option<UnitHandle>, [f32; 3]) {
     let mut point = [0.0; 3];
     let target = h.find_drop(unit, &mut point, sim_world);
     (target, point)
 }
 
-pub(super) fn start_next_build<H: UaiHost + ?Sized>(h: &mut H, unit: u64, sim_world: &mut crate::World) -> bool {
-    let site = h.pop_build_target(unit, sim_world);
-    if site == 0 {
-        return false;
-    }
+pub(super) fn start_next_build<H: UaiHost + ?Sized>(h: &mut H, unit: UnitHandle, sim_world: &mut crate::World) -> bool {
+    let Some(site) = h.pop_build_target(unit, sim_world) else { return false };
     let goal = h.new_build_repair(unit, site, sim_world);
     h.set_goal(unit, goal, false, sim_world);
     h.start_action(unit, ACTION_MOVE_TO_REPAIR_SITE, sim_world);
@@ -502,7 +502,7 @@ pub(super) fn start_next_build<H: UaiHost + ?Sized>(h: &mut H, unit: u64, sim_wo
 
 pub(super) fn member<H: UaiHost + ?Sized>(
     h: &mut H,
-    unit: u64,
+    unit: UnitHandle,
     class: Option<UnitClassHandle>,
     member: Member,
     sim_world: &mut crate::World,

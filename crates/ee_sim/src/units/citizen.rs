@@ -2,7 +2,7 @@
 //! scan from one arena. Shuffle draws and the completion of a reachability
 //! query can reenter the simulation and execute outside that borrow.
 
-use crate::ids::GoalId;
+use crate::ids::{GoalId, PlayerHandle, UnitHandle};
 
 /// The tile pairs the unit utilities return (`U2DPoint<long>`).
 pub type CzTile = [i32; 2];
@@ -29,10 +29,10 @@ const CITIZEN_FARM_RANGE: f32 = 20.0;
 /// A unit as the bodies read it (`ee_units_cz_host`'s `EE_UNITS_CZ_UNIT`).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeUnitsCzUnit {
-    pub obj: u64,
+    pub obj: Option<UnitHandle>,
     /// `mComplexUnit`, `mPlayer`, `mGoalState` (a complex unit's)
-    pub complex: u64,
-    pub player: u64,
+    pub complex: Option<UnitHandle>,
+    pub player: Option<PlayerHandle>,
     pub goal_state: Option<GoalId>,
     /// the goal's `mKind` (-1: none)
     pub goal_kind: i32,
@@ -56,31 +56,32 @@ pub struct EeUnitsCzUnit {
 
 /// Map and goal data available while a search holds the arena.
 pub trait CitizenRecords {
-    fn can_gather(&mut self, u: u64, target: u64, tile: CzTile) -> bool;
+    fn can_gather(&mut self, u: UnitHandle, target: UnitHandle, tile: CzTile) -> bool;
     fn side_tiles(&mut self, x: i32, y: i32, size: i32, tiles: &mut Vec<CzTile>);
     fn ring_corners(&mut self, corners: i32, x: i32, y: i32, width: i32, height: i32, tiles: &mut Vec<CzTile>);
     fn square_ring(&mut self, x: i32, y: i32, width: i32, height: i32, tiles: &mut Vec<CzTile>);
-    fn unit(&mut self, u: u64) -> EeUnitsCzUnit;
+    /// A unit without a record reads as the default.
+    fn unit(&mut self, u: UnitHandle) -> EeUnitsCzUnit;
     fn map_size(&mut self) -> (u32, u32);
     fn tile(&mut self, x: i32, y: i32) -> u64;
     fn tile_units(&mut self, tile: u64) -> Vec<u64>;
     fn tile_terrain(&mut self, tile: u64) -> i32;
     fn tile_height(&mut self, tile: u64) -> f32;
-    fn distance_2d(&mut self, u: u64, x: f32, y: f32) -> f32;
-    fn tile_distance(&mut self, u: u64, center: u64) -> f32;
+    fn distance_2d(&mut self, u: UnitHandle, x: f32, y: f32) -> f32;
+    fn tile_distance(&mut self, u: UnitHandle, center: UnitHandle) -> f32;
     fn path_area(&mut self, x: i32, y: i32) -> u16;
     /// Resource and storage in goal order.
-    fn gather_units(&mut self, goal: Option<GoalId>) -> (u64, u64);
-    fn active_resource(&mut self, goal: Option<GoalId>) -> u64;
+    fn gather_units(&mut self, goal: Option<GoalId>) -> (Option<UnitHandle>, Option<UnitHandle>);
+    fn active_resource(&mut self, goal: Option<GoalId>) -> Option<UnitHandle>;
     fn wall_type(&mut self, goal: Option<GoalId>) -> Option<u32>;
-    fn can_take(&mut self, storage: u64, resource_type: u32) -> bool;
-    fn distance_to_unit(&mut self, a: u64, b: u64) -> f32;
-    fn distance_to(&mut self, a: u64, b: u64) -> f32;
-    fn player_units(&mut self, player: u64) -> Vec<u64>;
+    fn can_take(&mut self, storage: Option<UnitHandle>, resource_type: u32) -> bool;
+    fn distance_to_unit(&mut self, a: UnitHandle, b: UnitHandle) -> f32;
+    fn distance_to(&mut self, a: UnitHandle, b: UnitHandle) -> f32;
+    fn player_units(&mut self, player: Option<PlayerHandle>) -> Vec<UnitHandle>;
 }
 
 pub trait StorageRecords: CitizenRecords {
-    fn empty_load(&mut self, u: u64, resource_type: u32);
+    fn empty_load(&mut self, u: UnitHandle, resource_type: u32);
 }
 
 #[cfg(test)]
@@ -88,13 +89,13 @@ pub trait WoodSite: CitizenRecords {
     fn class_tile_size(&mut self, unit_type: i32) -> i32;
     fn square_ring_tiles(&mut self, x: i32, y: i32, radius: i32) -> Vec<CzTile>;
     fn tile_continent(&mut self, x: i32, y: i32) -> u16;
-    fn unit_continent(&mut self, u: u64) -> u16;
-    fn block_takes(&mut self, u: u64, unit_type: i32, x: i32, y: i32, size: i32) -> bool;
+    fn unit_continent(&mut self, u: UnitHandle) -> u16;
+    fn block_takes(&mut self, u: UnitHandle, unit_type: i32, x: i32, y: i32, size: i32) -> bool;
 }
 
 /// `FindWoodSite`: rings 2..9 around the citizen for a tile on its continent where a unit of the type fits.
 #[cfg(test)]
-pub fn find_wood_site<H: WoodSite + ?Sized>(h: &mut H, u: u64, unit_type: i32) -> Option<[f32; 2]> {
+pub fn find_wood_site<H: WoodSite + ?Sized>(h: &mut H, u: UnitHandle, unit_type: i32) -> Option<[f32; 2]> {
     let size = h.class_tile_size(unit_type);
     let (s, (w, hgt)) = (h.unit(u), h.map_size());
     for radius in 2..10 {
@@ -129,9 +130,9 @@ pub fn is_resource_of_kind(unit: &EeUnitsCzUnit, wanted: Option<&EeUnitsCzUnit>,
 /// The class dispatching the search can differ from the worker's class.
 pub(super) struct ResourceRequest<'a> {
     pub category: u32,
-    pub worker: u64,
-    pub center: u64,
-    pub wanted: u64,
+    pub worker: UnitHandle,
+    pub center: Option<UnitHandle>,
+    pub wanted: Option<UnitHandle>,
     pub range: i32,
     pub kind: u32,
     pub taken: &'a [u64],
@@ -150,14 +151,14 @@ pub(super) struct ResourceSearch<'a> {
     corner: CzTile,
     size: i32,
     best: i32,
-    pub result: u64,
+    pub result: Option<UnitHandle>,
     tiles: Vec<CzTile>,
     next_tile: usize,
     occupants: std::vec::IntoIter<u64>,
 }
 
 pub(super) struct Candidate {
-    handle: u64,
+    handle: UnitHandle,
     source: EeUnitsCzUnit,
 }
 
@@ -169,8 +170,8 @@ impl Candidate {
 
 impl<'a> ResourceSearch<'a> {
     pub(super) fn start(r: &mut impl CitizenRecords, request: ResourceRequest<'a>) -> Self {
-        let c = r.unit(request.center);
-        let wanted = (request.wanted != 0).then(|| r.unit(request.wanted));
+        let c = request.center.map(|center| r.unit(center)).unwrap_or_default();
+        let wanted = request.wanted.map(|wanted| r.unit(wanted));
         let (width, height) = r.map_size();
         let size = c.tile_size;
         Self {
@@ -181,7 +182,7 @@ impl<'a> ResourceSearch<'a> {
             corner: [c.tile_x, c.tile_y],
             size,
             best: request.range.wrapping_mul(request.range).wrapping_mul(2),
-            result: 0,
+            result: None,
             tiles: Vec::new(),
             next_tile: 0,
             occupants: Default::default(),
@@ -215,8 +216,8 @@ impl<'a> ResourceSearch<'a> {
     pub(super) fn candidate(&mut self, r: &mut impl CitizenRecords) -> Option<Candidate> {
         let q = &self.request;
         loop {
-            for other in self.occupants.by_ref() {
-                if other == 0 || other == q.center {
+            for other in self.occupants.by_ref().filter_map(UnitHandle::from_u64) {
+                if Some(other) == q.center {
                     continue;
                 }
                 let [tx, ty] = self.tiles[self.next_tile - 1];
@@ -224,7 +225,7 @@ impl<'a> ResourceSearch<'a> {
                 let eligible = if self.land {
                     is_resource_of_kind(&o, self.wanted.as_ref(), q.kind, q.farms)
                         && r.can_gather(q.worker, other, [tx, ty])
-                        && !q.taken.contains(&other)
+                        && !q.taken.contains(&other.raw_u64())
                         && (tx as u32) < self.bounds[0]
                         && (ty as u32) < self.bounds[1]
                 } else {
@@ -249,7 +250,7 @@ impl<'a> ResourceSearch<'a> {
     pub(super) fn rank(&mut self, h: &mut impl CitizenRecords, candidate: Candidate) {
         if let Some(distance) = self.distance(h, &candidate) {
             if distance < self.best {
-                self.result = candidate.handle;
+                self.result = Some(candidate.handle);
                 self.best = distance;
             }
         }
@@ -266,7 +267,7 @@ impl<'a> ResourceSearch<'a> {
             let mut d = if o.on_map != 0 {
                 ee_base::math::um::floor(h.distance_2d(other, self.center_xy[0], self.center_xy[1]))
             } else {
-                ee_base::math::um::floor(h.tile_distance(other, self.request.center))
+                ee_base::math::um::floor(h.tile_distance(other, self.request.center?))
             };
             let s = h.unit(u);
             let from = h.path_area(s.tile_x, s.tile_y);
@@ -280,7 +281,7 @@ impl<'a> ResourceSearch<'a> {
             Some(d)
         } else if has_gather_point(h, u, other) {
             Some(if o.on_map == 0 {
-                ee_base::math::um::floor(h.tile_distance(other, self.request.center))
+                ee_base::math::um::floor(h.tile_distance(other, self.request.center?))
             } else {
                 ee_base::math::um::floor(h.distance_2d(other, self.center_xy[0], self.center_xy[1]))
             })
@@ -292,20 +293,20 @@ impl<'a> ResourceSearch<'a> {
 
 /// `FindStorage`: where the citizen drops its load: its goal's storage, else a farm's nearest drop site within
 /// 20, else the owner's nearest built drop site that takes the load (docks and navy yards for a boat).
-pub(super) fn storage_search(r: &mut impl CitizenRecords, u: u64, any_storage: bool) -> StoragePhase {
+pub(super) fn storage_search(r: &mut impl CitizenRecords, u: UnitHandle, any_storage: bool) -> StoragePhase {
     let s = r.unit(u);
     let mut search =
-        StorageSearch { worker: u, player: s.player, land: s.category == CATEGORY_LAND_CITIZEN, own: 0, best: 0 };
+        StorageSearch { worker: u, player: s.player, land: s.category == CATEGORY_LAND_CITIZEN, own: None, best: None };
     if s.goal_state.is_some() && s.goal_kind == GOAL_GATHER {
         let (resource, storage) = r.gather_units(s.goal_state);
-        if !any_storage && storage != 0 {
-            search.own = storage;
+        if let Some(storage) = storage.filter(|_| !any_storage) {
+            search.own = Some(storage);
             let own = r.unit(storage);
             if own.hit_points > 0 && own.disabled == 0 {
-                search.best = storage;
+                search.best = Some(storage);
             }
         }
-        if resource != 0 {
+        if let Some(resource) = resource {
             let source = r.unit(resource);
             if source.unit_type == UNIT_TYPE_FARM {
                 return StoragePhase::Farm(FarmSearch { search, resource, farm: source.complex });
@@ -316,7 +317,7 @@ pub(super) fn storage_search(r: &mut impl CitizenRecords, u: u64, any_storage: b
 }
 
 pub(super) enum StoragePhase {
-    Found(u64),
+    Found(Option<UnitHandle>),
     Farm(FarmSearch),
 }
 
@@ -324,12 +325,12 @@ pub(super) enum StoragePhase {
 /// Only the search state survives that boundary, never borrowed units.
 pub(super) struct FarmSearch {
     search: StorageSearch,
-    resource: u64,
-    pub(super) farm: u64,
+    resource: UnitHandle,
+    pub(super) farm: Option<UnitHandle>,
 }
 
 impl FarmSearch {
-    pub(super) fn finish(self, r: &mut impl StorageRecords, sites: Vec<u64>) -> u64 {
+    pub(super) fn finish(self, r: &mut impl StorageRecords, sites: Vec<UnitHandle>) -> Option<UnitHandle> {
         let Self { mut search, resource, .. } = self;
         let u = search.worker;
         let mut found = false;
@@ -340,16 +341,17 @@ impl FarmSearch {
                 r.empty_load(u, st.resource_type);
             }
             let st = r.unit(site);
-            let sc = r.unit(st.complex);
+            let Some(complex) = st.complex else { continue };
+            let sc = r.unit(complex);
             if st.hit_points <= 0 || sc.built == 0 || sc.disabled != 0 {
                 continue;
             }
-            if search.best != 0 && r.distance_to_unit(u, site) >= r.distance_to_unit(u, search.best) {
+            if search.best.is_some_and(|best| r.distance_to_unit(u, site) >= r.distance_to_unit(u, best)) {
                 continue;
             }
-            if r.distance_to_unit(st.complex, resource) <= CITIZEN_FARM_RANGE {
+            if r.distance_to_unit(complex, resource) <= CITIZEN_FARM_RANGE {
                 found = true;
-                search.best = st.complex;
+                search.best = Some(complex);
             }
         }
         if search.land && found {
@@ -361,22 +363,19 @@ impl FarmSearch {
 }
 
 struct StorageSearch {
-    worker: u64,
-    player: u64,
+    worker: UnitHandle,
+    player: Option<PlayerHandle>,
     land: bool,
-    own: u64,
-    best: u64,
+    own: Option<UnitHandle>,
+    best: Option<UnitHandle>,
 }
 
 impl StorageSearch {
-    fn nearest(self, h: &mut impl CitizenRecords) -> u64 {
+    fn nearest(self, h: &mut impl CitizenRecords) -> Option<UnitHandle> {
         let Self { worker: u, player, land, own, best: mut result } = self;
         for unit in h.player_units(player) {
             let x = h.unit(unit);
-            let storage = x.complex;
-            if storage == 0 {
-                continue;
-            }
+            let Some(storage) = x.complex else { continue };
             let st = h.unit(storage);
             let kind_ok = if land {
                 st.drop_site != 0
@@ -386,15 +385,15 @@ impl StorageSearch {
             if st.hit_points > 0
                 && st.disabled == 0
                 && kind_ok
-                && storage != own
+                && Some(storage) != own
                 && {
                     let load = h.unit(u).resource_type;
-                    h.can_take(storage, load)
+                    h.can_take(Some(storage), load)
                 }
                 && st.built != 0
-                && (result == 0 || h.distance_to_unit(u, unit) < h.distance_to(u, result))
+                && result.is_none_or(|best| h.distance_to_unit(u, unit) < h.distance_to(u, best))
             {
-                result = storage;
+                result = Some(storage);
             }
         }
         result
@@ -403,17 +402,14 @@ impl StorageSearch {
 
 /// `IsTileHeld`: a unit on the tile other than a farm, robotic farm, path point, ambient unit or foundation.
 fn is_tile_held<H: CitizenRecords + ?Sized>(h: &mut H, tile: u64) -> bool {
-    for unit in h.tile_units(tile) {
-        if unit == 0 {
-            continue;
-        }
+    for unit in h.tile_units(tile).into_iter().filter_map(UnitHandle::from_u64) {
         let x = h.unit(unit);
         let t = x.unit_type;
         if t != UNIT_TYPE_FARM
             && t != UNIT_TYPE_ROBOTIC_FARM
             && t != UNIT_TYPE_PATH_POINT
             && x.category != CATEGORY_AMBIENT
-            && (x.complex == 0 || h.unit(x.complex).foundation == 0)
+            && x.complex.is_none_or(|complex| h.unit(complex).foundation == 0)
         {
             return true;
         }
@@ -428,10 +424,18 @@ fn is_water(terrain: i32) -> bool {
 /// `FindGatherPoint`: where the citizen gathers or builds at a footprint: the free tile nearest it (a farm's own
 /// tiles when farming, the corners when needed, not on a wall piece of the type being built), else the footprint's
 /// corner; z from the map.
-pub fn find_gather_point(r: &mut impl CitizenRecords, u: u64, x: u32, y: u32, size_x: i32, size_y: i32) -> [f32; 3] {
+pub fn find_gather_point(
+    r: &mut impl CitizenRecords,
+    u: UnitHandle,
+    x: u32,
+    y: u32,
+    size_x: i32,
+    size_y: i32,
+) -> [f32; 3] {
     let s = r.unit(u);
-    let farm = if s.goal_kind == GOAL_GATHER && s.goal_state.is_some() { r.active_resource(s.goal_state) } else { 0 };
-    let f = (farm != 0).then(|| r.unit(farm));
+    let farm =
+        if s.goal_kind == GOAL_GATHER && s.goal_state.is_some() { r.active_resource(s.goal_state) } else { None };
+    let f = farm.map(|farm| r.unit(farm));
     let mut tiles: Vec<CzTile> = Vec::new();
     match f {
         Some(f) if f.unit_type == UNIT_TYPE_FARM => {
@@ -478,7 +482,12 @@ fn nearest_point(h: &mut impl CitizenRecords, s: &EeUnitsCzUnit, [x, y]: CzTile,
         if let Some(wall) = h.wall_type(s.goal_state) {
             tiles.retain(|t| {
                 let tile = h.tile(t[0], t[1]);
-                tile == 0 || !h.tile_units(tile).into_iter().any(|unit| unit != 0 && h.unit(unit).unit_type == wall)
+                tile == 0
+                    || !h
+                        .tile_units(tile)
+                        .into_iter()
+                        .filter_map(UnitHandle::from_u64)
+                        .any(|unit| h.unit(unit).unit_type == wall)
             });
         }
     }
@@ -497,7 +506,7 @@ fn nearest_point(h: &mut impl CitizenRecords, s: &EeUnitsCzUnit, [x, y]: CzTile,
 }
 
 /// `HasGatherPoint`: a gather point beside the resource (not just its own corner tile).
-pub fn has_gather_point(h: &mut impl CitizenRecords, u: u64, resource: u64) -> bool {
+pub fn has_gather_point(h: &mut impl CitizenRecords, u: UnitHandle, resource: UnitHandle) -> bool {
     let r = h.unit(resource);
     let location = find_gather_point(h, u, r.tile_x as u32, r.tile_y as u32, r.tile_size, r.tile_size);
     !(ee_base::math::um::floor(location[0]) == r.tile_x && ee_base::math::um::floor(location[1]) == r.tile_y)

@@ -86,7 +86,7 @@ impl Window<'_> {
         });
         (p, can)
     }
-    pub(crate) fn blocking_inputs(&self, [x, y]: [i32; 2]) -> Option<(u64, u64, i32)> {
+    pub(crate) fn blocking_inputs(&self, [x, y]: [i32; 2]) -> Option<(Option<crate::ids::PlayerHandle>, u64, i32)> {
         let p = self.placement().filter(|p| p.class.handle.is_some())?;
         let tile = self.world.map().and_then(|m| m.tile(x.into(), y.into())).map_or(0, |t| t.as_handle());
         Some((p.player, tile, p.class.kind as i32))
@@ -304,14 +304,10 @@ mod tests {
         let slots = [id];
         let list = Window { world: &world, count: 1, slots: &slots };
         assert!(list.mining_site().1);
-        assert_eq!(list.blocking_inputs([0, 0]), Some((0, tile, 1)));
-        assert_eq!(list.blocking_inputs([0, 1]), Some((0, 0, 1)));
-        assert!(world
-            .map_mut()
-            .unwrap()
-            .tile_mut(0, 0)
-            .unwrap()
-            .remove_unit_raw(UnitHandle::from_u64(handle).unwrap()));
+        assert_eq!(list.blocking_inputs([0, 0]), Some((None, tile, 1)));
+        assert_eq!(list.blocking_inputs([0, 1]), Some((None, 0, 1)));
+        let unit = UnitHandle::from_u64(handle).unwrap();
+        assert!(world.map_mut().unwrap().tile_mut(0, 0).unwrap().remove_unit_raw(unit));
         world.ghost_mut(id).unwrap().fields.mUnitClass = None;
         finish_location(&mut world, id, [0.; 3]);
         assert!(!world.ghost(id).unwrap().fields.mCanPlace);
@@ -383,7 +379,7 @@ mod tests {
         let player = w.register_unplaced_player(owner);
         let id = create_in(&mut w, 1, Some(player));
         let placement = Placement::read(&w, id.to_raw()).unwrap();
-        assert_eq!((placement.player_id, placement.player), (Some(9), player.raw_u64()));
+        assert_eq!((placement.player_id, placement.player), (Some(9), Some(player)));
         assert_eq!(count_in(&w), 0);
         push_in(&mut w, id);
         clear_in(&mut w);

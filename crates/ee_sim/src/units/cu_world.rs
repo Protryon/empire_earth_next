@@ -190,7 +190,7 @@ pub(super) fn replace_player_units(
     use super::group_obj::GroupRecords;
     use std::ops::ControlFlow::{Break, Continue};
     let mut selection = None;
-    let mut previous = 0;
+    let mut previous = None;
     let mut current = None;
     let mut walk = ReplacementWalk::default();
     let mut host = super::cu_body::game::Game::for_owner(owner);
@@ -199,11 +199,8 @@ pub(super) fn replace_player_units(
         if pairs.is_empty() {
             return None;
         }
-        let unit = *current.get_or_insert_with(|| super::player_body::next_complex_unit(world, player, previous));
-        if unit == 0 {
-            return None;
-        }
-        let source = super::unit_queries::UnitQueries { unit, class: None }.resolve(world);
+        let unit = (*current.get_or_insert_with(|| super::player_body::next_complex_unit(world, player, previous)))?;
+        let source = super::unit_queries::UnitQueries { unit: Some(unit), class: None }.resolve(world);
         let Some((goal, pair)) = walk.next(source.unit(), pairs) else {
             let cargo = Query::CargoCount.get(world, unit) > 0 || LinkedUnit::Container.get(world, unit).is_some();
             return Some(Break((unit, cargo)));
@@ -214,12 +211,10 @@ pub(super) fn replace_player_units(
     })(sim_world)
     {
         match next {
-            Continue((unit, call, pair)) => {
-                call.replace_for(owner, UnitHandle::from_u64(unit), [pair.0, pair.1], sim_world)
-            }
+            Continue((unit, call, pair)) => call.replace_for(owner, Some(unit), [pair.0, pair.1], sim_world),
             Break((unit, cargo)) => {
-                finish_replacement(&mut host, UnitHandle::from_u64(unit), pairs, cargo, sim_world);
-                previous = unit;
+                finish_replacement(&mut host, Some(unit), pairs, cargo, sim_world);
+                previous = Some(unit);
                 current = None;
                 walk = ReplacementWalk::default();
             }
@@ -807,9 +802,7 @@ impl ContactMove {
         let position = key.and_then(|id| world.units().get(id)?.rts.mTile);
         let tile = super::rec::tile_handle_in(world, position);
         if tile != self.old_tile {
-            if let Some((point, _)) =
-                super::waypoints::list_in(world, UnitHandle::opt_u64(unit)).and_then(|path| path.path_start())
-            {
+            if let Some((point, _)) = super::waypoints::list_in(world, unit).and_then(|path| path.path_start()) {
                 if follows_height(|field| Query::Class(field).get(world, unit)) {
                     let class = super::rec::unit_class_handle_in(world, unit);
                     let height = super::ucn_noted::height_at_in(world, class, UnitHandle::opt_u64(unit), point);
@@ -1074,11 +1067,7 @@ impl super::cu_records::RecordQuery for SquadronQueues {
 
     fn resolve(self, world: &crate::World, unit: Option<UnitHandle>) -> Self::Value {
         let power = crate::tech_consts::EECivPowerID::kCivPowerParatroopers as i32;
-        let extra = super::player_civ::has_power_in(
-            world,
-            super::player_units::Roster::OwnerOf(UnitHandle::opt_u64(unit)),
-            power,
-        );
+        let extra = super::player_civ::has_power_in(world, super::player_units::Roster::OwnerOf(unit), power);
         1..=3 + i64::from(extra)
     }
 
@@ -1268,7 +1257,7 @@ pub(crate) fn go_fanatic(
 /// `CanDelete()`: whether the unit may be deleted (a built unit of the citizen tech's types not with one capitol).
 pub fn can_delete(world: &crate::World, unit: Option<UnitHandle>) -> bool {
     Query::Deletable.get(world, unit) != 0
-        && !(super::tech_cases::citizen_tech_has_type(world, UnitHandle::opt_u64(unit))
+        && !(unit.is_some_and(|unit| super::tech_cases::citizen_tech_has_type(world, unit))
             && Query::Built.get(world, unit) != 0
             && Query::Capitols.get(world, unit) == 1)
 }
@@ -2342,11 +2331,13 @@ pub(crate) fn return_to_base<H: CuHost + ?Sized>(
 pub fn set_patrol_group<H: CuHost + ?Sized>(
     h: &mut H,
     unit: Option<UnitHandle>,
-    group: u64,
+    group: Option<crate::ids::PatrolGroupId>,
     sim_world: &mut crate::World,
 ) {
     #[cfg(not(test))]
-    super::patrol_group::relink_point(h.world_owner(), UnitHandle::opt_u64(unit), group, sim_world);
+    if let Some(unit) = unit {
+        super::patrol_group::relink_point(h.world_owner(), unit, group, sim_world);
+    }
     #[cfg(test)]
     {
         let old = h.read_record(unit, Query::PatrolGroup, sim_world) as u64;
