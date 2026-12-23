@@ -82,7 +82,7 @@ pub(crate) fn capture_sweep(shared: &ee_sim::world::game_hooks::SharedWorld, sim
     {
         let world = &*sim_world;
         for handle in roster {
-            if handle == 0 {
+            if handle.is_none() {
                 r.u32(0);
                 continue;
             }

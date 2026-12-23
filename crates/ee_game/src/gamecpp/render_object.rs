@@ -49,7 +49,7 @@ fn pointer_position() -> Ge2DPoint {
 }
 
 /// A player's colour (`mColor`).
-fn player_color(player: P, sim_world: &ee_sim::World) -> [f32; 3] {
+fn player_color(player: Option<PlayerHandle>, sim_world: &ee_sim::World) -> [f32; 3] {
     super::pcolor(player, sim_world)
 }
 
@@ -1115,7 +1115,7 @@ fn fill_ghost_records(
         let upgrade = obj.upgrade as P;
         let source = sim_world.upgrade(upgrade as u64).expect("ghost stats").links.mModel;
         record.unit.head.source = source;
-        let player_color = player_color(g.mPlayer.raw(), sim_world);
+        let player_color = player_color(Some(g.mPlayer), sim_world);
         let mut t = obj.transformation;
         t.m[2][3] += 0.001;
         let unit_type = sim_world.unit_classes().by_handle(class).expect("ghost class").fields.mUnitType as i32 as i64;
@@ -1248,7 +1248,7 @@ fn drawn_unit(
     part: Part,
     tile: P,
     drawn: &mut BTreeSet<P>,
-    player: P,
+    player: Option<PlayerHandle>,
     camera_yaw: f32,
     sim_world: &ee_sim::World,
 ) -> Option<DrawnUnit> {
@@ -1259,7 +1259,7 @@ fn drawn_unit(
         |w, anchor| {
             let u = part.resolve(w, anchor)?;
             let t = ee_sim::world::TileView::from_world_handle(w, tile as u64).expect("a tile");
-            let p = ee_sim::world::PlayerView::from_world_handle(w, player as u64).expect("a player");
+            let p = ee_sim::world::PlayerView::from_world_handle(w, player).expect("a player");
             let facts = ee_render::gfx::fill::unit_drawn_facts(w, u, t, p, free_camera, units, objects);
             let complex = ee_sim::ids::UnitHandle::opt_raw(u.complex_key_in(w));
             let physical = u.unit_fields().mComplexUnit.and_then(|id| w.units().get(id)).map(|c| {
@@ -1441,7 +1441,12 @@ fn draw_ground_circle(
 /// FNV-1a over the current player and its viewed units, every tile of the visible rows (its sight and remembered
 /// units) and every unit on them (its id, hit points, resource, and a complex unit's location, frame, animation,
 /// command, build state and selection).
-pub(super) fn world_key(owner: &crate::sim_world::WorldCell, world: &ee_sim::World, player: u64, group: u64) -> u64 {
+pub(super) fn world_key(
+    owner: &crate::sim_world::WorldCell,
+    world: &ee_sim::World,
+    player: Option<PlayerHandle>,
+    group: u64,
+) -> u64 {
     let mut key = Fnv::new();
     let player = world.player_by_handle(player).expect("published RFIL player");
     let selected = world.groups().get_raw(group).map_or(&[][..], |g| g.units.as_slice());

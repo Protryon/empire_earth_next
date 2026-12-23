@@ -340,7 +340,7 @@ pub(crate) enum UnitKey {
     Id(ee_sim::ids::UnitId),
     Handle(P),
     Active(u32),
-    PlayerBucket { player: P, id: u32 },
+    PlayerBucket { player: Option<PlayerHandle>, id: u32 },
 }
 
 impl UnitKey {
@@ -356,7 +356,7 @@ impl UnitKey {
         if slot >= roster.mNumPlayers {
             return None;
         }
-        Some(Self::PlayerBucket { player: *roster.mPlayers.get(slot as usize)? as P, id })
+        Some(Self::PlayerBucket { player: PlayerHandle::from_raw(*roster.mPlayers.get(slot as usize)?), id })
     }
 
     pub(crate) fn resolve(self, world: &ee_sim::World) -> Option<&Unit> {
@@ -365,9 +365,7 @@ impl UnitKey {
             Self::Id(id) => world.units().get(id),
             Self::Handle(handle) => world.units().get_by_handle(handle as u64),
             Self::Active(id) => ee_sim::units::ffi::resolve_unit_in(world, id),
-            Self::PlayerBucket { player, id } => {
-                ee_sim::units::player_units::player_unit_in(world, ee_sim::ids::PlayerHandle::from_raw(player)?, id)
-            }
+            Self::PlayerBucket { player, id } => ee_sim::units::player_units::player_unit_in(world, player?, id),
         }
     }
 }
@@ -666,7 +664,7 @@ mod tests {
     fn players_are_borrowed_from_the_world_one_writer_at_a_time() {
         let cell = crate::sim_world::WorldCell::isolated();
         let caller = std::panic::Location::caller();
-        let pl = cell.update(caller, |w| w.register_unplaced_player(Box::new(Player::new()))).raw();
+        let pl = cell.update(caller, |w| w.register_unplaced_player(Box::new(Player::new())));
         cell.update(caller, |sim_world| {
             with_player_mut(
                 pl,
@@ -683,7 +681,7 @@ mod tests {
             assert_eq!(player_rts(pl, sim_world).mPlayerID, 3);
             // no player: None, not a dangling record
             assert_eq!(try_with_player(None, |p| p.rts.mPlayerID, sim_world), None);
-            assert_eq!(try_with_player_mut(pl + 8, |p| p.rts.mPlayerID, sim_world), None);
+            assert_eq!(try_with_player_mut(PlayerHandle::fixture(pl.raw() + 8), |p| p.rts.mPlayerID, sim_world), None);
             // a second borrow nested inside a writer (e.g. a callback) panics instead of aliasing the `&mut Player`
         });
         let nested = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -964,7 +962,7 @@ pub mod dop {
     #[derive(Default)]
     pub struct Image {
         pub object: DoppelgangerObj,
-        pub owner: P,
+        pub owner: Option<PlayerHandle>,
         pub class: Option<ImageClass>,
         pub live_foundation: bool,
         pub model: ee_sim::world::unit_class_fields::GraphicObjectHandle,
@@ -984,7 +982,7 @@ pub mod dop {
     pub fn image(world: &ee_sim::World, id: DoppelgangerId) -> Image {
         let Some(&object) = world.doppelganger(id) else { return Image::default() };
         let unit = world.units().get_by_handle(object.base.mUnit.live());
-        let owner = unit.and_then(|u| u.rts.mPlayer).map_or(0, |id| world.player_handle(id));
+        let owner = unit.and_then(|u| u.rts.mPlayer).and_then(|id| world.player_key(id));
         let class = unit.and_then(|u| world.class(u.unit.mUnitClass?));
         let live_foundation = unit.is_some_and(|u| {
             u.rts.mTileNode.is_some()
@@ -999,7 +997,7 @@ pub mod dop {
             .map_or_else(|| upgrade.map_or(Default::default(), |up| up.links.mModel), |cx| cx.mModel);
         Image {
             object,
-            owner: owner as P,
+            owner,
             class: class.map(|c| {
                 let f = &c.fields;
                 ImageClass {

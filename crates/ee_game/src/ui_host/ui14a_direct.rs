@@ -782,7 +782,7 @@ fn class_read<R>(
 ) -> R {
     r::try_with_unit_class_in(unit, |class| read(&class.fields), sim_world).expect("live unit class")
 }
-fn upgrade_owner(unit: UnitHandle, sim_world: &ee_sim::World) -> (usize, u32) {
+fn upgrade_owner(unit: UnitHandle, sim_world: &ee_sim::World) -> (Option<PlayerHandle>, u32) {
     (r::unit_player(unit, sim_world), class_read(unit, |class| class.mUnitType, sim_world))
 }
 pub(crate) fn can_buy_improvement(

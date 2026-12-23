@@ -889,7 +889,7 @@ pub(crate) fn cur_seen(ctx: &CursorRead, sim_world: &ee_sim::World) -> bool {
         ee_sim::combat::cg_query::is_seen_by_for(
             owner,
             ee_sim::ids::UnitHandle::from_u64(ctx.target_handle(sim_world) as u64),
-            ee_sim::ids::PlayerHandle::from_u64(ctx.player_handle(sim_world)),
+            ctx.player_key(sim_world),
             true,
             sim_world,
         )
@@ -1127,7 +1127,7 @@ pub(crate) fn mf_population_limit(_rec: &FormCallHead, sim_world: &mut ee_sim::W
         let player = ee_sim::world::WorldView::from_world(world)
             .and_then(|view| view.current_player())
             .expect("live current player")
-            .handle();
+            .key();
         i64::from(ee_sim::cp::player_game::production_limit(world, player))
     }
 }

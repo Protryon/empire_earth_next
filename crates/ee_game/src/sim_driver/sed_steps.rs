@@ -301,7 +301,7 @@ pub fn unit_ref(owner: &'static crate::sim_world::WorldCell, word: &str, sim_wor
     for u in gc::map::tile_units(tile, sim_world) {
         if u != 0 {
             let p = h(owner, O::NodeUnitPlayer, u, &[], sim_world) as usize;
-            if p != 0 && gc::player_id(p, sim_world) != 0 {
+            if p != 0 && gc::player_id(ee_sim::ids::PlayerHandle::from_raw(p), sim_world) != 0 {
                 id = gc::unit_id(u, sim_world) as u32;
             }
         }

@@ -114,7 +114,7 @@ impl MsgHost for Network<'_> {
         msg_body(self.owner, body, message as P, self.shared, sim_world);
     }
     fn player_command(&mut self, player: Option<PlayerHandle>, command: PlayerCommand, sim_world: &mut ee_sim::World) {
-        msg_player_act(self.owner, command, PlayerHandle::opt_raw(player), sim_world);
+        msg_player_act(self.owner, command, player, sim_world);
     }
     fn world_command(&mut self, message: u64, command: WorldCommand, sim_world: &mut ee_sim::World) {
         msg_world_act(message as P, command, self.shared, self.owner, sim_world);
@@ -209,7 +209,7 @@ impl Network<'_> {
                     Some(PlayerStep::Stance(order)) => {
                         let sender = order.sender;
                         order.finish(self.owner, super::minimap::ee_gamecpp_minimap_redraw, sim_world);
-                        announce_stance(sender.raw(), message as P, sim_world);
+                        announce_stance(Some(sender), message as P, sim_world);
                     }
                     Some(PlayerStep::Epoch(epoch)) => epoch.finish(self.owner, sim_world),
                     None => {}

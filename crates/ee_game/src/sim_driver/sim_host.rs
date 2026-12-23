@@ -245,7 +245,7 @@ pub fn prepare_local_ai(
         let view = header.of(world);
         let opponent = (1..view.num_players() as usize)
             .filter(|&i| i != id.index())
-            .find_map(|i| view.player_handle(i))
+            .find_map(|i| view.player_key(i))
             .and_then(|handle| world.player_by_handle_mut(handle))
             .and_then(|p| p.computer_mut())
             .ok_or("missing computer opponent")?;
@@ -260,7 +260,11 @@ pub fn prepare_local_ai(
 /// The save restores the controllers and their purchases. The simulator's
 /// victory policy lives outside the archive. With an AI in the local seat,
 /// both the no-human shortcut and the idle-human protection must stay off.
-pub(super) fn restore_local_seat(local: u64, options: &mut super::options::Options, world: &mut ee_sim::World) {
+pub(super) fn restore_local_seat(
+    local: Option<ee_sim::ids::PlayerHandle>,
+    options: &mut super::options::Options,
+    world: &mut ee_sim::World,
+) {
     if world.player_by_handle(local).is_some_and(|p| p.is_computer()) {
         options.no_human_defeat = false;
         options.human_out = false;
@@ -283,7 +287,7 @@ pub fn prepare_human(
 ) {
     let Some(human) = header.of(sim_world).current_player_handle().map(|handle| handle as usize) else { return };
     let prepared = (|world: &mut ee_sim::World| {
-        let Some(player) = world.player_by_handle_mut(human as u64) else { return false };
+        let Some(player) = world.player_by_handle_mut(ee_sim::ids::PlayerHandle::from_raw(human)) else { return false };
         player.saved.mCivilizationChosen = true;
         player.saved.mCivilizationLocked = true;
         true
@@ -539,9 +543,9 @@ fn combat_capture_sweep(
 }
 
 /// The list search keeps missiles and torpedoes but excludes priests.
-fn armed_units(player: usize, sim_world: &mut ee_sim::World) -> Vec<usize> {
+fn armed_units(player: Option<ee_sim::ids::PlayerHandle>, sim_world: &mut ee_sim::World) -> Vec<usize> {
     let mut all = Vec::new();
-    let mut u = if player != 0 {
+    let mut u = if player.is_some() {
         crate::gamecpp::records::with_player(
             player,
             |p| ee_sim::ids::UnitHandle::opt_raw(p.objects.mFirstUnit),
@@ -1042,7 +1046,7 @@ mod tests {
         let mut player = ee_sim::world::Player::new();
         player.kind.mKind = Human;
         world.set_player(id, Box::new(player));
-        let local = world.player_handle(id);
+        let local = world.player_key(id);
         world.defeat_guard.configure(true);
         restore_local_seat(local, &mut options, &mut world);
         assert!(options.no_human_defeat && options.human_out);
@@ -1052,7 +1056,7 @@ mod tests {
         let mut computer = ee_sim::world::Player::new_computer();
         computer.kind.mKind = Computer;
         world.set_player(id, Box::new(computer));
-        restore_local_seat(world.player_handle(id), &mut options, &mut world);
+        restore_local_seat(world.player_key(id), &mut options, &mut world);
         assert!(!options.no_human_defeat && !options.human_out);
         assert!(world.defeat_guard.computer_match);
         assert!(!world.defeat_guard.prevent_local_defeat());

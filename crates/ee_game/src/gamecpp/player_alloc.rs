@@ -3,16 +3,21 @@
 //! before shutting down the alerts and freeing the civilization.
 
 use super::P;
+use ee_sim::ids::PlayerHandle;
 
 pub use ee_sim::units::player_body::NewKind;
 
 use ee_sim::units::player_body::game::{Construction, PlayerRetirement};
 use std::ops::ControlFlow::{Break, Continue};
 
-fn construct(owner: &crate::sim_world::WorldCell, mut step: Construction, sim_world: &mut ee_sim::World) -> P {
+fn construct(
+    owner: &crate::sim_world::WorldCell,
+    mut step: Construction,
+    sim_world: &mut ee_sim::World,
+) -> PlayerHandle {
     loop {
         step = match step.advance(sim_world) {
-            Break(player) => return player.report().raw(),
+            Break(player) => return player.report(),
             Continue(pause) => pause.resume(owner, sim_world),
         };
     }
@@ -41,7 +46,7 @@ pub(crate) fn reset_scripts(
 
 #[cfg(not(test))]
 mod game {
-    use super::{NewKind, P};
+    use super::{NewKind, PlayerHandle, P};
     use ee_sim::world::player::Player;
 
     /// A new player: `name` (a `UWideString*`, 0 for the unnamed constructor) and `id`.
@@ -51,7 +56,7 @@ mod game {
         name: P,
         id: u32,
         sim_world: &mut ee_sim::World,
-    ) -> P {
+    ) -> PlayerHandle {
         let mut player = Box::new(Player::new());
         // RTSPlayer::Reset starts with empty lists, zero counters and no lobby slot.
         player.rts.mSlot = 0xff;
@@ -72,8 +77,7 @@ mod game {
 
     /// `EEPlayer::Delete`: tears down computer-player state (if any), runs the destructor body, detaches from
     /// `World`, releases owned member resources and drops the `Box<Player>`.
-    pub fn delete(owner: &crate::sim_world::WorldCell, p: P, sim_world: &mut ee_sim::World) {
-        let Some(player) = ee_sim::ids::PlayerHandle::from_raw(p) else { return };
+    pub fn delete(owner: &crate::sim_world::WorldCell, player: PlayerHandle, sim_world: &mut ee_sim::World) {
         let Some(mut pl) = super::retire(owner, super::PlayerRetirement::destroy(player), sim_world) else {
             return;
         };
@@ -86,11 +90,17 @@ pub use game::{delete, new};
 
 /// The tests run no C++: a call is a bug of the test.
 #[cfg(test)]
-pub fn new(_: &crate::sim_world::WorldCell, kind: NewKind, _: P, _: u32, _sim_world: &mut ee_sim::World) -> P {
+pub fn new(
+    _: &crate::sim_world::WorldCell,
+    kind: NewKind,
+    _: P,
+    _: u32,
+    _sim_world: &mut ee_sim::World,
+) -> PlayerHandle {
     panic!("no players in the tests ({kind:?})")
 }
 #[cfg(test)]
-pub fn delete(_: &crate::sim_world::WorldCell, _: P, _sim_world: &mut ee_sim::World) {
+pub fn delete(_: &crate::sim_world::WorldCell, _: PlayerHandle, _sim_world: &mut ee_sim::World) {
     panic!("no players in the tests")
 }
 

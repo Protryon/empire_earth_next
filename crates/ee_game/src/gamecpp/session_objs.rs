@@ -1187,7 +1187,7 @@ mod tests {
             let player = world.register_unplaced_player(player);
             owner.edit_roster(
                 |roster| {
-                    roster.set_player(1, player.raw());
+                    roster.set_player(1, Some(player));
                     roster.set_count(2);
                 },
                 world,

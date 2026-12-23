@@ -1459,9 +1459,10 @@ impl Driver {
         let start_ms = if loaded {
             if !options.load_save.is_empty() {
                 if let Some(local) = session_cell.inspect(std::panic::Location::caller(), |world| {
-                    scope.view_in(world).and_then(|v| v.current_player_handle())
+                    scope.view_in(world).and_then(|v| v.current_player_key())
                 }) {
-                    session_cell.command(|world| super::sim_host::restore_local_seat(local, &mut self.opt(), world));
+                    session_cell
+                        .command(|world| super::sim_host::restore_local_seat(Some(local), &mut self.opt(), world));
                 }
             }
             let p = self.game.physics_seen(session_cell);
@@ -1845,7 +1846,7 @@ fn sample_player(
     );
     // Pricing calls into the technology tree, after releasing the arena.
     for (u, technology, kind) in live {
-        let value = if tree.is_some() { game.unit_value(player.handle(), technology, kind, sim_world) } else { 0 };
+        let value = if tree.is_some() { game.unit_value(Some(player.key()), technology, kind, sim_world) } else { 0 };
         count_unit(&mut p, &u, value);
     }
     p

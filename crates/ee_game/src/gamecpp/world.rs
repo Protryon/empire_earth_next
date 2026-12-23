@@ -53,7 +53,7 @@ fn set_player(
     owner: &crate::sim_world::WorldCell,
     w: P,
     index: i32,
-    player: P,
+    player: Option<PlayerHandle>,
     binding: pb::TreeBinding,
     sim_world: &mut ee_sim::World,
 ) -> Option<ee_sim::ids::TechTreeId> {
@@ -67,7 +67,7 @@ fn set_player(
         match binding {
             pb::TreeBinding::Keep => None,
             pb::TreeBinding::Bind => {
-                let change = pb::InstallPlayer { slot: None, handle: PlayerHandle::from_u64(player as u64), binding };
+                let change = pb::InstallPlayer { slot: None, handle: player, binding };
                 let (_, tree) = {
                     let world = &mut *sim_world;
                     change.install(world)
@@ -131,8 +131,12 @@ mod rts {
     }
 
     /// `EEPlayer::ReleasePendingUnits`.
-    pub fn release_pending(owner: &crate::sim_world::WorldCell, pl: P, sim_world: &mut ee_sim::World) {
-        if let Some(player) = ee_sim::ids::PlayerHandle::from_raw(pl) {
+    pub fn release_pending(
+        owner: &crate::sim_world::WorldCell,
+        pl: Option<PlayerHandle>,
+        sim_world: &mut ee_sim::World,
+    ) {
+        if let Some(player) = pl {
             ee_sim::units::player_units::release_pending_units(owner, player, sim_world);
         }
     }
@@ -150,7 +154,7 @@ mod rts {
     pub fn set_num_players(_: &crate::sim_world::WorldCell, _: P, _: u32, _sim_world: &mut ee_sim::World) {
         panic!("no host in the tests")
     }
-    pub fn release_pending(_: &crate::sim_world::WorldCell, _: P, _sim_world: &mut ee_sim::World) {
+    pub fn release_pending(_: &crate::sim_world::WorldCell, _: Option<PlayerHandle>, _sim_world: &mut ee_sim::World) {
         panic!("no host in the tests")
     }
 }
@@ -169,7 +173,11 @@ fn drop_queued(owner: &dyn ee_sim::world::game_hooks::GameWorld, sim_world: &mut
 }
 
 /// Give the player's units their models.
-fn install_unit_models(owner: &crate::sim_world::WorldCell, player: P, sim_world: &mut ee_sim::World) {
+fn install_unit_models(
+    owner: &crate::sim_world::WorldCell,
+    player: Option<PlayerHandle>,
+    sim_world: &mut ee_sim::World,
+) {
     let mut unit = super::records::with_player(player, |p| UnitHandle::opt_raw(p.objects.mFirstUnit), sim_world);
     while let Some(handle) = UnitHandle::from_raw(unit) {
         ee_sim::units::unit_calls::game::restore_model(owner, handle, sim_world);
@@ -222,12 +230,12 @@ pub fn init(sim_world: &mut ee_sim::World) {
 #[cfg_attr(all(windows, target_arch = "x86_64"), export_name = "?SetGameResult@EEPlayer@@QEAAXJ@Z")]
 #[inline(never)]
 pub fn set_player_game_result(
-    player: P,
+    player: Option<PlayerHandle>,
     state: i32,
     sim_world: &mut ee_sim::World,
     world_cell: &crate::sim_world::WorldCell,
 ) {
-    let Some(player) = PlayerHandle::from_raw(player) else { return };
+    let Some(player) = player else { return };
     finish_result(world_cell, ee_sim::units::game_over::SeatResult::set(player, state), sim_world);
 }
 
@@ -388,7 +396,7 @@ fn world_replace_player(
     let old = player(index, sim_world);
     ee_sim::units::placement::flush_in(owner, sim_world);
     let new = super::player_alloc::new(owner, super::player_alloc::NewKind::Human, 0, 0, sim_world);
-    let [replaced, replacement] = [old, new].map(|player| PlayerHandle::from_raw(player).expect("replaced player"));
+    let (replaced, replacement) = (old.expect("replaced player"), new);
     super::player_archive::save_base(
         owner,
         replaced,
@@ -416,17 +424,17 @@ fn world_replace_player(
     drop_queued(owner, sim_world);
     let players: Vec<_> = (0..num_players(sim_world)).filter_map(|i| player(i, sim_world)).collect();
     ee_sim::units::player_lists::transfer_allies(sim_world, &players, replaced, replacement);
-    let tech = set_player(owner, w, index as i32, new, pb::TreeBinding::Bind, sim_world);
+    let tech = set_player(owner, w, index as i32, Some(new), pb::TreeBinding::Bind, sim_world);
     let tree = ee_sim::tech::nodes::BoundTree::live(&owner.shared(), tech.expect("replacement technology tree"));
     let mut pending = ee_sim::units::player_units::PlayerStartup::new(replacement, tree, None);
     ({
         let world = &mut *sim_world;
         pending.resume_in(world, map, false)
     });
-    rts_release_pending(owner, new, sim_world);
+    rts_release_pending(owner, Some(new), sim_world);
     #[cfg(not(test))]
     pending.apply_saved(owner, sim_world.world_record.mLoadingSavedGame, sim_world);
-    install_unit_models(owner, new, sim_world);
+    install_unit_models(owner, Some(new), sim_world);
     repair_loaded_player(owner, replacement, &mut pb::RosterRepair::individual((major, minor)), sim_world);
 }
 
@@ -556,10 +564,10 @@ pub(crate) fn publish_departure(
     sim_world: &mut ee_sim::World,
 ) {
     mark_options_out(id, sim_world);
-    notify_departure(owner, player.raw(), sim_world);
+    notify_departure(owner, Some(player), sim_world);
 }
 
-fn notify_departure(owner: &crate::sim_world::WorldCell, pl: P, sim_world: &mut ee_sim::World) {
+fn notify_departure(owner: &crate::sim_world::WorldCell, pl: Option<PlayerHandle>, sim_world: &mut ee_sim::World) {
     direct::end_cinematic(owner, sim_world);
     if pl == player(current(sim_world) as u32, sim_world) {
         local_player_out(sim_world);
@@ -604,10 +612,8 @@ fn world_add_computers(owner: &crate::sim_world::WorldCell, w: P, sim_world: &mu
             used[c] = true;
             break;
         }
-        if let Some(player) = PlayerHandle::from_raw(pl) {
-            ee_sim::units::player_rest::set_all_resources(sim_world, player, 999999);
-        }
-        set_player(owner, w, i as i32, pl, pb::TreeBinding::Keep, sim_world);
+        ee_sim::units::player_rest::set_all_resources(sim_world, pl, 999999);
+        set_player(owner, w, i as i32, Some(pl), pb::TreeBinding::Keep, sim_world);
         i += 1;
     }
     super::str_free(name);
@@ -1016,7 +1022,7 @@ fn world_create_players(owner: &crate::sim_world::WorldCell, w: P, sim_world: &m
     let mut i: i64 = 0;
     while (i as usize) < sim_world.staged_game.players.len() {
         let pl = super::state::player(i as usize, sim_world);
-        let player = PlayerHandle::from_raw(pl).expect("loaded player");
+        let player = pl.expect("loaded player");
         let tree = set_player(owner, w, i as i32, pl, pb::TreeBinding::Bind, sim_world);
         let tree = ee_sim::tech::nodes::BoundTree::live(&owner.shared(), tree.expect("installed technology tree"));
         let epochs = {
@@ -1059,11 +1065,11 @@ fn world_create_players(owner: &crate::sim_world::WorldCell, w: P, sim_world: &m
             && (super::records::player_rts(pl, sim_world).mPlayerID as i64)
                 < map_players(sim_world.staged_game.fields.mMap as P, sim_world)
         {
-            ee_sim::units::tile_sight_host::fog_seen_in(owner, PlayerHandle::from_raw(pl), sim_world);
+            ee_sim::units::tile_sight_host::fog_seen_in(owner, pl, sim_world);
         }
         #[cfg(not(test))]
         startup.apply_saved(owner, sim_world.world_record.mLoadingSavedGame, sim_world);
-        ee_sim::units::uu_body::initialize_hit_points(owner, PlayerHandle::from_u64(pl as u64), sim_world);
+        ee_sim::units::uu_body::initialize_hit_points(owner, pl, sim_world);
         install_unit_models(owner, pl, sim_world);
         i += 1;
     }
@@ -1101,7 +1107,7 @@ fn world_create_players(owner: &crate::sim_world::WorldCell, w: P, sim_world: &m
     }
     for player in std::mem::take(&mut sim_world.staged_game.closed) {
         repair_loaded_player(owner, player, &mut pb::RosterRepair::individual(version), sim_world);
-        super::player_alloc::delete(owner, player.raw(), sim_world);
+        super::player_alloc::delete(owner, player, sim_world);
     }
     sim_world.announce(ee_data::mod_events::SimEvent::PlayersCreated, &[]);
 }
@@ -1412,8 +1418,8 @@ mod tests {
             }
             world.player_mut(seat).unwrap().objects.mFirstUnit = UnitHandle::from_u64(units[0].1);
 
-            let start = world.player_handle(seat);
-            install_unit_models(owner, start as P, world);
+            let start = world.player_key(seat);
+            install_unit_models(owner, start, world);
             let shown = units.map(|(id, _)| world.units().get(id).unwrap().physical_model.model);
             assert_eq!(shown, [capitol, foundation, capitol]);
         });

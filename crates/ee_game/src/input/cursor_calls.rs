@@ -111,9 +111,9 @@ impl<C: Cpp + ?Sized> CursorHost for LiveCursor<'_, '_, C> {
         self.calls.cur_t_targetable(self.read, world)
     }
     fn target_owner(&mut self, world: &World) -> TargetOwner {
-        let player = self.read.player_handle(world);
+        let player = self.read.player_key(world);
         let owner = self.target(world).and_then(|u| u.player());
-        if owner.as_ref().map_or(0, |p| p.handle()) == player {
+        if owner.as_ref().map(|p| p.key()) == player {
             return TargetOwner::LocalPlayer;
         }
         let id = owner.map_or(0, |p| p.id()) as usize;

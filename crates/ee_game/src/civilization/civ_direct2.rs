@@ -200,7 +200,7 @@ pub(crate) fn cbh_civ_name(civ: CivSource, o: EeScreensShimOut, sim_world: &ee_s
 /// `gWorld.mPlayers[player]->mCivilizationFile + ".civ" == file`.
 pub(crate) fn cbh_player_civ_file_is(player: u32, file: EeScreensShimText, sim_world: &ee_sim::World) -> bool {
     let published = crate::gamecpp::records::PublishedWorld::from_world(sim_world);
-    let handle = ee_sim::ids::PlayerHandle::from_u64(published.at(player as i64));
+    let handle = published.at(player as i64);
     let Some(mut name) =
         ee_sim::units::player::with_player_in(sim_world, handle, |p| p.names.mCivilizationFile.bytes_vec())
     else {

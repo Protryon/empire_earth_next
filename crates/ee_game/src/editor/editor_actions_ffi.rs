@@ -46,7 +46,7 @@ fn remove(owner: &WorldCell, id: UnitId, world: &mut World) {
     }
     kill(owner, unit, world);
     let player = crate::gamecpp::records::unit_player_in(unit as usize, world);
-    let player = ee_sim::ids::PlayerHandle::from_u64(player);
+    let player = player;
     if let Some(unit) = ee_sim::ids::UnitHandle::from_u64(unit) {
         player_units::kill_unit(owner, player, unit, false, world);
     }
@@ -99,14 +99,7 @@ impl SeaHost for Host<'_> {
     }
     fn plant(&mut self, class: ClassId, tile: [i32; 2], world: &mut World) {
         let player = player_at(world, 0);
-        if ee_sim::units::uu_ffi::can_build_at(
-            self.owner(),
-            ee_sim::ids::PlayerHandle::from_u64(player),
-            class.raw().into(),
-            tile,
-            false,
-            world,
-        ) {
+        if ee_sim::units::uu_ffi::can_build_at(self.owner(), player, class.raw().into(), tile, false, world) {
             let player = crate::gamecpp::player_id(player, world) as i32;
             let class = world.unit_classes().handle_at(class.index());
             ee_sim::units::uck_dispatch::game::create_unit(self.owner(), class, None, tile, player, false, world);

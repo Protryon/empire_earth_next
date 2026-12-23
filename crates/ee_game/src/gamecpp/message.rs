@@ -395,7 +395,7 @@ pub(super) fn apply_selection(
             ({
                 let world = &mut *sim_world;
                 ee_sim::units::upgrade_media::GroupCue::SavedSelection(ee_sim::ids::UnitHandle::from_u64(unit as u64))
-                    .queue_in(world, ee_sim::ids::PlayerHandle::from_u64(pl))
+                    .queue_in(world, pl)
             });
         }
     }
@@ -410,7 +410,7 @@ fn send_flare(owner: &crate::sim_world::WorldCell, m: P, sim_world: &mut ee_sim:
 
 /// Read the displayed stance after redraw and team reconciliation, since
 /// a synchronous handler can edit the original record.
-pub(super) fn announce_stance(pl: P, m: P, sim_world: &ee_sim::World) {
+pub(super) fn announce_stance(pl: Option<PlayerHandle>, m: P, sim_world: &ee_sim::World) {
     let ally = new_str();
     let enemy = new_str();
     let is_now = new_str();
@@ -497,7 +497,7 @@ fn computer_ai(owner: &crate::sim_world::WorldCell, m: P, sim_world: &mut ee_sim
         res(&s, id);
         wstr::bytes(s.0)
     };
-    let civilization = crate::civilization::profile::Text::Civilization.read(player.raw_u64(), sim_world);
+    let civilization = crate::civilization::profile::Text::Civilization.read(player, sim_world);
     let player_name =
         if civilization.is_empty() { crate::gamecpp::player_name(Some(player), sim_world) } else { civilization };
     let difficulty_name = string(i64::from(difficulty_id));
@@ -743,7 +743,7 @@ pub fn msg_world_act(
             }
             let mut line = wstr::bytes(kind.0);
             line.extend_from_slice(&super::mrecord::string(m));
-            wstr::add_chat_player_line(sender.raw(), &line, sim_world);
+            wstr::add_chat_player_line(Some(sender), &line, sim_world);
             let sound = if sender != local {
                 crate::gamecpp::gameops_direct::sound_object_get(SOUND_INCOMING_CHAT as u32)
             } else {
@@ -780,7 +780,7 @@ pub fn msg_world_act(
                 wstr::append(text.0, &wstr::bytes(name.0));
                 wstr::append(text.0, b" ");
             }
-            wstr::add_chat_player_line(PlayerHandle::opt_raw(from), &wstr::bytes(text.0), sim_world);
+            wstr::add_chat_player_line(from, &wstr::bytes(text.0), sim_world);
         }
         WorldCommand::ResignText { player } => {
             // "<name> has resigned" for the others
@@ -814,7 +814,7 @@ pub fn msg_sound(cue: MessageSound) {
 pub fn msg_player_act(
     owner: &dyn ee_sim::world::game_hooks::GameWorld,
     command: PlayerCommand,
-    pl: P,
+    pl: Option<PlayerHandle>,
     sim_world: &mut ee_sim::World,
 ) {
     match command {
@@ -834,7 +834,7 @@ pub fn msg_player_act(
             }
         }
         PlayerCommand::Acknowledge { unit } => {
-            if let Some((player, unit)) = ee_sim::ids::PlayerHandle::from_raw(pl).zip(unit) {
+            if let Some((player, unit)) = pl.zip(unit) {
                 selection::play_acknowledgement(&mut gh::GameGroups::for_owner(owner), player, unit, sim_world);
             }
         }

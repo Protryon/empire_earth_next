@@ -642,8 +642,8 @@ impl game_actions_host::Promotion for Promoted<'_> {
             let player = self.world.world_record.mCurrentPlayer as u8;
             server.set_send_to_slot_for_player(player, NESlot::kSlotServer as u8).ok();
         }
-        if let Some(player) = current_player(self.world).map(|player| player.handle()) {
-            records::with_player_mut(player as usize, |p| p.rts.mSlot = NESlot::kSlotServer as u8, self.world);
+        if let Some(player) = current_player(self.world).map(|player| player.key()) {
+            records::with_player_mut(player, |p| p.rts.mSlot = NESlot::kSlotServer as u8, self.world);
         }
         session_objs::with_current_server(|server| {
             server.mFastSelectionID = state.selection;
@@ -782,9 +782,9 @@ impl SessionHost for CommandContext<'_> {
         session_objs::ee_gamecpp_client_reset_fast();
     }
     fn set_player_slot(&mut self, index: usize, slot: NESlot, world: &mut World) {
-        let player = WorldView::from_world(world).and_then(|world| world.player(index)).map(|player| player.handle());
+        let player = WorldView::from_world(world).and_then(|world| world.player(index)).map(|player| player.key());
         if let Some(player) = player {
-            records::with_player_mut(player as usize, |player| player.rts.mSlot = slot as u8, world);
+            records::with_player_mut(player, |player| player.rts.mSlot = slot as u8, world);
         }
     }
     fn player_name(&mut self, index: usize, world: &World) -> Vec<u8> {
@@ -911,7 +911,7 @@ impl EditorHost for CommandContext<'_> {
     fn improve(&mut self, unit: UnitHandle, improvement: i32, lower: bool, world: &mut World) {
         use crate::editor::editor_unit_ffi::{send_unit_event, UnitEvent};
         let (player, unit_type) = records::owner_and_type(unit.raw(), world).expect("live unit class");
-        if let Some(refs) = ee_sim::units::player::refs_of(self.action_owner(), PlayerHandle::from_u64(player)) {
+        if let Some(refs) = ee_sim::units::player::refs_of(self.action_owner(), player) {
             refs.apply_improvement(unit_type as i32, improvement, lower, world);
         }
         let tab = editor_form_ffi::current_tab(EditorPage::Units);

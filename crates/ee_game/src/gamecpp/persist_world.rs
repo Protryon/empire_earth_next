@@ -695,8 +695,8 @@ fn gather_ghosts(
 }
 
 /// The ids of a player's tech tree nodes (`GetNodeIDs`), with the tree (0 for none).
-fn tree_ids(pl: P, sim_world: &ee_sim::World) -> (P, Vec<i32>) {
-    let tree = if pl != 0 { crate::tech_tree::objects::player_tree(pl, sim_world) } else { 0 };
+fn tree_ids(pl: Option<ee_sim::ids::PlayerHandle>, sim_world: &ee_sim::World) -> (P, Vec<i32>) {
+    let tree = if pl.is_some() { crate::tech_tree::objects::player_tree(pl, sim_world) } else { 0 };
     let ids = if tree != 0 { crate::tech_tree::host::node_ids(tree, sim_world) } else { Vec::new() };
     (tree, ids)
 }

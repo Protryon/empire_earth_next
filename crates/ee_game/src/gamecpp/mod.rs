@@ -212,7 +212,7 @@ use ee_base::math::types::{Ge3DPoint, GeTransformation};
 pub type P = usize;
 
 /// Player `pl`'s `mColor` (red, green, blue; its `EeUnitsPlayerObjects` record).
-pub fn pcolor(pl: P, sim_world: &ee_sim::World) -> [f32; 3] {
+pub fn pcolor(pl: Option<ee_sim::ids::PlayerHandle>, sim_world: &ee_sim::World) -> [f32; 3] {
     let c = records::with_player(pl, |p| p.objects.mColor, sim_world);
     [c.red, c.green, c.blue]
 }
@@ -657,7 +657,7 @@ pub(crate) fn unit_id(unit: P, sim_world: &ee_sim::World) -> i64 {
 }
 
 /// `player->GetPlayerID()`.
-pub(crate) fn player_id(pl: P, sim_world: &ee_sim::World) -> i64 {
+pub(crate) fn player_id(pl: Option<ee_sim::ids::PlayerHandle>, sim_world: &ee_sim::World) -> i64 {
     i64::from(records::player_id(pl, sim_world))
 }
 

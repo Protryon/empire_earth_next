@@ -29,12 +29,12 @@ use profile::Change;
 /// file capture needs the game and can interrupt the replay.
 fn replay(
     owner: &dyn ee_sim::world::game_hooks::GameWorld,
-    player: u64,
+    player: Option<ee_sim::ids::PlayerHandle>,
     kind: ReplayKind,
     sim_world: &mut ee_sim::World,
 ) -> bool {
     use std::ops::ControlFlow::{Break, Continue};
-    let Some(player) = ee_sim::ids::PlayerHandle::from_u64(player) else { return false };
+    let Some(player) = player else { return false };
     let mut replay = Replay::new(kind, player);
     loop {
         match replay.advance(owner, sim_world) {
@@ -61,7 +61,11 @@ pub fn ee_gamecpp_civ_init(f: &mut EeGameCivFields) {
 }
 
 /// `AddPoints`: to both the available and the maximum points.
-pub fn ee_gamecpp_civ_add_points(player: u64, amount: i32, sim_world: &mut ee_sim::World) {
+pub fn ee_gamecpp_civ_add_points(
+    player: Option<ee_sim::ids::PlayerHandle>,
+    amount: i32,
+    sim_world: &mut ee_sim::World,
+) {
     Change::AddPoints(amount as u32).apply(player, sim_world);
 }
 
@@ -75,7 +79,7 @@ pub(crate) fn allow_custom(sim_world: &ee_sim::World) -> bool {
 #[cfg(not(test))]
 pub(crate) fn refresh_purchased(
     owner: &dyn ee_sim::world::game_hooks::GameWorld,
-    player: u64,
+    player: Option<ee_sim::ids::PlayerHandle>,
     sim_world: &mut ee_sim::World,
 ) {
     replay(owner, player, ReplayKind::Refresh, sim_world);
@@ -83,7 +87,7 @@ pub(crate) fn refresh_purchased(
 
 pub fn ee_gamecpp_civ_apply_level21(
     owner: &dyn ee_sim::world::game_hooks::GameWorld,
-    player: u64,
+    player: Option<ee_sim::ids::PlayerHandle>,
     sim_world: &mut ee_sim::World,
 ) {
     replay(owner, player, ReplayKind::Level21, sim_world);
@@ -91,7 +95,7 @@ pub fn ee_gamecpp_civ_apply_level21(
 
 pub(crate) fn reapply_purchased(
     owner: &dyn ee_sim::world::game_hooks::GameWorld,
-    player: u64,
+    player: Option<ee_sim::ids::PlayerHandle>,
     sim_world: &mut ee_sim::World,
 ) {
     replay(owner, player, ReplayKind::Reapply, sim_world);
@@ -99,7 +103,7 @@ pub(crate) fn reapply_purchased(
 
 pub fn ee_gamecpp_civ_apply_deferred(
     owner: &dyn ee_sim::world::game_hooks::GameWorld,
-    player: u64,
+    player: Option<ee_sim::ids::PlayerHandle>,
     sim_world: &mut ee_sim::World,
 ) -> i32 {
     if replay(owner, player, ReplayKind::Deferred, sim_world) {
@@ -126,7 +130,7 @@ pub(crate) fn wonder_countdowns(sim_world: &ee_sim::World) -> Vec<(i64, u32)> {
             .into_iter()
             .filter_map(|(_, slot, seconds)| {
                 let player = crate::gamecpp::records::player_at(sim_world, slot as usize);
-                (player != 0).then_some((player, seconds))
+                (player.is_some()).then_some((player, seconds))
             })
             .collect()
     }
@@ -180,7 +184,7 @@ mod tests {
             assert_eq!(civ.mAvailablePoints, 50);
         });
         let budget = owner.inspect(|world| UpgradeBudget::snapshot_in(world, player)).unwrap();
-        let mut player = owner.update(|world| world.take_player_by_addr(player.raw())).unwrap();
+        let mut player = owner.update(|world| world.take_player_by_addr(player)).unwrap();
         player.civilization.mAvailablePoints = 49;
         assert!(!budget.commit(&mut player.civilization, 2, 7), "stale balance");
         assert_eq!(player.civilization.mPurchasedUpgrades.as_slice(), &[1]);

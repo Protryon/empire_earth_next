@@ -526,7 +526,7 @@ pub(super) fn damaged_tick(
                 }
                 let complex = units.get(damaged.unit.mComplexUnit?)?;
                 let owner = (complex.complex.mIsCloakable && complex.complex.mIsCloaked)
-                    .then(|| complex.rts.mPlayer.map_or(0, |id| world.player_handle(id) as P));
+                    .then(|| complex.rts.mPlayer.and_then(|id| world.player_key(id)));
                 Some((model, complex.complex.mAnimation, owner))
             },
             sim_world,

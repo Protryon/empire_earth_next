@@ -166,7 +166,13 @@ pub trait Game: Send + Sync {
     fn write(&self, stream: i32, bytes: &[u8], flush: bool);
     fn tick_hook(&self);
     fn quit(&self, code: i32) -> !;
-    fn unit_value(&self, player: u64, technology: i32, unit_type: u32, sim_world: &ee_sim::World) -> i32;
+    fn unit_value(
+        &self,
+        player: Option<ee_sim::ids::PlayerHandle>,
+        technology: i32,
+        unit_type: u32,
+        sim_world: &ee_sim::World,
+    ) -> i32;
 }
 
 /// The game as a [`Game`] (each call takes the locks it needs).
@@ -389,7 +395,13 @@ impl Game for CppGame {
         crate::game_log::finish();
         super::stdio::quit(code)
     }
-    fn unit_value(&self, player: u64, technology: i32, unit_type: u32, sim_world: &ee_sim::World) -> i32 {
+    fn unit_value(
+        &self,
+        player: Option<ee_sim::ids::PlayerHandle>,
+        technology: i32,
+        unit_type: u32,
+        sim_world: &ee_sim::World,
+    ) -> i32 {
         super::sim_host::unit_value(player, technology, unit_type, sim_world)
     }
 }

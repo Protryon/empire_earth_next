@@ -96,11 +96,16 @@ pub(crate) fn load<C: Cpp + ?Sized>(
 }
 
 /// CVAF after `EEApplyCivilizationFile(name, player)`.
-pub(crate) fn apply_file(world: &ee_sim::World, name: &[u8], player: usize, result: i32) -> Vec<u8> {
+pub(crate) fn apply_file(
+    world: &ee_sim::World,
+    name: &[u8],
+    player: Option<ee_sim::ids::PlayerHandle>,
+    result: i32,
+) -> Vec<u8> {
     let mut r = Record::default();
     r.text(name);
-    let found = player != 0
-        && world.player_by_handle(player as u64).is_some_and(|p| {
+    let found = player.is_some()
+        && world.player_by_handle(player).is_some_and(|p| {
             let (fields, upgrades_purchased) = civilization_fields(Some(p));
             r.0.extend(fields);
             r.i32(result.into());

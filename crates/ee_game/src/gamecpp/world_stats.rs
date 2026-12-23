@@ -12,17 +12,11 @@ use super::{global_objects as gobj, P};
 /// and series have initial value zero.
 pub(crate) fn player_last<const N: usize>(
     _owner: &dyn ee_sim::world::game_hooks::GameWorld,
-    player: P,
+    player: Option<ee_sim::ids::PlayerHandle>,
     series: [usize; N],
     sim_world: &ee_sim::World,
 ) -> [u32; N] {
-    if player == 0 {
-        return [0; N];
-    }
-    with_player_in(sim_world, ee_sim::ids::PlayerHandle::from_u64(player as u64), |pl| {
-        series.map(|index| pl.stats_store.last(index))
-    })
-    .unwrap_or([0; N])
+    with_player_in(sim_world, player, |pl| series.map(|index| pl.stats_store.last(index))).unwrap_or([0; N])
 }
 
 /// The record's name suffix (the C++'s `sprintf(" #%ld")`; none for 0).
@@ -124,7 +118,7 @@ mod tests {
     #[test]
     fn absent_players_have_no_statistics() {
         let sim_world = &mut ee_sim::World::new();
-        assert_eq!(super::player_last(crate::sim_world::cell(), 0, [5], sim_world), [0]);
+        assert_eq!(super::player_last(crate::sim_world::cell(), None, [5], sim_world), [0]);
     }
 
     #[test]
@@ -134,7 +128,7 @@ mod tests {
         let mut player = Box::new(ee_sim::world::Player::new());
         player.stats_store.set(0x15, 9, 1, 0);
         player.stats_store.set(0x14, 7, 1, 0);
-        let handle = world.name_player(&mut player).raw();
+        let handle = Some(world.name_player(&mut player));
         world.set_player(ee_sim::ids::PlayerId::new(1).unwrap(), player);
         let owner = WorldStore::new(world);
         assert_eq!(

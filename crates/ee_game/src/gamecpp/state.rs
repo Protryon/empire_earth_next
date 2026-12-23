@@ -22,16 +22,20 @@ use super::P;
 
 use ee_sim::world::restore::Restorable;
 
-/// The staged player in slot `i` (0: none).
-pub fn player(i: usize, sim_world: &ee_sim::World) -> P {
-    sim_world.staged_game.players.get(i).copied().flatten().map_or(0, |player| player.raw())
+/// The staged player in slot `i`.
+pub fn player(i: usize, sim_world: &ee_sim::World) -> Option<ee_sim::ids::PlayerHandle> {
+    sim_world.staged_game.players.get(i).copied().flatten()
 }
 
 /// Puts a player in a slot of the staged game.
-pub fn player_set(i: usize, pl: P, initial: Option<StartingResources>, sim_world: &mut ee_sim::World) {
-    let player = ee_sim::ids::PlayerHandle::from_raw(pl);
-    sim_world.staged_game.players[i] = player;
-    if let Some(handle) = player {
+pub fn player_set(
+    i: usize,
+    pl: Option<ee_sim::ids::PlayerHandle>,
+    initial: Option<StartingResources>,
+    sim_world: &mut ee_sim::World,
+) {
+    sim_world.staged_game.players[i] = pl;
+    if let Some(handle) = pl {
         ee_sim::units::player_body::StagePlayer { index: i, handle, initial }.stage(sim_world);
     }
 }
@@ -165,7 +169,9 @@ pub(crate) fn clear(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim:
     ee_sim::World::abandon_load(sim_world);
     let mut i: u32 = 0;
     while (i as usize) < sim_world.staged_game.players.len() {
-        super::player_alloc::delete(owner, player(i as usize, sim_world), sim_world);
+        if let Some(player) = player(i as usize, sim_world) {
+            super::player_alloc::delete(owner, player, sim_world);
+        }
         i += 1;
     }
     sim_world.staged_game.players.clear();
@@ -344,7 +350,7 @@ fn create_loaded(
         let seats = scenario_seats(
             people.len(),
             |k| crate::gamecpp::records::options_player(opt_slot(mine, k)).mB36,
-            |index| player(index as usize, sim_world) != 0,
+            |index| player(index as usize, sim_world).is_some(),
         );
         // Not in the original: more people than the scenario has open players read a null player past them (two
         // people on an Art of Conquest scenario crashed both ends); refused with the lobby's message instead.
@@ -360,7 +366,7 @@ fn create_loaded(
             let pl = player(player_index as usize, sim_world);
             let name_off = gobj::opt_slot_name(0, 0) - gobj::opt_slot(0, 0);
             let name = wstr::bytes(l.slot.0 + name_off);
-            if let Some(player) = ee_sim::ids::PlayerHandle::from_raw(pl) {
+            if let Some(player) = pl {
                 ee_sim::units::player_body::RosterRepair::claim_slot(sim_world, player, &name);
             }
             copy_slot(l.other.0, opt_slot(mine, i));
@@ -414,13 +420,13 @@ fn create_new(owner: &'static crate::sim_world::WorldCell, opt: P, l: &Locals, s
     sim_world.staged_game.fields.mNumPlayersMade = 1;
     player_set(
         0,
-        super::player_alloc::new(
+        Some(super::player_alloc::new(
             owner,
             super::player_alloc::NewKind::Human,
             wstr::WStr::from_text(b"World").0,
             0,
             sim_world,
-        ),
+        )),
         None,
         sim_world,
     );
@@ -464,7 +470,7 @@ fn create_new(owner: &'static crate::sim_world::WorldCell, opt: P, l: &Locals, s
                     .map(|v| v as u32 as u64);
             let choice =
                 crate::cp_engine::ee_cp_engine_resolve(&sim_world.shared.log, engine, seed, slot, id) as u32 as i64;
-            let cp = ee_sim::ai::CpHandle::resolve(sim_world, computer as u64).expect("new computer player");
+            let cp = ee_sim::ai::CpHandle::resolve(sim_world, computer).expect("new computer player");
             crate::ai_host::engine_set(owner, cp, choice as u64, sim_world);
             engines[i as usize] = choice as u32 as i32;
             if let Some(difficulty) = seat.mComputerDifficulty {
@@ -513,7 +519,7 @@ fn create_new(owner: &'static crate::sim_world::WorldCell, opt: P, l: &Locals, s
         };
         sim_world.staged_game.players.resize(player_id as usize + 1, None);
         sim_world.staged_game.fields.mNumPlayersMade = (player_id + 1) as i32;
-        player_set(player_id as usize, pl, Some(initial), sim_world);
+        player_set(player_id as usize, Some(pl), Some(initial), sim_world);
         player_id += 1;
     }
     let mut player_id: u32 = 1;
@@ -616,7 +622,7 @@ fn create_new(owner: &'static crate::sim_world::WorldCell, opt: P, l: &Locals, s
         while (i as usize) < sim_world.staged_game.players.len() {
             let pl = player(i as usize, sim_world);
             if !super::records::player_rts(pl, sim_world).mObserverMode {
-                rmap_players.push(ee_sim::ids::PlayerHandle::from_raw(pl));
+                rmap_players.push(pl);
                 if i as i32 == sim_world.staged_game.fields.mLocalPlayer {
                     local_index = (rmap_players.len() - 1) as u32;
                 }

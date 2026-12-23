@@ -196,8 +196,8 @@ impl<'a> EeScreensCursorRead<'a> {
         self.group.map_or(&[], |group| ee_sim::units::group_obj::members(world, group))
     }
 
-    pub(crate) fn player_handle(&self, world: &ee_sim::World) -> u64 {
-        self.player.map_or(0, |id| world.player_handle(id))
+    pub(crate) fn player_key(&self, world: &ee_sim::World) -> Option<ee_sim::ids::PlayerHandle> {
+        world.player_key(self.player?)
     }
 
     pub(crate) fn target_handle(&self, world: &ee_sim::World) -> usize {

@@ -97,12 +97,12 @@ pub fn lasso(fixture_owner: &crate::sim_world::WorldCell, ids: &[i64], sim_world
 /// Runs `f` on the unit `id` of `player`'s list when it is its own complex unit.
 fn with_own_complex<R>(
     fixture_owner: &crate::sim_world::WorldCell,
-    player: u64,
+    player: ee_sim::ids::PlayerHandle,
     id: i64,
     f: impl FnOnce(&UnitView) -> R,
     sim_world: &mut ee_sim::World,
 ) -> Option<R> {
-    let handle = Call::new(Op::PlayerUnit).h(player).i(&[id]).go(fixture_owner, sim_world) as u64;
+    let handle = Call::new(Op::PlayerUnit).h(player.raw_u64()).i(&[id]).go(fixture_owner, sim_world) as u64;
     let u = UnitView::from_world_handle(sim_world, handle)?;
     (u.complex_key() == Some(u.key())).then(|| f(&u))
 }
@@ -127,7 +127,7 @@ pub fn snapshot(fixture_owner: &crate::sim_world::WorldCell, sim_world: &mut ee_
         return String::new();
     }
     let text = (|| {
-        let player = ee_sim::world::WorldView::from_world(sim_world)?.current_player()?.handle();
+        let player = ee_sim::world::WorldView::from_world(sim_world)?.current_player()?.key();
         let handles = active_group(fixture_owner, sim_world)?;
         let mut group = Vec::new();
         let mut kinds = String::new();

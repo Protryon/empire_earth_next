@@ -987,15 +987,13 @@ fn restore_players(chunk: &super::persist_parts::PlayerChunk, sim_world: &mut ee
     sim_world.staged_game.players.resize(if in_editor { players.len() } else { max as usize }, None);
     for (i, &pl) in players.iter().enumerate() {
         if in_editor || (i as u32) < max {
-            super::state::player_set(i, pl, None, sim_world);
+            super::state::player_set(i, Some(pl), None, sim_world);
             continue;
         }
-        if let Some(player) = ee_sim::ids::PlayerHandle::from_raw(pl) {
-            let staged = &mut sim_world.staged_game;
-            staged.closed.push(player);
-            let retained: Vec<_> = staged.players.iter().flatten().copied().collect();
-            ee_sim::units::player_rest::remove_ally(sim_world, &retained, player);
-        }
+        let staged = &mut sim_world.staged_game;
+        staged.closed.push(pl);
+        let retained: Vec<_> = staged.players.iter().flatten().copied().collect();
+        ee_sim::units::player_rest::remove_ally(sim_world, &retained, pl);
         let options = crate::gamecpp::records::state_options_ptr();
         crate::gamecpp::records::edit_options_player(super::global_objects::opt_slot(options, i as u32 - 1), |r| {
             r.mType = 4

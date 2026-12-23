@@ -194,7 +194,7 @@ impl PickHost for Walk {
             key,
             |world, u| {
                 let class = &world.class(u.unit.mUnitClass.expect("picked unit class")).expect("live class").fields;
-                let owner = u.rts.mPlayer.map_or(0, |id| world.player_handle(id));
+                let owner = u.rts.mPlayer.and_then(|id| world.player_key(id));
                 let facts = EeGfxPickUnit {
                     complex: u.unit.mComplexUnit.is_some_and(|id| world.units().get(id).is_some()),
                     gaia: owner == gaia,
@@ -211,7 +211,7 @@ impl PickHost for Walk {
                 };
                 Some((
                     Candidate {
-                        ally: super::map::player_is_ally(super::map::local_player(world), owner as P, world),
+                        ally: super::map::player_is_ally(super::map::local_player(world), owner, world),
                         id: world.units().id_of_handle(u.as_handle())?,
                         land_building: ee_sim::units::cls_dispatch::is_land_building(class.mCategory as usize),
                     },

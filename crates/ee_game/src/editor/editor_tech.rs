@@ -138,7 +138,7 @@ pub(crate) fn owner_id(handle: usize, sim_world: &ee_sim::World) -> i32 {
     .unwrap_or(0)
 }
 
-pub(crate) fn start_epoch(player: usize, sim_world: &ee_sim::World) -> i32 {
+pub(crate) fn start_epoch(player: Option<ee_sim::ids::PlayerHandle>, sim_world: &ee_sim::World) -> i32 {
     with_player_tree(player, |tree| tree.mStartEpoch, sim_world) as i32
 }
 

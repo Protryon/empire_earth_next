@@ -371,7 +371,7 @@ pub fn dump_state(owner: &crate::sim_world::WorldCell, path: &str, sim_world: &m
 
 /// Sample active queues, player chains and AI synchronization data from
 /// the same generation. File writes occur after the read ends.
-fn roster_dump(world: &ee_sim::World, slots: &[u64]) -> String {
+fn roster_dump(world: &ee_sim::World, slots: &[Option<ee_sim::ids::PlayerHandle>]) -> String {
     use std::fmt::Write;
     let mut text = String::new();
     for (list, name) in ee_sim::app::active::StepList::SAVE_ORDER.into_iter().zip(["UPDATE", "ACTIVATE", "DEACTIVATE"])
@@ -391,14 +391,12 @@ fn roster_dump(world: &ee_sim::World, slots: &[u64]) -> String {
 /// Keep the published order for both sections. During loading the saved
 /// fields belong to the published allocation, but the epoch comes from
 /// the player installed at its slot.
-fn player_dump(world: &ee_sim::World, slots: &[u64]) -> String {
+fn player_dump(world: &ee_sim::World, slots: &[Option<ee_sim::ids::PlayerHandle>]) -> String {
     use ee_sim::world::PlayerView;
     let mut s = String::new();
     let mut chains = String::new();
-    for (i, &handle) in slots.iter().enumerate() {
-        if handle == 0 {
-            continue;
-        }
+    for (i, handle) in slots.iter().enumerate() {
+        let &Some(handle) = handle else { continue };
         let p = world.player_by_handle(handle).expect("published dump player");
         let epoch = PlayerView::from_world_handle(world, handle)
             .and_then(|view| view.player().objects.mTechnologies)

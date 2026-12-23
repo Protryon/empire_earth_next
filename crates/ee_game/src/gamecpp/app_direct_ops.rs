@@ -31,7 +31,7 @@ mod stubs {
     }
     pub(crate) fn pl_add_pending_units(
         _: &crate::sim_world::WorldCell,
-        _: P,
+        _: Option<ee_sim::ids::PlayerHandle>,
         _: bool,
         _: bool,
         _sim_world: &mut ee_sim::World,
@@ -89,7 +89,7 @@ mod imp {
 
     enum AppCmd<'a> {
         DataPathFindFile(P, &'a mut FileHandle),
-        StPlayerIsLocalName(P),
+        StPlayerIsLocalName(Option<ee_sim::ids::PlayerHandle>),
         MessageShowError(P, P),
         WindowResize(u32, u32),
         GameSizeFromPreferences,
@@ -120,8 +120,10 @@ mod imp {
                 r as i64
             }
             AppCmd::StPlayerIsLocalName(pl) => {
-                let owned = std::ffi::CString::new(crate::civilization::profile::Text::Name.read(pl as u64, sim_world))
-                    .unwrap_or_default();
+                let owned = std::ffi::CString::new(
+                    crate::civilization::profile::Text::Name.read(ee_sim::ids::PlayerHandle::from_raw(pl), sim_world),
+                )
+                .unwrap_or_default();
                 let other = wstr::c_string(gobj::settings_addr() + gobj::SET_PLAYER_NAME);
                 let other = other.as_deref().unwrap_or(c"");
                 ee_base::plat_core::utf8::compare_folded(owned.as_bytes(), other.to_bytes()).is_eq() as i64
@@ -221,7 +223,10 @@ mod imp {
     pub(crate) fn data_path_find_file(name: P, out: &mut FileHandle, sim_world: &mut ee_sim::World) -> i32 {
         exec(AppCmd::DataPathFindFile(name, out), sim_world) as i32
     }
-    pub(crate) fn st_player_is_local_name(pl: P, sim_world: &mut ee_sim::World) -> bool {
+    pub(crate) fn st_player_is_local_name(
+        pl: Option<ee_sim::ids::PlayerHandle>,
+        sim_world: &mut ee_sim::World,
+    ) -> bool {
         exec(AppCmd::StPlayerIsLocalName(pl), sim_world) != 0
     }
     pub(crate) fn message_show_error(text: P, title: P, sim_world: &mut ee_sim::World) {
@@ -246,12 +251,12 @@ mod imp {
     }
     pub(crate) fn pl_add_pending_units(
         owner: &crate::sim_world::WorldCell,
-        pl: P,
+        player: Option<ee_sim::ids::PlayerHandle>,
         a: bool,
         b: bool,
         sim_world: &mut ee_sim::World,
     ) {
-        if let Some(player) = ee_sim::ids::PlayerHandle::from_raw(pl) {
+        if let Some(player) = player {
             ee_sim::units::player_units::add_pending_units(owner, player, a, b, sim_world);
         }
     }

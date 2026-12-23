@@ -12,14 +12,14 @@ use super::P;
 /// Apply a stance between two live player records.
 pub(crate) fn set_stance(
     owner: &dyn ee_sim::world::game_hooks::GameWorld,
-    player: P,
-    other: P,
+    player: Option<PlayerHandle>,
+    other: Option<PlayerHandle>,
     stance: u32,
     flag: bool,
     sim_world: &mut ee_sim::World,
 ) {
-    let refs = ee_sim::units::player::refs_of(owner, PlayerHandle::from_u64(player as u64)).expect("live player");
-    let Some(other) = PlayerHandle::from_raw(other) else { return };
+    let refs = ee_sim::units::player::refs_of(owner, player).expect("live player");
+    let Some(other) = other else { return };
     ee_sim::units::player_diplomacy::set_stance(
         owner,
         &refs,

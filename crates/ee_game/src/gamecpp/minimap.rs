@@ -19,16 +19,18 @@ use super::P;
 
 use super::records::PublishedWorld;
 
-fn item(world: &ee_sim::World, handle: P, dot: Dot, player: P, cell: [i32; 2]) -> Option<EeAppMiniMapItem> {
+fn item(
+    world: &ee_sim::World,
+    handle: P,
+    dot: Dot,
+    player: Option<PlayerHandle>,
+    cell: [i32; 2],
+) -> Option<EeAppMiniMapItem> {
     let unit = world.units().get_by_handle(handle as u64).expect("live mini map item");
     if matches!(dot, Dot::Unit)
         && (unit.unit.mHitPoints == 0
             || [unit.rts.mTileX, unit.rts.mTileY] != cell
-            || ee_sim::units::uu_reads::cloaked_enemy_in(
-                world,
-                unit,
-                ee_sim::ids::PlayerHandle::from_u64(player as u64),
-            ))
+            || ee_sim::units::uu_reads::cloaked_enemy_in(world, unit, player))
     {
         return None;
     }
@@ -47,7 +49,7 @@ struct MiniMapIoHost<'a> {
     camera: &'a CameraTargets,
     /// the world's map (its terrain and vertex colours); 0 outside a game
     map: P,
-    player: P,
+    player: Option<PlayerHandle>,
     sight: Option<super::map::Sight>,
 }
 
@@ -87,7 +89,7 @@ impl MiniMapHost for MiniMapIoHost<'_> {
         if images.is_empty() && units.peek().is_none() {
             return;
         }
-        let shown = TileHandle::from_raw(tile).zip(PlayerHandle::from_raw(player));
+        let shown = TileHandle::from_raw(tile).zip(player);
         // Resolve palette colours with each dot, keeping remembered buildings first.
         {
             let world: &ee_sim::World = sim_world;
